@@ -1800,6 +1800,10 @@ fn js_stream_info(shared: &ServerShared, stream: &JsStream, include_created: boo
 
 fn js_get_message<'a>(stream: &'a JsStream, payload: &[u8]) -> Option<&'a JsMessage> {
     let request: Value = serde_json::from_slice(payload).ok()?;
+    js_find_message(stream, &request)
+}
+
+fn js_find_message<'a>(stream: &'a JsStream, request: &Value) -> Option<&'a JsMessage> {
     if let Some(next_subject) = request.get("next_by_subj").and_then(Value::as_str) {
         let start = request.get("seq").and_then(Value::as_u64).unwrap_or(0);
         return stream.messages.values().find(|message| {
@@ -2278,6 +2282,51 @@ fn handle_js_api(
     reply: Option<&str>,
 ) -> Option<Vec<u8>> {
     let rest = subject.strip_prefix("$JS.API.")?;
+    if let Some(direct) = rest.strip_prefix("DIRECT.GET.") {
+        let reply = reply.filter(|value| !value.is_empty())?;
+        let (stream_name, subject_suffix) = match direct.split_once('.') {
+            Some((stream_name, suffix)) => (stream_name, Some(suffix)),
+            None => (direct, None),
+        };
+        let Some(stream) = state.js_streams.get(stream_name) else {
+            state.publish_internal_reply(
+                reply,
+                None,
+                Some(b"NATS/1.0 404 Message Not Found\r\n\r\n"),
+                b"",
+            );
+            return None;
+        };
+        if stream.config.get("allow_direct").and_then(Value::as_bool) != Some(true) {
+            state.publish_internal_reply(
+                reply,
+                None,
+                Some(b"NATS/1.0 503 No Responders\r\n\r\n"),
+                b"",
+            );
+            return None;
+        }
+        let request: Value = if let Some(subject) = subject_suffix {
+            serde_json::json!({"last_by_subj": subject})
+        } else {
+            serde_json::from_slice(payload).unwrap_or_else(|_| serde_json::json!({}))
+        };
+        if let Some(message) = js_find_message(stream, &request).cloned() {
+            let headers = format!(
+                "NATS/1.0\r\nNats-Stream: {stream_name}\r\nNats-Subject: {}\r\nNats-Sequence: {}\r\nNats-Time-Stamp: {}\r\n\r\n",
+                message.subject, message.seq, message.time
+            );
+            state.publish_internal_reply(reply, None, Some(headers.as_bytes()), &message.data);
+        } else {
+            state.publish_internal_reply(
+                reply,
+                None,
+                Some(b"NATS/1.0 404 Message Not Found\r\n\r\n"),
+                b"",
+            );
+        }
+        return None;
+    }
     if rest == "INFO" {
         let memory: u64 = state
             .js_streams

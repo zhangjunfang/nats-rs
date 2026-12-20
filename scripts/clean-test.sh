@@ -58,7 +58,7 @@ mkdir -p "$ARTIFACT_DIR"
   printf '%s\n' "$WORKTREE_STATUS_BEFORE_TESTS"
 } | tee "$ARTIFACT_DIR/clean-environment.txt"
 
-echo "== [1/27] download and verify official nats-server v${UPSTREAM_VERSION} =="
+echo "== [1/29] download and verify official nats-server v${UPSTREAM_VERSION} =="
 fetch() {
   local url="$1"
   local output="$2"
@@ -89,7 +89,7 @@ tar -xzf "$WORK_ROOT/reference/$REFERENCE_TARBALL" -C "$WORK_ROOT/reference"
 REFERENCE_BIN="$WORK_ROOT/reference/nats-server-v${UPSTREAM_VERSION}-linux-amd64/nats-server"
 [[ -x "$REFERENCE_BIN" ]] || { echo "official server binary missing" >&2; exit 1; }
 
-echo "== [2/27] install pinned official nats-py into fresh target =="
+echo "== [2/29] install pinned official nats-py into fresh target =="
 python3 -m pip install --quiet --no-input --target "$WORK_ROOT/pydeps" \
   -r "$ROOT/tests/interop/requirements.txt" > "$ARTIFACT_DIR/pip-install.log" 2>&1
 PYTHONPATH="$WORK_ROOT/pydeps" python3 - <<'PY' | tee "$ARTIFACT_DIR/python-dependencies.txt"
@@ -104,22 +104,22 @@ run_logged() {
   "$@" 2>&1 | tee "$ARTIFACT_DIR/${name}.log"
 }
 
-echo "== [3/27] format check =="
+echo "== [3/29] format check =="
 run_logged 01-cargo-fmt cargo fmt --all --check
 
-echo "== [4/27] Clippy (warnings are errors) =="
+echo "== [4/29] Clippy (warnings are errors) =="
 run_logged 02-cargo-clippy cargo clippy --all-targets --locked -- -D warnings
 
-echo "== [5/27] Rust unit and integration tests =="
+echo "== [5/29] Rust unit and integration tests =="
 run_logged 03-cargo-test cargo test --all-targets --locked
 
-echo "== [6/27] release build and version/doc checks =="
+echo "== [6/29] release build and version/doc checks =="
 run_logged 04-cargo-build-release cargo build --release --locked
 CANDIDATE_BIN="$CARGO_TARGET_DIR/release/nats-rs"
 [[ -x "$CANDIDATE_BIN" ]] || { echo "candidate binary missing" >&2; exit 1; }
 run_logged 05-version-check bash "$ROOT/scripts/check-version.sh"
 
-echo "== [7/27] official nats-server v${UPSTREAM_VERSION} core differential transcript =="
+echo "== [7/29] official nats-server v${UPSTREAM_VERSION} core differential transcript =="
 python3 "$ROOT/tests/differential/core_protocol.py" \
   --reference "$REFERENCE_BIN" \
   --candidate "$CANDIDATE_BIN" \
@@ -127,7 +127,7 @@ python3 "$ROOT/tests/differential/core_protocol.py" \
   --report "$ARTIFACT_DIR/differential-report.json" \
   2>&1 | tee "$ARTIFACT_DIR/06-differential.log"
 
-echo "== [8/27] governance differential transcript (S07-S09) =="
+echo "== [8/29] governance differential transcript (S07-S09) =="
 python3 "$ROOT/tests/differential/governance.py" \
   --reference "$REFERENCE_BIN" \
   --candidate "$CANDIDATE_BIN" \
@@ -135,7 +135,7 @@ python3 "$ROOT/tests/differential/governance.py" \
   --report "$ARTIFACT_DIR/governance-report.json" \
   2>&1 | tee "$ARTIFACT_DIR/07-governance-differential.log"
 
-echo "== [9/27] authorization differential transcript (S10) =="
+echo "== [9/29] authorization differential transcript (S10) =="
 python3 "$ROOT/tests/differential/authorization.py" \
   --reference "$REFERENCE_BIN" \
   --candidate "$CANDIDATE_BIN" \
@@ -143,7 +143,7 @@ python3 "$ROOT/tests/differential/authorization.py" \
   --report "$ARTIFACT_DIR/authorization-report.json" \
   2>&1 | tee "$ARTIFACT_DIR/08-authorization-differential.log"
 
-echo "== [10/27] TLS differential transcript (S11) =="
+echo "== [10/29] TLS differential transcript (S11) =="
 python3 "$ROOT/tests/differential/tls.py" \
   --reference "$REFERENCE_BIN" \
   --candidate "$CANDIDATE_BIN" \
@@ -151,7 +151,7 @@ python3 "$ROOT/tests/differential/tls.py" \
   --report "$ARTIFACT_DIR/tls-report.json" \
   2>&1 | tee "$ARTIFACT_DIR/09-tls-differential.log"
 
-echo "== [11/27] HTTP monitoring differential transcript (S12) =="
+echo "== [11/29] HTTP monitoring differential transcript (S12) =="
 python3 "$ROOT/tests/differential/monitoring.py" \
   --reference "$REFERENCE_BIN" \
   --candidate "$CANDIDATE_BIN" \
@@ -159,7 +159,7 @@ python3 "$ROOT/tests/differential/monitoring.py" \
   --report "$ARTIFACT_DIR/monitoring-report.json" \
   2>&1 | tee "$ARTIFACT_DIR/10-monitoring-differential.log"
 
-echo "== [12/27] JetStream Stream API differential transcript (S13) =="
+echo "== [12/29] JetStream Stream API differential transcript (S13) =="
 PYTHONPATH="$WORK_ROOT/pydeps" python3 "$ROOT/tests/differential/jetstream.py" \
   --reference "$REFERENCE_BIN" \
   --candidate "$CANDIDATE_BIN" \
@@ -167,7 +167,7 @@ PYTHONPATH="$WORK_ROOT/pydeps" python3 "$ROOT/tests/differential/jetstream.py" \
   --report "$ARTIFACT_DIR/jetstream-report.json" \
   2>&1 | tee "$ARTIFACT_DIR/11-jetstream-differential.log"
 
-echo "== [13/27] JetStream pull consumer differential transcript (S14) =="
+echo "== [13/29] JetStream pull consumer differential transcript (S14) =="
 PYTHONPATH="$WORK_ROOT/pydeps" python3 "$ROOT/tests/differential/jetstream_consumers.py" \
   --reference "$REFERENCE_BIN" \
   --candidate "$CANDIDATE_BIN" \
@@ -175,7 +175,7 @@ PYTHONPATH="$WORK_ROOT/pydeps" python3 "$ROOT/tests/differential/jetstream_consu
   --report "$ARTIFACT_DIR/jetstream-consumer-report.json" \
   2>&1 | tee "$ARTIFACT_DIR/12-jetstream-consumer-differential.log"
 
-echo "== [14/27] JetStream redelivery differential transcript (S15) =="
+echo "== [14/29] JetStream redelivery differential transcript (S15) =="
 PYTHONPATH="$WORK_ROOT/pydeps" python3 "$ROOT/tests/differential/jetstream_redelivery.py" \
   --reference "$REFERENCE_BIN" \
   --candidate "$CANDIDATE_BIN" \
@@ -183,7 +183,7 @@ PYTHONPATH="$WORK_ROOT/pydeps" python3 "$ROOT/tests/differential/jetstream_redel
   --report "$ARTIFACT_DIR/jetstream-redelivery-report.json" \
   2>&1 | tee "$ARTIFACT_DIR/13-jetstream-redelivery-differential.log"
 
-echo "== [15/27] JetStream push consumer differential transcript (S16) =="
+echo "== [15/29] JetStream push consumer differential transcript (S16) =="
 PYTHONPATH="$WORK_ROOT/pydeps" python3 "$ROOT/tests/differential/jetstream_push.py" \
   --reference "$REFERENCE_BIN" \
   --candidate "$CANDIDATE_BIN" \
@@ -191,7 +191,7 @@ PYTHONPATH="$WORK_ROOT/pydeps" python3 "$ROOT/tests/differential/jetstream_push.
   --report "$ARTIFACT_DIR/jetstream-push-report.json" \
   2>&1 | tee "$ARTIFACT_DIR/14-jetstream-push-differential.log"
 
-echo "== [16/27] JetStream admin differential transcript (S17) =="
+echo "== [16/29] JetStream admin differential transcript (S17) =="
 PYTHONPATH="$WORK_ROOT/pydeps" python3 "$ROOT/tests/differential/jetstream_admin.py" \
   --reference "$REFERENCE_BIN" \
   --candidate "$CANDIDATE_BIN" \
@@ -199,7 +199,7 @@ PYTHONPATH="$WORK_ROOT/pydeps" python3 "$ROOT/tests/differential/jetstream_admin
   --report "$ARTIFACT_DIR/jetstream-admin-report.json" \
   2>&1 | tee "$ARTIFACT_DIR/15-jetstream-admin-differential.log"
 
-echo "== [17/27] JetStream purge/cleanup differential transcript (S18) =="
+echo "== [17/29] JetStream purge/cleanup differential transcript (S18) =="
 PYTHONPATH="$WORK_ROOT/pydeps" python3 "$ROOT/tests/differential/jetstream_cleanup.py" \
   --reference "$REFERENCE_BIN" \
   --candidate "$CANDIDATE_BIN" \
@@ -207,105 +207,123 @@ PYTHONPATH="$WORK_ROOT/pydeps" python3 "$ROOT/tests/differential/jetstream_clean
   --report "$ARTIFACT_DIR/jetstream-cleanup-report.json" \
   2>&1 | tee "$ARTIFACT_DIR/16-jetstream-cleanup-differential.log"
 
-echo "== [18/27] official nats-py 2.17.0 core interop, candidate and reference =="
+echo "== [18/29] JetStream direct get differential transcript (S19) =="
+PYTHONPATH="$WORK_ROOT/pydeps" python3 "$ROOT/tests/differential/jetstream_direct.py" \
+  --reference "$REFERENCE_BIN" \
+  --candidate "$CANDIDATE_BIN" \
+  --work-dir "$WORK_ROOT/jetstream-direct-differential" \
+  --report "$ARTIFACT_DIR/jetstream-direct-report.json" \
+  2>&1 | tee "$ARTIFACT_DIR/17-jetstream-direct-differential.log"
+
+echo "== [19/29] official nats-py 2.17.0 core interop, candidate and reference =="
 PYTHONPATH="$WORK_ROOT/pydeps" python3 "$ROOT/tests/interop/nats_py_smoke.py" \
   --binary "$CANDIDATE_BIN" \
   --report "$ARTIFACT_DIR/interop-candidate.json" \
-  2>&1 | tee "$ARTIFACT_DIR/17-interop-candidate.log"
+  2>&1 | tee "$ARTIFACT_DIR/18-interop-candidate.log"
 PYTHONPATH="$WORK_ROOT/pydeps" python3 "$ROOT/tests/interop/nats_py_smoke.py" \
   --binary "$REFERENCE_BIN" \
   --report "$ARTIFACT_DIR/interop-reference.json" \
-  2>&1 | tee "$ARTIFACT_DIR/18-interop-reference.log"
+  2>&1 | tee "$ARTIFACT_DIR/19-interop-reference.log"
 
-echo "== [19/27] official nats-py 2.17.0 governance interop, candidate and reference =="
+echo "== [20/29] official nats-py 2.17.0 governance interop, candidate and reference =="
 PYTHONPATH="$WORK_ROOT/pydeps" python3 "$ROOT/tests/interop/nats_py_governance.py" \
   --binary "$CANDIDATE_BIN" \
   --report "$ARTIFACT_DIR/interop-governance-candidate.json" \
-  2>&1 | tee "$ARTIFACT_DIR/19-interop-governance-candidate.log"
+  2>&1 | tee "$ARTIFACT_DIR/20-interop-governance-candidate.log"
 PYTHONPATH="$WORK_ROOT/pydeps" python3 "$ROOT/tests/interop/nats_py_governance.py" \
   --binary "$REFERENCE_BIN" \
   --report "$ARTIFACT_DIR/interop-governance-reference.json" \
-  2>&1 | tee "$ARTIFACT_DIR/20-interop-governance-reference.log"
+  2>&1 | tee "$ARTIFACT_DIR/21-interop-governance-reference.log"
 
-echo "== [20/27] official nats-py 2.17.0 authorization interop, candidate and reference =="
+echo "== [21/29] official nats-py 2.17.0 authorization interop, candidate and reference =="
 PYTHONPATH="$WORK_ROOT/pydeps" python3 "$ROOT/tests/interop/nats_py_authorization.py" \
   --binary "$CANDIDATE_BIN" \
   --report "$ARTIFACT_DIR/interop-authorization-candidate.json" \
-  2>&1 | tee "$ARTIFACT_DIR/21-interop-authorization-candidate.log"
+  2>&1 | tee "$ARTIFACT_DIR/22-interop-authorization-candidate.log"
 PYTHONPATH="$WORK_ROOT/pydeps" python3 "$ROOT/tests/interop/nats_py_authorization.py" \
   --binary "$REFERENCE_BIN" \
   --report "$ARTIFACT_DIR/interop-authorization-reference.json" \
-  2>&1 | tee "$ARTIFACT_DIR/22-interop-authorization-reference.log"
+  2>&1 | tee "$ARTIFACT_DIR/23-interop-authorization-reference.log"
 
-echo "== [21/27] official nats-py 2.17.0 TLS interop, candidate and reference =="
+echo "== [22/29] official nats-py 2.17.0 TLS interop, candidate and reference =="
 PYTHONPATH="$WORK_ROOT/pydeps" python3 "$ROOT/tests/interop/nats_py_tls.py" \
   --binary "$CANDIDATE_BIN" \
   --report "$ARTIFACT_DIR/interop-tls-candidate.json" \
-  2>&1 | tee "$ARTIFACT_DIR/23-interop-tls-candidate.log"
+  2>&1 | tee "$ARTIFACT_DIR/24-interop-tls-candidate.log"
 PYTHONPATH="$WORK_ROOT/pydeps" python3 "$ROOT/tests/interop/nats_py_tls.py" \
   --binary "$REFERENCE_BIN" \
   --report "$ARTIFACT_DIR/interop-tls-reference.json" \
-  2>&1 | tee "$ARTIFACT_DIR/24-interop-tls-reference.log"
+  2>&1 | tee "$ARTIFACT_DIR/25-interop-tls-reference.log"
 
-echo "== [22/27] official nats-py 2.17.0 JetStream interop, candidate and reference =="
+echo "== [23/29] official nats-py 2.17.0 JetStream interop, candidate and reference =="
 PYTHONPATH="$WORK_ROOT/pydeps" python3 "$ROOT/tests/interop/nats_py_jetstream.py" \
   --binary "$CANDIDATE_BIN" \
   --report "$ARTIFACT_DIR/interop-jetstream-candidate.json" \
-  2>&1 | tee "$ARTIFACT_DIR/25-interop-jetstream-candidate.log"
+  2>&1 | tee "$ARTIFACT_DIR/26-interop-jetstream-candidate.log"
 PYTHONPATH="$WORK_ROOT/pydeps" python3 "$ROOT/tests/interop/nats_py_jetstream.py" \
   --binary "$REFERENCE_BIN" \
   --report "$ARTIFACT_DIR/interop-jetstream-reference.json" \
-  2>&1 | tee "$ARTIFACT_DIR/26-interop-jetstream-reference.log"
+  2>&1 | tee "$ARTIFACT_DIR/27-interop-jetstream-reference.log"
 
-echo "== [23/27] official nats-py 2.17.0 JetStream consumer interop, candidate and reference =="
+echo "== [24/29] official nats-py 2.17.0 JetStream consumer interop, candidate and reference =="
 PYTHONPATH="$WORK_ROOT/pydeps" python3 "$ROOT/tests/interop/nats_py_jetstream_consumers.py" \
   --binary "$CANDIDATE_BIN" \
   --report "$ARTIFACT_DIR/interop-jetstream-consumer-candidate.json" \
-  2>&1 | tee "$ARTIFACT_DIR/27-interop-jetstream-consumer-candidate.log"
+  2>&1 | tee "$ARTIFACT_DIR/28-interop-jetstream-consumer-candidate.log"
 PYTHONPATH="$WORK_ROOT/pydeps" python3 "$ROOT/tests/interop/nats_py_jetstream_consumers.py" \
   --binary "$REFERENCE_BIN" \
   --report "$ARTIFACT_DIR/interop-jetstream-consumer-reference.json" \
-  2>&1 | tee "$ARTIFACT_DIR/28-interop-jetstream-consumer-reference.log"
+  2>&1 | tee "$ARTIFACT_DIR/29-interop-jetstream-consumer-reference.log"
 
-echo "== [24/27] official nats-py 2.17.0 JetStream redelivery interop, candidate and reference =="
+echo "== [25/29] official nats-py 2.17.0 JetStream redelivery interop, candidate and reference =="
 PYTHONPATH="$WORK_ROOT/pydeps" python3 "$ROOT/tests/interop/nats_py_jetstream_redelivery.py" \
   --binary "$CANDIDATE_BIN" \
   --report "$ARTIFACT_DIR/interop-jetstream-redelivery-candidate.json" \
-  2>&1 | tee "$ARTIFACT_DIR/29-interop-jetstream-redelivery-candidate.log"
+  2>&1 | tee "$ARTIFACT_DIR/30-interop-jetstream-redelivery-candidate.log"
 PYTHONPATH="$WORK_ROOT/pydeps" python3 "$ROOT/tests/interop/nats_py_jetstream_redelivery.py" \
   --binary "$REFERENCE_BIN" \
   --report "$ARTIFACT_DIR/interop-jetstream-redelivery-reference.json" \
-  2>&1 | tee "$ARTIFACT_DIR/30-interop-jetstream-redelivery-reference.log"
+  2>&1 | tee "$ARTIFACT_DIR/31-interop-jetstream-redelivery-reference.log"
 
-echo "== [25/27] official nats-py 2.17.0 JetStream push interop, candidate and reference =="
+echo "== [26/29] official nats-py 2.17.0 JetStream push interop, candidate and reference =="
 PYTHONPATH="$WORK_ROOT/pydeps" python3 "$ROOT/tests/interop/nats_py_jetstream_push.py" \
   --binary "$CANDIDATE_BIN" \
   --report "$ARTIFACT_DIR/interop-jetstream-push-candidate.json" \
-  2>&1 | tee "$ARTIFACT_DIR/31-interop-jetstream-push-candidate.log"
+  2>&1 | tee "$ARTIFACT_DIR/32-interop-jetstream-push-candidate.log"
 PYTHONPATH="$WORK_ROOT/pydeps" python3 "$ROOT/tests/interop/nats_py_jetstream_push.py" \
   --binary "$REFERENCE_BIN" \
   --report "$ARTIFACT_DIR/interop-jetstream-push-reference.json" \
-  2>&1 | tee "$ARTIFACT_DIR/32-interop-jetstream-push-reference.log"
+  2>&1 | tee "$ARTIFACT_DIR/33-interop-jetstream-push-reference.log"
 
-echo "== [26/27] official nats-py 2.17.0 JetStream admin interop, candidate and reference =="
+echo "== [27/29] official nats-py 2.17.0 JetStream admin interop, candidate and reference =="
 PYTHONPATH="$WORK_ROOT/pydeps" python3 "$ROOT/tests/interop/nats_py_jetstream_admin.py" \
   --binary "$CANDIDATE_BIN" \
   --report "$ARTIFACT_DIR/interop-jetstream-admin-candidate.json" \
-  2>&1 | tee "$ARTIFACT_DIR/33-interop-jetstream-admin-candidate.log"
+  2>&1 | tee "$ARTIFACT_DIR/34-interop-jetstream-admin-candidate.log"
 PYTHONPATH="$WORK_ROOT/pydeps" python3 "$ROOT/tests/interop/nats_py_jetstream_admin.py" \
   --binary "$REFERENCE_BIN" \
   --report "$ARTIFACT_DIR/interop-jetstream-admin-reference.json" \
-  2>&1 | tee "$ARTIFACT_DIR/34-interop-jetstream-admin-reference.log"
+  2>&1 | tee "$ARTIFACT_DIR/35-interop-jetstream-admin-reference.log"
 
-echo "== [27/27] official nats-py 2.17.0 JetStream cleanup interop, candidate and reference =="
+echo "== [28/29] official nats-py 2.17.0 JetStream cleanup interop, candidate and reference =="
 PYTHONPATH="$WORK_ROOT/pydeps" python3 "$ROOT/tests/interop/nats_py_jetstream_cleanup.py" \
   --binary "$CANDIDATE_BIN" \
   --report "$ARTIFACT_DIR/interop-jetstream-cleanup-candidate.json" \
-  2>&1 | tee "$ARTIFACT_DIR/35-interop-jetstream-cleanup-candidate.log"
+  2>&1 | tee "$ARTIFACT_DIR/36-interop-jetstream-cleanup-candidate.log"
 PYTHONPATH="$WORK_ROOT/pydeps" python3 "$ROOT/tests/interop/nats_py_jetstream_cleanup.py" \
   --binary "$REFERENCE_BIN" \
   --report "$ARTIFACT_DIR/interop-jetstream-cleanup-reference.json" \
-  2>&1 | tee "$ARTIFACT_DIR/36-interop-jetstream-cleanup-reference.log"
+  2>&1 | tee "$ARTIFACT_DIR/37-interop-jetstream-cleanup-reference.log"
+
+echo "== [29/29] official nats-py 2.17.0 JetStream direct get interop, candidate and reference =="
+PYTHONPATH="$WORK_ROOT/pydeps" python3 "$ROOT/tests/interop/nats_py_jetstream_direct.py" \
+  --binary "$CANDIDATE_BIN" \
+  --report "$ARTIFACT_DIR/interop-jetstream-direct-candidate.json" \
+  2>&1 | tee "$ARTIFACT_DIR/38-interop-jetstream-direct-candidate.log"
+PYTHONPATH="$WORK_ROOT/pydeps" python3 "$ROOT/tests/interop/nats_py_jetstream_direct.py" \
+  --binary "$REFERENCE_BIN" \
+  --report "$ARTIFACT_DIR/interop-jetstream-direct-reference.json" \
+  2>&1 | tee "$ARTIFACT_DIR/39-interop-jetstream-direct-reference.log"
 
 python3 - "$ARTIFACT_DIR" "$REFERENCE_BIN" "$CANDIDATE_BIN" "$VERSION" "$UPSTREAM_VERSION" <<'PY'
 import hashlib
@@ -337,6 +355,7 @@ jetstream_redelivery = json.loads((artifact_dir / "jetstream-redelivery-report.j
 jetstream_push = json.loads((artifact_dir / "jetstream-push-report.json").read_text())
 jetstream_admin = json.loads((artifact_dir / "jetstream-admin-report.json").read_text())
 jetstream_cleanup = json.loads((artifact_dir / "jetstream-cleanup-report.json").read_text())
+jetstream_direct = json.loads((artifact_dir / "jetstream-direct-report.json").read_text())
 candidate_interop = json.loads((artifact_dir / "interop-candidate.json").read_text())
 reference_interop = json.loads((artifact_dir / "interop-reference.json").read_text())
 candidate_governance = json.loads((artifact_dir / "interop-governance-candidate.json").read_text())
@@ -357,6 +376,8 @@ candidate_js_admin = json.loads((artifact_dir / "interop-jetstream-admin-candida
 reference_js_admin = json.loads((artifact_dir / "interop-jetstream-admin-reference.json").read_text())
 candidate_js_cleanup = json.loads((artifact_dir / "interop-jetstream-cleanup-candidate.json").read_text())
 reference_js_cleanup = json.loads((artifact_dir / "interop-jetstream-cleanup-reference.json").read_text())
+candidate_js_direct = json.loads((artifact_dir / "interop-jetstream-direct-candidate.json").read_text())
+reference_js_direct = json.loads((artifact_dir / "interop-jetstream-direct-reference.json").read_text())
 summary = {
     "version": version,
     "target_nats_server": upstream,
@@ -377,6 +398,7 @@ summary = {
         "jetstream_push_differential": "pass" if jetstream_push["passed"] else "fail",
         "jetstream_admin_differential": "pass" if jetstream_admin["passed"] else "fail",
         "jetstream_cleanup_differential": "pass" if jetstream_cleanup["passed"] else "fail",
+        "jetstream_direct_differential": "pass" if jetstream_direct["passed"] else "fail",
         "nats_py_candidate": "pass" if candidate_interop["passed"] else "fail",
         "nats_py_reference": "pass" if reference_interop["passed"] else "fail",
         "nats_py_governance_candidate": "pass" if candidate_governance["passed"] else "fail",
@@ -397,6 +419,8 @@ summary = {
         "nats_py_jetstream_admin_reference": "pass" if reference_js_admin["passed"] else "fail",
         "nats_py_jetstream_cleanup_candidate": "pass" if candidate_js_cleanup["passed"] else "fail",
         "nats_py_jetstream_cleanup_reference": "pass" if reference_js_cleanup["passed"] else "fail",
+        "nats_py_jetstream_direct_candidate": "pass" if candidate_js_direct["passed"] else "fail",
+        "nats_py_jetstream_direct_reference": "pass" if reference_js_direct["passed"] else "fail",
     },
     "differential_scenarios": differential["scenarios"],
     "governance_differential_scenarios": governance["scenarios"],
@@ -409,6 +433,7 @@ summary = {
     "jetstream_push_differential_scenarios": jetstream_push["scenarios"],
     "jetstream_admin_differential_scenarios": jetstream_admin["scenarios"],
     "jetstream_cleanup_differential_scenarios": jetstream_cleanup["scenarios"],
+    "jetstream_direct_differential_scenarios": jetstream_direct["scenarios"],
     "reference_binary_sha256": sha256(reference_bin),
     "candidate_binary_sha256": sha256(candidate_bin),
     "clean_work_root_removed_on_exit": True,

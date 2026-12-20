@@ -906,3 +906,134 @@ async fn purge_seq_filter_keep_and_next_by_subj_lookup() {
     assert_eq!(missing["error"]["description"], "no message found");
     server.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn direct_get_returns_message_headers_and_status_errors() {
+    let server = TestServer::with_config(local_js_config(true)).await;
+    let (mut client, _info) = Client::connect_and_read_info(server.addr()).await;
+    client
+        .send_text(
+            "CONNECT {\"verbose\":false,\"pedantic\":false,\"headers\":true,\"protocol\":0}\r\n\
+             SUB _INBOX.js 1\r\nPING\r\n",
+        )
+        .await;
+    assert_eq!(client.read_frame().await, Frame::Pong);
+
+    let create = json!({
+        "name": "ORDERS",
+        "subjects": ["orders.*"],
+        "storage": "memory",
+        "allow_direct": true,
+    })
+    .to_string();
+    let _ = js_request(
+        &mut client,
+        "$JS.API.STREAM.CREATE.ORDERS",
+        create.as_bytes(),
+    )
+    .await;
+    for (subject, payload) in [
+        ("orders.a", b"one".as_slice()),
+        ("orders.b", b"two".as_slice()),
+        ("orders.a", b"three".as_slice()),
+        ("orders.b", b"four".as_slice()),
+    ] {
+        let _ = js_request(&mut client, subject, payload).await;
+    }
+
+    async fn direct_request(
+        client: &mut Client,
+        subject: &str,
+        payload: &[u8],
+    ) -> (Vec<u8>, Vec<u8>, Option<String>) {
+        match request_with_reply(client, subject, "_INBOX.js", payload).await {
+            Frame::Hmsg {
+                subject,
+                sid,
+                reply,
+                headers,
+                payload,
+            } => {
+                assert_eq!(subject, "_INBOX.js");
+                assert_eq!(sid, "1");
+                (headers, payload, reply)
+            }
+            other => panic!("expected direct get HMSG, got {other:?}"),
+        }
+    }
+
+    let (headers, payload, reply) =
+        direct_request(&mut client, "$JS.API.DIRECT.GET.ORDERS", b"{\"seq\":1}").await;
+    assert!(reply.is_none());
+    assert_eq!(payload, b"one");
+    let text = std::str::from_utf8(&headers).unwrap();
+    assert!(text.contains("Nats-Stream: ORDERS\r\n"));
+    assert!(text.contains("Nats-Subject: orders.a\r\n"));
+    assert!(text.contains("Nats-Sequence: 1\r\n"));
+    assert!(text.contains("Nats-Time-Stamp: "));
+
+    let (headers, payload, _) =
+        direct_request(&mut client, "$JS.API.DIRECT.GET.ORDERS", b"{\"seq\":3}").await;
+    assert_eq!(payload, b"three");
+    assert!(
+        std::str::from_utf8(&headers)
+            .unwrap()
+            .contains("Nats-Sequence: 3\r\n")
+    );
+
+    let (_, payload, _) = direct_request(
+        &mut client,
+        "$JS.API.DIRECT.GET.ORDERS",
+        b"{\"last_by_subj\":\"orders.a\"}",
+    )
+    .await;
+    assert_eq!(payload, b"three");
+    let (headers, payload, _) = direct_request(
+        &mut client,
+        "$JS.API.DIRECT.GET.ORDERS",
+        b"{\"seq\":1,\"next_by_subj\":\"orders.b\"}",
+    )
+    .await;
+    assert_eq!(payload, b"two");
+    assert!(
+        std::str::from_utf8(&headers)
+            .unwrap()
+            .contains("Nats-Sequence: 2\r\n")
+    );
+    let (_, payload, _) =
+        direct_request(&mut client, "$JS.API.DIRECT.GET.ORDERS.orders.a", b"").await;
+    assert_eq!(payload, b"three");
+
+    let (headers, payload, _) =
+        direct_request(&mut client, "$JS.API.DIRECT.GET.ORDERS", b"{\"seq\":9}").await;
+    assert!(payload.is_empty());
+    assert!(
+        std::str::from_utf8(&headers)
+            .unwrap()
+            .starts_with("NATS/1.0 404 Message Not Found")
+    );
+
+    let create = json!({
+        "name": "NODIRECT",
+        "subjects": ["n.*"],
+        "storage": "memory",
+        "allow_direct": false,
+    })
+    .to_string();
+    let _ = js_request(
+        &mut client,
+        "$JS.API.STREAM.CREATE.NODIRECT",
+        create.as_bytes(),
+    )
+    .await;
+    let _ = js_request(&mut client, "n.a", b"x").await;
+    let (headers, payload, _) =
+        direct_request(&mut client, "$JS.API.DIRECT.GET.NODIRECT", b"{\"seq\":1}").await;
+    assert!(payload.is_empty());
+    assert!(
+        std::str::from_utf8(&headers)
+            .unwrap()
+            .starts_with("NATS/1.0 503 No Responders")
+    );
+    server.shutdown().await;
+}
