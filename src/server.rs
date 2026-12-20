@@ -323,6 +323,7 @@ struct JsStream {
     first_ts: Option<String>,
     last_ts: Option<String>,
     consumers: HashMap<String, JsConsumer>,
+    dedup: HashMap<String, (u64, tokio::time::Instant)>,
 }
 
 #[derive(Clone)]
@@ -1775,6 +1776,15 @@ fn js_parse_create(name: &str, payload: &[u8]) -> Result<(Value, Vec<String>), V
     for (key, value) in defaults {
         config.entry(key.to_owned()).or_insert(value);
     }
+    if config
+        .get("duplicate_window")
+        .is_none_or(|value| value.is_null() || value.as_u64() == Some(0))
+    {
+        config.insert(
+            "duplicate_window".into(),
+            serde_json::json!(120_000_000_000u64),
+        );
+    }
     let required_level = js_required_api_level(&config);
     let metadata = config
         .entry("metadata".to_owned())
@@ -2414,6 +2424,7 @@ fn handle_js_api(
             first_ts: None,
             last_ts: None,
             consumers: HashMap::new(),
+            dedup: HashMap::new(),
         };
         let response = js_stream_info(shared, &stream, false);
         state.js_streams.insert(name.to_owned(), stream);
@@ -2942,11 +2953,32 @@ impl State {
             time: time.clone(),
         };
         stream.messages.insert(seq, message);
+        let max_msgs = stream
+            .config
+            .get("max_msgs")
+            .and_then(Value::as_i64)
+            .unwrap_or(-1);
+        if max_msgs >= 0 {
+            while stream.messages.len() as i64 > max_msgs {
+                if let Some(oldest) = stream.messages.keys().next().copied() {
+                    stream.messages.remove(&oldest);
+                } else {
+                    break;
+                }
+            }
+        }
         stream.last_seq = seq;
         stream.last_ts = Some(time.clone());
         if let Some((first_seq, first_message)) = stream.messages.iter().next() {
             stream.first_seq = *first_seq;
             stream.first_ts = Some(first_message.time.clone());
+        }
+        if stream.messages.contains_key(&seq) {
+            if let Some(msg_id) = js_header_value(headers, "Nats-Msg-Id") {
+                stream
+                    .dedup
+                    .insert(msg_id.to_owned(), (seq, tokio::time::Instant::now()));
+            }
         }
         Some((name, seq))
     }
@@ -3003,6 +3035,93 @@ fn publish_client_message(
                     })
                     .to_string();
                     state.publish_internal(reply, None, ack.as_bytes());
+                    return;
+                }
+            }
+        }
+        let publish_config = state.js_streams.iter().find_map(|(name, stream)| {
+            stream
+                .subjects
+                .iter()
+                .any(|pattern| subject_matches_filter(subject, pattern))
+                .then(|| {
+                    (
+                        name.clone(),
+                        stream
+                            .config
+                            .get("max_msg_size")
+                            .and_then(Value::as_i64)
+                            .unwrap_or(-1),
+                        stream
+                            .config
+                            .get("max_msgs")
+                            .and_then(Value::as_i64)
+                            .unwrap_or(-1),
+                        stream
+                            .config
+                            .get("discard")
+                            .and_then(Value::as_str)
+                            .unwrap_or("old")
+                            .to_owned(),
+                        stream
+                            .config
+                            .get("duplicate_window")
+                            .and_then(Value::as_u64)
+                            .unwrap_or(120_000_000_000),
+                        stream.messages.len() as i64,
+                    )
+                })
+        });
+        if let Some((
+            stream_name,
+            max_msg_size,
+            max_msgs,
+            discard,
+            duplicate_window,
+            message_count,
+        )) = publish_config
+        {
+            let rejection = if max_msg_size >= 0 && payload.len() as i64 > max_msg_size {
+                Some((400, 10054, "message size exceeds maximum allowed"))
+            } else if discard == "new" && max_msgs >= 0 && message_count >= max_msgs {
+                Some((503, 10077, "maximum messages exceeded"))
+            } else {
+                None
+            };
+            if let Some((code, err_code, description)) = rejection {
+                if let Some(reply) = reply.filter(|value| !value.is_empty()) {
+                    let ack = serde_json::json!({
+                        "error": {
+                            "code": code,
+                            "err_code": err_code,
+                            "description": description,
+                        },
+                        "stream": stream_name,
+                        "seq": 0,
+                    })
+                    .to_string();
+                    state.publish_internal(reply, None, ack.as_bytes());
+                }
+                return;
+            }
+            if let Some(msg_id) = js_header_value(headers, "Nats-Msg-Id") {
+                let duplicate = state.js_streams.get(&stream_name).and_then(|stream| {
+                    stream
+                        .dedup
+                        .get(msg_id)
+                        .cloned()
+                        .filter(|(_, at)| at.elapsed() < Duration::from_nanos(duplicate_window))
+                });
+                if let Some((seq, _)) = duplicate {
+                    if let Some(reply) = reply.filter(|value| !value.is_empty()) {
+                        let ack = serde_json::json!({
+                            "stream": stream_name,
+                            "seq": seq,
+                            "duplicate": true,
+                        })
+                        .to_string();
+                        state.publish_internal(reply, None, ack.as_bytes());
+                    }
                     return;
                 }
             }

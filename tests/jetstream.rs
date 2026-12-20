@@ -59,6 +59,18 @@ async fn request_with_headers(
     client.read_frame().await
 }
 
+async fn js_publish_with_headers(
+    client: &mut Client,
+    subject: &str,
+    headers: &[u8],
+    payload: &[u8],
+) -> Value {
+    match request_with_headers(client, subject, "_INBOX.js", headers, payload).await {
+        Frame::Msg { payload, .. } => serde_json::from_slice(&payload).expect("PubAck JSON"),
+        other => panic!("expected PubAck with headers, got {other:?}"),
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn memory_stream_create_publish_get_info_purge_delete() {
     let server = TestServer::with_config(local_js_config(true)).await;
@@ -1241,5 +1253,130 @@ async fn key_value_put_get_delete_create_update_purge_with_expected_sequence() {
     assert_eq!(message["message"]["seq"], 6);
     assert_eq!(message["message"]["data"], "");
     assert!(message["message"].get("hdrs").is_some());
+    server.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stream_max_limits_discard_new_size_limit_and_dedup() {
+    let server = TestServer::with_config(local_js_config(true)).await;
+    let (mut client, _info) = Client::connect_and_read_info(server.addr()).await;
+    client
+        .send_text(
+            "CONNECT {\"verbose\":false,\"pedantic\":false,\"headers\":true,\"protocol\":0}\r\n\
+             SUB _INBOX.js 1\r\nPING\r\n",
+        )
+        .await;
+    assert_eq!(client.read_frame().await, Frame::Pong);
+
+    let create = json!({
+        "name": "LIMITS",
+        "subjects": ["lim.*"],
+        "storage": "memory",
+        "max_msgs": 3,
+    })
+    .to_string();
+    let _ = js_request(
+        &mut client,
+        "$JS.API.STREAM.CREATE.LIMITS",
+        create.as_bytes(),
+    )
+    .await;
+    for index in 1..=5 {
+        let ack = js_request(&mut client, "lim.a", index.to_string().as_bytes()).await;
+        assert_eq!(ack["stream"], "LIMITS");
+        assert_eq!(ack["seq"], index);
+    }
+    let info = js_request(&mut client, "$JS.API.STREAM.INFO.LIMITS", b"{}").await;
+    assert_eq!(info["state"]["messages"], 3);
+    assert_eq!(info["state"]["first_seq"], 3);
+    assert_eq!(info["state"]["last_seq"], 5);
+
+    let create = json!({
+        "name": "DISCARDNEW",
+        "subjects": ["dn.*"],
+        "storage": "memory",
+        "max_msgs": 3,
+        "discard": "new",
+    })
+    .to_string();
+    let _ = js_request(
+        &mut client,
+        "$JS.API.STREAM.CREATE.DISCARDNEW",
+        create.as_bytes(),
+    )
+    .await;
+    for index in 1..=3 {
+        let ack = js_request(&mut client, "dn.a", index.to_string().as_bytes()).await;
+        assert_eq!(ack["seq"], index);
+    }
+    for index in 4..=5 {
+        let error = js_request(&mut client, "dn.a", index.to_string().as_bytes()).await;
+        assert_eq!(error["error"]["code"], 503);
+        assert_eq!(error["error"]["err_code"], 10077);
+        assert_eq!(error["error"]["description"], "maximum messages exceeded");
+        assert_eq!(error["stream"], "DISCARDNEW");
+        assert_eq!(error["seq"], 0);
+    }
+    let info = js_request(&mut client, "$JS.API.STREAM.INFO.DISCARDNEW", b"{}").await;
+    assert_eq!(info["state"]["messages"], 3);
+    assert_eq!(info["state"]["first_seq"], 1);
+    assert_eq!(info["state"]["last_seq"], 3);
+
+    let create = json!({
+        "name": "SIZE",
+        "subjects": ["sz.*"],
+        "storage": "memory",
+        "max_msg_size": 5,
+    })
+    .to_string();
+    let _ = js_request(&mut client, "$JS.API.STREAM.CREATE.SIZE", create.as_bytes()).await;
+    assert_eq!(js_request(&mut client, "sz.a", b"12345").await["seq"], 1);
+    let error = js_request(&mut client, "sz.b", b"123456").await;
+    assert_eq!(error["error"]["code"], 400);
+    assert_eq!(error["error"]["err_code"], 10054);
+    assert_eq!(
+        error["error"]["description"],
+        "message size exceeds maximum allowed"
+    );
+    assert_eq!(error["stream"], "SIZE");
+    assert_eq!(error["seq"], 0);
+    assert_eq!(js_request(&mut client, "sz.c", b"").await["seq"], 2);
+    let info = js_request(&mut client, "$JS.API.STREAM.INFO.SIZE", b"{}").await;
+    assert_eq!(info["state"]["messages"], 2);
+    assert_eq!(info["state"]["first_seq"], 1);
+    assert_eq!(info["state"]["last_seq"], 2);
+
+    let create = json!({
+        "name": "DEDUP",
+        "subjects": ["dd.*"],
+        "storage": "memory",
+    })
+    .to_string();
+    let created = js_request(
+        &mut client,
+        "$JS.API.STREAM.CREATE.DEDUP",
+        create.as_bytes(),
+    )
+    .await;
+    assert_eq!(created["config"]["duplicate_window"], 120_000_000_000u64);
+    let id1 = b"NATS/1.0\r\nNats-Msg-Id: id1\r\n\r\n";
+    let id2 = b"NATS/1.0\r\nNats-Msg-Id: id2\r\n\r\n";
+    let ack = js_publish_with_headers(&mut client, "dd.a", id1, b"one").await;
+    assert_eq!(ack["seq"], 1);
+    assert!(ack.get("duplicate").is_none());
+    let ack = js_publish_with_headers(&mut client, "dd.a", id1, b"two").await;
+    assert_eq!(ack["seq"], 1);
+    assert_eq!(ack["duplicate"], true);
+    let ack = js_publish_with_headers(&mut client, "dd.a", id2, b"three").await;
+    assert_eq!(ack["seq"], 2);
+    let ack = js_publish_with_headers(&mut client, "dd.a", id1, b"four").await;
+    assert_eq!(ack["seq"], 1);
+    assert_eq!(ack["duplicate"], true);
+    let info = js_request(&mut client, "$JS.API.STREAM.INFO.DEDUP", b"{}").await;
+    assert_eq!(info["state"]["messages"], 2);
+    assert_eq!(info["state"]["first_seq"], 1);
+    assert_eq!(info["state"]["last_seq"], 2);
+    let message = js_request(&mut client, "$JS.API.STREAM.MSG.GET.DEDUP", b"{\"seq\":1}").await;
+    assert_eq!(message["message"]["data"], "b25l");
     server.shutdown().await;
 }
