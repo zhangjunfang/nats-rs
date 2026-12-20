@@ -19,8 +19,8 @@
 
 环境记录见 [clean-environment.txt](../artifacts/verification/v0.5.0/clean-environment.txt)。
 本轮运行环境：Ubuntu 22.04 WSL（此前验证环境在轮次间被环境重置，已重新导入恢复；
-一次完整干净测试在恢复后的环境运行）。软件版本以该文件实际记录为准，
-预期 `rustc 1.100.1`、`cargo 1.100.1`、`nats-py 2.17.0`、`OpenSSL 3.0.13`。
+一次完整干净测试在恢复后的环境运行）。实际软件版本：`rustc 1.100.1`、`cargo 1.100.1`、
+`Python 3.10.12`、`OpenSSL 3.0.2`、`git 2.34.1`、`nats-py 2.17.0`。
 
 ## 一键复现
 
