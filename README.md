@@ -61,7 +61,7 @@
 | S31 | 单节点空拓扑监控：`/routez`（server_id/server_name/now/num_routes0/routes[]）、`/gatewayz` 空 maps、`/leafz` leafnodes0/leafs[] | [S31](docs/scenarios/S31-monitoring-topology.md) |
 | S32 | `/accountz`：默认单账户列表 `$SYS`/`$G`、`include_unused=true` 无额外项、未知 acc 400 text；**有效 acc 详情未实现（候选 501）** | [S32](docs/scenarios/S32-monitoring-accountz.md) |
 | S33 | `/connz?auth=1/true`：连接 `authorized_user`（users、no_auth_user guest）；无 auth/auth=0 不输出字段；auth=maybe 400 text | [S33](docs/scenarios/S33-monitoring-connz-auth.md) |
-| S34 | `/accountz?acc=$G` 空闲 JS-off 默认账户详情子集（imports 4/统计4、动态归一化）；有客户端/JS on 或 `$SYS` 详情仍 501 未实现 | [S34](docs/scenarios/S34-monitoring-accountz-detail.md) |
+| S34 | `/accountz?acc=$G` 无订阅 JS-off 详情子集（可含已连接无订阅客户端，client_connections 动态）；有客户端订阅/JS on 或非空闲 `$SYS` 详情仍 501 未实现 | [S34](docs/scenarios/S34-monitoring-accountz-detail.md) |
 | S35 | `/accountz?acc=$SYS` 空闲 JS-off 系统账户详情子集（is_system、exports4、imports1、统计56）；有客户端/JS on 仍 501 | [S35](docs/scenarios/S35-monitoring-accountz-sys-detail.md) |
 
 每个场景文档包含业务流程图、逻辑流程图、数据流程图，以及分别对应 `nats-server` 与
