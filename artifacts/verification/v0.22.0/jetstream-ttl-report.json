@@ -1,0 +1,256 @@
+{
+  "candidate": "/tmp/nats-rs-clean.UxB99Ybc/target/release/nats-rs",
+  "candidate_transcript": [
+    [
+      "ttl-create-config",
+      {
+        "allow_msg_ttl": false,
+        "duplicate_window": 600000000,
+        "max_age": 600000000,
+        "name": "TTL",
+        "storage": "memory",
+        "subjects": [
+          "ttl.*"
+        ]
+      }
+    ],
+    [
+      "ttl-pub-1",
+      {
+        "seq": 1,
+        "stream": "TTL"
+      }
+    ],
+    [
+      "ttl-pub-2",
+      {
+        "seq": 2,
+        "stream": "TTL"
+      }
+    ],
+    [
+      "ttl-pub-3",
+      {
+        "seq": 3,
+        "stream": "TTL"
+      }
+    ],
+    [
+      "ttl-immediate-state",
+      {
+        "bytes_nonzero": true,
+        "consumer_count": 0,
+        "first_seq": 1,
+        "first_ts_present": true,
+        "last_seq": 3,
+        "last_ts_present": true,
+        "messages": 3,
+        "num_deleted": 0,
+        "num_subjects": 1
+      }
+    ],
+    [
+      "ttl-expired-state",
+      {
+        "bytes_nonzero": false,
+        "consumer_count": 0,
+        "first_seq": 4,
+        "first_ts_present": false,
+        "last_seq": 3,
+        "last_ts_present": true,
+        "messages": 0,
+        "num_deleted": 0,
+        "num_subjects": 0
+      }
+    ],
+    [
+      "ttl-get-expired-1",
+      {
+        "error": {
+          "code": 404,
+          "description": "no message found",
+          "err_code": 10037
+        },
+        "type": "io.nats.jetstream.api.v1.stream_msg_get_response"
+      }
+    ],
+    [
+      "ttl-get-expired-3",
+      {
+        "error": {
+          "code": 404,
+          "description": "no message found",
+          "err_code": 10037
+        },
+        "type": "io.nats.jetstream.api.v1.stream_msg_get_response"
+      }
+    ],
+    [
+      "ttl-pub-4",
+      {
+        "seq": 4,
+        "stream": "TTL"
+      }
+    ],
+    [
+      "ttl-after-publish-state",
+      {
+        "bytes_nonzero": true,
+        "consumer_count": 0,
+        "first_seq": 4,
+        "first_ts_present": true,
+        "last_seq": 4,
+        "last_ts_present": true,
+        "messages": 1,
+        "num_deleted": 0,
+        "num_subjects": 1
+      }
+    ],
+    [
+      "ttl-after-second-expire-state",
+      {
+        "bytes_nonzero": false,
+        "consumer_count": 0,
+        "first_seq": 5,
+        "first_ts_present": false,
+        "last_seq": 4,
+        "last_ts_present": true,
+        "messages": 0,
+        "num_deleted": 0,
+        "num_subjects": 0
+      }
+    ]
+  ],
+  "passed": true,
+  "reference": "/tmp/nats-rs-clean.UxB99Ybc/reference/nats-server-v2.15.4-linux-amd64/nats-server",
+  "reference_transcript": [
+    [
+      "ttl-create-config",
+      {
+        "allow_msg_ttl": false,
+        "duplicate_window": 600000000,
+        "max_age": 600000000,
+        "name": "TTL",
+        "storage": "memory",
+        "subjects": [
+          "ttl.*"
+        ]
+      }
+    ],
+    [
+      "ttl-pub-1",
+      {
+        "seq": 1,
+        "stream": "TTL"
+      }
+    ],
+    [
+      "ttl-pub-2",
+      {
+        "seq": 2,
+        "stream": "TTL"
+      }
+    ],
+    [
+      "ttl-pub-3",
+      {
+        "seq": 3,
+        "stream": "TTL"
+      }
+    ],
+    [
+      "ttl-immediate-state",
+      {
+        "bytes_nonzero": true,
+        "consumer_count": 0,
+        "first_seq": 1,
+        "first_ts_present": true,
+        "last_seq": 3,
+        "last_ts_present": true,
+        "messages": 3,
+        "num_deleted": 0,
+        "num_subjects": 1
+      }
+    ],
+    [
+      "ttl-expired-state",
+      {
+        "bytes_nonzero": false,
+        "consumer_count": 0,
+        "first_seq": 4,
+        "first_ts_present": false,
+        "last_seq": 3,
+        "last_ts_present": true,
+        "messages": 0,
+        "num_deleted": 0,
+        "num_subjects": 0
+      }
+    ],
+    [
+      "ttl-get-expired-1",
+      {
+        "error": {
+          "code": 404,
+          "description": "no message found",
+          "err_code": 10037
+        },
+        "type": "io.nats.jetstream.api.v1.stream_msg_get_response"
+      }
+    ],
+    [
+      "ttl-get-expired-3",
+      {
+        "error": {
+          "code": 404,
+          "description": "no message found",
+          "err_code": 10037
+        },
+        "type": "io.nats.jetstream.api.v1.stream_msg_get_response"
+      }
+    ],
+    [
+      "ttl-pub-4",
+      {
+        "seq": 4,
+        "stream": "TTL"
+      }
+    ],
+    [
+      "ttl-after-publish-state",
+      {
+        "bytes_nonzero": true,
+        "consumer_count": 0,
+        "first_seq": 4,
+        "first_ts_present": true,
+        "last_seq": 4,
+        "last_ts_present": true,
+        "messages": 1,
+        "num_deleted": 0,
+        "num_subjects": 1
+      }
+    ],
+    [
+      "ttl-after-second-expire-state",
+      {
+        "bytes_nonzero": false,
+        "consumer_count": 0,
+        "first_seq": 5,
+        "first_ts_present": false,
+        "last_seq": 4,
+        "last_ts_present": true,
+        "messages": 0,
+        "num_deleted": 0,
+        "num_subjects": 0
+      }
+    ]
+  ],
+  "scenarios": [
+    {
+      "candidate_events": 11,
+      "equal": true,
+      "reference_events": 11,
+      "scenario": "S24-jetstream-ttl"
+    }
+  ],
+  "target_nats_server": "v2.15.4"
+}

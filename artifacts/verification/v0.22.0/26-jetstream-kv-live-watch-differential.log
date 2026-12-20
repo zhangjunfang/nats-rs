@@ -1,0 +1,3 @@
+[PASS] S28-jetstream-kv-live-watch: 10 normalized events
+report: /mnt/f/DSH-code/nats-rs/artifacts/verification/v0.22.0/jetstream-kv-live-watch-report.json
+JetStream KV live watch differential result: PASS

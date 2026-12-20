@@ -1,0 +1,2 @@
+{"limited_deliveries": 2, "nats_py_version": "2.17.0", "no_responders": "NoRespondersError", "other_count": 40, "rpc_response": "echo:ping", "wildcard_deliveries": 2, "worker_counts": {"other": 40, "w1": 18, "w2": 22}}
+nats-py interop result: PASS (/tmp/nats-rs-clean.UxB99Ybc/target/release/nats-rs)

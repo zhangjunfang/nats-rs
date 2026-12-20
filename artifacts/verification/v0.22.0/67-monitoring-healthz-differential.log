@@ -1,0 +1,3 @@
+[PASS] S29-monitoring-healthz: 36 normalized events
+report: /mnt/f/DSH-code/nats-rs/artifacts/verification/v0.22.0/monitoring-healthz-report.json
+/healthz differential result: PASS
