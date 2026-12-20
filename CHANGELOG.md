@@ -2,6 +2,47 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.2.0] - 2026-12-20
+
+### 新增
+
+- S07 简单身份认证：上游同名 CLI `--user`、`--pass`、`--auth`；非空用户名或 token 令
+  `INFO.auth_required=true`；未认证首命令与错误凭据返回 `Authorization Violation`；
+  默认 2 秒 `Authentication Timeout`；token 对 user/pass 的优先级；第二次 CONNECT 重新认证
+  并保留未提供的凭据字段；密码/token 常量时间比较。
+- S08 服务端心跳：成功 CONNECT 后启动 keepalive；首个计时器上限 2 秒并加 0..20% 随机；
+  后续按 `ping_interval`；`PONG` 清零 outstanding；`ping_max` 超限发送 `Stale Connection`
+  并关闭；PING/SUB/UNSUB/PUB/HPUB 活动更新 `last_in` 以推迟 PING；第二次 CONNECT 重启首计时器。
+- S09 资源上限：`max_connections` 在 INFO 后登记前检查并拒绝、断开后释放名额；
+  `max_subscriptions` 按连接有效 SID 数限制；达到上限先于重复 SID 检查；UNSUB、
+  自动退订与断连释放名额。
+- 配置文件顶层标量子集：`host/net`、`port`、`server_name`、`max_payload`、
+  `max_control_line`、`max_connect_line`、`max_connections/max_conn`、
+  `max_subscriptions/max_subs`、`ping_interval`、`ping_max`；上游 0 值归一化；
+  块/数组/未知键明确失败。`-c/--config` 加载后由 CLI 参数覆盖。
+- 新增治理场景文档 S07-S09（各自五张 Mermaid 图），更新架构、追踪矩阵与上游基线。
+- 新增 `tests/differential/governance.py`（S07-S09 逐帧差分）与
+  `tests/interop/nats_py_governance.py`（官方 nats-py 认证与 keepalive 互操作）。
+- `scripts/clean-test.sh` 扩展到治理差分与两套 nats-py 互操作，输出目录按 VERSION 自动选择。
+
+### 验证
+
+- Rust 测试：22 个库单元测试 + 15 个 core 集成测试 + 8 个 governance 集成测试，
+  共 **45 通过，0 失败**。
+- 官方 `nats-server v2.15.4` 核心差分保持通过：164 个确定性事件 + 13 个队列不变量。
+- 官方 `nats-server v2.15.4` 治理差分：7 个场景子项全部一致，共 92 个归一化事件。
+- 官方 `nats-py 2.17.0` 核心 smoke 与治理 interop（user/pass、token、40ms keepalive）
+  在参考服务器与 nats-rs 上均通过。
+- 证据：`artifacts/verification/v0.2.0/`；v0.1.0 证据保留在 `artifacts/verification/v0.1.0/`。
+
+### 尚未实现（不能宣称全量 1:1）
+
+- JetStream、集群 routes/gateway/leafnode、MQTT、WebSocket、TLS、nkey/JWT/operator、
+  多用户/权限/账户、bcrypt、`no_auth_user`、认证 callout。
+- 配置文件块/数组/变量/包含/热重载、监控 HTTP、账户导入导出/主题映射/转换、消息追踪、
+  慢消费者、`max_pending`、账户级限制、`max_sub_tokens`、系统/通知账户、信号控制等。
+- keepalive 的每小时 RTT 重测、`DisableShortFirstPing` 与集群/叶子/Gateway 专用设置。
+
 ## [0.1.0] - 2026-12-20
 
 ### 新增
@@ -42,3 +83,4 @@
 - 跨节点队列组权重与路由回声规则。
 
 [0.1.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.1.0
+[0.2.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.2.0

@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::io;
 use std::net::SocketAddr;
-use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -27,6 +27,8 @@ pub const NATS_RS_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 const OK: &[u8] = b"+OK\r\n";
 const PONG: &[u8] = b"PONG\r\n";
+const PING: &[u8] = b"PING\r\n";
+const FIRST_CLIENT_PING_INTERVAL: Duration = Duration::from_secs(2);
 
 /// Entry point for starting the server.
 pub struct Server;
@@ -45,7 +47,20 @@ pub struct RunningServer {
 }
 
 impl RunningServer {
-    pub async fn start(config: ServerConfig) -> io::Result<Self> {
+    pub async fn start(mut config: ServerConfig) -> io::Result<Self> {
+        // `setDefaults` in upstream opts.go normalizes zero values.
+        if config.ping_interval.is_zero() {
+            config.ping_interval = Duration::from_secs(120);
+        }
+        if config.max_pings_out == 0 {
+            config.max_pings_out = 2;
+        }
+        if config.auth_timeout.is_zero() {
+            config.auth_timeout = Duration::from_secs(2);
+        }
+        if config.max_connections == 0 {
+            config.max_connections = 64 * 1024;
+        }
         if let Some(name) = config.server_name.as_deref() {
             if name.chars().any(char::is_whitespace) {
                 return Err(io::Error::new(
@@ -138,6 +153,8 @@ struct InfoJson<'a> {
     host: &'a str,
     port: u16,
     headers: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    auth_required: Option<bool>,
     max_payload: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
     client_id: Option<u64>,
@@ -159,6 +176,7 @@ impl ServerShared {
             host: &self.host,
             port: self.port,
             headers: true,
+            auth_required: self.config.auth_required().then_some(true),
             max_payload: self.config.max_payload,
             client_id: Some(client_id),
             client_ip: Some(client_ip),
@@ -221,6 +239,10 @@ struct ClientShared {
     protocol: AtomicI64,
     connect_received: AtomicBool,
     first_pong_sent: AtomicBool,
+    ping_out: AtomicUsize,
+    rtt_known: AtomicBool,
+    last_in: Mutex<tokio::time::Instant>,
+    credentials: Mutex<ClientCredentials>,
 }
 
 impl ClientShared {
@@ -238,11 +260,30 @@ impl ClientShared {
             protocol: AtomicI64::new(0),
             connect_received: AtomicBool::new(false),
             first_pong_sent: AtomicBool::new(false),
+            ping_out: AtomicUsize::new(0),
+            rtt_known: AtomicBool::new(false),
+            last_in: Mutex::new(tokio::time::Instant::now()),
+            credentials: Mutex::new(ClientCredentials::default()),
         }
+    }
+
+    fn touch_activity(&self) {
+        let mut last_in = self
+            .last_in
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        *last_in = tokio::time::Instant::now();
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Default)]
+struct ClientCredentials {
+    username: Option<String>,
+    password: Option<String>,
+    token: Option<String>,
+}
+
+#[derive(Clone)]
 struct ClientOptions {
     verbose: bool,
     pedantic: bool,
@@ -250,6 +291,9 @@ struct ClientOptions {
     headers: bool,
     no_responders: bool,
     protocol: i64,
+    username: Option<String>,
+    password: Option<String>,
+    token: Option<String>,
 }
 
 impl Default for ClientOptions {
@@ -261,11 +305,19 @@ impl Default for ClientOptions {
             headers: false,
             no_responders: false,
             protocol: 0,
+            username: None,
+            password: None,
+            token: None,
         }
     }
 }
 
 fn load_options(client: &ClientShared) -> ClientOptions {
+    let credentials = client
+        .credentials
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone();
     ClientOptions {
         verbose: client.verbose.load(Ordering::Relaxed),
         pedantic: client.pedantic.load(Ordering::Relaxed),
@@ -273,10 +325,13 @@ fn load_options(client: &ClientShared) -> ClientOptions {
         headers: client.headers.load(Ordering::Relaxed),
         no_responders: client.no_responders.load(Ordering::Relaxed),
         protocol: client.protocol.load(Ordering::Relaxed),
+        username: credentials.username,
+        password: credentials.password,
+        token: credentials.token,
     }
 }
 
-fn store_options(client: &ClientShared, options: ClientOptions) {
+fn store_options(client: &ClientShared, options: &ClientOptions) {
     client.verbose.store(options.verbose, Ordering::Relaxed);
     client.pedantic.store(options.pedantic, Ordering::Relaxed);
     client.echo.store(options.echo, Ordering::Relaxed);
@@ -285,6 +340,13 @@ fn store_options(client: &ClientShared, options: ClientOptions) {
         .no_responders
         .store(options.no_responders, Ordering::Relaxed);
     client.protocol.store(options.protocol, Ordering::Relaxed);
+    let mut credentials = client
+        .credentials
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    credentials.username = options.username.clone();
+    credentials.password = options.password.clone();
+    credentials.token = options.token.clone();
 }
 
 fn json_bool(map: &serde_json::Map<String, Value>, key: &str, out: &mut bool) -> Result<(), ()> {
@@ -301,6 +363,21 @@ fn json_bool(map: &serde_json::Map<String, Value>, key: &str, out: &mut bool) ->
 fn validate_string_field(map: &serde_json::Map<String, Value>, key: &str) -> Result<(), ()> {
     match map.get(key) {
         None | Some(Value::Null) | Some(Value::String(_)) => Ok(()),
+        Some(_) => Err(()),
+    }
+}
+
+fn json_string(
+    map: &serde_json::Map<String, Value>,
+    key: &str,
+    out: &mut Option<String>,
+) -> Result<(), ()> {
+    match map.get(key) {
+        None | Some(Value::Null) => Ok(()),
+        Some(Value::String(value)) => {
+            *out = Some(value.clone());
+            Ok(())
+        }
         Some(_) => Err(()),
     }
 }
@@ -322,6 +399,9 @@ fn parse_connect_options(raw: &str, mut options: ClientOptions) -> Result<Client
     json_bool(&map, "echo", &mut options.echo)?;
     json_bool(&map, "headers", &mut options.headers)?;
     json_bool(&map, "no_responders", &mut options.no_responders)?;
+    json_string(&map, "user", &mut options.username)?;
+    json_string(&map, "pass", &mut options.password)?;
+    json_string(&map, "auth_token", &mut options.token)?;
 
     // Other ClientOpts scalar fields do affect whether Go's JSON decoder
     // rejects the CONNECT, even though v0.1 has no auth/TLS subsystem yet.
@@ -333,9 +413,6 @@ fn parse_connect_options(raw: &str, mut options: ClientOptions) -> Result<Client
         "nkey",
         "jwt",
         "sig",
-        "auth_token",
-        "user",
-        "pass",
         "name",
         "lang",
         "version",
@@ -402,6 +479,63 @@ async fn write_loop(mut writer: OwnedWriteHalf, mut rx: mpsc::UnboundedReceiver<
     let _ = writer.shutdown().await;
 }
 
+/// Server-initiated liveness probe. Mirrors the client path of
+/// `processPingTimer` in nats-server v2.15.4: the first timer is capped at
+/// two seconds and randomized by up to 20%, later timers use PingInterval;
+/// active input can defer a ping, PONG clears outstanding pings and the
+/// (maxPingsOut + 1)-th due ping emits `Stale Connection` and closes.
+async fn keepalive_task(
+    client: Arc<ClientShared>,
+    ping_interval: Duration,
+    max_pings_out: usize,
+    close_tx: watch::Sender<bool>,
+    mut session_close_rx: watch::Receiver<bool>,
+    mut shutdown: watch::Receiver<bool>,
+) {
+    let mut first = true;
+    loop {
+        let base = if first {
+            ping_interval.min(FIRST_CLIENT_PING_INTERVAL)
+        } else {
+            ping_interval
+        };
+        let delay = if first {
+            let span = (base / 5).as_nanos() as u64;
+            if span > 0 {
+                base + Duration::from_nanos(fastrand::u64(0..span))
+            } else {
+                base
+            }
+        } else {
+            base
+        };
+        tokio::select! {
+            _ = shutdown.wait_for(|value| *value) => break,
+            _ = session_close_rx.wait_for(|value| *value) => break,
+            _ = tokio::time::sleep(delay) => {
+                first = false;
+                let now = tokio::time::Instant::now();
+                let last_in = *client
+                    .last_in
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                let need_rtt = !client.rtt_known.load(Ordering::Relaxed);
+                if now.saturating_duration_since(last_in) < ping_interval && !need_rtt {
+                    continue;
+                }
+                let outstanding = client.ping_out.load(Ordering::Relaxed);
+                if outstanding + 1 > max_pings_out {
+                    send_error(&client, "Stale Connection");
+                    let _ = close_tx.send(true);
+                    break;
+                }
+                client.ping_out.store(outstanding + 1, Ordering::Relaxed);
+                let _ = client.tx.send(Bytes::from_static(PING));
+            }
+        }
+    }
+}
+
 async fn client_task(
     stream: TcpStream,
     peer: SocketAddr,
@@ -412,30 +546,67 @@ async fn client_task(
     let (read_half, write_half) = stream.into_split();
     let (tx, rx) = mpsc::unbounded_channel::<Bytes>();
 
-    let (cid, client) = {
+    let (cid, client, rejected) = {
         let mut state = lock_state(&shared.state);
         let cid = state.next_cid;
         state.next_cid = state.next_cid.wrapping_add(1);
         let client = Arc::new(ClientShared::new(cid, tx.clone()));
-        state.clients.insert(
-            cid,
-            ClientRecord {
-                shared: client.clone(),
-                sids: HashMap::new(),
-            },
-        );
-        (cid, client)
+        let limit = shared.config.max_connections;
+        let rejected = limit < 0 || (limit > 0 && state.clients.len() as i64 >= limit);
+        if !rejected {
+            state.clients.insert(
+                cid,
+                ClientRecord {
+                    shared: client.clone(),
+                    sids: HashMap::new(),
+                },
+            );
+        }
+        (cid, client, rejected)
     };
     let _ = tx.send(shared.info_bytes(cid, &peer_ip, false));
     drop(tx);
 
     let mut writer = tokio::spawn(write_loop(write_half, rx));
+    if rejected {
+        // Upstream sends the initial INFO before checking MaxConn, then emits
+        // `-ERR 'maximum connections exceeded'` and closes without adding the
+        // client to the connection map.
+        send_error(&client, "maximum connections exceeded");
+        drop(client);
+        tokio::select! {
+            _ = &mut writer => {}
+            _ = tokio::time::sleep(Duration::from_secs(2)) => {
+                writer.abort();
+                let _ = writer.await;
+            }
+        }
+        return;
+    }
+
     let mut reader = BufReader::with_capacity(8 * 1024, read_half);
     let max_line = shared.max_line_bytes();
+    let (session_close_tx, mut session_close_rx) = watch::channel(false);
+    let mut auth_deadline = shared
+        .config
+        .auth_required()
+        .then(|| tokio::time::Instant::now() + shared.config.auth_timeout);
+    let mut authorized = !shared.config.auth_required();
+    let mut keepalive: Option<JoinHandle<()>> = None;
 
     'session: loop {
         let line_result = tokio::select! {
             _ = shutdown.wait_for(|value| *value) => break,
+            _ = session_close_rx.wait_for(|value| *value) => break,
+            _ = async {
+                match auth_deadline {
+                    Some(deadline) => tokio::time::sleep_until(deadline).await,
+                    None => std::future::pending::<()>().await,
+                }
+            } => {
+                send_error(&client, "Authentication Timeout");
+                break;
+            }
             result = read_control_line(&mut reader, max_line) => result,
         };
         let line = match line_result {
@@ -482,6 +653,21 @@ async fn client_task(
             Err(ParseCommandError::Malformed) => break,
         };
 
+        if !authorized && !matches!(&command, Command::Connect(_)) {
+            send_error(&client, "Authorization Violation");
+            break;
+        }
+        if matches!(
+            &command,
+            Command::Ping
+                | Command::Sub { .. }
+                | Command::Unsub { .. }
+                | Command::Pub { .. }
+                | Command::Hpub { .. }
+        ) {
+            client.touch_activity();
+        }
+
         match command {
             Command::Ping => {
                 // Upstream sets firstPongSent on the first PING after
@@ -499,8 +685,14 @@ async fn client_task(
                     let _ = client.tx.send(shared.info_bytes(cid, &peer_ip, true));
                 }
             }
-            Command::Pong => {}
+            Command::Pong => {
+                client.ping_out.store(0, Ordering::Relaxed);
+                client.rtt_known.store(true, Ordering::Relaxed);
+            }
             Command::Connect(raw) => {
+                // Upstream clears the auth timer before JSON unmarshalling
+                // even if the CONNECT is ultimately rejected or malformed.
+                auth_deadline = None;
                 let current = load_options(&client);
                 let options = match parse_connect_options(&raw, current) {
                     Ok(options) => options,
@@ -511,8 +703,20 @@ async fn client_task(
                     let mut state = lock_state(&shared.state);
                     state.clear_client_subs(client.id);
                 }
-                store_options(&client, options);
+                store_options(&client, &options);
                 client.connect_received.store(true, Ordering::Release);
+
+                let allowed = !shared.config.auth_required()
+                    || shared.config.credentials_match(
+                        options.username.as_deref(),
+                        options.password.as_deref(),
+                        options.token.as_deref(),
+                    );
+                if !allowed {
+                    send_error(&client, "Authorization Violation");
+                    break;
+                }
+                authorized = true;
 
                 // ClientProtoZero..=ClientProtoInfo in v2.15.4 are 0..=1.
                 if !(0..=1).contains(&options.protocol) {
@@ -526,6 +730,18 @@ async fn client_task(
                 if options.verbose {
                     let _ = client.tx.send(Bytes::from_static(OK));
                 }
+                if let Some(previous) = keepalive.take() {
+                    previous.abort();
+                    let _ = previous.await;
+                }
+                keepalive = Some(tokio::spawn(keepalive_task(
+                    client.clone(),
+                    shared.config.ping_interval,
+                    shared.config.max_pings_out,
+                    session_close_tx.clone(),
+                    session_close_rx.clone(),
+                    shutdown.clone(),
+                )));
             }
             Command::Sub {
                 subject,
@@ -533,6 +749,17 @@ async fn client_task(
                 sid,
             } => {
                 let mut state = lock_state(&shared.state);
+                let at_limit = shared.config.max_subscriptions.is_some_and(|limit| {
+                    state
+                        .clients
+                        .get(&client.id)
+                        .is_some_and(|record| record.sids.len() >= limit)
+                });
+                if at_limit {
+                    drop(state);
+                    send_error(&client, "maximum subscriptions exceeded");
+                    continue 'session;
+                }
                 let duplicate = state
                     .clients
                     .get(&client.id)
@@ -618,14 +845,19 @@ async fn client_task(
                     send_error(&client, "Maximum Payload Violation");
                     break;
                 }
-                let payload = match read_payload(&mut reader, size, &mut shutdown).await {
-                    PayloadResult::Data(data) => data,
-                    PayloadResult::Shutdown | PayloadResult::Eof => break,
-                    PayloadResult::BadTerminator => {
-                        send_error(&client, "Unknown Protocol Operation");
-                        break;
-                    }
-                };
+                let payload =
+                    match read_payload(&mut reader, size, &mut shutdown, &mut session_close_rx)
+                        .await
+                    {
+                        PayloadResult::Data(data) => data,
+                        PayloadResult::Shutdown
+                        | PayloadResult::SessionClosed
+                        | PayloadResult::Eof => break,
+                        PayloadResult::BadTerminator => {
+                            send_error(&client, "Unknown Protocol Operation");
+                            break;
+                        }
+                    };
                 let verbose = client.verbose.load(Ordering::Relaxed);
                 let mut state = lock_state(&shared.state);
                 if verbose {
@@ -656,9 +888,18 @@ async fn client_task(
                     send_error(&client, "Maximum Payload Violation");
                     break;
                 }
-                let data = match read_payload(&mut reader, total_len, &mut shutdown).await {
+                let data = match read_payload(
+                    &mut reader,
+                    total_len,
+                    &mut shutdown,
+                    &mut session_close_rx,
+                )
+                .await
+                {
                     PayloadResult::Data(data) => data,
-                    PayloadResult::Shutdown | PayloadResult::Eof => break,
+                    PayloadResult::Shutdown | PayloadResult::SessionClosed | PayloadResult::Eof => {
+                        break;
+                    }
                     PayloadResult::BadTerminator => {
                         send_error(&client, "Unknown Protocol Operation");
                         break;
@@ -675,6 +916,10 @@ async fn client_task(
         }
     }
 
+    if let Some(task) = keepalive.take() {
+        task.abort();
+        let _ = task.await;
+    }
     {
         let mut state = lock_state(&shared.state);
         state.clear_client_subs(client.id);
@@ -737,12 +982,14 @@ enum PayloadResult {
     BadTerminator,
     Eof,
     Shutdown,
+    SessionClosed,
 }
 
 async fn read_payload<R: AsyncRead + Unpin>(
     reader: &mut R,
     size: usize,
     shutdown: &mut watch::Receiver<bool>,
+    session_close_rx: &mut watch::Receiver<bool>,
 ) -> PayloadResult {
     let Some(buffer_size) = size.checked_add(2) else {
         return PayloadResult::Eof;
@@ -752,6 +999,7 @@ async fn read_payload<R: AsyncRead + Unpin>(
     tokio::pin!(read);
     let result = tokio::select! {
         _ = shutdown.wait_for(|value| *value) => return PayloadResult::Shutdown,
+        _ = session_close_rx.wait_for(|value| *value) => return PayloadResult::SessionClosed,
         result = &mut read => result,
     };
     if result.is_err() {
@@ -1039,14 +1287,16 @@ mod tests {
     #[test]
     fn null_fields_keep_previous_values_and_wrong_types_fail() {
         let defaults = ClientOptions::default();
-        let options =
-            parse_connect_options(r#"{"verbose":null,"protocol":null,"name":null}"#, defaults)
-                .unwrap();
+        let options = parse_connect_options(
+            r#"{"verbose":null,"protocol":null,"name":null}"#,
+            defaults.clone(),
+        )
+        .unwrap();
         assert!(options.verbose);
         assert_eq!(options.protocol, 0);
-        assert!(parse_connect_options(r#"{"verbose":"no"}"#, defaults).is_err());
-        assert!(parse_connect_options(r#"{"protocol":1.5}"#, defaults).is_err());
-        assert!(parse_connect_options(r#"[]"#, defaults).is_err());
+        assert!(parse_connect_options(r#"{"verbose":"no"}"#, defaults.clone()).is_err());
+        assert!(parse_connect_options(r#"{"protocol":1.5}"#, defaults.clone()).is_err());
+        assert!(parse_connect_options(r#"[]"#, defaults.clone()).is_err());
         assert!(parse_connect_options("null", defaults).is_ok());
     }
 

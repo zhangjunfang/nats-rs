@@ -1,11 +1,13 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.1.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.2.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
 完整协议帧 transcript；S06 的队列部分只比较确定性不变量。
+[tests/differential/governance.py](../tests/differential/governance.py) 对 S07-S09 使用同一方法，
+其中可交互 keepalive 只比较存活不变量，Stale 序列逐帧比较。
 
 ## 总表
 
@@ -17,6 +19,9 @@
 | S04 退订与重连选项 | `server/client.go:processUnsub,unsubscribe,deliverMsg,processSubEx,clearAccountSubs` | `src/server.rs:client_task` 的 Sub/Unsub/Connect 分支；`State::remove_sub,clear_client_subs,deliver` | `unsubscribe_immediate_and_auto_unsubscribe_limits`；`duplicate_sid_is_ignored_and_second_connect_clears_subscriptions` | S03 transcript：+OK 顺序、恰好 2 条、重复 SID、第二次 CONNECT 清理、未知 SID | 已对齐（范围内） |
 | S05 headers 与 no responders | `server/client.go:processHeaderPub,processConnect,deliverMsg,subForReply,processInboundClientMsg` | `src/server.rs:client_task` 的 Hpub/Connect 分支；`State::publish,reply_sid`；`build_frame,build_no_responders_frame` | `headers_forward_strip_and_no_responders`；`hpub_without_headers_is_rejected_before_payload_consumption`；`echo_false_skips_sender_for_plain_and_queue_delivery`；帧编码单元测试 | S04 transcript：HMSG 转发、旧客户端剥离、503 头字节、无本地 reply 订阅不发 503、echo:false 及其 503 | 已对齐（范围内） |
 | S06 校验与错误 | `server/parser.go`；`server/client.go:processPub,processSubEx,readLoop,maxPayloadViolation`；`server/sublist.go:isValidSubject,isValidLiteralSubject`；`server/util.go:parseSize` | `src/protocol.rs:parse_command,parse_size,control_arg_len`；`src/subject.rs`；`src/server.rs:read_control_line,read_payload,client_task` | `invalid_subscription_and_pedantic_publish_errors_keep_connection_open`；`max_payload_error_is_flushed_before_close`；`unknown_protocol_and_bad_payload_terminator_close_with_error`；`connect_validation_errors_flush_and_close`；parser/subject 单元测试 | S05 transcript：非法订阅/发布、pedantic 开关、坏 JSON/类型、协议与 headers 组合、HPUB 未协商、未知 opcode、坏 CRLF、超载、超大控制行 | 已对齐（覆盖表中错误路径） |
+| S07 简单认证 | `server/auth.go:configureAuthorization,processClientOrLeafAuthentication,comparePasswords`；`server/client.go:processConnect,authViolation,authTimeout`；`server/parser.go:authSet` | `src/config.rs:auth_required,credentials_match`；`src/server.rs:ClientOptions,Command::Connect,client_task` 的 `auth_deadline` 与未授权门禁 | `userpass_auth_gate_and_failures`；`auth_timeout_closes_with_exact_error`；`token_precedence_and_password_only_not_auth`；`second_connect_requires_auth_again_and_retains_old_credentials`；config 单元测试 | governance.py S07：userpass 27、token 10、token precedence 7、password-only 4 个归一化事件 | 已对齐（简单 user/pass/token 范围内） |
+| S08 服务端心跳 | `server/client.go:setFirstPingTimer,processPingTimer,sendPing,processPong`；`server/const.go:DEFAULT_PING_*` | `src/server.rs:keepalive_task,Command::Pong,touch_activity,ClientShared.{ping_out,rtt_known,last_in}`；`src/config.rs:ping_interval,ping_max` | `missing_pongs_trigger_stale_connection_after_max_outstanding`；`pongs_clear_outstanding_pings_and_keep_connection_usable` | governance.py S08：Stale 帧序列（2 PING→Stale→EOF）+ 响应者存活不变量，共 7 个归一化事件 | 已对齐（普通客户端、范围内） |
+| S09 资源上限 | `server/server.go:createClientEx` 连接门禁；`server/client.go:subsAtLimit,maxConnExceeded,maxSubsExceeded,processSubEx`；`server/opts.go` 配置键与归一化 | `src/config.rs:apply_config_text`；`src/server.rs:client_task` 的 `rejected`、`at_limit` 与 `max_subscriptions`；`State::remove_sub` | `max_connections_rejects_after_info_and_slot_is_released_on_close`；`max_subscriptions_precedes_duplicate_sid_and_unsub_frees_slots`；`zero_values_follow_upstream_normalization` | governance.py S09：连接上限 13 事件；订阅上限 24 事件（含上限先于重复 SID、UNSUB/自动退订释放名额） | 已对齐（两项上限、标量配置子集） |
 
 ## 逐场景证据索引
 
@@ -70,21 +75,49 @@
   `read_payload`、`send_error` 与 `client_task`。
 - 图与说明：[S06-validation-errors.md](scenarios/S06-validation-errors.md)。
 
+### S07
+
+- 上游：`server/auth.go` L320-L343、L873-L883、L1325-L1339、L1811-L1827；
+  `server/client.go` L2370-L2488、L2598-L2636；`server/parser.go` L165-L218；
+  `server/opts.go` L6524-L6526。
+- Rust：`src/config.rs` 的 `auth_required`、`credentials_match`；`src/server.rs` 的
+  `ClientOptions.{username,password,token}`、`Command::Connect` 认证检查、`auth_deadline`。
+- 图与说明：[S07-authentication.md](scenarios/S07-authentication.md)。
+- 官方客户端：`tests/interop/nats_py_governance.py` 的 userpass/token 成功与错误凭据用例。
+
+### S08
+
+- 上游：`server/const.go` L124-L128；`server/server.go` L57-L60；`server/client.go`
+  L6174-L6243、L2791-L2799、L2901-L2936、L7374-L7418、L6280-L6309。
+- Rust：`src/server.rs` 的 `keepalive_task`、`FIRST_CLIENT_PING_INTERVAL`、`Command::Pong`、
+  `touch_activity`、`read_payload` 的 `session_close_rx` 分支。
+- 图与说明：[S08-keepalive.md](scenarios/S08-keepalive.md)。
+- 官方客户端：nats-py governance interop 在 `ping_interval=40ms,ping_max=2` 下跨多个心跳周期保持连接并完成往返。
+
+### S09
+
+- 上游：`server/server.go` L4080-L4084、L4170-L4210；`server/client.go` L940-L943、L2638-L2653、
+  L3153-L3238；`server/opts.go` L1439-L1450、L6245-L6253。
+- Rust：`src/config.rs` 的 `apply_config_text`；`src/server.rs` 的 `client_task` 登记/拒绝路径、
+  `at_limit` 检查、`State::remove_sub`。
+- 图与说明：[S09-resource-limits.md](scenarios/S09-resource-limits.md)。
+
 ## 非场景性的版本追踪
 
 | 要求 | 实现/证据 |
 |---|---|
-| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.1.0`；`VERSION` 文件同步为 `0.1.0` |
+| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.2.0`；`VERSION` 文件同步为 `0.2.0` |
 | 上游目标版本 | `TARGET_NATS_VERSION="2.15.4"`，`INFO.version="2.15.4"` |
-| Git 标签 | `v0.1.0`（本轮提交后推送） |
+| Git 标签 | `v0.2.0`（v0.1.0 历史标签保留） |
 | 变更记录 | [CHANGELOG.md](../CHANGELOG.md) |
 | 文档同步检查 | `scripts/check-version.sh` 校验 Cargo/VERSION/CHANGELOG/文档存在同一版本 |
-| 干净环境证据 | [verification.md](verification.md)；`artifacts/verification/v0.1.0/` |
+| 干净环境证据 | [verification.md](verification.md)；`artifacts/verification/v0.2.0/`；v0.1.0 证据保留于 `artifacts/verification/v0.1.0/` |
 
 ## 尚未进入追踪矩阵的功能（因此不能宣称总体 1:1）
 
 完整 `nats-server` 还包含 JetStream（stream/consumer/kv/object store/API）、集群 routes、
-gateway、leafnode、MQTT、WebSocket、TLS、多种认证与 JWT/nkey/operator/account 解析、
+gateway、leafnode、MQTT、WebSocket、TLS、nkey/JWT/operator/account/多用户与权限解析、
 配置文件和热重载、监控 HTTP、账户导入导出与主题映射/转换、服务延迟指标、消息追踪、
-慢消费者、连接/订阅上限、通知主题、系统账户、信号控制等。它们在 v0.1.0 尚未实现或只未覆盖；
+慢消费者、账户级连接/订阅限制、`max_pending`、通知主题、系统账户、信号控制等。
+它们在 v0.2.0 尚未实现或只未覆盖；
 详见[验证与覆盖边界](verification.md#未实现范围)。

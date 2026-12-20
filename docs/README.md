@@ -19,6 +19,9 @@
 | S04 | 立即退订、达到上限自动退订、重复 SID、第二次 CONNECT | [S04](scenarios/S04-unsubscribe.md) | v0.1.0 已实现并差分验证 |
 | S05 | Headers、旧客户端剥离、no_responders 503、echo:false | [S05](scenarios/S05-headers-responders.md) | v0.1.0 已实现并差分验证 |
 | S06 | 主题校验、解析错误、最大载荷、最大控制行 | [S06](scenarios/S06-validation-errors.md) | v0.1.0 已实现并差分验证：正常错误路径；边界错误文案见验证文档 |
+| S07 | 简单 user/pass 与 token 认证、auth_required、token 优先、认证超时 | [S07](scenarios/S07-authentication.md) | v0.2.0 已实现并差分验证 |
+| S08 | 服务端 PING/PONG keepalive、活动推迟、Stale Connection | [S08](scenarios/S08-keepalive.md) | v0.2.0 已实现并差分验证 |
+| S09 | 最大连接数、每连接最大订阅数、错误与名额释放 | [S09](scenarios/S09-resource-limits.md) | v0.2.0 已实现并差分验证 |
 
 ## 每份场景文档的图
 
@@ -34,8 +37,9 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 
 ## 当前版本
 
-- Rust 包/标签：`v0.1.0`
+- Rust 包/标签：`v0.2.0`
 - 行为目标：`nats-server v2.15.4`
 - 上游提交：`0045630c9d65e23d6173642b071d4c5d78d0de87`
 - INFO 中 `version` 字段：`2.15.4`，表示该协议兼容目标；Rust 产物版本由 `nats-rs --version` 报告。
+- v0.1.0 的六份场景文档与验证证据仍在仓库历史与 `artifacts/verification/v0.1.0/` 中保留。
 - 未实现范围与后续轮次计划见[验证与覆盖边界](verification.md#未实现范围)。

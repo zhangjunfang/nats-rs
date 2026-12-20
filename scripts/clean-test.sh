@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Reproducible clean-environment verification for nats-rs v0.1.0.
+# Reproducible clean-environment verification for the current nats-rs VERSION.
 #
 # Every mutable input lives in a fresh mktemp directory: Cargo registry/cache,
 # target dir, downloaded upstream release, and Python dependency target.
@@ -12,9 +12,9 @@ cd "$ROOT"
 # toolchain explicitly. All Cargo caches/config still live under WORK_ROOT.
 export PATH="${CARGO_BIN_DIR:-$HOME/.cargo/bin}:$PATH"
 
-ARTIFACT_DIR="${ARTIFACT_DIR:-$ROOT/artifacts/verification/v0.1.0}"
-WORK_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/nats-rs-clean.XXXXXXXX")"
 VERSION="$(tr -d '[:space:]' < "$ROOT/VERSION")"
+ARTIFACT_DIR="${ARTIFACT_DIR:-$ROOT/artifacts/verification/v${VERSION}}"
+WORK_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/nats-rs-clean.XXXXXXXX")"
 UPSTREAM_VERSION="2.15.4"
 REFERENCE_TARBALL="nats-server-v${UPSTREAM_VERSION}-linux-amd64.tar.gz"
 REFERENCE_URL="https://github.com/nats-io/nats-server/releases/download/v${UPSTREAM_VERSION}"
@@ -57,32 +57,38 @@ mkdir -p "$ARTIFACT_DIR"
   printf '%s\n' "$WORKTREE_STATUS_BEFORE_TESTS"
 } | tee "$ARTIFACT_DIR/clean-environment.txt"
 
-echo "== [1/8] download and verify official nats-server v${UPSTREAM_VERSION} =="
-download() {
+echo "== [1/10] download and verify official nats-server v${UPSTREAM_VERSION} =="
+fetch() {
   local url="$1"
   local output="$2"
-  local attempt
-  for attempt in 1 2 3 4 5; do
-    if curl -fsSL --connect-timeout 20 --retry 3 --retry-all-errors --retry-delay 2 \
-      -o "$output" "$url"; then
-      return 0
-    fi
-    echo "download attempt ${attempt} failed for ${url}; retrying..." >&2
-    sleep $((attempt * 2))
-  done
-  return 1
+  curl -fLsS --connect-timeout 8 --max-time 120 --speed-limit 20000 --speed-time 15 \
+    --retry 1 --retry-all-errors --retry-delay 1 -o "$output" "$url"
 }
-download "$REFERENCE_URL/SHA256SUMS" "$WORK_ROOT/reference/SHA256SUMS"
-download "$REFERENCE_URL/$REFERENCE_TARBALL" "$WORK_ROOT/reference/$REFERENCE_TARBALL"
-(
-  cd "$WORK_ROOT/reference"
-  grep "  ${REFERENCE_TARBALL}$" SHA256SUMS | sha256sum -c -
-) | tee "$ARTIFACT_DIR/reference-checksum.log"
+REFERENCE_OK=0
+for attempt in 1 2 3 4; do
+  if fetch "$REFERENCE_URL/SHA256SUMS" "$WORK_ROOT/reference/SHA256SUMS" \
+    && grep -q "  ${REFERENCE_TARBALL}$" "$WORK_ROOT/reference/SHA256SUMS" \
+    && fetch "$REFERENCE_URL/$REFERENCE_TARBALL" "$WORK_ROOT/reference/$REFERENCE_TARBALL" \
+    && (
+      cd "$WORK_ROOT/reference"
+      grep "  ${REFERENCE_TARBALL}$" SHA256SUMS | sha256sum -c -
+    ) > "$ARTIFACT_DIR/reference-checksum.log" 2>&1; then
+    REFERENCE_OK=1
+    break
+  fi
+  echo "reference download/checksum attempt ${attempt} failed; retrying..." >&2
+  sleep $((attempt * 2))
+done
+if [[ "$REFERENCE_OK" -ne 1 ]]; then
+  echo "failed to download and verify official nats-server ${UPSTREAM_VERSION}" >&2
+  exit 1
+fi
+cat "$ARTIFACT_DIR/reference-checksum.log"
 tar -xzf "$WORK_ROOT/reference/$REFERENCE_TARBALL" -C "$WORK_ROOT/reference"
 REFERENCE_BIN="$WORK_ROOT/reference/nats-server-v${UPSTREAM_VERSION}-linux-amd64/nats-server"
 [[ -x "$REFERENCE_BIN" ]] || { echo "official server binary missing" >&2; exit 1; }
 
-echo "== [2/8] install pinned official nats-py into fresh target =="
+echo "== [2/10] install pinned official nats-py into fresh target =="
 python3 -m pip install --quiet --no-input --target "$WORK_ROOT/pydeps" \
   -r "$ROOT/tests/interop/requirements.txt" > "$ARTIFACT_DIR/pip-install.log" 2>&1
 PYTHONPATH="$WORK_ROOT/pydeps" python3 - <<'PY' | tee "$ARTIFACT_DIR/python-dependencies.txt"
@@ -97,22 +103,22 @@ run_logged() {
   "$@" 2>&1 | tee "$ARTIFACT_DIR/${name}.log"
 }
 
-echo "== [3/8] format check =="
+echo "== [3/10] format check =="
 run_logged 01-cargo-fmt cargo fmt --all --check
 
-echo "== [4/8] Clippy (warnings are errors) =="
+echo "== [4/10] Clippy (warnings are errors) =="
 run_logged 02-cargo-clippy cargo clippy --all-targets --locked -- -D warnings
 
-echo "== [5/8] Rust unit and integration tests =="
+echo "== [5/10] Rust unit and integration tests =="
 run_logged 03-cargo-test cargo test --all-targets --locked
 
-echo "== [6/8] release build and version/doc checks =="
+echo "== [6/10] release build and version/doc checks =="
 run_logged 04-cargo-build-release cargo build --release --locked
 CANDIDATE_BIN="$CARGO_TARGET_DIR/release/nats-rs"
 [[ -x "$CANDIDATE_BIN" ]] || { echo "candidate binary missing" >&2; exit 1; }
 run_logged 05-version-check bash "$ROOT/scripts/check-version.sh"
 
-echo "== [7/8] official nats-server v${UPSTREAM_VERSION} differential transcript =="
+echo "== [7/10] official nats-server v${UPSTREAM_VERSION} core differential transcript =="
 python3 "$ROOT/tests/differential/core_protocol.py" \
   --reference "$REFERENCE_BIN" \
   --candidate "$CANDIDATE_BIN" \
@@ -120,15 +126,33 @@ python3 "$ROOT/tests/differential/core_protocol.py" \
   --report "$ARTIFACT_DIR/differential-report.json" \
   2>&1 | tee "$ARTIFACT_DIR/06-differential.log"
 
-echo "== [8/8] official nats-py 2.17.0 interop, candidate and reference =="
+echo "== [8/10] governance differential transcript (S07-S09) =="
+python3 "$ROOT/tests/differential/governance.py" \
+  --reference "$REFERENCE_BIN" \
+  --candidate "$CANDIDATE_BIN" \
+  --work-dir "$WORK_ROOT/governance-differential" \
+  --report "$ARTIFACT_DIR/governance-report.json" \
+  2>&1 | tee "$ARTIFACT_DIR/07-governance-differential.log"
+
+echo "== [9/10] official nats-py 2.17.0 core interop, candidate and reference =="
 PYTHONPATH="$WORK_ROOT/pydeps" python3 "$ROOT/tests/interop/nats_py_smoke.py" \
   --binary "$CANDIDATE_BIN" \
   --report "$ARTIFACT_DIR/interop-candidate.json" \
-  2>&1 | tee "$ARTIFACT_DIR/07-interop-candidate.log"
+  2>&1 | tee "$ARTIFACT_DIR/08-interop-candidate.log"
 PYTHONPATH="$WORK_ROOT/pydeps" python3 "$ROOT/tests/interop/nats_py_smoke.py" \
   --binary "$REFERENCE_BIN" \
   --report "$ARTIFACT_DIR/interop-reference.json" \
-  2>&1 | tee "$ARTIFACT_DIR/08-interop-reference.log"
+  2>&1 | tee "$ARTIFACT_DIR/09-interop-reference.log"
+
+echo "== [10/10] official nats-py 2.17.0 governance interop, candidate and reference =="
+PYTHONPATH="$WORK_ROOT/pydeps" python3 "$ROOT/tests/interop/nats_py_governance.py" \
+  --binary "$CANDIDATE_BIN" \
+  --report "$ARTIFACT_DIR/interop-governance-candidate.json" \
+  2>&1 | tee "$ARTIFACT_DIR/10-interop-governance-candidate.log"
+PYTHONPATH="$WORK_ROOT/pydeps" python3 "$ROOT/tests/interop/nats_py_governance.py" \
+  --binary "$REFERENCE_BIN" \
+  --report "$ARTIFACT_DIR/interop-governance-reference.json" \
+  2>&1 | tee "$ARTIFACT_DIR/11-interop-governance-reference.log"
 
 python3 - "$ARTIFACT_DIR" "$REFERENCE_BIN" "$CANDIDATE_BIN" "$VERSION" "$UPSTREAM_VERSION" <<'PY'
 import hashlib
@@ -150,8 +174,11 @@ def sha256(path: pathlib.Path) -> str:
     return digest.hexdigest()
 
 differential = json.loads((artifact_dir / "differential-report.json").read_text())
+governance = json.loads((artifact_dir / "governance-report.json").read_text())
 candidate_interop = json.loads((artifact_dir / "interop-candidate.json").read_text())
 reference_interop = json.loads((artifact_dir / "interop-reference.json").read_text())
+candidate_governance = json.loads((artifact_dir / "interop-governance-candidate.json").read_text())
+reference_governance = json.loads((artifact_dir / "interop-governance-reference.json").read_text())
 summary = {
     "version": version,
     "target_nats_server": upstream,
@@ -162,10 +189,14 @@ summary = {
         "cargo_release_build": "pass",
         "version_document_sync": "pass",
         "differential": "pass" if differential["passed"] else "fail",
+        "governance_differential": "pass" if governance["passed"] else "fail",
         "nats_py_candidate": "pass" if candidate_interop["passed"] else "fail",
         "nats_py_reference": "pass" if reference_interop["passed"] else "fail",
+        "nats_py_governance_candidate": "pass" if candidate_governance["passed"] else "fail",
+        "nats_py_governance_reference": "pass" if reference_governance["passed"] else "fail",
     },
     "differential_scenarios": differential["scenarios"],
+    "governance_differential_scenarios": governance["scenarios"],
     "reference_binary_sha256": sha256(reference_bin),
     "candidate_binary_sha256": sha256(candidate_bin),
     "clean_work_root_removed_on_exit": True,
