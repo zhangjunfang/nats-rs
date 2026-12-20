@@ -1,0 +1,13 @@
+timestamp_utc=2026-12-20T15:01:01Z
+workspace=/mnt/f/DSH-code/nats-rs
+clean_work_root=/tmp/nats-rs-clean.TJuumQLd
+version=0.1.0
+target_nats_server=2.15.4
+uname=Linux liuyirui 6.18.58.1-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Tue Oct 27 00:24:11 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+rustc 1.100.1 (20ddd0171 2026-11-25)
+cargo 1.100.1 (3acc79c0c 2026-11-05)
+Python 3.12.3
+git version 2.43.0
+head=824ec2e04d8c4700cd4b6b50965285345c92a32c
+worktree_status_before_tests:
+

@@ -60,9 +60,9 @@ bash scripts/clean-test.sh
 本次干净环境构建的 nats-rs release 二进制 SHA-256 记录在
 [summary.json](../artifacts/verification/v0.1.0/summary.json) 的 `candidate_binary_sha256`。
 
-队列组测试中官方参考的随机分配为 `w1=16,w2=24`，Rust 为 `w1=15,w2=25`（每次运行可不同）；
-这不是差异：两边都满足 `w1+w2=40`、other=40、每个 payload 恰好一次。差分脚本对 S06
-明确只比较不变量，不比较随机成员归属。
+本次干净环境运行的 nats-py 队列计数：官方参考为 `w1=19,w2=21`，Rust 为 `w1=24,w2=16`
+（每次运行可不同）；这不是差异：两边都满足 `w1+w2=40`、other=40、每个 payload 恰好一次。
+差分脚本对 S06 明确只比较不变量，不比较随机成员归属。
 
 ## “一致”的可验证含义
 

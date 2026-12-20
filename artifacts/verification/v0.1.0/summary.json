@@ -1,0 +1,31 @@
+{
+  "candidate_binary_sha256": "e5d93227598237994929875b647170c32378bd619da8ef40a9890aa5a4fb5a81",
+  "checks": {
+    "cargo_clippy": "pass",
+    "cargo_fmt": "pass",
+    "cargo_release_build": "pass",
+    "cargo_test": "pass",
+    "differential": "pass",
+    "nats_py_candidate": "pass",
+    "nats_py_reference": "pass",
+    "version_document_sync": "pass"
+  },
+  "clean_work_root_removed_on_exit": true,
+  "differential_scenarios": [
+    {
+      "candidate_events": 164,
+      "equal": true,
+      "reference_events": 164,
+      "scenario": "S01-S05-protocol-transcript"
+    },
+    {
+      "candidate_events": 13,
+      "equal": true,
+      "reference_events": 13,
+      "scenario": "S06-queue-invariants"
+    }
+  ],
+  "reference_binary_sha256": "4ef06dde54af54896b9ea41baf3a1a72ff45ef7de4f345ea73e7d9f987086e7c",
+  "target_nats_server": "2.15.4",
+  "version": "0.1.0"
+}
