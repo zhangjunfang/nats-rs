@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.26.0）
+# 架构与并发模型（v0.27.0）
 
 ## 模块
 
@@ -86,7 +86,7 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.26.0 的事务边界
+## v0.27.0 的事务边界
 
 - **原子快照**：SUB/UNSUB 改 trie 和 SID 索引在同一把锁内完成；发布匹配和选中投递也在同一把锁内完成。
 - **非持久化**：没有磁盘、JetStream、配置重载或监控状态；进程退出后一切订阅状态消失。
@@ -119,8 +119,12 @@ Arc<ServerShared>
   `/leafz`（leafnodes0/leafs[]，无 server_name），空拓扑下查询参数无额外字段；自 v0.25 支持
   `/accountz` 默认列表（server_id/now/system_account:$SYS/accounts 集合 {$G,$SYS}，accounts 顺序
   参考不稳定、比较排序归一化）、include_unused 无额外项、未知 acc 400 text
-  `Account <acc> does not exist`；有效 `acc=$G/$SYS` 详情**未实现**，候选返回 501 text
-  `account detail is not supported`（参考 200 完整详情）。不支持 `/subsz`、`/jsz`、其它端点、
+  `Account <acc> does not exist`；自 v0.27 对**空闲（无客户端）且 JetStream 关闭**的默认 `$G`
+  实现详情子集（account_name/update_time/expired/complete/jetstream_enabled=false/
+  leafnode_connections0/client_connections0/subscriptions4/四条固定 system service imports/
+  name_tag/sublist_stats 4-0-4-0-0-0-0-0；imports 顺序归一化）；有客户端连接或 JetStream 开启的
+  `$G` 详情以及 `$SYS` 详情仍**未实现**，候选返回 501 text `account detail is not supported`
+  （参考 200 完整详情）。不支持 `/subsz`、`/jsz`、其它端点、
   cluster/JS 统计/真实 file stream 健康扫描、leaf/operators 检查、HTTPS 监控、HTTP auth。
 - **JetStream（内存子集）**：`ServerConfig.jetstream` 开启后，`State.js_streams` 保存内存 Stream；
   `$JS.API.*` 请求由 `handle_js_api` 同步处理并通过 `publish_internal` 回 reply；

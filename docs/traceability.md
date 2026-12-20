@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.26.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.27.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -58,6 +58,8 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 比较 `/accountz` 默认列表、include_unused 与未知 acc 错误共 3 个归一化事件（accounts 排序归一化）。
 [tests/differential/monitoring_connz_auth.py](../tests/differential/monitoring_connz_auth.py) 对 S33
 比较 `/connz?auth=1/true` 的 authorized_user 投影、默认/auth=0 字段缺失、auth=maybe 错误共 5 个归一化事件。
+[tests/differential/monitoring_accountz_detail.py](../tests/differential/monitoring_accountz_detail.py) 对 S34
+比较空闲 JS-off `$G` 详情（含 include_unused）共 2 个归一化事件（update_time/imports 序/动态字段归一化）。
 
 ## 总表
 
@@ -96,6 +98,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 | S31 Monitoring 单节点空拓扑 `/routez` `/gatewayz` `/leafz` | `server/monitor.go` HandleRoutez/Gatewayz/Leafz 及 Routez/Gatewayz/Leafz 响应（空 []/空 maps；routez 含 server_name） | `src/server.rs` `monitor_connection` 三个新分支：shared.server_id/server_name、format_rfc3339(now)、固定空骨架、pretty JSON 200、count_http_request；空拓扑查询无效 | `tests/monitoring.rs` 4 个测试；`monitoring_topology.py` 7 个事件；`nats_py_monitoring_topology.py`（nats-py 连接 + 3 端点 HTTP） | S31：/routez、?subs=1、?route=1、/gatewayz、?accs=1、/leafz、?subs=1 共7个归一化事件一致（server_id/now 归一化） | 已对齐（仅单节点空拓扑；无 routes/gateway/leafnode 业务/非空详情/查询效果） |
 | S32 Monitoring `/accountz` 默认列表/未知 acc | `server/monitor.go` HandleAccountz 默认列表、include_unused、未知账户 text 错误、acc AccountDetail；`accounts.go` 默认 `$SYS/$G` | `src/server.rs` `/accountz`：默认 JSON server_id/now/system_account:$SYS/accounts 集合；acc 非空且非 `$G/$SYS` →400 text；valid `$G/$SYS` 详情返回 **501 未实现** | `tests/monitoring.rs` 5 个测试；`monitoring_accountz.py` 3 个事件；`nats_py_monitoring_accountz.py`（nats-py 连接发布后列表/include_unused/acc=BAD） | S32：`/accountz`、?include_unused=true、?acc=BAD 共3个归一化事件一致（accounts 排序、server_id/now 归一化）；有效acc详情未实现 | **部分对齐**：默认列表/未知错误已对齐；有效 `$G/$SYS` 详情候选 501、参考 200，明确未实现；accounts 原始顺序不比较 |
 | S33 Monitoring `/connz?auth=1` authorized_user | `server/monitor.go` HandleConnz Auth / ConnectInfo.AuthorizedUser omitempty；`auth.go` no_auth_user/users 匹配；client registerUser | `src/config.rs` `authorized_user_name`；`src/server.rs` ClientShared.authorized_user Mutex + CONNECT 成功后保存；`connz_json` auth bool→true 且 Some 写字段、默认/auth=0 省略、非法 400 text | `tests/monitoring.rs` 6 个测试；`monitoring_connz_auth.py` 5 个事件；`nats_py_monitoring_connz_auth.py`（3 客户端 guest/alice/bob + 默认/非法） | S33：auth=1/true（映射 guest/alice/bob）、/connz、auth=0（字段缺失）、auth=maybe（400 原文）共5个归一化事件一致 | 已对齐（users/no_auth_user/user+password；token/nkey/JWT/TLS 未验证；200 只比 name→authorized_user/total） |
+| S34 Monitoring `/accountz?acc=$G` idle detail | `server/monitor.go` AccountDetail/ServiceImport/sublist_stats；`accounts.go` 默认 imports 四条 | `src/server.rs` `/accountz`：account==$G && !jetstream && clients.is_empty → 200 account_detail（字段常量/update_time/server start_wall/4 imports/统计4）；其它 known acc 仍 501 | `tests/monitoring.rs` 7 个测试；`monitoring_accountz_detail.py` 差分 2 事件；`tests/interop/monitoring_accountz_detail.py` HTTP 2 检查 | S34：`/accountz?acc=$G`、`?acc=$G&include_unused=true` 2个事件一致（server_id/now/update_time 归一化，imports 排序） | **部分对齐**：仅空闲 JS-off `$G` 详情子集；有客户端/JS on 与 `$SYS` 详情候选 501、参考 200，未实现；动态计数/真实 imports 不支持 |
 
 ## 逐场景证据索引
 
@@ -519,16 +522,31 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
   verify_and_map/auth callout 的 authorized_user 未验证；候选 token-only 无字段，未列入对齐；
   200 差分只比较 name→authorized_user 与 total/num_connections，不比较 cid/时间/计数。
 
+### S34
+
+- 上游：`server/monitor.go` HandleAccountz/AccountDetail/AccountStat/ServiceImport、sublist_stats；
+  `server/accounts.go` 默认 `$G` 账户四条系统服务 imports。
+- Rust：`src/server.rs` `/accountz` 有效 acc 分支新增前置 `account=="$G" && !config.jetstream &&
+  state.clients.is_empty()` → 200 account_detail（account_name/update_time=start_wall/
+  expired:false/complete:true/jetstream_enabled:false/leafnode_connections:0/client_connections:0/
+  subscriptions:4/四条固定 imports/name_tag:$G/sublist_stats 4,0,4,0,0,0,0,0）；其它已知 acc 仍 501。
+- 图与说明：[S34-monitoring-accountz-detail.md](scenarios/S34-monitoring-accountz-detail.md)。
+- 验证：`tests/monitoring.rs` 7 个测试；`monitoring_accountz_detail.py` 差分 2 事件；
+  `tests/interop/monitoring_accountz_detail.py`（HTTP-only）在参考/候选均通过 2 检查。
+- 明确差异：仅空闲（无客户端）+JS off 的 `$G` 详情子集；有客户端或 JS on 的 `$G` 详情、`$SYS`
+  详情仍 501（参考 200 动态详情）；imports/统计为固定投影，不支持真实 `$SYS` 服务/动态计数/
+  exports/is_system；update_time/imports 顺序归一化；不比较 pretty/httpReqStats。
+
 ## 非场景性的版本追踪
 
 | 要求 | 实现/证据 |
 |---|---|
-| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.26.0`；`VERSION` 文件同步为 `0.26.0` |
+| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.27.0`；`VERSION` 文件同步为 `0.27.0` |
 | 上游目标版本 | `TARGET_NATS_VERSION="2.15.4"`，`INFO.version="2.15.4"` |
-| Git 标签 | `v0.26.0`（v0.1.0 至 v0.25.0 历史标签保留） |
+| Git 标签 | `v0.27.0`（v0.1.0 至 v0.26.0 历史标签保留） |
 | 变更记录 | [CHANGELOG.md](../CHANGELOG.md) |
 | 文档同步检查 | `scripts/check-version.sh` 校验 Cargo/VERSION/CHANGELOG/文档存在同一版本 |
-| 干净环境证据 | [verification.md](verification.md)；`artifacts/verification/v0.26.0/`；旧版本证据保留于各自版本目录 |
+| 干净环境证据 | [verification.md](verification.md)；`artifacts/verification/v0.27.0/`；旧版本证据保留于各自版本目录 |
 
 ## 尚未进入追踪矩阵的功能（因此不能宣称总体 1:1）
 
@@ -536,5 +554,5 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/account、bcrypt 与权限模板、
 配置文件和热重载、监控 HTTP、账户导入导出与主题映射/转换、服务延迟指标、消息追踪、
 慢消费者、账户级连接/订阅限制、`max_pending`、通知主题、系统账户、信号控制等。
-它们在 v0.26.0 尚未实现或只未覆盖；
+它们在 v0.27.0 尚未实现或只未覆盖；
 详见[验证与覆盖边界](verification.md#未实现范围)。

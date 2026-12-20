@@ -3734,6 +3734,55 @@ async fn monitor_connection(mut stream: TcpStream, shared: Arc<ServerShared>) {
                         false,
                     )
                     .await;
+                } else if account == "$G"
+                    && !shared.config.jetstream
+                    && lock_state(&shared.state).clients.is_empty()
+                {
+                    let imports = serde_json::json!([
+                        {
+                            "subject": "$SYS.REQ.ACCOUNT.$G.STATZ", "account": "$SYS",
+                            "to": "$SYS.REQ.ACCOUNT.PING.STATZ", "local_subject": "$SYS.REQ.ACCOUNT.PING.STATZ",
+                            "type": "service", "invalid": false, "share": false, "tracking": false,
+                        },
+                        {
+                            "subject": "$SYS.REQ.USER.$G.INFO", "account": "$SYS",
+                            "to": "$SYS.REQ.USER.INFO", "local_subject": "$SYS.REQ.USER.INFO",
+                            "type": "service", "invalid": false, "share": true, "tracking": false,
+                        },
+                        {
+                            "subject": "$SYS.REQ.ACCOUNT.$G.CONNZ", "account": "$SYS",
+                            "to": "$SYS.REQ.ACCOUNT.PING.CONNZ", "local_subject": "$SYS.REQ.ACCOUNT.PING.CONNZ",
+                            "type": "service", "invalid": false, "share": false, "tracking": false,
+                        },
+                        {
+                            "subject": "$SYS.REQ.ACCOUNT.$G.CONNZ", "account": "$SYS",
+                            "to": "$SYS.REQ.SERVER.PING.CONNZ", "local_subject": "$SYS.REQ.SERVER.PING.CONNZ",
+                            "type": "service", "invalid": false, "share": false, "tracking": false,
+                        }
+                    ]);
+                    let value = serde_json::json!({
+                        "server_id": shared.server_id,
+                        "now": format_rfc3339(SystemTime::now()),
+                        "system_account": "$SYS",
+                        "account_detail": {
+                            "account_name": "$G",
+                            "update_time": format_rfc3339(shared.start_wall),
+                            "expired": false,
+                            "complete": true,
+                            "jetstream_enabled": false,
+                            "leafnode_connections": 0,
+                            "client_connections": 0,
+                            "subscriptions": 4,
+                            "imports": imports,
+                            "name_tag": "$G",
+                            "sublist_stats": {
+                                "num_subscriptions": 4, "num_cache": 0, "num_inserts": 4, "num_removes": 0,
+                                "num_matches": 0, "cache_hit_rate": 0, "max_fanout": 0, "avg_fanout": 0,
+                            },
+                        },
+                    });
+                    let body = serde_json::to_vec_pretty(&value).unwrap_or_default();
+                    let _ = write_http_response(&mut stream, 200, "OK", &body, true).await;
                 } else {
                     let _ = write_http_response(
                         &mut stream,

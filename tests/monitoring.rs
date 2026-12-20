@@ -546,3 +546,69 @@ no_auth_user: "guest"
     drop(authenticated);
     server.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn accountz_idle_default_account_detail_subset() {
+    let server = TestServer::with_config(local_config()).await;
+    let monitor = server.monitor_addr().expect("monitoring listener");
+    for path in ["/accountz?acc=$G", "/accountz?acc=$G&include_unused=true"] {
+        let (status, headers, body) = http_get(monitor, path).await;
+        let value = as_json(status, &headers, &body);
+        assert_eq!(value["system_account"], "$SYS");
+        assert!(value["server_id"].as_str().is_some_and(|id| !id.is_empty()));
+        assert!(value["now"].as_str().is_some_and(|now| now.ends_with('Z')));
+        let detail = &value["account_detail"];
+        assert_eq!(detail["account_name"], "$G");
+        assert!(
+            detail["update_time"]
+                .as_str()
+                .is_some_and(|time| time.ends_with('Z'))
+        );
+        assert_eq!(detail["expired"], false);
+        assert_eq!(detail["complete"], true);
+        assert_eq!(detail["jetstream_enabled"], false);
+        assert_eq!(detail["leafnode_connections"], 0);
+        assert_eq!(detail["client_connections"], 0);
+        assert_eq!(detail["subscriptions"], 4);
+        assert_eq!(detail["name_tag"], "$G");
+        assert_eq!(
+            detail["sublist_stats"],
+            serde_json::json!({
+                "num_subscriptions": 4, "num_cache": 0, "num_inserts": 4,
+                "num_removes": 0, "num_matches": 0, "cache_hit_rate": 0,
+                "max_fanout": 0, "avg_fanout": 0,
+            })
+        );
+        let imports = detail["imports"].as_array().unwrap();
+        assert_eq!(imports.len(), 4);
+        let mut destinations: Vec<&str> = imports
+            .iter()
+            .map(|item| item["to"].as_str().unwrap())
+            .collect();
+        destinations.sort_unstable();
+        assert_eq!(
+            destinations,
+            vec![
+                "$SYS.REQ.ACCOUNT.PING.CONNZ",
+                "$SYS.REQ.ACCOUNT.PING.STATZ",
+                "$SYS.REQ.SERVER.PING.CONNZ",
+                "$SYS.REQ.USER.INFO",
+            ]
+        );
+        assert!(imports.iter().all(|item| item["account"] == "$SYS"
+            && item["type"] == "service"
+            && item["invalid"] == false
+            && item["tracking"] == false));
+    }
+    let (status, headers, body) = http_get(monitor, "/accountz?acc=$SYS").await;
+    assert_eq!(status, 501);
+    assert_eq!(
+        headers.get("content-type").map(String::as_str),
+        Some("text/plain; charset=utf-8")
+    );
+    assert_eq!(
+        String::from_utf8(body).unwrap(),
+        "account detail is not supported"
+    );
+    server.shutdown().await;
+}
