@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.21.0）
+# 架构与并发模型（v0.22.0）
 
 ## 模块
 
@@ -86,7 +86,7 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.21.0 的事务边界
+## v0.22.0 的事务边界
 
 - **原子快照**：SUB/UNSUB 改 trie 和 SID 索引在同一把锁内完成；发布匹配和选中投递也在同一把锁内完成。
 - **非持久化**：没有磁盘、JetStream、配置重载或监控状态；进程退出后一切订阅状态消失。
@@ -109,8 +109,11 @@ Arc<ServerShared>
   不支持 `allow_non_tls`/`tls_available`、`verify: optional`、`verify_and_map`、自定义 cipher/curve、
   pinned certs、OCSP/CRL、route/leaf/gateway/websocket TLS、证书热重载。TLS 协议栈使用 rustls，
   不保证与 Go crypto/tls 协商完全相同的 cipher suite 或握手字节。
-- **监控 HTTP**：只支持明文 HTTP 的 `/healthz`、`/varz` 声明字段子集、`/connz` 默认列表与
-  `subs/offset/limit/cid`；不支持 `/subsz`、其它端点、cluster/JS 统计、HTTPS 监控、HTTP auth。
+- **监控 HTTP**：只支持明文 HTTP 的 `/healthz`（默认 ok；自 v0.22 支持 7 个布尔查询参数的
+  ParseBool 校验、stream/consumer 关系 400 JSON、JS 开启时 default account `$G` 与内存 stream
+  的 404 错误投影、details 错误结构）、`/varz` 声明字段子集、`/connz` 默认列表与
+  `subs/offset/limit/cid`；不支持 `/subsz`、其它端点、cluster/JS 统计/真实 file stream 健康扫描、
+  leaf/operators 检查、HTTPS 监控、HTTP auth。
 - **JetStream（内存子集）**：`ServerConfig.jetstream` 开启后，`State.js_streams` 保存内存 Stream；
   `$JS.API.*` 请求由 `handle_js_api` 同步处理并通过 `publish_internal` 回 reply；
   匹配 Stream subjects 的 PUB/HPUB 由 `js_store_message` 分配 seq、保存 headers，并先做核心路由
@@ -193,3 +196,9 @@ Arc<ServerShared>
   `js_push_deliver` 实时推送到 deliver_subject；空初始快照在 pending0 时产生 None 标记；
   6s 空闲后写入仍交付（nats-py 2.17）；watch('a') 初始最新值后产生 None 完成标记，再 delete 收到
   live DEL。服务端不发送心跳/flow-control 帧，不实现 ordered reset/重连恢复/inactive GC。
+- **`/healthz` 查询语义**：布尔键按 js-enabled、js-enabled-only、js-server-only、js-meta-only、
+  leaf-remotes-connected、operators-valid、details 顺序解析，非法值 400 text/plain Go 风格文案；
+  stream 无 account / consumer 无 stream →400 JSON BAD_REQUEST（details 改 errors 数组）；
+  JS 开启时 account 非 `$G` →404 ACCOUNT，account=`$G` 且 stream 非空 →404 STREAM（仅验证内存
+  stream：参考 store_dir 扫描不把内存 stream 视为落盘，候选同样不读取内存 state），details 决定
+  `{status,error}` 还是 `{status,errors[{type,...}]}`；JS 关闭时跳过这些 JS 检查返回 ok。

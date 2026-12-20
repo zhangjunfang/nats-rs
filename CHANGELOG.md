@@ -2,6 +2,51 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.22.0] - 2026-12-21
+
+### 新增
+
+- S29 Monitoring `/healthz` 查询校验与 JetStream 健康错误结构：
+  - 7 个布尔键按序解析（js-enabled、js-enabled-only、js-server-only、js-meta-only、
+    leaf-remotes-connected、operators-valid、details）；支持 Go ParseBool 拼写（1/t/T/TRUE/true/True、
+    0/f/F/FALSE/false/False）；非法值 → 400 `text/plain; charset=utf-8`，精确返回
+    `Error decoding boolean for '<key>': strconv.ParseBool: parsing "<value>": invalid syntax`；
+  - `stream` 非空且 `account` 空 → 400 JSON `{"status":"error","error":"\"account\" must not be empty when checking stream health"}`；
+    details=true → `{"status":"error","errors":[{"type":"BAD_REQUEST","error":...}]}`；
+  - `consumer` 非空且 `stream` 空 → 400 JSON 对应 `"\"stream\" must not be empty when checking consumer health"`；
+    关系校验在 JS 关闭时也执行；
+  - JS 开启（默认账户 `$G`）：
+    - `account=BAD` → 404 JSON unavailable `JetStream account "BAD" not found`；
+      details=true → status error、errors `[{"type":"ACCOUNT","account":"BAD","error":...}]`；
+    - `account=$G&stream=<name>`（包括已创建的 ORD memory stream）→ 404 JSON unavailable
+      `JetStream stream "<name>" not found on account "$G"`；details=true → type STREAM + account/stream/error；
+    - `account=$G` 无 stream、默认 `/healthz`、合法 flags → 200 `{"status":"ok"}`；
+  - JS 关闭时 account/stream 关系校验通过后跳过 JS 健康检查 → 200 ok（含 BAD account/missing stream）；
+  - nats-py 创建内存 stream ORD 后，HTTP 互操作验证 11 个 400/404/200 响应（类型、文案、details 结构）；
+  - 新增 Rust monitoring 测试（monitoring 由 2→3）；差分 36 个事件（nojs 16 + js 20）。
+- 新增 S29 五图文档；新增 `tests/differential/monitoring_healthz.py` 与
+  `tests/interop/nats_py_monitoring_healthz.py`。
+
+### 验证
+
+- Rust 测试：29 单元 + 15 core + 8 governance + 5 authorization + 3 TLS + 3 monitoring + 19 JetStream
+  = **82 通过，0 失败**。
+- 既有差分保持：core 164+13；governance 92；authorization 129；TLS 30；monitoring 11；
+  JetStream 14/9/11/7/9/14/7/16/22/8/6/11/3/14/22/10（Stream/Consumer/Redelivery/Push/Admin/
+  Cleanup/Direct/KV/Limits/ConsumerAdmin/KVWatch/TTL/DirectHeaders/STREAM.NAMES/MaxBytes/KVLiveWatch）。
+- 新增 healthz 差分：**36 个归一化事件一致**（nojs 16 + js 20）。
+- nats-py 二十一套互操作（新增 healthz，使用 nats-py 创建 ORD + HTTP 检查）在参考与候选均通过。
+- 干净环境证据：`artifacts/verification/v0.22.0/`。
+
+### 尚未实现 / 仅子集
+
+- `/healthz` 只做布尔解析、关系校验与单账户 `$G`/内存 stream 场景错误投影；不执行真实磁盘
+  account/stream 恢复扫描或 file store，因此不覆盖参考有 file stream 时可能返回 ok 的情况；
+  不检测 consumer 缺失/离线、leafnode 连接、operators 有效性；
+- 未覆盖全部 ParseBool 拼写/重复参数/URL 编码差异；JS 关闭时 account/stream 只做关系校验；
+- 仍缺 `/subsz`、`/jsz`、`/routez` 等监控端点、HTTP auth/HTTPS、file/Raft/集群、MQTT、WebSocket、
+  nkey/JWT/operator、多账户、完整配置/热重载等。
+
 ## [0.21.0] - 2026-12-21
 
 ### 新增
@@ -852,3 +897,4 @@
 [0.19.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.19.0
 [0.20.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.20.0
 [0.21.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.21.0
+[0.22.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.22.0

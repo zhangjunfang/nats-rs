@@ -41,6 +41,7 @@
 | S26 | STREAM.NAMES subject 过滤/offset clamp/空 streams null、find_stream_name_by_subject、js.subscribe 无 stream 自动发现 | [S26](scenarios/S26-jetstream-stream-names-subject.md) | v0.19.0 已实现并差分验证 |
 | S27 | State.bytes 精确公式（subject+headers+payload+16）与 max_bytes：old 淘汰、new 拒绝 503/10077 maximum bytes exceeded | [S27](scenarios/S27-jetstream-max-bytes.md) | v0.20.0 已实现并差分验证 |
 | S28 | KV 持续 watch：初始 None、实时 put/delete 更新、6s 空闲后交付、watch 单 key 初始/完成标记/后续 DEL | [S28](scenarios/S28-jetstream-kv-live-watch.md) | v0.21.0 已覆盖并差分/互操作验证（复用 v0.16 ordered 交付路径） |
+| S29 | `/healthz` 查询校验：ParseBool 400 text/plain、stream/consumer 缺失 400 JSON、JS on 的 account/stream 404 与 details 错误结构、JS off 200 ok | [S29](scenarios/S29-monitoring-healthz.md) | v0.22.0 已实现并差分验证 |
 
 ## 每份场景文档的图
 
@@ -56,9 +57,9 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 
 ## 当前版本
 
-- Rust 包/标签：`v0.21.0`
+- Rust 包/标签：`v0.22.0`
 - 行为目标：`nats-server v2.15.4`
 - 上游提交：`0045630c9d65e23d6173642b071d4c5d78d0de87`
 - INFO 中 `version` 字段：`2.15.4`，表示该协议兼容目标；Rust 产物版本由 `nats-rs --version` 报告。
-- v0.1.0 至 v0.20.0 的场景文档与验证证据仍在仓库历史及各自 `artifacts/verification/` 目录中保留。
+- v0.1.0 至 v0.21.0 的场景文档与验证证据仍在仓库历史及各自 `artifacts/verification/` 目录中保留。
 - 未实现范围与后续轮次计划见[验证与覆盖边界](verification.md#未实现范围)。

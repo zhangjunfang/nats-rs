@@ -3527,8 +3527,116 @@ async fn monitor_connection(mut stream: TcpStream, shared: Arc<ServerShared>) {
     match path {
         "/healthz" => {
             count_http_request(&shared, "/healthz");
-            let body = serde_json::json!({"status": "ok"}).to_string();
-            let _ = write_http_response(&mut stream, 200, "OK", body.as_bytes(), true).await;
+            let mut details = false;
+            let mut invalid_boolean = None;
+            for key in [
+                "js-enabled",
+                "js-enabled-only",
+                "js-server-only",
+                "js-meta-only",
+                "leaf-remotes-connected",
+                "operators-valid",
+                "details",
+            ] {
+                if let Some(value) = query.get(key) {
+                    match parse_go_bool(value) {
+                        Some(parsed) => {
+                            if key == "details" {
+                                details = parsed;
+                            }
+                        }
+                        None => {
+                            invalid_boolean = Some((key, value));
+                            break;
+                        }
+                    }
+                }
+            }
+            if let Some((key, value)) = invalid_boolean {
+                let message = format!(
+                    "Error decoding boolean for '{key}': strconv.ParseBool: parsing \"{value}\": invalid syntax"
+                );
+                let _ =
+                    write_http_response(&mut stream, 400, "Bad Request", message.as_bytes(), false)
+                        .await;
+                return;
+            }
+            let account = query.get("account").map(String::as_str).unwrap_or("");
+            let stream_name = query.get("stream").map(String::as_str).unwrap_or("");
+            let consumer = query.get("consumer").map(String::as_str).unwrap_or("");
+            let bad_request = |message: &str| {
+                if details {
+                    serde_json::json!({
+                        "status": "error",
+                        "errors": [{"type": "BAD_REQUEST", "error": message}],
+                    })
+                } else {
+                    serde_json::json!({"status": "error", "error": message})
+                }
+            };
+            let failure = if !stream_name.is_empty() && account.is_empty() {
+                Some((
+                    400,
+                    bad_request("\"account\" must not be empty when checking stream health"),
+                ))
+            } else if !consumer.is_empty() && stream_name.is_empty() {
+                Some((
+                    400,
+                    bad_request("\"stream\" must not be empty when checking consumer health"),
+                ))
+            } else if shared.config.jetstream && !account.is_empty() && account != "$G" {
+                let message = format!("JetStream account \"{account}\" not found");
+                Some((
+                    404,
+                    if details {
+                        serde_json::json!({
+                            "status": "error",
+                            "errors": [{
+                                "type": "ACCOUNT", "account": account, "error": message,
+                            }],
+                        })
+                    } else {
+                        serde_json::json!({"status": "unavailable", "error": message})
+                    },
+                ))
+            } else if shared.config.jetstream && !stream_name.is_empty() {
+                let message =
+                    format!("JetStream stream \"{stream_name}\" not found on account \"$G\"");
+                Some((
+                    404,
+                    if details {
+                        serde_json::json!({
+                            "status": "error",
+                            "errors": [{
+                                "type": "STREAM", "account": "$G",
+                                "stream": stream_name, "error": message,
+                            }],
+                        })
+                    } else {
+                        serde_json::json!({"status": "unavailable", "error": message})
+                    },
+                ))
+            } else {
+                None
+            };
+            let (status, reason, body) = if let Some((status, value)) = failure {
+                (
+                    status,
+                    if status == 400 {
+                        "Bad Request"
+                    } else {
+                        "Not Found"
+                    },
+                    serde_json::to_vec(&value).unwrap_or_default(),
+                )
+            } else {
+                (
+                    200,
+                    "OK",
+                    serde_json::json!({"status": "ok"}).to_string().into_bytes(),
+                )
+            };
+            let _ = write_http_response(&mut stream, status, reason, &body, true).await;
         }
         "/varz" => {
             count_http_request(&shared, "/varz");
@@ -3588,6 +3696,14 @@ fn count_http_request(shared: &ServerShared, path: &str) {
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     *stats.entry(path.to_owned()).or_insert(0) += 1;
+}
+
+fn parse_go_bool(value: &str) -> Option<bool> {
+    match value {
+        "1" | "t" | "T" | "TRUE" | "true" | "True" => Some(true),
+        "0" | "f" | "F" | "FALSE" | "false" | "False" => Some(false),
+        _ => None,
+    }
 }
 
 fn parse_query(raw: &str) -> HashMap<String, String> {

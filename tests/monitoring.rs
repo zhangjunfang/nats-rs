@@ -185,6 +185,137 @@ async fn health_varz_and_connz_track_live_server_and_client_statistics() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn healthz_query_validation_and_jetstream_health_errors() {
+    let mut config = local_config();
+    config.jetstream = true;
+    let server = TestServer::with_config(config).await;
+    let monitor = server.monitor_addr().expect("monitoring listener");
+
+    let (status, headers, body) = http_get(monitor, "/healthz?js-enabled-only=maybe").await;
+    assert_eq!(status, 400);
+    assert_eq!(
+        headers.get("content-type").map(String::as_str),
+        Some("text/plain; charset=utf-8")
+    );
+    assert_eq!(
+        String::from_utf8(body).unwrap(),
+        "Error decoding boolean for 'js-enabled-only': \
+         strconv.ParseBool: parsing \"maybe\": invalid syntax"
+    );
+    let (status, headers, body) = http_get(monitor, "/healthz?details=maybe").await;
+    assert_eq!(status, 400);
+    assert_eq!(
+        headers.get("content-type").map(String::as_str),
+        Some("text/plain; charset=utf-8")
+    );
+    assert_eq!(
+        String::from_utf8(body).unwrap(),
+        "Error decoding boolean for 'details': \
+         strconv.ParseBool: parsing \"maybe\": invalid syntax"
+    );
+
+    let (status, headers, body) = http_get(monitor, "/healthz?stream=X").await;
+    assert_eq!(status, 400);
+    assert_eq!(
+        headers.get("content-type").map(String::as_str),
+        Some("application/json")
+    );
+    assert_eq!(
+        serde_json::from_slice::<Value>(&body).unwrap(),
+        serde_json::json!({
+            "status": "error",
+            "error": "\"account\" must not be empty when checking stream health",
+        })
+    );
+    let (status, _headers, body) = http_get(monitor, "/healthz?stream=X&details=true").await;
+    assert_eq!(status, 400);
+    assert_eq!(
+        serde_json::from_slice::<Value>(&body).unwrap(),
+        serde_json::json!({
+            "status": "error",
+            "errors": [{
+                "type": "BAD_REQUEST",
+                "error": "\"account\" must not be empty when checking stream health",
+            }],
+        })
+    );
+    let (status, _headers, body) = http_get(monitor, "/healthz?consumer=C&details=true").await;
+    assert_eq!(status, 400);
+    assert_eq!(
+        serde_json::from_slice::<Value>(&body).unwrap(),
+        serde_json::json!({
+            "status": "error",
+            "errors": [{
+                "type": "BAD_REQUEST",
+                "error": "\"stream\" must not be empty when checking consumer health",
+            }],
+        })
+    );
+
+    let stream_error = "JetStream stream \"missing\" not found on account \"$G\"";
+    let (status, _headers, body) = http_get(monitor, "/healthz?account=$G&stream=missing").await;
+    assert_eq!(status, 404);
+    assert_eq!(
+        serde_json::from_slice::<Value>(&body).unwrap(),
+        serde_json::json!({"status": "unavailable", "error": stream_error})
+    );
+    let (status, _headers, body) =
+        http_get(monitor, "/healthz?account=$G&stream=missing&details=true").await;
+    assert_eq!(status, 404);
+    assert_eq!(
+        serde_json::from_slice::<Value>(&body).unwrap(),
+        serde_json::json!({
+            "status": "error",
+            "errors": [{
+                "type": "STREAM",
+                "account": "$G",
+                "stream": "missing",
+                "error": stream_error,
+            }],
+        })
+    );
+
+    let account_error = "JetStream account \"BAD\" not found";
+    let (status, _headers, body) = http_get(monitor, "/healthz?account=BAD").await;
+    assert_eq!(status, 404);
+    assert_eq!(
+        serde_json::from_slice::<Value>(&body).unwrap(),
+        serde_json::json!({"status": "unavailable", "error": account_error})
+    );
+    let (status, _headers, body) = http_get(monitor, "/healthz?account=BAD&details=true").await;
+    assert_eq!(status, 404);
+    assert_eq!(
+        serde_json::from_slice::<Value>(&body).unwrap(),
+        serde_json::json!({
+            "status": "error",
+            "errors": [{
+                "type": "ACCOUNT",
+                "account": "BAD",
+                "error": account_error,
+            }],
+        })
+    );
+
+    for path in [
+        "/healthz",
+        "/healthz?details=1",
+        "/healthz?js-enabled=1",
+        "/healthz?account=$G",
+    ] {
+        let (status, headers, body) = http_get(monitor, path).await;
+        assert_eq!(status, 200);
+        assert_eq!(
+            headers.get("content-type").map(String::as_str),
+            Some("application/json")
+        );
+        assert_eq!(
+            serde_json::from_slice::<Value>(&body).unwrap(),
+            serde_json::json!({"status": "ok"})
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn varz_reports_optional_auth_flag_and_http_is_disabled_by_default() {
     let plain = TestServer::with_config(ServerConfig {
         addr: IpAddr::V4(Ipv4Addr::LOCALHOST),
