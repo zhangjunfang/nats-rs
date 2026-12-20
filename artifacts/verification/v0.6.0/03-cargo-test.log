@@ -1,0 +1,166 @@
+   Compiling libc v0.2.192
+   Compiling cfg-if v1.0.5
+   Compiling zeroize v1.9.2
+   Compiling untrusted v0.9.0
+   Compiling powerfmt v0.2.1
+   Compiling utf8parse v0.2.2
+   Compiling itoa v1.0.19
+   Compiling zerocopy v0.8.66
+   Compiling time-core v0.1.7
+   Compiling anstyle-parse v1.0.1
+   Compiling anstyle-query v1.1.6
+   Compiling rustls-pki-types v1.16.0
+   Compiling deranged v0.5.9
+   Compiling is_terminal_polyfill v1.70.2
+   Compiling anstyle v1.0.15
+   Compiling num-conv v0.1.0
+   Compiling colorchoice v1.0.6
+   Compiling serde_core v1.0.230
+   Compiling once_cell v1.21.4
+   Compiling strsim v0.11.1
+   Compiling anstream v1.0.1
+   Compiling base64 v0.22.1
+   Compiling subtle v2.6.1
+   Compiling pin-project-lite v0.2.19
+   Compiling clap_lex v1.1.2
+   Compiling bytes v1.12.2
+   Compiling zmij v1.0.23
+   Compiling clap_builder v4.6.10
+   Compiling memchr v2.8.4
+   Compiling rustls-pemfile v2.2.0
+   Compiling getrandom v0.2.17
+   Compiling errno v0.3.15
+   Compiling ring v0.17.14
+   Compiling time v0.3.45
+   Compiling signal-hook-registry v1.4.9
+   Compiling rand_core v0.6.4
+   Compiling mio v1.2.6
+   Compiling socket2 v0.6.7
+   Compiling fastrand v2.5.0
+   Compiling pem v3.0.6
+   Compiling tokio v1.54.2
+   Compiling yasna v0.5.2
+   Compiling serde v1.0.230
+   Compiling serde_json v1.0.157
+   Compiling rustls-webpki v0.103.17
+   Compiling clap v4.6.10
+   Compiling rcgen v0.13.2
+   Compiling rustls v0.23.49
+   Compiling ppv-lite86 v0.2.21
+   Compiling rand_chacha v0.3.1
+   Compiling rand v0.8.8
+   Compiling tokio-rustls v0.26.6
+   Compiling nats-rs v0.6.0 (/mnt/f/DSH-code/nats-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 12.95s
+     Running unittests src/lib.rs (/tmp/nats-rs-clean.E6Bnxq3O/target/debug/build/nats-rs/5a5b14d424985f5e/out/nats_rs-5a5b14d424985f5e)
+
+running 29 tests
+test conf::tests::parses_nested_maps_arrays_and_comments ... ok
+test conf::tests::rejects_bad_syntax ... ok
+test config::tests::config_file_subset_parses_scalars_and_authorization_blocks ... ok
+test config::tests::default_permissions_apply_only_to_users_without_their_own ... ok
+test config::tests::defaults_match_upstream_governance_values ... ok
+test config::tests::multi_user_auth_and_permissions_match_upstream_rules ... ok
+test config::tests::token_takes_precedence_and_password_only_not_auth ... ok
+test config::tests::tls_block_parses_supported_subset_and_rejects_unsupported_fields ... ok
+test config::tests::zero_values_follow_upstream_normalization ... ok
+test config::tests::unsupported_features_and_invalid_permissions_fail_loudly ... ok
+test protocol::tests::control_argument_length_excludes_opcode_and_leading_spaces ... ok
+test protocol::tests::command_parsing_is_case_insensitive_for_opcodes ... ok
+test protocol::tests::malformed_and_unknown_commands_are_separated ... ok
+test protocol::tests::connect_preserves_json_whitespace ... ok
+test server::tests::header_frames_are_stripped_for_old_clients ... ok
+test protocol::tests::pub_and_hpub_argument_shapes ... ok
+test protocol::tests::parse_size_matches_upstream_limits ... ok
+test server::tests::server_identifiers_have_nkey_shape ... ok
+test subject::tests::publication_filter_matching_matches_sublist_semantics ... ok
+test server::tests::no_responders_frame_matches_upstream_constant_header ... ok
+test subject::tests::valid_subjects_match_upstream_rules ... ok
+test server::tests::null_fields_keep_previous_values_and_wrong_types_fail ... ok
+test server::tests::options_use_upstream_defaults_and_partial_updates ... ok
+test sublist::tests::invalid_publication_has_no_matches ... ok
+test sublist::tests::invalid_filters_are_rejected_and_removal_prunes ... ok
+test sublist::tests::literal_single_and_full_wildcards ... ok
+test subject::tests::permission_filters_cover_only_broader_or_equal_requested_filters ... ok
+test subject::tests::literal_publication_subjects_reject_wildcard_tokens ... ok
+test sublist::tests::queue_group_is_merged_across_matching_filters ... ok
+
+test result: ok. 29 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/main.rs (/tmp/nats-rs-clean.E6Bnxq3O/target/debug/build/nats-rs/1f60e2e48e892aef/out/nats_rs-1f60e2e48e892aef)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/authorization.rs (/tmp/nats-rs-clean.E6Bnxq3O/target/debug/build/nats-rs/8295d9d56d02dbf8/out/authorization-8295d9d56d02dbf8)
+
+running 5 tests
+test multiuser_auth_subscription_permissions_and_queue_error_text ... ok
+test second_connect_switches_permission_set_and_still_reauthenticates ... ok
+test allowed_wildcard_subscription_still_filters_denied_deliveries ... ok
+test authorization_block_simple_auth_timeout_and_missing_section_defaults ... ok
+test publish_permissions_for_pub_and_hpub_keep_connection_usable ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.31s
+
+     Running tests/core_protocol.rs (/tmp/nats-rs-clean.E6Bnxq3O/target/debug/build/nats-rs/aa5abcceef49cf88/out/core_protocol-aa5abcceef49cf88)
+
+running 15 tests
+test exported_subject_validation_sanity ... ok
+test initial_info_advertises_target_protocol ... ok
+test fragmented_pipelined_binary_payload_round_trip ... ok
+test hpub_without_headers_is_rejected_before_payload_consumption ... ok
+test max_payload_error_is_flushed_before_close ... ok
+test connect_validation_errors_flush_and_close ... ok
+test unknown_protocol_and_bad_payload_terminator_close_with_error ... ok
+test headers_forward_strip_and_no_responders ... ok
+test echo_false_skips_sender_for_plain_and_queue_delivery ... ok
+test connect_defaults_and_protocol_one_first_pong_connect_info ... ok
+test duplicate_sid_is_ignored_and_second_connect_clears_subscriptions ... ok
+test wildcard_routing_delivers_exact_and_matching_filters ... ok
+test invalid_subscription_and_pedantic_publish_errors_keep_connection_open ... ok
+test unsubscribe_immediate_and_auto_unsubscribe_limits ... ok
+test queue_groups_deliver_exactly_once_and_merge_matching_filters ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.68s
+
+     Running tests/governance.rs (/tmp/nats-rs-clean.E6Bnxq3O/target/debug/build/nats-rs/3fd61e6b2f49122a/out/governance-3fd61e6b2f49122a)
+
+running 8 tests
+test max_subscriptions_precedes_duplicate_sid_and_unsub_frees_slots ... ok
+test second_connect_requires_auth_again_and_retains_old_credentials ... ok
+test token_precedence_and_password_only_not_auth ... ok
+test userpass_auth_gate_and_failures ... ok
+test auth_timeout_closes_with_exact_error ... ok
+test pongs_clear_outstanding_pings_and_keep_connection_usable ... ok
+test max_connections_rejects_after_info_and_slot_is_released_on_close ... ok
+test missing_pongs_trigger_stale_connection_after_max_outstanding ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.20s
+
+     Running tests/jetstream.rs (/tmp/nats-rs-clean.E6Bnxq3O/target/debug/build/nats-rs/525d391747c2f324/out/jetstream-525d391747c2f324)
+
+running 2 tests
+test disabled_jetstream_does_not_answer_api_requests ... ok
+test memory_stream_create_publish_get_info_purge_delete ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/monitoring.rs (/tmp/nats-rs-clean.E6Bnxq3O/target/debug/build/nats-rs/9082f41df43692ec/out/monitoring-9082f41df43692ec)
+
+running 2 tests
+test varz_reports_optional_auth_flag_and_http_is_disabled_by_default ... ok
+test health_varz_and_connz_track_live_server_and_client_statistics ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/tls.rs (/tmp/nats-rs-clean.E6Bnxq3O/target/debug/build/nats-rs/b4ae7f32c3899a84/out/tls-b4ae7f32c3899a84)
+
+running 3 tests
+test normal_tls_sends_plaintext_info_then_encrypts_nats_session ... ok
+test mtls_requires_trusted_client_certificate ... ok
+test handshake_first_expects_tls_before_sending_info ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+
