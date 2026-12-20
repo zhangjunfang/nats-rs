@@ -2181,7 +2181,14 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
         return;
     };
     let filter = snapshot.filter_subject.as_deref();
-    let messages: Vec<JsMessage> = stream
+    let last_per_subject = snapshot
+        .config
+        .get("deliver_policy")
+        .and_then(Value::as_str)
+        == Some("last_per_subject");
+    let ack_none = snapshot.config.get("ack_policy").and_then(Value::as_str) == Some("none");
+    let headers_only = snapshot.config.get("headers_only").and_then(Value::as_bool) == Some(true);
+    let mut messages: Vec<JsMessage> = stream
         .messages
         .values()
         .filter(|message| message.seq >= snapshot.next_seq)
@@ -2190,37 +2197,55 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
         })
         .cloned()
         .collect();
+    if last_per_subject {
+        let mut latest: BTreeMap<String, JsMessage> = BTreeMap::new();
+        for message in messages {
+            latest.insert(message.subject.clone(), message);
+        }
+        let mut values: Vec<JsMessage> = latest.into_values().collect();
+        values.sort_by_key(|message| message.seq);
+        messages = values;
+    }
     if messages.is_empty() {
         return;
     }
+    let total_messages = messages.len();
     let now = tokio::time::Instant::now();
     let Some(consumer) = stream.consumers.get_mut(consumer_name) else {
         return;
     };
     let mut deliveries: Vec<JsDelivery> = Vec::new();
-    for message in messages {
+    for (index, message) in messages.into_iter().enumerate() {
         consumer.next_seq = message.seq.saturating_add(1);
         consumer.delivered_stream_seq = message.seq;
         consumer.delivered_consumer_seq = consumer.delivered_consumer_seq.saturating_add(1);
         let consumer_seq = consumer.delivered_consumer_seq;
-        consumer.pending.insert(
-            message.seq,
-            JsPending {
-                consumer_seq,
-                deliveries: 1,
-                delivered_at: now,
-                redeliver_at: None,
-            },
-        );
+        if !ack_none {
+            consumer.pending.insert(
+                message.seq,
+                JsPending {
+                    consumer_seq,
+                    deliveries: 1,
+                    delivered_at: now,
+                    redeliver_at: None,
+                },
+            );
+        }
+        let pending_token = total_messages.saturating_sub(index + 1);
         let ack_subject = ack_reply_subject(
             stream_name,
             consumer_name,
             1,
             message.seq,
             consumer_seq,
-            consumer.pending.len(),
+            pending_token,
         );
-        deliveries.push((message.subject, message.headers, ack_subject, message.data));
+        let data = if headers_only {
+            Vec::new()
+        } else {
+            message.data
+        };
+        deliveries.push((message.subject, message.headers, ack_subject, data));
     }
     for (original_subject, headers, ack_subject, data) in deliveries {
         state.deliver_js_message(
@@ -2821,20 +2846,38 @@ fn handle_js_api(
         .strip_prefix("CONSUMER.CREATE.")
         .or_else(|| rest.strip_prefix("CONSUMER.DURABLE.CREATE."));
     if let Some(consumer_rest) = consumer_create_rest {
-        let Some((stream_name, tail)) = consumer_rest.split_once('.') else {
-            return Some(js_error(
-                "consumer_create_response",
-                400,
-                10003,
-                "consumer create requires a stream name",
-            ));
-        };
-        let (subject_name, subject_filter) = match tail.split_once('.') {
-            Some((name, filter)) => (name, Some(filter)),
-            None => (tail, None),
+        let (stream_name, subject_name_owned, subject_filter) = match consumer_rest.split_once('.')
+        {
+            Some((stream, tail)) => {
+                let (name, filter) = match tail.split_once('.') {
+                    Some((name, filter)) => (name, Some(filter)),
+                    None => (tail, None),
+                };
+                (stream, name.to_owned(), filter)
+            }
+            None => {
+                let stream_name = consumer_rest;
+                let Some(stream) = state.js_streams.get(stream_name) else {
+                    return Some(js_error(
+                        "consumer_create_response",
+                        404,
+                        10059,
+                        "stream not found",
+                    ));
+                };
+                let mut counter = state.next_sub_id.saturating_add(1);
+                let candidate = loop {
+                    let candidate = format!("ephemeral_{counter}");
+                    if !stream.consumers.contains_key(&candidate) {
+                        break candidate;
+                    }
+                    counter = counter.saturating_add(1);
+                };
+                (stream_name, candidate, None)
+            }
         };
         let (config, consumer_name) =
-            match js_parse_consumer_config(subject_name, subject_filter, payload) {
+            match js_parse_consumer_config(&subject_name_owned, subject_filter, payload) {
                 Ok(result) => result,
                 Err(error) => return Some(error),
             };

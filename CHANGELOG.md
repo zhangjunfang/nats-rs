@@ -2,6 +2,50 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.16.0] - 2026-12-21
+
+### 新增
+
+- S23 KV keys/history/watch 与 ordered consumer 初始快照子集：
+  - 无名称 ephemeral consumer 创建 `CONSUMER.CREATE.<stream>`：生成唯一 `ephemeral_N` 名称，
+    保留 `deliver_subject`/`filter_subject`/`deliver_policy`/`ack_policy=none`/
+    `headers_only`/`flow_control`/`idle_heartbeat`/`inactive_threshold` 等 ordered 配置；
+  - `js_push_deliver` 支持 `last_per_subject`：每个精确 subject 只交付最高 seq 的消息，
+    按 seq 升序；`all` 交付所有匹配消息；
+  - `ack_policy=none`：不插入 pending、`num_ack_pending=0`、ack_floor 保持0，
+    delivered 序号仍递增；
+  - `headers_only=true`：交付空 payload、保留原 headers（KV-Operation DEL 可见）；
+  - ACK reply 最后 token 改为当前批次剩余待交付数（total-index-1），
+    使 nats-py `metadata.num_pending` / KV Entry `delta` 正确；
+  - `kv.keys()`、`kv.history("a"/"b")`、`kv.watch("a"/"b")`、`kv.watchall()` 与参考一致：
+    keys ["a"]；history a v1/v2/v3 delta2/1/0；history b bee rev4 delta1 + DEL rev5 delta0；
+    watch a 仅 v3；watch b 仅 DEL；watchall a v3 delta1 + b DEL delta0。
+- 新增 S23 五图文档；`tests/jetstream.rs` 扩展至 14 个测试；
+  新增 `tests/differential/jetstream_kv_watch.py`（6 个归一化事件）与
+  `tests/interop/nats_py_jetstream_kv_watch.py`。
+
+### 验证
+
+- Rust 测试：29 单元 + 15 core + 8 governance + 5 authorization + 3 TLS + 2 monitoring + 14 JetStream
+  = **76 通过，0 失败**。
+- 既有差分保持：core 164+13；governance 92；authorization 129；TLS 30；monitoring 11；
+  JetStream Stream 14；Consumer 9；Redelivery 11；Push 7；Admin 9；Cleanup 14；Direct 7；KV 16；Limits 22；Consumer Admin 8。
+- 新增 KV watch/history 差分：**6 个归一化事件一致**
+  （kv-keys、kv-history-a/b、kv-watch-a/b、kv-watchall）。
+- nats-py 十五套互操作（新增 KV watch/history）在参考与候选均通过。
+- 干净环境证据：`artifacts/verification/v0.16.0/`。
+
+### 尚未实现 / 仅子集
+
+- ordered consumer 仅 KV 初始快照子集：不发送 flow-control 帧、idle heartbeat、
+  Nats-Last-Consumer/Nats-Consumer-Stalled 等全部头部，不实现断点重置/自动重建/重连恢复；
+  `inactive_threshold` 只保留配置、不清理 idle/ephemeral consumer；
+  ephemeral 名称规则与参考随机名不同；
+- 不执行 KV TTL/max_age/max_bytes/deny_delete/deny_purge/direct=true KV，无 object store；
+- 仍缺 file 持久化/Raft/集群、通用 ordered consumer 完整语义、max_bytes/max_age、
+  CONSUMER.PAUSE/RESUME/GET/RESET、routes/gateway/leafnode、MQTT、WebSocket、
+  nkey/JWT/operator、多账户、完整配置/热重载、`/subsz` 等。
+
 ## [0.15.0] - 2026-12-21
 
 ### 新增
@@ -599,3 +643,4 @@
 [0.13.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.13.0
 [0.14.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.14.0
 [0.15.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.15.0
+[0.16.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.16.0

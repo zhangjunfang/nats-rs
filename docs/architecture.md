@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.15.0）
+# 架构与并发模型（v0.16.0）
 
 ## 模块
 
@@ -86,7 +86,7 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.15.0 的事务边界
+## v0.16.0 的事务边界
 
 - **原子快照**：SUB/UNSUB 改 trie 和 SID 索引在同一把锁内完成；发布匹配和选中投递也在同一把锁内完成。
 - **非持久化**：没有磁盘、JetStream、配置重载或监控状态；进程退出后一切订阅状态消失。
@@ -150,8 +150,8 @@ Arc<ServerShared>
   `Nats-Expected-Last-Subject-Sequence` 并在不匹配时回 PubAck error 10071
   `wrong last sequence: actual`；KV DEL/PURGE 作为带 headers 的消息存储，
   `MSG.GET last_by_subj` 返回 data+base64 hdrs；metadata required API level 由
-  allow_msg_ttl 推导。仅默认 history=1 内存 bucket 点级操作；不执行 TTL/大小限额、
-  无 history/watch/keys/direct KV/file/Raft。
+  allow_msg_ttl 推导。点级操作；不执行 TTL/大小限额、无 direct KV/file/Raft；
+  keys/history/watch 初始快照见下条。
 - **限额与去重**：发布预检 `max_msg_size`（400/10054）与 `discard=new` 满 max_msgs
   （503/10077）；成功存储后按 `max_msgs` 全局移除最旧（discard old）；`Nats-Msg-Id`
   存 `JsStream.dedup`，duplicate_window（默认/0 规范 120s）内重复返回原 seq+duplicate:true；
@@ -161,4 +161,12 @@ Arc<ServerShared>
   total，limit 256/1024；LIST 条目由 `js_consumer_json` 去 type 并仅保留 config.metadata
   req.level；缺失 Stream 回 404/10059 + 空骨架；`deliver_policy=new` 初始化
   next_seq=last_seq+1、delivered/ack_floor stream_seq=last_seq、consumer_seq=0。
-  只支持 offset；无过滤/limit 请求字段、无 CONSUMER.PAUSE/RESUME/GET/RESET、无 last_per_subject 完整语义。
+  只支持 offset；无过滤/limit 请求字段、无 CONSUMER.PAUSE/RESUME/GET/RESET；
+  last_per_subject 仅实现 KV ordered 初始交付子集（见下条）。
+- **KV 查询 / ordered consumer 子集**：无名称 `CONSUMER.CREATE.<stream>` 生成 `ephemeral_N`；
+  保留 deliver_subject/headers_only/flow_control/idle_heartbeat 等配置；
+  `js_push_deliver` 支持 `last_per_subject`（每个精确 subject 取最高 seq）、
+  `ack_policy=none`（不插 pending、num_ack_pending0、ack_floor0）、
+  headers_only（空 payload 保留原 headers）；ACK reply 最后 token 为当前批次剩余交付数
+  （total-index-1），使 nats-py metadata.delta 与历史/扫描终止正确。
+  无 heartbeat/flow-control 帧、无 ordered 重置/重连恢复、无 inactive GC；仅 KV 初始快照子集。

@@ -1522,3 +1522,164 @@ async fn consumer_list_and_names_sorted_paginated_with_deliver_policy_new() {
     }
     server.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn kv_ordered_consumers_support_keys_watch_and_history() {
+    let server = TestServer::with_config(local_js_config(true)).await;
+    let (mut client, _info) = Client::connect_and_read_info(server.addr()).await;
+    client
+        .send_text(
+            "CONNECT {\"verbose\":false,\"pedantic\":false,\"headers\":true,\"protocol\":0}\r\n\
+             SUB _INBOX.js 1\r\nPING\r\n",
+        )
+        .await;
+    assert_eq!(client.read_frame().await, Frame::Pong);
+    let create = json!({
+        "name": "KV_CFG",
+        "subjects": ["$KV.CFG.>"],
+        "storage": "memory",
+        "allow_rollup_hdrs": true,
+        "allow_msg_ttl": true,
+        "deny_delete": true,
+        "discard": "new",
+        "max_msgs_per_subject": 3,
+    })
+    .to_string();
+    let _ = js_request(
+        &mut client,
+        "$JS.API.STREAM.CREATE.KV_CFG",
+        create.as_bytes(),
+    )
+    .await;
+    for value in [b"v1".as_slice(), b"v2".as_slice(), b"v3".as_slice()] {
+        let ack = js_request(&mut client, "$KV.CFG.a", value).await;
+        assert_eq!(ack["stream"], "KV_CFG");
+    }
+    assert_eq!(js_request(&mut client, "$KV.CFG.b", b"bee").await["seq"], 4);
+    let delete_headers = b"NATS/1.0\r\nKV-Operation: DEL\r\n\r\n";
+    let Frame::Msg { payload, .. } =
+        request_with_headers(&mut client, "$KV.CFG.b", "_INBOX.js", delete_headers, b"").await
+    else {
+        panic!("expected delete PubAck");
+    };
+    assert_eq!(serde_json::from_slice::<Value>(&payload).unwrap()["seq"], 5);
+
+    let ordered_config = json!({
+        "stream_name": "KV_CFG",
+        "config": {
+            "deliver_subject": "_INBOX.deliver",
+            "filter_subject": "$KV.CFG.>",
+            "deliver_policy": "last_per_subject",
+            "ack_policy": "none",
+            "max_deliver": 1,
+            "flow_control": true,
+            "idle_heartbeat": 5_000_000_000u64,
+            "headers_only": true,
+            "inactive_threshold": 300_000_000_000u64,
+        },
+    })
+    .to_string();
+    let created = js_request(
+        &mut client,
+        "$JS.API.CONSUMER.CREATE.KV_CFG",
+        ordered_config.as_bytes(),
+    )
+    .await;
+    let ordered_name = created["name"].as_str().unwrap().to_owned();
+    assert!(ordered_name.starts_with("ephemeral_"));
+    assert_eq!(created["config"]["deliver_policy"], "last_per_subject");
+    assert_eq!(created["config"]["ack_policy"], "none");
+    client.send_text("SUB _INBOX.deliver 3\r\nPING\r\n").await;
+    let mut ack_replies = Vec::new();
+    let Frame::Msg {
+        subject,
+        sid,
+        reply,
+        payload,
+    } = client.read_frame().await
+    else {
+        panic!("expected latest a value");
+    };
+    assert_eq!(subject, "$KV.CFG.a");
+    assert_eq!(sid, "3");
+    assert!(payload.is_empty());
+    let reply = reply.unwrap();
+    assert_eq!(reply.split('.').next_back(), Some("1"));
+    ack_replies.push(reply);
+    let Frame::Hmsg {
+        subject,
+        sid,
+        reply,
+        headers,
+        payload,
+    } = client.read_frame().await
+    else {
+        panic!("expected latest b tombstone");
+    };
+    assert_eq!(subject, "$KV.CFG.b");
+    assert_eq!(sid, "3");
+    assert!(payload.is_empty());
+    assert!(
+        std::str::from_utf8(&headers)
+            .unwrap()
+            .contains("KV-Operation: DEL")
+    );
+    let reply = reply.unwrap();
+    assert_eq!(reply.split('.').next_back(), Some("0"));
+    ack_replies.push(reply);
+    assert_eq!(client.read_frame().await, Frame::Pong);
+    assert_eq!(ack_replies.len(), 2);
+    let info = js_request(
+        &mut client,
+        &format!("$JS.API.CONSUMER.INFO.KV_CFG.{ordered_name}"),
+        b"{}",
+    )
+    .await;
+    assert_eq!(info["delivered"]["consumer_seq"], 2);
+    assert_eq!(info["delivered"]["stream_seq"], 5);
+    assert_eq!(info["num_ack_pending"], 0);
+    assert_eq!(info["num_pending"], 0);
+    assert_eq!(info["ack_floor"]["consumer_seq"], 0);
+
+    let history_config = json!({
+        "stream_name": "KV_CFG",
+        "config": {
+            "deliver_subject": "_INBOX.history",
+            "filter_subject": "$KV.CFG.a",
+            "deliver_policy": "all",
+            "ack_policy": "none",
+            "headers_only": false,
+        },
+    })
+    .to_string();
+    let created = js_request(
+        &mut client,
+        "$JS.API.CONSUMER.CREATE.KV_CFG",
+        history_config.as_bytes(),
+    )
+    .await;
+    assert_eq!(created["config"]["deliver_policy"], "all");
+    client.send_text("SUB _INBOX.history 4\r\nPING\r\n").await;
+    for (expected_payload, expected_pending) in [
+        (b"v1".as_slice(), "2"),
+        (b"v2".as_slice(), "1"),
+        (b"v3".as_slice(), "0"),
+    ] {
+        let Frame::Msg {
+            subject,
+            sid,
+            reply,
+            payload,
+        } = client.read_frame().await
+        else {
+            panic!("expected history delivery");
+        };
+        assert_eq!(subject, "$KV.CFG.a");
+        assert_eq!(sid, "4");
+        assert_eq!(payload, expected_payload);
+        let reply = reply.unwrap();
+        assert_eq!(reply.split('.').next_back(), Some(expected_pending));
+    }
+    assert_eq!(client.read_frame().await, Frame::Pong);
+    server.shutdown().await;
+}
