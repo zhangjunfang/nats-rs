@@ -38,6 +38,7 @@
 | S23 | JetStream KV 查询：keys/history/watch/watchall、ordered ephemeral consumer、last_per_subject、headers_only、剩余数 metadata | [S23](scenarios/S23-jetstream-kv-watch-history.md) | v0.16.0 已实现并差分验证 |
 | S24 | JetStream Stream max_age：TTL 惰性到期、序列边界、GET 404、duplicate_window min(120s,max_age) | [S24](scenarios/S24-jetstream-max-age-ttl.md) | v0.17.0 已实现并差分验证 |
 | S25 | DIRECT.GET 用户 headers 合并与 KV direct=true 读取：用户 headers 在前、Nats-* 在后；DEL/PURGE 墓碑 | [S25](scenarios/S25-jetstream-direct-user-headers.md) | v0.18.0 已实现并差分验证 |
+| S26 | STREAM.NAMES subject 过滤/offset clamp/空 streams null、find_stream_name_by_subject、js.subscribe 无 stream 自动发现 | [S26](scenarios/S26-jetstream-stream-names-subject.md) | v0.19.0 已实现并差分验证 |
 
 ## 每份场景文档的图
 
@@ -53,9 +54,9 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 
 ## 当前版本
 
-- Rust 包/标签：`v0.18.0`
+- Rust 包/标签：`v0.19.0`
 - 行为目标：`nats-server v2.15.4`
 - 上游提交：`0045630c9d65e23d6173642b071d4c5d78d0de87`
 - INFO 中 `version` 字段：`2.15.4`，表示该协议兼容目标；Rust 产物版本由 `nats-rs --version` 报告。
-- v0.1.0 至 v0.17.0 的场景文档与验证证据仍在仓库历史及各自 `artifacts/verification/` 目录中保留。
+- v0.1.0 至 v0.18.0 的场景文档与验证证据仍在仓库历史及各自 `artifacts/verification/` 目录中保留。
 - 未实现范围与后续轮次计划见[验证与覆盖边界](verification.md#未实现范围)。

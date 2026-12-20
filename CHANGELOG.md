@@ -2,6 +2,47 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.19.0] - 2026-12-21
+
+### 新增
+
+- S26 STREAM.NAMES subject 发现与无 stream 订阅：
+  - `STREAM.NAMES` 请求支持 `{}`、`{"offset":n}`、`{"subject":"<subject/filter>","offset":n可选}`；
+    按名称排序后保留配置 subjects 任一 pattern 匹配请求 subject 的 Stream；
+  - `total` 为过滤后数量、`limit=1024`、offset 钳制到 total；空结果 `streams: null`
+    （不是 []）；未知字段（limit）返回 400/10025 `invalid JSON: json: unknown field "limit"`
+    错误骨架 `total0/offset0/limit0/streams:null`；
+  - 示例：ORDERS orders.\* / AUDIT audit.\* / EVENTS events.> / MULTI m.\*,multi.\*：
+    orders.new→ORDERS；orders.new.x→total0 streams null；events.a.b→EVENTS；
+    m.x/multi.a→MULTI；offset10→offset4 streams null；subject offset1→offset1 streams null；
+  - nats-py `find_stream_name_by_subject` 五种 subject→stream 映射与 unknown NotFoundError；
+  - `js.subscribe("orders.new")` 不传 stream：自动发现 ORDERS，创建 ephemeral push consumer，
+    `next_msg` 收到 hello + `$JS.ACK.ORDERS...`，ACK/退订成功。
+- 新增 S26 五图文档；`tests/jetstream.rs` 扩展至 17 个测试；
+  新增 `tests/differential/jetstream_stream_names_subject.py`（14 个归一化事件）与
+  `tests/interop/nats_py_jetstream_stream_discovery.py`。
+
+### 验证
+
+- Rust 测试：29 单元 + 15 core + 8 governance + 5 authorization + 3 TLS + 2 monitoring + 17 JetStream
+  = **79 通过，0 失败**。
+- 既有差分保持：core 164+13；governance 92；authorization 129；TLS 30；monitoring 11；
+  JetStream Stream 14；Consumer 9；Redelivery 11；Push 7；Admin 9；Cleanup 14；Direct 7；KV 16；
+  Limits 22；Consumer Admin 8；KV Watch 6；TTL 11；Direct Headers 3。
+- 新增 STREAM.NAMES 差分：**14 个归一化事件一致**（全量/offset/offset超界、subject 命中/
+  深层不命中/未知/多 Stream、subject+offset、通配 subject、limit 错误骨架）。
+- nats-py 十八套互操作（新增 Stream discovery/subscribe）在参考与候选均通过。
+- 干净环境证据：`artifacts/verification/v0.19.0/`。
+
+### 尚未实现 / 仅子集
+
+- 仅 STREAM.NAMES 增加 subject 查询；STREAM.LIST/CONSUMER.LIST/NAMES 不按 subject 过滤；
+  只覆盖有效 NATS filter 的同向匹配，不覆盖 mirror/source/import/transform 复杂来源；
+  `js.subscribe` 自动发现只验证 ephemeral push/explicit ack；
+- 仍缺 max_bytes、后台 TTL timer、ordered consumer 完整 flow control/heartbeat/重置、
+  KV direct 高级/object store、file/Raft/集群、routes/gateway/leafnode、MQTT、WebSocket、
+  nkey/JWT/operator、多账户、完整配置/热重载、`/subsz` 等。
+
 ## [0.18.0] - 2026-12-21
 
 ### 新增
@@ -728,3 +769,4 @@
 [0.16.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.16.0
 [0.17.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.17.0
 [0.18.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.18.0
+[0.19.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.19.0

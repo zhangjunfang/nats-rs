@@ -21,7 +21,8 @@
 - 不执行 `max_msgs`/`max_bytes`/`max_msg_size`/`max_age`/`discard` 等限额策略；
   UPDATE 只更新 config 并保留当前内存状态，不追回/驱逐历史消息；
 - 不检查 subjects 与其它 Stream 的重叠（上游重叠会返回 10065；候选接受配置）；
-- STREAM.LIST/NAMES 只支持 `offset`；携带 `limit` 等未知字段返回 400/10025
+- STREAM.LIST 只支持 `offset`；STREAM.NAMES 自 v0.19.0/S26 起额外支持 `subject`、
+  offset clamp 与空 `streams:null`（见 S26）；两者携带 `limit` 等未知字段返回 400/10025
   `invalid JSON: json: unknown field "limit"`；`limit` 固定为 256/1024；
 - `STREAM.UPDATE` 不验证不可变字段/consumer 状态迁移；不实现 consumer 配置变更；
 - `STREAM.MSG.DELETE` 不支持 `no_erase`/secure delete 选项（仅 seq 删除）；
@@ -81,7 +82,8 @@ flowchart LR
 - NAMES 的 streams 是排序后的名称数组，不返回 config；`limit=1024`。
 - `state.bytes` 仍为近似值，差分只比较是否非零；created/ts/msg time 归一化为 `<time>`；
   `state.num_deleted` 在非零时输出。
-- LIST/NAMES 默认 `offset=0`；offset 大于总数时返回空数组，`total` 仍为总数。
+- LIST/NAMES 默认 `offset=0`；STREAM.LIST offset 大于总数返回空数组、total 仍总数；
+  STREAM.NAMES 自 S26 起 offset 钳制到 total、空结果 streams 为 null（见 S26）。
 
 ## 4. nats-server 时序图
 

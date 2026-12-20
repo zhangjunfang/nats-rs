@@ -2725,7 +2725,8 @@ fn handle_js_api(
         return Some(response.to_string().into_bytes());
     }
     if rest == "STREAM.LIST" || rest == "STREAM.NAMES" {
-        let kind = if rest == "STREAM.LIST" {
+        let is_names = rest == "STREAM.NAMES";
+        let kind = if !is_names {
             "stream_list_response"
         } else {
             "stream_names_response"
@@ -2734,7 +2735,15 @@ fn handle_js_api(
             serde_json::from_slice(payload).unwrap_or_else(|_| serde_json::json!({}));
         let offset = request.get("offset").and_then(Value::as_u64).unwrap_or(0) as usize;
         if let Some(object) = request.as_object() {
-            if let Some(unknown) = object.keys().find(|key| key.as_str() != "offset") {
+            if let Some(unknown) = object
+                .keys()
+                .find(|key| key.as_str() != "offset" && !(is_names && key.as_str() == "subject"))
+            {
+                let empty_streams = if is_names {
+                    Value::Null
+                } else {
+                    serde_json::json!([])
+                };
                 let error = serde_json::json!({
                     "type": format!("io.nats.jetstream.api.v1.{kind}"),
                     "error": {
@@ -2745,15 +2754,28 @@ fn handle_js_api(
                     "total": 0,
                     "offset": 0,
                     "limit": 0,
-                    "streams": [],
+                    "streams": empty_streams,
                 });
                 return Some(error.to_string().into_bytes());
             }
         }
         let mut names: Vec<String> = state.js_streams.keys().cloned().collect();
         names.sort();
+        if is_names {
+            if let Some(subject) = request.get("subject").and_then(Value::as_str) {
+                names.retain(|name| {
+                    state.js_streams.get(name).is_some_and(|stream| {
+                        stream
+                            .subjects
+                            .iter()
+                            .any(|pattern| subject_matches_filter(subject, pattern))
+                    })
+                });
+            }
+        }
         let total = names.len();
-        if rest == "STREAM.LIST" {
+        let offset = if is_names { offset.min(total) } else { offset };
+        if !is_names {
             let streams: Vec<Value> = names
                 .into_iter()
                 .skip(offset)
@@ -2774,6 +2796,11 @@ fn handle_js_api(
             );
         }
         let streams: Vec<String> = names.into_iter().skip(offset).take(1024).collect();
+        let streams = if streams.is_empty() {
+            Value::Null
+        } else {
+            serde_json::json!(streams)
+        };
         return Some(
             serde_json::json!({
                 "type": "io.nats.jetstream.api.v1.stream_names_response",

@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.18.0）
+# 架构与并发模型（v0.19.0）
 
 ## 模块
 
@@ -86,7 +86,7 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.18.0 的事务边界
+## v0.19.0 的事务边界
 
 - **原子快照**：SUB/UNSUB 改 trie 和 SID 索引在同一把锁内完成；发布匹配和选中投递也在同一把锁内完成。
 - **非持久化**：没有磁盘、JetStream、配置重载或监控状态；进程退出后一切订阅状态消失。
@@ -177,3 +177,8 @@ Arc<ServerShared>
   first_ts 归零、保留 last_seq/last_ts、无 num_subjects/num_deleted；过期 GET 404/10037；
   新发布 seq 续接 last_seq+1。create 默认 duplicate_window=min(120s,max_age)。无后台 timer、
   KV 消息级 TTL/file/Raft、max_bytes。
+- **STREAM.NAMES subject 发现**：请求同时支持 `offset` 与 `subject`；先按名称排序，再过滤
+  Stream（其 subjects 任一 pattern 满足 `subject_matches_filter(请求subject, pattern)`）；
+  total 为过滤后数量、limit1024、offset 钳制到 total；空结果 `streams: null`（不是 []）；
+  未知字段（如 limit）400/10025 错误骨架 streams null。nats.py `find_stream_name_by_subject`
+  与无 stream 的 `js.subscribe` 复用此路径；STREAM.LIST 不参与 subject 过滤。

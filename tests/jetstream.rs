@@ -1828,3 +1828,131 @@ async fn direct_get_merges_user_headers_before_nats_headers() {
     assert!(text.contains("Nats-Sequence: 2\r\n"));
     server.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stream_names_subject_discovery_and_subscribe_without_stream() {
+    let server = TestServer::with_config(local_js_config(true)).await;
+    let (mut client, _info) = Client::connect_and_read_info(server.addr()).await;
+    client
+        .send_text(
+            "CONNECT {\"verbose\":false,\"pedantic\":false,\"headers\":true,\"protocol\":0}\r\n\
+             SUB _INBOX.js 1\r\nPING\r\n",
+        )
+        .await;
+    assert_eq!(client.read_frame().await, Frame::Pong);
+    for (name, subjects) in [
+        ("ORDERS", json!(["orders.*"])),
+        ("AUDIT", json!(["audit.*"])),
+        ("EVENTS", json!(["events.>"])),
+        ("MULTI", json!(["m.*", "multi.*"])),
+    ] {
+        let create = json!({
+            "name": name,
+            "subjects": subjects,
+            "storage": "memory",
+        })
+        .to_string();
+        let _ = js_request(
+            &mut client,
+            &format!("$JS.API.STREAM.CREATE.{name}"),
+            create.as_bytes(),
+        )
+        .await;
+    }
+    let names = js_request(&mut client, "$JS.API.STREAM.NAMES", b"{}").await;
+    assert_eq!(names["total"], 4);
+    assert_eq!(
+        names["streams"],
+        json!(["AUDIT", "EVENTS", "MULTI", "ORDERS"])
+    );
+    let names = js_request(&mut client, "$JS.API.STREAM.NAMES", b"{\"offset\":10}").await;
+    assert_eq!(names["total"], 4);
+    assert_eq!(names["offset"], 4);
+    assert_eq!(names["streams"], Value::Null);
+    let names = js_request(
+        &mut client,
+        "$JS.API.STREAM.NAMES",
+        b"{\"subject\":\"orders.new\"}",
+    )
+    .await;
+    assert_eq!(names["total"], 1);
+    assert_eq!(names["offset"], 0);
+    assert_eq!(names["limit"], 1024);
+    assert_eq!(names["streams"], json!(["ORDERS"]));
+    for (subject, expected) in [
+        ("audit.new", json!(["AUDIT"])),
+        ("events.a.b", json!(["EVENTS"])),
+        ("m.x", json!(["MULTI"])),
+        ("multi.a", json!(["MULTI"])),
+    ] {
+        let payload = json!({"subject": subject}).to_string();
+        let names = js_request(&mut client, "$JS.API.STREAM.NAMES", payload.as_bytes()).await;
+        assert_eq!(names["streams"], expected);
+        assert_eq!(names["total"], 1);
+    }
+    for (payload, total, offset) in [
+        ("{\"subject\":\"orders.new.x\"}", 0, 0),
+        ("{\"subject\":\"unknown.x\"}", 0, 0),
+        ("{\"subject\":\"orders.new\",\"offset\":1}", 1, 1),
+    ] {
+        let names = js_request(&mut client, "$JS.API.STREAM.NAMES", payload.as_bytes()).await;
+        assert_eq!(names["total"], total);
+        assert_eq!(names["offset"], offset);
+        assert_eq!(names["streams"], Value::Null);
+    }
+    let error = js_request(
+        &mut client,
+        "$JS.API.STREAM.NAMES",
+        b"{\"subject\":\"orders.new\",\"limit\":1}",
+    )
+    .await;
+    assert_eq!(error["error"]["code"], 400);
+    assert_eq!(error["error"]["err_code"], 10025);
+    assert_eq!(
+        error["error"]["description"],
+        "invalid JSON: json: unknown field \"limit\""
+    );
+    assert_eq!(error["streams"], Value::Null);
+
+    assert_eq!(
+        js_request(&mut client, "orders.new", b"hello").await["seq"],
+        1
+    );
+    let config = json!({
+        "stream_name": "ORDERS",
+        "config": {
+            "deliver_subject": "_INBOX.deliver",
+            "filter_subject": "orders.new",
+            "ack_policy": "explicit",
+            "deliver_policy": "all",
+        },
+    })
+    .to_string();
+    let created = js_request(
+        &mut client,
+        "$JS.API.CONSUMER.CREATE.ORDERS",
+        config.as_bytes(),
+    )
+    .await;
+    assert!(created["name"].as_str().unwrap().starts_with("ephemeral_"));
+    client.send_text("SUB _INBOX.deliver 3\r\nPING\r\n").await;
+    let Frame::Msg {
+        subject,
+        sid,
+        reply,
+        payload,
+    } = client.read_frame().await
+    else {
+        panic!("expected discovered-stream delivery");
+    };
+    assert_eq!(subject, "orders.new");
+    assert_eq!(sid, "3");
+    assert_eq!(payload, b"hello");
+    let reply = reply.expect("JS ACK reply");
+    assert!(reply.starts_with("$JS.ACK.ORDERS."));
+    assert_eq!(client.read_frame().await, Frame::Pong);
+    send_raw_pub(&mut client, &reply, b"").await;
+    client.send_text("PING\r\n").await;
+    assert_eq!(client.read_frame().await, Frame::Pong);
+    server.shutdown().await;
+}
