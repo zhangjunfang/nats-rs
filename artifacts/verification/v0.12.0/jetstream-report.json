@@ -1,0 +1,666 @@
+{
+  "candidate": "/tmp/nats-rs-clean.1BJrTpnU/target/release/nats-rs",
+  "candidate_transcript": [
+    [
+      "account-info",
+      {
+        "consumers": 0,
+        "has_api": true,
+        "limits": {
+          "max_ack_pending": -1,
+          "max_bytes_required": false,
+          "max_consumers": -1,
+          "max_memory": -1,
+          "max_storage": -1,
+          "max_streams": -1,
+          "memory_max_stream_bytes": -1,
+          "storage_max_stream_bytes": -1
+        },
+        "streams": 0,
+        "type": "io.nats.jetstream.api.v1.account_info_response"
+      }
+    ],
+    [
+      "stream-create",
+      {
+        "config": {
+          "allow_direct": false,
+          "allow_msg_ttl": false,
+          "allow_rollup_hdrs": false,
+          "compression": "none",
+          "consumer_limits": {},
+          "deny_delete": false,
+          "deny_purge": false,
+          "discard": "old",
+          "duplicate_window": 120000000000,
+          "max_age": 0,
+          "max_bytes": -1,
+          "max_consumers": -1,
+          "max_msg_size": -1,
+          "max_msgs": -1,
+          "max_msgs_per_subject": -1,
+          "metadata": {
+            "_nats.level": "5",
+            "_nats.req.level": "0",
+            "_nats.ver": "2.15.4"
+          },
+          "mirror_direct": false,
+          "name": "ORDERS",
+          "num_replicas": 1,
+          "retention": "limits",
+          "sealed": false,
+          "storage": "memory",
+          "subjects": [
+            "orders.*"
+          ]
+        },
+        "created": "<time>",
+        "did_create": true,
+        "has_cluster": false,
+        "state": {
+          "bytes_nonzero": false,
+          "consumer_count": 0,
+          "first_seq": 0,
+          "first_ts_present": false,
+          "last_seq": 0,
+          "last_ts_present": false,
+          "messages": 0,
+          "num_subjects": 0
+        },
+        "ts": "<time>",
+        "type": "io.nats.jetstream.api.v1.stream_create_response"
+      }
+    ],
+    [
+      "stream-info-empty",
+      {
+        "cluster": {
+          "leader": "js-diff"
+        },
+        "config": {
+          "allow_direct": false,
+          "allow_msg_ttl": false,
+          "allow_rollup_hdrs": false,
+          "compression": "none",
+          "consumer_limits": {},
+          "deny_delete": false,
+          "deny_purge": false,
+          "discard": "old",
+          "duplicate_window": 120000000000,
+          "max_age": 0,
+          "max_bytes": -1,
+          "max_consumers": -1,
+          "max_msg_size": -1,
+          "max_msgs": -1,
+          "max_msgs_per_subject": -1,
+          "metadata": {
+            "_nats.level": "5",
+            "_nats.req.level": "0",
+            "_nats.ver": "2.15.4"
+          },
+          "mirror_direct": false,
+          "name": "ORDERS",
+          "num_replicas": 1,
+          "retention": "limits",
+          "sealed": false,
+          "storage": "memory",
+          "subjects": [
+            "orders.*"
+          ]
+        },
+        "created": "<time>",
+        "limit": 0,
+        "offset": 0,
+        "state": {
+          "bytes_nonzero": false,
+          "consumer_count": 0,
+          "first_seq": 0,
+          "first_ts_present": false,
+          "last_seq": 0,
+          "last_ts_present": false,
+          "messages": 0,
+          "num_subjects": 0
+        },
+        "total": 0,
+        "ts": "<time>",
+        "type": "io.nats.jetstream.api.v1.stream_info_response"
+      }
+    ],
+    [
+      "publish-1",
+      {
+        "seq": 1,
+        "stream": "ORDERS"
+      }
+    ],
+    [
+      "publish-2",
+      {
+        "seq": 2,
+        "stream": "ORDERS"
+      }
+    ],
+    [
+      "publish-3-headers",
+      {
+        "seq": 3,
+        "stream": "ORDERS"
+      }
+    ],
+    [
+      "stream-info-three",
+      {
+        "cluster": {
+          "leader": "js-diff"
+        },
+        "config": {
+          "allow_direct": false,
+          "allow_msg_ttl": false,
+          "allow_rollup_hdrs": false,
+          "compression": "none",
+          "consumer_limits": {},
+          "deny_delete": false,
+          "deny_purge": false,
+          "discard": "old",
+          "duplicate_window": 120000000000,
+          "max_age": 0,
+          "max_bytes": -1,
+          "max_consumers": -1,
+          "max_msg_size": -1,
+          "max_msgs": -1,
+          "max_msgs_per_subject": -1,
+          "metadata": {
+            "_nats.level": "5",
+            "_nats.req.level": "0",
+            "_nats.ver": "2.15.4"
+          },
+          "mirror_direct": false,
+          "name": "ORDERS",
+          "num_replicas": 1,
+          "retention": "limits",
+          "sealed": false,
+          "storage": "memory",
+          "subjects": [
+            "orders.*"
+          ]
+        },
+        "created": "<time>",
+        "limit": 0,
+        "offset": 0,
+        "state": {
+          "bytes_nonzero": true,
+          "consumer_count": 0,
+          "first_seq": 1,
+          "first_ts_present": true,
+          "last_seq": 3,
+          "last_ts_present": true,
+          "messages": 3,
+          "num_subjects": 3
+        },
+        "total": 0,
+        "ts": "<time>",
+        "type": "io.nats.jetstream.api.v1.stream_info_response"
+      }
+    ],
+    [
+      "msg-get-seq",
+      {
+        "message": {
+          "data": "aGVsbG8=",
+          "has_hdrs": false,
+          "seq": 1,
+          "subject": "orders.new",
+          "time": "<time>"
+        },
+        "type": "io.nats.jetstream.api.v1.stream_msg_get_response"
+      }
+    ],
+    [
+      "msg-get-last-by-subj",
+      {
+        "message": {
+          "data": "aGVsbG8=",
+          "has_hdrs": false,
+          "seq": 1,
+          "subject": "orders.new",
+          "time": "<time>"
+        },
+        "type": "io.nats.jetstream.api.v1.stream_msg_get_response"
+      }
+    ],
+    [
+      "msg-get-headers",
+      {
+        "message": {
+          "data": "aGVhZA==",
+          "has_hdrs": true,
+          "seq": 3,
+          "subject": "orders.header",
+          "time": "<time>"
+        },
+        "type": "io.nats.jetstream.api.v1.stream_msg_get_response"
+      }
+    ],
+    [
+      "stream-purge",
+      {
+        "purged": 3,
+        "success": true,
+        "type": "io.nats.jetstream.api.v1.stream_purge_response"
+      }
+    ],
+    [
+      "stream-info-purged",
+      {
+        "cluster": {
+          "leader": "js-diff"
+        },
+        "config": {
+          "allow_direct": false,
+          "allow_msg_ttl": false,
+          "allow_rollup_hdrs": false,
+          "compression": "none",
+          "consumer_limits": {},
+          "deny_delete": false,
+          "deny_purge": false,
+          "discard": "old",
+          "duplicate_window": 120000000000,
+          "max_age": 0,
+          "max_bytes": -1,
+          "max_consumers": -1,
+          "max_msg_size": -1,
+          "max_msgs": -1,
+          "max_msgs_per_subject": -1,
+          "metadata": {
+            "_nats.level": "5",
+            "_nats.req.level": "0",
+            "_nats.ver": "2.15.4"
+          },
+          "mirror_direct": false,
+          "name": "ORDERS",
+          "num_replicas": 1,
+          "retention": "limits",
+          "sealed": false,
+          "storage": "memory",
+          "subjects": [
+            "orders.*"
+          ]
+        },
+        "created": "<time>",
+        "limit": 0,
+        "offset": 0,
+        "state": {
+          "bytes_nonzero": false,
+          "consumer_count": 0,
+          "first_seq": 4,
+          "first_ts_present": false,
+          "last_seq": 3,
+          "last_ts_present": true,
+          "messages": 0,
+          "num_subjects": 0
+        },
+        "total": 0,
+        "ts": "<time>",
+        "type": "io.nats.jetstream.api.v1.stream_info_response"
+      }
+    ],
+    [
+      "stream-delete",
+      {
+        "success": true,
+        "type": "io.nats.jetstream.api.v1.stream_delete_response"
+      }
+    ],
+    [
+      "stream-info-missing",
+      {
+        "error": {
+          "code": 404,
+          "description": "stream not found",
+          "err_code": 10059
+        },
+        "limit": 0,
+        "offset": 0,
+        "total": 0,
+        "type": "io.nats.jetstream.api.v1.stream_info_response"
+      }
+    ]
+  ],
+  "passed": true,
+  "reference": "/tmp/nats-rs-clean.1BJrTpnU/reference/nats-server-v2.15.4-linux-amd64/nats-server",
+  "reference_transcript": [
+    [
+      "account-info",
+      {
+        "consumers": 0,
+        "has_api": true,
+        "limits": {
+          "max_ack_pending": -1,
+          "max_bytes_required": false,
+          "max_consumers": -1,
+          "max_memory": -1,
+          "max_storage": -1,
+          "max_streams": -1,
+          "memory_max_stream_bytes": -1,
+          "storage_max_stream_bytes": -1
+        },
+        "streams": 0,
+        "type": "io.nats.jetstream.api.v1.account_info_response"
+      }
+    ],
+    [
+      "stream-create",
+      {
+        "config": {
+          "allow_direct": false,
+          "allow_msg_ttl": false,
+          "allow_rollup_hdrs": false,
+          "compression": "none",
+          "consumer_limits": {},
+          "deny_delete": false,
+          "deny_purge": false,
+          "discard": "old",
+          "duplicate_window": 120000000000,
+          "max_age": 0,
+          "max_bytes": -1,
+          "max_consumers": -1,
+          "max_msg_size": -1,
+          "max_msgs": -1,
+          "max_msgs_per_subject": -1,
+          "metadata": {
+            "_nats.level": "5",
+            "_nats.req.level": "0",
+            "_nats.ver": "2.15.4"
+          },
+          "mirror_direct": false,
+          "name": "ORDERS",
+          "num_replicas": 1,
+          "retention": "limits",
+          "sealed": false,
+          "storage": "memory",
+          "subjects": [
+            "orders.*"
+          ]
+        },
+        "created": "<time>",
+        "did_create": true,
+        "has_cluster": false,
+        "state": {
+          "bytes_nonzero": false,
+          "consumer_count": 0,
+          "first_seq": 0,
+          "first_ts_present": false,
+          "last_seq": 0,
+          "last_ts_present": false,
+          "messages": 0,
+          "num_subjects": 0
+        },
+        "ts": "<time>",
+        "type": "io.nats.jetstream.api.v1.stream_create_response"
+      }
+    ],
+    [
+      "stream-info-empty",
+      {
+        "cluster": {
+          "leader": "js-diff"
+        },
+        "config": {
+          "allow_direct": false,
+          "allow_msg_ttl": false,
+          "allow_rollup_hdrs": false,
+          "compression": "none",
+          "consumer_limits": {},
+          "deny_delete": false,
+          "deny_purge": false,
+          "discard": "old",
+          "duplicate_window": 120000000000,
+          "max_age": 0,
+          "max_bytes": -1,
+          "max_consumers": -1,
+          "max_msg_size": -1,
+          "max_msgs": -1,
+          "max_msgs_per_subject": -1,
+          "metadata": {
+            "_nats.level": "5",
+            "_nats.req.level": "0",
+            "_nats.ver": "2.15.4"
+          },
+          "mirror_direct": false,
+          "name": "ORDERS",
+          "num_replicas": 1,
+          "retention": "limits",
+          "sealed": false,
+          "storage": "memory",
+          "subjects": [
+            "orders.*"
+          ]
+        },
+        "created": "<time>",
+        "limit": 0,
+        "offset": 0,
+        "state": {
+          "bytes_nonzero": false,
+          "consumer_count": 0,
+          "first_seq": 0,
+          "first_ts_present": false,
+          "last_seq": 0,
+          "last_ts_present": false,
+          "messages": 0,
+          "num_subjects": 0
+        },
+        "total": 0,
+        "ts": "<time>",
+        "type": "io.nats.jetstream.api.v1.stream_info_response"
+      }
+    ],
+    [
+      "publish-1",
+      {
+        "seq": 1,
+        "stream": "ORDERS"
+      }
+    ],
+    [
+      "publish-2",
+      {
+        "seq": 2,
+        "stream": "ORDERS"
+      }
+    ],
+    [
+      "publish-3-headers",
+      {
+        "seq": 3,
+        "stream": "ORDERS"
+      }
+    ],
+    [
+      "stream-info-three",
+      {
+        "cluster": {
+          "leader": "js-diff"
+        },
+        "config": {
+          "allow_direct": false,
+          "allow_msg_ttl": false,
+          "allow_rollup_hdrs": false,
+          "compression": "none",
+          "consumer_limits": {},
+          "deny_delete": false,
+          "deny_purge": false,
+          "discard": "old",
+          "duplicate_window": 120000000000,
+          "max_age": 0,
+          "max_bytes": -1,
+          "max_consumers": -1,
+          "max_msg_size": -1,
+          "max_msgs": -1,
+          "max_msgs_per_subject": -1,
+          "metadata": {
+            "_nats.level": "5",
+            "_nats.req.level": "0",
+            "_nats.ver": "2.15.4"
+          },
+          "mirror_direct": false,
+          "name": "ORDERS",
+          "num_replicas": 1,
+          "retention": "limits",
+          "sealed": false,
+          "storage": "memory",
+          "subjects": [
+            "orders.*"
+          ]
+        },
+        "created": "<time>",
+        "limit": 0,
+        "offset": 0,
+        "state": {
+          "bytes_nonzero": true,
+          "consumer_count": 0,
+          "first_seq": 1,
+          "first_ts_present": true,
+          "last_seq": 3,
+          "last_ts_present": true,
+          "messages": 3,
+          "num_subjects": 3
+        },
+        "total": 0,
+        "ts": "<time>",
+        "type": "io.nats.jetstream.api.v1.stream_info_response"
+      }
+    ],
+    [
+      "msg-get-seq",
+      {
+        "message": {
+          "data": "aGVsbG8=",
+          "has_hdrs": false,
+          "seq": 1,
+          "subject": "orders.new",
+          "time": "<time>"
+        },
+        "type": "io.nats.jetstream.api.v1.stream_msg_get_response"
+      }
+    ],
+    [
+      "msg-get-last-by-subj",
+      {
+        "message": {
+          "data": "aGVsbG8=",
+          "has_hdrs": false,
+          "seq": 1,
+          "subject": "orders.new",
+          "time": "<time>"
+        },
+        "type": "io.nats.jetstream.api.v1.stream_msg_get_response"
+      }
+    ],
+    [
+      "msg-get-headers",
+      {
+        "message": {
+          "data": "aGVhZA==",
+          "has_hdrs": true,
+          "seq": 3,
+          "subject": "orders.header",
+          "time": "<time>"
+        },
+        "type": "io.nats.jetstream.api.v1.stream_msg_get_response"
+      }
+    ],
+    [
+      "stream-purge",
+      {
+        "purged": 3,
+        "success": true,
+        "type": "io.nats.jetstream.api.v1.stream_purge_response"
+      }
+    ],
+    [
+      "stream-info-purged",
+      {
+        "cluster": {
+          "leader": "js-diff"
+        },
+        "config": {
+          "allow_direct": false,
+          "allow_msg_ttl": false,
+          "allow_rollup_hdrs": false,
+          "compression": "none",
+          "consumer_limits": {},
+          "deny_delete": false,
+          "deny_purge": false,
+          "discard": "old",
+          "duplicate_window": 120000000000,
+          "max_age": 0,
+          "max_bytes": -1,
+          "max_consumers": -1,
+          "max_msg_size": -1,
+          "max_msgs": -1,
+          "max_msgs_per_subject": -1,
+          "metadata": {
+            "_nats.level": "5",
+            "_nats.req.level": "0",
+            "_nats.ver": "2.15.4"
+          },
+          "mirror_direct": false,
+          "name": "ORDERS",
+          "num_replicas": 1,
+          "retention": "limits",
+          "sealed": false,
+          "storage": "memory",
+          "subjects": [
+            "orders.*"
+          ]
+        },
+        "created": "<time>",
+        "limit": 0,
+        "offset": 0,
+        "state": {
+          "bytes_nonzero": false,
+          "consumer_count": 0,
+          "first_seq": 4,
+          "first_ts_present": false,
+          "last_seq": 3,
+          "last_ts_present": true,
+          "messages": 0,
+          "num_subjects": 0
+        },
+        "total": 0,
+        "ts": "<time>",
+        "type": "io.nats.jetstream.api.v1.stream_info_response"
+      }
+    ],
+    [
+      "stream-delete",
+      {
+        "success": true,
+        "type": "io.nats.jetstream.api.v1.stream_delete_response"
+      }
+    ],
+    [
+      "stream-info-missing",
+      {
+        "error": {
+          "code": 404,
+          "description": "stream not found",
+          "err_code": 10059
+        },
+        "limit": 0,
+        "offset": 0,
+        "total": 0,
+        "type": "io.nats.jetstream.api.v1.stream_info_response"
+      }
+    ]
+  ],
+  "scenarios": [
+    {
+      "candidate_events": 14,
+      "equal": true,
+      "reference_events": 14,
+      "scenario": "S13-jetstream-stream-api"
+    }
+  ],
+  "target_nats_server": "v2.15.4"
+}
