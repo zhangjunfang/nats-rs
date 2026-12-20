@@ -1,4 +1,4 @@
-# 验证方法与 v0.14.0 结果
+# 验证方法与 v0.15.0 结果
 
 验证日期：2026-12-21（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
@@ -18,7 +18,7 @@
    配置、日志）。
 7. 验证后检查 `/tmp/nats-rs-clean.*` 无残留、无 `nats-server`/`nats-rs` 进程。
 
-环境记录见 [clean-environment.txt](../artifacts/verification/v0.14.0/clean-environment.txt)；
+环境记录见 [clean-environment.txt](../artifacts/verification/v0.15.0/clean-environment.txt)；
 恢复后的 Ubuntu 22.04 环境实际软件：`rustc 1.100.1`、`cargo 1.100.1`、`Python 3.10.12`、
 `OpenSSL 3.0.2`、`git 2.34.1`、`nats-py 2.17.0`。
 
@@ -29,63 +29,63 @@ cd /mnt/f/DSH-code/nats-rs
 bash scripts/clean-test.sh
 ```
 
-`ARTIFACT_DIR=/path` 可覆盖报告目录（默认 `artifacts/verification/v0.14.0/`），
+`ARTIFACT_DIR=/path` 可覆盖报告目录（默认 `artifacts/verification/v0.15.0/`），
 `KEEP_WORK=1` 可保留临时根目录排查。
 
 ## 实际结果（干净环境运行）
 
-脚本共 33 步；结果与 `summary.json` 的 `checks` 对应：
+脚本共 35 步；结果与 `summary.json` 的 `checks` 对应：
 
 | 检查 | 期望结果 | 证据 |
 |---|---|---|
-| 官方二进制校验 | tar.gz SHA-256 `OK` | [reference-checksum.log](../artifacts/verification/v0.14.0/reference-checksum.log) |
-| 代码格式 | `cargo fmt --all --check` 通过 | [01-cargo-fmt.log](../artifacts/verification/v0.14.0/01-cargo-fmt.log) |
-| 静态检查 | `cargo clippy --all-targets --locked -- -D warnings` 通过 | [02-cargo-clippy.log](../artifacts/verification/v0.14.0/02-cargo-clippy.log) |
-| Rust 测试 | 29 单元 + 15 core + 8 governance + 5 authorization + 3 TLS + 2 monitoring + 12 JetStream = **74 通过，0 失败** | [03-cargo-test.log](../artifacts/verification/v0.14.0/03-cargo-test.log) |
-| Release 构建 | `cargo build --release --locked` 通过 | [04-cargo-build-release.log](../artifacts/verification/v0.14.0/04-cargo-build-release.log) |
-| 版本文档同步 | 产物 `0.14.0`、目标 `2.15.4`、21 场景、105 张 Mermaid 图；通过 | [05-version-check.log](../artifacts/verification/v0.14.0/05-version-check.log) |
-| 核心差分 | S01-S05 164/164 事件一致；S06 队列不变量 13/13 | [06-differential.log](../artifacts/verification/v0.14.0/06-differential.log)、[differential-report.json](../artifacts/verification/v0.14.0/differential-report.json) |
-| 治理/授权差分 | S07-S09 92 事件；S10 129 事件一致 | [07-governance-differential.log](../artifacts/verification/v0.14.0/07-governance-differential.log)、[08-authorization-differential.log](../artifacts/verification/v0.14.0/08-authorization-differential.log) |
-| TLS 差分 | S11 各 10，共 30 事件 + 拒绝不变量一致 | [09-tls-differential.log](../artifacts/verification/v0.14.0/09-tls-differential.log)、[tls-report.json](../artifacts/verification/v0.14.0/tls-report.json) |
-| monitoring 差分 | S12 11 个归一化事件一致 | [10-monitoring-differential.log](../artifacts/verification/v0.14.0/10-monitoring-differential.log)、[monitoring-report.json](../artifacts/verification/v0.14.0/monitoring-report.json) |
-| JetStream 差分 | S13 14；S14 9；S15 11；S16 7；S17 9；S18 14；S19 7；S20 16 事件一致 | `11-jetstream-differential.log` 至 `18-jetstream-kv-differential.log` 及对应 report JSON |
-| JetStream Limits 差分 | S21 **22 个归一化事件一致**：lim.a-1..5、limits-state、dn.a-1..5、discardnew-state、sz.a/b/c、size-state、dd.a-one/two/three/four、dedup-state、dedup-get-seq1 | [19-jetstream-limits-differential.log](../artifacts/verification/v0.14.0/19-jetstream-limits-differential.log)、[jetstream-limits-report.json](../artifacts/verification/v0.14.0/jetstream-limits-report.json) |
-| nats-py 核心/治理/授权/TLS 互操作 | 各套候选与参考均通过 | `interop-*.json` 与 `20-` 至 `27-` 日志；核心 [interop-candidate.json](../artifacts/verification/v0.14.0/interop-candidate.json) |
-| nats-py JetStream Stream/Consumer/Redelivery/Push/Admin/Cleanup/Direct/KV 互操作 | 候选与参考均通过 | 对应 `interop-jetstream*.json`；KV 示例 [interop-jetstream-kv-candidate.json](../artifacts/verification/v0.14.0/interop-jetstream-kv-candidate.json) |
-| nats-py JetStream Limits 互操作 | 候选与参考均通过：max_msgs3 发布 5 条 ack seq1..5、state 3/3/5；discard=new 4/5 两条抛 10077；max_msg_size 6 字节抛 10054、空允许 seq2；Nats-Msg-Id 重复返回 seq1 duplicate true、state2 与 seq1=one；duplicate_window=120.0 | [interop-jetstream-limits-candidate.json](../artifacts/verification/v0.14.0/interop-jetstream-limits-candidate.json)、[interop-jetstream-limits-reference.json](../artifacts/verification/v0.14.0/interop-jetstream-limits-reference.json) |
+| 官方二进制校验 | tar.gz SHA-256 `OK` | [reference-checksum.log](../artifacts/verification/v0.15.0/reference-checksum.log) |
+| 代码格式 | `cargo fmt --all --check` 通过 | [01-cargo-fmt.log](../artifacts/verification/v0.15.0/01-cargo-fmt.log) |
+| 静态检查 | `cargo clippy --all-targets --locked -- -D warnings` 通过 | [02-cargo-clippy.log](../artifacts/verification/v0.15.0/02-cargo-clippy.log) |
+| Rust 测试 | 29 单元 + 15 core + 8 governance + 5 authorization + 3 TLS + 2 monitoring + 13 JetStream = **75 通过，0 失败** | [03-cargo-test.log](../artifacts/verification/v0.15.0/03-cargo-test.log) |
+| Release 构建 | `cargo build --release --locked` 通过 | [04-cargo-build-release.log](../artifacts/verification/v0.15.0/04-cargo-build-release.log) |
+| 版本文档同步 | 产物 `0.15.0`、目标 `2.15.4`、22 场景、110 张 Mermaid 图；通过 | [05-version-check.log](../artifacts/verification/v0.15.0/05-version-check.log) |
+| 核心差分 | S01-S05 164/164 事件一致；S06 队列不变量 13/13 | [06-differential.log](../artifacts/verification/v0.15.0/06-differential.log)、[differential-report.json](../artifacts/verification/v0.15.0/differential-report.json) |
+| 治理/授权差分 | S07-S09 92 事件；S10 129 事件一致 | [07-governance-differential.log](../artifacts/verification/v0.15.0/07-governance-differential.log)、[08-authorization-differential.log](../artifacts/verification/v0.15.0/08-authorization-differential.log) |
+| TLS 差分 | S11 各 10，共 30 事件 + 拒绝不变量一致 | [09-tls-differential.log](../artifacts/verification/v0.15.0/09-tls-differential.log)、[tls-report.json](../artifacts/verification/v0.15.0/tls-report.json) |
+| monitoring 差分 | S12 11 个归一化事件一致 | [10-monitoring-differential.log](../artifacts/verification/v0.15.0/10-monitoring-differential.log)、[monitoring-report.json](../artifacts/verification/v0.15.0/monitoring-report.json) |
+| JetStream 差分 | S13 14；S14 9；S15 11；S16 7；S17 9；S18 14；S19 7；S20 16；S21 22 事件一致 | `11-jetstream-differential.log` 至 `19-jetstream-limits-differential.log` 及对应 report JSON |
+| JetStream Consumer Admin 差分 | S22 **8 个归一化事件一致**：consumer-list、consumer-list-offset-1、consumer-list-offset-10、consumer-names、consumer-names-offset-1、consumer-names-offset-10、consumer-list-missing、consumer-names-missing | [20-jetstream-consumer-admin-differential.log](../artifacts/verification/v0.15.0/20-jetstream-consumer-admin-differential.log)、[jetstream-consumer-admin-report.json](../artifacts/verification/v0.15.0/jetstream-consumer-admin-report.json) |
+| nats-py 核心/治理/授权/TLS 互操作 | 各套候选与参考均通过 | `interop-*.json` 与 `21-` 至 `28-` 日志；核心 [interop-candidate.json](../artifacts/verification/v0.15.0/interop-candidate.json) |
+| nats-py JetStream Stream/Consumer/Redelivery/Push/Admin/Cleanup/Direct/KV/Limits 互操作 | 候选与参考均通过 | 对应 `interop-jetstream*.json`；limits 示例 [interop-jetstream-limits-candidate.json](../artifacts/verification/v0.15.0/interop-jetstream-limits-candidate.json) |
+| nats-py JetStream Consumer Admin 互操作 | 候选与参考均通过：`consumers_info` 名称 [alpha,beta,zeta]、num_pending [3,0,3]、beta delivered/ack_floor stream_seq3、config.metadata {req.level:"0"}、offset1/10、原始 NAMES、missing stream 错误 | [interop-jetstream-consumer-admin-candidate.json](../artifacts/verification/v0.15.0/interop-jetstream-consumer-admin-candidate.json)、[interop-jetstream-consumer-admin-reference.json](../artifacts/verification/v0.15.0/interop-jetstream-consumer-admin-reference.json) |
 
-机器可读汇总：[summary.json](../artifacts/verification/v0.14.0/summary.json)。
-旧版本证据保留在 `artifacts/verification/v0.1.0/` 至 `v0.13.0/`。
+机器可读汇总：[summary.json](../artifacts/verification/v0.15.0/summary.json)。
+旧版本证据保留在 `artifacts/verification/v0.1.0/` 至 `v0.14.0/`。
 
 ## “一致”的可验证含义
 
 - 既有核心/治理/授权/TLS/monitoring/JetStream 各场景的归一化与投影同前。
-- S21 差分比较参考与候选的 22 个归一化事件：
-  - `LIMITS` max_msgs=3（discard old）发布 lim.a 1..5：每次 PubAck JSON 一致（seq1..5），
-    state messages3、first_seq3、last_seq5；bytes 只比较非零，时间只比较存在性；
-  - `DISCARDNEW` max_msgs=3 discard=new：dn.a 1..3 ack seq1..3；
-    dn.a 4/5 ack JSON `{"error":{"code":503,"err_code":10077,
-    "description":"maximum messages exceeded"},"stream":"DISCARDNEW","seq":0}`；
-    state messages3、first_seq1、last_seq3；
-  - `SIZE` max_msg_size=5：sz.a 5 字节 seq1；sz.b 6 字节 error code400/err_code10054/
-    description "message size exceeds maximum allowed"/stream SIZE/seq0；sz.c 空 payload seq2；
-    state messages2、first_seq1、last_seq2；
-  - `DEDUP` 默认 stream：dd.a one（id1）→ seq1；dd.a two（id1）→ seq1 duplicate:true；
-    dd.a three（id2）→ seq2；dd.a four（id1）→ seq1 duplicate:true；
-    state messages2、first_seq1、last_seq2；MSG.GET seq1 data base64 b25l（one）。
-- nats-py Limits 互操作还断言 `duplicate_window==120.0`（stream config 默认规范化）、
-  `ServiceUnavailableError`(10077)、`BadRequestError`(10054)、`PubAck.duplicate`、
-  state 以及成功/拒绝路径与参考一致。
-- 限制：max_bytes/max_age/discard_new_per_subject/max_consumers 不执行；
-  max_msg_size 只按 payload；去重仅内存、按 elapsed 窗口；KV expected/rollup 交互不在本场景比较。
+- S22 差分比较参考与候选的 8 个归一化事件：
+  - consumer-list：type=consumer_list_response、total3、offset0、limit256；consumers 名称
+    [alpha,beta,zeta]；条目字段 stream_name/name 一致、config 全字段一致
+    （alpha all：filter orders.*、max_waiting512、max_ack_pending1000、metadata 仅 `{_nats.req.level:"0"}`；
+    beta new：filter orders.b、deliver_policy new；zeta all：deliver_subject `_INBOX.zeta`、无 max_waiting）；
+    delivered/ack_floor：alpha/zeta 全0，beta.stream_seq3；num_pending：alpha3、beta0、zeta3；
+    num_ack_pending/num_redelivered/num_waiting 均0；created/ts 归一化为 `<time>`；
+  - consumer-list offset1：offset1、[beta,zeta]；offset10：offset3（clamp 到 total）、consumers[]；
+  - consumer-names：total3、limit1024、consumers [alpha,beta,zeta]；offset1 [beta,zeta]；
+    offset10 → offset3、[]；
+  - missing：consumer-list-missing/consumer-names-missing 返回各自 response type + error
+    {code:404,err_code:10059,description:"stream not found"} + total0/offset0/limit0/consumers[]。
+- nats-py Consumer Admin 互操作还验证 `consumers_info(offset)`、beta `deliver_policy=new`
+  delivered/ack_floor stream_seq=3、num_pending [3,0,3]、LIST config metadata、原始 NAMES
+  offset1/10 clamp、missing error，结果与参考一致。
+- 限制：LIST/NAMES 只支持 offset；不实现 CONSUMER.PAUSE/RESUME/GET/RESET；只完整覆盖
+  deliver_policy all/new 初始状态，不涵盖 last/last_per_subject/by_start_*。
 - “零误差”只适用于已声明场景、字段与投影；不把局部覆盖外推为全量 1:1。
 
 ## 未实现范围（总体目标仍需后续轮次）
 
-1. **JetStream / KV**：通用 max_bytes/max_age/max_msg_size（仅 payload）/discard_new_per_subject/
-   max_consumers；subjects overlap 检查；consumer 配置变更/迁移；KV history>1/watch/watchall/keys/
-   purge_deletes/direct KV/object store；TTL 与大小驱逐、deny_delete/deny_purge 策略；
-   DIRECT.GET 用户 headers 合并；消费者 LIST/NAMES；push/queue/ordered/flow control/heartbeat/
+1. **JetStream / KV**：max_bytes/max_age/max_msg_size（仅 payload）/discard_new_per_subject/
+   max_consumers；subjects overlap 检查；consumer 配置变更/迁移、PAUSE/RESUME/GET/RESET/priority/pinned；
+   deliver_policy last_per_subject/by_start_*/ordered consumer/flow control/heartbeat；
+   KV history>1/watch/watchall/keys/purge_deletes/direct KV/object store；TTL 与大小驱逐、
+   deny_delete/deny_purge 策略；DIRECT.GET 用户 headers 合并；push/queue/ordered/flow control/heartbeat/
    push ack_wait timer；max_deliver/max_ack_pending 执行；file 持久化、Raft、集群。
 2. **集群与拓扑**：routes、gateway、leafnode、gossip、路由兴趣同步、队列权重、离线行为。
 3. **传输高级项**：TLS allow_non_tls/verify optional/verify_and_map、cipher/curve 白名单、
@@ -102,9 +102,9 @@ bash scripts/clean-test.sh
 
 ## 本轮记录
 
-- v0.14.0 新增 max_msgs（discard old/new）、max_msg_size、Nats-Msg-Id 去重与
-  duplicate_window 默认规范；Rust、22 事件差分、nats-py Limits 互操作首轮通过。
-- 对齐上游：discard=new 满返回 503/10077 `maximum messages exceeded` seq0；
-  超 size 返回 400/10054 `message size exceeds maximum allowed` seq0；
-  去重返回原 seq + `duplicate:true`；默认/0 duplicate_window 规范为 120s。
-- 明确不执行 max_bytes/max_age/discard_new_per_subject/max_consumers，详见 S21 文档。
+- v0.15.0 新增 CONSUMER.LIST/NAMES 排序/offset clamp/条目投影/缺失 Stream 错误骨架，
+  并补齐 deliver_policy=new 初始状态（beta delivered/ack_floor stream_seq=last）；
+  Rust、8 事件差分、nats-py Consumer Admin 互操作首轮通过。
+- 对齐上游：LIST limit256、NAMES limit1024、offset 超界 clamp 到 total；LIST config.metadata
+  仅 `_nats.req.level:"0"`；缺失 Stream 返回 404/10059 + 空骨架；consumer_list_response 条目去 type。
+- 明确只支持 offset 子集与 deliver_policy all/new，详见 S22 文档。

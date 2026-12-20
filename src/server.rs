@@ -2028,6 +2028,20 @@ fn js_consumer_json(
     })
 }
 
+fn js_consumer_list_item(stream: &JsStream, stream_name: &str, consumer: &JsConsumer) -> Value {
+    let mut item = js_consumer_json(stream, stream_name, consumer, "consumer_list_response");
+    if let Some(object) = item.as_object_mut() {
+        object.remove("type");
+    }
+    if let Some(config) = item.get_mut("config").and_then(Value::as_object_mut) {
+        config.insert(
+            "metadata".into(),
+            serde_json::json!({"_nats.req.level": "0"}),
+        );
+    }
+    item
+}
+
 fn js_consumer_next(
     state: &mut State,
     stream_name: &str,
@@ -2720,6 +2734,89 @@ fn handle_js_api(
             .into_bytes(),
         );
     }
+    if rest.starts_with("CONSUMER.LIST.") || rest.starts_with("CONSUMER.NAMES.") {
+        let is_list = rest.starts_with("CONSUMER.LIST.");
+        let kind = if is_list {
+            "consumer_list_response"
+        } else {
+            "consumer_names_response"
+        };
+        let stream_name = rest
+            .strip_prefix("CONSUMER.LIST.")
+            .or_else(|| rest.strip_prefix("CONSUMER.NAMES."))
+            .unwrap_or("");
+        let Some(stream) = state.js_streams.get(stream_name) else {
+            return Some(
+                serde_json::json!({
+                    "type": format!("io.nats.jetstream.api.v1.{kind}"),
+                    "error": {
+                        "code": 404,
+                        "err_code": 10059,
+                        "description": "stream not found",
+                    },
+                    "total": 0,
+                    "offset": 0,
+                    "limit": 0,
+                    "consumers": [],
+                })
+                .to_string()
+                .into_bytes(),
+            );
+        };
+        let request: Value =
+            serde_json::from_slice(payload).unwrap_or_else(|_| serde_json::json!({}));
+        if let Some(unknown) = request
+            .as_object()
+            .and_then(|object| object.keys().find(|key| key.as_str() != "offset"))
+        {
+            return Some(
+                serde_json::json!({
+                    "type": format!("io.nats.jetstream.api.v1.{kind}"),
+                    "error": {
+                        "code": 400,
+                        "err_code": 10025,
+                        "description": format!("invalid JSON: json: unknown field \"{unknown}\""),
+                    },
+                    "total": 0,
+                    "offset": 0,
+                    "limit": 0,
+                    "consumers": [],
+                })
+                .to_string()
+                .into_bytes(),
+            );
+        }
+        let requested_offset = request.get("offset").and_then(Value::as_u64).unwrap_or(0) as usize;
+        let mut names: Vec<String> = stream.consumers.keys().cloned().collect();
+        names.sort();
+        let total = names.len();
+        let offset = requested_offset.min(total);
+        let limit = if is_list { 256 } else { 1024 };
+        let names = names.into_iter().skip(offset).take(limit);
+        let consumers: Vec<Value> = if is_list {
+            names
+                .filter_map(|name| {
+                    stream
+                        .consumers
+                        .get(&name)
+                        .map(|consumer| js_consumer_list_item(stream, stream_name, consumer))
+                })
+                .collect()
+        } else {
+            names.map(Value::String).collect()
+        };
+        return Some(
+            serde_json::json!({
+                "type": format!("io.nats.jetstream.api.v1.{kind}"),
+                "total": total,
+                "offset": offset,
+                "limit": limit,
+                "consumers": consumers,
+            })
+            .to_string()
+            .into_bytes(),
+        );
+    }
     let consumer_create_rest = rest
         .strip_prefix("CONSUMER.CREATE.")
         .or_else(|| rest.strip_prefix("CONSUMER.DURABLE.CREATE."));
@@ -2760,10 +2857,27 @@ fn handle_js_api(
             .get("filter_subject")
             .and_then(Value::as_str)
             .map(str::to_owned);
-        let next_seq = if stream.first_seq == 0 {
-            1
-        } else {
-            stream.first_seq
+        let deliver_policy = config
+            .get("deliver_policy")
+            .and_then(Value::as_str)
+            .unwrap_or("all");
+        let (next_seq, delivered_stream_seq, ack_floor_stream_seq) = match deliver_policy {
+            "new" => {
+                let last = stream.last_seq;
+                (last.saturating_add(1), last, last)
+            }
+            "last" => {
+                let first = stream.last_seq.max(1);
+                (first, 0, 0)
+            }
+            _ => {
+                let first = if stream.first_seq == 0 {
+                    1
+                } else {
+                    stream.first_seq
+                };
+                (first, 0, 0)
+            }
         };
         let consumer = JsConsumer {
             name: consumer_name.clone(),
@@ -2771,9 +2885,9 @@ fn handle_js_api(
             created: js_now(),
             filter_subject,
             next_seq,
-            delivered_stream_seq: 0,
+            delivered_stream_seq,
             delivered_consumer_seq: 0,
-            ack_floor_stream_seq: 0,
+            ack_floor_stream_seq,
             ack_floor_consumer_seq: 0,
             pending: BTreeMap::new(),
         };

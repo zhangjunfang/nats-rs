@@ -2,6 +2,46 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.15.0] - 2026-12-21
+
+### 新增
+
+- S22 JetStream Consumer 管理（单账户内存子集）：
+  - `CONSUMER.LIST.<stream>`：请求 `{}`/空/`{"offset":n}`；按 Consumer 名称排序；
+    `total`、offset 超过总数钳制为 total、`limit=256`；条目含
+    stream_name/name/created/config/delivered/ack_floor/num_ack_pending/num_redelivered/
+    num_waiting/num_pending/ts；LIST 的 config.metadata 只保留 `_nats.req.level:"0"`；
+  - `CONSUMER.NAMES.<stream>`：排序名称数组、`total`、offset clamp、`limit=1024`；
+  - 缺失 Stream：404/10059 `stream not found` + 完整空骨架
+    `total:0,offset:0,limit:0,consumers:[]`；
+  - deliver_policy 初始状态：`all` 保持原语义；`new` 初始化 next_seq=last_seq+1、
+    delivered/ack_floor.stream_seq=last_seq、consumer_seq=0、num_pending=0
+    （例：3 条 ORDERS，beta new 的 delivered/ack_floor stream_seq=3、pending0）；
+  - nats-py 2.17 `js.consumers_info(stream)`、`consumers_info(offset=1/10)`、
+    ConsumerInfo 字段、原始 CONSUMER.NAMES 互操作。
+- 新增 S22 五图文档；`tests/jetstream.rs` 扩展至 13 个测试；
+  新增 `tests/differential/jetstream_consumer_admin.py`（8 个归一化事件）与
+  `tests/interop/nats_py_jetstream_consumer_admin.py`。
+
+### 验证
+
+- Rust 测试：29 单元 + 15 core + 8 governance + 5 authorization + 3 TLS + 2 monitoring + 13 JetStream
+  = **75 通过，0 失败**。
+- 既有差分保持：core 164+13；governance 92；authorization 129；TLS 30；monitoring 11；
+  JetStream Stream 14；Consumer 9；Redelivery 11；Push 7；Admin 9；Cleanup 14；Direct 7；KV 16；Limits 22。
+- 新增 consumer admin 差分：**8 个归一化事件一致**（LIST×3、NAMES×3、两缺失错误）。
+- nats-py 十四套互操作（新增 Consumer 管理）在参考与候选均通过。
+- 干净环境证据：`artifacts/verification/v0.15.0/`。
+
+### 尚未实现 / 仅子集
+
+- LIST/NAMES 仅 offset，无过滤/limit 请求字段；无 CONSUMER.PAUSE/RESUME/GET/RESET/priority/pinned；
+  仅完整覆盖 deliver_policy all/new 初始状态，不完整实现 last/last_per_subject/by_start_*；
+- 仍缺 file/Raft/集群、KV history/watch/keys、ordered consumer/flow control/heartbeat、
+  push ack_wait timer、max_deliver/max_ack_pending 执行、max_bytes/max_age 等；
+- routes/gateway/leafnode、MQTT、WebSocket、nkey/JWT/operator、多账户、
+  queue-qualified/allow_responses、完整配置/热重载、`/subsz` 等仍待后续轮次。
+
 ## [0.14.0] - 2026-12-21
 
 ### 新增
@@ -558,3 +598,4 @@
 [0.12.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.12.0
 [0.13.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.13.0
 [0.14.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.14.0
+[0.15.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.15.0

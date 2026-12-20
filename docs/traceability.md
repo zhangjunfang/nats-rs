@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.14.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.15.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -33,6 +33,8 @@ in/out 计数交叉核对。
 KV stream 配置、put/get/delete/create/update/purge、墓碑与错误、最终 state 共 16 个归一化事件。
 [tests/differential/jetstream_limits.py](../tests/differential/jetstream_limits.py) 对 S21 比较
 max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个归一化事件。
+[tests/differential/jetstream_consumer_admin.py](../tests/differential/jetstream_consumer_admin.py) 对 S22
+比较 CONSUMER.LIST/NAMES 的排序、offset clamp、条目投影、缺失 Stream 错误共 8 个归一化事件。
 
 ## 总表
 
@@ -59,6 +61,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 | S19 JetStream DIRECT.GET | `server/jetstream_api.go` `jsDirectGetRequest`/JSDirectMsgGet；`server/stream.go` direct get 响应头；nats-py direct get | `src/server.rs` DIRECT.GET 分支、allow_direct 检查、js_find_message、HMSG headers（Nats-Stream/Subject/Sequence/Time-Stamp）、404/503 状态 | `tests/jetstream.rs` 10 个测试；`jetstream_direct.py` 7 个事件；`nats_py_jetstream_direct.py`（get_msg/get_last_msg/next direct） | S19：direct seq1/seq3/last-by-subj/next-by-subj/subject-path/missing-seq9/not-enabled 共 7 个归一化事件一致 | 已对齐（allow_direct=true 直接读取；不合并用户 headers） |
 | S20 JetStream Key/Value 基础 | `server/stream.go` per-subject `max_msgs_per_subject`、rollup sub、`Nats-Expected-Last-Subject-Sequence`；`server/jetstream_versioning.go` required level；nats-py KeyValue | `src/server.rs` `js_store_message` per-subject/rollup、`publish_client_message` expected check/10071、`js_last_subject_sequence`、`js_header_value`、`js_required_api_level`、MSG.GET hdrs | `tests/jetstream.rs` 11 个测试；`jetstream_kv.py` 16 个事件；`nats_py_jetstream_kv.py`（put/get/delete/create/update/purge） | S20：kv-stream-config、put/get×2、delete/get-error、create/update错误与成功、purge、final-state 共 16 个一致 | 已对齐（history=1 内存 bucket 点级；无 TTL/历史/watch/keys/direct KV） |
 | S21 JetStream 限额与去重 | `server/stream.go` max_msgs/max_msg_size/discard/duplicate_window/Nats-Msg-Id；`jetstream_api.go` 发布预检/PubAck | `src/server.rs` `js_store_message` 全局 max_msgs 移除最旧、dedup 记录；`publish_client_message` 预检 10054/10077/duplicate；`js_parse_create` duplicate_window 规范 120s | `tests/jetstream.rs` 12 个测试；`jetstream_limits.py` 22 个事件；`nats_py_jetstream_limits.py`（js.publish 限额/去重） | S21：lim/dn/sz/dd 发布 17 个、4 个 state、dedup-get-seq1 共 22 个归一化事件一致 | 已对齐（max_msgs、max_msg_size、discard new、Nats-Msg-Id；无 max_bytes/max_age） |
+| S22 JetStream Consumer 管理 | `server/jetstream_api.go` CONSUMER.LIST/NAMES；`server/consumer.go` deliver_policy=new 初始状态；nats-py consumers_info | `src/server.rs` LIST/NAMES 分支、排序/offset clamp、`js_consumer_list_item` metadata 投影、缺失 Stream 错误骨架、deliver_policy new 初始化 | `tests/jetstream.rs` 13 个测试；`jetstream_consumer_admin.py` 8 个事件；`nats_py_jetstream_consumer_admin.py`（consumers_info/raw NAMES） | S22：consumer-list×3、consumer-names×3、两缺失错误共 8 个归一化事件一致 | 已对齐（offset 子集；deliver_policy all/new；无 last_per_subject/pause 等） |
 
 ## 逐场景证据索引
 
@@ -300,16 +303,31 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - 明确差异：不执行 max_bytes/max_age/discard_new_per_subject/max_consumers；
   max_msg_size 只按 payload；去重缓存仅内存、按 elapsed 窗口过滤；不覆盖与 KV expected/rollup 的混合优先级。
 
+### S22
+
+- 上游：`server/jetstream_api.go` 的 `jsConsumerListRequest`/`jsConsumerNamesRequest`、
+  consumer 创建；`server/consumer.go` deliver_policy=new 初始 delivered/ack_floor 状态；
+  nats-py `consumers_info(offset)`/`ConsumerInfo.from_response`。
+- Rust：`src/server.rs` `CONSUMER.LIST`/`CONSUMER.NAMES` 分支（在 CONSUMER.CREATE 前）、
+  名称排序、offset clamp、limit 256/1024、`js_consumer_list_item`（去 type、metadata→req.level）、
+  缺失 Stream 错误骨架构图；consumer 创建按 `deliver_policy` 初始化 `new`（next=last+1、
+  delivered/ack_floor stream_seq=last）与 `all`。
+- 图与说明：[S22-jetstream-consumer-admin.md](scenarios/S22-jetstream-consumer-admin.md)。
+- 验证：`tests/jetstream.rs` 13 个测试；`jetstream_consumer_admin.py`（S22，8 个归一化事件）；
+  `nats_py_jetstream_consumer_admin.py` 在参考与候选均通过。
+- 明确差异：LIST/NAMES 只支持 offset、无过滤/limit 字段；不实现 CONSUMER.PAUSE/RESUME/GET/RESET；
+  只完整覆盖 deliver_policy all/new，不完整实现 last/last_per_subject/by_start_* 等。
+
 ## 非场景性的版本追踪
 
 | 要求 | 实现/证据 |
 |---|---|
-| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.14.0`；`VERSION` 文件同步为 `0.14.0` |
+| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.15.0`；`VERSION` 文件同步为 `0.15.0` |
 | 上游目标版本 | `TARGET_NATS_VERSION="2.15.4"`，`INFO.version="2.15.4"` |
-| Git 标签 | `v0.14.0`（v0.1.0 至 v0.13.0 历史标签保留） |
+| Git 标签 | `v0.15.0`（v0.1.0 至 v0.14.0 历史标签保留） |
 | 变更记录 | [CHANGELOG.md](../CHANGELOG.md) |
 | 文档同步检查 | `scripts/check-version.sh` 校验 Cargo/VERSION/CHANGELOG/文档存在同一版本 |
-| 干净环境证据 | [verification.md](verification.md)；`artifacts/verification/v0.14.0/`；旧版本证据保留于各自版本目录 |
+| 干净环境证据 | [verification.md](verification.md)；`artifacts/verification/v0.15.0/`；旧版本证据保留于各自版本目录 |
 
 ## 尚未进入追踪矩阵的功能（因此不能宣称总体 1:1）
 
@@ -317,5 +335,5 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/account、bcrypt 与权限模板、
 配置文件和热重载、监控 HTTP、账户导入导出与主题映射/转换、服务延迟指标、消息追踪、
 慢消费者、账户级连接/订阅限制、`max_pending`、通知主题、系统账户、信号控制等。
-它们在 v0.14.0 尚未实现或只未覆盖；
+它们在 v0.15.0 尚未实现或只未覆盖；
 详见[验证与覆盖边界](verification.md#未实现范围)。

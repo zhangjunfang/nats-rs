@@ -1380,3 +1380,145 @@ async fn stream_max_limits_discard_new_size_limit_and_dedup() {
     assert_eq!(message["message"]["data"], "b25l");
     server.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn consumer_list_and_names_sorted_paginated_with_deliver_policy_new() {
+    let server = TestServer::with_config(local_js_config(true)).await;
+    let (mut client, _info) = Client::connect_and_read_info(server.addr()).await;
+    client
+        .send_text(
+            "CONNECT {\"verbose\":false,\"pedantic\":false,\"headers\":true,\"protocol\":0}\r\n\
+             SUB _INBOX.js 1\r\nPING\r\n",
+        )
+        .await;
+    assert_eq!(client.read_frame().await, Frame::Pong);
+    let create = json!({
+        "name": "ORDERS",
+        "subjects": ["orders.*"],
+        "storage": "memory",
+    })
+    .to_string();
+    let _ = js_request(
+        &mut client,
+        "$JS.API.STREAM.CREATE.ORDERS",
+        create.as_bytes(),
+    )
+    .await;
+    for (subject, payload) in [
+        ("orders.a", b"one".as_slice()),
+        ("orders.b", b"two".as_slice()),
+        ("orders.a", b"three".as_slice()),
+    ] {
+        let ack = js_request(&mut client, subject, payload).await;
+        assert_eq!(ack["stream"], "ORDERS");
+    }
+    for (name, filter, deliver_policy, deliver_subject) in [
+        ("alpha", "orders.*", "all", None),
+        ("beta", "orders.b", "new", None),
+        ("zeta", "orders.*", "all", Some("_INBOX.zeta")),
+    ] {
+        let mut config = json!({
+            "name": name,
+            "durable_name": name,
+            "filter_subject": filter,
+            "ack_policy": "explicit",
+            "deliver_policy": deliver_policy,
+        });
+        if let Some(subject) = deliver_subject {
+            config["deliver_subject"] = json!(subject);
+        }
+        let payload = json!({"stream_name": "ORDERS", "config": config}).to_string();
+        let created = js_request(
+            &mut client,
+            &format!("$JS.API.CONSUMER.CREATE.ORDERS.{name}.{filter}"),
+            payload.as_bytes(),
+        )
+        .await;
+        assert_eq!(created["name"], name);
+    }
+
+    let list = js_request(&mut client, "$JS.API.CONSUMER.LIST.ORDERS", b"{}").await;
+    assert_eq!(
+        list["type"],
+        "io.nats.jetstream.api.v1.consumer_list_response"
+    );
+    assert_eq!(list["total"], 3);
+    assert_eq!(list["offset"], 0);
+    assert_eq!(list["limit"], 256);
+    assert_eq!(list["consumers"][0]["name"], "alpha");
+    assert_eq!(list["consumers"][1]["name"], "beta");
+    assert_eq!(list["consumers"][2]["name"], "zeta");
+    assert!(list["consumers"][0].get("type").is_none());
+    assert_eq!(list["consumers"][0]["num_pending"], 3);
+    assert_eq!(list["consumers"][1]["num_pending"], 0);
+    assert_eq!(list["consumers"][1]["delivered"]["stream_seq"], 3);
+    assert_eq!(list["consumers"][1]["ack_floor"]["stream_seq"], 3);
+    assert_eq!(
+        list["consumers"][0]["config"]["metadata"],
+        json!({"_nats.req.level": "0"})
+    );
+    assert_eq!(list["consumers"][2]["num_pending"], 3);
+    assert_eq!(list["consumers"][1]["config"]["deliver_policy"], "new");
+    let list_offset = js_request(
+        &mut client,
+        "$JS.API.CONSUMER.LIST.ORDERS",
+        b"{\"offset\":1}",
+    )
+    .await;
+    assert_eq!(list_offset["total"], 3);
+    assert_eq!(list_offset["offset"], 1);
+    assert_eq!(list_offset["consumers"].as_array().unwrap().len(), 2);
+    assert_eq!(list_offset["consumers"][0]["name"], "beta");
+    assert_eq!(list_offset["consumers"][1]["name"], "zeta");
+    let list_offset = js_request(
+        &mut client,
+        "$JS.API.CONSUMER.LIST.ORDERS",
+        b"{\"offset\":10}",
+    )
+    .await;
+    assert_eq!(list_offset["total"], 3);
+    assert_eq!(list_offset["offset"], 3);
+    assert_eq!(list_offset["consumers"], json!([]));
+
+    let names = js_request(&mut client, "$JS.API.CONSUMER.NAMES.ORDERS", b"{}").await;
+    assert_eq!(
+        names["type"],
+        "io.nats.jetstream.api.v1.consumer_names_response"
+    );
+    assert_eq!(names["total"], 3);
+    assert_eq!(names["offset"], 0);
+    assert_eq!(names["limit"], 1024);
+    assert_eq!(names["consumers"], json!(["alpha", "beta", "zeta"]));
+    let names_offset = js_request(
+        &mut client,
+        "$JS.API.CONSUMER.NAMES.ORDERS",
+        b"{\"offset\":1}",
+    )
+    .await;
+    assert_eq!(names_offset["offset"], 1);
+    assert_eq!(names_offset["consumers"], json!(["beta", "zeta"]));
+    let names_offset = js_request(
+        &mut client,
+        "$JS.API.CONSUMER.NAMES.ORDERS",
+        b"{\"offset\":10}",
+    )
+    .await;
+    assert_eq!(names_offset["offset"], 3);
+    assert_eq!(names_offset["consumers"], json!([]));
+
+    for (subject, kind) in [
+        ("$JS.API.CONSUMER.LIST.MISSING", "consumer_list_response"),
+        ("$JS.API.CONSUMER.NAMES.MISSING", "consumer_names_response"),
+    ] {
+        let missing = js_request(&mut client, subject, b"{}").await;
+        assert_eq!(missing["type"], format!("io.nats.jetstream.api.v1.{kind}"));
+        assert_eq!(missing["error"]["code"], 404);
+        assert_eq!(missing["error"]["err_code"], 10059);
+        assert_eq!(missing["error"]["description"], "stream not found");
+        assert_eq!(missing["total"], 0);
+        assert_eq!(missing["offset"], 0);
+        assert_eq!(missing["limit"], 0);
+        assert_eq!(missing["consumers"], json!([]));
+    }
+    server.shutdown().await;
+}

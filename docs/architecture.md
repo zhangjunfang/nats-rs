@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.14.0）
+# 架构与并发模型（v0.15.0）
 
 ## 模块
 
@@ -86,7 +86,7 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.14.0 的事务边界
+## v0.15.0 的事务边界
 
 - **原子快照**：SUB/UNSUB 改 trie 和 SID 索引在同一把锁内完成；发布匹配和选中投递也在同一把锁内完成。
 - **非持久化**：没有磁盘、JetStream、配置重载或监控状态；进程退出后一切订阅状态消失。
@@ -157,3 +157,8 @@ Arc<ServerShared>
   存 `JsStream.dedup`，duplicate_window（默认/0 规范 120s）内重复返回原 seq+duplicate:true；
   `duplicate_window` 0/null/缺省在 create 规范为 120_000_000_000。仍不执行 max_bytes、
   max_age、discard_new_per_subject、max_consumers、file/Raft。
+- **Consumer 管理**：`CONSUMER.LIST`/`CONSUMER.NAMES` 按名称排序，offset 超过总数钳制到
+  total，limit 256/1024；LIST 条目由 `js_consumer_json` 去 type 并仅保留 config.metadata
+  req.level；缺失 Stream 回 404/10059 + 空骨架；`deliver_policy=new` 初始化
+  next_seq=last_seq+1、delivered/ack_floor stream_seq=last_seq、consumer_seq=0。
+  只支持 offset；无过滤/limit 请求字段、无 CONSUMER.PAUSE/RESUME/GET/RESET、无 last_per_subject 完整语义。

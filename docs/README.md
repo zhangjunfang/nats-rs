@@ -34,6 +34,7 @@
 | S19 | JetStream DIRECT.GET：seq/last_by_subj/next_by_subj/subject 路径、Nats-* headers、404/503、allow_direct | [S19](scenarios/S19-jetstream-direct-get.md) | v0.12.0 已实现并差分验证 |
 | S20 | JetStream Key/Value 基础：内存 bucket、put/get、DEL/PURGE、per-subject 保留、expected-last-subject-sequence | [S20](scenarios/S20-jetstream-key-value-basic.md) | v0.13.0 已实现并差分验证 |
 | S21 | JetStream 限额与去重：max_msgs、discard=new、max_msg_size、Nats-Msg-Id、duplicate_window | [S21](scenarios/S21-jetstream-limits-and-dedup.md) | v0.14.0 已实现并差分验证 |
+| S22 | JetStream Consumer 管理：CONSUMER.LIST/NAMES 排序分页、条目投影、deliver_policy=new 初始状态 | [S22](scenarios/S22-jetstream-consumer-admin.md) | v0.15.0 已实现并差分验证 |
 
 ## 每份场景文档的图
 
@@ -49,9 +50,9 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 
 ## 当前版本
 
-- Rust 包/标签：`v0.14.0`
+- Rust 包/标签：`v0.15.0`
 - 行为目标：`nats-server v2.15.4`
 - 上游提交：`0045630c9d65e23d6173642b071d4c5d78d0de87`
 - INFO 中 `version` 字段：`2.15.4`，表示该协议兼容目标；Rust 产物版本由 `nats-rs --version` 报告。
-- v0.1.0 至 v0.13.0 的场景文档与验证证据仍在仓库历史及各自 `artifacts/verification/` 目录中保留。
+- v0.1.0 至 v0.14.0 的场景文档与验证证据仍在仓库历史及各自 `artifacts/verification/` 目录中保留。
 - 未实现范围与后续轮次计划见[验证与覆盖边界](verification.md#未实现范围)。
