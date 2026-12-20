@@ -1,0 +1,221 @@
+{
+  "authorization_differential_scenarios": [
+    {
+      "candidate_events": 91,
+      "equal": true,
+      "reference_events": 91,
+      "scenario": "S10-multiuser-permissions"
+    },
+    {
+      "candidate_events": 24,
+      "equal": true,
+      "reference_events": 24,
+      "scenario": "S10-default-permissions"
+    },
+    {
+      "candidate_events": 14,
+      "equal": true,
+      "reference_events": 14,
+      "scenario": "S10-authorization-simple-block"
+    }
+  ],
+  "candidate_binary_sha256": "6a0f2abe57fb42b496e48ec0ee70eec7104e7896a79af1565413b77009223964",
+  "checks": {
+    "authorization_differential": "pass",
+    "cargo_clippy": "pass",
+    "cargo_fmt": "pass",
+    "cargo_release_build": "pass",
+    "cargo_test": "pass",
+    "differential": "pass",
+    "governance_differential": "pass",
+    "jetstream_admin_differential": "pass",
+    "jetstream_cleanup_differential": "pass",
+    "jetstream_consumer_differential": "pass",
+    "jetstream_differential": "pass",
+    "jetstream_direct_differential": "pass",
+    "jetstream_kv_differential": "pass",
+    "jetstream_push_differential": "pass",
+    "jetstream_redelivery_differential": "pass",
+    "monitoring_differential": "pass",
+    "nats_py_authorization_candidate": "pass",
+    "nats_py_authorization_reference": "pass",
+    "nats_py_candidate": "pass",
+    "nats_py_governance_candidate": "pass",
+    "nats_py_governance_reference": "pass",
+    "nats_py_jetstream_admin_candidate": "pass",
+    "nats_py_jetstream_admin_reference": "pass",
+    "nats_py_jetstream_candidate": "pass",
+    "nats_py_jetstream_cleanup_candidate": "pass",
+    "nats_py_jetstream_cleanup_reference": "pass",
+    "nats_py_jetstream_consumer_candidate": "pass",
+    "nats_py_jetstream_consumer_reference": "pass",
+    "nats_py_jetstream_direct_candidate": "pass",
+    "nats_py_jetstream_direct_reference": "pass",
+    "nats_py_jetstream_kv_candidate": "pass",
+    "nats_py_jetstream_kv_reference": "pass",
+    "nats_py_jetstream_push_candidate": "pass",
+    "nats_py_jetstream_push_reference": "pass",
+    "nats_py_jetstream_redelivery_candidate": "pass",
+    "nats_py_jetstream_redelivery_reference": "pass",
+    "nats_py_jetstream_reference": "pass",
+    "nats_py_reference": "pass",
+    "nats_py_tls_candidate": "pass",
+    "nats_py_tls_reference": "pass",
+    "tls_differential": "pass",
+    "version_document_sync": "pass"
+  },
+  "clean_work_root_removed_on_exit": true,
+  "differential_scenarios": [
+    {
+      "candidate_events": 164,
+      "equal": true,
+      "reference_events": 164,
+      "scenario": "S01-S05-protocol-transcript"
+    },
+    {
+      "candidate_events": 13,
+      "equal": true,
+      "reference_events": 13,
+      "scenario": "S06-queue-invariants"
+    }
+  ],
+  "governance_differential_scenarios": [
+    {
+      "candidate_events": 27,
+      "equal": true,
+      "reference_events": 27,
+      "scenario": "S07-userpass-auth"
+    },
+    {
+      "candidate_events": 10,
+      "equal": true,
+      "reference_events": 10,
+      "scenario": "S07-token-auth"
+    },
+    {
+      "candidate_events": 7,
+      "equal": true,
+      "reference_events": 7,
+      "scenario": "S07-token-precedence"
+    },
+    {
+      "candidate_events": 4,
+      "equal": true,
+      "reference_events": 4,
+      "scenario": "S07-password-only-not-auth"
+    },
+    {
+      "candidate_events": 7,
+      "equal": true,
+      "reference_events": 7,
+      "scenario": "S08-keepalive"
+    },
+    {
+      "candidate_events": 13,
+      "equal": true,
+      "reference_events": 13,
+      "scenario": "S09-connection-limit"
+    },
+    {
+      "candidate_events": 24,
+      "equal": true,
+      "reference_events": 24,
+      "scenario": "S09-subscription-limit"
+    }
+  ],
+  "jetstream_admin_differential_scenarios": [
+    {
+      "candidate_events": 9,
+      "equal": true,
+      "reference_events": 9,
+      "scenario": "S17-jetstream-admin"
+    }
+  ],
+  "jetstream_cleanup_differential_scenarios": [
+    {
+      "candidate_events": 14,
+      "equal": true,
+      "reference_events": 14,
+      "scenario": "S18-jetstream-cleanup"
+    }
+  ],
+  "jetstream_consumer_differential_scenarios": [
+    {
+      "candidate_events": 9,
+      "equal": true,
+      "reference_events": 9,
+      "scenario": "S14-jetstream-pull-consumer"
+    }
+  ],
+  "jetstream_differential_scenarios": [
+    {
+      "candidate_events": 14,
+      "equal": true,
+      "reference_events": 14,
+      "scenario": "S13-jetstream-stream-api"
+    }
+  ],
+  "jetstream_direct_differential_scenarios": [
+    {
+      "candidate_events": 7,
+      "equal": true,
+      "reference_events": 7,
+      "scenario": "S19-jetstream-direct"
+    }
+  ],
+  "jetstream_kv_differential_scenarios": [
+    {
+      "candidate_events": 16,
+      "equal": true,
+      "reference_events": 16,
+      "scenario": "S20-jetstream-kv-basic"
+    }
+  ],
+  "jetstream_push_differential_scenarios": [
+    {
+      "candidate_events": 7,
+      "equal": true,
+      "reference_events": 7,
+      "scenario": "S16-jetstream-push"
+    }
+  ],
+  "jetstream_redelivery_differential_scenarios": [
+    {
+      "candidate_events": 11,
+      "equal": true,
+      "reference_events": 11,
+      "scenario": "S15-jetstream-redelivery"
+    }
+  ],
+  "monitoring_differential_scenarios": [
+    {
+      "candidate_events": 11,
+      "equal": true,
+      "reference_events": 11,
+      "scenario": "S12-monitoring-http"
+    }
+  ],
+  "reference_binary_sha256": "4ef06dde54af54896b9ea41baf3a1a72ff45ef7de4f345ea73e7d9f987086e7c",
+  "target_nats_server": "2.15.4",
+  "tls_differential_scenarios": [
+    {
+      "candidate_events": 10,
+      "equal": true,
+      "reference_events": 10,
+      "scenario": "S11-tls-basic"
+    },
+    {
+      "candidate_events": 10,
+      "equal": true,
+      "reference_events": 10,
+      "scenario": "S11-mtls-client-certificates"
+    },
+    {
+      "candidate_events": 10,
+      "equal": true,
+      "reference_events": 10,
+      "scenario": "S11-tls-handshake-first"
+    }
+  ],
+  "version": "0.13.0"
+}
