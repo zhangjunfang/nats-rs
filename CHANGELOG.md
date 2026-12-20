@@ -2,6 +2,41 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.6.0] - 2026-12-21
+
+### 新增
+
+- S13 JetStream 内存 Stream 子集：`--jetstream`/`--js`、`--store_dir`（接受但仅内存）、
+  配置 `jetstream: true`。
+- `$JS.API.INFO` 账户信息；`STREAM.CREATE/INFO/DELETE/PURGE`；
+  `STREAM.MSG.GET` 的 `seq`/`last_by_subj`。
+- 发布到 Stream subjects 的 PUB/HPUB 存入内存 `BTreeMap<seq, JsMessage>`；
+  保存 subject/data/headers/time；有 reply 时返回 `{"stream":name,"seq":N}` PubAck；
+  核心订阅仍收到原消息，且不会把存储发布误判为 503 NoResponders。
+- StreamConfig 默认值、`_nats.level/_nats.req.level/_nats.ver` metadata 注入；
+  `state.{messages,first_seq,last_seq,first_ts,last_ts,num_subjects,consumer_count}`；
+  PURGE 后 `first_seq=last_seq+1`、保留 `last_seq/last_ts`；DELETE 后 INFO 404/10059。
+- 新增 `tests/jetstream.rs` 2 个集成测试、`tests/differential/jetstream.py`（14 个归一化事件）、
+  `tests/interop/nats_py_jetstream.py`（nats-py 2.17.0：add_stream/publish/headers/get_msg/purge/delete）
+  及 S13 五图文档。
+
+### 验证
+
+- Rust 测试：29 单元 + 15 core + 8 governance + 5 authorization + 3 TLS + 2 monitoring + 2 jetstream
+  = **64 通过，0 失败**。
+- 既有差分保持：core 164 + 13 队列不变量；governance 92；authorization 129；TLS 30；monitoring 11。
+- 新增 JetStream 差分：**14 个归一化事件**全部一致（account/create/info/publish×3/info/get×3/purge/info/delete/404）。
+- nats-py 核心、治理、授权、TLS、JetStream 五套互操作在参考与候选均通过。
+- 干净环境证据：`artifacts/verification/v0.6.0/`。
+
+### 尚未实现（不能宣称全量 1:1）
+
+- JetStream 消费者（push/pull/durable/ephemeral/ACK/NAK/redelivery）、KV、Object Store、
+  Update/List/Names、MSG.DELETE、DIRECT.GET、带参数 PURGE、流限额执行、去重窗口、TTL/rollup、
+  镜像/来源、file/持久化、Raft 复制、集群、多账户限额；`state.bytes` 仅为近似且只校验非零。
+- 仍缺 routes/gateway/leafnode、MQTT、WebSocket、nkey/JWT/operator、多账户、queue-qualified/
+  allow_responses、完整配置语言/热重载、`/subsz` 与其它监控端点等。
+
 ## [0.5.0] - 2026-12-21
 
 ### 新增
@@ -201,3 +236,4 @@
 [0.3.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.3.0
 [0.4.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.4.0
 [0.5.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.5.0
+[0.6.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.6.0

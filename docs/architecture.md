@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.5.0）
+# 架构与并发模型（v0.6.0）
 
 ## 模块
 
@@ -86,7 +86,7 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.5.0 的事务边界
+## v0.6.0 的事务边界
 
 - **原子快照**：SUB/UNSUB 改 trie 和 SID 索引在同一把锁内完成；发布匹配和选中投递也在同一把锁内完成。
 - **非持久化**：没有磁盘、JetStream、配置重载或监控状态；进程退出后一切订阅状态消失。
@@ -111,3 +111,8 @@ Arc<ServerShared>
   不保证与 Go crypto/tls 协商完全相同的 cipher suite 或握手字节。
 - **监控 HTTP**：只支持明文 HTTP 的 `/healthz`、`/varz` 声明字段子集、`/connz` 默认列表与
   `subs/offset/limit/cid`；不支持 `/subsz`、其它端点、cluster/JS 统计、HTTPS 监控、HTTP auth。
+- **JetStream（内存子集）**：`ServerConfig.jetstream` 开启后，`State.js_streams` 保存内存 Stream；
+  `$JS.API.*` 请求由 `handle_js_api` 同步处理并通过 `publish_internal` 回 reply；
+  匹配 Stream subjects 的 PUB/HPUB 由 `js_store_message` 分配 seq、保存 headers，并先做核心路由
+  （不生成 503 NoResponders）再回 PubAck。`JsStream` 的 seq 状态与 PURGE 规则见 S13。
+  不支持消费者/持久化/复制/流限额执行/Update/List/KV/Object Store/Direct Get 等。

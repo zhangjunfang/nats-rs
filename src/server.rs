@@ -1,10 +1,12 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io;
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, SystemTime};
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use bytes::Bytes;
 use rand::RngCore;
 use serde::Serialize;
@@ -18,7 +20,7 @@ use tokio::task::{JoinHandle, JoinSet};
 
 use crate::config::{PermissionsConfig, ServerConfig};
 use crate::protocol::{Command, ParseCommandError, control_arg_len, parse_command};
-use crate::subject::{is_valid_literal_subject, is_valid_subject};
+use crate::subject::{is_valid_literal_subject, is_valid_subject, subject_matches_filter};
 use crate::sublist::Sublist;
 use crate::tls::{BuiltTls, build_tls};
 
@@ -268,6 +270,7 @@ struct State {
     next_sub_id: u64,
     stats: ServerStats,
     total_connections: u64,
+    js_streams: HashMap<String, JsStream>,
 }
 
 #[derive(Default)]
@@ -297,6 +300,28 @@ struct Subscription {
     queue: Option<String>,
     max: u64,
     delivered: u64,
+}
+
+#[derive(Clone)]
+struct JsMessage {
+    subject: String,
+    seq: u64,
+    data: Vec<u8>,
+    headers: Option<Vec<u8>>,
+    time: String,
+}
+
+#[derive(Clone)]
+struct JsStream {
+    subjects: Vec<String>,
+    config: Value,
+    created: String,
+    messages: BTreeMap<u64, JsMessage>,
+    next_seq: u64,
+    first_seq: u64,
+    last_seq: u64,
+    first_ts: Option<String>,
+    last_ts: Option<String>,
 }
 
 struct ClientShared {
@@ -1082,7 +1107,9 @@ async fn client_task(
                 if verbose {
                     let _ = client.tx.send(Bytes::from_static(OK));
                 }
-                state.publish(
+                publish_client_message(
+                    &shared,
+                    &mut state,
                     &client,
                     &subject,
                     reply.as_deref(),
@@ -1149,7 +1176,15 @@ async fn client_task(
                 if verbose {
                     let _ = client.tx.send(Bytes::from_static(OK));
                 }
-                state.publish(&client, &subject, reply.as_deref(), Some(headers), payload);
+                publish_client_message(
+                    &shared,
+                    &mut state,
+                    &client,
+                    &subject,
+                    reply.as_deref(),
+                    Some(headers),
+                    payload,
+                );
             }
         }
     }
@@ -1344,6 +1379,18 @@ impl State {
         headers: Option<&[u8]>,
         payload: &[u8],
     ) -> bool {
+        self.publish_with_responders(sender, subject, reply, headers, payload, true)
+    }
+
+    fn publish_with_responders(
+        &mut self,
+        sender: &Arc<ClientShared>,
+        subject: &str,
+        reply: Option<&str>,
+        headers: Option<&[u8]>,
+        payload: &[u8],
+        allow_no_responders: bool,
+    ) -> bool {
         let result = self.sublist.match_subject(subject);
         let mut did_deliver = false;
 
@@ -1382,7 +1429,7 @@ impl State {
             }
         }
 
-        if !did_deliver {
+        if !did_deliver && allow_no_responders {
             if let (Some(reply), true) = (
                 reply.filter(|value| !value.is_empty()),
                 sender.no_responders.load(Ordering::Relaxed),
@@ -1394,6 +1441,24 @@ impl State {
             }
         }
         did_deliver
+    }
+
+    fn publish_internal(&mut self, subject: &str, headers: Option<&[u8]>, payload: &[u8]) -> bool {
+        let result = self.sublist.match_subject(subject);
+        let mut delivered = false;
+        for sub_id in result.psubs {
+            if self.deliver(sub_id, subject, None, headers, payload) {
+                delivered = true;
+            }
+        }
+        for group in result.qsubs {
+            if let Some(sub_id) = group.first().copied() {
+                if self.deliver(sub_id, subject, None, headers, payload) {
+                    delivered = true;
+                }
+            }
+        }
+        delivered
     }
 
     fn reply_sid(&self, client_id: u64, reply: &str) -> Option<String> {
@@ -1509,6 +1574,418 @@ fn base32_encode(data: &[u8]) -> String {
         output.push(ALPHABET[((buffer << (5 - bits)) & 31) as usize] as char);
     }
     output
+}
+
+fn js_now() -> String {
+    format_rfc3339(SystemTime::now())
+}
+
+fn js_error(kind: &str, code: i64, err_code: i64, description: &str) -> Vec<u8> {
+    serde_json::json!({
+        "type": format!("io.nats.jetstream.api.v1.{kind}"),
+        "error": {"code": code, "err_code": err_code, "description": description},
+    })
+    .to_string()
+    .into_bytes()
+}
+
+fn js_state(stream: &JsStream) -> Value {
+    let bytes: u64 = stream
+        .messages
+        .values()
+        .map(|message| {
+            (message.subject.len()
+                + message.data.len()
+                + message.headers.as_ref().map_or(0, Vec::len)) as u64
+        })
+        .sum();
+    let mut state = serde_json::json!({
+        "messages": stream.messages.len(),
+        "bytes": bytes,
+        "first_seq": stream.first_seq,
+        "first_ts": stream.first_ts.clone().unwrap_or_else(|| "0001-01-01T00:00:00Z".to_owned()),
+        "last_seq": stream.last_seq,
+        "last_ts": stream.last_ts.clone().unwrap_or_else(|| "0001-01-01T00:00:00Z".to_owned()),
+        "consumer_count": 0,
+    });
+    let mut subjects = std::collections::HashSet::new();
+    for message in stream.messages.values() {
+        subjects.insert(message.subject.as_str());
+    }
+    if !subjects.is_empty() {
+        state["num_subjects"] = serde_json::json!(subjects.len());
+    }
+    state
+}
+
+fn js_parse_create(name: &str, payload: &[u8]) -> Result<(Value, Vec<String>), Vec<u8>> {
+    let kind = "stream_create_response";
+    let request: Value = serde_json::from_slice(payload)
+        .map_err(|_| js_error(kind, 400, 10003, "invalid JSON for stream configuration"))?;
+    let Value::Object(mut config) = request else {
+        return Err(js_error(
+            kind,
+            400,
+            10003,
+            "stream configuration must be a JSON object",
+        ));
+    };
+    let subjects: Vec<String> = config
+        .get("subjects")
+        .and_then(Value::as_array)
+        .map(|values| {
+            values
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect()
+        })
+        .unwrap_or_default();
+    if subjects.is_empty() {
+        return Err(js_error(
+            kind,
+            400,
+            10003,
+            "subjects must be specified for v0.6 streams",
+        ));
+    }
+    let storage = config
+        .get("storage")
+        .and_then(Value::as_str)
+        .unwrap_or("file");
+    if storage != "memory" {
+        return Err(js_error(
+            kind,
+            400,
+            10003,
+            "v0.6 supports only storage: \"memory\"",
+        ));
+    }
+    config.insert("name".into(), Value::String(name.to_owned()));
+    config.insert("storage".into(), Value::String("memory".into()));
+    let defaults = [
+        ("retention", serde_json::json!("limits")),
+        ("max_consumers", serde_json::json!(-1)),
+        ("max_msgs", serde_json::json!(-1)),
+        ("max_bytes", serde_json::json!(-1)),
+        ("max_age", serde_json::json!(0)),
+        ("max_msgs_per_subject", serde_json::json!(-1)),
+        ("max_msg_size", serde_json::json!(-1)),
+        ("discard", serde_json::json!("old")),
+        ("num_replicas", serde_json::json!(1)),
+        ("duplicate_window", serde_json::json!(120_000_000_000u64)),
+        ("compression", serde_json::json!("none")),
+        ("allow_direct", serde_json::json!(false)),
+        ("mirror_direct", serde_json::json!(false)),
+        ("sealed", serde_json::json!(false)),
+        ("deny_delete", serde_json::json!(false)),
+        ("deny_purge", serde_json::json!(false)),
+        ("allow_rollup_hdrs", serde_json::json!(false)),
+        ("consumer_limits", serde_json::json!({})),
+        ("allow_msg_ttl", serde_json::json!(false)),
+    ];
+    for (key, value) in defaults {
+        config.entry(key.to_owned()).or_insert(value);
+    }
+    let metadata = config
+        .entry("metadata".to_owned())
+        .or_insert_with(|| serde_json::json!({}));
+    if !metadata.is_object() {
+        *metadata = serde_json::json!({});
+    }
+    if let Some(metadata) = metadata.as_object_mut() {
+        metadata.insert("_nats.level".into(), Value::String("5".into()));
+        metadata.insert("_nats.req.level".into(), Value::String("0".into()));
+        metadata.insert(
+            "_nats.ver".into(),
+            Value::String(TARGET_NATS_VERSION.to_owned()),
+        );
+    }
+    Ok((Value::Object(config), subjects))
+}
+
+fn js_stream_info(shared: &ServerShared, stream: &JsStream, include_created: bool) -> Value {
+    let mut value = serde_json::json!({
+        "type": "io.nats.jetstream.api.v1.stream_info_response",
+        "total": 0,
+        "offset": 0,
+        "limit": 0,
+        "config": stream.config,
+        "created": stream.created,
+        "state": js_state(stream),
+        "cluster": {"leader": shared.server_name},
+        "ts": js_now(),
+    });
+    if !include_created {
+        value["type"] = Value::String("io.nats.jetstream.api.v1.stream_create_response".into());
+        value["did_create"] = Value::Bool(true);
+        value.as_object_mut().unwrap().remove("total");
+        value.as_object_mut().unwrap().remove("offset");
+        value.as_object_mut().unwrap().remove("limit");
+        value.as_object_mut().unwrap().remove("cluster");
+    }
+    value
+}
+
+fn js_get_message<'a>(stream: &'a JsStream, payload: &[u8]) -> Option<&'a JsMessage> {
+    let request: Value = serde_json::from_slice(payload).ok()?;
+    if let Some(seq) = request.get("seq").and_then(Value::as_u64) {
+        return stream.messages.get(&seq);
+    }
+    if let Some(subject) = request.get("last_by_subj").and_then(Value::as_str) {
+        return stream
+            .messages
+            .values()
+            .rev()
+            .find(|message| message.subject == subject);
+    }
+    None
+}
+
+fn handle_js_api(
+    shared: &ServerShared,
+    state: &mut State,
+    subject: &str,
+    payload: &[u8],
+) -> Option<Vec<u8>> {
+    let rest = subject.strip_prefix("$JS.API.")?;
+    if rest == "INFO" {
+        let memory: u64 = state
+            .js_streams
+            .values()
+            .map(|stream| js_state(stream)["bytes"].as_u64().unwrap_or(0))
+            .sum();
+        let response = serde_json::json!({
+            "type": "io.nats.jetstream.api.v1.account_info_response",
+            "memory": memory,
+            "storage": 0,
+            "reserved_memory": 0,
+            "reserved_storage": 0,
+            "streams": state.js_streams.len(),
+            "consumers": 0,
+            "limits": {
+                "max_memory": -1,
+                "max_storage": -1,
+                "max_streams": -1,
+                "max_consumers": -1,
+                "max_ack_pending": -1,
+                "memory_max_stream_bytes": -1,
+                "storage_max_stream_bytes": -1,
+                "max_bytes_required": false,
+            },
+            "api": {"level": 5, "total": 0, "errors": 0},
+        });
+        return Some(response.to_string().into_bytes());
+    }
+    if let Some(name) = rest.strip_prefix("STREAM.CREATE.") {
+        let (config, subjects) = match js_parse_create(name, payload) {
+            Ok(result) => result,
+            Err(error) => return Some(error),
+        };
+        if state.js_streams.contains_key(name) {
+            return Some(js_error(
+                "stream_create_response",
+                400,
+                10058,
+                "stream name already in use",
+            ));
+        }
+        let now = js_now();
+        let stream = JsStream {
+            subjects,
+            config,
+            created: now,
+            messages: BTreeMap::new(),
+            next_seq: 1,
+            first_seq: 0,
+            last_seq: 0,
+            first_ts: None,
+            last_ts: None,
+        };
+        let response = js_stream_info(shared, &stream, false);
+        state.js_streams.insert(name.to_owned(), stream);
+        return Some(response.to_string().into_bytes());
+    }
+    if let Some(name) = rest.strip_prefix("STREAM.INFO.") {
+        return Some(match state.js_streams.get(name) {
+            Some(stream) => js_stream_info(shared, stream, true)
+                .to_string()
+                .into_bytes(),
+            None => serde_json::json!({
+                "type": "io.nats.jetstream.api.v1.stream_info_response",
+                "error": {"code": 404, "err_code": 10059, "description": "stream not found"},
+                "total": 0,
+                "offset": 0,
+                "limit": 0,
+            })
+            .to_string()
+            .into_bytes(),
+        });
+    }
+    if let Some(name) = rest.strip_prefix("STREAM.DELETE.") {
+        if state.js_streams.remove(name).is_none() {
+            return Some(js_error(
+                "stream_delete_response",
+                404,
+                10059,
+                "stream not found",
+            ));
+        }
+        return Some(
+            serde_json::json!({
+                "type": "io.nats.jetstream.api.v1.stream_delete_response",
+                "success": true,
+            })
+            .to_string()
+            .into_bytes(),
+        );
+    }
+    if let Some(name) = rest.strip_prefix("STREAM.PURGE.") {
+        let Some(stream) = state.js_streams.get_mut(name) else {
+            return Some(js_error(
+                "stream_purge_response",
+                404,
+                10059,
+                "stream not found",
+            ));
+        };
+        let request: Value =
+            serde_json::from_slice(payload).unwrap_or_else(|_| serde_json::json!({}));
+        if request.as_object().is_some_and(|object| !object.is_empty()) {
+            return Some(js_error(
+                "stream_purge_response",
+                400,
+                10003,
+                "seq/filter/keep purge options are not implemented in v0.6",
+            ));
+        }
+        let purged = stream.messages.len();
+        stream.messages.clear();
+        stream.first_seq = stream.last_seq.saturating_add(1);
+        stream.next_seq = stream.first_seq;
+        stream.first_ts = None;
+        return Some(
+            serde_json::json!({
+                "type": "io.nats.jetstream.api.v1.stream_purge_response",
+                "success": true,
+                "purged": purged,
+            })
+            .to_string()
+            .into_bytes(),
+        );
+    }
+    if let Some(name) = rest.strip_prefix("STREAM.MSG.GET.") {
+        let Some(stream) = state.js_streams.get(name) else {
+            return Some(js_error(
+                "stream_msg_get_response",
+                404,
+                10059,
+                "stream not found",
+            ));
+        };
+        let Some(message) = js_get_message(stream, payload) else {
+            return Some(js_error(
+                "stream_msg_get_response",
+                404,
+                10037,
+                "message not found",
+            ));
+        };
+        let mut body = serde_json::json!({
+            "subject": message.subject,
+            "seq": message.seq,
+            "data": BASE64_STANDARD.encode(&message.data),
+            "time": message.time,
+        });
+        if let Some(headers) = &message.headers {
+            body["hdrs"] = Value::String(BASE64_STANDARD.encode(headers));
+        }
+        return Some(
+            serde_json::json!({
+                "type": "io.nats.jetstream.api.v1.stream_msg_get_response",
+                "message": body,
+            })
+            .to_string()
+            .into_bytes(),
+        );
+    }
+    Some(js_error(
+        "error_response",
+        404,
+        10039,
+        "unsupported JetStream API subject in v0.6",
+    ))
+}
+
+impl State {
+    fn js_store_message(
+        &mut self,
+        subject: &str,
+        headers: Option<&[u8]>,
+        payload: &[u8],
+    ) -> Option<(String, u64)> {
+        let name = self
+            .js_streams
+            .iter()
+            .find(|(_, stream)| {
+                stream
+                    .subjects
+                    .iter()
+                    .any(|pattern| subject_matches_filter(subject, pattern))
+            })
+            .map(|(name, _)| name.clone())?;
+        let stream = self.js_streams.get_mut(&name)?;
+        let seq = stream.next_seq;
+        stream.next_seq = stream.next_seq.saturating_add(1);
+        let time = js_now();
+        let message = JsMessage {
+            subject: subject.to_owned(),
+            seq,
+            data: payload.to_vec(),
+            headers: headers.map(ToOwned::to_owned),
+            time: time.clone(),
+        };
+        stream.messages.insert(seq, message);
+        stream.last_seq = seq;
+        stream.last_ts = Some(time.clone());
+        if stream.first_ts.is_none() {
+            stream.first_ts = Some(time);
+        }
+        if stream.messages.len() == 1 {
+            stream.first_seq = seq;
+        }
+        Some((name, seq))
+    }
+}
+
+fn publish_client_message(
+    shared: &ServerShared,
+    state: &mut State,
+    client: &Arc<ClientShared>,
+    subject: &str,
+    reply: Option<&str>,
+    headers: Option<&[u8]>,
+    payload: &[u8],
+) {
+    if shared.config.jetstream && subject.starts_with("$JS.API.") {
+        if let Some(reply) = reply.filter(|value| !value.is_empty()) {
+            if let Some(response) = handle_js_api(shared, state, subject, payload) {
+                state.publish_internal(reply, None, &response);
+            }
+        }
+        return;
+    }
+    if shared.config.jetstream {
+        if let Some((stream, seq)) = state.js_store_message(subject, headers, payload) {
+            state.publish_with_responders(client, subject, reply, headers, payload, false);
+            if let Some(reply) = reply.filter(|value| !value.is_empty()) {
+                let ack = serde_json::json!({"stream": stream, "seq": seq}).to_string();
+                state.publish_internal(reply, None, ack.as_bytes());
+            }
+            return;
+        }
+    }
+    state.publish(client, subject, reply, headers, payload);
 }
 
 async fn monitor_loop(

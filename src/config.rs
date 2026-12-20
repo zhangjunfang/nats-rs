@@ -122,6 +122,8 @@ pub struct ServerConfig {
     pub tls: Option<TlsConfig>,
     /// HTTP monitoring port: 0 disables, -1 asks the OS for an ephemeral port.
     pub http_port: i64,
+    /// In-memory JetStream Stream API and message store (v0.6 subset).
+    pub jetstream: bool,
 }
 
 impl Default for ServerConfig {
@@ -144,6 +146,7 @@ impl Default for ServerConfig {
             users: Vec::new(),
             tls: None,
             http_port: 0,
+            jetstream: false,
         }
     }
 }
@@ -431,6 +434,12 @@ impl ServerConfig {
                         return Err(format!("{key} must be -1..65535"));
                     }
                     self.http_port = *port;
+                }
+                "jetstream" => {
+                    let Value::Bool(enabled) = value else {
+                        return Err("jetstream must be a boolean in v0.6 (use -js)".into());
+                    };
+                    self.jetstream = *enabled;
                 }
                 _ => {
                     return Err(format!(
@@ -750,7 +759,15 @@ mod tests {
     #[test]
     fn unsupported_features_and_invalid_permissions_fail_loudly() {
         let mut config = ServerConfig::default();
-        assert!(config.apply_config_text("jetstream: true\n").is_err());
+        assert!(config.apply_config_text("websocket: true\n").is_err());
+        assert!(
+            config
+                .apply_config_text("jetstream { store_dir: \"/tmp\" }\n")
+                .is_err()
+        );
+        let mut jetstream = ServerConfig::default();
+        jetstream.apply_config_text("jetstream: true\n").unwrap();
+        assert!(jetstream.jetstream);
         assert!(
             config
                 .apply_config_text("ping_interval: \"bad\"\n")

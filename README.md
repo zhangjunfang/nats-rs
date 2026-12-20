@@ -1,13 +1,13 @@
 # nats-rs
 
-用 Rust 实现的 NATS 服务器，当前版本 `v0.5.0`，以
+用 Rust 实现的 NATS 服务器，当前版本 `v0.6.0`，以
 [`nats-server v2.15.4`](https://github.com/nats-io/nats-server/releases/tag/v2.15.4)
 （提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）为逐场景行为基线。
 
-> **范围声明**：`v0.5.0` 已实现并差分验证十二个核心场景：发布订阅与 headers、
+> **范围声明**：`v0.6.0` 已实现并差分验证十三个核心场景：发布订阅与 headers、
 > 简单及多用户认证、每用户 publish/subscribe allow/deny（含投递期 deny）、
 > 服务端 PING/PONG keepalive、最大连接数与每连接最大订阅数、TLS/mTLS 与 TLS handshake-first、
-> HTTP `/healthz`、`/varz`、`/connz` 运维监控。
+> HTTP `/healthz`、`/varz`、`/connz` 运维监控、内存 JetStream Stream API 与发布确认。
 > 它**不是**完整 `nats-server 2.15.4` 的替代品；
 > JetStream、集群、TLS、nkey/JWT/operator、MQTT、WebSocket、完整配置文件/热重载、
 > 监控等尚未实现。总体 1:1 目标仍在后续轮次推进，
@@ -29,6 +29,7 @@
 | S10 | `authorization { users: [...] }`；每用户 publish/subscribe allow/deny；旧式权限写法；`default_permissions`；投递期 deny；第二次 CONNECT 权限切换 | [S10](docs/scenarios/S10-authorization-permissions.md) |
 | S11 | TLS 传输（先明文 INFO 再升级）；mTLS 客户端证书校验；TLS Handshake First；`--tls*` 与 `tls {}` 配置块 | [S11](docs/scenarios/S11-tls.md) |
 | S12 | HTTP 监控 `-m`：`/healthz` 健康检查、`/varz` 服务器/消息统计、`/connz` 连接/订阅列表 | [S12](docs/scenarios/S12-monitoring.md) |
+| S13 | 内存 JetStream：`--jetstream`、STREAM.CREATE/INFO/DELETE/PURGE、MSG.GET、消息发布 PubAck、headers、内存重置 | [S13](docs/scenarios/S13-jetstream-stream-api.md) |
 
 每个场景文档包含业务流程图、逻辑流程图、数据流程图，以及分别对应 `nats-server` 与
 `nats-rs` 的两张时序图。完整索引、架构和追踪矩阵见 [docs/README.md](docs/README.md)。
@@ -47,6 +48,7 @@ CLI 选项：`-a/--addr`、`-p/--port`（`-1` 选择随机端口，`0` 按上游
 `--max_connect_line`（默认 4096）、`-c/--config <file>`、`--user`、`--pass`、`--auth`、
 `--tls`、`--tlscert <file>`、`--tlskey <file>`、`--tlsverify`、`--tlscacert <file>`。
 `-m/--http_port <port>`（0 关闭，`-1` 随机端口）。
+`--jetstream`（别名 `--js`）启用内存 JetStream；`--store_dir` 被接受但 v0.6 不落盘。
 `Ctrl-C` 或 SIGTERM 触发有序停止。
 
 最小认证示例：
@@ -59,7 +61,7 @@ CLI 选项：`-a/--addr`、`-p/--port`（`-1` 选择随机端口，`0` 按上游
 
 `v0.5.0` 支持上游配置文件的标量子集及 `authorization`、`tls` 块（`host/net`、`port`、`server_name`、
 `max_payload`、`max_control_line`、`max_connect_line`、`max_connections/max_conn`、
-`max_subscriptions/max_subs`、`ping_interval`、`ping_max`、`http_port/monitor_port`，以及
+`max_subscriptions/max_subs`、`ping_interval`、`ping_max`、`http_port/monitor_port`、`jetstream: true`，以及
 `authorization { user/password/token/timeout/users/default_permissions }`、
 `tls { cert_file/key_file/ca_file/verify/timeout/handshake_first }`）。
 其他块、数组、未知键、queue-qualified 权限、`allow_responses` 等会明确报错。
@@ -127,6 +129,9 @@ PYTHONPATH=/tmp/nats-py-deps python3 tests/interop/nats_py_tls.py \
 python3 tests/differential/monitoring.py \
   --reference /path/to/nats-server-v2.15.4-linux-amd64/nats-server \
   --candidate target/release/nats-rs
+python3 tests/differential/jetstream.py \
+  --reference /path/to/nats-server-v2.15.4-linux-amd64/nats-server \
+  --candidate target/release/nats-rs
 
 # 下载并校验官方 v2.15.4 二进制，然后逐帧差分
 python3 tests/differential/core_protocol.py \
@@ -152,11 +157,11 @@ bash scripts/clean-test.sh
 
 最近一次验证的命令、计数、报告路径和覆盖边界见
 [docs/verification.md](docs/verification.md)。证据文件保存在
-`artifacts/verification/v0.5.0/`（v0.1.0 至 v0.4.0 的证据仍保留在各自目录）。
+`artifacts/verification/v0.6.0/`（v0.1.0 至 v0.5.0 的证据仍保留在各自目录）。
 
 ## 版本
 
-- Rust 包/标签：`0.5.0` / `v0.5.0`（[CHANGELOG.md](CHANGELOG.md)）
+- Rust 包/标签：`0.6.0` / `v0.6.0`（[CHANGELOG.md](CHANGELOG.md)）
 - 被追踪的 nats-server：`2.15.4`
 - `INFO.version`：`2.15.4`（客户端协议能力目标）；`nats-rs --version` 报告 Rust 产物版本
 - 上游源码提交与参考二进制 SHA-256 见 [docs/upstream-baseline.md](docs/upstream-baseline.md)
@@ -170,13 +175,14 @@ tests/governance.rs          认证、keepalive 与资源上限集成测试
 tests/authorization.rs       多用户、权限与投递期 deny 集成测试
 tests/tls.rs                 自生成 CA/证书的 TLS、mTLS、handshake-first 测试
 tests/monitoring.rs          HTTP health/varz/connz、统计与分页测试
+tests/jetstream.rs           内存 JetStream Stream API、发布确认与 PURGE/DELETE
 tests/differential/          标准库 Python 逐帧差分
 tests/interop/               官方 nats-py 核心与治理互操作测试
 docs/scenarios/              每个场景五张图、源码对应与验证矩阵
 docs/verification.md         干净环境、结果与覆盖边界
 scripts/clean-test.sh        干净环境一键验证
 scripts/check-version.sh     版本/文档同步检查
-artifacts/verification/      各版本实测报告与日志（v0.1.0 至 v0.5.0）
+artifacts/verification/      各版本实测报告与日志（v0.1.0 至 v0.6.0）
 ```
 
 ## 许可

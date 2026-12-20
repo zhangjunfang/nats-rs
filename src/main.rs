@@ -75,6 +75,14 @@ struct Cli {
     /// HTTP monitoring port for /healthz, /varz and /connz (0 disables, -1 random).
     #[arg(short = 'm', long = "http_port", allow_hyphen_values = true)]
     http_port: Option<i64>,
+
+    /// Enable the in-memory JetStream Stream API and message publishing.
+    #[arg(long = "jetstream", alias = "js")]
+    jetstream: bool,
+
+    /// Accepted for CLI compatibility; v0.6 JetStream stores messages in memory only.
+    #[arg(long = "store_dir")]
+    store_dir: Option<PathBuf>,
 }
 
 fn config_from_cli(cli: Cli) -> io::Result<ServerConfig> {
@@ -128,6 +136,10 @@ fn config_from_cli(cli: Cli) -> io::Result<ServerConfig> {
         }
         config.http_port = port;
     }
+    if cli.jetstream {
+        config.jetstream = true;
+    }
+    let _ = cli.store_dir;
     let cli_tls = cli.tls
         || cli.tlscert.is_some()
         || cli.tlskey.is_some()
