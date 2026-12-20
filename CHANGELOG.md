@@ -2,6 +2,41 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.24.0] - 2026-12-21
+
+### 新增
+
+- S31 单节点空拓扑 monitoring 端点：
+  - `GET /routez`（含 `?subs=1`、`?route=1`）：200 application/json pretty，
+    `{server_id, server_name, now, num_routes: 0, routes: []}`；
+  - `GET /gatewayz`（含 `?accs=1`）：200 `{server_id, now, outbound_gateways: {}, inbound_gateways: {}}`，
+    不包含 `server_name`；
+  - `GET /leafz`（含 `?subs=1`）：200 `{server_id, now, leafnodes: 0, leafs: []}`，
+    不包含 `server_name`；
+  - `server_id`/`now` 动态：差分归一化为 `<server_id>`/`<now>`；`server_name` 由 `-n` 同名比较；
+  - 候选各端点分别 `count_http_request`；空拓扑下 subs/route/accs 查询不增加字段（与参考一致）；
+  - Rust monitoring 测试扩至 4；新增差分 7 事件、nats-py 连接发布 + HTTP 3 端点互操作 3 检查。
+- 新增 S31 五图文档；新增 `tests/differential/monitoring_topology.py` 与
+  `tests/interop/nats_py_monitoring_topology.py`。
+
+### 验证
+
+- Rust 测试：29 单元 + 15 core + 8 governance + 6 authorization + 3 TLS + 4 monitoring + 19 JetStream
+  = **84 通过，0 失败**。
+- 既有差分保持：core 164+13；governance 92；authorization 129；TLS 30；monitoring 11；
+  JetStream 14/9/11/7/9/14/7/16/22/8/6/11/3/14/22/10；healthz 36；no_auth_user 11。
+- 新增 topology monitoring 差分：**7 个归一化事件一致**（routez 三路径、gatewayz 两路径、leafz 两路径）。
+- nats-py 二十三套互操作（新增 topology，nats-py 连接发布后 HTTP 检查）在参考与候选均通过。
+- 干净环境证据：`artifacts/verification/v0.24.0/`。
+
+### 尚未实现 / 仅子集
+
+- 仅单节点、无 routes/gateway/leaf 连接时的空拓扑骨架；不实现 routes/gateway/leafnode 业务、
+  非空拓扑详情、?subs/?accs 明细、账户/订阅列表、TLS/慢消费者字段等；
+- 不比较 pretty 键顺序/缩进与 httpReqStats 数值；server_id/now 归一化；
+- 仍缺 `/subsz`、`/jsz`、`/accountz`、HTTPS/HTTP auth、file/Raft/集群、MQTT、WebSocket、
+  nkey/JWT/operator、多账户、完整配置/热重载等。
+
 ## [0.23.0] - 2026-12-21
 
 ### 新增
@@ -939,3 +974,4 @@
 [0.21.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.21.0
 [0.22.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.22.0
 [0.23.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.23.0
+[0.24.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.24.0

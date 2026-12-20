@@ -3662,6 +3662,40 @@ async fn monitor_connection(mut stream: TcpStream, shared: Arc<ServerShared>) {
                         .await;
             }
         },
+        "/routez" => {
+            count_http_request(&shared, "/routez");
+            let value = serde_json::json!({
+                "server_id": shared.server_id,
+                "server_name": shared.server_name,
+                "now": format_rfc3339(SystemTime::now()),
+                "num_routes": 0,
+                "routes": [],
+            });
+            let body = serde_json::to_vec_pretty(&value).unwrap_or_default();
+            let _ = write_http_response(&mut stream, 200, "OK", &body, true).await;
+        }
+        "/gatewayz" => {
+            count_http_request(&shared, "/gatewayz");
+            let value = serde_json::json!({
+                "server_id": shared.server_id,
+                "now": format_rfc3339(SystemTime::now()),
+                "outbound_gateways": {},
+                "inbound_gateways": {},
+            });
+            let body = serde_json::to_vec_pretty(&value).unwrap_or_default();
+            let _ = write_http_response(&mut stream, 200, "OK", &body, true).await;
+        }
+        "/leafz" => {
+            count_http_request(&shared, "/leafz");
+            let value = serde_json::json!({
+                "server_id": shared.server_id,
+                "now": format_rfc3339(SystemTime::now()),
+                "leafnodes": 0,
+                "leafs": [],
+            });
+            let body = serde_json::to_vec_pretty(&value).unwrap_or_default();
+            let _ = write_http_response(&mut stream, 200, "OK", &body, true).await;
+        }
         _ => {
             let _ = write_http_response(
                 &mut stream,

@@ -338,3 +338,75 @@ async fn varz_reports_optional_auth_flag_and_http_is_disabled_by_default() {
     assert!(varz.get("tls_required").is_none());
     server.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn topology_monitoring_endpoints_report_empty_single_node_skeletons() {
+    let server = TestServer::with_config(local_config()).await;
+    let monitor = server.monitor_addr().expect("monitoring listener");
+
+    let (status, headers, body) = http_get(monitor, "/routez").await;
+    let routez = as_json(status, &headers, &body);
+    assert_eq!(routez["server_name"], "nats-rs-monitor-test");
+    assert_eq!(routez["num_routes"], 0);
+    assert_eq!(routez["routes"], serde_json::json!([]));
+    assert!(
+        routez["server_id"]
+            .as_str()
+            .is_some_and(|value| !value.is_empty())
+    );
+    assert!(
+        routez["now"]
+            .as_str()
+            .is_some_and(|value| value.ends_with('Z'))
+    );
+    for path in ["/routez?subs=1", "/routez?route=1"] {
+        let (status, headers, body) = http_get(monitor, path).await;
+        let value = as_json(status, &headers, &body);
+        assert_eq!(value["num_routes"], 0);
+        assert_eq!(value["routes"], serde_json::json!([]));
+    }
+
+    let (status, headers, body) = http_get(monitor, "/gatewayz").await;
+    let gatewayz = as_json(status, &headers, &body);
+    assert_eq!(gatewayz.as_object().unwrap().len(), 4);
+    assert_eq!(gatewayz["outbound_gateways"], serde_json::json!({}));
+    assert_eq!(gatewayz["inbound_gateways"], serde_json::json!({}));
+    assert!(gatewayz.get("server_name").is_none());
+    assert!(
+        gatewayz["server_id"]
+            .as_str()
+            .is_some_and(|value| !value.is_empty())
+    );
+    assert!(
+        gatewayz["now"]
+            .as_str()
+            .is_some_and(|value| value.ends_with('Z'))
+    );
+    let (status, headers, body) = http_get(monitor, "/gatewayz?accs=1").await;
+    let value = as_json(status, &headers, &body);
+    assert_eq!(value["outbound_gateways"], serde_json::json!({}));
+    assert_eq!(value["inbound_gateways"], serde_json::json!({}));
+
+    let (status, headers, body) = http_get(monitor, "/leafz").await;
+    let leafz = as_json(status, &headers, &body);
+    assert_eq!(leafz.as_object().unwrap().len(), 4);
+    assert_eq!(leafz["leafnodes"], 0);
+    assert_eq!(leafz["leafs"], serde_json::json!([]));
+    assert!(leafz.get("server_name").is_none());
+    assert!(
+        leafz["server_id"]
+            .as_str()
+            .is_some_and(|value| !value.is_empty())
+    );
+    assert!(
+        leafz["now"]
+            .as_str()
+            .is_some_and(|value| value.ends_with('Z'))
+    );
+    let (status, headers, body) = http_get(monitor, "/leafz?subs=1").await;
+    let value = as_json(status, &headers, &body);
+    assert_eq!(value["leafnodes"], 0);
+    assert_eq!(value["leafs"], serde_json::json!([]));
+
+    server.shutdown().await;
+}
