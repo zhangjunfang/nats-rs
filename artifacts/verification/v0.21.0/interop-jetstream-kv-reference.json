@@ -1,0 +1,41 @@
+{
+  "binary": "/tmp/nats-rs-clean.vw62exeK/reference/nats-server-v2.15.4-linux-amd64/nats-server",
+  "passed": true,
+  "summary": {
+    "bucket": "CONFIG",
+    "create_after_delete_revision": 4,
+    "create_existing_error": "wrong last sequence: 4",
+    "delete_operation": {
+      "op": "DEL",
+      "revision": 3
+    },
+    "final_stream_state": {
+      "first_seq": 6,
+      "last_seq": 6,
+      "messages": 1,
+      "num_subjects": 1
+    },
+    "nats_py_version": "2.17.0",
+    "purge_operation": {
+      "op": "PURGE",
+      "revision": 6
+    },
+    "put_get_revisions": [
+      1,
+      2
+    ],
+    "stream": "KV_CONFIG",
+    "stream_config": {
+      "allow_direct": false,
+      "allow_msg_ttl": true,
+      "allow_rollup_hdrs": true,
+      "deny_delete": true,
+      "discard": "new",
+      "max_msgs_per_subject": 1,
+      "metadata_req_level": "1",
+      "storage": "memory"
+    },
+    "update_ok_revision": 5,
+    "update_stale_error": "wrong last sequence: 4"
+  }
+}

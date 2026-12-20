@@ -1,0 +1,410 @@
+{
+  "candidate": "/tmp/nats-rs-clean.vw62exeK/target/release/nats-rs",
+  "candidate_transcript": [
+    [
+      "lim.a-1",
+      {
+        "seq": 1,
+        "stream": "LIMITS"
+      }
+    ],
+    [
+      "lim.a-2",
+      {
+        "seq": 2,
+        "stream": "LIMITS"
+      }
+    ],
+    [
+      "lim.a-3",
+      {
+        "seq": 3,
+        "stream": "LIMITS"
+      }
+    ],
+    [
+      "lim.a-4",
+      {
+        "seq": 4,
+        "stream": "LIMITS"
+      }
+    ],
+    [
+      "lim.a-5",
+      {
+        "seq": 5,
+        "stream": "LIMITS"
+      }
+    ],
+    [
+      "limits-state",
+      {
+        "bytes_nonzero": true,
+        "first_seq": 3,
+        "first_ts_present": true,
+        "last_seq": 5,
+        "last_ts_present": true,
+        "messages": 3,
+        "num_deleted": 0,
+        "num_subjects": 1
+      }
+    ],
+    [
+      "dn.a-1",
+      {
+        "seq": 1,
+        "stream": "DISCARDNEW"
+      }
+    ],
+    [
+      "dn.a-2",
+      {
+        "seq": 2,
+        "stream": "DISCARDNEW"
+      }
+    ],
+    [
+      "dn.a-3",
+      {
+        "seq": 3,
+        "stream": "DISCARDNEW"
+      }
+    ],
+    [
+      "dn.a-4",
+      {
+        "error": {
+          "code": 503,
+          "description": "maximum messages exceeded",
+          "err_code": 10077
+        },
+        "seq": 0,
+        "stream": "DISCARDNEW"
+      }
+    ],
+    [
+      "dn.a-5",
+      {
+        "error": {
+          "code": 503,
+          "description": "maximum messages exceeded",
+          "err_code": 10077
+        },
+        "seq": 0,
+        "stream": "DISCARDNEW"
+      }
+    ],
+    [
+      "discardnew-state",
+      {
+        "bytes_nonzero": true,
+        "first_seq": 1,
+        "first_ts_present": true,
+        "last_seq": 3,
+        "last_ts_present": true,
+        "messages": 3,
+        "num_deleted": 0,
+        "num_subjects": 1
+      }
+    ],
+    [
+      "sz.a-12345",
+      {
+        "seq": 1,
+        "stream": "SIZE"
+      }
+    ],
+    [
+      "sz.b-123456",
+      {
+        "error": {
+          "code": 400,
+          "description": "message size exceeds maximum allowed",
+          "err_code": 10054
+        },
+        "seq": 0,
+        "stream": "SIZE"
+      }
+    ],
+    [
+      "sz.c-",
+      {
+        "seq": 2,
+        "stream": "SIZE"
+      }
+    ],
+    [
+      "size-state",
+      {
+        "bytes_nonzero": true,
+        "first_seq": 1,
+        "first_ts_present": true,
+        "last_seq": 2,
+        "last_ts_present": true,
+        "messages": 2,
+        "num_deleted": 0,
+        "num_subjects": 2
+      }
+    ],
+    [
+      "dd.a-one",
+      {
+        "seq": 1,
+        "stream": "DEDUP"
+      }
+    ],
+    [
+      "dd.a-two",
+      {
+        "duplicate": true,
+        "seq": 1,
+        "stream": "DEDUP"
+      }
+    ],
+    [
+      "dd.a-three",
+      {
+        "seq": 2,
+        "stream": "DEDUP"
+      }
+    ],
+    [
+      "dd.a-four",
+      {
+        "duplicate": true,
+        "seq": 1,
+        "stream": "DEDUP"
+      }
+    ],
+    [
+      "dedup-state",
+      {
+        "bytes_nonzero": true,
+        "first_seq": 1,
+        "first_ts_present": true,
+        "last_seq": 2,
+        "last_ts_present": true,
+        "messages": 2,
+        "num_deleted": 0,
+        "num_subjects": 1
+      }
+    ],
+    [
+      "dedup-get-seq1",
+      {
+        "data": "b25l",
+        "seq": 1,
+        "subject": "dd.a"
+      }
+    ]
+  ],
+  "passed": true,
+  "reference": "/tmp/nats-rs-clean.vw62exeK/reference/nats-server-v2.15.4-linux-amd64/nats-server",
+  "reference_transcript": [
+    [
+      "lim.a-1",
+      {
+        "seq": 1,
+        "stream": "LIMITS"
+      }
+    ],
+    [
+      "lim.a-2",
+      {
+        "seq": 2,
+        "stream": "LIMITS"
+      }
+    ],
+    [
+      "lim.a-3",
+      {
+        "seq": 3,
+        "stream": "LIMITS"
+      }
+    ],
+    [
+      "lim.a-4",
+      {
+        "seq": 4,
+        "stream": "LIMITS"
+      }
+    ],
+    [
+      "lim.a-5",
+      {
+        "seq": 5,
+        "stream": "LIMITS"
+      }
+    ],
+    [
+      "limits-state",
+      {
+        "bytes_nonzero": true,
+        "first_seq": 3,
+        "first_ts_present": true,
+        "last_seq": 5,
+        "last_ts_present": true,
+        "messages": 3,
+        "num_deleted": 0,
+        "num_subjects": 1
+      }
+    ],
+    [
+      "dn.a-1",
+      {
+        "seq": 1,
+        "stream": "DISCARDNEW"
+      }
+    ],
+    [
+      "dn.a-2",
+      {
+        "seq": 2,
+        "stream": "DISCARDNEW"
+      }
+    ],
+    [
+      "dn.a-3",
+      {
+        "seq": 3,
+        "stream": "DISCARDNEW"
+      }
+    ],
+    [
+      "dn.a-4",
+      {
+        "error": {
+          "code": 503,
+          "description": "maximum messages exceeded",
+          "err_code": 10077
+        },
+        "seq": 0,
+        "stream": "DISCARDNEW"
+      }
+    ],
+    [
+      "dn.a-5",
+      {
+        "error": {
+          "code": 503,
+          "description": "maximum messages exceeded",
+          "err_code": 10077
+        },
+        "seq": 0,
+        "stream": "DISCARDNEW"
+      }
+    ],
+    [
+      "discardnew-state",
+      {
+        "bytes_nonzero": true,
+        "first_seq": 1,
+        "first_ts_present": true,
+        "last_seq": 3,
+        "last_ts_present": true,
+        "messages": 3,
+        "num_deleted": 0,
+        "num_subjects": 1
+      }
+    ],
+    [
+      "sz.a-12345",
+      {
+        "seq": 1,
+        "stream": "SIZE"
+      }
+    ],
+    [
+      "sz.b-123456",
+      {
+        "error": {
+          "code": 400,
+          "description": "message size exceeds maximum allowed",
+          "err_code": 10054
+        },
+        "seq": 0,
+        "stream": "SIZE"
+      }
+    ],
+    [
+      "sz.c-",
+      {
+        "seq": 2,
+        "stream": "SIZE"
+      }
+    ],
+    [
+      "size-state",
+      {
+        "bytes_nonzero": true,
+        "first_seq": 1,
+        "first_ts_present": true,
+        "last_seq": 2,
+        "last_ts_present": true,
+        "messages": 2,
+        "num_deleted": 0,
+        "num_subjects": 2
+      }
+    ],
+    [
+      "dd.a-one",
+      {
+        "seq": 1,
+        "stream": "DEDUP"
+      }
+    ],
+    [
+      "dd.a-two",
+      {
+        "duplicate": true,
+        "seq": 1,
+        "stream": "DEDUP"
+      }
+    ],
+    [
+      "dd.a-three",
+      {
+        "seq": 2,
+        "stream": "DEDUP"
+      }
+    ],
+    [
+      "dd.a-four",
+      {
+        "duplicate": true,
+        "seq": 1,
+        "stream": "DEDUP"
+      }
+    ],
+    [
+      "dedup-state",
+      {
+        "bytes_nonzero": true,
+        "first_seq": 1,
+        "first_ts_present": true,
+        "last_seq": 2,
+        "last_ts_present": true,
+        "messages": 2,
+        "num_deleted": 0,
+        "num_subjects": 1
+      }
+    ],
+    [
+      "dedup-get-seq1",
+      {
+        "data": "b25l",
+        "seq": 1,
+        "subject": "dd.a"
+      }
+    ]
+  ],
+  "scenarios": [
+    {
+      "candidate_events": 22,
+      "equal": true,
+      "reference_events": 22,
+      "scenario": "S21-jetstream-limits-dedup"
+    }
+  ],
+  "target_nats_server": "v2.15.4"
+}

@@ -1,0 +1,2 @@
+{"ack_floor": {"consumer_seq": 3, "stream_seq": 3}, "config_flow_control_omitted": true, "config_max_waiting_omitted": true, "delete_consumer": true, "delivered": {"consumer_seq": 3, "stream_seq": 3}, "delivered_existing_payloads": ["one", "two"], "delivered_existing_subjects": ["orders.a", "orders.b"], "delivered_new_subject": "orders.c:three", "nats_py_version": "2.17.0", "num_ack_pending": 0, "num_pending": 0, "push_subscription": "pusher"}
+nats-py JetStream push interop result: PASS (/tmp/nats-rs-clean.vw62exeK/reference/nats-server-v2.15.4-linux-amd64/nats-server)
