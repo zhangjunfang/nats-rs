@@ -1,0 +1,2 @@
+{"bucket": "CFG", "initial_marker": "None", "live_updates": [["a", "v1", 1, null, 0], ["a", "v2", 2, null, 0], ["a", "", 3, "DEL", 0], ["b", "bee", 4, null, 0], ["a", "v3", 5, null, 0], ["a", "v4", 6, null, 0]], "nats_py_version": "2.17.0", "post_idle_delay_seconds": 6.0, "watch_a_after_delete": ["a", "", 7, "DEL", 0], "watch_a_initial": ["a", "v4", 6, null, 0]}
+nats-py JetStream KV live watch interop result: PASS (/tmp/nats-rs-clean.IPTvEoGK/reference/nats-server-v2.15.4-linux-amd64/nats-server)

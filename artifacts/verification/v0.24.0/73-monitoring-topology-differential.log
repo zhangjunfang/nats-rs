@@ -1,0 +1,3 @@
+[PASS] S31-monitoring-topology: 7 normalized events
+report: /mnt/f/DSH-code/nats-rs/artifacts/verification/v0.24.0/monitoring-topology-report.json
+topology monitoring differential result: PASS
