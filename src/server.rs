@@ -309,6 +309,7 @@ struct JsMessage {
     data: Vec<u8>,
     headers: Option<Vec<u8>>,
     time: String,
+    published_at: tokio::time::Instant,
 }
 
 #[derive(Clone)]
@@ -1644,6 +1645,37 @@ fn js_now() -> String {
     format_rfc3339(SystemTime::now())
 }
 
+fn js_expire_stream(stream: &mut JsStream) {
+    let max_age = stream
+        .config
+        .get("max_age")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    if max_age == 0 {
+        return;
+    }
+    let max_age = Duration::from_nanos(max_age);
+    let expired: Vec<u64> = stream
+        .messages
+        .values()
+        .filter(|message| message.published_at.elapsed() >= max_age)
+        .map(|message| message.seq)
+        .collect();
+    if expired.is_empty() {
+        return;
+    }
+    for seq in expired {
+        stream.messages.remove(&seq);
+    }
+    if stream.messages.is_empty() {
+        stream.first_seq = stream.last_seq.saturating_add(1);
+        stream.first_ts = None;
+    } else if let Some((first_seq, first_message)) = stream.messages.iter().next() {
+        stream.first_seq = *first_seq;
+        stream.first_ts = Some(first_message.time.clone());
+    }
+}
+
 fn js_required_api_level(config: &serde_json::Map<String, Value>) -> &'static str {
     if config
         .get("allow_msg_ttl")
@@ -1752,6 +1784,12 @@ fn js_parse_create(name: &str, payload: &[u8]) -> Result<(Value, Vec<String>), V
     }
     config.insert("name".into(), Value::String(name.to_owned()));
     config.insert("storage".into(), Value::String("memory".into()));
+    let max_age_for_duplicate = config.get("max_age").and_then(Value::as_u64).unwrap_or(0);
+    let default_duplicate_window = if max_age_for_duplicate > 0 {
+        max_age_for_duplicate.min(120_000_000_000)
+    } else {
+        120_000_000_000
+    };
     let defaults = [
         ("retention", serde_json::json!("limits")),
         ("max_consumers", serde_json::json!(-1)),
@@ -1762,7 +1800,10 @@ fn js_parse_create(name: &str, payload: &[u8]) -> Result<(Value, Vec<String>), V
         ("max_msg_size", serde_json::json!(-1)),
         ("discard", serde_json::json!("old")),
         ("num_replicas", serde_json::json!(1)),
-        ("duplicate_window", serde_json::json!(120_000_000_000u64)),
+        (
+            "duplicate_window",
+            serde_json::json!(default_duplicate_window),
+        ),
         ("compression", serde_json::json!("none")),
         ("allow_direct", serde_json::json!(false)),
         ("mirror_direct", serde_json::json!(false)),
@@ -1780,9 +1821,15 @@ fn js_parse_create(name: &str, payload: &[u8]) -> Result<(Value, Vec<String>), V
         .get("duplicate_window")
         .is_none_or(|value| value.is_null() || value.as_u64() == Some(0))
     {
+        let max_age = config.get("max_age").and_then(Value::as_u64).unwrap_or(0);
+        let duplicate_window = if max_age > 0 {
+            max_age.min(120_000_000_000)
+        } else {
+            120_000_000_000
+        };
         config.insert(
             "duplicate_window".into(),
-            serde_json::json!(120_000_000_000u64),
+            serde_json::json!(duplicate_window),
         );
     }
     let required_level = js_required_api_level(&config);
@@ -2062,6 +2109,7 @@ fn js_consumer_next(
         .unwrap_or(false);
     let now = tokio::time::Instant::now();
     let stream = state.js_streams.get_mut(stream_name)?;
+    js_expire_stream(stream);
     let consumer_snapshot = stream.consumers.get(consumer_name)?.clone();
     let ack_wait = Duration::from_nanos(
         consumer_snapshot
@@ -2169,6 +2217,7 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
     let Some(stream) = state.js_streams.get_mut(stream_name) else {
         return;
     };
+    js_expire_stream(stream);
     let Some(snapshot) = stream.consumers.get(consumer_name).cloned() else {
         return;
     };
@@ -2361,6 +2410,9 @@ fn handle_js_api(
     reply: Option<&str>,
 ) -> Option<Vec<u8>> {
     let rest = subject.strip_prefix("$JS.API.")?;
+    for stream in state.js_streams.values_mut() {
+        js_expire_stream(stream);
+    }
     if let Some(direct) = rest.strip_prefix("DIRECT.GET.") {
         let reply = reply.filter(|value| !value.is_empty())?;
         let (stream_name, subject_suffix) = match direct.split_once('.') {
@@ -3023,6 +3075,24 @@ fn handle_js_api(
 }
 
 impl State {
+    fn js_expire_for_subject(&mut self, subject: &str) {
+        let name = self
+            .js_streams
+            .iter()
+            .find(|(_, stream)| {
+                stream
+                    .subjects
+                    .iter()
+                    .any(|pattern| subject_matches_filter(subject, pattern))
+            })
+            .map(|(name, _)| name.clone());
+        if let Some(name) = name {
+            if let Some(stream) = self.js_streams.get_mut(&name) {
+                js_expire_stream(stream);
+            }
+        }
+    }
+
     fn js_last_subject_sequence(&self, subject: &str) -> Option<(String, u64)> {
         let name = self
             .js_streams
@@ -3108,6 +3178,7 @@ impl State {
             data: payload.to_vec(),
             headers: headers.map(ToOwned::to_owned),
             time: time.clone(),
+            published_at: tokio::time::Instant::now(),
         };
         stream.messages.insert(seq, message);
         let max_msgs = stream
@@ -3175,6 +3246,7 @@ fn publish_client_message(
         return;
     }
     if shared.config.jetstream {
+        state.js_expire_for_subject(subject);
         if let Some(expected) = js_header_value(headers, "Nats-Expected-Last-Subject-Sequence")
             .and_then(|value| value.parse::<u64>().ok())
         {

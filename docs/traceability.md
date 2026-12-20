@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.16.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.17.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -37,6 +37,8 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 比较 CONSUMER.LIST/NAMES 的排序、offset clamp、条目投影、缺失 Stream 错误共 8 个归一化事件。
 [tests/differential/jetstream_kv_watch.py](../tests/differential/jetstream_kv_watch.py) 对 S23
 比较 KV keys/history/watch/watchall 的条目列表（key/value/revision/operation/delta）共 6 个归一化事件。
+[tests/differential/jetstream_ttl.py](../tests/differential/jetstream_ttl.py) 对 S24 比较 max_age
+流创建配置、发布、立即/过期/再发布/再次过期 state、过期 GET 错误共 11 个归一化事件。
 
 ## 总表
 
@@ -65,6 +67,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 | S21 JetStream 限额与去重 | `server/stream.go` max_msgs/max_msg_size/discard/duplicate_window/Nats-Msg-Id；`jetstream_api.go` 发布预检/PubAck | `src/server.rs` `js_store_message` 全局 max_msgs 移除最旧、dedup 记录；`publish_client_message` 预检 10054/10077/duplicate；`js_parse_create` duplicate_window 规范 120s | `tests/jetstream.rs` 12 个测试；`jetstream_limits.py` 22 个事件；`nats_py_jetstream_limits.py`（js.publish 限额/去重） | S21：lim/dn/sz/dd 发布 17 个、4 个 state、dedup-get-seq1 共 22 个归一化事件一致 | 已对齐（max_msgs、max_msg_size、discard new、Nats-Msg-Id；无 max_bytes/max_age） |
 | S22 JetStream Consumer 管理 | `server/jetstream_api.go` CONSUMER.LIST/NAMES；`server/consumer.go` deliver_policy=new 初始状态；nats-py consumers_info | `src/server.rs` LIST/NAMES 分支、排序/offset clamp、`js_consumer_list_item` metadata 投影、缺失 Stream 错误骨架、deliver_policy new 初始化 | `tests/jetstream.rs` 13 个测试；`jetstream_consumer_admin.py` 8 个事件；`nats_py_jetstream_consumer_admin.py`（consumers_info/raw NAMES） | S22：consumer-list×3、consumer-names×3、两缺失错误共 8 个归一化事件一致 | 已对齐（offset 子集；deliver_policy all/new；无 last_per_subject/pause 等） |
 | S23 JetStream KV keys/history/watch | `server/consumer.go` ordered/ephemeral、last_per_subject、ack_policy=none、headers_only、ACK metadata；nats-py KeyValue keys/history/watch | `src/server.rs` ephemeral consumer 创建、`js_push_deliver` last_per_subject/ack_none/headers_only/pending token 剩余数；KV history=3 存储 | `tests/jetstream.rs` 14 个测试；`jetstream_kv_watch.py` 6 个事件；`nats_py_jetstream_kv_watch.py`（keys/history/watch/watchall） | S23：kv-keys、kv-history-a/b、kv-watch-a/b、kv-watchall 共 6 个归一化条目列表一致 | 已对齐（KV 初始快照子集；无 heartbeat/flow-control 帧/reset/GC） |
+| S24 JetStream Stream max_age | `server/stream.go` TTL 过期/序列边界；`jetstream_api.go` duplicate_window 默认/GET 错误；nats-py max_age | `src/server.rs` `JsMessage.published_at`、`js_expire_stream` 惰性清理（API 入口/发布/consumer）、duplicate_window=min(120s,max_age)、空流 first_seq=last+1/last_ts 保留 | `tests/jetstream.rs` 15 个测试；`jetstream_ttl.py` 11 个事件；`nats_py_jetstream_ttl.py`（add_stream max_age=0.6/state/get） | S24：ttl-create-config、pub1..4、immediate/expired/after-publish/second-expire state、过期 GET×2 共 11 个归一化事件一致 | 已对齐（惰性 TTL；无后台 timer/consumer pending 清理/per-message TTL） |
 
 ## 逐场景证据索引
 
@@ -336,16 +339,30 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - 明确差异：仅 KV 初始快照所需 ordered 子集；无 flow-control 帧/heartbeat/ordered 重置/重连恢复/
   inactive GC；ephemeral 名称规则为 `ephemeral_N`（参考随机）；无 direct KV/file/Raft/集群。
 
+### S24
+
+- 上游：`server/stream.go` max_age TTL 过期/消息移除、空流 first_seq=last_seq+1、last_ts 保留；
+  `server/jetstream_api.go` stream create 默认 duplicate_window=min(120s,max_age) 与 MSG.GET 错误；
+  nats-py `StreamConfig.max_age` 秒↔纳秒、`get_msg` NotFoundError。
+- Rust：`JsMessage.published_at: Instant`；`js_expire_stream` 在 `handle_js_api` 顶部、
+  `publish_client_message` 发布前、`js_consumer_next`、`js_push_deliver` 调用；
+  `js_parse_create` 的 duplicate_window 默认按 max_age 计算；state/GET 复用既有边界逻辑。
+- 图与说明：[S24-jetstream-max-age-ttl.md](scenarios/S24-jetstream-max-age-ttl.md)。
+- 验证：`tests/jetstream.rs` 15 个测试；`jetstream_ttl.py`（S24，11 个归一化事件）；
+  `nats_py_jetstream_ttl.py` 在参考与候选均通过。
+- 明确差异：惰性过期，无后台 timer/主动清理；不清理 consumer pending/ack 状态；
+  不执行 per-message TTL/max_bytes/discard_new_per_subject/max_consumers/file/Raft。
+
 ## 非场景性的版本追踪
 
 | 要求 | 实现/证据 |
 |---|---|
-| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.16.0`；`VERSION` 文件同步为 `0.16.0` |
+| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.17.0`；`VERSION` 文件同步为 `0.17.0` |
 | 上游目标版本 | `TARGET_NATS_VERSION="2.15.4"`，`INFO.version="2.15.4"` |
-| Git 标签 | `v0.16.0`（v0.1.0 至 v0.15.0 历史标签保留） |
+| Git 标签 | `v0.17.0`（v0.1.0 至 v0.16.0 历史标签保留） |
 | 变更记录 | [CHANGELOG.md](../CHANGELOG.md) |
 | 文档同步检查 | `scripts/check-version.sh` 校验 Cargo/VERSION/CHANGELOG/文档存在同一版本 |
-| 干净环境证据 | [verification.md](verification.md)；`artifacts/verification/v0.16.0/`；旧版本证据保留于各自版本目录 |
+| 干净环境证据 | [verification.md](verification.md)；`artifacts/verification/v0.17.0/`；旧版本证据保留于各自版本目录 |
 
 ## 尚未进入追踪矩阵的功能（因此不能宣称总体 1:1）
 
@@ -353,5 +370,5 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/account、bcrypt 与权限模板、
 配置文件和热重载、监控 HTTP、账户导入导出与主题映射/转换、服务延迟指标、消息追踪、
 慢消费者、账户级连接/订阅限制、`max_pending`、通知主题、系统账户、信号控制等。
-它们在 v0.16.0 尚未实现或只未覆盖；
+它们在 v0.17.0 尚未实现或只未覆盖；
 详见[验证与覆盖边界](verification.md#未实现范围)。

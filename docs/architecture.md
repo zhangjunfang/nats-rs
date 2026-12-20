@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.16.0）
+# 架构与并发模型（v0.17.0）
 
 ## 模块
 
@@ -86,7 +86,7 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.16.0 的事务边界
+## v0.17.0 的事务边界
 
 - **原子快照**：SUB/UNSUB 改 trie 和 SID 索引在同一把锁内完成；发布匹配和选中投递也在同一把锁内完成。
 - **非持久化**：没有磁盘、JetStream、配置重载或监控状态；进程退出后一切订阅状态消失。
@@ -150,13 +150,13 @@ Arc<ServerShared>
   `Nats-Expected-Last-Subject-Sequence` 并在不匹配时回 PubAck error 10071
   `wrong last sequence: actual`；KV DEL/PURGE 作为带 headers 的消息存储，
   `MSG.GET last_by_subj` 返回 data+base64 hdrs；metadata required API level 由
-  allow_msg_ttl 推导。点级操作；不执行 TTL/大小限额、无 direct KV/file/Raft；
+  allow_msg_ttl 推导。点级操作；不执行 KV 消息级 TTL/大小限额、无 direct KV/file/Raft；
   keys/history/watch 初始快照见下条。
 - **限额与去重**：发布预检 `max_msg_size`（400/10054）与 `discard=new` 满 max_msgs
   （503/10077）；成功存储后按 `max_msgs` 全局移除最旧（discard old）；`Nats-Msg-Id`
   存 `JsStream.dedup`，duplicate_window（默认/0 规范 120s）内重复返回原 seq+duplicate:true；
   `duplicate_window` 0/null/缺省在 create 规范为 120_000_000_000。仍不执行 max_bytes、
-  max_age、discard_new_per_subject、max_consumers、file/Raft。
+  max_bytes、discard_new_per_subject、max_consumers、file/Raft；max_age 见下条。
 - **Consumer 管理**：`CONSUMER.LIST`/`CONSUMER.NAMES` 按名称排序，offset 超过总数钳制到
   total，limit 256/1024；LIST 条目由 `js_consumer_json` 去 type 并仅保留 config.metadata
   req.level；缺失 Stream 回 404/10059 + 空骨架；`deliver_policy=new` 初始化
@@ -170,3 +170,8 @@ Arc<ServerShared>
   headers_only（空 payload 保留原 headers）；ACK reply 最后 token 为当前批次剩余交付数
   （total-index-1），使 nats-py metadata.delta 与历史/扫描终止正确。
   无 heartbeat/flow-control 帧、无 ordered 重置/重连恢复、无 inactive GC；仅 KV 初始快照子集。
+- **Stream max_age TTL**：`JsMessage.published_at: Instant`；`js_expire_stream` 在 JetStream API
+  入口、发布前、consumer next/push 前惰性清理 elapsed>=max_age 的消息；空流 first_seq=last_seq+1、
+  first_ts 归零、保留 last_seq/last_ts、无 num_subjects/num_deleted；过期 GET 404/10037；
+  新发布 seq 续接 last_seq+1。create 默认 duplicate_window=min(120s,max_age)。无后台 timer、
+  KV 消息级 TTL/file/Raft、max_bytes。

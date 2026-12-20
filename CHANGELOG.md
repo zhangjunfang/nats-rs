@@ -2,6 +2,46 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.17.0] - 2026-12-21
+
+### 新增
+
+- S24 JetStream Stream `max_age` TTL 过期（单账户内存）：
+  - `JsMessage.published_at` 记录存储时间；`js_expire_stream` 在 JetStream API 入口、
+    发布前、consumer next/push 交付前惰性清理 `elapsed>=max_age` 的消息；
+  - 空流边界：`messages=0`、`bytes=0`、`first_seq=last_seq+1`、`first_ts` 归零、
+    `last_seq`/`last_ts` 保留历史值、`num_subjects`/`num_deleted` 不输出；
+  - 过期消息 `MSG.GET` 返回 404/10037 "no message found"；
+  - 过期后新发布 seq 继续 last_seq+1（3 条过期后发布得到 seq4），再次到期 first_seq=last+1=5；
+  - Stream 创建默认 `duplicate_window` 按 `min(120s,max_age)`（max_age>0），
+    max_age=0.6s 时 config 返回 max_age=600000000ns、duplicate_window=600000000ns
+    （nats.py 解析为 0.6 秒）；
+  - nats-py 2.17 `add_stream(max_age=0.6)`、`stream_info`、`publish`、`get_msg` 互操作通过。
+- 新增 S24 五图文档；`tests/jetstream.rs` 扩展至 15 个测试；
+  新增 `tests/differential/jetstream_ttl.py`（11 个归一化事件）与
+  `tests/interop/nats_py_jetstream_ttl.py`。
+
+### 验证
+
+- Rust 测试：29 单元 + 15 core + 8 governance + 5 authorization + 3 TLS + 2 monitoring + 15 JetStream
+  = **77 通过，0 失败**。
+- 既有差分保持：core 164+13；governance 92；authorization 129；TLS 30；monitoring 11；
+  JetStream Stream 14；Consumer 9；Redelivery 11；Push 7；Admin 9；Cleanup 14；Direct 7；KV 16；
+  Limits 22；Consumer Admin 8；KV Watch 6。
+- 新增 TTL 差分：**11 个归一化事件一致**（ttl-create-config、pub1..4、
+  immediate/expired/after-publish/second-expire state、过期 GET×2）。
+- nats-py 十六套互操作（新增 max_age TTL）在参考与候选均通过。
+- 干净环境证据：`artifacts/verification/v0.17.0/`。
+
+### 尚未实现 / 仅子集
+
+- TTL 为惰性过期，无后台 timer/主动清理；未访问流可能暂未清理；不清理 consumer 的
+  pending/ack_floor/redelivery 状态；不执行 per-message TTL（allow_msg_ttl 仅保留配置）；
+- 不执行 max_bytes、discard_new_per_subject、max_consumers；无 file/Raft/集群；
+- 仍缺 KV direct KV/object store/TTL、ordered consumer 完整 flow control/heartbeat/重置、
+  CONSUMER.PAUSE/RESUME/GET/RESET、routes/gateway/leafnode、MQTT、WebSocket、
+  nkey/JWT/operator、多账户、完整配置/热重载、`/subsz` 等。
+
 ## [0.16.0] - 2026-12-21
 
 ### 新增
@@ -644,3 +684,4 @@
 [0.14.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.14.0
 [0.15.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.15.0
 [0.16.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.16.0
+[0.17.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.17.0

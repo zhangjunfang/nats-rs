@@ -1683,3 +1683,70 @@ async fn kv_ordered_consumers_support_keys_watch_and_history() {
     assert_eq!(client.read_frame().await, Frame::Pong);
     server.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stream_max_age_expires_messages_and_preserves_seq_boundaries() {
+    let server = TestServer::with_config(local_js_config(true)).await;
+    let (mut client, _info) = Client::connect_and_read_info(server.addr()).await;
+    client
+        .send_text(
+            "CONNECT {\"verbose\":false,\"pedantic\":false,\"headers\":true,\"protocol\":0}\r\n\
+             SUB _INBOX.js 1\r\nPING\r\n",
+        )
+        .await;
+    assert_eq!(client.read_frame().await, Frame::Pong);
+    let create = json!({
+        "name": "TTL",
+        "subjects": ["ttl.*"],
+        "storage": "memory",
+        "max_age": 100_000_000u64,
+    })
+    .to_string();
+    let created = js_request(&mut client, "$JS.API.STREAM.CREATE.TTL", create.as_bytes()).await;
+    assert_eq!(created["config"]["max_age"], 100_000_000u64);
+    assert_eq!(created["config"]["duplicate_window"], 100_000_000u64);
+    for index in 1..=3 {
+        let ack = js_request(&mut client, "ttl.a", index.to_string().as_bytes()).await;
+        assert_eq!(ack["seq"], index);
+    }
+    let info = js_request(&mut client, "$JS.API.STREAM.INFO.TTL", b"{}").await;
+    assert_eq!(info["state"]["messages"], 3);
+    assert_eq!(info["state"]["first_seq"], 1);
+    assert_eq!(info["state"]["last_seq"], 3);
+    assert_eq!(info["state"]["num_subjects"], 1);
+    assert_ne!(info["state"]["first_ts"], "0001-01-01T00:00:00Z");
+
+    tokio::time::sleep(Duration::from_millis(250)).await;
+    let info = js_request(&mut client, "$JS.API.STREAM.INFO.TTL", b"{}").await;
+    assert_eq!(info["state"]["messages"], 0);
+    assert_eq!(info["state"]["first_seq"], 4);
+    assert_eq!(info["state"]["last_seq"], 3);
+    assert_eq!(info["state"]["first_ts"], "0001-01-01T00:00:00Z");
+    assert_ne!(info["state"]["last_ts"], "0001-01-01T00:00:00Z");
+    assert!(info["state"].get("num_subjects").is_none());
+    assert!(info["state"].get("num_deleted").is_none());
+    for seq in [1, 3] {
+        let missing = js_request(
+            &mut client,
+            "$JS.API.STREAM.MSG.GET.TTL",
+            format!("{{\"seq\":{seq}}}").as_bytes(),
+        )
+        .await;
+        assert_eq!(missing["error"]["code"], 404);
+        assert_eq!(missing["error"]["err_code"], 10037);
+        assert_eq!(missing["error"]["description"], "no message found");
+    }
+    let ack = js_request(&mut client, "ttl.a", b"4").await;
+    assert_eq!(ack["seq"], 4);
+    let info = js_request(&mut client, "$JS.API.STREAM.INFO.TTL", b"{}").await;
+    assert_eq!(info["state"]["messages"], 1);
+    assert_eq!(info["state"]["first_seq"], 4);
+    assert_eq!(info["state"]["last_seq"], 4);
+    assert_eq!(info["state"]["num_subjects"], 1);
+    tokio::time::sleep(Duration::from_millis(250)).await;
+    let info = js_request(&mut client, "$JS.API.STREAM.INFO.TTL", b"{}").await;
+    assert_eq!(info["state"]["messages"], 0);
+    assert_eq!(info["state"]["first_seq"], 5);
+    assert_eq!(info["state"]["last_seq"], 4);
+    server.shutdown().await;
+}
