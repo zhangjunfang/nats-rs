@@ -322,7 +322,24 @@ struct JsStream {
     last_seq: u64,
     first_ts: Option<String>,
     last_ts: Option<String>,
+    consumers: HashMap<String, JsConsumer>,
 }
+
+#[derive(Clone)]
+struct JsConsumer {
+    name: String,
+    config: Value,
+    created: String,
+    filter_subject: Option<String>,
+    next_seq: u64,
+    delivered_stream_seq: u64,
+    delivered_consumer_seq: u64,
+    ack_floor_stream_seq: u64,
+    ack_floor_consumer_seq: u64,
+    pending: BTreeMap<u64, u64>,
+}
+
+type JsDelivery = (String, Option<Vec<u8>>, String, Vec<u8>);
 
 struct ClientShared {
     id: u64,
@@ -1444,17 +1461,53 @@ impl State {
     }
 
     fn publish_internal(&mut self, subject: &str, headers: Option<&[u8]>, payload: &[u8]) -> bool {
+        self.publish_internal_reply(subject, None, headers, payload)
+    }
+
+    fn publish_internal_reply(
+        &mut self,
+        subject: &str,
+        reply: Option<&str>,
+        headers: Option<&[u8]>,
+        payload: &[u8],
+    ) -> bool {
         let result = self.sublist.match_subject(subject);
         let mut delivered = false;
         for sub_id in result.psubs {
-            if self.deliver(sub_id, subject, None, headers, payload) {
+            if self.deliver(sub_id, subject, reply, headers, payload) {
                 delivered = true;
             }
         }
         for group in result.qsubs {
             if let Some(sub_id) = group.first().copied() {
-                if self.deliver(sub_id, subject, None, headers, payload) {
+                if self.deliver(sub_id, subject, reply, headers, payload) {
                     delivered = true;
+                }
+            }
+        }
+        delivered
+    }
+
+    fn deliver_js_message(
+        &mut self,
+        inbox: &str,
+        subject: &str,
+        reply: &str,
+        headers: Option<&[u8]>,
+        payload: &[u8],
+    ) -> bool {
+        let result = self.sublist.match_subject(inbox);
+        let mut delivered = false;
+        for sub_id in result.psubs {
+            if self.deliver(sub_id, subject, Some(reply), headers, payload) {
+                delivered = true;
+            }
+        }
+        for group in result.qsubs {
+            if let Some(sub_id) = group.first().copied() {
+                if self.deliver(sub_id, subject, Some(reply), headers, payload) {
+                    delivered = true;
+                    break;
                 }
             }
         }
@@ -1606,7 +1659,7 @@ fn js_state(stream: &JsStream) -> Value {
         "first_ts": stream.first_ts.clone().unwrap_or_else(|| "0001-01-01T00:00:00Z".to_owned()),
         "last_seq": stream.last_seq,
         "last_ts": stream.last_ts.clone().unwrap_or_else(|| "0001-01-01T00:00:00Z".to_owned()),
-        "consumer_count": 0,
+        "consumer_count": stream.consumers.len(),
     });
     let mut subjects = std::collections::HashSet::new();
     for message in stream.messages.values() {
@@ -1742,11 +1795,253 @@ fn js_get_message<'a>(stream: &'a JsStream, payload: &[u8]) -> Option<&'a JsMess
     None
 }
 
+fn js_parse_consumer_config(
+    subject_name: &str,
+    subject_filter: Option<&str>,
+    payload: &[u8],
+) -> Result<(Value, String), Vec<u8>> {
+    let kind = "consumer_create_response";
+    let request: Value = serde_json::from_slice(payload)
+        .map_err(|_| js_error(kind, 400, 10003, "invalid JSON for consumer configuration"))?;
+    let config_value = request
+        .get("config")
+        .cloned()
+        .unwrap_or_else(|| serde_json::json!({}));
+    let Value::Object(mut config) = config_value else {
+        return Err(js_error(
+            kind,
+            400,
+            10003,
+            "consumer config must be an object",
+        ));
+    };
+    if config
+        .get("filter_subjects")
+        .and_then(Value::as_array)
+        .is_some_and(|values| !values.is_empty())
+    {
+        return Err(js_error(
+            kind,
+            400,
+            10003,
+            "filter_subjects arrays are not implemented in v0.7",
+        ));
+    }
+    if let Some(filter) = config
+        .get("filter_subject")
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+        .or_else(|| subject_filter.map(str::to_owned))
+    {
+        config.insert("filter_subject".into(), Value::String(filter));
+    }
+    let consumer_name = config
+        .get("name")
+        .and_then(Value::as_str)
+        .or_else(|| config.get("durable_name").and_then(Value::as_str))
+        .unwrap_or(subject_name)
+        .to_owned();
+    config.insert("name".into(), Value::String(consumer_name.clone()));
+    let defaults = [
+        ("deliver_policy", serde_json::json!("all")),
+        ("ack_policy", serde_json::json!("explicit")),
+        ("replay_policy", serde_json::json!("instant")),
+        ("max_deliver", serde_json::json!(-1)),
+        ("max_waiting", serde_json::json!(512)),
+        ("max_ack_pending", serde_json::json!(1000)),
+        ("num_replicas", serde_json::json!(0)),
+    ];
+    for (key, value) in defaults {
+        config.entry(key.to_owned()).or_insert(value);
+    }
+    let ack_wait_zero = config
+        .get("ack_wait")
+        .and_then(Value::as_u64)
+        .is_none_or(|value| value == 0);
+    if ack_wait_zero {
+        config.insert("ack_wait".into(), serde_json::json!(30_000_000_000u64));
+    }
+    for key in [
+        "idle_heartbeat",
+        "inactive_threshold",
+        "flow_control",
+        "sample_freq",
+        "rate_limit_bps",
+    ] {
+        if config
+            .get(key)
+            .is_some_and(|value| value.is_null() || value.as_u64() == Some(0))
+        {
+            config.remove(key);
+        }
+    }
+    let metadata = config
+        .entry("metadata".to_owned())
+        .or_insert_with(|| serde_json::json!({}));
+    if !metadata.is_object() {
+        *metadata = serde_json::json!({});
+    }
+    if let Some(metadata) = metadata.as_object_mut() {
+        metadata.insert("_nats.level".into(), Value::String("5".into()));
+        metadata.insert("_nats.req.level".into(), Value::String("0".into()));
+        metadata.insert(
+            "_nats.ver".into(),
+            Value::String(TARGET_NATS_VERSION.to_owned()),
+        );
+    }
+    Ok((Value::Object(config), consumer_name))
+}
+
+fn js_consumer_json(
+    stream: &JsStream,
+    stream_name: &str,
+    consumer: &JsConsumer,
+    kind: &str,
+) -> Value {
+    let filter = consumer.filter_subject.as_deref();
+    let num_pending = stream
+        .messages
+        .values()
+        .filter(|message| {
+            message.seq >= consumer.next_seq
+                && filter.is_none_or(|pattern| subject_matches_filter(&message.subject, pattern))
+        })
+        .count();
+    serde_json::json!({
+        "type": format!("io.nats.jetstream.api.v1.{kind}"),
+        "stream_name": stream_name,
+        "name": consumer.name,
+        "created": consumer.created,
+        "config": consumer.config,
+        "delivered": {
+            "consumer_seq": consumer.delivered_consumer_seq,
+            "stream_seq": consumer.delivered_stream_seq,
+        },
+        "ack_floor": {
+            "consumer_seq": consumer.ack_floor_consumer_seq,
+            "stream_seq": consumer.ack_floor_stream_seq,
+        },
+        "num_ack_pending": consumer.pending.len(),
+        "num_redelivered": 0,
+        "num_waiting": 0,
+        "num_pending": num_pending,
+        "ts": js_now(),
+    })
+}
+
+fn js_consumer_next(
+    state: &mut State,
+    stream_name: &str,
+    consumer_name: &str,
+    reply: Option<&str>,
+    payload: &[u8],
+) -> Option<Vec<u8>> {
+    let reply = reply.filter(|value| !value.is_empty())?;
+    let request: Value = serde_json::from_slice(payload).unwrap_or_else(|_| serde_json::json!({}));
+    let batch = request
+        .get("batch")
+        .and_then(Value::as_u64)
+        .unwrap_or(1)
+        .clamp(1, 1000) as usize;
+    let no_wait = request
+        .get("no_wait")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let Some(stream) = state.js_streams.get(stream_name) else {
+        return Some(js_error(
+            "consumer_next_response",
+            404,
+            10059,
+            "stream not found",
+        ));
+    };
+    let Some(consumer) = stream.consumers.get(consumer_name).cloned() else {
+        return Some(js_error(
+            "consumer_next_response",
+            404,
+            10014,
+            "consumer not found",
+        ));
+    };
+    let filter = consumer.filter_subject.as_deref();
+    let messages: Vec<JsMessage> = stream
+        .messages
+        .values()
+        .filter(|message| message.seq >= consumer.next_seq)
+        .filter(|message| {
+            filter.is_none_or(|pattern| subject_matches_filter(&message.subject, pattern))
+        })
+        .take(batch)
+        .cloned()
+        .collect();
+    let stream = state.js_streams.get_mut(stream_name)?;
+    let consumer = stream.consumers.get_mut(consumer_name)?;
+    let mut deliveries: Vec<JsDelivery> = Vec::new();
+    for message in &messages {
+        consumer.next_seq = message.seq.saturating_add(1);
+        consumer.delivered_stream_seq = message.seq;
+        consumer.delivered_consumer_seq = consumer.delivered_consumer_seq.saturating_add(1);
+        let consumer_seq = consumer.delivered_consumer_seq;
+        consumer.pending.insert(message.seq, consumer_seq);
+        let timestamp = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .map(|duration| duration.as_nanos())
+            .unwrap_or(0);
+        let ack_subject = format!(
+            "$JS.ACK.{stream_name}.{consumer_name}.1.{}.{consumer_seq}.{timestamp}.{}",
+            message.seq,
+            consumer.pending.len()
+        );
+        deliveries.push((
+            message.subject.clone(),
+            message.headers.clone(),
+            ack_subject,
+            message.data.clone(),
+        ));
+    }
+    for (original_subject, headers, ack_subject, data) in deliveries {
+        state.deliver_js_message(
+            reply,
+            &original_subject,
+            &ack_subject,
+            headers.as_deref(),
+            &data,
+        );
+    }
+    if no_wait && messages.len() < batch {
+        state.publish_internal_reply(reply, None, Some(b"NATS/1.0 404 No Messages\r\n\r\n"), b"");
+    }
+    None
+}
+
+fn js_ack(state: &mut State, subject: &str) {
+    let tokens: Vec<&str> = subject.split('.').collect();
+    if tokens.len() < 9 || tokens[0] != "$JS" || tokens[1] != "ACK" {
+        return;
+    }
+    let stream_name = tokens[2];
+    let consumer_name = tokens[3];
+    let Ok(stream_seq) = tokens[5].parse::<u64>() else {
+        return;
+    };
+    let Some(stream) = state.js_streams.get_mut(stream_name) else {
+        return;
+    };
+    let Some(consumer) = stream.consumers.get_mut(consumer_name) else {
+        return;
+    };
+    if let Some(consumer_seq) = consumer.pending.remove(&stream_seq) {
+        consumer.ack_floor_stream_seq = consumer.ack_floor_stream_seq.max(stream_seq);
+        consumer.ack_floor_consumer_seq = consumer.ack_floor_consumer_seq.max(consumer_seq);
+    }
+}
+
 fn handle_js_api(
     shared: &ServerShared,
     state: &mut State,
     subject: &str,
     payload: &[u8],
+    reply: Option<&str>,
 ) -> Option<Vec<u8>> {
     let rest = subject.strip_prefix("$JS.API.")?;
     if rest == "INFO" {
@@ -1762,7 +2057,11 @@ fn handle_js_api(
             "reserved_memory": 0,
             "reserved_storage": 0,
             "streams": state.js_streams.len(),
-            "consumers": 0,
+            "consumers": state
+                .js_streams
+                .values()
+                .map(|stream| stream.consumers.len())
+                .sum::<usize>(),
             "limits": {
                 "max_memory": -1,
                 "max_storage": -1,
@@ -1801,6 +2100,7 @@ fn handle_js_api(
             last_seq: 0,
             first_ts: None,
             last_ts: None,
+            consumers: HashMap::new(),
         };
         let response = js_stream_info(shared, &stream, false);
         state.js_streams.insert(name.to_owned(), stream);
@@ -1909,6 +2209,143 @@ fn handle_js_api(
             .into_bytes(),
         );
     }
+    let consumer_create_rest = rest
+        .strip_prefix("CONSUMER.CREATE.")
+        .or_else(|| rest.strip_prefix("CONSUMER.DURABLE.CREATE."));
+    if let Some(consumer_rest) = consumer_create_rest {
+        let Some((stream_name, tail)) = consumer_rest.split_once('.') else {
+            return Some(js_error(
+                "consumer_create_response",
+                400,
+                10003,
+                "consumer create requires a stream name",
+            ));
+        };
+        let (subject_name, subject_filter) = match tail.split_once('.') {
+            Some((name, filter)) => (name, Some(filter)),
+            None => (tail, None),
+        };
+        let (config, consumer_name) =
+            match js_parse_consumer_config(subject_name, subject_filter, payload) {
+                Ok(result) => result,
+                Err(error) => return Some(error),
+            };
+        let Some(stream) = state.js_streams.get_mut(stream_name) else {
+            return Some(js_error(
+                "consumer_create_response",
+                404,
+                10059,
+                "stream not found",
+            ));
+        };
+        if let Some(existing) = stream.consumers.get(&consumer_name) {
+            return Some(
+                js_consumer_json(stream, stream_name, existing, "consumer_create_response")
+                    .to_string()
+                    .into_bytes(),
+            );
+        }
+        let filter_subject = config
+            .get("filter_subject")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        let next_seq = if stream.first_seq == 0 {
+            1
+        } else {
+            stream.first_seq
+        };
+        let consumer = JsConsumer {
+            name: consumer_name.clone(),
+            config,
+            created: js_now(),
+            filter_subject,
+            next_seq,
+            delivered_stream_seq: 0,
+            delivered_consumer_seq: 0,
+            ack_floor_stream_seq: 0,
+            ack_floor_consumer_seq: 0,
+            pending: BTreeMap::new(),
+        };
+        let response = js_consumer_json(stream, stream_name, &consumer, "consumer_create_response");
+        stream.consumers.insert(consumer_name, consumer);
+        return Some(response.to_string().into_bytes());
+    }
+    if let Some(consumer_rest) = rest.strip_prefix("CONSUMER.INFO.") {
+        let Some((stream_name, consumer_name)) = consumer_rest.split_once('.') else {
+            return Some(js_error(
+                "consumer_info_response",
+                400,
+                10003,
+                "consumer info requires stream and consumer names",
+            ));
+        };
+        let Some(stream) = state.js_streams.get(stream_name) else {
+            return Some(js_error(
+                "consumer_info_response",
+                404,
+                10059,
+                "stream not found",
+            ));
+        };
+        let Some(consumer) = stream.consumers.get(consumer_name) else {
+            return Some(js_error(
+                "consumer_info_response",
+                404,
+                10014,
+                "consumer not found",
+            ));
+        };
+        return Some(
+            js_consumer_json(stream, stream_name, consumer, "consumer_info_response")
+                .to_string()
+                .into_bytes(),
+        );
+    }
+    if let Some(consumer_rest) = rest.strip_prefix("CONSUMER.DELETE.") {
+        let Some((stream_name, consumer_name)) = consumer_rest.split_once('.') else {
+            return Some(js_error(
+                "consumer_delete_response",
+                400,
+                10003,
+                "consumer delete requires stream and consumer names",
+            ));
+        };
+        let Some(stream) = state.js_streams.get_mut(stream_name) else {
+            return Some(js_error(
+                "consumer_delete_response",
+                404,
+                10059,
+                "stream not found",
+            ));
+        };
+        if stream.consumers.remove(consumer_name).is_none() {
+            return Some(js_error(
+                "consumer_delete_response",
+                404,
+                10014,
+                "consumer not found",
+            ));
+        }
+        return Some(
+            serde_json::json!({
+                "type": "io.nats.jetstream.api.v1.consumer_delete_response",
+                "success": true,
+            })
+            .to_string()
+            .into_bytes(),
+        );
+    }
+    if let Some(consumer_rest) = rest.strip_prefix("CONSUMER.MSG.NEXT.") {
+        let Some((stream_name, consumer_name)) = consumer_rest.split_once('.') else {
+            return Some(js_error(
+                "consumer_next_response",
+                400,
+                10003,
+                "consumer next requires stream and consumer names",
+            ));
+        };
+        return js_consumer_next(state, stream_name, consumer_name, reply, payload);
+    }
     Some(js_error(
         "error_response",
         404,
@@ -1967,9 +2404,13 @@ fn publish_client_message(
     headers: Option<&[u8]>,
     payload: &[u8],
 ) {
+    if shared.config.jetstream && subject.starts_with("$JS.ACK.") {
+        js_ack(state, subject);
+        return;
+    }
     if shared.config.jetstream && subject.starts_with("$JS.API.") {
         if let Some(reply) = reply.filter(|value| !value.is_empty()) {
-            if let Some(response) = handle_js_api(shared, state, subject, payload) {
+            if let Some(response) = handle_js_api(shared, state, subject, payload, Some(reply)) {
                 state.publish_internal(reply, None, &response);
             }
         }

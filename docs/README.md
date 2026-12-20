@@ -26,6 +26,7 @@
 | S11 | TLS 传输、mTLS 客户端证书、TLS Handshake First、`tls {}` 配置 | [S11](scenarios/S11-tls.md) | v0.4.0 已实现并差分验证 |
 | S12 | HTTP monitoring：healthz、varz 子集、connz 连接/订阅/分页、消息与请求计数 | [S12](scenarios/S12-monitoring.md) | v0.5.0 已实现并差分验证 |
 | S13 | 内存 JetStream Stream API、发布确认、headers 存储、MSG.GET、PURGE/DELETE | [S13](scenarios/S13-jetstream-stream-api.md) | v0.6.0 已实现并差分验证 |
+| S14 | JetStream pull consumer：创建/信息/删除、MSG.NEXT、fetch、显式 ACK、delivered/ack_floor/pending | [S14](scenarios/S14-jetstream-pull-consumer.md) | v0.7.0 已实现并差分验证 |
 
 ## 每份场景文档的图
 
@@ -41,9 +42,9 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 
 ## 当前版本
 
-- Rust 包/标签：`v0.6.0`
+- Rust 包/标签：`v0.7.0`
 - 行为目标：`nats-server v2.15.4`
 - 上游提交：`0045630c9d65e23d6173642b071d4c5d78d0de87`
 - INFO 中 `version` 字段：`2.15.4`，表示该协议兼容目标；Rust 产物版本由 `nats-rs --version` 报告。
-- v0.1.0 至 v0.5.0 的场景文档与验证证据仍在仓库历史及各自 `artifacts/verification/` 目录中保留。
+- v0.1.0 至 v0.6.0 的场景文档与验证证据仍在仓库历史及各自 `artifacts/verification/` 目录中保留。
 - 未实现范围与后续轮次计划见[验证与覆盖边界](verification.md#未实现范围)。

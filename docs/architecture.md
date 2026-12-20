@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.6.0）
+# 架构与并发模型（v0.7.0）
 
 ## 模块
 
@@ -86,7 +86,7 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.6.0 的事务边界
+## v0.7.0 的事务边界
 
 - **原子快照**：SUB/UNSUB 改 trie 和 SID 索引在同一把锁内完成；发布匹配和选中投递也在同一把锁内完成。
 - **非持久化**：没有磁盘、JetStream、配置重载或监控状态；进程退出后一切订阅状态消失。
@@ -116,3 +116,8 @@ Arc<ServerShared>
   匹配 Stream subjects 的 PUB/HPUB 由 `js_store_message` 分配 seq、保存 headers，并先做核心路由
   （不生成 503 NoResponders）再回 PubAck。`JsStream` 的 seq 状态与 PURGE 规则见 S13。
   不支持消费者/持久化/复制/流限额执行/Update/List/KV/Object Store/Direct Get 等。
+- **Pull Consumer（内存子集）**：每个 `JsStream.consumers` 保存 `JsConsumer`（config、next_seq、
+  delivered/ack_floor 序列、pending BTreeMap<stream_seq,consumer_seq>）；`CONSUMER.CREATE/INFO/DELETE`、
+  `CONSUMER.MSG.NEXT` 由 `handle_js_api`/`js_consumer_next` 处理；交付时保留原 Stream subject，
+  以 `$JS.ACK...` 作为 reply，客户端空载荷/`+ACK` 由 `js_ack` 清除 pending 并推进 ack_floor。
+  不支持 push、ack_wait 重投递、NAK/TERM、filter_subjects 数组、流控/心跳/优先级/持久化。

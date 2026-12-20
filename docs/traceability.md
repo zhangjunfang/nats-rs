@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.6.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.7.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -17,6 +17,8 @@
 in/out 计数交叉核对。
 [tests/differential/jetstream.py](../tests/differential/jetstream.py) 对 S13 用官方 nats-py
 发送原始 API 请求并比较 14 个归一化 JetStream 响应；声明字段外的动态时间、近似 bytes 归一化。
+[tests/differential/jetstream_consumers.py](../tests/differential/jetstream_consumers.py)
+对 S14 用官方 nats-py 执行 pull_subscribe/fetch/ack 并比较 consumer INFO 与交付消息的归一化结果。
 
 ## 总表
 
@@ -35,6 +37,7 @@ in/out 计数交叉核对。
 | S11 TLS/mTLS | `server/server.go:createClientEx` 的 TLS 顺序、MaxConn 与认证计时器位置；`server/client.go:doTLSServerHandshake,doTLSHandshake`；`server/opts.go:parseTLS` 与 `--tls*` flags | `src/tls.rs:{build_tls,BuiltTls}`；`src/config.rs:{TlsConfig,parse_tls_block}`；`src/main.rs` TLS flags；`src/server.rs:client_task` 的 transport 分支、`InfoJson.{tls_required,tls_verify}` | 3 个 `tests/tls.rs` 集成测试（自生成 CA/证书）；`tls_block_parses_supported_subset_and_rejects_unsupported_fields` 单元；`tls.py` 3 场景；`nats_py_tls.py` | S11：tls-basic 10、mtls 10、handshake-first 10，共 30 个归一化事件；拒绝组合为不变量 | 已对齐（声明子集；不比较 TLS 套件字节） |
 | S12 HTTP monitoring | `server/monitor.go:{HandleHealthz,HandleVarz,Varz,createVarz,updateVarzRuntimeFields,HandleConnz,Connz,handleResponse}`；`server/server.go:StartMonitoring`；`server/opts.go:HTTPPort,http_port,-m` 与 `setBaselineOptions` 的 4096 默认值 | `src/server.rs:{monitor_loop,monitor_connection,varz_json,connz_json,ServerStats,count_http_request}`；`src/config.rs:http_port,max_connect_line`；`src/main.rs:http_port`；`ServerShared.{http_req_stats,start_wall,monitor_addr}`、`ClientShared` 计数与 `ClientRecord.sub_order` | `tests/monitoring.rs` 2 个集成测试；`monitoring.py` 1 个场景（11 个归一化事件：6 个 NATS 帧 + 5 个 HTTP 响应）；CLI `-m` | S12：healthz、varz、connz、connz?subs=1&limit=1、第二次 varz；声明字段/计数/订阅顺序/请求统计一致 | 已对齐（健康检查与 varz/connz 声明子集） |
 | S13 JetStream 内存 Stream API | `server/jetstream_api.go` 的 `jsAPIRouter/jsStreamCreateRequest/jsStreamInfoRequest/jsStreamDeleteRequest/jsStreamPurgeRequest/jsMsgGetRequest`；`server/jetstream.go:EnableJetStream`；`server/stream.go` 的 `storeMsg/purge/delete`；`server/opts.go` 的 `-js/-sd` | `src/config.rs:jetstream`；`src/main.rs:{--jetstream,--store_dir}`；`src/server.rs:{JsStream,JsMessage,js_parse_create,js_stream_info,js_state,handle_js_api,js_store_message,publish_client_message,publish_internal}` | `tests/jetstream.rs` 2 个集成测试；`jetstream.py` 14 个归一化事件；`nats_py_jetstream.py`（nats-py 2.17.0：add_stream/publish/headers/get_msg/purge/delete） | S13：account-info/create/empty-info/publish×3/three-info/msg-get×3/purge/purged-info/delete/missing-info 共 14 个事件一致 | 已对齐（单账户内存 Stream 子集） |
+| S14 JetStream Pull Consumer | `server/jetstream_api.go` 的消费者 CREATE/INFO/DELETE/NEXT；`server/consumer.go` 的显式 ACK、delivery、SequenceInfo/ConsumerInfo | `src/server.rs:{JsConsumer,js_parse_consumer_config,js_consumer_json,js_consumer_next,js_ack,deliver_js_message}`、`$JS.ACK.` 与 `CONSUMER.*` 分支 | `tests/jetstream.rs` 4 个测试；`jetstream_consumers.py` 9 个事件；`nats_py_jetstream_consumers.py`（pull_subscribe/fetch/msg.ack/consumer_info/delete） | S14：create-info、fetch×3、ack 后 INFO×3、delete、missing-info 共 9 个归一化事件一致 | 已对齐（单账户内存 pull consumer 子集；无重投递） |
 
 ## 逐场景证据索引
 
@@ -163,16 +166,30 @@ in/out 计数交叉核对。
 - 明确差异：仅单账户内存；`state.bytes` 为近似计数且只比较是否非零；消费者、KV/Object Store、
   持久化、复制、流限额执行、Update/List/Names 等未进入范围。
 
+### S14
+
+- 上游：`server/jetstream_api.go` 的 `jsConsumerCreateRequest/jsConsumerInfoRequest/jsConsumerDeleteRequest/jsConsumerNextRequest`；
+  `server/consumer.go` 的 pull delivery、`AckPolicyExplicit`、`processAck`、`SequenceInfo`/`ConsumerInfo`；
+  nats-py 2.17 的 `pull_subscribe`、`fetch`、`ack`。
+- Rust：`src/server.rs` 的 `JsConsumer`、`js_parse_consumer_config`、`js_consumer_json`、
+  `js_consumer_next`、`js_ack`、`State::deliver_js_message`、`CONSUMER.*` 分支与 `$JS.ACK.` 拦截。
+- 图与说明：[S14-jetstream-pull-consumer.md](scenarios/S14-jetstream-pull-consumer.md)。
+- 验证：`tests/jetstream.rs` 4 个测试（含 2 个 consumer 测试）；`jetstream_consumers.py`
+  （S14，9 个归一化事件）；`nats_py_jetstream_consumers.py` 在参考与候选均通过。
+- 明确差异：仅显式 ACK、单 filter、按流顺序即时交付；无 ack_wait 重投递/NAK/TERM、push、
+  filter_subjects 数组、流控/心跳/优先级/持久化；delivered/ack_floor 的 `last_active`
+  未输出并从差分投影中移除。
+
 ## 非场景性的版本追踪
 
 | 要求 | 实现/证据 |
 |---|---|
-| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.6.0`；`VERSION` 文件同步为 `0.6.0` |
+| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.7.0`；`VERSION` 文件同步为 `0.7.0` |
 | 上游目标版本 | `TARGET_NATS_VERSION="2.15.4"`，`INFO.version="2.15.4"` |
-| Git 标签 | `v0.6.0`（v0.1.0 至 v0.5.0 历史标签保留） |
+| Git 标签 | `v0.7.0`（v0.1.0 至 v0.6.0 历史标签保留） |
 | 变更记录 | [CHANGELOG.md](../CHANGELOG.md) |
 | 文档同步检查 | `scripts/check-version.sh` 校验 Cargo/VERSION/CHANGELOG/文档存在同一版本 |
-| 干净环境证据 | [verification.md](verification.md)；`artifacts/verification/v0.6.0/`；旧版本证据保留于各自版本目录 |
+| 干净环境证据 | [verification.md](verification.md)；`artifacts/verification/v0.7.0/`；旧版本证据保留于各自版本目录 |
 
 ## 尚未进入追踪矩阵的功能（因此不能宣称总体 1:1）
 
@@ -180,5 +197,5 @@ in/out 计数交叉核对。
 gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/account、bcrypt 与权限模板、
 配置文件和热重载、监控 HTTP、账户导入导出与主题映射/转换、服务延迟指标、消息追踪、
 慢消费者、账户级连接/订阅限制、`max_pending`、通知主题、系统账户、信号控制等。
-它们在 v0.6.0 尚未实现或只未覆盖；
+它们在 v0.7.0 尚未实现或只未覆盖；
 详见[验证与覆盖边界](verification.md#未实现范围)。

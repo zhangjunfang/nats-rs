@@ -17,23 +17,26 @@ fn local_js_config(jetstream: bool) -> ServerConfig {
 }
 
 async fn js_request(client: &mut Client, subject: &str, payload: &[u8]) -> Value {
-    let header = format!("PUB {subject} _INBOX.js {}\r\n", payload.len());
-    client.send(header.as_bytes()).await;
-    client.send(payload).await;
-    client.send(b"\r\n").await;
-    match client.read_frame().await {
-        Frame::Msg {
-            subject,
-            sid,
-            payload,
-            ..
-        } => {
-            assert_eq!(subject, "_INBOX.js");
-            assert_eq!(sid, "1");
+    let frame = request_with_reply(client, subject, "_INBOX.js", payload).await;
+    match frame {
+        Frame::Msg { payload, .. } => {
             serde_json::from_slice(&payload).expect("JetStream JSON response")
         }
         other => panic!("expected JetStream reply, got {other:?}"),
     }
+}
+
+async fn request_with_reply(
+    client: &mut Client,
+    subject: &str,
+    reply: &str,
+    payload: &[u8],
+) -> Frame {
+    let header = format!("PUB {subject} {reply} {}\r\n", payload.len());
+    client.send(header.as_bytes()).await;
+    client.send(payload).await;
+    client.send(b"\r\n").await;
+    client.read_frame().await
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -130,4 +133,198 @@ async fn disabled_jetstream_does_not_answer_api_requests() {
         .await;
     assert_eq!(client.read_frame().await, Frame::Pong);
     server.shutdown().await;
+}
+
+async fn setup_orders_with_consumer(client: &mut Client) {
+    let create = json!({
+        "name": "ORDERS",
+        "subjects": ["orders.*"],
+        "storage": "memory",
+    })
+    .to_string();
+    let _ = js_request(client, "$JS.API.STREAM.CREATE.ORDERS", create.as_bytes()).await;
+    for payload in [
+        b"hello".as_slice(),
+        b"world".as_slice(),
+        b"again".as_slice(),
+    ] {
+        let subject = if payload == b"world" {
+            "orders.urgent"
+        } else {
+            "orders.new"
+        };
+        let ack = js_request(client, subject, payload).await;
+        assert_eq!(ack["stream"], "ORDERS");
+    }
+    let config = json!({
+        "stream_name": "ORDERS",
+        "config": {
+            "name": "worker",
+            "durable_name": "worker",
+            "filter_subject": "orders.*",
+            "deliver_policy": "all",
+            "ack_policy": "explicit",
+            "replay_policy": "instant",
+        },
+    })
+    .to_string();
+    let created = js_request(
+        client,
+        "$JS.API.CONSUMER.CREATE.ORDERS.worker.orders.*",
+        config.as_bytes(),
+    )
+    .await;
+    assert_eq!(
+        created["type"],
+        "io.nats.jetstream.api.v1.consumer_create_response"
+    );
+    assert_eq!(created["name"], "worker");
+    assert_eq!(created["num_pending"], 3);
+    assert_eq!(created["num_ack_pending"], 0);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn pull_consumer_fetches_original_subject_and_explicit_ack_updates_info() {
+    let server = TestServer::with_config(local_js_config(true)).await;
+    let (mut client, _info) = Client::connect_and_read_info(server.addr()).await;
+    client
+        .send_text(
+            "CONNECT {\"verbose\":false,\"pedantic\":false,\"headers\":true,\"protocol\":0}\r\n\
+             SUB _INBOX.js 1\r\nSUB _INBOX.pull 2\r\nPING\r\n",
+        )
+        .await;
+    assert_eq!(client.read_frame().await, Frame::Pong);
+    setup_orders_with_consumer(&mut client).await;
+
+    let frame = request_with_reply(
+        &mut client,
+        "$JS.API.CONSUMER.MSG.NEXT.ORDERS.worker",
+        "_INBOX.pull",
+        b"{\"batch\":1}",
+    )
+    .await;
+    let (ack_reply, payload) = match frame {
+        Frame::Msg {
+            subject,
+            sid,
+            reply,
+            payload,
+        } => {
+            assert_eq!(subject, "orders.new");
+            assert_eq!(sid, "2");
+            assert_eq!(payload, b"hello");
+            (reply.expect("ACK reply subject"), payload)
+        }
+        other => panic!("expected delivered JetStream message, got {other:?}"),
+    };
+    assert!(ack_reply.starts_with("$JS.ACK.ORDERS.worker."));
+    assert_eq!(payload, b"hello");
+    send_raw_pub(&mut client, &ack_reply, b"").await;
+    client.send_text("PING\r\n").await;
+    assert_eq!(client.read_frame().await, Frame::Pong);
+
+    let info = js_request(&mut client, "$JS.API.CONSUMER.INFO.ORDERS.worker", b"{}").await;
+    assert_eq!(info["delivered"]["consumer_seq"], 1);
+    assert_eq!(info["delivered"]["stream_seq"], 1);
+    assert_eq!(info["ack_floor"]["consumer_seq"], 1);
+    assert_eq!(info["ack_floor"]["stream_seq"], 1);
+    assert_eq!(info["num_ack_pending"], 0);
+    assert_eq!(info["num_pending"], 2);
+
+    let frame = request_with_reply(
+        &mut client,
+        "$JS.API.CONSUMER.MSG.NEXT.ORDERS.worker",
+        "_INBOX.pull",
+        b"{\"batch\":1}",
+    )
+    .await;
+    let (ack_reply, subject) = match frame {
+        Frame::Msg {
+            subject,
+            reply,
+            payload,
+            ..
+        } => {
+            assert_eq!(payload, b"world");
+            (reply.expect("ACK reply subject"), subject)
+        }
+        other => panic!("expected second delivered message, got {other:?}"),
+    };
+    assert_eq!(subject, "orders.urgent");
+    send_raw_pub(&mut client, &ack_reply, b"").await;
+    client.send_text("PING\r\n").await;
+    assert_eq!(client.read_frame().await, Frame::Pong);
+    let info = js_request(&mut client, "$JS.API.CONSUMER.INFO.ORDERS.worker", b"{}").await;
+    assert_eq!(info["delivered"]["consumer_seq"], 2);
+    assert_eq!(info["ack_floor"]["stream_seq"], 2);
+    assert_eq!(info["num_pending"], 1);
+
+    let deleted = js_request(&mut client, "$JS.API.CONSUMER.DELETE.ORDERS.worker", b"{}").await;
+    assert_eq!(deleted["success"], true);
+    let missing = js_request(&mut client, "$JS.API.CONSUMER.INFO.ORDERS.worker", b"{}").await;
+    assert_eq!(missing["error"]["code"], 404);
+    assert_eq!(missing["error"]["err_code"], 10014);
+    server.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn pull_no_wait_with_no_messages_returns_404_status() {
+    let server = TestServer::with_config(local_js_config(true)).await;
+    let (mut client, _info) = Client::connect_and_read_info(server.addr()).await;
+    client
+        .send_text(
+            "CONNECT {\"verbose\":false,\"pedantic\":false,\"headers\":true,\"protocol\":0}\r\n\
+             SUB _INBOX.js 1\r\nSUB _INBOX.pull 2\r\nPING\r\n",
+        )
+        .await;
+    assert_eq!(client.read_frame().await, Frame::Pong);
+    setup_orders_with_consumer(&mut client).await;
+
+    let config = json!({
+        "stream_name": "ORDERS",
+        "config": {
+            "name": "empty",
+            "filter_subject": "orders.never",
+            "deliver_policy": "all",
+            "ack_policy": "explicit",
+            "replay_policy": "instant",
+        },
+    })
+    .to_string();
+    let created = js_request(
+        &mut client,
+        "$JS.API.CONSUMER.CREATE.ORDERS.empty.orders.never",
+        config.as_bytes(),
+    )
+    .await;
+    assert_eq!(created["num_pending"], 0);
+
+    let frame = request_with_reply(
+        &mut client,
+        "$JS.API.CONSUMER.MSG.NEXT.ORDERS.empty",
+        "_INBOX.pull",
+        b"{\"batch\":1,\"no_wait\":true}",
+    )
+    .await;
+    match frame {
+        Frame::Hmsg {
+            subject,
+            headers,
+            payload,
+            ..
+        } => {
+            assert_eq!(subject, "_INBOX.pull");
+            assert!(headers.starts_with(b"NATS/1.0 404"));
+            assert!(payload.is_empty());
+        }
+        other => panic!("expected 404 status HMSG, got {other:?}"),
+    }
+    server.shutdown().await;
+}
+
+async fn send_raw_pub(client: &mut Client, subject: &str, payload: &[u8]) {
+    let header = format!("PUB {subject} {}\r\n", payload.len());
+    client.send(header.as_bytes()).await;
+    client.send(payload).await;
+    client.send(b"\r\n").await;
 }

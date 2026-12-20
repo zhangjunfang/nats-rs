@@ -2,6 +2,43 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.7.0] - 2026-12-21
+
+### 新增
+
+- S14 JetStream Pull Consumer（单账户内存子集）：
+  - `CONSUMER.CREATE.<stream>.<name>[.<filter>]` / 旧式 `CONSUMER.DURABLE.CREATE`；
+  - `CONSUMER.INFO`、`CONSUMER.DELETE`、`CONSUMER.MSG.NEXT`；
+  - `ack_policy=explicit`、`deliver_policy=all`、单 `filter_subject`；
+  - config 默认值（ack_wait 30s、max_deliver -1、max_waiting 512、max_ack_pending 1000 等）与 metadata；
+  - 按 Stream seq 顺序即时交付，保留原始 subject，reply 为 `$JS.ACK...`；
+  - `fetch`/batch、no_wait 无消息返回 404 No Messages 状态 HMSG；
+  - 显式 ACK（空载荷或 `+ACK`）清除 pending、推进 `ack_floor`；
+  - `consumer_info` 的 `delivered`、`ack_floor`、`num_ack_pending`、`num_pending` 精确更新。
+- 新增 S14 文档（五张图），`tests/jetstream.rs` 扩展至 4 个测试，
+  新增 `tests/differential/jetstream_consumers.py`（9 个归一化事件）与
+  `tests/interop/nats_py_jetstream_consumers.py`（官方 nats-py `pull_subscribe`、`fetch`、`ack`）。
+
+### 验证
+
+- Rust 测试：29 单元 + 15 core + 8 governance + 5 authorization + 3 TLS + 2 monitoring + 4 jetstream
+  = **66 通过，0 失败**。
+- 既有差分保持：core 164 + 13 不变量；governance 92；authorization 129；TLS 30；monitoring 11；JetStream Stream 14。
+- 新增 consumer 差分：**9 个归一化事件**一致（create-info、fetch×3、ACK 后 INFO×3、delete、missing-info）。
+- nats-py 六套互操作（核心、治理、授权、TLS、JetStream Stream、JetStream Consumer）在参考与候选均通过。
+- 干净环境证据：`artifacts/verification/v0.7.0/`。
+
+### 尚未实现 / 仅子集
+
+- Consumer 仅支持具名 durable pull + explicit ACK + all delivery + 单 filter 的即时交付；
+  不支持 push consumer、deliver_subject/deliver_group、`filter_subjects` 数组、
+  ack_wait 到期重投递、NAK/TERM/进度 ACK、max_deliver/max_ack_pending 执行、
+  flow control、idle heartbeat、inactive_threshold、priority/pinned、pause、持久化/复制；
+  `delivered/ack_floor.last_active` 动态字段未输出。
+- 仍缺 JetStream KV/Object Store、普通 Stream 的 Update/List/Names、MSG.DELETE、DIRECT.GET、
+  带参数 PURGE、流限额执行、去重、file 存储、Raft/集群；以及 routes/gateway/leafnode、MQTT、
+  WebSocket、nkey/JWT/operator、多账户、queue-qualified/allow_responses、完整配置/热重载等。
+
 ## [0.6.0] - 2026-12-21
 
 ### 新增
@@ -237,3 +274,4 @@
 [0.4.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.4.0
 [0.5.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.5.0
 [0.6.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.6.0
+[0.7.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.7.0
