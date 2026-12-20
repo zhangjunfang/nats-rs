@@ -1750,3 +1750,81 @@ async fn stream_max_age_expires_messages_and_preserves_seq_boundaries() {
     assert_eq!(info["state"]["last_seq"], 4);
     server.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn direct_get_merges_user_headers_before_nats_headers() {
+    let server = TestServer::with_config(local_js_config(true)).await;
+    let (mut client, _info) = Client::connect_and_read_info(server.addr()).await;
+    client
+        .send_text(
+            "CONNECT {\"verbose\":false,\"pedantic\":false,\"headers\":true,\"protocol\":0}\r\n\
+             SUB _INBOX.js 1\r\nPING\r\n",
+        )
+        .await;
+    assert_eq!(client.read_frame().await, Frame::Pong);
+    let create = json!({
+        "name": "ORDERS",
+        "subjects": ["orders.*"],
+        "storage": "memory",
+        "allow_direct": true,
+    })
+    .to_string();
+    let _ = js_request(
+        &mut client,
+        "$JS.API.STREAM.CREATE.ORDERS",
+        create.as_bytes(),
+    )
+    .await;
+    let user_headers = b"NATS/1.0\r\nX-Test: abc\r\nX-More: 123\r\n\r\n";
+    let ack = js_publish_with_headers(&mut client, "orders.a", user_headers, b"one").await;
+    assert_eq!(ack["seq"], 1);
+    let delete_headers = b"NATS/1.0\r\nKV-Operation: DEL\r\n\r\n";
+    let ack = js_publish_with_headers(&mut client, "orders.a", delete_headers, b"two").await;
+    assert_eq!(ack["seq"], 2);
+
+    let Frame::Hmsg {
+        subject,
+        sid,
+        headers,
+        payload,
+        ..
+    } = request_with_reply(
+        &mut client,
+        "$JS.API.DIRECT.GET.ORDERS",
+        "_INBOX.js",
+        b"{\"seq\":1}",
+    )
+    .await
+    else {
+        panic!("expected direct get HMSG");
+    };
+    assert_eq!(subject, "_INBOX.js");
+    assert_eq!(sid, "1");
+    assert_eq!(payload, b"one");
+    let text = std::str::from_utf8(&headers).unwrap();
+    assert!(text.contains("X-Test: abc\r\n"));
+    assert!(text.contains("X-More: 123\r\n"));
+    assert!(text.contains("Nats-Stream: ORDERS\r\n"));
+    assert!(text.contains("Nats-Subject: orders.a\r\n"));
+    assert!(text.contains("Nats-Sequence: 1\r\n"));
+    assert!(text.contains("Nats-Time-Stamp: "));
+    assert!(text.find("X-Test: abc").unwrap() < text.find("Nats-Stream: ORDERS").unwrap());
+
+    let Frame::Hmsg {
+        headers, payload, ..
+    } = request_with_reply(
+        &mut client,
+        "$JS.API.DIRECT.GET.ORDERS.orders.a",
+        "_INBOX.js",
+        b"",
+    )
+    .await
+    else {
+        panic!("expected direct get by subject HMSG");
+    };
+    assert_eq!(payload, b"two");
+    let text = std::str::from_utf8(&headers).unwrap();
+    assert!(text.contains("KV-Operation: DEL\r\n"));
+    assert!(text.contains("Nats-Sequence: 2\r\n"));
+    server.shutdown().await;
+}

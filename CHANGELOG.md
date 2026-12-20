@@ -2,6 +2,46 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.18.0] - 2026-12-21
+
+### 新增
+
+- S25 DIRECT.GET 用户 headers 合并与 KV `direct=true`：
+  - DIRECT.GET 成功响应 headers 顺序：`NATS/1.0` → 原消息用户 header 行（跳过原第一行、
+    保持原顺序）→ `Nats-Stream`/`Nats-Subject`/`Nats-Sequence`/`Nats-Time-Stamp` → 空行；
+  - seq/last_by_subj/next_by_subj 与 subject 路径均合并用户 headers；
+  - 例：orders.a=one headers X-Test/X-More → direct seq1 先 X-Test/X-More 后 Nats-*；
+    orders.a=two headers KV-Operation:DEL → direct seq2/subject 路径先 KV-Operation:DEL 后 Nats-*；
+  - KV `create_key_value(KeyValueConfig(bucket="DCFG", storage="memory", direct=True))`：
+    allow_direct=true、kv direct=True；put rev1/2、get v1/v2；delete → KeyNotFound(op DEL, rev3)；
+    purge → KeyNotFound(op PURGE, rev4)；history=1 仅 [PURGE rev4 delta0]；
+  - 普通 MSG.GET 的 base64 `hdrs` 行为保持不变。
+- 新增 S25 五图文档；`tests/jetstream.rs` 扩展至 16 个测试；
+  新增 `tests/differential/jetstream_direct_headers.py`（3 个归一化事件）与
+  `tests/interop/nats_py_jetstream_direct_kv.py`。
+
+### 验证
+
+- Rust 测试：29 单元 + 15 core + 8 governance + 5 authorization + 3 TLS + 2 monitoring + 16 JetStream
+  = **78 通过，0 失败**。
+- 既有差分保持：core 164+13；governance 92；authorization 129；TLS 30；monitoring 11；
+  JetStream Stream 14；Consumer 9；Redelivery 11；Push 7；Admin 9；Cleanup 14；Direct 7；KV 16；
+  Limits 22；Consumer Admin 8；KV Watch 6；TTL 11。
+- 新增 direct headers 差分：**3 个归一化事件一致**（seq1 用户 headers、seq2 DEL 用户 headers、
+  subject 路径 DEL 用户 headers）。
+- nats-py 十七套互操作（新增 direct headers/KV）在参考与候选均通过。
+- 干净环境证据：`artifacts/verification/v0.18.0/`。
+
+### 尚未实现 / 仅子集
+
+- 仅 DIRECT.GET 合并用户 headers；同名 Nats-* 冲突/重复 header 规则未特殊处理；
+  无 mirror/source/batch/多响应 direct；
+- KV direct=true 仅点级 put/get/delete/purge/history=1；不执行 KV TTL/max_bytes/
+  deny_delete/deny_purge；无 object store/file/Raft/集群；
+- 仍缺 ordered consumer 完整 flow-control/heartbeat/重置、CONSUMER.PAUSE/RESUME/GET/RESET、
+  max_bytes、后台 TTL timer、routes/gateway/leafnode、MQTT、WebSocket、nkey/JWT/operator、
+  多账户、完整配置/热重载、`/subsz` 等。
+
 ## [0.17.0] - 2026-12-21
 
 ### 新增
@@ -687,3 +727,4 @@
 [0.15.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.15.0
 [0.16.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.16.0
 [0.17.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.17.0
+[0.18.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.18.0

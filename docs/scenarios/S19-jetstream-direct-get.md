@@ -19,8 +19,8 @@
 
 **不包含 / 声明限制**：
 - Direct Get 仅对 `allow_direct: true` 的 Stream 生效；未开启时按 503 No Responders 处理；
-- 直接响应只包含 `Nats-*` JetStream 响应头，**不合并**原始消息的用户 headers（存储的
-  headers 仍可由普通 MSG.GET/消费者获取）；
+- 自 v0.18.0/S25 起，成功响应合并原始消息的用户 headers（用户 headers 在前，
+  再追加 `Nats-*` JetStream 响应头）；S19 当时只验证了 Nats-* 基本头；
 - 不支持 Direct Get 的 batch/多响应、mirror/source direct、direct get 的其他参数组合；
 - 不执行 `max_msgs`/保留策略，不影响上一轮 S18 的 state/num_deleted 规则；
 - 仍缺流限额执行、subjects overlap 检查、file 持久化、Raft、集群、KV/Object Store 等。
@@ -76,7 +76,7 @@ flowchart LR
 - 未找到：`Status: 404`、`Description: Message Not Found`、空 data；
 - `allow_direct=false` / 未配置：`Status: 503`、`Description: No Responders`、空 data；
 - direct 的 reply inbox 由客户端生成，差分只比较 data 与归一化后的响应头，不比较 inbox 随机值；
-- 对原始消息 headers 的合并明确不在范围（payload 与 Nats-* 基本头已验证）。
+- 用户 headers 合并已由 S25 补齐（payload、用户行顺序、KV direct=true 已在那验证）。
 
 ## 4. nats-server 时序图
 

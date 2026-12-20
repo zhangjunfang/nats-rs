@@ -2443,10 +2443,21 @@ fn handle_js_api(
             serde_json::from_slice(payload).unwrap_or_else(|_| serde_json::json!({}))
         };
         if let Some(message) = js_find_message(stream, &request).cloned() {
-            let headers = format!(
-                "NATS/1.0\r\nNats-Stream: {stream_name}\r\nNats-Subject: {}\r\nNats-Sequence: {}\r\nNats-Time-Stamp: {}\r\n\r\n",
+            let mut headers = String::from("NATS/1.0\r\n");
+            if let Some(original) = &message.headers {
+                if let Ok(text) = std::str::from_utf8(original) {
+                    for line in text.lines().skip(1) {
+                        if !line.trim().is_empty() {
+                            headers.push_str(line);
+                            headers.push_str("\r\n");
+                        }
+                    }
+                }
+            }
+            headers.push_str(&format!(
+                "Nats-Stream: {stream_name}\r\nNats-Subject: {}\r\nNats-Sequence: {}\r\nNats-Time-Stamp: {}\r\n\r\n",
                 message.subject, message.seq, message.time
-            );
+            ));
             state.publish_internal_reply(reply, None, Some(headers.as_bytes()), &message.data);
         } else {
             state.publish_internal_reply(

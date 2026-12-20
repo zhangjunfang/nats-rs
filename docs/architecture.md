@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.17.0）
+# 架构与并发模型（v0.18.0）
 
 ## 模块
 
@@ -86,7 +86,7 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.17.0 的事务边界
+## v0.18.0 的事务边界
 
 - **原子快照**：SUB/UNSUB 改 trie 和 SID 索引在同一把锁内完成；发布匹配和选中投递也在同一把锁内完成。
 - **非持久化**：没有磁盘、JetStream、配置重载或监控状态；进程退出后一切订阅状态消失。
@@ -144,7 +144,9 @@ Arc<ServerShared>
   仅 `allow_direct:true` 生效，向 reply inbox 以 HMSG 直接返回消息 data 与
   `Nats-Stream/Nats-Subject/Nats-Sequence/Nats-Time-Stamp` headers；未找到 404 Message Not Found，
   allow_direct 未开启 503 No Responders；支持 seq/last_by_subj/next_by_subj 与 subject 路径；
-  不合并用户原始 headers，无 batch/mirror direct、保留策略执行、file/Raft。
+  自 S25 起成功响应按参考顺序合并原消息用户 headers（用户 headers 在前，再追加
+  Nats-Stream/Nats-Subject/Nats-Sequence/Nats-Time-Stamp）；无 batch/mirror direct、
+  保留策略执行、file/Raft。KV direct=true 点级读取/墓碑 op 复用此路径。
 - **KV 基础**：`js_store_message` 执行 per-subject `max_msgs_per_subject` 与
   `Nats-Rollup: sub`（allow_rollup_hdrs）清理；`publish_client_message` 校验
   `Nats-Expected-Last-Subject-Sequence` 并在不匹配时回 PubAck error 10071
