@@ -1,0 +1,2 @@
+{"alice_messages": ["pub.ok", "sub.ok"], "denied_delivery_leaked": false, "denied_publish_delivered": false, "nats_py_version": "2.17.0", "permission_errors": ["nats: permissions violation for publish to \"pub.secret\"", "nats: permissions violation for subscription to \"other\""]}
+nats-py authorization interop result: PASS (/tmp/nats-rs-clean.Isu75gLi/reference/nats-server-v2.15.4-linux-amd64/nats-server)

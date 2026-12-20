@@ -1,0 +1,298 @@
+{
+  "candidate": "/tmp/nats-rs-clean.Isu75gLi/target/release/nats-rs",
+  "candidate_transcript": [
+    [
+      "kv-stream-config",
+      {
+        "allow_direct": false,
+        "allow_msg_ttl": true,
+        "allow_rollup_hdrs": true,
+        "deny_delete": true,
+        "discard": "new",
+        "duplicate_window": 120.0,
+        "max_msgs_per_subject": 1,
+        "metadata": {
+          "_nats.level": "5",
+          "_nats.req.level": "1",
+          "_nats.ver": "2.15.4"
+        },
+        "name": "KV_CONFIG",
+        "storage": "memory",
+        "subjects": [
+          "$KV.CONFIG.>"
+        ]
+      }
+    ],
+    [
+      "put-1-revision",
+      1
+    ],
+    [
+      "get-1-entry",
+      {
+        "bucket": "CONFIG",
+        "created": null,
+        "delta": null,
+        "key": "db.host",
+        "operation": null,
+        "revision": 1,
+        "value": "localhost"
+      }
+    ],
+    [
+      "put-2-revision",
+      2
+    ],
+    [
+      "get-2-entry",
+      {
+        "bucket": "CONFIG",
+        "created": null,
+        "delta": null,
+        "key": "db.host",
+        "operation": null,
+        "revision": 2,
+        "value": "remote"
+      }
+    ],
+    [
+      "delete-result",
+      true
+    ],
+    [
+      "get-deleted-error",
+      {
+        "description": null,
+        "operation": "DEL",
+        "revision": 3,
+        "type": "KeyNotFoundError"
+      }
+    ],
+    [
+      "create-after-delete-revision",
+      4
+    ],
+    [
+      "get-after-create-entry",
+      {
+        "bucket": "CONFIG",
+        "created": null,
+        "delta": null,
+        "key": "db.host",
+        "operation": null,
+        "revision": 4,
+        "value": "new"
+      }
+    ],
+    [
+      "create-existing-error",
+      {
+        "description": "wrong last sequence: 4",
+        "operation": null,
+        "revision": null,
+        "type": "KeyWrongLastSequenceError"
+      }
+    ],
+    [
+      "update-stale-error",
+      {
+        "description": "wrong last sequence: 4",
+        "operation": null,
+        "revision": null,
+        "type": "KeyWrongLastSequenceError"
+      }
+    ],
+    [
+      "update-ok-revision",
+      5
+    ],
+    [
+      "get-5-entry",
+      {
+        "bucket": "CONFIG",
+        "created": null,
+        "delta": null,
+        "key": "db.host",
+        "operation": null,
+        "revision": 5,
+        "value": "version5"
+      }
+    ],
+    [
+      "purge-result",
+      true
+    ],
+    [
+      "get-purged-error",
+      {
+        "description": null,
+        "operation": "PURGE",
+        "revision": 6,
+        "type": "KeyNotFoundError"
+      }
+    ],
+    [
+      "final-stream-state",
+      {
+        "first_seq": 6,
+        "last_seq": 6,
+        "messages": 1,
+        "num_deleted": 0,
+        "num_subjects": 1
+      }
+    ]
+  ],
+  "passed": true,
+  "reference": "/tmp/nats-rs-clean.Isu75gLi/reference/nats-server-v2.15.4-linux-amd64/nats-server",
+  "reference_transcript": [
+    [
+      "kv-stream-config",
+      {
+        "allow_direct": false,
+        "allow_msg_ttl": true,
+        "allow_rollup_hdrs": true,
+        "deny_delete": true,
+        "discard": "new",
+        "duplicate_window": 120.0,
+        "max_msgs_per_subject": 1,
+        "metadata": {
+          "_nats.level": "5",
+          "_nats.req.level": "1",
+          "_nats.ver": "2.15.4"
+        },
+        "name": "KV_CONFIG",
+        "storage": "memory",
+        "subjects": [
+          "$KV.CONFIG.>"
+        ]
+      }
+    ],
+    [
+      "put-1-revision",
+      1
+    ],
+    [
+      "get-1-entry",
+      {
+        "bucket": "CONFIG",
+        "created": null,
+        "delta": null,
+        "key": "db.host",
+        "operation": null,
+        "revision": 1,
+        "value": "localhost"
+      }
+    ],
+    [
+      "put-2-revision",
+      2
+    ],
+    [
+      "get-2-entry",
+      {
+        "bucket": "CONFIG",
+        "created": null,
+        "delta": null,
+        "key": "db.host",
+        "operation": null,
+        "revision": 2,
+        "value": "remote"
+      }
+    ],
+    [
+      "delete-result",
+      true
+    ],
+    [
+      "get-deleted-error",
+      {
+        "description": null,
+        "operation": "DEL",
+        "revision": 3,
+        "type": "KeyNotFoundError"
+      }
+    ],
+    [
+      "create-after-delete-revision",
+      4
+    ],
+    [
+      "get-after-create-entry",
+      {
+        "bucket": "CONFIG",
+        "created": null,
+        "delta": null,
+        "key": "db.host",
+        "operation": null,
+        "revision": 4,
+        "value": "new"
+      }
+    ],
+    [
+      "create-existing-error",
+      {
+        "description": "wrong last sequence: 4",
+        "operation": null,
+        "revision": null,
+        "type": "KeyWrongLastSequenceError"
+      }
+    ],
+    [
+      "update-stale-error",
+      {
+        "description": "wrong last sequence: 4",
+        "operation": null,
+        "revision": null,
+        "type": "KeyWrongLastSequenceError"
+      }
+    ],
+    [
+      "update-ok-revision",
+      5
+    ],
+    [
+      "get-5-entry",
+      {
+        "bucket": "CONFIG",
+        "created": null,
+        "delta": null,
+        "key": "db.host",
+        "operation": null,
+        "revision": 5,
+        "value": "version5"
+      }
+    ],
+    [
+      "purge-result",
+      true
+    ],
+    [
+      "get-purged-error",
+      {
+        "description": null,
+        "operation": "PURGE",
+        "revision": 6,
+        "type": "KeyNotFoundError"
+      }
+    ],
+    [
+      "final-stream-state",
+      {
+        "first_seq": 6,
+        "last_seq": 6,
+        "messages": 1,
+        "num_deleted": 0,
+        "num_subjects": 1
+      }
+    ]
+  ],
+  "scenarios": [
+    {
+      "candidate_events": 16,
+      "equal": true,
+      "reference_events": 16,
+      "scenario": "S20-jetstream-kv-basic"
+    }
+  ],
+  "target_nats_server": "v2.15.4"
+}

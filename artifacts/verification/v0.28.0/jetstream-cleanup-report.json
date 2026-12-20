@@ -1,0 +1,360 @@
+{
+  "candidate": "/tmp/nats-rs-clean.Isu75gLi/target/release/nats-rs",
+  "candidate_transcript": [
+    [
+      "purge-seq-2",
+      {
+        "purged": 1,
+        "success": true,
+        "type": "io.nats.jetstream.api.v1.stream_purge_response"
+      }
+    ],
+    [
+      "info-after-purge-seq-2",
+      {
+        "state": {
+          "bytes_nonzero": true,
+          "consumer_count": 0,
+          "first_seq": 2,
+          "first_ts_present": true,
+          "last_seq": 5,
+          "last_ts_present": true,
+          "messages": 4,
+          "num_deleted": 0,
+          "num_subjects": 2
+        },
+        "type": "io.nats.jetstream.api.v1.stream_info_response"
+      }
+    ],
+    [
+      "purge-filter-orders-b",
+      {
+        "purged": 2,
+        "success": true,
+        "type": "io.nats.jetstream.api.v1.stream_purge_response"
+      }
+    ],
+    [
+      "info-after-purge-filter",
+      {
+        "state": {
+          "bytes_nonzero": true,
+          "consumer_count": 0,
+          "first_seq": 3,
+          "first_ts_present": true,
+          "last_seq": 5,
+          "last_ts_present": true,
+          "messages": 2,
+          "num_deleted": 1,
+          "num_subjects": 1
+        },
+        "type": "io.nats.jetstream.api.v1.stream_info_response"
+      }
+    ],
+    [
+      "purge-keep-1",
+      {
+        "purged": 1,
+        "success": true,
+        "type": "io.nats.jetstream.api.v1.stream_purge_response"
+      }
+    ],
+    [
+      "info-after-purge-keep-1",
+      {
+        "state": {
+          "bytes_nonzero": true,
+          "consumer_count": 0,
+          "first_seq": 5,
+          "first_ts_present": true,
+          "last_seq": 5,
+          "last_ts_present": true,
+          "messages": 1,
+          "num_deleted": 0,
+          "num_subjects": 1
+        },
+        "type": "io.nats.jetstream.api.v1.stream_info_response"
+      }
+    ],
+    [
+      "purge-filter-keep",
+      {
+        "purged": 2,
+        "success": true,
+        "type": "io.nats.jetstream.api.v1.stream_purge_response"
+      }
+    ],
+    [
+      "info-after-purge-filter-keep",
+      {
+        "state": {
+          "bytes_nonzero": true,
+          "consumer_count": 0,
+          "first_seq": 2,
+          "first_ts_present": true,
+          "last_seq": 5,
+          "last_ts_present": true,
+          "messages": 3,
+          "num_deleted": 1,
+          "num_subjects": 2
+        },
+        "type": "io.nats.jetstream.api.v1.stream_info_response"
+      }
+    ],
+    [
+      "next-seq-1-subj-b",
+      {
+        "message": {
+          "data": "dHdv",
+          "seq": 2,
+          "subject": "lookup.b",
+          "time": "<time>"
+        },
+        "type": "io.nats.jetstream.api.v1.stream_msg_get_response"
+      }
+    ],
+    [
+      "next-seq-2-subj-b",
+      {
+        "message": {
+          "data": "dHdv",
+          "seq": 2,
+          "subject": "lookup.b",
+          "time": "<time>"
+        },
+        "type": "io.nats.jetstream.api.v1.stream_msg_get_response"
+      }
+    ],
+    [
+      "next-seq-3-subj-b",
+      {
+        "message": {
+          "data": "Zm91cg==",
+          "seq": 4,
+          "subject": "lookup.b",
+          "time": "<time>"
+        },
+        "type": "io.nats.jetstream.api.v1.stream_msg_get_response"
+      }
+    ],
+    [
+      "next-no-seq-subj-a",
+      {
+        "message": {
+          "data": "b25l",
+          "seq": 1,
+          "subject": "lookup.a",
+          "time": "<time>"
+        },
+        "type": "io.nats.jetstream.api.v1.stream_msg_get_response"
+      }
+    ],
+    [
+      "next-wildcard",
+      {
+        "message": {
+          "data": "b25l",
+          "seq": 1,
+          "subject": "lookup.a",
+          "time": "<time>"
+        },
+        "type": "io.nats.jetstream.api.v1.stream_msg_get_response"
+      }
+    ],
+    [
+      "next-none",
+      {
+        "error": {
+          "code": 404,
+          "description": "no message found",
+          "err_code": 10037
+        },
+        "type": "io.nats.jetstream.api.v1.stream_msg_get_response"
+      }
+    ]
+  ],
+  "passed": true,
+  "reference": "/tmp/nats-rs-clean.Isu75gLi/reference/nats-server-v2.15.4-linux-amd64/nats-server",
+  "reference_transcript": [
+    [
+      "purge-seq-2",
+      {
+        "purged": 1,
+        "success": true,
+        "type": "io.nats.jetstream.api.v1.stream_purge_response"
+      }
+    ],
+    [
+      "info-after-purge-seq-2",
+      {
+        "state": {
+          "bytes_nonzero": true,
+          "consumer_count": 0,
+          "first_seq": 2,
+          "first_ts_present": true,
+          "last_seq": 5,
+          "last_ts_present": true,
+          "messages": 4,
+          "num_deleted": 0,
+          "num_subjects": 2
+        },
+        "type": "io.nats.jetstream.api.v1.stream_info_response"
+      }
+    ],
+    [
+      "purge-filter-orders-b",
+      {
+        "purged": 2,
+        "success": true,
+        "type": "io.nats.jetstream.api.v1.stream_purge_response"
+      }
+    ],
+    [
+      "info-after-purge-filter",
+      {
+        "state": {
+          "bytes_nonzero": true,
+          "consumer_count": 0,
+          "first_seq": 3,
+          "first_ts_present": true,
+          "last_seq": 5,
+          "last_ts_present": true,
+          "messages": 2,
+          "num_deleted": 1,
+          "num_subjects": 1
+        },
+        "type": "io.nats.jetstream.api.v1.stream_info_response"
+      }
+    ],
+    [
+      "purge-keep-1",
+      {
+        "purged": 1,
+        "success": true,
+        "type": "io.nats.jetstream.api.v1.stream_purge_response"
+      }
+    ],
+    [
+      "info-after-purge-keep-1",
+      {
+        "state": {
+          "bytes_nonzero": true,
+          "consumer_count": 0,
+          "first_seq": 5,
+          "first_ts_present": true,
+          "last_seq": 5,
+          "last_ts_present": true,
+          "messages": 1,
+          "num_deleted": 0,
+          "num_subjects": 1
+        },
+        "type": "io.nats.jetstream.api.v1.stream_info_response"
+      }
+    ],
+    [
+      "purge-filter-keep",
+      {
+        "purged": 2,
+        "success": true,
+        "type": "io.nats.jetstream.api.v1.stream_purge_response"
+      }
+    ],
+    [
+      "info-after-purge-filter-keep",
+      {
+        "state": {
+          "bytes_nonzero": true,
+          "consumer_count": 0,
+          "first_seq": 2,
+          "first_ts_present": true,
+          "last_seq": 5,
+          "last_ts_present": true,
+          "messages": 3,
+          "num_deleted": 1,
+          "num_subjects": 2
+        },
+        "type": "io.nats.jetstream.api.v1.stream_info_response"
+      }
+    ],
+    [
+      "next-seq-1-subj-b",
+      {
+        "message": {
+          "data": "dHdv",
+          "seq": 2,
+          "subject": "lookup.b",
+          "time": "<time>"
+        },
+        "type": "io.nats.jetstream.api.v1.stream_msg_get_response"
+      }
+    ],
+    [
+      "next-seq-2-subj-b",
+      {
+        "message": {
+          "data": "dHdv",
+          "seq": 2,
+          "subject": "lookup.b",
+          "time": "<time>"
+        },
+        "type": "io.nats.jetstream.api.v1.stream_msg_get_response"
+      }
+    ],
+    [
+      "next-seq-3-subj-b",
+      {
+        "message": {
+          "data": "Zm91cg==",
+          "seq": 4,
+          "subject": "lookup.b",
+          "time": "<time>"
+        },
+        "type": "io.nats.jetstream.api.v1.stream_msg_get_response"
+      }
+    ],
+    [
+      "next-no-seq-subj-a",
+      {
+        "message": {
+          "data": "b25l",
+          "seq": 1,
+          "subject": "lookup.a",
+          "time": "<time>"
+        },
+        "type": "io.nats.jetstream.api.v1.stream_msg_get_response"
+      }
+    ],
+    [
+      "next-wildcard",
+      {
+        "message": {
+          "data": "b25l",
+          "seq": 1,
+          "subject": "lookup.a",
+          "time": "<time>"
+        },
+        "type": "io.nats.jetstream.api.v1.stream_msg_get_response"
+      }
+    ],
+    [
+      "next-none",
+      {
+        "error": {
+          "code": 404,
+          "description": "no message found",
+          "err_code": 10037
+        },
+        "type": "io.nats.jetstream.api.v1.stream_msg_get_response"
+      }
+    ]
+  ],
+  "scenarios": [
+    {
+      "candidate_events": 14,
+      "equal": true,
+      "reference_events": 14,
+      "scenario": "S18-jetstream-cleanup"
+    }
+  ],
+  "target_nats_server": "v2.15.4"
+}
