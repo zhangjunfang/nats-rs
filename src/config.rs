@@ -96,7 +96,7 @@ pub struct TlsConfig {
 /// Runtime options for the v0.3 authorization server.
 ///
 /// Defaults follow `server/const.go` and `server/opts.go` in nats-server
-/// v2.15.4: `0.0.0.0:4222`, 1 MiB payload, 4 KiB control line, 64 KiB CONNECT
+/// v2.15.4: `0.0.0.0:4222`, 1 MiB payload, 4 KiB control line, 4 KiB CONNECT
 /// line, 64K connections, unlimited subscriptions per connection, a 2 minute
 /// ping interval, at most 2 outstanding pings and a 2 second auth timeout.
 #[derive(Debug, Clone)]
@@ -120,6 +120,8 @@ pub struct ServerConfig {
     /// Multiple users from the `authorization { users: [...] }` block.
     pub users: Vec<UserConfig>,
     pub tls: Option<TlsConfig>,
+    /// HTTP monitoring port: 0 disables, -1 asks the OS for an ephemeral port.
+    pub http_port: i64,
 }
 
 impl Default for ServerConfig {
@@ -130,7 +132,7 @@ impl Default for ServerConfig {
             server_name: None,
             max_payload: 1024 * 1024,
             max_control_line: 4096,
-            max_connect_line: 64 * 1024,
+            max_connect_line: 4096,
             max_connections: 64 * 1024,
             max_subscriptions: None,
             ping_interval: Duration::from_secs(120),
@@ -141,6 +143,7 @@ impl Default for ServerConfig {
             auth_timeout: Duration::from_secs(2),
             users: Vec::new(),
             tls: None,
+            http_port: 0,
         }
     }
 }
@@ -420,6 +423,15 @@ impl ServerConfig {
                 }
                 "authorization" => self.apply_authorization(value)?,
                 "tls" => self.tls = Some(parse_tls_block(value)?),
+                "http_port" | "monitor_port" => {
+                    let Value::Int(port) = value else {
+                        return Err(format!("{key} must be an integer"));
+                    };
+                    if *port < -1 || *port > u16::MAX as i64 {
+                        return Err(format!("{key} must be -1..65535"));
+                    }
+                    self.http_port = *port;
+                }
                 _ => {
                     return Err(format!(
                         "unsupported configuration key {key:?} (v0.3.0 subset)"

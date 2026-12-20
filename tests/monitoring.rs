@@ -1,0 +1,209 @@
+mod common;
+
+use common::{Client, Frame, TestServer};
+use nats_rs::ServerConfig;
+use serde_json::Value;
+use std::collections::HashMap;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpStream;
+
+fn local_config() -> ServerConfig {
+    ServerConfig {
+        addr: IpAddr::V4(Ipv4Addr::LOCALHOST),
+        port: 0,
+        server_name: Some("nats-rs-monitor-test".to_owned()),
+        http_port: -1,
+        ..ServerConfig::default()
+    }
+}
+
+async fn http_get(addr: SocketAddr, path: &str) -> (u16, HashMap<String, String>, Vec<u8>) {
+    let mut stream = TcpStream::connect(addr).await.unwrap();
+    let request = format!("GET {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n");
+    stream.write_all(request.as_bytes()).await.unwrap();
+    let mut response = Vec::new();
+    stream.read_to_end(&mut response).await.unwrap();
+    let split = response
+        .windows(4)
+        .position(|window| window == b"\r\n\r\n")
+        .expect("HTTP header terminator");
+    let header_text = std::str::from_utf8(&response[..split]).unwrap();
+    let mut lines = header_text.split("\r\n");
+    let status = lines
+        .next()
+        .unwrap()
+        .split_whitespace()
+        .nth(1)
+        .unwrap()
+        .parse::<u16>()
+        .unwrap();
+    let mut headers = HashMap::new();
+    for line in lines {
+        let (key, value) = line.split_once(':').expect("HTTP header");
+        headers.insert(key.to_ascii_lowercase(), value.trim().to_owned());
+    }
+    (status, headers, response[split + 4..].to_vec())
+}
+
+fn as_json(status: u16, headers: &HashMap<String, String>, body: &[u8]) -> Value {
+    assert_eq!(status, 200, "body: {}", String::from_utf8_lossy(body));
+    assert_eq!(
+        headers.get("content-type").map(String::as_str),
+        Some("application/json")
+    );
+    assert_eq!(
+        headers
+            .get("access-control-allow-origin")
+            .map(String::as_str),
+        Some("*")
+    );
+    serde_json::from_slice(body).unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn health_varz_and_connz_track_live_server_and_client_statistics() {
+    let server = TestServer::with_config(local_config()).await;
+    let monitor = server.monitor_addr().expect("monitoring listener");
+    let (mut client, _info) = Client::connect_and_read_info(server.addr()).await;
+    client
+        .send_text(
+            "CONNECT {\"verbose\":false,\"pedantic\":false,\"headers\":true,\"protocol\":0,\
+             \"name\":\"stats-client\",\"lang\":\"rs\",\"version\":\"0.1\"}\r\nPING\r\n",
+        )
+        .await;
+    assert_eq!(client.read_frame().await, Frame::Pong);
+    client
+        .send_text("SUB foo.* 1\r\nSUB bar workers 2\r\nPING\r\n")
+        .await;
+    assert_eq!(client.read_frame().await, Frame::Pong);
+    client.send(b"PUB foo.a 3\r\nabc\r\nPING\r\n").await;
+    assert_eq!(
+        client.read_frame().await,
+        Frame::Msg {
+            subject: "foo.a".into(),
+            sid: "1".into(),
+            reply: None,
+            payload: b"abc".to_vec(),
+        }
+    );
+    assert_eq!(client.read_frame().await, Frame::Pong);
+
+    let (status, headers, body) = http_get(monitor, "/healthz").await;
+    assert_eq!(status, 200);
+    assert_eq!(
+        headers.get("content-type").map(String::as_str),
+        Some("application/json")
+    );
+    assert_eq!(
+        headers
+            .get("access-control-allow-origin")
+            .map(String::as_str),
+        Some("*")
+    );
+    assert_eq!(body, b"{\"status\":\"ok\"}");
+    assert_eq!(
+        as_json(status, &headers, &body),
+        serde_json::json!({"status": "ok"})
+    );
+
+    let (status, headers, body) = http_get(monitor, "/varz").await;
+    let varz = as_json(status, &headers, &body);
+    assert_eq!(varz["server_name"], "nats-rs-monitor-test");
+    assert_eq!(varz["version"], "2.15.4");
+    assert_eq!(varz["proto"], 1);
+    assert_eq!(varz["host"], "127.0.0.1");
+    assert_eq!(varz["http_host"], "127.0.0.1");
+    assert_eq!(varz["http_port"], monitor.port());
+    assert_eq!(varz["max_connect_line"], 4096);
+    assert_eq!(varz["max_connections"], 65536);
+    assert_eq!(varz["max_payload"], 1_048_576);
+    assert_eq!(varz["max_pending"], 67_108_864);
+    assert_eq!(varz["ping_interval"], 120_000_000_000u64);
+    assert_eq!(varz["ping_max"], 2);
+    assert_eq!(varz["connections"], 1);
+    assert_eq!(varz["total_connections"], 1);
+    assert_eq!(varz["subscriptions"], 2);
+    assert_eq!(varz["in_msgs"], 1);
+    assert_eq!(varz["in_bytes"], 3);
+    assert_eq!(varz["in_client_msgs"], 1);
+    assert_eq!(varz["in_client_bytes"], 3);
+    assert_eq!(varz["out_msgs"], 1);
+    assert_eq!(varz["out_bytes"], 3);
+    assert_eq!(varz["out_client_msgs"], 1);
+    assert_eq!(varz["out_client_bytes"], 3);
+    assert_eq!(
+        varz["http_req_stats"],
+        serde_json::json!({"/healthz": 1, "/varz": 1})
+    );
+    assert!(varz.get("auth_required").is_none());
+    assert!(varz.get("tls_required").is_none());
+
+    let (status, headers, body) = http_get(monitor, "/connz").await;
+    let connz = as_json(status, &headers, &body);
+    assert_eq!(connz["num_connections"], 1);
+    assert_eq!(connz["total"], 1);
+    assert_eq!(connz["offset"], 0);
+    assert_eq!(connz["limit"], 1024);
+    let connection = &connz["connections"][0];
+    assert_eq!(connection["kind"], "Client");
+    assert_eq!(connection["type"], "nats");
+    assert_eq!(connection["ip"], "127.0.0.1");
+    assert_eq!(connection["name"], "stats-client");
+    assert_eq!(connection["lang"], "rs");
+    assert_eq!(connection["version"], "0.1");
+    assert_eq!(connection["subscriptions"], 2);
+    assert_eq!(connection["in_msgs"], 1);
+    assert_eq!(connection["out_msgs"], 1);
+    assert_eq!(connection["in_bytes"], 3);
+    assert_eq!(connection["out_bytes"], 3);
+    assert_eq!(connection["pending_bytes"], 0);
+    assert!(connection.get("subscriptions_list").is_none());
+
+    let (status, headers, body) = http_get(monitor, "/connz?subs=1&offset=0&limit=1").await;
+    let connz_subs = as_json(status, &headers, &body);
+    assert_eq!(connz_subs["offset"], 0);
+    assert_eq!(connz_subs["limit"], 1);
+    assert_eq!(connz_subs["num_connections"], 1);
+    assert_eq!(connz_subs["total"], 1);
+    assert_eq!(
+        connz_subs["connections"][0]["subscriptions_list"],
+        serde_json::json!(["foo.*", "bar"])
+    );
+
+    let (status, headers, body) = http_get(monitor, "/varz").await;
+    let varz = as_json(status, &headers, &body);
+    assert_eq!(
+        varz["http_req_stats"],
+        serde_json::json!({"/healthz": 1, "/varz": 2, "/connz": 2})
+    );
+
+    let (status, _headers, body) = http_get(monitor, "/nope").await;
+    assert_eq!(status, 404);
+    assert_eq!(body, b"404 page not found\n");
+    server.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn varz_reports_optional_auth_flag_and_http_is_disabled_by_default() {
+    let plain = TestServer::with_config(ServerConfig {
+        addr: IpAddr::V4(Ipv4Addr::LOCALHOST),
+        port: 0,
+        ..ServerConfig::default()
+    })
+    .await;
+    assert!(plain.monitor_addr().is_none());
+    plain.shutdown().await;
+
+    let mut config = local_config();
+    config.username = Some("monitor-user".into());
+    config.password = Some("monitor-pass".into());
+    let server = TestServer::with_config(config).await;
+    let monitor = server.monitor_addr().expect("monitoring listener");
+    let (status, headers, body) = http_get(monitor, "/varz").await;
+    let varz = as_json(status, &headers, &body);
+    assert_eq!(varz["auth_required"], true);
+    assert_eq!(varz["connections"], 0);
+    assert!(varz.get("tls_required").is_none());
+    server.shutdown().await;
+}

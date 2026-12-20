@@ -2,6 +2,41 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.5.0] - 2026-12-21
+
+### 新增
+
+- S12 HTTP monitoring：`-m/--http_port` 与配置 `http_port`/`monitor_port`（0 关闭，-1 随机）。
+- `GET /healthz`：200 `application/json`、CORS `*`、紧凑 JSON `{"status":"ok"}`。
+- `GET /varz` 声明字段子集：服务器配置（max_connections、ping_interval、max_payload、
+  max_pending、max_connect_line、http_host/port 等）、累计连接、in/out 消息与字节计数、
+  客户端订阅数、`http_req_stats`、可选 auth_required/tls_required/tls_verify。
+- `GET /connz`：按 cid 排序的客户端快照；`subs` 输出按插入顺序的订阅列表；
+  `offset/limit/cid` 分页/过滤；cid、名称、lang、version、in/out 计数与连接状态。
+- 连接级原子统计、CONNECT `name/lang/version` 元数据保存、客户端订阅顺序记录、
+  服务端级累计连接/消息统计、端点请求计数。
+- 附带修正：普通服务器 `max_connect_line` 默认从错误的 65536 改为上游 `setBaselineOptions`
+  的 4096（等于默认 max_control_line）。
+- 新增 `tests/monitoring.rs` 2 个集成测试与 `tests/differential/monitoring.py`
+  （S12，11 个归一化事件：6 个 NATS 帧 + 5 个 HTTP 响应）；新增 S12 五图文档。
+
+### 验证
+
+- Rust 测试：29 个库单元测试 + 15 core + 8 governance + 5 authorization + 3 TLS + 2 monitoring
+  = **62 通过，0 失败**。
+- 差分保持：core 164 + 13 队列不变量；governance 92；authorization 129；TLS 30。
+- 新增 monitoring 差分：healthz、varz（前后两次）、connz、connz 订阅/分页，声明字段与计数一致。
+- nats-py 核心、治理、授权、TLS 互操作在参考与候选均通过。
+- 干净环境证据：`artifacts/verification/v0.5.0/`。
+
+### 尚未实现（不能宣称全量 1:1）
+
+- `/subsz`、其它监控端点、HTTPS 监控、HTTP 认证、cluster/gateway/leaf/JS 运行时统计；
+  `connz` 的 auth/user/account/state/sort/detail 过滤；`/varz.subscriptions` 的上游内部 `$SYS/$G`
+  系统订阅不属于比较子集。
+- 仍缺 JetStream、routes/gateway/leafnode、MQTT、WebSocket、nkey/JWT/operator、多账户、
+  queue-qualified/allow_responses、完整配置语言与热重载等。
+
 ## [0.4.0] - 2026-12-21
 
 ### 新增
@@ -165,3 +200,4 @@
 [0.2.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.2.0
 [0.3.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.3.0
 [0.4.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.4.0
+[0.5.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.5.0

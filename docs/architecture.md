@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.4.0）
+# 架构与并发模型（v0.5.0）
 
 ## 模块
 
@@ -11,7 +11,7 @@
 | `src/protocol.rs` | 控制行到 `Command` 的纯函数解析；`parse_size` 与上游同样只接受 1..9 位十进制数字。 |
 | `src/subject.rs` | 订阅主题、字面发布主题校验（含 `*`、`>` 的整 token 规则）。 |
 | `src/sublist.rs` | 主题 token trie：`next`、`pwc`（`*`）、`fwc`（`>`）、`psubs`、按队列名分组的 `qsubs`。 |
-| `src/server.rs` | 监听、连接任务与 TLS 传输升级、认证门禁与超时、权限快照/发布订阅检查/投递期 deny、keepalive 任务、连接/订阅上限、共享状态、发布路由、投递、自动退订、输出帧编码。 |
+| `src/server.rs` | 监听、连接任务与 TLS 传输升级、认证门禁与超时、权限快照/发布订阅检查/投递期 deny、keepalive 任务、连接/订阅上限、共享状态、发布路由、投递、自动退订、输出帧编码、HTTP monitoring（healthz/varz/connz）。 |
 
 ## 运行时结构
 
@@ -86,7 +86,7 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.4.0 的事务边界
+## v0.5.0 的事务边界
 
 - **原子快照**：SUB/UNSUB 改 trie 和 SID 索引在同一把锁内完成；发布匹配和选中投递也在同一把锁内完成。
 - **非持久化**：没有磁盘、JetStream、配置重载或监控状态；进程退出后一切订阅状态消失。
@@ -109,3 +109,5 @@ Arc<ServerShared>
   不支持 `allow_non_tls`/`tls_available`、`verify: optional`、`verify_and_map`、自定义 cipher/curve、
   pinned certs、OCSP/CRL、route/leaf/gateway/websocket TLS、证书热重载。TLS 协议栈使用 rustls，
   不保证与 Go crypto/tls 协商完全相同的 cipher suite 或握手字节。
+- **监控 HTTP**：只支持明文 HTTP 的 `/healthz`、`/varz` 声明字段子集、`/connz` 默认列表与
+  `subs/offset/limit/cid`；不支持 `/subsz`、其它端点、cluster/JS 统计、HTTPS 监控、HTTP auth。

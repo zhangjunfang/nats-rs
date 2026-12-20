@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.4.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.5.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -12,6 +12,9 @@
 多用户、allow/deny、默认权限与投递期 deny。
 [tests/differential/tls.py](../tests/differential/tls.py) 对 S11 在 TLS 内逐帧比较 NATS 响应，
 并用不变量比较被拒绝的握手组合（不受信 CA、缺少/伪造客户端证书、明文客户端）。
+[tests/differential/monitoring.py](../tests/differential/monitoring.py) 对 S12 比较
+`/healthz`、`/varz` 声明字段与 `/connz` 连接/订阅/分页响应，并与同一客户端命令产生的
+in/out 计数交叉核对。
 
 ## 总表
 
@@ -28,6 +31,7 @@
 | S09 资源上限 | `server/server.go:createClientEx` 连接门禁；`server/client.go:subsAtLimit,maxConnExceeded,maxSubsExceeded,processSubEx`；`server/opts.go` 配置键与归一化 | `src/config.rs:apply_config_text`；`src/server.rs:client_task` 的 `rejected`、`at_limit` 与 `max_subscriptions`；`State::remove_sub` | `max_connections_rejects_after_info_and_slot_is_released_on_close`；`max_subscriptions_precedes_duplicate_sid_and_unsub_frees_slots`；`zero_values_follow_upstream_normalization` | governance.py S09：连接上限 13 事件；订阅上限 24 事件（含上限先于重复 SID、UNSUB/自动退订释放名额） | 已对齐（两项上限、标量配置子集） |
 | S10 多用户与权限 | `server/opts.go:parseAuthorization,parseUsers,parseUserPermissions,parseSubjectPermission`；`server/auth.go:buildNkeysAndUsersFromOptions,processClientOrLeafAuthentication`；`server/client.go:canSubscribeInternal,pubAllowedWithResp,loadMsgDenyFilterIfNeeded,checkDenySub`；`server/sublist.go:matchFilterLevel` | `src/conf.rs`；`src/config.rs:{UserConfig,PermissionsConfig,SubjectPermission,apply_config_text,authenticate,allows_publish,allows_subscribe,denies_delivery}`；`src/subject.rs:{subject_matches_filter,filter_covers}`；`src/server.rs` 的 Connect/Sub/Pub/Hpub 分支与 `State::deliver` | 28 个库单元测试中的 conf/config 权限单元；`tests/authorization.rs` 5 个集成测试；`authorization.py` 3 个场景；`nats_py_authorization.py` | S10：multiuser 91、default-permissions 24、authorization-simple-block 14，共 129 个归一化事件 | 已对齐（声明子集） |
 | S11 TLS/mTLS | `server/server.go:createClientEx` 的 TLS 顺序、MaxConn 与认证计时器位置；`server/client.go:doTLSServerHandshake,doTLSHandshake`；`server/opts.go:parseTLS` 与 `--tls*` flags | `src/tls.rs:{build_tls,BuiltTls}`；`src/config.rs:{TlsConfig,parse_tls_block}`；`src/main.rs` TLS flags；`src/server.rs:client_task` 的 transport 分支、`InfoJson.{tls_required,tls_verify}` | 3 个 `tests/tls.rs` 集成测试（自生成 CA/证书）；`tls_block_parses_supported_subset_and_rejects_unsupported_fields` 单元；`tls.py` 3 场景；`nats_py_tls.py` | S11：tls-basic 10、mtls 10、handshake-first 10，共 30 个归一化事件；拒绝组合为不变量 | 已对齐（声明子集；不比较 TLS 套件字节） |
+| S12 HTTP monitoring | `server/monitor.go:{HandleHealthz,HandleVarz,Varz,createVarz,updateVarzRuntimeFields,HandleConnz,Connz,handleResponse}`；`server/server.go:StartMonitoring`；`server/opts.go:HTTPPort,http_port,-m` 与 `setBaselineOptions` 的 4096 默认值 | `src/server.rs:{monitor_loop,monitor_connection,varz_json,connz_json,ServerStats,count_http_request}`；`src/config.rs:http_port,max_connect_line`；`src/main.rs:http_port`；`ServerShared.{http_req_stats,start_wall,monitor_addr}`、`ClientShared` 计数与 `ClientRecord.sub_order` | `tests/monitoring.rs` 2 个集成测试；`monitoring.py` 1 个场景（11 个归一化事件：6 个 NATS 帧 + 5 个 HTTP 响应）；CLI `-m` | S12：healthz、varz、connz、connz?subs=1&limit=1、第二次 varz；声明字段/计数/订阅顺序/请求统计一致 | 已对齐（健康检查与 varz/connz 声明子集） |
 
 ## 逐场景证据索引
 
@@ -130,16 +134,28 @@
 - 官方客户端：`tests/interop/nats_py_tls.py` 在参考与候选均验证 normal TLS、mTLS、
   `tls_handshake_first`、错误 CA 拒绝、缺少客户端证书拒绝。
 
+### S12
+
+- 上游：`server/monitor.go` L49-L188、L207-L581、L757-L819、L1130-L1175、L1245-L1452、
+  L1644-L1795、L2064-L2120、L3550-L3686；`server/server.go` L3824-L3990；
+  `server/opts.go` L467、L1325-L1348、L6235-L6237、L6527-L6528。
+- Rust：`src/server.rs` 的 `monitor_loop`、`monitor_connection`、`varz_json`、`connz_json`、
+  `ServerStats`、`ServerShared.http_req_stats`、`ClientShared` 计数/元数据；`src/config.rs:http_port`；
+  `src/main.rs` 的 `-m/--http_port`；`tests/monitoring.rs`；`tests/differential/monitoring.py`。
+- 图与说明：[S12-monitoring.md](scenarios/S12-monitoring.md)。
+- 附带修正：逐版本核对上游 `setBaselineOptions` 后，普通服务器的 `max_connect_line` 默认值
+  从错误的 64 KiB 改为 4096，并由 `/varz.max_connect_line` 差分验证。
+
 ## 非场景性的版本追踪
 
 | 要求 | 实现/证据 |
 |---|---|
-| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.4.0`；`VERSION` 文件同步为 `0.4.0` |
+| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.5.0`；`VERSION` 文件同步为 `0.5.0` |
 | 上游目标版本 | `TARGET_NATS_VERSION="2.15.4"`，`INFO.version="2.15.4"` |
-| Git 标签 | `v0.4.0`（v0.1.0 至 v0.3.0 历史标签保留） |
+| Git 标签 | `v0.5.0`（v0.1.0 至 v0.4.0 历史标签保留） |
 | 变更记录 | [CHANGELOG.md](../CHANGELOG.md) |
 | 文档同步检查 | `scripts/check-version.sh` 校验 Cargo/VERSION/CHANGELOG/文档存在同一版本 |
-| 干净环境证据 | [verification.md](verification.md)；`artifacts/verification/v0.4.0/`；旧版本证据保留于各自版本目录 |
+| 干净环境证据 | [verification.md](verification.md)；`artifacts/verification/v0.5.0/`；旧版本证据保留于各自版本目录 |
 
 ## 尚未进入追踪矩阵的功能（因此不能宣称总体 1:1）
 
@@ -147,5 +163,5 @@
 gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/account、bcrypt 与权限模板、
 配置文件和热重载、监控 HTTP、账户导入导出与主题映射/转换、服务延迟指标、消息追踪、
 慢消费者、账户级连接/订阅限制、`max_pending`、通知主题、系统账户、信号控制等。
-它们在 v0.4.0 尚未实现或只未覆盖；
+它们在 v0.5.0 尚未实现或只未覆盖；
 详见[验证与覆盖边界](verification.md#未实现范围)。

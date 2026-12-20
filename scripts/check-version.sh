@@ -12,17 +12,35 @@ version="$(tr -d '[:space:]' < VERSION)"
 
 python3 - "$version" <<'PY'
 import pathlib
+import re
 import sys
-import tomllib
 
 expected = sys.argv[1]
 root = pathlib.Path.cwd()
-cargo = tomllib.loads((root / "Cargo.toml").read_text(encoding="utf-8"))
-lock = tomllib.loads((root / "Cargo.lock").read_text(encoding="utf-8"))
-package_version = cargo["package"]["version"]
+try:
+    import tomllib
+except ModuleNotFoundError:
+    tomllib = None
+if tomllib is not None:
+    cargo = tomllib.loads((root / "Cargo.toml").read_text(encoding="utf-8"))
+    lock = tomllib.loads((root / "Cargo.lock").read_text(encoding="utf-8"))
+    package_version = cargo["package"]["version"]
+    locked = [item for item in lock["package"] if item["name"] == "nats-rs"]
+    assert len(locked) == 1 and locked[0]["version"] == expected, locked
+else:
+    manifest = (root / "Cargo.toml").read_text(encoding="utf-8")
+    section = manifest.split("[package]", 1)[1].split("\n[", 1)[0]
+    match = re.search(r'^version\s*=\s*"([^"]+)"', section, re.MULTILINE)
+    assert match, "package version not found in Cargo.toml"
+    package_version = match.group(1)
+    locked_text = (root / "Cargo.lock").read_text(encoding="utf-8")
+    match = re.search(
+        r'\[\[package\]\]\s*\nname = "nats-rs"\s*\nversion = "([^"]+)"',
+        locked_text,
+    )
+    assert match, "nats-rs package not found in Cargo.lock"
+    assert match.group(1) == expected, match.group(1)
 assert package_version == expected, (package_version, expected)
-locked = [item for item in lock["package"] if item["name"] == "nats-rs"]
-assert len(locked) == 1 and locked[0]["version"] == expected, locked
 PY
 
 target_version="$(sed -n 's/^pub const TARGET_NATS_VERSION: &str = "\([^"]*\)";/\1/p' src/server.rs)"
@@ -62,8 +80,8 @@ for doc in docs/scenarios/S*.md; do
     exit 1
   }
 done
-[[ "$scenario_count" -eq 11 ]] || {
-  echo "expected 11 scenario documents, found $scenario_count" >&2
+[[ "$scenario_count" -eq 12 ]] || {
+  echo "expected 12 scenario documents, found $scenario_count" >&2
   exit 1
 }
 

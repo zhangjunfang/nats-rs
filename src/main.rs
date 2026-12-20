@@ -71,6 +71,10 @@ struct Cli {
     /// CA certificate PEM file used to verify client certificates.
     #[arg(long = "tlscacert")]
     tlscacert: Option<PathBuf>,
+
+    /// HTTP monitoring port for /healthz, /varz and /connz (0 disables, -1 random).
+    #[arg(short = 'm', long = "http_port", allow_hyphen_values = true)]
+    http_port: Option<i64>,
 }
 
 fn config_from_cli(cli: Cli) -> io::Result<ServerConfig> {
@@ -114,6 +118,15 @@ fn config_from_cli(cli: Cli) -> io::Result<ServerConfig> {
     }
     if let Some(auth) = cli.auth {
         config.auth_token = Some(auth);
+    }
+    if let Some(port) = cli.http_port {
+        if port < -1 || port > u16::MAX as i64 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "--http_port must be -1..65535",
+            ));
+        }
+        config.http_port = port;
     }
     let cli_tls = cli.tls
         || cli.tlscert.is_some()

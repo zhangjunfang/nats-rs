@@ -64,6 +64,10 @@ impl TestServer {
         self.addr
     }
 
+    pub fn monitor_addr(&self) -> Option<SocketAddr> {
+        self.server.monitor_addr()
+    }
+
     pub async fn shutdown(self) {
         self.server.shutdown().await;
     }

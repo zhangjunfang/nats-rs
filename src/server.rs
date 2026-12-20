@@ -1,9 +1,9 @@
 use std::collections::HashMap;
 use std::io;
 use std::net::SocketAddr;
-use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use bytes::Bytes;
 use rand::RngCore;
@@ -44,6 +44,7 @@ impl Server {
 /// Handle to a running listener. Dropping it triggers shutdown.
 pub struct RunningServer {
     addr: SocketAddr,
+    monitor_addr: Option<SocketAddr>,
     shutdown: Option<watch::Sender<bool>>,
     task: Option<JoinHandle<()>>,
 }
@@ -81,6 +82,23 @@ impl RunningServer {
         let socket_addr = SocketAddr::new(config.addr, config.port);
         let listener = TcpListener::bind(socket_addr).await?;
         let addr = listener.local_addr()?;
+        let monitor_listener = match config.http_port {
+            0 => None,
+            -1 => Some(TcpListener::bind(SocketAddr::new(config.addr, 0)).await?),
+            port if port > 0 && port <= u16::MAX as i64 => {
+                Some(TcpListener::bind(SocketAddr::new(config.addr, port as u16)).await?)
+            }
+            _ => {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "http_port must be -1..65535",
+                ));
+            }
+        };
+        let monitor_addr = match monitor_listener.as_ref() {
+            Some(listener) => Some(listener.local_addr()?),
+            None => None,
+        };
         let server_id = encode_nkey(13 << 3);
         let server_name = match config.server_name.as_deref() {
             Some(name) if !name.is_empty() => name.to_owned(),
@@ -99,14 +117,27 @@ impl RunningServer {
             port: addr.port(),
             tls,
             state: Mutex::new(State::default()),
+            start_wall: SystemTime::now(),
+            monitor_addr,
+            http_req_stats: Mutex::new(HashMap::new()),
         });
         let (shutdown_tx, shutdown_rx) = watch::channel(false);
         let accept_shared = shared.clone();
+        let accept_shutdown = shutdown_rx.clone();
+        let monitor_shared = shared.clone();
         let task = tokio::spawn(async move {
-            accept_loop(listener, accept_shared, shutdown_rx).await;
+            let mut tasks = JoinSet::new();
+            tasks.spawn(accept_loop(listener, accept_shared, accept_shutdown));
+            if let Some(listener) = monitor_listener {
+                tasks.spawn(async move {
+                    monitor_loop(listener, monitor_shared, shutdown_rx).await;
+                });
+            }
+            while tasks.join_next().await.is_some() {}
         });
         Ok(Self {
             addr,
+            monitor_addr,
             shutdown: Some(shutdown_tx),
             task: Some(task),
         })
@@ -118,6 +149,10 @@ impl RunningServer {
 
     pub fn local_addr(&self) -> SocketAddr {
         self.addr
+    }
+
+    pub fn monitor_addr(&self) -> Option<SocketAddr> {
+        self.monitor_addr
     }
 
     /// Signal all connection tasks and wait for the listener task to drain.
@@ -150,6 +185,9 @@ struct ServerShared {
     port: u16,
     tls: Option<BuiltTls>,
     state: Mutex<State>,
+    start_wall: SystemTime,
+    monitor_addr: Option<SocketAddr>,
+    http_req_stats: Mutex<HashMap<String, u64>>,
 }
 
 #[derive(Serialize)]
@@ -228,11 +266,26 @@ struct State {
     sublist: Sublist,
     next_cid: u64,
     next_sub_id: u64,
+    stats: ServerStats,
+    total_connections: u64,
+}
+
+#[derive(Default)]
+struct ServerStats {
+    in_msgs: u64,
+    in_bytes: u64,
+    in_client_msgs: u64,
+    in_client_bytes: u64,
+    out_msgs: u64,
+    out_bytes: u64,
+    out_client_msgs: u64,
+    out_client_bytes: u64,
 }
 
 struct ClientRecord {
     shared: Arc<ClientShared>,
     sids: HashMap<String, u64>,
+    sub_order: Vec<u64>,
 }
 
 #[derive(Clone)]
@@ -248,6 +301,7 @@ struct Subscription {
 
 struct ClientShared {
     id: u64,
+    peer: SocketAddr,
     tx: mpsc::UnboundedSender<Bytes>,
     verbose: AtomicBool,
     pedantic: AtomicBool,
@@ -259,17 +313,25 @@ struct ClientShared {
     first_pong_sent: AtomicBool,
     ping_out: AtomicUsize,
     rtt_known: AtomicBool,
+    start_wall: SystemTime,
+    start_instant: tokio::time::Instant,
     last_in: Mutex<tokio::time::Instant>,
+    in_msgs: AtomicU64,
+    in_bytes: AtomicU64,
+    out_msgs: AtomicU64,
+    out_bytes: AtomicU64,
+    meta: Mutex<ClientMeta>,
     credentials: Mutex<ClientCredentials>,
     permissions: Mutex<PermissionsConfig>,
 }
 
 impl ClientShared {
-    fn new(id: u64, tx: mpsc::UnboundedSender<Bytes>) -> Self {
+    fn new(id: u64, peer: SocketAddr, tx: mpsc::UnboundedSender<Bytes>) -> Self {
         // `defaultOpts` in nats-server v2.15.4 is
         // ClientOpts{Verbose:true, Pedantic:true, Echo:true}.
         Self {
             id,
+            peer,
             tx,
             verbose: AtomicBool::new(true),
             pedantic: AtomicBool::new(true),
@@ -281,7 +343,14 @@ impl ClientShared {
             first_pong_sent: AtomicBool::new(false),
             ping_out: AtomicUsize::new(0),
             rtt_known: AtomicBool::new(false),
+            start_wall: SystemTime::now(),
+            start_instant: tokio::time::Instant::now(),
             last_in: Mutex::new(tokio::time::Instant::now()),
+            in_msgs: AtomicU64::new(0),
+            in_bytes: AtomicU64::new(0),
+            out_msgs: AtomicU64::new(0),
+            out_bytes: AtomicU64::new(0),
+            meta: Mutex::new(ClientMeta::default()),
             credentials: Mutex::new(ClientCredentials::default()),
             permissions: Mutex::new(PermissionsConfig::default()),
         }
@@ -311,6 +380,13 @@ impl ClientShared {
 }
 
 #[derive(Clone, Default)]
+struct ClientMeta {
+    name: Option<String>,
+    lang: Option<String>,
+    version: Option<String>,
+}
+
+#[derive(Clone, Default)]
 struct ClientCredentials {
     username: Option<String>,
     password: Option<String>,
@@ -328,6 +404,9 @@ struct ClientOptions {
     username: Option<String>,
     password: Option<String>,
     token: Option<String>,
+    name: Option<String>,
+    lang: Option<String>,
+    version: Option<String>,
 }
 
 impl Default for ClientOptions {
@@ -342,6 +421,9 @@ impl Default for ClientOptions {
             username: None,
             password: None,
             token: None,
+            name: None,
+            lang: None,
+            version: None,
         }
     }
 }
@@ -349,6 +431,11 @@ impl Default for ClientOptions {
 fn load_options(client: &ClientShared) -> ClientOptions {
     let credentials = client
         .credentials
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone();
+    let meta = client
+        .meta
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .clone();
@@ -362,6 +449,9 @@ fn load_options(client: &ClientShared) -> ClientOptions {
         username: credentials.username,
         password: credentials.password,
         token: credentials.token,
+        name: meta.name,
+        lang: meta.lang,
+        version: meta.version,
     }
 }
 
@@ -381,6 +471,14 @@ fn store_options(client: &ClientShared, options: &ClientOptions) {
     credentials.username = options.username.clone();
     credentials.password = options.password.clone();
     credentials.token = options.token.clone();
+    *client
+        .meta
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = ClientMeta {
+        name: options.name.clone(),
+        lang: options.lang.clone(),
+        version: options.version.clone(),
+    };
 }
 
 fn json_bool(map: &serde_json::Map<String, Value>, key: &str, out: &mut bool) -> Result<(), ()> {
@@ -447,15 +545,15 @@ fn parse_connect_options(raw: &str, mut options: ClientOptions) -> Result<Client
         "nkey",
         "jwt",
         "sig",
-        "name",
-        "lang",
-        "version",
         "account",
         "remote_account",
         "proxy_sig",
     ] {
         validate_string_field(&map, key)?;
     }
+    json_string(&map, "name", &mut options.name)?;
+    json_string(&map, "lang", &mut options.lang)?;
+    json_string(&map, "version", &mut options.version)?;
     for key in ["import", "export"] {
         match map.get(key) {
             None | Some(Value::Null) | Some(Value::Object(_)) => {}
@@ -594,7 +692,8 @@ async fn client_task(
         let mut state = lock_state(&shared.state);
         let cid = state.next_cid;
         state.next_cid = state.next_cid.wrapping_add(1);
-        let client = Arc::new(ClientShared::new(cid, tx.clone()));
+        state.total_connections = state.total_connections.saturating_add(1);
+        let client = Arc::new(ClientShared::new(cid, peer, tx.clone()));
         let limit = shared.config.max_connections;
         let rejected = limit < 0 || (limit > 0 && state.clients.len() as i64 >= limit);
         if !rejected {
@@ -603,6 +702,7 @@ async fn client_task(
                 ClientRecord {
                     shared: client.clone(),
                     sids: HashMap::new(),
+                    sub_order: Vec::new(),
                 },
             );
         }
@@ -902,6 +1002,7 @@ async fn client_task(
                 );
                 if let Some(record) = state.clients.get_mut(&client.id) {
                     record.sids.insert(sid, id);
+                    record.sub_order.push(id);
                 }
                 drop(state);
                 if client.verbose.load(Ordering::Relaxed) {
@@ -959,6 +1060,16 @@ async fn client_task(
                             break;
                         }
                     };
+                {
+                    let mut state = lock_state(&shared.state);
+                    state.stats.in_msgs = state.stats.in_msgs.saturating_add(1);
+                    state.stats.in_bytes = state.stats.in_bytes.saturating_add(size as u64);
+                    state.stats.in_client_msgs = state.stats.in_client_msgs.saturating_add(1);
+                    state.stats.in_client_bytes =
+                        state.stats.in_client_bytes.saturating_add(size as u64);
+                    client.in_msgs.fetch_add(1, Ordering::Relaxed);
+                    client.in_bytes.fetch_add(size as u64, Ordering::Relaxed);
+                }
                 if !client.permissions_snapshot().allows_publish(&subject) {
                     send_error(
                         &client,
@@ -1014,6 +1125,18 @@ async fn client_task(
                     }
                 };
                 let (headers, payload) = data.split_at(header_len);
+                {
+                    let mut state = lock_state(&shared.state);
+                    state.stats.in_msgs = state.stats.in_msgs.saturating_add(1);
+                    state.stats.in_bytes = state.stats.in_bytes.saturating_add(total_len as u64);
+                    state.stats.in_client_msgs = state.stats.in_client_msgs.saturating_add(1);
+                    state.stats.in_client_bytes =
+                        state.stats.in_client_bytes.saturating_add(total_len as u64);
+                    client.in_msgs.fetch_add(1, Ordering::Relaxed);
+                    client
+                        .in_bytes
+                        .fetch_add(total_len as u64, Ordering::Relaxed);
+                }
                 if !client.permissions_snapshot().allows_publish(&subject) {
                     send_error(
                         &client,
@@ -1140,6 +1263,7 @@ impl State {
             if record.sids.get(&subscription.sid) == Some(&id) {
                 record.sids.remove(&subscription.sid);
             }
+            record.sub_order.retain(|value| *value != id);
         }
         Some(subscription)
     }
@@ -1186,9 +1310,18 @@ impl State {
             headers,
             payload,
         );
+        let delivered_bytes = headers.map_or(0, |value| value.len() as u64) + payload.len() as u64;
         if target.tx.send(frame).is_err() {
             return false;
         }
+        self.stats.out_msgs = self.stats.out_msgs.saturating_add(1);
+        self.stats.out_bytes = self.stats.out_bytes.saturating_add(delivered_bytes);
+        self.stats.out_client_msgs = self.stats.out_client_msgs.saturating_add(1);
+        self.stats.out_client_bytes = self.stats.out_client_bytes.saturating_add(delivered_bytes);
+        target.out_msgs.fetch_add(1, Ordering::Relaxed);
+        target
+            .out_bytes
+            .fetch_add(delivered_bytes, Ordering::Relaxed);
 
         let mut remove = false;
         if let Some(current) = self.subs.get_mut(&subscription.id) {
@@ -1376,6 +1509,389 @@ fn base32_encode(data: &[u8]) -> String {
         output.push(ALPHABET[((buffer << (5 - bits)) & 31) as usize] as char);
     }
     output
+}
+
+async fn monitor_loop(
+    listener: TcpListener,
+    shared: Arc<ServerShared>,
+    shutdown: watch::Receiver<bool>,
+) {
+    let mut tasks = JoinSet::new();
+    loop {
+        let mut wait_for_shutdown = shutdown.clone();
+        tokio::select! {
+            _ = wait_for_shutdown.wait_for(|value| *value) => break,
+            Some(_) = tasks.join_next(), if !tasks.is_empty() => {}
+            accepted = listener.accept() => {
+                match accepted {
+                    Ok((stream, _peer)) => {
+                        let server = shared.clone();
+                        tasks.spawn(async move {
+                            let _ = tokio::time::timeout(
+                                Duration::from_secs(5),
+                                monitor_connection(stream, server),
+                            )
+                            .await;
+                        });
+                    }
+                    Err(error) => {
+                        eprintln!("[ERR] monitor accept error: {error}");
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    while tasks.join_next().await.is_some() {}
+}
+
+async fn monitor_connection(mut stream: TcpStream, shared: Arc<ServerShared>) {
+    let mut buffer = Vec::new();
+    let mut chunk = [0u8; 1024];
+    loop {
+        let read = match stream.read(&mut chunk).await {
+            Ok(0) | Err(_) => return,
+            Ok(read) => read,
+        };
+        buffer.extend_from_slice(&chunk[..read]);
+        if buffer.windows(4).any(|window| window == b"\r\n\r\n") {
+            break;
+        }
+        if buffer.len() > 16 * 1024 {
+            return;
+        }
+    }
+    let Ok(text) = std::str::from_utf8(&buffer) else {
+        return;
+    };
+    let first_line = text.split("\r\n").next().unwrap_or("");
+    let mut parts = first_line.split_whitespace();
+    let method = parts.next().unwrap_or("");
+    let target = parts.next().unwrap_or("");
+    let (path, raw_query) = target.split_once('?').unwrap_or((target, ""));
+    let query = parse_query(raw_query);
+    if method != "GET" {
+        let _ = write_http_response(&mut stream, 405, "Method Not Allowed", b"", false).await;
+        return;
+    }
+    match path {
+        "/healthz" => {
+            count_http_request(&shared, "/healthz");
+            let body = serde_json::json!({"status": "ok"}).to_string();
+            let _ = write_http_response(&mut stream, 200, "OK", body.as_bytes(), true).await;
+        }
+        "/varz" => {
+            count_http_request(&shared, "/varz");
+            let value = varz_json(&shared);
+            let body = serde_json::to_vec_pretty(&value).unwrap_or_default();
+            let _ = write_http_response(&mut stream, 200, "OK", &body, true).await;
+        }
+        "/connz" => match connz_json(&shared, &query) {
+            Ok(value) => {
+                count_http_request(&shared, "/connz");
+                let body = serde_json::to_vec_pretty(&value).unwrap_or_default();
+                let _ = write_http_response(&mut stream, 200, "OK", &body, true).await;
+            }
+            Err(message) => {
+                let _ =
+                    write_http_response(&mut stream, 400, "Bad Request", message.as_bytes(), false)
+                        .await;
+            }
+        },
+        _ => {
+            let _ = write_http_response(
+                &mut stream,
+                404,
+                "Not Found",
+                b"404 page not found\n",
+                false,
+            )
+            .await;
+        }
+    }
+}
+
+async fn write_http_response(
+    stream: &mut TcpStream,
+    status: u16,
+    reason: &str,
+    body: &[u8],
+    json: bool,
+) -> io::Result<()> {
+    let content_type = if json {
+        "application/json"
+    } else {
+        "text/plain; charset=utf-8"
+    };
+    let header = format!(
+        "HTTP/1.1 {status} {reason}\r\nContent-Type: {content_type}\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        body.len()
+    );
+    stream.write_all(header.as_bytes()).await?;
+    stream.write_all(body).await?;
+    stream.flush().await
+}
+
+fn count_http_request(shared: &ServerShared, path: &str) {
+    let mut stats = shared
+        .http_req_stats
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    *stats.entry(path.to_owned()).or_insert(0) += 1;
+}
+
+fn parse_query(raw: &str) -> HashMap<String, String> {
+    let mut result = HashMap::new();
+    for pair in raw.split('&').filter(|value| !value.is_empty()) {
+        let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
+        result.insert(percent_decode(key), percent_decode(value));
+    }
+    result
+}
+
+fn percent_decode(value: &str) -> String {
+    let bytes = value.as_bytes();
+    let mut result = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        match bytes[index] {
+            b'+' => {
+                result.push(b' ');
+                index += 1;
+            }
+            b'%' if index + 2 < bytes.len() => {
+                let high = (bytes[index + 1] as char).to_digit(16);
+                let low = (bytes[index + 2] as char).to_digit(16);
+                if let (Some(high), Some(low)) = (high, low) {
+                    result.push((high * 16 + low) as u8);
+                    index += 3;
+                } else {
+                    result.push(bytes[index]);
+                    index += 1;
+                }
+            }
+            byte => {
+                result.push(byte);
+                index += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&result).into_owned()
+}
+
+fn decode_query_bool(query: &HashMap<String, String>, key: &str) -> Result<bool, String> {
+    let Some(value) = query.get(key) else {
+        return Ok(false);
+    };
+    match value.as_str() {
+        "1" | "t" | "T" | "true" | "TRUE" | "True" => Ok(true),
+        "0" | "f" | "F" | "false" | "FALSE" | "False" => Ok(false),
+        _ => Err(format!(
+            "Error decoding boolean for '{key}': strconv.ParseBool: parsing \"{value}\": invalid syntax"
+        )),
+    }
+}
+
+fn decode_query_i64(query: &HashMap<String, String>, key: &str) -> Result<i64, String> {
+    match query.get(key) {
+        None => Ok(0),
+        Some(value) => value.parse::<i64>().map_err(|_| {
+            format!("Error decoding integer for '{key}': strconv.Atoi: parsing \"{value}\": invalid syntax")
+        }),
+    }
+}
+
+fn format_rfc3339(value: SystemTime) -> String {
+    time::OffsetDateTime::from(value)
+        .format(&time::format_description::well_known::Rfc3339)
+        .unwrap_or_default()
+}
+
+fn format_duration_seconds(duration: Duration) -> String {
+    let total = duration.as_secs();
+    if total < 60 {
+        return format!("{total}s");
+    }
+    let minutes = total / 60;
+    let seconds = total % 60;
+    if minutes < 60 {
+        return format!("{minutes}m{seconds}s");
+    }
+    let hours = minutes / 60;
+    let minutes = minutes % 60;
+    format!("{hours}h{minutes}m{seconds}s")
+}
+
+fn varz_json(shared: &ServerShared) -> Value {
+    let state = lock_state(&shared.state);
+    let config = &shared.config;
+    let now = SystemTime::now();
+    let uptime = now.duration_since(shared.start_wall).unwrap_or_default();
+    let parallel = std::thread::available_parallelism()
+        .map(|value| value.get())
+        .unwrap_or(1);
+    let req_stats = shared
+        .http_req_stats
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone();
+    let mut value = Value::Object(serde_json::Map::new());
+    value["server_id"] = serde_json::json!(shared.server_id);
+    value["server_name"] = serde_json::json!(shared.server_name);
+    value["version"] = serde_json::json!(TARGET_NATS_VERSION);
+    value["proto"] = serde_json::json!(1);
+    value["host"] = serde_json::json!(shared.host);
+    value["port"] = serde_json::json!(shared.port);
+    value["max_connections"] = serde_json::json!(config.max_connections);
+    value["ping_interval"] = serde_json::json!(config.ping_interval.as_nanos() as u64);
+    value["ping_max"] = serde_json::json!(config.max_pings_out);
+    value["http_host"] = serde_json::json!(shared.host);
+    value["http_port"] =
+        serde_json::json!(shared.monitor_addr.map(|addr| addr.port()).unwrap_or(0));
+    value["http_base_path"] = serde_json::json!("");
+    value["https_port"] = serde_json::json!(0);
+    value["auth_timeout"] = serde_json::json!(config.auth_timeout.as_secs_f64());
+    value["max_control_line"] = serde_json::json!(config.max_control_line);
+    value["max_connect_line"] = serde_json::json!(config.max_connect_line);
+    value["max_payload"] = serde_json::json!(config.max_payload);
+    value["max_pending"] = serde_json::json!(64 * 1024 * 1024u64);
+    value["tls_timeout"] = serde_json::json!(2.0);
+    value["write_deadline"] = serde_json::json!(10_000_000_000u64);
+    value["start"] = serde_json::json!(format_rfc3339(shared.start_wall));
+    value["now"] = serde_json::json!(format_rfc3339(now));
+    value["uptime"] = serde_json::json!(format_duration_seconds(uptime));
+    value["mem"] = serde_json::json!(0);
+    value["cores"] = serde_json::json!(parallel);
+    value["gomaxprocs"] = serde_json::json!(parallel);
+    value["cpu"] = serde_json::json!(0.0);
+    value["connections"] = serde_json::json!(state.clients.len());
+    value["total_connections"] = serde_json::json!(state.total_connections);
+    value["routes"] = serde_json::json!(0);
+    value["remotes"] = serde_json::json!(0);
+    value["leafnodes"] = serde_json::json!(0);
+    value["in_msgs"] = serde_json::json!(state.stats.in_msgs);
+    value["in_bytes"] = serde_json::json!(state.stats.in_bytes);
+    value["in_client_msgs"] = serde_json::json!(state.stats.in_client_msgs);
+    value["in_client_bytes"] = serde_json::json!(state.stats.in_client_bytes);
+    value["out_msgs"] = serde_json::json!(state.stats.out_msgs);
+    value["out_bytes"] = serde_json::json!(state.stats.out_bytes);
+    value["out_client_msgs"] = serde_json::json!(state.stats.out_client_msgs);
+    value["out_client_bytes"] = serde_json::json!(state.stats.out_client_bytes);
+    value["slow_consumers"] = serde_json::json!(0);
+    value["stale_connections"] = serde_json::json!(0);
+    value["stalled_clients"] = serde_json::json!(0);
+    value["subscriptions"] = serde_json::json!(state.subs.len());
+    value["http_req_stats"] = serde_json::json!(req_stats);
+    value["config_load_time"] = serde_json::json!(format_rfc3339(shared.start_wall));
+    value["config_digest"] = serde_json::json!("");
+    if config.auth_required() {
+        value["auth_required"] = Value::Bool(true);
+    }
+    if shared.tls.is_some() {
+        value["tls_required"] = Value::Bool(true);
+        if shared.tls.as_ref().is_some_and(|tls| tls.verify_client) {
+            value["tls_verify"] = Value::Bool(true);
+        }
+    }
+    if let Some(limit) = config.max_subscriptions {
+        if limit > 0 {
+            value["max_subscriptions"] = serde_json::json!(limit);
+        }
+    }
+    value
+}
+
+fn connz_json(shared: &ServerShared, query: &HashMap<String, String>) -> Result<Value, String> {
+    let subscriptions = if query
+        .get("subs")
+        .is_some_and(|value| value.eq_ignore_ascii_case("detail"))
+    {
+        return Err("subscriptions detail is not supported".to_owned());
+    } else {
+        decode_query_bool(query, "subs")?
+    };
+    let offset = decode_query_i64(query, "offset")?.max(0) as usize;
+    let mut limit = decode_query_i64(query, "limit")?;
+    if limit <= 0 {
+        limit = 1024;
+    }
+    let limit = limit as usize;
+    let cid_filter = decode_query_i64(query, "cid")?;
+    if cid_filter < 0 {
+        return Err("cid must be non-negative".to_owned());
+    }
+    let cid_filter = cid_filter as u64;
+    let state = lock_state(&shared.state);
+    let now = SystemTime::now();
+    let now_instant = tokio::time::Instant::now();
+    let mut ids: Vec<u64> = state
+        .clients
+        .keys()
+        .copied()
+        .filter(|cid| cid_filter == 0 || *cid == cid_filter)
+        .collect();
+    ids.sort_unstable();
+    let total = ids.len();
+    let mut values = Vec::new();
+    for cid in ids.into_iter().skip(offset).take(limit) {
+        let record = &state.clients[&cid];
+        let client = &record.shared;
+        let last_in = *client
+            .last_in
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let last_wall = client.start_wall + last_in.saturating_duration_since(client.start_instant);
+        let meta = client
+            .meta
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone();
+        let mut info = serde_json::json!({
+            "cid": cid,
+            "kind": "Client",
+            "type": "nats",
+            "ip": client.peer.ip().to_string(),
+            "port": client.peer.port(),
+            "start": format_rfc3339(client.start_wall),
+            "last_activity": format_rfc3339(last_wall),
+            "uptime": format_duration_seconds(now_instant.saturating_duration_since(client.start_instant)),
+            "idle": format_duration_seconds(now_instant.saturating_duration_since(last_in)),
+            "pending_bytes": 0,
+            "in_msgs": client.in_msgs.load(Ordering::Relaxed),
+            "out_msgs": client.out_msgs.load(Ordering::Relaxed),
+            "in_bytes": client.in_bytes.load(Ordering::Relaxed),
+            "out_bytes": client.out_bytes.load(Ordering::Relaxed),
+            "subscriptions": record.sids.len(),
+        });
+        if let Some(name) = meta.name.filter(|value| !value.is_empty()) {
+            info["name"] = Value::String(name);
+        }
+        if let Some(lang) = meta.lang.filter(|value| !value.is_empty()) {
+            info["lang"] = Value::String(lang);
+        }
+        if let Some(version) = meta.version.filter(|value| !value.is_empty()) {
+            info["version"] = Value::String(version);
+        }
+        if subscriptions {
+            let list: Vec<String> = record
+                .sub_order
+                .iter()
+                .filter_map(|sub_id| state.subs.get(sub_id))
+                .map(|subscription| subscription.subject.clone())
+                .collect();
+            info["subscriptions_list"] = serde_json::json!(list);
+        }
+        values.push(info);
+    }
+    Ok(serde_json::json!({
+        "server_id": shared.server_id,
+        "now": format_rfc3339(now),
+        "num_connections": values.len(),
+        "total": total,
+        "offset": offset,
+        "limit": limit,
+        "connections": values,
+    }))
 }
 
 #[cfg(test)]

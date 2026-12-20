@@ -24,6 +24,7 @@
 | S09 | 最大连接数、每连接最大订阅数、错误与名额释放 | [S09](scenarios/S09-resource-limits.md) | v0.2.0 已实现并差分验证 |
 | S10 | 多用户认证、每用户发布/订阅 allow/deny、默认权限与投递期 deny | [S10](scenarios/S10-authorization-permissions.md) | v0.3.0 已实现并差分验证 |
 | S11 | TLS 传输、mTLS 客户端证书、TLS Handshake First、`tls {}` 配置 | [S11](scenarios/S11-tls.md) | v0.4.0 已实现并差分验证 |
+| S12 | HTTP monitoring：healthz、varz 子集、connz 连接/订阅/分页、消息与请求计数 | [S12](scenarios/S12-monitoring.md) | v0.5.0 已实现并差分验证 |
 
 ## 每份场景文档的图
 
@@ -39,9 +40,9 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 
 ## 当前版本
 
-- Rust 包/标签：`v0.4.0`
+- Rust 包/标签：`v0.5.0`
 - 行为目标：`nats-server v2.15.4`
 - 上游提交：`0045630c9d65e23d6173642b071d4c5d78d0de87`
 - INFO 中 `version` 字段：`2.15.4`，表示该协议兼容目标；Rust 产物版本由 `nats-rs --version` 报告。
-- v0.1.0 至 v0.3.0 的场景文档与验证证据仍在仓库历史及各自 `artifacts/verification/` 目录中保留。
+- v0.1.0 至 v0.4.0 的场景文档与验证证据仍在仓库历史及各自 `artifacts/verification/` 目录中保留。
 - 未实现范围与后续轮次计划见[验证与覆盖边界](verification.md#未实现范围)。
