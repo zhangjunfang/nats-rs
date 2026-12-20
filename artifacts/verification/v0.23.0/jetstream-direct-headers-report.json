@@ -1,0 +1,98 @@
+{
+  "candidate": "/tmp/nats-rs-clean.d8sDGWVE/target/release/nats-rs",
+  "candidate_transcript": [
+    [
+      "direct-user-headers-seq1",
+      {
+        "data": "b25l",
+        "headers": {
+          "Nats-Sequence": "1",
+          "Nats-Stream": "ORDERS",
+          "Nats-Subject": "orders.a",
+          "Nats-Time-Stamp": "<time>",
+          "X-More": "123",
+          "X-Test": "abc"
+        }
+      }
+    ],
+    [
+      "direct-user-headers-seq2",
+      {
+        "data": "dHdv",
+        "headers": {
+          "KV-Operation": "DEL",
+          "Nats-Sequence": "2",
+          "Nats-Stream": "ORDERS",
+          "Nats-Subject": "orders.a",
+          "Nats-Time-Stamp": "<time>"
+        }
+      }
+    ],
+    [
+      "direct-user-headers-subject-path",
+      {
+        "data": "dHdv",
+        "headers": {
+          "KV-Operation": "DEL",
+          "Nats-Sequence": "2",
+          "Nats-Stream": "ORDERS",
+          "Nats-Subject": "orders.a",
+          "Nats-Time-Stamp": "<time>"
+        }
+      }
+    ]
+  ],
+  "passed": true,
+  "reference": "/tmp/nats-rs-clean.d8sDGWVE/reference/nats-server-v2.15.4-linux-amd64/nats-server",
+  "reference_transcript": [
+    [
+      "direct-user-headers-seq1",
+      {
+        "data": "b25l",
+        "headers": {
+          "Nats-Sequence": "1",
+          "Nats-Stream": "ORDERS",
+          "Nats-Subject": "orders.a",
+          "Nats-Time-Stamp": "<time>",
+          "X-More": "123",
+          "X-Test": "abc"
+        }
+      }
+    ],
+    [
+      "direct-user-headers-seq2",
+      {
+        "data": "dHdv",
+        "headers": {
+          "KV-Operation": "DEL",
+          "Nats-Sequence": "2",
+          "Nats-Stream": "ORDERS",
+          "Nats-Subject": "orders.a",
+          "Nats-Time-Stamp": "<time>"
+        }
+      }
+    ],
+    [
+      "direct-user-headers-subject-path",
+      {
+        "data": "dHdv",
+        "headers": {
+          "KV-Operation": "DEL",
+          "Nats-Sequence": "2",
+          "Nats-Stream": "ORDERS",
+          "Nats-Subject": "orders.a",
+          "Nats-Time-Stamp": "<time>"
+        }
+      }
+    ]
+  ],
+  "scenarios": [
+    {
+      "candidate_events": 3,
+      "equal": true,
+      "reference_events": 3,
+      "scenario": "S25-jetstream-direct-headers"
+    }
+  ],
+  "target_nats_server": "v2.15.4"
+}

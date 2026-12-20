@@ -1,0 +1,354 @@
+{
+  "candidate": "/tmp/nats-rs-clean.d8sDGWVE/target/release/nats-rs",
+  "candidate_transcript": [
+    [
+      "stream-names-all",
+      {
+        "limit": 1024,
+        "offset": 0,
+        "streams": [
+          "AUDIT",
+          "EVENTS",
+          "MULTI",
+          "ORDERS"
+        ],
+        "total": 4,
+        "type": "io.nats.jetstream.api.v1.stream_names_response"
+      }
+    ],
+    [
+      "stream-names-offset-1",
+      {
+        "limit": 1024,
+        "offset": 1,
+        "streams": [
+          "EVENTS",
+          "MULTI",
+          "ORDERS"
+        ],
+        "total": 4,
+        "type": "io.nats.jetstream.api.v1.stream_names_response"
+      }
+    ],
+    [
+      "stream-names-offset-10",
+      {
+        "limit": 1024,
+        "offset": 4,
+        "streams": null,
+        "total": 4,
+        "type": "io.nats.jetstream.api.v1.stream_names_response"
+      }
+    ],
+    [
+      "stream-names-subject-orders",
+      {
+        "limit": 1024,
+        "offset": 0,
+        "streams": [
+          "ORDERS"
+        ],
+        "total": 1,
+        "type": "io.nats.jetstream.api.v1.stream_names_response"
+      }
+    ],
+    [
+      "stream-names-subject-orders-deep",
+      {
+        "limit": 1024,
+        "offset": 0,
+        "streams": null,
+        "total": 0,
+        "type": "io.nats.jetstream.api.v1.stream_names_response"
+      }
+    ],
+    [
+      "stream-names-subject-audit",
+      {
+        "limit": 1024,
+        "offset": 0,
+        "streams": [
+          "AUDIT"
+        ],
+        "total": 1,
+        "type": "io.nats.jetstream.api.v1.stream_names_response"
+      }
+    ],
+    [
+      "stream-names-subject-unknown",
+      {
+        "limit": 1024,
+        "offset": 0,
+        "streams": null,
+        "total": 0,
+        "type": "io.nats.jetstream.api.v1.stream_names_response"
+      }
+    ],
+    [
+      "stream-names-subject-events-deep",
+      {
+        "limit": 1024,
+        "offset": 0,
+        "streams": [
+          "EVENTS"
+        ],
+        "total": 1,
+        "type": "io.nats.jetstream.api.v1.stream_names_response"
+      }
+    ],
+    [
+      "stream-names-subject-m",
+      {
+        "limit": 1024,
+        "offset": 0,
+        "streams": [
+          "MULTI"
+        ],
+        "total": 1,
+        "type": "io.nats.jetstream.api.v1.stream_names_response"
+      }
+    ],
+    [
+      "stream-names-subject-multi",
+      {
+        "limit": 1024,
+        "offset": 0,
+        "streams": [
+          "MULTI"
+        ],
+        "total": 1,
+        "type": "io.nats.jetstream.api.v1.stream_names_response"
+      }
+    ],
+    [
+      "stream-names-subject-offset-0",
+      {
+        "limit": 1024,
+        "offset": 0,
+        "streams": [
+          "ORDERS"
+        ],
+        "total": 1,
+        "type": "io.nats.jetstream.api.v1.stream_names_response"
+      }
+    ],
+    [
+      "stream-names-subject-offset-1",
+      {
+        "limit": 1024,
+        "offset": 1,
+        "streams": null,
+        "total": 1,
+        "type": "io.nats.jetstream.api.v1.stream_names_response"
+      }
+    ],
+    [
+      "stream-names-subject-wildcard",
+      {
+        "limit": 1024,
+        "offset": 0,
+        "streams": [
+          "ORDERS"
+        ],
+        "total": 1,
+        "type": "io.nats.jetstream.api.v1.stream_names_response"
+      }
+    ],
+    [
+      "stream-names-subject-limit-error",
+      {
+        "error": {
+          "code": 400,
+          "description": "invalid JSON: json: unknown field \"limit\"",
+          "err_code": 10025
+        },
+        "limit": 0,
+        "offset": 0,
+        "streams": null,
+        "total": 0,
+        "type": "io.nats.jetstream.api.v1.stream_names_response"
+      }
+    ]
+  ],
+  "passed": true,
+  "reference": "/tmp/nats-rs-clean.d8sDGWVE/reference/nats-server-v2.15.4-linux-amd64/nats-server",
+  "reference_transcript": [
+    [
+      "stream-names-all",
+      {
+        "limit": 1024,
+        "offset": 0,
+        "streams": [
+          "AUDIT",
+          "EVENTS",
+          "MULTI",
+          "ORDERS"
+        ],
+        "total": 4,
+        "type": "io.nats.jetstream.api.v1.stream_names_response"
+      }
+    ],
+    [
+      "stream-names-offset-1",
+      {
+        "limit": 1024,
+        "offset": 1,
+        "streams": [
+          "EVENTS",
+          "MULTI",
+          "ORDERS"
+        ],
+        "total": 4,
+        "type": "io.nats.jetstream.api.v1.stream_names_response"
+      }
+    ],
+    [
+      "stream-names-offset-10",
+      {
+        "limit": 1024,
+        "offset": 4,
+        "streams": null,
+        "total": 4,
+        "type": "io.nats.jetstream.api.v1.stream_names_response"
+      }
+    ],
+    [
+      "stream-names-subject-orders",
+      {
+        "limit": 1024,
+        "offset": 0,
+        "streams": [
+          "ORDERS"
+        ],
+        "total": 1,
+        "type": "io.nats.jetstream.api.v1.stream_names_response"
+      }
+    ],
+    [
+      "stream-names-subject-orders-deep",
+      {
+        "limit": 1024,
+        "offset": 0,
+        "streams": null,
+        "total": 0,
+        "type": "io.nats.jetstream.api.v1.stream_names_response"
+      }
+    ],
+    [
+      "stream-names-subject-audit",
+      {
+        "limit": 1024,
+        "offset": 0,
+        "streams": [
+          "AUDIT"
+        ],
+        "total": 1,
+        "type": "io.nats.jetstream.api.v1.stream_names_response"
+      }
+    ],
+    [
+      "stream-names-subject-unknown",
+      {
+        "limit": 1024,
+        "offset": 0,
+        "streams": null,
+        "total": 0,
+        "type": "io.nats.jetstream.api.v1.stream_names_response"
+      }
+    ],
+    [
+      "stream-names-subject-events-deep",
+      {
+        "limit": 1024,
+        "offset": 0,
+        "streams": [
+          "EVENTS"
+        ],
+        "total": 1,
+        "type": "io.nats.jetstream.api.v1.stream_names_response"
+      }
+    ],
+    [
+      "stream-names-subject-m",
+      {
+        "limit": 1024,
+        "offset": 0,
+        "streams": [
+          "MULTI"
+        ],
+        "total": 1,
+        "type": "io.nats.jetstream.api.v1.stream_names_response"
+      }
+    ],
+    [
+      "stream-names-subject-multi",
+      {
+        "limit": 1024,
+        "offset": 0,
+        "streams": [
+          "MULTI"
+        ],
+        "total": 1,
+        "type": "io.nats.jetstream.api.v1.stream_names_response"
+      }
+    ],
+    [
+      "stream-names-subject-offset-0",
+      {
+        "limit": 1024,
+        "offset": 0,
+        "streams": [
+          "ORDERS"
+        ],
+        "total": 1,
+        "type": "io.nats.jetstream.api.v1.stream_names_response"
+      }
+    ],
+    [
+      "stream-names-subject-offset-1",
+      {
+        "limit": 1024,
+        "offset": 1,
+        "streams": null,
+        "total": 1,
+        "type": "io.nats.jetstream.api.v1.stream_names_response"
+      }
+    ],
+    [
+      "stream-names-subject-wildcard",
+      {
+        "limit": 1024,
+        "offset": 0,
+        "streams": [
+          "ORDERS"
+        ],
+        "total": 1,
+        "type": "io.nats.jetstream.api.v1.stream_names_response"
+      }
+    ],
+    [
+      "stream-names-subject-limit-error",
+      {
+        "error": {
+          "code": 400,
+          "description": "invalid JSON: json: unknown field \"limit\"",
+          "err_code": 10025
+        },
+        "limit": 0,
+        "offset": 0,
+        "streams": null,
+        "total": 0,
+        "type": "io.nats.jetstream.api.v1.stream_names_response"
+      }
+    ]
+  ],
+  "scenarios": [
+    {
+      "candidate_events": 14,
+      "equal": true,
+      "reference_events": 14,
+      "scenario": "S26-jetstream-stream-names-subject"
+    }
+  ],
+  "target_nats_server": "v2.15.4"
+}
