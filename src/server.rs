@@ -381,6 +381,7 @@ struct ClientShared {
     meta: Mutex<ClientMeta>,
     credentials: Mutex<ClientCredentials>,
     permissions: Mutex<PermissionsConfig>,
+    authorized_user: Mutex<Option<String>>,
 }
 
 impl ClientShared {
@@ -411,6 +412,7 @@ impl ClientShared {
             meta: Mutex::new(ClientMeta::default()),
             credentials: Mutex::new(ClientCredentials::default()),
             permissions: Mutex::new(PermissionsConfig::default()),
+            authorized_user: Mutex::new(None),
         }
     }
 
@@ -427,6 +429,20 @@ impl ClientShared {
             .permissions
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner()) = permissions;
+    }
+
+    fn set_authorized_user(&self, user: Option<String>) {
+        *self
+            .authorized_user
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = user;
+    }
+
+    fn authorized_user(&self) -> Option<String> {
+        self.authorized_user
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
     }
 
     fn permissions_snapshot(&self) -> PermissionsConfig {
@@ -962,6 +978,11 @@ async fn client_task(
                     break;
                 };
                 client.set_permissions(permissions);
+                client.set_authorized_user(shared.config.authorized_user_name(
+                    options.username.as_deref(),
+                    options.password.as_deref(),
+                    options.token.as_deref(),
+                ));
                 authorized = true;
 
                 // ClientProtoZero..=ClientProtoInfo in v2.15.4 are 0..=1.
@@ -3946,6 +3967,7 @@ fn varz_json(shared: &ServerShared) -> Value {
 }
 
 fn connz_json(shared: &ServerShared, query: &HashMap<String, String>) -> Result<Value, String> {
+    let authorized_user = decode_query_bool(query, "auth")?;
     let subscriptions = if query
         .get("subs")
         .is_some_and(|value| value.eq_ignore_ascii_case("detail"))
@@ -4015,6 +4037,11 @@ fn connz_json(shared: &ServerShared, query: &HashMap<String, String>) -> Result<
         }
         if let Some(version) = meta.version.filter(|value| !value.is_empty()) {
             info["version"] = Value::String(version);
+        }
+        if authorized_user {
+            if let Some(user) = client.authorized_user() {
+                info["authorized_user"] = Value::String(user);
+            }
         }
         if subscriptions {
             let list: Vec<String> = record

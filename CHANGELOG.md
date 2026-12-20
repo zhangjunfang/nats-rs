@@ -2,6 +2,46 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.26.0] - 2026-12-21
+
+### 新增
+
+- S33 `/connz?auth=1` authorized_user 投影：
+  - `GET /connz?auth=1` / `?auth=true`：每个已认证连接增加 `"authorized_user"`：
+    - 无凭据 no_auth_user 回退 guest → `"guest"`；
+    - users 列表 alice/alicepw → `"alice"`，bob/bobpw → `"bob"`；
+  - `GET /connz` 或 `?auth=0`：连接对象不包含 `authorized_user` 字段；
+  - `?auth=maybe` → 400 text/plain 精确
+    `Error decoding boolean for 'auth': strconv.ParseBool: parsing "maybe": invalid syntax`；
+  - `ServerConfig.authorized_user_name`：空凭据 no_auth_user 配置名、users 匹配配置名、
+    simple authorization.user 匹配配置名；token-only/未认证→None；
+  - `ClientShared` 保存 authorized_user Mutex；CONNECT 成功路径 set；`connz_json` auth 真值输出；
+  - Rust monitoring 测试扩至 6；差分 5 事件；nats-py 3 客户端（无凭据 guest、alice、bob）+
+    HTTP 5 检查互操作。
+- 新增 S33 五图文档；新增 `tests/differential/monitoring_connz_auth.py` 与
+  `tests/interop/nats_py_monitoring_connz_auth.py`。
+
+### 验证
+
+- Rust 测试：29 单元 + 15 core + 8 governance + 6 authorization + 3 TLS + 6 monitoring + 19 JetStream
+  = **86 通过，0 失败**。
+- 既有差分保持：core 164+13；governance 92；authorization 129；TLS 30；monitoring 11；
+  JetStream 14/9/11/7/9/14/7/16/22/8/6/11/3/14/22/10；healthz 36；no_auth_user 11；topology 7；
+  accountz 3。
+- 新增 connz auth 差分：**5 个归一化事件一致**（auth=1/auth=true 映射 guest/alice/bob；
+  默认/auth=0 字段缺失；auth=maybe 400 文案）。
+- nats-py 二十五套互操作（新增 connz auth）在参考与候选均通过。
+- 干净环境证据：`artifacts/verification/v0.26.0/`。
+
+### 尚未实现 / 仅子集
+
+- 仅验证 users 列表 + no_auth_user + 显式 user/password 的 authorized_user；token-only、
+  simple token、nkey/JWT、TLS cert/verify_and_map、auth callout 未验证（候选 token-only 不输出字段）；
+- 200 差分只比较连接 name→authorized_user、total/num_connections，不比较 cid/时间/计数/
+  subs=detail/sort/name/ip 过滤等；既有 v0.25 `/accountz?acc=<known>` 详情未实现（候选 501）仍存在；
+- 仍缺 `/subsz`、`/jsz`、非空 `/routez` 等监控细节、HTTP auth/HTTPS、file/Raft/集群、MQTT、
+  WebSocket、nkey/JWT/operator、多账户、完整配置/热重载等。
+
 ## [0.25.0] - 2026-12-21
 
 ### 新增
@@ -1015,3 +1055,4 @@
 [0.23.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.23.0
 [0.24.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.24.0
 [0.25.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.25.0
+[0.26.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.26.0

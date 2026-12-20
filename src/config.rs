@@ -269,6 +269,52 @@ impl ServerConfig {
         self.authenticate(username, password, token).is_some()
     }
 
+    /// Username exposed by `/connz?auth=1` for the authenticated connection.
+    /// Only users-list/simple username matches produce a value; token auth and
+    /// unauthenticated connections have no authorized username.
+    pub fn authorized_user_name(
+        &self,
+        username: Option<&str>,
+        password: Option<&str>,
+        token: Option<&str>,
+    ) -> Option<String> {
+        self.authenticate(username, password, token)?;
+        let no_credentials = username.unwrap_or("").is_empty()
+            && password.unwrap_or("").is_empty()
+            && token.unwrap_or("").is_empty();
+        if no_credentials {
+            if let Some(name) = nonempty(&self.no_auth_user) {
+                if let Some(user) = self.users.iter().rev().find(|user| user.username == name) {
+                    return Some(user.username.clone());
+                }
+            }
+        }
+        if !self.users.is_empty() {
+            if let Some(user) = self.users.iter().rev().find(|candidate| {
+                constant_time_eq(
+                    candidate.username.as_bytes(),
+                    username.unwrap_or("").as_bytes(),
+                )
+            }) {
+                if constant_time_eq(user.password.as_bytes(), password.unwrap_or("").as_bytes()) {
+                    return Some(user.username.clone());
+                }
+            }
+        }
+        if let Some(expected_user) = nonempty(&self.username) {
+            let user_ok =
+                constant_time_eq(expected_user.as_bytes(), username.unwrap_or("").as_bytes());
+            let password_ok = constant_time_eq(
+                self.password.as_deref().unwrap_or("").as_bytes(),
+                password.unwrap_or("").as_bytes(),
+            );
+            if user_ok && password_ok {
+                return Some(expected_user.to_owned());
+            }
+        }
+        None
+    }
+
     fn apply_authorization(&mut self, value: &Value) -> Result<(), String> {
         let entries = value
             .as_map()

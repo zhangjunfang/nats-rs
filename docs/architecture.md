@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.25.0）
+# 架构与并发模型（v0.26.0）
 
 ## 模块
 
@@ -86,7 +86,7 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.25.0 的事务边界
+## v0.26.0 的事务边界
 
 - **原子快照**：SUB/UNSUB 改 trie 和 SID 索引在同一把锁内完成；发布匹配和选中投递也在同一把锁内完成。
 - **非持久化**：没有磁盘、JetStream、配置重载或监控状态；进程退出后一切订阅状态消失。
@@ -112,7 +112,9 @@ Arc<ServerShared>
 - **监控 HTTP**：只支持明文 HTTP 的 `/healthz`（默认 ok；自 v0.22 支持 7 个布尔查询参数的
   ParseBool 校验、stream/consumer 关系 400 JSON、JS 开启时 default account `$G` 与内存 stream
   的 404 错误投影、details 错误结构）、`/varz` 声明字段子集、`/connz` 默认列表与
-  `subs/offset/limit/cid`；自 v0.24 支持单节点空拓扑 `/routez`（server_id/server_name/now/
+  `subs/offset/limit/cid`（自 v0.26 增加 `auth=1/true` 的 `authorized_user`：users 匹配与
+  no_auth_user 空凭据回退为配置用户名；无 auth/auth=0 省略；非法 auth 400 text/plain Go 文案）；
+  自 v0.24 支持单节点空拓扑 `/routez`（server_id/server_name/now/
   num_routes0/routes[]）、`/gatewayz`（outbound_gateways/inbound_gateways 空 maps，无 server_name）、
   `/leafz`（leafnodes0/leafs[]，无 server_name），空拓扑下查询参数无额外字段；自 v0.25 支持
   `/accountz` 默认列表（server_id/now/system_account:$SYS/accounts 集合 {$G,$SYS}，accounts 顺序

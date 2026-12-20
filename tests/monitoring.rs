@@ -460,3 +460,89 @@ async fn accountz_default_list_unknown_account_and_detail_not_implemented() {
     }
     server.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn connz_auth_adds_authorized_user_for_users_and_no_auth_user() {
+    let mut config = local_config();
+    config
+        .apply_config_text(
+            r#"
+authorization {
+    users: [
+        { user: "guest", password: "guestpw" },
+        { user: "alice", password: "alicepw" },
+        { user: "bob", password: "bobpw" }
+    ]
+}
+no_auth_user: "guest"
+"#,
+        )
+        .unwrap();
+    let server = TestServer::with_config(config).await;
+    let monitor = server.monitor_addr().expect("monitoring listener");
+
+    let (mut guest, _) = Client::connect_and_read_info(server.addr()).await;
+    guest
+        .send_text(
+            "CONNECT {\"verbose\":false,\"pedantic\":false,\"headers\":true,\"name\":\"noauth-guest\"}\r\nPING\r\n",
+        )
+        .await;
+    assert_eq!(guest.read_frame().await, Frame::Pong);
+    let mut authenticated = Vec::new();
+    for (user, password, name) in [
+        ("alice", "alicepw", "alice-client"),
+        ("bob", "bobpw", "bob-client"),
+    ] {
+        let (mut client, _) = Client::connect_and_read_info(server.addr()).await;
+        client
+            .send_text(&format!(
+                "CONNECT {{\"verbose\":false,\"pedantic\":false,\"headers\":true,\"user\":\"{user}\",\"pass\":\"{password}\",\"name\":\"{name}\"}}\r\nPING\r\n"
+            ))
+            .await;
+        assert_eq!(client.read_frame().await, Frame::Pong);
+        authenticated.push(client);
+    }
+
+    for (path, expect_auth) in [
+        ("/connz?auth=1", true),
+        ("/connz?auth=true", true),
+        ("/connz", false),
+        ("/connz?auth=0", false),
+    ] {
+        let (status, headers, body) = http_get(monitor, path).await;
+        let value = as_json(status, &headers, &body);
+        assert_eq!(value["total"], 3);
+        let mut found = std::collections::HashMap::new();
+        for connection in value["connections"].as_array().unwrap() {
+            let name = connection["name"].as_str().unwrap().to_owned();
+            if expect_auth {
+                found.insert(
+                    name,
+                    connection["authorized_user"].as_str().unwrap().to_owned(),
+                );
+            } else {
+                assert!(
+                    connection.get("authorized_user").is_none(),
+                    "{path}: {connection}"
+                );
+            }
+        }
+        if expect_auth {
+            assert_eq!(found.get("noauth-guest").map(String::as_str), Some("guest"));
+            assert_eq!(found.get("alice-client").map(String::as_str), Some("alice"));
+            assert_eq!(found.get("bob-client").map(String::as_str), Some("bob"));
+        }
+    }
+    let (status, headers, body) = http_get(monitor, "/connz?auth=maybe").await;
+    assert_eq!(status, 400);
+    assert_eq!(
+        headers.get("content-type").map(String::as_str),
+        Some("text/plain; charset=utf-8")
+    );
+    assert_eq!(
+        String::from_utf8(body).unwrap(),
+        "Error decoding boolean for 'auth': strconv.ParseBool: parsing \"maybe\": invalid syntax"
+    );
+    drop(authenticated);
+    server.shutdown().await;
+}
