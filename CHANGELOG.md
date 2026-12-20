@@ -2,6 +2,48 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.20.0] - 2026-12-21
+
+### 新增
+
+- S27 JetStream State.bytes 精确公式与 max_bytes：
+  - `js_record_size = subject.len + 原始 headers 块.len + payload.len + 16`；
+    `js_state.bytes` 改为精确求和（此前为近似）：bytes.a/hello→28，再带 X:y header 块→综合74，
+    bytes.longer/hello→107；
+  - `max_bytes`（全局，字节）discard old：插入并分配 seq 后，按 max_msgs 后 max_bytes 的顺序移除
+    最旧消息直到满足上限；例 LIMITOLD max_bytes=50、每条26字节 → 始终 messages1/bytes26/first=last=新seq；
+  - 单条大于 max_bytes 且 discard old：PubAck 仍成功 seq递增，但消息立即被淘汰，空流
+    messages0/bytes0/first_seq=last_seq+1（TOOBIG seq1 后 first2 last1）；
+  - discard=new 预检：当前 bytes + 新记录大小 > max_bytes → 拒绝、不存、不推进 seq，返回
+    `{"error":{"code":503,"err_code":10077,"description":"maximum bytes exceeded"},"stream":"...","seq":0}`；
+    例 DISCARDNEW 50B 接受 hello1（26B），hello2/3 拒绝且 state 保持1条/26B；DNTOOBIG 10B 首条即拒；
+  - nats-py `StreamState.bytes`、`add_stream(max_bytes=...)`、discard new
+    `ServiceUnavailableError(10077,"maximum bytes exceeded")` 互操作通过。
+- 新增 S27 五图文档；`tests/jetstream.rs` 扩展至 18 个测试；
+  新增 `tests/differential/jetstream_max_bytes.py`（22 个归一化事件）与
+  `tests/interop/nats_py_jetstream_max_bytes.py`。
+
+### 验证
+
+- Rust 测试：29 单元 + 15 core + 8 governance + 5 authorization + 3 TLS + 2 monitoring + 18 JetStream
+  = **80 通过，0 失败**。
+- 既有差分保持：core 164+13；governance 92；authorization 129；TLS 30；monitoring 11；
+  JetStream Stream 14；Consumer 9；Redelivery 11；Push 7；Admin 9；Cleanup 14；Direct 7；KV 16；
+  Limits 22；Consumer Admin 8；KV Watch 6；TTL 11；Direct Headers 3；STREAM.NAMES 14。
+- 新增 max_bytes 差分：**22 个归一化事件一致**（精确 bytes 状态、LIMITOLD 四轮、TOOBIG 空流、
+  DISCARDNEW 拒绝、DNTOOBIG 拒绝）。
+- nats-py 十九套互操作（新增 max_bytes/bytes）在参考与候选均通过。
+- 干净环境证据：`artifacts/verification/v0.20.0/`。
+
+### 尚未实现 / 仅子集
+
+- bytes 公式仅验证无 headers 与普通单行 header 块；不验证多行/重复/空 header 极端格式；
+- max_bytes 只全局 old/new；无 per-subject bytes、file 磁盘占用/压缩/副本/集群大小、
+  与 max_msgs 同时超限时错误优先级未单独差分；无后台 TTL timer；
+- 仍缺 ordered consumer 完整 flow control/heartbeat/重置、KV direct 高级/object store、
+  file/Raft/集群、routes/gateway/leafnode、MQTT、WebSocket、nkey/JWT/operator、多账户、
+  完整配置/热重载、`/subsz` 等。
+
 ## [0.19.0] - 2026-12-21
 
 ### 新增
@@ -770,3 +812,4 @@
 [0.17.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.17.0
 [0.18.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.18.0
 [0.19.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.19.0
+[0.20.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.20.0

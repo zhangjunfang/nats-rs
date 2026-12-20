@@ -1956,3 +1956,121 @@ async fn stream_names_subject_discovery_and_subscribe_without_stream() {
     assert_eq!(client.read_frame().await, Frame::Pong);
     server.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn state_bytes_formula_and_max_bytes_retention() {
+    let server = TestServer::with_config(local_js_config(true)).await;
+    let (mut client, _info) = Client::connect_and_read_info(server.addr()).await;
+    client
+        .send_text(
+            "CONNECT {\"verbose\":false,\"pedantic\":false,\"headers\":true,\"protocol\":0}\r\n\
+             SUB _INBOX.js 1\r\nPING\r\n",
+        )
+        .await;
+    assert_eq!(client.read_frame().await, Frame::Pong);
+    async fn create(client: &mut Client, payload: Value) {
+        let name = payload["name"].as_str().unwrap().to_owned();
+        let _ = js_request(
+            client,
+            &format!("$JS.API.STREAM.CREATE.{name}"),
+            payload.to_string().as_bytes(),
+        )
+        .await;
+    }
+
+    create(
+        &mut client,
+        json!({"name": "BYTES", "subjects": ["bytes.*"], "storage": "memory"}),
+    )
+    .await;
+    let _ = js_request(&mut client, "bytes.a", b"hello").await;
+    let info = js_request(&mut client, "$JS.API.STREAM.INFO.BYTES", b"{}").await;
+    assert_eq!(info["state"]["bytes"], 28);
+    let headers = b"NATS/1.0\r\nX: y\r\n\r\n";
+    let ack = js_publish_with_headers(&mut client, "bytes.a", headers, b"hello").await;
+    assert_eq!(ack["seq"], 2);
+    let info = js_request(&mut client, "$JS.API.STREAM.INFO.BYTES", b"{}").await;
+    assert_eq!(info["state"]["bytes"], 74);
+    let _ = js_request(&mut client, "bytes.longer", b"hello").await;
+    let info = js_request(&mut client, "$JS.API.STREAM.INFO.BYTES", b"{}").await;
+    assert_eq!(info["state"]["bytes"], 107);
+    assert_eq!(info["state"]["messages"], 3);
+
+    create(
+        &mut client,
+        json!({
+            "name": "LIMITOLD", "subjects": ["mb.*"], "storage": "memory",
+            "max_bytes": 50,
+        }),
+    )
+    .await;
+    for index in 1..=4 {
+        let ack = js_request(&mut client, "mb.a", format!("hello{index}").as_bytes()).await;
+        assert_eq!(ack["seq"], index);
+        let info = js_request(&mut client, "$JS.API.STREAM.INFO.LIMITOLD", b"{}").await;
+        assert_eq!(info["state"]["messages"], 1);
+        assert_eq!(info["state"]["bytes"], 26);
+        assert_eq!(info["state"]["first_seq"], index);
+        assert_eq!(info["state"]["last_seq"], index);
+    }
+
+    create(
+        &mut client,
+        json!({
+            "name": "TOOBIG", "subjects": ["tb.*"], "storage": "memory",
+            "max_bytes": 10,
+        }),
+    )
+    .await;
+    assert_eq!(js_request(&mut client, "tb.a", b"hello").await["seq"], 1);
+    let info = js_request(&mut client, "$JS.API.STREAM.INFO.TOOBIG", b"{}").await;
+    assert_eq!(info["state"]["messages"], 0);
+    assert_eq!(info["state"]["bytes"], 0);
+    assert_eq!(info["state"]["first_seq"], 2);
+    assert_eq!(info["state"]["last_seq"], 1);
+    assert!(info["state"].get("num_subjects").is_none());
+
+    create(
+        &mut client,
+        json!({
+            "name": "DISCARDNEW", "subjects": ["dn.*"], "storage": "memory",
+            "max_bytes": 50, "discard": "new",
+        }),
+    )
+    .await;
+    assert_eq!(js_request(&mut client, "dn.a", b"hello1").await["seq"], 1);
+    for payload in [b"hello2".as_slice(), b"hello3".as_slice()] {
+        let error = js_request(&mut client, "dn.a", payload).await;
+        assert_eq!(error["error"]["code"], 503);
+        assert_eq!(error["error"]["err_code"], 10077);
+        assert_eq!(error["error"]["description"], "maximum bytes exceeded");
+        assert_eq!(error["stream"], "DISCARDNEW");
+        assert_eq!(error["seq"], 0);
+    }
+    let info = js_request(&mut client, "$JS.API.STREAM.INFO.DISCARDNEW", b"{}").await;
+    assert_eq!(info["state"]["messages"], 1);
+    assert_eq!(info["state"]["bytes"], 26);
+    assert_eq!(info["state"]["first_seq"], 1);
+    assert_eq!(info["state"]["last_seq"], 1);
+
+    create(
+        &mut client,
+        json!({
+            "name": "DNTOOBIG", "subjects": ["dt.*"], "storage": "memory",
+            "max_bytes": 10, "discard": "new",
+        }),
+    )
+    .await;
+    let error = js_request(&mut client, "dt.a", b"hello").await;
+    assert_eq!(error["error"]["code"], 503);
+    assert_eq!(error["error"]["err_code"], 10077);
+    assert_eq!(error["error"]["description"], "maximum bytes exceeded");
+    assert_eq!(error["stream"], "DNTOOBIG");
+    assert_eq!(error["seq"], 0);
+    let info = js_request(&mut client, "$JS.API.STREAM.INFO.DNTOOBIG", b"{}").await;
+    assert_eq!(info["state"]["messages"], 0);
+    assert_eq!(info["state"]["bytes"], 0);
+    assert_eq!(info["state"]["first_seq"], 0);
+    assert_eq!(info["state"]["last_seq"], 0);
+    server.shutdown().await;
+}

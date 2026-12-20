@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.19.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.20.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -43,6 +43,8 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 比较 DIRECT.GET 用户 headers 合并顺序与 data 共 3 个归一化事件。
 [tests/differential/jetstream_stream_names_subject.py](../tests/differential/jetstream_stream_names_subject.py)
 对 S26 比较 STREAM.NAMES subject/offset/空 null/错误共 14 个归一化事件。
+[tests/differential/jetstream_max_bytes.py](../tests/differential/jetstream_max_bytes.py) 对 S27
+比较精确 State.bytes 公式、max_bytes old 淘汰/new 拒绝状态与错误共 22 个归一化事件。
 
 ## 总表
 
@@ -74,6 +76,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 | S24 JetStream Stream max_age | `server/stream.go` TTL 过期/序列边界；`jetstream_api.go` duplicate_window 默认/GET 错误；nats-py max_age | `src/server.rs` `JsMessage.published_at`、`js_expire_stream` 惰性清理（API 入口/发布/consumer）、duplicate_window=min(120s,max_age)、空流 first_seq=last+1/last_ts 保留 | `tests/jetstream.rs` 15 个测试；`jetstream_ttl.py` 11 个事件；`nats_py_jetstream_ttl.py`（add_stream max_age=0.6/state/get） | S24：ttl-create-config、pub1..4、immediate/expired/after-publish/second-expire state、过期 GET×2 共 11 个归一化事件一致 | 已对齐（惰性 TTL；无后台 timer/consumer pending 清理/per-message TTL） |
 | S25 JetStream DIRECT.GET 用户 headers / KV direct=true | `server/jetstream_api.go`/`stream.go` direct get 头构造；nats-py RawStreamMsg.headers/KeyValue direct path | `src/server.rs` DIRECT.GET：NATS/1.0 + 原始用户行（跳过首行）+ Nats-Stream/Subject/Sequence/Time-Stamp + 空行；KV direct=true 复用 | `tests/jetstream.rs` 16 个测试；`jetstream_direct_headers.py` 3 个事件；`nats_py_jetstream_direct_kv.py`（direct get 用户 headers、KV put/get/delete/purge/history） | S25：direct-user-headers-seq1/seq2/subject-path 共 3 个归一化事件一致；KV direct 互操作通过 | 已对齐（用户 headers 在前、Nats-* 在后；KV direct 点级 history=1；无 mirror/source/batch direct） |
 | S26 JetStream STREAM.NAMES subject 发现 | `server/jetstream_api.go` jsStreamNamesRequest Subject；过滤/排序/offset clamp/空 slice null；nats-py find_stream_name_by_subject | `src/server.rs` STREAM.NAMES 分支允许 offset+subject；按名排序后 stream.subjects pattern 匹配过滤；total/limit1024/offset clamp；空→Value::Null；错误 streams null；STREAM.LIST 不受影响 | `tests/jetstream.rs` 17 个测试；`jetstream_stream_names_subject.py` 14 个事件；`nats_py_jetstream_stream_discovery.py`（find_stream_name_by_subject、subscribe 无 stream） | S26：14 个 STREAM.NAMES 响应/错误归一化事件一致；nats-py 发现+订阅 hello/ACK 通过 | 已对齐（STREAM.NAMES 增加 subject/offset clamp/空 null；仅有效 NATS filter 匹配；STREAM.LIST 不扩展） |
+| S27 JetStream State.bytes / max_bytes | `server/memstore.go`/`filestore.go` 记录大小/State.Bytes；`server/stream.go` max_bytes 驱逐/discard new 预检/10077 文案；nats-py | `src/server.rs` `js_record_size`；`js_state.bytes` 精确求和；`js_store_message` max_msgs/max_bytes 驱逐与空流边界；`publish_client_message` discard new bytes 预检 | `tests/jetstream.rs` 18 个测试；`jetstream_max_bytes.py` 22 个事件；`nats_py_jetstream_max_bytes.py`（bytes 28/74/107、max_bytes old/new） | S27：bytes pub/state×3、limitold pub/state×4、toobig、discardnew pub×3/state、dntoobig 共22个归一化事件一致 | 已对齐（全局 max_bytes；精确 bytes 公式已测；无 per-subject/file/副本/压缩高级语义） |
 
 ## 逐场景证据索引
 
@@ -389,16 +392,33 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - 明确差异：仅 STREAM.NAMES subject 查询；STREAM.LIST/CONSUMER.LIST/NAMES 不支持 subject 过滤；
   只覆盖有效 NATS filter 同向匹配；js.subscribe 自动发现只验证 ephemeral push/explicit ack。
 
+### S27
+
+- 上游：`server/memstore.go`/`filestore.go` 记录大小与 `StreamState.Bytes`；
+  `server/stream.go` 的 max_msgs/max_bytes 插入后驱逐、discard=new 预检、10077 分别对应
+  `maximum messages exceeded`/`maximum bytes exceeded`；nats-py `StreamState.bytes`、
+  `ServiceUnavailableError`。
+- Rust：`src/server.rs` `js_record_size`（subject+原 headers 块+payload+16）；
+  `js_state.bytes` 精确求和；`js_store_message` 插入后按 max_msgs 与 max_bytes 移除最旧，
+  空流设置 first_seq=last+1/first_ts=None；`publish_client_message` 预检增加 max_bytes、
+  messages_bytes 与新记录大小比较，超限回 503/10077 `maximum bytes exceeded` seq0。
+- 图与说明：[S27-jetstream-max-bytes.md](scenarios/S27-jetstream-max-bytes.md)。
+- 验证：`tests/jetstream.rs` 18 个测试；`jetstream_max_bytes.py`（S27，22 个归一化事件）；
+  `nats_py_jetstream_max_bytes.py` 在参考与候选均通过。
+- 明确差异：bytes 公式验证无 headers 与普通 header 块，未验证多行/重复/空格式；
+  max_bytes 只全局 old/new，未覆盖 per-subject/per-file/副本/压缩；与 max_msgs 同时超限的
+  错误优先级未单独差分（候选先 messages）；无后台 TTL timer/file/Raft/集群。
+
 ## 非场景性的版本追踪
 
 | 要求 | 实现/证据 |
 |---|---|
-| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.19.0`；`VERSION` 文件同步为 `0.19.0` |
+| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.20.0`；`VERSION` 文件同步为 `0.20.0` |
 | 上游目标版本 | `TARGET_NATS_VERSION="2.15.4"`，`INFO.version="2.15.4"` |
-| Git 标签 | `v0.19.0`（v0.1.0 至 v0.18.0 历史标签保留） |
+| Git 标签 | `v0.20.0`（v0.1.0 至 v0.19.0 历史标签保留） |
 | 变更记录 | [CHANGELOG.md](../CHANGELOG.md) |
 | 文档同步检查 | `scripts/check-version.sh` 校验 Cargo/VERSION/CHANGELOG/文档存在同一版本 |
-| 干净环境证据 | [verification.md](verification.md)；`artifacts/verification/v0.19.0/`；旧版本证据保留于各自版本目录 |
+| 干净环境证据 | [verification.md](verification.md)；`artifacts/verification/v0.20.0/`；旧版本证据保留于各自版本目录 |
 
 ## 尚未进入追踪矩阵的功能（因此不能宣称总体 1:1）
 
@@ -406,5 +426,5 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/account、bcrypt 与权限模板、
 配置文件和热重载、监控 HTTP、账户导入导出与主题映射/转换、服务延迟指标、消息追踪、
 慢消费者、账户级连接/订阅限制、`max_pending`、通知主题、系统账户、信号控制等。
-它们在 v0.19.0 尚未实现或只未覆盖；
+它们在 v0.20.0 尚未实现或只未覆盖；
 详见[验证与覆盖边界](verification.md#未实现范围)。

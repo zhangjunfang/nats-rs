@@ -1645,6 +1645,10 @@ fn js_now() -> String {
     format_rfc3339(SystemTime::now())
 }
 
+fn js_record_size(subject: &str, headers: Option<&[u8]>, payload: &[u8]) -> u64 {
+    (subject.len() + headers.map_or(0, <[u8]>::len) + payload.len() + 16) as u64
+}
+
 fn js_expire_stream(stream: &mut JsStream) {
     let max_age = stream
         .config
@@ -1706,11 +1710,7 @@ fn js_state(stream: &JsStream) -> Value {
     let bytes: u64 = stream
         .messages
         .values()
-        .map(|message| {
-            (message.subject.len()
-                + message.data.len()
-                + message.headers.as_ref().map_or(0, Vec::len)) as u64
-        })
+        .map(|message| js_record_size(&message.subject, message.headers.as_deref(), &message.data))
         .sum();
     let mut state = serde_json::json!({
         "messages": stream.messages.len(),
@@ -3233,11 +3233,42 @@ impl State {
                 }
             }
         }
+        let max_bytes = stream
+            .config
+            .get("max_bytes")
+            .and_then(Value::as_i64)
+            .unwrap_or(-1);
+        if max_bytes >= 0 {
+            let mut total_bytes: u64 = stream
+                .messages
+                .values()
+                .map(|message| {
+                    js_record_size(&message.subject, message.headers.as_deref(), &message.data)
+                })
+                .sum();
+            while total_bytes > max_bytes as u64 {
+                let Some(oldest) = stream.messages.keys().next().copied() else {
+                    break;
+                };
+                if let Some(removed) = stream.messages.remove(&oldest) {
+                    total_bytes = total_bytes.saturating_sub(js_record_size(
+                        &removed.subject,
+                        removed.headers.as_deref(),
+                        &removed.data,
+                    ));
+                } else {
+                    break;
+                }
+            }
+        }
         stream.last_seq = seq;
         stream.last_ts = Some(time.clone());
         if let Some((first_seq, first_message)) = stream.messages.iter().next() {
             stream.first_seq = *first_seq;
             stream.first_ts = Some(first_message.time.clone());
+        } else {
+            stream.first_seq = stream.last_seq.saturating_add(1);
+            stream.first_ts = None;
         }
         if stream.messages.contains_key(&seq) {
             if let Some(msg_id) = js_header_value(headers, "Nats-Msg-Id") {
@@ -3326,6 +3357,11 @@ fn publish_client_message(
                             .unwrap_or(-1),
                         stream
                             .config
+                            .get("max_bytes")
+                            .and_then(Value::as_i64)
+                            .unwrap_or(-1),
+                        stream
+                            .config
                             .get("discard")
                             .and_then(Value::as_str)
                             .unwrap_or("old")
@@ -3336,6 +3372,17 @@ fn publish_client_message(
                             .and_then(Value::as_u64)
                             .unwrap_or(120_000_000_000),
                         stream.messages.len() as i64,
+                        stream
+                            .messages
+                            .values()
+                            .map(|message| {
+                                js_record_size(
+                                    &message.subject,
+                                    message.headers.as_deref(),
+                                    &message.data,
+                                )
+                            })
+                            .sum::<u64>(),
                     )
                 })
         });
@@ -3343,15 +3390,23 @@ fn publish_client_message(
             stream_name,
             max_msg_size,
             max_msgs,
+            max_bytes,
             discard,
             duplicate_window,
             message_count,
+            messages_bytes,
         )) = publish_config
         {
             let rejection = if max_msg_size >= 0 && payload.len() as i64 > max_msg_size {
                 Some((400, 10054, "message size exceeds maximum allowed"))
             } else if discard == "new" && max_msgs >= 0 && message_count >= max_msgs {
                 Some((503, 10077, "maximum messages exceeded"))
+            } else if discard == "new"
+                && max_bytes >= 0
+                && messages_bytes.saturating_add(js_record_size(subject, headers, payload))
+                    > max_bytes as u64
+            {
+                Some((503, 10077, "maximum bytes exceeded"))
             } else {
                 None
             };

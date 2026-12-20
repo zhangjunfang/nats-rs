@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.19.0）
+# 架构与并发模型（v0.20.0）
 
 ## 模块
 
@@ -86,7 +86,7 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.19.0 的事务边界
+## v0.20.0 的事务边界
 
 - **原子快照**：SUB/UNSUB 改 trie 和 SID 索引在同一把锁内完成；发布匹配和选中投递也在同一把锁内完成。
 - **非持久化**：没有磁盘、JetStream、配置重载或监控状态；进程退出后一切订阅状态消失。
@@ -134,7 +134,7 @@ Arc<ServerShared>
 - **Stream 管理 API**：`STREAM.UPDATE` 合并 config 并保留 state；`STREAM.LIST/NAMES` 按名称排序、
   支持 offset、limit 256/1024，LIST 投影 metadata 仅 `_nats.req.level`；`MSG.DELETE` 移除消息并
   递增 `num_deleted`，保留 first_seq/last_seq；删除后 MSG.GET 返回 404/10037 "no message found"。
-  不执行完整通用流限额（仅 max_msgs_per_subject、max_msgs、max_msg_size 与 rollup sub/dedup）、
+  不执行完整通用流限额（仅 max_msgs_per_subject、max_msgs、max_msg_size、max_bytes 与 rollup sub/dedup）、
   不检查 subjects overlap，无 DIRECT.GET/file/Raft。
 - **条件 PURGE / next_by_subj**：`STREAM.PURGE` 解析 `seq`（排他上界）、`filter`（subject 通配）、
   `keep`（eligible 保留最后 N 条，可组合）；清理后重算 first_seq/first_ts/last_ts，
@@ -157,8 +157,8 @@ Arc<ServerShared>
 - **限额与去重**：发布预检 `max_msg_size`（400/10054）与 `discard=new` 满 max_msgs
   （503/10077）；成功存储后按 `max_msgs` 全局移除最旧（discard old）；`Nats-Msg-Id`
   存 `JsStream.dedup`，duplicate_window（默认/0 规范 120s）内重复返回原 seq+duplicate:true；
-  `duplicate_window` 0/null/缺省在 create 规范为 120_000_000_000。仍不执行 max_bytes、
-  max_bytes、discard_new_per_subject、max_consumers、file/Raft；max_age 见下条。
+  `duplicate_window` 0/null/缺省在 create 规范为 120_000_000_000。不执行
+  discard_new_per_subject、max_consumers、file/Raft；max_bytes 见下条，max_age 见后条。
 - **Consumer 管理**：`CONSUMER.LIST`/`CONSUMER.NAMES` 按名称排序，offset 超过总数钳制到
   total，limit 256/1024；LIST 条目由 `js_consumer_json` 去 type 并仅保留 config.metadata
   req.level；缺失 Stream 回 404/10059 + 空骨架；`deliver_policy=new` 初始化
@@ -176,9 +176,14 @@ Arc<ServerShared>
   入口、发布前、consumer next/push 前惰性清理 elapsed>=max_age 的消息；空流 first_seq=last_seq+1、
   first_ts 归零、保留 last_seq/last_ts、无 num_subjects/num_deleted；过期 GET 404/10037；
   新发布 seq 续接 last_seq+1。create 默认 duplicate_window=min(120s,max_age)。无后台 timer、
-  KV 消息级 TTL/file/Raft、max_bytes。
+  KV 消息级 TTL/file/Raft；max_bytes 见下条。
 - **STREAM.NAMES subject 发现**：请求同时支持 `offset` 与 `subject`；先按名称排序，再过滤
   Stream（其 subjects 任一 pattern 满足 `subject_matches_filter(请求subject, pattern)`）；
   total 为过滤后数量、limit1024、offset 钳制到 total；空结果 `streams: null`（不是 []）；
   未知字段（如 limit）400/10025 错误骨架 streams null。nats.py `find_stream_name_by_subject`
   与无 stream 的 `js.subscribe` 复用此路径；STREAM.LIST 不参与 subject 过滤。
+- **State.bytes / max_bytes**：`js_record_size = subject.len + headers.len(原始完整块) + payload.len + 16`；
+  `js_state.bytes` 精确求和；`js_store_message` 在插入后按 max_msgs 与 max_bytes 移除最旧直到满足上限，
+  单条超限 discard old 会被立即淘汰，空流 first_seq=last+1/first_ts=None；`publish_client_message`
+  对 discard=new 预检 `当前 bytes + 新记录大小 > max_bytes` → 503/10077 `maximum bytes exceeded` seq0。
+  仍不执行 per-subject bytes/file 磁盘占用/副本大小/复制压缩等高级语义。
