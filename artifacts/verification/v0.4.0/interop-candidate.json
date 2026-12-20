@@ -1,0 +1,18 @@
+{
+  "binary": "/tmp/nats-rs-clean.T339h1GD/target/release/nats-rs",
+  "log_tail": "[INF] Starting nats-rs 0.4.0 (protocol target nats-server 2.15.4)\n[INF] Listening for client connections on 127.0.0.1:22967\n[INF] Server is ready\n[INF] Initiating shutdown\n[INF] Server exiting\n",
+  "passed": true,
+  "summary": {
+    "limited_deliveries": 2,
+    "nats_py_version": "2.17.0",
+    "no_responders": "NoRespondersError",
+    "other_count": 40,
+    "rpc_response": "echo:ping",
+    "wildcard_deliveries": 2,
+    "worker_counts": {
+      "other": 40,
+      "w1": 22,
+      "w2": 18
+    }
+  }
+}
