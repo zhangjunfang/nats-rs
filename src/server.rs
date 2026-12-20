@@ -15,7 +15,7 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{mpsc, watch};
 use tokio::task::{JoinHandle, JoinSet};
 
-use crate::config::ServerConfig;
+use crate::config::{PermissionsConfig, ServerConfig};
 use crate::protocol::{Command, ParseCommandError, control_arg_len, parse_command};
 use crate::subject::{is_valid_literal_subject, is_valid_subject};
 use crate::sublist::Sublist;
@@ -243,6 +243,7 @@ struct ClientShared {
     rtt_known: AtomicBool,
     last_in: Mutex<tokio::time::Instant>,
     credentials: Mutex<ClientCredentials>,
+    permissions: Mutex<PermissionsConfig>,
 }
 
 impl ClientShared {
@@ -264,6 +265,7 @@ impl ClientShared {
             rtt_known: AtomicBool::new(false),
             last_in: Mutex::new(tokio::time::Instant::now()),
             credentials: Mutex::new(ClientCredentials::default()),
+            permissions: Mutex::new(PermissionsConfig::default()),
         }
     }
 
@@ -273,6 +275,20 @@ impl ClientShared {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         *last_in = tokio::time::Instant::now();
+    }
+
+    fn set_permissions(&self, permissions: PermissionsConfig) {
+        *self
+            .permissions
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = permissions;
+    }
+
+    fn permissions_snapshot(&self) -> PermissionsConfig {
+        self.permissions
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
     }
 }
 
@@ -706,16 +722,15 @@ async fn client_task(
                 store_options(&client, &options);
                 client.connect_received.store(true, Ordering::Release);
 
-                let allowed = !shared.config.auth_required()
-                    || shared.config.credentials_match(
-                        options.username.as_deref(),
-                        options.password.as_deref(),
-                        options.token.as_deref(),
-                    );
-                if !allowed {
+                let Some(permissions) = shared.config.authenticate(
+                    options.username.as_deref(),
+                    options.password.as_deref(),
+                    options.token.as_deref(),
+                ) else {
                     send_error(&client, "Authorization Violation");
                     break;
-                }
+                };
+                client.set_permissions(permissions);
                 authorized = true;
 
                 // ClientProtoZero..=ClientProtoInfo in v2.15.4 are 0..=1.
@@ -748,6 +763,19 @@ async fn client_task(
                 queue,
                 sid,
             } => {
+                let permissions = client.permissions_snapshot();
+                if !permissions.allows_subscribe(&subject) {
+                    let message = match queue.as_deref() {
+                        Some(queue) => format!(
+                            "Permissions Violation for Subscription to \"{subject}\" using queue \"{queue}\""
+                        ),
+                        None => {
+                            format!("Permissions Violation for Subscription to \"{subject}\"")
+                        }
+                    };
+                    send_error(&client, &message);
+                    continue 'session;
+                }
                 let mut state = lock_state(&shared.state);
                 let at_limit = shared.config.max_subscriptions.is_some_and(|limit| {
                     state
@@ -858,6 +886,13 @@ async fn client_task(
                             break;
                         }
                     };
+                if !client.permissions_snapshot().allows_publish(&subject) {
+                    send_error(
+                        &client,
+                        &format!("Permissions Violation for Publish to \"{subject}\""),
+                    );
+                    continue 'session;
+                }
                 let verbose = client.verbose.load(Ordering::Relaxed);
                 let mut state = lock_state(&shared.state);
                 if verbose {
@@ -906,6 +941,13 @@ async fn client_task(
                     }
                 };
                 let (headers, payload) = data.split_at(header_len);
+                if !client.permissions_snapshot().allows_publish(&subject) {
+                    send_error(
+                        &client,
+                        &format!("Permissions Violation for Publish to \"{subject}\""),
+                    );
+                    continue 'session;
+                }
                 let verbose = client.verbose.load(Ordering::Relaxed);
                 let mut state = lock_state(&shared.state);
                 if verbose {
@@ -1060,6 +1102,9 @@ impl State {
         else {
             return false;
         };
+        if target.permissions_snapshot().denies_delivery(subject) {
+            return false;
+        }
         let frame = build_frame(
             subject,
             reply,

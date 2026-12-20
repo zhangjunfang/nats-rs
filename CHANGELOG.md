@@ -2,6 +2,48 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.3.0] - 2026-12-21
+
+### 新增
+
+- S10 多用户认证：`authorization { users: [...] }`、`user/password`、同名用户后者覆盖；
+  未在 users 中找到时按上游顺序回退到简单 token/user 认证；认证超时块级配置
+  `authorization { timeout: ... }`。
+- 每用户 publish/subscribe 权限：
+  - `publish`/`pub`/`import` 与 `subscribe`/`sub`/`export`；
+  - `{ allow: [...], deny: [...] }` 与旧式字符串/数组写法；
+  - allow 为空不限制，deny 覆盖允许；
+  - 发布权限按字面发布主题匹配过滤器；订阅权限按 `MatchFilter` 覆盖语义；
+  - 投递期 subscribe-deny（`SUB sub.*` 可允许，但 `deny: ["sub.secret"]` 会过滤具体投递）；
+  - 权限拒绝文案：Publish to、Subscription to、Subscription to ... using queue；
+  - 被拒绝发布不发送 `+OK`，连接保持；被拒绝订阅不登记、不发送 `+OK`；
+  - 每连接权限快照，第二次 CONNECT 按新用户替换并清空旧订阅。
+- 新配置解析器 `src/conf.rs`：嵌套 map/array、单双引号、整数/浮点/布尔、`#` 与 `//` 注释、
+  可选逗号/分号、无冒号的 `authorization { ... }` 块；`default_permissions` 仅填充未显式配置
+  permissions 的用户。
+- 官方 nats-py 授权互操作 `tests/interop/nats_py_authorization.py`，以及
+  `tests/differential/authorization.py` 三个逐帧场景。
+- 新增 S10 文档（五张 Mermaid 图）并同步 README、架构、追踪矩阵、验证报告。
+
+### 验证
+
+- Rust 测试：28 个库单元测试 + 5 个 authorization 集成测试 + 8 个 governance 集成测试
+  + 15 个 core 集成测试 = **56 通过，0 失败**。
+- 核心差分保持通过：164 个确定性事件 + 13 个队列不变量。
+- 治理差分保持通过：7 个子场景、92 个归一化事件。
+- 新增授权差分：multiuser 91、default-permissions 24、authorization-simple-block 14，
+  共 **129 个归一化事件全部一致**。
+- nats-py 核心、治理、授权三套互操作在参考与候选均通过。
+- 干净环境验证证据：`artifacts/verification/v0.3.0/`。
+
+### 尚未实现（不能宣称全量 1:1）
+
+- JetStream、routes/gateway/leafnode、MQTT、WebSocket、TLS、nkey/JWT/operator/account resolver、
+  bcrypt、`no_auth_user`、认证 callout、queue-qualified 权限、`allow_responses` 动态回复权限、
+  权限模板、多账户与权限跨节点传播。
+- 完整 NATS 配置语言（变量、include、env 插值、继承、reload）、监控 HTTP、主题映射、
+  消息追踪、慢消费者、`max_pending`、账户级限制、系统/通知账户等。
+
 ## [0.2.0] - 2026-12-20
 
 ### 新增
@@ -84,3 +126,4 @@
 
 [0.1.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.1.0
 [0.2.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.2.0
+[0.3.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.3.0

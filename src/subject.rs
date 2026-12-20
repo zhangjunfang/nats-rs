@@ -57,6 +57,80 @@ pub fn tokenize(subject: &str) -> Vec<&str> {
     subject.split('.').collect()
 }
 
+/// Match a literal publication subject against a subscription filter.
+pub fn subject_matches_filter(subject: &str, filter: &str) -> bool {
+    let subject_tokens = tokenize(subject);
+    let filter_tokens = tokenize(filter);
+    if subject_tokens.iter().any(|token| token.is_empty())
+        || filter_tokens.iter().any(|token| token.is_empty())
+    {
+        return false;
+    }
+    let mut subject_index = 0;
+    for (filter_index, filter_token) in filter_tokens.iter().enumerate() {
+        if *filter_token == ">" {
+            // `>` must be the terminal token and consumes at least one token.
+            return filter_index + 1 == filter_tokens.len() && subject_index < subject_tokens.len();
+        }
+        if subject_index >= subject_tokens.len() {
+            return false;
+        }
+        if *filter_token == "*" {
+            subject_index += 1;
+            continue;
+        }
+        if subject_tokens[subject_index] != *filter_token {
+            return false;
+        }
+        subject_index += 1;
+    }
+    subject_index == subject_tokens.len()
+}
+
+/// Whether a permission filter covers every subject selected by `requested`.
+///
+/// This mirrors `Sublist.MatchFilter` from nats-server v2.15.4: a permission
+/// `foo.*` covers a subscription to `foo.bar` or `foo.*`, but not `foo.>`;
+/// a permission `foo.>` covers every valid subscription starting with `foo.`.
+pub fn filter_covers(permission: &str, requested: &str) -> bool {
+    let permission_tokens = tokenize(permission);
+    let requested_tokens = tokenize(requested);
+    if permission_tokens.iter().any(|token| token.is_empty())
+        || requested_tokens.iter().any(|token| token.is_empty())
+    {
+        return false;
+    }
+    covers_tokens(&permission_tokens, &requested_tokens)
+}
+
+fn covers_tokens(permission: &[&str], requested: &[&str]) -> bool {
+    let Some((first, rest)) = permission.split_first() else {
+        return requested.is_empty();
+    };
+    if *first == ">" {
+        return !requested.is_empty();
+    }
+    let Some((requested_first, requested_rest)) = requested.split_first() else {
+        return false;
+    };
+    match *first {
+        "*" => {
+            if *requested_first == ">" {
+                false
+            } else {
+                covers_tokens(rest, requested_rest)
+            }
+        }
+        literal => {
+            if *requested_first == "*" || *requested_first == ">" {
+                false
+            } else {
+                literal == *requested_first && covers_tokens(rest, requested_rest)
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -102,5 +176,28 @@ mod tests {
         assert!(!is_valid_literal_subject("foo..bar"));
         assert!(!is_valid_publish_subject("foo.>"));
         assert!(is_valid_publish_subject("foo.bar"));
+    }
+
+    #[test]
+    fn publication_filter_matching_matches_sublist_semantics() {
+        assert!(subject_matches_filter("foo.bar", "foo.*"));
+        assert!(subject_matches_filter("foo.bar.baz", "foo.>"));
+        assert!(subject_matches_filter("foo.bar", ">"));
+        assert!(!subject_matches_filter("foo", "foo.>"));
+        assert!(!subject_matches_filter("foo.bar.baz", "foo.*"));
+        assert!(!subject_matches_filter("bar", "foo.*"));
+    }
+
+    #[test]
+    fn permission_filters_cover_only_broader_or_equal_requested_filters() {
+        assert!(filter_covers("foo.*", "foo.bar"));
+        assert!(filter_covers("foo.*", "foo.*"));
+        assert!(!filter_covers("foo.*", "foo.>"));
+        assert!(filter_covers("foo.>", "foo.*"));
+        assert!(filter_covers("foo.>", "foo.bar.baz"));
+        assert!(!filter_covers("foo.>", "foo"));
+        assert!(filter_covers(">", "foo.*"));
+        assert!(!filter_covers("foo.bar", "foo.*"));
+        assert!(filter_covers("foo.bar", "foo.bar"));
     }
 }

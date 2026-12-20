@@ -1,12 +1,13 @@
 # nats-rs
 
-用 Rust 实现的 NATS 服务器，当前版本 `v0.2.0`，以
+用 Rust 实现的 NATS 服务器，当前版本 `v0.3.0`，以
 [`nats-server v2.15.4`](https://github.com/nats-io/nats-server/releases/tag/v2.15.4)
 （提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）为逐场景行为基线。
 
-> **范围声明**：`v0.2.0` 已实现并差分验证九个核心场景：发布订阅与 headers、
-> 简单 user/pass 或 token 认证、服务端 PING/PONG keepalive（Stale Connection）、
-> 最大连接数与每连接最大订阅数。它**不是**完整 `nats-server 2.15.4` 的替代品；
+> **范围声明**：`v0.3.0` 已实现并差分验证十个核心场景：发布订阅与 headers、
+> 简单及多用户认证、每用户 publish/subscribe allow/deny（含投递期 deny）、
+> 服务端 PING/PONG keepalive、最大连接数与每连接最大订阅数。
+> 它**不是**完整 `nats-server 2.15.4` 的替代品；
 > JetStream、集群、TLS、nkey/JWT/operator、MQTT、WebSocket、完整配置文件/热重载、
 > 监控等尚未实现。总体 1:1 目标仍在后续轮次推进，
 > 当前不会把局部覆盖声称为全量等价。
@@ -24,6 +25,7 @@
 | S07 | 简单 `--user/--pass` 与 `--auth` token 认证；`auth_required`；token 优先；认证超时；第二次 CONNECT 重新认证 | [S07](docs/scenarios/S07-authentication.md) |
 | S08 | 服务端定时 PING；PONG 清除 outstanding；`ping_max` 超限 `Stale Connection`；活动推迟心跳 | [S08](docs/scenarios/S08-keepalive.md) |
 | S09 | `max_connections` 连接门禁与名额释放；`max_subscriptions` 每连接上限；退订/自动退订释放名额 | [S09](docs/scenarios/S09-resource-limits.md) |
+| S10 | `authorization { users: [...] }`；每用户 publish/subscribe allow/deny；旧式权限写法；`default_permissions`；投递期 deny；第二次 CONNECT 权限切换 | [S10](docs/scenarios/S10-authorization-permissions.md) |
 
 每个场景文档包含业务流程图、逻辑流程图、数据流程图，以及分别对应 `nats-server` 与
 `nats-rs` 的两张时序图。完整索引、架构和追踪矩阵见 [docs/README.md](docs/README.md)。
@@ -50,9 +52,11 @@ CLI 选项：`-a/--addr`、`-p/--port`（`-1` 选择随机端口，`0` 按上游
 ./target/release/nats-rs -a 127.0.0.1 -p 4222 --auth topsecret
 ```
 
-`v0.2.0` 支持上游配置文件的**顶层标量子集**（`host/net`、`port`、`server_name`、
+`v0.3.0` 支持上游配置文件的标量子集及 `authorization` 块（`host/net`、`port`、`server_name`、
 `max_payload`、`max_control_line`、`max_connect_line`、`max_connections/max_conn`、
-`max_subscriptions/max_subs`、`ping_interval`、`ping_max`）；块、数组和其他键会明确报错。
+`max_subscriptions/max_subs`、`ping_interval`、`ping_max`，以及
+`authorization { user/password/token/timeout/users/default_permissions }`）。
+其他块、数组、未知键、queue-qualified 权限、`allow_responses` 等会明确报错。
 
 ```text
 host: "127.0.0.1"
@@ -62,6 +66,21 @@ max_connections: 1024
 max_subscriptions: 100
 ping_interval: "2m"
 ping_max: 2
+```
+
+多用户权限示例：
+
+```text
+authorization {
+    timeout: 0.5
+    users: [
+        { user: "alice", password: "alicepw", permissions: {
+            publish: { allow: ["pub.*"], deny: ["pub.secret"] }
+            subscribe: { allow: ["sub.*"], deny: ["sub.secret"] }
+        } }
+        { user: "bob", password: "bobpw", permissions: { publish: ">", subscribe: ">" } }
+    ]
+}
 ```
 
 官方 `nats-py` 的最小示例：
@@ -95,12 +114,17 @@ PYTHONPATH=/tmp/nats-py-deps python3 tests/interop/nats_py_smoke.py \
   --binary target/release/nats-rs
 PYTHONPATH=/tmp/nats-py-deps python3 tests/interop/nats_py_governance.py \
   --binary target/release/nats-rs
+PYTHONPATH=/tmp/nats-py-deps python3 tests/interop/nats_py_authorization.py \
+  --binary target/release/nats-rs
 
 # 下载并校验官方 v2.15.4 二进制，然后逐帧差分
 python3 tests/differential/core_protocol.py \
   --reference /path/to/nats-server-v2.15.4-linux-amd64/nats-server \
   --candidate target/release/nats-rs
 python3 tests/differential/governance.py \
+  --reference /path/to/nats-server-v2.15.4-linux-amd64/nats-server \
+  --candidate target/release/nats-rs
+python3 tests/differential/authorization.py \
   --reference /path/to/nats-server-v2.15.4-linux-amd64/nats-server \
   --candidate target/release/nats-rs
 ```
@@ -114,11 +138,11 @@ bash scripts/clean-test.sh
 
 最近一次验证的命令、计数、报告路径和覆盖边界见
 [docs/verification.md](docs/verification.md)。证据文件保存在
-`artifacts/verification/v0.2.0/`（v0.1.0 的证据保留在 `artifacts/verification/v0.1.0/`）。
+`artifacts/verification/v0.3.0/`（v0.1.0、v0.2.0 的证据仍保留在各自目录）。
 
 ## 版本
 
-- Rust 包/标签：`0.2.0` / `v0.2.0`（[CHANGELOG.md](CHANGELOG.md)）
+- Rust 包/标签：`0.3.0` / `v0.3.0`（[CHANGELOG.md](CHANGELOG.md)）
 - 被追踪的 nats-server：`2.15.4`
 - `INFO.version`：`2.15.4`（客户端协议能力目标）；`nats-rs --version` 报告 Rust 产物版本
 - 上游源码提交与参考二进制 SHA-256 见 [docs/upstream-baseline.md](docs/upstream-baseline.md)
@@ -129,13 +153,14 @@ bash scripts/clean-test.sh
 src/                         Rust 库与可执行文件
 tests/core_protocol.rs       同时覆盖协议行为的 Rust 集成测试
 tests/governance.rs          认证、keepalive 与资源上限集成测试
+tests/authorization.rs       多用户、权限与投递期 deny 集成测试
 tests/differential/          标准库 Python 逐帧差分
 tests/interop/               官方 nats-py 核心与治理互操作测试
 docs/scenarios/              每个场景五张图、源码对应与验证矩阵
 docs/verification.md         干净环境、结果与覆盖边界
 scripts/clean-test.sh        干净环境一键验证
 scripts/check-version.sh     版本/文档同步检查
-artifacts/verification/      各版本实测报告与日志（v0.1.0、v0.2.0）
+artifacts/verification/      各版本实测报告与日志（v0.1.0、v0.2.0、v0.3.0）
 ```
 
 ## 许可

@@ -57,7 +57,7 @@ mkdir -p "$ARTIFACT_DIR"
   printf '%s\n' "$WORKTREE_STATUS_BEFORE_TESTS"
 } | tee "$ARTIFACT_DIR/clean-environment.txt"
 
-echo "== [1/10] download and verify official nats-server v${UPSTREAM_VERSION} =="
+echo "== [1/12] download and verify official nats-server v${UPSTREAM_VERSION} =="
 fetch() {
   local url="$1"
   local output="$2"
@@ -88,7 +88,7 @@ tar -xzf "$WORK_ROOT/reference/$REFERENCE_TARBALL" -C "$WORK_ROOT/reference"
 REFERENCE_BIN="$WORK_ROOT/reference/nats-server-v${UPSTREAM_VERSION}-linux-amd64/nats-server"
 [[ -x "$REFERENCE_BIN" ]] || { echo "official server binary missing" >&2; exit 1; }
 
-echo "== [2/10] install pinned official nats-py into fresh target =="
+echo "== [2/12] install pinned official nats-py into fresh target =="
 python3 -m pip install --quiet --no-input --target "$WORK_ROOT/pydeps" \
   -r "$ROOT/tests/interop/requirements.txt" > "$ARTIFACT_DIR/pip-install.log" 2>&1
 PYTHONPATH="$WORK_ROOT/pydeps" python3 - <<'PY' | tee "$ARTIFACT_DIR/python-dependencies.txt"
@@ -103,22 +103,22 @@ run_logged() {
   "$@" 2>&1 | tee "$ARTIFACT_DIR/${name}.log"
 }
 
-echo "== [3/10] format check =="
+echo "== [3/12] format check =="
 run_logged 01-cargo-fmt cargo fmt --all --check
 
-echo "== [4/10] Clippy (warnings are errors) =="
+echo "== [4/12] Clippy (warnings are errors) =="
 run_logged 02-cargo-clippy cargo clippy --all-targets --locked -- -D warnings
 
-echo "== [5/10] Rust unit and integration tests =="
+echo "== [5/12] Rust unit and integration tests =="
 run_logged 03-cargo-test cargo test --all-targets --locked
 
-echo "== [6/10] release build and version/doc checks =="
+echo "== [6/12] release build and version/doc checks =="
 run_logged 04-cargo-build-release cargo build --release --locked
 CANDIDATE_BIN="$CARGO_TARGET_DIR/release/nats-rs"
 [[ -x "$CANDIDATE_BIN" ]] || { echo "candidate binary missing" >&2; exit 1; }
 run_logged 05-version-check bash "$ROOT/scripts/check-version.sh"
 
-echo "== [7/10] official nats-server v${UPSTREAM_VERSION} core differential transcript =="
+echo "== [7/12] official nats-server v${UPSTREAM_VERSION} core differential transcript =="
 python3 "$ROOT/tests/differential/core_protocol.py" \
   --reference "$REFERENCE_BIN" \
   --candidate "$CANDIDATE_BIN" \
@@ -126,7 +126,7 @@ python3 "$ROOT/tests/differential/core_protocol.py" \
   --report "$ARTIFACT_DIR/differential-report.json" \
   2>&1 | tee "$ARTIFACT_DIR/06-differential.log"
 
-echo "== [8/10] governance differential transcript (S07-S09) =="
+echo "== [8/12] governance differential transcript (S07-S09) =="
 python3 "$ROOT/tests/differential/governance.py" \
   --reference "$REFERENCE_BIN" \
   --candidate "$CANDIDATE_BIN" \
@@ -134,25 +134,43 @@ python3 "$ROOT/tests/differential/governance.py" \
   --report "$ARTIFACT_DIR/governance-report.json" \
   2>&1 | tee "$ARTIFACT_DIR/07-governance-differential.log"
 
-echo "== [9/10] official nats-py 2.17.0 core interop, candidate and reference =="
+echo "== [9/12] authorization differential transcript (S10) =="
+python3 "$ROOT/tests/differential/authorization.py" \
+  --reference "$REFERENCE_BIN" \
+  --candidate "$CANDIDATE_BIN" \
+  --work-dir "$WORK_ROOT/authorization-differential" \
+  --report "$ARTIFACT_DIR/authorization-report.json" \
+  2>&1 | tee "$ARTIFACT_DIR/08-authorization-differential.log"
+
+echo "== [10/12] official nats-py 2.17.0 core interop, candidate and reference =="
 PYTHONPATH="$WORK_ROOT/pydeps" python3 "$ROOT/tests/interop/nats_py_smoke.py" \
   --binary "$CANDIDATE_BIN" \
   --report "$ARTIFACT_DIR/interop-candidate.json" \
-  2>&1 | tee "$ARTIFACT_DIR/08-interop-candidate.log"
+  2>&1 | tee "$ARTIFACT_DIR/09-interop-candidate.log"
 PYTHONPATH="$WORK_ROOT/pydeps" python3 "$ROOT/tests/interop/nats_py_smoke.py" \
   --binary "$REFERENCE_BIN" \
   --report "$ARTIFACT_DIR/interop-reference.json" \
-  2>&1 | tee "$ARTIFACT_DIR/09-interop-reference.log"
+  2>&1 | tee "$ARTIFACT_DIR/10-interop-reference.log"
 
-echo "== [10/10] official nats-py 2.17.0 governance interop, candidate and reference =="
+echo "== [11/12] official nats-py 2.17.0 governance interop, candidate and reference =="
 PYTHONPATH="$WORK_ROOT/pydeps" python3 "$ROOT/tests/interop/nats_py_governance.py" \
   --binary "$CANDIDATE_BIN" \
   --report "$ARTIFACT_DIR/interop-governance-candidate.json" \
-  2>&1 | tee "$ARTIFACT_DIR/10-interop-governance-candidate.log"
+  2>&1 | tee "$ARTIFACT_DIR/11-interop-governance-candidate.log"
 PYTHONPATH="$WORK_ROOT/pydeps" python3 "$ROOT/tests/interop/nats_py_governance.py" \
   --binary "$REFERENCE_BIN" \
   --report "$ARTIFACT_DIR/interop-governance-reference.json" \
-  2>&1 | tee "$ARTIFACT_DIR/11-interop-governance-reference.log"
+  2>&1 | tee "$ARTIFACT_DIR/12-interop-governance-reference.log"
+
+echo "== [12/12] official nats-py 2.17.0 authorization interop, candidate and reference =="
+PYTHONPATH="$WORK_ROOT/pydeps" python3 "$ROOT/tests/interop/nats_py_authorization.py" \
+  --binary "$CANDIDATE_BIN" \
+  --report "$ARTIFACT_DIR/interop-authorization-candidate.json" \
+  2>&1 | tee "$ARTIFACT_DIR/13-interop-authorization-candidate.log"
+PYTHONPATH="$WORK_ROOT/pydeps" python3 "$ROOT/tests/interop/nats_py_authorization.py" \
+  --binary "$REFERENCE_BIN" \
+  --report "$ARTIFACT_DIR/interop-authorization-reference.json" \
+  2>&1 | tee "$ARTIFACT_DIR/14-interop-authorization-reference.log"
 
 python3 - "$ARTIFACT_DIR" "$REFERENCE_BIN" "$CANDIDATE_BIN" "$VERSION" "$UPSTREAM_VERSION" <<'PY'
 import hashlib
@@ -175,10 +193,13 @@ def sha256(path: pathlib.Path) -> str:
 
 differential = json.loads((artifact_dir / "differential-report.json").read_text())
 governance = json.loads((artifact_dir / "governance-report.json").read_text())
+authorization = json.loads((artifact_dir / "authorization-report.json").read_text())
 candidate_interop = json.loads((artifact_dir / "interop-candidate.json").read_text())
 reference_interop = json.loads((artifact_dir / "interop-reference.json").read_text())
 candidate_governance = json.loads((artifact_dir / "interop-governance-candidate.json").read_text())
 reference_governance = json.loads((artifact_dir / "interop-governance-reference.json").read_text())
+candidate_authorization = json.loads((artifact_dir / "interop-authorization-candidate.json").read_text())
+reference_authorization = json.loads((artifact_dir / "interop-authorization-reference.json").read_text())
 summary = {
     "version": version,
     "target_nats_server": upstream,
@@ -190,13 +211,17 @@ summary = {
         "version_document_sync": "pass",
         "differential": "pass" if differential["passed"] else "fail",
         "governance_differential": "pass" if governance["passed"] else "fail",
+        "authorization_differential": "pass" if authorization["passed"] else "fail",
         "nats_py_candidate": "pass" if candidate_interop["passed"] else "fail",
         "nats_py_reference": "pass" if reference_interop["passed"] else "fail",
         "nats_py_governance_candidate": "pass" if candidate_governance["passed"] else "fail",
         "nats_py_governance_reference": "pass" if reference_governance["passed"] else "fail",
+        "nats_py_authorization_candidate": "pass" if candidate_authorization["passed"] else "fail",
+        "nats_py_authorization_reference": "pass" if reference_authorization["passed"] else "fail",
     },
     "differential_scenarios": differential["scenarios"],
     "governance_differential_scenarios": governance["scenarios"],
+    "authorization_differential_scenarios": authorization["scenarios"],
     "reference_binary_sha256": sha256(reference_bin),
     "candidate_binary_sha256": sha256(candidate_bin),
     "clean_work_root_removed_on_exit": True,

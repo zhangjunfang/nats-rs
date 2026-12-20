@@ -4,7 +4,86 @@ use std::net::{IpAddr, Ipv4Addr};
 use std::path::Path;
 use std::time::Duration;
 
-/// Runtime options for the v0.2 governance server.
+use crate::conf::{self, Value};
+use crate::subject::{filter_covers, is_valid_subject, subject_matches_filter};
+
+/// Publish or subscribe permission lists for one user.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct SubjectPermission {
+    pub allow: Vec<String>,
+    pub deny: Vec<String>,
+}
+
+impl SubjectPermission {
+    pub fn allows_publish(&self, subject: &str) -> bool {
+        let mut allowed = self.allow.is_empty()
+            || self
+                .allow
+                .iter()
+                .any(|permission| subject_matches_filter(subject, permission));
+        if allowed
+            && self
+                .deny
+                .iter()
+                .any(|permission| subject_matches_filter(subject, permission))
+        {
+            allowed = false;
+        }
+        allowed
+    }
+
+    pub fn allows_subscribe(&self, filter: &str) -> bool {
+        let mut allowed = self.allow.is_empty()
+            || self
+                .allow
+                .iter()
+                .any(|permission| filter_covers(permission, filter));
+        if allowed
+            && self
+                .deny
+                .iter()
+                .any(|permission| filter_covers(permission, filter))
+        {
+            allowed = false;
+        }
+        allowed
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct PermissionsConfig {
+    pub publish: SubjectPermission,
+    pub subscribe: SubjectPermission,
+}
+
+impl PermissionsConfig {
+    pub fn allows_publish(&self, subject: &str) -> bool {
+        self.publish.allows_publish(subject)
+    }
+
+    pub fn allows_subscribe(&self, filter: &str) -> bool {
+        self.subscribe.allows_subscribe(filter)
+    }
+
+    /// Delivery-time deny filter (upstream `checkDenySub`). An allowed
+    /// wildcard subscription can still be denied when the concrete published
+    /// subject matches a subscribe-deny permission.
+    pub fn denies_delivery(&self, subject: &str) -> bool {
+        self.subscribe
+            .deny
+            .iter()
+            .any(|permission| subject_matches_filter(subject, permission))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct UserConfig {
+    pub username: String,
+    pub password: String,
+    pub permissions: PermissionsConfig,
+}
+
+/// Runtime options for the v0.3 authorization server.
 ///
 /// Defaults follow `server/const.go` and `server/opts.go` in nats-server
 /// v2.15.4: `0.0.0.0:4222`, 1 MiB payload, 4 KiB control line, 64 KiB CONNECT
@@ -28,6 +107,8 @@ pub struct ServerConfig {
     pub password: Option<String>,
     pub auth_token: Option<String>,
     pub auth_timeout: Duration,
+    /// Multiple users from the `authorization { users: [...] }` block.
+    pub users: Vec<UserConfig>,
 }
 
 impl Default for ServerConfig {
@@ -47,6 +128,7 @@ impl Default for ServerConfig {
             password: None,
             auth_token: None,
             auth_timeout: Duration::from_secs(2),
+            users: Vec::new(),
         }
     }
 }
@@ -55,25 +137,81 @@ fn nonempty(value: &Option<String>) -> Option<&str> {
     value.as_deref().filter(|candidate| !candidate.is_empty())
 }
 
+fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
+    let length = left.len().max(right.len());
+    let mut difference = left.len() ^ right.len();
+    for index in 0..length {
+        let a = left.get(index).copied().unwrap_or(0);
+        let b = right.get(index).copied().unwrap_or(0);
+        difference |= usize::from(a ^ b);
+    }
+    difference == 0
+}
+
+fn expect_string(value: &Value, key: &str) -> Result<String, String> {
+    value
+        .as_str()
+        .map(str::to_owned)
+        .ok_or_else(|| format!("{key} must be a string"))
+}
+
+fn expect_i64(value: &Value, key: &str) -> Result<i64, String> {
+    value
+        .as_i64()
+        .ok_or_else(|| format!("{key} must be an integer"))
+}
+
+fn expect_non_negative(value: &Value, key: &str) -> Result<usize, String> {
+    let integer = expect_i64(value, key)?;
+    usize::try_from(integer).map_err(|_| format!("{key} must be a non-negative integer"))
+}
+
+#[derive(Default)]
+struct PendingUser {
+    config: UserConfig,
+    explicit_permissions: bool,
+}
+
 impl ServerConfig {
-    /// Upstream `configureAuthorization` sets `auth_required` when a simple
-    /// username or authorization token is non-empty. A password by itself
-    /// does not enable authentication.
+    /// Upstream `configureAuthorization` sets `auth_required` when simple
+    /// auth fields or a users list are configured.
     pub fn auth_required(&self) -> bool {
-        nonempty(&self.auth_token).is_some() || nonempty(&self.username).is_some()
+        !self.users.is_empty()
+            || nonempty(&self.auth_token).is_some()
+            || nonempty(&self.username).is_some()
     }
 
-    /// Checks simple token or username/password auth. As in upstream
-    /// `processClientOrLeafAuthentication`, a non-empty token takes precedence
-    /// over a configured username/password pair.
-    pub fn credentials_match(
+    /// Authenticate a client's CONNECT credentials.
+    ///
+    /// Returns the permissions snapshot assigned to the connection. Multi-user
+    /// lookup uses the users map (later duplicate usernames win, like the Go
+    /// map built by `buildNkeysAndUsersFromOptions`). If the user is not in a
+    /// configured users list, simple token/user auth may still authorize it,
+    /// mirroring upstream's fall-through order.
+    pub fn authenticate(
         &self,
         username: Option<&str>,
         password: Option<&str>,
         token: Option<&str>,
-    ) -> bool {
+    ) -> Option<PermissionsConfig> {
+        if !self.users.is_empty() {
+            if let Some(user) = self.users.iter().rev().find(|candidate| {
+                constant_time_eq(
+                    candidate.username.as_bytes(),
+                    username.unwrap_or("").as_bytes(),
+                )
+            }) {
+                return constant_time_eq(
+                    user.password.as_bytes(),
+                    password.unwrap_or("").as_bytes(),
+                )
+                .then(|| user.permissions.clone());
+            }
+        }
+
         if let Some(expected) = nonempty(&self.auth_token) {
-            return constant_time_eq(expected.as_bytes(), token.unwrap_or("").as_bytes());
+            return constant_time_eq(expected.as_bytes(), token.unwrap_or("").as_bytes())
+                .then(PermissionsConfig::default);
         }
         if let Some(expected_user) = nonempty(&self.username) {
             let user_ok =
@@ -83,91 +221,181 @@ impl ServerConfig {
                 expected_password.as_bytes(),
                 password.unwrap_or("").as_bytes(),
             );
-            return user_ok & password_ok;
+            return (user_ok & password_ok).then(PermissionsConfig::default);
         }
-        true
+        if self.users.is_empty() && nonempty(&self.auth_token).is_none() {
+            return Some(PermissionsConfig::default());
+        }
+        None
     }
 
-    /// Load the v0.2.0 top-level scalar subset of the nats-server config file.
-    ///
-    /// Supported keys: `host`/`net`, `port`, `server_name`, `max_payload`,
-    /// `max_control_line`, `max_connect_line`, `max_connections`/`max_conn`,
-    /// `max_subscriptions`/`max_subs`, `ping_interval`, `ping_max`.
-    /// Blocks, arrays and all other upstream keys are rejected explicitly.
+    pub fn credentials_match(
+        &self,
+        username: Option<&str>,
+        password: Option<&str>,
+        token: Option<&str>,
+    ) -> bool {
+        self.authenticate(username, password, token).is_some()
+    }
+
+    fn apply_authorization(&mut self, value: &Value) -> Result<(), String> {
+        let entries = value
+            .as_map()
+            .ok_or_else(|| "authorization must be a map/block".to_owned())?;
+        let mut pending_users: Vec<PendingUser> = Vec::new();
+        let mut default_permissions: Option<PermissionsConfig> = None;
+        for (key, value) in entries {
+            match key.to_ascii_lowercase().as_str() {
+                "user" | "username" => self.username = Some(expect_string(value, key)?),
+                "pass" | "password" => self.password = Some(expect_string(value, key)?),
+                "token" => self.auth_token = Some(expect_string(value, key)?),
+                "timeout" => {
+                    let duration = match value {
+                        Value::Int(seconds) => seconds
+                            .to_owned()
+                            .try_into()
+                            .ok()
+                            .map(|seconds: u64| Duration::from_secs(seconds))
+                            .ok_or_else(|| {
+                                "authorization.timeout must be non-negative".to_owned()
+                            })?,
+                        Value::Float(seconds) => {
+                            if !seconds.is_finite() || *seconds < 0.0 {
+                                return Err("authorization.timeout must be non-negative".into());
+                            }
+                            Duration::try_from_secs_f64(*seconds)
+                                .map_err(|_| "authorization.timeout is out of range".to_owned())?
+                        }
+                        Value::String(text) => parse_duration(text).ok_or_else(|| {
+                            "authorization.timeout is not a valid duration".to_owned()
+                        })?,
+                        _ => return Err("authorization.timeout must be seconds or duration".into()),
+                    };
+                    self.auth_timeout = duration;
+                }
+                "users" => {
+                    pending_users = self.parse_users(value)?;
+                }
+                "default_permission" | "default_permissions" | "permissions" => {
+                    default_permissions = Some(parse_permissions(value)?);
+                }
+                _ => {
+                    return Err(format!(
+                        "unsupported authorization key {key:?} (v0.3 supports user/pass/token/timeout/users/default permissions)"
+                    ));
+                }
+            }
+        }
+        if let Some(default) = default_permissions {
+            for user in &mut pending_users {
+                if !user.explicit_permissions {
+                    user.config.permissions = default.clone();
+                }
+            }
+        }
+        self.users = pending_users.into_iter().map(|user| user.config).collect();
+        Ok(())
+    }
+
+    fn parse_users(&self, value: &Value) -> Result<Vec<PendingUser>, String> {
+        let entries = value
+            .as_array()
+            .ok_or_else(|| "authorization.users must be an array".to_owned())?;
+        let mut users = Vec::with_capacity(entries.len());
+        for (index, entry) in entries.iter().enumerate() {
+            let fields = entry
+                .as_map()
+                .ok_or_else(|| format!("users[{index}] must be a map/object"))?;
+            let mut user = UserConfig::default();
+            let mut explicit_permissions = false;
+            for (key, field_value) in fields {
+                match key.to_ascii_lowercase().as_str() {
+                    "user" | "username" => user.username = expect_string(field_value, key)?,
+                    "pass" | "password" => user.password = expect_string(field_value, key)?,
+                    "permission" | "permissions" | "authorization" => {
+                        user.permissions = parse_permissions(field_value)?;
+                        explicit_permissions = true;
+                    }
+                    "allowed_connection_types"
+                    | "connection_types"
+                    | "clients"
+                    | "nkey"
+                    | "proxy_required" => {
+                        return Err(format!(
+                            "users[{index}].{key} is not supported by nats-rs v0.3"
+                        ));
+                    }
+                    _ => {
+                        return Err(format!("unknown field {key:?} in users[{index}]"));
+                    }
+                }
+            }
+            if user.username.is_empty() {
+                return Err(format!("users[{index}] requires a non-empty user"));
+            }
+            users.push(PendingUser {
+                config: user,
+                explicit_permissions,
+            });
+        }
+        Ok(users)
+    }
+
+    /// Load the v0.3 configuration subset: top-level scalars plus an optional
+    /// `authorization` block containing simple auth, timeout, users and
+    /// publish/subscribe allow/deny lists.
     pub fn apply_config_text(&mut self, text: &str) -> Result<(), String> {
-        for (line_index, raw_line) in text.lines().enumerate() {
-            let line_number = line_index + 1;
-            let without_comment = strip_inline_comment(raw_line)?;
-            let line = without_comment.trim();
-            if line.is_empty() {
-                continue;
-            }
-            let line = line.trim_end_matches(';').trim();
-            if line.contains('{') || line.contains('}') {
-                return Err(format!(
-                    "line {line_number}: configuration blocks are not supported by the v0.2.0 subset"
-                ));
-            }
-            let separator = line
-                .char_indices()
-                .find(|(_, character)| *character == ':' || *character == '=')
-                .map(|(index, _)| index)
-                .ok_or_else(|| format!("line {line_number}: expected key: value"))?;
-            let key = line[..separator].trim();
-            let raw_value = line[separator + 1..].trim();
-            let (value, quoted) = unquote(raw_value)
-                .ok_or_else(|| format!("line {line_number}: unterminated quoted string"))?;
-            let invalid = |expected: &str| {
-                format!("line {line_number}: {key} must be {expected}, got {raw_value:?}")
-            };
-            match key {
+        let root = conf::parse(text)?;
+        let entries = root
+            .as_map()
+            .ok_or_else(|| "configuration root must be a map".to_owned())?;
+        for (key, value) in entries {
+            match key.to_ascii_lowercase().as_str() {
                 "host" | "net" => {
-                    self.addr = value
+                    let text = expect_string(value, key)?;
+                    self.addr = text
                         .parse::<IpAddr>()
-                        .map_err(|_| invalid("an IP address"))?;
+                        .map_err(|_| format!("{key} must be an IP address, got {text:?}"))?;
                 }
                 "port" => {
-                    let port = value
-                        .parse::<i64>()
-                        .map_err(|_| invalid("an integer port"))?;
+                    let port = expect_i64(value, key)?;
                     self.port = match port {
                         -1 => 0,
                         0 => 4222,
                         port @ 1..=65535 => port as u16,
-                        _ => return Err(invalid("-1 or 0..=65535")),
+                        _ => return Err(format!("{key} must be -1 or 0..=65535")),
                     };
                 }
-                "server_name" => self.server_name = Some(value.to_owned()),
-                "max_payload" => {
-                    self.max_payload = value
-                        .parse::<usize>()
-                        .map_err(|_| invalid("a non-negative integer"))?;
-                }
+                "server_name" => self.server_name = Some(expect_string(value, key)?),
+                "max_payload" => self.max_payload = expect_non_negative(value, key)?,
                 "max_control_line" => {
-                    self.max_control_line = value
-                        .parse::<usize>()
-                        .map_err(|_| invalid("a non-negative integer"))?;
+                    self.max_control_line = expect_non_negative(value, key)?;
                 }
-                "max_connect_line" => {
-                    self.max_connect_line = value
-                        .parse::<usize>()
-                        .map_err(|_| invalid("a non-negative integer"))?;
-                }
+                "max_connect_line" => self.max_connect_line = expect_non_negative(value, key)?,
                 "max_connections" | "max_conn" => {
-                    let limit = value.parse::<i64>().map_err(|_| invalid("an integer"))?;
-                    // Upstream parser: a config value of 0 becomes -1 (reject
-                    // all); an absent key later normalizes to 64K.
+                    let limit = expect_i64(value, key)?;
+                    // Upstream parser maps a configured 0 to -1 (reject all).
                     self.max_connections = if limit == 0 { -1 } else { limit };
                 }
                 "max_subscriptions" | "max_subs" => {
-                    let limit = value
-                        .parse::<usize>()
-                        .map_err(|_| invalid("a non-negative integer"))?;
+                    let limit = expect_non_negative(value, key)?;
                     self.max_subscriptions = (limit > 0).then_some(limit);
                 }
                 "ping_interval" => {
-                    let duration = parse_duration(&value, quoted)
-                        .ok_or_else(|| invalid("a Go-style duration or seconds"))?;
+                    let duration = match value {
+                        Value::String(text) => parse_duration(text)
+                            .ok_or_else(|| "ping_interval is not a valid duration".to_owned())?,
+                        Value::Int(seconds) => {
+                            let seconds = u64::try_from(*seconds)
+                                .map_err(|_| "ping_interval must be non-negative".to_owned())?;
+                            Duration::from_secs(seconds)
+                        }
+                        _ => {
+                            return Err(
+                                "ping_interval must be a duration string or integer seconds".into(),
+                            );
+                        }
+                    };
                     self.ping_interval = if duration.is_zero() {
                         Duration::from_secs(120)
                     } else {
@@ -175,14 +403,13 @@ impl ServerConfig {
                     };
                 }
                 "ping_max" => {
-                    let limit = value
-                        .parse::<usize>()
-                        .map_err(|_| invalid("a non-negative integer"))?;
+                    let limit = expect_non_negative(value, key)?;
                     self.max_pings_out = if limit == 0 { 2 } else { limit };
                 }
+                "authorization" => self.apply_authorization(value)?,
                 _ => {
                     return Err(format!(
-                        "line {line_number}: unsupported configuration key {key:?}"
+                        "unsupported configuration key {key:?} (v0.3.0 subset)"
                     ));
                 }
             }
@@ -197,99 +424,96 @@ impl ServerConfig {
     }
 }
 
-fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
-    let length = left.len().max(right.len());
-    let mut difference = left.len() ^ right.len();
-    for index in 0..length {
-        let a = left.get(index).copied().unwrap_or(0);
-        let b = right.get(index).copied().unwrap_or(0);
-        difference |= usize::from(a ^ b);
-    }
-    difference == 0
-}
-
-fn strip_inline_comment(line: &str) -> Result<String, String> {
-    let mut output = String::new();
-    let mut quoted = false;
-    let mut escaped = false;
-    let chars: Vec<char> = line.chars().collect();
-    let mut index = 0;
-    while index < chars.len() {
-        let character = chars[index];
-        if quoted {
-            output.push(character);
-            if escaped {
-                escaped = false;
-            } else if character == '\\' {
-                escaped = true;
-            } else if character == '"' {
-                quoted = false;
+fn parse_permissions(value: &Value) -> Result<PermissionsConfig, String> {
+    let entries = value
+        .as_map()
+        .ok_or_else(|| "permissions must be a map/object".to_owned())?;
+    let mut permissions = PermissionsConfig::default();
+    for (key, value) in entries {
+        match key.to_ascii_lowercase().as_str() {
+            "pub" | "publish" | "import" => {
+                permissions.publish = parse_subject_permission(value)?;
             }
-            index += 1;
-            continue;
+            "sub" | "subscribe" | "export" => {
+                permissions.subscribe = parse_subject_permission(value)?;
+            }
+            _ => {
+                return Err(format!(
+                    "unsupported permission key {key:?} (only publish/subscribe allow/deny are supported)"
+                ));
+            }
         }
-        if character == '"' {
-            quoted = true;
-            output.push(character);
-            index += 1;
-            continue;
-        }
-        if character == '#'
-            || (character == '/' && chars.get(index + 1).is_some_and(|next| *next == '/'))
-        {
-            break;
-        }
-        output.push(character);
-        index += 1;
     }
-    if quoted {
-        return Err("unterminated quoted string".to_owned());
-    }
-    Ok(output)
+    Ok(permissions)
 }
 
-/// Returns `(value, was_quoted)`.
-fn unquote(raw: &str) -> Option<(String, bool)> {
-    if raw.len() >= 2 && raw.starts_with('"') && raw.ends_with('"') {
-        let inner = &raw[1..raw.len() - 1];
-        let mut output = String::new();
-        let mut escaped = false;
-        for character in inner.chars() {
-            if escaped {
-                match character {
-                    'n' => output.push('\n'),
-                    'r' => output.push('\r'),
-                    't' => output.push('\t'),
-                    '"' => output.push('"'),
-                    '\\' => output.push('\\'),
-                    _ => return None,
+fn parse_subject_permission(value: &Value) -> Result<SubjectPermission, String> {
+    match value {
+        Value::String(subject) => Ok(SubjectPermission {
+            allow: validate_permission_subjects(vec![subject.clone()])?,
+            deny: Vec::new(),
+        }),
+        Value::Array(_) => Ok(SubjectPermission {
+            allow: parse_subjects(value)?,
+            deny: Vec::new(),
+        }),
+        Value::Map(entries) => {
+            let mut permission = SubjectPermission::default();
+            for (key, value) in entries {
+                match key.to_ascii_lowercase().as_str() {
+                    "allow" => permission.allow = parse_subjects(value)?,
+                    "deny" => permission.deny = parse_subjects(value)?,
+                    _ => {
+                        return Err(format!(
+                            "unknown subject permission field {key:?}; only allow/deny are supported"
+                        ));
+                    }
                 }
-                escaped = false;
-            } else if character == '\\' {
-                escaped = true;
-            } else {
-                output.push(character);
             }
+            Ok(permission)
         }
-        if escaped {
-            return None;
-        }
-        Some((output, true))
-    } else if raw.starts_with('"') || raw.ends_with('"') {
-        None
-    } else {
-        Some((raw.to_owned(), false))
+        _ => Err("permission must be a subject string, array, or allow/deny object".into()),
     }
 }
 
-/// Mirrors upstream `parseDuration`: quoted strings use Go duration syntax;
-/// unquoted integers are interpreted as seconds.
-fn parse_duration(value: &str, quoted: bool) -> Option<Duration> {
-    if !quoted {
-        return value.parse::<u64>().ok().map(Duration::from_secs);
+fn parse_subjects(value: &Value) -> Result<Vec<String>, String> {
+    match value {
+        Value::String(subject) => validate_permission_subjects(vec![subject.clone()]),
+        Value::Array(items) => {
+            let mut subjects = Vec::with_capacity(items.len());
+            for item in items {
+                subjects.push(
+                    item.as_str()
+                        .ok_or_else(|| {
+                            "permission subject array entries must be strings".to_owned()
+                        })?
+                        .to_owned(),
+                );
+            }
+            validate_permission_subjects(subjects)
+        }
+        _ => Err("permission subjects must be a string or array of strings".into()),
     }
+}
+
+fn validate_permission_subjects(subjects: Vec<String>) -> Result<Vec<String>, String> {
+    for subject in &subjects {
+        if !is_valid_subject(subject) {
+            return Err(format!(
+                "permission subject {subject:?} is not a valid subject (queue-qualified permissions are not supported)"
+            ));
+        }
+    }
+    Ok(subjects)
+}
+
+/// Parse integer-unit Go duration syntax (for example `"120ms"` or `"1h2m"`).
+fn parse_duration(value: &str) -> Option<Duration> {
     if value.is_empty() {
         return None;
+    }
+    if value == "0" {
+        return Some(Duration::ZERO);
     }
     let bytes = value.as_bytes();
     let mut index = 0;
@@ -337,10 +561,11 @@ mod tests {
         assert_eq!(config.max_pings_out, 2);
         assert_eq!(config.auth_timeout, Duration::from_secs(2));
         assert!(!config.auth_required());
+        assert!(config.users.is_empty());
     }
 
     #[test]
-    fn config_file_subset_parses_upstream_scalar_names() {
+    fn config_file_subset_parses_scalars_and_authorization_blocks() {
         let mut config = ServerConfig::default();
         config
             .apply_config_text(
@@ -356,6 +581,16 @@ mod tests {
                 max_payload: 2048
                 max_control_line: 8192
                 max_connect_line: 32768
+                authorization {
+                    timeout: "250ms"
+                    users: [
+                        { user: "alice", password: "secret", permissions: {
+                            publish: { allow: ["pub.*", "req.>"], deny: ["pub.secret"] }
+                            subscribe: ["sub.*", "inbox.>"]
+                        } }
+                        { user: "bob", password: "hunter2" }
+                    ]
+                }
                 "#,
             )
             .unwrap();
@@ -369,6 +604,20 @@ mod tests {
         assert_eq!(config.max_payload, 2048);
         assert_eq!(config.max_control_line, 8192);
         assert_eq!(config.max_connect_line, 32768);
+        assert_eq!(config.auth_timeout, Duration::from_millis(250));
+        assert_eq!(config.users.len(), 2);
+        assert_eq!(config.users[0].username, "alice");
+        assert_eq!(
+            config.users[0].permissions.publish.allow,
+            vec!["pub.*", "req.>"]
+        );
+        assert_eq!(config.users[0].permissions.publish.deny, vec!["pub.secret"]);
+        assert_eq!(
+            config.users[0].permissions.subscribe.allow,
+            vec!["sub.*", "inbox.>"]
+        );
+        assert!(config.users[1].permissions.publish.allow.is_empty());
+        assert!(config.auth_required());
     }
 
     #[test]
@@ -390,23 +639,37 @@ mod tests {
     }
 
     #[test]
-    fn unsupported_blocks_and_keys_fail_loudly() {
+    fn unsupported_features_and_invalid_permissions_fail_loudly() {
         let mut config = ServerConfig::default();
-        assert!(
-            config
-                .apply_config_text("authorization { user: a }\n")
-                .is_err()
-        );
         assert!(config.apply_config_text("jetstream: true\n").is_err());
         assert!(
             config
                 .apply_config_text("ping_interval: \"bad\"\n")
                 .is_err()
         );
+        assert!(
+            config
+                .apply_config_text(
+                    "authorization { users: [ { user: a, permissions: { publish: { allow: [\"bad..subject\"] } } } ] }"
+                )
+                .is_err()
+        );
+        assert!(
+            config
+                .apply_config_text(
+                    "authorization { users: [ { user: a, permissions: { allow_responses: true } } ] }"
+                )
+                .is_err()
+        );
+        assert!(
+            config
+                .apply_config_text("authorization { users: [ { password: \"x\" } ] }")
+                .is_err()
+        );
     }
 
     #[test]
-    fn token_takes_precedence_and_auth_requires_user_or_token() {
+    fn token_takes_precedence_and_password_only_not_auth() {
         let mut config = ServerConfig {
             username: Some("alice".into()),
             password: Some("secret".into()),
@@ -427,5 +690,82 @@ mod tests {
         };
         assert!(!password_only.auth_required());
         assert!(password_only.credentials_match(None, None, None));
+    }
+
+    #[test]
+    fn multi_user_auth_and_permissions_match_upstream_rules() {
+        let mut config = ServerConfig::default();
+        config
+            .apply_config_text(
+                r#"
+                authorization {
+                    users: [
+                        { user: "alice", password: "secret", permissions: {
+                            publish: { allow: ["pub.*", "req.>"], deny: ["pub.secret"] }
+                            subscribe: { allow: ["sub.*", "inbox.>"], deny: ["sub.secret"] }
+                        } }
+                        { user: "bob", password: "hunter2", permissions: { publish: ">", subscribe: ">" } }
+                    ]
+                }
+                "#,
+            )
+            .unwrap();
+        let alice = config
+            .authenticate(Some("alice"), Some("secret"), None)
+            .unwrap();
+        assert!(alice.allows_publish("pub.ok"));
+        assert!(alice.allows_publish("pub.deep"));
+        assert!(!alice.allows_publish("pub.secret"));
+        assert!(!alice.allows_publish("other"));
+        assert!(alice.allows_publish("req.anything"));
+        assert!(alice.allows_subscribe("sub.ok"));
+        assert!(alice.allows_subscribe("sub.*"));
+        assert!(!alice.allows_subscribe("sub.>"));
+        assert!(!alice.allows_subscribe("sub.secret"));
+        assert!(!alice.allows_subscribe("other"));
+        assert!(alice.denies_delivery("sub.secret"));
+        assert!(!alice.denies_delivery("sub.ok"));
+        assert!(
+            config
+                .authenticate(Some("alice"), Some("wrong"), None)
+                .is_none()
+        );
+        assert!(
+            config
+                .authenticate(Some("nobody"), Some("secret"), None)
+                .is_none()
+        );
+        assert!(config.authenticate(None, None, Some("secret")).is_none());
+
+        let bob = config
+            .authenticate(Some("bob"), Some("hunter2"), None)
+            .unwrap();
+        assert!(bob.allows_publish("anything.at.all"));
+        assert!(bob.allows_subscribe(">"));
+    }
+
+    #[test]
+    fn default_permissions_apply_only_to_users_without_their_own() {
+        let mut config = ServerConfig::default();
+        config
+            .apply_config_text(
+                r#"
+                authorization {
+                    default_permissions: { publish: ["default.>"], subscribe: ["default.>"] }
+                    users: [
+                        { user: "a", password: "1" }
+                        { user: "b", password: "2", permissions: { publish: "custom.>" } }
+                    ]
+                }
+                "#,
+            )
+            .unwrap();
+        let a = config.authenticate(Some("a"), Some("1"), None).unwrap();
+        assert!(a.allows_publish("default.x"));
+        assert!(!a.allows_publish("custom.x"));
+        let b = config.authenticate(Some("b"), Some("2"), None).unwrap();
+        assert!(b.allows_publish("custom.x"));
+        assert!(!b.allows_publish("default.x"));
+        assert!(b.allows_subscribe("anything"));
     }
 }

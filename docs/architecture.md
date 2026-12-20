@@ -1,15 +1,16 @@
-# 架构与并发模型（v0.2.0）
+# 架构与并发模型（v0.3.0）
 
 ## 模块
 
 | 模块 | 职责 |
 |---|---|
 | `src/main.rs` | 解析 `-a/-p/-n/--max_payload/--max_control_line/--max_connect_line/-c/--user/--pass/--auth`；配置文件作为基础，再应用 CLI 覆盖；等待 Ctrl-C/SIGTERM。 |
-| `src/config.rs` | `ServerConfig` 默认值与上游归一化；顶层标量配置子集解析；简单 user/pass/token 比较。 |
+| `src/conf.rs` | 递归下降配置解析器：map/array/引号字符串/数字/布尔、注释，产出 `Value`。 |
+| `src/config.rs` | `ServerConfig` 默认值与归一化；`authorization { users/default_permissions/timeout }`；用户认证、权限 allow/deny 与过滤器覆盖判断。 |
 | `src/protocol.rs` | 控制行到 `Command` 的纯函数解析；`parse_size` 与上游同样只接受 1..9 位十进制数字。 |
 | `src/subject.rs` | 订阅主题、字面发布主题校验（含 `*`、`>` 的整 token 规则）。 |
 | `src/sublist.rs` | 主题 token trie：`next`、`pwc`（`*`）、`fwc`（`>`）、`psubs`、按队列名分组的 `qsubs`。 |
-| `src/server.rs` | 监听、连接任务、认证门禁与超时、keepalive 任务、连接/订阅上限、共享状态、发布路由、投递、自动退订、输出帧编码。 |
+| `src/server.rs` | 监听、连接任务、认证门禁与超时、权限快照/发布订阅检查/投递期 deny、keepalive 任务、连接/订阅上限、共享状态、发布路由、投递、自动退订、输出帧编码。 |
 
 ## 运行时结构
 
@@ -17,7 +18,7 @@
 Tokio listener task (accept_loop)
   └─ one client_task per TCP connection
        ├─ BufReader<OwnedReadHalf>: read_control_line / read_payload
-       ├─ Arc<ClientShared>: options atomics, credentials, ping_out, last_in, outbound tx
+       ├─ Arc<ClientShared>: options atomics, credentials, permissions snapshot, ping_out, last_in, outbound tx
        ├─ auth_deadline option: only until the first successful CONNECT
        ├─ session_close watch: stale-connection signal from keepalive
        ├─ keepalive_task: first/periodic timer, PING, Stale Connection
@@ -39,6 +40,10 @@ Arc<ServerShared>
 - 锁内不执行 `.await`。网络读取、写 socket、关闭连接都在锁外。
 - 每个连接有一个无界 `tokio::sync::mpsc` 发送队列。所有需要发给该连接的帧都在同一个状态锁内入队，
   因此单个连接看到的状态变更顺序与锁顺序一致。
+- 成功 CONNECT 后，`ServerConfig::authenticate` 返回该用户的 `PermissionsConfig` 快照，写入
+  `ClientShared.permissions`。SUB 在拿 `State` 锁之前检查订阅权限；PUB/HPUB 在载荷读取后、
+  ack/路由前检查发布权限，均不持有 `State` 锁。投递时在 `State::deliver` 内读取目标权限快照，
+  检查投递期 subscribe-deny；不存在反向获取 `State` 锁的路径。
 - `ClientShared` 中只读选项（verbose、pedantic、echo、headers、no_responders、protocol）用原子变量保存，
   供其他连接的投递任务读取；`ping_out`、`rtt_known` 也由 keepalive 与读循环共享。
 - 每次成功 CONNECT 启动（或重启）一个 `keepalive_task`。它只发送 PING/Stale 错误并通过
@@ -67,8 +72,12 @@ Arc<ServerShared>
 | `client.opts` 中的 user/pass/auth_token | `ClientOptions.{username,password,token}`，第二次 CONNECT 保留缺省旧值 |
 | `client.ping.{out,tmr}` / `processPingTimer` | `ClientShared.ping_out` + `keepalive_task` |
 | `opts.MaxConn` / `opts.MaxSubs` | `ServerConfig.{max_connections,max_subscriptions}`，由 `State.clients`/`ClientRecord.sids` 执行 |
+| `opts.Users` / `User.Permissions` | `ServerConfig.users: Vec<UserConfig>` + `PermissionsConfig` |
+| `client.perms.pub.allow/deny` / `pubAllowedWithResp` | `SubjectPermission::allows_publish` + `subject_matches_filter` |
+| `client.canSubscribeInternal` / `MatchFilter` | `PermissionsConfig::allows_subscribe` + `filter_covers` |
+| `client.mperms/checkDenySub` | `PermissionsConfig::denies_delivery`，在 `State::deliver` 中检查 |
 
-## v0.2.0 的事务边界
+## v0.3.0 的事务边界
 
 - **原子快照**：SUB/UNSUB 改 trie 和 SID 索引在同一把锁内完成；发布匹配和选中投递也在同一把锁内完成。
 - **非持久化**：没有磁盘、JetStream、配置重载或监控状态；进程退出后一切订阅状态消失。
@@ -80,4 +89,10 @@ Arc<ServerShared>
   活动（PING/SUB/UNSUB/PUB/HPUB）更新 `last_in` 并推迟 PING；PONG 清零 outstanding。
 - **资源门禁**：`max_connections`（默认 65536；配置 0 → -1 全拒绝）在登记前检查；
   `max_subscriptions`（配置 0 → 无限制）在 SUB 的重复 SID 检查前检查，退订/自动退订/断连释放名额。
-- **配置子集**：仅 `config.rs` 中列出的顶层标量键；遇到块、数组、未知键明确失败，不静默忽略。
+- **配置子集**：仅接受已列出的顶层标量键与 `authorization` 块；其他顶层块/未知键明确失败，不静默忽略。
+- **多用户与权限**：支持 `authorization.users`、每用户 publish/subscribe allow/deny、旧式字符串/数组、
+  `default_permissions`、`authorization.timeout`；不支持 queue-qualified 权限、`allow_responses`、
+  权限模板、nkey/JWT、多账户/权限跨 route 传播。权限在 CONNECT 成功时绑定，第二次 CONNECT
+  会重新认证并替换权限快照，旧订阅已按上游顺序清除。
+- **配置语法**：`conf.rs` 支持嵌套 map/array、单双引号、注释、整数/浮点数/布尔；
+  不支持变量、include、env 插值、继承、reload。
