@@ -2,6 +2,51 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.13.0] - 2026-12-21
+
+### 新增
+
+- S20 JetStream Key/Value 基础（默认 `history=1`、内存 bucket 点级操作）：
+  - `create_key_value(bucket="CONFIG", storage="memory")` 创建 Stream `KV_CONFIG`
+    subjects `$KV.CONFIG.>`；保留 allow_rollup_hdrs/allow_msg_ttl/deny_delete/discard/
+    duplicate_window/max_msgs_per_subject=1 等配置；
+  - `js_store_message` 执行 per-subject `max_msgs_per_subject` 保留与
+    `Nats-Rollup: sub`（allow_rollup_hdrs）清理；state first_seq/last_seq/messages 与参考一致；
+  - 发布 headers `Nats-Expected-Last-Subject-Sequence` 与实际该 subject 最大 seq 校验；
+    不匹配时返回 PubAck JSON error `code=400, err_code=10071, description="wrong last sequence: <actual>"`、
+    `stream`、`seq:0`，不存消息；
+  - KV DEL/PURGE 作为带 headers 的消息；MSG.GET last_by_subj 返回 data+base64 `hdrs`，
+    nats-py `KeyNotFoundError(op=DEL/PURGE, entry.revision=墓碑 seq)`；
+  - `kv.put/get/delete/create/update(last)/purge` 与乐观并发错误互操作通过；
+  - metadata required API level：`allow_msg_ttl`/`subject_delete_marker_ttl` 时
+    `_nats.req.level="1"`（stream create/list/update），KV bucket metadata 与参考一致。
+- 新增 S20 五图文档；`tests/jetstream.rs` 扩展至 11 个测试；
+  新增 `tests/differential/jetstream_kv.py`（16 个归一化事件）与
+  `tests/interop/nats_py_jetstream_kv.py`。
+
+### 验证
+
+- Rust 测试：29 单元 + 15 core + 8 governance + 5 authorization + 3 TLS + 2 monitoring + 11 JetStream
+  = **73 通过，0 失败**。
+- 既有差分保持：core 164+13；governance 92；authorization 129；TLS 30；monitoring 11；
+  JetStream Stream 14；Consumer 9；Redelivery 11；Push 7；Admin 9；Cleanup 14；Direct 7。
+- 新增 KV 差分：**16 个归一化事件一致**（stream 配置、put/get、DEL/PURGE、create/update
+  并发错误/成功、stale error、最终 state）。
+- nats-py 十二套互操作（新增 Key/Value）在参考与候选均通过。
+- 干净环境证据：`artifacts/verification/v0.13.0/`。
+
+### 尚未实现 / 仅子集
+
+- KV 仅默认 history=1 内存 bucket 点级操作；不支持 history>1、watch/watchall/keys、purge_deletes、
+  bucket 列举/绑定全部语义、direct=true KV；TTL/max_value_size/max_bytes/max_msgs/discard 驱逐、
+  deny_delete/deny_purge 权限策略不执行；无 object store/file/Raft/集群。
+- 通用流限额只实现 `max_msgs_per_subject` 与 `Nats-Rollup: sub`；其余 max_msgs/max_bytes/
+  max_age/max_msg_size/discard/duplicate window 未完整执行。
+- 其他未实现：subjects overlap 检查、消费者 LIST/NAMES、flow control/ordered/queue push、
+  push ack_wait timer、max_deliver/max_ack_pending 执行；routes/gateway/leafnode、MQTT、
+  WebSocket、nkey/JWT/operator、多账户、queue-qualified/allow_responses、完整配置/热重载、
+  `/subsz` 等。
+
 ## [0.12.0] - 2026-12-21
 
 ### 新增
@@ -471,3 +516,4 @@
 [0.10.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.10.0
 [0.11.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.11.0
 [0.12.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.12.0
+[0.13.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.13.0

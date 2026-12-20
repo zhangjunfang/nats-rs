@@ -40,6 +40,25 @@ async fn request_with_reply(
     client.read_frame().await
 }
 
+async fn request_with_headers(
+    client: &mut Client,
+    subject: &str,
+    reply: &str,
+    headers: &[u8],
+    payload: &[u8],
+) -> Frame {
+    let header = format!(
+        "HPUB {subject} {reply} {} {}\r\n",
+        headers.len(),
+        headers.len() + payload.len()
+    );
+    client.send(header.as_bytes()).await;
+    client.send(headers).await;
+    client.send(payload).await;
+    client.send(b"\r\n").await;
+    client.read_frame().await
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn memory_stream_create_publish_get_info_purge_delete() {
     let server = TestServer::with_config(local_js_config(true)).await;
@@ -1035,5 +1054,192 @@ async fn direct_get_returns_message_headers_and_status_errors() {
             .unwrap()
             .starts_with("NATS/1.0 503 No Responders")
     );
+    server.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn key_value_put_get_delete_create_update_purge_with_expected_sequence() {
+    let server = TestServer::with_config(local_js_config(true)).await;
+    let (mut client, _info) = Client::connect_and_read_info(server.addr()).await;
+    client
+        .send_text(
+            "CONNECT {\"verbose\":false,\"pedantic\":false,\"headers\":true,\"protocol\":0}\r\n\
+             SUB _INBOX.js 1\r\nPING\r\n",
+        )
+        .await;
+    assert_eq!(client.read_frame().await, Frame::Pong);
+    let create = json!({
+        "name": "KV_CONFIG",
+        "subjects": ["$KV.CONFIG.>"],
+        "storage": "memory",
+        "allow_rollup_hdrs": true,
+        "allow_msg_ttl": true,
+        "deny_delete": true,
+        "discard": "new",
+        "max_msgs_per_subject": 1,
+    })
+    .to_string();
+    let created = js_request(
+        &mut client,
+        "$JS.API.STREAM.CREATE.KV_CONFIG",
+        create.as_bytes(),
+    )
+    .await;
+    assert_eq!(created["config"]["max_msgs_per_subject"], 1);
+    assert_eq!(created["config"]["allow_rollup_hdrs"], true);
+    assert_eq!(created["config"]["allow_msg_ttl"], true);
+    assert_eq!(created["config"]["metadata"]["_nats.req.level"], "1");
+
+    let ack = js_request(&mut client, "$KV.CONFIG.db.host", b"localhost").await;
+    assert_eq!(ack, json!({"stream": "KV_CONFIG", "seq": 1}));
+    let message = js_request(
+        &mut client,
+        "$JS.API.STREAM.MSG.GET.KV_CONFIG",
+        b"{\"last_by_subj\":\"$KV.CONFIG.db.host\"}",
+    )
+    .await;
+    assert_eq!(message["message"]["seq"], 1);
+    assert_eq!(message["message"]["data"], "bG9jYWxob3N0");
+    let ack = js_request(&mut client, "$KV.CONFIG.db.host", b"remote").await;
+    assert_eq!(ack, json!({"stream": "KV_CONFIG", "seq": 2}));
+    let info = js_request(&mut client, "$JS.API.STREAM.INFO.KV_CONFIG", b"{}").await;
+    assert_eq!(info["state"]["messages"], 1);
+    assert_eq!(info["state"]["first_seq"], 2);
+    assert_eq!(info["state"]["last_seq"], 2);
+    let message = js_request(
+        &mut client,
+        "$JS.API.STREAM.MSG.GET.KV_CONFIG",
+        b"{\"last_by_subj\":\"$KV.CONFIG.db.host\"}",
+    )
+    .await;
+    assert_eq!(message["message"]["data"], "cmVtb3Rl");
+
+    let delete_headers = b"NATS/1.0\r\nKV-Operation: DEL\r\n\r\n";
+    let Frame::Msg { payload, .. } = request_with_headers(
+        &mut client,
+        "$KV.CONFIG.db.host",
+        "_INBOX.js",
+        delete_headers,
+        b"",
+    )
+    .await
+    else {
+        panic!("expected delete PubAck");
+    };
+    assert_eq!(serde_json::from_slice::<Value>(&payload).unwrap()["seq"], 3);
+    let message = js_request(
+        &mut client,
+        "$JS.API.STREAM.MSG.GET.KV_CONFIG",
+        b"{\"last_by_subj\":\"$KV.CONFIG.db.host\"}",
+    )
+    .await;
+    assert_eq!(message["message"]["seq"], 3);
+    assert_eq!(message["message"]["data"], "");
+    let hdrs = message["message"]["hdrs"].as_str().unwrap();
+    assert!(!hdrs.is_empty());
+
+    let expected_zero = b"NATS/1.0\r\nNats-Expected-Last-Subject-Sequence: 0\r\n\r\n";
+    let Frame::Msg { payload, .. } = request_with_headers(
+        &mut client,
+        "$KV.CONFIG.db.host",
+        "_INBOX.js",
+        expected_zero,
+        b"again",
+    )
+    .await
+    else {
+        panic!("expected expected-sequence error");
+    };
+    let error: Value = serde_json::from_slice(&payload).unwrap();
+    assert_eq!(error["error"]["code"], 400);
+    assert_eq!(error["error"]["err_code"], 10071);
+    assert_eq!(error["error"]["description"], "wrong last sequence: 3");
+    assert_eq!(error["seq"], 0);
+
+    let expected_three = b"NATS/1.0\r\nNats-Expected-Last-Subject-Sequence: 3\r\n\r\n";
+    let Frame::Msg { payload, .. } = request_with_headers(
+        &mut client,
+        "$KV.CONFIG.db.host",
+        "_INBOX.js",
+        expected_three,
+        b"new",
+    )
+    .await
+    else {
+        panic!("expected create-after-delete PubAck");
+    };
+    assert_eq!(serde_json::from_slice::<Value>(&payload).unwrap()["seq"], 4);
+
+    for (expected, subject, payload) in [
+        ("0", "$KV.CONFIG.db.host", b"again".as_slice()),
+        ("1", "$KV.CONFIG.db.host", b"stale".as_slice()),
+    ] {
+        let headers =
+            format!("NATS/1.0\r\nNats-Expected-Last-Subject-Sequence: {expected}\r\n\r\n");
+        let Frame::Msg { payload, .. } = request_with_headers(
+            &mut client,
+            subject,
+            "_INBOX.js",
+            headers.as_bytes(),
+            payload,
+        )
+        .await
+        else {
+            panic!("expected sequence error");
+        };
+        let error: Value = serde_json::from_slice(&payload).unwrap();
+        assert_eq!(error["error"]["err_code"], 10071);
+        assert_eq!(error["error"]["description"], "wrong last sequence: 4");
+    }
+
+    let expected_four = b"NATS/1.0\r\nNats-Expected-Last-Subject-Sequence: 4\r\n\r\n";
+    let Frame::Msg { payload, .. } = request_with_headers(
+        &mut client,
+        "$KV.CONFIG.db.host",
+        "_INBOX.js",
+        expected_four,
+        b"version5",
+    )
+    .await
+    else {
+        panic!("expected update PubAck");
+    };
+    assert_eq!(serde_json::from_slice::<Value>(&payload).unwrap()["seq"], 5);
+    let message = js_request(
+        &mut client,
+        "$JS.API.STREAM.MSG.GET.KV_CONFIG",
+        b"{\"last_by_subj\":\"$KV.CONFIG.db.host\"}",
+    )
+    .await;
+    assert_eq!(message["message"]["data"], "dmVyc2lvbjU=");
+
+    let purge_headers = b"NATS/1.0\r\nKV-Operation: PURGE\r\nNats-Rollup: sub\r\n\r\n";
+    let Frame::Msg { payload, .. } = request_with_headers(
+        &mut client,
+        "$KV.CONFIG.db.host",
+        "_INBOX.js",
+        purge_headers,
+        b"",
+    )
+    .await
+    else {
+        panic!("expected purge PubAck");
+    };
+    assert_eq!(serde_json::from_slice::<Value>(&payload).unwrap()["seq"], 6);
+    let info = js_request(&mut client, "$JS.API.STREAM.INFO.KV_CONFIG", b"{}").await;
+    assert_eq!(info["state"]["messages"], 1);
+    assert_eq!(info["state"]["first_seq"], 6);
+    assert_eq!(info["state"]["last_seq"], 6);
+    assert_eq!(info["state"]["num_subjects"], 1);
+    assert!(info["state"].get("num_deleted").is_none());
+    let message = js_request(
+        &mut client,
+        "$JS.API.STREAM.MSG.GET.KV_CONFIG",
+        b"{\"last_by_subj\":\"$KV.CONFIG.db.host\"}",
+    )
+    .await;
+    assert_eq!(message["message"]["seq"], 6);
+    assert_eq!(message["message"]["data"], "");
+    assert!(message["message"].get("hdrs").is_some());
     server.shutdown().await;
 }

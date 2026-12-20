@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.12.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.13.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -29,6 +29,8 @@ in/out 计数交叉核对。
 比较条件 PURGE（seq/filter/keep）与 MSG.GET next_by_subj 的 14 个归一化事件。
 [tests/differential/jetstream_direct.py](../tests/differential/jetstream_direct.py) 对 S19
 比较 DIRECT.GET 的 data/headers、seq/last/next/subject 查询与 404/503 状态，共 7 个归一化事件。
+[tests/differential/jetstream_kv.py](../tests/differential/jetstream_kv.py) 对 S20 比较
+KV stream 配置、put/get/delete/create/update/purge、墓碑与错误、最终 state 共 16 个归一化事件。
 
 ## 总表
 
@@ -53,6 +55,7 @@ in/out 计数交叉核对。
 | S17 JetStream Stream 管理 | `server/jetstream_api.go` 的 STREAM.UPDATE/LIST/NAMES/MSG.DELETE；`server/stream.go` update/deleteMsg/list/names | `src/server.rs` UPDATE 合并 config、LIST/NAMES 排序分页、`js_stream_list_item` metadata 投影、MSG.DELETE、`JsStream.num_deleted`、GET 缺失描述 | `tests/jetstream.rs` 8 个测试；`jetstream_admin.py` 9 个事件；`nats_py_jetstream_admin.py`（update_stream/streams_info/delete_msg/get_msg） | S17：stream-update、list×2、names×2、msg-delete、info-after-delete、get-deleted-error、get-seq3 共 9 个事件一致 | 已对齐（声明子集；不执行流限额/不校验 overlap） |
 | S18 JetStream 条件 PURGE / next_by_subj | `server/jetstream_api.go` 的 `jsStreamPurgeRequest`（seq/filter/keep）；`server/stream.go` Purge/GetMsg next_by_subj | `src/server.rs` PURGE eligible/keep 逻辑、first_seq/first_ts/last_ts 重算、`js_state` num_deleted 推导、`js_get_message` next 分支 | `tests/jetstream.rs` 9 个测试；`jetstream_cleanup.py` 14 个事件；`nats_py_jetstream_cleanup.py`（purge_stream seq/subject/keep、get_msg next=True） | S18：purge seq/filter/keep/filter+keep 与 info×4、next_by_subj 6 个事件共 14 个一致 | 已对齐（声明条件选项；无 DIRECT.GET/secure delete） |
 | S19 JetStream DIRECT.GET | `server/jetstream_api.go` `jsDirectGetRequest`/JSDirectMsgGet；`server/stream.go` direct get 响应头；nats-py direct get | `src/server.rs` DIRECT.GET 分支、allow_direct 检查、js_find_message、HMSG headers（Nats-Stream/Subject/Sequence/Time-Stamp）、404/503 状态 | `tests/jetstream.rs` 10 个测试；`jetstream_direct.py` 7 个事件；`nats_py_jetstream_direct.py`（get_msg/get_last_msg/next direct） | S19：direct seq1/seq3/last-by-subj/next-by-subj/subject-path/missing-seq9/not-enabled 共 7 个归一化事件一致 | 已对齐（allow_direct=true 直接读取；不合并用户 headers） |
+| S20 JetStream Key/Value 基础 | `server/stream.go` per-subject `max_msgs_per_subject`、rollup sub、`Nats-Expected-Last-Subject-Sequence`；`server/jetstream_versioning.go` required level；nats-py KeyValue | `src/server.rs` `js_store_message` per-subject/rollup、`publish_client_message` expected check/10071、`js_last_subject_sequence`、`js_header_value`、`js_required_api_level`、MSG.GET hdrs | `tests/jetstream.rs` 11 个测试；`jetstream_kv.py` 16 个事件；`nats_py_jetstream_kv.py`（put/get/delete/create/update/purge） | S20：kv-stream-config、put/get×2、delete/get-error、create/update错误与成功、purge、final-state 共 16 个一致 | 已对齐（history=1 内存 bucket 点级；无 TTL/历史/watch/keys/direct KV） |
 
 ## 逐场景证据索引
 
@@ -264,16 +267,31 @@ in/out 计数交叉核对。
 - 明确差异：只合并 Nats-* 响应头，不合并原消息用户 headers；无 batch/mirror direct、
   保留策略执行、file/Raft；allow_direct=false 返回 503 No Responders。
 
+### S20
+
+- 上游：`server/stream.go` 的 per-subject `max_msgs_per_subject` 保留、`Nats-Rollup: sub`、
+  `Nats-Expected-Last-Subject-Sequence` 校验；`server/jetstream_versioning.go` 的 required API
+  level（allow_msg_ttl →1）；nats-py `KeyValue.create_key_value/put/get/delete/create/update/purge`。
+- Rust：`src/server.rs` 的 `js_store_message` per-subject 保留与 rollup sub、
+  `publish_client_message` expected-last-subject-sequence 检查与 PubAck error 10071、
+  `js_last_subject_sequence`、`js_header_value`、`js_required_api_level`（create/list/update metadata）、
+  MSG.GET 既有 `hdrs`（base64 原始 headers）支持 nats-py 的 DEL/PURGE 识别。
+- 图与说明：[S20-jetstream-key-value-basic.md](scenarios/S20-jetstream-key-value-basic.md)。
+- 验证：`tests/jetstream.rs` 11 个测试；`jetstream_kv.py`（S20，16 个归一化事件）；
+  `nats_py_jetstream_kv.py` 在参考与候选均通过。
+- 明确差异：仅默认 history=1 内存 KV bucket 点级操作；不执行 TTL/max_value_size/max_bytes/
+  max_msgs/discard/deny_delete/deny_purge；无 history/watch/keys/direct KV、file/Raft/object store。
+
 ## 非场景性的版本追踪
 
 | 要求 | 实现/证据 |
 |---|---|
-| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.12.0`；`VERSION` 文件同步为 `0.12.0` |
+| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.13.0`；`VERSION` 文件同步为 `0.13.0` |
 | 上游目标版本 | `TARGET_NATS_VERSION="2.15.4"`，`INFO.version="2.15.4"` |
-| Git 标签 | `v0.12.0`（v0.1.0 至 v0.11.0 历史标签保留） |
+| Git 标签 | `v0.13.0`（v0.1.0 至 v0.12.0 历史标签保留） |
 | 变更记录 | [CHANGELOG.md](../CHANGELOG.md) |
 | 文档同步检查 | `scripts/check-version.sh` 校验 Cargo/VERSION/CHANGELOG/文档存在同一版本 |
-| 干净环境证据 | [verification.md](verification.md)；`artifacts/verification/v0.12.0/`；旧版本证据保留于各自版本目录 |
+| 干净环境证据 | [verification.md](verification.md)；`artifacts/verification/v0.13.0/`；旧版本证据保留于各自版本目录 |
 
 ## 尚未进入追踪矩阵的功能（因此不能宣称总体 1:1）
 
@@ -281,5 +299,5 @@ in/out 计数交叉核对。
 gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/account、bcrypt 与权限模板、
 配置文件和热重载、监控 HTTP、账户导入导出与主题映射/转换、服务延迟指标、消息追踪、
 慢消费者、账户级连接/订阅限制、`max_pending`、通知主题、系统账户、信号控制等。
-它们在 v0.12.0 尚未实现或只未覆盖；
+它们在 v0.13.0 尚未实现或只未覆盖；
 详见[验证与覆盖边界](verification.md#未实现范围)。

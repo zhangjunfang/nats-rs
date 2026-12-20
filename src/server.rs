@@ -1643,6 +1643,23 @@ fn js_now() -> String {
     format_rfc3339(SystemTime::now())
 }
 
+fn js_required_api_level(config: &serde_json::Map<String, Value>) -> &'static str {
+    if config
+        .get("allow_msg_ttl")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+        || config
+            .get("subject_delete_marker_ttl")
+            .and_then(Value::as_u64)
+            .unwrap_or(0)
+            > 0
+    {
+        "1"
+    } else {
+        "0"
+    }
+}
+
 fn js_error(kind: &str, code: i64, err_code: i64, description: &str) -> Vec<u8> {
     serde_json::json!({
         "type": format!("io.nats.jetstream.api.v1.{kind}"),
@@ -1758,6 +1775,7 @@ fn js_parse_create(name: &str, payload: &[u8]) -> Result<(Value, Vec<String>), V
     for (key, value) in defaults {
         config.entry(key.to_owned()).or_insert(value);
     }
+    let required_level = js_required_api_level(&config);
     let metadata = config
         .entry("metadata".to_owned())
         .or_insert_with(|| serde_json::json!({}));
@@ -1766,7 +1784,10 @@ fn js_parse_create(name: &str, payload: &[u8]) -> Result<(Value, Vec<String>), V
     }
     if let Some(metadata) = metadata.as_object_mut() {
         metadata.insert("_nats.level".into(), Value::String("5".into()));
-        metadata.insert("_nats.req.level".into(), Value::String("0".into()));
+        metadata.insert(
+            "_nats.req.level".into(),
+            Value::String(required_level.into()),
+        );
         metadata.insert(
             "_nats.ver".into(),
             Value::String(TARGET_NATS_VERSION.to_owned()),
@@ -1831,9 +1852,18 @@ fn js_stream_list_item(shared: &ServerShared, stream: &JsStream) -> Value {
         }
     }
     if let Some(config) = item.get_mut("config").and_then(Value::as_object_mut) {
+        let required_level = if config
+            .get("allow_msg_ttl")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+        {
+            "1"
+        } else {
+            "0"
+        };
         config.insert(
             "metadata".into(),
-            serde_json::json!({"_nats.req.level": "0"}),
+            serde_json::json!({"_nats.req.level": required_level}),
         );
     }
     item
@@ -2546,6 +2576,7 @@ fn handle_js_api(
                 config.insert(key, value);
             }
         }
+        let required_level = js_required_api_level(&config);
         let metadata = config
             .entry("metadata".to_owned())
             .or_insert_with(|| serde_json::json!({}));
@@ -2554,7 +2585,10 @@ fn handle_js_api(
         }
         if let Some(metadata) = metadata.as_object_mut() {
             metadata.insert("_nats.level".into(), Value::String("5".into()));
-            metadata.insert("_nats.req.level".into(), Value::String("0".into()));
+            metadata.insert(
+                "_nats.req.level".into(),
+                Value::String(required_level.into()),
+            );
             metadata.insert(
                 "_nats.ver".into(),
                 Value::String(TARGET_NATS_VERSION.to_owned()),
@@ -2821,6 +2855,28 @@ fn handle_js_api(
 }
 
 impl State {
+    fn js_last_subject_sequence(&self, subject: &str) -> Option<(String, u64)> {
+        let name = self
+            .js_streams
+            .iter()
+            .find(|(_, stream)| {
+                stream
+                    .subjects
+                    .iter()
+                    .any(|pattern| subject_matches_filter(subject, pattern))
+            })
+            .map(|(name, _)| name.clone())?;
+        let stream = self.js_streams.get(&name)?;
+        let last = stream
+            .messages
+            .values()
+            .filter(|message| message.subject == subject)
+            .map(|message| message.seq)
+            .max()
+            .unwrap_or(0);
+        Some((name, last))
+    }
+
     fn js_store_message(
         &mut self,
         subject: &str,
@@ -2838,6 +2894,43 @@ impl State {
             })
             .map(|(name, _)| name.clone())?;
         let stream = self.js_streams.get_mut(&name)?;
+        let max_per_subject = stream
+            .config
+            .get("max_msgs_per_subject")
+            .and_then(Value::as_i64)
+            .unwrap_or(-1);
+        let allow_rollup = stream
+            .config
+            .get("allow_rollup_hdrs")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        if allow_rollup
+            && js_header_value(headers, "Nats-Rollup")
+                .is_some_and(|value| value.eq_ignore_ascii_case("sub"))
+        {
+            stream
+                .messages
+                .retain(|_, message| message.subject != subject);
+        }
+        if max_per_subject > 0 {
+            let limit = max_per_subject as usize;
+            loop {
+                let matching: Vec<u64> = stream
+                    .messages
+                    .values()
+                    .filter(|message| message.subject == subject)
+                    .map(|message| message.seq)
+                    .collect();
+                if matching.len() < limit {
+                    break;
+                }
+                if let Some(oldest) = matching.first().copied() {
+                    stream.messages.remove(&oldest);
+                } else {
+                    break;
+                }
+            }
+        }
         let seq = stream.next_seq;
         stream.next_seq = stream.next_seq.saturating_add(1);
         let time = js_now();
@@ -2851,14 +2944,24 @@ impl State {
         stream.messages.insert(seq, message);
         stream.last_seq = seq;
         stream.last_ts = Some(time.clone());
-        if stream.first_ts.is_none() {
-            stream.first_ts = Some(time);
-        }
-        if stream.messages.len() == 1 {
-            stream.first_seq = seq;
+        if let Some((first_seq, first_message)) = stream.messages.iter().next() {
+            stream.first_seq = *first_seq;
+            stream.first_ts = Some(first_message.time.clone());
         }
         Some((name, seq))
     }
+}
+
+fn js_header_value<'a>(headers: Option<&'a [u8]>, name: &str) -> Option<&'a str> {
+    let text = std::str::from_utf8(headers?).ok()?;
+    for line in text.lines().skip(1) {
+        if let Some((key, value)) = line.split_once(':') {
+            if key.trim().eq_ignore_ascii_case(name) {
+                return Some(value.trim());
+            }
+        }
+    }
+    None
 }
 
 fn publish_client_message(
@@ -2883,6 +2986,27 @@ fn publish_client_message(
         return;
     }
     if shared.config.jetstream {
+        if let Some(expected) = js_header_value(headers, "Nats-Expected-Last-Subject-Sequence")
+            .and_then(|value| value.parse::<u64>().ok())
+        {
+            if let Some((stream_name, actual)) = state.js_last_subject_sequence(subject) {
+                if expected != actual && reply.is_some_and(|value| !value.is_empty()) {
+                    let reply = reply.unwrap();
+                    let ack = serde_json::json!({
+                        "error": {
+                            "code": 400,
+                            "err_code": 10071,
+                            "description": format!("wrong last sequence: {actual}"),
+                        },
+                        "stream": stream_name,
+                        "seq": 0,
+                    })
+                    .to_string();
+                    state.publish_internal(reply, None, ack.as_bytes());
+                    return;
+                }
+            }
+        }
         if let Some((stream, seq)) = state.js_store_message(subject, headers, payload) {
             state.publish_with_responders(client, subject, reply, headers, payload, false);
             js_push_new_messages(state, &stream);

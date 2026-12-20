@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.12.0）
+# 架构与并发模型（v0.13.0）
 
 ## 模块
 
@@ -86,7 +86,7 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.12.0 的事务边界
+## v0.13.0 的事务边界
 
 - **原子快照**：SUB/UNSUB 改 trie 和 SID 索引在同一把锁内完成；发布匹配和选中投递也在同一把锁内完成。
 - **非持久化**：没有磁盘、JetStream、配置重载或监控状态；进程退出后一切订阅状态消失。
@@ -134,7 +134,7 @@ Arc<ServerShared>
 - **Stream 管理 API**：`STREAM.UPDATE` 合并 config 并保留 state；`STREAM.LIST/NAMES` 按名称排序、
   支持 offset、limit 256/1024，LIST 投影 metadata 仅 `_nats.req.level`；`MSG.DELETE` 移除消息并
   递增 `num_deleted`，保留 first_seq/last_seq；删除后 MSG.GET 返回 404/10037 "no message found"。
-  不执行流限额、不检查 subjects overlap，无 DIRECT.GET/file/Raft。
+  不执行通用流限额（仅 max_msgs_per_subject 与 rollup sub）、不检查 subjects overlap，无 DIRECT.GET/file/Raft。
 - **条件 PURGE / next_by_subj**：`STREAM.PURGE` 解析 `seq`（排他上界）、`filter`（subject 通配）、
   `keep`（eligible 保留最后 N 条，可组合）；清理后重算 first_seq/first_ts/last_ts，
   `num_deleted` 由 first..last 范围缺失数推导。`MSG.GET` 的 `next_by_subj` 从 seq（默认0）起找
@@ -144,3 +144,10 @@ Arc<ServerShared>
   `Nats-Stream/Nats-Subject/Nats-Sequence/Nats-Time-Stamp` headers；未找到 404 Message Not Found，
   allow_direct 未开启 503 No Responders；支持 seq/last_by_subj/next_by_subj 与 subject 路径；
   不合并用户原始 headers，无 batch/mirror direct、保留策略执行、file/Raft。
+- **KV 基础**：`js_store_message` 执行 per-subject `max_msgs_per_subject` 与
+  `Nats-Rollup: sub`（allow_rollup_hdrs）清理；`publish_client_message` 校验
+  `Nats-Expected-Last-Subject-Sequence` 并在不匹配时回 PubAck error 10071
+  `wrong last sequence: actual`；KV DEL/PURGE 作为带 headers 的消息存储，
+  `MSG.GET last_by_subj` 返回 data+base64 hdrs；metadata required API level 由
+  allow_msg_ttl 推导。仅默认 history=1 内存 bucket 点级操作；不执行 TTL/大小限额、
+  无 history/watch/keys/direct KV/file/Raft。
