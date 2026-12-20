@@ -1,0 +1,2 @@
+{"delete": true, "deleted_stream_rejected": true, "get_last_msg": "hello", "get_msg_seq": "hello", "headers_publish": "ok", "nats_py_version": "2.17.0", "publish_acks": [1, 2, 3], "purge": true, "stream_create_and_info": "ok"}
+nats-py JetStream interop result: PASS (/tmp/nats-rs-clean.2kyfVpwL/target/release/nats-rs)

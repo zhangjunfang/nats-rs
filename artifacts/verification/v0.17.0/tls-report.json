@@ -1,0 +1,552 @@
+{
+  "candidate": "/tmp/nats-rs-clean.2kyfVpwL/target/release/nats-rs",
+  "candidate_transcripts": {
+    "S11-mtls-client-certificates": [
+      [
+        "mtls-valid",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "governance-probe",
+            "tls_required": true,
+            "tls_verify": true,
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "mtls-valid",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "mtls-valid",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "mtls-valid",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "mtls-valid",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "mtls-valid",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "mtls-valid",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "mtls-valid",
+        "recv",
+        [
+          "msg",
+          "mtls.foo",
+          "1",
+          null,
+          "616263"
+        ]
+      ],
+      [
+        "mtls-valid",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "mtls-invariants",
+        "check",
+        {
+          "missing_client_cert_rejected": true,
+          "untrusted_client_cert_rejected": true
+        }
+      ]
+    ],
+    "S11-tls-basic": [
+      [
+        "tls-basic",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "governance-probe",
+            "tls_required": true,
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "tls-basic",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "tls-basic",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "tls-basic",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "tls-basic",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "tls-basic",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "tls-basic",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "tls-basic",
+        "recv",
+        [
+          "msg",
+          "tls.foo",
+          "1",
+          null,
+          "68656c6c6f"
+        ]
+      ],
+      [
+        "tls-basic",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "tls-basic-invariants",
+        "check",
+        {
+          "bad_ca_rejected": true,
+          "plaintext_rejected": true
+        }
+      ]
+    ],
+    "S11-tls-handshake-first": [
+      [
+        "tls-first",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "tls-probe",
+            "tls_required": true,
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "tls-first",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "tls-first",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "tls-first",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "tls-first",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "tls-first",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "tls-first",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "tls-first",
+        "recv",
+        [
+          "msg",
+          "tls.first",
+          "1",
+          null,
+          "6f6b"
+        ]
+      ],
+      [
+        "tls-first",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "tls-first-invariants",
+        "check",
+        {
+          "plaintext_info_before_tls": false
+        }
+      ]
+    ]
+  },
+  "passed": true,
+  "reference": "/tmp/nats-rs-clean.2kyfVpwL/reference/nats-server-v2.15.4-linux-amd64/nats-server",
+  "reference_transcripts": {
+    "S11-mtls-client-certificates": [
+      [
+        "mtls-valid",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "governance-probe",
+            "tls_required": true,
+            "tls_verify": true,
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "mtls-valid",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "mtls-valid",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "mtls-valid",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "mtls-valid",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "mtls-valid",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "mtls-valid",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "mtls-valid",
+        "recv",
+        [
+          "msg",
+          "mtls.foo",
+          "1",
+          null,
+          "616263"
+        ]
+      ],
+      [
+        "mtls-valid",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "mtls-invariants",
+        "check",
+        {
+          "missing_client_cert_rejected": true,
+          "untrusted_client_cert_rejected": true
+        }
+      ]
+    ],
+    "S11-tls-basic": [
+      [
+        "tls-basic",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "governance-probe",
+            "tls_required": true,
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "tls-basic",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "tls-basic",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "tls-basic",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "tls-basic",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "tls-basic",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "tls-basic",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "tls-basic",
+        "recv",
+        [
+          "msg",
+          "tls.foo",
+          "1",
+          null,
+          "68656c6c6f"
+        ]
+      ],
+      [
+        "tls-basic",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "tls-basic-invariants",
+        "check",
+        {
+          "bad_ca_rejected": true,
+          "plaintext_rejected": true
+        }
+      ]
+    ],
+    "S11-tls-handshake-first": [
+      [
+        "tls-first",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "tls-probe",
+            "tls_required": true,
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "tls-first",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "tls-first",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "tls-first",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "tls-first",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "tls-first",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "tls-first",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "tls-first",
+        "recv",
+        [
+          "msg",
+          "tls.first",
+          "1",
+          null,
+          "6f6b"
+        ]
+      ],
+      [
+        "tls-first",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "tls-first-invariants",
+        "check",
+        {
+          "plaintext_info_before_tls": false
+        }
+      ]
+    ]
+  },
+  "scenarios": [
+    {
+      "candidate_events": 10,
+      "equal": true,
+      "reference_events": 10,
+      "scenario": "S11-tls-basic"
+    },
+    {
+      "candidate_events": 10,
+      "equal": true,
+      "reference_events": 10,
+      "scenario": "S11-mtls-client-certificates"
+    },
+    {
+      "candidate_events": 10,
+      "equal": true,
+      "reference_events": 10,
+      "scenario": "S11-tls-handshake-first"
+    }
+  ],
+  "target_nats_server": "v2.15.4"
+}

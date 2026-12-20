@@ -1,0 +1,9 @@
+[PASS] S07-userpass-auth: 27 normalized events
+[PASS] S07-token-auth: 10 normalized events
+[PASS] S07-token-precedence: 7 normalized events
+[PASS] S07-password-only-not-auth: 4 normalized events
+[PASS] S08-keepalive: 7 normalized events
+[PASS] S09-connection-limit: 13 normalized events
+[PASS] S09-subscription-limit: 24 normalized events
+report: /mnt/f/DSH-code/nats-rs/artifacts/verification/v0.17.0/governance-report.json
+governance differential result: PASS
