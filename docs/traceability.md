@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.8.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.9.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -21,6 +21,8 @@ in/out 计数交叉核对。
 对 S14 用官方 nats-py 执行 pull_subscribe/fetch/ack 并比较 consumer INFO 与交付消息的归一化结果。
 [tests/differential/jetstream_redelivery.py](../tests/differential/jetstream_redelivery.py)
 对 S15 用官方 nats-py 执行 NAK、ack_wait 到期与 ACK，比较 11 个归一化 INFO/交付事件。
+[tests/differential/jetstream_push.py](../tests/differential/jetstream_push.py) 对 S16
+用官方 nats-py 订阅 deliver_subject，比较存量/新消息与 ACK 后 consumer INFO 的 7 个归一化事件。
 
 ## 总表
 
@@ -41,6 +43,7 @@ in/out 计数交叉核对。
 | S13 JetStream 内存 Stream API | `server/jetstream_api.go` 的 `jsAPIRouter/jsStreamCreateRequest/jsStreamInfoRequest/jsStreamDeleteRequest/jsStreamPurgeRequest/jsMsgGetRequest`；`server/jetstream.go:EnableJetStream`；`server/stream.go` 的 `storeMsg/purge/delete`；`server/opts.go` 的 `-js/-sd` | `src/config.rs:jetstream`；`src/main.rs:{--jetstream,--store_dir}`；`src/server.rs:{JsStream,JsMessage,js_parse_create,js_stream_info,js_state,handle_js_api,js_store_message,publish_client_message,publish_internal}` | `tests/jetstream.rs` 2 个集成测试；`jetstream.py` 14 个归一化事件；`nats_py_jetstream.py`（nats-py 2.17.0：add_stream/publish/headers/get_msg/purge/delete） | S13：account-info/create/empty-info/publish×3/three-info/msg-get×3/purge/purged-info/delete/missing-info 共 14 个事件一致 | 已对齐（单账户内存 Stream 子集） |
 | S14 JetStream Pull Consumer | `server/jetstream_api.go` 的消费者 CREATE/INFO/DELETE/NEXT；`server/consumer.go` 的显式 ACK、delivery、SequenceInfo/ConsumerInfo | `src/server.rs:{JsConsumer,js_parse_consumer_config,js_consumer_json,js_consumer_next,js_ack,deliver_js_message}`、`$JS.ACK.` 与 `CONSUMER.*` 分支 | `tests/jetstream.rs` 4 个测试；`jetstream_consumers.py` 9 个事件；`nats_py_jetstream_consumers.py`（pull_subscribe/fetch/msg.ack/consumer_info/delete） | S14：create-info、fetch×3、ack 后 INFO×3、delete、missing-info 共 9 个归一化事件一致 | 已对齐（单账户内存 pull consumer 子集；无重投递） |
 | S15 JetStream Pull Redelivery | `server/consumer.go` 的 `processNak`、ack_wait pending redelivery、delivered/ack_floor、`processAck` | `src/server.rs:{JsPending,js_consumer_next,js_ack,ack_reply_subject}`；`num_redelivered` 统计 pending deliveries>1 | `tests/jetstream.rs` 6 个测试；`jetstream_redelivery.py` 11 个事件；`nats_py_jetstream_redelivery.py` | S15：info-init、fetch/NAK/ACK/wait/INFO 共 11 个归一化事件一致 | 已对齐（仅下一次 MSG.NEXT 检查；无后台 timer/max_deliver） |
+| S16 JetStream Push Consumer | `server/jetstream_api.go` 消费者创建；`server/consumer.go` push deliver_subject/processAck；`server/stream.go` 存储触发 | `src/server.rs:{js_push_deliver,js_push_new_messages,js_trigger_push_for_subject}`、SUB 与 publish_client_message 触发、`js_parse_consumer_config` push 默认省略 | `tests/jetstream.rs` 7 个测试；`jetstream_push.py` 7 个事件；`nats_py_jetstream_push.py`（js.subscribe/next_msg/ack/consumer_info/delete） | S16：fetch-existing×2、info-after-existing-acks、fetch-new、info-after-new-ack、delete、missing 共 7 个归一化事件一致 | 已对齐（durable push、单 filter、无 flow control/heartbeat/push_bound） |
 
 ## 逐场景证据索引
 
@@ -196,16 +199,31 @@ in/out 计数交叉核对。
 - 明确差异：v0.8 只在客户端下一次 MSG.NEXT 时检查并重投递，没有后台 timer 主动推送；
   不执行 max_deliver、TERM、延迟 NAK、WPI/backoff、push/flow control/heartbeat/priority。
 
+### S16
+
+- 上游：`server/jetstream_api.go` 的 `jsConsumerCreateRequest`/`jsAPIRouter`；
+  `server/consumer.go` 的 push deliver_subject/deliver loop/pushBound/processAck；
+  `server/stream.go` 的消息存储触发 consumer delivery；nats-py `js.subscribe`/`next_msg`/`ack`。
+- Rust：`src/server.rs` 的 `js_push_deliver`、`js_push_new_messages`、
+  `js_trigger_push_for_subject`、SUB 分支触发、`publish_client_message` 新消息触发；
+  `js_parse_consumer_config` 的 push `max_waiting`/`flow_control` 省略；`js_consumer_json`/`js_ack` 共用。
+- 图与说明：[S16-jetstream-push-consumer.md](scenarios/S16-jetstream-push-consumer.md)。
+- 验证：`tests/jetstream.rs` 7 个 JetStream 测试；`jetstream_push.py`（S16，7 个归一化事件）；
+  `nats_py_jetstream_push.py` 在参考与候选均通过。
+- 明确差异：仅 durable push + deliver_subject + 单 filter，无 deliver_group/ordered/flow control/
+  heartbeat/push_bound 字段；push 无 ack_wait timer 重投递；差分移除初始异步竞态 INFO 与 push_bound，
+  归一化随机 deliver_subject。
+
 ## 非场景性的版本追踪
 
 | 要求 | 实现/证据 |
 |---|---|
-| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.8.0`；`VERSION` 文件同步为 `0.8.0` |
+| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.9.0`；`VERSION` 文件同步为 `0.9.0` |
 | 上游目标版本 | `TARGET_NATS_VERSION="2.15.4"`，`INFO.version="2.15.4"` |
-| Git 标签 | `v0.8.0`（v0.1.0 至 v0.7.0 历史标签保留） |
+| Git 标签 | `v0.9.0`（v0.1.0 至 v0.8.0 历史标签保留） |
 | 变更记录 | [CHANGELOG.md](../CHANGELOG.md) |
 | 文档同步检查 | `scripts/check-version.sh` 校验 Cargo/VERSION/CHANGELOG/文档存在同一版本 |
-| 干净环境证据 | [verification.md](verification.md)；`artifacts/verification/v0.8.0/`；旧版本证据保留于各自版本目录 |
+| 干净环境证据 | [verification.md](verification.md)；`artifacts/verification/v0.9.0/`；旧版本证据保留于各自版本目录 |
 
 ## 尚未进入追踪矩阵的功能（因此不能宣称总体 1:1）
 
@@ -213,5 +231,5 @@ in/out 计数交叉核对。
 gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/account、bcrypt 与权限模板、
 配置文件和热重载、监控 HTTP、账户导入导出与主题映射/转换、服务延迟指标、消息追踪、
 慢消费者、账户级连接/订阅限制、`max_pending`、通知主题、系统账户、信号控制等。
-它们在 v0.8.0 尚未实现或只未覆盖；
+它们在 v0.9.0 尚未实现或只未覆盖；
 详见[验证与覆盖边界](verification.md#未实现范围)。

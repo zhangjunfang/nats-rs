@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.8.0）
+# 架构与并发模型（v0.9.0）
 
 ## 模块
 
@@ -86,7 +86,7 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.8.0 的事务边界
+## v0.9.0 的事务边界
 
 - **原子快照**：SUB/UNSUB 改 trie 和 SID 索引在同一把锁内完成；发布匹配和选中投递也在同一把锁内完成。
 - **非持久化**：没有磁盘、JetStream、配置重载或监控状态；进程退出后一切订阅状态消失。
@@ -126,3 +126,8 @@ Arc<ServerShared>
   `delivered_at+ack_wait<=now` 的 pending 重投递；`js_ack` 处理空/`+ACK` 移除 pending 并推进
   ack_floor，`-NAK` 设 `redeliver_at=now`。无后台主动 timer/push，`max_deliver`/TERM/WPI/
   延迟 NAK/backoff 不在范围。
+- **Push Consumer**：带 `deliver_subject` 的 consumer 由 `js_push_deliver` 把
+  `seq>=next_seq` 的匹配消息通过 `deliver_js_message` 推到 deliver_subject（保留原 subject、
+  生成 ACK reply）；`js_trigger_push_for_subject` 在客户端 SUB deliver_subject 时触发存量推送，
+  `js_push_new_messages` 在 `js_store_message` 后推送新消息。push 省略 max_waiting/flow_control，
+  不支持 deliver_group/ordered/flow control/heartbeat/push_bound 跟踪、push ack_wait timer。

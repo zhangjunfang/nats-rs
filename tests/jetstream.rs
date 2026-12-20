@@ -513,3 +513,132 @@ async fn pending_message_is_redelivered_after_ack_wait_elapses() {
     assert_eq!(client.read_frame().await, Frame::Pong);
     server.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn push_consumer_delivers_existing_and_new_messages_to_deliver_subject() {
+    let server = TestServer::with_config(local_js_config(true)).await;
+    let (mut client, _info) = Client::connect_and_read_info(server.addr()).await;
+    client
+        .send_text(
+            "CONNECT {\"verbose\":false,\"pedantic\":false,\"headers\":true,\"protocol\":0}\r\n\
+             SUB _INBOX.js 1\r\nPING\r\n",
+        )
+        .await;
+    assert_eq!(client.read_frame().await, Frame::Pong);
+
+    let create = json!({
+        "name": "ORDERS",
+        "subjects": ["orders.*"],
+        "storage": "memory",
+    })
+    .to_string();
+    let _ = js_request(
+        &mut client,
+        "$JS.API.STREAM.CREATE.ORDERS",
+        create.as_bytes(),
+    )
+    .await;
+    assert_eq!(js_request(&mut client, "orders.a", b"one").await["seq"], 1);
+    assert_eq!(js_request(&mut client, "orders.b", b"two").await["seq"], 2);
+
+    let config = json!({
+        "stream_name": "ORDERS",
+        "config": {
+            "name": "pusher",
+            "durable_name": "pusher",
+            "deliver_subject": "_INBOX.deliver",
+            "filter_subject": "orders.*",
+            "deliver_policy": "all",
+            "ack_policy": "explicit",
+            "replay_policy": "instant",
+        },
+    })
+    .to_string();
+    let created = js_request(
+        &mut client,
+        "$JS.API.CONSUMER.CREATE.ORDERS.pusher.orders.*",
+        config.as_bytes(),
+    )
+    .await;
+    assert_eq!(created["config"]["deliver_subject"], "_INBOX.deliver");
+    assert!(created["config"].get("max_waiting").is_none());
+
+    client.send_text("SUB _INBOX.deliver 3\r\nPING\r\n").await;
+    let mut ack_replies = Vec::new();
+    for (expected_subject, expected_payload) in [
+        ("orders.a", b"one".as_slice()),
+        ("orders.b", b"two".as_slice()),
+    ] {
+        match client.read_frame().await {
+            Frame::Msg {
+                subject,
+                sid,
+                reply,
+                payload,
+            } => {
+                assert_eq!(subject, expected_subject);
+                assert_eq!(sid, "3");
+                assert_eq!(payload, expected_payload);
+                let reply = reply.expect("push ACK reply");
+                assert!(reply.starts_with("$JS.ACK.ORDERS.pusher."));
+                ack_replies.push(reply);
+            }
+            other => panic!("expected existing push delivery, got {other:?}"),
+        }
+    }
+    assert_eq!(client.read_frame().await, Frame::Pong);
+    for reply in ack_replies {
+        send_raw_pub(&mut client, &reply, b"").await;
+    }
+    client.send_text("PING\r\n").await;
+    assert_eq!(client.read_frame().await, Frame::Pong);
+
+    let info = js_request(&mut client, "$JS.API.CONSUMER.INFO.ORDERS.pusher", b"{}").await;
+    assert_eq!(info["delivered"]["consumer_seq"], 2);
+    assert_eq!(info["delivered"]["stream_seq"], 2);
+    assert_eq!(info["ack_floor"]["consumer_seq"], 2);
+    assert_eq!(info["num_ack_pending"], 0);
+    assert_eq!(info["num_pending"], 0);
+
+    let pushed = request_with_reply(&mut client, "orders.c", "_INBOX.js", b"three").await;
+    let (reply, payload) = match pushed {
+        Frame::Msg {
+            subject,
+            sid,
+            reply,
+            payload,
+        } => {
+            assert_eq!(subject, "orders.c");
+            assert_eq!(sid, "3");
+            assert_eq!(payload, b"three");
+            (reply.expect("new push ACK reply"), payload)
+        }
+        other => panic!("expected new push delivery, got {other:?}"),
+    };
+    assert_eq!(payload, b"three");
+    let ack = match client.read_frame().await {
+        Frame::Msg {
+            subject,
+            sid,
+            payload,
+            ..
+        } => {
+            assert_eq!(subject, "_INBOX.js");
+            assert_eq!(sid, "1");
+            serde_json::from_slice::<Value>(&payload).unwrap()
+        }
+        other => panic!("expected PubAck for new push message, got {other:?}"),
+    };
+    assert_eq!(ack, json!({"stream": "ORDERS", "seq": 3}));
+    send_raw_pub(&mut client, &reply, b"").await;
+    client.send_text("PING\r\n").await;
+    assert_eq!(client.read_frame().await, Frame::Pong);
+    let info = js_request(&mut client, "$JS.API.CONSUMER.INFO.ORDERS.pusher", b"{}").await;
+    assert_eq!(info["delivered"]["consumer_seq"], 3);
+    assert_eq!(info["delivered"]["stream_seq"], 3);
+    assert_eq!(info["ack_floor"]["consumer_seq"], 3);
+    assert_eq!(info["ack_floor"]["stream_seq"], 3);
+    assert_eq!(info["num_pending"], 0);
+    assert_eq!(info["num_ack_pending"], 0);
+    server.shutdown().await;
+}

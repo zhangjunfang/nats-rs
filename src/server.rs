@@ -1038,6 +1038,7 @@ async fn client_task(
                     send_error(&client, "Invalid Subject");
                     continue 'session;
                 }
+                let push_subject = subject.clone();
                 state.subs.insert(
                     id,
                     Subscription {
@@ -1054,6 +1055,7 @@ async fn client_task(
                     record.sids.insert(sid, id);
                     record.sub_order.push(id);
                 }
+                js_trigger_push_for_subject(&mut state, &push_subject);
                 drop(state);
                 if client.verbose.load(Ordering::Relaxed) {
                     let _ = client.tx.send(Bytes::from_static(OK));
@@ -1855,12 +1857,22 @@ fn js_parse_consumer_config(
         ("ack_policy", serde_json::json!("explicit")),
         ("replay_policy", serde_json::json!("instant")),
         ("max_deliver", serde_json::json!(-1)),
-        ("max_waiting", serde_json::json!(512)),
         ("max_ack_pending", serde_json::json!(1000)),
         ("num_replicas", serde_json::json!(0)),
     ];
     for (key, value) in defaults {
         config.entry(key.to_owned()).or_insert(value);
+    }
+    let has_deliver_subject = config
+        .get("deliver_subject")
+        .and_then(Value::as_str)
+        .is_some();
+    if has_deliver_subject {
+        config.remove("max_waiting");
+    } else {
+        config
+            .entry("max_waiting".to_owned())
+            .or_insert_with(|| serde_json::json!(512));
     }
     let ack_wait_zero = config
         .get("ack_wait")
@@ -1873,13 +1885,14 @@ fn js_parse_consumer_config(
         "idle_heartbeat",
         "inactive_threshold",
         "flow_control",
+        "headers_only",
+        "mem_storage",
         "sample_freq",
         "rate_limit_bps",
     ] {
-        if config
-            .get(key)
-            .is_some_and(|value| value.is_null() || value.as_u64() == Some(0))
-        {
+        if config.get(key).is_some_and(|value| {
+            value.is_null() || value.as_u64() == Some(0) || value == &Value::Bool(false)
+        }) {
             config.remove(key);
         }
     }
@@ -2062,6 +2075,121 @@ fn js_consumer_next(
         state.publish_internal_reply(reply, None, Some(b"NATS/1.0 404 No Messages\r\n\r\n"), b"");
     }
     None
+}
+
+fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
+    let Some(stream) = state.js_streams.get_mut(stream_name) else {
+        return;
+    };
+    let Some(snapshot) = stream.consumers.get(consumer_name).cloned() else {
+        return;
+    };
+    let Some(deliver_subject) = snapshot
+        .config
+        .get("deliver_subject")
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+    else {
+        return;
+    };
+    let filter = snapshot.filter_subject.as_deref();
+    let messages: Vec<JsMessage> = stream
+        .messages
+        .values()
+        .filter(|message| message.seq >= snapshot.next_seq)
+        .filter(|message| {
+            filter.is_none_or(|pattern| subject_matches_filter(&message.subject, pattern))
+        })
+        .cloned()
+        .collect();
+    if messages.is_empty() {
+        return;
+    }
+    let now = tokio::time::Instant::now();
+    let Some(consumer) = stream.consumers.get_mut(consumer_name) else {
+        return;
+    };
+    let mut deliveries: Vec<JsDelivery> = Vec::new();
+    for message in messages {
+        consumer.next_seq = message.seq.saturating_add(1);
+        consumer.delivered_stream_seq = message.seq;
+        consumer.delivered_consumer_seq = consumer.delivered_consumer_seq.saturating_add(1);
+        let consumer_seq = consumer.delivered_consumer_seq;
+        consumer.pending.insert(
+            message.seq,
+            JsPending {
+                consumer_seq,
+                deliveries: 1,
+                delivered_at: now,
+                redeliver_at: None,
+            },
+        );
+        let ack_subject = ack_reply_subject(
+            stream_name,
+            consumer_name,
+            1,
+            message.seq,
+            consumer_seq,
+            consumer.pending.len(),
+        );
+        deliveries.push((message.subject, message.headers, ack_subject, message.data));
+    }
+    for (original_subject, headers, ack_subject, data) in deliveries {
+        state.deliver_js_message(
+            &deliver_subject,
+            &original_subject,
+            &ack_subject,
+            headers.as_deref(),
+            &data,
+        );
+    }
+}
+
+fn js_push_new_messages(state: &mut State, stream_name: &str) {
+    let names: Vec<String> = state
+        .js_streams
+        .get(stream_name)
+        .map(|stream| {
+            stream
+                .consumers
+                .iter()
+                .filter(|(_, consumer)| {
+                    consumer
+                        .config
+                        .get("deliver_subject")
+                        .and_then(Value::as_str)
+                        .is_some()
+                })
+                .map(|(name, _)| name.clone())
+                .collect()
+        })
+        .unwrap_or_default();
+    for name in names {
+        js_push_deliver(state, stream_name, &name);
+    }
+}
+
+fn js_trigger_push_for_subject(state: &mut State, subject: &str) {
+    let targets: Vec<(String, String)> = state
+        .js_streams
+        .iter()
+        .flat_map(|(stream_name, stream)| {
+            stream
+                .consumers
+                .iter()
+                .filter(|(_, consumer)| {
+                    consumer
+                        .config
+                        .get("deliver_subject")
+                        .and_then(Value::as_str)
+                        == Some(subject)
+                })
+                .map(|(consumer_name, _)| (stream_name.clone(), consumer_name.clone()))
+        })
+        .collect();
+    for (stream_name, consumer_name) in targets {
+        js_push_deliver(state, &stream_name, &consumer_name);
+    }
 }
 
 fn ack_reply_subject(
@@ -2495,6 +2623,7 @@ fn publish_client_message(
     if shared.config.jetstream {
         if let Some((stream, seq)) = state.js_store_message(subject, headers, payload) {
             state.publish_with_responders(client, subject, reply, headers, payload, false);
+            js_push_new_messages(state, &stream);
             if let Some(reply) = reply.filter(|value| !value.is_empty()) {
                 let ack = serde_json::json!({"stream": stream, "seq": seq}).to_string();
                 state.publish_internal(reply, None, ack.as_bytes());
