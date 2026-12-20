@@ -228,7 +228,13 @@ impl ServerShared {
             host: &self.host,
             port: self.port,
             headers: true,
-            auth_required: self.config.auth_required().then_some(true),
+            auth_required: (self.config.auth_required()
+                && self
+                    .config
+                    .no_auth_user
+                    .as_deref()
+                    .is_none_or(str::is_empty))
+            .then_some(true),
             tls_required: self.tls.as_ref().map(|_| true),
             tls_verify: self
                 .tls

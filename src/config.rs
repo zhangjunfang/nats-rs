@@ -117,6 +117,8 @@ pub struct ServerConfig {
     pub password: Option<String>,
     pub auth_token: Option<String>,
     pub auth_timeout: Duration,
+    /// Upstream `no_auth_user`: user assigned when no credentials are supplied.
+    pub no_auth_user: Option<String>,
     /// Multiple users from the `authorization { users: [...] }` block.
     pub users: Vec<UserConfig>,
     pub tls: Option<TlsConfig>,
@@ -143,6 +145,7 @@ impl Default for ServerConfig {
             password: None,
             auth_token: None,
             auth_timeout: Duration::from_secs(2),
+            no_auth_user: None,
             users: Vec::new(),
             tls: None,
             http_port: 0,
@@ -212,6 +215,16 @@ impl ServerConfig {
         password: Option<&str>,
         token: Option<&str>,
     ) -> Option<PermissionsConfig> {
+        let no_credentials = username.unwrap_or("").is_empty()
+            && password.unwrap_or("").is_empty()
+            && token.unwrap_or("").is_empty();
+        if no_credentials {
+            if let Some(name) = nonempty(&self.no_auth_user) {
+                if let Some(user) = self.users.iter().rev().find(|user| user.username == name) {
+                    return Some(user.permissions.clone());
+                }
+            }
+        }
         if !self.users.is_empty() {
             if let Some(user) = self.users.iter().rev().find(|candidate| {
                 constant_time_eq(
@@ -425,6 +438,7 @@ impl ServerConfig {
                     self.max_pings_out = if limit == 0 { 2 } else { limit };
                 }
                 "authorization" => self.apply_authorization(value)?,
+                "no_auth_user" => self.no_auth_user = Some(expect_string(value, key)?),
                 "tls" => self.tls = Some(parse_tls_block(value)?),
                 "http_port" | "monitor_port" => {
                     let Value::Int(port) = value else {
@@ -446,6 +460,18 @@ impl ServerConfig {
                         "unsupported configuration key {key:?} (v0.3.0 subset)"
                     ));
                 }
+            }
+        }
+        if let Some(name) = nonempty(&self.no_auth_user) {
+            if self.users.is_empty() {
+                return Err(format!(
+                    "no_auth_user: \"{name}\" present, but users/nkeys are not defined"
+                ));
+            }
+            if !self.users.iter().any(|user| user.username == name) {
+                return Err(format!(
+                    "no_auth_user: \"{name}\" not present as user or nkey in authorization block or account configuration"
+                ));
             }
         }
         Ok(())

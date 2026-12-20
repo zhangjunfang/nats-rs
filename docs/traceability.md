@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.22.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.23.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -49,6 +49,9 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 比较空初始 None、连续 put/delete live 更新、6s 空闲后交付、watch-a 初始/完成/DEL 共 10 个归一化事件。
 [tests/differential/monitoring_healthz.py](../tests/differential/monitoring_healthz.py) 对 S29
 比较 no-js 16 + js 20 共 36 个归一化 /healthz 响应（状态码、Content-Type、JSON 或 text 原文）。
+[tests/differential/authorization_no_auth_user.py](../tests/differential/authorization_no_auth_user.py)
+对 S30 比较 INFO auth_required、无凭据 guest 权限（publish/subscribe 允许与拒绝）、显式 creds、
+错误凭据、配置校验文案共 11 个归一化事件。
 
 ## 总表
 
@@ -83,6 +86,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 | S27 JetStream State.bytes / max_bytes | `server/memstore.go`/`filestore.go` 记录大小/State.Bytes；`server/stream.go` max_bytes 驱逐/discard new 预检/10077 文案；nats-py | `src/server.rs` `js_record_size`；`js_state.bytes` 精确求和；`js_store_message` max_msgs/max_bytes 驱逐与空流边界；`publish_client_message` discard new bytes 预检 | `tests/jetstream.rs` 18 个测试；`jetstream_max_bytes.py` 22 个事件；`nats_py_jetstream_max_bytes.py`（bytes 28/74/107、max_bytes old/new） | S27：bytes pub/state×3、limitold pub/state×4、toobig、discardnew pub×3/state、dntoobig 共22个归一化事件一致 | 已对齐（全局 max_bytes；精确 bytes 公式已测；无 per-subject/file/副本/压缩高级语义） |
 | S28 JetStream KV 持续 watch | `server/consumer.go` ordered/last_per_subject/ack none/headers_only/heartbeat；`stream.go` 新消息交付；nats-py watch/watchall/Watcher.updates | 复用 `src/server.rs` `js_push_new_messages`/`js_push_deliver`（v0.16 路径）；无新增 KV 存储逻辑；新增 Rust/差分/互操作覆盖 | `tests/jetstream.rs` 19 个测试；`jetstream_kv_live_watch.py` 10 个事件；`nats_py_jetstream_kv_live_watch.py`（live updates、6s idle、watch-a None/DEL） | S28：initial-none、a v1/v2、del-a、b bee、a v3、idle后a v4、watch-a initial/none/del 共10个事件一致 | 已对齐（实时更新路径覆盖；无心跳/FC帧/reset/重连/inactive GC；6s idle 已验证） |
 | S29 Monitoring `/healthz` 查询校验/错误结构 | `server/monitor.go` HandleHealthz decodeBool 7 参数、healthz 关系校验、HealthzError BAD_REQUEST/ACCOUNT/STREAM、JS off 跳过；`events.go` HealthStatus；nats-py 创建内存 stream 互操作 | `src/server.rs` `/healthz`：`parse_go_bool`；非法 400 text/plain Go 文案；stream/consumer 关系 400 JSON；JS on account/stream 404（details errors）；JS off 200 ok；默认 ok | `tests/monitoring.rs` 3 个测试；`monitoring_healthz.py` 36 个事件；`nats_py_monitoring_healthz.py` 11 检查 | S29：nojs 16 + js 20 共36个归一化事件一致；互操作11检查通过（含 ORD 内存 stream 404） | 已对齐（仅查询校验/内存 stream 场景；无真实 file store/consumer 扫描/leaf/operators 检查） |
+| S30 Authorization `no_auth_user` | `server/opts.go` 顶层 no_auth_user；`auth.go` validateNoAuthUser/空凭据回退；`server.go` INFO auth_required 隐藏；varz 保留 true | `src/config.rs` no_auth_user 字段/顶层解析/末尾校验/authenticate 空凭据回退 guest permissions；`src/server.rs` info_bytes 条件隐藏 auth_required | `tests/authorization.rs` 6 个测试；`authorization_no_auth_user.py` 11 个事件；`nats_py_authorization_no_auth_user.py`（guest 权限、显式/错误 creds、配置文案） | S30：INFO absent、guest publish/sub 允许、alice deny、显式 guest/alice、错误 creds auth-error、两种配置错误共11个事件一致 | 已对齐（仅 users 子集；未比较配置退出码/前缀；未覆盖 password-only wire/证书用户/nkey/JWT 等） |
 
 ## 逐场景证据索引
 
@@ -446,16 +450,32 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
   检查；所有 `account=$G&stream=...` 按已验证的仅内存场景返回 404，不覆盖参考有 file stream 的 ok；
   JS 关闭时 account/stream 只做关系校验后 ok；未覆盖全部 ParseBool 拼写/重复参数。
 
+### S30
+
+- 上游：`server/opts.go` 顶层 `no_auth_user`；`server/auth.go` `validateNoAuthUser`
+  （users/nkeys 必需与存在性文案）、`isClientAuthorized` 的空凭据回退条件
+  （Username/Password/Token 全空）；`server/server.go` generateInfoJSON 隐藏 auth_required；
+  `server/monitor.go` varz auth_required 保留 true。
+- Rust：`src/config.rs` `ServerConfig.no_auth_user`、`apply_config_text` 顶层解析与末尾校验、
+  `authenticate` 空凭据回退到 named user permissions；`src/server.rs` `info_bytes` 条件隐藏
+  auth_required，varz/auth_required() 逻辑未变。
+- 图与说明：[S30-authorization-no-auth-user.md](scenarios/S30-authorization-no-auth-user.md)。
+- 验证：`tests/authorization.rs` 6 个测试；`authorization_no_auth_user.py`（S30，11 个归一化事件）；
+  `nats_py_authorization_no_auth_user.py` 在参考与候选均通过。
+- 明确差异：仅 users 子集（无 nkeys/JWT/operator/多账户/websocket/mqtt/leaf/account 级覆盖）；
+  不比较非法配置退出码/日志前缀（仅失败状态与文案）；nats.py 不发 password-only CONNECT，
+  该 wire 组合未差分；未覆盖证书用户/TLS verify_and_map 与 token-only/username-only wire。
+
 ## 非场景性的版本追踪
 
 | 要求 | 实现/证据 |
 |---|---|
-| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.22.0`；`VERSION` 文件同步为 `0.22.0` |
+| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.23.0`；`VERSION` 文件同步为 `0.23.0` |
 | 上游目标版本 | `TARGET_NATS_VERSION="2.15.4"`，`INFO.version="2.15.4"` |
-| Git 标签 | `v0.22.0`（v0.1.0 至 v0.21.0 历史标签保留） |
+| Git 标签 | `v0.23.0`（v0.1.0 至 v0.22.0 历史标签保留） |
 | 变更记录 | [CHANGELOG.md](../CHANGELOG.md) |
 | 文档同步检查 | `scripts/check-version.sh` 校验 Cargo/VERSION/CHANGELOG/文档存在同一版本 |
-| 干净环境证据 | [verification.md](verification.md)；`artifacts/verification/v0.22.0/`；旧版本证据保留于各自版本目录 |
+| 干净环境证据 | [verification.md](verification.md)；`artifacts/verification/v0.23.0/`；旧版本证据保留于各自版本目录 |
 
 ## 尚未进入追踪矩阵的功能（因此不能宣称总体 1:1）
 
@@ -463,5 +483,5 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/account、bcrypt 与权限模板、
 配置文件和热重载、监控 HTTP、账户导入导出与主题映射/转换、服务延迟指标、消息追踪、
 慢消费者、账户级连接/订阅限制、`max_pending`、通知主题、系统账户、信号控制等。
-它们在 v0.22.0 尚未实现或只未覆盖；
+它们在 v0.23.0 尚未实现或只未覆盖；
 详见[验证与覆盖边界](verification.md#未实现范围)。

@@ -89,6 +89,97 @@ async fn multiuser_auth_subscription_permissions_and_queue_error_text() {
     server.shutdown().await;
 }
 
+const NO_AUTH_USER: &str = r#"
+authorization {
+    users: [
+        { user: "guest", password: "guestpw", permissions: {
+            publish: { allow: ["guest.>"] }
+            subscribe: { allow: ["guest.>"] }
+        } }
+        { user: "alice", password: "secret", permissions: {
+            publish: ["alice.>"], subscribe: ["alice.>"]
+        } }
+    ]
+}
+no_auth_user: "guest"
+"#;
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn no_auth_user_fallback_permissions_info_and_config_validation() {
+    let mut no_users = ServerConfig::default();
+    assert_eq!(
+        no_users
+            .apply_config_text("no_auth_user: \"guest\"")
+            .unwrap_err(),
+        "no_auth_user: \"guest\" present, but users/nkeys are not defined"
+    );
+    let mut missing = ServerConfig::default();
+    assert_eq!(
+        missing
+            .apply_config_text(
+                "no_auth_user: \"missing\"\nauthorization { users: [{ user: \"guest\", password: \"pw\" }] }"
+            )
+            .unwrap_err(),
+        "no_auth_user: \"missing\" not present as user or nkey in authorization block or account configuration"
+    );
+
+    let server = TestServer::with_config(local_config(NO_AUTH_USER)).await;
+    let (mut guest, info) = Client::connect_and_read_info(server.addr()).await;
+    assert!(
+        info.get("auth_required").is_none(),
+        "INFO must hide auth_required"
+    );
+    guest
+        .send_text(
+            "CONNECT {\"verbose\":true,\"pedantic\":false,\"headers\":true,\"protocol\":0}\r\n",
+        )
+        .await;
+    assert_eq!(guest.barrier().await, vec![Frame::Ok, Frame::Pong]);
+    guest.send_text("SUB guest.sub.> g1\r\n").await;
+    assert_eq!(guest.barrier().await, vec![Frame::Ok, Frame::Pong]);
+    guest.send(b"PUB guest.ok 2\r\nhi\r\n").await;
+    assert_eq!(guest.barrier().await, vec![Frame::Ok, Frame::Pong]);
+    guest.send(b"PUB alice.x 2\r\nno\r\n").await;
+    assert_eq!(
+        guest.barrier().await,
+        vec![
+            Frame::Error("Permissions Violation for Publish to \"alice.x\"".into()),
+            Frame::Pong,
+        ]
+    );
+    guest.send_text("SUB alice.> a1\r\n").await;
+    assert_eq!(
+        guest.barrier().await,
+        vec![
+            Frame::Error("Permissions Violation for Subscription to \"alice.>\"".into()),
+            Frame::Pong,
+        ]
+    );
+
+    let (mut explicit, _) = Client::connect_and_read_info(server.addr()).await;
+    explicit
+        .send_text(&connect_args("guest", "guestpw", true))
+        .await;
+    assert_eq!(explicit.barrier().await, vec![Frame::Ok, Frame::Pong]);
+
+    let (mut wrong, _) = Client::connect_and_read_info(server.addr()).await;
+    wrong.send_text(&connect_args("guest", "wrong", true)).await;
+    assert_eq!(
+        wrong.read_frame().await,
+        Frame::Error("Authorization Violation".into())
+    );
+    wrong.expect_eof().await;
+
+    let (mut unknown, _) = Client::connect_and_read_info(server.addr()).await;
+    unknown.send_text(&connect_args("nobody", "x", true)).await;
+    assert_eq!(
+        unknown.read_frame().await,
+        Frame::Error("Authorization Violation".into())
+    );
+    unknown.expect_eof().await;
+    server.shutdown().await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn allowed_wildcard_subscription_still_filters_denied_deliveries() {
     let server = TestServer::with_config(local_config(MULTI_USER)).await;

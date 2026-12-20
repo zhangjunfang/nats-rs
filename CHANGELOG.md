@@ -2,6 +2,46 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.23.0] - 2026-12-21
+
+### 新增
+
+- S30 Authorization `no_auth_user`：
+  - `ServerConfig.no_auth_user: Option<String>`；`apply_config_text` 解析顶层 `no_auth_user`（空串忽略），
+    并在末尾校验 users 非空且存在同名用户：
+    - 无 users：`no_auth_user: "<name>" present, but users/nkeys are not defined"`；
+    - 名称不存在：`no_auth_user: "<name>" not present as user or nkey in authorization block or account configuration`；
+  - `authenticate` 仅在 username/password/token **全空** 时按逆序 users 查找 named user，
+    返回其 permissions（例 guest：允许 publish/subscribe `guest.>`），不是默认全允许；
+  - CONNECT 带显式 guest/alice 正确凭据正常认证；错误密码/未知用户 → Authorization Violation，不回退；
+  - INFO 在 no_auth_user 非空时省略 `auth_required`（varz.auth_required 仍 true，auth timeout 仍生效）；
+  - 非法配置文案、无凭据 guest 权限（PUB guest.ok 允许、PUB alice.x 拒绝；SUB guest.sub.> 允许、
+    SUB alice.> 拒绝）、显式/错误 creds 均通过 Rust、差分 11 事件、nats-py 互操作验证。
+- 新增 S30 五图文档；`tests/authorization.rs` 扩至 6 个测试；新增
+  `tests/differential/authorization_no_auth_user.py`（11 个归一化事件）与
+  `tests/interop/nats_py_authorization_no_auth_user.py`。
+
+### 验证
+
+- Rust 测试：29 单元 + 15 core + 8 governance + 6 authorization + 3 TLS + 3 monitoring + 19 JetStream
+  = **83 通过，0 失败**。
+- 既有差分保持：core 164+13；governance 92；authorization 129；TLS 30；monitoring 11；
+  JetStream 14/9/11/7/9/14/7/16/22/8/6/11/3/14/22/10；healthz 36。
+- 新增 no_auth_user 差分：**11 个归一化事件一致**（INFO auth_required absent、guest publish/sub 允许、
+  alice publish/sub 拒绝、显式 guest/alice、错误密码/未知用户、两种非法配置 failed+文案）。
+- nats-py 二十二套互操作（新增 no_auth_user）在参考与候选均通过。
+- 干净环境证据：`artifacts/verification/v0.23.0/`。
+
+### 尚未实现 / 仅子集
+
+- `no_auth_user` 仅支持顶层 + `authorization.users` 的 user/password 用户；不支持 nkeys/JWT/
+  operator/多账户，也不支持 websocket/mqtt/leaf/account 级 `no_auth_user` 覆盖；
+- 未比较非法配置进程退出码/错误前缀（参考 1/nats-server，候选 2/nats-rs），仅比较失败与文案；
+  nats.py 不发送 password-only CONNECT，该 wire 组合未差分；未验证证书用户/TLS verify_and_map、
+  仅 token/仅 username 等全部 wire 组合；
+- 仍缺 `/subsz`、`/jsz`、`/routez`、HTTP auth/HTTPS、file/Raft/集群、MQTT、WebSocket、
+  nkey/JWT/operator、多账户、完整配置/热重载等。
+
 ## [0.22.0] - 2026-12-21
 
 ### 新增
@@ -898,3 +938,4 @@
 [0.20.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.20.0
 [0.21.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.21.0
 [0.22.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.22.0
+[0.23.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.23.0

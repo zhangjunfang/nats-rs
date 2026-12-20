@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.22.0）
+# 架构与并发模型（v0.23.0）
 
 ## 模块
 
@@ -86,7 +86,7 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.22.0 的事务边界
+## v0.23.0 的事务边界
 
 - **原子快照**：SUB/UNSUB 改 trie 和 SID 索引在同一把锁内完成；发布匹配和选中投递也在同一把锁内完成。
 - **非持久化**：没有磁盘、JetStream、配置重载或监控状态；进程退出后一切订阅状态消失。
@@ -202,3 +202,8 @@ Arc<ServerShared>
   JS 开启时 account 非 `$G` →404 ACCOUNT，account=`$G` 且 stream 非空 →404 STREAM（仅验证内存
   stream：参考 store_dir 扫描不把内存 stream 视为落盘，候选同样不读取内存 state），details 决定
   `{status,error}` 还是 `{status,errors[{type,...}]}`；JS 关闭时跳过这些 JS 检查返回 ok。
+- **`no_auth_user`**：`ServerConfig.no_auth_user: Option<String>`（顶层配置；空串忽略）；
+  `apply_config_text` 末尾校验 users 非空且存在同名用户（错误文案同上游）；`authenticate` 仅当
+  username/password/token 全空时按逆序 users 查找 named user 并返回其 permissions；
+  显式错误凭据不回退；INFO `auth_required` 在 no_auth_user 非空时省略（varz 仍 true）。
+  仅 users 子集；不覆盖 nkeys/JWT/operator/多账户、websocket/mqtt/leaf/account 级覆盖。
