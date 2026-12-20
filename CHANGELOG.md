@@ -2,6 +2,44 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.10.0] - 2026-12-21
+
+### 新增
+
+- S17 JetStream Stream 管理（单账户内存子集）：
+  - `STREAM.UPDATE.<name>`：要求请求 name 与路径匹配；合并 config 字段（description/max_msgs/subjects/storage 等）
+    并保留已有 created/messages/seq 状态；重新注入 metadata；name 缺失/不匹配返回 500/10052。
+  - `STREAM.LIST`：支持 `offset`，按名称排序，`total`、`limit=256`，条目 config/created/state/ts；
+    LIST 的 config.metadata 只保留 `_nats.req.level:"0"`。
+  - `STREAM.NAMES`：支持 `offset`，按名称排序，`total`、`limit=1024`、streams 数组。
+  - `STREAM.MSG.DELETE.<name>`：按 seq 删除；`messages--`、`num_deleted++`、保留
+    first_seq/last_seq/last_ts、重算 num_subjects；已删除 seq 的 `MSG.GET` 返回
+    404/10037 "no message found"。
+  - LIST/NAMES 带未知字段（如 limit）返回 400/10025 `invalid JSON: json: unknown field "limit"`。
+- 新增 S17 五图文档；`tests/jetstream.rs` 扩展至 8 个测试；
+  新增 `tests/differential/jetstream_admin.py`（9 个归一化事件）与
+  `tests/interop/nats_py_jetstream_admin.py`（nats-py `update_stream`、`streams_info(offset)`、
+  `delete_msg`、`get_msg`，STREAM.NAMES 原始 API）。
+
+### 验证
+
+- Rust 测试：29 单元 + 15 core + 8 governance + 5 authorization + 3 TLS + 2 monitoring + 8 JetStream
+  = **70 通过，0 失败**。
+- 既有差分保持：core 164+13；governance 92；authorization 129；TLS 30；monitoring 11；
+  JetStream Stream 14；Consumer 9；Redelivery 11；Push 7。
+- 新增 admin 差分：**9 个归一化事件一致**（UPDATE、LIST/NAMES 及 offset、MSG.DELETE、删除后 INFO/GET）。
+- nats-py 九套互操作（新增 Stream 管理）在参考与候选均通过。
+- 干净环境证据：`artifacts/verification/v0.10.0/`。
+
+### 尚未实现 / 仅子集
+
+- UPDATE 不执行流限额/max_msgs 驱逐、不检查 subjects 与其它 Stream 重叠、不迁移消费者配置；
+  LIST/NAMES 仅 offset，不支持 limit/过滤；MSG.DELETE 仅 seq（无 no_erase/secure delete）；
+- 仍缺 DIRECT.GET、带 seq/filter/keep 的 PURGE、MSG.GET next_by_subj、KV/Object Store、
+  消费者 LIST/NAMES、flow control/ordered/queue push、file 持久化、Raft、集群；
+- routes/gateway/leafnode、MQTT、WebSocket、nkey/JWT/operator、多账户、
+  queue-qualified/allow_responses、完整配置/热重载、`/subsz` 等仍待后续。
+
 ## [0.9.0] - 2026-12-21
 
 ### 新增
@@ -353,3 +391,4 @@
 [0.7.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.7.0
 [0.8.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.8.0
 [0.9.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.9.0
+[0.10.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.10.0

@@ -642,3 +642,126 @@ async fn push_consumer_delivers_existing_and_new_messages_to_deliver_subject() {
     assert_eq!(info["num_ack_pending"], 0);
     server.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stream_update_list_names_and_message_delete() {
+    let server = TestServer::with_config(local_js_config(true)).await;
+    let (mut client, _info) = Client::connect_and_read_info(server.addr()).await;
+    client
+        .send_text(
+            "CONNECT {\"verbose\":false,\"pedantic\":false,\"headers\":true,\"protocol\":0}\r\n\
+             SUB _INBOX.js 1\r\nPING\r\n",
+        )
+        .await;
+    assert_eq!(client.read_frame().await, Frame::Pong);
+
+    for (name, subjects) in [("ORDERS", "orders.*"), ("AUDIT", "audit.*")] {
+        let create = json!({
+            "name": name,
+            "subjects": [subjects],
+            "storage": "memory",
+        })
+        .to_string();
+        let _ = js_request(
+            &mut client,
+            &format!("$JS.API.STREAM.CREATE.{name}"),
+            create.as_bytes(),
+        )
+        .await;
+    }
+    for (subject, payload) in [
+        ("orders.new", b"hello".as_slice()),
+        ("orders.urgent", b"world".as_slice()),
+        ("orders.new", b"again".as_slice()),
+    ] {
+        let ack = js_request(&mut client, subject, payload).await;
+        assert_eq!(ack["stream"], "ORDERS");
+    }
+
+    let update = json!({
+        "name": "ORDERS",
+        "subjects": ["orders.*"],
+        "max_msgs": 100,
+        "description": "updated",
+        "storage": "memory",
+    })
+    .to_string();
+    let updated = js_request(
+        &mut client,
+        "$JS.API.STREAM.UPDATE.ORDERS",
+        update.as_bytes(),
+    )
+    .await;
+    assert_eq!(
+        updated["type"],
+        "io.nats.jetstream.api.v1.stream_update_response"
+    );
+    assert_eq!(updated["config"]["description"], "updated");
+    assert_eq!(updated["config"]["max_msgs"], 100);
+    assert_eq!(updated["state"]["messages"], 3);
+
+    let list = js_request(&mut client, "$JS.API.STREAM.LIST", b"{}").await;
+    assert_eq!(
+        list["type"],
+        "io.nats.jetstream.api.v1.stream_list_response"
+    );
+    assert_eq!(list["total"], 2);
+    assert_eq!(list["offset"], 0);
+    assert_eq!(list["limit"], 256);
+    assert_eq!(list["streams"][0]["config"]["name"], "AUDIT");
+    assert_eq!(list["streams"][1]["config"]["name"], "ORDERS");
+    assert_eq!(list["streams"][1]["config"]["description"], "updated");
+    assert_eq!(
+        list["streams"][0]["config"]["metadata"]["_nats.req.level"],
+        "0"
+    );
+    assert!(
+        list["streams"][0]["config"]["metadata"]
+            .get("_nats.ver")
+            .is_none()
+    );
+    let list_offset = js_request(&mut client, "$JS.API.STREAM.LIST", b"{\"offset\":1}").await;
+    assert_eq!(list_offset["total"], 2);
+    assert_eq!(list_offset["offset"], 1);
+    assert_eq!(list_offset["streams"].as_array().unwrap().len(), 1);
+    assert_eq!(list_offset["streams"][0]["config"]["name"], "ORDERS");
+
+    let names = js_request(&mut client, "$JS.API.STREAM.NAMES", b"{}").await;
+    assert_eq!(
+        names["type"],
+        "io.nats.jetstream.api.v1.stream_names_response"
+    );
+    assert_eq!(names["total"], 2);
+    assert_eq!(names["limit"], 1024);
+    assert_eq!(names["streams"], json!(["AUDIT", "ORDERS"]));
+    let names_offset = js_request(&mut client, "$JS.API.STREAM.NAMES", b"{\"offset\":1}").await;
+    assert_eq!(names_offset["total"], 2);
+    assert_eq!(names_offset["offset"], 1);
+    assert_eq!(names_offset["streams"], json!(["ORDERS"]));
+
+    let deleted = js_request(
+        &mut client,
+        "$JS.API.STREAM.MSG.DELETE.ORDERS",
+        b"{\"seq\":2}",
+    )
+    .await;
+    assert_eq!(
+        deleted["type"],
+        "io.nats.jetstream.api.v1.stream_msg_delete_response"
+    );
+    assert_eq!(deleted["success"], true);
+    let info = js_request(&mut client, "$JS.API.STREAM.INFO.ORDERS", b"{}").await;
+    assert_eq!(info["state"]["messages"], 2);
+    assert_eq!(info["state"]["num_deleted"], 1);
+    assert_eq!(info["state"]["first_seq"], 1);
+    assert_eq!(info["state"]["last_seq"], 3);
+    assert_eq!(info["state"]["num_subjects"], 1);
+
+    let missing = js_request(&mut client, "$JS.API.STREAM.MSG.GET.ORDERS", b"{\"seq\":2}").await;
+    assert_eq!(missing["error"]["code"], 404);
+    assert_eq!(missing["error"]["err_code"], 10037);
+    assert_eq!(missing["error"]["description"], "no message found");
+    let remaining = js_request(&mut client, "$JS.API.STREAM.MSG.GET.ORDERS", b"{\"seq\":3}").await;
+    assert_eq!(remaining["message"]["data"], "YWdhaW4=");
+    server.shutdown().await;
+}

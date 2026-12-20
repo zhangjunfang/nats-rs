@@ -1,14 +1,15 @@
 # nats-rs
 
-用 Rust 实现的 NATS 服务器，当前版本 `v0.9.0`，以
+用 Rust 实现的 NATS 服务器，当前版本 `v0.10.0`，以
 [`nats-server v2.15.4`](https://github.com/nats-io/nats-server/releases/tag/v2.15.4)
 （提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）为逐场景行为基线。
 
-> **范围声明**：`v0.9.0` 已实现并差分验证十六个核心场景：发布订阅与 headers、
+> **范围声明**：`v0.10.0` 已实现并差分验证十七个核心场景：发布订阅与 headers、
 > 简单及多用户认证、每用户 publish/subscribe allow/deny（含投递期 deny）、
 > 服务端 PING/PONG keepalive、最大连接数与每连接最大订阅数、TLS/mTLS 与 TLS handshake-first、
 > HTTP `/healthz`、`/varz`、`/connz` 运维监控、内存 JetStream Stream API 与发布确认、
-> 具名 durable pull consumer、fetch 与显式 ACK、NAK/ack_wait 重投递、durable push consumer 与 deliver_subject。
+> 具名 durable pull consumer、fetch 与显式 ACK、NAK/ack_wait 重投递、durable push consumer 与 deliver_subject、
+> Stream 更新/列表/名称与 MSG.DELETE 管理 API。
 > 它**不是**完整 `nats-server 2.15.4` 的替代品；
 > JetStream、集群、TLS、nkey/JWT/operator、MQTT、WebSocket、完整配置文件/热重载、
 > 监控等尚未实现。总体 1:1 目标仍在后续轮次推进，
@@ -34,6 +35,7 @@
 | S14 | JetStream Pull Consumer：CONSUMER.CREATE/INFO/DELETE、MSG.NEXT、fetch、显式 ACK、delivered/ack_floor/num_pending | [S14](docs/scenarios/S14-jetstream-pull-consumer.md) |
 | S15 | JetStream pull 重投递：`-NAK` 立即重投、`ack_wait` 到期重投、交付计数、`num_redelivered`、ack_floor 仅 ACK 推进 | [S15](docs/scenarios/S15-jetstream-redelivery.md) |
 | S16 | JetStream Push Consumer：`deliver_subject`、存量/新消息推送、原始 subject + ACK reply、`js.subscribe` | [S16](docs/scenarios/S16-jetstream-push-consumer.md) |
+| S17 | JetStream Stream 管理：`STREAM.UPDATE/LIST/NAMES`、`MSG.DELETE`、`num_deleted`、删除后 GET 404 | [S17](docs/scenarios/S17-jetstream-stream-admin.md) |
 
 每个场景文档包含业务流程图、逻辑流程图、数据流程图，以及分别对应 `nats-server` 与
 `nats-rs` 的两张时序图。完整索引、架构和追踪矩阵见 [docs/README.md](docs/README.md)。
@@ -145,6 +147,9 @@ python3 tests/differential/jetstream_redelivery.py \
 python3 tests/differential/jetstream_push.py \
   --reference /path/to/nats-server-v2.15.4-linux-amd64/nats-server \
   --candidate target/release/nats-rs
+python3 tests/differential/jetstream_admin.py \
+  --reference /path/to/nats-server-v2.15.4-linux-amd64/nats-server \
+  --candidate target/release/nats-rs
 
 # 下载并校验官方 v2.15.4 二进制，然后逐帧差分
 python3 tests/differential/core_protocol.py \
@@ -170,11 +175,11 @@ bash scripts/clean-test.sh
 
 最近一次验证的命令、计数、报告路径和覆盖边界见
 [docs/verification.md](docs/verification.md)。证据文件保存在
-`artifacts/verification/v0.9.0/`（v0.1.0 至 v0.8.0 的证据仍保留在各自目录）。
+`artifacts/verification/v0.10.0/`（v0.1.0 至 v0.9.0 的证据仍保留在各自目录）。
 
 ## 版本
 
-- Rust 包/标签：`0.9.0` / `v0.9.0`（[CHANGELOG.md](CHANGELOG.md)）
+- Rust 包/标签：`0.10.0` / `v0.10.0`（[CHANGELOG.md](CHANGELOG.md)）
 - 被追踪的 nats-server：`2.15.4`
 - `INFO.version`：`2.15.4`（客户端协议能力目标）；`nats-rs --version` 报告 Rust 产物版本
 - 上游源码提交与参考二进制 SHA-256 见 [docs/upstream-baseline.md](docs/upstream-baseline.md)
@@ -192,13 +197,14 @@ tests/jetstream.rs           内存 JetStream Stream API、发布确认与 PURGE
 tests/differential/jetstream_consumers.py   pull consumer fetch/ACK 差分
 tests/differential/jetstream_redelivery.py  pull NAK/ack_wait 重投递差分
 tests/differential/jetstream_push.py        push deliver_subject 推送差分
+tests/differential/jetstream_admin.py       Stream update/list/names/MSG.DELETE 管理差分
 tests/differential/          标准库 Python 逐帧差分
 tests/interop/               官方 nats-py 核心与治理互操作测试
 docs/scenarios/              每个场景五张图、源码对应与验证矩阵
 docs/verification.md         干净环境、结果与覆盖边界
 scripts/clean-test.sh        干净环境一键验证
 scripts/check-version.sh     版本/文档同步检查
-artifacts/verification/      各版本实测报告与日志（v0.1.0 至 v0.9.0）
+artifacts/verification/      各版本实测报告与日志（v0.1.0 至 v0.10.0）
 ```
 
 ## 许可

@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.9.0）
+# 架构与并发模型（v0.10.0）
 
 ## 模块
 
@@ -86,7 +86,7 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.9.0 的事务边界
+## v0.10.0 的事务边界
 
 - **原子快照**：SUB/UNSUB 改 trie 和 SID 索引在同一把锁内完成；发布匹配和选中投递也在同一把锁内完成。
 - **非持久化**：没有磁盘、JetStream、配置重载或监控状态；进程退出后一切订阅状态消失。
@@ -131,3 +131,7 @@ Arc<ServerShared>
   生成 ACK reply）；`js_trigger_push_for_subject` 在客户端 SUB deliver_subject 时触发存量推送，
   `js_push_new_messages` 在 `js_store_message` 后推送新消息。push 省略 max_waiting/flow_control，
   不支持 deliver_group/ordered/flow control/heartbeat/push_bound 跟踪、push ack_wait timer。
+- **Stream 管理 API**：`STREAM.UPDATE` 合并 config 并保留 state；`STREAM.LIST/NAMES` 按名称排序、
+  支持 offset、limit 256/1024，LIST 投影 metadata 仅 `_nats.req.level`；`MSG.DELETE` 移除消息并
+  递增 `num_deleted`，保留 first_seq/last_seq；删除后 MSG.GET 返回 404/10037 "no message found"。
+  不执行流限额、不检查 subjects overlap，无 DIRECT.GET/带参数 PURGE/file/Raft。

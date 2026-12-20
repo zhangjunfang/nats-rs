@@ -322,6 +322,7 @@ struct JsStream {
     last_seq: u64,
     first_ts: Option<String>,
     last_ts: Option<String>,
+    num_deleted: u64,
     consumers: HashMap<String, JsConsumer>,
 }
 
@@ -1678,6 +1679,9 @@ fn js_state(stream: &JsStream) -> Value {
     if !subjects.is_empty() {
         state["num_subjects"] = serde_json::json!(subjects.len());
     }
+    if stream.num_deleted > 0 {
+        state["num_deleted"] = serde_json::json!(stream.num_deleted);
+    }
     state
 }
 
@@ -1803,6 +1807,22 @@ fn js_get_message<'a>(stream: &'a JsStream, payload: &[u8]) -> Option<&'a JsMess
             .find(|message| message.subject == subject);
     }
     None
+}
+
+fn js_stream_list_item(shared: &ServerShared, stream: &JsStream) -> Value {
+    let mut item = js_stream_info(shared, stream, true);
+    if let Some(object) = item.as_object_mut() {
+        for key in ["type", "total", "offset", "limit", "cluster"] {
+            object.remove(key);
+        }
+    }
+    if let Some(config) = item.get_mut("config").and_then(Value::as_object_mut) {
+        config.insert(
+            "metadata".into(),
+            serde_json::json!({"_nats.req.level": "0"}),
+        );
+    }
+    item
 }
 
 fn js_parse_consumer_config(
@@ -2304,6 +2324,7 @@ fn handle_js_api(
             last_seq: 0,
             first_ts: None,
             last_ts: None,
+            num_deleted: 0,
             consumers: HashMap::new(),
         };
         let response = js_stream_info(shared, &stream, false);
@@ -2368,6 +2389,7 @@ fn handle_js_api(
         stream.first_seq = stream.last_seq.saturating_add(1);
         stream.next_seq = stream.first_seq;
         stream.first_ts = None;
+        stream.num_deleted = 0;
         return Some(
             serde_json::json!({
                 "type": "io.nats.jetstream.api.v1.stream_purge_response",
@@ -2392,7 +2414,7 @@ fn handle_js_api(
                 "stream_msg_get_response",
                 404,
                 10037,
-                "message not found",
+                "no message found",
             ));
         };
         let mut body = serde_json::json!({
@@ -2408,6 +2430,162 @@ fn handle_js_api(
             serde_json::json!({
                 "type": "io.nats.jetstream.api.v1.stream_msg_get_response",
                 "message": body,
+            })
+            .to_string()
+            .into_bytes(),
+        );
+    }
+    if let Some(name) = rest.strip_prefix("STREAM.UPDATE.") {
+        let kind = "stream_update_response";
+        let request: Value = match serde_json::from_slice(payload) {
+            Ok(value) => value,
+            Err(_) => return Some(js_error(kind, 400, 10003, "invalid JSON")),
+        };
+        let Value::Object(update) = request else {
+            return Some(js_error(kind, 400, 10003, "invalid JSON"));
+        };
+        if update.get("name").and_then(Value::as_str) != Some(name) {
+            return Some(js_error(
+                kind,
+                500,
+                10052,
+                "stream name is required and can not contain '.', '*', '>', '\\\\', '/'",
+            ));
+        }
+        let Some(stream) = state.js_streams.get_mut(name) else {
+            return Some(js_error(kind, 404, 10059, "stream not found"));
+        };
+        let mut config = stream.config.as_object().cloned().unwrap_or_default();
+        for (key, value) in update {
+            if key != "name" {
+                config.insert(key, value);
+            }
+        }
+        let metadata = config
+            .entry("metadata".to_owned())
+            .or_insert_with(|| serde_json::json!({}));
+        if !metadata.is_object() {
+            *metadata = serde_json::json!({});
+        }
+        if let Some(metadata) = metadata.as_object_mut() {
+            metadata.insert("_nats.level".into(), Value::String("5".into()));
+            metadata.insert("_nats.req.level".into(), Value::String("0".into()));
+            metadata.insert(
+                "_nats.ver".into(),
+                Value::String(TARGET_NATS_VERSION.to_owned()),
+            );
+        }
+        if let Some(subjects) = config.get("subjects").and_then(Value::as_array) {
+            stream.subjects = subjects
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect();
+        }
+        stream.config = Value::Object(config);
+        let mut response = js_stream_info(shared, stream, true);
+        response["type"] = Value::String(format!("io.nats.jetstream.api.v1.{kind}"));
+        if let Some(object) = response.as_object_mut() {
+            for key in ["total", "offset", "limit", "cluster"] {
+                object.remove(key);
+            }
+        }
+        return Some(response.to_string().into_bytes());
+    }
+    if rest == "STREAM.LIST" || rest == "STREAM.NAMES" {
+        let kind = if rest == "STREAM.LIST" {
+            "stream_list_response"
+        } else {
+            "stream_names_response"
+        };
+        let request: Value =
+            serde_json::from_slice(payload).unwrap_or_else(|_| serde_json::json!({}));
+        let offset = request.get("offset").and_then(Value::as_u64).unwrap_or(0) as usize;
+        if let Some(object) = request.as_object() {
+            if let Some(unknown) = object.keys().find(|key| key.as_str() != "offset") {
+                let error = serde_json::json!({
+                    "type": format!("io.nats.jetstream.api.v1.{kind}"),
+                    "error": {
+                        "code": 400,
+                        "err_code": 10025,
+                        "description": format!("invalid JSON: json: unknown field \"{unknown}\""),
+                    },
+                    "total": 0,
+                    "offset": 0,
+                    "limit": 0,
+                    "streams": [],
+                });
+                return Some(error.to_string().into_bytes());
+            }
+        }
+        let mut names: Vec<String> = state.js_streams.keys().cloned().collect();
+        names.sort();
+        let total = names.len();
+        if rest == "STREAM.LIST" {
+            let streams: Vec<Value> = names
+                .into_iter()
+                .skip(offset)
+                .take(256)
+                .filter_map(|name| state.js_streams.get(&name))
+                .map(|stream| js_stream_list_item(shared, stream))
+                .collect();
+            return Some(
+                serde_json::json!({
+                    "type": "io.nats.jetstream.api.v1.stream_list_response",
+                    "total": total,
+                    "offset": offset,
+                    "limit": 256,
+                    "streams": streams,
+                })
+                .to_string()
+                .into_bytes(),
+            );
+        }
+        let streams: Vec<String> = names.into_iter().skip(offset).take(1024).collect();
+        return Some(
+            serde_json::json!({
+                "type": "io.nats.jetstream.api.v1.stream_names_response",
+                "total": total,
+                "offset": offset,
+                "limit": 1024,
+                "streams": streams,
+            })
+            .to_string()
+            .into_bytes(),
+        );
+    }
+    if let Some(name) = rest.strip_prefix("STREAM.MSG.DELETE.") {
+        let Some(stream) = state.js_streams.get_mut(name) else {
+            return Some(js_error(
+                "stream_msg_delete_response",
+                404,
+                10059,
+                "stream not found",
+            ));
+        };
+        let request: Value =
+            serde_json::from_slice(payload).unwrap_or_else(|_| serde_json::json!({}));
+        let Some(seq) = request.get("seq").and_then(Value::as_u64) else {
+            return Some(js_error(
+                "stream_msg_delete_response",
+                400,
+                10003,
+                "sequence number is required",
+            ));
+        };
+        if stream.messages.remove(&seq).is_none() {
+            return Some(js_error(
+                "stream_msg_delete_response",
+                404,
+                10037,
+                "no message found",
+            ));
+        }
+        stream.num_deleted = stream.num_deleted.saturating_add(1);
+        return Some(
+            serde_json::json!({
+                "type": "io.nats.jetstream.api.v1.stream_msg_delete_response",
+                "success": true,
             })
             .to_string()
             .into_bytes(),
