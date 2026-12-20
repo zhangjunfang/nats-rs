@@ -76,6 +76,9 @@ bash scripts/clean-test.sh
     first_ts 不存在、last_ts 存在、无 num_subjects/num_deleted。
 - nats-py TTL 互操作还验证 `max_age==0.6` 与 `duplicate_window==0.6` 秒、state 断言、
   NotFoundError 的 code/err_code/description、过期后发布 seq4 与再次过期边界，参考与候选一致。
+- S12 connz 投影修复：参考返回的 `subscriptions_list` 顺序来自 Go map 遍历，不稳定；
+  差分对 `subscriptions_list` 排序后按集合比较（不声称匹配无序实现细节），
+  本次干净环境回归因此稳定通过。
 - 限制：TTL 为惰性过期，无后台 timer/主动清理；不清理 consumer pending/ack 状态；
   不执行 per-message TTL/max_bytes/discard_new_per_subject/max_consumers/file/Raft。
 - “零误差”只适用于已声明场景、字段与投影；不把局部覆盖外推为全量 1:1。

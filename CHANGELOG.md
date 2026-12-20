@@ -31,6 +31,8 @@
 - 新增 TTL 差分：**11 个归一化事件一致**（ttl-create-config、pub1..4、
   immediate/expired/after-publish/second-expire state、过期 GET×2）。
 - nats-py 十六套互操作（新增 max_age TTL）在参考与候选均通过。
+- 测试稳健性修复：S12 connz 的 `subscriptions_list` 在参考中遍历 Go map，顺序不稳定；
+  差分投影改为排序后比较（集合语义），避免跨运行偶发顺序差异。
 - 干净环境证据：`artifacts/verification/v0.17.0/`。
 
 ### 尚未实现 / 仅子集

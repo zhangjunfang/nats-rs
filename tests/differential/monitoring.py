@@ -145,6 +145,10 @@ def normalize_connz(raw: dict[str, Any]) -> dict[str, Any]:
             value = connection[key]
             if key in ("cid", "port", "start", "last_activity", "uptime", "idle"):
                 value = f"<{key}>"
+            if key == "subscriptions_list":
+                # nats-server iterates client.subs (a Go map), so the order of
+                # this list is not stable across runs. Compare it as a set.
+                value = sorted(value)
             item[key] = value
         result["connections"].append(item)
     return result
