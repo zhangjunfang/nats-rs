@@ -1,0 +1,99 @@
+{
+  "binary": "/tmp/nats-rs-clean.tLXjtXOH/target/release/nats-rs",
+  "passed": true,
+  "summary": {
+    "bucket": "CFG",
+    "delete_b_revision": 5,
+    "history": 3,
+    "history_a": [
+      [
+        "a",
+        "v1",
+        1,
+        null,
+        2
+      ],
+      [
+        "a",
+        "v2",
+        2,
+        null,
+        1
+      ],
+      [
+        "a",
+        "v3",
+        3,
+        null,
+        0
+      ]
+    ],
+    "history_b": [
+      [
+        "b",
+        "bee",
+        4,
+        null,
+        1
+      ],
+      [
+        "b",
+        "",
+        5,
+        "DEL",
+        0
+      ]
+    ],
+    "keys": [
+      "a"
+    ],
+    "nats_py_version": "2.17.0",
+    "ordered_consumer_metadata": {
+      "history_a_deltas": [
+        2,
+        1,
+        0
+      ],
+      "watch_a_delta": 0
+    },
+    "put_revisions": [
+      1,
+      2,
+      3
+    ],
+    "watch_a": [
+      [
+        "a",
+        "v3",
+        3,
+        null,
+        0
+      ]
+    ],
+    "watch_b": [
+      [
+        "b",
+        "",
+        5,
+        "DEL",
+        0
+      ]
+    ],
+    "watchall": [
+      [
+        "a",
+        "v3",
+        3,
+        null,
+        1
+      ],
+      [
+        "b",
+        "",
+        5,
+        "DEL",
+        0
+      ]
+    ]
+  }
+}

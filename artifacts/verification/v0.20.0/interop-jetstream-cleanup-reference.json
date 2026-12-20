@@ -1,0 +1,38 @@
+{
+  "binary": "/tmp/nats-rs-clean.tLXjtXOH/reference/nats-server-v2.15.4-linux-amd64/nats-server",
+  "passed": true,
+  "summary": {
+    "nats_py_version": "2.17.0",
+    "next_by_subj_none_rejected": true,
+    "next_by_subj_seq_1_b": {
+      "data": "two",
+      "seq": 2
+    },
+    "next_by_subj_seq_3_b": {
+      "data": "four",
+      "seq": 4
+    },
+    "purge_filter_keep": {
+      "first_seq": 2,
+      "last_seq": 5,
+      "messages": 3,
+      "num_deleted": 1
+    },
+    "purge_keep_1": {
+      "first_seq": 5,
+      "last_seq": 5,
+      "messages": 1
+    },
+    "purge_seq_2": {
+      "first_seq": 2,
+      "last_seq": 5,
+      "messages": 4
+    },
+    "purge_subject_orders_b": {
+      "first_seq": 3,
+      "last_seq": 5,
+      "messages": 2,
+      "num_deleted": 1
+    }
+  }
+}

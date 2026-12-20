@@ -1,0 +1,166 @@
+{
+  "candidate": "/tmp/nats-rs-clean.tLXjtXOH/target/release/nats-rs",
+  "candidate_transcript": [
+    [
+      "direct-seq-1",
+      {
+        "data": "b25l",
+        "headers": {
+          "nats-sequence": "1",
+          "nats-stream": "ORDERS",
+          "nats-subject": "orders.a",
+          "nats-time-stamp": "<time>"
+        }
+      }
+    ],
+    [
+      "direct-seq-3",
+      {
+        "data": "dGhyZWU=",
+        "headers": {
+          "nats-sequence": "3",
+          "nats-stream": "ORDERS",
+          "nats-subject": "orders.a",
+          "nats-time-stamp": "<time>"
+        }
+      }
+    ],
+    [
+      "direct-last-by-subj-json",
+      {
+        "data": "dGhyZWU=",
+        "headers": {
+          "nats-sequence": "3",
+          "nats-stream": "ORDERS",
+          "nats-subject": "orders.a",
+          "nats-time-stamp": "<time>"
+        }
+      }
+    ],
+    [
+      "direct-next-by-subj-json",
+      {
+        "data": "dHdv",
+        "headers": {
+          "nats-sequence": "2",
+          "nats-stream": "ORDERS",
+          "nats-subject": "orders.b",
+          "nats-time-stamp": "<time>"
+        }
+      }
+    ],
+    [
+      "direct-subject-path",
+      {
+        "data": "dGhyZWU=",
+        "headers": {
+          "nats-sequence": "3",
+          "nats-stream": "ORDERS",
+          "nats-subject": "orders.a",
+          "nats-time-stamp": "<time>"
+        }
+      }
+    ],
+    [
+      "direct-missing-seq-9",
+      {
+        "data": "",
+        "headers": {
+          "header.description": "Message Not Found",
+          "status": "404"
+        }
+      }
+    ],
+    [
+      "direct-not-enabled-error",
+      "NoRespondersError"
+    ]
+  ],
+  "passed": true,
+  "reference": "/tmp/nats-rs-clean.tLXjtXOH/reference/nats-server-v2.15.4-linux-amd64/nats-server",
+  "reference_transcript": [
+    [
+      "direct-seq-1",
+      {
+        "data": "b25l",
+        "headers": {
+          "nats-sequence": "1",
+          "nats-stream": "ORDERS",
+          "nats-subject": "orders.a",
+          "nats-time-stamp": "<time>"
+        }
+      }
+    ],
+    [
+      "direct-seq-3",
+      {
+        "data": "dGhyZWU=",
+        "headers": {
+          "nats-sequence": "3",
+          "nats-stream": "ORDERS",
+          "nats-subject": "orders.a",
+          "nats-time-stamp": "<time>"
+        }
+      }
+    ],
+    [
+      "direct-last-by-subj-json",
+      {
+        "data": "dGhyZWU=",
+        "headers": {
+          "nats-sequence": "3",
+          "nats-stream": "ORDERS",
+          "nats-subject": "orders.a",
+          "nats-time-stamp": "<time>"
+        }
+      }
+    ],
+    [
+      "direct-next-by-subj-json",
+      {
+        "data": "dHdv",
+        "headers": {
+          "nats-sequence": "2",
+          "nats-stream": "ORDERS",
+          "nats-subject": "orders.b",
+          "nats-time-stamp": "<time>"
+        }
+      }
+    ],
+    [
+      "direct-subject-path",
+      {
+        "data": "dGhyZWU=",
+        "headers": {
+          "nats-sequence": "3",
+          "nats-stream": "ORDERS",
+          "nats-subject": "orders.a",
+          "nats-time-stamp": "<time>"
+        }
+      }
+    ],
+    [
+      "direct-missing-seq-9",
+      {
+        "data": "",
+        "headers": {
+          "header.description": "Message Not Found",
+          "status": "404"
+        }
+      }
+    ],
+    [
+      "direct-not-enabled-error",
+      "NoRespondersError"
+    ]
+  ],
+  "scenarios": [
+    {
+      "candidate_events": 7,
+      "equal": true,
+      "reference_events": 7,
+      "scenario": "S19-jetstream-direct"
+    }
+  ],
+  "target_nats_server": "v2.15.4"
+}

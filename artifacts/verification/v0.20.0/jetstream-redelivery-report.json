@@ -1,0 +1,646 @@
+{
+  "candidate": "/tmp/nats-rs-clean.tLXjtXOH/target/release/nats-rs",
+  "candidate_transcript": [
+    [
+      "info-init",
+      {
+        "ack_floor": {
+          "consumer_seq": 0,
+          "stream_seq": 0
+        },
+        "config": {
+          "ack_policy": "explicit",
+          "ack_wait": 200000000,
+          "deliver_policy": "all",
+          "durable_name": "retry",
+          "filter_subject": "retry.*",
+          "max_ack_pending": 1000,
+          "max_deliver": -1,
+          "max_waiting": 512,
+          "metadata": {
+            "_nats.level": "5",
+            "_nats.req.level": "0",
+            "_nats.ver": "2.15.4"
+          },
+          "name": "retry",
+          "num_replicas": 0,
+          "replay_policy": "instant"
+        },
+        "delivered": {
+          "consumer_seq": 0,
+          "stream_seq": 0
+        },
+        "name": "retry",
+        "num_ack_pending": 0,
+        "num_pending": 1,
+        "num_redelivered": 0,
+        "num_waiting": 0,
+        "stream_name": "ORDERS",
+        "type": "io.nats.jetstream.api.v1.consumer_info_response"
+      }
+    ],
+    [
+      "fetch-1",
+      [
+        {
+          "data": "b25l",
+          "headers": null,
+          "reply_prefix": "$JS.ACK.ORDERS.retry",
+          "reply_tokens": 9,
+          "subject": "retry.a"
+        }
+      ]
+    ],
+    [
+      "info-after-fetch-1",
+      {
+        "ack_floor": {
+          "consumer_seq": 0,
+          "stream_seq": 0
+        },
+        "config": {
+          "ack_policy": "explicit",
+          "ack_wait": 200000000,
+          "deliver_policy": "all",
+          "durable_name": "retry",
+          "filter_subject": "retry.*",
+          "max_ack_pending": 1000,
+          "max_deliver": -1,
+          "max_waiting": 512,
+          "metadata": {
+            "_nats.level": "5",
+            "_nats.req.level": "0",
+            "_nats.ver": "2.15.4"
+          },
+          "name": "retry",
+          "num_replicas": 0,
+          "replay_policy": "instant"
+        },
+        "delivered": {
+          "consumer_seq": 1,
+          "stream_seq": 1
+        },
+        "name": "retry",
+        "num_ack_pending": 1,
+        "num_pending": 0,
+        "num_redelivered": 0,
+        "num_waiting": 0,
+        "stream_name": "ORDERS",
+        "type": "io.nats.jetstream.api.v1.consumer_info_response"
+      }
+    ],
+    [
+      "fetch-2-after-nak",
+      [
+        {
+          "data": "b25l",
+          "headers": null,
+          "reply_prefix": "$JS.ACK.ORDERS.retry",
+          "reply_tokens": 9,
+          "subject": "retry.a"
+        }
+      ]
+    ],
+    [
+      "info-after-fetch-2",
+      {
+        "ack_floor": {
+          "consumer_seq": 0,
+          "stream_seq": 0
+        },
+        "config": {
+          "ack_policy": "explicit",
+          "ack_wait": 200000000,
+          "deliver_policy": "all",
+          "durable_name": "retry",
+          "filter_subject": "retry.*",
+          "max_ack_pending": 1000,
+          "max_deliver": -1,
+          "max_waiting": 512,
+          "metadata": {
+            "_nats.level": "5",
+            "_nats.req.level": "0",
+            "_nats.ver": "2.15.4"
+          },
+          "name": "retry",
+          "num_replicas": 0,
+          "replay_policy": "instant"
+        },
+        "delivered": {
+          "consumer_seq": 2,
+          "stream_seq": 1
+        },
+        "name": "retry",
+        "num_ack_pending": 1,
+        "num_pending": 0,
+        "num_redelivered": 1,
+        "num_waiting": 0,
+        "stream_name": "ORDERS",
+        "type": "io.nats.jetstream.api.v1.consumer_info_response"
+      }
+    ],
+    [
+      "info-after-ack-2",
+      {
+        "ack_floor": {
+          "consumer_seq": 2,
+          "stream_seq": 1
+        },
+        "config": {
+          "ack_policy": "explicit",
+          "ack_wait": 200000000,
+          "deliver_policy": "all",
+          "durable_name": "retry",
+          "filter_subject": "retry.*",
+          "max_ack_pending": 1000,
+          "max_deliver": -1,
+          "max_waiting": 512,
+          "metadata": {
+            "_nats.level": "5",
+            "_nats.req.level": "0",
+            "_nats.ver": "2.15.4"
+          },
+          "name": "retry",
+          "num_replicas": 0,
+          "replay_policy": "instant"
+        },
+        "delivered": {
+          "consumer_seq": 2,
+          "stream_seq": 1
+        },
+        "name": "retry",
+        "num_ack_pending": 0,
+        "num_pending": 0,
+        "num_redelivered": 0,
+        "num_waiting": 0,
+        "stream_name": "ORDERS",
+        "type": "io.nats.jetstream.api.v1.consumer_info_response"
+      }
+    ],
+    [
+      "fetch-3-new-message",
+      [
+        {
+          "data": "dHdv",
+          "headers": null,
+          "reply_prefix": "$JS.ACK.ORDERS.retry",
+          "reply_tokens": 9,
+          "subject": "retry.b"
+        }
+      ]
+    ],
+    [
+      "info-after-fetch-3",
+      {
+        "ack_floor": {
+          "consumer_seq": 2,
+          "stream_seq": 1
+        },
+        "config": {
+          "ack_policy": "explicit",
+          "ack_wait": 200000000,
+          "deliver_policy": "all",
+          "durable_name": "retry",
+          "filter_subject": "retry.*",
+          "max_ack_pending": 1000,
+          "max_deliver": -1,
+          "max_waiting": 512,
+          "metadata": {
+            "_nats.level": "5",
+            "_nats.req.level": "0",
+            "_nats.ver": "2.15.4"
+          },
+          "name": "retry",
+          "num_replicas": 0,
+          "replay_policy": "instant"
+        },
+        "delivered": {
+          "consumer_seq": 3,
+          "stream_seq": 2
+        },
+        "name": "retry",
+        "num_ack_pending": 1,
+        "num_pending": 0,
+        "num_redelivered": 0,
+        "num_waiting": 0,
+        "stream_name": "ORDERS",
+        "type": "io.nats.jetstream.api.v1.consumer_info_response"
+      }
+    ],
+    [
+      "fetch-4-after-ack-wait",
+      [
+        {
+          "data": "dHdv",
+          "headers": null,
+          "reply_prefix": "$JS.ACK.ORDERS.retry",
+          "reply_tokens": 9,
+          "subject": "retry.b"
+        }
+      ]
+    ],
+    [
+      "info-after-fetch-4",
+      {
+        "ack_floor": {
+          "consumer_seq": 2,
+          "stream_seq": 1
+        },
+        "config": {
+          "ack_policy": "explicit",
+          "ack_wait": 200000000,
+          "deliver_policy": "all",
+          "durable_name": "retry",
+          "filter_subject": "retry.*",
+          "max_ack_pending": 1000,
+          "max_deliver": -1,
+          "max_waiting": 512,
+          "metadata": {
+            "_nats.level": "5",
+            "_nats.req.level": "0",
+            "_nats.ver": "2.15.4"
+          },
+          "name": "retry",
+          "num_replicas": 0,
+          "replay_policy": "instant"
+        },
+        "delivered": {
+          "consumer_seq": 4,
+          "stream_seq": 2
+        },
+        "name": "retry",
+        "num_ack_pending": 1,
+        "num_pending": 0,
+        "num_redelivered": 1,
+        "num_waiting": 0,
+        "stream_name": "ORDERS",
+        "type": "io.nats.jetstream.api.v1.consumer_info_response"
+      }
+    ],
+    [
+      "info-after-ack-4",
+      {
+        "ack_floor": {
+          "consumer_seq": 4,
+          "stream_seq": 2
+        },
+        "config": {
+          "ack_policy": "explicit",
+          "ack_wait": 200000000,
+          "deliver_policy": "all",
+          "durable_name": "retry",
+          "filter_subject": "retry.*",
+          "max_ack_pending": 1000,
+          "max_deliver": -1,
+          "max_waiting": 512,
+          "metadata": {
+            "_nats.level": "5",
+            "_nats.req.level": "0",
+            "_nats.ver": "2.15.4"
+          },
+          "name": "retry",
+          "num_replicas": 0,
+          "replay_policy": "instant"
+        },
+        "delivered": {
+          "consumer_seq": 4,
+          "stream_seq": 2
+        },
+        "name": "retry",
+        "num_ack_pending": 0,
+        "num_pending": 0,
+        "num_redelivered": 0,
+        "num_waiting": 0,
+        "stream_name": "ORDERS",
+        "type": "io.nats.jetstream.api.v1.consumer_info_response"
+      }
+    ]
+  ],
+  "passed": true,
+  "reference": "/tmp/nats-rs-clean.tLXjtXOH/reference/nats-server-v2.15.4-linux-amd64/nats-server",
+  "reference_transcript": [
+    [
+      "info-init",
+      {
+        "ack_floor": {
+          "consumer_seq": 0,
+          "stream_seq": 0
+        },
+        "config": {
+          "ack_policy": "explicit",
+          "ack_wait": 200000000,
+          "deliver_policy": "all",
+          "durable_name": "retry",
+          "filter_subject": "retry.*",
+          "max_ack_pending": 1000,
+          "max_deliver": -1,
+          "max_waiting": 512,
+          "metadata": {
+            "_nats.level": "5",
+            "_nats.req.level": "0",
+            "_nats.ver": "2.15.4"
+          },
+          "name": "retry",
+          "num_replicas": 0,
+          "replay_policy": "instant"
+        },
+        "delivered": {
+          "consumer_seq": 0,
+          "stream_seq": 0
+        },
+        "name": "retry",
+        "num_ack_pending": 0,
+        "num_pending": 1,
+        "num_redelivered": 0,
+        "num_waiting": 0,
+        "stream_name": "ORDERS",
+        "type": "io.nats.jetstream.api.v1.consumer_info_response"
+      }
+    ],
+    [
+      "fetch-1",
+      [
+        {
+          "data": "b25l",
+          "headers": null,
+          "reply_prefix": "$JS.ACK.ORDERS.retry",
+          "reply_tokens": 9,
+          "subject": "retry.a"
+        }
+      ]
+    ],
+    [
+      "info-after-fetch-1",
+      {
+        "ack_floor": {
+          "consumer_seq": 0,
+          "stream_seq": 0
+        },
+        "config": {
+          "ack_policy": "explicit",
+          "ack_wait": 200000000,
+          "deliver_policy": "all",
+          "durable_name": "retry",
+          "filter_subject": "retry.*",
+          "max_ack_pending": 1000,
+          "max_deliver": -1,
+          "max_waiting": 512,
+          "metadata": {
+            "_nats.level": "5",
+            "_nats.req.level": "0",
+            "_nats.ver": "2.15.4"
+          },
+          "name": "retry",
+          "num_replicas": 0,
+          "replay_policy": "instant"
+        },
+        "delivered": {
+          "consumer_seq": 1,
+          "stream_seq": 1
+        },
+        "name": "retry",
+        "num_ack_pending": 1,
+        "num_pending": 0,
+        "num_redelivered": 0,
+        "num_waiting": 0,
+        "stream_name": "ORDERS",
+        "type": "io.nats.jetstream.api.v1.consumer_info_response"
+      }
+    ],
+    [
+      "fetch-2-after-nak",
+      [
+        {
+          "data": "b25l",
+          "headers": null,
+          "reply_prefix": "$JS.ACK.ORDERS.retry",
+          "reply_tokens": 9,
+          "subject": "retry.a"
+        }
+      ]
+    ],
+    [
+      "info-after-fetch-2",
+      {
+        "ack_floor": {
+          "consumer_seq": 0,
+          "stream_seq": 0
+        },
+        "config": {
+          "ack_policy": "explicit",
+          "ack_wait": 200000000,
+          "deliver_policy": "all",
+          "durable_name": "retry",
+          "filter_subject": "retry.*",
+          "max_ack_pending": 1000,
+          "max_deliver": -1,
+          "max_waiting": 512,
+          "metadata": {
+            "_nats.level": "5",
+            "_nats.req.level": "0",
+            "_nats.ver": "2.15.4"
+          },
+          "name": "retry",
+          "num_replicas": 0,
+          "replay_policy": "instant"
+        },
+        "delivered": {
+          "consumer_seq": 2,
+          "stream_seq": 1
+        },
+        "name": "retry",
+        "num_ack_pending": 1,
+        "num_pending": 0,
+        "num_redelivered": 1,
+        "num_waiting": 0,
+        "stream_name": "ORDERS",
+        "type": "io.nats.jetstream.api.v1.consumer_info_response"
+      }
+    ],
+    [
+      "info-after-ack-2",
+      {
+        "ack_floor": {
+          "consumer_seq": 2,
+          "stream_seq": 1
+        },
+        "config": {
+          "ack_policy": "explicit",
+          "ack_wait": 200000000,
+          "deliver_policy": "all",
+          "durable_name": "retry",
+          "filter_subject": "retry.*",
+          "max_ack_pending": 1000,
+          "max_deliver": -1,
+          "max_waiting": 512,
+          "metadata": {
+            "_nats.level": "5",
+            "_nats.req.level": "0",
+            "_nats.ver": "2.15.4"
+          },
+          "name": "retry",
+          "num_replicas": 0,
+          "replay_policy": "instant"
+        },
+        "delivered": {
+          "consumer_seq": 2,
+          "stream_seq": 1
+        },
+        "name": "retry",
+        "num_ack_pending": 0,
+        "num_pending": 0,
+        "num_redelivered": 0,
+        "num_waiting": 0,
+        "stream_name": "ORDERS",
+        "type": "io.nats.jetstream.api.v1.consumer_info_response"
+      }
+    ],
+    [
+      "fetch-3-new-message",
+      [
+        {
+          "data": "dHdv",
+          "headers": null,
+          "reply_prefix": "$JS.ACK.ORDERS.retry",
+          "reply_tokens": 9,
+          "subject": "retry.b"
+        }
+      ]
+    ],
+    [
+      "info-after-fetch-3",
+      {
+        "ack_floor": {
+          "consumer_seq": 2,
+          "stream_seq": 1
+        },
+        "config": {
+          "ack_policy": "explicit",
+          "ack_wait": 200000000,
+          "deliver_policy": "all",
+          "durable_name": "retry",
+          "filter_subject": "retry.*",
+          "max_ack_pending": 1000,
+          "max_deliver": -1,
+          "max_waiting": 512,
+          "metadata": {
+            "_nats.level": "5",
+            "_nats.req.level": "0",
+            "_nats.ver": "2.15.4"
+          },
+          "name": "retry",
+          "num_replicas": 0,
+          "replay_policy": "instant"
+        },
+        "delivered": {
+          "consumer_seq": 3,
+          "stream_seq": 2
+        },
+        "name": "retry",
+        "num_ack_pending": 1,
+        "num_pending": 0,
+        "num_redelivered": 0,
+        "num_waiting": 0,
+        "stream_name": "ORDERS",
+        "type": "io.nats.jetstream.api.v1.consumer_info_response"
+      }
+    ],
+    [
+      "fetch-4-after-ack-wait",
+      [
+        {
+          "data": "dHdv",
+          "headers": null,
+          "reply_prefix": "$JS.ACK.ORDERS.retry",
+          "reply_tokens": 9,
+          "subject": "retry.b"
+        }
+      ]
+    ],
+    [
+      "info-after-fetch-4",
+      {
+        "ack_floor": {
+          "consumer_seq": 2,
+          "stream_seq": 1
+        },
+        "config": {
+          "ack_policy": "explicit",
+          "ack_wait": 200000000,
+          "deliver_policy": "all",
+          "durable_name": "retry",
+          "filter_subject": "retry.*",
+          "max_ack_pending": 1000,
+          "max_deliver": -1,
+          "max_waiting": 512,
+          "metadata": {
+            "_nats.level": "5",
+            "_nats.req.level": "0",
+            "_nats.ver": "2.15.4"
+          },
+          "name": "retry",
+          "num_replicas": 0,
+          "replay_policy": "instant"
+        },
+        "delivered": {
+          "consumer_seq": 4,
+          "stream_seq": 2
+        },
+        "name": "retry",
+        "num_ack_pending": 1,
+        "num_pending": 0,
+        "num_redelivered": 1,
+        "num_waiting": 0,
+        "stream_name": "ORDERS",
+        "type": "io.nats.jetstream.api.v1.consumer_info_response"
+      }
+    ],
+    [
+      "info-after-ack-4",
+      {
+        "ack_floor": {
+          "consumer_seq": 4,
+          "stream_seq": 2
+        },
+        "config": {
+          "ack_policy": "explicit",
+          "ack_wait": 200000000,
+          "deliver_policy": "all",
+          "durable_name": "retry",
+          "filter_subject": "retry.*",
+          "max_ack_pending": 1000,
+          "max_deliver": -1,
+          "max_waiting": 512,
+          "metadata": {
+            "_nats.level": "5",
+            "_nats.req.level": "0",
+            "_nats.ver": "2.15.4"
+          },
+          "name": "retry",
+          "num_replicas": 0,
+          "replay_policy": "instant"
+        },
+        "delivered": {
+          "consumer_seq": 4,
+          "stream_seq": 2
+        },
+        "name": "retry",
+        "num_ack_pending": 0,
+        "num_pending": 0,
+        "num_redelivered": 0,
+        "num_waiting": 0,
+        "stream_name": "ORDERS",
+        "type": "io.nats.jetstream.api.v1.consumer_info_response"
+      }
+    ]
+  ],
+  "scenarios": [
+    {
+      "candidate_events": 11,
+      "equal": true,
+      "reference_events": 11,
+      "scenario": "S15-jetstream-redelivery"
+    }
+  ],
+  "target_nats_server": "v2.15.4"
+}
