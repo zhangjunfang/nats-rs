@@ -1,0 +1,272 @@
+{
+  "candidate": "/tmp/nats-rs-clean.CnA0HjpY/target/release/nats-rs",
+  "candidate_transcript": [
+    [
+      "fetch-existing-1",
+      [
+        {
+          "data": "b25l",
+          "headers": null,
+          "reply_prefix": "$JS.ACK.ORDERS.pusher",
+          "reply_tokens": 9,
+          "subject": "orders.a"
+        }
+      ]
+    ],
+    [
+      "fetch-existing-2",
+      [
+        {
+          "data": "dHdv",
+          "headers": null,
+          "reply_prefix": "$JS.ACK.ORDERS.pusher",
+          "reply_tokens": 9,
+          "subject": "orders.b"
+        }
+      ]
+    ],
+    [
+      "consumer-info-after-existing-acks",
+      {
+        "ack_floor": {
+          "consumer_seq": 2,
+          "stream_seq": 2
+        },
+        "config": {
+          "ack_policy": "explicit",
+          "ack_wait": 30000000000,
+          "deliver_policy": "all",
+          "deliver_subject": "<deliver_subject>",
+          "durable_name": "pusher",
+          "filter_subject": "orders.*",
+          "max_ack_pending": 1000,
+          "max_deliver": -1,
+          "metadata": {
+            "_nats.level": "5",
+            "_nats.req.level": "0",
+            "_nats.ver": "2.15.4"
+          },
+          "name": "pusher",
+          "num_replicas": 0,
+          "replay_policy": "instant"
+        },
+        "delivered": {
+          "consumer_seq": 2,
+          "stream_seq": 2
+        },
+        "name": "pusher",
+        "num_ack_pending": 0,
+        "num_pending": 0,
+        "num_redelivered": 0,
+        "num_waiting": 0,
+        "stream_name": "ORDERS",
+        "type": "io.nats.jetstream.api.v1.consumer_info_response"
+      }
+    ],
+    [
+      "fetch-new",
+      [
+        {
+          "data": "dGhyZWU=",
+          "headers": null,
+          "reply_prefix": "$JS.ACK.ORDERS.pusher",
+          "reply_tokens": 9,
+          "subject": "orders.c"
+        }
+      ]
+    ],
+    [
+      "consumer-info-after-new-ack",
+      {
+        "ack_floor": {
+          "consumer_seq": 3,
+          "stream_seq": 3
+        },
+        "config": {
+          "ack_policy": "explicit",
+          "ack_wait": 30000000000,
+          "deliver_policy": "all",
+          "deliver_subject": "<deliver_subject>",
+          "durable_name": "pusher",
+          "filter_subject": "orders.*",
+          "max_ack_pending": 1000,
+          "max_deliver": -1,
+          "metadata": {
+            "_nats.level": "5",
+            "_nats.req.level": "0",
+            "_nats.ver": "2.15.4"
+          },
+          "name": "pusher",
+          "num_replicas": 0,
+          "replay_policy": "instant"
+        },
+        "delivered": {
+          "consumer_seq": 3,
+          "stream_seq": 3
+        },
+        "name": "pusher",
+        "num_ack_pending": 0,
+        "num_pending": 0,
+        "num_redelivered": 0,
+        "num_waiting": 0,
+        "stream_name": "ORDERS",
+        "type": "io.nats.jetstream.api.v1.consumer_info_response"
+      }
+    ],
+    [
+      "consumer-delete",
+      true
+    ],
+    [
+      "consumer-info-missing",
+      {
+        "error": {
+          "code": 404,
+          "description": "consumer not found",
+          "err_code": 10014
+        },
+        "type": "io.nats.jetstream.api.v1.consumer_info_response"
+      }
+    ]
+  ],
+  "passed": true,
+  "reference": "/tmp/nats-rs-clean.CnA0HjpY/reference/nats-server-v2.15.4-linux-amd64/nats-server",
+  "reference_transcript": [
+    [
+      "fetch-existing-1",
+      [
+        {
+          "data": "b25l",
+          "headers": null,
+          "reply_prefix": "$JS.ACK.ORDERS.pusher",
+          "reply_tokens": 9,
+          "subject": "orders.a"
+        }
+      ]
+    ],
+    [
+      "fetch-existing-2",
+      [
+        {
+          "data": "dHdv",
+          "headers": null,
+          "reply_prefix": "$JS.ACK.ORDERS.pusher",
+          "reply_tokens": 9,
+          "subject": "orders.b"
+        }
+      ]
+    ],
+    [
+      "consumer-info-after-existing-acks",
+      {
+        "ack_floor": {
+          "consumer_seq": 2,
+          "stream_seq": 2
+        },
+        "config": {
+          "ack_policy": "explicit",
+          "ack_wait": 30000000000,
+          "deliver_policy": "all",
+          "deliver_subject": "<deliver_subject>",
+          "durable_name": "pusher",
+          "filter_subject": "orders.*",
+          "max_ack_pending": 1000,
+          "max_deliver": -1,
+          "metadata": {
+            "_nats.level": "5",
+            "_nats.req.level": "0",
+            "_nats.ver": "2.15.4"
+          },
+          "name": "pusher",
+          "num_replicas": 0,
+          "replay_policy": "instant"
+        },
+        "delivered": {
+          "consumer_seq": 2,
+          "stream_seq": 2
+        },
+        "name": "pusher",
+        "num_ack_pending": 0,
+        "num_pending": 0,
+        "num_redelivered": 0,
+        "num_waiting": 0,
+        "stream_name": "ORDERS",
+        "type": "io.nats.jetstream.api.v1.consumer_info_response"
+      }
+    ],
+    [
+      "fetch-new",
+      [
+        {
+          "data": "dGhyZWU=",
+          "headers": null,
+          "reply_prefix": "$JS.ACK.ORDERS.pusher",
+          "reply_tokens": 9,
+          "subject": "orders.c"
+        }
+      ]
+    ],
+    [
+      "consumer-info-after-new-ack",
+      {
+        "ack_floor": {
+          "consumer_seq": 3,
+          "stream_seq": 3
+        },
+        "config": {
+          "ack_policy": "explicit",
+          "ack_wait": 30000000000,
+          "deliver_policy": "all",
+          "deliver_subject": "<deliver_subject>",
+          "durable_name": "pusher",
+          "filter_subject": "orders.*",
+          "max_ack_pending": 1000,
+          "max_deliver": -1,
+          "metadata": {
+            "_nats.level": "5",
+            "_nats.req.level": "0",
+            "_nats.ver": "2.15.4"
+          },
+          "name": "pusher",
+          "num_replicas": 0,
+          "replay_policy": "instant"
+        },
+        "delivered": {
+          "consumer_seq": 3,
+          "stream_seq": 3
+        },
+        "name": "pusher",
+        "num_ack_pending": 0,
+        "num_pending": 0,
+        "num_redelivered": 0,
+        "num_waiting": 0,
+        "stream_name": "ORDERS",
+        "type": "io.nats.jetstream.api.v1.consumer_info_response"
+      }
+    ],
+    [
+      "consumer-delete",
+      true
+    ],
+    [
+      "consumer-info-missing",
+      {
+        "error": {
+          "code": 404,
+          "description": "consumer not found",
+          "err_code": 10014
+        },
+        "type": "io.nats.jetstream.api.v1.consumer_info_response"
+      }
+    ]
+  ],
+  "scenarios": [
+    {
+      "candidate_events": 7,
+      "equal": true,
+      "reference_events": 7,
+      "scenario": "S16-jetstream-push"
+    }
+  ],
+  "target_nats_server": "v2.15.4"
+}

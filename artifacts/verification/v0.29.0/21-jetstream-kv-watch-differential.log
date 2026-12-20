@@ -1,0 +1,3 @@
+[PASS] S23-jetstream-kv-watch: 6 normalized events
+report: /mnt/f/DSH-code/nats-rs/artifacts/verification/v0.29.0/jetstream-kv-watch-report.json
+JetStream KV watch/history differential result: PASS

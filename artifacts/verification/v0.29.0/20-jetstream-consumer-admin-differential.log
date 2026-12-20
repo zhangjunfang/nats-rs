@@ -1,0 +1,3 @@
+[PASS] S22-jetstream-consumer-admin: 8 normalized events
+report: /mnt/f/DSH-code/nats-rs/artifacts/verification/v0.29.0/jetstream-consumer-admin-report.json
+JetStream consumer admin differential result: PASS

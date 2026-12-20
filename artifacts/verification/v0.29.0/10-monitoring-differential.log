@@ -1,0 +1,3 @@
+[PASS] S12-monitoring-http: 11 normalized HTTP events
+report: /mnt/f/DSH-code/nats-rs/artifacts/verification/v0.29.0/monitoring-report.json
+Monitoring differential result: PASS
