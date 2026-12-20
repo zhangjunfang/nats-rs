@@ -2,6 +2,17 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.30.0] - 2026-12-21
+
+### 新增
+
+- S34 `$G` 详情扩展到“所有客户端尚未发布任何消息（in_msgs==0）”场景：
+  - 无订阅客户端：client_connections=clients.len、subscriptions=4、sublist_stats 4/0/4/0/0/0/0/0；
+  - 已订阅未发布（参考探测一个 SUB foo）：client_connections1、subscriptions=4+subs=5、
+    num_inserts=5、其余 matches/cache 等 0，候选按 clients/subs 动态计算；
+  - 客户端发生 PUB 后 `$G/$SYS` 详情仍 501（动态 matches/cache 未实现）；`$SYS` 仍要求无客户端连接；
+  - 新增 Rust monitoring 测试（8 个，总 Rust 88）；S34 文档更新。
+
 ## [0.29.0] - 2026-12-21
 
 ### 新增
@@ -1150,3 +1161,4 @@
 [0.27.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.27.0
 [0.28.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.28.0
 [0.29.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.29.0
+[0.30.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.30.0
