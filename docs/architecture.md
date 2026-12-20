@@ -1,0 +1,63 @@
+# 架构与并发模型（v0.1.0）
+
+## 模块
+
+| 模块 | 职责 |
+|---|---|
+| `src/main.rs` | 解析 `-a/-p/-n/--max_payload/--max_control_line/--max_connect_line`，启动服务并等待 Ctrl-C/SIGTERM。 |
+| `src/config.rs` | `ServerConfig` 默认值：`0.0.0.0:4222`、1 MiB 载荷、4 KiB 控制行、64 KiB CONNECT 行。 |
+| `src/protocol.rs` | 控制行到 `Command` 的纯函数解析；`parse_size` 与上游同样只接受 1..9 位十进制数字。 |
+| `src/subject.rs` | 订阅主题、字面发布主题校验（含 `*`、`>` 的整 token 规则）。 |
+| `src/sublist.rs` | 主题 token trie：`next`、`pwc`（`*`）、`fwc`（`>`）、`psubs`、按队列名分组的 `qsubs`。 |
+| `src/server.rs` | 监听、连接任务、共享状态、连接选项、发布路由、投递、自动退订、输出帧编码。 |
+
+## 运行时结构
+
+```text
+Tokio listener task (accept_loop)
+  └─ one client_task per TCP connection
+       ├─ BufReader<OwnedReadHalf>: read_control_line / read_payload
+       ├─ Arc<ClientShared>: options atomics + unbounded outbound tx
+       └─ write_loop task: OwnedWriteHalf + unbounded rx
+
+Arc<ServerShared>
+  ├─ immutable config and INFO template
+  └─ Mutex<State>
+       ├─ clients: client id -> { shared, sid -> subscription id }
+       ├─ subs: subscription id -> Subscription { client, subject, queue, max, delivered }
+       ├─ sublist: token trie -> subscription ids
+       └─ next_cid / next_sub_id
+```
+
+## 锁与顺序
+
+- 一个 `std::sync::Mutex<State>` 串行化所有会修改共享路由状态的操作：SUB、UNSUB、PUB 的投递选择、
+  自动退订、连接清理、第二次 CONNECT 清空订阅。
+- 锁内不执行 `.await`。网络读取、写 socket、关闭连接都在锁外。
+- 每个连接有一个无界 `tokio::sync::mpsc` 发送队列。所有需要发给该连接的帧都在同一个状态锁内入队，
+  因此单个连接看到的状态变更顺序与锁顺序一致。
+- `ClientShared` 中只读选项（verbose、pedantic、echo、headers、no_responders、protocol）用原子变量保存，
+  供其他连接的投递任务读取。
+- 写任务按 FIFO 从队列取出字节并 `write_all`。连接读循环退出后，先移除共享状态中的客户端和订阅，
+  再丢弃最后一个 sender；写任务会排空已入队的 `+OK`、`-ERR`、`PONG` 和消息帧后退出。
+- 给不读数据的对端一个 2 秒写完成等待上限，超时后中止写任务，避免关闭流程被慢客户端永久阻塞。
+
+## 与上游的核心结构对应
+
+| nats-server | nats-rs |
+|---|---|
+| `Server.clients map[uint64]*client` | `State.clients: HashMap<u64, ClientRecord>` |
+| `client.subs map[string]*subscription` | `ClientRecord.sids: HashMap<String, u64>` |
+| `Account.sl *Sublist`（本版本只有全局账户有效） | `State.sublist: Sublist` |
+| `subscription.{client, subject, queue, sid, max, nm}` | `Subscription.{client_id, subject, queue, sid, max, delivered}` |
+| `client.opts` + `c.headers/c.echo` | `ClientOptions` + `ClientShared` 原子字段 |
+| `client.out` 写循环和协议队列 | `mpsc::unbounded_channel<Bytes>` + `write_loop` |
+| `SublistResult{psubs,qsubs}` | `MatchResult{psubs,qsubs}` |
+| `parser.go` 分状态机 | `BufReader` 按行读取 + `protocol::parse_command` 纯函数 |
+
+## v0.1.0 的事务边界
+
+- **原子快照**：SUB/UNSUB 改 trie 和 SID 索引在同一把锁内完成；发布匹配和选中投递也在同一把锁内完成。
+- **非持久化**：没有磁盘、JetStream、配置重载或监控状态；进程退出后一切订阅状态消失。
+- **单账户**：所有客户端等价于上游的全局账户 `$G`；`connect_info` 中的 `remote_account` 固定为 `"$G"`。
+- **本地投递**：没有 route/leaf/gateway 连接，因此队列组选择只在本地客户端中进行。

@@ -1,0 +1,1084 @@
+use std::collections::HashMap;
+use std::io;
+use std::net::SocketAddr;
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
+
+use bytes::Bytes;
+use rand::RngCore;
+use serde::Serialize;
+use serde_json::Value;
+use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::net::tcp::OwnedWriteHalf;
+use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::{mpsc, watch};
+use tokio::task::{JoinHandle, JoinSet};
+
+use crate::config::ServerConfig;
+use crate::protocol::{Command, ParseCommandError, control_arg_len, parse_command};
+use crate::subject::{is_valid_literal_subject, is_valid_subject};
+use crate::sublist::Sublist;
+
+/// Upstream release whose behavior this implementation is traced against.
+pub const TARGET_NATS_VERSION: &str = "2.15.4";
+/// Version of this Rust implementation.
+pub const NATS_RS_VERSION: &str = env!("CARGO_PKG_VERSION");
+
+const OK: &[u8] = b"+OK\r\n";
+const PONG: &[u8] = b"PONG\r\n";
+
+/// Entry point for starting the server.
+pub struct Server;
+
+impl Server {
+    pub async fn start(config: ServerConfig) -> io::Result<RunningServer> {
+        RunningServer::start(config).await
+    }
+}
+
+/// Handle to a running listener. Dropping it triggers shutdown.
+pub struct RunningServer {
+    addr: SocketAddr,
+    shutdown: Option<watch::Sender<bool>>,
+    task: Option<JoinHandle<()>>,
+}
+
+impl RunningServer {
+    pub async fn start(config: ServerConfig) -> io::Result<Self> {
+        if let Some(name) = config.server_name.as_deref() {
+            if name.chars().any(char::is_whitespace) {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "server name cannot contain spaces",
+                ));
+            }
+        }
+        if config.max_control_line == 0 || config.max_connect_line == 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "control line limits must be greater than zero",
+            ));
+        }
+
+        let socket_addr = SocketAddr::new(config.addr, config.port);
+        let listener = TcpListener::bind(socket_addr).await?;
+        let addr = listener.local_addr()?;
+        let server_id = encode_nkey(13 << 3);
+        let server_name = match config.server_name.as_deref() {
+            Some(name) if !name.is_empty() => name.to_owned(),
+            _ => server_id.clone(),
+        };
+        let host = config.addr.to_string();
+        let shared = Arc::new(ServerShared {
+            config,
+            server_id,
+            server_name,
+            host,
+            port: addr.port(),
+            state: Mutex::new(State::default()),
+        });
+        let (shutdown_tx, shutdown_rx) = watch::channel(false);
+        let accept_shared = shared.clone();
+        let task = tokio::spawn(async move {
+            accept_loop(listener, accept_shared, shutdown_rx).await;
+        });
+        Ok(Self {
+            addr,
+            shutdown: Some(shutdown_tx),
+            task: Some(task),
+        })
+    }
+
+    pub fn addr(&self) -> SocketAddr {
+        self.addr
+    }
+
+    pub fn local_addr(&self) -> SocketAddr {
+        self.addr
+    }
+
+    /// Signal all connection tasks and wait for the listener task to drain.
+    pub async fn shutdown(mut self) {
+        if let Some(shutdown) = self.shutdown.take() {
+            let _ = shutdown.send(true);
+        }
+        if let Some(task) = self.task.take() {
+            let _ = task.await;
+        }
+    }
+}
+
+impl Drop for RunningServer {
+    fn drop(&mut self) {
+        if let Some(shutdown) = self.shutdown.take() {
+            let _ = shutdown.send(true);
+        }
+        if let Some(task) = self.task.take() {
+            task.abort();
+        }
+    }
+}
+
+struct ServerShared {
+    config: ServerConfig,
+    server_id: String,
+    server_name: String,
+    host: String,
+    port: u16,
+    state: Mutex<State>,
+}
+
+#[derive(Serialize)]
+struct InfoJson<'a> {
+    server_id: &'a str,
+    server_name: &'a str,
+    version: &'a str,
+    proto: i32,
+    host: &'a str,
+    port: u16,
+    headers: bool,
+    max_payload: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    client_id: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    client_ip: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    connect_info: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    remote_account: Option<&'a str>,
+}
+
+impl ServerShared {
+    fn info_bytes(&self, client_id: u64, client_ip: &str, connect_info: bool) -> Bytes {
+        let info = InfoJson {
+            server_id: &self.server_id,
+            server_name: &self.server_name,
+            version: TARGET_NATS_VERSION,
+            proto: 1,
+            host: &self.host,
+            port: self.port,
+            headers: true,
+            max_payload: self.config.max_payload,
+            client_id: Some(client_id),
+            client_ip: Some(client_ip),
+            connect_info: connect_info.then_some(true),
+            remote_account: connect_info.then_some("$G"),
+        };
+        let json = serde_json::to_string(&info).expect("INFO serialization cannot fail");
+        // Upstream `generateInfoJSON` joins INFO, JSON, and CRLF with a
+        // single space, producing the trailing space observed on the wire.
+        Bytes::from(format!("INFO {json} \r\n"))
+    }
+
+    fn max_line_bytes(&self) -> usize {
+        self.config
+            .max_connect_line
+            .max(self.config.max_control_line)
+            .saturating_add(64)
+    }
+}
+
+fn lock_state(state: &Mutex<State>) -> MutexGuard<'_, State> {
+    state
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+#[derive(Default)]
+struct State {
+    clients: HashMap<u64, ClientRecord>,
+    subs: HashMap<u64, Subscription>,
+    sublist: Sublist,
+    next_cid: u64,
+    next_sub_id: u64,
+}
+
+struct ClientRecord {
+    shared: Arc<ClientShared>,
+    sids: HashMap<String, u64>,
+}
+
+#[derive(Clone)]
+struct Subscription {
+    id: u64,
+    client_id: u64,
+    sid: String,
+    subject: String,
+    queue: Option<String>,
+    max: u64,
+    delivered: u64,
+}
+
+struct ClientShared {
+    id: u64,
+    tx: mpsc::UnboundedSender<Bytes>,
+    verbose: AtomicBool,
+    pedantic: AtomicBool,
+    echo: AtomicBool,
+    headers: AtomicBool,
+    no_responders: AtomicBool,
+    protocol: AtomicI64,
+    connect_received: AtomicBool,
+    first_pong_sent: AtomicBool,
+}
+
+impl ClientShared {
+    fn new(id: u64, tx: mpsc::UnboundedSender<Bytes>) -> Self {
+        // `defaultOpts` in nats-server v2.15.4 is
+        // ClientOpts{Verbose:true, Pedantic:true, Echo:true}.
+        Self {
+            id,
+            tx,
+            verbose: AtomicBool::new(true),
+            pedantic: AtomicBool::new(true),
+            echo: AtomicBool::new(true),
+            headers: AtomicBool::new(false),
+            no_responders: AtomicBool::new(false),
+            protocol: AtomicI64::new(0),
+            connect_received: AtomicBool::new(false),
+            first_pong_sent: AtomicBool::new(false),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct ClientOptions {
+    verbose: bool,
+    pedantic: bool,
+    echo: bool,
+    headers: bool,
+    no_responders: bool,
+    protocol: i64,
+}
+
+impl Default for ClientOptions {
+    fn default() -> Self {
+        Self {
+            verbose: true,
+            pedantic: true,
+            echo: true,
+            headers: false,
+            no_responders: false,
+            protocol: 0,
+        }
+    }
+}
+
+fn load_options(client: &ClientShared) -> ClientOptions {
+    ClientOptions {
+        verbose: client.verbose.load(Ordering::Relaxed),
+        pedantic: client.pedantic.load(Ordering::Relaxed),
+        echo: client.echo.load(Ordering::Relaxed),
+        headers: client.headers.load(Ordering::Relaxed),
+        no_responders: client.no_responders.load(Ordering::Relaxed),
+        protocol: client.protocol.load(Ordering::Relaxed),
+    }
+}
+
+fn store_options(client: &ClientShared, options: ClientOptions) {
+    client.verbose.store(options.verbose, Ordering::Relaxed);
+    client.pedantic.store(options.pedantic, Ordering::Relaxed);
+    client.echo.store(options.echo, Ordering::Relaxed);
+    client.headers.store(options.headers, Ordering::Relaxed);
+    client
+        .no_responders
+        .store(options.no_responders, Ordering::Relaxed);
+    client.protocol.store(options.protocol, Ordering::Relaxed);
+}
+
+fn json_bool(map: &serde_json::Map<String, Value>, key: &str, out: &mut bool) -> Result<(), ()> {
+    match map.get(key) {
+        None | Some(Value::Null) => Ok(()),
+        Some(Value::Bool(value)) => {
+            *out = *value;
+            Ok(())
+        }
+        Some(_) => Err(()),
+    }
+}
+
+fn validate_string_field(map: &serde_json::Map<String, Value>, key: &str) -> Result<(), ()> {
+    match map.get(key) {
+        None | Some(Value::Null) | Some(Value::String(_)) => Ok(()),
+        Some(_) => Err(()),
+    }
+}
+
+/// Reproduces `json.Unmarshal(arg, &c.opts)` against the options already
+/// present on the client: missing and null fields retain their prior value.
+fn parse_connect_options(raw: &str, mut options: ClientOptions) -> Result<ClientOptions, ()> {
+    let value: Value = serde_json::from_str(raw).map_err(|_| ())?;
+    let Value::Object(map) = value else {
+        return if value.is_null() {
+            Ok(options)
+        } else {
+            Err(())
+        };
+    };
+
+    json_bool(&map, "verbose", &mut options.verbose)?;
+    json_bool(&map, "pedantic", &mut options.pedantic)?;
+    json_bool(&map, "echo", &mut options.echo)?;
+    json_bool(&map, "headers", &mut options.headers)?;
+    json_bool(&map, "no_responders", &mut options.no_responders)?;
+
+    // Other ClientOpts scalar fields do affect whether Go's JSON decoder
+    // rejects the CONNECT, even though v0.1 has no auth/TLS subsystem yet.
+    for key in ["tls_required", "new_account"] {
+        let mut ignored = false;
+        json_bool(&map, key, &mut ignored)?;
+    }
+    for key in [
+        "nkey",
+        "jwt",
+        "sig",
+        "auth_token",
+        "user",
+        "pass",
+        "name",
+        "lang",
+        "version",
+        "account",
+        "remote_account",
+        "proxy_sig",
+    ] {
+        validate_string_field(&map, key)?;
+    }
+    for key in ["import", "export"] {
+        match map.get(key) {
+            None | Some(Value::Null) | Some(Value::Object(_)) => {}
+            Some(_) => return Err(()),
+        }
+    }
+    if let Some(value) = map.get("protocol") {
+        match value {
+            Value::Null => {}
+            Value::Number(number) => {
+                options.protocol = number.as_i64().ok_or(())?;
+            }
+            _ => return Err(()),
+        }
+    }
+    Ok(options)
+}
+
+async fn accept_loop(
+    listener: TcpListener,
+    shared: Arc<ServerShared>,
+    shutdown: watch::Receiver<bool>,
+) {
+    let mut tasks = JoinSet::new();
+    loop {
+        let mut wait_for_shutdown = shutdown.clone();
+        tokio::select! {
+            _ = wait_for_shutdown.wait_for(|value| *value) => break,
+            Some(_) = tasks.join_next(), if !tasks.is_empty() => {}
+            accepted = listener.accept() => {
+                match accepted {
+                    Ok((stream, peer)) => {
+                        let _ = stream.set_nodelay(true);
+                        let server = shared.clone();
+                        let rx = shutdown.clone();
+                        tasks.spawn(client_task(stream, peer, server, rx));
+                    }
+                    Err(error) => {
+                        eprintln!("[ERR] accept error: {error}");
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    while tasks.join_next().await.is_some() {}
+}
+
+async fn write_loop(mut writer: OwnedWriteHalf, mut rx: mpsc::UnboundedReceiver<Bytes>) {
+    while let Some(data) = rx.recv().await {
+        if writer.write_all(&data).await.is_err() {
+            break;
+        }
+    }
+    let _ = writer.shutdown().await;
+}
+
+async fn client_task(
+    stream: TcpStream,
+    peer: SocketAddr,
+    shared: Arc<ServerShared>,
+    mut shutdown: watch::Receiver<bool>,
+) {
+    let peer_ip = peer.ip().to_string();
+    let (read_half, write_half) = stream.into_split();
+    let (tx, rx) = mpsc::unbounded_channel::<Bytes>();
+
+    let (cid, client) = {
+        let mut state = lock_state(&shared.state);
+        let cid = state.next_cid;
+        state.next_cid = state.next_cid.wrapping_add(1);
+        let client = Arc::new(ClientShared::new(cid, tx.clone()));
+        state.clients.insert(
+            cid,
+            ClientRecord {
+                shared: client.clone(),
+                sids: HashMap::new(),
+            },
+        );
+        (cid, client)
+    };
+    let _ = tx.send(shared.info_bytes(cid, &peer_ip, false));
+    drop(tx);
+
+    let mut writer = tokio::spawn(write_loop(write_half, rx));
+    let mut reader = BufReader::with_capacity(8 * 1024, read_half);
+    let max_line = shared.max_line_bytes();
+
+    'session: loop {
+        let line_result = tokio::select! {
+            _ = shutdown.wait_for(|value| *value) => break,
+            result = read_control_line(&mut reader, max_line) => result,
+        };
+        let line = match line_result {
+            Ok(Some(line)) => line,
+            Ok(None) => break,
+            Err(ReadLineError::TooLong) => {
+                send_error(&client, "maximum control line exceeded");
+                break;
+            }
+            Err(ReadLineError::Io) => break,
+        };
+
+        let mut end = line.len();
+        if end > 0 && line[end - 1] == b'\n' {
+            end -= 1;
+            if end > 0 && line[end - 1] == b'\r' {
+                end -= 1;
+            }
+        }
+        let text = match std::str::from_utf8(&line[..end]) {
+            Ok(text) => text,
+            Err(_) => {
+                send_error(&client, "Unknown Protocol Operation");
+                break;
+            }
+        };
+        let (is_connect, argument_len) = control_arg_len(text);
+        let limit = if is_connect {
+            shared.config.max_connect_line
+        } else {
+            shared.config.max_control_line
+        };
+        if argument_len > limit {
+            send_error(&client, "maximum control line exceeded");
+            break;
+        }
+
+        let command = match parse_command(text) {
+            Ok(command) => command,
+            Err(ParseCommandError::UnknownProtocol) => {
+                send_error(&client, "Unknown Protocol Operation");
+                break;
+            }
+            Err(ParseCommandError::Malformed) => break,
+        };
+
+        match command {
+            Command::Ping => {
+                // Upstream sets firstPongSent on the first PING after
+                // CONNECT regardless of protocol, then only emits the async
+                // INFO when protocol >= 1. A later second CONNECT that raises
+                // protocol therefore cannot retroactively trigger it.
+                let send_connect_info = if client.connect_received.load(Ordering::Acquire) {
+                    let first_ping = !client.first_pong_sent.swap(true, Ordering::AcqRel);
+                    first_ping && client.protocol.load(Ordering::Relaxed) >= 1
+                } else {
+                    false
+                };
+                let _ = client.tx.send(Bytes::from_static(PONG));
+                if send_connect_info {
+                    let _ = client.tx.send(shared.info_bytes(cid, &peer_ip, true));
+                }
+            }
+            Command::Pong => {}
+            Command::Connect(raw) => {
+                let current = load_options(&client);
+                let options = match parse_connect_options(&raw, current) {
+                    Ok(options) => options,
+                    Err(()) => break,
+                };
+                let was_connected = client.connect_received.load(Ordering::Acquire);
+                if was_connected {
+                    let mut state = lock_state(&shared.state);
+                    state.clear_client_subs(client.id);
+                }
+                store_options(&client, options);
+                client.connect_received.store(true, Ordering::Release);
+
+                // ClientProtoZero..=ClientProtoInfo in v2.15.4 are 0..=1.
+                if !(0..=1).contains(&options.protocol) {
+                    send_error(&client, "invalid client protocol");
+                    break;
+                }
+                if options.no_responders && !options.headers {
+                    send_error(&client, "no responders requires headers support");
+                    break;
+                }
+                if options.verbose {
+                    let _ = client.tx.send(Bytes::from_static(OK));
+                }
+            }
+            Command::Sub {
+                subject,
+                queue,
+                sid,
+            } => {
+                let mut state = lock_state(&shared.state);
+                let duplicate = state
+                    .clients
+                    .get(&client.id)
+                    .is_some_and(|record| record.sids.contains_key(&sid));
+                if duplicate {
+                    drop(state);
+                    if client.verbose.load(Ordering::Relaxed) {
+                        let _ = client.tx.send(Bytes::from_static(OK));
+                    }
+                    continue 'session;
+                }
+                if !is_valid_subject(&subject) {
+                    drop(state);
+                    send_error(&client, "Invalid Subject");
+                    continue 'session;
+                }
+                let id = state.next_sub_id;
+                state.next_sub_id = state.next_sub_id.wrapping_add(1);
+                if state
+                    .sublist
+                    .insert(id, &subject, queue.as_deref())
+                    .is_err()
+                {
+                    drop(state);
+                    send_error(&client, "Invalid Subject");
+                    continue 'session;
+                }
+                state.subs.insert(
+                    id,
+                    Subscription {
+                        id,
+                        client_id: client.id,
+                        sid: sid.clone(),
+                        subject,
+                        queue,
+                        max: 0,
+                        delivered: 0,
+                    },
+                );
+                if let Some(record) = state.clients.get_mut(&client.id) {
+                    record.sids.insert(sid, id);
+                }
+                drop(state);
+                if client.verbose.load(Ordering::Relaxed) {
+                    let _ = client.tx.send(Bytes::from_static(OK));
+                }
+            }
+            Command::Unsub { sid, max } => {
+                let mut state = lock_state(&shared.state);
+                let sub_id = state
+                    .clients
+                    .get(&client.id)
+                    .and_then(|record| record.sids.get(&sid).copied());
+                let mut remove_id = None;
+                if let Some(sub_id) = sub_id {
+                    let sub = state.subs.get_mut(&sub_id);
+                    if let Some(sub) = sub {
+                        match max {
+                            Some(limit) if limit > 0 && limit > sub.delivered => {
+                                sub.max = limit;
+                            }
+                            _ => remove_id = Some(sub_id),
+                        }
+                    }
+                }
+                let verbose = client.verbose.load(Ordering::Relaxed);
+                if verbose {
+                    let _ = client.tx.send(Bytes::from_static(OK));
+                }
+                if let Some(sub_id) = remove_id {
+                    state.remove_sub(sub_id);
+                }
+            }
+            Command::Pub {
+                subject,
+                reply,
+                size,
+            } => {
+                if client.pedantic.load(Ordering::Relaxed) && !is_valid_literal_subject(&subject) {
+                    send_error(&client, "Invalid Publish Subject");
+                }
+                if size > shared.config.max_payload {
+                    send_error(&client, "Maximum Payload Violation");
+                    break;
+                }
+                let payload = match read_payload(&mut reader, size, &mut shutdown).await {
+                    PayloadResult::Data(data) => data,
+                    PayloadResult::Shutdown | PayloadResult::Eof => break,
+                    PayloadResult::BadTerminator => {
+                        send_error(&client, "Unknown Protocol Operation");
+                        break;
+                    }
+                };
+                let verbose = client.verbose.load(Ordering::Relaxed);
+                let mut state = lock_state(&shared.state);
+                if verbose {
+                    let _ = client.tx.send(Bytes::from_static(OK));
+                }
+                state.publish(
+                    &client,
+                    &subject,
+                    reply.as_deref(),
+                    None,
+                    payload.as_slice(),
+                );
+            }
+            Command::Hpub {
+                subject,
+                reply,
+                header_len,
+                total_len,
+            } => {
+                // `processHeaderPub` rejects before consuming the payload.
+                if !client.headers.load(Ordering::Relaxed) {
+                    break;
+                }
+                if client.pedantic.load(Ordering::Relaxed) && !is_valid_literal_subject(&subject) {
+                    send_error(&client, "Invalid Publish Subject");
+                }
+                if total_len > shared.config.max_payload {
+                    send_error(&client, "Maximum Payload Violation");
+                    break;
+                }
+                let data = match read_payload(&mut reader, total_len, &mut shutdown).await {
+                    PayloadResult::Data(data) => data,
+                    PayloadResult::Shutdown | PayloadResult::Eof => break,
+                    PayloadResult::BadTerminator => {
+                        send_error(&client, "Unknown Protocol Operation");
+                        break;
+                    }
+                };
+                let (headers, payload) = data.split_at(header_len);
+                let verbose = client.verbose.load(Ordering::Relaxed);
+                let mut state = lock_state(&shared.state);
+                if verbose {
+                    let _ = client.tx.send(Bytes::from_static(OK));
+                }
+                state.publish(&client, &subject, reply.as_deref(), Some(headers), payload);
+            }
+        }
+    }
+
+    {
+        let mut state = lock_state(&shared.state);
+        state.clear_client_subs(client.id);
+        state.clients.remove(&client.id);
+    }
+    drop(client);
+    // Buffered error/OK/PONG frames are drained by the writer because
+    // dropping the final sender closes the channel without discarding it.
+    // A peer that stops reading must not block graceful shutdown forever.
+    tokio::select! {
+        _ = &mut writer => {}
+        _ = tokio::time::sleep(Duration::from_secs(2)) => {
+            writer.abort();
+            let _ = writer.await;
+        }
+    }
+}
+
+enum ReadLineError {
+    TooLong,
+    Io,
+}
+
+/// Read an LF-terminated control line without ever buffering more than
+/// `max_bytes`. This bounds pre-auth memory use for a client that never sends
+/// a newline.
+async fn read_control_line<R: AsyncBufRead + Unpin>(
+    reader: &mut R,
+    max_bytes: usize,
+) -> Result<Option<Vec<u8>>, ReadLineError> {
+    let mut line = Vec::new();
+    loop {
+        let buffer = reader.fill_buf().await.map_err(|_| ReadLineError::Io)?;
+        if buffer.is_empty() {
+            return Ok(None);
+        }
+        if let Some(newline) = buffer.iter().position(|byte| *byte == b'\n') {
+            let take = newline + 1;
+            if line.len().saturating_add(take) > max_bytes {
+                reader.consume(take);
+                return Err(ReadLineError::TooLong);
+            }
+            line.extend_from_slice(&buffer[..take]);
+            reader.consume(take);
+            return Ok(Some(line));
+        }
+        let take = buffer.len();
+        // Reserve one byte for a future LF when checking the bound.
+        if line.len().saturating_add(take).saturating_add(1) > max_bytes {
+            reader.consume(take);
+            return Err(ReadLineError::TooLong);
+        }
+        line.extend_from_slice(buffer);
+        reader.consume(take);
+    }
+}
+
+enum PayloadResult {
+    Data(Vec<u8>),
+    BadTerminator,
+    Eof,
+    Shutdown,
+}
+
+async fn read_payload<R: AsyncRead + Unpin>(
+    reader: &mut R,
+    size: usize,
+    shutdown: &mut watch::Receiver<bool>,
+) -> PayloadResult {
+    let Some(buffer_size) = size.checked_add(2) else {
+        return PayloadResult::Eof;
+    };
+    let mut data = vec![0u8; buffer_size];
+    let read = reader.read_exact(&mut data);
+    tokio::pin!(read);
+    let result = tokio::select! {
+        _ = shutdown.wait_for(|value| *value) => return PayloadResult::Shutdown,
+        result = &mut read => result,
+    };
+    if result.is_err() {
+        return PayloadResult::Eof;
+    }
+    if &data[size..] != b"\r\n" {
+        return PayloadResult::BadTerminator;
+    }
+    data.truncate(size);
+    PayloadResult::Data(data)
+}
+
+fn send_error(client: &ClientShared, message: &str) {
+    let _ = client.tx.send(Bytes::from(format!("-ERR '{message}'\r\n")));
+}
+
+impl State {
+    fn remove_sub(&mut self, id: u64) -> Option<Subscription> {
+        let subscription = self.subs.remove(&id)?;
+        self.sublist
+            .remove(id, &subscription.subject, subscription.queue.as_deref());
+        if let Some(record) = self.clients.get_mut(&subscription.client_id) {
+            if record.sids.get(&subscription.sid) == Some(&id) {
+                record.sids.remove(&subscription.sid);
+            }
+        }
+        Some(subscription)
+    }
+
+    fn clear_client_subs(&mut self, client_id: u64) {
+        let Some(record) = self.clients.get(&client_id) else {
+            return;
+        };
+        let ids: Vec<u64> = record.sids.values().copied().collect();
+        for id in ids {
+            self.remove_sub(id);
+        }
+        if let Some(record) = self.clients.get_mut(&client_id) {
+            record.sids.clear();
+        }
+    }
+
+    fn deliver(
+        &mut self,
+        sub_id: u64,
+        subject: &str,
+        reply: Option<&str>,
+        headers: Option<&[u8]>,
+        payload: &[u8],
+    ) -> bool {
+        let Some(subscription) = self.subs.get(&sub_id).cloned() else {
+            return false;
+        };
+        let Some(target) = self
+            .clients
+            .get(&subscription.client_id)
+            .map(|record| record.shared.clone())
+        else {
+            return false;
+        };
+        let frame = build_frame(
+            subject,
+            reply,
+            &subscription.sid,
+            target.headers.load(Ordering::Relaxed),
+            headers,
+            payload,
+        );
+        if target.tx.send(frame).is_err() {
+            return false;
+        }
+
+        let mut remove = false;
+        if let Some(current) = self.subs.get_mut(&subscription.id) {
+            current.delivered = current.delivered.saturating_add(1);
+            if current.max > 0 && current.delivered >= current.max {
+                remove = true;
+            }
+        }
+        if remove {
+            self.remove_sub(subscription.id);
+        }
+        true
+    }
+
+    fn publish(
+        &mut self,
+        sender: &Arc<ClientShared>,
+        subject: &str,
+        reply: Option<&str>,
+        headers: Option<&[u8]>,
+        payload: &[u8],
+    ) -> bool {
+        let result = self.sublist.match_subject(subject);
+        let mut did_deliver = false;
+
+        for sub_id in result.psubs {
+            let Some(subscription) = self.subs.get(&sub_id) else {
+                continue;
+            };
+            if subscription.client_id == sender.id && !sender.echo.load(Ordering::Relaxed) {
+                continue;
+            }
+            if self.deliver(sub_id, subject, reply, headers, payload) {
+                did_deliver = true;
+            }
+        }
+
+        // One delivery per queue group across all matching filters. If the
+        // chosen subscriber is the sender with echo disabled, or its outbound
+        // queue is closed, try the next candidate just as upstream does.
+        for group in result.qsubs {
+            if group.is_empty() {
+                continue;
+            }
+            let start = fastrand::usize(..group.len());
+            for offset in 0..group.len() {
+                let sub_id = group[(start + offset) % group.len()];
+                let Some(subscription) = self.subs.get(&sub_id) else {
+                    continue;
+                };
+                if subscription.client_id == sender.id && !sender.echo.load(Ordering::Relaxed) {
+                    continue;
+                }
+                if self.deliver(sub_id, subject, reply, headers, payload) {
+                    did_deliver = true;
+                    break;
+                }
+            }
+        }
+
+        if !did_deliver {
+            if let (Some(reply), true) = (
+                reply.filter(|value| !value.is_empty()),
+                sender.no_responders.load(Ordering::Relaxed),
+            ) {
+                if let Some(sid) = self.reply_sid(sender.id, reply) {
+                    let frame = build_no_responders_frame(reply, &sid, subject);
+                    let _ = sender.tx.send(frame);
+                }
+            }
+        }
+        did_deliver
+    }
+
+    fn reply_sid(&self, client_id: u64, reply: &str) -> Option<String> {
+        let result = self.sublist.match_subject(reply);
+        for sub_id in result.psubs {
+            if let Some(subscription) = self.subs.get(&sub_id) {
+                if subscription.client_id == client_id {
+                    return Some(subscription.sid.clone());
+                }
+            }
+        }
+        None
+    }
+}
+
+fn build_frame(
+    subject: &str,
+    reply: Option<&str>,
+    sid: &str,
+    target_headers: bool,
+    headers: Option<&[u8]>,
+    payload: &[u8],
+) -> Bytes {
+    let has_headers = headers.is_some_and(|header| !header.is_empty());
+    let header = headers.filter(|header| !header.is_empty());
+    let mut frame = Vec::with_capacity(
+        subject.len() + sid.len() + payload.len() + header.map_or(0, <[u8]>::len) + 64,
+    );
+    {
+        use std::io::Write as _;
+        if has_headers && target_headers {
+            let header = header.expect("checked above");
+            let total = header.len() + payload.len();
+            let _ = write!(frame, "HMSG {subject} {sid}");
+            if let Some(reply) = reply {
+                let _ = write!(frame, " {reply}");
+            }
+            let _ = write!(frame, " {} {total}\r\n", header.len());
+            frame.extend_from_slice(header);
+        } else {
+            let _ = write!(frame, "MSG {subject} {sid}");
+            if let Some(reply) = reply {
+                let _ = write!(frame, " {reply}");
+            }
+            let _ = write!(frame, " {}\r\n", payload.len());
+            // A client that did not negotiate headers receives only the
+            // payload portion, mirroring deliverMsg's msg[c.pa.hdr:] slice.
+        }
+    }
+    frame.extend_from_slice(payload);
+    frame.extend_from_slice(b"\r\n");
+    Bytes::from(frame)
+}
+
+fn build_no_responders_frame(reply: &str, sid: &str, subject: &str) -> Bytes {
+    let header_len = 32 + subject.len();
+    let mut frame = Vec::with_capacity(reply.len() + sid.len() + header_len + 32);
+    {
+        use std::io::Write as _;
+        let _ = write!(
+            frame,
+            "HMSG {reply} {sid} {header_len} {header_len}\r\nNATS/1.0 503\r\nNats-Subject: {subject}\r\n\r\n"
+        );
+    }
+    frame.extend_from_slice(b"\r\n");
+    Bytes::from(frame)
+}
+
+/// Encode a public NKey-shaped identifier: prefix byte, 32 random bytes, and
+/// CRC16-XMODEM, rendered with unpadded RFC 4648 base32. nats-server IDs are
+/// 56-character strings starting with `N`.
+fn encode_nkey(prefix: u8) -> String {
+    let mut public = [0u8; 32];
+    rand::thread_rng().fill_bytes(&mut public);
+    let mut data = Vec::with_capacity(35);
+    data.push(prefix);
+    data.extend_from_slice(&public);
+    let checksum = crc16_xmodem(&data);
+    data.extend_from_slice(&checksum.to_le_bytes());
+    base32_encode(&data)
+}
+
+fn crc16_xmodem(data: &[u8]) -> u16 {
+    let mut crc = 0u16;
+    for byte in data {
+        crc ^= u16::from(*byte) << 8;
+        for _ in 0..8 {
+            crc = if crc & 0x8000 != 0 {
+                (crc << 1) ^ 0x1021
+            } else {
+                crc << 1
+            };
+        }
+    }
+    crc
+}
+
+fn base32_encode(data: &[u8]) -> String {
+    const ALPHABET: &[u8; 32] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+    let mut output = String::with_capacity(data.len().div_ceil(5) * 8);
+    let mut buffer = 0u32;
+    let mut bits = 0u32;
+    for byte in data {
+        buffer = (buffer << 8) | u32::from(*byte);
+        bits += 8;
+        while bits >= 5 {
+            bits -= 5;
+            output.push(ALPHABET[((buffer >> bits) & 31) as usize] as char);
+        }
+        buffer &= (1u32 << bits) - 1;
+    }
+    if bits > 0 {
+        output.push(ALPHABET[((buffer << (5 - bits)) & 31) as usize] as char);
+    }
+    output
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn options_use_upstream_defaults_and_partial_updates() {
+        let defaults = ClientOptions::default();
+        assert!(defaults.verbose && defaults.pedantic && defaults.echo);
+        assert!(!defaults.headers && !defaults.no_responders);
+
+        let updated =
+            parse_connect_options(r#"{"verbose":false,"headers":true}"#, defaults).unwrap();
+        assert!(!updated.verbose);
+        assert!(updated.pedantic);
+        assert!(updated.echo);
+        assert!(updated.headers);
+
+        let updated = parse_connect_options(r#"{"protocol":1,"echo":false}"#, updated).unwrap();
+        assert!(!updated.verbose);
+        assert!(updated.headers);
+        assert!(!updated.echo);
+        assert_eq!(updated.protocol, 1);
+    }
+
+    #[test]
+    fn null_fields_keep_previous_values_and_wrong_types_fail() {
+        let defaults = ClientOptions::default();
+        let options =
+            parse_connect_options(r#"{"verbose":null,"protocol":null,"name":null}"#, defaults)
+                .unwrap();
+        assert!(options.verbose);
+        assert_eq!(options.protocol, 0);
+        assert!(parse_connect_options(r#"{"verbose":"no"}"#, defaults).is_err());
+        assert!(parse_connect_options(r#"{"protocol":1.5}"#, defaults).is_err());
+        assert!(parse_connect_options(r#"[]"#, defaults).is_err());
+        assert!(parse_connect_options("null", defaults).is_ok());
+    }
+
+    #[test]
+    fn server_identifiers_have_nkey_shape() {
+        let id = encode_nkey(13 << 3);
+        assert_eq!(id.len(), 56);
+        assert!(id.starts_with('N'));
+        assert!(
+            id.bytes()
+                .all(|b| b.is_ascii_uppercase() || (b'2'..=b'7').contains(&b))
+        );
+    }
+
+    #[test]
+    fn no_responders_frame_matches_upstream_constant_header() {
+        let frame = build_no_responders_frame("_INBOX.r", "42", "foo");
+        let expected = b"HMSG _INBOX.r 42 35 35\r\nNATS/1.0 503\r\nNats-Subject: foo\r\n\r\n\r\n";
+        assert_eq!(frame.as_ref(), expected);
+    }
+
+    #[test]
+    fn header_frames_are_stripped_for_old_clients() {
+        let header = b"NATS/1.0\r\nX-A: b\r\n\r\n";
+        let with = build_frame("foo", Some("_INBOX.x"), "1", true, Some(header), b"abc");
+        assert_eq!(
+            with.as_ref(),
+            b"HMSG foo 1 _INBOX.x 20 23\r\nNATS/1.0\r\nX-A: b\r\n\r\nabc\r\n"
+        );
+        let without = build_frame("foo", Some("_INBOX.x"), "1", false, Some(header), b"abc");
+        assert_eq!(without.as_ref(), b"MSG foo 1 _INBOX.x 3\r\nabc\r\n");
+        let plain = build_frame("foo", None, "1", true, None, b"");
+        assert_eq!(plain.as_ref(), b"MSG foo 1 0\r\n\r\n");
+    }
+}

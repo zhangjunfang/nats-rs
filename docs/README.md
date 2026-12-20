@@ -1,0 +1,41 @@
+# nats-rs 文档
+
+本目录记录 `nats-rs` 对 `nats-server v2.15.4` 的行为追踪、业务场景图和验证证据。
+文档中的“已对齐”只表示文末列出的验证范围内、在当前差分测试覆盖的输入上对齐；
+不表示 `nats-server` 的全部功能已经实现。
+
+- [上游基线](upstream-baseline.md)：固定提交、发布二进制校验和、源文件指纹、版本映射。
+- [架构与并发模型](architecture.md)：模块、线程/任务、锁和队列边界。
+- [追踪矩阵](traceability.md)：每个场景对应的上游代码、Rust 代码和测试。
+- [验证方法与证据](verification.md)：干净环境、命令、测试计数和覆盖边界。
+
+## 业务场景
+
+| 场景 | 业务主题 | 文档 | 状态 |
+|---|---|---|---|
+| S01 | 连接握手、CONNECT 增量选项、PING/PONG 与 connect INFO | [S01](scenarios/S01-handshake.md) | v0.1.0 已实现并差分验证 |
+| S02 | 发布/订阅、`*` 与 `>` 通配符、回复主题、二进制载荷 | [S02](scenarios/S02-pub-sub.md) | v0.1.0 已实现并差分验证 |
+| S03 | 本地队列组：每发布每队列组仅一次投递、跨过滤器合并 | [S03](scenarios/S03-queue-groups.md) | v0.1.0 已实现并差分验证 |
+| S04 | 立即退订、达到上限自动退订、重复 SID、第二次 CONNECT | [S04](scenarios/S04-unsubscribe.md) | v0.1.0 已实现并差分验证 |
+| S05 | Headers、旧客户端剥离、no_responders 503、echo:false | [S05](scenarios/S05-headers-responders.md) | v0.1.0 已实现并差分验证 |
+| S06 | 主题校验、解析错误、最大载荷、最大控制行 | [S06](scenarios/S06-validation-errors.md) | v0.1.0 已实现并差分验证：正常错误路径；边界错误文案见验证文档 |
+
+## 每份场景文档的图
+
+每个场景都包含以下五张 Mermaid 图，以及一张“上游 -> Rust 对应关系”表：
+
+1. **业务流程图**：参与者、业务动作、可见结果。
+2. **逻辑流程图**：分支条件、状态转换、失败/关闭路径。
+3. **数据流程图**：协议字节、结构化状态、路由结果和输出帧之间的变换。
+4. **nats-server 时序图**：Go 源码中的调用顺序。
+5. **nats-rs 时序图**：Rust 实现中的异步任务与调用顺序。
+
+Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
+
+## 当前版本
+
+- Rust 包/标签：`v0.1.0`
+- 行为目标：`nats-server v2.15.4`
+- 上游提交：`0045630c9d65e23d6173642b071d4c5d78d0de87`
+- INFO 中 `version` 字段：`2.15.4`，表示该协议兼容目标；Rust 产物版本由 `nats-rs --version` 报告。
+- 未实现范围与后续轮次计划见[验证与覆盖边界](verification.md#未实现范围)。

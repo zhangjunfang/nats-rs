@@ -1,0 +1,31 @@
+[package]
+name = "nats-rs"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+description = "A Rust implementation targeting NATS server 2.15.4 wire and business semantics"
+license = "Apache-2.0"
+repository = "https://github.com/zhangjunfang/nats-rs"
+readme = "README.md"
+
+[lib]
+name = "nats_rs"
+path = "src/lib.rs"
+
+[[bin]]
+name = "nats-rs"
+path = "src/main.rs"
+
+[dependencies]
+bytes = "1"
+clap = { version = "4", features = ["derive"] }
+fastrand = "2"
+rand = "0.8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
