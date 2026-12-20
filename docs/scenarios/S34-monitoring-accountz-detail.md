@@ -10,7 +10,7 @@
     - `account_name:"$G"`、`update_time`（候选为 server start_wall RFC3339，参考为账户创建/更新时间，
       动态归一化为 `<update_time>`）；
     - `expired:false`、`complete:true`、`jetstream_enabled:false`；
-    - `leafnode_connections:0`、`client_connections:0`、`subscriptions:4`；
+    - `leafnode_connections:0`、`client_connections:<当前连接数，空闲为0>`、`subscriptions:4`；
     - `imports`：四个 system service imports；
       - `$SYS.REQ.ACCOUNT.$G.STATZ` → `$SYS.REQ.ACCOUNT.PING.STATZ`（share:false）
       - `$SYS.REQ.USER.$G.INFO` → `$SYS.REQ.USER.INFO`（share:true）

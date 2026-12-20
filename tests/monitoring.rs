@@ -446,18 +446,20 @@ async fn accountz_default_list_unknown_account_and_detail_not_implemented() {
         String::from_utf8(body).unwrap(),
         "Account BAD does not exist"
     );
-    for path in ["/accountz?acc=$G", "/accountz?acc=$SYS"] {
-        let (status, headers, body) = http_get(monitor, path).await;
-        assert_eq!(status, 501);
-        assert_eq!(
-            headers.get("content-type").map(String::as_str),
-            Some("text/plain; charset=utf-8")
-        );
-        assert_eq!(
-            String::from_utf8(body).unwrap(),
-            "account detail is not supported"
-        );
-    }
+    let (status, headers, body) = http_get(monitor, "/accountz?acc=$G").await;
+    let value = as_json(status, &headers, &body);
+    assert_eq!(value["account_detail"]["client_connections"], 1);
+    assert_eq!(value["account_detail"]["subscriptions"], 4);
+    let (status, headers, body) = http_get(monitor, "/accountz?acc=$SYS").await;
+    assert_eq!(status, 501);
+    assert_eq!(
+        headers.get("content-type").map(String::as_str),
+        Some("text/plain; charset=utf-8")
+    );
+    assert_eq!(
+        String::from_utf8(body).unwrap(),
+        "account detail is not supported"
+    );
     server.shutdown().await;
 }
 

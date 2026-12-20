@@ -1,6 +1,6 @@
 # S35 `/accountz?acc=$SYS`：空闲系统账户详情子集
 
-**范围**：在 S34 空闲 `$G` 详情基础上补齐**空闲（无客户端）+ JetStream 关闭**时 `$SYS` 系统账户详情：
+**范围**：在 S34 空闲 `$G` 详情基础上补齐**空闲（无客户端）+ JetStream 关闭**时 `$SYS` 系统账户详情（`$G` 的扩展见 S34）：
 - `GET /accountz?acc=$SYS`（及 `?acc=$SYS&include_unused=true`）→ 200 `application/json`：
   - 顶层 `{server_id, now, system_account:"$SYS", account_detail:{...}}`；
   - `account_detail`：

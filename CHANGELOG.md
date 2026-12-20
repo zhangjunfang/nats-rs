@@ -2,6 +2,24 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.29.0] - 2026-12-21
+
+### 新增
+
+- S34 `$G` 详情扩展到**无客户端订阅**时（`state.subs.is_empty()`）：
+  - 允许存在已连接但未订阅的客户端；`account_detail.client_connections` 动态取
+    `state.clients.len()`（空闲0、一个无订阅客户端为1）；subscriptions仍4、imports4、
+    sublist_stats仍 4/0/4/0/0/0/0/0（与参考一个无订阅客户端探测结果一致）；
+  - `$SYS` 详情仍要求无客户端连接（`clients.is_empty()`）；有客户端订阅或 JS 开启时
+    `$G/$SYS` 仍返回 501 未实现；
+  - 差分仍为 4 事件（无客户端状态），Rust monitoring 测试更新为一个连接无订阅客户端时
+    `$G` 200 且 client_connections=1、`$SYS` 仍 501；总 Rust 测试仍 87。
+
+### 尚未实现
+
+- 有客户端订阅的 `$G` 详情、有客户端连接的 `$SYS` 动态详情、JS 开启时详情仍 501；
+- 其它边界同 v0.28.0（/subsz、/jsz、非空 topology、file/Raft/集群、MQTT/WebSocket 等）。
+
 ## [0.28.0] - 2026-12-21
 
 ### 新增
@@ -1131,3 +1149,4 @@
 [0.26.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.26.0
 [0.27.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.27.0
 [0.28.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.28.0
+[0.29.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.29.0

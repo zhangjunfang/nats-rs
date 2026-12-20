@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.28.0）
+# 架构与并发模型（v0.29.0）
 
 ## 模块
 
@@ -86,7 +86,7 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.28.0 的事务边界
+## v0.29.0 的事务边界
 
 - **原子快照**：SUB/UNSUB 改 trie 和 SID 索引在同一把锁内完成；发布匹配和选中投递也在同一把锁内完成。
 - **非持久化**：没有磁盘、JetStream、配置重载或监控状态；进程退出后一切订阅状态消失。
@@ -119,7 +119,7 @@ Arc<ServerShared>
   `/leafz`（leafnodes0/leafs[]，无 server_name），空拓扑下查询参数无额外字段；自 v0.25 支持
   `/accountz` 默认列表（server_id/now/system_account:$SYS/accounts 集合 {$G,$SYS}，accounts 顺序
   参考不稳定、比较排序归一化）、include_unused 无额外项、未知 acc 400 text
-  `Account <acc> does not exist`；自 v0.27 对**空闲（无客户端）且 JetStream 关闭**的默认 `$G`
+  `Account <acc> does not exist`；自 v0.29 对**无客户端订阅（`state.subs` 为空）且 JetStream 关闭**的默认 `$G`（可存在已连接但未订阅客户端，client_connections 动态计数）
   实现详情子集（account_name/update_time/expired/complete/jetstream_enabled=false/
   leafnode_connections0/client_connections0/subscriptions4/四条固定 system service imports/
   name_tag/sublist_stats 4-0-4-0-0-0-0-0；imports 顺序归一化）；自 v0.28 对同一空闲 JS-off 条件

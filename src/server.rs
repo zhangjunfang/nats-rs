@@ -3736,7 +3736,7 @@ async fn monitor_connection(mut stream: TcpStream, shared: Arc<ServerShared>) {
                     .await;
                 } else if account == "$G"
                     && !shared.config.jetstream
-                    && lock_state(&shared.state).clients.is_empty()
+                    && lock_state(&shared.state).subs.is_empty()
                 {
                     let imports = serde_json::json!([
                         {
@@ -3771,7 +3771,7 @@ async fn monitor_connection(mut stream: TcpStream, shared: Arc<ServerShared>) {
                             "complete": true,
                             "jetstream_enabled": false,
                             "leafnode_connections": 0,
-                            "client_connections": 0,
+                            "client_connections": lock_state(&shared.state).clients.len(),
                             "subscriptions": 4,
                             "imports": imports,
                             "name_tag": "$G",
