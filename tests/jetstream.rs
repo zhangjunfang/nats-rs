@@ -2074,3 +2074,115 @@ async fn state_bytes_formula_and_max_bytes_retention() {
     assert_eq!(info["state"]["last_seq"], 0);
     server.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn kv_ordered_live_watch_receives_updates_after_empty_initial_snapshot() {
+    let server = TestServer::with_config(local_js_config(true)).await;
+    let (mut client, _info) = Client::connect_and_read_info(server.addr()).await;
+    client
+        .send_text(
+            "CONNECT {\"verbose\":false,\"pedantic\":false,\"headers\":true,\"protocol\":0}\r\n\
+             SUB _INBOX.js 1\r\nPING\r\n",
+        )
+        .await;
+    assert_eq!(client.read_frame().await, Frame::Pong);
+    let create = json!({
+        "name": "KV_CFG",
+        "subjects": ["$KV.CFG.>"],
+        "storage": "memory",
+        "allow_rollup_hdrs": true,
+        "allow_msg_ttl": true,
+        "deny_delete": true,
+        "discard": "new",
+        "max_msgs_per_subject": 3,
+    })
+    .to_string();
+    let _ = js_request(
+        &mut client,
+        "$JS.API.STREAM.CREATE.KV_CFG",
+        create.as_bytes(),
+    )
+    .await;
+    let config = json!({
+        "stream_name": "KV_CFG",
+        "config": {
+            "deliver_subject": "_INBOX.live",
+            "filter_subject": "$KV.CFG.>",
+            "deliver_policy": "last_per_subject",
+            "ack_policy": "none",
+            "max_deliver": 1,
+            "flow_control": true,
+            "idle_heartbeat": 5_000_000_000u64,
+            "headers_only": false,
+        },
+    })
+    .to_string();
+    let created = js_request(
+        &mut client,
+        "$JS.API.CONSUMER.CREATE.KV_CFG",
+        config.as_bytes(),
+    )
+    .await;
+    assert!(created["name"].as_str().unwrap().starts_with("ephemeral_"));
+    client.send_text("SUB _INBOX.live 3\r\nPING\r\n").await;
+    assert_eq!(client.read_frame().await, Frame::Pong);
+
+    let pushed = request_with_reply(&mut client, "$KV.CFG.a", "_INBOX.js", b"v1").await;
+    let Frame::Msg {
+        subject,
+        sid,
+        reply,
+        payload,
+    } = pushed
+    else {
+        panic!("expected live push delivery");
+    };
+    assert_eq!(subject, "$KV.CFG.a");
+    assert_eq!(sid, "3");
+    assert_eq!(payload, b"v1");
+    let reply = reply.expect("live ACK reply");
+    assert!(reply.starts_with("$JS.ACK.KV_CFG."));
+    let Frame::Msg { payload, .. } = client.read_frame().await else {
+        panic!("expected PubAck after live delivery");
+    };
+    assert_eq!(serde_json::from_slice::<Value>(&payload).unwrap()["seq"], 1);
+
+    let pushed = request_with_reply(&mut client, "$KV.CFG.a", "_INBOX.js", b"v2").await;
+    let Frame::Msg { sid, payload, .. } = pushed else {
+        panic!("expected second live push delivery");
+    };
+    assert_eq!(sid, "3");
+    assert_eq!(payload, b"v2");
+    let Frame::Msg { payload, .. } = client.read_frame().await else {
+        panic!("expected second PubAck");
+    };
+    assert_eq!(serde_json::from_slice::<Value>(&payload).unwrap()["seq"], 2);
+
+    let delete_headers = b"NATS/1.0\r\nKV-Operation: DEL\r\n\r\n";
+    let pushed =
+        request_with_headers(&mut client, "$KV.CFG.a", "_INBOX.js", delete_headers, b"").await;
+    let Frame::Hmsg {
+        subject,
+        sid,
+        reply,
+        headers,
+        payload,
+    } = pushed
+    else {
+        panic!("expected live tombstone delivery");
+    };
+    assert_eq!(subject, "$KV.CFG.a");
+    assert_eq!(sid, "3");
+    assert!(reply.is_some());
+    assert!(payload.is_empty());
+    assert!(
+        std::str::from_utf8(&headers)
+            .unwrap()
+            .contains("KV-Operation: DEL")
+    );
+    let Frame::Msg { payload, .. } = client.read_frame().await else {
+        panic!("expected tombstone PubAck");
+    };
+    assert_eq!(serde_json::from_slice::<Value>(&payload).unwrap()["seq"], 3);
+    server.shutdown().await;
+}

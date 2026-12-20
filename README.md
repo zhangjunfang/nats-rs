@@ -1,10 +1,10 @@
 # nats-rs
 
-用 Rust 实现的 NATS 服务器，当前版本 `v0.20.0`，以
+用 Rust 实现的 NATS 服务器，当前版本 `v0.21.0`，以
 [`nats-server v2.15.4`](https://github.com/nats-io/nats-server/releases/tag/v2.15.4)
 （提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）为逐场景行为基线。
 
-> **范围声明**：`v0.20.0` 已实现并差分验证二十七个核心场景：发布订阅与 headers、
+> **范围声明**：`v0.21.0` 已实现并差分验证二十八个核心场景：发布订阅与 headers、
 > 简单及多用户认证、每用户 publish/subscribe allow/deny（含投递期 deny）、
 > 服务端 PING/PONG keepalive、最大连接数与每连接最大订阅数、TLS/mTLS 与 TLS handshake-first、
 > HTTP `/healthz`、`/varz`、`/connz` 运维监控、内存 JetStream Stream API 与发布确认、
@@ -15,7 +15,7 @@
 > CONSUMER.LIST/NAMES 管理 API 与 deliver_policy=new 初始状态、
 > KV keys/history/watch 与 ordered consumer 初始快照子集、Stream `max_age` TTL 过期、
 > DIRECT.GET 用户 headers 合并与 KV direct=true 读取、STREAM.NAMES subject 发现与无 stream 订阅、
-> State.bytes 精确公式与 max_bytes 保留。
+> State.bytes 精确公式与 max_bytes 保留、KV 持续 watch 的实时更新与空闲后交付。
 > 它**不是**完整 `nats-server 2.15.4` 的替代品；
 > JetStream、集群、TLS、nkey/JWT/operator、MQTT、WebSocket、完整配置文件/热重载、
 > 监控等尚未实现。总体 1:1 目标仍在后续轮次推进，
@@ -52,6 +52,7 @@
 | S25 | JetStream DIRECT.GET 用户 headers 合并（用户在前、Nats-* 在后）与 KV `direct=true` 点级读取/墓碑 | [S25](docs/scenarios/S25-jetstream-direct-user-headers.md) |
 | S26 | JetStream STREAM.NAMES subject 过滤/分页空值（null）、find_stream_name_by_subject、js.subscribe 无 stream 自动发现 | [S26](docs/scenarios/S26-jetstream-stream-names-subject.md) |
 | S27 | JetStream State.bytes 精确公式（subject+headers+payload+16）与 max_bytes old 淘汰/new 拒绝（503/10077 maximum bytes exceeded） | [S27](docs/scenarios/S27-jetstream-max-bytes.md) |
+| S28 | KV 持续 watch：初始 None 标记、实时 put/delete 更新、6s 空闲后交付、watch 单 key 初始/完成标记/后续 DEL | [S28](docs/scenarios/S28-jetstream-kv-live-watch.md) |
 
 每个场景文档包含业务流程图、逻辑流程图、数据流程图，以及分别对应 `nats-server` 与
 `nats-rs` 的两张时序图。完整索引、架构和追踪矩阵见 [docs/README.md](docs/README.md)。
@@ -196,6 +197,9 @@ python3 tests/differential/jetstream_stream_names_subject.py \
 python3 tests/differential/jetstream_max_bytes.py \
   --reference /path/to/nats-server-v2.15.4-linux-amd64/nats-server \
   --candidate target/release/nats-rs
+python3 tests/differential/jetstream_kv_live_watch.py \
+  --reference /path/to/nats-server-v2.15.4-linux-amd64/nats-server \
+  --candidate target/release/nats-rs
 
 # 下载并校验官方 v2.15.4 二进制，然后逐帧差分
 python3 tests/differential/core_protocol.py \
@@ -221,11 +225,11 @@ bash scripts/clean-test.sh
 
 最近一次验证的命令、计数、报告路径和覆盖边界见
 [docs/verification.md](docs/verification.md)。证据文件保存在
-`artifacts/verification/v0.20.0/`（v0.1.0 至 v0.19.0 的证据仍保留在各自目录）。
+`artifacts/verification/v0.21.0/`（v0.1.0 至 v0.20.0 的证据仍保留在各自目录）。
 
 ## 版本
 
-- Rust 包/标签：`0.20.0` / `v0.20.0`（[CHANGELOG.md](CHANGELOG.md)）
+- Rust 包/标签：`0.21.0` / `v0.21.0`（[CHANGELOG.md](CHANGELOG.md)）
 - 被追踪的 nats-server：`2.15.4`
 - `INFO.version`：`2.15.4`（客户端协议能力目标）；`nats-rs --version` 报告 Rust 产物版本
 - 上游源码提交与参考二进制 SHA-256 见 [docs/upstream-baseline.md](docs/upstream-baseline.md)
@@ -254,13 +258,14 @@ tests/differential/jetstream_ttl.py            max_age TTL 过期差分
 tests/differential/jetstream_direct_headers.py DIRECT.GET 用户 headers 合并差分
 tests/differential/jetstream_stream_names_subject.py STREAM.NAMES subject 发现/分页差分
 tests/differential/jetstream_max_bytes.py      State.bytes 公式与 max_bytes 差分
+tests/differential/jetstream_kv_live_watch.py  KV live watch 实时更新差分
 tests/differential/          标准库 Python 逐帧差分
 tests/interop/               官方 nats-py 核心与治理互操作测试
 docs/scenarios/              每个场景五张图、源码对应与验证矩阵
 docs/verification.md         干净环境、结果与覆盖边界
 scripts/clean-test.sh        干净环境一键验证
 scripts/check-version.sh     版本/文档同步检查
-artifacts/verification/      各版本实测报告与日志（v0.1.0 至 v0.20.0）
+artifacts/verification/      各版本实测报告与日志（v0.1.0 至 v0.21.0）
 ```
 
 ## 许可

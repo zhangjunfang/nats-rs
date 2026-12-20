@@ -2,6 +2,44 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.21.0] - 2026-12-21
+
+### 新增
+
+- S28 KV 持续 Watch 覆盖（复用 v0.16 ordered push/last_per_subject/ack none/headers_only 路径，
+  本轮无服务端 KV 逻辑变更）：
+  - 空 bucket 打开 `kv.watchall()`：consumer pending0 → nats-py 收到初始 None 标记；
+  - 后续 live 更新：put a=v1 rev1、a=v2 rev2、delete a rev3(DEL,b"")、put b=bee rev4、
+    put a=v3 rev5 均实时收到 entry（key/value/revision/operation None或DEL/delta0）；
+  - 空闲 6 秒（超过 ordered consumer 5 秒 idle heartbeat 间隔）后 put a=v4 rev6，
+    watcher 仍收到实时更新；
+  - 重新打开 `kv.watch("a")`：初始最新 v4 rev6，随后收到初始快照完成标记 None，
+    再 delete a → live DEL rev7；
+  - 新增 Rust 测试、差分脚本 10 个归一化事件、nats-py 互操作在参考/候选均通过。
+- 新增 S28 五图文档；`tests/jetstream.rs` 扩展至 19 个测试；
+  新增 `tests/differential/jetstream_kv_live_watch.py` 与
+  `tests/interop/nats_py_jetstream_kv_live_watch.py`。
+
+### 验证
+
+- Rust 测试：29 单元 + 15 core + 8 governance + 5 authorization + 3 TLS + 2 monitoring + 19 JetStream
+  = **81 通过，0 失败**。
+- 既有差分保持：core 164+13；governance 92；authorization 129；TLS 30；monitoring 11；
+  JetStream Stream 14；Consumer 9；Redelivery 11；Push 7；Admin 9；Cleanup 14；Direct 7；KV 16；
+  Limits 22；Consumer Admin 8；KV Watch 6；TTL 11；Direct Headers 3；STREAM.NAMES 14；Max Bytes 22。
+- 新增 KV live watch 差分：**10 个归一化事件一致**（初始 None、5 条 live、6s idle 后 v4、
+  watch-a initial/None/DEL）。
+- nats-py 二十套互操作（新增 KV live watch）在参考与候选均通过。
+- 干净环境证据：`artifacts/verification/v0.21.0/`。
+
+### 尚未实现 / 仅子集
+
+- ordered consumer 仍不发送 flow-control 帧、idle heartbeat、Nats-Last-Consumer 等全部头部；
+  无断点重置/自动重建/重连恢复；inactive_threshold 只保留配置；watch.stop 不删除 ephemeral consumer；
+  仅验证 nats-py 2.17 空闲 6 秒后仍交付，不保证更长空闲/网络抖动/恢复；
+- 仍缺 per-subject bytes/file 占用/压缩/副本、KV TTL/object store、max_deliver/max_ack_pending 执行、
+  file/Raft/集群、MQTT、WebSocket、nkey/JWT/operator、多账户、完整配置/热重载、`/subsz` 等。
+
 ## [0.20.0] - 2026-12-21
 
 ### 新增
@@ -813,3 +851,4 @@
 [0.18.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.18.0
 [0.19.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.19.0
 [0.20.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.20.0
+[0.21.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.21.0

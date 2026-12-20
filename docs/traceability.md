@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.20.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.21.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -45,6 +45,8 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 对 S26 比较 STREAM.NAMES subject/offset/空 null/错误共 14 个归一化事件。
 [tests/differential/jetstream_max_bytes.py](../tests/differential/jetstream_max_bytes.py) 对 S27
 比较精确 State.bytes 公式、max_bytes old 淘汰/new 拒绝状态与错误共 22 个归一化事件。
+[tests/differential/jetstream_kv_live_watch.py](../tests/differential/jetstream_kv_live_watch.py) 对 S28
+比较空初始 None、连续 put/delete live 更新、6s 空闲后交付、watch-a 初始/完成/DEL 共 10 个归一化事件。
 
 ## 总表
 
@@ -77,6 +79,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 | S25 JetStream DIRECT.GET 用户 headers / KV direct=true | `server/jetstream_api.go`/`stream.go` direct get 头构造；nats-py RawStreamMsg.headers/KeyValue direct path | `src/server.rs` DIRECT.GET：NATS/1.0 + 原始用户行（跳过首行）+ Nats-Stream/Subject/Sequence/Time-Stamp + 空行；KV direct=true 复用 | `tests/jetstream.rs` 16 个测试；`jetstream_direct_headers.py` 3 个事件；`nats_py_jetstream_direct_kv.py`（direct get 用户 headers、KV put/get/delete/purge/history） | S25：direct-user-headers-seq1/seq2/subject-path 共 3 个归一化事件一致；KV direct 互操作通过 | 已对齐（用户 headers 在前、Nats-* 在后；KV direct 点级 history=1；无 mirror/source/batch direct） |
 | S26 JetStream STREAM.NAMES subject 发现 | `server/jetstream_api.go` jsStreamNamesRequest Subject；过滤/排序/offset clamp/空 slice null；nats-py find_stream_name_by_subject | `src/server.rs` STREAM.NAMES 分支允许 offset+subject；按名排序后 stream.subjects pattern 匹配过滤；total/limit1024/offset clamp；空→Value::Null；错误 streams null；STREAM.LIST 不受影响 | `tests/jetstream.rs` 17 个测试；`jetstream_stream_names_subject.py` 14 个事件；`nats_py_jetstream_stream_discovery.py`（find_stream_name_by_subject、subscribe 无 stream） | S26：14 个 STREAM.NAMES 响应/错误归一化事件一致；nats-py 发现+订阅 hello/ACK 通过 | 已对齐（STREAM.NAMES 增加 subject/offset clamp/空 null；仅有效 NATS filter 匹配；STREAM.LIST 不扩展） |
 | S27 JetStream State.bytes / max_bytes | `server/memstore.go`/`filestore.go` 记录大小/State.Bytes；`server/stream.go` max_bytes 驱逐/discard new 预检/10077 文案；nats-py | `src/server.rs` `js_record_size`；`js_state.bytes` 精确求和；`js_store_message` max_msgs/max_bytes 驱逐与空流边界；`publish_client_message` discard new bytes 预检 | `tests/jetstream.rs` 18 个测试；`jetstream_max_bytes.py` 22 个事件；`nats_py_jetstream_max_bytes.py`（bytes 28/74/107、max_bytes old/new） | S27：bytes pub/state×3、limitold pub/state×4、toobig、discardnew pub×3/state、dntoobig 共22个归一化事件一致 | 已对齐（全局 max_bytes；精确 bytes 公式已测；无 per-subject/file/副本/压缩高级语义） |
+| S28 JetStream KV 持续 watch | `server/consumer.go` ordered/last_per_subject/ack none/headers_only/heartbeat；`stream.go` 新消息交付；nats-py watch/watchall/Watcher.updates | 复用 `src/server.rs` `js_push_new_messages`/`js_push_deliver`（v0.16 路径）；无新增 KV 存储逻辑；新增 Rust/差分/互操作覆盖 | `tests/jetstream.rs` 19 个测试；`jetstream_kv_live_watch.py` 10 个事件；`nats_py_jetstream_kv_live_watch.py`（live updates、6s idle、watch-a None/DEL） | S28：initial-none、a v1/v2、del-a、b bee、a v3、idle后a v4、watch-a initial/none/del 共10个事件一致 | 已对齐（实时更新路径覆盖；无心跳/FC帧/reset/重连/inactive GC；6s idle 已验证） |
 
 ## 逐场景证据索引
 
@@ -409,16 +412,30 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
   max_bytes 只全局 old/new，未覆盖 per-subject/per-file/副本/压缩；与 max_msgs 同时超限的
   错误优先级未单独差分（候选先 messages）；无后台 TTL timer/file/Raft/集群。
 
+### S28
+
+- 上游：`server/consumer.go` ordered consumer/last_per_subject/ack none/headers_only/heartbeat 与
+  flow control；`server/stream.go` 新消息触发 consumer 交付；`server/jetstream_api.go` 消费/ACK
+  metadata；nats-py `KeyValue.watch/watchall`、`KeyWatcher.updates`、Msg.Metadata 与 None 标记。
+- Rust：复用 v0.16 `js_push_deliver`/`js_push_new_messages` 路径（无新增 KV 存储逻辑）；
+  新增 Rust/差分/nats-py 覆盖：空初始 None、put a v1/v2、DEL a、put b bee、put a v3、
+  sleep6s 后 put a v4 仍交付、watch('a') 初始 v4 → None → delete 后 live DEL rev7。
+- 图与说明：[S28-jetstream-kv-live-watch.md](scenarios/S28-jetstream-kv-live-watch.md)。
+- 验证：`tests/jetstream.rs` 19 个测试；`jetstream_kv_live_watch.py`（S28，10 个归一化事件）；
+  `nats_py_jetstream_kv_live_watch.py` 在参考与候选均通过。
+- 明确差异：不发送 heartbeat/flow-control 帧、无 ordered reset/重连恢复/inactive GC；
+  仅验证 nats-py 2.17 在 6s 空闲后仍交付；不覆盖更长空闲/网络抖动/失效恢复。
+
 ## 非场景性的版本追踪
 
 | 要求 | 实现/证据 |
 |---|---|
-| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.20.0`；`VERSION` 文件同步为 `0.20.0` |
+| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.21.0`；`VERSION` 文件同步为 `0.21.0` |
 | 上游目标版本 | `TARGET_NATS_VERSION="2.15.4"`，`INFO.version="2.15.4"` |
-| Git 标签 | `v0.20.0`（v0.1.0 至 v0.19.0 历史标签保留） |
+| Git 标签 | `v0.21.0`（v0.1.0 至 v0.20.0 历史标签保留） |
 | 变更记录 | [CHANGELOG.md](../CHANGELOG.md) |
 | 文档同步检查 | `scripts/check-version.sh` 校验 Cargo/VERSION/CHANGELOG/文档存在同一版本 |
-| 干净环境证据 | [verification.md](verification.md)；`artifacts/verification/v0.20.0/`；旧版本证据保留于各自版本目录 |
+| 干净环境证据 | [verification.md](verification.md)；`artifacts/verification/v0.21.0/`；旧版本证据保留于各自版本目录 |
 
 ## 尚未进入追踪矩阵的功能（因此不能宣称总体 1:1）
 
@@ -426,5 +443,5 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/account、bcrypt 与权限模板、
 配置文件和热重载、监控 HTTP、账户导入导出与主题映射/转换、服务延迟指标、消息追踪、
 慢消费者、账户级连接/订阅限制、`max_pending`、通知主题、系统账户、信号控制等。
-它们在 v0.20.0 尚未实现或只未覆盖；
+它们在 v0.21.0 尚未实现或只未覆盖；
 详见[验证与覆盖边界](verification.md#未实现范围)。

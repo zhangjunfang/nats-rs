@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.20.0）
+# 架构与并发模型（v0.21.0）
 
 ## 模块
 
@@ -86,7 +86,7 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.20.0 的事务边界
+## v0.21.0 的事务边界
 
 - **原子快照**：SUB/UNSUB 改 trie 和 SID 索引在同一把锁内完成；发布匹配和选中投递也在同一把锁内完成。
 - **非持久化**：没有磁盘、JetStream、配置重载或监控状态；进程退出后一切订阅状态消失。
@@ -171,7 +171,9 @@ Arc<ServerShared>
   `ack_policy=none`（不插 pending、num_ack_pending0、ack_floor0）、
   headers_only（空 payload 保留原 headers）；ACK reply 最后 token 为当前批次剩余交付数
   （total-index-1），使 nats-py metadata.delta 与历史/扫描终止正确。
-  无 heartbeat/flow-control 帧、无 ordered 重置/重连恢复、无 inactive GC；仅 KV 初始快照子集。
+  无 heartbeat/flow-control 帧、无 ordered 重置/重连恢复、无 inactive GC；KV 初始快照子集，
+  S28 已覆盖初始快照后的持续 watch 更新（复用既有 js_push_new_messages 交付；6s 空闲后仍可交付，
+  但未验证更长空闲/心跳保活/重连恢复）。
 - **Stream max_age TTL**：`JsMessage.published_at: Instant`；`js_expire_stream` 在 JetStream API
   入口、发布前、consumer next/push 前惰性清理 elapsed>=max_age 的消息；空流 first_seq=last_seq+1、
   first_ts 归零、保留 last_seq/last_ts、无 num_subjects/num_deleted；过期 GET 404/10037；
@@ -187,3 +189,7 @@ Arc<ServerShared>
   单条超限 discard old 会被立即淘汰，空流 first_seq=last+1/first_ts=None；`publish_client_message`
   对 discard=new 预检 `当前 bytes + 新记录大小 > max_bytes` → 503/10077 `maximum bytes exceeded` seq0。
   仍不执行 per-subject bytes/file 磁盘占用/副本大小/复制压缩等高级语义。
+- **KV 持续 watch**：watchall/watch 初始快照后，新 put/delete 通过既有 `js_push_new_messages` →
+  `js_push_deliver` 实时推送到 deliver_subject；空初始快照在 pending0 时产生 None 标记；
+  6s 空闲后写入仍交付（nats-py 2.17）；watch('a') 初始最新值后产生 None 完成标记，再 delete 收到
+  live DEL。服务端不发送心跳/flow-control 帧，不实现 ordered reset/重连恢复/inactive GC。
