@@ -2,6 +2,45 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.25.0] - 2026-12-21
+
+### 新增
+
+- S32 Monitoring `/accountz` 默认列表与未知账户错误（**部分对齐**）：
+  - `GET /accountz`（及 `?include_unused=true`）→ 200 application/json：
+    `{server_id, now, system_account: "$SYS", accounts: ["$SYS", "$G"]}`；
+    参考 accounts 来自 Go map，顺序不保证；差分/互操作按排序后的集合 `{$G,$SYS}` 比较；
+  - `GET /accountz?acc=BAD` → 400、`text/plain; charset=utf-8`，
+    body 精确 `Account BAD does not exist`（无换行）；
+  - **有效 acc 详情未实现**：`?acc=$G`/`?acc=$SYS` 候选返回 501 text/plain
+    `account detail is not supported`；参考返回 200 的 `account_detail`
+    （imports/exports/update_time/sublist_stats/动态计数等）。该差异明确记录，不计为一致；
+  - `?include_unused=true` 在仅默认账户时与无查询相同；候选忽略该参数；
+  - Rust monitoring 测试扩至 5；新增差分 3 事件（默认/include_unused/acc=BAD）与
+    nats-py 连接发布 + HTTP 3 检查互操作。
+- 新增 S32 五图文档；新增 `tests/differential/monitoring_accountz.py` 与
+  `tests/interop/nats_py_monitoring_accountz.py`。
+
+### 验证
+
+- Rust 测试：29 单元 + 15 core + 8 governance + 6 authorization + 3 TLS + 5 monitoring + 19 JetStream
+  = **85 通过，0 失败**。
+- 既有差分保持：core 164+13；governance 92；authorization 129；TLS 30；monitoring 11；
+  JetStream 14/9/11/7/9/14/7/16/22/8/6/11/3/14/22/10；healthz 36；no_auth_user 11；topology 7。
+- 新增 accountz 差分：**3 个归一化事件一致**（默认列表、include_unused、acc=BAD）；
+  **有效 acc 详情不在差分一致范围**（候选 501 vs 参考 200）。
+- nats-py 二十四套互操作（新增 accountz 列表/未知错误）在参考与候选均通过。
+- 干净环境证据：`artifacts/verification/v0.25.0/`。
+
+### 尚未实现 / 仅子集
+
+- `/accountz?acc=<known>` 账户详情完全未实现（候选 501）：不实现 imports/exports、update_time、
+  sublist_stats/cache 统计、client/leaf/subscription 动态计数、jetstream_enabled 等；
+- accounts 原始顺序不稳定，仅排序后比较集合；include_unused 仅验证默认账户；未覆盖多账户/
+  operator/JWT/未使用账户、空 acc/重复参数/URL 编码；
+- 仍缺 `/subsz`、`/jsz`、非空 `/routez` 等监控细节、HTTP auth/HTTPS、file/Raft/集群、MQTT、
+  WebSocket、nkey/JWT/operator、多账户、完整配置/热重载等。
+
 ## [0.24.0] - 2026-12-21
 
 ### 新增
@@ -975,3 +1014,4 @@
 [0.22.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.22.0
 [0.23.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.23.0
 [0.24.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.24.0
+[0.25.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.25.0

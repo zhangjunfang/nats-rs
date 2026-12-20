@@ -410,3 +410,53 @@ async fn topology_monitoring_endpoints_report_empty_single_node_skeletons() {
 
     server.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn accountz_default_list_unknown_account_and_detail_not_implemented() {
+    let server = TestServer::with_config(local_config()).await;
+    let monitor = server.monitor_addr().expect("monitoring listener");
+    let (mut client, _info) = Client::connect_and_read_info(server.addr()).await;
+    client
+        .send_text("CONNECT {\"verbose\":false,\"pedantic\":false,\"headers\":true}\r\nPING\r\n")
+        .await;
+    assert_eq!(client.read_frame().await, Frame::Pong);
+    client.send(b"PUB accountz.check 2\r\nok\r\n").await;
+    client.send_text("PING\r\n").await;
+    assert_eq!(client.read_frame().await, Frame::Pong);
+
+    for path in ["/accountz", "/accountz?include_unused=true"] {
+        let (status, headers, body) = http_get(monitor, path).await;
+        let value = as_json(status, &headers, &body);
+        assert_eq!(value["system_account"], "$SYS");
+        let accounts = value["accounts"].as_array().unwrap();
+        assert_eq!(accounts.len(), 2);
+        assert!(accounts.contains(&serde_json::json!("$SYS")));
+        assert!(accounts.contains(&serde_json::json!("$G")));
+        assert!(value["server_id"].as_str().is_some_and(|id| !id.is_empty()));
+        assert!(value["now"].as_str().is_some_and(|now| now.ends_with('Z')));
+    }
+
+    let (status, headers, body) = http_get(monitor, "/accountz?acc=BAD").await;
+    assert_eq!(status, 400);
+    assert_eq!(
+        headers.get("content-type").map(String::as_str),
+        Some("text/plain; charset=utf-8")
+    );
+    assert_eq!(
+        String::from_utf8(body).unwrap(),
+        "Account BAD does not exist"
+    );
+    for path in ["/accountz?acc=$G", "/accountz?acc=$SYS"] {
+        let (status, headers, body) = http_get(monitor, path).await;
+        assert_eq!(status, 501);
+        assert_eq!(
+            headers.get("content-type").map(String::as_str),
+            Some("text/plain; charset=utf-8")
+        );
+        assert_eq!(
+            String::from_utf8(body).unwrap(),
+            "account detail is not supported"
+        );
+    }
+    server.shutdown().await;
+}

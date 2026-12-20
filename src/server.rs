@@ -3696,6 +3696,44 @@ async fn monitor_connection(mut stream: TcpStream, shared: Arc<ServerShared>) {
             let body = serde_json::to_vec_pretty(&value).unwrap_or_default();
             let _ = write_http_response(&mut stream, 200, "OK", &body, true).await;
         }
+        "/accountz" => {
+            count_http_request(&shared, "/accountz");
+            if let Some(account) = query
+                .get("acc")
+                .map(String::as_str)
+                .filter(|value| !value.is_empty())
+            {
+                if account != "$G" && account != "$SYS" {
+                    let message = format!("Account {account} does not exist");
+                    let _ = write_http_response(
+                        &mut stream,
+                        400,
+                        "Bad Request",
+                        message.as_bytes(),
+                        false,
+                    )
+                    .await;
+                } else {
+                    let _ = write_http_response(
+                        &mut stream,
+                        501,
+                        "Not Implemented",
+                        b"account detail is not supported",
+                        false,
+                    )
+                    .await;
+                }
+            } else {
+                let value = serde_json::json!({
+                    "server_id": shared.server_id,
+                    "now": format_rfc3339(SystemTime::now()),
+                    "system_account": "$SYS",
+                    "accounts": ["$SYS", "$G"],
+                });
+                let body = serde_json::to_vec_pretty(&value).unwrap_or_default();
+                let _ = write_http_response(&mut stream, 200, "OK", &body, true).await;
+            }
+        }
         _ => {
             let _ = write_http_response(
                 &mut stream,

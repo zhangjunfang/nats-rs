@@ -44,6 +44,7 @@
 | S29 | `/healthz` 查询校验：ParseBool 400 text/plain、stream/consumer 缺失 400 JSON、JS on 的 account/stream 404 与 details 错误结构、JS off 200 ok | [S29](scenarios/S29-monitoring-healthz.md) | v0.22.0 已实现并差分验证 |
 | S30 | `no_auth_user`：顶层配置校验、无凭据回退指定 user permissions、INFO 隐藏 auth_required、错误凭据不回退、配置错误文案 | [S30](scenarios/S30-authorization-no-auth-user.md) | v0.23.0 已实现并差分验证 |
 | S31 | 单节点空拓扑监控：`/routez`、`/gatewayz`、`/leafz` 骨架（动态字段归一化）；空拓扑查询无额外字段 | [S31](scenarios/S31-monitoring-topology.md) | v0.24.0 已实现并差分验证 |
+| S32 | `/accountz`：默认账户列表（accounts 排序归一化）、include_unused、未知 acc 400 text；有效 acc 详情未实现（候选 501） | [S32](scenarios/S32-monitoring-accountz.md) | v0.25.0 仅默认列表/未知错误已对齐；详情明确未对齐 |
 
 ## 每份场景文档的图
 
@@ -59,9 +60,9 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 
 ## 当前版本
 
-- Rust 包/标签：`v0.24.0`
+- Rust 包/标签：`v0.25.0`
 - 行为目标：`nats-server v2.15.4`
 - 上游提交：`0045630c9d65e23d6173642b071d4c5d78d0de87`
 - INFO 中 `version` 字段：`2.15.4`，表示该协议兼容目标；Rust 产物版本由 `nats-rs --version` 报告。
-- v0.1.0 至 v0.23.0 的场景文档与验证证据仍在仓库历史及各自 `artifacts/verification/` 目录中保留。
+- v0.1.0 至 v0.24.0 的场景文档与验证证据仍在仓库历史及各自 `artifacts/verification/` 目录中保留。
 - 未实现范围与后续轮次计划见[验证与覆盖边界](verification.md#未实现范围)。
