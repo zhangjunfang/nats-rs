@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.3.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.4.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -10,6 +10,8 @@
 其中可交互 keepalive 只比较存活不变量，Stale 序列逐帧比较。
 [tests/differential/authorization.py](../tests/differential/authorization.py) 对 S10 逐帧比较
 多用户、allow/deny、默认权限与投递期 deny。
+[tests/differential/tls.py](../tests/differential/tls.py) 对 S11 在 TLS 内逐帧比较 NATS 响应，
+并用不变量比较被拒绝的握手组合（不受信 CA、缺少/伪造客户端证书、明文客户端）。
 
 ## 总表
 
@@ -25,6 +27,7 @@
 | S08 服务端心跳 | `server/client.go:setFirstPingTimer,processPingTimer,sendPing,processPong`；`server/const.go:DEFAULT_PING_*` | `src/server.rs:keepalive_task,Command::Pong,touch_activity,ClientShared.{ping_out,rtt_known,last_in}`；`src/config.rs:ping_interval,ping_max` | `missing_pongs_trigger_stale_connection_after_max_outstanding`；`pongs_clear_outstanding_pings_and_keep_connection_usable` | governance.py S08：Stale 帧序列（2 PING→Stale→EOF）+ 响应者存活不变量，共 7 个归一化事件 | 已对齐（普通客户端、范围内） |
 | S09 资源上限 | `server/server.go:createClientEx` 连接门禁；`server/client.go:subsAtLimit,maxConnExceeded,maxSubsExceeded,processSubEx`；`server/opts.go` 配置键与归一化 | `src/config.rs:apply_config_text`；`src/server.rs:client_task` 的 `rejected`、`at_limit` 与 `max_subscriptions`；`State::remove_sub` | `max_connections_rejects_after_info_and_slot_is_released_on_close`；`max_subscriptions_precedes_duplicate_sid_and_unsub_frees_slots`；`zero_values_follow_upstream_normalization` | governance.py S09：连接上限 13 事件；订阅上限 24 事件（含上限先于重复 SID、UNSUB/自动退订释放名额） | 已对齐（两项上限、标量配置子集） |
 | S10 多用户与权限 | `server/opts.go:parseAuthorization,parseUsers,parseUserPermissions,parseSubjectPermission`；`server/auth.go:buildNkeysAndUsersFromOptions,processClientOrLeafAuthentication`；`server/client.go:canSubscribeInternal,pubAllowedWithResp,loadMsgDenyFilterIfNeeded,checkDenySub`；`server/sublist.go:matchFilterLevel` | `src/conf.rs`；`src/config.rs:{UserConfig,PermissionsConfig,SubjectPermission,apply_config_text,authenticate,allows_publish,allows_subscribe,denies_delivery}`；`src/subject.rs:{subject_matches_filter,filter_covers}`；`src/server.rs` 的 Connect/Sub/Pub/Hpub 分支与 `State::deliver` | 28 个库单元测试中的 conf/config 权限单元；`tests/authorization.rs` 5 个集成测试；`authorization.py` 3 个场景；`nats_py_authorization.py` | S10：multiuser 91、default-permissions 24、authorization-simple-block 14，共 129 个归一化事件 | 已对齐（声明子集） |
+| S11 TLS/mTLS | `server/server.go:createClientEx` 的 TLS 顺序、MaxConn 与认证计时器位置；`server/client.go:doTLSServerHandshake,doTLSHandshake`；`server/opts.go:parseTLS` 与 `--tls*` flags | `src/tls.rs:{build_tls,BuiltTls}`；`src/config.rs:{TlsConfig,parse_tls_block}`；`src/main.rs` TLS flags；`src/server.rs:client_task` 的 transport 分支、`InfoJson.{tls_required,tls_verify}` | 3 个 `tests/tls.rs` 集成测试（自生成 CA/证书）；`tls_block_parses_supported_subset_and_rejects_unsupported_fields` 单元；`tls.py` 3 场景；`nats_py_tls.py` | S11：tls-basic 10、mtls 10、handshake-first 10，共 30 个归一化事件；拒绝组合为不变量 | 已对齐（声明子集；不比较 TLS 套件字节） |
 
 ## 逐场景证据索引
 
@@ -117,22 +120,32 @@
 - 官方客户端：`tests/interop/nats_py_authorization.py` 在参考与候选均验证允许往返、
   拒绝发布/订阅的 error 回调与 deny 不泄漏。
 
+### S11
+
+- 上游：`server/server.go` L108-L125、L4144-L4177、L4203-L4210、L4345-L4385；
+  `server/client.go` L7009-L7080；`server/opts.go` L5329-L5553、L6558-L6573。
+- Rust：`src/tls.rs`；`src/config.rs` 的 `TlsConfig`/`parse_tls_block`；`src/main.rs` 的 TLS CLI；
+  `src/server.rs` 的 `ServerShared.tls`、`client_task` 传输分支、`InfoJson` TLS 字段。
+- 图与说明：[S11-tls.md](scenarios/S11-tls.md)。
+- 官方客户端：`tests/interop/nats_py_tls.py` 在参考与候选均验证 normal TLS、mTLS、
+  `tls_handshake_first`、错误 CA 拒绝、缺少客户端证书拒绝。
+
 ## 非场景性的版本追踪
 
 | 要求 | 实现/证据 |
 |---|---|
-| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.3.0`；`VERSION` 文件同步为 `0.3.0` |
+| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.4.0`；`VERSION` 文件同步为 `0.4.0` |
 | 上游目标版本 | `TARGET_NATS_VERSION="2.15.4"`，`INFO.version="2.15.4"` |
-| Git 标签 | `v0.3.0`（v0.1.0、v0.2.0 历史标签保留） |
+| Git 标签 | `v0.4.0`（v0.1.0 至 v0.3.0 历史标签保留） |
 | 变更记录 | [CHANGELOG.md](../CHANGELOG.md) |
 | 文档同步检查 | `scripts/check-version.sh` 校验 Cargo/VERSION/CHANGELOG/文档存在同一版本 |
-| 干净环境证据 | [verification.md](verification.md)；`artifacts/verification/v0.3.0/`；v0.1.0/v0.2.0 证据保留于各自版本目录 |
+| 干净环境证据 | [verification.md](verification.md)；`artifacts/verification/v0.4.0/`；旧版本证据保留于各自版本目录 |
 
 ## 尚未进入追踪矩阵的功能（因此不能宣称总体 1:1）
 
 完整 `nats-server` 还包含 JetStream（stream/consumer/kv/object store/API）、集群 routes、
-gateway、leafnode、MQTT、WebSocket、TLS、nkey/JWT/operator/account、bcrypt 与权限模板、
+gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/account、bcrypt 与权限模板、
 配置文件和热重载、监控 HTTP、账户导入导出与主题映射/转换、服务延迟指标、消息追踪、
 慢消费者、账户级连接/订阅限制、`max_pending`、通知主题、系统账户、信号控制等。
-它们在 v0.3.0 尚未实现或只未覆盖；
+它们在 v0.4.0 尚未实现或只未覆盖；
 详见[验证与覆盖边界](verification.md#未实现范围)。

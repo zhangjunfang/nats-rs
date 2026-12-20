@@ -1,7 +1,7 @@
 use std::fs;
 use std::io;
 use std::net::{IpAddr, Ipv4Addr};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use crate::conf::{self, Value};
@@ -83,6 +83,16 @@ pub struct UserConfig {
     pub permissions: PermissionsConfig,
 }
 
+#[derive(Debug, Clone)]
+pub struct TlsConfig {
+    pub cert_file: PathBuf,
+    pub key_file: PathBuf,
+    pub ca_file: Option<PathBuf>,
+    pub verify_client: bool,
+    pub handshake_first: bool,
+    pub timeout: Duration,
+}
+
 /// Runtime options for the v0.3 authorization server.
 ///
 /// Defaults follow `server/const.go` and `server/opts.go` in nats-server
@@ -109,6 +119,7 @@ pub struct ServerConfig {
     pub auth_timeout: Duration,
     /// Multiple users from the `authorization { users: [...] }` block.
     pub users: Vec<UserConfig>,
+    pub tls: Option<TlsConfig>,
 }
 
 impl Default for ServerConfig {
@@ -129,6 +140,7 @@ impl Default for ServerConfig {
             auth_token: None,
             auth_timeout: Duration::from_secs(2),
             users: Vec::new(),
+            tls: None,
         }
     }
 }
@@ -407,6 +419,7 @@ impl ServerConfig {
                     self.max_pings_out = if limit == 0 { 2 } else { limit };
                 }
                 "authorization" => self.apply_authorization(value)?,
+                "tls" => self.tls = Some(parse_tls_block(value)?),
                 _ => {
                     return Err(format!(
                         "unsupported configuration key {key:?} (v0.3.0 subset)"
@@ -422,6 +435,90 @@ impl ServerConfig {
         self.apply_config_text(&text)
             .map_err(|message| io::Error::new(io::ErrorKind::InvalidData, message))
     }
+}
+
+fn parse_tls_block(value: &Value) -> Result<TlsConfig, String> {
+    let entries = value
+        .as_map()
+        .ok_or_else(|| "tls must be a map/block".to_owned())?;
+    let mut cert_file: Option<PathBuf> = None;
+    let mut key_file: Option<PathBuf> = None;
+    let mut ca_file: Option<PathBuf> = None;
+    let mut verify_client = false;
+    let mut handshake_first = false;
+    let mut timeout = Duration::from_secs(2);
+    for (key, value) in entries {
+        match key.to_ascii_lowercase().as_str() {
+            "cert_file" => cert_file = Some(PathBuf::from(expect_string(value, key)?)),
+            "key_file" => key_file = Some(PathBuf::from(expect_string(value, key)?)),
+            "ca_file" => ca_file = Some(PathBuf::from(expect_string(value, key)?)),
+            "verify" => {
+                let Value::Bool(flag) = value else {
+                    return Err(
+                        "tls.verify must be a boolean (optional verify is not supported)".into(),
+                    );
+                };
+                verify_client = *flag;
+            }
+            "timeout" => {
+                let duration = match value {
+                    Value::Int(seconds) => {
+                        let seconds = u64::try_from(*seconds)
+                            .map_err(|_| "tls.timeout must be non-negative".to_owned())?;
+                        Duration::from_secs(seconds)
+                    }
+                    Value::Float(seconds) => {
+                        if !seconds.is_finite() || *seconds < 0.0 {
+                            return Err("tls.timeout must be non-negative".into());
+                        }
+                        Duration::try_from_secs_f64(*seconds)
+                            .map_err(|_| "tls.timeout is out of range".to_owned())?
+                    }
+                    Value::String(text) => parse_duration(text)
+                        .ok_or_else(|| "tls.timeout is not a valid duration".to_owned())?,
+                    _ => return Err("tls.timeout must be seconds or a duration".into()),
+                };
+                timeout = if duration.is_zero() {
+                    Duration::from_secs(2)
+                } else {
+                    duration
+                };
+            }
+            "handshake_first" | "first" | "immediate" => {
+                handshake_first = match value {
+                    Value::Bool(flag) => *flag,
+                    Value::String(text)
+                        if text.eq_ignore_ascii_case("true") || text.eq_ignore_ascii_case("on") =>
+                    {
+                        true
+                    }
+                    Value::String(text)
+                        if text.eq_ignore_ascii_case("false")
+                            || text.eq_ignore_ascii_case("off") =>
+                    {
+                        false
+                    }
+                    _ => return Err(
+                        "tls.handshake_first must be a boolean (auto/fallback is not supported)"
+                            .into(),
+                    ),
+                };
+            }
+            _ => {
+                return Err(format!(
+                    "unsupported tls key {key:?} (v0.4 supports cert_file/key_file/ca_file/verify/timeout/handshake_first)"
+                ));
+            }
+        }
+    }
+    Ok(TlsConfig {
+        cert_file: cert_file.ok_or_else(|| "tls block requires cert_file".to_owned())?,
+        key_file: key_file.ok_or_else(|| "tls block requires key_file".to_owned())?,
+        ca_file,
+        verify_client,
+        handshake_first,
+        timeout,
+    })
 }
 
 fn parse_permissions(value: &Value) -> Result<PermissionsConfig, String> {
@@ -767,5 +864,48 @@ mod tests {
         assert!(b.allows_publish("custom.x"));
         assert!(!b.allows_publish("default.x"));
         assert!(b.allows_subscribe("anything"));
+    }
+
+    #[test]
+    fn tls_block_parses_supported_subset_and_rejects_unsupported_fields() {
+        let mut config = ServerConfig::default();
+        config
+            .apply_config_text(
+                r#"
+                tls {
+                    cert_file: "/tmp/server.pem"
+                    key_file: "/tmp/server.key"
+                    ca_file: "/tmp/ca.pem"
+                    verify: true
+                    timeout: "250ms"
+                    handshake_first: true
+                }
+                "#,
+            )
+            .unwrap();
+        let tls = config.tls.expect("tls configured");
+        assert_eq!(tls.cert_file.to_str(), Some("/tmp/server.pem"));
+        assert_eq!(tls.key_file.to_str(), Some("/tmp/server.key"));
+        assert_eq!(tls.ca_file.unwrap().to_str(), Some("/tmp/ca.pem"));
+        assert!(tls.verify_client);
+        assert!(tls.handshake_first);
+        assert_eq!(tls.timeout, Duration::from_millis(250));
+
+        let mut invalid = ServerConfig::default();
+        assert!(
+            invalid
+                .apply_config_text("tls { cert_file: \"a\" key_file: \"b\" verify: \"optional\" }")
+                .is_err()
+        );
+        assert!(
+            invalid
+                .apply_config_text("tls { cert_file: \"a\" key_file: \"b\" pinned_certs: [] }")
+                .is_err()
+        );
+        assert!(
+            invalid
+                .apply_config_text("tls { cert_file: \"a\" }")
+                .is_err()
+        );
     }
 }

@@ -9,8 +9,9 @@ use bytes::Bytes;
 use rand::RngCore;
 use serde::Serialize;
 use serde_json::Value;
-use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader};
-use tokio::net::tcp::OwnedWriteHalf;
+use tokio::io::{
+    AsyncBufRead, AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader,
+};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{mpsc, watch};
 use tokio::task::{JoinHandle, JoinSet};
@@ -19,6 +20,7 @@ use crate::config::{PermissionsConfig, ServerConfig};
 use crate::protocol::{Command, ParseCommandError, control_arg_len, parse_command};
 use crate::subject::{is_valid_literal_subject, is_valid_subject};
 use crate::sublist::Sublist;
+use crate::tls::{BuiltTls, build_tls};
 
 /// Upstream release whose behavior this implementation is traced against.
 pub const TARGET_NATS_VERSION: &str = "2.15.4";
@@ -85,12 +87,17 @@ impl RunningServer {
             _ => server_id.clone(),
         };
         let host = config.addr.to_string();
+        let tls = match config.tls.as_ref() {
+            Some(tls_config) => Some(build_tls(tls_config)?),
+            None => None,
+        };
         let shared = Arc::new(ServerShared {
             config,
             server_id,
             server_name,
             host,
             port: addr.port(),
+            tls,
             state: Mutex::new(State::default()),
         });
         let (shutdown_tx, shutdown_rx) = watch::channel(false);
@@ -141,6 +148,7 @@ struct ServerShared {
     server_name: String,
     host: String,
     port: u16,
+    tls: Option<BuiltTls>,
     state: Mutex<State>,
 }
 
@@ -155,6 +163,10 @@ struct InfoJson<'a> {
     headers: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     auth_required: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tls_required: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tls_verify: Option<bool>,
     max_payload: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
     client_id: Option<u64>,
@@ -177,6 +189,12 @@ impl ServerShared {
             port: self.port,
             headers: true,
             auth_required: self.config.auth_required().then_some(true),
+            tls_required: self.tls.as_ref().map(|_| true),
+            tls_verify: self
+                .tls
+                .as_ref()
+                .filter(|tls| tls.verify_client)
+                .map(|_| true),
             max_payload: self.config.max_payload,
             client_id: Some(client_id),
             client_ip: Some(client_ip),
@@ -486,13 +504,24 @@ async fn accept_loop(
     while tasks.join_next().await.is_some() {}
 }
 
-async fn write_loop(mut writer: OwnedWriteHalf, mut rx: mpsc::UnboundedReceiver<Bytes>) {
+type BoxedRead = Box<dyn AsyncRead + Send + Unpin>;
+type BoxedWrite = Box<dyn AsyncWrite + Send + Unpin>;
+
+async fn write_loop<W: AsyncWrite + Send + Unpin + 'static>(
+    mut writer: W,
+    mut rx: mpsc::UnboundedReceiver<Bytes>,
+) {
     while let Some(data) = rx.recv().await {
         if writer.write_all(&data).await.is_err() {
             break;
         }
     }
     let _ = writer.shutdown().await;
+}
+
+fn remove_client_record(shared: &ServerShared, client_id: u64) {
+    let mut state = lock_state(&shared.state);
+    state.clients.remove(&client_id);
 }
 
 /// Server-initiated liveness probe. Mirrors the client path of
@@ -553,13 +582,12 @@ async fn keepalive_task(
 }
 
 async fn client_task(
-    stream: TcpStream,
+    mut stream: TcpStream,
     peer: SocketAddr,
     shared: Arc<ServerShared>,
     mut shutdown: watch::Receiver<bool>,
 ) {
     let peer_ip = peer.ip().to_string();
-    let (read_half, write_half) = stream.into_split();
     let (tx, rx) = mpsc::unbounded_channel::<Bytes>();
 
     let (cid, client, rejected) = {
@@ -580,26 +608,71 @@ async fn client_task(
         }
         (cid, client, rejected)
     };
-    let _ = tx.send(shared.info_bytes(cid, &peer_ip, false));
-    drop(tx);
-
-    let mut writer = tokio::spawn(write_loop(write_half, rx));
+    let info = shared.info_bytes(cid, &peer_ip, false);
     if rejected {
         // Upstream sends the initial INFO before checking MaxConn, then emits
         // `-ERR 'maximum connections exceeded'` and closes without adding the
         // client to the connection map.
-        send_error(&client, "maximum connections exceeded");
-        drop(client);
-        tokio::select! {
-            _ = &mut writer => {}
-            _ = tokio::time::sleep(Duration::from_secs(2)) => {
-                writer.abort();
-                let _ = writer.await;
-            }
+        let handshake_first = shared.tls.as_ref().is_some_and(|tls| tls.handshake_first);
+        if !handshake_first {
+            let _ = stream.write_all(&info).await;
         }
+        let error = "-ERR 'maximum connections exceeded'\r\n";
+        let _ = stream.write_all(error.as_bytes()).await;
+        let _ = stream.shutdown().await;
+        drop(tx);
+        drop(client);
         return;
     }
 
+    // Transport setup: plaintext clients and TLS-handshake-first clients get
+    // INFO through the outbound queue; normal TLS sends INFO in cleartext
+    // first and then upgrades the same TcpStream.
+    let (read_half, write_half, queue_info): (BoxedRead, BoxedWrite, bool) =
+        if let Some(tls) = shared.tls.as_ref() {
+            if tls.handshake_first {
+                let accepted = tokio::time::timeout(tls.timeout, tls.acceptor.accept(stream)).await;
+                let tls_stream = match accepted {
+                    Ok(Ok(stream)) => stream,
+                    _ => {
+                        remove_client_record(&shared, cid);
+                        drop(tx);
+                        drop(client);
+                        return;
+                    }
+                };
+                let (read, write) = tokio::io::split(tls_stream);
+                (Box::new(read), Box::new(write), true)
+            } else {
+                if stream.write_all(&info).await.is_err() {
+                    remove_client_record(&shared, cid);
+                    drop(tx);
+                    drop(client);
+                    return;
+                }
+                let accepted = tokio::time::timeout(tls.timeout, tls.acceptor.accept(stream)).await;
+                let tls_stream = match accepted {
+                    Ok(Ok(stream)) => stream,
+                    _ => {
+                        remove_client_record(&shared, cid);
+                        drop(tx);
+                        drop(client);
+                        return;
+                    }
+                };
+                let (read, write) = tokio::io::split(tls_stream);
+                (Box::new(read), Box::new(write), false)
+            }
+        } else {
+            let (read, write) = tokio::io::split(stream);
+            (Box::new(read), Box::new(write), true)
+        };
+
+    if queue_info {
+        let _ = tx.send(info);
+    }
+    drop(tx);
+    let mut writer = tokio::spawn(write_loop(write_half, rx));
     let mut reader = BufReader::with_capacity(8 * 1024, read_half);
     let max_line = shared.max_line_bytes();
     let (session_close_tx, mut session_close_rx) = watch::channel(false);

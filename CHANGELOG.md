@@ -2,6 +2,43 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.4.0] - 2026-12-21
+
+### 新增
+
+- S11 TLS 传输：使用 rustls 0.23 + tokio-rustls，支持连接级 TLS、默认“明文 INFO → TLS 升级 →
+  CONNECT/发布订阅”以及 `tls { handshake_first: true }` 的 TLS 先握手模式。
+- mTLS：`--tlsverify --tlscacert <ca>` / `tls { verify: true ca_file: ... }`；
+  通过 WebPKI 客户端证书验证器要求并验证客户端证书链。
+- INFO 字段 `tls_required`、`tls_verify`；TLS 握手超时（默认 2 秒）与失败关闭；
+  MaxConn 检查保持握手前位置，认证计时器保持 TLS 握手后启动。
+- CLI：`--tls`、`--tlscert`、`--tlskey`、`--tlsverify`、`--tlscacert`；
+  配置块：`tls { cert_file, key_file, ca_file, verify, timeout, handshake_first }`；
+  读取 PEM 证书链、私钥与 CA；未知 TLS 字段、`verify: optional`、`auto/fallback` 等明确报错。
+- 新增 `tests/tls.rs`（用 rcgen 生成 CA/服务器/客户端/伪造证书）、
+  `tests/differential/tls.py`（OpenSSL 生成测试证书）与 `tests/interop/nats_py_tls.py`
+  （nats-py normal TLS、mTLS、`tls_handshake_first`、不受信 CA/缺少客户端证书拒绝）。
+- 新增 S11 文档（五张 Mermaid 图），并同步 README、架构、追踪矩阵与验证报告。
+
+### 验证
+
+- Rust 测试：29 个库单元测试 + 15 core + 8 governance + 5 authorization + 3 TLS
+  = **60 通过，0 失败**。
+- 核心差分保持通过：164 个确定性事件 + 13 个队列不变量。
+- 治理差分保持通过：92 个归一化事件；授权差分保持通过：129 个归一化事件。
+- 新增 TLS 差分：tls-basic 10、mtls 10、handshake-first 10，共 **30 个归一化事件**；
+  拒绝组合（明文客户端、不受信 CA、缺少/伪造客户端证书）用不变量确认与参考一致。
+- nats-py 核心、治理、授权、TLS 四套互操作在参考与候选均通过。
+- 干净环境验证证据：`artifacts/verification/v0.4.0/`。
+
+### 尚未实现（不能宣称全量 1:1）
+
+- JetStream、routes/gateway/leafnode、MQTT、WebSocket、nkey/JWT/operator/account resolver、
+  bcrypt、`no_auth_user`、认证 callout、queue-qualified 权限、`allow_responses`、权限模板。
+- TLS 的 `allow_non_tls`/`tls_available`、`verify: optional`、`verify_and_map`、cipher/curve 白名单、
+  pinned certs、OCSP/CRL、route/leaf/gateway/websocket TLS、证书热重载、客户端出站 TLS。
+- 完整 NATS 配置语言、监控 HTTP、主题映射、消息追踪、慢消费者、`max_pending`、账户级限制等。
+
 ## [0.3.0] - 2026-12-21
 
 ### 新增
@@ -127,3 +164,4 @@
 [0.1.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.1.0
 [0.2.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.2.0
 [0.3.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.3.0
+[0.4.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.4.0

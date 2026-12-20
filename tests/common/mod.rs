@@ -174,7 +174,7 @@ impl Client {
     }
 }
 
-async fn read_frame<R: AsyncBufRead + Unpin>(
+pub async fn read_frame<R: AsyncBufRead + Unpin>(
     reader: &mut R,
     timeout: Duration,
 ) -> Result<Frame, ReadError> {

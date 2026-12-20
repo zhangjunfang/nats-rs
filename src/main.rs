@@ -3,7 +3,7 @@ use std::net::IpAddr;
 use std::path::PathBuf;
 
 use clap::Parser;
-use nats_rs::{NATS_RS_VERSION, Server, ServerConfig, TARGET_NATS_VERSION};
+use nats_rs::{NATS_RS_VERSION, Server, ServerConfig, TARGET_NATS_VERSION, TlsConfig};
 
 #[derive(Debug, Parser)]
 #[command(
@@ -51,6 +51,26 @@ struct Cli {
     /// Authorization token required for connections (takes precedence over user/pass).
     #[arg(long = "auth", allow_hyphen_values = true)]
     auth: Option<String>,
+
+    /// Enable TLS for client connections.
+    #[arg(long = "tls")]
+    tls: bool,
+
+    /// Server certificate PEM file.
+    #[arg(long = "tlscert")]
+    tlscert: Option<PathBuf>,
+
+    /// Server private key PEM file.
+    #[arg(long = "tlskey")]
+    tlskey: Option<PathBuf>,
+
+    /// Require and verify a client certificate.
+    #[arg(long = "tlsverify")]
+    tlsverify: bool,
+
+    /// CA certificate PEM file used to verify client certificates.
+    #[arg(long = "tlscacert")]
+    tlscacert: Option<PathBuf>,
 }
 
 fn config_from_cli(cli: Cli) -> io::Result<ServerConfig> {
@@ -94,6 +114,45 @@ fn config_from_cli(cli: Cli) -> io::Result<ServerConfig> {
     }
     if let Some(auth) = cli.auth {
         config.auth_token = Some(auth);
+    }
+    let cli_tls = cli.tls
+        || cli.tlscert.is_some()
+        || cli.tlskey.is_some()
+        || cli.tlscacert.is_some()
+        || cli.tlsverify;
+    if cli_tls {
+        let previous = config.tls.take();
+        let cert_file = cli
+            .tlscert
+            .or_else(|| previous.as_ref().map(|tls| tls.cert_file.clone()))
+            .ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "TLS requires --tlscert or tls.cert_file",
+                )
+            })?;
+        let key_file = cli
+            .tlskey
+            .or_else(|| previous.as_ref().map(|tls| tls.key_file.clone()))
+            .ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "TLS requires --tlskey or tls.key_file",
+                )
+            })?;
+        let ca_file = cli
+            .tlscacert
+            .or_else(|| previous.as_ref().and_then(|tls| tls.ca_file.clone()));
+        config.tls = Some(TlsConfig {
+            cert_file,
+            key_file,
+            ca_file,
+            verify_client: cli.tlsverify || previous.as_ref().is_some_and(|tls| tls.verify_client),
+            handshake_first: previous.as_ref().is_some_and(|tls| tls.handshake_first),
+            timeout: previous
+                .map(|tls| tls.timeout)
+                .unwrap_or(std::time::Duration::from_secs(2)),
+        });
     }
     Ok(config)
 }

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import socket
 import subprocess
 import sys
 import tempfile
@@ -54,6 +55,7 @@ def launch(
     *,
     extra_args: list[str] | None = None,
     config_text: str | None = None,
+    probe_info: bool = True,
 ) -> Iterator[subprocess.Popen[bytes]]:
     extra_args = extra_args or []
     if config_text is not None:
@@ -83,10 +85,16 @@ def launch(
                         f"{log_path.read_text(errors='replace')[-2000:]}"
                     )
                 try:
-                    probe = WireClient("readiness", port, [])
-                    info = probe.read_one(0.2)
-                    assert info[0] == "info"
-                    probe.close()
+                    if probe_info:
+                        probe = WireClient("readiness", port, [])
+                        info = probe.read_one(0.2)
+                        assert info[0] == "info"
+                        probe.close()
+                    else:
+                        # TLS-handshake-first servers send no plaintext INFO;
+                        # only the TCP listener is observable without TLS.
+                        probe = socket.create_connection(("127.0.0.1", port), timeout=0.2)
+                        probe.close()
                     break
                 except (OSError, cp.WireTimeout, WireEof, AssertionError) as error:
                     last_error = error

@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.3.0）
+# 架构与并发模型（v0.4.0）
 
 ## 模块
 
@@ -7,17 +7,19 @@
 | `src/main.rs` | 解析 `-a/-p/-n/--max_payload/--max_control_line/--max_connect_line/-c/--user/--pass/--auth`；配置文件作为基础，再应用 CLI 覆盖；等待 Ctrl-C/SIGTERM。 |
 | `src/conf.rs` | 递归下降配置解析器：map/array/引号字符串/数字/布尔、注释，产出 `Value`。 |
 | `src/config.rs` | `ServerConfig` 默认值与归一化；`authorization { users/default_permissions/timeout }`；用户认证、权限 allow/deny 与过滤器覆盖判断。 |
+| `src/tls.rs` | 用 rustls 从 PEM 证书/私钥与可选客户端 CA 构建 `BuiltTls`；支持 mTLS 校验、握手超时与 handshake-first 标志。 |
 | `src/protocol.rs` | 控制行到 `Command` 的纯函数解析；`parse_size` 与上游同样只接受 1..9 位十进制数字。 |
 | `src/subject.rs` | 订阅主题、字面发布主题校验（含 `*`、`>` 的整 token 规则）。 |
 | `src/sublist.rs` | 主题 token trie：`next`、`pwc`（`*`）、`fwc`（`>`）、`psubs`、按队列名分组的 `qsubs`。 |
-| `src/server.rs` | 监听、连接任务、认证门禁与超时、权限快照/发布订阅检查/投递期 deny、keepalive 任务、连接/订阅上限、共享状态、发布路由、投递、自动退订、输出帧编码。 |
+| `src/server.rs` | 监听、连接任务与 TLS 传输升级、认证门禁与超时、权限快照/发布订阅检查/投递期 deny、keepalive 任务、连接/订阅上限、共享状态、发布路由、投递、自动退订、输出帧编码。 |
 
 ## 运行时结构
 
 ```text
 Tokio listener task (accept_loop)
   └─ one client_task per TCP connection
-       ├─ BufReader<OwnedReadHalf>: read_control_line / read_payload
+       ├─ transport: plain TcpStream or tokio_rustls::TlsStream（可选 handshake-first）
+       ├─ BoxedRead / BoxedWrite: split + BufReader，读写任务不依赖具体传输类型
        ├─ Arc<ClientShared>: options atomics, credentials, permissions snapshot, ping_out, last_in, outbound tx
        ├─ auth_deadline option: only until the first successful CONNECT
        ├─ session_close watch: stale-connection signal from keepalive
@@ -40,6 +42,11 @@ Arc<ServerShared>
 - 锁内不执行 `.await`。网络读取、写 socket、关闭连接都在锁外。
 - 每个连接有一个无界 `tokio::sync::mpsc` 发送队列。所有需要发给该连接的帧都在同一个状态锁内入队，
   因此单个连接看到的状态变更顺序与锁顺序一致。
+- TLS 配置在 `RunningServer::start` 中加载一次，生成 `BuiltTls` 并保存在 `ServerShared`。
+  普通模式先通过裸 `TcpStream::write_all` 发送初始明文 INFO，再在同一连接上 `TlsAcceptor::accept`；
+  handshake-first 先 `accept`，成功后再把 INFO 放入出站队列。握手成功后把 TLS 流 `split` 成
+  `Box<dyn AsyncRead/AsyncWrite>`，后续读写循环、认证/keepalive/路由代码不感知传输类型。
+  握手失败或超时要移除已分配的临时 client 记录；认证计时器只在 TLS 握手完成后才创建。
 - 成功 CONNECT 后，`ServerConfig::authenticate` 返回该用户的 `PermissionsConfig` 快照，写入
   `ClientShared.permissions`。SUB 在拿 `State` 锁之前检查订阅权限；PUB/HPUB 在载荷读取后、
   ack/路由前检查发布权限，均不持有 `State` 锁。投递时在 `State::deliver` 内读取目标权限快照，
@@ -76,8 +83,10 @@ Arc<ServerShared>
 | `client.perms.pub.allow/deny` / `pubAllowedWithResp` | `SubjectPermission::allows_publish` + `subject_matches_filter` |
 | `client.canSubscribeInternal` / `MatchFilter` | `PermissionsConfig::allows_subscribe` + `filter_covers` |
 | `client.mperms/checkDenySub` | `PermissionsConfig::denies_delivery`，在 `State::deliver` 中检查 |
+| `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
+| `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.3.0 的事务边界
+## v0.4.0 的事务边界
 
 - **原子快照**：SUB/UNSUB 改 trie 和 SID 索引在同一把锁内完成；发布匹配和选中投递也在同一把锁内完成。
 - **非持久化**：没有磁盘、JetStream、配置重载或监控状态；进程退出后一切订阅状态消失。
@@ -96,3 +105,7 @@ Arc<ServerShared>
   会重新认证并替换权限快照，旧订阅已按上游顺序清除。
 - **配置语法**：`conf.rs` 支持嵌套 map/array、单双引号、注释、整数/浮点数/布尔；
   不支持变量、include、env 插值、继承、reload。
+- **TLS**：支持客户端端口 TLS（默认顺序与 handshake-first）、mTLS CA 校验、握手超时与失败关闭；
+  不支持 `allow_non_tls`/`tls_available`、`verify: optional`、`verify_and_map`、自定义 cipher/curve、
+  pinned certs、OCSP/CRL、route/leaf/gateway/websocket TLS、证书热重载。TLS 协议栈使用 rustls，
+  不保证与 Go crypto/tls 协商完全相同的 cipher suite 或握手字节。
