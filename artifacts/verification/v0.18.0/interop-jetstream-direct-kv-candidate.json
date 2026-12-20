@@ -1,0 +1,38 @@
+{
+  "binary": "/tmp/nats-rs-clean.gLlW0pe3/target/release/nats-rs",
+  "passed": true,
+  "summary": {
+    "direct_kv": {
+      "allow_direct": true,
+      "bucket": "DCFG",
+      "delete_operation": {
+        "op": "DEL",
+        "revision": 3
+      },
+      "history_after_purge": [
+        {
+          "operation": "PURGE",
+          "revision": 4,
+          "value": ""
+        }
+      ],
+      "kv_client_direct": true,
+      "purge_operation": {
+        "op": "PURGE",
+        "revision": 4
+      },
+      "put_revisions": [
+        1,
+        2
+      ]
+    },
+    "direct_user_headers": {
+      "Nats-Sequence": "1",
+      "Nats-Stream": "ORDERS",
+      "Nats-Subject": "orders.a",
+      "X-More": "123",
+      "X-Test": "abc"
+    },
+    "nats_py_version": "2.17.0"
+  }
+}

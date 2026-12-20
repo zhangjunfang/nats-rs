@@ -1,0 +1,5 @@
+[PASS] S10-multiuser-permissions: 91 normalized events
+[PASS] S10-default-permissions: 24 normalized events
+[PASS] S10-authorization-simple-block: 14 normalized events
+report: /mnt/f/DSH-code/nats-rs/artifacts/verification/v0.18.0/authorization-report.json
+authorization differential result: PASS

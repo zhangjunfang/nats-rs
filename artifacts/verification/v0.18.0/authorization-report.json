@@ -1,0 +1,2226 @@
+{
+  "candidate": "/tmp/nats-rs-clean.gLlW0pe3/target/release/nats-rs",
+  "candidate_transcripts": {
+    "S10-authorization-simple-block": [
+      [
+        "authz-block-good",
+        "recv",
+        [
+          "info",
+          {
+            "auth_required": true,
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "authz-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "authz-block-good",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "authz-block-good",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-block-good",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "authz-block-good",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-block-wrong",
+        "recv",
+        [
+          "info",
+          {
+            "auth_required": true,
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "authz-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "authz-block-wrong",
+        "recv",
+        [
+          "err",
+          "Authorization Violation"
+        ]
+      ],
+      [
+        "authz-block-wrong",
+        "eof"
+      ],
+      [
+        "authz-block-ping-first",
+        "recv",
+        [
+          "info",
+          {
+            "auth_required": true,
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "authz-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "authz-block-ping-first",
+        "recv",
+        [
+          "err",
+          "Authorization Violation"
+        ]
+      ],
+      [
+        "authz-block-ping-first",
+        "eof"
+      ],
+      [
+        "authz-block-timeout",
+        "recv",
+        [
+          "info",
+          {
+            "auth_required": true,
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "authz-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "authz-block-timeout",
+        "recv",
+        [
+          "err",
+          "Authentication Timeout"
+        ]
+      ],
+      [
+        "authz-block-timeout",
+        "eof"
+      ]
+    ],
+    "S10-default-permissions": [
+      [
+        "authz-default-a",
+        "recv",
+        [
+          "info",
+          {
+            "auth_required": true,
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "authz-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "authz-default-a",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "authz-default-a",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-default-a",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "authz-default-a",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-default-a",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "authz-default-a",
+        "recv",
+        [
+          "msg",
+          "def.ok",
+          "s1",
+          null,
+          "78"
+        ]
+      ],
+      [
+        "authz-default-a",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-default-a",
+        "recv",
+        [
+          "err",
+          "Permissions Violation for Subscription to \"own.x\""
+        ]
+      ],
+      [
+        "authz-default-a",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-default-a",
+        "recv",
+        [
+          "err",
+          "Permissions Violation for Publish to \"own.x\""
+        ]
+      ],
+      [
+        "authz-default-a",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-default-b",
+        "recv",
+        [
+          "info",
+          {
+            "auth_required": true,
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "authz-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "authz-default-b",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "authz-default-b",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-default-b",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "authz-default-b",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-default-b",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "authz-default-b",
+        "recv",
+        [
+          "msg",
+          "own.x",
+          "b1",
+          null,
+          "79"
+        ]
+      ],
+      [
+        "authz-default-b",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-default-b",
+        "recv",
+        [
+          "err",
+          "Permissions Violation for Publish to \"def.x\""
+        ]
+      ],
+      [
+        "authz-default-b",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-default-b",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "authz-default-b",
+        "recv",
+        [
+          "pong"
+        ]
+      ]
+    ],
+    "S10-multiuser-permissions": [
+      [
+        "authz-alice-sub",
+        "recv",
+        [
+          "info",
+          {
+            "auth_required": true,
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "authz-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "authz-alice-sub",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "authz-alice-sub",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-alice-sub",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "authz-alice-sub",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "authz-alice-sub",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "authz-alice-sub",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "authz-alice-sub",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-alice-sub",
+        "recv",
+        [
+          "err",
+          "Permissions Violation for Subscription to \"sub.>\""
+        ]
+      ],
+      [
+        "authz-alice-sub",
+        "recv",
+        [
+          "err",
+          "Permissions Violation for Subscription to \"sub.secret\""
+        ]
+      ],
+      [
+        "authz-alice-sub",
+        "recv",
+        [
+          "err",
+          "Permissions Violation for Subscription to \"other\""
+        ]
+      ],
+      [
+        "authz-alice-sub",
+        "recv",
+        [
+          "err",
+          "Permissions Violation for Subscription to \"other\" using queue \"workers\""
+        ]
+      ],
+      [
+        "authz-alice-sub",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "authz-alice-sub",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "authz-alice-sub",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-alice-delivery",
+        "recv",
+        [
+          "info",
+          {
+            "auth_required": true,
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "authz-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "authz-alice-delivery",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-alice-delivery",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-bob",
+        "recv",
+        [
+          "info",
+          {
+            "auth_required": true,
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "authz-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "authz-bob",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "authz-bob",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-bob",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "authz-bob",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-alice-delivery",
+        "recv",
+        [
+          "msg",
+          "sub.ok",
+          "d1",
+          null,
+          "6869"
+        ]
+      ],
+      [
+        "authz-alice-delivery",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-bob",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "authz-bob",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-alice-delivery",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-bob",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "authz-bob",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-alice-delivery",
+        "recv",
+        [
+          "msg",
+          "pub.ok",
+          "d2",
+          null,
+          "7062"
+        ]
+      ],
+      [
+        "authz-alice-delivery",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-alice-publisher",
+        "recv",
+        [
+          "info",
+          {
+            "auth_required": true,
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "authz-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "authz-alice-publisher",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "authz-alice-publisher",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-alice-publisher",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "authz-alice-publisher",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-alice-delivery",
+        "recv",
+        [
+          "msg",
+          "pub.ok",
+          "d2",
+          null,
+          "6f6b"
+        ]
+      ],
+      [
+        "authz-alice-delivery",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-alice-publisher",
+        "recv",
+        [
+          "err",
+          "Permissions Violation for Publish to \"pub.secret\""
+        ]
+      ],
+      [
+        "authz-alice-publisher",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-alice-delivery",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-alice-publisher",
+        "recv",
+        [
+          "err",
+          "Permissions Violation for Publish to \"other\""
+        ]
+      ],
+      [
+        "authz-alice-publisher",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-alice-publisher",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "authz-alice-publisher",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-alice-publisher",
+        "recv",
+        [
+          "err",
+          "Permissions Violation for Publish to \"pub.secret\""
+        ]
+      ],
+      [
+        "authz-alice-publisher",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-alice-publisher",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "authz-alice-publisher",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-alice-delivery",
+        "recv",
+        [
+          "hmsg",
+          "pub.ok",
+          "d2",
+          null,
+          "4e4154532f312e300d0a0d0a",
+          "616263"
+        ]
+      ],
+      [
+        "authz-alice-delivery",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-carol",
+        "recv",
+        [
+          "info",
+          {
+            "auth_required": true,
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "authz-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "authz-carol",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "authz-carol",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-carol",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "authz-carol",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-carol",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "authz-carol",
+        "recv",
+        [
+          "msg",
+          "only.pub",
+          "c1",
+          null,
+          "7a"
+        ]
+      ],
+      [
+        "authz-carol",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-carol",
+        "recv",
+        [
+          "err",
+          "Permissions Violation for Publish to \"other\""
+        ]
+      ],
+      [
+        "authz-carol",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-carol",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "authz-carol",
+        "recv",
+        [
+          "msg",
+          "only.pub",
+          "c1",
+          null,
+          "79"
+        ]
+      ],
+      [
+        "authz-carol",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-switch",
+        "recv",
+        [
+          "info",
+          {
+            "auth_required": true,
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "authz-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "authz-switch",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "authz-switch",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-switch",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "authz-switch",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-switch",
+        "recv",
+        [
+          "err",
+          "Permissions Violation for Subscription to \"other\""
+        ]
+      ],
+      [
+        "authz-switch",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-switch",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "authz-switch",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-switch",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "authz-switch",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "authz-switch",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-switch",
+        "recv",
+        [
+          "err",
+          "Authorization Violation"
+        ]
+      ],
+      [
+        "authz-switch",
+        "eof"
+      ],
+      [
+        "authz-wrong-password",
+        "recv",
+        [
+          "info",
+          {
+            "auth_required": true,
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "authz-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "authz-wrong-password",
+        "recv",
+        [
+          "err",
+          "Authorization Violation"
+        ]
+      ],
+      [
+        "authz-wrong-password",
+        "eof"
+      ],
+      [
+        "authz-unknown-user",
+        "recv",
+        [
+          "info",
+          {
+            "auth_required": true,
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "authz-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "authz-unknown-user",
+        "recv",
+        [
+          "err",
+          "Authorization Violation"
+        ]
+      ],
+      [
+        "authz-unknown-user",
+        "eof"
+      ],
+      [
+        "authz-token-only",
+        "recv",
+        [
+          "info",
+          {
+            "auth_required": true,
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "authz-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "authz-token-only",
+        "recv",
+        [
+          "err",
+          "Authorization Violation"
+        ]
+      ],
+      [
+        "authz-token-only",
+        "eof"
+      ],
+      [
+        "authz-auth-timeout",
+        "recv",
+        [
+          "info",
+          {
+            "auth_required": true,
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "authz-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "authz-auth-timeout",
+        "recv",
+        [
+          "err",
+          "Authentication Timeout"
+        ]
+      ],
+      [
+        "authz-auth-timeout",
+        "eof"
+      ]
+    ]
+  },
+  "passed": true,
+  "reference": "/tmp/nats-rs-clean.gLlW0pe3/reference/nats-server-v2.15.4-linux-amd64/nats-server",
+  "reference_transcripts": {
+    "S10-authorization-simple-block": [
+      [
+        "authz-block-good",
+        "recv",
+        [
+          "info",
+          {
+            "auth_required": true,
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "authz-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "authz-block-good",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "authz-block-good",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-block-good",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "authz-block-good",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-block-wrong",
+        "recv",
+        [
+          "info",
+          {
+            "auth_required": true,
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "authz-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "authz-block-wrong",
+        "recv",
+        [
+          "err",
+          "Authorization Violation"
+        ]
+      ],
+      [
+        "authz-block-wrong",
+        "eof"
+      ],
+      [
+        "authz-block-ping-first",
+        "recv",
+        [
+          "info",
+          {
+            "auth_required": true,
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "authz-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "authz-block-ping-first",
+        "recv",
+        [
+          "err",
+          "Authorization Violation"
+        ]
+      ],
+      [
+        "authz-block-ping-first",
+        "eof"
+      ],
+      [
+        "authz-block-timeout",
+        "recv",
+        [
+          "info",
+          {
+            "auth_required": true,
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "authz-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "authz-block-timeout",
+        "recv",
+        [
+          "err",
+          "Authentication Timeout"
+        ]
+      ],
+      [
+        "authz-block-timeout",
+        "eof"
+      ]
+    ],
+    "S10-default-permissions": [
+      [
+        "authz-default-a",
+        "recv",
+        [
+          "info",
+          {
+            "auth_required": true,
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "authz-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "authz-default-a",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "authz-default-a",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-default-a",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "authz-default-a",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-default-a",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "authz-default-a",
+        "recv",
+        [
+          "msg",
+          "def.ok",
+          "s1",
+          null,
+          "78"
+        ]
+      ],
+      [
+        "authz-default-a",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-default-a",
+        "recv",
+        [
+          "err",
+          "Permissions Violation for Subscription to \"own.x\""
+        ]
+      ],
+      [
+        "authz-default-a",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-default-a",
+        "recv",
+        [
+          "err",
+          "Permissions Violation for Publish to \"own.x\""
+        ]
+      ],
+      [
+        "authz-default-a",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-default-b",
+        "recv",
+        [
+          "info",
+          {
+            "auth_required": true,
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "authz-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "authz-default-b",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "authz-default-b",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-default-b",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "authz-default-b",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-default-b",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "authz-default-b",
+        "recv",
+        [
+          "msg",
+          "own.x",
+          "b1",
+          null,
+          "79"
+        ]
+      ],
+      [
+        "authz-default-b",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-default-b",
+        "recv",
+        [
+          "err",
+          "Permissions Violation for Publish to \"def.x\""
+        ]
+      ],
+      [
+        "authz-default-b",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-default-b",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "authz-default-b",
+        "recv",
+        [
+          "pong"
+        ]
+      ]
+    ],
+    "S10-multiuser-permissions": [
+      [
+        "authz-alice-sub",
+        "recv",
+        [
+          "info",
+          {
+            "auth_required": true,
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "authz-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "authz-alice-sub",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "authz-alice-sub",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-alice-sub",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "authz-alice-sub",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "authz-alice-sub",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "authz-alice-sub",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "authz-alice-sub",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-alice-sub",
+        "recv",
+        [
+          "err",
+          "Permissions Violation for Subscription to \"sub.>\""
+        ]
+      ],
+      [
+        "authz-alice-sub",
+        "recv",
+        [
+          "err",
+          "Permissions Violation for Subscription to \"sub.secret\""
+        ]
+      ],
+      [
+        "authz-alice-sub",
+        "recv",
+        [
+          "err",
+          "Permissions Violation for Subscription to \"other\""
+        ]
+      ],
+      [
+        "authz-alice-sub",
+        "recv",
+        [
+          "err",
+          "Permissions Violation for Subscription to \"other\" using queue \"workers\""
+        ]
+      ],
+      [
+        "authz-alice-sub",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "authz-alice-sub",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "authz-alice-sub",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-alice-delivery",
+        "recv",
+        [
+          "info",
+          {
+            "auth_required": true,
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "authz-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "authz-alice-delivery",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-alice-delivery",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-bob",
+        "recv",
+        [
+          "info",
+          {
+            "auth_required": true,
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "authz-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "authz-bob",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "authz-bob",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-bob",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "authz-bob",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-alice-delivery",
+        "recv",
+        [
+          "msg",
+          "sub.ok",
+          "d1",
+          null,
+          "6869"
+        ]
+      ],
+      [
+        "authz-alice-delivery",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-bob",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "authz-bob",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-alice-delivery",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-bob",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "authz-bob",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-alice-delivery",
+        "recv",
+        [
+          "msg",
+          "pub.ok",
+          "d2",
+          null,
+          "7062"
+        ]
+      ],
+      [
+        "authz-alice-delivery",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-alice-publisher",
+        "recv",
+        [
+          "info",
+          {
+            "auth_required": true,
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "authz-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "authz-alice-publisher",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "authz-alice-publisher",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-alice-publisher",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "authz-alice-publisher",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-alice-delivery",
+        "recv",
+        [
+          "msg",
+          "pub.ok",
+          "d2",
+          null,
+          "6f6b"
+        ]
+      ],
+      [
+        "authz-alice-delivery",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-alice-publisher",
+        "recv",
+        [
+          "err",
+          "Permissions Violation for Publish to \"pub.secret\""
+        ]
+      ],
+      [
+        "authz-alice-publisher",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-alice-delivery",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-alice-publisher",
+        "recv",
+        [
+          "err",
+          "Permissions Violation for Publish to \"other\""
+        ]
+      ],
+      [
+        "authz-alice-publisher",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-alice-publisher",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "authz-alice-publisher",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-alice-publisher",
+        "recv",
+        [
+          "err",
+          "Permissions Violation for Publish to \"pub.secret\""
+        ]
+      ],
+      [
+        "authz-alice-publisher",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-alice-publisher",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "authz-alice-publisher",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-alice-delivery",
+        "recv",
+        [
+          "hmsg",
+          "pub.ok",
+          "d2",
+          null,
+          "4e4154532f312e300d0a0d0a",
+          "616263"
+        ]
+      ],
+      [
+        "authz-alice-delivery",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-carol",
+        "recv",
+        [
+          "info",
+          {
+            "auth_required": true,
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "authz-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "authz-carol",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "authz-carol",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-carol",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "authz-carol",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-carol",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "authz-carol",
+        "recv",
+        [
+          "msg",
+          "only.pub",
+          "c1",
+          null,
+          "7a"
+        ]
+      ],
+      [
+        "authz-carol",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-carol",
+        "recv",
+        [
+          "err",
+          "Permissions Violation for Publish to \"other\""
+        ]
+      ],
+      [
+        "authz-carol",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-carol",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "authz-carol",
+        "recv",
+        [
+          "msg",
+          "only.pub",
+          "c1",
+          null,
+          "79"
+        ]
+      ],
+      [
+        "authz-carol",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-switch",
+        "recv",
+        [
+          "info",
+          {
+            "auth_required": true,
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "authz-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "authz-switch",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "authz-switch",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-switch",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "authz-switch",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-switch",
+        "recv",
+        [
+          "err",
+          "Permissions Violation for Subscription to \"other\""
+        ]
+      ],
+      [
+        "authz-switch",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-switch",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "authz-switch",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-switch",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "authz-switch",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "authz-switch",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "authz-switch",
+        "recv",
+        [
+          "err",
+          "Authorization Violation"
+        ]
+      ],
+      [
+        "authz-switch",
+        "eof"
+      ],
+      [
+        "authz-wrong-password",
+        "recv",
+        [
+          "info",
+          {
+            "auth_required": true,
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "authz-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "authz-wrong-password",
+        "recv",
+        [
+          "err",
+          "Authorization Violation"
+        ]
+      ],
+      [
+        "authz-wrong-password",
+        "eof"
+      ],
+      [
+        "authz-unknown-user",
+        "recv",
+        [
+          "info",
+          {
+            "auth_required": true,
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "authz-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "authz-unknown-user",
+        "recv",
+        [
+          "err",
+          "Authorization Violation"
+        ]
+      ],
+      [
+        "authz-unknown-user",
+        "eof"
+      ],
+      [
+        "authz-token-only",
+        "recv",
+        [
+          "info",
+          {
+            "auth_required": true,
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "authz-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "authz-token-only",
+        "recv",
+        [
+          "err",
+          "Authorization Violation"
+        ]
+      ],
+      [
+        "authz-token-only",
+        "eof"
+      ],
+      [
+        "authz-auth-timeout",
+        "recv",
+        [
+          "info",
+          {
+            "auth_required": true,
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "authz-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "authz-auth-timeout",
+        "recv",
+        [
+          "err",
+          "Authentication Timeout"
+        ]
+      ],
+      [
+        "authz-auth-timeout",
+        "eof"
+      ]
+    ]
+  },
+  "scenarios": [
+    {
+      "candidate_events": 91,
+      "equal": true,
+      "reference_events": 91,
+      "scenario": "S10-multiuser-permissions"
+    },
+    {
+      "candidate_events": 24,
+      "equal": true,
+      "reference_events": 24,
+      "scenario": "S10-default-permissions"
+    },
+    {
+      "candidate_events": 14,
+      "equal": true,
+      "reference_events": 14,
+      "scenario": "S10-authorization-simple-block"
+    }
+  ],
+  "target_nats_server": "v2.15.4"
+}
