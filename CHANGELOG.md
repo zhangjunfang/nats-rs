@@ -13,6 +13,10 @@
   - 客户端发生 PUB 后 `$G/$SYS` 详情仍 501（动态 matches/cache 未实现）；`$SYS` 仍要求无客户端连接；
   - 新增 Rust monitoring 测试（8 个，总 Rust 88）；S34 文档更新。
 
+### 测试补充（v0.30.0）
+
+- accountz detail 差分扩为 6 个归一化事件（新增 subscribed-before-publish `$G` 两条）；HTTP interop 扩为 5 检查；Rust 仍 88、脚本仍 59 步。
+
 ## [0.29.0] - 2026-12-21
 
 ### 新增

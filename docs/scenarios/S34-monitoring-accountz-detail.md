@@ -144,3 +144,9 @@ sequenceDiagram
 **HTTP 互操作**：`monitoring_accountz_detail.py` 在参考/候选均通过 2 个检查：200 application/json、
 动态字段类型、account_detail 固定值与四条 imports 目的地集合、sublist_stats。
 *** End Patch
+
+
+## v0.30.0 测试扩展（subscribed-before-publish）
+
+- accountz detail 差分由 4→6 个归一化事件：新增一个原始 TCP 客户端已连接且 `SUB foo`、尚未 PUB 时 `/accountz?acc=$G` 与 `include_unused=true` 两条（client_connections1、subscriptions5、sublist_stats 5/0/5/0/0/0/0/0）；参考/候选一致。
+- HTTP interop 由 4→5 检查：同一 no-publish subscribed 客户端 `$G` 详情断言通过；Rust 测试仍 88、脚本仍 59 步。

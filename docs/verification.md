@@ -102,3 +102,9 @@ bash scripts/clean-test.sh
 
 - Rust monitoring 测试 7→8（总 88）：一个已连接且 `SUB foo`、尚未 PUB 的客户端时 `$G` 详情 200，client_connections=1、subscriptions=5、sublist_stats 5/0/5/0/0/0/0/0；一个既有 PUB 客户端时 `$G/$SYS` 详情仍 501。参考同场景（无 nats-py 的原始 CONNECT+SUB+PING 探测）为 client_connections1/subscriptions5/stats 5/0/5/0/0/0/0/0。
 - 差分/HTTP interop 仍为无客户端状态 4 事件/4 检查；clean-test 59 步。活动客户端动态 matches/cache、`$SYS` 有客户端动态详情、JS on 详情仍 501 未实现。
+
+
+## v0.30.0 测试扩展（subscribed-before-publish）
+
+- accountz detail 差分由 4→6 个归一化事件：新增一个原始 TCP 客户端已连接且 `SUB foo`、尚未 PUB 时 `/accountz?acc=$G` 与 `include_unused=true` 两条（client_connections1、subscriptions5、sublist_stats 5/0/5/0/0/0/0/0）；参考/候选一致。
+- HTTP interop 由 4→5 检查：同一 no-publish subscribed 客户端 `$G` 详情断言通过；Rust 测试仍 88、脚本仍 59 步。

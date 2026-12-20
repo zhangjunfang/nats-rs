@@ -571,3 +571,9 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 慢消费者、账户级连接/订阅限制、`max_pending`、通知主题、系统账户、信号控制等。
 它们在 v0.28.0 尚未实现或只未覆盖；
 详见[验证与覆盖边界](verification.md#未实现范围)。
+
+
+## v0.30.0 测试扩展（subscribed-before-publish）
+
+- accountz detail 差分由 4→6 个归一化事件：新增一个原始 TCP 客户端已连接且 `SUB foo`、尚未 PUB 时 `/accountz?acc=$G` 与 `include_unused=true` 两条（client_connections1、subscriptions5、sublist_stats 5/0/5/0/0/0/0/0）；参考/候选一致。
+- HTTP interop 由 4→5 检查：同一 no-publish subscribed 客户端 `$G` 详情断言通过；Rust 测试仍 88、脚本仍 59 步。

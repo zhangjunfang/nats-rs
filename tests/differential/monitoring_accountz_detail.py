@@ -87,6 +87,32 @@ def run_suite(binary: Path, work_dir: Path, label: str) -> list[Any]:
                 )
             finally:
                 client.close()
+        subscribed = socket.create_connection(("127.0.0.1", port), timeout=3)
+        try:
+            banner = b""
+            while b"\r\n" not in banner:
+                banner += subscribed.recv(4096)
+            subscribed.sendall(
+                b'CONNECT {"verbose":false,"pedantic":false,"headers":true}\r\nSUB foo 1\r\nPING\r\n'
+            )
+            ready = b""
+            while b"PONG" not in ready:
+                ready += subscribed.recv(4096)
+            time.sleep(0.2)
+            for path in ["/accountz?acc=$G", "/accountz?acc=$G&include_unused=true"]:
+                client = http.client.HTTPConnection("127.0.0.1", monitor_port, timeout=3)
+                try:
+                    client.request("GET", path)
+                    response = client.getresponse()
+                    raw = response.read().decode("utf-8", "replace")
+                    content_type = response.getheader("Content-Type", "")
+                    events.append(
+                        [path + "#subscribed", [response.status, content_type, normalize(json.loads(raw))]]
+                    )
+                finally:
+                    client.close()
+        finally:
+            subscribed.close()
     finally:
         if process.poll() is None:
             process.terminate()

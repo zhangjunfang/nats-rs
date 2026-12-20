@@ -126,6 +126,45 @@ def exercise(binary: Path) -> dict[str, object]:
                     checks.append({"path": path, "status": 200, "detail": normalized})
                 finally:
                     client.close()
+            subscribed = socket.create_connection(("127.0.0.1", port), timeout=3)
+            try:
+                banner = b""
+                while b"\r\n" not in banner:
+                    banner += subscribed.recv(4096)
+                subscribed.sendall(
+                    b'CONNECT {"verbose":false,"pedantic":false,"headers":true}\r\nSUB foo 1\r\nPING\r\n'
+                )
+                ready = b""
+                while b"PONG" not in ready:
+                    ready += subscribed.recv(4096)
+                time.sleep(0.2)
+                client = http.client.HTTPConnection("127.0.0.1", monitor_port, timeout=3)
+                try:
+                    client.request("GET", "/accountz?acc=$G")
+                    response = client.getresponse()
+                    raw = response.read().decode("utf-8", "replace")
+                    assert response.status == 200, (response.status, raw)
+                    payload = json.loads(raw)
+                    detail = payload["account_detail"]
+                    assert detail["client_connections"] == 1, detail
+                    assert detail["subscriptions"] == 5, detail
+                    assert detail["sublist_stats"] == {
+                        "num_subscriptions": 5, "num_cache": 0, "num_inserts": 5,
+                        "num_removes": 0, "num_matches": 0, "cache_hit_rate": 0,
+                        "max_fanout": 0, "avg_fanout": 0,
+                    }, detail
+                    checks.append(
+                        {
+                            "path": "/accountz?acc=$G#subscribed-before-publish",
+                            "status": 200,
+                            "client_connections": 1,
+                            "subscriptions": 5,
+                        }
+                    )
+                finally:
+                    client.close()
+            finally:
+                subscribed.close()
             return {"checks": checks}
         finally:
             if process.poll() is None:
