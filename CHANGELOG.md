@@ -2,6 +2,43 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.11.0] - 2026-12-21
+
+### 新增
+
+- S18 JetStream 条件 PURGE 与 next_by_subj：
+  - `STREAM.PURGE.<name>` 支持 `seq`（**排他上界**，仅清理 `seq < limit`）、
+    `filter`（subject 通配）、`keep`（eligible 中保留最后 N 条）、及 filter+keep 组合；
+  - 响应 `{success:true,purged:N}`；清理后重算 `first_seq/first_ts/last_ts`、
+    `messages`、`num_subjects`；`num_deleted` 由 `[first_seq,last_seq]` 范围缺失数推导；
+    全清时 `first_seq=last_seq+1`、保留 last_ts；
+  - `MSG.GET` 的 `next_by_subj`：从 seq（缺省0）起找第一条 seq>=start 且 subject 匹配
+    filter 的消息，支持 `*`/`>`；无结果返回 404/10037 `"no message found"`；
+  - `last_by_subj`/精确 seq 查询保持；nats-py `purge_stream(seq/subject/keep)`、
+    `get_msg(next=True)` 互操作。
+- 新增 S18 五图文档；`tests/jetstream.rs` 扩展至 9 个测试；
+  新增 `tests/differential/jetstream_cleanup.py`（14 个归一化事件）与
+  `tests/interop/nats_py_jetstream_cleanup.py`。
+
+### 验证
+
+- Rust 测试：29 单元 + 15 core + 8 governance + 5 authorization + 3 TLS + 2 monitoring + 9 JetStream
+  = **71 通过，0 失败**。
+- 既有差分保持：core 164+13；governance 92；authorization 129；TLS 30；monitoring 11；
+  JetStream Stream 14；Consumer 9；Redelivery 11；Push 7；Admin 9。
+- 新增 cleanup 差分：**14 个归一化事件一致**（seq/filter/keep/filter+keep + INFO，next_by_subj 6 个）。
+- nats-py 十套互操作（新增 purge options/next_by_subj）在参考与候选均通过。
+- 干净环境证据：`artifacts/verification/v0.11.0/`。
+
+### 尚未实现 / 仅子集
+
+- PURGE 不执行保留策略、不提供 no_erase/secure delete；不保证坏类型/所有异常组合输入；
+  不迁移/通知 consumer 的 pending/state；无 DIRECT.GET、无 `next_by_subj` 之外的其他 next 形式。
+- 仍缺流限额执行、subjects overlap 检查、去重窗口、TTL/rollup、file 持久化、Raft、集群、
+  KV/Object Store、消费者 LIST/NAMES、flow control/ordered/queue push 等；
+- routes/gateway/leafnode、MQTT、WebSocket、nkey/JWT/operator、多账户、
+  queue-qualified/allow_responses、完整配置/热重载、`/subsz` 等仍待后续。
+
 ## [0.10.0] - 2026-12-21
 
 ### 新增
@@ -392,3 +429,4 @@
 [0.8.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.8.0
 [0.9.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.9.0
 [0.10.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.10.0
+[0.11.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.11.0

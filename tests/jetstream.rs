@@ -765,3 +765,144 @@ async fn stream_update_list_names_and_message_delete() {
     assert_eq!(remaining["message"]["data"], "YWdhaW4=");
     server.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn purge_seq_filter_keep_and_next_by_subj_lookup() {
+    let server = TestServer::with_config(local_js_config(true)).await;
+    let (mut client, _info) = Client::connect_and_read_info(server.addr()).await;
+    client
+        .send_text(
+            "CONNECT {\"verbose\":false,\"pedantic\":false,\"headers\":true,\"protocol\":0}\r\n\
+             SUB _INBOX.js 1\r\nPING\r\n",
+        )
+        .await;
+    assert_eq!(client.read_frame().await, Frame::Pong);
+
+    async fn populate(client: &mut Client, stream: &str, prefix: &str) {
+        let create = json!({
+            "name": stream,
+            "subjects": [format!("{prefix}.*")],
+            "storage": "memory",
+        })
+        .to_string();
+        let _ = js_request(
+            client,
+            &format!("$JS.API.STREAM.CREATE.{stream}"),
+            create.as_bytes(),
+        )
+        .await;
+        for (index, suffix) in ["a", "b", "a", "b", "a"].into_iter().enumerate() {
+            let ack = js_request(
+                client,
+                &format!("{prefix}.{suffix}"),
+                (index + 1).to_string().as_bytes(),
+            )
+            .await;
+            assert_eq!(ack["seq"], index + 1);
+        }
+    }
+
+    populate(&mut client, "ORDERS", "orders").await;
+    let purged = js_request(&mut client, "$JS.API.STREAM.PURGE.ORDERS", b"{\"seq\":2}").await;
+    assert_eq!(purged["purged"], 1);
+    let info = js_request(&mut client, "$JS.API.STREAM.INFO.ORDERS", b"{}").await;
+    assert_eq!(info["state"]["messages"], 4);
+    assert_eq!(info["state"]["first_seq"], 2);
+    assert_eq!(info["state"]["last_seq"], 5);
+    let purged = js_request(
+        &mut client,
+        "$JS.API.STREAM.PURGE.ORDERS",
+        b"{\"filter\":\"orders.b\"}",
+    )
+    .await;
+    assert_eq!(purged["purged"], 2);
+    let info = js_request(&mut client, "$JS.API.STREAM.INFO.ORDERS", b"{}").await;
+    assert_eq!(info["state"]["messages"], 2);
+    assert_eq!(info["state"]["first_seq"], 3);
+    assert_eq!(info["state"]["last_seq"], 5);
+    assert_eq!(info["state"]["num_deleted"], 1);
+    assert_eq!(info["state"]["num_subjects"], 1);
+    let purged = js_request(&mut client, "$JS.API.STREAM.PURGE.ORDERS", b"{\"keep\":1}").await;
+    assert_eq!(purged["purged"], 1);
+    let info = js_request(&mut client, "$JS.API.STREAM.INFO.ORDERS", b"{}").await;
+    assert_eq!(info["state"]["messages"], 1);
+    assert_eq!(info["state"]["first_seq"], 5);
+    assert_eq!(info["state"]["last_seq"], 5);
+
+    populate(&mut client, "ORDERS2", "orders2").await;
+    let purged = js_request(
+        &mut client,
+        "$JS.API.STREAM.PURGE.ORDERS2",
+        b"{\"filter\":\"orders2.a\",\"keep\":1}",
+    )
+    .await;
+    assert_eq!(purged["purged"], 2);
+    let info = js_request(&mut client, "$JS.API.STREAM.INFO.ORDERS2", b"{}").await;
+    assert_eq!(info["state"]["messages"], 3);
+    assert_eq!(info["state"]["first_seq"], 2);
+    assert_eq!(info["state"]["last_seq"], 5);
+    assert_eq!(info["state"]["num_deleted"], 1);
+    assert_eq!(info["state"]["num_subjects"], 2);
+
+    let create = json!({
+        "name": "LOOKUP",
+        "subjects": ["lookup.*"],
+        "storage": "memory",
+    })
+    .to_string();
+    let _ = js_request(
+        &mut client,
+        "$JS.API.STREAM.CREATE.LOOKUP",
+        create.as_bytes(),
+    )
+    .await;
+    for (subject, payload) in [
+        ("lookup.a", b"one".as_slice()),
+        ("lookup.b", b"two".as_slice()),
+        ("lookup.a", b"three".as_slice()),
+        ("lookup.b", b"four".as_slice()),
+    ] {
+        let _ = js_request(&mut client, subject, payload).await;
+    }
+    let found = js_request(
+        &mut client,
+        "$JS.API.STREAM.MSG.GET.LOOKUP",
+        b"{\"seq\":1,\"next_by_subj\":\"lookup.b\"}",
+    )
+    .await;
+    assert_eq!(found["message"]["seq"], 2);
+    assert_eq!(found["message"]["subject"], "lookup.b");
+    assert_eq!(found["message"]["data"], "dHdv");
+    let found = js_request(
+        &mut client,
+        "$JS.API.STREAM.MSG.GET.LOOKUP",
+        b"{\"seq\":3,\"next_by_subj\":\"lookup.b\"}",
+    )
+    .await;
+    assert_eq!(found["message"]["seq"], 4);
+    assert_eq!(found["message"]["data"], "Zm91cg==");
+    let found = js_request(
+        &mut client,
+        "$JS.API.STREAM.MSG.GET.LOOKUP",
+        b"{\"next_by_subj\":\"lookup.a\"}",
+    )
+    .await;
+    assert_eq!(found["message"]["seq"], 1);
+    let found = js_request(
+        &mut client,
+        "$JS.API.STREAM.MSG.GET.LOOKUP",
+        b"{\"seq\":1,\"next_by_subj\":\"lookup.*\"}",
+    )
+    .await;
+    assert_eq!(found["message"]["seq"], 1);
+    let missing = js_request(
+        &mut client,
+        "$JS.API.STREAM.MSG.GET.LOOKUP",
+        b"{\"seq\":5,\"next_by_subj\":\"lookup.b\"}",
+    )
+    .await;
+    assert_eq!(missing["error"]["code"], 404);
+    assert_eq!(missing["error"]["err_code"], 10037);
+    assert_eq!(missing["error"]["description"], "no message found");
+    server.shutdown().await;
+}

@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.10.0）
+# 架构与并发模型（v0.11.0）
 
 ## 模块
 
@@ -86,7 +86,7 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.10.0 的事务边界
+## v0.11.0 的事务边界
 
 - **原子快照**：SUB/UNSUB 改 trie 和 SID 索引在同一把锁内完成；发布匹配和选中投递也在同一把锁内完成。
 - **非持久化**：没有磁盘、JetStream、配置重载或监控状态；进程退出后一切订阅状态消失。
@@ -134,4 +134,8 @@ Arc<ServerShared>
 - **Stream 管理 API**：`STREAM.UPDATE` 合并 config 并保留 state；`STREAM.LIST/NAMES` 按名称排序、
   支持 offset、limit 256/1024，LIST 投影 metadata 仅 `_nats.req.level`；`MSG.DELETE` 移除消息并
   递增 `num_deleted`，保留 first_seq/last_seq；删除后 MSG.GET 返回 404/10037 "no message found"。
-  不执行流限额、不检查 subjects overlap，无 DIRECT.GET/带参数 PURGE/file/Raft。
+  不执行流限额、不检查 subjects overlap，无 DIRECT.GET/file/Raft。
+- **条件 PURGE / next_by_subj**：`STREAM.PURGE` 解析 `seq`（排他上界）、`filter`（subject 通配）、
+  `keep`（eligible 保留最后 N 条，可组合）；清理后重算 first_seq/first_ts/last_ts，
+  `num_deleted` 由 first..last 范围缺失数推导。`MSG.GET` 的 `next_by_subj` 从 seq（默认0）起找
+  第一条 subject 匹配 filter 的消息。仍无 DIRECT.GET、保留策略执行、file/Raft 等。

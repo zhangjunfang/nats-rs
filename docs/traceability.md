@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.10.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.11.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -25,6 +25,8 @@ in/out 计数交叉核对。
 用官方 nats-py 订阅 deliver_subject，比较存量/新消息与 ACK 后 consumer INFO 的 7 个归一化事件。
 [tests/differential/jetstream_admin.py](../tests/differential/jetstream_admin.py) 对 S17
 比较 Stream UPDATE/LIST/NAMES、MSG.DELETE 与删除后 INFO/GET 的 9 个归一化事件。
+[tests/differential/jetstream_cleanup.py](../tests/differential/jetstream_cleanup.py) 对 S18
+比较条件 PURGE（seq/filter/keep）与 MSG.GET next_by_subj 的 14 个归一化事件。
 
 ## 总表
 
@@ -47,6 +49,7 @@ in/out 计数交叉核对。
 | S15 JetStream Pull Redelivery | `server/consumer.go` 的 `processNak`、ack_wait pending redelivery、delivered/ack_floor、`processAck` | `src/server.rs:{JsPending,js_consumer_next,js_ack,ack_reply_subject}`；`num_redelivered` 统计 pending deliveries>1 | `tests/jetstream.rs` 6 个测试；`jetstream_redelivery.py` 11 个事件；`nats_py_jetstream_redelivery.py` | S15：info-init、fetch/NAK/ACK/wait/INFO 共 11 个归一化事件一致 | 已对齐（仅下一次 MSG.NEXT 检查；无后台 timer/max_deliver） |
 | S16 JetStream Push Consumer | `server/jetstream_api.go` 消费者创建；`server/consumer.go` push deliver_subject/processAck；`server/stream.go` 存储触发 | `src/server.rs:{js_push_deliver,js_push_new_messages,js_trigger_push_for_subject}`、SUB 与 publish_client_message 触发、`js_parse_consumer_config` push 默认省略 | `tests/jetstream.rs` 7 个测试；`jetstream_push.py` 7 个事件；`nats_py_jetstream_push.py`（js.subscribe/next_msg/ack/consumer_info/delete） | S16：fetch-existing×2、info-after-existing-acks、fetch-new、info-after-new-ack、delete、missing 共 7 个归一化事件一致 | 已对齐（durable push、单 filter、无 flow control/heartbeat/push_bound） |
 | S17 JetStream Stream 管理 | `server/jetstream_api.go` 的 STREAM.UPDATE/LIST/NAMES/MSG.DELETE；`server/stream.go` update/deleteMsg/list/names | `src/server.rs` UPDATE 合并 config、LIST/NAMES 排序分页、`js_stream_list_item` metadata 投影、MSG.DELETE、`JsStream.num_deleted`、GET 缺失描述 | `tests/jetstream.rs` 8 个测试；`jetstream_admin.py` 9 个事件；`nats_py_jetstream_admin.py`（update_stream/streams_info/delete_msg/get_msg） | S17：stream-update、list×2、names×2、msg-delete、info-after-delete、get-deleted-error、get-seq3 共 9 个事件一致 | 已对齐（声明子集；不执行流限额/不校验 overlap） |
+| S18 JetStream 条件 PURGE / next_by_subj | `server/jetstream_api.go` 的 `jsStreamPurgeRequest`（seq/filter/keep）；`server/stream.go` Purge/GetMsg next_by_subj | `src/server.rs` PURGE eligible/keep 逻辑、first_seq/first_ts/last_ts 重算、`js_state` num_deleted 推导、`js_get_message` next 分支 | `tests/jetstream.rs` 9 个测试；`jetstream_cleanup.py` 14 个事件；`nats_py_jetstream_cleanup.py`（purge_stream seq/subject/keep、get_msg next=True） | S18：purge seq/filter/keep/filter+keep 与 info×4、next_by_subj 6 个事件共 14 个一致 | 已对齐（声明条件选项；无 DIRECT.GET/secure delete） |
 
 ## 逐场景证据索引
 
@@ -231,16 +234,28 @@ in/out 计数交叉核对。
 - 明确差异：UPDATE 不执行流限额/不检查 subjects overlap；LIST/NAMES 仅 offset；
   MSG.DELETE 仅 seq（无 no_erase），无 DIRECT.GET/带参数 PURGE。
 
+### S18
+
+- 上游：`server/jetstream_api.go` 的 `jsStreamPurgeRequest`（seq/filter/keep 解码）；
+  `server/stream.go` 的 `Purge`/`GetMsg`（next_by_subj）；nats-py `purge_stream`/`get_msg(next=True)`。
+- Rust：`src/server.rs` 的 `STREAM.PURGE` eligible 筛选（filter、seq 排他上界、keep 最后 N 条）、
+  first_seq/first_ts/last_ts 重算、`js_state` num_deleted 推导、`js_get_message` next_by_subj 分支。
+- 图与说明：[S18-jetstream-purge-and-next-lookup.md](scenarios/S18-jetstream-purge-and-next-lookup.md)。
+- 验证：`tests/jetstream.rs` 9 个测试；`jetstream_cleanup.py`（S18，14 个归一化事件）；
+  `nats_py_jetstream_cleanup.py` 在参考与候选均通过。
+- 明确差异：有效整数/字符串输入的条件清理；无 DIRECT.GET、secure delete、流限额执行、
+  file/Raft；全清保留 last_ts，first_seq=last+1。
+
 ## 非场景性的版本追踪
 
 | 要求 | 实现/证据 |
 |---|---|
-| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.10.0`；`VERSION` 文件同步为 `0.10.0` |
+| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.11.0`；`VERSION` 文件同步为 `0.11.0` |
 | 上游目标版本 | `TARGET_NATS_VERSION="2.15.4"`，`INFO.version="2.15.4"` |
-| Git 标签 | `v0.10.0`（v0.1.0 至 v0.9.0 历史标签保留） |
+| Git 标签 | `v0.11.0`（v0.1.0 至 v0.10.0 历史标签保留） |
 | 变更记录 | [CHANGELOG.md](../CHANGELOG.md) |
 | 文档同步检查 | `scripts/check-version.sh` 校验 Cargo/VERSION/CHANGELOG/文档存在同一版本 |
-| 干净环境证据 | [verification.md](verification.md)；`artifacts/verification/v0.10.0/`；旧版本证据保留于各自版本目录 |
+| 干净环境证据 | [verification.md](verification.md)；`artifacts/verification/v0.11.0/`；旧版本证据保留于各自版本目录 |
 
 ## 尚未进入追踪矩阵的功能（因此不能宣称总体 1:1）
 
@@ -248,5 +263,5 @@ in/out 计数交叉核对。
 gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/account、bcrypt 与权限模板、
 配置文件和热重载、监控 HTTP、账户导入导出与主题映射/转换、服务延迟指标、消息追踪、
 慢消费者、账户级连接/订阅限制、`max_pending`、通知主题、系统账户、信号控制等。
-它们在 v0.10.0 尚未实现或只未覆盖；
+它们在 v0.11.0 尚未实现或只未覆盖；
 详见[验证与覆盖边界](verification.md#未实现范围)。

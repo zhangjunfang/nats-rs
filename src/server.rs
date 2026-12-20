@@ -322,7 +322,6 @@ struct JsStream {
     last_seq: u64,
     first_ts: Option<String>,
     last_ts: Option<String>,
-    num_deleted: u64,
     consumers: HashMap<String, JsConsumer>,
 }
 
@@ -1679,8 +1678,13 @@ fn js_state(stream: &JsStream) -> Value {
     if !subjects.is_empty() {
         state["num_subjects"] = serde_json::json!(subjects.len());
     }
-    if stream.num_deleted > 0 {
-        state["num_deleted"] = serde_json::json!(stream.num_deleted);
+    let num_deleted = if stream.last_seq >= stream.first_seq && stream.first_seq > 0 {
+        (stream.last_seq - stream.first_seq + 1).saturating_sub(stream.messages.len() as u64)
+    } else {
+        0
+    };
+    if num_deleted > 0 {
+        state["num_deleted"] = serde_json::json!(num_deleted);
     }
     state
 }
@@ -1796,6 +1800,12 @@ fn js_stream_info(shared: &ServerShared, stream: &JsStream, include_created: boo
 
 fn js_get_message<'a>(stream: &'a JsStream, payload: &[u8]) -> Option<&'a JsMessage> {
     let request: Value = serde_json::from_slice(payload).ok()?;
+    if let Some(next_subject) = request.get("next_by_subj").and_then(Value::as_str) {
+        let start = request.get("seq").and_then(Value::as_u64).unwrap_or(0);
+        return stream.messages.values().find(|message| {
+            message.seq >= start && subject_matches_filter(&message.subject, next_subject)
+        });
+    }
     if let Some(seq) = request.get("seq").and_then(Value::as_u64) {
         return stream.messages.get(&seq);
     }
@@ -2324,7 +2334,6 @@ fn handle_js_api(
             last_seq: 0,
             first_ts: None,
             last_ts: None,
-            num_deleted: 0,
             consumers: HashMap::new(),
         };
         let response = js_stream_info(shared, &stream, false);
@@ -2376,20 +2385,47 @@ fn handle_js_api(
         };
         let request: Value =
             serde_json::from_slice(payload).unwrap_or_else(|_| serde_json::json!({}));
-        if request.as_object().is_some_and(|object| !object.is_empty()) {
-            return Some(js_error(
-                "stream_purge_response",
-                400,
-                10003,
-                "seq/filter/keep purge options are not implemented in v0.6",
-            ));
+        let seq_limit = request.get("seq").and_then(Value::as_u64);
+        let filter = request.get("filter").and_then(Value::as_str);
+        let keep = request.get("keep").and_then(Value::as_u64);
+        let mut eligible: Vec<u64> = stream
+            .messages
+            .values()
+            .filter(|message| {
+                filter.is_none_or(|pattern| subject_matches_filter(&message.subject, pattern))
+            })
+            .filter(|message| seq_limit.is_none_or(|limit| message.seq < limit))
+            .map(|message| message.seq)
+            .collect();
+        if let Some(keep) = keep {
+            let keep = keep as usize;
+            if keep < eligible.len() {
+                eligible.truncate(eligible.len() - keep);
+            } else {
+                eligible.clear();
+            }
         }
-        let purged = stream.messages.len();
-        stream.messages.clear();
-        stream.first_seq = stream.last_seq.saturating_add(1);
-        stream.next_seq = stream.first_seq;
-        stream.first_ts = None;
-        stream.num_deleted = 0;
+        let purged = eligible.len();
+        for seq in eligible {
+            stream.messages.remove(&seq);
+        }
+        if stream.messages.is_empty() {
+            stream.first_seq = stream.last_seq.saturating_add(1);
+            stream.first_ts = None;
+        } else {
+            if let Some(first) = stream.messages.keys().next().copied() {
+                stream.first_seq = first;
+                stream.first_ts = stream
+                    .messages
+                    .get(&first)
+                    .map(|message| message.time.clone());
+            }
+            stream.last_ts = stream
+                .messages
+                .values()
+                .last()
+                .map(|message| message.time.clone());
+        }
         return Some(
             serde_json::json!({
                 "type": "io.nats.jetstream.api.v1.stream_purge_response",
@@ -2581,7 +2617,6 @@ fn handle_js_api(
                 "no message found",
             ));
         }
-        stream.num_deleted = stream.num_deleted.saturating_add(1);
         return Some(
             serde_json::json!({
                 "type": "io.nats.jetstream.api.v1.stream_msg_delete_response",
