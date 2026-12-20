@@ -1,0 +1,78 @@
+{
+  "candidate_binary_sha256": "ef62ecf8e0c6a6043ad0a43376c7bd9e591867f5a3d7e2f3fa17ec0b27e3fc39",
+  "checks": {
+    "cargo_clippy": "pass",
+    "cargo_fmt": "pass",
+    "cargo_release_build": "pass",
+    "cargo_test": "pass",
+    "differential": "pass",
+    "governance_differential": "pass",
+    "nats_py_candidate": "pass",
+    "nats_py_governance_candidate": "pass",
+    "nats_py_governance_reference": "pass",
+    "nats_py_reference": "pass",
+    "version_document_sync": "pass"
+  },
+  "clean_work_root_removed_on_exit": true,
+  "differential_scenarios": [
+    {
+      "candidate_events": 164,
+      "equal": true,
+      "reference_events": 164,
+      "scenario": "S01-S05-protocol-transcript"
+    },
+    {
+      "candidate_events": 13,
+      "equal": true,
+      "reference_events": 13,
+      "scenario": "S06-queue-invariants"
+    }
+  ],
+  "governance_differential_scenarios": [
+    {
+      "candidate_events": 27,
+      "equal": true,
+      "reference_events": 27,
+      "scenario": "S07-userpass-auth"
+    },
+    {
+      "candidate_events": 10,
+      "equal": true,
+      "reference_events": 10,
+      "scenario": "S07-token-auth"
+    },
+    {
+      "candidate_events": 7,
+      "equal": true,
+      "reference_events": 7,
+      "scenario": "S07-token-precedence"
+    },
+    {
+      "candidate_events": 4,
+      "equal": true,
+      "reference_events": 4,
+      "scenario": "S07-password-only-not-auth"
+    },
+    {
+      "candidate_events": 7,
+      "equal": true,
+      "reference_events": 7,
+      "scenario": "S08-keepalive"
+    },
+    {
+      "candidate_events": 13,
+      "equal": true,
+      "reference_events": 13,
+      "scenario": "S09-connection-limit"
+    },
+    {
+      "candidate_events": 24,
+      "equal": true,
+      "reference_events": 24,
+      "scenario": "S09-subscription-limit"
+    }
+  ],
+  "reference_binary_sha256": "4ef06dde54af54896b9ea41baf3a1a72ff45ef7de4f345ea73e7d9f987086e7c",
+  "target_nats_server": "2.15.4",
+  "version": "0.2.0"
+}
