@@ -1,0 +1,34 @@
+{
+  "binary": "/tmp/nats-rs-clean.zyKFsx3d/target/release/nats-rs",
+  "passed": true,
+  "summary": {
+    "ack_floor": {
+      "consumer_seq": 3,
+      "stream_seq": 3
+    },
+    "consumer_create": "worker",
+    "delete_consumer": true,
+    "deleted_consumer_rejected": true,
+    "delivered": {
+      "consumer_seq": 3,
+      "stream_seq": 3
+    },
+    "explicit_ack_cleared_pending": true,
+    "fetched": [
+      "hello",
+      "world",
+      "again"
+    ],
+    "fetched_subjects_and_data": [
+      "orders.new:hello",
+      "orders.urgent:world",
+      "orders.new:again"
+    ],
+    "nats_py_version": "2.17.0",
+    "num_pending_after_each_fetch": [
+      2,
+      1,
+      0
+    ]
+  }
+}

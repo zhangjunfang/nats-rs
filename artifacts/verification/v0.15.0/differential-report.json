@@ -1,0 +1,3207 @@
+{
+  "candidate": "/tmp/nats-rs-clean.zyKFsx3d/target/release/nats-rs",
+  "candidate_transcripts": {
+    "S01-S05-protocol-transcript": [
+      [
+        "s01-c1",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "differential-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "s01-c1",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "s01-c1",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "s01-c1",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s01-c1",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "connect_info": true,
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "remote_account": "$G",
+            "server_name": "differential-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "s01-c1",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s01-c2",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "differential-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "s01-c2",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s01-c2",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "connect_info": true,
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "remote_account": "$G",
+            "server_name": "differential-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "s01-c3",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "differential-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "s01-c3",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "s01-c3",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s01-c3",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s01-c4",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "differential-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "s01-c4",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s01-c4",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s02-c1",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "differential-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "s02-c1",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s02-c2",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "differential-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "s02-c2",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "s02-c2",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s02-c1",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s03-c1",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "differential-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "s03-c1",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "s03-c1",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s03-c2",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "differential-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "s03-c2",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "s03-c2",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s02-c2",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "s02-c2",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s02-c1",
+        "sorted-message",
+        [
+          "msg",
+          "foo.bar",
+          "exact",
+          "_INBOX.r",
+          "68656c6c6f00776f726c64"
+        ]
+      ],
+      [
+        "s02-c1",
+        "sorted-message",
+        [
+          "msg",
+          "foo.bar",
+          "one",
+          "_INBOX.r",
+          "68656c6c6f00776f726c64"
+        ]
+      ],
+      [
+        "s02-c1",
+        "sorted-message",
+        [
+          "msg",
+          "foo.bar",
+          "rest",
+          "_INBOX.r",
+          "68656c6c6f00776f726c64"
+        ]
+      ],
+      [
+        "s02-c1",
+        "sorted-message",
+        [
+          "msg",
+          "foo.bar",
+          "suffix",
+          "_INBOX.r",
+          "68656c6c6f00776f726c64"
+        ]
+      ],
+      [
+        "s02-c2",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "s02-c2",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s02-c1",
+        "recv",
+        [
+          "msg",
+          "foo.bar.baz",
+          "rest",
+          null,
+          "78"
+        ]
+      ],
+      [
+        "s02-c1",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s02-c1",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s02-c2",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "s02-c2",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s02-c1",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s02-c2",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "s02-c2",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s02-c1",
+        "sorted-message",
+        [
+          "msg",
+          "other",
+          "nope",
+          null,
+          ""
+        ]
+      ],
+      [
+        "s03-c2",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s03-c1",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "s03-c1",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "s03-c1",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s03-c2",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "s03-c2",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "s03-c2",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "s03-c2",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s03-c1",
+        "recv",
+        [
+          "msg",
+          "foo",
+          "a",
+          null,
+          "30"
+        ]
+      ],
+      [
+        "s03-c1",
+        "recv",
+        [
+          "msg",
+          "foo",
+          "a",
+          null,
+          "31"
+        ]
+      ],
+      [
+        "s03-c1",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s03-c1",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s03-c1",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "s03-c1",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "s03-c1",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s03-c2",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "s03-c2",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "s03-c2",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s03-c1",
+        "recv",
+        [
+          "msg",
+          "foo",
+          "b",
+          null,
+          "62"
+        ]
+      ],
+      [
+        "s03-c1",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s03-c1",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s03-c1",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s03-c2",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "s03-c2",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s03-c1",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s03-c1",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s04-c1",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "differential-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "s04-c1",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s04-c2",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "differential-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "s04-c2",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s04-c3",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "differential-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "s04-c3",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s04-c4",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "differential-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "s04-c4",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s04-c1",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s04-c2",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s04-c3",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s04-c4",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s04-c1",
+        "recv",
+        [
+          "hmsg",
+          "foo",
+          "1",
+          "_INBOX.x",
+          "4e4154532f312e300d0a582d546573743a207965730d0a0d0a",
+          "78797a"
+        ]
+      ],
+      [
+        "s04-c1",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s04-c1",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s04-c2",
+        "recv",
+        [
+          "hmsg",
+          "foo",
+          "2",
+          "_INBOX.x",
+          "4e4154532f312e300d0a582d546573743a207965730d0a0d0a",
+          "78797a"
+        ]
+      ],
+      [
+        "s04-c2",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s04-c2",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s04-c3",
+        "recv",
+        [
+          "msg",
+          "foo",
+          "3",
+          "_INBOX.x",
+          "78797a"
+        ]
+      ],
+      [
+        "s04-c3",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s04-c3",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s04-c4",
+        "recv",
+        [
+          "hmsg",
+          "foo",
+          "own",
+          "_INBOX.x",
+          "4e4154532f312e300d0a582d546573743a207965730d0a0d0a",
+          "78797a"
+        ]
+      ],
+      [
+        "s04-c4",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s04-c4",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s04-c1",
+        "recv",
+        [
+          "hmsg",
+          "_INBOX.r",
+          "9",
+          null,
+          "4e4154532f312e30203530330d0a4e6174732d5375626a6563743a206d697373696e670d0a0d0a",
+          ""
+        ]
+      ],
+      [
+        "s04-c1",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s04-c1",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s04-c1",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s04-c4",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s04-c1",
+        "recv",
+        [
+          "msg",
+          "foo",
+          "1",
+          null,
+          "78"
+        ]
+      ],
+      [
+        "s04-c1",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s04-c1",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s04-c2",
+        "recv",
+        [
+          "msg",
+          "foo",
+          "2",
+          null,
+          "78"
+        ]
+      ],
+      [
+        "s04-c2",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s04-c2",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s04-c3",
+        "recv",
+        [
+          "msg",
+          "foo",
+          "3",
+          null,
+          "78"
+        ]
+      ],
+      [
+        "s04-c3",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s04-c3",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s04-c4",
+        "recv",
+        [
+          "hmsg",
+          "_INBOX.e",
+          "reply",
+          null,
+          "4e4154532f312e30203530330d0a4e6174732d5375626a6563743a206d697373696e670d0a0d0a",
+          ""
+        ]
+      ],
+      [
+        "s04-c4",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s04-c4",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s05-c1",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "differential-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "s05-c1",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "s05-c1",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s05-c2",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "differential-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "s05-c2",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s05-c3",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "differential-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "s05-c3",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s05-c1",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s05-c2",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s05-c3",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s05-c1",
+        "recv",
+        [
+          "err",
+          "Invalid Subject"
+        ]
+      ],
+      [
+        "s05-c1",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s05-c1",
+        "recv",
+        [
+          "err",
+          "Invalid Publish Subject"
+        ]
+      ],
+      [
+        "s05-c1",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "s05-c1",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s05-c2",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s05-c3",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s05-c2",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s05-c1",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "s05-c1",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s05-c2",
+        "recv",
+        [
+          "msg",
+          "foo.bar",
+          "all",
+          null,
+          "6f6b"
+        ]
+      ],
+      [
+        "s05-c2",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s05-c2",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s05-c3",
+        "recv",
+        [
+          "msg",
+          "foo.bar",
+          "everything",
+          null,
+          "6f6b"
+        ]
+      ],
+      [
+        "s05-c3",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s05-c3",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s05-bad-protocol",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "differential-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "s05-bad-protocol",
+        "recv",
+        [
+          "err",
+          "invalid client protocol"
+        ]
+      ],
+      [
+        "s05-bad-protocol",
+        "eof"
+      ],
+      [
+        "s05-bad-headers",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "differential-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "s05-bad-headers",
+        "recv",
+        [
+          "err",
+          "no responders requires headers support"
+        ]
+      ],
+      [
+        "s05-bad-headers",
+        "eof"
+      ],
+      [
+        "s05-bad-json",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "differential-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "s05-bad-json",
+        "eof"
+      ],
+      [
+        "s05-hpub-off",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "differential-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "s05-hpub-off",
+        "eof"
+      ],
+      [
+        "s05-unknown",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "differential-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "s05-unknown",
+        "recv",
+        [
+          "err",
+          "Unknown Protocol Operation"
+        ]
+      ],
+      [
+        "s05-unknown",
+        "eof"
+      ],
+      [
+        "s05-wrong-arity",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "differential-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "s05-wrong-arity",
+        "eof"
+      ],
+      [
+        "s05-bad-terminator",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "differential-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "s05-bad-terminator",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s05-bad-terminator",
+        "recv",
+        [
+          "err",
+          "Unknown Protocol Operation"
+        ]
+      ],
+      [
+        "s05-bad-terminator",
+        "eof"
+      ],
+      [
+        "s05-oversized",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "differential-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "s05-oversized",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s05-oversized",
+        "recv",
+        [
+          "err",
+          "Maximum Payload Violation"
+        ]
+      ],
+      [
+        "s05-oversized",
+        "eof"
+      ],
+      [
+        "s05-giant-control-line",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "differential-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "s05-giant-control-line",
+        "recv",
+        [
+          "err",
+          "maximum control line exceeded"
+        ]
+      ],
+      [
+        "s05-giant-control-line",
+        "eof"
+      ]
+    ],
+    "S06-queue-invariants": [
+      [
+        "q-worker-a",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "differential-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "q-worker-a",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "q-worker-b",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "differential-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "q-worker-b",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "q-other",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "differential-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "q-other",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "q-publisher",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "differential-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "q-publisher",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "q-publisher",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "q-worker-a",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "q-worker-b",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "q-other",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "queue-invariants",
+        "check",
+        {
+          "duplicate_unrelated_deliveries": 0,
+          "other_deliveries": 60,
+          "publications": 60,
+          "worker_deliveries": 60,
+          "worker_unique_payloads": 60
+        }
+      ]
+    ]
+  },
+  "normalized_info_fields_removed": [
+    "api_lvl",
+    "client_id",
+    "git_commit",
+    "go",
+    "port",
+    "server_id",
+    "xkey"
+  ],
+  "passed": true,
+  "reference": "/tmp/nats-rs-clean.zyKFsx3d/reference/nats-server-v2.15.4-linux-amd64/nats-server",
+  "reference_transcripts": {
+    "S01-S05-protocol-transcript": [
+      [
+        "s01-c1",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "differential-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "s01-c1",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "s01-c1",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "s01-c1",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s01-c1",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "connect_info": true,
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "remote_account": "$G",
+            "server_name": "differential-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "s01-c1",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s01-c2",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "differential-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "s01-c2",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s01-c2",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "connect_info": true,
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "remote_account": "$G",
+            "server_name": "differential-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "s01-c3",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "differential-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "s01-c3",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "s01-c3",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s01-c3",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s01-c4",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "differential-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "s01-c4",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s01-c4",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s02-c1",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "differential-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "s02-c1",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s02-c2",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "differential-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "s02-c2",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "s02-c2",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s02-c1",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s03-c1",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "differential-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "s03-c1",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "s03-c1",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s03-c2",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "differential-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "s03-c2",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "s03-c2",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s02-c2",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "s02-c2",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s02-c1",
+        "sorted-message",
+        [
+          "msg",
+          "foo.bar",
+          "exact",
+          "_INBOX.r",
+          "68656c6c6f00776f726c64"
+        ]
+      ],
+      [
+        "s02-c1",
+        "sorted-message",
+        [
+          "msg",
+          "foo.bar",
+          "one",
+          "_INBOX.r",
+          "68656c6c6f00776f726c64"
+        ]
+      ],
+      [
+        "s02-c1",
+        "sorted-message",
+        [
+          "msg",
+          "foo.bar",
+          "rest",
+          "_INBOX.r",
+          "68656c6c6f00776f726c64"
+        ]
+      ],
+      [
+        "s02-c1",
+        "sorted-message",
+        [
+          "msg",
+          "foo.bar",
+          "suffix",
+          "_INBOX.r",
+          "68656c6c6f00776f726c64"
+        ]
+      ],
+      [
+        "s02-c2",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "s02-c2",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s02-c1",
+        "recv",
+        [
+          "msg",
+          "foo.bar.baz",
+          "rest",
+          null,
+          "78"
+        ]
+      ],
+      [
+        "s02-c1",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s02-c1",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s02-c2",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "s02-c2",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s02-c1",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s02-c2",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "s02-c2",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s02-c1",
+        "sorted-message",
+        [
+          "msg",
+          "other",
+          "nope",
+          null,
+          ""
+        ]
+      ],
+      [
+        "s03-c2",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s03-c1",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "s03-c1",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "s03-c1",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s03-c2",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "s03-c2",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "s03-c2",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "s03-c2",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s03-c1",
+        "recv",
+        [
+          "msg",
+          "foo",
+          "a",
+          null,
+          "30"
+        ]
+      ],
+      [
+        "s03-c1",
+        "recv",
+        [
+          "msg",
+          "foo",
+          "a",
+          null,
+          "31"
+        ]
+      ],
+      [
+        "s03-c1",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s03-c1",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s03-c1",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "s03-c1",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "s03-c1",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s03-c2",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "s03-c2",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "s03-c2",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s03-c1",
+        "recv",
+        [
+          "msg",
+          "foo",
+          "b",
+          null,
+          "62"
+        ]
+      ],
+      [
+        "s03-c1",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s03-c1",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s03-c1",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s03-c2",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "s03-c2",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s03-c1",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s03-c1",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s04-c1",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "differential-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "s04-c1",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s04-c2",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "differential-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "s04-c2",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s04-c3",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "differential-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "s04-c3",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s04-c4",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "differential-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "s04-c4",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s04-c1",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s04-c2",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s04-c3",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s04-c4",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s04-c1",
+        "recv",
+        [
+          "hmsg",
+          "foo",
+          "1",
+          "_INBOX.x",
+          "4e4154532f312e300d0a582d546573743a207965730d0a0d0a",
+          "78797a"
+        ]
+      ],
+      [
+        "s04-c1",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s04-c1",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s04-c2",
+        "recv",
+        [
+          "hmsg",
+          "foo",
+          "2",
+          "_INBOX.x",
+          "4e4154532f312e300d0a582d546573743a207965730d0a0d0a",
+          "78797a"
+        ]
+      ],
+      [
+        "s04-c2",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s04-c2",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s04-c3",
+        "recv",
+        [
+          "msg",
+          "foo",
+          "3",
+          "_INBOX.x",
+          "78797a"
+        ]
+      ],
+      [
+        "s04-c3",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s04-c3",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s04-c4",
+        "recv",
+        [
+          "hmsg",
+          "foo",
+          "own",
+          "_INBOX.x",
+          "4e4154532f312e300d0a582d546573743a207965730d0a0d0a",
+          "78797a"
+        ]
+      ],
+      [
+        "s04-c4",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s04-c4",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s04-c1",
+        "recv",
+        [
+          "hmsg",
+          "_INBOX.r",
+          "9",
+          null,
+          "4e4154532f312e30203530330d0a4e6174732d5375626a6563743a206d697373696e670d0a0d0a",
+          ""
+        ]
+      ],
+      [
+        "s04-c1",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s04-c1",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s04-c1",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s04-c4",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s04-c1",
+        "recv",
+        [
+          "msg",
+          "foo",
+          "1",
+          null,
+          "78"
+        ]
+      ],
+      [
+        "s04-c1",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s04-c1",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s04-c2",
+        "recv",
+        [
+          "msg",
+          "foo",
+          "2",
+          null,
+          "78"
+        ]
+      ],
+      [
+        "s04-c2",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s04-c2",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s04-c3",
+        "recv",
+        [
+          "msg",
+          "foo",
+          "3",
+          null,
+          "78"
+        ]
+      ],
+      [
+        "s04-c3",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s04-c3",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s04-c4",
+        "recv",
+        [
+          "hmsg",
+          "_INBOX.e",
+          "reply",
+          null,
+          "4e4154532f312e30203530330d0a4e6174732d5375626a6563743a206d697373696e670d0a0d0a",
+          ""
+        ]
+      ],
+      [
+        "s04-c4",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s04-c4",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s05-c1",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "differential-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "s05-c1",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "s05-c1",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s05-c2",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "differential-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "s05-c2",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s05-c3",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "differential-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "s05-c3",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s05-c1",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s05-c2",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s05-c3",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s05-c1",
+        "recv",
+        [
+          "err",
+          "Invalid Subject"
+        ]
+      ],
+      [
+        "s05-c1",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s05-c1",
+        "recv",
+        [
+          "err",
+          "Invalid Publish Subject"
+        ]
+      ],
+      [
+        "s05-c1",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "s05-c1",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s05-c2",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s05-c3",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s05-c2",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s05-c1",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "s05-c1",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s05-c2",
+        "recv",
+        [
+          "msg",
+          "foo.bar",
+          "all",
+          null,
+          "6f6b"
+        ]
+      ],
+      [
+        "s05-c2",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s05-c2",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s05-c3",
+        "recv",
+        [
+          "msg",
+          "foo.bar",
+          "everything",
+          null,
+          "6f6b"
+        ]
+      ],
+      [
+        "s05-c3",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s05-c3",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s05-bad-protocol",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "differential-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "s05-bad-protocol",
+        "recv",
+        [
+          "err",
+          "invalid client protocol"
+        ]
+      ],
+      [
+        "s05-bad-protocol",
+        "eof"
+      ],
+      [
+        "s05-bad-headers",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "differential-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "s05-bad-headers",
+        "recv",
+        [
+          "err",
+          "no responders requires headers support"
+        ]
+      ],
+      [
+        "s05-bad-headers",
+        "eof"
+      ],
+      [
+        "s05-bad-json",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "differential-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "s05-bad-json",
+        "eof"
+      ],
+      [
+        "s05-hpub-off",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "differential-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "s05-hpub-off",
+        "eof"
+      ],
+      [
+        "s05-unknown",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "differential-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "s05-unknown",
+        "recv",
+        [
+          "err",
+          "Unknown Protocol Operation"
+        ]
+      ],
+      [
+        "s05-unknown",
+        "eof"
+      ],
+      [
+        "s05-wrong-arity",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "differential-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "s05-wrong-arity",
+        "eof"
+      ],
+      [
+        "s05-bad-terminator",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "differential-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "s05-bad-terminator",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s05-bad-terminator",
+        "recv",
+        [
+          "err",
+          "Unknown Protocol Operation"
+        ]
+      ],
+      [
+        "s05-bad-terminator",
+        "eof"
+      ],
+      [
+        "s05-oversized",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "differential-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "s05-oversized",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "s05-oversized",
+        "recv",
+        [
+          "err",
+          "Maximum Payload Violation"
+        ]
+      ],
+      [
+        "s05-oversized",
+        "eof"
+      ],
+      [
+        "s05-giant-control-line",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "differential-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "s05-giant-control-line",
+        "recv",
+        [
+          "err",
+          "maximum control line exceeded"
+        ]
+      ],
+      [
+        "s05-giant-control-line",
+        "eof"
+      ]
+    ],
+    "S06-queue-invariants": [
+      [
+        "q-worker-a",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "differential-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "q-worker-a",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "q-worker-b",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "differential-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "q-worker-b",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "q-other",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "differential-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "q-other",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "q-publisher",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "differential-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "q-publisher",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "q-publisher",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "q-worker-a",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "q-worker-b",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "q-other",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "queue-invariants",
+        "check",
+        {
+          "duplicate_unrelated_deliveries": 0,
+          "other_deliveries": 60,
+          "publications": 60,
+          "worker_deliveries": 60,
+          "worker_unique_payloads": 60
+        }
+      ]
+    ]
+  },
+  "scenarios": [
+    {
+      "candidate_events": 164,
+      "equal": true,
+      "reference_events": 164,
+      "scenario": "S01-S05-protocol-transcript"
+    },
+    {
+      "candidate_events": 13,
+      "equal": true,
+      "reference_events": 13,
+      "scenario": "S06-queue-invariants"
+    }
+  ],
+  "target_nats_server": "v2.15.4"
+}
