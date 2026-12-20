@@ -1,10 +1,10 @@
 # nats-rs
 
-用 Rust 实现的 NATS 服务器，当前版本 `v0.27.0`，以
+用 Rust 实现的 NATS 服务器，当前版本 `v0.28.0`，以
 [`nats-server v2.15.4`](https://github.com/nats-io/nats-server/releases/tag/v2.15.4)
 （提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）为逐场景行为基线。
 
-> **范围声明**：`v0.27.0` 已实现并差分验证三十四个核心场景：发布订阅与 headers、
+> **范围声明**：`v0.28.0` 已实现并差分验证三十五个核心场景：发布订阅与 headers、
 > 简单及多用户认证、每用户 publish/subscribe allow/deny（含投递期 deny）、
 > 服务端 PING/PONG keepalive、最大连接数与每连接最大订阅数、TLS/mTLS 与 TLS handshake-first、
 > HTTP `/healthz`、`/varz`、`/connz` 运维监控、内存 JetStream Stream API 与发布确认、
@@ -62,6 +62,7 @@
 | S32 | `/accountz`：默认单账户列表 `$SYS`/`$G`、`include_unused=true` 无额外项、未知 acc 400 text；**有效 acc 详情未实现（候选 501）** | [S32](docs/scenarios/S32-monitoring-accountz.md) |
 | S33 | `/connz?auth=1/true`：连接 `authorized_user`（users、no_auth_user guest）；无 auth/auth=0 不输出字段；auth=maybe 400 text | [S33](docs/scenarios/S33-monitoring-connz-auth.md) |
 | S34 | `/accountz?acc=$G` 空闲 JS-off 默认账户详情子集（imports 4/统计4、动态归一化）；有客户端/JS on 或 `$SYS` 详情仍 501 未实现 | [S34](docs/scenarios/S34-monitoring-accountz-detail.md) |
+| S35 | `/accountz?acc=$SYS` 空闲 JS-off 系统账户详情子集（is_system、exports4、imports1、统计56）；有客户端/JS on 仍 501 | [S35](docs/scenarios/S35-monitoring-accountz-sys-detail.md) |
 
 每个场景文档包含业务流程图、逻辑流程图、数据流程图，以及分别对应 `nats-server` 与
 `nats-rs` 的两张时序图。完整索引、架构和追踪矩阵见 [docs/README.md](docs/README.md)。
@@ -252,11 +253,11 @@ bash scripts/clean-test.sh
 
 最近一次验证的命令、计数、报告路径和覆盖边界见
 [docs/verification.md](docs/verification.md)。证据文件保存在
-`artifacts/verification/v0.27.0/`（v0.1.0 至 v0.26.0 的证据仍保留在各自目录）。
+`artifacts/verification/v0.28.0/`（v0.1.0 至 v0.27.0 的证据仍保留在各自目录）。
 
 ## 版本
 
-- Rust 包/标签：`0.27.0` / `v0.27.0`（[CHANGELOG.md](CHANGELOG.md)）
+- Rust 包/标签：`0.28.0` / `v0.28.0`（[CHANGELOG.md](CHANGELOG.md)）
 - 被追踪的 nats-server：`2.15.4`
 - `INFO.version`：`2.15.4`（客户端协议能力目标）；`nats-rs --version` 报告 Rust 产物版本
 - 上游源码提交与参考二进制 SHA-256 见 [docs/upstream-baseline.md](docs/upstream-baseline.md)
@@ -298,7 +299,7 @@ docs/scenarios/              每个场景五张图、源码对应与验证矩阵
 docs/verification.md         干净环境、结果与覆盖边界
 scripts/clean-test.sh        干净环境一键验证
 scripts/check-version.sh     版本/文档同步检查
-artifacts/verification/      各版本实测报告与日志（v0.1.0 至 v0.27.0）
+artifacts/verification/      各版本实测报告与日志（v0.1.0 至 v0.28.0）
 ```
 
 ## 许可

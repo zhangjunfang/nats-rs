@@ -45,6 +45,8 @@ def normalize(payload: dict[str, Any]) -> dict[str, Any]:
     detail["imports"] = sorted(
         detail["imports"], key=lambda item: (item.get("to", ""), item.get("subject", ""))
     )
+    if "exports" in detail:
+        detail["exports"] = sorted(detail["exports"], key=lambda item: item.get("subject", ""))
     return result
 
 
@@ -66,7 +68,10 @@ def exercise(binary: Path) -> dict[str, object]:
         try:
             wait_port(monitor_port, process)
             checks = []
-            for path in ["/accountz?acc=$G", "/accountz?acc=$G&include_unused=true"]:
+            for path in [
+                "/accountz?acc=$G", "/accountz?acc=$G&include_unused=true",
+                "/accountz?acc=$SYS", "/accountz?acc=$SYS&include_unused=true",
+            ]:
                 client = http.client.HTTPConnection("127.0.0.1", monitor_port, timeout=3)
                 try:
                     client.request("GET", path)
@@ -81,31 +86,43 @@ def exercise(binary: Path) -> dict[str, object]:
                     normalized = normalize(payload)
                     detail = normalized["account_detail"]
                     assert normalized["system_account"] == "$SYS", normalized
-                    assert detail["account_name"] == "$G", normalized
                     assert detail["expired"] is False, normalized
                     assert detail["complete"] is True, normalized
                     assert detail["jetstream_enabled"] is False, normalized
                     assert detail["leafnode_connections"] == 0, normalized
                     assert detail["client_connections"] == 0, normalized
-                    assert detail["subscriptions"] == 4, normalized
-                    assert detail["name_tag"] == "$G", normalized
-                    assert detail["sublist_stats"] == {
-                        "num_subscriptions": 4,
-                        "num_cache": 0,
-                        "num_inserts": 4,
-                        "num_removes": 0,
-                        "num_matches": 0,
-                        "cache_hit_rate": 0,
-                        "max_fanout": 0,
-                        "avg_fanout": 0,
-                    }, normalized
-                    assert len(detail["imports"]) == 4, normalized
-                    assert {item["to"] for item in detail["imports"]} == {
-                        "$SYS.REQ.ACCOUNT.PING.STATZ",
-                        "$SYS.REQ.USER.INFO",
-                        "$SYS.REQ.ACCOUNT.PING.CONNZ",
-                        "$SYS.REQ.SERVER.PING.CONNZ",
-                    }, normalized
+                    if "acc=$G" in path:
+                        assert detail["account_name"] == "$G", normalized
+                        assert detail["subscriptions"] == 4, normalized
+                        assert detail["name_tag"] == "$G", normalized
+                        assert detail["sublist_stats"] == {
+                            "num_subscriptions": 4, "num_cache": 0, "num_inserts": 4,
+                            "num_removes": 0, "num_matches": 0, "cache_hit_rate": 0,
+                            "max_fanout": 0, "avg_fanout": 0,
+                        }, normalized
+                        assert len(detail["imports"]) == 4, normalized
+                        assert {item["to"] for item in detail["imports"]} == {
+                            "$SYS.REQ.ACCOUNT.PING.STATZ", "$SYS.REQ.USER.INFO",
+                            "$SYS.REQ.ACCOUNT.PING.CONNZ", "$SYS.REQ.SERVER.PING.CONNZ",
+                        }, normalized
+                    else:
+                        assert detail["account_name"] == "$SYS", normalized
+                        assert detail["is_system"] is True, normalized
+                        assert detail["subscriptions"] == 56, normalized
+                        assert detail["name_tag"] == "$SYS", normalized
+                        assert detail["sublist_stats"] == {
+                            "num_subscriptions": 56, "num_cache": 4, "num_inserts": 56,
+                            "num_removes": 0, "num_matches": 5, "cache_hit_rate": 0.2,
+                            "max_fanout": 1, "avg_fanout": 0.75,
+                        }, normalized
+                        assert len(detail["imports"]) == 1, normalized
+                        assert detail["imports"][0]["to"] == "$SYS.REQ.USER.INFO", normalized
+                        assert detail["imports"][0]["share"] is True, normalized
+                        assert len(detail["exports"]) == 4, normalized
+                        assert {item["subject"] for item in detail["exports"]} == {
+                            "$SYS.REQ.ACCOUNT.*.CONNZ", "$SYS.REQ.ACCOUNT.*.STATZ",
+                            "$SYS.DEBUG.SUBSCRIBERS", "$SYS.REQ.USER.*.INFO",
+                        }, normalized
                     checks.append({"path": path, "status": 200, "detail": normalized})
                 finally:
                     client.close()

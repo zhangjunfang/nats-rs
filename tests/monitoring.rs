@@ -601,14 +601,22 @@ async fn accountz_idle_default_account_detail_subset() {
             && item["tracking"] == false));
     }
     let (status, headers, body) = http_get(monitor, "/accountz?acc=$SYS").await;
-    assert_eq!(status, 501);
+    let value = as_json(status, &headers, &body);
+    let detail = &value["account_detail"];
+    assert_eq!(detail["account_name"], "$SYS");
+    assert_eq!(detail["is_system"], true);
+    assert_eq!(detail["subscriptions"], 56);
+    assert_eq!(detail["name_tag"], "$SYS");
+    assert_eq!(detail["imports"].as_array().unwrap().len(), 1);
+    assert_eq!(detail["imports"][0]["to"], "$SYS.REQ.USER.INFO");
+    assert_eq!(detail["exports"].as_array().unwrap().len(), 4);
     assert_eq!(
-        headers.get("content-type").map(String::as_str),
-        Some("text/plain; charset=utf-8")
-    );
-    assert_eq!(
-        String::from_utf8(body).unwrap(),
-        "account detail is not supported"
+        detail["sublist_stats"],
+        serde_json::json!({
+            "num_subscriptions": 56, "num_cache": 4, "num_inserts": 56,
+            "num_removes": 0, "num_matches": 5, "cache_hit_rate": 0.2,
+            "max_fanout": 1, "avg_fanout": 0.75,
+        })
     );
     server.shutdown().await;
 }

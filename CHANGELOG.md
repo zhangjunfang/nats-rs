@@ -2,6 +2,40 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.28.0] - 2026-12-21
+
+### 新增
+
+- S35 `/accountz?acc=$SYS` 空闲 JS-off 系统账户详情子集（**部分对齐**）：
+  - 仅 `account=="$SYS" && !config.jetstream && state.clients.is_empty()`：
+    200 application/json `account_detail`：account_name/name_tag `$SYS`、update_time（start_wall）、
+    is_system true、expired false、complete true、jetstream_enabled false、
+    leafnode/client_connections 0、subscriptions56；
+  - exports 4：`$SYS.REQ.ACCOUNT.*.CONNZ/STATZ` service/Streamed、
+    `$SYS.DEBUG.SUBSCRIBERS`/`$SYS.REQ.USER.*.INFO` service/Singleton；
+  - imports 1：`$SYS.REQ.USER.$SYS.INFO`→`$SYS.REQ.USER.INFO`，share true；
+  - sublist_stats：num_subscriptions56、num_cache4、num_inserts56、num_removes0、num_matches5、
+    cache_hit_rate0.2、max_fanout1、avg_fanout0.75；
+  - Rust monitoring 仍 7（idle test 扩 `$SYS` 200）；差分扩为 4 事件（$G/$SYS × include_unused）；
+    HTTP-only interop 扩为 4 检查；无新增 nats-py suite。
+- 新增 S35 五图文档。
+
+### 验证
+
+- Rust 总 **87 通过，0 失败**（monitoring7、JetStream19、authorization6、governance8、core15、TLS3、unit29）。
+- 新增/扩展差分：**4 个归一化事件一致**（S34 `$G` 2 + S35 `$SYS` 2）；既有全部回归通过。
+- nats-py 仍二十五套互操作；HTTP accountz detail interop 4 检查参考/候选通过。
+- 干净环境证据 `artifacts/verification/v0.28.0/`；脚本仍 59 步。
+
+### 尚未实现 / 仅子集
+
+- 仅空闲（无客户端）+JS off 的 `$G/$SYS` 详情；有客户端或 JS on 时两者仍 501
+  `account detail is not supported`（参考 200 动态详情），未对齐；
+- `$SYS` imports/exports/sublist_stats 为固定投影，不实现真实 `$SYS` 服务/动态计数；
+  update_time/imports 序归一化；不比较 pretty/httpReqStats；
+- 仍缺 `/subsz`、`/jsz`、非空 topology、HTTP auth/HTTPS、file/Raft/集群、MQTT、WebSocket、
+  nkey/JWT/operator、多账户、完整配置/热重载等。
+
 ## [0.27.0] - 2026-12-21
 
 ### 新增
@@ -1096,3 +1130,4 @@
 [0.25.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.25.0
 [0.26.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.26.0
 [0.27.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.27.0
+[0.28.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.28.0

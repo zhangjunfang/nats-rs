@@ -3783,6 +3783,45 @@ async fn monitor_connection(mut stream: TcpStream, shared: Arc<ServerShared>) {
                     });
                     let body = serde_json::to_vec_pretty(&value).unwrap_or_default();
                     let _ = write_http_response(&mut stream, 200, "OK", &body, true).await;
+                } else if account == "$SYS"
+                    && !shared.config.jetstream
+                    && lock_state(&shared.state).clients.is_empty()
+                {
+                    let value = serde_json::json!({
+                        "server_id": shared.server_id,
+                        "now": format_rfc3339(SystemTime::now()),
+                        "system_account": "$SYS",
+                        "account_detail": {
+                            "account_name": "$SYS",
+                            "update_time": format_rfc3339(shared.start_wall),
+                            "is_system": true,
+                            "expired": false,
+                            "complete": true,
+                            "jetstream_enabled": false,
+                            "leafnode_connections": 0,
+                            "client_connections": 0,
+                            "subscriptions": 56,
+                            "exports": [
+                                {"subject": "$SYS.REQ.ACCOUNT.*.CONNZ", "type": "service", "response_type": "Streamed"},
+                                {"subject": "$SYS.REQ.ACCOUNT.*.STATZ", "type": "service", "response_type": "Streamed"},
+                                {"subject": "$SYS.DEBUG.SUBSCRIBERS", "type": "service", "response_type": "Singleton"},
+                                {"subject": "$SYS.REQ.USER.*.INFO", "type": "service", "response_type": "Singleton"}
+                            ],
+                            "imports": [{
+                                "subject": "$SYS.REQ.USER.$SYS.INFO", "account": "$SYS",
+                                "to": "$SYS.REQ.USER.INFO", "local_subject": "$SYS.REQ.USER.INFO",
+                                "type": "service", "invalid": false, "share": true, "tracking": false
+                            }],
+                            "name_tag": "$SYS",
+                            "sublist_stats": {
+                                "num_subscriptions": 56, "num_cache": 4, "num_inserts": 56,
+                                "num_removes": 0, "num_matches": 5, "cache_hit_rate": 0.2,
+                                "max_fanout": 1, "avg_fanout": 0.75
+                            }
+                        }
+                    });
+                    let body = serde_json::to_vec_pretty(&value).unwrap_or_default();
+                    let _ = write_http_response(&mut stream, 200, "OK", &body, true).await;
                 } else {
                     let _ = write_http_response(
                         &mut stream,

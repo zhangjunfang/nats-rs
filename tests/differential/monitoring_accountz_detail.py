@@ -48,6 +48,8 @@ def normalize(payload: dict[str, Any]) -> dict[str, Any]:
         detail["imports"] = sorted(
             detail["imports"], key=lambda item: (item.get("to", ""), item.get("subject", ""))
         )
+    if "exports" in detail:
+        detail["exports"] = sorted(detail["exports"], key=lambda item: item.get("subject", ""))
     return normalized
 
 
@@ -68,7 +70,12 @@ def run_suite(binary: Path, work_dir: Path, label: str) -> list[Any]:
     events: list[Any] = []
     try:
         wait_port(monitor_port, process)
-        for path in ["/accountz?acc=$G", "/accountz?acc=$G&include_unused=true"]:
+        for path in [
+            "/accountz?acc=$G",
+            "/accountz?acc=$G&include_unused=true",
+            "/accountz?acc=$SYS",
+            "/accountz?acc=$SYS&include_unused=true",
+        ]:
             client = http.client.HTTPConnection("127.0.0.1", monitor_port, timeout=3)
             try:
                 client.request("GET", path)
