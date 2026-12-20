@@ -1,0 +1,3 @@
+[PASS] S14-jetstream-pull-consumer: 9 normalized events
+report: /mnt/f/DSH-code/nats-rs/artifacts/verification/v0.26.0/jetstream-consumer-report.json
+JetStream consumer differential result: PASS
