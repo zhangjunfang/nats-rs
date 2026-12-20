@@ -1,0 +1,1714 @@
+{
+  "candidate": "/tmp/nats-rs-clean.TFZYTPCR/target/release/nats-rs",
+  "candidate_transcripts": {
+    "S07-password-only-not-auth": [
+      [
+        "password-only",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "governance-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "password-only",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "password-only",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "password-only",
+        "recv",
+        [
+          "pong"
+        ]
+      ]
+    ],
+    "S07-token-auth": [
+      [
+        "token-good",
+        "recv",
+        [
+          "info",
+          {
+            "auth_required": true,
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "governance-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "token-good",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "token-good",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "token-good",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "token-bad",
+        "recv",
+        [
+          "info",
+          {
+            "auth_required": true,
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "governance-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "token-bad",
+        "recv",
+        [
+          "err",
+          "Authorization Violation"
+        ]
+      ],
+      [
+        "token-bad",
+        "eof"
+      ],
+      [
+        "token-but-userpass",
+        "recv",
+        [
+          "info",
+          {
+            "auth_required": true,
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "governance-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "token-but-userpass",
+        "recv",
+        [
+          "err",
+          "Authorization Violation"
+        ]
+      ],
+      [
+        "token-but-userpass",
+        "eof"
+      ]
+    ],
+    "S07-token-precedence": [
+      [
+        "precedence-token",
+        "recv",
+        [
+          "info",
+          {
+            "auth_required": true,
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "governance-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "precedence-token",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "precedence-token",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "precedence-token",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "precedence-password",
+        "recv",
+        [
+          "info",
+          {
+            "auth_required": true,
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "governance-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "precedence-password",
+        "recv",
+        [
+          "err",
+          "Authorization Violation"
+        ]
+      ],
+      [
+        "precedence-password",
+        "eof"
+      ]
+    ],
+    "S07-userpass-auth": [
+      [
+        "auth-good",
+        "recv",
+        [
+          "info",
+          {
+            "auth_required": true,
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "governance-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "auth-good",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "auth-good",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "auth-good",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "auth-good",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "auth-good",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "auth-good",
+        "recv",
+        [
+          "msg",
+          "secure",
+          "1",
+          null,
+          "6f6b"
+        ]
+      ],
+      [
+        "auth-good",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "auth-bad-pass",
+        "recv",
+        [
+          "info",
+          {
+            "auth_required": true,
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "governance-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "auth-bad-pass",
+        "recv",
+        [
+          "err",
+          "Authorization Violation"
+        ]
+      ],
+      [
+        "auth-bad-pass",
+        "eof"
+      ],
+      [
+        "auth-bad-user",
+        "recv",
+        [
+          "info",
+          {
+            "auth_required": true,
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "governance-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "auth-bad-user",
+        "recv",
+        [
+          "err",
+          "Authorization Violation"
+        ]
+      ],
+      [
+        "auth-bad-user",
+        "eof"
+      ],
+      [
+        "auth-missing",
+        "recv",
+        [
+          "info",
+          {
+            "auth_required": true,
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "governance-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "auth-missing",
+        "recv",
+        [
+          "err",
+          "Authorization Violation"
+        ]
+      ],
+      [
+        "auth-missing",
+        "eof"
+      ],
+      [
+        "auth-ping-first",
+        "recv",
+        [
+          "info",
+          {
+            "auth_required": true,
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "governance-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "auth-ping-first",
+        "recv",
+        [
+          "err",
+          "Authorization Violation"
+        ]
+      ],
+      [
+        "auth-ping-first",
+        "eof"
+      ],
+      [
+        "auth-good",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "auth-good",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "auth-good",
+        "recv",
+        [
+          "err",
+          "Authorization Violation"
+        ]
+      ],
+      [
+        "auth-good",
+        "eof"
+      ],
+      [
+        "auth-timeout",
+        "recv",
+        [
+          "info",
+          {
+            "auth_required": true,
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "governance-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "auth-timeout",
+        "recv",
+        [
+          "err",
+          "Authentication Timeout"
+        ]
+      ],
+      [
+        "auth-timeout",
+        "eof"
+      ]
+    ],
+    "S08-keepalive": [
+      [
+        "keepalive-stale",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "governance-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "keepalive-stale",
+        "recv",
+        [
+          "ping"
+        ]
+      ],
+      [
+        "keepalive-stale",
+        "recv",
+        [
+          "ping"
+        ]
+      ],
+      [
+        "keepalive-stale",
+        "recv",
+        [
+          "err",
+          "Stale Connection"
+        ]
+      ],
+      [
+        "keepalive-stale",
+        "eof"
+      ],
+      [
+        "keepalive-responsive",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "governance-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "keepalive-responsive",
+        "invariant",
+        {
+          "pings_answered": 3,
+          "still_alive": true
+        }
+      ]
+    ],
+    "S09-connection-limit": [
+      [
+        "conn-limit-1",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "governance-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "conn-limit-1",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "conn-limit-1",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "conn-limit-1",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "conn-limit-2",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "governance-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "conn-limit-2",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "conn-limit-2",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "conn-limit-3",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "governance-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "conn-limit-3",
+        "recv",
+        [
+          "err",
+          "maximum connections exceeded"
+        ]
+      ],
+      [
+        "conn-limit-3",
+        "eof"
+      ],
+      [
+        "conn-limit-replacement",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "governance-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "conn-limit-replacement",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "conn-limit-replacement",
+        "recv",
+        [
+          "pong"
+        ]
+      ]
+    ],
+    "S09-subscription-limit": [
+      [
+        "sub-limit",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "governance-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "sub-limit",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "sub-limit",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "sub-limit",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "sub-limit",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "sub-limit",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "sub-limit",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "sub-limit",
+        "recv",
+        [
+          "err",
+          "maximum subscriptions exceeded"
+        ]
+      ],
+      [
+        "sub-limit",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "sub-limit",
+        "recv",
+        [
+          "err",
+          "maximum subscriptions exceeded"
+        ]
+      ],
+      [
+        "sub-limit",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "sub-limit",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "sub-limit",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "sub-limit",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "sub-limit",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "sub-limit",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "sub-limit",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "sub-limit",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "sub-limit",
+        "recv",
+        [
+          "msg",
+          "two",
+          "b",
+          null,
+          "78"
+        ]
+      ],
+      [
+        "sub-limit",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "sub-limit",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "sub-limit",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "sub-limit",
+        "recv",
+        [
+          "err",
+          "maximum subscriptions exceeded"
+        ]
+      ],
+      [
+        "sub-limit",
+        "recv",
+        [
+          "pong"
+        ]
+      ]
+    ]
+  },
+  "passed": true,
+  "reference": "/tmp/nats-rs-clean.TFZYTPCR/reference/nats-server-v2.15.4-linux-amd64/nats-server",
+  "reference_transcripts": {
+    "S07-password-only-not-auth": [
+      [
+        "password-only",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "governance-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "password-only",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "password-only",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "password-only",
+        "recv",
+        [
+          "pong"
+        ]
+      ]
+    ],
+    "S07-token-auth": [
+      [
+        "token-good",
+        "recv",
+        [
+          "info",
+          {
+            "auth_required": true,
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "governance-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "token-good",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "token-good",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "token-good",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "token-bad",
+        "recv",
+        [
+          "info",
+          {
+            "auth_required": true,
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "governance-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "token-bad",
+        "recv",
+        [
+          "err",
+          "Authorization Violation"
+        ]
+      ],
+      [
+        "token-bad",
+        "eof"
+      ],
+      [
+        "token-but-userpass",
+        "recv",
+        [
+          "info",
+          {
+            "auth_required": true,
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "governance-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "token-but-userpass",
+        "recv",
+        [
+          "err",
+          "Authorization Violation"
+        ]
+      ],
+      [
+        "token-but-userpass",
+        "eof"
+      ]
+    ],
+    "S07-token-precedence": [
+      [
+        "precedence-token",
+        "recv",
+        [
+          "info",
+          {
+            "auth_required": true,
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "governance-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "precedence-token",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "precedence-token",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "precedence-token",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "precedence-password",
+        "recv",
+        [
+          "info",
+          {
+            "auth_required": true,
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "governance-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "precedence-password",
+        "recv",
+        [
+          "err",
+          "Authorization Violation"
+        ]
+      ],
+      [
+        "precedence-password",
+        "eof"
+      ]
+    ],
+    "S07-userpass-auth": [
+      [
+        "auth-good",
+        "recv",
+        [
+          "info",
+          {
+            "auth_required": true,
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "governance-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "auth-good",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "auth-good",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "auth-good",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "auth-good",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "auth-good",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "auth-good",
+        "recv",
+        [
+          "msg",
+          "secure",
+          "1",
+          null,
+          "6f6b"
+        ]
+      ],
+      [
+        "auth-good",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "auth-bad-pass",
+        "recv",
+        [
+          "info",
+          {
+            "auth_required": true,
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "governance-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "auth-bad-pass",
+        "recv",
+        [
+          "err",
+          "Authorization Violation"
+        ]
+      ],
+      [
+        "auth-bad-pass",
+        "eof"
+      ],
+      [
+        "auth-bad-user",
+        "recv",
+        [
+          "info",
+          {
+            "auth_required": true,
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "governance-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "auth-bad-user",
+        "recv",
+        [
+          "err",
+          "Authorization Violation"
+        ]
+      ],
+      [
+        "auth-bad-user",
+        "eof"
+      ],
+      [
+        "auth-missing",
+        "recv",
+        [
+          "info",
+          {
+            "auth_required": true,
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "governance-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "auth-missing",
+        "recv",
+        [
+          "err",
+          "Authorization Violation"
+        ]
+      ],
+      [
+        "auth-missing",
+        "eof"
+      ],
+      [
+        "auth-ping-first",
+        "recv",
+        [
+          "info",
+          {
+            "auth_required": true,
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "governance-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "auth-ping-first",
+        "recv",
+        [
+          "err",
+          "Authorization Violation"
+        ]
+      ],
+      [
+        "auth-ping-first",
+        "eof"
+      ],
+      [
+        "auth-good",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "auth-good",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "auth-good",
+        "recv",
+        [
+          "err",
+          "Authorization Violation"
+        ]
+      ],
+      [
+        "auth-good",
+        "eof"
+      ],
+      [
+        "auth-timeout",
+        "recv",
+        [
+          "info",
+          {
+            "auth_required": true,
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "governance-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "auth-timeout",
+        "recv",
+        [
+          "err",
+          "Authentication Timeout"
+        ]
+      ],
+      [
+        "auth-timeout",
+        "eof"
+      ]
+    ],
+    "S08-keepalive": [
+      [
+        "keepalive-stale",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "governance-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "keepalive-stale",
+        "recv",
+        [
+          "ping"
+        ]
+      ],
+      [
+        "keepalive-stale",
+        "recv",
+        [
+          "ping"
+        ]
+      ],
+      [
+        "keepalive-stale",
+        "recv",
+        [
+          "err",
+          "Stale Connection"
+        ]
+      ],
+      [
+        "keepalive-stale",
+        "eof"
+      ],
+      [
+        "keepalive-responsive",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "governance-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "keepalive-responsive",
+        "invariant",
+        {
+          "pings_answered": 3,
+          "still_alive": true
+        }
+      ]
+    ],
+    "S09-connection-limit": [
+      [
+        "conn-limit-1",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "governance-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "conn-limit-1",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "conn-limit-1",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "conn-limit-1",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "conn-limit-2",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "governance-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "conn-limit-2",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "conn-limit-2",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "conn-limit-3",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "governance-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "conn-limit-3",
+        "recv",
+        [
+          "err",
+          "maximum connections exceeded"
+        ]
+      ],
+      [
+        "conn-limit-3",
+        "eof"
+      ],
+      [
+        "conn-limit-replacement",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "governance-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "conn-limit-replacement",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "conn-limit-replacement",
+        "recv",
+        [
+          "pong"
+        ]
+      ]
+    ],
+    "S09-subscription-limit": [
+      [
+        "sub-limit",
+        "recv",
+        [
+          "info",
+          {
+            "client_ip": "127.0.0.1",
+            "headers": true,
+            "host": "127.0.0.1",
+            "max_payload": 1048576,
+            "proto": 1,
+            "server_name": "governance-probe",
+            "version": "2.15.4"
+          }
+        ]
+      ],
+      [
+        "sub-limit",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "sub-limit",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "sub-limit",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "sub-limit",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "sub-limit",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "sub-limit",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "sub-limit",
+        "recv",
+        [
+          "err",
+          "maximum subscriptions exceeded"
+        ]
+      ],
+      [
+        "sub-limit",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "sub-limit",
+        "recv",
+        [
+          "err",
+          "maximum subscriptions exceeded"
+        ]
+      ],
+      [
+        "sub-limit",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "sub-limit",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "sub-limit",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "sub-limit",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "sub-limit",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "sub-limit",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "sub-limit",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "sub-limit",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "sub-limit",
+        "recv",
+        [
+          "msg",
+          "two",
+          "b",
+          null,
+          "78"
+        ]
+      ],
+      [
+        "sub-limit",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "sub-limit",
+        "recv",
+        [
+          "ok"
+        ]
+      ],
+      [
+        "sub-limit",
+        "recv",
+        [
+          "pong"
+        ]
+      ],
+      [
+        "sub-limit",
+        "recv",
+        [
+          "err",
+          "maximum subscriptions exceeded"
+        ]
+      ],
+      [
+        "sub-limit",
+        "recv",
+        [
+          "pong"
+        ]
+      ]
+    ]
+  },
+  "scenarios": [
+    {
+      "candidate_events": 27,
+      "equal": true,
+      "reference_events": 27,
+      "scenario": "S07-userpass-auth"
+    },
+    {
+      "candidate_events": 10,
+      "equal": true,
+      "reference_events": 10,
+      "scenario": "S07-token-auth"
+    },
+    {
+      "candidate_events": 7,
+      "equal": true,
+      "reference_events": 7,
+      "scenario": "S07-token-precedence"
+    },
+    {
+      "candidate_events": 4,
+      "equal": true,
+      "reference_events": 4,
+      "scenario": "S07-password-only-not-auth"
+    },
+    {
+      "candidate_events": 7,
+      "equal": true,
+      "reference_events": 7,
+      "scenario": "S08-keepalive"
+    },
+    {
+      "candidate_events": 13,
+      "equal": true,
+      "reference_events": 13,
+      "scenario": "S09-connection-limit"
+    },
+    {
+      "candidate_events": 24,
+      "equal": true,
+      "reference_events": 24,
+      "scenario": "S09-subscription-limit"
+    }
+  ],
+  "target_nats_server": "v2.15.4"
+}
