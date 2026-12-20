@@ -2,6 +2,42 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.8.0] - 2026-12-21
+
+### 新增
+
+- S15 JetStream pull 重投递（单账户内存子集）：
+  - `-NAK`：将 pending 标记为立即允许下一次 MSG.NEXT 重投递；
+  - `ack_wait` 到期：下一次 `fetch`/MSG.NEXT 优先重投递超过 ack_wait 的 pending 消息；
+  - `JsPending{consumer_seq, deliveries, delivered_at, redeliver_at}`；
+  - 每次交付（含重投递）递增 `delivered.consumer_seq`，`delivered.stream_seq` 为本次 Stream seq；
+  - `num_redelivered` 为当前 pending 中 deliveries>1 的条数，ACK 移除后归零；
+  - 只有空载荷/`+ACK` 清除 pending 并推进 ack_floor；NAK/ack_wait 不推进 ack_floor；
+  - 重投递保留原始 subject/payload，产生新的 `$JS.ACK...` reply（delivery count 递增）；
+  - 无后台 timer；只在客户端下一次 MSG.NEXT 时检查/重投递。
+- 新增 S15 五图文档；`tests/jetstream.rs` 扩展至 6 个测试；
+  新增 `tests/differential/jetstream_redelivery.py`（11 个归一化事件）与
+  `tests/interop/nats_py_jetstream_redelivery.py`（nats-py `msg.nak()`、`msg.ack()`、ack_wait 0.2s）。
+
+### 验证
+
+- Rust 测试：29 单元 + 15 core + 8 governance + 5 authorization + 3 TLS + 2 monitoring + 6 JetStream
+  = **68 通过，0 失败**。
+- 既有差分保持：core 164+13；governance 92；authorization 129；TLS 30；monitoring 11；
+  JetStream Stream 14；JetStream consumer 9。
+- 新增 redelivery 差分：**11 个归一化事件一致**（NAK 立即重投、ack_wait 到期重投、ACK/wait 后 INFO）。
+- nats-py 七套互操作（新增 NAK/ack_wait redelivery）在参考与候选均通过。
+- 干净环境证据：`artifacts/verification/v0.8.0/`。
+
+### 尚未实现 / 仅子集
+
+- 仅下一次 MSG.NEXT 检查重投递，无后台主动 timer/push；不支持 `max_deliver` 执行、`+TERM`、
+  `+WPI`、延迟 NAK、backoff、max_ack_pending 拒绝、流控/心跳/优先级/pin、push consumer、
+  filter_subjects 数组、消费者 LIST/NAMES、持久化/复制、KV/Object Store。
+- 仍缺 STREAM.UPDATE/LIST/NAMES、MSG.DELETE、DIRECT.GET、带参数 PURGE、流限额执行、
+  去重窗口、TTL/rollup、file 存储、Raft/集群；以及 routes/gateway/leafnode、MQTT、WebSocket、
+  nkey/JWT/operator、多账户、queue-qualified/allow_responses、完整配置/热重载等。
+
 ## [0.7.0] - 2026-12-21
 
 ### 新增
@@ -275,3 +311,4 @@
 [0.5.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.5.0
 [0.6.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.6.0
 [0.7.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.7.0
+[0.8.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.8.0

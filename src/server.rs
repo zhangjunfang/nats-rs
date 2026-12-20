@@ -336,7 +336,15 @@ struct JsConsumer {
     delivered_consumer_seq: u64,
     ack_floor_stream_seq: u64,
     ack_floor_consumer_seq: u64,
-    pending: BTreeMap<u64, u64>,
+    pending: BTreeMap<u64, JsPending>,
+}
+
+#[derive(Clone)]
+struct JsPending {
+    consumer_seq: u64,
+    deliveries: u64,
+    delivered_at: tokio::time::Instant,
+    redeliver_at: Option<tokio::time::Instant>,
 }
 
 type JsDelivery = (String, Option<Vec<u8>>, String, Vec<u8>);
@@ -1922,7 +1930,11 @@ fn js_consumer_json(
             "stream_seq": consumer.ack_floor_stream_seq,
         },
         "num_ack_pending": consumer.pending.len(),
-        "num_redelivered": 0,
+        "num_redelivered": consumer
+            .pending
+            .values()
+            .filter(|pending| pending.deliveries > 1)
+            .count(),
         "num_waiting": 0,
         "num_pending": num_pending,
         "ts": js_now(),
@@ -1947,58 +1959,96 @@ fn js_consumer_next(
         .get("no_wait")
         .and_then(Value::as_bool)
         .unwrap_or(false);
-    let Some(stream) = state.js_streams.get(stream_name) else {
-        return Some(js_error(
-            "consumer_next_response",
-            404,
-            10059,
-            "stream not found",
-        ));
-    };
-    let Some(consumer) = stream.consumers.get(consumer_name).cloned() else {
-        return Some(js_error(
-            "consumer_next_response",
-            404,
-            10014,
-            "consumer not found",
-        ));
-    };
-    let filter = consumer.filter_subject.as_deref();
-    let messages: Vec<JsMessage> = stream
-        .messages
-        .values()
-        .filter(|message| message.seq >= consumer.next_seq)
-        .filter(|message| {
-            filter.is_none_or(|pattern| subject_matches_filter(&message.subject, pattern))
-        })
-        .take(batch)
-        .cloned()
-        .collect();
+    let now = tokio::time::Instant::now();
     let stream = state.js_streams.get_mut(stream_name)?;
+    let consumer_snapshot = stream.consumers.get(consumer_name)?.clone();
+    let ack_wait = Duration::from_nanos(
+        consumer_snapshot
+            .config
+            .get("ack_wait")
+            .and_then(Value::as_u64)
+            .unwrap_or(30_000_000_000),
+    );
+    let mut redelivery_keys: Vec<(u64, u64)> = consumer_snapshot
+        .pending
+        .iter()
+        .filter(|(_, pending)| match pending.redeliver_at {
+            Some(redeliver_at) => now >= redeliver_at,
+            None => now.saturating_duration_since(pending.delivered_at) >= ack_wait,
+        })
+        .map(|(stream_seq, pending)| (pending.consumer_seq, *stream_seq))
+        .collect();
+    redelivery_keys.sort_unstable();
+    let redelivery_messages: Vec<JsMessage> = redelivery_keys
+        .into_iter()
+        .take(batch)
+        .filter_map(|(_, stream_seq)| stream.messages.get(&stream_seq).cloned())
+        .collect();
+    let remaining = batch.saturating_sub(redelivery_messages.len());
+    let filter = consumer_snapshot.filter_subject.as_deref();
+    let new_messages: Vec<JsMessage> = if remaining == 0 {
+        Vec::new()
+    } else {
+        stream
+            .messages
+            .values()
+            .filter(|message| message.seq >= consumer_snapshot.next_seq)
+            .filter(|message| {
+                filter.is_none_or(|pattern| subject_matches_filter(&message.subject, pattern))
+            })
+            .take(remaining)
+            .cloned()
+            .collect()
+    };
     let consumer = stream.consumers.get_mut(consumer_name)?;
     let mut deliveries: Vec<JsDelivery> = Vec::new();
-    for message in &messages {
+    for message in redelivery_messages {
+        consumer.delivered_stream_seq = message.seq;
+        consumer.delivered_consumer_seq = consumer.delivered_consumer_seq.saturating_add(1);
+        let consumer_seq = consumer.delivered_consumer_seq;
+        let Some(pending) = consumer.pending.get_mut(&message.seq) else {
+            continue;
+        };
+        pending.deliveries = pending.deliveries.saturating_add(1);
+        pending.delivered_at = now;
+        pending.redeliver_at = None;
+        pending.consumer_seq = consumer_seq;
+        let delivery_count = pending.deliveries;
+        let ack_subject = ack_reply_subject(
+            stream_name,
+            consumer_name,
+            delivery_count,
+            message.seq,
+            consumer_seq,
+            consumer.pending.len(),
+        );
+        deliveries.push((message.subject, message.headers, ack_subject, message.data));
+    }
+    for message in new_messages {
         consumer.next_seq = message.seq.saturating_add(1);
         consumer.delivered_stream_seq = message.seq;
         consumer.delivered_consumer_seq = consumer.delivered_consumer_seq.saturating_add(1);
         let consumer_seq = consumer.delivered_consumer_seq;
-        consumer.pending.insert(message.seq, consumer_seq);
-        let timestamp = SystemTime::now()
-            .duration_since(SystemTime::UNIX_EPOCH)
-            .map(|duration| duration.as_nanos())
-            .unwrap_or(0);
-        let ack_subject = format!(
-            "$JS.ACK.{stream_name}.{consumer_name}.1.{}.{consumer_seq}.{timestamp}.{}",
+        consumer.pending.insert(
             message.seq,
-            consumer.pending.len()
+            JsPending {
+                consumer_seq,
+                deliveries: 1,
+                delivered_at: now,
+                redeliver_at: None,
+            },
         );
-        deliveries.push((
-            message.subject.clone(),
-            message.headers.clone(),
-            ack_subject,
-            message.data.clone(),
-        ));
+        let ack_subject = ack_reply_subject(
+            stream_name,
+            consumer_name,
+            1,
+            message.seq,
+            consumer_seq,
+            consumer.pending.len(),
+        );
+        deliveries.push((message.subject, message.headers, ack_subject, message.data));
     }
+    let delivered_count = deliveries.len();
     for (original_subject, headers, ack_subject, data) in deliveries {
         state.deliver_js_message(
             reply,
@@ -2008,13 +2058,30 @@ fn js_consumer_next(
             &data,
         );
     }
-    if no_wait && messages.len() < batch {
+    if no_wait && delivered_count < batch {
         state.publish_internal_reply(reply, None, Some(b"NATS/1.0 404 No Messages\r\n\r\n"), b"");
     }
     None
 }
 
-fn js_ack(state: &mut State, subject: &str) {
+fn ack_reply_subject(
+    stream_name: &str,
+    consumer_name: &str,
+    deliveries: u64,
+    stream_seq: u64,
+    consumer_seq: u64,
+    pending: usize,
+) -> String {
+    let timestamp = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map(|duration| duration.as_nanos())
+        .unwrap_or(0);
+    format!(
+        "$JS.ACK.{stream_name}.{consumer_name}.{deliveries}.{stream_seq}.{consumer_seq}.{timestamp}.{pending}"
+    )
+}
+
+fn js_ack(state: &mut State, subject: &str, payload: &[u8]) {
     let tokens: Vec<&str> = subject.split('.').collect();
     if tokens.len() < 9 || tokens[0] != "$JS" || tokens[1] != "ACK" {
         return;
@@ -2030,9 +2097,18 @@ fn js_ack(state: &mut State, subject: &str) {
     let Some(consumer) = stream.consumers.get_mut(consumer_name) else {
         return;
     };
-    if let Some(consumer_seq) = consumer.pending.remove(&stream_seq) {
+    if payload == b"-NAK" {
+        if let Some(pending) = consumer.pending.get_mut(&stream_seq) {
+            pending.redeliver_at = Some(tokio::time::Instant::now());
+        }
+        return;
+    }
+    if !payload.is_empty() && payload != b"+ACK" {
+        return;
+    }
+    if let Some(pending) = consumer.pending.remove(&stream_seq) {
         consumer.ack_floor_stream_seq = consumer.ack_floor_stream_seq.max(stream_seq);
-        consumer.ack_floor_consumer_seq = consumer.ack_floor_consumer_seq.max(consumer_seq);
+        consumer.ack_floor_consumer_seq = consumer.ack_floor_consumer_seq.max(pending.consumer_seq);
     }
 }
 
@@ -2405,7 +2481,7 @@ fn publish_client_message(
     payload: &[u8],
 ) {
     if shared.config.jetstream && subject.starts_with("$JS.ACK.") {
-        js_ack(state, subject);
+        js_ack(state, subject, payload);
         return;
     }
     if shared.config.jetstream && subject.starts_with("$JS.API.") {

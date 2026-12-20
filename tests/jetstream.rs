@@ -1,6 +1,7 @@
 mod common;
 
 use std::net::{IpAddr, Ipv4Addr};
+use std::time::Duration;
 
 use common::{Client, Frame, TestServer};
 use nats_rs::ServerConfig;
@@ -327,4 +328,188 @@ async fn send_raw_pub(client: &mut Client, subject: &str, payload: &[u8]) {
     client.send(header.as_bytes()).await;
     client.send(payload).await;
     client.send(b"\r\n").await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn nak_redelivers_immediately_and_ack_floor_advances_only_on_ack() {
+    let server = TestServer::with_config(local_js_config(true)).await;
+    let (mut client, _info) = Client::connect_and_read_info(server.addr()).await;
+    client
+        .send_text(
+            "CONNECT {\"verbose\":false,\"pedantic\":false,\"headers\":true,\"protocol\":0}\r\n\
+             SUB _INBOX.js 1\r\nSUB _INBOX.pull 2\r\nPING\r\n",
+        )
+        .await;
+    assert_eq!(client.read_frame().await, Frame::Pong);
+    setup_orders_with_consumer(&mut client).await;
+
+    let frame = request_with_reply(
+        &mut client,
+        "$JS.API.CONSUMER.MSG.NEXT.ORDERS.worker",
+        "_INBOX.pull",
+        b"{\"batch\":1}",
+    )
+    .await;
+    let ack_reply = match frame {
+        Frame::Msg {
+            subject,
+            reply,
+            payload,
+            ..
+        } => {
+            assert_eq!(subject, "orders.new");
+            assert_eq!(payload, b"hello");
+            reply.expect("ACK reply")
+        }
+        other => panic!("expected first delivery, got {other:?}"),
+    };
+    assert!(ack_reply.starts_with("$JS.ACK.ORDERS.worker.1.1.1."));
+    send_raw_pub(&mut client, &ack_reply, b"-NAK").await;
+    client.send_text("PING\r\n").await;
+    assert_eq!(client.read_frame().await, Frame::Pong);
+
+    let info = js_request(&mut client, "$JS.API.CONSUMER.INFO.ORDERS.worker", b"{}").await;
+    assert_eq!(info["delivered"]["consumer_seq"], 1);
+    assert_eq!(info["num_ack_pending"], 1);
+    assert_eq!(info["num_redelivered"], 0);
+    assert_eq!(info["ack_floor"]["stream_seq"], 0);
+
+    let frame = request_with_reply(
+        &mut client,
+        "$JS.API.CONSUMER.MSG.NEXT.ORDERS.worker",
+        "_INBOX.pull",
+        b"{\"batch\":1}",
+    )
+    .await;
+    let ack_reply = match frame {
+        Frame::Msg {
+            subject,
+            reply,
+            payload,
+            ..
+        } => {
+            assert_eq!(subject, "orders.new");
+            assert_eq!(payload, b"hello");
+            reply.expect("redelivery ACK reply")
+        }
+        other => panic!("expected NAK redelivery, got {other:?}"),
+    };
+    assert!(ack_reply.starts_with("$JS.ACK.ORDERS.worker.2.1.2."));
+    let info = js_request(&mut client, "$JS.API.CONSUMER.INFO.ORDERS.worker", b"{}").await;
+    assert_eq!(info["delivered"]["consumer_seq"], 2);
+    assert_eq!(info["delivered"]["stream_seq"], 1);
+    assert_eq!(info["num_redelivered"], 1);
+    assert_eq!(info["num_ack_pending"], 1);
+    assert_eq!(info["ack_floor"]["stream_seq"], 0);
+
+    send_raw_pub(&mut client, &ack_reply, b"").await;
+    client.send_text("PING\r\n").await;
+    assert_eq!(client.read_frame().await, Frame::Pong);
+    let info = js_request(&mut client, "$JS.API.CONSUMER.INFO.ORDERS.worker", b"{}").await;
+    assert_eq!(info["ack_floor"]["consumer_seq"], 2);
+    assert_eq!(info["ack_floor"]["stream_seq"], 1);
+    assert_eq!(info["num_ack_pending"], 0);
+    assert_eq!(info["num_redelivered"], 0);
+    server.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn pending_message_is_redelivered_after_ack_wait_elapses() {
+    let server = TestServer::with_config(local_js_config(true)).await;
+    let (mut client, _info) = Client::connect_and_read_info(server.addr()).await;
+    client
+        .send_text(
+            "CONNECT {\"verbose\":false,\"pedantic\":false,\"headers\":true,\"protocol\":0}\r\n\
+             SUB _INBOX.js 1\r\nSUB _INBOX.pull 2\r\nPING\r\n",
+        )
+        .await;
+    assert_eq!(client.read_frame().await, Frame::Pong);
+
+    let create = json!({
+        "name": "RETRY",
+        "subjects": ["retry.*"],
+        "storage": "memory",
+    })
+    .to_string();
+    let _ = js_request(
+        &mut client,
+        "$JS.API.STREAM.CREATE.RETRY",
+        create.as_bytes(),
+    )
+    .await;
+    let ack = js_request(&mut client, "retry.a", b"one").await;
+    assert_eq!(ack["seq"], 1);
+    let config = json!({
+        "stream_name": "RETRY",
+        "config": {
+            "name": "slow",
+            "durable_name": "slow",
+            "filter_subject": "retry.*",
+            "ack_wait": 50_000_000u64,
+            "deliver_policy": "all",
+            "ack_policy": "explicit",
+            "replay_policy": "instant",
+        },
+    })
+    .to_string();
+    let created = js_request(
+        &mut client,
+        "$JS.API.CONSUMER.CREATE.RETRY.slow.retry.*",
+        config.as_bytes(),
+    )
+    .await;
+    assert_eq!(created["config"]["ack_wait"], 50_000_000u64);
+
+    let frame = request_with_reply(
+        &mut client,
+        "$JS.API.CONSUMER.MSG.NEXT.RETRY.slow",
+        "_INBOX.pull",
+        b"{\"batch\":1}",
+    )
+    .await;
+    let ack_reply = match frame {
+        Frame::Msg {
+            subject,
+            reply,
+            payload,
+            ..
+        } => {
+            assert_eq!(subject, "retry.a");
+            assert_eq!(payload, b"one");
+            reply.expect("ACK reply")
+        }
+        other => panic!("expected first retry delivery, got {other:?}"),
+    };
+    tokio::time::sleep(Duration::from_millis(80)).await;
+    let frame = request_with_reply(
+        &mut client,
+        "$JS.API.CONSUMER.MSG.NEXT.RETRY.slow",
+        "_INBOX.pull",
+        b"{\"batch\":1}",
+    )
+    .await;
+    let (redelivered_reply, redelivered) = match frame {
+        Frame::Msg {
+            subject,
+            reply,
+            payload,
+            ..
+        } => {
+            assert_eq!(subject, "retry.a");
+            assert_eq!(payload, b"one");
+            (reply.expect("ACK reply"), payload)
+        }
+        other => panic!("expected ack_wait redelivery, got {other:?}"),
+    };
+    assert_eq!(redelivered, b"one");
+    assert!(redelivered_reply.starts_with("$JS.ACK.RETRY.slow.2.1.2."));
+    let info = js_request(&mut client, "$JS.API.CONSUMER.INFO.RETRY.slow", b"{}").await;
+    assert_eq!(info["delivered"]["consumer_seq"], 2);
+    assert_eq!(info["delivered"]["stream_seq"], 1);
+    assert_eq!(info["num_redelivered"], 1);
+    assert_eq!(info["num_ack_pending"], 1);
+    send_raw_pub(&mut client, &ack_reply, b"").await;
+    client.send_text("PING\r\n").await;
+    assert_eq!(client.read_frame().await, Frame::Pong);
+    server.shutdown().await;
 }
