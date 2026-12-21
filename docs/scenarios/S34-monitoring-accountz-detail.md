@@ -22,7 +22,7 @@
 - 验证：
   - 差分 `monitoring_accountz_detail.py` 总计 **22 个归一化事件**（S34–S36 共用）：S34 自身包括空闲 `$G` 两条和 subscribed-before-publish `$G` 两条；S36 另有 8 个动态状态 × 2 条；S35 另有空闲 `$SYS` 两条；
   - HTTP 互操作 `monitoring_accountz_detail.py` 总计 **13 个检查**：S34 空闲 `$G` 两条 + subscribed-before-publish 1 条，其余为 `$SYS` 与 S36；
-  - Rust monitoring **17 个测试**（总 101，含1 Rust external reference differential；含 S37 `/subsz`2、S38 `/jsz`2、S40 accountz JS-on、S41 subsz JS-on、S42 jsz dynamic与S44 redelivery测试）：`accountz_idle_default_account_detail_subset`、`accountz_g_detail_counts_subscribed_client_before_any_publish`、`accountz_g_detail_tracks_publish_l1_cache_hits_and_removals` 等；
+  - Rust monitoring **17 个测试**（总 102，含2 Rust external reference differential；含 S37 `/subsz`2、S38 `/jsz`2、S40 accountz JS-on、S41 subsz JS-on、S42 jsz dynamic与S44 redelivery测试）：`accountz_idle_default_account_detail_subset`、`accountz_g_detail_counts_subscribed_client_before_any_publish`、`accountz_g_detail_tracks_publish_l1_cache_hits_and_removals` 等；
   - server_id/now/update_time 归一化，imports 按 (to,subject) 排序后比较完整 JSON；参考/候选一致。
 
 **不包含 / 声明限制**：

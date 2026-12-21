@@ -20,7 +20,7 @@
 - 验证：
   - 差分 `monitoring_accountz_detail.py` 总计 **22 个归一化事件**（S34–S36 共用）：S35 负责空闲 `$SYS` 与 `?acc=$SYS&include_unused=true` 两条；
   - HTTP 互操作 `monitoring_accountz_detail.py` 总计 **13 个检查**：S35 负责空闲 `$SYS` 两条；断言 account_name/name_tag `$SYS`、is_system true、subscriptions56、exports 4 条 subject 集合、imports 1 条 share true、完整 sublist_stats；
-  - Rust monitoring **17 个测试**（总 101，含1 Rust external reference differential；含 S37 `/subsz`2、S38 `/jsz`2、S40 accountz JS-on、S41 subsz JS-on、S42 jsz dynamic与S44 redelivery测试）：`accountz_idle_default_account_detail_subset` 包含 `$SYS` 固定断言；`accountz_g_detail_tracks_publish_l1_cache_hits_and_removals` 等覆盖 `$G` 动态；差分中 `$SYS` 空闲状态与参考一致。
+  - Rust monitoring **17 个测试**（总 102，含2 Rust external reference differential；含 S37 `/subsz`2、S38 `/jsz`2、S40 accountz JS-on、S41 subsz JS-on、S42 jsz dynamic与S44 redelivery测试）：`accountz_idle_default_account_detail_subset` 包含 `$SYS` 固定断言；`accountz_g_detail_tracks_publish_l1_cache_hits_and_removals` 等覆盖 `$G` 动态；差分中 `$SYS` 空闲状态与参考一致。
 
 **不包含 / 声明限制**：
 - S35 自身仅支持**无客户端连接 + JetStream 关闭**的 `$SYS` 固定投影；JS on 原始基线由 S40 补充为58订阅/5 exports；任何客户端 PUB/SUB 或 API 活动后的 `$SYS` 动态仍返回501（参考200动态详情，未对齐）；

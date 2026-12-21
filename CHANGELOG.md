@@ -2,6 +2,31 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.42.0] - 2026-12-21
+
+### 新增
+
+- Rust 测试迁移第二阶段：`tests/reference_differential.rs` 新增 **S43 consumer_detail 外部参考差分**（同一 Rust harness，无Python依赖）：
+  - `s43_consumer_detail_reference_differential_in_rust`：环境变量 `NATS_RS_REFERENCE_BIN`/`NATS_RS_CANDIDATE_BIN` 缺省时条件skip，clean-test第77步实际运行；
+  - 复用 Rust `RawClient` 启动参考v2.15.4与候选release（各自临时store，同server名`rustdiff43`），Rust HTTP chunked解码 GET `/jsz?consumers=1`/`&config=1`/`streams=1&consumers=1`/`acc=$G&consumers=1`/`offset=0&limit=1`；
+  - 工作负载：STREAM.CREATE ORDERS + 两消息hello/world!! + durable explicit pull consumer C1；pull hello→ACK→pull world!!→ACK→断开；
+  - 对比 **12 normalized events** 候选=参考，并显式断言创建后delivered0/0 num_pending2无config；config=1 metadata仅`_nats.req.level`；首条交付delivered1/1 ackpending1 pending1；ACK后floor1/1 ackpending0 pending1；第二条交付delivered2/2 ackpending1 pending0；ACK后floor2/2；全事件API total2/errors0；
+  - 实测 `S43 rust reference differential: PASS (12 normalized events)`；S44 Rust harness `PASS (10 normalized events)`继续通过。
+- clean-test仍77步；第77步 `cargo test --test reference_differential` 现在实际运行2个Rust外部参考差分测试，日志110同时包含S43/S44 PASS；summary增加 `checks.rust_reference_differential_s43:"pass"` 与 `rust_reference_differential_s43_events:12`（S44仍10）。
+- Rust测试总数 **102通过**：库单元32 + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream19 + **Rust reference differential2**；普通无env cargo test时两个外部测试条件skip返回，clean-test实际执行。
+- 版本 **0.42.0**；服务端算法无改动；仍44场景/220图；`docs/rust-testing.md`/README/docs README/architecture/upstream-baseline/verification/traceability/CHANGELOG同步。
+
+### 验证结果（v0.42.0 clean run）
+
+- 干净WSL环境 `scripts/clean-test.sh` **77步**（本次 `KIRI_SKIP=1`：Docker Hub镜像拉取网络挂起仍未恢复，用户允许Kiri或WSL，未伪造Kiri报告；最后Kiri9/9实测仍v0.39.0）；
+- Rust **102通过**；Rust外部参考差分实际 **S43 12 + S44 10 = 22 normalized events PASS**；S42–S44历史Python差分/interop继续回归；
+- 证据 `artifacts/verification/v0.42.0/`，日志110。
+
+### 未完成 / 后续
+
+- Rust迁移仍只覆盖S43/S44 consumer_detail两个外部参考差分；历史 `tests/differential/*.py`、`tests/interop/*.py` 仍保留为辅助校验，未全量迁移；不宣称已无Python；
+- 业务边界同v0.41/S44（push/ack_wait timeout/多次NAK/max_deliver/多pending等未实现），总体未全量1:1。
+
 ## [0.41.0] - 2026-12-21
 
 ### 新增
@@ -1482,3 +1507,4 @@
 [0.39.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.39.0
 [0.40.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.40.0
 [0.41.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.41.0
+[0.42.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.42.0

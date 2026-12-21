@@ -362,6 +362,198 @@ fn run_suite(binary: &Path, client_port: u16, monitor_port: u16, store_dir: &Pat
     events
 }
 
+fn run_s43_suite(
+    binary: &Path,
+    client_port: u16,
+    monitor_port: u16,
+    store_dir: &Path,
+) -> Vec<Value> {
+    let child = Command::new(binary)
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &client_port.to_string(),
+            "-m",
+            &monitor_port.to_string(),
+            "-n",
+            "rustdiff43",
+            "--jetstream",
+            "--store_dir",
+            &store_dir.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap_or_else(|error| panic!("start {}: {error}", binary.display()));
+    let _guard = ChildGuard(child);
+    let mut raw = RawClient::connect(client_port);
+    connect_with_timeout(monitor_port);
+    std::thread::sleep(Duration::from_millis(100));
+    let mut events = Vec::new();
+    let observe = |monitor_port: u16, path: &str, events: &mut Vec<Value>| {
+        let mut value = http_json(monitor_port, path);
+        normalize(&mut value, "");
+        events.push(value);
+    };
+
+    let created = raw.request(
+        "$JS.API.STREAM.CREATE.ORDERS",
+        &json!({"name":"ORDERS","subjects":["orders.>"],"storage":"memory"}),
+    );
+    assert!(
+        created.get("error").is_none(),
+        "unexpected API error: {created}"
+    );
+    raw.publish("orders.new", b"hello");
+    raw.publish("orders.new", b"world!!");
+    let consumer = raw.request(
+        "$JS.API.CONSUMER.CREATE.ORDERS.C1",
+        &json!({
+            "stream_name":"ORDERS",
+            "config":{"durable_name":"C1","ack_policy":"explicit","filter_subject":"orders.>"}
+        }),
+    );
+    assert!(
+        consumer.get("error").is_none(),
+        "unexpected API error: {consumer}"
+    );
+
+    observe(monitor_port, "/jsz?consumers=1", &mut events);
+    observe(monitor_port, "/jsz?consumers=1&config=1", &mut events);
+    observe(monitor_port, "/jsz?streams=1&consumers=1", &mut events);
+    observe(monitor_port, "/jsz?acc=$G&consumers=1", &mut events);
+    observe(
+        monitor_port,
+        "/jsz?consumers=1&offset=0&limit=1",
+        &mut events,
+    );
+
+    let (first_reply, first_payload) = raw.pull_next();
+    assert_eq!(first_payload, b"hello");
+    assert!(first_reply.starts_with("$JS.ACK.ORDERS.C1."));
+    observe(monitor_port, "/jsz?consumers=1", &mut events);
+    raw.ack(&first_reply);
+    observe(monitor_port, "/jsz?consumers=1", &mut events);
+    observe(monitor_port, "/jsz?consumers=1&config=1", &mut events);
+
+    let (second_reply, second_payload) = raw.pull_next();
+    assert_eq!(second_payload, b"world!!");
+    assert!(second_reply.starts_with("$JS.ACK.ORDERS.C1."));
+    observe(monitor_port, "/jsz?consumers=1", &mut events);
+    raw.ack(&second_reply);
+    observe(monitor_port, "/jsz?consumers=1", &mut events);
+    observe(
+        monitor_port,
+        "/jsz?streams=1&consumers=1&config=1",
+        &mut events,
+    );
+    drop(raw);
+    std::thread::sleep(Duration::from_millis(120));
+    observe(monitor_port, "/jsz?consumers=1", &mut events);
+    events
+}
+
+fn reference_and_candidate() -> Option<(PathBuf, PathBuf)> {
+    let Ok(reference) = std::env::var("NATS_RS_REFERENCE_BIN") else {
+        eprintln!("skip Rust reference differential: NATS_RS_REFERENCE_BIN is not set");
+        return None;
+    };
+    let Ok(candidate) = std::env::var("NATS_RS_CANDIDATE_BIN") else {
+        eprintln!("skip Rust reference differential: NATS_RS_CANDIDATE_BIN is not set");
+        return None;
+    };
+    let reference = PathBuf::from(reference);
+    let candidate = PathBuf::from(candidate);
+    assert!(
+        reference.is_file(),
+        "reference binary missing: {}",
+        reference.display()
+    );
+    assert!(
+        candidate.is_file(),
+        "candidate binary missing: {}",
+        candidate.display()
+    );
+    Some((reference, candidate))
+}
+
+fn unique_workspace(tag: &str) -> PathBuf {
+    let unique = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    std::env::temp_dir().join(format!(
+        "nats-rs-rust-reference-{tag}-{}-{unique}",
+        std::process::id()
+    ))
+}
+
+fn four_ports() -> Vec<u16> {
+    let mut ports = Vec::new();
+    while ports.len() < 4 {
+        let port = free_port();
+        if !ports.contains(&port) {
+            ports.push(port);
+        }
+    }
+    ports
+}
+
+#[test]
+fn s43_consumer_detail_reference_differential_in_rust() {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let store_dir = unique_workspace("s43");
+    let ports = four_ports();
+    let reference_events = run_s43_suite(&reference, ports[0], ports[1], &store_dir);
+    let candidate_events = run_s43_suite(&candidate, ports[2], ports[3], &store_dir);
+    let _ = std::fs::remove_dir_all(&store_dir);
+    assert_eq!(reference_events.len(), 12);
+    assert_eq!(candidate_events.len(), 12);
+    for (index, (reference_event, candidate_event)) in reference_events
+        .iter()
+        .zip(candidate_events.iter())
+        .enumerate()
+    {
+        assert_eq!(
+            candidate_event, reference_event,
+            "S43 normalized event {index} differs from nats-server v2.15.4"
+        );
+    }
+    let detail = |index: usize| -> &Value {
+        &reference_events[index]["account_details"][0]["stream_detail"][0]["consumer_detail"][0]
+    };
+    assert_eq!(
+        detail(0)["delivered"],
+        json!({"consumer_seq":0,"stream_seq":0})
+    );
+    assert_eq!(detail(0)["num_pending"], 2);
+    assert!(detail(0).get("config").is_none());
+    assert_eq!(
+        detail(1)["config"]["metadata"],
+        json!({"_nats.req.level":"0"})
+    );
+    assert_eq!(detail(5)["delivered"]["consumer_seq"], 1);
+    assert_eq!(detail(5)["delivered"]["stream_seq"], 1);
+    assert_eq!(detail(5)["num_ack_pending"], 1);
+    assert_eq!(detail(5)["num_pending"], 1);
+    assert_eq!(detail(6)["ack_floor"]["consumer_seq"], 1);
+    assert_eq!(detail(6)["ack_floor"]["stream_seq"], 1);
+    assert_eq!(detail(6)["num_ack_pending"], 0);
+    assert_eq!(detail(8)["delivered"]["consumer_seq"], 2);
+    assert_eq!(detail(8)["delivered"]["stream_seq"], 2);
+    assert_eq!(detail(8)["num_ack_pending"], 1);
+    assert_eq!(detail(8)["num_pending"], 0);
+    assert_eq!(detail(9)["ack_floor"]["consumer_seq"], 2);
+    assert_eq!(detail(9)["ack_floor"]["stream_seq"], 2);
+    for event in &reference_events {
+        assert_eq!(event["api"], json!({"total":2,"errors":0,"level":5}));
+    }
+    eprintln!("S43 rust reference differential: PASS (12 normalized events)");
+}
+
 #[test]
 fn s44_nak_redelivery_reference_differential_in_rust() {
     let Ok(reference) = std::env::var("NATS_RS_REFERENCE_BIN") else {
