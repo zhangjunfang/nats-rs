@@ -22,6 +22,7 @@
 
 - 干净WSL环境 `scripts/clean-test.sh` **77步**（`KIRI_SKIP=1`，网络镜像拉取/外部下载不可用；用户允许Kiri或WSL；无Kiri报告，最后9/9实测v0.39.0）；
 - 官方 nats.rs 测试参考二进制使用 **本地缓存的官方 nats:2.15.4 镜像中提取的 `/nats-server`**（`nats-server --version`为v2.15.4），避免网络不稳定影响；候选release由干净环境构建；
+- 因crates.io下载超时，本次以 `NATS_CLEAN_REUSE_LOCAL_CARGO_CACHE=1` 仅复制本地registry/index cache到全新CARGO_HOME并使用offline；target/work root仍全新，记录 `clean-env-cargo-cache.log`；
 - Rust **106通过**；参考差分5测试实际全部PASS（共60 normalized events：raw S43 12+S44 10，official S42 16+S43 12+S44 10）；S42–S44历史Python辅助校验继续回归；证据 `artifacts/verification/v0.44.0/`。
 
 ### 未完成 / 边界

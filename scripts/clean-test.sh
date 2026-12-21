@@ -38,6 +38,20 @@ export PIP_DISABLE_PIP_VERSION_CHECK=1
 export PYTHONDONTWRITEBYTECODE=1
 export PYTHONUNBUFFERED=1
 mkdir -p "$CARGO_HOME" "$CARGO_TARGET_DIR" "$PIP_CACHE_DIR" "$WORK_ROOT/reference" "$WORK_ROOT/pydeps"
+if [[ "${NATS_CLEAN_REUSE_LOCAL_CARGO_CACHE:-0}" == "1" && -d /root/.cargo/registry ]]; then
+  # Offline fallback for an unavailable crates.io: copy only the already
+  # downloaded immutable registry/index cache into this run's fresh CARGO_HOME.
+  # The target directory, build artifacts and project work root stay fresh.
+  cp -a /root/.cargo/registry "$CARGO_HOME/registry"
+  export CARGO_NET_OFFLINE="${CARGO_NET_OFFLINE:-true}"
+  mkdir -p "$ARTIFACT_DIR"
+  {
+    echo "local_cargo_registry_cache_reused=/root/.cargo/registry"
+    echo "cargo_net_offline=${CARGO_NET_OFFLINE:-true}"
+    echo "fresh_cargo_home=$CARGO_HOME"
+    echo "fresh_cargo_target=$CARGO_TARGET_DIR"
+  } > "$ARTIFACT_DIR/clean-env-cargo-cache.log"
+fi
 
 WORKTREE_STATUS_BEFORE_TESTS="$(git status --short 2>/dev/null || true)"
 mkdir -p "$ARTIFACT_DIR"
