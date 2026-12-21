@@ -1,0 +1,3 @@
+[PASS] S42-monitoring-jsz-dynamic: 22 normalized events
+report: /mnt/f/DSH-code/nats-rs/artifacts/verification/v0.42.0/monitoring-jsz-dynamic-report.json
+jsz dynamic differential result: PASS

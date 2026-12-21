@@ -1,0 +1,86 @@
+{
+  "binary": "/tmp/nats-rs-clean.1wXXZiV3/reference/nats-server-v2.15.4-linux-amd64/nats-server",
+  "passed": true,
+  "summary": {
+    "checks": [
+      {
+        "client_connections": 0,
+        "event": "idle#$G",
+        "path": "/accountz?acc=$G",
+        "status": 200,
+        "subscriptions": 5
+      },
+      {
+        "client_connections": 0,
+        "event": "idle-include-unused#$G",
+        "path": "/accountz?acc=$G&include_unused=true",
+        "status": 200,
+        "subscriptions": 5
+      },
+      {
+        "client_connections": 1,
+        "event": "after-subs#$G",
+        "path": "/accountz?acc=$G",
+        "status": 200,
+        "subscriptions": 7
+      },
+      {
+        "client_connections": 1,
+        "event": "after-first-pub#$G",
+        "path": "/accountz?acc=$G",
+        "status": 200,
+        "subscriptions": 7
+      },
+      {
+        "client_connections": 1,
+        "event": "after-same-client-l1#$G",
+        "path": "/accountz?acc=$G",
+        "status": 200,
+        "subscriptions": 7
+      },
+      {
+        "client_connections": 2,
+        "event": "after-second-client-cache-hit#$G",
+        "path": "/accountz?acc=$G",
+        "status": 200,
+        "subscriptions": 7
+      },
+      {
+        "client_connections": 2,
+        "event": "after-subscribe-bar#$G",
+        "path": "/accountz?acc=$G",
+        "status": 200,
+        "subscriptions": 8
+      },
+      {
+        "client_connections": 2,
+        "event": "after-pub-following-insert#$G",
+        "path": "/accountz?acc=$G",
+        "status": 200,
+        "subscriptions": 8
+      },
+      {
+        "client_connections": 2,
+        "event": "after-unsub-bar#$G",
+        "path": "/accountz?acc=$G",
+        "status": 200,
+        "subscriptions": 7
+      },
+      {
+        "client_connections": 1,
+        "event": "after-first-disconnect#$G",
+        "path": "/accountz?acc=$G",
+        "status": 200,
+        "subscriptions": 5
+      },
+      {
+        "client_connections": 0,
+        "event": "after-second-disconnect#$G",
+        "path": "/accountz?acc=$G",
+        "status": 200,
+        "subscriptions": 5
+      }
+    ],
+    "events": 11
+  }
+}

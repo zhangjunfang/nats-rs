@@ -1,0 +1,436 @@
+{
+  "candidate": "/tmp/nats-rs-clean.1wXXZiV3/target/release/nats-rs",
+  "candidate_transcript": [
+    [
+      "bytes-pub-1",
+      {
+        "seq": 1,
+        "stream": "BYTES"
+      }
+    ],
+    [
+      "bytes-state-1",
+      {
+        "bytes": 28,
+        "first_seq": 1,
+        "last_seq": 1,
+        "messages": 1,
+        "num_deleted": 0,
+        "num_subjects": 1
+      }
+    ],
+    [
+      "bytes-pub-2",
+      {
+        "seq": 2,
+        "stream": "BYTES"
+      }
+    ],
+    [
+      "bytes-state-2",
+      {
+        "bytes": 74,
+        "first_seq": 1,
+        "last_seq": 2,
+        "messages": 2,
+        "num_deleted": 0,
+        "num_subjects": 1
+      }
+    ],
+    [
+      "bytes-pub-3",
+      {
+        "seq": 3,
+        "stream": "BYTES"
+      }
+    ],
+    [
+      "bytes-state-3",
+      {
+        "bytes": 107,
+        "first_seq": 1,
+        "last_seq": 3,
+        "messages": 3,
+        "num_deleted": 0,
+        "num_subjects": 2
+      }
+    ],
+    [
+      "limitold-pub-1",
+      {
+        "seq": 1,
+        "stream": "LIMITOLD"
+      }
+    ],
+    [
+      "limitold-state-1",
+      {
+        "bytes": 26,
+        "first_seq": 1,
+        "last_seq": 1,
+        "messages": 1,
+        "num_deleted": 0,
+        "num_subjects": 1
+      }
+    ],
+    [
+      "limitold-pub-2",
+      {
+        "seq": 2,
+        "stream": "LIMITOLD"
+      }
+    ],
+    [
+      "limitold-state-2",
+      {
+        "bytes": 26,
+        "first_seq": 2,
+        "last_seq": 2,
+        "messages": 1,
+        "num_deleted": 0,
+        "num_subjects": 1
+      }
+    ],
+    [
+      "limitold-pub-3",
+      {
+        "seq": 3,
+        "stream": "LIMITOLD"
+      }
+    ],
+    [
+      "limitold-state-3",
+      {
+        "bytes": 26,
+        "first_seq": 3,
+        "last_seq": 3,
+        "messages": 1,
+        "num_deleted": 0,
+        "num_subjects": 1
+      }
+    ],
+    [
+      "limitold-pub-4",
+      {
+        "seq": 4,
+        "stream": "LIMITOLD"
+      }
+    ],
+    [
+      "limitold-state-4",
+      {
+        "bytes": 26,
+        "first_seq": 4,
+        "last_seq": 4,
+        "messages": 1,
+        "num_deleted": 0,
+        "num_subjects": 1
+      }
+    ],
+    [
+      "toobig-pub",
+      {
+        "seq": 1,
+        "stream": "TOOBIG"
+      }
+    ],
+    [
+      "toobig-state",
+      {
+        "bytes": 0,
+        "first_seq": 2,
+        "last_seq": 1,
+        "messages": 0,
+        "num_deleted": 0,
+        "num_subjects": 0
+      }
+    ],
+    [
+      "discardnew-pub-1",
+      {
+        "seq": 1,
+        "stream": "DISCARDNEW"
+      }
+    ],
+    [
+      "discardnew-pub-2",
+      {
+        "error": {
+          "code": 503,
+          "description": "maximum bytes exceeded",
+          "err_code": 10077
+        },
+        "seq": 0,
+        "stream": "DISCARDNEW"
+      }
+    ],
+    [
+      "discardnew-pub-3",
+      {
+        "error": {
+          "code": 503,
+          "description": "maximum bytes exceeded",
+          "err_code": 10077
+        },
+        "seq": 0,
+        "stream": "DISCARDNEW"
+      }
+    ],
+    [
+      "discardnew-state",
+      {
+        "bytes": 26,
+        "first_seq": 1,
+        "last_seq": 1,
+        "messages": 1,
+        "num_deleted": 0,
+        "num_subjects": 1
+      }
+    ],
+    [
+      "dntoobig-pub",
+      {
+        "error": {
+          "code": 503,
+          "description": "maximum bytes exceeded",
+          "err_code": 10077
+        },
+        "seq": 0,
+        "stream": "DNTOOBIG"
+      }
+    ],
+    [
+      "dntoobig-state",
+      {
+        "bytes": 0,
+        "first_seq": 0,
+        "last_seq": 0,
+        "messages": 0,
+        "num_deleted": 0,
+        "num_subjects": 0
+      }
+    ]
+  ],
+  "passed": true,
+  "reference": "/tmp/nats-rs-clean.1wXXZiV3/reference/nats-server-v2.15.4-linux-amd64/nats-server",
+  "reference_transcript": [
+    [
+      "bytes-pub-1",
+      {
+        "seq": 1,
+        "stream": "BYTES"
+      }
+    ],
+    [
+      "bytes-state-1",
+      {
+        "bytes": 28,
+        "first_seq": 1,
+        "last_seq": 1,
+        "messages": 1,
+        "num_deleted": 0,
+        "num_subjects": 1
+      }
+    ],
+    [
+      "bytes-pub-2",
+      {
+        "seq": 2,
+        "stream": "BYTES"
+      }
+    ],
+    [
+      "bytes-state-2",
+      {
+        "bytes": 74,
+        "first_seq": 1,
+        "last_seq": 2,
+        "messages": 2,
+        "num_deleted": 0,
+        "num_subjects": 1
+      }
+    ],
+    [
+      "bytes-pub-3",
+      {
+        "seq": 3,
+        "stream": "BYTES"
+      }
+    ],
+    [
+      "bytes-state-3",
+      {
+        "bytes": 107,
+        "first_seq": 1,
+        "last_seq": 3,
+        "messages": 3,
+        "num_deleted": 0,
+        "num_subjects": 2
+      }
+    ],
+    [
+      "limitold-pub-1",
+      {
+        "seq": 1,
+        "stream": "LIMITOLD"
+      }
+    ],
+    [
+      "limitold-state-1",
+      {
+        "bytes": 26,
+        "first_seq": 1,
+        "last_seq": 1,
+        "messages": 1,
+        "num_deleted": 0,
+        "num_subjects": 1
+      }
+    ],
+    [
+      "limitold-pub-2",
+      {
+        "seq": 2,
+        "stream": "LIMITOLD"
+      }
+    ],
+    [
+      "limitold-state-2",
+      {
+        "bytes": 26,
+        "first_seq": 2,
+        "last_seq": 2,
+        "messages": 1,
+        "num_deleted": 0,
+        "num_subjects": 1
+      }
+    ],
+    [
+      "limitold-pub-3",
+      {
+        "seq": 3,
+        "stream": "LIMITOLD"
+      }
+    ],
+    [
+      "limitold-state-3",
+      {
+        "bytes": 26,
+        "first_seq": 3,
+        "last_seq": 3,
+        "messages": 1,
+        "num_deleted": 0,
+        "num_subjects": 1
+      }
+    ],
+    [
+      "limitold-pub-4",
+      {
+        "seq": 4,
+        "stream": "LIMITOLD"
+      }
+    ],
+    [
+      "limitold-state-4",
+      {
+        "bytes": 26,
+        "first_seq": 4,
+        "last_seq": 4,
+        "messages": 1,
+        "num_deleted": 0,
+        "num_subjects": 1
+      }
+    ],
+    [
+      "toobig-pub",
+      {
+        "seq": 1,
+        "stream": "TOOBIG"
+      }
+    ],
+    [
+      "toobig-state",
+      {
+        "bytes": 0,
+        "first_seq": 2,
+        "last_seq": 1,
+        "messages": 0,
+        "num_deleted": 0,
+        "num_subjects": 0
+      }
+    ],
+    [
+      "discardnew-pub-1",
+      {
+        "seq": 1,
+        "stream": "DISCARDNEW"
+      }
+    ],
+    [
+      "discardnew-pub-2",
+      {
+        "error": {
+          "code": 503,
+          "description": "maximum bytes exceeded",
+          "err_code": 10077
+        },
+        "seq": 0,
+        "stream": "DISCARDNEW"
+      }
+    ],
+    [
+      "discardnew-pub-3",
+      {
+        "error": {
+          "code": 503,
+          "description": "maximum bytes exceeded",
+          "err_code": 10077
+        },
+        "seq": 0,
+        "stream": "DISCARDNEW"
+      }
+    ],
+    [
+      "discardnew-state",
+      {
+        "bytes": 26,
+        "first_seq": 1,
+        "last_seq": 1,
+        "messages": 1,
+        "num_deleted": 0,
+        "num_subjects": 1
+      }
+    ],
+    [
+      "dntoobig-pub",
+      {
+        "error": {
+          "code": 503,
+          "description": "maximum bytes exceeded",
+          "err_code": 10077
+        },
+        "seq": 0,
+        "stream": "DNTOOBIG"
+      }
+    ],
+    [
+      "dntoobig-state",
+      {
+        "bytes": 0,
+        "first_seq": 0,
+        "last_seq": 0,
+        "messages": 0,
+        "num_deleted": 0,
+        "num_subjects": 0
+      }
+    ]
+  ],
+  "scenarios": [
+    {
+      "candidate_events": 22,
+      "equal": true,
+      "reference_events": 22,
+      "scenario": "S27-jetstream-max-bytes"
+    }
+  ],
+  "target_nats_server": "v2.15.4"
+}

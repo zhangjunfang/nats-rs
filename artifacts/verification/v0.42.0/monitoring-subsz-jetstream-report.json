@@ -1,0 +1,1680 @@
+{
+  "candidate": "/tmp/nats-rs-clean.1wXXZiV3/target/release/nats-rs",
+  "candidate_transcript": [
+    [
+      "idle-stats",
+      "/subsz?acc=$G",
+      [
+        200,
+        "application/json",
+        {
+          "avg_fanout": 0,
+          "cache_hit_rate": 0,
+          "limit": 1024,
+          "max_fanout": 0,
+          "now": "<now>",
+          "num_cache": 0,
+          "num_inserts": 5,
+          "num_matches": 0,
+          "num_removes": 0,
+          "num_subscriptions": 5,
+          "offset": 0,
+          "server_id": "<server_id>",
+          "total": 0
+        }
+      ]
+    ],
+    [
+      "idle-details",
+      "/subsz?subs=1&acc=$G",
+      [
+        200,
+        "application/json",
+        {
+          "avg_fanout": 0,
+          "cache_hit_rate": 0,
+          "limit": 1024,
+          "max_fanout": 0,
+          "now": "<now>",
+          "num_cache": 0,
+          "num_inserts": 5,
+          "num_matches": 0,
+          "num_removes": 0,
+          "num_subscriptions": 5,
+          "offset": 0,
+          "server_id": "<server_id>",
+          "subscriptions_list": [
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 4,
+              "msgs": 0,
+              "sid": "1",
+              "subject": "$SYS.REQ.ACCOUNT.PING.CONNZ"
+            },
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 4,
+              "msgs": 0,
+              "sid": "2",
+              "subject": "$SYS.REQ.SERVER.PING.CONNZ"
+            },
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 4,
+              "msgs": 0,
+              "sid": "3",
+              "subject": "$SYS.REQ.ACCOUNT.PING.STATZ"
+            },
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 4,
+              "msgs": 0,
+              "sid": "4",
+              "subject": "$SYS.REQ.USER.INFO"
+            },
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 4,
+              "msgs": 0,
+              "sid": "5",
+              "subject": "$JS.API.>"
+            }
+          ],
+          "total": 5
+        }
+      ]
+    ],
+    [
+      "idle-page",
+      "/subsz?subs=1&acc=$G&offset=1&limit=6",
+      [
+        200,
+        "application/json",
+        {
+          "avg_fanout": 0,
+          "cache_hit_rate": 0,
+          "limit": 6,
+          "max_fanout": 0,
+          "now": "<now>",
+          "num_cache": 0,
+          "num_inserts": 5,
+          "num_matches": 0,
+          "num_removes": 0,
+          "num_subscriptions": 5,
+          "offset": 1,
+          "server_id": "<server_id>",
+          "subscriptions_list": [
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 4,
+              "msgs": 0,
+              "sid": "2",
+              "subject": "$SYS.REQ.SERVER.PING.CONNZ"
+            },
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 4,
+              "msgs": 0,
+              "sid": "3",
+              "subject": "$SYS.REQ.ACCOUNT.PING.STATZ"
+            },
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 4,
+              "msgs": 0,
+              "sid": "4",
+              "subject": "$SYS.REQ.USER.INFO"
+            },
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 4,
+              "msgs": 0,
+              "sid": "5",
+              "subject": "$JS.API.>"
+            }
+          ],
+          "total": 5
+        }
+      ]
+    ],
+    [
+      "idle-test-miss",
+      "/subsz?subs=1&acc=$G&test=foo",
+      [
+        200,
+        "application/json",
+        {
+          "avg_fanout": 0,
+          "cache_hit_rate": 0,
+          "limit": 1024,
+          "max_fanout": 0,
+          "now": "<now>",
+          "num_cache": 0,
+          "num_inserts": 5,
+          "num_matches": 0,
+          "num_removes": 0,
+          "num_subscriptions": 5,
+          "offset": 0,
+          "server_id": "<server_id>",
+          "total": 0
+        }
+      ]
+    ],
+    [
+      "idle-offset-limit-defaults",
+      "/subsz?acc=$G&offset=-3&limit=0",
+      [
+        200,
+        "application/json",
+        {
+          "avg_fanout": 0,
+          "cache_hit_rate": 0,
+          "limit": 1024,
+          "max_fanout": 0,
+          "now": "<now>",
+          "num_cache": 0,
+          "num_inserts": 5,
+          "num_matches": 0,
+          "num_removes": 0,
+          "num_subscriptions": 5,
+          "offset": 0,
+          "server_id": "<server_id>",
+          "total": 0
+        }
+      ]
+    ],
+    [
+      "idle-unknown",
+      "/subsz?subs=1&acc=BAD",
+      [
+        200,
+        "application/json",
+        {
+          "avg_fanout": 0,
+          "cache_hit_rate": 0,
+          "limit": 1024,
+          "max_fanout": 0,
+          "now": "<now>",
+          "num_cache": 0,
+          "num_inserts": 0,
+          "num_matches": 0,
+          "num_removes": 0,
+          "num_subscriptions": 0,
+          "offset": 0,
+          "server_id": "<server_id>",
+          "total": 0
+        }
+      ]
+    ],
+    [
+      "after-subs-stats",
+      "/subsz?acc=$G",
+      [
+        200,
+        "application/json",
+        {
+          "avg_fanout": 0,
+          "cache_hit_rate": 0,
+          "limit": 1024,
+          "max_fanout": 0,
+          "now": "<now>",
+          "num_cache": 0,
+          "num_inserts": 7,
+          "num_matches": 0,
+          "num_removes": 0,
+          "num_subscriptions": 7,
+          "offset": 0,
+          "server_id": "<server_id>",
+          "total": 0
+        }
+      ]
+    ],
+    [
+      "after-subs-details",
+      "/subsz?subs=1&acc=$G",
+      [
+        200,
+        "application/json",
+        {
+          "avg_fanout": 0,
+          "cache_hit_rate": 0,
+          "limit": 1024,
+          "max_fanout": 0,
+          "now": "<now>",
+          "num_cache": 0,
+          "num_inserts": 7,
+          "num_matches": 0,
+          "num_removes": 0,
+          "num_subscriptions": 7,
+          "offset": 0,
+          "server_id": "<server_id>",
+          "subscriptions_list": [
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 4,
+              "msgs": 0,
+              "sid": "1",
+              "subject": "$SYS.REQ.ACCOUNT.PING.CONNZ"
+            },
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 4,
+              "msgs": 0,
+              "sid": "2",
+              "subject": "$SYS.REQ.SERVER.PING.CONNZ"
+            },
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 4,
+              "msgs": 0,
+              "sid": "3",
+              "subject": "$SYS.REQ.ACCOUNT.PING.STATZ"
+            },
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 4,
+              "msgs": 0,
+              "sid": "4",
+              "subject": "$SYS.REQ.USER.INFO"
+            },
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 4,
+              "msgs": 0,
+              "sid": "5",
+              "subject": "$JS.API.>"
+            },
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 5,
+              "msgs": 0,
+              "sid": "1",
+              "subject": "foo"
+            },
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 5,
+              "msgs": 0,
+              "qgroup": "q1",
+              "sid": "2",
+              "subject": "work"
+            }
+          ],
+          "total": 7
+        }
+      ]
+    ],
+    [
+      "after-subs-page",
+      "/subsz?subs=1&acc=$G&offset=4&limit=10",
+      [
+        200,
+        "application/json",
+        {
+          "avg_fanout": 0,
+          "cache_hit_rate": 0,
+          "limit": 10,
+          "max_fanout": 0,
+          "now": "<now>",
+          "num_cache": 0,
+          "num_inserts": 7,
+          "num_matches": 0,
+          "num_removes": 0,
+          "num_subscriptions": 7,
+          "offset": 4,
+          "server_id": "<server_id>",
+          "subscriptions_list": [
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 4,
+              "msgs": 0,
+              "sid": "5",
+              "subject": "$JS.API.>"
+            },
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 5,
+              "msgs": 0,
+              "sid": "1",
+              "subject": "foo"
+            },
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 5,
+              "msgs": 0,
+              "qgroup": "q1",
+              "sid": "2",
+              "subject": "work"
+            }
+          ],
+          "total": 7
+        }
+      ]
+    ],
+    [
+      "after-first-pub-stats",
+      "/subsz?acc=$G",
+      [
+        200,
+        "application/json",
+        {
+          "avg_fanout": 1,
+          "cache_hit_rate": 0,
+          "limit": 1024,
+          "max_fanout": 1,
+          "now": "<now>",
+          "num_cache": 1,
+          "num_inserts": 7,
+          "num_matches": 1,
+          "num_removes": 0,
+          "num_subscriptions": 7,
+          "offset": 0,
+          "server_id": "<server_id>",
+          "total": 0
+        }
+      ]
+    ],
+    [
+      "after-first-pub-details",
+      "/subsz?subs=1&acc=$G",
+      [
+        200,
+        "application/json",
+        {
+          "avg_fanout": 1,
+          "cache_hit_rate": 0,
+          "limit": 1024,
+          "max_fanout": 1,
+          "now": "<now>",
+          "num_cache": 1,
+          "num_inserts": 7,
+          "num_matches": 1,
+          "num_removes": 0,
+          "num_subscriptions": 7,
+          "offset": 0,
+          "server_id": "<server_id>",
+          "subscriptions_list": [
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 4,
+              "msgs": 0,
+              "sid": "1",
+              "subject": "$SYS.REQ.ACCOUNT.PING.CONNZ"
+            },
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 4,
+              "msgs": 0,
+              "sid": "2",
+              "subject": "$SYS.REQ.SERVER.PING.CONNZ"
+            },
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 4,
+              "msgs": 0,
+              "sid": "3",
+              "subject": "$SYS.REQ.ACCOUNT.PING.STATZ"
+            },
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 4,
+              "msgs": 0,
+              "sid": "4",
+              "subject": "$SYS.REQ.USER.INFO"
+            },
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 4,
+              "msgs": 0,
+              "sid": "5",
+              "subject": "$JS.API.>"
+            },
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 5,
+              "msgs": 1,
+              "sid": "1",
+              "subject": "foo"
+            },
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 5,
+              "msgs": 0,
+              "qgroup": "q1",
+              "sid": "2",
+              "subject": "work"
+            }
+          ],
+          "total": 7
+        }
+      ]
+    ],
+    [
+      "after-first-pub-test-foo",
+      "/subsz?subs=1&acc=$G&test=foo",
+      [
+        200,
+        "application/json",
+        {
+          "avg_fanout": 1,
+          "cache_hit_rate": 0,
+          "limit": 1024,
+          "max_fanout": 1,
+          "now": "<now>",
+          "num_cache": 1,
+          "num_inserts": 7,
+          "num_matches": 1,
+          "num_removes": 0,
+          "num_subscriptions": 7,
+          "offset": 0,
+          "server_id": "<server_id>",
+          "subscriptions_list": [
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 5,
+              "msgs": 1,
+              "sid": "1",
+              "subject": "foo"
+            }
+          ],
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "after-first-pub-test-work",
+      "/subsz?subs=1&acc=$G&test=work",
+      [
+        200,
+        "application/json",
+        {
+          "avg_fanout": 1,
+          "cache_hit_rate": 0,
+          "limit": 1024,
+          "max_fanout": 1,
+          "now": "<now>",
+          "num_cache": 1,
+          "num_inserts": 7,
+          "num_matches": 1,
+          "num_removes": 0,
+          "num_subscriptions": 7,
+          "offset": 0,
+          "server_id": "<server_id>",
+          "subscriptions_list": [
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 5,
+              "msgs": 0,
+              "qgroup": "q1",
+              "sid": "2",
+              "subject": "work"
+            }
+          ],
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "after-second-pub-stats",
+      "/subsz?acc=$G",
+      [
+        200,
+        "application/json",
+        {
+          "avg_fanout": 1,
+          "cache_hit_rate": 0,
+          "limit": 1024,
+          "max_fanout": 1,
+          "now": "<now>",
+          "num_cache": 1,
+          "num_inserts": 7,
+          "num_matches": 1,
+          "num_removes": 0,
+          "num_subscriptions": 7,
+          "offset": 0,
+          "server_id": "<server_id>",
+          "total": 0
+        }
+      ]
+    ],
+    [
+      "after-second-pub-details",
+      "/subsz?subs=1&acc=$G",
+      [
+        200,
+        "application/json",
+        {
+          "avg_fanout": 1,
+          "cache_hit_rate": 0,
+          "limit": 1024,
+          "max_fanout": 1,
+          "now": "<now>",
+          "num_cache": 1,
+          "num_inserts": 7,
+          "num_matches": 1,
+          "num_removes": 0,
+          "num_subscriptions": 7,
+          "offset": 0,
+          "server_id": "<server_id>",
+          "subscriptions_list": [
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 4,
+              "msgs": 0,
+              "sid": "1",
+              "subject": "$SYS.REQ.ACCOUNT.PING.CONNZ"
+            },
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 4,
+              "msgs": 0,
+              "sid": "2",
+              "subject": "$SYS.REQ.SERVER.PING.CONNZ"
+            },
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 4,
+              "msgs": 0,
+              "sid": "3",
+              "subject": "$SYS.REQ.ACCOUNT.PING.STATZ"
+            },
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 4,
+              "msgs": 0,
+              "sid": "4",
+              "subject": "$SYS.REQ.USER.INFO"
+            },
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 4,
+              "msgs": 0,
+              "sid": "5",
+              "subject": "$JS.API.>"
+            },
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 5,
+              "msgs": 2,
+              "sid": "1",
+              "subject": "foo"
+            },
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 5,
+              "msgs": 0,
+              "qgroup": "q1",
+              "sid": "2",
+              "subject": "work"
+            }
+          ],
+          "total": 7
+        }
+      ]
+    ],
+    [
+      "after-unsub-stats",
+      "/subsz?acc=$G",
+      [
+        200,
+        "application/json",
+        {
+          "avg_fanout": 0,
+          "cache_hit_rate": 0,
+          "limit": 1024,
+          "max_fanout": 0,
+          "now": "<now>",
+          "num_cache": 0,
+          "num_inserts": 7,
+          "num_matches": 1,
+          "num_removes": 1,
+          "num_subscriptions": 6,
+          "offset": 0,
+          "server_id": "<server_id>",
+          "total": 0
+        }
+      ]
+    ],
+    [
+      "after-unsub-details",
+      "/subsz?subs=1&acc=$G",
+      [
+        200,
+        "application/json",
+        {
+          "avg_fanout": 0,
+          "cache_hit_rate": 0,
+          "limit": 1024,
+          "max_fanout": 0,
+          "now": "<now>",
+          "num_cache": 0,
+          "num_inserts": 7,
+          "num_matches": 1,
+          "num_removes": 1,
+          "num_subscriptions": 6,
+          "offset": 0,
+          "server_id": "<server_id>",
+          "subscriptions_list": [
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 4,
+              "msgs": 0,
+              "sid": "1",
+              "subject": "$SYS.REQ.ACCOUNT.PING.CONNZ"
+            },
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 4,
+              "msgs": 0,
+              "sid": "2",
+              "subject": "$SYS.REQ.SERVER.PING.CONNZ"
+            },
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 4,
+              "msgs": 0,
+              "sid": "3",
+              "subject": "$SYS.REQ.ACCOUNT.PING.STATZ"
+            },
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 4,
+              "msgs": 0,
+              "sid": "4",
+              "subject": "$SYS.REQ.USER.INFO"
+            },
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 4,
+              "msgs": 0,
+              "sid": "5",
+              "subject": "$JS.API.>"
+            },
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 5,
+              "msgs": 0,
+              "qgroup": "q1",
+              "sid": "2",
+              "subject": "work"
+            }
+          ],
+          "total": 6
+        }
+      ]
+    ],
+    [
+      "after-close-stats",
+      "/subsz?acc=$G",
+      [
+        200,
+        "application/json",
+        {
+          "avg_fanout": 0,
+          "cache_hit_rate": 0,
+          "limit": 1024,
+          "max_fanout": 0,
+          "now": "<now>",
+          "num_cache": 0,
+          "num_inserts": 7,
+          "num_matches": 1,
+          "num_removes": 2,
+          "num_subscriptions": 5,
+          "offset": 0,
+          "server_id": "<server_id>",
+          "total": 0
+        }
+      ]
+    ],
+    [
+      "after-close-details",
+      "/subsz?subs=1&acc=$G",
+      [
+        200,
+        "application/json",
+        {
+          "avg_fanout": 0,
+          "cache_hit_rate": 0,
+          "limit": 1024,
+          "max_fanout": 0,
+          "now": "<now>",
+          "num_cache": 0,
+          "num_inserts": 7,
+          "num_matches": 1,
+          "num_removes": 2,
+          "num_subscriptions": 5,
+          "offset": 0,
+          "server_id": "<server_id>",
+          "subscriptions_list": [
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 4,
+              "msgs": 0,
+              "sid": "1",
+              "subject": "$SYS.REQ.ACCOUNT.PING.CONNZ"
+            },
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 4,
+              "msgs": 0,
+              "sid": "2",
+              "subject": "$SYS.REQ.SERVER.PING.CONNZ"
+            },
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 4,
+              "msgs": 0,
+              "sid": "3",
+              "subject": "$SYS.REQ.ACCOUNT.PING.STATZ"
+            },
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 4,
+              "msgs": 0,
+              "sid": "4",
+              "subject": "$SYS.REQ.USER.INFO"
+            },
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 4,
+              "msgs": 0,
+              "sid": "5",
+              "subject": "$JS.API.>"
+            }
+          ],
+          "total": 5
+        }
+      ]
+    ]
+  ],
+  "passed": true,
+  "reference": "/tmp/nats-rs-clean.1wXXZiV3/reference/nats-server-v2.15.4-linux-amd64/nats-server",
+  "reference_transcript": [
+    [
+      "idle-stats",
+      "/subsz?acc=$G",
+      [
+        200,
+        "application/json",
+        {
+          "avg_fanout": 0,
+          "cache_hit_rate": 0,
+          "limit": 1024,
+          "max_fanout": 0,
+          "now": "<now>",
+          "num_cache": 0,
+          "num_inserts": 5,
+          "num_matches": 0,
+          "num_removes": 0,
+          "num_subscriptions": 5,
+          "offset": 0,
+          "server_id": "<server_id>",
+          "total": 0
+        }
+      ]
+    ],
+    [
+      "idle-details",
+      "/subsz?subs=1&acc=$G",
+      [
+        200,
+        "application/json",
+        {
+          "avg_fanout": 0,
+          "cache_hit_rate": 0,
+          "limit": 1024,
+          "max_fanout": 0,
+          "now": "<now>",
+          "num_cache": 0,
+          "num_inserts": 5,
+          "num_matches": 0,
+          "num_removes": 0,
+          "num_subscriptions": 5,
+          "offset": 0,
+          "server_id": "<server_id>",
+          "subscriptions_list": [
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 4,
+              "msgs": 0,
+              "sid": "1",
+              "subject": "$SYS.REQ.ACCOUNT.PING.CONNZ"
+            },
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 4,
+              "msgs": 0,
+              "sid": "2",
+              "subject": "$SYS.REQ.SERVER.PING.CONNZ"
+            },
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 4,
+              "msgs": 0,
+              "sid": "3",
+              "subject": "$SYS.REQ.ACCOUNT.PING.STATZ"
+            },
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 4,
+              "msgs": 0,
+              "sid": "4",
+              "subject": "$SYS.REQ.USER.INFO"
+            },
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 4,
+              "msgs": 0,
+              "sid": "5",
+              "subject": "$JS.API.>"
+            }
+          ],
+          "total": 5
+        }
+      ]
+    ],
+    [
+      "idle-page",
+      "/subsz?subs=1&acc=$G&offset=1&limit=6",
+      [
+        200,
+        "application/json",
+        {
+          "avg_fanout": 0,
+          "cache_hit_rate": 0,
+          "limit": 6,
+          "max_fanout": 0,
+          "now": "<now>",
+          "num_cache": 0,
+          "num_inserts": 5,
+          "num_matches": 0,
+          "num_removes": 0,
+          "num_subscriptions": 5,
+          "offset": 1,
+          "server_id": "<server_id>",
+          "subscriptions_list": [
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 4,
+              "msgs": 0,
+              "sid": "2",
+              "subject": "$SYS.REQ.SERVER.PING.CONNZ"
+            },
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 4,
+              "msgs": 0,
+              "sid": "3",
+              "subject": "$SYS.REQ.ACCOUNT.PING.STATZ"
+            },
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 4,
+              "msgs": 0,
+              "sid": "4",
+              "subject": "$SYS.REQ.USER.INFO"
+            },
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 4,
+              "msgs": 0,
+              "sid": "5",
+              "subject": "$JS.API.>"
+            }
+          ],
+          "total": 5
+        }
+      ]
+    ],
+    [
+      "idle-test-miss",
+      "/subsz?subs=1&acc=$G&test=foo",
+      [
+        200,
+        "application/json",
+        {
+          "avg_fanout": 0,
+          "cache_hit_rate": 0,
+          "limit": 1024,
+          "max_fanout": 0,
+          "now": "<now>",
+          "num_cache": 0,
+          "num_inserts": 5,
+          "num_matches": 0,
+          "num_removes": 0,
+          "num_subscriptions": 5,
+          "offset": 0,
+          "server_id": "<server_id>",
+          "total": 0
+        }
+      ]
+    ],
+    [
+      "idle-offset-limit-defaults",
+      "/subsz?acc=$G&offset=-3&limit=0",
+      [
+        200,
+        "application/json",
+        {
+          "avg_fanout": 0,
+          "cache_hit_rate": 0,
+          "limit": 1024,
+          "max_fanout": 0,
+          "now": "<now>",
+          "num_cache": 0,
+          "num_inserts": 5,
+          "num_matches": 0,
+          "num_removes": 0,
+          "num_subscriptions": 5,
+          "offset": 0,
+          "server_id": "<server_id>",
+          "total": 0
+        }
+      ]
+    ],
+    [
+      "idle-unknown",
+      "/subsz?subs=1&acc=BAD",
+      [
+        200,
+        "application/json",
+        {
+          "avg_fanout": 0,
+          "cache_hit_rate": 0,
+          "limit": 1024,
+          "max_fanout": 0,
+          "now": "<now>",
+          "num_cache": 0,
+          "num_inserts": 0,
+          "num_matches": 0,
+          "num_removes": 0,
+          "num_subscriptions": 0,
+          "offset": 0,
+          "server_id": "<server_id>",
+          "total": 0
+        }
+      ]
+    ],
+    [
+      "after-subs-stats",
+      "/subsz?acc=$G",
+      [
+        200,
+        "application/json",
+        {
+          "avg_fanout": 0,
+          "cache_hit_rate": 0,
+          "limit": 1024,
+          "max_fanout": 0,
+          "now": "<now>",
+          "num_cache": 0,
+          "num_inserts": 7,
+          "num_matches": 0,
+          "num_removes": 0,
+          "num_subscriptions": 7,
+          "offset": 0,
+          "server_id": "<server_id>",
+          "total": 0
+        }
+      ]
+    ],
+    [
+      "after-subs-details",
+      "/subsz?subs=1&acc=$G",
+      [
+        200,
+        "application/json",
+        {
+          "avg_fanout": 0,
+          "cache_hit_rate": 0,
+          "limit": 1024,
+          "max_fanout": 0,
+          "now": "<now>",
+          "num_cache": 0,
+          "num_inserts": 7,
+          "num_matches": 0,
+          "num_removes": 0,
+          "num_subscriptions": 7,
+          "offset": 0,
+          "server_id": "<server_id>",
+          "subscriptions_list": [
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 4,
+              "msgs": 0,
+              "sid": "1",
+              "subject": "$SYS.REQ.ACCOUNT.PING.CONNZ"
+            },
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 4,
+              "msgs": 0,
+              "sid": "2",
+              "subject": "$SYS.REQ.SERVER.PING.CONNZ"
+            },
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 4,
+              "msgs": 0,
+              "sid": "3",
+              "subject": "$SYS.REQ.ACCOUNT.PING.STATZ"
+            },
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 4,
+              "msgs": 0,
+              "sid": "4",
+              "subject": "$SYS.REQ.USER.INFO"
+            },
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 4,
+              "msgs": 0,
+              "sid": "5",
+              "subject": "$JS.API.>"
+            },
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 5,
+              "msgs": 0,
+              "sid": "1",
+              "subject": "foo"
+            },
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 5,
+              "msgs": 0,
+              "qgroup": "q1",
+              "sid": "2",
+              "subject": "work"
+            }
+          ],
+          "total": 7
+        }
+      ]
+    ],
+    [
+      "after-subs-page",
+      "/subsz?subs=1&acc=$G&offset=4&limit=10",
+      [
+        200,
+        "application/json",
+        {
+          "avg_fanout": 0,
+          "cache_hit_rate": 0,
+          "limit": 10,
+          "max_fanout": 0,
+          "now": "<now>",
+          "num_cache": 0,
+          "num_inserts": 7,
+          "num_matches": 0,
+          "num_removes": 0,
+          "num_subscriptions": 7,
+          "offset": 4,
+          "server_id": "<server_id>",
+          "subscriptions_list": [
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 4,
+              "msgs": 0,
+              "sid": "5",
+              "subject": "$JS.API.>"
+            },
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 5,
+              "msgs": 0,
+              "sid": "1",
+              "subject": "foo"
+            },
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 5,
+              "msgs": 0,
+              "qgroup": "q1",
+              "sid": "2",
+              "subject": "work"
+            }
+          ],
+          "total": 7
+        }
+      ]
+    ],
+    [
+      "after-first-pub-stats",
+      "/subsz?acc=$G",
+      [
+        200,
+        "application/json",
+        {
+          "avg_fanout": 1,
+          "cache_hit_rate": 0,
+          "limit": 1024,
+          "max_fanout": 1,
+          "now": "<now>",
+          "num_cache": 1,
+          "num_inserts": 7,
+          "num_matches": 1,
+          "num_removes": 0,
+          "num_subscriptions": 7,
+          "offset": 0,
+          "server_id": "<server_id>",
+          "total": 0
+        }
+      ]
+    ],
+    [
+      "after-first-pub-details",
+      "/subsz?subs=1&acc=$G",
+      [
+        200,
+        "application/json",
+        {
+          "avg_fanout": 1,
+          "cache_hit_rate": 0,
+          "limit": 1024,
+          "max_fanout": 1,
+          "now": "<now>",
+          "num_cache": 1,
+          "num_inserts": 7,
+          "num_matches": 1,
+          "num_removes": 0,
+          "num_subscriptions": 7,
+          "offset": 0,
+          "server_id": "<server_id>",
+          "subscriptions_list": [
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 4,
+              "msgs": 0,
+              "sid": "1",
+              "subject": "$SYS.REQ.ACCOUNT.PING.CONNZ"
+            },
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 4,
+              "msgs": 0,
+              "sid": "2",
+              "subject": "$SYS.REQ.SERVER.PING.CONNZ"
+            },
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 4,
+              "msgs": 0,
+              "sid": "3",
+              "subject": "$SYS.REQ.ACCOUNT.PING.STATZ"
+            },
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 4,
+              "msgs": 0,
+              "sid": "4",
+              "subject": "$SYS.REQ.USER.INFO"
+            },
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 4,
+              "msgs": 0,
+              "sid": "5",
+              "subject": "$JS.API.>"
+            },
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 5,
+              "msgs": 1,
+              "sid": "1",
+              "subject": "foo"
+            },
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 5,
+              "msgs": 0,
+              "qgroup": "q1",
+              "sid": "2",
+              "subject": "work"
+            }
+          ],
+          "total": 7
+        }
+      ]
+    ],
+    [
+      "after-first-pub-test-foo",
+      "/subsz?subs=1&acc=$G&test=foo",
+      [
+        200,
+        "application/json",
+        {
+          "avg_fanout": 1,
+          "cache_hit_rate": 0,
+          "limit": 1024,
+          "max_fanout": 1,
+          "now": "<now>",
+          "num_cache": 1,
+          "num_inserts": 7,
+          "num_matches": 1,
+          "num_removes": 0,
+          "num_subscriptions": 7,
+          "offset": 0,
+          "server_id": "<server_id>",
+          "subscriptions_list": [
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 5,
+              "msgs": 1,
+              "sid": "1",
+              "subject": "foo"
+            }
+          ],
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "after-first-pub-test-work",
+      "/subsz?subs=1&acc=$G&test=work",
+      [
+        200,
+        "application/json",
+        {
+          "avg_fanout": 1,
+          "cache_hit_rate": 0,
+          "limit": 1024,
+          "max_fanout": 1,
+          "now": "<now>",
+          "num_cache": 1,
+          "num_inserts": 7,
+          "num_matches": 1,
+          "num_removes": 0,
+          "num_subscriptions": 7,
+          "offset": 0,
+          "server_id": "<server_id>",
+          "subscriptions_list": [
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 5,
+              "msgs": 0,
+              "qgroup": "q1",
+              "sid": "2",
+              "subject": "work"
+            }
+          ],
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "after-second-pub-stats",
+      "/subsz?acc=$G",
+      [
+        200,
+        "application/json",
+        {
+          "avg_fanout": 1,
+          "cache_hit_rate": 0,
+          "limit": 1024,
+          "max_fanout": 1,
+          "now": "<now>",
+          "num_cache": 1,
+          "num_inserts": 7,
+          "num_matches": 1,
+          "num_removes": 0,
+          "num_subscriptions": 7,
+          "offset": 0,
+          "server_id": "<server_id>",
+          "total": 0
+        }
+      ]
+    ],
+    [
+      "after-second-pub-details",
+      "/subsz?subs=1&acc=$G",
+      [
+        200,
+        "application/json",
+        {
+          "avg_fanout": 1,
+          "cache_hit_rate": 0,
+          "limit": 1024,
+          "max_fanout": 1,
+          "now": "<now>",
+          "num_cache": 1,
+          "num_inserts": 7,
+          "num_matches": 1,
+          "num_removes": 0,
+          "num_subscriptions": 7,
+          "offset": 0,
+          "server_id": "<server_id>",
+          "subscriptions_list": [
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 4,
+              "msgs": 0,
+              "sid": "1",
+              "subject": "$SYS.REQ.ACCOUNT.PING.CONNZ"
+            },
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 4,
+              "msgs": 0,
+              "sid": "2",
+              "subject": "$SYS.REQ.SERVER.PING.CONNZ"
+            },
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 4,
+              "msgs": 0,
+              "sid": "3",
+              "subject": "$SYS.REQ.ACCOUNT.PING.STATZ"
+            },
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 4,
+              "msgs": 0,
+              "sid": "4",
+              "subject": "$SYS.REQ.USER.INFO"
+            },
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 4,
+              "msgs": 0,
+              "sid": "5",
+              "subject": "$JS.API.>"
+            },
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 5,
+              "msgs": 2,
+              "sid": "1",
+              "subject": "foo"
+            },
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 5,
+              "msgs": 0,
+              "qgroup": "q1",
+              "sid": "2",
+              "subject": "work"
+            }
+          ],
+          "total": 7
+        }
+      ]
+    ],
+    [
+      "after-unsub-stats",
+      "/subsz?acc=$G",
+      [
+        200,
+        "application/json",
+        {
+          "avg_fanout": 0,
+          "cache_hit_rate": 0,
+          "limit": 1024,
+          "max_fanout": 0,
+          "now": "<now>",
+          "num_cache": 0,
+          "num_inserts": 7,
+          "num_matches": 1,
+          "num_removes": 1,
+          "num_subscriptions": 6,
+          "offset": 0,
+          "server_id": "<server_id>",
+          "total": 0
+        }
+      ]
+    ],
+    [
+      "after-unsub-details",
+      "/subsz?subs=1&acc=$G",
+      [
+        200,
+        "application/json",
+        {
+          "avg_fanout": 0,
+          "cache_hit_rate": 0,
+          "limit": 1024,
+          "max_fanout": 0,
+          "now": "<now>",
+          "num_cache": 0,
+          "num_inserts": 7,
+          "num_matches": 1,
+          "num_removes": 1,
+          "num_subscriptions": 6,
+          "offset": 0,
+          "server_id": "<server_id>",
+          "subscriptions_list": [
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 4,
+              "msgs": 0,
+              "sid": "1",
+              "subject": "$SYS.REQ.ACCOUNT.PING.CONNZ"
+            },
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 4,
+              "msgs": 0,
+              "sid": "2",
+              "subject": "$SYS.REQ.SERVER.PING.CONNZ"
+            },
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 4,
+              "msgs": 0,
+              "sid": "3",
+              "subject": "$SYS.REQ.ACCOUNT.PING.STATZ"
+            },
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 4,
+              "msgs": 0,
+              "sid": "4",
+              "subject": "$SYS.REQ.USER.INFO"
+            },
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 4,
+              "msgs": 0,
+              "sid": "5",
+              "subject": "$JS.API.>"
+            },
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 5,
+              "msgs": 0,
+              "qgroup": "q1",
+              "sid": "2",
+              "subject": "work"
+            }
+          ],
+          "total": 6
+        }
+      ]
+    ],
+    [
+      "after-close-stats",
+      "/subsz?acc=$G",
+      [
+        200,
+        "application/json",
+        {
+          "avg_fanout": 0,
+          "cache_hit_rate": 0,
+          "limit": 1024,
+          "max_fanout": 0,
+          "now": "<now>",
+          "num_cache": 0,
+          "num_inserts": 7,
+          "num_matches": 1,
+          "num_removes": 2,
+          "num_subscriptions": 5,
+          "offset": 0,
+          "server_id": "<server_id>",
+          "total": 0
+        }
+      ]
+    ],
+    [
+      "after-close-details",
+      "/subsz?subs=1&acc=$G",
+      [
+        200,
+        "application/json",
+        {
+          "avg_fanout": 0,
+          "cache_hit_rate": 0,
+          "limit": 1024,
+          "max_fanout": 0,
+          "now": "<now>",
+          "num_cache": 0,
+          "num_inserts": 7,
+          "num_matches": 1,
+          "num_removes": 2,
+          "num_subscriptions": 5,
+          "offset": 0,
+          "server_id": "<server_id>",
+          "subscriptions_list": [
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 4,
+              "msgs": 0,
+              "sid": "1",
+              "subject": "$SYS.REQ.ACCOUNT.PING.CONNZ"
+            },
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 4,
+              "msgs": 0,
+              "sid": "2",
+              "subject": "$SYS.REQ.SERVER.PING.CONNZ"
+            },
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 4,
+              "msgs": 0,
+              "sid": "3",
+              "subject": "$SYS.REQ.ACCOUNT.PING.STATZ"
+            },
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 4,
+              "msgs": 0,
+              "sid": "4",
+              "subject": "$SYS.REQ.USER.INFO"
+            },
+            {
+              "account": "$G",
+              "account_tag": "$G",
+              "cid": 4,
+              "msgs": 0,
+              "sid": "5",
+              "subject": "$JS.API.>"
+            }
+          ],
+          "total": 5
+        }
+      ]
+    ]
+  ],
+  "scenarios": [
+    {
+      "candidate_events": 19,
+      "equal": true,
+      "reference_events": 19,
+      "scenario": "S41-monitoring-subsz-jetstream"
+    }
+  ],
+  "target_nats_server": "v2.15.4"
+}

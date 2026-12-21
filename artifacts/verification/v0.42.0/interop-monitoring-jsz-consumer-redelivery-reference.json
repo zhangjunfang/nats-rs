@@ -1,0 +1,59 @@
+{
+  "binary": "/tmp/nats-rs-clean.1wXXZiV3/reference/nats-server-v2.15.4-linux-amd64/nats-server",
+  "passed": true,
+  "summary": {
+    "checks": [
+      {
+        "event": "after-create-consumers",
+        "path": "/jsz?consumers=1",
+        "status": 200
+      },
+      {
+        "event": "after-first-delivery",
+        "path": "/jsz?consumers=1",
+        "status": 200
+      },
+      {
+        "event": "after-nak-before-redelivery",
+        "path": "/jsz?consumers=1",
+        "status": 200
+      },
+      {
+        "event": "after-nak-redelivery",
+        "path": "/jsz?consumers=1",
+        "status": 200
+      },
+      {
+        "event": "after-nak-redelivery-config",
+        "path": "/jsz?consumers=1&config=1",
+        "status": 200
+      },
+      {
+        "event": "after-ack-redelivery",
+        "path": "/jsz?consumers=1",
+        "status": 200
+      },
+      {
+        "event": "after-second-delivery",
+        "path": "/jsz?consumers=1",
+        "status": 200
+      },
+      {
+        "event": "after-ack-second",
+        "path": "/jsz?consumers=1",
+        "status": 200
+      },
+      {
+        "event": "after-ack-second-streams-consumers-config",
+        "path": "/jsz?streams=1&consumers=1&config=1",
+        "status": 200
+      },
+      {
+        "event": "after-disconnect-consumers",
+        "path": "/jsz?consumers=1",
+        "status": 200
+      }
+    ],
+    "events": 10
+  }
+}
