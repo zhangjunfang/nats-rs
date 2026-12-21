@@ -67,6 +67,7 @@ fetch() {
 }
 REFERENCE_OK=0
 REFERENCE_SOURCE=""
+if [[ "${NATS_REFERENCE_FROM_KIRI:-0}" != "1" ]]; then
 for attempt in 1 2 3 4; do
   if fetch "$REFERENCE_URL/SHA256SUMS" "$WORK_ROOT/reference/SHA256SUMS" \
     && grep -q "  ${REFERENCE_TARBALL}$" "$WORK_ROOT/reference/SHA256SUMS" \
@@ -82,6 +83,9 @@ for attempt in 1 2 3 4; do
   echo "reference download/checksum attempt ${attempt} failed; retrying..." >&2
   sleep $((attempt * 2))
 done
+else
+  echo "NATS_REFERENCE_FROM_KIRI=1: skip GitHub download and use cached official nats:2.15.4 image"
+fi
 if [[ "$REFERENCE_OK" -ne 1 ]] && command -v kiri.exe >/dev/null 2>&1; then
   # Offline fallback for an unstable GitHub release download: extract the
   # official v2.15.4 /nats-server from the already-cached nats:2.15.4 OCI
