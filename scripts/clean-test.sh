@@ -674,18 +674,28 @@ if [[ "${KIRI_SKIP:-0}" != "1" ]] && command -v kiri.exe >/dev/null 2>&1 && comm
   mkdir -p "$KIRI_STAGE"
   cp "$CANDIDATE_BIN" "$KIRI_STAGE/nats-rs"
   chmod 755 "$KIRI_STAGE/nats-rs"
-  if ! powershell.exe -NoProfile -ExecutionPolicy Bypass \
+  set +e
+  timeout --kill-after=5 "${KIRI_TIMEOUT:-240}" powershell.exe -NoProfile -ExecutionPolicy Bypass \
     -File "$(wslpath -w "$ROOT/scripts/kiri-smoke.ps1")" \
     -CandidateBinary "$(wslpath -w "$KIRI_STAGE/nats-rs")" \
     -ReportPath "$(wslpath -w "$ARTIFACT_DIR/kiri-smoke-report.json")" \
     -RemoveImages -StopEngineIfStarted \
-    > "$ARTIFACT_DIR/97-kiri-smoke.log" 2>&1; then
+    > "$ARTIFACT_DIR/97-kiri-smoke.log" 2>&1
+  kiri_status=$?
+  set -e
+  if [[ $kiri_status -ne 0 ]]; then
     tail -n 30 "$ARTIFACT_DIR/97-kiri-smoke.log"
     rm -rf "$KIRI_STAGE"
-    exit 1
+    if [[ $kiri_status -eq 124 || $kiri_status -eq 137 ]]; then
+      echo "Kiri container smoke skipped: timed out after ${KIRI_TIMEOUT:-240}s (WSL verification continues)"
+      kiri.exe engine stop >/dev/null 2>&1 || true
+    else
+      exit 1
+    fi
+  else
+    tail -n 8 "$ARTIFACT_DIR/97-kiri-smoke.log"
+    rm -rf "$KIRI_STAGE"
   fi
-  tail -n 8 "$ARTIFACT_DIR/97-kiri-smoke.log"
-  rm -rf "$KIRI_STAGE"
 else
   echo "== [68/76] Kiri container smoke skipped (set KIRI_SKIP=0 with Kiri + Windows PowerShell available to enable) =="
 fi

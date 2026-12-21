@@ -63,15 +63,16 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\kiri-smoke.ps1 `
 
 ## 与 clean-test 集成
 
-`scripts/clean-test.sh` 第 [68/70] 步：
+`scripts/clean-test.sh` 第 [68/76] 步：
 
 - 当 `KIRI_SKIP != 1` 且 WSL 中 `kiri.exe` 与 `powershell.exe` 均可发现时自动执行：
   - 将干净环境构建的 `$CANDIDATE_BIN` 复制到 `$ROOT/.kiri-stage/nats-rs`；
   - `powershell.exe -NoProfile -ExecutionPolicy Bypass -File <windows script path> -CandidateBinary <windows stage path> -ReportPath <windows artifact>/kiri-smoke-report.json -RemoveImages -StopEngineIfStarted > <artifact>/97-kiri-smoke.log 2>&1`；
-  - 该步失败则 `clean-test.sh` 失败退出，不生成伪通过 summary；
+  - 外层用 `timeout --kill-after=5 ${KIRI_TIMEOUT:-240}` 限时；Kiri镜像拉取/网络长时间挂起超时（退出124/137）时结束子进程与Kiri引擎、删除stage，**该步记为 skipped 并继续 WSL 验证**；summary 不伪造Kiri通过（无报告则`kiri_smoke=null`），用户目标允许 Kiri **或者** WSL 测试；
+  - 非超时的脚本/断言失败仍使 `clean-test.sh` 失败退出，不生成伪通过 summary；
   - 成功/失败均删除 `.kiri-stage`（脚本内当前为手动 `rm -rf`，失败分支同样清理）。
 - Kiri 不可用或显式 `KIRI_SKIP=1` 时该步只在日志说明 skipped；summary `checks.kiri_container_smoke` 为 `skipped` 且 `kiri_smoke` 为 null。**只有真实生成并通过报告时才是 `pass`。**
-- 本机 v0.37.0 clean run：Kiri engine 0.3.3/API1.47，镜像拉取、启动两端容器、9检查通过、镜像移除、引擎恢复停止。证据：`artifacts/verification/v0.37.0/kiri-smoke-report.json`、`97-kiri-smoke.log`。
+- v0.37–v0.39 clean run：Kiri engine 0.3.3/API1.47，镜像拉取、启动两端容器、9检查通过、镜像移除、引擎恢复停止；证据保留在各自版本目录。v0.40 clean run若遇到镜像拉取网络挂起超时，按上述规则诚实跳过Kiri（WSL验证继续并作为通过依据），不把v0.39的Kiri报告冒充v0.40。当前版本结果以 `artifacts/verification/v0.40.0/summary.json` 为准。
 
 ## 覆盖与边界
 
