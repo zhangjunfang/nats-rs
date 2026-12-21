@@ -1,0 +1,24 @@
+{
+  "binary": "/tmp/nats-rs-clean.x76knH1E/reference/nats-server-v2.15.4-linux-amd64/nats-server",
+  "passed": true,
+  "summary": {
+    "keepalive": {
+      "ping_interval_ms": 40,
+      "ping_max": 2,
+      "round_trip": "alive",
+      "sleep_ms": 350,
+      "still_connected": true
+    },
+    "nats_py_version": "2.17.0",
+    "token_auth": {
+      "bad_credentials": "nats.errors.Error: Authorization Violation",
+      "mode": "token",
+      "round_trip": "ok"
+    },
+    "userpass_auth": {
+      "bad_credentials": "nats.errors.Error: Authorization Violation",
+      "mode": "userpass",
+      "round_trip": "ok"
+    }
+  }
+}

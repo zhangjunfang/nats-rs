@@ -730,4 +730,4 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
   `/jsz` 与发布后 `/accountz?acc=$G` 候选=参考；7检查全PASS。
 - `scripts/clean-test.sh` 增加条件第68步（检测 kiri.exe/powershell.exe），报告
   `artifacts/verification/v0.36.0/kiri-smoke-report.json`、日志97；移除容器/镜像/本次启动的引擎恢复停止。
-- 新增 `docs/kiri-testing.md`；版本0.36.0、仍40场景/200图；Rust测试97不变；clean-test 68步（本轮重跑证据）。
+- 新增 `docs/kiri-testing.md`；版本0.36.0、仍40场景/200图；Rust测试97不变；干净环境 clean-test **68步全部通过**（summary `kiri_container_smoke: pass`，7/7 Kiri检查），证据目录 `artifacts/verification/v0.36.0/`。

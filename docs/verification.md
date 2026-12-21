@@ -122,7 +122,7 @@ bash scripts/clean-test.sh
   - `scripts/kiri-smoke.ps1`：Kiri engine状态/启动、镜像检测拉取、候选 Debian 容器挂载与官方 nats:2.15.4 容器、随机 loopback 端口、TCP 原始 NATS transcript、HTTP `/jsz` JS on与发布后 `/accountz?acc=$G` 归一化对比、7检查、报告、`--rm`/rmi/stop engine清理；
   - `scripts/clean-test.sh`：67→**68步**，第68步条件集成 Kiri（检测 `kiri.exe`+`powershell.exe`+`KIRI_SKIP`），成功结果写入 `kiri-smoke-report.json`/`97-kiri-smoke.log`，summary增加 `checks.kiri_container_smoke` 与 `kiri_smoke`；缺失时 skipped；staging `.kiri-stage` 清理；
   - `docs/kiri-testing.md` 新增；README/docs README/architecture/upstream-baseline/CHANGELOG/verification/traceability 同步；版本0.36.0；场景数仍40、图200（Kiri是测试工具非业务场景）；
-  - 实测：候选与参考容器均启动成功，7/7检查PASS；clean run 68步（待由本轮 clean-test 重跑确认，证据目录 `artifacts/verification/v0.36.0/`），Rust测试仍97。
+  - 实测：候选与参考容器均启动成功，7/7检查PASS；干净环境运行68步全部通过，报告记录 `started_kiri_engine=true`、`stop_engine_if_started=true`、`containers_removed=true`，运行后引擎恢复stopped、测试镜像已移除；证据目录 `artifacts/verification/v0.36.0/`，Rust测试仍97。
 
 ## v0.35.0（S40 `/accountz` JetStream 开启）记录
 

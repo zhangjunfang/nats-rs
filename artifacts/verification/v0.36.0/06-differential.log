@@ -1,0 +1,4 @@
+[PASS] S01-S05-protocol-transcript: 164 normalized events
+[PASS] S06-queue-invariants: 13 normalized events
+report: /mnt/f/DSH-code/nats-rs/artifacts/verification/v0.36.0/differential-report.json
+differential result: PASS

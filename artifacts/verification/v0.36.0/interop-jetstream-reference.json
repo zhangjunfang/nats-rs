@@ -1,0 +1,19 @@
+{
+  "binary": "/tmp/nats-rs-clean.x76knH1E/reference/nats-server-v2.15.4-linux-amd64/nats-server",
+  "passed": true,
+  "summary": {
+    "delete": true,
+    "deleted_stream_rejected": true,
+    "get_last_msg": "hello",
+    "get_msg_seq": "hello",
+    "headers_publish": "ok",
+    "nats_py_version": "2.17.0",
+    "publish_acks": [
+      1,
+      2,
+      3
+    ],
+    "purge": true,
+    "stream_create_and_info": "ok"
+  }
+}
