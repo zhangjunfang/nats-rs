@@ -2,6 +2,36 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.34.0] - 2026-12-21
+
+### 新增
+
+- S39 `/jsz` JetStream 开启的**原始空账户**投影与选项规则（单节点、明文 HTTP、显式 `--jetstream --store_dir <dir>`）：
+  - `ServerConfig` 新增 `store_dir: Option<PathBuf>`；CLI `--store_dir` 不再被丢弃，保存后在 `/jsz` 的 `config.store_dir` 输出 `<dir>/jetstream`（与参考 `-sd` path join 一致）；
+  - `State` 新增 `js_api_activity: bool`：任何带 reply 的 `$JS.API.*` 请求进入 `handle_js_api` 即置位；`/jsz` 仅当 `js_streams.is_empty() && !js_api_activity` 且显式给出 store_dir 时输出 JS-on 原始投影，否则明确 501（分别提示 streams/API activity 或需要显式 store_dir）；
+  - JS on 原始顶层投影：`accounts:1, total:1, ha_assets:0`、`api:{total:0,errors:0,level:5}`、`memory/storage/reserved_*/streams/consumers/messages/bytes` 全 0、无 `disabled`、`config:{max_memory:0,max_storage:0,store_dir:"<dir>/jetstream",strict:true,sync_interval:120000000000}`（候选 max_* 未计算；参考为机器相关值，测试规范化为占位符）、`limits:{default_max_consumers:1000}`；
+  - `account_details` 选项规则：`accounts=1` 或 `streams=1` 或 `consumers=1` 或 `direct-consumers`/`consumers` 派生规则下包含；`direct-consumers=1`/`config=1`/`raft=1`/`stream-leader-only=1`/`leader-only` 单独不包含；`acc=$G` 目标账户强制包含；`acc=NOPE/$SYS` 默认不包含但 `accounts=1` 时仍包含全部（单账户 `$G`）；`acc` 非空时 streams/consumers 不再自动开启 Accounts；
+  - `accounts=1` 的分页：`offset<0→0`、`limit==0→1024`；`limit>0` 时单账户仅 `offset<1` 包含，`offset>=1` 或 `limit` 截空省略 `account_details`；`limit<0` 时参考跳过 Accounts 分页分支仍包含全部；`acc=$G` 目标优先于分页；
+  - `account_details` 空 JetStream 账户对象：`name/id:"$G"`, `memory/storage/accounts/ha_assets:0`, `reserved_memory/reserved_storage:18446744073709551615` (u64 max), `api:{total:0,errors:0,level:0}`；无 stream/consumer 详情字段；
+  - 参数校验/错误顺序与 S38 相同，JS on 下非法参数仍先 400，合法 `leader-only=1` 在无集群单节点返回 200 原始投影（不再误报 not leader）；
+  - 新增 `tests/differential/monitoring_jsz_enabled.py`、`tests/interop/monitoring_jsz_enabled.py`（HTTP-only）；clean-test 增加第 64/65 步（共 **65 步**），日志 91–93，报告 `monitoring-jsz-enabled-report.json` 与 `interop-monitoring-jsz-enabled-*.json`；
+  - 新增 S39 五图文档；版本 **0.34.0**，**39 个场景、195 张 Mermaid 图**。
+
+### 测试与验证
+
+- Rust 总 **96 通过，0 失败**：库单元 32、monitoring **13**（`jsz_enabled_pristine_projection_option_rules_and_unsupported_states` 重写并覆盖 10 个 JS on 合法投影/选项规则、校验、API 活动后 501、无 store_dir 501、非法参数仍400）、core15、governance8、authorization6、TLS3、JetStream19；
+- S39 差分 **28 个归一化事件**一致：24 个 JS on 合法投影（默认/accounts/streams/consumers/direct-consumers/config/raft/leader-only/acc/全 flags/分页/负 limit 等）+4 个 400（accounts、offset、leader-only、limit overflow）；`server_id/now` 与JS on `config.max_memory/max_storage` 归一化为占位符，`config.store_dir` 与其余全部字段精确比较；
+- S39 HTTP interop 参考/候选分别通过 **28 个检查**：按事件断言完整顶层 JSInfo、account_details 是否出现及完整对象、400 原文；
+- 额外探测确认参考 JS on：空账户 `api.level=5`/account detail `api.level=0`、`reserved_* = u64::MAX`、Accounts 选项派生/分页/targeted 优先级、limits/config 字段；含真实 stream/consumer 后动态详情不在本版范围；
+- clean-test **65 步**，证据输出 `artifacts/verification/v0.34.0/`。
+
+### 尚未实现 / 仅子集
+
+- `/jsz` JS on 仅支持**原始空账户**（`state.js_streams` 为空且从未处理过 `$JS.API.*`），并要求显式 `--store_dir`；任何 stream（即使后来删除）或曾处理 API 请求后，因参考 usage/API 计数/stream 详情动态，候选返回 501（参考 200 完整 JSInfo），未对齐；
+- 不输出/实现 `stream_detail`、`consumer_detail`、`direct_consumer_detail`、`mirror`/`sources`、RaftGroup、`meta_cluster`；`max_memory/max_storage` 不按主机 RAM/磁盘计算（候选固定 0，比较归一化）；不实现 `--store_dir` 以外 JetStream 配置（strict/sync/limits 可配）、默认 store_dir 自动解析、-sd 短选项；
+- 不实现 JS on 的 `leader-only` 集群过滤（单节点无集群时返回原始投影）、`raft`/`stream-leader-only` 展开、真实 account 多账户/分页排序、`config=1` 的 stream config 详情等；
+- 仍缺集群、file/Raft、多账户、`$SYS` 动态、`/subsz` 活动后动态、MQTT/WebSocket、nkey/JWT/operator、HTTP auth/HTTPS、完整配置/热重载等（见验证文档）。
+
 ## [0.33.0] - 2026-12-21
 
 ### 新增
@@ -1249,3 +1279,4 @@
 [0.31.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.31.0
 [0.32.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.32.0
 [0.33.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.33.0
+[0.34.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.34.0

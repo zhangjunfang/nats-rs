@@ -50,7 +50,8 @@
 | S35 | `/accountz?acc=$SYS` 空闲 JS-off 系统账户详情子集（is_system/exports4/imports1/统计56）；有客户端/JS on 仍 501 | [S35](scenarios/S35-monitoring-accountz-sys-detail.md) | v0.30.0 仅空闲 `$SYS` 子集对齐；活动详情未实现 |
 | S36 | `/accountz?acc=$G` 发布后的动态 sublist 统计：match/cache 命中、插入刷新、UNSUB/RemoveBatch 失效、客户端 L1 结果缓存；JetStream 关闭子集 | [S36](scenarios/S36-monitoring-accountz-dynamic-sublist.md) | v0.31.0 对齐 JS-off 动态统计子集；JS on/`$SYS` 活动详情等未实现 |
 | S37 | `/subsz`：`$G` 统计与订阅详情（内部4条+客户端 msgs/max/qgroup/cid 排序分页/test）、原始基线 aggregate/`$SYS`、未知账户零投影、Go 查询校验；JetStream 关闭子集 | [S37](scenarios/S37-monitoring-subsz.md) | v0.32.0 对齐 JS-off `$G` 动态统计/详情与原始基线子集；活动后 aggregate/`$SYS`、`$SYS` 详情、JS on 仍 501 |
-| S38 | `/jsz`：JetStream 关闭的 disabled JSInfo 零值投影、参数固定解码顺序/Go 错误/溢出、leader-only 400、请求计数；JetStream 开启子集未实现 | [S38](scenarios/S38-monitoring-jsz-disabled.md) | v0.33.0 仅对齐 JS off 投影与校验；JS on 全部合法请求 501（参考 200 动态详情） |
+| S38 | `/jsz`：JetStream 关闭的 disabled JSInfo 零值投影、参数固定解码顺序/Go 错误/溢出、leader-only 400、请求计数；JetStream 开启见 S39 | [S38](scenarios/S38-monitoring-jsz-disabled.md) | v0.33.0 对齐 JS off；v0.34.0 另增 S39 JS on 原始空账户子集 |
+| S39 | `/jsz` JetStream 开启原始空账户：显式 `--store_dir`、无 stream/无 `$JS.API.*` 活动时的 JSInfo 空投影、api.level5、limits/config、account_details 派生/分页规则 | [S39](scenarios/S39-monitoring-jsz-enabled-pristine.md) | v0.34.0 仅对齐原始空账户；有 stream/API 活动、默认 store_dir、机器 limits、明细/集群等仍 501/归一化 |
 
 ## 每份场景文档的图
 
@@ -66,9 +67,9 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 
 ## 当前版本
 
-- Rust 包/标签：`v0.33.0`
+- Rust 包/标签：`v0.34.0`
 - 行为目标：`nats-server v2.15.4`
 - 上游提交：`0045630c9d65e23d6173642b071d4c5d78d0de87`
 - INFO 中 `version` 字段：`2.15.4`，表示该协议兼容目标；Rust 产物版本由 `nats-rs --version` 报告。
-- v0.1.0 至 v0.32.0 的场景文档与验证证据仍在仓库历史及各自 `artifacts/verification/` 目录中保留。
+- v0.1.0 至 v0.33.0 的场景文档与验证证据仍在仓库历史及各自 `artifacts/verification/` 目录中保留。
 - 未实现范围与后续轮次计划见[验证与覆盖边界](verification.md#未实现范围)。

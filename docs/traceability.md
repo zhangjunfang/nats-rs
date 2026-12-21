@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.33.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.34.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -62,6 +62,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 比较 JS-off 的 `$G`/`$SYS` 账户详情与 `$G` 动态 sublist 统计共 **22 个归一化事件**：原空闲 `$G/$SYS` 各两路径 4 条、已订阅未发布 `$G` 2 条、发布后 8 个动态状态各两路径 16 条（update_time/imports 序/动态时间字段归一化，`sublist_stats` 完整比较）。
 [tests/differential/monitoring_subsz.py](../tests/differential/monitoring_subsz.py) 对 S37 比较 `/subsz` 对齐子集共 **40 个归一化事件**：原始基线 aggregate/`$G`/`$SYS`、4 条内部服务导入详情、6 个 400 文案、空/负/溢出参数、未知账户零投影、客户端多 SID/队列/max/msgs 详情、test 过滤/排序/分页、发布后的动态 stats/详情、自动退订、UNSUB max100、断开 RemoveBatch；`server_id/now` 归一化，完整 JSON/错误原文比较。
 [tests/differential/monitoring_jsz.py](../tests/differential/monitoring_jsz.py) 对 S38 比较 JetStream 关闭 `/jsz` 共 **25 个归一化事件**：10 个合法 disabled JSInfo 查询投影（默认/全 flags/空值/acc/truthy 变体/offset-limit）与 15 个 400（10 类 bool/int/overflow、2 个固定解码顺序、leader-only 1/true、JS off filtered 文案）；`server_id/now` 归一化，完整 JSON/错误原文比较。
+[tests/differential/monitoring_jsz_enabled.py](../tests/differential/monitoring_jsz_enabled.py) 对 S39 比较 JetStream 开启原始空账户 `/jsz` 共 **28 个归一化事件**：24 个合法 JS on 投影/选项规则（default/accounts/streams/consumers/direct-consumers/config/raft/leader-only/acc/全flags/分页/负limit/targeted）与 4 个 400；`server_id/now` 与 JS on `config.max_memory/max_storage` 规范化为占位符，`config.store_dir` 精确等于传入 `--store_dir` 的 `jetstream` 子目录，其余顶层/account_details 全字段精确比较。
 
 ## 总表
 
@@ -104,7 +105,8 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 | S35 Monitoring `/accountz?acc=$SYS` idle detail | `server/monitor.go` AccountDetail `$SYS`（is_system/exports4/imports1/subscriptions56/sublist_stats）；`accounts.go` 系统账户 | `src/server.rs` `/accountz`：`$SYS` idle JS-off gate → 固定 detail JSON 200；imports/exports/统计投影；有客户端或 JS on 仍 501 | `tests/monitoring.rs` 13 个测试；`monitoring_accountz_detail.py` 差分 22 事件（含 S35 4 条）；HTTP interop 13 检查 | S35：`$SYS` 与 `$SYS&include_unused=true` 两事件一致；固定 exports/imports/stats 与参考一致 | **部分对齐**：仅空闲 JS-off `$SYS` 详情子集；有客户端/JS on 的 `$SYS` 仍 501、参考 200；动态系统服务/统计不支持 |
 | S36 Monitoring `/accountz?acc=$G` dynamic sublist | `server/sublist.go` Insert/addToCache/remove/RemoveBatch/Stats/match；`server/client.go` processInboundClientMsg L1(in.results/in.genid)、processSub/processUnsub/clearAccountSubs/subForReply；`server/monitor.go` accountInfo Sublist | `src/sublist.rs` front cache+counters+stats+remove_batch；`src/server.rs` State::new seed4、publish_with_responders L1、remove_sub/clear_client_subs、reply_sid、`/accountz` JS-off 200 动态 JSON；`json_number_like_go` | `tests/monitoring.rs` 13（含 S37/S38 新增，总 96）；库单元 32（新增 3 sublist）；差分 22 事件；HTTP interop 13 检查；另独立探测通配符/队列/自动退订/多客户端断开一致 | 8 个动态状态 × `$G`/`$G&include_unused=true` 16 条 + 原 6 条：matches/cache/hits/rate/fanout/inserts/removes/清空全部一致 | **部分对齐**：仅 JS-off 默认单账户 `$G` 普通客户端子集；cache>1024 逐出/no_sublist_cache/真实系统服务/多账户/集群不支持 |
 | S37 Monitoring `/subsz` aligned subset | `server/monitor.go` HandleSubsz/Subsz/SubszOptions/SubDetail/newSubDetail/decodeBool/decodeInt；`server/sublist.go` Stats/localSubs；`server/client.go` processSubEx/processUnsub/RemoveBatch；`DefaultSubListSize=1024` | `src/server.rs` `/subsz` 分支 + `subsz_json`、`sublist_stats_json`、`SubszDetail`、`virtual_g_sub_details`、`g_subsz_details`、`g_sublist_is_pristine`、`idle_sys_sublist_stats`/`idle_aggregate_sublist_stats`；`decode_query_bool` 空=false、`decode_query_i64` 空=0/溢出/int文案 | `tests/monitoring.rs` 13（含 S38 两测试，总 96）；单元32；差分 40 事件；HTTP interop 40 检查；独立探测队列/max/编码/错误/活动后501 | 基线 aggregate/`$G`/`$SYS`、内部4条、6个400、空/负/溢出参数、未知acc零投影、多SID/queue/max/msgs详情、test/排序/分页、首次/二次PUB、bar.*、UNSUB max100、断开终态全部一致 | **部分对齐**：JS-off `$G` 聚合/详情 + 原始基线 aggregate/`$SYS` + 未知账户零投影；活动后 aggregate/`$SYS` 动态、`$SYS`/聚合详情、JS on 仍501；真实系统服务/多账户/集群不支持 |
-| S38 Monitoring `/jsz` JetStream-disabled projection | `server/monitor.go` HandleJsz/Jsz/JSInfo/JSzOptions/decodeBool/decodeInt；`server/jetstream.go` JetStreamStats/APIStats/Config zero/omitempty；`errSkipZreq` | `src/server.rs` `/jsz` branch + `jsz_json`；fixed decode order 10 params；JS on 501；leader_only 400；zero disabled JSInfo JSON；shared `decode_query_bool`/`decode_query_i64` | `tests/monitoring.rs` 13（新增 disabled projection/order/count 与 enabled 501 两测试，总96）；单元32；差分25事件；HTTP interop25检查；独立探测 JS on 动态字段划定边界 | 10合法 disabled 投影完整 JSON + 15错误事件（10类maybe/overflow/顺序/leader-only/filtered）参考/候选一致；请求计数与 leader-only 400 一致 | **部分对齐**：仅 JetStream 关闭 disabled 投影与查询校验；JS on 动态/机器相关/集群/详情全部未实现（501）；非法参数仍先400 |
+| S38 Monitoring `/jsz` JetStream-disabled projection | `server/monitor.go` HandleJsz/Jsz/JSInfo/JSzOptions/decodeBool/decodeInt；`server/jetstream.go` JetStreamStats/APIStats/Config zero/omitempty；`errSkipZreq` | `src/server.rs` `/jsz` branch + `jsz_json`；fixed decode order 10 params；JS on 501；leader_only 400；zero disabled JSInfo JSON；shared `decode_query_bool`/`decode_query_i64` | `tests/monitoring.rs` 13（新增 disabled projection/order/count 与 enabled 501 两测试，总96）；单元32；差分25事件；HTTP interop25检查；独立探测 JS on 动态字段划定边界 | 10合法 disabled 投影完整 JSON + 15错误事件（10类maybe/overflow/顺序/leader-only/filtered）参考/候选一致；请求计数与 leader-only 400 一致 | **部分对齐（S38 JS off）**：已对齐 JetStream 关闭 disabled 投影与查询校验；JS on 原始空账户由 S39 补充，有 stream/API 活动/动态详情等仍 501；非法参数仍先 400 |
+| S39 Monitoring `/jsz` JetStream-enabled pristine account | `server/monitor.go` HandleJsz/Jsz/JSInfo/JSzOptions/accountDetail；`server/jetstream.go` Config/Limits/Stats/usageStats/storageTotals；`server/opts.go` limits/store_dir | `src/config.rs` ServerConfig.store_dir；`src/main.rs` --store_dir；`src/server.rs` State.js_api_activity、jsz_json JS on pristine/store_dir门禁、accounts/streams/consumers派生、targeted acc、offset/limit分页、空JSInfo+可选account_details | `tests/monitoring.rs` 13（重写 enabled pristine/选项规则/API活动501/无store_dir501，总96）；单元32；差分28事件；HTTP interop28检查；独立探测空账户/全flags | 24合法 JS on 投影与选项派生/分页、4错误事件一致；store_dir/store limits/api level/reserved u64 max精确；仅server_id/now/machine max_memory/max_storage规范化 | **部分对齐**：仅显式--store_dir、JS on、无stream、无$JS.API.*活动的原始空账户；有stream/API活动或默认store_dir 501；动态stream/consumer详情、真实limits、集群/多账户不支持 |
 
 ## 逐场景证据索引
 
@@ -607,28 +609,44 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
   （"filtered response: not leader"）；`decodeBool`/`decodeInt`。
 - Rust：`src/server.rs` `/jsz` HTTP 分支（先 `count_http_request`）、`jsz_json`（accounts,streams,consumers,
   direct-consumers,config → offset,limit → leader-only → raft,stream-leader-only 固定解码顺序；
-  JS on→501；JS off leader_only→400 `filtered response: not leader`；否则零值 `disabled:true` JSInfo JSON）；
+  S38 引入时 JS-on→501，S39 改为原始空账户投影；JS off leader_only→400 `filtered response: not leader`；否则零值 `disabled:true` JSInfo JSON）；
   复用 `decode_query_bool`/`decode_query_i64` 的 Go 空值/溢出文案。
 - 图与说明：[S38-monitoring-jsz-disabled.md](scenarios/S38-monitoring-jsz-disabled.md)。
-- 验证：`tests/monitoring.rs` 13 个测试（新增 `jsz_disabled_projection_query_validation_and_error_order`、
-  `jsz_enabled_is_explicitly_unsupported_after_query_validation`，总96）；库单元32。
+- 验证：`tests/monitoring.rs` 13 个测试（`jsz_disabled_projection_query_validation_and_error_order`；
+  JS on 测试初版为 501，S39 后重写为 `jsz_enabled_pristine_projection_option_rules_and_unsupported_states`，总96）；库单元32。
   `tests/differential/monitoring_jsz.py` 25 个归一化事件；`tests/interop/monitoring_jsz.py` 参考/候选各25检查；
-  clean-test 63 步，日志88–90。
-- 明确差异：仅 JetStream 关闭的 disabled JSInfo 投影与查询校验/leader-only 400；JetStream 开启时合法请求
-  501 `jetstream /jsz is not supported`（参考200机器相关动态 JSInfo）；JS on 的 machine limits/store_dir、
-  API level/accounts/account_details/streams/consumers/messages/bytes/config/raft 展开/集群过滤均未实现；
-  参数非法在 JS on 下仍先按顺序400。
+  clean-test S38 引入时63步（当前65），日志88–90。
+- 明确差异（S38 声明仅 JetStream 关闭路径）：JS on 原始空账户由 S39 补充；有 stream/API 活动或默认
+  store_dir 时仍501（参考200动态 JSInfo）；JS on 的 machine limits动态/streams/consumers 详情/集群过滤
+  等未实现；参数非法在 JS on 下仍先按顺序400。
+
+### S39
+
+- 上游：`server/monitor.go` `HandleJsz`/`Jsz`/`JSInfo`/`JSzOptions`、`accountDetail` 空账户；`server/jetstream.go`
+  `JetStreamConfig`/`JSLimitOpts`/`JetStreamStats`/`JetStreamAPIStats`/`usageStats`/`storageTotals`；
+  `server/opts.go` JetStream 默认 limits 与 store_dir；`server/server.go` initJetStream 的单 `$G` 账户。
+- Rust：`src/config.rs` `ServerConfig.store_dir: Option<PathBuf>`；`src/main.rs` CLI `--store_dir` 保存；
+  `src/server.rs` `State.js_api_activity`（`handle_js_api` 置位）、`jsz_json` JS on pristine/store_dir 分支、
+  `accounts_option`/`streams_option`/`consumers_option` 派生、targeted `acc=$G`/offset/limit 分页规则、
+  顶层 JS on 空投影与可选 `account_details[$G]`（reserved_* u64::MAX）。
+- 图与说明：[S39-monitoring-jsz-enabled-pristine.md](scenarios/S39-monitoring-jsz-enabled-pristine.md)。
+- 验证：`tests/monitoring.rs` 13（重写 `jsz_enabled_pristine_projection_option_rules_and_unsupported_states`，
+  10 合法路径/校验/API活动后501/无store_dir501）；库单元32；总96。`monitoring_jsz_enabled.py` 28事件；
+  `interop/monitoring_jsz_enabled.py` 参考/候选各28检查通过；clean-test65步，日志91–93。
+- 明确差异：仅显式 `--store_dir`、JS on、无 stream、从未处理 `$JS.API.*` 的原始空账户；有 stream/API活动
+  或默认 store_dir 返回501；主机 max_memory/max_storage 不计算（候选0，比较规范化）；不实现
+  stream_detail/consumer_detail/config/raft/meta_cluster/leader-only集群过滤、动态API counters、多账户等。
 
 ## 非场景性的版本追踪
 
 | 要求 | 实现/证据 |
 |---|---|
-| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.33.0`；`VERSION` 文件同步为 `0.33.0` |
+| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.34.0`；`VERSION` 文件同步为 `0.34.0` |
 | 上游目标版本 | `TARGET_NATS_VERSION="2.15.4"`，`INFO.version="2.15.4"` |
-| Git 标签 | `v0.33.0`（v0.1.0 至 v0.32.0 历史标签保留） |
+| Git 标签 | `v0.34.0`（v0.1.0 至 v0.33.0 历史标签保留） |
 | 变更记录 | [CHANGELOG.md](../CHANGELOG.md) |
 | 文档同步检查 | `scripts/check-version.sh` 校验 Cargo/VERSION/CHANGELOG/文档存在同一版本 |
-| 干净环境证据 | [verification.md](verification.md)；`artifacts/verification/v0.33.0/`；旧版本证据保留于各自版本目录 |
+| 干净环境证据 | [verification.md](verification.md)；`artifacts/verification/v0.34.0/`；旧版本证据保留于各自版本目录 |
 
 ## 尚未进入追踪矩阵的功能（因此不能宣称总体 1:1）
 
@@ -636,7 +654,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/account、bcrypt 与权限模板、
 配置文件和热重载、监控 HTTP、账户导入导出与主题映射/转换、服务延迟指标、消息追踪、
 慢消费者、账户级连接/订阅限制、`max_pending`、通知主题、系统账户、信号控制等。
-它们在 v0.30.0 尚未实现或只未覆盖；v0.31.0 新增 S36 的 JS-off `$G` 动态 sublist 统计；v0.32.0 新增 S37 的 `/subsz` JS-off 默认账户与原始基线对齐子集；v0.33.0 新增 S38 的 `/jsz` JS-off disabled 投影与查询校验，其余未实现项未变。
+它们在 v0.30.0 尚未实现或只未覆盖；v0.31.0 新增 S36 的 JS-off `$G` 动态 sublist 统计；v0.32.0 新增 S37 的 `/subsz` JS-off 默认账户与原始基线对齐子集；v0.33.0 新增 S38 的 `/jsz` JS-off disabled 投影与查询校验；v0.34.0 新增 S39 的 `/jsz` JS on 原始空账户/选项规则子集，其余未实现项未变。
 详见[验证与覆盖边界](verification.md#未实现范围)。
 
 
@@ -668,3 +686,10 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - Rust 96 通过（32 单元 + 15 core + 8 governance + 6 authorization + 3 TLS + 13 monitoring + 19 JetStream）。
 - 差分 25 个归一化事件一致；HTTP interop 参考/候选各25检查通过；clean-test 63 步（新增88–90日志）；
   版本 0.33.0、38 场景、190 图；README/docs/traceability/architecture/verification/CHANGELOG 同步。
+
+## v0.34.0（S39 `/jsz` JetStream 开启原始空账户子集）
+
+- 实现 S39：`ServerConfig.store_dir`/CLI `--store_dir`；`State.js_api_activity`；`/jsz` JS on 仅在无 stream 且无 API 活动、显式 store_dir 时输出空 JSInfo 与 `account_details[$G]`，按参考派生 Accounts/Streams/Consumers、targeted `acc=$G`、offset/limit 分页；非原始/缺 store_dir 明确501。
+- Rust 96 通过（32 单元 + 15 core + 8 governance + 6 authorization + 3 TLS + 13 monitoring + 19 JetStream；enabled 测试重写仍13）。
+- 差分 28 个归一化事件一致（24合法+4错误）；HTTP interop 参考/候选各28检查通过；clean-test 65 步（新增91–93日志）；
+  版本 0.34.0、39 场景、195 图；README/docs/traceability/architecture/verification/CHANGELOG 同步。

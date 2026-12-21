@@ -139,7 +139,9 @@ fn config_from_cli(cli: Cli) -> io::Result<ServerConfig> {
     if cli.jetstream {
         config.jetstream = true;
     }
-    let _ = cli.store_dir;
+    if let Some(store_dir) = cli.store_dir {
+        config.store_dir = Some(store_dir);
+    }
     let cli_tls = cli.tls
         || cli.tlscert.is_some()
         || cli.tlskey.is_some()

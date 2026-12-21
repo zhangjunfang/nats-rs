@@ -277,6 +277,9 @@ struct State {
     stats: ServerStats,
     total_connections: u64,
     js_streams: HashMap<String, JsStream>,
+    /// Whether any `$JS.API.*` request reached the in-memory JetStream
+    /// handler. `/jsz` S39 only aligns the pristine account before API use.
+    js_api_activity: bool,
 }
 
 impl State {
@@ -2500,6 +2503,7 @@ fn handle_js_api(
     reply: Option<&str>,
 ) -> Option<Vec<u8>> {
     let rest = subject.strip_prefix("$JS.API.")?;
+    state.js_api_activity = true;
     for stream in state.js_streams.values_mut() {
         js_expire_stream(stream);
     }
@@ -4550,44 +4554,125 @@ fn jsz_json(
 ) -> Result<Value, (u16, String)> {
     let bad_request = |message: String| (400, message);
     // Exact decode order in HandleJsz v2.15.4.
-    for key in [
-        "accounts",
-        "streams",
-        "consumers",
-        "direct-consumers",
-        "config",
-    ] {
-        decode_query_bool(query, key).map_err(bad_request)?;
-    }
-    decode_query_i64(query, "offset").map_err(bad_request)?;
-    decode_query_i64(query, "limit").map_err(bad_request)?;
+    let accounts_option = decode_query_bool(query, "accounts").map_err(bad_request)?;
+    let mut streams_option = decode_query_bool(query, "streams").map_err(bad_request)?;
+    let consumers_option = decode_query_bool(query, "consumers").map_err(bad_request)?;
+    let _direct_consumers = decode_query_bool(query, "direct-consumers").map_err(bad_request)?;
+    let _config_option = decode_query_bool(query, "config").map_err(bad_request)?;
+    let offset = decode_query_i64(query, "offset").map_err(bad_request)?;
+    let limit = decode_query_i64(query, "limit").map_err(bad_request)?;
     let leader_only = decode_query_bool(query, "leader-only").map_err(bad_request)?;
-    decode_query_bool(query, "raft").map_err(bad_request)?;
-    decode_query_bool(query, "stream-leader-only").map_err(bad_request)?;
-    if shared.config.jetstream {
-        return Err((501, "jetstream /jsz is not supported".to_owned()));
+    let _raft_groups = decode_query_bool(query, "raft").map_err(bad_request)?;
+    let _stream_leader_only =
+        decode_query_bool(query, "stream-leader-only").map_err(bad_request)?;
+    if !shared.config.jetstream {
+        if leader_only {
+            return Err((400, "filtered response: not leader".to_owned()));
+        }
+        return Ok(serde_json::json!({
+            "server_id": shared.server_id,
+            "now": format_rfc3339(SystemTime::now()),
+            "memory": 0,
+            "storage": 0,
+            "reserved_memory": 0,
+            "reserved_storage": 0,
+            "accounts": 0,
+            "ha_assets": 0,
+            "api": {"total": 0, "errors": 0, "level": 0},
+            "disabled": true,
+            "config": {"max_memory": 0, "max_storage": 0},
+            "streams": 0,
+            "consumers": 0,
+            "messages": 0,
+            "bytes": 0,
+            "total": 0,
+        }));
     }
-    if leader_only {
-        return Err((400, "filtered response: not leader".to_owned()));
+
+    // S39 aligns only a pristine single-node in-memory JetStream account:
+    // no stream survives and no $JS.API.* call has ever been handled, so the
+    // upstream usage/API/stream totals are all zero. Store_dir is required so
+    // the environment-dependent config.store_dir can be projected exactly;
+    // max_memory/max_storage remain environment-dependent and are normalized
+    // by comparison harnesses.
+    let pristine = {
+        let state = lock_state(&shared.state);
+        state.js_streams.is_empty() && !state.js_api_activity
+    };
+    if !pristine {
+        return Err((
+            501,
+            "jetstream /jsz with streams or API activity is not supported".to_owned(),
+        ));
     }
-    Ok(serde_json::json!({
+    let Some(store_dir) = shared.config.store_dir.as_ref() else {
+        return Err((
+            501,
+            "jetstream /jsz requires explicit store_dir in this subset".to_owned(),
+        ));
+    };
+    let account = query.get("acc").map(String::as_str).unwrap_or("");
+    // Jsz option derivation for the one modeled account: consumers implies
+    // streams; streams implies accounts only when no targeted account is set;
+    // a targeted existing account wins over Accounts/offset/limit.
+    let mut accounts_option = accounts_option;
+    if consumers_option {
+        streams_option = true;
+    }
+    if streams_option && account.is_empty() {
+        accounts_option = true;
+    }
+    let include_accounts = if account == "$G" {
+        true
+    } else if accounts_option {
+        let js_offset = offset.max(0);
+        let js_limit = if limit == 0 { 1024 } else { limit };
+        // The sorted account list is exactly ["$G"]; negative limit skips
+        // the pagination branch in Jsz and therefore includes it.
+        js_limit <= 0 || js_offset < 1
+    } else {
+        false
+    };
+    let store_path = store_dir.join("jetstream");
+    let store_path = store_path.to_string_lossy().into_owned();
+    let mut output = serde_json::json!({
         "server_id": shared.server_id,
         "now": format_rfc3339(SystemTime::now()),
         "memory": 0,
         "storage": 0,
         "reserved_memory": 0,
         "reserved_storage": 0,
-        "accounts": 0,
+        "accounts": 1,
         "ha_assets": 0,
-        "api": {"total": 0, "errors": 0, "level": 0},
-        "disabled": true,
-        "config": {"max_memory": 0, "max_storage": 0},
+        "api": {"total": 0, "errors": 0, "level": 5},
+        "config": {
+            "max_memory": 0,
+            "max_storage": 0,
+            "store_dir": store_path,
+            "strict": true,
+            "sync_interval": 120_000_000_000u64,
+        },
+        "limits": {"default_max_consumers": 1000},
         "streams": 0,
         "consumers": 0,
         "messages": 0,
         "bytes": 0,
-        "total": 0,
-    }))
+        "total": 1,
+    });
+    if include_accounts {
+        output["account_details"] = serde_json::json!([{
+            "name": "$G",
+            "id": "$G",
+            "memory": 0,
+            "storage": 0,
+            "reserved_memory": u64::MAX,
+            "reserved_storage": u64::MAX,
+            "accounts": 0,
+            "ha_assets": 0,
+            "api": {"total": 0, "errors": 0, "level": 0},
+        }]);
+    }
+    Ok(output)
 }
 
 #[cfg(test)]

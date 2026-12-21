@@ -1145,22 +1145,70 @@ async fn jsz_disabled_projection_query_validation_and_error_order() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn jsz_enabled_is_explicitly_unsupported_after_query_validation() {
+async fn jsz_enabled_pristine_projection_option_rules_and_unsupported_states() {
     let mut config = local_config();
     config.jetstream = true;
+    config.store_dir = Some(std::path::PathBuf::from("/tmp/nats-rs-monitor-store"));
     let server = TestServer::with_config(config).await;
     let monitor = server.monitor_addr().expect("monitoring listener");
-    for path in ["/jsz", "/jsz?accounts=1&streams=1&consumers=1"] {
+    let expected = serde_json::json!({
+        "server_id": "<server_id>",
+        "now": "<now>",
+        "memory": 0,
+        "storage": 0,
+        "reserved_memory": 0,
+        "reserved_storage": 0,
+        "accounts": 1,
+        "ha_assets": 0,
+        "api": {"total": 0, "errors": 0, "level": 5},
+        "config": {
+            "max_memory": 0,
+            "max_storage": 0,
+            "store_dir": "/tmp/nats-rs-monitor-store/jetstream",
+            "strict": true,
+            "sync_interval": 120_000_000_000u64,
+        },
+        "limits": {"default_max_consumers": 1000},
+        "streams": 0,
+        "consumers": 0,
+        "messages": 0,
+        "bytes": 0,
+        "total": 1,
+    });
+    let account_detail = serde_json::json!([{
+        "name": "$G",
+        "id": "$G",
+        "memory": 0,
+        "storage": 0,
+        "reserved_memory": u64::MAX,
+        "reserved_storage": u64::MAX,
+        "accounts": 0,
+        "ha_assets": 0,
+        "api": {"total": 0, "errors": 0, "level": 0},
+    }]);
+    for (path, expect_account_details) in [
+        ("/jsz", false),
+        ("/jsz?accounts=1&streams=1&consumers=1", true),
+        ("/jsz?streams=1", true),
+        ("/jsz?consumers=1", true),
+        ("/jsz?direct-consumers=1", false),
+        ("/jsz?acc=$G&leader-only=1", true),
+        ("/jsz?acc=NOPE", false),
+        ("/jsz?acc=NOPE&accounts=1", true),
+        ("/jsz?accounts=1&offset=1&limit=1", false),
+        ("/jsz?accounts=1&offset=-2&limit=-1", true),
+    ] {
         let (status, headers, body) = http_get(monitor, path).await;
-        assert_eq!(status, 501, "{path}");
-        assert_eq!(
-            headers.get("content-type").map(String::as_str),
-            Some("text/plain; charset=utf-8")
-        );
-        assert_eq!(
-            String::from_utf8(body).unwrap(),
-            "jetstream /jsz is not supported"
-        );
+        let mut value = as_json(status, &headers, &body);
+        assert!(value["server_id"].as_str().is_some_and(|id| !id.is_empty()));
+        assert!(value["now"].as_str().is_some_and(|now| now.ends_with('Z')));
+        value["server_id"] = serde_json::json!("<server_id>");
+        value["now"] = serde_json::json!("<now>");
+        let mut wanted = expected.clone();
+        if expect_account_details {
+            wanted["account_details"] = account_detail.clone();
+        }
+        assert_eq!(value, wanted, "{path}");
     }
     let (status, _headers, body) = http_get(monitor, "/jsz?accounts=maybe").await;
     assert_eq!(status, 400);
@@ -1174,11 +1222,50 @@ async fn jsz_enabled_is_explicitly_unsupported_after_query_validation() {
         String::from_utf8(body).unwrap(),
         "Error decoding int for 'limit': strconv.Atoi: parsing \"maybe\": invalid syntax"
     );
-    let (status, _headers, body) = http_get(monitor, "/jsz?leader-only=1").await;
+
+    // Any $JS.API.* handling ends the pristine baseline. Even an unknown API
+    // call with no surviving stream means upstream API counters/usage can no
+    // longer be represented by the fixed zero projection.
+    let (mut client, _) = Client::connect_and_read_info(server.addr()).await;
+    client
+        .send_text(
+            "CONNECT {\"verbose\":false,\"pedantic\":false,\"headers\":true}\r\n\
+             PUB $JS.API.STREAM.INFO.MISSING _INBOX.jsz 2\r\n{}\r\nPING\r\n",
+        )
+        .await;
+    assert_eq!(client.read_frame().await, Frame::Pong);
+    for path in ["/jsz", "/jsz?accounts=1", "/jsz?leader-only=1"] {
+        let (status, headers, body) = http_get(monitor, path).await;
+        assert_eq!(status, 501, "{path}");
+        assert_eq!(
+            headers.get("content-type").map(String::as_str),
+            Some("text/plain; charset=utf-8")
+        );
+        assert_eq!(
+            String::from_utf8(body).unwrap(),
+            "jetstream /jsz with streams or API activity is not supported"
+        );
+    }
+    drop(client);
+    server.shutdown().await;
+
+    // The S39 projection needs an explicit -sd/--store_dir so the
+    // environment-dependent config.store_dir can be reflected exactly.
+    let mut no_store = local_config();
+    no_store.jetstream = true;
+    let server = TestServer::with_config(no_store).await;
+    let monitor = server.monitor_addr().expect("monitoring listener");
+    let (status, _headers, body) = http_get(monitor, "/jsz").await;
     assert_eq!(status, 501);
     assert_eq!(
         String::from_utf8(body).unwrap(),
-        "jetstream /jsz is not supported"
+        "jetstream /jsz requires explicit store_dir in this subset"
+    );
+    let (status, _headers, body) = http_get(monitor, "/jsz?accounts=maybe").await;
+    assert_eq!(status, 400);
+    assert_eq!(
+        String::from_utf8(body).unwrap(),
+        "Error decoding boolean for 'accounts': strconv.ParseBool: parsing \"maybe\": invalid syntax"
     );
     server.shutdown().await;
 }

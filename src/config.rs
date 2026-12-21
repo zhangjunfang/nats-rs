@@ -126,6 +126,10 @@ pub struct ServerConfig {
     pub http_port: i64,
     /// In-memory JetStream Stream API and message store (v0.6 subset).
     pub jetstream: bool,
+    /// CLI `--store_dir` / `-sd` compatibility value. The subset store remains
+    /// in memory; the configured directory is reflected by monitoring
+    /// (`/jsz` config.store_dir) as `<dir>/jetstream`, matching nats-server.
+    pub store_dir: Option<PathBuf>,
 }
 
 impl Default for ServerConfig {
@@ -150,6 +154,7 @@ impl Default for ServerConfig {
             tls: None,
             http_port: 0,
             jetstream: false,
+            store_dir: None,
         }
     }
 }
