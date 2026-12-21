@@ -200,25 +200,50 @@ $failure = $null
 try {
     Remove-KiriContainer $candidateName
     Remove-KiriContainer $referenceName
-    $candClient = Get-FreeTcpPort; $candMonitor = Get-FreeTcpPort
-    do { $refClient = Get-FreeTcpPort } while ($refClient -in @($candClient, $candMonitor))
-    do { $refMonitor = Get-FreeTcpPort } while ($refMonitor -in @($candClient, $candMonitor, $refClient))
-
-    $candResult = Invoke-Kiri @(
-        'run', '-d', '--rm', '--name', $candidateName,
-        '-p', "127.0.0.1:$($candClient):$($candClient)",
-        '-p', "127.0.0.1:$($candMonitor):$($candMonitor)",
-        '-v', "${candidate}:/candidate:ro", '--entrypoint', '/candidate',
-        'debian:bookworm-slim', '-a', '0.0.0.0', '-p', "$candClient", '-m', "$candMonitor",
-        '-n', 'kiri-candidate', '--jetstream', '--store_dir', '/data'
-    )
-    $refResult = Invoke-Kiri @(
-        'run', '-d', '--rm', '--name', $referenceName,
-        '-p', "127.0.0.1:$($refClient):$($refClient)",
-        '-p', "127.0.0.1:$($refMonitor):$($refMonitor)",
-        'nats:2.15.4', '-a', '0.0.0.0', '-p', "$refClient", '-m', "$refMonitor",
-        '-n', 'kiri-reference', '--jetstream', '--store_dir', '/data'
-    )
+    # Kiri's WSL port proxy can briefly retain a published loopback port after
+    # prior containers exit; a Windows TcpListener probe is therefore not a
+    # reservation. Retry with a fresh distinct set if docker reports a bind race.
+    $started = $false
+    $refResult = @{ Output = @() }
+    for ($attempt = 1; $attempt -le 4 -and -not $started; $attempt++) {
+        Remove-KiriContainer $candidateName
+        Remove-KiriContainer $referenceName
+        $usedPorts = @()
+        while ($usedPorts.Count -lt 4) {
+            $port = Get-FreeTcpPort
+            if ($usedPorts -notcontains $port) { $usedPorts += $port }
+        }
+        $candClient = $usedPorts[0]; $candMonitor = $usedPorts[1]
+        $refClient = $usedPorts[2]; $refMonitor = $usedPorts[3]
+        $candResult = Invoke-Kiri @(
+            'run', '-d', '--rm', '--name', $candidateName,
+            '-p', "127.0.0.1:$($candClient):$($candClient)",
+            '-p', "127.0.0.1:$($candMonitor):$($candMonitor)",
+            '-v', "${candidate}:/candidate:ro", '--entrypoint', '/candidate',
+            'debian:bookworm-slim', '-a', '0.0.0.0', '-p', "$candClient", '-m', "$candMonitor",
+            '-n', 'kiri-candidate', '--jetstream', '--store_dir', '/data'
+        ) -AllowFailure
+        if ($candResult.Code -ne 0) {
+            Write-Step "candidate start attempt $attempt failed; retrying with fresh ports"
+            continue
+        }
+        $refResult = Invoke-Kiri @(
+            'run', '-d', '--rm', '--name', $referenceName,
+            '-p', "127.0.0.1:$($refClient):$($refClient)",
+            '-p', "127.0.0.1:$($refMonitor):$($refMonitor)",
+            'nats:2.15.4', '-a', '0.0.0.0', '-p', "$refClient", '-m', "$refMonitor",
+            '-n', 'kiri-reference', '--jetstream', '--store_dir', '/data'
+        ) -AllowFailure
+        if ($refResult.Code -ne 0) {
+            Write-Step "reference start attempt $attempt failed; retrying with fresh ports"
+            Remove-KiriContainer $candidateName
+            continue
+        }
+        $started = $true
+    }
+    if (-not $started) {
+        throw "candidate/reference container did not start after 4 fresh-port attempts: $(($candResult.Output + $refResult.Output) -join ' ')"
+    }
     Write-Step "candidate container $($candResult.Output[-1]) client=$candClient monitor=$candMonitor"
     Write-Step "reference container $($refResult.Output[-1]) client=$refClient monitor=$refMonitor"
     Wait-TcpPort $candClient; Wait-TcpPort $candMonitor; Wait-TcpPort $refClient; Wait-TcpPort $refMonitor
