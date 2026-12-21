@@ -1,0 +1,2506 @@
+{
+  "candidate": "/tmp/nats-rs-clean.AaEk1J2O/target/release/nats-rs",
+  "candidate_transcript": [
+    [
+      "after-missing-api-skip",
+      "/jsz",
+      [
+        200,
+        "application/json",
+        {
+          "accounts": 1,
+          "api": {
+            "errors": 1,
+            "level": 5,
+            "total": 1
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "<store_dir>",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 0,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 0,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "after-missing-api-accounts-skip",
+      "/jsz?accounts=1",
+      [
+        200,
+        "application/json",
+        {
+          "account_details": [
+            {
+              "accounts": 0,
+              "api": {
+                "errors": 1,
+                "level": 0,
+                "total": 1
+              },
+              "ha_assets": 0,
+              "id": "$G",
+              "memory": 0,
+              "name": "$G",
+              "reserved_memory": 18446744073709551615,
+              "reserved_storage": 18446744073709551615,
+              "storage": 0
+            }
+          ],
+          "accounts": 1,
+          "api": {
+            "errors": 1,
+            "level": 5,
+            "total": 1
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "<store_dir>",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 0,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 0,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "after-missing-api-consumers-unsupported",
+      "/jsz?consumers=1",
+      [
+        200,
+        "application/json",
+        {
+          "account_details": [
+            {
+              "accounts": 0,
+              "api": {
+                "errors": 1,
+                "level": 0,
+                "total": 1
+              },
+              "ha_assets": 0,
+              "id": "$G",
+              "memory": 0,
+              "name": "$G",
+              "reserved_memory": 18446744073709551615,
+              "reserved_storage": 18446744073709551615,
+              "storage": 0
+            }
+          ],
+          "accounts": 1,
+          "api": {
+            "errors": 1,
+            "level": 5,
+            "total": 1
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "<store_dir>",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 0,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 0,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "after-create-default",
+      "/jsz",
+      [
+        200,
+        "application/json",
+        {
+          "accounts": 1,
+          "api": {
+            "errors": 1,
+            "level": 5,
+            "total": 2
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "<store_dir>",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 0,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 1,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "after-create-accounts",
+      "/jsz?accounts=1",
+      [
+        200,
+        "application/json",
+        {
+          "account_details": [
+            {
+              "accounts": 0,
+              "api": {
+                "errors": 1,
+                "level": 0,
+                "total": 2
+              },
+              "ha_assets": 0,
+              "id": "$G",
+              "memory": 0,
+              "name": "$G",
+              "reserved_memory": 18446744073709551615,
+              "reserved_storage": 18446744073709551615,
+              "storage": 0
+            }
+          ],
+          "accounts": 1,
+          "api": {
+            "errors": 1,
+            "level": 5,
+            "total": 2
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "<store_dir>",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 0,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 1,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "after-create-streams",
+      "/jsz?streams=1",
+      [
+        200,
+        "application/json",
+        {
+          "account_details": [
+            {
+              "accounts": 0,
+              "api": {
+                "errors": 1,
+                "level": 0,
+                "total": 2
+              },
+              "ha_assets": 0,
+              "id": "$G",
+              "memory": 0,
+              "name": "$G",
+              "reserved_memory": 18446744073709551615,
+              "reserved_storage": 18446744073709551615,
+              "storage": 0,
+              "stream_detail": [
+                {
+                  "cluster": {
+                    "leader": "jsz-dyn-diff"
+                  },
+                  "created": "<timestamp>",
+                  "name": "ORDERS",
+                  "state": {
+                    "bytes": 0,
+                    "consumer_count": 0,
+                    "first_seq": 0,
+                    "first_ts": "<timestamp>",
+                    "last_seq": 0,
+                    "last_ts": "<timestamp>",
+                    "messages": 0
+                  }
+                }
+              ]
+            }
+          ],
+          "accounts": 1,
+          "api": {
+            "errors": 1,
+            "level": 5,
+            "total": 2
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "<store_dir>",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 0,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 1,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "after-create-streams-config",
+      "/jsz?streams=1&config=1",
+      [
+        200,
+        "application/json",
+        {
+          "account_details": [
+            {
+              "accounts": 0,
+              "api": {
+                "errors": 1,
+                "level": 0,
+                "total": 2
+              },
+              "ha_assets": 0,
+              "id": "$G",
+              "memory": 0,
+              "name": "$G",
+              "reserved_memory": 18446744073709551615,
+              "reserved_storage": 18446744073709551615,
+              "storage": 0,
+              "stream_detail": [
+                {
+                  "cluster": {
+                    "leader": "jsz-dyn-diff"
+                  },
+                  "config": {
+                    "allow_direct": false,
+                    "allow_msg_ttl": false,
+                    "allow_rollup_hdrs": false,
+                    "compression": "none",
+                    "consumer_limits": {},
+                    "deny_delete": false,
+                    "deny_purge": false,
+                    "discard": "old",
+                    "duplicate_window": 120000000000,
+                    "max_age": 0,
+                    "max_bytes": -1,
+                    "max_consumers": -1,
+                    "max_msg_size": -1,
+                    "max_msgs": -1,
+                    "max_msgs_per_subject": -1,
+                    "metadata": {
+                      "_nats.req.level": "0"
+                    },
+                    "mirror_direct": false,
+                    "name": "ORDERS",
+                    "num_replicas": 1,
+                    "retention": "limits",
+                    "sealed": false,
+                    "storage": "memory",
+                    "subjects": [
+                      "orders.>"
+                    ]
+                  },
+                  "created": "<timestamp>",
+                  "name": "ORDERS",
+                  "state": {
+                    "bytes": 0,
+                    "consumer_count": 0,
+                    "first_seq": 0,
+                    "first_ts": "<timestamp>",
+                    "last_seq": 0,
+                    "last_ts": "<timestamp>",
+                    "messages": 0
+                  }
+                }
+              ]
+            }
+          ],
+          "accounts": 1,
+          "api": {
+            "errors": 1,
+            "level": 5,
+            "total": 2
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "<store_dir>",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 0,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 1,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "after-create-raft",
+      "/jsz?raft=1",
+      [
+        200,
+        "application/json",
+        {
+          "accounts": 1,
+          "api": {
+            "errors": 1,
+            "level": 5,
+            "total": 2
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "<store_dir>",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 0,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 1,
+          "streams_leader": 1,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "after-create-streams-raft",
+      "/jsz?streams=1&raft=1",
+      [
+        200,
+        "application/json",
+        {
+          "account_details": [
+            {
+              "accounts": 0,
+              "api": {
+                "errors": 1,
+                "level": 0,
+                "total": 2
+              },
+              "ha_assets": 0,
+              "id": "$G",
+              "memory": 0,
+              "name": "$G",
+              "reserved_memory": 18446744073709551615,
+              "reserved_storage": 18446744073709551615,
+              "storage": 0,
+              "stream_detail": [
+                {
+                  "cluster": {
+                    "leader": "jsz-dyn-diff"
+                  },
+                  "created": "<timestamp>",
+                  "name": "ORDERS",
+                  "state": {
+                    "bytes": 0,
+                    "consumer_count": 0,
+                    "first_seq": 0,
+                    "first_ts": "<timestamp>",
+                    "last_seq": 0,
+                    "last_ts": "<timestamp>",
+                    "messages": 0
+                  }
+                }
+              ]
+            }
+          ],
+          "accounts": 1,
+          "api": {
+            "errors": 1,
+            "level": 5,
+            "total": 2
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "<store_dir>",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 0,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 1,
+          "streams_leader": 1,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "after-create-config-only",
+      "/jsz?config=1",
+      [
+        200,
+        "application/json",
+        {
+          "accounts": 1,
+          "api": {
+            "errors": 1,
+            "level": 5,
+            "total": 2
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "<store_dir>",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 0,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 1,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "after-one-message-default",
+      "/jsz",
+      [
+        200,
+        "application/json",
+        {
+          "accounts": 1,
+          "api": {
+            "errors": 1,
+            "level": 5,
+            "total": 2
+          },
+          "bytes": 31,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "<store_dir>",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 0,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 31,
+          "messages": 1,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 1,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "after-one-message-streams",
+      "/jsz?streams=1",
+      [
+        200,
+        "application/json",
+        {
+          "account_details": [
+            {
+              "accounts": 0,
+              "api": {
+                "errors": 1,
+                "level": 0,
+                "total": 2
+              },
+              "ha_assets": 0,
+              "id": "$G",
+              "memory": 31,
+              "name": "$G",
+              "reserved_memory": 18446744073709551615,
+              "reserved_storage": 18446744073709551615,
+              "storage": 0,
+              "stream_detail": [
+                {
+                  "cluster": {
+                    "leader": "jsz-dyn-diff"
+                  },
+                  "created": "<timestamp>",
+                  "name": "ORDERS",
+                  "state": {
+                    "bytes": 31,
+                    "consumer_count": 0,
+                    "first_seq": 1,
+                    "first_ts": "<timestamp>",
+                    "last_seq": 1,
+                    "last_ts": "<timestamp>",
+                    "messages": 1,
+                    "num_subjects": 1
+                  }
+                }
+              ]
+            }
+          ],
+          "accounts": 1,
+          "api": {
+            "errors": 1,
+            "level": 5,
+            "total": 2
+          },
+          "bytes": 31,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "<store_dir>",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 0,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 31,
+          "messages": 1,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 1,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "after-two-messages-default",
+      "/jsz",
+      [
+        200,
+        "application/json",
+        {
+          "accounts": 1,
+          "api": {
+            "errors": 1,
+            "level": 5,
+            "total": 2
+          },
+          "bytes": 64,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "<store_dir>",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 0,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 64,
+          "messages": 2,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 1,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "after-two-messages-streams-config",
+      "/jsz?streams=1&config=1",
+      [
+        200,
+        "application/json",
+        {
+          "account_details": [
+            {
+              "accounts": 0,
+              "api": {
+                "errors": 1,
+                "level": 0,
+                "total": 2
+              },
+              "ha_assets": 0,
+              "id": "$G",
+              "memory": 64,
+              "name": "$G",
+              "reserved_memory": 18446744073709551615,
+              "reserved_storage": 18446744073709551615,
+              "storage": 0,
+              "stream_detail": [
+                {
+                  "cluster": {
+                    "leader": "jsz-dyn-diff"
+                  },
+                  "config": {
+                    "allow_direct": false,
+                    "allow_msg_ttl": false,
+                    "allow_rollup_hdrs": false,
+                    "compression": "none",
+                    "consumer_limits": {},
+                    "deny_delete": false,
+                    "deny_purge": false,
+                    "discard": "old",
+                    "duplicate_window": 120000000000,
+                    "max_age": 0,
+                    "max_bytes": -1,
+                    "max_consumers": -1,
+                    "max_msg_size": -1,
+                    "max_msgs": -1,
+                    "max_msgs_per_subject": -1,
+                    "metadata": {
+                      "_nats.req.level": "0"
+                    },
+                    "mirror_direct": false,
+                    "name": "ORDERS",
+                    "num_replicas": 1,
+                    "retention": "limits",
+                    "sealed": false,
+                    "storage": "memory",
+                    "subjects": [
+                      "orders.>"
+                    ]
+                  },
+                  "created": "<timestamp>",
+                  "name": "ORDERS",
+                  "state": {
+                    "bytes": 64,
+                    "consumer_count": 0,
+                    "first_seq": 1,
+                    "first_ts": "<timestamp>",
+                    "last_seq": 2,
+                    "last_ts": "<timestamp>",
+                    "messages": 2,
+                    "num_subjects": 1
+                  }
+                }
+              ]
+            }
+          ],
+          "accounts": 1,
+          "api": {
+            "errors": 1,
+            "level": 5,
+            "total": 2
+          },
+          "bytes": 64,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "<store_dir>",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 0,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 64,
+          "messages": 2,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 1,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "after-consumer-default",
+      "/jsz",
+      [
+        200,
+        "application/json",
+        {
+          "accounts": 1,
+          "api": {
+            "errors": 1,
+            "level": 5,
+            "total": 3
+          },
+          "bytes": 64,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "<store_dir>",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 1,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 64,
+          "messages": 2,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 1,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "after-consumer-raft",
+      "/jsz?raft=1",
+      [
+        200,
+        "application/json",
+        {
+          "accounts": 1,
+          "api": {
+            "errors": 1,
+            "level": 5,
+            "total": 3
+          },
+          "bytes": 64,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "<store_dir>",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 1,
+          "consumers_leader": 1,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 64,
+          "messages": 2,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 1,
+          "streams_leader": 1,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "after-consumer-streams",
+      "/jsz?streams=1",
+      [
+        200,
+        "application/json",
+        {
+          "account_details": [
+            {
+              "accounts": 0,
+              "api": {
+                "errors": 1,
+                "level": 0,
+                "total": 3
+              },
+              "ha_assets": 0,
+              "id": "$G",
+              "memory": 64,
+              "name": "$G",
+              "reserved_memory": 18446744073709551615,
+              "reserved_storage": 18446744073709551615,
+              "storage": 0,
+              "stream_detail": [
+                {
+                  "cluster": {
+                    "leader": "jsz-dyn-diff"
+                  },
+                  "created": "<timestamp>",
+                  "name": "ORDERS",
+                  "state": {
+                    "bytes": 64,
+                    "consumer_count": 1,
+                    "first_seq": 1,
+                    "first_ts": "<timestamp>",
+                    "last_seq": 2,
+                    "last_ts": "<timestamp>",
+                    "messages": 2,
+                    "num_subjects": 1
+                  }
+                }
+              ]
+            }
+          ],
+          "accounts": 1,
+          "api": {
+            "errors": 1,
+            "level": 5,
+            "total": 3
+          },
+          "bytes": 64,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "<store_dir>",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 1,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 64,
+          "messages": 2,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 1,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "after-stream-info-default",
+      "/jsz",
+      [
+        200,
+        "application/json",
+        {
+          "accounts": 1,
+          "api": {
+            "errors": 1,
+            "level": 5,
+            "total": 4
+          },
+          "bytes": 64,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "<store_dir>",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 1,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 64,
+          "messages": 2,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 1,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "after-consumer-info-default",
+      "/jsz",
+      [
+        200,
+        "application/json",
+        {
+          "accounts": 1,
+          "api": {
+            "errors": 1,
+            "level": 5,
+            "total": 5
+          },
+          "bytes": 64,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "<store_dir>",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 1,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 64,
+          "messages": 2,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 1,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "after-consumer-info-accounts",
+      "/jsz?accounts=1",
+      [
+        200,
+        "application/json",
+        {
+          "account_details": [
+            {
+              "accounts": 0,
+              "api": {
+                "errors": 1,
+                "level": 0,
+                "total": 5
+              },
+              "ha_assets": 0,
+              "id": "$G",
+              "memory": 64,
+              "name": "$G",
+              "reserved_memory": 18446744073709551615,
+              "reserved_storage": 18446744073709551615,
+              "storage": 0
+            }
+          ],
+          "accounts": 1,
+          "api": {
+            "errors": 1,
+            "level": 5,
+            "total": 5
+          },
+          "bytes": 64,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "<store_dir>",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 1,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 64,
+          "messages": 2,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 1,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "after-consumer-info-streams-config",
+      "/jsz?streams=1&config=1",
+      [
+        200,
+        "application/json",
+        {
+          "account_details": [
+            {
+              "accounts": 0,
+              "api": {
+                "errors": 1,
+                "level": 0,
+                "total": 5
+              },
+              "ha_assets": 0,
+              "id": "$G",
+              "memory": 64,
+              "name": "$G",
+              "reserved_memory": 18446744073709551615,
+              "reserved_storage": 18446744073709551615,
+              "storage": 0,
+              "stream_detail": [
+                {
+                  "cluster": {
+                    "leader": "jsz-dyn-diff"
+                  },
+                  "config": {
+                    "allow_direct": false,
+                    "allow_msg_ttl": false,
+                    "allow_rollup_hdrs": false,
+                    "compression": "none",
+                    "consumer_limits": {},
+                    "deny_delete": false,
+                    "deny_purge": false,
+                    "discard": "old",
+                    "duplicate_window": 120000000000,
+                    "max_age": 0,
+                    "max_bytes": -1,
+                    "max_consumers": -1,
+                    "max_msg_size": -1,
+                    "max_msgs": -1,
+                    "max_msgs_per_subject": -1,
+                    "metadata": {
+                      "_nats.req.level": "0"
+                    },
+                    "mirror_direct": false,
+                    "name": "ORDERS",
+                    "num_replicas": 1,
+                    "retention": "limits",
+                    "sealed": false,
+                    "storage": "memory",
+                    "subjects": [
+                      "orders.>"
+                    ]
+                  },
+                  "created": "<timestamp>",
+                  "name": "ORDERS",
+                  "state": {
+                    "bytes": 64,
+                    "consumer_count": 1,
+                    "first_seq": 1,
+                    "first_ts": "<timestamp>",
+                    "last_seq": 2,
+                    "last_ts": "<timestamp>",
+                    "messages": 2,
+                    "num_subjects": 1
+                  }
+                }
+              ]
+            }
+          ],
+          "accounts": 1,
+          "api": {
+            "errors": 1,
+            "level": 5,
+            "total": 5
+          },
+          "bytes": 64,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "<store_dir>",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 1,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 64,
+          "messages": 2,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 1,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "after-disconnect-default",
+      "/jsz",
+      [
+        200,
+        "application/json",
+        {
+          "accounts": 1,
+          "api": {
+            "errors": 1,
+            "level": 5,
+            "total": 5
+          },
+          "bytes": 64,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "<store_dir>",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 1,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 64,
+          "messages": 2,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 1,
+          "total": 1
+        }
+      ]
+    ]
+  ],
+  "passed": true,
+  "reference": "/tmp/nats-rs-clean.AaEk1J2O/reference/nats-server-v2.15.4-linux-amd64/nats-server",
+  "reference_transcript": [
+    [
+      "after-missing-api-skip",
+      "/jsz",
+      [
+        200,
+        "application/json",
+        {
+          "accounts": 1,
+          "api": {
+            "errors": 1,
+            "level": 5,
+            "total": 1
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "<store_dir>",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 0,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 0,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "after-missing-api-accounts-skip",
+      "/jsz?accounts=1",
+      [
+        200,
+        "application/json",
+        {
+          "account_details": [
+            {
+              "accounts": 0,
+              "api": {
+                "errors": 1,
+                "level": 0,
+                "total": 1
+              },
+              "ha_assets": 0,
+              "id": "$G",
+              "memory": 0,
+              "name": "$G",
+              "reserved_memory": 18446744073709551615,
+              "reserved_storage": 18446744073709551615,
+              "storage": 0
+            }
+          ],
+          "accounts": 1,
+          "api": {
+            "errors": 1,
+            "level": 5,
+            "total": 1
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "<store_dir>",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 0,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 0,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "after-missing-api-consumers-unsupported",
+      "/jsz?consumers=1",
+      [
+        200,
+        "application/json",
+        {
+          "account_details": [
+            {
+              "accounts": 0,
+              "api": {
+                "errors": 1,
+                "level": 0,
+                "total": 1
+              },
+              "ha_assets": 0,
+              "id": "$G",
+              "memory": 0,
+              "name": "$G",
+              "reserved_memory": 18446744073709551615,
+              "reserved_storage": 18446744073709551615,
+              "storage": 0
+            }
+          ],
+          "accounts": 1,
+          "api": {
+            "errors": 1,
+            "level": 5,
+            "total": 1
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "<store_dir>",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 0,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 0,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "after-create-default",
+      "/jsz",
+      [
+        200,
+        "application/json",
+        {
+          "accounts": 1,
+          "api": {
+            "errors": 1,
+            "level": 5,
+            "total": 2
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "<store_dir>",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 0,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 1,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "after-create-accounts",
+      "/jsz?accounts=1",
+      [
+        200,
+        "application/json",
+        {
+          "account_details": [
+            {
+              "accounts": 0,
+              "api": {
+                "errors": 1,
+                "level": 0,
+                "total": 2
+              },
+              "ha_assets": 0,
+              "id": "$G",
+              "memory": 0,
+              "name": "$G",
+              "reserved_memory": 18446744073709551615,
+              "reserved_storage": 18446744073709551615,
+              "storage": 0
+            }
+          ],
+          "accounts": 1,
+          "api": {
+            "errors": 1,
+            "level": 5,
+            "total": 2
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "<store_dir>",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 0,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 1,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "after-create-streams",
+      "/jsz?streams=1",
+      [
+        200,
+        "application/json",
+        {
+          "account_details": [
+            {
+              "accounts": 0,
+              "api": {
+                "errors": 1,
+                "level": 0,
+                "total": 2
+              },
+              "ha_assets": 0,
+              "id": "$G",
+              "memory": 0,
+              "name": "$G",
+              "reserved_memory": 18446744073709551615,
+              "reserved_storage": 18446744073709551615,
+              "storage": 0,
+              "stream_detail": [
+                {
+                  "cluster": {
+                    "leader": "jsz-dyn-diff"
+                  },
+                  "created": "<timestamp>",
+                  "name": "ORDERS",
+                  "state": {
+                    "bytes": 0,
+                    "consumer_count": 0,
+                    "first_seq": 0,
+                    "first_ts": "<timestamp>",
+                    "last_seq": 0,
+                    "last_ts": "<timestamp>",
+                    "messages": 0
+                  }
+                }
+              ]
+            }
+          ],
+          "accounts": 1,
+          "api": {
+            "errors": 1,
+            "level": 5,
+            "total": 2
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "<store_dir>",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 0,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 1,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "after-create-streams-config",
+      "/jsz?streams=1&config=1",
+      [
+        200,
+        "application/json",
+        {
+          "account_details": [
+            {
+              "accounts": 0,
+              "api": {
+                "errors": 1,
+                "level": 0,
+                "total": 2
+              },
+              "ha_assets": 0,
+              "id": "$G",
+              "memory": 0,
+              "name": "$G",
+              "reserved_memory": 18446744073709551615,
+              "reserved_storage": 18446744073709551615,
+              "storage": 0,
+              "stream_detail": [
+                {
+                  "cluster": {
+                    "leader": "jsz-dyn-diff"
+                  },
+                  "config": {
+                    "allow_direct": false,
+                    "allow_msg_ttl": false,
+                    "allow_rollup_hdrs": false,
+                    "compression": "none",
+                    "consumer_limits": {},
+                    "deny_delete": false,
+                    "deny_purge": false,
+                    "discard": "old",
+                    "duplicate_window": 120000000000,
+                    "max_age": 0,
+                    "max_bytes": -1,
+                    "max_consumers": -1,
+                    "max_msg_size": -1,
+                    "max_msgs": -1,
+                    "max_msgs_per_subject": -1,
+                    "metadata": {
+                      "_nats.req.level": "0"
+                    },
+                    "mirror_direct": false,
+                    "name": "ORDERS",
+                    "num_replicas": 1,
+                    "retention": "limits",
+                    "sealed": false,
+                    "storage": "memory",
+                    "subjects": [
+                      "orders.>"
+                    ]
+                  },
+                  "created": "<timestamp>",
+                  "name": "ORDERS",
+                  "state": {
+                    "bytes": 0,
+                    "consumer_count": 0,
+                    "first_seq": 0,
+                    "first_ts": "<timestamp>",
+                    "last_seq": 0,
+                    "last_ts": "<timestamp>",
+                    "messages": 0
+                  }
+                }
+              ]
+            }
+          ],
+          "accounts": 1,
+          "api": {
+            "errors": 1,
+            "level": 5,
+            "total": 2
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "<store_dir>",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 0,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 1,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "after-create-raft",
+      "/jsz?raft=1",
+      [
+        200,
+        "application/json",
+        {
+          "accounts": 1,
+          "api": {
+            "errors": 1,
+            "level": 5,
+            "total": 2
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "<store_dir>",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 0,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 1,
+          "streams_leader": 1,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "after-create-streams-raft",
+      "/jsz?streams=1&raft=1",
+      [
+        200,
+        "application/json",
+        {
+          "account_details": [
+            {
+              "accounts": 0,
+              "api": {
+                "errors": 1,
+                "level": 0,
+                "total": 2
+              },
+              "ha_assets": 0,
+              "id": "$G",
+              "memory": 0,
+              "name": "$G",
+              "reserved_memory": 18446744073709551615,
+              "reserved_storage": 18446744073709551615,
+              "storage": 0,
+              "stream_detail": [
+                {
+                  "cluster": {
+                    "leader": "jsz-dyn-diff"
+                  },
+                  "created": "<timestamp>",
+                  "name": "ORDERS",
+                  "state": {
+                    "bytes": 0,
+                    "consumer_count": 0,
+                    "first_seq": 0,
+                    "first_ts": "<timestamp>",
+                    "last_seq": 0,
+                    "last_ts": "<timestamp>",
+                    "messages": 0
+                  }
+                }
+              ]
+            }
+          ],
+          "accounts": 1,
+          "api": {
+            "errors": 1,
+            "level": 5,
+            "total": 2
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "<store_dir>",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 0,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 1,
+          "streams_leader": 1,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "after-create-config-only",
+      "/jsz?config=1",
+      [
+        200,
+        "application/json",
+        {
+          "accounts": 1,
+          "api": {
+            "errors": 1,
+            "level": 5,
+            "total": 2
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "<store_dir>",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 0,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 1,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "after-one-message-default",
+      "/jsz",
+      [
+        200,
+        "application/json",
+        {
+          "accounts": 1,
+          "api": {
+            "errors": 1,
+            "level": 5,
+            "total": 2
+          },
+          "bytes": 31,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "<store_dir>",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 0,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 31,
+          "messages": 1,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 1,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "after-one-message-streams",
+      "/jsz?streams=1",
+      [
+        200,
+        "application/json",
+        {
+          "account_details": [
+            {
+              "accounts": 0,
+              "api": {
+                "errors": 1,
+                "level": 0,
+                "total": 2
+              },
+              "ha_assets": 0,
+              "id": "$G",
+              "memory": 31,
+              "name": "$G",
+              "reserved_memory": 18446744073709551615,
+              "reserved_storage": 18446744073709551615,
+              "storage": 0,
+              "stream_detail": [
+                {
+                  "cluster": {
+                    "leader": "jsz-dyn-diff"
+                  },
+                  "created": "<timestamp>",
+                  "name": "ORDERS",
+                  "state": {
+                    "bytes": 31,
+                    "consumer_count": 0,
+                    "first_seq": 1,
+                    "first_ts": "<timestamp>",
+                    "last_seq": 1,
+                    "last_ts": "<timestamp>",
+                    "messages": 1,
+                    "num_subjects": 1
+                  }
+                }
+              ]
+            }
+          ],
+          "accounts": 1,
+          "api": {
+            "errors": 1,
+            "level": 5,
+            "total": 2
+          },
+          "bytes": 31,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "<store_dir>",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 0,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 31,
+          "messages": 1,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 1,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "after-two-messages-default",
+      "/jsz",
+      [
+        200,
+        "application/json",
+        {
+          "accounts": 1,
+          "api": {
+            "errors": 1,
+            "level": 5,
+            "total": 2
+          },
+          "bytes": 64,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "<store_dir>",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 0,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 64,
+          "messages": 2,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 1,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "after-two-messages-streams-config",
+      "/jsz?streams=1&config=1",
+      [
+        200,
+        "application/json",
+        {
+          "account_details": [
+            {
+              "accounts": 0,
+              "api": {
+                "errors": 1,
+                "level": 0,
+                "total": 2
+              },
+              "ha_assets": 0,
+              "id": "$G",
+              "memory": 64,
+              "name": "$G",
+              "reserved_memory": 18446744073709551615,
+              "reserved_storage": 18446744073709551615,
+              "storage": 0,
+              "stream_detail": [
+                {
+                  "cluster": {
+                    "leader": "jsz-dyn-diff"
+                  },
+                  "config": {
+                    "allow_direct": false,
+                    "allow_msg_ttl": false,
+                    "allow_rollup_hdrs": false,
+                    "compression": "none",
+                    "consumer_limits": {},
+                    "deny_delete": false,
+                    "deny_purge": false,
+                    "discard": "old",
+                    "duplicate_window": 120000000000,
+                    "max_age": 0,
+                    "max_bytes": -1,
+                    "max_consumers": -1,
+                    "max_msg_size": -1,
+                    "max_msgs": -1,
+                    "max_msgs_per_subject": -1,
+                    "metadata": {
+                      "_nats.req.level": "0"
+                    },
+                    "mirror_direct": false,
+                    "name": "ORDERS",
+                    "num_replicas": 1,
+                    "retention": "limits",
+                    "sealed": false,
+                    "storage": "memory",
+                    "subjects": [
+                      "orders.>"
+                    ]
+                  },
+                  "created": "<timestamp>",
+                  "name": "ORDERS",
+                  "state": {
+                    "bytes": 64,
+                    "consumer_count": 0,
+                    "first_seq": 1,
+                    "first_ts": "<timestamp>",
+                    "last_seq": 2,
+                    "last_ts": "<timestamp>",
+                    "messages": 2,
+                    "num_subjects": 1
+                  }
+                }
+              ]
+            }
+          ],
+          "accounts": 1,
+          "api": {
+            "errors": 1,
+            "level": 5,
+            "total": 2
+          },
+          "bytes": 64,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "<store_dir>",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 0,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 64,
+          "messages": 2,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 1,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "after-consumer-default",
+      "/jsz",
+      [
+        200,
+        "application/json",
+        {
+          "accounts": 1,
+          "api": {
+            "errors": 1,
+            "level": 5,
+            "total": 3
+          },
+          "bytes": 64,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "<store_dir>",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 1,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 64,
+          "messages": 2,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 1,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "after-consumer-raft",
+      "/jsz?raft=1",
+      [
+        200,
+        "application/json",
+        {
+          "accounts": 1,
+          "api": {
+            "errors": 1,
+            "level": 5,
+            "total": 3
+          },
+          "bytes": 64,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "<store_dir>",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 1,
+          "consumers_leader": 1,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 64,
+          "messages": 2,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 1,
+          "streams_leader": 1,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "after-consumer-streams",
+      "/jsz?streams=1",
+      [
+        200,
+        "application/json",
+        {
+          "account_details": [
+            {
+              "accounts": 0,
+              "api": {
+                "errors": 1,
+                "level": 0,
+                "total": 3
+              },
+              "ha_assets": 0,
+              "id": "$G",
+              "memory": 64,
+              "name": "$G",
+              "reserved_memory": 18446744073709551615,
+              "reserved_storage": 18446744073709551615,
+              "storage": 0,
+              "stream_detail": [
+                {
+                  "cluster": {
+                    "leader": "jsz-dyn-diff"
+                  },
+                  "created": "<timestamp>",
+                  "name": "ORDERS",
+                  "state": {
+                    "bytes": 64,
+                    "consumer_count": 1,
+                    "first_seq": 1,
+                    "first_ts": "<timestamp>",
+                    "last_seq": 2,
+                    "last_ts": "<timestamp>",
+                    "messages": 2,
+                    "num_subjects": 1
+                  }
+                }
+              ]
+            }
+          ],
+          "accounts": 1,
+          "api": {
+            "errors": 1,
+            "level": 5,
+            "total": 3
+          },
+          "bytes": 64,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "<store_dir>",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 1,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 64,
+          "messages": 2,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 1,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "after-stream-info-default",
+      "/jsz",
+      [
+        200,
+        "application/json",
+        {
+          "accounts": 1,
+          "api": {
+            "errors": 1,
+            "level": 5,
+            "total": 4
+          },
+          "bytes": 64,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "<store_dir>",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 1,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 64,
+          "messages": 2,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 1,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "after-consumer-info-default",
+      "/jsz",
+      [
+        200,
+        "application/json",
+        {
+          "accounts": 1,
+          "api": {
+            "errors": 1,
+            "level": 5,
+            "total": 5
+          },
+          "bytes": 64,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "<store_dir>",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 1,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 64,
+          "messages": 2,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 1,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "after-consumer-info-accounts",
+      "/jsz?accounts=1",
+      [
+        200,
+        "application/json",
+        {
+          "account_details": [
+            {
+              "accounts": 0,
+              "api": {
+                "errors": 1,
+                "level": 0,
+                "total": 5
+              },
+              "ha_assets": 0,
+              "id": "$G",
+              "memory": 64,
+              "name": "$G",
+              "reserved_memory": 18446744073709551615,
+              "reserved_storage": 18446744073709551615,
+              "storage": 0
+            }
+          ],
+          "accounts": 1,
+          "api": {
+            "errors": 1,
+            "level": 5,
+            "total": 5
+          },
+          "bytes": 64,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "<store_dir>",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 1,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 64,
+          "messages": 2,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 1,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "after-consumer-info-streams-config",
+      "/jsz?streams=1&config=1",
+      [
+        200,
+        "application/json",
+        {
+          "account_details": [
+            {
+              "accounts": 0,
+              "api": {
+                "errors": 1,
+                "level": 0,
+                "total": 5
+              },
+              "ha_assets": 0,
+              "id": "$G",
+              "memory": 64,
+              "name": "$G",
+              "reserved_memory": 18446744073709551615,
+              "reserved_storage": 18446744073709551615,
+              "storage": 0,
+              "stream_detail": [
+                {
+                  "cluster": {
+                    "leader": "jsz-dyn-diff"
+                  },
+                  "config": {
+                    "allow_direct": false,
+                    "allow_msg_ttl": false,
+                    "allow_rollup_hdrs": false,
+                    "compression": "none",
+                    "consumer_limits": {},
+                    "deny_delete": false,
+                    "deny_purge": false,
+                    "discard": "old",
+                    "duplicate_window": 120000000000,
+                    "max_age": 0,
+                    "max_bytes": -1,
+                    "max_consumers": -1,
+                    "max_msg_size": -1,
+                    "max_msgs": -1,
+                    "max_msgs_per_subject": -1,
+                    "metadata": {
+                      "_nats.req.level": "0"
+                    },
+                    "mirror_direct": false,
+                    "name": "ORDERS",
+                    "num_replicas": 1,
+                    "retention": "limits",
+                    "sealed": false,
+                    "storage": "memory",
+                    "subjects": [
+                      "orders.>"
+                    ]
+                  },
+                  "created": "<timestamp>",
+                  "name": "ORDERS",
+                  "state": {
+                    "bytes": 64,
+                    "consumer_count": 1,
+                    "first_seq": 1,
+                    "first_ts": "<timestamp>",
+                    "last_seq": 2,
+                    "last_ts": "<timestamp>",
+                    "messages": 2,
+                    "num_subjects": 1
+                  }
+                }
+              ]
+            }
+          ],
+          "accounts": 1,
+          "api": {
+            "errors": 1,
+            "level": 5,
+            "total": 5
+          },
+          "bytes": 64,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "<store_dir>",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 1,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 64,
+          "messages": 2,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 1,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "after-disconnect-default",
+      "/jsz",
+      [
+        200,
+        "application/json",
+        {
+          "accounts": 1,
+          "api": {
+            "errors": 1,
+            "level": 5,
+            "total": 5
+          },
+          "bytes": 64,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "<store_dir>",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 1,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 64,
+          "messages": 2,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 1,
+          "total": 1
+        }
+      ]
+    ]
+  ],
+  "scenarios": [
+    {
+      "candidate_events": 22,
+      "equal": true,
+      "reference_events": 22,
+      "scenario": "S42-monitoring-jsz-dynamic"
+    }
+  ],
+  "target_nats_server": "v2.15.4"
+}

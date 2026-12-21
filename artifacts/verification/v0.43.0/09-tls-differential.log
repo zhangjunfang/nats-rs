@@ -1,0 +1,5 @@
+[PASS] S11-tls-basic: 10 normalized events
+[PASS] S11-mtls-client-certificates: 10 normalized events
+[PASS] S11-tls-handshake-first: 10 normalized events
+report: /mnt/f/DSH-code/nats-rs/artifacts/verification/v0.43.0/tls-report.json
+TLS differential result: PASS

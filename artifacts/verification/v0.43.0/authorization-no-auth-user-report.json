@@ -1,0 +1,120 @@
+{
+  "candidate": "/tmp/nats-rs-clean.AaEk1J2O/target/release/nats-rs",
+  "candidate_transcript": [
+    [
+      "info-noauth-auth-required",
+      "<absent>",
+      1048576
+    ],
+    [
+      "noauth-guest-publish",
+      0
+    ],
+    [
+      "noauth-alice-publish-denied",
+      true
+    ],
+    [
+      "noauth-guest-subscribe",
+      0
+    ],
+    [
+      "noauth-alice-subscribe-denied",
+      true
+    ],
+    [
+      "guest-creds",
+      "<absent>",
+      0
+    ],
+    [
+      "alice-creds",
+      "<absent>",
+      0
+    ],
+    [
+      "guest-wrong-password",
+      "auth-error",
+      true
+    ],
+    [
+      "unknown-user",
+      "auth-error",
+      true
+    ],
+    [
+      "config-nousers",
+      true,
+      "no_auth_user: \"guest\" present, but users/nkeys are not defined"
+    ],
+    [
+      "config-missing",
+      true,
+      "no_auth_user: \"missing\" not present as user or nkey in authorization block or account configuration"
+    ]
+  ],
+  "passed": true,
+  "reference": "/tmp/nats-rs-clean.AaEk1J2O/reference/nats-server-v2.15.4-linux-amd64/nats-server",
+  "reference_transcript": [
+    [
+      "info-noauth-auth-required",
+      "<absent>",
+      1048576
+    ],
+    [
+      "noauth-guest-publish",
+      0
+    ],
+    [
+      "noauth-alice-publish-denied",
+      true
+    ],
+    [
+      "noauth-guest-subscribe",
+      0
+    ],
+    [
+      "noauth-alice-subscribe-denied",
+      true
+    ],
+    [
+      "guest-creds",
+      "<absent>",
+      0
+    ],
+    [
+      "alice-creds",
+      "<absent>",
+      0
+    ],
+    [
+      "guest-wrong-password",
+      "auth-error",
+      true
+    ],
+    [
+      "unknown-user",
+      "auth-error",
+      true
+    ],
+    [
+      "config-nousers",
+      true,
+      "no_auth_user: \"guest\" present, but users/nkeys are not defined"
+    ],
+    [
+      "config-missing",
+      true,
+      "no_auth_user: \"missing\" not present as user or nkey in authorization block or account configuration"
+    ]
+  ],
+  "scenarios": [
+    {
+      "candidate_events": 11,
+      "equal": true,
+      "reference_events": 11,
+      "scenario": "S30-authorization-no-auth-user"
+    }
+  ],
+  "target_nats_server": "v2.15.4"
+}

@@ -1,0 +1,15 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.07s
+     Running tests/reference_differential.rs (/tmp/nats-rs-clean.AaEk1J2O/target/debug/build/nats-rs/10ba6e764be7bdb2/out/reference_differential-10ba6e764be7bdb2)
+
+running 4 tests
+S43 official nats.rs client reference differential: PASS (12 normalized events)
+S44 official nats.rs client reference differential: PASS (10 normalized events)
+test s43_official_nats_rs_client_reference_differential ... ok
+test s44_official_nats_rs_client_reference_differential ... ok
+S43 rust reference differential: PASS (12 normalized events)
+test s43_consumer_detail_reference_differential_in_rust ... ok
+S44 rust reference differential: PASS (10 normalized events)
+test s44_nak_redelivery_reference_differential_in_rust ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.33s
+

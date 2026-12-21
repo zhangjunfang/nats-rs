@@ -1,0 +1,206 @@
+{
+  "candidate": "/tmp/nats-rs-clean.AaEk1J2O/target/release/nats-rs",
+  "candidate_transcript": [
+    [
+      "kv-keys",
+      [
+        "a"
+      ]
+    ],
+    [
+      "kv-history-a",
+      [
+        {
+          "delta": 2,
+          "key": "a",
+          "operation": null,
+          "revision": 1,
+          "value": "v1"
+        },
+        {
+          "delta": 1,
+          "key": "a",
+          "operation": null,
+          "revision": 2,
+          "value": "v2"
+        },
+        {
+          "delta": 0,
+          "key": "a",
+          "operation": null,
+          "revision": 3,
+          "value": "v3"
+        }
+      ]
+    ],
+    [
+      "kv-history-b",
+      [
+        {
+          "delta": 1,
+          "key": "b",
+          "operation": null,
+          "revision": 4,
+          "value": "bee"
+        },
+        {
+          "delta": 0,
+          "key": "b",
+          "operation": "DEL",
+          "revision": 5,
+          "value": ""
+        }
+      ]
+    ],
+    [
+      "kv-watch-a",
+      [
+        {
+          "delta": 0,
+          "key": "a",
+          "operation": null,
+          "revision": 3,
+          "value": "v3"
+        }
+      ]
+    ],
+    [
+      "kv-watch-b",
+      [
+        {
+          "delta": 0,
+          "key": "b",
+          "operation": "DEL",
+          "revision": 5,
+          "value": ""
+        }
+      ]
+    ],
+    [
+      "kv-watchall",
+      [
+        {
+          "delta": 1,
+          "key": "a",
+          "operation": null,
+          "revision": 3,
+          "value": "v3"
+        },
+        {
+          "delta": 0,
+          "key": "b",
+          "operation": "DEL",
+          "revision": 5,
+          "value": ""
+        }
+      ]
+    ]
+  ],
+  "passed": true,
+  "reference": "/tmp/nats-rs-clean.AaEk1J2O/reference/nats-server-v2.15.4-linux-amd64/nats-server",
+  "reference_transcript": [
+    [
+      "kv-keys",
+      [
+        "a"
+      ]
+    ],
+    [
+      "kv-history-a",
+      [
+        {
+          "delta": 2,
+          "key": "a",
+          "operation": null,
+          "revision": 1,
+          "value": "v1"
+        },
+        {
+          "delta": 1,
+          "key": "a",
+          "operation": null,
+          "revision": 2,
+          "value": "v2"
+        },
+        {
+          "delta": 0,
+          "key": "a",
+          "operation": null,
+          "revision": 3,
+          "value": "v3"
+        }
+      ]
+    ],
+    [
+      "kv-history-b",
+      [
+        {
+          "delta": 1,
+          "key": "b",
+          "operation": null,
+          "revision": 4,
+          "value": "bee"
+        },
+        {
+          "delta": 0,
+          "key": "b",
+          "operation": "DEL",
+          "revision": 5,
+          "value": ""
+        }
+      ]
+    ],
+    [
+      "kv-watch-a",
+      [
+        {
+          "delta": 0,
+          "key": "a",
+          "operation": null,
+          "revision": 3,
+          "value": "v3"
+        }
+      ]
+    ],
+    [
+      "kv-watch-b",
+      [
+        {
+          "delta": 0,
+          "key": "b",
+          "operation": "DEL",
+          "revision": 5,
+          "value": ""
+        }
+      ]
+    ],
+    [
+      "kv-watchall",
+      [
+        {
+          "delta": 1,
+          "key": "a",
+          "operation": null,
+          "revision": 3,
+          "value": "v3"
+        },
+        {
+          "delta": 0,
+          "key": "b",
+          "operation": "DEL",
+          "revision": 5,
+          "value": ""
+        }
+      ]
+    ]
+  ],
+  "scenarios": [
+    {
+      "candidate_events": 6,
+      "equal": true,
+      "reference_events": 6,
+      "scenario": "S23-jetstream-kv-watch"
+    }
+  ],
+  "target_nats_server": "v2.15.4"
+}

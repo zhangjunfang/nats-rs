@@ -1,0 +1,3 @@
+[PASS] S20-jetstream-kv: 16 normalized events
+report: /mnt/f/DSH-code/nats-rs/artifacts/verification/v0.43.0/jetstream-kv-report.json
+JetStream KV differential result: PASS
