@@ -2292,16 +2292,20 @@ async fn jsz_consumer_detail_tracks_nak_redelivery() {
     assert_eq!(created["did_create"], true);
     client.send(b"PUB orders.new 5\r\nhello\r\nPING\r\n").await;
     loop {
-        if matches!(client.read_frame().await, Frame::Pong | Frame::Ok) {
-            break;
+        match client.read_frame().await {
+            Frame::Pong => break,
+            Frame::Ok => {}
+            other => panic!("unexpected frame while waiting for stream publish: {other:?}"),
         }
     }
     client
         .send(b"PUB orders.new 7\r\nworld!!\r\nPING\r\n")
         .await;
     loop {
-        if matches!(client.read_frame().await, Frame::Pong | Frame::Ok) {
-            break;
+        match client.read_frame().await {
+            Frame::Pong => break,
+            Frame::Ok => {}
+            other => panic!("unexpected frame while waiting for stream publish: {other:?}"),
         }
     }
     let consumer = js_api_json(
