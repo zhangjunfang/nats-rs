@@ -1,0 +1,854 @@
+{
+  "candidate": "/tmp/nats-rs-clean.fpysdeL2/target/release/nats-rs",
+  "candidate_transcript": [
+    [
+      "nojs:/healthz",
+      [
+        200,
+        "application/json",
+        {
+          "status": "ok"
+        }
+      ]
+    ],
+    [
+      "nojs:/healthz?details=1",
+      [
+        200,
+        "application/json",
+        {
+          "status": "ok"
+        }
+      ]
+    ],
+    [
+      "nojs:/healthz?js-enabled-only=maybe",
+      [
+        400,
+        "text/plain; charset=utf-8",
+        "Error decoding boolean for 'js-enabled-only': strconv.ParseBool: parsing \"maybe\": invalid syntax"
+      ]
+    ],
+    [
+      "nojs:/healthz?details=maybe",
+      [
+        400,
+        "text/plain; charset=utf-8",
+        "Error decoding boolean for 'details': strconv.ParseBool: parsing \"maybe\": invalid syntax"
+      ]
+    ],
+    [
+      "nojs:/healthz?js-enabled=1",
+      [
+        200,
+        "application/json",
+        {
+          "status": "ok"
+        }
+      ]
+    ],
+    [
+      "nojs:/healthz?js-server-only=1",
+      [
+        200,
+        "application/json",
+        {
+          "status": "ok"
+        }
+      ]
+    ],
+    [
+      "nojs:/healthz?stream=X",
+      [
+        400,
+        "application/json",
+        {
+          "error": "\"account\" must not be empty when checking stream health",
+          "status": "error"
+        }
+      ]
+    ],
+    [
+      "nojs:/healthz?stream=X&details=true",
+      [
+        400,
+        "application/json",
+        {
+          "errors": [
+            {
+              "error": "\"account\" must not be empty when checking stream health",
+              "type": "BAD_REQUEST"
+            }
+          ],
+          "status": "error"
+        }
+      ]
+    ],
+    [
+      "nojs:/healthz?consumer=C",
+      [
+        400,
+        "application/json",
+        {
+          "error": "\"stream\" must not be empty when checking consumer health",
+          "status": "error"
+        }
+      ]
+    ],
+    [
+      "nojs:/healthz?consumer=C&details=true",
+      [
+        400,
+        "application/json",
+        {
+          "errors": [
+            {
+              "error": "\"stream\" must not be empty when checking consumer health",
+              "type": "BAD_REQUEST"
+            }
+          ],
+          "status": "error"
+        }
+      ]
+    ],
+    [
+      "nojs:/healthz?account=$G&stream=missing",
+      [
+        200,
+        "application/json",
+        {
+          "status": "ok"
+        }
+      ]
+    ],
+    [
+      "nojs:/healthz?account=BAD&stream=missing",
+      [
+        200,
+        "application/json",
+        {
+          "status": "ok"
+        }
+      ]
+    ],
+    [
+      "nojs:/healthz?account=BAD&stream=missing&details=true",
+      [
+        200,
+        "application/json",
+        {
+          "status": "ok"
+        }
+      ]
+    ],
+    [
+      "nojs:/healthz?account=$G",
+      [
+        200,
+        "application/json",
+        {
+          "status": "ok"
+        }
+      ]
+    ],
+    [
+      "nojs:/healthz?account=BAD",
+      [
+        200,
+        "application/json",
+        {
+          "status": "ok"
+        }
+      ]
+    ],
+    [
+      "nojs:/healthz?account=BAD&details=true",
+      [
+        200,
+        "application/json",
+        {
+          "status": "ok"
+        }
+      ]
+    ],
+    [
+      "js:/healthz",
+      [
+        200,
+        "application/json",
+        {
+          "status": "ok"
+        }
+      ]
+    ],
+    [
+      "js:/healthz?js-enabled-only=true",
+      [
+        200,
+        "application/json",
+        {
+          "status": "ok"
+        }
+      ]
+    ],
+    [
+      "js:/healthz?js-server-only=true",
+      [
+        200,
+        "application/json",
+        {
+          "status": "ok"
+        }
+      ]
+    ],
+    [
+      "js:/healthz?js-meta-only=true",
+      [
+        200,
+        "application/json",
+        {
+          "status": "ok"
+        }
+      ]
+    ],
+    [
+      "js:/healthz?leaf-remotes-connected=true",
+      [
+        200,
+        "application/json",
+        {
+          "status": "ok"
+        }
+      ]
+    ],
+    [
+      "js:/healthz?operators-valid=true",
+      [
+        200,
+        "application/json",
+        {
+          "status": "ok"
+        }
+      ]
+    ],
+    [
+      "js:/healthz?details=true",
+      [
+        200,
+        "application/json",
+        {
+          "status": "ok"
+        }
+      ]
+    ],
+    [
+      "js:/healthz?stream=X",
+      [
+        400,
+        "application/json",
+        {
+          "error": "\"account\" must not be empty when checking stream health",
+          "status": "error"
+        }
+      ]
+    ],
+    [
+      "js:/healthz?stream=X&details=true",
+      [
+        400,
+        "application/json",
+        {
+          "errors": [
+            {
+              "error": "\"account\" must not be empty when checking stream health",
+              "type": "BAD_REQUEST"
+            }
+          ],
+          "status": "error"
+        }
+      ]
+    ],
+    [
+      "js:/healthz?consumer=C&details=true",
+      [
+        400,
+        "application/json",
+        {
+          "errors": [
+            {
+              "error": "\"stream\" must not be empty when checking consumer health",
+              "type": "BAD_REQUEST"
+            }
+          ],
+          "status": "error"
+        }
+      ]
+    ],
+    [
+      "js:/healthz?account=$G&stream=missing",
+      [
+        404,
+        "application/json",
+        {
+          "error": "JetStream stream \"missing\" not found on account \"$G\"",
+          "status": "unavailable"
+        }
+      ]
+    ],
+    [
+      "js:/healthz?account=$G&stream=missing&details=true",
+      [
+        404,
+        "application/json",
+        {
+          "errors": [
+            {
+              "account": "$G",
+              "error": "JetStream stream \"missing\" not found on account \"$G\"",
+              "stream": "missing",
+              "type": "STREAM"
+            }
+          ],
+          "status": "error"
+        }
+      ]
+    ],
+    [
+      "js:/healthz?account=$G&stream=ORD",
+      [
+        404,
+        "application/json",
+        {
+          "error": "JetStream stream \"ORD\" not found on account \"$G\"",
+          "status": "unavailable"
+        }
+      ]
+    ],
+    [
+      "js:/healthz?account=$G&stream=ORD&details=true",
+      [
+        404,
+        "application/json",
+        {
+          "errors": [
+            {
+              "account": "$G",
+              "error": "JetStream stream \"ORD\" not found on account \"$G\"",
+              "stream": "ORD",
+              "type": "STREAM"
+            }
+          ],
+          "status": "error"
+        }
+      ]
+    ],
+    [
+      "js:/healthz?account=BAD&stream=ORD",
+      [
+        404,
+        "application/json",
+        {
+          "error": "JetStream account \"BAD\" not found",
+          "status": "unavailable"
+        }
+      ]
+    ],
+    [
+      "js:/healthz?account=BAD&stream=ORD&details=true",
+      [
+        404,
+        "application/json",
+        {
+          "errors": [
+            {
+              "account": "BAD",
+              "error": "JetStream account \"BAD\" not found",
+              "type": "ACCOUNT"
+            }
+          ],
+          "status": "error"
+        }
+      ]
+    ],
+    [
+      "js:/healthz?account=BAD",
+      [
+        404,
+        "application/json",
+        {
+          "error": "JetStream account \"BAD\" not found",
+          "status": "unavailable"
+        }
+      ]
+    ],
+    [
+      "js:/healthz?account=BAD&details=true",
+      [
+        404,
+        "application/json",
+        {
+          "errors": [
+            {
+              "account": "BAD",
+              "error": "JetStream account \"BAD\" not found",
+              "type": "ACCOUNT"
+            }
+          ],
+          "status": "error"
+        }
+      ]
+    ],
+    [
+      "js:/healthz?account=$G",
+      [
+        200,
+        "application/json",
+        {
+          "status": "ok"
+        }
+      ]
+    ],
+    [
+      "js:/healthz?account=$G&stream=ORD&consumer=missing",
+      [
+        404,
+        "application/json",
+        {
+          "error": "JetStream stream \"ORD\" not found on account \"$G\"",
+          "status": "unavailable"
+        }
+      ]
+    ]
+  ],
+  "passed": true,
+  "reference": "/tmp/nats-rs-clean.fpysdeL2/reference/nats-server-v2.15.4-linux-amd64/nats-server",
+  "reference_transcript": [
+    [
+      "nojs:/healthz",
+      [
+        200,
+        "application/json",
+        {
+          "status": "ok"
+        }
+      ]
+    ],
+    [
+      "nojs:/healthz?details=1",
+      [
+        200,
+        "application/json",
+        {
+          "status": "ok"
+        }
+      ]
+    ],
+    [
+      "nojs:/healthz?js-enabled-only=maybe",
+      [
+        400,
+        "text/plain; charset=utf-8",
+        "Error decoding boolean for 'js-enabled-only': strconv.ParseBool: parsing \"maybe\": invalid syntax"
+      ]
+    ],
+    [
+      "nojs:/healthz?details=maybe",
+      [
+        400,
+        "text/plain; charset=utf-8",
+        "Error decoding boolean for 'details': strconv.ParseBool: parsing \"maybe\": invalid syntax"
+      ]
+    ],
+    [
+      "nojs:/healthz?js-enabled=1",
+      [
+        200,
+        "application/json",
+        {
+          "status": "ok"
+        }
+      ]
+    ],
+    [
+      "nojs:/healthz?js-server-only=1",
+      [
+        200,
+        "application/json",
+        {
+          "status": "ok"
+        }
+      ]
+    ],
+    [
+      "nojs:/healthz?stream=X",
+      [
+        400,
+        "application/json",
+        {
+          "error": "\"account\" must not be empty when checking stream health",
+          "status": "error"
+        }
+      ]
+    ],
+    [
+      "nojs:/healthz?stream=X&details=true",
+      [
+        400,
+        "application/json",
+        {
+          "errors": [
+            {
+              "error": "\"account\" must not be empty when checking stream health",
+              "type": "BAD_REQUEST"
+            }
+          ],
+          "status": "error"
+        }
+      ]
+    ],
+    [
+      "nojs:/healthz?consumer=C",
+      [
+        400,
+        "application/json",
+        {
+          "error": "\"stream\" must not be empty when checking consumer health",
+          "status": "error"
+        }
+      ]
+    ],
+    [
+      "nojs:/healthz?consumer=C&details=true",
+      [
+        400,
+        "application/json",
+        {
+          "errors": [
+            {
+              "error": "\"stream\" must not be empty when checking consumer health",
+              "type": "BAD_REQUEST"
+            }
+          ],
+          "status": "error"
+        }
+      ]
+    ],
+    [
+      "nojs:/healthz?account=$G&stream=missing",
+      [
+        200,
+        "application/json",
+        {
+          "status": "ok"
+        }
+      ]
+    ],
+    [
+      "nojs:/healthz?account=BAD&stream=missing",
+      [
+        200,
+        "application/json",
+        {
+          "status": "ok"
+        }
+      ]
+    ],
+    [
+      "nojs:/healthz?account=BAD&stream=missing&details=true",
+      [
+        200,
+        "application/json",
+        {
+          "status": "ok"
+        }
+      ]
+    ],
+    [
+      "nojs:/healthz?account=$G",
+      [
+        200,
+        "application/json",
+        {
+          "status": "ok"
+        }
+      ]
+    ],
+    [
+      "nojs:/healthz?account=BAD",
+      [
+        200,
+        "application/json",
+        {
+          "status": "ok"
+        }
+      ]
+    ],
+    [
+      "nojs:/healthz?account=BAD&details=true",
+      [
+        200,
+        "application/json",
+        {
+          "status": "ok"
+        }
+      ]
+    ],
+    [
+      "js:/healthz",
+      [
+        200,
+        "application/json",
+        {
+          "status": "ok"
+        }
+      ]
+    ],
+    [
+      "js:/healthz?js-enabled-only=true",
+      [
+        200,
+        "application/json",
+        {
+          "status": "ok"
+        }
+      ]
+    ],
+    [
+      "js:/healthz?js-server-only=true",
+      [
+        200,
+        "application/json",
+        {
+          "status": "ok"
+        }
+      ]
+    ],
+    [
+      "js:/healthz?js-meta-only=true",
+      [
+        200,
+        "application/json",
+        {
+          "status": "ok"
+        }
+      ]
+    ],
+    [
+      "js:/healthz?leaf-remotes-connected=true",
+      [
+        200,
+        "application/json",
+        {
+          "status": "ok"
+        }
+      ]
+    ],
+    [
+      "js:/healthz?operators-valid=true",
+      [
+        200,
+        "application/json",
+        {
+          "status": "ok"
+        }
+      ]
+    ],
+    [
+      "js:/healthz?details=true",
+      [
+        200,
+        "application/json",
+        {
+          "status": "ok"
+        }
+      ]
+    ],
+    [
+      "js:/healthz?stream=X",
+      [
+        400,
+        "application/json",
+        {
+          "error": "\"account\" must not be empty when checking stream health",
+          "status": "error"
+        }
+      ]
+    ],
+    [
+      "js:/healthz?stream=X&details=true",
+      [
+        400,
+        "application/json",
+        {
+          "errors": [
+            {
+              "error": "\"account\" must not be empty when checking stream health",
+              "type": "BAD_REQUEST"
+            }
+          ],
+          "status": "error"
+        }
+      ]
+    ],
+    [
+      "js:/healthz?consumer=C&details=true",
+      [
+        400,
+        "application/json",
+        {
+          "errors": [
+            {
+              "error": "\"stream\" must not be empty when checking consumer health",
+              "type": "BAD_REQUEST"
+            }
+          ],
+          "status": "error"
+        }
+      ]
+    ],
+    [
+      "js:/healthz?account=$G&stream=missing",
+      [
+        404,
+        "application/json",
+        {
+          "error": "JetStream stream \"missing\" not found on account \"$G\"",
+          "status": "unavailable"
+        }
+      ]
+    ],
+    [
+      "js:/healthz?account=$G&stream=missing&details=true",
+      [
+        404,
+        "application/json",
+        {
+          "errors": [
+            {
+              "account": "$G",
+              "error": "JetStream stream \"missing\" not found on account \"$G\"",
+              "stream": "missing",
+              "type": "STREAM"
+            }
+          ],
+          "status": "error"
+        }
+      ]
+    ],
+    [
+      "js:/healthz?account=$G&stream=ORD",
+      [
+        404,
+        "application/json",
+        {
+          "error": "JetStream stream \"ORD\" not found on account \"$G\"",
+          "status": "unavailable"
+        }
+      ]
+    ],
+    [
+      "js:/healthz?account=$G&stream=ORD&details=true",
+      [
+        404,
+        "application/json",
+        {
+          "errors": [
+            {
+              "account": "$G",
+              "error": "JetStream stream \"ORD\" not found on account \"$G\"",
+              "stream": "ORD",
+              "type": "STREAM"
+            }
+          ],
+          "status": "error"
+        }
+      ]
+    ],
+    [
+      "js:/healthz?account=BAD&stream=ORD",
+      [
+        404,
+        "application/json",
+        {
+          "error": "JetStream account \"BAD\" not found",
+          "status": "unavailable"
+        }
+      ]
+    ],
+    [
+      "js:/healthz?account=BAD&stream=ORD&details=true",
+      [
+        404,
+        "application/json",
+        {
+          "errors": [
+            {
+              "account": "BAD",
+              "error": "JetStream account \"BAD\" not found",
+              "type": "ACCOUNT"
+            }
+          ],
+          "status": "error"
+        }
+      ]
+    ],
+    [
+      "js:/healthz?account=BAD",
+      [
+        404,
+        "application/json",
+        {
+          "error": "JetStream account \"BAD\" not found",
+          "status": "unavailable"
+        }
+      ]
+    ],
+    [
+      "js:/healthz?account=BAD&details=true",
+      [
+        404,
+        "application/json",
+        {
+          "errors": [
+            {
+              "account": "BAD",
+              "error": "JetStream account \"BAD\" not found",
+              "type": "ACCOUNT"
+            }
+          ],
+          "status": "error"
+        }
+      ]
+    ],
+    [
+      "js:/healthz?account=$G",
+      [
+        200,
+        "application/json",
+        {
+          "status": "ok"
+        }
+      ]
+    ],
+    [
+      "js:/healthz?account=$G&stream=ORD&consumer=missing",
+      [
+        404,
+        "application/json",
+        {
+          "error": "JetStream stream \"ORD\" not found on account \"$G\"",
+          "status": "unavailable"
+        }
+      ]
+    ]
+  ],
+  "scenarios": [
+    {
+      "candidate_events": 36,
+      "equal": true,
+      "reference_events": 36,
+      "scenario": "S29-monitoring-healthz"
+    }
+  ],
+  "target_nats_server": "v2.15.4"
+}

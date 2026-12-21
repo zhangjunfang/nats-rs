@@ -1,0 +1,556 @@
+{
+  "candidate": "/tmp/nats-rs-clean.fpysdeL2/target/release/nats-rs",
+  "candidate_transcript": [
+    [
+      "consumer-list",
+      {
+        "consumers": [
+          {
+            "ack_floor": {
+              "consumer_seq": 0,
+              "stream_seq": 0
+            },
+            "config": {
+              "ack_policy": "explicit",
+              "ack_wait": 30000000000,
+              "deliver_policy": "all",
+              "durable_name": "alpha",
+              "filter_subject": "orders.*",
+              "max_ack_pending": 1000,
+              "max_deliver": -1,
+              "max_waiting": 512,
+              "metadata": {
+                "_nats.req.level": "0"
+              },
+              "name": "alpha",
+              "num_replicas": 0,
+              "replay_policy": "instant"
+            },
+            "created": "<time>",
+            "delivered": {
+              "consumer_seq": 0,
+              "stream_seq": 0
+            },
+            "name": "alpha",
+            "num_ack_pending": 0,
+            "num_pending": 3,
+            "num_redelivered": 0,
+            "num_waiting": 0,
+            "stream_name": "ORDERS",
+            "ts": "<time>"
+          },
+          {
+            "ack_floor": {
+              "consumer_seq": 0,
+              "stream_seq": 3
+            },
+            "config": {
+              "ack_policy": "explicit",
+              "ack_wait": 30000000000,
+              "deliver_policy": "new",
+              "durable_name": "beta",
+              "filter_subject": "orders.b",
+              "max_ack_pending": 1000,
+              "max_deliver": -1,
+              "max_waiting": 512,
+              "metadata": {
+                "_nats.req.level": "0"
+              },
+              "name": "beta",
+              "num_replicas": 0,
+              "replay_policy": "instant"
+            },
+            "created": "<time>",
+            "delivered": {
+              "consumer_seq": 0,
+              "stream_seq": 3
+            },
+            "name": "beta",
+            "num_ack_pending": 0,
+            "num_pending": 0,
+            "num_redelivered": 0,
+            "num_waiting": 0,
+            "stream_name": "ORDERS",
+            "ts": "<time>"
+          },
+          {
+            "ack_floor": {
+              "consumer_seq": 0,
+              "stream_seq": 0
+            },
+            "config": {
+              "ack_policy": "explicit",
+              "ack_wait": 30000000000,
+              "deliver_policy": "all",
+              "deliver_subject": "_INBOX.zeta",
+              "durable_name": "zeta",
+              "filter_subject": "orders.*",
+              "max_ack_pending": 1000,
+              "max_deliver": -1,
+              "metadata": {
+                "_nats.req.level": "0"
+              },
+              "name": "zeta",
+              "num_replicas": 0,
+              "replay_policy": "instant"
+            },
+            "created": "<time>",
+            "delivered": {
+              "consumer_seq": 0,
+              "stream_seq": 0
+            },
+            "name": "zeta",
+            "num_ack_pending": 0,
+            "num_pending": 3,
+            "num_redelivered": 0,
+            "num_waiting": 0,
+            "stream_name": "ORDERS",
+            "ts": "<time>"
+          }
+        ],
+        "limit": 256,
+        "offset": 0,
+        "total": 3,
+        "type": "io.nats.jetstream.api.v1.consumer_list_response"
+      }
+    ],
+    [
+      "consumer-list-offset-1",
+      {
+        "consumers": [
+          {
+            "ack_floor": {
+              "consumer_seq": 0,
+              "stream_seq": 3
+            },
+            "config": {
+              "ack_policy": "explicit",
+              "ack_wait": 30000000000,
+              "deliver_policy": "new",
+              "durable_name": "beta",
+              "filter_subject": "orders.b",
+              "max_ack_pending": 1000,
+              "max_deliver": -1,
+              "max_waiting": 512,
+              "metadata": {
+                "_nats.req.level": "0"
+              },
+              "name": "beta",
+              "num_replicas": 0,
+              "replay_policy": "instant"
+            },
+            "created": "<time>",
+            "delivered": {
+              "consumer_seq": 0,
+              "stream_seq": 3
+            },
+            "name": "beta",
+            "num_ack_pending": 0,
+            "num_pending": 0,
+            "num_redelivered": 0,
+            "num_waiting": 0,
+            "stream_name": "ORDERS",
+            "ts": "<time>"
+          },
+          {
+            "ack_floor": {
+              "consumer_seq": 0,
+              "stream_seq": 0
+            },
+            "config": {
+              "ack_policy": "explicit",
+              "ack_wait": 30000000000,
+              "deliver_policy": "all",
+              "deliver_subject": "_INBOX.zeta",
+              "durable_name": "zeta",
+              "filter_subject": "orders.*",
+              "max_ack_pending": 1000,
+              "max_deliver": -1,
+              "metadata": {
+                "_nats.req.level": "0"
+              },
+              "name": "zeta",
+              "num_replicas": 0,
+              "replay_policy": "instant"
+            },
+            "created": "<time>",
+            "delivered": {
+              "consumer_seq": 0,
+              "stream_seq": 0
+            },
+            "name": "zeta",
+            "num_ack_pending": 0,
+            "num_pending": 3,
+            "num_redelivered": 0,
+            "num_waiting": 0,
+            "stream_name": "ORDERS",
+            "ts": "<time>"
+          }
+        ],
+        "limit": 256,
+        "offset": 1,
+        "total": 3,
+        "type": "io.nats.jetstream.api.v1.consumer_list_response"
+      }
+    ],
+    [
+      "consumer-list-offset-10",
+      {
+        "consumers": [],
+        "limit": 256,
+        "offset": 3,
+        "total": 3,
+        "type": "io.nats.jetstream.api.v1.consumer_list_response"
+      }
+    ],
+    [
+      "consumer-names",
+      {
+        "consumers": [
+          "alpha",
+          "beta",
+          "zeta"
+        ],
+        "limit": 1024,
+        "offset": 0,
+        "total": 3,
+        "type": "io.nats.jetstream.api.v1.consumer_names_response"
+      }
+    ],
+    [
+      "consumer-names-offset-1",
+      {
+        "consumers": [
+          "beta",
+          "zeta"
+        ],
+        "limit": 1024,
+        "offset": 1,
+        "total": 3,
+        "type": "io.nats.jetstream.api.v1.consumer_names_response"
+      }
+    ],
+    [
+      "consumer-names-offset-10",
+      {
+        "consumers": [],
+        "limit": 1024,
+        "offset": 3,
+        "total": 3,
+        "type": "io.nats.jetstream.api.v1.consumer_names_response"
+      }
+    ],
+    [
+      "consumer-list-missing",
+      {
+        "consumers": [],
+        "error": {
+          "code": 404,
+          "description": "stream not found",
+          "err_code": 10059
+        },
+        "limit": 0,
+        "offset": 0,
+        "total": 0,
+        "type": "io.nats.jetstream.api.v1.consumer_list_response"
+      }
+    ],
+    [
+      "consumer-names-missing",
+      {
+        "consumers": [],
+        "error": {
+          "code": 404,
+          "description": "stream not found",
+          "err_code": 10059
+        },
+        "limit": 0,
+        "offset": 0,
+        "total": 0,
+        "type": "io.nats.jetstream.api.v1.consumer_names_response"
+      }
+    ]
+  ],
+  "passed": true,
+  "reference": "/tmp/nats-rs-clean.fpysdeL2/reference/nats-server-v2.15.4-linux-amd64/nats-server",
+  "reference_transcript": [
+    [
+      "consumer-list",
+      {
+        "consumers": [
+          {
+            "ack_floor": {
+              "consumer_seq": 0,
+              "stream_seq": 0
+            },
+            "config": {
+              "ack_policy": "explicit",
+              "ack_wait": 30000000000,
+              "deliver_policy": "all",
+              "durable_name": "alpha",
+              "filter_subject": "orders.*",
+              "max_ack_pending": 1000,
+              "max_deliver": -1,
+              "max_waiting": 512,
+              "metadata": {
+                "_nats.req.level": "0"
+              },
+              "name": "alpha",
+              "num_replicas": 0,
+              "replay_policy": "instant"
+            },
+            "created": "<time>",
+            "delivered": {
+              "consumer_seq": 0,
+              "stream_seq": 0
+            },
+            "name": "alpha",
+            "num_ack_pending": 0,
+            "num_pending": 3,
+            "num_redelivered": 0,
+            "num_waiting": 0,
+            "stream_name": "ORDERS",
+            "ts": "<time>"
+          },
+          {
+            "ack_floor": {
+              "consumer_seq": 0,
+              "stream_seq": 3
+            },
+            "config": {
+              "ack_policy": "explicit",
+              "ack_wait": 30000000000,
+              "deliver_policy": "new",
+              "durable_name": "beta",
+              "filter_subject": "orders.b",
+              "max_ack_pending": 1000,
+              "max_deliver": -1,
+              "max_waiting": 512,
+              "metadata": {
+                "_nats.req.level": "0"
+              },
+              "name": "beta",
+              "num_replicas": 0,
+              "replay_policy": "instant"
+            },
+            "created": "<time>",
+            "delivered": {
+              "consumer_seq": 0,
+              "stream_seq": 3
+            },
+            "name": "beta",
+            "num_ack_pending": 0,
+            "num_pending": 0,
+            "num_redelivered": 0,
+            "num_waiting": 0,
+            "stream_name": "ORDERS",
+            "ts": "<time>"
+          },
+          {
+            "ack_floor": {
+              "consumer_seq": 0,
+              "stream_seq": 0
+            },
+            "config": {
+              "ack_policy": "explicit",
+              "ack_wait": 30000000000,
+              "deliver_policy": "all",
+              "deliver_subject": "_INBOX.zeta",
+              "durable_name": "zeta",
+              "filter_subject": "orders.*",
+              "max_ack_pending": 1000,
+              "max_deliver": -1,
+              "metadata": {
+                "_nats.req.level": "0"
+              },
+              "name": "zeta",
+              "num_replicas": 0,
+              "replay_policy": "instant"
+            },
+            "created": "<time>",
+            "delivered": {
+              "consumer_seq": 0,
+              "stream_seq": 0
+            },
+            "name": "zeta",
+            "num_ack_pending": 0,
+            "num_pending": 3,
+            "num_redelivered": 0,
+            "num_waiting": 0,
+            "stream_name": "ORDERS",
+            "ts": "<time>"
+          }
+        ],
+        "limit": 256,
+        "offset": 0,
+        "total": 3,
+        "type": "io.nats.jetstream.api.v1.consumer_list_response"
+      }
+    ],
+    [
+      "consumer-list-offset-1",
+      {
+        "consumers": [
+          {
+            "ack_floor": {
+              "consumer_seq": 0,
+              "stream_seq": 3
+            },
+            "config": {
+              "ack_policy": "explicit",
+              "ack_wait": 30000000000,
+              "deliver_policy": "new",
+              "durable_name": "beta",
+              "filter_subject": "orders.b",
+              "max_ack_pending": 1000,
+              "max_deliver": -1,
+              "max_waiting": 512,
+              "metadata": {
+                "_nats.req.level": "0"
+              },
+              "name": "beta",
+              "num_replicas": 0,
+              "replay_policy": "instant"
+            },
+            "created": "<time>",
+            "delivered": {
+              "consumer_seq": 0,
+              "stream_seq": 3
+            },
+            "name": "beta",
+            "num_ack_pending": 0,
+            "num_pending": 0,
+            "num_redelivered": 0,
+            "num_waiting": 0,
+            "stream_name": "ORDERS",
+            "ts": "<time>"
+          },
+          {
+            "ack_floor": {
+              "consumer_seq": 0,
+              "stream_seq": 0
+            },
+            "config": {
+              "ack_policy": "explicit",
+              "ack_wait": 30000000000,
+              "deliver_policy": "all",
+              "deliver_subject": "_INBOX.zeta",
+              "durable_name": "zeta",
+              "filter_subject": "orders.*",
+              "max_ack_pending": 1000,
+              "max_deliver": -1,
+              "metadata": {
+                "_nats.req.level": "0"
+              },
+              "name": "zeta",
+              "num_replicas": 0,
+              "replay_policy": "instant"
+            },
+            "created": "<time>",
+            "delivered": {
+              "consumer_seq": 0,
+              "stream_seq": 0
+            },
+            "name": "zeta",
+            "num_ack_pending": 0,
+            "num_pending": 3,
+            "num_redelivered": 0,
+            "num_waiting": 0,
+            "stream_name": "ORDERS",
+            "ts": "<time>"
+          }
+        ],
+        "limit": 256,
+        "offset": 1,
+        "total": 3,
+        "type": "io.nats.jetstream.api.v1.consumer_list_response"
+      }
+    ],
+    [
+      "consumer-list-offset-10",
+      {
+        "consumers": [],
+        "limit": 256,
+        "offset": 3,
+        "total": 3,
+        "type": "io.nats.jetstream.api.v1.consumer_list_response"
+      }
+    ],
+    [
+      "consumer-names",
+      {
+        "consumers": [
+          "alpha",
+          "beta",
+          "zeta"
+        ],
+        "limit": 1024,
+        "offset": 0,
+        "total": 3,
+        "type": "io.nats.jetstream.api.v1.consumer_names_response"
+      }
+    ],
+    [
+      "consumer-names-offset-1",
+      {
+        "consumers": [
+          "beta",
+          "zeta"
+        ],
+        "limit": 1024,
+        "offset": 1,
+        "total": 3,
+        "type": "io.nats.jetstream.api.v1.consumer_names_response"
+      }
+    ],
+    [
+      "consumer-names-offset-10",
+      {
+        "consumers": [],
+        "limit": 1024,
+        "offset": 3,
+        "total": 3,
+        "type": "io.nats.jetstream.api.v1.consumer_names_response"
+      }
+    ],
+    [
+      "consumer-list-missing",
+      {
+        "consumers": [],
+        "error": {
+          "code": 404,
+          "description": "stream not found",
+          "err_code": 10059
+        },
+        "limit": 0,
+        "offset": 0,
+        "total": 0,
+        "type": "io.nats.jetstream.api.v1.consumer_list_response"
+      }
+    ],
+    [
+      "consumer-names-missing",
+      {
+        "consumers": [],
+        "error": {
+          "code": 404,
+          "description": "stream not found",
+          "err_code": 10059
+        },
+        "limit": 0,
+        "offset": 0,
+        "total": 0,
+        "type": "io.nats.jetstream.api.v1.consumer_names_response"
+      }
+    ]
+  ],
+  "scenarios": [
+    {
+      "candidate_events": 8,
+      "equal": true,
+      "reference_events": 8,
+      "scenario": "S22-jetstream-consumer-admin"
+    }
+  ],
+  "target_nats_server": "v2.15.4"
+}

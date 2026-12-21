@@ -1,0 +1,3 @@
+[PASS] S38-monitoring-jsz-disabled: 25 normalized events
+report: /mnt/f/DSH-code/nats-rs/artifacts/verification/v0.37.0/monitoring-jsz-report.json
+jsz disabled differential result: PASS

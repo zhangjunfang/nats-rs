@@ -1,0 +1,18 @@
+{
+  "binary": "/tmp/nats-rs-clean.fpysdeL2/reference/nats-server-v2.15.4-linux-amd64/nats-server",
+  "log_tail": "[5564] 2026/12/21 18:58:42.924057 [INF] Starting nats-server\n[5564] 2026/12/21 18:58:42.924106 [INF]   Version:  2.15.4\n[5564] 2026/12/21 18:58:42.924109 [INF]   Git:      [0045630]\n[5564] 2026/12/21 18:58:42.924110 [INF]   Name:     interop-probe\n[5564] 2026/12/21 18:58:42.924111 [INF]   ID:       NBZOJSJC5JHRCEEM4W4HA2ZGLHYTSILQMOOVNZN6J4C7SMGC5UOJU3QI\n[5564] 2026/12/21 18:58:42.926155 [INF] Listening for client connections on 127.0.0.1:19917\n[5564] 2026/12/21 18:58:42.926187 [INF] Server is ready\n[5564] 2026/12/21 18:58:43.120327 [INF] Trapped \"terminated\" signal\n[5564] 2026/12/21 18:58:43.120435 [INF] Initiating Shutdown...\n[5564] 2026/12/21 18:58:43.120491 [INF] Server Exiting..\n",
+  "passed": true,
+  "summary": {
+    "limited_deliveries": 2,
+    "nats_py_version": "2.17.0",
+    "no_responders": "NoRespondersError",
+    "other_count": 40,
+    "rpc_response": "echo:ping",
+    "wildcard_deliveries": 2,
+    "worker_counts": {
+      "other": 40,
+      "w1": 24,
+      "w2": 16
+    }
+  }
+}

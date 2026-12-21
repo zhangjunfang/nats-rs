@@ -1,0 +1,42 @@
+{
+  "binary": "/tmp/nats-rs-clean.fpysdeL2/target/release/nats-rs",
+  "passed": true,
+  "summary": {
+    "checks": [
+      {
+        "path": "/accountz",
+        "skeleton": {
+          "accounts": [
+            "$G",
+            "$SYS"
+          ],
+          "now": "<now>",
+          "server_id": "<id>",
+          "system_account": "$SYS"
+        },
+        "status": 200
+      },
+      {
+        "path": "/accountz?include_unused=true",
+        "skeleton": {
+          "accounts": [
+            "$G",
+            "$SYS"
+          ],
+          "now": "<now>",
+          "server_id": "<id>",
+          "system_account": "$SYS"
+        },
+        "status": 200
+      },
+      {
+        "body": "Account BAD does not exist",
+        "content_type": "text/plain; charset=utf-8",
+        "path": "/accountz?acc=BAD",
+        "status": 400
+      }
+    ],
+    "nats_py_connected_and_published": true,
+    "nats_py_version": "2.17.0"
+  }
+}
