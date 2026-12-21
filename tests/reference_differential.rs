@@ -5,6 +5,7 @@
 //! normalized `/jsz?consumers=1` transcript. The test is intentionally inert
 //! during ordinary `cargo test`; clean-test supplies both binary paths.
 
+use futures_util::StreamExt;
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -498,6 +499,262 @@ fn four_ports() -> Vec<u16> {
         }
     }
     ports
+}
+
+async fn official_publish(
+    jetstream: &async_nats::jetstream::Context,
+    subject: &str,
+    payload: &[u8],
+) {
+    let ack = jetstream
+        .publish(subject.to_owned(), payload.to_vec().into())
+        .await
+        .expect("official nats.rs JetStream publish request")
+        .await
+        .expect("official nats.rs JetStream publish ack");
+    if std::env::var("NATS_RS_OFFICIAL_DEBUG").is_ok() {
+        eprintln!("DEBUG official publish ack {ack:?}");
+    }
+}
+
+async fn official_pull(
+    consumer: &async_nats::jetstream::consumer::PullConsumer,
+) -> async_nats::jetstream::Message {
+    let mut messages = consumer
+        .fetch()
+        .max_messages(1)
+        .expires(Duration::from_secs(3))
+        .messages()
+        .await
+        .expect("official nats.rs fetch stream");
+    let message = tokio::time::timeout(Duration::from_secs(4), messages.next())
+        .await
+        .expect("official nats.rs fetch timeout")
+        .expect("official nats.rs fetch ended without a message")
+        .expect("official nats.rs delivered message");
+    assert_eq!(message.subject.to_string(), "orders.new");
+    message
+}
+
+async fn official_ack(client: &async_nats::Client, message: &async_nats::jetstream::Message) {
+    message.ack().await.unwrap();
+    client.flush().await.unwrap();
+}
+
+async fn official_nak(client: &async_nats::Client, message: &async_nats::jetstream::Message) {
+    message
+        .ack_with(async_nats::jetstream::AckKind::Nak(None))
+        .await
+        .unwrap();
+    client.flush().await.unwrap();
+}
+
+/// Runs S43 (plain pull/ACK) when `nak_redelivery` is false, or S44
+/// (pull -> -NAK -> redelivery -> ACK -> next message -> ACK) when true.
+/// All client traffic goes through the official nats-io/nats.rs client.
+async fn run_official_suite(
+    binary: &Path,
+    client_port: u16,
+    monitor_port: u16,
+    store_dir: &Path,
+    nak_redelivery: bool,
+) -> Vec<Value> {
+    let child = Command::new(binary)
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &client_port.to_string(),
+            "-m",
+            &monitor_port.to_string(),
+            "-n",
+            if nak_redelivery {
+                "official44"
+            } else {
+                "official43"
+            },
+            "--jetstream",
+            "--store_dir",
+            &store_dir.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap_or_else(|error| panic!("start {}: {error}", binary.display()));
+    let _guard = ChildGuard(child);
+    connect_with_timeout(client_port);
+    connect_with_timeout(monitor_port);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{client_port}"))
+        .await
+        .expect("official async-nats connect");
+    let mut events = Vec::new();
+    let mut observe = |path: &str| {
+        let mut value = http_json(monitor_port, path);
+        normalize(&mut value, "");
+        events.push(value);
+    };
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.>".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official nats.rs create stream");
+    official_publish(&jetstream, "orders.new", b"hello").await;
+    if std::env::var("NATS_RS_OFFICIAL_DEBUG").is_ok() {
+        eprintln!(
+            "DEBUG after first official publish {} messages={}",
+            binary.display(),
+            http_json(monitor_port, "/jsz")["messages"]
+        );
+    }
+    official_publish(&jetstream, "orders.new", b"world!!").await;
+    if std::env::var("NATS_RS_OFFICIAL_DEBUG").is_ok() {
+        eprintln!(
+            "DEBUG after second official publish {} messages={}",
+            binary.display(),
+            http_json(monitor_port, "/jsz")["messages"]
+        );
+    }
+    let consumer = stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("C1".to_owned()),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            filter_subject: "orders.>".to_owned(),
+            ..Default::default()
+        })
+        .await
+        .expect("official nats.rs create pull consumer");
+    if std::env::var("NATS_RS_OFFICIAL_DEBUG").is_ok() {
+        let debug = http_json(monitor_port, "/jsz?streams=1&consumers=1&config=1");
+        eprintln!(
+            "DEBUG official {} messages={} subjects={} consumer_detail={}",
+            binary.display(),
+            debug["messages"],
+            debug["account_details"][0]["stream_detail"][0]["config"]["subjects"],
+            debug["account_details"][0]["stream_detail"][0]["consumer_detail"]
+        );
+    }
+
+    if nak_redelivery {
+        observe("/jsz?consumers=1");
+        let first = official_pull(&consumer).await;
+        assert_eq!(first.payload.as_ref(), b"hello");
+        assert!(
+            first
+                .reply
+                .as_ref()
+                .unwrap()
+                .to_string()
+                .starts_with("$JS.ACK.ORDERS.C1.")
+        );
+        observe("/jsz?consumers=1");
+        official_nak(&client, &first).await;
+        observe("/jsz?consumers=1");
+        let redelivery = official_pull(&consumer).await;
+        assert_eq!(redelivery.payload.as_ref(), b"hello");
+        assert!(
+            redelivery
+                .reply
+                .as_ref()
+                .unwrap()
+                .to_string()
+                .starts_with("$JS.ACK.ORDERS.C1.2.1.2.")
+        );
+        observe("/jsz?consumers=1");
+        observe("/jsz?consumers=1&config=1");
+        official_ack(&client, &redelivery).await;
+        observe("/jsz?consumers=1");
+        let second = official_pull(&consumer).await;
+        assert_eq!(second.payload.as_ref(), b"world!!");
+        observe("/jsz?consumers=1");
+        official_ack(&client, &second).await;
+        observe("/jsz?consumers=1");
+        observe("/jsz?streams=1&consumers=1&config=1");
+    } else {
+        observe("/jsz?consumers=1");
+        observe("/jsz?consumers=1&config=1");
+        observe("/jsz?streams=1&consumers=1");
+        observe("/jsz?acc=$G&consumers=1");
+        observe("/jsz?consumers=1&offset=0&limit=1");
+        let first = official_pull(&consumer).await;
+        assert_eq!(first.payload.as_ref(), b"hello");
+        observe("/jsz?consumers=1");
+        official_ack(&client, &first).await;
+        observe("/jsz?consumers=1");
+        observe("/jsz?consumers=1&config=1");
+        let second = official_pull(&consumer).await;
+        assert_eq!(second.payload.as_ref(), b"world!!");
+        observe("/jsz?consumers=1");
+        official_ack(&client, &second).await;
+        observe("/jsz?consumers=1");
+        observe("/jsz?streams=1&consumers=1&config=1");
+    }
+    drop(client);
+    tokio::time::sleep(Duration::from_millis(120)).await;
+    observe("/jsz?consumers=1");
+    events
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s43_official_nats_rs_client_reference_differential() {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let store_dir = unique_workspace("official-s43");
+    let ports = four_ports();
+    let reference_events =
+        run_official_suite(&reference, ports[0], ports[1], &store_dir, false).await;
+    let candidate_events =
+        run_official_suite(&candidate, ports[2], ports[3], &store_dir, false).await;
+    let _ = std::fs::remove_dir_all(&store_dir);
+    assert_eq!(reference_events.len(), 12);
+    assert_eq!(candidate_events.len(), 12);
+    for (index, (reference_event, candidate_event)) in reference_events
+        .iter()
+        .zip(candidate_events.iter())
+        .enumerate()
+    {
+        assert_eq!(
+            candidate_event, reference_event,
+            "official nats.rs S43 normalized event {index} differs from nats-server v2.15.4"
+        );
+    }
+    eprintln!("S43 official nats.rs client reference differential: PASS (12 normalized events)");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s44_official_nats_rs_client_reference_differential() {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let store_dir = unique_workspace("official-s44");
+    let ports = four_ports();
+    let reference_events =
+        run_official_suite(&reference, ports[0], ports[1], &store_dir, true).await;
+    let candidate_events =
+        run_official_suite(&candidate, ports[2], ports[3], &store_dir, true).await;
+    let _ = std::fs::remove_dir_all(&store_dir);
+    assert_eq!(reference_events.len(), 10);
+    assert_eq!(candidate_events.len(), 10);
+    for (index, (reference_event, candidate_event)) in reference_events
+        .iter()
+        .zip(candidate_events.iter())
+        .enumerate()
+    {
+        assert_eq!(
+            candidate_event, reference_event,
+            "official nats.rs S44 normalized event {index} differs from nats-server v2.15.4"
+        );
+    }
+    let detail =
+        &reference_events[3]["account_details"][0]["stream_detail"][0]["consumer_detail"][0];
+    assert_eq!(detail["num_redelivered"], 1);
+    assert_eq!(detail["delivered"]["consumer_seq"], 2);
+    eprintln!("S44 official nats.rs client reference differential: PASS (10 normalized events)");
 }
 
 #[test]

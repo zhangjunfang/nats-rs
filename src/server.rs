@@ -1942,6 +1942,24 @@ fn js_parse_create(name: &str, payload: &[u8]) -> Result<(Value, Vec<String>), V
     for (key, value) in defaults {
         config.entry(key.to_owned()).or_insert(value);
     }
+    // The official nats-rs client serializes its typed stream Config with
+    // zero-valued i64/i32 limits for fields left at Default. Upstream treats
+    // those zero limits as unlimited (-1) and normalizes num_replicas=0 to the
+    // single-node default of 1 on CREATE.
+    for key in [
+        "max_consumers",
+        "max_msgs",
+        "max_bytes",
+        "max_msgs_per_subject",
+        "max_msg_size",
+    ] {
+        if config.get(key).and_then(Value::as_i64) == Some(0) {
+            config.insert(key.to_owned(), serde_json::json!(-1));
+        }
+    }
+    if config.get("num_replicas").and_then(Value::as_i64) == Some(0) {
+        config.insert("num_replicas".into(), serde_json::json!(1));
+    }
     if config
         .get("duplicate_window")
         .is_none_or(|value| value.is_null() || value.as_u64() == Some(0))

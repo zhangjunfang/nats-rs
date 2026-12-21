@@ -1,0 +1,65 @@
+# 官方 nats.rs 客户端（async-nats）测试
+
+用户目标新增“测试客户端使用 https://github.com/nats-io/nats.rs”。本项目使用该仓库发布的官方 Rust 客户端 **`async-nats 0.53.0`**（crates.io `repository=https://github.com/nats-io/nats.rs`，`rust-version=1.89.0`）作为测试客户端，不改写/不复制客户端实现。
+
+## 依赖与范围
+
+- `Cargo.toml` `[dev-dependencies]`：
+  - `async-nats = { version = "0.53.0", default-features = false, features = ["ring", "jetstream"] }`
+  - `futures-util = "0.3"`（消费官方客户端 `messages()` Stream）
+- 只用于测试代码/验证；候选服务器 `nats-rs` 运行时不依赖 async-nats。
+- 官方客户端默认 features 的 websockets/kv/object-store/nkeys/harness 不需要，因此裁剪为 ring TLS + JetStream；官方 typed JetStream API 可用。
+
+## Rust 测试（v0.43.0）
+
+`tests/reference_differential.rs` 新增两个 `#[tokio::test]`，均真实使用官方客户端：
+
+### S43 官方客户端参考差分
+
+`s43_official_nats_rs_client_reference_differential`
+
+- 官方 `async_nats::connect("nats://127.0.0.1:<port>")`；
+- 官方 typed `jetstream::new(client.clone()).create_stream(stream::Config { name:"ORDERS", subjects:["orders.>"], storage:Memory, ..Default::default() })`；
+- `jetstream.publish("orders.new", payload.into())` 两次并等待 `PublishAckFuture`；
+- `stream.create_consumer(consumer::pull::Config { durable_name:Some("C1"), ack_policy:Explicit, filter_subject:"orders.>", ..Default::default() })`；
+- `consumer.fetch().max_messages(1).expires(3s).messages()`（官方 `futures_util::StreamExt::next`）读取两次消息；
+- 官方 `message.ack().await`；
+- HTTP 侧仍由 Rust `http_json` 读取 `/jsz` 并比较参考/候选 **12 normalized events**。
+- 成功：`S43 official nats.rs client reference differential: PASS (12 normalized events)`。
+
+### S44 官方客户端 NAK 重投参考差分
+
+`s44_official_nats_rs_client_reference_differential`
+
+- 同官方 typed stream/consumer/publish/fetch 路径；
+- 首条消息 `message.ack_with(async_nats::jetstream::AckKind::Nak(None)).await`；
+- 再次 `fetch().max_messages(1)` 重投 `hello`，检查官方 `Message.reply` ACK subject `$JS.ACK.ORDERS.C1.2.1.2...`；
+- 官方 `message.ack().await`，再 fetch `world!!` 并 ack；
+- 比较参考/候选 **10 normalized events**。
+- 成功：`S44 official nats.rs client reference differential: PASS (10 normalized events)`。
+
+两个测试与既有 Rust 原始 TCP 参考差分共用 `NATS_RS_REFERENCE_BIN`/`NATS_RS_CANDIDATE_BIN`；缺 env 时条件skip；`clean-test` 第77步设置 env 实际运行全部4个 reference_differential 测试，写 `110-rust-reference-differential.log`。summary checks增加 `official_nats_rs_client_s43/s44: pass` 与 events12/10。
+
+## 官方客户端发现的真实兼容性 bug（已修复）
+
+使用官方 typed `stream::Config { name, subjects, storage:Memory, ..Default::default() }` 创建 stream 时，async-nats 会把 Rust `Default` 的数值字段序列化为 **0**：`max_msgs=0,max_bytes=0,max_msgs_per_subject=0,max_consumers=0,max_msg_size=0,num_replicas=0`。参考 nats-server v2.15.4 对 CREATE 的归一化把零限制解释为 unlimited `-1`，并把 `num_replicas=0` 归一为单节点默认 `1`。
+
+候选 v0.42 及以前只对“缺失字段”填默认 `-1`，对显式0保留为0；结果 `js_store_message` 在每次发布后按 `max_msgs=0` 立即删除消息。候选返回了 PubAck seq1/2，但 `/jsz` messages=0，官方 fetch 无消息。该问题由官方 nats.rs 客户端 typed API 测试真实暴露（手写 raw 测试因未发送显式0字段没有覆盖）。
+
+修复 `src/server.rs` `js_parse_create` 在默认填充后：
+
+- 若显式 `max_consumers/max_msgs/max_bytes/max_msgs_per_subject/max_msg_size == 0` → 归一为 `-1`；
+- 若 `num_replicas == 0` → 归一为 `1`；
+- `max_age=0` 保持 unlimited；`duplicate_window=0` 既有规则归一为120s；discard old/retention limits/storage memory保持。
+
+新增 Rust原生回归 `tests/jetstream.rs` `official_client_zero_value_stream_limits_normalize_to_unlimited`：发送官方 typed Config 默认 JSON的字段集合，断言 create响应 config归一化、两次 JetStream publish ack seq1/2、STREAM.INFO messages2/bytes64/seq1..2。官方客户端 S43/S44 参考差分在修复后均实际通过。
+
+该修复是“保证业务正确性”而非放宽测试；候选与参考归一化语义更一致，且新官方客户端路径加入 clean-test。
+
+## 测试计数与 clean-test
+
+- Rust 总 **105通过**：库单元32 + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream **20** + Rust参考差分 **4**（2原始TCP Rust harness + 2官方 async-nats客户端 harness）。
+- 普通 cargo test 无 env：4个参考差分条件skip返回计通过；`tests/jetstream.rs` 新增回归与官方客户端typed Config同构，任何环境都运行。
+- clean-test仍77步，第77步设置env运行4个参考差分（日志110）；summary包含官方客户端 checks/events。
+- 客户端依赖来自 nats-io/nats.rs 的 crates.io 发布；WSL干净环境编译缓存独立，随后清理。
+- 历史 `tests/differential/*.py`、`tests/interop/*.py` 仍为旧辅助校验，未全量改为官方客户端或Rust；本版把 S43/S44 外部参考差分测试客户端升级为官方 async-nats，诚实不宣称已无Python/nats-py。

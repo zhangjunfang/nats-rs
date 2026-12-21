@@ -10,6 +10,7 @@
 - [验证方法与证据](verification.md)：干净环境、命令、测试计数和覆盖边界。
 - [Kiri 容器冒烟](kiri-testing.md)：用本机 Kiri 容器运行时在真实容器内对比候选与官方 nats-server v2.15.4（原始 TCP 与监控投影）。
 - [Rust 测试代码与参考差分迁移](rust-testing.md)：Rust原生测试、Rust外部参考差分harness、旧Python辅助校验的迁移状态。
+- [官方 nats.rs 客户端测试](nats-rs-client-testing.md)：async-nats 0.53.0 typed JetStream测试、参考差分、官方客户端暴露的零限制归一化bug与修复。
 
 ## 业务场景
 
@@ -74,9 +75,9 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 
 ## 当前版本
 
-- Rust 包/标签：`v0.42.0`
+- Rust 包/标签：`v0.43.0`
 - 行为目标：`nats-server v2.15.4`
 - 上游提交：`0045630c9d65e23d6173642b071d4c5d78d0de87`
 - INFO 中 `version` 字段：`2.15.4`，表示该协议兼容目标；Rust 产物版本由 `nats-rs --version` 报告。
-- v0.1.0 至 v0.41.0 的场景文档与验证证据仍在仓库历史及各自 `artifacts/verification/` 目录中保留。
+- v0.1.0 至 v0.42.0 的场景文档与验证证据仍在仓库历史及各自 `artifacts/verification/` 目录中保留。
 - 未实现范围与后续轮次计划见[验证与覆盖边界](verification.md#未实现范围)。

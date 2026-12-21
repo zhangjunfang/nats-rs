@@ -2,6 +2,34 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.43.0] - 2026-12-21
+
+### 新增/修复（用户要求：测试客户端使用 nats-io/nats.rs）
+
+- `Cargo.toml` dev-dependencies 引入官方客户端 **async-nats 0.53.0**（crates.io 包 `repository=https://github.com/nats-io/nats.rs`；`default-features=false, features=["ring","jetstream"]`）与 `futures-util=0.3`；只用于测试，候选服务运行时无新依赖；
+- `tests/reference_differential.rs` 新增两个官方客户端真实参考差分（`#[tokio::test]`，同env缺省条件skip）：
+  - `s43_official_nats_rs_client_reference_differential`：`async_nats::connect`；官方 typed JetStream `create_stream`（name/subjects/storage Memory）、`jetstream.publish`两次并等待PublishAck、`stream.create_consumer(pull::Config durable C1 explicit filter orders.>)`、`consumer.fetch().max_messages(1).messages()` 两次、`message.ack().await`；HTTP侧Rust客户端比较参考/候选 **12 normalized events PASS**；
+  - `s44_official_nats_rs_client_reference_differential`：同官方typed路径；`message.ack_with(AckKind::Nak(None)).await`重投，检查官方Message.reply ACK subject `$JS.ACK.ORDERS.C1.2.1.2...`，再ack并按官方fetch取world!!；比较 **10 normalized events PASS**；
+- **官方客户端暴露并修复真实兼容性bug**：async-nats typed `stream::Config::default()` 把未设置数值限制序列化为0（max_msgs/max_bytes/max_msgs_per_subject/max_consumers/max_msg_size/num_replicas=0）。参考v2.15.4 CREATE归一化把零限制解释为unlimited(-1)、num_replicas0归一为1；候选旧实现只对缺失字段填-1，显式0导致 `js_store_message` 每次发布后按max_msgs=0立即删除消息（PubAck seq1/2但/jsz messages0，官方fetch空）。
+  - 修复 `src/server.rs` `js_parse_create`：显式0限制→-1；num_replicas0→1；max_age0保持unlimited；duplicate_window0既有规则→120s；
+  - 新增 Rust原生回归 `tests/jetstream.rs` `official_client_zero_value_stream_limits_normalize_to_unlimited`：按官方typed Config序列化JSON建stream，断言limits归一化、两次publish ack seq1/2、STREAM.INFO messages2/bytes64/seq1..2；
+- 官方客户端实际运行日志 `110-rust-reference-differential.log`（clean-test第77步）同时输出：
+  - S43/S44 Rust原始TCP参考差分 PASS (12/10)；
+  - S43/S44 official nats.rs client reference differential PASS (12/10)；
+  共4个Rust参考差分测试实际运行。summary新增 `checks.official_nats_rs_client_s43/s44:"pass"` 与 `official_nats_rs_client_s43/s44_events:12/10`；
+- Rust测试总 **105通过**：库单元32 + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream **20** + Rust参考差分 **4**（2 raw Rust harness + 2 official async-nats harness）；
+- 新增 `docs/nats-rs-client-testing.md` 记录官方客户端来源/版本/API使用/真实bug/修复/测试计数；README/docs README/architecture/verification/traceability/upstream-baseline/CHANGELOG同步；版本 **0.43.0**、仍44场景/220图；服务端唯一变更是上述CREATE归一化修复。
+
+### 验证结果（v0.43.0 clean run）
+
+- 干净WSL环境 clean-test **77步**（`KIRI_SKIP=1`，Docker Hub镜像拉取网络仍不可用；用户允许Kiri或WSL；未伪造Kiri报告；Kiri最后9/9实测v0.39.0）；
+- Rust **105通过**；第77步4个Rust参考差分实际全部PASS（S43/S44 raw + S43/S44 official nats.rs client，共44 normalized events）；历史Python辅助校验继续回归；证据 `artifacts/verification/v0.43.0/`。
+
+### 未完成 / 边界
+
+- 历史 `tests/differential/*.py`、`tests/interop/*.py` 仍使用Python/nats-py等作为旧辅助校验，尚未全部改为官方nats.rs客户端/Rust；本版已将S43/S44外部参考差分客户端升级为官方async-nats并加入真实clean-test，不宣称已无Python；
+- 业务未实现边界同S44/v0.42（push、ack_wait timeout、多次NAK、max_deliver、多pending聚合、cluster/file/Raft等）；仅CREATE显式零限制/num_replicas归一化由官方客户端测试新增覆盖，不外推全部JetStream默认字段兼容。
+
 ## [0.42.0] - 2026-12-21
 
 ### 新增
@@ -1508,3 +1536,4 @@
 [0.40.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.40.0
 [0.41.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.41.0
 [0.42.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.42.0
+[0.43.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.43.0

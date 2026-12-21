@@ -798,6 +798,71 @@ async fn stream_update_list_names_and_message_delete() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn official_client_zero_value_stream_limits_normalize_to_unlimited() {
+    let server = TestServer::with_config(local_js_config(true)).await;
+    let (mut client, _info) = Client::connect_and_read_info(server.addr()).await;
+    client
+        .send_text(
+            "CONNECT {\"verbose\":false,\"pedantic\":false,\"headers\":true,\"protocol\":0}\r\n\
+             SUB _INBOX.js 1\r\nPING\r\n",
+        )
+        .await;
+    assert_eq!(client.read_frame().await, Frame::Pong);
+
+    // Mirrors the JSON serialized by official async-nats 0.53 typed
+    // jetstream::stream::Config::default() with only name/subjects/storage set.
+    let create = json!({
+        "name": "ORDERS",
+        "max_bytes": 0,
+        "max_msgs": 0,
+        "max_msgs_per_subject": 0,
+        "discard": "old",
+        "subjects": ["orders.>"],
+        "retention": "limits",
+        "max_consumers": 0,
+        "max_age": 0,
+        "max_msg_size": 0,
+        "storage": "memory",
+        "num_replicas": 0,
+        "duplicate_window": 0,
+    })
+    .to_string();
+    let created = js_request(
+        &mut client,
+        "$JS.API.STREAM.CREATE.ORDERS",
+        create.as_bytes(),
+    )
+    .await;
+    assert_eq!(created["did_create"], true, "{created}");
+    for key in [
+        "max_consumers",
+        "max_msgs",
+        "max_bytes",
+        "max_msgs_per_subject",
+        "max_msg_size",
+    ] {
+        assert_eq!(created["config"][key], -1, "zero {key} must mean unlimited");
+    }
+    assert_eq!(created["config"]["num_replicas"], 1);
+    assert_eq!(created["config"]["max_age"], 0);
+    assert_eq!(created["config"]["duplicate_window"], 120_000_000_000u64);
+    assert_eq!(created["config"]["retention"], "limits");
+    assert_eq!(created["config"]["discard"], "old");
+    assert_eq!(created["config"]["subjects"], json!(["orders.>"]));
+
+    let first = js_request(&mut client, "orders.new", b"hello").await;
+    assert_eq!(first, json!({"stream": "ORDERS", "seq": 1}));
+    let second = js_request(&mut client, "orders.new", b"world!!").await;
+    assert_eq!(second, json!({"stream": "ORDERS", "seq": 2}));
+    let info = js_request(&mut client, "$JS.API.STREAM.INFO.ORDERS", b"{}").await;
+    assert_eq!(info["state"]["messages"], 2);
+    assert_eq!(info["state"]["first_seq"], 1);
+    assert_eq!(info["state"]["last_seq"], 2);
+    assert_eq!(info["state"]["bytes"], 64);
+    server.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn purge_seq_filter_keep_and_next_by_subj_lookup() {
     let server = TestServer::with_config(local_js_config(true)).await;
     let (mut client, _info) = Client::connect_and_read_info(server.addr()).await;

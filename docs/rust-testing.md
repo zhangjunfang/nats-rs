@@ -4,7 +4,7 @@
 
 ## 1. Rust 原生测试（主要测试代码）
 
-`cargo test --all-targets --locked` 运行全部 Rust 测试，v0.42.0 共 **102 通过**：
+`cargo test --all-targets --locked` 运行全部 Rust 测试，v0.43.0 共 **105 通过**：
 
 | Rust 测试目标 | 数量 | 覆盖 |
 |---|---:|---|
@@ -13,9 +13,9 @@
 | `tests/governance.rs` | 8 | 连接限制、ping/pong、认证/权限制约 |
 | `tests/authorization.rs` | 6 | user/pass、权限、no_auth_user 等 |
 | `tests/tls.rs` | 3 | TLS/mTLS 子集 |
-| `tests/jetstream.rs` | 19 | stream/consumer 内存 JetStream API、KV、TTL、direct get 等 |
+| `tests/jetstream.rs` | 20 | stream/consumer 内存 JetStream API、KV、TTL、direct get 等 |
 | `tests/monitoring.rs` | 17 | `/healthz` `/varz` `/connz` `/accountz` `/subsz` `/jsz` 及 S42/S43/S44 动态 consumer_detail |
-| `tests/reference_differential.rs` | 2 | **Rust 语言外部参考差分 harness（v0.41.0 初版；v0.42.0 增至 S43+S44 两个测试）** |
+| `tests/reference_differential.rs` | 4 | **Rust 外部参考差分（2 raw Rust + 2官方 async-nats 客户端；v0.43.0）** |
 
 S42–S44 的 Rust 测试直接在进程内启动 `TestServer`，用 Rust 原始 TCP 客户端/HTTP 请求验证状态机与监控投影；这些不是 Python 脚本。
 
@@ -83,9 +83,9 @@ v0.31–v0.41 积累的 `tests/differential/*.py` 与 `tests/interop/*.py`（nat
 - Python legacy：仅作为跨语言第二校验/大量历史差分互操作，不是候选服务实现的一部分，也不替代 Rust测试；
 - clean-test 额外使用 PowerShell/Kiri 或 WSL 工具、Python解释器仅用于 legacy 校验和报告；用户允许 Kiri **或者** WSL 测试。v0.41.0 clean run如果 Kiri镜像拉取网络超时按 v0.40 的超时跳过规则如实标记 `skipped`，WSL 77步通过。
 
-## 4. v0.42.0 实测
+## 4. v0.43.0 实测
 
-- Rust 总 **102通过**（32+15+8+6+3+17+19+**2** Rust reference differential）；
-- `NATS_RS_REFERENCE_BIN`/`NATS_RS_CANDIDATE_BIN` 设置后 Rust外部差分 **S43 12 + S44 10 =22 normalized events PASS**；
+- Rust 总 **105通过**（32+15+8+6+3+17+**20**+**4** Rust reference differential）；
+- `NATS_RS_REFERENCE_BIN`/`NATS_RS_CANDIDATE_BIN` 设置后 Rust外部差分 **S43/S44 raw+S43/S44官方async-nats共44 normalized events PASS**；详见 [nats-rs-client-testing.md](nats-rs-client-testing.md)；
 - 未设置时该条件测试正常 skip 返回，不伪造参考运行；
 - 既有 S44 Python差分/interop仍保留并回归；不将旧脚本数量误算为 Rust测试数量。
