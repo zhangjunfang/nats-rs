@@ -1,0 +1,98 @@
+{
+  "candidate": "/tmp/nats-rs-clean.IqFDqXPu/target/release/nats-rs",
+  "candidate_transcript": [
+    [
+      "/accountz",
+      [
+        200,
+        "application/json",
+        {
+          "accounts": [
+            "$G",
+            "$SYS"
+          ],
+          "now": "<now>",
+          "server_id": "<server_id>",
+          "system_account": "$SYS"
+        }
+      ]
+    ],
+    [
+      "/accountz?include_unused=true",
+      [
+        200,
+        "application/json",
+        {
+          "accounts": [
+            "$G",
+            "$SYS"
+          ],
+          "now": "<now>",
+          "server_id": "<server_id>",
+          "system_account": "$SYS"
+        }
+      ]
+    ],
+    [
+      "/accountz?acc=BAD",
+      [
+        400,
+        "text/plain; charset=utf-8",
+        "Account BAD does not exist"
+      ]
+    ]
+  ],
+  "passed": true,
+  "reference": "/tmp/nats-rs-clean.IqFDqXPu/reference/nats-server-v2.15.4-linux-amd64/nats-server",
+  "reference_transcript": [
+    [
+      "/accountz",
+      [
+        200,
+        "application/json",
+        {
+          "accounts": [
+            "$G",
+            "$SYS"
+          ],
+          "now": "<now>",
+          "server_id": "<server_id>",
+          "system_account": "$SYS"
+        }
+      ]
+    ],
+    [
+      "/accountz?include_unused=true",
+      [
+        200,
+        "application/json",
+        {
+          "accounts": [
+            "$G",
+            "$SYS"
+          ],
+          "now": "<now>",
+          "server_id": "<server_id>",
+          "system_account": "$SYS"
+        }
+      ]
+    ],
+    [
+      "/accountz?acc=BAD",
+      [
+        400,
+        "text/plain; charset=utf-8",
+        "Account BAD does not exist"
+      ]
+    ]
+  ],
+  "scenarios": [
+    {
+      "candidate_events": 3,
+      "equal": true,
+      "reference_events": 3,
+      "scenario": "S32-monitoring-accountz-list"
+    }
+  ],
+  "target_nats_server": "v2.15.4"
+}

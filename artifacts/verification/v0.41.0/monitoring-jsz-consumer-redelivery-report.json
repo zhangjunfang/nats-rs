@@ -1,0 +1,2106 @@
+{
+  "candidate": "/tmp/nats-rs-clean.IqFDqXPu/target/release/nats-rs",
+  "candidate_transcript": [
+    [
+      "after-create-consumers",
+      "/jsz?consumers=1",
+      [
+        200,
+        "application/json",
+        {
+          "account_details": [
+            {
+              "accounts": 0,
+              "api": {
+                "errors": 0,
+                "level": 0,
+                "total": 2
+              },
+              "ha_assets": 0,
+              "id": "$G",
+              "memory": 64,
+              "name": "$G",
+              "reserved_memory": 18446744073709551615,
+              "reserved_storage": 18446744073709551615,
+              "storage": 0,
+              "stream_detail": [
+                {
+                  "cluster": {
+                    "leader": "jsz-redelivery-diff"
+                  },
+                  "consumer_detail": [
+                    {
+                      "ack_floor": {
+                        "consumer_seq": 0,
+                        "stream_seq": 0
+                      },
+                      "created": "<timestamp>",
+                      "delivered": {
+                        "consumer_seq": 0,
+                        "stream_seq": 0
+                      },
+                      "name": "C1",
+                      "num_ack_pending": 0,
+                      "num_pending": 2,
+                      "num_redelivered": 0,
+                      "num_waiting": 0,
+                      "stream_name": "ORDERS",
+                      "ts": "<timestamp>"
+                    }
+                  ],
+                  "created": "<timestamp>",
+                  "name": "ORDERS",
+                  "state": {
+                    "bytes": 64,
+                    "consumer_count": 1,
+                    "first_seq": 1,
+                    "first_ts": "<timestamp>",
+                    "last_seq": 2,
+                    "last_ts": "<timestamp>",
+                    "messages": 2,
+                    "num_subjects": 1
+                  }
+                }
+              ]
+            }
+          ],
+          "accounts": 1,
+          "api": {
+            "errors": 0,
+            "level": 5,
+            "total": 2
+          },
+          "bytes": 64,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "<store_dir>",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 1,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 64,
+          "messages": 2,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 1,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "after-first-delivery",
+      "/jsz?consumers=1",
+      [
+        200,
+        "application/json",
+        {
+          "account_details": [
+            {
+              "accounts": 0,
+              "api": {
+                "errors": 0,
+                "level": 0,
+                "total": 2
+              },
+              "ha_assets": 0,
+              "id": "$G",
+              "memory": 64,
+              "name": "$G",
+              "reserved_memory": 18446744073709551615,
+              "reserved_storage": 18446744073709551615,
+              "storage": 0,
+              "stream_detail": [
+                {
+                  "cluster": {
+                    "leader": "jsz-redelivery-diff"
+                  },
+                  "consumer_detail": [
+                    {
+                      "ack_floor": {
+                        "consumer_seq": 0,
+                        "stream_seq": 0
+                      },
+                      "created": "<timestamp>",
+                      "delivered": {
+                        "consumer_seq": 1,
+                        "last_active": "<timestamp>",
+                        "stream_seq": 1
+                      },
+                      "name": "C1",
+                      "num_ack_pending": 1,
+                      "num_pending": 1,
+                      "num_redelivered": 0,
+                      "num_waiting": 0,
+                      "stream_name": "ORDERS",
+                      "ts": "<timestamp>"
+                    }
+                  ],
+                  "created": "<timestamp>",
+                  "name": "ORDERS",
+                  "state": {
+                    "bytes": 64,
+                    "consumer_count": 1,
+                    "first_seq": 1,
+                    "first_ts": "<timestamp>",
+                    "last_seq": 2,
+                    "last_ts": "<timestamp>",
+                    "messages": 2,
+                    "num_subjects": 1
+                  }
+                }
+              ]
+            }
+          ],
+          "accounts": 1,
+          "api": {
+            "errors": 0,
+            "level": 5,
+            "total": 2
+          },
+          "bytes": 64,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "<store_dir>",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 1,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 64,
+          "messages": 2,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 1,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "after-nak-before-redelivery",
+      "/jsz?consumers=1",
+      [
+        200,
+        "application/json",
+        {
+          "account_details": [
+            {
+              "accounts": 0,
+              "api": {
+                "errors": 0,
+                "level": 0,
+                "total": 2
+              },
+              "ha_assets": 0,
+              "id": "$G",
+              "memory": 64,
+              "name": "$G",
+              "reserved_memory": 18446744073709551615,
+              "reserved_storage": 18446744073709551615,
+              "storage": 0,
+              "stream_detail": [
+                {
+                  "cluster": {
+                    "leader": "jsz-redelivery-diff"
+                  },
+                  "consumer_detail": [
+                    {
+                      "ack_floor": {
+                        "consumer_seq": 0,
+                        "stream_seq": 0
+                      },
+                      "created": "<timestamp>",
+                      "delivered": {
+                        "consumer_seq": 1,
+                        "last_active": "<timestamp>",
+                        "stream_seq": 1
+                      },
+                      "name": "C1",
+                      "num_ack_pending": 1,
+                      "num_pending": 1,
+                      "num_redelivered": 0,
+                      "num_waiting": 0,
+                      "stream_name": "ORDERS",
+                      "ts": "<timestamp>"
+                    }
+                  ],
+                  "created": "<timestamp>",
+                  "name": "ORDERS",
+                  "state": {
+                    "bytes": 64,
+                    "consumer_count": 1,
+                    "first_seq": 1,
+                    "first_ts": "<timestamp>",
+                    "last_seq": 2,
+                    "last_ts": "<timestamp>",
+                    "messages": 2,
+                    "num_subjects": 1
+                  }
+                }
+              ]
+            }
+          ],
+          "accounts": 1,
+          "api": {
+            "errors": 0,
+            "level": 5,
+            "total": 2
+          },
+          "bytes": 64,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "<store_dir>",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 1,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 64,
+          "messages": 2,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 1,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "after-nak-redelivery",
+      "/jsz?consumers=1",
+      [
+        200,
+        "application/json",
+        {
+          "account_details": [
+            {
+              "accounts": 0,
+              "api": {
+                "errors": 0,
+                "level": 0,
+                "total": 2
+              },
+              "ha_assets": 0,
+              "id": "$G",
+              "memory": 64,
+              "name": "$G",
+              "reserved_memory": 18446744073709551615,
+              "reserved_storage": 18446744073709551615,
+              "storage": 0,
+              "stream_detail": [
+                {
+                  "cluster": {
+                    "leader": "jsz-redelivery-diff"
+                  },
+                  "consumer_detail": [
+                    {
+                      "ack_floor": {
+                        "consumer_seq": 0,
+                        "stream_seq": 0
+                      },
+                      "created": "<timestamp>",
+                      "delivered": {
+                        "consumer_seq": 2,
+                        "last_active": "<timestamp>",
+                        "stream_seq": 1
+                      },
+                      "name": "C1",
+                      "num_ack_pending": 1,
+                      "num_pending": 1,
+                      "num_redelivered": 1,
+                      "num_waiting": 0,
+                      "stream_name": "ORDERS",
+                      "ts": "<timestamp>"
+                    }
+                  ],
+                  "created": "<timestamp>",
+                  "name": "ORDERS",
+                  "state": {
+                    "bytes": 64,
+                    "consumer_count": 1,
+                    "first_seq": 1,
+                    "first_ts": "<timestamp>",
+                    "last_seq": 2,
+                    "last_ts": "<timestamp>",
+                    "messages": 2,
+                    "num_subjects": 1
+                  }
+                }
+              ]
+            }
+          ],
+          "accounts": 1,
+          "api": {
+            "errors": 0,
+            "level": 5,
+            "total": 2
+          },
+          "bytes": 64,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "<store_dir>",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 1,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 64,
+          "messages": 2,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 1,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "after-nak-redelivery-config",
+      "/jsz?consumers=1&config=1",
+      [
+        200,
+        "application/json",
+        {
+          "account_details": [
+            {
+              "accounts": 0,
+              "api": {
+                "errors": 0,
+                "level": 0,
+                "total": 2
+              },
+              "ha_assets": 0,
+              "id": "$G",
+              "memory": 64,
+              "name": "$G",
+              "reserved_memory": 18446744073709551615,
+              "reserved_storage": 18446744073709551615,
+              "storage": 0,
+              "stream_detail": [
+                {
+                  "cluster": {
+                    "leader": "jsz-redelivery-diff"
+                  },
+                  "config": {
+                    "allow_direct": false,
+                    "allow_msg_ttl": false,
+                    "allow_rollup_hdrs": false,
+                    "compression": "none",
+                    "consumer_limits": {},
+                    "deny_delete": false,
+                    "deny_purge": false,
+                    "discard": "old",
+                    "duplicate_window": 120000000000,
+                    "max_age": 0,
+                    "max_bytes": -1,
+                    "max_consumers": -1,
+                    "max_msg_size": -1,
+                    "max_msgs": -1,
+                    "max_msgs_per_subject": -1,
+                    "metadata": {
+                      "_nats.req.level": "0"
+                    },
+                    "mirror_direct": false,
+                    "name": "ORDERS",
+                    "num_replicas": 1,
+                    "retention": "limits",
+                    "sealed": false,
+                    "storage": "memory",
+                    "subjects": [
+                      "orders.>"
+                    ]
+                  },
+                  "consumer_detail": [
+                    {
+                      "ack_floor": {
+                        "consumer_seq": 0,
+                        "stream_seq": 0
+                      },
+                      "config": {
+                        "ack_policy": "explicit",
+                        "ack_wait": 30000000000,
+                        "deliver_policy": "all",
+                        "durable_name": "C1",
+                        "filter_subject": "orders.>",
+                        "max_ack_pending": 1000,
+                        "max_deliver": -1,
+                        "max_waiting": 512,
+                        "metadata": {
+                          "_nats.req.level": "0"
+                        },
+                        "name": "C1",
+                        "num_replicas": 0,
+                        "replay_policy": "instant"
+                      },
+                      "created": "<timestamp>",
+                      "delivered": {
+                        "consumer_seq": 2,
+                        "last_active": "<timestamp>",
+                        "stream_seq": 1
+                      },
+                      "name": "C1",
+                      "num_ack_pending": 1,
+                      "num_pending": 1,
+                      "num_redelivered": 1,
+                      "num_waiting": 0,
+                      "stream_name": "ORDERS",
+                      "ts": "<timestamp>"
+                    }
+                  ],
+                  "created": "<timestamp>",
+                  "name": "ORDERS",
+                  "state": {
+                    "bytes": 64,
+                    "consumer_count": 1,
+                    "first_seq": 1,
+                    "first_ts": "<timestamp>",
+                    "last_seq": 2,
+                    "last_ts": "<timestamp>",
+                    "messages": 2,
+                    "num_subjects": 1
+                  }
+                }
+              ]
+            }
+          ],
+          "accounts": 1,
+          "api": {
+            "errors": 0,
+            "level": 5,
+            "total": 2
+          },
+          "bytes": 64,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "<store_dir>",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 1,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 64,
+          "messages": 2,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 1,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "after-ack-redelivery",
+      "/jsz?consumers=1",
+      [
+        200,
+        "application/json",
+        {
+          "account_details": [
+            {
+              "accounts": 0,
+              "api": {
+                "errors": 0,
+                "level": 0,
+                "total": 2
+              },
+              "ha_assets": 0,
+              "id": "$G",
+              "memory": 64,
+              "name": "$G",
+              "reserved_memory": 18446744073709551615,
+              "reserved_storage": 18446744073709551615,
+              "storage": 0,
+              "stream_detail": [
+                {
+                  "cluster": {
+                    "leader": "jsz-redelivery-diff"
+                  },
+                  "consumer_detail": [
+                    {
+                      "ack_floor": {
+                        "consumer_seq": 2,
+                        "last_active": "<timestamp>",
+                        "stream_seq": 1
+                      },
+                      "created": "<timestamp>",
+                      "delivered": {
+                        "consumer_seq": 2,
+                        "last_active": "<timestamp>",
+                        "stream_seq": 1
+                      },
+                      "name": "C1",
+                      "num_ack_pending": 0,
+                      "num_pending": 1,
+                      "num_redelivered": 0,
+                      "num_waiting": 0,
+                      "stream_name": "ORDERS",
+                      "ts": "<timestamp>"
+                    }
+                  ],
+                  "created": "<timestamp>",
+                  "name": "ORDERS",
+                  "state": {
+                    "bytes": 64,
+                    "consumer_count": 1,
+                    "first_seq": 1,
+                    "first_ts": "<timestamp>",
+                    "last_seq": 2,
+                    "last_ts": "<timestamp>",
+                    "messages": 2,
+                    "num_subjects": 1
+                  }
+                }
+              ]
+            }
+          ],
+          "accounts": 1,
+          "api": {
+            "errors": 0,
+            "level": 5,
+            "total": 2
+          },
+          "bytes": 64,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "<store_dir>",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 1,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 64,
+          "messages": 2,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 1,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "after-second-delivery",
+      "/jsz?consumers=1",
+      [
+        200,
+        "application/json",
+        {
+          "account_details": [
+            {
+              "accounts": 0,
+              "api": {
+                "errors": 0,
+                "level": 0,
+                "total": 2
+              },
+              "ha_assets": 0,
+              "id": "$G",
+              "memory": 64,
+              "name": "$G",
+              "reserved_memory": 18446744073709551615,
+              "reserved_storage": 18446744073709551615,
+              "storage": 0,
+              "stream_detail": [
+                {
+                  "cluster": {
+                    "leader": "jsz-redelivery-diff"
+                  },
+                  "consumer_detail": [
+                    {
+                      "ack_floor": {
+                        "consumer_seq": 2,
+                        "last_active": "<timestamp>",
+                        "stream_seq": 1
+                      },
+                      "created": "<timestamp>",
+                      "delivered": {
+                        "consumer_seq": 3,
+                        "last_active": "<timestamp>",
+                        "stream_seq": 2
+                      },
+                      "name": "C1",
+                      "num_ack_pending": 1,
+                      "num_pending": 0,
+                      "num_redelivered": 0,
+                      "num_waiting": 0,
+                      "stream_name": "ORDERS",
+                      "ts": "<timestamp>"
+                    }
+                  ],
+                  "created": "<timestamp>",
+                  "name": "ORDERS",
+                  "state": {
+                    "bytes": 64,
+                    "consumer_count": 1,
+                    "first_seq": 1,
+                    "first_ts": "<timestamp>",
+                    "last_seq": 2,
+                    "last_ts": "<timestamp>",
+                    "messages": 2,
+                    "num_subjects": 1
+                  }
+                }
+              ]
+            }
+          ],
+          "accounts": 1,
+          "api": {
+            "errors": 0,
+            "level": 5,
+            "total": 2
+          },
+          "bytes": 64,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "<store_dir>",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 1,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 64,
+          "messages": 2,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 1,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "after-ack-second",
+      "/jsz?consumers=1",
+      [
+        200,
+        "application/json",
+        {
+          "account_details": [
+            {
+              "accounts": 0,
+              "api": {
+                "errors": 0,
+                "level": 0,
+                "total": 2
+              },
+              "ha_assets": 0,
+              "id": "$G",
+              "memory": 64,
+              "name": "$G",
+              "reserved_memory": 18446744073709551615,
+              "reserved_storage": 18446744073709551615,
+              "storage": 0,
+              "stream_detail": [
+                {
+                  "cluster": {
+                    "leader": "jsz-redelivery-diff"
+                  },
+                  "consumer_detail": [
+                    {
+                      "ack_floor": {
+                        "consumer_seq": 3,
+                        "last_active": "<timestamp>",
+                        "stream_seq": 2
+                      },
+                      "created": "<timestamp>",
+                      "delivered": {
+                        "consumer_seq": 3,
+                        "last_active": "<timestamp>",
+                        "stream_seq": 2
+                      },
+                      "name": "C1",
+                      "num_ack_pending": 0,
+                      "num_pending": 0,
+                      "num_redelivered": 0,
+                      "num_waiting": 0,
+                      "stream_name": "ORDERS",
+                      "ts": "<timestamp>"
+                    }
+                  ],
+                  "created": "<timestamp>",
+                  "name": "ORDERS",
+                  "state": {
+                    "bytes": 64,
+                    "consumer_count": 1,
+                    "first_seq": 1,
+                    "first_ts": "<timestamp>",
+                    "last_seq": 2,
+                    "last_ts": "<timestamp>",
+                    "messages": 2,
+                    "num_subjects": 1
+                  }
+                }
+              ]
+            }
+          ],
+          "accounts": 1,
+          "api": {
+            "errors": 0,
+            "level": 5,
+            "total": 2
+          },
+          "bytes": 64,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "<store_dir>",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 1,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 64,
+          "messages": 2,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 1,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "after-ack-second-streams-consumers-config",
+      "/jsz?streams=1&consumers=1&config=1",
+      [
+        200,
+        "application/json",
+        {
+          "account_details": [
+            {
+              "accounts": 0,
+              "api": {
+                "errors": 0,
+                "level": 0,
+                "total": 2
+              },
+              "ha_assets": 0,
+              "id": "$G",
+              "memory": 64,
+              "name": "$G",
+              "reserved_memory": 18446744073709551615,
+              "reserved_storage": 18446744073709551615,
+              "storage": 0,
+              "stream_detail": [
+                {
+                  "cluster": {
+                    "leader": "jsz-redelivery-diff"
+                  },
+                  "config": {
+                    "allow_direct": false,
+                    "allow_msg_ttl": false,
+                    "allow_rollup_hdrs": false,
+                    "compression": "none",
+                    "consumer_limits": {},
+                    "deny_delete": false,
+                    "deny_purge": false,
+                    "discard": "old",
+                    "duplicate_window": 120000000000,
+                    "max_age": 0,
+                    "max_bytes": -1,
+                    "max_consumers": -1,
+                    "max_msg_size": -1,
+                    "max_msgs": -1,
+                    "max_msgs_per_subject": -1,
+                    "metadata": {
+                      "_nats.req.level": "0"
+                    },
+                    "mirror_direct": false,
+                    "name": "ORDERS",
+                    "num_replicas": 1,
+                    "retention": "limits",
+                    "sealed": false,
+                    "storage": "memory",
+                    "subjects": [
+                      "orders.>"
+                    ]
+                  },
+                  "consumer_detail": [
+                    {
+                      "ack_floor": {
+                        "consumer_seq": 3,
+                        "last_active": "<timestamp>",
+                        "stream_seq": 2
+                      },
+                      "config": {
+                        "ack_policy": "explicit",
+                        "ack_wait": 30000000000,
+                        "deliver_policy": "all",
+                        "durable_name": "C1",
+                        "filter_subject": "orders.>",
+                        "max_ack_pending": 1000,
+                        "max_deliver": -1,
+                        "max_waiting": 512,
+                        "metadata": {
+                          "_nats.req.level": "0"
+                        },
+                        "name": "C1",
+                        "num_replicas": 0,
+                        "replay_policy": "instant"
+                      },
+                      "created": "<timestamp>",
+                      "delivered": {
+                        "consumer_seq": 3,
+                        "last_active": "<timestamp>",
+                        "stream_seq": 2
+                      },
+                      "name": "C1",
+                      "num_ack_pending": 0,
+                      "num_pending": 0,
+                      "num_redelivered": 0,
+                      "num_waiting": 0,
+                      "stream_name": "ORDERS",
+                      "ts": "<timestamp>"
+                    }
+                  ],
+                  "created": "<timestamp>",
+                  "name": "ORDERS",
+                  "state": {
+                    "bytes": 64,
+                    "consumer_count": 1,
+                    "first_seq": 1,
+                    "first_ts": "<timestamp>",
+                    "last_seq": 2,
+                    "last_ts": "<timestamp>",
+                    "messages": 2,
+                    "num_subjects": 1
+                  }
+                }
+              ]
+            }
+          ],
+          "accounts": 1,
+          "api": {
+            "errors": 0,
+            "level": 5,
+            "total": 2
+          },
+          "bytes": 64,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "<store_dir>",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 1,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 64,
+          "messages": 2,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 1,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "after-disconnect-consumers",
+      "/jsz?consumers=1",
+      [
+        200,
+        "application/json",
+        {
+          "account_details": [
+            {
+              "accounts": 0,
+              "api": {
+                "errors": 0,
+                "level": 0,
+                "total": 2
+              },
+              "ha_assets": 0,
+              "id": "$G",
+              "memory": 64,
+              "name": "$G",
+              "reserved_memory": 18446744073709551615,
+              "reserved_storage": 18446744073709551615,
+              "storage": 0,
+              "stream_detail": [
+                {
+                  "cluster": {
+                    "leader": "jsz-redelivery-diff"
+                  },
+                  "consumer_detail": [
+                    {
+                      "ack_floor": {
+                        "consumer_seq": 3,
+                        "last_active": "<timestamp>",
+                        "stream_seq": 2
+                      },
+                      "created": "<timestamp>",
+                      "delivered": {
+                        "consumer_seq": 3,
+                        "last_active": "<timestamp>",
+                        "stream_seq": 2
+                      },
+                      "name": "C1",
+                      "num_ack_pending": 0,
+                      "num_pending": 0,
+                      "num_redelivered": 0,
+                      "num_waiting": 0,
+                      "stream_name": "ORDERS",
+                      "ts": "<timestamp>"
+                    }
+                  ],
+                  "created": "<timestamp>",
+                  "name": "ORDERS",
+                  "state": {
+                    "bytes": 64,
+                    "consumer_count": 1,
+                    "first_seq": 1,
+                    "first_ts": "<timestamp>",
+                    "last_seq": 2,
+                    "last_ts": "<timestamp>",
+                    "messages": 2,
+                    "num_subjects": 1
+                  }
+                }
+              ]
+            }
+          ],
+          "accounts": 1,
+          "api": {
+            "errors": 0,
+            "level": 5,
+            "total": 2
+          },
+          "bytes": 64,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "<store_dir>",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 1,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 64,
+          "messages": 2,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 1,
+          "total": 1
+        }
+      ]
+    ]
+  ],
+  "passed": true,
+  "reference": "/tmp/nats-rs-clean.IqFDqXPu/reference/nats-server-v2.15.4-linux-amd64/nats-server",
+  "reference_transcript": [
+    [
+      "after-create-consumers",
+      "/jsz?consumers=1",
+      [
+        200,
+        "application/json",
+        {
+          "account_details": [
+            {
+              "accounts": 0,
+              "api": {
+                "errors": 0,
+                "level": 0,
+                "total": 2
+              },
+              "ha_assets": 0,
+              "id": "$G",
+              "memory": 64,
+              "name": "$G",
+              "reserved_memory": 18446744073709551615,
+              "reserved_storage": 18446744073709551615,
+              "storage": 0,
+              "stream_detail": [
+                {
+                  "cluster": {
+                    "leader": "jsz-redelivery-diff"
+                  },
+                  "consumer_detail": [
+                    {
+                      "ack_floor": {
+                        "consumer_seq": 0,
+                        "stream_seq": 0
+                      },
+                      "created": "<timestamp>",
+                      "delivered": {
+                        "consumer_seq": 0,
+                        "stream_seq": 0
+                      },
+                      "name": "C1",
+                      "num_ack_pending": 0,
+                      "num_pending": 2,
+                      "num_redelivered": 0,
+                      "num_waiting": 0,
+                      "stream_name": "ORDERS",
+                      "ts": "<timestamp>"
+                    }
+                  ],
+                  "created": "<timestamp>",
+                  "name": "ORDERS",
+                  "state": {
+                    "bytes": 64,
+                    "consumer_count": 1,
+                    "first_seq": 1,
+                    "first_ts": "<timestamp>",
+                    "last_seq": 2,
+                    "last_ts": "<timestamp>",
+                    "messages": 2,
+                    "num_subjects": 1
+                  }
+                }
+              ]
+            }
+          ],
+          "accounts": 1,
+          "api": {
+            "errors": 0,
+            "level": 5,
+            "total": 2
+          },
+          "bytes": 64,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "<store_dir>",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 1,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 64,
+          "messages": 2,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 1,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "after-first-delivery",
+      "/jsz?consumers=1",
+      [
+        200,
+        "application/json",
+        {
+          "account_details": [
+            {
+              "accounts": 0,
+              "api": {
+                "errors": 0,
+                "level": 0,
+                "total": 2
+              },
+              "ha_assets": 0,
+              "id": "$G",
+              "memory": 64,
+              "name": "$G",
+              "reserved_memory": 18446744073709551615,
+              "reserved_storage": 18446744073709551615,
+              "storage": 0,
+              "stream_detail": [
+                {
+                  "cluster": {
+                    "leader": "jsz-redelivery-diff"
+                  },
+                  "consumer_detail": [
+                    {
+                      "ack_floor": {
+                        "consumer_seq": 0,
+                        "stream_seq": 0
+                      },
+                      "created": "<timestamp>",
+                      "delivered": {
+                        "consumer_seq": 1,
+                        "last_active": "<timestamp>",
+                        "stream_seq": 1
+                      },
+                      "name": "C1",
+                      "num_ack_pending": 1,
+                      "num_pending": 1,
+                      "num_redelivered": 0,
+                      "num_waiting": 0,
+                      "stream_name": "ORDERS",
+                      "ts": "<timestamp>"
+                    }
+                  ],
+                  "created": "<timestamp>",
+                  "name": "ORDERS",
+                  "state": {
+                    "bytes": 64,
+                    "consumer_count": 1,
+                    "first_seq": 1,
+                    "first_ts": "<timestamp>",
+                    "last_seq": 2,
+                    "last_ts": "<timestamp>",
+                    "messages": 2,
+                    "num_subjects": 1
+                  }
+                }
+              ]
+            }
+          ],
+          "accounts": 1,
+          "api": {
+            "errors": 0,
+            "level": 5,
+            "total": 2
+          },
+          "bytes": 64,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "<store_dir>",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 1,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 64,
+          "messages": 2,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 1,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "after-nak-before-redelivery",
+      "/jsz?consumers=1",
+      [
+        200,
+        "application/json",
+        {
+          "account_details": [
+            {
+              "accounts": 0,
+              "api": {
+                "errors": 0,
+                "level": 0,
+                "total": 2
+              },
+              "ha_assets": 0,
+              "id": "$G",
+              "memory": 64,
+              "name": "$G",
+              "reserved_memory": 18446744073709551615,
+              "reserved_storage": 18446744073709551615,
+              "storage": 0,
+              "stream_detail": [
+                {
+                  "cluster": {
+                    "leader": "jsz-redelivery-diff"
+                  },
+                  "consumer_detail": [
+                    {
+                      "ack_floor": {
+                        "consumer_seq": 0,
+                        "stream_seq": 0
+                      },
+                      "created": "<timestamp>",
+                      "delivered": {
+                        "consumer_seq": 1,
+                        "last_active": "<timestamp>",
+                        "stream_seq": 1
+                      },
+                      "name": "C1",
+                      "num_ack_pending": 1,
+                      "num_pending": 1,
+                      "num_redelivered": 0,
+                      "num_waiting": 0,
+                      "stream_name": "ORDERS",
+                      "ts": "<timestamp>"
+                    }
+                  ],
+                  "created": "<timestamp>",
+                  "name": "ORDERS",
+                  "state": {
+                    "bytes": 64,
+                    "consumer_count": 1,
+                    "first_seq": 1,
+                    "first_ts": "<timestamp>",
+                    "last_seq": 2,
+                    "last_ts": "<timestamp>",
+                    "messages": 2,
+                    "num_subjects": 1
+                  }
+                }
+              ]
+            }
+          ],
+          "accounts": 1,
+          "api": {
+            "errors": 0,
+            "level": 5,
+            "total": 2
+          },
+          "bytes": 64,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "<store_dir>",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 1,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 64,
+          "messages": 2,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 1,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "after-nak-redelivery",
+      "/jsz?consumers=1",
+      [
+        200,
+        "application/json",
+        {
+          "account_details": [
+            {
+              "accounts": 0,
+              "api": {
+                "errors": 0,
+                "level": 0,
+                "total": 2
+              },
+              "ha_assets": 0,
+              "id": "$G",
+              "memory": 64,
+              "name": "$G",
+              "reserved_memory": 18446744073709551615,
+              "reserved_storage": 18446744073709551615,
+              "storage": 0,
+              "stream_detail": [
+                {
+                  "cluster": {
+                    "leader": "jsz-redelivery-diff"
+                  },
+                  "consumer_detail": [
+                    {
+                      "ack_floor": {
+                        "consumer_seq": 0,
+                        "stream_seq": 0
+                      },
+                      "created": "<timestamp>",
+                      "delivered": {
+                        "consumer_seq": 2,
+                        "last_active": "<timestamp>",
+                        "stream_seq": 1
+                      },
+                      "name": "C1",
+                      "num_ack_pending": 1,
+                      "num_pending": 1,
+                      "num_redelivered": 1,
+                      "num_waiting": 0,
+                      "stream_name": "ORDERS",
+                      "ts": "<timestamp>"
+                    }
+                  ],
+                  "created": "<timestamp>",
+                  "name": "ORDERS",
+                  "state": {
+                    "bytes": 64,
+                    "consumer_count": 1,
+                    "first_seq": 1,
+                    "first_ts": "<timestamp>",
+                    "last_seq": 2,
+                    "last_ts": "<timestamp>",
+                    "messages": 2,
+                    "num_subjects": 1
+                  }
+                }
+              ]
+            }
+          ],
+          "accounts": 1,
+          "api": {
+            "errors": 0,
+            "level": 5,
+            "total": 2
+          },
+          "bytes": 64,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "<store_dir>",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 1,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 64,
+          "messages": 2,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 1,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "after-nak-redelivery-config",
+      "/jsz?consumers=1&config=1",
+      [
+        200,
+        "application/json",
+        {
+          "account_details": [
+            {
+              "accounts": 0,
+              "api": {
+                "errors": 0,
+                "level": 0,
+                "total": 2
+              },
+              "ha_assets": 0,
+              "id": "$G",
+              "memory": 64,
+              "name": "$G",
+              "reserved_memory": 18446744073709551615,
+              "reserved_storage": 18446744073709551615,
+              "storage": 0,
+              "stream_detail": [
+                {
+                  "cluster": {
+                    "leader": "jsz-redelivery-diff"
+                  },
+                  "config": {
+                    "allow_direct": false,
+                    "allow_msg_ttl": false,
+                    "allow_rollup_hdrs": false,
+                    "compression": "none",
+                    "consumer_limits": {},
+                    "deny_delete": false,
+                    "deny_purge": false,
+                    "discard": "old",
+                    "duplicate_window": 120000000000,
+                    "max_age": 0,
+                    "max_bytes": -1,
+                    "max_consumers": -1,
+                    "max_msg_size": -1,
+                    "max_msgs": -1,
+                    "max_msgs_per_subject": -1,
+                    "metadata": {
+                      "_nats.req.level": "0"
+                    },
+                    "mirror_direct": false,
+                    "name": "ORDERS",
+                    "num_replicas": 1,
+                    "retention": "limits",
+                    "sealed": false,
+                    "storage": "memory",
+                    "subjects": [
+                      "orders.>"
+                    ]
+                  },
+                  "consumer_detail": [
+                    {
+                      "ack_floor": {
+                        "consumer_seq": 0,
+                        "stream_seq": 0
+                      },
+                      "config": {
+                        "ack_policy": "explicit",
+                        "ack_wait": 30000000000,
+                        "deliver_policy": "all",
+                        "durable_name": "C1",
+                        "filter_subject": "orders.>",
+                        "max_ack_pending": 1000,
+                        "max_deliver": -1,
+                        "max_waiting": 512,
+                        "metadata": {
+                          "_nats.req.level": "0"
+                        },
+                        "name": "C1",
+                        "num_replicas": 0,
+                        "replay_policy": "instant"
+                      },
+                      "created": "<timestamp>",
+                      "delivered": {
+                        "consumer_seq": 2,
+                        "last_active": "<timestamp>",
+                        "stream_seq": 1
+                      },
+                      "name": "C1",
+                      "num_ack_pending": 1,
+                      "num_pending": 1,
+                      "num_redelivered": 1,
+                      "num_waiting": 0,
+                      "stream_name": "ORDERS",
+                      "ts": "<timestamp>"
+                    }
+                  ],
+                  "created": "<timestamp>",
+                  "name": "ORDERS",
+                  "state": {
+                    "bytes": 64,
+                    "consumer_count": 1,
+                    "first_seq": 1,
+                    "first_ts": "<timestamp>",
+                    "last_seq": 2,
+                    "last_ts": "<timestamp>",
+                    "messages": 2,
+                    "num_subjects": 1
+                  }
+                }
+              ]
+            }
+          ],
+          "accounts": 1,
+          "api": {
+            "errors": 0,
+            "level": 5,
+            "total": 2
+          },
+          "bytes": 64,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "<store_dir>",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 1,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 64,
+          "messages": 2,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 1,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "after-ack-redelivery",
+      "/jsz?consumers=1",
+      [
+        200,
+        "application/json",
+        {
+          "account_details": [
+            {
+              "accounts": 0,
+              "api": {
+                "errors": 0,
+                "level": 0,
+                "total": 2
+              },
+              "ha_assets": 0,
+              "id": "$G",
+              "memory": 64,
+              "name": "$G",
+              "reserved_memory": 18446744073709551615,
+              "reserved_storage": 18446744073709551615,
+              "storage": 0,
+              "stream_detail": [
+                {
+                  "cluster": {
+                    "leader": "jsz-redelivery-diff"
+                  },
+                  "consumer_detail": [
+                    {
+                      "ack_floor": {
+                        "consumer_seq": 2,
+                        "last_active": "<timestamp>",
+                        "stream_seq": 1
+                      },
+                      "created": "<timestamp>",
+                      "delivered": {
+                        "consumer_seq": 2,
+                        "last_active": "<timestamp>",
+                        "stream_seq": 1
+                      },
+                      "name": "C1",
+                      "num_ack_pending": 0,
+                      "num_pending": 1,
+                      "num_redelivered": 0,
+                      "num_waiting": 0,
+                      "stream_name": "ORDERS",
+                      "ts": "<timestamp>"
+                    }
+                  ],
+                  "created": "<timestamp>",
+                  "name": "ORDERS",
+                  "state": {
+                    "bytes": 64,
+                    "consumer_count": 1,
+                    "first_seq": 1,
+                    "first_ts": "<timestamp>",
+                    "last_seq": 2,
+                    "last_ts": "<timestamp>",
+                    "messages": 2,
+                    "num_subjects": 1
+                  }
+                }
+              ]
+            }
+          ],
+          "accounts": 1,
+          "api": {
+            "errors": 0,
+            "level": 5,
+            "total": 2
+          },
+          "bytes": 64,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "<store_dir>",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 1,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 64,
+          "messages": 2,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 1,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "after-second-delivery",
+      "/jsz?consumers=1",
+      [
+        200,
+        "application/json",
+        {
+          "account_details": [
+            {
+              "accounts": 0,
+              "api": {
+                "errors": 0,
+                "level": 0,
+                "total": 2
+              },
+              "ha_assets": 0,
+              "id": "$G",
+              "memory": 64,
+              "name": "$G",
+              "reserved_memory": 18446744073709551615,
+              "reserved_storage": 18446744073709551615,
+              "storage": 0,
+              "stream_detail": [
+                {
+                  "cluster": {
+                    "leader": "jsz-redelivery-diff"
+                  },
+                  "consumer_detail": [
+                    {
+                      "ack_floor": {
+                        "consumer_seq": 2,
+                        "last_active": "<timestamp>",
+                        "stream_seq": 1
+                      },
+                      "created": "<timestamp>",
+                      "delivered": {
+                        "consumer_seq": 3,
+                        "last_active": "<timestamp>",
+                        "stream_seq": 2
+                      },
+                      "name": "C1",
+                      "num_ack_pending": 1,
+                      "num_pending": 0,
+                      "num_redelivered": 0,
+                      "num_waiting": 0,
+                      "stream_name": "ORDERS",
+                      "ts": "<timestamp>"
+                    }
+                  ],
+                  "created": "<timestamp>",
+                  "name": "ORDERS",
+                  "state": {
+                    "bytes": 64,
+                    "consumer_count": 1,
+                    "first_seq": 1,
+                    "first_ts": "<timestamp>",
+                    "last_seq": 2,
+                    "last_ts": "<timestamp>",
+                    "messages": 2,
+                    "num_subjects": 1
+                  }
+                }
+              ]
+            }
+          ],
+          "accounts": 1,
+          "api": {
+            "errors": 0,
+            "level": 5,
+            "total": 2
+          },
+          "bytes": 64,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "<store_dir>",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 1,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 64,
+          "messages": 2,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 1,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "after-ack-second",
+      "/jsz?consumers=1",
+      [
+        200,
+        "application/json",
+        {
+          "account_details": [
+            {
+              "accounts": 0,
+              "api": {
+                "errors": 0,
+                "level": 0,
+                "total": 2
+              },
+              "ha_assets": 0,
+              "id": "$G",
+              "memory": 64,
+              "name": "$G",
+              "reserved_memory": 18446744073709551615,
+              "reserved_storage": 18446744073709551615,
+              "storage": 0,
+              "stream_detail": [
+                {
+                  "cluster": {
+                    "leader": "jsz-redelivery-diff"
+                  },
+                  "consumer_detail": [
+                    {
+                      "ack_floor": {
+                        "consumer_seq": 3,
+                        "last_active": "<timestamp>",
+                        "stream_seq": 2
+                      },
+                      "created": "<timestamp>",
+                      "delivered": {
+                        "consumer_seq": 3,
+                        "last_active": "<timestamp>",
+                        "stream_seq": 2
+                      },
+                      "name": "C1",
+                      "num_ack_pending": 0,
+                      "num_pending": 0,
+                      "num_redelivered": 0,
+                      "num_waiting": 0,
+                      "stream_name": "ORDERS",
+                      "ts": "<timestamp>"
+                    }
+                  ],
+                  "created": "<timestamp>",
+                  "name": "ORDERS",
+                  "state": {
+                    "bytes": 64,
+                    "consumer_count": 1,
+                    "first_seq": 1,
+                    "first_ts": "<timestamp>",
+                    "last_seq": 2,
+                    "last_ts": "<timestamp>",
+                    "messages": 2,
+                    "num_subjects": 1
+                  }
+                }
+              ]
+            }
+          ],
+          "accounts": 1,
+          "api": {
+            "errors": 0,
+            "level": 5,
+            "total": 2
+          },
+          "bytes": 64,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "<store_dir>",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 1,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 64,
+          "messages": 2,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 1,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "after-ack-second-streams-consumers-config",
+      "/jsz?streams=1&consumers=1&config=1",
+      [
+        200,
+        "application/json",
+        {
+          "account_details": [
+            {
+              "accounts": 0,
+              "api": {
+                "errors": 0,
+                "level": 0,
+                "total": 2
+              },
+              "ha_assets": 0,
+              "id": "$G",
+              "memory": 64,
+              "name": "$G",
+              "reserved_memory": 18446744073709551615,
+              "reserved_storage": 18446744073709551615,
+              "storage": 0,
+              "stream_detail": [
+                {
+                  "cluster": {
+                    "leader": "jsz-redelivery-diff"
+                  },
+                  "config": {
+                    "allow_direct": false,
+                    "allow_msg_ttl": false,
+                    "allow_rollup_hdrs": false,
+                    "compression": "none",
+                    "consumer_limits": {},
+                    "deny_delete": false,
+                    "deny_purge": false,
+                    "discard": "old",
+                    "duplicate_window": 120000000000,
+                    "max_age": 0,
+                    "max_bytes": -1,
+                    "max_consumers": -1,
+                    "max_msg_size": -1,
+                    "max_msgs": -1,
+                    "max_msgs_per_subject": -1,
+                    "metadata": {
+                      "_nats.req.level": "0"
+                    },
+                    "mirror_direct": false,
+                    "name": "ORDERS",
+                    "num_replicas": 1,
+                    "retention": "limits",
+                    "sealed": false,
+                    "storage": "memory",
+                    "subjects": [
+                      "orders.>"
+                    ]
+                  },
+                  "consumer_detail": [
+                    {
+                      "ack_floor": {
+                        "consumer_seq": 3,
+                        "last_active": "<timestamp>",
+                        "stream_seq": 2
+                      },
+                      "config": {
+                        "ack_policy": "explicit",
+                        "ack_wait": 30000000000,
+                        "deliver_policy": "all",
+                        "durable_name": "C1",
+                        "filter_subject": "orders.>",
+                        "max_ack_pending": 1000,
+                        "max_deliver": -1,
+                        "max_waiting": 512,
+                        "metadata": {
+                          "_nats.req.level": "0"
+                        },
+                        "name": "C1",
+                        "num_replicas": 0,
+                        "replay_policy": "instant"
+                      },
+                      "created": "<timestamp>",
+                      "delivered": {
+                        "consumer_seq": 3,
+                        "last_active": "<timestamp>",
+                        "stream_seq": 2
+                      },
+                      "name": "C1",
+                      "num_ack_pending": 0,
+                      "num_pending": 0,
+                      "num_redelivered": 0,
+                      "num_waiting": 0,
+                      "stream_name": "ORDERS",
+                      "ts": "<timestamp>"
+                    }
+                  ],
+                  "created": "<timestamp>",
+                  "name": "ORDERS",
+                  "state": {
+                    "bytes": 64,
+                    "consumer_count": 1,
+                    "first_seq": 1,
+                    "first_ts": "<timestamp>",
+                    "last_seq": 2,
+                    "last_ts": "<timestamp>",
+                    "messages": 2,
+                    "num_subjects": 1
+                  }
+                }
+              ]
+            }
+          ],
+          "accounts": 1,
+          "api": {
+            "errors": 0,
+            "level": 5,
+            "total": 2
+          },
+          "bytes": 64,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "<store_dir>",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 1,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 64,
+          "messages": 2,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 1,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "after-disconnect-consumers",
+      "/jsz?consumers=1",
+      [
+        200,
+        "application/json",
+        {
+          "account_details": [
+            {
+              "accounts": 0,
+              "api": {
+                "errors": 0,
+                "level": 0,
+                "total": 2
+              },
+              "ha_assets": 0,
+              "id": "$G",
+              "memory": 64,
+              "name": "$G",
+              "reserved_memory": 18446744073709551615,
+              "reserved_storage": 18446744073709551615,
+              "storage": 0,
+              "stream_detail": [
+                {
+                  "cluster": {
+                    "leader": "jsz-redelivery-diff"
+                  },
+                  "consumer_detail": [
+                    {
+                      "ack_floor": {
+                        "consumer_seq": 3,
+                        "last_active": "<timestamp>",
+                        "stream_seq": 2
+                      },
+                      "created": "<timestamp>",
+                      "delivered": {
+                        "consumer_seq": 3,
+                        "last_active": "<timestamp>",
+                        "stream_seq": 2
+                      },
+                      "name": "C1",
+                      "num_ack_pending": 0,
+                      "num_pending": 0,
+                      "num_redelivered": 0,
+                      "num_waiting": 0,
+                      "stream_name": "ORDERS",
+                      "ts": "<timestamp>"
+                    }
+                  ],
+                  "created": "<timestamp>",
+                  "name": "ORDERS",
+                  "state": {
+                    "bytes": 64,
+                    "consumer_count": 1,
+                    "first_seq": 1,
+                    "first_ts": "<timestamp>",
+                    "last_seq": 2,
+                    "last_ts": "<timestamp>",
+                    "messages": 2,
+                    "num_subjects": 1
+                  }
+                }
+              ]
+            }
+          ],
+          "accounts": 1,
+          "api": {
+            "errors": 0,
+            "level": 5,
+            "total": 2
+          },
+          "bytes": 64,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "<store_dir>",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 1,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 64,
+          "messages": 2,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 1,
+          "total": 1
+        }
+      ]
+    ]
+  ],
+  "scenarios": [
+    {
+      "candidate_events": 10,
+      "equal": true,
+      "reference_events": 10,
+      "scenario": "S44-monitoring-jsz-consumer-redelivery"
+    }
+  ],
+  "target_nats_server": "v2.15.4"
+}

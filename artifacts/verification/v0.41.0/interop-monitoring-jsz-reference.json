@@ -1,0 +1,159 @@
+{
+  "binary": "/tmp/nats-rs-clean.IqFDqXPu/reference/nats-server-v2.15.4-linux-amd64/nats-server",
+  "passed": true,
+  "summary": {
+    "checks": [
+      {
+        "content_type": "application/json",
+        "event": "default",
+        "path": "/jsz",
+        "status": 200
+      },
+      {
+        "content_type": "application/json",
+        "event": "all-flags",
+        "path": "/jsz?accounts=1&streams=1&consumers=1&direct-consumers=1&config=1&offset=-2&limit=-1&leader-only=0&raft=1&stream-leader-only=1",
+        "status": 200
+      },
+      {
+        "content_type": "application/json",
+        "event": "empty-values",
+        "path": "/jsz?accounts=&streams=&consumers=&direct-consumers=&config=&offset=&limit=&leader-only=&raft=&stream-leader-only=",
+        "status": 200
+      },
+      {
+        "content_type": "application/json",
+        "event": "acc-g",
+        "path": "/jsz?acc=$G",
+        "status": 200
+      },
+      {
+        "content_type": "application/json",
+        "event": "acc-unknown",
+        "path": "/jsz?acc=NOPE",
+        "status": 200
+      },
+      {
+        "content_type": "application/json",
+        "event": "acc-sys",
+        "path": "/jsz?acc=$SYS",
+        "status": 200
+      },
+      {
+        "content_type": "application/json",
+        "event": "leader-false",
+        "path": "/jsz?leader-only=false",
+        "status": 200
+      },
+      {
+        "content_type": "application/json",
+        "event": "bool-truthy-variants",
+        "path": "/jsz?raft=TRUE&stream-leader-only=0&accounts=t&streams=T",
+        "status": 200
+      },
+      {
+        "content_type": "application/json",
+        "event": "offset-and-limit",
+        "path": "/jsz?offset=12&limit=34",
+        "status": 200
+      },
+      {
+        "content_type": "application/json",
+        "event": "config-and-direct",
+        "path": "/jsz?config=true&direct-consumers=1",
+        "status": 200
+      },
+      {
+        "content_type": "text/plain; charset=utf-8",
+        "event": "accounts-maybe",
+        "path": "/jsz?accounts=maybe",
+        "status": 400
+      },
+      {
+        "content_type": "text/plain; charset=utf-8",
+        "event": "streams-maybe",
+        "path": "/jsz?streams=maybe",
+        "status": 400
+      },
+      {
+        "content_type": "text/plain; charset=utf-8",
+        "event": "consumers-maybe",
+        "path": "/jsz?consumers=maybe",
+        "status": 400
+      },
+      {
+        "content_type": "text/plain; charset=utf-8",
+        "event": "direct-consumers-maybe",
+        "path": "/jsz?direct-consumers=maybe",
+        "status": 400
+      },
+      {
+        "content_type": "text/plain; charset=utf-8",
+        "event": "config-maybe",
+        "path": "/jsz?config=maybe",
+        "status": 400
+      },
+      {
+        "content_type": "text/plain; charset=utf-8",
+        "event": "offset-maybe",
+        "path": "/jsz?offset=maybe",
+        "status": 400
+      },
+      {
+        "content_type": "text/plain; charset=utf-8",
+        "event": "limit-maybe",
+        "path": "/jsz?limit=maybe",
+        "status": 400
+      },
+      {
+        "content_type": "text/plain; charset=utf-8",
+        "event": "leader-only-maybe",
+        "path": "/jsz?leader-only=maybe",
+        "status": 400
+      },
+      {
+        "content_type": "text/plain; charset=utf-8",
+        "event": "raft-maybe",
+        "path": "/jsz?raft=maybe",
+        "status": 400
+      },
+      {
+        "content_type": "text/plain; charset=utf-8",
+        "event": "stream-leader-only-maybe",
+        "path": "/jsz?stream-leader-only=maybe",
+        "status": 400
+      },
+      {
+        "content_type": "text/plain; charset=utf-8",
+        "event": "limit-overflow",
+        "path": "/jsz?limit=999999999999999999999999",
+        "status": 400
+      },
+      {
+        "content_type": "text/plain; charset=utf-8",
+        "event": "order-accounts-before-offset",
+        "path": "/jsz?accounts=maybe&offset=maybe",
+        "status": 400
+      },
+      {
+        "content_type": "text/plain; charset=utf-8",
+        "event": "order-raft-before-stream-leader",
+        "path": "/jsz?raft=maybe&stream-leader-only=maybe",
+        "status": 400
+      },
+      {
+        "content_type": "text/plain; charset=utf-8",
+        "event": "leader-only-one",
+        "path": "/jsz?leader-only=1",
+        "status": 400
+      },
+      {
+        "content_type": "text/plain; charset=utf-8",
+        "event": "leader-only-true",
+        "path": "/jsz?leader-only=true",
+        "status": 400
+      }
+    ],
+    "events": 25
+  }
+}

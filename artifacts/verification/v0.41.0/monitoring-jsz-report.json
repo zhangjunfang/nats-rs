@@ -1,0 +1,948 @@
+{
+  "candidate": "/tmp/nats-rs-clean.IqFDqXPu/target/release/nats-rs",
+  "candidate_transcript": [
+    [
+      "default",
+      "/jsz",
+      [
+        200,
+        "application/json",
+        {
+          "accounts": 0,
+          "api": {
+            "errors": 0,
+            "level": 0,
+            "total": 0
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": 0,
+            "max_storage": 0
+          },
+          "consumers": 0,
+          "disabled": true,
+          "ha_assets": 0,
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 0,
+          "total": 0
+        }
+      ]
+    ],
+    [
+      "all-flags",
+      "/jsz?accounts=1&streams=1&consumers=1&direct-consumers=1&config=1&offset=-2&limit=-1&leader-only=0&raft=1&stream-leader-only=1",
+      [
+        200,
+        "application/json",
+        {
+          "accounts": 0,
+          "api": {
+            "errors": 0,
+            "level": 0,
+            "total": 0
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": 0,
+            "max_storage": 0
+          },
+          "consumers": 0,
+          "disabled": true,
+          "ha_assets": 0,
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 0,
+          "total": 0
+        }
+      ]
+    ],
+    [
+      "empty-values",
+      "/jsz?accounts=&streams=&consumers=&direct-consumers=&config=&offset=&limit=&leader-only=&raft=&stream-leader-only=",
+      [
+        200,
+        "application/json",
+        {
+          "accounts": 0,
+          "api": {
+            "errors": 0,
+            "level": 0,
+            "total": 0
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": 0,
+            "max_storage": 0
+          },
+          "consumers": 0,
+          "disabled": true,
+          "ha_assets": 0,
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 0,
+          "total": 0
+        }
+      ]
+    ],
+    [
+      "acc-g",
+      "/jsz?acc=$G",
+      [
+        200,
+        "application/json",
+        {
+          "accounts": 0,
+          "api": {
+            "errors": 0,
+            "level": 0,
+            "total": 0
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": 0,
+            "max_storage": 0
+          },
+          "consumers": 0,
+          "disabled": true,
+          "ha_assets": 0,
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 0,
+          "total": 0
+        }
+      ]
+    ],
+    [
+      "acc-unknown",
+      "/jsz?acc=NOPE",
+      [
+        200,
+        "application/json",
+        {
+          "accounts": 0,
+          "api": {
+            "errors": 0,
+            "level": 0,
+            "total": 0
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": 0,
+            "max_storage": 0
+          },
+          "consumers": 0,
+          "disabled": true,
+          "ha_assets": 0,
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 0,
+          "total": 0
+        }
+      ]
+    ],
+    [
+      "acc-sys",
+      "/jsz?acc=$SYS",
+      [
+        200,
+        "application/json",
+        {
+          "accounts": 0,
+          "api": {
+            "errors": 0,
+            "level": 0,
+            "total": 0
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": 0,
+            "max_storage": 0
+          },
+          "consumers": 0,
+          "disabled": true,
+          "ha_assets": 0,
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 0,
+          "total": 0
+        }
+      ]
+    ],
+    [
+      "leader-false",
+      "/jsz?leader-only=false",
+      [
+        200,
+        "application/json",
+        {
+          "accounts": 0,
+          "api": {
+            "errors": 0,
+            "level": 0,
+            "total": 0
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": 0,
+            "max_storage": 0
+          },
+          "consumers": 0,
+          "disabled": true,
+          "ha_assets": 0,
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 0,
+          "total": 0
+        }
+      ]
+    ],
+    [
+      "bool-truthy-variants",
+      "/jsz?raft=TRUE&stream-leader-only=0&accounts=t&streams=T",
+      [
+        200,
+        "application/json",
+        {
+          "accounts": 0,
+          "api": {
+            "errors": 0,
+            "level": 0,
+            "total": 0
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": 0,
+            "max_storage": 0
+          },
+          "consumers": 0,
+          "disabled": true,
+          "ha_assets": 0,
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 0,
+          "total": 0
+        }
+      ]
+    ],
+    [
+      "offset-and-limit",
+      "/jsz?offset=12&limit=34",
+      [
+        200,
+        "application/json",
+        {
+          "accounts": 0,
+          "api": {
+            "errors": 0,
+            "level": 0,
+            "total": 0
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": 0,
+            "max_storage": 0
+          },
+          "consumers": 0,
+          "disabled": true,
+          "ha_assets": 0,
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 0,
+          "total": 0
+        }
+      ]
+    ],
+    [
+      "config-and-direct",
+      "/jsz?config=true&direct-consumers=1",
+      [
+        200,
+        "application/json",
+        {
+          "accounts": 0,
+          "api": {
+            "errors": 0,
+            "level": 0,
+            "total": 0
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": 0,
+            "max_storage": 0
+          },
+          "consumers": 0,
+          "disabled": true,
+          "ha_assets": 0,
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 0,
+          "total": 0
+        }
+      ]
+    ],
+    [
+      "accounts-maybe",
+      "/jsz?accounts=maybe",
+      [
+        400,
+        "text/plain; charset=utf-8",
+        "Error decoding boolean for 'accounts': strconv.ParseBool: parsing \"maybe\": invalid syntax"
+      ]
+    ],
+    [
+      "streams-maybe",
+      "/jsz?streams=maybe",
+      [
+        400,
+        "text/plain; charset=utf-8",
+        "Error decoding boolean for 'streams': strconv.ParseBool: parsing \"maybe\": invalid syntax"
+      ]
+    ],
+    [
+      "consumers-maybe",
+      "/jsz?consumers=maybe",
+      [
+        400,
+        "text/plain; charset=utf-8",
+        "Error decoding boolean for 'consumers': strconv.ParseBool: parsing \"maybe\": invalid syntax"
+      ]
+    ],
+    [
+      "direct-consumers-maybe",
+      "/jsz?direct-consumers=maybe",
+      [
+        400,
+        "text/plain; charset=utf-8",
+        "Error decoding boolean for 'direct-consumers': strconv.ParseBool: parsing \"maybe\": invalid syntax"
+      ]
+    ],
+    [
+      "config-maybe",
+      "/jsz?config=maybe",
+      [
+        400,
+        "text/plain; charset=utf-8",
+        "Error decoding boolean for 'config': strconv.ParseBool: parsing \"maybe\": invalid syntax"
+      ]
+    ],
+    [
+      "offset-maybe",
+      "/jsz?offset=maybe",
+      [
+        400,
+        "text/plain; charset=utf-8",
+        "Error decoding int for 'offset': strconv.Atoi: parsing \"maybe\": invalid syntax"
+      ]
+    ],
+    [
+      "limit-maybe",
+      "/jsz?limit=maybe",
+      [
+        400,
+        "text/plain; charset=utf-8",
+        "Error decoding int for 'limit': strconv.Atoi: parsing \"maybe\": invalid syntax"
+      ]
+    ],
+    [
+      "leader-only-maybe",
+      "/jsz?leader-only=maybe",
+      [
+        400,
+        "text/plain; charset=utf-8",
+        "Error decoding boolean for 'leader-only': strconv.ParseBool: parsing \"maybe\": invalid syntax"
+      ]
+    ],
+    [
+      "raft-maybe",
+      "/jsz?raft=maybe",
+      [
+        400,
+        "text/plain; charset=utf-8",
+        "Error decoding boolean for 'raft': strconv.ParseBool: parsing \"maybe\": invalid syntax"
+      ]
+    ],
+    [
+      "stream-leader-only-maybe",
+      "/jsz?stream-leader-only=maybe",
+      [
+        400,
+        "text/plain; charset=utf-8",
+        "Error decoding boolean for 'stream-leader-only': strconv.ParseBool: parsing \"maybe\": invalid syntax"
+      ]
+    ],
+    [
+      "limit-overflow",
+      "/jsz?limit=999999999999999999999999",
+      [
+        400,
+        "text/plain; charset=utf-8",
+        "Error decoding int for 'limit': strconv.Atoi: parsing \"999999999999999999999999\": value out of range"
+      ]
+    ],
+    [
+      "order-accounts-before-offset",
+      "/jsz?accounts=maybe&offset=maybe",
+      [
+        400,
+        "text/plain; charset=utf-8",
+        "Error decoding boolean for 'accounts': strconv.ParseBool: parsing \"maybe\": invalid syntax"
+      ]
+    ],
+    [
+      "order-raft-before-stream-leader",
+      "/jsz?raft=maybe&stream-leader-only=maybe",
+      [
+        400,
+        "text/plain; charset=utf-8",
+        "Error decoding boolean for 'raft': strconv.ParseBool: parsing \"maybe\": invalid syntax"
+      ]
+    ],
+    [
+      "leader-only-one",
+      "/jsz?leader-only=1",
+      [
+        400,
+        "text/plain; charset=utf-8",
+        "filtered response: not leader"
+      ]
+    ],
+    [
+      "leader-only-true",
+      "/jsz?leader-only=true",
+      [
+        400,
+        "text/plain; charset=utf-8",
+        "filtered response: not leader"
+      ]
+    ]
+  ],
+  "passed": true,
+  "reference": "/tmp/nats-rs-clean.IqFDqXPu/reference/nats-server-v2.15.4-linux-amd64/nats-server",
+  "reference_transcript": [
+    [
+      "default",
+      "/jsz",
+      [
+        200,
+        "application/json",
+        {
+          "accounts": 0,
+          "api": {
+            "errors": 0,
+            "level": 0,
+            "total": 0
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": 0,
+            "max_storage": 0
+          },
+          "consumers": 0,
+          "disabled": true,
+          "ha_assets": 0,
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 0,
+          "total": 0
+        }
+      ]
+    ],
+    [
+      "all-flags",
+      "/jsz?accounts=1&streams=1&consumers=1&direct-consumers=1&config=1&offset=-2&limit=-1&leader-only=0&raft=1&stream-leader-only=1",
+      [
+        200,
+        "application/json",
+        {
+          "accounts": 0,
+          "api": {
+            "errors": 0,
+            "level": 0,
+            "total": 0
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": 0,
+            "max_storage": 0
+          },
+          "consumers": 0,
+          "disabled": true,
+          "ha_assets": 0,
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 0,
+          "total": 0
+        }
+      ]
+    ],
+    [
+      "empty-values",
+      "/jsz?accounts=&streams=&consumers=&direct-consumers=&config=&offset=&limit=&leader-only=&raft=&stream-leader-only=",
+      [
+        200,
+        "application/json",
+        {
+          "accounts": 0,
+          "api": {
+            "errors": 0,
+            "level": 0,
+            "total": 0
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": 0,
+            "max_storage": 0
+          },
+          "consumers": 0,
+          "disabled": true,
+          "ha_assets": 0,
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 0,
+          "total": 0
+        }
+      ]
+    ],
+    [
+      "acc-g",
+      "/jsz?acc=$G",
+      [
+        200,
+        "application/json",
+        {
+          "accounts": 0,
+          "api": {
+            "errors": 0,
+            "level": 0,
+            "total": 0
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": 0,
+            "max_storage": 0
+          },
+          "consumers": 0,
+          "disabled": true,
+          "ha_assets": 0,
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 0,
+          "total": 0
+        }
+      ]
+    ],
+    [
+      "acc-unknown",
+      "/jsz?acc=NOPE",
+      [
+        200,
+        "application/json",
+        {
+          "accounts": 0,
+          "api": {
+            "errors": 0,
+            "level": 0,
+            "total": 0
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": 0,
+            "max_storage": 0
+          },
+          "consumers": 0,
+          "disabled": true,
+          "ha_assets": 0,
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 0,
+          "total": 0
+        }
+      ]
+    ],
+    [
+      "acc-sys",
+      "/jsz?acc=$SYS",
+      [
+        200,
+        "application/json",
+        {
+          "accounts": 0,
+          "api": {
+            "errors": 0,
+            "level": 0,
+            "total": 0
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": 0,
+            "max_storage": 0
+          },
+          "consumers": 0,
+          "disabled": true,
+          "ha_assets": 0,
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 0,
+          "total": 0
+        }
+      ]
+    ],
+    [
+      "leader-false",
+      "/jsz?leader-only=false",
+      [
+        200,
+        "application/json",
+        {
+          "accounts": 0,
+          "api": {
+            "errors": 0,
+            "level": 0,
+            "total": 0
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": 0,
+            "max_storage": 0
+          },
+          "consumers": 0,
+          "disabled": true,
+          "ha_assets": 0,
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 0,
+          "total": 0
+        }
+      ]
+    ],
+    [
+      "bool-truthy-variants",
+      "/jsz?raft=TRUE&stream-leader-only=0&accounts=t&streams=T",
+      [
+        200,
+        "application/json",
+        {
+          "accounts": 0,
+          "api": {
+            "errors": 0,
+            "level": 0,
+            "total": 0
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": 0,
+            "max_storage": 0
+          },
+          "consumers": 0,
+          "disabled": true,
+          "ha_assets": 0,
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 0,
+          "total": 0
+        }
+      ]
+    ],
+    [
+      "offset-and-limit",
+      "/jsz?offset=12&limit=34",
+      [
+        200,
+        "application/json",
+        {
+          "accounts": 0,
+          "api": {
+            "errors": 0,
+            "level": 0,
+            "total": 0
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": 0,
+            "max_storage": 0
+          },
+          "consumers": 0,
+          "disabled": true,
+          "ha_assets": 0,
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 0,
+          "total": 0
+        }
+      ]
+    ],
+    [
+      "config-and-direct",
+      "/jsz?config=true&direct-consumers=1",
+      [
+        200,
+        "application/json",
+        {
+          "accounts": 0,
+          "api": {
+            "errors": 0,
+            "level": 0,
+            "total": 0
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": 0,
+            "max_storage": 0
+          },
+          "consumers": 0,
+          "disabled": true,
+          "ha_assets": 0,
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 0,
+          "total": 0
+        }
+      ]
+    ],
+    [
+      "accounts-maybe",
+      "/jsz?accounts=maybe",
+      [
+        400,
+        "text/plain; charset=utf-8",
+        "Error decoding boolean for 'accounts': strconv.ParseBool: parsing \"maybe\": invalid syntax"
+      ]
+    ],
+    [
+      "streams-maybe",
+      "/jsz?streams=maybe",
+      [
+        400,
+        "text/plain; charset=utf-8",
+        "Error decoding boolean for 'streams': strconv.ParseBool: parsing \"maybe\": invalid syntax"
+      ]
+    ],
+    [
+      "consumers-maybe",
+      "/jsz?consumers=maybe",
+      [
+        400,
+        "text/plain; charset=utf-8",
+        "Error decoding boolean for 'consumers': strconv.ParseBool: parsing \"maybe\": invalid syntax"
+      ]
+    ],
+    [
+      "direct-consumers-maybe",
+      "/jsz?direct-consumers=maybe",
+      [
+        400,
+        "text/plain; charset=utf-8",
+        "Error decoding boolean for 'direct-consumers': strconv.ParseBool: parsing \"maybe\": invalid syntax"
+      ]
+    ],
+    [
+      "config-maybe",
+      "/jsz?config=maybe",
+      [
+        400,
+        "text/plain; charset=utf-8",
+        "Error decoding boolean for 'config': strconv.ParseBool: parsing \"maybe\": invalid syntax"
+      ]
+    ],
+    [
+      "offset-maybe",
+      "/jsz?offset=maybe",
+      [
+        400,
+        "text/plain; charset=utf-8",
+        "Error decoding int for 'offset': strconv.Atoi: parsing \"maybe\": invalid syntax"
+      ]
+    ],
+    [
+      "limit-maybe",
+      "/jsz?limit=maybe",
+      [
+        400,
+        "text/plain; charset=utf-8",
+        "Error decoding int for 'limit': strconv.Atoi: parsing \"maybe\": invalid syntax"
+      ]
+    ],
+    [
+      "leader-only-maybe",
+      "/jsz?leader-only=maybe",
+      [
+        400,
+        "text/plain; charset=utf-8",
+        "Error decoding boolean for 'leader-only': strconv.ParseBool: parsing \"maybe\": invalid syntax"
+      ]
+    ],
+    [
+      "raft-maybe",
+      "/jsz?raft=maybe",
+      [
+        400,
+        "text/plain; charset=utf-8",
+        "Error decoding boolean for 'raft': strconv.ParseBool: parsing \"maybe\": invalid syntax"
+      ]
+    ],
+    [
+      "stream-leader-only-maybe",
+      "/jsz?stream-leader-only=maybe",
+      [
+        400,
+        "text/plain; charset=utf-8",
+        "Error decoding boolean for 'stream-leader-only': strconv.ParseBool: parsing \"maybe\": invalid syntax"
+      ]
+    ],
+    [
+      "limit-overflow",
+      "/jsz?limit=999999999999999999999999",
+      [
+        400,
+        "text/plain; charset=utf-8",
+        "Error decoding int for 'limit': strconv.Atoi: parsing \"999999999999999999999999\": value out of range"
+      ]
+    ],
+    [
+      "order-accounts-before-offset",
+      "/jsz?accounts=maybe&offset=maybe",
+      [
+        400,
+        "text/plain; charset=utf-8",
+        "Error decoding boolean for 'accounts': strconv.ParseBool: parsing \"maybe\": invalid syntax"
+      ]
+    ],
+    [
+      "order-raft-before-stream-leader",
+      "/jsz?raft=maybe&stream-leader-only=maybe",
+      [
+        400,
+        "text/plain; charset=utf-8",
+        "Error decoding boolean for 'raft': strconv.ParseBool: parsing \"maybe\": invalid syntax"
+      ]
+    ],
+    [
+      "leader-only-one",
+      "/jsz?leader-only=1",
+      [
+        400,
+        "text/plain; charset=utf-8",
+        "filtered response: not leader"
+      ]
+    ],
+    [
+      "leader-only-true",
+      "/jsz?leader-only=true",
+      [
+        400,
+        "text/plain; charset=utf-8",
+        "filtered response: not leader"
+      ]
+    ]
+  ],
+  "scenarios": [
+    {
+      "candidate_events": 25,
+      "equal": true,
+      "reference_events": 25,
+      "scenario": "S38-monitoring-jsz-disabled"
+    }
+  ],
+  "target_nats_server": "v2.15.4"
+}
