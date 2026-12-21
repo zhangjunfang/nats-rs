@@ -1,0 +1,3 @@
+[PASS] S32-monitoring-accountz: 3 normalized events
+report: /mnt/f/DSH-code/nats-rs/artifacts/verification/v0.31.0/monitoring-accountz-report.json
+accountz monitoring differential result: PASS

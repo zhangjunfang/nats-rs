@@ -1,0 +1,35 @@
+{
+  "binary": "/tmp/nats-rs-clean.p9tKrCjI/target/release/nats-rs",
+  "passed": true,
+  "summary": {
+    "allow_direct_false_no_responders": true,
+    "direct_last_by_subject": {
+      "data": "three",
+      "seq": 3,
+      "subject": "orders.a"
+    },
+    "direct_next_by_subject": {
+      "data": "two",
+      "seq": 2,
+      "subject": "orders.b"
+    },
+    "direct_seq_1": {
+      "data": "one",
+      "headers": [
+        "Nats-Stream",
+        "Nats-Subject",
+        "Nats-Sequence",
+        "Nats-Time-Stamp"
+      ],
+      "seq": 1,
+      "subject": "orders.a"
+    },
+    "direct_seq_2": {
+      "data": "two",
+      "seq": 2,
+      "subject": "orders.b"
+    },
+    "missing_seq_9_not_found": true,
+    "nats_py_version": "2.17.0"
+  }
+}
