@@ -283,6 +283,12 @@ struct State {
     /// Whether any `$JS.API.*` request reached the in-memory JetStream
     /// handler. `/jsz` S39 only aligns the pristine account before API use.
     js_api_activity: bool,
+    /// Successful/error JSON `$JS.API.*` responses accounted like upstream
+    /// `jsAccount.apiTotal/apiErrors`. `exact=false` after a DIRECT.GET path
+    /// whose header-only internal reply is not part of this counter subset.
+    js_api_total: u64,
+    js_api_errors: u64,
+    js_api_metrics_exact: bool,
 }
 
 impl State {
@@ -294,6 +300,7 @@ impl State {
         // implementation, but upstream counts them on the account sublist
         // (count/inserts/genid = seed with an empty front cache).
         state.sublist.seed_virtual_subscriptions(g_sublist_seed);
+        state.js_api_metrics_exact = true;
         state
     }
 }
@@ -1834,6 +1841,25 @@ fn js_state(stream: &JsStream) -> Value {
         state["num_deleted"] = serde_json::json!(num_deleted);
     }
     state
+}
+
+/// `JSz`'s `optCfg` stream_detail reports the desired config: server-generated
+/// `_nats.level` and `_nats.ver` metadata is stripped, while the stored
+/// `_nats.req.level` and any user metadata remain. The create/info API response
+/// itself keeps the full config with all three generated metadata fields.
+fn jsz_target_stream_config(config: &Value) -> Value {
+    let mut projected = config.clone();
+    if let Some(object) = projected.as_object_mut() {
+        if let Some(metadata) = object.get("metadata").and_then(Value::as_object) {
+            let filtered: serde_json::Map<String, Value> = metadata
+                .iter()
+                .filter(|(key, _)| !key.starts_with("_nats.") || key.as_str() == "_nats.req.level")
+                .map(|(key, value)| (key.clone(), value.clone()))
+                .collect();
+            object.insert("metadata".to_owned(), Value::Object(filtered));
+        }
+    }
+    projected
 }
 
 fn js_parse_create(name: &str, payload: &[u8]) -> Result<(Value, Vec<String>), Vec<u8>> {
@@ -3406,7 +3432,19 @@ fn publish_client_message(
     }
     if shared.config.jetstream && subject.starts_with("$JS.API.") {
         if let Some(reply) = reply.filter(|value| !value.is_empty()) {
-            if let Some(response) = handle_js_api(shared, state, subject, payload, Some(reply)) {
+            let response = handle_js_api(shared, state, subject, payload, Some(reply));
+            state.js_api_total = state.js_api_total.saturating_add(1);
+            if response.is_none() {
+                state.js_api_metrics_exact = false;
+            }
+            if let Some(response) = response {
+                if serde_json::from_slice::<Value>(&response)
+                    .ok()
+                    .and_then(|value| value.get("error").cloned())
+                    .is_some()
+                {
+                    state.js_api_errors = state.js_api_errors.saturating_add(1);
+                }
                 state.publish_internal(reply, None, &response);
             }
         }
@@ -4593,11 +4631,11 @@ fn jsz_json(
     let mut streams_option = decode_query_bool(query, "streams").map_err(bad_request)?;
     let consumers_option = decode_query_bool(query, "consumers").map_err(bad_request)?;
     let _direct_consumers = decode_query_bool(query, "direct-consumers").map_err(bad_request)?;
-    let _config_option = decode_query_bool(query, "config").map_err(bad_request)?;
+    let config_option = decode_query_bool(query, "config").map_err(bad_request)?;
     let offset = decode_query_i64(query, "offset").map_err(bad_request)?;
     let limit = decode_query_i64(query, "limit").map_err(bad_request)?;
     let leader_only = decode_query_bool(query, "leader-only").map_err(bad_request)?;
-    let _raft_groups = decode_query_bool(query, "raft").map_err(bad_request)?;
+    let raft_groups = decode_query_bool(query, "raft").map_err(bad_request)?;
     let _stream_leader_only =
         decode_query_bool(query, "stream-leader-only").map_err(bad_request)?;
     if !shared.config.jetstream {
@@ -4624,22 +4662,85 @@ fn jsz_json(
         }));
     }
 
-    // S39 aligns only a pristine single-node in-memory JetStream account:
-    // no stream survives and no $JS.API.* call has ever been handled, so the
-    // upstream usage/API/stream totals are all zero. Store_dir is required so
-    // the environment-dependent config.store_dir can be projected exactly;
-    // max_memory/max_storage remain environment-dependent and are normalized
-    // by comparison harnesses.
-    let pristine = {
-        let state = lock_state(&shared.state);
-        state.js_streams.is_empty() && !state.js_api_activity
-    };
-    if !pristine {
-        return Err((
+    // S39 covered the pristine account. S42 adds the top-level dynamic
+    // JetStreamStats, API counters, account usage and optional stream_detail
+    // summaries for the in-memory single-node subset. Consumer detail is still
+    // unsupported; DIRECT.GET's header-only replies are outside the counters.
+    let unsupported_dynamic = || {
+        (
             501,
             "jetstream /jsz with streams or API activity is not supported".to_owned(),
-        ));
-    }
+        )
+    };
+    let (
+        _pristine,
+        api_total,
+        api_errors,
+        stream_count,
+        consumer_count,
+        message_count,
+        total_bytes,
+        stream_details,
+    ) = {
+        let state = lock_state(&shared.state);
+        let pristine = state.js_streams.is_empty() && !state.js_api_activity;
+        let has_consumers = state
+            .js_streams
+            .values()
+            .any(|stream| !stream.consumers.is_empty());
+        if !pristine && (!state.js_api_metrics_exact || (consumers_option && has_consumers)) {
+            return Err(unsupported_dynamic());
+        }
+        let api_total = state.js_api_total;
+        let api_errors = state.js_api_errors;
+        let stream_count = state.js_streams.len();
+        let consumer_count: usize = state
+            .js_streams
+            .values()
+            .map(|stream| stream.consumers.len())
+            .sum();
+        let message_count: usize = state
+            .js_streams
+            .values()
+            .map(|stream| stream.messages.len())
+            .sum();
+        let total_bytes: u64 = state
+            .js_streams
+            .values()
+            .flat_map(|stream| stream.messages.values())
+            .map(|message| {
+                js_record_size(&message.subject, message.headers.as_deref(), &message.data)
+            })
+            .sum();
+        let mut stream_details = Vec::new();
+        if streams_option && !pristine {
+            let mut names: Vec<&String> = state.js_streams.keys().collect();
+            names.sort();
+            for name in names {
+                let stream = &state.js_streams[name];
+                let mut item = serde_json::json!({
+                    "name": name,
+                    "created": stream.created,
+                    "state": js_state(stream),
+                    "cluster": {"leader": shared.server_name},
+                });
+                if config_option {
+                    item["config"] = jsz_target_stream_config(&stream.config);
+                }
+                stream_details.push(item);
+            }
+        }
+        (
+            pristine,
+            api_total,
+            api_errors,
+            stream_count,
+            consumer_count,
+            message_count,
+            total_bytes,
+            stream_details,
+        )
+    };
     let Some(store_dir) = shared.config.store_dir.as_ref() else {
         return Err((
             501,
@@ -4673,13 +4774,13 @@ fn jsz_json(
     let mut output = serde_json::json!({
         "server_id": shared.server_id,
         "now": format_rfc3339(SystemTime::now()),
-        "memory": 0,
+        "memory": total_bytes,
         "storage": 0,
         "reserved_memory": 0,
         "reserved_storage": 0,
         "accounts": 1,
         "ha_assets": 0,
-        "api": {"total": 0, "errors": 0, "level": 5},
+        "api": {"total": api_total, "errors": api_errors, "level": 5},
         "config": {
             "max_memory": 0,
             "max_storage": 0,
@@ -4688,24 +4789,34 @@ fn jsz_json(
             "sync_interval": 120_000_000_000u64,
         },
         "limits": {"default_max_consumers": 1000},
-        "streams": 0,
-        "consumers": 0,
-        "messages": 0,
-        "bytes": 0,
+        "streams": stream_count,
+        "consumers": consumer_count,
+        "messages": message_count,
+        "bytes": total_bytes,
         "total": 1,
     });
+    if raft_groups && stream_count > 0 {
+        output["streams_leader"] = Value::from(stream_count);
+    }
+    if raft_groups && consumer_count > 0 {
+        output["consumers_leader"] = Value::from(consumer_count);
+    }
     if include_accounts {
-        output["account_details"] = serde_json::json!([{
+        let mut detail = serde_json::json!({
             "name": "$G",
             "id": "$G",
-            "memory": 0,
+            "memory": total_bytes,
             "storage": 0,
             "reserved_memory": u64::MAX,
             "reserved_storage": u64::MAX,
             "accounts": 0,
             "ha_assets": 0,
-            "api": {"total": 0, "errors": 0, "level": 0},
-        }]);
+            "api": {"total": api_total, "errors": api_errors, "level": 0},
+        });
+        if !stream_details.is_empty() {
+            detail["stream_detail"] = Value::Array(stream_details);
+        }
+        output["account_details"] = serde_json::Value::Array(vec![detail]);
     }
     Ok(output)
 }

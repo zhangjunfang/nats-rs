@@ -1,10 +1,10 @@
 # nats-rs
 
-用 Rust 实现的 NATS 服务器，当前版本 `v0.37.0`，以
+用 Rust 实现的 NATS 服务器，当前版本 `v0.38.0`，以
 [`nats-server v2.15.4`](https://github.com/nats-io/nats-server/releases/tag/v2.15.4)
 （提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）为逐场景行为基线。
 
-> **范围声明**：`v0.37.0` 已实现并差分验证四十一个核心场景：发布订阅与 headers、
+> **范围声明**：`v0.38.0` 已实现并差分验证四十二个核心场景：发布订阅与 headers、
 > 简单及多用户认证、每用户 publish/subscribe allow/deny（含投递期 deny）、
 > 服务端 PING/PONG keepalive、最大连接数与每连接最大订阅数、TLS/mTLS 与 TLS handshake-first、
 > HTTP `/healthz`、`/varz`、`/connz` 运维监控、内存 JetStream Stream API 与发布确认、
@@ -73,6 +73,7 @@
 | S39 | `/jsz` JetStream 开启（显式 `--store_dir`、无 stream、无 `$JS.API.*` 活动）：原始空账户 JSInfo、api.level5、limits/config、Accounts/Streams/Consumers/targeted/offset-limit 下的 account_details 规则；有 stream 或 API 活动后仍 501 | [S39](docs/scenarios/S39-monitoring-jsz-enabled-pristine.md) |
 | S40 | `/accountz` JetStream 开启：`$G` 5 imports（含 `$JS.API.>`）与普通应用主题客户端全链路动态 stats、`jetstream_enabled:true`；JS-on `$SYS` 因参考内部统计异步漂移统一 501（v0.37 修正）；API 活动后 G 501 | [S40](docs/scenarios/S40-monitoring-accountz-jetstream.md) |
 | S41 | `/subsz` JetStream 开启：`$G` 真实 stats 与 `subs=1` 详情（内部5条含 sid5 `$JS.API.>` + 客户端 msgs/qgroup/排序/test/分页）、普通主题全链路；JS-on `$SYS`/聚合/`acc=$SYS` 详情 501；API活动后 G 501 | [S41](docs/scenarios/S41-monitoring-subsz-jetstream.md) |
+| S42 | `/jsz` JetStream 开启动态：内存 stream 的顶层 streams/consumers/messages/bytes/memory、API total/errors、account_details 用量、stream_detail 摘要/state/config target 投影/raft leader 计数；已有 consumer 的 consumer_detail 仍 501 | [S42](docs/scenarios/S42-monitoring-jsz-dynamic.md) |
 
 每个场景文档包含业务流程图、逻辑流程图、数据流程图，以及分别对应 `nats-server` 与
 `nats-rs` 的两张时序图。完整索引、架构和追踪矩阵见 [docs/README.md](docs/README.md)。
@@ -263,11 +264,11 @@ bash scripts/clean-test.sh
 
 最近一次验证的命令、计数、报告路径和覆盖边界见
 [docs/verification.md](docs/verification.md)。证据文件保存在
-`artifacts/verification/v0.37.0/`（v0.1.0 至 v0.36.0 的证据仍保留在各自目录）。
+`artifacts/verification/v0.38.0/`（v0.1.0 至 v0.37.0 的证据仍保留在各自目录）。
 
 ## 版本
 
-- Rust 包/标签：`0.37.0` / `v0.37.0`（[CHANGELOG.md](CHANGELOG.md)）
+- Rust 包/标签：`0.38.0` / `v0.38.0`（[CHANGELOG.md](CHANGELOG.md)）
 - 被追踪的 nats-server：`2.15.4`
 - `INFO.version`：`2.15.4`（客户端协议能力目标）；`nats-rs --version` 报告 Rust 产物版本
 - 上游源码提交与参考二进制 SHA-256 见 [docs/upstream-baseline.md](docs/upstream-baseline.md)
@@ -308,13 +309,14 @@ tests/differential/monitoring_jsz.py    /jsz JetStream disabled 投影与查询�
 tests/differential/monitoring_jsz_enabled.py /jsz JetStream on 原始空账户/选项规则差分
 tests/differential/monitoring_accountz_jetstream.py /accountz JetStream on $G动态/$SYS基线差分
 tests/differential/monitoring_subsz_jetstream.py /subsz JetStream on $G动态与详情差分
+tests/differential/monitoring_jsz_dynamic.py /jsz JetStream on 动态用量/API/stream_detail差分
 tests/differential/          标准库 Python 逐帧差分
 tests/interop/               官方 nats-py 核心与治理互操作测试
 docs/scenarios/              每个场景五张图、源码对应与验证矩阵
 docs/verification.md         干净环境、结果与覆盖边界
 scripts/clean-test.sh        干净环境一键验证
 scripts/check-version.sh     版本/文档同步检查
-artifacts/verification/      各版本实测报告与日志（v0.1.0 至 v0.37.0）
+artifacts/verification/      各版本实测报告与日志（v0.1.0 至 v0.38.0）
 docs/kiri-testing.md         Kiri 容器冒烟说明、7检查、清理与边界
 scripts/kiri-smoke.ps1       Kiri 容器内候选 vs 官方 v2.15.4 的 TCP/HTTP 冒烟
 ```

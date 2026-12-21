@@ -2,6 +2,34 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.38.0] - 2026-12-21
+
+### 新增
+
+- S42 `/jsz` JetStream 开启动态投影（单节点内存 stream 子集）：
+  - `State` 增加 `js_api_total/js_api_errors/js_api_metrics_exact`：带 reply 的 `$JS.API.*` wrapper 每次 total++，JSON error 响应 errors++，`DIRECT.GET.*` 的 header-only 回复标记 exact=false（该状态仍501）；
+  - `/jsz` JS on（显式 `--store_dir`）顶层实时汇总 streams/consumers/messages、`bytes=memory=Σ js_record_size`、storage/reserved0、ha_assets0、accounts/total1、api level5，config max_memory/max_storage保持候选0/参考机器相关归一化；API counters 实测 missing STREAM.INFO 1/1→create2/1→consumer create3/1→STREAM.INFO4/1→CONSUMER.INFO5/1；普通 PUB 不增加API total；
+  - `account_details` 动态：`memory=本账户stream bytes`、storage0、reserved_memory/storage u64MAX、accounts/ha0、api与top同 total/errors level0；默认 `/jsz` 不展开、accounts/streams/consumers/acc派生包含规则沿用S39；
+  - `streams=1` 输出 `stream_detail` 摘要：name/created/cluster{leader}/state（js_state 的 messages/bytes/seq/ts/consumer_count/num_subjects/num_deleted）；`config=1` 输出 target config（剥离 `_nats.level`、`_nats.ver`，保留 `_nats.req.level` 及用户 metadata；create/info response不变）；`raft=1` 顶层 streams_leader/consumers_leader（单节点内存无raft_group/meta_cluster）；
+  - `consumers=1` 仅在无 consumer 时等价 streams（已对齐）；存在 consumer 时仍501 `jetstream /jsz with streams or API activity is not supported`（参考200含consumer_detail，明确未对齐）。
+- 测试/工具链：
+  - 新增 Rust `jsz_dynamic_usage_api_counters_and_stream_details`（monitoring15→16，总Rust98→**99**）；S39测试更新为 missing API 后动态200（top api1/1、account api1/1），consumer_detail501；
+  - 新增 `tests/differential/monitoring_jsz_dynamic.py` **22归一化事件**、`tests/interop/monitoring_jsz_dynamic.py` 参考/候选各**22检查**（全字段断言）；normalize server_id/now/config.max_* /store_dir/RFC3339时间戳/多stream排序；
+  - `scripts/clean-test.sh` 70→**72步**：第71 S42差分/日志101，第72 S42 interop/日志102–103；summary增加 `monitoring_jsz_dynamic_differential`、`..._interop_candidate/reference`、`..._differential_scenarios`；Kiri仍第68步/9检查；
+  - 新增 S42 五图文档；README/docs README/architecture/verification/traceability/upstream-baseline/CHANGELOG同步；版本 **0.38.0**、**42 场景/210 图**。
+
+### 验证结果（v0.38.0 clean run）
+
+- clean-test **72步全通过**，证据 `artifacts/verification/v0.38.0/`；
+- Rust **99通过**（32单元+15 core+8 governance+6 authorization+3 TLS+16 monitoring+19 JetStream）；
+- S42 差分22事件一致；HTTP interop参考/候选各22检查通过；
+- Kiri 9/9 继续通过；S01–S41回归全部通过。
+
+### 明确未实现 / 边界
+
+- 有consumer时的 `consumer_detail`（`/jsz?consumers=1`）未实现501；direct consumers/detail、file/Raft集群、mirror/source、replicas/peers/meta_cluster、stream/consumer删除/更新后的全量详情、stream config热更新、real API counters在DIRECT.GET路径未覆盖；
+- 仅默认`$G`单节点内存stream子集；不声称所有JetStream API状态均与上游counters/usage1:1；其余既有未实现项保持（JS-on `$SYS`、多账户/集群/TLS auth/MQTT/WebSocket/JWT等）。
+
 ## [0.37.0] - 2026-12-21
 
 ### 新增
@@ -1366,3 +1394,4 @@
 [0.35.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.35.0
 [0.36.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.36.0
 [0.37.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.37.0
+[0.38.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.38.0

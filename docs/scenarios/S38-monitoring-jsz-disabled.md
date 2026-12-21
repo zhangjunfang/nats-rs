@@ -26,10 +26,10 @@
 
 ## 验证
 
-- 库单元 32；monitoring **15**（其中 `jsz_disabled_projection_query_validation_and_error_order` 专测 S38：8 合法路径完整对象、15 个 400、请求计数23）；总 Rust **98 通过**；
+- 库单元 32；monitoring **16**（其中 `jsz_disabled_projection_query_validation_and_error_order` 专测 S38：8 合法路径完整对象、15 个 400、请求计数23）；总 Rust **99 通过**；
 - 差分 `tests/differential/monitoring_jsz.py`：**25 个归一化事件一致**（10 合法 disabled 投影 +15 错误：10类 bool/int/overflow、2个顺序、leader-only 1/true、JS off filtered 文案）；
 - HTTP interop `tests/interop/monitoring_jsz.py`：参考/候选各 **25 检查**，完整 disabled JSON 精确比较与400原文；
-- clean-test 当前共 **70 步**（S38 引入时63步；S39 增91–93日志；S40 增94–96日志；v0.36 Kiri容器检查仍第68步/97日志；v0.37增加S41第69/70步/日志98–100并更新Kiri为9检查）；当前证据目录 `artifacts/verification/v0.37.0/`；版本检查 **40 场景/200 图**。
+- clean-test 当前共 **72 步**（S38 引入时63步；S39 增91–93日志；S40 增94–96日志；v0.36 Kiri仍第68步/97日志；v0.37增S41第69/70步/日志98–100并更新Kiri为9检查；v0.38增S42第71/72步/日志101–103）；当前证据目录 `artifacts/verification/v0.38.0/`；版本检查 **42 场景/210 图**。
 
 ## 不包含 / 明确未对齐
 
@@ -147,7 +147,7 @@ sequenceDiagram
 | leader-only JS off | errSkipZreq wrap →400 filtered response: not leader | JS off leader_only check→Err400同文案 | Rust leader-only=1/true；差分/互操作 |
 | config 结构体/omitempty | Config整体非omitempty但零值子字段omitempty；Limits等指针/omitempty省略 | JSON config仅 max_memory/max_storage；无limits/account_details/meta | 完整对象断言 |
 | JetStream on | 见 S39 | `config.jetstream=true` 进入 S39 pristine/store_dir 分支，非原始返回501 | Rust `jsz_enabled_pristine_projection_option_rules_and_unsupported_states`；S39 28事件/28检查 |
-| 回归 | S12/S37/S38/S39/S40 | `/jsz`独立分支；`/subsz`等不变 | Rust98通过；clean-test70步（含Kiri 9检查） |
+| 回归 | S12/S37/S38/S39/S40 | `/jsz`独立分支；`/subsz`等不变 | Rust99通过；clean-test72步（含Kiri 9检查） |
 
 **差分结果**：`monitoring_jsz.py` 25 个归一化事件一致（JS off 10 合法 +15 错误）。
 

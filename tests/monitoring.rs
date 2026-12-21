@@ -1233,9 +1233,9 @@ async fn jsz_enabled_pristine_projection_option_rules_and_unsupported_states() {
         "Error decoding int for 'limit': strconv.Atoi: parsing \"maybe\": invalid syntax"
     );
 
-    // Any $JS.API.* handling ends the pristine baseline. Even an unknown API
-    // call with no surviving stream means upstream API counters/usage can no
-    // longer be represented by the fixed zero projection.
+    // Any $JS.API.* handling ends the pristine baseline. S42 now projects the
+    // dynamic API counters; even an unknown STREAM.INFO has total1/errors1
+    // while all stream usage remains zero.
     let (mut client, _) = Client::connect_and_read_info(server.addr()).await;
     client
         .send_text(
@@ -1244,18 +1244,38 @@ async fn jsz_enabled_pristine_projection_option_rules_and_unsupported_states() {
         )
         .await;
     assert_eq!(client.read_frame().await, Frame::Pong);
-    for path in ["/jsz", "/jsz?accounts=1", "/jsz?leader-only=1"] {
+    let mut after_missing = expected.clone();
+    after_missing["api"] = serde_json::json!({"total": 1, "errors": 1, "level": 5});
+    let mut after_missing_account = account_detail.clone();
+    after_missing_account[0]["api"] = serde_json::json!({"total": 1, "errors": 1, "level": 0});
+    for (path, expect_account_details) in [
+        ("/jsz", false),
+        ("/jsz?accounts=1", true),
+        ("/jsz?acc=$G", true),
+        ("/jsz?leader-only=1", false),
+    ] {
         let (status, headers, body) = http_get(monitor, path).await;
-        assert_eq!(status, 501, "{path}");
-        assert_eq!(
-            headers.get("content-type").map(String::as_str),
-            Some("text/plain; charset=utf-8")
-        );
-        assert_eq!(
-            String::from_utf8(body).unwrap(),
-            "jetstream /jsz with streams or API activity is not supported"
-        );
+        assert_eq!(status, 200, "{path}");
+        let mut value = as_json(status, &headers, &body);
+        value["server_id"] = serde_json::json!("<server_id>");
+        value["now"] = serde_json::json!("<now>");
+        let mut wanted = after_missing.clone();
+        if expect_account_details {
+            wanted["account_details"] = after_missing_account.clone();
+        }
+        assert_eq!(value, wanted, "{path}");
     }
+    // consumers=1 implies streams/accounts. With no stream/consumer present it
+    // is the same empty account projection; consumer_detail only becomes
+    // unsupported once a consumer actually exists.
+    let (status, headers, body) = http_get(monitor, "/jsz?consumers=1").await;
+    assert_eq!(status, 200);
+    let mut value = as_json(status, &headers, &body);
+    value["server_id"] = serde_json::json!("<server_id>");
+    value["now"] = serde_json::json!("<now>");
+    let mut wanted = after_missing.clone();
+    wanted["account_details"] = after_missing_account.clone();
+    assert_eq!(value, wanted);
     // The S40 accountz JS-on dynamic projection is limited to ordinary
     // application subjects before any $JS.API.* handling; API activity can
     // change real internal import/subscription counts not modeled here.
@@ -1832,5 +1852,282 @@ async fn subsz_jetstream_on_g_details_and_sys_aggregate_unsupported() {
             "subsz is not supported in this state"
         );
     }
+    server.shutdown().await;
+}
+
+async fn js_api_json(client: &mut Client, subject: &str, payload: Value, sid: &mut u32) -> Value {
+    let inbox = format!("_INBOX.jsz.dynamic.{}", *sid);
+    let body = payload.to_string();
+    *sid += 1;
+    let request = format!(
+        "SUB {inbox} {}\r\nPUB {subject} {inbox} {}\r\n{}\r\nPING\r\n",
+        *sid,
+        body.len(),
+        body
+    );
+    client.send_text(&request).await;
+    tokio::time::timeout(std::time::Duration::from_secs(3), async {
+        loop {
+            match client.read_frame().await {
+                Frame::Msg {
+                    subject, payload, ..
+                } if subject == inbox => {
+                    return serde_json::from_slice(&payload).unwrap();
+                }
+                Frame::Pong | Frame::Ok => {}
+                other => panic!("unexpected frame while waiting for JS API reply: {other:?}"),
+            }
+        }
+    })
+    .await
+    .expect("JS API reply timeout")
+}
+
+async fn jsz_dynamic(monitor: SocketAddr, path: &str) -> Value {
+    let (status, headers, body) = http_get(monitor, path).await;
+    let mut value = as_json(status, &headers, &body);
+    value["server_id"] = serde_json::json!("<server_id>");
+    value["now"] = serde_json::json!("<now>");
+    value
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn jsz_dynamic_usage_api_counters_and_stream_details() {
+    let mut config = local_config();
+    config.jetstream = true;
+    config.store_dir = Some(std::path::PathBuf::from("/tmp/nats-rs-jsz-dynamic-store"));
+    let server = TestServer::with_config(config).await;
+    let monitor = server.monitor_addr().expect("monitoring listener");
+    let (mut client, _) = Client::connect_and_read_info(server.addr()).await;
+    let mut sid = 0u32;
+
+    let missing = js_api_json(
+        &mut client,
+        "$JS.API.STREAM.INFO.MISSING",
+        serde_json::json!({}),
+        &mut sid,
+    )
+    .await;
+    assert_eq!(missing["error"]["code"], 404);
+    assert_eq!(missing["error"]["err_code"], 10059);
+    assert_eq!(missing["error"]["description"], "stream not found");
+    let value = jsz_dynamic(monitor, "/jsz").await;
+    assert_eq!(
+        value["api"],
+        serde_json::json!({"total":1,"errors":1,"level":5})
+    );
+    assert_eq!(value["streams"], 0);
+    assert_eq!(value["consumers"], 0);
+    assert_eq!(value["messages"], 0);
+    assert_eq!(value["bytes"], 0);
+    assert_eq!(value["memory"], 0);
+    assert_eq!(value["storage"], 0);
+    assert_eq!(value["reserved_memory"], 0);
+    assert_eq!(value["reserved_storage"], 0);
+    assert_eq!(value["accounts"], 1);
+    assert_eq!(value["ha_assets"], 0);
+    assert_eq!(value["total"], 1);
+    assert!(value.get("account_details").is_none());
+    let value = jsz_dynamic(monitor, "/jsz?accounts=1").await;
+    assert_eq!(value["account_details"].as_array().unwrap().len(), 1);
+    assert_eq!(value["account_details"][0]["memory"], 0);
+    assert_eq!(
+        value["account_details"][0]["api"],
+        serde_json::json!({"total":1,"errors":1,"level":0})
+    );
+    assert!(value["account_details"][0].get("stream_detail").is_none());
+
+    let created = js_api_json(
+        &mut client,
+        "$JS.API.STREAM.CREATE.ORDERS",
+        serde_json::json!({"name":"ORDERS","subjects":["orders.>"],"storage":"memory"}),
+        &mut sid,
+    )
+    .await;
+    assert_eq!(created["did_create"], true);
+    assert_eq!(created["config"]["name"], "ORDERS");
+    assert_eq!(created["config"]["storage"], "memory");
+    let value = jsz_dynamic(monitor, "/jsz").await;
+    assert_eq!(
+        value["api"],
+        serde_json::json!({"total":2,"errors":1,"level":5})
+    );
+    assert_eq!(value["streams"], 1);
+    assert_eq!(value["consumers"], 0);
+    assert_eq!(value["messages"], 0);
+    assert_eq!(value["bytes"], 0);
+    assert_eq!(value["memory"], 0);
+    assert_eq!(value["storage"], 0);
+    assert_eq!(value["total"], 1);
+    assert!(value.get("account_details").is_none());
+    let accounts = jsz_dynamic(monitor, "/jsz?accounts=1").await;
+    let detail = &accounts["account_details"][0];
+    assert_eq!(detail["name"], "$G");
+    assert_eq!(detail["id"], "$G");
+    assert_eq!(detail["memory"], 0);
+    assert_eq!(detail["storage"], 0);
+    assert_eq!(detail["reserved_memory"], u64::MAX);
+    assert_eq!(detail["reserved_storage"], u64::MAX);
+    assert_eq!(detail["accounts"], 0);
+    assert_eq!(detail["ha_assets"], 0);
+    assert_eq!(
+        detail["api"],
+        serde_json::json!({"total":2,"errors":1,"level":0})
+    );
+    assert!(detail.get("stream_detail").is_none());
+
+    let streams = jsz_dynamic(monitor, "/jsz?streams=1").await;
+    assert_eq!(
+        streams["api"],
+        serde_json::json!({"total":2,"errors":1,"level":5})
+    );
+    assert_eq!(streams["account_details"].as_array().unwrap().len(), 1);
+    let listed = &streams["account_details"][0]["stream_detail"];
+    assert_eq!(listed.as_array().unwrap().len(), 1);
+    assert_eq!(listed[0]["name"], "ORDERS");
+    assert!(listed[0]["created"].as_str().unwrap().ends_with('Z'));
+    assert_eq!(listed[0]["cluster"]["leader"], "nats-rs-monitor-test");
+    assert_eq!(
+        listed[0]["state"],
+        serde_json::json!({
+            "messages":0,"bytes":0,"first_seq":0,"first_ts":"0001-01-01T00:00:00Z",
+            "last_seq":0,"last_ts":"0001-01-01T00:00:00Z","consumer_count":0,
+        })
+    );
+    assert!(listed[0].get("config").is_none());
+    let with_config = jsz_dynamic(monitor, "/jsz?streams=1&config=1").await;
+    let mut expected_config = created["config"].clone();
+    expected_config["metadata"] = serde_json::json!({"_nats.req.level":"0"});
+    assert_eq!(
+        with_config["account_details"][0]["stream_detail"][0]["config"],
+        expected_config
+    );
+    let raft = jsz_dynamic(monitor, "/jsz?raft=1").await;
+    assert_eq!(raft["streams_leader"], 1);
+    assert!(raft.get("consumers_leader").is_none());
+    assert!(raft.get("account_details").is_none());
+    let streams_raft = jsz_dynamic(monitor, "/jsz?streams=1&raft=1").await;
+    assert_eq!(streams_raft["streams_leader"], 1);
+    assert!(
+        streams_raft["account_details"][0]["stream_detail"][0]
+            .get("raft_group")
+            .is_none()
+    );
+    let just_config = jsz_dynamic(monitor, "/jsz?config=1").await;
+    assert!(just_config.get("account_details").is_none());
+    assert_eq!(just_config["streams"], 1);
+
+    client.send(b"PUB orders.new 5\r\nhello\r\nPING\r\n").await;
+    loop {
+        if matches!(client.read_frame().await, Frame::Pong) {
+            break;
+        }
+    }
+    let value = jsz_dynamic(monitor, "/jsz").await;
+    assert_eq!(
+        value["api"],
+        serde_json::json!({"total":2,"errors":1,"level":5})
+    );
+    assert_eq!(value["streams"], 1);
+    assert_eq!(value["messages"], 1);
+    assert_eq!(value["bytes"], 31);
+    assert_eq!(value["memory"], 31);
+    assert_eq!(value["storage"], 0);
+    let streams = jsz_dynamic(monitor, "/jsz?streams=1").await;
+    let state = &streams["account_details"][0]["stream_detail"][0]["state"];
+    assert_eq!(state["messages"], 1);
+    assert_eq!(state["bytes"], 31);
+    assert_eq!(state["first_seq"], 1);
+    assert_eq!(state["last_seq"], 1);
+    assert_eq!(state["num_subjects"], 1);
+    assert_eq!(state["consumer_count"], 0);
+    assert_ne!(state["first_ts"], "0001-01-01T00:00:00Z");
+    assert_ne!(state["last_ts"], "0001-01-01T00:00:00Z");
+
+    client
+        .send(b"PUB orders.new 7\r\nworld!!\r\nPING\r\n")
+        .await;
+    loop {
+        if matches!(client.read_frame().await, Frame::Pong) {
+            break;
+        }
+    }
+    let value = jsz_dynamic(monitor, "/jsz").await;
+    assert_eq!(value["messages"], 2);
+    assert_eq!(value["bytes"], 64);
+    assert_eq!(value["memory"], 64);
+    assert_eq!(
+        value["api"],
+        serde_json::json!({"total":2,"errors":1,"level":5})
+    );
+
+    let consumer = js_api_json(
+        &mut client,
+        "$JS.API.CONSUMER.CREATE.ORDERS.C1",
+        serde_json::json!({
+            "stream_name":"ORDERS",
+            "config":{"durable_name":"C1","ack_policy":"explicit","filter_subject":"orders.>"}
+        }),
+        &mut sid,
+    )
+    .await;
+    assert_eq!(consumer["name"], "C1");
+    let value = jsz_dynamic(monitor, "/jsz").await;
+    assert_eq!(
+        value["api"],
+        serde_json::json!({"total":3,"errors":1,"level":5})
+    );
+    assert_eq!(value["streams"], 1);
+    assert_eq!(value["consumers"], 1);
+    assert_eq!(value["messages"], 2);
+    assert_eq!(value["bytes"], 64);
+    let streams = jsz_dynamic(monitor, "/jsz?streams=1").await;
+    let state = &streams["account_details"][0]["stream_detail"][0]["state"];
+    assert_eq!(state["consumer_count"], 1);
+    assert_eq!(state["messages"], 2);
+    let raft = jsz_dynamic(monitor, "/jsz?raft=1").await;
+    assert_eq!(raft["consumers_leader"], 1);
+    assert_eq!(raft["streams_leader"], 1);
+    let _info = js_api_json(
+        &mut client,
+        "$JS.API.STREAM.INFO.ORDERS",
+        serde_json::json!({}),
+        &mut sid,
+    )
+    .await;
+    let _cinfo = js_api_json(
+        &mut client,
+        "$JS.API.CONSUMER.INFO.ORDERS.C1",
+        serde_json::json!({}),
+        &mut sid,
+    )
+    .await;
+    let value = jsz_dynamic(monitor, "/jsz").await;
+    assert_eq!(
+        value["api"],
+        serde_json::json!({"total":5,"errors":1,"level":5})
+    );
+    assert_eq!(value["streams"], 1);
+    assert_eq!(value["consumers"], 1);
+    assert_eq!(value["messages"], 2);
+    assert_eq!(value["bytes"], 64);
+    let accounts = jsz_dynamic(monitor, "/jsz?accounts=1").await;
+    assert_eq!(accounts["account_details"][0]["memory"], 64);
+    assert_eq!(
+        accounts["account_details"][0]["api"],
+        serde_json::json!({"total":5,"errors":1,"level":0})
+    );
+
+    // Consumer detail (and any query that requests it) remains unsupported.
+    let (status, headers, body) = http_get(monitor, "/jsz?consumers=1").await;
+    assert_eq!(status, 501);
+    assert_eq!(
+        headers.get("content-type").map(String::as_str),
+        Some("text/plain; charset=utf-8")
+    );
+    assert_eq!(
+        String::from_utf8(body).unwrap(),
+        "jetstream /jsz with streams or API activity is not supported"
+    );
     server.shutdown().await;
 }
