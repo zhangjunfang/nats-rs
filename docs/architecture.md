@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.39.0）
+# 架构与并发模型（v0.40.0）
 
 ## 模块
 
@@ -88,7 +88,7 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.39.0 的事务边界
+## v0.40.0 的事务边界
 
 - **原子快照**：SUB/UNSUB 改 trie 和 SID 索引在同一把锁内完成；发布匹配和选中投递也在同一把锁内完成。
 - **Sublist 统计与缓存（S36）**：`State::new` 为默认 `$G` 预置 4 条虚拟服务导入计数（count/inserts/genid=4，
@@ -148,6 +148,12 @@ Arc<ServerShared>
   `JsConsumer.last_active/ack_last_active:Option<String>` 由pull/push/redeliver交付和 `js_ack` 推进floor时
   记录 `js_now()`，`js_consumer_json` 的 `delivered/ack_floor` 条件输出 `last_active`；API ConsumerInfo
   同样受益。`CONSUMER.MSG.NEXT` 不进入API counters；详细边界见 S43。
+- **`/jsz` NAK重投（S44）**：复用 `JsConsumer.pending.deliveries`/`redeliver_at` 与 `last_active/ack_last_active`；
+  `js_ack` 的 `-NAK`分支保留pending并置redeliver_at=now，不推进floor；下一次pull走`redelivery_messages`：
+  same stream seq，`delivered_consumer_seq++`、`pending.deliveries++`、`last_active=js_now()`；
+  `js_consumer_json` 的 `num_redelivered=Σpending.deliveries>1` 变1；ACK重投remove pending→floor推进、
+  `ack_last_active`、redelivered回0；后续新消息deliveries1/consumer_seq3/stream_seq2、ACK floor3/2；
+  pull/NAK/ACK不计API total/errors。服务端算法无新增分支，本版仅正式测试/差分/interop/文档化该路径；边界见 S44。
 - **Kiri 容器验证（v0.36.0 工具链）**：`scripts/kiri-smoke.ps1` 通过 Kiri 容器运行时启动候选（Debian挂载
   Linux release，`--entrypoint /candidate`）与官方 `nats:2.15.4` 容器，使用 Kiri 发布随机 loopback 端口；
   原始 TCP 客户端验证 CONNECT/SUB/PUB/MSG/PONG，HTTP 客户端验证 JetStream-on `/jsz` 原始空账户、一次

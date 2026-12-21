@@ -57,6 +57,7 @@
 | S41 | `/subsz` JetStream 开启：`$G` stats+`subs=1` 详情（内部5条含sid5 `$JS.API.>` + 客户端 msgs/qgroup/test/排序/分页）普通主题全链路；JS-on `$SYS`/聚合/`$SYS` 详情501；API活动后G501 | [S41](scenarios/S41-monitoring-subsz-jetstream.md) | v0.37.0 新增；JS on G普通主题动态与详情，SYS/aggregate/真实API虚拟import/stream详情等未实现 |
 | S42 | `/jsz` JetStream 开启动态：顶层 stream/consumer/message/bytes/memory 用量、API total/errors、account_details用量、stream_detail摘要/state/config target投影/raft leader计数；已有consumer的consumer_detail仍501 | [S42](scenarios/S42-monitoring-jsz-dynamic.md) | v0.38.0新增；仅单节点内存stream、单账户；consumer_detail、file/Raft集群、真实镜像/来源、DIRECT.GET计数等未实现 |
 | S43 | `/jsz?consumers=1` consumer_detail：delivered/ack_floor含last_active、pending计数、pull/ACK动态、config target投影（metadata仅_nats.req.level）；pull/ACK不计API counters | [S43](scenarios/S43-monitoring-jsz-consumer-detail.md) | v0.39.0新增；单节点内存pull consumer创建/交付/ACK子集；redelivery/push/等待队列/consumer更新删除/cluster等未实现 |
+| S44 | `/jsz?consumers=1` NAK重投：首条delivery→NAK待重投→重投delivered2/1 num_redelivered1→ACK floor2/1 redelivered0→第二条新消息3/2→ACK3/2→断开；last_active/num_ack_pending/num_pending/API counters精确 | [S44](scenarios/S44-monitoring-jsz-consumer-redelivery.md) | v0.40.0新增；仅单节点durable pull consumer C1的立即NAK重投；ack_wait超时/多次NAK/max_deliver/延迟NAK/push/等待队列/cluster等未实现 |
 
 ## 每份场景文档的图
 
@@ -72,9 +73,9 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 
 ## 当前版本
 
-- Rust 包/标签：`v0.39.0`
+- Rust 包/标签：`v0.40.0`
 - 行为目标：`nats-server v2.15.4`
 - 上游提交：`0045630c9d65e23d6173642b071d4c5d78d0de87`
 - INFO 中 `version` 字段：`2.15.4`，表示该协议兼容目标；Rust 产物版本由 `nats-rs --version` 报告。
-- v0.1.0 至 v0.38.0 的场景文档与验证证据仍在仓库历史及各自 `artifacts/verification/` 目录中保留。
+- v0.1.0 至 v0.39.0 的场景文档与验证证据仍在仓库历史及各自 `artifacts/verification/` 目录中保留。
 - 未实现范围与后续轮次计划见[验证与覆盖边界](verification.md#未实现范围)。

@@ -2,6 +2,34 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.40.0] - 2026-12-21
+
+### 新增
+
+- S44 `/jsz?consumers=1` NAK重投动态（正式场景化验证 S43 已加入的 last_active/ack_last_active 与既有 pending.deliveries 重投计数）：
+  - 同一条 durable pull consumer C1：创建后 delivered0/0 ack_floor0/0 num_ack_pending0 num_redelivered0 num_pending2；
+  - pull hello→delivered1/1+last_active、ack_floor0/0无last_active、num_ack_pending1 num_pending1；`PUB $JS.ACK... 4\r\n-NAK\r\n` 后尚未重投时计数不变（pending保留、redelivered0）；
+  - 再次 pull：同 stream seq1 重投，delivered consumer_seq2/stream1+last_active、num_redelivered1、num_ack_pending1、num_pending1；ACK subject deliveries2/stream1/consumer2；config=1 target consumer config metadata仅`_nats.req.level`；
+  - ACK重投：ack_floor consumer2/stream1+ack_floor.last_active、num_ack_pending0、num_redelivered0、num_pending1；
+  - 下一新消息 world!!：delivered consumer3/stream2+last_active、ack_floor2/1+last_active、num_ack_pending1、num_pending0、num_redelivered0；ACK后ack_floor3/2+last_active、num_ack_pending0、num_pending0；streams=1&consumers=1&config=1完整对象；断开保持；
+  - 全序列 top streams1/consumers1/messages2/bytes64/memory64；API counters保持 total2/errors0：pull、`-NAK`、ACK均不计；js_api_metrics_exact保持true。
+- 测试/文档/工具链：
+  - 新增 Rust `jsz_consumer_detail_tracks_nak_redelivery`（monitoring16→17，总Rust99→**100**）；S43既有测试回归；
+  - 新增 `tests/differential/monitoring_jsz_consumer_redelivery.py` **10归一化事件**、`tests/interop/monitoring_jsz_consumer_redelivery.py` 参考/候选各**10检查**（完整top/account/stream/consumer/config/last_active/num_redelivered）；
+  - `scripts/clean-test.sh` 74→**76步**：第75 S44差分/日志107，第76 S44 interop/日志108–109；summary增加 `monitoring_jsz_consumer_redelivery_differential`、`..._interop_candidate/reference`、`..._differential_scenarios`；Kiri仍第68步/9检查；
+  - 新增 S44 五图文档；README/docs README/architecture/verification/traceability/upstream-baseline/CHANGELOG同步；版本**0.40.0**、**44场景/220图**；服务端Rust算法本版未改（验证S43已实现路径）。
+
+### 验证结果（v0.40.0 clean run）
+
+- clean-test **76步全通过**，证据 `artifacts/verification/v0.40.0/`；
+- Rust **100通过**（32单元+15 core+8 governance+6 authorization+3 TLS+17 monitoring+19 JetStream）；
+- S44差分10事件一致；HTTP interop参考/候选各10检查通过；S43/S42回归、Kiri9/9。
+
+### 明确未实现 / 边界
+
+- 仅单节点/单账户/单durable pull consumer C1的立即NAK重投一条pending子集；不覆盖ack_wait超时自动重投时序、多次连续NAK/重投、max_deliver上限、NAK延迟、多条pending聚合num_redelivered差异、push consumer、deliver_subject/flow_control/idle_heartbeat、持续num_waiting、no_wait超时/heartbeat、pause/priority_groups、consumer更新/删除后详情、direct consumers、cluster/file/Raft/mirror/source/DIRECT.GET counters/多账户等；
+- 仅对S44已测10事件与字段声明1:1，不外推全部JetStream。
+
 ## [0.39.0] - 2026-12-21
 
 ### 新增
@@ -1425,3 +1453,4 @@
 [0.37.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.37.0
 [0.38.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.38.0
 [0.39.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.39.0
+[0.40.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.40.0

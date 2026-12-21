@@ -1927,6 +1927,20 @@ async fn js_ack(client: &mut Client, reply: &str) {
     }
 }
 
+async fn js_nak(client: &mut Client, reply: &str) {
+    client
+        .send_text(&format!("PUB {reply} 4\r\n-NAK\r\nPING\r\n"))
+        .await;
+    loop {
+        match client.read_frame().await {
+            Frame::Pong => break,
+            Frame::Ok => {}
+            Frame::Msg { .. } | Frame::Hmsg { .. } => {}
+            other => panic!("unexpected frame while waiting for NAK processing: {other:?}"),
+        }
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn jsz_dynamic_usage_api_counters_and_stream_details() {
     let mut config = local_config();
@@ -2254,5 +2268,190 @@ async fn jsz_dynamic_usage_api_counters_and_stream_details() {
     );
     assert_eq!(consumer_detail["num_ack_pending"], 0);
     assert_eq!(consumer_detail["num_pending"], 0);
+    server.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn jsz_consumer_detail_tracks_nak_redelivery() {
+    let mut config = local_config();
+    config.jetstream = true;
+    config.store_dir = Some(std::path::PathBuf::from(
+        "/tmp/nats-rs-jsz-redelivery-store",
+    ));
+    let server = TestServer::with_config(config).await;
+    let monitor = server.monitor_addr().expect("monitoring listener");
+    let (mut client, _) = Client::connect_and_read_info(server.addr()).await;
+    let mut sid = 0u32;
+    let created = js_api_json(
+        &mut client,
+        "$JS.API.STREAM.CREATE.ORDERS",
+        serde_json::json!({"name":"ORDERS","subjects":["orders.>"],"storage":"memory"}),
+        &mut sid,
+    )
+    .await;
+    assert_eq!(created["did_create"], true);
+    client.send(b"PUB orders.new 5\r\nhello\r\nPING\r\n").await;
+    loop {
+        if matches!(client.read_frame().await, Frame::Pong | Frame::Ok) {
+            break;
+        }
+    }
+    client
+        .send(b"PUB orders.new 7\r\nworld!!\r\nPING\r\n")
+        .await;
+    loop {
+        if matches!(client.read_frame().await, Frame::Pong | Frame::Ok) {
+            break;
+        }
+    }
+    let consumer = js_api_json(
+        &mut client,
+        "$JS.API.CONSUMER.CREATE.ORDERS.C1",
+        serde_json::json!({
+            "stream_name":"ORDERS",
+            "config":{"durable_name":"C1","ack_policy":"explicit","filter_subject":"orders.>"}
+        }),
+        &mut sid,
+    )
+    .await;
+    assert_eq!(consumer["name"], "C1");
+
+    let value = jsz_dynamic(monitor, "/jsz?consumers=1").await;
+    let detail = &value["account_details"][0]["stream_detail"][0]["consumer_detail"][0];
+    assert_eq!(
+        detail["delivered"],
+        serde_json::json!({"consumer_seq":0,"stream_seq":0})
+    );
+    assert_eq!(detail["num_ack_pending"], 0);
+    assert_eq!(detail["num_redelivered"], 0);
+    assert_eq!(detail["num_pending"], 2);
+
+    let (reply, payload) = js_pull_next(&mut client, "200").await;
+    assert_eq!(payload, b"hello");
+    assert!(reply.starts_with("$JS.ACK.ORDERS.C1."));
+    let value = jsz_dynamic(monitor, "/jsz?consumers=1").await;
+    let detail = &value["account_details"][0]["stream_detail"][0]["consumer_detail"][0];
+    assert_eq!(detail["delivered"]["consumer_seq"], 1);
+    assert_eq!(detail["delivered"]["stream_seq"], 1);
+    assert!(
+        detail["delivered"]["last_active"]
+            .as_str()
+            .unwrap()
+            .ends_with('Z')
+    );
+    assert_eq!(
+        detail["ack_floor"],
+        serde_json::json!({"consumer_seq":0,"stream_seq":0})
+    );
+    assert_eq!(detail["num_ack_pending"], 1);
+    assert_eq!(detail["num_redelivered"], 0);
+    assert_eq!(detail["num_pending"], 1);
+
+    js_nak(&mut client, &reply).await;
+    let value = jsz_dynamic(monitor, "/jsz?consumers=1").await;
+    let detail = &value["account_details"][0]["stream_detail"][0]["consumer_detail"][0];
+    assert_eq!(detail["delivered"]["consumer_seq"], 1);
+    assert_eq!(detail["num_ack_pending"], 1);
+    assert_eq!(detail["num_redelivered"], 0);
+    assert_eq!(detail["num_pending"], 1);
+
+    let (redelivery_reply, redelivery_payload) = js_pull_next(&mut client, "201").await;
+    assert_eq!(redelivery_payload, b"hello");
+    assert!(redelivery_reply.starts_with("$JS.ACK.ORDERS.C1.2.1.2."));
+    let value = jsz_dynamic(monitor, "/jsz?consumers=1").await;
+    assert_eq!(
+        value["api"],
+        serde_json::json!({"total":2,"errors":0,"level":5})
+    );
+    let detail = &value["account_details"][0]["stream_detail"][0]["consumer_detail"][0];
+    assert_eq!(detail["delivered"]["consumer_seq"], 2);
+    assert_eq!(detail["delivered"]["stream_seq"], 1);
+    assert!(
+        detail["delivered"]["last_active"]
+            .as_str()
+            .unwrap()
+            .ends_with('Z')
+    );
+    assert_eq!(
+        detail["ack_floor"],
+        serde_json::json!({"consumer_seq":0,"stream_seq":0})
+    );
+    assert_eq!(detail["num_ack_pending"], 1);
+    assert_eq!(detail["num_redelivered"], 1);
+    assert_eq!(detail["num_pending"], 1);
+    let with_config = jsz_dynamic(monitor, "/jsz?consumers=1&config=1").await;
+    let mut expected_consumer_config = consumer["config"].clone();
+    expected_consumer_config["metadata"] = serde_json::json!({"_nats.req.level":"0"});
+    assert_eq!(
+        with_config["account_details"][0]["stream_detail"][0]["consumer_detail"][0]["config"],
+        expected_consumer_config
+    );
+
+    js_ack(&mut client, &redelivery_reply).await;
+    let value = jsz_dynamic(monitor, "/jsz?consumers=1").await;
+    let detail = &value["account_details"][0]["stream_detail"][0]["consumer_detail"][0];
+    assert_eq!(detail["delivered"]["consumer_seq"], 2);
+    assert_eq!(detail["delivered"]["stream_seq"], 1);
+    assert_eq!(detail["ack_floor"]["consumer_seq"], 2);
+    assert_eq!(detail["ack_floor"]["stream_seq"], 1);
+    assert!(
+        detail["ack_floor"]["last_active"]
+            .as_str()
+            .unwrap()
+            .ends_with('Z')
+    );
+    assert_eq!(detail["num_ack_pending"], 0);
+    assert_eq!(detail["num_redelivered"], 0);
+    assert_eq!(detail["num_pending"], 1);
+
+    let (second_reply, second_payload) = js_pull_next(&mut client, "202").await;
+    assert_eq!(second_payload, b"world!!");
+    assert!(second_reply.starts_with("$JS.ACK.ORDERS.C1.1.2.3."));
+    let value = jsz_dynamic(monitor, "/jsz?consumers=1").await;
+    let detail = &value["account_details"][0]["stream_detail"][0]["consumer_detail"][0];
+    assert_eq!(detail["delivered"]["consumer_seq"], 3);
+    assert_eq!(detail["delivered"]["stream_seq"], 2);
+    assert!(
+        detail["delivered"]["last_active"]
+            .as_str()
+            .unwrap()
+            .ends_with('Z')
+    );
+    assert_eq!(detail["ack_floor"]["consumer_seq"], 2);
+    assert_eq!(detail["ack_floor"]["stream_seq"], 1);
+    assert!(
+        detail["ack_floor"]["last_active"]
+            .as_str()
+            .unwrap()
+            .ends_with('Z')
+    );
+    assert_eq!(detail["num_ack_pending"], 1);
+    assert_eq!(detail["num_redelivered"], 0);
+    assert_eq!(detail["num_pending"], 0);
+
+    js_ack(&mut client, &second_reply).await;
+    let value = jsz_dynamic(monitor, "/jsz?streams=1&consumers=1&config=1").await;
+    assert_eq!(
+        value["api"],
+        serde_json::json!({"total":2,"errors":0,"level":5})
+    );
+    let detail = &value["account_details"][0]["stream_detail"][0]["consumer_detail"][0];
+    assert_eq!(detail["delivered"]["consumer_seq"], 3);
+    assert_eq!(detail["delivered"]["stream_seq"], 2);
+    assert_eq!(detail["ack_floor"]["consumer_seq"], 3);
+    assert_eq!(detail["ack_floor"]["stream_seq"], 2);
+    assert!(
+        detail["ack_floor"]["last_active"]
+            .as_str()
+            .unwrap()
+            .ends_with('Z')
+    );
+    assert_eq!(detail["num_ack_pending"], 0);
+    assert_eq!(detail["num_redelivered"], 0);
+    assert_eq!(detail["num_pending"], 0);
+    assert_eq!(
+        detail["config"]["metadata"],
+        serde_json::json!({"_nats.req.level":"0"})
+    );
     server.shutdown().await;
 }
