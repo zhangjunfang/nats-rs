@@ -11,7 +11,7 @@
   - `test` 非空时必须为合法 literal publish subject，否则 400 `invalid test subject, must be valid publish subject: <value>`；合法时按 `subject_matches_filter(literal, subscription.subject)` 过滤详情；`test` 在 `subs=false` 时仅校验不改变统计；
   - `acc` 支持 `$G` 动态统计、`$SYS` 与无 `acc` 的**原始基线**（无客户端发布/订阅前）统计；未匹配任何账户（`acc=BAD` 等）返回 200 全零 `SublistStats`（`total=0`、无 `subscriptions_list`）；`acc=` 解析与 URL 编码值一致；
   - 无 `subs` 时输出 `server_id/now` + 8 个 `SublistStats` 字段 + `total=0` + `offset` + `limit`，不输出 `subscriptions_list`；
-  - `subs=1&acc=$G` 输出内部 4 条 `$SYS` 服务导入订阅（内部 cid4、sid1..4，subject 为参考的本地投递主题）和当前客户端的真实订阅；客户端显示 cid = Rust client_id + 5（参考有 4 个内部客户端先分配 cid）；字段 `account/account_tag/subject/qgroup(仅队列)/sid/msgs/max(仅 max>0)/cid`；按 `(cid, sid 字符串, subject)` 排序；`msgs` 取已投递计数，`max` 取 UNSUB max 设置值；`test` 过滤后计算 `total` 再分页，`offset` 钳制到 `[0,total]`，空页省略 `subscriptions_list`；`subs=true`/`1` 等价；
+  - `subs=1&acc=$G` 输出内部 4 条 `$SYS` 服务导入订阅（内部 cid=4 规范值、sid1..4，subject 为参考的本地投递主题）和当前客户端的真实订阅；**参考内部 client cid 依启动调度不稳定（干净/负载运行实测 3，本机探测 4），差分/互操作只对 `$SYS.REQ.*` 内部详情规范为 4；外部客户端 cid 保持精确**。客户端显示 cid = Rust client_id + 5（参考外部首个客户端 cid=5，之后每次 accept+1）；字段 `account/account_tag/subject/qgroup(仅队列)/sid/msgs/max(仅 max>0)/cid`；按 `(cid, sid 字符串, subject)` 排序；`msgs` 取已投递计数，`max` 取 UNSUB max 设置值；`test` 过滤后计算 `total` 再分页，`offset` 钳制到 `[0,total]`，空页省略 `subscriptions_list`；`subs=true`/`1` 等价；
   - 新增 `tests/differential/monitoring_subsz.py` 与 `tests/interop/monitoring_subsz.py`（HTTP-only），clean-test 增加第 60/61 步（共 **61 步**），日志编号 85–87，报告 `monitoring-subsz-report.json` 与 `interop-monitoring-subsz-*.json`；
   - 新增 S37 五图文档；版本 **0.32.0**，**37 个场景、185 张 Mermaid 图**。
 
@@ -19,7 +19,7 @@
 
 - Rust 总 **94 通过，0 失败**：库单元 32、monitoring **11**（新增 pristine 查询/详情测试与动态订阅/消息/过滤/分页/移除测试）、core15、governance8、authorization6、TLS3、JetStream19；
 - S37 差分 **40 个归一化事件**一致：基线 aggregate/`$G`/`$SYS`、内部详情、查询校验 400、空参数、未知账户零投影、客户端多 SID 列表/排序/`test`/分页、发布 msgs、自动退订、UNSUB max、断开 RemoveBatch 后动态统计与详情；
-- S37 HTTP interop 参考/候选均通过 **40 个断言检查**（同一 40 事件 transcript 逐项断言完整 stats/详情/错误文本）；
+- S37 HTTP interop 参考/候选均通过 **40 个断言检查**（同一 40 事件 transcript 逐项断言完整 stats/详情/错误文本；内部导入 cid 使用规范化值 4，外部 cid 精确保留）；
 - 额外探测确认：队列 `qgroup`、`max` 显示、大小写/编码参数、空/溢出整型错误与 `$SYS` 基线；聚合与 `$SYS` 在任意客户端 PUB/SUB 后会变化，属于未实现动态范围，候选明确 501；
 - clean-test **61 步**，证据输出 `artifacts/verification/v0.32.0/`。
 
@@ -27,7 +27,7 @@
 
 - `/subsz` 仅在 **JetStream 关闭**时支持默认 `$G` 的动态统计与 `subs=1` 详情；JetStream 开启时 `$G` 路径返回 501；
 - `/subsz` 无 `acc` 或 `acc=$SYS` 仅支持**原始基线**（`$G` 尚未有任何客户端 PUB/SUB 活动）；任意客户端 PUB/SUB 后 `$SYS` 的内部 matches/cache 会动态变化，候选返回 501（参考 200 动态值），未对齐；
-- `subs=1` 的 aggregate（无 `acc`）、`acc=$SYS` 或 JS on 详情返回 501（参考含真实 `$SYS`/内部动态 SID/inbox，未实现）；`$G` 的 4 条内部服务导入详情为固定投影（cid4/sid1..4/msgs0），不模拟真实系统服务请求对它们 `msgs` 的影响；
+- `subs=1` 的 aggregate（无 `acc`）、`acc=$SYS` 或 JS on 详情返回 501（参考含真实 `$SYS`/内部动态 SID/inbox，未实现）；`$G` 的 4 条内部服务导入详情为候选固定投影（规范 cid4/sid1..4/msgs0；参考内部 cid 3/4 依启动调度不稳定），不模拟真实系统服务请求对它们 `msgs` 的影响；
 - 客户端显示 cid 偏移 +5 仅适用于当前默认 JS-off 单节点启动；多账户、routes/gateway/leafnode、operator/JWT、file/Raft/集群、真实 `$SYS` 服务、`/jsz`、HTTP auth/HTTPS、MQTT/WebSocket、完整配置/热重载等仍未实现（见验证文档）。
 
 ## [0.31.0] - 2026-12-21

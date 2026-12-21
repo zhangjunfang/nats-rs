@@ -18,14 +18,14 @@
 - 验证：
   - 差分 `monitoring_accountz_detail.py` 总计 **22 个归一化事件**（S34–S36 共用）：S35 负责空闲 `$SYS` 与 `?acc=$SYS&include_unused=true` 两条；
   - HTTP 互操作 `monitoring_accountz_detail.py` 总计 **13 个检查**：S35 负责空闲 `$SYS` 两条；断言 account_name/name_tag `$SYS`、is_system true、subscriptions56、exports 4 条 subject 集合、imports 1 条 share true、完整 sublist_stats；
-  - Rust monitoring **9 个测试**（总 92）：`accountz_idle_default_account_detail_subset` 包含 `$SYS` 固定断言；`accountz_g_detail_tracks_publish_l1_cache_hits_and_removals` 等覆盖 `$G` 动态；差分中 `$SYS` 空闲状态与参考一致。
+  - Rust monitoring **11 个测试**（总 94；含 S37 新增的 2 个 `/subsz` 测试）：`accountz_idle_default_account_detail_subset` 包含 `$SYS` 固定断言；`accountz_g_detail_tracks_publish_l1_cache_hits_and_removals` 等覆盖 `$G` 动态；差分中 `$SYS` 空闲状态与参考一致。
 
 **不包含 / 声明限制**：
 - 仅支持**无客户端连接 + JetStream 关闭**的 `$SYS` 固定投影；有客户端连接或 JS 开启时 `$SYS` 仍返回 501（参考 200 动态详情，未对齐）；
 - `$SYS` 的 subscriptions56/imports/exports/sublist_stats 为固定常量投影，不实现真实系统订阅、`$SYS` 服务、exports/imports 动态、client/leaf 计数动态或 cache/fanout 实际计算；
 - `$G` 的 JS-off 详情（含发布后动态 stats）见 S34/S36；JS 开启时 `$G` 仍 501，未对齐；
 - update_time 动态归一化；imports 与 exports 顺序归一化（参考 Go map 不定）；不比较 pretty 缩进/键顺序或 `httpReqStats`；不覆盖多账户/operator/JWT/未使用账户；
-- 仍缺 `/subsz`、`/jsz`、非空 `/routez` 等监控、HTTP auth/HTTPS、file/Raft/集群、MQTT、WebSocket、nkey/JWT/operator、多账户、完整配置/热重载等。
+- `/subsz` 仅由 S37 对齐 JS-off `$G` 子集与原始基线，活动后 `$SYS`/aggregate 动态、`subs=1&acc=$SYS` 等仍缺；仍缺 `/jsz`、非空 `/routez` 等监控、HTTP auth/HTTPS、file/Raft/集群、MQTT、WebSocket、nkey/JWT/operator、多账户、完整配置/热重载等。
 
 ## 1. 业务流程图
 
@@ -116,7 +116,7 @@ sequenceDiagram
 | imports 1 条 share true 与统计 | USER.$SYS.INFO → USER.INFO share true；sublist_stats 56/4/56/0/5/0.2/1/0.75 | 固定 import 对象与常量 sublist_stats | Rust 断言 to/share/len/统计；差分完整对象；互操作 |
 | 动态字段与顺序归一化 | update_time/now/server_id 动态；imports/exports 顺序 map 不定 | format_rfc3339(now/start_wall)、候选 server_id；比较时归一化/排序 | 差分 normalize；互操作 normalize；Rust 断言 Z 结尾 |
 | 有客户端/JS on 的 `$SYS` 与 JS on 的 `$G` | 200 真实/动态详情 | 候选 501 text | 既有 accountz Rust 测试；本版只对声明子集对齐；其余明确未对齐 |
-| 其它 list/未知 acc/监控端点不回归 | S12/S29/S31–S36 | 既有分支不变 | clean-test 差分与 92 Rust 测试 |
+| 其它 list/未知 acc/监控端点不回归 | S12/S29/S31–S37 | 既有分支不变 | clean-test 差分与 94 Rust 测试 |
 
 **差分结果**：`tests/differential/monitoring_accountz_detail.py` 共 **22 个归一化事件**（S34–S36 共用）；本场景负责空闲 `$SYS` 与 `?acc=$SYS&include_unused=true` 两条；排序 imports/exports 后完整 JSON 一致。
 

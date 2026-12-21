@@ -591,7 +591,8 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - 验证：`tests/monitoring.rs` 11 个测试（新增 `subsz_pristine_aggregates_query_validation_and_g_details`、
   `subsz_g_tracks_live_subscriptions_messages_filters_and_removals`）；库单元 32；总 Rust 94 通过。
   `tests/differential/monitoring_subsz.py` 40 个归一化事件；`tests/interop/monitoring_subsz.py` 参考/候选
-  各 40 个检查通过；clean-test 61 步，日志 85–87。
+  各 40 个检查通过；参考内部 `$SYS.REQ.*` 详情的 cid 依启动调度为 3/4 不稳定，差分/互操作仅对该内部 cid 规范化
+  为 4，外部客户端 cid 仍精确；clean-test 61 步，日志 85–87。
 - 明确差异：仅 JetStream 关闭的默认单账户 `$G` 聚合 stats 与 `subs=1` 详情（含 4 条固定内部导入投影）；
   `acc=$SYS`/无 acc aggregate 仅在 `$G` 原始基线（无任何客户端 PUB/SUB）时给固定值，活动后返回 501；
   `subs=1` 的 `$SYS`/aggregate 与 JS on 的 `$G` 返回 501；未知 `acc` 始终 200 全零。cid +5 仅适用于

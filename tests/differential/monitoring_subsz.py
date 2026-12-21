@@ -40,6 +40,14 @@ def normalize(payload: dict[str, Any]) -> dict[str, Any]:
     normalized = json.loads(json.dumps(payload))
     normalized["server_id"] = "<server_id>"
     normalized["now"] = "<now>"
+    # Upstream assigns the four internal $G service-import subscriptions to
+    # an internal account client whose numeric cid depends on goroutine
+    # startup ordering (observed as 3 in a clean/loaded run and 4 locally),
+    # while the first external client is always 5. Canonicalize only those
+    # internal detail entries; all external client cids remain exact.
+    for item in normalized.get("subscriptions_list", []):
+        if item.get("subject", "").startswith("$SYS.REQ."):
+            item["cid"] = 4
     return normalized
 
 

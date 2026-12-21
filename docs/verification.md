@@ -44,7 +44,7 @@ bash scripts/clean-test.sh
 | accountz detail 与动态 sublist 差分 | S34-S36 **22 个归一化事件一致**：原空闲 `$G/$SYS` 各两路径 4 条 + 已订阅未发布 `$G` 两条 + 发布后 8 个动态状态各两条（16 条） | [82-monitoring-accountz-detail-differential.log](../artifacts/verification/v0.32.0/82-monitoring-accountz-detail-differential.log)、[monitoring-accountz-detail-report.json](../artifacts/verification/v0.32.0/monitoring-accountz-detail-report.json) |
 | nats-py 互操作 | 核心/治理/授权/TLS/JetStream/HTTP-only 各套官方 nats-py 2.17.0 场景在参考与候选均通过 | 各 `interop-*.json` 与 `27-` 至 `81-` 日志 |
 | HTTP accountz detail 与动态 sublist 互操作 | 参考/候选均通过 **13 个检查**（S34–S36） | [interop-monitoring-accountz-detail-candidate.json](../artifacts/verification/v0.32.0/interop-monitoring-accountz-detail-candidate.json)、[interop-monitoring-accountz-detail-reference.json](../artifacts/verification/v0.32.0/interop-monitoring-accountz-detail-reference.json) |
-| `/subsz` 对齐子集差分 | S37 **40 个归一化事件一致**：原始基线 aggregate/`$G`/`$SYS`、4 条内部服务导入详情、查询校验 400 原文（空串/非法/溢出）、未知账户零投影、客户端多 SID/队列/max/msgs 详情、test 过滤、分页、编码参数、发布后统计与详情、自动退订、UNSUB max、断开 RemoveBatch 终态 | [85-monitoring-subsz-differential.log](../artifacts/verification/v0.32.0/85-monitoring-subsz-differential.log)、[monitoring-subsz-report.json](../artifacts/verification/v0.32.0/monitoring-subsz-report.json) |
+| `/subsz` 对齐子集差分 | S37 **40 个归一化事件一致**：原始基线 aggregate/`$G`/`$SYS`、4 条内部服务导入详情、查询校验 400 原文（空串/非法/溢出）、未知账户零投影、客户端多 SID/队列/max/msgs 详情、test 过滤、分页、编码参数、发布后统计与详情、自动退订、UNSUB max、断开 RemoveBatch 终态；参考内部 `$SYS.REQ.*` 详情 cid 依启动调度为 3/4 不稳定，仅该内部 cid 规范为 4，外部客户端 cid 精确比较 | [85-monitoring-subsz-differential.log](../artifacts/verification/v0.32.0/85-monitoring-subsz-differential.log)、[monitoring-subsz-report.json](../artifacts/verification/v0.32.0/monitoring-subsz-report.json) |
 | `/subsz` HTTP interop | 参考/候选分别通过 **40 个断言检查**（同一 40 事件 transcript；完整 8 项 stats、total/offset/limit、完整 subscriptions_list 精确对象与 400 原文） | [interop-monitoring-subsz-candidate.json](../artifacts/verification/v0.32.0/interop-monitoring-subsz-candidate.json)、[interop-monitoring-subsz-reference.json](../artifacts/verification/v0.32.0/interop-monitoring-subsz-reference.json)、`86/87-` 日志 |
 
 本轮干净环境运行的 `clean-environment.txt` 记录实际被验证的 head 和初始工作区状态；证据只对应该 head。
@@ -60,7 +60,7 @@ bash scripts/clean-test.sh
 - S37 已对齐范围：**单节点明文 HTTP、JetStream 关闭、默认单账户** 的 `/subsz`：
   - `subs`/`offset`/`limit` 的 Go `decodeBool`/`decodeInt` 语义（空串=false/0、溢出 `value out of range`、精确 400 文案）；`offset<0→0`、`limit<=0→1024`；`test` 非空必须是合法 literal，否则 400；对详细列表按 `subject_matches_filter` 过滤；
   - `subs=false`：`acc=$G`（JS off）返回真实 `$G` `SublistStats`、`total=0`；未知非空 `acc` 返回全零；`acc=$SYS` 或无 `acc` 仅在 `$G` 尚未发生任何客户端 PUB/SUB 活动（sublist 原始基线 `4/0/4/0/0/0/0/0`）时返回参考基线 `$SYS 56/4/56/0/5/0.2/1/0.75` 或聚合 `60/4/60/0/5/0.2/1/0.75`；
-  - `subs=true/1`：`acc=$G`（JS off）返回实时 stats + 4 条内部服务导入详情（cid4/sid1..4/本地投递 subject/msgs0）+ 客户端真实订阅详情（`account/account_tag/subject/qgroup?/sid/msgs/max?/cid`，cid=原始 id+5）；按 `(cid,sid字符串,subject)` 排序，`test` 后 `total`，`offset` 钳制，`limit` 默认 1024，空页省略 `subscriptions_list`；`msgs=delivered` 随投递/自动退订/RemoveBatch 更新，`max` 仅在>0 输出；未知非空 `acc` 给全零 stats/total0/无列表；
+  - `subs=true/1`：`acc=$G`（JS off）返回实时 stats + 4 条内部服务导入详情（规范化 cid4/sid1..4/本地投递 subject/msgs0；参考内部 cid 实测3或4不稳定，仅内部 `$SYS.REQ.*` 详情规范为4）+ 客户端真实订阅详情（`account/account_tag/subject/qgroup?/sid/msgs/max?/cid`，cid=原始 id+5；外部首个始终5）；按 `(cid,sid字符串,subject)` 排序，`test` 后 `total`，`offset` 钳制，`limit` 默认 1024，空页省略 `subscriptions_list`；`msgs=delivered` 随投递/自动退订/RemoveBatch 更新，`max` 仅在>0 输出；未知非空 `acc` 给全零 stats/total0/无列表；
   - 所有 `/subsz` 请求（含 400）都计入 `varz.http_req_stats["/subsz"]`；响应字段与 Go 的 omitempty/嵌入 stats 形态一致。
 - S37 **明确未对齐（不计为一致）**：
   - 无 `acc` 聚合与 `acc=$SYS` 仅在原始基线对齐；任何客户端 `PUB/SUB` 活动使真实 `$SYS` sublist 的 matches/cache 动态变化后，候选返回 **501** `subsz is not supported in this state`（参考 200 动态值）；
@@ -94,7 +94,7 @@ bash scripts/clean-test.sh
 ## 本版本（v0.32.0）记录
 
 - 实现 S37 `/subsz` 对齐子集：
-  - `src/server.rs`：新增 `/subsz` HTTP 分支、`subsz_json`、`SublistStats→JSON` 共用 helper、`SubszDetail`（serde `qgroup`/omitempty max）、`virtual_g_sub_details`、`g_subsz_details`、`g_sublist_is_pristine`、`idle_sys_sublist_stats`/`idle_aggregate_sublist_stats`；`decode_query_bool` 空串→false、`decode_query_i64` 空串→0/溢出文案/`int` 文案；未知 `acc` 零投影、501 明确未实现状态；
+  - `src/server.rs`：新增 `/subsz` HTTP 分支、`subsz_json`、`SublistStats→JSON` 共用 helper、`SubszDetail`（serde `qgroup`/omitempty max）、`virtual_g_sub_details`（cid4 规范投影；参考内部 cid 3/4 不稳定，测试规范化）、`g_subsz_details`、`g_sublist_is_pristine`、`idle_sys_sublist_stats`/`idle_aggregate_sublist_stats`；`decode_query_bool` 空串→false、`decode_query_i64` 空串→0/溢出文案/`int` 文案；未知 `acc` 零投影、501 明确未实现状态；
   - `tests/monitoring.rs`：新增 `subsz_pristine_aggregates_query_validation_and_g_details` 与 `subsz_g_tracks_live_subscriptions_messages_filters_and_removals`（monitoring 9→11，总 92→94）；
   - `tests/differential/monitoring_subsz.py`：40 个归一化事件一致；`tests/interop/monitoring_subsz.py`：参考/候选各 40 个检查通过；
   - `scripts/clean-test.sh`：59→61 步，新增 60 差异/61 互操作，日志 85–87，summary 增加 `monitoring_subsz_differential`、`monitoring_subsz_interop_candidate/reference`、`monitoring_subsz_differential_scenarios`；

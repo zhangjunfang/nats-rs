@@ -26,7 +26,7 @@
 
 **详情字段**：
 
-- 内部 4 条服务导入详情固定在 `acc=$G` 列表前部（cid=4）：`sid=1 subject=$SYS.REQ.ACCOUNT.PING.CONNZ`、`sid=2 subject=$SYS.REQ.SERVER.PING.CONNZ`、`sid=3 subject=$SYS.REQ.ACCOUNT.PING.STATZ`、`sid=4 subject=$SYS.REQ.USER.INFO`；每条 `account/account_tag="$G"`、`msgs=0`，无 `qgroup`/`max`；
+- 内部 4 条服务导入详情固定在 `acc=$G` 列表前部（规范化 cid=4）：`sid=1 subject=$SYS.REQ.ACCOUNT.PING.CONNZ`、`sid=2 subject=$SYS.REQ.SERVER.PING.CONNZ`、`sid=3 subject=$SYS.REQ.ACCOUNT.PING.STATZ`、`sid=4 subject=$SYS.REQ.USER.INFO`；每条 `account/account_tag="$G"`、`msgs=0`，无 `qgroup`/`max`。**参考不稳定项**：参考这 4 条内部订阅所属的内部 account client cid 取决于启动 goroutine 顺序，实测在干净/负载运行中为 **3**、本机探测为 **4**；外部客户端首个 cid 始终为 5。因此差分/互操作规范化函数只把 subject 以 `$SYS.REQ.` 开头的内部详情 cid 规范为 4，外部客户端 cid 不做归一化；候选固定输出 cid=4；
 - 客户端订阅：`account/account_tag="$G"`、`cid = 原始 Rust ClientShared.id + 5`（参考启动时有 4 个内部客户端先占用 cid，首个外部客户端为 5，之后每次 accept 递增；`State.next_cid` 从 0 递增）、`sid` 为客户端 SID 原文字符串、`subject` 为订阅过滤器原文、`msgs = subscription.delivered`、`max` 仅在 UNSUB 已设置且 `max>0` 时输出、`qgroup` 仅队列订阅输出；字段省略规则分别对应 Go `omitempty`；
 - 排序：`(cid 数值, sid 字符串字典序, subject)`。例如同一客户端的 `sid="1","10","2"` 顺序为 `1,10,2`，不是数值顺序；
 - 分页：先按 `acc` 收集、按 `test` 过滤、排序，`total = len(filtered)`；`minoff = min(max(offset,0), total)`；`maxoff = minoff + min(limit, total-minoff)`；切片为空时省略 `subscriptions_list`，`total` 仍为过滤后总数。`offset=99` 超过 `total` 时返回空页但保留 `offset:99`；`offset<0` 回 0；`limit<=0` 回 1024；
@@ -38,7 +38,7 @@
 - Rust 总 **94 通过，0 失败**（库单元 32 + core15 + governance8 + authorization6 + TLS3 + monitoring **11** + JetStream19）；新增：
   - `subsz_pristine_aggregates_query_validation_and_g_details`：基线 aggregate/`$G`/`$SYS`、4 条内部详情、`test` 未命中空列表、未知账户零投影与 offset/limit、空参数、负数/默认值、6 种 400 文案、`varz.http_req_stats["/subsz"]` 计数（16）；
   - `subsz_g_tracks_live_subscriptions_messages_filters_and_removals`：多 SID/队列/UNSUB max 详情排序、`qgroup`/`max`/`msgs` 字段、`test` 过滤、`subs=true` 与编码值、分页/负值/超出末页、无匹配；首次 PUB 缓存 miss 与 fanout3、第二次同客户端 L1 命中与 sid1 达上限自动退订、通配符 `bar.*` 投递、`UNSUB 10 100` 保留 max100、`RemoveBatch` 后统计/详情终态；并断言不支持状态返回 501 文案与未知账户仍为 200 零投影；
-- 差分 `tests/differential/monitoring_subsz.py`：**40 个归一化事件一致**（仅比较已对齐子集；`server_id/now` 归一化；每次 HTTP 路径/标签、状态码、Content-Type、完整 JSON 或错误原文参与比较）。覆盖基线 3 个投影、内部详情、20 个查询/校验事件、客户端订阅详情（排序、test、分页、encoding）、首次/第二次 PUB、bar.*、UNSUB max100、断开终态；
+- 差分 `tests/differential/monitoring_subsz.py`：**40 个归一化事件一致**（仅比较已对齐子集；`server_id/now` 归一化；参考内部 4 条 `$SYS.REQ.*` 详情的 cid 3/4 不稳定，规范化为 4；外部客户端 cid、msgs、max、排序等保持精确；每次 HTTP 路径/标签、状态码、Content-Type、完整 JSON 或错误原文参与比较）。覆盖基线 3 个投影、内部详情、20 个查询/校验事件、客户端订阅详情（排序、test、分页、encoding）、首次/第二次 PUB、bar.*、UNSUB max100、断开终态；
 - HTTP interop `tests/interop/monitoring_subsz.py`：复用同一受控 40 事件会话，对参考与候选分别断言 **40 个检查**（与事件一一对应）：完整 8 项 `SublistStats`、`total/offset/limit`、完整 `subscriptions_list` 精确对象（含省略字段）、400 原文；参考/候选均 PASS；
 - 额外独立探测（不入库）覆盖：`test=bar.xyz` 仍匹配 `bar.*`、`test=nomatch`、`qgroup`、`max` 字段显示/省略、negative/zero/large offset/limit、URL 编码的 `$G`/`.*`、未知账户带分页、`subs` 大小写变体、`$SYS`/聚合在客户端活动前后的参考漂移（用于确定明确未对齐边界）；
 - clean-test 从 59 步扩为 **61 步**；S37 差分日志 `85-monitoring-subsz-differential.log`，interop 候选/参考日志 `86/87-interop-monitoring-subsz-*.log`；证据目录 `artifacts/verification/v0.32.0/`；版本检查 37 场景/185 图。
@@ -48,7 +48,7 @@
 - `/subsz` 的 `acc=$G` 路径仅在 **JetStream 关闭**时对齐；JetStream 开启时返回 501 `subsz is not supported in this state`（参考 200 动态详情）；
 - 聚合（无 `acc`）与 `acc=$SYS` 仅在**原始基线**对齐：只要 `$G` sublist 发生过任何客户端 `PUB/SUB` 活动（`matches/cache/inserts` 改变），真实 `$SYS` 账户的 matches/cache 会随内部系统事件变化，候选未模拟该动态，返回 **501**；连接后仅 PING/空闲（未 PUB/SUB）仍属于基线；
 - `subs=1` 的 `$SYS` 详情与无 `acc` 聚合详情始终返回 501：参考包含真实系统/账户内部客户端、随机 inbox、基于 server id 的动态 SID 与 56 条内部订阅；候选未实现；JetStream 开启时 `$G` 详情也 501；
-- `acc=$G&subs=1` 的 4 条内部服务导入详情为固定投影（cid4、sid1..4、`msgs=0`）；不模拟向 `$SYS.REQ.*` 发起真实服务请求时其 `msgs`/响应导入/shadow 订阅的变化；只覆盖 `foo/bar.*/work` 等普通客户端主题；
+- `acc=$G&subs=1` 的 4 条内部服务导入详情为固定投影（候选 cid4、sid1..4、`msgs=0`；参考内部 cid 3/4 不稳定，比较时规范为4）；不模拟向 `$SYS.REQ.*` 发起真实服务请求时其 `msgs`/响应导入/shadow 订阅的变化；只覆盖 `foo/bar.*/work` 等普通客户端主题；
 - 客户端 cid 偏移 +5 只适用于默认 JS-off 单节点启动（4 个内部客户端）；不覆盖多账户、routes/gateway/leafnode、operator/JWT、file/Raft/集群；
 - 仍缺 `/jsz`、非空 topology、HTTP auth/HTTPS、MQTT/WebSocket、nkey/JWT/operator、完整配置/热重载等全局未实现项（见 `docs/verification.md`）。
 
@@ -262,7 +262,7 @@ sequenceDiagram
 | `acc=$G` 聚合 stats | `Subsz` no detail：`slStats.add(acc.sl.Stats())` | `state.sublist.stats()`（与 `/accountz` 共用） | 差分 stats after-subs/after-foo/after-auto/after-bar/after-disconnect；Rust 两测试 |
 | 原始基线 `$SYS`/aggregate | 无客户端活动：`$SYS` 56/4/56/0/5/0.2/1/0.75；`add` 后 60/4/60/0/5/0.2/1/0.75 | `idle_sys_sublist_stats`/`idle_aggregate_sublist_stats`，仅 `g_sublist_is_pristine` 时使用 | 差分/互操作 idle 三投影；Rust pristine；明确活动后未对齐 |
 | 未知账户零投影 | `accounts.Range` 无匹配；`Total` 仅详情分支写入为0；空 details 被 omitempty | `acc` 非空且非 `$G/$SYS`：zero stats、total0、无列表（含 subs=1、带 offset/limit） | 差分 unknown-acc、unknown-acc-subs-offset-limit、after-subs-unknown-acc；Rust |
-| `subs=1` 内部4条 | `acc.sl.localSubs` 包含 4 条服务导入；`newSubDetail` cid4、sid1..4、本地投递 subject、msgs0 | `virtual_g_sub_details` 固定4条 + `g_subsz_details` 遍历 live subs | 差分 idle-g-subs、after-disconnect-details；interop 完整对象；Rust `internal_g_sub_details` |
+| `subs=1` 内部4条 | `acc.sl.localSubs` 包含 4 条服务导入；`newSubDetail` 内部 account client cid（启动调度使然为3或4，外部首个恒5）、sid1..4、本地投递 subject、msgs0 | `virtual_g_sub_details` 固定4条（规范 cid4） + `g_subsz_details` 遍历 live subs；差分/互操作仅对内部 `$SYS.REQ.*` cid 规范为4 | 差分 idle-g-subs、after-disconnect-details；interop 完整对象；Rust `internal_g_sub_details` |
 | 客户端详情/排序/条件字段 | `SubDetail{Account,AccountTag,Subject,Queue omitempty,Sid,Msgs,Max omitempty,Cid}`；`newSubDetail` 字段填充；`slices.SortFunc(cid, sid string, subject)` | `SubszDetail` serde rename `qgroup`/skip None、max仅在>0；`cid=client.id+5`（4内部客户端偏移）；`(cid,&sid,&subject)` sort | 差分/互操作 `after-subs-details` 完整9对象（含max/msgs/qgroup）、多次 offset/test；Rust 动态完整/字段断言 |
 | msgs/max 生命周期 | `nm` 每次投递递增；`UNSUB sid max` 大于 nm 设置 max，达上限强制退订；RemoveBatch 清 cache | `Subscription.delivered` 由 `deliver` 递增；`UNSUB` 更新 max 或 remove；`remove_batch` 清账户 cache | Rust 首次/第二次PUB、UNSUB 10 100、断开终态；差分 after-first/auto/bar/unsubmax/after-disconnect |
 | 分页/空页 | `minoff=min(max(offset,0),total)`；`maxoff=minoff+min(limit,total-minoff)`；空 slice omitempty | 同公式 `usize::try_from` 安全转换；仅非空写 `subscriptions_list` | 差分 offset4/1/99/-5 与 limit2/-1/1024/0；Rust page/past_end/defaults |

@@ -20,7 +20,7 @@
 - 验证：
   - 差分 `monitoring_accountz_detail.py` 总计 **22 个归一化事件**（S34–S36 共用）：S34 自身包括空闲 `$G` 两条和 subscribed-before-publish `$G` 两条；S36 另有 8 个动态状态 × 2 条；S35 另有空闲 `$SYS` 两条；
   - HTTP 互操作 `monitoring_accountz_detail.py` 总计 **13 个检查**：S34 空闲 `$G` 两条 + subscribed-before-publish 1 条，其余为 `$SYS` 与 S36；
-  - Rust monitoring **9 个测试**（总 92）：`accountz_idle_default_account_detail_subset`、`accountz_g_detail_counts_subscribed_client_before_any_publish`、`accountz_g_detail_tracks_publish_l1_cache_hits_and_removals` 等；
+  - Rust monitoring **11 个测试**（总 94；含 S37 新增的 2 个 `/subsz` 测试）：`accountz_idle_default_account_detail_subset`、`accountz_g_detail_counts_subscribed_client_before_any_publish`、`accountz_g_detail_tracks_publish_l1_cache_hits_and_removals` 等；
   - server_id/now/update_time 归一化，imports 按 (to,subject) 排序后比较完整 JSON；参考/候选一致。
 
 **不包含 / 声明限制**：
@@ -28,7 +28,7 @@
 - `$SYS` 详情仅为**空闲无客户端且 JS off** 的固定投影（见 [S35](S35-monitoring-accountz-sys-detail.md)）；有客户端连接或 JS 开启时 `$SYS` 仍 501，未对齐；
 - `$G` 的四条 imports 为默认配置固定投影；不实现真实 `$SYS` 服务、imports/exports 动态、系统账户统计动态或 `jetstream_enabled:true` 详情；
 - `update_time` 动态归一化；imports 原始顺序不比较；不比较 pretty 缩进/键顺序与 `httpReqStats`；不覆盖多账户/operator/JWT；
-- 仍缺 `/subsz`、`/jsz`、非空 topology、HTTP auth/HTTPS、file/Raft/集群、MQTT、WebSocket、nkey/JWT/operator、完整配置/热重载等（见验证文档）。
+- `/subsz` 已由 S37 对齐 JS-off 的 `$G` 统计/详情与原始基线子集；活动后 aggregate/`$SYS` 动态与 `$SYS` 详情等仍缺。仍缺 `/jsz`、非空 topology、HTTP auth/HTTPS、file/Raft/集群、MQTT、WebSocket、nkey/JWT/operator、完整配置/热重载等（见验证文档）。
 
 ## 1. 业务流程图
 
@@ -141,14 +141,14 @@ sequenceDiagram
 
 | 规则 | nats-server v2.15.4 | nats-rs | 测试 |
 |---|---|---|---|
-| JS-off `$G` 详情 200 与字段集合 | `HandleAccountz` → `accountInfo`/AccountInfo → AccountDetail | `/accountz`：`account==$G && !jetstream` → JSON 200 | `tests/monitoring.rs` 9 个测试；差分 22 事件（S34 空闲/未发布 `$G` 各两条）；HTTP interop 13 检查 |
+| JS-off `$G` 详情 200 与字段集合 | `HandleAccountz` → `accountInfo`/AccountInfo → AccountDetail | `/accountz`：`account==$G && !jetstream` → JSON 200 | `tests/monitoring.rs` 11 个测试；差分 22 事件（S34 空闲/未发布 `$G` 各两条）；HTTP interop 13 检查 |
 | imports 四条及字段 | `$G` 默认 imports 四条（STATZ/INFO/CONNZ×2） | 固定四个对象：subject/account/to/local_subject/type service/invalid/share/tracking | Rust 断言 4 条目的地/字段；差分/互操作排序 imports 后比较完整对象 |
 | client_connections/subscriptions 动态 | `numLocalConnections()` / `sl.Count()` | `clients.len()` / `sublist.stats().num_subscriptions`（=4+客户端订阅） | Rust 空闲0/4、订阅未发布1/5；差分同；HTTP interop |
 | sublist_stats 初始/订阅未发布值与发布后扩展 | `sl.Stats()`：空闲4/0/4/0/0/0/0/0；一个 SUB 后5/0/5/0/0/0/0/0；发布后动态见 S36 | `State::new` 预置4；Sublist 计数/cache/fanout；`stats()` | Rust monitoring 空闲、订阅、发布后动态；单元统计测试；差分/HTTP interop |
 | update_time/now/server_id 动态归一化 | 账户更新/当前时间/随机 ID | `format_rfc3339(start_wall/now)`/候选 ID；`update_time` 归一化 | 差分 normalize 三键；互操作断言类型/非空；Rust 断言 Z 结尾 |
 | imports 顺序与 JSON 数值形态 | Go map 顺序不定；float64 最短表示，整值无小数 | 固定 imports 顺序；`json_number_like_go` 将有限非负整值输出为整数 | 差分/互操作 imports 排序；统计值字典精确比较 |
 | JetStream 开启的 `$G`、有客户端/JS on 的 `$SYS` | 200 真实动态详情 | 候选 501 text | `accountz_default_list_unknown_account_and_sys_detail_not_implemented`；明确未对齐 |
-| 既有 list/未知 acc/其它监控不回归 | S12/S29/S31–S36 | 无 acc、未知 acc、connz auth、healthz/topology 分支不变 | clean-test 既有差分与 92 Rust 测试全部通过 |
+| 既有 list/未知 acc/其它监控不回归 | S12/S29/S31–S37 | 无 acc、未知 acc、connz auth、healthz/topology 分支不变 | clean-test 既有差分与 94 Rust 测试全部通过 |
 
 **差分结果**：`tests/differential/monitoring_accountz_detail.py` 总计 **22 个归一化事件**（本场景负责空闲 `$G` 两条、已订阅未发布 `$G` 两条；`$SYS` 两条见 S35，动态 16 条见 S36）。
 
