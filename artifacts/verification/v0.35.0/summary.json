@@ -1,0 +1,419 @@
+{
+  "authorization_differential_scenarios": [
+    {
+      "candidate_events": 91,
+      "equal": true,
+      "reference_events": 91,
+      "scenario": "S10-multiuser-permissions"
+    },
+    {
+      "candidate_events": 24,
+      "equal": true,
+      "reference_events": 24,
+      "scenario": "S10-default-permissions"
+    },
+    {
+      "candidate_events": 14,
+      "equal": true,
+      "reference_events": 14,
+      "scenario": "S10-authorization-simple-block"
+    }
+  ],
+  "authorization_no_auth_user_differential_scenarios": [
+    {
+      "candidate_events": 11,
+      "equal": true,
+      "reference_events": 11,
+      "scenario": "S30-authorization-no-auth-user"
+    }
+  ],
+  "candidate_binary_sha256": "667e70590a2fb3093f984a097a7a209ab349beb5ff51fbb8fc4fd2addd37bf8c",
+  "checks": {
+    "authorization_differential": "pass",
+    "authorization_no_auth_user_differential": "pass",
+    "cargo_clippy": "pass",
+    "cargo_fmt": "pass",
+    "cargo_release_build": "pass",
+    "cargo_test": "pass",
+    "differential": "pass",
+    "governance_differential": "pass",
+    "jetstream_admin_differential": "pass",
+    "jetstream_cleanup_differential": "pass",
+    "jetstream_consumer_admin_differential": "pass",
+    "jetstream_consumer_differential": "pass",
+    "jetstream_differential": "pass",
+    "jetstream_direct_differential": "pass",
+    "jetstream_direct_headers_differential": "pass",
+    "jetstream_kv_differential": "pass",
+    "jetstream_kv_live_watch_differential": "pass",
+    "jetstream_kv_watch_differential": "pass",
+    "jetstream_limits_differential": "pass",
+    "jetstream_max_bytes_differential": "pass",
+    "jetstream_push_differential": "pass",
+    "jetstream_redelivery_differential": "pass",
+    "jetstream_stream_names_differential": "pass",
+    "jetstream_ttl_differential": "pass",
+    "monitoring_accountz_detail_differential": "pass",
+    "monitoring_accountz_differential": "pass",
+    "monitoring_accountz_jetstream_differential": "pass",
+    "monitoring_accountz_jetstream_interop_candidate": "pass",
+    "monitoring_accountz_jetstream_interop_reference": "pass",
+    "monitoring_connz_auth_differential": "pass",
+    "monitoring_differential": "pass",
+    "monitoring_healthz_differential": "pass",
+    "monitoring_jsz_differential": "pass",
+    "monitoring_jsz_enabled_differential": "pass",
+    "monitoring_jsz_enabled_interop_candidate": "pass",
+    "monitoring_jsz_enabled_interop_reference": "pass",
+    "monitoring_jsz_interop_candidate": "pass",
+    "monitoring_jsz_interop_reference": "pass",
+    "monitoring_subsz_differential": "pass",
+    "monitoring_subsz_interop_candidate": "pass",
+    "monitoring_subsz_interop_reference": "pass",
+    "monitoring_topology_differential": "pass",
+    "nats_py_authorization_candidate": "pass",
+    "nats_py_authorization_no_auth_user_candidate": "pass",
+    "nats_py_authorization_no_auth_user_reference": "pass",
+    "nats_py_authorization_reference": "pass",
+    "nats_py_candidate": "pass",
+    "nats_py_governance_candidate": "pass",
+    "nats_py_governance_reference": "pass",
+    "nats_py_jetstream_admin_candidate": "pass",
+    "nats_py_jetstream_admin_reference": "pass",
+    "nats_py_jetstream_candidate": "pass",
+    "nats_py_jetstream_cleanup_candidate": "pass",
+    "nats_py_jetstream_cleanup_reference": "pass",
+    "nats_py_jetstream_consumer_admin_candidate": "pass",
+    "nats_py_jetstream_consumer_admin_reference": "pass",
+    "nats_py_jetstream_consumer_candidate": "pass",
+    "nats_py_jetstream_consumer_reference": "pass",
+    "nats_py_jetstream_direct_candidate": "pass",
+    "nats_py_jetstream_direct_kv_candidate": "pass",
+    "nats_py_jetstream_direct_kv_reference": "pass",
+    "nats_py_jetstream_direct_reference": "pass",
+    "nats_py_jetstream_kv_candidate": "pass",
+    "nats_py_jetstream_kv_live_watch_candidate": "pass",
+    "nats_py_jetstream_kv_live_watch_reference": "pass",
+    "nats_py_jetstream_kv_reference": "pass",
+    "nats_py_jetstream_kv_watch_candidate": "pass",
+    "nats_py_jetstream_kv_watch_reference": "pass",
+    "nats_py_jetstream_limits_candidate": "pass",
+    "nats_py_jetstream_limits_reference": "pass",
+    "nats_py_jetstream_max_bytes_candidate": "pass",
+    "nats_py_jetstream_max_bytes_reference": "pass",
+    "nats_py_jetstream_push_candidate": "pass",
+    "nats_py_jetstream_push_reference": "pass",
+    "nats_py_jetstream_redelivery_candidate": "pass",
+    "nats_py_jetstream_redelivery_reference": "pass",
+    "nats_py_jetstream_reference": "pass",
+    "nats_py_jetstream_stream_discovery_candidate": "pass",
+    "nats_py_jetstream_stream_discovery_reference": "pass",
+    "nats_py_jetstream_ttl_candidate": "pass",
+    "nats_py_jetstream_ttl_reference": "pass",
+    "nats_py_monitoring_accountz_candidate": "pass",
+    "nats_py_monitoring_accountz_detail_candidate": "pass",
+    "nats_py_monitoring_accountz_detail_reference": "pass",
+    "nats_py_monitoring_accountz_reference": "pass",
+    "nats_py_monitoring_connz_auth_candidate": "pass",
+    "nats_py_monitoring_connz_auth_reference": "pass",
+    "nats_py_monitoring_healthz_candidate": "pass",
+    "nats_py_monitoring_healthz_reference": "pass",
+    "nats_py_monitoring_topology_candidate": "pass",
+    "nats_py_monitoring_topology_reference": "pass",
+    "nats_py_reference": "pass",
+    "nats_py_tls_candidate": "pass",
+    "nats_py_tls_reference": "pass",
+    "tls_differential": "pass",
+    "version_document_sync": "pass"
+  },
+  "clean_work_root_removed_on_exit": true,
+  "differential_scenarios": [
+    {
+      "candidate_events": 164,
+      "equal": true,
+      "reference_events": 164,
+      "scenario": "S01-S05-protocol-transcript"
+    },
+    {
+      "candidate_events": 13,
+      "equal": true,
+      "reference_events": 13,
+      "scenario": "S06-queue-invariants"
+    }
+  ],
+  "governance_differential_scenarios": [
+    {
+      "candidate_events": 27,
+      "equal": true,
+      "reference_events": 27,
+      "scenario": "S07-userpass-auth"
+    },
+    {
+      "candidate_events": 10,
+      "equal": true,
+      "reference_events": 10,
+      "scenario": "S07-token-auth"
+    },
+    {
+      "candidate_events": 7,
+      "equal": true,
+      "reference_events": 7,
+      "scenario": "S07-token-precedence"
+    },
+    {
+      "candidate_events": 4,
+      "equal": true,
+      "reference_events": 4,
+      "scenario": "S07-password-only-not-auth"
+    },
+    {
+      "candidate_events": 7,
+      "equal": true,
+      "reference_events": 7,
+      "scenario": "S08-keepalive"
+    },
+    {
+      "candidate_events": 13,
+      "equal": true,
+      "reference_events": 13,
+      "scenario": "S09-connection-limit"
+    },
+    {
+      "candidate_events": 24,
+      "equal": true,
+      "reference_events": 24,
+      "scenario": "S09-subscription-limit"
+    }
+  ],
+  "jetstream_admin_differential_scenarios": [
+    {
+      "candidate_events": 9,
+      "equal": true,
+      "reference_events": 9,
+      "scenario": "S17-jetstream-admin"
+    }
+  ],
+  "jetstream_cleanup_differential_scenarios": [
+    {
+      "candidate_events": 14,
+      "equal": true,
+      "reference_events": 14,
+      "scenario": "S18-jetstream-cleanup"
+    }
+  ],
+  "jetstream_consumer_admin_differential_scenarios": [
+    {
+      "candidate_events": 8,
+      "equal": true,
+      "reference_events": 8,
+      "scenario": "S22-jetstream-consumer-admin"
+    }
+  ],
+  "jetstream_consumer_differential_scenarios": [
+    {
+      "candidate_events": 9,
+      "equal": true,
+      "reference_events": 9,
+      "scenario": "S14-jetstream-pull-consumer"
+    }
+  ],
+  "jetstream_differential_scenarios": [
+    {
+      "candidate_events": 14,
+      "equal": true,
+      "reference_events": 14,
+      "scenario": "S13-jetstream-stream-api"
+    }
+  ],
+  "jetstream_direct_differential_scenarios": [
+    {
+      "candidate_events": 7,
+      "equal": true,
+      "reference_events": 7,
+      "scenario": "S19-jetstream-direct"
+    }
+  ],
+  "jetstream_direct_headers_differential_scenarios": [
+    {
+      "candidate_events": 3,
+      "equal": true,
+      "reference_events": 3,
+      "scenario": "S25-jetstream-direct-headers"
+    }
+  ],
+  "jetstream_kv_differential_scenarios": [
+    {
+      "candidate_events": 16,
+      "equal": true,
+      "reference_events": 16,
+      "scenario": "S20-jetstream-kv-basic"
+    }
+  ],
+  "jetstream_kv_live_watch_differential_scenarios": [
+    {
+      "candidate_events": 10,
+      "equal": true,
+      "reference_events": 10,
+      "scenario": "S28-jetstream-kv-live-watch"
+    }
+  ],
+  "jetstream_kv_watch_differential_scenarios": [
+    {
+      "candidate_events": 6,
+      "equal": true,
+      "reference_events": 6,
+      "scenario": "S23-jetstream-kv-watch"
+    }
+  ],
+  "jetstream_limits_differential_scenarios": [
+    {
+      "candidate_events": 22,
+      "equal": true,
+      "reference_events": 22,
+      "scenario": "S21-jetstream-limits-dedup"
+    }
+  ],
+  "jetstream_max_bytes_differential_scenarios": [
+    {
+      "candidate_events": 22,
+      "equal": true,
+      "reference_events": 22,
+      "scenario": "S27-jetstream-max-bytes"
+    }
+  ],
+  "jetstream_push_differential_scenarios": [
+    {
+      "candidate_events": 7,
+      "equal": true,
+      "reference_events": 7,
+      "scenario": "S16-jetstream-push"
+    }
+  ],
+  "jetstream_redelivery_differential_scenarios": [
+    {
+      "candidate_events": 11,
+      "equal": true,
+      "reference_events": 11,
+      "scenario": "S15-jetstream-redelivery"
+    }
+  ],
+  "jetstream_stream_names_differential_scenarios": [
+    {
+      "candidate_events": 14,
+      "equal": true,
+      "reference_events": 14,
+      "scenario": "S26-jetstream-stream-names-subject"
+    }
+  ],
+  "jetstream_ttl_differential_scenarios": [
+    {
+      "candidate_events": 11,
+      "equal": true,
+      "reference_events": 11,
+      "scenario": "S24-jetstream-ttl"
+    }
+  ],
+  "monitoring_accountz_detail_differential_scenarios": [
+    {
+      "candidate_events": 22,
+      "equal": true,
+      "reference_events": 22,
+      "scenario": "S34-S36-monitoring-accountz-detail"
+    }
+  ],
+  "monitoring_accountz_differential_scenarios": [
+    {
+      "candidate_events": 3,
+      "equal": true,
+      "reference_events": 3,
+      "scenario": "S32-monitoring-accountz-list"
+    }
+  ],
+  "monitoring_accountz_jetstream_differential_scenarios": [
+    {
+      "candidate_events": 13,
+      "equal": true,
+      "reference_events": 13,
+      "scenario": "S40-monitoring-accountz-jetstream"
+    }
+  ],
+  "monitoring_connz_auth_differential_scenarios": [
+    {
+      "candidate_events": 5,
+      "equal": true,
+      "reference_events": 5,
+      "scenario": "S33-monitoring-connz-auth"
+    }
+  ],
+  "monitoring_differential_scenarios": [
+    {
+      "candidate_events": 11,
+      "equal": true,
+      "reference_events": 11,
+      "scenario": "S12-monitoring-http"
+    }
+  ],
+  "monitoring_healthz_differential_scenarios": [
+    {
+      "candidate_events": 36,
+      "equal": true,
+      "reference_events": 36,
+      "scenario": "S29-monitoring-healthz"
+    }
+  ],
+  "monitoring_jsz_differential_scenarios": [
+    {
+      "candidate_events": 25,
+      "equal": true,
+      "reference_events": 25,
+      "scenario": "S38-monitoring-jsz-disabled"
+    }
+  ],
+  "monitoring_jsz_enabled_differential_scenarios": [
+    {
+      "candidate_events": 28,
+      "equal": true,
+      "reference_events": 28,
+      "scenario": "S39-monitoring-jsz-enabled-pristine"
+    }
+  ],
+  "monitoring_subsz_differential_scenarios": [
+    {
+      "candidate_events": 40,
+      "equal": true,
+      "reference_events": 40,
+      "scenario": "S37-monitoring-subsz"
+    }
+  ],
+  "monitoring_topology_differential_scenarios": [
+    {
+      "candidate_events": 7,
+      "equal": true,
+      "reference_events": 7,
+      "scenario": "S31-monitoring-topology-empty"
+    }
+  ],
+  "reference_binary_sha256": "4ef06dde54af54896b9ea41baf3a1a72ff45ef7de4f345ea73e7d9f987086e7c",
+  "target_nats_server": "2.15.4",
+  "tls_differential_scenarios": [
+    {
+      "candidate_events": 10,
+      "equal": true,
+      "reference_events": 10,
+      "scenario": "S11-tls-basic"
+    },
+    {
+      "candidate_events": 10,
+      "equal": true,
+      "reference_events": 10,
+      "scenario": "S11-mtls-client-certificates"
+    },
+    {
+      "candidate_events": 10,
+      "equal": true,
+      "reference_events": 10,
+      "scenario": "S11-tls-handshake-first"
+    }
+  ],
+  "version": "0.35.0"
+}
