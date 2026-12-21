@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.40.0）
+# 架构与并发模型（v0.41.0）
 
 ## 模块
 
@@ -88,7 +88,7 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.40.0 的事务边界
+## v0.41.0 的事务边界
 
 - **原子快照**：SUB/UNSUB 改 trie 和 SID 索引在同一把锁内完成；发布匹配和选中投递也在同一把锁内完成。
 - **Sublist 统计与缓存（S36）**：`State::new` 为默认 `$G` 预置 4 条虚拟服务导入计数（count/inserts/genid=4，
@@ -160,6 +160,11 @@ Arc<ServerShared>
   发布后的 `/accountz?acc=$G` 与 `/subsz?acc=$G`（9检查），只对 server_id/now/update_time、imports排序与机器 `max_memory/max_storage`
   做归一化。该检查不改变实现状态机，不要求服务端感知容器；它是 WSL clean-test 的可选第68步（缺Kiri时
   skipped），清理容器/镜像并恢复脚本启动前的引擎状态。详细边界见 [kiri-testing.md](kiri-testing.md)。
+- **Rust测试代码/外部参考差分（v0.41.0）**：核心状态机测试位于Rust `tests/*.rs`；新增
+  `tests/reference_differential.rs` 纯Rust外部harness：`Command`启动官方v2.15.4与候选release，
+  `TcpStream/BufReader`原始NATS JSON请求、pull/NAK/ACK、Rust原生HTTP（含chunked解码）GET `/jsz`，
+  归一化后对比S44 10事件；环境变量缺省时条件skip。clean-test第77步真实运行。历史Python辅助校验
+  仍保留为第二校验，未全量迁移，详见 [rust-testing.md](rust-testing.md)。
 - **非持久化**：没有磁盘、JetStream、配置重载或监控状态；进程退出后一切订阅状态消失。
 - **单账户**：所有客户端等价于上游的全局账户 `$G`；`connect_info` 中的 `remote_account` 固定为 `"$G"`。
 - **本地投递**：没有 route/leaf/gateway 连接，因此队列组选择只在本地客户端中进行。

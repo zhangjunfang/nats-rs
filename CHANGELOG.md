@@ -2,6 +2,32 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.41.0] - 2026-12-21
+
+### 新增
+
+- 响应用户“测试代码使用 rust 语言”的要求，新增 **Rust 语言外部参考差分 harness**（迁移第一步）：
+  - `tests/reference_differential.rs` 完全用 Rust `std::process`/`std::net::TcpStream`/`BufReader`/`serde_json`，无 Python/nats-py 依赖；
+  - `s44_nak_redelivery_reference_differential_in_rust`：读取 `NATS_RS_REFERENCE_BIN`（官方 nats-server v2.15.4）与 `NATS_RS_CANDIDATE_BIN`（候选 release）；未设置时普通 cargo test 条件测试正常 skip 返回，设置时真实启动两端并对比；
+  - Rust RawClient 发送 STREAM.CREATE/2×PUB/CONSUMER.CREATE、CONSUMER.MSG.NEXT pull、`-NAK` 重投、空 ACK、第二条交付/ACK/断开；Rust HTTP 客户端 GET `/jsz?consumers=1`、`&config=1`、`streams=1&consumers=1&config=1`，并支持 Go 参考响应的 HTTP chunked 解码；
+  - JSON 归一化 server_id/now/config.max_*/store_dir/RFC3339时间戳；断言候选=参考 **10 normalized events**，并显式断言重投 delivered2/1、num_redelivered1→ACK后0、ack_floor2/1→3/2、pending计数、全事件API total2/errors0；
+  - 实测 `S44 rust reference differential: PASS (10 normalized events)`；
+  - `scripts/clean-test.sh` 76→**77步**：第77步设置两个环境变量后运行 `cargo test --test reference_differential --locked -- --nocapture`，日志 `110-rust-reference-differential.log`；summary增加 `checks.rust_reference_differential_s44:"pass"` 与 events10；失败使 clean-test失败。
+- 文档：新增 `docs/rust-testing.md`（Rust原生测试清单、Rust外部参照差分harness、旧Python迁移状态、clean-test集成/边界）；README/docs README/architecture/upstream-baseline/CHANGELOG/验证/追踪同步；版本 **0.41.0**；业务场景仍44、图220；服务端Rust算法无改动。
+- 测试总数：cargo test **101通过**（库单元32+core15+governance8+authorization6+TLS3+monitoring17+JetStream19+Rust reference differential1；普通无环境变量运行时最后1个为条件skip返回但真实 clean-test第77步会实际运行）。
+- 诚实迁移边界：仓库中 `tests/differential/*.py`、`tests/interop/*.py` 历史Python辅助校验仍由clean-test调用，**尚未全量改写为Rust**；本版仅将S44 NAK重投外部参考差分新增为Rust实现，核心业务测试本身已是Rust (TestServer进程内原始协议)。不宣称“已无Python”。
+
+### 验证结果（v0.41.0 clean run）
+
+- 将使用干净WSL环境 `scripts/clean-test.sh` **77步**（本次以 `KIRI_SKIP=1` 诚实跳过Kiri：上一轮 Docker Hub 镜像拉取网络挂起，用户允许 Kiri 或 WSL；不伪造Kiri报告，Kiri最后9/9实测仍v0.39.0）；
+- Rust **101通过**；Rust外部参考差分实际 **10 normalized events PASS**；S44 Python差分/interops与S42/S43回归继续；
+- 证据 `artifacts/verification/v0.41.0/`，日志110。
+
+### 未完成 / 后续
+
+- 将历史Python差分/互操作校验逐步迁移到Rust harness，最终减少/移除Python依赖是整个目标下一阶段，不在本版声称完成；
+- 总体业务仍未全量1:1，未实现边界同v0.40/S44文档（push、ack_wait timeout、多次NAK、max_deliver、多pending、cluster/file/Raft/mirror/source/multi-account等）。
+
 ## [0.40.0] - 2026-12-21
 
 ### 新增
@@ -1455,3 +1481,4 @@
 [0.38.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.38.0
 [0.39.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.39.0
 [0.40.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.40.0
+[0.41.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.41.0

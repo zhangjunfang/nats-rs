@@ -1,0 +1,441 @@
+//! Rust-language external differential harness (initial migration slice).
+//!
+//! Runs the same raw NATS pull/NAK/ACK workload against the official
+//! nats-server v2.15.4 binary and the release candidate, then compares the
+//! normalized `/jsz?consumers=1` transcript. The test is intentionally inert
+//! during ordinary `cargo test`; clean-test supplies both binary paths.
+
+use serde_json::{Value, json};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+struct ChildGuard(Child);
+
+impl Drop for ChildGuard {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn free_port() -> u16 {
+    TcpListener::bind("127.0.0.1:0")
+        .expect("bind free port")
+        .local_addr()
+        .expect("local addr")
+        .port()
+}
+
+fn connect_with_timeout(port: u16) -> TcpStream {
+    let address = format!("127.0.0.1:{port}").parse().expect("socket address");
+    let deadline = Instant::now() + Duration::from_secs(8);
+    loop {
+        match TcpStream::connect_timeout(&address, Duration::from_millis(200)) {
+            Ok(stream) => return stream,
+            Err(error) if Instant::now() < deadline => {
+                let _ = error;
+                std::thread::sleep(Duration::from_millis(40));
+            }
+            Err(error) => panic!("port {port} did not become ready: {error}"),
+        }
+    }
+}
+
+fn http_json(port: u16, path: &str) -> Value {
+    let mut stream = connect_with_timeout(port);
+    stream
+        .set_read_timeout(Some(Duration::from_secs(4)))
+        .unwrap();
+    write!(
+        stream,
+        "GET {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"
+    )
+    .unwrap();
+    stream.flush().unwrap();
+    let mut response = String::new();
+    stream.read_to_string(&mut response).unwrap();
+    let (headers, body) = response
+        .split_once("\r\n\r\n")
+        .expect("HTTP response has headers and body");
+    assert!(
+        headers.starts_with("HTTP/1.1 200"),
+        "GET {path} status was not 200: {headers}"
+    );
+    let body = if headers
+        .to_ascii_lowercase()
+        .contains("transfer-encoding: chunked")
+    {
+        decode_chunked(body)
+    } else {
+        body.to_owned()
+    };
+    serde_json::from_str(&body).unwrap_or_else(|error| panic!("GET {path} invalid JSON: {error}"))
+}
+
+fn decode_chunked(body: &str) -> String {
+    let mut output = Vec::new();
+    let mut rest = body;
+    loop {
+        let (size_line, after_size) = rest
+            .split_once("\r\n")
+            .expect("chunk size followed by CRLF");
+        let size = usize::from_str_radix(size_line.split(';').next().unwrap().trim(), 16)
+            .unwrap_or_else(|_| panic!("invalid HTTP chunk size {size_line:?}"));
+        if size == 0 {
+            break;
+        }
+        let bytes = after_size.as_bytes();
+        assert!(bytes.len() >= size + 2, "truncated HTTP chunk");
+        output.extend_from_slice(&bytes[..size]);
+        rest = &after_size[size..];
+        rest = rest
+            .strip_prefix("\r\n")
+            .expect("chunk payload followed by CRLF");
+    }
+    String::from_utf8(output).expect("chunked JSON must be UTF-8")
+}
+
+fn looks_like_timestamp(text: &str) -> bool {
+    text.len() >= 20
+        && text.ends_with('Z')
+        && text.as_bytes().get(4) == Some(&b'-')
+        && text.as_bytes().get(10) == Some(&b'T')
+}
+
+fn normalize(value: &mut Value, key: &str) {
+    match value {
+        Value::String(text) => {
+            if key == "server_id" {
+                *text = "<server_id>".to_owned();
+            } else if key == "store_dir" {
+                *text = "<store_dir>".to_owned();
+            } else if looks_like_timestamp(text) {
+                *text = "<timestamp>".to_owned();
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                normalize(item, key);
+            }
+        }
+        Value::Object(map) => {
+            for (name, child) in map.iter_mut() {
+                normalize(child, name);
+            }
+            if let Some(Value::String(now)) = map.get_mut("now") {
+                *now = "<now>".to_owned();
+            }
+            if key == "config" && map.contains_key("max_memory") && map.contains_key("max_storage")
+            {
+                map.insert(
+                    "max_memory".to_owned(),
+                    Value::String("<machine_max_memory>".to_owned()),
+                );
+                map.insert(
+                    "max_storage".to_owned(),
+                    Value::String("<machine_max_storage>".to_owned()),
+                );
+            }
+        }
+        _ => {}
+    }
+}
+
+struct RawClient {
+    reader: BufReader<TcpStream>,
+    writer: TcpStream,
+    sid: u64,
+}
+
+impl RawClient {
+    fn connect(port: u16) -> Self {
+        let stream = connect_with_timeout(port);
+        stream
+            .set_read_timeout(Some(Duration::from_secs(4)))
+            .unwrap();
+        let mut reader = BufReader::new(stream.try_clone().unwrap());
+        let mut info = String::new();
+        reader.read_line(&mut info).unwrap();
+        assert!(info.starts_with("INFO "), "expected INFO, got {info:?}");
+        let mut writer = stream;
+        writer
+            .write_all(b"CONNECT {\"verbose\":false,\"pedantic\":false,\"headers\":true}\r\n")
+            .unwrap();
+        writer.flush().unwrap();
+        Self {
+            reader,
+            writer,
+            sid: 0,
+        }
+    }
+
+    fn read_line(&mut self) -> String {
+        let mut line = String::new();
+        let read = self.reader.read_line(&mut line).unwrap();
+        assert!(read > 0, "unexpected EOF while reading NATS frame");
+        line
+    }
+
+    fn read_payload(&mut self, length: usize) -> Vec<u8> {
+        let mut payload = vec![0u8; length];
+        self.reader.read_exact(&mut payload).unwrap();
+        let mut crlf = [0u8; 2];
+        self.reader.read_exact(&mut crlf).unwrap();
+        assert_eq!(&crlf, b"\r\n");
+        payload
+    }
+
+    fn subscribe_inbox(&mut self) -> (String, u64) {
+        self.sid += 1;
+        let inbox = format!("_INBOX.rustdiff.{}", self.sid);
+        write!(self.writer, "SUB {inbox} {}\r\n", self.sid).unwrap();
+        self.writer.flush().unwrap();
+        (inbox, self.sid)
+    }
+
+    fn request(&mut self, subject: &str, payload: &Value) -> Value {
+        let body = serde_json::to_string(payload).unwrap();
+        let (inbox, sid) = self.subscribe_inbox();
+        write!(
+            self.writer,
+            "PUB {subject} {inbox} {}\r\n{body}\r\n",
+            body.len()
+        )
+        .unwrap();
+        self.writer.flush().unwrap();
+        loop {
+            let line = self.read_line();
+            if !line.starts_with("MSG ") {
+                continue;
+            }
+            let parts: Vec<&str> = line.split_whitespace().collect();
+            if parts[2] != sid.to_string() {
+                continue;
+            }
+            let length: usize = parts.last().unwrap().parse().unwrap();
+            let payload = self.read_payload(length);
+            return serde_json::from_slice(&payload).unwrap();
+        }
+    }
+
+    fn publish(&mut self, subject: &str, payload: &[u8]) {
+        write!(self.writer, "PUB {subject} {}\r\n", payload.len()).unwrap();
+        self.writer.write_all(payload).unwrap();
+        self.writer.write_all(b"\r\nPING\r\n").unwrap();
+        self.writer.flush().unwrap();
+        loop {
+            let line = self.read_line();
+            if line.trim_end() == "PONG" {
+                return;
+            }
+            if line.starts_with("PING") {
+                self.writer.write_all(b"PONG\r\n").unwrap();
+                self.writer.flush().unwrap();
+            }
+        }
+    }
+
+    fn pull_next(&mut self) -> (String, Vec<u8>) {
+        let (inbox, sid) = self.subscribe_inbox();
+        let body = b"{\"batch\":1}";
+        write!(
+            self.writer,
+            "PUB $JS.API.CONSUMER.MSG.NEXT.ORDERS.C1 {inbox} {}\r\n",
+            body.len()
+        )
+        .unwrap();
+        self.writer.write_all(body).unwrap();
+        self.writer.write_all(b"\r\n").unwrap();
+        self.writer.flush().unwrap();
+        loop {
+            let line = self.read_line();
+            if !line.starts_with("MSG ") {
+                continue;
+            }
+            let parts: Vec<&str> = line.split_whitespace().collect();
+            if parts[2] != sid.to_string() {
+                continue;
+            }
+            let length: usize = parts.last().unwrap().parse().unwrap();
+            let payload = self.read_payload(length);
+            return (parts[3].to_owned(), payload);
+        }
+    }
+
+    fn ack(&mut self, reply: &str) {
+        self.publish(reply, b"");
+    }
+
+    fn nak(&mut self, reply: &str) {
+        self.publish(reply, b"-NAK");
+    }
+}
+
+fn run_suite(binary: &Path, client_port: u16, monitor_port: u16, store_dir: &Path) -> Vec<Value> {
+    let child = Command::new(binary)
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &client_port.to_string(),
+            "-m",
+            &monitor_port.to_string(),
+            "-n",
+            "rustdiff",
+            "--jetstream",
+            "--store_dir",
+            &store_dir.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap_or_else(|error| panic!("start {}: {error}", binary.display()));
+    let _guard = ChildGuard(child);
+    let mut raw = RawClient::connect(client_port);
+    connect_with_timeout(monitor_port);
+    std::thread::sleep(Duration::from_millis(100));
+    let mut events = Vec::new();
+
+    let observed = |monitor_port: u16, path: &str, events: &mut Vec<Value>| {
+        let mut value = http_json(monitor_port, path);
+        normalize(&mut value, "");
+        events.push(value);
+    };
+    let check_json = |value: &Value, expected_absent_error: bool| {
+        if expected_absent_error {
+            assert!(
+                value.get("error").is_none(),
+                "unexpected API error: {value}"
+            );
+        }
+    };
+
+    let created = raw.request(
+        "$JS.API.STREAM.CREATE.ORDERS",
+        &json!({"name":"ORDERS","subjects":["orders.>"],"storage":"memory"}),
+    );
+    check_json(&created, true);
+    raw.publish("orders.new", b"hello");
+    raw.publish("orders.new", b"world!!");
+    let consumer = raw.request(
+        "$JS.API.CONSUMER.CREATE.ORDERS.C1",
+        &json!({
+            "stream_name":"ORDERS",
+            "config":{"durable_name":"C1","ack_policy":"explicit","filter_subject":"orders.>"}
+        }),
+    );
+    check_json(&consumer, true);
+
+    observed(monitor_port, "/jsz?consumers=1", &mut events);
+    let (first_reply, first_payload) = raw.pull_next();
+    assert_eq!(first_payload, b"hello");
+    assert!(first_reply.starts_with("$JS.ACK.ORDERS.C1."));
+    observed(monitor_port, "/jsz?consumers=1", &mut events);
+
+    raw.nak(&first_reply);
+    observed(monitor_port, "/jsz?consumers=1", &mut events);
+    let (redelivery_reply, redelivery_payload) = raw.pull_next();
+    assert_eq!(redelivery_payload, b"hello");
+    assert!(redelivery_reply.starts_with("$JS.ACK.ORDERS.C1.2.1.2."));
+    observed(monitor_port, "/jsz?consumers=1", &mut events);
+    observed(monitor_port, "/jsz?consumers=1&config=1", &mut events);
+
+    raw.ack(&redelivery_reply);
+    observed(monitor_port, "/jsz?consumers=1", &mut events);
+    let (second_reply, second_payload) = raw.pull_next();
+    assert_eq!(second_payload, b"world!!");
+    assert!(second_reply.starts_with("$JS.ACK.ORDERS.C1.1.2.3."));
+    observed(monitor_port, "/jsz?consumers=1", &mut events);
+    raw.ack(&second_reply);
+    observed(monitor_port, "/jsz?consumers=1", &mut events);
+    observed(
+        monitor_port,
+        "/jsz?streams=1&consumers=1&config=1",
+        &mut events,
+    );
+    drop(raw);
+    std::thread::sleep(Duration::from_millis(120));
+    observed(monitor_port, "/jsz?consumers=1", &mut events);
+    events
+}
+
+#[test]
+fn s44_nak_redelivery_reference_differential_in_rust() {
+    let Ok(reference) = std::env::var("NATS_RS_REFERENCE_BIN") else {
+        eprintln!("skip Rust reference differential: NATS_RS_REFERENCE_BIN is not set");
+        return;
+    };
+    let Ok(candidate) = std::env::var("NATS_RS_CANDIDATE_BIN") else {
+        eprintln!("skip Rust reference differential: NATS_RS_CANDIDATE_BIN is not set");
+        return;
+    };
+    let reference = PathBuf::from(reference);
+    let candidate = PathBuf::from(candidate);
+    assert!(
+        reference.is_file(),
+        "reference binary missing: {}",
+        reference.display()
+    );
+    assert!(
+        candidate.is_file(),
+        "candidate binary missing: {}",
+        candidate.display()
+    );
+
+    let unique = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let store_dir = std::env::temp_dir().join(format!(
+        "nats-rs-rust-reference-diff-{}-{unique}",
+        std::process::id()
+    ));
+    let mut ports = Vec::new();
+    while ports.len() < 4 {
+        let port = free_port();
+        if !ports.contains(&port) {
+            ports.push(port);
+        }
+    }
+    let reference_events = run_suite(&reference, ports[0], ports[1], &store_dir);
+    let candidate_events = run_suite(&candidate, ports[2], ports[3], &store_dir);
+    let _ = std::fs::remove_dir_all(&store_dir);
+
+    assert_eq!(reference_events.len(), 10);
+    assert_eq!(candidate_events.len(), 10);
+    for (index, (reference_event, candidate_event)) in reference_events
+        .iter()
+        .zip(candidate_events.iter())
+        .enumerate()
+    {
+        assert_eq!(
+            candidate_event, reference_event,
+            "normalized event {index} differs from nats-server v2.15.4"
+        );
+    }
+    let detail = |index: usize| -> &Value {
+        &reference_events[index]["account_details"][0]["stream_detail"][0]["consumer_detail"][0]
+    };
+    assert_eq!(detail(3)["delivered"]["consumer_seq"], 2);
+    assert_eq!(detail(3)["delivered"]["stream_seq"], 1);
+    assert_eq!(detail(3)["num_redelivered"], 1);
+    assert_eq!(detail(3)["num_ack_pending"], 1);
+    assert_eq!(detail(3)["num_pending"], 1);
+    assert_eq!(detail(5)["ack_floor"]["consumer_seq"], 2);
+    assert_eq!(detail(5)["ack_floor"]["stream_seq"], 1);
+    assert_eq!(detail(5)["num_redelivered"], 0);
+    assert_eq!(detail(5)["num_ack_pending"], 0);
+    assert_eq!(detail(5)["num_pending"], 1);
+    assert_eq!(detail(7)["delivered"]["consumer_seq"], 3);
+    assert_eq!(detail(7)["delivered"]["stream_seq"], 2);
+    assert_eq!(detail(7)["ack_floor"]["consumer_seq"], 3);
+    assert_eq!(detail(7)["ack_floor"]["stream_seq"], 2);
+    assert_eq!(detail(7)["num_pending"], 0);
+    for event in &reference_events {
+        assert_eq!(event["api"], json!({"total":2,"errors":0,"level":5}));
+    }
+    eprintln!("S44 rust reference differential: PASS (10 normalized events)");
+}

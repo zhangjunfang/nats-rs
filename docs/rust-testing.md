@@ -1,0 +1,81 @@
+# Rust 测试代码与参考实现差分迁移
+
+用户目标在 v0.41.0 要求“测试代码使用 rust 语言”。本页记录 Rust 原生测试、Rust 外部参考差分 harness 与尚未迁移的旧 Python 辅助校验脚本的准确边界。
+
+## 1. Rust 原生测试（主要测试代码）
+
+`cargo test --all-targets --locked` 运行全部 Rust 测试，v0.41.0 共 **101 通过**：
+
+| Rust 测试目标 | 数量 | 覆盖 |
+|---|---:|---|
+| 库单元 `src/server.rs` | 32 | 协议选项/解析、sublist、NKey、JetStream 记录大小/状态等 |
+| `tests/core_protocol.rs` | 15 | Core NATS 客户端协议、subject/queue、headers 等 |
+| `tests/governance.rs` | 8 | 连接限制、ping/pong、认证/权限制约 |
+| `tests/authorization.rs` | 6 | user/pass、权限、no_auth_user 等 |
+| `tests/tls.rs` | 3 | TLS/mTLS 子集 |
+| `tests/jetstream.rs` | 19 | stream/consumer 内存 JetStream API、KV、TTL、direct get 等 |
+| `tests/monitoring.rs` | 17 | `/healthz` `/varz` `/connz` `/accountz` `/subsz` `/jsz` 及 S42/S43/S44 动态 consumer_detail |
+| `tests/reference_differential.rs` | 1 | **Rust 语言外部参考差分 harness（v0.41.0 新）** |
+
+S42–S44 的 Rust 测试直接在进程内启动 `TestServer`，用 Rust 原始 TCP 客户端/HTTP 请求验证状态机与监控投影；这些不是 Python 脚本。
+
+## 2. Rust 外部参考差分 harness（v0.41.0 新增）
+
+文件：[tests/reference_differential.rs](../tests/reference_differential.rs)。完全用 Rust（`std::process`、`std::net::TcpStream`、`serde_json`）实现，无 Python/nats-py 依赖。测试函数 `s44_nak_redelivery_reference_differential_in_rust`：
+
+1. 从环境变量读取：
+   - `NATS_RS_REFERENCE_BIN`：官方 nats-server v2.15.4 Linux amd64 二进制；
+   - `NATS_RS_CANDIDATE_BIN`：候选 Rust release 二进制。
+2. 普通 `cargo test` 未设置环境变量时打印 `skip Rust reference differential ...` 并正常返回（默认 cargo test 将这一条件测试计为1通过；真实执行在 clean-test 第77步）。
+3. 分配4个不同 loopback 端口；用 `std::process::Command` 启动参考与候选进程：`-a 127.0.0.1 -p <client> -m <monitor> -n rustdiff --jetstream --store_dir <temp>/...`，各自在临时目录运行，用 `ChildGuard` 保证退出时 kill/wait。
+4. 用 Rust `RawClient`（`BufReader<TcpStream>`）发原始 NATS：
+   - API JSON request/reply：STREAM.CREATE.ORDERS、两次普通 PUB、CONSUMER.CREATE.ORDERS.C1；
+   - pull `$JS.API.CONSUMER.MSG.NEXT.ORDERS.C1 {"batch":1}` → 收 MSG/reply payload；
+   - `PUB $JS.ACK... 4\r\n-NAK\r\n`；再次 pull 重投；空 ACK；
+   - 下一新消息 pull/ACK；断开；
+   - HTTP 监控用 Rust 原生 `GET /jsz?consumers=1` / `&config=1` / `streams=1&consumers=1&config=1`，自行解析 HTTP chunked（Go `net/http` 对参考响应使用 chunked）。
+5. 归一化仅：`server_id/now`、machine `config.max_memory/max_storage`（占位）、`store_dir`、RFC3339 时间戳；递归处理 JSON。
+6. 断言候选与参考10个规范化事件逐对象完全相等，并显式断言 S44 关键状态：
+   - 重投后 delivered `2/1`、num_redelivered1、num_ack_pending1、num_pending1；
+   - ACK重投后 ack_floor `2/1`、num_redelivered0、num_ack_pending0、num_pending1；
+   - 第二条ACK后 delivered `3/2`、ack_floor `3/2`、num_pending0；
+   - 全事件 `api:{total:2,errors:0,level:5}`。
+7. 成功输出 `S44 rust reference differential: PASS (10 normalized events)`。
+
+### 在 clean-test 中运行
+
+`scripts/clean-test.sh` v0.41.0 扩为 **77步**：第77步设置上述两个环境变量并运行：
+
+```bash
+NATS_RS_REFERENCE_BIN="$REFERENCE_BIN" NATS_RS_CANDIDATE_BIN="$CANDIDATE_BIN" \
+  cargo test --test reference_differential --locked -- --nocapture \
+  2>&1 | tee "$ARTIFACT_DIR/110-rust-reference-differential.log"
+```
+
+`reference_differential_s44: pass` 写入 summary；该步失败（cargo test 非0）使 clean-test 失败（`set -euo pipefail`）。
+
+手动运行（WSL，已构建 release 与已下载参考二进制）：
+
+```bash
+cd /mnt/f/DSH-code/nats-rs
+export PATH="$HOME/.cargo/bin:$PATH"
+export NATS_RS_REFERENCE_BIN=/path/to/nats-server-v2.15.4-linux-amd64/nats-server
+export NATS_RS_CANDIDATE_BIN=$PWD/target/release/nats-rs
+cargo test --test reference_differential --locked -- --nocapture
+```
+
+## 3. 旧 Python 辅助校验脚本（尚未全量迁移）
+
+v0.31–v0.40 积累的 `tests/differential/*.py` 与 `tests/interop/*.py`（nats-py 2.17.0 / Python HTTP）仍由 clean-test 调用，属于**历史辅助校验**，尚未全部改写为 Rust。v0.41.0 是 Rust 测试迁移的第一步：Rust外部参考差分 harness 已先覆盖 S44 NAK 重投10事件；Rust 原生进程内测试已经覆盖 S01–S44 核心状态机。不能把“Rust测试代码”误述为“仓库已无 Python”；迁移剩余项是后续目标。
+
+- Rust native tests：主测试代码，全部业务实现回归通过 `cargo test --all-targets --locked`；
+- Rust external reference differential：S44已实跑；
+- Python legacy：仅作为跨语言第二校验/大量历史差分互操作，不是候选服务实现的一部分，也不替代 Rust测试；
+- clean-test 额外使用 PowerShell/Kiri 或 WSL 工具、Python解释器仅用于 legacy 校验和报告；用户允许 Kiri **或者** WSL 测试。v0.41.0 clean run如果 Kiri镜像拉取网络超时按 v0.40 的超时跳过规则如实标记 `skipped`，WSL 77步通过。
+
+## 4. v0.41.0 实测
+
+- Rust 总 **101通过**（32+15+8+6+3+17+19+1 Rust reference differential）；
+- `NATS_RS_REFERENCE_BIN`/`NATS_RS_CANDIDATE_BIN` 设置后 Rust外部差分 **10 normalized events PASS**；
+- 未设置时该条件测试正常 skip 返回，不伪造参考运行；
+- 既有 S44 Python差分/interop仍保留并回归；不将旧脚本数量误算为 Rust测试数量。
