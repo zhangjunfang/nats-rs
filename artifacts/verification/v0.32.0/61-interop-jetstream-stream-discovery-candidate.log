@@ -1,0 +1,2 @@
+{"found_streams": {"audit.new": "AUDIT", "events.a.b": "EVENTS", "m.x": "MULTI", "multi.a": "MULTI", "orders.new": "ORDERS"}, "names_response": {"offset": 0, "streams": ["ORDERS"], "total": 1}, "nats_py_version": "2.17.0", "subscribe_without_stream": {"ack_prefix": "$JS.ACK.ORDERS.", "acked": true, "data": "hello", "subject": "orders.new"}, "unknown_not_found": true}
+nats-py JetStream stream discovery interop result: PASS (/tmp/nats-rs-clean.YlGUpvsf/target/release/nats-rs)
