@@ -2,6 +2,35 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.39.0] - 2026-12-21
+
+### 新增
+
+- S43 `/jsz?consumers=1` JetStream-on `consumer_detail`（单节点内存 stream、durable pull consumer）：
+  - `consumers_option` 隐含 streams/accounts；`account_details[$G].stream_detail[]` 内按 name 排序输出 `consumer_detail[]`；无consumer/无stream的 S42 路径保持；
+  - ConsumerInfo 投影：`stream_name/name/created`、`delivered{consumer_seq,stream_seq[,last_active]}`、`ack_floor{...[,last_active]}`、`num_ack_pending/num_redelivered/num_waiting:0/num_pending/ts`；无 config=1 时去 `type`/`config`；
+  - `config=1` 增加 target consumer config，`jsz_target_stream_config` metadata过滤同样用于 consumer：仅保留 `_nats.req.level:"0"` 与用户metadata，剥离 `_nats.level/_nats.ver`；create/INFO API response仍保留完整config；
+  - `JsConsumer` 增加 `last_active:Option<String>`/`ack_last_active:Option<String>`；三条交付路径（pull新消息/push/重投）赋值 `last_active=Some(js_now())`，`js_ack` 成功移除pending并推进floor时赋值 `ack_last_active=Some(js_now())`；`js_consumer_json` 在 delivered/ack_floor 分别条件输出 last_active（也覆盖 API ConsumerInfo 的真实字段）；
+  - `CONSUMER.MSG.NEXT` pull交付返回 None **不再**增加 API total/errors或使 exact=false；wrapper仅 `Some(response)` 计数，只有 `DIRECT.GET.*` 的 None 标记 exact=false（DIRECT.GET动态jsz仍501）；consumer pull/ACK全序列 API counters保持 create+info后的2/0。
+  - 覆盖 pull worker 状态：创建后 delivered0/0 ack_floor0/0 pending2；首条hello交付未ACK delivered1/1+last_active、ack_floor0/0缺失、num_ack_pending1/num_pending1；ACK后ack_floor1/1+last_active、ack_pending0/pending1；第二条world!!交付未ACK delivered2/2、ack_floor1/1+last_active、ack_pending1/pending0；第二次ACK后ack_floor2/2、ack_pending0/pending0；断开保持。
+- 测试/工具链：
+  - S42 Rust测试扩展 consumer_detail 与两次pull/ACK断言（monitoring测试数仍16，总Rust仍**99**）；新增delta last_active也随既有JetStream19测试回归；
+  - 新增 `tests/differential/monitoring_jsz_consumer_detail.py` **12归一化事件**、`tests/interop/monitoring_jsz_consumer_detail.py` 参考/候选各**12检查**（全字段顶层/account/stream/consumer/config/last_active）；
+  - `scripts/clean-test.sh` 72→**74步**：第73 S43差分/日志104，第74 S43 interop/日志105–106；summary增加 `monitoring_jsz_consumer_detail_differential`、`..._interop_candidate/reference`、`..._differential_scenarios`；Kiri仍第68步/9检查；
+  - 新增 S43 五图文档；README/docs README/architecture/verification/traceability/upstream-baseline/CHANGELOG同步；版本 **0.39.0**、**43 场景/215 图**；S42文档/README边界同步：S42所列 consumer_detail未实现已由S43补齐（仅本场景pull子集）。
+
+### 验证结果（v0.39.0 clean run）
+
+- clean-test **74步全通过**，证据 `artifacts/verification/v0.39.0/`；
+- Rust **99通过**（32单元+15 core+8 governance+6 authorization+3 TLS+16 monitoring+19 JetStream）；
+- S43差分12事件一致；HTTP interop参考/候选各12检查通过；S42差分22/interop22回归通过；Kiri9/9；
+- `api counters` pull/ACK保持2/0与参考一致。
+
+### 明确未实现 / 边界
+
+- 仅 durable pull consumer C1 的 create→pull→explicit ACK 子集；不覆盖 push consumer、num_waiting持续请求、pull no_wait超时、NAK/ack_wait重投后的Jsz consumer_detail（num_redelivered仅现有状态公式/本序列0）、pause/priority_groups/deliver_subject/idle heartbeat/flow control、consumer更新/删除后详情、direct consumers、多consumer排序之外语义、cluster/replicas/meta、file/Raft、mirror/source；
+- DIRECT.GET counters、JS-on `$SYS`、多账户/集群/TLS auth/MQTT/WebSocket/JWT等既有未实现保持；仅声明已测事件与字段1:1，不外推全部JetStream。
+
 ## [0.38.0] - 2026-12-21
 
 ### 新增
@@ -1395,3 +1424,4 @@
 [0.36.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.36.0
 [0.37.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.37.0
 [0.38.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.38.0
+[0.39.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.39.0

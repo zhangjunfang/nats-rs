@@ -1,5 +1,7 @@
 # S42 `/jsz`：JetStream 开启的动态用量、API 计数与 stream_detail 摘要
 
+> **v0.39.0 更新**：S43 已补齐 `consumers=1` 且已有 consumer 时的 `consumer_detail`（pull/ACK、last_active、config target）。下文中“consumer_detail 未实现/501”的说明是 S42（v0.38.0）当时边界，现以 [S43](S43-monitoring-jsz-consumer-detail.md) 为准；S42 的顶层动态/API counters/stream_detail/config/raft 范围保持。
+
 **范围**：在 S39（JetStream-on 原始空账户）与既有内存 JetStream API（stream/consumer create/info/publish）基础上，补齐单节点内存 stream 场景的 `/jsz` 动态投影：顶层 `JetStreamStats`/API counters、`account_details` 用量，以及 `streams=1` 的 `stream_detail` 摘要（可选 `config=1`、`raft=1`）。上游：`server/monitor.go` `JSInfo`/`Jsz`/`accountDetail`/`StreamDetail`/`StreamState`；`server/jetstream.go` `jsAccount.apiTotal/apiErrors`/`usageStats`/`storageTotals`；`server/stream.go` `state()`、`targetStreamConfig`；`server/jetstream_api.go` API 响应计数。
 
 ## 已对齐行为
@@ -44,7 +46,7 @@
 
 ### 4. 明确未对齐
 
-- `?consumers=1` 且存在至少一个 consumer：参考200并含 `consumer_detail`（name/created/delivered/ack_floor/num_pending/num_redelivered/num_waiting/stream_name/ts，config=1 时还含 consumer config）；候选明确501 `jetstream /jsz with streams or API activity is not supported`。尚无 consumer 时该选项等价 streams 并已对齐。
+- `?consumers=1` 且存在至少一个 consumer：S42当时未实现；v0.39 S43 已对这组 pull consumer create→pull→explicit ACK 序列对齐 `consumer_detail`（S43文档；push/redelivery/wait等仍未实现）。
 - `DIRECT.GET.*` header-only 回复后的动态 `/jsz` 返回501（API counters 子集未覆盖该路径）；stream/consumer 删除/更新/purge 等 API 的 counters 虽被通用 wrapper 计入，但动态投影的 stream 摘要仅保证本场景 create/info/publish/consumer create 序列；不实现真实 API error payload 之外的重试计数细节。
 - 仅 storage memory、单节点、单账户、单 stream 语义已测；file/Raft 集群、replicas/peer/meta、mirror/source、consumer/direct consumer 详情、stream config 热更新/删除后的完整详情等未实现。
 - 真实系统服务/多账户、routes/gateway/leafnode、MQTT/WebSocket、operator/JWT、HTTP auth/HTTPS、完整配置热重载、性能负载等未实现。
@@ -53,11 +55,11 @@
 
 - Rust 总 **99 通过，0 失败**（库单元32 + core15 + governance8 + authorization6 + TLS3 + monitoring **16** + JetStream19）；新增 `jsz_dynamic_usage_api_counters_and_stream_details`：
   - missing INFO API 1/1；create后 top2/1、accounts detail无 stream_detail；streams1 details空 state；config选项 metadata剥离；raft flags；
-  - 两条普通 publish 后 messages/bytes/memory 与 stream state；consumer create后 top3/1、consumers_leader1、stream state consumer_count1；STREAM/CONSUMER INFO后 top5/1；存在 consumer 时 `?consumers=1` 501；
+  - 两条普通 publish 后 messages/bytes/memory 与 stream state；consumer create后 top3/1、consumers_leader1、stream state consumer_count1；STREAM/CONSUMER INFO后 top5/1；存在 consumer 时 `?consumers=1` 返回 consumer_detail（S43补齐）；
   - S39测试更新：missing INFO后动态200/1/1、accounts usage而非旧501，consumer detail仍501；
 - 差分 `tests/differential/monitoring_jsz_dynamic.py`：参考/候选 **22 个归一化事件一致**：missing API后3 + create后7 + 第一消息2 + 第二消息2 + consumer后3 + STREAM INFO后1 + CONSUMER INFO后3 + 断开后1；normalize server_id/now/config max_memory/max_storage/store_dir/所有 RFC3339时间戳/多stream排序；
 - HTTP interop `tests/interop/monitoring_jsz_dynamic.py`：参考/候选各 **22 检查**，逐事件完整顶层字段、account_details、stream_detail/state/config（程序化构造预期，覆盖上述全部键与值）；
-- clean-test **72步**：第71 S42差分/日志101，第72 S42 interop/日志102–103；Kiri仍第68步/日志97；证据 `artifacts/verification/v0.38.0/`；版本检查 **42 场景/210 图**。
+- clean-test **74步**：第71 S42差分/日志101，第72 S42 interop/日志102–103；v0.39新增S43第73/74步/日志104–106；Kiri仍第68步/日志97；当前证据 `artifacts/verification/v0.39.0/`；版本检查 **43 场景/215 图**。
 
 ## 1. 业务流程图
 
@@ -70,7 +72,7 @@ flowchart LR
     E -- "accounts/acc=$G" --> F["account_details：memory=stream bytes, api counters, reserved=MAX"]
     E -- "streams=1" --> G["account_details + stream_detail：name/created/cluster/state；可选 config 投影"]
     E -- "raft=1" --> H["顶层 streams_leader/consumers_leader；无 raft_group"]
-    E -- "consumers=1 且已有 consumer" --> X["501 consumer_detail 未实现（参考200）"]
+    E -- "consumers=1 且已有 consumer" --> X["200 consumer_detail（S43补齐；pull/ACK/last_active见S43）"]
     E -- "DIRECT.GET 活动后 exact=false" --> X2["501 未对齐计数子集"]
 ```
 
@@ -140,7 +142,7 @@ sequenceDiagram
     API->>ST: consumers存储；state consumer_count1；apiTotal3
     U->>M: GET /jsz?consumers=1
     M->>ST: accountDetail optStreams+optConsumers → stream_detail[].consumer_detail[C1]
-    M-->>U: 200 含 consumer_detail（候选未实现，返回501）
+    M-->>U: 200 含 consumer_detail（S43补齐；候选=参考）
     C->>API: REQUEST STREAM.INFO.ORDERS / CONSUMER.INFO.ORDERS.C1
     API->>API: apiTotal4→5
     U->>M: GET /jsz
@@ -176,7 +178,7 @@ sequenceDiagram
     U->>M: GET /jsz?consumers=1
     F->>ST: has_consumers true（存在consumer）
     F-->>M: Err(501,"jetstream /jsz with streams or API activity is not supported")
-    M-->>U: 501 text/plain（consumer_detail未实现）
+    M-->>U: 200 consumer_detail（S43补齐；pull/ACK/last_active见S43）
     C->>API: DIRECT.GET.ORDERS... → handle返回None（header-only reply）
     API->>ST: js_api_metrics_exact=false
     U->>M: GET /jsz
@@ -191,7 +193,7 @@ sequenceDiagram
 | 顶层streams/consumers/messages/bytes/memory | Jsz累加各stream.state；usageStats bytes/memory；storage0 | State.js_streams实时计算；js_record_size subject+headers+payload+16 | Rust 0→31→64；差分/互操作全部top |
 | account_details动态用量 | accountDetail storageTotals/apiTotal/errors；reserved MAX | 同State bytes；api counters；storage0；reserved u64MAX；include规则S39 | Rust accounts/acc/streams/consumers无详情；差分/互操作 |
 | stream_detail摘要 | StreamDetail name/created/state/cluster leader；optCfg target config；optRaft flags | sort names；js_state；cluster leader=server_name；target config剥离_nats.level/_nats.ver | Rust config/raft；差分/互操作 streams/config/raft完整 |
-| consumer detail | consumers=1且已有consumer →200含consumer_detail | 候选501；无consumer时等价streams已对齐 | Rust存在consumer后501；差分不纳入；文档明确未对齐 |
+| consumer detail | consumers=1且已有consumer →200含consumer_detail | S43补齐（v0.38当时501）；pull/ACK/last_active/config target见S43 | Rust S42测试扩展断言；S43 diff12/interop12 |
 | DIRECT.GET counters | 参考内部header-only reply计入其API统计 | exact=false→动态501 | Rust wrapper；文档明确未对齐 |
 | JS off/原始空账户回归 | S38 disabled、S39 pristine | 原路径保持，S39测试更新为动态1/1 | Rust16 monitoring全通过；旧差分/互操作clean回归 |
 

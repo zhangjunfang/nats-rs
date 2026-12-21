@@ -373,8 +373,10 @@ struct JsConsumer {
     next_seq: u64,
     delivered_stream_seq: u64,
     delivered_consumer_seq: u64,
+    last_active: Option<String>,
     ack_floor_stream_seq: u64,
     ack_floor_consumer_seq: u64,
+    ack_last_active: Option<String>,
     pending: BTreeMap<u64, JsPending>,
 }
 
@@ -2172,7 +2174,7 @@ fn js_consumer_json(
                 && filter.is_none_or(|pattern| subject_matches_filter(&message.subject, pattern))
         })
         .count();
-    serde_json::json!({
+    let mut info = serde_json::json!({
         "type": format!("io.nats.jetstream.api.v1.{kind}"),
         "stream_name": stream_name,
         "name": consumer.name,
@@ -2195,7 +2197,14 @@ fn js_consumer_json(
         "num_waiting": 0,
         "num_pending": num_pending,
         "ts": js_now(),
-    })
+    });
+    if let Some(last_active) = &consumer.last_active {
+        info["delivered"]["last_active"] = Value::String(last_active.clone());
+    }
+    if let Some(last_active) = &consumer.ack_last_active {
+        info["ack_floor"]["last_active"] = Value::String(last_active.clone());
+    }
+    info
 }
 
 fn js_consumer_list_item(stream: &JsStream, stream_name: &str, consumer: &JsConsumer) -> Value {
@@ -2277,6 +2286,7 @@ fn js_consumer_next(
     for message in redelivery_messages {
         consumer.delivered_stream_seq = message.seq;
         consumer.delivered_consumer_seq = consumer.delivered_consumer_seq.saturating_add(1);
+        consumer.last_active = Some(js_now());
         let consumer_seq = consumer.delivered_consumer_seq;
         let Some(pending) = consumer.pending.get_mut(&message.seq) else {
             continue;
@@ -2300,6 +2310,7 @@ fn js_consumer_next(
         consumer.next_seq = message.seq.saturating_add(1);
         consumer.delivered_stream_seq = message.seq;
         consumer.delivered_consumer_seq = consumer.delivered_consumer_seq.saturating_add(1);
+        consumer.last_active = Some(js_now());
         let consumer_seq = consumer.delivered_consumer_seq;
         consumer.pending.insert(
             message.seq,
@@ -2391,6 +2402,7 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
         consumer.next_seq = message.seq.saturating_add(1);
         consumer.delivered_stream_seq = message.seq;
         consumer.delivered_consumer_seq = consumer.delivered_consumer_seq.saturating_add(1);
+        consumer.last_active = Some(js_now());
         let consumer_seq = consumer.delivered_consumer_seq;
         if !ack_none {
             consumer.pending.insert(
@@ -2522,6 +2534,7 @@ fn js_ack(state: &mut State, subject: &str, payload: &[u8]) {
     if let Some(pending) = consumer.pending.remove(&stream_seq) {
         consumer.ack_floor_stream_seq = consumer.ack_floor_stream_seq.max(stream_seq);
         consumer.ack_floor_consumer_seq = consumer.ack_floor_consumer_seq.max(pending.consumer_seq);
+        consumer.ack_last_active = Some(js_now());
     }
 }
 
@@ -3144,8 +3157,10 @@ fn handle_js_api(
             next_seq,
             delivered_stream_seq,
             delivered_consumer_seq: 0,
+            last_active: None,
             ack_floor_stream_seq,
             ack_floor_consumer_seq: 0,
+            ack_last_active: None,
             pending: BTreeMap::new(),
         };
         let response = js_consumer_json(stream, stream_name, &consumer, "consumer_create_response");
@@ -3433,11 +3448,11 @@ fn publish_client_message(
     if shared.config.jetstream && subject.starts_with("$JS.API.") {
         if let Some(reply) = reply.filter(|value| !value.is_empty()) {
             let response = handle_js_api(shared, state, subject, payload, Some(reply));
-            state.js_api_total = state.js_api_total.saturating_add(1);
-            if response.is_none() {
+            if response.is_none() && subject.starts_with("$JS.API.DIRECT.GET.") {
                 state.js_api_metrics_exact = false;
             }
             if let Some(response) = response {
+                state.js_api_total = state.js_api_total.saturating_add(1);
                 if serde_json::from_slice::<Value>(&response)
                     .ok()
                     .and_then(|value| value.get("error").cloned())
@@ -4684,11 +4699,7 @@ fn jsz_json(
     ) = {
         let state = lock_state(&shared.state);
         let pristine = state.js_streams.is_empty() && !state.js_api_activity;
-        let has_consumers = state
-            .js_streams
-            .values()
-            .any(|stream| !stream.consumers.is_empty());
-        if !pristine && (!state.js_api_metrics_exact || (consumers_option && has_consumers)) {
+        if !pristine && !state.js_api_metrics_exact {
             return Err(unsupported_dynamic());
         }
         let api_total = state.js_api_total;
@@ -4713,7 +4724,7 @@ fn jsz_json(
             })
             .sum();
         let mut stream_details = Vec::new();
-        if streams_option && !pristine {
+        if (streams_option || consumers_option) && !pristine {
             let mut names: Vec<&String> = state.js_streams.keys().collect();
             names.sort();
             for name in names {
@@ -4726,6 +4737,27 @@ fn jsz_json(
                 });
                 if config_option {
                     item["config"] = jsz_target_stream_config(&stream.config);
+                }
+                if consumers_option && !stream.consumers.is_empty() {
+                    let mut consumer_names: Vec<&String> = stream.consumers.keys().collect();
+                    consumer_names.sort();
+                    let mut consumer_details = Vec::with_capacity(consumer_names.len());
+                    for consumer_name in consumer_names {
+                        let consumer = &stream.consumers[consumer_name];
+                        let mut info =
+                            js_consumer_json(stream, name, consumer, "consumer_info_response");
+                        if let Some(object) = info.as_object_mut() {
+                            object.remove("type");
+                            if !config_option {
+                                object.remove("config");
+                            } else if let Some(config) = object.get("config").cloned() {
+                                object
+                                    .insert("config".to_owned(), jsz_target_stream_config(&config));
+                            }
+                        }
+                        consumer_details.push(info);
+                    }
+                    item["consumer_detail"] = Value::Array(consumer_details);
                 }
                 stream_details.push(item);
             }

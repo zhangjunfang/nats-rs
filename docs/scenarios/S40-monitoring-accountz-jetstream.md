@@ -33,7 +33,7 @@
 - 差分 `tests/differential/monitoring_accountz_jetstream.py`：参考/候选 **11 个归一化事件一致**：idle `$G`、idle `$G&include_unused=true` + `$G` 九动态状态（after-subs/first-pub/same-client-l1/second-client-cache-hit/subscribe-bar/pub-following-insert/unsub-bar/first-disconnect/second-disconnect）；normalize server_id/now/update_time、imports按(to,subject)排序；其余完整JSON；
 - HTTP interop `tests/interop/monitoring_accountz_jetstream.py`：参考/候选各 **11 个检查**，逐事件完整顶层/account_detail（imports5精确、jetstream_enabled、计数/stats）；
 - 参考探测（不入库）确认 JS-on `$G` 全链路稳定；同时几次独立运行观察到 JS-on `$SYS` 异步漂移（5/4、6/4、6/5），因此不将其列为通过/失败用例，而是从候选明确501；
-- clean-test **72步**；S40差分日志94/interop95–96；当前证据 `artifacts/verification/v0.38.0/`；版本检查 **42场景/210图**。
+- clean-test **74步**；S40差分日志94/interop95–96；当前证据 `artifacts/verification/v0.39.0/`；版本检查 **43场景/215图**。
 
 ## 不包含 / 明确未对齐
 
@@ -158,7 +158,7 @@ sequenceDiagram
 | JS on `$SYS` | 内部统计启动后异步漂移（观测5/4、6/4、6/5…） | 始终501 `account detail is not supported`，不输出固定猜测值 | Rust idle/活动后501；S40文档修正；差分不再包含SYS |
 | JS on G API活动后 | 参考200动态（虚拟import fanout等） | `js_api_activity=true`→501 | Rust S39 API测试；文档明确未对齐 |
 | JS off S34-S36回归 | seed4/imports4；SYS idle固定56 | 未改 | Rust/S36/S37旧差分继续通过 |
-| 统计/文档同步 | v0.38.0 | 42场景/210图；Rust99；clean-test72步 | clean-test/version/Kiri |
+| 统计/文档同步 | v0.38.0 | 43场景/215图；Rust99；clean-test74步 | clean-test/version/Kiri |
 
 **差分结果**：`monitoring_accountz_jetstream.py` 参考/候选 **11 事件一致**（G only）。
 

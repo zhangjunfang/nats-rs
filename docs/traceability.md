@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.38.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.39.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -66,6 +66,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 [tests/differential/monitoring_accountz_jetstream.py](../tests/differential/monitoring_accountz_jetstream.py) 对 S40 比较 JetStream 开启 `/accountz` 共 **11 个归一化事件**（v0.37 修正为 G only）：idle `$G` 与 `&include_unused=true` 两条 + `$G` 九动态状态；仅 server_id/now/update_time 归一化、imports排序，其余完整对象精确。参考 JS-on `$SYS` 无客户端也异步漂移（5/4、6/4、6/5…），已从差分移除。
 [tests/differential/monitoring_subsz_jetstream.py](../tests/differential/monitoring_subsz_jetstream.py) 对 S41 比较 JetStream 开启 `/subsz?acc=$G` 共 **19 个归一化事件**（G only）：idle stats/details/page/test-miss/offset-defaults/unknown 6 + after-subs3 + after-first-pub4 + after-second2 + after-unsub2 + after-close2；仅server_id/now及内部cid<5→4归一化，完整stats/详情对象精确。
 [tests/differential/monitoring_jsz_dynamic.py](../tests/differential/monitoring_jsz_dynamic.py) 对 S42 比较 JetStream on `/jsz` 动态共 **22 个归一化事件**：missing API后3 + create后7 + 第一消息后2 + 第二消息后2 + consumer后3 + STREAM.INFO后1 + CONSUMER.INFO后3 + 断开后1；normalize server_id/now/config.max_*/store_dir/RFC3339时间戳/stream_detail按name排序，其余顶层/account_details/stream_detail/state/config精确。
+[tests/differential/monitoring_jsz_consumer_detail.py](../tests/differential/monitoring_jsz_consumer_detail.py) 对 S43 比较 JetStream on `/jsz?consumers=1` consumer_detail 共 **12 个归一化事件**：consumer创建后5 options + 首条交付/ACK/配置3 + 第二条交付/ACK/streams-config3 + 断开1；normalize server_id/now/config.max_*/store_dir/RFC3339 last_active/created/ts与stream/consumer名排序，其余完整对象精确。
 
 ## 总表
 
@@ -113,6 +114,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 | S40 Monitoring `/accountz` JetStream-on G | `server/accounts.go` defaults；`server/jetstream.go` enableJetStream JS.API import；`server/monitor.go` accountInfo；`server/sublist.go` Stats；`server/client.go` L1/SUB/UNSUB/RemoveBatch | `src/server.rs` g_sublist_seed 5/4、State::new(seed)；accountz `$G` JS-on imports5/真实stats/jetstream_enabled，API活动后501；JS-on `$SYS`始终501（v0.37移除不稳定固定58投影） | `tests/monitoring.rs` 16（`accountz_jetstream_on_g_dynamic_and_sys_unsupported`，总99）；单元32；差分11事件；HTTP interop11检查；独立探测G两客户端全链路与参考SYS异步漂移 | idle `$G`+include_unused 2事件与G九动态态共11事件全字段一致（仅server_id/now/update_time/imports排序归一化）；G imports5完整对象 | **部分对齐**：仅JS on G普通应用主题动态（API活动后501）；JS-on SYS因参考无客户端异步漂移不实现501；虚拟JS.API import真实fanout/服务/多账户/集群未实现 |
 | S41 Monitoring `/subsz` JetStream-on G | `server/monitor.go` HandleSubsz/Subsz/SubDetail/newSubDetail；`server/jetstream.go` enableJetStream `$JS.API.>`；`server/sublist.go` Stats/localSubs；`server/client.go` L1/SUB/UNSUB/RemoveBatch | `src/server.rs` `virtual_g_sub_details(jetstream)`追加sid5 `$JS.API.>`、`g_subsz_details(state,jetstream)`、`subsz_json` G JS-on stats/details（js_api_activity后501）；JS-on SYS/aggregate始终501 | `tests/monitoring.rs` 16（新增 `subsz_jetstream_on_g_details_and_sys_aggregate_unsupported`，总99）；单元32；差分19事件；interop19检查；Kiri9检查含subsz G；独立探测完整 | G idle/details/page/test/offset/unknown 6事件 + after-subs3 + after-first-pub4 + after-second2 + after-unsub2 + after-close2 =19全字段一致；内部5条含sid5 `$JS.API.>`、客户端msgs/qgroup/test/分页；仅server_id/now与内部cid3/4→4归一化 | **部分对齐**：仅JS on G普通应用主题动态/详情；API活动后501；JS-on SYS/aggregate/详情因参考异步漂移501；真实JS.API import fanout/响应、stream详情/多账户/集群未实现 |
 | S42 Monitoring `/jsz` JetStream-on dynamic | `server/monitor.go` JSInfo/Jsz/accountDetail/StreamDetail；`server/jetstream.go` apiTotal/apiErrors/usageStats；`server/stream.go` state/targetStreamConfig | `src/server.rs` State js_api_total/errors/metrics_exact；wrapper计数；jsz_json动态stats/account_details/stream_detail摘要；jsz_target_stream_config metadata投影；raft leaders；有consumer时consumers=1仍501 | `tests/monitoring.rs` 16（新增jsz_dynamic_usage_api_counters_and_stream_details，总99）；单元32；差分22事件；interop22检查；Kiri9；S39测试动态更新 | 22事件全字段一致（仅server_id/now/machine max/store_dir/RFC3339/stream排序归一化）；缺失INFO1/1→create2/1→consumer3/1→info4/1→cinfo5/1；messages0→1(31)→2(64)；config target metadata仅req.level | **部分对齐**：单节点单账户内存stream顶层/account usage/stream_detail摘要；已有consumer的consumer_detail、DIRECT.GET counters、file/Raft集群、mirror/source、删除更新全量详情等未实现 |
+| S43 Monitoring `/jsz` JetStream-on consumer_detail | `server/monitor.go` accountDetail optConsumers/optCfg；`server/consumer.go` ConsumerInfo/SequenceInfo.Info/LastActive/num counters；`server/jetstream_api.go` pull不计API counters | `src/server.rs` JsConsumer last_active/ack_last_active；交付路径与js_ack更新；js_consumer_json条件last_active；jsz_json consumer_detail/config target metadata过滤；wrapper仅Some响应计数 | `tests/monitoring.rs` 16（S42测试扩展consumer_detail与两次pull/ACK断言，总99）；单元32；差分12事件；interop12检查；Kiri9；S42回归 | 12事件全字段一致（仅server_id/now/machine max/store_dir/RFC3339/server名排序归一化）；create后delivered0/0 pending2；hello未ACK delivered1/1+last_active ackpending1 pending1；ACK后ack_floor1/1+last_active pending1；world!!未ACK delivered2/2 ackpending1 pending0；ACK后floor2/2；pull/ACK API保持2/0 | **部分对齐**：durable pull consumer create→pull→explicit ACK；push、持续waiting、NAK/ack_wait重投、pause/priority、更新删除、direct consumer、cluster/file/Raft/mirror等未实现 |
 
 ## 逐场景证据索引
 
@@ -681,16 +683,24 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - 验证：`tests/monitoring.rs` 16（新增 `jsz_dynamic_usage_api_counters_and_stream_details`，总99）；库单元32；`monitoring_jsz_dynamic.py` 22事件；interop参考/候选各22检查；S39测试更新；Kiri9检查；clean-test72步，日志101–103。
 - 明确差异：仅单节点/单账户/内存stream、显式store_dir；存在consumer时consumer_detail 501；DIRECT.GET counters未覆盖（501）；file/Raft集群、mirror/source、replicas/peer/meta_cluster、stream/consumer删除更新后的全量详情、真实系统服务/多账户等未实现。
 
+### S43
+
+- 上游：`server/monitor.go` `accountDetail`（opts.Consumer→opts.Streams；optConsumers遍历public consumers，!optCfg时Config=nil）；`server/consumer.go` `infoWithSnapAndReply`/`ConsumerInfo`/`SequenceInfo.Consumer/Stream/Last`；`NumAckPending/NumRedelivered/NumWaiting/NumPending`；`server/jetstream_api.go` pull/ACK不计apiTotal/errors。
+- Rust：`src/server.rs` `JsConsumer.last_active/ack_last_active:Option<String>`；pull新消息/push/重投三处交付赋值`js_now()`；`js_ack`推进floor赋值`ack_last_active`；`js_consumer_json` delivered/ack_floor条件last_active；`jsz_json` consumers_option生成stream_detail+consumer_detail并过滤target consumer metadata；wrapper仅`Some(response)`计数，NEXT None不计/exact保持，仅DIRECT.GET None exact=false。
+- 图与说明：[S43-monitoring-jsz-consumer-detail.md](scenarios/S43-monitoring-jsz-consumer-detail.md)。
+- 验证：`tests/monitoring.rs` 16（S42测试扩展consumer_detail与两次pull/ACK断言，总99）；库单元32；`monitoring_jsz_consumer_detail.py` 12事件；interop参考/候选各12检查；S42 diff22/interop22回归；Kiri9；clean-test74步，日志104–106。
+- 明确差异：仅单节点/单账户/内存stream durable pull consumer C1 create→pull→explicit ACK；push consumer、持续waiting请求、no_wait超时、NAK/ack_wait重投后Jsz consumer_detail、pause/priority_groups/deliver_subject/idle heartbeat/flow control、consumer更新/删除、direct consumers、cluster/file/Raft/mirror/source、DIRECT.GET counters、多账户未实现。
+
 ## 非场景性的版本追踪
 
 | 要求 | 实现/证据 |
 |---|---|
-| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.38.0`；`VERSION` 文件同步为 `0.38.0` |
+| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.39.0`；`VERSION` 文件同步为 `0.39.0` |
 | 上游目标版本 | `TARGET_NATS_VERSION="2.15.4"`，`INFO.version="2.15.4"` |
-| Git 标签 | `v0.38.0`（v0.1.0 至 v0.37.0 历史标签保留） |
+| Git 标签 | `v0.39.0`（v0.1.0 至 v0.38.0 历史标签保留） |
 | 变更记录 | [CHANGELOG.md](../CHANGELOG.md) |
 | 文档同步检查 | `scripts/check-version.sh` 校验 Cargo/VERSION/CHANGELOG/文档存在同一版本 |
-| 干净环境证据 | [verification.md](verification.md)；`artifacts/verification/v0.38.0/`；旧版本证据保留于各自版本目录 |
+| 干净环境证据 | [verification.md](verification.md)；`artifacts/verification/v0.39.0/`；旧版本证据保留于各自版本目录 |
 
 ## 尚未进入追踪矩阵的功能（因此不能宣称总体 1:1）
 
@@ -771,3 +781,9 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - 实现 S42：State API counters（total/errors/exact）；`/jsz` JS on动态 streams/consumers/messages/bytes/memory、api total/errors、account_details用量、stream_detail摘要/state/config target/raft leaders；已有consumer的consumer_detail仍501；DIRECT.GET计数子集501。
 - Rust **99** 通过（32单元+15 core+8 governance+6 authorization+3 TLS+16 monitoring+19 JetStream）；S42差分**22事件**、interop参考/候选各**22检查**；Kiri9检查；clean-test **72步**全通过（第71 S42差分/日志101、第72 interop/日志102–103；Kiri仍68/日志97）；版本0.38.0、**42场景/210图**；证据 `artifacts/verification/v0.38.0/`。
 - 明确限制：存在consumer时consumer_detail、direct consumer、DIRECT.GET counters、file/Raft集群、mirror/source、replicas/meta、删除更新完整详情、多账户等未实现。
+
+## v0.39.0（S43 `/jsz` consumer_detail、pull/ACK、last_active）
+
+- 实现 S43：JsConsumer.last_active/ack_last_active；交付/ACK路径更新；js_consumer_json条件last_active；jsz_json consumers=1生成stream_detail[].consumer_detail（target config metadata仅req.level）；wrapper仅Some response计API总数，pull NEXT不计数/exact保持。
+- Rust **99**通过（32单元+15 core+8 governance+6 authorization+3 TLS+16 monitoring+19 JetStream）；S43差分**12事件**、interop参考/候选各**12检查**；S42差分22/interop22回归；Kiri9检查；clean-test **74步**全部通过（第73 S43差分/log104、74 interop/log105–106；Kiri仍68/log97）；版本0.39.0、**43场景/215图**；证据 `artifacts/verification/v0.39.0/`。
+- 明确限制：仅durable pull consumer C1 create→pull→explicit ACK子集；push/持续waiting/no_wait/NAK重投/consumer更新删除/direct consumers/cluster/file/Raft/mirror/source/DIRECT.GET counters/多账户等未实现。

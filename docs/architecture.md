@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.38.0）
+# 架构与并发模型（v0.39.0）
 
 ## 模块
 
@@ -88,7 +88,7 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.38.0 的事务边界
+## v0.39.0 的事务边界
 
 - **原子快照**：SUB/UNSUB 改 trie 和 SID 索引在同一把锁内完成；发布匹配和选中投递也在同一把锁内完成。
 - **Sublist 统计与缓存（S36）**：`State::new` 为默认 `$G` 预置 4 条虚拟服务导入计数（count/inserts/genid=4，
@@ -136,12 +136,18 @@ Arc<ServerShared>
   固定58订阅/5 exports 投影不可靠，已移除；`/accountz?acc=$SYS` 在 JS on 始终501 `account detail is not supported`。
   JS off仍无客户端+idle56/4 exports。API活动后 G 分支跳过返回501（未实现 API/系统主题虚拟import动态）。
 - **`/jsz` JS-on 动态（S42）**：`State` 跟踪 `js_api_total/js_api_errors` 与 `js_api_metrics_exact`；调用
-  `publish_client_message` 的 JS API 分支对每个带 reply 的处理请求 wrapper 计数，JSON error响应 errors++；
-  `DIRECT.GET.*` 返回None时 exact=false。`jsz_json` JS on且显式store_dir后，在State锁内计算 streams/
+  `publish_client_message` 的 JS API 分支只对返回 `Some(response)` 的JSON响应计数，response含error则errors++；
+  `CONSUMER.MSG.NEXT` pull返回None不计数/exact保持；仅 `DIRECT.GET.*` 返回None时 exact=false。
+  `jsz_json` JS on且显式store_dir后，在State锁内计算 streams/
   consumers/messages、按 `js_record_size` 汇总 bytes（memory=bytes, storage0）；生成按name排序的
   `stream_detail`（js_state + cluster leader；config=1 使用 `jsz_target_stream_config` 仅剥离 `_nats.level`/
-  `_nats.ver` metadata；raft=1 单节点 counts leaders）。`consumers=1` 仅当 has_consumers=false 时允许，
-  存在consumer仍501；JS off与原始空账户S39路径保持。详细边界见 S42。
+  `_nats.ver` metadata；raft=1 单节点 counts leaders）；JS off与原始空账户S39路径保持。详细边界见 S42。
+- **`/jsz` consumer_detail（S43）**：`(streams_option||consumers_option)` 时生成stream_detail；consumers=1且
+  stream有consumer时对按name排序的consumer克隆 `js_consumer_json`，移除`type`，!config_option移除`config`，
+  config_option时用同一个 `jsz_target_stream_config` 过滤consumer metadata（仅保留`_nats.req.level`/用户metadata）。
+  `JsConsumer.last_active/ack_last_active:Option<String>` 由pull/push/redeliver交付和 `js_ack` 推进floor时
+  记录 `js_now()`，`js_consumer_json` 的 `delivered/ack_floor` 条件输出 `last_active`；API ConsumerInfo
+  同样受益。`CONSUMER.MSG.NEXT` 不进入API counters；详细边界见 S43。
 - **Kiri 容器验证（v0.36.0 工具链）**：`scripts/kiri-smoke.ps1` 通过 Kiri 容器运行时启动候选（Debian挂载
   Linux release，`--entrypoint /candidate`）与官方 `nats:2.15.4` 容器，使用 Kiri 发布随机 loopback 端口；
   原始 TCP 客户端验证 CONNECT/SUB/PUB/MSG/PONG，HTTP 客户端验证 JetStream-on `/jsz` 原始空账户、一次
