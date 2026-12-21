@@ -27,7 +27,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\kiri-smoke.ps1 `
 
 ## 脚本做什么
 
-1. 读取 `kiri engine status --json`；未运行则 `kiri engine start`。检查 `nats:2.15.4`、`debian:bookworm-slim` 镜像存在性（`kiri images`），缺失才 `kiri pull`。
+1. 读取 `kiri engine status --json`；未运行则 `kiri engine start`。检查 `nats:2.15.4`、`debian:bookworm-slim` 镜像存在性（`kiri images`），缺失才 `kiri pull`；拉取遇到网络 `unexpected EOF` 等瞬时失败时最多重试4次，并在重试前检查/重启本次启动的 Kiri 引擎。
 2. 为候选/参考分配 4 个互不相同的随机空闲 loopback 发布端口（各 client/monitor）；Kiri 的 WSL port proxy 在旧容器退出后可能短暂保留端口，Windows TcpListener 探测不是预留，因此 docker `run` 遇到 `Bind ... port is already allocated` 时丢弃该组端口、重新探测并最多重试4次。使用 `kiri run -d --rm --name ... -p 127.0.0.1:<host>:<container>` 启动：
    - 候选：`-v <candidate>:/candidate:ro --entrypoint /candidate debian:bookworm-slim -a 0.0.0.0 -p <client> -m <monitor> -n kiri-candidate --jetstream --store_dir /data`
    - 参考：`nats:2.15.4 -a 0.0.0.0 -p <client> -m <monitor> -n kiri-reference --jetstream --store_dir /data`

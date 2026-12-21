@@ -188,8 +188,24 @@ Write-Step "Kiri engine $($engineJson.version) API $($engineJson.api_version)"
 $images = (Invoke-Kiri @('images') -AllowFailure).Output -join "`n"
 foreach ($image in @('nats:2.15.4', 'debian:bookworm-slim')) {
     if ($images -notmatch [regex]::Escape($image)) {
-        Write-Step "pulling $image"
-        Invoke-Kiri @('pull', $image) | Out-Null
+        $pulled = $false
+        for ($pullAttempt = 1; $pullAttempt -le 4 -and -not $pulled; $pullAttempt++) {
+            Write-Step "pulling $image (attempt $pullAttempt)"
+            $pullResult = Invoke-Kiri @('pull', $image) -AllowFailure
+            if ($pullResult.Code -eq 0) {
+                $pulled = $true
+                break
+            }
+            Write-Step "pull failed; retrying after checking the Kiri engine"
+            Start-Sleep -Seconds 3
+            $stateLine = (Invoke-Kiri @('engine', 'status', '--json') -AllowFailure).Output -join "`n"
+            try { $stateJson = $stateLine | ConvertFrom-Json } catch { $stateJson = $null }
+            if ($null -eq $stateJson -or $stateJson.state -ne 'running') {
+                Invoke-Kiri @('engine', 'start') -AllowFailure | Out-Null
+                Start-Sleep -Seconds 2
+            }
+        }
+        if (-not $pulled) { throw "failed to pull $image after 4 attempts: $($pullResult.Output -join ' ')" }
     }
 }
 
