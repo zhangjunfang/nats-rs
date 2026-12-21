@@ -25,7 +25,7 @@
 
 **验证**：
 
-- Rust 测试 **97 通过，0 失败**（v0.31.0 引入时为92；v0.32.0 +2 `/subsz`→94；v0.33.0 +2 `/jsz`→96、monitoring 13；v0.35.0 +1 accountz JS-on→97、monitoring 14）：29 单元中的 `sublist` 测试增加 3 个（共 32 个库单元测试），S36 当时 monitoring 8→9；新增 `accountz_g_detail_tracks_publish_l1_cache_hits_and_removals`，并更新已有 `accountz_default_list_unknown_account_and_sys_detail_not_implemented` 为“有 PUB 后 `$G` 为 200、`$SYS` 仍 501”；
+- Rust 测试 **98 通过，0 失败**（v0.31.0 引入时为92；v0.32.0 +2 `/subsz`→94；v0.33.0 +2 `/jsz`→96、monitoring 13；v0.35.0 +1 accountz JS-on→97、monitoring 14；v0.37.0 +1 subsz JS-on→98、monitoring 15）：29 单元中的 `sublist` 测试增加 3 个（共 32 个库单元测试），S36 当时 monitoring 8→9；新增 `accountz_g_detail_tracks_publish_l1_cache_hits_and_removals`，并更新已有 `accountz_default_list_unknown_account_and_sys_detail_not_implemented` 为“有 PUB 后 `$G` 为 200、`$SYS` 仍 501”；
 - 差分 `tests/differential/monitoring_accountz_detail.py` 扩为 **22 个归一化事件**：原 S34/S35 的空闲 `$G/$SYS` 6 事件保留，另加 `$G` 在 8 个连续状态下的 16 条事件；
 - HTTP 互操作 `tests/interop/monitoring_accountz_detail.py` 扩为 **13 个检查**：原空闲 `$G/$SYS` 4 条加 subscribed-before-publish 1 条，再加 8 个动态状态检查；参考与候选均通过；
 - 另外用独立参考/候选探测脚本覆盖（不作为 clean-test 产物）：同一客户端重复 PUB 的 L1 复用、第二客户端共享缓存命中、无兴趣发布的空缓存、通配符 `foo.*`/`>`、队列组（同组多成员只计 1、多个队列组分别计数）、自动退订、字面量与通配符 `UNSUB` 的缓存失效、`no_responders` 额外匹配、无效发布、多客户端断开 `RemoveBatch`。这些探测的统计输出（除故意构造错误 HPUB 的客户端断开差异外）参考与候选一致；

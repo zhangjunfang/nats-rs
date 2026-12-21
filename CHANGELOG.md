@@ -2,6 +2,34 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.37.0] - 2026-12-21
+
+### 新增
+
+- S41 `/subsz` 的 JetStream 开启 `$G` 动态统计与 `subs=1` 详情（普通应用主题子集）：
+  - `$G` JS-on seed5；`subs` 统计与详情允许 `config.jetstream=true`：`virtual_g_sub_details(jetstream)` 固定5条内部服务导入投影（cid4，sid1..5；sid5=`$JS.API.>`；原四条不变），客户端订阅详情仍用 S37 的 cid=原始id+5/msgs/max/qgroup/排序/test过滤/分页；
+  - `GET /subsz?acc=$G` JS on idle stats `5/0/5/0/0/0/0/0`，`subs=1` total5；客户端一次 `SUB foo1`、`SUB work q1 2` 后 stats `7/0/7/0/0/0/0/0`、details total7（内部5 + foo + work q1）；首次 `PUB foo`（miss）后 stats `7/1/7/0/1/0/1/1`、foo msgs1、test=foo/work 各total1；第二次同客户端PUB L1命中 matches保持1、foo msgs2；`UNSUB foo` 后 `6/0/7/1/1/0/0/0`；断开 RemoveBatch 后 `5/0/7/2/1/0/0/0`、details仅内部5；
+  - `$JS.API.*` 处理（`State.js_api_activity=true`）后 `/subsz?acc=$G` 明确501 `subsz is not supported in this state`；JS-on `$SYS`、无 `acc` 聚合及 `subs=1&acc=$SYS` 明确501（真实内部系统统计会动态变化，不输出猜测值）；未知账户仍200全零；JS off S37 路径不变；
+  - 新增 `tests/differential/monitoring_subsz_jetstream.py`（19归一化事件）、`tests/interop/monitoring_subsz_jetstream.py`（参考/候选各19检查）；clean-test 增第69/70步，日志98–100；总步数 **70**。
+
+### 修正（S40 JS-on `$SYS` 稳定性）
+
+- 复测发现参考 JetStream-on `$SYS` 的计数**在没有客户端活动时也会于启动后异步漂移**：实测同一稳定探测顺序下出现 `num_matches/num_cache = 5/4, 6/4, 6/5`（cache_hit_rate/avg_fanout 随之变化）；因此 v0.35.0 声明的固定58订阅/5 exports `$SYS` JS-on 投影**不能作为稳定1:1断言**；
+- 本版移除候选该固定 `$SYS` JS-on 投影（`idle_sys_jetstream_sublist_stats`/`idle_aggregate_jetstream_sublist_stats`/`g_sublist_is_jetstream_pristine`）：`/accountz?acc=$SYS` 与 `/subsz?acc=$SYS`、无acc聚合在 JetStream 开启时统一返回501；S40 仅保留稳定的 JS-on `$G` 动态（seed5/imports5/普通应用主题）；
+- S40 测试/差分/interop相应收窄：Rust测试改名 `accountz_jetstream_on_g_dynamic_and_sys_unsupported` 并断言JS-on `$SYS` 501；差分 13→**11事件**（仅 `$G` idle/include_unused +9动态）、interop 13→**11检查**；S40文档/验证/追踪同步说明参考漂移证据。Rust测试总数仍 **98**（库单元32+core15+governance8+authorization6+TLS3+monitoring **15**+JetStream19）。
+
+### Kiri 更新与验证
+
+- `scripts/kiri-smoke.ps1` 增加 `/subsz?acc=$G` JS-on 归一化（server_id/now）候选=参考与显式 stats 断言，Kiri容器检查由7→**9**（仍覆盖原始TCP、`/jsz`、`/accountz`）；新增 `Normalize-Subsz`；
+- 实测 9/9 PASS（Kiri engine 0.3.3/API1.47，候选/参考真实容器）；本轮 clean-test **70步全通过**（含第68 Kiri步报告与 `97-kiri-smoke.log`、第69/70 S41），证据 `artifacts/verification/v0.37.0/`；
+- 文档：新增 S41 五图文档；S40/Kiri/验证/追踪/README/架构/upstream-baseline/CHANGELOG同步；版本 **0.37.0**、**41 场景/205 图**。
+
+### 尚未实现 / 边界
+
+- S41 `/subsz` JS on 仅 `$G` 普通应用主题、`js_api_activity=false`；真实 `$JS.API.>` 虚拟import在系统/API主题上的fanout、响应与shadow不建模；API活动后参考200动态，候选501；
+- JS-on `$SYS` 与无acc聚合（`/accountz`、`/subsz`）以及有stream/API活动 `/jsz` 未实现；不尝试模拟参考启动/后台异步漂移的内部系统统计；
+- `/subsz?subs=1&acc=$SYS`、JS-on `/jsz` 有stream/API counters、真实stream/consumer/KV详情、多账户、集群、file/Raft、MQTT/WebSocket、nkey/JWT/operator、HTTP auth/HTTPS、完整配置热重载等仍未实现。
+
 ## [0.36.0] - 2026-12-21
 
 ### 新增
@@ -1337,3 +1365,4 @@
 [0.34.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.34.0
 [0.35.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.35.0
 [0.36.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.36.0
+[0.37.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.37.0

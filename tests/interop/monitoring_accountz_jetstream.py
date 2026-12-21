@@ -89,29 +89,23 @@ SYS_EXPECTED_DETAIL = {
 def exercise(binary: Path) -> dict[str, object]:
     with tempfile.TemporaryDirectory(prefix="accountz-js-interop-") as temp_dir:
         events = DIFF.run_suite(binary, Path(temp_dir), "interop")
-        assert len(events) == 13, len(events)
+        assert len(events) == 11, len(events)
         checks: list[dict[str, Any]] = []
         for event_label, path, (status, content_type, body) in events:
             assert status == 200, (event_label, status, body)
             assert content_type == "application/json", (event_label, content_type)
             assert isinstance(body, dict), (event_label, body)
-            if event_label in ("idle#$SYS", "idle-include-unused#$SYS"):
-                expected = {
-                    "server_id": "<server_id>", "now": "<now>", "system_account": "$SYS",
-                    "account_detail": SYS_EXPECTED_DETAIL,
-                }
-            else:
-                clients, sublist = G_STATES[event_label]
-                expected = {
-                    "server_id": "<server_id>", "now": "<now>", "system_account": "$SYS",
-                    "account_detail": {
-                        "account_name": "$G", "update_time": "<update_time>",
-                        "expired": False, "complete": True, "jetstream_enabled": True,
-                        "leafnode_connections": 0, "client_connections": clients,
-                        "subscriptions": sublist["num_subscriptions"], "imports": G_IMPORTS,
-                        "name_tag": "$G", "sublist_stats": sublist,
-                    },
-                }
+            clients, sublist = G_STATES[event_label]
+            expected = {
+                "server_id": "<server_id>", "now": "<now>", "system_account": "$SYS",
+                "account_detail": {
+                    "account_name": "$G", "update_time": "<update_time>",
+                    "expired": False, "complete": True, "jetstream_enabled": True,
+                    "leafnode_connections": 0, "client_connections": clients,
+                    "subscriptions": sublist["num_subscriptions"], "imports": G_IMPORTS,
+                    "name_tag": "$G", "sublist_stats": sublist,
+                },
+            }
             assert body == expected, (event_label, body, expected)
             checks.append({
                 "event": event_label, "path": path, "status": status,

@@ -85,23 +85,16 @@ def run_suite(binary: Path, work_dir: Path, label: str) -> list[Any]:
             finally:
                 client.close()
 
-        # Pristine JS-on baseline for both modeled accounts, including the
-        # include_unused variant (same payload).
+        # Pristine JS-on $G baseline and its include_unused variant (same
+        # payload). JS-on $SYS is intentionally not compared: its reference
+        # counters drift asynchronously after JetStream startup.
         query("$G", "idle")
-        query("$SYS", "idle")
         path = "/accountz?acc=$G&include_unused=true"
         client = http_client.HTTPConnection("127.0.0.1", monitor_port, timeout=3)
         client.request("GET", path)
         response = client.getresponse()
         events.append(["idle-include-unused#$G", path, [response.status, response.getheader("Content-Type", ""), normalize(json.loads(response.read()))]])
         client.close()
-        path = "/accountz?acc=$SYS&include_unused=true"
-        client = http_client.HTTPConnection("127.0.0.1", monitor_port, timeout=3)
-        client.request("GET", path)
-        response = client.getresponse()
-        events.append(["idle-include-unused#$SYS", path, [response.status, response.getheader("Content-Type", ""), normalize(json.loads(response.read()))]])
-        client.close()
-
         class RawClient:
             def __init__(self) -> None:
                 self.sock = socket.create_connection(("127.0.0.1", port), timeout=3)

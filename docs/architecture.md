@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.36.0）
+# 架构与并发模型（v0.37.0）
 
 ## 模块
 
@@ -88,7 +88,7 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.36.0 的事务边界
+## v0.37.0 的事务边界
 
 - **原子快照**：SUB/UNSUB 改 trie 和 SID 索引在同一把锁内完成；发布匹配和选中投递也在同一把锁内完成。
 - **Sublist 统计与缓存（S36）**：`State::new` 为默认 `$G` 预置 4 条虚拟服务导入计数（count/inserts/genid=4，
@@ -108,6 +108,9 @@ Arc<ServerShared>
   释放锁后在锁外执行 test 过滤、`(cid,sid,subject)` 排序与分页；无 `subs` 时只输出 stats 且 total=0。
   未知非空 `acc` 始终返回全零投影；`acc=$SYS`/缺省仅在 `$G` sublist 仍是原始基线时用固定常量，否则明确 501；
   `subs=true` 的 `$SYS`/聚合详情明确 501。不模拟 `$SYS` 内部账户动态、真实系统服务 `msgs` 或多账户。
+  自 v0.37（S41）起 `acc=$G` 的 JS on 也支持：`g_subsz_details(state,jetstream)` 在 JS on 时使用5条内部导入
+  （sid5 `$JS.API.>`），stats/详情走 S36/S40 同一真实 sublist；`js_api_activity=true` 时 G 返回501；
+  JS-on `$SYS`/无acc聚合仍一律501（参考内部统计异步漂移）。
 - **`/jsz` disabled 投影（S38）**：`/jsz` 分支先 `count_http_request("/jsz")`，再由 `jsz_json` 按参考
   `HandleJsz` 的固定顺序调用 `decode_query_bool`（accounts/streams/consumers/direct-consumers/config/
   leader-only/raft/stream-leader-only）与 `decode_query_i64`（offset/limit），任一错误立即返回 400
@@ -129,13 +132,13 @@ Arc<ServerShared>
   `/accountz?acc=$G` 在 `!(config.jetstream && state.js_api_activity)` 时输出200：`jetstream_enabled` 取
   config，`client_connections/sublist_stats` 从同一 State 锁取得，imports 4条固定 + JS on 时追加
   `$JS.API.>` share true 投影；JS on 普通应用主题走与 S36 相同的 L1/cache/Insert/Remove/RemoveBatch 动态。
-  `/accountz?acc=$SYS` JS on 仅在 `$G` stats 仍为 JS-on baseline 5/0/5/0/0/0/0/0 且 `!js_api_activity`
-  时返回固定58订阅/5 exports投影（+`$JS.API.>` Singleton）；JS off仍无客户端+idle56/4 exports。
-  API活动后 G 分支跳过、活动后 SYS 非baseline，均返回501 `account detail is not supported`（未实现动态）。
+  自 v0.37 修正：参考 JetStream-on `$SYS.sublist_stats` 无客户端时也会异步漂移（matches/cache 5/4、6/4、6/5…），
+  固定58订阅/5 exports 投影不可靠，已移除；`/accountz?acc=$SYS` 在 JS on 始终501 `account detail is not supported`。
+  JS off仍无客户端+idle56/4 exports。API活动后 G 分支跳过返回501（未实现 API/系统主题虚拟import动态）。
 - **Kiri 容器验证（v0.36.0 工具链）**：`scripts/kiri-smoke.ps1` 通过 Kiri 容器运行时启动候选（Debian挂载
   Linux release，`--entrypoint /candidate`）与官方 `nats:2.15.4` 容器，使用 Kiri 发布随机 loopback 端口；
-  原始 TCP 客户端验证 CONNECT/SUB/PUB/MSG/PONG，HTTP 客户端验证 JetStream-on `/jsz` 原始空账户与一次
-  发布后的 `/accountz?acc=$G`，只对 server_id/now/update_time、imports排序与机器 `max_memory/max_storage`
+  原始 TCP 客户端验证 CONNECT/SUB/PUB/MSG/PONG，HTTP 客户端验证 JetStream-on `/jsz` 原始空账户、一次
+  发布后的 `/accountz?acc=$G` 与 `/subsz?acc=$G`（9检查），只对 server_id/now/update_time、imports排序与机器 `max_memory/max_storage`
   做归一化。该检查不改变实现状态机，不要求服务端感知容器；它是 WSL clean-test 的可选第68步（缺Kiri时
   skipped），清理容器/镜像并恢复脚本启动前的引擎状态。详细边界见 [kiri-testing.md](kiri-testing.md)。
 - **非持久化**：没有磁盘、JetStream、配置重载或监控状态；进程退出后一切订阅状态消失。

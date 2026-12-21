@@ -3915,35 +3915,16 @@ async fn monitor_connection(mut stream: TcpStream, shared: Arc<ServerShared>) {
                 } else if account == "$SYS" {
                     let allowed = {
                         let state = lock_state(&shared.state);
-                        if shared.config.jetstream {
-                            g_sublist_is_jetstream_pristine(&state.sublist.stats())
-                                && !state.js_api_activity
-                        } else {
-                            state.clients.is_empty()
-                        }
+                        !shared.config.jetstream && state.clients.is_empty()
                     };
                     if allowed {
-                        let jetstream_on = shared.config.jetstream;
-                        let stats = if jetstream_on {
-                            idle_sys_jetstream_sublist_stats()
-                        } else {
-                            idle_sys_sublist_stats()
-                        };
-                        let mut exports = serde_json::json!([
+                        let stats = idle_sys_sublist_stats();
+                        let exports = serde_json::json!([
                             {"subject": "$SYS.REQ.ACCOUNT.*.CONNZ", "type": "service", "response_type": "Streamed"},
                             {"subject": "$SYS.REQ.ACCOUNT.*.STATZ", "type": "service", "response_type": "Streamed"},
                             {"subject": "$SYS.DEBUG.SUBSCRIBERS", "type": "service", "response_type": "Singleton"},
                             {"subject": "$SYS.REQ.USER.*.INFO", "type": "service", "response_type": "Singleton"}
                         ]);
-                        if jetstream_on {
-                            exports
-                                .as_array_mut()
-                                .expect("exports JSON is an array")
-                                .push(serde_json::json!({
-                                    "subject": "$JS.API.>", "type": "service",
-                                    "response_type": "Singleton"
-                                }));
-                        }
                         let value = serde_json::json!({
                             "server_id": shared.server_id,
                             "now": format_rfc3339(SystemTime::now()),
@@ -4380,21 +4361,6 @@ fn idle_sys_sublist_stats() -> SublistStats {
     }
 }
 
-/// Fixed `$SYS` sublist projection with JetStream enabled on an otherwise
-/// pristine server (JetStream installs two more internal subscriptions/exports).
-fn idle_sys_jetstream_sublist_stats() -> SublistStats {
-    SublistStats {
-        num_subscriptions: 58,
-        num_cache: 4,
-        num_inserts: 58,
-        num_removes: 0,
-        num_matches: 5,
-        cache_hit_rate: 0.2,
-        max_fanout: 1,
-        avg_fanout: 0.75,
-    }
-}
-
 /// Upstream `SublistStats.add`: aggregate `$G` + `$SYS` for `/subsz` without
 /// an `acc` filter on a pristine server before any client publish/subscribe.
 fn idle_aggregate_sublist_stats() -> SublistStats {
@@ -4418,16 +4384,6 @@ fn g_sublist_is_pristine(stats: &SublistStats) -> bool {
         && stats.num_matches == 0
 }
 
-/// `$G` baseline when JetStream is enabled but no client publish/subscribe or
-/// `$JS.API.*` request has occurred (four default imports + `$JS.API.>`).
-fn g_sublist_is_jetstream_pristine(stats: &SublistStats) -> bool {
-    stats.num_subscriptions == 5
-        && stats.num_cache == 0
-        && stats.num_inserts == 5
-        && stats.num_removes == 0
-        && stats.num_matches == 0
-}
-
 /// One element of upstream `Subsz.Subs` for the only modeled account, `$G`.
 #[derive(Clone, Serialize)]
 struct SubszDetail {
@@ -4443,36 +4399,40 @@ struct SubszDetail {
     cid: u64,
 }
 
-fn virtual_g_sub_details() -> Vec<SubszDetail> {
-    // The four service-import subscriptions created internally on the default
+fn virtual_g_sub_details(jetstream: bool) -> Vec<SubszDetail> {
+    // The service-import subscriptions created internally on the default
     // account by nats-server v2.15.4. Upstream shows the local delivery
-    // subject, internal client id 4 and sids 1..4.
-    [
+    // subject, internal client id 4 and sids 1..4, plus sid 5 `$JS.API.>`
+    // when JetStream is enabled.
+    let mut rows = vec![
         ("1", "$SYS.REQ.ACCOUNT.PING.CONNZ"),
         ("2", "$SYS.REQ.SERVER.PING.CONNZ"),
         ("3", "$SYS.REQ.ACCOUNT.PING.STATZ"),
         ("4", "$SYS.REQ.USER.INFO"),
-    ]
-    .into_iter()
-    .map(|(sid, subject)| SubszDetail {
-        account: "$G",
-        account_tag: "$G",
-        subject: subject.to_owned(),
-        queue: None,
-        sid: sid.to_owned(),
-        msgs: 0,
-        max: None,
-        cid: 4,
-    })
-    .collect()
+    ];
+    if jetstream {
+        rows.push(("5", "$JS.API.>"));
+    }
+    rows.into_iter()
+        .map(|(sid, subject)| SubszDetail {
+            account: "$G",
+            account_tag: "$G",
+            subject: subject.to_owned(),
+            queue: None,
+            sid: sid.to_owned(),
+            msgs: 0,
+            max: None,
+            cid: 4,
+        })
+        .collect()
 }
 
 /// Upstream `Subsz` detail branch for `acc=$G`: virtual service-import
 /// subscriptions plus live client subscriptions. Upstream client cid values
 /// start after four internal clients (system/account clients), so the first
 /// external client is cid 5; Rust's `State.next_cid` starts from zero.
-fn g_subsz_details(state: &State) -> Vec<SubszDetail> {
-    let mut details = virtual_g_sub_details();
+fn g_subsz_details(state: &State, jetstream: bool) -> Vec<SubszDetail> {
+    let mut details = virtual_g_sub_details(jetstream);
     for subscription in state.subs.values() {
         let Some(client) = state.clients.get(&subscription.client_id) else {
             continue;
@@ -4526,10 +4486,13 @@ fn subsz_json(
     let mut subscriptions_list: Option<Vec<Value>> = None;
 
     if subscriptions {
-        if account == "$G" && !shared.config.jetstream {
+        if account == "$G" {
             let state = lock_state(&shared.state);
+            if shared.config.jetstream && state.js_api_activity {
+                return Err(unsupported());
+            }
             stats = state.sublist.stats();
-            let mut details = g_subsz_details(&state);
+            let mut details = g_subsz_details(&state, shared.config.jetstream);
             drop(state);
             if !test_subject.is_empty() {
                 details.retain(|detail| subject_matches_filter(test_subject, &detail.subject));
@@ -4559,11 +4522,13 @@ fn subsz_json(
         }
     } else {
         match account {
-            "$G" if !shared.config.jetstream => {
+            "$G" => {
                 let state = lock_state(&shared.state);
+                if shared.config.jetstream && state.js_api_activity {
+                    return Err(unsupported());
+                }
                 stats = state.sublist.stats();
             }
-            "$G" => return Err(unsupported()),
             "$SYS" | "" if !shared.config.jetstream => {
                 let state = lock_state(&shared.state);
                 let g_stats = state.sublist.stats();

@@ -111,6 +111,12 @@ function Normalize-AccountzG($Value) {
     return $Value
 }
 
+function Normalize-Subsz($Value) {
+    $Value.server_id = '<server_id>'
+    $Value.now = '<now>'
+    return $Value
+}
+
 function Invoke-KiriNatsScenario([int]$ClientPort, [int]$MonitorPort) {
     $tcp = New-Object System.Net.Sockets.TcpClient
     $tcp.ReceiveTimeout = 6000
@@ -147,11 +153,13 @@ function Invoke-KiriNatsScenario([int]$ClientPort, [int]$MonitorPort) {
 
         $jsz = Normalize-Jsz (Get-HttpJson $MonitorPort '/jsz')
         $accountz = Normalize-AccountzG (Get-HttpJson $MonitorPort '/accountz?acc=$G')
+        $subsz = Normalize-Subsz (Get-HttpJson $MonitorPort '/subsz?acc=$G')
         return @{
             Info = $infoJson
             Transcript = $transcript
             Jsz = $jsz
             AccountzG = $accountz
+            SubszG = $subsz
         }
     }
     finally {
@@ -225,13 +233,15 @@ try {
 
     foreach ($item in @(
         @{ Name = 'jsz-jetstream-on-pristine'; C = (ConvertTo-CanonicalJson $cand.Jsz); R = (ConvertTo-CanonicalJson $ref.Jsz); CVal = $cand.Jsz; RVal = $ref.Jsz },
-        @{ Name = 'accountz-g-jetstream-on-after-pub'; C = (ConvertTo-CanonicalJson $cand.AccountzG); R = (ConvertTo-CanonicalJson $ref.AccountzG); CVal = $cand.AccountzG; RVal = $ref.AccountzG }
+        @{ Name = 'accountz-g-jetstream-on-after-pub'; C = (ConvertTo-CanonicalJson $cand.AccountzG); R = (ConvertTo-CanonicalJson $ref.AccountzG); CVal = $cand.AccountzG; RVal = $ref.AccountzG },
+        @{ Name = 'subsz-g-jetstream-on-stats'; C = (ConvertTo-CanonicalJson $cand.SubszG); R = (ConvertTo-CanonicalJson $ref.SubszG); CVal = $cand.SubszG; RVal = $ref.SubszG }
     )) {
         $checks += [ordered]@{ name = $item.Name; passed = ($item.C -eq $item.R); candidate = $item.CVal; reference = $item.RVal }
     }
     $jszNames = @($cand.Jsz.PSObject.Properties | ForEach-Object { $_.Name })
     $checks += [ordered]@{ name = 'candidate-jsz-js-on-shape'; passed = (($jszNames -notcontains 'disabled') -and $cand.Jsz.accounts -eq 1 -and $cand.Jsz.total -eq 1 -and $cand.Jsz.config.store_dir -eq '/data/jetstream' -and $cand.Jsz.api.level -eq 5); candidate = $cand.Jsz }
     $checks += [ordered]@{ name = 'candidate-accountz-g-stats-after-one-pub'; passed = ($cand.AccountzG.account_detail.subscriptions -eq 6 -and $cand.AccountzG.account_detail.sublist_stats.num_matches -eq 1 -and $cand.AccountzG.account_detail.sublist_stats.num_cache -eq 1 -and $cand.AccountzG.account_detail.sublist_stats.max_fanout -eq 1); candidate = $cand.AccountzG }
+    $checks += [ordered]@{ name = 'candidate-subsz-g-stats-after-one-pub'; passed = ($cand.SubszG.num_subscriptions -eq 6 -and $cand.SubszG.num_inserts -eq 6 -and $cand.SubszG.num_matches -eq 1 -and $cand.SubszG.num_cache -eq 1 -and $cand.SubszG.max_fanout -eq 1 -and $cand.SubszG.total -eq 0); candidate = $cand.SubszG }
 
     $failed = @($checks | Where-Object { -not $_.passed })
     if ($failed.Count -gt 0) { $failure = "failed checks: $((@($failed | ForEach-Object { $_.name })) -join ', ')" }

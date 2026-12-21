@@ -42,11 +42,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\kiri-smoke.ps1 `
 5. **HTTP 监控投影测试**（经 Kiri 发布端口）：
    - `GET /jsz`（JetStream on、原始空账户）：候选与参考都归一化 `server_id/now` 与机器相关 `config.max_memory/max_storage`（参考按容器主机 RAM/磁盘计算，候选固定0），其余完整对象（disabled 省略、accounts/total1、api.level5、`config.store_dir=/data/jetstream`、strict/sync_interval、limits、所有计数器0）精确相等；
    - `GET /accountz?acc=$G`（JetStream on、客户端一次 `SUB foo` + `PUB foo hello` 后）：归一化 `server_id/now/update_time`、imports 按 `(to,subject)` 排序；其余完整对象相等（jetstream_enabled true、imports5含 `$JS.API.>`、subscriptions6、num_inserts6、num_matches1、num_cache1、max/avg fanout1、cache_hit_rate0）；
-   - 额外显式断言候选 JSInfo 形态（无 disabled、accounts1、total1、store_dir `/data/jetstream`、api.level5）与候选 G 发布后 stats。
+   - `GET /subsz?acc=$G`（JetStream on、一次 `SUB foo` + `PUB foo hello` 后）：归一化 `server_id/now`，其余完整对象相等（num_subscriptions6、num_inserts6、num_matches1、num_cache1、max/avg fanout1、cache_hit_rate0、total0、offset0、limit1024）；
+   - 额外显式断言候选 JSInfo 形态（无 disabled、accounts1、total1、store_dir `/data/jetstream`、api.level5）、候选 G 发布后 stats 与候选 `/subsz?acc=$G` stats。
 6. 将候选/参考归一化对象写入报告，打印 `[PASS]/[FAIL]` 每项检查。
 7. `finally`：无论成败 `kiri rm -f` 两端测试容器；按开关移除镜像/停止本次启动的引擎；`.kiri-stage` 由 clean-test 外层的 trap/步骤删除。
 
-## 7 个检查（v0.36.0 实测全部 PASS）
+## 9 个检查（v0.37.0 实测全部 PASS；v0.36.0 初始为7项）
 
 | 检查名 | 内容 |
 |---|---|
@@ -57,10 +58,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\kiri-smoke.ps1 `
 | `accountz-g-jetstream-on-after-pub` | 候选/参考 `/accountz?acc=$G` 归一化完整详情相等 |
 | `candidate-jsz-js-on-shape` | 候选 JSInfo 无 disabled、accounts/total1、store_dir=/data/jetstream、api.level5 |
 | `candidate-accountz-g-stats-after-one-pub` | 候选 G subscriptions6、matches1、cache1、max_fanout1 |
+| `subsz-g-jetstream-on-stats` | 候选/参考 `/subsz?acc=$G` JS on 发布后 stats 归一化后完整相等（仅 server_id/now 归一化） |
+| `candidate-subsz-g-stats-after-one-pub` | 候选 `/subsz?acc=$G` subscriptions6、inserts6、matches1、cache1、max_fanout1、total0 |
 
 ## 与 clean-test 集成
 
-`scripts/clean-test.sh` 第 [68/68] 步：
+`scripts/clean-test.sh` 第 [68/70] 步：
 
 - 当 `KIRI_SKIP != 1` 且 WSL 中 `kiri.exe` 与 `powershell.exe` 均可发现时自动执行：
   - 将干净环境构建的 `$CANDIDATE_BIN` 复制到 `$ROOT/.kiri-stage/nats-rs`；
@@ -68,11 +71,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\kiri-smoke.ps1 `
   - 该步失败则 `clean-test.sh` 失败退出，不生成伪通过 summary；
   - 成功/失败均删除 `.kiri-stage`（脚本内当前为手动 `rm -rf`，失败分支同样清理）。
 - Kiri 不可用或显式 `KIRI_SKIP=1` 时该步只在日志说明 skipped；summary `checks.kiri_container_smoke` 为 `skipped` 且 `kiri_smoke` 为 null。**只有真实生成并通过报告时才是 `pass`。**
-- 本机 v0.36.0 clean run：Kiri engine 0.3.3/API1.47，镜像拉取、启动两端容器、7检查通过、镜像移除、引擎恢复停止。证据：`artifacts/verification/v0.36.0/kiri-smoke-report.json`、`97-kiri-smoke.log`。
+- 本机 v0.37.0 clean run：Kiri engine 0.3.3/API1.47，镜像拉取、启动两端容器、9检查通过、镜像移除、引擎恢复停止。证据：`artifacts/verification/v0.37.0/kiri-smoke-report.json`、`97-kiri-smoke.log`。
 
 ## 覆盖与边界
 
-- 覆盖：Kiri 真实启动两个 Linux 容器、loopback 端口发布、官方 nats-server v2.15.4 与 Rust release 在容器内运行、真实 TCP 上的 CONNECT/SUB/PUB/PING/PONG 帧、真实 HTTP `/jsz` 与 `/accountz?acc=$G` 的 JS on 投影；
+- 覆盖：Kiri 真实启动两个 Linux 容器、loopback 端口发布、官方 nats-server v2.15.4 与 Rust release 在容器内运行、真实 TCP 上的 CONNECT/SUB/PUB/PING/PONG 帧、真实 HTTP `/jsz`、`/accountz?acc=$G` 与 `/subsz?acc=$G` 的 JetStream-on 投影；
 - 不覆盖：TLS/mTLS、认证/权限、错误帧/负向协议、真实 JetStream Stream/Consumer/KV 生命周期（Kiri smoke 仅启动 JetStream 服务，不创建 stream）、多容器 routes/gateway/leafnode 集群、Windows 原生容器；
-- Kiri smoke 是真实容器冒烟，不替代 WSL 的 68 步 clean-test（完整 25套 nats-py 互操作、S01–S40 差分/HTTP interop、TLS/JetStream/KV/监控）。两者结果均在 `docs/verification.md` 记录；
+- Kiri smoke 是真实容器冒烟，不替代 WSL 的 70 步 clean-test（完整 25套 nats-py 互操作、S01–S40 差分/HTTP interop、TLS/JetStream/KV/监控）。两者结果均在 `docs/verification.md` 记录；
 - 本机 `kiri` 名称与容器运行时 Kiri 一致，不是 NATS 官方测试客户端；若用户所指 Kiri 是其他工具，请提供该工具名称/仓库，本项目可再增加对应测试步骤。

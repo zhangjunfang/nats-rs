@@ -1,4 +1,4 @@
-# 验证方法与 v0.36.0 结果
+# 验证方法与 v0.37.0 结果
 
 验证日期：2026-12-21（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
@@ -15,7 +15,7 @@
 6. `EXIT` trap 删除整个 `WORK_ROOT`（依赖、构建产物、参考二进制、证书、store、配置、日志）；
 7. 结束后检查 `/tmp/nats-rs-clean.*` 无残留、无 nats-server/nats-rs 进程。
 
-环境见 [clean-environment.txt](../artifacts/verification/v0.36.0/clean-environment.txt)：
+环境见 [clean-environment.txt](../artifacts/verification/v0.37.0/clean-environment.txt)：
 Ubuntu 22.04、rustc/cargo 1.100.1、Python 3.10.12、OpenSSL 3.0.2、git 2.34.1、nats-py 2.17.0。
 
 ## 一键复现
@@ -25,37 +25,39 @@ cd /mnt/f/DSH-code/nats-rs
 bash scripts/clean-test.sh
 ```
 
-`ARTIFACT_DIR=/path` 覆盖报告目录（默认 `artifacts/verification/v0.36.0/`），
+`ARTIFACT_DIR=/path` 覆盖报告目录（默认 `artifacts/verification/v0.37.0/`），
 `KEEP_WORK=1` 保留临时根目录。
 
 ## 实际结果（干净环境运行）
 
-脚本共 **68 步**；结果与 [summary.json](../artifacts/verification/v0.36.0/summary.json) 的 `checks` 对应：
+脚本共 **70 步**；结果与 [summary.json](../artifacts/verification/v0.37.0/summary.json) 的 `checks` 对应：
 
 | 检查 | 期望结果 | 证据 |
 |---|---|---|
-| 官方二进制校验 | tar.gz SHA-256 `OK` | [reference-checksum.log](../artifacts/verification/v0.36.0/reference-checksum.log) |
+| 官方二进制校验 | tar.gz SHA-256 `OK` | [reference-checksum.log](../artifacts/verification/v0.37.0/reference-checksum.log) |
 | 代码格式/静态检查/Release | fmt、clippy `-D warnings`、release build 通过 | `01-`/`02-`/`04-` 日志 |
-| Rust 测试 | 32 单元 + 15 core + 8 governance + 6 authorization + 3 TLS + 14 monitoring + 19 JetStream = **97 通过，0 失败** | [03-cargo-test.log](../artifacts/verification/v0.36.0/03-cargo-test.log) |
-| 版本/图同步 | 产物 `0.36.0`、目标 `2.15.4`、40 场景、200 张 Mermaid 图；通过 | [05-version-check.log](../artifacts/verification/v0.36.0/05-version-check.log) |
+| Rust 测试 | 32 单元 + 15 core + 8 governance + 6 authorization + 3 TLS + 15 monitoring + 19 JetStream = **98 通过，0 失败** | [03-cargo-test.log](../artifacts/verification/v0.37.0/03-cargo-test.log) |
+| 版本/图同步 | 产物 `0.37.0`、目标 `2.15.4`、41 场景、205 张 Mermaid 图；通过 | [05-version-check.log](../artifacts/verification/v0.37.0/05-version-check.log) |
 | 核心/治理/授权/TLS/monitoring 差分 | core 164+13；governance 92；authorization 129；TLS 30；monitoring 11 事件一致 | `06-` 至 `10-` 日志及 report JSON |
 | JetStream 差分 | S13 14；S14 9；S15 11；S16 7；S17 9；S18 14；S19 7；S20 16；S21 22；S22 8；S23 6；S24 11；S25 3；S26 14；S27 22；S28 10 事件一致 | `11-` 至 `26-` 日志及对应 report |
 | healthz / no_auth_user / topology / accountz / connz auth 差分 | 36 / 11 / 7 / 3 / 5 个归一化事件一致 | `67-`,`70-`,`73-`,`76-`,`79-` 日志及对应 report |
-| accountz detail 与动态 sublist 差分 | S34-S36 **22 个归一化事件一致**：原空闲 `$G/$SYS` 各两路径 4 条 + 已订阅未发布 `$G` 两条 + 发布后 8 个动态状态各两条（16 条） | [82-monitoring-accountz-detail-differential.log](../artifacts/verification/v0.36.0/82-monitoring-accountz-detail-differential.log)、[monitoring-accountz-detail-report.json](../artifacts/verification/v0.36.0/monitoring-accountz-detail-report.json) |
+| accountz detail 与动态 sublist 差分 | S34-S36 **22 个归一化事件一致**：原空闲 `$G/$SYS` 各两路径 4 条 + 已订阅未发布 `$G` 两条 + 发布后 8 个动态状态各两条（16 条） | [82-monitoring-accountz-detail-differential.log](../artifacts/verification/v0.37.0/82-monitoring-accountz-detail-differential.log)、[monitoring-accountz-detail-report.json](../artifacts/verification/v0.37.0/monitoring-accountz-detail-report.json) |
 | nats-py 互操作 | 核心/治理/授权/TLS/JetStream/HTTP-only 各套官方 nats-py 2.17.0 场景在参考与候选均通过 | 各 `interop-*.json` 与 `27-` 至 `81-` 日志 |
-| HTTP accountz detail 与动态 sublist 互操作 | 参考/候选均通过 **13 个检查**（S34–S36） | [interop-monitoring-accountz-detail-candidate.json](../artifacts/verification/v0.36.0/interop-monitoring-accountz-detail-candidate.json)、[interop-monitoring-accountz-detail-reference.json](../artifacts/verification/v0.36.0/interop-monitoring-accountz-detail-reference.json) |
-| `/subsz` 对齐子集差分 | S37 **40 个归一化事件一致**：原始基线 aggregate/`$G`/`$SYS`、4 条内部服务导入详情、查询校验 400 原文（空串/非法/溢出）、未知账户零投影、客户端多 SID/队列/max/msgs 详情、test 过滤、分页、编码参数、发布后统计与详情、自动退订、UNSUB max、断开 RemoveBatch 终态；参考内部 `$SYS.REQ.*` 详情 cid 依启动调度为 3/4 不稳定，仅该内部 cid 规范为 4，外部客户端 cid 精确比较 | [85-monitoring-subsz-differential.log](../artifacts/verification/v0.36.0/85-monitoring-subsz-differential.log)、[monitoring-subsz-report.json](../artifacts/verification/v0.36.0/monitoring-subsz-report.json) |
-| `/subsz` HTTP interop | 参考/候选分别通过 **40 个断言检查**（同一 40 事件 transcript；完整 8 项 stats、total/offset/limit、完整 subscriptions_list 精确对象与 400 原文） | [interop-monitoring-subsz-candidate.json](../artifacts/verification/v0.36.0/interop-monitoring-subsz-candidate.json)、[interop-monitoring-subsz-reference.json](../artifacts/verification/v0.36.0/interop-monitoring-subsz-reference.json)、`86/87-` 日志 |
-| `/jsz` disabled 投影差分 | S38 **25 个归一化事件一致**：10 合法查询路径的完整 disabled JSInfo（默认/全flags/空值/acc/truthy/offset-limit 等）+15 个 400（10类bool/int/overflow、2个固定解码顺序、leader-only 1/true、JS off filtered 文案）；`server_id/now` 归一化 | [88-monitoring-jsz-differential.log](../artifacts/verification/v0.36.0/88-monitoring-jsz-differential.log)、[monitoring-jsz-report.json](../artifacts/verification/v0.36.0/monitoring-jsz-report.json) |
-| `/jsz` disabled HTTP interop | 参考/候选各通过 **25 个检查**：完整 disabled JSON 精确相等、Content-Type、15 个400原文 | [interop-monitoring-jsz-candidate.json](../artifacts/verification/v0.36.0/interop-monitoring-jsz-candidate.json)、[interop-monitoring-jsz-reference.json](../artifacts/verification/v0.36.0/interop-monitoring-jsz-reference.json)、`89/90-` 日志 |
-| `/jsz` JetStream-on 原始空账户差分 | S39 **28 个归一化事件一致**：24合法 JS on 投影/选项规则（default/accounts/streams/consumers/direct-consumers/config/raft/leader-only/acc/全flags/分页/负limit/targeted）+4个400（accounts/offset/leader-only maybe、limit overflow）；`server_id/now` 与 JS on `config.max_memory/max_storage` 归一化；`config.store_dir` 精确为传入 `--store_dir` 的 `jetstream` 子目录，其余全字段精确 | [91-monitoring-jsz-enabled-differential.log](../artifacts/verification/v0.36.0/91-monitoring-jsz-enabled-differential.log)、[monitoring-jsz-enabled-report.json](../artifacts/verification/v0.36.0/monitoring-jsz-enabled-report.json) |
-| `/jsz` JetStream-on 原始空账户 HTTP interop | 参考/候选各通过 **28 个检查**：24 个完整顶层 JSInfo（按事件含/不含 account_details 及完整空账户对象）+4个400原文 | [interop-monitoring-jsz-enabled-candidate.json](../artifacts/verification/v0.36.0/interop-monitoring-jsz-enabled-candidate.json)、[interop-monitoring-jsz-enabled-reference.json](../artifacts/verification/v0.36.0/interop-monitoring-jsz-enabled-reference.json)、`92/93-` 日志 |
-| `/accountz` JetStream-on 差分 | S40 **13 个归一化事件一致**：JS on idle `$G/$SYS` 与 include_unused 共4条 + `$G` 九动态状态（after-subs、first-pub、same-client-l1、second-client-cache-hit、subscribe-bar、pub-following-insert、unsub-bar、first-disconnect、second-disconnect）；server_id/now/update_time 归一化，imports按(to,subject)/exports按subject排序，完整对象精确 | [94-monitoring-accountz-jetstream-differential.log](../artifacts/verification/v0.36.0/94-monitoring-accountz-jetstream-differential.log)、[monitoring-accountz-jetstream-report.json](../artifacts/verification/v0.36.0/monitoring-accountz-jetstream-report.json) |
-| `/accountz` JetStream-on HTTP interop | 参考/候选各通过 **13 个检查**：逐事件完整顶层/account_detail（G imports5含JS.API.>、SYS exports5含JS.API.> Singleton、jetstream_enabled、client/subscriptions/完整sublist_stats） | [interop-monitoring-accountz-jetstream-candidate.json](../artifacts/verification/v0.36.0/interop-monitoring-accountz-jetstream-candidate.json)、[interop-monitoring-accountz-jetstream-reference.json](../artifacts/verification/v0.36.0/interop-monitoring-accountz-jetstream-reference.json)、`95/96-` 日志 |
-| Kiri 容器冒烟 | 本机 Kiri engine 0.3.3/API1.47；候选 Linux release 挂载 Debian bookworm-slim 容器、官方 nats:2.15.4 独立容器，均 `--jetstream --store_dir /data`，经 Kiri 发布 loopback 端口；**7/7 检查通过**：原始 CONNECT/SUB/PUB/PONG transcript 期望且候选=参考、INFO.version2.15.4、`/jsz` JS on 原始空账户完整归一化对象候选=参考、一次 SUB+PUB 后 `/accountz?acc=$G` JS on 完整归一化对象候选=参考、候选 JSInfo 形态与 G stats 显式断言；容器移除、镜像移除、引擎恢复 stopped | [kiri-smoke-report.json](../artifacts/verification/v0.36.0/kiri-smoke-report.json)、[97-kiri-smoke.log](../artifacts/verification/v0.36.0/97-kiri-smoke.log)、[kiri-testing.md](kiri-testing.md) |
+| HTTP accountz detail 与动态 sublist 互操作 | 参考/候选均通过 **13 个检查**（S34–S36） | [interop-monitoring-accountz-detail-candidate.json](../artifacts/verification/v0.37.0/interop-monitoring-accountz-detail-candidate.json)、[interop-monitoring-accountz-detail-reference.json](../artifacts/verification/v0.37.0/interop-monitoring-accountz-detail-reference.json) |
+| `/subsz` 对齐子集差分 | S37 **40 个归一化事件一致**：原始基线 aggregate/`$G`/`$SYS`、4 条内部服务导入详情、查询校验 400 原文（空串/非法/溢出）、未知账户零投影、客户端多 SID/队列/max/msgs 详情、test 过滤、分页、编码参数、发布后统计与详情、自动退订、UNSUB max、断开 RemoveBatch 终态；参考内部 `$SYS.REQ.*` 详情 cid 依启动调度为 3/4 不稳定，仅该内部 cid 规范为 4，外部客户端 cid 精确比较 | [85-monitoring-subsz-differential.log](../artifacts/verification/v0.37.0/85-monitoring-subsz-differential.log)、[monitoring-subsz-report.json](../artifacts/verification/v0.37.0/monitoring-subsz-report.json) |
+| `/subsz` HTTP interop | 参考/候选分别通过 **40 个断言检查**（同一 40 事件 transcript；完整 8 项 stats、total/offset/limit、完整 subscriptions_list 精确对象与 400 原文） | [interop-monitoring-subsz-candidate.json](../artifacts/verification/v0.37.0/interop-monitoring-subsz-candidate.json)、[interop-monitoring-subsz-reference.json](../artifacts/verification/v0.37.0/interop-monitoring-subsz-reference.json)、`86/87-` 日志 |
+| `/jsz` disabled 投影差分 | S38 **25 个归一化事件一致**：10 合法查询路径的完整 disabled JSInfo（默认/全flags/空值/acc/truthy/offset-limit 等）+15 个 400（10类bool/int/overflow、2个固定解码顺序、leader-only 1/true、JS off filtered 文案）；`server_id/now` 归一化 | [88-monitoring-jsz-differential.log](../artifacts/verification/v0.37.0/88-monitoring-jsz-differential.log)、[monitoring-jsz-report.json](../artifacts/verification/v0.37.0/monitoring-jsz-report.json) |
+| `/jsz` disabled HTTP interop | 参考/候选各通过 **25 个检查**：完整 disabled JSON 精确相等、Content-Type、15 个400原文 | [interop-monitoring-jsz-candidate.json](../artifacts/verification/v0.37.0/interop-monitoring-jsz-candidate.json)、[interop-monitoring-jsz-reference.json](../artifacts/verification/v0.37.0/interop-monitoring-jsz-reference.json)、`89/90-` 日志 |
+| `/jsz` JetStream-on 原始空账户差分 | S39 **28 个归一化事件一致**：24合法 JS on 投影/选项规则（default/accounts/streams/consumers/direct-consumers/config/raft/leader-only/acc/全flags/分页/负limit/targeted）+4个400（accounts/offset/leader-only maybe、limit overflow）；`server_id/now` 与 JS on `config.max_memory/max_storage` 归一化；`config.store_dir` 精确为传入 `--store_dir` 的 `jetstream` 子目录，其余全字段精确 | [91-monitoring-jsz-enabled-differential.log](../artifacts/verification/v0.37.0/91-monitoring-jsz-enabled-differential.log)、[monitoring-jsz-enabled-report.json](../artifacts/verification/v0.37.0/monitoring-jsz-enabled-report.json) |
+| `/jsz` JetStream-on 原始空账户 HTTP interop | 参考/候选各通过 **28 个检查**：24 个完整顶层 JSInfo（按事件含/不含 account_details 及完整空账户对象）+4个400原文 | [interop-monitoring-jsz-enabled-candidate.json](../artifacts/verification/v0.37.0/interop-monitoring-jsz-enabled-candidate.json)、[interop-monitoring-jsz-enabled-reference.json](../artifacts/verification/v0.37.0/interop-monitoring-jsz-enabled-reference.json)、`92/93-` 日志 |
+| `/accountz` JetStream-on 差分 | S40 **11 个归一化事件一致**（v0.37 修正为 G only）：idle `$G` 与 `&include_unused=true` 两条 + `$G` 九动态状态（after-subs/first-pub/same-client-l1/second-client-cache-hit/subscribe-bar/pub-following-insert/unsub-bar/first-disconnect/second-disconnect）；仅 server_id/now/update_time 归一化、imports 按(to,subject)排序；参考 JS-on `$SYS` 无客户端也异步漂移（matches/cache 5/4、6/4、6/5…），固定投影已移除 | [94-monitoring-accountz-jetstream-differential.log](../artifacts/verification/v0.37.0/94-monitoring-accountz-jetstream-differential.log)、[monitoring-accountz-jetstream-report.json](../artifacts/verification/v0.37.0/monitoring-accountz-jetstream-report.json) |
+| `/accountz` JetStream-on HTTP interop | 参考/候选各通过 **11 个检查**（v0.37 修正为 G only）：逐事件完整顶层/account_detail（G imports5含JS.API.>、jetstream_enabled、client/subscriptions/完整sublist_stats）；不含不稳定的 JS-on `$SYS` | [interop-monitoring-accountz-jetstream-candidate.json](../artifacts/verification/v0.37.0/interop-monitoring-accountz-jetstream-candidate.json)、[interop-monitoring-accountz-jetstream-reference.json](../artifacts/verification/v0.37.0/interop-monitoring-accountz-jetstream-reference.json)、`95/96-` 日志 |
+| Kiri 容器冒烟 | 本机 Kiri engine 0.3.3/API1.47；候选 Linux release 挂载 Debian bookworm-slim 容器、官方 nats:2.15.4 独立容器，均 `--jetstream --store_dir /data`，经 Kiri 发布 loopback 端口；**9/9 检查通过**：原始 CONNECT/SUB/PUB/PONG transcript 期望且候选=参考、INFO.version2.15.4、JS on `/jsz` 原始空账户、一次 SUB+PUB 后 `/accountz?acc=$G`、`/subsz?acc=$G` 完整归一化对象候选=参考、候选 JSInfo/G stats/subsz stats 显式断言；容器移除、镜像移除、引擎恢复 stopped | [kiri-smoke-report.json](../artifacts/verification/v0.37.0/kiri-smoke-report.json)、[97-kiri-smoke.log](../artifacts/verification/v0.37.0/97-kiri-smoke.log)、[kiri-testing.md](kiri-testing.md) |
+| `/subsz` JetStream-on 差分 | S41 **19 个归一化事件一致**（G only）：idle stats/details/page/test-miss/offset-defaults/unknown 6 + after-subs 3 + after-first-pub 4 + after-second 2 + after-unsub 2 + after-close 2；stats/5条内部导入(含sid5 JS.API.>)/客户端msgs/qgroup/test/分页完整；仅server_id/now、cid<5→4归一化 | [98-monitoring-subsz-jetstream-differential.log](../artifacts/verification/v0.37.0/98-monitoring-subsz-jetstream-differential.log)、[monitoring-subsz-jetstream-report.json](../artifacts/verification/v0.37.0/monitoring-subsz-jetstream-report.json) |
+| `/subsz` JetStream-on HTTP interop | 参考/候选各通过 **19 个检查**（G only）：逐事件完整8项stats、total/offset/limit、完整 subscriptions_list 对象（cid/sid/subject/qgroup/msgs/account） | [interop-monitoring-subsz-jetstream-candidate.json](../artifacts/verification/v0.37.0/interop-monitoring-subsz-jetstream-candidate.json)、[interop-monitoring-subsz-jetstream-reference.json](../artifacts/verification/v0.37.0/interop-monitoring-subsz-jetstream-reference.json)、`99/100-` 日志 |
 
 本轮干净环境运行的 `clean-environment.txt` 记录实际被验证的 head 和初始工作区状态；证据只对应该 head。
-旧版本证据保留在 `artifacts/verification/v0.1.0/` 至 `v0.35.0/`，不覆盖、不改写。
+旧版本证据保留在 `artifacts/verification/v0.1.0/` 至 `v0.36.0/`，不覆盖、不改写。
 
 ## “一致”的可验证含义（含明确未对齐项）
 
@@ -87,13 +89,18 @@ bash scripts/clean-test.sh
 - S40 已对齐范围：**JetStream 开启、单节点、普通应用主题客户端操作** 的 `/accountz`：
   - `$G` sublist seed=5（4条默认导入 + `$JS.API.>`），空闲 stats `5/0/5/0/0/0/0/0`、subscriptions5、jetstream_enabled true、imports5（新增 `$JS.API.>` subject/account/to/local_subject/type service/invalid false/share true/tracking false）；
   - `$G` 普通主题（foo/bar.*/work）客户端全链路与 S36 同规则：订阅 count/inserts+、PUB合法miss缓存、同客户端L1命中不增match、第二客户端共享cache命中、Insert刷新/genid、UNSUB字面量删key、RemoveBatch清cache；差分九态完整 stats 见S40表，末尾cache清空后cache_hit_rate保留2/3、avg/max0、removes3；
-  - `$SYS` JS off idle无客户端仍56/4 exports；JS on原始基线（`$G` stats仍5/0/5/0/0/0/0/0且`!js_api_activity`）200固定投影：subscriptions58、exports5（+`$JS.API.>` Singleton）、imports1、sublist_stats 58/4/58/0/5/0.2/1/0.75、jetstream_enabled false、is_system true；
-  - `$G` JS on imports固定5、`$SYS` exports固定5/imports1/统计固定为投影；`js_api_activity=true` 时 `$G` 明确501；客户端活动后 `$SYS` 非JS-on baseline，明确501。
-- S40 **明确未对齐**：JS on `$G` 仅普通应用主题且从未处理 `$JS.API.*`；真实 `$JS.API.>` 虚拟import在 `$JS.API.*`/系统主题上的fanout/服务响应/shadow不建模，API活动后参考200动态 vs 候选501；JS on `$SYS` 仅原始基线，任何客户端 PUB/SUB 或API活动后真实内部订阅/matches/cache动态（参考200）候选501；JS on `/subsz`及有stream/API活动`/jsz`仍未实现。
-- **Kiri 容器冒烟（v0.36.0 验证工具，不新增业务场景）**：响应“使用 kiri 测试”要求，真实调用 Kiri 容器运行时（非 NATS 协议客户端；本机 engine 0.3.3/API1.47）运行候选与官方 nats-server v2.15.4 容器，7检查见上表。直接脚本 `scripts/kiri-smoke.ps1`；clean-test 第68步在检测到 `kiri.exe`+`powershell.exe` 且 `KIRI_SKIP!=1` 时自动拷贝干净构建的候选到 `.kiri-stage`，运行后删除 stage、移除镜像、仅当引擎由脚本启动时才停止；缺 Kiri 的环境该步 `skipped`、不伪造报告。**覆盖边界**：只覆盖 JS on 原始空账户连接/订阅/普通发布、`/jsz` 与 `/accountz?acc=$G` 一次发布后的成功路径；不覆盖 TLS/认证/负向协议/真实 Stream/KV/集群，也不替代 WSL 差分与 nats-py 互操作。
-- S34–S40 的图表/追踪/实现/测试同步：40 个场景、200 张 Mermaid 图（每场景 5 张、2 张时序图）；Rust 97 通过；S34–S36 差分 22 事件、interop 13 检查；S37 差分 40 事件、interop 40 检查；S38 差分 25 事件、interop 25 检查；S39 差分 28 事件、interop 28 检查；S40 差分 13 事件、interop 13 检查；Kiri 容器冒烟 7 检查；clean-test 68 步。
+  - **v0.37 修正**：JS-on `$SYS` 参考内部统计没有客户端也异步漂移（观测 matches/cache/hits 5/4/1→6/4/2→6/5/1，rate .2→.3333/.1667，avg .75→.8），不可稳定断言；本轮移除固定58/5exports投影与相关helper，候选 JS-on `/accountz?acc=$SYS` 始终501 `account detail is not supported`（参考200动态）。JS off idle无客户端仍56/4 exports。
+  - `$G` JS on imports固定5；`js_api_activity=true` 时 `$G` 明确501（API/系统主题虚拟import不建模）。
+- S40 **明确未对齐**：JS on `$G` 仅普通应用主题且从未处理 `$JS.API.*`；真实 `$JS.API.>` 虚拟import在 `$JS.API.*`/系统主题上的fanout/服务响应/shadow不建模，API活动后参考200动态 vs 候选501；JS-on `$SYS` 因参考异步漂移整体不实现（始终501）；有stream/API活动`/jsz`仍未实现。
+- S41 已对齐范围：**JetStream 开启、单节点、普通应用主题** 的 `/subsz?acc=$G`（`subs=false` 与 `subs=1`）：
+  - 复用 S40 seed5 真实 Sublist：idle stats `5/0/5/0/0/0/0/0`，`subs=1` total5；内部5条固定投影 cid4/sid1..5（sid5=`$JS.API.>`，msgs0、无qgroup/max）+ 客户端 live 详情（cid=原始id+5、msgs=delivered、qgroup/max条件输出、按(cid,sid字符串,subject)排序、test过滤、offset/limit分页）；参考内部cid 3/4不稳定仅内部规范4；
+  - 客户端 foo/work 状态见 S41 表：after-subs `7/0/7/0/0/0/0/0` total7；first-pub `7/1/7/0/1/0/1/1` total7（foo msgs1）；second-pub L1 matches仍1、foo msgs2；unsub foo `6/0/7/1/1/0/0/0` total6；close `5/0/7/2/1/0/0/0` total5；`$JS.API.>`详情msgs0始终保留；
+  - JS-on `$SYS`、无acc聚合、`subs=1&acc=$SYS` 始终501 `subsz is not supported in this state`（参考内部统计异步漂移）；`js_api_activity=true` 后 `$G` 返回同501；未知账户仍200全零；JS off S37原40事件仍通过。
+- S41 **明确未对齐**：JS-on `$G` 仅普通应用主题、无API活动；真实 `$JS.API.>` fanout/响应/shadow不建模；JS-on `$SYS`/aggregate/详情不输出固定猜测值；有stream/API活动 `/jsz`等仍未实现。
+- **Kiri 容器冒烟（v0.36引入，v0.37更新为9检查）**：响应“使用 kiri 测试”要求，真实调用 Kiri容器运行时（非NATS协议客户端；本机engine0.3.3/API1.47）运行候选与官方nats-server v2.15.4容器，9检查见上表。脚本 `scripts/kiri-smoke.ps1`；clean-test 第68/70步在检测到`kiri.exe`+`powershell.exe`且`KIRI_SKIP!=1`时自动拷贝干净构建的候选到`.kiri-stage`，运行后删除stage、移除镜像、仅当引擎由脚本启动时才停止；缺Kiri的环境该步`skipped`、不伪造报告。**覆盖边界**：只覆盖 JS on 原始空账户连接/订阅/普通发布、`/jsz`、`/accountz?acc=$G`与`/subsz?acc=$G`一次发布后的成功路径；不覆盖TLS/认证/负向协议/真实Stream/KV/集群，也不替代WSL差分与nats-py互操作。
+- S34–S41 的图表/追踪/实现/测试同步：41 个场景、205 张 Mermaid 图（每场景 5 张、2 张时序图）；Rust 98 通过；S34–S36 差分 22 事件、interop 13 检查；S37 差分 40 事件、interop 40 检查；S38 差分 25 事件、interop 25 检查；S39 差分 28 事件、interop 28 检查；S40 差分 11 事件、interop 11 检查（G only，v0.37修正）；S41 差分 19 事件、interop 19 检查；Kiri 容器冒烟 9 检查；clean-test 70 步。
 - 其它明确未对齐仍保留：
-  - `$G` `/accountz`：S36 JS off动态；S40 JS on普通应用主题动态可用，但`js_api_activity=true`后501；`$SYS` `/accountz`：JS off idle无客户端56/4 exports，S40 JS on原始基线58/5 exports，客户端PUB/SUB或API活动后501（参考200动态）；
+  - `$G` `/accountz`：S36 JS off动态；S40 JS on普通应用主题动态可用，但`js_api_activity=true`后501；`$SYS` `/accountz`：JS off idle无客户端56/4 exports；JS on始终501（参考内部统计无客户端也异步漂移，v0.37修正）；`/subsz?acc=$G` JS on由S41对齐，JS-on `$SYS`/聚合501；
   - 账户 sublist cache 的 1024 项异步扫描逐出与 `no_sublist_cache` 未实现；S36/S37 仅默认 `$G` 普通客户端子集，不覆盖真实系统服务/shadow/集群统计；
   - `/connz?auth=1` 仅 users/no_auth_user/user+password 来源；`/healthz` 仅查询校验与默认内存 stream 事务子集；`/accountz` 默认列表顺序归一化，不比较 pretty/httpReqStats（除 S37 明确断言 `/subsz` 计数外）。
 - “零误差”只适用于已声明场景、字段与投影；不把局部覆盖外推为全量 1:1。
@@ -116,13 +123,25 @@ bash scripts/clean-test.sh
 8. 可观测性：消息 trace、延迟指标、通知主题、`$SYS`、账户统计。
 9. 心跳细项：每小时 RTT 重测、DisableShortFirstPing、集群/叶子/Gateway/WebSocket 专用配置。
 
-## 本版本（v0.36.0）记录
+## 本版本（v0.37.0）记录
+
+- 实现 S41 `/subsz` JetStream-on `$G` 与修正 S40 JS-on `$SYS` 稳定性：
+  - `src/server.rs`：`virtual_g_sub_details(jetstream)` JS on追加 sid5 `$JS.API.>`；`g_subsz_details(state,jetstream)`；`subsz_json` 允许 `$G` JS on（`state.js_api_activity` 时501），JS-on `$SYS`/aggregate保持501；移除不稳定 `idle_sys_jetstream_sublist_stats`/`idle_aggregate_jetstream_sublist_stats`/`g_sublist_is_jetstream_pristine`；`/accountz?acc=$SYS` JS on恢复始终501；
+  - `tests/monitoring.rs`：新增 `subsz_jetstream_on_g_details_and_sys_aggregate_unsupported`（monitoring14→15，总97→98）；S40测试改名 `accountz_jetstream_on_g_dynamic_and_sys_unsupported` 并断言JS-on SYS idle/活动后501；S39 API活动测试新增 `/subsz?acc=$G` 501；S40 G链路保持；
+  - `tests/differential/monitoring_subsz_jetstream.py`：19归一化事件；interop参考/候选各19检查；`monitoring_accountz_jetstream.py` 收窄11事件、interop11检查（移除不稳定JS-on SYS）；
+  - `scripts/kiri-smoke.ps1`：新增 `/subsz?acc=$G` 归一化与候选=参考/显式stats断言，Kiri检查7→9；实测9/9 PASS；
+  - `scripts/clean-test.sh`：68→70步，新增69 S41差分/70 interop（日志98–100），Kiri仍第68步/log97；summary增加 `monitoring_subsz_jetstream_differential`、`..._interop_candidate/reference`、scenarios；
+  - 新增S41五图文档；S40重写为G-only并显著记录SYS异步漂移与修正；Kiri/验证/追踪/README/架构/upstream/CHANGELOG同步；版本0.37.0、41场景/205图。
+- 实测：clean-test 70步全通过；Rust98；Kiri9；证据 `artifacts/verification/v0.37.0/`。
+- 下一步优先：`/jsz` JS on 单stream动态投影、真实 `$JS.API.>`导入fanout/服务响应、stream/consumer详情、多账户/集群、consumer高级功能等。
+
+## v0.36.0（Kiri 工具链初始）记录
 
 - 新增 Kiri 容器冒烟测试（用户新增要求“使用 kiri 测试”）：
   - `scripts/kiri-smoke.ps1`：Kiri engine状态/启动、镜像检测拉取、候选 Debian 容器挂载与官方 nats:2.15.4 容器、随机 loopback 端口、TCP 原始 NATS transcript、HTTP `/jsz` JS on与发布后 `/accountz?acc=$G` 归一化对比、7检查、报告、`--rm`/rmi/stop engine清理；
   - `scripts/clean-test.sh`：67→**68步**，第68步条件集成 Kiri（检测 `kiri.exe`+`powershell.exe`+`KIRI_SKIP`），成功结果写入 `kiri-smoke-report.json`/`97-kiri-smoke.log`，summary增加 `checks.kiri_container_smoke` 与 `kiri_smoke`；缺失时 skipped；staging `.kiri-stage` 清理；
   - `docs/kiri-testing.md` 新增；README/docs README/architecture/upstream-baseline/CHANGELOG/verification/traceability 同步；版本0.36.0；场景数仍40、图200（Kiri是测试工具非业务场景）；
-  - 实测：候选与参考容器均启动成功，7/7检查PASS；干净环境运行68步全部通过，报告记录 `started_kiri_engine=true`、`stop_engine_if_started=true`、`containers_removed=true`，运行后引擎恢复stopped、测试镜像已移除；证据目录 `artifacts/verification/v0.36.0/`，Rust测试仍97。
+  - 实测：候选与参考容器均启动成功，7/7检查PASS；干净环境运行68步全部通过，报告记录 `started_kiri_engine=true`、`stop_engine_if_started=true`、`containers_removed=true`，运行后引擎恢复stopped、测试镜像已移除；证据目录 `artifacts/verification/v0.37.0/`，Rust测试仍97。
 
 ## v0.35.0（S40 `/accountz` JetStream 开启）记录
 
