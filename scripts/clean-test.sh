@@ -66,6 +66,7 @@ fetch() {
     --retry 1 --retry-all-errors --retry-delay 1 -o "$output" "$url"
 }
 REFERENCE_OK=0
+REFERENCE_SOURCE=""
 for attempt in 1 2 3 4; do
   if fetch "$REFERENCE_URL/SHA256SUMS" "$WORK_ROOT/reference/SHA256SUMS" \
     && grep -q "  ${REFERENCE_TARBALL}$" "$WORK_ROOT/reference/SHA256SUMS" \
@@ -75,17 +76,52 @@ for attempt in 1 2 3 4; do
       grep "  ${REFERENCE_TARBALL}$" SHA256SUMS | sha256sum -c -
     ) > "$ARTIFACT_DIR/reference-checksum.log" 2>&1; then
     REFERENCE_OK=1
+    REFERENCE_SOURCE="download"
     break
   fi
   echo "reference download/checksum attempt ${attempt} failed; retrying..." >&2
   sleep $((attempt * 2))
 done
+if [[ "$REFERENCE_OK" -ne 1 ]] && command -v kiri.exe >/dev/null 2>&1; then
+  # Offline fallback for an unstable GitHub release download: extract the
+  # official v2.15.4 /nats-server from the already-cached nats:2.15.4 OCI
+  # image. The clean work root still receives a fresh binary; only the image
+  # layer cache is reused. Record source/version/hash in the evidence log.
+  echo "GitHub release download unavailable; trying cached official nats:2.15.4 Kiri image" >&2
+  KIRI_REF_LOG="$WORK_ROOT/reference/kiri-extract.log"
+  kiri.exe engine start > "$KIRI_REF_LOG" 2>&1 || true
+  sleep 2
+  kiri.exe rm -f nats-rs-ref-extract >> "$KIRI_REF_LOG" 2>&1 || true
+  if kiri.exe create --name nats-rs-ref-extract nats:2.15.4 >> "$KIRI_REF_LOG" 2>&1; then
+    mkdir -p "$WORK_ROOT/reference/nats-server-v${UPSTREAM_VERSION}-linux-amd64"
+    if kiri.exe cp nats-rs-ref-extract:/nats-server \
+      "$(wslpath -w "$WORK_ROOT/reference/nats-server-v${UPSTREAM_VERSION}-linux-amd64")" >> "$KIRI_REF_LOG" 2>&1; then
+      chmod +x "$WORK_ROOT/reference/nats-server-v${UPSTREAM_VERSION}-linux-amd64/nats-server" || true
+      if "$WORK_ROOT/reference/nats-server-v${UPSTREAM_VERSION}-linux-amd64/nats-server" --version 2>&1 | grep -q "v${UPSTREAM_VERSION}"; then
+        REFERENCE_OK=1
+        REFERENCE_SOURCE="kiri-cached-official-image"
+      fi
+    fi
+  fi
+  kiri.exe rm -f nats-rs-ref-extract >> "$KIRI_REF_LOG" 2>&1 || true
+  kiri.exe engine stop >> "$KIRI_REF_LOG" 2>&1 || true
+  {
+    echo "reference_source=$REFERENCE_SOURCE"
+    echo "official_image=nats:2.15.4"
+    sha256sum "$WORK_ROOT/reference/nats-server-v${UPSTREAM_VERSION}-linux-amd64/nats-server" 2>/dev/null || true
+    "$WORK_ROOT/reference/nats-server-v${UPSTREAM_VERSION}-linux-amd64/nats-server" --version 2>/dev/null || true
+  } > "$ARTIFACT_DIR/reference-kiri-fallback.log"
+fi
 if [[ "$REFERENCE_OK" -ne 1 ]]; then
   echo "failed to download and verify official nats-server ${UPSTREAM_VERSION}" >&2
   exit 1
 fi
-cat "$ARTIFACT_DIR/reference-checksum.log"
-tar -xzf "$WORK_ROOT/reference/$REFERENCE_TARBALL" -C "$WORK_ROOT/reference"
+if [[ "$REFERENCE_SOURCE" == "download" ]]; then
+  cat "$ARTIFACT_DIR/reference-checksum.log"
+  tar -xzf "$WORK_ROOT/reference/$REFERENCE_TARBALL" -C "$WORK_ROOT/reference"
+else
+  cat "$ARTIFACT_DIR/reference-kiri-fallback.log"
+fi
 REFERENCE_BIN="$WORK_ROOT/reference/nats-server-v${UPSTREAM_VERSION}-linux-amd64/nats-server"
 [[ -x "$REFERENCE_BIN" ]] || { echo "official server binary missing" >&2; exit 1; }
 
