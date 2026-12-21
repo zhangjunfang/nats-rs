@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.35.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.36.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -661,12 +661,12 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 
 | 要求 | 实现/证据 |
 |---|---|
-| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.35.0`；`VERSION` 文件同步为 `0.35.0` |
+| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.36.0`；`VERSION` 文件同步为 `0.36.0` |
 | 上游目标版本 | `TARGET_NATS_VERSION="2.15.4"`，`INFO.version="2.15.4"` |
-| Git 标签 | `v0.35.0`（v0.1.0 至 v0.34.0 历史标签保留） |
+| Git 标签 | `v0.36.0`（v0.1.0 至 v0.35.0 历史标签保留） |
 | 变更记录 | [CHANGELOG.md](../CHANGELOG.md) |
 | 文档同步检查 | `scripts/check-version.sh` 校验 Cargo/VERSION/CHANGELOG/文档存在同一版本 |
-| 干净环境证据 | [verification.md](verification.md)；`artifacts/verification/v0.35.0/`；旧版本证据保留于各自版本目录 |
+| 干净环境证据 | [verification.md](verification.md)；`artifacts/verification/v0.36.0/`；旧版本证据保留于各自版本目录 |
 
 ## 尚未进入追踪矩阵的功能（因此不能宣称总体 1:1）
 
@@ -674,7 +674,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/account、bcrypt 与权限模板、
 配置文件和热重载、监控 HTTP、账户导入导出与主题映射/转换、服务延迟指标、消息追踪、
 慢消费者、账户级连接/订阅限制、`max_pending`、通知主题、系统账户、信号控制等。
-它们在 v0.30.0 尚未实现或只未覆盖；v0.31.0 新增 S36 的 JS-off `$G` 动态 sublist 统计；v0.32.0 新增 S37 的 `/subsz` JS-off 默认账户与原始基线对齐子集；v0.33.0 新增 S38 的 `/jsz` JS-off disabled 投影与查询校验；v0.34.0 新增 S39 的 `/jsz` JS on 原始空账户/选项规则子集；v0.35.0 新增 S40 的 `/accountz` JS on 普通应用主题 `$G` 动态与 `$SYS` 原始基线，其余未实现项未变。
+它们在 v0.30.0 尚未实现或只未覆盖；v0.31.0 新增 S36 的 JS-off `$G` 动态 sublist 统计；v0.32.0 新增 S37 的 `/subsz` JS-off 默认账户与原始基线对齐子集；v0.33.0 新增 S38 的 `/jsz` JS-off disabled 投影与查询校验；v0.34.0 新增 S39 的 `/jsz` JS on 原始空账户/选项规则子集；v0.35.0 新增 S40 的 `/accountz` JS on 普通应用主题 `$G` 动态与 `$SYS` 原始基线；v0.36.0 新增 Kiri 容器冒烟工具链（非业务场景），其余未实现项未变。
 详见[验证与覆盖边界](verification.md#未实现范围)。
 
 
@@ -722,3 +722,12 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - Rust 97 通过（32单元+15 core+8 governance+6 authorization+3 TLS+14 monitoring+19 JetStream）。
 - 差分 13 归一化事件一致；HTTP interop 参考/候选各13检查通过；clean-test 67步（新增94–96日志）；版本0.35.0、
   40场景、200图；README/docs/traceability/architecture/verification/CHANGELOG/S34-S36文档同步。
+
+## v0.36.0（Kiri 容器冒烟测试工具链）
+
+- 响应“使用 kiri 测试”：新增 `scripts/kiri-smoke.ps1`，通过 Kiri 容器运行时（0.3.3/API1.47）真实启动候选
+  Debian容器与官方 nats:2.15.4 容器，经发布端口以原始TCP与HTTP验证 CONNECT/SUB/PUB/PONG、JS on 原始
+  `/jsz` 与发布后 `/accountz?acc=$G` 候选=参考；7检查全PASS。
+- `scripts/clean-test.sh` 增加条件第68步（检测 kiri.exe/powershell.exe），报告
+  `artifacts/verification/v0.36.0/kiri-smoke-report.json`、日志97；移除容器/镜像/本次启动的引擎恢复停止。
+- 新增 `docs/kiri-testing.md`；版本0.36.0、仍40场景/200图；Rust测试97不变；clean-test 68步（本轮重跑证据）。

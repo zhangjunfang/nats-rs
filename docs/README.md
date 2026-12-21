@@ -8,6 +8,7 @@
 - [架构与并发模型](architecture.md)：模块、线程/任务、锁和队列边界。
 - [追踪矩阵](traceability.md)：每个场景对应的上游代码、Rust 代码和测试。
 - [验证方法与证据](verification.md)：干净环境、命令、测试计数和覆盖边界。
+- [Kiri 容器冒烟](kiri-testing.md)：用本机 Kiri 容器运行时在真实容器内对比候选与官方 nats-server v2.15.4（原始 TCP 与监控投影）。
 
 ## 业务场景
 
@@ -68,9 +69,9 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 
 ## 当前版本
 
-- Rust 包/标签：`v0.35.0`
+- Rust 包/标签：`v0.36.0`
 - 行为目标：`nats-server v2.15.4`
 - 上游提交：`0045630c9d65e23d6173642b071d4c5d78d0de87`
 - INFO 中 `version` 字段：`2.15.4`，表示该协议兼容目标；Rust 产物版本由 `nats-rs --version` 报告。
-- v0.1.0 至 v0.34.0 的场景文档与验证证据仍在仓库历史及各自 `artifacts/verification/` 目录中保留。
+- v0.1.0 至 v0.35.0 的场景文档与验证证据仍在仓库历史及各自 `artifacts/verification/` 目录中保留。
 - 未实现范围与后续轮次计划见[验证与覆盖边界](verification.md#未实现范围)。

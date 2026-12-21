@@ -60,7 +60,7 @@
 - 差分 `tests/differential/monitoring_accountz_jetstream.py`：参考/候选以相同 `--jetstream --store_dir <workdir>/accountz-js-store` 启动，**13 个归一化事件一致**：idle `$G`, idle `$SYS`, idle `$G&include_unused=true`, idle `$SYS&include_unused=true` + `$G` 九动态状态；normalize server_id/now/update_time、imports按(to,subject)、exports按subject排序；
 - HTTP interop `tests/interop/monitoring_accountz_jetstream.py`：参考/候选各通过 **13 个检查**，逐事件完整 body（server_id/now/update_time只做占位归一化）；G imports5及SYS exports5全对象精确；
 - 参考探测（不入库）同时确认 JS-on baseline `$G`5/`$SYS`58、A/B全链路 G stats 同表；并观察到 `$SYS` 在客户端活动后的内部动态（after-subs matches6/cache5/avg0.6；after-second-client 7 hits2 rate0.2857；after-A-close9/cache7 rate0.2222；after-B-close10/cache7 rate0.3）不在对齐范围；
-- clean-test 从65步扩为 **67步**；S40 差分日志 `94-monitoring-accountz-jetstream-differential.log`，interop 候选/参考日志 `95/96-interop-monitoring-accountz-jetstream-*.log`；证据目录 `artifacts/verification/v0.35.0/`；版本检查 **40 场景/200 图**。
+- S40 引入时 clean-test 从65步扩为67步，当前共 **68步**（v0.36 增加 Kiri 容器检查第68步/97日志）；S40 差分日志 `94-monitoring-accountz-jetstream-differential.log`，interop 候选/参考日志 `95/96-interop-monitoring-accountz-jetstream-*.log`；当前证据目录 `artifacts/verification/v0.36.0/`；版本检查 **40 场景/200 图**。
 
 ## 不包含 / 明确未对齐（不计为一致）
 
@@ -217,7 +217,7 @@ sequenceDiagram
 | SYS JS off保持S35 | 56 subs/4 exports | JS off分支`clients.is_empty()` + idle_sys56 + exports4 | 既有 S35 Rust/差分测试继续通过 |
 | SYS JS on活动后 | 参考200动态统计（内部matches/cache/fanout变化） | allowed=false →501 `account detail is not supported` | Rust 活动后 SYS501；S40文档明确未对齐，不列入差分 |
 | API活动后 G | 参考200动态（含JS API虚拟import fanout等） | `config.jetstream && js_api_activity` → G分支不进入→501 | Rust S39测试API后G501；文档明确未对齐 |
-| 回归/统计同步 | S34–S39；Rust/clean | State seed仅按jetstream切换，JS off路径完全不变 | Rust97通过；clean-test67步 |
+| 回归/统计同步 | S34–S39；Rust/clean | State seed仅按jetstream切换，JS off路径完全不变 | Rust97通过；clean-test68步（含Kiri） |
 
 **差分结果**：`tests/differential/monitoring_accountz_jetstream.py` 参考/候选 **13 个归一化事件一致**（JS on idle `$G`/`$SYS`+include_unused + `$G`九动态状态；仅 server_id/now/update_time/imports/exports顺序归一化）。
 

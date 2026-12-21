@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.35.0）
+# 架构与并发模型（v0.36.0）
 
 ## 模块
 
@@ -88,7 +88,7 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.35.0 的事务边界
+## v0.36.0 的事务边界
 
 - **原子快照**：SUB/UNSUB 改 trie 和 SID 索引在同一把锁内完成；发布匹配和选中投递也在同一把锁内完成。
 - **Sublist 统计与缓存（S36）**：`State::new` 为默认 `$G` 预置 4 条虚拟服务导入计数（count/inserts/genid=4，
@@ -132,6 +132,12 @@ Arc<ServerShared>
   `/accountz?acc=$SYS` JS on 仅在 `$G` stats 仍为 JS-on baseline 5/0/5/0/0/0/0/0 且 `!js_api_activity`
   时返回固定58订阅/5 exports投影（+`$JS.API.>` Singleton）；JS off仍无客户端+idle56/4 exports。
   API活动后 G 分支跳过、活动后 SYS 非baseline，均返回501 `account detail is not supported`（未实现动态）。
+- **Kiri 容器验证（v0.36.0 工具链）**：`scripts/kiri-smoke.ps1` 通过 Kiri 容器运行时启动候选（Debian挂载
+  Linux release，`--entrypoint /candidate`）与官方 `nats:2.15.4` 容器，使用 Kiri 发布随机 loopback 端口；
+  原始 TCP 客户端验证 CONNECT/SUB/PUB/MSG/PONG，HTTP 客户端验证 JetStream-on `/jsz` 原始空账户与一次
+  发布后的 `/accountz?acc=$G`，只对 server_id/now/update_time、imports排序与机器 `max_memory/max_storage`
+  做归一化。该检查不改变实现状态机，不要求服务端感知容器；它是 WSL clean-test 的可选第68步（缺Kiri时
+  skipped），清理容器/镜像并恢复脚本启动前的引擎状态。详细边界见 [kiri-testing.md](kiri-testing.md)。
 - **非持久化**：没有磁盘、JetStream、配置重载或监控状态；进程退出后一切订阅状态消失。
 - **单账户**：所有客户端等价于上游的全局账户 `$G`；`connect_info` 中的 `remote_account` 固定为 `"$G"`。
 - **本地投递**：没有 route/leaf/gateway 连接，因此队列组选择只在本地客户端中进行。

@@ -2,6 +2,34 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.36.0] - 2026-12-21
+
+### 新增
+
+- **Kiri 容器冒烟测试**（响应用户“使用 kiri 测试”要求）：
+  - 新增 `scripts/kiri-smoke.ps1`：调用本机 Kiri 容器运行时（实测 engine 0.3.3 / API 1.47），把候选 Linux release 二进制挂载进 Debian bookworm-slim 容器（`--entrypoint /candidate`），把官方 `nats:2.15.4` 镜像运行在独立容器；两端使用随机 loopback 发布端口，`--jetstream --store_dir /data`，启动失败/健康检查/原始协议/HTTP 均失败关闭；
+  - 原始 NATS 客户端经 Kiri 发布端口执行 `INFO→CONNECT→PING→PONG→SUB foo 1→PUB foo 5 hello→MSG foo 1 5→PONG`，候选 transcript 必须等于期望且等于 nats-server v2.15.4；
+  - HTTP 经 Kiri 发布端口对比 `GET /jsz`（JetStream on 原始空账户：disabled 省略、accounts/total1、api.level5、config.store_dir `/data/jetstream`、机器 max_* 归一化）与客户端一次 `SUB foo` + `PUB foo hello` 后的 `GET /accountz?acc=$G`（JS on：imports 排序、update_time/now/server_id 归一化、imports5/jetstream_enabled true/subscriptions6/num_matches1/num_cache1/max_fanout1/avg1）；额外显式断言候选 JSInfo 形态与 G 统计；
+  - 共 **7 个 Kiri 检查**：协议 transcript 对期望、候选 vs 参考 transcript、INFO.version、`/jsz` 候选=参考、`/accountz?acc=$G` 候选=参考、候选 JS on `/jsz` 形态、候选 `$G` 发布后 stats；
+  - 新增 `scripts/clean-test.sh` 第 **68/68** 步：检测到 `kiri.exe` + `powershell.exe` 且 `KIRI_SKIP!=1` 时，拷贝 WSL 干净构建的候选到 `.kiri-stage`，调用 PowerShell 脚本写入 `artifacts/verification/<version>/kiri-smoke-report.json` 与 `97-kiri-smoke.log`，然后删除 stage；缺 Kiri 的环境该步标记 `skipped`（不伪造通过）；本机实测 PASS；
+  - Kiri 脚本使用 `--rm` 容器并在 finally 移除候选/参考容器；clean-test 传 `-RemoveImages -StopEngineIfStarted`：删除 `nats:2.15.4`/`debian:bookworm-slim` 测试镜像，且只有当 Kiri 引擎是本次脚本启动时才停止（恢复调用前状态）；证据记录 engine 版本、候选路径、镜像、容器已移除、7项检查；
+  - 新增 `docs/kiri-testing.md`（工具定位、前置条件、运行方法、检查项、清理/跳过规则、边界）；README/docs README/verification/traceability/architecture/upstream-baseline 同步；版本 **0.36.0**，仍为 40 场景/200 图（Kiri 是验证工具，不是新 NATS 业务场景）。
+
+### 验证结果（v0.36.0 clean run）
+
+- WSL 干净环境 `scripts/clean-test.sh` **68 步全通过**，证据 `artifacts/verification/v0.36.0/`；
+- Rust 测试仍 **97 通过，0 失败**（32 单元 + 15 core + 8 governance + 6 authorization + 3 TLS + 14 monitoring + 19 JetStream）；
+- Kiri 检查 **7/7 PASS**：候选和官方 nats-server v2.15.4 在 Kiri 容器内均经历真实 TCP/HTTP 通信；报告 `artifacts/verification/v0.36.0/kiri-smoke-report.json`；
+- 运行后 Kiri 中无候选/参考测试容器；测试镜像已按 `-RemoveImages` 移除；Kiri 引擎恢复为脚本启动前的停止状态（本机调用前 engine 为 stopped）；
+- 既有 WSL 差分/互操作全部保持：accountz JetStream-on 13 事件、`/jsz` JS on 28 事件等。
+
+### 尚未实现 / 边界
+
+- Kiri 冒烟只覆盖连接/订阅/普通发布（JS on）、`/jsz` JS on 原始空账户与 `/accountz?acc=$G` 一次发布后的成功路径；不替代完整 WSL 差分/互操作（它依赖官方二进制、nats-py 与大量负向/边界用例）；
+- 未在 Kiri 内测试 TLS/mTLS、认证/权限、真实 JetStream Stream/Consumer/KV 工作流、多容器集群/路由；未在各平台 CI 自动安装 Kiri（缺失时 step68 仅 skipped）；
+- 候选仍在 Kiri 的 Debian 容器中运行，未测试 Kiri Windows 原生容器；Kiri 是容器运行时而非 NATS 协议测试器，NATS 协议/监控断言由 `scripts/kiri-smoke.ps1` 的原始 TCP/HTTP 客户端完成；
+- 其余未实现范围同验证文档（`$SYS` 活动后动态、`/subsz` JS on、有 stream `/jsz`、consumer 高级、集群/file/Raft/多账户/MQTT/WebSocket/JWT/HTTPS/完整配置热重载等）。
+
 ## [0.35.0] - 2026-12-21
 
 ### 新增
@@ -1308,3 +1336,4 @@
 [0.33.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.33.0
 [0.34.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.34.0
 [0.35.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.35.0
+[0.36.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.36.0
