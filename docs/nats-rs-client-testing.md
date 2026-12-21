@@ -42,6 +42,18 @@
 
 ## 官方客户端发现的真实兼容性 bug（已修复）
 
+### v0.44.0 新增：S42 动态 `/jsz` 官方客户端参考差分
+
+`s42_dynamic_jsz_official_nats_rs_client_reference_differential`：
+
+- 官方 typed `create_stream`（ORDERS/orders.>/Memory/default limits）；
+- 官方 `jetstream.publish` 两次等待 PublishAck；
+- 官方 typed `stream.create_consumer`（pull durable C1 explicit filter orders.>）；
+- 每阶段用Rust HTTP读取 `/jsz`：create后7选项、hello后2、world!!后2、consumer后4、断开后1，共 **16 normalized events**；
+- 显式断言 typed Config limit max_msgs=-1（v0.43归一化修复）、两消息messages2/bytes64、API counters create1→consumer2、consumer_detail C1；
+- 成功：`S42 official nats.rs client reference differential: PASS (16 normalized events)`。
+
+## 官方客户端发现的真实兼容性 bug（已修复）
 使用官方 typed `stream::Config { name, subjects, storage:Memory, ..Default::default() }` 创建 stream 时，async-nats 会把 Rust `Default` 的数值字段序列化为 **0**：`max_msgs=0,max_bytes=0,max_msgs_per_subject=0,max_consumers=0,max_msg_size=0,num_replicas=0`。参考 nats-server v2.15.4 对 CREATE 的归一化把零限制解释为 unlimited `-1`，并把 `num_replicas=0` 归一为单节点默认 `1`。
 
 候选 v0.42 及以前只对“缺失字段”填默认 `-1`，对显式0保留为0；结果 `js_store_message` 在每次发布后按 `max_msgs=0` 立即删除消息。候选返回了 PubAck seq1/2，但 `/jsz` messages=0，官方 fetch 无消息。该问题由官方 nats.rs 客户端 typed API 测试真实暴露（手写 raw 测试因未发送显式0字段没有覆盖）。
@@ -58,8 +70,8 @@
 
 ## 测试计数与 clean-test
 
-- Rust 总 **105通过**：库单元32 + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream **20** + Rust参考差分 **4**（2原始TCP Rust harness + 2官方 async-nats客户端 harness）。
-- 普通 cargo test 无 env：4个参考差分条件skip返回计通过；`tests/jetstream.rs` 新增回归与官方客户端typed Config同构，任何环境都运行。
-- clean-test仍77步，第77步设置env运行4个参考差分（日志110）；summary包含官方客户端 checks/events。
+- Rust 总 **106通过**：库单元32 + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream **20** + Rust参考差分 **5**（2原始TCP Rust harness + **3**官方 async-nats客户端 harness：S42/S43/S44）。
+- 普通 cargo test 无 env：5个参考差分条件skip返回计通过；`tests/jetstream.rs` 新增回归与官方客户端typed Config同构，任何环境都运行。
+- clean-test仍77步，第77步设置env运行5个参考差分（日志110）；summary包含官方客户端 S42/S43/S44 checks/events。
 - 客户端依赖来自 nats-io/nats.rs 的 crates.io 发布；WSL干净环境编译缓存独立，随后清理。
 - 历史 `tests/differential/*.py`、`tests/interop/*.py` 仍为旧辅助校验，未全量改为官方客户端或Rust；本版把 S43/S44 外部参考差分测试客户端升级为官方 async-nats，诚实不宣称已无Python/nats-py。

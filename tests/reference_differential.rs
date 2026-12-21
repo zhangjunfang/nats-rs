@@ -699,6 +699,134 @@ async fn run_official_suite(
     events
 }
 
+/// S42 dynamic `/jsz` workload using only the official async-nats typed
+/// JetStream client for stream creation, publishes, consumer creation and
+/// stream/consumer inspection.
+async fn run_official_s42_suite(
+    binary: &Path,
+    client_port: u16,
+    monitor_port: u16,
+    store_dir: &Path,
+) -> Vec<Value> {
+    let child = Command::new(binary)
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &client_port.to_string(),
+            "-m",
+            &monitor_port.to_string(),
+            "-n",
+            "official42",
+            "--jetstream",
+            "--store_dir",
+            &store_dir.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap_or_else(|error| panic!("start {}: {error}", binary.display()));
+    let _guard = ChildGuard(child);
+    connect_with_timeout(client_port);
+    connect_with_timeout(monitor_port);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{client_port}"))
+        .await
+        .expect("official async-nats connect");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let mut events = Vec::new();
+    let mut observe = |path: &str| {
+        let mut value = http_json(monitor_port, path);
+        normalize(&mut value, "");
+        events.push(value);
+    };
+    let stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.>".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official nats.rs S42 create stream");
+    observe("/jsz");
+    observe("/jsz?accounts=1");
+    observe("/jsz?streams=1");
+    observe("/jsz?streams=1&config=1");
+    observe("/jsz?raft=1");
+    observe("/jsz?streams=1&raft=1");
+    observe("/jsz?config=1");
+
+    official_publish(&jetstream, "orders.new", b"hello").await;
+    observe("/jsz");
+    observe("/jsz?streams=1");
+    official_publish(&jetstream, "orders.new", b"world!!").await;
+    observe("/jsz");
+    observe("/jsz?streams=1&config=1");
+
+    let _consumer = stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("C1".to_owned()),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            filter_subject: "orders.>".to_owned(),
+            ..Default::default()
+        })
+        .await
+        .expect("official nats.rs S42 create consumer");
+    observe("/jsz");
+    observe("/jsz?raft=1");
+    observe("/jsz?streams=1");
+    observe("/jsz?consumers=1");
+    drop(client);
+    tokio::time::sleep(Duration::from_millis(120)).await;
+    observe("/jsz");
+    events
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s42_dynamic_jsz_official_nats_rs_client_reference_differential() {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let store_dir = unique_workspace("official-s42");
+    let ports = four_ports();
+    let reference_events = run_official_s42_suite(&reference, ports[0], ports[1], &store_dir).await;
+    let candidate_events = run_official_s42_suite(&candidate, ports[2], ports[3], &store_dir).await;
+    let _ = std::fs::remove_dir_all(&store_dir);
+    assert_eq!(reference_events.len(), 16);
+    assert_eq!(candidate_events.len(), 16);
+    for (index, (reference_event, candidate_event)) in reference_events
+        .iter()
+        .zip(candidate_events.iter())
+        .enumerate()
+    {
+        assert_eq!(
+            candidate_event, reference_event,
+            "official nats.rs S42 normalized event {index} differs from nats-server v2.15.4"
+        );
+    }
+    assert_eq!(
+        reference_events[0]["api"],
+        json!({"total":1,"errors":0,"level":5})
+    );
+    assert_eq!(reference_events[0]["streams"], 1);
+    assert_eq!(
+        reference_events[3]["account_details"][0]["stream_detail"][0]["config"]["max_msgs"],
+        -1
+    );
+    assert_eq!(reference_events[10]["messages"], 2);
+    assert_eq!(reference_events[10]["bytes"], 64);
+    assert_eq!(
+        reference_events[11]["api"],
+        json!({"total":2,"errors":0,"level":5})
+    );
+    assert_eq!(reference_events[11]["consumers"], 1);
+    assert_eq!(
+        reference_events[14]["account_details"][0]["stream_detail"][0]["consumer_detail"][0]["name"],
+        "C1"
+    );
+    eprintln!("S42 official nats.rs client reference differential: PASS (16 normalized events)");
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn s43_official_nats_rs_client_reference_differential() {
     let Some((reference, candidate)) = reference_and_candidate() else {

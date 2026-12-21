@@ -2,6 +2,33 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.44.0] - 2026-12-21
+
+### 新增
+
+- 官方 nats.rs 客户端测试迁移扩展至 **S42 `/jsz` JetStream-on 动态投影**：
+  - `tests/reference_differential.rs` 新增 `s42_dynamic_jsz_official_nats_rs_client_reference_differential`，全部业务客户端流量经官方 `async-nats 0.53.0` typed JetStream：
+    - `create_stream(stream::Config { name:"ORDERS", subjects:["orders.>"], storage:Memory, ..Default::default() })`（其默认0字段由v0.43修复归一化）；
+    - `jetstream.publish` hello/world!!并等待PublishAck；
+    - `stream.create_consumer(pull::Config durable C1 explicit filter orders.>)`；
+    - HTTP `/jsz` 16 normalized events：create后 default/accounts/streams/streams+config/raft/streams+raft/config-only 7；messages hello后 default/streams 2；messages world!!后 default/streams+config 2；consumer create后 default/raft/streams/consumers 4；断开后 default1；
+  - 参考/候选16事件逐个归一化对象相等，并显式断言：create后 api total1/errors0、streams1；typed config target `max_msgs:-1`；两消息后 messages2/bytes64；consumer create后 api total2/errors0、consumers1；consumer_detail C1存在；
+  - 实测 `S42 official nats.rs client reference differential: PASS (16 normalized events)`；S43官方客户端12、S44官方客户端10、raw S43 12、raw S44 10同日志继续PASS。
+- clean-test仍77步；第77步 `cargo test --test reference_differential` 实际运行 **5个参考差分测试**（2 raw Rust + 3官方async-nats客户端），日志110；summary增加 `checks.official_nats_rs_client_s42:"pass"` 与 `official_nats_rs_client_s42_events:16`。
+- Rust测试总 **106通过**：库单元32 + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream20 + Rust参考差分 **5**（2 raw + 3 official async-nats）。
+- 版本 **0.44.0**；服务端算法无新增改动（v0.43的零限制归一化修复继续覆盖）；仍44场景/220图；`docs/nats-rs-client-testing.md`新增S42章节；README/docs README/architecture/verification/traceability/upstream-baseline/CHANGELOG同步。
+
+### 验证结果（v0.44.0 clean run）
+
+- 干净WSL环境 `scripts/clean-test.sh` **77步**（`KIRI_SKIP=1`，网络镜像拉取/外部下载不可用；用户允许Kiri或WSL；无Kiri报告，最后9/9实测v0.39.0）；
+- 官方 nats.rs 测试参考二进制使用 **本地缓存的官方 nats:2.15.4 镜像中提取的 `/nats-server`**（`nats-server --version`为v2.15.4），避免网络不稳定影响；候选release由干净环境构建；
+- Rust **106通过**；参考差分5测试实际全部PASS（共60 normalized events：raw S43 12+S44 10，official S42 16+S43 12+S44 10）；S42–S44历史Python辅助校验继续回归；证据 `artifacts/verification/v0.44.0/`。
+
+### 未完成 / 边界
+
+- Rust/官方客户端迁移新增S42；历史 `tests/differential/*.py`、`tests/interop/*.py` 仍为辅助校验，未全量迁移，不宣称已无Python；
+- 业务边界同v0.43/S44（push、ack_wait timeout、多次NAK、max_deliver、多pending、cluster/file/Raft等未实现）。
+
 ## [0.43.0] - 2026-12-21
 
 ### 新增/修复（用户要求：测试客户端使用 nats-io/nats.rs）
@@ -1537,3 +1564,4 @@
 [0.41.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.41.0
 [0.42.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.42.0
 [0.43.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.43.0
+[0.44.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.44.0
