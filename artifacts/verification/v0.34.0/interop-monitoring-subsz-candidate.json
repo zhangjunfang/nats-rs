@@ -1,0 +1,209 @@
+{
+  "binary": "/tmp/nats-rs-clean.gLowdaVi/target/release/nats-rs",
+  "passed": true,
+  "summary": {
+    "checks": [
+      {
+        "event": "idle-aggregate",
+        "path": "/subsz",
+        "status": 200
+      },
+      {
+        "event": "idle-g",
+        "path": "/subsz?acc=$G",
+        "status": 200
+      },
+      {
+        "event": "idle-sys",
+        "path": "/subsz?acc=$SYS",
+        "status": 200
+      },
+      {
+        "event": "idle-g-subs",
+        "path": "/subsz?subs=1&acc=$G",
+        "status": 200
+      },
+      {
+        "event": "idle-g-subs-test-miss",
+        "path": "/subsz?subs=1&acc=$G&test=foo",
+        "status": 200
+      },
+      {
+        "event": "unknown-acc",
+        "path": "/subsz?acc=BAD",
+        "status": 200
+      },
+      {
+        "event": "unknown-acc-subs-offset-limit",
+        "path": "/subsz?subs=1&acc=BAD&offset=3&limit=2",
+        "status": 200
+      },
+      {
+        "event": "offset-negative-limit-zero",
+        "path": "/subsz?acc=$G&offset=-3&limit=0",
+        "status": 200
+      },
+      {
+        "event": "subs-empty",
+        "path": "/subsz?subs=&acc=$G",
+        "status": 200
+      },
+      {
+        "event": "offset-empty-limit-empty",
+        "path": "/subsz?offset=&limit=&acc=$G",
+        "status": 200
+      },
+      {
+        "event": "test-valid-without-subs",
+        "path": "/subsz?test=foo&acc=$G",
+        "status": 200
+      },
+      {
+        "event": "encoded-acc-and-subs",
+        "path": "/subsz?acc=%24G&subs=0",
+        "status": 200
+      },
+      {
+        "event": "offset-positive-limit-negative",
+        "path": "/subsz?acc=$G&offset=7&limit=-2",
+        "status": 200
+      },
+      {
+        "event": "offset-and-limit",
+        "path": "/subsz?acc=$G&offset=2&limit=2",
+        "status": 200
+      },
+      {
+        "event": "subs-maybe",
+        "path": "/subsz?subs=maybe&acc=$G",
+        "status": 400
+      },
+      {
+        "event": "offset-maybe",
+        "path": "/subsz?offset=maybe&acc=$G",
+        "status": 400
+      },
+      {
+        "event": "limit-maybe",
+        "path": "/subsz?limit=maybe&acc=$G",
+        "status": 400
+      },
+      {
+        "event": "limit-overflow",
+        "path": "/subsz?limit=999999999999999999999999&acc=$G",
+        "status": 400
+      },
+      {
+        "event": "test-wildcard-invalid",
+        "path": "/subsz?test=foo.*&acc=$G",
+        "status": 400
+      },
+      {
+        "event": "test-empty-token-invalid",
+        "path": "/subsz?test=foo..bar&acc=$G",
+        "status": 400
+      },
+      {
+        "event": "after-subs-stats",
+        "path": "/subsz?acc=$G",
+        "status": 200
+      },
+      {
+        "event": "after-subs-details",
+        "path": "/subsz?subs=1&acc=$G",
+        "status": 200
+      },
+      {
+        "event": "after-subs-test-foo",
+        "path": "/subsz?subs=1&acc=$G&test=foo",
+        "status": 200
+      },
+      {
+        "event": "after-subs-test-bar-x",
+        "path": "/subsz?subs=1&acc=$G&test=bar.x",
+        "status": 200
+      },
+      {
+        "event": "after-subs-test-nomatch",
+        "path": "/subsz?subs=1&acc=$G&test=nomatch",
+        "status": 200
+      },
+      {
+        "event": "after-subs-offset4-limit2",
+        "path": "/subsz?subs=true&acc=$G&offset=4&limit=2",
+        "status": 200
+      },
+      {
+        "event": "after-subs-offset1-limit2",
+        "path": "/subsz?subs=1&acc=$G&offset=1&limit=2",
+        "status": 200
+      },
+      {
+        "event": "after-subs-offset99-limit2",
+        "path": "/subsz?subs=1&acc=$G&offset=99&limit=2",
+        "status": 200
+      },
+      {
+        "event": "after-subs-offsetneg-limitneg",
+        "path": "/subsz?subs=1&acc=$G&offset=-5&limit=-1",
+        "status": 200
+      },
+      {
+        "event": "after-subs-encoded-test",
+        "path": "/subsz?subs=1&acc=$G&test=bar%2Ex",
+        "status": 200
+      },
+      {
+        "event": "after-subs-unknown-acc",
+        "path": "/subsz?subs=1&acc=BAD",
+        "status": 200
+      },
+      {
+        "event": "after-first-foo-stats",
+        "path": "/subsz?acc=$G",
+        "status": 200
+      },
+      {
+        "event": "after-first-foo-details",
+        "path": "/subsz?subs=1&acc=$G",
+        "status": 200
+      },
+      {
+        "event": "after-auto-unsub-details",
+        "path": "/subsz?subs=1&acc=$G",
+        "status": 200
+      },
+      {
+        "event": "after-auto-unsub-stats",
+        "path": "/subsz?acc=$G",
+        "status": 200
+      },
+      {
+        "event": "after-bar-pub-details",
+        "path": "/subsz?subs=1&acc=$G",
+        "status": 200
+      },
+      {
+        "event": "after-bar-pub-filtered",
+        "path": "/subsz?subs=1&acc=$G&test=bar.x",
+        "status": 200
+      },
+      {
+        "event": "after-unsub-max100-offset4",
+        "path": "/subsz?subs=1&acc=$G&offset=4&limit=10",
+        "status": 200
+      },
+      {
+        "event": "after-disconnect-stats",
+        "path": "/subsz?acc=$G",
+        "status": 200
+      },
+      {
+        "event": "after-disconnect-details",
+        "path": "/subsz?subs=1&acc=$G",
+        "status": 200
+      }
+    ],
+    "events": 40
+  }
+}

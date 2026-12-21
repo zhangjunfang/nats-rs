@@ -1,0 +1,3 @@
+[PASS] S34-S36-monitoring-accountz-detail: 22 normalized events
+report: /mnt/f/DSH-code/nats-rs/artifacts/verification/v0.34.0/monitoring-accountz-detail-report.json
+accountz detail differential result: PASS

@@ -1,0 +1,2254 @@
+{
+  "candidate": "/tmp/nats-rs-clean.gLowdaVi/target/release/nats-rs",
+  "candidate_transcript": [
+    [
+      "default",
+      "/jsz",
+      [
+        200,
+        "application/json",
+        {
+          "accounts": 1,
+          "api": {
+            "errors": 0,
+            "level": 5,
+            "total": 0
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "/tmp/nats-rs-clean.gLowdaVi/monitoring-jsz-enabled-differential/jetstream-store/jetstream",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 0,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 0,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "accounts",
+      "/jsz?accounts=1",
+      [
+        200,
+        "application/json",
+        {
+          "account_details": [
+            {
+              "accounts": 0,
+              "api": {
+                "errors": 0,
+                "level": 0,
+                "total": 0
+              },
+              "ha_assets": 0,
+              "id": "$G",
+              "memory": 0,
+              "name": "$G",
+              "reserved_memory": 18446744073709551615,
+              "reserved_storage": 18446744073709551615,
+              "storage": 0
+            }
+          ],
+          "accounts": 1,
+          "api": {
+            "errors": 0,
+            "level": 5,
+            "total": 0
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "/tmp/nats-rs-clean.gLowdaVi/monitoring-jsz-enabled-differential/jetstream-store/jetstream",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 0,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 0,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "streams",
+      "/jsz?streams=1",
+      [
+        200,
+        "application/json",
+        {
+          "account_details": [
+            {
+              "accounts": 0,
+              "api": {
+                "errors": 0,
+                "level": 0,
+                "total": 0
+              },
+              "ha_assets": 0,
+              "id": "$G",
+              "memory": 0,
+              "name": "$G",
+              "reserved_memory": 18446744073709551615,
+              "reserved_storage": 18446744073709551615,
+              "storage": 0
+            }
+          ],
+          "accounts": 1,
+          "api": {
+            "errors": 0,
+            "level": 5,
+            "total": 0
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "/tmp/nats-rs-clean.gLowdaVi/monitoring-jsz-enabled-differential/jetstream-store/jetstream",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 0,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 0,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "consumers",
+      "/jsz?consumers=1",
+      [
+        200,
+        "application/json",
+        {
+          "account_details": [
+            {
+              "accounts": 0,
+              "api": {
+                "errors": 0,
+                "level": 0,
+                "total": 0
+              },
+              "ha_assets": 0,
+              "id": "$G",
+              "memory": 0,
+              "name": "$G",
+              "reserved_memory": 18446744073709551615,
+              "reserved_storage": 18446744073709551615,
+              "storage": 0
+            }
+          ],
+          "accounts": 1,
+          "api": {
+            "errors": 0,
+            "level": 5,
+            "total": 0
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "/tmp/nats-rs-clean.gLowdaVi/monitoring-jsz-enabled-differential/jetstream-store/jetstream",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 0,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 0,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "direct-consumers",
+      "/jsz?direct-consumers=1",
+      [
+        200,
+        "application/json",
+        {
+          "accounts": 1,
+          "api": {
+            "errors": 0,
+            "level": 5,
+            "total": 0
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "/tmp/nats-rs-clean.gLowdaVi/monitoring-jsz-enabled-differential/jetstream-store/jetstream",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 0,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 0,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "config",
+      "/jsz?config=1",
+      [
+        200,
+        "application/json",
+        {
+          "accounts": 1,
+          "api": {
+            "errors": 0,
+            "level": 5,
+            "total": 0
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "/tmp/nats-rs-clean.gLowdaVi/monitoring-jsz-enabled-differential/jetstream-store/jetstream",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 0,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 0,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "raft",
+      "/jsz?raft=1",
+      [
+        200,
+        "application/json",
+        {
+          "accounts": 1,
+          "api": {
+            "errors": 0,
+            "level": 5,
+            "total": 0
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "/tmp/nats-rs-clean.gLowdaVi/monitoring-jsz-enabled-differential/jetstream-store/jetstream",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 0,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 0,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "stream-leader-only",
+      "/jsz?stream-leader-only=1",
+      [
+        200,
+        "application/json",
+        {
+          "accounts": 1,
+          "api": {
+            "errors": 0,
+            "level": 5,
+            "total": 0
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "/tmp/nats-rs-clean.gLowdaVi/monitoring-jsz-enabled-differential/jetstream-store/jetstream",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 0,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 0,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "leader-only-one",
+      "/jsz?leader-only=1",
+      [
+        200,
+        "application/json",
+        {
+          "accounts": 1,
+          "api": {
+            "errors": 0,
+            "level": 5,
+            "total": 0
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "/tmp/nats-rs-clean.gLowdaVi/monitoring-jsz-enabled-differential/jetstream-store/jetstream",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 0,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 0,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "leader-only-true",
+      "/jsz?leader-only=true",
+      [
+        200,
+        "application/json",
+        {
+          "accounts": 1,
+          "api": {
+            "errors": 0,
+            "level": 5,
+            "total": 0
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "/tmp/nats-rs-clean.gLowdaVi/monitoring-jsz-enabled-differential/jetstream-store/jetstream",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 0,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 0,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "acc-g",
+      "/jsz?acc=$G",
+      [
+        200,
+        "application/json",
+        {
+          "account_details": [
+            {
+              "accounts": 0,
+              "api": {
+                "errors": 0,
+                "level": 0,
+                "total": 0
+              },
+              "ha_assets": 0,
+              "id": "$G",
+              "memory": 0,
+              "name": "$G",
+              "reserved_memory": 18446744073709551615,
+              "reserved_storage": 18446744073709551615,
+              "storage": 0
+            }
+          ],
+          "accounts": 1,
+          "api": {
+            "errors": 0,
+            "level": 5,
+            "total": 0
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "/tmp/nats-rs-clean.gLowdaVi/monitoring-jsz-enabled-differential/jetstream-store/jetstream",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 0,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 0,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "acc-unknown",
+      "/jsz?acc=NOPE",
+      [
+        200,
+        "application/json",
+        {
+          "accounts": 1,
+          "api": {
+            "errors": 0,
+            "level": 5,
+            "total": 0
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "/tmp/nats-rs-clean.gLowdaVi/monitoring-jsz-enabled-differential/jetstream-store/jetstream",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 0,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 0,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "acc-sys",
+      "/jsz?acc=$SYS",
+      [
+        200,
+        "application/json",
+        {
+          "accounts": 1,
+          "api": {
+            "errors": 0,
+            "level": 5,
+            "total": 0
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "/tmp/nats-rs-clean.gLowdaVi/monitoring-jsz-enabled-differential/jetstream-store/jetstream",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 0,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 0,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "all-flags-acc-g",
+      "/jsz?acc=$G&accounts=1&streams=1&consumers=1&direct-consumers=1&config=1&raft=1&stream-leader-only=1&leader-only=1",
+      [
+        200,
+        "application/json",
+        {
+          "account_details": [
+            {
+              "accounts": 0,
+              "api": {
+                "errors": 0,
+                "level": 0,
+                "total": 0
+              },
+              "ha_assets": 0,
+              "id": "$G",
+              "memory": 0,
+              "name": "$G",
+              "reserved_memory": 18446744073709551615,
+              "reserved_storage": 18446744073709551615,
+              "storage": 0
+            }
+          ],
+          "accounts": 1,
+          "api": {
+            "errors": 0,
+            "level": 5,
+            "total": 0
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "/tmp/nats-rs-clean.gLowdaVi/monitoring-jsz-enabled-differential/jetstream-store/jetstream",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 0,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 0,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "accounts-offset1-limit1",
+      "/jsz?accounts=1&offset=1&limit=1",
+      [
+        200,
+        "application/json",
+        {
+          "accounts": 1,
+          "api": {
+            "errors": 0,
+            "level": 5,
+            "total": 0
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "/tmp/nats-rs-clean.gLowdaVi/monitoring-jsz-enabled-differential/jetstream-store/jetstream",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 0,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 0,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "accounts-offsetneg-limitneg",
+      "/jsz?accounts=1&offset=-2&limit=-1",
+      [
+        200,
+        "application/json",
+        {
+          "account_details": [
+            {
+              "accounts": 0,
+              "api": {
+                "errors": 0,
+                "level": 0,
+                "total": 0
+              },
+              "ha_assets": 0,
+              "id": "$G",
+              "memory": 0,
+              "name": "$G",
+              "reserved_memory": 18446744073709551615,
+              "reserved_storage": 18446744073709551615,
+              "storage": 0
+            }
+          ],
+          "accounts": 1,
+          "api": {
+            "errors": 0,
+            "level": 5,
+            "total": 0
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "/tmp/nats-rs-clean.gLowdaVi/monitoring-jsz-enabled-differential/jetstream-store/jetstream",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 0,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 0,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "accounts-offset0-limit2",
+      "/jsz?accounts=1&offset=0&limit=2",
+      [
+        200,
+        "application/json",
+        {
+          "account_details": [
+            {
+              "accounts": 0,
+              "api": {
+                "errors": 0,
+                "level": 0,
+                "total": 0
+              },
+              "ha_assets": 0,
+              "id": "$G",
+              "memory": 0,
+              "name": "$G",
+              "reserved_memory": 18446744073709551615,
+              "reserved_storage": 18446744073709551615,
+              "storage": 0
+            }
+          ],
+          "accounts": 1,
+          "api": {
+            "errors": 0,
+            "level": 5,
+            "total": 0
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "/tmp/nats-rs-clean.gLowdaVi/monitoring-jsz-enabled-differential/jetstream-store/jetstream",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 0,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 0,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "accounts-offset5-limit1",
+      "/jsz?accounts=1&offset=5&limit=1",
+      [
+        200,
+        "application/json",
+        {
+          "accounts": 1,
+          "api": {
+            "errors": 0,
+            "level": 5,
+            "total": 0
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "/tmp/nats-rs-clean.gLowdaVi/monitoring-jsz-enabled-differential/jetstream-store/jetstream",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 0,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 0,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "acc-unknown-accounts",
+      "/jsz?acc=NOPE&accounts=1",
+      [
+        200,
+        "application/json",
+        {
+          "account_details": [
+            {
+              "accounts": 0,
+              "api": {
+                "errors": 0,
+                "level": 0,
+                "total": 0
+              },
+              "ha_assets": 0,
+              "id": "$G",
+              "memory": 0,
+              "name": "$G",
+              "reserved_memory": 18446744073709551615,
+              "reserved_storage": 18446744073709551615,
+              "storage": 0
+            }
+          ],
+          "accounts": 1,
+          "api": {
+            "errors": 0,
+            "level": 5,
+            "total": 0
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "/tmp/nats-rs-clean.gLowdaVi/monitoring-jsz-enabled-differential/jetstream-store/jetstream",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 0,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 0,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "acc-unknown-streams",
+      "/jsz?acc=NOPE&streams=1",
+      [
+        200,
+        "application/json",
+        {
+          "accounts": 1,
+          "api": {
+            "errors": 0,
+            "level": 5,
+            "total": 0
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "/tmp/nats-rs-clean.gLowdaVi/monitoring-jsz-enabled-differential/jetstream-store/jetstream",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 0,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 0,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "acc-unknown-consumers",
+      "/jsz?acc=NOPE&consumers=1",
+      [
+        200,
+        "application/json",
+        {
+          "accounts": 1,
+          "api": {
+            "errors": 0,
+            "level": 5,
+            "total": 0
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "/tmp/nats-rs-clean.gLowdaVi/monitoring-jsz-enabled-differential/jetstream-store/jetstream",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 0,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 0,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "direct-consumers-acc-g",
+      "/jsz?direct-consumers=1&acc=$G",
+      [
+        200,
+        "application/json",
+        {
+          "account_details": [
+            {
+              "accounts": 0,
+              "api": {
+                "errors": 0,
+                "level": 0,
+                "total": 0
+              },
+              "ha_assets": 0,
+              "id": "$G",
+              "memory": 0,
+              "name": "$G",
+              "reserved_memory": 18446744073709551615,
+              "reserved_storage": 18446744073709551615,
+              "storage": 0
+            }
+          ],
+          "accounts": 1,
+          "api": {
+            "errors": 0,
+            "level": 5,
+            "total": 0
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "/tmp/nats-rs-clean.gLowdaVi/monitoring-jsz-enabled-differential/jetstream-store/jetstream",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 0,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 0,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "leader-only-false",
+      "/jsz?leader-only=false",
+      [
+        200,
+        "application/json",
+        {
+          "accounts": 1,
+          "api": {
+            "errors": 0,
+            "level": 5,
+            "total": 0
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "/tmp/nats-rs-clean.gLowdaVi/monitoring-jsz-enabled-differential/jetstream-store/jetstream",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 0,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 0,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "accounts-offset1-limitneg",
+      "/jsz?accounts=1&offset=1&limit=-1",
+      [
+        200,
+        "application/json",
+        {
+          "account_details": [
+            {
+              "accounts": 0,
+              "api": {
+                "errors": 0,
+                "level": 0,
+                "total": 0
+              },
+              "ha_assets": 0,
+              "id": "$G",
+              "memory": 0,
+              "name": "$G",
+              "reserved_memory": 18446744073709551615,
+              "reserved_storage": 18446744073709551615,
+              "storage": 0
+            }
+          ],
+          "accounts": 1,
+          "api": {
+            "errors": 0,
+            "level": 5,
+            "total": 0
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "/tmp/nats-rs-clean.gLowdaVi/monitoring-jsz-enabled-differential/jetstream-store/jetstream",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 0,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 0,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "accounts-maybe",
+      "/jsz?accounts=maybe",
+      [
+        400,
+        "text/plain; charset=utf-8",
+        "Error decoding boolean for 'accounts': strconv.ParseBool: parsing \"maybe\": invalid syntax"
+      ]
+    ],
+    [
+      "offset-maybe",
+      "/jsz?offset=maybe",
+      [
+        400,
+        "text/plain; charset=utf-8",
+        "Error decoding int for 'offset': strconv.Atoi: parsing \"maybe\": invalid syntax"
+      ]
+    ],
+    [
+      "leader-only-maybe",
+      "/jsz?leader-only=maybe",
+      [
+        400,
+        "text/plain; charset=utf-8",
+        "Error decoding boolean for 'leader-only': strconv.ParseBool: parsing \"maybe\": invalid syntax"
+      ]
+    ],
+    [
+      "limit-overflow",
+      "/jsz?limit=999999999999999999999999",
+      [
+        400,
+        "text/plain; charset=utf-8",
+        "Error decoding int for 'limit': strconv.Atoi: parsing \"999999999999999999999999\": value out of range"
+      ]
+    ]
+  ],
+  "passed": true,
+  "reference": "/tmp/nats-rs-clean.gLowdaVi/reference/nats-server-v2.15.4-linux-amd64/nats-server",
+  "reference_transcript": [
+    [
+      "default",
+      "/jsz",
+      [
+        200,
+        "application/json",
+        {
+          "accounts": 1,
+          "api": {
+            "errors": 0,
+            "level": 5,
+            "total": 0
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "/tmp/nats-rs-clean.gLowdaVi/monitoring-jsz-enabled-differential/jetstream-store/jetstream",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 0,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 0,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "accounts",
+      "/jsz?accounts=1",
+      [
+        200,
+        "application/json",
+        {
+          "account_details": [
+            {
+              "accounts": 0,
+              "api": {
+                "errors": 0,
+                "level": 0,
+                "total": 0
+              },
+              "ha_assets": 0,
+              "id": "$G",
+              "memory": 0,
+              "name": "$G",
+              "reserved_memory": 18446744073709551615,
+              "reserved_storage": 18446744073709551615,
+              "storage": 0
+            }
+          ],
+          "accounts": 1,
+          "api": {
+            "errors": 0,
+            "level": 5,
+            "total": 0
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "/tmp/nats-rs-clean.gLowdaVi/monitoring-jsz-enabled-differential/jetstream-store/jetstream",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 0,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 0,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "streams",
+      "/jsz?streams=1",
+      [
+        200,
+        "application/json",
+        {
+          "account_details": [
+            {
+              "accounts": 0,
+              "api": {
+                "errors": 0,
+                "level": 0,
+                "total": 0
+              },
+              "ha_assets": 0,
+              "id": "$G",
+              "memory": 0,
+              "name": "$G",
+              "reserved_memory": 18446744073709551615,
+              "reserved_storage": 18446744073709551615,
+              "storage": 0
+            }
+          ],
+          "accounts": 1,
+          "api": {
+            "errors": 0,
+            "level": 5,
+            "total": 0
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "/tmp/nats-rs-clean.gLowdaVi/monitoring-jsz-enabled-differential/jetstream-store/jetstream",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 0,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 0,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "consumers",
+      "/jsz?consumers=1",
+      [
+        200,
+        "application/json",
+        {
+          "account_details": [
+            {
+              "accounts": 0,
+              "api": {
+                "errors": 0,
+                "level": 0,
+                "total": 0
+              },
+              "ha_assets": 0,
+              "id": "$G",
+              "memory": 0,
+              "name": "$G",
+              "reserved_memory": 18446744073709551615,
+              "reserved_storage": 18446744073709551615,
+              "storage": 0
+            }
+          ],
+          "accounts": 1,
+          "api": {
+            "errors": 0,
+            "level": 5,
+            "total": 0
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "/tmp/nats-rs-clean.gLowdaVi/monitoring-jsz-enabled-differential/jetstream-store/jetstream",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 0,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 0,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "direct-consumers",
+      "/jsz?direct-consumers=1",
+      [
+        200,
+        "application/json",
+        {
+          "accounts": 1,
+          "api": {
+            "errors": 0,
+            "level": 5,
+            "total": 0
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "/tmp/nats-rs-clean.gLowdaVi/monitoring-jsz-enabled-differential/jetstream-store/jetstream",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 0,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 0,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "config",
+      "/jsz?config=1",
+      [
+        200,
+        "application/json",
+        {
+          "accounts": 1,
+          "api": {
+            "errors": 0,
+            "level": 5,
+            "total": 0
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "/tmp/nats-rs-clean.gLowdaVi/monitoring-jsz-enabled-differential/jetstream-store/jetstream",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 0,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 0,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "raft",
+      "/jsz?raft=1",
+      [
+        200,
+        "application/json",
+        {
+          "accounts": 1,
+          "api": {
+            "errors": 0,
+            "level": 5,
+            "total": 0
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "/tmp/nats-rs-clean.gLowdaVi/monitoring-jsz-enabled-differential/jetstream-store/jetstream",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 0,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 0,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "stream-leader-only",
+      "/jsz?stream-leader-only=1",
+      [
+        200,
+        "application/json",
+        {
+          "accounts": 1,
+          "api": {
+            "errors": 0,
+            "level": 5,
+            "total": 0
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "/tmp/nats-rs-clean.gLowdaVi/monitoring-jsz-enabled-differential/jetstream-store/jetstream",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 0,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 0,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "leader-only-one",
+      "/jsz?leader-only=1",
+      [
+        200,
+        "application/json",
+        {
+          "accounts": 1,
+          "api": {
+            "errors": 0,
+            "level": 5,
+            "total": 0
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "/tmp/nats-rs-clean.gLowdaVi/monitoring-jsz-enabled-differential/jetstream-store/jetstream",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 0,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 0,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "leader-only-true",
+      "/jsz?leader-only=true",
+      [
+        200,
+        "application/json",
+        {
+          "accounts": 1,
+          "api": {
+            "errors": 0,
+            "level": 5,
+            "total": 0
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "/tmp/nats-rs-clean.gLowdaVi/monitoring-jsz-enabled-differential/jetstream-store/jetstream",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 0,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 0,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "acc-g",
+      "/jsz?acc=$G",
+      [
+        200,
+        "application/json",
+        {
+          "account_details": [
+            {
+              "accounts": 0,
+              "api": {
+                "errors": 0,
+                "level": 0,
+                "total": 0
+              },
+              "ha_assets": 0,
+              "id": "$G",
+              "memory": 0,
+              "name": "$G",
+              "reserved_memory": 18446744073709551615,
+              "reserved_storage": 18446744073709551615,
+              "storage": 0
+            }
+          ],
+          "accounts": 1,
+          "api": {
+            "errors": 0,
+            "level": 5,
+            "total": 0
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "/tmp/nats-rs-clean.gLowdaVi/monitoring-jsz-enabled-differential/jetstream-store/jetstream",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 0,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 0,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "acc-unknown",
+      "/jsz?acc=NOPE",
+      [
+        200,
+        "application/json",
+        {
+          "accounts": 1,
+          "api": {
+            "errors": 0,
+            "level": 5,
+            "total": 0
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "/tmp/nats-rs-clean.gLowdaVi/monitoring-jsz-enabled-differential/jetstream-store/jetstream",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 0,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 0,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "acc-sys",
+      "/jsz?acc=$SYS",
+      [
+        200,
+        "application/json",
+        {
+          "accounts": 1,
+          "api": {
+            "errors": 0,
+            "level": 5,
+            "total": 0
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "/tmp/nats-rs-clean.gLowdaVi/monitoring-jsz-enabled-differential/jetstream-store/jetstream",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 0,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 0,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "all-flags-acc-g",
+      "/jsz?acc=$G&accounts=1&streams=1&consumers=1&direct-consumers=1&config=1&raft=1&stream-leader-only=1&leader-only=1",
+      [
+        200,
+        "application/json",
+        {
+          "account_details": [
+            {
+              "accounts": 0,
+              "api": {
+                "errors": 0,
+                "level": 0,
+                "total": 0
+              },
+              "ha_assets": 0,
+              "id": "$G",
+              "memory": 0,
+              "name": "$G",
+              "reserved_memory": 18446744073709551615,
+              "reserved_storage": 18446744073709551615,
+              "storage": 0
+            }
+          ],
+          "accounts": 1,
+          "api": {
+            "errors": 0,
+            "level": 5,
+            "total": 0
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "/tmp/nats-rs-clean.gLowdaVi/monitoring-jsz-enabled-differential/jetstream-store/jetstream",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 0,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 0,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "accounts-offset1-limit1",
+      "/jsz?accounts=1&offset=1&limit=1",
+      [
+        200,
+        "application/json",
+        {
+          "accounts": 1,
+          "api": {
+            "errors": 0,
+            "level": 5,
+            "total": 0
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "/tmp/nats-rs-clean.gLowdaVi/monitoring-jsz-enabled-differential/jetstream-store/jetstream",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 0,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 0,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "accounts-offsetneg-limitneg",
+      "/jsz?accounts=1&offset=-2&limit=-1",
+      [
+        200,
+        "application/json",
+        {
+          "account_details": [
+            {
+              "accounts": 0,
+              "api": {
+                "errors": 0,
+                "level": 0,
+                "total": 0
+              },
+              "ha_assets": 0,
+              "id": "$G",
+              "memory": 0,
+              "name": "$G",
+              "reserved_memory": 18446744073709551615,
+              "reserved_storage": 18446744073709551615,
+              "storage": 0
+            }
+          ],
+          "accounts": 1,
+          "api": {
+            "errors": 0,
+            "level": 5,
+            "total": 0
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "/tmp/nats-rs-clean.gLowdaVi/monitoring-jsz-enabled-differential/jetstream-store/jetstream",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 0,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 0,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "accounts-offset0-limit2",
+      "/jsz?accounts=1&offset=0&limit=2",
+      [
+        200,
+        "application/json",
+        {
+          "account_details": [
+            {
+              "accounts": 0,
+              "api": {
+                "errors": 0,
+                "level": 0,
+                "total": 0
+              },
+              "ha_assets": 0,
+              "id": "$G",
+              "memory": 0,
+              "name": "$G",
+              "reserved_memory": 18446744073709551615,
+              "reserved_storage": 18446744073709551615,
+              "storage": 0
+            }
+          ],
+          "accounts": 1,
+          "api": {
+            "errors": 0,
+            "level": 5,
+            "total": 0
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "/tmp/nats-rs-clean.gLowdaVi/monitoring-jsz-enabled-differential/jetstream-store/jetstream",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 0,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 0,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "accounts-offset5-limit1",
+      "/jsz?accounts=1&offset=5&limit=1",
+      [
+        200,
+        "application/json",
+        {
+          "accounts": 1,
+          "api": {
+            "errors": 0,
+            "level": 5,
+            "total": 0
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "/tmp/nats-rs-clean.gLowdaVi/monitoring-jsz-enabled-differential/jetstream-store/jetstream",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 0,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 0,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "acc-unknown-accounts",
+      "/jsz?acc=NOPE&accounts=1",
+      [
+        200,
+        "application/json",
+        {
+          "account_details": [
+            {
+              "accounts": 0,
+              "api": {
+                "errors": 0,
+                "level": 0,
+                "total": 0
+              },
+              "ha_assets": 0,
+              "id": "$G",
+              "memory": 0,
+              "name": "$G",
+              "reserved_memory": 18446744073709551615,
+              "reserved_storage": 18446744073709551615,
+              "storage": 0
+            }
+          ],
+          "accounts": 1,
+          "api": {
+            "errors": 0,
+            "level": 5,
+            "total": 0
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "/tmp/nats-rs-clean.gLowdaVi/monitoring-jsz-enabled-differential/jetstream-store/jetstream",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 0,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 0,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "acc-unknown-streams",
+      "/jsz?acc=NOPE&streams=1",
+      [
+        200,
+        "application/json",
+        {
+          "accounts": 1,
+          "api": {
+            "errors": 0,
+            "level": 5,
+            "total": 0
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "/tmp/nats-rs-clean.gLowdaVi/monitoring-jsz-enabled-differential/jetstream-store/jetstream",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 0,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 0,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "acc-unknown-consumers",
+      "/jsz?acc=NOPE&consumers=1",
+      [
+        200,
+        "application/json",
+        {
+          "accounts": 1,
+          "api": {
+            "errors": 0,
+            "level": 5,
+            "total": 0
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "/tmp/nats-rs-clean.gLowdaVi/monitoring-jsz-enabled-differential/jetstream-store/jetstream",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 0,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 0,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "direct-consumers-acc-g",
+      "/jsz?direct-consumers=1&acc=$G",
+      [
+        200,
+        "application/json",
+        {
+          "account_details": [
+            {
+              "accounts": 0,
+              "api": {
+                "errors": 0,
+                "level": 0,
+                "total": 0
+              },
+              "ha_assets": 0,
+              "id": "$G",
+              "memory": 0,
+              "name": "$G",
+              "reserved_memory": 18446744073709551615,
+              "reserved_storage": 18446744073709551615,
+              "storage": 0
+            }
+          ],
+          "accounts": 1,
+          "api": {
+            "errors": 0,
+            "level": 5,
+            "total": 0
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "/tmp/nats-rs-clean.gLowdaVi/monitoring-jsz-enabled-differential/jetstream-store/jetstream",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 0,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 0,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "leader-only-false",
+      "/jsz?leader-only=false",
+      [
+        200,
+        "application/json",
+        {
+          "accounts": 1,
+          "api": {
+            "errors": 0,
+            "level": 5,
+            "total": 0
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "/tmp/nats-rs-clean.gLowdaVi/monitoring-jsz-enabled-differential/jetstream-store/jetstream",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 0,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 0,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "accounts-offset1-limitneg",
+      "/jsz?accounts=1&offset=1&limit=-1",
+      [
+        200,
+        "application/json",
+        {
+          "account_details": [
+            {
+              "accounts": 0,
+              "api": {
+                "errors": 0,
+                "level": 0,
+                "total": 0
+              },
+              "ha_assets": 0,
+              "id": "$G",
+              "memory": 0,
+              "name": "$G",
+              "reserved_memory": 18446744073709551615,
+              "reserved_storage": 18446744073709551615,
+              "storage": 0
+            }
+          ],
+          "accounts": 1,
+          "api": {
+            "errors": 0,
+            "level": 5,
+            "total": 0
+          },
+          "bytes": 0,
+          "config": {
+            "max_memory": "<machine_max_memory>",
+            "max_storage": "<machine_max_storage>",
+            "store_dir": "/tmp/nats-rs-clean.gLowdaVi/monitoring-jsz-enabled-differential/jetstream-store/jetstream",
+            "strict": true,
+            "sync_interval": 120000000000
+          },
+          "consumers": 0,
+          "ha_assets": 0,
+          "limits": {
+            "default_max_consumers": 1000
+          },
+          "memory": 0,
+          "messages": 0,
+          "now": "<now>",
+          "reserved_memory": 0,
+          "reserved_storage": 0,
+          "server_id": "<server_id>",
+          "storage": 0,
+          "streams": 0,
+          "total": 1
+        }
+      ]
+    ],
+    [
+      "accounts-maybe",
+      "/jsz?accounts=maybe",
+      [
+        400,
+        "text/plain; charset=utf-8",
+        "Error decoding boolean for 'accounts': strconv.ParseBool: parsing \"maybe\": invalid syntax"
+      ]
+    ],
+    [
+      "offset-maybe",
+      "/jsz?offset=maybe",
+      [
+        400,
+        "text/plain; charset=utf-8",
+        "Error decoding int for 'offset': strconv.Atoi: parsing \"maybe\": invalid syntax"
+      ]
+    ],
+    [
+      "leader-only-maybe",
+      "/jsz?leader-only=maybe",
+      [
+        400,
+        "text/plain; charset=utf-8",
+        "Error decoding boolean for 'leader-only': strconv.ParseBool: parsing \"maybe\": invalid syntax"
+      ]
+    ],
+    [
+      "limit-overflow",
+      "/jsz?limit=999999999999999999999999",
+      [
+        400,
+        "text/plain; charset=utf-8",
+        "Error decoding int for 'limit': strconv.Atoi: parsing \"999999999999999999999999\": value out of range"
+      ]
+    ]
+  ],
+  "scenarios": [
+    {
+      "candidate_events": 28,
+      "equal": true,
+      "reference_events": 28,
+      "scenario": "S39-monitoring-jsz-enabled-pristine"
+    }
+  ],
+  "target_nats_server": "v2.15.4"
+}
