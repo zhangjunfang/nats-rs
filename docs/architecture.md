@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.34.0）
+# 架构与并发模型（v0.35.0）
 
 ## 模块
 
@@ -88,7 +88,7 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.34.0 的事务边界
+## v0.35.0 的事务边界
 
 - **原子快照**：SUB/UNSUB 改 trie 和 SID 索引在同一把锁内完成；发布匹配和选中投递也在同一把锁内完成。
 - **Sublist 统计与缓存（S36）**：`State::new` 为默认 `$G` 预置 4 条虚拟服务导入计数（count/inserts/genid=4，
@@ -124,6 +124,14 @@ Arc<ServerShared>
   按最终账户列表是否非空可选写 `account_details[0]`（`$G`, reserved_* u64::MAX, api.level0）。候选
   max_memory/max_storage 未按主机计算，比较时规范化为占位符；store_dir/其余字段精确比较。有 stream 或
   API 活动后的动态 JSInfo/stream_detail/consumer_detail/集群过滤仍未实现。
+- **`/accountz` JS-on（S40）**：`Server::start` 依据 `config.jetstream` 选择默认 `$G` 的虚拟导入 seed
+  （JS on 5：4 条默认 + `$JS.API.>`；JS off 4），`State::new(seed)` 初始化 sublist count/inserts/genid。
+  `/accountz?acc=$G` 在 `!(config.jetstream && state.js_api_activity)` 时输出200：`jetstream_enabled` 取
+  config，`client_connections/sublist_stats` 从同一 State 锁取得，imports 4条固定 + JS on 时追加
+  `$JS.API.>` share true 投影；JS on 普通应用主题走与 S36 相同的 L1/cache/Insert/Remove/RemoveBatch 动态。
+  `/accountz?acc=$SYS` JS on 仅在 `$G` stats 仍为 JS-on baseline 5/0/5/0/0/0/0/0 且 `!js_api_activity`
+  时返回固定58订阅/5 exports投影（+`$JS.API.>` Singleton）；JS off仍无客户端+idle56/4 exports。
+  API活动后 G 分支跳过、活动后 SYS 非baseline，均返回501 `account detail is not supported`（未实现动态）。
 - **非持久化**：没有磁盘、JetStream、配置重载或监控状态；进程退出后一切订阅状态消失。
 - **单账户**：所有客户端等价于上游的全局账户 `$G`；`connect_info` 中的 `remote_account` 固定为 `"$G"`。
 - **本地投递**：没有 route/leaf/gateway 连接，因此队列组选择只在本地客户端中进行。
@@ -154,13 +162,13 @@ Arc<ServerShared>
   `/leafz`（leafnodes0/leafs[]，无 server_name），空拓扑下查询参数无额外字段；自 v0.25 支持
   `/accountz` 默认列表（server_id/now/system_account:$SYS/accounts 集合 {$G,$SYS}，accounts 顺序
   参考不稳定、比较排序归一化）、include_unused 无额外项、未知 acc 400 text
-  `Account <acc> does not exist`；自 v0.30/v0.31 起，对 **JetStream 关闭**的默认 `$G`（无论是否已连接客户端、
-  是否已订阅、是否已发布）返回 200 详情：account_name/update_time/expired/complete/jetstream_enabled=false/
-  leafnode_connections0/client_connections=clients.len()/subscriptions=4+客户端订阅数/四条固定 system service
-  imports/name_tag `$G`；`sublist_stats` 为真实 sublist 计数、cache、match/hit、fanout（S36）；imports 顺序归一化。
-  对**空闲无客户端且 JetStream 关闭**的 `$SYS` 返回固定详情（is_system true、exports 四条、imports 一条 share true、
-  subscriptions56、sublist_stats 56/4/56/0/5/0.2/1/0.75）；**JetStream 开启**的 `$G` 与**有客户端或 JS 开启**的
-  `$SYS` 详情仍未实现，候选返回 501 text `account detail is not supported`（参考 200 完整动态详情）。
+  `Account <acc> does not exist`；自 v0.30/v0.31 起，`/accountz?acc=$G` 对 JS off 返回200详情（账号固定字段、
+  jetstream_enabled=false、四条 imports、subscriptions=4+客户端订阅、真实 sublist stats，S36）；自 v0.35
+  JS on 且未处理 `$JS.API.*` 时也返回200（jetstream_enabled true、五条 imports、seed5+客户端真实动态统计，
+  仅普通应用主题 S40）；`js_api_activity` 后候选501 text `account detail is not supported`。
+  `$SYS` JS off 空闲无客户端返回56订阅/4 exports固定投影；自 v0.35 JS on 且 `$G` 仍为 baseline5、无API活动时
+  返回58订阅/5 exports（+`$JS.API.>` Singleton）固定投影；有客户端活动或JS on非pristine时 `$SYS` 仍501
+  （参考200动态内部系统统计）。
   自 v0.32 起支持 `/subsz` 对齐子集：`acc=$G`（JS off）聚合 stats 与 `subs=1` 详情（内部4条固定导入 +
   客户端订阅的 cid/sid/subject/msgs/max/qgroup，过滤/排序/分页），原始基线时支持无 `acc`/`$SYS` 聚合，
   未知 `acc` 全零；客户端活动后 aggregate/`$SYS` 动态、`$SYS`/聚合详情与 JS on 返回 501（未对齐）。

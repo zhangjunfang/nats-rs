@@ -111,6 +111,9 @@ impl RunningServer {
             Some(tls_config) => Some(build_tls(tls_config)?),
             None => None,
         };
+        // JetStream installs one additional `$JS.API.>` service-import
+        // subscription on the default account before any client connects.
+        let g_sublist_seed = if config.jetstream { 5 } else { 4 };
         let shared = Arc::new(ServerShared {
             config,
             server_id,
@@ -118,7 +121,7 @@ impl RunningServer {
             host,
             port: addr.port(),
             tls,
-            state: Mutex::new(State::new()),
+            state: Mutex::new(State::new(g_sublist_seed)),
             start_wall: SystemTime::now(),
             monitor_addr,
             http_req_stats: Mutex::new(HashMap::new()),
@@ -283,13 +286,14 @@ struct State {
 }
 
 impl State {
-    fn new() -> Self {
+    fn new(g_sublist_seed: u32) -> Self {
         let mut state = Self::default();
         // Default `$G` owns four service-import subscriptions from `$SYS`
-        // before any client connects. They are not deliverable client entries
-        // in this implementation, but upstream counts them on the account
-        // sublist (count/inserts/genid = 4 with an empty front cache).
-        state.sublist.seed_virtual_subscriptions(4);
+        // (five with JetStream's `$JS.API.>` import) before any client
+        // connects. They are not deliverable client entries in this
+        // implementation, but upstream counts them on the account sublist
+        // (count/inserts/genid = seed with an empty front cache).
+        state.sublist.seed_virtual_subscriptions(g_sublist_seed);
         state
     }
 }
@@ -3844,7 +3848,9 @@ async fn monitor_connection(mut stream: TcpStream, shared: Arc<ServerShared>) {
                         false,
                     )
                     .await;
-                } else if account == "$G" && !shared.config.jetstream {
+                } else if account == "$G"
+                    && !(shared.config.jetstream && lock_state(&shared.state).js_api_activity)
+                {
                     // Service-import subscriptions are always present; the
                     // live account sublist tracks client subscriptions,
                     // cache contents and match/hit/removal counters from the
@@ -3854,7 +3860,7 @@ async fn monitor_connection(mut stream: TcpStream, shared: Arc<ServerShared>) {
                         let state = lock_state(&shared.state);
                         (state.clients.len(), state.sublist.stats())
                     };
-                    let imports = serde_json::json!([
+                    let mut imports = serde_json::json!([
                         {
                             "subject": "$SYS.REQ.ACCOUNT.$G.STATZ", "account": "$SYS",
                             "to": "$SYS.REQ.ACCOUNT.PING.STATZ", "local_subject": "$SYS.REQ.ACCOUNT.PING.STATZ",
@@ -3876,6 +3882,16 @@ async fn monitor_connection(mut stream: TcpStream, shared: Arc<ServerShared>) {
                             "type": "service", "invalid": false, "share": false, "tracking": false,
                         }
                     ]);
+                    if shared.config.jetstream {
+                        imports
+                            .as_array_mut()
+                            .expect("imports JSON is an array")
+                            .push(serde_json::json!({
+                                "subject": "$JS.API.>", "account": "$SYS",
+                                "to": "$JS.API.>", "local_subject": "$JS.API.>",
+                                "type": "service", "invalid": false, "share": true, "tracking": false,
+                            }));
+                    }
                     let value = serde_json::json!({
                         "server_id": shared.server_id,
                         "now": format_rfc3339(SystemTime::now()),
@@ -3885,7 +3901,7 @@ async fn monitor_connection(mut stream: TcpStream, shared: Arc<ServerShared>) {
                             "update_time": format_rfc3339(shared.start_wall),
                             "expired": false,
                             "complete": true,
-                            "jetstream_enabled": false,
+                            "jetstream_enabled": shared.config.jetstream,
                             "leafnode_connections": 0,
                             "client_connections": client_connections,
                             "subscriptions": stats.num_subscriptions,
@@ -3896,45 +3912,74 @@ async fn monitor_connection(mut stream: TcpStream, shared: Arc<ServerShared>) {
                     });
                     let body = serde_json::to_vec_pretty(&value).unwrap_or_default();
                     let _ = write_http_response(&mut stream, 200, "OK", &body, true).await;
-                } else if account == "$SYS"
-                    && !shared.config.jetstream
-                    && lock_state(&shared.state).clients.is_empty()
-                {
-                    let value = serde_json::json!({
-                        "server_id": shared.server_id,
-                        "now": format_rfc3339(SystemTime::now()),
-                        "system_account": "$SYS",
-                        "account_detail": {
-                            "account_name": "$SYS",
-                            "update_time": format_rfc3339(shared.start_wall),
-                            "is_system": true,
-                            "expired": false,
-                            "complete": true,
-                            "jetstream_enabled": false,
-                            "leafnode_connections": 0,
-                            "client_connections": 0,
-                            "subscriptions": 56,
-                            "exports": [
-                                {"subject": "$SYS.REQ.ACCOUNT.*.CONNZ", "type": "service", "response_type": "Streamed"},
-                                {"subject": "$SYS.REQ.ACCOUNT.*.STATZ", "type": "service", "response_type": "Streamed"},
-                                {"subject": "$SYS.DEBUG.SUBSCRIBERS", "type": "service", "response_type": "Singleton"},
-                                {"subject": "$SYS.REQ.USER.*.INFO", "type": "service", "response_type": "Singleton"}
-                            ],
-                            "imports": [{
-                                "subject": "$SYS.REQ.USER.$SYS.INFO", "account": "$SYS",
-                                "to": "$SYS.REQ.USER.INFO", "local_subject": "$SYS.REQ.USER.INFO",
-                                "type": "service", "invalid": false, "share": true, "tracking": false
-                            }],
-                            "name_tag": "$SYS",
-                            "sublist_stats": {
-                                "num_subscriptions": 56, "num_cache": 4, "num_inserts": 56,
-                                "num_removes": 0, "num_matches": 5, "cache_hit_rate": 0.2,
-                                "max_fanout": 1, "avg_fanout": 0.75
-                            }
+                } else if account == "$SYS" {
+                    let allowed = {
+                        let state = lock_state(&shared.state);
+                        if shared.config.jetstream {
+                            g_sublist_is_jetstream_pristine(&state.sublist.stats())
+                                && !state.js_api_activity
+                        } else {
+                            state.clients.is_empty()
                         }
-                    });
-                    let body = serde_json::to_vec_pretty(&value).unwrap_or_default();
-                    let _ = write_http_response(&mut stream, 200, "OK", &body, true).await;
+                    };
+                    if allowed {
+                        let jetstream_on = shared.config.jetstream;
+                        let stats = if jetstream_on {
+                            idle_sys_jetstream_sublist_stats()
+                        } else {
+                            idle_sys_sublist_stats()
+                        };
+                        let mut exports = serde_json::json!([
+                            {"subject": "$SYS.REQ.ACCOUNT.*.CONNZ", "type": "service", "response_type": "Streamed"},
+                            {"subject": "$SYS.REQ.ACCOUNT.*.STATZ", "type": "service", "response_type": "Streamed"},
+                            {"subject": "$SYS.DEBUG.SUBSCRIBERS", "type": "service", "response_type": "Singleton"},
+                            {"subject": "$SYS.REQ.USER.*.INFO", "type": "service", "response_type": "Singleton"}
+                        ]);
+                        if jetstream_on {
+                            exports
+                                .as_array_mut()
+                                .expect("exports JSON is an array")
+                                .push(serde_json::json!({
+                                    "subject": "$JS.API.>", "type": "service",
+                                    "response_type": "Singleton"
+                                }));
+                        }
+                        let value = serde_json::json!({
+                            "server_id": shared.server_id,
+                            "now": format_rfc3339(SystemTime::now()),
+                            "system_account": "$SYS",
+                            "account_detail": {
+                                "account_name": "$SYS",
+                                "update_time": format_rfc3339(shared.start_wall),
+                                "is_system": true,
+                                "expired": false,
+                                "complete": true,
+                                "jetstream_enabled": false,
+                                "leafnode_connections": 0,
+                                "client_connections": 0,
+                                "subscriptions": stats.num_subscriptions,
+                                "exports": exports,
+                                "imports": [{
+                                    "subject": "$SYS.REQ.USER.$SYS.INFO", "account": "$SYS",
+                                    "to": "$SYS.REQ.USER.INFO", "local_subject": "$SYS.REQ.USER.INFO",
+                                    "type": "service", "invalid": false, "share": true, "tracking": false
+                                }],
+                                "name_tag": "$SYS",
+                                "sublist_stats": sublist_stats_json(&stats),
+                            }
+                        });
+                        let body = serde_json::to_vec_pretty(&value).unwrap_or_default();
+                        let _ = write_http_response(&mut stream, 200, "OK", &body, true).await;
+                    } else {
+                        let _ = write_http_response(
+                            &mut stream,
+                            501,
+                            "Not Implemented",
+                            b"account detail is not supported",
+                            false,
+                        )
+                        .await;
+                    }
                 } else {
                     let _ = write_http_response(
                         &mut stream,
@@ -4335,6 +4380,21 @@ fn idle_sys_sublist_stats() -> SublistStats {
     }
 }
 
+/// Fixed `$SYS` sublist projection with JetStream enabled on an otherwise
+/// pristine server (JetStream installs two more internal subscriptions/exports).
+fn idle_sys_jetstream_sublist_stats() -> SublistStats {
+    SublistStats {
+        num_subscriptions: 58,
+        num_cache: 4,
+        num_inserts: 58,
+        num_removes: 0,
+        num_matches: 5,
+        cache_hit_rate: 0.2,
+        max_fanout: 1,
+        avg_fanout: 0.75,
+    }
+}
+
 /// Upstream `SublistStats.add`: aggregate `$G` + `$SYS` for `/subsz` without
 /// an `acc` filter on a pristine server before any client publish/subscribe.
 fn idle_aggregate_sublist_stats() -> SublistStats {
@@ -4354,6 +4414,16 @@ fn g_sublist_is_pristine(stats: &SublistStats) -> bool {
     stats.num_subscriptions == 4
         && stats.num_cache == 0
         && stats.num_inserts == 4
+        && stats.num_removes == 0
+        && stats.num_matches == 0
+}
+
+/// `$G` baseline when JetStream is enabled but no client publish/subscribe or
+/// `$JS.API.*` request has occurred (four default imports + `$JS.API.>`).
+fn g_sublist_is_jetstream_pristine(stats: &SublistStats) -> bool {
+    stats.num_subscriptions == 5
+        && stats.num_cache == 0
+        && stats.num_inserts == 5
         && stats.num_removes == 0
         && stats.num_matches == 0
 }

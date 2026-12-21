@@ -1246,6 +1246,15 @@ async fn jsz_enabled_pristine_projection_option_rules_and_unsupported_states() {
             "jetstream /jsz with streams or API activity is not supported"
         );
     }
+    // The S40 accountz JS-on dynamic projection is limited to ordinary
+    // application subjects before any $JS.API.* handling; API activity can
+    // change real internal import/subscription counts not modeled here.
+    let (status, _headers, body) = http_get(monitor, "/accountz?acc=$G").await;
+    assert_eq!(status, 501);
+    assert_eq!(
+        String::from_utf8(body).unwrap(),
+        "account detail is not supported"
+    );
     drop(client);
     server.shutdown().await;
 
@@ -1427,5 +1436,201 @@ async fn accountz_idle_default_account_detail_subset() {
             "max_fanout": 1, "avg_fanout": 0.75,
         })
     );
+    server.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn accountz_jetstream_on_g_dynamic_and_sys_pristine() {
+    let mut config = local_config();
+    config.jetstream = true;
+    config.store_dir = Some(std::path::PathBuf::from("/tmp/nats-rs-accountz-js-store"));
+    let server = TestServer::with_config(config).await;
+    let monitor = server.monitor_addr().expect("monitoring listener");
+
+    let g_idle = as_json_from_path(monitor, "/accountz?acc=$G").await;
+    let detail = &g_idle["account_detail"];
+    assert_eq!(detail["account_name"], "$G");
+    assert_eq!(detail["jetstream_enabled"], true);
+    assert_eq!(detail["client_connections"], 0);
+    assert_eq!(detail["subscriptions"], 5);
+    assert_eq!(
+        detail["sublist_stats"],
+        serde_json::json!({
+            "num_subscriptions": 5, "num_cache": 0, "num_inserts": 5,
+            "num_removes": 0, "num_matches": 0, "cache_hit_rate": 0,
+            "max_fanout": 0, "avg_fanout": 0,
+        })
+    );
+    let imports = detail["imports"].as_array().unwrap();
+    assert_eq!(imports.len(), 5);
+    assert!(imports.contains(&serde_json::json!({
+        "subject": "$JS.API.>", "account": "$SYS",
+        "to": "$JS.API.>", "local_subject": "$JS.API.>",
+        "type": "service", "invalid": false, "share": true, "tracking": false,
+    })));
+    for destination in [
+        "$SYS.REQ.ACCOUNT.PING.STATZ",
+        "$SYS.REQ.USER.INFO",
+        "$SYS.REQ.ACCOUNT.PING.CONNZ",
+        "$SYS.REQ.SERVER.PING.CONNZ",
+    ] {
+        assert!(
+            imports.iter().any(|item| item["to"] == destination),
+            "{destination}"
+        );
+    }
+
+    let sys_idle = as_json_from_path(monitor, "/accountz?acc=$SYS").await;
+    let sys_detail = &sys_idle["account_detail"];
+    assert_eq!(sys_detail["account_name"], "$SYS");
+    assert_eq!(sys_detail["is_system"], true);
+    assert_eq!(sys_detail["jetstream_enabled"], false);
+    assert_eq!(sys_detail["subscriptions"], 58);
+    assert_eq!(
+        sys_detail["sublist_stats"],
+        serde_json::json!({
+            "num_subscriptions": 58, "num_cache": 4, "num_inserts": 58,
+            "num_removes": 0, "num_matches": 5, "cache_hit_rate": 0.2,
+            "max_fanout": 1, "avg_fanout": 0.75,
+        })
+    );
+    let exports = sys_detail["exports"].as_array().unwrap();
+    assert_eq!(exports.len(), 5);
+    assert!(exports.contains(&serde_json::json!({
+        "subject": "$JS.API.>", "type": "service", "response_type": "Singleton",
+    })));
+
+    let (mut first, _) = Client::connect_and_read_info(server.addr()).await;
+    first
+        .send_text(
+            "CONNECT {\"verbose\":false,\"pedantic\":false,\"headers\":true}\r\n\
+             SUB foo 1\r\nSUB work q1 2\r\nPING\r\n",
+        )
+        .await;
+    assert_eq!(first.read_frame().await, Frame::Pong);
+    let after_subs = as_json_from_path(monitor, "/accountz?acc=$G").await;
+    assert_eq!(after_subs["account_detail"]["client_connections"], 1);
+    assert_eq!(after_subs["account_detail"]["subscriptions"], 7);
+    assert_eq!(
+        after_subs["account_detail"]["sublist_stats"],
+        serde_json::json!({
+            "num_subscriptions": 7, "num_cache": 0, "num_inserts": 7,
+            "num_removes": 0, "num_matches": 0, "cache_hit_rate": 0,
+            "max_fanout": 0, "avg_fanout": 0,
+        })
+    );
+
+    first.send(b"PUB foo 1\r\nx\r\nPING\r\n").await;
+    assert!(matches!(first.read_frame().await, Frame::Msg { .. }));
+    assert_eq!(first.read_frame().await, Frame::Pong);
+    let after_pub = as_json_from_path(monitor, "/accountz?acc=$G").await;
+    assert_eq!(
+        after_pub["account_detail"]["sublist_stats"],
+        serde_json::json!({
+            "num_subscriptions": 7, "num_cache": 1, "num_inserts": 7,
+            "num_removes": 0, "num_matches": 1, "cache_hit_rate": 0,
+            "max_fanout": 1, "avg_fanout": 1,
+        })
+    );
+    first.send(b"PUB foo 1\r\ny\r\nPING\r\n").await;
+    assert!(matches!(first.read_frame().await, Frame::Msg { .. }));
+    assert_eq!(first.read_frame().await, Frame::Pong);
+    let after_l1 = as_json_from_path(monitor, "/accountz?acc=$G").await;
+    assert_eq!(
+        after_l1["account_detail"]["sublist_stats"]["num_matches"],
+        1
+    );
+
+    let (mut second, _) = Client::connect_and_read_info(server.addr()).await;
+    second
+        .send_text(
+            "CONNECT {\"verbose\":false,\"pedantic\":false,\"headers\":true}\r\n\
+             PUB foo 1\r\nz\r\nPING\r\n",
+        )
+        .await;
+    assert_eq!(second.read_frame().await, Frame::Pong);
+    assert!(matches!(first.read_frame().await, Frame::Msg { .. }));
+    let after_second = as_json_from_path(monitor, "/accountz?acc=$G").await;
+    assert_eq!(after_second["account_detail"]["client_connections"], 2);
+    assert_eq!(
+        after_second["account_detail"]["sublist_stats"],
+        serde_json::json!({
+            "num_subscriptions": 7, "num_cache": 1, "num_inserts": 7,
+            "num_removes": 0, "num_matches": 2, "cache_hit_rate": 0.5,
+            "max_fanout": 1, "avg_fanout": 1,
+        })
+    );
+
+    second.send_text("SUB bar 3\r\nPING\r\n").await;
+    assert_eq!(second.read_frame().await, Frame::Pong);
+    let after_insert = as_json_from_path(monitor, "/accountz?acc=$G").await;
+    assert_eq!(
+        after_insert["account_detail"]["sublist_stats"],
+        serde_json::json!({
+            "num_subscriptions": 8, "num_cache": 1, "num_inserts": 8,
+            "num_removes": 0, "num_matches": 2, "cache_hit_rate": 0.5,
+            "max_fanout": 1, "avg_fanout": 1,
+        })
+    );
+    first.send(b"PUB foo 1\r\nw\r\nPING\r\n").await;
+    assert!(matches!(first.read_frame().await, Frame::Msg { .. }));
+    assert_eq!(first.read_frame().await, Frame::Pong);
+    let after_key = as_json_from_path(monitor, "/accountz?acc=$G").await;
+    assert_eq!(
+        after_key["account_detail"]["sublist_stats"],
+        serde_json::json!({
+            "num_subscriptions": 8, "num_cache": 1, "num_inserts": 8,
+            "num_removes": 0, "num_matches": 3, "cache_hit_rate": 2.0 / 3.0,
+            "max_fanout": 1, "avg_fanout": 1,
+        })
+    );
+    second.send_text("UNSUB 3\r\nPING\r\n").await;
+    assert_eq!(second.read_frame().await, Frame::Pong);
+    let after_unsub = as_json_from_path(monitor, "/accountz?acc=$G").await;
+    assert_eq!(
+        after_unsub["account_detail"]["sublist_stats"],
+        serde_json::json!({
+            "num_subscriptions": 7, "num_cache": 1, "num_inserts": 8,
+            "num_removes": 1, "num_matches": 3, "cache_hit_rate": 2.0 / 3.0,
+            "max_fanout": 1, "avg_fanout": 1,
+        })
+    );
+
+    // While $G is pristine the $SYS projection is the fixed 58-subscription
+    // JS-on baseline; after client activity its dynamic counters (matches 7+,
+    // cache 5/7, etc.) differ, so the candidate explicitly returns 501.
+    let (status, headers, body) = http_get(monitor, "/accountz?acc=$SYS").await;
+    assert_eq!(status, 501);
+    assert_eq!(
+        headers.get("content-type").map(String::as_str),
+        Some("text/plain; charset=utf-8")
+    );
+    assert_eq!(
+        String::from_utf8(body).unwrap(),
+        "account detail is not supported"
+    );
+
+    drop(first);
+    let mut final_g = Value::Null;
+    for _ in 0..50 {
+        let value = as_json_from_path(monitor, "/accountz?acc=$G").await;
+        if value["account_detail"]["client_connections"] == 1
+            && value["account_detail"]["sublist_stats"]["num_removes"] == 3
+        {
+            final_g = value;
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert_eq!(final_g["account_detail"]["subscriptions"], 5);
+    assert_eq!(
+        final_g["account_detail"]["sublist_stats"],
+        serde_json::json!({
+            "num_subscriptions": 5, "num_cache": 0, "num_inserts": 8,
+            "num_removes": 3, "num_matches": 3, "cache_hit_rate": 2.0 / 3.0,
+            "max_fanout": 0, "avg_fanout": 0,
+        })
+    );
+    drop(second);
     server.shutdown().await;
 }

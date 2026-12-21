@@ -2,6 +2,33 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.35.0] - 2026-12-21
+
+### 新增
+
+- S40 `/accountz` 在 JetStream 开启时的 `$G` 动态详情与 `$SYS` 原始基线（单节点、明文 HTTP、普通应用主题子集）：
+  - `State::new(g_sublist_seed)`：`ServerConfig.jetstream=true` 时默认 `$G` sublist 预置 **5**（4 条默认服务导入 + JetStream 的 `$JS.API.>` 导入）而非4；JS off 仍4；
+  - `/accountz?acc=$G` 不再要求 `!config.jetstream`：JS on 返回 `jetstream_enabled:true`、`subscriptions`/`sublist_stats` 来自真实 sublist（baseline `5/0/5/0/0/0/0/0`），`imports` 增加一条 `{subject:"$JS.API.>",account:"$SYS",to/local_subject:"$JS.API.>",type:"service",invalid:false,share:true,tracking:false}` 共5条；S36 的 match/cache/L1/insert/remove/RemoveBatch 动态逻辑继续适用（baseline 从4变5）；
+  - `/accountz?acc=$SYS` 增加 JS on **原始基线**：需 `$G` sublist 仍为 JS-on baseline `5/0/5/0/0/0/0/0` 且 `!js_api_activity` 自然包含（G stats改变则不下发）；返回200：is_system true、jetstream_enabled false、subscriptions58、exports 5（原4条 + `{subject:"$JS.API.>",type:"service",response_type:"Singleton"}`）、imports1、sublist_stats `58/4/58/0/5/0.2/1/0.75`；`$G` 曾处理 `$JS.API.*`（`js_api_activity=true`）时 `/accountz?acc=$G` 明确501（不伪装动态系统导入计数）；
+  - JS off 的 S34–S36 路径保持不变（seed4、imports4、S35 `$SYS`56）；
+  - 新增 `tests/differential/monitoring_accountz_jetstream.py`、`tests/interop/monitoring_accountz_jetstream.py`（HTTP-only）；clean-test 增加第66/67步（共 **67 步**），日志94–96，报告 `monitoring-accountz-jetstream-report.json` 与 `interop-monitoring-accountz-jetstream-*.json`；
+  - 新增 S40 五图文档；版本 **0.35.0**，**40 个场景、200 张 Mermaid 图**。
+
+### 测试与验证
+
+- Rust 总 **97 通过，0 失败**：库单元32、monitoring **14**（新增 `accountz_jetstream_on_g_dynamic_and_sys_pristine`，覆盖 G baseline5/imports5、SYS baseline58/exports5、A/B 两客户端的订阅/发布/L1命中/缓存命中/插入刷新/UNSUB/断开 RemoveBatch 全链路统计，以及活动后 SYS 501；S39 API 活动后额外断言 `/accountz?acc=$G` 501）、core15、governance8、authorization6、TLS3、JetStream19；
+- S40 差分 **13 个归一化事件**一致：JS on idle `$G`/`$SYS` 与 include_unused 各两条 + `$G` 九态（after-subs、first-pub、same-client-l1、second-client-cache-hit、subscribe-bar、pub-following-insert、unsub-bar、first-disconnect、second-disconnect）；normalize 仅 server_id/now/update_time 与 imports/exports 排序；
+- S40 HTTP interop 参考/候选各通过 **13 个检查**：逐事件完整顶层/account_detail（5 imports/5 exports 精确、jetstream_enabled、stats/计数、动态时间归一化）；
+- 额外探测参考 JS on：`$G` baseline5/imports5、`$SYS` baseline58/exports5、两客户端全链路统计与上述一致；同时观察客户端活动后 `$SYS` 内部 matches/cache 动态变化（如 after-subs matches6/cache5，断开后 matches10/cache7）明确列为未对齐；
+- clean-test **67 步**，证据输出 `artifacts/verification/v0.35.0/`。
+
+### 尚未实现 / 仅子集
+
+- `/accountz?acc=$G` JS on 仅对齐 **普通应用主题**（foo/bar.*/work 等）的客户端 PUB/SUB/UNSUB/断开动态，且要求从未处理 `$JS.API.*`；处理过 API 或普通主题外系统导入（如直接发布 `$JS.API.*`/`$SYS.*`）后的真实虚拟导入/fanout 细节未建模，候选在 `js_api_activity=true` 时明确501；
+- `/accountz?acc=$SYS` JS on 仅对齐 `$G` JS-on baseline 且无 API 活动的原始空闲投影；任何客户端 PUB/SUB 或 API 活动后 `$SYS` 内部订阅/matches/cache 动态变化（参考200），候选501；
+- JS on imports/exports 固定投影，不模拟真实 `$JS.API.>` service import 订阅 fanout/服务响应/shadow；仍缺真实 stream/consumer 健康与 JS on `/subsz`、`/jsz` 有 stream 详情等；
+- 其它未实现同验证文档：集群 routes/gateway/leafnode、file/Raft、多账户、MQTT/WebSocket、nkey/JWT/operator、HTTP auth/HTTPS、完整配置/热重载等。
+
 ## [0.34.0] - 2026-12-21
 
 ### 新增
@@ -1280,3 +1307,4 @@
 [0.32.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.32.0
 [0.33.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.33.0
 [0.34.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.34.0
+[0.35.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.35.0

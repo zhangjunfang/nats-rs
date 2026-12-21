@@ -2,6 +2,8 @@
 
 **范围**：在 S34 `$G` 详情基础上补齐 **无客户端连接（空闲）且 JetStream 关闭** 时 `$SYS` 系统账户的固定投影详情。`$G` 的发布后动态统计见 [S36](S36-monitoring-accountz-dynamic-sublist.md)。
 
+> **版本演进说明**：本页（含五张图）描述 S35/S36 的 **JetStream 关闭** `$SYS` 固定投影。自 v0.35.0 起 JetStream 开启且 `$G` 仍为 JS-on baseline5 且无 API 活动时的 `$SYS` 原始基线（58订阅/5 exports，含 `$JS.API.>` Singleton）由 [S40](S40-monitoring-accountz-jetstream.md) 补充；有客户端 PUB/SUB 或 API 活动后的 `$SYS` 动态仍501未对齐。下文“JS on→501”仅描述 S35 当时。
+
 - 当前分支条件：`account == "$SYS" && !config.jetstream && state.clients.is_empty()`；任一不满足返回 501 `account detail is not supported`（参考为动态详情，未对齐）。
 - `GET /accountz?acc=$SYS`（及 `?acc=$SYS&include_unused=true`）→ 200 `application/json`：
   - 顶层 `{server_id, now, system_account:"$SYS", account_detail:{...}}`；
@@ -18,12 +20,12 @@
 - 验证：
   - 差分 `monitoring_accountz_detail.py` 总计 **22 个归一化事件**（S34–S36 共用）：S35 负责空闲 `$SYS` 与 `?acc=$SYS&include_unused=true` 两条；
   - HTTP 互操作 `monitoring_accountz_detail.py` 总计 **13 个检查**：S35 负责空闲 `$SYS` 两条；断言 account_name/name_tag `$SYS`、is_system true、subscriptions56、exports 4 条 subject 集合、imports 1 条 share true、完整 sublist_stats；
-  - Rust monitoring **13 个测试**（总 96；含 S37 新增的 2 个 `/subsz` 与 S38 新增的 2 个 `/jsz` 测试）：`accountz_idle_default_account_detail_subset` 包含 `$SYS` 固定断言；`accountz_g_detail_tracks_publish_l1_cache_hits_and_removals` 等覆盖 `$G` 动态；差分中 `$SYS` 空闲状态与参考一致。
+  - Rust monitoring **14 个测试**（总 97；含 S37 `/subsz`2个、S38 `/jsz`2个与 S40 accountz JS-on测试）：`accountz_idle_default_account_detail_subset` 包含 `$SYS` 固定断言；`accountz_g_detail_tracks_publish_l1_cache_hits_and_removals` 等覆盖 `$G` 动态；差分中 `$SYS` 空闲状态与参考一致。
 
 **不包含 / 声明限制**：
-- 仅支持**无客户端连接 + JetStream 关闭**的 `$SYS` 固定投影；有客户端连接或 JS 开启时 `$SYS` 仍返回 501（参考 200 动态详情，未对齐）；
+- S35 自身仅支持**无客户端连接 + JetStream 关闭**的 `$SYS` 固定投影；JS on 原始基线由 S40 补充为58订阅/5 exports；任何客户端 PUB/SUB 或 API 活动后的 `$SYS` 动态仍返回501（参考200动态详情，未对齐）；
 - `$SYS` 的 subscriptions56/imports/exports/sublist_stats 为固定常量投影，不实现真实系统订阅、`$SYS` 服务、exports/imports 动态、client/leaf 计数动态或 cache/fanout 实际计算；
-- `$G` 的 JS-off 详情（含发布后动态 stats）见 S34/S36；JS 开启时 `$G` 仍 501，未对齐；
+- `$G` 的 JS-off 详情见 S34/S36；JS on 后普通应用主题动态 `$G` 见 S40（API 活动后仍501）；
 - update_time 动态归一化；imports 与 exports 顺序归一化（参考 Go map 不定）；不比较 pretty 缩进/键顺序或 `httpReqStats`；不覆盖多账户/operator/JWT/未使用账户；
 - `/subsz` 仅由 S37 对齐 JS-off `$G` 子集与原始基线，活动后 `$SYS`/aggregate 动态、`subs=1&acc=$SYS` 等仍缺；`/jsz` 仅由 S38 对齐 JetStream 关闭的 disabled 投影，JS on 动态详情仍缺；仍缺非空 `/routez` 等监控、HTTP auth/HTTPS、file/Raft/集群、MQTT、WebSocket、nkey/JWT/operator、多账户、完整配置/热重载等。
 
@@ -116,7 +118,7 @@ sequenceDiagram
 | imports 1 条 share true 与统计 | USER.$SYS.INFO → USER.INFO share true；sublist_stats 56/4/56/0/5/0.2/1/0.75 | 固定 import 对象与常量 sublist_stats | Rust 断言 to/share/len/统计；差分完整对象；互操作 |
 | 动态字段与顺序归一化 | update_time/now/server_id 动态；imports/exports 顺序 map 不定 | format_rfc3339(now/start_wall)、候选 server_id；比较时归一化/排序 | 差分 normalize；互操作 normalize；Rust 断言 Z 结尾 |
 | 有客户端/JS on 的 `$SYS` 与 JS on 的 `$G` | 200 真实/动态详情 | 候选 501 text | 既有 accountz Rust 测试；本版只对声明子集对齐；其余明确未对齐 |
-| 其它 list/未知 acc/监控端点不回归 | S12/S29/S31–S38 | 既有分支不变 | clean-test 差分与 96 Rust 测试 |
+| 其它 list/未知 acc/监控端点不回归 | S12/S29/S31–S40 | 既有分支不变 | clean-test 差分与 97 Rust 测试 |
 
 **差分结果**：`tests/differential/monitoring_accountz_detail.py` 共 **22 个归一化事件**（S34–S36 共用）；本场景负责空闲 `$SYS` 与 `?acc=$SYS&include_unused=true` 两条；排序 imports/exports 后完整 JSON 一致。
 

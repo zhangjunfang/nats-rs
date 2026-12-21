@@ -35,13 +35,13 @@
 
 ## 验证
 
-- Rust 总 **96 通过，0 失败**（库单元 32 + core15 + governance8 + authorization6 + TLS3 + monitoring **13** + JetStream19；v0.32.0 时为94/11）；新增：
+- Rust 总 **97 通过，0 失败**（库单元 32 + core15 + governance8 + authorization6 + TLS3 + monitoring **14** + JetStream19；v0.32.0 时为94/11）；新增：
   - `subsz_pristine_aggregates_query_validation_and_g_details`：基线 aggregate/`$G`/`$SYS`、4 条内部详情、`test` 未命中空列表、未知账户零投影与 offset/limit、空参数、负数/默认值、6 种 400 文案、`varz.http_req_stats["/subsz"]` 计数（16）；
   - `subsz_g_tracks_live_subscriptions_messages_filters_and_removals`：多 SID/队列/UNSUB max 详情排序、`qgroup`/`max`/`msgs` 字段、`test` 过滤、`subs=true` 与编码值、分页/负值/超出末页、无匹配；首次 PUB 缓存 miss 与 fanout3、第二次同客户端 L1 命中与 sid1 达上限自动退订、通配符 `bar.*` 投递、`UNSUB 10 100` 保留 max100、`RemoveBatch` 后统计/详情终态；并断言不支持状态返回 501 文案与未知账户仍为 200 零投影；
 - 差分 `tests/differential/monitoring_subsz.py`：**40 个归一化事件一致**（仅比较已对齐子集；`server_id/now` 归一化；参考内部 4 条 `$SYS.REQ.*` 详情的 cid 3/4 不稳定，规范化为 4；外部客户端 cid、msgs、max、排序等保持精确；每次 HTTP 路径/标签、状态码、Content-Type、完整 JSON 或错误原文参与比较）。覆盖基线 3 个投影、内部详情、20 个查询/校验事件、客户端订阅详情（排序、test、分页、encoding）、首次/第二次 PUB、bar.*、UNSUB max100、断开终态；
 - HTTP interop `tests/interop/monitoring_subsz.py`：复用同一受控 40 事件会话，对参考与候选分别断言 **40 个检查**（与事件一一对应）：完整 8 项 `SublistStats`、`total/offset/limit`、完整 `subscriptions_list` 精确对象（含省略字段）、400 原文；参考/候选均 PASS；
 - 额外独立探测（不入库）覆盖：`test=bar.xyz` 仍匹配 `bar.*`、`test=nomatch`、`qgroup`、`max` 字段显示/省略、negative/zero/large offset/limit、URL 编码的 `$G`/`.*`、未知账户带分页、`subs` 大小写变体、`$SYS`/聚合在客户端活动前后的参考漂移（用于确定明确未对齐边界）；
-- clean-test 当前共 **65 步**（S37 引入时为 61 步；S38 增加 88–90 日志；S39 增加 91–93 日志）；S37 差分日志 `85-monitoring-subsz-differential.log`，interop 候选/参考日志 `86/87-interop-monitoring-subsz-*.log`；证据目录 `artifacts/verification/v0.32.0/`（S37 版本）；当前版本检查 39 场景/195 图。
+- clean-test 当前共 **67 步**（S37 引入时为 61 步；S38 增加 88–90 日志；S39 增加 91–93 日志；S40 增加 94–96 日志）；S37 差分日志 `85-monitoring-subsz-differential.log`，interop 候选/参考日志 `86/87-interop-monitoring-subsz-*.log`；证据目录 `artifacts/verification/v0.32.0/`（S37 版本）；当前版本检查 40 场景/200 图。
 
 ## 不包含 / 明确未对齐（不计为一致）
 
@@ -267,7 +267,7 @@ sequenceDiagram
 | msgs/max 生命周期 | `nm` 每次投递递增；`UNSUB sid max` 大于 nm 设置 max，达上限强制退订；RemoveBatch 清 cache | `Subscription.delivered` 由 `deliver` 递增；`UNSUB` 更新 max 或 remove；`remove_batch` 清账户 cache | Rust 首次/第二次PUB、UNSUB 10 100、断开终态；差分 after-first/auto/bar/unsubmax/after-disconnect |
 | 分页/空页 | `minoff=min(max(offset,0),total)`；`maxoff=minoff+min(limit,total-minoff)`；空 slice omitempty | 同公式 `usize::try_from` 安全转换；仅非空写 `subscriptions_list` | 差分 offset4/1/99/-5 与 limit2/-1/1024/0；Rust page/past_end/defaults |
 | 聚合/$SYS 动态、`$SYS` 详情、JS on | 参考 200 动态值/真实系统详情 | **未实现**：`g_sublist_is_pristine` 失败或 JS on →501 `subsz is not supported in this state`；`$SYS`/aggregate subs=true 501 | Rust 动态末态 4 条 501 断言；差分/互操作仅覆盖声明子集；文档明确未对齐 |
-| 校验/回归 | S12/S29/S31–S39，全部 HTTP 行为 | 新分支只在 `/subsz`；现有 `/accountz`、`/connz`、`/varz`、S36 缓存逻辑不变 | Rust 96 通过；clean-test 65 步全回归 |
+| 校验/回归 | S12/S29/S31–S40，全部 HTTP 行为 | 新分支只在 `/subsz`；现有 `/accountz`、`/connz`、`/varz`、S36 缓存逻辑不变 | Rust 97 通过；clean-test 67 步全回归 |
 
 **差分结果**：`tests/differential/monitoring_subsz.py` 与参考 **40 个归一化事件一致**（基线投影/内部详情/查询校验/动态详情与统计）。
 

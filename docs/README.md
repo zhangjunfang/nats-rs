@@ -52,6 +52,7 @@
 | S37 | `/subsz`：`$G` 统计与订阅详情（内部4条+客户端 msgs/max/qgroup/cid 排序分页/test）、原始基线 aggregate/`$SYS`、未知账户零投影、Go 查询校验；JetStream 关闭子集 | [S37](scenarios/S37-monitoring-subsz.md) | v0.32.0 对齐 JS-off `$G` 动态统计/详情与原始基线子集；活动后 aggregate/`$SYS`、`$SYS` 详情、JS on 仍 501 |
 | S38 | `/jsz`：JetStream 关闭的 disabled JSInfo 零值投影、参数固定解码顺序/Go 错误/溢出、leader-only 400、请求计数；JetStream 开启见 S39 | [S38](scenarios/S38-monitoring-jsz-disabled.md) | v0.33.0 对齐 JS off；v0.34.0 另增 S39 JS on 原始空账户子集 |
 | S39 | `/jsz` JetStream 开启原始空账户：显式 `--store_dir`、无 stream/无 `$JS.API.*` 活动时的 JSInfo 空投影、api.level5、limits/config、account_details 派生/分页规则 | [S39](scenarios/S39-monitoring-jsz-enabled-pristine.md) | v0.34.0 仅对齐原始空账户；有 stream/API 活动、默认 store_dir、机器 limits、明细/集群等仍 501/归一化 |
+| S40 | `/accountz` JetStream 开启：`$G` seed5/imports5 与普通应用主题全链路真实 stats、`jetstream_enabled:true`；`$SYS` 原始基线58订阅/5 exports；API活动后G与活动后SYS明确501 | [S40](scenarios/S40-monitoring-accountz-jetstream.md) | v0.35.0 仅 JS on 普通主题动态 G 与原始 SYS基线；活动后系统统计/API虚拟import/集群/多账户等未实现 |
 
 ## 每份场景文档的图
 
@@ -67,9 +68,9 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 
 ## 当前版本
 
-- Rust 包/标签：`v0.34.0`
+- Rust 包/标签：`v0.35.0`
 - 行为目标：`nats-server v2.15.4`
 - 上游提交：`0045630c9d65e23d6173642b071d4c5d78d0de87`
 - INFO 中 `version` 字段：`2.15.4`，表示该协议兼容目标；Rust 产物版本由 `nats-rs --version` 报告。
-- v0.1.0 至 v0.33.0 的场景文档与验证证据仍在仓库历史及各自 `artifacts/verification/` 目录中保留。
+- v0.1.0 至 v0.34.0 的场景文档与验证证据仍在仓库历史及各自 `artifacts/verification/` 目录中保留。
 - 未实现范围与后续轮次计划见[验证与覆盖边界](verification.md#未实现范围)。
