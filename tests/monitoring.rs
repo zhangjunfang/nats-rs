@@ -61,6 +61,13 @@ fn as_json(status: u16, headers: &HashMap<String, String>, body: &[u8]) -> Value
     serde_json::from_slice(body).unwrap()
 }
 
+async fn accountz_g_sublist(monitor: SocketAddr) -> Value {
+    let (status, headers, body) = http_get(monitor, "/accountz?acc=$G").await;
+    let value = as_json(status, &headers, &body);
+    assert_eq!(value["account_detail"]["account_name"], "$G");
+    value["account_detail"]["sublist_stats"].clone()
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn health_varz_and_connz_track_live_server_and_client_statistics() {
     let server = TestServer::with_config(local_config()).await;
@@ -412,7 +419,7 @@ async fn topology_monitoring_endpoints_report_empty_single_node_skeletons() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn accountz_default_list_unknown_account_and_detail_not_implemented() {
+async fn accountz_default_list_unknown_account_and_sys_detail_not_implemented() {
     let server = TestServer::with_config(local_config()).await;
     let monitor = server.monitor_addr().expect("monitoring listener");
     let (mut client, _info) = Client::connect_and_read_info(server.addr()).await;
@@ -446,7 +453,20 @@ async fn accountz_default_list_unknown_account_and_detail_not_implemented() {
         String::from_utf8(body).unwrap(),
         "Account BAD does not exist"
     );
-    for path in ["/accountz?acc=$G", "/accountz?acc=$SYS"] {
+    let (status, headers, body) = http_get(monitor, "/accountz?acc=$G").await;
+    let value = as_json(status, &headers, &body);
+    let detail = &value["account_detail"];
+    assert_eq!(detail["client_connections"], 1);
+    assert_eq!(detail["subscriptions"], 4);
+    assert_eq!(
+        detail["sublist_stats"],
+        serde_json::json!({
+            "num_subscriptions": 4, "num_cache": 1, "num_inserts": 4,
+            "num_removes": 0, "num_matches": 1, "cache_hit_rate": 0,
+            "max_fanout": 0, "avg_fanout": 0,
+        })
+    );
+    for path in ["/accountz?acc=$SYS"] {
         let (status, headers, body) = http_get(monitor, path).await;
         assert_eq!(status, 501);
         assert_eq!(
@@ -485,6 +505,151 @@ async fn accountz_g_detail_counts_subscribed_client_before_any_publish() {
             "max_fanout": 0, "avg_fanout": 0,
         })
     );
+    server.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn accountz_g_detail_tracks_publish_l1_cache_hits_and_removals() {
+    let server = TestServer::with_config(local_config()).await;
+    let monitor = server.monitor_addr().expect("monitoring listener");
+    let (mut subscriber, _) = Client::connect_and_read_info(server.addr()).await;
+    subscriber
+        .send_text(
+            "CONNECT {\"verbose\":false,\"pedantic\":false,\"headers\":true}\r\nSUB foo 1\r\nPING\r\n",
+        )
+        .await;
+    assert_eq!(subscriber.read_frame().await, Frame::Pong);
+    assert_eq!(
+        accountz_g_sublist(monitor).await,
+        serde_json::json!({
+            "num_subscriptions": 5, "num_cache": 0, "num_inserts": 5,
+            "num_removes": 0, "num_matches": 0, "cache_hit_rate": 0,
+            "max_fanout": 0, "avg_fanout": 0,
+        })
+    );
+
+    // First publish misses the sublist cache and populates one result set.
+    subscriber.send(b"PUB foo 1\r\nx\r\nPING\r\n").await;
+    assert_eq!(
+        subscriber.read_frame().await,
+        Frame::Msg {
+            subject: "foo".into(),
+            sid: "1".into(),
+            reply: None,
+            payload: b"x".to_vec(),
+        }
+    );
+    assert_eq!(subscriber.read_frame().await, Frame::Pong);
+    let once = serde_json::json!({
+        "num_subscriptions": 5, "num_cache": 1, "num_inserts": 5,
+        "num_removes": 0, "num_matches": 1, "cache_hit_rate": 0,
+        "max_fanout": 1, "avg_fanout": 1,
+    });
+    assert_eq!(accountz_g_sublist(monitor).await, once);
+
+    // A repeat publish from the same client hits its client-local L1 result
+    // cache and never calls Account.sl.Match, so account counters stay put.
+    subscriber.send(b"PUB foo 1\r\ny\r\nPING\r\n").await;
+    assert!(matches!(subscriber.read_frame().await, Frame::Msg { .. }));
+    assert_eq!(subscriber.read_frame().await, Frame::Pong);
+    assert_eq!(accountz_g_sublist(monitor).await, once);
+
+    // A second client has its own L1 map; its first publish calls the account
+    // sublist and hits the shared cache entry created above.
+    let (mut publisher, _) = Client::connect_and_read_info(server.addr()).await;
+    publisher
+        .send_text(
+            "CONNECT {\"verbose\":false,\"pedantic\":false,\"headers\":true}\r\nPUB foo 1\r\nz\r\nPING\r\n",
+        )
+        .await;
+    assert_eq!(publisher.read_frame().await, Frame::Pong);
+    assert!(matches!(subscriber.read_frame().await, Frame::Msg { .. }));
+    assert_eq!(
+        accountz_g_sublist(monitor).await,
+        serde_json::json!({
+            "num_subscriptions": 5, "num_cache": 1, "num_inserts": 5,
+            "num_removes": 0, "num_matches": 2, "cache_hit_rate": 0.5,
+            "max_fanout": 1, "avg_fanout": 1,
+        })
+    );
+
+    // A valid no-interest publish counts as a miss and caches an empty result.
+    // The extra empty cache entry lowers average fanout but not max fanout.
+    publisher.send(b"PUB bar 1\r\nq\r\nPING\r\n").await;
+    assert_eq!(publisher.read_frame().await, Frame::Pong);
+    assert_eq!(
+        accountz_g_sublist(monitor).await,
+        serde_json::json!({
+            "num_subscriptions": 5, "num_cache": 2, "num_inserts": 5,
+            "num_removes": 0, "num_matches": 3,
+            "cache_hit_rate": 1.0 / 3.0,
+            "max_fanout": 1, "avg_fanout": 0.5,
+        })
+    );
+
+    // Subscribing bumps genid and refreshes cached results covered by the new
+    // literal filter, so cached bar now fans out to one subscriber.
+    publisher.send_text("SUB bar 1\r\nPING\r\n").await;
+    assert_eq!(publisher.read_frame().await, Frame::Pong);
+    assert_eq!(
+        accountz_g_sublist(monitor).await,
+        serde_json::json!({
+            "num_subscriptions": 6, "num_cache": 2, "num_inserts": 6,
+            "num_removes": 0, "num_matches": 3,
+            "cache_hit_rate": 1.0 / 3.0,
+            "max_fanout": 1, "avg_fanout": 1,
+        })
+    );
+
+    // The old subscriber's L1 is stale after the insert; its next publish
+    // calls Account.sl.Match again and counts as a cache hit.
+    subscriber.send(b"PUB foo 1\r\nw\r\nPING\r\n").await;
+    assert!(matches!(subscriber.read_frame().await, Frame::Msg { .. }));
+    assert_eq!(subscriber.read_frame().await, Frame::Pong);
+    assert_eq!(
+        accountz_g_sublist(monitor).await,
+        serde_json::json!({
+            "num_subscriptions": 6, "num_cache": 2, "num_inserts": 6,
+            "num_removes": 0, "num_matches": 4, "cache_hit_rate": 0.5,
+            "max_fanout": 1, "avg_fanout": 1,
+        })
+    );
+
+    // Literal UNSUB removes the subscription and invalidates exactly its
+    // literal cache key (foo stays cached).
+    publisher.send_text("UNSUB 1\r\nPING\r\n").await;
+    assert_eq!(publisher.read_frame().await, Frame::Pong);
+    assert_eq!(
+        accountz_g_sublist(monitor).await,
+        serde_json::json!({
+            "num_subscriptions": 5, "num_cache": 1, "num_inserts": 6,
+            "num_removes": 1, "num_matches": 4, "cache_hit_rate": 0.5,
+            "max_fanout": 1, "avg_fanout": 1,
+        })
+    );
+
+    // On disconnect upstream uses RemoveBatch: every cache key is discarded
+    // (including entries for other clients) and genid advances once.
+    drop(subscriber);
+    let mut final_stats = Value::Null;
+    for _ in 0..50 {
+        let (status, headers, body) = http_get(monitor, "/accountz?acc=$G").await;
+        let value = as_json(status, &headers, &body);
+        if value["account_detail"]["client_connections"] == 1 {
+            final_stats = value["account_detail"]["sublist_stats"].clone();
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert_eq!(
+        final_stats,
+        serde_json::json!({
+            "num_subscriptions": 4, "num_cache": 0, "num_inserts": 6,
+            "num_removes": 2, "num_matches": 4, "cache_hit_rate": 0.5,
+            "max_fanout": 0, "avg_fanout": 0,
+        })
+    );
+    drop(publisher);
     server.shutdown().await;
 }
 

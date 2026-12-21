@@ -577,7 +577,7 @@ PYTHONPATH="$WORK_ROOT/pydeps" python3 "$ROOT/tests/interop/nats_py_monitoring_c
   --report "$ARTIFACT_DIR/interop-monitoring-connz-auth-reference.json" \
   2>&1 | tee "$ARTIFACT_DIR/81-interop-monitoring-connz-auth-reference.log"
 
-echo "== [58/59] HTTP accountz idle \$G detail differential transcript (S34) =="
+echo "== [58/59] HTTP accountz detail and dynamic sublist stats differential transcript (S34-S36) =="
 PYTHONPATH="$WORK_ROOT/pydeps" python3 "$ROOT/tests/differential/monitoring_accountz_detail.py" \
   --reference "$REFERENCE_BIN" \
   --candidate "$CANDIDATE_BIN" \
@@ -585,7 +585,7 @@ PYTHONPATH="$WORK_ROOT/pydeps" python3 "$ROOT/tests/differential/monitoring_acco
   --report "$ARTIFACT_DIR/monitoring-accountz-detail-report.json" \
   2>&1 | tee "$ARTIFACT_DIR/82-monitoring-accountz-detail-differential.log"
 
-echo "== [59/59] HTTP accountz idle \$G detail interop, candidate and reference =="
+echo "== [59/59] HTTP accountz detail and dynamic sublist stats interop, candidate and reference =="
 python3 "$ROOT/tests/interop/monitoring_accountz_detail.py" \
   --binary "$CANDIDATE_BIN" \
   --report "$ARTIFACT_DIR/interop-monitoring-accountz-detail-candidate.json" \

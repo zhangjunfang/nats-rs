@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Differential tests for S34 idle default-account $G detail (JetStream off, no clients)."""
+"""Differential tests for S34-S36 accountz detail and dynamic sublist stats (JetStream off)."""
 
 from __future__ import annotations
 
@@ -87,18 +87,7 @@ def run_suite(binary: Path, work_dir: Path, label: str) -> list[Any]:
                 )
             finally:
                 client.close()
-        subscribed = socket.create_connection(("127.0.0.1", port), timeout=3)
-        try:
-            banner = b""
-            while b"\r\n" not in banner:
-                banner += subscribed.recv(4096)
-            subscribed.sendall(
-                b'CONNECT {"verbose":false,"pedantic":false,"headers":true}\r\nSUB foo 1\r\nPING\r\n'
-            )
-            ready = b""
-            while b"PONG" not in ready:
-                ready += subscribed.recv(4096)
-            time.sleep(0.2)
+        def query_g(label: str) -> None:
             for path in ["/accountz?acc=$G", "/accountz?acc=$G&include_unused=true"]:
                 client = http.client.HTTPConnection("127.0.0.1", monitor_port, timeout=3)
                 try:
@@ -107,12 +96,83 @@ def run_suite(binary: Path, work_dir: Path, label: str) -> list[Any]:
                     raw = response.read().decode("utf-8", "replace")
                     content_type = response.getheader("Content-Type", "")
                     events.append(
-                        [path + "#subscribed", [response.status, content_type, normalize(json.loads(raw))]]
+                        [path + "#" + label, [response.status, content_type, normalize(json.loads(raw))]]
                     )
                 finally:
                     client.close()
+
+        class RawClient:
+            """Minimal raw-protocol client so publishes are byte-for-byte controlled."""
+
+            def __init__(self) -> None:
+                self.sock = socket.create_connection(("127.0.0.1", port), timeout=3)
+                self.buffer = b""
+                self.receive_until(b"\r\n")
+                self.sock.sendall(
+                    b'CONNECT {"verbose":false,"pedantic":false,"headers":true}\r\n'
+                )
+
+            def receive_until(self, marker: bytes) -> bytes:
+                while marker not in self.buffer:
+                    chunk = self.sock.recv(4096)
+                    if not chunk:
+                        raise RuntimeError("raw NATS client connection closed")
+                    self.buffer += chunk
+                index = self.buffer.index(marker) + len(marker)
+                received, self.buffer = self.buffer[:index], self.buffer[index:]
+                return received
+
+            def command(self, data: bytes) -> bytes:
+                self.sock.sendall(data + b"PING\r\n")
+                return self.receive_until(b"PONG\r\n")
+
+            def close(self) -> None:
+                self.sock.close()
+
+        subscriber = RawClient()
+        try:
+            subscriber.command(b"SUB foo 1\r\n")
+            time.sleep(0.1)
+            query_g("subscribed")
+
+            # S36: dynamic sublist counters after a PUB, client-local L1 reuse,
+            # shared cache hits from another client, cached empty results,
+            # insert-time cache refresh and UNSUB/RemoveBatch invalidation.
+            subscriber.command(b"PUB foo 1\r\nx\r\n")
+            time.sleep(0.08)
+            query_g("after-pub-once")
+
+            subscriber.command(b"PUB foo 1\r\ny\r\n")
+            time.sleep(0.08)
+            query_g("after-pub-same-client-l1")
+
+            publisher = RawClient()
+            try:
+                publisher.command(b"PUB foo 1\r\nz\r\n")
+                time.sleep(0.08)
+                query_g("after-second-client-cache-hit")
+
+                publisher.command(b"PUB bar 1\r\nq\r\n")
+                time.sleep(0.08)
+                query_g("after-no-interest-pub")
+
+                publisher.command(b"SUB bar 1\r\n")
+                time.sleep(0.08)
+                query_g("after-subscribe-bar")
+
+                subscriber.command(b"PUB foo 1\r\nw\r\n")
+                time.sleep(0.08)
+                query_g("after-pub-following-insert")
+
+                publisher.command(b"UNSUB 1\r\n")
+                time.sleep(0.08)
+                query_g("after-unsub-bar")
+            finally:
+                publisher.close()
         finally:
-            subscribed.close()
+            subscriber.close()
+        time.sleep(0.25)
+        query_g("after-subscriber-disconnect")
     finally:
         if process.poll() is None:
             process.terminate()
@@ -143,7 +203,7 @@ def main() -> int:
     candidate_events = run_suite(candidate, work_dir, "candidate")
     equal = reference_events == candidate_events
     if equal:
-        print(f"[PASS] S34-monitoring-accountz-detail: {len(reference_events)} normalized events")
+        print(f"[PASS] S34-S36-monitoring-accountz-detail: {len(reference_events)} normalized events")
     else:
         print("[DIFF]", file=sys.stderr)
         for index in range(max(len(reference_events), len(candidate_events))):
@@ -159,7 +219,7 @@ def main() -> int:
         "passed": equal,
         "scenarios": [
             {
-                "scenario": "S34-monitoring-accountz-detail",
+                "scenario": "S34-S36-monitoring-accountz-detail",
                 "equal": equal,
                 "reference_events": len(reference_events),
                 "candidate_events": len(candidate_events),

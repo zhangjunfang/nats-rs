@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.30.0）
+# 架构与并发模型（v0.31.0）
 
 ## 模块
 
@@ -10,7 +10,7 @@
 | `src/tls.rs` | 用 rustls 从 PEM 证书/私钥与可选客户端 CA 构建 `BuiltTls`；支持 mTLS 校验、握手超时与 handshake-first 标志。 |
 | `src/protocol.rs` | 控制行到 `Command` 的纯函数解析；`parse_size` 与上游同样只接受 1..9 位十进制数字。 |
 | `src/subject.rs` | 订阅主题、字面发布主题校验（含 `*`、`>` 的整 token 规则）。 |
-| `src/sublist.rs` | 主题 token trie：`next`、`pwc`（`*`）、`fwc`（`>`）、`psubs`、按队列名分组的 `qsubs`。 |
+| `src/sublist.rs` | 主题 token trie（`next`/`pwc`/`fwc`/`psubs`/按队列名分组的 `qsubs`）；literal subject front cache、count/inserts/removes/matches/cache_hits/genid、`SublistStats`、单条/批量移除的缓存失效。 |
 | `src/server.rs` | 监听、连接任务与 TLS 传输升级、认证门禁与超时、权限快照/发布订阅检查/投递期 deny、keepalive 任务、连接/订阅上限、共享状态、发布路由、投递、自动退订、输出帧编码、HTTP monitoring（healthz/varz/connz）。 |
 
 ## 运行时结构
@@ -29,9 +29,9 @@ Tokio listener task (accept_loop)
 Arc<ServerShared>
   ├─ immutable config and INFO template
   └─ Mutex<State>
-       ├─ clients: client id -> { shared, sid -> subscription id }
+       ├─ clients: client id -> { shared, sid -> subscription id, sub_order, in_genid, in_results }
        ├─ subs: subscription id -> Subscription { client, subject, queue, max, delivered }
-       ├─ sublist: token trie -> subscription ids
+       ├─ sublist: token trie -> subscription ids; front cache HashMap<subject, MatchResult>; counters/genid
        └─ next_cid / next_sub_id
 ```
 
@@ -69,11 +69,13 @@ Arc<ServerShared>
 |---|---|
 | `Server.clients map[uint64]*client` | `State.clients: HashMap<u64, ClientRecord>` |
 | `client.subs map[string]*subscription` | `ClientRecord.sids: HashMap<String, u64>` |
-| `Account.sl *Sublist`（本版本只有全局账户有效） | `State.sublist: Sublist` |
+| `Account.sl *Sublist`（本版本只有全局账户有效） | `State.sublist: Sublist`（trie + front cache + counters/genid + stats） |
 | `subscription.{client, subject, queue, sid, max, nm}` | `Subscription.{client_id, subject, queue, sid, max, delivered}` |
 | `client.opts` + `c.headers/c.echo` | `ClientOptions` + `ClientShared` 原子字段 |
 | `client.out` 写循环和协议队列 | `mpsc::unbounded_channel<Bytes>` + `write_loop` |
-| `SublistResult{psubs,qsubs}` | `MatchResult{psubs,qsubs}` |
+| `SublistResult{psubs,qsubs}` | `MatchResult{psubs,qsubs}`（同样被 front cache 保存） |
+| `client.in.results map[string]*SublistResult` + `client.in.genid` | `ClientRecord.in_results: HashSet<String>` + `in_genid`（L1 命中绕过账户 Match） |
+| `Sublist.Insert/addToCache/remove/removeFromCache/RemoveBatch/Stats` | `Sublist.{insert,refresh_cache_after_insert,remove,remove_from_cache,remove_batch,stats}` |
 | `parser.go` 分状态机 | `BufReader` 按行读取 + `protocol::parse_command` 纯函数 |
 | `Server.configureAuthorization` / `auth.go` | `ServerConfig::{auth_required,credentials_match}` + `ClientShared.credentials` |
 | `client.opts` 中的 user/pass/auth_token | `ClientOptions.{username,password,token}`，第二次 CONNECT 保留缺省旧值 |
@@ -86,9 +88,19 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.30.0 的事务边界
+## v0.31.0 的事务边界
 
 - **原子快照**：SUB/UNSUB 改 trie 和 SID 索引在同一把锁内完成；发布匹配和选中投递也在同一把锁内完成。
+- **Sublist 统计与缓存（S36）**：`State::new` 为默认 `$G` 预置 4 条虚拟服务导入计数（count/inserts/genid=4，
+  cache 空）；`Sublist.insert` 在同一把锁内更新 trie、count/inserts、被新过滤器覆盖的已缓存结果并递增 genid；
+  单条 `remove` 在同一把锁内计数、删字面量精确 key 或删通配符覆盖 key、递增 genid；`remove_batch`（断开/
+  二次 CONNECT）逐条计数后清空整个 cache 并只递增一次 genid；`match_subject` 在锁内递增 matches，命中增加
+  cache_hits 并返回缓存结果，合法 miss（含空结果）写入 cache，无效 token 不缓存。客户端 L1
+  `ClientRecord.{in_genid,in_results}` 也只在 `State` 锁内读写；同客户端重复主题命中时直接克隆账户缓存结果，
+  不调用 `Sublist.match_subject`，因此不改变账户 matches/cache_hits；非空结果才写入 L1。`no_responders`
+  的 `reply_sid` 显式调用账户 `match_subject`。`/accountz?acc=$G` 在同一把锁内同时取 `clients.len()` 与
+  `sublist.stats()` 后释放锁，再编码 JSON，不跨 `.await` 持锁。cache 超过 1024 项的异步扫描逐出与
+  `no_sublist_cache` 未实现，属于明确未对齐范围。
 - **非持久化**：没有磁盘、JetStream、配置重载或监控状态；进程退出后一切订阅状态消失。
 - **单账户**：所有客户端等价于上游的全局账户 `$G`；`connect_info` 中的 `remote_account` 固定为 `"$G"`。
 - **本地投递**：没有 route/leaf/gateway 连接，因此队列组选择只在本地客户端中进行。
@@ -111,7 +123,7 @@ Arc<ServerShared>
   不保证与 Go crypto/tls 协商完全相同的 cipher suite 或握手字节。
 - **监控 HTTP**：只支持明文 HTTP 的 `/healthz`（默认 ok；自 v0.22 支持 7 个布尔查询参数的
   ParseBool 校验、stream/consumer 关系 400 JSON、JS 开启时 default account `$G` 与内存 stream
-  的 404 错误投影、details 错误结构）、`/varz` 声明字段子集、`/connz` 默认列表与
+ 的 404 错误投影、details 错误结构）、`/varz` 声明字段子集、`/connz` 默认列表与
   `subs/offset/limit/cid`（自 v0.26 增加 `auth=1/true` 的 `authorized_user`：users 匹配与
   no_auth_user 空凭据回退为配置用户名；无 auth/auth=0 省略；非法 auth 400 text/plain Go 文案）；
   自 v0.24 支持单节点空拓扑 `/routez`（server_id/server_name/now/
@@ -119,13 +131,13 @@ Arc<ServerShared>
   `/leafz`（leafnodes0/leafs[]，无 server_name），空拓扑下查询参数无额外字段；自 v0.25 支持
   `/accountz` 默认列表（server_id/now/system_account:$SYS/accounts 集合 {$G,$SYS}，accounts 顺序
   参考不稳定、比较排序归一化）、include_unused 无额外项、未知 acc 400 text
-  `Account <acc> does not exist`；自 v0.29 对**无客户端订阅（`state.subs` 为空）且 JetStream 关闭**的默认 `$G`（可存在已连接但未订阅客户端，client_connections 动态计数）
-  实现详情子集（account_name/update_time/expired/complete/jetstream_enabled=false/
-  leafnode_connections0/client_connections0/subscriptions4/四条固定 system service imports/
-  name_tag/sublist_stats 4-0-4-0-0-0-0-0；imports 顺序归一化）；自 v0.28 对同一空闲 JS-off 条件
-  增加 `$SYS` 详情（is_system true、exports 四条、imports 一条 share true、subscriptions56、
-  sublist_stats 56/4/56/0/5/0.2/1/0.75）；有客户端连接或 JetStream 开启的 `$G/$SYS` 详情仍
-  **未实现**，候选返回 501 text `account detail is not supported`（参考 200 完整动态详情）。
+  `Account <acc> does not exist`；自 v0.30/v0.31 起，对 **JetStream 关闭**的默认 `$G`（无论是否已连接客户端、
+  是否已订阅、是否已发布）返回 200 详情：account_name/update_time/expired/complete/jetstream_enabled=false/
+  leafnode_connections0/client_connections=clients.len()/subscriptions=4+客户端订阅数/四条固定 system service
+  imports/name_tag `$G`；`sublist_stats` 为真实 sublist 计数、cache、match/hit、fanout（S36）；imports 顺序归一化。
+  对**空闲无客户端且 JetStream 关闭**的 `$SYS` 返回固定详情（is_system true、exports 四条、imports 一条 share true、
+  subscriptions56、sublist_stats 56/4/56/0/5/0.2/1/0.75）；**JetStream 开启**的 `$G` 与**有客户端或 JS 开启**的
+  `$SYS` 详情仍未实现，候选返回 501 text `account detail is not supported`（参考 200 完整动态详情）。
   不支持 `/subsz`、`/jsz`、其它端点、
   cluster/JS 统计/真实 file stream 健康扫描、leaf/operators 检查、HTTPS 监控、HTTP auth。
 - **JetStream（内存子集）**：`ServerConfig.jetstream` 开启后，`State.js_streams` 保存内存 Stream；

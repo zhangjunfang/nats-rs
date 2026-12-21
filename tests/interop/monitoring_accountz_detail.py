@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""HTTP interop for v0.27 idle default-account $G detail (no clients, JetStream off)."""
+"""HTTP interop for S34-S36 accountz detail and dynamic sublist stats (JetStream off)."""
 
 from __future__ import annotations
 
@@ -126,45 +126,121 @@ def exercise(binary: Path) -> dict[str, object]:
                     checks.append({"path": path, "status": 200, "detail": normalized})
                 finally:
                     client.close()
-            subscribed = socket.create_connection(("127.0.0.1", port), timeout=3)
-            try:
-                banner = b""
-                while b"\r\n" not in banner:
-                    banner += subscribed.recv(4096)
-                subscribed.sendall(
-                    b'CONNECT {"verbose":false,"pedantic":false,"headers":true}\r\nSUB foo 1\r\nPING\r\n'
-                )
-                ready = b""
-                while b"PONG" not in ready:
-                    ready += subscribed.recv(4096)
-                time.sleep(0.2)
+            class RawClient:
+                def __init__(self) -> None:
+                    self.sock = socket.create_connection(("127.0.0.1", port), timeout=3)
+                    self.buffer = b""
+                    self.receive_until(b"\r\n")
+                    self.sock.sendall(
+                        b'CONNECT {"verbose":false,"pedantic":false,"headers":true}\r\n'
+                    )
+
+                def receive_until(self, marker: bytes) -> bytes:
+                    while marker not in self.buffer:
+                        chunk = self.sock.recv(4096)
+                        if not chunk:
+                            raise RuntimeError("raw NATS client connection closed")
+                        self.buffer += chunk
+                    index = self.buffer.index(marker) + len(marker)
+                    received, self.buffer = self.buffer[:index], self.buffer[index:]
+                    return received
+
+                def command(self, data: bytes) -> bytes:
+                    self.sock.sendall(data + b"PING\r\n")
+                    return self.receive_until(b"PONG\r\n")
+
+                def close(self) -> None:
+                    self.sock.close()
+
+            def record_g(
+                label: str, clients: int, subscriptions: int, expected: dict[str, Any]
+            ) -> None:
                 client = http.client.HTTPConnection("127.0.0.1", monitor_port, timeout=3)
                 try:
                     client.request("GET", "/accountz?acc=$G")
                     response = client.getresponse()
                     raw = response.read().decode("utf-8", "replace")
                     assert response.status == 200, (response.status, raw)
-                    payload = json.loads(raw)
-                    detail = payload["account_detail"]
-                    assert detail["client_connections"] == 1, detail
-                    assert detail["subscriptions"] == 5, detail
-                    assert detail["sublist_stats"] == {
-                        "num_subscriptions": 5, "num_cache": 0, "num_inserts": 5,
-                        "num_removes": 0, "num_matches": 0, "cache_hit_rate": 0,
-                        "max_fanout": 0, "avg_fanout": 0,
-                    }, detail
+                    assert response.getheader("Content-Type", "").startswith(
+                        "application/json"
+                    ), raw
+                    detail = json.loads(raw)["account_detail"]
+                    assert detail["client_connections"] == clients, (label, detail)
+                    assert detail["subscriptions"] == subscriptions, (label, detail)
+                    assert detail["sublist_stats"] == expected, (label, detail)
                     checks.append(
                         {
-                            "path": "/accountz?acc=$G#subscribed-before-publish",
+                            "path": "/accountz?acc=$G#" + label,
                             "status": 200,
-                            "client_connections": 1,
-                            "subscriptions": 5,
+                            "client_connections": clients,
+                            "subscriptions": subscriptions,
+                            "sublist_stats": expected,
                         }
                     )
                 finally:
                     client.close()
+
+            stats = lambda subs, cache, inserts, removes, matches, hit, maxf, avg: {  # noqa: E731
+                "num_subscriptions": subs, "num_cache": cache, "num_inserts": inserts,
+                "num_removes": removes, "num_matches": matches, "cache_hit_rate": hit,
+                "max_fanout": maxf, "avg_fanout": avg,
+            }
+            subscriber = RawClient()
+            try:
+                subscriber.command(b"SUB foo 1\r\n")
+                time.sleep(0.1)
+                record_g("subscribed-before-publish", 1, 5, stats(5, 0, 5, 0, 0, 0, 0, 0))
+
+                subscriber.command(b"PUB foo 1\r\nx\r\n")
+                time.sleep(0.08)
+                record_g("after-pub-once", 1, 5, stats(5, 1, 5, 0, 1, 0, 1, 1))
+
+                subscriber.command(b"PUB foo 1\r\ny\r\n")
+                time.sleep(0.08)
+                record_g("after-pub-same-client-l1", 1, 5, stats(5, 1, 5, 0, 1, 0, 1, 1))
+
+                publisher = RawClient()
+                try:
+                    publisher.command(b"PUB foo 1\r\nz\r\n")
+                    time.sleep(0.08)
+                    record_g(
+                        "after-second-client-cache-hit", 2, 5,
+                        stats(5, 1, 5, 0, 2, 0.5, 1, 1),
+                    )
+
+                    publisher.command(b"PUB bar 1\r\nq\r\n")
+                    time.sleep(0.08)
+                    record_g(
+                        "after-no-interest-pub", 2, 5,
+                        stats(5, 2, 5, 0, 3, 1.0 / 3.0, 1, 0.5),
+                    )
+
+                    publisher.command(b"SUB bar 1\r\n")
+                    time.sleep(0.08)
+                    record_g(
+                        "after-subscribe-bar", 2, 6,
+                        stats(6, 2, 6, 0, 3, 1.0 / 3.0, 1, 1),
+                    )
+
+                    subscriber.command(b"PUB foo 1\r\nw\r\n")
+                    time.sleep(0.08)
+                    record_g(
+                        "after-pub-following-insert", 2, 6,
+                        stats(6, 2, 6, 0, 4, 0.5, 1, 1),
+                    )
+
+                    publisher.command(b"UNSUB 1\r\n")
+                    time.sleep(0.08)
+                    record_g(
+                        "after-unsub-bar", 2, 5,
+                        stats(5, 1, 6, 1, 4, 0.5, 1, 1),
+                    )
+                finally:
+                    publisher.close()
             finally:
-                subscribed.close()
+                subscriber.close()
+            time.sleep(0.25)
+            record_g("after-disconnect-remove-batch", 0, 4, stats(4, 0, 6, 2, 4, 0.5, 0, 0))
             return {"checks": checks}
         finally:
             if process.poll() is None:

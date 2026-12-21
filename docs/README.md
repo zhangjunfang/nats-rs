@@ -46,8 +46,9 @@
 | S31 | 单节点空拓扑监控：`/routez`、`/gatewayz`、`/leafz` 骨架（动态字段归一化）；空拓扑查询无额外字段 | [S31](scenarios/S31-monitoring-topology.md) | v0.24.0 已实现并差分验证 |
 | S32 | `/accountz`：默认账户列表（accounts 排序归一化）、include_unused、未知 acc 400 text；有效 acc 详情未实现（候选 501） | [S32](scenarios/S32-monitoring-accountz.md) | v0.25.0 仅默认列表/未知错误已对齐；详情明确未对齐 |
 | S33 | `/connz?auth=1/true`：authorized_user（users、no_auth_user）；无 auth/auth=0 不输出；auth=maybe 400 text | [S33](scenarios/S33-monitoring-connz-auth.md) | v0.26.0 已实现并差分验证 |
-| S34 | `/accountz?acc=$G` 未发布消息（in_msgs==0）JS-off 详情子集（clients/subs 动态计数）；有 PUB 或 JS on 或非空闲 `$SYS` 详情未实现（501） | [S34](scenarios/S34-monitoring-accountz-detail.md) | v0.27.0 仅空闲 `$G` 子集对齐；其它详情明确未实现 |
+| S34 | `/accountz?acc=$G` 详情基础：空闲无客户端及已订阅未发布（clients/subs 动态计数）；发布后的动态统计见 S36；JetStream 开启/非空闲 `$SYS` 仍 501 | [S34](scenarios/S34-monitoring-accountz-detail.md) | v0.30.0 起空闲及未发布子集对齐；后续动态见 S36 |
 | S35 | `/accountz?acc=$SYS` 空闲 JS-off 系统账户详情子集（is_system/exports4/imports1/统计56）；有客户端/JS on 仍 501 | [S35](scenarios/S35-monitoring-accountz-sys-detail.md) | v0.30.0 仅空闲 `$SYS` 子集对齐；活动详情未实现 |
+| S36 | `/accountz?acc=$G` 发布后的动态 sublist 统计：match/cache 命中、插入刷新、UNSUB/RemoveBatch 失效、客户端 L1 结果缓存；JetStream 关闭子集 | [S36](scenarios/S36-monitoring-accountz-dynamic-sublist.md) | v0.31.0 对齐 JS-off 动态统计子集；JS on/`$SYS` 活动详情等未实现 |
 
 ## 每份场景文档的图
 
@@ -63,9 +64,9 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 
 ## 当前版本
 
-- Rust 包/标签：`v0.30.0`
+- Rust 包/标签：`v0.31.0`
 - 行为目标：`nats-server v2.15.4`
 - 上游提交：`0045630c9d65e23d6173642b071d4c5d78d0de87`
 - INFO 中 `version` 字段：`2.15.4`，表示该协议兼容目标；Rust 产物版本由 `nats-rs --version` 报告。
-- v0.1.0 至 v0.29.0 的场景文档与验证证据仍在仓库历史及各自 `artifacts/verification/` 目录中保留。
+- v0.1.0 至 v0.30.0 的场景文档与验证证据仍在仓库历史及各自 `artifacts/verification/` 目录中保留。
 - 未实现范围与后续轮次计划见[验证与覆盖边界](verification.md#未实现范围)。

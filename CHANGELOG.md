@@ -2,6 +2,33 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.31.0] - 2026-12-21
+
+### 新增
+
+- S36 `/accountz?acc=$G` 发布后的动态 `sublist_stats`（JetStream 关闭的默认单账户子集）：
+  - `$G` 详情不再要求所有客户端 `in_msgs == 0`；有 PUB/HPUB、多客户端、UNSUB、自动退订、断开/二次 CONNECT 后均返回 200；
+  - `Sublist` 增加与 nats-server v2.15.4 对齐的计数器和 literal subject front cache：`count`/`inserts`/`removes`/`matches`/`cache_hits`/`genid`；合法 miss（包括空结果）写入缓存，命中返回缓存结果并计数；
+  - `Insert` 刷新被新过滤器覆盖的缓存结果并递增 `genid`；字面量 `Remove` 删除精确缓存 key、通配符 `Remove` 删除覆盖 key；`RemoveBatch`（客户端断开/二次 CONNECT）清空整个账户缓存并只递增一次 `genid`；
+  - 客户端 `publish_with_responders` 增加每客户端 L1 结果缓存（`in_genid` + `in_results`）：同客户端重复主题命中 L1 时不调用账户 `Match`，不增加 `num_matches/cache_hit_rate`；非空账户结果才写入 L1；`no_responders` 的 `reply_sid` 仍按参考额外调用一次 `Match`；
+  - `Sublist::stats()` 按参考 `a.sl.Stats()` 返回 `num_subscriptions/num_cache/num_inserts/num_removes/num_matches/cache_hit_rate/max_fanout/avg_fanout`，fanout 为 `len(psubs)+len(qsubs)`（队列组按组计一次），浮点零/整值按 Go JSON 形态输出；
+  - 新增 S36 五图文档（`docs/scenarios/S36-monitoring-accountz-dynamic-sublist.md`）；版本 0.31.0，36 个场景、180 张 Mermaid 图。
+
+### 测试与验证
+
+- Rust 总 **92 通过，0 失败**：库单元 32（新增 3 个 sublist 统计/缓存/批量移除测试）、monitoring 9（新增发布后动态统计测试并更新已有 `$G` 发布后断言）、core15、governance8、authorization6、TLS3、JetStream19；
+- accountz detail 差分扩为 **22 个归一化事件**（原 6 事件保留 + S36 八个动态状态 × 两条查询路径），参考/候选一致；
+- HTTP accountz detail interop 扩为 **13 个检查**（原 4 + subscribed-before-publish 1 + 8 个动态状态），参考/候选均通过；
+- 额外独立探测覆盖通配符/队列/自动退订/多客户端断开等统计，参考与候选一致（探测脚本不随仓库交付）；
+- clean-test 仍是 **59 步**；证据输出 `artifacts/verification/v0.31.0/`。
+
+### 尚未实现 / 仅子集
+
+- `$G` 仅 JetStream 关闭时可用；JetStream 开启时 `$G` 详情仍 501 `account detail is not supported`（参考 200 动态详情）；
+- `$SYS` 仍仅空闲无客户端固定投影；有客户端连接或 JS 开启时 `$SYS` 仍 501；`$G/$SYS` imports/exports 仍为固定投影，不实现真实 `$SYS` 服务；
+- sublist cache 超过 1024 项的异步扫描逐出、`no_sublist_cache` 未实现；`$G` 动态只覆盖默认单账户普通客户端行为，不覆盖真实系统服务导入/响应 shadow 订阅、多账户、operator/JWT、routes/gateway/leafnode；
+- 仍缺 `/subsz`、`/jsz`、非空 topology、HTTP auth/HTTPS、file/Raft/集群、MQTT、WebSocket、nkey/JWT/operator、完整配置/热重载等（见验证文档）。
+
 ## [0.30.0] - 2026-12-21
 
 ### 新增
@@ -1166,3 +1193,4 @@
 [0.28.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.28.0
 [0.29.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.29.0
 [0.30.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.30.0
+[0.31.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.31.0

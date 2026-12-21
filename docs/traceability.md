@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.30.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.31.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -58,8 +58,8 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 比较 `/accountz` 默认列表、include_unused 与未知 acc 错误共 3 个归一化事件（accounts 排序归一化）。
 [tests/differential/monitoring_connz_auth.py](../tests/differential/monitoring_connz_auth.py) 对 S33
 比较 `/connz?auth=1/true` 的 authorized_user 投影、默认/auth=0 字段缺失、auth=maybe 错误共 5 个归一化事件。
-[tests/differential/monitoring_accountz_detail.py](../tests/differential/monitoring_accountz_detail.py) 对 S34
-比较空闲 JS-off `$G` 与 `$SYS` 详情（含 include_unused）共 4 个归一化事件（update_time/imports 序/动态字段归一化）。
+[tests/differential/monitoring_accountz_detail.py](../tests/differential/monitoring_accountz_detail.py) 对 S34–S36
+比较 JS-off 的 `$G`/`$SYS` 账户详情与 `$G` 动态 sublist 统计共 **22 个归一化事件**：原空闲 `$G/$SYS` 各两路径 4 条、已订阅未发布 `$G` 2 条、发布后 8 个动态状态各两路径 16 条（update_time/imports 序/动态时间字段归一化，`sublist_stats` 完整比较）。
 
 ## 总表
 
@@ -96,10 +96,11 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 | S29 Monitoring `/healthz` 查询校验/错误结构 | `server/monitor.go` HandleHealthz decodeBool 7 参数、healthz 关系校验、HealthzError BAD_REQUEST/ACCOUNT/STREAM、JS off 跳过；`events.go` HealthStatus；nats-py 创建内存 stream 互操作 | `src/server.rs` `/healthz`：`parse_go_bool`；非法 400 text/plain Go 文案；stream/consumer 关系 400 JSON；JS on account/stream 404（details errors）；JS off 200 ok；默认 ok | `tests/monitoring.rs` 3 个测试；`monitoring_healthz.py` 36 个事件；`nats_py_monitoring_healthz.py` 11 检查 | S29：nojs 16 + js 20 共36个归一化事件一致；互操作11检查通过（含 ORD 内存 stream 404） | 已对齐（仅查询校验/内存 stream 场景；无真实 file store/consumer 扫描/leaf/operators 检查） |
 | S30 Authorization `no_auth_user` | `server/opts.go` 顶层 no_auth_user；`auth.go` validateNoAuthUser/空凭据回退；`server.go` INFO auth_required 隐藏；varz 保留 true | `src/config.rs` no_auth_user 字段/顶层解析/末尾校验/authenticate 空凭据回退 guest permissions；`src/server.rs` info_bytes 条件隐藏 auth_required | `tests/authorization.rs` 6 个测试；`authorization_no_auth_user.py` 11 个事件；`nats_py_authorization_no_auth_user.py`（guest 权限、显式/错误 creds、配置文案） | S30：INFO absent、guest publish/sub 允许、alice deny、显式 guest/alice、错误 creds auth-error、两种配置错误共11个事件一致 | 已对齐（仅 users 子集；未比较配置退出码/前缀；未覆盖 password-only wire/证书用户/nkey/JWT 等） |
 | S31 Monitoring 单节点空拓扑 `/routez` `/gatewayz` `/leafz` | `server/monitor.go` HandleRoutez/Gatewayz/Leafz 及 Routez/Gatewayz/Leafz 响应（空 []/空 maps；routez 含 server_name） | `src/server.rs` `monitor_connection` 三个新分支：shared.server_id/server_name、format_rfc3339(now)、固定空骨架、pretty JSON 200、count_http_request；空拓扑查询无效 | `tests/monitoring.rs` 4 个测试；`monitoring_topology.py` 7 个事件；`nats_py_monitoring_topology.py`（nats-py 连接 + 3 端点 HTTP） | S31：/routez、?subs=1、?route=1、/gatewayz、?accs=1、/leafz、?subs=1 共7个归一化事件一致（server_id/now 归一化） | 已对齐（仅单节点空拓扑；无 routes/gateway/leafnode 业务/非空详情/查询效果） |
-| S32 Monitoring `/accountz` 默认列表/未知 acc | `server/monitor.go` HandleAccountz 默认列表、include_unused、未知账户 text 错误、acc AccountDetail；`accounts.go` 默认 `$SYS/$G` | `src/server.rs` `/accountz`：默认 JSON server_id/now/system_account:$SYS/accounts 集合；acc 非空且非 `$G/$SYS` →400 text；valid `$G/$SYS` 详情返回 **501 未实现** | `tests/monitoring.rs` 5 个测试；`monitoring_accountz.py` 3 个事件；`nats_py_monitoring_accountz.py`（nats-py 连接发布后列表/include_unused/acc=BAD） | S32：`/accountz`、?include_unused=true、?acc=BAD 共3个归一化事件一致（accounts 排序、server_id/now 归一化）；有效acc详情未实现 | **部分对齐**：默认列表/未知错误已对齐；有效 `$G/$SYS` 详情候选 501、参考 200，明确未实现；accounts 原始顺序不比较 |
+| S32 Monitoring `/accountz` 默认列表/未知 acc | `server/monitor.go` HandleAccountz 默认列表、include_unused、未知账户 text 错误、acc AccountDetail；`accounts.go` 默认 `$SYS/$G` | `src/server.rs` `/accountz`：默认 JSON server_id/now/system_account:$SYS/accounts 集合；acc 非空且非 `$G/$SYS` →400 text；`$G/$SYS` 详情见 S34-S36 | `tests/monitoring.rs` 9 个测试；`monitoring_accountz.py` 3 个事件；`nats_py_monitoring_accountz.py`（nats-py 连接发布后列表/include_unused/acc=BAD） | S32：`/accountz`、?include_unused=true、?acc=BAD 共3个归一化事件一致（accounts 排序、server_id/now 归一化）；详情由 S34-S36 独立覆盖 | **已对齐（列表/未知错误）**：accounts 参考 Go map 顺序不稳定，排序后比较；其余明确未对齐见 S34-S36 |
 | S33 Monitoring `/connz?auth=1` authorized_user | `server/monitor.go` HandleConnz Auth / ConnectInfo.AuthorizedUser omitempty；`auth.go` no_auth_user/users 匹配；client registerUser | `src/config.rs` `authorized_user_name`；`src/server.rs` ClientShared.authorized_user Mutex + CONNECT 成功后保存；`connz_json` auth bool→true 且 Some 写字段、默认/auth=0 省略、非法 400 text | `tests/monitoring.rs` 6 个测试；`monitoring_connz_auth.py` 5 个事件；`nats_py_monitoring_connz_auth.py`（3 客户端 guest/alice/bob + 默认/非法） | S33：auth=1/true（映射 guest/alice/bob）、/connz、auth=0（字段缺失）、auth=maybe（400 原文）共5个归一化事件一致 | 已对齐（users/no_auth_user/user+password；token/nkey/JWT/TLS 未验证；200 只比 name→authorized_user/total） |
-| S34 Monitoring `/accountz?acc=$G` idle detail | `server/monitor.go` AccountDetail/ServiceImport/sublist_stats；`accounts.go` 默认 imports 四条 | `src/server.rs` `/accountz`：account==$G && !jetstream && clients.is_empty → 200 account_detail（字段常量/update_time/server start_wall/4 imports/统计4）；其它 known acc 仍 501 | `tests/monitoring.rs` 7 个测试；`monitoring_accountz_detail.py` 差分 2 事件；`tests/interop/monitoring_accountz_detail.py` HTTP 2 检查 | S34：`/accountz?acc=$G`、`?acc=$G&include_unused=true` 2个事件一致（server_id/now/update_time 归一化，imports 排序） | **部分对齐**（v0.29 扩展）：无客户端订阅且 JS-off 的 `$G` 详情（可含无订阅客户端，client_connections 动态=clients.len）；有客户端订阅/JS on 与非空闲 `$SYS` 详情候选 501、参考 200；动态 stats/真实 imports 不支持 |
-| S35 Monitoring `/accountz?acc=$SYS` idle detail | `server/monitor.go` AccountDetail `$SYS`（is_system/exports4/imports1/subscriptions56/sublist_stats）；`accounts.go` 系统账户 | `src/server.rs` `/accountz`：`$SYS` idle JS-off gate → 固定 detail JSON 200；imports/exports/统计投影；其它 known acc 仍 501 | `tests/monitoring.rs` 7 个测试；`monitoring_accountz_detail.py` 差分 4 事件；HTTP interop 4 检查 | S35：`$SYS` 与 `$SYS&include_unused=true` 2 个新事件（连同 `$G` 共4）一致；`$SYS` 固定 exports/imports/stats 与参考一致 | **部分对齐**：仅空闲 JS-off `$SYS` 详情子集；有客户端/JS on 的 `$SYS/$G` 仍 501、参考 200；动态系统服务/统计不支持 |
+| S34 Monitoring `/accountz?acc=$G` detail | `server/monitor.go` AccountDetail/ServiceImport/sublist_stats；`accounts.go` 默认 imports 四条；`server/client.go:processInboundClientMsg` L1；`server/sublist.go` 统计 | `src/server.rs` `/accountz`：account==$G && !jetstream → 详情（clients/subs 与真实 sublist stats；发布后由 S36 动态化）；`$G` 无客户端/发布前/发布后均 200 | `tests/monitoring.rs` 9 个测试；`monitoring_accountz_detail.py` 差分 22 事件（与 S35/S36 共用）；HTTP interop 13 检查（同左） | S34：空闲及 subscribed-before-publish `$G` 两路径事件一致（server_id/now/update_time 归一化，imports 排序）；动态状态见 S36 | **部分对齐**：JS-off 的 `$G` 详情（S34 基础 + S36 发布后动态）；JS on 仍 501，参考 200；imports 为固定投影 |
+| S35 Monitoring `/accountz?acc=$SYS` idle detail | `server/monitor.go` AccountDetail `$SYS`（is_system/exports4/imports1/subscriptions56/sublist_stats）；`accounts.go` 系统账户 | `src/server.rs` `/accountz`：`$SYS` idle JS-off gate → 固定 detail JSON 200；imports/exports/统计投影；有客户端或 JS on 仍 501 | `tests/monitoring.rs` 9 个测试；`monitoring_accountz_detail.py` 差分 22 事件（含 S35 4 条）；HTTP interop 13 检查 | S35：`$SYS` 与 `$SYS&include_unused=true` 两事件一致；固定 exports/imports/stats 与参考一致 | **部分对齐**：仅空闲 JS-off `$SYS` 详情子集；有客户端/JS on 的 `$SYS` 仍 501、参考 200；动态系统服务/统计不支持 |
+| S36 Monitoring `/accountz?acc=$G` dynamic sublist | `server/sublist.go` Insert/addToCache/remove/RemoveBatch/Stats/match；`server/client.go` processInboundClientMsg L1(in.results/in.genid)、processSub/processUnsub/clearAccountSubs/subForReply；`server/monitor.go` accountInfo Sublist | `src/sublist.rs` front cache+counters+stats+remove_batch；`src/server.rs` State::new seed4、publish_with_responders L1、remove_sub/clear_client_subs、reply_sid、`/accountz` JS-off 200 动态 JSON；`json_number_like_go` | `tests/monitoring.rs` 9（新增动态缓存测试，总 92）；库单元 32（新增 3 sublist）；差分 22 事件；HTTP interop 13 检查；另独立探测通配符/队列/自动退订/多客户端断开一致 | 8 个动态状态 × `$G`/`$G&include_unused=true` 16 条 + 原 6 条：matches/cache/hits/rate/fanout/inserts/removes/清空全部一致 | **部分对齐**：仅 JS-off 默认单账户 `$G` 普通客户端子集；cache>1024 逐出/no_sublist_cache/真实系统服务/多账户/集群不支持 |
 
 ## 逐场景证据索引
 
@@ -527,16 +528,16 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 
 - 上游：`server/monitor.go` HandleAccountz/AccountDetail/AccountStat/ServiceImport、sublist_stats；
   `server/accounts.go` 默认 `$G` 账户四条系统服务 imports。
-- Rust：`src/server.rs` `/accountz` 有效 acc 分支新增前置 `account=="$G" && !config.jetstream &&
-  state.clients.is_empty()` → 200 account_detail（account_name/update_time=start_wall/
-  expired:false/complete:true/jetstream_enabled:false/leafnode_connections:0/client_connections:0/
-  subscriptions:4/四条固定 imports/name_tag:$G/sublist_stats 4,0,4,0,0,0,0,0）；其它已知 acc 仍 501。
+- Rust：`src/server.rs` `/accountz` 对 `account=="$G" && !config.jetstream` 返回 200 account_detail
+  （account_name/update_time=start_wall/expired:false/complete:true/jetstream_enabled:false/
+  leafnode_connections:0/四条固定 imports/name_tag:$G）；`client_connections=state.clients.len()`；
+  subscriptions/sublist_stats 从 S36 起来自真实 sublist 计数。空闲无客户端、subscribed-before-publish
+  已在差分中覆盖；发布后的动态统计归 S36。
 - 图与说明：[S34-monitoring-accountz-detail.md](scenarios/S34-monitoring-accountz-detail.md)。
-- 验证：`tests/monitoring.rs` 7 个测试；`monitoring_accountz_detail.py` 差分 2 事件；
-  `tests/interop/monitoring_accountz_detail.py`（HTTP-only）在参考/候选均通过 2 检查。
-- 明确差异：仅空闲（无客户端）+JS off 的 `$G` 详情子集；有客户端或 JS on 的 `$G` 详情、`$SYS`
-  详情仍 501（参考 200 动态详情）；imports/统计为固定投影，不支持真实 `$SYS` 服务/动态计数/
-  exports/is_system；update_time/imports 顺序归一化；不比较 pretty/httpReqStats。
+- 验证：`tests/monitoring.rs` 9 个测试；`monitoring_accountz_detail.py` 差分 22 事件（与 S35/S36 共用）；
+  `tests/interop/monitoring_accountz_detail.py`（HTTP-only）在参考/候选均通过 13 检查（同左）。
+- 明确差异：仅 JS off 的 `$G` 详情；JS on 的 `$G` 详情仍 501（参考 200 动态详情）；
+  imports 为固定投影，不支持真实 `$SYS` 服务；update_time/imports 顺序归一化；不比较 pretty/httpReqStats。
 
 ### S35
 
@@ -546,22 +547,43 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
   固定投影（exports 4: ACCOUNT.*.CONNZ/STATZ Streamed、DEBUG.SUBSCRIBERS/USER.*.INFO Singleton；
   imports USER.$SYS.INFO→USER.INFO share true；统计常量）；有客户端/JS on 仍 501。
 - 图与说明：[S35-monitoring-accountz-sys-detail.md](scenarios/S35-monitoring-accountz-sys-detail.md)。
-- 验证：`tests/monitoring.rs` 7 个测试（idle 测试扩 `$SYS` 200）；`monitoring_accountz_detail.py`
-  差分扩为 4 事件；`tests/interop/monitoring_accountz_detail.py` HTTP 4 检查参考/候选通过。
-- 明确差异：仅空闲 JS-off 的 `$SYS` 详情；有客户端/JS on 的 `$SYS/$G` 仍 501（参考 200 动态详情）；
+- 验证：`tests/monitoring.rs` 9 个测试（idle 测试覆盖 `$SYS` 200）；`monitoring_accountz_detail.py`
+  差分 22 事件（含 `$SYS` 两条）；`tests/interop/monitoring_accountz_detail.py` HTTP 13 检查参考/候选通过。
+- 明确差异：仅空闲 JS-off 的 `$SYS` 详情；有客户端/JS on 的 `$SYS` 仍 501（参考 200 动态详情）；
   exports/imports/统计固定，不实现真实 `$SYS` 服务、动态 imports/exports/client/leaf 计数；
   update_time/imports 序归一化；不比较 pretty/httpReqStats。
+
+### S36
+
+- 上游：`server/sublist.go` `Sublist.Insert`/`addToCache`/`removeFromCache`/`remove`/`RemoveBatch`/`match`/`Stats`；
+  `server/client.go` `processInboundClientMsg` 的客户端 L1 `c.in.genid/c.in.results`、
+  `processSub`/`processUnsub`/`clearAccountSubs`/`subForReply`；`server/monitor.go` `accountInfo` 的
+  `a.sl.Count()` 与 `a.sl.Stats()`。
+- Rust：`src/sublist.rs` `Sublist.{cache,count,inserts,removes,matches,cache_hits,genid}`、
+  `seed_virtual_subscriptions`、`refresh_cache_after_insert`、`remove`、`remove_batch`、`remove_from_cache`、
+  `match_subject`、`cached_result`、`stats`、`SublistStats`、`subject_is_literal`、`literal_matches_filter`；
+  `src/server.rs` `State::new`（为默认 `$G` 预置 4）、`ClientRecord.{in_genid,in_results}`、
+  `publish_with_responders` L1 路径、`clear_client_subs` 批量移除、`reply_sid` 的账户 Match、
+  `/accountz` 的 `$G && !jetstream` 200 分支与 `json_number_like_go`。
+- 图与说明：[S36-monitoring-accountz-dynamic-sublist.md](scenarios/S36-monitoring-accountz-dynamic-sublist.md)。
+- 验证：`tests/monitoring.rs` 9 个测试（新增 `accountz_g_detail_tracks_publish_l1_cache_hits_and_removals`，
+  并更新 `accountz_default_list_unknown_account_and_sys_detail_not_implemented`）；库单元 32 个（新增 3 个）；
+  总 Rust 92 通过。`monitoring_accountz_detail.py` 差分 22 个归一化事件；HTTP interop 13 检查参考/候选通过。
+  额外独立探测覆盖通配符/队列/自动退订/无兴趣发布/客户端 L1/RemoveBatch 统计，参考与候选一致（不入库）。
+- 明确差异：仅 JetStream 关闭的默认单账户 `$G` 普通客户端子集；JetStream 开启时 `$G` 详情仍 501；
+  `$SYS` 活动详情仍 501；`$G` imports 与 `$SYS` 统计仍固定投影；sublist cache 超过 1024 的异步逐出
+  （`reduceCacheCount`）与 `no_sublist_cache` 未实现；多账户/真实系统服务/shadow 订阅/集群统计不在范围。
 
 ## 非场景性的版本追踪
 
 | 要求 | 实现/证据 |
 |---|---|
-| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.30.0`；`VERSION` 文件同步为 `0.28.0` |
+| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.31.0`；`VERSION` 文件同步为 `0.31.0` |
 | 上游目标版本 | `TARGET_NATS_VERSION="2.15.4"`，`INFO.version="2.15.4"` |
-| Git 标签 | `v0.30.0`（v0.1.0 至 v0.29.0 历史标签保留） |
+| Git 标签 | `v0.31.0`（v0.1.0 至 v0.30.0 历史标签保留） |
 | 变更记录 | [CHANGELOG.md](../CHANGELOG.md) |
 | 文档同步检查 | `scripts/check-version.sh` 校验 Cargo/VERSION/CHANGELOG/文档存在同一版本 |
-| 干净环境证据 | [verification.md](verification.md)；`artifacts/verification/v0.30.0/`；旧版本证据保留于各自版本目录 |
+| 干净环境证据 | [verification.md](verification.md)；`artifacts/verification/v0.31.0/`；旧版本证据保留于各自版本目录 |
 
 ## 尚未进入追踪矩阵的功能（因此不能宣称总体 1:1）
 
@@ -569,7 +591,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/account、bcrypt 与权限模板、
 配置文件和热重载、监控 HTTP、账户导入导出与主题映射/转换、服务延迟指标、消息追踪、
 慢消费者、账户级连接/订阅限制、`max_pending`、通知主题、系统账户、信号控制等。
-它们在 v0.28.0 尚未实现或只未覆盖；
+它们在 v0.30.0 尚未实现或只未覆盖；v0.31.0 仅新增 S36 的 JS-off `$G` 动态 sublist 统计，未实现项未变。
 详见[验证与覆盖边界](verification.md#未实现范围)。
 
 
@@ -577,3 +599,10 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 
 - accountz detail 差分由 4→6 个归一化事件：新增一个原始 TCP 客户端已连接且 `SUB foo`、尚未 PUB 时 `/accountz?acc=$G` 与 `include_unused=true` 两条（client_connections1、subscriptions5、sublist_stats 5/0/5/0/0/0/0/0）；参考/候选一致。
 - HTTP interop 由 4→5 检查：同一 no-publish subscribed 客户端 `$G` 详情断言通过；Rust 测试仍 88、脚本仍 59 步。
+
+## v0.31.0（S36 动态 sublist 统计）
+
+- 实现 S36：`$G` 在 JetStream 关闭时不再要求无发布；账户 sublist front cache/counters/genid、客户端 L1、
+  Insert/Remove/RemoveBatch 失效规则和 `stats()` fanout 统计对齐 nats-server v2.15.4 的对应源码路径。
+- Rust 92 通过（32 单元 + 15 core + 8 governance + 6 authorization + 3 TLS + 9 monitoring + 19 JetStream）。
+- 差分 6→22 个归一化事件；HTTP interop 5→13 检查；脚本仍 59 步；版本 0.31.0、36 个场景、180 张图。

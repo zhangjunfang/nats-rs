@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io;
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, AtomicUsize, Ordering};
@@ -118,7 +118,7 @@ impl RunningServer {
             host,
             port: addr.port(),
             tls,
-            state: Mutex::new(State::default()),
+            state: Mutex::new(State::new()),
             start_wall: SystemTime::now(),
             monitor_addr,
             http_req_stats: Mutex::new(HashMap::new()),
@@ -279,6 +279,18 @@ struct State {
     js_streams: HashMap<String, JsStream>,
 }
 
+impl State {
+    fn new() -> Self {
+        let mut state = Self::default();
+        // Default `$G` owns four service-import subscriptions from `$SYS`
+        // before any client connects. They are not deliverable client entries
+        // in this implementation, but upstream counts them on the account
+        // sublist (count/inserts/genid = 4 with an empty front cache).
+        state.sublist.seed_virtual_subscriptions(4);
+        state
+    }
+}
+
 #[derive(Default)]
 struct ServerStats {
     in_msgs: u64,
@@ -295,6 +307,11 @@ struct ClientRecord {
     shared: Arc<ClientShared>,
     sids: HashMap<String, u64>,
     sub_order: Vec<u64>,
+    /// Client-local L1 match cache (`client.in.results` / `client.in.genid`
+    /// in nats-server v2.15.4). A valid hit bypasses `Account.sl.Match`, so it
+    /// intentionally does not change the account sublist match/hit counters.
+    in_genid: u64,
+    in_results: HashSet<String>,
 }
 
 #[derive(Clone)]
@@ -777,6 +794,8 @@ async fn client_task(
                     shared: client.clone(),
                     sids: HashMap::new(),
                     sub_order: Vec::new(),
+                    in_genid: 0,
+                    in_results: HashSet::new(),
                 },
             );
         }
@@ -1363,12 +1382,28 @@ impl State {
         let Some(record) = self.clients.get(&client_id) else {
             return;
         };
-        let ids: Vec<u64> = record.sids.values().copied().collect();
+        let ids: Vec<u64> = record.sub_order.clone();
+        let mut batch = Vec::with_capacity(ids.len());
         for id in ids {
-            self.remove_sub(id);
+            let Some(subscription) = self.subs.remove(&id) else {
+                continue;
+            };
+            batch.push((
+                subscription.id,
+                subscription.subject.clone(),
+                subscription.queue.clone(),
+            ));
         }
         if let Some(record) = self.clients.get_mut(&client_id) {
             record.sids.clear();
+            record.sub_order.clear();
+        }
+        if !batch.is_empty() {
+            // Upstream `clearAccountSubs`/`clearClientSubs` uses
+            // `Sublist.RemoveBatch`: all subscriptions disappear, the entire
+            // account front cache is invalidated (including results cached
+            // for other clients), and genid advances once.
+            self.sublist.remove_batch(&batch);
         }
     }
 
@@ -1447,7 +1482,35 @@ impl State {
         payload: &[u8],
         allow_no_responders: bool,
     ) -> bool {
-        let result = self.sublist.match_subject(subject);
+        // Upstream `processInboundClientMsg` first consults the per-client L1
+        // map `c.in.results`, keyed by literal subject and guarded by the
+        // account sublist genid. Only an L1 miss calls `acc.sl.Match`, which
+        // is what advances NumMatches / cache hits. Empty results are not
+        // inserted into L1. An insert or removal bumps genid and invalidates
+        // every client's L1 map lazily on its next publish.
+        let generation = self.sublist.generation();
+        let l1_valid = if let Some(record) = self.clients.get_mut(&sender.id) {
+            if record.in_genid != generation {
+                record.in_results.clear();
+                record.in_genid = generation;
+            }
+            record.in_results.contains(subject)
+        } else {
+            false
+        };
+        let result = if l1_valid {
+            self.sublist
+                .cached_result(subject)
+                .unwrap_or_else(|| self.sublist.match_subject(subject))
+        } else {
+            let result = self.sublist.match_subject(subject);
+            if !result.is_empty() {
+                if let Some(record) = self.clients.get_mut(&sender.id) {
+                    record.in_results.insert(subject.to_owned());
+                }
+            }
+            result
+        };
         let mut did_deliver = false;
 
         for sub_id in result.psubs {
@@ -1553,7 +1616,7 @@ impl State {
         delivered
     }
 
-    fn reply_sid(&self, client_id: u64, reply: &str) -> Option<String> {
+    fn reply_sid(&mut self, client_id: u64, reply: &str) -> Option<String> {
         let result = self.sublist.match_subject(reply);
         for sub_id in result.psubs {
             if let Some(subscription) = self.subs.get(&sub_id) {
@@ -3734,13 +3797,16 @@ async fn monitor_connection(mut stream: TcpStream, shared: Arc<ServerShared>) {
                         false,
                     )
                     .await;
-                } else if account == "$G"
-                    && !shared.config.jetstream
-                    && lock_state(&shared.state)
-                        .clients
-                        .values()
-                        .all(|record| record.shared.in_msgs.load(Ordering::Relaxed) == 0)
-                {
+                } else if account == "$G" && !shared.config.jetstream {
+                    // Service-import subscriptions are always present; the
+                    // live account sublist tracks client subscriptions,
+                    // cache contents and match/hit/removal counters from the
+                    // first PUB onward. `stats()` mirrors upstream
+                    // `AccountInfo.Sublist = a.sl.Stats()`.
+                    let (client_connections, stats) = {
+                        let state = lock_state(&shared.state);
+                        (state.clients.len(), state.sublist.stats())
+                    };
                     let imports = serde_json::json!([
                         {
                             "subject": "$SYS.REQ.ACCOUNT.$G.STATZ", "account": "$SYS",
@@ -3774,14 +3840,19 @@ async fn monitor_connection(mut stream: TcpStream, shared: Arc<ServerShared>) {
                             "complete": true,
                             "jetstream_enabled": false,
                             "leafnode_connections": 0,
-                            "client_connections": lock_state(&shared.state).clients.len(),
-                            "subscriptions": 4 + lock_state(&shared.state).subs.len(),
+                            "client_connections": client_connections,
+                            "subscriptions": stats.num_subscriptions,
                             "imports": imports,
                             "name_tag": "$G",
                             "sublist_stats": {
-                                "num_subscriptions": 4 + lock_state(&shared.state).subs.len(), "num_cache": 0,
-                                "num_inserts": 4 + lock_state(&shared.state).subs.len(), "num_removes": 0,
-                                "num_matches": 0, "cache_hit_rate": 0, "max_fanout": 0, "avg_fanout": 0,
+                                "num_subscriptions": stats.num_subscriptions,
+                                "num_cache": stats.num_cache,
+                                "num_inserts": stats.num_inserts,
+                                "num_removes": stats.num_removes,
+                                "num_matches": stats.num_matches,
+                                "cache_hit_rate": json_number_like_go(stats.cache_hit_rate),
+                                "max_fanout": stats.max_fanout,
+                                "avg_fanout": json_number_like_go(stats.avg_fanout),
                             },
                         },
                     });
@@ -3962,6 +4033,20 @@ fn format_rfc3339(value: SystemTime) -> String {
     time::OffsetDateTime::from(value)
         .format(&time::format_description::well_known::Rfc3339)
         .unwrap_or_default()
+}
+
+/// Go's `encoding/json` renders a float64 with its shortest representation and
+/// no fractional part for integral values (`1.0` becomes `1`). serde_json
+/// keeps the float variant for integral f64, so normalize finite integral
+/// stats to JSON integers to keep the monitoring wire shape identical.
+fn json_number_like_go(value: f64) -> Value {
+    if value.is_finite() && value >= 0.0 && value.fract() == 0.0 && value <= u64::MAX as f64 {
+        Value::from(value as u64)
+    } else {
+        serde_json::Number::from_f64(value)
+            .map(Value::Number)
+            .unwrap_or_else(|| Value::from(0))
+    }
 }
 
 fn format_duration_seconds(duration: Duration) -> String {
