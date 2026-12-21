@@ -21,7 +21,7 @@ use tokio::task::{JoinHandle, JoinSet};
 use crate::config::{PermissionsConfig, ServerConfig};
 use crate::protocol::{Command, ParseCommandError, control_arg_len, parse_command};
 use crate::subject::{is_valid_literal_subject, is_valid_subject, subject_matches_filter};
-use crate::sublist::Sublist;
+use crate::sublist::{Sublist, SublistStats};
 use crate::tls::{BuiltTls, build_tls};
 
 /// Upstream release whose behavior this implementation is traced against.
@@ -3746,6 +3746,28 @@ async fn monitor_connection(mut stream: TcpStream, shared: Arc<ServerShared>) {
                         .await;
             }
         },
+        "/subsz" => {
+            // Upstream HandleSubsz increments its request counter before
+            // decoding any query parameter, including requests that end in
+            // 400/unsupported responses.
+            count_http_request(&shared, "/subsz");
+            match subsz_json(&shared, &query) {
+                Ok(value) => {
+                    let body = serde_json::to_vec_pretty(&value).unwrap_or_default();
+                    let _ = write_http_response(&mut stream, 200, "OK", &body, true).await;
+                }
+                Err((status, message)) => {
+                    let reason = if status == 501 {
+                        "Not Implemented"
+                    } else {
+                        "Bad Request"
+                    };
+                    let _ =
+                        write_http_response(&mut stream, status, reason, message.as_bytes(), false)
+                            .await;
+                }
+            }
+        }
         "/routez" => {
             count_http_request(&shared, "/routez");
             let value = serde_json::json!({
@@ -3844,16 +3866,7 @@ async fn monitor_connection(mut stream: TcpStream, shared: Arc<ServerShared>) {
                             "subscriptions": stats.num_subscriptions,
                             "imports": imports,
                             "name_tag": "$G",
-                            "sublist_stats": {
-                                "num_subscriptions": stats.num_subscriptions,
-                                "num_cache": stats.num_cache,
-                                "num_inserts": stats.num_inserts,
-                                "num_removes": stats.num_removes,
-                                "num_matches": stats.num_matches,
-                                "cache_hit_rate": json_number_like_go(stats.cache_hit_rate),
-                                "max_fanout": stats.max_fanout,
-                                "avg_fanout": json_number_like_go(stats.avg_fanout),
-                            },
+                            "sublist_stats": sublist_stats_json(&stats),
                         },
                     });
                     let body = serde_json::to_vec_pretty(&value).unwrap_or_default();
@@ -4011,6 +4024,11 @@ fn decode_query_bool(query: &HashMap<String, String>, key: &str) -> Result<bool,
     let Some(value) = query.get(key) else {
         return Ok(false);
     };
+    if value.is_empty() {
+        // `decodeBool` in monitor.go treats a missing and an empty `?key=`
+        // value identically as false.
+        return Ok(false);
+    }
     match value.as_str() {
         "1" | "t" | "T" | "true" | "TRUE" | "True" => Ok(true),
         "0" | "f" | "F" | "false" | "FALSE" | "False" => Ok(false),
@@ -4023,8 +4041,15 @@ fn decode_query_bool(query: &HashMap<String, String>, key: &str) -> Result<bool,
 fn decode_query_i64(query: &HashMap<String, String>, key: &str) -> Result<i64, String> {
     match query.get(key) {
         None => Ok(0),
-        Some(value) => value.parse::<i64>().map_err(|_| {
-            format!("Error decoding integer for '{key}': strconv.Atoi: parsing \"{value}\": invalid syntax")
+        Some(value) if value.is_empty() => Ok(0),
+        Some(value) => value.parse::<i64>().map_err(|error| {
+            let reason = match error.kind() {
+                std::num::IntErrorKind::PosOverflow | std::num::IntErrorKind::NegOverflow => {
+                    "value out of range"
+                }
+                _ => "invalid syntax",
+            };
+            format!("Error decoding int for '{key}': strconv.Atoi: parsing \"{value}\": {reason}")
         }),
     }
 }
@@ -4240,6 +4265,252 @@ fn connz_json(shared: &ServerShared, query: &HashMap<String, String>) -> Result<
         "limit": limit,
         "connections": values,
     }))
+}
+
+/// JSON projection of upstream `SublistStats`. Floats follow Go's shortest
+/// float64 JSON (`0`, `1`, `0.5`, `1.0/3.0`, ...).
+fn sublist_stats_json(stats: &SublistStats) -> Value {
+    serde_json::json!({
+        "num_subscriptions": stats.num_subscriptions,
+        "num_cache": stats.num_cache,
+        "num_inserts": stats.num_inserts,
+        "num_removes": stats.num_removes,
+        "num_matches": stats.num_matches,
+        "cache_hit_rate": json_number_like_go(stats.cache_hit_rate),
+        "max_fanout": stats.max_fanout,
+        "avg_fanout": json_number_like_go(stats.avg_fanout),
+    })
+}
+
+fn zero_sublist_stats() -> SublistStats {
+    SublistStats {
+        num_subscriptions: 0,
+        num_cache: 0,
+        num_inserts: 0,
+        num_removes: 0,
+        num_matches: 0,
+        cache_hit_rate: 0.0,
+        max_fanout: 0,
+        avg_fanout: 0.0,
+    }
+}
+
+/// Observed upstream `$SYS` sublist projection on a pristine single-node,
+/// JetStream-off server (also used by S35's fixed system-account detail).
+fn idle_sys_sublist_stats() -> SublistStats {
+    SublistStats {
+        num_subscriptions: 56,
+        num_cache: 4,
+        num_inserts: 56,
+        num_removes: 0,
+        num_matches: 5,
+        cache_hit_rate: 0.2,
+        max_fanout: 1,
+        avg_fanout: 0.75,
+    }
+}
+
+/// Upstream `SublistStats.add`: aggregate `$G` + `$SYS` for `/subsz` without
+/// an `acc` filter on a pristine server before any client publish/subscribe.
+fn idle_aggregate_sublist_stats() -> SublistStats {
+    SublistStats {
+        num_subscriptions: 60,
+        num_cache: 4,
+        num_inserts: 60,
+        num_removes: 0,
+        num_matches: 5,
+        cache_hit_rate: 0.2,
+        max_fanout: 1,
+        avg_fanout: 0.75,
+    }
+}
+
+fn g_sublist_is_pristine(stats: &SublistStats) -> bool {
+    stats.num_subscriptions == 4
+        && stats.num_cache == 0
+        && stats.num_inserts == 4
+        && stats.num_removes == 0
+        && stats.num_matches == 0
+}
+
+/// One element of upstream `Subsz.Subs` for the only modeled account, `$G`.
+#[derive(Clone, Serialize)]
+struct SubszDetail {
+    account: &'static str,
+    account_tag: &'static str,
+    subject: String,
+    #[serde(rename = "qgroup", skip_serializing_if = "Option::is_none")]
+    queue: Option<String>,
+    sid: String,
+    msgs: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    max: Option<u64>,
+    cid: u64,
+}
+
+fn virtual_g_sub_details() -> Vec<SubszDetail> {
+    // The four service-import subscriptions created internally on the default
+    // account by nats-server v2.15.4. Upstream shows the local delivery
+    // subject, internal client id 4 and sids 1..4.
+    [
+        ("1", "$SYS.REQ.ACCOUNT.PING.CONNZ"),
+        ("2", "$SYS.REQ.SERVER.PING.CONNZ"),
+        ("3", "$SYS.REQ.ACCOUNT.PING.STATZ"),
+        ("4", "$SYS.REQ.USER.INFO"),
+    ]
+    .into_iter()
+    .map(|(sid, subject)| SubszDetail {
+        account: "$G",
+        account_tag: "$G",
+        subject: subject.to_owned(),
+        queue: None,
+        sid: sid.to_owned(),
+        msgs: 0,
+        max: None,
+        cid: 4,
+    })
+    .collect()
+}
+
+/// Upstream `Subsz` detail branch for `acc=$G`: virtual service-import
+/// subscriptions plus live client subscriptions. Upstream client cid values
+/// start after four internal clients (system/account clients), so the first
+/// external client is cid 5; Rust's `State.next_cid` starts from zero.
+fn g_subsz_details(state: &State) -> Vec<SubszDetail> {
+    let mut details = virtual_g_sub_details();
+    for subscription in state.subs.values() {
+        let Some(client) = state.clients.get(&subscription.client_id) else {
+            continue;
+        };
+        details.push(SubszDetail {
+            account: "$G",
+            account_tag: "$G",
+            subject: subscription.subject.clone(),
+            queue: subscription.queue.clone(),
+            sid: subscription.sid.clone(),
+            msgs: subscription.delivered,
+            max: (subscription.max > 0).then_some(subscription.max),
+            cid: client.shared.id.saturating_add(5),
+        });
+    }
+    details
+}
+
+/// `/subsz` subset traced to nats-server v2.15.4 `monitor.go` `HandleSubsz` /
+/// `Subsz`. The reference implementation aggregates every Account and walks
+/// `acc.sl.localSubs`. This implementation supports the default `$G` account
+/// (JS off) for both aggregate stats and `subs=1` details, zero-result
+/// unknown-account filters, plus the pristine single-node aggregate/`$SYS`
+/// baseline. Dynamic `$SYS`/all-account aggregates after client traffic or
+/// `$SYS` subscription details remain unsupported and return 501.
+fn subsz_json(
+    shared: &ServerShared,
+    query: &HashMap<String, String>,
+) -> Result<Value, (u16, String)> {
+    let bad_request = |message: String| (400, message);
+    let subscriptions = decode_query_bool(query, "subs").map_err(bad_request)?;
+    let requested_offset = decode_query_i64(query, "offset").map_err(bad_request)?;
+    let requested_limit = decode_query_i64(query, "limit").map_err(bad_request)?;
+    let offset = requested_offset.max(0);
+    let limit = if requested_limit <= 0 {
+        1024
+    } else {
+        requested_limit
+    };
+    let test_subject = query.get("test").map(String::as_str).unwrap_or("");
+    if !test_subject.is_empty() && !is_valid_literal_subject(test_subject) {
+        return Err((
+            400,
+            format!("invalid test subject, must be valid publish subject: {test_subject}"),
+        ));
+    }
+    let account = query.get("acc").map(String::as_str).unwrap_or("");
+    let unsupported = || (501, "subsz is not supported in this state".to_owned());
+    let mut stats = zero_sublist_stats();
+    let mut total = 0usize;
+    let mut subscriptions_list: Option<Vec<Value>> = None;
+
+    if subscriptions {
+        if account == "$G" && !shared.config.jetstream {
+            let state = lock_state(&shared.state);
+            stats = state.sublist.stats();
+            let mut details = g_subsz_details(&state);
+            drop(state);
+            if !test_subject.is_empty() {
+                details.retain(|detail| subject_matches_filter(test_subject, &detail.subject));
+            }
+            details.sort_by(|left, right| {
+                (left.cid, &left.sid, &left.subject).cmp(&(right.cid, &right.sid, &right.subject))
+            });
+            total = details.len();
+            let min_offset = usize::try_from(offset).unwrap_or(total).min(total);
+            let page_limit = usize::try_from(limit).unwrap_or(total);
+            let max_offset = min_offset.saturating_add(page_limit.min(total - min_offset));
+            if max_offset > min_offset {
+                let mut page = Vec::with_capacity(max_offset - min_offset);
+                for detail in &details[min_offset..max_offset] {
+                    page.push(
+                        serde_json::to_value(detail)
+                            .map_err(|error| bad_request(error.to_string()))?,
+                    );
+                }
+                subscriptions_list = Some(page);
+            }
+        } else if !account.is_empty() && account != "$G" && account != "$SYS" {
+            // Account filter matched no account: upstream still returns 200
+            // with zero SublistStats, total 0 and no subscriptions_list.
+        } else {
+            return Err(unsupported());
+        }
+    } else {
+        match account {
+            "$G" if !shared.config.jetstream => {
+                let state = lock_state(&shared.state);
+                stats = state.sublist.stats();
+            }
+            "$G" => return Err(unsupported()),
+            "$SYS" | "" if !shared.config.jetstream => {
+                let state = lock_state(&shared.state);
+                let g_stats = state.sublist.stats();
+                drop(state);
+                if !g_sublist_is_pristine(&g_stats) {
+                    return Err(unsupported());
+                }
+                stats = if account == "$SYS" {
+                    idle_sys_sublist_stats()
+                } else {
+                    idle_aggregate_sublist_stats()
+                };
+            }
+            "$SYS" | "" => return Err(unsupported()),
+            _ => {
+                // Unknown `acc` matches no accounts: 200 zero projection.
+            }
+        }
+    }
+
+    let stats_object = sublist_stats_json(&stats);
+    let mut output = serde_json::Map::new();
+    output.insert(
+        "server_id".to_owned(),
+        Value::String(shared.server_id.clone()),
+    );
+    output.insert(
+        "now".to_owned(),
+        Value::String(format_rfc3339(SystemTime::now())),
+    );
+    if let Value::Object(fields) = stats_object {
+        for (key, value) in fields {
+            output.insert(key, value);
+        }
+    }
+    output.insert("total".to_owned(), Value::from(total));
+    output.insert("offset".to_owned(), Value::from(offset));
+    output.insert("limit".to_owned(), Value::from(limit));
+    if let Some(page) = subscriptions_list {
+        output.insert("subscriptions_list".to_owned(), Value::Array(page));
+    }
+    Ok(Value::Object(output))
 }
 
 #[cfg(test)]

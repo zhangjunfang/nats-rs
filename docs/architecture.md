@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.31.0）
+# 架构与并发模型（v0.32.0）
 
 ## 模块
 
@@ -88,7 +88,7 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.31.0 的事务边界
+## v0.32.0 的事务边界
 
 - **原子快照**：SUB/UNSUB 改 trie 和 SID 索引在同一把锁内完成；发布匹配和选中投递也在同一把锁内完成。
 - **Sublist 统计与缓存（S36）**：`State::new` 为默认 `$G` 预置 4 条虚拟服务导入计数（count/inserts/genid=4，
@@ -101,6 +101,13 @@ Arc<ServerShared>
   的 `reply_sid` 显式调用账户 `match_subject`。`/accountz?acc=$G` 在同一把锁内同时取 `clients.len()` 与
   `sublist.stats()` 后释放锁，再编码 JSON，不跨 `.await` 持锁。cache 超过 1024 项的异步扫描逐出与
   `no_sublist_cache` 未实现，属于明确未对齐范围。
+- **`/subsz` 快照（S37）**：`monitor_connection` 的 `/subsz` 分支先 `count_http_request`，再由 `subsz_json`
+  纯解析 `subs/offset/limit/test`（`decode_query_bool`/`decode_query_i64` 采用 Go `Get` 空串语义与 Atoi
+  溢出文案；`is_valid_literal_subject` 校验 test）。`acc=$G` 且 JetStream 关闭时，在同一把 `State` 锁内取得
+  `sublist.stats()` 与 `g_subsz_details`（4 条虚拟导入 + `state.subs` 的 live 订阅、cid 偏移 +5、msgs/max/qgroup），
+  释放锁后在锁外执行 test 过滤、`(cid,sid,subject)` 排序与分页；无 `subs` 时只输出 stats 且 total=0。
+  未知非空 `acc` 始终返回全零投影；`acc=$SYS`/缺省仅在 `$G` sublist 仍是原始基线时用固定常量，否则明确 501；
+  `subs=true` 的 `$SYS`/聚合详情明确 501。不模拟 `$SYS` 内部账户动态、真实系统服务 `msgs` 或多账户。
 - **非持久化**：没有磁盘、JetStream、配置重载或监控状态；进程退出后一切订阅状态消失。
 - **单账户**：所有客户端等价于上游的全局账户 `$G`；`connect_info` 中的 `remote_account` 固定为 `"$G"`。
 - **本地投递**：没有 route/leaf/gateway 连接，因此队列组选择只在本地客户端中进行。
@@ -138,7 +145,10 @@ Arc<ServerShared>
   对**空闲无客户端且 JetStream 关闭**的 `$SYS` 返回固定详情（is_system true、exports 四条、imports 一条 share true、
   subscriptions56、sublist_stats 56/4/56/0/5/0.2/1/0.75）；**JetStream 开启**的 `$G` 与**有客户端或 JS 开启**的
   `$SYS` 详情仍未实现，候选返回 501 text `account detail is not supported`（参考 200 完整动态详情）。
-  不支持 `/subsz`、`/jsz`、其它端点、
+  自 v0.32 起支持 `/subsz` 对齐子集：`acc=$G`（JS off）聚合 stats 与 `subs=1` 详情（内部4条固定导入 +
+  客户端订阅的 cid/sid/subject/msgs/max/qgroup，过滤/排序/分页），原始基线时支持无 `acc`/`$SYS` 聚合，
+  未知 `acc` 全零；客户端活动后 aggregate/`$SYS` 动态、`$SYS`/聚合详情与 JS on 返回 501（未对齐）。
+  不支持 `/jsz`、其它端点、
   cluster/JS 统计/真实 file stream 健康扫描、leaf/operators 检查、HTTPS 监控、HTTP auth。
 - **JetStream（内存子集）**：`ServerConfig.jetstream` 开启后，`State.js_streams` 保存内存 Stream；
   `$JS.API.*` 请求由 `handle_js_api` 同步处理并通过 `publish_internal` 回 reply；

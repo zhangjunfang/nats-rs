@@ -68,6 +68,41 @@ async fn accountz_g_sublist(monitor: SocketAddr) -> Value {
     value["account_detail"]["sublist_stats"].clone()
 }
 
+async fn subsz_json(monitor: SocketAddr, path: &str) -> Value {
+    let (status, headers, body) = http_get(monitor, path).await;
+    as_json(status, &headers, &body)
+}
+
+fn sub_detail(
+    cid: u64,
+    sid: &str,
+    subject: &str,
+    msgs: u64,
+    max_messages: Option<u64>,
+    qgroup: Option<&str>,
+) -> Value {
+    let mut detail = serde_json::json!({
+        "account": "$G", "account_tag": "$G", "cid": cid,
+        "msgs": msgs, "sid": sid, "subject": subject,
+    });
+    if let Some(maximum) = max_messages {
+        detail["max"] = serde_json::json!(maximum);
+    }
+    if let Some(queue) = qgroup {
+        detail["qgroup"] = serde_json::json!(queue);
+    }
+    detail
+}
+
+fn internal_g_sub_details() -> Value {
+    serde_json::json!([
+        sub_detail(4, "1", "$SYS.REQ.ACCOUNT.PING.CONNZ", 0, None, None),
+        sub_detail(4, "2", "$SYS.REQ.SERVER.PING.CONNZ", 0, None, None),
+        sub_detail(4, "3", "$SYS.REQ.ACCOUNT.PING.STATZ", 0, None, None),
+        sub_detail(4, "4", "$SYS.REQ.USER.INFO", 0, None, None),
+    ])
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn health_varz_and_connz_track_live_server_and_client_statistics() {
     let server = TestServer::with_config(local_config()).await;
@@ -650,6 +685,356 @@ async fn accountz_g_detail_tracks_publish_l1_cache_hits_and_removals() {
         })
     );
     drop(publisher);
+    server.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn subsz_pristine_aggregates_query_validation_and_g_details() {
+    let server = TestServer::with_config(local_config()).await;
+    let monitor = server.monitor_addr().expect("monitoring listener");
+
+    let value = subsz_json(monitor, "/subsz").await;
+    assert_eq!(value["num_subscriptions"], 60);
+    assert_eq!(value["num_cache"], 4);
+    assert_eq!(value["num_inserts"], 60);
+    assert_eq!(value["num_removes"], 0);
+    assert_eq!(value["num_matches"], 5);
+    assert_eq!(value["cache_hit_rate"], serde_json::json!(0.2));
+    assert_eq!(value["max_fanout"], 1);
+    assert_eq!(value["avg_fanout"], serde_json::json!(0.75));
+    assert_eq!(value["total"], 0);
+    assert_eq!(value["offset"], 0);
+    assert_eq!(value["limit"], 1024);
+    assert!(value.get("subscriptions_list").is_none());
+    assert!(value["now"].as_str().is_some_and(|now| now.ends_with('Z')));
+    assert!(value["server_id"].as_str().is_some_and(|id| !id.is_empty()));
+
+    let g = subsz_json(monitor, "/subsz?acc=$G").await;
+    assert_eq!(g["num_subscriptions"], 4);
+    assert_eq!(g["num_cache"], 0);
+    assert_eq!(g["num_inserts"], 4);
+    assert_eq!(g["num_removes"], 0);
+    assert_eq!(g["num_matches"], 0);
+    assert_eq!(g["cache_hit_rate"], 0);
+    assert_eq!(g["max_fanout"], 0);
+    assert_eq!(g["avg_fanout"], 0);
+    assert_eq!(g["total"], 0);
+
+    let sys = subsz_json(monitor, "/subsz?acc=$SYS").await;
+    assert_eq!(sys["num_subscriptions"], 56);
+    assert_eq!(sys["num_cache"], 4);
+    assert_eq!(sys["num_inserts"], 56);
+    assert_eq!(sys["num_matches"], 5);
+    assert_eq!(sys["cache_hit_rate"], serde_json::json!(0.2));
+    assert_eq!(sys["max_fanout"], 1);
+    assert_eq!(sys["avg_fanout"], serde_json::json!(0.75));
+
+    let details = subsz_json(monitor, "/subsz?subs=1&acc=$G").await;
+    assert_eq!(details["total"], 4);
+    assert_eq!(details["subscriptions_list"], internal_g_sub_details());
+    let filtered_miss = subsz_json(monitor, "/subsz?subs=1&acc=$G&test=foo").await;
+    assert_eq!(filtered_miss["total"], 0);
+    assert!(filtered_miss.get("subscriptions_list").is_none());
+
+    let unknown = subsz_json(monitor, "/subsz?subs=1&acc=BAD&offset=3&limit=2").await;
+    for key in [
+        "num_subscriptions",
+        "num_cache",
+        "num_inserts",
+        "num_removes",
+        "num_matches",
+        "cache_hit_rate",
+        "max_fanout",
+        "avg_fanout",
+        "total",
+    ] {
+        assert_eq!(unknown[key], 0, "{key}");
+    }
+    assert_eq!(unknown["offset"], 3);
+    assert_eq!(unknown["limit"], 2);
+    assert!(unknown.get("subscriptions_list").is_none());
+
+    let clipped = subsz_json(monitor, "/subsz?acc=$G&offset=-3&limit=0").await;
+    assert_eq!(clipped["offset"], 0);
+    assert_eq!(clipped["limit"], 1024);
+    assert_eq!(clipped["num_subscriptions"], 4);
+    let empty_params = subsz_json(monitor, "/subsz?subs=&offset=&limit=&acc=$G").await;
+    assert_eq!(empty_params["offset"], 0);
+    assert_eq!(empty_params["limit"], 1024);
+    assert_eq!(empty_params["num_subscriptions"], 4);
+    let positive_offset = subsz_json(monitor, "/subsz?acc=$G&offset=7&limit=-2").await;
+    assert_eq!(positive_offset["offset"], 7);
+    assert_eq!(positive_offset["limit"], 1024);
+    let valid_test = subsz_json(monitor, "/subsz?test=foo&acc=$G").await;
+    assert_eq!(valid_test["total"], 0);
+    assert_eq!(valid_test["num_subscriptions"], 4);
+
+    for (path, expected) in [
+        (
+            "/subsz?subs=maybe&acc=$G",
+            "Error decoding boolean for 'subs': strconv.ParseBool: parsing \"maybe\": invalid syntax",
+        ),
+        (
+            "/subsz?offset=maybe&acc=$G",
+            "Error decoding int for 'offset': strconv.Atoi: parsing \"maybe\": invalid syntax",
+        ),
+        (
+            "/subsz?limit=maybe&acc=$G",
+            "Error decoding int for 'limit': strconv.Atoi: parsing \"maybe\": invalid syntax",
+        ),
+        (
+            "/subsz?limit=999999999999999999999999&acc=$G",
+            "Error decoding int for 'limit': strconv.Atoi: parsing \"999999999999999999999999\": value out of range",
+        ),
+        (
+            "/subsz?test=foo.*&acc=$G",
+            "invalid test subject, must be valid publish subject: foo.*",
+        ),
+        (
+            "/subsz?test=foo..bar&acc=$G",
+            "invalid test subject, must be valid publish subject: foo..bar",
+        ),
+    ] {
+        let (status, headers, body) = http_get(monitor, path).await;
+        assert_eq!(status, 400, "{path}");
+        assert_eq!(
+            headers.get("content-type").map(String::as_str),
+            Some("text/plain; charset=utf-8")
+        );
+        assert_eq!(String::from_utf8(body).unwrap(), expected, "{path}");
+    }
+
+    let varz = as_json_from_path(monitor, "/varz").await;
+    // 1 aggregate + G + SYS + details + filtered + unknown + clipped + empty
+    // params + positive offset + valid test + 6 validation failures = 16.
+    assert_eq!(varz["http_req_stats"]["/subsz"], 16);
+    server.shutdown().await;
+}
+
+async fn as_json_from_path(monitor: SocketAddr, path: &str) -> Value {
+    let (status, headers, body) = http_get(monitor, path).await;
+    as_json(status, &headers, &body)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn subsz_g_tracks_live_subscriptions_messages_filters_and_removals() {
+    let server = TestServer::with_config(local_config()).await;
+    let monitor = server.monitor_addr().expect("monitoring listener");
+    let (mut client, _) = Client::connect_and_read_info(server.addr()).await;
+    client
+        .send_text(
+            "CONNECT {\"verbose\":false,\"pedantic\":false,\"headers\":true}\r\n\
+             SUB foo 1\r\nSUB foo 2\r\nSUB foo 10\r\nSUB bar.* 3\r\nSUB work q1 4\r\n\
+             UNSUB 1 2\r\nUNSUB 2 5\r\nPING\r\n",
+        )
+        .await;
+    assert_eq!(client.read_frame().await, Frame::Pong);
+
+    let client_details = [
+        sub_detail(5, "1", "foo", 0, Some(2), None),
+        sub_detail(5, "10", "foo", 0, None, None),
+        sub_detail(5, "2", "foo", 0, Some(5), None),
+        sub_detail(5, "3", "bar.*", 0, None, None),
+        sub_detail(5, "4", "work", 0, None, Some("q1")),
+    ];
+    let mut expected_details = internal_g_sub_details().as_array().unwrap().clone();
+    expected_details.extend(client_details.iter().cloned());
+    let details = subsz_json(monitor, "/subsz?subs=1&acc=$G").await;
+    assert_eq!(details["total"], 9);
+    assert_eq!(details["num_subscriptions"], 9);
+    assert_eq!(details["num_inserts"], 9);
+    assert_eq!(details["num_matches"], 0);
+    assert_eq!(
+        details["subscriptions_list"],
+        Value::Array(expected_details)
+    );
+    assert_eq!(details["subscriptions_list"][8]["qgroup"], "q1");
+    assert_eq!(details["subscriptions_list"][4]["max"], 2);
+
+    let test_foo = subsz_json(monitor, "/subsz?subs=1&acc=$G&test=foo").await;
+    let sids: Vec<&str> = test_foo["subscriptions_list"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| item["sid"].as_str().unwrap())
+        .collect();
+    assert_eq!(sids, vec!["1", "10", "2"]);
+    assert_eq!(test_foo["total"], 3);
+    let bar_x = subsz_json(monitor, "/subsz?subs=1&acc=$G&test=bar.x").await;
+    assert_eq!(bar_x["total"], 1);
+    assert_eq!(bar_x["subscriptions_list"][0]["subject"], "bar.*");
+    let work_q = subsz_json(monitor, "/subsz?subs=1&acc=$G&test=work").await;
+    assert_eq!(work_q["total"], 1);
+    assert_eq!(work_q["subscriptions_list"][0]["qgroup"], "q1");
+    let no_match = subsz_json(monitor, "/subsz?subs=1&acc=$G&test=nomatch").await;
+    assert_eq!(no_match["total"], 0);
+    assert!(no_match.get("subscriptions_list").is_none());
+
+    let page = subsz_json(monitor, "/subsz?subs=1&acc=$G&offset=4&limit=2").await;
+    assert_eq!(page["offset"], 4);
+    assert_eq!(page["limit"], 2);
+    assert_eq!(page["total"], 9);
+    assert_eq!(
+        page["subscriptions_list"],
+        serde_json::json!([client_details[0], client_details[1]])
+    );
+    let internal_page = subsz_json(monitor, "/subsz?subs=1&acc=$G&offset=1&limit=2").await;
+    assert_eq!(
+        internal_page["subscriptions_list"],
+        serde_json::json!([internal_g_sub_details()[1], internal_g_sub_details()[2]])
+    );
+    let past_end = subsz_json(monitor, "/subsz?subs=1&acc=$G&offset=99&limit=2").await;
+    assert_eq!(past_end["total"], 9);
+    assert_eq!(past_end["offset"], 99);
+    assert_eq!(past_end["limit"], 2);
+    assert!(past_end.get("subscriptions_list").is_none());
+    let defaults = subsz_json(monitor, "/subsz?subs=1&acc=$G&offset=-5&limit=-1").await;
+    assert_eq!(defaults["offset"], 0);
+    assert_eq!(defaults["limit"], 1024);
+    assert_eq!(defaults["subscriptions_list"].as_array().unwrap().len(), 9);
+    let encoded = subsz_json(monitor, "/subsz?subs=1&acc=$G&test=bar%2Ex").await;
+    assert_eq!(encoded["total"], 1);
+    let unknown = subsz_json(monitor, "/subsz?subs=1&acc=BAD").await;
+    assert_eq!(unknown["num_subscriptions"], 0);
+    assert_eq!(unknown["total"], 0);
+
+    // First foo publish: cache miss, cache["foo"] fanout 3 (queue work not
+    // matched), all three plain foo subscriptions receive one message.
+    client.send(b"PUB foo 1\r\nx\r\nPING\r\n").await;
+    for _ in 0..3 {
+        assert!(matches!(client.read_frame().await, Frame::Msg { .. }));
+    }
+    assert_eq!(client.read_frame().await, Frame::Pong);
+    let first = subsz_json(monitor, "/subsz?subs=1&acc=$G").await;
+    assert_eq!(first["num_subscriptions"], 9);
+    assert_eq!(first["num_cache"], 1);
+    assert_eq!(first["num_matches"], 1);
+    assert_eq!(first["max_fanout"], 3);
+    assert_eq!(first["avg_fanout"], 3);
+    assert_eq!(first["cache_hit_rate"], 0);
+    assert_eq!(first["subscriptions_list"][4]["msgs"], 1);
+    assert_eq!(first["subscriptions_list"][5]["msgs"], 1);
+    assert_eq!(first["subscriptions_list"][6]["msgs"], 1);
+    assert_eq!(first["subscriptions_list"][7]["msgs"], 0);
+    assert_eq!(first["subscriptions_list"][8]["msgs"], 0);
+    assert_eq!(first["subscriptions_list"][8]["qgroup"], "q1");
+
+    // Second foo publish hits the client's L1 (matches stay 1), sid1 reaches
+    // max 2 and is auto-unsubscribed; its literal cache key is invalidated.
+    client.send(b"PUB foo 1\r\ny\r\nPING\r\n").await;
+    for _ in 0..3 {
+        assert!(matches!(client.read_frame().await, Frame::Msg { .. }));
+    }
+    assert_eq!(client.read_frame().await, Frame::Pong);
+    let second = subsz_json(monitor, "/subsz?subs=1&acc=$G").await;
+    assert_eq!(second["num_subscriptions"], 8);
+    assert_eq!(second["num_inserts"], 9);
+    assert_eq!(second["num_removes"], 1);
+    assert_eq!(second["num_matches"], 1);
+    assert_eq!(second["num_cache"], 0);
+    assert_eq!(second["max_fanout"], 0);
+    assert_eq!(second["avg_fanout"], 0);
+    assert_eq!(second["total"], 8);
+    let second_sids: Vec<&str> = second["subscriptions_list"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| item["sid"].as_str().unwrap())
+        .collect();
+    assert_eq!(second_sids, vec!["1", "2", "3", "4", "10", "2", "3", "4"]);
+    assert_eq!(second["subscriptions_list"][4]["msgs"], 2);
+    assert_eq!(second["subscriptions_list"][5]["msgs"], 2);
+
+    // A wildcard subscription receives bar.x; the new subject caches fanout 1.
+    client.send(b"PUB bar.x 1\r\nz\r\nPING\r\n").await;
+    assert!(matches!(client.read_frame().await, Frame::Msg { .. }));
+    assert_eq!(client.read_frame().await, Frame::Pong);
+    let bar = subsz_json(monitor, "/subsz?subs=1&acc=$G").await;
+    assert_eq!(bar["num_subscriptions"], 8);
+    assert_eq!(bar["num_removes"], 1);
+    assert_eq!(bar["num_matches"], 2);
+    assert_eq!(bar["num_cache"], 1);
+    assert_eq!(bar["cache_hit_rate"], 0);
+    assert_eq!(bar["max_fanout"], 1);
+    assert_eq!(bar["avg_fanout"], 1);
+    assert_eq!(bar["subscriptions_list"][6]["msgs"], 1);
+    let filtered = subsz_json(monitor, "/subsz?subs=1&acc=$G&test=bar.x").await;
+    assert_eq!(filtered["total"], 1);
+    assert_eq!(filtered["subscriptions_list"][0]["subject"], "bar.*");
+    assert_eq!(filtered["subscriptions_list"][0]["msgs"], 1);
+
+    // max greater than already delivered stays as a listed subscription.
+    client.send_text("UNSUB 10 100\r\nPING\r\n").await;
+    assert_eq!(client.read_frame().await, Frame::Pong);
+    let page_after_max = subsz_json(monitor, "/subsz?subs=1&acc=$G&offset=4&limit=10").await;
+    assert_eq!(page_after_max["total"], 8);
+    assert_eq!(page_after_max["offset"], 4);
+    assert_eq!(page_after_max["limit"], 10);
+    let remaining = page_after_max["subscriptions_list"].as_array().unwrap();
+    assert_eq!(remaining.len(), 4);
+    assert_eq!(remaining[0]["sid"], "10");
+    assert_eq!(remaining[0]["max"], 100);
+    assert_eq!(remaining[0]["msgs"], 2);
+    assert_eq!(remaining[1]["sid"], "2");
+    assert_eq!(remaining[1]["max"], 5);
+    assert_eq!(remaining[2]["subject"], "bar.*");
+    assert_eq!(remaining[2]["msgs"], 1);
+    assert_eq!(remaining[3]["subject"], "work");
+    assert_eq!(remaining[3]["qgroup"], "q1");
+    assert_eq!(remaining[3]["msgs"], 0);
+
+    // Disconnect RemoveBatch removes the remaining four client subscriptions
+    // (five total removals) and clears the entire $G front cache.
+    drop(client);
+    let mut final_stats = Value::Null;
+    for _ in 0..50 {
+        let value = subsz_json(monitor, "/subsz?acc=$G").await;
+        if value["num_subscriptions"] == 4 {
+            final_stats = value;
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert_eq!(final_stats["num_subscriptions"], 4);
+    assert_eq!(final_stats["num_cache"], 0);
+    assert_eq!(final_stats["num_inserts"], 9);
+    assert_eq!(final_stats["num_removes"], 5);
+    assert_eq!(final_stats["num_matches"], 2);
+    assert_eq!(final_stats["cache_hit_rate"], 0);
+    assert_eq!(final_stats["max_fanout"], 0);
+    assert_eq!(final_stats["avg_fanout"], 0);
+    assert_eq!(final_stats["total"], 0);
+    let final_details = subsz_json(monitor, "/subsz?subs=1&acc=$G").await;
+    assert_eq!(final_details["total"], 4);
+    assert_eq!(
+        final_details["subscriptions_list"],
+        internal_g_sub_details()
+    );
+
+    // Explicit unsupported states: candidate returns 501 where reference is
+    // dynamic/aggregated beyond the declared S37 subset.
+    for path in [
+        "/subsz",
+        "/subsz?acc=$SYS",
+        "/subsz?subs=1",
+        "/subsz?subs=1&acc=$SYS",
+    ] {
+        let (status, headers, body) = http_get(monitor, path).await;
+        assert_eq!(status, 501, "{path}");
+        assert_eq!(
+            headers.get("content-type").map(String::as_str),
+            Some("text/plain; charset=utf-8")
+        );
+        assert_eq!(
+            String::from_utf8(body).unwrap(),
+            "subsz is not supported in this state"
+        );
+    }
+    // A non-matching account still returns the upstream zero projection.
+    let unknown_after_activity = subsz_json(monitor, "/subsz?acc=BAD").await;
+    assert_eq!(unknown_after_activity["num_subscriptions"], 0);
+    assert_eq!(unknown_after_activity["total"], 0);
+
     server.shutdown().await;
 }
 

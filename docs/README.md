@@ -49,6 +49,7 @@
 | S34 | `/accountz?acc=$G` 详情基础：空闲无客户端及已订阅未发布（clients/subs 动态计数）；发布后的动态统计见 S36；JetStream 开启/非空闲 `$SYS` 仍 501 | [S34](scenarios/S34-monitoring-accountz-detail.md) | v0.30.0 起空闲及未发布子集对齐；后续动态见 S36 |
 | S35 | `/accountz?acc=$SYS` 空闲 JS-off 系统账户详情子集（is_system/exports4/imports1/统计56）；有客户端/JS on 仍 501 | [S35](scenarios/S35-monitoring-accountz-sys-detail.md) | v0.30.0 仅空闲 `$SYS` 子集对齐；活动详情未实现 |
 | S36 | `/accountz?acc=$G` 发布后的动态 sublist 统计：match/cache 命中、插入刷新、UNSUB/RemoveBatch 失效、客户端 L1 结果缓存；JetStream 关闭子集 | [S36](scenarios/S36-monitoring-accountz-dynamic-sublist.md) | v0.31.0 对齐 JS-off 动态统计子集；JS on/`$SYS` 活动详情等未实现 |
+| S37 | `/subsz`：`$G` 统计与订阅详情（内部4条+客户端 msgs/max/qgroup/cid 排序分页/test）、原始基线 aggregate/`$SYS`、未知账户零投影、Go 查询校验；JetStream 关闭子集 | [S37](scenarios/S37-monitoring-subsz.md) | v0.32.0 对齐 JS-off `$G` 动态统计/详情与原始基线子集；活动后 aggregate/`$SYS`、`$SYS` 详情、JS on 仍 501 |
 
 ## 每份场景文档的图
 
@@ -64,9 +65,9 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 
 ## 当前版本
 
-- Rust 包/标签：`v0.31.0`
+- Rust 包/标签：`v0.32.0`
 - 行为目标：`nats-server v2.15.4`
 - 上游提交：`0045630c9d65e23d6173642b071d4c5d78d0de87`
 - INFO 中 `version` 字段：`2.15.4`，表示该协议兼容目标；Rust 产物版本由 `nats-rs --version` 报告。
-- v0.1.0 至 v0.30.0 的场景文档与验证证据仍在仓库历史及各自 `artifacts/verification/` 目录中保留。
+- v0.1.0 至 v0.31.0 的场景文档与验证证据仍在仓库历史及各自 `artifacts/verification/` 目录中保留。
 - 未实现范围与后续轮次计划见[验证与覆盖边界](verification.md#未实现范围)。
