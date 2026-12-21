@@ -1,10 +1,10 @@
 # nats-rs
 
-用 Rust 实现的 NATS 服务器，当前版本 `v0.32.0`，以
+用 Rust 实现的 NATS 服务器，当前版本 `v0.33.0`，以
 [`nats-server v2.15.4`](https://github.com/nats-io/nats-server/releases/tag/v2.15.4)
 （提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）为逐场景行为基线。
 
-> **范围声明**：`v0.32.0` 已实现并差分验证三十七个核心场景：发布订阅与 headers、
+> **范围声明**：`v0.33.0` 已实现并差分验证三十八个核心场景：发布订阅与 headers、
 > 简单及多用户认证、每用户 publish/subscribe allow/deny（含投递期 deny）、
 > 服务端 PING/PONG keepalive、最大连接数与每连接最大订阅数、TLS/mTLS 与 TLS handshake-first、
 > HTTP `/healthz`、`/varz`、`/connz` 运维监控、内存 JetStream Stream API 与发布确认、
@@ -19,7 +19,7 @@
 > `/healthz` 查询校验与 JetStream 健康错误结构、`no_auth_user` 无凭据默认用户与权限、
 > 单节点空拓扑 `/routez`/`/gatewayz`/`/leafz` 骨架、`/accountz` 默认账户列表与未知账户错误、
 > `/connz?auth=1` authorized_user 投影、`/accountz?acc=$G` 空闲/未发布/发布后的动态 sublist 统计与缓存、
-> `/subsz` 的 `$G` 统计与订阅详情（含内部导入投影、查询校验、过滤/分页）。
+> `/subsz` 的 `$G` 统计与订阅详情（含内部导入投影、查询校验、过滤/分页）、`/jsz` JetStream 关闭投影与查询校验。
 > 它**不是**完整 `nats-server 2.15.4` 的替代品；
 > JetStream、集群、TLS、nkey/JWT/operator、MQTT、WebSocket、完整配置文件/热重载、
 > 监控等尚未实现。总体 1:1 目标仍在后续轮次推进，
@@ -66,6 +66,7 @@
 | S35 | `/accountz?acc=$SYS` 空闲 JS-off 系统账户详情子集（is_system、exports4、imports1、统计56）；有客户端/JS on 仍 501 | [S35](docs/scenarios/S35-monitoring-accountz-sys-detail.md) |
 | S36 | `/accountz?acc=$G` 发布后的动态 sublist 统计：match/cache 命中、插入刷新、UNSUB/RemoveBatch 失效、客户端 L1 缓存；仅 JetStream 关闭子集 | [S36](docs/scenarios/S36-monitoring-accountz-dynamic-sublist.md) |
 | S37 | `/subsz`：`$G` 聚合 stats 与 `subs=1` 订阅详情（内部4条+客户端 msgs/max/qgroup/cid 排序分页/test）、原始基线 aggregate/`$SYS`、未知账户零投影、查询校验；JS off 子集 | [S37](docs/scenarios/S37-monitoring-subsz.md) |
+| S38 | `/jsz`：JetStream 关闭的 disabled JSInfo 零值投影、10 参数固定解码顺序/Go 错误/溢出、leader-only 400、请求计数；JS on 为明确未实现（501） | [S38](docs/scenarios/S38-monitoring-jsz-disabled.md) |
 
 每个场景文档包含业务流程图、逻辑流程图、数据流程图，以及分别对应 `nats-server` 与
 `nats-rs` 的两张时序图。完整索引、架构和追踪矩阵见 [docs/README.md](docs/README.md)。
@@ -256,11 +257,11 @@ bash scripts/clean-test.sh
 
 最近一次验证的命令、计数、报告路径和覆盖边界见
 [docs/verification.md](docs/verification.md)。证据文件保存在
-`artifacts/verification/v0.32.0/`（v0.1.0 至 v0.31.0 的证据仍保留在各自目录）。
+`artifacts/verification/v0.33.0/`（v0.1.0 至 v0.32.0 的证据仍保留在各自目录）。
 
 ## 版本
 
-- Rust 包/标签：`0.32.0` / `v0.32.0`（[CHANGELOG.md](CHANGELOG.md)）
+- Rust 包/标签：`0.33.0` / `v0.33.0`（[CHANGELOG.md](CHANGELOG.md)）
 - 被追踪的 nats-server：`2.15.4`
 - `INFO.version`：`2.15.4`（客户端协议能力目标）；`nats-rs --version` 报告 Rust 产物版本
 - 上游源码提交与参考二进制 SHA-256 见 [docs/upstream-baseline.md](docs/upstream-baseline.md)
@@ -297,13 +298,14 @@ tests/differential/monitoring_accountz.py      /accountz 默认列表与未知�
 tests/differential/monitoring_connz_auth.py    /connz?auth authorized_user 差分
 tests/differential/monitoring_accountz_detail.py /accountz $G/$SYS 详情与动态 sublist 统计差分
 tests/differential/monitoring_subsz.py  /subsz 统计/详情/查询校验差分
+tests/differential/monitoring_jsz.py    /jsz JetStream disabled 投影与查询校验差分
 tests/differential/          标准库 Python 逐帧差分
 tests/interop/               官方 nats-py 核心与治理互操作测试
 docs/scenarios/              每个场景五张图、源码对应与验证矩阵
 docs/verification.md         干净环境、结果与覆盖边界
 scripts/clean-test.sh        干净环境一键验证
 scripts/check-version.sh     版本/文档同步检查
-artifacts/verification/      各版本实测报告与日志（v0.1.0 至 v0.32.0）
+artifacts/verification/      各版本实测报告与日志（v0.1.0 至 v0.33.0）
 ```
 
 ## 许可

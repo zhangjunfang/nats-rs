@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.32.0）
+# 架构与并发模型（v0.33.0）
 
 ## 模块
 
@@ -88,7 +88,7 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.32.0 的事务边界
+## v0.33.0 的事务边界
 
 - **原子快照**：SUB/UNSUB 改 trie 和 SID 索引在同一把锁内完成；发布匹配和选中投递也在同一把锁内完成。
 - **Sublist 统计与缓存（S36）**：`State::new` 为默认 `$G` 预置 4 条虚拟服务导入计数（count/inserts/genid=4，
@@ -108,6 +108,13 @@ Arc<ServerShared>
   释放锁后在锁外执行 test 过滤、`(cid,sid,subject)` 排序与分页；无 `subs` 时只输出 stats 且 total=0。
   未知非空 `acc` 始终返回全零投影；`acc=$SYS`/缺省仅在 `$G` sublist 仍是原始基线时用固定常量，否则明确 501；
   `subs=true` 的 `$SYS`/聚合详情明确 501。不模拟 `$SYS` 内部账户动态、真实系统服务 `msgs` 或多账户。
+- **`/jsz` disabled 投影（S38）**：`/jsz` 分支先 `count_http_request("/jsz")`，再由 `jsz_json` 按参考
+  `HandleJsz` 的固定顺序调用 `decode_query_bool`（accounts/streams/consumers/direct-consumers/config/
+  leader-only/raft/stream-leader-only）与 `decode_query_i64`（offset/limit），任一错误立即返回 400
+  纯文本；全部合法后，若 `config.jetstream` 为 true 则明确 501（未实现 JS on 动态 JSInfo）；若 JS off 且
+  `leader-only=true` 则 400 `filtered response: not leader`；否则输出零值 `disabled:true` JSInfo 的固定
+  对象（含嵌套 api 零值、config max_memory/max_storage 0、streams/consumers/messages/bytes/total 0）。
+  无共享状态锁需求（disabled 常量投影仅读取 config 与 server_id），不修改任何 sublist/JS 状态。
 - **非持久化**：没有磁盘、JetStream、配置重载或监控状态；进程退出后一切订阅状态消失。
 - **单账户**：所有客户端等价于上游的全局账户 `$G`；`connect_info` 中的 `remote_account` 固定为 `"$G"`。
 - **本地投递**：没有 route/leaf/gateway 连接，因此队列组选择只在本地客户端中进行。
@@ -148,7 +155,8 @@ Arc<ServerShared>
   自 v0.32 起支持 `/subsz` 对齐子集：`acc=$G`（JS off）聚合 stats 与 `subs=1` 详情（内部4条固定导入 +
   客户端订阅的 cid/sid/subject/msgs/max/qgroup，过滤/排序/分页），原始基线时支持无 `acc`/`$SYS` 聚合，
   未知 `acc` 全零；客户端活动后 aggregate/`$SYS` 动态、`$SYS`/聚合详情与 JS on 返回 501（未对齐）。
-  不支持 `/jsz`、其它端点、
+  自 v0.33 起 `/jsz` 支持 JetStream 关闭的 disabled 投影、10 参数固定顺序解码/错误/leader-only 400；
+  JetStream 开启时 `/jsz` 的合法请求明确 501（参考 200 机器相关动态 JSInfo），其它端点、
   cluster/JS 统计/真实 file stream 健康扫描、leaf/operators 检查、HTTPS 监控、HTTP auth。
 - **JetStream（内存子集）**：`ServerConfig.jetstream` 开启后，`State.js_streams` 保存内存 Stream；
   `$JS.API.*` 请求由 `handle_js_api` 同步处理并通过 `publish_internal` 回 reply；

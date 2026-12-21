@@ -23,11 +23,11 @@
 
 **验证**：
 
-- Rust 测试 **94 通过，0 失败**（v0.31.0 引入 S36 时为92；v0.32.0 新增2个 `/subsz` 测试后 monitoring 11、总94）：29 单元中的 `sublist` 测试增加 3 个（共 32 个库单元测试），S36 当时 monitoring 8→9；新增 `accountz_g_detail_tracks_publish_l1_cache_hits_and_removals`，并更新已有 `accountz_default_list_unknown_account_and_sys_detail_not_implemented` 为“有 PUB 后 `$G` 为 200、`$SYS` 仍 501”；
+- Rust 测试 **96 通过，0 失败**（v0.31.0 引入时为92；v0.32.0 +2 `/subsz`→94；v0.33.0 +2 `/jsz`→96、monitoring 13）：29 单元中的 `sublist` 测试增加 3 个（共 32 个库单元测试），S36 当时 monitoring 8→9；新增 `accountz_g_detail_tracks_publish_l1_cache_hits_and_removals`，并更新已有 `accountz_default_list_unknown_account_and_sys_detail_not_implemented` 为“有 PUB 后 `$G` 为 200、`$SYS` 仍 501”；
 - 差分 `tests/differential/monitoring_accountz_detail.py` 扩为 **22 个归一化事件**：原 S34/S35 的空闲 `$G/$SYS` 6 事件保留，另加 `$G` 在 8 个连续状态下的 16 条事件；
 - HTTP 互操作 `tests/interop/monitoring_accountz_detail.py` 扩为 **13 个检查**：原空闲 `$G/$SYS` 4 条加 subscribed-before-publish 1 条，再加 8 个动态状态检查；参考与候选均通过；
 - 另外用独立参考/候选探测脚本覆盖（不作为 clean-test 产物）：同一客户端重复 PUB 的 L1 复用、第二客户端共享缓存命中、无兴趣发布的空缓存、通配符 `foo.*`/`>`、队列组（同组多成员只计 1、多个队列组分别计数）、自动退订、字面量与通配符 `UNSUB` 的缓存失效、`no_responders` 额外匹配、无效发布、多客户端断开 `RemoveBatch`。这些探测的统计输出（除故意构造错误 HPUB 的客户端断开差异外）参考与候选一致；
-- 版本验证脚本自 v0.32.0 起预期 37 个场景文档、185 张 Mermaid 图（每场景 5 张，含 2 张时序图）；S36 引入时为 36/180。
+- 版本验证脚本自 v0.33.0 起预期 38 个场景文档、190 张 Mermaid 图（每场景 5 张，含 2 张时序图）；S36 引入时为 36/180。
 
 **不包含 / 声明限制**：
 
@@ -35,7 +35,7 @@
 - `$SYS` 仅支持无客户端空闲固定投影；有客户端连接或 JS 开启时仍 501，未对齐；
 - `$G` 的 `imports` 仍是 S34 四条固定投影；不模拟真实 `$SYS` 服务、系统账户统计动态或导入导出动态；
 - 账户 sublist 的 **1024 项缓存扫描/逐出（`reduceCacheCount` 异步降到 256）** 未实现：本实现 cache 无上限，不覆盖超过 1024 个 literal 缓存键的长期压力场景；`no_sublist_cache` 选项也未实现；
-- 不覆盖多账户、operator/JWT/account resolver、routes/gateway/leafnode，以及集群内跨账户匹配统计；不覆盖 TLS/HTTPS/HTTP auth 监控、`/jsz`、非空 topology、file/Raft 存储、MQTT、WebSocket、完整配置热重载等（见验证文档的全局未实现范围）；`/subsz` 另见 S37 的 JS-off 对齐子集（活动后 aggregate/`$SYS`、`$SYS` 详情与 JS on 仍不支持）；
+- 不覆盖多账户、operator/JWT/account resolver、routes/gateway/leafnode，以及集群内跨账户匹配统计；不覆盖 TLS/HTTPS/HTTP auth 监控、非空 topology、file/Raft 存储、MQTT、WebSocket、完整配置热重载等（见验证文档的全局未实现范围）；`/subsz` 另见 S37 的 JS-off 对齐子集（活动后 aggregate/`$SYS`、`$SYS` 详情与 JS on 仍不支持）；`/jsz` 另见 S38 的 JetStream 关闭 disabled 投影（JS on 动态详情未实现）；
 - 请求/响应式 `$SYS` 服务导入触发的动态响应导入、shadow subscription、真实 `$SYS` 监控主题上的匹配不计入本场景对齐；只承诺上述默认 `$G` 普通客户端协议子集的统计一致性。
 
 ## 1. 业务流程图
@@ -215,7 +215,7 @@ sequenceDiagram
 
 | 规则 | nats-server v2.15.4 | nats-rs | 测试 / 证据 |
 |---|---|---|---|
-| `$G` 有发布/多客户端后仍返回详情 | `HandleAccountz` → `accountInfo` → `AccountDetail`（JetStream 关闭） | `/accountz`：`account == "$G" && !config.jetstream` 即构造详情，不再要求 `in_msgs == 0` | Rust 11 monitoring（空闲/订阅未发布/发布后/动态缓存 + S37 两测试）；差分 22 事件含 8 动态状态 |
+| `$G` 有发布/多客户端后仍返回详情 | `HandleAccountz` → `accountInfo` → `AccountDetail`（JetStream 关闭） | `/accountz`：`account == "$G" && !config.jetstream` 即构造详情，不再要求 `in_msgs == 0` | Rust 13 monitoring（空闲/订阅未发布/发布后/动态缓存 + S37 两测试）；差分 22 事件含 8 动态状态 |
 | 订阅与插入计数 | `Insert`: `count++`, `inserts++`；初始 4 条 `$SYS` 服务导入 | `State::new` 调 `seed_virtual_subscriptions(4)`；`ClientRecord.sids` 每次成功 SUB 对应 `Sublist.insert` | Rust 单元 `stats_follow_upstream_cache_insert_remove_accounting`；monitoring 5→6→… |
 | match/cache 计数与空结果缓存 | `match`: `atomic.AddUint64(&s.matches,1)`；合法 miss 写入 `cache[subject]`（含空结果）；cache hit 增 `cacheHits` | `Sublist.match_subject`: `matches++`；合法 miss `cache.insert`；hit `cache_hits++` 并克隆缓存结果；无效 token 直接返回不缓存 | 差分事务 `after-pub-once`/`after-no-interest-pub`/`after-pub-following-insert`；Rust 测试 `cache_hit_rate`/`avg_fanout` 0.5 与 1/3 |
 | 客户端 L1 结果缓存 | `processInboundClientMsg`: `c.in.genid == genid && c.in.results[subject]` 命中则跳过 `acc.sl.Match`；只记录非空结果 | `publish_with_responders`: `ClientRecord.in_genid/in_results`，genid 过期清空；命中用 `cached_result()` 不增计数 | Rust `accountz_g_detail_tracks_publish_l1_cache_hits_and_removals`（重复 PUB 统计不变后第二客户端 hit）；差分 `after-pub-same-client-l1` |

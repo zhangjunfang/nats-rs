@@ -1,4 +1,4 @@
-# 验证方法与 v0.32.0 结果
+# 验证方法与 v0.33.0 结果
 
 验证日期：2026-12-21（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
@@ -15,7 +15,7 @@
 6. `EXIT` trap 删除整个 `WORK_ROOT`（依赖、构建产物、参考二进制、证书、store、配置、日志）；
 7. 结束后检查 `/tmp/nats-rs-clean.*` 无残留、无 nats-server/nats-rs 进程。
 
-环境见 [clean-environment.txt](../artifacts/verification/v0.32.0/clean-environment.txt)：
+环境见 [clean-environment.txt](../artifacts/verification/v0.33.0/clean-environment.txt)：
 Ubuntu 22.04、rustc/cargo 1.100.1、Python 3.10.12、OpenSSL 3.0.2、git 2.34.1、nats-py 2.17.0。
 
 ## 一键复现
@@ -25,30 +25,32 @@ cd /mnt/f/DSH-code/nats-rs
 bash scripts/clean-test.sh
 ```
 
-`ARTIFACT_DIR=/path` 覆盖报告目录（默认 `artifacts/verification/v0.32.0/`），
+`ARTIFACT_DIR=/path` 覆盖报告目录（默认 `artifacts/verification/v0.33.0/`），
 `KEEP_WORK=1` 保留临时根目录。
 
 ## 实际结果（干净环境运行）
 
-脚本共 **61 步**；结果与 [summary.json](../artifacts/verification/v0.32.0/summary.json) 的 `checks` 对应：
+脚本共 **63 步**；结果与 [summary.json](../artifacts/verification/v0.33.0/summary.json) 的 `checks` 对应：
 
 | 检查 | 期望结果 | 证据 |
 |---|---|---|
-| 官方二进制校验 | tar.gz SHA-256 `OK` | [reference-checksum.log](../artifacts/verification/v0.32.0/reference-checksum.log) |
+| 官方二进制校验 | tar.gz SHA-256 `OK` | [reference-checksum.log](../artifacts/verification/v0.33.0/reference-checksum.log) |
 | 代码格式/静态检查/Release | fmt、clippy `-D warnings`、release build 通过 | `01-`/`02-`/`04-` 日志 |
-| Rust 测试 | 32 单元 + 15 core + 8 governance + 6 authorization + 3 TLS + 11 monitoring + 19 JetStream = **94 通过，0 失败** | [03-cargo-test.log](../artifacts/verification/v0.32.0/03-cargo-test.log) |
-| 版本/图同步 | 产物 `0.32.0`、目标 `2.15.4`、37 场景、185 张 Mermaid 图；通过 | [05-version-check.log](../artifacts/verification/v0.32.0/05-version-check.log) |
+| Rust 测试 | 32 单元 + 15 core + 8 governance + 6 authorization + 3 TLS + 13 monitoring + 19 JetStream = **96 通过，0 失败** | [03-cargo-test.log](../artifacts/verification/v0.33.0/03-cargo-test.log) |
+| 版本/图同步 | 产物 `0.33.0`、目标 `2.15.4`、38 场景、190 张 Mermaid 图；通过 | [05-version-check.log](../artifacts/verification/v0.33.0/05-version-check.log) |
 | 核心/治理/授权/TLS/monitoring 差分 | core 164+13；governance 92；authorization 129；TLS 30；monitoring 11 事件一致 | `06-` 至 `10-` 日志及 report JSON |
 | JetStream 差分 | S13 14；S14 9；S15 11；S16 7；S17 9；S18 14；S19 7；S20 16；S21 22；S22 8；S23 6；S24 11；S25 3；S26 14；S27 22；S28 10 事件一致 | `11-` 至 `26-` 日志及对应 report |
 | healthz / no_auth_user / topology / accountz / connz auth 差分 | 36 / 11 / 7 / 3 / 5 个归一化事件一致 | `67-`,`70-`,`73-`,`76-`,`79-` 日志及对应 report |
-| accountz detail 与动态 sublist 差分 | S34-S36 **22 个归一化事件一致**：原空闲 `$G/$SYS` 各两路径 4 条 + 已订阅未发布 `$G` 两条 + 发布后 8 个动态状态各两条（16 条） | [82-monitoring-accountz-detail-differential.log](../artifacts/verification/v0.32.0/82-monitoring-accountz-detail-differential.log)、[monitoring-accountz-detail-report.json](../artifacts/verification/v0.32.0/monitoring-accountz-detail-report.json) |
+| accountz detail 与动态 sublist 差分 | S34-S36 **22 个归一化事件一致**：原空闲 `$G/$SYS` 各两路径 4 条 + 已订阅未发布 `$G` 两条 + 发布后 8 个动态状态各两条（16 条） | [82-monitoring-accountz-detail-differential.log](../artifacts/verification/v0.33.0/82-monitoring-accountz-detail-differential.log)、[monitoring-accountz-detail-report.json](../artifacts/verification/v0.33.0/monitoring-accountz-detail-report.json) |
 | nats-py 互操作 | 核心/治理/授权/TLS/JetStream/HTTP-only 各套官方 nats-py 2.17.0 场景在参考与候选均通过 | 各 `interop-*.json` 与 `27-` 至 `81-` 日志 |
-| HTTP accountz detail 与动态 sublist 互操作 | 参考/候选均通过 **13 个检查**（S34–S36） | [interop-monitoring-accountz-detail-candidate.json](../artifacts/verification/v0.32.0/interop-monitoring-accountz-detail-candidate.json)、[interop-monitoring-accountz-detail-reference.json](../artifacts/verification/v0.32.0/interop-monitoring-accountz-detail-reference.json) |
-| `/subsz` 对齐子集差分 | S37 **40 个归一化事件一致**：原始基线 aggregate/`$G`/`$SYS`、4 条内部服务导入详情、查询校验 400 原文（空串/非法/溢出）、未知账户零投影、客户端多 SID/队列/max/msgs 详情、test 过滤、分页、编码参数、发布后统计与详情、自动退订、UNSUB max、断开 RemoveBatch 终态；参考内部 `$SYS.REQ.*` 详情 cid 依启动调度为 3/4 不稳定，仅该内部 cid 规范为 4，外部客户端 cid 精确比较 | [85-monitoring-subsz-differential.log](../artifacts/verification/v0.32.0/85-monitoring-subsz-differential.log)、[monitoring-subsz-report.json](../artifacts/verification/v0.32.0/monitoring-subsz-report.json) |
-| `/subsz` HTTP interop | 参考/候选分别通过 **40 个断言检查**（同一 40 事件 transcript；完整 8 项 stats、total/offset/limit、完整 subscriptions_list 精确对象与 400 原文） | [interop-monitoring-subsz-candidate.json](../artifacts/verification/v0.32.0/interop-monitoring-subsz-candidate.json)、[interop-monitoring-subsz-reference.json](../artifacts/verification/v0.32.0/interop-monitoring-subsz-reference.json)、`86/87-` 日志 |
+| HTTP accountz detail 与动态 sublist 互操作 | 参考/候选均通过 **13 个检查**（S34–S36） | [interop-monitoring-accountz-detail-candidate.json](../artifacts/verification/v0.33.0/interop-monitoring-accountz-detail-candidate.json)、[interop-monitoring-accountz-detail-reference.json](../artifacts/verification/v0.33.0/interop-monitoring-accountz-detail-reference.json) |
+| `/subsz` 对齐子集差分 | S37 **40 个归一化事件一致**：原始基线 aggregate/`$G`/`$SYS`、4 条内部服务导入详情、查询校验 400 原文（空串/非法/溢出）、未知账户零投影、客户端多 SID/队列/max/msgs 详情、test 过滤、分页、编码参数、发布后统计与详情、自动退订、UNSUB max、断开 RemoveBatch 终态；参考内部 `$SYS.REQ.*` 详情 cid 依启动调度为 3/4 不稳定，仅该内部 cid 规范为 4，外部客户端 cid 精确比较 | [85-monitoring-subsz-differential.log](../artifacts/verification/v0.33.0/85-monitoring-subsz-differential.log)、[monitoring-subsz-report.json](../artifacts/verification/v0.33.0/monitoring-subsz-report.json) |
+| `/subsz` HTTP interop | 参考/候选分别通过 **40 个断言检查**（同一 40 事件 transcript；完整 8 项 stats、total/offset/limit、完整 subscriptions_list 精确对象与 400 原文） | [interop-monitoring-subsz-candidate.json](../artifacts/verification/v0.33.0/interop-monitoring-subsz-candidate.json)、[interop-monitoring-subsz-reference.json](../artifacts/verification/v0.33.0/interop-monitoring-subsz-reference.json)、`86/87-` 日志 |
+| `/jsz` disabled 投影差分 | S38 **25 个归一化事件一致**：10 合法查询路径的完整 disabled JSInfo（默认/全flags/空值/acc/truthy/offset-limit 等）+15 个 400（10类bool/int/overflow、2个固定解码顺序、leader-only 1/true、JS off filtered 文案）；`server_id/now` 归一化 | [88-monitoring-jsz-differential.log](../artifacts/verification/v0.33.0/88-monitoring-jsz-differential.log)、[monitoring-jsz-report.json](../artifacts/verification/v0.33.0/monitoring-jsz-report.json) |
+| `/jsz` disabled HTTP interop | 参考/候选各通过 **25 个检查**：完整 disabled JSON 精确相等、Content-Type、15 个400原文 | [interop-monitoring-jsz-candidate.json](../artifacts/verification/v0.33.0/interop-monitoring-jsz-candidate.json)、[interop-monitoring-jsz-reference.json](../artifacts/verification/v0.33.0/interop-monitoring-jsz-reference.json)、`89/90-` 日志 |
 
 本轮干净环境运行的 `clean-environment.txt` 记录实际被验证的 head 和初始工作区状态；证据只对应该 head。
-旧版本证据保留在 `artifacts/verification/v0.1.0/` 至 `v0.31.0/`，不覆盖、不改写。
+旧版本证据保留在 `artifacts/verification/v0.1.0/` 至 `v0.32.0/`，不覆盖、不改写。
 
 ## “一致”的可验证含义（含明确未对齐项）
 
@@ -66,7 +68,11 @@ bash scripts/clean-test.sh
   - 无 `acc` 聚合与 `acc=$SYS` 仅在原始基线对齐；任何客户端 `PUB/SUB` 活动使真实 `$SYS` sublist 的 matches/cache 动态变化后，候选返回 **501** `subsz is not supported in this state`（参考 200 动态值）；
   - `subs=1` 的无 `acc`/`$SYS` 详情始终 501（参考含真实系统/账户内部客户端、随机 inbox、动态 SID 的 56 条订阅）；JetStream 开启时 `/subsz` 的 `$G` 路径也 501；`$G` 的 4 条内部导入是固定投影（msgs 不随真实系统服务请求变化）；
   - cid +5 偏移仅适用于默认 JS-off 单节点启动；不支持多账户、routes/gateway/leafnode、operator/JWT、file/Raft/集群。
-- S34–S37 的图表/追踪/实现/测试同步：37 个场景、185 张 Mermaid 图（每场景 5 张、2 张时序图）；Rust 94 通过；S34–S36 差分 22 事件、interop 13 检查；S37 差分 40 事件、interop 40 检查；clean-test 61 步。
+- S38 已对齐范围：**单节点明文 HTTP、JetStream 关闭** 的 `/jsz`：
+  - 每次请求计入 `http_req_stats["/jsz"]`；按 accounts,streams,consumers,direct-consumers,config,offset,limit,leader-only,raft,stream-leader-only 固定顺序解码（空值 false/0，非法/溢出 Go 精确 400 文案与首错顺序）；
+  - 全部合法且 JS off：`leader-only=true` → 400 `filtered response: not leader`；否则 200 `application/json` 的零值 `JSInfo` + `disabled:true`（memory/storage/reserved_*/accounts/ha_assets 0、api{total,errors,level}0、config{max_memory,max_storage}0、streams/consumers/messages/bytes/total 0；`limits/meta_cluster/account_details/...` 省略），合法 flags/offset/limit/acc 不改变投影。
+- S38 **明确未对齐**：JetStream 开启时 `/jsz` 合法请求返回 **501** `jetstream /jsz is not supported`（参考 200 机器相关动态 JSInfo：limits/config store_dir/sync_interval/API level/accounts/account_details/streams...）；参数非法仍先 400。JS on 的 leader-only 集群过滤/真实分页与详情均未实现。
+- S34–S38 的图表/追踪/实现/测试同步：38 个场景、190 张 Mermaid 图（每场景 5 张、2 张时序图）；Rust 96 通过；S34–S36 差分 22 事件、interop 13 检查；S37 差分 40 事件、interop 40 检查；S38 差分 25 事件、interop 25 检查；clean-test 63 步。
 - 其它明确未对齐仍保留：
   - `$G` `/accountz` 仅在 JS off 可用，JS 开启仍 501；`$SYS` `/accountz` 仅空闲无客户端+JS off 的固定投影，有客户端/JS on 仍 501；
   - 账户 sublist cache 的 1024 项异步扫描逐出与 `no_sublist_cache` 未实现；S36/S37 仅默认 `$G` 普通客户端子集，不覆盖真实系统服务/shadow/集群统计；
@@ -79,19 +85,29 @@ bash scripts/clean-test.sh
    overlap 检查；consumer PAUSE/RESUME/GET/RESET/priority/pinned/迁移；ordered consumer 完整
    flow control/heartbeat/重置/重连恢复/inactive GC；KV direct 高级/object store/TTL；
    DIRECT.GET mirror/source/batch；max_deliver/max_ack_pending；file/Raft/集群；后台 TTL timer；
-   JetStream 开启时 `/accountz` 动态账户详情、`/subsz` JS on、`/jsz`。
+   JetStream 开启时 `/accountz` 动态账户详情、`/subsz` JS on、`/jsz` JS on 动态 JSInfo（S38 仅对齐 disabled）。
 2. 集群拓扑：routes/gateway/leafnode/gossip/路由兴趣/队列权重/离线；非空 topology 监控详情。
 3. 传输：TLS allow_non_tls/verify optional/verify_and_map/cipher/curve/pinned certs/OCSP/CRL、
    WebSocket、route/leaf/gateway TLS、客户端出站 TLS、证书热重载。
 4. 认证/多租户：nkey/JWT/operator/account resolver、bcrypt、auth callout、多账户、queue-qualified
    权限、allow_responses、权限模板、主题映射、导入导出；no_auth_user 仅 users 子集。
-5. 监控：`$G` JetStream on 详情、`$SYS` 有客户端动态详情、`/subsz` 活动后 aggregate/`$SYS` 动态与 `$SYS` 详情、`/jsz`、非空 topology、HTTP auth/HTTPS、connz 过滤、系统订阅/Go 运行时统计、真实 file stream 健康扫描、sublist cache 上限与逐出。
+5. 监控：`$G` JetStream on 详情、`$SYS` 有客户端动态详情、`/subsz` 活动后 aggregate/`$SYS` 动态与 `$SYS` 详情、`/jsz` JS on 动态详情/集群过滤、非空 topology、HTTP auth/HTTPS、connz 过滤、系统订阅/Go 运行时统计、真实 file stream 健康扫描、sublist cache 上限与逐出。
 6. 配置/运维：完整 NATS 配置语言、CLI、信号控制、日志格式、lame duck。
 7. 协议/限流：MQTT、慢消费者/max_pending、账户级限制、写截止时间、Gateway/Leafnode 专有命令。
 8. 可观测性：消息 trace、延迟指标、通知主题、`$SYS`、账户统计。
 9. 心跳细项：每小时 RTT 重测、DisableShortFirstPing、集群/叶子/Gateway/WebSocket 专用配置。
 
-## 本版本（v0.32.0）记录
+## 本版本（v0.33.0）记录
+
+- 实现 S38 `/jsz` JetStream 关闭投影与查询校验子集：
+  - `src/server.rs`：新增 `/jsz` HTTP 分支（先计入 http_req_stats）、`jsz_json`（固定顺序解码 10 参数；JS on→501；leader-only→400 `filtered response: not leader`；否则零值 `disabled:true` JSON）；复用 `decode_query_bool`/`decode_query_i64`；
+  - `tests/monitoring.rs`：新增 `jsz_disabled_projection_query_validation_and_error_order` 与 `jsz_enabled_is_explicitly_unsupported_after_query_validation`（monitoring 11→13，总94→96）；断言8个合法 disabled 对象、15个400、请求计数23、JS on 参数校验后501；
+  - `tests/differential/monitoring_jsz.py`：25 个归一化事件一致；`tests/interop/monitoring_jsz.py`：参考/候选各25检查通过；
+  - `scripts/clean-test.sh`：61→63步，新增62差异/63互操作，日志88–90，summary增加 `monitoring_jsz_differential`/`monitoring_jsz_interop_candidate/reference`/`monitoring_jsz_differential_scenarios`；
+  - 新增 S38 五图文档；版本 0.33.0、38场景、190图；README/docs/traceability/architecture/upstream-baseline/CHANGELOG 同步。
+- 下一步优先：`/jsz` JetStream 开启后的空/单 Stream 动态投影与字段归一化、`$SYS` 有客户端动态详情、`$G` `/accountz` JS on、真实 `$SYS` 内部订阅建模、consumer 高级功能等。
+
+## v0.32.0（S37 `/subsz`）记录
 
 - 实现 S37 `/subsz` 对齐子集：
   - `src/server.rs`：新增 `/subsz` HTTP 分支、`subsz_json`、`SublistStats→JSON` 共用 helper、`SubszDetail`（serde `qgroup`/omitempty max）、`virtual_g_sub_details`（cid4 规范投影；参考内部 cid 3/4 不稳定，测试规范化）、`g_subsz_details`、`g_sublist_is_pristine`、`idle_sys_sublist_stats`/`idle_aggregate_sublist_stats`；`decode_query_bool` 空串→false、`decode_query_i64` 空串→0/溢出文案/`int` 文案；未知 `acc` 零投影、501 明确未实现状态；

@@ -1039,6 +1039,151 @@ async fn subsz_g_tracks_live_subscriptions_messages_filters_and_removals() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn jsz_disabled_projection_query_validation_and_error_order() {
+    let server = TestServer::with_config(local_config()).await;
+    let monitor = server.monitor_addr().expect("monitoring listener");
+    let expected = serde_json::json!({
+        "server_id": "<server_id>",
+        "now": "<now>",
+        "memory": 0,
+        "storage": 0,
+        "reserved_memory": 0,
+        "reserved_storage": 0,
+        "accounts": 0,
+        "ha_assets": 0,
+        "api": {"total": 0, "errors": 0, "level": 0},
+        "disabled": true,
+        "config": {"max_memory": 0, "max_storage": 0},
+        "streams": 0,
+        "consumers": 0,
+        "messages": 0,
+        "bytes": 0,
+        "total": 0,
+    });
+    for path in [
+        "/jsz",
+        "/jsz?accounts=1&streams=1&consumers=1&direct-consumers=1&config=1&offset=-2&limit=-1&leader-only=0&raft=1&stream-leader-only=1",
+        "/jsz?accounts=&offset=&limit=&leader-only=",
+        "/jsz?acc=$G",
+        "/jsz?acc=NOPE",
+        "/jsz?acc=$SYS",
+        "/jsz?leader-only=false",
+        "/jsz?raft=TRUE&stream-leader-only=0",
+    ] {
+        let (status, headers, body) = http_get(monitor, path).await;
+        let mut value = as_json(status, &headers, &body);
+        assert!(value["server_id"].as_str().is_some_and(|id| !id.is_empty()));
+        assert!(value["now"].as_str().is_some_and(|now| now.ends_with('Z')));
+        value["server_id"] = serde_json::json!("<server_id>");
+        value["now"] = serde_json::json!("<now>");
+        assert_eq!(value, expected, "{path}");
+    }
+
+    let bool_error = |key: &str| {
+        format!(
+            "Error decoding boolean for '{key}': strconv.ParseBool: parsing \"maybe\": invalid syntax"
+        )
+    };
+    let int_error = |key: &str| {
+        format!("Error decoding int for '{key}': strconv.Atoi: parsing \"maybe\": invalid syntax")
+    };
+    let cases = vec![
+        ("/jsz?accounts=maybe".to_owned(), bool_error("accounts")),
+        ("/jsz?streams=maybe".to_owned(), bool_error("streams")),
+        ("/jsz?consumers=maybe".to_owned(), bool_error("consumers")),
+        (
+            "/jsz?direct-consumers=maybe".to_owned(),
+            bool_error("direct-consumers"),
+        ),
+        ("/jsz?config=maybe".to_owned(), bool_error("config")),
+        ("/jsz?offset=maybe".to_owned(), int_error("offset")),
+        ("/jsz?limit=maybe".to_owned(), int_error("limit")),
+        (
+            "/jsz?leader-only=maybe".to_owned(),
+            bool_error("leader-only"),
+        ),
+        ("/jsz?raft=maybe".to_owned(), bool_error("raft")),
+        (
+            "/jsz?stream-leader-only=maybe".to_owned(),
+            bool_error("stream-leader-only"),
+        ),
+        (
+            "/jsz?limit=999999999999999999999999".to_owned(),
+            "Error decoding int for 'limit': strconv.Atoi: parsing \"999999999999999999999999\": value out of range".to_owned(),
+        ),
+        (
+            "/jsz?accounts=maybe&offset=maybe".to_owned(),
+            bool_error("accounts"),
+        ),
+        (
+            "/jsz?raft=maybe&stream-leader-only=maybe".to_owned(),
+            bool_error("raft"),
+        ),
+        (
+            "/jsz?leader-only=1".to_owned(),
+            "filtered response: not leader".to_owned(),
+        ),
+        (
+            "/jsz?leader-only=true".to_owned(),
+            "filtered response: not leader".to_owned(),
+        ),
+    ];
+    for (path, expected_text) in cases {
+        let (status, headers, body) = http_get(monitor, &path).await;
+        assert_eq!(status, 400, "{path}");
+        assert_eq!(
+            headers.get("content-type").map(String::as_str),
+            Some("text/plain; charset=utf-8"),
+            "{path}"
+        );
+        assert_eq!(String::from_utf8(body).unwrap(), expected_text, "{path}");
+    }
+    // 8 valid + 15 error/leader-only requests, all counted before decoding.
+    let varz = as_json_from_path(monitor, "/varz").await;
+    assert_eq!(varz["http_req_stats"]["/jsz"], 23);
+    server.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn jsz_enabled_is_explicitly_unsupported_after_query_validation() {
+    let mut config = local_config();
+    config.jetstream = true;
+    let server = TestServer::with_config(config).await;
+    let monitor = server.monitor_addr().expect("monitoring listener");
+    for path in ["/jsz", "/jsz?accounts=1&streams=1&consumers=1"] {
+        let (status, headers, body) = http_get(monitor, path).await;
+        assert_eq!(status, 501, "{path}");
+        assert_eq!(
+            headers.get("content-type").map(String::as_str),
+            Some("text/plain; charset=utf-8")
+        );
+        assert_eq!(
+            String::from_utf8(body).unwrap(),
+            "jetstream /jsz is not supported"
+        );
+    }
+    let (status, _headers, body) = http_get(monitor, "/jsz?accounts=maybe").await;
+    assert_eq!(status, 400);
+    assert_eq!(
+        String::from_utf8(body).unwrap(),
+        "Error decoding boolean for 'accounts': strconv.ParseBool: parsing \"maybe\": invalid syntax"
+    );
+    let (status, _headers, body) = http_get(monitor, "/jsz?limit=maybe").await;
+    assert_eq!(status, 400);
+    assert_eq!(
+        String::from_utf8(body).unwrap(),
+        "Error decoding int for 'limit': strconv.Atoi: parsing \"maybe\": invalid syntax"
+    );
+    let (status, _headers, body) = http_get(monitor, "/jsz?leader-only=1").await;
+    assert_eq!(status, 501);
+    assert_eq!(
+        String::from_utf8(body).unwrap(),
+        "jetstream /jsz is not supported"
+    );
+    server.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn connz_auth_adds_authorized_user_for_users_and_no_auth_user() {
     let mut config = local_config();
     config

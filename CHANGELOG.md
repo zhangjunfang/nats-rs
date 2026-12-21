@@ -2,6 +2,31 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.33.0] - 2026-12-21
+
+### 新增
+
+- S38 `/jsz` JetStream 关闭投影与查询校验子集（单节点、明文 HTTP）：
+  - 新增 `/jsz` 路由并先累计 `http_req_stats["/jsz"]`；按参考 `HandleJsz` 的固定顺序解码 `accounts`、`streams`、`consumers`、`direct-consumers`、`config`、`offset`、`limit`、`leader-only`、`raft`、`stream-leader-only`（空值 false/0；非法布尔/整数/溢出 Go 精确 400 文案；多参数错误按该顺序先报）；
+  - JetStream 关闭时返回参考 `Jsz` 的零值 `JSInfo` + `disabled:true`：`server_id/now`、`memory/storage/reserved_memory/reserved_storage/accounts/ha_assets` 全 0、`api:{total:0,errors:0,level:0}`、`config:{max_memory:0,max_storage:0}`、`streams/consumers/messages/bytes/total` 全 0；合法查询参数（含 acc/offset/limit/leader-only=false）对 disabled 投影无影响；
+  - `leader-only=1/true` 且 JS off 返回 400 纯文本 `filtered response: not leader`（对应 `errSkipZreq` 分支）；JS on 的 `/jsz` 在参数校验后明确返回 501 `jetstream /jsz is not supported`（参考 200 动态/机器相关字段，未对齐）；
+  - 新增 `tests/differential/monitoring_jsz.py`、`tests/interop/monitoring_jsz.py`（HTTP-only）；clean-test 增加第 62/63 步（共 **63 步**），日志 88–90，报告 `monitoring-jsz-report.json` 与 `interop-monitoring-jsz-*.json`；
+  - 新增 S38 五图文档；版本 **0.33.0**，**38 个场景、190 张 Mermaid 图**。
+
+### 测试与验证
+
+- Rust 总 **96 通过，0 失败**：库单元 32、monitoring **13**（新增 `jsz_disabled_projection_query_validation_and_error_order` 与 `jsz_enabled_is_explicitly_unsupported_after_query_validation`）、core15、governance8、authorization6、TLS3、JetStream19；
+- S38 差分 **25 个归一化事件**一致：10 个合法 disabled 查询投影（默认/全 flag/空值/acc/truthy 变体/offset limit）+ 15 个 400 错误（10 类 bool/int/overflow、2 个解码顺序、leader-only 1/true、JS off 的 `filtered response: not leader`）；
+- S38 HTTP interop 参考/候选分别通过 **25 个检查**（完整 disabled JSON 精确相等、status/Content-Type/400 原文）；
+- 额外探测参考 JS on `/jsz`：返回动态 machine limits、store_dir、accounts/account_details 与 API level，属未实现范围，候选明确 501（参数非法仍先 400）；
+- clean-test **63 步**，证据输出 `artifacts/verification/v0.33.0/`。
+
+### 尚未实现 / 仅子集
+
+- `/jsz` 仅支持 **JetStream 关闭**的 disabled 投影；JetStream 开启时返回 501（参考 200 完整 JSInfo：machine-specific max_memory/max_storage/store_dir/sync_interval/strict、limits、API level、accounts、account_details、streams/consumers/messages/bytes 等动态统计）；
+- JS on 的 `leader-only` 集群过滤、`acc/accounts/streams/consumers/direct-consumers/config/raft/stream-leader-only` 实际筛选、stream/consumer 详情与 meta cluster 信息均未实现；
+- 仍缺集群 routes/gateway/leafnode、file/Raft、MQTT/WebSocket、nkey/JWT/operator、多账户、HTTP auth/HTTPS、完整配置/热重载，以及 `$SYS` 动态详情、`/subsz` 活动后 aggregate/`$SYS` 等已在前面版本声明的未对齐项（见验证文档）。
+
 ## [0.32.0] - 2026-12-21
 
 ### 新增
@@ -1223,3 +1248,4 @@
 [0.30.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.30.0
 [0.31.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.31.0
 [0.32.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.32.0
+[0.33.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.33.0

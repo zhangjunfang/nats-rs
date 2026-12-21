@@ -35,13 +35,13 @@
 
 ## 验证
 
-- Rust 总 **94 通过，0 失败**（库单元 32 + core15 + governance8 + authorization6 + TLS3 + monitoring **11** + JetStream19）；新增：
+- Rust 总 **96 通过，0 失败**（库单元 32 + core15 + governance8 + authorization6 + TLS3 + monitoring **13** + JetStream19；v0.32.0 时为94/11）；新增：
   - `subsz_pristine_aggregates_query_validation_and_g_details`：基线 aggregate/`$G`/`$SYS`、4 条内部详情、`test` 未命中空列表、未知账户零投影与 offset/limit、空参数、负数/默认值、6 种 400 文案、`varz.http_req_stats["/subsz"]` 计数（16）；
   - `subsz_g_tracks_live_subscriptions_messages_filters_and_removals`：多 SID/队列/UNSUB max 详情排序、`qgroup`/`max`/`msgs` 字段、`test` 过滤、`subs=true` 与编码值、分页/负值/超出末页、无匹配；首次 PUB 缓存 miss 与 fanout3、第二次同客户端 L1 命中与 sid1 达上限自动退订、通配符 `bar.*` 投递、`UNSUB 10 100` 保留 max100、`RemoveBatch` 后统计/详情终态；并断言不支持状态返回 501 文案与未知账户仍为 200 零投影；
 - 差分 `tests/differential/monitoring_subsz.py`：**40 个归一化事件一致**（仅比较已对齐子集；`server_id/now` 归一化；参考内部 4 条 `$SYS.REQ.*` 详情的 cid 3/4 不稳定，规范化为 4；外部客户端 cid、msgs、max、排序等保持精确；每次 HTTP 路径/标签、状态码、Content-Type、完整 JSON 或错误原文参与比较）。覆盖基线 3 个投影、内部详情、20 个查询/校验事件、客户端订阅详情（排序、test、分页、encoding）、首次/第二次 PUB、bar.*、UNSUB max100、断开终态；
 - HTTP interop `tests/interop/monitoring_subsz.py`：复用同一受控 40 事件会话，对参考与候选分别断言 **40 个检查**（与事件一一对应）：完整 8 项 `SublistStats`、`total/offset/limit`、完整 `subscriptions_list` 精确对象（含省略字段）、400 原文；参考/候选均 PASS；
 - 额外独立探测（不入库）覆盖：`test=bar.xyz` 仍匹配 `bar.*`、`test=nomatch`、`qgroup`、`max` 字段显示/省略、negative/zero/large offset/limit、URL 编码的 `$G`/`.*`、未知账户带分页、`subs` 大小写变体、`$SYS`/聚合在客户端活动前后的参考漂移（用于确定明确未对齐边界）；
-- clean-test 从 59 步扩为 **61 步**；S37 差分日志 `85-monitoring-subsz-differential.log`，interop 候选/参考日志 `86/87-interop-monitoring-subsz-*.log`；证据目录 `artifacts/verification/v0.32.0/`；版本检查 37 场景/185 图。
+- clean-test 当前共 **63 步**（S37 引入时为 61 步；S38 增加 88–90 日志）；S37 差分日志 `85-monitoring-subsz-differential.log`，interop 候选/参考日志 `86/87-interop-monitoring-subsz-*.log`；证据目录 `artifacts/verification/v0.32.0/`；版本检查 37 场景/185 图。
 
 ## 不包含 / 明确未对齐（不计为一致）
 
@@ -50,7 +50,7 @@
 - `subs=1` 的 `$SYS` 详情与无 `acc` 聚合详情始终返回 501：参考包含真实系统/账户内部客户端、随机 inbox、基于 server id 的动态 SID 与 56 条内部订阅；候选未实现；JetStream 开启时 `$G` 详情也 501；
 - `acc=$G&subs=1` 的 4 条内部服务导入详情为固定投影（候选 cid4、sid1..4、`msgs=0`；参考内部 cid 3/4 不稳定，比较时规范为4）；不模拟向 `$SYS.REQ.*` 发起真实服务请求时其 `msgs`/响应导入/shadow 订阅的变化；只覆盖 `foo/bar.*/work` 等普通客户端主题；
 - 客户端 cid 偏移 +5 只适用于默认 JS-off 单节点启动（4 个内部客户端）；不覆盖多账户、routes/gateway/leafnode、operator/JWT、file/Raft/集群；
-- 仍缺 `/jsz`、非空 topology、HTTP auth/HTTPS、MQTT/WebSocket、nkey/JWT/operator、完整配置/热重载等全局未实现项（见 `docs/verification.md`）。
+- `/jsz` 另见 S38：仅对齐 JetStream 关闭的 disabled 投影与查询校验，JS on 动态详情仍未实现；非空 topology、HTTP auth/HTTPS、MQTT/WebSocket、nkey/JWT/operator、完整配置/热重载等全局未实现项仍缺（见 `docs/verification.md`）。
 
 ## 1. 业务流程图
 
@@ -267,7 +267,7 @@ sequenceDiagram
 | msgs/max 生命周期 | `nm` 每次投递递增；`UNSUB sid max` 大于 nm 设置 max，达上限强制退订；RemoveBatch 清 cache | `Subscription.delivered` 由 `deliver` 递增；`UNSUB` 更新 max 或 remove；`remove_batch` 清账户 cache | Rust 首次/第二次PUB、UNSUB 10 100、断开终态；差分 after-first/auto/bar/unsubmax/after-disconnect |
 | 分页/空页 | `minoff=min(max(offset,0),total)`；`maxoff=minoff+min(limit,total-minoff)`；空 slice omitempty | 同公式 `usize::try_from` 安全转换；仅非空写 `subscriptions_list` | 差分 offset4/1/99/-5 与 limit2/-1/1024/0；Rust page/past_end/defaults |
 | 聚合/$SYS 动态、`$SYS` 详情、JS on | 参考 200 动态值/真实系统详情 | **未实现**：`g_sublist_is_pristine` 失败或 JS on →501 `subsz is not supported in this state`；`$SYS`/aggregate subs=true 501 | Rust 动态末态 4 条 501 断言；差分/互操作仅覆盖声明子集；文档明确未对齐 |
-| 校验/回归 | S12/S29/S31–S36，全部 HTTP 行为 | 新分支只在 `/subsz`；现有 `/accountz`、`/connz`、`/varz`、S36 缓存逻辑不变 | Rust 94 通过；clean-test 61 步全回归 |
+| 校验/回归 | S12/S29/S31–S38，全部 HTTP 行为 | 新分支只在 `/subsz`；现有 `/accountz`、`/connz`、`/varz`、S36 缓存逻辑不变 | Rust 96 通过；clean-test 63 步全回归 |
 
 **差分结果**：`tests/differential/monitoring_subsz.py` 与参考 **40 个归一化事件一致**（基线投影/内部详情/查询校验/动态详情与统计）。
 

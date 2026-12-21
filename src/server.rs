@@ -3768,6 +3768,27 @@ async fn monitor_connection(mut stream: TcpStream, shared: Arc<ServerShared>) {
                 }
             }
         }
+        "/jsz" => {
+            // Upstream HandleJsz increments the request counter before
+            // decoding any query parameter, including requests that fail.
+            count_http_request(&shared, "/jsz");
+            match jsz_json(&shared, &query) {
+                Ok(value) => {
+                    let body = serde_json::to_vec_pretty(&value).unwrap_or_default();
+                    let _ = write_http_response(&mut stream, 200, "OK", &body, true).await;
+                }
+                Err((status, message)) => {
+                    let reason = if status == 501 {
+                        "Not Implemented"
+                    } else {
+                        "Bad Request"
+                    };
+                    let _ =
+                        write_http_response(&mut stream, status, reason, message.as_bytes(), false)
+                            .await;
+                }
+            }
+        }
         "/routez" => {
             count_http_request(&shared, "/routez");
             let value = serde_json::json!({
@@ -4511,6 +4532,62 @@ fn subsz_json(
         output.insert("subscriptions_list".to_owned(), Value::Array(page));
     }
     Ok(Value::Object(output))
+}
+
+/// `/jsz` JetStream-disabled projection traced to nats-server v2.15.4
+/// `monitor.go` `HandleJsz`/`Jsz`. `HandleJsz` decodes every query parameter
+/// in a fixed order before calling `Jsz`, even when JetStream is disabled.
+/// With JS disabled, `Jsz` sets only `Disabled=true` on the zero-valued
+/// `JSInfo` (plus ID/Now); the embedded zero `JetStreamStats` and empty
+/// `JetStreamConfig` still marshal. `leader-only` enters the `errSkipZreq`
+/// branch and returns 400 "filtered response: not leader".
+///
+/// JetStream-enabled `/jsz` includes machine-specific limits/store paths and
+/// live stream/consumer details; it is outside S38 and explicitly 501 here.
+fn jsz_json(
+    shared: &ServerShared,
+    query: &HashMap<String, String>,
+) -> Result<Value, (u16, String)> {
+    let bad_request = |message: String| (400, message);
+    // Exact decode order in HandleJsz v2.15.4.
+    for key in [
+        "accounts",
+        "streams",
+        "consumers",
+        "direct-consumers",
+        "config",
+    ] {
+        decode_query_bool(query, key).map_err(bad_request)?;
+    }
+    decode_query_i64(query, "offset").map_err(bad_request)?;
+    decode_query_i64(query, "limit").map_err(bad_request)?;
+    let leader_only = decode_query_bool(query, "leader-only").map_err(bad_request)?;
+    decode_query_bool(query, "raft").map_err(bad_request)?;
+    decode_query_bool(query, "stream-leader-only").map_err(bad_request)?;
+    if shared.config.jetstream {
+        return Err((501, "jetstream /jsz is not supported".to_owned()));
+    }
+    if leader_only {
+        return Err((400, "filtered response: not leader".to_owned()));
+    }
+    Ok(serde_json::json!({
+        "server_id": shared.server_id,
+        "now": format_rfc3339(SystemTime::now()),
+        "memory": 0,
+        "storage": 0,
+        "reserved_memory": 0,
+        "reserved_storage": 0,
+        "accounts": 0,
+        "ha_assets": 0,
+        "api": {"total": 0, "errors": 0, "level": 0},
+        "disabled": true,
+        "config": {"max_memory": 0, "max_storage": 0},
+        "streams": 0,
+        "consumers": 0,
+        "messages": 0,
+        "bytes": 0,
+        "total": 0,
+    }))
 }
 
 #[cfg(test)]
