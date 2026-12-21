@@ -1860,7 +1860,7 @@ async fn js_api_json(client: &mut Client, subject: &str, payload: Value, sid: &m
     let body = payload.to_string();
     *sid += 1;
     let request = format!(
-        "SUB {inbox} {}\r\nPUB {subject} {inbox} {}\r\n{}\r\nPING\r\n",
+        "SUB {inbox} {}\r\nPUB {subject} {inbox} {}\r\n{}\r\n",
         *sid,
         body.len(),
         body
@@ -1894,7 +1894,7 @@ async fn jsz_dynamic(monitor: SocketAddr, path: &str) -> Value {
 async fn js_pull_next(client: &mut Client, sid: &str) -> (String, Vec<u8>) {
     let request = format!(
         "SUB _INBOX.pull.js {sid}\r\n\
-         PUB $JS.API.CONSUMER.MSG.NEXT.ORDERS.C1 _INBOX.pull.js 11\r\n{{\"batch\":1}}\r\nPING\r\n"
+         PUB $JS.API.CONSUMER.MSG.NEXT.ORDERS.C1 _INBOX.pull.js 11\r\n{{\"batch\":1}}\r\n"
     );
     client.send_text(&request).await;
     loop {
