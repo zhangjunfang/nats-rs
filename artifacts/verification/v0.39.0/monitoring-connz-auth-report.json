@@ -1,0 +1,162 @@
+{
+  "candidate": "/tmp/nats-rs-clean.iX0OhYgQ/target/release/nats-rs",
+  "candidate_transcript": [
+    [
+      "/connz?auth=1",
+      [
+        200,
+        "application/json",
+        {
+          "authorized": {
+            "alice-client": "alice",
+            "bob-client": "bob",
+            "noauth-guest": "guest"
+          },
+          "num_connections": 3,
+          "total": 3
+        }
+      ]
+    ],
+    [
+      "/connz?auth=true",
+      [
+        200,
+        "application/json",
+        {
+          "authorized": {
+            "alice-client": "alice",
+            "bob-client": "bob",
+            "noauth-guest": "guest"
+          },
+          "num_connections": 3,
+          "total": 3
+        }
+      ]
+    ],
+    [
+      "/connz",
+      [
+        200,
+        "application/json",
+        {
+          "authorized": {
+            "alice-client": "<absent>",
+            "bob-client": "<absent>",
+            "noauth-guest": "<absent>"
+          },
+          "num_connections": 3,
+          "total": 3
+        }
+      ]
+    ],
+    [
+      "/connz?auth=0",
+      [
+        200,
+        "application/json",
+        {
+          "authorized": {
+            "alice-client": "<absent>",
+            "bob-client": "<absent>",
+            "noauth-guest": "<absent>"
+          },
+          "num_connections": 3,
+          "total": 3
+        }
+      ]
+    ],
+    [
+      "/connz?auth=maybe",
+      [
+        400,
+        "text/plain; charset=utf-8",
+        "Error decoding boolean for 'auth': strconv.ParseBool: parsing \"maybe\": invalid syntax"
+      ]
+    ]
+  ],
+  "passed": true,
+  "reference": "/tmp/nats-rs-clean.iX0OhYgQ/reference/nats-server-v2.15.4-linux-amd64/nats-server",
+  "reference_transcript": [
+    [
+      "/connz?auth=1",
+      [
+        200,
+        "application/json",
+        {
+          "authorized": {
+            "alice-client": "alice",
+            "bob-client": "bob",
+            "noauth-guest": "guest"
+          },
+          "num_connections": 3,
+          "total": 3
+        }
+      ]
+    ],
+    [
+      "/connz?auth=true",
+      [
+        200,
+        "application/json",
+        {
+          "authorized": {
+            "alice-client": "alice",
+            "bob-client": "bob",
+            "noauth-guest": "guest"
+          },
+          "num_connections": 3,
+          "total": 3
+        }
+      ]
+    ],
+    [
+      "/connz",
+      [
+        200,
+        "application/json",
+        {
+          "authorized": {
+            "alice-client": "<absent>",
+            "bob-client": "<absent>",
+            "noauth-guest": "<absent>"
+          },
+          "num_connections": 3,
+          "total": 3
+        }
+      ]
+    ],
+    [
+      "/connz?auth=0",
+      [
+        200,
+        "application/json",
+        {
+          "authorized": {
+            "alice-client": "<absent>",
+            "bob-client": "<absent>",
+            "noauth-guest": "<absent>"
+          },
+          "num_connections": 3,
+          "total": 3
+        }
+      ]
+    ],
+    [
+      "/connz?auth=maybe",
+      [
+        400,
+        "text/plain; charset=utf-8",
+        "Error decoding boolean for 'auth': strconv.ParseBool: parsing \"maybe\": invalid syntax"
+      ]
+    ]
+  ],
+  "scenarios": [
+    {
+      "candidate_events": 5,
+      "equal": true,
+      "reference_events": 5,
+      "scenario": "S33-monitoring-connz-auth"
+    }
+  ],
+  "target_nats_server": "v2.15.4"
+}

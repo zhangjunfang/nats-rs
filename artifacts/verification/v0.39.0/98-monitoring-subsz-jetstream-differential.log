@@ -1,0 +1,3 @@
+[PASS] S41-monitoring-subsz-jetstream: 19 normalized events
+report: /mnt/f/DSH-code/nats-rs/artifacts/verification/v0.39.0/monitoring-subsz-jetstream-report.json
+subsz jetstream differential result: PASS

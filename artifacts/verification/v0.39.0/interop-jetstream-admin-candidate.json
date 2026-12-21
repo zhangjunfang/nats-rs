@@ -1,0 +1,35 @@
+{
+  "binary": "/tmp/nats-rs-clean.iX0OhYgQ/target/release/nats-rs",
+  "passed": true,
+  "summary": {
+    "after_delete": {
+      "first_seq": 1,
+      "last_seq": 3,
+      "messages": 2,
+      "num_deleted": 1
+    },
+    "delete_msg_seq": 2,
+    "deleted_msg_get_rejected": true,
+    "nats_py_version": "2.17.0",
+    "remaining_seq_3_data": "again",
+    "stream_names": [
+      "AUDIT",
+      "ORDERS"
+    ],
+    "stream_names_offset_1": [
+      "ORDERS"
+    ],
+    "streams_info": [
+      "AUDIT",
+      "ORDERS"
+    ],
+    "streams_info_offset_1": [
+      "ORDERS"
+    ],
+    "update_stream": {
+      "description": "updated",
+      "max_msgs": 100,
+      "messages_preserved": 3
+    }
+  }
+}

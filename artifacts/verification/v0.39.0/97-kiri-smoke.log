@@ -1,0 +1,17 @@
+[kiri-smoke] candidate Linux binary: F:\DSH-code\nats-rs\.kiri-stage\nats-rs
+[kiri-smoke] starting Kiri engine
+[kiri-smoke] Kiri engine 0.3.3 API 1.47
+[kiri-smoke] pulling nats:2.15.4 (attempt 1)
+[kiri-smoke] pulling debian:bookworm-slim (attempt 1)
+[kiri-smoke] candidate container ad985f2097071eaac81292aa751aa59f23a00efb23c72165ca4d6a12e41c806e client=15720 monitor=15721
+[kiri-smoke] reference container 7bda58c0a1ddf5fba2a52d13b393f1694bd6dc1527ec524e368bc6c27e29f196 client=15722 monitor=15723
+[PASS] protocol-transcript-connect-sub-pub
+[PASS] protocol-transcript-candidate-equals-reference
+[PASS] info-version
+[PASS] jsz-jetstream-on-pristine
+[PASS] accountz-g-jetstream-on-after-pub
+[PASS] subsz-g-jetstream-on-stats
+[PASS] candidate-jsz-js-on-shape
+[PASS] candidate-accountz-g-stats-after-one-pub
+[PASS] candidate-subsz-g-stats-after-one-pub
+[kiri-smoke] PASS (9 checks, candidate and nats-server v2.15.4 both ran in Kiri containers)

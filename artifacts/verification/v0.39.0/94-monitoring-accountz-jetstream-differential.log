@@ -1,0 +1,3 @@
+[PASS] S40-monitoring-accountz-jetstream: 11 normalized events
+report: /mnt/f/DSH-code/nats-rs/artifacts/verification/v0.39.0/monitoring-accountz-jetstream-report.json
+accountz jetstream differential result: PASS

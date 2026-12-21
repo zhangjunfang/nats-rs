@@ -1,0 +1,3 @@
+[PASS] S18-jetstream-cleanup: 14 normalized events
+report: /mnt/f/DSH-code/nats-rs/artifacts/verification/v0.39.0/jetstream-cleanup-report.json
+JetStream cleanup differential result: PASS

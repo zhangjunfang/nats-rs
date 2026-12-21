@@ -1,0 +1,2 @@
+{"handshake_first_round_trip": "encrypted", "missing_client_cert_rejected": true, "mtls_round_trip": "encrypted", "nats_py_version": "2.17.0", "normal_tls_round_trip": "encrypted", "untrusted_server_rejected": true}
+nats-py TLS interop result: PASS (/tmp/nats-rs-clean.iX0OhYgQ/reference/nats-server-v2.15.4-linux-amd64/nats-server)
