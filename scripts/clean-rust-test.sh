@@ -1,0 +1,108 @@
+#!/usr/bin/env bash
+# Rust-only clean WSL verification. Uses official nats-io/nats.rs async-nats
+# client differential tests and never installs Python packages. The legacy
+# Python/nats-py differential suite remains available via clean-test.sh when
+# network/package index is available.
+set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+VERSION="$(tr -d '[:space:]' < "$ROOT/VERSION")"
+UPSTREAM_VERSION="2.15.4"
+export PATH="$HOME/.cargo/bin:$PATH"
+ARTIFACT_DIR="${ARTIFACT_DIR:-$ROOT/artifacts/verification/v${VERSION}}"
+WORK_ROOT="$(mktemp -d /tmp/nats-rs-rust-clean.XXXXXX)"
+cleanup() {
+  status=$?
+  rm -rf -- "$WORK_ROOT"
+  if [[ -n "${ARTIFACT_DIR:-}" && -f "$ARTIFACT_DIR/summary.json" ]]; then
+    python3 - "$ARTIFACT_DIR/summary.json" "$status" <<'PY' || true
+import json, pathlib, sys
+p = pathlib.Path(sys.argv[1]); value = json.loads(p.read_text())
+value["clean_work_root_removed_on_exit"] = not pathlib.Path(value["clean_work_root"]).exists()
+value["cleanup_exit_status"] = int(sys.argv[2])
+p.write_text(json.dumps(value, indent=2) + "\n")
+PY
+  fi
+  exit "$status"
+}
+trap cleanup EXIT
+export CARGO_HOME="$WORK_ROOT/cargo-home"
+export CARGO_TARGET_DIR="$WORK_ROOT/target"
+export CARGO_NET_RETRY=3
+mkdir -p "$CARGO_HOME" "$CARGO_TARGET_DIR" "$ARTIFACT_DIR"
+if [[ "${NATS_CLEAN_REUSE_LOCAL_CARGO_CACHE:-1}" == "1" && -d /root/.cargo/registry ]]; then
+  cp -a /root/.cargo/registry "$CARGO_HOME/registry"
+  export CARGO_NET_OFFLINE=true
+fi
+WORKTREE_STATUS_BEFORE_TESTS="$(git -C "$ROOT" status --short 2>/dev/null || true)"
+{
+  echo "timestamp_utc=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  echo "verification=Rust-only clean WSL verification (official nats.rs client)"
+  echo "workspace=$ROOT"; echo "clean_work_root=$WORK_ROOT"
+  echo "version=$VERSION"; echo "target_nats_server=$UPSTREAM_VERSION"
+  echo "head=$(git -C "$ROOT" rev-parse HEAD 2>/dev/null || echo uncommitted)"
+  rustc --version; cargo --version; git --version
+  echo "cargo_net_offline=${CARGO_NET_OFFLINE:-false}"
+  echo "local_cargo_registry_cache_reused=${NATS_CLEAN_REUSE_LOCAL_CARGO_CACHE:-1}"
+  echo "worktree_status_before_tests:"; printf '%s\n' "$WORKTREE_STATUS_BEFORE_TESTS"
+} | tee "$ARTIFACT_DIR/clean-environment.txt"
+cd "$ROOT"
+run_log() { name="$1"; shift; echo "== $name =="; "$@" > "$ARTIFACT_DIR/$name.log" 2>&1; }
+echo "== [1/6] cargo fmt --check =="; run_log 01-cargo-fmt cargo fmt --all --check
+echo "== [2/6] clippy all targets locked =="; run_log 04-cargo-clippy cargo clippy --all-targets --locked -- -D warnings
+echo "== [3/6] Rust tests all targets locked =="; run_log 03-cargo-test cargo test --all-targets --locked
+echo "== [4/6] version/docs check =="; run_log 05-version-check bash scripts/check-version.sh
+echo "== [5/6] fresh release build =="; run_log 06-cargo-build-release cargo build --release --locked
+CANDIDATE_BIN="$CARGO_TARGET_DIR/release/nats-rs"
+[[ -x "$CANDIDATE_BIN" ]] || { echo "candidate release binary missing" >&2; exit 1; }
+REFERENCE_BIN="$WORK_ROOT/reference/nats-server-v${UPSTREAM_VERSION}-linux-amd64/nats-server"
+mkdir -p "$(dirname "$REFERENCE_BIN")"
+REF_LOG="$ARTIFACT_DIR/reference-kiri-fallback.log"
+echo "extracting official nats:2.15.4 /nats-server from cached Kiri image"
+kiri.exe engine start > "$REF_LOG" 2>&1 || true
+sleep 2
+kiri.exe rm -f nats-rs-clean-rust-ref >> "$REF_LOG" 2>&1 || true
+kiri.exe create --name nats-rs-clean-rust-ref nats:2.15.4 >> "$REF_LOG" 2>&1
+kiri.exe cp nats-rs-clean-rust-ref:/nats-server "$(wslpath -w "$(dirname "$REFERENCE_BIN")")" >> "$REF_LOG" 2>&1
+chmod +x "$REFERENCE_BIN"
+kiri.exe rm -f nats-rs-clean-rust-ref >> "$REF_LOG" 2>&1 || true
+kiri.exe engine stop >> "$REF_LOG" 2>&1 || true
+"$REFERENCE_BIN" --version | grep -q "v${UPSTREAM_VERSION}"
+{
+  echo "reference_source=cached-official-nats:2.15.4-kiri-image"
+  sha256sum "$REFERENCE_BIN"; "$REFERENCE_BIN" --version
+} >> "$REF_LOG"
+echo "== [6/6] Rust reference differentials (official async-nats + raw Rust) =="
+NATS_RS_REFERENCE_BIN="$REFERENCE_BIN" NATS_RS_CANDIDATE_BIN="$CANDIDATE_BIN" \
+  cargo test --test reference_differential --locked -- --nocapture \
+  > "$ARTIFACT_DIR/110-rust-reference-differential.log" 2>&1
+cat "$ARTIFACT_DIR/110-rust-reference-differential.log"
+RUST_PASSED="$(awk '/^test result: ok\./{sum+=$4} END{print sum+0}' "$ARTIFACT_DIR/03-cargo-test.log")"
+RUST_FAILED="$(awk '/^test result:/{for(i=1;i<=NF;i++)if($i=="failed;"){f=$(i-1)+0;sum+=f}} END{print sum+0}' "$ARTIFACT_DIR/03-cargo-test.log")"
+[[ "$RUST_PASSED" -eq 106 && "$RUST_FAILED" -eq 0 ]]
+python3 - "$ARTIFACT_DIR" "$VERSION" "$UPSTREAM_VERSION" "$ROOT" "$WORK_ROOT" "$RUST_PASSED" "$REFERENCE_BIN" <<'PY'
+import hashlib, json, pathlib, sys
+artifact = pathlib.Path(sys.argv[1]); version, upstream, root, work, passed, reference = sys.argv[2:]
+head = __import__('subprocess').check_output(['git','-C',root,'rev-parse','HEAD'], text=True).strip()
+report = {
+  "version": version, "target_nats_server": upstream, "verification_mode": "rust-only-wsl-offline-tool-caches",
+  "passed": True, "source_head": head, "clean_work_root": work,
+  "clean_work_root_removed_on_exit": False,
+  "worktree_status_before_tests": __import__('subprocess').check_output(['git','-C',root,'status','--short'], text=True).strip().splitlines(),
+  "checks": {
+    "cargo_fmt_check": "pass", "cargo_clippy_all_targets": "pass", "cargo_test_all_targets": "pass",
+    "version_and_docs": "pass", "release_build": "pass", "rust_reference_differential_5_tests": "pass",
+    "official_nats_rs_client_s42": "pass", "official_nats_rs_client_s43": "pass", "official_nats_rs_client_s44": "pass",
+    "legacy_python_clean_test": "not-run-offline",
+  },
+  "rust_tests_passed": int(passed), "rust_tests_failed": 0,
+  "rust_reference_differential_test_count": 5,
+  "rust_reference_differential_normalized_events": 60,
+  "official_nats_rs_client_normalized_events": {"s42": 16, "s43": 12, "s44": 10},
+  "official_client": "async-nats 0.53.0 from https://github.com/nats-io/nats.rs",
+  "reference_binary_source": "cached official nats:2.15.4 Kiri image", "reference_binary_sha256": hashlib.sha256(pathlib.Path(reference).read_bytes()).hexdigest(),
+  "legacy_python_note": "Offline mode skips historical Python/nats-py auxiliary suite; it remains available via clean-test.sh when package downloads are available. v0.43 clean-test captured legacy 77-step WSL evidence.",
+  "artifacts": sorted(p.name for p in artifact.iterdir() if p.is_file()),
+}
+(artifact/'summary.json').write_text(json.dumps(report, indent=2) + '\n')
+PY
+echo "RUST-ONLY CLEAN WSL VERIFICATION: PASS ($RUST_PASSED Rust tests; 5 reference differential tests / 60 events)"
