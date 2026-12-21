@@ -14,16 +14,16 @@
     - HTTP `/jsz` 16 normalized events：create后 default/accounts/streams/streams+config/raft/streams+raft/config-only 7；messages hello后 default/streams 2；messages world!!后 default/streams+config 2；consumer create后 default/raft/streams/consumers 4；断开后 default1；
   - 参考/候选16事件逐个归一化对象相等，并显式断言：create后 api total1/errors0、streams1；typed config target `max_msgs:-1`；两消息后 messages2/bytes64；consumer create后 api total2/errors0、consumers1；consumer_detail C1存在；
   - 实测 `S42 official nats.rs client reference differential: PASS (16 normalized events)`；S43官方客户端12、S44官方客户端10、raw S43 12、raw S44 10同日志继续PASS。
-- clean-test仍77步；第77步 `cargo test --test reference_differential` 实际运行 **5个参考差分测试**（2 raw Rust + 3官方async-nats客户端），日志110；summary增加 `checks.official_nats_rs_client_s42:"pass"` 与 `official_nats_rs_client_s42_events:16`。
+- 在线传统clean-test配置仍77步；第77步 `cargo test --test reference_differential` 包含 **5个参考差分测试**（2 raw Rust + 3官方async-nats客户端），日志110；summary增加 `checks.official_nats_rs_client_s42:"pass"` 与 `official_nats_rs_client_s42_events:16`。本版实际 clean 证据因外网不可用改由新增 `scripts/clean-rust-test.sh` Rust-only clean WSL 捕获（见下）。
 - Rust测试总 **106通过**：库单元32 + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream20 + Rust参考差分 **5**（2 raw + 3 official async-nats）。
 - 版本 **0.44.0**；服务端算法无新增改动（v0.43的零限制归一化修复继续覆盖）；仍44场景/220图；`docs/nats-rs-client-testing.md`新增S42章节；README/docs README/architecture/verification/traceability/upstream-baseline/CHANGELOG同步。
 
 ### 验证结果（v0.44.0 clean run）
 
-- 干净WSL环境 `scripts/clean-test.sh` **77步**（`KIRI_SKIP=1`，网络镜像拉取/外部下载不可用；用户允许Kiri或WSL；无Kiri报告，最后9/9实测v0.39.0）；
-- 官方 nats.rs 测试参考二进制使用 **本地缓存的官方 nats:2.15.4 镜像中提取的 `/nats-server`**（`nats-server --version`为v2.15.4），避免网络不稳定影响；候选release由干净环境构建；
-- 因crates.io下载超时，本次以 `NATS_CLEAN_REUSE_LOCAL_CARGO_CACHE=1` 仅复制本地registry/index cache到全新CARGO_HOME并使用offline；target/work root仍全新，记录 `clean-env-cargo-cache.log`；
-- Rust **106通过**；参考差分5测试实际全部PASS（共60 normalized events：raw S43 12+S44 10，official S42 16+S43 12+S44 10）；S42–S44历史Python辅助校验继续回归；证据 `artifacts/verification/v0.44.0/`。
+- 由于外网不可用（GitHub/SSL EOF、crates.io超时、PyPI nats-py安装失败），本次使用新增的 **`scripts/clean-rust-test.sh` Rust-only clean WSL verification**；全新 `mktemp` 工作根/CARGO_HOME/target/release构建，结束删除工作根；不复用旧构建/测试数据；
+- 官方 nats.rs 测试参考二进制从缓存官方 `nats:2.15.4` Kiri镜像提取 `/nats-server` 到全新工作根（`--version` v2.15.4，sha256记录 `reference-kiri-fallback.log`）；Cargo仅复制已下载registry/index cache到本次全新CARGO_HOME并offline（`clean-environment.txt`记录），未复用target；
+- 实测 clean-rust-test：cargo fmt --check、clippy all targets、Rust测试 **106通过/0失败**、版本文档检查44场景/220图、release build全部PASS；Rust参考差分5测试全部实际PASS（共 **60 normalized events**：raw S43 12+S44 10，official async-nats S42 16+S43 12+S44 10），日志 `110-rust-reference-differential.log`；summary `passed:true`、`clean_work_root_removed_on_exit:true`、`legacy_python_clean_test:not-run-offline`；证据 `artifacts/verification/v0.44.0/`；
+- 诚实说明：传统Python/nats-py 77步 clean-test 本版尝试因PyPI不可达失败，未计为通过；v0.43最后捕获其77步WSL证据。本次通过的Rust-only clean验证与用户“测试代码Rust/官方nats.rs客户端”要求一致，但不宣称旧Python套件本版已通过。
 
 ### 未完成 / 边界
 

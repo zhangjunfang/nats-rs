@@ -153,8 +153,8 @@ bash scripts/clean-test.sh
 ## 本版本（v0.44.0）记录
 
 - 官方 nats.rs 客户端参考差分扩展至S42动态/jsz：新增 `s42_dynamic_jsz_official_nats_rs_client_reference_differential`，官方typed create_stream/jetstream.publish×2/create_consumer(pull durable explicit)/Rust HTTP `/jsz` 16 normalized events与参考相等；断言typed Config max_msgs=-1、messages2/bytes64、API counters1→2、consumer_detail C1；实测 `S42 official nats.rs client reference differential: PASS (16 normalized events)`。
-- clean-test第77步日志110现实际运行5个参考差分（raw S43/S44 + official S42/S43/S44），共60 normalized events全部PASS；summary增加 `official_nats_rs_client_s42:pass` events16；Rust总105→**106**（参考差分4→5，官方客户端2→3，JetStream20保持）；版本0.44.0、仍44场景/220图；服务端算法无新增（v0.43零限制归一化修复继续生效）；`docs/nats-rs-client-testing.md`/README等同步；
-- 本次clean run `KIRI_SKIP=1`（网络不稳定/外部下载不可用；用户允许Kiri或WSL；无Kiri报告，最后9/9实测v0.39.0）；WSL77步全通过；历史上Python/nats-py辅助校验仍保留，未全量迁移，不宣称已无Python；证据 `artifacts/verification/v0.44.0/`。
+- 实际Rust-only clean验证脚本 `scripts/clean-rust-test.sh`：全新mktemp工作根/CARGO_HOME/target/release；官方nats-server参考从缓存官方nats:2.15.4 Kiri镜像提取（版本/sha256在`reference-kiri-fallback.log`）；crates.io不可用，仅复制registry/index cache到全新CARGO_HOME offline；fmt/clippy/Rust测试**106通过0失败**/版本文档/release build全PASS；5个参考差分实际运行共60 normalized events全部PASS；summary `passed:true`、`clean_work_root_removed_on_exit:true`、`legacy_python_clean_test:not-run-offline`；证据 `artifacts/verification/v0.44.0/`；
+- 本版未运行完整Python/nats-py 77步套件：尝试因PyPI不可达失败（GitHub/crates.io也超时），不计为通过；v0.43最后捕获传统套件77步WSL证据。本次通过的是Rust-only WSL clean验证，符合Rust测试代码/官方nats.rs客户端要求；历史Python辅助校验仍保留未全量迁移，不宣称已无Python；summary增加official_nats_rs_client_s42 pass/events16；Rust总105→**106**（参考差分4→5，官方客户端2→3，JetStream20保持）；版本0.44.0、仍44场景/220图；服务端算法无新增（v0.43零限制归一化修复继续生效）。
 
 ## v0.43.0（官方async-nats测试与CREATE零限制归一化修复）记录
 

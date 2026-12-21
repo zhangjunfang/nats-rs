@@ -828,5 +828,5 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 ## v0.44.0（官方 nats.rs 客户端参考差分扩展 S42动态/jsz）
 
 - `tests/reference_differential.rs`新增 `s42_dynamic_jsz_official_nats_rs_client_reference_differential`：官方typed create_stream/jetstream.publish×2/create_consumer(pull durable explicit)，Rust HTTP读取16 normalized events；参考/候选相等并断言max_msgs=-1、messages2/bytes64、API counters1→2、consumer_detail C1；实际PASS。
-- clean-test77步第77步实际运行5个参考差分（raw2+official3），共60 normalized events全部PASS；summary增加official_nats_rs_client_s42 pass/events16；Rust总**106**（32单元+15 core+8 governance+6 authorization+3 TLS+17 monitoring+20 JetStream+5 Rust external reference differential）；版本0.44.0、仍44场景/220图；服务端算法无新增；`docs/nats-rs-client-testing.md`更新；
-- clean run用KIRI_SKIP=1（网络不可用；允许Kiri或WSL；无Kiri报告，最后9/9实测v0.39.0），WSL通过；历史Python辅助校验未全量迁移，不宣称已无Python。
+- 本版运行 `scripts/clean-rust-test.sh` Rust-only clean WSL：全新工作根/CARGO_HOME/target，参考官方nats-server从缓存官方nats:2.15.4 Kiri镜像提取，cargo仅复制registry/index cache offline；fmt/clippy/Rust测试106通过0失败/版本文档/release build全PASS；5个参考差分实际运行共60 normalized events PASS（raw2+official3）；summary passed true/clean_work_root_removed true/legacy_python_clean_test not-run-offline；版本0.44.0、仍44场景/220图；服务端算法无新增；`docs/nats-rs-client-testing.md`更新；
+- 完整传统Python/nats-py 77步clean-test因PyPI不可达本版未通过、不计为通过（v0.43最后捕获其WSL证据）；历史Python辅助校验未全量迁移，不宣称已无Python；最终回答明确Rust-only clean验证范围。
