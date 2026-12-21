@@ -1,0 +1,2 @@
+checked 10 jsz-consumer-redelivery assertions from 10 events
+HTTP jsz-consumer-redelivery interop result: PASS (/tmp/nats-rs-clean.qJIlZP35/reference/nats-server-v2.15.4-linux-amd64/nats-server)

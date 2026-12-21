@@ -698,7 +698,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - 上游：`server/monitor.go` `accountDetail` consumer.info；`server/consumer.go` `-NAK`/redelivery pending state、`pending.deliveries`/rdc、`NumRedelivered`/`NumAckPending`/`NumPending`、`Delivered/AckFloor.LastActive`；`server/jetstream_api.go` `CONSUMER.MSG.NEXT`/ACK不计API counters。
 - Rust：`src/server.rs` 复用 `JsConsumer.pending.deliveries/redeliver_at`、`last_active/ack_last_active`、`js_ack` `-NAK`分支、redelivery_messages路径、`js_consumer_json` num_redelivered=Σpending.deliveries>1/pending计数/条件last_active；本版无新增服务端算法分支，仅新增正式场景测试/文档/差分/interop。
 - 图与说明：[S44-monitoring-jsz-consumer-redelivery.md](scenarios/S44-monitoring-jsz-consumer-redelivery.md)。
-- 验证：`tests/monitoring.rs` 17（新增 `jsz_consumer_detail_tracks_nak_redelivery`，总100）；库单元32；`monitoring_jsz_consumer_redelivery.py` 10事件；interop参考/候选各10检查；S43/S42回归、Kiri9；clean-test76步，日志107–109。
+- 验证：`tests/monitoring.rs` 17（新增 `jsz_consumer_detail_tracks_nak_redelivery`，总100）；库单元32；`monitoring_jsz_consumer_redelivery.py` 10事件；interop参考/候选各10检查；S43/S42回归；clean-test76步，日志107–109；Kiri本次因镜像拉取网络挂起超时按设计skipped（最后9/9实测为v0.39.0）。
 - 明确差异：仅单节点/单账户/单durable pull consumer C1 单pending立即NAK重投；ack_wait超时自动重投、多次连续NAK/max_deliver/延迟NAK/多pending聚合num_redelivered差异、push、持续waiting/no_wait/heartbeat、deliver_subject/flow control/idle heartbeat、pause/priority_groups、consumer更新/删除、direct consumers、cluster/file/Raft/mirror/source/DIRECT.GET counters/多账户等未实现。
 
 ## 非场景性的版本追踪
@@ -801,5 +801,5 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 ## v0.40.0（S44 `/jsz` consumer_detail NAK重投、last_active、num_redelivered）
 
 - 实现/验证 S44：复用 S43 last_active/ack_last_active 与 pending.deliveries/redeliver_at；-NAK 后待重投不改变计数；重投 delivered consumer_seq2/stream_seq1、num_redelivered1、ackpending1/pending1；ACK重投 floor2/1、redelivered0、pending1；第二新消息delivered3/2/pending0、ACK floor3/2；API counters全序列2/0。
-- Rust **100**通过（32单元+15 core+8 governance+6 authorization+3 TLS+17 monitoring+19 JetStream）；S44差分**10事件**、interop参考/候选各**10检查**；S43/S42回归、Kiri9检查；clean-test **76步**全部通过（第75 S44差分/log107、76 interop/log108–109；Kiri仍68/log97）；版本0.40.0、**44场景/220图**；证据 `artifacts/verification/v0.40.0/`。
+- Rust **100**通过（32单元+15 core+8 governance+6 authorization+3 TLS+17 monitoring+19 JetStream）；S44差分**10事件**、interop参考/候选各**10检查**；S43/S42回归；Kiri本次skipped（镜像拉取超时；最后9/9实测v0.39.0）；clean-test **76步**WSL全部通过（第75 S44差分/log107、76 interop/log108–109；Kiri仍68/log97）；版本0.40.0、**44场景/220图**；证据 `artifacts/verification/v0.40.0/`。
 - 明确限制：仅单pending立即NAK重投子集；服务端算法本版未改；其余边界见S44文档。

@@ -109,7 +109,7 @@ bash scripts/clean-test.sh
   - stream_detail（streams=1 或 consumers=1且无consumer）：name/created/cluster leader/state；state含messages/bytes/first_seq/first_ts/last_seq/last_ts/consumer_count/num_subjects（有消息时）；`config=1` 输出 target config（仅保留 `_nats.req.level` 与用户metadata，剥离 `_nats.level`/`_nats.ver`）；`raft=1` 单节点 leaders计数；原始空账户 S39 与 JS off S38保持。
 - S42 **明确未对齐**（v0.38当时）：存在consumer时consumer_detail当时501；v0.39 S43已对齐该pull consumer子集（见下）。其余仍未实现：direct consumer、file/Raft集群、mirror/source、replicas/peer/meta_cluster、stream/consumer删除/更新完整动态详情、DIRECT.GET counters；不把通用wrapper计数外推为所有JetStream状态1:1。
 - S41 **明确未对齐**：JS-on `$G` 仅普通应用主题、无API活动；真实 `$JS.API.>` fanout/响应/shadow不建模；JS-on `$SYS`/aggregate/详情不输出固定猜测值；`/jsz` 的动态子集见S42/S43（consumer_detail单节点pull/ACK子集已实现，其余见S43边界）。
-- **Kiri 容器冒烟（v0.36引入，v0.37更新为9检查）**：响应“使用 kiri 测试”要求，真实调用 Kiri容器运行时（非NATS协议客户端；本机engine0.3.3/API1.47）运行候选与官方nats-server v2.15.4容器，9检查见上表。脚本 `scripts/kiri-smoke.ps1`；clean-test 第68/70步在检测到`kiri.exe`+`powershell.exe`且`KIRI_SKIP!=1`时自动拷贝干净构建的候选到`.kiri-stage`，运行后删除stage、移除镜像、仅当引擎由脚本启动时才停止；缺Kiri的环境该步`skipped`、不伪造报告。**覆盖边界**：只覆盖 JS on 原始空账户连接/订阅/普通发布、`/jsz`、`/accountz?acc=$G`与`/subsz?acc=$G`一次发布后的成功路径；不覆盖TLS/认证/负向协议/真实Stream/KV/集群，也不替代WSL差分与nats-py互操作。
+- **Kiri 容器冒烟（v0.36引入，v0.37更新为9检查）**：响应“使用 kiri 测试”要求，真实调用 Kiri容器运行时（非NATS协议客户端；本机engine0.3.3/API1.47）运行候选与官方nats-server v2.15.4容器，9检查见上表（最后实测v0.39.0；v0.40 clean run因Docker Hub镜像拉取挂起，`KIRI_TIMEOUT=120`超时后按设计skipped，无报告）。脚本 `scripts/kiri-smoke.ps1`；clean-test 第68/76步在检测到`kiri.exe`+`powershell.exe`且`KIRI_SKIP!=1`时自动拷贝干净构建的候选到`.kiri-stage`，运行后删除stage、移除镜像、仅当引擎由脚本启动时才停止；缺Kiri/超时的环境该步`skipped`、不伪造报告。**覆盖边界**：只覆盖 JS on 原始空账户连接/订阅/普通发布、`/jsz`、`/accountz?acc=$G`与`/subsz?acc=$G`一次发布后的成功路径；不覆盖TLS/认证/负向协议/真实Stream/KV/集群，也不替代WSL差分与nats-py互操作。
 - S34–S41 的图表/追踪/实现/测试同步：41 个场景、205 张 Mermaid 图（每场景 5 张、2 张时序图）；Rust 99 通过；S34–S36 差分 22 事件、interop 13 检查；S37 差分 40 事件、interop 40 检查；S38 差分 25 事件、interop 25 检查；S39 差分 28 事件、interop 28 检查；S40 差分 11 事件、interop 11 检查；S41 差分 19 事件、interop 19 检查；S42 差分 22 事件、interop 22 检查；S43 差分 12 事件、interop 12 检查；S44 差分 10 事件、interop 10 检查；Kiri 容器冒烟 9 检查；clean-test 76 步。
 - 其它明确未对齐仍保留：
   - `$G` `/accountz`：S36 JS off动态；S40 JS on普通应用主题动态可用，但`js_api_activity=true`后501；`$SYS` `/accountz`：JS off idle无客户端56/4 exports；JS on始终501（参考内部统计无客户端也异步漂移，v0.37修正）；`/subsz?acc=$G` JS on由S41对齐，JS-on `$SYS`/聚合501；
@@ -153,7 +153,7 @@ bash scripts/clean-test.sh
 ## 本版本（v0.40.0）记录
 
 - 实现/验证 S44 `/jsz` consumer_detail NAK重投：复用S43 last_active/ack_last_active与既有pending.deliveries/redeliver_at；服务端算法无新增分支；新增Rust `jsz_consumer_detail_tracks_nak_redelivery`（monitoring16→17，总100）；新增S44差分/interop各10；clean-test74→76步（75差分/log107、76 interop/log108–109），summary增加S44 keys；新增S44五图文档；版本0.40.0、44场景/220图；
-  - 实测：clean-test76步全通过；Rust100；S44差分10/interop10；S43/S42回归；Kiri9；证据 `artifacts/verification/v0.40.0/`。
+  - 实测：clean-test76步全通过；Rust100；S44差分10/interop10；S43/S42回归；证据 `artifacts/verification/v0.40.0/`。**Kiri本次skipped**：Docker Hub镜像拉取挂起，`KIRI_TIMEOUT=120`超时后按设计停止Kiri并继续WSL；summary `kiri_container_smoke=skipped`、`kiri_smoke=null`、无kiri报告；未声称Kiri通过；WSL路径全部通过。Kiri 9/9最后实测为v0.39.0。
 
 ## v0.39.0（S43 `/jsz` consumer_detail、pull/ACK、last_active）记录
 

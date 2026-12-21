@@ -1,0 +1,206 @@
+{
+  "candidate": "/tmp/nats-rs-clean.qJIlZP35/target/release/nats-rs",
+  "candidate_transcript": [
+    [
+      "/routez",
+      [
+        200,
+        "application/json",
+        {
+          "now": "<now>",
+          "num_routes": 0,
+          "routes": [],
+          "server_id": "<server_id>",
+          "server_name": "topology-diff"
+        }
+      ]
+    ],
+    [
+      "/routez?subs=1",
+      [
+        200,
+        "application/json",
+        {
+          "now": "<now>",
+          "num_routes": 0,
+          "routes": [],
+          "server_id": "<server_id>",
+          "server_name": "topology-diff"
+        }
+      ]
+    ],
+    [
+      "/routez?route=1",
+      [
+        200,
+        "application/json",
+        {
+          "now": "<now>",
+          "num_routes": 0,
+          "routes": [],
+          "server_id": "<server_id>",
+          "server_name": "topology-diff"
+        }
+      ]
+    ],
+    [
+      "/gatewayz",
+      [
+        200,
+        "application/json",
+        {
+          "inbound_gateways": {},
+          "now": "<now>",
+          "outbound_gateways": {},
+          "server_id": "<server_id>"
+        }
+      ]
+    ],
+    [
+      "/gatewayz?accs=1",
+      [
+        200,
+        "application/json",
+        {
+          "inbound_gateways": {},
+          "now": "<now>",
+          "outbound_gateways": {},
+          "server_id": "<server_id>"
+        }
+      ]
+    ],
+    [
+      "/leafz",
+      [
+        200,
+        "application/json",
+        {
+          "leafnodes": 0,
+          "leafs": [],
+          "now": "<now>",
+          "server_id": "<server_id>"
+        }
+      ]
+    ],
+    [
+      "/leafz?subs=1",
+      [
+        200,
+        "application/json",
+        {
+          "leafnodes": 0,
+          "leafs": [],
+          "now": "<now>",
+          "server_id": "<server_id>"
+        }
+      ]
+    ]
+  ],
+  "passed": true,
+  "reference": "/tmp/nats-rs-clean.qJIlZP35/reference/nats-server-v2.15.4-linux-amd64/nats-server",
+  "reference_transcript": [
+    [
+      "/routez",
+      [
+        200,
+        "application/json",
+        {
+          "now": "<now>",
+          "num_routes": 0,
+          "routes": [],
+          "server_id": "<server_id>",
+          "server_name": "topology-diff"
+        }
+      ]
+    ],
+    [
+      "/routez?subs=1",
+      [
+        200,
+        "application/json",
+        {
+          "now": "<now>",
+          "num_routes": 0,
+          "routes": [],
+          "server_id": "<server_id>",
+          "server_name": "topology-diff"
+        }
+      ]
+    ],
+    [
+      "/routez?route=1",
+      [
+        200,
+        "application/json",
+        {
+          "now": "<now>",
+          "num_routes": 0,
+          "routes": [],
+          "server_id": "<server_id>",
+          "server_name": "topology-diff"
+        }
+      ]
+    ],
+    [
+      "/gatewayz",
+      [
+        200,
+        "application/json",
+        {
+          "inbound_gateways": {},
+          "now": "<now>",
+          "outbound_gateways": {},
+          "server_id": "<server_id>"
+        }
+      ]
+    ],
+    [
+      "/gatewayz?accs=1",
+      [
+        200,
+        "application/json",
+        {
+          "inbound_gateways": {},
+          "now": "<now>",
+          "outbound_gateways": {},
+          "server_id": "<server_id>"
+        }
+      ]
+    ],
+    [
+      "/leafz",
+      [
+        200,
+        "application/json",
+        {
+          "leafnodes": 0,
+          "leafs": [],
+          "now": "<now>",
+          "server_id": "<server_id>"
+        }
+      ]
+    ],
+    [
+      "/leafz?subs=1",
+      [
+        200,
+        "application/json",
+        {
+          "leafnodes": 0,
+          "leafs": [],
+          "now": "<now>",
+          "server_id": "<server_id>"
+        }
+      ]
+    ]
+  ],
+  "scenarios": [
+    {
+      "candidate_events": 7,
+      "equal": true,
+      "reference_events": 7,
+      "scenario": "S31-monitoring-topology-empty"
+    }
+  ],
+  "target_nats_server": "v2.15.4"
+}

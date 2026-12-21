@@ -23,7 +23,8 @@
 
 - clean-test **76步全通过**，证据 `artifacts/verification/v0.40.0/`；
 - Rust **100通过**（32单元+15 core+8 governance+6 authorization+3 TLS+17 monitoring+19 JetStream）；
-- S44差分10事件一致；HTTP interop参考/候选各10检查通过；S43/S42回归、Kiri9/9。
+- S44差分10事件一致；HTTP interop参考/候选各10检查通过；S43/S42回归通过；
+- **测试环境说明**：本次 clean run 的 Kiri 容器步骤因 Docker Hub 镜像拉取网络挂起，外层120s超时后按设计标记 `kiri_container_smoke=skipped`/`kiri_smoke=null`，未生成Kiri报告、未冒充通过；WSL clean-test其余步骤全部通过，满足用户“kiri或者wsl测试”的WSL路径。Kiri 9/9最后实测为v0.39.0，保留在 v0.39.0 证据；本版服务端算法未改。
 
 ### 明确未实现 / 边界
 

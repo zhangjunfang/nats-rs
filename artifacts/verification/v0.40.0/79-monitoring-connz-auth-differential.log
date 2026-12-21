@@ -1,0 +1,3 @@
+[PASS] S33-monitoring-connz-auth: 5 normalized events
+report: /mnt/f/DSH-code/nats-rs/artifacts/verification/v0.40.0/monitoring-connz-auth-report.json
+connz auth differential result: PASS

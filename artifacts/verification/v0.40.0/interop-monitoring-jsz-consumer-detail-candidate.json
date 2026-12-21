@@ -1,0 +1,69 @@
+{
+  "binary": "/tmp/nats-rs-clean.qJIlZP35/target/release/nats-rs",
+  "passed": true,
+  "summary": {
+    "checks": [
+      {
+        "event": "after-create-consumers",
+        "path": "/jsz?consumers=1",
+        "status": 200
+      },
+      {
+        "event": "after-create-consumers-config",
+        "path": "/jsz?consumers=1&config=1",
+        "status": 200
+      },
+      {
+        "event": "after-create-streams-consumers",
+        "path": "/jsz?streams=1&consumers=1",
+        "status": 200
+      },
+      {
+        "event": "after-create-acc-consumers",
+        "path": "/jsz?acc=$G&consumers=1",
+        "status": 200
+      },
+      {
+        "event": "after-create-consumers-limit1",
+        "path": "/jsz?consumers=1&offset=0&limit=1",
+        "status": 200
+      },
+      {
+        "event": "after-deliver-first-unacked",
+        "path": "/jsz?consumers=1",
+        "status": 200
+      },
+      {
+        "event": "after-ack-first",
+        "path": "/jsz?consumers=1",
+        "status": 200
+      },
+      {
+        "event": "after-ack-first-config",
+        "path": "/jsz?consumers=1&config=1",
+        "status": 200
+      },
+      {
+        "event": "after-deliver-second-unacked",
+        "path": "/jsz?consumers=1",
+        "status": 200
+      },
+      {
+        "event": "after-ack-second",
+        "path": "/jsz?consumers=1",
+        "status": 200
+      },
+      {
+        "event": "after-ack-second-streams-consumers",
+        "path": "/jsz?streams=1&consumers=1&config=1",
+        "status": 200
+      },
+      {
+        "event": "after-disconnect-consumers",
+        "path": "/jsz?consumers=1",
+        "status": 200
+      }
+    ],
+    "events": 12
+  }
+}

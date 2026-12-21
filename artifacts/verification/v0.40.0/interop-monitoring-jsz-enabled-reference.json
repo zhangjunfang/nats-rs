@@ -1,0 +1,205 @@
+{
+  "binary": "/tmp/nats-rs-clean.qJIlZP35/reference/nats-server-v2.15.4-linux-amd64/nats-server",
+  "passed": true,
+  "summary": {
+    "checks": [
+      {
+        "account_details": false,
+        "content_type": "application/json",
+        "event": "default",
+        "path": "/jsz",
+        "status": 200
+      },
+      {
+        "account_details": true,
+        "content_type": "application/json",
+        "event": "accounts",
+        "path": "/jsz?accounts=1",
+        "status": 200
+      },
+      {
+        "account_details": true,
+        "content_type": "application/json",
+        "event": "streams",
+        "path": "/jsz?streams=1",
+        "status": 200
+      },
+      {
+        "account_details": true,
+        "content_type": "application/json",
+        "event": "consumers",
+        "path": "/jsz?consumers=1",
+        "status": 200
+      },
+      {
+        "account_details": false,
+        "content_type": "application/json",
+        "event": "direct-consumers",
+        "path": "/jsz?direct-consumers=1",
+        "status": 200
+      },
+      {
+        "account_details": false,
+        "content_type": "application/json",
+        "event": "config",
+        "path": "/jsz?config=1",
+        "status": 200
+      },
+      {
+        "account_details": false,
+        "content_type": "application/json",
+        "event": "raft",
+        "path": "/jsz?raft=1",
+        "status": 200
+      },
+      {
+        "account_details": false,
+        "content_type": "application/json",
+        "event": "stream-leader-only",
+        "path": "/jsz?stream-leader-only=1",
+        "status": 200
+      },
+      {
+        "account_details": false,
+        "content_type": "application/json",
+        "event": "leader-only-one",
+        "path": "/jsz?leader-only=1",
+        "status": 200
+      },
+      {
+        "account_details": false,
+        "content_type": "application/json",
+        "event": "leader-only-true",
+        "path": "/jsz?leader-only=true",
+        "status": 200
+      },
+      {
+        "account_details": true,
+        "content_type": "application/json",
+        "event": "acc-g",
+        "path": "/jsz?acc=$G",
+        "status": 200
+      },
+      {
+        "account_details": false,
+        "content_type": "application/json",
+        "event": "acc-unknown",
+        "path": "/jsz?acc=NOPE",
+        "status": 200
+      },
+      {
+        "account_details": false,
+        "content_type": "application/json",
+        "event": "acc-sys",
+        "path": "/jsz?acc=$SYS",
+        "status": 200
+      },
+      {
+        "account_details": true,
+        "content_type": "application/json",
+        "event": "all-flags-acc-g",
+        "path": "/jsz?acc=$G&accounts=1&streams=1&consumers=1&direct-consumers=1&config=1&raft=1&stream-leader-only=1&leader-only=1",
+        "status": 200
+      },
+      {
+        "account_details": false,
+        "content_type": "application/json",
+        "event": "accounts-offset1-limit1",
+        "path": "/jsz?accounts=1&offset=1&limit=1",
+        "status": 200
+      },
+      {
+        "account_details": true,
+        "content_type": "application/json",
+        "event": "accounts-offsetneg-limitneg",
+        "path": "/jsz?accounts=1&offset=-2&limit=-1",
+        "status": 200
+      },
+      {
+        "account_details": true,
+        "content_type": "application/json",
+        "event": "accounts-offset0-limit2",
+        "path": "/jsz?accounts=1&offset=0&limit=2",
+        "status": 200
+      },
+      {
+        "account_details": false,
+        "content_type": "application/json",
+        "event": "accounts-offset5-limit1",
+        "path": "/jsz?accounts=1&offset=5&limit=1",
+        "status": 200
+      },
+      {
+        "account_details": true,
+        "content_type": "application/json",
+        "event": "acc-unknown-accounts",
+        "path": "/jsz?acc=NOPE&accounts=1",
+        "status": 200
+      },
+      {
+        "account_details": false,
+        "content_type": "application/json",
+        "event": "acc-unknown-streams",
+        "path": "/jsz?acc=NOPE&streams=1",
+        "status": 200
+      },
+      {
+        "account_details": false,
+        "content_type": "application/json",
+        "event": "acc-unknown-consumers",
+        "path": "/jsz?acc=NOPE&consumers=1",
+        "status": 200
+      },
+      {
+        "account_details": true,
+        "content_type": "application/json",
+        "event": "direct-consumers-acc-g",
+        "path": "/jsz?direct-consumers=1&acc=$G",
+        "status": 200
+      },
+      {
+        "account_details": false,
+        "content_type": "application/json",
+        "event": "leader-only-false",
+        "path": "/jsz?leader-only=false",
+        "status": 200
+      },
+      {
+        "account_details": true,
+        "content_type": "application/json",
+        "event": "accounts-offset1-limitneg",
+        "path": "/jsz?accounts=1&offset=1&limit=-1",
+        "status": 200
+      },
+      {
+        "account_details": null,
+        "content_type": "text/plain; charset=utf-8",
+        "event": "accounts-maybe",
+        "path": "/jsz?accounts=maybe",
+        "status": 400
+      },
+      {
+        "account_details": null,
+        "content_type": "text/plain; charset=utf-8",
+        "event": "offset-maybe",
+        "path": "/jsz?offset=maybe",
+        "status": 400
+      },
+      {
+        "account_details": null,
+        "content_type": "text/plain; charset=utf-8",
+        "event": "leader-only-maybe",
+        "path": "/jsz?leader-only=maybe",
+        "status": 400
+      },
+      {
+        "account_details": null,
+        "content_type": "text/plain; charset=utf-8",
+        "event": "limit-overflow",
+        "path": "/jsz?limit=999999999999999999999999",
+        "status": 400
+      }
+    ],
+    "events": 28
+  }
+}

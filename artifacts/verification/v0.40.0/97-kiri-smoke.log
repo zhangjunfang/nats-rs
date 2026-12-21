@@ -1,0 +1,4 @@
+[kiri-smoke] candidate Linux binary: F:\DSH-code\nats-rs\.kiri-stage\nats-rs
+[kiri-smoke] starting Kiri engine
+[kiri-smoke] Kiri engine 0.3.3 API 1.47
+[kiri-smoke] pulling debian:bookworm-slim (attempt 1)

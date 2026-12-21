@@ -1,0 +1,119 @@
+{
+  "binary": "/tmp/nats-rs-clean.qJIlZP35/target/release/nats-rs",
+  "passed": true,
+  "summary": {
+    "checks": [
+      {
+        "event": "after-missing-api-skip",
+        "path": "/jsz",
+        "status": 200
+      },
+      {
+        "event": "after-missing-api-accounts-skip",
+        "path": "/jsz?accounts=1",
+        "status": 200
+      },
+      {
+        "event": "after-missing-api-consumers-unsupported",
+        "path": "/jsz?consumers=1",
+        "status": 200
+      },
+      {
+        "event": "after-create-default",
+        "path": "/jsz",
+        "status": 200
+      },
+      {
+        "event": "after-create-accounts",
+        "path": "/jsz?accounts=1",
+        "status": 200
+      },
+      {
+        "event": "after-create-streams",
+        "path": "/jsz?streams=1",
+        "status": 200
+      },
+      {
+        "event": "after-create-streams-config",
+        "path": "/jsz?streams=1&config=1",
+        "status": 200
+      },
+      {
+        "event": "after-create-raft",
+        "path": "/jsz?raft=1",
+        "status": 200
+      },
+      {
+        "event": "after-create-streams-raft",
+        "path": "/jsz?streams=1&raft=1",
+        "status": 200
+      },
+      {
+        "event": "after-create-config-only",
+        "path": "/jsz?config=1",
+        "status": 200
+      },
+      {
+        "event": "after-one-message-default",
+        "path": "/jsz",
+        "status": 200
+      },
+      {
+        "event": "after-one-message-streams",
+        "path": "/jsz?streams=1",
+        "status": 200
+      },
+      {
+        "event": "after-two-messages-default",
+        "path": "/jsz",
+        "status": 200
+      },
+      {
+        "event": "after-two-messages-streams-config",
+        "path": "/jsz?streams=1&config=1",
+        "status": 200
+      },
+      {
+        "event": "after-consumer-default",
+        "path": "/jsz",
+        "status": 200
+      },
+      {
+        "event": "after-consumer-raft",
+        "path": "/jsz?raft=1",
+        "status": 200
+      },
+      {
+        "event": "after-consumer-streams",
+        "path": "/jsz?streams=1",
+        "status": 200
+      },
+      {
+        "event": "after-stream-info-default",
+        "path": "/jsz",
+        "status": 200
+      },
+      {
+        "event": "after-consumer-info-default",
+        "path": "/jsz",
+        "status": 200
+      },
+      {
+        "event": "after-consumer-info-accounts",
+        "path": "/jsz?accounts=1",
+        "status": 200
+      },
+      {
+        "event": "after-consumer-info-streams-config",
+        "path": "/jsz?streams=1&config=1",
+        "status": 200
+      },
+      {
+        "event": "after-disconnect-default",
+        "path": "/jsz",
+        "status": 200
+      }
+    ],
+    "events": 22
+  }
+}

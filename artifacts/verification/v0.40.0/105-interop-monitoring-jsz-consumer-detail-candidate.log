@@ -1,0 +1,2 @@
+checked 12 jsz-consumer-detail assertions from 12 events
+HTTP jsz-consumer-detail interop result: PASS (/tmp/nats-rs-clean.qJIlZP35/target/release/nats-rs)
