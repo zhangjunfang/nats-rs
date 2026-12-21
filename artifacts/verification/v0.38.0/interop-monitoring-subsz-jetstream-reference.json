@@ -1,0 +1,123 @@
+{
+  "binary": "/tmp/nats-rs-clean.jxh343UD/reference/nats-server-v2.15.4-linux-amd64/nats-server",
+  "passed": true,
+  "summary": {
+    "checks": [
+      {
+        "event": "idle-stats",
+        "path": "/subsz?acc=$G",
+        "status": 200,
+        "total": 0
+      },
+      {
+        "event": "idle-details",
+        "path": "/subsz?subs=1&acc=$G",
+        "status": 200,
+        "total": 5
+      },
+      {
+        "event": "idle-page",
+        "path": "/subsz?subs=1&acc=$G&offset=1&limit=6",
+        "status": 200,
+        "total": 5
+      },
+      {
+        "event": "idle-test-miss",
+        "path": "/subsz?subs=1&acc=$G&test=foo",
+        "status": 200,
+        "total": 0
+      },
+      {
+        "event": "idle-offset-limit-defaults",
+        "path": "/subsz?acc=$G&offset=-3&limit=0",
+        "status": 200,
+        "total": 0
+      },
+      {
+        "event": "idle-unknown",
+        "path": "/subsz?subs=1&acc=BAD",
+        "status": 200,
+        "total": 0
+      },
+      {
+        "event": "after-subs-stats",
+        "path": "/subsz?acc=$G",
+        "status": 200,
+        "total": 0
+      },
+      {
+        "event": "after-subs-details",
+        "path": "/subsz?subs=1&acc=$G",
+        "status": 200,
+        "total": 7
+      },
+      {
+        "event": "after-subs-page",
+        "path": "/subsz?subs=1&acc=$G&offset=4&limit=10",
+        "status": 200,
+        "total": 7
+      },
+      {
+        "event": "after-first-pub-stats",
+        "path": "/subsz?acc=$G",
+        "status": 200,
+        "total": 0
+      },
+      {
+        "event": "after-first-pub-details",
+        "path": "/subsz?subs=1&acc=$G",
+        "status": 200,
+        "total": 7
+      },
+      {
+        "event": "after-first-pub-test-foo",
+        "path": "/subsz?subs=1&acc=$G&test=foo",
+        "status": 200,
+        "total": 1
+      },
+      {
+        "event": "after-first-pub-test-work",
+        "path": "/subsz?subs=1&acc=$G&test=work",
+        "status": 200,
+        "total": 1
+      },
+      {
+        "event": "after-second-pub-stats",
+        "path": "/subsz?acc=$G",
+        "status": 200,
+        "total": 0
+      },
+      {
+        "event": "after-second-pub-details",
+        "path": "/subsz?subs=1&acc=$G",
+        "status": 200,
+        "total": 7
+      },
+      {
+        "event": "after-unsub-stats",
+        "path": "/subsz?acc=$G",
+        "status": 200,
+        "total": 0
+      },
+      {
+        "event": "after-unsub-details",
+        "path": "/subsz?subs=1&acc=$G",
+        "status": 200,
+        "total": 6
+      },
+      {
+        "event": "after-close-stats",
+        "path": "/subsz?acc=$G",
+        "status": 200,
+        "total": 0
+      },
+      {
+        "event": "after-close-details",
+        "path": "/subsz?subs=1&acc=$G",
+        "status": 200,
+        "total": 5
+      }
+    ],
+    "events": 19
+  }
+}
