@@ -369,6 +369,7 @@ struct JsConsumer {
     name: String,
     config: Value,
     created: String,
+    push_bound: bool,
     filter_subject: Option<String>,
     next_seq: u64,
     delivered_stream_seq: u64,
@@ -2236,6 +2237,9 @@ fn js_consumer_json(
     if let Some(last_active) = &consumer.ack_last_active {
         info["ack_floor"]["last_active"] = Value::String(last_active.clone());
     }
+    if consumer.push_bound {
+        info["push_bound"] = Value::Bool(true);
+    }
     info
 }
 
@@ -2571,6 +2575,13 @@ fn js_trigger_push_for_subject(state: &mut State, subject: &str) {
         })
         .collect();
     for (stream_name, consumer_name) in targets {
+        if let Some(consumer) = state
+            .js_streams
+            .get_mut(&stream_name)
+            .and_then(|stream| stream.consumers.get_mut(&consumer_name))
+        {
+            consumer.push_bound = true;
+        }
         js_push_deliver(state, &stream_name, &consumer_name);
     }
 }
@@ -3292,6 +3303,7 @@ fn handle_js_api(
             name: consumer_name.clone(),
             config,
             created: js_now(),
+            push_bound: false,
             filter_subject,
             next_seq,
             delivered_stream_seq,

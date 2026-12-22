@@ -2,6 +2,17 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.75.0] - 2026-12-22
+
+### 真实服务端修复/覆盖
+
+- 官方 `async-nats 0.53.0` typed新增 **S71 typed push consumer 基础交付/ACK/监控绑定** `s71_typed_push_consumer_official_nats_rs_client_reference_differential`：使用官方`consumer::push::Config`创建durable `pusher`、`deliver_subject="_INBOX.deliver"`、filter `orders.new`、deliver all、explicit ACK、instant replay；通过官方`PushConsumer::messages()` API订阅并按顺序接收已有两条、ACK、发布第三条、接收、ACK。
+- **真实修复：push consumer监控缺失`push_bound`**。官方参考在typed客户端订阅deliver subject后`/jsz?consumers=1`的consumer_detail出现`"push_bound":true`；候选旧未上报，S71 event1实际差异reference Some(Bool(true)) candidate None。`JsConsumer`新增`push_bound: bool`初始false；SUB处理命中push consumer的deliver_subject时在`js_trigger_push_for_subject`标记true；`js_consumer_json`仅在true时输出`push_bound:true`（创建后尚未绑定时省略，与参考event0一致）。
+- **4 normalized events**：创建typed push后尚未绑定、订阅后已有hello+world!!均交付并ACK、发布third!!并交付未ACK、ACK third后；候选=参考全部事件；
+- 断言：初始delivered.consumer_seq0、pending2；已有两交付后delivered2/2、ack_floor2/2、pending0、ackpending0；third交付后delivered3/3、ack_floor2/2、ackpending1；ACK third后ack_floor3/3、ackpending0；API counters2/0/5；实测`S71 typed push consumer official nats.rs client reference differential: PASS (4 normalized events)`。测试在官方ACK后`client.flush()`并轮询监控直到`num_ack_pending==0`（2s上限），消除HTTP监控读与异步ACK处理竞态；clean并发阶段曾暴露读取过早，轮询后稳定通过；不改变服务端语义。
+- Rust总 **137通过**：库单元34 + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream20 + Rust参考差分 **34**（2 raw Rust + **32**官方async-nats：S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50/S51/S52/S53/S54/S55/S56/S57/S58/S59/S60/S61/S62/S63/S64/S65/S66/S67/S68/S69/S70/S71）。
+- 参考差分共 **34测试 / 252 normalized events**（raw22 + official230）；版本0.75.0、仍44场景/220图；clean summary增加s71 pass/events4；当前docs/README同步；Rust-only clean WSL证据`artifacts/verification/v0.75.0/`；旧Python套件本版未计通过；S71只覆盖单节点内存基础typed push子集，不外推queue deliver_group/max_waiting/heartbeat/flow control/rate limit/重投/push后台timer/集群等。
+
 ## [0.74.0] - 2026-12-22
 
 ### 新增/覆盖
@@ -2046,3 +2057,4 @@
 [0.72.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.72.0
 [0.73.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.73.0
 [0.74.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.74.0
+[0.75.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.75.0
