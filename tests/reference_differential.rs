@@ -797,7 +797,9 @@ async fn run_official_suite(
                 1000
             },
             ack_wait: Duration::from_millis(if progress_ack || double_progress_ack {
-                3000
+                // Wide timing window: Progress must be observed after the
+                // original ack_wait would expire but before the refreshed one.
+                8000
             } else if ack_wait_timeout
                 || max_deliver_zero_max_ack_one
                 || max_deliver_zero_max_ack_one_repeated
@@ -1017,13 +1019,13 @@ async fn run_official_suite(
         let first = official_pull(&consumer).await;
         assert_eq!(first.payload.as_ref(), b"hello");
         observe("/jsz?consumers=1");
-        tokio::time::sleep(Duration::from_millis(1000)).await;
+        tokio::time::sleep(Duration::from_millis(3000)).await;
         first
             .double_ack_with(async_nats::jetstream::AckKind::Progress)
             .await
             .expect("official double progress ACK");
         observe("/jsz?consumers=1");
-        tokio::time::sleep(Duration::from_millis(2300)).await;
+        tokio::time::sleep(Duration::from_millis(6000)).await;
         let next = official_pull(&consumer).await;
         assert_eq!(next.payload.as_ref(), b"world!!");
         observe("/jsz?consumers=1");
@@ -1084,15 +1086,15 @@ async fn run_official_suite(
         let first = official_pull(&consumer).await;
         assert_eq!(first.payload.as_ref(), b"hello");
         observe("/jsz?consumers=1");
-        tokio::time::sleep(Duration::from_millis(1000)).await;
+        tokio::time::sleep(Duration::from_millis(3000)).await;
         first
             .ack_with(async_nats::jetstream::AckKind::Progress)
             .await
             .expect("official progress ACK");
         client.flush().await.unwrap();
-        tokio::time::sleep(Duration::from_millis(300)).await;
+        tokio::time::sleep(Duration::from_millis(600)).await;
         observe("/jsz?consumers=1");
-        tokio::time::sleep(Duration::from_millis(2300)).await;
+        tokio::time::sleep(Duration::from_millis(5400)).await;
         let next = official_pull(&consumer).await;
         assert_eq!(next.payload.as_ref(), b"world!!");
         observe("/jsz?consumers=1");
@@ -3270,6 +3272,264 @@ async fn run_official_push_ack_wait_suite(
     events
 }
 
+async fn run_official_push_max_deliver_one_suite(
+    binary: &Path,
+    client_port: u16,
+    monitor_port: u16,
+    store_dir: &Path,
+) -> Vec<Value> {
+    let child = Command::new(binary)
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &client_port.to_string(),
+            "-m",
+            &monitor_port.to_string(),
+            "--name",
+            "officialpushmaxdeliverone",
+            "--jetstream",
+            "--store_dir",
+            &store_dir.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap_or_else(|error| panic!("start {}: {error}", binary.display()));
+    let _guard = ChildGuard(child);
+    connect_with_timeout(client_port);
+    connect_with_timeout(monitor_port);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{client_port}"))
+        .await
+        .expect("official async-nats connect");
+    let mut events = Vec::new();
+    let mut observe = |path: &str| {
+        let mut value = http_json(monitor_port, path);
+        normalize(&mut value, "");
+        events.push(value);
+    };
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official nats.rs create push exhaustion stream");
+    official_publish(&jetstream, "orders.new", b"hello").await;
+    official_publish(&jetstream, "orders.new", b"world!!").await;
+    let consumer: async_nats::jetstream::consumer::PushConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::push::Config {
+            durable_name: Some("pusher".to_owned()),
+            deliver_subject: "_INBOX.deliver".to_owned(),
+            filter_subject: "orders.new".to_owned(),
+            deliver_policy: async_nats::jetstream::consumer::DeliverPolicy::All,
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ack_wait: Duration::from_millis(500),
+            max_deliver: 1,
+            ..Default::default()
+        })
+        .await
+        .expect("official nats.rs create typed push max_deliver=1 consumer");
+    observe("/jsz?consumers=1");
+    let mut messages = consumer
+        .messages()
+        .await
+        .expect("official nats.rs subscribe push max_deliver=1 deliver subject");
+    for (expected_payload, expected_seq) in [(&b"hello"[..], 1), (&b"world!!"[..], 2)] {
+        let message = tokio::time::timeout(Duration::from_secs(2), messages.next())
+            .await
+            .expect("typed push max_deliver=1 initial delivery timed out")
+            .expect("typed push max_deliver=1 messages ended")
+            .expect("typed push max_deliver=1 initial delivery error");
+        assert_eq!(message.payload.as_ref(), expected_payload);
+        let info = message.info().expect("typed push max_deliver=1 info");
+        assert_eq!(info.delivered, 1);
+        assert_eq!(info.stream_sequence, expected_seq);
+        assert_eq!(info.consumer_sequence, expected_seq);
+    }
+
+    // Both first deliveries remain unacknowledged. max_deliver=1 means the
+    // ack_wait expiry exhausts them instead of redelivering them.
+    wait_push_acks(monitor_port);
+    let unexpected = tokio::time::timeout(Duration::from_millis(200), messages.next()).await;
+    assert!(
+        unexpected.is_err(),
+        "typed push max_deliver=1 must not redeliver an exhausted message"
+    );
+    observe("/jsz?consumers=1");
+
+    official_publish(&jetstream, "orders.new", b"third!!").await;
+    let third = tokio::time::timeout(Duration::from_secs(2), messages.next())
+        .await
+        .expect("typed push max_deliver=1 third delivery timed out")
+        .expect("typed push max_deliver=1 messages ended")
+        .expect("typed push max_deliver=1 third delivery error");
+    assert_eq!(third.payload.as_ref(), b"third!!");
+    let info = third.info().expect("typed push max_deliver=1 third info");
+    assert_eq!(info.delivered, 1);
+    assert_eq!(info.stream_sequence, 3);
+    assert_eq!(info.consumer_sequence, 3);
+    observe("/jsz?consumers=1");
+    third
+        .ack()
+        .await
+        .expect("typed push max_deliver=1 third ACK");
+    client
+        .flush()
+        .await
+        .expect("flush push max_deliver=1 third ACK");
+    wait_push_acks(monitor_port);
+    observe("/jsz?consumers=1");
+    events
+}
+
+async fn run_official_push_delayed_nak_suite(
+    binary: &Path,
+    client_port: u16,
+    monitor_port: u16,
+    store_dir: &Path,
+) -> Vec<Value> {
+    let child = Command::new(binary)
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &client_port.to_string(),
+            "-m",
+            &monitor_port.to_string(),
+            "--name",
+            "officialpushdelayednak",
+            "--jetstream",
+            "--store_dir",
+            &store_dir.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap_or_else(|error| panic!("start {}: {error}", binary.display()));
+    let _guard = ChildGuard(child);
+    connect_with_timeout(client_port);
+    connect_with_timeout(monitor_port);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{client_port}"))
+        .await
+        .expect("official async-nats connect");
+    let mut events = Vec::new();
+    let mut observe = |path: &str| {
+        let mut value = http_json(monitor_port, path);
+        normalize(&mut value, "");
+        events.push(value);
+    };
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official nats.rs create push delayed NAK stream");
+    official_publish(&jetstream, "orders.new", b"hello").await;
+    official_publish(&jetstream, "orders.new", b"world!!").await;
+    let consumer: async_nats::jetstream::consumer::PushConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::push::Config {
+            durable_name: Some("pusher".to_owned()),
+            deliver_subject: "_INBOX.deliver".to_owned(),
+            filter_subject: "orders.new".to_owned(),
+            deliver_policy: async_nats::jetstream::consumer::DeliverPolicy::All,
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ack_wait: Duration::from_secs(5),
+            ..Default::default()
+        })
+        .await
+        .expect("official nats.rs create typed push delayed NAK consumer");
+    observe("/jsz?consumers=1");
+    let mut messages = consumer
+        .messages()
+        .await
+        .expect("official nats.rs subscribe push delayed NAK deliver subject");
+    let hello = tokio::time::timeout(Duration::from_secs(2), messages.next())
+        .await
+        .expect("typed push delayed NAK initial hello timed out")
+        .expect("typed push delayed NAK messages ended")
+        .expect("typed push delayed NAK initial hello error");
+    assert_eq!(hello.payload.as_ref(), b"hello");
+    let hello_info = hello.info().expect("typed push delayed NAK hello info");
+    assert_eq!(hello_info.delivered, 1);
+    assert_eq!(hello_info.stream_sequence, 1);
+    assert_eq!(hello_info.consumer_sequence, 1);
+    let world = tokio::time::timeout(Duration::from_secs(2), messages.next())
+        .await
+        .expect("typed push delayed NAK initial world timed out")
+        .expect("typed push delayed NAK messages ended")
+        .expect("typed push delayed NAK initial world error");
+    assert_eq!(world.payload.as_ref(), b"world!!");
+    let world_info = world.info().expect("typed push delayed NAK world info");
+    assert_eq!(world_info.delivered, 1);
+    assert_eq!(world_info.stream_sequence, 2);
+    assert_eq!(world_info.consumer_sequence, 2);
+
+    // Delay the hello NAK by 300ms. ack_wait is 5s, so only the explicit
+    // delayed-NAK deadline can make hello due without any further input.
+    hello
+        .ack_with(async_nats::jetstream::AckKind::Nak(Some(
+            Duration::from_millis(300),
+        )))
+        .await
+        .expect("typed push delayed NAK hello");
+    client.flush().await.expect("flush typed push delayed NAK");
+    let redelivered = tokio::time::timeout(Duration::from_secs(2), messages.next())
+        .await
+        .expect("typed push delayed NAK timer redelivery timed out")
+        .expect("typed push delayed NAK messages ended")
+        .expect("typed push delayed NAK timer redelivery error");
+    assert_eq!(redelivered.payload.as_ref(), b"hello");
+    let redelivered_info = redelivered
+        .info()
+        .expect("typed push delayed NAK redelivery info");
+    assert_eq!(redelivered_info.delivered, 2);
+    assert_eq!(redelivered_info.stream_sequence, 1);
+    assert_eq!(redelivered_info.consumer_sequence, 3);
+    observe("/jsz?consumers=1");
+
+    redelivered
+        .ack()
+        .await
+        .expect("typed push delayed NAK redelivery ACK");
+    world.ack().await.expect("typed push delayed NAK world ACK");
+    client
+        .flush()
+        .await
+        .expect("flush typed push delayed NAK ACKs");
+    wait_push_acks(monitor_port);
+    observe("/jsz?consumers=1");
+
+    official_publish(&jetstream, "orders.new", b"third!!").await;
+    let third = tokio::time::timeout(Duration::from_secs(2), messages.next())
+        .await
+        .expect("typed push delayed NAK third delivery timed out")
+        .expect("typed push delayed NAK messages ended")
+        .expect("typed push delayed NAK third delivery error");
+    assert_eq!(third.payload.as_ref(), b"third!!");
+    let info = third.info().expect("typed push delayed NAK third info");
+    assert_eq!(info.delivered, 1);
+    assert_eq!(info.stream_sequence, 3);
+    assert_eq!(info.consumer_sequence, 4);
+    third.ack().await.expect("typed push delayed NAK third ACK");
+    client
+        .flush()
+        .await
+        .expect("flush typed push delayed NAK third ACK");
+    wait_push_acks(monitor_port);
+    observe("/jsz?consumers=1");
+    events
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn s71_typed_push_consumer_official_nats_rs_client_reference_differential() {
     let Some((reference, candidate)) = reference_and_candidate() else {
@@ -3617,6 +3877,137 @@ async fn s76_typed_push_ack_wait_timer_official_nats_rs_client_reference_differe
     }
     eprintln!(
         "S76 typed push ack_wait timer redelivery official nats.rs client reference differential: PASS (4 normalized events)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s77_typed_push_max_deliver_one_timer_exhaustion_official_nats_rs_client_reference_differential()
+ {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let store_dir = unique_workspace("official-s77");
+    let ports = four_ports();
+    let reference_events =
+        run_official_push_max_deliver_one_suite(&reference, ports[0], ports[1], &store_dir).await;
+    let candidate_events =
+        run_official_push_max_deliver_one_suite(&candidate, ports[2], ports[3], &store_dir).await;
+    let _ = std::fs::remove_dir_all(&store_dir);
+    assert_eq!(reference_events.len(), 4);
+    assert_eq!(candidate_events.len(), 4);
+    for (index, (reference_event, candidate_event)) in reference_events
+        .iter()
+        .zip(candidate_events.iter())
+        .enumerate()
+    {
+        if candidate_event != reference_event {
+            let mut differences = Vec::new();
+            json_differences(reference_event, candidate_event, "", &mut differences);
+            panic!(
+                "official nats.rs S77 typed push max_deliver=1 normalized event {index} differs from nats-server v2.15.4: {differences:#?}"
+            );
+        }
+    }
+    let detail = |index: usize| -> &Value {
+        &reference_events[index]["account_details"][0]["stream_detail"][0]["consumer_detail"][0]
+    };
+    assert_eq!(detail(0)["delivered"]["consumer_seq"], 0);
+    assert_eq!(detail(0)["delivered"]["stream_seq"], 0);
+    assert_eq!(detail(0)["ack_floor"]["consumer_seq"], 0);
+    assert_eq!(detail(0)["ack_floor"]["stream_seq"], 0);
+    assert_eq!(detail(0)["num_pending"], 2);
+    assert_eq!(detail(0)["num_ack_pending"], 0);
+    assert_eq!(detail(1)["delivered"]["consumer_seq"], 2);
+    assert_eq!(detail(1)["delivered"]["stream_seq"], 2);
+    assert_eq!(detail(1)["ack_floor"]["consumer_seq"], 0);
+    assert_eq!(detail(1)["ack_floor"]["stream_seq"], 0);
+    assert_eq!(detail(1)["num_redelivered"], 0);
+    assert_eq!(detail(1)["num_ack_pending"], 0);
+    assert_eq!(detail(1)["num_pending"], 0);
+    assert_eq!(detail(2)["delivered"]["consumer_seq"], 3);
+    assert_eq!(detail(2)["delivered"]["stream_seq"], 3);
+    assert_eq!(detail(2)["ack_floor"]["consumer_seq"], 0);
+    assert_eq!(detail(2)["ack_floor"]["stream_seq"], 0);
+    assert_eq!(detail(2)["num_redelivered"], 0);
+    assert_eq!(detail(2)["num_ack_pending"], 1);
+    assert_eq!(detail(2)["num_pending"], 0);
+    assert_eq!(detail(3)["delivered"]["consumer_seq"], 3);
+    assert_eq!(detail(3)["delivered"]["stream_seq"], 3);
+    assert_eq!(detail(3)["ack_floor"]["consumer_seq"], 3);
+    assert_eq!(detail(3)["ack_floor"]["stream_seq"], 3);
+    assert_eq!(detail(3)["num_redelivered"], 0);
+    assert_eq!(detail(3)["num_ack_pending"], 0);
+    assert_eq!(detail(3)["num_pending"], 0);
+    for event in &reference_events {
+        assert_eq!(event["api"], json!({"total":2,"errors":0,"level":5}));
+    }
+    eprintln!(
+        "S77 typed push max_deliver=1 timer exhaustion official nats.rs client reference differential: PASS (4 normalized events)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s78_typed_push_delayed_nak_timer_official_nats_rs_client_reference_differential() {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let store_dir = unique_workspace("official-s78");
+    let ports = four_ports();
+    let reference_events =
+        run_official_push_delayed_nak_suite(&reference, ports[0], ports[1], &store_dir).await;
+    let candidate_events =
+        run_official_push_delayed_nak_suite(&candidate, ports[2], ports[3], &store_dir).await;
+    let _ = std::fs::remove_dir_all(&store_dir);
+    assert_eq!(reference_events.len(), 4);
+    assert_eq!(candidate_events.len(), 4);
+    for (index, (reference_event, candidate_event)) in reference_events
+        .iter()
+        .zip(candidate_events.iter())
+        .enumerate()
+    {
+        if candidate_event != reference_event {
+            let mut differences = Vec::new();
+            json_differences(reference_event, candidate_event, "", &mut differences);
+            panic!(
+                "official nats.rs S78 typed push delayed NAK normalized event {index} differs from nats-server v2.15.4: {differences:#?}"
+            );
+        }
+    }
+    let detail = |index: usize| -> &Value {
+        &reference_events[index]["account_details"][0]["stream_detail"][0]["consumer_detail"][0]
+    };
+    assert_eq!(detail(0)["delivered"]["consumer_seq"], 0);
+    assert_eq!(detail(0)["delivered"]["stream_seq"], 0);
+    assert_eq!(detail(0)["ack_floor"]["consumer_seq"], 0);
+    assert_eq!(detail(0)["ack_floor"]["stream_seq"], 0);
+    assert_eq!(detail(0)["num_pending"], 2);
+    assert_eq!(detail(0)["num_ack_pending"], 0);
+    assert_eq!(detail(1)["delivered"]["consumer_seq"], 3);
+    assert_eq!(detail(1)["delivered"]["stream_seq"], 2);
+    assert_eq!(detail(1)["ack_floor"]["consumer_seq"], 0);
+    assert_eq!(detail(1)["ack_floor"]["stream_seq"], 0);
+    assert_eq!(detail(1)["num_redelivered"], 1);
+    assert_eq!(detail(1)["num_ack_pending"], 2);
+    assert_eq!(detail(1)["num_pending"], 0);
+    assert_eq!(detail(2)["delivered"]["consumer_seq"], 3);
+    assert_eq!(detail(2)["delivered"]["stream_seq"], 2);
+    assert_eq!(detail(2)["ack_floor"]["consumer_seq"], 3);
+    assert_eq!(detail(2)["ack_floor"]["stream_seq"], 2);
+    assert_eq!(detail(2)["num_redelivered"], 0);
+    assert_eq!(detail(2)["num_ack_pending"], 0);
+    assert_eq!(detail(2)["num_pending"], 0);
+    assert_eq!(detail(3)["delivered"]["consumer_seq"], 4);
+    assert_eq!(detail(3)["delivered"]["stream_seq"], 3);
+    assert_eq!(detail(3)["ack_floor"]["consumer_seq"], 4);
+    assert_eq!(detail(3)["ack_floor"]["stream_seq"], 3);
+    assert_eq!(detail(3)["num_redelivered"], 0);
+    assert_eq!(detail(3)["num_ack_pending"], 0);
+    assert_eq!(detail(3)["num_pending"], 0);
+    for event in &reference_events {
+        assert_eq!(event["api"], json!({"total":2,"errors":0,"level":5}));
+    }
+    eprintln!(
+        "S78 typed push delayed NAK timer official nats.rs client reference differential: PASS (4 normalized events)"
     );
 }
 

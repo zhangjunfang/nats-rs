@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.85.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.86.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1088,3 +1088,11 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - 候选实现：`RunningServer::start` 在 JetStream 启用时启动 `js_push_maintenance_loop`（10ms ticker、shutdown watch、MissedTickBehavior::Skip）；`js_push_redeliver_due` 选择 `push_bound` + 本地 deliver_subject 兴趣 + 未耗尽到期 pending 的 consumer；`js_pending_due` 统一显式 `redeliver_at<=now` 与无显式时间的 `delivered_at+ack_wait<=now`；`js_push_deliver` 增加本地兴趣守卫，到期达到 `max_deliver` 时标 exhausted 并从 active 槽统计扣除，先重投再交付新消息；`js_trigger_push_for_subject` 按过滤器匹配 wildcard 订阅。候选为合并 ticker，不声称与上游每 pending timer/1ms 余量逐时等价。
 - 测试：`tests/reference_differential.rs` 的 `s76_typed_push_ack_wait_timer_official_nats_rs_client_reference_differential` 使用官方 `async-nats 0.53.0` 的 typed `consumer::push::Config`，stream `ORDERS`（memory、orders.*）、durable `pusher`、deliver `_INBOX.deliver`、filter orders.new、explicit ACK、`ack_wait=500ms`；订阅后收到 hello/world!! 均不 ACK，不发送任何 pull/publish/NAK/ACK，仅等待服务器定时器重投 hello/world!!；4 normalized events（创建后、定时重投未 ACK、ACK 两条后、third!! ACK 后）候选=参考；断言事件1 delivered consumer_seq4/stream_seq2、ack_floor0/0、num_redelivered2、num_ack_pending2、num_pending0；事件2 floor4/2、ackpending0、redelivered0；事件3 delivered5/3、floor5/3、ackpending0；API counters 全为2/0/5；实际PASS。
 - 计数：Rust总**143**（库单元35+core15+governance8+authorization6+TLS3+monitoring17+JetStream20+Rust参考差分39）；参考差分39测试/**271 normalized events**（raw2+official37，其中S76 4）；版本0.85.0、44场景/220图；Rust-only clean WSL通过；旧Python套件本版未计通过；边界为单节点内存 typed push explicit ACK 的 ack_wait 到期重投子集，未覆盖heartbeat/flow control/queue deliver_group/运行时max_waiting队列/push max_deliver独立场景/持久化/集群等。
+
+
+## v0.86.0（S77 typed push max_deliver=1 到期耗尽与 S78 delayed NAK 定时重投）
+
+- 上游依据：`server/consumer.go` 的 `checkPending`/`hasMaxDeliveries` 在到期且无 redelivery queue / 达到上限时清理 pending，`info()` 对 `MaxDeliver==1` 将 `NumRedelivered` 置 0（源码指纹见 [upstream-baseline.md](upstream-baseline.md)）；`moveAckFloor` 依赖 `server/store.go` 的 `nextPending`，但监控投影以参考事件为准。S77 基准结果说明：`max_deliver=1` 到期耗尽后、真实 ACK 前 `/jsz` `ack_floor` 仍显示 `0/0`，不能将内部 floor 变量推导直接等同监控投影；候选既有 v0.85 行为四事件全部一致。
+- **S77** `s77_typed_push_max_deliver_one_timer_exhaustion_official_nats_rs_client_reference_differential`：官方 async-nats typed push `ack_wait=500ms`、`max_deliver=1`、orders.*/memory；两条初始交付 hello/world 均不 ACK；`wait_push_acks` 至 ackpending0 并 200ms 静默断言无重投；event0 delivered0/0 ack_floor0/0 pending2 ackpending0；event1 delivered2/2 ack_floor0/0 redelivered0 ackpending0 pending0；发布 third 收到 (info delivered1/seq3/3) 后 event2 delivered3/3 ack_floor0/0 redelivered0 ackpending1 pending0；ACK third 后 event3 delivered3/3 ack_floor3/3 redelivered0 ackpending0 pending0；4 events候选=参考，API2/0/5；实际PASS。纯重构：提取 `js_recompute_ack_floor` 复用原 ACK floor 计算，不改变语义；探索中错误假设耗尽立即推进监控 floor 时曾失败，已按参考0/0修正断言和验证记录，不放宽对象比较。
+- **S78** `s78_typed_push_delayed_nak_timer_official_nats_rs_client_reference_differential`：typed push `ack_wait=5s`、hello/world 初始交付；hello 官方 `AckKind::Nak(Some(300ms))` + flush，不再发送任何输入；后台 timer 仅使 hello 在延迟截止后重投（info delivered2/stream1/consumer3）；event0 delivered0/0 ack_floor0/0 pending2 ackpending0；event1 delivered3/2 ack_floor0/0 redelivered1 ackpending2 pending0；ACK 重投 hello + 原 world 后 event2 delivered3/2 ack_floor3/2 redelivered0 ackpending0 pending0；发布并 ACK third 后 event3 delivered4/3 ack_floor4/3 redelivered0 ackpending0 pending0；4 events候选=参考，API2/0/5；实际PASS。验证 v0.85 `js_pending_due` 显式 `redeliver_at` 分支，无新增服务端语义。
+- 计数：Rust总**145**（库单元35+core15+governance8+authorization6+TLS3+monitoring17+JetStream20+Rust参考差分41）；参考差分41测试/**279 normalized events**（raw2+official39，其中S77/S78各4）；版本0.86.0、44场景/220图；Rust-only clean WSL通过；旧Python套件本版未计通过；边界：单节点内存 typed push explicit ACK 的 max_deliver=1 到期耗尽不重投与 delayed NAK 300ms 自动重投单条子集，不覆盖 push max_deliver=2 多轮自动重投、Progress/TERM 后台组合、heartbeat/flow control/queue/运行时 max_waiting/持久化/集群等。

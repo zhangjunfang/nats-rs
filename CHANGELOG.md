@@ -2,6 +2,14 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.86.0] - 2026-12-22
+
+- 官方 `async-nats 0.53.0` typed push 新增 **S77** `s77_typed_push_max_deliver_one_timer_exhaustion_official_nats_rs_client_reference_differential`：stream `ORDERS`/memory、已有 hello/world!!，durable push `pusher`、`deliver_subject="_INBOX.deliver"`、filter orders.new、explicit ACK、`ack_wait=500ms`、**`max_deliver=1`**；两条均不 ACK，服务器定时到期后不再重投（200ms 静默断言），监控 `delivered=2/2`、`num_redelivered=0`、`num_ack_pending=0`、`num_pending=0`，参考 `ack_floor` 仍为初始 `0/0`；随后发布 third!! 并仅 ACK third 后 `delivered=3/3`、`ack_floor=3/3`；4 normalized events 候选=参考，API counters 2/0/5。
+- S77 **修正测试预期而非放宽对比**：探索时曾假设到期耗尽应立即在 `/jsz` 推进 floor，但官方参考实际为 `0/0`（store 投影在真实 ACK 前不提前显示），候选既有 v0.85 行为与参考四事件全部一致；最终断言按参考的 `0/0→0/0→3/3` 修正。仅把 ACK 路径原有 floor 计算抽为 `js_recompute_ack_floor` 供复用（纯重构，无运行时语义变化）。
+- 官方 typed push 新增 **S78** `s78_typed_push_delayed_nak_timer_official_nats_rs_client_reference_differential`：`ack_wait=5s` 下对首条 hello 发送官方 `AckKind::Nak(Some(300ms))`，不再发送任何 pull/publish/ACK；仅延迟 NAK 截止时间使 hello 由后台 timer 自动重投（`Message::info()` delivered=2、stream_seq=1、consumer_seq=3）；监控 event1 `delivered=3/2`、`ack_floor=0/0`、`num_redelivered=1`、`num_ack_pending=2`、`num_pending=0`；ACK 重投 hello 与原 world!! 后 floor=3/2、redelivered=0、ackpending=0；再发布并 ACK third!! 后 delivered=4/3、floor=4/3；4 normalized events 候选=参考，API counters 2/0/5。无需服务端新增语义，验证 v0.85 `js_pending_due` 的显式 `redeliver_at` 分支与 10ms maintenance timer 组合。
+- **测试稳定性（首次 clean 暴露 S57 定时窗过窄）**：v0.86.0 首次 clean 全量运行 40/41，通过以外仅 S57 double Progress 失败（Progress 后 2300ms 拉取时收到重投 hello，而非预期 world!!）；本地连续 5 次 S57 通过，属于无业务代码变更下的调度抖动风险。将 S53/S57 Progress 场景的 `ack_wait` 由 3000ms 拓宽至 8000ms：Progress 前等待 3000ms、Progress 后等待 6000ms（S53 中间保留 600ms 观察点），保留全部语义与对象断言；相对原截止/刷新截止的余量由约300ms/700ms提升到约1000ms/2000ms。
+- Rust 总 **145通过**：库单元35 + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream20 + Rust参考差分 **41**（raw2 + official39）/ **279 normalized events**；版本0.86.0、44场景/220图；Rust-only clean WSL通过；旧Python套件本版未计通过。边界：单节点内存 typed push explicit ACK 的 `max_deliver=1` 到期不重投与 delayed NAK 0→单条自动重投子集；不覆盖 push `max_deliver=2` 多轮自动重投/耗尽、Progress/TERM 在后台 timer 下的组合、heartbeat、flow control、queue deliver_group、运行时 max_waiting、持久化/Raft/集群。
+
 ## [0.85.0] - 2026-12-22
 
 - 按上游 `server/consumer.go` v2.15.4 `trackPending`/`checkPending`：push consumer 的未 ACK pending 在 `ack_wait` 到期后无需等待新发布、pull、NAK 或 ACK 即可被服务器主动重投；`ackWait` 在配置值上附加 1ms 检查余量。候选旧 push 路径只有显式 `redeliver_at`（立即/延迟 NAK）和 SUB/PUB/ACK 触发，缺少到期定时扫描。

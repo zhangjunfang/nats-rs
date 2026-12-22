@@ -2818,6 +2818,30 @@ fn js_ack(state: &mut State, subject: &str, payload: &[u8], reply: Option<&str>)
     }
 }
 
+fn js_recompute_ack_floor(consumer: &mut JsConsumer) {
+    let mut min_consumer = None;
+    let mut min_stream = None;
+    for (pending_stream_seq, pending) in &consumer.pending {
+        if pending.exhausted {
+            continue;
+        }
+        min_consumer = Some(
+            min_consumer.map_or(pending.first_consumer_seq, |first: u64| {
+                first.min(pending.first_consumer_seq)
+            }),
+        );
+        min_stream = Some(min_stream.map_or(*pending_stream_seq, |first: u64| {
+            first.min(*pending_stream_seq)
+        }));
+    }
+    consumer.ack_floor_consumer_seq = min_consumer
+        .map(|first| first.saturating_sub(1))
+        .unwrap_or(consumer.delivered_consumer_seq);
+    consumer.ack_floor_stream_seq = min_stream
+        .map(|first| first.saturating_sub(1))
+        .unwrap_or(consumer.delivered_stream_seq);
+}
+
 fn js_ack_inner(state: &mut State, subject: &str, payload: &[u8]) {
     let tokens: Vec<&str> = subject.split('.').collect();
     if tokens.len() < 9 || tokens[0] != "$JS" || tokens[1] != "ACK" {
@@ -2884,27 +2908,7 @@ fn js_ack_inner(state: &mut State, subject: &str, payload: &[u8]) {
         return;
     }
     if consumer.pending.remove(&stream_seq).is_some() {
-        let mut min_consumer = None;
-        let mut min_stream = None;
-        for (pending_stream_seq, pending) in &consumer.pending {
-            if pending.exhausted {
-                continue;
-            }
-            min_consumer = Some(
-                min_consumer.map_or(pending.first_consumer_seq, |first: u64| {
-                    first.min(pending.first_consumer_seq)
-                }),
-            );
-            min_stream = Some(min_stream.map_or(*pending_stream_seq, |first: u64| {
-                first.min(*pending_stream_seq)
-            }));
-        }
-        consumer.ack_floor_consumer_seq = min_consumer
-            .map(|first| first.saturating_sub(1))
-            .unwrap_or(consumer.delivered_consumer_seq);
-        consumer.ack_floor_stream_seq = min_stream
-            .map(|first| first.saturating_sub(1))
-            .unwrap_or(consumer.delivered_stream_seq);
+        js_recompute_ack_floor(consumer);
         consumer.ack_last_active = Some(js_now());
     }
     if is_push {

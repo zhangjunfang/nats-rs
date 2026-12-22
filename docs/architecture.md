@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.85.0）
+# 架构与并发模型（v0.86.0）
 
 ## 模块
 
@@ -91,7 +91,9 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.85.0 的事务边界
+## v0.86.0 的事务边界
+
+- **push timer 的耗尽与 delayed NAK 路径验证（S77/S78）**：复用 v0.85 的 `js_push_maintenance_loop`/`js_pending_due`/`js_push_deliver`。S77 中 `max_deliver=1` 的两条未 ACK push pending 到期后进入 exhausted 分支、不重投，`num_ack_pending`/`num_pending` 随之归零，尚未真实 ACK 时参考 `/jsz` 的 `ack_floor` 仍显示 `0/0`；候选既有状态投影完全一致，仅将 ACK 路径原 floor 计算提取为 `js_recompute_ack_floor` 复用（纯重构，不改变 ACK/exhausted 语义）。S78 中 `ack_wait=5s` 与 delayed NAK 300ms 并存，`pending.redeliver_at=now+300ms` 到期由 background ticker 调用同一 push 路径只重投 hello；候选通过四个监控事件验证。两场景均只声明已测事件等价，不扩展 heartbeat/flow control/queue/持久化范围。
 
 - **typed push `ack_wait` 主动定时重投（S76）**：`RunningServer::start` 在 `config.jetstream` 为 true 时，随 accept/monitor 任务一起启动 `js_push_maintenance_loop`，并以 shutdown watch 取消；循环用 `tokio::time::interval(10ms)`（`MissedTickBehavior::Skip`）取 `State` 锁后调用 `js_push_redeliver_due`。扫描仅考虑 `push_bound`、配置存在 `deliver_subject`、本地 `State.subs` 当前对该 subject 有过滤器兴趣的 consumer，且仅当某个 pending 非 exhausted 并满足 `redeliver_at <= now` 或（无显式 `redeliver_at` 时）`now - delivered_at >= ack_wait` 才触发。`js_push_deliver` 在同一 State 事务内先按 stream seq 标出达到 `max_deliver` 的 exhausted，计算 `max_ack_pending` 可用槽时扣除本轮刚耗尽的 pending，再按 consumer_seq/stream_seq 排序先交付到期重投、后交付新消息；无本地兴趣时直接返回，避免断开后定时扫描错误推进 delivered 状态。`js_ack_inner` 的立即 NAK 仍可同步触发同一路径；普通 ACK/+TERM 释放其 pending 并触发补交。上游 `trackPending`/`checkPending` 使用每 pending timer 与 `ackWait+1ms`，候选以 10ms 合并扫描复用交付路径，因此仅声明行为子集与监控事件对齐，不声明逐 timer 调度/精确 1ms 时序等价；不覆盖 heartbeat/flow control/queue deliver_group/持久化/集群。
 
@@ -367,3 +369,5 @@ Arc<ServerShared>
 - v0.84：pull max_waiting<0归一0后缺省512，正数保持；push移除max_waiting；新增原生回归。
 
 - v0.85 S76：JetStream 启用时启动可取消的 push maintenance 任务；本地兴趣存在且 push pending 到期（ack_wait 或显式 delayed NAK）时由 10ms ticker 主动调用 js_push_deliver；到期达到 max_deliver 标记 exhausted 并实时释放 ACK 槽；官方 async-nats typed push S76 验证两条自动重投/监控计数/ACK/后续新消息。
+
+- v0.86 S77/S78：S77 验证 max_deliver=1 两条未 ACK 到期不重投、监控 ackpending/pending归零且 ACK 前 floor 仍0/0、新消息 third ACK 后 floor3/3；S78 验证 ack_wait5s 下 delayed NAK 300ms 由后台 timer 单条重投 hello、ACK 后 floor3/2、第三条4/3；提取 js_recompute_ack_floor 纯重构。
