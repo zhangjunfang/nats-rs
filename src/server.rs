@@ -1943,11 +1943,6 @@ fn js_parse_create(name: &str, payload: &[u8]) -> Result<(Value, Vec<String>), V
     for (key, value) in defaults {
         config.entry(key.to_owned()).or_insert(value);
     }
-    // Upstream normalizes an explicit zero max_deliver to unlimited (-1),
-    // matching the typed client's zero-value config semantics.
-    if config.get("max_deliver").and_then(Value::as_i64) == Some(0) {
-        config.insert("max_deliver".into(), serde_json::json!(-1));
-    }
     // The official nats-rs client serializes its typed stream Config with
     // zero-valued i64/i32 limits for fields left at Default. Upstream treats
     // those zero limits as unlimited (-1) and normalizes num_replicas=0 to the
@@ -2132,6 +2127,11 @@ fn js_parse_consumer_config(
     ];
     for (key, value) in defaults {
         config.entry(key.to_owned()).or_insert(value);
+    }
+    // Upstream normalizes an explicit zero max_deliver to unlimited (-1),
+    // matching the typed client's zero-value config semantics.
+    if config.get("max_deliver").and_then(Value::as_i64) == Some(0) {
+        config.insert("max_deliver".into(), serde_json::json!(-1));
     }
     let has_deliver_subject = config
         .get("deliver_subject")
@@ -4993,5 +4993,23 @@ mod tests {
         assert_eq!(without.as_ref(), b"MSG foo 1 _INBOX.x 3\r\nabc\r\n");
         let plain = build_frame("foo", None, "1", true, None, b"");
         assert_eq!(plain.as_ref(), b"MSG foo 1 0\r\n\r\n");
+    }
+
+    #[test]
+    fn consumer_max_deliver_zero_normalizes_to_unlimited() {
+        let parse = |payload: &[u8]| {
+            js_parse_consumer_config("C1", None, payload).expect("valid consumer config")
+        };
+        let zero = parse(br#"{"config":{"durable_name":"C1","max_deliver":0}}"#).0;
+        assert_eq!(zero["max_deliver"], -1);
+        let missing = parse(br#"{"config":{"durable_name":"C1"}}"#).0;
+        assert_eq!(missing["max_deliver"], -1);
+        for limit in [1, 2, 5] {
+            let explicit = parse(
+                format!(r#"{{"config":{{"durable_name":"C1","max_deliver":{limit}}}}}"#).as_bytes(),
+            )
+            .0;
+            assert_eq!(explicit["max_deliver"], limit);
+        }
     }
 }

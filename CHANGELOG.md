@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.54.0] - 2026-12-22
+
+- 新增Rust原生单元回归 `consumer_max_deliver_zero_normalizes_to_unlimited`（`src/server.rs`）：直接调用`js_parse_consumer_config`，断言显式`max_deliver=0`→-1(unlimited)、缺失→-1、显式1/2/5保持不改写；无需环境变量/cargo test默认实际运行，覆盖v0.53服务端修复。
+- Rust总 **116通过**：库单元 **33**（+1）+ core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream20 + Rust参考差分14（2 raw+12官方async-nats）/132 normalized events；版本0.54.0、仍44场景/220图、服务端算法无变化；docs/README版本同步；clean Rust-only WSL证据见`artifacts/verification/v0.54.0/`；旧Python套件本版未计通过，总体未全量1:1。
+
 ## [0.53.0] - 2026-12-22
 
 - **修复consumer显式`max_deliver=0`归一化**：`js_parse_consumer_config`把显式0归一为-1（unlimited），与上游参考及typed客户端零值语义一致；此前候选显式0会在首次到期即耗尽，官方差分失败。
@@ -1777,3 +1782,4 @@
 [0.51.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.51.0
 [0.52.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.52.0
 [0.53.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.53.0
+[0.54.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.54.0

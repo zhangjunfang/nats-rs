@@ -1,0 +1,158 @@
+   Compiling cfg-if v1.0.5
+   Compiling stable_deref_trait v1.2.1
+   Compiling zeroize v1.9.2
+   Compiling libc v0.2.192
+   Compiling serde_core v1.0.230
+   Compiling pin-project-lite v0.2.19
+   Compiling zerofrom v0.1.8
+   Compiling untrusted v0.9.0
+   Compiling litemap v0.8.3
+   Compiling writeable v0.6.4
+   Compiling powerfmt v0.2.1
+   Compiling memchr v2.8.4
+   Compiling yoke v0.8.4
+   Compiling rustls-pki-types v1.16.0
+   Compiling itoa v1.0.19
+   Compiling utf8parse v0.2.2
+   Compiling num-conv v0.1.0
+   Compiling zerovec v0.11.9
+   Compiling zerotrie v0.2.5
+   Compiling time-core v0.1.7
+   Compiling anstyle-parse v1.0.1
+   Compiling icu_properties_data v2.1.2
+   Compiling icu_normalizer_data v2.1.1
+   Compiling zerocopy v0.8.66
+   Compiling anstyle v1.0.15
+   Compiling base64 v0.22.1
+   Compiling smallvec v1.16.7
+   Compiling anstyle-query v1.1.6
+   Compiling colorchoice v1.0.6
+   Compiling subtle v2.6.1
+   Compiling tinystr v0.8.5
+   Compiling potential_utf v0.1.6
+   Compiling is_terminal_polyfill v1.70.2
+   Compiling icu_collections v2.1.1
+   Compiling once_cell v1.21.4
+   Compiling anstream v1.0.1
+   Compiling zmij v1.0.23
+   Compiling icu_locale_core v2.1.1
+   Compiling futures-core v0.3.34
+   Compiling getrandom v0.2.17
+   Compiling errno v0.3.15
+   Compiling socket2 v0.6.7
+   Compiling mio v1.2.6
+   Compiling signal-hook-registry v1.4.9
+   Compiling ring v0.17.14
+   Compiling rand_core v0.6.4
+   Compiling utf_types v1.0.0
+   Compiling clap_lex v1.1.2
+   Compiling strsim v0.11.1
+   Compiling rand_core v0.10.1
+   Compiling utf8_iter v1.1.0
+   Compiling cpufeatures v0.3.2
+   Compiling icu_provider v2.1.1
+   Compiling aho-corasick v1.1.5
+   Compiling futures-sink v0.3.34
+   Compiling clap_builder v4.6.10
+   Compiling icu_normalizer v2.1.1
+   Compiling icu_properties v2.1.2
+   Compiling regex-syntax v0.8.12
+   Compiling serde v1.0.230
+   Compiling deranged v0.5.9
+   Compiling bytes v1.12.2
+   Compiling rustls-webpki v0.103.17
+   Compiling tokio v1.54.2
+   Compiling time v0.3.45
+   Compiling idna_adapter v1.2.1
+   Compiling serde_json v1.0.157
+   Compiling rustls v0.23.49
+   Compiling ppv-lite86 v0.2.21
+   Compiling percent-encoding v2.3.2
+   Compiling rand_chacha v0.3.1
+   Compiling form_urlencoded v1.2.3
+   Compiling rand v0.8.8
+   Compiling idna v1.1.0
+   Compiling clap v4.6.10
+   Compiling regex-automata v0.4.19
+   Compiling chacha20 v0.10.2
+   Compiling getrandom v0.4.4
+   Compiling rustls-pemfile v2.2.0
+   Compiling futures-task v0.3.34
+   Compiling fastrand v2.5.0
+   Compiling slab v0.4.12
+   Compiling openssl-probe v0.2.2
+   Compiling tracing-core v0.1.37
+   Compiling futures-util v0.3.34
+   Compiling rustls-native-certs v0.8.5
+   Compiling thiserror v2.0.21
+   Compiling pin-project v1.2.0
+   Compiling rand v0.10.5
+   Compiling tracing v0.1.45
+   Compiling yasna v0.5.2
+   Compiling url v2.5.9
+   Compiling portable-atomic v1.15.0
+   Compiling serde_nanos v0.1.4
+   Compiling pem v3.0.6
+   Compiling rcgen v0.13.2
+   Compiling regex v1.13.2
+   Compiling tokio-rustls v0.26.6
+   Compiling tokio-util v0.7.20
+   Compiling tokio-stream v0.1.19
+   Compiling tryhard v0.5.2
+   Compiling nats-rs v0.54.0 (/mnt/f/DSH-code/nats-rs)
+   Compiling async-nats v0.53.0
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 22.44s
+     Running unittests src/lib.rs (/tmp/nats-rs-rust-clean.LKg43v/target/debug/build/nats-rs/fc512208f89c0523/out/nats_rs-fc512208f89c0523)
+
+running 33 tests
+test conf::tests::parses_nested_maps_arrays_and_comments ... ok
+test conf::tests::rejects_bad_syntax ... ok
+test config::tests::config_file_subset_parses_scalars_and_authorization_blocks ... ok
+test config::tests::default_permissions_apply_only_to_users_without_their_own ... ok
+test config::tests::defaults_match_upstream_governance_values ... ok
+test config::tests::multi_user_auth_and_permissions_match_upstream_rules ... ok
+test config::tests::tls_block_parses_supported_subset_and_rejects_unsupported_fields ... ok
+test config::tests::token_takes_precedence_and_password_only_not_auth ... ok
+test config::tests::unsupported_features_and_invalid_permissions_fail_loudly ... ok
+test config::tests::zero_values_follow_upstream_normalization ... ok
+test protocol::tests::command_parsing_is_case_insensitive_for_opcodes ... ok
+test protocol::tests::connect_preserves_json_whitespace ... ok
+test protocol::tests::control_argument_length_excludes_opcode_and_leading_spaces ... ok
+test protocol::tests::malformed_and_unknown_commands_are_separated ... ok
+test protocol::tests::parse_size_matches_upstream_limits ... ok
+test protocol::tests::pub_and_hpub_argument_shapes ... ok
+test server::tests::consumer_max_deliver_zero_normalizes_to_unlimited ... FAILED
+test server::tests::header_frames_are_stripped_for_old_clients ... ok
+test server::tests::no_responders_frame_matches_upstream_constant_header ... ok
+test server::tests::null_fields_keep_previous_values_and_wrong_types_fail ... ok
+test server::tests::options_use_upstream_defaults_and_partial_updates ... ok
+test server::tests::server_identifiers_have_nkey_shape ... ok
+test subject::tests::literal_publication_subjects_reject_wildcard_tokens ... ok
+test subject::tests::permission_filters_cover_only_broader_or_equal_requested_filters ... ok
+test subject::tests::publication_filter_matching_matches_sublist_semantics ... ok
+test subject::tests::valid_subjects_match_upstream_rules ... ok
+test sublist::tests::invalid_filters_are_rejected_and_removal_prunes ... ok
+test sublist::tests::invalid_publication_has_no_matches ... ok
+test sublist::tests::literal_cache_matching_rules_cover_star_and_full_wildcards ... ok
+test sublist::tests::literal_single_and_full_wildcards ... ok
+test sublist::tests::queue_group_is_merged_across_matching_filters ... ok
+test sublist::tests::stats_follow_upstream_cache_insert_remove_accounting ... ok
+test sublist::tests::stats_remove_batch_clears_all_cache_and_invalidates_generation_once ... ok
+
+failures:
+
+---- server::tests::consumer_max_deliver_zero_normalizes_to_unlimited stdout ----
+
+thread 'server::tests::consumer_max_deliver_zero_normalizes_to_unlimited' (4920) panicked at src/server.rs:5010:13:
+assertion `left == right` failed
+  left: Number(-1)
+ right: 1
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    server::tests::consumer_max_deliver_zero_normalizes_to_unlimited
+
+test result: FAILED. 32 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+error: test failed, to rerun pass `--lib`
