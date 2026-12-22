@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.75.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.76.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1025,3 +1025,11 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - 真实修复JsConsumer.push_bound：初始false，SUB命中push consumer的deliver_subject时js_trigger_push_for_subject置true；js_consumer_json仅true输出push_bound:true；创建后未绑定省略（参考event0），绑定交付后与参考一致。候选旧缺字段，S71 event1实际差异。
 - S71 official typed push::Config durable pusher deliver_subject _INBOX.deliver filter orders.new deliver all explicit ACK instant；PushConsumer::messages()已有hello/world!!交付并ACK→publish third交付未ACK→ACK third并flush；4 normalized events候选=参考；API2/0/5；实际PASS。
 - Rust总**137**（库单元34+core15+governance8+authorization6+TLS3+monitoring17+JetStream20+参考差分34/252 events=raw2+official32）；版本0.75.0、44场景/220图；Rust-only clean WSL通过；旧Python套件本版未计通过；边界仅基础push单节点内存，不外推queue/max_waiting/重投/heartbeat/flow control/rate limit/集群。
+
+
+## v0.76.0（S72 typed push立即NAK重投两处真实修复）
+
+- 修复1 js_ack_inner立即NAK(delay0)对push consumer调用js_push_deliver，旧只标redeliver_at等下次pull不适用push导致超时。
+- 修复2 js_push_deliver新增due pending重投优先（redeliver_at<=now且非exhausted）；更新delivered consumer_seq递增/deliveries/delivered_at/清redeliver_at，stream_seq取max；ACK reply更新次数；然后新消息stream_seq取max。
+- S72官方typed PushConsumer ack_with(Nak(None))立即重投hello并与world ACK，监控after all ACK delivered3/2 floor3/2 pending0/ack0；third交付4/3 floor3/2 ackpending1；ACK third floor4/3 ack0；4 normalized events候选=参考；API2/0/5；实际PASS。
+- Rust总**138**（库单元34+core15+governance8+authorization6+TLS3+monitoring17+JetStream20+参考差分35/256 events=raw2+official33）；版本0.76.0、44场景/220图；Rust-only clean WSL通过；旧Python套件本版未计通过；边界仅立即NAK子集，不外推delayed NAK timer/ack_wait后台重投/flow control/heartbeat/queue等。

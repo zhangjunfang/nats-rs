@@ -2,6 +2,18 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.76.0] - 2026-12-22
+
+### 真实服务端修复/覆盖
+
+- 官方 `async-nats 0.53.0` typed新增 **S72 typed push NAK 立即重投** `s72_typed_push_nak_official_nats_rs_client_reference_differential`：S71同一typed push基础流改为首条hello用官方`ack_with(AckKind::Nak(None))`否定确认，接收hello重投和world并ACK，观察监控，再发布third、接收并ACK。
+- **真实修复1：push NAK曾无重投交付**。参考对立即NAK会马上经deliver subject重投hello；候选旧`js_ack_inner`只设置pending.redeliver_at并return，且`js_push_deliver`只扫描`seq >= next_seq`的新消息，不会处理pending，导致官方typed push post-NAK等待2s超时；参考单独运行PASS确认候选缺陷。修复：js_ack_inner识别立即NAK（delay=0）且consumer配置deliver_subject时调用js_push_deliver。
+- **真实修复2：push路径补齐到期/立即pending重投**。js_push_deliver在收集新消息前从snapshot.pending取`!exhausted && redeliver_at<=now`的pending并映射原消息；即使无新消息也继续处理重投；优先构建重投delivery：consumer_seq递增、delivered_stream_seq取max不回退、last_active更新、pending.consumer_seq更新、deliveries递增、delivered_at刷新、redeliver_at清除；ACK reply携带更新后交付次数；新消息stream_seq同样取max。
+- **4 normalized events**：创建后未绑定0/0/pending2；NAK重投hello并final ACK hello+world后delivered consumer_seq3/stream_seq2、floor3/2、pending0/ackpending0；发布third后delivered4/3、floor3/2、ackpending1；ACK third并flush/poll后floor4/3、ackpending0；候选=参考全部事件；API2/0/5；
+- 实测 `S72 typed push NAK redelivery official nats.rs client reference differential: PASS (4 normalized events)`；S71普通push ACK流继续保留，测试helper新增nak模式，仍用官方typed PushConsumer及消息ack API。
+- Rust总 **138通过**：库单元34 + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream20 + Rust参考差分 **35**（2 raw Rust + **33**官方async-nats：S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50/S51/S52/S53/S54/S55/S56/S57/S58/S59/S60/S61/S62/S63/S64/S65/S66/S67/S68/S69/S70/S71/S72）。
+- 参考差分共 **35测试 / 256 normalized events**（raw22 + official234）；版本0.76.0、仍44场景/220图；clean summary增加s72 pass/events4；当前docs/README同步；Rust-only clean WSL证据`artifacts/verification/v0.76.0/`；旧Python套件本版未计通过；S72只覆盖立即NAK且无延迟的typed push重投子集，不外推delayed NAK timer、ack_wait后台重投/max_deliver/max_ack_pending push限流/heartbeat/flow control/queue/集群等。
+
 ## [0.75.0] - 2026-12-22
 
 ### 真实服务端修复/覆盖
@@ -2058,3 +2070,4 @@
 [0.73.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.73.0
 [0.74.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.74.0
 [0.75.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.75.0
+[0.76.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.76.0

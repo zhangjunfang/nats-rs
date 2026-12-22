@@ -2459,6 +2459,21 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
         == Some("last_per_subject");
     let ack_none = snapshot.config.get("ack_policy").and_then(Value::as_str) == Some("none");
     let headers_only = snapshot.config.get("headers_only").and_then(Value::as_bool) == Some(true);
+    let now = tokio::time::Instant::now();
+    let due_redeliveries: Vec<(u64, JsMessage)> = snapshot
+        .pending
+        .iter()
+        .filter_map(|(stream_seq, pending)| {
+            let due = !pending.exhausted
+                && match pending.redeliver_at {
+                    Some(redeliver_at) => now >= redeliver_at,
+                    None => false,
+                };
+            due.then(|| stream.messages.get(stream_seq).cloned())
+                .flatten()
+                .map(|message| (*stream_seq, message))
+        })
+        .collect();
     let mut messages: Vec<JsMessage> = stream
         .messages
         .values()
@@ -2477,18 +2492,45 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
         values.sort_by_key(|message| message.seq);
         messages = values;
     }
-    if messages.is_empty() {
+    if messages.is_empty() && due_redeliveries.is_empty() {
         return;
     }
-    let total_messages = messages.len();
-    let now = tokio::time::Instant::now();
+    let total_messages = messages.len() + due_redeliveries.len();
     let Some(consumer) = stream.consumers.get_mut(consumer_name) else {
         return;
     };
     let mut deliveries: Vec<JsDelivery> = Vec::new();
+    for (index, (stream_seq, message)) in due_redeliveries.into_iter().enumerate() {
+        consumer.delivered_stream_seq = consumer.delivered_stream_seq.max(message.seq);
+        consumer.delivered_consumer_seq = consumer.delivered_consumer_seq.saturating_add(1);
+        consumer.last_active = Some(js_now());
+        let consumer_seq = consumer.delivered_consumer_seq;
+        let Some(pending) = consumer.pending.get_mut(&stream_seq) else {
+            continue;
+        };
+        pending.consumer_seq = consumer_seq;
+        pending.deliveries = pending.deliveries.saturating_add(1);
+        pending.delivered_at = now;
+        pending.redeliver_at = None;
+        let pending_token = total_messages.saturating_sub(index + 1);
+        let ack_subject = ack_reply_subject(
+            stream_name,
+            consumer_name,
+            pending.deliveries,
+            message.seq,
+            consumer_seq,
+            pending_token,
+        );
+        let data = if headers_only {
+            Vec::new()
+        } else {
+            message.data
+        };
+        deliveries.push((message.subject, message.headers, ack_subject, data));
+    }
     for (index, message) in messages.into_iter().enumerate() {
         consumer.next_seq = message.seq.saturating_add(1);
-        consumer.delivered_stream_seq = message.seq;
+        consumer.delivered_stream_seq = consumer.delivered_stream_seq.max(message.seq);
         consumer.delivered_consumer_seq = consumer.delivered_consumer_seq.saturating_add(1);
         consumer.last_active = Some(js_now());
         let consumer_seq = consumer.delivered_consumer_seq;
@@ -2627,6 +2669,7 @@ fn js_ack_inner(state: &mut State, subject: &str, payload: &[u8]) {
         return;
     };
     if payload.starts_with(b"-NAK") {
+        let mut redeliver_now = false;
         if let Some(pending) = consumer.pending.get_mut(&stream_seq) {
             let delay_nanos = std::str::from_utf8(payload.get(4..).unwrap_or_default())
                 .ok()
@@ -2638,6 +2681,15 @@ fn js_ack_inner(state: &mut State, subject: &str, payload: &[u8]) {
                     .checked_add(Duration::from_nanos(delay_nanos))
                     .unwrap_or_else(tokio::time::Instant::now),
             );
+            redeliver_now = delay_nanos == 0;
+        }
+        let is_push = consumer
+            .config
+            .get("deliver_subject")
+            .and_then(Value::as_str)
+            .is_some();
+        if redeliver_now && is_push {
+            js_push_deliver(state, stream_name, consumer_name);
         }
         return;
     }
