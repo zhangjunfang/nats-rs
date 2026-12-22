@@ -2926,6 +2926,7 @@ fn wait_push_acks(monitor_port: u16) {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn run_official_push_suite(
     binary: &Path,
     client_port: u16,
@@ -2934,6 +2935,7 @@ async fn run_official_push_suite(
     nak: bool,
     limit: bool,
     limit_two: bool,
+    full_refill: bool,
 ) -> Vec<Value> {
     let child = Command::new(binary)
         .args([
@@ -2987,7 +2989,7 @@ async fn run_official_push_suite(
             replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
             max_ack_pending: if limit {
                 1
-            } else if limit_two {
+            } else if limit_two || full_refill {
                 2
             } else {
                 0
@@ -3001,7 +3003,40 @@ async fn run_official_push_suite(
         .messages()
         .await
         .expect("official nats.rs subscribe push deliver subject");
-    if limit_two {
+    if full_refill {
+        let hello = tokio::time::timeout(Duration::from_secs(2), messages.next())
+            .await
+            .expect("typed push refill hello timed out")
+            .expect("typed push messages ended")
+            .expect("typed push hello error");
+        assert_eq!(hello.payload.as_ref(), b"hello");
+        let world = tokio::time::timeout(Duration::from_secs(2), messages.next())
+            .await
+            .expect("typed push refill world timed out")
+            .expect("typed push messages ended")
+            .expect("typed push world error");
+        assert_eq!(world.payload.as_ref(), b"world!!");
+        official_publish(&jetstream, "orders.new", b"third!!").await;
+        let blocked = tokio::time::timeout(Duration::from_millis(300), messages.next()).await;
+        assert!(
+            blocked.is_err(),
+            "typed push max_ack_pending=2 full slots must block third!!"
+        );
+        hello.ack().await.expect("typed push refill hello ACK");
+        let third = tokio::time::timeout(Duration::from_secs(2), messages.next())
+            .await
+            .expect("typed push refill third timed out")
+            .expect("typed push messages ended")
+            .expect("typed push third error");
+        assert_eq!(third.payload.as_ref(), b"third!!");
+        observe("/jsz?consumers=1");
+        third.ack().await.expect("typed push refill third ACK");
+        world.ack().await.expect("typed push refill world ACK");
+        client.flush().await.expect("flush typed push refill ACKs");
+        wait_push_acks(monitor_port);
+        observe("/jsz?consumers=1");
+        return events;
+    } else if limit_two {
         for expected in [b"hello".as_slice(), b"world!!".as_slice()] {
             let message = tokio::time::timeout(Duration::from_secs(2), messages.next())
                 .await
@@ -3113,11 +3148,11 @@ async fn s71_typed_push_consumer_official_nats_rs_client_reference_differential(
     let store_dir = unique_workspace("official-s71");
     let ports = four_ports();
     let reference_events = run_official_push_suite(
-        &reference, ports[0], ports[1], &store_dir, false, false, false,
+        &reference, ports[0], ports[1], &store_dir, false, false, false, false,
     )
     .await;
     let candidate_events = run_official_push_suite(
-        &candidate, ports[2], ports[3], &store_dir, false, false, false,
+        &candidate, ports[2], ports[3], &store_dir, false, false, false, false,
     )
     .await;
     let _ = std::fs::remove_dir_all(&store_dir);
@@ -3169,11 +3204,11 @@ async fn s72_typed_push_nak_official_nats_rs_client_reference_differential() {
     let store_dir = unique_workspace("official-s72");
     let ports = four_ports();
     let reference_events = run_official_push_suite(
-        &reference, ports[0], ports[1], &store_dir, true, false, false,
+        &reference, ports[0], ports[1], &store_dir, true, false, false, false,
     )
     .await;
     let candidate_events = run_official_push_suite(
-        &candidate, ports[2], ports[3], &store_dir, true, false, false,
+        &candidate, ports[2], ports[3], &store_dir, true, false, false, false,
     )
     .await;
     let _ = std::fs::remove_dir_all(&store_dir);
@@ -3227,11 +3262,11 @@ async fn s73_typed_push_max_ack_pending_one_official_nats_rs_client_reference_di
     let store_dir = unique_workspace("official-s73");
     let ports = four_ports();
     let reference_events = run_official_push_suite(
-        &reference, ports[0], ports[1], &store_dir, false, true, false,
+        &reference, ports[0], ports[1], &store_dir, false, true, false, false,
     )
     .await;
     let candidate_events = run_official_push_suite(
-        &candidate, ports[2], ports[3], &store_dir, false, true, false,
+        &candidate, ports[2], ports[3], &store_dir, false, true, false, false,
     )
     .await;
     let _ = std::fs::remove_dir_all(&store_dir);
@@ -3284,11 +3319,11 @@ async fn s74_typed_push_max_ack_pending_two_official_nats_rs_client_reference_di
     let store_dir = unique_workspace("official-s74");
     let ports = four_ports();
     let reference_events = run_official_push_suite(
-        &reference, ports[0], ports[1], &store_dir, false, false, true,
+        &reference, ports[0], ports[1], &store_dir, false, false, true, false,
     )
     .await;
     let candidate_events = run_official_push_suite(
-        &candidate, ports[2], ports[3], &store_dir, false, false, true,
+        &candidate, ports[2], ports[3], &store_dir, false, false, true, false,
     )
     .await;
     let _ = std::fs::remove_dir_all(&store_dir);
@@ -3330,6 +3365,60 @@ async fn s74_typed_push_max_ack_pending_two_official_nats_rs_client_reference_di
     }
     eprintln!(
         "S74 typed push max_ack_pending=2 official nats.rs client reference differential: PASS (4 normalized events)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s75_typed_push_full_refill_official_nats_rs_client_reference_differential() {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let store_dir = unique_workspace("official-s75");
+    let ports = four_ports();
+    let reference_events = run_official_push_suite(
+        &reference, ports[0], ports[1], &store_dir, false, false, false, true,
+    )
+    .await;
+    let candidate_events = run_official_push_suite(
+        &candidate, ports[2], ports[3], &store_dir, false, false, false, true,
+    )
+    .await;
+    let _ = std::fs::remove_dir_all(&store_dir);
+    assert_eq!(reference_events.len(), 3);
+    assert_eq!(candidate_events.len(), 3);
+    for (index, (reference_event, candidate_event)) in reference_events
+        .iter()
+        .zip(candidate_events.iter())
+        .enumerate()
+    {
+        if candidate_event != reference_event {
+            let mut differences = Vec::new();
+            json_differences(reference_event, candidate_event, "", &mut differences);
+            panic!(
+                "official nats.rs S75 typed push full refill normalized event {index} differs from nats-server v2.15.4: {differences:#?}"
+            );
+        }
+    }
+    let detail = |index: usize| -> &Value {
+        &reference_events[index]["account_details"][0]["stream_detail"][0]["consumer_detail"][0]
+    };
+    assert_eq!(detail(0)["delivered"]["consumer_seq"], 0);
+    assert_eq!(detail(0)["num_pending"], 2);
+    assert_eq!(detail(1)["delivered"]["consumer_seq"], 3);
+    assert_eq!(detail(1)["delivered"]["stream_seq"], 3);
+    assert_eq!(detail(1)["ack_floor"]["consumer_seq"], 1);
+    assert_eq!(detail(1)["ack_floor"]["stream_seq"], 1);
+    assert_eq!(detail(1)["num_ack_pending"], 2);
+    assert_eq!(detail(1)["num_pending"], 0);
+    assert_eq!(detail(2)["ack_floor"]["consumer_seq"], 3);
+    assert_eq!(detail(2)["ack_floor"]["stream_seq"], 3);
+    assert_eq!(detail(2)["num_ack_pending"], 0);
+    assert_eq!(detail(2)["num_pending"], 0);
+    for event in &reference_events {
+        assert_eq!(event["api"], json!({"total":2,"errors":0,"level":5}));
+    }
+    eprintln!(
+        "S75 typed push full two-slot refill official nats.rs client reference differential: PASS (3 normalized events)"
     );
 }
 

@@ -2,6 +2,17 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.79.0] - 2026-12-22
+
+### 新增/覆盖
+
+- 官方 `async-nats 0.53.0` typed新增 **S75 typed push `max_ack_pending=2` 满槽阻塞third、ACK释放一槽后交付third** `s75_typed_push_full_refill_official_nats_rs_client_reference_differential`：扩展S74验证容量截断与后续释放补交。
+- 流程：typed push explicit ACK max_ack_pending2；订阅后并发拿到已有hello/world均不ACK满2槽；发布third!!；300ms内不得交付third；ACK hello释放一槽；官方消息流下一消息应为third!!；观察后ACK third与仍pending的world；flush并轮询监控到ackpending0；观察最终详情。
+- **3 normalized events**：未绑定0/0/pending2；third交付后delivered consumer_seq3/stream_seq3、ack_floor consumer1/stream1（world first2与third first3仍active，最小first2→floor1）、ackpending2、pending0、redelivered0；ACK third后再ACK world无active，floor3/3、ackpending0、pending0；候选=参考全部事件；API2/0/5；
+- 实测 `S75 typed push full two-slot refill official nats.rs client reference differential: PASS (3 normalized events)`；无需服务端新增改动，验证v0.77 push容量`max-active`在满槽时截断为0阻止third、ACK hello后实时active=1 available=1交付等待third且next_seq未提前推进、连续floor/首次consumer序号在push路径同样正确。
+- Rust总 **141通过**：库单元34 + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream20 + Rust参考差分 **38**（2 raw Rust + **36**官方async-nats：S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50/S51/S52/S53/S54/S55/S56/S57/S58/S59/S60/S61/S62/S63/S64/S65/S66/S67/S68/S69/S70/S71/S72/S73/S74/S75）。
+- 参考差分共 **38测试 / 267 normalized events**（raw22 + official245）；版本0.79.0、仍44场景/220图；clean summary增加s75 pass/events3；当前docs/README同步；Rust-only clean WSL证据`artifacts/verification/v0.79.0/`；旧Python套件本版未计通过；S75仅覆盖typed push explicit ACK max_ack_pending=2满槽+ACK一次释放补交third子集，不外推耗尽/到期重投/多槽同时释放/flow control/heartbeat/delayed NAK/queue/集群等。
+
 ## [0.78.0] - 2026-12-22
 
 ### 新增/覆盖
@@ -2097,3 +2108,4 @@
 [0.76.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.76.0
 [0.77.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.77.0
 [0.78.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.78.0
+[0.79.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.79.0
