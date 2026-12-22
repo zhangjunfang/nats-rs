@@ -2598,6 +2598,15 @@ fn js_ack(state: &mut State, subject: &str, payload: &[u8]) {
         }
         return;
     }
+    if payload == b"+WPI" {
+        if let Some(pending) = consumer.pending.get_mut(&stream_seq) {
+            if !pending.exhausted {
+                pending.delivered_at = tokio::time::Instant::now();
+                pending.redeliver_at = None;
+            }
+        }
+        return;
+    }
     if !payload.is_empty() && payload != b"+ACK" {
         return;
     }
@@ -2610,9 +2619,26 @@ fn js_ack(state: &mut State, subject: &str, payload: &[u8]) {
         consumer.ack_last_active = Some(js_now());
         return;
     }
-    if let Some(pending) = consumer.pending.remove(&stream_seq) {
-        consumer.ack_floor_stream_seq = consumer.ack_floor_stream_seq.max(stream_seq);
-        consumer.ack_floor_consumer_seq = consumer.ack_floor_consumer_seq.max(pending.consumer_seq);
+    if consumer.pending.remove(&stream_seq).is_some() {
+        let mut min_consumer = None;
+        let mut min_stream = None;
+        for (pending_stream_seq, pending) in &consumer.pending {
+            if pending.exhausted {
+                continue;
+            }
+            min_consumer = Some(min_consumer.map_or(pending.consumer_seq, |first: u64| {
+                first.min(pending.consumer_seq)
+            }));
+            min_stream = Some(min_stream.map_or(*pending_stream_seq, |first: u64| {
+                first.min(*pending_stream_seq)
+            }));
+        }
+        consumer.ack_floor_consumer_seq = min_consumer
+            .map(|first| first.saturating_sub(1))
+            .unwrap_or(consumer.delivered_consumer_seq);
+        consumer.ack_floor_stream_seq = min_stream
+            .map(|first| first.saturating_sub(1))
+            .unwrap_or(consumer.delivered_stream_seq);
         consumer.ack_last_active = Some(js_now());
     }
 }

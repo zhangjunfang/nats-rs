@@ -2,6 +2,20 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.56.0] - 2026-12-22
+
+### 真实服务端修复/增强
+
+- **官方async-nats Progress ACK（+WPI）支持**：`js_ack`识别payload `+WPI`，对未耗尽pending刷新`delivered_at=now`并清理`redeliver_at`，不增加deliveries、不清pending、不推进ack_floor；使ack_wait计时从进度ACK重新开始。旧候选把+WPI当未知ACK忽略，原ack_wait到期会错误重投。
+- **ack_floor改为连续已ACK前缀语义**：普通ACK移除pending后，ack_floor consumer/stream不再简单取历史max；以仍active（非exhausted）pending的最小consumer_seq/stream_seq减1作为连续已ACK边界；无active pending时取delivered_consumer_seq/stream_seq。S52 exhausted ACK分支仍明确不推进floor。
+- 官方 `async-nats 0.53.0` typed新增 **S53 Progress ACK** `s53_progress_ack_official_nats_rs_client_reference_differential`：
+  - C1 explicit filter orders.> ack_wait=600ms；首交hello不ACK；等待300ms；官方`message.ack_with(AckKind::Progress).await`+flush；再等待400ms（距首次700ms>600但距progress400<600）；下一次pull不再重投hello，直接交付world!!；ACK world；
+  - **6 normalized events**：初始、首交hello、Progress ACK后、world交付、ACK world、断开；参考=候选全部事件；
+  - 断言：首交seq1/1/redelivered0/ackpending1；Progress后delivered仍1/1、redelivered0、ackpending1、pending1；400ms后下一pull交付world seq2/2、redelivered0、ackpending2、pending0；仅ACK world而hello仍pending时ack_floor保持0/0（不能越过更早未ACK的缺口）、redelivered0、ackpending1；API counters2/0/5；
+  - 实现过程中真实差异：初版仅加Progress重置，S53 event4暴露候选ack_floor=2/2而参考0/0，因候选旧max逻辑越过仍pending的hello；改为连续前缀后实际 `S53 progress ACK official nats.rs client reference differential: PASS (6 normalized events)`。
+- Rust总 **118通过**：库单元33 + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream20 + Rust参考差分 **16**（2 raw Rust + **14**官方async-nats：S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50/S51/S52/S53）。
+- 参考差分共 **16测试 / 145 normalized events**（raw22 + official123）；版本0.56.0、仍44场景/220图；clean summary增加s53 pass/events6；docs当前版本同步；Rust-only clean WSL证据`artifacts/verification/v0.56.0/`；旧Python套件本版未计通过；边界不外推TERM/DoubleAck/half-ack、乱序多重gap、后台主动timer/push等。
+
 ## [0.55.0] - 2026-12-22
 
 ### 真实服务端修复/覆盖
@@ -1797,3 +1811,4 @@
 [0.53.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.53.0
 [0.54.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.54.0
 [0.55.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.55.0
+[0.56.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.56.0
