@@ -1,0 +1,27 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.12s
+     Running tests/reference_differential.rs (/tmp/nats-rs-rust-clean.9Nr56h/target/debug/build/nats-rs/0520f0d59695a986/out/reference_differential-0520f0d59695a986)
+
+running 10 tests
+S42 official nats.rs client reference differential: PASS (16 normalized events)
+test s42_dynamic_jsz_official_nats_rs_client_reference_differential ... ok
+S44 official nats.rs client reference differential: PASS (10 normalized events)
+S43 official nats.rs client reference differential: PASS (12 normalized events)
+test s44_official_nats_rs_client_reference_differential ... ok
+test s43_official_nats_rs_client_reference_differential ... ok
+S40 official nats.rs client reference differential: PASS (9 normalized events)
+test s40_accountz_official_nats_rs_client_reference_differential ... ok
+S41 official nats.rs client reference differential: PASS (18 subsz events)
+test s41_subsz_official_nats_rs_client_reference_differential ... ok
+S43 rust reference differential: PASS (12 normalized events)
+S45 ack_wait timeout official nats.rs client reference differential: PASS (8 normalized events)
+test s43_consumer_detail_reference_differential_in_rust ... ok
+test s45_ack_wait_timeout_official_nats_rs_client_reference_differential ... ok
+S44 rust reference differential: PASS (10 normalized events)
+test s44_nak_redelivery_reference_differential_in_rust ... ok
+S46 multi-pending ack_wait official nats.rs client reference differential: PASS (6 normalized events)
+test s46_multi_pending_ack_wait_official_nats_rs_client_reference_differential ... ok
+S47 repeated ack_wait timeouts official nats.rs client reference differential: PASS (7 normalized events)
+test s47_repeated_ack_wait_official_nats_rs_client_reference_differential ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.32s
+
