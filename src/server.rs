@@ -383,6 +383,7 @@ struct JsConsumer {
 #[derive(Clone)]
 struct JsPending {
     consumer_seq: u64,
+    first_consumer_seq: u64,
     deliveries: u64,
     delivered_at: tokio::time::Instant,
     redeliver_at: Option<tokio::time::Instant>,
@@ -2351,7 +2352,7 @@ fn js_consumer_next(
     let consumer = stream.consumers.get_mut(consumer_name)?;
     let mut deliveries: Vec<JsDelivery> = Vec::new();
     for message in redelivery_messages {
-        consumer.delivered_stream_seq = message.seq;
+        consumer.delivered_stream_seq = consumer.delivered_stream_seq.max(message.seq);
         consumer.delivered_consumer_seq = consumer.delivered_consumer_seq.saturating_add(1);
         consumer.last_active = Some(js_now());
         let consumer_seq = consumer.delivered_consumer_seq;
@@ -2387,6 +2388,7 @@ fn js_consumer_next(
             message.seq,
             JsPending {
                 consumer_seq,
+                first_consumer_seq: consumer_seq,
                 deliveries: 1,
                 delivered_at: now,
                 redeliver_at: None,
@@ -2485,6 +2487,7 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
                 message.seq,
                 JsPending {
                     consumer_seq,
+                    first_consumer_seq: consumer_seq,
                     deliveries: 1,
                     delivered_at: now,
                     redeliver_at: None,
@@ -2649,9 +2652,11 @@ fn js_ack_inner(state: &mut State, subject: &str, payload: &[u8]) {
             if pending.exhausted {
                 continue;
             }
-            min_consumer = Some(min_consumer.map_or(pending.consumer_seq, |first: u64| {
-                first.min(pending.consumer_seq)
-            }));
+            min_consumer = Some(
+                min_consumer.map_or(pending.first_consumer_seq, |first: u64| {
+                    first.min(pending.first_consumer_seq)
+                }),
+            );
             min_stream = Some(min_stream.map_or(*pending_stream_seq, |first: u64| {
                 first.min(*pending_stream_seq)
             }));

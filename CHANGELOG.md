@@ -2,6 +2,20 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.67.0] - 2026-12-22
+
+### 真实服务端修复/覆盖（S63暴露两处）
+
+- 官方 `async-nats 0.53.0` typed新增 **S63 max_ack_pending=2 多槽满槽重投、乱序ACK与后续new交付** `s63_max_ack_pending_two_redelivery_official_nats_rs_client_reference_differential`：
+  - 发布hello/world!!/third!!；C1 explicit filter orders.> max_ack_pending2 ack_wait250ms；批量fetch2交付hello+world均不ACK（满2槽）；等待400ms hello到期；下一次pull应仍重投已有hello（不占新slot，world仍在pending）；随后ACK world、ACK重投hello；
+- **真实修复1 delivered.stream_seq不得回退**：旧redelivery循环无条件`delivered_stream_seq = message.seq`，在本场景world(stream2)已交付后再重投hello(stream1)会把delivered.stream_seq降回1；参考保持最大值2。改`delivered_stream_seq = delivered_stream_seq.max(message.seq)`；delivered.consumer_seq仍按每次交付递增。S63 event2实际差异reference2/candidate1，修复后一致。
+- **真实修复2 ack_floor.consumer_seq跟踪pending首次未ACK序号，而非最新重投序号**：S63 event3 ACK world后，hello已重投consumer_seq3但原始hello交付consumer_seq1仍未被ACK；候选旧用pending.consumer_seq3-1算出floor2，参考因consumer_seq1仍gap而floor0。JsPending新增`first_consumer_seq`（首次交付时设置，重投不清除）；普通ACK后连续floor consumer取active pending的最小`first_consumer_seq`减1；stream floor仍按最小pending stream_seq或delivered_stream_seq。修复后S63 event3/后续均一致。
+- **6 normalized events**：初始pending3、批量首交hello+world、world交付后hello到期重投、ACK world、ACK重投hello、断开；候选=参考全部6事件；
+- 断言：初始pending3/ack0；批量首交delivered2/2/ackpending2/pending1；重投后delivered consumer_seq3、stream_seq保持2、redelivered1、ackpending2/pending1；ACK world后floor consumer0/stream?（gap）；最终ACK重投hello后全部ackpending0/pending1、floor正确；API counters2/0/5；（具体最终数值由参考归一化事件验证）。
+- 实测 `S63 max_ack_pending two redelivery mixed official nats.rs client reference differential: PASS (6 normalized events)`。
+- Rust总 **129通过**：库单元34 + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream20 + Rust参考差分 **26**（2 raw Rust + **24**官方async-nats：S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50/S51/S52/S53/S54/S55/S56/S57/S58/S59/S60/S61/S62/S63）。
+- 参考差分共 **26测试 / 208 normalized events**（raw22 + official186）；版本0.67.0、仍44场景/220图；clean summary增加s63 pass/events6；当前docs/README同步；Rust-only clean WSL证据`artifacts/verification/v0.67.0/`；旧Python套件本版未计通过；边界不外推更复杂多次交错重投/多槽同时满/主动timer/push等。
+
 ## [0.66.0] - 2026-12-22
 
 - 新增Rust原生单元回归 `consumer_max_ack_pending_zero_normalizes_to_default`（src/server.rs）：typed风格`{"config":{...}}`输入，断言显式`max_ack_pending=0`→默认1000、缺失→1000、显式1/2/1000保持；默认cargo test实际运行，覆盖v0.63归一化修复及v0.62限流入口。
@@ -1937,3 +1951,4 @@
 [0.64.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.64.0
 [0.65.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.65.0
 [0.66.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.66.0
+[0.67.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.67.0

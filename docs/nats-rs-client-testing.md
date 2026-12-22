@@ -146,8 +146,8 @@
 
 ## 测试计数与 clean-test
 
-- Rust 总 **128通过**：库单元**34** + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream **20** + Rust参考差分 **25**（2原始TCP Rust harness + **23**官方 async-nats客户端 harness：S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50/S51/S52/S53/S54/S55/S56/S57/S58/S59/S60/S61/S62）。
-- 普通 cargo test 无 env：25个参考差分条件skip返回计通过；Rust原生新增max_deliver0归一化回归默认实际运行（库单元33）。`tests/jetstream.rs` 新增回归与官方客户端typed Config同构，任何环境都运行。
+- Rust 总 **129通过**：库单元**34** + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream **20** + Rust参考差分 **26**（2原始TCP Rust harness + **24**官方 async-nats客户端 harness：S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50/S51/S52/S53/S54/S55/S56/S57/S58/S59/S60/S61/S62/S63）。
+- 普通 cargo test 无 env：26个参考差分条件skip返回计通过；Rust原生新增max_deliver0归一化回归默认实际运行（库单元33）。`tests/jetstream.rs` 新增回归与官方客户端typed Config同构，任何环境都运行。
 - clean-test仍77步，第77步设置env运行13个参考差分（日志110）；summary包含官方客户端 S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50 checks/events。
 - **v0.44.0/v0.45.0 实际 clean 证据**：PyPI/GitHub/crates.io网络不可用，传统Python77步套件未通过、不计；新增并运行 `scripts/clean-rust-test.sh` Rust-only clean WSL：全新工作根/CARGO_HOME/target，Rust114通过0失败（v0.52），参考差分13测试/127 normalized events实际PASS（日志110），summary `passed:true`/`legacy_python_clean_test:not-run-offline`。传统套件最后通过证据仍为v0.43。
 - 客户端依赖来自 nats-io/nats.rs 的 crates.io 发布；WSL干净环境编译缓存独立，随后清理。
@@ -216,3 +216,9 @@
 ### v0.66.0 原生回归：max_ack_pending零归一默认1000
 
 新增`consumer_max_ack_pending_zero_normalizes_to_default`，验证typed config包装下显式0→1000、缺失→1000、1/2/1000保持；与v0.63官方S60互补，默认cargo test实际运行。
+
+
+### v0.67.0 新增：S63 max_ack_pending=2满槽重投与乱序ACK（两处真实修复）
+
+`s63_max_ack_pending_two_redelivery_official_nats_rs_client_reference_differential`：3消息max_ack_pending2 ack_wait250ms，批量fetch2满槽，sleep400到期重投已有hello不占新slot，ACK world再ACK重投hello；6 normalized events候选=参考；API2/0/5；PASS。
+修复1 redelivery不再回退delivered.stream_seq，用max保留world2；修复2 JsPending.first_consumer_seq首次未ACK跟踪，ACK world后hello重投最新3但首次1未ACK，floor consumer应0而非旧3-1=2；stream floor连续前缀保持。边界不外推更复杂多次交错重投/多槽同时满/主动timer/push等。
