@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.81.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.82.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1064,3 +1064,8 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 ## v0.81.0（max_ack_pending负值配置归一）
 
 - 上游setConsumerConfigDefaults：非pedantic MaxAckPending< -1归一-1；parser修复并扩展原生断言-1/-2/-7→-1，正数与0缺省行为保持。仅配置归一，不外推运行时-1限流/pedantic错误；Rust总141、参考差分38/267不变；版本0.81.0，clean WSL通过。
+
+
+## v0.82.0（AckNone下max_ack_pending保持0）
+
+- 上游setConsumerConfigDefaults仅非AckNone且0缺省1000；parser修复AckNone缺失/显式0保持0，扩展原生断言，不新增函数；仅配置归一。Rust总141、参考差分38/267不变；版本0.82.0，clean WSL通过。

@@ -2124,7 +2124,6 @@ fn js_parse_consumer_config(
         ("ack_policy", serde_json::json!("explicit")),
         ("replay_policy", serde_json::json!("instant")),
         ("max_deliver", serde_json::json!(-1)),
-        ("max_ack_pending", serde_json::json!(1000)),
         ("num_replicas", serde_json::json!(0)),
     ];
     for (key, value) in defaults {
@@ -2139,12 +2138,21 @@ fn js_parse_consumer_config(
     {
         config.insert("max_deliver".into(), serde_json::json!(-1));
     }
-    if let Some(value) = config.get("max_ack_pending").and_then(Value::as_i64) {
-        if value == 0 {
+    let ack_none = config.get("ack_policy").and_then(Value::as_str) == Some("none");
+    match config.get("max_ack_pending").and_then(Value::as_i64) {
+        None => {
+            config.insert(
+                "max_ack_pending".into(),
+                serde_json::json!(if ack_none { 0 } else { 1000 }),
+            );
+        }
+        Some(0) if !ack_none => {
             config.insert("max_ack_pending".into(), serde_json::json!(1000));
-        } else if value < -1 {
+        }
+        Some(value) if value < -1 => {
             config.insert("max_ack_pending".into(), serde_json::json!(-1));
         }
+        _ => {}
     }
     let has_deliver_subject = config
         .get("deliver_subject")
@@ -5205,6 +5213,14 @@ mod tests {
             )
             .0;
             assert_eq!(normalized["max_ack_pending"], -1);
+        }
+        for payload in [
+            br#"{"config":{"durable_name":"C1","ack_policy":"none"}}"#.as_slice(),
+            br#"{"config":{"durable_name":"C1","ack_policy":"none","max_ack_pending":0}}"#
+                .as_slice(),
+        ] {
+            let none = parse(payload).0;
+            assert_eq!(none["max_ack_pending"], 0);
         }
     }
 }

@@ -1,10 +1,10 @@
 # nats-rs
 
-用 Rust 实现的 NATS 服务器，当前版本 `v0.81.0`，以
+用 Rust 实现的 NATS 服务器，当前版本 `v0.82.0`，以
 [`nats-server v2.15.4`](https://github.com/nats-io/nats-server/releases/tag/v2.15.4)
 （提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）为逐场景行为基线。
 
-> **范围声明**：`v0.81.0` 已实现并差分验证四十四个核心场景：发布订阅与 headers、
+> **范围声明**：`v0.82.0` 已实现并差分验证四十四个核心场景：发布订阅与 headers、
 > 简单及多用户认证、每用户 publish/subscribe allow/deny（含投递期 deny）、
 > 服务端 PING/PONG keepalive、最大连接数与每连接最大订阅数、TLS/mTLS 与 TLS handshake-first、
 > HTTP `/healthz`、`/varz`、`/connz` 运维监控、内存 JetStream Stream API 与发布确认、
@@ -271,7 +271,7 @@ bash scripts/clean-test.sh
 
 ## 版本
 
-- Rust 包/标签：`0.81.0` / `v0.81.0`（[CHANGELOG.md](CHANGELOG.md)）
+- Rust 包/标签：`0.82.0` / `v0.82.0`（[CHANGELOG.md](CHANGELOG.md)）
 - 被追踪的 nats-server：`2.15.4`
 - `INFO.version`：`2.15.4`（客户端协议能力目标）；`nats-rs --version` 报告 Rust 产物版本
 - 上游源码提交与参考二进制 SHA-256 见 [docs/upstream-baseline.md](docs/upstream-baseline.md)

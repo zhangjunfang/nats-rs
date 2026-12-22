@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.82.0] - 2026-12-22
+
+- 按上游`setConsumerConfigDefaults`：`MaxAckPending==0 && AckPolicy!=AckNone`才缺省1000；AckNone保持0。候选旧无条件缺省1000/0→1000，现parser读取归一后ack_policy，AckNone缺失或显式0均保留0；explicit ack缺失/0→1000、<-1→-1、正数/-1保持。
+- 扩展原生`consumer_max_ack_pending_zero_normalizes_to_default`新增AckNone缺失/显式0断言，不新增函数，Rust总仍141、参考差分38/267不变；版本0.82.0、44场景/220图；Rust-only clean WSL通过；旧Python套件本版未计通过；仅配置归一，不外推AckNone运行时限流或pedantic错误。
+
 ## [0.81.0] - 2026-12-22
 
 - 按上游`setConsumerConfigDefaults`：`MaxAckPending< -1`非pedantic归一`-1`；候选旧parser仅归一显式0→1000，现对`-1`保持、任何小于`-1`写回`-1`；显式0仍缺省1000、正数保持。
