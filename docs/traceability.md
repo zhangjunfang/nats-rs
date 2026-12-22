@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.60.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.61.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -707,7 +707,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 |---|---|
 | Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.54.0`；`VERSION` 文件同步为 `0.54.0` |
 | 上游目标版本 | `TARGET_NATS_VERSION="2.15.4"`，`INFO.version="2.15.4"` |
-| Git 标签 | `v0.60.0`（v0.1.0 至 v0.59.0 历史标签保留） |
+| Git 标签 | `v0.61.0`（v0.1.0 至 v0.60.0 历史标签保留） |
 | 变更记录 | [CHANGELOG.md](../CHANGELOG.md) |
 | 文档同步检查 | `scripts/check-version.sh` 校验 Cargo/VERSION/CHANGELOG/文档存在同一版本 |
 | 干净环境证据 | [verification.md](verification.md)；`artifacts/verification/v0.54.0/`；旧版本证据保留于各自版本目录 |
@@ -932,3 +932,10 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - 官方typed `double_ack_with(AckKind::Progress)`带reply inbox发送+WPI并等待确认；v0.58 wrapper回复空确认、v0.56 Progress刷新未耗尽pending.delivered_at/redeliver_at，不增delivery/不清pending；后续world在续期窗口内交付。
 - S57 6 normalized events候选=参考；首交1/1；确认后仍1/1/red0/ackpending1；world2/2/red0/ackpending2/pending0；ACK world而hello仍pending时floor0/0/red0/ackpending1；API2/0/5；实际PASS；无额外服务端改动。
 - Rust总**122**（库单元33+core15+governance8+authorization6+TLS3+monitoring17+JetStream20+参考差分20/171 events=raw2+official18）；版本0.60.0、44场景/220图；Rust-only clean WSL通过；旧Python套件本版未计通过；边界不外推其他double_ack_with组合、非法reply、多确认乱序等。
+
+
+## v0.61.0（S58 Double TERM ACK确认 + 终结）
+
+- 官方typed `double_ack_with(AckKind::Term)`带reply inbox发送+TERM并等待确认；v0.58 wrapper回空确认、v0.57 TERM移除pending并推进连续floor；下一pull直接world并ACK。
+- S58 6 normalized events候选=参考；首交1/1/ackpending1；确认后floor1/1/red0/ackpending0/pending1；world2/2/ackpending1/pending0；ACK world floor2/2/ackpending0；API2/0/5；实际PASS；无额外服务端改动。
+- Rust总**123**（库单元33+core15+governance8+authorization6+TLS3+monitoring17+JetStream20+参考差分21/177 events=raw2+official19）；版本0.61.0、44场景/220图；Rust-only clean WSL通过；旧Python套件本版未计通过；边界不外推非法reply/多确认乱序/其他组合等。

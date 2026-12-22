@@ -2,6 +2,18 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.61.0] - 2026-12-22
+
+### 新增/覆盖
+
+- 官方 `async-nats 0.53.0` typed新增 **S58 Double TERM ACK** `s58_double_term_ack_official_nats_rs_client_reference_differential`：验证v0.58 reply wrapper与v0.57 TERM终结组合。
+- 流程：C1 explicit filter orders.>；首交hello后官方`first.double_ack_with(AckKind::Term).await`发送带reply inbox的`+TERM`并等待服务器确认；下一pull不再重投hello，直接交付world!!→普通ACK。
+- **6 normalized events**：初始、首交hello、double TERM确认后、world交付、ACK world、断开；候选=参考全部事件；
+- 断言：首交1/1/ackpending1；double TERM后floor1/1、redelivered0、ackpending0、pending1；world2/2、ackpending1、pending0；ACK world后floor2/2、ackpending0；API counters2/0/5；
+- 实测 `S58 double TERM ACK official nats.rs client reference differential: PASS (6 normalized events)`；无需额外服务端改动，v0.58 reply wrapper在TERM处理后回空确认，v0.57 TERM终结/连续floor逻辑保持。
+- Rust总 **123通过**：库单元33 + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream20 + Rust参考差分 **21**（2 raw Rust + **19**官方async-nats：S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50/S51/S52/S53/S54/S55/S56/S57/S58）。
+- 参考差分共 **21测试 / 177 normalized events**（raw22 + official155）；版本0.61.0、仍44场景/220图；clean summary增加s58 pass/events6；当前docs/README同步；Rust-only clean WSL证据`artifacts/verification/v0.61.0/`；旧Python套件本版未计通过；边界不外推double_ack_with Ack之外的其它新类型、非法reply、多确认乱序等。
+
 ## [0.60.0] - 2026-12-22
 
 ### 新增/覆盖
@@ -1865,3 +1877,4 @@
 [0.58.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.58.0
 [0.59.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.59.0
 [0.60.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.60.0
+[0.61.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.61.0
