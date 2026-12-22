@@ -2,6 +2,14 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.88.0] - 2026-12-22
+
+- **真实修复 JetStream push `deliver_group` 队列分发**：`State::deliver_js_message` 旧实现对所有 `result.qsubs` 队列组固定选择 `group.first()`，导致带 `deliver_group` 的 typed push 消费者即使有多个活跃队列成员也把流量全部压到最低订阅 id 的单个成员；上游 JetStream push 通过账户 sublist 的队列选择，随机起点并失败回退下一成员。候选现对每组随机 `start = fastrand::usize(..group.len())`，遍历 `group[(start+offset)%len]` 调用 `deliver`，首个成功即止；psub 广播与每组最多一次投递边界保持不变。
+- 官方 `async-nats 0.53.0` **S81** `s81_typed_push_deliver_group_official_nats_rs_client_reference_differential`：memory stream ORDERS/orders.*，typed push `deliver_group:Some("workers")`、durable pusher、deliver `_INBOX.deliver`、filter orders.new、`DeliverPolicy::New`、explicit ACK、instant、ack_wait30s；同一 consumer 调用两次 `messages()` 形成官方 `queue_subscribe("_INBOX.deliver","workers")` 两个成员，flush 并等待 `push_bound=true` 后发布 `job-00..job-31` 共32条新消息；并行从两个官方消息流收集，断言32个 payload 无重复无遗漏且两个队列成员都实际收到至少一条，随后逐条 ACK/flush/轮询 ackpending0。
+- **3 normalized events** 候选=参考：event0 创建后 delivered0/0、push_bound省略、pending0；event1 两队列成员绑定后 delivered0/0、push_bound true、pending0、ackpending0；event2 32条全部ACK后 delivered consumer_seq32/stream_seq32、ack_floor32/32、num_redelivered0、num_ack_pending0、num_pending0、push_bound true；API counters全程2/0/5；实际PASS。
+- **测试同步**：S81 首次重复运行中 event1 曾偶发候选 `push_bound=None`（flush 后立即 HTTP 观察与队列订阅后台绑定竞态）；新增 `wait_push_bound` 轮询至 `push_bound=true`（2s上限）再记录 event1，未放宽事件对比或分布断言；随后 S81 连续10次全部通过，其中首次每成员>0在32条随机分发下假阴性概率约 2/2^32。
+- Rust 总 **148通过**：库单元35 + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream20 + Rust参考差分 **44**（raw2 + official42）/ **290 normalized events**；版本0.88.0、44场景/220图；Rust-only clean WSL通过；旧Python套件本版未计通过。边界：仅单节点内存、一个deliver_group两成员、DeliverPolicy::New后的32条新消息、explicit ACK、默认max_ack_pending子集；不声明与上游随机序列逐个相同或精确均衡，不覆盖已有积压首订阅分配、多个队列组/混合psub、queue权重/偏好、max_ack_pending满载多成员、heartbeat/flow control/pause/持久化/集群等。
+
 ## [0.87.0] - 2026-12-22
 
 - 按上游 `server/consumer.go` `selectStartingSeqNo` 实现 consumer 初始起始序列选择，新增 `js_select_starting_sequence(stream, config, filter_subject)` 替换创建分支内仅处理 `new`/`last`/默认的简化匹配：

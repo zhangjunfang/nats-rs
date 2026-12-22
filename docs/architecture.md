@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.87.0）
+# 架构与并发模型（v0.88.0）
 
 ## 模块
 
@@ -91,7 +91,9 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.87.0 的事务边界
+## v0.88.0 的事务边界
+
+- **JetStream push `deliver_group` 队列分发（S81）**：`State::deliver_js_message` 在 `State` 锁内用 `sublist.match_subject(deliver_subject)` 取 `psubs`/`qsubs`；psub 全量广播不变；每个 qsubs 组不再固定取 `group.first()`，而是在同一组内随机 `start = fastrand::usize(..group.len())`，依次尝试 `group[(start+offset)%len]` 并调用 `State::deliver`，首个成功即停止，失败/关闭发送队列则回退下一成员，确保每组每条消息至多一次。该选择与 core `publish_with_responders` 的队列起点策略一致，使多个 `queue_subscribe(deliver_subject, deliver_group)` 成员共享交付而不是由最低订阅 id 独占。`js_push_deliver` 的 `max_ack_pending`/pending/ACK-floor 仍由单个 consumer 统一维护，订阅兴趣由 `State.subs` 过滤器匹配，timer 与锁定边界不变。S81 只验证单节点内存、一个 group 两成员、New 策略后的32条新消息；不声明逐次随机序列相同或精确均衡。
 
 - **consumer 起始序列选择（S79/S80）**：`CONSUMER.CREATE` 解析并归一配置后、构造 `JsConsumer` 前，调用 `js_select_starting_sequence(stream, config, filter_subject)`，对应上游 `selectStartingSeqNo`。`by_start_sequence` 取 `opt_start_seq`（0 缺失或与 `opt_start_time` 冲突返回 400/10094；显式低于 `first_seq` 钳到 `first_seq`，高于 `last_seq` 保留，空 stream 保留显式值）；`by_start_time` 用 `time::OffsetDateTime::parse(RFC3339)` 选择第一条 `message.time >= opt_start_time` 的现存消息，否则 `last_seq+1`（缺失/冲突/非法时间明确错误）；`last` 对有 filter 的 stream 取匹配过滤器消息的最大序列；`all/new` 校验附加 start 冲突。初始化统一写 `next_seq = chosen`、`delivered_stream_seq = chosen-1`、`ack_floor_stream_seq = chosen-1`（`new` 为 `last+1/last/last`）。`last_per_subject` 的 ordered-KV 专用快照暂保持既有行为。该逻辑只在 `State` 锁内构造 consumer 时运行；之后 pull `js_consumer_next` 与 push `js_push_deliver` 都继续按 `next_seq` 及过滤器交付，不引入跨 `.await` 状态。
 
@@ -375,3 +377,5 @@ Arc<ServerShared>
 - v0.86 S77/S78：S77 验证 max_deliver=1 两条未 ACK 到期不重投、监控 ackpending/pending归零且 ACK 前 floor 仍0/0、新消息 third ACK 后 floor3/3；S78 验证 ack_wait5s 下 delayed NAK 300ms 由后台 timer 单条重投 hello、ACK 后 floor3/2、第三条4/3；提取 js_recompute_ack_floor 纯重构。
 
 - v0.87 S79/S80：新增 `js_select_starting_sequence` 实现 `by_start_sequence`/`by_start_time`、all/last/new start 冲突校验、last按filter取最大序列、初始 delivered/ack_floor 为起始序列-1；time crate启用parsing；官方typed pull S79 从第3条起、typed push S80 按RFC3339起始时间从第2条起，事件逐对象一致。
+
+- v0.88 S81：`deliver_js_message` 队列组从固定 first 改为随机起点+失败回退，修复 deliver_group 两成员时流量集中到最低订阅id；官方 typed push 两成员32条新消息每条恰一次且两成员均收到至少一条；wait_push_bound 同步绑定状态；3事件参考一致。

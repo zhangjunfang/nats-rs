@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.87.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.88.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1105,3 +1105,13 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S79** `s79_deliver_by_start_sequence_official_nats_rs_client_reference_differential`：官方 typed pull `DeliverPolicy::ByStartSequence{start_sequence:3}`，ORDERS memory 4条消息 hello/world!!/third!!/fourth!，durable C1 explicit ACK filter orders.>；只交付 third!!、fourth!；4 normalized events候选=参考：event0 delivered0/2 floor0/2 num_pending2；event1 third未ACK delivered1/3 floor0/2 ackpending1 pending1；event2 ACK third floor1/3 ackpending0 pending1；event3 fourth ACK delivered2/4 floor2/4 ackpending0 pending0；API2/0/5；实际PASS。
 - **S80** `s80_deliver_by_start_time_push_official_nats_rs_client_reference_differential`：官方 typed push `DeliverPolicy::ByStartTime{start_time}`，hello后等100ms取UTC起点再等100ms发布 world!!/third!!，durable pusher deliver `_INBOX.deliver` explicit ACK filter orders.>；只交付 world!!/third!!（info stream_seq2/3、consumer_seq1/2），ACK两消息后发布 fourth! 交付stream4/consumer3并ACK；4 normalized events候选=参考：event0 delivered0/1 floor0/1 pending2；event1 delivered2/3 floor0/1 ackpending2 pending0；event2 ACK后floor2/3 ackpending0；event3 delivered3/4 floor3/4 ackpending0 pending0；API2/0/5；实际PASS。
 - 计数：Rust总**147**（库单元35+core15+governance8+authorization6+TLS3+monitoring17+JetStream20+Rust参考差分43）；参考差分43测试/**287 normalized events**（raw2+official41，其中S79/S80各4）；版本0.87.0、44场景/220图；Rust-only clean WSL通过；旧Python套件本版未计通过；边界：单节点内存 stream、单 filter 的按序列/时间起点选择，未覆盖 last_per_subject 全量 skip-list、clustered/mirrored/source/file/Raft、KV watcher 重启恢复等。
+
+
+## v0.88.0（S81 typed push deliver_group 队列分发）
+
+- 上游依据：`server/consumer.go` 的 push 模式 `registerNotification(deliver_subject, deliver_group, ...)`/`checkQueueInterest` 把 consumer 交付绑定到账户 sublist 的队列组；交付通过核心路由时每组每次发布选择一个活跃队列入队成员。候选旧 `State::deliver_js_message` 对 `qsubs` 固定取 `group.first()`，与 core `publish_with_responders` 的随机起点/失败回退不一致，导致 `deliver_group` 两名成员时全部流量落到最低订阅 id。
+- 真实修复：`State::deliver_js_message` 对每个非空 qsubs 组随机起点 `fastrand::usize(..group.len())`，从 `(start+offset)%len` 依次尝试 `State::deliver`，首个成功即停止，deliver 失败/发送队列关闭时回退下一成员；psub 广播与每组至多一次投递不变。
+- **S81** `s81_typed_push_deliver_group_official_nats_rs_client_reference_differential`：官方 typed push `deliver_group:Some("workers")`、durable pusher、deliver `_INBOX.deliver`、`DeliverPolicy::New`、explicit ACK、filter orders.new、ack_wait30s；同一 consumer 两个 `PushConsumer::messages()` 调用官方 `queue_subscribe("_INBOX.deliver","workers")`；flush后 `wait_push_bound` 等 push_bound=true 再发布32条 job-00..job-31；并行收两官方流，断言32条无重无漏且两成员均>0，逐条ACK/flush/轮询。
+- **3 normalized events** 候选=参考：event0 创建后 delivered0/0、无push_bound、pending0；event1 两队列成员绑定后 delivered0/0、push_bound:true、pending0、ackpending0；event2 32条ACK后 delivered consumer32/stream32、ack_floor32/32、redelivered0、ackpending0、pending0、push_bound:true；API2/0/5；实际PASS。
+- 同步竞态：首次重复测试 event1 偶发候选 push_bound=None；加 `wait_push_bound`（2s上限轮询）再观察，未放宽容忍度或去任何断言；S81随后连续10次通过。
+- 计数：Rust总**148**（库单元35+core15+governance8+authorization6+TLS3+monitoring17+JetStream20+Rust参考差分44）；参考差分44测试/**290 normalized events**（raw2+official42，其中S81 3）；版本0.88.0、44场景/220图；Rust-only clean WSL通过；旧Python套件本版未计通过；边界：单节点内存一个deliver_group两成员、New后32条新消息、explicit ACK、默认max_ack_pending；不声称随机序列逐次一致或精确均衡，不覆盖已有积压首订阅、多队列组/混合psub、queue权重、heartbeat/flow control/pause/持久化/集群。

@@ -1634,7 +1634,17 @@ impl State {
             }
         }
         for group in result.qsubs {
-            if let Some(sub_id) = group.first().copied() {
+            if group.is_empty() {
+                continue;
+            }
+            // Upstream JetStream push delivery goes through the account
+            // sublist's queue selection, which starts at a random member and
+            // falls through to the next member on a failed deliver. Choosing
+            // only group.first() serialized all push deliver_group traffic
+            // onto whichever subscriber happened to have the lowest id.
+            let start = fastrand::usize(..group.len());
+            for offset in 0..group.len() {
+                let sub_id = group[(start + offset) % group.len()];
                 if self.deliver(sub_id, subject, Some(reply), headers, payload) {
                     delivered = true;
                     break;

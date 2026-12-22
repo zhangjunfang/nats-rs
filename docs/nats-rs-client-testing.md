@@ -146,8 +146,8 @@
 
 ## 测试计数与 clean-test
 
-- Rust 总 **147通过**：库单元**35** + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream **20** + Rust参考差分 **43**（2原始TCP Rust harness + **41**官方 async-nats客户端 harness：S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50/S51/S52/S53/S54/S55/S56/S57/S58/S59/S60/S61/S62/S63/S64/S65/S66/S67/S68/S69/S70/S71/S72/S73/S74/S75/S76/S77/S78/S79/S80）。
-- 普通 cargo test 无 env：43个参考差分条件skip返回计通过；Rust原生回归默认实际运行（库单元35）。`tests/jetstream.rs` 回归与官方客户端typed Config同构，任何环境都运行。
+- Rust 总 **148通过**：库单元**35** + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream **20** + Rust参考差分 **44**（2原始TCP Rust harness + **42**官方 async-nats客户端 harness：S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50/S51/S52/S53/S54/S55/S56/S57/S58/S59/S60/S61/S62/S63/S64/S65/S66/S67/S68/S69/S70/S71/S72/S73/S74/S75/S76/S77/S78/S79/S80/S81）。
+- 普通 cargo test 无 env：44个参考差分条件skip返回计通过；Rust原生回归默认实际运行（库单元35）。`tests/jetstream.rs` 回归与官方客户端typed Config同构，任何环境都运行。
 - clean-test仍77步，第77步设置env运行13个参考差分（日志110）；summary包含官方客户端 S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50 checks/events。
 - **v0.44.0/v0.45.0 实际 clean 证据**：PyPI/GitHub/crates.io网络不可用，传统Python77步套件未通过、不计；新增并运行 `scripts/clean-rust-test.sh` Rust-only clean WSL：全新工作根/CARGO_HOME/target，Rust114通过0失败（v0.52），参考差分13测试/127 normalized events实际PASS（日志110），summary `passed:true`/`legacy_python_clean_test:not-run-offline`。传统套件最后通过证据仍为v0.43。
 - 客户端依赖来自 nats-io/nats.rs 的 crates.io 发布；WSL干净环境编译缓存独立，随后清理。
@@ -330,3 +330,12 @@
 
 - **4 normalized events**：event0 创建后 delivered0/1、ack_floor0/1、num_pending2、ackpending0；event1 两条交付未ACK delivered2/3、floor0/1、ackpending2、pending0；event2 ACK两条后 floor2/3、ackpending0、pending0；event3 fourth! ACK后 delivered3/4、floor3/4、ackpending0、pending0；API counters 2/0/5；候选=参考，实际 PASS。
 - **真实实现**：`js_select_starting_sequence` 对 `by_start_time` 解析 `opt_start_time` 与每条消息 `time` 的 RFC3339（Cargo `time` 启用 `parsing`），选择首条 `message.time >= start_time` 的消息序列，否则 `last_seq+1`；初始 floor 为所选序列-1；S80 验证 hello 被排除、后续新消息继续按 next_seq 交付。边界：单节点内存 stream/单 filter 子集；不覆盖 last_per_subject 全量 skip-list、KV watcher 重启恢复、clustered/mirrored/source/file/Raft。Rust总147、参考差分43/287（official41），版本0.87.0，44场景/220图，Rust-only clean WSL通过。
+
+
+### v0.88.0 新增：S81 typed push `deliver_group` 两队列成员随机分发
+
+`s81_typed_push_deliver_group_official_nats_rs_client_reference_differential`：官方 typed push `deliver_group:Some("workers")`、durable pusher、deliver `_INBOX.deliver`、DeliverPolicy::New、explicit ACK、instant、filter orders.new、ack_wait30s；同一 consumer 调用两次 `messages()`，async-nats 对 deliver_group 自动 `queue_subscribe("_INBOX.deliver","workers")` 两个成员；flush并等待 `push_bound=true` 后发布 `job-00..job-31` 共32条新消息；并行从两官方消息流收取，断言32条 payload 无重无漏、两成员都实际收到至少一条；逐条 ACK/flush/等待 ackpending0。
+
+- **3 normalized events**：event0 创建后 delivered0/0、push_bound省略、pending0；event1 两队列成员绑定后 delivered0/0、push_bound true、pending0、ackpending0；event2 全部ACK后 delivered consumer_seq32/stream_seq32、ack_floor32/32、num_redelivered0、num_ack_pending0、num_pending0、push_bound true；API counters全程2/0/5；候选=参考，实际 PASS。
+- **真实服务端修复**：`State::deliver_js_message` 旧每个 qsubs 组固定 `group.first()`，多成员队列组会集中到最低订阅id；现随机起点 `fastrand::usize(..group.len())`，按 `(start+offset)%len` 尝试 `State::deliver`，首个成功停止，失败回退下一成员，保持每组每条至多一次。该行为与 core `publish_with_responders` 的队列起点策略和上游 sublist 队列投递语义一致；不声明逐次随机序列与上游相同或精确均衡。
+- **同步/稳定性**：S81 重复运行首次曾偶发候选 event1 `push_bound=None`（flush后立即观察与队列订阅绑定竞态）；新增 `wait_push_bound` 轮询（2s上限）确认绑定后再观察，未放宽任何语义/分布断言；随后连续10次全部通过。边界：单节点内存一个deliver_group两成员、New后32条新消息、explicit ACK、默认max_ack_pending；不覆盖已有积压首订阅分配、多队列组/混合psub、queue权重、满载/重投多成员、heartbeat/flow control/pause/持久化/集群。Rust总148、参考差分44/290（official42），版本0.88.0，44场景/220图，Rust-only clean WSL通过。

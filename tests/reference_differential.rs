@@ -2928,6 +2928,23 @@ fn wait_push_acks(monitor_port: u16) {
     }
 }
 
+fn wait_push_bound(monitor_port: u16) {
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        let value = http_json(monitor_port, "/jsz?consumers=1");
+        let detail = &value["account_details"][0]["stream_detail"][0]["consumer_detail"][0];
+        if detail["push_bound"] == true {
+            return;
+        }
+        if Instant::now() >= deadline {
+            panic!(
+                "typed push consumer did not bind its deliver_group workers before deadline: {detail}"
+            );
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn run_official_push_suite(
     binary: &Path,
@@ -3725,6 +3742,142 @@ async fn run_official_deliver_by_start_time_suite(
     events
 }
 
+async fn run_official_push_deliver_group_suite(
+    binary: &Path,
+    client_port: u16,
+    monitor_port: u16,
+    store_dir: &Path,
+) -> Vec<Value> {
+    let child = Command::new(binary)
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &client_port.to_string(),
+            "-m",
+            &monitor_port.to_string(),
+            "--name",
+            "officialpushgroup",
+            "--jetstream",
+            "--store_dir",
+            &store_dir.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap_or_else(|error| panic!("start {}: {error}", binary.display()));
+    let _guard = ChildGuard(child);
+    connect_with_timeout(client_port);
+    connect_with_timeout(monitor_port);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{client_port}"))
+        .await
+        .expect("official async-nats connect");
+    let mut events = Vec::new();
+    let mut observe = |path: &str| {
+        let mut value = http_json(monitor_port, path);
+        normalize(&mut value, "");
+        events.push(value);
+    };
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official nats.rs create push deliver_group stream");
+    let consumer: async_nats::jetstream::consumer::PushConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::push::Config {
+            durable_name: Some("pusher".to_owned()),
+            deliver_subject: "_INBOX.deliver".to_owned(),
+            deliver_group: Some("workers".to_owned()),
+            filter_subject: "orders.new".to_owned(),
+            deliver_policy: async_nats::jetstream::consumer::DeliverPolicy::New,
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ack_wait: Duration::from_secs(30),
+            ..Default::default()
+        })
+        .await
+        .expect("official nats.rs create typed push deliver_group consumer");
+    observe("/jsz?consumers=1");
+    let mut worker_a = consumer
+        .messages()
+        .await
+        .expect("official nats.rs subscribe first deliver_group worker");
+    let mut worker_b = consumer
+        .messages()
+        .await
+        .expect("official nats.rs subscribe second deliver_group worker");
+    client
+        .flush()
+        .await
+        .expect("flush both deliver_group queue subscriptions");
+    wait_push_bound(monitor_port);
+    observe("/jsz?consumers=1");
+
+    const JOBS: usize = 32;
+    for index in 0..JOBS {
+        let payload = format!("job-{index:02}");
+        official_publish(&jetstream, "orders.new", payload.as_bytes()).await;
+    }
+    let deadline = Instant::now() + Duration::from_secs(8);
+    let mut payloads = Vec::with_capacity(JOBS);
+    let mut delivered = Vec::with_capacity(JOBS);
+    let mut worker_a_count = 0usize;
+    let mut worker_b_count = 0usize;
+    while payloads.len() < JOBS {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        let (worker, result) = tokio::time::timeout(remaining, async {
+            tokio::select! {
+                message = worker_a.next() => (0usize, message),
+                message = worker_b.next() => (1usize, message),
+            }
+        })
+        .await
+        .expect("typed push deliver_group job collection timed out");
+        let message = result
+            .expect("typed push deliver_group worker stream ended")
+            .expect("typed push deliver_group worker delivery error");
+        if worker == 0 {
+            worker_a_count += 1;
+        } else {
+            worker_b_count += 1;
+        }
+        payloads.push(
+            String::from_utf8(message.payload.to_vec())
+                .expect("deliver_group payload must be UTF-8"),
+        );
+        delivered.push(message);
+    }
+    payloads.sort();
+    let mut expected: Vec<String> = (0..JOBS).map(|index| format!("job-{index:02}")).collect();
+    expected.sort();
+    assert_eq!(
+        payloads, expected,
+        "deliver_group must deliver every published job exactly once"
+    );
+    assert!(
+        worker_a_count > 0 && worker_b_count > 0,
+        "deliver_group should distribute 32 jobs across both active queue workers: a={worker_a_count} b={worker_b_count}"
+    );
+    for message in delivered {
+        message
+            .ack()
+            .await
+            .expect("typed push deliver_group job ACK");
+    }
+    client
+        .flush()
+        .await
+        .expect("flush typed push deliver_group ACKs");
+    wait_push_acks(monitor_port);
+    observe("/jsz?consumers=1");
+    events
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn s71_typed_push_consumer_official_nats_rs_client_reference_differential() {
     let Some((reference, candidate)) = reference_and_candidate() else {
@@ -4333,6 +4486,62 @@ async fn s80_deliver_by_start_time_push_official_nats_rs_client_reference_differ
     }
     eprintln!(
         "S80 deliver by start time push official nats.rs client reference differential: PASS (4 normalized events)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s81_typed_push_deliver_group_official_nats_rs_client_reference_differential() {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let store_dir = unique_workspace("official-s81");
+    let ports = four_ports();
+    let reference_events =
+        run_official_push_deliver_group_suite(&reference, ports[0], ports[1], &store_dir).await;
+    let candidate_events =
+        run_official_push_deliver_group_suite(&candidate, ports[2], ports[3], &store_dir).await;
+    let _ = std::fs::remove_dir_all(&store_dir);
+    assert_eq!(reference_events.len(), 3);
+    assert_eq!(candidate_events.len(), 3);
+    for (index, (reference_event, candidate_event)) in reference_events
+        .iter()
+        .zip(candidate_events.iter())
+        .enumerate()
+    {
+        if candidate_event != reference_event {
+            let mut differences = Vec::new();
+            json_differences(reference_event, candidate_event, "", &mut differences);
+            panic!(
+                "official nats.rs S81 typed push deliver_group normalized event {index} differs from nats-server v2.15.4: {differences:#?}"
+            );
+        }
+    }
+    let detail = |index: usize| -> &Value {
+        &reference_events[index]["account_details"][0]["stream_detail"][0]["consumer_detail"][0]
+    };
+    assert_eq!(detail(0)["delivered"]["consumer_seq"], 0);
+    assert_eq!(detail(0)["delivered"]["stream_seq"], 0);
+    assert_eq!(detail(0)["num_pending"], 0);
+    assert_eq!(detail(0)["num_ack_pending"], 0);
+    assert!(detail(0).get("push_bound").is_none());
+    assert_eq!(detail(1)["delivered"]["consumer_seq"], 0);
+    assert_eq!(detail(1)["delivered"]["stream_seq"], 0);
+    assert_eq!(detail(1)["num_pending"], 0);
+    assert_eq!(detail(1)["num_ack_pending"], 0);
+    assert_eq!(detail(1)["push_bound"], true);
+    assert_eq!(detail(2)["delivered"]["consumer_seq"], 32);
+    assert_eq!(detail(2)["delivered"]["stream_seq"], 32);
+    assert_eq!(detail(2)["ack_floor"]["consumer_seq"], 32);
+    assert_eq!(detail(2)["ack_floor"]["stream_seq"], 32);
+    assert_eq!(detail(2)["num_redelivered"], 0);
+    assert_eq!(detail(2)["num_ack_pending"], 0);
+    assert_eq!(detail(2)["num_pending"], 0);
+    assert_eq!(detail(2)["push_bound"], true);
+    for event in &reference_events {
+        assert_eq!(event["api"], json!({"total":2,"errors":0,"level":5}));
+    }
+    eprintln!(
+        "S81 typed push deliver_group queue distribution official nats.rs client reference differential: PASS (3 normalized events)"
     );
 }
 
