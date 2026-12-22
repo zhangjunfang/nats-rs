@@ -81,7 +81,7 @@ NATS_RS_REFERENCE_BIN="$REFERENCE_BIN" NATS_RS_CANDIDATE_BIN="$CANDIDATE_BIN" \
 cat "$ARTIFACT_DIR/110-rust-reference-differential.log"
 RUST_PASSED="$(awk '/^test result: ok\./{sum+=$4} END{print sum+0}' "$ARTIFACT_DIR/03-cargo-test.log")"
 RUST_FAILED="$(awk '/^test result:/{for(i=1;i<=NF;i++)if($i=="failed;"){f=$(i-1)+0;sum+=f}} END{print sum+0}' "$ARTIFACT_DIR/03-cargo-test.log")"
-[[ "$RUST_PASSED" -eq 127 && "$RUST_FAILED" -eq 0 ]]
+[[ "$RUST_PASSED" -eq 128 && "$RUST_FAILED" -eq 0 ]]
 python3 - "$ARTIFACT_DIR" "$VERSION" "$UPSTREAM_VERSION" "$ROOT" "$WORK_ROOT" "$RUST_PASSED" "$REFERENCE_BIN" <<'PY'
 import hashlib, json, pathlib, sys
 artifact = pathlib.Path(sys.argv[1]); version, upstream, root, work, passed, reference = sys.argv[2:]

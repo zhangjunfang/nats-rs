@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.66.0] - 2026-12-22
+
+- 新增Rust原生单元回归 `consumer_max_ack_pending_zero_normalizes_to_default`（src/server.rs）：typed风格`{"config":{...}}`输入，断言显式`max_ack_pending=0`→默认1000、缺失→1000、显式1/2/1000保持；默认cargo test实际运行，覆盖v0.63归一化修复及v0.62限流入口。
+- Rust总 **128通过**：库单元 **34**（+1）+ core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream20 + Rust参考差分25（2 raw+23官方async-nats）/202 normalized events；版本0.66.0、仍44场景/220图、服务端算法无新增；docs/README版本同步；clean Rust-only WSL证据`artifacts/verification/v0.66.0/`；旧Python套件本版未计通过，总体未全量1:1。
+
 ## [0.65.0] - 2026-12-22
 
 ### 新增/覆盖
@@ -1931,3 +1936,4 @@
 [0.63.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.63.0
 [0.64.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.64.0
 [0.65.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.65.0
+[0.66.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.66.0

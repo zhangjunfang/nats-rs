@@ -5070,4 +5070,23 @@ mod tests {
             assert_eq!(explicit["max_deliver"], limit);
         }
     }
+
+    #[test]
+    fn consumer_max_ack_pending_zero_normalizes_to_default() {
+        let parse = |payload: &[u8]| {
+            js_parse_consumer_config("C1", None, payload).expect("valid consumer config")
+        };
+        let zero = parse(br#"{"config":{"durable_name":"C1","max_ack_pending":0}}"#).0;
+        assert_eq!(zero["max_ack_pending"], 1000);
+        let missing = parse(br#"{"config":{"durable_name":"C1"}}"#).0;
+        assert_eq!(missing["max_ack_pending"], 1000);
+        for limit in [1, 2, 1000] {
+            let explicit = parse(
+                format!(r#"{{"config":{{"durable_name":"C1","max_ack_pending":{limit}}}}}"#)
+                    .as_bytes(),
+            )
+            .0;
+            assert_eq!(explicit["max_ack_pending"], limit);
+        }
+    }
 }

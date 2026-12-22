@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.65.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.66.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -707,7 +707,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 |---|---|
 | Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.54.0`；`VERSION` 文件同步为 `0.54.0` |
 | 上游目标版本 | `TARGET_NATS_VERSION="2.15.4"`，`INFO.version="2.15.4"` |
-| Git 标签 | `v0.65.0`（v0.1.0 至 v0.64.0 历史标签保留） |
+| Git 标签 | `v0.66.0`（v0.1.0 至 v0.64.0 历史标签保留） |
 | 变更记录 | [CHANGELOG.md](../CHANGELOG.md) |
 | 文档同步检查 | `scripts/check-version.sh` 校验 Cargo/VERSION/CHANGELOG/文档存在同一版本 |
 | 干净环境证据 | [verification.md](verification.md)；`artifacts/verification/v0.54.0/`；旧版本证据保留于各自版本目录 |
@@ -961,7 +961,7 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - Rust总**126**（库单元33+core15+governance8+authorization6+TLS3+monitoring17+JetStream20+参考差分24/194 events=raw2+official22）；版本0.64.0、44场景/220图；Rust-only clean WSL通过；旧Python套件本版未计通过；边界不外推多槽并发/新消息重投混合满槽等。
 
 
-## v0.65.0（S62 max_ack_pending=2多槽限流/释放/乱序ACK）
+## v0.66.0（S62 max_ack_pending=2多槽限流/释放/乱序ACK）
 
 - S62 official typed发布3消息 max_ack_pending2：批量fetch2满槽→probe third阻止→ACK hello释放1槽→交付third→先ACK third而world仍pending floor保持1/1→ACK world floor3/3；8 normalized events候选=参考；API2/0/5；实际PASS；无需服务端新增改动，验证v0.62多槽与v0.56连续floor组合。
-- Rust总**127**（库单元33+core15+governance8+authorization6+TLS3+monitoring17+JetStream20+参考差分25/202 events=raw2+official23）；版本0.65.0、44场景/220图；Rust-only clean WSL通过；旧Python套件本版未计通过；边界不外推neg值/同时重投混合/主动timer/push等。
+- Rust总**127**（库单元33+core15+governance8+authorization6+TLS3+monitoring17+JetStream20+参考差分25/202 events=raw2+official23）；版本0.66.0、44场景/220图；Rust-only clean WSL通过；旧Python套件本版未计通过；边界不外推neg值/同时重投混合/主动timer/push等。
