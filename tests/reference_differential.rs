@@ -584,6 +584,9 @@ async fn official_pull_batch(
 async fn official_ack(client: &async_nats::Client, message: &async_nats::jetstream::Message) {
     message.ack().await.unwrap();
     client.flush().await.unwrap();
+    // ACK is dispatched asynchronously by the official client; let the
+    // server-side ack_floor update become visible before HTTP observations.
+    tokio::time::sleep(Duration::from_millis(30)).await;
 }
 
 async fn official_nak(client: &async_nats::Client, message: &async_nats::jetstream::Message) {
