@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.86.0）
+# 架构与并发模型（v0.87.0）
 
 ## 模块
 
@@ -91,7 +91,9 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.86.0 的事务边界
+## v0.87.0 的事务边界
+
+- **consumer 起始序列选择（S79/S80）**：`CONSUMER.CREATE` 解析并归一配置后、构造 `JsConsumer` 前，调用 `js_select_starting_sequence(stream, config, filter_subject)`，对应上游 `selectStartingSeqNo`。`by_start_sequence` 取 `opt_start_seq`（0 缺失或与 `opt_start_time` 冲突返回 400/10094；显式低于 `first_seq` 钳到 `first_seq`，高于 `last_seq` 保留，空 stream 保留显式值）；`by_start_time` 用 `time::OffsetDateTime::parse(RFC3339)` 选择第一条 `message.time >= opt_start_time` 的现存消息，否则 `last_seq+1`（缺失/冲突/非法时间明确错误）；`last` 对有 filter 的 stream 取匹配过滤器消息的最大序列；`all/new` 校验附加 start 冲突。初始化统一写 `next_seq = chosen`、`delivered_stream_seq = chosen-1`、`ack_floor_stream_seq = chosen-1`（`new` 为 `last+1/last/last`）。`last_per_subject` 的 ordered-KV 专用快照暂保持既有行为。该逻辑只在 `State` 锁内构造 consumer 时运行；之后 pull `js_consumer_next` 与 push `js_push_deliver` 都继续按 `next_seq` 及过滤器交付，不引入跨 `.await` 状态。
 
 - **push timer 的耗尽与 delayed NAK 路径验证（S77/S78）**：复用 v0.85 的 `js_push_maintenance_loop`/`js_pending_due`/`js_push_deliver`。S77 中 `max_deliver=1` 的两条未 ACK push pending 到期后进入 exhausted 分支、不重投，`num_ack_pending`/`num_pending` 随之归零，尚未真实 ACK 时参考 `/jsz` 的 `ack_floor` 仍显示 `0/0`；候选既有状态投影完全一致，仅将 ACK 路径原 floor 计算提取为 `js_recompute_ack_floor` 复用（纯重构，不改变 ACK/exhausted 语义）。S78 中 `ack_wait=5s` 与 delayed NAK 300ms 并存，`pending.redeliver_at=now+300ms` 到期由 background ticker 调用同一 push 路径只重投 hello；候选通过四个监控事件验证。两场景均只声明已测事件等价，不扩展 heartbeat/flow control/queue/持久化范围。
 
@@ -371,3 +373,5 @@ Arc<ServerShared>
 - v0.85 S76：JetStream 启用时启动可取消的 push maintenance 任务；本地兴趣存在且 push pending 到期（ack_wait 或显式 delayed NAK）时由 10ms ticker 主动调用 js_push_deliver；到期达到 max_deliver 标记 exhausted 并实时释放 ACK 槽；官方 async-nats typed push S76 验证两条自动重投/监控计数/ACK/后续新消息。
 
 - v0.86 S77/S78：S77 验证 max_deliver=1 两条未 ACK 到期不重投、监控 ackpending/pending归零且 ACK 前 floor 仍0/0、新消息 third ACK 后 floor3/3；S78 验证 ack_wait5s 下 delayed NAK 300ms 由后台 timer 单条重投 hello、ACK 后 floor3/2、第三条4/3；提取 js_recompute_ack_floor 纯重构。
+
+- v0.87 S79/S80：新增 `js_select_starting_sequence` 实现 `by_start_sequence`/`by_start_time`、all/last/new start 冲突校验、last按filter取最大序列、初始 delivered/ack_floor 为起始序列-1；time crate启用parsing；官方typed pull S79 从第3条起、typed push S80 按RFC3339起始时间从第2条起，事件逐对象一致。

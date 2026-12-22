@@ -2,6 +2,17 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.87.0] - 2026-12-22
+
+- 按上游 `server/consumer.go` `selectStartingSeqNo` 实现 consumer 初始起始序列选择，新增 `js_select_starting_sequence(stream, config, filter_subject)` 替换创建分支内仅处理 `new`/`last`/默认的简化匹配：
+  - `deliver_policy=by_start_sequence` 使用 `opt_start_seq`：0 缺失报 `JSConsumerInvalidPolicyErrF`（HTTP400/errcode10094）精确描述；与 `opt_start_time` 冲突同样报 10094；显式起始序列低于 `first_seq` 时钳制到 `first_seq`，高于 `last_seq` 时按上游保留（不提前回退），空 stream 保留显式起始；`next_seq` 即起始序列。
+  - `deliver_policy=by_start_time` 解析 RFC3339 `opt_start_time`（Cargo `time` 启用 `parsing` feature），选择第一条 `message.time >= start_time` 的流消息，否则 `last_seq+1`；缺失/与 `opt_start_seq` 冲突对应10094错误；`next_seq` 为该序列。
+  - `all`/`last`/`new` 的非法附加 start 参数按上游文案报 10094；`last` 现在尊重单 filter，取匹配过滤器的最大流序列，而不是无条件取整个 stream 的 `last_seq`；`last_per_subject` 保持既有 ordered-KV 初始快照行为不变。
+  - 初始投影统一为上游 `o.asflr = o.sseq - 1` 与初始化 delivered 语义：`delivered_stream_seq = next_seq - 1`、`ack_floor_stream_seq = next_seq - 1`（`new` 仍为 `last/last`，`all` 首条1时为0/0）。
+- 官方 `async-nats 0.53.0` **S79** `s79_deliver_by_start_sequence_official_nats_rs_client_reference_differential`：memory stream ORDERS 发布 hello/world!!/third!!/fourth!，官方 typed pull consumer `DeliverPolicy::ByStartSequence { start_sequence: 3 }`、durable C1、explicit ACK、filter orders.>；只从第三/第四条开始交付，4 normalized events 候选=参考：创建后 delivered0/2、floor0/2、pending2；拉取 third 未 ACK delivered1/3、floor0/2、ackpending1、pending1；ACK third 后 floor1/3、ackpending0、pending1；拉取并 ACK fourth 后 delivered2/4、floor2/4、ackpending0、pending0；API counters 2/0/5。
+- 官方 typed push **S80** `s80_deliver_by_start_time_push_official_nats_rs_client_reference_differential`：先发布 hello，等待100ms捕获 `time::OffsetDateTime::now_utc()` 作为 `DeliverPolicy::ByStartTime { start_time }`，再等待100ms发布 world!!/third!!；官方 typed PushConsumer durable pusher/deliver `_INBOX.deliver`/explicit ACK/filter orders.>，只交付 world!!/third!!（info stream_seq=2/3、consumer_seq=1/2），ACK 后再发布 fourth! 交付 stream4/consumer3；4 normalized events 候选=参考：创建后 delivered0/1、floor0/1、pending2；两条交付未ACK delivered2/3、floor0/1、ackpending2、pending0；ACK后 floor2/3；fourth ACK后 delivered3/4、floor3/4；API counters 2/0/5。
+- Rust 总 **147通过**：库单元35 + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream20 + Rust参考差分 **43**（raw2 + official41）/ **287 normalized events**；版本0.87.0、44场景/220图；Rust-only clean WSL通过；旧Python套件本版未计通过。边界：以上起始选择仅在单节点内存 stream、单 `filter_subject` 子集验证；未覆盖 `last_per_subject` 全量 skip-list、clustered/mirrored/source、file/Raft、JSON 非法时间/全部配置校验组合、KV watcher 重启恢复等。
+
 ## [0.86.0] - 2026-12-22
 
 - 官方 `async-nats 0.53.0` typed push 新增 **S77** `s77_typed_push_max_deliver_one_timer_exhaustion_official_nats_rs_client_reference_differential`：stream `ORDERS`/memory、已有 hello/world!!，durable push `pusher`、`deliver_subject="_INBOX.deliver"`、filter orders.new、explicit ACK、`ack_wait=500ms`、**`max_deliver=1`**；两条均不 ACK，服务器定时到期后不再重投（200ms 静默断言），监控 `delivered=2/2`、`num_redelivered=0`、`num_ack_pending=0`、`num_pending=0`，参考 `ack_floor` 仍为初始 `0/0`；随后发布 third!! 并仅 ACK third 后 `delivered=3/3`、`ack_floor=3/3`；4 normalized events 候选=参考，API counters 2/0/5。

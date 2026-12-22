@@ -146,8 +146,8 @@
 
 ## 测试计数与 clean-test
 
-- Rust 总 **145通过**：库单元**35** + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream **20** + Rust参考差分 **41**（2原始TCP Rust harness + **39**官方 async-nats客户端 harness：S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50/S51/S52/S53/S54/S55/S56/S57/S58/S59/S60/S61/S62/S63/S64/S65/S66/S67/S68/S69/S70/S71/S72/S73/S74/S75/S76/S77/S78）。
-- 普通 cargo test 无 env：41个参考差分条件skip返回计通过；Rust原生回归默认实际运行（库单元35）。`tests/jetstream.rs` 回归与官方客户端typed Config同构，任何环境都运行。
+- Rust 总 **147通过**：库单元**35** + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream **20** + Rust参考差分 **43**（2原始TCP Rust harness + **41**官方 async-nats客户端 harness：S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50/S51/S52/S53/S54/S55/S56/S57/S58/S59/S60/S61/S62/S63/S64/S65/S66/S67/S68/S69/S70/S71/S72/S73/S74/S75/S76/S77/S78/S79/S80）。
+- 普通 cargo test 无 env：43个参考差分条件skip返回计通过；Rust原生回归默认实际运行（库单元35）。`tests/jetstream.rs` 回归与官方客户端typed Config同构，任何环境都运行。
 - clean-test仍77步，第77步设置env运行13个参考差分（日志110）；summary包含官方客户端 S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50 checks/events。
 - **v0.44.0/v0.45.0 实际 clean 证据**：PyPI/GitHub/crates.io网络不可用，传统Python77步套件未通过、不计；新增并运行 `scripts/clean-rust-test.sh` Rust-only clean WSL：全新工作根/CARGO_HOME/target，Rust114通过0失败（v0.52），参考差分13测试/127 normalized events实际PASS（日志110），summary `passed:true`/`legacy_python_clean_test:not-run-offline`。传统套件最后通过证据仍为v0.43。
 - 客户端依赖来自 nats-io/nats.rs 的 crates.io 发布；WSL干净环境编译缓存独立，随后清理。
@@ -314,3 +314,19 @@
 - **4 normalized events**：event0 delivered0/0、ack_floor0/0、pending2、ackpending0；event1（hello 自动重投后）delivered3/2、ack_floor0/0、num_redelivered1、ackpending2、pending0；event2（ACK 重投 hello 与原 world 后）delivered3/2、ack_floor3/2、redelivered0、ackpending0、pending0；event3（third!! ACK 后）delivered4/3、ack_floor4/3、redelivered0、ackpending0、pending0；API counters全程2/0/5；候选=参考，实际 PASS。
 - **验证点**：`ack_wait=5s` 远大于 300ms 延迟，期间无其他输入，证明重投来自 v0.85 `js_pending_due` 的显式 `redeliver_at` 分支 + 10ms maintenance timer；无需服务端新增语义。边界：单节点内存 typed push explicit ACK 的 delayed NAK 单条自动重投子集，不覆盖多 pending delayed NAK/Progress/TERM 组合/heartbeat/flow control/queue/持久化/集群等。Rust总145、参考差分41/279（official39），版本0.86.0，44场景/220图，Rust-only clean WSL通过。
 - **v0.86.0 时序稳健化**：clean 首次运行 S57 double Progress 时 Progress 窗口过窄导致偶发收到重投 hello；将 S53/S57 Progress 场景 `ack_wait` 统一拓宽为 `8000ms`，Progress 前等待 `3000ms`、Progress 后到 next pull 共 `6000ms`（S53 中间600ms 观察），语义断言不变，参考/候选仍逐事件精确比较。
+
+
+### v0.87.0 新增：S79 `deliver_policy=by_start_sequence` 官方 typed pull
+
+`s79_deliver_by_start_sequence_official_nats_rs_client_reference_differential`：官方 typed pull `pull::Config { durable_name:"C1", deliver_policy: DeliverPolicy::ByStartSequence { start_sequence: 3 }, ack_policy: Explicit, filter_subject:"orders.>", .. }`；stream ORDERS(memory/orders.*) 发布 hello/world!!/third!!/fourth! 四条；只交付 third!! 与 fourth!，验证初始投影与 ACK 后 floor。
+
+- **4 normalized events**：event0 创建后 delivered0/2、ack_floor0/2、num_pending2、ackpending0；event1 third 拉取未ACK delivered1/3、floor0/2、ackpending1、pending1；event2 ACK third 后 floor1/3、ackpending0、pending1；event3 fourth ACK 后 delivered2/4、floor2/4、ackpending0、pending0；API counters 2/0/5；候选=参考，实际 PASS。
+- **真实实现**：新增 `js_select_starting_sequence` 支持 `by_start_sequence`/`by_start_time`、校验 start 参数与策略组合（上游 `JSConsumerInvalidPolicyErrF` 400/10094），并修正 `last` 尊重 filter、初始 `delivered_stream_seq`/`ack_floor_stream_seq` 统一为起始序列-1。S79 验证显式 start_sequence=3 时 next_seq=3、初始 floor/stream=2；候选从 v0.86 将未识别 by_start_* 当 all 的错误行为修复。
+
+
+### v0.87.0 新增：S80 `deliver_policy=by_start_time` 官方 typed push
+
+`s80_deliver_by_start_time_push_official_nats_rs_client_reference_differential`：ORDERS(memory/orders.*) 先发布 hello，等100ms捕获UTC `time::OffsetDateTime::now_utc()` 作为起点，再等100ms发布 world!!、third!!；官方 typed push `DeliverPolicy::ByStartTime { start_time }`、durable pusher、deliver `_INBOX.deliver`、explicit ACK、filter orders.>；只推送 world!!/third!!（info stream_seq2/3、consumer_seq1/2），ACK后再发布 fourth!（stream4/consumer3）并ACK。
+
+- **4 normalized events**：event0 创建后 delivered0/1、ack_floor0/1、num_pending2、ackpending0；event1 两条交付未ACK delivered2/3、floor0/1、ackpending2、pending0；event2 ACK两条后 floor2/3、ackpending0、pending0；event3 fourth! ACK后 delivered3/4、floor3/4、ackpending0、pending0；API counters 2/0/5；候选=参考，实际 PASS。
+- **真实实现**：`js_select_starting_sequence` 对 `by_start_time` 解析 `opt_start_time` 与每条消息 `time` 的 RFC3339（Cargo `time` 启用 `parsing`），选择首条 `message.time >= start_time` 的消息序列，否则 `last_seq+1`；初始 floor 为所选序列-1；S80 验证 hello 被排除、后续新消息继续按 next_seq 交付。边界：单节点内存 stream/单 filter 子集；不覆盖 last_per_subject 全量 skip-list、KV watcher 重启恢复、clustered/mirrored/source/file/Raft。Rust总147、参考差分43/287（official41），版本0.87.0，44场景/220图，Rust-only clean WSL通过。

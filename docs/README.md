@@ -75,10 +75,10 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 
 ## 当前版本
 
-- Rust 包/标签：`v0.86.0`
+- Rust 包/标签：`v0.87.0`
 - 行为目标：`nats-server v2.15.4`
 - 上游提交：`0045630c9d65e23d6173642b071d4c5d78d0de87`
 - INFO 中 `version` 字段：`2.15.4`，表示该协议兼容目标；Rust 产物版本由 `nats-rs --version` 报告。
-- v0.86.0 官方 `async-nats 0.53.0` typed push 在 S76（`ack_wait` 到期两条 pending 主动定时重投）基础上新增 S77（`max_deliver=1` 到期耗尽不重投，ACK 前监控 floor 保持 0/0、ACK third 后推进 3/3）与 S78（`ack_wait=5s` 下 delayed NAK 300ms 使 hello 由后台 timer 单条自动重投，ACK 后 floor 3/2、第三条 4/3）；候选与 nats-server v2.15.4 的 S76–S78 归一化事件一致。仍不覆盖 push `max_deliver=2` 多轮自动重投、heartbeat/flow control/queue deliver_group/持久化/集群等，详见 [官方 nats.rs 客户端测试](nats-rs-client-testing.md)。
+- v0.87.0 实现上游 `selectStartingSeqNo` 的 consumer 起始序列选择：`deliver_policy=by_start_sequence`（S79，官方 typed pull 从流序列3起只交付 third/fourth）、`by_start_time`（S80，官方 typed push 以 RFC3339 起始时间只交付 world/third 与后续 fourth），并统一初始 delivered/ack_floor 投影、修正 `last` 尊重 filter；S76–S80 共五个官方 typed push/pull 新场景均与 nats-server v2.15.4 归一化事件一致。仍不覆盖 `last_per_subject` 全量 skip-list、clustered/mirrored/source、file/Raft、heartbeat/flow control/queue deliver_group 等，详见 [官方 nats.rs 客户端测试](nats-rs-client-testing.md)。
 - v0.1.0 至 v0.51.0 的场景文档与验证证据仍在仓库历史及各自 `artifacts/verification/` 目录中保留。
 - 未实现范围与后续轮次计划见[验证与覆盖边界](verification.md#未实现范围)。

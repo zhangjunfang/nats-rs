@@ -2225,6 +2225,134 @@ fn js_parse_consumer_config(
     Ok((Value::Object(config), consumer_name))
 }
 
+fn js_select_starting_sequence(
+    stream: &JsStream,
+    config: &Value,
+    filter_subject: Option<&str>,
+) -> Result<(u64, u64, u64), Vec<u8>> {
+    let policy = config
+        .get("deliver_policy")
+        .and_then(Value::as_str)
+        .unwrap_or("all");
+    let opt_start_seq = config
+        .get("opt_start_seq")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let opt_start_time = config.get("opt_start_time").and_then(Value::as_str);
+    let invalid_policy =
+        |description: String| js_error("consumer_create_response", 400, 10094, &description);
+    let no_extra_start = |name: &str| -> Result<(), Vec<u8>> {
+        if opt_start_seq > 0 {
+            return Err(invalid_policy(format!(
+                "consumer delivery policy is deliver {name}, but optional start sequence is also set"
+            )));
+        }
+        if opt_start_time.is_some() {
+            return Err(invalid_policy(format!(
+                "consumer delivery policy is deliver {name}, but optional start time is also set"
+            )));
+        }
+        Ok(())
+    };
+
+    let next_seq = match policy {
+        "all" => {
+            no_extra_start("all")?;
+            if stream.first_seq == 0 {
+                1
+            } else {
+                stream.first_seq
+            }
+        }
+        "last" => {
+            no_extra_start("last")?;
+            stream
+                .messages
+                .values()
+                .filter(|message| {
+                    filter_subject
+                        .is_none_or(|pattern| subject_matches_filter(&message.subject, pattern))
+                })
+                .map(|message| message.seq)
+                .max()
+                .unwrap_or(stream.last_seq.max(1))
+        }
+        "new" => {
+            no_extra_start("new")?;
+            stream.last_seq.saturating_add(1)
+        }
+        "by_start_sequence" => {
+            if opt_start_seq == 0 {
+                return Err(invalid_policy(
+                    "consumer delivery policy is deliver by start sequence, but optional start sequence is not set"
+                        .to_owned(),
+                ));
+            }
+            if opt_start_time.is_some() {
+                return Err(invalid_policy(
+                    "consumer delivery policy is deliver by start sequence, but optional start time is also set"
+                        .to_owned(),
+                ));
+            }
+            // Upstream selectStartingSeqNo clamps an explicit OptStartSeq only
+            // against FirstSeq; a start beyond LastSeq is retained as-is.
+            opt_start_seq.max(stream.first_seq)
+        }
+        "by_start_time" => {
+            let Some(raw_start_time) = opt_start_time else {
+                return Err(invalid_policy(
+                    "consumer delivery policy is deliver by start time, but optional start time is not set"
+                        .to_owned(),
+                ));
+            };
+            if opt_start_seq != 0 {
+                return Err(invalid_policy(
+                    "consumer delivery policy is deliver by start time, but optional start sequence is also set"
+                        .to_owned(),
+                ));
+            }
+            let Ok(start_time) = time::OffsetDateTime::parse(
+                raw_start_time,
+                &time::format_description::well_known::Rfc3339,
+            ) else {
+                return Err(js_error(
+                    "consumer_create_response",
+                    400,
+                    10003,
+                    "consumer opt_start_time must be a valid RFC3339 timestamp",
+                ));
+            };
+            stream
+                .messages
+                .values()
+                .find(|message| {
+                    time::OffsetDateTime::parse(
+                        &message.time,
+                        &time::format_description::well_known::Rfc3339,
+                    )
+                    .is_ok_and(|message_time| message_time >= start_time)
+                })
+                .map(|message| message.seq)
+                .unwrap_or_else(|| stream.last_seq.saturating_add(1))
+        }
+        // Preserve the existing ordered-KV initial-snapshot behavior.
+        "last_per_subject" => {
+            if stream.first_seq == 0 {
+                1
+            } else {
+                stream.first_seq
+            }
+        }
+        _ => {
+            return Err(invalid_policy(format!(
+                "unknown consumer delivery policy {policy}"
+            )));
+        }
+    };
+    let initial_floor = next_seq.saturating_sub(1);
+    Ok((next_seq, initial_floor, initial_floor))
+}
+
 fn js_consumer_json(
     stream: &JsStream,
     stream_name: &str,
@@ -3505,28 +3633,11 @@ fn handle_js_api(
             .get("filter_subject")
             .and_then(Value::as_str)
             .map(str::to_owned);
-        let deliver_policy = config
-            .get("deliver_policy")
-            .and_then(Value::as_str)
-            .unwrap_or("all");
-        let (next_seq, delivered_stream_seq, ack_floor_stream_seq) = match deliver_policy {
-            "new" => {
-                let last = stream.last_seq;
-                (last.saturating_add(1), last, last)
-            }
-            "last" => {
-                let first = stream.last_seq.max(1);
-                (first, 0, 0)
-            }
-            _ => {
-                let first = if stream.first_seq == 0 {
-                    1
-                } else {
-                    stream.first_seq
-                };
-                (first, 0, 0)
-            }
-        };
+        let (next_seq, delivered_stream_seq, ack_floor_stream_seq) =
+            match js_select_starting_sequence(stream, &config, filter_subject.as_deref()) {
+                Ok(sequence) => sequence,
+                Err(error) => return Some(error),
+            };
         let consumer = JsConsumer {
             name: consumer_name.clone(),
             config,

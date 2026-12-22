@@ -3530,6 +3530,201 @@ async fn run_official_push_delayed_nak_suite(
     events
 }
 
+async fn run_official_deliver_by_start_sequence_suite(
+    binary: &Path,
+    client_port: u16,
+    monitor_port: u16,
+    store_dir: &Path,
+) -> Vec<Value> {
+    let child = Command::new(binary)
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &client_port.to_string(),
+            "-m",
+            &monitor_port.to_string(),
+            "--name",
+            "officialbystartseq",
+            "--jetstream",
+            "--store_dir",
+            &store_dir.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap_or_else(|error| panic!("start {}: {error}", binary.display()));
+    let _guard = ChildGuard(child);
+    connect_with_timeout(client_port);
+    connect_with_timeout(monitor_port);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{client_port}"))
+        .await
+        .expect("official async-nats connect");
+    let mut events = Vec::new();
+    let mut observe = |path: &str| {
+        let mut value = http_json(monitor_port, path);
+        normalize(&mut value, "");
+        events.push(value);
+    };
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official nats.rs create by_start_sequence stream");
+    for payload in [b"hello".as_slice(), b"world!!", b"third!!", b"fourth!"] {
+        official_publish(&jetstream, "orders.new", payload).await;
+    }
+    let consumer: async_nats::jetstream::consumer::PullConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("C1".to_owned()),
+            deliver_policy: async_nats::jetstream::consumer::DeliverPolicy::ByStartSequence {
+                start_sequence: 3,
+            },
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            filter_subject: "orders.>".to_owned(),
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ..Default::default()
+        })
+        .await
+        .expect("official nats.rs create by_start_sequence pull consumer");
+    observe("/jsz?consumers=1");
+
+    let third = official_pull(&consumer).await;
+    assert_eq!(third.payload.as_ref(), b"third!!");
+    observe("/jsz?consumers=1");
+    official_ack(&client, &third).await;
+    observe("/jsz?consumers=1");
+    let fourth = official_pull(&consumer).await;
+    assert_eq!(fourth.payload.as_ref(), b"fourth!");
+    official_ack(&client, &fourth).await;
+    observe("/jsz?consumers=1");
+    events
+}
+
+async fn run_official_deliver_by_start_time_suite(
+    binary: &Path,
+    client_port: u16,
+    monitor_port: u16,
+    store_dir: &Path,
+) -> Vec<Value> {
+    let child = Command::new(binary)
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &client_port.to_string(),
+            "-m",
+            &monitor_port.to_string(),
+            "--name",
+            "officialbystarttime",
+            "--jetstream",
+            "--store_dir",
+            &store_dir.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap_or_else(|error| panic!("start {}: {error}", binary.display()));
+    let _guard = ChildGuard(child);
+    connect_with_timeout(client_port);
+    connect_with_timeout(monitor_port);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{client_port}"))
+        .await
+        .expect("official async-nats connect");
+    let mut events = Vec::new();
+    let mut observe = |path: &str| {
+        let mut value = http_json(monitor_port, path);
+        normalize(&mut value, "");
+        events.push(value);
+    };
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official nats.rs create by_start_time stream");
+    official_publish(&jetstream, "orders.new", b"hello").await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let start_time = time::OffsetDateTime::now_utc();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    official_publish(&jetstream, "orders.new", b"world!!").await;
+    official_publish(&jetstream, "orders.new", b"third!!").await;
+    let consumer: async_nats::jetstream::consumer::PushConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::push::Config {
+            durable_name: Some("pusher".to_owned()),
+            deliver_subject: "_INBOX.deliver".to_owned(),
+            filter_subject: "orders.>".to_owned(),
+            deliver_policy: async_nats::jetstream::consumer::DeliverPolicy::ByStartTime {
+                start_time,
+            },
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ack_wait: Duration::from_secs(30),
+            ..Default::default()
+        })
+        .await
+        .expect("official nats.rs create by_start_time push consumer");
+    observe("/jsz?consumers=1");
+    let mut messages = consumer
+        .messages()
+        .await
+        .expect("official nats.rs subscribe push by_start_time deliver subject");
+    let mut delivered = Vec::new();
+    for (expected_payload, expected_stream_seq, expected_consumer_seq) in
+        [(&b"world!!"[..], 2, 1), (&b"third!!"[..], 3, 2)]
+    {
+        let message = tokio::time::timeout(Duration::from_secs(2), messages.next())
+            .await
+            .expect("typed push by_start_time delivery timed out")
+            .expect("typed push by_start_time messages ended")
+            .expect("typed push by_start_time delivery error");
+        assert_eq!(message.payload.as_ref(), expected_payload);
+        let info = message.info().expect("typed push by_start_time info");
+        assert_eq!(info.delivered, 1);
+        assert_eq!(info.stream_sequence, expected_stream_seq);
+        assert_eq!(info.consumer_sequence, expected_consumer_seq);
+        delivered.push(message);
+    }
+    observe("/jsz?consumers=1");
+    for message in delivered {
+        message.ack().await.expect("typed push by_start_time ACK");
+    }
+    client.flush().await.expect("flush push by_start_time ACKs");
+    wait_push_acks(monitor_port);
+    observe("/jsz?consumers=1");
+    official_publish(&jetstream, "orders.new", b"fourth!").await;
+    let fourth = tokio::time::timeout(Duration::from_secs(2), messages.next())
+        .await
+        .expect("typed push by_start_time fourth timed out")
+        .expect("typed push by_start_time messages ended")
+        .expect("typed push by_start_time fourth error");
+    assert_eq!(fourth.payload.as_ref(), b"fourth!");
+    let info = fourth.info().expect("typed push by_start_time fourth info");
+    assert_eq!(info.delivered, 1);
+    assert_eq!(info.stream_sequence, 4);
+    assert_eq!(info.consumer_sequence, 3);
+    fourth
+        .ack()
+        .await
+        .expect("typed push by_start_time fourth ACK");
+    client
+        .flush()
+        .await
+        .expect("flush push by_start_time fourth ACK");
+    wait_push_acks(monitor_port);
+    observe("/jsz?consumers=1");
+    events
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn s71_typed_push_consumer_official_nats_rs_client_reference_differential() {
     let Some((reference, candidate)) = reference_and_candidate() else {
@@ -4008,6 +4203,136 @@ async fn s78_typed_push_delayed_nak_timer_official_nats_rs_client_reference_diff
     }
     eprintln!(
         "S78 typed push delayed NAK timer official nats.rs client reference differential: PASS (4 normalized events)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s79_deliver_by_start_sequence_official_nats_rs_client_reference_differential() {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let store_dir = unique_workspace("official-s79");
+    let ports = four_ports();
+    let reference_events =
+        run_official_deliver_by_start_sequence_suite(&reference, ports[0], ports[1], &store_dir)
+            .await;
+    let candidate_events =
+        run_official_deliver_by_start_sequence_suite(&candidate, ports[2], ports[3], &store_dir)
+            .await;
+    let _ = std::fs::remove_dir_all(&store_dir);
+    assert_eq!(reference_events.len(), 4);
+    assert_eq!(candidate_events.len(), 4);
+    for (index, (reference_event, candidate_event)) in reference_events
+        .iter()
+        .zip(candidate_events.iter())
+        .enumerate()
+    {
+        if candidate_event != reference_event {
+            let mut differences = Vec::new();
+            json_differences(reference_event, candidate_event, "", &mut differences);
+            panic!(
+                "official nats.rs S79 by_start_sequence normalized event {index} differs from nats-server v2.15.4: {differences:#?}"
+            );
+        }
+    }
+    let detail = |index: usize| -> &Value {
+        &reference_events[index]["account_details"][0]["stream_detail"][0]["consumer_detail"][0]
+    };
+    assert_eq!(detail(0)["delivered"]["consumer_seq"], 0);
+    assert_eq!(detail(0)["delivered"]["stream_seq"], 2);
+    assert_eq!(detail(0)["ack_floor"]["consumer_seq"], 0);
+    assert_eq!(detail(0)["ack_floor"]["stream_seq"], 2);
+    assert_eq!(detail(0)["num_pending"], 2);
+    assert_eq!(detail(0)["num_ack_pending"], 0);
+    assert_eq!(detail(1)["delivered"]["consumer_seq"], 1);
+    assert_eq!(detail(1)["delivered"]["stream_seq"], 3);
+    assert_eq!(detail(1)["ack_floor"]["consumer_seq"], 0);
+    assert_eq!(detail(1)["ack_floor"]["stream_seq"], 2);
+    assert_eq!(detail(1)["num_redelivered"], 0);
+    assert_eq!(detail(1)["num_ack_pending"], 1);
+    assert_eq!(detail(1)["num_pending"], 1);
+    assert_eq!(detail(2)["delivered"]["consumer_seq"], 1);
+    assert_eq!(detail(2)["delivered"]["stream_seq"], 3);
+    assert_eq!(detail(2)["ack_floor"]["consumer_seq"], 1);
+    assert_eq!(detail(2)["ack_floor"]["stream_seq"], 3);
+    assert_eq!(detail(2)["num_ack_pending"], 0);
+    assert_eq!(detail(2)["num_pending"], 1);
+    assert_eq!(detail(3)["delivered"]["consumer_seq"], 2);
+    assert_eq!(detail(3)["delivered"]["stream_seq"], 4);
+    assert_eq!(detail(3)["ack_floor"]["consumer_seq"], 2);
+    assert_eq!(detail(3)["ack_floor"]["stream_seq"], 4);
+    assert_eq!(detail(3)["num_redelivered"], 0);
+    assert_eq!(detail(3)["num_ack_pending"], 0);
+    assert_eq!(detail(3)["num_pending"], 0);
+    for event in &reference_events {
+        assert_eq!(event["api"], json!({"total":2,"errors":0,"level":5}));
+    }
+    eprintln!(
+        "S79 deliver by start sequence official nats.rs client reference differential: PASS (4 normalized events)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s80_deliver_by_start_time_push_official_nats_rs_client_reference_differential() {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let store_dir = unique_workspace("official-s80");
+    let ports = four_ports();
+    let reference_events =
+        run_official_deliver_by_start_time_suite(&reference, ports[0], ports[1], &store_dir).await;
+    let candidate_events =
+        run_official_deliver_by_start_time_suite(&candidate, ports[2], ports[3], &store_dir).await;
+    let _ = std::fs::remove_dir_all(&store_dir);
+    assert_eq!(reference_events.len(), 4);
+    assert_eq!(candidate_events.len(), 4);
+    for (index, (reference_event, candidate_event)) in reference_events
+        .iter()
+        .zip(candidate_events.iter())
+        .enumerate()
+    {
+        if candidate_event != reference_event {
+            let mut differences = Vec::new();
+            json_differences(reference_event, candidate_event, "", &mut differences);
+            panic!(
+                "official nats.rs S80 by_start_time normalized event {index} differs from nats-server v2.15.4: {differences:#?}"
+            );
+        }
+    }
+    let detail = |index: usize| -> &Value {
+        &reference_events[index]["account_details"][0]["stream_detail"][0]["consumer_detail"][0]
+    };
+    assert_eq!(detail(0)["delivered"]["consumer_seq"], 0);
+    assert_eq!(detail(0)["delivered"]["stream_seq"], 1);
+    assert_eq!(detail(0)["ack_floor"]["consumer_seq"], 0);
+    assert_eq!(detail(0)["ack_floor"]["stream_seq"], 1);
+    assert_eq!(detail(0)["num_pending"], 2);
+    assert_eq!(detail(0)["num_ack_pending"], 0);
+    assert_eq!(detail(1)["delivered"]["consumer_seq"], 2);
+    assert_eq!(detail(1)["delivered"]["stream_seq"], 3);
+    assert_eq!(detail(1)["ack_floor"]["consumer_seq"], 0);
+    assert_eq!(detail(1)["ack_floor"]["stream_seq"], 1);
+    assert_eq!(detail(1)["num_redelivered"], 0);
+    assert_eq!(detail(1)["num_ack_pending"], 2);
+    assert_eq!(detail(1)["num_pending"], 0);
+    assert_eq!(detail(2)["delivered"]["consumer_seq"], 2);
+    assert_eq!(detail(2)["delivered"]["stream_seq"], 3);
+    assert_eq!(detail(2)["ack_floor"]["consumer_seq"], 2);
+    assert_eq!(detail(2)["ack_floor"]["stream_seq"], 3);
+    assert_eq!(detail(2)["num_ack_pending"], 0);
+    assert_eq!(detail(2)["num_pending"], 0);
+    assert_eq!(detail(3)["delivered"]["consumer_seq"], 3);
+    assert_eq!(detail(3)["delivered"]["stream_seq"], 4);
+    assert_eq!(detail(3)["ack_floor"]["consumer_seq"], 3);
+    assert_eq!(detail(3)["ack_floor"]["stream_seq"], 4);
+    assert_eq!(detail(3)["num_redelivered"], 0);
+    assert_eq!(detail(3)["num_ack_pending"], 0);
+    assert_eq!(detail(3)["num_pending"], 0);
+    for event in &reference_events {
+        assert_eq!(event["api"], json!({"total":2,"errors":0,"level":5}));
+    }
+    eprintln!(
+        "S80 deliver by start time push official nats.rs client reference differential: PASS (4 normalized events)"
     );
 }
 

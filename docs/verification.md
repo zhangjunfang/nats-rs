@@ -1,4 +1,4 @@
-# 验证方法与 v0.86.0 结果
+# 验证方法与 v0.87.0 结果
 
 验证日期：2026-12-22（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
@@ -15,7 +15,7 @@
 6. `EXIT` trap 删除整个 `WORK_ROOT`（依赖、构建产物、参考二进制、证书、store、配置、日志）；
 7. 结束后检查 `/tmp/nats-rs-clean.*` 无残留、无 nats-server/nats-rs 进程。
 
-环境见 [clean-environment.txt](../artifacts/verification/v0.86.0/clean-environment.txt)：
+环境见 [clean-environment.txt](../artifacts/verification/v0.87.0/clean-environment.txt)：
 Ubuntu 22.04、rustc/cargo 1.100.1、Python 3.10.12、OpenSSL 3.0.2、git 2.34.1、nats-py 2.17.0。
 
 ## 一键复现
@@ -25,22 +25,22 @@ cd /mnt/f/DSH-code/nats-rs
 bash scripts/clean-test.sh
 ```
 
-`ARTIFACT_DIR=/path` 覆盖报告目录（默认 `artifacts/verification/v0.86.0/`），
+`ARTIFACT_DIR=/path` 覆盖报告目录（默认 `artifacts/verification/v0.87.0/`），
 `KEEP_WORK=1` 保留临时根目录。
 
 ## 实际结果（干净环境运行）
 
-> v0.86.0 的干净证据是 Rust-only WSL 套件；下方传统 Python/nats-py 历史辅助校验的日志仍指向最后一次完整 77 步运行的 v0.43.0 证据目录，不把这些历史日志声称为 v0.86.0 重新运行。
+> v0.87.0 的干净证据是 Rust-only WSL 套件；下方传统 Python/nats-py 历史辅助校验的日志仍指向最后一次完整 77 步运行的 v0.43.0 证据目录，不把这些历史日志声称为 v0.87.0 重新运行。
 > Kiri 容器冒烟日志指向最后一次实际 9/9 通过的 v0.39.0 证据目录；v0.40.0 以后外网镜像拉取不可用时均诚实 skipped，不把 v0.39.0 报告声称为当前版本重跑。
 
-脚本共 **77 步**；结果与 [summary.json](../artifacts/verification/v0.86.0/summary.json) 的 `checks` 对应：
+脚本共 **77 步**；结果与 [summary.json](../artifacts/verification/v0.87.0/summary.json) 的 `checks` 对应：
 
 | 检查 | 期望结果 | 证据 |
 |---|---|---|
 | 官方二进制校验 | tar.gz SHA-256 `OK` | [reference-checksum.log](../artifacts/verification/v0.43.0/reference-checksum.log) |
 | 代码格式/静态检查/Release | fmt、clippy `-D warnings`、release build 通过 | `01-`/`02-`/`04-` 日志 |
-| Rust 测试 | 35 单元 + 15 core + 8 governance + 6 authorization + 3 TLS + 17 monitoring + 20 JetStream + 41 Rust external reference differential = **145 通过，0 失败** | [03-cargo-test.log](../artifacts/verification/v0.86.0/03-cargo-test.log) |
-| 版本/图同步 | 产物 `0.86.0`、目标 `2.15.4`、44 场景、220 张 Mermaid 图；通过 | [05-version-check.log](../artifacts/verification/v0.86.0/05-version-check.log) |
+| Rust 测试 | 35 单元 + 15 core + 8 governance + 6 authorization + 3 TLS + 17 monitoring + 20 JetStream + 43 Rust external reference differential = **147 通过，0 失败** | [03-cargo-test.log](../artifacts/verification/v0.87.0/03-cargo-test.log) |
+| 版本/图同步 | 产物 `0.87.0`、目标 `2.15.4`、44 场景、220 张 Mermaid 图；通过 | [05-version-check.log](../artifacts/verification/v0.87.0/05-version-check.log) |
 | 核心/治理/授权/TLS/monitoring 差分 | core 164+13；governance 92；authorization 129；TLS 30；monitoring 11 事件一致 | `06-` 至 `10-` 日志及 report JSON |
 | JetStream 差分 | S13 14；S14 9；S15 11；S16 7；S17 9；S18 14；S19 7；S20 16；S21 22；S22 8；S23 6；S24 11；S25 3；S26 14；S27 22；S28 10 事件一致 | `11-` 至 `26-` 日志及对应 report |
 | healthz / no_auth_user / topology / accountz / connz auth 差分 | 36 / 11 / 7 / 3 / 5 个归一化事件一致 | `67-`,`70-`,`73-`,`76-`,`79-` 日志及对应 report |
@@ -127,7 +127,7 @@ bash scripts/clean-test.sh
    flow control/heartbeat/重置/重连恢复/inactive GC；KV direct 高级/object store/TTL；
    DIRECT.GET mirror/source/batch；file/Raft/集群；后台 TTL timer；
    JetStream 开启时 `/accountz` API活动后动态或 `$SYS` 活动后动态、`/subsz` JS on、`/jsz` JS on 有 stream/API 活动的动态 JSInfo（S38 对齐 disabled，S39 仅对齐原始空账户，S40 仅普通主题G与原始SYS）。
-- **v0.86.0 状态更新**：此前的“max_deliver/max_ack_pending 未实现”“push 后台 timer 未实现”“push delayed NAK timer 未验证”部分已过时。当前已实现并由官方 async-nats 客户端 S45–S78 覆盖单节点内存 pull/push consumer 子集：pull 的 ack_wait 到期按需重投、delayed NAK、Progress/TERM/Double ACK、max_deliver 1/2/0归一与耗尽、max_ack_pending 1/2/0归一、满槽重投、耗尽释放槽、重投后耗尽及部分组合；push S71–S78 覆盖基础 typed 交付/explicit ACK/push_bound、立即 NAK 重投、max_ack_pending 1/2 限制与满槽/ACK 释放补交、**S76 `ack_wait` 到期主动定时重投**、**S77 `max_deliver=1` 到期耗尽不重投/ACK 后 floor**、**S78 delayed NAK 300ms 单条自动定时重投**。仍不声称完整：pull 持续 waiting 的后台主动 timer、push `max_deliver=2` 多轮自动重投/耗尽、Progress/TERM 在后台 timer 下的组合、更复杂重投交错/更多非法特殊值、push heartbeat/flow control/queue deliver_group/运行时 max_waiting 队列、file/Raft/集群等仍属未完成范围。候选 push 定时扫描为 10ms ticker，上游为每 pending timer + 1ms 余量，不声明逐 timer/逐微秒等价。历史 S43/S44“明确未对齐”段落保留其当时版本边界，不代表 v0.86.0 当前总边界。
+- **v0.87.0 状态更新**：此前的“deliver_policy 仅 all/new”“by_start_* 未实现”已过时。当前官方 async-nats S45–S80 覆盖单节点内存 pull/push consumer 子集：pull 的 ack_wait 到期按需重投、delayed NAK、Progress/TERM/Double ACK、max_deliver 1/2/0归一与耗尽、max_ack_pending 1/2/0归一、满槽重投、耗尽释放槽、重投后耗尽及部分组合，**S79 `deliver_policy=by_start_sequence` 从指定流序列开始交付并正确投影初始 delivered/ack_floor/pending**；push S71–S80 覆盖基础 typed 交付/explicit ACK/push_bound、立即 NAK 重投、max_ack_pending 1/2 限制与满槽/ACK 释放补交、S76 ack_wait 主动定时重投、S77 max_deliver=1 到期耗尽不重投/ACK 后 floor、S78 delayed NAK 300ms 自动重投、**S80 `deliver_policy=by_start_time` 按 RFC3339 起点开始交付并继续交付后续新消息**。仍不声称完整：pull 持续 waiting 的后台主动 timer、push max_deliver=2 多轮自动重投/耗尽、Progress/TERM 后台 timer 组合、`last_per_subject` 全量 skip-list、clustered/mirrored/source/file/Raft、heartbeat/flow control/queue deliver_group/运行时 max_waiting 等仍属未完成范围。候选 push 定时扫描为 10ms ticker，不声明逐 timer/逐微秒等价。历史 S43/S44“明确未对齐”段落保留其当时版本边界，不代表 v0.87.0 当前总边界。
 2. 集群拓扑：routes/gateway/leafnode/gossip/路由兴趣/队列权重/离线；非空 topology 监控详情。
 3. 传输：TLS allow_non_tls/verify optional/verify_and_map/cipher/curve/pinned certs/OCSP/CRL、
    WebSocket、route/leaf/gateway TLS、客户端出站 TLS、证书热重载。
@@ -154,7 +154,15 @@ bash scripts/clean-test.sh
   - API counters保持2/0：NEXT/NAK/ACK不计；top streams1 consumers1 messages2 bytes64 memory64。
 - S44 **明确未对齐**：仅单pending的立即NAK重投；ack_wait超时自动重投时序、多次连续NAK、max_deliver上限、延迟NAK、多条pending聚合redelivered差异、push、持续waiting/no_wait/heartbeat、deliver_subject/flow control/idle heartbeat、pause/priority_groups、consumer更新/删除、direct consumers、cluster/file/Raft/mirror/source/DIRECT.GET counters/多账户等未实现。
 
-## 本版本（v0.86.0）记录
+## 本版本（v0.87.0）记录
+
+- **起始序列选择实现**：上游 `server/consumer.go` `selectStartingSeqNo` 对 `DeliverPolicy`/`OptStartSeq`/`OptStartTime` 的选择规则与配置冲突校验（`JSConsumerInvalidPolicyErrF` 400/10094）纳入 `js_select_starting_sequence`；候选 `CONSUMER.CREATE` 现在不再把未识别的 `by_start_*` 当 all，且初始投影统一为 `next_seq-1`（`delivered_stream_seq` 与 `ack_floor_stream_seq`），`new` 仍为 `last+1/last/last`。`last` 对有 filter 的 stream 按匹配消息最大 seq 选择；`last_per_subject` 的 ordered-KV 快照保持旧行为。`time` crate 启用 `parsing` 解析消息与 `opt_start_time` 的 RFC3339。
+- **S79 by_start_sequence（官方 typed pull）** `s79_deliver_by_start_sequence_official_nats_rs_client_reference_differential`：ORDERS memory/orders.* 发布 hello、world!!、third!!、fourth!；durable pull C1 explicit ACK filter orders.>，`DeliverPolicy::ByStartSequence{start_sequence:3}`；仅从 third!! 开始交付；4 normalized events候选=参考：创建后 delivered0/2、floor0/2、pending2；third 拉取未ACK delivered1/3、floor0/2、ackpending1、pending1；ACK third 后 floor1/3、ackpending0、pending1；拉取并 ACK fourth 后 delivered2/4、floor2/4、ackpending0、pending0；API counters2/0/5；实际PASS。
+- **S80 by_start_time（官方 typed push）** `s80_deliver_by_start_time_push_official_nats_rs_client_reference_differential`：发布 hello，等待100ms捕获 `time::OffsetDateTime::now_utc()`，再等100ms发布 world!!/third!!；官方 typed push durable pusher、deliver `_INBOX.deliver`、explicit ACK、filter orders.>、`DeliverPolicy::ByStartTime{start_time}`；只交付 world!!/third!!（info stream_seq2/3、consumer_seq1/2），ACK后再发布 fourth! 交付stream4/consumer3并ACK；4 normalized events候选=参考：创建后 delivered0/1、floor0/1、pending2；两条交付未ACK delivered2/3、floor0/1、ackpending2、pending0；ACK后floor2/3、ackpending0；fourth ACK后 delivered3/4、floor3/4、ackpending0、pending0；API counters2/0/5；实际PASS。
+- 边界：起始选择只在单节点内存 stream + 单 `filter_subject` 子集用官方客户端差分；未覆盖 last_per_subject 全量 skip-list、clustered/mirrored/source/file/Raft、KV watcher 重启恢复、所有非法配置组合的线上错误文案。
+- Rust总**147通过**：库单元35 + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream20 + Rust参考差分43（raw2+official41，其中S79/S80各4 events）/**287 normalized events**；全量43实际PASS。版本0.87.0、44场景/220图；Rust-only clean WSL通过；旧Python套件本版未计通过；证据 `artifacts/verification/v0.87.0/`。
+
+## v0.86.0（S77 max_deliver=1 到期耗尽与 S78 delayed NAK 定时重投）记录
 
 - **S77 typed push `max_deliver=1` 到期耗尽不重投** `s77_typed_push_max_deliver_one_timer_exhaustion_official_nats_rs_client_reference_differential`：stream ORDERS(memory/orders.*) 发布 hello/world!!，官方 typed push durable pusher、deliver `_INBOX.deliver`、filter orders.new、explicit ACK、instant、`ack_wait=500ms`、`max_deliver=1`；订阅收到两条初始交付(delivered=1)后均不 ACK；后台 timer 到期后两者进入 exhausted 不重投，`wait_push_acks` 等至 ackpending0 并 200ms 静默断言无消息；event0 delivered0/0 ack_floor0/0 num_pending2 ackpending0；event1 delivered2/2 ack_floor**0/0** num_redelivered0 ackpending0 pending0；发布 third!! 收到（info delivered1/seq3/3）event2 delivered3/3 ack_floor0/0 redelivered0 ackpending1 pending0；仅 ACK third 后 event3 delivered3/3 ack_floor3/3 redelivered0 ackpending0 pending0；4 normalized events候选=参考，API counters2/0/5；实际PASS。**说明**：探索时曾假设到期耗尽应立即在监控推进 floor 并修改候选，对照参考发现参考 `/jsz` 在未真实 ACK 前仍为0/0；撤回该语义改动，候选既有v0.85四事件已与参考一致，最终仅按参考修正测试预期并保留纯重构 `js_recompute_ack_floor`（原 ACK floor 计算提取，不改变语义）。
 - **S78 typed push delayed NAK 定时重投** `s78_typed_push_delayed_nak_timer_official_nats_rs_client_reference_differential`：typed push `ack_wait=5s`，初始收到 hello/world 后对 hello 执行官方 `ack_with(AckKind::Nak(Some(300ms)))` + flush，之后不发送 pull/publish/ACK；仅300ms延迟截止由后台 timer 使 hello 重投（info delivered2/stream_seq1/consumer_seq3）；event0 delivered0/0 ack_floor0/0 pending2 ackpending0；event1 delivered3/2 ack_floor0/0 redelivered1 ackpending2 pending0；ACK 重投 hello 和原 world 后 event2 delivered3/2 ack_floor3/2 redelivered0 ackpending0 pending0；发布并 ACK third 后 event3 delivered4/3 ack_floor4/3 redelivered0 ackpending0 pending0；4 normalized events候选=参考，API counters2/0/5；实际PASS。无需新增服务端语义，验证 v0.85 `js_pending_due` 的显式 `redeliver_at` 分支与 maintenance loop。
