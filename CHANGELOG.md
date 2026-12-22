@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.53.0] - 2026-12-22
+
+- **修复consumer显式`max_deliver=0`归一化**：`js_parse_consumer_config`把显式0归一为-1（unlimited），与上游参考及typed客户端零值语义一致；此前候选显式0会在首次到期即耗尽，官方差分失败。
+- 官方 async-nats typed新增 **S51 max_deliver=0**：publish hello/world，create C1 explicit filter orders.> max_deliver0 ack_wait250ms；首交hello不ACK→sleep400ms→再次pull重投hello→ACK；**5 normalized events**候选=参考；断言首次1/1/redelivered0/ackpending1；重投2/1/redelivered1/ackpending1；ACK后ack_floor2/1/redelivered0/ackpending0/pending1；API2/0/5；`S51 max_deliver zero normalization official nats.rs client reference differential: PASS (5 normalized events)`。
+- Rust总**115**（32单元+15 core+8 governance+6 authorization+3 TLS+17 monitoring+20 JetStream+14 Rust参考差分：raw2+official12）；参考差分共14测试/132 events（raw22+official110）；版本0.53.0，44场景/220图；clean脚本summary增加s51 pass/events5；README/docs部分当前汇总同步见artifacts说明；clean Rust-only WSL证据`artifacts/verification/v0.53.0/`；旧Python套件仍未计通过，不外推其他max_deliver特殊值/混合pending等。
+
 ## [0.52.0] - 2026-12-22
 
 ### 新增/覆盖
@@ -1770,3 +1776,4 @@
 [0.50.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.50.0
 [0.51.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.51.0
 [0.52.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.52.0
+[0.53.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.53.0

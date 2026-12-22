@@ -1943,6 +1943,11 @@ fn js_parse_create(name: &str, payload: &[u8]) -> Result<(Value, Vec<String>), V
     for (key, value) in defaults {
         config.entry(key.to_owned()).or_insert(value);
     }
+    // Upstream normalizes an explicit zero max_deliver to unlimited (-1),
+    // matching the typed client's zero-value config semantics.
+    if config.get("max_deliver").and_then(Value::as_i64) == Some(0) {
+        config.insert("max_deliver".into(), serde_json::json!(-1));
+    }
     // The official nats-rs client serializes its typed stream Config with
     // zero-valued i64/i32 limits for fields left at Default. Upstream treats
     // those zero limits as unlimited (-1) and normalizes num_replicas=0 to the
