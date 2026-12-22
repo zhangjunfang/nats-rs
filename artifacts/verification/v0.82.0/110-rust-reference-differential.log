@@ -1,0 +1,83 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.09s
+     Running tests/reference_differential.rs (/tmp/nats-rs-rust-clean.pJfMcz/target/debug/build/nats-rs/a9c257be6483a0f5/out/reference_differential-a9c257be6483a0f5)
+
+running 38 tests
+test s40_accountz_official_nats_rs_client_reference_differential ... S40 official nats.rs client reference differential: PASS (9 normalized events)
+ok
+test s41_subsz_official_nats_rs_client_reference_differential ... S41 official nats.rs client reference differential: PASS (18 subsz events)
+ok
+test s42_dynamic_jsz_official_nats_rs_client_reference_differential ... S42 official nats.rs client reference differential: PASS (16 normalized events)
+ok
+test s43_consumer_detail_reference_differential_in_rust ... S43 rust reference differential: PASS (12 normalized events)
+ok
+test s43_official_nats_rs_client_reference_differential ... S43 official nats.rs client reference differential: PASS (12 normalized events)
+ok
+test s44_nak_redelivery_reference_differential_in_rust ... S44 rust reference differential: PASS (10 normalized events)
+ok
+test s44_official_nats_rs_client_reference_differential ... S44 official nats.rs client reference differential: PASS (10 normalized events)
+ok
+test s45_ack_wait_timeout_official_nats_rs_client_reference_differential ... S45 ack_wait timeout official nats.rs client reference differential: PASS (8 normalized events)
+ok
+test s46_multi_pending_ack_wait_official_nats_rs_client_reference_differential ... S46 multi-pending ack_wait official nats.rs client reference differential: PASS (6 normalized events)
+ok
+test s47_repeated_ack_wait_official_nats_rs_client_reference_differential ... S47 repeated ack_wait timeouts official nats.rs client reference differential: PASS (7 normalized events)
+ok
+test s48_delayed_nak_official_nats_rs_client_reference_differential ... S48 delayed NAK official nats.rs client reference differential: PASS (8 normalized events)
+ok
+test s49_max_deliver_official_nats_rs_client_reference_differential ... S49 max_deliver official nats.rs client reference differential: PASS (6 normalized events)
+ok
+test s50_max_deliver_one_official_nats_rs_client_reference_differential ... S50 max_deliver one official nats.rs client reference differential: PASS (5 normalized events)
+ok
+test s51_max_deliver_zero_official_nats_rs_client_reference_differential ... S51 max_deliver zero normalization official nats.rs client reference differential: PASS (5 normalized events)
+ok
+test s52_exhausted_ack_official_nats_rs_client_reference_differential ... S52 exhausted ACK official nats.rs client reference differential: PASS (7 normalized events)
+ok
+test s53_progress_ack_official_nats_rs_client_reference_differential ... S53 progress ACK official nats.rs client reference differential: PASS (6 normalized events)
+ok
+test s54_term_ack_official_nats_rs_client_reference_differential ... S54 TERM ACK official nats.rs client reference differential: PASS (6 normalized events)
+ok
+test s55_double_ack_official_nats_rs_client_reference_differential ... S55 double ACK official nats.rs client reference differential: PASS (6 normalized events)
+ok
+test s56_double_delayed_nak_official_nats_rs_client_reference_differential ... S56 double delayed NAK official nats.rs client reference differential: PASS (8 normalized events)
+ok
+test s57_double_progress_ack_official_nats_rs_client_reference_differential ... S57 double progress ACK official nats.rs client reference differential: PASS (6 normalized events)
+ok
+test s58_double_term_ack_official_nats_rs_client_reference_differential ... S58 double TERM ACK official nats.rs client reference differential: PASS (6 normalized events)
+ok
+test s59_max_ack_pending_official_nats_rs_client_reference_differential ... S59 max_ack_pending official nats.rs client reference differential: PASS (7 normalized events)
+ok
+test s60_max_ack_pending_zero_official_nats_rs_client_reference_differential ... S60 max_ack_pending zero official nats.rs client reference differential: PASS (5 normalized events)
+ok
+test s61_max_ack_pending_redelivery_official_nats_rs_client_reference_differential ... S61 max_ack_pending redelivery official nats.rs client reference differential: PASS (5 normalized events)
+ok
+test s62_max_ack_pending_two_official_nats_rs_client_reference_differential ... S62 max_ack_pending two multi-slot official nats.rs client reference differential: PASS (8 normalized events)
+ok
+test s63_max_ack_pending_two_redelivery_official_nats_rs_client_reference_differential ... S63 max_ack_pending two redelivery mixed official nats.rs client reference differential: PASS (6 normalized events)
+ok
+test s64_max_ack_pending_refill_batch_official_nats_rs_client_reference_differential ... S64 max_ack_pending refill batch official nats.rs client reference differential: PASS (7 normalized events)
+ok
+test s65_max_deliver_one_max_ack_one_official_nats_rs_client_reference_differential ... S65 max_deliver=1 max_ack_pending=1 interplay official nats.rs client reference differential: PASS (5 normalized events)
+ok
+test s66_two_exhausted_release_official_nats_rs_client_reference_differential ... S66 two exhausted max_deliver=1 release max_ack_pending=2 slots official nats.rs client reference differential: PASS (5 normalized events)
+ok
+test s67_two_redelivered_then_exhausted_official_nats_rs_client_reference_differential ... S67 two redelivered then exhausted release slots official nats.rs client reference differential: PASS (6 normalized events)
+ok
+test s68_max_deliver_two_max_ack_one_official_nats_rs_client_reference_differential ... S68 max_deliver=2 max_ack_pending=1 slot release official nats.rs client reference differential: PASS (6 normalized events)
+ok
+test s69_max_deliver_zero_max_ack_one_official_nats_rs_client_reference_differential ... S69 max_deliver=0 max_ack_pending=1 interplay official nats.rs client reference differential: PASS (5 normalized events)
+ok
+test s70_max_deliver_zero_max_ack_one_repeated_official_nats_rs_client_reference_differential ... S70 repeated redelivery with max_deliver=0 unlimited and max_ack_pending=1 official nats.rs client reference differential: PASS (6 normalized events)
+ok
+test s71_typed_push_consumer_official_nats_rs_client_reference_differential ... S71 typed push consumer official nats.rs client reference differential: PASS (4 normalized events)
+ok
+test s72_typed_push_nak_official_nats_rs_client_reference_differential ... S72 typed push NAK redelivery official nats.rs client reference differential: PASS (4 normalized events)
+ok
+test s73_typed_push_max_ack_pending_one_official_nats_rs_client_reference_differential ... S73 typed push max_ack_pending=1 official nats.rs client reference differential: PASS (4 normalized events)
+ok
+test s74_typed_push_max_ack_pending_two_official_nats_rs_client_reference_differential ... S74 typed push max_ack_pending=2 official nats.rs client reference differential: PASS (4 normalized events)
+ok
+test s75_typed_push_full_refill_official_nats_rs_client_reference_differential ... S75 typed push full two-slot refill official nats.rs client reference differential: PASS (3 normalized events)
+ok
+
+test result: ok. 38 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 52.19s
+
