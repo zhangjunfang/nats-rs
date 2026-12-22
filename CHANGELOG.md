@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.84.0] - 2026-12-22
+
+- 按上游setConsumerConfigDefaults：pull consumer `MaxWaiting<0`非pedantic归一0，随后deliver_subject为空且MaxWaiting==0缺省512；显式正数保持，push consumer移除max_waiting。候选旧对pull保留负值或显式0，现修复并新增原生`consumer_max_waiting_normalizes_and_defaults`覆盖缺失/0/-1/-2/-7→512、正数3保持、push无max_waiting。
+- Rust库单元 **35**（+1）、总 **142通过**；参考差分保持38/267；版本0.84.0、44场景/220图；Rust-only clean WSL通过；旧Python套件本版未计通过；仅配置归一，不外推max_waiting运行时队列上限/push heartbeat等。
+
 ## [0.83.0] - 2026-12-22
 
 - 修复`max_ack_pending=-1`运行时误按1000处理：pull `js_consumer_next`与push `js_push_deliver`旧用`Value::as_u64().unwrap_or(1000)`导致-1回退1000。新增`js_max_ack_pending_slots(limit:i64)`，-1（及归一后的其它负值）映射`usize::MAX` unlimited，0保持0、正数原值；两路径统一使用。原生回归扩展断言-1/-2→MAX、0/1/1000原值，不新增函数，Rust总仍141。

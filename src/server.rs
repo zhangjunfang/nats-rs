@@ -2161,9 +2161,21 @@ fn js_parse_consumer_config(
     if has_deliver_subject {
         config.remove("max_waiting");
     } else {
-        config
-            .entry("max_waiting".to_owned())
-            .or_insert_with(|| serde_json::json!(512));
+        if config
+            .get("max_waiting")
+            .and_then(Value::as_i64)
+            .is_some_and(|value| value < 0)
+        {
+            config.insert("max_waiting".into(), serde_json::json!(0));
+        }
+        if config
+            .get("max_waiting")
+            .and_then(Value::as_i64)
+            .unwrap_or(0)
+            == 0
+        {
+            config.insert("max_waiting".into(), serde_json::json!(512));
+        }
     }
     let ack_wait_zero = config
         .get("ack_wait")
@@ -5235,5 +5247,35 @@ mod tests {
         assert_eq!(js_max_ack_pending_slots(0), 0);
         assert_eq!(js_max_ack_pending_slots(1), 1);
         assert_eq!(js_max_ack_pending_slots(1000), 1000);
+    }
+
+    #[test]
+    fn consumer_max_waiting_normalizes_and_defaults() {
+        let parse = |payload: &[u8]| {
+            js_parse_consumer_config("C1", None, payload).expect("valid consumer config")
+        };
+        for missing in [false, true] {
+            let payload = if missing {
+                r#"{"config":{"durable_name":"C1"}}"#
+            } else {
+                r#"{"config":{"durable_name":"C1","max_waiting":0}}"#
+            };
+            assert_eq!(parse(payload.as_bytes()).0["max_waiting"], 512);
+        }
+        for negative in [-1, -2, -7] {
+            let normalized = parse(
+                format!(r#"{{"config":{{"durable_name":"C1","max_waiting":{negative}}}}}"#)
+                    .as_bytes(),
+            )
+            .0;
+            assert_eq!(normalized["max_waiting"], 512);
+        }
+        let positive = parse(br#"{"config":{"durable_name":"C1","max_waiting":3}}"#).0;
+        assert_eq!(positive["max_waiting"], 3);
+        let push = parse(
+            br#"{"config":{"durable_name":"P1","deliver_subject":"_INBOX.push","max_waiting":3}}"#,
+        )
+        .0;
+        assert!(push.get("max_waiting").is_none());
     }
 }
