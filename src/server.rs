@@ -2601,6 +2601,15 @@ fn js_ack(state: &mut State, subject: &str, payload: &[u8]) {
     if !payload.is_empty() && payload != b"+ACK" {
         return;
     }
+    if consumer
+        .pending
+        .get(&stream_seq)
+        .is_some_and(|pending| pending.exhausted)
+    {
+        consumer.pending.remove(&stream_seq);
+        consumer.ack_last_active = Some(js_now());
+        return;
+    }
     if let Some(pending) = consumer.pending.remove(&stream_seq) {
         consumer.ack_floor_stream_seq = consumer.ack_floor_stream_seq.max(stream_seq);
         consumer.ack_floor_consumer_seq = consumer.ack_floor_consumer_seq.max(pending.consumer_seq);
