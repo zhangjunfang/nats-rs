@@ -21,6 +21,7 @@
 
 - 干净环境使用 `scripts/clean-rust-test.sh` Rust-only clean WSL：全新mktemp工作根/CARGO_HOME/target/release；官方nats-server参考从缓存官方nats:2.15.4 Kiri镜像提取；crates.io不可用，经RSProxy镜像恢复registry后仅复制registry/index cache及镜像config到全新CARGO_HOME offline；
 - Rust **112通过0失败**；参考差分11测试实际全部PASS（共116 normalized events）；fmt/clippy/版本文档/release build全部PASS；summary `passed:true`/`clean_work_root_removed_on_exit:true`/`legacy_python_clean_test:not-run-offline`；证据 `artifacts/verification/v0.50.0/`；
+- 并行clean run首次暴露官方ACK命令观察竞态（S43 event6：ACK flush返回后HTTP读取过早，参考ack_floor已推进而候选尚未反映）；`official_ack`在官方ack+flush后增加30ms观察同步，再记录HTTP事件，复跑完整clean全部PASS；该调整仅测试同步，不改变服务端ACK逻辑。
 - 诚实说明：传统Python/nats-py 77步套件因外网下载不稳定本版未运行、未计为通过（最后通过证据v0.43）；本次通过Rust-only WSL clean验证；历史Python辅助校验仍保留，不宣称已无Python。
 
 ### 未实现边界
