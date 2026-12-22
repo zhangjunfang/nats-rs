@@ -1,0 +1,50 @@
+{
+  "version": "0.45.0",
+  "target_nats_server": "2.15.4",
+  "verification_mode": "rust-only-wsl-offline-tool-caches",
+  "passed": true,
+  "source_head": "aac6d87afca1688784a5f09927fcfa207f1a86b7",
+  "clean_work_root": "/tmp/nats-rs-rust-clean.9L6AA6",
+  "clean_work_root_removed_on_exit": true,
+  "worktree_status_before_tests": [
+    "?? artifacts/verification/v0.45.0/"
+  ],
+  "checks": {
+    "cargo_fmt_check": "pass",
+    "cargo_clippy_all_targets": "pass",
+    "cargo_test_all_targets": "pass",
+    "version_and_docs": "pass",
+    "release_build": "pass",
+    "rust_reference_differential_6_tests": "pass",
+    "official_nats_rs_client_s42": "pass",
+    "official_nats_rs_client_s43": "pass",
+    "official_nats_rs_client_s44": "pass",
+    "official_nats_rs_client_s40": "pass",
+    "legacy_python_clean_test": "not-run-offline"
+  },
+  "rust_tests_passed": 107,
+  "rust_tests_failed": 0,
+  "rust_reference_differential_test_count": 6,
+  "rust_reference_differential_normalized_events": 69,
+  "official_nats_rs_client_normalized_events": {
+    "s40": 9,
+    "s42": 16,
+    "s43": 12,
+    "s44": 10
+  },
+  "official_client": "async-nats 0.53.0 from https://github.com/nats-io/nats.rs",
+  "reference_binary_source": "cached official nats:2.15.4 Kiri image",
+  "reference_binary_sha256": "4ef06dde54af54896b9ea41baf3a1a72ff45ef7de4f345ea73e7d9f987086e7c",
+  "legacy_python_note": "Offline mode skips historical Python/nats-py auxiliary suite; it remains available via clean-test.sh when package downloads are available. v0.43 clean-test captured legacy 77-step WSL evidence.",
+  "artifacts": [
+    "01-cargo-fmt.log",
+    "03-cargo-test.log",
+    "04-cargo-clippy.log",
+    "05-version-check.log",
+    "06-cargo-build-release.log",
+    "110-rust-reference-differential.log",
+    "clean-environment.txt",
+    "reference-kiri-fallback.log"
+  ],
+  "cleanup_exit_status": 0
+}

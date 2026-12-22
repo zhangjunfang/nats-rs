@@ -1,0 +1,28 @@
+   Compiling icu_provider v2.1.1
+   Compiling tokio-stream v0.1.19
+   Compiling icu_normalizer v2.1.1
+   Compiling icu_properties v2.1.2
+   Compiling idna_adapter v1.2.1
+   Compiling idna v1.1.0
+   Compiling url v2.5.9
+   Compiling async-nats v0.53.0
+   Compiling nats-rs v0.45.0 (/mnt/f/DSH-code/nats-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.95s
+     Running tests/reference_differential.rs (/tmp/nats-rs-rust-clean.9L6AA6/target/debug/build/nats-rs/4c43121070cc12c5/out/reference_differential-4c43121070cc12c5)
+
+running 6 tests
+S44 official nats.rs client reference differential: PASS (10 normalized events)
+S42 official nats.rs client reference differential: PASS (16 normalized events)
+S43 official nats.rs client reference differential: PASS (12 normalized events)
+test s44_official_nats_rs_client_reference_differential ... ok
+test s42_dynamic_jsz_official_nats_rs_client_reference_differential ... ok
+test s43_official_nats_rs_client_reference_differential ... ok
+S40 official nats.rs client reference differential: PASS (9 normalized events)
+test s40_accountz_official_nats_rs_client_reference_differential ... ok
+S43 rust reference differential: PASS (12 normalized events)
+test s43_consumer_detail_reference_differential_in_rust ... ok
+S44 rust reference differential: PASS (10 normalized events)
+test s44_nak_redelivery_reference_differential_in_rust ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.33s
+
