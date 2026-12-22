@@ -2,6 +2,18 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.60.0] - 2026-12-22
+
+### 新增/覆盖
+
+- 官方 `async-nats 0.53.0` typed新增 **S57 Double Progress ACK** `s57_double_progress_ack_official_nats_rs_client_reference_differential`：验证v0.58 reply wrapper与v0.56 Progress续期组合。
+- 流程：C1 explicit filter orders.> ack_wait=600ms；首交hello；等待300ms；官方`first.double_ack_with(AckKind::Progress).await`发送带reply inbox的`+WPI`并等待服务器确认；再等待400ms（距首次700ms>600、距Progress400ms<600）；下一pull直接world!!并普通ACK；
+- **6 normalized events**：初始、首交hello、double Progress确认后、world交付、ACK world、断开；候选=参考全部事件；
+- 断言：首交1/1/redelivered0/ackpending1；double Progress后delivered仍1/1、redelivered0、ackpending1、pending1；400ms后world seq2/2、redelivered0、ackpending2、pending0；ACK world后ack_floor0/0（hello仍pending形成gap）、redelivered0、ackpending1；API counters2/0/5；
+- 实测 `S57 double progress ACK official nats.rs client reference differential: PASS (6 normalized events)`；无需额外服务端改动，v0.58 reply wrapper在Progress处理后向reply inbox发布确认，v0.56续期和连续floor逻辑保持。
+- Rust总 **122通过**：库单元33 + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream20 + Rust参考差分 **20**（2 raw Rust + **18**官方async-nats：S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50/S51/S52/S53/S54/S55/S56/S57）。
+- 参考差分共 **20测试 / 171 normalized events**（raw22 + official149）；版本0.60.0、仍44场景/220图；clean summary增加s57 pass/events6；当前docs/README同步；Rust-only clean WSL证据`artifacts/verification/v0.60.0/`；旧Python套件本版未计通过；边界不外推double_ack_with NAK/Term/Ack之外组合、非法reply、多确认乱序等。
+
 ## [0.59.0] - 2026-12-22
 
 ### 新增/覆盖
@@ -1852,3 +1864,4 @@
 [0.57.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.57.0
 [0.58.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.58.0
 [0.59.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.59.0
+[0.60.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.60.0

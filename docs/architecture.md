@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.59.0）
+# 架构与并发模型（v0.60.0）
 
 ## 模块
 
@@ -88,7 +88,7 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.59.0 的事务边界
+## v0.60.0 的事务边界
 
 - **官方 nats.rs 客户端与CREATE零限制修复（v0.43）**：测试 dev-dependency 为 nats-io/nats.rs 的 `async-nats 0.53.0`（ring+jetstream）；Rust typed create_stream 的默认数值0限制经 `js_parse_create` 归一为 unlimited(-1)、num_replicas0→1，避免显式0 max_msgs导致消息被立即删除；`tests/reference_differential.rs` 新增官方客户端S40/S41/S42/S43/S44/S45/S46/S47/S48参考差分（raw 2 + official 9 共11测试组）；S45–S47验证ack_wait lazily到期重投/聚合/唯一消息计数，S48发现并修复delayed NAK JSON delay解析（now+delay纳秒redeliver_at）；S49/S50实现并验证consumer max_deliver：上限2一次重投后耗尽，上限1首次交付即耗尽；JsPending.exhausted保留已重投统计/排除ack pending，到期达上限不重投并交付后续新消息，见 [nats-rs-client-testing.md](nats-rs-client-testing.md)。
 
@@ -312,3 +312,5 @@ Arc<ServerShared>
 - v0.58 S55：js_ack外层接收reply；所有ACK状态处理后向非空reply inbox回空确认，支持官方Double ACK wait-for-response。
 
 - v0.59 S56：Double delayed NAK确认+到期重投，验证reply wrapper兼容NAK与延迟调度，无新增服务端算法。
+
+- v0.60 S57：Double Progress ACK确认+续期，v0.58 reply wrapper与v0.56 Progress处理保持，无新增服务端算法。
