@@ -2133,6 +2133,9 @@ fn js_parse_consumer_config(
     if config.get("max_deliver").and_then(Value::as_i64) == Some(0) {
         config.insert("max_deliver".into(), serde_json::json!(-1));
     }
+    if config.get("max_ack_pending").and_then(Value::as_i64) == Some(0) {
+        config.insert("max_ack_pending".into(), serde_json::json!(1000));
+    }
     let has_deliver_subject = config
         .get("deliver_subject")
         .and_then(Value::as_str)

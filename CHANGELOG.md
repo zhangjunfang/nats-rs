@@ -2,6 +2,18 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.63.0] - 2026-12-22
+
+### 真实服务端修复/覆盖
+
+- **修复consumer显式`max_ack_pending=0`归一化**：`js_parse_consumer_config`把显式0归一为默认1000（非0限制）。v0.62限流实现读取max_ack_pending后，显式0会被算成0个ACK槽而阻塞所有新交付；参考将显式零按默认1000处理，首个hello未ACK仍可继续交付world。
+- 官方 `async-nats 0.53.0` typed新增 **S60 max_ack_pending=0** `s60_max_ack_pending_zero_official_nats_rs_client_reference_differential`：C1 explicit filter orders.>显式max_ack_pending0；首交hello不ACK；下一次pull仍正常交付world!!；普通ACK world；
+- **5 normalized events**：初始、首交hello、world交付、ACK world、断开；候选=参考全部事件；
+- 断言：初始pending2；首交seq1/1/ackpending1/pending1；world seq2/2/ackpending2/pending0；ACK world后ack_floor0/0（hello仍pending gap）、ackpending1；API counters2/0/5；
+- 实测 `S60 max_ack_pending zero official nats.rs client reference differential: PASS (5 normalized events)`；修复前显式0在v0.62限流下无法交付world。
+- Rust总 **125通过**：库单元33 + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream20 + Rust参考差分 **23**（2 raw Rust + **21**官方async-nats：S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50/S51/S52/S53/S54/S55/S56/S57/S58/S59/S60）。
+- 参考差分共 **23测试 / 189 normalized events**（raw22 + official167）；版本0.63.0、仍44场景/220图；clean summary增加s60 pass/events5；当前docs/README同步；Rust-only clean WSL证据`artifacts/verification/v0.63.0/`；旧Python套件本版未计通过；边界不外推max_ack_pending负值/多槽并发/重投占槽/混合exhausted/主动timer/push等。
+
 ## [0.62.0] - 2026-12-22
 
 ### 真实服务端增强/覆盖
@@ -1892,3 +1904,4 @@
 [0.60.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.60.0
 [0.61.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.61.0
 [0.62.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.62.0
+[0.63.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.63.0
