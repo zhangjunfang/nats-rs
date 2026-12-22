@@ -85,7 +85,7 @@ v0.31–v0.41 积累的 `tests/differential/*.py` 与 `tests/interop/*.py`（nat
 
 ## 4. v0.52.0 实测
 
-- Rust 总 **114通过**（32+15+8+6+3+17+**20**+**13** Rust reference differential）；
+- Rust 总 **116通过**（**33**单元+15+8+6+3+17+**20**+**14** Rust reference differential）；
 - `NATS_RS_REFERENCE_BIN`/`NATS_RS_CANDIDATE_BIN` 设置后 Rust外部差分 **13测试共127 normalized events PASS**（raw S43/S44 22 + 官方async-nats S40 9+S41 18+S42 16+S43 12+S44 10+S45 8+S46 6+S47 7+S48 8+S49 6+S50 5=105）；详见 [nats-rs-client-testing.md](nats-rs-client-testing.md)；
 - 未设置时该条件测试正常 skip 返回，不伪造参考运行；
 - 既有 S44 Python差分/interop仍保留并回归；不将旧脚本数量误算为 Rust测试数量。

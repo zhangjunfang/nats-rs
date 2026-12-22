@@ -146,10 +146,14 @@
 
 ## 测试计数与 clean-test
 
-- Rust 总 **114通过**：库单元32 + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream **20** + Rust参考差分 **13**（2原始TCP Rust harness + **11**官方 async-nats客户端 harness：S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50）。
-- 普通 cargo test 无 env：13个参考差分条件skip返回计通过；`tests/jetstream.rs` 新增回归与官方客户端typed Config同构，任何环境都运行。
+- Rust 总 **116通过**：库单元**33** + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream **20** + Rust参考差分 **14**（2原始TCP Rust harness + **12**官方 async-nats客户端 harness：S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50/S51）。
+- 普通 cargo test 无 env：14个参考差分条件skip返回计通过；Rust原生新增max_deliver0归一化回归默认实际运行（库单元33）。`tests/jetstream.rs` 新增回归与官方客户端typed Config同构，任何环境都运行。
 - clean-test仍77步，第77步设置env运行13个参考差分（日志110）；summary包含官方客户端 S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50 checks/events。
 - **v0.44.0/v0.45.0 实际 clean 证据**：PyPI/GitHub/crates.io网络不可用，传统Python77步套件未通过、不计；新增并运行 `scripts/clean-rust-test.sh` Rust-only clean WSL：全新工作根/CARGO_HOME/target，Rust114通过0失败（v0.52），参考差分13测试/127 normalized events实际PASS（日志110），summary `passed:true`/`legacy_python_clean_test:not-run-offline`。传统套件最后通过证据仍为v0.43。
 - 客户端依赖来自 nats-io/nats.rs 的 crates.io 发布；WSL干净环境编译缓存独立，随后清理。
 - v0.44.0 clean run时GitHub release下载持续出错（SSL EOF/超时）；`clean-test.sh`增加离线fallback：从已缓存的官方 `nats:2.15.4` Kiri镜像提取 `/nats-server` 到全新工作目录，验证 `--version`=v2.15.4并记录 `reference-kiri-fallback.log`（source/sha256/version）；只复用镜像层缓存，不复用旧测试数据/构建产物；Kiri smoke步骤仍诚实KIRI_SKIP=1。 同时crates.io下载超时：`NATS_CLEAN_REUSE_LOCAL_CARGO_CACHE=1` 仅把已下载的registry/index cache复制进本次全新CARGO_HOME并启用 `CARGO_NET_OFFLINE=true`；target/work root全新，产物记录 `clean-env-cargo-cache.log`。
 - 历史 `tests/differential/*.py`、`tests/interop/*.py` 仍为旧辅助校验，未全量改为官方客户端或Rust；本版把 S43/S44 外部参考差分测试客户端升级为官方 async-nats，诚实不宣称已无Python/nats-py。
+
+### v0.53.0/v0.54.0 修正：consumer max_deliver=0归一化与落点修复
+
+- S51官方typed显式max_deliver0与参考一致，归一无限制-1；v0.53最初0归一化误插stream parser；v0.54原生回归`consumer_max_deliver_zero_normalizes_to_unlimited`使用typed风格config包装验证0→-1、缺失→-1、1/2/5保持，暴露并修正落点至consumer parser；修正后原生与官方S51实际PASS。仍不外推其他非法值/混合pending等。

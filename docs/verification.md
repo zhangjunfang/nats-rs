@@ -36,7 +36,7 @@ bash scripts/clean-test.sh
 |---|---|---|
 | 官方二进制校验 | tar.gz SHA-256 `OK` | [reference-checksum.log](../artifacts/verification/v0.54.0/reference-checksum.log) |
 | 代码格式/静态检查/Release | fmt、clippy `-D warnings`、release build 通过 | `01-`/`02-`/`04-` 日志 |
-| Rust 测试 | 32 单元 + 15 core + 8 governance + 6 authorization + 3 TLS + 17 monitoring + 20 JetStream + 13 Rust external reference differential = **114 通过，0 失败** | [03-cargo-test.log](../artifacts/verification/v0.54.0/03-cargo-test.log) |
+| Rust 测试 | 33 单元 + 15 core + 8 governance + 6 authorization + 3 TLS + 17 monitoring + 20 JetStream + 14 Rust external reference differential = **116 通过，0 失败** | [03-cargo-test.log](../artifacts/verification/v0.54.0/03-cargo-test.log) |
 | 版本/图同步 | 产物 `0.54.0`、目标 `2.15.4`、44 场景、220 张 Mermaid 图；通过 | [05-version-check.log](../artifacts/verification/v0.54.0/05-version-check.log) |
 | 核心/治理/授权/TLS/monitoring 差分 | core 164+13；governance 92；authorization 129；TLS 30；monitoring 11 事件一致 | `06-` 至 `10-` 日志及 report JSON |
 | JetStream 差分 | S13 14；S14 9；S15 11；S16 7；S17 9；S18 14；S19 7；S20 16；S21 22；S22 8；S23 6；S24 11；S25 3；S26 14；S27 22；S28 10 事件一致 | `11-` 至 `26-` 日志及对应 report |
@@ -151,6 +151,12 @@ bash scripts/clean-test.sh
 - S44 **明确未对齐**：仅单pending的立即NAK重投；ack_wait超时自动重投时序、多次连续NAK、max_deliver上限、延迟NAK、多条pending聚合redelivered差异、push、持续waiting/no_wait/heartbeat、deliver_subject/flow control/idle heartbeat、pause/priority_groups、consumer更新/删除、direct consumers、cluster/file/Raft/mirror/source/DIRECT.GET counters/多账户等未实现。
 
 ## 本版本（v0.54.0）记录
+
+- 新增原生单元回归 `consumer_max_deliver_zero_normalizes_to_unlimited`：使用typed风格`{"config":{...}}`输入；断言显式max_deliver0→-1 unlimited、缺失→-1、显式1/2/5保持。
+- 原生回归发现并修正v0.53修复落点错误：0归一化误插stream parser，现移至`js_parse_consumer_config`默认填充之后。修正后原生回归PASS、release重建后官方S51 PASS。
+- Rust总**116通过**：库单元**33** + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream20 + Rust参考差分14（raw2+official12）/132 normalized events；版本0.54.0、仍44场景/220图；Rust-only clean WSL通过，summary passed/removed true，legacy_python_clean_test:not-run-offline；证据`artifacts/verification/v0.54.0/`。
+
+## v0.52.0（官方 async-nats 客户端 S50 max_deliver=1边界）记录
 
 - 官方 async-nats typed新增 **S50 max_deliver=1边界** `s50_max_deliver_one_official_nats_rs_client_reference_differential`：hello首交不ack→sleep400ms→下一次pull直接world（首交即耗尽不重投）→ack；5 normalized events候选=参考；首次seq1/1 redelivered0 ackpending1；world seq2/2 redelivered0 ackpending1 pending0；ack_floor2/2/ackpending0；API2/0/5；PASS。无需额外服务端改动，v0.51 exhausted逻辑覆盖max1。
 - 参考差分13测试共127 normalized events（raw22+official105）；Rust总113→**114**（参考差分12→13，official10→11，JetStream20保持）；版本0.54.0、仍44场景/220图；docs同步；边界现覆盖max1/max2，不覆盖0/负值特殊、多pending部分耗尽混合、耗尽后手动ACK/DELETE、主动timer/push等。
