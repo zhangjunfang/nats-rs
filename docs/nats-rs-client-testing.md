@@ -42,6 +42,17 @@
 
 ## 官方客户端发现的真实兼容性 bug（已修复）
 
+### v0.47.0 新增：S45 ack_wait 到期后下一次pull重投
+
+`s45_ack_wait_timeout_official_nats_rs_client_reference_differential`：
+
+- 官方 typed create_stream/publish hello+world!!/create_consumer(pull::Config durable C1 explicit filter orders.> **ack_wait=250ms**)；
+- 首次fetch hello不ACK；等待400ms超时；再次官方fetch同hello重投；ack；再fetch world!!并ack；
+- **8 normalized events**：初始、first delivery、timeout redelivery、ACK redelivery、world delivery、ACK world、streams+consumers+config综合、断开；参考=候选全部相等；
+- 显式断言 delivered consumer_seq/stream_seq：初始0/0 pending2；首次1/1 num_redelivered0 num_ack_pending1；重投2/1 num_redelivered1；ack_floor2/1且num_redelivered0；world3/2；ACK world后ack_floor3/2 pending0；API counters全程2/0/5；
+- 成功 `S45 ack_wait timeout official nats.rs client reference differential: PASS (8 normalized events)`；
+- **边界**：仅到期后下一次pull按需重投；不覆盖持续waiting后台定时主动推送、push/heartbeat、多次连续超时/NAK、max_deliver、延迟NAK、多pending聚合。既有candidate `js_consumer_next` 检查pending delivered_at>=ack_wait并在后续pull重投；本版首次用官方async-nats对其行为差分验证，无服务端新增算法。
+
 ### v0.46.0 新增：S41 `/subsz` 官方客户端统计/详情参考差分
 
 `s41_subsz_official_nats_rs_client_reference_differential`：
@@ -88,10 +99,10 @@
 
 ## 测试计数与 clean-test
 
-- Rust 总 **108通过**：库单元32 + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream **20** + Rust参考差分 **7**（2原始TCP Rust harness + **5**官方 async-nats客户端 harness：S40/S41/S42/S43/S44）。
-- 普通 cargo test 无 env：7个参考差分条件skip返回计通过；`tests/jetstream.rs` 新增回归与官方客户端typed Config同构，任何环境都运行。
-- clean-test仍77步，第77步设置env运行7个参考差分（日志110）；summary包含官方客户端 S40/S41/S42/S43/S44 checks/events。
-- **v0.44.0/v0.45.0 实际 clean 证据**：PyPI/GitHub/crates.io网络不可用，传统Python77步套件未通过、不计；新增并运行 `scripts/clean-rust-test.sh` Rust-only clean WSL：全新工作根/CARGO_HOME/target，Rust108通过0失败（v0.46），参考差分7测试/87 normalized events实际PASS（日志110），summary `passed:true`/`legacy_python_clean_test:not-run-offline`。传统套件最后通过证据仍为v0.43。
+- Rust 总 **109通过**：库单元32 + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream **20** + Rust参考差分 **8**（2原始TCP Rust harness + **6**官方 async-nats客户端 harness：S40/S41/S42/S43/S44/S45）。
+- 普通 cargo test 无 env：8个参考差分条件skip返回计通过；`tests/jetstream.rs` 新增回归与官方客户端typed Config同构，任何环境都运行。
+- clean-test仍77步，第77步设置env运行8个参考差分（日志110）；summary包含官方客户端 S40/S41/S42/S43/S44/S45 checks/events。
+- **v0.44.0/v0.45.0 实际 clean 证据**：PyPI/GitHub/crates.io网络不可用，传统Python77步套件未通过、不计；新增并运行 `scripts/clean-rust-test.sh` Rust-only clean WSL：全新工作根/CARGO_HOME/target，Rust109通过0失败（v0.47），参考差分8测试/95 normalized events实际PASS（日志110），summary `passed:true`/`legacy_python_clean_test:not-run-offline`。传统套件最后通过证据仍为v0.43。
 - 客户端依赖来自 nats-io/nats.rs 的 crates.io 发布；WSL干净环境编译缓存独立，随后清理。
 - v0.44.0 clean run时GitHub release下载持续出错（SSL EOF/超时）；`clean-test.sh`增加离线fallback：从已缓存的官方 `nats:2.15.4` Kiri镜像提取 `/nats-server` 到全新工作目录，验证 `--version`=v2.15.4并记录 `reference-kiri-fallback.log`（source/sha256/version）；只复用镜像层缓存，不复用旧测试数据/构建产物；Kiri smoke步骤仍诚实KIRI_SKIP=1。 同时crates.io下载超时：`NATS_CLEAN_REUSE_LOCAL_CARGO_CACHE=1` 仅把已下载的registry/index cache复制进本次全新CARGO_HOME并启用 `CARGO_NET_OFFLINE=true`；target/work root全新，产物记录 `clean-env-cargo-cache.log`。
 - 历史 `tests/differential/*.py`、`tests/interop/*.py` 仍为旧辅助校验，未全量改为官方客户端或Rust；本版把 S43/S44 外部参考差分测试客户端升级为官方 async-nats，诚实不宣称已无Python/nats-py。

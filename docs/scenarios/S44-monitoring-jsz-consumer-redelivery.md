@@ -33,19 +33,20 @@
 ### 3. 明确未实现 / 边界
 
 - 仅单节点、单账户、单 durable pull consumer 的 NAK 立即重投子集；不覆盖 ack_wait 超时自动重投时序、多次连续 NAK/重投、max_deliver 达上限、NAK 带延迟、重投后 `num_redelivered` 在多条 pending 的聚合差异（本测试一条 pending）；
+- v0.47.0补充：官方 async-nats 客户端 S45 已覆盖 ack_wait 到期后下一次pull按需重投的 lazy 子集（详见 [nats-rs-client-testing.md](../nats-rs-client-testing.md)）；仍不覆盖持续waiting后台定时主动推送、push/heartbeat、多次连续超时/NAK、延迟NAK等。
 - 不覆盖 push consumer、deliver_subject、flow control、idle heartbeat、持续 num_waiting 请求、pull no_wait 超时/heartbeat、consumer pause/priority_groups、direct consumers、consumer 更新/删除后的详情；
 - file/Raft 集群、mirror/source、replicas/meta_cluster、多账户、DIRECT.GET counters、JS-on `$SYS`、多stream/多consumer排序之外的语义仍未实现；仅对已测状态/字段声明1:1；
 - 版本v0.40.0未修改Rust服务端算法：S44验证的是S43已加入的 `last_active/ack_last_active` 与既有 `pending.deliveries` 计数在NAK重投路径上的正确性；新增正式Rust测试、差分、interop、文档/clean步骤。
 
 ## 验证
 
-- Rust 总 **108 通过，0 失败**（库单元32 + core15 + governance8 + authorization6 + TLS3 + monitoring **17** + JetStream20 + **Rust external reference differential7**）；新增 `jsz_consumer_detail_tracks_nak_redelivery`（monitoring16→17）：
+- Rust 总 **109 通过，0 失败**（库单元32 + core15 + governance8 + authorization6 + TLS3 + monitoring **17** + JetStream20 + **Rust external reference differential8**）；新增 `jsz_consumer_detail_tracks_nak_redelivery`（monitoring16→17）：
   - 初始 consumer_detail状态；首条pull/`delivered.last_active`；`-NAK`后待重投状态不变；重投delivered2/1、num_redelivered1、config target metadata；
   - ACK重投后floor2/1、redelivered0、pending1；第二条pull/ACK delivered3/2、floor3/2、pending0；全序列 `/jsz` API total2/errors0；S43既有 `jsz_dynamic_usage_api_counters_and_stream_details` 继续通过；
 - 差分 `tests/differential/monitoring_jsz_consumer_redelivery.py`：参考/候选 **10 个归一化事件一致**（create + 首交付 + NAK未重投 + NAK重投/重投config + ACK重投 + 第二交付 + ACK第二 + 第二ACK后streams/consumers/config + 断开）；
 - HTTP interop `tests/interop/monitoring_jsz_consumer_redelivery.py`：参考/候选各 **10 检查**，逐事件完整顶层/account_details/stream_detail/state/consumer_detail/config/last_active/num_redelivered；
 - 既有S43差分12/interop12、S42差分22/interop22继续通过；Kiri 9/9最后实测在v0.39.0，本版v0.40 clean run因Docker Hub镜像拉取网络挂起，`KIRI_TIMEOUT=120`超时后按设计skipped（无报告、summary `kiri_smoke=null`），WSL路径全部通过；
-- clean-test **77步**：第75 S44差分/日志107，第76 S44 interop/日志108–109；**第77 Rust外部参考差分/日志110**（`tests/reference_differential.rs`，纯Rust启动参考+候选，10 normalized events实际PASS；详见[rust-testing.md](../rust-testing.md)）；Kiri仍68/日志97（v0.41本次clean run以KIRI_SKIP=1诚实跳过，最后9/9实测v0.39.0）；证据 `artifacts/verification/v0.46.0/`；版本检查 **44 场景/220 图**。
+- clean-test **77步**：第75 S44差分/日志107，第76 S44 interop/日志108–109；**第77 Rust外部参考差分/日志110**（`tests/reference_differential.rs`，纯Rust启动参考+候选，10 normalized events实际PASS；详见[rust-testing.md](../rust-testing.md)）；Kiri仍68/日志97（v0.41本次clean run以KIRI_SKIP=1诚实跳过，最后9/9实测v0.39.0）；证据 `artifacts/verification/v0.47.0/`；版本检查 **44 场景/220 图**。
 
 ## 1. 业务流程图
 
@@ -186,7 +187,7 @@ sequenceDiagram
 | 第二条新消息/ACK | delivered3/2、floor3/2、pending0、num_ack_pending0，last_active独立更新 | 新消息 deliveries1；js_ack remove；同S43 | Rust第二pull/ACK断言；差分/互操作事件6/7/8/9 |
 | API counters不变 | pull/NAK/ACK不计apiTotal/errors | handle返回None但NEXT非DIRECT.GET→不加total/exact保持；ACK路径不触及JS API wrapper | Rust重投后及最终 `/jsz` api total2/errors0；差分/互操作top所有事件2/0 |
 | 配置投影 | optCfg时consumer.config metadata仅req.level/用户 | jsz_target_stream_config过滤metadata | Rust重投config断言；差分config事件；interop完整 |
-| 回归 | S42/S43/S38/S39 | 原有状态机未新增分支；S43 last_active与js_ack路径复用 | Rust108（含7 Rust external differential实际PASS，其中5个官方async-nats客户端）；S42/S43差分/互操作回归；Kiri最后9/9实测v0.39.0，v0.40/v0.41因镜像拉取网络问题skipped |
+| 回归 | S42/S43/S38/S39 | 原有状态机未新增分支；S43 last_active与js_ack路径复用 | Rust109（含8 Rust external differential实际PASS，其中6个官方async-nats客户端）；S42/S43差分/互操作回归；Kiri最后9/9实测v0.39.0，v0.40/v0.41因镜像拉取网络问题skipped |
 
 **差分结果**：`monitoring_jsz_consumer_redelivery.py` 参考/候选 **10 个归一化事件一致**（仅server_id/now/config.max_*/store_dir/RFC3339时间戳/排序归一化）。
 

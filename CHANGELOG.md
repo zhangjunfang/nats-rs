@@ -2,6 +2,32 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.47.0] - 2026-12-22
+
+### 新增/覆盖
+
+- 官方 `async-nats 0.53.0` 客户端真实参考差分新增 **S45 ack_wait 到期重投**：
+  - `tests/reference_differential.rs` 新增 `s45_ack_wait_timeout_official_nats_rs_client_reference_differential`；
+  - 官方 typed `create_stream`/`jetstream.publish` hello+world!!/`create_consumer(pull::Config durable C1 explicit filter orders.> ack_wait=250ms)`；
+  - 第一次 `fetch().max_messages(1)` 收取hello不ACK；等待400ms（超过ack_wait）后再次官方fetch，同一hello被重投；官方`message.ack().await`；再fetch world!!并ACK；
+  - 8 normalized events：consumer创建后初始、首次交付、到期后第二次pull重投、ACK重投、第二条新消息、ACK第二条、streams+consumers+config综合、断开后；候选=参考全部8事件；
+  - 显式断言：初始delivered consumer_seq0/stream_seq0、pending2；首次交付1/1、num_ack_pending1、num_redelivered0；到期后重投2/1、num_redelivered1；ACK后ack_floor2/1、num_redelivered0；world交付3/2；world ACK后ack_floor3/2、pending0、num_ack_pending0；全程API counters total2/errors0/level5；
+  - 实测 `S45 ack_wait timeout official nats.rs client reference differential: PASS (8 normalized events)`；候选无需新增服务端算法，既有 `js_consumer_next`按ack_wait检查pending重投的逻辑首次由官方nats.rs客户端参考差分验证；
+- 精确边界：本场景验证的是 **ack_wait到期后下一次官方pull请求触发重投（lazy on next pull）**，不是持续waiting请求的后台定时主动推送；不覆盖持续num_waiting/push/heartbeat、多次连续超时/多次NAK、max_deliver上限、延迟NAK、多pending聚合差异。旧文档“ack_wait timeout尚未测试/未对齐”的边界据此收窄，不外推全部timer语义。
+- Rust测试总 **109通过**：库单元32 + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream20 + Rust参考差分 **8**（2 raw Rust + **6**官方 async-nats客户端：S40/S41/S42/S43/S44/S45）。
+- 参考差分共 **8测试 / 95 normalized events**（raw22 + official73：S40 9+S41 18+S42 16+S43 12+S44 10+S45 8）。
+- clean-test第77步/`clean-rust-test.sh` summary增加 `official_nats_rs_client_s45:pass` 与 events8；版本 **0.47.0**；仍44场景/220图；`docs/nats-rs-client-testing.md`新增S45章节并更新边界；README/docs README/architecture/verification/traceability/upstream-baseline/CHANGELOG同步。
+
+### 验证结果（v0.47.0 clean run）
+
+- 干净环境继续使用 `scripts/clean-rust-test.sh` Rust-only clean WSL：全新mktemp工作根/CARGO_HOME/target/release；官方nats-server参考从缓存官方nats:2.15.4 Kiri镜像提取；crates.io不可用，经RSProxy可达镜像恢复registry后仅复制registry/index cache及镜像config到全新CARGO_HOME offline；
+- Rust **109通过0失败**；参考差分8测试实际全部PASS（共95 normalized events）；fmt/clippy/版本文档/release build全部PASS；summary `passed:true`/`clean_work_root_removed_on_exit:true`/`legacy_python_clean_test:not-run-offline`；证据 `artifacts/verification/v0.47.0/`；
+- 诚实说明：传统Python/nats-py 77步套件因外网下载不稳定本版仍未计为通过（最后通过证据v0.43）；本次通过Rust-only WSL clean验证，覆盖官方nats.rs客户端与Rust原生测试；历史Python辅助校验仍保留，不宣称已无Python。
+
+### 未实现边界
+
+- 除上述lazy ack_wait到期重投子集外，其余业务未实现边界同上版：push、持续waiting主动定时重投、多次NAK/max_deliver/延迟NAK/多pending聚合、cluster/file/Raft等未实现或未对齐。
+
 ## [0.46.0] - 2026-12-22
 
 ### 新增
@@ -1615,3 +1641,4 @@
 [0.44.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.44.0
 [0.45.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.45.0
 [0.46.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.46.0
+[0.47.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.47.0
