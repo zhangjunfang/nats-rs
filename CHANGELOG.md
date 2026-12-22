@@ -2,6 +2,18 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.73.0] - 2026-12-22
+
+### 新增/覆盖
+
+- 官方 `async-nats 0.53.0` typed新增 **S69 `max_deliver=0` 与 `max_ack_pending=1` 组合** `s69_max_deliver_zero_max_ack_one_official_nats_rs_client_reference_differential`：验证显式max_deliver零归一unlimited后，在单ACK槽满时会正常按ack_wait到期重投已有pending。
+- 流程：发布hello/world!!；C1 explicit filter orders.> `max_deliver=0`、`max_ack_pending=1`、`ack_wait=250ms`；首交hello不ACK满槽；等待400ms，因max_deliver显式零应归一为unlimited -1而不是0次限制，hello到期可重投；普通ACK重投hello；
+- **5 normalized events**：初始、首交hello、到期重投、ACK重投、断开；候选=参考全部事件；
+- 断言：初始pending2/ackpending0；首交1/1/red0/ackpending1/pending1；重投2/1/red1/ackpending1/pending1；ACK后floor2/1/red0/ackpending0/pending1；API counters2/0/5；
+- 实测 `S69 max_deliver=0 max_ack_pending=1 interplay official nats.rs client reference differential: PASS (5 normalized events)`；无需额外服务端改动，验证v0.54落点修正的max_deliver零归一与v0.62满槽已有pending重投不占slot组合。
+- Rust总 **135通过**：库单元34 + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream20 + Rust参考差分 **32**（2 raw Rust + **30**官方async-nats：S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50/S51/S52/S53/S54/S55/S56/S57/S58/S59/S60/S61/S62/S63/S64/S65/S66/S67/S68/S69）。
+- 参考差分共 **32测试 / 242 normalized events**（raw22 + official220）；版本0.73.0、仍44场景/220图；clean summary增加s69 pass/events5；当前docs/README同步；Rust-only clean WSL证据`artifacts/verification/v0.73.0/`；旧Python套件本版未计通过；边界不外推更多max_deliver特殊值/满槽混合耗尽/主动timer/push等。
+
 ## [0.72.0] - 2026-12-22
 
 ### 新增/覆盖
@@ -2020,3 +2032,4 @@
 [0.70.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.70.0
 [0.71.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.71.0
 [0.72.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.72.0
+[0.73.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.73.0
