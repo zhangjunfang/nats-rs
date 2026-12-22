@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.49.0）
+# 架构与并发模型（v0.50.0）
 
 ## 模块
 
@@ -88,9 +88,9 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.49.0 的事务边界
+## v0.50.0 的事务边界
 
-- **官方 nats.rs 客户端与CREATE零限制修复（v0.43）**：测试 dev-dependency 为 nats-io/nats.rs 的 `async-nats 0.53.0`（ring+jetstream）；Rust typed create_stream 的默认数值0限制经 `js_parse_create` 归一为 unlimited(-1)、num_replicas0→1，避免显式0 max_msgs导致消息被立即删除；`tests/reference_differential.rs` 新增官方客户端S40/S41/S42/S43/S44/S45/S46/S47参考差分（raw 2 + official 8 共10测试组）；S45/S46/S47验证ack_wait到期后下一次pull按需重投、两pending聚合、同一消息连续重投及num_redelivered按唯一消息计数，见 [nats-rs-client-testing.md](nats-rs-client-testing.md)。
+- **官方 nats.rs 客户端与CREATE零限制修复（v0.43）**：测试 dev-dependency 为 nats-io/nats.rs 的 `async-nats 0.53.0`（ring+jetstream）；Rust typed create_stream 的默认数值0限制经 `js_parse_create` 归一为 unlimited(-1)、num_replicas0→1，避免显式0 max_msgs导致消息被立即删除；`tests/reference_differential.rs` 新增官方客户端S40/S41/S42/S43/S44/S45/S46/S47/S48参考差分（raw 2 + official 9 共11测试组）；S45–S47验证ack_wait lazily到期重投/聚合/唯一消息计数，S48发现并修复delayed NAK JSON delay解析（now+delay纳秒redeliver_at），见 [nats-rs-client-testing.md](nats-rs-client-testing.md)。
 
 - **原子快照**：SUB/UNSUB 改 trie 和 SID 索引在同一把锁内完成；发布匹配和选中投递也在同一把锁内完成。
 - **Sublist 统计与缓存（S36）**：`State::new` 为默认 `$G` 预置 4 条虚拟服务导入计数（count/inserts/genid=4，

@@ -2,6 +2,31 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.50.0] - 2026-12-22
+
+### 新增/修复（真实服务端行为）
+
+- **修复delayed NAK解析**：`src/server.rs` `js_ack` 旧实现只识别精确payload `-NAK`；官方async-nats `ack_with(AckKind::Nak(Some(delay)))` 发送 `-NAK {"delay":<nanos>}`，旧候选忽略delay payload导致消息永不重投。现识别`-NAK`前缀并解析JSON `delay`纳秒，将pending.redeliver_at设为now+delay；delay缺失/0保持立即NAK；ack_wait与已有pending计数逻辑不变。
+- 官方 `async-nats 0.53.0` 客户端参考差分新增 **S48 delayed NAK**：
+  - `tests/reference_differential.rs` 新增 `s48_delayed_nak_official_nats_rs_client_reference_differential`；
+  - 官方typed publish hello/world、create durable C1 explicit filter orders.>；fetch hello后用 `message.ack_with(AckKind::Nak(Some(Duration::from_millis(300)))).await` + flush；
+  - 8 normalized events：初始、首次交付、delayed NAK后立即、等待100ms、等待350ms（超过delay）、到期后下一次fetch重投、ACK重投、断开；参考=候选全部8事件；
+  - 显式断言：NAK后立即/100ms/350ms（无pull期间）delivered保持1/1、num_redelivered0、num_ack_pending1、num_pending1；重投后delivered2/1、num_redelivered1、num_ack_pending1；ACK后ack_floor2/1、num_redelivered0、num_ack_pending0、num_pending1；全程API counters2/0/5；
+  - 实测 `S48 delayed NAK official nats.rs client reference differential: PASS (8 normalized events)`；修复前该场景会因忽略delay payload而失败。
+- Rust测试总 **112通过**：库单元32 + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream20 + Rust参考差分 **11**（2 raw Rust + **9**官方 async-nats客户端：S40/S41/S42/S43/S44/S45/S46/S47/S48）。
+- 参考差分共 **11测试 / 116 normalized events**（raw22 + official94：S40 9+S41 18+S42 16+S43 12+S44 10+S45 8+S46 6+S47 7+S48 8）。
+- clean-test/`clean-rust-test.sh` summary增加 `official_nats_rs_client_s48:pass` 与 events8；版本 **0.50.0**；仍44场景/220图；`docs/nats-rs-client-testing.md`新增S48章节并记录真实修复；README/docs README/architecture/verification/traceability/upstream-baseline/CHANGELOG同步。
+
+### 验证结果（v0.50.0 clean run）
+
+- 干净环境使用 `scripts/clean-rust-test.sh` Rust-only clean WSL：全新mktemp工作根/CARGO_HOME/target/release；官方nats-server参考从缓存官方nats:2.15.4 Kiri镜像提取；crates.io不可用，经RSProxy镜像恢复registry后仅复制registry/index cache及镜像config到全新CARGO_HOME offline；
+- Rust **112通过0失败**；参考差分11测试实际全部PASS（共116 normalized events）；fmt/clippy/版本文档/release build全部PASS；summary `passed:true`/`clean_work_root_removed_on_exit:true`/`legacy_python_clean_test:not-run-offline`；证据 `artifacts/verification/v0.50.0/`；
+- 诚实说明：传统Python/nats-py 77步套件因外网下载不稳定本版未运行、未计为通过（最后通过证据v0.43）；本次通过Rust-only WSL clean验证；历史Python辅助校验仍保留，不宣称已无Python。
+
+### 未实现边界
+
+- delayed NAK现在支持delay纳秒调度，本次验证300ms后下一次pull按需重投；不覆盖无pull等待请求时的后台主动推送/持续waiting timer、push、多次连续NAK/max_deliver、乱序ACK/重投中途ACK等。其他未实现边界同上版。
+
 ## [0.49.0] - 2026-12-22
 
 ### 新增/覆盖
@@ -1695,3 +1720,4 @@
 [0.47.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.47.0
 [0.48.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.48.0
 [0.49.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.49.0
+[0.50.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.50.0

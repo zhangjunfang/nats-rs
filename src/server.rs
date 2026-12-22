@@ -2540,9 +2540,18 @@ fn js_ack(state: &mut State, subject: &str, payload: &[u8]) {
     let Some(consumer) = stream.consumers.get_mut(consumer_name) else {
         return;
     };
-    if payload == b"-NAK" {
+    if payload.starts_with(b"-NAK") {
         if let Some(pending) = consumer.pending.get_mut(&stream_seq) {
-            pending.redeliver_at = Some(tokio::time::Instant::now());
+            let delay_nanos = std::str::from_utf8(payload.get(4..).unwrap_or_default())
+                .ok()
+                .and_then(|rest| serde_json::from_str::<Value>(rest.trim()).ok())
+                .and_then(|request| request.get("delay").and_then(Value::as_u64))
+                .unwrap_or(0);
+            pending.redeliver_at = Some(
+                tokio::time::Instant::now()
+                    .checked_add(Duration::from_nanos(delay_nanos))
+                    .unwrap_or_else(tokio::time::Instant::now),
+            );
         }
         return;
     }

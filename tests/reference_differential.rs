@@ -607,6 +607,7 @@ async fn run_official_suite(
     ack_wait_timeout: bool,
     multi_pending: bool,
     repeated_timeout: bool,
+    delayed_nak: bool,
 ) -> Vec<Value> {
     let child = Command::new(binary)
         .args([
@@ -617,7 +618,9 @@ async fn run_official_suite(
             "-m",
             &monitor_port.to_string(),
             "-n",
-            if repeated_timeout {
+            if delayed_nak {
+                "official48"
+            } else if repeated_timeout {
                 "official47"
             } else if multi_pending {
                 "official46"
@@ -701,7 +704,29 @@ async fn run_official_suite(
         );
     }
 
-    if repeated_timeout {
+    if delayed_nak {
+        observe("/jsz?consumers=1");
+        let first = official_pull(&consumer).await;
+        assert_eq!(first.payload.as_ref(), b"hello");
+        observe("/jsz?consumers=1");
+        first
+            .ack_with(async_nats::jetstream::AckKind::Nak(Some(
+                Duration::from_millis(300),
+            )))
+            .await
+            .expect("official delayed NAK");
+        client.flush().await.unwrap();
+        observe("/jsz?consumers=1");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        observe("/jsz?consumers=1");
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        observe("/jsz?consumers=1");
+        let redelivery = official_pull(&consumer).await;
+        assert_eq!(redelivery.payload.as_ref(), b"hello");
+        observe("/jsz?consumers=1");
+        official_ack(&client, &redelivery).await;
+        observe("/jsz?consumers=1");
+    } else if repeated_timeout {
         observe("/jsz?consumers=1");
         let first = official_pull(&consumer).await;
         assert_eq!(first.payload.as_ref(), b"hello");
@@ -1287,11 +1312,11 @@ async fn s43_official_nats_rs_client_reference_differential() {
     let store_dir = unique_workspace("official-s43");
     let ports = four_ports();
     let reference_events = run_official_suite(
-        &reference, ports[0], ports[1], &store_dir, false, false, false, false,
+        &reference, ports[0], ports[1], &store_dir, false, false, false, false, false,
     )
     .await;
     let candidate_events = run_official_suite(
-        &candidate, ports[2], ports[3], &store_dir, false, false, false, false,
+        &candidate, ports[2], ports[3], &store_dir, false, false, false, false, false,
     )
     .await;
     let _ = std::fs::remove_dir_all(&store_dir);
@@ -1318,11 +1343,11 @@ async fn s44_official_nats_rs_client_reference_differential() {
     let store_dir = unique_workspace("official-s44");
     let ports = four_ports();
     let reference_events = run_official_suite(
-        &reference, ports[0], ports[1], &store_dir, true, false, false, false,
+        &reference, ports[0], ports[1], &store_dir, true, false, false, false, false,
     )
     .await;
     let candidate_events = run_official_suite(
-        &candidate, ports[2], ports[3], &store_dir, true, false, false, false,
+        &candidate, ports[2], ports[3], &store_dir, true, false, false, false, false,
     )
     .await;
     let _ = std::fs::remove_dir_all(&store_dir);
@@ -1353,11 +1378,11 @@ async fn s45_ack_wait_timeout_official_nats_rs_client_reference_differential() {
     let store_dir = unique_workspace("official-s45");
     let ports = four_ports();
     let reference_events = run_official_suite(
-        &reference, ports[0], ports[1], &store_dir, false, true, false, false,
+        &reference, ports[0], ports[1], &store_dir, false, true, false, false, false,
     )
     .await;
     let candidate_events = run_official_suite(
-        &candidate, ports[2], ports[3], &store_dir, false, true, false, false,
+        &candidate, ports[2], ports[3], &store_dir, false, true, false, false, false,
     )
     .await;
     let _ = std::fs::remove_dir_all(&store_dir);
@@ -1414,11 +1439,11 @@ async fn s46_multi_pending_ack_wait_official_nats_rs_client_reference_differenti
     let store_dir = unique_workspace("official-s46");
     let ports = four_ports();
     let reference_events = run_official_suite(
-        &reference, ports[0], ports[1], &store_dir, false, false, true, false,
+        &reference, ports[0], ports[1], &store_dir, false, false, true, false, false,
     )
     .await;
     let candidate_events = run_official_suite(
-        &candidate, ports[2], ports[3], &store_dir, false, false, true, false,
+        &candidate, ports[2], ports[3], &store_dir, false, false, true, false, false,
     )
     .await;
     let _ = std::fs::remove_dir_all(&store_dir);
@@ -1472,11 +1497,11 @@ async fn s47_repeated_ack_wait_official_nats_rs_client_reference_differential() 
     let store_dir = unique_workspace("official-s47");
     let ports = four_ports();
     let reference_events = run_official_suite(
-        &reference, ports[0], ports[1], &store_dir, false, false, false, true,
+        &reference, ports[0], ports[1], &store_dir, false, false, false, true, false,
     )
     .await;
     let candidate_events = run_official_suite(
-        &candidate, ports[2], ports[3], &store_dir, false, false, false, true,
+        &candidate, ports[2], ports[3], &store_dir, false, false, false, true, false,
     )
     .await;
     let _ = std::fs::remove_dir_all(&store_dir);
@@ -1525,6 +1550,69 @@ async fn s47_repeated_ack_wait_official_nats_rs_client_reference_differential() 
     }
     eprintln!(
         "S47 repeated ack_wait timeouts official nats.rs client reference differential: PASS (7 normalized events)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s48_delayed_nak_official_nats_rs_client_reference_differential() {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let store_dir = unique_workspace("official-s48");
+    let ports = four_ports();
+    let reference_events = run_official_suite(
+        &reference, ports[0], ports[1], &store_dir, false, false, false, false, true,
+    )
+    .await;
+    let candidate_events = run_official_suite(
+        &candidate, ports[2], ports[3], &store_dir, false, false, false, false, true,
+    )
+    .await;
+    let _ = std::fs::remove_dir_all(&store_dir);
+    assert_eq!(reference_events.len(), 8);
+    assert_eq!(candidate_events.len(), 8);
+    for (index, (reference_event, candidate_event)) in reference_events
+        .iter()
+        .zip(candidate_events.iter())
+        .enumerate()
+    {
+        if candidate_event != reference_event {
+            let mut differences = Vec::new();
+            json_differences(reference_event, candidate_event, "", &mut differences);
+            panic!(
+                "official nats.rs S48 normalized event {index} differs from nats-server v2.15.4: {differences:#?}"
+            );
+        }
+    }
+    let detail = |index: usize| -> &Value {
+        &reference_events[index]["account_details"][0]["stream_detail"][0]["consumer_detail"][0]
+    };
+    assert_eq!(detail(0)["num_pending"], 2);
+    assert_eq!(detail(1)["delivered"]["consumer_seq"], 1);
+    assert_eq!(detail(1)["delivered"]["stream_seq"], 1);
+    assert_eq!(detail(1)["num_redelivered"], 0);
+    assert_eq!(detail(1)["num_ack_pending"], 1);
+    for index in 2..=4 {
+        assert_eq!(detail(index)["delivered"]["consumer_seq"], 1);
+        assert_eq!(detail(index)["delivered"]["stream_seq"], 1);
+        assert_eq!(detail(index)["num_redelivered"], 0);
+        assert_eq!(detail(index)["num_ack_pending"], 1);
+        assert_eq!(detail(index)["num_pending"], 1);
+    }
+    assert_eq!(detail(5)["delivered"]["consumer_seq"], 2);
+    assert_eq!(detail(5)["delivered"]["stream_seq"], 1);
+    assert_eq!(detail(5)["num_redelivered"], 1);
+    assert_eq!(detail(5)["num_ack_pending"], 1);
+    assert_eq!(detail(6)["ack_floor"]["consumer_seq"], 2);
+    assert_eq!(detail(6)["ack_floor"]["stream_seq"], 1);
+    assert_eq!(detail(6)["num_redelivered"], 0);
+    assert_eq!(detail(6)["num_ack_pending"], 0);
+    assert_eq!(detail(6)["num_pending"], 1);
+    for event in &reference_events {
+        assert_eq!(event["api"], json!({"total":2,"errors":0,"level":5}));
+    }
+    eprintln!(
+        "S48 delayed NAK official nats.rs client reference differential: PASS (8 normalized events)"
     );
 }
 

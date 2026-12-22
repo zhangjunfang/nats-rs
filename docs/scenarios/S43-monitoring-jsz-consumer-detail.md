@@ -56,13 +56,13 @@
 
 ## 验证
 
-- Rust 总 **111 通过，0 失败**（库单元32 + core15 + governance8 + authorization6 + TLS3 + monitoring **17** + JetStream20）；S42 的 `jsz_dynamic_usage_api_counters_and_stream_details` 扩展（monitoring 测试数仍16）：
+- Rust 总 **112 通过，0 失败**（库单元32 + core15 + governance8 + authorization6 + TLS3 + monitoring **17** + JetStream20）；S42 的 `jsz_dynamic_usage_api_counters_and_stream_details` 扩展（monitoring 测试数仍16）：
   - consumer_detail 结构/字段、config target metadata、delivered/ack_floor last_active；
   - 两次 raw pull+ACK：delivered/pending/ack_floor/num_ack_pending/num_pending 与 last_active 断言；API counters 保持5/1（该测试里 consumer detail在后续STREAM/CONSUMER INFO之后查询）；
 - 差分 `tests/differential/monitoring_jsz_consumer_detail.py`：参考/候选 **12 个归一化事件一致**（构造2消息+durable consumer后 create options5 + pull首条未ACK + ACK首条+config + pull次条未ACK + ACK次条+streams/config + 断开共12）；
 - HTTP interop `tests/interop/monitoring_jsz_consumer_detail.py`：参考/候选各 **12 检查**；逐事件完整 top/account_details/stream_detail/state/consumer_detail，含 config target与可选 last_active；
 - S42差分22/interop22回归通过；Rust JetStream20回归通过；Kiri9保持；
-- clean-test **77步**：第73 S43差分/日志104，第74 S43 interop/日志105–106；Kiri仍第68步/日志97；当前证据 `artifacts/verification/v0.49.0/`；版本检查 **44 场景/220 图**。
+- clean-test **77步**：第73 S43差分/日志104，第74 S43 interop/日志105–106；Kiri仍第68步/日志97；当前证据 `artifacts/verification/v0.50.0/`；版本检查 **44 场景/220 图**。
 
 ## 1. 业务流程图
 
@@ -193,7 +193,7 @@ sequenceDiagram
 | ack_floor.last_active | ack推进adflr/asflr时更新Last | JsConsumer.ack_last_active:Option；js_ack移除pending并推进floor时赋值；条件输出 | Rust ACK后断言；差分事件6…；interop完整 |
 | pending计数 | NumAckPending=len(pending)；NumPending=filter匹配seq>=next_seq；NumRedelivered=rdc；NumWaiting pull waiting | js_consumer_json同源公式；num_waiting0（本序列pull完成） | Rust交付/ACK后num_ack_pending/num_pending；差分/互操作各状态 |
 | API counters pull/ACK | CONSUMER.MSG.NEXT不计apiTotal/errors；ACK不计 | wrapper仅Some response total++；NEXT None不计数/exact保持；DIRECT.GET None exact=false | Rust S42测试API total仍5/1（info后）；S43 diff top api2/0全12事件；Rust pull后 counters隐含通过top未变断言？ interop精确 |
-| 回归 | S38/S39/S40/S41/S42/S44 | JS off/原始空账户/top动态/stream detail/config/raft/redelivery保持 | Rust111全通过；S42 diff22/interop22；S43 diff12/interop12；S44 diff10/interop10 |
+| 回归 | S38/S39/S40/S41/S42/S44 | JS off/原始空账户/top动态/stream detail/config/raft/redelivery保持 | Rust112全通过；S42 diff22/interop22；S43 diff12/interop12；S44 diff10/interop10 |
 
 **差分结果**：`monitoring_jsz_consumer_detail.py` 参考/候选 **12 个归一化事件一致**（仅 server_id/now/config.max_*/store_dir/RFC3339时间戳、stream/consumer名排序归一化）。
 
