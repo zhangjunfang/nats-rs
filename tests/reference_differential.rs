@@ -632,6 +632,7 @@ async fn run_official_suite(
     two_redelivered_then_exhausted: bool,
     max_deliver_two_max_ack_one: bool,
     max_deliver_zero_max_ack_one: bool,
+    max_deliver_zero_max_ack_one_repeated: bool,
 ) -> Vec<Value> {
     let child = Command::new(binary)
         .args([
@@ -642,7 +643,9 @@ async fn run_official_suite(
             "-m",
             &monitor_port.to_string(),
             "-n",
-            if max_deliver_zero_max_ack_one {
+            if max_deliver_zero_max_ack_one_repeated {
+                "official70"
+            } else if max_deliver_zero_max_ack_one {
                 "official69"
             } else if max_deliver_two_max_ack_one {
                 "official68"
@@ -756,7 +759,7 @@ async fn run_official_suite(
             durable_name: Some("C1".to_owned()),
             ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
             filter_subject: "orders.>".to_owned(),
-            max_deliver: if max_deliver_zero_max_ack_one {
+            max_deliver: if max_deliver_zero_max_ack_one || max_deliver_zero_max_ack_one_repeated {
                 0
             } else if max_deliver_one_max_ack_one || two_exhausted_release {
                 1
@@ -783,6 +786,7 @@ async fn run_official_suite(
                 || max_ack_pending_redelivery
                 || max_deliver_two_max_ack_one
                 || max_deliver_zero_max_ack_one
+                || max_deliver_zero_max_ack_one_repeated
             {
                 1
             } else if max_ack_pending_zero {
@@ -796,6 +800,7 @@ async fn run_official_suite(
                 1000
             } else if ack_wait_timeout
                 || max_deliver_zero_max_ack_one
+                || max_deliver_zero_max_ack_one_repeated
                 || two_exhausted_release
                 || two_redelivered_then_exhausted
                 || max_deliver_two_max_ack_one
@@ -929,6 +934,21 @@ async fn run_official_suite(
         official_ack(&client, &third).await;
         observe("/jsz?consumers=1");
         official_ack(&client, &batch[1]).await;
+        observe("/jsz?consumers=1");
+    } else if max_deliver_zero_max_ack_one_repeated {
+        observe("/jsz?consumers=1");
+        let first = official_pull(&consumer).await;
+        assert_eq!(first.payload.as_ref(), b"hello");
+        observe("/jsz?consumers=1");
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        let redelivery_one = official_pull(&consumer).await;
+        assert_eq!(redelivery_one.payload.as_ref(), b"hello");
+        observe("/jsz?consumers=1");
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        let redelivery_two = official_pull(&consumer).await;
+        assert_eq!(redelivery_two.payload.as_ref(), b"hello");
+        observe("/jsz?consumers=1");
+        official_ack(&client, &redelivery_two).await;
         observe("/jsz?consumers=1");
     } else if max_ack_pending_redelivery || max_deliver_zero_max_ack_one {
         observe("/jsz?consumers=1");
@@ -1742,13 +1762,13 @@ async fn s43_official_nats_rs_client_reference_differential() {
     let reference_events = run_official_suite(
         &reference, ports[0], ports[1], &store_dir, false, false, false, false, false, false,
         false, false, false, false, false, false, false, false, false, false, false, false, false,
-        false, false, false, false, false, false, false,
+        false, false, false, false, false, false, false, false,
     )
     .await;
     let candidate_events = run_official_suite(
         &candidate, ports[2], ports[3], &store_dir, false, false, false, false, false, false,
         false, false, false, false, false, false, false, false, false, false, false, false, false,
-        false, false, false, false, false, false, false,
+        false, false, false, false, false, false, false, false,
     )
     .await;
     let _ = std::fs::remove_dir_all(&store_dir);
@@ -1777,13 +1797,13 @@ async fn s44_official_nats_rs_client_reference_differential() {
     let reference_events = run_official_suite(
         &reference, ports[0], ports[1], &store_dir, true, false, false, false, false, false, false,
         false, false, false, false, false, false, false, false, false, false, false, false, false,
-        false, false, false, false, false, false,
+        false, false, false, false, false, false, false,
     )
     .await;
     let candidate_events = run_official_suite(
         &candidate, ports[2], ports[3], &store_dir, true, false, false, false, false, false, false,
         false, false, false, false, false, false, false, false, false, false, false, false, false,
-        false, false, false, false, false, false,
+        false, false, false, false, false, false, false,
     )
     .await;
     let _ = std::fs::remove_dir_all(&store_dir);
@@ -1816,13 +1836,13 @@ async fn s45_ack_wait_timeout_official_nats_rs_client_reference_differential() {
     let reference_events = run_official_suite(
         &reference, ports[0], ports[1], &store_dir, false, true, false, false, false, false, false,
         false, false, false, false, false, false, false, false, false, false, false, false, false,
-        false, false, false, false, false, false,
+        false, false, false, false, false, false, false,
     )
     .await;
     let candidate_events = run_official_suite(
         &candidate, ports[2], ports[3], &store_dir, false, true, false, false, false, false, false,
         false, false, false, false, false, false, false, false, false, false, false, false, false,
-        false, false, false, false, false, false,
+        false, false, false, false, false, false, false,
     )
     .await;
     let _ = std::fs::remove_dir_all(&store_dir);
@@ -1881,13 +1901,13 @@ async fn s46_multi_pending_ack_wait_official_nats_rs_client_reference_differenti
     let reference_events = run_official_suite(
         &reference, ports[0], ports[1], &store_dir, false, false, true, false, false, false, false,
         false, false, false, false, false, false, false, false, false, false, false, false, false,
-        false, false, false, false, false, false,
+        false, false, false, false, false, false, false,
     )
     .await;
     let candidate_events = run_official_suite(
         &candidate, ports[2], ports[3], &store_dir, false, false, true, false, false, false, false,
         false, false, false, false, false, false, false, false, false, false, false, false, false,
-        false, false, false, false, false, false,
+        false, false, false, false, false, false, false,
     )
     .await;
     let _ = std::fs::remove_dir_all(&store_dir);
@@ -1943,13 +1963,13 @@ async fn s47_repeated_ack_wait_official_nats_rs_client_reference_differential() 
     let reference_events = run_official_suite(
         &reference, ports[0], ports[1], &store_dir, false, false, false, true, false, false, false,
         false, false, false, false, false, false, false, false, false, false, false, false, false,
-        false, false, false, false, false, false,
+        false, false, false, false, false, false, false,
     )
     .await;
     let candidate_events = run_official_suite(
         &candidate, ports[2], ports[3], &store_dir, false, false, false, true, false, false, false,
         false, false, false, false, false, false, false, false, false, false, false, false, false,
-        false, false, false, false, false, false,
+        false, false, false, false, false, false, false,
     )
     .await;
     let _ = std::fs::remove_dir_all(&store_dir);
@@ -2012,13 +2032,13 @@ async fn s48_delayed_nak_official_nats_rs_client_reference_differential() {
     let reference_events = run_official_suite(
         &reference, ports[0], ports[1], &store_dir, false, false, false, false, true, false, false,
         false, false, false, false, false, false, false, false, false, false, false, false, false,
-        false, false, false, false, false, false,
+        false, false, false, false, false, false, false,
     )
     .await;
     let candidate_events = run_official_suite(
         &candidate, ports[2], ports[3], &store_dir, false, false, false, false, true, false, false,
         false, false, false, false, false, false, false, false, false, false, false, false, false,
-        false, false, false, false, false, false,
+        false, false, false, false, false, false, false,
     )
     .await;
     let _ = std::fs::remove_dir_all(&store_dir);
@@ -2079,13 +2099,13 @@ async fn s49_max_deliver_official_nats_rs_client_reference_differential() {
     let reference_events = run_official_suite(
         &reference, ports[0], ports[1], &store_dir, false, false, false, false, false, true, false,
         false, false, false, false, false, false, false, false, false, false, false, false, false,
-        false, false, false, false, false, false,
+        false, false, false, false, false, false, false,
     )
     .await;
     let candidate_events = run_official_suite(
         &candidate, ports[2], ports[3], &store_dir, false, false, false, false, false, true, false,
         false, false, false, false, false, false, false, false, false, false, false, false, false,
-        false, false, false, false, false, false,
+        false, false, false, false, false, false, false,
     )
     .await;
     let _ = std::fs::remove_dir_all(&store_dir);
@@ -2144,13 +2164,13 @@ async fn s50_max_deliver_one_official_nats_rs_client_reference_differential() {
     let reference_events = run_official_suite(
         &reference, ports[0], ports[1], &store_dir, false, false, false, false, false, false, true,
         false, false, false, false, false, false, false, false, false, false, false, false, false,
-        false, false, false, false, false, false,
+        false, false, false, false, false, false, false,
     )
     .await;
     let candidate_events = run_official_suite(
         &candidate, ports[2], ports[3], &store_dir, false, false, false, false, false, false, true,
         false, false, false, false, false, false, false, false, false, false, false, false, false,
-        false, false, false, false, false, false,
+        false, false, false, false, false, false, false,
     )
     .await;
     let _ = std::fs::remove_dir_all(&store_dir);
@@ -2205,13 +2225,13 @@ async fn s51_max_deliver_zero_official_nats_rs_client_reference_differential() {
     let reference_events = run_official_suite(
         &reference, ports[0], ports[1], &store_dir, false, false, false, false, false, false,
         false, true, false, false, false, false, false, false, false, false, false, false, false,
-        false, false, false, false, false, false, false,
+        false, false, false, false, false, false, false, false,
     )
     .await;
     let candidate_events = run_official_suite(
         &candidate, ports[2], ports[3], &store_dir, false, false, false, false, false, false,
         false, true, false, false, false, false, false, false, false, false, false, false, false,
-        false, false, false, false, false, false, false,
+        false, false, false, false, false, false, false, false,
     )
     .await;
     let _ = std::fs::remove_dir_all(&store_dir);
@@ -2267,13 +2287,13 @@ async fn s52_exhausted_ack_official_nats_rs_client_reference_differential() {
     let reference_events = run_official_suite(
         &reference, ports[0], ports[1], &store_dir, false, false, false, false, false, false,
         false, false, true, false, false, false, false, false, false, false, false, false, false,
-        false, false, false, false, false, false, false,
+        false, false, false, false, false, false, false, false,
     )
     .await;
     let candidate_events = run_official_suite(
         &candidate, ports[2], ports[3], &store_dir, false, false, false, false, false, false,
         false, false, true, false, false, false, false, false, false, false, false, false, false,
-        false, false, false, false, false, false, false,
+        false, false, false, false, false, false, false, false,
     )
     .await;
     let _ = std::fs::remove_dir_all(&store_dir);
@@ -2331,13 +2351,13 @@ async fn s53_progress_ack_official_nats_rs_client_reference_differential() {
     let reference_events = run_official_suite(
         &reference, ports[0], ports[1], &store_dir, false, false, false, false, false, false,
         false, false, false, true, false, false, false, false, false, false, false, false, false,
-        false, false, false, false, false, false, false,
+        false, false, false, false, false, false, false, false,
     )
     .await;
     let candidate_events = run_official_suite(
         &candidate, ports[2], ports[3], &store_dir, false, false, false, false, false, false,
         false, false, false, true, false, false, false, false, false, false, false, false, false,
-        false, false, false, false, false, false, false,
+        false, false, false, false, false, false, false, false,
     )
     .await;
     let _ = std::fs::remove_dir_all(&store_dir);
@@ -2397,13 +2417,13 @@ async fn s54_term_ack_official_nats_rs_client_reference_differential() {
     let reference_events = run_official_suite(
         &reference, ports[0], ports[1], &store_dir, false, false, false, false, false, false,
         false, false, false, false, true, false, false, false, false, false, false, false, false,
-        false, false, false, false, false, false, false,
+        false, false, false, false, false, false, false, false,
     )
     .await;
     let candidate_events = run_official_suite(
         &candidate, ports[2], ports[3], &store_dir, false, false, false, false, false, false,
         false, false, false, false, true, false, false, false, false, false, false, false, false,
-        false, false, false, false, false, false, false,
+        false, false, false, false, false, false, false, false,
     )
     .await;
     let _ = std::fs::remove_dir_all(&store_dir);
@@ -2461,13 +2481,13 @@ async fn s55_double_ack_official_nats_rs_client_reference_differential() {
     let reference_events = run_official_suite(
         &reference, ports[0], ports[1], &store_dir, false, false, false, false, false, false,
         false, false, false, false, false, true, false, false, false, false, false, false, false,
-        false, false, false, false, false, false, false,
+        false, false, false, false, false, false, false, false,
     )
     .await;
     let candidate_events = run_official_suite(
         &candidate, ports[2], ports[3], &store_dir, false, false, false, false, false, false,
         false, false, false, false, false, true, false, false, false, false, false, false, false,
-        false, false, false, false, false, false, false,
+        false, false, false, false, false, false, false, false,
     )
     .await;
     let _ = std::fs::remove_dir_all(&store_dir);
@@ -2522,13 +2542,13 @@ async fn s56_double_delayed_nak_official_nats_rs_client_reference_differential()
     let reference_events = run_official_suite(
         &reference, ports[0], ports[1], &store_dir, false, false, false, false, false, false,
         false, false, false, false, false, false, true, false, false, false, false, false, false,
-        false, false, false, false, false, false, false,
+        false, false, false, false, false, false, false, false,
     )
     .await;
     let candidate_events = run_official_suite(
         &candidate, ports[2], ports[3], &store_dir, false, false, false, false, false, false,
         false, false, false, false, false, false, true, false, false, false, false, false, false,
-        false, false, false, false, false, false, false,
+        false, false, false, false, false, false, false, false,
     )
     .await;
     let _ = std::fs::remove_dir_all(&store_dir);
@@ -2588,13 +2608,13 @@ async fn s57_double_progress_ack_official_nats_rs_client_reference_differential(
     let reference_events = run_official_suite(
         &reference, ports[0], ports[1], &store_dir, false, false, false, false, false, false,
         false, false, false, false, false, false, false, true, false, false, false, false, false,
-        false, false, false, false, false, false, false,
+        false, false, false, false, false, false, false, false,
     )
     .await;
     let candidate_events = run_official_suite(
         &candidate, ports[2], ports[3], &store_dir, false, false, false, false, false, false,
         false, false, false, false, false, false, false, true, false, false, false, false, false,
-        false, false, false, false, false, false, false,
+        false, false, false, false, false, false, false, false,
     )
     .await;
     let _ = std::fs::remove_dir_all(&store_dir);
@@ -2652,13 +2672,13 @@ async fn s58_double_term_ack_official_nats_rs_client_reference_differential() {
     let reference_events = run_official_suite(
         &reference, ports[0], ports[1], &store_dir, false, false, false, false, false, false,
         false, false, false, false, false, false, false, false, true, false, false, false, false,
-        false, false, false, false, false, false, false,
+        false, false, false, false, false, false, false, false,
     )
     .await;
     let candidate_events = run_official_suite(
         &candidate, ports[2], ports[3], &store_dir, false, false, false, false, false, false,
         false, false, false, false, false, false, false, false, true, false, false, false, false,
-        false, false, false, false, false, false, false,
+        false, false, false, false, false, false, false, false,
     )
     .await;
     let _ = std::fs::remove_dir_all(&store_dir);
@@ -2713,13 +2733,13 @@ async fn s59_max_ack_pending_official_nats_rs_client_reference_differential() {
     let reference_events = run_official_suite(
         &reference, ports[0], ports[1], &store_dir, false, false, false, false, false, false,
         false, false, false, false, false, false, false, false, false, true, false, false, false,
-        false, false, false, false, false, false, false,
+        false, false, false, false, false, false, false, false,
     )
     .await;
     let candidate_events = run_official_suite(
         &candidate, ports[2], ports[3], &store_dir, false, false, false, false, false, false,
         false, false, false, false, false, false, false, false, false, true, false, false, false,
-        false, false, false, false, false, false, false,
+        false, false, false, false, false, false, false, false,
     )
     .await;
     let _ = std::fs::remove_dir_all(&store_dir);
@@ -2780,13 +2800,13 @@ async fn s60_max_ack_pending_zero_official_nats_rs_client_reference_differential
     let reference_events = run_official_suite(
         &reference, ports[0], ports[1], &store_dir, false, false, false, false, false, false,
         false, false, false, false, false, false, false, false, false, false, true, false, false,
-        false, false, false, false, false, false, false,
+        false, false, false, false, false, false, false, false,
     )
     .await;
     let candidate_events = run_official_suite(
         &candidate, ports[2], ports[3], &store_dir, false, false, false, false, false, false,
         false, false, false, false, false, false, false, false, false, false, true, false, false,
-        false, false, false, false, false, false, false,
+        false, false, false, false, false, false, false, false,
     )
     .await;
     let _ = std::fs::remove_dir_all(&store_dir);
@@ -2838,13 +2858,13 @@ async fn s61_max_ack_pending_redelivery_official_nats_rs_client_reference_differ
     let reference_events = run_official_suite(
         &reference, ports[0], ports[1], &store_dir, false, false, false, false, false, false,
         false, false, false, false, false, false, false, false, false, false, false, true, false,
-        false, false, false, false, false, false, false,
+        false, false, false, false, false, false, false, false,
     )
     .await;
     let candidate_events = run_official_suite(
         &candidate, ports[2], ports[3], &store_dir, false, false, false, false, false, false,
         false, false, false, false, false, false, false, false, false, false, false, true, false,
-        false, false, false, false, false, false, false,
+        false, false, false, false, false, false, false, false,
     )
     .await;
     let _ = std::fs::remove_dir_all(&store_dir);
@@ -2901,13 +2921,13 @@ async fn s62_max_ack_pending_two_official_nats_rs_client_reference_differential(
     let reference_events = run_official_suite(
         &reference, ports[0], ports[1], &store_dir, false, false, false, false, false, false,
         false, false, false, false, false, false, false, false, false, false, false, false, true,
-        false, false, false, false, false, false, false,
+        false, false, false, false, false, false, false, false,
     )
     .await;
     let candidate_events = run_official_suite(
         &candidate, ports[2], ports[3], &store_dir, false, false, false, false, false, false,
         false, false, false, false, false, false, false, false, false, false, false, false, true,
-        false, false, false, false, false, false, false,
+        false, false, false, false, false, false, false, false,
     )
     .await;
     let _ = std::fs::remove_dir_all(&store_dir);
@@ -2973,13 +2993,13 @@ async fn s63_max_ack_pending_two_redelivery_official_nats_rs_client_reference_di
     let reference_events = run_official_suite(
         &reference, ports[0], ports[1], &store_dir, false, false, false, false, false, false,
         false, false, false, false, false, false, false, false, false, false, false, false, false,
-        true, false, false, false, false, false, false,
+        true, false, false, false, false, false, false, false,
     )
     .await;
     let candidate_events = run_official_suite(
         &candidate, ports[2], ports[3], &store_dir, false, false, false, false, false, false,
         false, false, false, false, false, false, false, false, false, false, false, false, false,
-        true, false, false, false, false, false, false,
+        true, false, false, false, false, false, false, false,
     )
     .await;
     let _ = std::fs::remove_dir_all(&store_dir);
@@ -3022,13 +3042,13 @@ async fn s64_max_ack_pending_refill_batch_official_nats_rs_client_reference_diff
     let reference_events = run_official_suite(
         &reference, ports[0], ports[1], &store_dir, false, false, false, false, false, false,
         false, false, false, false, false, false, false, false, false, false, false, false, false,
-        false, true, false, false, false, false, false,
+        false, true, false, false, false, false, false, false,
     )
     .await;
     let candidate_events = run_official_suite(
         &candidate, ports[2], ports[3], &store_dir, false, false, false, false, false, false,
         false, false, false, false, false, false, false, false, false, false, false, false, false,
-        false, true, false, false, false, false, false,
+        false, true, false, false, false, false, false, false,
     )
     .await;
     let _ = std::fs::remove_dir_all(&store_dir);
@@ -3093,13 +3113,13 @@ async fn s65_max_deliver_one_max_ack_one_official_nats_rs_client_reference_diffe
     let reference_events = run_official_suite(
         &reference, ports[0], ports[1], &store_dir, false, false, false, false, false, false,
         false, false, false, false, false, false, false, false, false, false, false, false, false,
-        false, false, true, false, false, false, false,
+        false, false, true, false, false, false, false, false,
     )
     .await;
     let candidate_events = run_official_suite(
         &candidate, ports[2], ports[3], &store_dir, false, false, false, false, false, false,
         false, false, false, false, false, false, false, false, false, false, false, false, false,
-        false, false, true, false, false, false, false,
+        false, false, true, false, false, false, false, false,
     )
     .await;
     let _ = std::fs::remove_dir_all(&store_dir);
@@ -3155,13 +3175,13 @@ async fn s66_two_exhausted_release_official_nats_rs_client_reference_differentia
     let reference_events = run_official_suite(
         &reference, ports[0], ports[1], &store_dir, false, false, false, false, false, false,
         false, false, false, false, false, false, false, false, false, false, false, false, false,
-        false, false, false, true, false, false, false,
+        false, false, false, true, false, false, false, false,
     )
     .await;
     let candidate_events = run_official_suite(
         &candidate, ports[2], ports[3], &store_dir, false, false, false, false, false, false,
         false, false, false, false, false, false, false, false, false, false, false, false, false,
-        false, false, false, true, false, false, false,
+        false, false, false, true, false, false, false, false,
     )
     .await;
     let _ = std::fs::remove_dir_all(&store_dir);
@@ -3216,13 +3236,13 @@ async fn s67_two_redelivered_then_exhausted_official_nats_rs_client_reference_di
     let reference_events = run_official_suite(
         &reference, ports[0], ports[1], &store_dir, false, false, false, false, false, false,
         false, false, false, false, false, false, false, false, false, false, false, false, false,
-        false, false, false, false, true, false, false,
+        false, false, false, false, true, false, false, false,
     )
     .await;
     let candidate_events = run_official_suite(
         &candidate, ports[2], ports[3], &store_dir, false, false, false, false, false, false,
         false, false, false, false, false, false, false, false, false, false, false, false, false,
-        false, false, false, false, true, false, false,
+        false, false, false, false, true, false, false, false,
     )
     .await;
     let _ = std::fs::remove_dir_all(&store_dir);
@@ -3284,13 +3304,13 @@ async fn s68_max_deliver_two_max_ack_one_official_nats_rs_client_reference_diffe
     let reference_events = run_official_suite(
         &reference, ports[0], ports[1], &store_dir, false, false, false, false, false, false,
         false, false, false, false, false, false, false, false, false, false, false, false, false,
-        false, false, false, false, false, true, false,
+        false, false, false, false, false, true, false, false,
     )
     .await;
     let candidate_events = run_official_suite(
         &candidate, ports[2], ports[3], &store_dir, false, false, false, false, false, false,
         false, false, false, false, false, false, false, false, false, false, false, false, false,
-        false, false, false, false, false, true, false,
+        false, false, false, false, false, true, false, false,
     )
     .await;
     let _ = std::fs::remove_dir_all(&store_dir);
@@ -3348,13 +3368,13 @@ async fn s69_max_deliver_zero_max_ack_one_official_nats_rs_client_reference_diff
     let reference_events = run_official_suite(
         &reference, ports[0], ports[1], &store_dir, false, false, false, false, false, false,
         false, false, false, false, false, false, false, false, false, false, false, false, false,
-        false, false, false, false, false, false, true,
+        false, false, false, false, false, false, true, false,
     )
     .await;
     let candidate_events = run_official_suite(
         &candidate, ports[2], ports[3], &store_dir, false, false, false, false, false, false,
         false, false, false, false, false, false, false, false, false, false, false, false, false,
-        false, false, false, false, false, false, true,
+        false, false, false, false, false, false, true, false,
     )
     .await;
     let _ = std::fs::remove_dir_all(&store_dir);
@@ -3398,6 +3418,71 @@ async fn s69_max_deliver_zero_max_ack_one_official_nats_rs_client_reference_diff
     }
     eprintln!(
         "S69 max_deliver=0 max_ack_pending=1 interplay official nats.rs client reference differential: PASS (5 normalized events)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s70_max_deliver_zero_max_ack_one_repeated_official_nats_rs_client_reference_differential()
+{
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let store_dir = unique_workspace("official-s70");
+    let ports = four_ports();
+    let reference_events = run_official_suite(
+        &reference, ports[0], ports[1], &store_dir, false, false, false, false, false, false,
+        false, false, false, false, false, false, false, false, false, false, false, false, false,
+        false, false, false, false, false, false, false, true,
+    )
+    .await;
+    let candidate_events = run_official_suite(
+        &candidate, ports[2], ports[3], &store_dir, false, false, false, false, false, false,
+        false, false, false, false, false, false, false, false, false, false, false, false, false,
+        false, false, false, false, false, false, false, true,
+    )
+    .await;
+    let _ = std::fs::remove_dir_all(&store_dir);
+    assert_eq!(reference_events.len(), 6);
+    assert_eq!(candidate_events.len(), 6);
+    for (index, (reference_event, candidate_event)) in reference_events
+        .iter()
+        .zip(candidate_events.iter())
+        .enumerate()
+    {
+        if candidate_event != reference_event {
+            let mut differences = Vec::new();
+            json_differences(reference_event, candidate_event, "", &mut differences);
+            panic!(
+                "official nats.rs S70 normalized event {index} differs from nats-server v2.15.4: {differences:#?}"
+            );
+        }
+    }
+    let detail = |index: usize| -> &Value {
+        &reference_events[index]["account_details"][0]["stream_detail"][0]["consumer_detail"][0]
+    };
+    assert_eq!(detail(0)["num_pending"], 2);
+    assert_eq!(detail(0)["num_ack_pending"], 0);
+    assert_eq!(detail(1)["delivered"]["consumer_seq"], 1);
+    assert_eq!(detail(1)["num_redelivered"], 0);
+    assert_eq!(detail(1)["num_ack_pending"], 1);
+    assert_eq!(detail(2)["delivered"]["consumer_seq"], 2);
+    assert_eq!(detail(2)["delivered"]["stream_seq"], 1);
+    assert_eq!(detail(2)["num_redelivered"], 1);
+    assert_eq!(detail(2)["num_ack_pending"], 1);
+    assert_eq!(detail(3)["delivered"]["consumer_seq"], 3);
+    assert_eq!(detail(3)["delivered"]["stream_seq"], 1);
+    assert_eq!(detail(3)["num_redelivered"], 1);
+    assert_eq!(detail(3)["num_ack_pending"], 1);
+    assert_eq!(detail(4)["ack_floor"]["consumer_seq"], 3);
+    assert_eq!(detail(4)["ack_floor"]["stream_seq"], 1);
+    assert_eq!(detail(4)["num_redelivered"], 0);
+    assert_eq!(detail(4)["num_ack_pending"], 0);
+    assert_eq!(detail(4)["num_pending"], 1);
+    for event in &reference_events {
+        assert_eq!(event["api"], json!({"total":2,"errors":0,"level":5}));
+    }
+    eprintln!(
+        "S70 repeated redelivery with max_deliver=0 unlimited and max_ack_pending=1 official nats.rs client reference differential: PASS (6 normalized events)"
     );
 }
 

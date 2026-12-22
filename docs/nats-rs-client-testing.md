@@ -146,8 +146,8 @@
 
 ## 测试计数与 clean-test
 
-- Rust 总 **135通过**：库单元**34** + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream **20** + Rust参考差分 **32**（2原始TCP Rust harness + **30**官方 async-nats客户端 harness：S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50/S51/S52/S53/S54/S55/S56/S57/S58/S59/S60/S61/S62/S63/S64/S65/S66/S67/S68/S69）。
-- 普通 cargo test 无 env：32个参考差分条件skip返回计通过；Rust原生新增max_deliver0归一化回归默认实际运行（库单元33）。`tests/jetstream.rs` 新增回归与官方客户端typed Config同构，任何环境都运行。
+- Rust 总 **136通过**：库单元**34** + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream **20** + Rust参考差分 **33**（2原始TCP Rust harness + **31**官方 async-nats客户端 harness：S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50/S51/S52/S53/S54/S55/S56/S57/S58/S59/S60/S61/S62/S63/S64/S65/S66/S67/S68/S69/S70）。
+- 普通 cargo test 无 env：33个参考差分条件skip返回计通过；Rust原生新增max_deliver0归一化回归默认实际运行（库单元33）。`tests/jetstream.rs` 新增回归与官方客户端typed Config同构，任何环境都运行。
 - clean-test仍77步，第77步设置env运行13个参考差分（日志110）；summary包含官方客户端 S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50 checks/events。
 - **v0.44.0/v0.45.0 实际 clean 证据**：PyPI/GitHub/crates.io网络不可用，传统Python77步套件未通过、不计；新增并运行 `scripts/clean-rust-test.sh` Rust-only clean WSL：全新工作根/CARGO_HOME/target，Rust114通过0失败（v0.52），参考差分13测试/127 normalized events实际PASS（日志110），summary `passed:true`/`legacy_python_clean_test:not-run-offline`。传统套件最后通过证据仍为v0.43。
 - 客户端依赖来自 nats-io/nats.rs 的 crates.io 发布；WSL干净环境编译缓存独立，随后清理。
@@ -252,3 +252,8 @@
 ### v0.73.0 新增：S69 max_deliver=0归一unlimited与max_ack_pending=1组合
 
 `s69_max_deliver_zero_max_ack_one_official_nats_rs_client_reference_differential`：max_deliver显式0归一unlimited，max_ack_pending1 ack_wait250ms首交hello不ack满槽→sleep400到期已有hello重投不占新slot→ACK重投；5 normalized events候选=参考；API2/0/5；PASS。无需服务端新增改动，验证v0.54零归一与v0.62满槽重投组合；边界不外推更多特殊值/满槽混合耗尽/主动timer/push等。
+
+
+### v0.74.0 新增：S70 max_deliver=0 unlimited与max_ack_pending=1连续两轮重投
+
+`s70_max_deliver_zero_max_ack_one_repeated_official_nats_rs_client_reference_differential`：max_deliver0归一-1、max_ack_pending1 ack_wait250ms首交hello不ack满槽→sleep400重投1不ack→再sleep400重投2不ack→ACK重投2；6 normalized events候选=参考；API2/0/5；PASS。无需服务端新增改动，验证unlimited可持续多轮、满槽已有pending重投不占slot、唯一消息redelivered保持1；边界不外推其它特殊值/永久重投/后台timer/push等。
