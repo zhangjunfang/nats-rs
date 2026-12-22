@@ -10,7 +10,7 @@
 - [验证方法与证据](verification.md)：干净环境、命令、测试计数和覆盖边界。
 - [Kiri 容器冒烟](kiri-testing.md)：用本机 Kiri 容器运行时在真实容器内对比候选与官方 nats-server v2.15.4（原始 TCP 与监控投影）。
 - [Rust 测试代码与参考差分迁移](rust-testing.md)：Rust原生测试、Rust外部参考差分harness、旧Python辅助校验的迁移状态。
-- [官方 nats.rs 客户端测试](nats-rs-client-testing.md)：async-nats 0.54.0 typed JetStream测试、参考差分、官方客户端暴露的零限制归一化bug与修复。
+- [官方 nats.rs 客户端测试](nats-rs-client-testing.md)：async-nats 0.53.0 typed JetStream测试、参考差分、官方客户端暴露的零限制归一化bug与修复。
 
 ## 业务场景
 

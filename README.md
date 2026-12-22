@@ -23,7 +23,7 @@
 > `/jsz` JetStream 开启的原始空账户投影与 Accounts/分页选项规则、
 > `/accountz` 与 `/subsz` 在 JetStream 开启的 `$G` 动态投影（普通应用主题；JS-on `$SYS` 参考内部统计异步漂移，不声明固定值）。
 > 自 v0.36.0 起，干净环境验证还通过 [Kiri 容器冒烟](docs/kiri-testing.md) 在真实容器中对比候选与官方 nats-server v2.15.4（原始 TCP 协议与 `/jsz`、`/accountz` 投影）。
-> 自 v0.41.0 起，新增 Rust 语言外部参考差分 harness（[rust-testing.md](docs/rust-testing.md)）；自 v0.43.0 起 S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50 外部参考差分测试客户端使用官方 nats-io/nats.rs `async-nats 0.54.0`（[nats-rs-client-testing.md](docs/nats-rs-client-testing.md)）；历史 Python 辅助校验仍在迁移中。
+> 自 v0.41.0 起，新增 Rust 语言外部参考差分 harness（[rust-testing.md](docs/rust-testing.md)）；自 v0.43.0 起 S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50/S51 外部参考差分测试客户端使用官方 nats-io/nats.rs `async-nats 0.53.0`（[nats-rs-client-testing.md](docs/nats-rs-client-testing.md)）；历史 Python 辅助校验仍在迁移中。
 > 它**不是**完整 `nats-server 2.15.4` 的替代品；
 > JetStream、集群、TLS、nkey/JWT/operator、MQTT、WebSocket、完整配置文件/热重载、
 > 监控等尚未实现。总体 1:1 目标仍在后续轮次推进，
@@ -326,7 +326,7 @@ docs/kiri-testing.md         Kiri 容器冒烟说明、7检查、清理与边界
 docs/rust-testing.md         Rust测试代码、外部参考差分harness与遗留Python迁移状态
 docs/nats-rs-client-testing.md 官方 async-nats 官方客户端测试、发现的零限制bug与修复
 scripts/kiri-smoke.ps1       Kiri 容器内候选 vs 官方 v2.15.4 的 TCP/HTTP 冒烟
-tests/reference_differential.rs Rust外部参考差分harness（S40 accountz 9事件 + S41 subsz 18事件 + S42 dynamic 16事件 + S43 consumer_detail 12事件 + S44 NAK redelivery 10事件 + S45 ack_wait到期后下一次pull重投8事件 + S46 多pending ack_wait到期聚合重投6事件 + S47 同一消息连续两次ack_wait到期重投7事件 + S48 delayed NAK 300ms到期重投8事件 + S49 max_deliver上限2耗尽跳转新消息6事件 + S50 max_deliver=1首交即耗尽5事件，共11个官方客户端测试）
+tests/reference_differential.rs Rust外部参考差分harness（S40 accountz 9事件 + S41 subsz 18事件 + S42 dynamic 16事件 + S43 consumer_detail 12事件 + S44 NAK redelivery 10事件 + S45 ack_wait到期后下一次pull重投8事件 + S46 多pending ack_wait到期聚合重投6事件 + S47 同一消息连续两次ack_wait到期重投7事件 + S48 delayed NAK 300ms到期重投8事件 + S49 max_deliver上限2耗尽跳转新消息6事件 + S50 max_deliver=1首交即耗尽5事件 + S51 max_deliver=0归一unlimited到期重投与ACK 5事件，共12个官方客户端测试）
 ```
 
 ## 许可
