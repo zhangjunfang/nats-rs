@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.63.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.64.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -707,7 +707,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 |---|---|
 | Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.54.0`；`VERSION` 文件同步为 `0.54.0` |
 | 上游目标版本 | `TARGET_NATS_VERSION="2.15.4"`，`INFO.version="2.15.4"` |
-| Git 标签 | `v0.63.0`（v0.1.0 至 v0.62.0 历史标签保留） |
+| Git 标签 | `v0.64.0`（v0.1.0 至 v0.63.0 历史标签保留） |
 | 变更记录 | [CHANGELOG.md](../CHANGELOG.md) |
 | 文档同步检查 | `scripts/check-version.sh` 校验 Cargo/VERSION/CHANGELOG/文档存在同一版本 |
 | 干净环境证据 | [verification.md](verification.md)；`artifacts/verification/v0.54.0/`；旧版本证据保留于各自版本目录 |
@@ -953,3 +953,9 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - js_parse_consumer_config显式max_ack_pending0→1000（默认）；v0.62限流把它算0槽会阻塞新交付；参考零值按默认1000，hello未ack仍继续world。
 - S60 official typed显式0首交hello不ack→下一pull world→ACK world；5 normalized events候选=参考；首交1/1/ackpending1/pending1；world2/2/ackpending2/pending0；ACK world floor0/0 gap、ackpending1；API2/0/5；实际PASS；正数上限1/1000保持。
 - Rust总**125**（库单元33+core15+governance8+authorization6+TLS3+monitoring17+JetStream20+参考差分23/189 events=raw2+official21）；版本0.63.0、44场景/220图；Rust-only clean WSL通过；旧Python套件本版未计通过；边界不外推负值/多槽并发/重投占槽/混合exhausted/主动timer/push等。
+
+
+## v0.64.0（S61 max_ack_pending满槽已有pending到期重投）
+
+- S61 official typed max_ack_pending1 ack_wait250ms首交hello不ack满槽→sleep400ms下一次pull仍重投已有hello→ACK；5 normalized events候选=参考；重投2/1/red1/ackpending1/pending1；ACK floor2/1/red0/ackpending0/pending1；API2/0/5；实际PASS。无需服务端新增改动：v0.62 available_ack_slots只约束new_messages，不约束redelivery，满足已有pending重投不占新slot。
+- Rust总**126**（库单元33+core15+governance8+authorization6+TLS3+monitoring17+JetStream20+参考差分24/194 events=raw2+official22）；版本0.64.0、44场景/220图；Rust-only clean WSL通过；旧Python套件本版未计通过；边界不外推多槽并发/新消息重投混合满槽等。

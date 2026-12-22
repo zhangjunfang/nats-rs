@@ -2,6 +2,18 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.64.0] - 2026-12-22
+
+### 新增/覆盖
+
+- 官方 `async-nats 0.53.0` typed新增 **S61 max_ack_pending满槽时已有pending到期重投** `s61_max_ack_pending_redelivery_official_nats_rs_client_reference_differential`：验证v0.62限流实现中“重投已有pending不占新ACK slot”的语义。
+- 流程：C1 explicit filter orders.>，`max_ack_pending=1`、`ack_wait=250ms`；首交hello不ACK，此时槽位已满；等待400ms到期；下一次pull仍能重投已有hello（不受满槽阻塞），redelivered1；普通ACK重投；
+- **5 normalized events**：初始、首交hello、到期重投、ACK重投、断开；候选=参考全部事件；
+- 断言：初始pending2/ackpending0；首交seq1/1/redelivered0/ackpending1/pending1；满槽重投seq2/1/redelivered1/ackpending1/pending1；ACK后floor2/1/redelivered0/ackpending0/pending1；API counters2/0/5；
+- 实测 `S61 max_ack_pending redelivery official nats.rs client reference differential: PASS (5 normalized events)`；无需额外服务端改动，v0.62实现中available_ack_slots只限制new_messages，不限制redelivery_messages，行为与参考一致。
+- Rust总 **126通过**：库单元33 + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream20 + Rust参考差分 **24**（2 raw Rust + **22**官方async-nats：S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50/S51/S52/S53/S54/S55/S56/S57/S58/S59/S60/S61）。
+- 参考差分共 **24测试 / 194 normalized events**（raw22 + official172）；版本0.64.0、仍44场景/220图；clean summary增加s61 pass/events5；当前docs/README同步；Rust-only clean WSL证据`artifacts/verification/v0.64.0/`；旧Python套件本版未计通过；边界不外推多槽并发、新消息与重投混合满槽、max_ack_pending0混合等。
+
 ## [0.63.0] - 2026-12-22
 
 ### 真实服务端修复/覆盖
@@ -1905,3 +1917,4 @@
 [0.61.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.61.0
 [0.62.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.62.0
 [0.63.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.63.0
+[0.64.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.64.0
