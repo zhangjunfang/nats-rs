@@ -2,94 +2,94 @@
    Compiling stable_deref_trait v1.2.1
    Compiling libc v0.2.192
    Compiling serde_core v1.0.230
+   Compiling zerofrom v0.1.8
    Compiling pin-project-lite v0.2.19
    Compiling zeroize v1.9.2
-   Compiling zerofrom v0.1.8
    Compiling untrusted v0.9.0
    Compiling litemap v0.8.3
    Compiling writeable v0.6.4
-   Compiling itoa v1.0.19
-   Compiling yoke v0.8.4
-   Compiling powerfmt v0.2.1
-   Compiling rustls-pki-types v1.16.0
    Compiling memchr v2.8.4
-   Compiling utf8parse v0.2.2
-   Compiling num-conv v0.1.0
+   Compiling yoke v0.8.4
+   Compiling itoa v1.0.19
+   Compiling rustls-pki-types v1.16.0
+   Compiling powerfmt v0.2.1
    Compiling zerovec v0.11.9
    Compiling zerotrie v0.2.5
    Compiling time-core v0.1.7
+   Compiling utf8parse v0.2.2
+   Compiling num-conv v0.1.0
    Compiling anstyle-parse v1.0.1
+   Compiling icu_properties_data v2.1.2
    Compiling icu_normalizer_data v2.1.1
    Compiling zerocopy v0.8.66
-   Compiling icu_properties_data v2.1.2
+   Compiling smallvec v1.16.7
+   Compiling anstyle-query v1.1.6
+   Compiling base64 v0.22.1
    Compiling colorchoice v1.0.6
    Compiling subtle v2.6.1
-   Compiling is_terminal_polyfill v1.70.2
    Compiling once_cell v1.21.4
+   Compiling is_terminal_polyfill v1.70.2
    Compiling anstyle v1.0.15
-   Compiling base64 v0.22.1
-   Compiling smallvec v1.16.7
    Compiling tinystr v0.8.5
    Compiling potential_utf v0.1.6
-   Compiling anstyle-query v1.1.6
-   Compiling icu_locale_core v2.1.1
-   Compiling icu_collections v2.1.1
-   Compiling anstream v1.0.1
    Compiling zmij v1.0.23
+   Compiling icu_collections v2.1.1
+   Compiling icu_locale_core v2.1.1
+   Compiling anstream v1.0.1
    Compiling utf_types v1.0.0
    Compiling getrandom v0.2.17
    Compiling errno v0.3.15
    Compiling socket2 v0.6.7
-   Compiling signal-hook-registry v1.4.9
    Compiling mio v1.2.6
+   Compiling signal-hook-registry v1.4.9
    Compiling ring v0.17.14
    Compiling rand_core v0.6.4
    Compiling clap_lex v1.1.2
+   Compiling futures-core v0.3.34
    Compiling strsim v0.11.1
    Compiling rand_core v0.10.1
    Compiling icu_provider v2.1.1
-   Compiling futures-core v0.3.34
-   Compiling clap_builder v4.6.10
    Compiling utf8_iter v1.1.0
+   Compiling cpufeatures v0.3.2
+   Compiling clap_builder v4.6.10
+   Compiling aho-corasick v1.1.5
    Compiling icu_normalizer v2.1.1
    Compiling icu_properties v2.1.2
-   Compiling cpufeatures v0.3.2
-   Compiling aho-corasick v1.1.5
-   Compiling percent-encoding v2.3.2
    Compiling futures-sink v0.3.34
+   Compiling regex-syntax v0.8.12
    Compiling serde v1.0.230
    Compiling deranged v0.5.9
-   Compiling serde_json v1.0.157
    Compiling bytes v1.12.2
    Compiling rustls-webpki v0.103.17
    Compiling tokio v1.54.2
-   Compiling time v0.3.45
-   Compiling rustls v0.23.49
    Compiling idna_adapter v1.2.1
-   Compiling regex-syntax v0.8.12
+   Compiling time v0.3.45
+   Compiling serde_json v1.0.157
+   Compiling rustls v0.23.49
    Compiling ppv-lite86 v0.2.21
-   Compiling clap v4.6.10
-   Compiling idna v1.1.0
-   Compiling form_urlencoded v1.2.3
-   Compiling chacha20 v0.10.2
+   Compiling percent-encoding v2.3.2
    Compiling rand_chacha v0.3.1
-   Compiling getrandom v0.4.4
+   Compiling form_urlencoded v1.2.3
    Compiling rand v0.8.8
+   Compiling clap v4.6.10
+   Compiling regex-automata v0.4.19
+   Compiling idna v1.1.0
+   Compiling chacha20 v0.10.2
+   Compiling getrandom v0.4.4
    Compiling rustls-pemfile v2.2.0
+   Compiling futures-task v0.3.34
+   Compiling fastrand v2.5.0
    Compiling slab v0.4.12
    Compiling openssl-probe v0.2.2
    Compiling tracing-core v0.1.37
-   Compiling futures-task v0.3.34
-   Compiling fastrand v2.5.0
-   Compiling futures-util v0.3.34
    Compiling rustls-native-certs v0.8.5
-   Compiling regex-automata v0.4.19
-   Compiling tracing v0.1.45
+   Compiling futures-util v0.3.34
    Compiling thiserror v2.0.21
    Compiling pin-project v1.2.0
-   Compiling yasna v0.5.2
    Compiling rand v0.10.5
+   Compiling tracing v0.1.45
    Compiling url v2.5.9
+   Compiling yasna v0.5.2
    Compiling portable-atomic v1.15.0
    Compiling serde_nanos v0.1.4
    Compiling pem v3.0.6
@@ -101,15 +101,15 @@
    Compiling tokio-util v0.7.20
    Compiling nats-rs v0.46.0 (/mnt/f/DSH-code/nats-rs)
    Compiling async-nats v0.53.0
-    Finished `test` profile [unoptimized + debuginfo] target(s) in 19.97s
-     Running unittests src/lib.rs (/tmp/nats-rs-rust-clean.Ufhauk/target/debug/build/nats-rs/209cc713329861a2/out/nats_rs-209cc713329861a2)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 20.25s
+     Running unittests src/lib.rs (/tmp/nats-rs-rust-clean.YRQsp7/target/debug/build/nats-rs/209cc713329861a2/out/nats_rs-209cc713329861a2)
 
 running 32 tests
 test conf::tests::parses_nested_maps_arrays_and_comments ... ok
-test config::tests::config_file_subset_parses_scalars_and_authorization_blocks ... ok
-test config::tests::default_permissions_apply_only_to_users_without_their_own ... ok
 test conf::tests::rejects_bad_syntax ... ok
 test config::tests::defaults_match_upstream_governance_values ... ok
+test config::tests::config_file_subset_parses_scalars_and_authorization_blocks ... ok
+test config::tests::default_permissions_apply_only_to_users_without_their_own ... ok
 test config::tests::multi_user_auth_and_permissions_match_upstream_rules ... ok
 test config::tests::tls_block_parses_supported_subset_and_rejects_unsupported_fields ... ok
 test config::tests::token_takes_precedence_and_password_only_not_auth ... ok
@@ -140,13 +140,13 @@ test sublist::tests::stats_remove_batch_clears_all_cache_and_invalidates_generat
 
 test result: ok. 32 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
 
-     Running unittests src/main.rs (/tmp/nats-rs-rust-clean.Ufhauk/target/debug/build/nats-rs/89674e03c652445b/out/nats_rs-89674e03c652445b)
+     Running unittests src/main.rs (/tmp/nats-rs-rust-clean.YRQsp7/target/debug/build/nats-rs/89674e03c652445b/out/nats_rs-89674e03c652445b)
 
 running 0 tests
 
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
-     Running tests/authorization.rs (/tmp/nats-rs-rust-clean.Ufhauk/target/debug/build/nats-rs/75ddc4382b93b752/out/authorization-75ddc4382b93b752)
+     Running tests/authorization.rs (/tmp/nats-rs-rust-clean.YRQsp7/target/debug/build/nats-rs/75ddc4382b93b752/out/authorization-75ddc4382b93b752)
 
 running 6 tests
 test multiuser_auth_subscription_permissions_and_queue_error_text ... ok
@@ -158,14 +158,14 @@ test publish_permissions_for_pub_and_hpub_keep_connection_usable ... ok
 
 test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.30s
 
-     Running tests/core_protocol.rs (/tmp/nats-rs-rust-clean.Ufhauk/target/debug/build/nats-rs/08285761a7e08460/out/core_protocol-08285761a7e08460)
+     Running tests/core_protocol.rs (/tmp/nats-rs-rust-clean.YRQsp7/target/debug/build/nats-rs/08285761a7e08460/out/core_protocol-08285761a7e08460)
 
 running 15 tests
 test exported_subject_validation_sanity ... ok
 test hpub_without_headers_is_rejected_before_payload_consumption ... ok
 test fragmented_pipelined_binary_payload_round_trip ... ok
-test initial_info_advertises_target_protocol ... ok
 test connect_validation_errors_flush_and_close ... ok
+test initial_info_advertises_target_protocol ... ok
 test max_payload_error_is_flushed_before_close ... ok
 test unknown_protocol_and_bad_payload_terminator_close_with_error ... ok
 test headers_forward_strip_and_no_responders ... ok
@@ -177,13 +177,13 @@ test wildcard_routing_delivers_exact_and_matching_filters ... ok
 test unsubscribe_immediate_and_auto_unsubscribe_limits ... ok
 test queue_groups_deliver_exactly_once_and_merge_matching_filters ... ok
 
-test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.70s
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.67s
 
-     Running tests/governance.rs (/tmp/nats-rs-rust-clean.Ufhauk/target/debug/build/nats-rs/2e282028de17a611/out/governance-2e282028de17a611)
+     Running tests/governance.rs (/tmp/nats-rs-rust-clean.YRQsp7/target/debug/build/nats-rs/2e282028de17a611/out/governance-2e282028de17a611)
 
 running 8 tests
-test second_connect_requires_auth_again_and_retains_old_credentials ... ok
 test max_subscriptions_precedes_duplicate_sid_and_unsub_frees_slots ... ok
+test second_connect_requires_auth_again_and_retains_old_credentials ... ok
 test token_precedence_and_password_only_not_auth ... ok
 test userpass_auth_gate_and_failures ... ok
 test auth_timeout_closes_with_exact_error ... ok
@@ -191,42 +191,42 @@ test pongs_clear_outstanding_pings_and_keep_connection_usable ... ok
 test max_connections_rejects_after_info_and_slot_is_released_on_close ... ok
 test missing_pongs_trigger_stale_connection_after_max_outstanding ... ok
 
-test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.19s
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.20s
 
-     Running tests/jetstream.rs (/tmp/nats-rs-rust-clean.Ufhauk/target/debug/build/nats-rs/82847c61649a3602/out/jetstream-82847c61649a3602)
+     Running tests/jetstream.rs (/tmp/nats-rs-rust-clean.YRQsp7/target/debug/build/nats-rs/82847c61649a3602/out/jetstream-82847c61649a3602)
 
 running 20 tests
 test disabled_jetstream_does_not_answer_api_requests ... ok
-test memory_stream_create_publish_get_info_purge_delete ... ok
 test direct_get_merges_user_headers_before_nats_headers ... ok
 test kv_ordered_live_watch_receives_updates_after_empty_initial_snapshot ... ok
-test kv_ordered_consumers_support_keys_watch_and_history ... ok
+test memory_stream_create_publish_get_info_purge_delete ... ok
 test direct_get_returns_message_headers_and_status_errors ... ok
+test kv_ordered_consumers_support_keys_watch_and_history ... ok
 test key_value_put_get_delete_create_update_purge_with_expected_sequence ... ok
-test nak_redelivers_immediately_and_ack_floor_advances_only_on_ack ... ok
-test official_client_zero_value_stream_limits_normalize_to_unlimited ... ok
 test consumer_list_and_names_sorted_paginated_with_deliver_policy_new ... ok
+test official_client_zero_value_stream_limits_normalize_to_unlimited ... ok
+test nak_redelivers_immediately_and_ack_floor_advances_only_on_ack ... ok
 test pull_consumer_fetches_original_subject_and_explicit_ack_updates_info ... ok
 test pull_no_wait_with_no_messages_returns_404_status ... ok
 test push_consumer_delivers_existing_and_new_messages_to_deliver_subject ... ok
 test purge_seq_filter_keep_and_next_by_subj_lookup ... ok
-test stream_names_subject_discovery_and_subscribe_without_stream ... ok
-test stream_update_list_names_and_message_delete ... ok
 test state_bytes_formula_and_max_bytes_retention ... ok
+test stream_update_list_names_and_message_delete ... ok
+test stream_names_subject_discovery_and_subscribe_without_stream ... ok
 test stream_max_limits_discard_new_size_limit_and_dedup ... ok
 test pending_message_is_redelivered_after_ack_wait_elapses ... ok
 test stream_max_age_expires_messages_and_preserves_seq_boundaries ... ok
 
-test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.52s
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.53s
 
-     Running tests/monitoring.rs (/tmp/nats-rs-rust-clean.Ufhauk/target/debug/build/nats-rs/9bfa932cb9709f7e/out/monitoring-9bfa932cb9709f7e)
+     Running tests/monitoring.rs (/tmp/nats-rs-rust-clean.YRQsp7/target/debug/build/nats-rs/9bfa932cb9709f7e/out/monitoring-9bfa932cb9709f7e)
 
 running 17 tests
 test accountz_g_detail_counts_subscribed_client_before_any_publish ... ok
 test accountz_idle_default_account_detail_subset ... ok
 test accountz_default_list_unknown_account_and_sys_detail_not_implemented ... ok
-test connz_auth_adds_authorized_user_for_users_and_no_auth_user ... ok
 test health_varz_and_connz_track_live_server_and_client_statistics ... ok
+test connz_auth_adds_authorized_user_for_users_and_no_auth_user ... ok
 test healthz_query_validation_and_jetstream_health_errors ... ok
 test accountz_g_detail_tracks_publish_l1_cache_hits_and_removals ... ok
 test accountz_jetstream_on_g_dynamic_and_sys_unsupported ... ok
@@ -240,22 +240,22 @@ test subsz_g_tracks_live_subscriptions_messages_filters_and_removals ... ok
 test subsz_jetstream_on_g_details_and_sys_aggregate_unsupported ... ok
 test jsz_dynamic_usage_api_counters_and_stream_details ... ok
 
-test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
 
-     Running tests/reference_differential.rs (/tmp/nats-rs-rust-clean.Ufhauk/target/debug/build/nats-rs/5404c193857b9fb7/out/reference_differential-5404c193857b9fb7)
+     Running tests/reference_differential.rs (/tmp/nats-rs-rust-clean.YRQsp7/target/debug/build/nats-rs/5404c193857b9fb7/out/reference_differential-5404c193857b9fb7)
 
 running 7 tests
 test s43_consumer_detail_reference_differential_in_rust ... ok
 test s44_nak_redelivery_reference_differential_in_rust ... ok
-test s41_subsz_official_nats_rs_client_reference_differential ... ok
-test s44_official_nats_rs_client_reference_differential ... ok
-test s43_official_nats_rs_client_reference_differential ... ok
 test s42_dynamic_jsz_official_nats_rs_client_reference_differential ... ok
 test s40_accountz_official_nats_rs_client_reference_differential ... ok
+test s43_official_nats_rs_client_reference_differential ... ok
+test s41_subsz_official_nats_rs_client_reference_differential ... ok
+test s44_official_nats_rs_client_reference_differential ... ok
 
 test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
 
-     Running tests/tls.rs (/tmp/nats-rs-rust-clean.Ufhauk/target/debug/build/nats-rs/164b040dc1e90c2c/out/tls-164b040dc1e90c2c)
+     Running tests/tls.rs (/tmp/nats-rs-rust-clean.YRQsp7/target/debug/build/nats-rs/164b040dc1e90c2c/out/tls-164b040dc1e90c2c)
 
 running 3 tests
 test normal_tls_sends_plaintext_info_then_encrypts_nats_session ... ok
