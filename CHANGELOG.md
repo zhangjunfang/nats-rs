@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.89.0] - 2026-12-22
+
+- **真实修复 typed push `push_bound` 生命周期**：候选旧 `JsConsumer.push_bound` 只在 SUB 命中 deliver_subject 时置 true，UNSUB、达到最大投递自动退订、客户端断开/二次 CONNECT RemoveBatch 后都从不清除；上游 `ConsumerInfo.PushBound = isPushMode && o.active`，兴趣移除时更新 active 并在 `/jsz`/CONSUMER.INFO 省略 `push_bound`。新增 `State::js_refresh_push_bindings`，在同一 State 锁内按每个 push consumer 的 `deliver_subject` 重新计算 `js_has_delivery_interest`（匹配 psub/qsub/通配符订阅），统一写回 `push_bound`；在 `State::remove_sub`（UNSUB/自动退订）与 `State::clear_client_subs`（断开/二次 CONNECT）之后调用；SUB 仍由 `js_trigger_push_for_subject` 置 true 并立即触发待交付。顺带使 maintenance timer 只在仍有本地兴趣时扫描 push pending。
+- 官方 `async-nats 0.53.0` **S82** `s82_typed_push_unbind_and_rebind_official_nats_rs_client_reference_differential`：typed push durable pusher、deliver `_INBOX.deliver`、filter orders.new、`DeliverPolicy::New`、explicit ACK、instant、ack_wait30s；首次 `messages()` 订阅 + flush + `wait_push_bound`；随后 drop 官方订阅流触发 best-effort UNSUB、flush + `wait_push_unbound` 等 `push_bound` 从监控消失；再次 `messages()` 订阅、flush、等绑定后发布 hello 收到并 ACK。
+- **5 normalized events** 候选=参考：event0 创建后 delivered0/0、无push_bound、pending0；event1 首次订阅绑定后 push_bound:true、delivered0/0；event2 退订后 push_bound省略、delivered0/0、pending0、ackpending0；event3 重新绑定并交付hello未ACK delivered1/1、ack_floor0/0、ackpending1、pending0、push_bound:true；event4 ACK hello后 delivered1/1、ack_floor1/1、num_redelivered0、ackpending0、pending0、push_bound:true；API counters全程2/0/5；实际PASS。S82连续10次重复运行全部通过。
+- Rust 总 **149通过**：库单元35 + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream20 + Rust参考差分 **45**（raw2 + official43）/ **295 normalized events**；版本0.89.0、44场景/220图；Rust-only clean WSL通过；旧Python套件本版未计通过。边界：仅单节点内存 typed push 本地订阅兴趣的绑定→退订解除→重绑定与一条新消息，不覆盖跨 gateway/leafnode 兴趣、clustered consumer active 选举、heartbeat/flow control/inactive GC/pause/queue 偏好等；`push_bound` 仍为监控/定时器兴趣投影，不改变 pull 语义。
+
 ## [0.88.0] - 2026-12-22
 
 - **真实修复 JetStream push `deliver_group` 队列分发**：`State::deliver_js_message` 旧实现对所有 `result.qsubs` 队列组固定选择 `group.first()`，导致带 `deliver_group` 的 typed push 消费者即使有多个活跃队列成员也把流量全部压到最低订阅 id 的单个成员；上游 JetStream push 通过账户 sublist 的队列选择，随机起点并失败回退下一成员。候选现对每组随机 `start = fastrand::usize(..group.len())`，遍历 `group[(start+offset)%len]` 调用 `deliver`，首个成功即止；psub 广播与每组最多一次投递边界保持不变。

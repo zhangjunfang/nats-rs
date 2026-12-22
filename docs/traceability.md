@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.88.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.89.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1115,3 +1115,12 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **3 normalized events** 候选=参考：event0 创建后 delivered0/0、无push_bound、pending0；event1 两队列成员绑定后 delivered0/0、push_bound:true、pending0、ackpending0；event2 32条ACK后 delivered consumer32/stream32、ack_floor32/32、redelivered0、ackpending0、pending0、push_bound:true；API2/0/5；实际PASS。
 - 同步竞态：首次重复测试 event1 偶发候选 push_bound=None；加 `wait_push_bound`（2s上限轮询）再观察，未放宽容忍度或去任何断言；S81随后连续10次通过。
 - 计数：Rust总**148**（库单元35+core15+governance8+authorization6+TLS3+monitoring17+JetStream20+Rust参考差分44）；参考差分44测试/**290 normalized events**（raw2+official42，其中S81 3）；版本0.88.0、44场景/220图；Rust-only clean WSL通过；旧Python套件本版未计通过；边界：单节点内存一个deliver_group两成员、New后32条新消息、explicit ACK、默认max_ack_pending；不声称随机序列逐次一致或精确均衡，不覆盖已有积压首订阅、多队列组/混合psub、queue权重、heartbeat/flow control/pause/持久化/集群。
+
+
+## v0.89.0（S82 typed push push_bound 绑定生命周期）
+
+- 上游依据：`server/consumer.go` `infoWithSnap` 中 `PushBound: o.isPushMode() && o.active`，`active` 由账户 sublist 对 `DeliverSubject`/`DeliverGroup` 的兴趣通知与 `updateDeliveryInterest` 维护；最后一个本地订阅移除后 `push_bound` 在 `/jsz`/CONSUMER.INFO 省略。候选旧 `push_bound` 只在 SUB 时置 true，从不因 UNSUB/自动退订/断开清除。
+- 真实修复：新增 `State::js_refresh_push_bindings`，锁内扫描每个带 `deliver_subject` 的 consumer 并以 `js_has_delivery_interest` 重算 bool 写回 `push_bound`；在 `State::remove_sub`（UNSUB/达到max自动退订）与 `State::clear_client_subs`（断开/二次CONNECT RemoveBatch）后调用。SUB 仍由 `js_trigger_push_for_subject` 立即标 true 并触发待交付；`js_consumer_json` 仅 true 时输出字段，maintenance loop 仍只扫描绑定者。
+- **S82** `s82_typed_push_unbind_and_rebind_official_nats_rs_client_reference_differential`：官方 typed push durable pusher、deliver `_INBOX.deliver`、filter orders.new、DeliverPolicy::New、explicit ACK、instant、ack_wait30s；首次 `messages()` + flush + wait_push_bound；drop 订阅流触发 best-effort UNSUB + flush + wait_push_unbound；再次 `messages()` + flush + wait_push_bound，发布 hello 收到并 ACK。
+- **5 normalized events** 候选=参考：event0 创建后 delivered0/0、无push_bound、pending0；event1 首次绑定后 push_bound:true、delivered0/0；event2 退订后 push_bound省略、delivered0/0、pending0、ackpending0；event3 重绑定并交付hello未ACK delivered1/1、ack_floor0/0、ackpending1、pending0、push_bound:true；event4 ACK后 delivered1/1、ack_floor1/1、redelivered0、ackpending0、pending0、push_bound:true；API2/0/5；实际PASS，连续10次重复通过。
+- 计数：Rust总**149**（库单元35+core15+governance8+authorization6+TLS3+monitoring17+JetStream20+Rust参考差分45）；参考差分45测试/**295 normalized events**（raw2+official43，其中S82 5）；版本0.89.0、44场景/220图；Rust-only clean WSL通过；旧Python套件本版未计通过；边界：单节点内存 typed push 本地订阅兴趣绑定/解除/重绑定与一条新消息，不覆盖gateway/leafnode/cluster active/心跳/flow control/inactive GC/pause/queue偏好等。

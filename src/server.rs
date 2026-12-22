@@ -1403,6 +1403,7 @@ impl State {
             }
             record.sub_order.retain(|value| *value != id);
         }
+        self.js_refresh_push_bindings();
         Some(subscription)
     }
 
@@ -1432,6 +1433,39 @@ impl State {
             // account front cache is invalidated (including results cached
             // for other clients), and genid advances once.
             self.sublist.remove_batch(&batch);
+        }
+        self.js_refresh_push_bindings();
+    }
+
+    fn js_refresh_push_bindings(&mut self) {
+        let updates: Vec<(String, String, bool)> = self
+            .js_streams
+            .iter()
+            .flat_map(|(stream_name, stream)| {
+                stream
+                    .consumers
+                    .iter()
+                    .filter_map(|(consumer_name, consumer)| {
+                        let deliver_subject = consumer
+                            .config
+                            .get("deliver_subject")
+                            .and_then(Value::as_str)?;
+                        Some((
+                            stream_name.clone(),
+                            consumer_name.clone(),
+                            js_has_delivery_interest(self, deliver_subject),
+                        ))
+                    })
+            })
+            .collect();
+        for (stream_name, consumer_name, bound) in updates {
+            if let Some(consumer) = self
+                .js_streams
+                .get_mut(&stream_name)
+                .and_then(|stream| stream.consumers.get_mut(&consumer_name))
+            {
+                consumer.push_bound = bound;
+            }
         }
     }
 

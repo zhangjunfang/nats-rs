@@ -75,10 +75,10 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 
 ## 当前版本
 
-- Rust 包/标签：`v0.88.0`
+- Rust 包/标签：`v0.89.0`
 - 行为目标：`nats-server v2.15.4`
 - 上游提交：`0045630c9d65e23d6173642b071d4c5d78d0de87`
 - INFO 中 `version` 字段：`2.15.4`，表示该协议兼容目标；Rust 产物版本由 `nats-rs --version` 报告。
-- v0.88.0 实现并验证 JetStream typed push `deliver_group` 队列分发：修复 `deliver_js_message` 固定选最低订阅 id 的偏向，改为同上游队列选择一样随机起点并失败回退下一成员；官方 S81 两成员 `queue_subscribe("_INBOX.deliver","workers")` 收32条新消息，断言每条恰一次、两成员都收到至少一条、最终 delivered/floor=32/32、redelivered/ackpending/pending=0。S76–S81 共六个官方 typed push/pull 新场景均与 nats-server v2.15.4 归一化事件一致。仍不覆盖已有积压首订阅分配、多队列组/混合psub、queue权重、heartbeat/flow control、持久化/集群等，详见 [官方 nats.rs 客户端测试](nats-rs-client-testing.md)。
+- v0.89.0 修复 typed push `push_bound` 生命周期：`js_refresh_push_bindings` 在 UNSUB/自动退订/断开/二次 CONNECT 后按 deliver_subject 实际订阅兴趣重新计算并清除非绑定状态，官方 S82 验证创建未绑定→首次订阅绑定→drop订阅流退订解除→再次订阅重绑定并交付/ACK 一条消息的5个监控事件与参考一致。S76–S82 共七个官方 typed push/pull 新场景均与 nats-server v2.15.4 归一化事件一致。仍不覆盖跨 gateway/leafnode 兴趣、clustered active 选举、heartbeat/flow control、持久化/集群等，详见 [官方 nats.rs 客户端测试](nats-rs-client-testing.md)。
 - v0.1.0 至 v0.51.0 的场景文档与验证证据仍在仓库历史及各自 `artifacts/verification/` 目录中保留。
 - 未实现范围与后续轮次计划见[验证与覆盖边界](verification.md#未实现范围)。

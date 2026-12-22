@@ -2945,6 +2945,23 @@ fn wait_push_bound(monitor_port: u16) {
     }
 }
 
+fn wait_push_unbound(monitor_port: u16) {
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        let value = http_json(monitor_port, "/jsz?consumers=1");
+        let detail = &value["account_details"][0]["stream_detail"][0]["consumer_detail"][0];
+        if detail.get("push_bound").and_then(Value::as_bool) != Some(true) {
+            return;
+        }
+        if Instant::now() >= deadline {
+            panic!(
+                "typed push consumer stayed bound after its last delivery subscription was removed: {detail}"
+            );
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn run_official_push_suite(
     binary: &Path,
@@ -3878,6 +3895,108 @@ async fn run_official_push_deliver_group_suite(
     events
 }
 
+async fn run_official_push_rebind_suite(
+    binary: &Path,
+    client_port: u16,
+    monitor_port: u16,
+    store_dir: &Path,
+) -> Vec<Value> {
+    let child = Command::new(binary)
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &client_port.to_string(),
+            "-m",
+            &monitor_port.to_string(),
+            "--name",
+            "officialpushrebind",
+            "--jetstream",
+            "--store_dir",
+            &store_dir.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap_or_else(|error| panic!("start {}: {error}", binary.display()));
+    let _guard = ChildGuard(child);
+    connect_with_timeout(client_port);
+    connect_with_timeout(monitor_port);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{client_port}"))
+        .await
+        .expect("official async-nats connect");
+    let mut events = Vec::new();
+    let mut observe = |path: &str| {
+        let mut value = http_json(monitor_port, path);
+        normalize(&mut value, "");
+        events.push(value);
+    };
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official nats.rs create push rebind stream");
+    let consumer: async_nats::jetstream::consumer::PushConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::push::Config {
+            durable_name: Some("pusher".to_owned()),
+            deliver_subject: "_INBOX.deliver".to_owned(),
+            filter_subject: "orders.new".to_owned(),
+            deliver_policy: async_nats::jetstream::consumer::DeliverPolicy::New,
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ack_wait: Duration::from_secs(30),
+            ..Default::default()
+        })
+        .await
+        .expect("official nats.rs create typed push rebind consumer");
+    observe("/jsz?consumers=1");
+
+    let first_subscription = consumer
+        .messages()
+        .await
+        .expect("official nats.rs first push subscription");
+    client.flush().await.expect("flush first push subscription");
+    wait_push_bound(monitor_port);
+    observe("/jsz?consumers=1");
+
+    drop(first_subscription);
+    client.flush().await.expect("flush push unsubscribe");
+    wait_push_unbound(monitor_port);
+    observe("/jsz?consumers=1");
+
+    let mut second_subscription = consumer
+        .messages()
+        .await
+        .expect("official nats.rs second push subscription");
+    client
+        .flush()
+        .await
+        .expect("flush second push subscription");
+    wait_push_bound(monitor_port);
+    official_publish(&jetstream, "orders.new", b"hello").await;
+    let hello = tokio::time::timeout(Duration::from_secs(2), second_subscription.next())
+        .await
+        .expect("typed push rebound delivery timed out")
+        .expect("typed push rebound messages ended")
+        .expect("typed push rebound delivery error");
+    assert_eq!(hello.payload.as_ref(), b"hello");
+    let info = hello.info().expect("typed push rebound hello info");
+    assert_eq!(info.delivered, 1);
+    assert_eq!(info.stream_sequence, 1);
+    assert_eq!(info.consumer_sequence, 1);
+    observe("/jsz?consumers=1");
+    hello.ack().await.expect("typed push rebound hello ACK");
+    client.flush().await.expect("flush typed push rebound ACK");
+    wait_push_acks(monitor_port);
+    observe("/jsz?consumers=1");
+    events
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn s71_typed_push_consumer_official_nats_rs_client_reference_differential() {
     let Some((reference, candidate)) = reference_and_candidate() else {
@@ -4542,6 +4661,74 @@ async fn s81_typed_push_deliver_group_official_nats_rs_client_reference_differen
     }
     eprintln!(
         "S81 typed push deliver_group queue distribution official nats.rs client reference differential: PASS (3 normalized events)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s82_typed_push_unbind_and_rebind_official_nats_rs_client_reference_differential() {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let store_dir = unique_workspace("official-s82");
+    let ports = four_ports();
+    let reference_events =
+        run_official_push_rebind_suite(&reference, ports[0], ports[1], &store_dir).await;
+    let candidate_events =
+        run_official_push_rebind_suite(&candidate, ports[2], ports[3], &store_dir).await;
+    let _ = std::fs::remove_dir_all(&store_dir);
+    assert_eq!(reference_events.len(), 5);
+    assert_eq!(candidate_events.len(), 5);
+    for (index, (reference_event, candidate_event)) in reference_events
+        .iter()
+        .zip(candidate_events.iter())
+        .enumerate()
+    {
+        if candidate_event != reference_event {
+            let mut differences = Vec::new();
+            json_differences(reference_event, candidate_event, "", &mut differences);
+            panic!(
+                "official nats.rs S82 typed push rebind normalized event {index} differs from nats-server v2.15.4: {differences:#?}"
+            );
+        }
+    }
+    let detail = |index: usize| -> &Value {
+        &reference_events[index]["account_details"][0]["stream_detail"][0]["consumer_detail"][0]
+    };
+    assert_eq!(detail(0)["delivered"]["consumer_seq"], 0);
+    assert_eq!(detail(0)["delivered"]["stream_seq"], 0);
+    assert_eq!(detail(0)["num_pending"], 0);
+    assert_eq!(detail(0)["num_ack_pending"], 0);
+    assert!(detail(0).get("push_bound").is_none());
+    assert_eq!(detail(1)["delivered"]["consumer_seq"], 0);
+    assert_eq!(detail(1)["delivered"]["stream_seq"], 0);
+    assert_eq!(detail(1)["num_pending"], 0);
+    assert_eq!(detail(1)["num_ack_pending"], 0);
+    assert_eq!(detail(1)["push_bound"], true);
+    assert_eq!(detail(2)["delivered"]["consumer_seq"], 0);
+    assert_eq!(detail(2)["delivered"]["stream_seq"], 0);
+    assert_eq!(detail(2)["num_pending"], 0);
+    assert_eq!(detail(2)["num_ack_pending"], 0);
+    assert!(detail(2).get("push_bound").is_none());
+    assert_eq!(detail(3)["delivered"]["consumer_seq"], 1);
+    assert_eq!(detail(3)["delivered"]["stream_seq"], 1);
+    assert_eq!(detail(3)["ack_floor"]["consumer_seq"], 0);
+    assert_eq!(detail(3)["ack_floor"]["stream_seq"], 0);
+    assert_eq!(detail(3)["num_ack_pending"], 1);
+    assert_eq!(detail(3)["num_pending"], 0);
+    assert_eq!(detail(3)["push_bound"], true);
+    assert_eq!(detail(4)["delivered"]["consumer_seq"], 1);
+    assert_eq!(detail(4)["delivered"]["stream_seq"], 1);
+    assert_eq!(detail(4)["ack_floor"]["consumer_seq"], 1);
+    assert_eq!(detail(4)["ack_floor"]["stream_seq"], 1);
+    assert_eq!(detail(4)["num_redelivered"], 0);
+    assert_eq!(detail(4)["num_ack_pending"], 0);
+    assert_eq!(detail(4)["num_pending"], 0);
+    assert_eq!(detail(4)["push_bound"], true);
+    for event in &reference_events {
+        assert_eq!(event["api"], json!({"total":2,"errors":0,"level":5}));
+    }
+    eprintln!(
+        "S82 typed push unbind and rebind official nats.rs client reference differential: PASS (5 normalized events)"
     );
 }
 
