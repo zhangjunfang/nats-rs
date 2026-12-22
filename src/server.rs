@@ -2292,11 +2292,6 @@ fn js_consumer_next(
         .get("max_ack_pending")
         .and_then(Value::as_u64)
         .unwrap_or(1000) as usize;
-    let active_pending = consumer_snapshot
-        .pending
-        .values()
-        .filter(|pending| !pending.exhausted)
-        .count();
     let mut exhausted = Vec::new();
     let mut redelivery_keys: Vec<(u64, u64)> = consumer_snapshot
         .pending
@@ -2324,6 +2319,17 @@ fn js_consumer_next(
             }
         }
     }
+    let active_pending = stream
+        .consumers
+        .get(consumer_name)
+        .map(|consumer| {
+            consumer
+                .pending
+                .values()
+                .filter(|pending| !pending.exhausted)
+                .count()
+        })
+        .unwrap_or(0);
     redelivery_keys.sort_unstable();
     let redelivery_messages: Vec<JsMessage> = redelivery_keys
         .into_iter()

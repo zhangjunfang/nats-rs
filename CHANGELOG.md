@@ -2,6 +2,20 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.69.0] - 2026-12-22
+
+### 真实服务端修复/覆盖
+
+- 官方 `async-nats 0.53.0` typed新增 **S65 `max_deliver=1` 与 `max_ack_pending=1` 交互** `s65_max_deliver_one_max_ack_one_official_nats_rs_client_reference_differential`：
+  - 发布hello/world!!；C1 explicit filter orders.> max_deliver=1、max_ack_pending=1、ack_wait250ms；首交hello不ACK（槽满）；等待400ms到期；下一次pull应检测hello首交即耗尽，释放ACK槽并交付world!!；ACK world；
+- **真实修复：active pending计数须在本轮耗尽判定之后重新计算**。旧v0.62实现先按快照pending.exhausted统计active=1；首次到期时hello尚未标记exhausted，available slot=0；随后才在本轮标记hello exhausted，导致同一pull无法使用刚刚释放的槽，官方fetch无消息而失败（参考成功交付world）。
+- 修复：将active_pending计算移到redelivery过期扫描并设置exhausted之后，从stream consumer当前pending实时统计非exhausted条目；available_ack_slots使用该最新值。这样max_deliver耗尽排除ack pending与max_ack_pending释放槽可在同一pull生效；普通满槽仍阻塞、重投已有pending仍不占slot的既有行为保持。
+- **5 normalized events**：初始、首交hello、耗尽后world交付、ACK world、断开；候选=参考全部事件；
+- 断言：初始pending2/ackpending0；首交1/1/redelivered0/ackpending1/pending1；world交付2/2/redelivered0/ackpending1/pending0；ACK world后floor2/2/ackpending0/pending0；API counters2/0/5；
+- 实测 `S65 max_deliver=1 max_ack_pending=1 interplay official nats.rs client reference differential: PASS (5 normalized events)`；修复前官方fetch无消息失败，修复后通过。
+- Rust总 **131通过**：库单元34 + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream20 + Rust参考差分 **28**（2 raw Rust + **26**官方async-nats：S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50/S51/S52/S53/S54/S55/S56/S57/S58/S59/S60/S61/S62/S63/S64/S65）。
+- 参考差分共 **28测试 / 220 normalized events**（raw22 + official198）；版本0.69.0、仍44场景/220图；clean summary增加s65 pass/events5；当前docs/README同步；Rust-only clean WSL证据`artifacts/verification/v0.69.0/`；旧Python套件本版未计通过；边界不外推更复杂耗尽/重投混合、max_deliver0与max_ack1组合等。
+
 ## [0.68.0] - 2026-12-22
 
 ### 新增/覆盖
@@ -1966,3 +1980,4 @@
 [0.66.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.66.0
 [0.67.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.67.0
 [0.68.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.68.0
+[0.69.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.69.0

@@ -146,8 +146,8 @@
 
 ## 测试计数与 clean-test
 
-- Rust 总 **130通过**：库单元**34** + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream **20** + Rust参考差分 **27**（2原始TCP Rust harness + **25**官方 async-nats客户端 harness：S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50/S51/S52/S53/S54/S55/S56/S57/S58/S59/S60/S61/S62/S63/S64）。
-- 普通 cargo test 无 env：27个参考差分条件skip返回计通过；Rust原生新增max_deliver0归一化回归默认实际运行（库单元33）。`tests/jetstream.rs` 新增回归与官方客户端typed Config同构，任何环境都运行。
+- Rust 总 **131通过**：库单元**34** + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream **20** + Rust参考差分 **28**（2原始TCP Rust harness + **26**官方 async-nats客户端 harness：S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50/S51/S52/S53/S54/S55/S56/S57/S58/S59/S60/S61/S62/S63/S64/S65）。
+- 普通 cargo test 无 env：28个参考差分条件skip返回计通过；Rust原生新增max_deliver0归一化回归默认实际运行（库单元33）。`tests/jetstream.rs` 新增回归与官方客户端typed Config同构，任何环境都运行。
 - clean-test仍77步，第77步设置env运行13个参考差分（日志110）；summary包含官方客户端 S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50 checks/events。
 - **v0.44.0/v0.45.0 实际 clean 证据**：PyPI/GitHub/crates.io网络不可用，传统Python77步套件未通过、不计；新增并运行 `scripts/clean-rust-test.sh` Rust-only clean WSL：全新工作根/CARGO_HOME/target，Rust114通过0失败（v0.52），参考差分13测试/127 normalized events实际PASS（日志110），summary `passed:true`/`legacy_python_clean_test:not-run-offline`。传统套件最后通过证据仍为v0.43。
 - 客户端依赖来自 nats-io/nats.rs 的 crates.io 发布；WSL干净环境编译缓存独立，随后清理。
@@ -227,3 +227,8 @@
 ### v0.68.0 新增：S64 max_ack_pending=2释放槽后同批重投+新交付
 
 `s64_max_ack_pending_refill_batch_official_nats_rs_client_reference_differential`：3消息max_ack_pending2 ack_wait250ms，批量fetch2满槽→sleep400 hello到期→ACK world释放槽→批量fetch2得到redelivery hello与new third→ACK third再ACK hello；7 normalized events候选=参考；API2/0/5；PASS。无需服务端新增算法，验证v0.62槽释放/重投优先/新容量与v0.67 first_consumer_seq/stream max组合；边界不外推更复杂多redelivery+多new/负值/主动timer/push等。
+
+
+### v0.69.0 新增：S65 max_deliver=1耗尽释放max_ack_pending槽并同pull交付world
+
+`s65_max_deliver_one_max_ack_one_official_nats_rs_client_reference_differential`：max_deliver1 max_ack_pending1 ack_wait250ms首交hello不ack满槽→400ms到期耗尽→下一pull需用释放槽交付world→ACK world；5 normalized events候选=参考；API2/0/5；真实修复active_pending改在exhausted标记后实时统计；修复前fetch无消息失败，修复后PASS。边界不外推更复杂耗尽/重投混合、max_deliver0与max_ack1组合等。
