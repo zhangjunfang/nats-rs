@@ -146,8 +146,8 @@
 
 ## 测试计数与 clean-test
 
-- Rust 总 **133通过**：库单元**34** + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream **20** + Rust参考差分 **30**（2原始TCP Rust harness + **28**官方 async-nats客户端 harness：S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50/S51/S52/S53/S54/S55/S56/S57/S58/S59/S60/S61/S62/S63/S64/S65/S66/S67）。
-- 普通 cargo test 无 env：30个参考差分条件skip返回计通过；Rust原生新增max_deliver0归一化回归默认实际运行（库单元33）。`tests/jetstream.rs` 新增回归与官方客户端typed Config同构，任何环境都运行。
+- Rust 总 **134通过**：库单元**34** + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream **20** + Rust参考差分 **31**（2原始TCP Rust harness + **29**官方 async-nats客户端 harness：S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50/S51/S52/S53/S54/S55/S56/S57/S58/S59/S60/S61/S62/S63/S64/S65/S66/S67/S68）。
+- 普通 cargo test 无 env：31个参考差分条件skip返回计通过；Rust原生新增max_deliver0归一化回归默认实际运行（库单元33）。`tests/jetstream.rs` 新增回归与官方客户端typed Config同构，任何环境都运行。
 - clean-test仍77步，第77步设置env运行13个参考差分（日志110）；summary包含官方客户端 S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50 checks/events。
 - **v0.44.0/v0.45.0 实际 clean 证据**：PyPI/GitHub/crates.io网络不可用，传统Python77步套件未通过、不计；新增并运行 `scripts/clean-rust-test.sh` Rust-only clean WSL：全新工作根/CARGO_HOME/target，Rust114通过0失败（v0.52），参考差分13测试/127 normalized events实际PASS（日志110），summary `passed:true`/`legacy_python_clean_test:not-run-offline`。传统套件最后通过证据仍为v0.43。
 - 客户端依赖来自 nats-io/nats.rs 的 crates.io 发布；WSL干净环境编译缓存独立，随后清理。
@@ -242,3 +242,8 @@
 ### v0.71.0 新增：S67两个pending先重投一轮再达到max_deliver=2耗尽释放槽
 
 `s67_two_redelivered_then_exhausted_official_nats_rs_client_reference_differential`：3消息max_deliver2 max_ack_pending2 ack_wait250ms批量fetch2→sleep400重投两pending升级deliveries2→再sleep400达上限均exhausted释放两槽→下一pull third→ACK third；6 normalized events候选=参考；API2/0/5；PASS。无需服务端新增改动，验证v0.67 stream max/first_consumer_seq与v0.69实时active多槽释放组合；边界不外推多次交错重投/不同pending不同上限/主动timer/push等。
+
+
+### v0.72.0 新增：S68 max_deliver=2与max_ack_pending=1组合
+
+`s68_max_deliver_two_max_ack_one_official_nats_rs_client_reference_differential`：max_deliver2 max_ack_pending1 ack_wait250ms首交hello不ack满槽→sleep400重投hello不ack→再sleep400耗尽释放槽→world交付→ACK world；6 normalized events候选=参考；API2/0/5；PASS。无需服务端新增改动，验证重投不占新slot、耗尽实时释放槽、stream max/first floor组合；边界不外推更多重投轮次/其它组合/主动timer/push等。

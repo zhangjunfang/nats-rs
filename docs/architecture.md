@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.71.0）
+# 架构与并发模型（v0.72.0）
 
 ## 模块
 
@@ -88,7 +88,7 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.71.0 的事务边界
+## v0.72.0 的事务边界
 
 - **官方 nats.rs 客户端与CREATE零限制修复（v0.43）**：测试 dev-dependency 为 nats-io/nats.rs 的 `async-nats 0.53.0`（ring+jetstream）；Rust typed create_stream 的默认数值0限制经 `js_parse_create` 归一为 unlimited(-1)、num_replicas0→1，避免显式0 max_msgs导致消息被立即删除；`tests/reference_differential.rs` 新增官方客户端S40/S41/S42/S43/S44/S45/S46/S47/S48参考差分（raw 2 + official 9 共11测试组）；S45–S47验证ack_wait lazily到期重投/聚合/唯一消息计数，S48发现并修复delayed NAK JSON delay解析（now+delay纳秒redeliver_at）；S49/S50实现并验证consumer max_deliver：上限2一次重投后耗尽，上限1首次交付即耗尽；JsPending.exhausted保留已重投统计/排除ack pending，到期达上限不重投并交付后续新消息，见 [nats-rs-client-testing.md](nats-rs-client-testing.md)。
 
@@ -334,3 +334,5 @@ Arc<ServerShared>
 - v0.70 S66：两个max_deliver=1 pending同时到期exhausted，同pull释放两个max_ack_pending槽并交付third，验证v0.69实时统计多槽释放。
 
 - v0.71 S67：两pending重投一轮后达max_deliver2耗尽释放两槽；delivered stream max/first-consumer seq/实时active统计组合通过官方客户端验证。
+
+- v0.72 S68：max_deliver2 max_ack_pending1单槽下第一次重投允许、第二次到期耗尽释放槽交付world，验证组合。
