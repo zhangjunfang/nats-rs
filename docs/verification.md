@@ -156,63 +156,69 @@ bash scripts/clean-test.sh
 - 原生回归发现并修正v0.53修复落点错误：0归一化误插stream parser，现移至`js_parse_consumer_config`默认填充之后。修正后原生回归PASS、release重建后官方S51 PASS。
 - Rust总**116通过**：库单元**33** + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream20 + Rust参考差分14（raw2+official12）/132 normalized events；版本0.54.0、仍44场景/220图；Rust-only clean WSL通过，summary passed/removed true，legacy_python_clean_test:not-run-offline；证据`artifacts/verification/v0.54.0/`。
 
+## v0.53.0（consumer max_deliver=0归一化 + S51官方客户端差分）记录
+
+- 官方 async-nats typed新增S51 `s51_max_deliver_zero_official_nats_rs_client_reference_differential`：显式max_deliver=0、ack_wait250ms，首交hello不ack→400ms→下一次pull正常重投→ack；5 normalized events候选=参考；断言首次1/1/redelivered0/ackpending1；重投2/1/redelivered1/ackpending1；ACK后ack_floor2/1/redelivered0/ackpending0/pending1；API2/0/5；实际PASS。
+- 显式consumer max_deliver=0应归一unlimited -1；v0.53将归一化写入候选，但后续原生回归发现落点误插stream parser，v0.54修正至consumer parser并新增原生回归。
+- Rust总115（库单元32+core15+governance8+authorization6+TLS3+monitoring17+JetStream20+参考差分14/132 events）；版本0.53.0、44场景/220图；Rust-only clean WSL通过；旧Python套件本版未计通过；证据`artifacts/verification/v0.53.0/`。
+
 ## v0.52.0（官方 async-nats 客户端 S50 max_deliver=1边界）记录
 
 - 官方 async-nats typed新增 **S50 max_deliver=1边界** `s50_max_deliver_one_official_nats_rs_client_reference_differential`：hello首交不ack→sleep400ms→下一次pull直接world（首交即耗尽不重投）→ack；5 normalized events候选=参考；首次seq1/1 redelivered0 ackpending1；world seq2/2 redelivered0 ackpending1 pending0；ack_floor2/2/ackpending0；API2/0/5；PASS。无需额外服务端改动，v0.51 exhausted逻辑覆盖max1。
 - 参考差分13测试共127 normalized events（raw22+official105）；Rust总113→**114**（参考差分12→13，official10→11，JetStream20保持）；版本0.54.0、仍44场景/220图；docs同步；边界现覆盖max1/max2，不覆盖0/负值特殊、多pending部分耗尽混合、耗尽后手动ACK/DELETE、主动timer/push等。
-- Rust-only clean WSL使用clean-rust-test.sh全新mktemp工作根/CARGO_HOME/target，参考从缓存官方nats:2.15.4 Kiri镜像提取；crates.io不可用，经RSProxy恢复registry后仅复制cache+镜像config offline；参考差分串行；Rust114通过0失败，fmt/clippy/版本文档/release build全部PASS；参考差分13/127全部PASS；summary legacy_python_clean_test:not-run-offline；证据 `artifacts/verification/v0.54.0/`；传统Python套件本版未计通过（最后证据v0.43），不宣称已无Python。
+- Rust-only clean WSL使用clean-rust-test.sh全新mktemp工作根/CARGO_HOME/target，参考从缓存官方nats:2.15.4 Kiri镜像提取；crates.io不可用，经RSProxy恢复registry后仅复制cache+镜像config offline；参考差分串行；Rust114通过0失败，fmt/clippy/版本文档/release build全部PASS；参考差分13/127全部PASS；summary legacy_python_clean_test:not-run-offline；证据 `artifacts/verification/v0.52.0/`；传统Python套件本版未计通过（最后证据v0.43），不宣称已无Python。
 
 ## v0.51.0（官方 async-nats 客户端 S49 max_deliver + 服务端实现）记录
 
 - **真实服务端增强 max_deliver**：JsPending新增exhausted；js_consumer_next读取consumer config max_deliver（缺省-1不限），到期且deliveries>=max_deliver不再重投，标记exhausted并让出batch容量交付后续新消息；num_ack_pending/ACK reply pending过滤exhausted，num_redelivered包含已重投过的exhausted记录（参考保留统计），num_pending future语义不变。
 - 官方 async-nats typed新增 **S49 max_deliver** `s49_max_deliver_official_nats_rs_client_reference_differential`：max_deliver2 ack_wait250ms，hello首次/重投各不ack，耗尽后第三次pull直接world并ack；6 normalized events候选=参考；断言seq/stream/redelivered/ackpending/pending/ack_floor/API counters；首版简单remove导致event3 redelivered ref1/cand0，改保留exhausted后PASS。
 - 参考差分现12测试共122 normalized events（raw22+official100）；Rust总112→**113**（参考差分11→12，official9→10，JetStream20保持）；版本0.51.0、仍44场景/220图；README/docs/architecture/traceability/nats-rs-client-testing同步；边界上限2单pending耗尽跳新消息，不外推上限1/0/负值、多pending混合、耗尽后ACK/DELETE、主动timer/push等。
-- Rust-only clean WSL使用clean-rust-test.sh全新mktemp工作根/CARGO_HOME/target，参考从缓存官方nats:2.15.4 Kiri镜像提取；crates.io不可用，经RSProxy恢复registry后仅复制cache+镜像config到全新CARGO_HOME offline；Rust113通过0失败，fmt/clippy/版本文档/release build全部PASS；参考差分12/122全部PASS；summary legacy_python_clean_test:not-run-offline；证据 `artifacts/verification/v0.54.0/`；传统Python套件本版未计通过（最后证据v0.43），不宣称已无Python。
+- Rust-only clean WSL使用clean-rust-test.sh全新mktemp工作根/CARGO_HOME/target，参考从缓存官方nats:2.15.4 Kiri镜像提取；crates.io不可用，经RSProxy恢复registry后仅复制cache+镜像config到全新CARGO_HOME offline；Rust113通过0失败，fmt/clippy/版本文档/release build全部PASS；参考差分12/122全部PASS；summary legacy_python_clean_test:not-run-offline；证据 `artifacts/verification/v0.51.0/`；传统Python套件本版未计通过（最后证据v0.43），不宣称已无Python。
 
 ## v0.50.0（官方 async-nats 客户端 S48 delayed NAK + 真实解析修复）记录
 
 - **真实修复delayed NAK**：`src/server.rs` `js_ack`旧只识别精确`-NAK`；官方async-nats `ack_with(AckKind::Nak(Some(Duration)))`发`-NAK {"delay":<nanos>}`被忽略→永不重投。现识别`-NAK`前缀并解析JSON delay纳秒，设置pending.redeliver_at=now+delay；缺失/0保持立即NAK；ack_wait/pending逻辑不变。
 - 官方 async-nats typed新增 **S48 delayed NAK** `s48_delayed_nak_official_nats_rs_client_reference_differential`：first fetch hello→official Nak(Some(300ms))+flush→8 normalized events（初始/首交/NAK后/100ms/350ms/到期后fetch重投/ACK/断开）参考=候选；断言无pull期间delivered保持1/1/redelivered0/ackpending1/pending1；重投2/1 redelivered1；ACK后ack_floor2/1 redelivered0 ackpending0 pending1；API counters2/0/5；修复后实测PASS。
 - 参考差分现11测试共116 normalized events（raw22+official94）；Rust总111→**112**（参考差分10→11，official8→9，JetStream20保持）；版本0.50.0、仍44场景/220图；README/docs/architecture/traceability/nats-rs-client-testing同步；边界：delay后下一次pull按需重投，不覆盖后台主动timer/持续waiting/push/多次NAK/max_deliver等。
-- Rust-only clean WSL使用clean-rust-test.sh全新mktemp工作根/CARGO_HOME/target，参考从缓存官方nats:2.15.4 Kiri镜像提取；crates.io不可用，经RSProxy恢复registry后仅复制cache+镜像config到全新CARGO_HOME offline；Rust112通过0失败，fmt/clippy/版本文档/release build全部PASS；参考差分11/116全部PASS；summary legacy_python_clean_test:not-run-offline；证据 `artifacts/verification/v0.54.0/`；传统Python套件本版未计通过（最后证据v0.43），不宣称已无Python。
+- Rust-only clean WSL使用clean-rust-test.sh全新mktemp工作根/CARGO_HOME/target，参考从缓存官方nats:2.15.4 Kiri镜像提取；crates.io不可用，经RSProxy恢复registry后仅复制cache+镜像config到全新CARGO_HOME offline；Rust112通过0失败，fmt/clippy/版本文档/release build全部PASS；参考差分11/116全部PASS；summary legacy_python_clean_test:not-run-offline；证据 `artifacts/verification/v0.50.0/`；传统Python套件本版未计通过（最后证据v0.43），不宣称已无Python。
 
 ## v0.49.0（官方 async-nats 客户端 S47 同一消息连续ack_wait到期重投）记录
 
 - 官方 async-nats typed客户端新增 **S47 同一消息连续多次ack_wait到期重投** `s47_repeated_ack_wait_official_nats_rs_client_reference_differential`：publish hello/world，create C1 explicit filter orders.> ack_wait250ms；first fetch不ack→sleep400ms→second fetch重投不ack→sleep400ms→third fetch再次重投→ack；**7 normalized events**候选=参考；断言delivered consumer_seq1→2→3/stream_seq1、num_redelivered首次1且第二次仍1、ack后ack_floor3/1/redelivered0/ackpending0/pending1、API counters2/0/5；实测PASS；
 - 对齐语义：num_redelivered是被重投过的唯一消息/pending条目数，不是同一消息重投次数；S46两pending聚合2，S47同一消息两次重投保持1；写入测试注释/docs/traceability；服务端算法无新增。
 - 参考差分现10测试共108 normalized events（raw22+official86）；Rust总110→**111**（参考差分9→10，official7→8，JetStream20保持）；版本0.49.0、仍44场景/220图；README/docs/architecture/traceability/nats-rs-client-testing同步；S44文档说明新增连续重投覆盖及仍不覆盖主动timer/push等。
-- Rust-only clean WSL使用clean-rust-test.sh全新mktemp工作根/CARGO_HOME/target，参考从缓存官方nats:2.15.4 Kiri镜像提取；crates.io不可用，经RSProxy恢复registry后仅复制cache+镜像config到全新CARGO_HOME offline；Rust111通过0失败，fmt/clippy/版本文档/release build全部PASS；参考差分10/108全部PASS；summary legacy_python_clean_test:not-run-offline；证据 `artifacts/verification/v0.54.0/`；传统Python套件本版未计通过（最后证据v0.43），不宣称已无Python。
+- Rust-only clean WSL使用clean-rust-test.sh全新mktemp工作根/CARGO_HOME/target，参考从缓存官方nats:2.15.4 Kiri镜像提取；crates.io不可用，经RSProxy恢复registry后仅复制cache+镜像config到全新CARGO_HOME offline；Rust111通过0失败，fmt/clippy/版本文档/release build全部PASS；参考差分10/108全部PASS；summary legacy_python_clean_test:not-run-offline；证据 `artifacts/verification/v0.49.0/`；传统Python套件本版未计通过（最后证据v0.43），不宣称已无Python。
 
 ## v0.48.0（官方 async-nats 客户端 S46 多pending ack_wait到期聚合重投）记录
 
 - 官方 async-nats typed客户端新增 **S46 多pending同时ack_wait到期重投聚合**参考差分 `s46_multi_pending_ack_wait_official_nats_rs_client_reference_differential`：publish hello/world!!，create C1 explicit filter orders.> ack_wait250ms，批量fetch max_messages2两条不ack→sleep400ms→批量fetch重投两条→逐条ack；**6 normalized events**候选=参考，断言delivered consumer_seq/stream_seq 2/2→4/2、num_redelivered0→2、num_ack_pending0→2→0、ack_floor4/2、pending0、API counters2/0/5；实测PASS；
 - 边界：两条pending同时超时的聚合计数/顺序重投/逐条ACK已覆盖；仍lazy on-next-pull，不覆盖持续waiting主动定时推送/push/多次连续超时或NAK/max_deliver/延迟NAK/乱序ACK；服务端算法无新增。
 - 参考差分现9测试共101 normalized events（raw22+official79）；Rust总109→**110**（参考差分8→9，official6→7，JetStream20保持）；版本0.48.0、仍44场景/220图；README/docs/architecture/traceability/nats-rs-client-testing同步；
-- Rust-only clean WSL使用clean-rust-test.sh全新mktemp工作根/CARGO_HOME/target，参考从缓存官方nats:2.15.4 Kiri镜像提取；crates.io不可用，经RSProxy恢复registry后仅复制cache+镜像config到全新CARGO_HOME offline；Rust110通过0失败，fmt/clippy/版本文档/release build全部PASS；参考差分9/101全部PASS；summary legacy_python_clean_test:not-run-offline；证据 `artifacts/verification/v0.54.0/`；传统Python套件本版未计通过（最后证据v0.43），不宣称已无Python。
+- Rust-only clean WSL使用clean-rust-test.sh全新mktemp工作根/CARGO_HOME/target，参考从缓存官方nats:2.15.4 Kiri镜像提取；crates.io不可用，经RSProxy恢复registry后仅复制cache+镜像config到全新CARGO_HOME offline；Rust110通过0失败，fmt/clippy/版本文档/release build全部PASS；参考差分9/101全部PASS；summary legacy_python_clean_test:not-run-offline；证据 `artifacts/verification/v0.48.0/`；传统Python套件本版未计通过（最后证据v0.43），不宣称已无Python。
 
 ## v0.47.0（官方 async-nats 客户端 S45 ack_wait到期后下一次pull重投）记录
 
 - 官方 async-nats typed客户端新增 **S45 ack_wait到期重投**真实参考差分 `s45_ack_wait_timeout_official_nats_rs_client_reference_differential`：create stream/publish hello+world/create pull consumer C1 explicit filter orders.> ack_wait250ms；first fetch不ack→sleep400ms→second fetch重投hello→ack→fetch world ack；**8 normalized events**候选=参考，显式断言 delivered consumer_seq/stream_seq 初始0/0→1/1→2/1→3/2、num_redelivered0→1→0、ack_floor2/1→3/2、pending/ack_pending与API counters2/0/5；实测PASS；
 - 边界精准：覆盖 **到期后下一次pull按需重投（lazy）**，不覆盖持续waiting后台定时主动推送/push/heartbeat/多次连续超时或NAK/max_deliver/延迟NAK/多pending聚合；服务端算法无新增，既有js_consumer_next逻辑首次由官方客户端差分验证；旧“ack_wait timeout未验证”边界据此收窄，不外推。
 - 参考差分现8测试共95 normalized events（raw22+official S40 9+S41 18+S42 16+S43 12+S44 10+S45 8=73）；Rust总108→**109**（参考差分7→8，official5→6，JetStream20保持）；版本0.47.0、仍44场景/220图；README/docs README/architecture/traceability/nats-rs-client-testing同步；S44文档说明S45新增lazy定时重投子集。
-- Rust-only clean WSL使用clean-rust-test.sh全新mktemp工作根/CARGO_HOME/target，参考从缓存官方nats:2.15.4 Kiri镜像提取；crates.io不可用，经RSProxy恢复registry后仅复制cache+镜像config到全新CARGO_HOME offline；Rust109通过0失败，fmt/clippy/版本文档/release build全部PASS；参考差分8/95全部PASS；summary legacy_python_clean_test:not-run-offline；证据 `artifacts/verification/v0.54.0/`；传统Python套件本版未计通过（最后证据v0.43），不宣称已无Python。
+- Rust-only clean WSL使用clean-rust-test.sh全新mktemp工作根/CARGO_HOME/target，参考从缓存官方nats:2.15.4 Kiri镜像提取；crates.io不可用，经RSProxy恢复registry后仅复制cache+镜像config到全新CARGO_HOME offline；Rust109通过0失败，fmt/clippy/版本文档/release build全部PASS；参考差分8/95全部PASS；summary legacy_python_clean_test:not-run-offline；证据 `artifacts/verification/v0.47.0/`；传统Python套件本版未计通过（最后证据v0.43），不宣称已无Python。
 
 ## v0.46.0（官方 async-nats 客户端 S41 subsz 动态/详情）记录
 
 - 官方 async-nats 客户端参考差分扩展S41 `/subsz`：新增 `s41_subsz_official_nats_rs_client_reference_differential`，复用官方core两客户端workload，在9状态记录 `/subsz?acc=$G` stats与`subs=1`详情共 **18 normalized events**；归一化内部cid 3/4→4，外部cid按相对递增；断言subscriptions/inserts/matches/cache/rate/removes/total及details subjects/qgroup/msgs/cids；实测 `S41 official nats.rs client reference differential: PASS (18 subsz events)`。
 - 参考差分现7测试共87 normalized events（raw22+official S40 9+S41 18+S42 16+S43 12+S44 10=65）；日志110全部实际PASS；Rust总107→**108**（参考差分6→7，official4→5，JetStream20保持）；版本0.46.0、仍44场景/220图；服务端算法无新增；docs/traceability等同步。
-- 干净环境使用 `scripts/clean-rust-test.sh` Rust-only clean WSL：全新mktemp工作根/CARGO_HOME/target，参考官方nats-server从缓存官方nats:2.15.4 Kiri镜像提取；crates.io不可用，经RSProxy恢复registry后复制cache+镜像config到全新CARGO_HOME offline；Rust108通过0失败，fmt/clippy/版本文档/release build全部PASS；summary legacy_python_clean_test:not-run-offline；证据 `artifacts/verification/v0.54.0/`；传统Python套件本版未计为通过（最后通过证据v0.43），不宣称已无Python。
+- 干净环境使用 `scripts/clean-rust-test.sh` Rust-only clean WSL：全新mktemp工作根/CARGO_HOME/target，参考官方nats-server从缓存官方nats:2.15.4 Kiri镜像提取；crates.io不可用，经RSProxy恢复registry后复制cache+镜像config到全新CARGO_HOME offline；Rust108通过0失败，fmt/clippy/版本文档/release build全部PASS；summary legacy_python_clean_test:not-run-offline；证据 `artifacts/verification/v0.46.0/`；传统Python套件本版未计为通过（最后通过证据v0.43），不宣称已无Python。
 
 ## v0.45.0（官方 async-nats 客户端 S40 accountz 动态）记录
 
 - 官方 async-nats 客户端参考差分扩展S40 `/accountz?acc=$G`：新增 `s40_accountz_official_nats_rs_client_reference_differential`，官方core `subscribe("foo")`/`queue_subscribe("work","q1")`/`publish`/`Subscriber::unsubscribe` 两客户端A/B；9 normalized events候选=参考并断言真实sublist动态（clients/subscriptions/inserts/cache/matches/cache_hit_rate/removes）；实测 `S40 official nats.rs client reference differential: PASS (9 normalized events)`。
 - 参考差分现6测试共69 normalized events（raw22 + official S40 9+S42 16+S43 12+S44 10=47）；日志110全部实际PASS；Rust总106→**107**（参考差分5→6，官方客户端3→4，JetStream20保持）；版本0.45.0、仍44场景/220图；服务端算法无新增；`docs/nats-rs-client-testing.md`/README/architecture/traceability等同步。
-- 干净环境使用 `scripts/clean-rust-test.sh` Rust-only clean WSL（新mktemp工作根/CARGO_HOME/target；参考官方nats-server从缓存官方nats:2.15.4 Kiri镜像提取；crates.io不可用，使用可达RSProxy恢复registry后复制cache到全新CARGO_HOME offline）；Rust107通过0失败，fmt/clippy/版本文档/release build全部PASS；summary legacy_python_clean_test:not-run-offline；证据 `artifacts/verification/v0.54.0/`；传统Python套件本版未计为通过（最后通过证据v0.43），不宣称已无Python。
+- 干净环境使用 `scripts/clean-rust-test.sh` Rust-only clean WSL（新mktemp工作根/CARGO_HOME/target；参考官方nats-server从缓存官方nats:2.15.4 Kiri镜像提取；crates.io不可用，使用可达RSProxy恢复registry后复制cache到全新CARGO_HOME offline）；Rust107通过0失败，fmt/clippy/版本文档/release build全部PASS；summary legacy_python_clean_test:not-run-offline；证据 `artifacts/verification/v0.45.0/`；传统Python套件本版未计为通过（最后通过证据v0.43），不宣称已无Python。
 
 ## v0.44.0（官方 nats.rs 客户端 S42动态）记录
 
 - 官方 nats.rs 客户端参考差分扩展至S42动态/jsz：新增 `s42_dynamic_jsz_official_nats_rs_client_reference_differential`，官方typed create_stream/jetstream.publish×2/create_consumer(pull durable explicit)/Rust HTTP `/jsz` 16 normalized events与参考相等；断言typed Config max_msgs=-1、messages2/bytes64、API counters1→2、consumer_detail C1；实测 `S42 official nats.rs client reference differential: PASS (16 normalized events)`。
-- 实际Rust-only clean验证脚本 `scripts/clean-rust-test.sh`：全新mktemp工作根/CARGO_HOME/target/release；官方nats-server参考从缓存官方nats:2.15.4 Kiri镜像提取（版本/sha256在`reference-kiri-fallback.log`）；crates.io不可用，仅复制registry/index cache到全新CARGO_HOME offline；fmt/clippy/Rust测试**106通过0失败**/版本文档/release build全PASS；5个参考差分实际运行共60 normalized events全部PASS；summary `passed:true`、`clean_work_root_removed_on_exit:true`、`legacy_python_clean_test:not-run-offline`；证据 `artifacts/verification/v0.54.0/`；
+- 实际Rust-only clean验证脚本 `scripts/clean-rust-test.sh`：全新mktemp工作根/CARGO_HOME/target/release；官方nats-server参考从缓存官方nats:2.15.4 Kiri镜像提取（版本/sha256在`reference-kiri-fallback.log`）；crates.io不可用，仅复制registry/index cache到全新CARGO_HOME offline；fmt/clippy/Rust测试**106通过0失败**/版本文档/release build全PASS；5个参考差分实际运行共60 normalized events全部PASS；summary `passed:true`、`clean_work_root_removed_on_exit:true`、`legacy_python_clean_test:not-run-offline`；证据 `artifacts/verification/v0.44.0/`；
 - 本版未运行完整Python/nats-py 77步套件：尝试因PyPI不可达失败（GitHub/crates.io也超时），不计为通过；v0.43最后捕获传统套件77步WSL证据。本次通过的是Rust-only WSL clean验证，符合Rust测试代码/官方nats.rs客户端要求；历史Python辅助校验仍保留未全量迁移，不宣称已无Python；summary增加official_nats_rs_client_s42 pass/events16；Rust总105→**106**（参考差分4→5，官方客户端2→3，JetStream20保持）；版本0.44.0、仍44场景/220图；服务端算法无新增（v0.43零限制归一化修复继续生效）。
 
 ## v0.43.0（官方async-nats测试与CREATE零限制归一化修复）记录
@@ -221,7 +227,7 @@ bash scripts/clean-test.sh
 - `tests/reference_differential.rs`新增2个官方typed客户端参考差分：S43 create_stream/jetstream.publish/create_consumer/fetch/message.ack，12 normalized events PASS；S44 ack_with(AckKind::Nak(None))重投/再次fetch/ack，10 normalized events PASS；原2个raw Rust参考差分继续PASS；clean-test第77步日志110实际运行4个测试。
 - 官方typed `stream::Config::default()`序列化零限制暴露候选真实bug：显式max_msgs等0原保持0→每次publish后立即删除消息，虽PubAck seq正常但/jsz messages0/官方fetch空；参考v2.15.4将零限制归一为-1、num_replicas0→1。修复`js_parse_create`归一化；新增JetStream Rust原生回归`official_client_zero_value_stream_limits_normalize_to_unlimited`（JetStream19→20），断言配置、两次ack seq1/2、INFO messages2 bytes64。
 - Rust总**105**（32单元+15 core+8 governance+6 authorization+3 TLS+17 monitoring+20 JetStream+4 Rust external reference differential）；summary增加 official_nats_rs_client_s43/s44 pass与events12/10；版本0.43.0、仍44场景/220图；新增`docs/nats-rs-client-testing.md`；README/docs README/architecture/verification/traceability/upstream/CHANGELOG同步。
-- 实测：clean-test77步（本次KIRI_SKIP=1，Docker Hub镜像拉取网络仍不可用；允许Kiri或WSL；无Kiri报告，最后9/9实测v0.39.0）；Rust105；官方客户端S43/S44与raw S43/S44实际全部PASS；历史Python辅助校验继续但尚未全量迁移，不宣称已无Python；证据`artifacts/verification/v0.54.0/`。
+- 实测：clean-test77步（本次KIRI_SKIP=1，Docker Hub镜像拉取网络仍不可用；允许Kiri或WSL；无Kiri报告，最后9/9实测v0.39.0）；Rust105；官方客户端S43/S44与raw S43/S44实际全部PASS；历史Python辅助校验继续但尚未全量迁移，不宣称已无Python；证据`artifacts/verification/v0.43.0/`。
 
 ## v0.42.0（Rust参考差分第二阶段：S43）记录
 
@@ -245,20 +251,20 @@ bash scripts/clean-test.sh
 ## v0.40.0（S44 `/jsz` consumer_detail NAK重投）记录
 
 - 实现/验证 S44 `/jsz` consumer_detail NAK重投：复用S43 last_active/ack_last_active与既有pending.deliveries/redeliver_at；服务端算法无新增分支；新增Rust `jsz_consumer_detail_tracks_nak_redelivery`（monitoring16→17，总100）；新增S44差分/interop各10；clean-test74→76步（75差分/log107、76 interop/log108–109），summary增加S44 keys；新增S44五图文档；版本0.40.0、44场景/220图；
-  - 实测：clean-test76步全通过；Rust100；S44差分10/interop10；S43/S42回归；证据 `artifacts/verification/v0.54.0/`。**Kiri本次skipped**：Docker Hub镜像拉取挂起，`KIRI_TIMEOUT=120`超时后按设计停止Kiri并继续WSL；summary `kiri_container_smoke=skipped`、`kiri_smoke=null`、无kiri报告；未声称Kiri通过；WSL路径全部通过。Kiri 9/9最后实测为v0.39.0。
+  - 实测：clean-test76步全通过；Rust100；S44差分10/interop10；S43/S42回归；证据 `artifacts/verification/v0.40.0/`。**Kiri本次skipped**：Docker Hub镜像拉取挂起，`KIRI_TIMEOUT=120`超时后按设计停止Kiri并继续WSL；summary `kiri_container_smoke=skipped`、`kiri_smoke=null`、无kiri报告；未声称Kiri通过；WSL路径全部通过。Kiri 9/9最后实测为v0.39.0。
 
 ## v0.39.0（S43 `/jsz` consumer_detail、pull/ACK、last_active）记录
 
 - 实现 S43 `/jsz` consumer_detail：`State/JsConsumer` last_active/ack_last_active；三条交付路径与js_ack更新；js_consumer_json条件last_active；jsz_json consumers_option生成stream_detail/consumer_detail、target consumer config metadata过滤；wrapper仅Some response计数（pull不计）。
   - Rust S42测试扩展consumer_detail及两次pull/ACK断言（monitoring仍16，总99）；新增S43差分/interop各12；clean-test72→74步（73差分/log104、74 interop/log105–106），summary增加S43 keys；新增S43五图文档；版本0.39.0、43场景/215图；
-  - 实测：clean-test74步全通过；Rust99；S43差分12/interop12；S42差分22/interop22回归；Kiri9；证据 `artifacts/verification/v0.54.0/`。
+  - 实测：clean-test74步全通过；Rust99；S43差分12/interop12；S42差分22/interop22回归；Kiri9；证据 `artifacts/verification/v0.39.0/`。
 
 ## v0.38.0（S42 `/jsz` 动态用量、API counters、stream_detail）记录
 
 - 实现 S42 `/jsz` JetStream-on 动态投影：`State`新增 `js_api_total/js_api_errors/js_api_metrics_exact`；wrapper计数；`jsz_json`动态stats/API counters/account_details/stream_detail摘要/config target metadata投影/raft leaders，has_consumers时consumers=1仍501；`jsz_target_stream_config` helper；
   - `tests/monitoring.rs`：新增`jsz_dynamic_usage_api_counters_and_stream_details`（monitoring15→16，总98→99）；S39测试更新为动态1/1/consumer_detail501；
   - 新增S42差分/interop各22事件/检查；clean-test70→72步（71差分/log101、72 interop/log102–103）；summary增加S42 keys；新增S42五图文档；版本0.38.0、42场景/210图；
-  - 实测：clean-test72步全通过；Rust99；S42差分/interop22；Kiri9；证据 `artifacts/verification/v0.54.0/`。
+  - 实测：clean-test72步全通过；Rust99；S42差分/interop22；Kiri9；证据 `artifacts/verification/v0.38.0/`。
 
 ## v0.37.0（S41 `/subsz` JetStream-on 与 S40 SYS修正）记录
 
@@ -269,7 +275,7 @@ bash scripts/clean-test.sh
   - `scripts/kiri-smoke.ps1`：新增 `/subsz?acc=$G` 归一化与候选=参考/显式stats断言，Kiri检查7→9；实测9/9 PASS；
   - `scripts/clean-test.sh`：68→70步，新增69 S41差分/70 interop（日志98–100），Kiri仍第68步/log97；summary增加 `monitoring_subsz_jetstream_differential`、`..._interop_candidate/reference`、scenarios；
   - 新增S41五图文档；S40重写为G-only并显著记录SYS异步漂移与修正；Kiri/验证/追踪/README/架构/upstream/CHANGELOG同步；版本0.37.0、41场景/205图。
-- 实测：clean-test 70步全通过；Rust98；Kiri9；证据 `artifacts/verification/v0.54.0/`。
+- 实测：clean-test 70步全通过；Rust98；Kiri9；证据 `artifacts/verification/v0.37.0/`。
 - 下一步优先：`/jsz` JS on 单stream动态投影、真实 `$JS.API.>`导入fanout/服务响应、stream/consumer详情、多账户/集群、consumer高级功能等。
 
 ## v0.36.0（Kiri 工具链初始）记录
@@ -278,7 +284,7 @@ bash scripts/clean-test.sh
   - `scripts/kiri-smoke.ps1`：Kiri engine状态/启动、镜像检测拉取、候选 Debian 容器挂载与官方 nats:2.15.4 容器、随机 loopback 端口、TCP 原始 NATS transcript、HTTP `/jsz` JS on与发布后 `/accountz?acc=$G` 归一化对比、7检查、报告、`--rm`/rmi/stop engine清理；
   - `scripts/clean-test.sh`：67→**68步**，第68步条件集成 Kiri（检测 `kiri.exe`+`powershell.exe`+`KIRI_SKIP`），成功结果写入 `kiri-smoke-report.json`/`97-kiri-smoke.log`，summary增加 `checks.kiri_container_smoke` 与 `kiri_smoke`；缺失时 skipped；staging `.kiri-stage` 清理；
   - `docs/kiri-testing.md` 新增；README/docs README/architecture/upstream-baseline/CHANGELOG/verification/traceability 同步；版本0.36.0；场景数仍40、图200（Kiri是测试工具非业务场景）；
-  - 实测：候选与参考容器均启动成功，7/7检查PASS；干净环境运行68步全部通过，报告记录 `started_kiri_engine=true`、`stop_engine_if_started=true`、`containers_removed=true`，运行后引擎恢复stopped、测试镜像已移除；证据目录 `artifacts/verification/v0.54.0/`，Rust测试仍97。
+  - 实测：候选与参考容器均启动成功，7/7检查PASS；干净环境运行68步全部通过，报告记录 `started_kiri_engine=true`、`stop_engine_if_started=true`、`containers_removed=true`，运行后引擎恢复stopped、测试镜像已移除；证据目录 `artifacts/verification/v0.36.0/`，Rust测试仍97。
 
 ## v0.35.0（S40 `/accountz` JetStream 开启）记录
 
