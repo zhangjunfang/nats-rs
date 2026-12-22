@@ -2132,7 +2132,11 @@ fn js_parse_consumer_config(
     }
     // Upstream normalizes an explicit zero max_deliver to unlimited (-1),
     // matching the typed client's zero-value config semantics.
-    if config.get("max_deliver").and_then(Value::as_i64) == Some(0) {
+    if config
+        .get("max_deliver")
+        .and_then(Value::as_i64)
+        .is_some_and(|value| value == 0 || value < -1)
+    {
         config.insert("max_deliver".into(), serde_json::json!(-1));
     }
     if config.get("max_ack_pending").and_then(Value::as_i64) == Some(0) {
@@ -5162,6 +5166,14 @@ mod tests {
             )
             .0;
             assert_eq!(explicit["max_deliver"], limit);
+        }
+        for negative in [-1, -2, -3] {
+            let normalized = parse(
+                format!(r#"{{"config":{{"durable_name":"C1","max_deliver":{negative}}}}}"#)
+                    .as_bytes(),
+            )
+            .0;
+            assert_eq!(normalized["max_deliver"], -1);
         }
     }
 

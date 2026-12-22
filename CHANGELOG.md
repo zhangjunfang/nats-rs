@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.80.0] - 2026-12-22
+
+- 依据nats-server v2.15.4 consumer.go `setConsumerConfigDefaults`：非pedantic模式`MaxDeliver< -1`归一为`-1`（unlimited），仅`-1`表示显式unlimited，其它负值不得原样保留。候选旧parser只归一0；现`js_parse_consumer_config`对显式0或任何`<-1`值统一写`-1`，保留-1与正数。
+- 扩展原生回归`consumer_max_deliver_zero_normalizes_to_unlimited`：0→-1、缺失→-1、正数1/2/5保持；新增-1/-2/-3均归一-1断言。仅扩展原测试断言、不新增测试函数，Rust库单元仍34、Rust总仍 **141通过**；clean期望保持141。
+- 参考差分保持 **38测试 / 267 normalized events**；版本0.80.0、44场景/220图；Rust-only clean WSL通过；旧Python套件本版未计通过；仍不外推pedantic错误响应、push max_deliver完整状态机等。
+
 ## [0.79.0] - 2026-12-22
 
 ### 新增/覆盖
@@ -2109,3 +2115,4 @@
 [0.77.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.77.0
 [0.78.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.78.0
 [0.79.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.79.0
+[0.80.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.80.0
