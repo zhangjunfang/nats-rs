@@ -139,6 +139,14 @@ fn normalize(value: &mut Value, key: &str) {
                     left_key.cmp(&right_key)
                 });
             }
+            if let Some(Value::Array(subscriptions)) = map.get_mut("subscriptions_list") {
+                for item in subscriptions {
+                    let internal = matches!(item.get("cid").and_then(Value::as_u64), Some(3 | 4));
+                    if internal {
+                        item["cid"] = json!(4);
+                    }
+                }
+            }
             if let Some(Value::String(now)) = map.get_mut("now") {
                 *now = "<now>".to_owned();
             }
@@ -847,7 +855,7 @@ async fn run_official_s40_suite(
     client_port: u16,
     monitor_port: u16,
     store_dir: &Path,
-) -> Vec<Value> {
+) -> (Vec<Value>, Vec<Value>) {
     let child = Command::new(binary)
         .args([
             "-a",
@@ -873,10 +881,16 @@ async fn run_official_s40_suite(
         .await
         .expect("official async-nats S40 first connect");
     let mut events = Vec::new();
+    let mut subsz_events = Vec::new();
     let mut observe = |path: &str| {
         let mut value = http_json(monitor_port, path);
         normalize(&mut value, "");
         events.push(value);
+    };
+    let mut observe_subsz = |path: &str| {
+        let mut value = http_json(monitor_port, path);
+        normalize(&mut value, "");
+        subsz_events.push(value);
     };
     let _foo = first.subscribe("foo").await.expect("official SUB foo");
     let _work = first
@@ -885,37 +899,55 @@ async fn run_official_s40_suite(
         .expect("official queue SUB work q1");
     first.flush().await.unwrap();
     observe("/accountz?acc=$G");
+    observe_subsz("/subsz?acc=$G");
+    observe_subsz("/subsz?subs=1&acc=$G");
 
     official_publish_core(&first, "foo", b"x").await;
     observe("/accountz?acc=$G");
+    observe_subsz("/subsz?acc=$G");
+    observe_subsz("/subsz?subs=1&acc=$G");
     official_publish_core(&first, "foo", b"y").await;
     observe("/accountz?acc=$G");
+    observe_subsz("/subsz?acc=$G");
+    observe_subsz("/subsz?subs=1&acc=$G");
 
     let second = async_nats::connect(format!("nats://127.0.0.1:{client_port}"))
         .await
         .expect("official async-nats S40 second connect");
     official_publish_core(&second, "foo", b"z").await;
     observe("/accountz?acc=$G");
+    observe_subsz("/subsz?acc=$G");
+    observe_subsz("/subsz?subs=1&acc=$G");
     let mut bar = second.subscribe("bar").await.expect("official SUB bar");
     second.flush().await.unwrap();
     observe("/accountz?acc=$G");
+    observe_subsz("/subsz?acc=$G");
+    observe_subsz("/subsz?subs=1&acc=$G");
 
     official_publish_core(&first, "foo", b"w").await;
     observe("/accountz?acc=$G");
+    observe_subsz("/subsz?acc=$G");
+    observe_subsz("/subsz?subs=1&acc=$G");
     bar.unsubscribe().await.expect("official UNSUB bar");
     second.flush().await.unwrap();
     observe("/accountz?acc=$G");
+    observe_subsz("/subsz?acc=$G");
+    observe_subsz("/subsz?subs=1&acc=$G");
 
     drop(_foo);
     drop(_work);
     drop(first);
     tokio::time::sleep(Duration::from_millis(150)).await;
     observe("/accountz?acc=$G");
+    observe_subsz("/subsz?acc=$G");
+    observe_subsz("/subsz?subs=1&acc=$G");
     drop(bar);
     drop(second);
     tokio::time::sleep(Duration::from_millis(150)).await;
     observe("/accountz?acc=$G");
-    events
+    observe_subsz("/subsz?acc=$G");
+    observe_subsz("/subsz?subs=1&acc=$G");
+    (events, subsz_events)
 }
 
 async fn official_publish_core(client: &async_nats::Client, subject: &str, payload: &[u8]) {
@@ -933,11 +965,15 @@ async fn s40_accountz_official_nats_rs_client_reference_differential() {
     };
     let store_dir = unique_workspace("official-s40");
     let ports = four_ports();
-    let reference_events = run_official_s40_suite(&reference, ports[0], ports[1], &store_dir).await;
-    let candidate_events = run_official_s40_suite(&candidate, ports[2], ports[3], &store_dir).await;
+    let (reference_events, reference_subsz) =
+        run_official_s40_suite(&reference, ports[0], ports[1], &store_dir).await;
+    let (candidate_events, candidate_subsz) =
+        run_official_s40_suite(&candidate, ports[2], ports[3], &store_dir).await;
     let _ = std::fs::remove_dir_all(&store_dir);
     assert_eq!(reference_events.len(), 9);
     assert_eq!(candidate_events.len(), 9);
+    assert_eq!(reference_subsz.len(), 18);
+    assert_eq!(candidate_subsz.len(), 18);
     for (index, (reference_event, candidate_event)) in reference_events
         .iter()
         .zip(candidate_events.iter())
@@ -971,6 +1007,92 @@ async fn s40_accountz_official_nats_rs_client_reference_differential() {
     assert_eq!(detail(8)["client_connections"], 0);
     assert_eq!(detail(8)["sublist_stats"]["num_matches"], 3);
     eprintln!("S40 official nats.rs client reference differential: PASS (9 normalized events)");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s41_subsz_official_nats_rs_client_reference_differential() {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let store_dir = unique_workspace("official-s41");
+    let ports = four_ports();
+    let (_, reference_subsz) =
+        run_official_s40_suite(&reference, ports[0], ports[1], &store_dir).await;
+    let (_, candidate_subsz) =
+        run_official_s40_suite(&candidate, ports[2], ports[3], &store_dir).await;
+    let _ = std::fs::remove_dir_all(&store_dir);
+    assert_eq!(reference_subsz.len(), 18);
+    assert_eq!(candidate_subsz.len(), 18);
+    for (index, (reference_event, candidate_event)) in reference_subsz
+        .iter()
+        .zip(candidate_subsz.iter())
+        .enumerate()
+    {
+        assert_eq!(
+            candidate_event, reference_event,
+            "official nats.rs S41 normalized event {index} differs from nats-server v2.15.4"
+        );
+    }
+    let stats = |index: usize| -> &Value { &reference_subsz[index * 2] };
+    let details = |index: usize| -> &Value { &reference_subsz[index * 2 + 1] };
+    let list = |index: usize| -> &Vec<Value> {
+        details(index)["subscriptions_list"]
+            .as_array()
+            .expect("subscriptions_list")
+    };
+    assert_eq!(stats(0)["num_subscriptions"], 7);
+    assert_eq!(stats(0)["num_inserts"], 7);
+    assert_eq!(stats(0)["num_matches"], 0);
+    assert_eq!(details(0)["total"], 7);
+    assert_eq!(list(0).len(), 7);
+    assert_eq!(list(0)[4]["subject"], "$JS.API.>");
+    assert_eq!(list(0)[5]["subject"], "foo");
+    assert_eq!(list(0)[6]["subject"], "work");
+    assert_eq!(list(0)[6]["qgroup"], "q1");
+    let first_client_cid = list(0)[5]["cid"].as_u64().expect("first client cid");
+    assert_eq!(list(0)[6]["cid"], first_client_cid);
+    assert!(
+        first_client_cid > 5,
+        "external cid follows internal account clients"
+    );
+    assert_eq!(stats(1)["num_matches"], 1);
+    assert_eq!(stats(1)["num_cache"], 1);
+    assert_eq!(list(1)[5]["msgs"], 1);
+    assert_eq!(stats(2)["num_matches"], 1);
+    assert_eq!(list(2)[5]["msgs"], 2);
+    assert_eq!(stats(3)["num_matches"], 2);
+    assert_eq!(stats(3)["num_cache"], 1);
+    assert_eq!(stats(3)["cache_hit_rate"], 0.5);
+    assert_eq!(details(3)["total"], 7);
+    assert_eq!(stats(4)["num_subscriptions"], 8);
+    assert_eq!(stats(4)["num_inserts"], 8);
+    assert_eq!(details(4)["total"], 8);
+    assert_eq!(list(4).len(), 8);
+    assert_eq!(list(4)[7]["subject"], "bar");
+    let second_client_cid = list(4)[7]["cid"].as_u64().expect("second client cid");
+    assert!(second_client_cid > first_client_cid);
+    assert_eq!(stats(5)["num_matches"], 3);
+    assert_eq!(list(5)[5]["msgs"], 4);
+    assert_eq!(stats(6)["num_subscriptions"], 7);
+    assert_eq!(stats(6)["num_inserts"], 8);
+    assert_eq!(stats(6)["num_removes"], 1);
+    assert_eq!(stats(6)["num_matches"], 3);
+    assert_eq!(stats(6)["num_cache"], 1);
+    assert_eq!(details(6)["total"], 7);
+    assert_eq!(list(6).len(), 7);
+    assert_eq!(list(6)[6]["subject"], "work");
+    assert_eq!(stats(7)["num_subscriptions"], 5);
+    assert_eq!(stats(7)["num_cache"], 0);
+    assert_eq!(stats(7)["num_removes"], 3);
+    assert_eq!(stats(7)["num_matches"], 3);
+    assert_eq!(stats(7)["max_fanout"], 0);
+    assert_eq!(stats(7)["avg_fanout"], 0);
+    assert_eq!(details(7)["total"], 5);
+    assert_eq!(list(7).len(), 5);
+    assert_eq!(stats(8)["num_subscriptions"], 5);
+    assert_eq!(stats(8)["num_matches"], 3);
+    assert_eq!(details(8)["total"], 5);
+    eprintln!("S41 official nats.rs client reference differential: PASS (18 subsz events)");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

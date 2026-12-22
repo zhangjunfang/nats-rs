@@ -83,7 +83,7 @@
 
 ## 验证
 
-- Rust 总 **107 通过，0 失败**（库单元32 + core15 + governance8 + authorization6 + TLS3 + monitoring **17** + JetStream20）；`jsz_enabled_pristine_projection_option_rules_and_unsupported_states` 覆盖：
+- Rust 总 **108 通过，0 失败**（库单元32 + core15 + governance8 + authorization6 + TLS3 + monitoring **17** + JetStream20）；`jsz_enabled_pristine_projection_option_rules_and_unsupported_states` 覆盖：
   - 10 个 JS on 合法路径（default、accounts/streams/consumers 各组合、direct-consumers、acc=$G/leader-only、acc=NOPE、acc=NOPE&accounts、account pagination offset1/offsetneg limitneg），逐一断言完整顶层 JSInfo 与 account_details 是否出现；
   - 非法参数 accounts=maybe、limit=maybe 仍 400；
   - 发 `PUB $JS.API.STREAM.INFO.MISSING _INBOX.jsz 2`（带 reply 才会进入 `handle_js_api`）后 `/jsz`、`/jsz?accounts=1`、`/jsz?leader-only=1` 均 501 `jetstream /jsz with streams or API activity is not supported`；
@@ -91,7 +91,7 @@
   - Rust 断言候选 `config.max_memory/max_storage=0`、`store_dir="<configured>/jetstream"`、strict/sync/limits/api level 等完整对象；
 - 差分 `tests/differential/monitoring_jsz_enabled.py`：以相同 `--jetstream --store_dir <workdir>/jetstream-store` 启动参考/候选，**28 个归一化事件一致**（24 个合法 JS on 投影与选项规则 +4 个 400：accounts-maybe、offset-maybe、leader-only-maybe、limit-overflow）。`server_id/now` 与 `config.max_memory/max_storage` 规范化为占位符；`store_dir` 精确断言为 `<workdir>/jetstream-store/jetstream`，其余顶层/account_details 全字段精确比较；
 - HTTP interop `tests/interop/monitoring_jsz_enabled.py`：参考/候选各通过 **28 个检查**，按事件断言完整顶层 JSInfo（含/不含 `account_details`）、空账户对象、400 原文与 Content-Type；
-- clean-test 当前共 **77 步**（S39 引入时65步；S40 增94–96日志；v0.36 Kiri容器检查仍第68步/97日志；v0.37增加S41第69/70步/日志98–100并更新Kiri为9检查）；S39 差分日志 `91-monitoring-jsz-enabled-differential.log`，interop 候选/参考日志 `92/93-interop-monitoring-jsz-enabled-*.log`；当前证据目录 `artifacts/verification/v0.45.0/`；当前版本检查 **40 场景/200 图**。
+- clean-test 当前共 **77 步**（S39 引入时65步；S40 增94–96日志；v0.36 Kiri容器检查仍第68步/97日志；v0.37增加S41第69/70步/日志98–100并更新Kiri为9检查）；S39 差分日志 `91-monitoring-jsz-enabled-differential.log`，interop 候选/参考日志 `92/93-interop-monitoring-jsz-enabled-*.log`；当前证据目录 `artifacts/verification/v0.46.0/`；当前版本检查 **40 场景/200 图**。
 
 ## 1. 业务流程图
 
