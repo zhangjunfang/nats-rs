@@ -146,8 +146,8 @@
 
 ## 测试计数与 clean-test
 
-- Rust 总 **149通过**：库单元**35** + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream **20** + Rust参考差分 **45**（2原始TCP Rust harness + **43**官方 async-nats客户端 harness：S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50/S51/S52/S53/S54/S55/S56/S57/S58/S59/S60/S61/S62/S63/S64/S65/S66/S67/S68/S69/S70/S71/S72/S73/S74/S75/S76/S77/S78/S79/S80/S81/S82）。
-- 普通 cargo test 无 env：45个参考差分条件skip返回计通过；Rust原生回归默认实际运行（库单元35）。`tests/jetstream.rs` 回归与官方客户端typed Config同构，任何环境都运行。
+- Rust 总 **150通过**：库单元**35** + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream **20** + Rust参考差分 **46**（2原始TCP Rust harness + **44**官方 async-nats客户端 harness：S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50/S51/S52/S53/S54/S55/S56/S57/S58/S59/S60/S61/S62/S63/S64/S65/S66/S67/S68/S69/S70/S71/S72/S73/S74/S75/S76/S77/S78/S79/S80/S81/S82/S83）。
+- 普通 cargo test 无 env：46个参考差分条件skip返回计通过；Rust原生回归默认实际运行（库单元35）。`tests/jetstream.rs` 回归与官方客户端typed Config同构，任何环境都运行。
 - clean-test仍77步，第77步设置env运行13个参考差分（日志110）；summary包含官方客户端 S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50 checks/events。
 - **v0.44.0/v0.45.0 实际 clean 证据**：PyPI/GitHub/crates.io网络不可用，传统Python77步套件未通过、不计；新增并运行 `scripts/clean-rust-test.sh` Rust-only clean WSL：全新工作根/CARGO_HOME/target，Rust114通过0失败（v0.52），参考差分13测试/127 normalized events实际PASS（日志110），summary `passed:true`/`legacy_python_clean_test:not-run-offline`。传统套件最后通过证据仍为v0.43。
 - 客户端依赖来自 nats-io/nats.rs 的 crates.io 发布；WSL干净环境编译缓存独立，随后清理。
@@ -347,3 +347,17 @@
 
 - **5 normalized events**：event0 创建后 delivered0/0、无push_bound、pending0；event1 首次订阅绑定后 delivered0/0、push_bound true；event2 退订后 delivered0/0、无push_bound、pending0、ackpending0；event3 重绑定并交付hello未ACK delivered1/1、ack_floor0/0、ackpending1、pending0、push_bound true；event4 ACK hello后 delivered1/1、ack_floor1/1、num_redelivered0、ackpending0、pending0、push_bound true；API counters全程2/0/5；候选=参考，实际 PASS，连续10次重复通过。
 - **真实服务端修复**：旧 `push_bound` 只在 SUB 命中时置 true，UNSUB/达到max自动退订/断开/二次CONNECT RemoveBatch 后从不清除，导致监控错误保留 `push_bound:true`。新增 `State::js_refresh_push_bindings`（锁内按 deliver_subject 重算 `js_has_delivery_interest` 并写回），在 `State::remove_sub` 与 `State::clear_client_subs` 后调用；SUB 仍由 js_trigger 立即置 true/交付；maintenance loop继续只扫描绑定consumer。边界：单节点内存 typed push 本地兴趣绑定/解除/重绑定与一条新消息；不覆盖gateway/leafnode/cluster active/心跳/flow control/inactive GC/pause/queue偏好等。Rust总149、参考差分45/295（official43），版本0.89.0，44场景/220图，Rust-only clean WSL通过。
+
+
+### v0.90.0 新增：S83 typed push `headers_only` 与 `Nats-Msg-Size`
+
+`s83_typed_push_headers_only_official_nats_rs_client_reference_differential`：官方 typed push durable pusher、deliver `_INBOX.deliver`、filter orders.new、DeliverPolicy::All、explicit ACK、instant、ack_wait30s、`headers_only:true`；官方 `publish_with_headers` 发 `X-Test: yes` + `hello`（5字节），普通 `publish` 发 `world!!`（7字节）；交付两条后逐条 ACK、flush、等待 ackpending0。
+
+- **3 normalized events**：event0 创建后 delivered0/0、floor0/0、pending2、ackpending0；event1 两条交付未ACK delivered2/2、floor0/0、ackpending2、pending0、push_bound true；event2 ACK两条后 delivered2/2、floor2/2、redelivered0、ackpending0、pending0、push_bound true；API counters全程2/0/5；候选=参考，实际 PASS。
+- **真实服务端修复**：旧 push `headers_only` 仅将 data 置空而保留原 headers，缺少上游 `convertToHeadersOnly` 添加的 `Nats-Msg-Size: <原payload长度>`（无用户头时甚至为裸MSG）；pull 路径完全未处理 headers_only。新增 `js_delivery_parts`，在 push/pull 的 redelivery/new 四循环统一调用：headers_only 时保留用户 headers、追加 `Nats-Msg-Size: N\r\n\r\n`、payload为空；消息两条交付分别断言 `Nats-Msg-Size: 5` + `X-Test: yes`、`Nats-Msg-Size: 7` 且无 X-Test。原生 `tests/jetstream.rs::kv_ordered_consumers_support_keys_watch_and_history` 修正旧期待为 HMSG 并断言 Nats-Msg-Size 2/0 与 KV-Operation DEL。
+- 边界：headers_only 只在单节点内存 typed push 两条交付验证；pull/重投共用helper未独立官方场景；不覆盖heartbeat/flow control/queue/持久化/集群。Rust总150、参考差分46/298（official44），版本0.90.0，44场景/220图，Rust-only clean WSL通过。
+
+
+### 1.0 release 门禁
+
+新增 [release-1.0-readiness.md](release-1.0-readiness.md)：当前仅单节点内存与部分协议/监控/安全子集，持久化、集群、完整JetStream/ordered/账户/传输等 P0 未完成，**未达到1.0，不创建v1.0.0**。官方多语言客户端测试矩阵、集中重构、性能A/B仅在达到1.0后启动，本轮未执行也不声称通过。

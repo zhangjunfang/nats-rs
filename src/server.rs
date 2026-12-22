@@ -2511,6 +2511,11 @@ fn js_consumer_next(
             .and_then(Value::as_i64)
             .unwrap_or(1000),
     );
+    let headers_only = consumer_snapshot
+        .config
+        .get("headers_only")
+        .and_then(Value::as_bool)
+        == Some(true);
     let mut exhausted = Vec::new();
     let mut redelivery_keys: Vec<(u64, u64)> = consumer_snapshot
         .pending
@@ -2601,7 +2606,8 @@ fn js_consumer_next(
                 .filter(|pending| !pending.exhausted)
                 .count(),
         );
-        deliveries.push((message.subject, message.headers, ack_subject, message.data));
+        let (headers, data) = js_delivery_parts(&message, headers_only);
+        deliveries.push((message.subject, headers, ack_subject, data));
     }
     for message in new_messages {
         consumer.next_seq = message.seq.saturating_add(1);
@@ -2632,7 +2638,8 @@ fn js_consumer_next(
                 .filter(|pending| !pending.exhausted)
                 .count(),
         );
-        deliveries.push((message.subject, message.headers, ack_subject, message.data));
+        let (headers, data) = js_delivery_parts(&message, headers_only);
+        deliveries.push((message.subject, headers, ack_subject, data));
     }
     let delivered_count = deliveries.len();
     for (original_subject, headers, ack_subject, data) in deliveries {
@@ -2648,6 +2655,21 @@ fn js_consumer_next(
         state.publish_internal_reply(reply, None, Some(b"NATS/1.0 404 No Messages\r\n\r\n"), b"");
     }
     None
+}
+
+fn js_delivery_parts(message: &JsMessage, headers_only: bool) -> (Option<Vec<u8>>, Vec<u8>) {
+    if !headers_only {
+        return (message.headers.clone(), message.data.clone());
+    }
+    // Upstream `convertToHeadersOnly` truncates the final CRLF pair, appends
+    // `Nats-Msg-Size: <original payload bytes>` and delivers no payload.
+    let mut headers = match message.headers.as_deref() {
+        Some(raw) if raw.len() >= 2 && raw.ends_with(b"\r\n\r\n") => raw[..raw.len() - 2].to_vec(),
+        Some(raw) if !raw.is_empty() => raw.to_vec(),
+        _ => b"NATS/1.0\r\n".to_vec(),
+    };
+    headers.extend_from_slice(format!("Nats-Msg-Size: {}\r\n\r\n", message.data.len()).as_bytes());
+    (Some(headers), Vec::new())
 }
 
 fn js_ack_wait_duration(config: &Value) -> Duration {
@@ -2856,12 +2878,8 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
             consumer_seq,
             pending_token,
         );
-        let data = if headers_only {
-            Vec::new()
-        } else {
-            message.data
-        };
-        deliveries.push((message.subject, message.headers, ack_subject, data));
+        let (headers, data) = js_delivery_parts(&message, headers_only);
+        deliveries.push((message.subject, headers, ack_subject, data));
     }
     for (index, message) in messages.into_iter().enumerate() {
         consumer.next_seq = message.seq.saturating_add(1);
@@ -2891,12 +2909,8 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
             consumer_seq,
             pending_token,
         );
-        let data = if headers_only {
-            Vec::new()
-        } else {
-            message.data
-        };
-        deliveries.push((message.subject, message.headers, ack_subject, data));
+        let (headers, data) = js_delivery_parts(&message, headers_only);
+        deliveries.push((message.subject, headers, ack_subject, data));
     }
     for (original_subject, headers, ack_subject, data) in deliveries {
         state.deliver_js_message(

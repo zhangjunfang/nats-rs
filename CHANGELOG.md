@@ -2,6 +2,14 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.90.0] - 2026-12-23
+
+- **真实修复 JetStream `headers_only` 投递**：上游 `convertToHeadersOnly` 在清空 payload 前保留用户 headers、追加 `Nats-Msg-Size: <原payload字节数>` 并确保有 `NATS/1.0` 头块。候选旧 push 路径只把 data 置空而保留原 headers，缺少 `Nats-Msg-Size`（无用户 headers 时甚至不带 HMSG 头）；pull 路径完全未处理 headers_only。新增 `js_delivery_parts`，push（新交付与重投）及 pull（新交付与重投）统一：非 headers_only 保持原 headers/data；headers_only 时截去末尾 CRLF 对、追加 `Nats-Msg-Size: <len>\r\n\r\n`、返回空 payload。真实 NATS 客户端现在收到 HMSG 且可读取原始大小与用户 headers。
+- 原生回归更新：`tests/jetstream.rs::kv_ordered_consumers_support_keys_watch_and_history` 的 headers_only 最新 a 交付从旧错误预期 `MSG` 修正为 `HMSG`，断言空 payload、`Nats-Msg-Size: 2`；b 墓碑同时断言 `Nats-Msg-Size: 0` 与 `KV-Operation: DEL`。
+- 官方 `async-nats 0.53.0` **S83** `s83_typed_push_headers_only_official_nats_rs_client_reference_differential`：typed push durable pusher、deliver `_INBOX.deliver`、filter orders.new、DeliverPolicy::All、explicit ACK、instant、ack_wait30s、`headers_only:true`；先以官方 `publish_with_headers` 发布带 `X-Test: yes` 的 `hello`（5字节），再普通发布 `world!!`（7字节）；两条交付 payload 均为空，第一条 headers 同时有 `X-Test: yes` 与 `Nats-Msg-Size: 5`，第二条有 `Nats-Msg-Size: 7` 且无 X-Test；ACK 两条后监控 delivered2/2、floor2/2、ackpending0、pending0、redelivered0、push_bound true；3 normalized events 候选=参考，API2/0/5。
+- **1.0 release 就绪评估**：新增 [docs/release-1.0-readiness.md](docs/release-1.0-readiness.md)，结论 **未达到 1.0，不创建 v1.0.0**；列出 Core/JetStream/KV/持久化/集群/多账户安全/传输/监控/性能门槛，说明多语言官方客户端矩阵、集中重构、性能 A/B 属达到 1.0 后的后置门禁，当前仅按 0.x 继续补齐 P0 能力与可验证子集。
+- Rust 总 **150通过**：库单元35 + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream20 + Rust参考差分 **46**（raw2 + official44）/ **298 normalized events**；版本0.90.0、44场景/220图；Rust-only clean WSL通过；旧Python套件本版未计通过。边界：headers_only 仅在单节点内存 typed push/pull 的新交付/重投子集验证，不覆盖 heartbeat/flow control/queue/持久化/集群等。
+
 ## [0.89.0] - 2026-12-22
 
 - **真实修复 typed push `push_bound` 生命周期**：候选旧 `JsConsumer.push_bound` 只在 SUB 命中 deliver_subject 时置 true，UNSUB、达到最大投递自动退订、客户端断开/二次 CONNECT RemoveBatch 后都从不清除；上游 `ConsumerInfo.PushBound = isPushMode && o.active`，兴趣移除时更新 active 并在 `/jsz`/CONSUMER.INFO 省略 `push_bound`。新增 `State::js_refresh_push_bindings`，在同一 State 锁内按每个 push consumer 的 `deliver_subject` 重新计算 `js_has_delivery_interest`（匹配 psub/qsub/通配符订阅），统一写回 `push_bound`；在 `State::remove_sub`（UNSUB/自动退订）与 `State::clear_client_subs`（断开/二次 CONNECT）之后调用；SUB 仍由 `js_trigger_push_for_subject` 置 true 并立即触发待交付。顺带使 maintenance timer 只在仍有本地兴趣时扫描 push pending。

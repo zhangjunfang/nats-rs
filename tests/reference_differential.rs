@@ -3997,6 +3997,124 @@ async fn run_official_push_rebind_suite(
     events
 }
 
+async fn run_official_push_headers_only_suite(
+    binary: &Path,
+    client_port: u16,
+    monitor_port: u16,
+    store_dir: &Path,
+) -> Vec<Value> {
+    let child = Command::new(binary)
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &client_port.to_string(),
+            "-m",
+            &monitor_port.to_string(),
+            "--name",
+            "officialpushheaders",
+            "--jetstream",
+            "--store_dir",
+            &store_dir.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap_or_else(|error| panic!("start {}: {error}", binary.display()));
+    let _guard = ChildGuard(child);
+    connect_with_timeout(client_port);
+    connect_with_timeout(monitor_port);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{client_port}"))
+        .await
+        .expect("official async-nats connect");
+    let mut events = Vec::new();
+    let mut observe = |path: &str| {
+        let mut value = http_json(monitor_port, path);
+        normalize(&mut value, "");
+        events.push(value);
+    };
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official nats.rs create push headers_only stream");
+    let mut first_headers = async_nats::HeaderMap::new();
+    first_headers.insert("X-Test", "yes");
+    jetstream
+        .publish_with_headers("orders.new", first_headers, b"hello".to_vec().into())
+        .await
+        .expect("official nats.rs headers_only first publish request")
+        .await
+        .expect("official nats.rs headers_only first publish ack");
+    official_publish(&jetstream, "orders.new", b"world!!").await;
+    let consumer: async_nats::jetstream::consumer::PushConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::push::Config {
+            durable_name: Some("pusher".to_owned()),
+            deliver_subject: "_INBOX.deliver".to_owned(),
+            filter_subject: "orders.new".to_owned(),
+            deliver_policy: async_nats::jetstream::consumer::DeliverPolicy::All,
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ack_wait: Duration::from_secs(30),
+            headers_only: true,
+            ..Default::default()
+        })
+        .await
+        .expect("official nats.rs create typed push headers_only consumer");
+    observe("/jsz?consumers=1");
+    let mut messages = consumer
+        .messages()
+        .await
+        .expect("official nats.rs subscribe push headers_only deliver subject");
+    let mut delivered = Vec::new();
+    for (expected_size, expected_user_header, expected_stream_seq, expected_consumer_seq) in
+        [("5", true, 1usize, 1usize), ("7", false, 2, 2)]
+    {
+        let message = tokio::time::timeout(Duration::from_secs(2), messages.next())
+            .await
+            .expect("typed push headers_only delivery timed out")
+            .expect("typed push headers_only messages ended")
+            .expect("typed push headers_only delivery error");
+        assert!(
+            message.payload.is_empty(),
+            "headers_only must not deliver the message payload"
+        );
+        let headers = message
+            .headers
+            .as_ref()
+            .expect("headers_only delivery must include NATS headers");
+        assert_eq!(
+            headers.get("Nats-Msg-Size").map(|value| value.as_str()),
+            Some(expected_size)
+        );
+        assert_eq!(
+            headers.get("X-Test").map(|value| value.as_str()),
+            expected_user_header.then_some("yes")
+        );
+        let info = message.info().expect("typed push headers_only info");
+        assert_eq!(info.delivered, 1);
+        assert_eq!(info.stream_sequence, expected_stream_seq as u64);
+        assert_eq!(info.consumer_sequence, expected_consumer_seq as u64);
+        delivered.push(message);
+    }
+    observe("/jsz?consumers=1");
+    for message in delivered {
+        message.ack().await.expect("typed push headers_only ACK");
+    }
+    client
+        .flush()
+        .await
+        .expect("flush typed push headers_only ACKs");
+    wait_push_acks(monitor_port);
+    observe("/jsz?consumers=1");
+    events
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn s71_typed_push_consumer_official_nats_rs_client_reference_differential() {
     let Some((reference, candidate)) = reference_and_candidate() else {
@@ -4729,6 +4847,66 @@ async fn s82_typed_push_unbind_and_rebind_official_nats_rs_client_reference_diff
     }
     eprintln!(
         "S82 typed push unbind and rebind official nats.rs client reference differential: PASS (5 normalized events)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s83_typed_push_headers_only_official_nats_rs_client_reference_differential() {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let store_dir = unique_workspace("official-s83");
+    let ports = four_ports();
+    let reference_events =
+        run_official_push_headers_only_suite(&reference, ports[0], ports[1], &store_dir).await;
+    let candidate_events =
+        run_official_push_headers_only_suite(&candidate, ports[2], ports[3], &store_dir).await;
+    let _ = std::fs::remove_dir_all(&store_dir);
+    assert_eq!(reference_events.len(), 3);
+    assert_eq!(candidate_events.len(), 3);
+    for (index, (reference_event, candidate_event)) in reference_events
+        .iter()
+        .zip(candidate_events.iter())
+        .enumerate()
+    {
+        if candidate_event != reference_event {
+            let mut differences = Vec::new();
+            json_differences(reference_event, candidate_event, "", &mut differences);
+            panic!(
+                "official nats.rs S83 typed push headers_only normalized event {index} differs from nats-server v2.15.4: {differences:#?}"
+            );
+        }
+    }
+    let detail = |index: usize| -> &Value {
+        &reference_events[index]["account_details"][0]["stream_detail"][0]["consumer_detail"][0]
+    };
+    assert_eq!(detail(0)["delivered"]["consumer_seq"], 0);
+    assert_eq!(detail(0)["delivered"]["stream_seq"], 0);
+    assert_eq!(detail(0)["ack_floor"]["consumer_seq"], 0);
+    assert_eq!(detail(0)["ack_floor"]["stream_seq"], 0);
+    assert_eq!(detail(0)["num_pending"], 2);
+    assert_eq!(detail(0)["num_ack_pending"], 0);
+    assert_eq!(detail(1)["delivered"]["consumer_seq"], 2);
+    assert_eq!(detail(1)["delivered"]["stream_seq"], 2);
+    assert_eq!(detail(1)["ack_floor"]["consumer_seq"], 0);
+    assert_eq!(detail(1)["ack_floor"]["stream_seq"], 0);
+    assert_eq!(detail(1)["num_redelivered"], 0);
+    assert_eq!(detail(1)["num_ack_pending"], 2);
+    assert_eq!(detail(1)["num_pending"], 0);
+    assert_eq!(detail(1)["push_bound"], true);
+    assert_eq!(detail(2)["delivered"]["consumer_seq"], 2);
+    assert_eq!(detail(2)["delivered"]["stream_seq"], 2);
+    assert_eq!(detail(2)["ack_floor"]["consumer_seq"], 2);
+    assert_eq!(detail(2)["ack_floor"]["stream_seq"], 2);
+    assert_eq!(detail(2)["num_redelivered"], 0);
+    assert_eq!(detail(2)["num_ack_pending"], 0);
+    assert_eq!(detail(2)["num_pending"], 0);
+    assert_eq!(detail(2)["push_bound"], true);
+    for event in &reference_events {
+        assert_eq!(event["api"], json!({"total":2,"errors":0,"level":5}));
+    }
+    eprintln!(
+        "S83 typed push headers_only Nats-Msg-Size official nats.rs client reference differential: PASS (3 normalized events)"
     );
 }
 

@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.89.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.90.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1124,3 +1124,13 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S82** `s82_typed_push_unbind_and_rebind_official_nats_rs_client_reference_differential`：官方 typed push durable pusher、deliver `_INBOX.deliver`、filter orders.new、DeliverPolicy::New、explicit ACK、instant、ack_wait30s；首次 `messages()` + flush + wait_push_bound；drop 订阅流触发 best-effort UNSUB + flush + wait_push_unbound；再次 `messages()` + flush + wait_push_bound，发布 hello 收到并 ACK。
 - **5 normalized events** 候选=参考：event0 创建后 delivered0/0、无push_bound、pending0；event1 首次绑定后 push_bound:true、delivered0/0；event2 退订后 push_bound省略、delivered0/0、pending0、ackpending0；event3 重绑定并交付hello未ACK delivered1/1、ack_floor0/0、ackpending1、pending0、push_bound:true；event4 ACK后 delivered1/1、ack_floor1/1、redelivered0、ackpending0、pending0、push_bound:true；API2/0/5；实际PASS，连续10次重复通过。
 - 计数：Rust总**149**（库单元35+core15+governance8+authorization6+TLS3+monitoring17+JetStream20+Rust参考差分45）；参考差分45测试/**295 normalized events**（raw2+official43，其中S82 5）；版本0.89.0、44场景/220图；Rust-only clean WSL通过；旧Python套件本版未计通过；边界：单节点内存 typed push 本地订阅兴趣绑定/解除/重绑定与一条新消息，不覆盖gateway/leafnode/cluster active/心跳/flow control/inactive GC/pause/queue偏好等。
+
+
+## v0.90.0（S83 headers_only 与 1.0 就绪门禁评估）
+
+- 上游依据：`server/consumer.go` `convertToHeadersOnly`/`JSMsgSize = "Nats-Msg-Size"`：headers_only 投递清空 payload，保留用户 headers（无则生成 `NATS/1.0` 头块），截去末尾CRLF对并追加 `Nats-Msg-Size: <原payload字节长度>`。候选旧实现 push 仅把 data 置空而漏掉大小头（无用户头时变成裸MSG），pull 未处理 headers_only。
+- 真实修复：新增 `js_delivery_parts(message, headers_only)`，pull `js_consumer_next` 与 push `js_push_deliver` 的 redelivery/new 四个循环共用；非 headers_only 原样返回 headers/data；headers_only 生成HMSG头与空payload，存储中的消息不变。原生回归 `tests/jetstream.rs::kv_ordered_consumers_support_keys_watch_and_history` 按正确行为更新：最新a改为期望HMSG且 `Nats-Msg-Size: 2`，b墓碑同时有 `KV-Operation: DEL` 与 `Nats-Msg-Size: 0`。
+- **S83** `s83_typed_push_headers_only_official_nats_rs_client_reference_differential`：typed push durable pusher、deliver `_INBOX.deliver`、DeliverPolicy::All、explicit ACK、instant、filter orders.new、ack_wait30s、headers_only:true；官方 `publish_with_headers` 发 `X-Test: yes` + `hello`(5)，再普通发 `world!!`(7)；两条交付均空 payload，第一条headers含X-Test yes与Nats-Msg-Size 5，第二条含Nats-Msg-Size 7且无X-Test；ACK后 delivered2/2、floor2/2、ackpending0、pending0、redelivered0、push_bound true。
+- **3 normalized events** 候选=参考，API counters2/0/5；实际PASS。
+- **1.0评估**：新增 [release-1.0-readiness.md](release-1.0-readiness.md)，对照1.0门槛得出未就绪结论，不创建v1.0.0；多语言官方客户端矩阵、集中重构、性能A/B为达到1.0后的门禁，本轮未启动/未伪造。
+- 计数：Rust总**150**（库单元35+core15+governance8+authorization6+TLS3+monitoring17+JetStream20+Rust参考差分46）；参考差分46测试/**298 normalized events**（raw2+official44，其中S83 3）；版本0.90.0、44场景/220图；Rust-only clean WSL通过；旧Python套件本版未计通过；边界：headers_only 只在单节点内存 typed push 两条消息验证，pull/重投共用helper但未独立官方场景，不覆盖heartbeat/flow control/queue/持久化/集群。

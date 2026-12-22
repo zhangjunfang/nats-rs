@@ -1656,18 +1656,24 @@ async fn kv_ordered_consumers_support_keys_watch_and_history() {
     assert_eq!(created["config"]["ack_policy"], "none");
     client.send_text("SUB _INBOX.deliver 3\r\nPING\r\n").await;
     let mut ack_replies = Vec::new();
-    let Frame::Msg {
+    let Frame::Hmsg {
         subject,
         sid,
         reply,
+        headers,
         payload,
     } = client.read_frame().await
     else {
-        panic!("expected latest a value");
+        panic!("expected latest a value with headers_only size header");
     };
     assert_eq!(subject, "$KV.CFG.a");
     assert_eq!(sid, "3");
     assert!(payload.is_empty());
+    assert!(
+        std::str::from_utf8(&headers)
+            .unwrap()
+            .contains("Nats-Msg-Size: 2\r\n")
+    );
     let reply = reply.unwrap();
     assert_eq!(reply.split('.').next_back(), Some("1"));
     ack_replies.push(reply);
@@ -1688,6 +1694,11 @@ async fn kv_ordered_consumers_support_keys_watch_and_history() {
         std::str::from_utf8(&headers)
             .unwrap()
             .contains("KV-Operation: DEL")
+    );
+    assert!(
+        std::str::from_utf8(&headers)
+            .unwrap()
+            .contains("Nats-Msg-Size: 0\r\n")
     );
     let reply = reply.unwrap();
     assert_eq!(reply.split('.').next_back(), Some("0"));

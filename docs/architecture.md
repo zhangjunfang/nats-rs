@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.89.0）
+# 架构与并发模型（v0.90.0）
 
 ## 模块
 
@@ -91,7 +91,9 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.89.0 的事务边界
+## v0.90.0 的事务边界
+
+- **JetStream `headers_only` 投递转换（S83）**：新增 `js_delivery_parts(message, headers_only)`，供 pull `js_consumer_next`（redelivery/new 两循环）与 push `js_push_deliver`（due/new 两循环）统一使用：普通模式保持原 headers/payload；headers_only 时取消息原 payload 长度，复制用户 headers 并截去末尾 `\r\n` 对（无用户头时用 `NATS/1.0\r\n`），追加 `Nats-Msg-Size: <len>\r\n\r\n` 并返回空 payload，使交付帧成为真实 HMSG，保存的 stream 消息长度/headers 不变。S83 只验证单节点内存 typed push 两条消息；pull 与重投走同一 helper 但未单独增加官方场景。
 
 - **typed push `push_bound` 动态生命周期（S82）**：`State::{remove_sub,clear_client_subs}` 在移除订阅（UNSUB、达到max自动退订、客户端断开、二次CONNECT的RemoveBatch）并完成sublist/客户端索引更新后，调用 `State::js_refresh_push_bindings`。该函数在同一 State 锁内收集所有带 `deliver_subject` 的 consumer，以 `js_has_delivery_interest(state, deliver_subject)`（扫描 `state.subs` 的过滤器匹配）重新计算布尔值并写回 `JsConsumer.push_bound`；SUB 路径仍由 `js_trigger_push_for_subject` 立即置 true 并触发待交付。`js_consumer_json` 只在 true 时输出 `push_bound:true`，因此退订/断开后监控省略字段，重绑定后恢复；maintenance timer 也只扫描已绑定者。无跨 `.await` 持锁；不建模 gateway/leafnode/cluster 兴趣。
 
@@ -383,3 +385,5 @@ Arc<ServerShared>
 - v0.88 S81：`deliver_js_message` 队列组从固定 first 改为随机起点+失败回退，修复 deliver_group 两成员时流量集中到最低订阅id；官方 typed push 两成员32条新消息每条恰一次且两成员均收到至少一条；wait_push_bound 同步绑定状态；3事件参考一致。
 
 - v0.89 S82：`js_refresh_push_bindings` 按本地订阅兴趣更新 push_bound，挂接 remove_sub/clear_client_subs；官方 typed push 订阅绑定→退订解除→重绑定交付/ACK，5事件参考一致。
+
+- v0.90 S83：`js_delivery_parts` 实现 headers_only 的 Nats-Msg-Size 头与空 payload，push/pull 共用；原生 KV headers_only 回归改期待 HMSG；官方 typed push S83 用户 headers/大小头/空 payload/ACK 状态通过，3事件参考一致；新增1.0就绪评估（未就绪，门禁后置）。

@@ -11,6 +11,7 @@
 - [Kiri 容器冒烟](kiri-testing.md)：用本机 Kiri 容器运行时在真实容器内对比候选与官方 nats-server v2.15.4（原始 TCP 与监控投影）。
 - [Rust 测试代码与参考差分迁移](rust-testing.md)：Rust原生测试、Rust外部参考差分harness、旧Python辅助校验的迁移状态。
 - [官方 nats.rs 客户端测试](nats-rs-client-testing.md)：async-nats 0.53.0 typed JetStream测试、参考差分、官方客户端暴露的零限制归一化bug与修复。
+- [1.0 release 就绪评估](release-1.0-readiness.md)：当前未达到 1.0；多语言官方客户端测试、集中重构、性能 A/B 是达到门槛后的后置阶段。
 
 ## 业务场景
 
@@ -75,10 +76,10 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 
 ## 当前版本
 
-- Rust 包/标签：`v0.89.0`
+- Rust 包/标签：`v0.90.0`
 - 行为目标：`nats-server v2.15.4`
 - 上游提交：`0045630c9d65e23d6173642b071d4c5d78d0de87`
 - INFO 中 `version` 字段：`2.15.4`，表示该协议兼容目标；Rust 产物版本由 `nats-rs --version` 报告。
-- v0.89.0 修复 typed push `push_bound` 生命周期：`js_refresh_push_bindings` 在 UNSUB/自动退订/断开/二次 CONNECT 后按 deliver_subject 实际订阅兴趣重新计算并清除非绑定状态，官方 S82 验证创建未绑定→首次订阅绑定→drop订阅流退订解除→再次订阅重绑定并交付/ACK 一条消息的5个监控事件与参考一致。S76–S82 共七个官方 typed push/pull 新场景均与 nats-server v2.15.4 归一化事件一致。仍不覆盖跨 gateway/leafnode 兴趣、clustered active 选举、heartbeat/flow control、持久化/集群等，详见 [官方 nats.rs 客户端测试](nats-rs-client-testing.md)。
+- v0.90.0 修复 JetStream `headers_only` 投递：push/pull 统一通过 `js_delivery_parts` 清空 payload、保留用户 headers 并追加 `Nats-Msg-Size: <原payload字节数>`；原生 KV 回归改为期待 HMSG，官方 S83 typed push 验证带 `X-Test: yes` 的5字节消息与无用户头的7字节消息分别交付空 payload 与 `Nats-Msg-Size: 5/7`，3个监控事件与参考一致。新增 [1.0 就绪评估](release-1.0-readiness.md)：结论未达到1.0，不创建v1.0.0；多语言客户端矩阵、重构、性能A/B暂不启动。
 - v0.1.0 至 v0.51.0 的场景文档与验证证据仍在仓库历史及各自 `artifacts/verification/` 目录中保留。
 - 未实现范围与后续轮次计划见[验证与覆盖边界](verification.md#未实现范围)。
