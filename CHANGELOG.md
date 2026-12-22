@@ -2,6 +2,19 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.68.0] - 2026-12-22
+
+### 新增/覆盖
+
+- 官方 `async-nats 0.53.0` typed新增 **S64 max_ack_pending=2 释放槽后同一批重投旧pending+交付新消息** `s64_max_ack_pending_refill_batch_official_nats_rs_client_reference_differential`：验证满槽释放后新容量、redelivery优先顺序、delivered与first-consumer floor组合。
+- 流程：发布hello/world!!/third!!；C1 explicit filter orders.> `max_ack_pending=2`、`ack_wait=250ms`；批量fetch2交付hello+world不ACK满槽；等待400ms hello到期；先ACK world释放1槽（hello首次1未ACK floor0/0）；下一次官方批量fetch2应同时得到redelivery hello与new third!!；先ACK较新的third，再ACK重投hello；
+- **7 normalized events**：初始、批量首交hello+world、ACK world释放槽、批量refill[redelivery hello, new third]、ACK third、ACK hello、断开；候选=参考全部事件；
+- 断言：初始pending3/ack0；首交delivered2/2/ackpending2/pending1；ACK world后floor0/0/ackpending1/pending1；refill后delivered consumer_seq4（hello重投3+third新4）/stream_seq3（max保留2→新3）、redelivered1（仅hello）、ackpending2/pending0/floor0/0；ACK third而重投hello仍pending：floor仍0/0/ackpending1/redelivered1；ACK重投hello后无active：floor consumer4/stream3、ackpending0/pending0/redelivered0；API counters2/0/5；
+- 实测 `S64 max_ack_pending refill batch official nats.rs client reference differential: PASS (7 normalized events)`；无需额外服务端改动，验证v0.62 available slots释放后再分配、redelivery优先、new capacity计算，以及v0.67 first_consumer_seq/delivered stream max修复组合。
+- clean并发阶段暴露S57 Progress时序边缘（ack_wait600ms、进度300ms、再等400ms的余量仅200ms，机器调度慢时可能误重投）：统一S53/S57进度场景为ack_wait1000ms、Progress在500ms、之后等700ms（距首次1200>1000、距Progress700<1000），余量300ms；S53/S57复跑实际PASS，不放宽断言。
+- Rust总 **130通过**：库单元34 + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream20 + Rust参考差分 **27**（2 raw Rust + **25**官方async-nats：S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50/S51/S52/S53/S54/S55/S56/S57/S58/S59/S60/S61/S62/S63/S64）。
+- 参考差分共 **27测试 / 215 normalized events**（raw22 + official193）；版本0.68.0、仍44场景/220图；clean summary增加s64 pass/events7；当前docs/README同步；Rust-only clean WSL证据`artifacts/verification/v0.68.0/`；旧Python套件本版未计通过；边界不外推更复杂同时多redelivery+多new、负值配置、主动timer/push等。
+
 ## [0.67.0] - 2026-12-22
 
 ### 真实服务端修复/覆盖（S63暴露两处）
@@ -1952,3 +1965,4 @@
 [0.65.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.65.0
 [0.66.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.66.0
 [0.67.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.67.0
+[0.68.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.68.0
