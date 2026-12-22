@@ -2,6 +2,18 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.65.0] - 2026-12-22
+
+### 新增/覆盖
+
+- 官方 `async-nats 0.53.0` typed新增 **S62 max_ack_pending=2 多槽限流与混合新/旧pending** `s62_max_ack_pending_two_official_nats_rs_client_reference_differential`：验证v0.62限流在正数多槽及乱序ACK下正确。
+- 流程：发布hello/world!!/third!!三条；C1 explicit filter orders.> `max_ack_pending=2`；官方批量fetch max_messages2交付hello、world均不ACK（满2槽）；探测第三次新交付不得出现third；ACK hello释放1槽；下一次pull交付third（new_messages容量1）；先ACK较新的third，此时较老world仍active（gap），floor不能推进；再ACK world，无active后floor到delivered3/3。
+- **8 normalized events**：初始、批量首交hello+world、满槽探测third、ACK hello后、third交付、ACK third后、ACK world后、断开；候选=参考全部事件；
+- 断言：初始pending3/ackpending0；批量首交delivered2/2/ackpending2/pending1；探测保持2/2；ACK hello后floor1/1/ackpending1/pending1；third交付3/3/ackpending2/pending0/floor仍1/1；ACK third后floor仍1/1（world consumer2/stream2仍pending形成gap）/ackpending1/pending0；ACK world后floor3/3/ackpending0；API counters2/0/5；
+- 实测 `S62 max_ack_pending two multi-slot official nats.rs client reference differential: PASS (8 normalized events)`；无需额外服务端改动，v0.62多槽可用容量与v0.56连续floor实现自然通过。
+- Rust总 **127通过**：库单元33 + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream20 + Rust参考差分 **25**（2 raw Rust + **23**官方async-nats：S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50/S51/S52/S53/S54/S55/S56/S57/S58/S59/S60/S61/S62）。
+- 参考差分共 **25测试 / 202 normalized events**（raw22 + official180）；版本0.65.0、仍44场景/220图；clean summary增加s62 pass/events8；当前docs/README同步；Rust-only clean WSL证据`artifacts/verification/v0.65.0/`；旧Python套件本版未计通过；边界不外推max_ack_pending负值、多槽同时重投/新旧混合满槽复杂、主动timer/push等。
+
 ## [0.64.0] - 2026-12-22
 
 ### 新增/覆盖
@@ -1918,3 +1930,4 @@
 [0.62.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.62.0
 [0.63.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.63.0
 [0.64.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.64.0
+[0.65.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.65.0
