@@ -2,6 +2,32 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.48.0] - 2026-12-22
+
+### 新增/覆盖
+
+- 官方 `async-nats 0.53.0` 客户端参考差分新增 **S46 多pending同时ack_wait到期重投聚合**：
+  - `tests/reference_differential.rs` 新增 `s46_multi_pending_ack_wait_official_nats_rs_client_reference_differential`；
+  - 官方 typed create stream/publish hello+world!!/create pull consumer C1 explicit filter orders.> ack_wait=250ms；
+  - 官方 `fetch().max_messages(2).messages()` 批量收取hello/world!!均不ACK；等待400ms超时；第二次官方批量fetch两条均重投；官方逐条`message.ack().await`；
+  - 6 normalized events：初始consumer、两条首次交付、两条到期重投、两条ACK、streams+consumers+config综合、断开后；参考=候选全部6事件；
+  - 显式断言：初始pending2/ack_pending0；首次交付delivered consumer_seq2/stream_seq2、ack_pending2、pending0、num_redelivered0；重投delivered4/2、num_redelivered2（两条pending聚合）、ack_pending2；逐条ACK后ack_floor4/2、num_redelivered0、ack_pending0、pending0；全程API counters2/0/5；
+  - 实测 `S46 multi-pending ack_wait official nats.rs client reference differential: PASS (6 normalized events)`；无需新增服务端算法，既有BTreeMap pending按consumer_seq排序重投与聚合统计通过官方客户端参考差分；
+- 覆盖边界：仍为到期后下一次批量pull按需重投（lazy）；新增两条pending同时超时的聚合计数与逐条ACK验证，不外推持续waiting后台定时推送/push、多次连续超时或NAK、max_deliver、延迟NAK、乱序ACK/重投中途ACK等。
+- Rust测试总 **110通过**：库单元32 + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream20 + Rust参考差分 **9**（2 raw Rust + **7**官方 async-nats客户端：S40/S41/S42/S43/S44/S45/S46）。
+- 参考差分共 **9测试 / 101 normalized events**（raw22 + official79：S40 9+S41 18+S42 16+S43 12+S44 10+S45 8+S46 6）。
+- clean-test/`clean-rust-test.sh` summary增加 `official_nats_rs_client_s46:pass` 与 events6；版本 **0.48.0**；仍44场景/220图；`docs/nats-rs-client-testing.md`新增S46章节；README/docs README/architecture/verification/traceability/upstream-baseline/CHANGELOG同步。
+
+### 验证结果（v0.48.0 clean run）
+
+- 干净环境使用 `scripts/clean-rust-test.sh` Rust-only clean WSL：全新mktemp工作根/CARGO_HOME/target/release；官方nats-server参考从缓存官方nats:2.15.4 Kiri镜像提取；crates.io不可用，经RSProxy镜像恢复registry后仅复制registry/index cache及镜像config到全新CARGO_HOME offline；
+- Rust **110通过0失败**；参考差分9测试实际全部PASS（共101 normalized events）；fmt/clippy/版本文档/release build全部PASS；summary `passed:true`/`clean_work_root_removed_on_exit:true`/`legacy_python_clean_test:not-run-offline`；证据 `artifacts/verification/v0.48.0/`；
+- 诚实说明：传统Python/nats-py 77步套件因外网下载不稳定本版未运行、未计为通过（最后通过证据v0.43）；本次通过Rust-only WSL clean验证；历史Python辅助校验仍保留，不宣称已无Python。
+
+### 未实现边界
+
+- 除lazy ack_wait到期重投（单pending S45、两pending聚合 S46）外，其余未实现边界同上版：持续waiting后台定时主动重投/push、多次NAK/max_deliver/延迟NAK/乱序ACK、cluster/file/Raft等未实现或未对齐。
+
 ## [0.47.0] - 2026-12-22
 
 ### 新增/覆盖
@@ -1642,3 +1668,4 @@
 [0.45.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.45.0
 [0.46.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.46.0
 [0.47.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.47.0
+[0.48.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.48.0

@@ -26,10 +26,10 @@
 
 ## 验证
 
-- 库单元 32；monitoring **17**（其中 `jsz_disabled_projection_query_validation_and_error_order` 专测 S38：8 合法路径完整对象、15 个 400、请求计数23）；总 Rust **109 通过**；
+- 库单元 32；monitoring **17**（其中 `jsz_disabled_projection_query_validation_and_error_order` 专测 S38：8 合法路径完整对象、15 个 400、请求计数23）；总 Rust **110 通过**；
 - 差分 `tests/differential/monitoring_jsz.py`：**25 个归一化事件一致**（10 合法 disabled 投影 +15 错误：10类 bool/int/overflow、2个顺序、leader-only 1/true、JS off filtered 文案）；
 - HTTP interop `tests/interop/monitoring_jsz.py`：参考/候选各 **25 检查**，完整 disabled JSON 精确比较与400原文；
-- clean-test 当前共 **77 步**（S38 引入时63步；S39 增91–93日志；S40 增94–96日志；v0.36 Kiri仍第68步/97日志；v0.37增S41第69/70步/日志98–100并更新Kiri为9检查；v0.38增S42第71/72步/日志101–103；v0.39增S43第73/74步/日志104–106；v0.40增S44第75/76步/日志107–109；v0.41增Rust外部参考差分第77步/日志110；v0.42该步增加S43 Rust参考差分12事件（与S44共22）；v0.43新增官方async-nats客户端S43/S44参考差分；v0.44新增官方客户端S42动态16事件；v0.45新增官方客户端S40动态9事件；v0.46新增官方客户端S41动态18事件；v0.47新增S45 ack_wait到期后下一次pull重投8事件（共8测试，95 events））；当前证据目录 `artifacts/verification/v0.47.0/`；版本检查 **44 场景/220 图**。
+- clean-test 当前共 **77 步**（S38 引入时63步；S39 增91–93日志；S40 增94–96日志；v0.36 Kiri仍第68步/97日志；v0.37增S41第69/70步/日志98–100并更新Kiri为9检查；v0.38增S42第71/72步/日志101–103；v0.39增S43第73/74步/日志104–106；v0.40增S44第75/76步/日志107–109；v0.41增Rust外部参考差分第77步/日志110；v0.42该步增加S43 Rust参考差分12事件（与S44共22）；v0.43新增官方async-nats客户端S43/S44参考差分；v0.44新增官方客户端S42动态16事件；v0.45新增官方客户端S40动态9事件；v0.46新增官方客户端S41动态18事件；v0.47新增S45 ack_wait到期后下一次pull重投8事件；v0.48新增S46多pending到期重投6事件（共9测试，101 events））；当前证据目录 `artifacts/verification/v0.48.0/`；版本检查 **44 场景/220 图**。
 
 ## 不包含 / 明确未对齐
 
@@ -147,7 +147,7 @@ sequenceDiagram
 | leader-only JS off | errSkipZreq wrap →400 filtered response: not leader | JS off leader_only check→Err400同文案 | Rust leader-only=1/true；差分/互操作 |
 | config 结构体/omitempty | Config整体非omitempty但零值子字段omitempty；Limits等指针/omitempty省略 | JSON config仅 max_memory/max_storage；无limits/account_details/meta | 完整对象断言 |
 | JetStream on | 见 S39 | `config.jetstream=true` 进入 S39 pristine/store_dir 分支，非原始返回501 | Rust `jsz_enabled_pristine_projection_option_rules_and_unsupported_states`；S39 28事件/28检查 |
-| 回归 | S12/S37/S38/S39/S40 | `/jsz`独立分支；`/subsz`等不变 | Rust109通过；clean-test77步（含Kiri 9检查） |
+| 回归 | S12/S37/S38/S39/S40 | `/jsz`独立分支；`/subsz`等不变 | Rust110通过；clean-test77步（含Kiri 9检查） |
 
 **差分结果**：`monitoring_jsz.py` 25 个归一化事件一致（JS off 10 合法 +15 错误）。
 
