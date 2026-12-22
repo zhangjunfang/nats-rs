@@ -53,13 +53,13 @@
 
 ## 验证
 
-- Rust 总 **112 通过，0 失败**（库单元32 + core15 + governance8 + authorization6 + TLS3 + monitoring **17** + JetStream20）；新增 `jsz_dynamic_usage_api_counters_and_stream_details`：
+- Rust 总 **113 通过，0 失败**（库单元32 + core15 + governance8 + authorization6 + TLS3 + monitoring **17** + JetStream20）；新增 `jsz_dynamic_usage_api_counters_and_stream_details`：
   - missing INFO API 1/1；create后 top2/1、accounts detail无 stream_detail；streams1 details空 state；config选项 metadata剥离；raft flags；
   - 两条普通 publish 后 messages/bytes/memory 与 stream state；consumer create后 top3/1、consumers_leader1、stream state consumer_count1；STREAM/CONSUMER INFO后 top5/1；存在 consumer 时 `?consumers=1` 返回 consumer_detail（S43补齐）；
   - S39测试更新：missing INFO后动态200/1/1、accounts usage而非旧501，consumer detail仍501；
 - 差分 `tests/differential/monitoring_jsz_dynamic.py`：参考/候选 **22 个归一化事件一致**：missing API后3 + create后7 + 第一消息2 + 第二消息2 + consumer后3 + STREAM INFO后1 + CONSUMER INFO后3 + 断开后1；normalize server_id/now/config max_memory/max_storage/store_dir/所有 RFC3339时间戳/多stream排序；
 - HTTP interop `tests/interop/monitoring_jsz_dynamic.py`：参考/候选各 **22 检查**，逐事件完整顶层字段、account_details、stream_detail/state/config（程序化构造预期，覆盖上述全部键与值）；
-- clean-test **77步**：第71 S42差分/日志101，第72 S42 interop/日志102–103；v0.39新增S43第73/74步/日志104–106；Kiri仍第68步/日志97；当前证据 `artifacts/verification/v0.50.0/`；版本检查 **44 场景/220 图**。
+- clean-test **77步**：第71 S42差分/日志101，第72 S42 interop/日志102–103；v0.39新增S43第73/74步/日志104–106；Kiri仍第68步/日志97；当前证据 `artifacts/verification/v0.51.0/`；版本检查 **44 场景/220 图**。
 
 ## 1. 业务流程图
 

@@ -386,6 +386,7 @@ struct JsPending {
     deliveries: u64,
     delivered_at: tokio::time::Instant,
     redeliver_at: Option<tokio::time::Instant>,
+    exhausted: bool,
 }
 
 type JsDelivery = (String, Option<Vec<u8>>, String, Vec<u8>);
@@ -2206,7 +2207,11 @@ fn js_consumer_json(
             "consumer_seq": consumer.ack_floor_consumer_seq,
             "stream_seq": consumer.ack_floor_stream_seq,
         },
-        "num_ack_pending": consumer.pending.len(),
+        "num_ack_pending": consumer
+            .pending
+            .values()
+            .filter(|pending| !pending.exhausted)
+            .count(),
         "num_redelivered": consumer
             .pending
             .values()
@@ -2268,15 +2273,38 @@ fn js_consumer_next(
             .and_then(Value::as_u64)
             .unwrap_or(30_000_000_000),
     );
+    let max_deliver = consumer_snapshot
+        .config
+        .get("max_deliver")
+        .and_then(Value::as_i64)
+        .unwrap_or(-1);
+    let mut exhausted = Vec::new();
     let mut redelivery_keys: Vec<(u64, u64)> = consumer_snapshot
         .pending
         .iter()
-        .filter(|(_, pending)| match pending.redeliver_at {
-            Some(redeliver_at) => now >= redeliver_at,
-            None => now.saturating_duration_since(pending.delivered_at) >= ack_wait,
+        .filter(|(stream_seq, pending)| {
+            let due = match pending.redeliver_at {
+                Some(redeliver_at) => now >= redeliver_at,
+                None => now.saturating_duration_since(pending.delivered_at) >= ack_wait,
+            };
+            if due && max_deliver >= 0 && pending.deliveries >= max_deliver as u64 {
+                exhausted.push(**stream_seq);
+                false
+            } else {
+                due
+            }
         })
         .map(|(stream_seq, pending)| (pending.consumer_seq, *stream_seq))
         .collect();
+    if !exhausted.is_empty() {
+        if let Some(consumer) = stream.consumers.get_mut(consumer_name) {
+            for stream_seq in exhausted {
+                if let Some(pending) = consumer.pending.get_mut(&stream_seq) {
+                    pending.exhausted = true;
+                }
+            }
+        }
+    }
     redelivery_keys.sort_unstable();
     let redelivery_messages: Vec<JsMessage> = redelivery_keys
         .into_iter()
@@ -2320,7 +2348,11 @@ fn js_consumer_next(
             delivery_count,
             message.seq,
             consumer_seq,
-            consumer.pending.len(),
+            consumer
+                .pending
+                .values()
+                .filter(|pending| !pending.exhausted)
+                .count(),
         );
         deliveries.push((message.subject, message.headers, ack_subject, message.data));
     }
@@ -2337,6 +2369,7 @@ fn js_consumer_next(
                 deliveries: 1,
                 delivered_at: now,
                 redeliver_at: None,
+                exhausted: false,
             },
         );
         let ack_subject = ack_reply_subject(
@@ -2345,7 +2378,11 @@ fn js_consumer_next(
             1,
             message.seq,
             consumer_seq,
-            consumer.pending.len(),
+            consumer
+                .pending
+                .values()
+                .filter(|pending| !pending.exhausted)
+                .count(),
         );
         deliveries.push((message.subject, message.headers, ack_subject, message.data));
     }
@@ -2430,6 +2467,7 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
                     deliveries: 1,
                     delivered_at: now,
                     redeliver_at: None,
+                    exhausted: false,
                 },
             );
         }

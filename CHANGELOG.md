@@ -2,6 +2,32 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.51.0] - 2026-12-22
+
+### 新增/修复（真实服务端行为）
+
+- **实现consumer `max_deliver` 上限**：`src/server.rs` `JsPending` 新增`exhausted`；`js_consumer_next`读取consumer config `max_deliver`（缺省-1不限），对已到期且`pending.deliveries >= max_deliver`的消息不再加入redelivery batch，标记`exhausted=true`（保留记录用于redelivered统计），并继续用同批容量交付后续新消息。
+- 投影/ACK统计对齐：`num_ack_pending`与ACK reply pending计数仅计未exhausted entries；`num_redelivered`仍计deliveries>1（消耗完的已重投消息在参考中仍计入redelivered统计）；`num_pending`仍按stream future seq/filter计算。
+- 官方 `async-nats 0.53.0` typed新增 **S49 max_deliver** 参考差分：
+  - `tests/reference_differential.rs`新增 `s49_max_deliver_official_nats_rs_client_reference_differential`；
+  - typed publish hello/world!!，create C1 explicit filter orders.> `max_deliver=2`、ack_wait250ms；first fetch hello不ACK→400ms→redelivery hello（第2次交付）不ACK→400ms→第三次pull不再重投hello，直接交付下一条world!!→ACK world；
+  - 6 normalized events：初始、第一次hello交付、第一次到期重投、max_deliver耗尽后下一条新消息交付、ACK新消息、断开；参考=候选全部6事件；
+  - 断言：初始pending2；首次consumer_seq1/stream_seq1/redelivered0/ackpending1；重投2/1/redelivered1/ackpending1；耗尽后下一次交付world consumer_seq3/stream_seq2、redelivered仍1（exhausted hello仍计入唯一已重投消息）、ackpending1、num_pending0；ACK world后ack_floor3/2、redelivered仍1、ackpending0、pending0；API counters全程2/0/5；
+  - 修复前官方差分实际失败仅event3 `num_redelivered reference1 candidate0`：首版简单remove pending导致消耗完记录被遗忘；改为保留exhausted记录并从ack_pending剔除后全部事件相等；实测 `S49 max_deliver official nats.rs client reference differential: PASS (6 normalized events)`。
+- Rust测试总 **113通过**：库单元32 + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream20 + Rust参考差分 **12**（2 raw Rust + **10**官方 async-nats客户端：S40/S41/S42/S43/S44/S45/S46/S47/S48/S49）。
+- 参考差分共 **12测试 / 122 normalized events**（raw22 + official100：S40 9+S41 18+S42 16+S43 12+S44 10+S45 8+S46 6+S47 7+S48 8+S49 6）。
+- clean-test/`clean-rust-test.sh` summary增加 `official_nats_rs_client_s49:pass` 与 events6；版本 **0.51.0**；仍44场景/220图；`docs/nats-rs-client-testing.md`新增S49章节；README/docs README/architecture/verification/traceability/upstream-baseline/CHANGELOG同步。
+
+### 验证结果（v0.51.0 clean run）
+
+- 干净环境使用 `scripts/clean-rust-test.sh` Rust-only clean WSL：全新mktemp工作根/CARGO_HOME/target/release；官方nats-server参考从缓存官方nats:2.15.4 Kiri镜像提取；crates.io不可用，经RSProxy镜像恢复registry后仅复制registry/index cache及镜像config到全新CARGO_HOME offline；
+- Rust **113通过0失败**；参考差分12测试实际全部PASS（共122 normalized events）；fmt/clippy/版本文档/release build全部PASS；summary `passed:true`/`clean_work_root_removed_on_exit:true`/`legacy_python_clean_test:not-run-offline`；证据 `artifacts/verification/v0.51.0/`；
+- 诚实说明：传统Python/nats-py 77步套件因外网下载不稳定本版未运行、未计为通过（最后通过证据v0.43）；本次通过Rust-only WSL clean验证；历史Python辅助校验仍保留，不宣称已无Python。
+
+### 未实现边界
+
+- max_deliver当前验证上限2的单pending到期耗尽并跳转后续新消息；不覆盖max_deliver1、0/负值特殊语义、多pending部分耗尽混合、耗尽消息后续手动ACK/DELETE语义、持续waiting后台主动重投/push等；其他未实现边界同上版。
+
 ## [0.50.0] - 2026-12-22
 
 ### 新增/修复（真实服务端行为）
@@ -1722,3 +1748,4 @@
 [0.48.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.48.0
 [0.49.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.49.0
 [0.50.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.50.0
+[0.51.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.51.0
