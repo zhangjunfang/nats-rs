@@ -146,8 +146,8 @@
 
 ## 测试计数与 clean-test
 
-- Rust 总 **123通过**：库单元**33** + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream **20** + Rust参考差分 **21**（2原始TCP Rust harness + **19**官方 async-nats客户端 harness：S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50/S51/S52/S53/S54/S55/S56/S57/S58）。
-- 普通 cargo test 无 env：21个参考差分条件skip返回计通过；Rust原生新增max_deliver0归一化回归默认实际运行（库单元33）。`tests/jetstream.rs` 新增回归与官方客户端typed Config同构，任何环境都运行。
+- Rust 总 **124通过**：库单元**33** + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream **20** + Rust参考差分 **22**（2原始TCP Rust harness + **20**官方 async-nats客户端 harness：S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50/S51/S52/S53/S54/S55/S56/S57/S58/S59）。
+- 普通 cargo test 无 env：22个参考差分条件skip返回计通过；Rust原生新增max_deliver0归一化回归默认实际运行（库单元33）。`tests/jetstream.rs` 新增回归与官方客户端typed Config同构，任何环境都运行。
 - clean-test仍77步，第77步设置env运行13个参考差分（日志110）；summary包含官方客户端 S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50 checks/events。
 - **v0.44.0/v0.45.0 实际 clean 证据**：PyPI/GitHub/crates.io网络不可用，传统Python77步套件未通过、不计；新增并运行 `scripts/clean-rust-test.sh` Rust-only clean WSL：全新工作根/CARGO_HOME/target，Rust114通过0失败（v0.52），参考差分13测试/127 normalized events实际PASS（日志110），summary `passed:true`/`legacy_python_clean_test:not-run-offline`。传统套件最后通过证据仍为v0.43。
 - 客户端依赖来自 nats-io/nats.rs 的 crates.io 发布；WSL干净环境编译缓存独立，随后清理。
@@ -192,3 +192,8 @@
 ### v0.61.0 新增：S58 Double TERM ACK确认与终结
 
 `s58_double_term_ack_official_nats_rs_client_reference_differential`：官方`double_ack_with(AckKind::Term).await`带reply inbox发送+TERM并等确认→下一pull直接world→ACK world；6 normalized events候选=参考；确认后floor1/1/red0/ackpending0/pending1；world2/2/ackpending1/pending0；ACK world floor2/2/ackpending0；API2/0/5；PASS。无需新服务端改动，验证v0.58 reply wrapper与v0.57 TERM贯通；边界不外推非法reply/多确认乱序/其他组合等。
+
+
+### v0.62.0 新增：S59 max_ack_pending=1限制新交付
+
+`s59_max_ack_pending_official_nats_rs_client_reference_differential`：首交hello不ack，probe fetch max1 expires400ms不得收到world；ACK hello后下一pull交付world并ACK；7 normalized events候选=参考；实现js_consumer_next active非exhausted pending计数与可用slot限制，重投不占新slot；断言首交1/1/ackpending1/pending1；探测保持；ACK hello floor1/1/ackpending0/pending1；world2/2/ackpending1/pending0；ACK world floor2/2/ackpending0；API2/0/5；PASS。边界不外推max_ack_pending0/多槽/重投占槽/混合exhausted/主动timer/push等。

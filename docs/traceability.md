@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.61.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.62.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -707,7 +707,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 |---|---|
 | Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.54.0`；`VERSION` 文件同步为 `0.54.0` |
 | 上游目标版本 | `TARGET_NATS_VERSION="2.15.4"`，`INFO.version="2.15.4"` |
-| Git 标签 | `v0.61.0`（v0.1.0 至 v0.60.0 历史标签保留） |
+| Git 标签 | `v0.62.0`（v0.1.0 至 v0.61.0 历史标签保留） |
 | 变更记录 | [CHANGELOG.md](../CHANGELOG.md) |
 | 文档同步检查 | `scripts/check-version.sh` 校验 Cargo/VERSION/CHANGELOG/文档存在同一版本 |
 | 干净环境证据 | [verification.md](verification.md)；`artifacts/verification/v0.54.0/`；旧版本证据保留于各自版本目录 |
@@ -939,3 +939,10 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - 官方typed `double_ack_with(AckKind::Term)`带reply inbox发送+TERM并等待确认；v0.58 wrapper回空确认、v0.57 TERM移除pending并推进连续floor；下一pull直接world并ACK。
 - S58 6 normalized events候选=参考；首交1/1/ackpending1；确认后floor1/1/red0/ackpending0/pending1；world2/2/ackpending1/pending0；ACK world floor2/2/ackpending0；API2/0/5；实际PASS；无额外服务端改动。
 - Rust总**123**（库单元33+core15+governance8+authorization6+TLS3+monitoring17+JetStream20+参考差分21/177 events=raw2+official19）；版本0.61.0、44场景/220图；Rust-only clean WSL通过；旧Python套件本版未计通过；边界不外推非法reply/多确认乱序/其他组合等。
+
+
+## v0.62.0（S59 max_ack_pending上限 + 服务端限流实现）
+
+- js_consumer_next读取max_ack_pending默认1000，统计active非exhausted pending；新消息可用容量min(batch-redeliveries,max_ack_pending-active_pending)；到期重投不增active，exhausted不占名额；旧忽略上限会首交hello未ack时交付world。
+- S59 official typed max_ack_pending1首交hello不ack→probe fetch max1 expires400ms不得交付world→ACK hello→下一pull world→ACK world；7 normalized events候选=参考；API2/0/5；实际PASS。
+- Rust总**124**（库单元33+core15+governance8+authorization6+TLS3+monitoring17+JetStream20+参考差分22/184 events=raw2+official20）；版本0.62.0、44场景/220图；Rust-only clean WSL通过；旧Python套件本版未计通过；边界不外推max_ack_pending0/多槽/重投占槽/混合exhausted/主动timer/push等。

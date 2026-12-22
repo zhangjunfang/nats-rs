@@ -2,6 +2,19 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.62.0] - 2026-12-22
+
+### 真实服务端增强/覆盖
+
+- **实现consumer `max_ack_pending` 对新交付的限流**：`js_consumer_next`读取consumer config `max_ack_pending`（缺省1000）并统计当前active（非exhausted）pending数量；新消息可用batch容量受`max_ack_pending - active_pending`限制；已有pending的到期重投不增加active数量，仍按重投batch处理；exhausted不占ack名额。旧候选忽略max_ack_pending，在hello未ACK时仍交付world。
+- 官方 `async-nats 0.53.0` typed新增 **S59 max_ack_pending** `s59_max_ack_pending_official_nats_rs_client_reference_differential`：
+  - C1 explicit filter orders.> `max_ack_pending=1`；首次fetch hello不ACK；随后官方`fetch().max_messages(1).expires(400ms).messages()`探测world交付，在等待窗口内不得收到新消息；ACK hello后下一pull成功交付world!!并普通ACK；
+  - **7 normalized events**：初始、首交hello、探测受限于max_ack_pending后、ACK hello后、world交付、ACK world、断开；候选=参考；
+  - 断言：初始pending2/ackpending0；首交seq1/1/ackpending1/pending1；探测后delivered仍1/1/ackpending1/pending1；ACK hello后floor1/1/ackpending0/pending1；world交付2/2/ackpending1/pending0；ACK world后floor2/2/ackpending0；API counters2/0/5；
+  - 实测 `S59 max_ack_pending official nats.rs client reference differential: PASS (7 normalized events)`；修复前候选会在探测中错误交付world并触发断言。
+- Rust总 **124通过**：库单元33 + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream20 + Rust参考差分 **22**（2 raw Rust + **20**官方async-nats：S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50/S51/S52/S53/S54/S55/S56/S57/S58/S59）。
+- 参考差分共 **22测试 / 184 normalized events**（raw22 + official162）；版本0.62.0、仍44场景/220图；clean summary增加s59 pass/events7；当前docs/README同步；Rust-only clean WSL证据`artifacts/verification/v0.62.0/`；旧Python套件本版未计通过；边界不外推max_ack_pending0/多槽/重投占槽/混合exhausted/主动timer/push等。
+
 ## [0.61.0] - 2026-12-22
 
 ### 新增/覆盖
@@ -1878,3 +1891,4 @@
 [0.59.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.59.0
 [0.60.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.60.0
 [0.61.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.61.0
+[0.62.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.62.0

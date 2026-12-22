@@ -2283,6 +2283,16 @@ fn js_consumer_next(
         .get("max_deliver")
         .and_then(Value::as_i64)
         .unwrap_or(-1);
+    let max_ack_pending = consumer_snapshot
+        .config
+        .get("max_ack_pending")
+        .and_then(Value::as_u64)
+        .unwrap_or(1000) as usize;
+    let active_pending = consumer_snapshot
+        .pending
+        .values()
+        .filter(|pending| !pending.exhausted)
+        .count();
     let mut exhausted = Vec::new();
     let mut redelivery_keys: Vec<(u64, u64)> = consumer_snapshot
         .pending
@@ -2316,7 +2326,10 @@ fn js_consumer_next(
         .take(batch)
         .filter_map(|(_, stream_seq)| stream.messages.get(&stream_seq).cloned())
         .collect();
-    let remaining = batch.saturating_sub(redelivery_messages.len());
+    let available_ack_slots = max_ack_pending.saturating_sub(active_pending);
+    let remaining = batch
+        .saturating_sub(redelivery_messages.len())
+        .min(available_ack_slots);
     let filter = consumer_snapshot.filter_subject.as_deref();
     let new_messages: Vec<JsMessage> = if remaining == 0 {
         Vec::new()
