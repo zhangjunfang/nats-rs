@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.58.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.59.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -707,7 +707,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 |---|---|
 | Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.54.0`；`VERSION` 文件同步为 `0.54.0` |
 | 上游目标版本 | `TARGET_NATS_VERSION="2.15.4"`，`INFO.version="2.15.4"` |
-| Git 标签 | `v0.58.0`（v0.1.0 至 v0.57.0 历史标签保留） |
+| Git 标签 | `v0.59.0`（v0.1.0 至 v0.58.0 历史标签保留） |
 | 变更记录 | [CHANGELOG.md](../CHANGELOG.md) |
 | 文档同步检查 | `scripts/check-version.sh` 校验 Cargo/VERSION/CHANGELOG/文档存在同一版本 |
 | 干净环境证据 | [verification.md](verification.md)；`artifacts/verification/v0.54.0/`；旧版本证据保留于各自版本目录 |
@@ -918,3 +918,10 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - js_ack拆js_ack_inner处理ACK状态；外层接收reply，在处理后向非空reply inbox publish_internal空确认。旧不回复导致官方double_ack 5s超时；普通无reply ACK行为保持，Progress/TERM/NAK/exhausted逻辑不回归。
 - S55 official typed首交hello`double_ack().await`确认→下一pull直接world→普通ACK；6 normalized events候选=参考；API2/0/5；实际PASS。
 - Rust总**120**（库单元33+core15+governance8+authorization6+TLS3+monitoring17+JetStream20+参考差分18/157 events=raw2+official16）；版本0.58.0、44场景/220图；Rust-only clean WSL通过；旧Python套件本版未计通过；边界不外推double_ack_with其他ACK类型/非法reply/无responder/多确认顺序等。
+
+
+## v0.59.0（S56 Double delayed NAK确认 + 按需到期重投）
+
+- 官方typed `double_ack_with(AckKind::Nak(Some(300ms)))`带reply inbox发送delayed NAK并等待确认；v0.58 reply wrapper回复空确认、v0.50延迟调度保持；到期下一次pull重投hello并ACK。
+- S56 8 normalized events候选=参考；断言NAK确认后至350ms delivered1/1/red0/ackpending1/pending1；重投2/1/red1；ACK后floor2/1/red0/ackpending0/pending1；API2/0/5；实际PASS；无额外服务端改动。
+- Rust总**121**（库单元33+core15+governance8+authorization6+TLS3+monitoring17+JetStream20+参考差分19/165 events=raw2+official17）；版本0.59.0、44场景/220图；Rust-only clean WSL通过；旧Python套件本版未计通过；边界不外推double_ack_with Progress/Term/Ack、非法reply、多确认乱序等。

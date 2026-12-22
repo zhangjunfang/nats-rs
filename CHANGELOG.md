@@ -2,6 +2,18 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.59.0] - 2026-12-22
+
+### 新增/覆盖
+
+- 官方 `async-nats 0.53.0` typed新增 **S56 Double delayed NAK** `s56_double_delayed_nak_official_nats_rs_client_reference_differential`：验证v0.58确认回复机制对非普通ACK类型同样有效，并与v0.50 delayed NAK组合。
+- 流程：C1 explicit filter orders.>；首交hello后官方`first.double_ack_with(AckKind::Nak(Some(Duration::from_millis(300)))).await`发送带reply inbox的delayed NAK并等待确认；立即/100ms/350ms读取accountz；超过300ms后下一次pull重投hello；再普通ACK确认终结。
+- **8 normalized events**：初始、首交hello、double delayed NAK确认后、等待100ms、等待350ms、到期后重投hello、ACK重投、断开；候选=参考全部8事件；
+- 断言：首交1/1/red0/ackpending1；NAK确认后至350ms delivered保持1/1、redelivered0、ackpending1、pending1；重投2/1/redelivered1/ackpending1；ACK后floor2/1/redelivered0/ackpending0/pending1；API counters2/0/5；
+- 实测 `S56 double delayed NAK official nats.rs client reference differential: PASS (8 normalized events)`；无需额外服务端改动，v0.58 reply wrapper对delayed NAK路径正常回复确认，v0.50延迟调度保持。
+- Rust总 **121通过**：库单元33 + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream20 + Rust参考差分 **19**（2 raw Rust + **17**官方async-nats：S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50/S51/S52/S53/S54/S55/S56）。
+- 参考差分共 **19测试 / 165 normalized events**（raw22 + official143）；版本0.59.0、仍44场景/220图；clean summary增加s56 pass/events8；当前docs/README同步；Rust-only clean WSL证据`artifacts/verification/v0.59.0/`；旧Python套件本版未计通过；边界不外推double_ack_with Progress/Term/Ack、非法reply、多确认乱序等。
+
 ## [0.58.0] - 2026-12-22
 
 ### 真实服务端修复/覆盖
@@ -1839,3 +1851,4 @@
 [0.56.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.56.0
 [0.57.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.57.0
 [0.58.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.58.0
+[0.59.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.59.0
