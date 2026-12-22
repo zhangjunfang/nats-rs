@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.52.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.53.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -705,12 +705,12 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 
 | 要求 | 实现/证据 |
 |---|---|
-| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.52.0`；`VERSION` 文件同步为 `0.52.0` |
+| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.53.0`；`VERSION` 文件同步为 `0.53.0` |
 | 上游目标版本 | `TARGET_NATS_VERSION="2.15.4"`，`INFO.version="2.15.4"` |
-| Git 标签 | `v0.52.0`（v0.1.0 至 v0.51.0 历史标签保留） |
+| Git 标签 | `v0.53.0`（v0.1.0 至 v0.51.0 历史标签保留） |
 | 变更记录 | [CHANGELOG.md](../CHANGELOG.md) |
 | 文档同步检查 | `scripts/check-version.sh` 校验 Cargo/VERSION/CHANGELOG/文档存在同一版本 |
-| 干净环境证据 | [verification.md](verification.md)；`artifacts/verification/v0.52.0/`；旧版本证据保留于各自版本目录 |
+| 干净环境证据 | [verification.md](verification.md)；`artifacts/verification/v0.53.0/`；旧版本证据保留于各自版本目录 |
 
 ## 尚未进入追踪矩阵的功能（因此不能宣称总体 1:1）
 
@@ -878,8 +878,8 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - 参考差分12测试共122 normalized events（raw22+official100）；Rust总**113**（32单元+15 core+8 governance+6 authorization+3 TLS+17 monitoring+20 JetStream+12 reference differential）；版本0.51.0、仍44场景/220图；docs同步；边界上限2单pending耗尽跳新消息，不外推上限1/0/负值、多pending部分耗尽混合、耗尽后手动ACK/DELETE、主动timer/push等。
 - clean-rust-test.sh Rust-only clean WSL全新工作根/CARGO_HOME/target；参考从缓存官方nats:2.15.4 Kiri镜像提取；crates.io不可用，经RSProxy恢复registry后仅复制cache+镜像config offline；Rust113通过0失败，fmt/clippy/版本文档/release build全部PASS；summary legacy_python_clean_test:not-run-offline；传统Python套件本版未计通过，不宣称已无Python。
 
-## v0.52.0（官方 async-nats 客户端 S50 max_deliver=1边界）
+## v0.53.0（官方 async-nats 客户端 S50 max_deliver=1边界）
 
 - `tests/reference_differential.rs`新增 `s50_max_deliver_one_official_nats_rs_client_reference_differential`：max_deliver1 ack_wait250ms，hello首交不ack→400ms→下一次pull直接world→ack；5 normalized events候选=参考；断言首次1/1/redelivered0/ackpending1；world2/2/redelivered0/ackpending1/pending0；ACK后ack_floor2/2/ackpending0；API2/0/5；实际PASS。v0.51 exhausted逻辑自然覆盖max1，无额外服务端改动。
-- 参考差分13测试共127 normalized events（raw22+official105）；Rust总**114**（32单元+15 core+8 governance+6 authorization+3 TLS+17 monitoring+20 JetStream+13 reference differential）；版本0.52.0、仍44场景/220图；docs同步；边界覆盖max1/max2，不覆盖0/负值特殊、多pending部分耗尽混合、耗尽后手动ACK/DELETE、主动timer/push等。
+- 参考差分13测试共127 normalized events（raw22+official105）；Rust总**114**（32单元+15 core+8 governance+6 authorization+3 TLS+17 monitoring+20 JetStream+13 reference differential）；版本0.53.0、仍44场景/220图；docs同步；边界覆盖max1/max2，不覆盖0/负值特殊、多pending部分耗尽混合、耗尽后手动ACK/DELETE、主动timer/push等。
 - clean-rust-test.sh Rust-only clean WSL全新工作根/CARGO_HOME/target；参考从缓存官方nats:2.15.4 Kiri镜像提取；crates.io不可用，经RSProxy恢复registry后仅复制cache+镜像config offline；参考差分串行；Rust114通过0失败，fmt/clippy/版本文档/release build全部PASS；summary legacy_python_clean_test:not-run-offline；传统Python套件本版未计通过，不宣称已无Python。
