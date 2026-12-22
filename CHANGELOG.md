@@ -2,6 +2,18 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.78.0] - 2026-12-22
+
+### 新增/覆盖
+
+- 官方 `async-nats 0.53.0` typed新增 **S74 typed push `max_ack_pending=2` 多槽并发交付** `s74_typed_push_max_ack_pending_two_official_nats_rs_client_reference_differential`：验证v0.77 push容量计算对多槽正数有效。
+- 流程：typed push explicit ACK `max_ack_pending=2`；发布已有hello/world!!；订阅后官方PushConsumer同时收到两条且不ACK；再逐条ACK；flush并轮询监控至ackpending0；发布third!!；接收并ACK；监控观察。
+- **4 normalized events**：未绑定0/0/pending2；hello+world均ACK后delivered2/2、floor2/2、pending0/ackpending0；third交付3/3、floor2/2、ackpending1；ACK third floor3/3、ackpending0；候选=参考全部事件；API2/0/5；
+- 实测 `S74 typed push max_ack_pending=2 official nats.rs client reference differential: PASS (4 normalized events)`；无需服务端新增改动，验证v0.77 push新消息容量`max_ack_pending-active_pending=2`允许两槽并发、后ACK触发js_push_deliver无额外待发消息、third新发布按剩余容量交付。
+- clean并发再次暴露既有S53 Progress测试时序边缘（Progress后700ms读回落到hello）；不放宽断言，将S53/S57进度场景余量再拓宽：ack_wait3000ms、Progress前等1000ms；S53在flush后等300ms让异步Progress发送/处理落地，再等2300ms后pull（距首次3600>3000、距Progress合计2600<3000，余量400ms）；S57 Double Progress后2300ms（距Progress2300<3000）；S74不受影响，完整clean复跑通过。
+- Rust总 **140通过**：库单元34 + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream20 + Rust参考差分 **37**（2 raw Rust + **35**官方async-nats：S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50/S51/S52/S53/S54/S55/S56/S57/S58/S59/S60/S61/S62/S63/S64/S65/S66/S67/S68/S69/S70/S71/S72/S73/S74）。
+- 参考差分共 **37测试 / 264 normalized events**（raw22 + official242）；版本0.78.0、仍44场景/220图；clean summary增加s74 pass/events4；当前docs/README同步；Rust-only clean WSL证据`artifacts/verification/v0.78.0/`；旧Python套件本版未计通过；S74只覆盖多槽静态已有+随后new，明确不外推满槽阻塞third/首ACK释放单槽即交付third/重投耗尽/ack_wait timer/delayed NAK/flow control/heartbeat/queue/集群等。
+
 ## [0.77.0] - 2026-12-22
 
 ### 真实服务端修复/覆盖
@@ -2084,3 +2096,4 @@
 [0.75.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.75.0
 [0.76.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.76.0
 [0.77.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.77.0
+[0.78.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.78.0

@@ -797,7 +797,7 @@ async fn run_official_suite(
                 1000
             },
             ack_wait: Duration::from_millis(if progress_ack || double_progress_ack {
-                1000
+                3000
             } else if ack_wait_timeout
                 || max_deliver_zero_max_ack_one
                 || max_deliver_zero_max_ack_one_repeated
@@ -1017,13 +1017,13 @@ async fn run_official_suite(
         let first = official_pull(&consumer).await;
         assert_eq!(first.payload.as_ref(), b"hello");
         observe("/jsz?consumers=1");
-        tokio::time::sleep(Duration::from_millis(500)).await;
+        tokio::time::sleep(Duration::from_millis(1000)).await;
         first
             .double_ack_with(async_nats::jetstream::AckKind::Progress)
             .await
             .expect("official double progress ACK");
         observe("/jsz?consumers=1");
-        tokio::time::sleep(Duration::from_millis(700)).await;
+        tokio::time::sleep(Duration::from_millis(2300)).await;
         let next = official_pull(&consumer).await;
         assert_eq!(next.payload.as_ref(), b"world!!");
         observe("/jsz?consumers=1");
@@ -1084,15 +1084,15 @@ async fn run_official_suite(
         let first = official_pull(&consumer).await;
         assert_eq!(first.payload.as_ref(), b"hello");
         observe("/jsz?consumers=1");
-        tokio::time::sleep(Duration::from_millis(500)).await;
+        tokio::time::sleep(Duration::from_millis(1000)).await;
         first
             .ack_with(async_nats::jetstream::AckKind::Progress)
             .await
             .expect("official progress ACK");
         client.flush().await.unwrap();
-        tokio::time::sleep(Duration::from_millis(30)).await;
+        tokio::time::sleep(Duration::from_millis(300)).await;
         observe("/jsz?consumers=1");
-        tokio::time::sleep(Duration::from_millis(700)).await;
+        tokio::time::sleep(Duration::from_millis(2300)).await;
         let next = official_pull(&consumer).await;
         assert_eq!(next.payload.as_ref(), b"world!!");
         observe("/jsz?consumers=1");
@@ -2933,6 +2933,7 @@ async fn run_official_push_suite(
     store_dir: &Path,
     nak: bool,
     limit: bool,
+    limit_two: bool,
 ) -> Vec<Value> {
     let child = Command::new(binary)
         .args([
@@ -2984,7 +2985,13 @@ async fn run_official_push_suite(
             deliver_policy: async_nats::jetstream::consumer::DeliverPolicy::All,
             ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
             replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
-            max_ack_pending: if limit { 1 } else { 0 },
+            max_ack_pending: if limit {
+                1
+            } else if limit_two {
+                2
+            } else {
+                0
+            },
             ..Default::default()
         })
         .await
@@ -2994,7 +3001,20 @@ async fn run_official_push_suite(
         .messages()
         .await
         .expect("official nats.rs subscribe push deliver subject");
-    if limit {
+    if limit_two {
+        for expected in [b"hello".as_slice(), b"world!!".as_slice()] {
+            let message = tokio::time::timeout(Duration::from_secs(2), messages.next())
+                .await
+                .expect("official typed push two-slot delivery timed out")
+                .expect("official typed push messages ended")
+                .expect("official typed push two-slot delivery error");
+            assert_eq!(message.payload.as_ref(), expected);
+            message
+                .ack()
+                .await
+                .expect("official typed push two-slot ACK");
+        }
+    } else if limit {
         let first = tokio::time::timeout(Duration::from_secs(2), messages.next())
             .await
             .expect("official typed push limited first delivery timed out")
@@ -3092,10 +3112,14 @@ async fn s71_typed_push_consumer_official_nats_rs_client_reference_differential(
     };
     let store_dir = unique_workspace("official-s71");
     let ports = four_ports();
-    let reference_events =
-        run_official_push_suite(&reference, ports[0], ports[1], &store_dir, false, false).await;
-    let candidate_events =
-        run_official_push_suite(&candidate, ports[2], ports[3], &store_dir, false, false).await;
+    let reference_events = run_official_push_suite(
+        &reference, ports[0], ports[1], &store_dir, false, false, false,
+    )
+    .await;
+    let candidate_events = run_official_push_suite(
+        &candidate, ports[2], ports[3], &store_dir, false, false, false,
+    )
+    .await;
     let _ = std::fs::remove_dir_all(&store_dir);
     assert_eq!(reference_events.len(), 4);
     assert_eq!(candidate_events.len(), 4);
@@ -3144,10 +3168,14 @@ async fn s72_typed_push_nak_official_nats_rs_client_reference_differential() {
     };
     let store_dir = unique_workspace("official-s72");
     let ports = four_ports();
-    let reference_events =
-        run_official_push_suite(&reference, ports[0], ports[1], &store_dir, true, false).await;
-    let candidate_events =
-        run_official_push_suite(&candidate, ports[2], ports[3], &store_dir, true, false).await;
+    let reference_events = run_official_push_suite(
+        &reference, ports[0], ports[1], &store_dir, true, false, false,
+    )
+    .await;
+    let candidate_events = run_official_push_suite(
+        &candidate, ports[2], ports[3], &store_dir, true, false, false,
+    )
+    .await;
     let _ = std::fs::remove_dir_all(&store_dir);
     assert_eq!(reference_events.len(), 4);
     assert_eq!(candidate_events.len(), 4);
@@ -3198,10 +3226,14 @@ async fn s73_typed_push_max_ack_pending_one_official_nats_rs_client_reference_di
     };
     let store_dir = unique_workspace("official-s73");
     let ports = four_ports();
-    let reference_events =
-        run_official_push_suite(&reference, ports[0], ports[1], &store_dir, false, true).await;
-    let candidate_events =
-        run_official_push_suite(&candidate, ports[2], ports[3], &store_dir, false, true).await;
+    let reference_events = run_official_push_suite(
+        &reference, ports[0], ports[1], &store_dir, false, true, false,
+    )
+    .await;
+    let candidate_events = run_official_push_suite(
+        &candidate, ports[2], ports[3], &store_dir, false, true, false,
+    )
+    .await;
     let _ = std::fs::remove_dir_all(&store_dir);
     assert_eq!(reference_events.len(), 4);
     assert_eq!(candidate_events.len(), 4);
@@ -3241,6 +3273,63 @@ async fn s73_typed_push_max_ack_pending_one_official_nats_rs_client_reference_di
     }
     eprintln!(
         "S73 typed push max_ack_pending=1 official nats.rs client reference differential: PASS (4 normalized events)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s74_typed_push_max_ack_pending_two_official_nats_rs_client_reference_differential() {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let store_dir = unique_workspace("official-s74");
+    let ports = four_ports();
+    let reference_events = run_official_push_suite(
+        &reference, ports[0], ports[1], &store_dir, false, false, true,
+    )
+    .await;
+    let candidate_events = run_official_push_suite(
+        &candidate, ports[2], ports[3], &store_dir, false, false, true,
+    )
+    .await;
+    let _ = std::fs::remove_dir_all(&store_dir);
+    assert_eq!(reference_events.len(), 4);
+    assert_eq!(candidate_events.len(), 4);
+    for (index, (reference_event, candidate_event)) in reference_events
+        .iter()
+        .zip(candidate_events.iter())
+        .enumerate()
+    {
+        if candidate_event != reference_event {
+            let mut differences = Vec::new();
+            json_differences(reference_event, candidate_event, "", &mut differences);
+            panic!(
+                "official nats.rs S74 typed push max_ack two normalized event {index} differs from nats-server v2.15.4: {differences:#?}"
+            );
+        }
+    }
+    let detail = |index: usize| -> &Value {
+        &reference_events[index]["account_details"][0]["stream_detail"][0]["consumer_detail"][0]
+    };
+    assert_eq!(detail(0)["delivered"]["consumer_seq"], 0);
+    assert_eq!(detail(0)["num_pending"], 2);
+    assert_eq!(detail(1)["delivered"]["consumer_seq"], 2);
+    assert_eq!(detail(1)["delivered"]["stream_seq"], 2);
+    assert_eq!(detail(1)["ack_floor"]["consumer_seq"], 2);
+    assert_eq!(detail(1)["ack_floor"]["stream_seq"], 2);
+    assert_eq!(detail(1)["num_ack_pending"], 0);
+    assert_eq!(detail(1)["num_pending"], 0);
+    assert_eq!(detail(2)["delivered"]["consumer_seq"], 3);
+    assert_eq!(detail(2)["delivered"]["stream_seq"], 3);
+    assert_eq!(detail(2)["ack_floor"]["consumer_seq"], 2);
+    assert_eq!(detail(2)["num_ack_pending"], 1);
+    assert_eq!(detail(3)["ack_floor"]["consumer_seq"], 3);
+    assert_eq!(detail(3)["ack_floor"]["stream_seq"], 3);
+    assert_eq!(detail(3)["num_ack_pending"], 0);
+    for event in &reference_events {
+        assert_eq!(event["api"], json!({"total":2,"errors":0,"level":5}));
+    }
+    eprintln!(
+        "S74 typed push max_ack_pending=2 official nats.rs client reference differential: PASS (4 normalized events)"
     );
 }
 

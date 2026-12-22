@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.77.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.78.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1041,3 +1041,9 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - 修复2 js_ack_inner识别push consumer，普通ACK/+TERM成功及exhausted ACK移除pending后调用js_push_deliver；hello ACK释放唯一槽后world交付，world ACK后third新发布交付。
 - S73 official typed PushConsumer explicit ACK max_ack_pending1：订阅后300ms不得交world；hello ACK→world→ACK；third交付ACK；4 normalized events候选=参考；API2/0/5；实际PASS。仅覆盖静态已有+随后new子集，不外推多槽/满槽重投/耗尽/ack_wait timer/delayed NAK/flow control/heartbeat/queue等。
 - Rust总**139**（库单元34+core15+governance8+authorization6+TLS3+monitoring17+JetStream20+参考差分36/260 events=raw2+official34）；版本0.77.0、44场景/220图；Rust-only clean WSL通过；旧Python套件本版未计通过。
+
+
+## v0.78.0（S74 typed push max_ack_pending=2多槽并发）
+
+- S74 official typed PushConsumer explicit ACK max_ack_pending2并发收已有hello/world均不ACK→逐条ACK→flush/轮询ackpending0→publish third交付ACK；4 normalized events候选=参考；API2/0/5；实际PASS；无服务端新增算法，验证v0.77 push容量max-active与ACK触发/新交付。
+- Rust总**140**（库单元34+core15+governance8+authorization6+TLS3+monitoring17+JetStream20+参考差分37/264 events=raw2+official35）；版本0.78.0、44场景/220图；Rust-only clean WSL通过；旧Python套件本版未计通过；边界仅静态多槽+随后new，不外推满槽阻塞third/首ACK释放交付third/重投耗尽/ack_wait timer/delayed NAK/flow control/heartbeat/queue等。
