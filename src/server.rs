@@ -2567,7 +2567,14 @@ fn ack_reply_subject(
     )
 }
 
-fn js_ack(state: &mut State, subject: &str, payload: &[u8]) {
+fn js_ack(state: &mut State, subject: &str, payload: &[u8], reply: Option<&str>) {
+    js_ack_inner(state, subject, payload);
+    if let Some(reply) = reply.filter(|value| !value.is_empty()) {
+        state.publish_internal(reply, None, b"");
+    }
+}
+
+fn js_ack_inner(state: &mut State, subject: &str, payload: &[u8]) {
     let tokens: Vec<&str> = subject.split('.').collect();
     if tokens.len() < 9 || tokens[0] != "$JS" || tokens[1] != "ACK" {
         return;
@@ -3547,7 +3554,7 @@ fn publish_client_message(
     payload: &[u8],
 ) {
     if shared.config.jetstream && subject.starts_with("$JS.ACK.") {
-        js_ack(state, subject, payload);
+        js_ack(state, subject, payload, reply);
         return;
     }
     if shared.config.jetstream && subject.starts_with("$JS.API.") {

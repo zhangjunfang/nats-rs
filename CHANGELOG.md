@@ -2,6 +2,19 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.58.0] - 2026-12-22
+
+### 真实服务端修复/覆盖
+
+- **支持Double ACK确认响应**：官方`message.double_ack().await`（以及`double_ack_with`）向`$JS.ACK...`交付subject发送带reply inbox的ACK，并等待服务器向inbox返回确认；候选旧`js_ack`只处理ACK状态、不回复reply inbox，导致官方客户端5s超时`double ack response timed out`。
+- 修复`js_ack`签名接收原始`reply`，拆为`js_ack_inner`处理ACK状态；处理完成后若有非空reply则`publish_internal(reply,None,b"")`返回空确认。所有已有ACK类型（普通、delayed NAK、Progress、TERM、exhausted特殊）均可获得确认；无reply的普通ACK行为不变。
+- 官方typed新增 **S55 Double ACK** `s55_double_ack_official_nats_rs_client_reference_differential`：C1 explicit filter orders.>；首交hello后官方`first.double_ack().await`等待确认；下一pull直接world!!并普通ACK；
+- **6 normalized events**：初始、首交hello、double ACK确认后、world交付、ACK world、断开；候选=参考全部事件；
+- 断言：首交consumer_seq1/stream_seq1/ackpending1；double ACK后floor1/1、redelivered0、ackpending0、pending1；下一pull world seq2/2、ackpending1、pending0；ACK world后floor2/2、ackpending0；API counters2/0/5；
+- 实测 `S55 double ACK official nats.rs client reference differential: PASS (6 normalized events)`；修复前候选超时失败，修复后通过。
+- Rust总 **120通过**：库单元33 + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream20 + Rust参考差分 **18**（2 raw Rust + **16**官方async-nats：S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50/S51/S52/S53/S54/S55）。
+- 参考差分共 **18测试 / 157 normalized events**（raw22 + official135）；版本0.58.0、仍44场景/220图；clean summary增加s55 pass/events6；当前docs/README同步；Rust-only clean WSL证据`artifacts/verification/v0.58.0/`；旧Python套件本版未计通过；边界不外推double_ack_with其他ACK类型、非法reply/无responder、多确认顺序等。
+
 ## [0.57.0] - 2026-12-22
 
 ### 真实服务端增强/覆盖
@@ -1825,3 +1838,4 @@
 [0.55.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.55.0
 [0.56.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.56.0
 [0.57.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.57.0
+[0.58.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.58.0
