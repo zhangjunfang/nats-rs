@@ -1,0 +1,7 @@
+Kiri engine started
+6fce9f4812eee43ac60bc765635e7c1ff4d56de0aa4ae0652eb416572d90a56e
+nats-rs-clean-rust-ref
+Kiri engine stopped
+reference_source=cached-official-nats:2.15.4-kiri-image
+4ef06dde54af54896b9ea41baf3a1a72ff45ef7de4f345ea73e7d9f987086e7c  /tmp/nats-rs-rust-clean.84qOdt/reference/nats-server-v2.15.4-linux-amd64/nats-server
+nats-server: v2.15.4
