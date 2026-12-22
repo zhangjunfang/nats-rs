@@ -1,10 +1,10 @@
-timestamp_utc=2026-12-22T04:05:02Z
+timestamp_utc=2026-12-22T04:13:53Z
 verification=Rust-only clean WSL verification (official nats.rs client)
 workspace=/mnt/f/DSH-code/nats-rs
-clean_work_root=/tmp/nats-rs-rust-clean.FmPunz
+clean_work_root=/tmp/nats-rs-rust-clean.6zTMJu
 version=0.55.0
 target_nats_server=2.15.4
-head=94a247d4d024be43f0673309f4145fdb206b8657
+head=2184e7033c534a8704673d9c51bf948244aee8c6
 rustc 1.100.1 (20ddd0171 2026-11-25)
 cargo 1.100.1 (3acc79c0c 2026-11-05)
 git version 2.34.1

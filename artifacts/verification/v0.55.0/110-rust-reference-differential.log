@@ -1,5 +1,5 @@
-    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.08s
-     Running tests/reference_differential.rs (/tmp/nats-rs-rust-clean.FmPunz/target/debug/build/nats-rs/d03b4d5e4bbfd775/out/reference_differential-d03b4d5e4bbfd775)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.09s
+     Running tests/reference_differential.rs (/tmp/nats-rs-rust-clean.6zTMJu/target/debug/build/nats-rs/d03b4d5e4bbfd775/out/reference_differential-d03b4d5e4bbfd775)
 
 running 15 tests
 test s40_accountz_official_nats_rs_client_reference_differential ... S40 official nats.rs client reference differential: PASS (9 normalized events)
@@ -28,21 +28,10 @@ test s49_max_deliver_official_nats_rs_client_reference_differential ... S49 max_
 ok
 test s50_max_deliver_one_official_nats_rs_client_reference_differential ... S50 max_deliver one official nats.rs client reference differential: PASS (5 normalized events)
 ok
-test s51_max_deliver_zero_official_nats_rs_client_reference_differential ... 
-thread 's51_max_deliver_zero_official_nats_rs_client_reference_differential' (7248) panicked at tests/reference_differential.rs:1858:5:
-assertion `left == right` failed
-  left: 7
- right: 5
-note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
-FAILED
+test s51_max_deliver_zero_official_nats_rs_client_reference_differential ... S51 max_deliver zero normalization official nats.rs client reference differential: PASS (5 normalized events)
+ok
 test s52_exhausted_ack_official_nats_rs_client_reference_differential ... S52 exhausted ACK official nats.rs client reference differential: PASS (7 normalized events)
 ok
 
-failures:
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 17.66s
 
-failures:
-    s51_max_deliver_zero_official_nats_rs_client_reference_differential
-
-test result: FAILED. 14 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 18.42s
-
-error: test failed, to rerun pass `--test reference_differential`
