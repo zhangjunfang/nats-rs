@@ -125,8 +125,9 @@ bash scripts/clean-test.sh
 1. JetStream/KV：discard_new_per_subject/max_consumers、per-subject bytes/file 占用/压缩/副本；
    overlap 检查；consumer PAUSE/RESUME/GET/RESET/priority/pinned/迁移；ordered consumer 完整
    flow control/heartbeat/重置/重连恢复/inactive GC；KV direct 高级/object store/TTL；
-   DIRECT.GET mirror/source/batch；max_deliver/max_ack_pending；file/Raft/集群；后台 TTL timer；
+   DIRECT.GET mirror/source/batch；file/Raft/集群；后台 TTL timer；
    JetStream 开启时 `/accountz` API活动后动态或 `$SYS` 活动后动态、`/subsz` JS on、`/jsz` JS on 有 stream/API 活动的动态 JSInfo（S38 对齐 disabled，S39 仅对齐原始空账户，S40 仅普通主题G与原始SYS）。
+- **v0.74.0 状态更新**：此前的“max_deliver/max_ack_pending 未实现”已过时。当前已实现并由官方 async-nats 客户端 S45–S70 覆盖单节点内存pull consumer的子集：ack_wait到期按需重投、delayed NAK、Progress/TERM/Double ACK、max_deliver 1/2/0归一与耗尽、max_ack_pending 1/2/0归一、满槽重投、耗尽释放槽、重投后耗尽及这些子集的部分组合。仍不声称完整：持续waiting后台主动timer重投、更多轮次/更复杂交错、其它非法特殊值、push/flow control/heartbeat、file/Raft等仍属未完成范围。历史S43/S44“明确未对齐”段落保留其当时版本边界，不代表v0.74.0当前总边界。
 2. 集群拓扑：routes/gateway/leafnode/gossip/路由兴趣/队列权重/离线；非空 topology 监控详情。
 3. 传输：TLS allow_non_tls/verify optional/verify_and_map/cipher/curve/pinned certs/OCSP/CRL、
    WebSocket、route/leaf/gateway TLS、客户端出站 TLS、证书热重载。
