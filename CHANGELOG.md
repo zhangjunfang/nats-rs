@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.83.0] - 2026-12-22
+
+- 修复`max_ack_pending=-1`运行时误按1000处理：pull `js_consumer_next`与push `js_push_deliver`旧用`Value::as_u64().unwrap_or(1000)`导致-1回退1000。新增`js_max_ack_pending_slots(limit:i64)`，-1（及归一后的其它负值）映射`usize::MAX` unlimited，0保持0、正数原值；两路径统一使用。原生回归扩展断言-1/-2→MAX、0/1/1000原值，不新增函数，Rust总仍141。
+- 参考差分保持38/267；版本0.83.0、44场景/220图；Rust-only clean WSL通过；旧Python套件本版未计通过。仅覆盖pull/push新消息slot上限计算；不包含push后台timer、完整floor状态机等未完成项。
+
 ## [0.82.0] - 2026-12-22
 
 - 按上游`setConsumerConfigDefaults`：`MaxAckPending==0 && AckPolicy!=AckNone`才缺省1000；AckNone保持0。候选旧无条件缺省1000/0→1000，现parser读取归一后ack_policy，AckNone缺失或显式0均保留0；explicit ack缺失/0→1000、<-1→-1、正数/-1保持。

@@ -2273,6 +2273,10 @@ fn js_consumer_list_item(stream: &JsStream, stream_name: &str, consumer: &JsCons
     item
 }
 
+fn js_max_ack_pending_slots(limit: i64) -> usize {
+    usize::try_from(limit).unwrap_or(usize::MAX)
+}
+
 fn js_consumer_next(
     state: &mut State,
     stream_name: &str,
@@ -2307,11 +2311,13 @@ fn js_consumer_next(
         .get("max_deliver")
         .and_then(Value::as_i64)
         .unwrap_or(-1);
-    let max_ack_pending = consumer_snapshot
-        .config
-        .get("max_ack_pending")
-        .and_then(Value::as_u64)
-        .unwrap_or(1000) as usize;
+    let max_ack_pending = js_max_ack_pending_slots(
+        consumer_snapshot
+            .config
+            .get("max_ack_pending")
+            .and_then(Value::as_i64)
+            .unwrap_or(1000),
+    );
     let mut exhausted = Vec::new();
     let mut redelivery_keys: Vec<(u64, u64)> = consumer_snapshot
         .pending
@@ -2509,11 +2515,13 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
         messages = values;
     }
     if !ack_none {
-        let max_ack_pending = snapshot
-            .config
-            .get("max_ack_pending")
-            .and_then(Value::as_u64)
-            .unwrap_or(1000) as usize;
+        let max_ack_pending = js_max_ack_pending_slots(
+            snapshot
+                .config
+                .get("max_ack_pending")
+                .and_then(Value::as_i64)
+                .unwrap_or(1000),
+        );
         let active_pending = snapshot
             .pending
             .values()
@@ -5222,5 +5230,10 @@ mod tests {
             let none = parse(payload).0;
             assert_eq!(none["max_ack_pending"], 0);
         }
+        assert_eq!(js_max_ack_pending_slots(-1), usize::MAX);
+        assert_eq!(js_max_ack_pending_slots(-2), usize::MAX);
+        assert_eq!(js_max_ack_pending_slots(0), 0);
+        assert_eq!(js_max_ack_pending_slots(1), 1);
+        assert_eq!(js_max_ack_pending_slots(1000), 1000);
     }
 }
