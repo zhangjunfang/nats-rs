@@ -146,8 +146,8 @@
 
 ## 测试计数与 clean-test
 
-- Rust 总 **118通过**：库单元**33** + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream **20** + Rust参考差分 **16**（2原始TCP Rust harness + **14**官方 async-nats客户端 harness：S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50/S51/S52/S53）。
-- 普通 cargo test 无 env：16个参考差分条件skip返回计通过；Rust原生新增max_deliver0归一化回归默认实际运行（库单元33）。`tests/jetstream.rs` 新增回归与官方客户端typed Config同构，任何环境都运行。
+- Rust 总 **119通过**：库单元**33** + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream **20** + Rust参考差分 **17**（2原始TCP Rust harness + **15**官方 async-nats客户端 harness：S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50/S51/S52/S53/S54）。
+- 普通 cargo test 无 env：17个参考差分条件skip返回计通过；Rust原生新增max_deliver0归一化回归默认实际运行（库单元33）。`tests/jetstream.rs` 新增回归与官方客户端typed Config同构，任何环境都运行。
 - clean-test仍77步，第77步设置env运行13个参考差分（日志110）；summary包含官方客户端 S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50 checks/events。
 - **v0.44.0/v0.45.0 实际 clean 证据**：PyPI/GitHub/crates.io网络不可用，传统Python77步套件未通过、不计；新增并运行 `scripts/clean-rust-test.sh` Rust-only clean WSL：全新工作根/CARGO_HOME/target，Rust114通过0失败（v0.52），参考差分13测试/127 normalized events实际PASS（日志110），summary `passed:true`/`legacy_python_clean_test:not-run-offline`。传统套件最后通过证据仍为v0.43。
 - 客户端依赖来自 nats-io/nats.rs 的 crates.io 发布；WSL干净环境编译缓存独立，随后清理。
@@ -167,3 +167,8 @@
 ### v0.56.0 新增：S53 Progress ACK续期与连续ack_floor
 
 `s53_progress_ack_official_nats_rs_client_reference_differential`：ack_wait600ms首交hello不ack→300ms官方Progress `+WPI`→再400ms→next pull直接world→ack world；6 normalized events候选=参考。Progress刷新未耗尽pending定时不增delivery；ACK world而更早hello仍pending时ack_floor保持0/0，候选旧max错误2/2；改连续前缀后PASS。边界不覆盖TERM/DoubleAck/half-ack/乱序多重gap/主动timer/push等。
+
+
+### v0.57.0 新增：S54 TERM ACK终结
+
+`s54_term_ack_official_nats_rs_client_reference_differential`：首交hello后官方`ack_with(AckKind::Term)`发送`+TERM`，候选旧忽略导致重投；修复js_ack接受+TERM为终结ACK，移除pending并按连续前缀推进floor，下一pull直接world并ACK；6 normalized events候选=参考；API2/0/5；PASS。边界不覆盖DoubleAck/half-ack/多次TERM/已耗尽TERM/Progress交互等。

@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.56.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.57.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -707,7 +707,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 |---|---|
 | Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.54.0`；`VERSION` 文件同步为 `0.54.0` |
 | 上游目标版本 | `TARGET_NATS_VERSION="2.15.4"`，`INFO.version="2.15.4"` |
-| Git 标签 | `v0.56.0`（v0.1.0 至 v0.55.0 历史标签保留） |
+| Git 标签 | `v0.57.0`（v0.1.0 至 v0.56.0 历史标签保留） |
 | 变更记录 | [CHANGELOG.md](../CHANGELOG.md) |
 | 文档同步检查 | `scripts/check-version.sh` 校验 Cargo/VERSION/CHANGELOG/文档存在同一版本 |
 | 干净环境证据 | [verification.md](verification.md)；`artifacts/verification/v0.54.0/`；旧版本证据保留于各自版本目录 |
@@ -904,3 +904,10 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - 普通ACK后floor改连续前缀：active非exhausted pending最小consumer_seq/stream_seq-1，无active取delivered seq；不越过更早未ack缺口；exhausted ACK分支维持不推进。
 - S53 official typed ack_wait600ms hello首交不ack→300ms progress→再400ms→next pull直接world→ack world；6 normalized events候选=参考；API2/0/5；实际PASS。旧候选忽略+WPI且floor max越过hello，修复后通过。
 - Rust总**118**（库单元33+core15+governance8+authorization6+TLS3+monitoring17+JetStream20+参考差分16/145 events=raw2+official14）；版本0.56.0、44场景/220图；Rust-only clean WSL通过；旧Python套件本版未计通过；边界不外推TERM/DoubleAck/half-ack/多重gap/主动timer/push等。
+
+
+## v0.57.0（S54 TERM ACK终结 + 服务端白名单修复）
+
+- js_ack接受+TERM终结payload：移除pending，按连续已ACK前缀规则推进floor（无更低active pending时1/1），不重投；empty/+ACK普通ACK保持；Progress `+WPI`与exhausted ACK分支保持优先。
+- S54 official typed首交hello后AckKind::Term+flush→下一pull直接world→ACK world；6 normalized events候选=参考；API2/0/5；实际PASS；旧忽略+TERM会重投hello。
+- Rust总**119**（库单元33+core15+governance8+authorization6+TLS3+monitoring17+JetStream20+参考差分17/151 events=raw2+official15）；版本0.57.0、44场景/220图；Rust-only clean WSL通过；旧Python套件本版未计通过；边界不外推DoubleAck/half-ack/多次TERM/已耗尽TERM/Progress交互等。

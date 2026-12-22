@@ -2607,7 +2607,7 @@ fn js_ack(state: &mut State, subject: &str, payload: &[u8]) {
         }
         return;
     }
-    if !payload.is_empty() && payload != b"+ACK" {
+    if !payload.is_empty() && payload != b"+ACK" && payload != b"+TERM" {
         return;
     }
     if consumer
