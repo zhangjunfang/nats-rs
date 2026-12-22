@@ -279,11 +279,11 @@
 `s74_typed_push_max_ack_pending_two_official_nats_rs_client_reference_differential`：typed push explicit ACK max_ack_pending2并发收已有hello/world不ACK→逐条ACK→flush/轮询至ackpending0→publish third交付ACK；4 normalized events候选=参考；API2/0/5；PASS。无需服务端新增算法，验证v0.77 push容量max-active=2及ACK/new交付；边界仅静态多槽+随后new，不外推满槽阻塞third/首ACK释放交付third/重投耗尽/ack_wait timer/delayed NAK/flow control/heartbeat/queue等。
 
 
-### v0.80.0 新增：S75 typed push max_ack_pending=2满槽阻塞third、ACK释放一槽补交third
+### v0.81.0 新增：S75 typed push max_ack_pending=2满槽阻塞third、ACK释放一槽补交third
 
 `s75_typed_push_full_refill_official_nats_rs_client_reference_differential`：typed push explicit ACK maxack2并发hello/world不ACK满槽→publish third→300ms不交付→ACK hello→third交付（delivered3/3 floor1/1 ackpending2 pending0）→ACK third/world→floor3/3 ack0；3 normalized events候选=参考；API2/0/5；PASS。无服务端新增改动，验证v0.77 push容量截断/next_seq保留/ACK释放补交/floor；边界仅单次释放补交子集，不外推耗尽/到期重投/多槽同时释放/flow control/heartbeat/delayed NAK/queue等。
 
 
-### v0.80.0 原生回归扩展：max_deliver其它负值归一unlimited
+### v0.81.0 原生回归扩展：max_deliver其它负值归一unlimited
 
 依据上游setConsumerConfigDefaults，扩展consumer_max_deliver_zero_normalizes_to_unlimited：-1/-2/-3均归一-1；不新增函数，Rust总数仍141、参考差分38/267不变。仅非pedantic归一，不包含pedantic错误响应。

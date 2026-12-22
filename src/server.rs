@@ -2139,8 +2139,12 @@ fn js_parse_consumer_config(
     {
         config.insert("max_deliver".into(), serde_json::json!(-1));
     }
-    if config.get("max_ack_pending").and_then(Value::as_i64) == Some(0) {
-        config.insert("max_ack_pending".into(), serde_json::json!(1000));
+    if let Some(value) = config.get("max_ack_pending").and_then(Value::as_i64) {
+        if value == 0 {
+            config.insert("max_ack_pending".into(), serde_json::json!(1000));
+        } else if value < -1 {
+            config.insert("max_ack_pending".into(), serde_json::json!(-1));
+        }
     }
     let has_deliver_subject = config
         .get("deliver_subject")
@@ -5193,6 +5197,14 @@ mod tests {
             )
             .0;
             assert_eq!(explicit["max_ack_pending"], limit);
+        }
+        for negative in [-1, -2, -7] {
+            let normalized = parse(
+                format!(r#"{{"config":{{"durable_name":"C1","max_ack_pending":{negative}}}}}"#)
+                    .as_bytes(),
+            )
+            .0;
+            assert_eq!(normalized["max_ack_pending"], -1);
         }
     }
 }

@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.81.0] - 2026-12-22
+
+- 按上游`setConsumerConfigDefaults`：`MaxAckPending< -1`非pedantic归一`-1`；候选旧parser仅归一显式0→1000，现对`-1`保持、任何小于`-1`写回`-1`；显式0仍缺省1000、正数保持。
+- 扩展原生回归`consumer_max_ack_pending_zero_normalizes_to_default`断言`-1/-2/-7`归一`-1`（不新增函数，Rust总仍141）。仅配置归一，不外推`max_ack_pending=-1`运行时限流语义/pedantic错误；参考差分仍38/267。版本0.81.0、44场景/220图；Rust-only clean WSL通过；旧Python套件本版未计通过。
+
 ## [0.80.0] - 2026-12-22
 
 - 依据nats-server v2.15.4 consumer.go `setConsumerConfigDefaults`：非pedantic模式`MaxDeliver< -1`归一为`-1`（unlimited），仅`-1`表示显式unlimited，其它负值不得原样保留。候选旧parser只归一0；现`js_parse_consumer_config`对显式0或任何`<-1`值统一写`-1`，保留-1与正数。
@@ -2116,3 +2121,4 @@
 [0.78.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.78.0
 [0.79.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.79.0
 [0.80.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.80.0
+[0.81.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.81.0
