@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.84.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.85.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1080,3 +1080,11 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 
 - 上游setConsumerConfigDefaults：MaxWaiting<0非pedantic归一0，pull交付subject为空且0→缺省512；正数保持，push移除。parser修复并新增原生函数覆盖缺失/0/负值/正数/push。仅配置归一，不外推运行时队列上限。
 - Rust库单元35、总142；参考差分38/267不变；版本0.84.0，clean WSL通过。
+
+
+## v0.85.0（S76 typed push ack_wait到期服务器主动定时重投）
+
+- 上游依据：`server/consumer.go` 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87` 中 `trackPending`（`o.resetPtmr(minDelay)`，默认 `o.ackWait(0) = cfg.AckWait + 1ms`）与 `checkPending`（elapsed>=ack_wait 且非 rdq/未达 max_deliver 的 pending 排序加入 redelivery queue 并 `signalNewMessages()`）；push 仅在 `o.active` 有本地兴趣时消费消息、暴露 `push_bound`。源码文件 SHA-256 见 [upstream-baseline.md](upstream-baseline.md)。
+- 候选实现：`RunningServer::start` 在 JetStream 启用时启动 `js_push_maintenance_loop`（10ms ticker、shutdown watch、MissedTickBehavior::Skip）；`js_push_redeliver_due` 选择 `push_bound` + 本地 deliver_subject 兴趣 + 未耗尽到期 pending 的 consumer；`js_pending_due` 统一显式 `redeliver_at<=now` 与无显式时间的 `delivered_at+ack_wait<=now`；`js_push_deliver` 增加本地兴趣守卫，到期达到 `max_deliver` 时标 exhausted 并从 active 槽统计扣除，先重投再交付新消息；`js_trigger_push_for_subject` 按过滤器匹配 wildcard 订阅。候选为合并 ticker，不声称与上游每 pending timer/1ms 余量逐时等价。
+- 测试：`tests/reference_differential.rs` 的 `s76_typed_push_ack_wait_timer_official_nats_rs_client_reference_differential` 使用官方 `async-nats 0.53.0` 的 typed `consumer::push::Config`，stream `ORDERS`（memory、orders.*）、durable `pusher`、deliver `_INBOX.deliver`、filter orders.new、explicit ACK、`ack_wait=500ms`；订阅后收到 hello/world!! 均不 ACK，不发送任何 pull/publish/NAK/ACK，仅等待服务器定时器重投 hello/world!!；4 normalized events（创建后、定时重投未 ACK、ACK 两条后、third!! ACK 后）候选=参考；断言事件1 delivered consumer_seq4/stream_seq2、ack_floor0/0、num_redelivered2、num_ack_pending2、num_pending0；事件2 floor4/2、ackpending0、redelivered0；事件3 delivered5/3、floor5/3、ackpending0；API counters 全为2/0/5；实际PASS。
+- 计数：Rust总**143**（库单元35+core15+governance8+authorization6+TLS3+monitoring17+JetStream20+Rust参考差分39）；参考差分39测试/**271 normalized events**（raw2+official37，其中S76 4）；版本0.85.0、44场景/220图；Rust-only clean WSL通过；旧Python套件本版未计通过；边界为单节点内存 typed push explicit ACK 的 ack_wait 到期重投子集，未覆盖heartbeat/flow control/queue deliver_group/运行时max_waiting队列/push max_deliver独立场景/持久化/集群等。

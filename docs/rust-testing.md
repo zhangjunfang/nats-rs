@@ -4,18 +4,18 @@
 
 ## 1. Rust 原生测试（主要测试代码）
 
-`cargo test --all-targets --locked` 运行全部 Rust 测试，v0.52.0 共 **114 通过**：
+`cargo test --all-targets --locked` 运行全部 Rust 测试，v0.85.0 共 **143 通过**：
 
 | Rust 测试目标 | 数量 | 覆盖 |
 |---|---:|---|
-| 库单元 `src/server.rs` | 32 | 协议选项/解析、sublist、NKey、JetStream 记录大小/状态等 |
+| 库单元 `src/server.rs` | 35 | 协议选项/解析、sublist、NKey、JetStream 记录大小/状态、consumer配置归一化等 |
 | `tests/core_protocol.rs` | 15 | Core NATS 客户端协议、subject/queue、headers 等 |
 | `tests/governance.rs` | 8 | 连接限制、ping/pong、认证/权限制约 |
 | `tests/authorization.rs` | 6 | user/pass、权限、no_auth_user 等 |
 | `tests/tls.rs` | 3 | TLS/mTLS 子集 |
 | `tests/jetstream.rs` | 20 | stream/consumer 内存 JetStream API、KV、TTL、direct get 等 |
 | `tests/monitoring.rs` | 17 | `/healthz` `/varz` `/connz` `/accountz` `/subsz` `/jsz` 及 S42/S43/S44 动态 consumer_detail |
-| `tests/reference_differential.rs` | 13 | **Rust 外部参考差分（2 raw Rust + 11官方 async-nats 客户端；v0.52.0）** |
+| `tests/reference_differential.rs` | 39 | **Rust 外部参考差分（2 raw Rust + 37官方 async-nats 客户端；v0.85.0）** |
 
 S42–S44 的 Rust 测试直接在进程内启动 `TestServer`，用 Rust 原始 TCP 客户端/HTTP 请求验证状态机与监控投影；这些不是 Python 脚本。
 
@@ -89,3 +89,10 @@ v0.31–v0.41 积累的 `tests/differential/*.py` 与 `tests/interop/*.py`（nat
 - `NATS_RS_REFERENCE_BIN`/`NATS_RS_CANDIDATE_BIN` 设置后 Rust外部差分 **13测试共127 normalized events PASS**（raw S43/S44 22 + 官方async-nats S40 9+S41 18+S42 16+S43 12+S44 10+S45 8+S46 6+S47 7+S48 8+S49 6+S50 5=105）；详见 [nats-rs-client-testing.md](nats-rs-client-testing.md)；
 - 未设置时该条件测试正常 skip 返回，不伪造参考运行；
 - 既有 S44 Python差分/interop仍保留并回归；不将旧脚本数量误算为 Rust测试数量。
+
+## 5. v0.85.0 实测
+
+- Rust 总 **143通过**：库单元35 + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream20 + Rust外部参考差分39（2 raw Rust + 37官方 async-nats 客户端 S40–S76）；
+- 参考差分 **39测试 / 271 normalized events PASS**（raw 22 + official 249）；其中 v0.85.0 新增 S76 typed push `ack_wait` 到期主动定时重投，4 events；其余 S40–S75 全量回归通过；
+- `scripts/clean-rust-test.sh` 在全新 mktemp 工作根/CARGO_HOME/target 中运行 fmt、clippy `-D warnings`、全部 Rust 测试、版本/文档检查、release 构建、官方参考差分；官方参考二进制从缓存的官方 `nats:2.15.4` Kiri 镜像提取并记录 SHA-256/version；
+- 历史 Python/nats-py 辅助套件在当前 Rust-only 干净验证中未计为通过；详见 [verification.md](verification.md) 与 [nats-rs-client-testing.md](nats-rs-client-testing.md)。

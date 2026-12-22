@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.85.0] - 2026-12-22
+
+- 按上游 `server/consumer.go` v2.15.4 `trackPending`/`checkPending`：push consumer 的未 ACK pending 在 `ack_wait` 到期后无需等待新发布、pull、NAK 或 ACK 即可被服务器主动重投；`ackWait` 在配置值上附加 1ms 检查余量。候选旧 push 路径只有显式 `redeliver_at`（立即/延迟 NAK）和 SUB/PUB/ACK 触发，缺少到期定时扫描。
+- 新增 `js_push_maintenance_loop`：仅 JetStream 启用时随监听任务启动，每 10ms 在 shutdown 可取消的 select 中扫描；`js_push_redeliver_due` 只选择 `push_bound` 且本地对 `deliver_subject` 仍有兴趣、存在未耗尽到期 pending 的 consumer，再复用 `js_push_deliver`。`js_push_deliver` 新增本地投递兴趣守卫、将 `delivered_at + ack_wait` 到期与显式 `redeliver_at` 到期统一判断、到期达到 `max_deliver` 时标记 exhausted 并实时释放 `max_ack_pending` 计算槽位；`js_trigger_push_for_subject` 对 wildcard 订阅也按过滤器匹配。
+- 官方 `async-nats 0.53.0` typed push 新增 **S76** `s76_typed_push_ack_wait_timer_official_nats_rs_client_reference_differential`：`ack_wait=500ms`，先收 hello/world!! 均不 ACK，不发送任何 pull/publish/NAK/ACK；到期后两条自动重投（delivered=2，consumer_seq=3/4，stream_seq=1/2），监控 `num_redelivered=2`、`num_ack_pending=2`、`num_pending=0`、`ack_floor=0/0`；随后 ACK 两条并 flush，floor=4/2、ackpending=0、redelivered=0；发布 third!! 收到并 ACK 后 delivered=5/3、floor=5/3、ackpending=0；4 normalized events 候选=参考，API counters 2/0/5。
+- Rust 总 **143通过**：库单元35 + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream20 + Rust参考差分 **39**（raw2 + official37）/ **271 normalized events**；版本0.85.0、44场景/220图；Rust-only clean WSL通过；旧Python套件本版未计通过。边界：仅单节点内存 typed push explicit ACK 的到期定时重投与既有 pull/push 子集回归；候选采用 10ms 检查 ticker 而非上游每 pending timer，timer 精度/1ms 余量不是逐微秒等价；不覆盖 heartbeat、flow control、queue deliver_group、max_waiting 运行时队列、push max_deliver 的独立官方差分或 file/Raft/集群。
+
 ## [0.84.0] - 2026-12-22
 
 - 按上游setConsumerConfigDefaults：pull consumer `MaxWaiting<0`非pedantic归一0，随后deliver_subject为空且MaxWaiting==0缺省512；显式正数保持，push consumer移除max_waiting。候选旧对pull保留负值或显式0，现修复并新增原生`consumer_max_waiting_normalizes_and_defaults`覆盖缺失/0/-1/-2/-7→512、正数3保持、push无max_waiting。

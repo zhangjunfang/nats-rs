@@ -146,8 +146,8 @@
 
 ## 测试计数与 clean-test
 
-- Rust 总 **142通过**：库单元**35** + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream **20** + Rust参考差分 **38**（2原始TCP Rust harness + **36**官方 async-nats客户端 harness：S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50/S51/S52/S53/S54/S55/S56/S57/S58/S59/S60/S61/S62/S63/S64/S65/S66/S67/S68/S69/S70/S71/S72/S73/S74/S75）。
-- 普通 cargo test 无 env：38个参考差分条件skip返回计通过；Rust原生新增max_deliver0归一化回归默认实际运行（库单元33）。`tests/jetstream.rs` 新增回归与官方客户端typed Config同构，任何环境都运行。
+- Rust 总 **143通过**：库单元**35** + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream **20** + Rust参考差分 **39**（2原始TCP Rust harness + **37**官方 async-nats客户端 harness：S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50/S51/S52/S53/S54/S55/S56/S57/S58/S59/S60/S61/S62/S63/S64/S65/S66/S67/S68/S69/S70/S71/S72/S73/S74/S75/S76）。
+- 普通 cargo test 无 env：39个参考差分条件skip返回计通过；Rust原生回归默认实际运行（库单元35）。`tests/jetstream.rs` 回归与官方客户端typed Config同构，任何环境都运行。
 - clean-test仍77步，第77步设置env运行13个参考差分（日志110）；summary包含官方客户端 S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50 checks/events。
 - **v0.44.0/v0.45.0 实际 clean 证据**：PyPI/GitHub/crates.io网络不可用，传统Python77步套件未通过、不计；新增并运行 `scripts/clean-rust-test.sh` Rust-only clean WSL：全新工作根/CARGO_HOME/target，Rust114通过0失败（v0.52），参考差分13测试/127 normalized events实际PASS（日志110），summary `passed:true`/`legacy_python_clean_test:not-run-offline`。传统套件最后通过证据仍为v0.43。
 - 客户端依赖来自 nats-io/nats.rs 的 crates.io 发布；WSL干净环境编译缓存独立，随后清理。
@@ -287,3 +287,12 @@
 ### v0.84.0 原生回归扩展：max_deliver其它负值归一unlimited
 
 依据上游setConsumerConfigDefaults，扩展consumer_max_deliver_zero_normalizes_to_unlimited：-1/-2/-3均归一-1；不新增函数，Rust总数仍141、参考差分38/267不变。仅非pedantic归一，不包含pedantic错误响应。
+
+
+### v0.85.0 新增：S76 typed push `ack_wait` 到期服务器主动定时重投
+
+`s76_typed_push_ack_wait_timer_official_nats_rs_client_reference_differential`：官方 `async-nats 0.53.0` typed `consumer::push::Config` durable `pusher`、`deliver_subject="_INBOX.deliver"`、filter `orders.new`、deliver all、explicit ACK、instant，显式 `ack_wait=500ms`；已有 hello/world!! 两条交付后均不 ACK，**不发送任何 pull、publish、NAK 或 ACK**，等待服务器主动重投两条；确认 `Message::info()` 首次 delivered=1/consumer_seq=1,2/stream_seq=1,2，到期重投 delivered=2/consumer_seq=3,4/stream_seq=1,2；官方 `message.ack().await` 两条后 flush 并轮询 `num_ack_pending==0`，再发布 third!! 并 ACK。
+
+- **4 normalized events**：event0 创建后 delivered0/0、num_pending2、num_ack_pending0；event1 两条定时重投后未 ACK delivered4/2、ack_floor0/0、num_redelivered2、num_ack_pending2、num_pending0；event2 ACK 两条后 ack_floor4/2、num_redelivered0、num_ack_pending0、num_pending0；event3 third!! 交付 ACK 后 delivered5/3、ack_floor5/3、num_ack_pending0、num_pending0；全程 API counters 2/0/5；候选=参考全部事件，实际 PASS。
+- **真实服务端新增算法**：旧 `js_push_deliver` 的 due pending 只检查显式 `redeliver_at`（立即/延迟 NAK），且只在 SUB/PUB/ACK/NAK 调用；没有发布/拉取/确认时永不重投。新增 JetStream 启用时的可取消 `js_push_maintenance_loop`（10ms ticker、skip missed ticks），`js_push_redeliver_due` 选择本地存在 deliver subject 兴趣且存在到期未耗尽 pending 的 push consumer；`js_pending_due` 统一 `redeliver_at` 与 `delivered_at+ack_wait`；`js_push_deliver` 无本地投递兴趣直接返回，到期达到 `max_deliver` 标 exhausted 并在 `max_ack_pending-active` 新槽计算中扣除，重投在前新消息在后；`js_trigger_push_for_subject` 支持 wildcard 订阅匹配。与上游 `trackPending`/`checkPending` 的每 pending timer + 1ms 余量相比，候选为合并 ticker，故仅声明已测行为/事件等价，不声明逐 timer 时序等价。
+- **边界**：单节点内存 typed push explicit ACK、本地投递兴趣存在、`ack_wait=500ms`、两条已有消息同时到期并自动重投、监控计数、ACK 后 floor、后续新消息；不覆盖 heartbeat/flow control/queue deliver_group/运行时 max_waiting 队列、push delayed NAK 独立 timer 场景、push max_deliver 独立官方场景、持久化/file/Raft/集群等。Rust总143、参考差分39/271（official37），版本0.85.0，44场景/220图，Rust-only clean WSL通过。

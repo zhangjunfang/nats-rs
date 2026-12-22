@@ -75,9 +75,10 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 
 ## 当前版本
 
-- Rust 包/标签：`v0.84.0`
+- Rust 包/标签：`v0.85.0`
 - 行为目标：`nats-server v2.15.4`
 - 上游提交：`0045630c9d65e23d6173642b071d4c5d78d0de87`
 - INFO 中 `version` 字段：`2.15.4`，表示该协议兼容目标；Rust 产物版本由 `nats-rs --version` 报告。
+- v0.85.0 新增官方 `async-nats 0.53.0` typed push S76：单节点内存、本地投递兴趣存在时，未 ACK pending 在 `ack_wait` 到期后由服务器主动定时重投；覆盖两条 pending 自动重投、监控计数、ACK 后 floor 与后续新消息。该子集不覆盖 heartbeat/flow control/queue deliver_group/持久化/集群等，详见 [官方 nats.rs 客户端测试](nats-rs-client-testing.md)。
 - v0.1.0 至 v0.51.0 的场景文档与验证证据仍在仓库历史及各自 `artifacts/verification/` 目录中保留。
 - 未实现范围与后续轮次计划见[验证与覆盖边界](verification.md#未实现范围)。

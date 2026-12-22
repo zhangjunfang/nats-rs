@@ -130,6 +130,9 @@ impl RunningServer {
         let accept_shared = shared.clone();
         let accept_shutdown = shutdown_rx.clone();
         let monitor_shared = shared.clone();
+        let maintenance_shared = shared.clone();
+        let maintenance_shutdown = shutdown_rx.clone();
+        let maintenance_enabled = shared.config.jetstream;
         let task = tokio::spawn(async move {
             let mut tasks = JoinSet::new();
             tasks.spawn(accept_loop(listener, accept_shared, accept_shutdown));
@@ -137,6 +140,12 @@ impl RunningServer {
                 tasks.spawn(async move {
                     monitor_loop(listener, monitor_shared, shutdown_rx).await;
                 });
+            }
+            if maintenance_enabled {
+                tasks.spawn(js_push_maintenance_loop(
+                    maintenance_shared,
+                    maintenance_shutdown,
+                ));
             }
             while tasks.join_next().await.is_some() {}
         });
@@ -2469,6 +2478,80 @@ fn js_consumer_next(
     None
 }
 
+fn js_ack_wait_duration(config: &Value) -> Duration {
+    Duration::from_nanos(
+        config
+            .get("ack_wait")
+            .and_then(Value::as_u64)
+            .unwrap_or(30_000_000_000),
+    )
+}
+
+fn js_pending_due(pending: &JsPending, now: tokio::time::Instant, ack_wait: Duration) -> bool {
+    match pending.redeliver_at {
+        Some(redeliver_at) => now >= redeliver_at,
+        None => now.saturating_duration_since(pending.delivered_at) >= ack_wait,
+    }
+}
+
+fn js_has_delivery_interest(state: &State, subject: &str) -> bool {
+    state
+        .subs
+        .values()
+        .any(|subscription| subject_matches_filter(subject, &subscription.subject))
+}
+
+async fn js_push_maintenance_loop(shared: Arc<ServerShared>, mut shutdown: watch::Receiver<bool>) {
+    // Upstream starts one timer per pending delivery (`trackPending` ->
+    // `resetPtmr`). The single-node memory implementation uses a bounded
+    // ticker to locate due push pending entries, then reuses the same
+    // `js_push_deliver` path as immediate NAK and ACK-triggered refill.
+    let mut ticker = tokio::time::interval(Duration::from_millis(10));
+    ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    loop {
+        tokio::select! {
+            _ = shutdown.wait_for(|value| *value) => break,
+            _ = ticker.tick() => {
+                let mut state = lock_state(&shared.state);
+                js_push_redeliver_due(&mut state);
+            }
+        }
+    }
+}
+
+fn js_push_redeliver_due(state: &mut State) {
+    let now = tokio::time::Instant::now();
+    let mut targets = Vec::new();
+    for (stream_name, stream) in &state.js_streams {
+        for (consumer_name, consumer) in &stream.consumers {
+            if !consumer.push_bound {
+                continue;
+            }
+            let Some(deliver_subject) = consumer
+                .config
+                .get("deliver_subject")
+                .and_then(Value::as_str)
+            else {
+                continue;
+            };
+            if !js_has_delivery_interest(state, deliver_subject) {
+                continue;
+            }
+            let ack_wait = js_ack_wait_duration(&consumer.config);
+            let due = consumer
+                .pending
+                .values()
+                .any(|pending| !pending.exhausted && js_pending_due(pending, now, ack_wait));
+            if due {
+                targets.push((stream_name.clone(), consumer_name.clone()));
+            }
+        }
+    }
+    for (stream_name, consumer_name) in targets {
+        js_push_deliver(state, &stream_name, &consumer_name);
+    }
+}
+
 fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
     let Some(stream) = state.js_streams.get_mut(stream_name) else {
         return;
@@ -2485,6 +2568,16 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
     else {
         return;
     };
+    // Upstream only delivers/redelivers a push consumer while it has local
+    // interest in `deliver_subject` (`o.active`). Without this guard a timer
+    // tick after the subscriber disconnected would advance delivered state
+    // even though no client could receive the message.
+    if !js_has_delivery_interest(state, &deliver_subject) {
+        return;
+    }
+    let Some(stream) = state.js_streams.get_mut(stream_name) else {
+        return;
+    };
     let filter = snapshot.filter_subject.as_deref();
     let last_per_subject = snapshot
         .config
@@ -2494,20 +2587,40 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
     let ack_none = snapshot.config.get("ack_policy").and_then(Value::as_str) == Some("none");
     let headers_only = snapshot.config.get("headers_only").and_then(Value::as_bool) == Some(true);
     let now = tokio::time::Instant::now();
+    let ack_wait = js_ack_wait_duration(&snapshot.config);
+    let max_deliver = snapshot
+        .config
+        .get("max_deliver")
+        .and_then(Value::as_i64)
+        .unwrap_or(-1);
+    let mut exhausted = Vec::new();
     let due_redeliveries: Vec<(u64, JsMessage)> = snapshot
         .pending
         .iter()
         .filter_map(|(stream_seq, pending)| {
-            let due = !pending.exhausted
-                && match pending.redeliver_at {
-                    Some(redeliver_at) => now >= redeliver_at,
-                    None => false,
-                };
-            due.then(|| stream.messages.get(stream_seq).cloned())
-                .flatten()
+            if pending.exhausted || !js_pending_due(pending, now, ack_wait) {
+                return None;
+            }
+            if max_deliver >= 0 && pending.deliveries >= max_deliver as u64 {
+                exhausted.push(*stream_seq);
+                return None;
+            }
+            stream
+                .messages
+                .get(stream_seq)
+                .cloned()
                 .map(|message| (*stream_seq, message))
         })
         .collect();
+    if !exhausted.is_empty() {
+        if let Some(consumer) = stream.consumers.get_mut(consumer_name) {
+            for stream_seq in &exhausted {
+                if let Some(pending) = consumer.pending.get_mut(stream_seq) {
+                    pending.exhausted = true;
+                }
+            }
+        }
+    }
     let mut messages: Vec<JsMessage> = stream
         .messages
         .values()
@@ -2538,7 +2651,8 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
             .pending
             .values()
             .filter(|pending| !pending.exhausted)
-            .count();
+            .count()
+            .saturating_sub(exhausted.len());
         messages.truncate(max_ack_pending.saturating_sub(active_pending));
     }
     if messages.is_empty() && due_redeliveries.is_empty() {
@@ -2656,11 +2770,14 @@ fn js_trigger_push_for_subject(state: &mut State, subject: &str) {
                 .consumers
                 .iter()
                 .filter(|(_, consumer)| {
-                    consumer
+                    let Some(deliver_subject) = consumer
                         .config
                         .get("deliver_subject")
                         .and_then(Value::as_str)
-                        == Some(subject)
+                    else {
+                        return false;
+                    };
+                    subject_matches_filter(subject, deliver_subject)
                 })
                 .map(|(consumer_name, _)| (stream_name.clone(), consumer_name.clone()))
         })
