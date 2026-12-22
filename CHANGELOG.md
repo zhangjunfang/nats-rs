@@ -2,6 +2,18 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.77.0] - 2026-12-22
+
+### 真实服务端修复/覆盖
+
+- 官方 `async-nats 0.53.0` typed新增 **S73 typed push `max_ack_pending=1` 限流与ACK释放后交付** `s73_typed_push_max_ack_pending_one_official_nats_rs_client_reference_differential`：typed push配置explicit ACK、`max_ack_pending=1`；订阅后只允许hello交付，300ms内不得交付world!!；官方ACK hello并flush后，world!!才交付；ACK world；再发布third!!交付ACK。
+- **真实修复：push新消息交付须受max_ack_pending限流**。候选旧push路径一次交付所有`seq>=next_seq`新消息，忽略max_ack_pending；S73实际在订阅后提前收到world而失败。`js_push_deliver` explicit ACK时读取config max_ack_pending（缺省1000），统计snapshot中`!exhausted` active pending，只保留`max_ack_pending.saturating_sub(active_pending)`条新消息；待发消息不推进next_seq，保留给后续容量。已有due redelivery不占新槽，先于新消息处理；ack_policy=none保持不限新交付。
+- **真实修复：push普通ACK释放槽后须继续交付等待的新消息**。`js_ack_inner`识别push consumer（配置deliver_subject）；普通ACK/+TERM成功移除pending更新floor后调用js_push_deliver；exhausted ACK移除pending后也触发。S73首ACK hello后释放唯一槽并交付world；world ACK后third新发布正常交付。
+- **4 normalized events**：未绑定0/0/pending2；hello→ACK→world→ACK全部后delivered2/2、floor2/2、pending0/ackpending0；third交付3/3、floor2/2、ackpending1；ACK third floor3/3、ackpending0；候选=参考全部事件；API2/0/5；
+- 实测 `S73 typed push max_ack_pending=1 official nats.rs client reference differential: PASS (4 normalized events)`；测试helper新增limit模式，用官方typed PushConsumer和ack/flush，300ms提前交付断言只针对此限流场景。
+- Rust总 **139通过**：库单元34 + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream20 + Rust参考差分 **36**（2 raw Rust + **34**官方async-nats：S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50/S51/S52/S53/S54/S55/S56/S57/S58/S59/S60/S61/S62/S63/S64/S65/S66/S67/S68/S69/S70/S71/S72/S73）。
+- 参考差分共 **36测试 / 260 normalized events**（raw22 + official238）；版本0.77.0、仍44场景/220图；clean summary增加s73 pass/events4；当前docs/README同步；Rust-only clean WSL证据`artifacts/verification/v0.77.0/`；旧Python套件本版未计通过；S73仅覆盖typed push explicit ACK max_ack_pending=1静态已有+随后new子集，不外推多槽/重投满槽/耗尽/ack_wait timer/delayed NAK/flow control/heartbeat/queue/集群等。
+
 ## [0.76.0] - 2026-12-22
 
 ### 真实服务端修复/覆盖
@@ -2071,3 +2083,4 @@
 [0.74.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.74.0
 [0.75.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.75.0
 [0.76.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.76.0
+[0.77.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.77.0

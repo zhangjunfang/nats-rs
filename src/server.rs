@@ -2492,6 +2492,19 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
         values.sort_by_key(|message| message.seq);
         messages = values;
     }
+    if !ack_none {
+        let max_ack_pending = snapshot
+            .config
+            .get("max_ack_pending")
+            .and_then(Value::as_u64)
+            .unwrap_or(1000) as usize;
+        let active_pending = snapshot
+            .pending
+            .values()
+            .filter(|pending| !pending.exhausted)
+            .count();
+        messages.truncate(max_ack_pending.saturating_sub(active_pending));
+    }
     if messages.is_empty() && due_redeliveries.is_empty() {
         return;
     }
@@ -2668,6 +2681,11 @@ fn js_ack_inner(state: &mut State, subject: &str, payload: &[u8]) {
     let Some(consumer) = stream.consumers.get_mut(consumer_name) else {
         return;
     };
+    let is_push = consumer
+        .config
+        .get("deliver_subject")
+        .and_then(Value::as_str)
+        .is_some();
     if payload.starts_with(b"-NAK") {
         let mut redeliver_now = false;
         if let Some(pending) = consumer.pending.get_mut(&stream_seq) {
@@ -2683,11 +2701,6 @@ fn js_ack_inner(state: &mut State, subject: &str, payload: &[u8]) {
             );
             redeliver_now = delay_nanos == 0;
         }
-        let is_push = consumer
-            .config
-            .get("deliver_subject")
-            .and_then(Value::as_str)
-            .is_some();
         if redeliver_now && is_push {
             js_push_deliver(state, stream_name, consumer_name);
         }
@@ -2712,6 +2725,9 @@ fn js_ack_inner(state: &mut State, subject: &str, payload: &[u8]) {
     {
         consumer.pending.remove(&stream_seq);
         consumer.ack_last_active = Some(js_now());
+        if is_push {
+            js_push_deliver(state, stream_name, consumer_name);
+        }
         return;
     }
     if consumer.pending.remove(&stream_seq).is_some() {
@@ -2737,6 +2753,9 @@ fn js_ack_inner(state: &mut State, subject: &str, payload: &[u8]) {
             .map(|first| first.saturating_sub(1))
             .unwrap_or(consumer.delivered_stream_seq);
         consumer.ack_last_active = Some(js_now());
+    }
+    if is_push {
+        js_push_deliver(state, stream_name, consumer_name);
     }
 }
 
