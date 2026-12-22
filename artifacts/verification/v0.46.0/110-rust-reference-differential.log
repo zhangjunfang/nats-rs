@@ -1,0 +1,32 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.07s
+     Running tests/reference_differential.rs (/tmp/nats-rs-rust-clean.Ufhauk/target/debug/build/nats-rs/5404c193857b9fb7/out/reference_differential-5404c193857b9fb7)
+
+running 7 tests
+S42 official nats.rs client reference differential: PASS (16 normalized events)
+S44 official nats.rs client reference differential: PASS (10 normalized events)
+S43 official nats.rs client reference differential: PASS (12 normalized events)
+test s42_dynamic_jsz_official_nats_rs_client_reference_differential ... ok
+test s44_official_nats_rs_client_reference_differential ... ok
+test s43_official_nats_rs_client_reference_differential ... ok
+
+thread 's40_accountz_official_nats_rs_client_reference_differentialS41 official nats.rs client reference differential: PASS (18 subsz events)
+' (6909) panicked at test s41_subsz_official_nats_rs_client_reference_differential ... oktests/reference_differential.rs:
+982:9:
+assertion `left == right` failed: official nats.rs S40 normalized event 5 differs from nats-server v2.15.4
+  left: Object {"account_detail": Object {"account_name": String("$G"), "client_connections": Number(2), "complete": Bool(true), "expired": Bool(false), "imports": Array [Object {"account": String("$SYS"), "invalid": Bool(false), "local_subject": String("$JS.API.>"), "share": Bool(true), "subject": String("$JS.API.>"), "to": String("$JS.API.>"), "tracking": Bool(false), "type": String("service")}, Object {"account": String("$SYS"), "invalid": Bool(false), "local_subject": String("$SYS.REQ.ACCOUNT.PING.CONNZ"), "share": Bool(false), "subject": String("$SYS.REQ.ACCOUNT.$G.CONNZ"), "to": String("$SYS.REQ.ACCOUNT.PING.CONNZ"), "tracking": Bool(false), "type": String("service")}, Object {"account": String("$SYS"), "invalid": Bool(false), "local_subject": String("$SYS.REQ.ACCOUNT.PING.STATZ"), "share": Bool(false), "subject": String("$SYS.REQ.ACCOUNT.$G.STATZ"), "to": String("$SYS.REQ.ACCOUNT.PING.STATZ"), "tracking": Bool(false), "type": String("service")}, Object {"account": String("$SYS"), "invalid": Bool(false), "local_subject": String("$SYS.REQ.SERVER.PING.CONNZ"), "share": Bool(false), "subject": String("$SYS.REQ.ACCOUNT.$G.CONNZ"), "to": String("$SYS.REQ.SERVER.PING.CONNZ"), "tracking": Bool(false), "type": String("service")}, Object {"account": String("$SYS"), "invalid": Bool(false), "local_subject": String("$SYS.REQ.USER.INFO"), "share": Bool(true), "subject": String("$SYS.REQ.USER.$G.INFO"), "to": String("$SYS.REQ.USER.INFO"), "tracking": Bool(false), "type": String("service")}], "jetstream_enabled": Bool(true), "leafnode_connections": Number(0), "name_tag": String("$G"), "sublist_stats": Object {"avg_fanout": Number(1), "cache_hit_rate": Number(0.6666666666666666), "max_fanout": Number(1), "num_cache": Number(1), "num_inserts": Number(8), "num_matches": Number(3), "num_removes": Number(0), "num_subscriptions": Number(8)}, "subscriptions": Number(8), "update_time": String("<timestamp>")}, "now": String("<now>"), "server_id": String("<server_id>"), "system_account": String("$SYS")}
+ right: Object {"account_detail": Object {"account_name": String("$G"), "client_connections": Number(2), "complete": Bool(true), "expired": Bool(false), "imports": Array [Object {"account": String("$SYS"), "invalid": Bool(false), "local_subject": String("$JS.API.>"), "share": Bool(true), "subject": String("$JS.API.>"), "to": String("$JS.API.>"), "tracking": Bool(false), "type": String("service")}, Object {"account": String("$SYS"), "invalid": Bool(false), "local_subject": String("$SYS.REQ.ACCOUNT.PING.CONNZ"), "share": Bool(false), "subject": String("$SYS.REQ.ACCOUNT.$G.CONNZ"), "to": String("$SYS.REQ.ACCOUNT.PING.CONNZ"), "tracking": Bool(false), "type": String("service")}, Object {"account": String("$SYS"), "invalid": Bool(false), "local_subject": String("$SYS.REQ.ACCOUNT.PING.STATZ"), "share": Bool(false), "subject": String("$SYS.REQ.ACCOUNT.$G.STATZ"), "to": String("$SYS.REQ.ACCOUNT.PING.STATZ"), "tracking": Bool(false), "type": String("service")}, Object {"account": String("$SYS"), "invalid": Bool(false), "local_subject": String("$SYS.REQ.SERVER.PING.CONNZ"), "share": Bool(false), "subject": String("$SYS.REQ.ACCOUNT.$G.CONNZ"), "to": String("$SYS.REQ.SERVER.PING.CONNZ"), "tracking": Bool(false), "type": String("service")}, Object {"account": String("$SYS"), "invalid": Bool(false), "local_subject": String("$SYS.REQ.USER.INFO"), "share": Bool(true), "subject": String("$SYS.REQ.USER.$G.INFO"), "to": String("$SYS.REQ.USER.INFO"), "tracking": Bool(false), "type": String("service")}], "jetstream_enabled": Bool(true), "leafnode_connections": Number(0), "name_tag": String("$G"), "sublist_stats": Object {"avg_fanout": Number(1), "cache_hit_rate": Number(0.5), "max_fanout": Number(1), "num_cache": Number(1), "num_inserts": Number(8), "num_matches": Number(2), "num_removes": Number(0), "num_subscriptions": Number(8)}, "subscriptions": Number(8), "update_time": String("<timestamp>")}, "now": String("<now>"), "server_id": String("<server_id>"), "system_account": String("$SYS")}
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test s40_accountz_official_nats_rs_client_reference_differential ... FAILED
+S43 rust reference differential: PASS (12 normalized events)
+test s43_consumer_detail_reference_differential_in_rust ... ok
+S44 rust reference differential: PASS (10 normalized events)
+test s44_nak_redelivery_reference_differential_in_rust ... ok
+
+failures:
+
+failures:
+    s40_accountz_official_nats_rs_client_reference_differential
+
+test result: FAILED. 6 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.34s
+
+error: test failed, to rerun pass `--test reference_differential`

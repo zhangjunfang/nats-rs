@@ -848,6 +848,32 @@ async fn s42_dynamic_jsz_official_nats_rs_client_reference_differential() {
     eprintln!("S42 official nats.rs client reference differential: PASS (16 normalized events)");
 }
 
+fn json_differences(left: &Value, right: &Value, path: &str, output: &mut Vec<String>) {
+    if left == right {
+        return;
+    }
+    match (left, right) {
+        (Value::Object(left), Value::Object(right)) => {
+            for key in left
+                .keys()
+                .chain(right.keys().filter(|key| !left.contains_key(*key)))
+            {
+                let child = format!("{path}.{key}");
+                match (left.get(key), right.get(key)) {
+                    (Some(a), Some(b)) => json_differences(a, b, &child, output),
+                    (a, b) => output.push(format!("{child}: reference={a:?} candidate={b:?}")),
+                }
+            }
+        }
+        (Value::Array(left), Value::Array(right)) if left.len() == right.len() => {
+            for (index, (a, b)) in left.iter().zip(right).enumerate() {
+                json_differences(a, b, &format!("{path}[{index}]"), output);
+            }
+        }
+        _ => output.push(format!("{path}: reference={left} candidate={right}")),
+    }
+}
+
 /// S40 `/accountz?acc=$G` JetStream-on dynamic workload using the official
 /// async-nats core subscribe/queue_subscribe/publish/unsubscribe APIs.
 async fn run_official_s40_suite(
@@ -898,15 +924,24 @@ async fn run_official_s40_suite(
         .await
         .expect("official queue SUB work q1");
     first.flush().await.unwrap();
+    wait_accountz_field(monitor_port, "/account_detail/subscriptions", 7).await;
     observe("/accountz?acc=$G");
     observe_subsz("/subsz?acc=$G");
     observe_subsz("/subsz?subs=1&acc=$G");
 
     official_publish_core(&first, "foo", b"x").await;
+    wait_accountz_field(monitor_port, "/account_detail/sublist_stats/num_matches", 1).await;
     observe("/accountz?acc=$G");
     observe_subsz("/subsz?acc=$G");
     observe_subsz("/subsz?subs=1&acc=$G");
     official_publish_core(&first, "foo", b"y").await;
+    wait_http_field(
+        monitor_port,
+        "/subsz?subs=1&acc=$G",
+        "/subscriptions_list/5/msgs",
+        2,
+    )
+    .await;
     observe("/accountz?acc=$G");
     observe_subsz("/subsz?acc=$G");
     observe_subsz("/subsz?subs=1&acc=$G");
@@ -915,21 +950,25 @@ async fn run_official_s40_suite(
         .await
         .expect("official async-nats S40 second connect");
     official_publish_core(&second, "foo", b"z").await;
+    wait_accountz_field(monitor_port, "/account_detail/sublist_stats/num_matches", 2).await;
     observe("/accountz?acc=$G");
     observe_subsz("/subsz?acc=$G");
     observe_subsz("/subsz?subs=1&acc=$G");
     let mut bar = second.subscribe("bar").await.expect("official SUB bar");
     second.flush().await.unwrap();
+    wait_accountz_field(monitor_port, "/account_detail/subscriptions", 8).await;
     observe("/accountz?acc=$G");
     observe_subsz("/subsz?acc=$G");
     observe_subsz("/subsz?subs=1&acc=$G");
 
     official_publish_core(&first, "foo", b"w").await;
+    wait_accountz_field(monitor_port, "/account_detail/sublist_stats/num_matches", 3).await;
     observe("/accountz?acc=$G");
     observe_subsz("/subsz?acc=$G");
     observe_subsz("/subsz?subs=1&acc=$G");
     bar.unsubscribe().await.expect("official UNSUB bar");
     second.flush().await.unwrap();
+    wait_accountz_field(monitor_port, "/account_detail/subscriptions", 7).await;
     observe("/accountz?acc=$G");
     observe_subsz("/subsz?acc=$G");
     observe_subsz("/subsz?subs=1&acc=$G");
@@ -938,12 +977,14 @@ async fn run_official_s40_suite(
     drop(_work);
     drop(first);
     tokio::time::sleep(Duration::from_millis(150)).await;
+    wait_accountz_field(monitor_port, "/account_detail/client_connections", 1).await;
     observe("/accountz?acc=$G");
     observe_subsz("/subsz?acc=$G");
     observe_subsz("/subsz?subs=1&acc=$G");
     drop(bar);
     drop(second);
     tokio::time::sleep(Duration::from_millis(150)).await;
+    wait_accountz_field(monitor_port, "/account_detail/client_connections", 0).await;
     observe("/accountz?acc=$G");
     observe_subsz("/subsz?acc=$G");
     observe_subsz("/subsz?subs=1&acc=$G");
@@ -956,6 +997,24 @@ async fn official_publish_core(client: &async_nats::Client, subject: &str, paylo
         .await
         .expect("official core publish");
     client.flush().await.unwrap();
+}
+
+async fn wait_accountz_field(monitor_port: u16, pointer: &str, expected: u64) {
+    wait_http_field(monitor_port, "/accountz?acc=$G", pointer, expected).await;
+}
+
+async fn wait_http_field(monitor_port: u16, url: &str, pointer: &str, expected: u64) {
+    let mut last = None;
+    for _ in 0..200 {
+        let value = http_json(monitor_port, url);
+        let actual = value.pointer(pointer).and_then(Value::as_u64);
+        if actual == Some(expected) {
+            return;
+        }
+        last = actual;
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("{url} {pointer} did not reach {expected}; last={last:?}");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -979,10 +1038,13 @@ async fn s40_accountz_official_nats_rs_client_reference_differential() {
         .zip(candidate_events.iter())
         .enumerate()
     {
-        assert_eq!(
-            candidate_event, reference_event,
-            "official nats.rs S40 normalized event {index} differs from nats-server v2.15.4"
-        );
+        if candidate_event != reference_event {
+            let mut differences = Vec::new();
+            json_differences(reference_event, candidate_event, "", &mut differences);
+            panic!(
+                "official nats.rs S40 normalized event {index} differs from nats-server v2.15.4: {differences:#?}"
+            );
+        }
     }
     let detail = |index: usize| -> &Value { &reference_events[index]["account_detail"] };
     assert_eq!(detail(0)["client_connections"], 1);

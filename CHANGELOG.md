@@ -19,6 +19,7 @@
 
 - 干净环境继续使用 `scripts/clean-rust-test.sh` Rust-only clean WSL：全新mktemp工作根/CARGO_HOME/target/release；官方nats-server参考从缓存官方nats:2.15.4 Kiri镜像提取；crates.io不可用，经RSProxy可达镜像恢复registry后仅复制registry/index cache及镜像config到全新CARGO_HOME offline；
 - Rust **108通过0失败**；参考差分7测试实际全部PASS（共87 normalized events）；fmt/clippy/版本文档/release build全部PASS；summary `passed:true`/`clean_work_root_removed_on_exit:true`/`legacy_python_clean_test:not-run-offline`；证据 `artifacts/verification/v0.46.0/`；
+- 并发clean run首次暴露官方客户端异步订阅命令的测试同步竞态（S40 event4候选统计尚未反映刚flush的bar订阅；不是参考/候选稳态差异）：新增 `wait_accountz_field`/`wait_http_field` 轮询accountz/subsz直到subscriptions/matches/client_connections/delivered msgs达到预期再记录事件，并新增 `json_differences` 精确报告差异路径；修复后S40单独压力30连跑、S41单独压力20连跑全部PASS，再执行完整clean run；
 - 诚实说明：传统Python/nats-py 77步套件因外网下载不稳定本版仍未计为通过（最后通过证据v0.43）；本次通过Rust-only WSL clean验证，覆盖官方nats.rs客户端与Rust原生测试；历史Python辅助校验仍保留，不宣称已无Python。
 
 ### 未实现边界
