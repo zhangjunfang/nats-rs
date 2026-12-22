@@ -37,7 +37,7 @@
 
 ## 验证
 
-- Rust 总 **106 通过，0 失败**（库单元32 + core15 + governance8 + authorization6 + TLS3 + monitoring **17** + JetStream20）；新增 `subsz_jetstream_on_g_details_and_sys_aggregate_unsupported`：
+- Rust 总 **107 通过，0 失败**（库单元32 + core15 + governance8 + authorization6 + TLS3 + monitoring **17** + JetStream20）；新增 `subsz_jetstream_on_g_details_and_sys_aggregate_unsupported`：
   - idle G stats/details5（含 `$JS.API.>` sid5/cid4）、page/test/offset；
   - A 客户端 SUB foo/work、首次/第二次 PUB foo、test过滤、UNSUB、断开后 stats/details 全链路，对应上表；
   - JS-on `/subsz`、`/subsz?acc=$SYS`、`/subsz?subs=1&acc=$SYS`（idle 与活动后）均501；未知账户仍200零投影；
@@ -45,7 +45,7 @@
 - 差分 `tests/differential/monitoring_subsz_jetstream.py`：参考/候选 **19 个归一化事件一致**（idle 6：idle-stats,idle-details,idle-page,idle-test-miss,idle-offset-limit-defaults,idle-unknown；after-subs 3；after-first-pub 4；after-second 2；after-unsub 2；after-close 2；合计19）；normalize server_id/now、cid<5→4；其余完整 JSON 精确；
 - HTTP interop `tests/interop/monitoring_subsz_jetstream.py`：参考/候选各通过 **19 个检查**，对每事件断言完整8项 stats、total/offset/limit、完整 `subscriptions_list` 对象（cid/sid/subject/qgroup/msgs/account等）；
 - 参考探测（不入库）同时观察 JS-on `$SYS` 漂移；定位到固定投影不稳定后从候选与测试中移除，而非容忍 flake；
-- clean-test **77步**（S41自身第69/70步、日志98–100；v0.38新增S42第71/72步/日志101–103；第68 Kiri步骤现9检查）：当前证据 `artifacts/verification/v0.44.0/`；版本检查 **44 场景/220 图**。
+- clean-test **77步**（S41自身第69/70步、日志98–100；v0.38新增S42第71/72步/日志101–103；第68 Kiri步骤现9检查）：当前证据 `artifacts/verification/v0.45.0/`；版本检查 **44 场景/220 图**。
 
 ## 不包含 / 明确未对齐
 

@@ -42,6 +42,15 @@
 
 ## 官方客户端发现的真实兼容性 bug（已修复）
 
+### v0.45.0 新增：S40 `/accountz?acc=$G` 官方客户端动态参考差分
+
+`s40_accountz_official_nats_rs_client_reference_differential`：
+
+- 官方 `async_nats::connect` 两个客户端；A `subscribe("foo")` + `queue_subscribe("work","q1")`；A/B `client.publish`；B `Subscriber::unsubscribe`；drop A/B触发断开；全部为官方 core客户端 API；
+- 9 normalized events：subscriptions后、A首发foo、A再次发布L1、B发布共享cache命中、B订阅bar、A genid变化后发布、B退订bar、A断开RemoveBatch、B断开；
+- 完整 `/accountz?acc=$G` 归一化（imports按(to,subject)排序）候选=参考；显式数量/统计断言覆盖 subscriptions/inserts/matches/cache/removes/cache_hit_rate/client_connections；
+- 成功：`S40 official nats.rs client reference differential: PASS (9 normalized events)`。
+
 ### v0.44.0 新增：S42 动态 `/jsz` 官方客户端参考差分
 
 `s42_dynamic_jsz_official_nats_rs_client_reference_differential`：
@@ -70,10 +79,10 @@
 
 ## 测试计数与 clean-test
 
-- Rust 总 **106通过**：库单元32 + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream **20** + Rust参考差分 **5**（2原始TCP Rust harness + **3**官方 async-nats客户端 harness：S42/S43/S44）。
-- 普通 cargo test 无 env：5个参考差分条件skip返回计通过；`tests/jetstream.rs` 新增回归与官方客户端typed Config同构，任何环境都运行。
-- clean-test仍77步，第77步设置env运行5个参考差分（日志110）；summary包含官方客户端 S42/S43/S44 checks/events。
-- **v0.44.0 实际 clean 证据**：PyPI/GitHub/crates.io网络不可用，传统Python77步套件未通过、不计；新增并运行 `scripts/clean-rust-test.sh` Rust-only clean WSL：全新工作根/CARGO_HOME/target，Rust106通过0失败，参考差分5测试/60 normalized events实际PASS（日志110），summary `passed:true`/`legacy_python_clean_test:not-run-offline`。传统套件最后通过证据仍为v0.43。
+- Rust 总 **107通过**：库单元32 + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream **20** + Rust参考差分 **6**（2原始TCP Rust harness + **4**官方 async-nats客户端 harness：S40/S42/S43/S44）。
+- 普通 cargo test 无 env：6个参考差分条件skip返回计通过；`tests/jetstream.rs` 新增回归与官方客户端typed Config同构，任何环境都运行。
+- clean-test仍77步，第77步设置env运行6个参考差分（日志110）；summary包含官方客户端 S40/S42/S43/S44 checks/events。
+- **v0.44.0/v0.45.0 实际 clean 证据**：PyPI/GitHub/crates.io网络不可用，传统Python77步套件未通过、不计；新增并运行 `scripts/clean-rust-test.sh` Rust-only clean WSL：全新工作根/CARGO_HOME/target，Rust107通过0失败（v0.45），参考差分6测试/69 normalized events实际PASS（日志110），summary `passed:true`/`legacy_python_clean_test:not-run-offline`。传统套件最后通过证据仍为v0.43。
 - 客户端依赖来自 nats-io/nats.rs 的 crates.io 发布；WSL干净环境编译缓存独立，随后清理。
 - v0.44.0 clean run时GitHub release下载持续出错（SSL EOF/超时）；`clean-test.sh`增加离线fallback：从已缓存的官方 `nats:2.15.4` Kiri镜像提取 `/nats-server` 到全新工作目录，验证 `--version`=v2.15.4并记录 `reference-kiri-fallback.log`（source/sha256/version）；只复用镜像层缓存，不复用旧测试数据/构建产物；Kiri smoke步骤仍诚实KIRI_SKIP=1。 同时crates.io下载超时：`NATS_CLEAN_REUSE_LOCAL_CARGO_CACHE=1` 仅把已下载的registry/index cache复制进本次全新CARGO_HOME并启用 `CARGO_NET_OFFLINE=true`；target/work root全新，产物记录 `clean-env-cargo-cache.log`。
 - 历史 `tests/differential/*.py`、`tests/interop/*.py` 仍为旧辅助校验，未全量改为官方客户端或Rust；本版把 S43/S44 外部参考差分测试客户端升级为官方 async-nats，诚实不宣称已无Python/nats-py。

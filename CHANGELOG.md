@@ -2,6 +2,29 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.45.0] - 2026-12-22
+
+### 新增
+
+- 官方 `async-nats 0.53.0` 客户端测试扩展至 **S40 `/accountz?acc=$G` JetStream-on 动态**（普通core客户端操作，不是raw TCP）：
+  - `tests/reference_differential.rs` 新增 `s40_accountz_official_nats_rs_client_reference_differential`：官方 `async_nats::connect`、`client.subscribe("foo")`、`queue_subscribe("work","q1")`、`client.publish`、`Subscriber::unsubscribe`，两个官方客户端 A/B；
+  - 9 normalized events：A订阅foo+work队列后；A发布foo x；A再次发布foo y（同客户端L1）；B连接并发布foo z（共享account cache命中）；B订阅bar；A在genid变化后发布foo w（账户cache命中）；B unsubscribe bar；A断开RemoveBatch；B断开；
+  - 参考/候选9事件完整归一化相等（accountz imports按(to,subject)排序），显式断言sublist_stats真实动态：after-subs subscriptions7/inserts7/matches0；首次发布cache1/matches1；同客户端L1 matches仍1；B客户端后clients2/matches2/cache_hit_rate0.5；B订阅bar后subscriptions8/inserts8；A发布后matches3；B退订后removes1/subscriptions7；A断开后clients1/subscriptions5/cache0/removes3；B断开后clients0，matches历史3保持；
+  - 实测 `S40 official nats.rs client reference differential: PASS (9 normalized events)`；S42官方16、S43官方12、S44官方10、raw S43/S44 12/10同日志全部PASS。
+- Rust测试总 **107通过**：库单元32 + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream20 + Rust参考差分 **6**（2 raw Rust + **4**官方 async-nats客户端：S40/S42/S43/S44）。
+- 官方客户端参考差分现共 **6测试 / 69 normalized events**（raw22 + official47：S40 9+S42 16+S43 12+S44 10）；clean-test第77步/`clean-rust-test.sh` summary增加 `official_nats_rs_client_s40:pass` 与 events9。
+- 版本 **0.45.0**；服务端算法无新增改动；仍44场景/220图；`docs/nats-rs-client-testing.md`新增S40章节；README/docs README/architecture/verification/traceability/upstream-baseline/CHANGELOG同步。
+
+### 验证结果（v0.45.0 clean run）
+
+- 干净环境继续使用 `scripts/clean-rust-test.sh` Rust-only clean WSL：全新mktemp工作根/CARGO_HOME/target/release；官方nats-server参考从缓存官方nats:2.15.4 Kiri镜像提取（版本/sha256记录）；Cargo通过可达的RSProxy镜像恢复registry后仅复制cache到全新CARGO_HOME offline；无旧target/测试数据复用；
+- Rust **107通过0失败**；参考差分6测试全部实际PASS，共69 normalized events；fmt/clippy/版本文档/release build全部PASS；summary `passed:true`/`clean_work_root_removed_on_exit:true`/`legacy_python_clean_test:not-run-offline`；证据 `artifacts/verification/v0.45.0/`；
+- 诚实说明：外网PyPI/GitHub/crates.io仍不稳定，传统Python/nats-py 77步套件未在本版计为通过（最后通过证据v0.43）；本次通过的是Rust-only WSL clean验证，覆盖官方nats.rs客户端与Rust原生测试，不含旧Python辅助校验。历史Python测试仍保留，不宣称已无Python。
+
+### 未实现边界
+
+- 仅新增官方客户端覆盖S40已有动态投影，不新增业务状态；其余边界同v0.44/S44（push、ack_wait timeout、多次NAK、max_deliver、多pending聚合、cluster/file/Raft等未实现）。
+
 ## [0.44.0] - 2026-12-21
 
 ### 新增
@@ -1566,3 +1589,4 @@
 [0.42.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.42.0
 [0.43.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.43.0
 [0.44.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.44.0
+[0.45.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.45.0
