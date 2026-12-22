@@ -1,10 +1,10 @@
 # nats-rs
 
-用 Rust 实现的 NATS 服务器，当前版本 `v0.48.0`，以
+用 Rust 实现的 NATS 服务器，当前版本 `v0.49.0`，以
 [`nats-server v2.15.4`](https://github.com/nats-io/nats-server/releases/tag/v2.15.4)
 （提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）为逐场景行为基线。
 
-> **范围声明**：`v0.48.0` 已实现并差分验证四十四个核心场景：发布订阅与 headers、
+> **范围声明**：`v0.49.0` 已实现并差分验证四十四个核心场景：发布订阅与 headers、
 > 简单及多用户认证、每用户 publish/subscribe allow/deny（含投递期 deny）、
 > 服务端 PING/PONG keepalive、最大连接数与每连接最大订阅数、TLS/mTLS 与 TLS handshake-first、
 > HTTP `/healthz`、`/varz`、`/connz` 运维监控、内存 JetStream Stream API 与发布确认、
@@ -23,7 +23,7 @@
 > `/jsz` JetStream 开启的原始空账户投影与 Accounts/分页选项规则、
 > `/accountz` 与 `/subsz` 在 JetStream 开启的 `$G` 动态投影（普通应用主题；JS-on `$SYS` 参考内部统计异步漂移，不声明固定值）。
 > 自 v0.36.0 起，干净环境验证还通过 [Kiri 容器冒烟](docs/kiri-testing.md) 在真实容器中对比候选与官方 nats-server v2.15.4（原始 TCP 协议与 `/jsz`、`/accountz` 投影）。
-> 自 v0.41.0 起，新增 Rust 语言外部参考差分 harness（[rust-testing.md](docs/rust-testing.md)）；自 v0.43.0 起 S40/S41/S42/S43/S44/S45/S46 外部参考差分测试客户端使用官方 nats-io/nats.rs `async-nats 0.53.0`（[nats-rs-client-testing.md](docs/nats-rs-client-testing.md)）；历史 Python 辅助校验仍在迁移中。
+> 自 v0.41.0 起，新增 Rust 语言外部参考差分 harness（[rust-testing.md](docs/rust-testing.md)）；自 v0.43.0 起 S40/S41/S42/S43/S44/S45/S46/S47 外部参考差分测试客户端使用官方 nats-io/nats.rs `async-nats 0.53.0`（[nats-rs-client-testing.md](docs/nats-rs-client-testing.md)）；历史 Python 辅助校验仍在迁移中。
 > 它**不是**完整 `nats-server 2.15.4` 的替代品；
 > JetStream、集群、TLS、nkey/JWT/operator、MQTT、WebSocket、完整配置文件/热重载、
 > 监控等尚未实现。总体 1:1 目标仍在后续轮次推进，
@@ -267,11 +267,11 @@ bash scripts/clean-test.sh
 
 最近一次验证的命令、计数、报告路径和覆盖边界见
 [docs/verification.md](docs/verification.md)。证据文件保存在
-`artifacts/verification/v0.48.0/`（v0.1.0 至 v0.47.0 的证据仍保留在各自目录）。
+`artifacts/verification/v0.49.0/`（v0.1.0 至 v0.48.0 的证据仍保留在各自目录）。
 
 ## 版本
 
-- Rust 包/标签：`0.48.0` / `v0.48.0`（[CHANGELOG.md](CHANGELOG.md)）
+- Rust 包/标签：`0.49.0` / `v0.49.0`（[CHANGELOG.md](CHANGELOG.md)）
 - 被追踪的 nats-server：`2.15.4`
 - `INFO.version`：`2.15.4`（客户端协议能力目标）；`nats-rs --version` 报告 Rust 产物版本
 - 上游源码提交与参考二进制 SHA-256 见 [docs/upstream-baseline.md](docs/upstream-baseline.md)
@@ -321,12 +321,12 @@ docs/scenarios/              每个场景五张图、源码对应与验证矩阵
 docs/verification.md         干净环境、结果与覆盖边界
 scripts/clean-test.sh        干净环境一键验证
 scripts/check-version.sh     版本/文档同步检查
-artifacts/verification/      各版本实测报告与日志（v0.1.0 至 v0.48.0）
+artifacts/verification/      各版本实测报告与日志（v0.1.0 至 v0.49.0）
 docs/kiri-testing.md         Kiri 容器冒烟说明、7检查、清理与边界
 docs/rust-testing.md         Rust测试代码、外部参考差分harness与遗留Python迁移状态
 docs/nats-rs-client-testing.md 官方 async-nats 官方客户端测试、发现的零限制bug与修复
 scripts/kiri-smoke.ps1       Kiri 容器内候选 vs 官方 v2.15.4 的 TCP/HTTP 冒烟
-tests/reference_differential.rs Rust外部参考差分harness（S40 accountz 9事件 + S41 subsz 18事件 + S42 dynamic 16事件 + S43 consumer_detail 12事件 + S44 NAK redelivery 10事件 + S45 ack_wait到期后下一次pull重投8事件 + S46 多pending ack_wait到期聚合重投6事件，共7个官方客户端测试）
+tests/reference_differential.rs Rust外部参考差分harness（S40 accountz 9事件 + S41 subsz 18事件 + S42 dynamic 16事件 + S43 consumer_detail 12事件 + S44 NAK redelivery 10事件 + S45 ack_wait到期后下一次pull重投8事件 + S46 多pending ack_wait到期聚合重投6事件 + S47 同一消息连续两次ack_wait到期重投7事件，共8个官方客户端测试）
 ```
 
 ## 许可
