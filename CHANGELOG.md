@@ -2,6 +2,18 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.71.0] - 2026-12-22
+
+### 新增/覆盖
+
+- 官方 `async-nats 0.53.0` typed新增 **S67 两个pending先到期重投一次、再到期达到max_deliver=2耗尽并释放槽** `s67_two_redelivered_then_exhausted_official_nats_rs_client_reference_differential`：验证重投后耗尽统计、多槽释放、stream/consumers/first-consumer floor组合。
+- 流程：发布hello/world!!/third!!；C1 explicit filter orders.> `max_deliver=2`、`max_ack_pending=2`、`ack_wait=250ms`；批量fetch2首交hello+world均不ACK满槽；sleep400两pending到期→第二次批量fetch2重投hello+world，deliveries各升到2；均不ACK再sleep400→第三次到期达到max_deliver2，两者标记exhausted释放2槽；下一次pull应直接交付third!!；ACK third；
+- **6 normalized events**：初始、首交hello+world、到期重投两条、再到期耗尽后third交付、ACK third、断开；候选=参考全部事件；
+- 断言：初始pending3/ackpending0；首交delivered2/2/redelivered0/ackpending2/pending1；重投后delivered consumer_seq4/stream_seq保持2（stream取max不回退）/redelivered2/ackpending2/pending1；两条耗尽后third交付consumer_seq5/stream_seq3/redelivered仍2（exhausted已重投记录保留统计）/ackpending1/pending0；ACK third后无active pending floor consumer5/stream3、redelivered仍2、ackpending0/pending0；API counters2/0/5；
+- 实测 `S67 two redelivered then exhausted release slots official nats.rs client reference differential: PASS (6 normalized events)`；无需额外服务端改动，验证v0.67 delivered stream max/first_consumer_seq与v0.69实时active统计多槽释放组合。
+- Rust总 **133通过**：库单元34 + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream20 + Rust参考差分 **30**（2 raw Rust + **28**官方async-nats：S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50/S51/S52/S53/S54/S55/S56/S57/S58/S59/S60/S61/S62/S63/S64/S65/S66/S67）。
+- 参考差分共 **30测试 / 231 normalized events**（raw22 + official209）；版本0.71.0、仍44场景/220图；clean summary增加s67 pass/events6；当前docs/README同步；Rust-only clean WSL证据`artifacts/verification/v0.71.0/`；旧Python套件本版未计通过；边界不外推多次交错重投/不同pending不同max_deliver（同consumer配置相同）/主动timer/push等。
+
 ## [0.70.0] - 2026-12-22
 
 ### 新增/覆盖
@@ -1994,3 +2006,4 @@
 [0.68.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.68.0
 [0.69.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.69.0
 [0.70.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.70.0
+[0.71.0]: https://github.com/zhangjunfang/nats-rs/releases/tag/v0.71.0

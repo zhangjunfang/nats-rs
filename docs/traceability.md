@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.70.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.71.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -994,3 +994,9 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - S66 official typed3消息max_deliver1 max_ack_pending2 ack_wait250ms批量fetch2 hello+world不ack满槽→sleep400两pending同时耗尽→下一pull释放两槽交付third→ACK third；5 normalized events候选=参考；API2/0/5；实际PASS。
 - 无需服务端新增改动，验证v0.69 exhausted标记后实时active统计多pending释放；边界不外推耗尽后带重投混合/更多pending槽/负值/主动timer/push等。
 - Rust总**132**（库单元34+core15+governance8+authorization6+TLS3+monitoring17+JetStream20+参考差分29/225 events=raw2+official27）；版本0.70.0、44场景/220图；Rust-only clean WSL通过；旧Python套件本版未计通过。
+
+
+## v0.71.0（S67 两pending重投一轮后达到max_deliver=2耗尽释放槽）
+
+- S67 official typed3消息max_deliver2 max_ack_pending2 ack_wait250ms批量fetch2满槽→sleep400重投两pending升级deliveries2→再sleep400达上限均exhausted释放两槽→下一pull third→ACK third；6 normalized events候选=参考；API2/0/5；实际PASS；无需服务端新增改动，验证v0.67/v0.69组合。
+- Rust总**133**（库单元34+core15+governance8+authorization6+TLS3+monitoring17+JetStream20+参考差分30/231 events=raw2+official28）；版本0.71.0、44场景/220图；Rust-only clean WSL通过；旧Python套件本版未计通过；边界不外推多次交错重投/不同pending不同上限/主动timer/push等。
