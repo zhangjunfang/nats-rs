@@ -76,7 +76,7 @@ kiri.exe engine stop >> "$REF_LOG" 2>&1 || true
 } >> "$REF_LOG"
 echo "== [6/6] Rust reference differentials (official async-nats + raw Rust) =="
 NATS_RS_REFERENCE_BIN="$REFERENCE_BIN" NATS_RS_CANDIDATE_BIN="$CANDIDATE_BIN" \
-  cargo test --test reference_differential --locked -- --nocapture \
+  cargo test --test reference_differential --locked -- --nocapture --test-threads=1 \
   > "$ARTIFACT_DIR/110-rust-reference-differential.log" 2>&1
 cat "$ARTIFACT_DIR/110-rust-reference-differential.log"
 RUST_PASSED="$(awk '/^test result: ok\./{sum+=$4} END{print sum+0}' "$ARTIFACT_DIR/03-cargo-test.log")"

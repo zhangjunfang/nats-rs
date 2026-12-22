@@ -828,7 +828,7 @@ python3 "$ROOT/tests/interop/monitoring_jsz_consumer_redelivery.py" \
 
 echo "== [77/77] Rust-language reference differential harness (S44 NAK redelivery) =="
 NATS_RS_REFERENCE_BIN="$REFERENCE_BIN" NATS_RS_CANDIDATE_BIN="$CANDIDATE_BIN" \
-  cargo test --test reference_differential --locked -- --nocapture \
+  cargo test --test reference_differential --locked -- --nocapture --test-threads=1 \
   2>&1 | tee "$ARTIFACT_DIR/110-rust-reference-differential.log"
 
 python3 - "$ARTIFACT_DIR" "$REFERENCE_BIN" "$CANDIDATE_BIN" "$VERSION" "$UPSTREAM_VERSION" <<'PY'

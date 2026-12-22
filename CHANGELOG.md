@@ -22,6 +22,7 @@
 
 - 干净环境使用 `scripts/clean-rust-test.sh` Rust-only clean WSL：全新mktemp工作根/CARGO_HOME/target/release；官方nats-server参考从缓存官方nats:2.15.4 Kiri镜像提取；crates.io不可用，经RSProxy镜像恢复registry后仅复制registry/index cache及镜像config到全新CARGO_HOME offline；
 - Rust **113通过0失败**；参考差分12测试实际全部PASS（共122 normalized events）；fmt/clippy/版本文档/release build全部PASS；summary `passed:true`/`clean_work_root_removed_on_exit:true`/`legacy_python_clean_test:not-run-offline`；证据 `artifacts/verification/v0.51.0/`；
+- 并行clean run首次出现S42端口连接失败（12场景同时启动/临时free_port窗口的测试编排竞态，单独实际运行及此前并发均通过）；`clean-rust-test.sh`/`clean-test.sh`参考差分命令增加`--test-threads=1`串行运行12场景，避免临时端口分配/资源竞争，不放宽任何场景断言；复跑完整clean通过。
 - 诚实说明：传统Python/nats-py 77步套件因外网下载不稳定本版未运行、未计为通过（最后通过证据v0.43）；本次通过Rust-only WSL clean验证；历史Python辅助校验仍保留，不宣称已无Python。
 
 ### 未实现边界
