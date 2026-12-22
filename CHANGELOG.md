@@ -4,8 +4,9 @@
 
 ## [0.54.0] - 2026-12-22
 
-- 新增Rust原生单元回归 `consumer_max_deliver_zero_normalizes_to_unlimited`（`src/server.rs`）：直接调用`js_parse_consumer_config`，断言显式`max_deliver=0`→-1(unlimited)、缺失→-1、显式1/2/5保持不改写；无需环境变量/cargo test默认实际运行，覆盖v0.53服务端修复。
-- Rust总 **116通过**：库单元 **33**（+1）+ core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream20 + Rust参考差分14（2 raw+12官方async-nats）/132 normalized events；版本0.54.0、仍44场景/220图、服务端算法无变化；docs/README版本同步；clean Rust-only WSL证据见`artifacts/verification/v0.54.0/`；旧Python套件本版未计通过，总体未全量1:1。
+- 新增Rust原生单元回归 `consumer_max_deliver_zero_normalizes_to_unlimited`（`src/server.rs`）：直接调用`js_parse_consumer_config`，输入typed风格的`{"config":{...}}`包装，断言显式`max_deliver=0`→-1(unlimited)、缺失→-1、显式1/2/5保持不改写；无需环境变量/cargo test默认实际运行。
+- **原生回归发现并修正v0.53修复位置错误**：v0.53的0→-1归一化代码误插入`js_parse_create`(stream parser)而非`js_parse_consumer_config`；原始raw payload直接传顶层字段且消费者解析器要求`config`包装，导致官方S51虽然通过但显式的1/2/5原生检查暴露为默认-1。本版把归一化移至consumer parser默认填充之后，移除stream parser误插代码；官方S51复跑PASS，原生回归1/2/5保持。
+- Rust总 **116通过**：库单元 **33**（+1）+ core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream20 + Rust参考差分14（2 raw+12官方async-nats）/132 normalized events；版本0.54.0、仍44场景/220图；docs/README版本同步；clean Rust-only WSL证据见`artifacts/verification/v0.54.0/`；旧Python套件本版未计通过，总体未全量1:1。
 
 ## [0.53.0] - 2026-12-22
 
