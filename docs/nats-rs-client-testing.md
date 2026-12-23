@@ -718,5 +718,21 @@
 - Rust总195、参考差分90/458（official88），版本0.134.0，44场景/220图，Rust-only clean WSL通过。1.0未达到。
 
 
+### v0.135.0 新增：S128 push清除headers_only/description/metadata
+
+`s128_push_consumer_update_clears_headers_only_description_metadata_official_nats_rs_client_reference_differential`：push初始true/before/env before→update false/None/空；info清除；hello完整payload交付ACK后floor1/1；3事件。
+
+- **无服务端改动**：验证S124更新逻辑在push路径。account默认/priority/rate仍待补。
+- Rust总196、参考差分91/461（official89），版本0.135.0，Rust-only clean WSL通过。1.0未达到。
+
+
+### v0.136.0 新增：S129 pull清除filter_subjects
+
+`s129_pull_consumer_update_clears_filter_subjects_official_nats_rs_client_reference_differential`：pull [orders.a]只交付a并ACK；update省略filters后pending2，历史b,c交付ACK后delivered3/3 floor3/3；3事件。
+
+- **无服务端改动**：验证清空全部filters语义。account默认/priority/rate仍待补。
+- Rust总197、参考差分92/464（official90），版本0.136.0，Rust-only clean WSL通过。1.0未达到。
+
+
 ### 1.0 release 门禁
 新增 [release-1.0-readiness.md](release-1.0-readiness.md)：当前仅单节点内存与部分协议/监控/安全子集，持久化、集群、完整JetStream/ordered/账户/传输等 P0 未完成，**未达到1.0，不创建v1.0.0**。官方多语言客户端测试矩阵、集中重构、性能A/B仅在达到1.0后启动，本轮未执行也不声称通过。

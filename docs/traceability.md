@@ -1451,3 +1451,14 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - 无新增服务端逻辑；验证js_reserved_deliver_subject全部前缀_R_./_GR_. /$GR./$JS.ACK/FC/SNAPSHOT/EVENT/$JS.domain.API。
 - S127：push旧inbox依次8个reserved update均Err，delivered0/pending0/no push_bound；之后旧inbox发布hello仍交付并ACK floor1/1；4 normalized events PASS。
 - 计数Rust总195、参考差分90/458（raw2+official88，S1274）；版本0.136.0、44场景/220图；Rust-only clean WSL通过；旧Python本版未计通过；1.0未达到。
+## v0.135.0（S128 push清除headers_only/description/metadata）
+
+- 无新增服务端逻辑；验证S124清除字段语义在push交付路径。
+- S128：push初始headers_only=true/description before/metadata env before→update false/None/empty，updated.info断言清除；发布hello后收到完整payload/headers空；ACK后floor1/1；3 normalized events PASS。
+- 计数Rust总196、参考差分91/461（raw2+official89，S1283）；版本0.135.0、44场景/220图；Rust-only clean WSL通过；旧Python本版未计通过；1.0未达到。
+
+## v0.136.0（S129 pull清除filter_subjects）
+
+- 无新增服务端逻辑；验证pull update省略filters后从[orders.a]清空，pending0→2，历史b,c交付并ACK。
+- S129：初始只deliver a并ACK(delivered1/1 floor1/1 pending0)；update清除后pending2；pull b,c并ACK后delivered3/3 floor3/3 ack0；3 normalized events PASS。
+- 计数Rust总197、参考差分92/464（raw2+official90，S1293）；版本0.136.0、44场景/220图；Rust-only clean WSL通过；旧Python本版未计通过；1.0未达到。
