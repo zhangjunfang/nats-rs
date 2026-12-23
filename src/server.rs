@@ -3828,6 +3828,7 @@ fn js_ack_inner(state: &mut State, subject: &str, payload: &[u8]) {
     let Some(consumer) = stream.consumers.get_mut(consumer_name) else {
         return;
     };
+    consumer.inactive_since = tokio::time::Instant::now();
     let is_push = consumer
         .config
         .get("deliver_subject")

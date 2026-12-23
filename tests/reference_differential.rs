@@ -9531,6 +9531,91 @@ async fn run_official_inactive_pull_request_refresh_suite(
     events
 }
 
+async fn run_official_inactive_ack_refresh_suite(
+    binary: &Path,
+    client_port: u16,
+    monitor_port: u16,
+    store_dir: &Path,
+) -> Vec<Value> {
+    let child = Command::new(binary)
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &client_port.to_string(),
+            "-m",
+            &monitor_port.to_string(),
+            "--name",
+            "officialinactiveackrefresh",
+            "--jetstream",
+            "--store_dir",
+            &store_dir.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap_or_else(|error| panic!("start {}: {error}", binary.display()));
+    let _guard = ChildGuard(child);
+    connect_with_timeout(client_port);
+    connect_with_timeout(monitor_port);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{client_port}"))
+        .await
+        .expect("official async-nats connect");
+    let mut events = Vec::new();
+    let mut observe = |path: &str| {
+        let mut value = http_json(monitor_port, path);
+        normalize(&mut value, "");
+        events.push(value);
+    };
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official nats.rs create ACK refresh stream");
+    official_publish(&jetstream, "orders.ack", b"hello").await;
+    let mut consumer: async_nats::jetstream::consumer::PushConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::push::Config {
+            name: Some("P3".to_owned()),
+            deliver_subject: "_INBOX.s134.delivery".to_owned(),
+            filter_subject: "orders.>".to_owned(),
+            deliver_policy: async_nats::jetstream::consumer::DeliverPolicy::All,
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ack_wait: Duration::from_secs(30),
+            inactive_threshold: Duration::from_secs(1),
+            ..Default::default()
+        })
+        .await
+        .expect("official nats.rs create ACK refresh consumer");
+    let mut messages = consumer
+        .messages()
+        .await
+        .expect("official nats.rs subscribe ACK refresh messages");
+    wait_push_bound(monitor_port);
+    let message = tokio::time::timeout(Duration::from_secs(2), messages.next())
+        .await
+        .expect("ACK refresh message delivery timed out")
+        .expect("ACK refresh messages ended")
+        .expect("ACK refresh delivery error");
+    assert_eq!(message.payload.as_ref(), b"hello");
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    message.ack().await.expect("ACK refresh hello");
+    client.flush().await.expect("flush ACK refresh hello");
+    wait_push_acks(monitor_port);
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    consumer
+        .info()
+        .await
+        .expect("ACK must refresh inactivity beyond one second from delivery");
+    observe("/jsz?consumers=1");
+    events
+}
+
 async fn run_official_pull_max_waiting_heartbeat_suite(
     binary: &Path,
     client_port: u16,
@@ -13164,6 +13249,46 @@ async fn s133_pull_request_refreshes_inactive_threshold_official_nats_rs_client_
     assert_eq!(detail["num_waiting"], 1);
     eprintln!(
         "S133 waiting pull request at 500ms refreshes inactive_threshold=1s so E2 remains at 1.2s with num_waiting=1 official nats.rs client reference differential: PASS (1 normalized event)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s134_ack_refreshes_inactive_threshold_official_nats_rs_client_reference_differential() {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let store_dir = unique_workspace("official-s134");
+    let ports = four_ports();
+    let reference_events =
+        run_official_inactive_ack_refresh_suite(&reference, ports[0], ports[1], &store_dir).await;
+    let candidate_events =
+        run_official_inactive_ack_refresh_suite(&candidate, ports[2], ports[3], &store_dir).await;
+    let _ = std::fs::remove_dir_all(&store_dir);
+    assert_eq!(reference_events.len(), 1);
+    assert_eq!(candidate_events.len(), 1);
+    if candidate_events[0] != reference_events[0] {
+        let mut differences = Vec::new();
+        json_differences(
+            &reference_events[0],
+            &candidate_events[0],
+            "",
+            &mut differences,
+        );
+        panic!(
+            "official nats.rs S134 ACK inactivity refresh differs from nats-server v2.15.4: {differences:#?}"
+        );
+    }
+    let detail =
+        &reference_events[0]["account_details"][0]["stream_detail"][0]["consumer_detail"][0];
+    assert_eq!(detail["name"], "P3");
+    assert_eq!(detail["delivered"]["consumer_seq"], 1);
+    assert_eq!(detail["delivered"]["stream_seq"], 1);
+    assert_eq!(detail["ack_floor"]["consumer_seq"], 1);
+    assert_eq!(detail["ack_floor"]["stream_seq"], 1);
+    assert_eq!(detail["num_ack_pending"], 0);
+    assert_eq!(detail["num_pending"], 0);
+    eprintln!(
+        "S134 ACK at 600ms refreshes inactive_threshold=1s so ephemeral push P3 remains at 1.3s after delivery with floor1/1 official nats.rs client reference differential: PASS (1 normalized event)"
     );
 }
 
