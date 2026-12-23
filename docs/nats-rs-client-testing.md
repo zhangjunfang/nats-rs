@@ -710,5 +710,13 @@
 - Rust总194、参考差分89/454（official87），版本0.133.0。1.0仍未达到。
 
 
+### v0.134.0 新增：S127全部reserved deliver_subject前缀
+
+`s127_push_update_all_reserved_destination_prefixes_official_nats_rs_client_reference_differential`：push旧inbox依次更新_R_./_GR_. /$GR./$JS.ACK/FC/SNAPSHOT/EVENT/$JS.domain.API均Err；旧路径随后hello交付ACK(floor1/1)；4事件。
+
+- **无服务端改动**：扩展验证v0.119保留目标校验矩阵。account默认/priority/rate仍待补。
+- Rust总195、参考差分90/458（official88），版本0.134.0，44场景/220图，Rust-only clean WSL通过。1.0未达到。
+
+
 ### 1.0 release 门禁
 新增 [release-1.0-readiness.md](release-1.0-readiness.md)：当前仅单节点内存与部分协议/监控/安全子集，持久化、集群、完整JetStream/ordered/账户/传输等 P0 未完成，**未达到1.0，不创建v1.0.0**。官方多语言客户端测试矩阵、集中重构、性能A/B仅在达到1.0后启动，本轮未执行也不声称通过。

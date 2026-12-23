@@ -1439,3 +1439,15 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - 真实修复：v0.124把100 Idle Heartbeat误发Pending-Messages/Bytes；上游sendIdleHeartbeat发Nats-Last-Consumer/Nats-Last-Stream（已交付consumer_seq/stream_seq）且无pending头。现heartbeat按queue key读取consumer交付状态发送last头；408 timeout保持Pending-Messages/Bytes实际预算。
 - **S119** `s119_pull_waiting_timeout_and_heartbeat_report_nonzero_pending_bytes_official_nats_rs_client_reference_differential`：空pull batch5/max_bytes130/expires150ms收408头Pending5/Bytes130 waiting0；再batch4/max_bytes100/expires1s/idle_heartbeat100ms收100头Last-Consumer0/Last-Stream0无pending头，监控waiting1。
 - **2 normalized events** 候选=参考，实际PASS。计数Rust总**187**（库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分82）；参考差分82测试/**430 normalized events**（raw2+official80，其中S1192）；版本0.125.0、44场景/220图；Rust-only clean WSL通过（sha256固定官方参考回退）；旧Python本版未计通过；仍不覆盖priority/pin、max_request限制、flow-control stalled/集群等待等；1.0仍未达到，多语言/重构/A-B未启动。
+
+## v0.133.0（S126 ACK条件refill/关闭push filter游标P1）
+
+- 真实修复：上游processAck仅在max_ack_pending饱和时needSignal→signalNewMessages；js_ack_inner改为移除pending前计算ack_needs_signal，仅push且达到max_ack_pending时refill，NAK立即重投保留。
+- S126：先a交付ACK，b,c非匹配静默；update filter_subjects[a]→[b,c]后pending2且不立即交付；新publish d后交付历史b,c与新d并ACK；3 normalized events PASS。
+- 计数Rust总194、参考差分89/454（raw2+official87，S1263）；版本0.133.0、44场景/220图；Rust-only clean WSL通过；旧Python本版未计通过；1.0未达到。
+
+## v0.134.0（S127 reserved前缀更新拒绝矩阵）
+
+- 无新增服务端逻辑；验证js_reserved_deliver_subject全部前缀_R_./_GR_. /$GR./$JS.ACK/FC/SNAPSHOT/EVENT/$JS.domain.API。
+- S127：push旧inbox依次8个reserved update均Err，delivered0/pending0/no push_bound；之后旧inbox发布hello仍交付并ACK floor1/1；4 normalized events PASS。
+- 计数Rust总195、参考差分90/458（raw2+official88，S1274）；版本0.134.0、44场景/220图；Rust-only clean WSL通过；旧Python本版未计通过；1.0未达到。
