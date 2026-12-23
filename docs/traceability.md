@@ -1471,3 +1471,7 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 
 - 真实修复：pull模式创建设置rate_limit>0按上游返回400/10086 "consumer in pull mode can not have rate limit set"，不创建consumer；无rate pull正常。
 - S131 typed pull create rate_limit8000 Err，监控无consumer；随后无rate C1成功info rate_limit0；2 normalized events PASS。Rust总199、参考差分94/468（official92）；版本0.139.0、44场景/220图；干净WSL通过；实际限速/sample/inactive清理仍缺；1.0未达到。
+## v0.139.0（扩展S131：pull update rate_limit拒绝10086）
+
+- 真实修复：已有pull更新添加rate_limit_bps>0也被官方拒绝10086；js_apply_consumer_update在通用复制前校验无deliver_subject且rate_limit_bps>0，返回400/10086且不应用更新。
+- S131扩展：创建rate8000拒绝；无rate创建成功info0；update已有pull加rate8000拒绝info仍0；3 normalized events PASS。Rust总199、参考差分94/468（raw22+official446）；版本0.139.0、44场景/220图；重新干净WSL通过；实际限速/sample统计/inactive清理仍缺；1.0未达到。

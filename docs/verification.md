@@ -210,6 +210,11 @@ bash scripts/clean-test.sh
 - **真实修复**：CONSUMER.UPDATE复制rate_limit_bps/sample_freq/inactive_threshold；push update 8000→16000 bits/s、sample10→50、inactive10s→20s，info/jsz一致；1 normalized event PASS（无流量，不验证限速/采样/删除）。
 - Rust总198、参考差分93/465（official91），版本0.137.0、44场景/220图；干净WSL通过，证据artifacts/verification/v0.137.0。
 
+## v0.139.0 补充记录（扩展S131：pull update rate_limit同样拒绝10086）
+
+- **真实修复**：已有pull consumer更新添加rate_limit=8000也被官方拒绝400/10086；js_apply_consumer_update在应用前校验无deliver_subject且rate_limit_bps>0，不应用更新。S131现覆盖创建拒绝、无rate创建成功、已有pull update拒绝且info保持rate0；3 normalized events PASS。
+- Rust总199、参考差分94/468（raw22+official446）；版本0.139.0、44场景/220图；重新干净WSL通过。实际令牌桶限速/sample统计/inactive清理仍未实现。
+
 ## 本版本（v0.139.0）记录
 
 - **新增S125多filter数组更新验证（无服务端改动）**：pull [orders.a]→[orders.b,orders.c]后pending0→2，历史b,c交付并ACK；3事件。
