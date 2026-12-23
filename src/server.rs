@@ -4558,6 +4558,23 @@ fn handle_js_api(
                     .into_bytes(),
             );
         }
+        if config
+            .get("deliver_subject")
+            .and_then(Value::as_str)
+            .is_none()
+            && config
+                .get("rate_limit_bps")
+                .and_then(Value::as_u64)
+                .unwrap_or(0)
+                > 0
+        {
+            return Some(js_error(
+                "consumer_create_response",
+                400,
+                10086,
+                "consumer in pull mode can not have rate limit set",
+            ));
+        }
         let filter_subjects = js_consumer_filter_subjects(&config);
         let JsStartingSelection {
             next_seq,

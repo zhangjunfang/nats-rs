@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.138.0] - 2026-12-23
+
+- **真实修复pull consumer创建时可设置rate_limit的差异（S131）**：上游checkConsumerConfig在pull mode且RateLimit>0时返回JSConsumerPullWithRateLimitError(code10086 description "consumer in pull mode can not have rate limit set")；候选创建分支此前接受。现在在创建新consumer前校验无deliver_subject且rate_limit_bps>0返回同400/10086错误，不创建consumer；无rate pull可正常创建。注意仅验证创建拒绝；rate_limit实际推送限速、pull update限额校验等仍保持未覆盖边界。
+- 官方 **S131** `s131_pull_consumer_create_rate_limit_rejected_official_nats_rs_client_reference_differential`：typed pull Config rate_limit8000被拒；监控无consumer；随后无rate创建C1成功info.rate_limit0；2 normalized events PASS。
+- Rust总**199通过**：库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分**94**（raw2+official92）/ **467 normalized events**；版本0.138.0、44场景/220图；Rust-only clean WSL通过；旧Python本版未计通过。1.0 readiness仍**未达到1.0**；实际rate限速/sample行为/inactive清理、account默认继承/priority/file/cluster仍未实现。
+
 ## [0.137.0] - 2026-12-23
 
 - **真实修复CONSUMER.UPDATE忽略rate_limit_bps/sample_freq/inactive_threshold配置传播（S130，仅配置/监控层）**：js_apply_consumer_update新增复制三个动态字段；官方typed push update rate_limit8000→16000 bits/s、sample_frequency10→50、inactive_threshold10s→20s，updated.info与/jsz监控配置与参考一致。**范围严格限定**：本轮只验证配置传播；候选尚未实现令牌桶限速、采样ack统计/采样监控、ephemeral超时删除等业务行为，不能声称这三个功能已1:1完成。

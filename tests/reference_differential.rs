@@ -9230,6 +9230,96 @@ async fn run_official_push_update_rate_sample_inactive_suite(
     events
 }
 
+async fn run_official_pull_rate_limit_create_rejection_suite(
+    binary: &Path,
+    client_port: u16,
+    monitor_port: u16,
+    store_dir: &Path,
+) -> Vec<Value> {
+    let child = Command::new(binary)
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &client_port.to_string(),
+            "-m",
+            &monitor_port.to_string(),
+            "--name",
+            "officialpullratelimitreject",
+            "--jetstream",
+            "--store_dir",
+            &store_dir.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap_or_else(|error| panic!("start {}: {error}", binary.display()));
+    let _guard = ChildGuard(child);
+    connect_with_timeout(client_port);
+    connect_with_timeout(monitor_port);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{client_port}"))
+        .await
+        .expect("official async-nats connect");
+    let mut events = Vec::new();
+    let mut observe = |path: &str| {
+        let mut value = http_json(monitor_port, path);
+        normalize(&mut value, "");
+        events.push(value);
+    };
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official nats.rs create pull rate limit stream");
+    let rejected = stream
+        .create_consumer::<async_nats::jetstream::consumer::pull::Config>(
+            async_nats::jetstream::consumer::pull::Config {
+                durable_name: Some("C1".to_owned()),
+                filter_subject: "orders.>".to_owned(),
+                deliver_policy: async_nats::jetstream::consumer::DeliverPolicy::All,
+                ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+                replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+                ack_wait: Duration::from_secs(30),
+                rate_limit: 8_000,
+                ..Default::default()
+            },
+        )
+        .await;
+    assert!(
+        rejected.is_err(),
+        "pull consumer creation with rate_limit must be rejected"
+    );
+    observe("/jsz?consumers=1");
+    let mut consumer: async_nats::jetstream::consumer::PullConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("C1".to_owned()),
+            filter_subject: "orders.>".to_owned(),
+            deliver_policy: async_nats::jetstream::consumer::DeliverPolicy::All,
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ack_wait: Duration::from_secs(30),
+            ..Default::default()
+        })
+        .await
+        .expect("official nats.rs create pull consumer without rate limit");
+    assert_eq!(
+        consumer
+            .info()
+            .await
+            .expect("pull no-rate info")
+            .config
+            .rate_limit,
+        0
+    );
+    observe("/jsz?consumers=1");
+    events
+}
+
 async fn run_official_pull_max_waiting_heartbeat_suite(
     binary: &Path,
     client_port: u16,
@@ -12722,6 +12812,51 @@ async fn s130_push_consumer_update_rate_sample_inactive_config_official_nats_rs_
     assert_eq!(detail["num_waiting"], 0);
     eprintln!(
         "S130 push consumer update rate_limit_bps8000→16000/sample_freq10→50/inactive_threshold10s→20s reflects in info and monitor; only config propagation validated official nats.rs client reference differential: PASS (1 normalized event)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s131_pull_consumer_create_rate_limit_rejected_official_nats_rs_client_reference_differential()
+ {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let store_dir = unique_workspace("official-s131");
+    let ports = four_ports();
+    let reference_events = run_official_pull_rate_limit_create_rejection_suite(
+        &reference, ports[0], ports[1], &store_dir,
+    )
+    .await;
+    let candidate_events = run_official_pull_rate_limit_create_rejection_suite(
+        &candidate, ports[2], ports[3], &store_dir,
+    )
+    .await;
+    let _ = std::fs::remove_dir_all(&store_dir);
+    assert_eq!(reference_events.len(), 2);
+    assert_eq!(candidate_events.len(), 2);
+    for (index, (reference_event, candidate_event)) in reference_events
+        .iter()
+        .zip(candidate_events.iter())
+        .enumerate()
+    {
+        if candidate_event != reference_event {
+            let mut differences = Vec::new();
+            json_differences(reference_event, candidate_event, "", &mut differences);
+            panic!(
+                "official nats.rs S131 pull rate-limit rejection normalized event {index} differs from nats-server v2.15.4: {differences:#?}"
+            );
+        }
+    }
+    let consumers =
+        reference_events[1]["account_details"][0]["stream_detail"][0]["consumer_detail"]
+            .as_array()
+            .expect("consumer detail array");
+    assert_eq!(consumers.len(), 1);
+    assert_eq!(consumers[0]["name"], "C1");
+    assert_eq!(consumers[0]["delivered"]["consumer_seq"], 0);
+    assert_eq!(consumers[0]["num_pending"], 0);
+    eprintln!(
+        "S131 pull consumer creation with rate_limit is rejected and stream remains usable for a no-rate pull consumer official nats.rs client reference differential: PASS (2 normalized events)"
     );
 }
 
