@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.115.0）
+# 架构与并发模型（v0.116.0）
 
 ## 模块
 
@@ -91,7 +91,9 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.115.0 的事务边界
+## v0.116.0 的事务边界
+
+- **consumer update后立即唤醒push refill（S108）**：原handle_consumer_create/update在可变stream借用内直接返回，无法调用需&mut State的js_push_deliver，导致仅提高max_ack_pending时被阻塞的push新消息不交付。现在update路径先应用config/push_bound，释放stream借用后若存在deliver_subject则调用js_push_deliver，从更新后的max_ack_pending计算可用槽并交付；随后重新生成consumer响应，响应/监控含refill后的delivered/num_ack_pending。参考S108事件2显示第二投已交付且ackpending2，修复后候选一致；ACK释放路径与publish路径不变。
 
 - **push deliver_subject延迟interest绑定（S107）**：无服务端修改；验证v0.114重绑定实现的两阶段生命周期。更新到无订阅的新inbox后push_bound仍未绑定；之后add_sub调用既有js_refresh_push_bindings使push_bound=true并可交付/ACK。S107旧inbox→新inbox update event仍无push_bound，subscribe新inbox后true，随后hello交付/ACK floor1/1。
 
@@ -487,3 +489,5 @@ Arc<ServerShared>
 - v0.114 S106：push deliver_subject旧→新inbox并写回push_bound；已有订阅交付/ACK，3事件通过。
 
 - v0.115 S107：更新后目标inbox尚无interest不绑定；随后subscribe后push_bound true并交付/ACK，4事件通过（无服务端改动）。
+
+- v0.116 S108：修复update后push不refill；max_ack_pending1→2立即第二投，ACK后第三投，5事件通过。

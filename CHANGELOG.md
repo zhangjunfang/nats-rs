@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.116.0] - 2026-12-23
+
+- **真实修复consumer update后push交付不唤醒（S108）**：原实现push槽位/新消息只在publish、ACK/NAK或ack_wait到期时调用`js_push_deliver`；仅把max_ack_pending从1提高到2不会触发被阻塞消息交付，候选S108第二投2s超时，而参考更新后立即交付。现在update先应用config/字段，再在释放stream可变借用后对push consumer调用`js_push_deliver`，让更新后的可用槽立即refill；随后重新生成consumer响应，使响应/监控含已交付第二投（num_ack_pending2）。不改变publish/ACK既有路径。
+- 官方 `async-nats 0.53.0` **S108** `s108_push_consumer_update_max_ack_pending_official_nats_rs_client_reference_differential`：ORDERS memory；push pusher `_INBOX.s108.deliver` orders.> All explicit ack_wait30s max_ack_pending1；订阅messages发one首投未ACK（event1 delivered1/1 floor0 ack1）；发two受槽限制200ms无第二投；官方update max_ack_pending2（API2→3）立即交付第二投，event2 delivered2/stream2 ack2 floor0；收到two后event3相同；ACK one/two后发三，第三投ACK，event4 delivered3/stream3 floor3/3 ack0 pending0 waiting0。
+- **5 normalized events** 候选=参考：event0/1 API2/0/5，event2/3/4 API3/0/5；实际PASS。Rust总**176通过**：库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分**71**（raw2+official69）/ **391 normalized events**；版本0.116.0、44场景/220图；Rust-only clean WSL通过（Kiri CLI缺失，sha256固定官方下载参考回退）；旧Python本版未计通过。1.0 readiness仍**未达到1.0**（不创建v1.0.0）；pull↔push模式切换/旧目的保留/rate等字段/复杂filter更新/waiting max_bytes等仍未覆盖；多语言/重构/性能-A-B后置门禁未启动。
+
 ## [0.115.0] - 2026-12-23
 
 - **新增push deliver_subject更新后延迟interest绑定官方差分（S107，无服务端逻辑改动）**：验证S106实现的两阶段边界——更新到尚无订阅的新inbox时push_bound保持未绑定(false/缺省)，之后官方client.subscribe新inbox触发既有add_sub刷新，push_bound变true，消息可交付/ACK。

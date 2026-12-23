@@ -4180,6 +4180,58 @@ fn handle_js_api(
         } else {
             None
         };
+        if action == "update" {
+            let updated_response = {
+                let Some(stream) = state.js_streams.get_mut(stream_name) else {
+                    return Some(js_error(
+                        "consumer_create_response",
+                        404,
+                        10059,
+                        "stream not found",
+                    ));
+                };
+                if let Some(existing) = stream.consumers.get_mut(&consumer_name) {
+                    if let Err(error) = js_apply_consumer_update(existing, &config) {
+                        return Some(error);
+                    }
+                    if let Some(bound) = updated_push_bound {
+                        existing.push_bound = bound;
+                    }
+                }
+                stream.consumers.get(&consumer_name).map(|existing| {
+                    js_consumer_json(stream, stream_name, existing, "consumer_create_response")
+                        .to_string()
+                })
+            };
+            if updated_response.is_some() {
+                let is_push = state
+                    .js_streams
+                    .get(stream_name)
+                    .and_then(|stream| stream.consumers.get(&consumer_name))
+                    .and_then(|consumer| consumer.config.get("deliver_subject"))
+                    .is_some();
+                if is_push {
+                    js_push_deliver(state, stream_name, &consumer_name);
+                }
+                let response = {
+                    let Some(stream) = state.js_streams.get(stream_name) else {
+                        return Some(js_error(
+                            "consumer_create_response",
+                            404,
+                            10059,
+                            "stream not found",
+                        ));
+                    };
+                    stream.consumers.get(&consumer_name).map(|existing| {
+                        js_consumer_json(stream, stream_name, existing, "consumer_create_response")
+                            .to_string()
+                    })
+                };
+                if let Some(response) = response {
+                    return Some(response.into_bytes());
+                }
+            }
+        }
         let Some(stream) = state.js_streams.get_mut(stream_name) else {
             return Some(js_error(
                 "consumer_create_response",
@@ -4188,16 +4240,6 @@ fn handle_js_api(
                 "stream not found",
             ));
         };
-        if action == "update" {
-            if let Some(existing) = stream.consumers.get_mut(&consumer_name) {
-                if let Err(error) = js_apply_consumer_update(existing, &config) {
-                    return Some(error);
-                }
-                if let Some(bound) = updated_push_bound {
-                    existing.push_bound = bound;
-                }
-            }
-        }
         if let Some(existing) = stream.consumers.get(&consumer_name) {
             return Some(
                 js_consumer_json(stream, stream_name, existing, "consumer_create_response")

@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.115.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.116.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1325,3 +1325,10 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - 本轮无服务端修改；验证v0.114实现边界：update到无订阅的新inbox时push_bound保持未绑定，后续新订阅经add_sub刷新push_bound并可交付。
 - **S107** `s107_push_consumer_update_deliver_subject_late_interest_official_nats_rs_client_reference_differential`：push old inbox无interest；update到updated inbox但无interest，API2→3且监控仍无push_bound；随后subscribe updated inbox+flush，push_bound=true；发hello收到并按reply+ACK；最终delivered1/1 floor1/1 push_bound=true pending0 ack0。
 - **4 normalized events** 候选=参考：event0 API2/0/5无bound，event1 API3/0/5无bound，event2 API3/0/5 push_bound=true delivered0，event3 API3/0/5 delivered1/1 floor1/1 push_bound=true；实际PASS。计数Rust总**175**（库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分70）；参考差分70测试/**386 normalized events**（raw2+official68，其中S107 4）；版本0.115.0、44场景/220图；Rust-only clean WSL通过（sha256固定官方参考回退）；旧Python本版未计通过；仍不覆盖pull↔push切换/旧目的语义/rate等其他字段/复杂filter更新/waiting max_bytes等；1.0仍未达到，多语言/重构/A-B未启动。
+
+
+## v0.116.0（S108 push update后立即refill）
+
+- 真实修复：update在应用config后释放stream借用，若push consumer则调用js_push_deliver从更新后max_ack_pending计算可用槽立即交付，并重新生成响应。原实现不唤醒导致S108第二投超时，参考更新后立即第二投（event2 ackpending2）。
+- **S108** `s108_push_consumer_update_max_ack_pending_official_nats_rs_client_reference_differential`：push pusher orders.> All explicit ack_wait30s max_ack_pending1；one未ACK delivered1/1 ack1；two被阻；update2后立即第二投 delivered2/stream2 ack2 floor0；ACK both后发three交付并ACK；最终delivered3/stream3 floor3/3 ack0 pending0。
+- **5 normalized events** 候选=参考：event0/1 API2/0/5，event2/3/4 API3/0/5，实际PASS；计数Rust总**176**（库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分71）；参考差分71测试/**391 normalized events**（raw2+official69，其中S108 5）；版本0.116.0、44场景/220图；Rust-only clean WSL通过（sha256固定官方参考回退）；旧Python本版未计通过；仍不覆盖pull↔push切换/旧目的语义/rate等其他字段/复杂filter更新/waiting max_bytes等；1.0仍未达到，多语言/重构/A-B未启动。
