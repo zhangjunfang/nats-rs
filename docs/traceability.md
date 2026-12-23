@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.114.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.115.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1318,3 +1318,10 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - 实现：js_apply_consumer_update加deliver_subject；handler在mutable stream借用前按新subject计算interest，更新后写回push_bound，使已有新inbox interest立即绑定。
 - **S106** `s106_push_consumer_update_deliver_subject_official_nats_rs_client_reference_differential`：先subscribe新inbox建立interest；push pusher初始old inbox（无push_bound）；update改new inbox（API2→3，push_bound=true）；发hello该订阅收到并按reply+ACK；最终delivered1/1 floor1/1 push_bound=true pending0 ack0。
 - **3 normalized events** 候选=参考：event0 API2/0/5无push_bound，event1/2 API3/0/5 push_bound=true，实际PASS；计数Rust总**174**（库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分69）；参考差分69测试/**382 normalized events**（raw2+official67，其中S106 3）；版本0.114.0、44场景/220图；Rust-only clean WSL通过（sha256固定官方参考回退）；旧Python本版未计通过；仍不覆盖pull↔push切换/旧目的语义/rate等其他字段/复杂filter更新/waiting max_bytes等；1.0仍未达到，多语言/重构/A-B未启动。
+
+
+## v0.115.0（S107 push deliver_subject延迟interest绑定）
+
+- 本轮无服务端修改；验证v0.114实现边界：update到无订阅的新inbox时push_bound保持未绑定，后续新订阅经add_sub刷新push_bound并可交付。
+- **S107** `s107_push_consumer_update_deliver_subject_late_interest_official_nats_rs_client_reference_differential`：push old inbox无interest；update到updated inbox但无interest，API2→3且监控仍无push_bound；随后subscribe updated inbox+flush，push_bound=true；发hello收到并按reply+ACK；最终delivered1/1 floor1/1 push_bound=true pending0 ack0。
+- **4 normalized events** 候选=参考：event0 API2/0/5无bound，event1 API3/0/5无bound，event2 API3/0/5 push_bound=true delivered0，event3 API3/0/5 delivered1/1 floor1/1 push_bound=true；实际PASS。计数Rust总**175**（库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分70）；参考差分70测试/**386 normalized events**（raw2+official68，其中S107 4）；版本0.115.0、44场景/220图；Rust-only clean WSL通过（sha256固定官方参考回退）；旧Python本版未计通过；仍不覆盖pull↔push切换/旧目的语义/rate等其他字段/复杂filter更新/waiting max_bytes等；1.0仍未达到，多语言/重构/A-B未启动。

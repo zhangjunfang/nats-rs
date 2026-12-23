@@ -76,10 +76,10 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 
 ## 当前版本
 
-- Rust 包/标签：`v0.114.0`
+- Rust 包/标签：`v0.115.0`
 - 行为目标：`nats-server v2.15.4`
 - 上游提交：`0045630c9d65e23d6173642b071d4c5d78d0de87`
 - INFO 中 `version` 字段：`2.15.4`，表示该协议兼容目标；Rust 产物版本由 `nats-rs --version` 报告。
-- v0.114.0 实现 push consumer update deliver_subject：更新config并写回按新subject计算的push_bound，已有新inbox订阅在更新后立即生效；官方S106验证push_bound false→true、hello交付/ACK及floor，3个事件与参考一致。1.0 就绪评估仍为**未达到1.0**，不创建v1.0.0；多语言/重构/性能A/B仍后置，详见 [1.0 就绪评估](release-1.0-readiness.md)。
+- v0.115.0 新增 push deliver_subject 更新后延迟interest绑定验证（S107，无服务端改动）：目标inbox尚无订阅时更新后仍未绑定；随后subscribe新inbox，push_bound变true，hello交付/ACK/floor；4个事件与参考一致。1.0 就绪评估仍为**未达到1.0**，不创建v1.0.0；多语言/重构/性能A/B仍后置，详见 [1.0 就绪评估](release-1.0-readiness.md)。
 - v0.1.0 至 v0.51.0 的场景文档与验证证据仍在仓库历史及各自 `artifacts/verification/` 目录中保留。
 - 未实现范围与后续轮次计划见[验证与覆盖边界](verification.md#未实现范围)。
