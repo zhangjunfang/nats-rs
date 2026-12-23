@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.111.0] - 2026-12-23
+
+- **真实实现 consumer action=update 的 `description` 可变更字段（S103）**：`js_apply_consumer_update`可变字段列表加入`description`，更新时替换config.description并保留运行状态；其他配置不变。仍不覆盖metadata/rate等其他字段。
+- 官方 `async-nats 0.53.0` **S103** `s103_pull_consumer_update_description_official_nats_rs_client_reference_differential`：ORDERS/C1 New explicit ACK orders.> ack_wait30s description="before"；官方update_consumer将description改"after"（API total2→3，配置更新）；随后调用官方`updated.info().await`直接断言`config.description=="after"`（API total变4，验证不是仅回显旧值）；发布hello pull/ACK成功，最终delivered1/1、floor1/1、pending0、ackpending0、num_waiting0。
+- **3 normalized events** 候选=参考：event0 API2/0/5，event1 API3/0/5，event2 API4/0/5；监控normalize会剥离description字段，故更新生效由helper直接对官方updated Info的config.description断言。实际PASS。Rust总**171通过**：库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分**66**（raw2+official64）/ **372 normalized events**；版本0.111.0、44场景/220图；Rust-only clean WSL通过（Kiri CLI缺失，sha256固定官方下载参考回退）；旧Python本版未计通过。1.0 readiness仍**未达到1.0**（不创建v1.0.0）；metadata/rate等字段、deliver_subject等不可变校验、复杂filter更新、waiting max_bytes等仍未覆盖；多语言/重构/性能-A-B后置门禁未启动。
+
 ## [0.110.0] - 2026-12-23
 
 - **扩展consumer update不可变字段校验并新增max_waiting官方差分（S102）**：`js_apply_consumer_update`校验列表在deliver_policy/ack_policy/replay_policy/max_waiting之外增加`opt_start_seq`、`opt_start_time`、`heartbeat`、`flow_control`，变化即返回对应上游错误文本，不应用更新；deliver_subject/其余不可变字段仍未覆盖。

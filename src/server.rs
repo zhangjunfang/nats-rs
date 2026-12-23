@@ -2631,7 +2631,13 @@ fn js_apply_consumer_update(consumer: &mut JsConsumer, new_config: &Value) -> Re
             return Err(js_error("consumer_create_response", 400, 10003, message));
         }
     }
-    for field in ["ack_wait", "max_deliver", "max_ack_pending", "headers_only"] {
+    for field in [
+        "ack_wait",
+        "max_deliver",
+        "max_ack_pending",
+        "headers_only",
+        "description",
+    ] {
         if let Some(value) = new_config.get(field) {
             if let Some(config) = consumer.config.as_object_mut() {
                 config.insert(field.to_owned(), value.clone());

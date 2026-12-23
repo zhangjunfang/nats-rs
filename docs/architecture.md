@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.110.0）
+# 架构与并发模型（v0.111.0）
 
 ## 模块
 
@@ -91,7 +91,9 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.110.0 的事务边界
+## v0.111.0 的事务边界
+
+- **update description字段（S103）**：js_apply_consumer_update可变字段列表增加description，替换config.description并保持运行状态。S103通过官方updated.info()直接断言config.description为after（normalize监控剥离description，仅配置对比监控事件无法单独证明），随后hello pull/ACK正常。不覆盖metadata/rate等其他字段。
 
 - **扩展不可变update字段与max_waiting拒绝（S102）**：js_apply_consumer_update校验列表再增opt_start_seq/opt_start_time/heartbeat/flow_control，变化返回对应上游错误文本且不应用更新；S102官方验证max_waiting512→100被拒，API总2→3/errors1，原consumer仍可pull/ACK。deliver_subject/其余字段仍未覆盖。
 
@@ -467,3 +469,5 @@ Arc<ServerShared>
 - v0.109 S101：update headers_only false→true后pull得到空payload/Nats-Msg-Size:5，ACK/floor3事件通过（无服务端改动）。
 
 - v0.110 S102：扩展不可变校验并官方验证max_waiting更新被拒、API errors+1、consumer仍可用；3事件通过。
+
+- v0.111 S103：js_apply_consumer_update支持description；官方before→after后Info直接断言after，监控API2→3→4，3事件通过。
