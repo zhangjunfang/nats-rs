@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.96.0）
+# 架构与并发模型（v0.97.0）
 
 ## 模块
 
@@ -91,7 +91,9 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.96.0 的事务边界
+## v0.97.0 的事务边界
+
+- **pull waiting idle heartbeat（S90）**：`JsPullWaiter`保存请求`idle_heartbeat`纳秒值与`next_heartbeat`；登记时hb>0则now+hb，服务部分交付但未完成时重置now+hb。新增`js_send_pull_waiters_heartbeats`在10ms维护tick服务等待之后遍历各队列waiter，到点则记录(reply,remaining)、更新next=now+hb，并发送`NATS/1.0 100 Idle Heartbeat`与`Nats-Pending-Messages: <remaining>`/`Nats-Pending-Bytes: 0`状态帧。状态帧不计入消息交付、不改变floor/pending/ack或waiting_count。仅支持0字节Pending-Bytes与简化的tick相位，不声明精确per-request定时器/max_bytes/多waiter心跳+max_waiting抑制409交互。
 
 - **孤儿 pull waiter 清理（S89）**：`State::js_prune_orphan_pull_waiters`按(stream,consumer)检查每个waiter的reply是否仍有匹配订阅（`js_has_delivery_interest`）；无兴趣则从队列移除、按移除数量递减该consumer.waiting_count，空队列删key；不发送状态回复。`remove_sub`与`clear_client_subs`在sublist移除后调用，覆盖UNSUB/自动退订/连接断开/重连清订阅；仍存在的订阅兴趣则保留waiter。`num_waiting`因此及时下降且不占用max_waiting容量。
 
@@ -411,3 +413,5 @@ Arc<ServerShared>
 - v0.95 S88：读取归一max_waiting，队列满时回409且不登记/不增waiting_count；官方max_waiting=1第二并发fetch拒绝、第一waiter仍交付，4事件通过。
 
 - v0.96 S89：remove_sub/clear_client_subs后按reply兴趣清理孤儿waiter并递减waiting_count；官方独立等待连接断开后2s内num_waiting 1→0，无交付变化，3事件通过。
+
+- v0.97 S90：waiter新增idle_heartbeat/next_heartbeat，服务后重置，维护tick到点发送100 Idle Heartbeat及pending头；官方200ms心跳使等待batch跨过400ms MissingHeartbeat门限，3事件通过。

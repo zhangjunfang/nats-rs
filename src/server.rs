@@ -307,6 +307,8 @@ struct JsPullWaiter {
     remaining: usize,
     expires_at: Option<tokio::time::Instant>,
     no_wait: bool,
+    idle_heartbeat: Duration,
+    next_heartbeat: Option<tokio::time::Instant>,
 }
 
 impl State {
@@ -2601,6 +2603,12 @@ fn js_consumer_next(
         .and_then(Value::as_bool)
         .unwrap_or(false);
     let expires_ns = request.get("expires").and_then(Value::as_u64).unwrap_or(0);
+    let idle_heartbeat = Duration::from_nanos(
+        request
+            .get("idle_heartbeat")
+            .and_then(Value::as_u64)
+            .unwrap_or(0),
+    );
     let now = tokio::time::Instant::now();
     let Some(stream) = state.js_streams.get_mut(stream_name) else {
         return (None, 0);
@@ -2861,6 +2869,8 @@ fn js_consumer_next(
                 remaining: batch.saturating_sub(delivered_count),
                 expires_at,
                 no_wait,
+                idle_heartbeat,
+                next_heartbeat: (!idle_heartbeat.is_zero()).then(|| now + idle_heartbeat),
             });
         if let Some(consumer) = state
             .js_streams
@@ -2917,6 +2927,8 @@ fn js_service_pull_waiters(state: &mut State, stream_name: &str, consumer_name: 
                     queue.pop_front();
                     completed = true;
                     terminate_no_wait = true;
+                } else if !front.idle_heartbeat.is_zero() {
+                    front.next_heartbeat = Some(tokio::time::Instant::now() + front.idle_heartbeat);
                 }
             }
         }
@@ -2985,6 +2997,32 @@ fn js_expire_pull_waiters(state: &mut State) {
     }
 }
 
+fn js_send_pull_waiters_heartbeats(state: &mut State) {
+    let now = tokio::time::Instant::now();
+    let mut due = Vec::new();
+    for queue in state.js_pull_waiters.values_mut() {
+        for waiter in queue.iter_mut() {
+            if waiter.idle_heartbeat.is_zero() {
+                continue;
+            }
+            let Some(next_heartbeat) = waiter.next_heartbeat else {
+                waiter.next_heartbeat = Some(now + waiter.idle_heartbeat);
+                continue;
+            };
+            if now >= next_heartbeat {
+                due.push((waiter.reply.clone(), waiter.remaining));
+                waiter.next_heartbeat = Some(now + waiter.idle_heartbeat);
+            }
+        }
+    }
+    for (reply, remaining) in due {
+        let header = format!(
+            "NATS/1.0 100 Idle Heartbeat\r\nNats-Pending-Messages: {remaining}\r\nNats-Pending-Bytes: 0\r\n\r\n"
+        );
+        state.publish_internal_reply(&reply, None, Some(header.as_bytes()), b"");
+    }
+}
+
 fn js_delivery_parts(message: &JsMessage, headers_only: bool) -> (Option<Vec<u8>>, Vec<u8>) {
     if !headers_only {
         return (message.headers.clone(), message.data.clone());
@@ -3041,6 +3079,7 @@ async fn js_push_maintenance_loop(shared: Arc<ServerShared>, mut shutdown: watch
                 for stream_name in stream_names {
                     js_service_pull_waiters_for_stream(&mut state, &stream_name);
                 }
+                js_send_pull_waiters_heartbeats(&mut state);
             }
         }
     }

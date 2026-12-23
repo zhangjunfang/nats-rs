@@ -76,10 +76,10 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 
 ## 当前版本
 
-- Rust 包/标签：`v0.96.0`
+- Rust 包/标签：`v0.97.0`
 - 行为目标：`nats-server v2.15.4`
 - 上游提交：`0045630c9d65e23d6173642b071d4c5d78d0de87`
 - INFO 中 `version` 字段：`2.15.4`，表示该协议兼容目标；Rust 产物版本由 `nats-rs --version` 报告。
-- v0.96.0 实现孤儿 pull waiter 清理：remove_sub/clear_client_subs在sublist移除订阅后调用js_prune_orphan_pull_waiters，按reply是否仍有兴趣订阅过滤等待队列，移除无兴趣waiter并按移除数递减waiting_count，空队列删除。官方S89 用独立官方客户端发起30s长等待fetch后整连接关闭；num_waiting在2s内由1回到0（不等30s到期），无交付/ACK/floor变化，3个监控事件与参考一致。1.0 就绪评估仍为**未达到1.0**，不创建v1.0.0；多语言客户端矩阵、重构、性能A/B仍后置，详见 [1.0 就绪评估](release-1.0-readiness.md)。
+- v0.97.0 实现 pull waiting idle heartbeat：JsPullWaiter保存idle_heartbeat与next_heartbeat；登记按请求设置下次心跳，部分交付后重置，维护tick发送`NATS/1.0 100 Idle Heartbeat`状态及Nats-Pending-Messages/字节头。官方S90 batch(max1,expires2s,heartbeat200ms)等待，持续450ms轮询仍Pending（客户端2×心跳=400ms未收到心跳会MissingHeartbeat），随后发布hello收到并ACK；3个监控事件与参考一致。1.0 就绪评估仍为**未达到1.0**，不创建v1.0.0；多语言客户端矩阵、重构、性能A/B仍后置，详见 [1.0 就绪评估](release-1.0-readiness.md)。
 - v0.1.0 至 v0.51.0 的场景文档与验证证据仍在仓库历史及各自 `artifacts/verification/` 目录中保留。
 - 未实现范围与后续轮次计划见[验证与覆盖边界](verification.md#未实现范围)。
