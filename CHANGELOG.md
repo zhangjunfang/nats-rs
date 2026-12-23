@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.126.0] - 2026-12-23
+
+- **真实实现pull consumer显式max_request请求上限（S120）**：此前忽略consumer config的`max_batch`/`max_expires`/`max_bytes`。现在js_consumer_next在解析请求与读取consumer config后、任何等待/交付前校验：batch>max_batch→409 `Exceeded MaxRequestBatch of N`；非0 expires>max_expires→409 `Exceeded MaxRequestExpires of <Go duration>`；max_bytes>max_bytes上限→409 `Exceeded MaxRequestMaxBytes of N`。响应为上游相同裸状态头，不交付、不创建等待者；等于上限仍有效。新增js_go_duration_string覆盖常见ns/µs/ms/s格式。
+- 范围边界：只实现consumer config显式值；上游从JetStream/account limits继承默认MaxRequestBatch等（无显式值）尚未实现；priority groups/pinned等仍缺。
+- 官方 `async-nats 0.53.0` **S120** `s120_pull_max_request_batch_bytes_expires_rejections_official_nats_rs_client_reference_differential`：用官方typed pull::Config创建空C1，max_batch2/max_bytes200/max_expires500ms；raw官方nats.rs请求batch3得到409描述`Exceeded MaxRequestBatch of 2`；max_bytes201得到`Exceeded MaxRequestMaxBytes of 200`；expires600ms得到`Exceeded MaxRequestExpires of 500ms`；三者状态无交付/waiting0。边界请求batch2/max_bytes200/expires500ms合法，收408 timeout，头Pending-Messages2/Pending-Bytes200；监控event0-3 delivered0/floor0/ack0/pending0/waiting0。
+- **4 normalized events** 候选=参考，实际PASS。Rust总**188通过**：库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分**83**（raw2+official81）/ **434 normalized events**；版本0.126.0、44场景/220图；Rust-only clean WSL通过（Kiri CLI缺失，sha256固定官方下载参考回退）；旧Python本版未计通过。1.0 readiness仍**未达到1.0**（不创建v1.0.0）；account默认request limits/priority/pin、file/cluster等仍不覆盖；多语言/重构/性能-A-B后置门禁未启动。
+
 ## [0.125.0] - 2026-12-23
 
 - **真实修复pull等待者idle heartbeat头部（S119）**：v0.124错误把`100 Idle Heartbeat`发送为`Nats-Pending-Messages/Bytes`；上游`sendIdleHeartbeat`使用`Nats-Last-Consumer`/`Nats-Last-Stream`（分别取consumer的已交付consumer_seq/stream_seq），不带pending头。现在`js_send_pull_waiters_heartbeats`按queue key读取对应consumer的delivered_consumer_seq与delivered_stream_seq并发送last头。408 timeout仍按上游携带`Nats-Pending-Messages/Bytes`，非0字节预算已验证。

@@ -2693,6 +2693,22 @@ fn js_max_ack_pending_slots(limit: i64) -> usize {
     usize::try_from(limit).unwrap_or(usize::MAX)
 }
 
+fn js_go_duration_string(nanos: u64) -> String {
+    if nanos == 0 {
+        return "0s".to_owned();
+    }
+    if nanos % 1_000_000_000 == 0 {
+        return format!("{}s", nanos / 1_000_000_000);
+    }
+    if nanos % 1_000_000 == 0 {
+        return format!("{}ms", nanos / 1_000_000);
+    }
+    if nanos % 1_000 == 0 {
+        return format!("{}µs", nanos / 1_000);
+    }
+    format!("{nanos}ns")
+}
+
 fn js_consumer_next(
     state: &mut State,
     stream_name: &str,
@@ -2729,6 +2745,50 @@ fn js_consumer_next(
     let mut delivered_bytes = 0u64;
     let mut oversized = false;
     let now = tokio::time::Instant::now();
+    let request_limits = state
+        .js_streams
+        .get(stream_name)
+        .and_then(|stream| stream.consumers.get(consumer_name))
+        .map(|consumer| {
+            (
+                consumer
+                    .config
+                    .get("max_batch")
+                    .and_then(Value::as_i64)
+                    .unwrap_or(0),
+                consumer
+                    .config
+                    .get("max_expires")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0),
+                consumer
+                    .config
+                    .get("max_bytes")
+                    .and_then(Value::as_i64)
+                    .unwrap_or(0),
+            )
+        });
+    if let Some((limit_batch, limit_expires_ns, limit_bytes)) = request_limits {
+        if limit_batch > 0 && batch > limit_batch as usize {
+            let header = format!("NATS/1.0 409 Exceeded MaxRequestBatch of {limit_batch}\r\n\r\n");
+            state.publish_internal_reply(reply, None, Some(header.as_bytes()), b"");
+            return (None, 0, 0, false);
+        }
+        if expires_ns > 0 && limit_expires_ns > 0 && expires_ns > limit_expires_ns {
+            let header = format!(
+                "NATS/1.0 409 Exceeded MaxRequestExpires of {}\r\n\r\n",
+                js_go_duration_string(limit_expires_ns)
+            );
+            state.publish_internal_reply(reply, None, Some(header.as_bytes()), b"");
+            return (None, 0, 0, false);
+        }
+        if max_bytes > 0 && limit_bytes > 0 && max_bytes > limit_bytes as u64 {
+            let header =
+                format!("NATS/1.0 409 Exceeded MaxRequestMaxBytes of {limit_bytes}\r\n\r\n");
+            state.publish_internal_reply(reply, None, Some(header.as_bytes()), b"");
+            return (None, 0, 0, false);
+        }
+    }
     let Some(stream) = state.js_streams.get_mut(stream_name) else {
         return (None, 0, 0, false);
     };

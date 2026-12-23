@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.125.0）
+# 架构与并发模型（v0.126.0）
 
 ## 模块
 
@@ -91,7 +91,9 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.125.0 的事务边界
+## v0.126.0 的事务边界
+
+- **pull显式max_request上限（S120）**：js_consumer_next在请求解析后、任何交付/等待前读取consumer config显式max_batch/max_expires/max_bytes；batch超限、expires大于上限、请求max_bytes大于上限分别发裸409状态头`Exceeded MaxRequestBatch of N`/`Exceeded MaxRequestExpires of <GoDuration>`/`Exceeded MaxRequestMaxBytes of N`且不消费不排队。js_go_duration_string处理ns/µs/ms/s常见格式。边界相等可用；尚未实现从JetStream/account limits继承默认值，也未覆盖priority/pinned。
 
 - **pull等待idle heartbeat last-seq头与timeout pending字节（S119）**：v0.124误将100 Idle Heartbeat发送pending头；现按上游sendIdleHeartbeat，按queue key读取consumer delivered_consumer_seq/delivered_stream_seq发Nats-Last-Consumer/Nats-Last-Stream，不带pending头。408 timeout仍发Nats-Pending-Messages/Bytes（S119验证5/130非0字节）。未覆盖flow-control stalled、priority心跳及集群。
 
@@ -527,3 +529,5 @@ Arc<ServerShared>
 - v0.124 S117/S118：pull max_bytes限额、跨wake等待累计、oversize409与pending头，4事件通过。
 
 - v0.125 S119：timeout pending字节与idle heartbeat last-seq头真实修复，2事件通过。
+
+- v0.126 S120：显式pull max_request batch/bytes/expires上限与精确409描述，4事件通过。
