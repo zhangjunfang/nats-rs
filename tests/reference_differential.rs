@@ -9509,7 +9509,7 @@ async fn run_official_inactive_pull_request_refresh_suite(
         .expect("official nats.rs create request refresh consumer");
     tokio::time::sleep(Duration::from_millis(500)).await;
     let inbox = "_INBOX.s133.reply";
-    let mut replies = client
+    let _replies = client
         .subscribe(inbox)
         .await
         .expect("subscribe refresh reply");
@@ -9528,7 +9528,6 @@ async fn run_official_inactive_pull_request_refresh_suite(
         .await
         .expect("pull request must refresh inactivity before original deadline");
     observe("/jsz?consumers=1");
-    let _ = replies.next();
     events
 }
 
