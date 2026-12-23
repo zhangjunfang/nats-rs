@@ -146,8 +146,8 @@
 
 ## 测试计数与 clean-test
 
-- Rust 总 **164通过**：库单元**36** + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream **20** + Rust参考差分 **59**（2原始TCP Rust harness + **57**官方 async-nats客户端 harness：S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50/S51/S52/S53/S54/S55/S56/S57/S58/S59/S60/S61/S62/S63/S64/S65/S66/S67/S68/S69/S70/S71/S72/S73/S74/S75/S76/S77/S78/S79/S80/S81/S82/S83/S84/S85/S86/S87/S88/S89/S90/S91/S92/S93/S94/S95/S96）。
-- 普通 cargo test 无 env：59个参考差分条件skip返回计通过；Rust原生回归默认实际运行（库单元36）。`tests/jetstream.rs` 回归与官方客户端typed Config同构，任何环境都运行。
+- Rust 总 **165通过**：库单元**36** + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream **20** + Rust参考差分 **60**（2原始TCP Rust harness + **58**官方 async-nats客户端 harness：S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50/S51/S52/S53/S54/S55/S56/S57/S58/S59/S60/S61/S62/S63/S64/S65/S66/S67/S68/S69/S70/S71/S72/S73/S74/S75/S76/S77/S78/S79/S80/S81/S82/S83/S84/S85/S86/S87/S88/S89/S90/S91/S92/S93/S94/S95/S96/S97）。
+- 普通 cargo test 无 env：60个参考差分条件skip返回计通过；Rust原生回归默认实际运行（库单元36）。`tests/jetstream.rs` 回归与官方客户端typed Config同构，任何环境都运行。
 - clean-test仍77步，第77步设置env运行13个参考差分（日志110）；summary包含官方客户端 S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50 checks/events。
 - **v0.44.0/v0.45.0 实际 clean 证据**：PyPI/GitHub/crates.io网络不可用，传统Python77步套件未通过、不计；新增并运行 `scripts/clean-rust-test.sh` Rust-only clean WSL：全新工作根/CARGO_HOME/target，Rust114通过0失败（v0.52），参考差分13测试/127 normalized events实际PASS（日志110），summary `passed:true`/`legacy_python_clean_test:not-run-offline`。传统套件最后通过证据仍为v0.43。
 - 客户端依赖来自 nats-io/nats.rs 的 crates.io 发布；WSL干净环境编译缓存独立，随后清理。
@@ -478,6 +478,14 @@
 - **4 normalized events** 候选=参考：event0创建全0 API2/0/5；event1首次交付未ACK delivered1/1 floor0/0 ackpending1 API2/0/5；event2更新后运行状态保持、ack_wait改300ms API3/0/5；event3重投ACK后delivered2/stream1 floor2/1 ack0 pending0 waiting0 API3/0/5；实际PASS。
 - **真实服务端实现（子集）**：解析CONSUMER.CREATE payload action；已存在consumer且action=="update"调用js_apply_consumer_update更新config的ack_wait/max_deliver/max_ack_pending/headers_only并保留运行状态；非update仍幂等返回旧配置。未实现全部可变字段/不可变字段拒绝校验。
 - 边界：update其余字段/拒绝不可变字段/waiting max_bytes仍未覆盖。Rust总164、参考差分59/348（official57），版本0.104.0，44场景/220图，Rust-only clean WSL通过（sha256固定官方参考回退）。1.0仍未达到，多语言/重构/性能A-B后置门禁未启动。
+
+
+### v0.105.0 新增：S97 consumer update max_ack_pending1→2无需ACK释放新交付槽
+
+`s97_pull_consumer_update_max_ack_pending_official_nats_rs_client_reference_differential`：ORDERS/C1 New explicit ACK max_ack_pending=1；发布one/two/three；首条one未ACK（delivered1/1 floor0/0 pending2 ackpending1），fetch max1 expires200ms被满槽阻塞无消息；官方update_consumer改max_ack_pending2后无需ACK first立即pull到two（delivered2/2 floor0/0 pending1 ackpending2）；ACK first/two后pull three并ACK，最终delivered3/3 floor3/3 pending0 ack0 red0 waiting0。
+
+- **4 normalized events** 候选=参考，event0/1 API2/0/5，event2/3 API3/0/5；实际PASS。验证v0.104 action=update的max_ack_pending动态生效，无服务端逻辑修改。
+- 边界：update其余字段/拒绝不可变字段/waiting max_bytes仍未覆盖。Rust总165、参考差分60/352（official58），版本0.105.0，44场景/220图，Rust-only clean WSL通过（sha256固定官方参考回退）。1.0仍未达到，多语言/重构/性能A-B后置门禁未启动。
 
 
 ### 1.0 release 门禁

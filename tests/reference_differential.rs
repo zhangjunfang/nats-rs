@@ -5384,6 +5384,124 @@ async fn run_official_pull_consumer_update_ack_wait_suite(
     events
 }
 
+async fn run_official_pull_consumer_update_max_ack_suite(
+    binary: &Path,
+    client_port: u16,
+    monitor_port: u16,
+    store_dir: &Path,
+) -> Vec<Value> {
+    let child = Command::new(binary)
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &client_port.to_string(),
+            "-m",
+            &monitor_port.to_string(),
+            "--name",
+            "officialpullupdatemaxack",
+            "--jetstream",
+            "--store_dir",
+            &store_dir.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap_or_else(|error| panic!("start {}: {error}", binary.display()));
+    let _guard = ChildGuard(child);
+    connect_with_timeout(client_port);
+    connect_with_timeout(monitor_port);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{client_port}"))
+        .await
+        .expect("official async-nats connect");
+    let mut events = Vec::new();
+    let mut observe = |path: &str| {
+        let mut value = http_json(monitor_port, path);
+        normalize(&mut value, "");
+        events.push(value);
+    };
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official nats.rs create update max_ack stream");
+    let consumer: async_nats::jetstream::consumer::PullConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("C1".to_owned()),
+            deliver_policy: async_nats::jetstream::consumer::DeliverPolicy::New,
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            filter_subject: "orders.>".to_owned(),
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ack_wait: Duration::from_secs(30),
+            max_ack_pending: 1,
+            ..Default::default()
+        })
+        .await
+        .expect("official nats.rs create update max_ack_pending=1 consumer");
+    observe("/jsz?consumers=1");
+    for payload in [b"one".as_slice(), b"two", b"three"] {
+        official_publish(&jetstream, "orders.new", payload).await;
+    }
+    let first = official_pull_any(&consumer).await;
+    assert_eq!(first.payload.as_ref(), b"one");
+    assert_eq!(
+        first
+            .info()
+            .expect("update max_ack first info")
+            .stream_sequence,
+        1
+    );
+    observe("/jsz?consumers=1");
+    let mut blocked = consumer
+        .fetch()
+        .max_messages(1)
+        .expires(Duration::from_millis(200))
+        .messages()
+        .await
+        .expect("official nats.rs blocked fetch after max_ack_pending=1");
+    let blocked_result = tokio::time::timeout(Duration::from_millis(500), blocked.next())
+        .await
+        .expect("blocked fetch did not finish at expires");
+    assert!(
+        !matches!(blocked_result, Some(Ok(_))),
+        "max_ack_pending=1 must block a second unacknowledged delivery"
+    );
+    let updated: async_nats::jetstream::consumer::PullConsumer = stream
+        .update_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("C1".to_owned()),
+            deliver_policy: async_nats::jetstream::consumer::DeliverPolicy::New,
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            filter_subject: "orders.>".to_owned(),
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ack_wait: Duration::from_secs(30),
+            max_ack_pending: 2,
+            ..Default::default()
+        })
+        .await
+        .expect("official nats.rs update max_ack_pending to 2");
+    let second = official_pull_any(&updated).await;
+    assert_eq!(second.payload.as_ref(), b"two");
+    let info = second.info().expect("update max_ack second info");
+    assert_eq!(info.stream_sequence, 2);
+    assert_eq!(info.consumer_sequence, 2);
+    observe("/jsz?consumers=1");
+    official_ack(&client, &first).await;
+    official_ack(&client, &second).await;
+    let third = official_pull_any(&updated).await;
+    assert_eq!(third.payload.as_ref(), b"three");
+    let info = third.info().expect("update max_ack third info");
+    assert_eq!(info.stream_sequence, 3);
+    assert_eq!(info.consumer_sequence, 3);
+    official_ack(&client, &third).await;
+    observe("/jsz?consumers=1");
+    events
+}
+
 async fn run_official_pull_max_waiting_heartbeat_suite(
     binary: &Path,
     client_port: u16,
@@ -6738,6 +6856,80 @@ async fn s96_pull_consumer_update_ack_wait_official_nats_rs_client_reference_dif
     }
     eprintln!(
         "S96 pull consumer update ack_wait to 300ms shortens pending redelivery timer official nats.rs client reference differential: PASS (4 normalized events)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s97_pull_consumer_update_max_ack_pending_official_nats_rs_client_reference_differential() {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let store_dir = unique_workspace("official-s97");
+    let ports = four_ports();
+    let reference_events =
+        run_official_pull_consumer_update_max_ack_suite(&reference, ports[0], ports[1], &store_dir)
+            .await;
+    let candidate_events =
+        run_official_pull_consumer_update_max_ack_suite(&candidate, ports[2], ports[3], &store_dir)
+            .await;
+    let _ = std::fs::remove_dir_all(&store_dir);
+    assert_eq!(reference_events.len(), 4);
+    assert_eq!(candidate_events.len(), 4);
+    for (index, (reference_event, candidate_event)) in reference_events
+        .iter()
+        .zip(candidate_events.iter())
+        .enumerate()
+    {
+        if candidate_event != reference_event {
+            let mut differences = Vec::new();
+            json_differences(reference_event, candidate_event, "", &mut differences);
+            panic!(
+                "official nats.rs S97 consumer update max_ack normalized event {index} differs from nats-server v2.15.4: {differences:#?}"
+            );
+        }
+    }
+    let detail = |index: usize| -> &Value {
+        &reference_events[index]["account_details"][0]["stream_detail"][0]["consumer_detail"][0]
+    };
+    assert_eq!(detail(0)["delivered"]["consumer_seq"], 0);
+    assert_eq!(detail(0)["delivered"]["stream_seq"], 0);
+    assert_eq!(detail(0)["ack_floor"]["consumer_seq"], 0);
+    assert_eq!(detail(0)["ack_floor"]["stream_seq"], 0);
+    assert_eq!(detail(0)["num_pending"], 0);
+    assert_eq!(detail(0)["num_ack_pending"], 0);
+    assert_eq!(detail(1)["delivered"]["consumer_seq"], 1);
+    assert_eq!(detail(1)["delivered"]["stream_seq"], 1);
+    assert_eq!(detail(1)["ack_floor"]["consumer_seq"], 0);
+    assert_eq!(detail(1)["ack_floor"]["stream_seq"], 0);
+    assert_eq!(detail(1)["num_pending"], 2);
+    assert_eq!(detail(1)["num_ack_pending"], 1);
+    assert_eq!(detail(2)["delivered"]["consumer_seq"], 2);
+    assert_eq!(detail(2)["delivered"]["stream_seq"], 2);
+    assert_eq!(detail(2)["ack_floor"]["consumer_seq"], 0);
+    assert_eq!(detail(2)["ack_floor"]["stream_seq"], 0);
+    assert_eq!(detail(2)["num_pending"], 1);
+    assert_eq!(detail(2)["num_ack_pending"], 2);
+    assert_eq!(detail(3)["delivered"]["consumer_seq"], 3);
+    assert_eq!(detail(3)["delivered"]["stream_seq"], 3);
+    assert_eq!(detail(3)["ack_floor"]["consumer_seq"], 3);
+    assert_eq!(detail(3)["ack_floor"]["stream_seq"], 3);
+    assert_eq!(detail(3)["num_waiting"], 0);
+    assert_eq!(detail(3)["num_redelivered"], 0);
+    assert_eq!(detail(3)["num_pending"], 0);
+    assert_eq!(detail(3)["num_ack_pending"], 0);
+    assert_eq!(
+        reference_events[0]["api"],
+        json!({"total":2,"errors":0,"level":5})
+    );
+    assert_eq!(
+        reference_events[1]["api"],
+        json!({"total":2,"errors":0,"level":5})
+    );
+    for event in &reference_events[2..] {
+        assert_eq!(event["api"], json!({"total":3,"errors":0,"level":5}));
+    }
+    eprintln!(
+        "S97 pull consumer update max_ack_pending 1→2 unblocks second delivery without ACK official nats.rs client reference differential: PASS (4 normalized events)"
     );
 }
 
