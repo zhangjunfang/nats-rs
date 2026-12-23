@@ -9749,21 +9749,36 @@ async fn run_official_default_inactive_threshold_suite(
             ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
             replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
             ack_wait: Duration::from_secs(30),
+            inactive_threshold: Duration::from_secs(20),
             ..Default::default()
         })
         .await
         .expect("create default ephemeral");
-    assert_eq!(
-        ephemeral
-            .info()
-            .await
-            .expect("default ephemeral info")
-            .config
-            .inactive_threshold,
-        Duration::from_secs(5)
-    );
     let mut durable: async_nats::jetstream::consumer::PullConsumer = stream
         .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("D6".to_owned()),
+            deliver_policy: async_nats::jetstream::consumer::DeliverPolicy::All,
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ack_wait: Duration::from_secs(30),
+            inactive_threshold: Duration::from_secs(20),
+            ..Default::default()
+        })
+        .await
+        .expect("create default durable");
+    let _cleared_ephemeral: async_nats::jetstream::consumer::PullConsumer = stream
+        .update_consumer(async_nats::jetstream::consumer::pull::Config {
+            name: Some("E6".to_owned()),
+            deliver_policy: async_nats::jetstream::consumer::DeliverPolicy::All,
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ack_wait: Duration::from_secs(30),
+            ..Default::default()
+        })
+        .await
+        .expect("clear ephemeral threshold");
+    let _cleared_durable: async_nats::jetstream::consumer::PullConsumer = stream
+        .update_consumer(async_nats::jetstream::consumer::pull::Config {
             durable_name: Some("D6".to_owned()),
             deliver_policy: async_nats::jetstream::consumer::DeliverPolicy::All,
             ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
@@ -9772,7 +9787,7 @@ async fn run_official_default_inactive_threshold_suite(
             ..Default::default()
         })
         .await
-        .expect("create default durable");
+        .expect("clear durable threshold");
     tokio::time::sleep(Duration::from_millis(6500)).await;
     assert!(
         ephemeral.info().await.is_err(),
@@ -13612,7 +13627,7 @@ async fn s136_default_inactive_threshold_expires_ephemeral_not_durable_official_
         .collect();
     assert_eq!(names, vec!["D6"]);
     eprintln!(
-        "S136 ephemeral E6 without explicit threshold expires by 5s default while durable D6 remains after 6.5s official nats.rs client reference differential: PASS (1 normalized event)"
+        "S136 ephemeral E6 and durable D6 created with threshold20s then updated omitting it: E6 falls back to 5s default and expires, durable D6 remains after 6.5s official nats.rs client reference differential: PASS (1 normalized event)"
     );
 }
 

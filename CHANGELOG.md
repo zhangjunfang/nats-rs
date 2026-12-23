@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.147.0] - 2026-12-24
+
+- **修复清除ephemeral inactive_threshold后的有效默认阈值（扩展S136）**：update省略阈值会从config移除；清理判断现对非durable且config阈值0采用有效5s默认（不改变监控配置0的表示）。S136现创建E6/D6阈值20s，再update清除：E6回退5s到期、durable D6保留；等待6.5s两者监控一致，1 normalized event PASS（同一测试）。
+- Rust总205、参考差分100/475（raw2+official98），版本0.147.0；干净WSL通过；实际rate限速/sample采样等仍缺；1.0未达到。
+
 ## [0.146.0] - 2026-12-24
 
 - **更新inactive_threshold重启到期计时（S137）**：js_apply检测阈值变化时刷新inactive_since。官方S137 durable push D7无阈值，700ms后update设1s；600ms后仍存在，证明从更新时刻重新计时；1 normalized event PASS。

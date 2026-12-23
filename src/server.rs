@@ -3455,9 +3455,21 @@ fn js_expire_inactive_consumers(state: &mut State) {
                 .get("inactive_threshold")
                 .and_then(Value::as_u64)
                 .unwrap_or(0);
-            if threshold > 0
+            let durable = consumer
+                .config
+                .get("durable_name")
+                .and_then(Value::as_str)
+                .is_some_and(|name| !name.is_empty());
+            let effective_threshold = if threshold > 0 {
+                threshold
+            } else if !durable {
+                5_000_000_000
+            } else {
+                0
+            };
+            if effective_threshold > 0
                 && now.saturating_duration_since(consumer.inactive_since)
-                    >= Duration::from_nanos(threshold)
+                    >= Duration::from_nanos(effective_threshold)
             {
                 expired.push((stream_name.clone(), consumer_name.clone()));
             }
