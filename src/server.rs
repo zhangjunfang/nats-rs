@@ -2572,6 +2572,15 @@ fn js_consumer_next(
     let Some(consumer_snapshot) = stream.consumers.get(consumer_name).cloned() else {
         return (None, 0);
     };
+    let max_waiting = usize::try_from(
+        consumer_snapshot
+            .config
+            .get("max_waiting")
+            .and_then(Value::as_i64)
+            .unwrap_or(512)
+            .max(0),
+    )
+    .unwrap_or(usize::MAX);
     let ack_wait = Duration::from_nanos(
         consumer_snapshot
             .config
@@ -2791,13 +2800,24 @@ fn js_consumer_next(
         state.publish_internal_reply(reply, None, Some(b"NATS/1.0 404 No Messages\r\n\r\n"), b"");
     }
     if allow_wait && !immediate_no_wait && delivered_count < batch {
+        let key = (stream_name.to_owned(), consumer_name.to_owned());
+        let queued = state.js_pull_waiters.get(&key).map_or(0, VecDeque::len);
+        if queued >= max_waiting {
+            state.publish_internal_reply(
+                reply,
+                None,
+                Some(b"NATS/1.0 409 Exceeded MaxWaiting\r\n\r\n"),
+                b"",
+            );
+            return (None, delivered_count);
+        }
         let expires_at = (expires_ns > 0).then(|| {
             now.checked_add(Duration::from_nanos(expires_ns))
                 .unwrap_or(now + Duration::from_secs(86_400))
         });
         state
             .js_pull_waiters
-            .entry((stream_name.to_owned(), consumer_name.to_owned()))
+            .entry(key)
             .or_default()
             .push_back(JsPullWaiter {
                 reply: reply.to_owned(),

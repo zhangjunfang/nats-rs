@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.95.0] - 2026-12-23
+
+- **真实实现 pull `max_waiting` 排队上限**：`js_consumer_next` 读取归一后的 `max_waiting`（缺失/0已由配置归一为512），在登记新 waiter 前检查该 (stream,consumer) 当前等待请求队列长度；达到上限则不再登记、不递增 `waiting_count`，向请求 reply 发送 `NATS/1.0 409 Exceeded MaxWaiting` 状态头立即拒绝；已有 waiter 保持不变。对应上游 `waiting.add` 超过 MaxWaiting 返回409（hb==0路径）；本子集不覆盖heartbeat抑制409。
+- 官方 `async-nats 0.53.0` **S88** `s88_pull_max_waiting_rejection_official_nats_rs_client_reference_differential`：ORDERS memory、typed pull C1 explicit ACK filter orders.> DeliverPolicy::New、**max_waiting=1**；发起第一个 `fetch().max_messages(1).expires(2s).messages()` 并flush+等120ms，监控num_waiting1；再发起第二个相同fetch，服务器必须立即以409拒绝该流（500ms内结束且无消息），监控仍num_waiting1；随后发布orders.new=hello，首个waiter正常收到hello；ACK后num_waiting0、delivered1/1、ack_floor1/1、ackpending0、pending0。
+- **4 normalized events** 候选=参考，API counters全程2/0/5；实际PASS。
+- Rust 总 **155通过**：库单元35 + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream20 + Rust参考差分 **51**（raw2 + official49）/ **319 normalized events**；版本0.95.0、44场景/220图；Rust-only clean WSL通过；旧Python套件本版未计通过。1.0 readiness仍**未达到1.0**（不创建v1.0.0）；pull waiting现覆盖基础等待/发布唤醒/到期清理、batch跨发布部分填充/num_waiting/partial no_wait、max_waiting=1拒绝第二并发请求；仍不覆盖等待请求对应连接断开/兴趣丢失清理、heartbeat/Idle Heartbeat、优先级组、心跳抑制409、与max_ack_pending/重投复杂交互、signal/reset/恢复等；多语言/重构/性能A-B后置门禁未启动。
+
 ## [0.94.0] - 2026-12-23
 
 - **真实补齐 pull waiting 的 `num_waiting` 动态投影与 partial `no_wait` 终止语义**：`JsConsumer` 新增 `waiting_count`，waiter登记时+1，服务满批完成或到期清理时-1，删除consumer时移除该consumer等待队列；`js_consumer_json` 的 `num_waiting` 不再是常量0而是实际等待请求数。`JsPullWaiter` 记录原始 `no_wait`：`no_wait && expires>0` 的官方 fetch 在一次服务周期交付当前可用消息后若仍未满batch，则弹出waiter、递减计数并向reply发送 `NATS/1.0 404 No Messages` 结束流，与参考server“排空当前可用消息后结束、不等缺失余量”一致；`batch()` 的 `no_wait=false` 仍在多次发布间保留剩余batch继续等待。S86单条fetch/空等到期行为保持。

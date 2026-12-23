@@ -146,8 +146,8 @@
 
 ## 测试计数与 clean-test
 
-- Rust 总 **154通过**：库单元**35** + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream **20** + Rust参考差分 **50**（2原始TCP Rust harness + **48**官方 async-nats客户端 harness：S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50/S51/S52/S53/S54/S55/S56/S57/S58/S59/S60/S61/S62/S63/S64/S65/S66/S67/S68/S69/S70/S71/S72/S73/S74/S75/S76/S77/S78/S79/S80/S81/S82/S83/S84/S85/S86/S87）。
-- 普通 cargo test 无 env：50个参考差分条件skip返回计通过；Rust原生回归默认实际运行（库单元35）。`tests/jetstream.rs` 回归与官方客户端typed Config同构，任何环境都运行。
+- Rust 总 **155通过**：库单元**35** + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream **20** + Rust参考差分 **51**（2原始TCP Rust harness + **49**官方 async-nats客户端 harness：S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50/S51/S52/S53/S54/S55/S56/S57/S58/S59/S60/S61/S62/S63/S64/S65/S66/S67/S68/S69/S70/S71/S72/S73/S74/S75/S76/S77/S78/S79/S80/S81/S82/S83/S84/S85/S86/S87/S88）。
+- 普通 cargo test 无 env：51个参考差分条件skip返回计通过；Rust原生回归默认实际运行（库单元35）。`tests/jetstream.rs` 回归与官方客户端typed Config同构，任何环境都运行。
 - clean-test仍77步，第77步设置env运行13个参考差分（日志110）；summary包含官方客户端 S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50 checks/events。
 - **v0.44.0/v0.45.0 实际 clean 证据**：PyPI/GitHub/crates.io网络不可用，传统Python77步套件未通过、不计；新增并运行 `scripts/clean-rust-test.sh` Rust-only clean WSL：全新工作根/CARGO_HOME/target，Rust114通过0失败（v0.52），参考差分13测试/127 normalized events实际PASS（日志110），summary `passed:true`/`legacy_python_clean_test:not-run-offline`。传统套件最后通过证据仍为v0.43。
 - 客户端依赖来自 nats-io/nats.rs 的 crates.io 发布；WSL干净环境编译缓存独立，随后清理。
@@ -393,6 +393,15 @@
 - **8 normalized events** 候选=参考：event0创建后全0；event1 batch等待中 delivered0/0 floor0/0 num_waiting1 ack0；event2 收到one/two后 delivered2/2 floor0/0 num_waiting1 ackpending2 pending0；event3 收到three后 delivered3/3 floor0/0 num_waiting0 ackpending3 pending0；event4 ACK三条后 delivered3/3 floor3/3 num_waiting0 ackpending0 pending0；event5 fetch等待中 delivered3/3 floor3/3 num_waiting1 ack0；event6 收到four且流结束后 delivered4/4 floor3/3 num_waiting0 ackpending1 pending0；event7 ACK four后 delivered4/4 floor4/4 num_waiting0 ackpending0 pending0；API全程2/0/5；实际 PASS。
 - **真实服务端增强**：`JsConsumer.waiting_count`登记+1、满批/no_wait弹出-1、到期批量-1、DELETE清理，`js_consumer_json.num_waiting`输出真实值；`JsPullWaiter.no_wait`保留原始no_wait：官方fetch（no_wait=true+expires>0）排空当前可用消息但未满batch时回 `NATS/1.0 404 No Messages` 结束流，官方batch（no_wait=false）继续等待跨发布补满。确认官方 `fetch()`为no_wait=true、`batch()`为no_wait=false。
 - 边界：仍不覆盖max_waiting上限拒绝、等待请求对应连接断开/兴趣丢失清理、优先级组、heartbeat、复杂max_ack_pending/重投交互、signal/reset/恢复。Rust总154、参考差分50/315（official48），版本0.94.0，44场景/220图，Rust-only clean WSL通过。1.0仍未达到，多语言/重构/性能A-B后置门禁未启动。
+
+
+### v0.95.0 新增：S88 pull max_waiting=1 拒绝第二个并发等待请求
+
+`s88_pull_max_waiting_rejection_official_nats_rs_client_reference_differential`：ORDERS memory、官方typed pull C1 explicit ACK filter orders.> DeliverPolicy::New、max_waiting=1；先发起第一个fetch max1 expires2s并flush+等120ms，num_waiting1；再发起第二个相同fetch，500ms内被服务器409拒绝且无消息，num_waiting仍1；发布hello后首个waiter正常收到，ACK后全部恢复空闲。
+
+- **4 normalized events** 候选=参考：event0创建后全0；event1第一wait在队列 num_waiting1 delivered0/0 floor0/0 pending0 ack0；event2第二请求被拒绝后 num_waiting仍1、delivered0/0 floor0/0 pending0 ack0；event3 hello交付并ACK后 num_waiting0、delivered1/1、floor1/1、redelivered0、ackpending0、pending0；API全程2/0/5；实际PASS。
+- **真实服务端实现**：js_consumer_next登记前读取归一max_waiting、查询该consumer等待队列长度；`queued >= max_waiting`时不push、不增waiting_count，向reply发送`NATS/1.0 409 Exceeded MaxWaiting`并返回；已有等待请求不变。
+- 边界：仍不覆盖max_waiting>1复杂混合、连接断开/兴趣丢失清理、heartbeat抑制409、优先级组、复杂max_ack_pending/重投交互、signal/reset/恢复。Rust总155、参考差分51/319（official49），版本0.95.0，44场景/220图，Rust-only clean WSL通过。1.0仍未达到，多语言/重构/性能A-B后置门禁未启动。
 
 
 ### 1.0 release 门禁

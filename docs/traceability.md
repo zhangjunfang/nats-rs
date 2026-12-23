@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.94.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.95.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1169,3 +1169,11 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S87** `s87_pull_waiting_batch_partial_fill_and_num_waiting_official_nats_rs_client_reference_differential`：ORDERS memory/C1 explicit ACK filter orders.> New；官方 `batch().max_messages(3).expires(2s).messages()`等待；发布one/two，收到seq1/2但waiter继续等待剩余1；观察num_waiting1、delivered2/2、floor0/0、ackpending2；发布three，收到seq3，num_waiting0、delivered3/3、ackpending3；ACK三条后floor3/3、ack0、pending0。再用官方 `fetch().max_messages(3).expires(2s).messages()`等待，观察num_waiting1；只发布four，收到seq4后流必须结束不等待缺失余量；观察num_waiting0、delivered4/4、floor3/3、ackpending1；ACK four后floor4/4、ack0、pending0。
 - **8 normalized events** 候选=参考，API全程2/0/5；实际PASS。开发中确认fetch为no_wait=true、batch为no_wait=false语义，最终以batch测试跨发布部分填充、以fetch单条可用测试partial排空终止。
 - 计数：Rust总**154**（库单元35+core15+governance8+authorization6+TLS3+monitoring17+JetStream20+Rust参考差分50）；参考差分50测试/**315 normalized events**（raw2+official48，其中S87 8）；版本0.94.0、44场景/220图；Rust-only clean WSL通过；旧Python套件本版未计通过；边界：pull waiting已覆盖基础等待/发布唤醒/到期清理、batch跨发布部分填充与动态num_waiting、fetch partial no_wait排空结束；仍不覆盖max_waiting上限、等待连接兴趣丢失清理、优先级组、heartbeat、复杂max_ack_pending/重投交互、signal/reset/恢复；1.0仍未达到，多语言/重构/性能A-B未启动。
+
+
+## v0.95.0（S88 pull max_waiting 上限拒绝）
+
+- 上游依据：`consumer.go` `processNextMsgRequest`在新增waitingRequest时调用`waiting.add`，超出MaxWaiting返回`sendErr(409, "Exceeded MaxWaiting")`（hb==0路径）并recycle请求；已有waiting保留。
+- 实现：`js_consumer_next`读取归一`max_waiting`（缺失/0已归一512），登记前取该(stream,consumer)`VecDeque::len`；达到上限不push、不递增waiting_count，向reply发送`NATS/1.0 409 Exceeded MaxWaiting`并返回。已有waiters及服务/过期逻辑不变。
+- **S88** `s88_pull_max_waiting_rejection_official_nats_rs_client_reference_differential`：ORDERS/C1 explicit ACK filter orders.> New max_waiting=1；第一fetch等待并flush+120ms后num_waiting1；第二并发fetch在500ms内被拒绝且无消息，num_waiting仍1；发布hello首个waiter收到并ACK；最终num_waiting0、delivered1/1、floor1/1、ackpending0、pending0。
+- **4 normalized events** 候选=参考，API全程2/0/5，实际PASS；计数Rust总**155**（库单元35+core15+governance8+authorization6+TLS3+monitoring17+JetStream20+Rust参考差分51）；参考差分51测试/**319 normalized events**（raw2+official49，其中S88 4）；版本0.95.0、44场景/220图；Rust-only clean WSL通过；旧Python本版未计通过；边界：仍不覆盖连接断开/兴趣丢失清理、heartbeat抑制409、优先级、复杂重投交互、signal/reset/恢复；1.0仍未达到，多语言/重构/A-B未启动。
