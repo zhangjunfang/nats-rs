@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.112.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.113.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1304,3 +1304,10 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - 实现：js_apply_consumer_update字段加metadata并替换归一config metadata；保留运行状态。未声明全部_nats生成键合并细节。
 - **S104** `s104_pull_consumer_update_metadata_official_nats_rs_client_reference_differential`：C1 metadata env before；官方update改after（API2→3）；updated.info()直接断言config.metadata env after（API→4）；发hello pull/ACK成功 delivered1/1 floor1/1。
 - **3 normalized events** 候选=参考：event0 API2/0/5，event1 API3/0/5，event2 API4/0/5；normalize剥离用户metadata，直接Info断言生效。实际PASS；计数Rust总**172**（库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分67）；参考差分67测试/**375 normalized events**（raw2+official65，其中S104 3）；版本0.112.0、44场景/220图；Rust-only clean WSL通过（sha256固定官方参考回退）；旧Python本版未计通过；仍不覆盖rate/deliver_subject等/复杂filter更新/waiting max_bytes等；1.0仍未达到，多语言/重构/A-B未启动。
+
+
+## v0.113.0（S105 push update ack_wait）
+
+- 本轮无服务端修改；验证v0.104共享更新逻辑在push消费者上动态缩短ack_wait并按活跃重投定时路径红交付。
+- **S105** `s105_push_consumer_update_ack_wait_official_nats_rs_client_reference_differential`：push pusher/_INBOX.deliver orders.> All explicit ack_wait30s；首投hello未ACK delivered1/1 floor0/0 ack1；update ack_wait300ms（API2→3）；450ms后收到redelivery delivered2 consumer2 stream1并ACK；最终delivered2/stream1 floor2/1 pending0 ack0 waiting0。
+- **4 normalized events** 候选=参考：event0/1 API2/0/5，event2/3 API3/0/5，实际PASS；计数Rust总**173**（库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分68）；参考差分68测试/**379 normalized events**（raw2+official66，其中S105 4）；版本0.113.0、44场景/220图；Rust-only clean WSL通过（sha256固定官方参考回退）；旧Python本版未计通过；仍不覆盖rate/deliver_subject等/复杂filter更新/waiting max_bytes等；1.0仍未达到，多语言/重构/A-B未启动。

@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.112.0）
+# 架构与并发模型（v0.113.0）
 
 ## 模块
 
@@ -91,7 +91,9 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.112.0 的事务边界
+## v0.113.0 的事务边界
+
+- **push侧update ack_wait活跃重投（S105）**：无服务端改动；v0.104共享更新逻辑替换config.ack_wait，push重投定时路径读取新值。首条push消息未ACK后30s→300ms，450ms后observer收到redelivery（delivered2、consumer2、stream1），ACK后floor推进。验证push定时路径与不可变校验不误拒；不声明push其他update字段组合。
 
 - **update metadata（S104）**：js_apply_consumer_update可变字段列表加metadata，替换归一config的metadata对象并保持运行状态；S104 env before→after后官方updated.info()直接断言config.metadata env after（normalize会剥离用户metadata，故监控对比不足以证明）；随后hello pull/ACK正常。未声明全部_nats生成键合并策略/rate/deliver_subject等。
 
@@ -475,3 +477,5 @@ Arc<ServerShared>
 - v0.111 S103：js_apply_consumer_update支持description；官方before→after后Info直接断言after，监控API2→3→4，3事件通过。
 
 - v0.112 S104：js_apply_consumer_update支持metadata；env before→after后Info直接断言after，API2→3→4，3事件通过。
+
+- v0.113 S105：push ack_wait30s→300ms后活跃重投成功/ACK/floor，4事件通过（无服务端改动）。
