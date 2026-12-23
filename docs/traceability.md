@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.101.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.102.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1223,3 +1223,11 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - 本轮无服务端代码修改，新增官方差分验证既有skip-list/effective prune/max_ack_pending/floor逻辑。
 - **S93** `s93_pull_last_per_subject_partial_snapshot_max_ack_one_official_nats_rs_client_reference_differential`：ORDERS memory发a1(1)/b1(2)/a2(3)/b2(4)/a3(5)；C1 LastPerSubject explicit ACK orders.> ack_wait30s max_ack_pending=1；创建delivered0/3 floor0/3 pending2 ack0；pull1只交b2 consumer1，未ACK delivered1/4 floor0/3 pending1 ackpending1；ACK后floor1/4 pending1 ack0；pull2交a3 consumer2，未ACK delivered2/5 floor1/4 pending0 ackpending1；ACK后floor2/5 ack0；再发orders.a a4(6)/a5(7)正常模式逐条交付并ACK，最终delivered4/7 floor4/7 pending0 ack0 red0 waiting0。
 - **6 normalized events** 候选=参考，API全程2/0/5，实际PASS；计数Rust总**161**（库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分56）；参考差分56测试/**339 normalized events**（raw2+official54，其中S93 6）；版本0.101.0、44场景/220图；Rust-only clean WSL通过（sha256固定官方下载参考回退）；旧Python本版未计通过；仍不覆盖mixed push/重置/重连/集群等；1.0仍未达到，多语言/重构/A-B未启动。
+
+
+## v0.102.0（S94 consumer filter_subjects 多过滤数组）
+
+- 上游依据：consumer.go FilterSubjects []string、gatherSubjectFilters；同时指定FilterSubject与FilterSubjects报10136，FilterSubjects元素空报10139；按any匹配过滤消息/num_pending/last_per_subject等。
+- 实现：JsConsumer改为filter_subjects Vec<String>；新增js_subject_matches_filters；配置校验与index/起始选择/num_pending/pull/push候选统一接入；移除旧“arrays not implemented”拒绝。启用async-nats server_2_10 feature；typed stream Config新增consumer_limits:null归一{}，修复S42–S47序列化差异。
+- **S94** `s94_pull_filter_subjects_official_nats_rs_client_reference_differential`：ORDERS/C1 New explicit ACK ack_wait30s filter_subjects["orders.a","orders.b"]；发布a1(1)/c1(2)/b1(3)/a2(4)，创建pending0、发布后pending3（c1排除）；pull/ACK仅a1(1)→b1(3)→a2(4)；最终delivered3/4 floor3/4 pending0 ack0 waiting0 red0。
+- **3 normalized events** 候选=参考，API全程2/0/5，实际PASS；计数Rust总**162**（库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分57）；参考差分57测试/**342 normalized events**（raw2+official55，其中S94 3）；版本0.102.0、44场景/220图；Rust-only clean WSL通过（sha256固定官方参考回退）；旧Python本版未计通过；仍不覆盖push多filter官方验证/动态更新/filter负向全量、waiting max_bytes等；1.0仍未达到，多语言/重构/A-B未启动。

@@ -5119,6 +5119,90 @@ async fn run_official_pull_heartbeat_suite(
     events
 }
 
+async fn run_official_pull_filter_subjects_suite(
+    binary: &Path,
+    client_port: u16,
+    monitor_port: u16,
+    store_dir: &Path,
+) -> Vec<Value> {
+    let child = Command::new(binary)
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &client_port.to_string(),
+            "-m",
+            &monitor_port.to_string(),
+            "--name",
+            "officialpullfiltersubjects",
+            "--jetstream",
+            "--store_dir",
+            &store_dir.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap_or_else(|error| panic!("start {}: {error}", binary.display()));
+    let _guard = ChildGuard(child);
+    connect_with_timeout(client_port);
+    connect_with_timeout(monitor_port);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{client_port}"))
+        .await
+        .expect("official async-nats connect");
+    let mut events = Vec::new();
+    let mut observe = |path: &str| {
+        let mut value = http_json(monitor_port, path);
+        normalize(&mut value, "");
+        events.push(value);
+    };
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official nats.rs create filter_subjects stream");
+    let consumer: async_nats::jetstream::consumer::PullConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("C1".to_owned()),
+            deliver_policy: async_nats::jetstream::consumer::DeliverPolicy::New,
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            filter_subjects: vec!["orders.a".to_owned(), "orders.b".to_owned()],
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ack_wait: Duration::from_secs(30),
+            ..Default::default()
+        })
+        .await
+        .expect("official nats.rs create filter_subjects pull consumer");
+    observe("/jsz?consumers=1");
+    for (subject, payload) in [
+        ("orders.a", b"a1".as_slice()),
+        ("orders.c", b"c1"),
+        ("orders.b", b"b1"),
+        ("orders.a", b"a2"),
+    ] {
+        official_publish(&jetstream, subject, payload).await;
+    }
+    observe("/jsz?consumers=1");
+    for (expected_subject, expected_payload, expected_stream_seq) in [
+        ("orders.a", &b"a1"[..], 1u64),
+        ("orders.b", &b"b1"[..], 3),
+        ("orders.a", &b"a2"[..], 4),
+    ] {
+        let message = official_pull_any(&consumer).await;
+        assert_eq!(message.subject.as_str(), expected_subject);
+        assert_eq!(message.payload.as_ref(), expected_payload);
+        let info = message.info().expect("filter_subjects message info");
+        assert_eq!(info.stream_sequence, expected_stream_seq);
+        official_ack(&client, &message).await;
+    }
+    observe("/jsz?consumers=1");
+    events
+}
+
 async fn run_official_pull_max_waiting_heartbeat_suite(
     binary: &Path,
     client_port: u16,
@@ -6292,6 +6376,64 @@ async fn s93_pull_last_per_subject_partial_snapshot_max_ack_one_official_nats_rs
     }
     eprintln!(
         "S93 pull last_per_subject partial snapshot delivery with max_ack_pending=1 and post-snapshot updates official nats.rs client reference differential: PASS (6 normalized events)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s94_pull_filter_subjects_official_nats_rs_client_reference_differential() {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let store_dir = unique_workspace("official-s94");
+    let ports = four_ports();
+    let reference_events =
+        run_official_pull_filter_subjects_suite(&reference, ports[0], ports[1], &store_dir).await;
+    let candidate_events =
+        run_official_pull_filter_subjects_suite(&candidate, ports[2], ports[3], &store_dir).await;
+    let _ = std::fs::remove_dir_all(&store_dir);
+    assert_eq!(reference_events.len(), 3);
+    assert_eq!(candidate_events.len(), 3);
+    for (index, (reference_event, candidate_event)) in reference_events
+        .iter()
+        .zip(candidate_events.iter())
+        .enumerate()
+    {
+        if candidate_event != reference_event {
+            let mut differences = Vec::new();
+            json_differences(reference_event, candidate_event, "", &mut differences);
+            panic!(
+                "official nats.rs S94 filter_subjects normalized event {index} differs from nats-server v2.15.4: {differences:#?}"
+            );
+        }
+    }
+    let detail = |index: usize| -> &Value {
+        &reference_events[index]["account_details"][0]["stream_detail"][0]["consumer_detail"][0]
+    };
+    assert_eq!(detail(0)["delivered"]["consumer_seq"], 0);
+    assert_eq!(detail(0)["delivered"]["stream_seq"], 0);
+    assert_eq!(detail(0)["ack_floor"]["consumer_seq"], 0);
+    assert_eq!(detail(0)["ack_floor"]["stream_seq"], 0);
+    assert_eq!(detail(0)["num_pending"], 0);
+    assert_eq!(detail(0)["num_ack_pending"], 0);
+    assert_eq!(detail(1)["delivered"]["consumer_seq"], 0);
+    assert_eq!(detail(1)["delivered"]["stream_seq"], 0);
+    assert_eq!(detail(1)["ack_floor"]["consumer_seq"], 0);
+    assert_eq!(detail(1)["ack_floor"]["stream_seq"], 0);
+    assert_eq!(detail(1)["num_pending"], 3);
+    assert_eq!(detail(1)["num_ack_pending"], 0);
+    assert_eq!(detail(2)["delivered"]["consumer_seq"], 3);
+    assert_eq!(detail(2)["delivered"]["stream_seq"], 4);
+    assert_eq!(detail(2)["ack_floor"]["consumer_seq"], 3);
+    assert_eq!(detail(2)["ack_floor"]["stream_seq"], 4);
+    assert_eq!(detail(2)["num_waiting"], 0);
+    assert_eq!(detail(2)["num_redelivered"], 0);
+    assert_eq!(detail(2)["num_pending"], 0);
+    assert_eq!(detail(2)["num_ack_pending"], 0);
+    for event in &reference_events {
+        assert_eq!(event["api"], json!({"total":2,"errors":0,"level":5}));
+    }
+    eprintln!(
+        "S94 pull filter_subjects multi-filter excludes nonmatching subject and updates pending official nats.rs client reference differential: PASS (3 normalized events)"
     );
 }
 

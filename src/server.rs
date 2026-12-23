@@ -390,7 +390,7 @@ struct JsConsumer {
     config: Value,
     created: String,
     push_bound: bool,
-    filter_subject: Option<String>,
+    filter_subjects: Vec<String>,
     next_seq: u64,
     /// Initial snapshot sequence list for deliver_policy=last_per_subject.
     skip_list: Vec<u64>,
@@ -2050,6 +2050,9 @@ fn js_parse_create(name: &str, payload: &[u8]) -> Result<(Value, Vec<String>), V
     for (key, value) in defaults {
         config.entry(key.to_owned()).or_insert(value);
     }
+    if config.get("consumer_limits").is_some_and(Value::is_null) {
+        config.insert("consumer_limits".into(), serde_json::json!({}));
+    }
     // The official nats-rs client serializes its typed stream Config with
     // zero-valued i64/i32 limits for fields left at Default. Upstream treats
     // those zero limits as unlimited (-1) and normalizes num_replicas=0 to the
@@ -2197,19 +2200,37 @@ fn js_parse_consumer_config(
             "consumer config must be an object",
         ));
     };
-    if config
+    let has_multiple_filters = config
         .get("filter_subjects")
         .and_then(Value::as_array)
-        .is_some_and(|values| !values.is_empty())
-    {
-        return Err(js_error(
-            kind,
-            400,
-            10003,
-            "filter_subjects arrays are not implemented in v0.7",
-        ));
-    }
-    if let Some(filter) = config
+        .is_some_and(|values| !values.is_empty());
+    if has_multiple_filters {
+        if let Some(values) = config.get("filter_subjects").and_then(Value::as_array) {
+            if values
+                .iter()
+                .any(|value| value.as_str().is_none_or(str::is_empty))
+            {
+                return Err(js_error(
+                    kind,
+                    400,
+                    10139,
+                    "consumer filter in FilterSubjects cannot be empty",
+                ));
+            }
+        }
+        if config
+            .get("filter_subject")
+            .and_then(Value::as_str)
+            .is_some_and(|filter| !filter.is_empty())
+        {
+            return Err(js_error(
+                kind,
+                400,
+                10136,
+                "consumer cannot have both FilterSubject and FilterSubjects specified",
+            ));
+        }
+    } else if let Some(filter) = config
         .get("filter_subject")
         .and_then(Value::as_str)
         .map(str::to_owned)
@@ -2329,10 +2350,17 @@ struct JsStartingSelection {
     skip_resume: u64,
 }
 
+fn js_subject_matches_filters(subject: &str, filters: &[String]) -> bool {
+    filters.is_empty()
+        || filters
+            .iter()
+            .any(|pattern| subject_matches_filter(subject, pattern))
+}
+
 fn js_select_starting_sequence(
     stream: &JsStream,
     config: &Value,
-    filter_subject: Option<&str>,
+    filter_subjects: &[String],
 ) -> Result<JsStartingSelection, Vec<u8>> {
     let policy = config
         .get("deliver_policy")
@@ -2375,10 +2403,7 @@ fn js_select_starting_sequence(
             stream
                 .messages
                 .values()
-                .filter(|message| {
-                    filter_subject
-                        .is_none_or(|pattern| subject_matches_filter(&message.subject, pattern))
-                })
+                .filter(|message| js_subject_matches_filters(&message.subject, filter_subjects))
                 .map(|message| message.seq)
                 .max()
                 .unwrap_or(stream.last_seq.max(1))
@@ -2443,18 +2468,18 @@ fn js_select_starting_sequence(
         }
         "last_per_subject" => {
             no_extra_start("last per subject")?;
-            let Some(pattern) = filter_subject else {
+            if filter_subjects.is_empty() {
                 return Err(invalid_policy(
                     "consumer delivery policy is deliver last per subject, but optional filter subject is not set"
                         .to_owned(),
                 ));
-            };
+            }
             skip_resume = stream.last_seq;
             let mut latest_per_subject: BTreeMap<&str, u64> = BTreeMap::new();
             for message in stream
                 .messages
                 .values()
-                .filter(|message| subject_matches_filter(&message.subject, pattern))
+                .filter(|message| js_subject_matches_filters(&message.subject, filter_subjects))
             {
                 latest_per_subject.insert(message.subject.as_str(), message.seq);
             }
@@ -2491,7 +2516,7 @@ fn js_consumer_json(
     consumer: &JsConsumer,
     kind: &str,
 ) -> Value {
-    let filter = consumer.filter_subject.as_deref();
+    let filters = &consumer.filter_subjects;
     let is_last_per_subject = consumer
         .config
         .get("deliver_policy")
@@ -2508,8 +2533,7 @@ fn js_consumer_json(
                 .values()
                 .filter(|message| {
                     message.seq > consumer.skip_resume
-                        && filter
-                            .is_none_or(|pattern| subject_matches_filter(&message.subject, pattern))
+                        && js_subject_matches_filters(&message.subject, filters)
                 })
                 .count()
     } else {
@@ -2518,8 +2542,7 @@ fn js_consumer_json(
             .values()
             .filter(|message| {
                 message.seq >= consumer.next_seq
-                    && filter
-                        .is_none_or(|pattern| subject_matches_filter(&message.subject, pattern))
+                    && js_subject_matches_filters(&message.subject, filters)
             })
             .count()
     };
@@ -2713,21 +2736,21 @@ fn js_consumer_next(
     let remaining = batch
         .saturating_sub(redelivery_messages.len())
         .min(available_ack_slots);
-    let filter = consumer_snapshot.filter_subject.as_deref();
+    let filters = &consumer_snapshot.filter_subjects;
     let new_messages: Vec<JsMessage> = if remaining == 0 {
         Vec::new()
     } else if last_per_subject && !effective_skip_list.is_empty() {
         let mut candidates = Vec::new();
         for stream_seq in &effective_skip_list {
             if let Some(message) = stream.messages.get(stream_seq) {
-                if filter.is_none_or(|pattern| subject_matches_filter(&message.subject, pattern)) {
+                if js_subject_matches_filters(&message.subject, filters) {
                     candidates.push(message.clone());
                 }
             }
         }
         for message in stream.messages.values() {
             if message.seq > consumer_snapshot.skip_resume
-                && filter.is_none_or(|pattern| subject_matches_filter(&message.subject, pattern))
+                && js_subject_matches_filters(&message.subject, filters)
             {
                 candidates.push(message.clone());
             }
@@ -2739,9 +2762,7 @@ fn js_consumer_next(
             .messages
             .values()
             .filter(|message| message.seq >= consumer_snapshot.next_seq)
-            .filter(|message| {
-                filter.is_none_or(|pattern| subject_matches_filter(&message.subject, pattern))
-            })
+            .filter(|message| js_subject_matches_filters(&message.subject, filters))
             .take(remaining)
             .cloned()
             .collect()
@@ -3151,7 +3172,7 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
     let Some(stream) = state.js_streams.get_mut(stream_name) else {
         return;
     };
-    let filter = snapshot.filter_subject.as_deref();
+    let filters = &snapshot.filter_subjects;
     let last_per_subject = snapshot
         .config
         .get("deliver_policy")
@@ -3208,14 +3229,14 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
         let mut initial = Vec::new();
         for stream_seq in &effective_skip_list {
             if let Some(message) = stream.messages.get(stream_seq) {
-                if filter.is_none_or(|pattern| subject_matches_filter(&message.subject, pattern)) {
+                if js_subject_matches_filters(&message.subject, filters) {
                     initial.push(message.clone());
                 }
             }
         }
         for message in stream.messages.values() {
             if message.seq > snapshot.skip_resume
-                && filter.is_none_or(|pattern| subject_matches_filter(&message.subject, pattern))
+                && js_subject_matches_filters(&message.subject, filters)
             {
                 initial.push(message.clone());
             }
@@ -3226,9 +3247,7 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
             .messages
             .values()
             .filter(|message| message.seq >= snapshot.next_seq)
-            .filter(|message| {
-                filter.is_none_or(|pattern| subject_matches_filter(&message.subject, pattern))
-            })
+            .filter(|message| js_subject_matches_filters(&message.subject, filters))
             .cloned()
             .collect()
     };
@@ -4106,17 +4125,27 @@ fn handle_js_api(
                     .into_bytes(),
             );
         }
-        let filter_subject = config
-            .get("filter_subject")
-            .and_then(Value::as_str)
-            .map(str::to_owned);
+        let filter_subjects: Vec<String> =
+            if let Some(values) = config.get("filter_subjects").and_then(Value::as_array) {
+                values
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect()
+            } else {
+                config
+                    .get("filter_subject")
+                    .and_then(Value::as_str)
+                    .map(|filter| vec![filter.to_owned()])
+                    .unwrap_or_default()
+            };
         let JsStartingSelection {
             next_seq,
             delivered_stream_seq,
             ack_floor_stream_seq,
             skip_list,
             skip_resume,
-        } = match js_select_starting_sequence(stream, &config, filter_subject.as_deref()) {
+        } = match js_select_starting_sequence(stream, &config, &filter_subjects) {
             Ok(selection) => selection,
             Err(error) => return Some(error),
         };
@@ -4125,7 +4154,7 @@ fn handle_js_api(
             config,
             created: js_now(),
             push_bound: false,
-            filter_subject,
+            filter_subjects,
             next_seq,
             skip_list,
             skip_resume,

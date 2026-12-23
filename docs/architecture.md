@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.101.0）
+# 架构与并发模型（v0.102.0）
 
 ## 模块
 
@@ -91,7 +91,9 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.101.0 的事务边界
+## v0.102.0 的事务边界
+
+- **consumer多过滤数组 filter_subjects（S94）**：`JsConsumer.filter_subjects: Vec<String>`替代单`Option<String>`字段；`js_parse_consumer_config`移除旧拒绝，校验`filter_subjects`所有元素非空字符串（10139）且与显式非空`filter_subject`互斥（10136）；保留请求config以回显一致。`js_subject_matches_filters`对空数组匹配全部、否则任一pattern匹配。`deliver_policy=last`与`last_per_subject`的起始选择、`js_consumer_json.num_pending`、pull核心和push核心（快照/后续候选）统一使用该匹配。另将`js_parse_stream_config`的`consumer_limits:null`归一为`{}`，兼容启用官方async-nats `server_2_10` feature后的typed stream序列化。未声明push多过滤官方验证、动态更新filter或全部非法配置负向测试。
 
 - **last_per_subject max_ack_pending=1部分快照交付（S93）**：不修改算法；`available_ack_slots=max_ack_pending-active_pending`限制每次pull只取一个snapshot项；交付b2后`skip_list`剩a3、ACK移除pending并重算floor释放槽，下一次pull才交付a3；skip耗尽置next_seq=skip_resume+1后普通分支逐条交付同一subject的a4/a5。验证单节点内存pull路径的背压与floor推进，不声明push模式/混合reset/集群。
 
@@ -431,3 +433,5 @@ Arc<ServerShared>
 - v0.100：pull waiting 408头补Nats-Pending-Messages/Nats-Pending-Bytes；纯函数单元测试+既有S86回归；版本0.100不是1.0。
 
 - v0.101 S93：last_per_subject快照在max_ack_pending=1下逐项交付/ACK释放/floor推进，快照后同subject更新逐条交付；6事件通过（无服务端改动）。
+
+- v0.102 S94：实现filter_subjects数组多过滤并启用async-nats server_2_10；consumer_limits:null归一{}；官方S94 pull多过滤3事件通过。

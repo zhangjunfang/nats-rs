@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.102.0] - 2026-12-23
+
+- **真实实现 consumer `filter_subjects` 多过滤数组（pull/push共享匹配路径）**：移除v0.7的“filter_subjects arrays are not implemented”拒绝；`js_parse_consumer_config`校验数组元素非空（上游10139）及单`filter_subject`与多`filter_subjects`同时显式指定（上游10136），保留原始config响应形态；`JsConsumer.filter_subject: Option<String>`改为`filter_subjects: Vec<String>`，新增`js_subject_matches_filters`做any匹配。`deliver_policy=last`/`last_per_subject`起始选择、`num_pending`统计、pull `js_consumer_next`、push `js_push_deliver`的候选（包括last_per_subject快照项与skip_resume后新消息）统一按数组过滤；单filter与无filter行为保持。
+- **官方客户端兼容修复**：启用`async-nats 0.53.0`的`server_2_10` feature以便typed Config可发送`filter_subjects`。该feature使官方typed stream Config把默认`consumer_limits`序列化为`null`；`js_parse_stream_config`现把`consumer_limits:null`归一为`{}`，恢复S42–S47等既有场景与参考完全一致（否则候选回显null、参考为{}）。Cargo包依赖版本未变。
+- 官方 `async-nats 0.53.0` **S94** `s94_pull_filter_subjects_official_nats_rs_client_reference_differential`：ORDERS memory；C1 New explicit ACK ack_wait30s `filter_subjects=["orders.a","orders.b"]`；创建num_pending0；发布a1(1)/c1(2)/b1(3)/a2(4)，监控num_pending3（c1被排除）；pull/ACK依次只收到a1(1)→b1(3)→a2(4)；最终delivered3/4、floor3/4、num_pending0、ackpending0、redelivered0、num_waiting0。
+- **3 normalized events** 候选=参考，API counters全程2/0/5；实际PASS。Rust总**162通过**：库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分**57**（raw2+official55）/ **342 normalized events**；版本0.102.0、44场景/220图；Rust-only clean WSL通过（Kiri CLI缺失，sha256固定官方下载参考回退）；旧Python本版未计通过。1.0 readiness仍**未达到1.0**（不创建v1.0.0）；push多filter、动态更新/错误组合全量、waiting max_bytes等仍未覆盖；多语言/重构/性能A-B后置门禁未启动。
+
 ## [0.101.0] - 2026-12-23
 
 - **新增 last_per_subject 部分快照交付 + max_ack_pending=1 边界验证（S93，无服务端逻辑改动）**：验证v0.91/92的skip-list与Effective prune在ACK背压下仍按批限流、每次ACK释放槽后继续下一快照项，快照耗尽后同一subject的多次后续更新均逐条交付；无需修改服务端交付算法，新增官方差分防回归。
