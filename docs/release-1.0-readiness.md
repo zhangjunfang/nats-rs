@@ -71,3 +71,19 @@
 2. pull↔push/consumer 保留 destination 剩余校验分支、rate/sample 等字段、复杂 metadata/filter。
 3. file 持久化/重启、cluster/replication/routing、完整安全与协议范围等 P0。
 4. 仅在到达 1.0 后启动多语言矩阵、集中重构、性能 A/B。
+
+## v0.140.0 评估后的实现清单（仅规划，以下业务行为尚未完成）
+
+### 1. rate_limit 实际令牌桶（最高优先）
+- 上游依据：consumer.mu保护setRateLimit把rate_limit_bps按bits/8转bytes/s，burst取max_msg_size或服务器MaxPayload；交付前Reserve满足后延迟发送，更新limit保留已有tokens。
+- 候选当前仅info/监控传播且拒绝pull设置；没有rlimit状态/延迟队列。不能把S130当限速完成。
+- 计划：JsConsumer增加limit/tokens/last_refill或next_ready；交付候选先检查令牌；不足时不消费并安排下一次可发送时刻；维护ticker唤醒；update保留bucket；测试低bps的相邻交付时间/突发、update升降、0清除、pull拒绝与S108 ACK refill回归。
+
+### 2. sample_frequency 行为
+- 先对照上游sampleAck/ack metric采样条件，确定候选监控是否暴露相同采样字段；加入确定性测试前不得标完成。
+
+### 3. inactive_threshold 删除
+- 对照ephemeral inactive deletion timer/advisory及durable豁免；候选当前仅存配置无定时删除。需ticker检测last_active/inactive threshold并删除、清理waiting绑定点；官方差分覆盖活跃延长、到期删除、推送断连和durable保留。
+
+### 4. account/JetStream默认limits与priority/pin
+- account/stream limits默认request继承、priority groups/pinned客户端、pause、flow-control stalled与集群属于更大P0；保持未完成声明。
