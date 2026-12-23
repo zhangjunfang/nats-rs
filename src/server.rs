@@ -3777,6 +3777,13 @@ fn js_ack_inner(state: &mut State, subject: &str, payload: &[u8]) {
         .get("deliver_subject")
         .and_then(Value::as_str)
         .is_some();
+    let max_ack_pending = consumer
+        .config
+        .get("max_ack_pending")
+        .and_then(Value::as_i64)
+        .unwrap_or(1000);
+    let ack_needs_signal =
+        is_push && max_ack_pending > 0 && consumer.pending.len() >= max_ack_pending as usize;
     if payload.starts_with(b"-NAK") {
         let mut redeliver_now = false;
         if let Some(pending) = consumer.pending.get_mut(&stream_seq) {
@@ -3816,7 +3823,7 @@ fn js_ack_inner(state: &mut State, subject: &str, payload: &[u8]) {
     {
         consumer.pending.remove(&stream_seq);
         consumer.ack_last_active = Some(js_now());
-        if is_push {
+        if ack_needs_signal {
             js_push_deliver(state, stream_name, consumer_name);
         }
         return;
@@ -3825,7 +3832,7 @@ fn js_ack_inner(state: &mut State, subject: &str, payload: &[u8]) {
         js_recompute_ack_floor(consumer);
         consumer.ack_last_active = Some(js_now());
     }
-    if is_push {
+    if ack_needs_signal {
         js_push_deliver(state, stream_name, consumer_name);
     }
 }

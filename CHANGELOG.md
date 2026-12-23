@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.133.0] - 2026-12-23
+
+- **真实修复ACK后无条件push refill信号导致历史游标过度跳过（S126）**：对照上游processAck的needSignal：只有`max_ack_pending>0 && len(pending)>=max_ack_pending`时ACK才signalNewMessages；候选js_ack_inner此前对每个+ACK/+TERM/exhausted ACK无条件js_push_deliver，旧filter下会把next_seq同步扫到EOF并永久跳过历史非匹配消息。现在移除pending前计算ack_needs_signal（is_push且达到max_ack_pending上限），普通ACK不trigger scan；NAK立即重投与达到max_ack_pending的refill语义保留。
+- 官方 `async-nats 0.53.0` **S126** `s126_push_consumer_update_filter_subjects_array_waits_for_new_signal_official_nats_rs_client_reference_differential`：push旧filter_subjects[orders.a]，发布a并接收/ACK（delivered1/1 floor1/1 pending0）；再发布b,c非匹配、150ms静默；update为[orders.b,orders.c]后150ms不立即交付、监控pending2；publish orders.c(d)后参考/候选均交付历史b,c和新d，最终delivered4/4 floor4/4 ack0 pending0。**3 normalized events**实际PASS。
+- P1已知差异关闭：`ack_needs_signal`条件修复根因。v0.132探索采用a,b,c并发交错时参考调度会只保留c，候选同步扫描差异作为时序背景不再作为失败测试；确定性S126使用先ACK a再b,c，双方一致。Rust总**194通过**：库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分**89**（raw2+official87）/ **454 normalized events**；版本0.133.0、44场景/220图；Rust-only clean WSL通过；旧Python本版未计通过。1.0 readiness仍**未达到1.0**（不创建v1.0.0）；account默认request limits/priority/pin、rate/sample、file/cluster等仍不覆盖；多语言/重构/性能-A-B后置门禁未启动。
+
 ## [0.132.0] - 2026-12-23
 
 - **仅规划/文档：记录新发现的push filter_subjects数组更新P1已知差异，无新增通过测试/无服务端修复**。探索草案（未提交、未计入通过套件）发现：push初始filter_subjects=[orders.a]，订阅deliver subject后依次发布orders.a(a)、orders.b(b)、orders.c(c)（各间隔150ms），交付a并ACK；更新为[orders.b,orders.c]后150ms无即时交付；再发orders.c(d)：参考新信号后交付c,d且更新后num_pending=1；候选仅交付d且num_pending=0。说明候选push历史游标/扫描跳过b,c范围与参考不同，上游为何保留c待继续定位。不得在修复并用确定性官方差分验证前声称push filter更新全量1:1。
