@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.131.0] - 2026-12-23
+
+- **新增pull多filter数组更新官方验证（S125，无新增服务端逻辑）**：创建C1 filter_subjects=[orders.a]，历史a,b,c中只交付a；更新为filter_subjects=[orders.b,orders.c]后pending从0变2（b,c历史匹配新filter），pull依次交付b,c并ACK，delivered3/3/floor3/3。
+- 官方 `async-nats 0.53.0` **S125** `s125_pull_consumer_update_filter_subjects_array_official_nats_rs_client_reference_differential`：监控event0 a已ACK delivered1/1 floor1/1 ack0 pending0；event1切换到b,c后delivered1/1 pending2；event2 pull/ACK b,c后delivered3/3 floor3/3 ack0 pending0。
+- **3 normalized events** 候选=参考，实际PASS。Rust总**193通过**：库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分**88**（raw2+official86）/ **451 normalized events**；版本0.131.0、44场景/220图；Rust-only clean WSL通过（Kiri CLI缺失，sha256固定官方下载参考回退）；旧Python本版未计通过。说明：开发中一次全量运行S57 double progress ACK失败，单独复跑与随后完整88重跑均PASS（既有S57长时重试时序，本版未改其代码）；以最终完整/干净及独立证据为准。1.0 readiness仍**未达到1.0**（不创建v1.0.0）；account默认request limits继承/priority/pin、rate/sample/file/cluster等仍不覆盖；多语言/重构/性能-A-B后置门禁未启动。
+
 ## [0.130.0] - 2026-12-23
 
 - **真实修复CONSUMER.UPDATE清除headers_only/description（S124）**：v0.129仅支持false→true/S103仅before→after；typed更新传headers_only=false时serde省略字段，description=None也省略，旧generic复制仅插入Some导致旧值残留。现在new_config headers_only缺省/false时移除旧键；description缺省/null/空串时移除，非空覆盖。metadata清理由现有js_parse归一化+generic插入清空env并保留系统元数据；S124验证，无额外metadata服务端改动。
