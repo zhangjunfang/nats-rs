@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.108.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.109.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1276,3 +1276,10 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - 实现：js_apply_consumer_update返回Result，先比较现有归一config与新config的deliver_policy/ack_policy/replay_policy/max_waiting，不等则返回consumer_create_response 400/10003错误并保持consumer不变；相同再应用基础可变字段/filter。仍为子集校验，其余不可变字段未覆盖。
 - **S100** `s100_pull_consumer_update_rejects_immutable_deliver_policy_official_nats_rs_client_reference_differential`：ORDERS/C1 New explicit ACK orders.> ack_wait30s；官方update_consumer尝试deliver_policy New→All，必须Err；监控API2→3、errors0→1；原consumer仍可pull hello并ACK，最终delivered1/1 floor1/1 pending0 ack0 waiting0。
 - **3 normalized events** 候选=参考：event0 API2/0/5，event1/2 API3/1/5，实际PASS；计数Rust总**168**（库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分63）；参考差分63测试/**363 normalized events**（raw2+official61，其中S100 3）；版本0.108.0、44场景/220图；Rust-only clean WSL通过（sha256固定官方参考回退）；旧Python本版未计通过；仍不覆盖其余不可变字段/可变字段/复杂filter更新/waiting max_bytes等；1.0仍未达到，多语言/重构/A-B未启动。
+
+
+## v0.109.0（S101 update headers_only）
+
+- 本轮无服务端改动；验证v0.104 action=update对headers_only动态生效以及js_delivery_parts HMSG转换。
+- **S101** `s101_pull_consumer_update_headers_only_official_nats_rs_client_reference_differential`：ORDERS/C1 New explicit ACK orders.> ack_wait30s headers_only=false；官方update改true（API2→3）；发hello5字节；pull得orders.new、payload empty、headers Nats-Msg-Size=5；ACK后delivered1/1 floor1/1 pending0 ack0 waiting0。
+- **3 normalized events** 候选=参考：event0 API2/0/5，event1/2 API3/0/5，实际PASS；计数Rust总**169**（库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分64）；参考差分64测试/**366 normalized events**（raw2+official62，其中S101 3）；版本0.109.0、44场景/220图；Rust-only clean WSL通过（sha256固定官方参考回退）；旧Python本版未计通过；仍不覆盖其余可变/不可变字段/复杂filter更新/waiting max_bytes等；1.0仍未达到，多语言/重构/A-B未启动。

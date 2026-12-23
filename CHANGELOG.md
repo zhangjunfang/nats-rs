@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.109.0] - 2026-12-23
+
+- **新增 consumer update `headers_only` 官方差分（S101，无服务端逻辑改动）**：验证v0.104的action=update对headers_only字段动态生效；js_delivery_parts按更新后的consumer.config headers_only转换交付为HMSG。后续pull收到空payload、headers包含`Nats-Msg-Size: 5`。
+- 官方 `async-nats 0.53.0` **S101** `s101_pull_consumer_update_headers_only_official_nats_rs_client_reference_differential`：ORDERS memory/C1 New explicit ACK orders.> ack_wait30s headers_only=false；官方update_consumer将headers_only改true（API total2→3）；发布hello(5字节)；pull消息subject orders.new、payload empty、headers有Nats-Msg-Size=5；ACK后最终delivered1/1、floor1/1、pending0、ackpending0、num_waiting0。
+- **3 normalized events** 候选=参考：event0 API2/0/5，event1/2 API3/0/5；实际PASS。Rust总**169通过**：库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分**64**（raw2+official62）/ **366 normalized events**；版本0.109.0、44场景/220图；Rust-only clean WSL通过（Kiri CLI缺失，sha256固定官方下载参考回退）；旧Python本版未计通过。1.0 readiness仍**未达到1.0**（不创建v1.0.0）；其余可变/不可变字段校验、复杂filter更新、waiting max_bytes等仍未覆盖；多语言/重构/性能-A-B后置门禁未启动。
+
 ## [0.108.0] - 2026-12-23
 
 - **真实补齐部分不可变consumer字段的 update 拒绝校验（S100）**：`js_apply_consumer_update`改为`Result<(),Vec<u8>>`，在修改任何字段前比较现有归一config与新config的`deliver_policy`、`ack_policy`、`replay_policy`、`max_waiting`；不同则返回`consumer_create_response` 400/10003及上游对应文本（"deliver policy can not be updated"等），handler直接返回错误且不应用其他更新；相同则继续原有可变字段/filter更新。仍为子集：deliver_subject/opt_start_seq/opt_start_time/headers/flow control等不可变校验尚未实现。
