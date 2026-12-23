@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.103.0] - 2026-12-23
+
+- **新增 push `filter_subjects` 多过滤官方差分（S95，无服务端逻辑改动）**：验证v0.102的共享js_subject_matches_filters在typed push的初始待交付、实际分发与num_pending统计均生效，仅投递orders.a/orders.b匹配消息、排除orders.c；无需修改交付代码。
+- 官方 `async-nats 0.53.0` **S95** `s95_push_filter_subjects_official_nats_rs_client_reference_differential`：ORDERS memory；先发a1(1)/c1(2)/b1(3)/a2(4)；创建typed push durable pusher、deliver_subject `_INBOX.deliver`、explicit ACK、ack_wait30s、`filter_subjects=["orders.a","orders.b"]`、DeliverPolicy::All；创建后监控delivered0/0、num_pending3、ackpending0；通过官方PushConsumer.messages()订阅并收到且仅收到a1→b1→a2，逐条ACK；wait_push_acks后最终delivered3/4、ack_floor3/4、num_pending0、ackpending0、redelivered0。
+- **2 normalized events** 候选=参考，API counters全程2/0/5；实际PASS。Rust总**163通过**：库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分**58**（raw2+official56）/ **344 normalized events**；版本0.103.0、44场景/220图；Rust-only clean WSL通过（Kiri CLI缺失，sha256固定官方下载参考回退）；旧Python本版未计通过。1.0 readiness仍**未达到1.0**（不创建v1.0.0）；动态更新filter/复杂非法组合全量、waiting max_bytes等仍未覆盖；多语言/重构/性能A-B后置门禁未启动。
+
 ## [0.102.0] - 2026-12-23
 
 - **真实实现 consumer `filter_subjects` 多过滤数组（pull/push共享匹配路径）**：移除v0.7的“filter_subjects arrays are not implemented”拒绝；`js_parse_consumer_config`校验数组元素非空（上游10139）及单`filter_subject`与多`filter_subjects`同时显式指定（上游10136），保留原始config响应形态；`JsConsumer.filter_subject: Option<String>`改为`filter_subjects: Vec<String>`，新增`js_subject_matches_filters`做any匹配。`deliver_policy=last`/`last_per_subject`起始选择、`num_pending`统计、pull `js_consumer_next`、push `js_push_deliver`的候选（包括last_per_subject快照项与skip_resume后新消息）统一按数组过滤；单filter与无filter行为保持。

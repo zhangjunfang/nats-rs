@@ -146,8 +146,8 @@
 
 ## 测试计数与 clean-test
 
-- Rust 总 **162通过**：库单元**36** + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream **20** + Rust参考差分 **57**（2原始TCP Rust harness + **55**官方 async-nats客户端 harness：S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50/S51/S52/S53/S54/S55/S56/S57/S58/S59/S60/S61/S62/S63/S64/S65/S66/S67/S68/S69/S70/S71/S72/S73/S74/S75/S76/S77/S78/S79/S80/S81/S82/S83/S84/S85/S86/S87/S88/S89/S90/S91/S92/S93/S94）。
-- 普通 cargo test 无 env：57个参考差分条件skip返回计通过；Rust原生回归默认实际运行（库单元36）。`tests/jetstream.rs` 回归与官方客户端typed Config同构，任何环境都运行。
+- Rust 总 **163通过**：库单元**36** + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream **20** + Rust参考差分 **58**（2原始TCP Rust harness + **56**官方 async-nats客户端 harness：S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50/S51/S52/S53/S54/S55/S56/S57/S58/S59/S60/S61/S62/S63/S64/S65/S66/S67/S68/S69/S70/S71/S72/S73/S74/S75/S76/S77/S78/S79/S80/S81/S82/S83/S84/S85/S86/S87/S88/S89/S90/S91/S92/S93/S94/S95）。
+- 普通 cargo test 无 env：58个参考差分条件skip返回计通过；Rust原生回归默认实际运行（库单元36）。`tests/jetstream.rs` 回归与官方客户端typed Config同构，任何环境都运行。
 - clean-test仍77步，第77步设置env运行13个参考差分（日志110）；summary包含官方客户端 S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50 checks/events。
 - **v0.44.0/v0.45.0 实际 clean 证据**：PyPI/GitHub/crates.io网络不可用，传统Python77步套件未通过、不计；新增并运行 `scripts/clean-rust-test.sh` Rust-only clean WSL：全新工作根/CARGO_HOME/target，Rust114通过0失败（v0.52），参考差分13测试/127 normalized events实际PASS（日志110），summary `passed:true`/`legacy_python_clean_test:not-run-offline`。传统套件最后通过证据仍为v0.43。
 - 客户端依赖来自 nats-io/nats.rs 的 crates.io 发布；WSL干净环境编译缓存独立，随后清理。
@@ -461,6 +461,14 @@
 - **3 normalized events** 候选=参考，API全程2/0/5，实际PASS。
 - **真实服务端实现**：移除v0.7数组未实现拒绝；校验FilterSubjects空元素10139、与FilterSubject同时指定10136；JsConsumer保存filter_subjects Vec、共享js_subject_matches_filters用于last/last_per_subject起始、num_pending、pull/push候选；单filter保持。启用async-nats server_2_10 feature；新增consumer_limits:null→{}归一，S42–S47等原有序列化回归恢复。
 - 边界：未新增push多filter官方场景、动态更新/filter非法组合全量、waiting max_bytes等。Rust总162、参考差分57/342（official55），版本0.102.0，44场景/220图，Rust-only clean WSL通过（sha256固定官方参考回退）。1.0仍未达到，多语言/重构/性能A-B后置门禁未启动。
+
+
+### v0.103.0 新增：S95 typed push filter_subjects 多过滤
+
+`s95_push_filter_subjects_official_nats_rs_client_reference_differential`：ORDERS memory发a1(1)/c1(2)/b1(3)/a2(4)；typed push pusher deliver `_INBOX.deliver` explicit ACK ack_wait30s filter_subjects orders.a/orders.b All；创建后pending3；官方PushConsumer.messages仅收到a1→b1→a2并ACK；最终delivered3/4 floor3/4 pending0 ack0 red0。
+
+- **2 normalized events** 候选=参考，API2/0/5，实际PASS；验证v0.102共享匹配路径在push initial pending与分发生效，无服务端改动。
+- 边界：未覆盖动态filter更新/复杂非法配置全量。Rust总163、参考差分58/344（official56），版本0.103.0，44场景/220图，Rust-only clean WSL通过（sha256固定官方参考回退）。1.0仍未达到，多语言/重构/性能A-B后置门禁未启动。
 
 
 ### 1.0 release 门禁

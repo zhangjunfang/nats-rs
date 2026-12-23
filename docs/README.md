@@ -76,10 +76,10 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 
 ## 当前版本
 
-- Rust 包/标签：`v0.102.0`
+- Rust 包/标签：`v0.103.0`
 - 行为目标：`nats-server v2.15.4`
 - 上游提交：`0045630c9d65e23d6173642b071d4c5d78d0de87`
 - INFO 中 `version` 字段：`2.15.4`，表示该协议兼容目标；Rust 产物版本由 `nats-rs --version` 报告。
-- v0.102.0 实现 consumer `filter_subjects` 多过滤数组：配置校验非空元素/与单filter互斥，pull/push匹配及num_pending/起始选择按any过滤；官方S94 验证 orders.a/orders.b双过滤排除orders.c1并正确统计pending3、交付a1/b1/a2；同时把server_2_10 typed stream默认consumer_limits:null归一{}。1.0 就绪评估仍为**未达到1.0**，不创建v1.0.0；多语言/重构/性能A/B仍后置，详见 [1.0 就绪评估](release-1.0-readiness.md)。
+- v0.103.0 新增 typed push `filter_subjects` 多过滤验证（S95，无服务端改动）：orders.a/orders.b双过滤排除c1，创建后pending3，仅投递a1/b1/a2并全部ACK，最终delivered3/4 floor3/4 ack0；2个监控事件与参考一致。1.0 就绪评估仍为**未达到1.0**，不创建v1.0.0；多语言/重构/性能A/B仍后置，详见 [1.0 就绪评估](release-1.0-readiness.md)。
 - v0.1.0 至 v0.51.0 的场景文档与验证证据仍在仓库历史及各自 `artifacts/verification/` 目录中保留。
 - 未实现范围与后续轮次计划见[验证与覆盖边界](verification.md#未实现范围)。

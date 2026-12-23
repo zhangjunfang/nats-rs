@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.102.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.103.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1231,3 +1231,10 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - 实现：JsConsumer改为filter_subjects Vec<String>；新增js_subject_matches_filters；配置校验与index/起始选择/num_pending/pull/push候选统一接入；移除旧“arrays not implemented”拒绝。启用async-nats server_2_10 feature；typed stream Config新增consumer_limits:null归一{}，修复S42–S47序列化差异。
 - **S94** `s94_pull_filter_subjects_official_nats_rs_client_reference_differential`：ORDERS/C1 New explicit ACK ack_wait30s filter_subjects["orders.a","orders.b"]；发布a1(1)/c1(2)/b1(3)/a2(4)，创建pending0、发布后pending3（c1排除）；pull/ACK仅a1(1)→b1(3)→a2(4)；最终delivered3/4 floor3/4 pending0 ack0 waiting0 red0。
 - **3 normalized events** 候选=参考，API全程2/0/5，实际PASS；计数Rust总**162**（库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分57）；参考差分57测试/**342 normalized events**（raw2+official55，其中S94 3）；版本0.102.0、44场景/220图；Rust-only clean WSL通过（sha256固定官方参考回退）；旧Python本版未计通过；仍不覆盖push多filter官方验证/动态更新/filter负向全量、waiting max_bytes等；1.0仍未达到，多语言/重构/A-B未启动。
+
+
+## v0.103.0（S95 push filter_subjects多过滤官方验证）
+
+- 本轮无服务端代码改动；验证v0.102共享filter_subjects匹配路径在typed push交付/ACK/num_pending生效。
+- **S95** `s95_push_filter_subjects_official_nats_rs_client_reference_differential`：ORDERS memory先发a1(1)/c1(2)/b1(3)/a2(4)；创建typed push durable pusher deliver_subject `_INBOX.deliver` explicit ACK ack_wait30s filter_subjects["orders.a","orders.b"] All；创建后delivered0/0 pending3 ack0；官方PushConsumer.messages收到且仅收到a1→b1→a2并逐条ACK；wait_push_acks后delivered3/4 floor3/4 pending0 ack0 red0。
+- **2 normalized events** 候选=参考，API全程2/0/5，实际PASS；计数Rust总**163**（库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分58）；参考差分58测试/**344 normalized events**（raw2+official56，其中S95 2）；版本0.103.0、44场景/220图；Rust-only clean WSL通过（sha256固定官方参考回退）；旧Python本版未计通过；仍不覆盖动态filter更新/复杂非法组合全量、waiting max_bytes等；1.0仍未达到，多语言/重构/A-B未启动。
