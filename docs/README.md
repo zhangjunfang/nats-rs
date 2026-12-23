@@ -76,10 +76,10 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 
 ## 当前版本
 
-- Rust 包/标签：`v0.121.0`
+- Rust 包/标签：`v0.122.0`
 - 行为目标：`nats-server v2.15.4`
 - 上游提交：`0045630c9d65e23d6173642b071d4c5d78d0de87`
 - INFO 中 `version` 字段：`2.15.4`，表示该协议兼容目标；Rust 产物版本由 `nats-rs --version` 报告。
-- v0.121.0 修复forceExpirePending对已达max_deliver pending的exhausted状态：S114确认deliver_subject切换不重投max_deliver=1 pending、ackpending立即降0，ACK仍被接受但floor保持0/0；3事件与参考一致。1.0 就绪评估仍为**未达到1.0**，不创建v1.0.0；多语言/重构/性能A/B仍后置，详见 [1.0 就绪评估](release-1.0-readiness.md)。
+- v0.122.0 修复deliver_subject切换对已计划delayed NAK pending的forceExpirePending：S115确认不等待900ms延迟，立即在新路径重投、ACK后floor2/1；3事件与参考一致。1.0 就绪评估仍为**未达到1.0**，不创建v1.0.0；多语言/重构/性能A/B仍后置，详见 [1.0 就绪评估](release-1.0-readiness.md)。
 - v0.1.0 至 v0.51.0 的场景文档与验证证据仍在仓库历史及各自 `artifacts/verification/` 目录中保留。
 - 未实现范围与后续轮次计划见[验证与覆盖边界](verification.md#未实现范围)。

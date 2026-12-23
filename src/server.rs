@@ -4295,9 +4295,9 @@ fn handle_js_api(
                     }
                     if deliver_subject_changed {
                         // Upstream updateDeliverSubjectLocked calls
-                        // forceExpirePending: pending deliveries that are not
-                        // already queued for redelivery and have not reached
-                        // max_deliver become immediately due on the new path.
+                        // forceExpirePending: pending deliveries that have not
+                        // reached max_deliver become immediately due on the new
+                        // path, including an existing delayed-NAK schedule.
                         let now = tokio::time::Instant::now();
                         let max_deliver = existing
                             .config
@@ -4305,7 +4305,7 @@ fn handle_js_api(
                             .and_then(Value::as_i64)
                             .unwrap_or(-1);
                         for pending in existing.pending.values_mut() {
-                            if pending.exhausted || pending.redeliver_at.is_some() {
+                            if pending.exhausted {
                                 continue;
                             }
                             if max_deliver > 0 && pending.deliveries >= max_deliver as u64 {

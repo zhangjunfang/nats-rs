@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.121.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.122.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1370,3 +1370,10 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - 真实修复：deliver_subject切换forceExpirePending循环对max_deliver>0且deliveries>=max_deliver的pending标exhausted（不仅跳过重投），num_ack_pending立即降0；ACK走exhausted移除、floor保持0/0与参考一致（未修改全局metric/exhausted ACK floor）。
 - **S114** `s114_push_consumer_update_deliver_subject_skips_max_deliver_one_official_nats_rs_client_reference_differential`：push C1 max_deliver1旧inbox首投未ACK(delivered1/1 floor0/0 ack1 API2/0)；取消旧订阅后update new inbox(API3/0)，force不重投、新inbox200ms静默，ackpending0/red0/bound true/floor0；ACK旧reply后delivered1/1、floor保持0/0。
 - **3 normalized events** 候选=参考：event0 API2/0/5，event1/2 API3/0/5，实际PASS；计数Rust总**182**（库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分77）；参考差分77测试/**416 normalized events**（raw2+official75，其中S114 3）；版本0.121.0、44场景/220图；Rust-only clean WSL通过（sha256固定官方参考回退）；旧Python本版未计通过；仍不覆盖保留destination其他分支/rate等字段/复杂filter更新/waiting max_bytes等；1.0仍未达到，多语言/重构/A-B未启动。
+
+
+## v0.122.0（S115 delayed NAK forceExpirePending）
+
+- 真实修复：v0.118/0.121错误跳过redeliver_at Some的pending；参考对delayed NAK预定900ms重投的pending在deliver_subject更新时仍forceExpirePending立即到期。现循环仅跳过exhausted/已达maxdeliver；未来redeliver_at覆盖为now并新路径立即重投。
+- **S115** `s115_push_consumer_update_deliver_subject_force_expires_delayed_nak_official_nats_rs_client_reference_differential`：push旧inbox首投未ACK；reply发送-NAK {"delay":900000000}；取消旧订阅/new inbox有interest后update deliver_subject，立即新路径重投(delivered2/1 ack1 red1 floor0)，ACK后floor2/1。
+- **3 normalized events** 候选=参考：event0 API2/0/5，event1/2 API3/0/5；实际PASS。计数Rust总**183**（库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分78）；参考差分78测试/**419 normalized events**（raw2+official76，其中S115 3）；版本0.122.0、44场景/220图；Rust-only clean WSL通过（sha256固定官方参考回退）；旧Python本版未计通过；仍不覆盖保留destination其他分支/rate等字段/复杂filter更新/waiting max_bytes等；1.0仍未达到，多语言/重构/A-B未启动。

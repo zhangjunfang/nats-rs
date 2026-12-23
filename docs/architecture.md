@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.121.0）
+# 架构与并发模型（v0.122.0）
 
 ## 模块
 
@@ -91,15 +91,17 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.121.0 的事务边界
+## v0.122.0 的事务边界
 
-- **forceExpirePending对已达max_deliver pending标exhausted（S114）**：deliver_subject变化时更新循环仍跳过exhausted/已有redeliver_at；若max_deliver>0且deliveries>=max_deliver，除不重投外将pending.exhausted=true，因此num_ack_pending与参考一样立即降0。该pending被ACK时走既有exhausted移除路径，floor保持0/0（参考行为，未修改exhausted ACK floor语义）。未达上限pending仍立即新路径重投（S110）。
+- **forceExpirePending覆盖已计划delayed NAK（S115）**：v0.118/0.121错误跳过所有redeliver_at Some pending；参考对通过delayed NAK(900ms)设置的pending仍强制到期。现在deliver_subject切换循环仅跳过exhausted；其他未达maxdeliver pending（包括未来redeliver_at）设redeliver_at=now，deliver_subject变化唤醒push立即在新路径重投，num_redelivered1；ACK后floor2/1。
+
+- **forceExpirePending对已达max_deliver pending标exhausted（S114）**：deliver_subject变化时更新循环跳过exhausted；若max_deliver>0且deliveries>=max_deliver，除不重投外将pending.exhausted=true，因此num_ack_pending与参考一样立即降0。该pending被ACK时走既有exhausted移除路径，floor保持0/0（参考行为，未修改exhausted ACK floor语义）。未达上限pending仍立即新路径重投（S110/S115）。
 
 - **push→pull对称模式拒绝官方验证（S113）**：服务端逻辑沿用v0.119模式校验，无新增代码。S113以pull Config省略deliver_subject更新push C1，必须返回400/10003且原push可继续交付/ACK；补全S112只验证pull→push的另一分支。
 
 - **reserved deliver destination与模式切换拒绝（S111/S112）**：js_reserved_deliver_subject覆盖回复前缀_R_./_GR_. /$GR.和$JS.API/ACK/FC/SNAPSHOT/EVENT、$JS.<domain>.API；push→push改变目标到reserved时先于旧interest检查返回400/10112 invalid push consumer deliver subject。js_apply_consumer_update先校验pull→push与push→pull模式切换并返回10003对应文本；官方S112只单独验证pull→push，push→pull对称分支未单独官方。S111还验证拒绝后旧路径可正常交付/ACK。
 
-- **deliver_subject替换校验与forceExpirePending（S110）**：handler在可变stream借用前记录旧deliver_subject是否有interest；若新config改变deliver_subject且旧路径仍有interest，返回400/10013 consumer name already in use并不应用更新。旧兴趣消失后允许，对应updateDeliverSubjectLocked的forceExpirePending：对未exhausted、尚无redeliver_at、未达max_deliver的pending设redeliver_at=now，随后deliver_subject变化唤醒js_push_deliver在新路径立即重投；num_redelivered随deliveries>1变为1。未覆盖upstream保留destination/wildcard等全部校验分支。
+- **deliver_subject替换校验与forceExpirePending（S110）**：handler在可变stream借用前记录旧deliver_subject是否有interest；若新config改变deliver_subject且旧路径仍有interest，返回400/10013 consumer name already in use并不应用更新。旧兴趣消失后允许，对应updateDeliverSubjectLocked的forceExpirePending：对未exhausted、未达max_deliver的pending设redeliver_at=now（S115确认覆盖已计划delayed NAK），随后deliver_subject变化唤醒js_push_deliver在新路径立即重投；num_redelivered随deliveries>1变为1。未覆盖upstream保留destination/wildcard等全部校验分支。
 
 - **update唤醒条件、filter-aware新消息signal与push扫描cursor（S109）**：v0.116无条件update后js_push_deliver过宽，且任意流内新消息唤醒全部push消费者过宽。现在仅当max_ack_pending/deliver_subject变化时update后调js_push_deliver；js_push_new_messages接收新消息subject，只唤醒当前filter匹配该subject的push消费者。js_push_deliver将snapshot.next_seq越过连续不匹配的已存消息，停在首个匹配或末尾；因此非匹配b1发布不唤醒旧orders.a，filter update orders.b本身不唤醒，发新b2匹配后从cursor2重算并依次交付历史b1+新b2。pull S98独立按next_seq重算pending。
 
@@ -511,3 +513,5 @@ Arc<ServerShared>
 - v0.120 S113：push→pull模式切换拒绝10003且原push仍可用，4事件通过（无新增服务端逻辑）。
 
 - v0.121 S114：forceExpirePending对max_deliver已达pending标exhausted，不重投/ackpending降0，ACK后floor保持，3事件通过。
+
+- v0.122 S115：forceExpirePending立即到期delayed NAK scheduled pending并新路径重投，3事件通过。

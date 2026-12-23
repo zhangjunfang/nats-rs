@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.122.0] - 2026-12-23
+
+- **真实修复deliver_subject切换时delayed NAK已计划pending的forceExpirePending行为（S115）**：v0.118/0.121的切换循环跳过任何`pending.redeliver_at.is_some()`，原意避免重复排队；S115对照显示参考对延迟NAK(delay900ms)的pending仍会forceExpirePending立即重投到新路径，不会等待原延迟。现在循环仅跳过`pending.exhausted`，其余未达max_deliver的pending（包括已有未来redeliver_at）均设redeliver_at=now并由deliver_subject变化唤醒新路径交付。
+- 官方 `async-nats 0.53.0` **S115** `s115_push_consumer_update_deliver_subject_force_expires_delayed_nak_official_nats_rs_client_reference_differential`：push pusher旧inbox收hello未ACK；通过其reply发送`-NAK {"delay":900000000}`纳秒计划延迟重投；取消旧订阅、new inbox已有interest后update deliver_subject到new。参考立即在新路径重投（不等900ms），delivered2/stream1、ackpending1、num_redelivered1、floor0/0；ACK后最终delivered2/stream1、floor2/1、ackpending0、pending0、num_waiting0。
+- **3 normalized events** 候选=参考：event0 API2/0/5，event1/2 API3/0/5；实际PASS。Rust总**183通过**：库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分**78**（raw2+official76）/ **419 normalized events**；版本0.122.0、44场景/220图；Rust-only clean WSL通过（Kiri CLI缺失，sha256固定官方下载参考回退）；旧Python本版未计通过。1.0 readiness仍**未达到1.0**（不创建v1.0.0）；保留destination剩余分支/rate等字段/复杂filter/waiting max_bytes等仍未覆盖；多语言/重构/性能-A-B后置门禁未启动。
+
 ## [0.121.0] - 2026-12-23
 
 - **真实修复forceExpirePending对已达max_deliver pending的exhausted状态（S114）**：deliver_subject切换的强制到期循环仍跳过已有redeliver_at/exhausted的pending；当`max_deliver>0 && deliveries>=max_deliver`时不仅跳过重投，还标记`pending.exhausted=true`，使`num_ack_pending`与参考一样立即从1降为0（此前候选保持1导致S114事件差异）。不改变未达max_deliver pending的立即重投（S110）。
