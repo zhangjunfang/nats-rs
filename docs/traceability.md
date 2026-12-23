@@ -1478,3 +1478,11 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 ## v0.145.0（S130扩展：清除动态设置）
 
 - 真实修复：update省略rate_limit_bps/sample_freq/inactive_threshold时移除旧键；官方info断言新值16000/50/20s后再次省略恢复0/0/0。S130扩展为2 normalized events PASS。Rust总199、参考差分94/469（raw22+official447）；仅配置/监控层，实际限速/采样/删除未实现；版本0.145.0，干净WSL通过。
+
+## v0.142.0–v0.145.0（S133–S136 inactive_threshold 活跃与默认生命周期）
+
+- v0.142.0 S133：等待pull请求到达刷新inactive_since；E2阈值1s，500ms发请求，1.2s仍存在num_waiting1；1事件PASS。总201/96/471。
+- v0.143.0 S134：ACK控制消息刷新inactive_since；P3阈值1s，600ms ACK，1.3s仍存在floor1/1；1事件PASS。总202/97/472。
+- v0.144.0 S135：pull waiter超时发送408并刷新inactive_since；E5阈值2s，1.2s超时，2.3s仍存在num_waiting0；1事件PASS。总203/98/473。
+- v0.145.0 S136：ephemeral未设/0阈值默认5s，durable无阈值保留；E6默认5s、D6无阈值，6.5s后E6 NotFound、D6仍在；1事件PASS。总204/99/474。
+- 范围：以上仅证明这些活跃事件和到期删除路径；未复制pull模式的随机调度jitter、advisory、提交/兴趣等全部语义。实际rate限速/sample采样等仍缺，1.0未达到。
