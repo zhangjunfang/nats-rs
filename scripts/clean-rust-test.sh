@@ -60,18 +60,38 @@ CANDIDATE_BIN="$CARGO_TARGET_DIR/release/nats-rs"
 REFERENCE_BIN="$WORK_ROOT/reference/nats-server-v${UPSTREAM_VERSION}-linux-amd64/nats-server"
 mkdir -p "$(dirname "$REFERENCE_BIN")"
 REF_LOG="$ARTIFACT_DIR/reference-kiri-fallback.log"
-echo "extracting official nats:2.15.4 /nats-server from cached Kiri image"
-kiri.exe engine start > "$REF_LOG" 2>&1 || true
-sleep 2
-kiri.exe rm -f nats-rs-clean-rust-ref >> "$REF_LOG" 2>&1 || true
-kiri.exe create --name nats-rs-clean-rust-ref nats:2.15.4 >> "$REF_LOG" 2>&1
-kiri.exe cp nats-rs-clean-rust-ref:/nats-server "$(wslpath -w "$(dirname "$REFERENCE_BIN")")" >> "$REF_LOG" 2>&1
-chmod +x "$REFERENCE_BIN"
-kiri.exe rm -f nats-rs-clean-rust-ref >> "$REF_LOG" 2>&1 || true
-kiri.exe engine stop >> "$REF_LOG" 2>&1 || true
+PINNED_REFERENCE_SHA256="4ef06dde54af54896b9ea41baf3a1a72ff45ef7de4f345ea73e7d9f987086e7c"
+REFERENCE_SOURCE="cached official nats:2.15.4 Kiri image"
+echo "extracting official nats:2.15.4 /nats-server from cached Kiri image or pinned binary" > "$REF_LOG"
+if command -v kiri.exe >/dev/null 2>&1; then
+  kiri.exe engine start >> "$REF_LOG" 2>&1 || true
+  sleep 2
+  kiri.exe rm -f nats-rs-clean-rust-ref >> "$REF_LOG" 2>&1 || true
+  if kiri.exe create --name nats-rs-clean-rust-ref nats:2.15.4 >> "$REF_LOG" 2>&1 \
+    && kiri.exe cp nats-rs-clean-rust-ref:/nats-server "$(wslpath -w "$(dirname "$REFERENCE_BIN")")" >> "$REF_LOG" 2>&1; then
+    chmod +x "$REFERENCE_BIN"
+  else
+    rm -f "$REFERENCE_BIN"
+  fi
+  kiri.exe rm -f nats-rs-clean-rust-ref >> "$REF_LOG" 2>&1 || true
+  kiri.exe engine stop >> "$REF_LOG" 2>&1 || true
+fi
+if [[ ! -x "$REFERENCE_BIN" ]]; then
+  PINNED_REFERENCE_BIN="${NATS_RS_OFFICIAL_REFERENCE_BIN:-/mnt/f/DSH-code/.tmp/nats-server-v2.15.4-linux-amd64/nats-server}"
+  echo "kiri.exe unavailable or image extraction failed; using sha256-pinned official downloaded binary: $PINNED_REFERENCE_BIN" >> "$REF_LOG"
+  [[ -x "$PINNED_REFERENCE_BIN" ]] || { echo "pinned official reference binary missing: $PINNED_REFERENCE_BIN" >&2; exit 1; }
+  cp "$PINNED_REFERENCE_BIN" "$REFERENCE_BIN"
+  chmod +x "$REFERENCE_BIN"
+  REFERENCE_SOURCE="sha256-pinned official downloaded nats-server v2.15.4 linux-amd64 binary"
+fi
+ACTUAL_REFERENCE_SHA256="$(sha256sum "$REFERENCE_BIN" | awk '{print $1}')"
+if [[ "$ACTUAL_REFERENCE_SHA256" != "$PINNED_REFERENCE_SHA256" ]]; then
+  echo "official reference binary sha256 mismatch: $ACTUAL_REFERENCE_SHA256" >&2
+  exit 1
+fi
 "$REFERENCE_BIN" --version | grep -q "v${UPSTREAM_VERSION}"
 {
-  echo "reference_source=cached-official-nats:2.15.4-kiri-image"
+  echo "reference_source=$REFERENCE_SOURCE"
   sha256sum "$REFERENCE_BIN"; "$REFERENCE_BIN" --version
 } >> "$REF_LOG"
 echo "== [6/6] Rust reference differentials (official async-nats + raw Rust) =="
@@ -82,9 +102,9 @@ cat "$ARTIFACT_DIR/110-rust-reference-differential.log"
 RUST_PASSED="$(awk '/^test result: ok\./{sum+=$4} END{print sum+0}' "$ARTIFACT_DIR/03-cargo-test.log")"
 RUST_FAILED="$(awk '/^test result:/{for(i=1;i<=NF;i++)if($i=="failed;"){f=$(i-1)+0;sum+=f}} END{print sum+0}' "$ARTIFACT_DIR/03-cargo-test.log")"
 [[ "$RUST_PASSED" -eq 157 && "$RUST_FAILED" -eq 0 ]]
-python3 - "$ARTIFACT_DIR" "$VERSION" "$UPSTREAM_VERSION" "$ROOT" "$WORK_ROOT" "$RUST_PASSED" "$REFERENCE_BIN" <<'PY'
+python3 - "$ARTIFACT_DIR" "$VERSION" "$UPSTREAM_VERSION" "$ROOT" "$WORK_ROOT" "$RUST_PASSED" "$REFERENCE_BIN" "$REFERENCE_SOURCE" <<'PY'
 import hashlib, json, pathlib, sys
-artifact = pathlib.Path(sys.argv[1]); version, upstream, root, work, passed, reference = sys.argv[2:]
+artifact = pathlib.Path(sys.argv[1]); version, upstream, root, work, passed, reference, reference_source = sys.argv[2:]
 head = __import__('subprocess').check_output(['git','-C',root,'rev-parse','HEAD'], text=True).strip()
 report = {
   "version": version, "target_nats_server": upstream, "verification_mode": "rust-only-wsl-offline-tool-caches",
@@ -103,7 +123,7 @@ report = {
   "rust_reference_differential_normalized_events": 325,
   "official_nats_rs_client_normalized_events": {"s40": 9, "s41": 18, "s42": 16, "s43": 12, "s44": 10, "s45": 8, "s46": 6, "s47": 7, "s48": 8, "s49": 6, "s50": 5, "s51": 5, "s52": 7, "s53": 6, "s54": 6, "s55": 6, "s56": 8, "s57": 6, "s58": 6, "s59": 7, "s60": 5, "s61": 5, "s62": 8, "s63": 6, "s64": 7, "s65": 5, "s66": 5, "s67": 6, "s68": 6, "s69": 5, "s70": 6, "s71": 4, "s72": 4, "s73": 4, "s74": 4, "s75": 3, "s76": 4, "s77": 4, "s78": 4, "s79": 4, "s80": 4, "s81": 3, "s82": 5, "s83": 3, "s84": 3, "s85": 3, "s86": 3, "s87": 8, "s88": 4, "s89": 3, "s90": 3},
   "official_client": "async-nats 0.53.0 from https://github.com/nats-io/nats.rs",
-  "reference_binary_source": "cached official nats:2.15.4 Kiri image", "reference_binary_sha256": hashlib.sha256(pathlib.Path(reference).read_bytes()).hexdigest(),
+  "reference_binary_source": reference_source, "reference_binary_sha256": hashlib.sha256(pathlib.Path(reference).read_bytes()).hexdigest(),
   "legacy_python_note": "Offline mode skips historical Python/nats-py auxiliary suite; it remains available via clean-test.sh when package downloads are available. v0.43 clean-test captured legacy 77-step WSL evidence.",
   "artifacts": sorted(p.name for p in artifact.iterdir() if p.is_file()),
 }

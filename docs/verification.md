@@ -164,6 +164,7 @@ bash scripts/clean-test.sh
 - **真实实现 pull idle heartbeat**：waiter增加idle_heartbeat/next_heartbeat；登记设置、部分交付后重置；维护tick发送`NATS/1.0 100 Idle Heartbeat`与`Nats-Pending-Messages: remaining`/`Nats-Pending-Bytes: 0`，不改变交付或监控计数。
 - **S90 idle heartbeat** `s90_pull_idle_heartbeat_official_nats_rs_client_reference_differential`：官方batch max1 expires2s heartbeat200ms等待；450ms timeout轮询无消息/无错误/不结束（缺失心跳门限400ms）；num_waiting1、delivered0/0 floor0/0；发布hello收到并ACK；最终delivered1/1 floor1/1 num_waiting0 ack0 pending0；3 normalized events候选=参考，API2/0/5；实际PASS。
 - Rust总**157通过**：库单元35+core15+governance8+authorization6+TLS3+monitoring17+JetStream20+Rust参考差分53（raw2+official51，其中S90 3）/**325 normalized events**；全量53实际PASS。版本0.97.0、44场景/220图；Rust-only clean WSL通过；旧Python套件本版未计通过；证据`artifacts/verification/v0.97.0/`。1.0 readiness仍为未达到，不创建v1.0.0；多语言/重构/A-B后置门禁未启动。边界：max_bytes/Pending-Bytes非0、精确心跳相位、多waiter+max_waiting抑制409等仍未覆盖。
+- 环境说明：本次本机Kiri CLI路径`.../Kiri/bin/kiri.exe`不存在（仅剩GUI可执行），脚本先尝试cached Kiri image提取，失败后回退到sha256固定的官方下载linux-amd64二进制`4ef06dde54af54896b9ea41baf3a1a72ff45ef7de4f345ea73e7d9f987086e7c`；参考版本仍为官方nats-server v2.15.4，summary记录实际reference_binary_source/sha256，不声称本次使用Kiri运行。
 
 ## v0.96.0（S89 孤儿 pull waiter 清理）记录
 
