@@ -2616,7 +2616,42 @@ fn js_consumer_list_item(stream: &JsStream, stream_name: &str, consumer: &JsCons
     item
 }
 
+fn js_reserved_deliver_subject(subject: &str) -> bool {
+    if subject.starts_with("_R_.") || subject.starts_with("_GR_.") || subject.starts_with("$GR.") {
+        return true;
+    }
+    let mut tokens = subject.split('.');
+    if tokens.next() != Some("$JS") {
+        return false;
+    }
+    match tokens.next().unwrap_or_default() {
+        "API" | "ACK" | "FC" | "SNAPSHOT" | "EVENT" => true,
+        _ => tokens.next() == Some("API"),
+    }
+}
+
 fn js_apply_consumer_update(consumer: &mut JsConsumer, new_config: &Value) -> Result<(), Vec<u8>> {
+    let old_deliver = consumer
+        .config
+        .get("deliver_subject")
+        .and_then(Value::as_str);
+    let new_deliver = new_config.get("deliver_subject").and_then(Value::as_str);
+    if old_deliver.is_none() && new_deliver.is_some() {
+        return Err(js_error(
+            "consumer_create_response",
+            400,
+            10003,
+            "can not update pull consumer to push based",
+        ));
+    }
+    if old_deliver.is_some() && new_deliver.is_none() {
+        return Err(js_error(
+            "consumer_create_response",
+            400,
+            10003,
+            "can not update push consumer to pull based",
+        ));
+    }
     for (field, message) in [
         ("deliver_policy", "deliver policy can not be updated"),
         ("ack_policy", "ack policy can not be updated"),
@@ -4199,17 +4234,34 @@ fn handle_js_api(
         } else {
             None
         };
-        let previous_deliver_has_interest = if action == "update" {
+        let previous_deliver_subject = if action == "update" {
             state
                 .js_streams
                 .get(stream_name)
                 .and_then(|stream| stream.consumers.get(&consumer_name))
                 .and_then(|consumer| consumer.config.get("deliver_subject"))
                 .and_then(Value::as_str)
-                .is_some_and(|subject| js_has_delivery_interest(state, subject))
+                .map(str::to_owned)
         } else {
-            false
+            None
         };
+        let previous_deliver_has_interest = previous_deliver_subject
+            .as_deref()
+            .is_some_and(|subject| js_has_delivery_interest(state, subject));
+        let new_deliver_subject = config.get("deliver_subject").and_then(Value::as_str);
+        if action == "update"
+            && previous_deliver_subject.is_some()
+            && new_deliver_subject.is_some()
+            && previous_deliver_subject.as_deref() != new_deliver_subject
+            && new_deliver_subject.is_some_and(js_reserved_deliver_subject)
+        {
+            return Some(js_error(
+                "consumer_create_response",
+                400,
+                10112,
+                "invalid push consumer deliver subject",
+            ));
+        }
         let mut wake_push_after_update = false;
         if action == "update" {
             let updated_response = {

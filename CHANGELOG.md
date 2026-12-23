@@ -2,6 +2,14 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.119.0] - 2026-12-23
+
+- **真实补齐reserved deliver destination与pull/push模式切换拒绝（S111/S112）**：新增`js_reserved_deliver_subject`覆盖`_R_.`/`_GR_.`/`$GR.`回复前缀与`$JS.API`/`ACK`/`FC`/`SNAPSHOT`/`EVENT`及`$JS.<domain>.API`；push→push更新若改变deliver_subject到reserved subject，在旧路径interest校验之前返回400/10112 `"invalid push consumer deliver subject"`。
+- `js_apply_consumer_update`增加模式校验：pull(无deliver_subject)→push(有)返回400/10003 `"can not update pull consumer to push based"`；push→pull返回`"can not update push consumer to pull based"`。**官方仅S112单独验证pull→push拒绝及pul原有消费仍可用；push→pull对称分支已实现但未单独官方场景。**
+- 官方 `async-nats 0.53.0` **S111** `s111_push_consumer_update_reserved_deliver_subject_official_nats_rs_client_reference_differential`：push旧inbox更新到`$JS.API.foo`必须Err（API total2→3/errors0→1，状态与绑定不变）；原old inbox订阅仍收到hello并可ACK（delivered1/1 floor1/1）。
+- 官方 **S112** `s112_pull_consumer_update_to_push_rejected_official_nats_rs_client_reference_differential`：pull C1以push Config调用update必须Err（API2→3/errors0→1），仍为pull；发布hello后pull交付并ACK（delivered1/1 floor1/1）。
+- 归一化事件：S111 **4**（event0 API2/0/5；event1-3 API3/1/5），S112 **3**（event0 API2/0/5；event1/2 API3/1/5）；候选=参考，实际PASS。Rust总**180通过**：库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分**75**（raw2+official73）/ **409 normalized events**；版本0.119.0、44场景/220图；Rust-only clean WSL通过（Kiri CLI缺失，sha256固定官方下载参考回退）；旧Python本版未计通过。1.0 readiness仍**未达到1.0**（不创建v1.0.0）；保留destination剩余校验分支/rate等字段/复杂filter/waiting max_bytes等仍未覆盖；多语言/重构/性能-A-B后置门禁未启动。
+
 ## [0.118.0] - 2026-12-23
 
 - **真实补齐deliver_subject更新的旧路径interest校验与forceExpirePending（S110）**：对照`checkNewConsumerConfig`，若deliver_subject变化且旧deliver_subject仍有interest，返回`consumer_create_response` 400/10013 `"consumer name already in use"`且不应用更新；旧interest消失后允许。对应`updateDeliverSubjectLocked`的`forceExpirePending`：切换成功时将未exhausted、未已有redeliver_at计划、未达到max_deliver的pending标记为立即redeliver(due now)，再由deliver_subject变化触发的push refill在**新交付路径**重投；旧路径active订阅不再迁移。

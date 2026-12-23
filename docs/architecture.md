@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.118.0）
+# 架构与并发模型（v0.119.0）
 
 ## 模块
 
@@ -91,7 +91,9 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.118.0 的事务边界
+## v0.119.0 的事务边界
+
+- **reserved deliver destination与模式切换拒绝（S111/S112）**：js_reserved_deliver_subject覆盖回复前缀_R_./_GR_. /$GR.和$JS.API/ACK/FC/SNAPSHOT/EVENT、$JS.<domain>.API；push→push改变目标到reserved时先于旧interest检查返回400/10112 invalid push consumer deliver subject。js_apply_consumer_update先校验pull→push与push→pull模式切换并返回10003对应文本；官方S112只单独验证pull→push，push→pull对称分支未单独官方。S111还验证拒绝后旧路径可正常交付/ACK。
 
 - **deliver_subject替换校验与forceExpirePending（S110）**：handler在可变stream借用前记录旧deliver_subject是否有interest；若新config改变deliver_subject且旧路径仍有interest，返回400/10013 consumer name already in use并不应用更新。旧兴趣消失后允许，对应updateDeliverSubjectLocked的forceExpirePending：对未exhausted、尚无redeliver_at、未达max_deliver的pending设redeliver_at=now，随后deliver_subject变化唤醒js_push_deliver在新路径立即重投；num_redelivered随deliveries>1变为1。未覆盖upstream保留destination/wildcard等全部校验分支。
 
@@ -499,3 +501,5 @@ Arc<ServerShared>
 - v0.117 S109：update仅max_ack_pending/deliver_subject变化唤醒；新消息仅唤醒匹配filter的push消费者；新b2信号后交付历史b1+新b2，7事件通过。
 
 - v0.118 S110：旧deliver路径有interest拒绝替换；解除后forceExpirePending并新路径立即重投，4事件通过。
+
+- v0.119 S111/S112：reserved target拒绝10112且原路径仍可用；pull→push模式切换拒绝10003且pull仍可用，共7事件通过。

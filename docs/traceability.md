@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.118.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.119.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1347,3 +1347,12 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - 真实修复：旧interest时拒绝且不应用更新；旧interest解除后允许，pending.redeliver_at=now并唤醒push在新路径重投，num_redelivered变1。
 - **S110** `s110_push_consumer_update_deliver_subject_force_expire_pending_official_nats_rs_client_reference_differential`：old inbox首投hello未ACK；订阅new后第一次update被拒(API3/errors1状态不变)；unsubscribe旧inbox并flush后重试成功(API4/errors1)，新inbox立即收到pending重投(delivered2/stream1 ack1 redelivered1 floor0)；ACK后floor2/1。
 - **4 normalized events** 候选=参考：event0 API2/0/5，event1 API3/1/5，event2/3 API4/1/5，实际PASS；计数Rust总**178**（库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分73）；参考差分73测试/**402 normalized events**（raw2+official71，其中S110 4）；版本0.118.0、44场景/220图；Rust-only clean WSL通过（sha256固定官方参考回退）；旧Python本版未计通过；仍不覆盖pull↔push切换/保留destination全部校验/rate等字段/复杂filter更新/waiting max_bytes等；1.0仍未达到，多语言/重构/A-B未启动。
+
+
+## v0.119.0（S111 reserved destination / S112 pull→push拒绝）
+
+- 依据：isReservedDestination覆盖_R_./_GR_. /$GR.与jsReservedKind($JS.API/ACK/FC/SNAPSHOT/EVENT及$JS.<domain>.API)；deliver_subject更新先查reserved再查旧interest。模式切换由checkNewConsumerConfig拒绝pull→push/push→pull。
+- 实现：js_reserved_deliver_subject与模式校验；reserved返回400/10112 invalid push consumer deliver subject，模式返回10003对应文本。官方S112仅单独验证pull→push；push→pull对称代码未单独官方。
+- **S111** `s111_push_consumer_update_reserved_deliver_subject_official_nats_rs_client_reference_differential`：push旧inbox更新到$JS.API.foo被拒(API3/errors1无push_bound)，原路径订阅/交付/ACK可用(delivered1/1 floor1/1)。
+- **S112** `s112_pull_consumer_update_to_push_rejected_official_nats_rs_client_reference_differential`：pull C1 push Config update被拒(API3/errors1无push_bound)，发布hello pull/ACK可用(delivered1/1 floor1/1)。
+- 归一化事件：S111 **4**（event0 API2/0/5，event1-3 API3/1/5），S112 **3**（event0 API2/0/5，event1/2 API3/1/5）；实际PASS。计数Rust总**180**（库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分75）；参考差分75测试/**409 normalized events**（raw2+official73，其中S111 4、S112 3）；版本0.119.0、44场景/220图；Rust-only clean WSL通过（sha256固定官方参考回退）；旧Python本版未计通过；仍不覆盖保留destination其他分支/rate等字段/复杂filter更新/waiting max_bytes等；1.0仍未达到，多语言/重构/A-B未启动。
