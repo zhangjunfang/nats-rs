@@ -146,8 +146,8 @@
 
 ## 测试计数与 clean-test
 
-- Rust 总 **150通过**：库单元**35** + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream **20** + Rust参考差分 **46**（2原始TCP Rust harness + **44**官方 async-nats客户端 harness：S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50/S51/S52/S53/S54/S55/S56/S57/S58/S59/S60/S61/S62/S63/S64/S65/S66/S67/S68/S69/S70/S71/S72/S73/S74/S75/S76/S77/S78/S79/S80/S81/S82/S83）。
-- 普通 cargo test 无 env：46个参考差分条件skip返回计通过；Rust原生回归默认实际运行（库单元35）。`tests/jetstream.rs` 回归与官方客户端typed Config同构，任何环境都运行。
+- Rust 总 **151通过**：库单元**35** + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream **20** + Rust参考差分 **47**（2原始TCP Rust harness + **45**官方 async-nats客户端 harness：S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50/S51/S52/S53/S54/S55/S56/S57/S58/S59/S60/S61/S62/S63/S64/S65/S66/S67/S68/S69/S70/S71/S72/S73/S74/S75/S76/S77/S78/S79/S80/S81/S82/S83/S84）。
+- 普通 cargo test 无 env：47个参考差分条件skip返回计通过；Rust原生回归默认实际运行（库单元35）。`tests/jetstream.rs` 回归与官方客户端typed Config同构，任何环境都运行。
 - clean-test仍77步，第77步设置env运行13个参考差分（日志110）；summary包含官方客户端 S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50 checks/events。
 - **v0.44.0/v0.45.0 实际 clean 证据**：PyPI/GitHub/crates.io网络不可用，传统Python77步套件未通过、不计；新增并运行 `scripts/clean-rust-test.sh` Rust-only clean WSL：全新工作根/CARGO_HOME/target，Rust114通过0失败（v0.52），参考差分13测试/127 normalized events实际PASS（日志110），summary `passed:true`/`legacy_python_clean_test:not-run-offline`。传统套件最后通过证据仍为v0.43。
 - 客户端依赖来自 nats-io/nats.rs 的 crates.io 发布；WSL干净环境编译缓存独立，随后清理。
@@ -356,6 +356,16 @@
 - **3 normalized events**：event0 创建后 delivered0/0、floor0/0、pending2、ackpending0；event1 两条交付未ACK delivered2/2、floor0/0、ackpending2、pending0、push_bound true；event2 ACK两条后 delivered2/2、floor2/2、redelivered0、ackpending0、pending0、push_bound true；API counters全程2/0/5；候选=参考，实际 PASS。
 - **真实服务端修复**：旧 push `headers_only` 仅将 data 置空而保留原 headers，缺少上游 `convertToHeadersOnly` 添加的 `Nats-Msg-Size: <原payload长度>`（无用户头时甚至为裸MSG）；pull 路径完全未处理 headers_only。新增 `js_delivery_parts`，在 push/pull 的 redelivery/new 四循环统一调用：headers_only 时保留用户 headers、追加 `Nats-Msg-Size: N\r\n\r\n`、payload为空；消息两条交付分别断言 `Nats-Msg-Size: 5` + `X-Test: yes`、`Nats-Msg-Size: 7` 且无 X-Test。原生 `tests/jetstream.rs::kv_ordered_consumers_support_keys_watch_and_history` 修正旧期待为 HMSG 并断言 Nats-Msg-Size 2/0 与 KV-Operation DEL。
 - 边界：headers_only 只在单节点内存 typed push 两条交付验证；pull/重投共用helper未独立官方场景；不覆盖heartbeat/flow control/queue/持久化/集群。Rust总150、参考差分46/298（official44），版本0.90.0，44场景/220图，Rust-only clean WSL通过。
+
+
+### v0.91.0 新增：S84 typed pull `last_per_subject` 初始快照与后续消息
+
+`s84_pull_last_per_subject_official_nats_rs_client_reference_differential`：官方 typed pull `DeliverPolicy::LastPerSubject`、durable C1、explicit ACK、filter `orders.>`、ack_wait30s；memory stream `ORDERS`/`orders.*` 依次发布 `orders.a=a1(seq1)`、`orders.b=b1(2)`、`orders.a=a2(3)`、`orders.b=b2(4)`、`orders.a=a3(5)`；创建后静态快照为每精确 subject 末条 `orders.b=b2(4)`、`orders.a=a3(5)`；再发布 `orders.a=a4(6)`、`orders.c=c1(7)`；连续拉取顺序必须为 `b2→a3→a4→c1`，`info stream_seq=4/5/6/7`、`consumer_seq=1/2/3/4`，逐条 ACK。
+
+- **3 normalized events**：event0 创建后 delivered0/3、ack_floor0/3、num_pending2、ackpending0；event1 创建后新发布两条后 delivered0/3、floor0/3、num_pending4；event2 全部拉取/ACK后 delivered4/7、floor4/7、redelivered0、ackpending0、num_pending0；API counters全程2/0/5；候选=参考，实际 PASS。
+- **真实实现**：`JsConsumer` 增 `skip_list: Vec<u64>` 和 `skip_resume: u64`；`JsStartingSelection` 返回起始投影与快照列表；`last_per_subject` 要求 filter、拒绝额外 start 参数、按精确 subject 取最大 seq 排序；pull/push新交付按剩余skip项（现有匹配消息）→ `seq>skip_resume` 后续全部消息；每交付一个skip项移除，最后一项后 `next_seq=skip_resume+1`，后续同subject新消息不再被折叠；`num_pending`按剩余skip项+新消息计数；既有KV ordered原生回归通过。
+- **S41 CID稳定化**：参考官方server启动内部客户端分配使外部客户端cid首值可能5/6且第二外部cid可能带内部间隔；新增 `normalize_external_client_cids` 在S41对比前按首次出现顺序将每个不同外部cid规范映射为6,7,…（内部cid3/4→4保持），保留不同客户端身份和先后顺序；S41连续3次及全量47通过，不改变服务端cid语义。
+- 边界：last_per_subject单节点内存初始每subject末条skip-list及后续新消息；不覆盖快照项被删/TTL/部分交付max_ack_pending截断后缺失条目清理/重置/重连/集群等；1.0 readiness仍为未达到。Rust总151、参考差分47/301（official45），版本0.91.0，44场景/220图，Rust-only clean WSL通过。
 
 
 ### 1.0 release 门禁

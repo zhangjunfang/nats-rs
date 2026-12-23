@@ -381,6 +381,9 @@ struct JsConsumer {
     push_bound: bool,
     filter_subject: Option<String>,
     next_seq: u64,
+    /// Initial snapshot sequence list for deliver_policy=last_per_subject.
+    skip_list: Vec<u64>,
+    skip_resume: u64,
     delivered_stream_seq: u64,
     delivered_consumer_seq: u64,
     last_active: Option<String>,
@@ -2269,11 +2272,19 @@ fn js_parse_consumer_config(
     Ok((Value::Object(config), consumer_name))
 }
 
+struct JsStartingSelection {
+    next_seq: u64,
+    delivered_stream_seq: u64,
+    ack_floor_stream_seq: u64,
+    skip_list: Vec<u64>,
+    skip_resume: u64,
+}
+
 fn js_select_starting_sequence(
     stream: &JsStream,
     config: &Value,
     filter_subject: Option<&str>,
-) -> Result<(u64, u64, u64), Vec<u8>> {
+) -> Result<JsStartingSelection, Vec<u8>> {
     let policy = config
         .get("deliver_policy")
         .and_then(Value::as_str)
@@ -2299,6 +2310,8 @@ fn js_select_starting_sequence(
         Ok(())
     };
 
+    let mut skip_list = Vec::new();
+    let mut skip_resume = 0;
     let next_seq = match policy {
         "all" => {
             no_extra_start("all")?;
@@ -2379,12 +2392,32 @@ fn js_select_starting_sequence(
                 .map(|message| message.seq)
                 .unwrap_or_else(|| stream.last_seq.saturating_add(1))
         }
-        // Preserve the existing ordered-KV initial-snapshot behavior.
         "last_per_subject" => {
-            if stream.first_seq == 0 {
+            no_extra_start("last per subject")?;
+            let Some(pattern) = filter_subject else {
+                return Err(invalid_policy(
+                    "consumer delivery policy is deliver last per subject, but optional filter subject is not set"
+                        .to_owned(),
+                ));
+            };
+            skip_resume = stream.last_seq;
+            let mut latest_per_subject: BTreeMap<&str, u64> = BTreeMap::new();
+            for message in stream
+                .messages
+                .values()
+                .filter(|message| subject_matches_filter(&message.subject, pattern))
+            {
+                latest_per_subject.insert(message.subject.as_str(), message.seq);
+            }
+            let mut seqs: Vec<u64> = latest_per_subject.into_values().collect();
+            seqs.sort_unstable();
+            if let Some(first) = seqs.first().copied() {
+                skip_list = seqs;
+                first
+            } else if stream.first_seq == 0 {
                 1
             } else {
-                stream.first_seq
+                stream.last_seq
             }
         }
         _ => {
@@ -2394,7 +2427,13 @@ fn js_select_starting_sequence(
         }
     };
     let initial_floor = next_seq.saturating_sub(1);
-    Ok((next_seq, initial_floor, initial_floor))
+    Ok(JsStartingSelection {
+        next_seq,
+        delivered_stream_seq: initial_floor,
+        ack_floor_stream_seq: initial_floor,
+        skip_list,
+        skip_resume,
+    })
 }
 
 fn js_consumer_json(
@@ -2404,14 +2443,37 @@ fn js_consumer_json(
     kind: &str,
 ) -> Value {
     let filter = consumer.filter_subject.as_deref();
-    let num_pending = stream
-        .messages
-        .values()
-        .filter(|message| {
-            message.seq >= consumer.next_seq
-                && filter.is_none_or(|pattern| subject_matches_filter(&message.subject, pattern))
-        })
-        .count();
+    let is_last_per_subject = consumer
+        .config
+        .get("deliver_policy")
+        .and_then(Value::as_str)
+        == Some("last_per_subject");
+    let num_pending = if is_last_per_subject && !consumer.skip_list.is_empty() {
+        consumer
+            .skip_list
+            .iter()
+            .filter(|seq| stream.messages.contains_key(seq))
+            .count()
+            + stream
+                .messages
+                .values()
+                .filter(|message| {
+                    message.seq > consumer.skip_resume
+                        && filter
+                            .is_none_or(|pattern| subject_matches_filter(&message.subject, pattern))
+                })
+                .count()
+    } else {
+        stream
+            .messages
+            .values()
+            .filter(|message| {
+                message.seq >= consumer.next_seq
+                    && filter
+                        .is_none_or(|pattern| subject_matches_filter(&message.subject, pattern))
+            })
+            .count()
+    };
     let mut info = serde_json::json!({
         "type": format!("io.nats.jetstream.api.v1.{kind}"),
         "stream_name": stream_name,
@@ -2516,6 +2578,11 @@ fn js_consumer_next(
         .get("headers_only")
         .and_then(Value::as_bool)
         == Some(true);
+    let last_per_subject = consumer_snapshot
+        .config
+        .get("deliver_policy")
+        .and_then(Value::as_str)
+        == Some("last_per_subject");
     let mut exhausted = Vec::new();
     let mut redelivery_keys: Vec<(u64, u64)> = consumer_snapshot
         .pending
@@ -2567,6 +2634,24 @@ fn js_consumer_next(
     let filter = consumer_snapshot.filter_subject.as_deref();
     let new_messages: Vec<JsMessage> = if remaining == 0 {
         Vec::new()
+    } else if last_per_subject && !consumer_snapshot.skip_list.is_empty() {
+        let mut candidates = Vec::new();
+        for stream_seq in &consumer_snapshot.skip_list {
+            if let Some(message) = stream.messages.get(stream_seq) {
+                if filter.is_none_or(|pattern| subject_matches_filter(&message.subject, pattern)) {
+                    candidates.push(message.clone());
+                }
+            }
+        }
+        for message in stream.messages.values() {
+            if message.seq > consumer_snapshot.skip_resume
+                && filter.is_none_or(|pattern| subject_matches_filter(&message.subject, pattern))
+            {
+                candidates.push(message.clone());
+            }
+        }
+        candidates.truncate(remaining);
+        candidates
     } else {
         stream
             .messages
@@ -2610,8 +2695,22 @@ fn js_consumer_next(
         deliveries.push((message.subject, headers, ack_subject, data));
     }
     for message in new_messages {
-        consumer.next_seq = message.seq.saturating_add(1);
-        consumer.delivered_stream_seq = message.seq;
+        let was_snapshot = if let Some(position) = consumer
+            .skip_list
+            .iter()
+            .position(|stream_seq| *stream_seq == message.seq)
+        {
+            consumer.skip_list.remove(position);
+            true
+        } else {
+            false
+        };
+        if was_snapshot && consumer.skip_list.is_empty() {
+            consumer.next_seq = consumer.skip_resume.saturating_add(1);
+        } else {
+            consumer.next_seq = message.seq.saturating_add(1);
+        }
+        consumer.delivered_stream_seq = consumer.delivered_stream_seq.max(message.seq);
         consumer.delivered_consumer_seq = consumer.delivered_consumer_seq.saturating_add(1);
         consumer.last_active = Some(js_now());
         let consumer_seq = consumer.delivered_consumer_seq;
@@ -2815,24 +2914,34 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
             }
         }
     }
-    let mut messages: Vec<JsMessage> = stream
-        .messages
-        .values()
-        .filter(|message| message.seq >= snapshot.next_seq)
-        .filter(|message| {
-            filter.is_none_or(|pattern| subject_matches_filter(&message.subject, pattern))
-        })
-        .cloned()
-        .collect();
-    if last_per_subject {
-        let mut latest: BTreeMap<String, JsMessage> = BTreeMap::new();
-        for message in messages {
-            latest.insert(message.subject.clone(), message);
+    let mut messages: Vec<JsMessage> = if last_per_subject && !snapshot.skip_list.is_empty() {
+        let mut initial = Vec::new();
+        for stream_seq in &snapshot.skip_list {
+            if let Some(message) = stream.messages.get(stream_seq) {
+                if filter.is_none_or(|pattern| subject_matches_filter(&message.subject, pattern)) {
+                    initial.push(message.clone());
+                }
+            }
         }
-        let mut values: Vec<JsMessage> = latest.into_values().collect();
-        values.sort_by_key(|message| message.seq);
-        messages = values;
-    }
+        for message in stream.messages.values() {
+            if message.seq > snapshot.skip_resume
+                && filter.is_none_or(|pattern| subject_matches_filter(&message.subject, pattern))
+            {
+                initial.push(message.clone());
+            }
+        }
+        initial
+    } else {
+        stream
+            .messages
+            .values()
+            .filter(|message| message.seq >= snapshot.next_seq)
+            .filter(|message| {
+                filter.is_none_or(|pattern| subject_matches_filter(&message.subject, pattern))
+            })
+            .cloned()
+            .collect()
+    };
     if !ack_none {
         let max_ack_pending = js_max_ack_pending_slots(
             snapshot
@@ -2882,7 +2991,21 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
         deliveries.push((message.subject, headers, ack_subject, data));
     }
     for (index, message) in messages.into_iter().enumerate() {
-        consumer.next_seq = message.seq.saturating_add(1);
+        let was_snapshot = if let Some(position) = consumer
+            .skip_list
+            .iter()
+            .position(|stream_seq| *stream_seq == message.seq)
+        {
+            consumer.skip_list.remove(position);
+            true
+        } else {
+            false
+        };
+        if was_snapshot && consumer.skip_list.is_empty() {
+            consumer.next_seq = consumer.skip_resume.saturating_add(1);
+        } else {
+            consumer.next_seq = message.seq.saturating_add(1);
+        }
         consumer.delivered_stream_seq = consumer.delivered_stream_seq.max(message.seq);
         consumer.delivered_consumer_seq = consumer.delivered_consumer_seq.saturating_add(1);
         consumer.last_active = Some(js_now());
@@ -3691,11 +3814,16 @@ fn handle_js_api(
             .get("filter_subject")
             .and_then(Value::as_str)
             .map(str::to_owned);
-        let (next_seq, delivered_stream_seq, ack_floor_stream_seq) =
-            match js_select_starting_sequence(stream, &config, filter_subject.as_deref()) {
-                Ok(sequence) => sequence,
-                Err(error) => return Some(error),
-            };
+        let JsStartingSelection {
+            next_seq,
+            delivered_stream_seq,
+            ack_floor_stream_seq,
+            skip_list,
+            skip_resume,
+        } = match js_select_starting_sequence(stream, &config, filter_subject.as_deref()) {
+            Ok(selection) => selection,
+            Err(error) => return Some(error),
+        };
         let consumer = JsConsumer {
             name: consumer_name.clone(),
             config,
@@ -3703,6 +3831,8 @@ fn handle_js_api(
             push_bound: false,
             filter_subject,
             next_seq,
+            skip_list,
+            skip_resume,
             delivered_stream_seq,
             delivered_consumer_seq: 0,
             last_active: None,

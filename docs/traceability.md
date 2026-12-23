@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.90.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.91.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1134,3 +1134,12 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **3 normalized events** 候选=参考，API counters2/0/5；实际PASS。
 - **1.0评估**：新增 [release-1.0-readiness.md](release-1.0-readiness.md)，对照1.0门槛得出未就绪结论，不创建v1.0.0；多语言官方客户端矩阵、集中重构、性能A/B为达到1.0后的门禁，本轮未启动/未伪造。
 - 计数：Rust总**150**（库单元35+core15+governance8+authorization6+TLS3+monitoring17+JetStream20+Rust参考差分46）；参考差分46测试/**298 normalized events**（raw2+official44，其中S83 3）；版本0.90.0、44场景/220图；Rust-only clean WSL通过；旧Python套件本版未计通过；边界：headers_only 只在单节点内存 typed push 两条消息验证，pull/重投共用helper但未独立官方场景，不覆盖heartbeat/flow control/queue/持久化/集群。
+
+
+## v0.91.0（S84 last_per_subject 初始 skip-list 与 S41 cid 归一化稳定化）
+
+- 上游依据：`server/consumer.go` `selectStartingSeqNo` 的 `DeliverLastPerSubject` 分支用 `MultiLastSeqs` 取各精确subject匹配filter的末条seq排序为 `lastSeqSkipList{resume: LastSeq, seqs}`，`getNextMsg` 先消费 `hasSkipListPending` 的seq（最后一个时 `sseq=resume; sseq++`，清除lss），之后从resume+1继续；`hasMaxDeliveries`等不在此场景。
+- 真实实现：`JsConsumer` 增 `skip_list/skip_resume`；`js_select_starting_sequence` 返回 `JsStartingSelection`，`last_per_subject` 要求filter、拒绝额外start、按subject取最大seq排序；无匹配时next_seq按末seq/空1；`js_consumer_next`/`js_push_deliver` 候选为剩余skip项→seq>resume后续消息，交付时移除skip并在最后一项后置next_seq=resume+1；`js_consumer_json.num_pending` 对skip模式计剩余现存skip项 + post-resume新消息。既有KV ordered原生回归全部通过（push共享路径）。
+- **S84** `s84_pull_last_per_subject_official_nats_rs_client_reference_differential`：ORDERS memory/orders.* 发 a1(1)/b1(2)/a2(3)/b2(4)/a3(5)，官方typed pull LastPerSubject filter orders.> durable C1 explicit ACK ack_wait30s；创建后快照b2(4),a3(5)；再发a4(6)/c1(7)。3 events候选=参考：event0 delivered0/3 floor0/3 pending2；event1新发布后 delivered0/3 floor0/3 pending4；event2按b2→a3→a4→c1拉取并ACK后 delivered4/7 floor4/7 redelivered0 ackpending0 pending0；info seq=4/5/6/7、consumer=1/2/3/4；API2/0/5；实际PASS。
+- **S41稳定性**：参考官方server内部客户端分配导致首外部cid为5或6且第二外部可能间隔，旧normalize仅内部3/4→4并假设首外6；新增`normalize_external_client_cids`按每个transcript首现顺序将cid>=5映射到6,7,…，保留不同客户端身份/先后，S41连续3次及全量47参考差分通过（纯测试归一化，不改服务端逻辑）。
+- 计数：Rust总**151**（库单元35+core15+governance8+authorization6+TLS3+monitoring17+JetStream20+Rust参考差分47）；参考差分47测试/**301 normalized events**（raw2+official45，其中S84 3）；版本0.91.0、44场景/220图；Rust-only clean WSL通过；旧Python套件本版未计通过；边界：last_per_subject单节点内存初始skip-list与后续消息；不覆盖快照项被删除/TTL/部分交付max_ack截断后缺失条目清理/重置/重连/集群等；1.0 readiness仍未达到。

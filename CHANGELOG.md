@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.91.0] - 2026-12-23
+
+- **真实实现 `deliver_policy=last_per_subject` 初始 skip-list 快照与后续消息**：按上游 `selectStartingSeqNo`/`lastSeqSkipList`，`JsConsumer` 新增 `skip_list: Vec<u64>`（创建时每个精确 subject 的末条消息流序列、升序）与 `skip_resume: u64`（创建时 stream.last_seq）。`js_select_starting_sequence` 返回 `JsStartingSelection { next_seq, delivered_stream_seq, ack_floor_stream_seq, skip_list, skip_resume }`；`last_per_subject` 要求非空 `filter_subject`（缺失返回400/10094）、拒绝附加 start 参数、计算每 subject 最大seq；无匹配时 `next_seq`按上游为末序列/空stream1，有匹配时首skip seq；初始 delivered/ack_floor.stream 为首seq-1或next_seq-1。pull `js_consumer_next` 与 push `js_push_deliver` 的新交付按「剩余 skip_list 中现存匹配消息（按seq升序）→ seq>skip_resume 的全部后续匹配消息」选择；每交付一个skip条目将其移出，最后一条移除后 `next_seq=skip_resume+1`，之后正常按 next_seq 交付所有新消息（不再将同一 subject 多条新更新折叠为一条）。`js_consumer_json` 的 num_pending 对未耗尽skip-list计现存skip项 + skip_resume之后的匹配新消息。既有KV ordered原生回归全通过。
+- 官方 `async-nats 0.53.0` **S84** `s84_pull_last_per_subject_official_nats_rs_client_reference_differential`：memory stream ORDERS/orders.* 依次发布 a1(seq1)/b1(2)/a2(3)/b2(4)/a3(5)；官方 typed pull `DeliverPolicy::LastPerSubject`、durable C1、explicit ACK、filter orders.>、instant、ack_wait30s；创建后快照应仅含 orders.b=b2(seq4) 与 orders.a=a3(seq5)。创建后再发布 orders.a=a4(seq6)、orders.c=c1(seq7)；连续 pull/ACK 顺序断言 b2→a3→a4→c1，stream_seq=4/5/6/7、consumer_seq=1/2/3/4。3 normalized events 候选=参考：event0 创建后 delivered0/3、ack_floor0/3、num_pending2；event1 新发布后 delivered0/3、floor0/3、num_pending4；event2 全部pull/ACK后 delivered4/7、floor4/7、redelivered0、ackpending0、pending0；API counters全程2/0/5；实际PASS。
+- **测试稳定性修复（S41）**：官方参考 `nats-server` 在全新启动时内部客户端分配可能使首个外部客户端 cid 为5或6（第二个外部cid可能与前一个间隔内部客户端），旧归一化只把内部cid3/4→4并假设外部首cid=6；S41在完整参考差分运行中偶发 event1/event9 cid 5/7 与候选6/7不一致。新增 `normalize_external_client_cids`：对每个transcript按首次出现顺序将所有 cid>=5 的外部客户端规范映射为6,7,…（保持不同客户端身份与先后顺序，消除内部客户端分配空洞），S40-S84对比与S41相对cid断言保留；S41连续3次及全量47参考差分通过。此为测试归一化稳定性修复，不改变服务端cid分配语义。
+- Rust 总 **151通过**：库单元35 + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream20 + Rust参考差分 **47**（raw2 + official45）/ **301 normalized events**；版本0.91.0、44场景/220图；Rust-only clean WSL通过；旧Python套件本版未计通过。1.0 readiness更新：仍**未达到1.0**，last_per_subject 仅声明单节点内存初始skip-list+后续消息已对齐；不覆盖快照项被删除/TTL/部分交付/max_ack_pending截断后缺失条目/重置/重连/集群等。
+
 ## [0.90.0] - 2026-12-23
 
 - **真实修复 JetStream `headers_only` 投递**：上游 `convertToHeadersOnly` 在清空 payload 前保留用户 headers、追加 `Nats-Msg-Size: <原payload字节数>` 并确保有 `NATS/1.0` 头块。候选旧 push 路径只把 data 置空而保留原 headers，缺少 `Nats-Msg-Size`（无用户 headers 时甚至不带 HMSG 头）；pull 路径完全未处理 headers_only。新增 `js_delivery_parts`，push（新交付与重投）及 pull（新交付与重投）统一：非 headers_only 保持原 headers/data；headers_only 时截去末尾 CRLF 对、追加 `Nats-Msg-Size: <len>\r\n\r\n`、返回空 payload。真实 NATS 客户端现在收到 HMSG 且可读取原始大小与用户 headers。
