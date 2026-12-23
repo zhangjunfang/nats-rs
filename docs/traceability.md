@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.119.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.120.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1356,3 +1356,10 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S111** `s111_push_consumer_update_reserved_deliver_subject_official_nats_rs_client_reference_differential`：push旧inbox更新到$JS.API.foo被拒(API3/errors1无push_bound)，原路径订阅/交付/ACK可用(delivered1/1 floor1/1)。
 - **S112** `s112_pull_consumer_update_to_push_rejected_official_nats_rs_client_reference_differential`：pull C1 push Config update被拒(API3/errors1无push_bound)，发布hello pull/ACK可用(delivered1/1 floor1/1)。
 - 归一化事件：S111 **4**（event0 API2/0/5，event1-3 API3/1/5），S112 **3**（event0 API2/0/5，event1/2 API3/1/5）；实际PASS。计数Rust总**180**（库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分75）；参考差分75测试/**409 normalized events**（raw2+official73，其中S111 4、S112 3）；版本0.119.0、44场景/220图；Rust-only clean WSL通过（sha256固定官方参考回退）；旧Python本版未计通过；仍不覆盖保留destination其他分支/rate等字段/复杂filter更新/waiting max_bytes等；1.0仍未达到，多语言/重构/A-B未启动。
+
+
+## v0.120.0（S113 push→pull对称拒绝验证）
+
+- 无新增服务端逻辑；v0.119模式校验的push→pull分支由S113单独官方验证：push C1以pull Config省略deliver_subject更新必须Err，原push仍可交付/ACK。
+- **S113** `s113_push_consumer_update_to_pull_rejected_official_nats_rs_client_reference_differential`：push C1旧inbox，update Err(API2→3/errors0→1，无push_bound)；原push messages收到hello并ACK(delivered1/1 floor1/1)。
+- **4 normalized events** 候选=参考：event0 API2/0/5，event1 API3/1/5，event2/3 API3/1/5；实际PASS。计数Rust总**181**（库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分76）；参考差分76测试/**413 normalized events**（raw2+official74，其中S113 4）；版本0.120.0、44场景/220图；Rust-only clean WSL通过（sha256固定官方参考回退）；旧Python本版未计通过；仍不覆盖保留destination其他分支/rate等字段/复杂filter更新/waiting max_bytes等；1.0仍未达到，多语言/重构/A-B未启动。

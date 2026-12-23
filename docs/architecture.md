@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.119.0）
+# 架构与并发模型（v0.120.0）
 
 ## 模块
 
@@ -91,7 +91,9 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.119.0 的事务边界
+## v0.120.0 的事务边界
+
+- **push→pull对称模式拒绝官方验证（S113）**：服务端逻辑沿用v0.119模式校验，无新增代码。S113以pull Config省略deliver_subject更新push C1，必须返回400/10003且原push可继续交付/ACK；补全S112只验证pull→push的另一分支。
 
 - **reserved deliver destination与模式切换拒绝（S111/S112）**：js_reserved_deliver_subject覆盖回复前缀_R_./_GR_. /$GR.和$JS.API/ACK/FC/SNAPSHOT/EVENT、$JS.<domain>.API；push→push改变目标到reserved时先于旧interest检查返回400/10112 invalid push consumer deliver subject。js_apply_consumer_update先校验pull→push与push→pull模式切换并返回10003对应文本；官方S112只单独验证pull→push，push→pull对称分支未单独官方。S111还验证拒绝后旧路径可正常交付/ACK。
 
@@ -503,3 +505,5 @@ Arc<ServerShared>
 - v0.118 S110：旧deliver路径有interest拒绝替换；解除后forceExpirePending并新路径立即重投，4事件通过。
 
 - v0.119 S111/S112：reserved target拒绝10112且原路径仍可用；pull→push模式切换拒绝10003且pull仍可用，共7事件通过。
+
+- v0.120 S113：push→pull模式切换拒绝10003且原push仍可用，4事件通过（无新增服务端逻辑）。
