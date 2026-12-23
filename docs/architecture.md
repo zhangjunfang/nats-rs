@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.122.0）
+# 架构与并发模型（v0.123.0）
 
 ## 模块
 
@@ -91,7 +91,9 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.122.0 的事务边界
+## v0.123.0 的事务边界
+
+- **push max_ack_pending降低保留in-flight pending（S116）**：沿用手动更新配置+已有pending map，无新增服务端逻辑。max_ack_pending 2→1时已有2个未ACK pending不丢弃；active_pending2 slots=max(0,1-2)=0阻塞第三；仅ACK第一个后active1 slots0仍阻塞；ACK第二个后active0 slots1补投第三。配置值下降不会裁剪在途状态。
 
 - **forceExpirePending覆盖已计划delayed NAK（S115）**：v0.118/0.121错误跳过所有redeliver_at Some pending；参考对通过delayed NAK(900ms)设置的pending仍强制到期。现在deliver_subject切换循环仅跳过exhausted；其他未达maxdeliver pending（包括未来redeliver_at）设redeliver_at=now，deliver_subject变化唤醒push立即在新路径重投，num_redelivered1；ACK后floor2/1。
 
@@ -515,3 +517,5 @@ Arc<ServerShared>
 - v0.121 S114：forceExpirePending对max_deliver已达pending标exhausted，不重投/ackpending降0，ACK后floor保持，3事件通过。
 
 - v0.122 S115：forceExpirePending立即到期delayed NAK scheduled pending并新路径重投，3事件通过。
+
+- v0.123 S116：push max_ack_pending 2→1保留2个in-flight，两ACK后补投third，5事件通过（无新增服务端逻辑）。

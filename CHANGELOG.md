@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.123.0] - 2026-12-23
+
+- **新增push max_ack_pending降低边界的官方验证（S116，无新增服务端逻辑）**：验证updateConfig缩小map不丢弃in-flight pending/状态：max_ack_pending 2→1保留已有2个未ACK pending；发布第三个后因超过新上限阻塞；仅ACK第一个后剩余1个仍阻塞；ACK第二个后才补投第三个并最终ACK，floor依次0→1→2→3。
+- 官方 `async-nats 0.53.0` **S116** `s116_push_consumer_update_max_ack_pending_decrease_preserves_inflight_official_nats_rs_client_reference_differential`：同deliver_subject，两次首投未ACK(delivered2/2 ack2 API2/0)；update低于在途数到1成功(API3/0，状态保留)；third200ms静默；ACK first后floor1/1 ack1 pending1、third仍静默；ACK second后补投third(delivered3/3 floor2/2 ack1)；ACK third后floor3/3 ack0。
+- **5 normalized events** 候选=参考：event0 API2/0/5，event1-4 API3/0/5；实际PASS。Rust总**184通过**：库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分**79**（raw2+official77）/ **424 normalized events**；版本0.123.0、44场景/220图；Rust-only clean WSL通过（Kiri CLI缺失，sha256固定官方下载参考回退）；旧Python本版未计通过。1.0 readiness仍**未达到1.0**（不创建v1.0.0）；保留destination剩余分支/rate等字段/复杂filter/waiting max_bytes等仍未覆盖；多语言/重构/性能-A-B后置门禁未启动。
+
 ## [0.122.0] - 2026-12-23
 
 - **真实修复deliver_subject切换时delayed NAK已计划pending的forceExpirePending行为（S115）**：v0.118/0.121的切换循环跳过任何`pending.redeliver_at.is_some()`，原意避免重复排队；S115对照显示参考对延迟NAK(delay900ms)的pending仍会forceExpirePending立即重投到新路径，不会等待原延迟。现在循环仅跳过`pending.exhausted`，其余未达max_deliver的pending（包括已有未来redeliver_at）均设redeliver_at=now并由deliver_subject变化唤醒新路径交付。

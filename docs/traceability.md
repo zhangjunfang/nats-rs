@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.122.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.123.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1377,3 +1377,10 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - 真实修复：v0.118/0.121错误跳过redeliver_at Some的pending；参考对delayed NAK预定900ms重投的pending在deliver_subject更新时仍forceExpirePending立即到期。现循环仅跳过exhausted/已达maxdeliver；未来redeliver_at覆盖为now并新路径立即重投。
 - **S115** `s115_push_consumer_update_deliver_subject_force_expires_delayed_nak_official_nats_rs_client_reference_differential`：push旧inbox首投未ACK；reply发送-NAK {"delay":900000000}；取消旧订阅/new inbox有interest后update deliver_subject，立即新路径重投(delivered2/1 ack1 red1 floor0)，ACK后floor2/1。
 - **3 normalized events** 候选=参考：event0 API2/0/5，event1/2 API3/0/5；实际PASS。计数Rust总**183**（库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分78）；参考差分78测试/**419 normalized events**（raw2+official76，其中S115 3）；版本0.122.0、44场景/220图；Rust-only clean WSL通过（sha256固定官方参考回退）；旧Python本版未计通过；仍不覆盖保留destination其他分支/rate等字段/复杂filter更新/waiting max_bytes等；1.0仍未达到，多语言/重构/A-B未启动。
+
+
+## v0.123.0（S116 push max_ack_pending降低保留in-flight）
+
+- 无新增服务端逻辑；验证updateConfig缩小map不丢弃在途pending/状态：2→1保留2个未ACK，slots=0第三阻塞；仅ACK第一个后active1 slots仍0；ACK第二个后active0 slots1补投第三。
+- **S116** `s116_push_consumer_update_max_ack_pending_decrease_preserves_inflight_official_nats_rs_client_reference_differential`：两首投未ACK(delivered2/2 ack2 API2/0)→update1(API3/0状态不变)→publish third阻塞→ACK first floor1/1 ack1 pending1→仍阻塞→ACK second补投third(delivered3/3 floor2/2 ack1)→ACK third final floor3/3 ack0。
+- **5 normalized events** 候选=参考：event0 API2/0/5，event1-4 API3/0/5；实际PASS。计数Rust总**184**（库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分79）；参考差分79测试/**424 normalized events**（raw2+official77，其中S116 5）；版本0.123.0、44场景/220图；Rust-only clean WSL通过（sha256固定官方参考回退）；旧Python本版未计通过；仍不覆盖保留destination其他分支/rate等字段/复杂filter更新/waiting max_bytes等；1.0仍未达到，多语言/重构/A-B未启动。
