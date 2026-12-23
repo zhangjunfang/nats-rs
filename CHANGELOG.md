@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.135.0] - 2026-12-23
+
+- **新增push consumer清除headers_only/description/metadata用户值的官方验证（S128，无新增服务端逻辑）**：S124已验证pull；push复用js_apply_consumer_update+push_bound，现验证同样清除语义在push交付路径正确。
+- 官方 `async-nats 0.53.0` **S128** `s128_push_consumer_update_clears_headers_only_description_metadata_official_nats_rs_client_reference_differential`：push创建headers_only=true/description before/metadata env before；typed update false/None/empty后info断言清除；订阅updated.messages发布hello收到完整payload且headers空；ACK后floor1/1；3 normalized events，实际PASS。
+- Rust总**196通过**：库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分**91**（raw2+official89）/ **461 normalized events**；版本0.135.0、44场景/220图；Rust-only clean WSL通过；旧Python本版未计通过。1.0 readiness仍**未达到1.0**（不创建v1.0.0）；account默认request limits/priority/pin、rate/sample、file/cluster等仍不覆盖；多语言/重构/性能-A-B后置门禁未启动。
+
 ## [0.134.0] - 2026-12-23
 
 - **新增所有reserved deliver_subject前缀的CONSUMER.UPDATE官方验证（S127，无新增服务端逻辑）**：v0.119已实现js_reserved_deliver_subject；本轮扩展官方覆盖_R_./_GR_. /$GR.及$JS.ACK/FC/SNAPSHOT/EVENT、$JS.domain.API全部拒绝，旧路径保持可用。

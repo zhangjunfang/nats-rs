@@ -8940,6 +8940,124 @@ async fn run_official_push_update_all_reserved_prefixes_suite(
     events
 }
 
+async fn run_official_push_update_clears_headers_only_description_metadata_suite(
+    binary: &Path,
+    client_port: u16,
+    monitor_port: u16,
+    store_dir: &Path,
+) -> Vec<Value> {
+    let child = Command::new(binary)
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &client_port.to_string(),
+            "-m",
+            &monitor_port.to_string(),
+            "--name",
+            "officialpushclearfields",
+            "--jetstream",
+            "--store_dir",
+            &store_dir.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap_or_else(|error| panic!("start {}: {error}", binary.display()));
+    let _guard = ChildGuard(child);
+    connect_with_timeout(client_port);
+    connect_with_timeout(monitor_port);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{client_port}"))
+        .await
+        .expect("official async-nats connect");
+    let mut events = Vec::new();
+    let mut observe = |path: &str| {
+        let mut value = http_json(monitor_port, path);
+        normalize(&mut value, "");
+        events.push(value);
+    };
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official nats.rs create push clear fields stream");
+    let mut metadata = std::collections::HashMap::new();
+    metadata.insert("env".to_owned(), "before".to_owned());
+    let _consumer: async_nats::jetstream::consumer::PushConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::push::Config {
+            durable_name: Some("pusher".to_owned()),
+            deliver_subject: "_INBOX.s128.deliver".to_owned(),
+            filter_subject: "orders.>".to_owned(),
+            deliver_policy: async_nats::jetstream::consumer::DeliverPolicy::All,
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ack_wait: Duration::from_secs(30),
+            headers_only: true,
+            description: Some("before".to_owned()),
+            metadata,
+            ..Default::default()
+        })
+        .await
+        .expect("official nats.rs create push clear fields consumer");
+    let mut updated: async_nats::jetstream::consumer::PushConsumer = stream
+        .update_consumer(async_nats::jetstream::consumer::push::Config {
+            durable_name: Some("pusher".to_owned()),
+            deliver_subject: "_INBOX.s128.deliver".to_owned(),
+            filter_subject: "orders.>".to_owned(),
+            deliver_policy: async_nats::jetstream::consumer::DeliverPolicy::All,
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ack_wait: Duration::from_secs(30),
+            headers_only: false,
+            description: None,
+            metadata: Default::default(),
+            ..Default::default()
+        })
+        .await
+        .expect("official nats.rs push clear headers_only description metadata");
+    let updated_info = updated.info().await.expect("get push cleared fields info");
+    assert!(!updated_info.config.headers_only);
+    assert!(
+        updated_info
+            .config
+            .description
+            .as_deref()
+            .unwrap_or_default()
+            .is_empty()
+    );
+    assert!(!updated_info.config.metadata.contains_key("env"));
+    observe("/jsz?consumers=1");
+    let mut messages = updated
+        .messages()
+        .await
+        .expect("official nats.rs subscribe updated push messages");
+    wait_push_bound(monitor_port);
+    official_publish(&jetstream, "orders.new", b"hello").await;
+    let message = tokio::time::timeout(Duration::from_secs(2), messages.next())
+        .await
+        .expect("push cleared fields delivery timed out")
+        .expect("push cleared fields messages ended")
+        .expect("push cleared fields delivery error");
+    assert_eq!(message.payload.as_ref(), b"hello");
+    assert!(
+        message
+            .headers
+            .as_ref()
+            .is_none_or(|headers| headers.is_empty())
+    );
+    observe("/jsz?consumers=1");
+    message.ack().await.expect("push cleared fields ACK hello");
+    client.flush().await.expect("flush push cleared fields ACK");
+    wait_push_acks(monitor_port);
+    observe("/jsz?consumers=1");
+    events
+}
+
 async fn run_official_pull_max_waiting_heartbeat_suite(
     binary: &Path,
     client_port: u16,
@@ -12276,6 +12394,63 @@ async fn s127_push_update_all_reserved_destination_prefixes_official_nats_rs_cli
     assert_eq!(detail(3)["num_pending"], 0);
     eprintln!(
         "S127 push updates to _R_./_GR_. /$GR./$JS.ACK/FC/SNAPSHOT/EVENT/$JS.domain.API reserved destinations all reject and old path stays usable official nats.rs client reference differential: PASS (4 normalized events)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s128_push_consumer_update_clears_headers_only_description_metadata_official_nats_rs_client_reference_differential()
+ {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let store_dir = unique_workspace("official-s128");
+    let ports = four_ports();
+    let reference_events = run_official_push_update_clears_headers_only_description_metadata_suite(
+        &reference, ports[0], ports[1], &store_dir,
+    )
+    .await;
+    let candidate_events = run_official_push_update_clears_headers_only_description_metadata_suite(
+        &candidate, ports[2], ports[3], &store_dir,
+    )
+    .await;
+    let _ = std::fs::remove_dir_all(&store_dir);
+    assert_eq!(reference_events.len(), 3);
+    assert_eq!(candidate_events.len(), 3);
+    for (index, (reference_event, candidate_event)) in reference_events
+        .iter()
+        .zip(candidate_events.iter())
+        .enumerate()
+    {
+        if candidate_event != reference_event {
+            let mut differences = Vec::new();
+            json_differences(reference_event, candidate_event, "", &mut differences);
+            panic!(
+                "official nats.rs S128 push clear fields normalized event {index} differs from nats-server v2.15.4: {differences:#?}"
+            );
+        }
+    }
+    let detail = |index: usize| -> &Value {
+        &reference_events[index]["account_details"][0]["stream_detail"][0]["consumer_detail"][0]
+    };
+    assert_eq!(detail(0)["delivered"]["consumer_seq"], 0);
+    assert_eq!(detail(0)["delivered"]["stream_seq"], 0);
+    assert_eq!(detail(0)["num_ack_pending"], 0);
+    assert_eq!(detail(0)["num_pending"], 0);
+    assert_eq!(detail(1)["delivered"]["consumer_seq"], 1);
+    assert_eq!(detail(1)["delivered"]["stream_seq"], 1);
+    assert_eq!(detail(1)["ack_floor"]["consumer_seq"], 0);
+    assert_eq!(detail(1)["ack_floor"]["stream_seq"], 0);
+    assert_eq!(detail(1)["num_ack_pending"], 1);
+    assert_eq!(detail(1)["num_pending"], 0);
+    assert_eq!(detail(1)["push_bound"], true);
+    assert_eq!(detail(2)["delivered"]["consumer_seq"], 1);
+    assert_eq!(detail(2)["delivered"]["stream_seq"], 1);
+    assert_eq!(detail(2)["ack_floor"]["consumer_seq"], 1);
+    assert_eq!(detail(2)["ack_floor"]["stream_seq"], 1);
+    assert_eq!(detail(2)["num_ack_pending"], 0);
+    assert_eq!(detail(2)["num_pending"], 0);
+    eprintln!(
+        "S128 push consumer update clears headers_only/description/metadata and delivers full payload; ACK advances floor official nats.rs client reference differential: PASS (3 normalized events)"
     );
 }
 
