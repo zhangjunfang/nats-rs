@@ -129,4 +129,4 @@ report = {
 }
 (artifact/'summary.json').write_text(json.dumps(report, indent=2) + '\n')
 PY
-echo "RUST-ONLY CLEAN WSL VERIFICATION: PASS ($RUST_PASSED Rust tests; 86 reference differential tests / 445 events)"
+echo "RUST-ONLY CLEAN WSL VERIFICATION: PASS ($RUST_PASSED Rust tests; 87 reference differential tests / 448 events)"
