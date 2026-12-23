@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.136.0] - 2026-12-23
+
+- **新增pull清除filter_subjects全部过滤的官方验证（S129，无新增服务端逻辑）**：验证update省略filter/subjects后从[orders.a]清空为无过滤，pending重算并交付历史b,c。
+- 官方 `async-nats 0.53.0` **S129** `s129_pull_consumer_update_clears_filter_subjects_official_nats_rs_client_reference_differential`：历史a,b,c；初始[orders.a]只交付a并ACK(pending0)；typed update省略filters后pending2，pull依次交付b,c并ACK，最终delivered3/3 floor3/3 ack0；3 normalized events PASS。
+- Rust总**197通过**：库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分**92**（raw2+official90）/ **464 normalized events**；版本0.136.0、44场景/220图；Rust-only clean WSL通过；旧Python本版未计通过；1.0未达到，不创建v1.0.0；account默认/priority/rate/file等仍不覆盖；多语言/重构/性能-A-B后置门禁未启动。
+
 ## [0.135.0] - 2026-12-23
 
 - **新增push consumer清除headers_only/description/metadata用户值的官方验证（S128，无新增服务端逻辑）**：S124已验证pull；push复用js_apply_consumer_update+push_bound，现验证同样清除语义在push交付路径正确。
