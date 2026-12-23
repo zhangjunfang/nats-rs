@@ -93,7 +93,7 @@ Arc<ServerShared>
 
 ## v0.117.0 的事务边界
 
-- **update唤醒条件与push过滤扫描cursor（S109）**：v0.116无条件js_push_deliver过宽。现在仅当max_ack_pending或deliver_subject发生变化时update后调js_push_deliver（对应上游signal/重绑定），纯filter/description/metadata不唤醒。js_push_deliver在过滤候选后将snapshot.next_seq前进越过连续不匹配的已存消息，停在首个匹配或流末尾；因此已在旧filter扫描中越过的b1不会因新filter被push复活，新b2发布触发信号后才交付。pull路径S98独立按next_seq重算pending，仍可将历史匹配消息交付。
+- **update唤醒条件、filter-aware新消息signal与push扫描cursor（S109）**：v0.116无条件update后js_push_deliver过宽，且任意流内新消息唤醒全部push消费者过宽。现在仅当max_ack_pending/deliver_subject变化时update后调js_push_deliver；js_push_new_messages接收新消息subject，只唤醒当前filter匹配该subject的push消费者。js_push_deliver将snapshot.next_seq越过连续不匹配的已存消息，停在首个匹配或末尾；因此非匹配b1发布不唤醒旧orders.a，filter update orders.b本身不唤醒，发新b2匹配后从cursor2重算并依次交付历史b1+新b2。pull S98独立按next_seq重算pending。
 
 - **consumer update后立即唤醒push refill（S108）**：原handle_consumer_create/update在可变stream借用内直接返回，无法调用需&mut State的js_push_deliver，导致仅提高max_ack_pending时被阻塞的push新消息不交付。现在update路径先应用config/push_bound，释放stream借用后若存在deliver_subject则调用js_push_deliver，从更新后的max_ack_pending计算可用槽并交付；随后重新生成consumer响应，响应/监控含refill后的delivered/num_ack_pending。参考S108事件2显示第二投已交付且ackpending2，修复后候选一致；ACK释放路径与publish路径不变。
 
@@ -494,4 +494,4 @@ Arc<ServerShared>
 
 - v0.116 S108：修复update后push不refill；max_ack_pending1→2立即第二投，ACK后第三投，5事件通过。
 
-- v0.117 S109：update仅max_ack_pending/deliver_subject变化唤醒；push cursor越过已扫描不匹配，filter更新不复活b1，仅新b2交付，5事件通过。
+- v0.117 S109：update仅max_ack_pending/deliver_subject变化唤醒；新消息仅唤醒匹配filter的push消费者；新b2信号后交付历史b1+新b2，7事件通过。

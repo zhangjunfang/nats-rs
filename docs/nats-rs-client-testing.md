@@ -580,13 +580,13 @@
 - Rust总176、参考差分71/391（official69），版本0.116.0，44场景/220图，Rust-only clean WSL通过（sha256固定官方参考回退）。1.0仍未达到，多语言/重构/性能A-B后置门禁未启动。
 
 
-### v0.117.0 新增：S109 push filter更新不复活已扫描历史 + wake范围
+### v0.117.0 新增：S109 filter-aware push signal与update wake范围
 
-`s109_push_consumer_update_filter_subject_official_nats_rs_client_reference_differential`：push orders.a只交a1并ACK；update orders.b不立即交历史b1；发b2才交b2（stream3/consumer2），ACK后delivered2/stream3 floor2/3。
+`s109_push_consumer_update_filter_subject_official_nats_rs_client_reference_differential`：push orders.a发a1交付ACK；发不匹配b1静默；update orders.b后仍静默；发新b2信号后交付历史b1(stream2/consumer2)与新b2(stream3/consumer3)，ACK后delivered3/stream3 floor3/3。
 
-- **5 normalized events** 候选=参考：event0/1 API2/0/5，event2/3/4 API3/0/5；实际PASS。
-- **真实修复**：仅max_ack_pending/deliver_subject变化唤醒push refill；js_push_deliver扫描越过已扫描不匹配消息更新next_seq，filter更新不复活已扫描历史；pull保持S98行为。
-- Rust总177、参考差分72/396（official70），版本0.117.0，44场景/220图，Rust-only clean WSL通过（sha256固定官方参考回退）。1.0仍未达到，多语言/重构/性能A-B后置门禁未启动。
+- **7 normalized events** 候选=参考：event0/1/2 API2/0/5，event3/4/5/6 API3/0/5；实际PASS。
+- **真实修复**：仅max_ack_pending/deliver_subject变化唤醒push refill；js_push_new_messages按subject仅唤醒filter匹配的push消费者；新b2信号后从cursor2按新filter交付b1+b2；pull保持S98行为。
+- Rust总177、参考差分72/398（official70），版本0.117.0，44场景/220图，Rust-only clean WSL通过（sha256固定官方参考回退）。1.0仍未达到，多语言/重构/性能A-B后置门禁未启动。
 
 
 ### 1.0 release 门禁

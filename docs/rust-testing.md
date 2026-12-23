@@ -93,6 +93,6 @@ v0.31–v0.41 积累的 `tests/differential/*.py` 与 `tests/interop/*.py`（nat
 ## 5. v0.117.0 实测
 
 - Rust 总 **177通过**：库单元36 + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream20 + Rust外部参考差分72（2 raw Rust + 70官方 async-nats 客户端 S40–S109）；
-- 参考差分 **72测试 / 396 normalized events PASS**（raw 22 + official 374）；其中 v0.117.0 新增 S109 push filter更新不复活已扫描历史与wake范围（真实修复），5 events；其余 S40–S108 全量回归通过；
+- 参考差分 **72测试 / 398 normalized events PASS**（raw 22 + official 376）；其中 v0.117.0 新增 S109 filter-aware push signal（非匹配发布静默/filter更新不唤醒/新b2信号交付历史b1+新b2）与wake范围真实修复，7 events；其余 S40–S108 全量回归通过；
 - `scripts/clean-rust-test.sh` 在全新 mktemp 工作根/CARGO_HOME/target 中运行 fmt、clippy `-D warnings`、全部 Rust 测试、版本/文档检查、release 构建、官方参考差分；官方参考二进制从缓存的官方 `nats:2.15.4` Kiri 镜像提取并记录 SHA-256/version；
 - 历史 Python/nats-py 辅助套件在当前 Rust-only 干净验证中未计为通过；详见 [verification.md](verification.md) 与 [nats-rs-client-testing.md](nats-rs-client-testing.md)。

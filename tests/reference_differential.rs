@@ -6639,18 +6639,12 @@ async fn run_official_push_consumer_update_filter_suite(
     wait_push_bound(monitor_port);
     observe("/jsz?consumers=1");
     official_publish(&jetstream, "orders.a", b"a1").await;
-    official_publish(&jetstream, "orders.b", b"b1").await;
     let first = tokio::time::timeout(Duration::from_secs(2), messages.next())
         .await
         .expect("push update filter first delivery timed out")
         .expect("push update filter messages ended")
         .expect("push update filter first delivery error");
     assert_eq!(first.payload.as_ref(), b"a1");
-    let excluded = tokio::time::timeout(Duration::from_millis(150), messages.next()).await;
-    assert!(
-        excluded.is_err(),
-        "old filter orders.a must exclude orders.b while consumer remains on old filter"
-    );
     first
         .ack()
         .await
@@ -6660,6 +6654,13 @@ async fn run_official_push_consumer_update_filter_suite(
         .await
         .expect("flush first push update filter ACK");
     wait_push_acks(monitor_port);
+    observe("/jsz?consumers=1");
+    official_publish(&jetstream, "orders.b", b"b1").await;
+    let muted_old_filter = tokio::time::timeout(Duration::from_millis(150), messages.next()).await;
+    assert!(
+        muted_old_filter.is_err(),
+        "nonmatching publish must not wake a push consumer still filtered to orders.a"
+    );
     observe("/jsz?consumers=1");
     let _updated: async_nats::jetstream::consumer::PushConsumer = stream
         .update_consumer(async_nats::jetstream::consumer::push::Config {
@@ -6684,23 +6685,38 @@ async fn run_official_push_consumer_update_filter_suite(
     official_publish(&jetstream, "orders.b", b"b2").await;
     let second = tokio::time::timeout(Duration::from_secs(2), messages.next())
         .await
+        .expect("push update filter historical b1 timed out after new signal")
+        .expect("push update filter messages ended")
+        .expect("push update filter historical b1 delivery error");
+    assert_eq!(second.payload.as_ref(), b"b1");
+    let info = second.info().expect("push update filter second info");
+    assert_eq!(info.stream_sequence, 2);
+    assert_eq!(info.consumer_sequence, 2);
+    assert_eq!(info.delivered, 1);
+    observe("/jsz?consumers=1");
+    let third = tokio::time::timeout(Duration::from_secs(2), messages.next())
+        .await
         .expect("push update filter new b2 timed out")
         .expect("push update filter messages ended")
         .expect("push update filter new b2 delivery error");
-    assert_eq!(second.payload.as_ref(), b"b2");
-    let info = second.info().expect("push update filter second info");
+    assert_eq!(third.payload.as_ref(), b"b2");
+    let info = third.info().expect("push update filter third info");
     assert_eq!(info.stream_sequence, 3);
-    assert_eq!(info.consumer_sequence, 2);
+    assert_eq!(info.consumer_sequence, 3);
     assert_eq!(info.delivered, 1);
     observe("/jsz?consumers=1");
     second
         .ack()
         .await
         .expect("ACK second push update filter delivery");
+    third
+        .ack()
+        .await
+        .expect("ACK third push update filter delivery");
     client
         .flush()
         .await
-        .expect("flush second push update filter ACK");
+        .expect("flush second/third push update filter ACKs");
     wait_push_acks(monitor_port);
     observe("/jsz?consumers=1");
     events
@@ -8903,8 +8919,8 @@ async fn s109_push_consumer_update_filter_subject_official_nats_rs_client_refere
         run_official_push_consumer_update_filter_suite(&candidate, ports[2], ports[3], &store_dir)
             .await;
     let _ = std::fs::remove_dir_all(&store_dir);
-    assert_eq!(reference_events.len(), 5);
-    assert_eq!(candidate_events.len(), 5);
+    assert_eq!(reference_events.len(), 7);
+    assert_eq!(candidate_events.len(), 7);
     for (index, (reference_event, candidate_event)) in reference_events
         .iter()
         .zip(candidate_events.iter())
@@ -8937,27 +8953,37 @@ async fn s109_push_consumer_update_filter_subject_official_nats_rs_client_refere
     assert_eq!(detail(2)["ack_floor"]["consumer_seq"], 1);
     assert_eq!(detail(2)["ack_floor"]["stream_seq"], 1);
     assert_eq!(detail(2)["push_bound"], true);
-    assert_eq!(detail(3)["delivered"]["consumer_seq"], 2);
-    assert_eq!(detail(3)["delivered"]["stream_seq"], 3);
+    assert_eq!(detail(3)["delivered"]["consumer_seq"], 1);
+    assert_eq!(detail(3)["delivered"]["stream_seq"], 1);
     assert_eq!(detail(3)["ack_floor"]["consumer_seq"], 1);
     assert_eq!(detail(3)["ack_floor"]["stream_seq"], 1);
-    assert_eq!(detail(3)["num_ack_pending"], 1);
-    assert_eq!(detail(4)["delivered"]["consumer_seq"], 2);
+    assert_eq!(detail(3)["push_bound"], true);
+    assert_eq!(detail(4)["delivered"]["consumer_seq"], 3);
     assert_eq!(detail(4)["delivered"]["stream_seq"], 3);
-    assert_eq!(detail(4)["ack_floor"]["consumer_seq"], 2);
-    assert_eq!(detail(4)["ack_floor"]["stream_seq"], 3);
-    assert_eq!(detail(4)["num_waiting"], 0);
-    assert_eq!(detail(4)["num_pending"], 0);
-    assert_eq!(detail(4)["num_ack_pending"], 0);
-    assert_eq!(detail(4)["push_bound"], true);
-    for event in &reference_events[..2] {
+    assert_eq!(detail(4)["ack_floor"]["consumer_seq"], 1);
+    assert_eq!(detail(4)["ack_floor"]["stream_seq"], 1);
+    assert_eq!(detail(4)["num_ack_pending"], 2);
+    assert_eq!(detail(5)["delivered"]["consumer_seq"], 3);
+    assert_eq!(detail(5)["delivered"]["stream_seq"], 3);
+    assert_eq!(detail(5)["ack_floor"]["consumer_seq"], 1);
+    assert_eq!(detail(5)["ack_floor"]["stream_seq"], 1);
+    assert_eq!(detail(5)["num_ack_pending"], 2);
+    assert_eq!(detail(6)["delivered"]["consumer_seq"], 3);
+    assert_eq!(detail(6)["delivered"]["stream_seq"], 3);
+    assert_eq!(detail(6)["ack_floor"]["consumer_seq"], 3);
+    assert_eq!(detail(6)["ack_floor"]["stream_seq"], 3);
+    assert_eq!(detail(6)["num_waiting"], 0);
+    assert_eq!(detail(6)["num_pending"], 0);
+    assert_eq!(detail(6)["num_ack_pending"], 0);
+    assert_eq!(detail(6)["push_bound"], true);
+    for event in &reference_events[..3] {
         assert_eq!(event["api"], json!({"total":2,"errors":0,"level":5}));
     }
-    for event in &reference_events[2..] {
+    for event in &reference_events[3..] {
         assert_eq!(event["api"], json!({"total":3,"errors":0,"level":5}));
     }
     eprintln!(
-        "S109 push consumer update filter orders.a→orders.b keeps already-scanned historical b1 skipped and delivers new b2 after signal official nats.rs client reference differential: PASS (5 normalized events)"
+        "S109 push filter nonmatching publish stays muted, filter update waits for new b2 signal then delivers historical b1 and new b2 official nats.rs client reference differential: PASS (7 normalized events)"
     );
 }
 

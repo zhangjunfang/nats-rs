@@ -1336,6 +1336,6 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 
 ## v0.117.0（S109 push filter扫描cursor与wake范围）
 
-- 真实修复：update唤醒仅限max_ack_pending/deliver_subject变化；js_push_deliver扫描越过已存不匹配消息更新next_seq，filter更新不复活已扫描历史。pull保持S98行为。
-- **S109** `s109_push_consumer_update_filter_subject_official_nats_rs_client_reference_differential`：push orders.a，发a1/b1只交a1并ACK；update filter orders.b不立即推送历史b1；发b2后才交b2（stream3/consumer2/delivered1）；ACK后final delivered2/stream3 floor2/3。
-- **5 normalized events** 候选=参考：event0/1 API2/0/5，event2/3/4 API3/0/5，实际PASS；计数Rust总**177**（库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分72）；参考差分72测试/**396 normalized events**（raw2+official70，其中S109 5）；版本0.117.0、44场景/220图；Rust-only clean WSL通过（sha256固定官方参考回退）；旧Python本版未计通过；仍不覆盖pull↔push切换/旧目的语义/rate等其他字段/复杂filter更新/waiting max_bytes等；1.0仍未达到，多语言/重构/A-B未启动。
+- 真实修复：update唤醒仅限max_ack_pending/deliver_subject变化；js_push_new_messages按新消息subject只唤醒当前filter匹配的push消费者；js_push_deliver扫描越过不匹配消息更新next_seq。pull保持S98行为。
+- **S109** `s109_push_consumer_update_filter_subject_official_nats_rs_client_reference_differential`：push orders.a；发a1交付ACK；发不匹配b1静默；update filter orders.b（API2→3）仍静默；发b2后交历史b1(stream2/consumer2)与新b2(stream3/consumer3)，ACK后final delivered3/stream3 floor3/3。
+- **7 normalized events** 候选=参考：event0/1/2 API2/0/5，event3/4/5/6 API3/0/5，实际PASS；计数Rust总**177**（库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分72）；参考差分72测试/**398 normalized events**（raw2+official70，其中S109 7）；版本0.117.0、44场景/220图；Rust-only clean WSL通过（sha256固定官方参考回退）；旧Python本版未计通过；仍不覆盖pull↔push切换/旧目的语义/rate等其他字段/复杂filter更新/waiting max_bytes等；1.0仍未达到，多语言/重构/A-B未启动。

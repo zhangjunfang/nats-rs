@@ -3432,7 +3432,7 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
     }
 }
 
-fn js_push_new_messages(state: &mut State, stream_name: &str) {
+fn js_push_new_messages(state: &mut State, stream_name: &str, subject: &str) {
     let names: Vec<String> = state
         .js_streams
         .get(stream_name)
@@ -3446,6 +3446,7 @@ fn js_push_new_messages(state: &mut State, stream_name: &str) {
                         .get("deliver_subject")
                         .and_then(Value::as_str)
                         .is_some()
+                        && js_subject_matches_filters(subject, &consumer.filter_subjects)
                 })
                 .map(|(name, _)| name.clone())
                 .collect()
@@ -4741,7 +4742,7 @@ fn publish_client_message(
         }
         if let Some((stream, seq)) = state.js_store_message(subject, headers, payload) {
             state.publish_with_responders(client, subject, reply, headers, payload, false);
-            js_push_new_messages(state, &stream);
+            js_push_new_messages(state, &stream, subject);
             js_service_pull_waiters_for_stream(state, &stream);
             if let Some(reply) = reply.filter(|value| !value.is_empty()) {
                 let ack = serde_json::json!({"stream": stream, "seq": seq}).to_string();

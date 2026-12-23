@@ -127,7 +127,7 @@ bash scripts/clean-test.sh
    flow control/heartbeat/重置/重连恢复/inactive GC；KV direct 高级/object store/TTL；
    DIRECT.GET mirror/source/batch；file/Raft/集群；后台 TTL timer；
    JetStream 开启时 `/accountz` API活动后动态或 `$SYS` 活动后动态、`/subsz` JS on、`/jsz` JS on 有 stream/API 活动的动态 JSInfo（S38 对齐 disabled，S39 仅对齐原始空账户，S40 仅普通主题G与原始SYS）。
-- **v0.117.0 状态更新**：细化update唤醒仅max_ack_pending/deliver_subject变化并修复push过滤扫描cursor；S109验证filter更新不立即推历史b1、后续新b2才交付；仍不声称完整pull↔push切换/旧目的保留/rate等字段/复杂filter/waiting max_bytes等；**1.0仍未达到，不创建v1.0.0；多语言/重构/性能-A/B未启动。**
+- **v0.117.0 状态更新**：细化update唤醒仅max_ack_pending/deliver_subject变化，并使新push消息仅唤醒匹配filter的消费者；S109验证非匹配b1静默、filter更新不唤醒、新b2信号后交付历史b1+新b2；仍不声称完整pull↔push切换/旧目的保留/rate等字段/复杂filter/waiting max_bytes等；**1.0仍未达到，不创建v1.0.0；多语言/重构/性能-A/B未启动。**
 - **v0.116.0 状态更新**：真实修复push update后不唤醒交付，S108验证max_ack_pending1→2立即第二投、ACK后第三投与官方一致；仍不声称完整pull↔push切换/旧目的保留/rate等字段/复杂filter/waiting max_bytes等；**1.0仍未达到，不创建v1.0.0；多语言/重构/性能-A/B未启动。**
 - **v0.115.0 状态更新**：新增S107验证push deliver_subject更新后尚无interest保持未绑定、后续订阅再绑定并交付；无服务端改动；仍不声称完整pull↔push切换/旧目的保留/rate等字段/复杂filter/waiting max_bytes等；**1.0仍未达到，不创建v1.0.0；多语言/重构/性能-A/B未启动。**
 - **v0.114.0 状态更新**：实现push update deliver_subject动态更新并写回push_bound，S106验证已有新inbox interest立即绑定、交付/ACK/floor；仍不声称完整pull↔push切换/旧目的保留/rate等字段/复杂filter/waiting max_bytes等；**1.0仍未达到，不创建v1.0.0；多语言/重构/性能-A/B未启动。**
@@ -181,8 +181,8 @@ bash scripts/clean-test.sh
 
 ## 本版本（v0.117.0）记录
 
-- **S109真实修复两处**：仅max_ack_pending/deliver_subject变化唤醒push refill；push过滤扫描越过不匹配消息更新next_seq，filter更新不复活已扫描历史。S109 a1交付后update orders.b不立即交b1，新b2才交（stream3/consumer2），final delivered2/stream3 floor2/3。
-- **5 normalized events** 候选=参考：event0/1 API2/0/5，event2/3/4 API3/0/5；实际PASS。Rust总**177通过**：库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分72（raw2+official70，其中S109 5）/**396 normalized events**；全量72实际PASS。版本0.117.0、44场景/220图；Rust-only clean WSL通过（sha256固定官方下载参考回退）；旧Python本版未计通过；证据`artifacts/verification/v0.117.0/`。1.0 readiness仍为未达到，不创建v1.0.0；多语言/重构/A-B后置门禁未启动；边界：pull↔push切换/旧目的保留/rate等字段/复杂filter/waiting max_bytes未覆盖。
+- **S109真实修复两处**：仅max_ack_pending/deliver_subject变化唤醒push refill；新push消息按subject仅唤醒当前filter匹配消费者，filter更新本身不唤醒。S109非匹配b1静默，update orders.b后静默，发新b2信号才交付历史b1(stream2/consumer2)+新b2(stream3/consumer3)，final delivered3/stream3 floor3/3。
+- **7 normalized events** 候选=参考：event0/1/2 API2/0/5，event3/4/5/6 API3/0/5；实际PASS。Rust总**177通过**：库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分72（raw2+official70，其中S109 7）/**398 normalized events**；全量72实际PASS。版本0.117.0、44场景/220图；Rust-only clean WSL通过（sha256固定官方下载参考回退）；旧Python本版未计通过；证据`artifacts/verification/v0.117.0/`。1.0 readiness仍为未达到，不创建v1.0.0；多语言/重构/A-B后置门禁未启动；边界：pull↔push切换/旧目的保留/rate等字段/复杂filter/waiting max_bytes未覆盖。
 
 ## v0.116.0（S108 push refill修复）记录
 

@@ -4,10 +4,10 @@
 
 ## [0.117.0] - 2026-12-23
 
-- **细化update唤醒条件并修复push过滤扫描cursor（S109，真实两处差异）**：v0.116的无条件update后`js_push_deliver`过宽；对照上游updateConfig，仅在`max_ack_pending`变化调用signalNewMessages、`deliver_subject`变化重绑定时需要唤醒，纯filter/description/metadata等更新不应主动交付历史消息。现在仅在max_ack_pending或deliver_subject变化时update后refill，保留S108路径。
-- **push扫描cursor越过已扫描的不匹配消息**：`js_push_deliver`在过滤候选后从snapshot.next_seq前进到首个匹配消息或流末尾，使后续filter更新不能复活此前push扫描已经越过的历史消息。S109原候选因next_seq停留在b1(seq2)而会在新filter orders.b下交付历史b1、与参考不符；修复后旧filter下a1交付/ACK并扫描越过b1，update仅改filter不主动推送，随后发b2才交付stream3 consumer2。与pull S98不同：pull重算pending时仍可把next_seq后的历史匹配消息计入并交付。
-- 官方 `async-nats 0.53.0` **S109** `s109_push_consumer_update_filter_subject_official_nats_rs_client_reference_differential`：push pusher orders.a，发a1(1)/b1(2)只交a1并ACK；update filter orders.b（API2→3）立即观察无历史推送；发b2(3)后只收到b2，info stream_seq3/consumer_seq2/delivered1；ACK后最终delivered2/stream3、floor2/3、pending0、ack0。
-- **5 normalized events** 候选=参考：event0/1 API2/0/5，event2/3/4 API3/0/5；实际PASS。Rust总**177通过**：库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分**72**（raw2+official70）/ **396 normalized events**；版本0.117.0、44场景/220图；Rust-only clean WSL通过（Kiri CLI缺失，sha256固定官方下载参考回退）；旧Python本版未计通过。1.0 readiness仍**未达到1.0**（不创建v1.0.0）；pull↔push模式切换/旧目的保留/rate等字段/复杂filter更新/waiting max_bytes等仍未覆盖；多语言/重构/性能-A-B后置门禁未启动。
+- **细化update唤醒条件与push新消息filter-aware signal（S109，两处真实差异）**：v0.116对任何update都调用js_push_deliver过宽；对照上游updateConfig，仅`max_ack_pending`变化signalNewMessages、`deliver_subject`变化重绑定需唤醒，纯filter/description/metadata不主动交付历史。现在update后仅在这两字段变化时refill，保留S108。
+- **push新消息只唤醒匹配当前filter的消费者**：v0.116 `js_push_new_messages`对任意流内新消息调用全部push消费者，使旧filter不匹配的消息也触发扫描；上游按订阅filter通知。现在带新消息subject，仅当`js_subject_matches_filters(subject,&consumer.filter_subjects)`成立才调用js_push_deliver。`js_push_deliver`仍将扫描cursor从snapshot.next_seq越过连续不匹配的已存消息；因此旧filter orders.a下发布b1不唤醒consumer、filter update orders.b本身也不唤醒；之后发b2触发新filter时从cursor2扫描，历史b1和新b2都匹配并依次交付。pull S98保持独立pending重算行为。
+- 官方 `async-nats 0.53.0` **S109** `s109_push_consumer_update_filter_subject_official_nats_rs_client_reference_differential`：push pusher orders.a；先发a1(1)交付/ACK；再发不匹配b1(2)保持静默；update filter orders.b（API2→3）后仍静默；发b2(3)后才收到历史b1(stream2/consumer2)与新b2(stream3/consumer3)，均ACK；最终delivered3/stream3、floor3/3、pending0、ack0。
+- **7 normalized events** 候选=参考：event0/1/2 API2/0/5，event3/4/5/6 API3/0/5；实际PASS。Rust总**177通过**：库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分**72**（raw2+official70）/ **398 normalized events**；版本0.117.0、44场景/220图；Rust-only clean WSL通过（Kiri CLI缺失，sha256固定官方下载参考回退）；旧Python本版未计通过。1.0 readiness仍**未达到1.0**（不创建v1.0.0）；pull↔push模式切换/旧目的保留/rate等字段/复杂filter更新/waiting max_bytes等仍未覆盖；多语言/重构/性能-A-B后置门禁未启动。
 
 ## [0.116.0] - 2026-12-23
 
