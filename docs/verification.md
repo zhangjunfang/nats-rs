@@ -190,6 +190,16 @@ bash scripts/clean-test.sh
   - API counters保持2/0：NEXT/NAK/ACK不计；top streams1 consumers1 messages2 bytes64 memory64。
 - S44 **明确未对齐**：仅单pending的立即NAK重投；ack_wait超时自动重投时序、多次连续NAK、max_deliver上限、延迟NAK、多条pending聚合redelivered差异、push、持续waiting/no_wait/heartbeat、deliver_subject/flow control/idle heartbeat、pause/priority_groups、consumer更新/删除、direct consumers、cluster/file/Raft/mirror/source/DIRECT.GET counters/多账户等未实现。
 
+## v0.136.0 补充记录（S129 pull清除filter_subjects）
+
+- **无服务端改动**：官方pull initial filter_subjects=[orders.a]只交付a并ACK；typed update省略filters后pending0→2，历史b,c交付并ACK；最终delivered3/3、floor3/3、ackpending0、pending0；3 normalized events PASS。
+- Rust总197、参考差分92/464（official90），版本0.136.0，44场景/220图；干净WSL通过，证据artifacts/verification/v0.136.0。
+
+## v0.135.0 补充记录（S128 push清除headers_only/description/metadata）
+
+- **无服务端改动**：push初始headers_only=true、description=before、metadata env=before；update false/None/empty后info清除；收到hello完整payload、headers空；ACK后floor1/1；3 normalized events PASS。
+- Rust总196、参考差分91/461（official89），版本0.135.0，44场景/220图；干净WSL通过，证据artifacts/verification/v0.135.0。
+
 ## 本版本（v0.136.0）记录
 
 - **新增S125多filter数组更新验证（无服务端改动）**：pull [orders.a]→[orders.b,orders.c]后pending0→2，历史b,c交付并ACK；3事件。
