@@ -146,8 +146,8 @@
 
 ## 测试计数与 clean-test
 
-- Rust 总 **160通过**：库单元**36**（新增408头断言） + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream **20** + Rust参考差分 **55**（2原始TCP Rust harness + **53**官方 async-nats客户端 harness：S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50/S51/S52/S53/S54/S55/S56/S57/S58/S59/S60/S61/S62/S63/S64/S65/S66/S67/S68/S69/S70/S71/S72/S73/S74/S75/S76/S77/S78/S79/S80/S81/S82/S83/S84/S85/S86/S87/S88/S89/S90/S91/S92）。
-- 普通 cargo test 无 env：55个参考差分条件skip返回计通过；Rust原生回归默认实际运行（库单元35）。`tests/jetstream.rs` 回归与官方客户端typed Config同构，任何环境都运行。
+- Rust 总 **161通过**：库单元**36** + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream **20** + Rust参考差分 **56**（2原始TCP Rust harness + **54**官方 async-nats客户端 harness：S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50/S51/S52/S53/S54/S55/S56/S57/S58/S59/S60/S61/S62/S63/S64/S65/S66/S67/S68/S69/S70/S71/S72/S73/S74/S75/S76/S77/S78/S79/S80/S81/S82/S83/S84/S85/S86/S87/S88/S89/S90/S91/S92/S93）。
+- 普通 cargo test 无 env：56个参考差分条件skip返回计通过；Rust原生回归默认实际运行（库单元36）。`tests/jetstream.rs` 回归与官方客户端typed Config同构，任何环境都运行。
 - clean-test仍77步，第77步设置env运行13个参考差分（日志110）；summary包含官方客户端 S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50 checks/events。
 - **v0.44.0/v0.45.0 实际 clean 证据**：PyPI/GitHub/crates.io网络不可用，传统Python77步套件未通过、不计；新增并运行 `scripts/clean-rust-test.sh` Rust-only clean WSL：全新工作根/CARGO_HOME/target，Rust114通过0失败（v0.52），参考差分13测试/127 normalized events实际PASS（日志110），summary `passed:true`/`legacy_python_clean_test:not-run-offline`。传统套件最后通过证据仍为v0.43。
 - 客户端依赖来自 nats-io/nats.rs 的 crates.io 发布；WSL干净环境编译缓存独立，随后清理。
@@ -444,6 +444,14 @@
 
 - `js_expire_pull_waiters`保留过期waiter的reply/remaining，`js_pull_request_timeout_header`生成`NATS/1.0 408 Request Timeout\r\nNats-Pending-Messages: <remaining>\r\nNats-Pending-Bytes: 0\r\n\r\n`；原生库单测`pull_waiting_timeout_status_includes_pending_headers`断言remaining=3与0完整字符串。
 - 既有官方S86空fetch到期仍端到端验证客户端流在超时后结束；本轮未新增官方S93，官方harness仍53个、参考差分55/333。库单元由35→36，Rust总160。版本0.100.0不是1.0；1.0仍未达到，多语言/重构/A-B后置门禁未启动。max_bytes/Pending-Bytes非0、精确相位/优先级/复杂重投等仍未覆盖。
+
+
+### v0.101.0 新增：S93 last_per_subject max_ack_pending=1部分快照交付与后续更新
+
+`s93_pull_last_per_subject_partial_snapshot_max_ack_one_official_nats_rs_client_reference_differential`：ORDERS memory发a1/b1/a2/b2/a3；LastPerSubject C1 explicit ACK ack_wait30s max_ack_pending=1，创建pending2；pull1只交付b2(4)，ACK释放槽；pull2交付a3(5)，ACK后快照耗尽；再发同subject a4(6)/a5(7)逐条交付ACK。验证既有skip-list/effective prune/槽释放/floor推进，无服务端逻辑改动。
+
+- **6 normalized events** 候选=参考：event0创建后delivered0/3 floor0/3 pending2 ack0；event1 b2未ACK delivered1/4 floor0/3 pending1 ackpending1；event2 ACK后floor1/4 pending1 ack0；event3 a3未ACK delivered2/5 floor1/4 pending0 ackpending1；event4 ACK后floor2/5 pending0 ack0；event5 a4/a5交付ACK后delivered4/7 floor4/7 pending0 ack0 red0 waiting0；API全程2/0/5；实际PASS。
+- 边界：只覆盖单节点内存pull；不声明push mixed/reset/重连/集群。Rust总161、参考差分56/339（official54），版本0.101.0，44场景/220图，Rust-only clean WSL通过（sha256固定官方参考回退）。1.0仍未达到，多语言/重构/性能A-B后置门禁未启动。
 
 
 ### 1.0 release 门禁

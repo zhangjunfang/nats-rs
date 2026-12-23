@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.100.0）
+# 架构与并发模型（v0.101.0）
 
 ## 模块
 
@@ -91,7 +91,9 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.100.0 的事务边界
+## v0.101.0 的事务边界
+
+- **last_per_subject max_ack_pending=1部分快照交付（S93）**：不修改算法；`available_ack_slots=max_ack_pending-active_pending`限制每次pull只取一个snapshot项；交付b2后`skip_list`剩a3、ACK移除pending并重算floor释放槽，下一次pull才交付a3；skip耗尽置next_seq=skip_resume+1后普通分支逐条交付同一subject的a4/a5。验证单节点内存pull路径的背压与floor推进，不声明push模式/混合reset/集群。
 
 - **pull waiting超时408状态头（v0.100）**：`js_expire_pull_waiters`保留过期waiter的reply与remaining；`js_pull_request_timeout_header(remaining)`生成`NATS/1.0 408 Request Timeout\r\nNats-Pending-Messages: <remaining>\r\nNats-Pending-Bytes: 0\r\n\r\n`，与上游jsPullRequestTimeoutT形式一致（bytes子集仅0）。到期仍按数量递减waiting_count、移除空队列；原生单元测试断言完整头字符串，S86端到端验证客户端在到期后结束。未实现max_bytes/Pending-Bytes非0。
 
@@ -427,3 +429,5 @@ Arc<ServerShared>
 - v0.99 S92：新增last_per_subject max_age=500ms官方TTL到期差分；有效skip-list剪除过期项、后续a4/c1/a5无重复，4事件通过（复用既有逻辑，无服务端改动）。
 
 - v0.100：pull waiting 408头补Nats-Pending-Messages/Nats-Pending-Bytes；纯函数单元测试+既有S86回归；版本0.100不是1.0。
+
+- v0.101 S93：last_per_subject快照在max_ack_pending=1下逐项交付/ACK释放/floor推进，快照后同subject更新逐条交付；6事件通过（无服务端改动）。

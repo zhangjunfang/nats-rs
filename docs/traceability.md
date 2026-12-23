@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.100.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.101.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1216,3 +1216,10 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - 上游依据：consumer.go `jsPullRequestTimeoutT = "NATS/1.0 408 Request Timeout\r\n%s: %d\r\n%s: %d\r\n\r\n"`，携带Nats-Pending-Messages与Nats-Pending-Bytes。
 - 实现：js_expire_pull_waiters过期时记录(reply,remaining)；js_pull_request_timeout_header格式化408加两项pending头（bytes暂固定0）；新增原生单元pull_waiting_timeout_status_includes_pending_headers断言remaining3与0完整字符串；S86端到端空等待超时仍结束客户端流。
 - 计数：Rust总**160**（库单元36 + authorization6 + core15 + governance8 + TLS3 + monitoring17 + JetStream20 + Rust参考差分55）；参考差分仍55测试/**333 normalized events**（raw2+official53），无新增官方场景；版本0.100.0、44场景/220图；Rust-only clean WSL通过（sha256固定官方下载参考回退）；旧Python本版未计通过。版本号0.100.0不是1.0：1.0仍未达到，不创建v1.0.0；多语言/重构/性能A-B未启动；max_bytes/Pending-Bytes非0、复杂优先级/重投/精确心跳相位等仍未覆盖。
+
+
+## v0.101.0（S93 last_per_subject max_ack_pending=1部分快照交付）
+
+- 本轮无服务端代码修改，新增官方差分验证既有skip-list/effective prune/max_ack_pending/floor逻辑。
+- **S93** `s93_pull_last_per_subject_partial_snapshot_max_ack_one_official_nats_rs_client_reference_differential`：ORDERS memory发a1(1)/b1(2)/a2(3)/b2(4)/a3(5)；C1 LastPerSubject explicit ACK orders.> ack_wait30s max_ack_pending=1；创建delivered0/3 floor0/3 pending2 ack0；pull1只交b2 consumer1，未ACK delivered1/4 floor0/3 pending1 ackpending1；ACK后floor1/4 pending1 ack0；pull2交a3 consumer2，未ACK delivered2/5 floor1/4 pending0 ackpending1；ACK后floor2/5 ack0；再发orders.a a4(6)/a5(7)正常模式逐条交付并ACK，最终delivered4/7 floor4/7 pending0 ack0 red0 waiting0。
+- **6 normalized events** 候选=参考，API全程2/0/5，实际PASS；计数Rust总**161**（库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分56）；参考差分56测试/**339 normalized events**（raw2+official54，其中S93 6）；版本0.101.0、44场景/220图；Rust-only clean WSL通过（sha256固定官方下载参考回退）；旧Python本版未计通过；仍不覆盖mixed push/重置/重连/集群等；1.0仍未达到，多语言/重构/A-B未启动。

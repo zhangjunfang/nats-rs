@@ -76,10 +76,10 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 
 ## 当前版本
 
-- Rust 包/标签：`v0.100.0`
+- Rust 包/标签：`v0.101.0`
 - 行为目标：`nats-server v2.15.4`
 - 上游提交：`0045630c9d65e23d6173642b071d4c5d78d0de87`
 - INFO 中 `version` 字段：`2.15.4`，表示该协议兼容目标；Rust 产物版本由 `nats-rs --version` 报告。
-- v0.100.0 补齐 pull waiting 408超时状态帧的pending头：过期清理保留reply与remaining，发送`NATS/1.0 408 Request Timeout`加`Nats-Pending-Messages: remaining`/`Nats-Pending-Bytes: 0`；新增原生单元测试断言完整头字符串，既有S86端到端到期仍通过。版本0.100.0不代表1.0；1.0 readiness仍**未达到1.0**，不创建v1.0.0；多语言/重构/性能A/B仍后置，详见 [1.0 就绪评估](release-1.0-readiness.md)。
+- v0.101.0 新增 last_per_subject 部分快照交付与max_ack_pending=1验证（无服务端改动）：ORDERS发a1/b1/a2/b2/a3创建快照pending2；max_ack=1下第一次只交b2(4)、ACK后floor推进并释放槽；第二次交a3(5)、ACK后快照耗尽；再发同subject a4(6)/a5(7)逐条交付并ACK；6个监控事件与参考一致。1.0 就绪评估仍为**未达到1.0**，不创建v1.0.0；多语言/重构/性能A/B仍后置，详见 [1.0 就绪评估](release-1.0-readiness.md)。
 - v0.1.0 至 v0.51.0 的场景文档与验证证据仍在仓库历史及各自 `artifacts/verification/` 目录中保留。
 - 未实现范围与后续轮次计划见[验证与覆盖边界](verification.md#未实现范围)。

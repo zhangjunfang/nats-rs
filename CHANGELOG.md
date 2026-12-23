@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.101.0] - 2026-12-23
+
+- **新增 last_per_subject 部分快照交付 + max_ack_pending=1 边界验证（S93，无服务端逻辑改动）**：验证v0.91/92的skip-list与Effective prune在ACK背压下仍按批限流、每次ACK释放槽后继续下一快照项，快照耗尽后同一subject的多次后续更新均逐条交付；无需修改服务端交付算法，新增官方差分防回归。
+- 官方 `async-nats 0.53.0` **S93** `s93_pull_last_per_subject_partial_snapshot_max_ack_one_official_nats_rs_client_reference_differential`：ORDERS memory发a1(1)/b1(2)/a2(3)/b2(4)/a3(5)；C1 LastPerSubject explicit ACK orders.> ack_wait30s **max_ack_pending=1**；创建后delivered0/3 floor0/3 pending2 ack0。第一次pull只交b2(4) consumer1，未ACK时delivered1/4 floor0/3 pending1 ackpending1；ACK后floor1/4 pending1 ack0。第二次pull交a3(5) consumer2，未ACK时delivered2/5 floor1/4 pending0 ackpending1；ACK后floor2/5 ack0。快照耗尽后发布同一subject orders.a的a4(6)与a5(7)，正常模式逐条交付并ACK，最终delivered4/7、floor4/7、pending0、ackpending0、redelivered0、num_waiting0。
+- **6 normalized events** 候选=参考，API counters全程2/0/5；实际PASS。Rust总**161通过**：库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分**56**（raw2+official54）/ **339 normalized events**；版本0.101.0、44场景/220图；Rust-only clean WSL通过（Kiri CLI与之前一样缺失，sha256固定官方下载参考回退，summary记录来源/sha256）；旧Python本版未计通过。1.0 readiness仍**未达到1.0**，不创建v1.0.0；多语言/重构/性能A-B后置门禁未启动。
+
 ## [0.100.0] - 2026-12-23
 
 - **真实补齐 pull waiting 超时状态帧的 pending 头**：上游超时常量`jsPullRequestTimeoutT`为`NATS/1.0 408 Request Timeout\r\nNats-Pending-Messages: <wr.n>\r\nNats-Pending-Bytes: <wr.b>\r\n\r\n`，此前候选只发送裸408状态。`js_expire_pull_waiters`现在在过期移除时同时保留waiter的reply与remaining，调用纯函数`js_pull_request_timeout_header(remaining)`格式化`Nats-Pending-Messages: <remaining>`及`Nats-Pending-Bytes: 0`头后发送，并保持waiting_count递减/queues清理不变。max_bytes仍未实现，故Pending-Bytes只声明0字节请求子集。

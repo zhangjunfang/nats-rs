@@ -4472,6 +4472,103 @@ async fn run_official_pull_last_per_subject_ttl_suite(
     events
 }
 
+async fn run_official_pull_last_per_subject_max_ack_suite(
+    binary: &Path,
+    client_port: u16,
+    monitor_port: u16,
+    store_dir: &Path,
+) -> Vec<Value> {
+    let child = Command::new(binary)
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &client_port.to_string(),
+            "-m",
+            &monitor_port.to_string(),
+            "--name",
+            "officiallpsmaxack",
+            "--jetstream",
+            "--store_dir",
+            &store_dir.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap_or_else(|error| panic!("start {}: {error}", binary.display()));
+    let _guard = ChildGuard(child);
+    connect_with_timeout(client_port);
+    connect_with_timeout(monitor_port);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{client_port}"))
+        .await
+        .expect("official async-nats connect");
+    let mut events = Vec::new();
+    let mut observe = |path: &str| {
+        let mut value = http_json(monitor_port, path);
+        normalize(&mut value, "");
+        events.push(value);
+    };
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official nats.rs create lps max_ack stream");
+    for (subject, payload) in [
+        ("orders.a", b"a1".as_slice()),
+        ("orders.b", b"b1"),
+        ("orders.a", b"a2"),
+        ("orders.b", b"b2"),
+        ("orders.a", b"a3"),
+    ] {
+        official_publish(&jetstream, subject, payload).await;
+    }
+    let consumer: async_nats::jetstream::consumer::PullConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("C1".to_owned()),
+            deliver_policy: async_nats::jetstream::consumer::DeliverPolicy::LastPerSubject,
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            filter_subject: "orders.>".to_owned(),
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ack_wait: Duration::from_secs(30),
+            max_ack_pending: 1,
+            ..Default::default()
+        })
+        .await
+        .expect("official nats.rs create lps max_ack_pending=1 consumer");
+    observe("/jsz?consumers=1");
+    for (expected_payload, expected_stream_seq, expected_consumer_seq) in
+        [(&b"b2"[..], 4u64, 1u64), (&b"a3"[..], 5, 2)]
+    {
+        let message = official_pull_any(&consumer).await;
+        assert_eq!(message.payload.as_ref(), expected_payload);
+        let info = message.info().expect("lps max_ack message info");
+        assert_eq!(info.stream_sequence, expected_stream_seq);
+        assert_eq!(info.consumer_sequence, expected_consumer_seq);
+        observe("/jsz?consumers=1");
+        official_ack(&client, &message).await;
+        observe("/jsz?consumers=1");
+    }
+    official_publish(&jetstream, "orders.a", b"a4").await;
+    official_publish(&jetstream, "orders.a", b"a5").await;
+    for (expected_payload, expected_stream_seq, expected_consumer_seq) in
+        [(&b"a4"[..], 6u64, 3u64), (&b"a5"[..], 7, 4)]
+    {
+        let message = official_pull_any(&consumer).await;
+        assert_eq!(message.payload.as_ref(), expected_payload);
+        let info = message.info().expect("lps max_ack post-snapshot info");
+        assert_eq!(info.stream_sequence, expected_stream_seq);
+        assert_eq!(info.consumer_sequence, expected_consumer_seq);
+        official_ack(&client, &message).await;
+    }
+    observe("/jsz?consumers=1");
+    events
+}
+
 async fn run_official_pull_waiting_request_suite(
     binary: &Path,
     client_port: u16,
@@ -6114,6 +6211,87 @@ async fn s92_pull_last_per_subject_ttl_expiry_official_nats_rs_client_reference_
     }
     eprintln!(
         "S92 pull last_per_subject TTL expiry prunes snapshot entries and avoids duplicate later delivery official nats.rs client reference differential: PASS (4 normalized events)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s93_pull_last_per_subject_partial_snapshot_max_ack_one_official_nats_rs_client_reference_differential()
+ {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let store_dir = unique_workspace("official-s93");
+    let ports = four_ports();
+    let reference_events = run_official_pull_last_per_subject_max_ack_suite(
+        &reference, ports[0], ports[1], &store_dir,
+    )
+    .await;
+    let candidate_events = run_official_pull_last_per_subject_max_ack_suite(
+        &candidate, ports[2], ports[3], &store_dir,
+    )
+    .await;
+    let _ = std::fs::remove_dir_all(&store_dir);
+    assert_eq!(reference_events.len(), 6);
+    assert_eq!(candidate_events.len(), 6);
+    for (index, (reference_event, candidate_event)) in reference_events
+        .iter()
+        .zip(candidate_events.iter())
+        .enumerate()
+    {
+        if candidate_event != reference_event {
+            let mut differences = Vec::new();
+            json_differences(reference_event, candidate_event, "", &mut differences);
+            panic!(
+                "official nats.rs S93 last_per_subject max_ack normalized event {index} differs from nats-server v2.15.4: {differences:#?}"
+            );
+        }
+    }
+    let detail = |index: usize| -> &Value {
+        &reference_events[index]["account_details"][0]["stream_detail"][0]["consumer_detail"][0]
+    };
+    assert_eq!(detail(0)["delivered"]["consumer_seq"], 0);
+    assert_eq!(detail(0)["delivered"]["stream_seq"], 3);
+    assert_eq!(detail(0)["ack_floor"]["consumer_seq"], 0);
+    assert_eq!(detail(0)["ack_floor"]["stream_seq"], 3);
+    assert_eq!(detail(0)["num_pending"], 2);
+    assert_eq!(detail(0)["num_ack_pending"], 0);
+    assert_eq!(detail(1)["delivered"]["consumer_seq"], 1);
+    assert_eq!(detail(1)["delivered"]["stream_seq"], 4);
+    assert_eq!(detail(1)["ack_floor"]["consumer_seq"], 0);
+    assert_eq!(detail(1)["ack_floor"]["stream_seq"], 3);
+    assert_eq!(detail(1)["num_pending"], 1);
+    assert_eq!(detail(1)["num_ack_pending"], 1);
+    assert_eq!(detail(2)["delivered"]["consumer_seq"], 1);
+    assert_eq!(detail(2)["delivered"]["stream_seq"], 4);
+    assert_eq!(detail(2)["ack_floor"]["consumer_seq"], 1);
+    assert_eq!(detail(2)["ack_floor"]["stream_seq"], 4);
+    assert_eq!(detail(2)["num_pending"], 1);
+    assert_eq!(detail(2)["num_ack_pending"], 0);
+    assert_eq!(detail(3)["delivered"]["consumer_seq"], 2);
+    assert_eq!(detail(3)["delivered"]["stream_seq"], 5);
+    assert_eq!(detail(3)["ack_floor"]["consumer_seq"], 1);
+    assert_eq!(detail(3)["ack_floor"]["stream_seq"], 4);
+    assert_eq!(detail(3)["num_pending"], 0);
+    assert_eq!(detail(3)["num_ack_pending"], 1);
+    assert_eq!(detail(4)["delivered"]["consumer_seq"], 2);
+    assert_eq!(detail(4)["delivered"]["stream_seq"], 5);
+    assert_eq!(detail(4)["ack_floor"]["consumer_seq"], 2);
+    assert_eq!(detail(4)["ack_floor"]["stream_seq"], 5);
+    assert_eq!(detail(4)["num_pending"], 0);
+    assert_eq!(detail(4)["num_ack_pending"], 0);
+    assert_eq!(detail(5)["delivered"]["consumer_seq"], 4);
+    assert_eq!(detail(5)["delivered"]["stream_seq"], 7);
+    assert_eq!(detail(5)["ack_floor"]["consumer_seq"], 4);
+    assert_eq!(detail(5)["ack_floor"]["stream_seq"], 7);
+    assert_eq!(detail(5)["num_waiting"], 0);
+    assert_eq!(detail(5)["num_redelivered"], 0);
+    assert_eq!(detail(5)["num_pending"], 0);
+    assert_eq!(detail(5)["num_ack_pending"], 0);
+    for event in &reference_events {
+        assert_eq!(event["api"], json!({"total":2,"errors":0,"level":5}));
+    }
+    eprintln!(
+        "S93 pull last_per_subject partial snapshot delivery with max_ack_pending=1 and post-snapshot updates official nats.rs client reference differential: PASS (6 normalized events)"
     );
 }
 

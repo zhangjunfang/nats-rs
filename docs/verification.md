@@ -1,4 +1,4 @@
-# 验证方法与 v0.100.0 结果
+# 验证方法与 v0.101.0 结果
 
 验证日期：2026-12-22（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
@@ -15,7 +15,7 @@
 6. `EXIT` trap 删除整个 `WORK_ROOT`（依赖、构建产物、参考二进制、证书、store、配置、日志）；
 7. 结束后检查 `/tmp/nats-rs-clean.*` 无残留、无 nats-server/nats-rs 进程。
 
-环境见 [clean-environment.txt](../artifacts/verification/v0.100.0/clean-environment.txt)：
+环境见 [clean-environment.txt](../artifacts/verification/v0.101.0/clean-environment.txt)：
 Ubuntu 22.04、rustc/cargo 1.100.1、Python 3.10.12、OpenSSL 3.0.2、git 2.34.1、nats-py 2.17.0。
 
 ## 一键复现
@@ -25,22 +25,22 @@ cd /mnt/f/DSH-code/nats-rs
 bash scripts/clean-test.sh
 ```
 
-`ARTIFACT_DIR=/path` 覆盖报告目录（默认 `artifacts/verification/v0.100.0/`），
+`ARTIFACT_DIR=/path` 覆盖报告目录（默认 `artifacts/verification/v0.101.0/`），
 `KEEP_WORK=1` 保留临时根目录。
 
 ## 实际结果（干净环境运行）
 
-> v0.100.0 的干净证据是 Rust-only WSL 套件；下方传统 Python/nats-py 历史辅助校验的日志仍指向最后一次完整 77 步运行的 v0.43.0 证据目录，不把这些历史日志声称为 v0.100.0 重新运行。
+> v0.101.0 的干净证据是 Rust-only WSL 套件；下方传统 Python/nats-py 历史辅助校验的日志仍指向最后一次完整 77 步运行的 v0.43.0 证据目录，不把这些历史日志声称为 v0.101.0 重新运行。
 > Kiri 容器冒烟日志指向最后一次实际 9/9 通过的 v0.39.0 证据目录；v0.40.0 以后外网镜像拉取不可用时均诚实 skipped，不把 v0.39.0 报告声称为当前版本重跑。
 
-脚本共 **77 步**；结果与 [summary.json](../artifacts/verification/v0.100.0/summary.json) 的 `checks` 对应：
+脚本共 **77 步**；结果与 [summary.json](../artifacts/verification/v0.101.0/summary.json) 的 `checks` 对应：
 
 | 检查 | 期望结果 | 证据 |
 |---|---|---|
 | 官方二进制校验 | tar.gz SHA-256 `OK` | [reference-checksum.log](../artifacts/verification/v0.43.0/reference-checksum.log) |
 | 代码格式/静态检查/Release | fmt、clippy `-D warnings`、release build 通过 | `01-`/`02-`/`04-` 日志 |
-| Rust 测试 | 36 单元 + 15 core + 8 governance + 6 authorization + 3 TLS + 17 monitoring + 20 JetStream + 55 Rust external reference differential = **160 通过，0 失败** | [03-cargo-test.log](../artifacts/verification/v0.100.0/03-cargo-test.log) |
-| 版本/图同步 | 产物 `0.100.0`、目标 `2.15.4`、44 场景、220 张 Mermaid 图；通过 | [05-version-check.log](../artifacts/verification/v0.100.0/05-version-check.log) |
+| Rust 测试 | 36 单元 + 15 core + 8 governance + 6 authorization + 3 TLS + 17 monitoring + 20 JetStream + 56 Rust external reference differential = **161 通过，0 失败** | [03-cargo-test.log](../artifacts/verification/v0.101.0/03-cargo-test.log) |
+| 版本/图同步 | 产物 `0.101.0`、目标 `2.15.4`、44 场景、220 张 Mermaid 图；通过 | [05-version-check.log](../artifacts/verification/v0.101.0/05-version-check.log) |
 | 核心/治理/授权/TLS/monitoring 差分 | core 164+13；governance 92；authorization 129；TLS 30；monitoring 11 事件一致 | `06-` 至 `10-` 日志及 report JSON |
 | JetStream 差分 | S13 14；S14 9；S15 11；S16 7；S17 9；S18 14；S19 7；S20 16；S21 22；S22 8；S23 6；S24 11；S25 3；S26 14；S27 22；S28 10 事件一致 | `11-` 至 `26-` 日志及对应 report |
 | healthz / no_auth_user / topology / accountz / connz auth 差分 | 36 / 11 / 7 / 3 / 5 个归一化事件一致 | `67-`,`70-`,`73-`,`76-`,`79-` 日志及对应 report |
@@ -127,6 +127,7 @@ bash scripts/clean-test.sh
    flow control/heartbeat/重置/重连恢复/inactive GC；KV direct 高级/object store/TTL；
    DIRECT.GET mirror/source/batch；file/Raft/集群；后台 TTL timer；
    JetStream 开启时 `/accountz` API活动后动态或 `$SYS` 活动后动态、`/subsz` JS on、`/jsz` JS on 有 stream/API 活动的动态 JSInfo（S38 对齐 disabled，S39 仅对齐原始空账户，S40 仅普通主题G与原始SYS）。
+- **v0.101.0 状态更新**：新增last_per_subject在max_ack_pending=1下部分快照交付/ACK释放/floor推进与同subject后续更新验证（S93，无服务端改动）。仍不声称完整：mixed push/reset/重连/集群、waiting max_bytes/Pending-Bytes非0等；**1.0仍未达到，不创建v1.0.0；多语言/重构/性能-A/B未启动。**
 - **v0.100.0 状态更新**：pull waiting 超时408状态帧补`Nats-Pending-Messages: remaining`/`Nats-Pending-Bytes: 0`头；新增原生单测断言字符串，既有S86端到端到期继续通过。版本号到0.100.0不代表1.0；1.0 readiness仍为未达到；max_bytes/Pending-Bytes非0、精确心跳相位/优先级/复杂重投/partial max_ack/持久化/集群等仍未覆盖。
 - **v0.99.0 状态更新**：新增 last_per_subject TTL 到期验证（S92，无服务端改动）：500ms max_age过期后skip快照被剪除，pending归0，后续a4/c1/a5无重复交付。仍不声称完整：部分快照交付max_ack截断/重置/重连/集群、waiting max_bytes/Pending-Bytes非0等；**1.0 仍未达到，不创建v1.0.0；多语言/重构/性能-A/B未启动。**
 - **v0.98.0 状态更新**：pull waiting 新增带心跳请求的 max_waiting 溢出行为：S91覆盖带heartbeat的溢出请求不立即409、不占队列、原waiter继续接收。仍不声称完整：max_bytes/Pending-Bytes非0、精确相位、被拒心跳请求客户端最终错误状态、优先级/复杂max_ack与重投/ordered/file/集群等；**1.0 仍未达到，不创建v1.0.0；多语言/重构/性能-A/B未启动。**
@@ -162,7 +163,12 @@ bash scripts/clean-test.sh
   - API counters保持2/0：NEXT/NAK/ACK不计；top streams1 consumers1 messages2 bytes64 memory64。
 - S44 **明确未对齐**：仅单pending的立即NAK重投；ack_wait超时自动重投时序、多次连续NAK、max_deliver上限、延迟NAK、多条pending聚合redelivered差异、push、持续waiting/no_wait/heartbeat、deliver_subject/flow control/idle heartbeat、pause/priority_groups、consumer更新/删除、direct consumers、cluster/file/Raft/mirror/source/DIRECT.GET counters/多账户等未实现。
 
-## 本版本（v0.100.0）记录
+## 本版本（v0.101.0）记录
+
+- **新增S93部分快照max_ack_pending=1官方差分（无服务端改动）**：a1/b1/a2/b2/a3→LastPerSubject C1 ack_wait30s max_ack1；创建pending2；pull1只b2(4)，ACK释放槽；pull2 a3(5)，ACK后快照耗尽；再发同subject a4(6)/a5(7)逐条交付；6 events候选=参考，API2/0/5；实际PASS。
+- Rust总**161通过**：库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分56（raw2+official54，其中S93 6）/**339 normalized events**；全量56实际PASS。版本0.101.0、44场景/220图；Rust-only clean WSL通过（sha256固定官方下载参考回退）；旧Python本版未计通过；证据`artifacts/verification/v0.101.0/`。1.0 readiness仍为未达到，不创建v1.0.0；多语言/重构/A-B后置门禁未启动；边界mixed push/reset/重连/集群、waiting max_bytes/Pending-Bytes非0等未覆盖。
+
+## v0.100.0（408 pending头）记录
 
 - **真实补齐408超时pending头**：js_expire_pull_waiters记录(reply,remaining)，js_pull_request_timeout_header输出`NATS/1.0 408 Request Timeout`+`Nats-Pending-Messages`+`Nats-Pending-Bytes: 0`；原生单测pull_waiting_timeout_status_includes_pending_headers断言remaining3与0完整头；S86端到端到期仍结束流。
 - Rust总**160通过**：库单元36（新增1）+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分55/**333 normalized events**；全量55回归实际PASS；无新增官方场景。版本0.100.0、44场景/220图；Rust-only clean WSL通过（sha256固定官方下载参考回退）；旧Python本版未计通过；证据`artifacts/verification/v0.100.0/`。**版本0.100.0不是1.0**：1.0 readiness仍未达到，不创建v1.0.0；多语言/重构/A-B后置门禁未启动；边界max_bytes/Pending-Bytes非0、精确相位/优先级/复杂重投/partial max_ack/持久化/集群等未覆盖。

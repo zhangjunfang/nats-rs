@@ -1,7 +1,7 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-23（Asia/Shanghai）
-评估基线：`nats-rs v0.100.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.101.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
 
 ## 结论
@@ -16,7 +16,7 @@
 |---|---|---|---|
 | Core NATS：TCP/CONNECT/SUB/PUB/HPUB/PING/PONG、队列组、权限、TLS/mTLS、keepalive、资源上限、HTTP health/varz/connz | 部分完成并差分验证 | 完整协议边界、慢消费者/`max_pending`、写截止、全部配置项与错误码 | [README](../README.md)、[verification](verification.md) |
 | JetStream Stream | 单节点内存 CREATE/INFO/UPDATE/DELETE/PURGE/GET、限额/dedup/TTL/direct 子集 | file 存储、重启恢复、复制、镜像/source/republish、完整 retention/limits/workqueue、压缩/快照 | [verification 未实现范围](verification.md#未实现范围总体目标仍需后续轮次) |
-| JetStream Consumer | 单节点内存 pull/push 子集；官方 S45–S92 覆盖 ack_wait 定时重投、max_deliver=1、delayed NAK、by_start_*、deliver_group、push_bound、headers_only、pull last_per_subject skip-list+删除剪枝+**TTL到期后剪枝且后续无重复交付**、基础 pull waiting fetch、pull batch waiting/num_waiting/partial no_wait、pull max_waiting=1拒绝第二waiter、断开/兴趣丢失清理孤儿waiter、idle heartbeat、带心跳的max_waiting溢出请求不立即回409等 | 完整 pull 等待运行时（精确心跳相位/被拒请求最终错误全状态/优先级组/重投交互）、完整 ordered consumer、pause/priority/pinned、backoff、queue权重/多组、last_per_subject 在部分快照交付/重置/重连/集群等全量边界、完整 floor/delete/update、file持久化/重启/集群 | [nats-rs-client-testing](nats-rs-client-testing.md)、[traceability](traceability.md) |
+| JetStream Consumer | 单节点内存 pull/push 子集；官方 S45–S93 覆盖 ack_wait 定时重投、max_deliver=1、delayed NAK、by_start_*、deliver_group、push_bound、headers_only、pull last_per_subject skip-list+删除剪枝+TTL到期剪枝+**max_ack_pending=1下部分快照交付/ACK释放/同一subject后续更新**、基础 pull waiting fetch、pull batch waiting/num_waiting/partial no_wait、max_waiting=1拒绝、断连清理、idle heartbeat、带心跳溢出请求不立即409等 | 完整 pull 等待运行时（精确心跳相位/被拒请求最终错误全状态/优先级/重投交互）、完整 ordered consumer、pause/priority/pinned、backoff、queue权重/多组、last_per_subject 在混合push/reset/重连/集群等全量边界、完整 floor/delete/update、file持久化/重启/集群 | [nats-rs-client-testing](nats-rs-client-testing.md)、[traceability](traceability.md) |
 | KV / Object Store | 内存 KV 基础 put/get/delete/purge/watch/history 子集 | 完整 KV 语义、历史/监听恢复、对象存储、直接读取高级路径 | S20/S23/S25/S28 文档，仍为子集 |
 | 持久化 | 仅内存 `--store_dir` 占位 | file/WAL/快照/故障恢复/配额/加密与平台存储 | 未实现 |
 | 集群/拓扑 | 无 routes、gateways、leafnodes、Raft/meta/placement | 与上游兼容的集群、复制、leader 迁移、脑裂/恢复、拓扑监控 | 监控仅空拓扑骨架 |
@@ -29,14 +29,14 @@
 
 ## 执行门禁
 
-1. **当前已通过**：Rust 原生测试 + 官方 `async-nats 0.53.0` 对官方 `nats-server v2.15.4` 的参考差分；干净 WSL 环境每版重跑，证据在 `artifacts/verification/v0.100.0/summary.json`。
+1. **当前已通过**：Rust 原生测试 + 官方 `async-nats 0.53.0` 对官方 `nats-server v2.15.4` 的参考差分；干净 WSL 环境每版重跑，证据在 `artifacts/verification/v0.101.0/summary.json`。
 2. **1.0 前置**：补齐持久化、集群、完整 JetStream、完整账户安全/传输/配置与监控等 P0 能力，并用官方参考差分覆盖核心业务场景；在此之前不得把 `0.x` 或局部通过称为 1.0。
 3. **达到 1.0 后**：执行多语言官方客户端测试并修复暴露的问题；随后集中重构；之后执行性能 A/B 与各场景阈值，全部有干净可复现证据后再发布 `1.0.0`。
 4. 本评估不改变当前每轮的发布流程：保持 `0.x` 版本、代码/文档/标签同步、干净 WSL 验证、推送 GitHub。
 
 ## 后续优先项
 
-- P0：file 持久化与重启恢复；集群/复制/路由拓扑；完整 consumer 等待队列（S86–S91已覆盖等待/批次部分填充/断连清理/心跳/带心跳溢出，S92覆盖last_per_subject TTL；v0.100补充超时408的Nats-Pending-Messages头与单元断言，仍需max_bytes/非0 Pending-Bytes、优先级/复杂重投/精确相位/最终错误全状态）/flow control/ordered 语义；last_per_subject 已实现单节点内存初始skip-list快照+后续消息（S84）、删除剪枝（S85）及TTL到期剪枝（S92），仍需补齐部分交付max_ack截断/重置/重连/集群等全量边界。
+- P0：file 持久化与重启恢复；集群/复制/路由拓扑；完整 consumer 等待队列（S86–S91、S92 TTL、v0.100超时408 pending头已覆盖，仍需max_bytes/非0 Pending-Bytes、优先级/复杂重投/精确相位/最终错误全状态）/flow control/ordered 语义；last_per_subject 已实现单节点内存初始skip-list/后续消息（S84）、删除剪枝（S85）、TTL剪枝（S92）及max_ack_pending=1部分快照交付释放（S93），仍需补齐mixed push/重置/重连/集群等全量边界。
 - P0：nkey/JWT/operator/account、多账户导入导出与权限；WebSocket/MQTT/leaf/gateway。
 - P1：完整配置/CLI/热重载/运维监控，补齐显式 501 的状态。
 - 随后按上面的 1.0 门禁执行多语言客户端矩阵、重构、性能 A/B，再重新评估。
