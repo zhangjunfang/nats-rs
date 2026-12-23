@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.141.0] - 2026-12-23
+
+- **真实新增 inactive_threshold 到期清理（S132）**：JsConsumer记录inactive_since并在每次交付更新；维护ticker扫描配置了inactive_threshold>0的consumer，到期从stream删除并移除pull waiter。官方验证发现显式配置阈值的durable同样会过期，候选初版错误豁免durable已修正。
+- 官方async-nats S132：显式命名ephemeral E1与durable D1均配置inactive_threshold=1s，3s无活动后二者info均NotFound且/jsz无consumer；1 normalized event PASS。范围：到期删除基本行为；advisory、waiting/interest精确活跃语义等尚未覆盖。
+- Rust总**200通过**、参考差分**95/470**（raw2+official93），版本0.141.0，44场景/220图；Rust-only clean WSL通过；1.0仍未达到。
+
 ## [0.140.0] - 2026-12-23
 
 - **修复S130配置传播的清除分支**：update省略rate_limit_bps/sample_freq/inactive_threshold时移除旧键，info恢复0；扩展S130为2 normalized events PASS。Rust总199、参考差分94/469（raw22+official447），版本0.140.0；仅配置/监控层，实际限速/采样/删除仍未实现；clean WSL证据见artifacts/verification/v0.140.0。

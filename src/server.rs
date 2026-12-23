@@ -404,6 +404,7 @@ struct JsConsumer {
     ack_last_active: Option<String>,
     pending: BTreeMap<u64, JsPending>,
     waiting_count: usize,
+    inactive_since: tokio::time::Instant,
 }
 
 #[derive(Clone)]
@@ -3026,6 +3027,7 @@ fn js_consumer_next(
         consumer.delivered_stream_seq = consumer.delivered_stream_seq.max(message.seq);
         consumer.delivered_consumer_seq = consumer.delivered_consumer_seq.saturating_add(1);
         consumer.last_active = Some(js_now());
+        consumer.inactive_since = tokio::time::Instant::now();
         let consumer_seq = consumer.delivered_consumer_seq;
         let Some(pending) = consumer.pending.get_mut(&message.seq) else {
             continue;
@@ -3083,6 +3085,7 @@ fn js_consumer_next(
         consumer.delivered_stream_seq = consumer.delivered_stream_seq.max(message.seq);
         consumer.delivered_consumer_seq = consumer.delivered_consumer_seq.saturating_add(1);
         consumer.last_active = Some(js_now());
+        consumer.inactive_since = tokio::time::Instant::now();
         let consumer_seq = consumer.delivered_consumer_seq;
         consumer.pending.insert(
             message.seq,
@@ -3403,8 +3406,35 @@ async fn js_push_maintenance_loop(shared: Arc<ServerShared>, mut shutdown: watch
                     js_service_pull_waiters_for_stream(&mut state, &stream_name);
                 }
                 js_send_pull_waiters_heartbeats(&mut state);
+                js_expire_inactive_consumers(&mut state);
             }
         }
+    }
+}
+
+fn js_expire_inactive_consumers(state: &mut State) {
+    let now = tokio::time::Instant::now();
+    let mut expired = Vec::new();
+    for (stream_name, stream) in &state.js_streams {
+        for (consumer_name, consumer) in &stream.consumers {
+            let threshold = consumer
+                .config
+                .get("inactive_threshold")
+                .and_then(Value::as_u64)
+                .unwrap_or(0);
+            if threshold > 0
+                && now.saturating_duration_since(consumer.inactive_since)
+                    >= Duration::from_nanos(threshold)
+            {
+                expired.push((stream_name.clone(), consumer_name.clone()));
+            }
+        }
+    }
+    for (stream_name, consumer_name) in expired {
+        if let Some(stream) = state.js_streams.get_mut(&stream_name) {
+            stream.consumers.remove(&consumer_name);
+        }
+        state.js_pull_waiters.remove(&(stream_name, consumer_name));
     }
 }
 
@@ -3598,6 +3628,7 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
         consumer.delivered_stream_seq = consumer.delivered_stream_seq.max(message.seq);
         consumer.delivered_consumer_seq = consumer.delivered_consumer_seq.saturating_add(1);
         consumer.last_active = Some(js_now());
+        consumer.inactive_since = tokio::time::Instant::now();
         let consumer_seq = consumer.delivered_consumer_seq;
         let Some(pending) = consumer.pending.get_mut(&stream_seq) else {
             continue;
@@ -3637,6 +3668,7 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
         consumer.delivered_stream_seq = consumer.delivered_stream_seq.max(message.seq);
         consumer.delivered_consumer_seq = consumer.delivered_consumer_seq.saturating_add(1);
         consumer.last_active = Some(js_now());
+        consumer.inactive_since = tokio::time::Instant::now();
         let consumer_seq = consumer.delivered_consumer_seq;
         if !ack_none {
             consumer.pending.insert(
@@ -4624,6 +4656,7 @@ fn handle_js_api(
             ack_last_active: None,
             pending: BTreeMap::new(),
             waiting_count: 0,
+            inactive_since: tokio::time::Instant::now(),
         };
         let response = js_consumer_json(stream, stream_name, &consumer, "consumer_create_response");
         stream.consumers.insert(consumer_name, consumer);
