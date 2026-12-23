@@ -146,8 +146,8 @@
 
 ## 测试计数与 clean-test
 
-- Rust 总 **151通过**：库单元**35** + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream **20** + Rust参考差分 **47**（2原始TCP Rust harness + **45**官方 async-nats客户端 harness：S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50/S51/S52/S53/S54/S55/S56/S57/S58/S59/S60/S61/S62/S63/S64/S65/S66/S67/S68/S69/S70/S71/S72/S73/S74/S75/S76/S77/S78/S79/S80/S81/S82/S83/S84）。
-- 普通 cargo test 无 env：47个参考差分条件skip返回计通过；Rust原生回归默认实际运行（库单元35）。`tests/jetstream.rs` 回归与官方客户端typed Config同构，任何环境都运行。
+- Rust 总 **152通过**：库单元**35** + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream **20** + Rust参考差分 **48**（2原始TCP Rust harness + **46**官方 async-nats客户端 harness：S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50/S51/S52/S53/S54/S55/S56/S57/S58/S59/S60/S61/S62/S63/S64/S65/S66/S67/S68/S69/S70/S71/S72/S73/S74/S75/S76/S77/S78/S79/S80/S81/S82/S83/S84/S85）。
+- 普通 cargo test 无 env：48个参考差分条件skip返回计通过；Rust原生回归默认实际运行（库单元35）。`tests/jetstream.rs` 回归与官方客户端typed Config同构，任何环境都运行。
 - clean-test仍77步，第77步设置env运行13个参考差分（日志110）；summary包含官方客户端 S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50 checks/events。
 - **v0.44.0/v0.45.0 实际 clean 证据**：PyPI/GitHub/crates.io网络不可用，传统Python77步套件未通过、不计；新增并运行 `scripts/clean-rust-test.sh` Rust-only clean WSL：全新工作根/CARGO_HOME/target，Rust114通过0失败（v0.52），参考差分13测试/127 normalized events实际PASS（日志110），summary `passed:true`/`legacy_python_clean_test:not-run-offline`。传统套件最后通过证据仍为v0.43。
 - 客户端依赖来自 nats-io/nats.rs 的 crates.io 发布；WSL干净环境编译缓存独立，随后清理。
@@ -366,6 +366,15 @@
 - **真实实现**：`JsConsumer` 增 `skip_list: Vec<u64>` 和 `skip_resume: u64`；`JsStartingSelection` 返回起始投影与快照列表；`last_per_subject` 要求 filter、拒绝额外 start 参数、按精确 subject 取最大 seq 排序；pull/push新交付按剩余skip项（现有匹配消息）→ `seq>skip_resume` 后续全部消息；每交付一个skip项移除，最后一项后 `next_seq=skip_resume+1`，后续同subject新消息不再被折叠；`num_pending`按剩余skip项+新消息计数；既有KV ordered原生回归通过。
 - **S41 CID稳定化**：参考官方server启动内部客户端分配使外部客户端cid首值可能5/6且第二外部cid可能带内部间隔；新增 `normalize_external_client_cids` 在S41对比前按首次出现顺序将每个不同外部cid规范映射为6,7,…（内部cid3/4→4保持），保留不同客户端身份和先后顺序；S41连续3次及全量47通过，不改变服务端cid语义。
 - 边界：last_per_subject单节点内存初始每subject末条skip-list及后续新消息；不覆盖快照项被删/TTL/部分交付max_ack_pending截断后缺失条目清理/重置/重连/集群等；1.0 readiness仍为未达到。Rust总151、参考差分47/301（official45），版本0.91.0，44场景/220图，Rust-only clean WSL通过。
+
+
+### v0.92.0 新增：S85 `last_per_subject` 删除快照项后的剪枝与无重复交付
+
+`s85_pull_last_per_subject_deleted_snapshot_official_nats_rs_client_reference_differential`：ORDERS memory/orders.* 发 a1(1)/b1(2)/a2(3)/b2(4)/a3(5)；官方 typed pull LastPerSubject C1 explicit ACK filter orders.> ack_wait30s；创建后快照应为 b2(4)、a3(5)；用官方 `stream.delete_message(5)` 删除a3，再发布 a4(6)、c1(7)；连续pull/ACK验证 b2(4)→a4(6)→c1(7)，再发布 a5(8) 后pull必须直接得到a5(8)，不得重复交付旧a4/c1。
+
+- **3 normalized events**：event0 创建后 delivered0/3、floor0/3、pending2、API2/0/5；event1 删除a3并发布新消息后 delivered0/3、floor0/3、pending3、API3/0/5；event2 全部ACK后 delivered4/8、floor4/8、redelivered0、ackpending0、pending0、API3/0/5；候选=参考，实际 PASS。
+- **真实服务端修复**：旧 `skip_list`若包含首次交付前被删除的seq，收集候选时跳过缺失消息但状态不剪除；`skip_list`永久非空使分支反复选「所有seq>skip_resume」的创建后消息，后续重复交付。修复为pull/push先按现存消息计算`effective_skip_list`，候选按有效列表，修改consumer时写回有效列表；剪空则`next_seq=skip_resume+1`回普通分支。
+- 边界：last_per_subject已覆盖快照项被删除后的剪枝与后续新消息无重复；仍不覆盖TTL到期、部分交付max_ack_pending截断后缺失条目、重置/重连/集群。Rust总152、参考差分48/304（official46），版本0.92.0，44场景/220图，Rust-only clean WSL通过。
 
 
 ### 1.0 release 门禁

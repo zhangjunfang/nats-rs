@@ -2583,6 +2583,16 @@ fn js_consumer_next(
         .get("deliver_policy")
         .and_then(Value::as_str)
         == Some("last_per_subject");
+    let effective_skip_list: Vec<u64> = if last_per_subject {
+        consumer_snapshot
+            .skip_list
+            .iter()
+            .copied()
+            .filter(|stream_seq| stream.messages.contains_key(stream_seq))
+            .collect()
+    } else {
+        Vec::new()
+    };
     let mut exhausted = Vec::new();
     let mut redelivery_keys: Vec<(u64, u64)> = consumer_snapshot
         .pending
@@ -2634,9 +2644,9 @@ fn js_consumer_next(
     let filter = consumer_snapshot.filter_subject.as_deref();
     let new_messages: Vec<JsMessage> = if remaining == 0 {
         Vec::new()
-    } else if last_per_subject && !consumer_snapshot.skip_list.is_empty() {
+    } else if last_per_subject && !effective_skip_list.is_empty() {
         let mut candidates = Vec::new();
-        for stream_seq in &consumer_snapshot.skip_list {
+        for stream_seq in &effective_skip_list {
             if let Some(message) = stream.messages.get(stream_seq) {
                 if filter.is_none_or(|pattern| subject_matches_filter(&message.subject, pattern)) {
                     candidates.push(message.clone());
@@ -2665,6 +2675,12 @@ fn js_consumer_next(
             .collect()
     };
     let consumer = stream.consumers.get_mut(consumer_name)?;
+    if last_per_subject && !consumer_snapshot.skip_list.is_empty() {
+        consumer.skip_list = effective_skip_list;
+        if consumer.skip_list.is_empty() {
+            consumer.next_seq = consumer.skip_resume.saturating_add(1);
+        }
+    }
     let mut deliveries: Vec<JsDelivery> = Vec::new();
     for message in redelivery_messages {
         consumer.delivered_stream_seq = consumer.delivered_stream_seq.max(message.seq);
@@ -2877,6 +2893,16 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
         .get("deliver_policy")
         .and_then(Value::as_str)
         == Some("last_per_subject");
+    let effective_skip_list: Vec<u64> = if last_per_subject {
+        snapshot
+            .skip_list
+            .iter()
+            .copied()
+            .filter(|stream_seq| stream.messages.contains_key(stream_seq))
+            .collect()
+    } else {
+        Vec::new()
+    };
     let ack_none = snapshot.config.get("ack_policy").and_then(Value::as_str) == Some("none");
     let headers_only = snapshot.config.get("headers_only").and_then(Value::as_bool) == Some(true);
     let now = tokio::time::Instant::now();
@@ -2914,9 +2940,9 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
             }
         }
     }
-    let mut messages: Vec<JsMessage> = if last_per_subject && !snapshot.skip_list.is_empty() {
+    let mut messages: Vec<JsMessage> = if last_per_subject && !effective_skip_list.is_empty() {
         let mut initial = Vec::new();
-        for stream_seq in &snapshot.skip_list {
+        for stream_seq in &effective_skip_list {
             if let Some(message) = stream.messages.get(stream_seq) {
                 if filter.is_none_or(|pattern| subject_matches_filter(&message.subject, pattern)) {
                     initial.push(message.clone());
@@ -2965,6 +2991,12 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
     let Some(consumer) = stream.consumers.get_mut(consumer_name) else {
         return;
     };
+    if last_per_subject && !snapshot.skip_list.is_empty() {
+        consumer.skip_list = effective_skip_list;
+        if consumer.skip_list.is_empty() {
+            consumer.next_seq = consumer.skip_resume.saturating_add(1);
+        }
+    }
     let mut deliveries: Vec<JsDelivery> = Vec::new();
     for (index, (stream_seq, message)) in due_redeliveries.into_iter().enumerate() {
         consumer.delivered_stream_seq = consumer.delivered_stream_seq.max(message.seq);

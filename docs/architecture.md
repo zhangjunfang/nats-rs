@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.91.0）
+# 架构与并发模型（v0.92.0）
 
 ## 模块
 
@@ -91,7 +91,9 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.91.0 的事务边界
+## v0.92.0 的事务边界
+
+- **last_per_subject 删除快照项后的剪枝（S85）**：`js_consumer_next` 与 `js_push_deliver` 在各自 `State` 锁内先从快照 `consumer.skip_list` 过滤出 `effective_skip_list`（仅 `stream.messages` 仍存在的seq）；候选选择按有效列表进行；真正修改consumer时用有效列表替换 `skip_list`，若变为空则置 `next_seq=skip_resume+1` 并清除快照模式，使后续交付回到普通 `seq>=next_seq` 分支，不再把创建后新消息按 `seq>skip_resume` 重复选择。删除导致的缺失seq不会永久滞留；TTL/连接重置/集群迁移仍不在本子集声明。
 
 - **`deliver_policy=last_per_subject` 初始快照 skip-list（S84）**：`JsConsumer` 新增 `skip_list: Vec<u64>`（创建时各精确匹配 subject 的末条流序列、升序）和 `skip_resume`（创建时 `stream.last_seq`）；`js_select_starting_sequence` 返回 `JsStartingSelection`（next_seq、delivered/ack_floor_stream、skip_list、skip_resume）。创建时在 `State` 锁内按 filter 找每个subject最大seq；要求filter非空、start参数无冲突；初始投影为 selected首seq-1（无匹配时按末seq/空stream1）。pull `js_consumer_next` 与 push `js_push_deliver` 的新消息候选改为「剩余skip_list对应现存消息 → 所有 seq>skip_resume 的新消息」升序；交付每个skip项时从 `consumer.skip_list` 移除，移除最后一项后 `next_seq=skip_resume+1`，后续新消息全部按正常next_seq交付（不折叠同一subject的多次更新）。`js_consumer_json.num_pending` 对未耗尽skip-list计剩余现存skip项 + skip_resume之后匹配新消息。全部状态修改在同一 State 锁内，不跨 `.await`；仅单节点内存，未覆盖快照项被删/TTL/部分交付后遗留缺失条目的全清理/重置/重连/集群。
 
@@ -391,3 +393,5 @@ Arc<ServerShared>
 - v0.90 S83：`js_delivery_parts` 实现 headers_only 的 Nats-Msg-Size 头与空 payload，push/pull 共用；原生 KV headers_only 回归改期待 HMSG；官方 typed push S83 用户 headers/大小头/空 payload/ACK 状态通过，3事件参考一致；新增1.0就绪评估（未就绪，门禁后置）。
 
 - v0.91 S84：`JsConsumer.skip_list/skip_resume` 与 `JsStartingSelection` 实现 last_per_subject 初始每subject末条快照，pull/push共享候选逻辑并保留后续所有新消息；官方S84通过；S41测试新增外部cid按首现顺序规范映射为6,7,…，解决参考内部cid5/6漂移的偶发失败。
+
+- v0.92 S85：pull/push按现存消息计算 `effective_skip_list`，剪除已删除快照项并在清空时恢复普通 next_seq 分支；官方S85删除seq5后交付b2/a4/c1，新发a5直接交付不重复。

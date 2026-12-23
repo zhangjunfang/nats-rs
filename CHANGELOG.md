@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.92.0] - 2026-12-23
+
+- **真实修复 `last_per_subject` 快照项被删除后的 stale skip-list 与重复交付**：v0.91 的快照 `skip_list` 若包含在首次交付前被 `STREAM.MSG.DELETE`/TTL删除的seq，候选候选收集会跳过缺失项但从不从状态剪除；`skip_list` 永久非空使 pull/push 持续走「skip项+所有seq>skip_resume」分支，后续 pull/push 会把已交过的创建后消息再次交付。修复：pull `js_consumer_next` 与 push `js_push_deliver` 先计算 `effective_skip_list`（仅现存seq）；候选分支按有效列表；进入consumer修改时用有效列表替换 `consumer.skip_list`，若剪空则 `next_seq=skip_resume+1` 并回到普通 `seq>=next_seq` 分支；到期/TTL/删除后不再重复旧新消息。既有S84/ KV ordered回归通过。
+- 官方 `async-nats 0.53.0` **S85** `s85_pull_last_per_subject_deleted_snapshot_official_nats_rs_client_reference_differential`：ORDERS memory/orders.* 发 a1(1)/b1(2)/a2(3)/b2(4)/a3(5)，创建官方typed pull LastPerSubject C1 filter orders.> explicit ACK ack_wait30s；快照应含b2(4)与a3(5)；创建后通过官方 `stream.delete_message(5)` 删除a3，再发a4(6)/c1(7)；连续pull/ACK验证顺序 b2(4)→a4(6)→c1(7)，再发a5(8)后pull必须直接得到a5(8)而不是旧a4/c1重复。3 normalized events候选=参考：event0创建后 delivered0/3、ack_floor0/3、num_pending2、API2/0/5；event1删除a3并发布a4/c1后 delivered0/3、floor0/3、num_pending3、API3/0/5；event2全部ACK后 delivered4/8、floor4/8、ackpending0、pending0、redelivered0、API3/0/5；实际PASS。
+- Rust 总 **152通过**：库单元35 + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream20 + Rust参考差分 **48**（raw2 + official46）/ **304 normalized events**；版本0.92.0、44场景/220图；Rust-only clean WSL通过；旧Python套件本版未计通过。1.0 readiness仍**未达到1.0**（不创建v1.0.0）；last_per_subject边界更新为已覆盖删除快照项，仍不覆盖TTL到期/部分交付max_ack截断后缺失条目/重置/重连/集群等；多语言/重构/性能A-B后置门禁未启动。
+
 ## [0.91.0] - 2026-12-23
 
 - **真实实现 `deliver_policy=last_per_subject` 初始 skip-list 快照与后续消息**：按上游 `selectStartingSeqNo`/`lastSeqSkipList`，`JsConsumer` 新增 `skip_list: Vec<u64>`（创建时每个精确 subject 的末条消息流序列、升序）与 `skip_resume: u64`（创建时 stream.last_seq）。`js_select_starting_sequence` 返回 `JsStartingSelection { next_seq, delivered_stream_seq, ack_floor_stream_seq, skip_list, skip_resume }`；`last_per_subject` 要求非空 `filter_subject`（缺失返回400/10094）、拒绝附加 start 参数、计算每 subject 最大seq；无匹配时 `next_seq`按上游为末序列/空stream1，有匹配时首skip seq；初始 delivered/ack_floor.stream 为首seq-1或next_seq-1。pull `js_consumer_next` 与 push `js_push_deliver` 的新交付按「剩余 skip_list 中现存匹配消息（按seq升序）→ seq>skip_resume 的全部后续匹配消息」选择；每交付一个skip条目将其移出，最后一条移除后 `next_seq=skip_resume+1`，之后正常按 next_seq 交付所有新消息（不再将同一 subject 多条新更新折叠为一条）。`js_consumer_json` 的 num_pending 对未耗尽skip-list计现存skip项 + skip_resume之后的匹配新消息。既有KV ordered原生回归全通过。

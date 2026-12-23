@@ -76,10 +76,10 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 
 ## 当前版本
 
-- Rust 包/标签：`v0.91.0`
+- Rust 包/标签：`v0.92.0`
 - 行为目标：`nats-server v2.15.4`
 - 上游提交：`0045630c9d65e23d6173642b071d4c5d78d0de87`
 - INFO 中 `version` 字段：`2.15.4`，表示该协议兼容目标；Rust 产物版本由 `nats-rs --version` 报告。
-- v0.91.0 实现 `deliver_policy=last_per_subject` 单节点内存初始 skip-list 快照及后续新消息：官方 S84 typed pull 从 a1/b1/a2/b2/a3 中只取每精确 subject 末条 b2(seq4)、a3(seq5)，创建后新发 a4(seq6)、c1(seq7) 仍按序交付；3个监控事件与参考一致（创建后 pending2、新发布后 pending4、全部交付ACK后 delivered4/7 floor4/7）。同步修复 S41 外部客户端cid归一化在参考内部客户端编号漂移时的偶发失败。1.0 就绪评估仍为**未达到1.0**，不创建v1.0.0；多语言客户端矩阵、重构、性能A/B仍后置，详见 [1.0 就绪评估](release-1.0-readiness.md)。
+- v0.92.0 修复 `last_per_subject` 快照项在首次交付前被删除时的 stale skip-list 与重复交付：pull/push先按现存seq过滤有效skip-list，剪空后置next_seq=skip_resume+1并回普通交付；官方S85 删除快照项a3(seq5) 后按b2(4)→a4(6)→c1(7)交付，再发a5(8)必须直接得a5而不重复a4/c1，3个监控事件与参考一致（pending2→3→0，最终delivered4/8 floor4/8）。1.0 就绪评估仍为**未达到1.0**，不创建v1.0.0；多语言客户端矩阵、重构、性能A/B仍后置，详见 [1.0 就绪评估](release-1.0-readiness.md)。
 - v0.1.0 至 v0.51.0 的场景文档与验证证据仍在仓库历史及各自 `artifacts/verification/` 目录中保留。
 - 未实现范围与后续轮次计划见[验证与覆盖边界](verification.md#未实现范围)。

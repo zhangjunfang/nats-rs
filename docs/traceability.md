@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.91.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.92.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1143,3 +1143,12 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S84** `s84_pull_last_per_subject_official_nats_rs_client_reference_differential`：ORDERS memory/orders.* 发 a1(1)/b1(2)/a2(3)/b2(4)/a3(5)，官方typed pull LastPerSubject filter orders.> durable C1 explicit ACK ack_wait30s；创建后快照b2(4),a3(5)；再发a4(6)/c1(7)。3 events候选=参考：event0 delivered0/3 floor0/3 pending2；event1新发布后 delivered0/3 floor0/3 pending4；event2按b2→a3→a4→c1拉取并ACK后 delivered4/7 floor4/7 redelivered0 ackpending0 pending0；info seq=4/5/6/7、consumer=1/2/3/4；API2/0/5；实际PASS。
 - **S41稳定性**：参考官方server内部客户端分配导致首外部cid为5或6且第二外部可能间隔，旧normalize仅内部3/4→4并假设首外6；新增`normalize_external_client_cids`按每个transcript首现顺序将cid>=5映射到6,7,…，保留不同客户端身份/先后，S41连续3次及全量47参考差分通过（纯测试归一化，不改服务端逻辑）。
 - 计数：Rust总**151**（库单元35+core15+governance8+authorization6+TLS3+monitoring17+JetStream20+Rust参考差分47）；参考差分47测试/**301 normalized events**（raw2+official45，其中S84 3）；版本0.91.0、44场景/220图；Rust-only clean WSL通过；旧Python套件本版未计通过；边界：last_per_subject单节点内存初始skip-list与后续消息；不覆盖快照项被删除/TTL/部分交付max_ack截断后缺失条目清理/重置/重连/集群等；1.0 readiness仍未达到。
+
+
+## v0.92.0（S85 last_per_subject 删除快照项剪枝）
+
+- 真实缺陷：v0.91 `skip_list`若包含首次交付前被删除的seq，候选收集虽跳过缺失消息但状态未清除；`skip_list`持续非空使分支总是「剩余skip项 + 所有seq>resume消息」，已交付的创建后消息会在之后的pull/push再次被选中重复交付，违反上游 `getNextMsg` 在 `ErrStoreMsgNotFound/Deleted` 时继续并清除lss。
+- 修复：`js_consumer_next`与`js_push_deliver`先按`stream.messages.contains_key`计算`effective_skip_list`；候选按有效集合；修改consumer时写回有效集合，剪空则`next_seq=skip_resume+1`并回普通`seq>=next_seq`分支。既有S84/原生KV回归保持。
+- **S85** `s85_pull_last_per_subject_deleted_snapshot_official_nats_rs_client_reference_differential`：ORDERS memory发a1(1)/b1(2)/a2(3)/b2(4)/a3(5)，官方typed pull LastPerSubject C1 explicit ACK filter orders.> ack_wait30s；创建后快照b2(4),a3(5)；创建后官方`stream.delete_message(5)`删a3，再发a4(6)/c1(7)；连续pull/ACK顺序b2(4)→a4(6)→c1(7)，再发a5(8)后pull直接得a5(8)而非重复a4/c1。
+- **3 normalized events**候选=参考：event0创建后 delivered0/3 floor0/3 pending2 API2/0/5；event1删除并发布新消息后 delivered0/3 floor0/3 pending3 API3/0/5；event2全部ACK后 delivered4/8 floor4/8 redelivered0 ackpending0 pending0 API3/0/5；实际PASS。
+- 计数：Rust总**152**（库单元35+core15+governance8+authorization6+TLS3+monitoring17+JetStream20+Rust参考差分48）；参考差分48测试/**304 normalized events**（raw2+official46，其中S85 3）；版本0.92.0、44场景/220图；Rust-only clean WSL通过；旧Python套件本版未计通过；边界：last_per_subject已覆盖快照项删除，仍不覆盖TTL/部分交付max_ack截断后缺失条目/重置/重连/集群；1.0仍未达到，多语言/重构/性能A-B未启动。

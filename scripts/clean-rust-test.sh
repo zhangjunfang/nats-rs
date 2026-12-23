@@ -81,7 +81,7 @@ NATS_RS_REFERENCE_BIN="$REFERENCE_BIN" NATS_RS_CANDIDATE_BIN="$CANDIDATE_BIN" \
 cat "$ARTIFACT_DIR/110-rust-reference-differential.log"
 RUST_PASSED="$(awk '/^test result: ok\./{sum+=$4} END{print sum+0}' "$ARTIFACT_DIR/03-cargo-test.log")"
 RUST_FAILED="$(awk '/^test result:/{for(i=1;i<=NF;i++)if($i=="failed;"){f=$(i-1)+0;sum+=f}} END{print sum+0}' "$ARTIFACT_DIR/03-cargo-test.log")"
-[[ "$RUST_PASSED" -eq 151 && "$RUST_FAILED" -eq 0 ]]
+[[ "$RUST_PASSED" -eq 152 && "$RUST_FAILED" -eq 0 ]]
 python3 - "$ARTIFACT_DIR" "$VERSION" "$UPSTREAM_VERSION" "$ROOT" "$WORK_ROOT" "$RUST_PASSED" "$REFERENCE_BIN" <<'PY'
 import hashlib, json, pathlib, sys
 artifact = pathlib.Path(sys.argv[1]); version, upstream, root, work, passed, reference = sys.argv[2:]
@@ -93,15 +93,15 @@ report = {
   "worktree_status_before_tests": __import__('subprocess').check_output(['git','-C',root,'status','--short'], text=True).strip().splitlines(),
   "checks": {
     "cargo_fmt_check": "pass", "cargo_clippy_all_targets": "pass", "cargo_test_all_targets": "pass",
-    "version_and_docs": "pass", "release_build": "pass", "rust_reference_differential_47_tests": "pass",
+    "version_and_docs": "pass", "release_build": "pass", "rust_reference_differential_48_tests": "pass",
     "official_nats_rs_client_s42": "pass", "official_nats_rs_client_s43": "pass", "official_nats_rs_client_s44": "pass",
-    "official_nats_rs_client_s40": "pass", "official_nats_rs_client_s41": "pass", "official_nats_rs_client_s45": "pass", "official_nats_rs_client_s46": "pass", "official_nats_rs_client_s47": "pass", "official_nats_rs_client_s48": "pass", "official_nats_rs_client_s49": "pass", "official_nats_rs_client_s50": "pass", "official_nats_rs_client_s51": "pass", "official_nats_rs_client_s52": "pass", "official_nats_rs_client_s53": "pass", "official_nats_rs_client_s54": "pass", "official_nats_rs_client_s55": "pass", "official_nats_rs_client_s56": "pass", "official_nats_rs_client_s57": "pass", "official_nats_rs_client_s58": "pass", "official_nats_rs_client_s59": "pass", "official_nats_rs_client_s60": "pass", "official_nats_rs_client_s61": "pass", "official_nats_rs_client_s62": "pass", "official_nats_rs_client_s63": "pass", "official_nats_rs_client_s64": "pass", "official_nats_rs_client_s65": "pass", "official_nats_rs_client_s66": "pass", "official_nats_rs_client_s67": "pass", "official_nats_rs_client_s68": "pass", "official_nats_rs_client_s69": "pass", "official_nats_rs_client_s70": "pass", "official_nats_rs_client_s71": "pass", "official_nats_rs_client_s72": "pass", "official_nats_rs_client_s73": "pass", "official_nats_rs_client_s74": "pass", "official_nats_rs_client_s75": "pass", "official_nats_rs_client_s76": "pass", "official_nats_rs_client_s77": "pass", "official_nats_rs_client_s78": "pass", "official_nats_rs_client_s79": "pass", "official_nats_rs_client_s80": "pass", "official_nats_rs_client_s81": "pass", "official_nats_rs_client_s82": "pass", "official_nats_rs_client_s83": "pass", "official_nats_rs_client_s84": "pass",
+    "official_nats_rs_client_s40": "pass", "official_nats_rs_client_s41": "pass", "official_nats_rs_client_s45": "pass", "official_nats_rs_client_s46": "pass", "official_nats_rs_client_s47": "pass", "official_nats_rs_client_s48": "pass", "official_nats_rs_client_s49": "pass", "official_nats_rs_client_s50": "pass", "official_nats_rs_client_s51": "pass", "official_nats_rs_client_s52": "pass", "official_nats_rs_client_s53": "pass", "official_nats_rs_client_s54": "pass", "official_nats_rs_client_s55": "pass", "official_nats_rs_client_s56": "pass", "official_nats_rs_client_s57": "pass", "official_nats_rs_client_s58": "pass", "official_nats_rs_client_s59": "pass", "official_nats_rs_client_s60": "pass", "official_nats_rs_client_s61": "pass", "official_nats_rs_client_s62": "pass", "official_nats_rs_client_s63": "pass", "official_nats_rs_client_s64": "pass", "official_nats_rs_client_s65": "pass", "official_nats_rs_client_s66": "pass", "official_nats_rs_client_s67": "pass", "official_nats_rs_client_s68": "pass", "official_nats_rs_client_s69": "pass", "official_nats_rs_client_s70": "pass", "official_nats_rs_client_s71": "pass", "official_nats_rs_client_s72": "pass", "official_nats_rs_client_s73": "pass", "official_nats_rs_client_s74": "pass", "official_nats_rs_client_s75": "pass", "official_nats_rs_client_s76": "pass", "official_nats_rs_client_s77": "pass", "official_nats_rs_client_s78": "pass", "official_nats_rs_client_s79": "pass", "official_nats_rs_client_s80": "pass", "official_nats_rs_client_s81": "pass", "official_nats_rs_client_s82": "pass", "official_nats_rs_client_s83": "pass", "official_nats_rs_client_s84": "pass", "official_nats_rs_client_s85": "pass",
     "legacy_python_clean_test": "not-run-offline",
   },
   "rust_tests_passed": int(passed), "rust_tests_failed": 0,
-  "rust_reference_differential_test_count": 47,
-  "rust_reference_differential_normalized_events": 301,
-  "official_nats_rs_client_normalized_events": {"s40": 9, "s41": 18, "s42": 16, "s43": 12, "s44": 10, "s45": 8, "s46": 6, "s47": 7, "s48": 8, "s49": 6, "s50": 5, "s51": 5, "s52": 7, "s53": 6, "s54": 6, "s55": 6, "s56": 8, "s57": 6, "s58": 6, "s59": 7, "s60": 5, "s61": 5, "s62": 8, "s63": 6, "s64": 7, "s65": 5, "s66": 5, "s67": 6, "s68": 6, "s69": 5, "s70": 6, "s71": 4, "s72": 4, "s73": 4, "s74": 4, "s75": 3, "s76": 4, "s77": 4, "s78": 4, "s79": 4, "s80": 4, "s81": 3, "s82": 5, "s83": 3, "s84": 3},
+  "rust_reference_differential_test_count": 48,
+  "rust_reference_differential_normalized_events": 304,
+  "official_nats_rs_client_normalized_events": {"s40": 9, "s41": 18, "s42": 16, "s43": 12, "s44": 10, "s45": 8, "s46": 6, "s47": 7, "s48": 8, "s49": 6, "s50": 5, "s51": 5, "s52": 7, "s53": 6, "s54": 6, "s55": 6, "s56": 8, "s57": 6, "s58": 6, "s59": 7, "s60": 5, "s61": 5, "s62": 8, "s63": 6, "s64": 7, "s65": 5, "s66": 5, "s67": 6, "s68": 6, "s69": 5, "s70": 6, "s71": 4, "s72": 4, "s73": 4, "s74": 4, "s75": 3, "s76": 4, "s77": 4, "s78": 4, "s79": 4, "s80": 4, "s81": 3, "s82": 5, "s83": 3, "s84": 3, "s85": 3},
   "official_client": "async-nats 0.53.0 from https://github.com/nats-io/nats.rs",
   "reference_binary_source": "cached official nats:2.15.4 Kiri image", "reference_binary_sha256": hashlib.sha256(pathlib.Path(reference).read_bytes()).hexdigest(),
   "legacy_python_note": "Offline mode skips historical Python/nats-py auxiliary suite; it remains available via clean-test.sh when package downloads are available. v0.43 clean-test captured legacy 77-step WSL evidence.",
@@ -109,4 +109,4 @@ report = {
 }
 (artifact/'summary.json').write_text(json.dumps(report, indent=2) + '\n')
 PY
-echo "RUST-ONLY CLEAN WSL VERIFICATION: PASS ($RUST_PASSED Rust tests; 47 reference differential tests / 301 events)"
+echo "RUST-ONLY CLEAN WSL VERIFICATION: PASS ($RUST_PASSED Rust tests; 48 reference differential tests / 304 events)"
