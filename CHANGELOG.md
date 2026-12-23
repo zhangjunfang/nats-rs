@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.146.0] - 2026-12-24
+
+- **更新inactive_threshold重启到期计时（S137）**：js_apply检测阈值变化时刷新inactive_since。官方S137 durable push D7无阈值，700ms后update设1s；600ms后仍存在，证明从更新时刻重新计时；1 normalized event PASS。
+- Rust总205、参考差分100/475（raw2+official98），版本0.146.0；干净WSL通过；实际rate限速/sample采样等仍缺，1.0未达到。
+
 ## [0.145.0] - 2026-12-24
 
 - **ephemeral默认inactive_threshold=5s（S136）**：js_parse_consumer对非durable且阈值0/缺省配置5s；durable无阈值仍0不过期。官方S136等待6.5s，E6到期NotFound、D6仍在且监控一致；1 normalized event PASS。

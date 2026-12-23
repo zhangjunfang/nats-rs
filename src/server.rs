@@ -2656,6 +2656,11 @@ fn js_apply_consumer_update(consumer: &mut JsConsumer, new_config: &Value) -> Re
         .get("deliver_subject")
         .and_then(Value::as_str);
     let new_deliver = new_config.get("deliver_subject").and_then(Value::as_str);
+    let old_inactive = consumer
+        .config
+        .get("inactive_threshold")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
     if old_deliver.is_none() && new_deliver.is_some() {
         return Err(js_error(
             "consumer_create_response",
@@ -2758,6 +2763,15 @@ fn js_apply_consumer_update(consumer: &mut JsConsumer, new_config: &Value) -> Re
                 config.remove(field);
             }
         }
+    }
+    let new_inactive = consumer
+        .config
+        .get("inactive_threshold")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    if new_inactive != old_inactive {
+        // Upstream restarts the inactive deadline when the threshold changes.
+        consumer.inactive_since = tokio::time::Instant::now();
     }
     let new_filters = js_consumer_filter_subjects(new_config);
     if new_filters != consumer.filter_subjects {

@@ -1,7 +1,7 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-23（Asia/Shanghai）
-评估基线：`nats-rs v0.145.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.146.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
 
 ## 结论
@@ -29,7 +29,7 @@
 
 ## 执行门禁
 
-1. **当前已通过**：Rust 原生测试 + 官方 `async-nats 0.53.0` 对官方 `nats-server v2.15.4` 的参考差分；干净 WSL 环境每版重跑，证据在 `artifacts/verification/v0.145.0/summary.json`。
+1. **当前已通过**：Rust 原生测试 + 官方 `async-nats 0.53.0` 对官方 `nats-server v2.15.4` 的参考差分；干净 WSL 环境每版重跑，证据在 `artifacts/verification/v0.146.0/summary.json`。
 2. **1.0 前置**：补齐持久化、集群、完整 JetStream、完整账户安全/传输/配置与监控等 P0 能力，并用官方参考差分覆盖核心业务场景；在此之前不得把 `0.x` 或局部通过称为 1.0。
 3. **达到 1.0 后**：执行多语言官方客户端测试并修复暴露的问题；随后集中重构；之后执行性能 A/B 与各场景阈值，全部有干净可复现证据后再发布 `1.0.0`。
 4. 本评估不改变当前每轮的发布流程：保持 `0.x` 版本、代码/文档/标签同步、干净 WSL 验证、推送 GitHub。
@@ -41,7 +41,7 @@
 - P1：完整配置/CLI/热重载/运维监控，补齐显式 501 的状态。
 - 随后按上面的 1.0 门禁执行多语言客户端矩阵、重构、性能 A/B，再重新评估。
 
-## P1已修复并关闭（v0.145.0）：push ACK无条件refill信号导致历史游标
+## P1已修复并关闭（v0.146.0）：push ACK无条件refill信号导致历史游标
 
 - **解决**：对照上游`processAck`的`needSignal`，ACK仅在`max_ack_pending>0 && len(pending)>=max_ack_pending`时调用`signalNewMessages`。候选`js_ack_inner`现计算`ack_needs_signal`（移除pending前、含exhausted分支）并仅饱和时触发`js_push_deliver`；普通ACK不再无谓同步全扫旧filter到EOF。确定性S126已加入通过套件：先发布a并接收/ACK，再发布非匹配b,c，update filter_subjects→b,c，update后150ms静默；新publish d后参考与候选均交付历史b,c与新d，3 normalized events PASS。原先并发交错探索草案仍保留作时序背景，不作为通过测试。
 
@@ -72,7 +72,7 @@
 3. file 持久化/重启、cluster/replication/routing、完整安全与协议范围等 P0。
 4. 仅在到达 1.0 后启动多语言矩阵、集中重构、性能 A/B。
 
-## v0.145.0 评估后的实现清单（仅规划，以下业务行为尚未完成）
+## v0.146.0 评估后的实现清单（仅规划，以下业务行为尚未完成）
 
 ### 1. rate_limit 实际令牌桶（最高优先）
 - 上游依据：consumer.mu保护setRateLimit把rate_limit_bps按bits/8转bytes/s，burst取max_msg_size或服务器MaxPayload；交付前Reserve满足后延迟发送，更新limit保留已有tokens。

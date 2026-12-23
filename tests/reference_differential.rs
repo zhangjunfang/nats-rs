@@ -9787,6 +9787,84 @@ async fn run_official_default_inactive_threshold_suite(
     vec![value]
 }
 
+async fn run_official_inactive_update_restart_suite(
+    binary: &Path,
+    client_port: u16,
+    monitor_port: u16,
+    store_dir: &Path,
+) -> Vec<Value> {
+    let child = Command::new(binary)
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &client_port.to_string(),
+            "-m",
+            &monitor_port.to_string(),
+            "--name",
+            "officialinactiveupdaterestart",
+            "--jetstream",
+            "--store_dir",
+            &store_dir.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap_or_else(|e| panic!("start {}: {e}", binary.display()));
+    let _guard = ChildGuard(child);
+    connect_with_timeout(client_port);
+    connect_with_timeout(monitor_port);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{client_port}"))
+        .await
+        .expect("connect");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("stream");
+    let _consumer: async_nats::jetstream::consumer::PushConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::push::Config {
+            durable_name: Some("D7".to_owned()),
+            deliver_subject: "_INBOX.s137.delivery".to_owned(),
+            filter_subject: "orders.>".to_owned(),
+            deliver_policy: async_nats::jetstream::consumer::DeliverPolicy::All,
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ack_wait: Duration::from_secs(30),
+            ..Default::default()
+        })
+        .await
+        .expect("create D7 without threshold");
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    let mut updated: async_nats::jetstream::consumer::PushConsumer = stream
+        .update_consumer(async_nats::jetstream::consumer::push::Config {
+            durable_name: Some("D7".to_owned()),
+            deliver_subject: "_INBOX.s137.delivery".to_owned(),
+            filter_subject: "orders.>".to_owned(),
+            deliver_policy: async_nats::jetstream::consumer::DeliverPolicy::All,
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ack_wait: Duration::from_secs(30),
+            inactive_threshold: Duration::from_secs(1),
+            ..Default::default()
+        })
+        .await
+        .expect("set D7 threshold1s");
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    updated
+        .info()
+        .await
+        .expect("threshold update must restart one-second deadline at update time");
+    let mut value = http_json(monitor_port, "/jsz?consumers=1");
+    normalize(&mut value, "");
+    vec![value]
+}
+
 async fn run_official_pull_max_waiting_heartbeat_suite(
     binary: &Path,
     client_port: u16,
@@ -13535,6 +13613,34 @@ async fn s136_default_inactive_threshold_expires_ephemeral_not_durable_official_
     assert_eq!(names, vec!["D6"]);
     eprintln!(
         "S136 ephemeral E6 without explicit threshold expires by 5s default while durable D6 remains after 6.5s official nats.rs client reference differential: PASS (1 normalized event)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s137_inactive_threshold_update_restarts_deadline_official_nats_rs_client_reference_differential()
+ {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let store_dir = unique_workspace("official-s137");
+    let ports = four_ports();
+    let a = run_official_inactive_update_restart_suite(&reference, ports[0], ports[1], &store_dir)
+        .await;
+    let b = run_official_inactive_update_restart_suite(&candidate, ports[2], ports[3], &store_dir)
+        .await;
+    let _ = std::fs::remove_dir_all(&store_dir);
+    assert_eq!(a.len(), 1);
+    assert_eq!(b.len(), 1);
+    if a[0] != b[0] {
+        let mut d = Vec::new();
+        json_differences(&a[0], &b[0], "", &mut d);
+        panic!("S137 update restart mismatch: {d:#?}");
+    }
+    let detail = &a[0]["account_details"][0]["stream_detail"][0]["consumer_detail"][0];
+    assert_eq!(detail["name"], "D7");
+    assert_eq!(detail["delivered"]["consumer_seq"], 0);
+    eprintln!(
+        "S137 durable D7 created without threshold, update at 700ms sets inactive_threshold=1s and restarts deadline so D7 remains 600ms after update official nats.rs client reference differential: PASS (1 normalized event)"
     );
 }
 
