@@ -45,6 +45,7 @@
 
 - **push `filter_subjects` 多值更新后的历史游标仍与参考不一致**：开发中起草S126（未提交/未计通过）流程：push初始`filter_subjects=["orders.a"]`，订阅deliver subject后依次发布orders.a(a)、orders.b(b)、orders.c(c)（各间隔150ms），只交付a并ACK；update为`["orders.b","orders.c"]`，150ms内无即时交付；再发布orders.c(d)。参考新信号后交付`c,d`，更新后监控`num_pending=1`；候选仅交付`d`且更新后`num_pending=0`。说明候选push维护/历史游标跳过b,c的范围与参考不同；参考为何保留c而跳过b尚未定位到上游精确分支。该草案未加入tests，不影响v0.132通过计数；在修复并加入确定性官方差分前，不得声称push filter更新全量1:1。
 - **后续步骤**：最小确定性复现→定位上游sseq/游标与signal关系→修正候选scan而不破坏S109 filter静默语义→审查维护ticker是否提前跳过非匹配消息→添加S126参考差分→全量/干净验证。
+- **v0.132后续定位（仍未修复）**：静态对照上游`memstore.LoadNextMsg`/`LoadNextMsgMulti`确认EOF会返回`LastSeq`，`getNextMsg`随后把`o.sseq`推到`LastSeq+1`。候选ACK路径`js_ack_inner`无条件调用`js_push_deliver`，因此在旧filter [orders.a]下ACK a时，若历史b,c已在流中，会从next_seq2扫描EOF并将游标推到4，跳过b,c；这解释候选更新后pending0/仅交付d。参考仅跳过b并保留c(next_seq3)，说明参考的ACK/refill信号调度并非候选这样的一次同步全扫，或另有上游分支限制扫描范围；精确分支仍未确定。下一步应优先检查ACK是否应条件性signalNewMessages、以及LoadNextMsgMulti单/多filter EOF行为对游标的差别，并用无ACK/单filter/多filter三组最小差分隔离，不得仅按观察结果硬编码跳过顺序。
 
 ## 本轮实施规划与步骤清单（v0.124.0）
 
