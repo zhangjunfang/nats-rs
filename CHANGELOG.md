@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.108.0] - 2026-12-23
+
+- **真实补齐部分不可变consumer字段的 update 拒绝校验（S100）**：`js_apply_consumer_update`改为`Result<(),Vec<u8>>`，在修改任何字段前比较现有归一config与新config的`deliver_policy`、`ack_policy`、`replay_policy`、`max_waiting`；不同则返回`consumer_create_response` 400/10003及上游对应文本（"deliver policy can not be updated"等），handler直接返回错误且不应用其他更新；相同则继续原有可变字段/filter更新。仍为子集：deliver_subject/opt_start_seq/opt_start_time/headers/flow control等不可变校验尚未实现。
+- 官方 `async-nats 0.53.0` **S100** `s100_pull_consumer_update_rejects_immutable_deliver_policy_official_nats_rs_client_reference_differential`：ORDERS memory/C1 New explicit ACK orders.> ack_wait30s；官方update_consumer尝试把deliver_policy New改All，必须返回错误；监控API total从2变3、errors从0变1；随后原consumer仍正常，发布hello pull/ACK成功，最终delivered1/1、floor1/1、pending0、ackpending0、num_waiting0。
+- **3 normalized events** 候选=参考：event0 API2/0/5，event1/2 API3/1/5；实际PASS。Rust总**168通过**：库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分**63**（raw2+official61）/ **363 normalized events**；版本0.108.0、44场景/220图；Rust-only clean WSL通过（Kiri CLI缺失，sha256固定官方下载参考回退）；旧Python本版未计通过。1.0 readiness仍**未达到1.0**（不创建v1.0.0）；其余不可变字段校验/其余可变字段/复杂filter更新/waiting max_bytes等仍未覆盖；多语言/重构/性能-A-B后置门禁未启动。
+
 ## [0.107.0] - 2026-12-23
 
 - **新增 consumer update `max_deliver` 官方差分（S99，无服务端逻辑改动）**：验证v0.104更新config后`js_consumer_next`动态读取新max_deliver与ack_wait生效：在ack_wait=200ms到期前把max_deliver从1提高到2，随后到期的pending允许一次重投；不修改交付代码。

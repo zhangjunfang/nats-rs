@@ -2616,7 +2616,17 @@ fn js_consumer_list_item(stream: &JsStream, stream_name: &str, consumer: &JsCons
     item
 }
 
-fn js_apply_consumer_update(consumer: &mut JsConsumer, new_config: &Value) {
+fn js_apply_consumer_update(consumer: &mut JsConsumer, new_config: &Value) -> Result<(), Vec<u8>> {
+    for (field, message) in [
+        ("deliver_policy", "deliver policy can not be updated"),
+        ("ack_policy", "ack policy can not be updated"),
+        ("replay_policy", "replay policy can not be updated"),
+        ("max_waiting", "max waiting can not be updated"),
+    ] {
+        if consumer.config.get(field) != new_config.get(field) {
+            return Err(js_error("consumer_create_response", 400, 10003, message));
+        }
+    }
     for field in ["ack_wait", "max_deliver", "max_ack_pending", "headers_only"] {
         if let Some(value) = new_config.get(field) {
             if let Some(config) = consumer.config.as_object_mut() {
@@ -2628,6 +2638,7 @@ fn js_apply_consumer_update(consumer: &mut JsConsumer, new_config: &Value) {
     if new_filters != consumer.filter_subjects {
         consumer.filter_subjects = new_filters;
     }
+    Ok(())
 }
 
 fn js_max_ack_pending_slots(limit: i64) -> usize {
@@ -4159,7 +4170,9 @@ fn handle_js_api(
         };
         if action == "update" {
             if let Some(existing) = stream.consumers.get_mut(&consumer_name) {
-                js_apply_consumer_update(existing, &config);
+                if let Err(error) = js_apply_consumer_update(existing, &config) {
+                    return Some(error);
+                }
             }
         }
         if let Some(existing) = stream.consumers.get(&consumer_name) {
