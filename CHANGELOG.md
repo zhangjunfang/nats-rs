@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.134.0] - 2026-12-23
+
+- **新增所有reserved deliver_subject前缀的CONSUMER.UPDATE官方验证（S127，无新增服务端逻辑）**：v0.119已实现js_reserved_deliver_subject；本轮扩展官方覆盖_R_./_GR_. /$GR.及$JS.ACK/FC/SNAPSHOT/EVENT、$JS.domain.API全部拒绝，旧路径保持可用。
+- 官方 `async-nats 0.53.0` **S127** `s127_push_update_all_reserved_destination_prefixes_official_nats_rs_client_reference_differential`：push pusher旧inbox依次尝试8个reserved deliver_subject更新均Err（API errors累加，delivered0/pending0/no push_bound）；之后订阅旧inbox发布hello仍交付并ACK（delivered1/1 floor1/1）。
+- **4 normalized events** 候选=参考，实际PASS。Rust总**195通过**：库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分**90**（raw2+official88）/ **458 normalized events**；版本0.134.0、44场景/220图；Rust-only clean WSL通过；旧Python本版未计通过。1.0 readiness仍**未达到1.0**（不创建v1.0.0）；account默认request limits/priority/pin、rate/sample、file/cluster等仍不覆盖；多语言/重构/性能-A-B后置门禁未启动。
+
 ## [0.133.0] - 2026-12-23
 
 - **真实修复ACK后无条件push refill信号导致历史游标过度跳过（S126）**：对照上游processAck的needSignal：只有`max_ack_pending>0 && len(pending)>=max_ack_pending`时ACK才signalNewMessages；候选js_ack_inner此前对每个+ACK/+TERM/exhausted ACK无条件js_push_deliver，旧filter下会把next_seq同步扫到EOF并永久跳过历史非匹配消息。现在移除pending前计算ack_needs_signal（is_push且达到max_ack_pending上限），普通ACK不trigger scan；NAK立即重投与达到max_ack_pending的refill语义保留。
