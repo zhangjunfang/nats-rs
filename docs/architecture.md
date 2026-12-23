@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.116.0）
+# 架构与并发模型（v0.117.0）
 
 ## 模块
 
@@ -91,7 +91,9 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.116.0 的事务边界
+## v0.117.0 的事务边界
+
+- **update唤醒条件与push过滤扫描cursor（S109）**：v0.116无条件js_push_deliver过宽。现在仅当max_ack_pending或deliver_subject发生变化时update后调js_push_deliver（对应上游signal/重绑定），纯filter/description/metadata不唤醒。js_push_deliver在过滤候选后将snapshot.next_seq前进越过连续不匹配的已存消息，停在首个匹配或流末尾；因此已在旧filter扫描中越过的b1不会因新filter被push复活，新b2发布触发信号后才交付。pull路径S98独立按next_seq重算pending，仍可将历史匹配消息交付。
 
 - **consumer update后立即唤醒push refill（S108）**：原handle_consumer_create/update在可变stream借用内直接返回，无法调用需&mut State的js_push_deliver，导致仅提高max_ack_pending时被阻塞的push新消息不交付。现在update路径先应用config/push_bound，释放stream借用后若存在deliver_subject则调用js_push_deliver，从更新后的max_ack_pending计算可用槽并交付；随后重新生成consumer响应，响应/监控含refill后的delivered/num_ack_pending。参考S108事件2显示第二投已交付且ackpending2，修复后候选一致；ACK释放路径与publish路径不变。
 
@@ -491,3 +493,5 @@ Arc<ServerShared>
 - v0.115 S107：更新后目标inbox尚无interest不绑定；随后subscribe后push_bound true并交付/ACK，4事件通过（无服务端改动）。
 
 - v0.116 S108：修复update后push不refill；max_ack_pending1→2立即第二投，ACK后第三投，5事件通过。
+
+- v0.117 S109：update仅max_ack_pending/deliver_subject变化唤醒；push cursor越过已扫描不匹配，filter更新不复活b1，仅新b2交付，5事件通过。

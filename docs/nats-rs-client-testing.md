@@ -146,8 +146,8 @@
 
 ## 测试计数与 clean-test
 
-- Rust 总 **176通过**：库单元**36** + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream **20** + Rust参考差分 **71**（2原始TCP Rust harness + **69**官方 async-nats客户端 harness：S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50/S51/S52/S53/S54/S55/S56/S57/S58/S59/S60/S61/S62/S63/S64/S65/S66/S67/S68/S69/S70/S71/S72/S73/S74/S75/S76/S77/S78/S79/S80/S81/S82/S83/S84/S85/S86/S87/S88/S89/S90/S91/S92/S93/S94/S95/S96/S97/S98/S99/S100/S101/S102/S103/S104/S105/S106/S107/S108）。
-- 普通 cargo test 无 env：71个参考差分条件skip返回计通过；Rust原生回归默认实际运行（库单元36）。`tests/jetstream.rs` 回归与官方客户端typed Config同构，任何环境都运行。
+- Rust 总 **177通过**：库单元**36** + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream **20** + Rust参考差分 **72**（2原始TCP Rust harness + **70**官方 async-nats客户端 harness：S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50/S51/S52/S53/S54/S55/S56/S57/S58/S59/S60/S61/S62/S63/S64/S65/S66/S67/S68/S69/S70/S71/S72/S73/S74/S75/S76/S77/S78/S79/S80/S81/S82/S83/S84/S85/S86/S87/S88/S89/S90/S91/S92/S93/S94/S95/S96/S97/S98/S99/S100/S101/S102/S103/S104/S105/S106/S107/S108/S109）。
+- 普通 cargo test 无 env：72个参考差分条件skip返回计通过；Rust原生回归默认实际运行（库单元36）。`tests/jetstream.rs` 回归与官方客户端typed Config同构，任何环境都运行。
 - clean-test仍77步，第77步设置env运行13个参考差分（日志110）；summary包含官方客户端 S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50 checks/events。
 - **v0.44.0/v0.45.0 实际 clean 证据**：PyPI/GitHub/crates.io网络不可用，传统Python77步套件未通过、不计；新增并运行 `scripts/clean-rust-test.sh` Rust-only clean WSL：全新工作根/CARGO_HOME/target，Rust114通过0失败（v0.52），参考差分13测试/127 normalized events实际PASS（日志110），summary `passed:true`/`legacy_python_clean_test:not-run-offline`。传统套件最后通过证据仍为v0.43。
 - 客户端依赖来自 nats-io/nats.rs 的 crates.io 发布；WSL干净环境编译缓存独立，随后清理。
@@ -578,6 +578,15 @@
 
 - **真实修复**：update释放stream借用后调用js_push_deliver并重生成响应；修复前候选第二投2s超时而参考已交付。
 - Rust总176、参考差分71/391（official69），版本0.116.0，44场景/220图，Rust-only clean WSL通过（sha256固定官方参考回退）。1.0仍未达到，多语言/重构/性能A-B后置门禁未启动。
+
+
+### v0.117.0 新增：S109 push filter更新不复活已扫描历史 + wake范围
+
+`s109_push_consumer_update_filter_subject_official_nats_rs_client_reference_differential`：push orders.a只交a1并ACK；update orders.b不立即交历史b1；发b2才交b2（stream3/consumer2），ACK后delivered2/stream3 floor2/3。
+
+- **5 normalized events** 候选=参考：event0/1 API2/0/5，event2/3/4 API3/0/5；实际PASS。
+- **真实修复**：仅max_ack_pending/deliver_subject变化唤醒push refill；js_push_deliver扫描越过已扫描不匹配消息更新next_seq，filter更新不复活已扫描历史；pull保持S98行为。
+- Rust总177、参考差分72/396（official70），版本0.117.0，44场景/220图，Rust-only clean WSL通过（sha256固定官方参考回退）。1.0仍未达到，多语言/重构/性能A-B后置门禁未启动。
 
 
 ### 1.0 release 门禁

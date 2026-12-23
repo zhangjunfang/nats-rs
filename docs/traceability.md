@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.116.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.117.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1332,3 +1332,10 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - 真实修复：update在应用config后释放stream借用，若push consumer则调用js_push_deliver从更新后max_ack_pending计算可用槽立即交付，并重新生成响应。原实现不唤醒导致S108第二投超时，参考更新后立即第二投（event2 ackpending2）。
 - **S108** `s108_push_consumer_update_max_ack_pending_official_nats_rs_client_reference_differential`：push pusher orders.> All explicit ack_wait30s max_ack_pending1；one未ACK delivered1/1 ack1；two被阻；update2后立即第二投 delivered2/stream2 ack2 floor0；ACK both后发three交付并ACK；最终delivered3/stream3 floor3/3 ack0 pending0。
 - **5 normalized events** 候选=参考：event0/1 API2/0/5，event2/3/4 API3/0/5，实际PASS；计数Rust总**176**（库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分71）；参考差分71测试/**391 normalized events**（raw2+official69，其中S108 5）；版本0.116.0、44场景/220图；Rust-only clean WSL通过（sha256固定官方参考回退）；旧Python本版未计通过；仍不覆盖pull↔push切换/旧目的语义/rate等其他字段/复杂filter更新/waiting max_bytes等；1.0仍未达到，多语言/重构/A-B未启动。
+
+
+## v0.117.0（S109 push filter扫描cursor与wake范围）
+
+- 真实修复：update唤醒仅限max_ack_pending/deliver_subject变化；js_push_deliver扫描越过已存不匹配消息更新next_seq，filter更新不复活已扫描历史。pull保持S98行为。
+- **S109** `s109_push_consumer_update_filter_subject_official_nats_rs_client_reference_differential`：push orders.a，发a1/b1只交a1并ACK；update filter orders.b不立即推送历史b1；发b2后才交b2（stream3/consumer2/delivered1）；ACK后final delivered2/stream3 floor2/3。
+- **5 normalized events** 候选=参考：event0/1 API2/0/5，event2/3/4 API3/0/5，实际PASS；计数Rust总**177**（库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分72）；参考差分72测试/**396 normalized events**（raw2+official70，其中S109 5）；版本0.117.0、44场景/220图；Rust-only clean WSL通过（sha256固定官方参考回退）；旧Python本版未计通过；仍不覆盖pull↔push切换/旧目的语义/rate等其他字段/复杂filter更新/waiting max_bytes等；1.0仍未达到，多语言/重构/A-B未启动。

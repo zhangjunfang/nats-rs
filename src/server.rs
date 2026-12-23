@@ -3320,6 +3320,24 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
             .saturating_sub(exhausted.len());
         messages.truncate(max_ack_pending.saturating_sub(active_pending));
     }
+    // A push delivery scan advances its stream cursor past messages excluded
+    // by the current filter. Preserve that cursor across a later filter
+    // update, matching upstream push consumers (S109): only messages that
+    // were not already scanned can become newly eligible.
+    let mut skipped_cursor = snapshot.next_seq;
+    let mut skipped_existing = false;
+    while let Some(message) = stream.messages.get(&skipped_cursor) {
+        if js_subject_matches_filters(&message.subject, filters) {
+            break;
+        }
+        skipped_cursor = skipped_cursor.saturating_add(1);
+        skipped_existing = true;
+    }
+    if skipped_existing {
+        if let Some(consumer) = stream.consumers.get_mut(consumer_name) {
+            consumer.next_seq = consumer.next_seq.max(skipped_cursor);
+        }
+    }
     if messages.is_empty() && due_redeliveries.is_empty() {
         return;
     }
@@ -4180,6 +4198,7 @@ fn handle_js_api(
         } else {
             None
         };
+        let mut wake_push_after_update = false;
         if action == "update" {
             let updated_response = {
                 let Some(stream) = state.js_streams.get_mut(stream_name) else {
@@ -4191,6 +4210,9 @@ fn handle_js_api(
                     ));
                 };
                 if let Some(existing) = stream.consumers.get_mut(&consumer_name) {
+                    wake_push_after_update = existing.config.get("max_ack_pending")
+                        != config.get("max_ack_pending")
+                        || existing.config.get("deliver_subject") != config.get("deliver_subject");
                     if let Err(error) = js_apply_consumer_update(existing, &config) {
                         return Some(error);
                     }
@@ -4210,7 +4232,7 @@ fn handle_js_api(
                     .and_then(|stream| stream.consumers.get(&consumer_name))
                     .and_then(|consumer| consumer.config.get("deliver_subject"))
                     .is_some();
-                if is_push {
+                if is_push && wake_push_after_update {
                     js_push_deliver(state, stream_name, &consumer_name);
                 }
                 let response = {
