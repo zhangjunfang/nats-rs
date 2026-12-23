@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.127.0] - 2026-12-23
+
+- **新增部分交付后pull idle heartbeat last-seq官方验证（S121，无新增服务端逻辑）**：验证S119修正的last-seq头在非0交付状态仍与参考一致，并验证等待请求剩余batch在heartbeat后继续存活。
+- 官方 `async-nats 0.53.0` **S121** `s121_pull_waiting_heartbeat_reports_last_delivered_sequences_official_nats_rs_client_reference_differential`：pull C1先发布a,b；raw官方nats.rs请求batch3/max_bytes200/expires1s/idle_heartbeat100ms；立即交付a,b未ACK（delivered2/2 ack2 waiting1 pending0）；随后100 Idle Heartbeat断言`Nats-Last-Consumer: 2`/`Nats-Last-Stream: 2`且无pending头；再发布c，剩余消息交付完成batch(delivered3/3 ack3 waiting0)；ACK a,b,c后最终floor3/3/ack0。
+- **4 normalized events** 候选=参考，实际PASS。Rust总**189通过**：库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分**84**（raw2+official82）/ **438 normalized events**；版本0.127.0、44场景/220图；Rust-only clean WSL通过（Kiri CLI缺失，sha256固定官方下载参考回退）；旧Python本版未计通过。1.0 readiness仍**未达到1.0**（不创建v1.0.0）；account默认request limits/priority/pin、file/cluster等仍不覆盖；多语言/重构/性能-A-B后置门禁未启动。
+
 ## [0.126.0] - 2026-12-23
 
 - **真实实现pull consumer显式max_request请求上限（S120）**：此前忽略consumer config的`max_batch`/`max_expires`/`max_bytes`。现在js_consumer_next在解析请求与读取consumer config后、任何等待/交付前校验：batch>max_batch→409 `Exceeded MaxRequestBatch of N`；非0 expires>max_expires→409 `Exceeded MaxRequestExpires of <Go duration>`；max_bytes>max_bytes上限→409 `Exceeded MaxRequestMaxBytes of N`。响应为上游相同裸状态头，不交付、不创建等待者；等于上限仍有效。新增js_go_duration_string覆盖常见ns/µs/ms/s格式。

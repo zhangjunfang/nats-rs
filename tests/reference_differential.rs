@@ -8102,6 +8102,161 @@ async fn run_official_pull_max_request_limits_suite(
     events
 }
 
+async fn run_official_pull_waiting_heartbeat_after_delivery_suite(
+    binary: &Path,
+    client_port: u16,
+    monitor_port: u16,
+    store_dir: &Path,
+) -> Vec<Value> {
+    let child = Command::new(binary)
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &client_port.to_string(),
+            "-m",
+            &monitor_port.to_string(),
+            "--name",
+            "officialpullhbdelivered",
+            "--jetstream",
+            "--store_dir",
+            &store_dir.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap_or_else(|error| panic!("start {}: {error}", binary.display()));
+    let _guard = ChildGuard(child);
+    connect_with_timeout(client_port);
+    connect_with_timeout(monitor_port);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{client_port}"))
+        .await
+        .expect("official async-nats connect");
+    let mut events = Vec::new();
+    let mut observe = |path: &str| {
+        let mut value = http_json(monitor_port, path);
+        normalize(&mut value, "");
+        events.push(value);
+    };
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official nats.rs create delivered heartbeat stream");
+    let _consumer: async_nats::jetstream::consumer::PullConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("C1".to_owned()),
+            filter_subject: "orders.>".to_owned(),
+            deliver_policy: async_nats::jetstream::consumer::DeliverPolicy::All,
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ack_wait: Duration::from_secs(30),
+            ..Default::default()
+        })
+        .await
+        .expect("official nats.rs create delivered heartbeat consumer");
+    official_publish(&jetstream, "orders.new", b"a").await;
+    official_publish(&jetstream, "orders.new", b"b").await;
+    let inbox = client.new_inbox();
+    let mut replies = client
+        .subscribe(inbox.clone())
+        .await
+        .expect("subscribe delivered heartbeat inbox");
+    client
+        .flush()
+        .await
+        .expect("flush delivered heartbeat inbox");
+    client
+        .publish_with_reply(
+            "$JS.API.CONSUMER.MSG.NEXT.ORDERS.C1",
+            inbox,
+            serde_json::json!({
+                "batch": 3,
+                "max_bytes": 200,
+                "expires": 1_000_000_000u64,
+                "idle_heartbeat": 100_000_000u64
+            })
+            .to_string()
+            .into(),
+        )
+        .await
+        .expect("publish delivered heartbeat request");
+    client
+        .flush()
+        .await
+        .expect("flush delivered heartbeat request");
+    let first = tokio::time::timeout(Duration::from_secs(2), replies.next())
+        .await
+        .expect("delivered heartbeat first message timed out")
+        .expect("delivered heartbeat replies ended before first");
+    assert_eq!(first.payload.as_ref(), b"a");
+    assert!(first.status.is_none());
+    let second = tokio::time::timeout(Duration::from_secs(2), replies.next())
+        .await
+        .expect("delivered heartbeat second message timed out")
+        .expect("delivered heartbeat replies ended before second");
+    assert_eq!(second.payload.as_ref(), b"b");
+    assert!(second.status.is_none());
+    observe("/jsz?consumers=1");
+    let heartbeat = tokio::time::timeout(Duration::from_secs(2), replies.next())
+        .await
+        .expect("delivered heartbeat status timed out")
+        .expect("delivered heartbeat replies ended before heartbeat");
+    assert_eq!(
+        heartbeat.status,
+        Some(async_nats::StatusCode::IDLE_HEARTBEAT)
+    );
+    let heartbeat_headers = heartbeat
+        .headers
+        .as_ref()
+        .expect("delivered heartbeat headers");
+    assert_eq!(
+        heartbeat_headers
+            .get("Nats-Last-Consumer")
+            .map(|value| value.as_str()),
+        Some("2")
+    );
+    assert_eq!(
+        heartbeat_headers
+            .get("Nats-Last-Stream")
+            .map(|value| value.as_str()),
+        Some("2")
+    );
+    assert!(heartbeat_headers.get("Nats-Pending-Messages").is_none());
+    assert!(heartbeat_headers.get("Nats-Pending-Bytes").is_none());
+    observe("/jsz?consumers=1");
+    official_publish(&jetstream, "orders.new", b"c").await;
+    let third = tokio::time::timeout(Duration::from_secs(2), replies.next())
+        .await
+        .expect("delivered heartbeat third message timed out")
+        .expect("delivered heartbeat replies ended before third");
+    assert_eq!(third.payload.as_ref(), b"c");
+    assert!(third.status.is_none());
+    observe("/jsz?consumers=1");
+    for message in [&first, &second, &third] {
+        let reply = message
+            .reply
+            .clone()
+            .expect("delivered heartbeat ACK reply subject");
+        client
+            .publish(reply, "+ACK".into())
+            .await
+            .expect("publish delivered heartbeat ACK");
+    }
+    client
+        .flush()
+        .await
+        .expect("flush delivered heartbeat ACKs");
+    wait_push_acks(monitor_port);
+    observe("/jsz?consumers=1");
+    events
+}
+
 async fn run_official_pull_max_waiting_heartbeat_suite(
     binary: &Path,
     client_port: u16,
@@ -11048,6 +11203,69 @@ async fn s120_pull_max_request_batch_bytes_expires_rejections_official_nats_rs_c
     }
     eprintln!(
         "S120 pull max_request batch/bytes/expires over-limit requests receive exact 409 descriptions; equal limits remain valid and time out official nats.rs client reference differential: PASS (4 normalized events)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s121_pull_waiting_heartbeat_reports_last_delivered_sequences_official_nats_rs_client_reference_differential()
+ {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let store_dir = unique_workspace("official-s121");
+    let ports = four_ports();
+    let reference_events = run_official_pull_waiting_heartbeat_after_delivery_suite(
+        &reference, ports[0], ports[1], &store_dir,
+    )
+    .await;
+    let candidate_events = run_official_pull_waiting_heartbeat_after_delivery_suite(
+        &candidate, ports[2], ports[3], &store_dir,
+    )
+    .await;
+    let _ = std::fs::remove_dir_all(&store_dir);
+    assert_eq!(reference_events.len(), 4);
+    assert_eq!(candidate_events.len(), 4);
+    for (index, (reference_event, candidate_event)) in reference_events
+        .iter()
+        .zip(candidate_events.iter())
+        .enumerate()
+    {
+        if candidate_event != reference_event {
+            let mut differences = Vec::new();
+            json_differences(reference_event, candidate_event, "", &mut differences);
+            panic!(
+                "official nats.rs S121 delivered heartbeat normalized event {index} differs from nats-server v2.15.4: {differences:#?}"
+            );
+        }
+    }
+    let detail = |index: usize| -> &Value {
+        &reference_events[index]["account_details"][0]["stream_detail"][0]["consumer_detail"][0]
+    };
+    for index in [0, 1] {
+        assert_eq!(detail(index)["delivered"]["consumer_seq"], 2);
+        assert_eq!(detail(index)["delivered"]["stream_seq"], 2);
+        assert_eq!(detail(index)["ack_floor"]["consumer_seq"], 0);
+        assert_eq!(detail(index)["ack_floor"]["stream_seq"], 0);
+        assert_eq!(detail(index)["num_ack_pending"], 2);
+        assert_eq!(detail(index)["num_pending"], 0);
+        assert_eq!(detail(index)["num_waiting"], 1);
+    }
+    assert_eq!(detail(2)["delivered"]["consumer_seq"], 3);
+    assert_eq!(detail(2)["delivered"]["stream_seq"], 3);
+    assert_eq!(detail(2)["ack_floor"]["consumer_seq"], 0);
+    assert_eq!(detail(2)["ack_floor"]["stream_seq"], 0);
+    assert_eq!(detail(2)["num_ack_pending"], 3);
+    assert_eq!(detail(2)["num_pending"], 0);
+    assert_eq!(detail(2)["num_waiting"], 0);
+    assert_eq!(detail(3)["delivered"]["consumer_seq"], 3);
+    assert_eq!(detail(3)["delivered"]["stream_seq"], 3);
+    assert_eq!(detail(3)["ack_floor"]["consumer_seq"], 3);
+    assert_eq!(detail(3)["ack_floor"]["stream_seq"], 3);
+    assert_eq!(detail(3)["num_ack_pending"], 0);
+    assert_eq!(detail(3)["num_pending"], 0);
+    assert_eq!(detail(3)["num_waiting"], 0);
+    eprintln!(
+        "S121 pull waiting heartbeat after partial delivery reports Nats-Last-Consumer2/Last-Stream2 then remaining message completes batch official nats.rs client reference differential: PASS (4 normalized events)"
     );
 }
 
