@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.99.0）
+# 架构与并发模型（v0.100.0）
 
 ## 模块
 
@@ -91,7 +91,9 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.99.0 的事务边界
+## v0.100.0 的事务边界
+
+- **pull waiting超时408状态头（v0.100）**：`js_expire_pull_waiters`保留过期waiter的reply与remaining；`js_pull_request_timeout_header(remaining)`生成`NATS/1.0 408 Request Timeout\r\nNats-Pending-Messages: <remaining>\r\nNats-Pending-Bytes: 0\r\n\r\n`，与上游jsPullRequestTimeoutT形式一致（bytes子集仅0）。到期仍按数量递减waiting_count、移除空队列；原生单元测试断言完整头字符串，S86端到端验证客户端在到期后结束。未实现max_bytes/Pending-Bytes非0。
 
 - **last_per_subject TTL到期验证（S92）**：不修改交付算法；`js_expire_stream`在JS API触发时按max_age移除过期消息，`js_consumer_next`已有的`effective_skip_list`仅保留现存seq，因此TTL删除的快照项与S85 STREAM.MSG.DELETE同样被剪除；`js_consumer_json.num_pending`只计现存skip项和skip_resume后新消息。S92以500ms max_age验证消息TTL过期后pending归0、后续a4/c1/a5无重复交付；不声明独立后台到期定时精度或TTL与其他reset/集群组合。
 
@@ -423,3 +425,5 @@ Arc<ServerShared>
 - v0.98 S91：max_waiting溢出时若idle_heartbeat非0静默不回复/不登记，保持原waiter；官方带heartbeat第二请求250ms仍Pending不立即409，4事件通过。
 
 - v0.99 S92：新增last_per_subject max_age=500ms官方TTL到期差分；有效skip-list剪除过期项、后续a4/c1/a5无重复，4事件通过（复用既有逻辑，无服务端改动）。
+
+- v0.100：pull waiting 408头补Nats-Pending-Messages/Nats-Pending-Bytes；纯函数单元测试+既有S86回归；版本0.100不是1.0。

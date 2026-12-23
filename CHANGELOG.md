@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.100.0] - 2026-12-23
+
+- **真实补齐 pull waiting 超时状态帧的 pending 头**：上游超时常量`jsPullRequestTimeoutT`为`NATS/1.0 408 Request Timeout\r\nNats-Pending-Messages: <wr.n>\r\nNats-Pending-Bytes: <wr.b>\r\n\r\n`，此前候选只发送裸408状态。`js_expire_pull_waiters`现在在过期移除时同时保留waiter的reply与remaining，调用纯函数`js_pull_request_timeout_header(remaining)`格式化`Nats-Pending-Messages: <remaining>`及`Nats-Pending-Bytes: 0`头后发送，并保持waiting_count递减/queues清理不变。max_bytes仍未实现，故Pending-Bytes只声明0字节请求子集。
+- 新增原生单元测试`pull_waiting_timeout_status_includes_pending_headers`断言remaining=3与0的完整408头字符串；既有官方S86 fetch空等待到期测试继续端到端验证408结束客户端流；全量55官方/raw参考差分回归通过。本版**没有新增官方S93场景**，官方客户端harness仍53个、参考差分55测试/333 events。
+- 版本号到0.100.0只是0.99.0之后的下一语义版本，**不代表达到1.0**：1.0 readiness仍**未达到**，不创建v1.0.0；多语言客户端矩阵/重构/性能A-B仍后置。
+- **160通过**：库单元36（新增1） + authorization6 + core15 + governance8 + TLS3 + monitoring17 + JetStream20 + Rust参考差分55 /333 normalized events；版本0.100.0、44场景/220图；Rust-only clean WSL通过（Kiri CLI缺失，sha256固定官方下载参考回退）；旧Python套件本版未计通过。仍不覆盖max_bytes/Pending-Bytes非0、精确心跳相位、部分快照max_ack截断/重置/重连/集群等。
+
 ## [0.99.0] - 2026-12-23
 
 - **新增 last_per_subject TTL 到期边界验证（S92，无服务端逻辑改动）**：v0.92的`effective_skip_list`按`stream.messages.contains_key`剪枝机制同时适用于TTL过期删除；本轮不修改交付代码，新增官方差分防止回归并覆盖此前文档标注未测的TTL边界。

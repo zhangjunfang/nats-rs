@@ -2971,7 +2971,7 @@ fn js_expire_pull_waiters(state: &mut State) {
                     .expires_at
                     .is_some_and(|expires_at| now >= expires_at)
                 {
-                    expired.push(waiter.reply.clone());
+                    expired.push((waiter.reply.clone(), waiter.remaining));
                     false
                 } else {
                     true
@@ -2991,15 +2991,17 @@ fn js_expire_pull_waiters(state: &mut State) {
                 consumer.waiting_count = consumer.waiting_count.saturating_sub(expired.len());
             }
         }
-        for reply in expired {
-            state.publish_internal_reply(
-                &reply,
-                None,
-                Some(b"NATS/1.0 408 Request Timeout\r\n\r\n"),
-                b"",
-            );
+        for (reply, remaining) in expired {
+            let header = js_pull_request_timeout_header(remaining);
+            state.publish_internal_reply(&reply, None, Some(header.as_bytes()), b"");
         }
     }
+}
+
+fn js_pull_request_timeout_header(remaining: usize) -> String {
+    format!(
+        "NATS/1.0 408 Request Timeout\r\nNats-Pending-Messages: {remaining}\r\nNats-Pending-Bytes: 0\r\n\r\n"
+    )
 }
 
 fn js_send_pull_waiters_heartbeats(state: &mut State) {
@@ -5998,5 +6000,17 @@ mod tests {
         )
         .0;
         assert!(push.get("max_waiting").is_none());
+    }
+
+    #[test]
+    fn pull_waiting_timeout_status_includes_pending_headers() {
+        assert_eq!(
+            js_pull_request_timeout_header(3),
+            "NATS/1.0 408 Request Timeout\r\nNats-Pending-Messages: 3\r\nNats-Pending-Bytes: 0\r\n\r\n"
+        );
+        assert_eq!(
+            js_pull_request_timeout_header(0),
+            "NATS/1.0 408 Request Timeout\r\nNats-Pending-Messages: 0\r\nNats-Pending-Bytes: 0\r\n\r\n"
+        );
     }
 }

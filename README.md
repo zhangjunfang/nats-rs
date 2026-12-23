@@ -1,10 +1,10 @@
 # nats-rs
 
-用 Rust 实现的 NATS 服务器，当前版本 `v0.99.0`，以
+用 Rust 实现的 NATS 服务器，当前版本 `v0.100.0`，以
 [`nats-server v2.15.4`](https://github.com/nats-io/nats-server/releases/tag/v2.15.4)
 （提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）为逐场景行为基线。
 
-> **范围声明**：`v0.99.0` 已实现并差分验证四十四个核心场景：发布订阅与 headers、
+> **范围声明**：`v0.100.0` 已实现并差分验证四十四个核心场景：发布订阅与 headers、
 > 简单及多用户认证、每用户 publish/subscribe allow/deny（含投递期 deny）、
 > 服务端 PING/PONG keepalive、最大连接数与每连接最大订阅数、TLS/mTLS 与 TLS handshake-first、
 > HTTP `/healthz`、`/varz`、`/connz` 运维监控、内存 JetStream Stream API 与发布确认、
@@ -23,7 +23,7 @@
 > `/jsz` JetStream 开启的原始空账户投影与 Accounts/分页选项规则、
 > `/accountz` 与 `/subsz` 在 JetStream 开启的 `$G` 动态投影（普通应用主题；JS-on `$SYS` 参考内部统计异步漂移，不声明固定值）。
 > 自 v0.36.0 起，干净环境验证还通过 [Kiri 容器冒烟](docs/kiri-testing.md) 在真实容器中对比候选与官方 nats-server v2.15.4（原始 TCP 协议与 `/jsz`、`/accountz` 投影）。
-> 自 v0.41.0 起，新增 Rust 语言外部参考差分 harness（[rust-testing.md](docs/rust-testing.md)）；自 v0.43.0 起 S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50/S51/S52/S53/S54/S55/S56/S57/S58/S59/S60/S61/S62/S63/S64/S65/S66/S67/S68/S69/S70/S71/S72/S73/S74/S75/S76/S77/S78/S79/S80/S81/S82/S83/S84/S85/S86/S87/S88/S89/S90/S91/S92 外部参考差分测试客户端使用官方 nats-io/nats.rs `async-nats 0.53.0`（[nats-rs-client-testing.md](docs/nats-rs-client-testing.md)）；历史 Python 辅助校验仍在迁移中。v0.99.0 的 S76–S92 覆盖单节点内存 push 的 `ack_wait` 主动定时重投、`max_deliver=1` 到期耗尽不重投、delayed NAK 自动重投、consumer `deliver_policy=by_start_sequence`/`by_start_time` 起始选择、`deliver_group` 队列成员随机起点分发、`push_bound` 生命周期、`headers_only` `Nats-Msg-Size`、pull `deliver_policy=last_per_subject` 初始每subject末条快照 skip-list/后续新消息/删除与TTL到期剪枝，以及 **pull waiting：单条fetch等待唤醒/到期清理、batch跨发布部分填充与动态 `num_waiting`、no_wait部分排空终止、max_waiting=1拒绝第二并发waiter、断开/兴趣丢失清理孤儿waiter、idle heartbeat 100状态维持等待、带心跳溢出请求不立即409**（S86–S92）。1.0 就绪评估见 [docs/release-1.0-readiness.md](docs/release-1.0-readiness.md)：**未达到 1.0**，当前不等同于完整 push 或全量 1:1。
+> 自 v0.41.0 起，新增 Rust 语言外部参考差分 harness（[rust-testing.md](docs/rust-testing.md)）；自 v0.43.0 起 S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50/S51/S52/S53/S54/S55/S56/S57/S58/S59/S60/S61/S62/S63/S64/S65/S66/S67/S68/S69/S70/S71/S72/S73/S74/S75/S76/S77/S78/S79/S80/S81/S82/S83/S84/S85/S86/S87/S88/S89/S90/S91/S92 外部参考差分测试客户端使用官方 nats-io/nats.rs `async-nats 0.53.0`（[nats-rs-client-testing.md](docs/nats-rs-client-testing.md)）；历史 Python 辅助校验仍在迁移中。v0.100.0 的 S76–S92 覆盖单节点内存 push 的 `ack_wait` 主动定时重投、`max_deliver=1` 到期耗尽不重投、delayed NAK 自动重投、consumer `deliver_policy=by_start_sequence`/`by_start_time` 起始选择、`deliver_group` 队列成员随机起点分发、`push_bound` 生命周期、`headers_only` `Nats-Msg-Size`、pull `deliver_policy=last_per_subject` 初始每subject末条快照 skip-list/后续新消息/删除与TTL到期剪枝，以及 **pull waiting：单条fetch等待唤醒/到期清理、batch跨发布部分填充与动态 `num_waiting`、no_wait部分排空终止、max_waiting=1拒绝第二并发waiter、断开/兴趣丢失清理孤儿waiter、idle heartbeat 100状态维持等待、带心跳溢出请求不立即409**（S86–S92）；v0.100.0 补齐408超时状态帧的Nats-Pending-Messages/Nats-Pending-Bytes头。1.0 就绪评估见 [docs/release-1.0-readiness.md](docs/release-1.0-readiness.md)：**未达到 1.0**，当前不等同于完整 push 或全量 1:1。
 > 它**不是**完整 `nats-server 2.15.4` 的替代品；
 > JetStream、集群、TLS、nkey/JWT/operator、MQTT、WebSocket、完整配置文件/热重载、
 > 监控等尚未实现。总体 1:1 目标仍在后续轮次推进，
@@ -267,11 +267,11 @@ bash scripts/clean-test.sh
 
 最近一次验证的命令、计数、报告路径和覆盖边界见
 [docs/verification.md](docs/verification.md)。证据文件保存在
-`artifacts/verification/v0.99.0/`（历史版本的证据仍保留在各自目录）。
+`artifacts/verification/v0.100.0/`（历史版本的证据仍保留在各自目录）。
 
 ## 版本
 
-- Rust 包/标签：`0.99.0` / `v0.99.0`（[CHANGELOG.md](CHANGELOG.md)）
+- Rust 包/标签：`0.100.0` / `v0.100.0`（[CHANGELOG.md](CHANGELOG.md)）
 - 被追踪的 nats-server：`2.15.4`
 - `INFO.version`：`2.15.4`（客户端协议能力目标）；`nats-rs --version` 报告 Rust 产物版本
 - 上游源码提交与参考二进制 SHA-256 见 [docs/upstream-baseline.md](docs/upstream-baseline.md)
@@ -322,7 +322,7 @@ docs/verification.md         干净环境、结果与覆盖边界
 docs/release-1.0-readiness.md 1.0 release 就绪评估、门禁与多语言/重构/A-B后置条件
 scripts/clean-test.sh        干净环境一键验证
 scripts/check-version.sh     版本/文档同步检查
-artifacts/verification/      各版本实测报告与日志（当前 v0.99.0 及历史版本）
+artifacts/verification/      各版本实测报告与日志（当前 v0.100.0 及历史版本）
 docs/kiri-testing.md         Kiri 容器冒烟说明、7检查、清理与边界
 docs/rust-testing.md         Rust测试代码、外部参考差分harness与遗留Python迁移状态
 docs/nats-rs-client-testing.md 官方 async-nats 官方客户端测试、发现的零限制bug与修复

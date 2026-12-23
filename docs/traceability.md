@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.99.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.100.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1209,3 +1209,10 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - 本轮无服务端代码修改，新增官方差分防回归。
 - **S92** `s92_pull_last_per_subject_ttl_expiry_official_nats_rs_client_reference_differential`：ORDERS memory max_age=500ms；发a1(1)/b1(2)/a2(3)/b2(4)/a3(5)，创建C1 LastPerSubject explicit ACK orders.>；快照pending2 delivered0/3 floor0/3；等850ms后官方get_stream刷新（API total2→3），监控stream消息清空、pending0、delivered0/3 floor0/3；发a4(6)/c1(7)只交付并ACK这两条，delivered2/7 floor2/7 pending0 ack0；再发a5(8)直接交付a5而不再重复a4/c1，最终delivered3/8 floor3/8 pending0 ack0。
 - **4 normalized events** 候选=参考，event0 API2/0/5，event1/2/3 API3/0/5，实际PASS；计数Rust总**159**（库单元35+core15+governance8+authorization6+TLS3+monitoring17+JetStream20+Rust参考差分55）；参考差分55测试/**333 normalized events**（raw2+official53，其中S92 4）；版本0.99.0、44场景/220图；Rust-only clean WSL通过（sha256固定官方下载参考回退）；旧Python本版未计通过；TTL过期由API触发js_expire_stream，不声明独立后台定时精度；仍不覆盖部分交付max_ack截断/重置/重连/集群等；1.0仍未达到，多语言/重构/A-B未启动。
+
+
+## v0.100.0（pull waiting 408 timeout pending headers）
+
+- 上游依据：consumer.go `jsPullRequestTimeoutT = "NATS/1.0 408 Request Timeout\r\n%s: %d\r\n%s: %d\r\n\r\n"`，携带Nats-Pending-Messages与Nats-Pending-Bytes。
+- 实现：js_expire_pull_waiters过期时记录(reply,remaining)；js_pull_request_timeout_header格式化408加两项pending头（bytes暂固定0）；新增原生单元pull_waiting_timeout_status_includes_pending_headers断言remaining3与0完整字符串；S86端到端空等待超时仍结束客户端流。
+- 计数：Rust总**160**（库单元36 + authorization6 + core15 + governance8 + TLS3 + monitoring17 + JetStream20 + Rust参考差分55）；参考差分仍55测试/**333 normalized events**（raw2+official53），无新增官方场景；版本0.100.0、44场景/220图；Rust-only clean WSL通过（sha256固定官方下载参考回退）；旧Python本版未计通过。版本号0.100.0不是1.0：1.0仍未达到，不创建v1.0.0；多语言/重构/性能A-B未启动；max_bytes/Pending-Bytes非0、复杂优先级/重投/精确心跳相位等仍未覆盖。

@@ -146,7 +146,7 @@
 
 ## 测试计数与 clean-test
 
-- Rust 总 **159通过**：库单元**35** + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream **20** + Rust参考差分 **55**（2原始TCP Rust harness + **53**官方 async-nats客户端 harness：S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50/S51/S52/S53/S54/S55/S56/S57/S58/S59/S60/S61/S62/S63/S64/S65/S66/S67/S68/S69/S70/S71/S72/S73/S74/S75/S76/S77/S78/S79/S80/S81/S82/S83/S84/S85/S86/S87/S88/S89/S90/S91/S92）。
+- Rust 总 **160通过**：库单元**36**（新增408头断言） + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream **20** + Rust参考差分 **55**（2原始TCP Rust harness + **53**官方 async-nats客户端 harness：S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50/S51/S52/S53/S54/S55/S56/S57/S58/S59/S60/S61/S62/S63/S64/S65/S66/S67/S68/S69/S70/S71/S72/S73/S74/S75/S76/S77/S78/S79/S80/S81/S82/S83/S84/S85/S86/S87/S88/S89/S90/S91/S92）。
 - 普通 cargo test 无 env：55个参考差分条件skip返回计通过；Rust原生回归默认实际运行（库单元35）。`tests/jetstream.rs` 回归与官方客户端typed Config同构，任何环境都运行。
 - clean-test仍77步，第77步设置env运行13个参考差分（日志110）；summary包含官方客户端 S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50 checks/events。
 - **v0.44.0/v0.45.0 实际 clean 证据**：PyPI/GitHub/crates.io网络不可用，传统Python77步套件未通过、不计；新增并运行 `scripts/clean-rust-test.sh` Rust-only clean WSL：全新工作根/CARGO_HOME/target，Rust114通过0失败（v0.52），参考差分13测试/127 normalized events实际PASS（日志110），summary `passed:true`/`legacy_python_clean_test:not-run-offline`。传统套件最后通过证据仍为v0.43。
@@ -438,6 +438,12 @@
 - **4 normalized events** 候选=参考：event0创建后 delivered0/3、floor0/3、pending2、ack0、API2/0/5；event1 TTL过期刷新后 delivered0/3、floor0/3、pending0、ack0、API3/0/5；event2 a4/c1交付ACK后 delivered2/7、floor2/7、pending0、ack0；event3 a5交付ACK后 delivered3/8、floor3/8、pending0、ack0；实际PASS。
 - **覆盖说明（无服务端逻辑改动）**：复用v0.92 effective_skip_list按现存消息剪枝；新增官方差分覆盖此前未测TTL边界。TTL过期由JS API触发的js_expire_stream同步，不声明独立后台定时精度。
 - 边界：仍不覆盖部分快照交付max_ack截断/重置/重连/集群等；waiting的max_bytes/Pending-Bytes非0等仍未覆盖。Rust总159、参考差分55/333（official53），版本0.99.0，44场景/220图，Rust-only clean WSL通过（sha256固定官方参考回退）。1.0仍未达到，多语言/重构/性能A-B后置门禁未启动。
+
+
+### v0.100.0 新增：pull waiting 408超时pending头（无新增官方场景）
+
+- `js_expire_pull_waiters`保留过期waiter的reply/remaining，`js_pull_request_timeout_header`生成`NATS/1.0 408 Request Timeout\r\nNats-Pending-Messages: <remaining>\r\nNats-Pending-Bytes: 0\r\n\r\n`；原生库单测`pull_waiting_timeout_status_includes_pending_headers`断言remaining=3与0完整字符串。
+- 既有官方S86空fetch到期仍端到端验证客户端流在超时后结束；本轮未新增官方S93，官方harness仍53个、参考差分55/333。库单元由35→36，Rust总160。版本0.100.0不是1.0；1.0仍未达到，多语言/重构/A-B后置门禁未启动。max_bytes/Pending-Bytes非0、精确相位/优先级/复杂重投等仍未覆盖。
 
 
 ### 1.0 release 门禁
