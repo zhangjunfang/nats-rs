@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.127.0）
+# 架构与并发模型（v0.128.0）
 
 ## 模块
 
@@ -91,7 +91,9 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.127.0 的事务边界
+## v0.128.0 的事务边界
+
+- **CONSUMER.UPDATE max_request_limit字段（S122）**：js_apply_consumer_update此前遗漏max_batch/max_bytes/max_expires，返回成功却继续使用旧限额。现在用新config三者更新consumer.config；缺省/0时移除键以表示无上限，非0覆盖。js_consumer_next下一次pull请求即读取新值；官方S122验证2/200/500ms→5/300/1s并检查updated.info。清零回退代码已实现但未单独官方。
 
 - **部分交付后idle heartbeat last-seq（S121）**：沿用手动wait队列与S119发送逻辑，无新增服务端代码。batch3/max_bytes200初始只有a,b，交付2条后等待者仍存活；100 Idle Heartbeat的Nats-Last-Consumer/Stream为consumer delivered_consumer_seq/stream_seq=2/2；后续c交付完成batch，证实last头动态对应当前已交付状态且等待预算未被heartbeat清空。
 
@@ -535,3 +537,5 @@ Arc<ServerShared>
 - v0.126 S120：显式pull max_request batch/bytes/expires上限与精确409描述，4事件通过。
 
 - v0.127 S121：部分交付后idle heartbeat last-sequence2/2与剩余batch继续，4事件通过（无新增服务端逻辑）。
+
+- v0.128 S122：CONSUMER.UPDATE max_request_batch/max_bytes/max_expires新值立即生效，5事件通过。

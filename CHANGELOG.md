@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.128.0] - 2026-12-23
+
+- **真实修复CONSUMER.UPDATE忽略max_request_limit字段（S122）**：js_apply_consumer_update此前不复制max_batch/max_bytes/max_expires，更新返回成功但旧上限仍生效。现在从新config复制三者；新值缺省/为0时从config对象移除以反映无上限，非0保留。官方S122单独验证2/200/500ms更新到5/300/1s，未单独验证清零回退。
+- 官方 `async-nats 0.53.0` **S122** `s122_pull_consumer_update_max_request_limits_official_nats_rs_client_reference_differential`：empty pull C1初始max_batch2/max_bytes200/max_expires500ms→typed update到5/300/1s；官方updated.info.config断言三者新值。随后raw请求batch3/max_bytes100/expires100ms**不再按旧batch2拒绝**，合法等待后408 pending messages3/bytes100；batch6→409 Exceeded MaxRequestBatch of5；max_bytes301→409 Exceeded MaxRequestMaxBytes of300；expires1.5s→409 Exceeded MaxRequestExpires of1s。监控event0更新后，event1允许超旧限请求timeout，event2-4三种新限拒绝；全程delivered0/ack0/pending0/waiting0。
+- **5 normalized events** 候选=参考，实际PASS。Rust总**190通过**：库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分**85**（raw2+official83）/ **443 normalized events**；版本0.128.0、44场景/220图；Rust-only clean WSL通过（Kiri CLI缺失，sha256固定官方下载参考回退）；旧Python本版未计通过。1.0 readiness仍**未达到1.0**（不创建v1.0.0）；account默认request limits继承/priority/pin、file/cluster等仍不覆盖；多语言/重构/性能-A-B后置门禁未启动。
+
 ## [0.127.0] - 2026-12-23
 
 - **新增部分交付后pull idle heartbeat last-seq官方验证（S121，无新增服务端逻辑）**：验证S119修正的last-seq头在非0交付状态仍与参考一致，并验证等待请求剩余batch在heartbeat后继续存活。

@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.127.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.128.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1407,6 +1407,12 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - 无新增服务端逻辑；验证S119的last-seq头与等待状态在已交付2条后正确：a,b先交付未ACK，等待第3条期间100 Idle Heartbeat为Nats-Last-Consumer2/Last-Stream2无pending头；随后发布c完成batch。
 - **S121** `s121_pull_waiting_heartbeat_reports_last_delivered_sequences_official_nats_rs_client_reference_differential`：batch3/max_bytes200/expires1s/idle100ms；a,b交付监控delivered2/2 ack2 waiting1 pending0；heartbeat监控同状态；c交付delivered3/3 ack3 waiting0；ACK全部后floor3/3 ack0。
 - **4 normalized events** 候选=参考，实际PASS。计数Rust总**189**（库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分84）；参考差分84测试/**438 normalized events**（raw2+official82，其中S1214）；版本0.127.0、44场景/220图；Rust-only clean WSL通过（sha256固定官方参考回退）；旧Python本版未计通过；仍不覆盖account默认request limits/priority/pin、file/cluster等；1.0仍未达到，多语言/重构/A-B未启动。
+
+
+## v0.128.0（S122 CONSUMER.UPDATE max_request limits）
+
+- 真实修复：js_apply_consumer_update遗漏max_batch/max_bytes/max_expires；现复制新值，零/缺省移除键，非0立即生效。S122验证2/200/500ms→5/300/1s并断言updated.info。
+- **5 normalized events** 候选=参考：event0更新后；event1原被旧batch2拒绝的batch3现在合法并timeout408(Pending3/Bytes100)；event2 batch6→409 MaxRequestBatch5；event3 max_bytes301→409 MaxRequestMaxBytes300；event4 expires1.5s→409 MaxRequestExpires1s。实际PASS。计数Rust总**190**（库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分85）；参考差分85测试/**443 normalized events**（raw2+official83，其中S1225）；版本0.128.0、44场景/220图；Rust-only clean WSL通过（sha256固定官方参考回退）；旧Python本版未计通过；仍不覆盖account默认request limits/priority/pin、file/cluster等；1.0仍未达到，多语言/重构/A-B未启动。
 
 
 ## v0.125.0（S119 pull等待timeout/idle heartbeat头）

@@ -146,8 +146,8 @@
 
 ## 测试计数与 clean-test
 
-- Rust 总 **189通过**：库单元**36** + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream **20** + Rust参考差分 **84**（2原始TCP Rust harness + **82**官方 async-nats客户端 harness：S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50/S51/S52/S53/S54/S55/S56/S57/S58/S59/S60/S61/S62/S63/S64/S65/S66/S67/S68/S69/S70/S71/S72/S73/S74/S75/S76/S77/S78/S79/S80/S81/S82/S83/S84/S85/S86/S87/S88/S89/S90/S91/S92/S93/S94/S95/S96/S97/S98/S99/S100/S101/S102/S103/S104/S105/S106/S107/S108/S109/S110/S111/S112/S113/S114/S115/S116/S117/S118/S119/S120/S121）。
-- 普通 cargo test 无 env：84个参考差分条件skip返回计通过；Rust原生回归默认实际运行（库单元36）。`tests/jetstream.rs` 回归与官方客户端typed Config同构，任何环境都运行。
+- Rust 总 **190通过**：库单元**36** + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream **20** + Rust参考差分 **85**（2原始TCP Rust harness + **83**官方 async-nats客户端 harness：S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50/S51/S52/S53/S54/S55/S56/S57/S58/S59/S60/S61/S62/S63/S64/S65/S66/S67/S68/S69/S70/S71/S72/S73/S74/S75/S76/S77/S78/S79/S80/S81/S82/S83/S84/S85/S86/S87/S88/S89/S90/S91/S92/S93/S94/S95/S96/S97/S98/S99/S100/S101/S102/S103/S104/S105/S106/S107/S108/S109/S110/S111/S112/S113/S114/S115/S116/S117/S118/S119/S120/S121/S122）。
+- 普通 cargo test 无 env：85个参考差分条件skip返回计通过；Rust原生回归默认实际运行（库单元36）。`tests/jetstream.rs` 回归与官方客户端typed Config同构，任何环境都运行。
 - clean-test仍77步，第77步设置env运行13个参考差分（日志110）；summary包含官方客户端 S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50 checks/events。
 - **v0.44.0/v0.45.0 实际 clean 证据**：PyPI/GitHub/crates.io网络不可用，传统Python77步套件未通过、不计；新增并运行 `scripts/clean-rust-test.sh` Rust-only clean WSL：全新工作根/CARGO_HOME/target，Rust114通过0失败（v0.52），参考差分13测试/127 normalized events实际PASS（日志110），summary `passed:true`/`legacy_python_clean_test:not-run-offline`。传统套件最后通过证据仍为v0.43。
 - 客户端依赖来自 nats-io/nats.rs 的 crates.io 发布；WSL干净环境编译缓存独立，随后清理。
@@ -670,6 +670,13 @@
 - Rust总189、参考差分84/438（official82），版本0.127.0，44场景/220图，Rust-only clean WSL通过（sha256固定官方参考回退）。1.0仍未达到，多语言/重构/性能A-B后置门禁未启动。
 
 
-### 1.0 release 门禁
+### v0.128.0 新增：S122 CONSUMER.UPDATE max_request limits
 
+`s122_pull_consumer_update_max_request_limits_official_nats_rs_client_reference_differential`：pull C1 max_batch2/max_bytes200/max_expires500ms→typed update5/300/1s；type info断言新值；旧限batch3合法timeout，batch6/max_bytes301/expires1.5s按新限409；5事件。
+
+- **真实修复**：js_apply_consumer_update复制max_batch/max_bytes/max_expires，非0立即生效；零/缺省移除键但清零回退未单独官方。
+- Rust总190、参考差分85/443（official83），版本0.128.0，44场景/220图，Rust-only clean WSL通过（sha256固定官方参考回退）。1.0仍未达到，多语言/重构/性能A-B后置门禁未启动。
+
+
+### 1.0 release 门禁
 新增 [release-1.0-readiness.md](release-1.0-readiness.md)：当前仅单节点内存与部分协议/监控/安全子集，持久化、集群、完整JetStream/ordered/账户/传输等 P0 未完成，**未达到1.0，不创建v1.0.0**。官方多语言客户端测试矩阵、集中重构、性能A/B仅在达到1.0后启动，本轮未执行也不声称通过。

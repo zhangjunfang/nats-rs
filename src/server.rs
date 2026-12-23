@@ -2682,6 +2682,20 @@ fn js_apply_consumer_update(consumer: &mut JsConsumer, new_config: &Value) -> Re
             }
         }
     }
+    if let Some(config) = consumer.config.as_object_mut() {
+        for field in ["max_batch", "max_bytes", "max_expires"] {
+            let value = new_config
+                .get(field)
+                .cloned()
+                .unwrap_or(serde_json::json!(0));
+            let is_zero = value.as_i64() == Some(0) || value.as_u64() == Some(0);
+            if is_zero {
+                config.remove(field);
+            } else {
+                config.insert(field.to_owned(), value);
+            }
+        }
+    }
     let new_filters = js_consumer_filter_subjects(new_config);
     if new_filters != consumer.filter_subjects {
         consumer.filter_subjects = new_filters;
