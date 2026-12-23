@@ -3191,28 +3191,38 @@ fn js_pull_request_timeout_header(remaining: usize, pending_bytes: u64) -> Strin
 fn js_send_pull_waiters_heartbeats(state: &mut State) {
     let now = tokio::time::Instant::now();
     let mut due = Vec::new();
-    for queue in state.js_pull_waiters.values_mut() {
-        for waiter in queue.iter_mut() {
-            if waiter.idle_heartbeat.is_zero() {
-                continue;
-            }
-            let Some(next_heartbeat) = waiter.next_heartbeat else {
-                waiter.next_heartbeat = Some(now + waiter.idle_heartbeat);
-                continue;
-            };
-            if now >= next_heartbeat {
-                due.push((
-                    waiter.reply.clone(),
-                    waiter.remaining,
-                    waiter.remaining_bytes,
-                ));
-                waiter.next_heartbeat = Some(now + waiter.idle_heartbeat);
+    let keys: Vec<(String, String)> = state.js_pull_waiters.keys().cloned().collect();
+    for key in keys {
+        let (last_consumer, last_stream) = state
+            .js_streams
+            .get(&key.0)
+            .and_then(|stream| stream.consumers.get(&key.1))
+            .map(|consumer| {
+                (
+                    consumer.delivered_consumer_seq,
+                    consumer.delivered_stream_seq,
+                )
+            })
+            .unwrap_or((0, 0));
+        if let Some(queue) = state.js_pull_waiters.get_mut(&key) {
+            for waiter in queue.iter_mut() {
+                if waiter.idle_heartbeat.is_zero() {
+                    continue;
+                }
+                let Some(next_heartbeat) = waiter.next_heartbeat else {
+                    waiter.next_heartbeat = Some(now + waiter.idle_heartbeat);
+                    continue;
+                };
+                if now >= next_heartbeat {
+                    due.push((waiter.reply.clone(), last_consumer, last_stream));
+                    waiter.next_heartbeat = Some(now + waiter.idle_heartbeat);
+                }
             }
         }
     }
-    for (reply, remaining, pending_bytes) in due {
+    for (reply, last_consumer, last_stream) in due {
         let header = format!(
-            "NATS/1.0 100 Idle Heartbeat\r\nNats-Pending-Messages: {remaining}\r\nNats-Pending-Bytes: {pending_bytes}\r\n\r\n"
+            "NATS/1.0 100 Idle Heartbeat\r\nNats-Last-Consumer: {last_consumer}\r\nNats-Last-Stream: {last_stream}\r\n\r\n"
         );
         state.publish_internal_reply(&reply, None, Some(header.as_bytes()), b"");
     }
