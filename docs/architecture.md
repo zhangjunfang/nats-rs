@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.92.0）
+# 架构与并发模型（v0.93.0）
 
 ## 模块
 
@@ -91,7 +91,9 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.92.0 的事务边界
+## v0.93.0 的事务边界
+
+- **基础 pull waiting requests（S86，P0子集）**：`State.js_pull_waiters: HashMap<(stream,consumer), VecDeque<JsPullWaiter>>`，waiter含reply、remaining、expires_at。`js_consumer_next(..., allow_wait) -> (response, delivered_count)`：`no_wait && expires==0`仍立即404；`no_wait && expires>0`（官方async-nats fetch形态）与普通wait请求在消息不足时登记waiter，expires_ns>0计算`now+expires`，0表示无期限。发布路径在`js_store_message`后立即调用`js_service_pull_waiters_for_stream`；10ms维护tick先过期清理`js_expire_pull_waiters`（返回`NATS/1.0 408 Request Timeout`头并移除），再FIFO调用`js_service_pull_waiters`；后者用剩余batch作为payload递归调用核心`js_consumer_next`且`allow_wait=false`，按实际交付数扣减remaining，满足则弹出，再尝试下一waiter。内部递送、pending/ACK/floor仍在同一State锁内，不跨.await；只支持基础等待/发布唤醒/到期清理，不包含max_waiting上限拒绝、heartbeat、优先级组、完整pull等待监控字段或复杂重投/信号交互。
 
 - **last_per_subject 删除快照项后的剪枝（S85）**：`js_consumer_next` 与 `js_push_deliver` 在各自 `State` 锁内先从快照 `consumer.skip_list` 过滤出 `effective_skip_list`（仅 `stream.messages` 仍存在的seq）；候选选择按有效列表进行；真正修改consumer时用有效列表替换 `skip_list`，若变为空则置 `next_seq=skip_resume+1` 并清除快照模式，使后续交付回到普通 `seq>=next_seq` 分支，不再把创建后新消息按 `seq>skip_resume` 重复选择。删除导致的缺失seq不会永久滞留；TTL/连接重置/集群迁移仍不在本子集声明。
 
@@ -395,3 +397,5 @@ Arc<ServerShared>
 - v0.91 S84：`JsConsumer.skip_list/skip_resume` 与 `JsStartingSelection` 实现 last_per_subject 初始每subject末条快照，pull/push共享候选逻辑并保留后续所有新消息；官方S84通过；S41测试新增外部cid按首现顺序规范映射为6,7,…，解决参考内部cid5/6漂移的偶发失败。
 
 - v0.92 S85：pull/push按现存消息计算 `effective_skip_list`，剪除已删除快照项并在清空时恢复普通 next_seq 分支；官方S85删除seq5后交付b2/a4/c1，新发a5直接交付不重复。
+
+- v0.93 S86：新增js_pull_waiters与维护tick的等待服务/过期清理；fetch no_wait+expires登记等待，发布后唤醒交付，空等待到期返回408结束；官方S86通过。

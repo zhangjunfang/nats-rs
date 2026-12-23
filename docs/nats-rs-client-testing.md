@@ -146,8 +146,8 @@
 
 ## 测试计数与 clean-test
 
-- Rust 总 **152通过**：库单元**35** + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream **20** + Rust参考差分 **48**（2原始TCP Rust harness + **46**官方 async-nats客户端 harness：S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50/S51/S52/S53/S54/S55/S56/S57/S58/S59/S60/S61/S62/S63/S64/S65/S66/S67/S68/S69/S70/S71/S72/S73/S74/S75/S76/S77/S78/S79/S80/S81/S82/S83/S84/S85）。
-- 普通 cargo test 无 env：48个参考差分条件skip返回计通过；Rust原生回归默认实际运行（库单元35）。`tests/jetstream.rs` 回归与官方客户端typed Config同构，任何环境都运行。
+- Rust 总 **153通过**：库单元**35** + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream **20** + Rust参考差分 **49**（2原始TCP Rust harness + **47**官方 async-nats客户端 harness：S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50/S51/S52/S53/S54/S55/S56/S57/S58/S59/S60/S61/S62/S63/S64/S65/S66/S67/S68/S69/S70/S71/S72/S73/S74/S75/S76/S77/S78/S79/S80/S81/S82/S83/S84/S85/S86）。
+- 普通 cargo test 无 env：49个参考差分条件skip返回计通过；Rust原生回归默认实际运行（库单元35）。`tests/jetstream.rs` 回归与官方客户端typed Config同构，任何环境都运行。
 - clean-test仍77步，第77步设置env运行13个参考差分（日志110）；summary包含官方客户端 S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50 checks/events。
 - **v0.44.0/v0.45.0 实际 clean 证据**：PyPI/GitHub/crates.io网络不可用，传统Python77步套件未通过、不计；新增并运行 `scripts/clean-rust-test.sh` Rust-only clean WSL：全新工作根/CARGO_HOME/target，Rust114通过0失败（v0.52），参考差分13测试/127 normalized events实际PASS（日志110），summary `passed:true`/`legacy_python_clean_test:not-run-offline`。传统套件最后通过证据仍为v0.43。
 - 客户端依赖来自 nats-io/nats.rs 的 crates.io 发布；WSL干净环境编译缓存独立，随后清理。
@@ -375,6 +375,15 @@
 - **3 normalized events**：event0 创建后 delivered0/3、floor0/3、pending2、API2/0/5；event1 删除a3并发布新消息后 delivered0/3、floor0/3、pending3、API3/0/5；event2 全部ACK后 delivered4/8、floor4/8、redelivered0、ackpending0、pending0、API3/0/5；候选=参考，实际 PASS。
 - **真实服务端修复**：旧 `skip_list`若包含首次交付前被删除的seq，收集候选时跳过缺失消息但状态不剪除；`skip_list`永久非空使分支反复选「所有seq>skip_resume」的创建后消息，后续重复交付。修复为pull/push先按现存消息计算`effective_skip_list`，候选按有效列表，修改consumer时写回有效列表；剪空则`next_seq=skip_resume+1`回普通分支。
 - 边界：last_per_subject已覆盖快照项被删除后的剪枝与后续新消息无重复；仍不覆盖TTL到期、部分交付max_ack_pending截断后缺失条目、重置/重连/集群。Rust总152、参考差分48/304（official46），版本0.92.0，44场景/220图，Rust-only clean WSL通过。
+
+
+### v0.93.0 新增：S86 基础 pull waiting requests（fetch等待后发布唤醒、空等到期清理）
+
+`s86_pull_waiting_request_official_nats_rs_client_reference_differential`：ORDERS memory/orders.*，官方 typed pull C1 explicit ACK filter orders.> DeliverPolicy::New；先调用官方 `consumer.fetch().max_messages(1).expires(2s).messages()` 并flush，等待120ms后发布 `orders.new=hello`；等待中的官方fetch必须收到hello（info delivered1/stream1/consumer1），ACK；随后再发起空fetch `expires(250ms)`，服务器到期超时后流结束且不得交付消息。
+
+- **3 normalized events**：event0 创建后 delivered0/0、floor0/0、pending0、ackpending0；event1 等待收到hello未ACK delivered1/1、floor0/0、redelivered0、ackpending1、pending0；event2 ACK后 delivered1/1、floor1/1、ackpending0、pending0；API counters全程2/0/5；候选=参考，实际 PASS。
+- **真实服务端实现（P0子集）**：State新增 `js_pull_waiters: HashMap<(stream,consumer),VecDeque<JsPullWaiter>>`（reply/remaining/expires_at）；`js_consumer_next(...,allow_wait)->(response,delivered_count)`仅在 `no_wait&&expires==0` 立即404，`no_wait&&expires>0`（官方async-nats fetch实际发送`no_wait:true,expires:2000000000`）及普通wait消息不足时登记 waiter；新消息入库后调用 `js_service_pull_waiters_for_stream`；10ms维护tick调用 `js_expire_pull_waiters`（删除到期并回复NATS/1.0 408 Request Timeout）与FIFO waiter服务（剩余batch递归核心allow_wait=false，按交付量扣减，满批弹出）。
+- 边界：仅基础等待/发布唤醒/到期清理；不声明max_waiting上限拒绝、等待多批次跨多次发布部分填充的完整监控、优先级组、heartbeat、复杂max_ack_pending/重投交互、signal/reset/恢复。Rust总153、参考差分49/307（official47），版本0.93.0，44场景/220图，Rust-only clean WSL通过。1.0仍未达到，多语言/重构/性能A-B后置门禁未启动。
 
 
 ### 1.0 release 门禁

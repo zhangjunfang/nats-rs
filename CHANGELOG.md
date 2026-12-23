@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.93.0] - 2026-12-23
+
+- **真实实现基础 pull waiting requests（P0 子集）**：`State` 新增 `js_pull_waiters: HashMap<(stream,consumer), VecDeque<JsPullWaiter>>`，waiter保存 reply、剩余batch、过期时刻。`js_consumer_next` 改为返回 `(response, delivered_count)` 并带 `allow_wait`：只有 `no_wait && expires==0` 才立即返回 `NATS/1.0 404 No Messages`；`no_wait && expires>0`（官方 async-nats `fetch()` 的请求形态）与普通 wait 请求在消息不足时登记 waiter（expires=0则无期限），不再立即结束客户端流；batch已满足则直接交付。新增 `js_service_pull_waiters_for_stream`/`js_service_pull_waiters` 在新消息入库后及10ms维护tick中FIFO检查等待请求，按剩余batch复用核心pull交付并以allow_wait=false避免重复登记；全部满足则弹出；`js_expire_pull_waiters` 在维护tick删除过期waiter并返回 `NATS/1.0 408 Request Timeout` 状态头。已有主API入口对CONSUMER.MSG.NEXT传入allow_wait=true。
+- 官方 `async-nats 0.53.0` **S86** `s86_pull_waiting_request_official_nats_rs_client_reference_differential`：ORDERS memory/orders.*，官方typed pull C1 explicit ACK filter orders.> DeliverPolicy::New；先发起 `consumer.fetch().max_messages(1).expires(2s).messages()`，flush并等120ms让服务器登记等待请求，再发布`orders.new=hello`；等待中的官方fetch流必须在1s内收到hello（info delivered1/stream1/consumer1），ACK后完成；随后再发起 `expires(250ms)` 的空fetch，到达到期时间后流结束且不得交付消息（候选服务器返回408并清理waiter）。
+- **3 normalized events** 候选=参考：event0 创建后 delivered0/0、floor0/0、pending0、ackpending0；event1 等到的hello未ACK delivered1/1、floor0/0、redelivered0、ackpending1、pending0；event2 ACK后 delivered1/1、floor1/1、ackpending0、pending0；API counters全程2/0/5；实际PASS。
+- Rust 总 **153通过**：库单元35 + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream20 + Rust参考差分 **49**（raw2 + official47）/ **307 normalized events**；版本0.93.0、44场景/220图；Rust-only clean WSL通过；旧Python套件本版未计通过。1.0 readiness仍**未达到1.0**（不创建v1.0.0）；本次只覆盖基础等待/发布唤醒/到期清理，不声明 max_waiting 上限拒绝、多批次跨多次发布部分填充的所有监控字段、优先级组、heartbeat/Idle Heartbeat、pull waiter与max_ack_pending/重投复杂交互、signal/重置/恢复；多语言客户端矩阵/重构/性能A-B后置门禁未启动。
+
 ## [0.92.0] - 2026-12-23
 
 - **真实修复 `last_per_subject` 快照项被删除后的 stale skip-list 与重复交付**：v0.91 的快照 `skip_list` 若包含在首次交付前被 `STREAM.MSG.DELETE`/TTL删除的seq，候选候选收集会跳过缺失项但从不从状态剪除；`skip_list` 永久非空使 pull/push 持续走「skip项+所有seq>skip_resume」分支，后续 pull/push 会把已交过的创建后消息再次交付。修复：pull `js_consumer_next` 与 push `js_push_deliver` 先计算 `effective_skip_list`（仅现存seq）；候选分支按有效列表；进入consumer修改时用有效列表替换 `consumer.skip_list`，若剪空则 `next_seq=skip_resume+1` 并回到普通 `seq>=next_seq` 分支；到期/TTL/删除后不再重复旧新消息。既有S84/ KV ordered回归通过。

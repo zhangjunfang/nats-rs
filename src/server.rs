@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::io;
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, AtomicUsize, Ordering};
@@ -298,6 +298,14 @@ struct State {
     js_api_total: u64,
     js_api_errors: u64,
     js_api_metrics_exact: bool,
+    js_pull_waiters: HashMap<(String, String), VecDeque<JsPullWaiter>>,
+}
+
+#[derive(Clone)]
+struct JsPullWaiter {
+    reply: String,
+    remaining: usize,
+    expires_at: Option<tokio::time::Instant>,
 }
 
 impl State {
@@ -2538,8 +2546,11 @@ fn js_consumer_next(
     consumer_name: &str,
     reply: Option<&str>,
     payload: &[u8],
-) -> Option<Vec<u8>> {
-    let reply = reply.filter(|value| !value.is_empty())?;
+    allow_wait: bool,
+) -> (Option<Vec<u8>>, usize) {
+    let Some(reply) = reply.filter(|value| !value.is_empty()) else {
+        return (None, 0);
+    };
     let request: Value = serde_json::from_slice(payload).unwrap_or_else(|_| serde_json::json!({}));
     let batch = request
         .get("batch")
@@ -2550,10 +2561,15 @@ fn js_consumer_next(
         .get("no_wait")
         .and_then(Value::as_bool)
         .unwrap_or(false);
+    let expires_ns = request.get("expires").and_then(Value::as_u64).unwrap_or(0);
     let now = tokio::time::Instant::now();
-    let stream = state.js_streams.get_mut(stream_name)?;
+    let Some(stream) = state.js_streams.get_mut(stream_name) else {
+        return (None, 0);
+    };
     js_expire_stream(stream);
-    let consumer_snapshot = stream.consumers.get(consumer_name)?.clone();
+    let Some(consumer_snapshot) = stream.consumers.get(consumer_name).cloned() else {
+        return (None, 0);
+    };
     let ack_wait = Duration::from_nanos(
         consumer_snapshot
             .config
@@ -2674,7 +2690,9 @@ fn js_consumer_next(
             .cloned()
             .collect()
     };
-    let consumer = stream.consumers.get_mut(consumer_name)?;
+    let Some(consumer) = stream.consumers.get_mut(consumer_name) else {
+        return (None, 0);
+    };
     if last_per_subject && !consumer_snapshot.skip_list.is_empty() {
         consumer.skip_list = effective_skip_list;
         if consumer.skip_list.is_empty() {
@@ -2766,10 +2784,108 @@ fn js_consumer_next(
             &data,
         );
     }
-    if no_wait && delivered_count < batch {
+    let immediate_no_wait = no_wait && expires_ns == 0;
+    if immediate_no_wait && delivered_count < batch {
         state.publish_internal_reply(reply, None, Some(b"NATS/1.0 404 No Messages\r\n\r\n"), b"");
     }
-    None
+    if allow_wait && !immediate_no_wait && delivered_count < batch {
+        let expires_at = (expires_ns > 0).then(|| {
+            now.checked_add(Duration::from_nanos(expires_ns))
+                .unwrap_or(now + Duration::from_secs(86_400))
+        });
+        state
+            .js_pull_waiters
+            .entry((stream_name.to_owned(), consumer_name.to_owned()))
+            .or_default()
+            .push_back(JsPullWaiter {
+                reply: reply.to_owned(),
+                remaining: batch.saturating_sub(delivered_count),
+                expires_at,
+            });
+    }
+    (None, delivered_count)
+}
+
+fn js_service_pull_waiters_for_stream(state: &mut State, stream_name: &str) {
+    let consumers: Vec<String> = state
+        .js_pull_waiters
+        .keys()
+        .filter(|(stream, _)| stream == stream_name)
+        .map(|(_, consumer)| consumer.clone())
+        .collect();
+    for consumer_name in consumers {
+        js_service_pull_waiters(state, stream_name, &consumer_name);
+    }
+}
+
+fn js_service_pull_waiters(state: &mut State, stream_name: &str, consumer_name: &str) {
+    let key = (stream_name.to_owned(), consumer_name.to_owned());
+    while let Some((reply, requested)) = state
+        .js_pull_waiters
+        .get(&key)
+        .and_then(|queue| queue.front())
+        .map(|waiter| (waiter.reply.clone(), waiter.remaining))
+    {
+        let payload = serde_json::json!({ "batch": requested }).to_string();
+        let (_, delivered) = js_consumer_next(
+            state,
+            stream_name,
+            consumer_name,
+            Some(&reply),
+            payload.as_bytes(),
+            false,
+        );
+        if delivered == 0 {
+            break;
+        }
+        let mut completed = false;
+        if let Some(queue) = state.js_pull_waiters.get_mut(&key) {
+            if let Some(front) = queue.front_mut() {
+                front.remaining = front.remaining.saturating_sub(delivered);
+                if front.remaining == 0 {
+                    queue.pop_front();
+                    completed = true;
+                }
+            }
+        }
+        if !completed {
+            break;
+        }
+    }
+}
+
+fn js_expire_pull_waiters(state: &mut State) {
+    let now = tokio::time::Instant::now();
+    let keys: Vec<(String, String)> = state.js_pull_waiters.keys().cloned().collect();
+    for key in keys {
+        let mut expired = Vec::new();
+        let mut remove_key = false;
+        if let Some(queue) = state.js_pull_waiters.get_mut(&key) {
+            queue.retain(|waiter| {
+                if waiter
+                    .expires_at
+                    .is_some_and(|expires_at| now >= expires_at)
+                {
+                    expired.push(waiter.reply.clone());
+                    false
+                } else {
+                    true
+                }
+            });
+            remove_key = queue.is_empty();
+        }
+        if remove_key {
+            state.js_pull_waiters.remove(&key);
+        }
+        for reply in expired {
+            state.publish_internal_reply(
+                &reply,
+                None,
+                Some(b"NATS/1.0 408 Request Timeout\r\n\r\n"),
+                b"",
+            );
+        }
+    }
 }
 
 fn js_delivery_parts(message: &JsMessage, headers_only: bool) -> (Option<Vec<u8>>, Vec<u8>) {
@@ -2823,6 +2939,11 @@ async fn js_push_maintenance_loop(shared: Arc<ServerShared>, mut shutdown: watch
             _ = ticker.tick() => {
                 let mut state = lock_state(&shared.state);
                 js_push_redeliver_due(&mut state);
+                js_expire_pull_waiters(&mut state);
+                let stream_names: Vec<String> = state.js_streams.keys().cloned().collect();
+                for stream_name in stream_names {
+                    js_service_pull_waiters_for_stream(&mut state, &stream_name);
+                }
             }
         }
     }
@@ -3951,7 +4072,9 @@ fn handle_js_api(
                 "consumer next requires stream and consumer names",
             ));
         };
-        return js_consumer_next(state, stream_name, consumer_name, reply, payload);
+        let (response, _) =
+            js_consumer_next(state, stream_name, consumer_name, reply, payload, true);
+        return response;
     }
     Some(js_error(
         "error_response",
@@ -4312,6 +4435,7 @@ fn publish_client_message(
         if let Some((stream, seq)) = state.js_store_message(subject, headers, payload) {
             state.publish_with_responders(client, subject, reply, headers, payload, false);
             js_push_new_messages(state, &stream);
+            js_service_pull_waiters_for_stream(state, &stream);
             if let Some(reply) = reply.filter(|value| !value.is_empty()) {
                 let ack = serde_json::json!({"stream": stream, "seq": seq}).to_string();
                 state.publish_internal(reply, None, ack.as_bytes());
