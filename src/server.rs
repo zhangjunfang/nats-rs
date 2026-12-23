@@ -305,6 +305,7 @@ struct State {
 struct JsPullWaiter {
     reply: String,
     remaining: usize,
+    remaining_bytes: u64,
     expires_at: Option<tokio::time::Instant>,
     no_wait: bool,
     idle_heartbeat: Duration,
@@ -2699,9 +2700,9 @@ fn js_consumer_next(
     reply: Option<&str>,
     payload: &[u8],
     allow_wait: bool,
-) -> (Option<Vec<u8>>, usize) {
+) -> (Option<Vec<u8>>, usize, u64, bool) {
     let Some(reply) = reply.filter(|value| !value.is_empty()) else {
-        return (None, 0);
+        return (None, 0, 0, false);
     };
     let request: Value = serde_json::from_slice(payload).unwrap_or_else(|_| serde_json::json!({}));
     let batch = request
@@ -2720,13 +2721,20 @@ fn js_consumer_next(
             .and_then(Value::as_u64)
             .unwrap_or(0),
     );
+    let max_bytes = request
+        .get("max_bytes")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let mut bytes_left = max_bytes;
+    let mut delivered_bytes = 0u64;
+    let mut oversized = false;
     let now = tokio::time::Instant::now();
     let Some(stream) = state.js_streams.get_mut(stream_name) else {
-        return (None, 0);
+        return (None, 0, 0, false);
     };
     js_expire_stream(stream);
     let Some(consumer_snapshot) = stream.consumers.get(consumer_name).cloned() else {
-        return (None, 0);
+        return (None, 0, 0, false);
     };
     let max_waiting = usize::try_from(
         consumer_snapshot
@@ -2856,7 +2864,7 @@ fn js_consumer_next(
             .collect()
     };
     let Some(consumer) = stream.consumers.get_mut(consumer_name) else {
-        return (None, 0);
+        return (None, 0, 0, false);
     };
     if last_per_subject && !consumer_snapshot.skip_list.is_empty() {
         consumer.skip_list = effective_skip_list;
@@ -2865,7 +2873,38 @@ fn js_consumer_next(
         }
     }
     let mut deliveries: Vec<JsDelivery> = Vec::new();
+    let active_pending_count = consumer
+        .pending
+        .values()
+        .filter(|pending| !pending.exhausted)
+        .count();
     for message in redelivery_messages {
+        let preview_consumer_seq = consumer.delivered_consumer_seq.saturating_add(1);
+        let Some(preview_pending) = consumer.pending.get(&message.seq) else {
+            continue;
+        };
+        let preview_delivery_count = preview_pending.deliveries.saturating_add(1);
+        let preview_ack_subject = ack_reply_subject(
+            stream_name,
+            consumer_name,
+            preview_delivery_count,
+            message.seq,
+            preview_consumer_seq,
+            active_pending_count,
+        );
+        let (headers, data) = js_delivery_parts(&message, headers_only);
+        let message_size = (message.subject.len()
+            + preview_ack_subject.len()
+            + headers.as_ref().map_or(0, Vec::len)
+            + data.len()) as u64;
+        if bytes_left > 0 {
+            if message_size > bytes_left {
+                oversized = true;
+                break;
+            }
+            bytes_left -= message_size;
+            delivered_bytes = delivered_bytes.saturating_add(message_size);
+        }
         consumer.delivered_stream_seq = consumer.delivered_stream_seq.max(message.seq);
         consumer.delivered_consumer_seq = consumer.delivered_consumer_seq.saturating_add(1);
         consumer.last_active = Some(js_now());
@@ -2877,23 +2916,37 @@ fn js_consumer_next(
         pending.delivered_at = now;
         pending.redeliver_at = None;
         pending.consumer_seq = consumer_seq;
-        let delivery_count = pending.deliveries;
+        deliveries.push((message.subject, headers, preview_ack_subject, data));
+    }
+    for message in new_messages {
+        let preview_consumer_seq = consumer.delivered_consumer_seq.saturating_add(1);
+        let preview_pending_count = consumer
+            .pending
+            .values()
+            .filter(|pending| !pending.exhausted)
+            .count()
+            .saturating_add(1);
         let ack_subject = ack_reply_subject(
             stream_name,
             consumer_name,
-            delivery_count,
+            1,
             message.seq,
-            consumer_seq,
-            consumer
-                .pending
-                .values()
-                .filter(|pending| !pending.exhausted)
-                .count(),
+            preview_consumer_seq,
+            preview_pending_count,
         );
         let (headers, data) = js_delivery_parts(&message, headers_only);
-        deliveries.push((message.subject, headers, ack_subject, data));
-    }
-    for message in new_messages {
+        let message_size = (message.subject.len()
+            + ack_subject.len()
+            + headers.as_ref().map_or(0, Vec::len)
+            + data.len()) as u64;
+        if bytes_left > 0 {
+            if message_size > bytes_left {
+                oversized = true;
+                break;
+            }
+            bytes_left -= message_size;
+            delivered_bytes = delivered_bytes.saturating_add(message_size);
+        }
         let was_snapshot = if let Some(position) = consumer
             .skip_list
             .iter()
@@ -2924,19 +2977,6 @@ fn js_consumer_next(
                 exhausted: false,
             },
         );
-        let ack_subject = ack_reply_subject(
-            stream_name,
-            consumer_name,
-            1,
-            message.seq,
-            consumer_seq,
-            consumer
-                .pending
-                .values()
-                .filter(|pending| !pending.exhausted)
-                .count(),
-        );
-        let (headers, data) = js_delivery_parts(&message, headers_only);
         deliveries.push((message.subject, headers, ack_subject, data));
     }
     let delivered_count = deliveries.len();
@@ -2950,8 +2990,26 @@ fn js_consumer_next(
         );
     }
     let immediate_no_wait = no_wait && expires_ns == 0;
+    if oversized {
+        let remaining = batch.saturating_sub(delivered_count);
+        let header = format!(
+            "NATS/1.0 409 Message Size Exceeds MaxBytes\r\nNats-Pending-Messages: {remaining}\r\nNats-Pending-Bytes: {bytes_left}\r\n\r\n"
+        );
+        state.publish_internal_reply(reply, None, Some(header.as_bytes()), b"");
+        return (None, delivered_count, delivered_bytes, true);
+    }
     if immediate_no_wait && delivered_count < batch {
         state.publish_internal_reply(reply, None, Some(b"NATS/1.0 404 No Messages\r\n\r\n"), b"");
+    }
+    if max_bytes > 0 && delivered_count >= batch && bytes_left > 0 {
+        let header = format!(
+            "NATS/1.0 409 Batch Completed\r\nNats-Pending-Messages: 0\r\nNats-Pending-Bytes: {bytes_left}\r\n\r\n"
+        );
+        state.publish_internal_reply(reply, None, Some(header.as_bytes()), b"");
+        return (None, delivered_count, delivered_bytes, false);
+    }
+    if max_bytes > 0 && bytes_left == 0 {
+        return (None, delivered_count, delivered_bytes, false);
     }
     if allow_wait && !immediate_no_wait && delivered_count < batch {
         let key = (stream_name.to_owned(), consumer_name.to_owned());
@@ -2968,7 +3026,7 @@ fn js_consumer_next(
                     b"",
                 );
             }
-            return (None, delivered_count);
+            return (None, delivered_count, delivered_bytes, false);
         }
         let expires_at = (expires_ns > 0).then(|| {
             now.checked_add(Duration::from_nanos(expires_ns))
@@ -2981,6 +3039,7 @@ fn js_consumer_next(
             .push_back(JsPullWaiter {
                 reply: reply.to_owned(),
                 remaining: batch.saturating_sub(delivered_count),
+                remaining_bytes: if max_bytes > 0 { bytes_left } else { 0 },
                 expires_at,
                 no_wait,
                 idle_heartbeat,
@@ -2994,7 +3053,7 @@ fn js_consumer_next(
             consumer.waiting_count = consumer.waiting_count.saturating_add(1);
         }
     }
-    (None, delivered_count)
+    (None, delivered_count, delivered_bytes, false)
 }
 
 fn js_service_pull_waiters_for_stream(state: &mut State, stream_name: &str) {
@@ -3011,14 +3070,21 @@ fn js_service_pull_waiters_for_stream(state: &mut State, stream_name: &str) {
 
 fn js_service_pull_waiters(state: &mut State, stream_name: &str, consumer_name: &str) {
     let key = (stream_name.to_owned(), consumer_name.to_owned());
-    while let Some((reply, requested)) = state
+    while let Some((reply, requested, requested_bytes)) = state
         .js_pull_waiters
         .get(&key)
         .and_then(|queue| queue.front())
-        .map(|waiter| (waiter.reply.clone(), waiter.remaining))
+        .map(|waiter| {
+            (
+                waiter.reply.clone(),
+                waiter.remaining,
+                waiter.remaining_bytes,
+            )
+        })
     {
-        let payload = serde_json::json!({ "batch": requested }).to_string();
-        let (_, delivered) = js_consumer_next(
+        let payload =
+            serde_json::json!({ "batch": requested, "max_bytes": requested_bytes }).to_string();
+        let (_, delivered, delivered_bytes, oversized) = js_consumer_next(
             state,
             stream_name,
             consumer_name,
@@ -3026,7 +3092,7 @@ fn js_service_pull_waiters(state: &mut State, stream_name: &str, consumer_name: 
             payload.as_bytes(),
             false,
         );
-        if delivered == 0 {
+        if delivered == 0 && !oversized {
             break;
         }
         let mut completed = false;
@@ -3034,7 +3100,12 @@ fn js_service_pull_waiters(state: &mut State, stream_name: &str, consumer_name: 
         if let Some(queue) = state.js_pull_waiters.get_mut(&key) {
             if let Some(front) = queue.front_mut() {
                 front.remaining = front.remaining.saturating_sub(delivered);
-                if front.remaining == 0 {
+                let byte_limited = front.remaining_bytes > 0;
+                if front.remaining_bytes > 0 {
+                    front.remaining_bytes = front.remaining_bytes.saturating_sub(delivered_bytes);
+                }
+                if oversized || front.remaining == 0 || (byte_limited && front.remaining_bytes == 0)
+                {
                     queue.pop_front();
                     completed = true;
                 } else if front.no_wait {
@@ -3080,7 +3151,11 @@ fn js_expire_pull_waiters(state: &mut State) {
                     .expires_at
                     .is_some_and(|expires_at| now >= expires_at)
                 {
-                    expired.push((waiter.reply.clone(), waiter.remaining));
+                    expired.push((
+                        waiter.reply.clone(),
+                        waiter.remaining,
+                        waiter.remaining_bytes,
+                    ));
                     false
                 } else {
                     true
@@ -3100,16 +3175,16 @@ fn js_expire_pull_waiters(state: &mut State) {
                 consumer.waiting_count = consumer.waiting_count.saturating_sub(expired.len());
             }
         }
-        for (reply, remaining) in expired {
-            let header = js_pull_request_timeout_header(remaining);
+        for (reply, remaining, pending_bytes) in expired {
+            let header = js_pull_request_timeout_header(remaining, pending_bytes);
             state.publish_internal_reply(&reply, None, Some(header.as_bytes()), b"");
         }
     }
 }
 
-fn js_pull_request_timeout_header(remaining: usize) -> String {
+fn js_pull_request_timeout_header(remaining: usize, pending_bytes: u64) -> String {
     format!(
-        "NATS/1.0 408 Request Timeout\r\nNats-Pending-Messages: {remaining}\r\nNats-Pending-Bytes: 0\r\n\r\n"
+        "NATS/1.0 408 Request Timeout\r\nNats-Pending-Messages: {remaining}\r\nNats-Pending-Bytes: {pending_bytes}\r\n\r\n"
     )
 }
 
@@ -3126,14 +3201,18 @@ fn js_send_pull_waiters_heartbeats(state: &mut State) {
                 continue;
             };
             if now >= next_heartbeat {
-                due.push((waiter.reply.clone(), waiter.remaining));
+                due.push((
+                    waiter.reply.clone(),
+                    waiter.remaining,
+                    waiter.remaining_bytes,
+                ));
                 waiter.next_heartbeat = Some(now + waiter.idle_heartbeat);
             }
         }
     }
-    for (reply, remaining) in due {
+    for (reply, remaining, pending_bytes) in due {
         let header = format!(
-            "NATS/1.0 100 Idle Heartbeat\r\nNats-Pending-Messages: {remaining}\r\nNats-Pending-Bytes: 0\r\n\r\n"
+            "NATS/1.0 100 Idle Heartbeat\r\nNats-Pending-Messages: {remaining}\r\nNats-Pending-Bytes: {pending_bytes}\r\n\r\n"
         );
         state.publish_internal_reply(&reply, None, Some(header.as_bytes()), b"");
     }
@@ -4475,7 +4554,7 @@ fn handle_js_api(
                 "consumer next requires stream and consumer names",
             ));
         };
-        let (response, _) =
+        let (response, _, _, _) =
             js_consumer_next(state, stream_name, consumer_name, reply, payload, true);
         return response;
     }
@@ -6261,11 +6340,11 @@ mod tests {
     #[test]
     fn pull_waiting_timeout_status_includes_pending_headers() {
         assert_eq!(
-            js_pull_request_timeout_header(3),
+            js_pull_request_timeout_header(3, 0),
             "NATS/1.0 408 Request Timeout\r\nNats-Pending-Messages: 3\r\nNats-Pending-Bytes: 0\r\n\r\n"
         );
         assert_eq!(
-            js_pull_request_timeout_header(0),
+            js_pull_request_timeout_header(0, 0),
             "NATS/1.0 408 Request Timeout\r\nNats-Pending-Messages: 0\r\nNats-Pending-Bytes: 0\r\n\r\n"
         );
     }

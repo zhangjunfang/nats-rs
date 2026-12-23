@@ -2,6 +2,14 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.124.0] - 2026-12-23
+
+- **真实实现pull请求max_bytes字节预算（S117/S118）**：`js_consumer_next`解析请求`max_bytes`；v0.100前该字段被忽略，任意消息数直到batch。现在每条候选交付消息按上游`len(subj)+len(ackReply)+len(headers)+len(payload)`计算字节（使用实际delivery parts以兼容headers_only），redelivery和新消息都受剩余bytes约束；接受的字节扣减，剩余不足的下一条消息不修改pending/next_seq并在已交付消息之后发送**409 Message Size Exceeds MaxBytes**，附`Nats-Pending-Messages`与`Nats-Pending-Bytes`。batch已满足但仍有剩余bytes时发送409 Batch Completed；预算恰好归零或batch/oversize完成时不残留等待者。
+- **等待者跨wake预算**：JsPullWaiter新增remaining_bytes；js_service_pull_waiters将剩余batch与max_bytes重新发送给js_consumer_next，按交付消息bytes扣减；409 oversize移除等待者并可继续服务后续等待者。pull请求到期/heartbeat的408/100头改为携带实际非0 Pending-Bytes（S118只对409 Message Size Exceeds MaxBytes的pending头做单独官方断言；timeout/heartbeat非0字节官方场景仍待补）。
+- 官方 `async-nats 0.53.0` **S117** `s117_pull_fetch_max_bytes_stops_before_oversize_message_official_nats_rs_client_reference_differential`：空则先发布a,b,c；官方typed `fetch().max_messages(5).max_bytes(130)` 交付a、b后第三项为错误(status 409)，c未交付保留pending。ACK a,b后监控：event0 delivered2/2 floor0/0 ack2 pending1 waiting0；event1 floor2/2 ack0 pending1。
+- **S118** `s118_pull_waiting_fetch_max_bytes_accumulates_across_wakes_official_nats_rs_client_reference_differential`：先发官方raw `CONSUMER.MSG.NEXT`请求batch5/max_bytes130/expires3s；分三次publish a,b,c跨wake唤醒。a,b分别交付（每条约56字节），c超出剩余18字节，raw 409头`Nats-Pending-Messages: 3`/`Nats-Pending-Bytes: 18`与参考一致；随后ACK a,b，监控event0/event1同上。raw官方nats.rs客户端用于避免typed fetch自动补充请求对观察等待预算的干扰。
+- 归一化事件：S117 **2**、S118 **2**；候选=参考，实际PASS。Rust总**186通过**：库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分**81**（raw2+official79）/ **428 normalized events**；版本0.124.0、44场景/220图；Rust-only clean WSL通过（Kiri CLI缺失，sha256固定官方下载参考回退）；旧Python本版未计通过。1.0 readiness仍**未达到1.0**（不创建v1.0.0）；timeout/heartbeat非0 Pending-Bytes官方场景、max_request_limit/优先级/pull↔集群等待仍不覆盖，file/cluster等P0更大；多语言/重构/性能-A-B后置门禁未启动。
+
 ## [0.123.0] - 2026-12-23
 
 - **新增push max_ack_pending降低边界的官方验证（S116，无新增服务端逻辑）**：验证updateConfig缩小map不丢弃in-flight pending/状态：max_ack_pending 2→1保留已有2个未ACK pending；发布第三个后因超过新上限阻塞；仅ACK第一个后剩余1个仍阻塞；ACK第二个后才补投第三个并最终ACK，floor依次0→1→2→3。

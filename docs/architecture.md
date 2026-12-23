@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.123.0）
+# 架构与并发模型（v0.124.0）
 
 ## 模块
 
@@ -91,7 +91,9 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.123.0 的事务边界
+## v0.124.0 的事务边界
+
+- **pull max_bytes字节预算与等待者累计（S117/S118）**：js_consumer_next解析max_bytes；redelivery/new候选按subject+ackReply+headers+payload实际交付部分计算大小，仅有足够剩余字节才修改pending/next_seq/skip_list并加入deliveries；不足的下一条在已交付之后发409 Message Size Exceeds MaxBytes(pending messages/bytes)，不消费该消息。batch满而bytes有剩余发409 Batch Completed；bytes恰为0或oversize结束请求。JsPullWaiter保存remaining_bytes，js_service_pull_waiters把剩余batch/max_bytes作为新请求预算并扣减交付字节；timeout/heartbeat头使用非0 remaining_bytes。尚未单独官方验证timeout/heartbeat非0字节、priority/pin、max_request_max_bytes限制与集群复制。
 
 - **push max_ack_pending降低保留in-flight pending（S116）**：沿用手动更新配置+已有pending map，无新增服务端逻辑。max_ack_pending 2→1时已有2个未ACK pending不丢弃；active_pending2 slots=max(0,1-2)=0阻塞第三；仅ACK第一个后active1 slots0仍阻塞；ACK第二个后active0 slots1补投第三。配置值下降不会裁剪在途状态。
 
@@ -519,3 +521,5 @@ Arc<ServerShared>
 - v0.122 S115：forceExpirePending立即到期delayed NAK scheduled pending并新路径重投，3事件通过。
 
 - v0.123 S116：push max_ack_pending 2→1保留2个in-flight，两ACK后补投third，5事件通过（无新增服务端逻辑）。
+
+- v0.124 S117/S118：pull max_bytes限额、跨wake等待累计、oversize409与pending头，4事件通过。

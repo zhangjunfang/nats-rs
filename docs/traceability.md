@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.123.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.124.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1384,3 +1384,11 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - 无新增服务端逻辑；验证updateConfig缩小map不丢弃在途pending/状态：2→1保留2个未ACK，slots=0第三阻塞；仅ACK第一个后active1 slots仍0；ACK第二个后active0 slots1补投第三。
 - **S116** `s116_push_consumer_update_max_ack_pending_decrease_preserves_inflight_official_nats_rs_client_reference_differential`：两首投未ACK(delivered2/2 ack2 API2/0)→update1(API3/0状态不变)→publish third阻塞→ACK first floor1/1 ack1 pending1→仍阻塞→ACK second补投third(delivered3/3 floor2/2 ack1)→ACK third final floor3/3 ack0。
 - **5 normalized events** 候选=参考：event0 API2/0/5，event1-4 API3/0/5；实际PASS。计数Rust总**184**（库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分79）；参考差分79测试/**424 normalized events**（raw2+official77，其中S116 5）；版本0.123.0、44场景/220图；Rust-only clean WSL通过（sha256固定官方参考回退）；旧Python本版未计通过；仍不覆盖保留destination其他分支/rate等字段/复杂filter更新/waiting max_bytes等；1.0仍未达到，多语言/重构/A-B未启动。
+
+
+## v0.124.0（S117/S118 pull max_bytes）
+
+- 真实实现：js_consumer_next解析max_bytes，按上游subject+ackReply+headers+payload实际交付大小限制redelivery/new候选；不足消息不消费并发送409 Message Size Exceeds MaxBytes及Nats-Pending-Messages/Bytes；batch满但有bytes剩余409 Batch Completed；JsPullWaiter跨wake保存remaining_bytes并扣减；timeout/heartbeat预留非0字节头。
+- **S117** `s117_pull_fetch_max_bytes_stops_before_oversize_message_official_nats_rs_client_reference_differential`：先发布a,b,c，typed fetch batch5/max_bytes130交付a,b后第三项Err(409)；c保留pending1；ACKa,b后floor2/2。
+- **S118** `s118_pull_waiting_fetch_max_bytes_accumulates_across_wakes_official_nats_rs_client_reference_differential`：官方raw nats.rs请求batch5/max_bytes130/expires3s，分三次publish跨wake交付a,b；c oversize返回409头Pending-Messages3/Pending-Bytes18；ACK a,b后floor2/2。
+- 归一化事件：S117 **2**、S118 **2**；实际PASS。计数Rust总**186**（库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分81）；参考差分81测试/**428 normalized events**（raw2+official79，其中S117 2、S118 2）；版本0.124.0、44场景/220图；Rust-only clean WSL通过（sha256固定官方参考回退）；旧Python本版未计通过；仍不覆盖timeout/heartbeat非0 Pending-Bytes官方场景/max_request限制/priority/集群等待等；1.0仍未达到，多语言/重构/A-B未启动。
