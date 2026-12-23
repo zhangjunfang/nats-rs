@@ -76,10 +76,10 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 
 ## 当前版本
 
-- Rust 包/标签：`v0.93.0`
+- Rust 包/标签：`v0.94.0`
 - 行为目标：`nats-server v2.15.4`
 - 上游提交：`0045630c9d65e23d6173642b071d4c5d78d0de87`
 - INFO 中 `version` 字段：`2.15.4`，表示该协议兼容目标；Rust 产物版本由 `nats-rs --version` 报告。
-- v0.93.0 实现基础 pull waiting requests：State 按(stream,consumer)FIFO保存等待请求的reply/剩余batch/过期时刻；官方async-nats `fetch().expires()`（no_wait=true+expires>0）不再立即404而是登记等待，发布新消息入库后/维护tick服务等待请求并复用pull交付；到期返回408并清理waiter。官方S86 验证先发起2s等待fetch→120ms后发布hello→等待fetch收到并ACK，再发起250ms空fetch到期结束无消息；3个监控事件与参考一致（delivered1/1、floor1/1、API2/0/5）。1.0 就绪评估仍为**未达到1.0**，不创建v1.0.0；多语言客户端矩阵、重构、性能A/B仍后置，详见 [1.0 就绪评估](release-1.0-readiness.md)。
+- v0.94.0 补齐 pull waiting 动态 `num_waiting` 与 partial `no_wait` 终止：`JsConsumer.waiting_count` 随等待请求登记/满批/到期/删除consumer维护并输出到监控；`JsPullWaiter.no_wait` 使官方 `fetch()`（no_wait=true+expires>0）在排空当前可用消息未满batch时发送404结束流，而 `batch()`（no_wait=false）跨多次发布保留剩余batch继续等待。官方S87 验证 batch3分两次发布部分填充、num_waiting 0→1→1→0、三条ACK后floor3/3；随后fetch batch3只发布1条，收到seq4后流结束不等待缺失余量，ACK后floor4/4；8个监控事件与参考一致。1.0 就绪评估仍为**未达到1.0**，不创建v1.0.0；多语言客户端矩阵、重构、性能A/B仍后置，详见 [1.0 就绪评估](release-1.0-readiness.md)。
 - v0.1.0 至 v0.51.0 的场景文档与验证证据仍在仓库历史及各自 `artifacts/verification/` 目录中保留。
 - 未实现范围与后续轮次计划见[验证与覆盖边界](verification.md#未实现范围)。

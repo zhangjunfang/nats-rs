@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.94.0] - 2026-12-23
+
+- **真实补齐 pull waiting 的 `num_waiting` 动态投影与 partial `no_wait` 终止语义**：`JsConsumer` 新增 `waiting_count`，waiter登记时+1，服务满批完成或到期清理时-1，删除consumer时移除该consumer等待队列；`js_consumer_json` 的 `num_waiting` 不再是常量0而是实际等待请求数。`JsPullWaiter` 记录原始 `no_wait`：`no_wait && expires>0` 的官方 fetch 在一次服务周期交付当前可用消息后若仍未满batch，则弹出waiter、递减计数并向reply发送 `NATS/1.0 404 No Messages` 结束流，与参考server“排空当前可用消息后结束、不等缺失余量”一致；`batch()` 的 `no_wait=false` 仍在多次发布间保留剩余batch继续等待。S86单条fetch/空等到期行为保持。
+- 官方 `async-nats 0.53.0` **S87** `s87_pull_waiting_batch_partial_fill_and_num_waiting_official_nats_rs_client_reference_differential`：ORDERS memory、typed pull C1 explicit ACK filter orders.> DeliverPolicy::New；先用官方 `consumer.batch().max_messages(3).expires(2s).messages()`（no_wait=false）等待，观察 num_waiting1；依次发布one、two，等待流收到两条（info stream/consumer seq1、2）但请求继续等待剩余1条；观察 delivered2/2、floor0/0、num_waiting1、ackpending2、pending0；发布three后收到第三条，观察 delivered3/3、floor0/0、num_waiting0、ackpending3、pending0；ACK三条后 floor3/3、ackpending0、pending0。随后用官方 `consumer.fetch().max_messages(3).expires(2s).messages()`（no_wait=true）等待，观察 num_waiting1；只发布four一条，收到seq4后流必须结束（等待缺失余量不得发生），观察 delivered4/4、floor3/3、num_waiting0、ackpending1；ACK four后 floor4/4、ackpending0、pending0。
+- **8 normalized events** 候选=参考，API counters全程2/0/5；实际PASS。测试开发中确认：官方 `fetch()` 为 no_wait=true，有expires时等待到可用消息、部分batch排空后结束；需要跨多次发布补满的客户端应使用 `batch()`（no_wait=false）。
+- Rust 总 **154通过**：库单元35 + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream20 + Rust参考差分 **50**（raw2 + official48）/ **315 normalized events**；版本0.94.0、44场景/220图；Rust-only clean WSL通过；旧Python套件本版未计通过。1.0 readiness仍**未达到1.0**（不创建v1.0.0）；pull waiting现已覆盖基础等待/发布唤醒/到期清理、batch跨发布部分填充与动态num_waiting、no_wait部分排空终止；仍不覆盖max_waiting上限拒绝、等待请求对应客户端连接断开/兴趣丢失清理、优先级组、heartbeat、与max_ack_pending/重投复杂交互、signal/reset/恢复等；多语言/重构/性能A-B后置门禁未启动。
+
 ## [0.93.0] - 2026-12-23
 
 - **真实实现基础 pull waiting requests（P0 子集）**：`State` 新增 `js_pull_waiters: HashMap<(stream,consumer), VecDeque<JsPullWaiter>>`，waiter保存 reply、剩余batch、过期时刻。`js_consumer_next` 改为返回 `(response, delivered_count)` 并带 `allow_wait`：只有 `no_wait && expires==0` 才立即返回 `NATS/1.0 404 No Messages`；`no_wait && expires>0`（官方 async-nats `fetch()` 的请求形态）与普通 wait 请求在消息不足时登记 waiter（expires=0则无期限），不再立即结束客户端流；batch已满足则直接交付。新增 `js_service_pull_waiters_for_stream`/`js_service_pull_waiters` 在新消息入库后及10ms维护tick中FIFO检查等待请求，按剩余batch复用核心pull交付并以allow_wait=false避免重复登记；全部满足则弹出；`js_expire_pull_waiters` 在维护tick删除过期waiter并返回 `NATS/1.0 408 Request Timeout` 状态头。已有主API入口对CONSUMER.MSG.NEXT传入allow_wait=true。

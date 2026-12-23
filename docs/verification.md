@@ -1,4 +1,4 @@
-# 验证方法与 v0.93.0 结果
+# 验证方法与 v0.94.0 结果
 
 验证日期：2026-12-22（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
@@ -15,7 +15,7 @@
 6. `EXIT` trap 删除整个 `WORK_ROOT`（依赖、构建产物、参考二进制、证书、store、配置、日志）；
 7. 结束后检查 `/tmp/nats-rs-clean.*` 无残留、无 nats-server/nats-rs 进程。
 
-环境见 [clean-environment.txt](../artifacts/verification/v0.93.0/clean-environment.txt)：
+环境见 [clean-environment.txt](../artifacts/verification/v0.94.0/clean-environment.txt)：
 Ubuntu 22.04、rustc/cargo 1.100.1、Python 3.10.12、OpenSSL 3.0.2、git 2.34.1、nats-py 2.17.0。
 
 ## 一键复现
@@ -25,22 +25,22 @@ cd /mnt/f/DSH-code/nats-rs
 bash scripts/clean-test.sh
 ```
 
-`ARTIFACT_DIR=/path` 覆盖报告目录（默认 `artifacts/verification/v0.93.0/`），
+`ARTIFACT_DIR=/path` 覆盖报告目录（默认 `artifacts/verification/v0.94.0/`），
 `KEEP_WORK=1` 保留临时根目录。
 
 ## 实际结果（干净环境运行）
 
-> v0.93.0 的干净证据是 Rust-only WSL 套件；下方传统 Python/nats-py 历史辅助校验的日志仍指向最后一次完整 77 步运行的 v0.43.0 证据目录，不把这些历史日志声称为 v0.93.0 重新运行。
+> v0.94.0 的干净证据是 Rust-only WSL 套件；下方传统 Python/nats-py 历史辅助校验的日志仍指向最后一次完整 77 步运行的 v0.43.0 证据目录，不把这些历史日志声称为 v0.94.0 重新运行。
 > Kiri 容器冒烟日志指向最后一次实际 9/9 通过的 v0.39.0 证据目录；v0.40.0 以后外网镜像拉取不可用时均诚实 skipped，不把 v0.39.0 报告声称为当前版本重跑。
 
-脚本共 **77 步**；结果与 [summary.json](../artifacts/verification/v0.93.0/summary.json) 的 `checks` 对应：
+脚本共 **77 步**；结果与 [summary.json](../artifacts/verification/v0.94.0/summary.json) 的 `checks` 对应：
 
 | 检查 | 期望结果 | 证据 |
 |---|---|---|
 | 官方二进制校验 | tar.gz SHA-256 `OK` | [reference-checksum.log](../artifacts/verification/v0.43.0/reference-checksum.log) |
 | 代码格式/静态检查/Release | fmt、clippy `-D warnings`、release build 通过 | `01-`/`02-`/`04-` 日志 |
-| Rust 测试 | 35 单元 + 15 core + 8 governance + 6 authorization + 3 TLS + 17 monitoring + 20 JetStream + 49 Rust external reference differential = **153 通过，0 失败** | [03-cargo-test.log](../artifacts/verification/v0.93.0/03-cargo-test.log) |
-| 版本/图同步 | 产物 `0.93.0`、目标 `2.15.4`、44 场景、220 张 Mermaid 图；通过 | [05-version-check.log](../artifacts/verification/v0.93.0/05-version-check.log) |
+| Rust 测试 | 35 单元 + 15 core + 8 governance + 6 authorization + 3 TLS + 17 monitoring + 20 JetStream + 50 Rust external reference differential = **154 通过，0 失败** | [03-cargo-test.log](../artifacts/verification/v0.94.0/03-cargo-test.log) |
+| 版本/图同步 | 产物 `0.94.0`、目标 `2.15.4`、44 场景、220 张 Mermaid 图；通过 | [05-version-check.log](../artifacts/verification/v0.94.0/05-version-check.log) |
 | 核心/治理/授权/TLS/monitoring 差分 | core 164+13；governance 92；authorization 129；TLS 30；monitoring 11 事件一致 | `06-` 至 `10-` 日志及 report JSON |
 | JetStream 差分 | S13 14；S14 9；S15 11；S16 7；S17 9；S18 14；S19 7；S20 16；S21 22；S22 8；S23 6；S24 11；S25 3；S26 14；S27 22；S28 10 事件一致 | `11-` 至 `26-` 日志及对应 report |
 | healthz / no_auth_user / topology / accountz / connz auth 差分 | 36 / 11 / 7 / 3 / 5 个归一化事件一致 | `67-`,`70-`,`73-`,`76-`,`79-` 日志及对应 report |
@@ -127,6 +127,7 @@ bash scripts/clean-test.sh
    flow control/heartbeat/重置/重连恢复/inactive GC；KV direct 高级/object store/TTL；
    DIRECT.GET mirror/source/batch；file/Raft/集群；后台 TTL timer；
    JetStream 开启时 `/accountz` API活动后动态或 `$SYS` 活动后动态、`/subsz` JS on、`/jsz` JS on 有 stream/API 活动的动态 JSInfo（S38 对齐 disabled，S39 仅对齐原始空账户，S40 仅普通主题G与原始SYS）。
+- **v0.94.0 状态更新**：pull waiting 已进一步覆盖动态 `num_waiting`、`batch()`跨多次发布部分填充与 `fetch()` partial `no_wait` 排空终止（S87）。当前官方 async-nats S45–S87 覆盖单节点内存 pull/push consumer 子集：pull 在 S86 基础上新增 **S87 batch3分次发布部分填充/num_waiting 0→1→1→0/ACK后floor推进、fetch batch3仅一条可用后partial结束**；push S71–S83 见前录。仍不声称完整：max_waiting上限拒绝、等待请求对应的连接断开/兴趣丢失清理、优先级组、heartbeat、与满载max_ack_pending/重投复杂交互、完整ordered consumer、push max_deliver=2多轮、last_per_subject TTL/部分交付/重置、clustered/mirrored/source/file/Raft等；**1.0 仍未达到，不创建v1.0.0；多语言/重构/性能A-B未启动。**
 - **v0.93.0 状态更新**：此前的“pull waiting requests 未实现，等待中发布的消息无法唤醒 fetch”已由基础等待队列部分补齐并经官方 S86 覆盖（waiting fetch + 后续发布交付 + 空等到期清理）。当前官方 async-nats S45–S86 覆盖单节点内存 pull/push consumer 子集：pull 在 v0.92 基础上新增 **S86 基础 waiting fetch**：`no_wait:true + expires>0` 的官方 fetch 登记 waiter，发布新消息立即服务，到期移除并返回超时；pull 另含 ack_wait按需/延迟重投、Progress/TERM/Double ACK、max_deliver/max_ack_pending归一与耗尽、by_start_sequence、last_per_subject快照/删除剪枝；push S71–S83 见前录。仍不声称完整：max_waiting上限/等待多批次跨发布/优先级/heartbeat/ACK满载与重投复杂交互，pull 持续 waiting 的完整主动timer/句柄字段，push max_deliver=2多轮，last_per_subject TTL/部分交付/重置，clustered/mirrored/source/file/Raft，heartbeat/flow control/queue权重等；**1.0 仍未达到，不创建v1.0.0；多语言/重构/性能A-B未启动。**
 - **v0.92.0 状态更新**：此前的“last_per_subject 快照项删除后会失效/重复交付”已修复并由官方 S85 覆盖。当前官方 async-nats S45–S85 覆盖单节点内存 pull/push consumer 子集：pull 的 ack_wait 到期按需重投、delayed NAK、Progress/TERM/Double ACK、max_deliver 1/2/0归一与耗尽、max_ack_pending 1/2/0归一、满槽重投、耗尽释放槽、重投后耗尽、S79 by_start_sequence、S84 last_per_subject初始skip-list及后续消息、**S85 删除快照项后的有效skip-list剪枝与无重复后续交付**；push S71–S83 覆盖基础 typed 交付/explicit ACK、立即 NAK 重投、max_ack_pending 1/2 限制与满槽/ACK 释放补交、S76 ack_wait 主动定时重投、S77 max_deliver=1 到期耗尽不重投/ACK 后 floor、S78 delayed NAK 300ms 自动重投、S80 by_start_time、S81 deliver_group 两队列成员随机起点分发、S82 push_bound 生命周期、S83 headers_only Nats-Msg-Size。仍不声称完整：pull 持续 waiting 的后台主动 timer、push max_deliver=2 多轮自动重投/耗尽、Progress/TERM 后台 timer 组合、last_per_subject 的TTL/部分交付max_ack截断/重置/重连等、clustered/mirrored/source/file/Raft、gateway/leafnode兴趣、heartbeat/flow control/运行时 max_waiting/已有积压首订阅队列分配/多队列组/queue权重等仍属未完成范围。候选 push 定时扫描为 10ms ticker，不声明逐 timer/逐微秒等价。**1.0 就绪评估见 [release-1.0-readiness.md](release-1.0-readiness.md)：仍未达到 1.0，不创建 v1.0.0；多语言客户端矩阵/重构/性能 A/B 后置门禁尚未启动。**历史 S43/S44“明确未对齐”段落保留其当时版本边界，不代表 v0.92.0 当前总边界。
 2. 集群拓扑：routes/gateway/leafnode/gossip/路由兴趣/队列权重/离线；非空 topology 监控详情。
@@ -155,7 +156,13 @@ bash scripts/clean-test.sh
   - API counters保持2/0：NEXT/NAK/ACK不计；top streams1 consumers1 messages2 bytes64 memory64。
 - S44 **明确未对齐**：仅单pending的立即NAK重投；ack_wait超时自动重投时序、多次连续NAK、max_deliver上限、延迟NAK、多条pending聚合redelivered差异、push、持续waiting/no_wait/heartbeat、deliver_subject/flow control/idle heartbeat、pause/priority_groups、consumer更新/删除、direct consumers、cluster/file/Raft/mirror/source/DIRECT.GET counters/多账户等未实现。
 
-## 本版本（v0.93.0）记录
+## 本版本（v0.94.0）记录
+
+- **动态 num_waiting 与 partial no_wait 终止**：`JsConsumer.waiting_count`登记+1、满批或no_wait排空弹出-1、到期按移除数量-1、DELETE consumer清等待队列；`js_consumer_json.num_waiting`输出实际值。`JsPullWaiter.no_wait`使fetch（no_wait=true+expires>0）在一次服务周期交付可用消息后remaining>0即弹出并回404结束流；batch(no_wait=false)继续等待剩余batch。
+- **S87 pull waiting batch** `s87_pull_waiting_batch_partial_fill_and_num_waiting_official_nats_rs_client_reference_differential`：ORDERS/C1 explicit ACK orders.> New；官方batch max3 expires2s等待→num_waiting1；发布one/two收到seq1/2，仍num_waiting1、delivered2/2、floor0/0、ackpending2；发布three收到seq3，num_waiting0、delivered3/3、ackpending3；ACK三条后floor3/3、ack0、pending0。再官方fetch max3 expires2s等待→num_waiting1；只发布four，收到seq4后流必须end（不等待缺失2条）；num_waiting0、delivered4/4、floor3/3、ackpending1；ACK four后floor4/4、ack0、pending0。
+- **8 normalized events** 候选=参考，API全程2/0/5；实际PASS。Rust总**154通过**：库单元35+core15+governance8+authorization6+TLS3+monitoring17+JetStream20+Rust参考差分50（raw2+official48，其中S87 8）/**315 normalized events**；全量50实际PASS。版本0.94.0、44场景/220图；Rust-only clean WSL通过；旧Python套件本版未计通过；证据`artifacts/verification/v0.94.0/`。1.0 readiness仍为未达到，不创建v1.0.0；多语言/重构/A-B后置门禁未启动。边界：仍不覆盖max_waiting上限/等待连接断开清理/优先级/heartbeat/复杂max_ack/重投交互/signal/reset/恢复等。
+
+## v0.93.0（S86 基础 pull waiting requests）记录
 
 - **真实实现基础 pull waiting requests**：State.js_pull_waiters按(stream,consumer)FIFO保存JsPullWaiter(reply/remaining/expires_at)；js_consumer_next返回(response,delivered_count)并带allow_wait，只对no_wait&&expires==0立即404，no_wait&&expires>0及普通wait在消息不足时登记 waiter；发布路径入库后立即调用js_service_pull_waiters_for_stream；维护tick先js_expire_pull_waiters（移除到期并返回NATS/1.0 408 Request Timeout头）再FIFO服务等待请求（用剩余batch递归调用核心allow_wait=false，按交付量扣减，满批弹出）。既有同步pull行为与原生测试保持。
 - **S86 pull waiting request** `s86_pull_waiting_request_official_nats_rs_client_reference_differential`：ORDERS memory/C1 explicit ACK filter orders.> DeliverPolicy::New；先发起官方fetch max_messages(1) expires(2s)，flush后等120ms，再发布orders.new=hello；等待中的fetch在1s内收到hello(info delivered1/stream1/consumer1)，ACK；随后空fetch expires250ms到服务器到期后流结束且不交付消息。3 normalized events候选=参考：event0创建后delivered0/0 floor0/0 pending0 ackpending0；event1收到hello未ACK delivered1/1 floor0/0 redelivered0 ackpending1 pending0；event2 ACK后delivered1/1 floor1/1 ackpending0 pending0；API2/0/5；实际PASS。

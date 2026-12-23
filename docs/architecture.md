@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.93.0）
+# 架构与并发模型（v0.94.0）
 
 ## 模块
 
@@ -91,7 +91,9 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.93.0 的事务边界
+## v0.94.0 的事务边界
+
+- **pull waiting 动态监控与 partial no_wait 语义（S87）**：`JsConsumer.waiting_count` 记录该consumer当前等待请求数；`js_consumer_next`登记waiter时+1，`js_service_pull_waiters`在满批弹出或no_wait排空弹出时-1，`js_expire_pull_waiters`按过期移除数-1，CONSUMER.DELETE移除该consumer所有waiters；`js_consumer_json.num_waiting`输出实际值。`JsPullWaiter`保存原始`no_wait`；`batch()`（no_wait=false）跨多次发布保留remaining继续等待；`fetch()`（no_wait=true且expires>0）在一次服务周期交付当前可用消息后若remaining>0，则弹出、递减waiting_count、向reply发送`NATS/1.0 404 No Messages`结束流（参考server排空可用消息后结束，不等待缺失余量）。空等待到期仍返回408并-1；单条fetch S86行为保持。
 
 - **基础 pull waiting requests（S86，P0子集）**：`State.js_pull_waiters: HashMap<(stream,consumer), VecDeque<JsPullWaiter>>`，waiter含reply、remaining、expires_at。`js_consumer_next(..., allow_wait) -> (response, delivered_count)`：`no_wait && expires==0`仍立即404；`no_wait && expires>0`（官方async-nats fetch形态）与普通wait请求在消息不足时登记waiter，expires_ns>0计算`now+expires`，0表示无期限。发布路径在`js_store_message`后立即调用`js_service_pull_waiters_for_stream`；10ms维护tick先过期清理`js_expire_pull_waiters`（返回`NATS/1.0 408 Request Timeout`头并移除），再FIFO调用`js_service_pull_waiters`；后者用剩余batch作为payload递归调用核心`js_consumer_next`且`allow_wait=false`，按实际交付数扣减remaining，满足则弹出，再尝试下一waiter。内部递送、pending/ACK/floor仍在同一State锁内，不跨.await；只支持基础等待/发布唤醒/到期清理，不包含max_waiting上限拒绝、heartbeat、优先级组、完整pull等待监控字段或复杂重投/信号交互。
 
@@ -399,3 +401,5 @@ Arc<ServerShared>
 - v0.92 S85：pull/push按现存消息计算 `effective_skip_list`，剪除已删除快照项并在清空时恢复普通 next_seq 分支；官方S85删除seq5后交付b2/a4/c1，新发a5直接交付不重复。
 
 - v0.93 S86：新增js_pull_waiters与维护tick的等待服务/过期清理；fetch no_wait+expires登记等待，发布后唤醒交付，空等待到期返回408结束；官方S86通过。
+
+- v0.94 S87：waiting_count动态num_waiting，batch(no_wait=false)跨发布部分填充保留waiter，fetch(no_wait=true)排空可用消息后partial结束；8事件官方S87通过。

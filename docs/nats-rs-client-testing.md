@@ -146,8 +146,8 @@
 
 ## 测试计数与 clean-test
 
-- Rust 总 **153通过**：库单元**35** + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream **20** + Rust参考差分 **49**（2原始TCP Rust harness + **47**官方 async-nats客户端 harness：S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50/S51/S52/S53/S54/S55/S56/S57/S58/S59/S60/S61/S62/S63/S64/S65/S66/S67/S68/S69/S70/S71/S72/S73/S74/S75/S76/S77/S78/S79/S80/S81/S82/S83/S84/S85/S86）。
-- 普通 cargo test 无 env：49个参考差分条件skip返回计通过；Rust原生回归默认实际运行（库单元35）。`tests/jetstream.rs` 回归与官方客户端typed Config同构，任何环境都运行。
+- Rust 总 **154通过**：库单元**35** + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream **20** + Rust参考差分 **50**（2原始TCP Rust harness + **48**官方 async-nats客户端 harness：S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50/S51/S52/S53/S54/S55/S56/S57/S58/S59/S60/S61/S62/S63/S64/S65/S66/S67/S68/S69/S70/S71/S72/S73/S74/S75/S76/S77/S78/S79/S80/S81/S82/S83/S84/S85/S86/S87）。
+- 普通 cargo test 无 env：50个参考差分条件skip返回计通过；Rust原生回归默认实际运行（库单元35）。`tests/jetstream.rs` 回归与官方客户端typed Config同构，任何环境都运行。
 - clean-test仍77步，第77步设置env运行13个参考差分（日志110）；summary包含官方客户端 S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50 checks/events。
 - **v0.44.0/v0.45.0 实际 clean 证据**：PyPI/GitHub/crates.io网络不可用，传统Python77步套件未通过、不计；新增并运行 `scripts/clean-rust-test.sh` Rust-only clean WSL：全新工作根/CARGO_HOME/target，Rust114通过0失败（v0.52），参考差分13测试/127 normalized events实际PASS（日志110），summary `passed:true`/`legacy_python_clean_test:not-run-offline`。传统套件最后通过证据仍为v0.43。
 - 客户端依赖来自 nats-io/nats.rs 的 crates.io 发布；WSL干净环境编译缓存独立，随后清理。
@@ -384,6 +384,15 @@
 - **3 normalized events**：event0 创建后 delivered0/0、floor0/0、pending0、ackpending0；event1 等待收到hello未ACK delivered1/1、floor0/0、redelivered0、ackpending1、pending0；event2 ACK后 delivered1/1、floor1/1、ackpending0、pending0；API counters全程2/0/5；候选=参考，实际 PASS。
 - **真实服务端实现（P0子集）**：State新增 `js_pull_waiters: HashMap<(stream,consumer),VecDeque<JsPullWaiter>>`（reply/remaining/expires_at）；`js_consumer_next(...,allow_wait)->(response,delivered_count)`仅在 `no_wait&&expires==0` 立即404，`no_wait&&expires>0`（官方async-nats fetch实际发送`no_wait:true,expires:2000000000`）及普通wait消息不足时登记 waiter；新消息入库后调用 `js_service_pull_waiters_for_stream`；10ms维护tick调用 `js_expire_pull_waiters`（删除到期并回复NATS/1.0 408 Request Timeout）与FIFO waiter服务（剩余batch递归核心allow_wait=false，按交付量扣减，满批弹出）。
 - 边界：仅基础等待/发布唤醒/到期清理；不声明max_waiting上限拒绝、等待多批次跨多次发布部分填充的完整监控、优先级组、heartbeat、复杂max_ack_pending/重投交互、signal/reset/恢复。Rust总153、参考差分49/307（official47），版本0.93.0，44场景/220图，Rust-only clean WSL通过。1.0仍未达到，多语言/重构/性能A-B后置门禁未启动。
+
+
+### v0.94.0 新增：S87 pull waiting batch 部分填充、动态 num_waiting 与 partial no_wait 终止
+
+`s87_pull_waiting_batch_partial_fill_and_num_waiting_official_nats_rs_client_reference_differential`：ORDERS memory、官方typed pull C1 explicit ACK filter orders.> DeliverPolicy::New；先用官方 `batch().max_messages(3).expires(2s).messages()`（no_wait=false）等待；依次发布one、two，收到seq1/2但waiter继续等待剩余1；发布three后收到seq3并结束；ACK三条。再用官方 `fetch().max_messages(3).expires(2s).messages()`（no_wait=true）等待，只发布four一条，收到seq4后流必须结束而不是等待缺失2条；ACK four。
+
+- **8 normalized events** 候选=参考：event0创建后全0；event1 batch等待中 delivered0/0 floor0/0 num_waiting1 ack0；event2 收到one/two后 delivered2/2 floor0/0 num_waiting1 ackpending2 pending0；event3 收到three后 delivered3/3 floor0/0 num_waiting0 ackpending3 pending0；event4 ACK三条后 delivered3/3 floor3/3 num_waiting0 ackpending0 pending0；event5 fetch等待中 delivered3/3 floor3/3 num_waiting1 ack0；event6 收到four且流结束后 delivered4/4 floor3/3 num_waiting0 ackpending1 pending0；event7 ACK four后 delivered4/4 floor4/4 num_waiting0 ackpending0 pending0；API全程2/0/5；实际 PASS。
+- **真实服务端增强**：`JsConsumer.waiting_count`登记+1、满批/no_wait弹出-1、到期批量-1、DELETE清理，`js_consumer_json.num_waiting`输出真实值；`JsPullWaiter.no_wait`保留原始no_wait：官方fetch（no_wait=true+expires>0）排空当前可用消息但未满batch时回 `NATS/1.0 404 No Messages` 结束流，官方batch（no_wait=false）继续等待跨发布补满。确认官方 `fetch()`为no_wait=true、`batch()`为no_wait=false。
+- 边界：仍不覆盖max_waiting上限拒绝、等待请求对应连接断开/兴趣丢失清理、优先级组、heartbeat、复杂max_ack_pending/重投交互、signal/reset/恢复。Rust总154、参考差分50/315（official48），版本0.94.0，44场景/220图，Rust-only clean WSL通过。1.0仍未达到，多语言/重构/性能A-B后置门禁未启动。
 
 
 ### 1.0 release 门禁

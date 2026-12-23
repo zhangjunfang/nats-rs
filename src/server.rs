@@ -306,6 +306,7 @@ struct JsPullWaiter {
     reply: String,
     remaining: usize,
     expires_at: Option<tokio::time::Instant>,
+    no_wait: bool,
 }
 
 impl State {
@@ -399,6 +400,7 @@ struct JsConsumer {
     ack_floor_consumer_seq: u64,
     ack_last_active: Option<String>,
     pending: BTreeMap<u64, JsPending>,
+    waiting_count: usize,
 }
 
 #[derive(Clone)]
@@ -2506,7 +2508,7 @@ fn js_consumer_json(
             .values()
             .filter(|pending| pending.deliveries > 1)
             .count(),
-        "num_waiting": 0,
+        "num_waiting": consumer.waiting_count,
         "num_pending": num_pending,
         "ts": js_now(),
     });
@@ -2801,7 +2803,15 @@ fn js_consumer_next(
                 reply: reply.to_owned(),
                 remaining: batch.saturating_sub(delivered_count),
                 expires_at,
+                no_wait,
             });
+        if let Some(consumer) = state
+            .js_streams
+            .get_mut(stream_name)
+            .and_then(|stream| stream.consumers.get_mut(consumer_name))
+        {
+            consumer.waiting_count = consumer.waiting_count.saturating_add(1);
+        }
     }
     (None, delivered_count)
 }
@@ -2839,16 +2849,37 @@ fn js_service_pull_waiters(state: &mut State, stream_name: &str, consumer_name: 
             break;
         }
         let mut completed = false;
+        let mut terminate_no_wait = false;
         if let Some(queue) = state.js_pull_waiters.get_mut(&key) {
             if let Some(front) = queue.front_mut() {
                 front.remaining = front.remaining.saturating_sub(delivered);
                 if front.remaining == 0 {
                     queue.pop_front();
                     completed = true;
+                } else if front.no_wait {
+                    queue.pop_front();
+                    completed = true;
+                    terminate_no_wait = true;
                 }
             }
         }
         if !completed {
+            break;
+        }
+        if let Some(consumer) = state
+            .js_streams
+            .get_mut(stream_name)
+            .and_then(|stream| stream.consumers.get_mut(consumer_name))
+        {
+            consumer.waiting_count = consumer.waiting_count.saturating_sub(1);
+        }
+        if terminate_no_wait {
+            state.publish_internal_reply(
+                &reply,
+                None,
+                Some(b"NATS/1.0 404 No Messages\r\n\r\n"),
+                b"",
+            );
             break;
         }
     }
@@ -2876,6 +2907,15 @@ fn js_expire_pull_waiters(state: &mut State) {
         }
         if remove_key {
             state.js_pull_waiters.remove(&key);
+        }
+        if !expired.is_empty() {
+            if let Some(consumer) = state
+                .js_streams
+                .get_mut(&key.0)
+                .and_then(|stream| stream.consumers.get_mut(&key.1))
+            {
+                consumer.waiting_count = consumer.waiting_count.saturating_sub(expired.len());
+            }
         }
         for reply in expired {
             state.publish_internal_reply(
@@ -3993,6 +4033,7 @@ fn handle_js_api(
             ack_floor_consumer_seq: 0,
             ack_last_active: None,
             pending: BTreeMap::new(),
+            waiting_count: 0,
         };
         let response = js_consumer_json(stream, stream_name, &consumer, "consumer_create_response");
         stream.consumers.insert(consumer_name, consumer);
@@ -4054,6 +4095,9 @@ fn handle_js_api(
                 "consumer not found",
             ));
         }
+        state
+            .js_pull_waiters
+            .remove(&(stream_name.to_owned(), consumer_name.to_owned()));
         return Some(
             serde_json::json!({
                 "type": "io.nats.jetstream.api.v1.consumer_delete_response",

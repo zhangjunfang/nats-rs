@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.93.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.94.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1160,3 +1160,12 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - 真实实现：`State.js_pull_waiters` + `JsPullWaiter{reply,remaining,expires_at}`；`js_consumer_next`返回`(response,delivered_count)`并带allow_wait，仅在`no_wait&&expires_ns==0`时立即404，否则消息不足登记waiter（含no_wait+expires>0）；发布路径在js_store_message后调用`js_service_pull_waiters_for_stream`；10ms维护tick调用`js_expire_pull_waiters`（移除到期并返回`NATS/1.0 408 Request Timeout`）和FIFO waiter服务（以剩余batch递归调用核心allow_wait=false，按交付量扣减，批满弹出并继续下一waiter）。既有同步拉取行为保持。
 - **S86** `s86_pull_waiting_request_official_nats_rs_client_reference_differential`：ORDERS memory/C1 explicit ACK filter orders.> DeliverPolicy::New；先发起fetch max1 expires2s并flush+等120ms，再发布orders.new=hello；等待fetch收到hello(info delivered1/stream1/consumer1)，ACK；再发起空fetch expires250ms，到期流结束且无消息交付。3 events候选=参考：event0创建后delivered0/0 floor0/0 pending0 ackpending0；event1等待收到hello未ACK delivered1/1 floor0/0 redelivered0 ackpending1 pending0；event2 ACK后delivered1/1 floor1/1 ackpending0 pending0；API2/0/5；实际PASS。
 - 计数：Rust总**153**（库单元35+core15+governance8+authorization6+TLS3+monitoring17+JetStream20+Rust参考差分49）；参考差分49测试/**307 normalized events**（raw2+official47，其中S86 3）；版本0.93.0、44场景/220图；Rust-only clean WSL通过；旧Python套件本版未计通过；边界：只覆盖基础wait registration/发布唤醒/空等到期清理；不覆盖max_waiting上限、多批次跨发布部分填充的完整监控、优先级、heartbeat、复杂ACK/max_ack/重投交互、signal/reset/恢复、file/集群；1.0仍未达到，多语言/重构/性能A-B未启动。
+
+
+## v0.94.0（S87 pull waiting batch 部分填充、动态 num_waiting 与 partial no_wait 终止）
+
+- 上游依据：`consumer.go` `infoWithSnap` 的 `NumWaiting = len(o.waiting)`；pull batch `no_wait=false` 请求跨多次新消息交付直至batch满或expires；`fetch()` 发送 no_wait=true+expires>0，在可用消息排空未满batch时 `processWaiting` 对 eos&&noWait 发送404结束等待而不等待缺失余量。
+- 实现：`JsConsumer.waiting_count`随登记+1、满批/partial no_wait弹出-1、到期批量-1、consumer删除清队列；`js_consumer_json.num_waiting`输出实际值。`JsPullWaiter.no_wait`保存原始请求：service交付部分后remaining>0且no_wait时弹出、-1并reply `NATS/1.0 404 No Messages`，break；no_wait=false继续保留remaining跨发布。
+- **S87** `s87_pull_waiting_batch_partial_fill_and_num_waiting_official_nats_rs_client_reference_differential`：ORDERS memory/C1 explicit ACK filter orders.> New；官方 `batch().max_messages(3).expires(2s).messages()`等待；发布one/two，收到seq1/2但waiter继续等待剩余1；观察num_waiting1、delivered2/2、floor0/0、ackpending2；发布three，收到seq3，num_waiting0、delivered3/3、ackpending3；ACK三条后floor3/3、ack0、pending0。再用官方 `fetch().max_messages(3).expires(2s).messages()`等待，观察num_waiting1；只发布four，收到seq4后流必须结束不等待缺失余量；观察num_waiting0、delivered4/4、floor3/3、ackpending1；ACK four后floor4/4、ack0、pending0。
+- **8 normalized events** 候选=参考，API全程2/0/5；实际PASS。开发中确认fetch为no_wait=true、batch为no_wait=false语义，最终以batch测试跨发布部分填充、以fetch单条可用测试partial排空终止。
+- 计数：Rust总**154**（库单元35+core15+governance8+authorization6+TLS3+monitoring17+JetStream20+Rust参考差分50）；参考差分50测试/**315 normalized events**（raw2+official48，其中S87 8）；版本0.94.0、44场景/220图；Rust-only clean WSL通过；旧Python套件本版未计通过；边界：pull waiting已覆盖基础等待/发布唤醒/到期清理、batch跨发布部分填充与动态num_waiting、fetch partial no_wait排空结束；仍不覆盖max_waiting上限、等待连接兴趣丢失清理、优先级组、heartbeat、复杂max_ack_pending/重投交互、signal/reset/恢复；1.0仍未达到，多语言/重构/性能A-B未启动。
