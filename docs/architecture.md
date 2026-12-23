@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.117.0）
+# 架构与并发模型（v0.118.0）
 
 ## 模块
 
@@ -91,7 +91,9 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.117.0 的事务边界
+## v0.118.0 的事务边界
+
+- **deliver_subject替换校验与forceExpirePending（S110）**：handler在可变stream借用前记录旧deliver_subject是否有interest；若新config改变deliver_subject且旧路径仍有interest，返回400/10013 consumer name already in use并不应用更新。旧兴趣消失后允许，对应updateDeliverSubjectLocked的forceExpirePending：对未exhausted、尚无redeliver_at、未达max_deliver的pending设redeliver_at=now，随后deliver_subject变化唤醒js_push_deliver在新路径立即重投；num_redelivered随deliveries>1变为1。未覆盖upstream保留destination/wildcard等全部校验分支。
 
 - **update唤醒条件、filter-aware新消息signal与push扫描cursor（S109）**：v0.116无条件update后js_push_deliver过宽，且任意流内新消息唤醒全部push消费者过宽。现在仅当max_ack_pending/deliver_subject变化时update后调js_push_deliver；js_push_new_messages接收新消息subject，只唤醒当前filter匹配该subject的push消费者。js_push_deliver将snapshot.next_seq越过连续不匹配的已存消息，停在首个匹配或末尾；因此非匹配b1发布不唤醒旧orders.a，filter update orders.b本身不唤醒，发新b2匹配后从cursor2重算并依次交付历史b1+新b2。pull S98独立按next_seq重算pending。
 
@@ -495,3 +497,5 @@ Arc<ServerShared>
 - v0.116 S108：修复update后push不refill；max_ack_pending1→2立即第二投，ACK后第三投，5事件通过。
 
 - v0.117 S109：update仅max_ack_pending/deliver_subject变化唤醒；新消息仅唤醒匹配filter的push消费者；新b2信号后交付历史b1+新b2，7事件通过。
+
+- v0.118 S110：旧deliver路径有interest拒绝替换；解除后forceExpirePending并新路径立即重投，4事件通过。

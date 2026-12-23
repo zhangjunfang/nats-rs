@@ -4199,6 +4199,17 @@ fn handle_js_api(
         } else {
             None
         };
+        let previous_deliver_has_interest = if action == "update" {
+            state
+                .js_streams
+                .get(stream_name)
+                .and_then(|stream| stream.consumers.get(&consumer_name))
+                .and_then(|consumer| consumer.config.get("deliver_subject"))
+                .and_then(Value::as_str)
+                .is_some_and(|subject| js_has_delivery_interest(state, subject))
+        } else {
+            false
+        };
         let mut wake_push_after_update = false;
         if action == "update" {
             let updated_response = {
@@ -4211,14 +4222,45 @@ fn handle_js_api(
                     ));
                 };
                 if let Some(existing) = stream.consumers.get_mut(&consumer_name) {
+                    let deliver_subject_changed =
+                        existing.config.get("deliver_subject") != config.get("deliver_subject");
+                    if deliver_subject_changed && previous_deliver_has_interest {
+                        return Some(js_error(
+                            "consumer_create_response",
+                            400,
+                            10013,
+                            "consumer name already in use",
+                        ));
+                    }
                     wake_push_after_update = existing.config.get("max_ack_pending")
                         != config.get("max_ack_pending")
-                        || existing.config.get("deliver_subject") != config.get("deliver_subject");
+                        || deliver_subject_changed;
                     if let Err(error) = js_apply_consumer_update(existing, &config) {
                         return Some(error);
                     }
                     if let Some(bound) = updated_push_bound {
                         existing.push_bound = bound;
+                    }
+                    if deliver_subject_changed {
+                        // Upstream updateDeliverSubjectLocked calls
+                        // forceExpirePending: pending deliveries that are not
+                        // already queued for redelivery and have not reached
+                        // max_deliver become immediately due on the new path.
+                        let now = tokio::time::Instant::now();
+                        let max_deliver = existing
+                            .config
+                            .get("max_deliver")
+                            .and_then(Value::as_i64)
+                            .unwrap_or(-1);
+                        for pending in existing.pending.values_mut() {
+                            if pending.exhausted || pending.redeliver_at.is_some() {
+                                continue;
+                            }
+                            if max_deliver > 0 && pending.deliveries >= max_deliver as u64 {
+                                continue;
+                            }
+                            pending.redeliver_at = Some(now);
+                        }
                     }
                 }
                 stream.consumers.get(&consumer_name).map(|existing| {

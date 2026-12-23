@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.117.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.118.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1339,3 +1339,11 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - 真实修复：update唤醒仅限max_ack_pending/deliver_subject变化；js_push_new_messages按新消息subject只唤醒当前filter匹配的push消费者；js_push_deliver扫描越过不匹配消息更新next_seq。pull保持S98行为。
 - **S109** `s109_push_consumer_update_filter_subject_official_nats_rs_client_reference_differential`：push orders.a；发a1交付ACK；发不匹配b1静默；update filter orders.b（API2→3）仍静默；发b2后交历史b1(stream2/consumer2)与新b2(stream3/consumer3)，ACK后final delivered3/stream3 floor3/3。
 - **7 normalized events** 候选=参考：event0/1/2 API2/0/5，event3/4/5/6 API3/0/5，实际PASS；计数Rust总**177**（库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分72）；参考差分72测试/**398 normalized events**（raw2+official70，其中S109 7）；版本0.117.0、44场景/220图；Rust-only clean WSL通过（sha256固定官方参考回退）；旧Python本版未计通过；仍不覆盖pull↔push切换/旧目的语义/rate等其他字段/复杂filter更新/waiting max_bytes等；1.0仍未达到，多语言/重构/A-B未启动。
+
+
+## v0.118.0（S110 deliver_subject旧interest拒绝与forceExpirePending）
+
+- 依据：checkNewConsumerConfig在deliver_subject变化且旧destination有interest时返回JSConsumerNameExistError(10013)；updateDeliverSubjectLocked调用forceExpirePending，对未在redeliverQueue且未达max_deliver的pending强制立即到期。
+- 真实修复：旧interest时拒绝且不应用更新；旧interest解除后允许，pending.redeliver_at=now并唤醒push在新路径重投，num_redelivered变1。
+- **S110** `s110_push_consumer_update_deliver_subject_force_expire_pending_official_nats_rs_client_reference_differential`：old inbox首投hello未ACK；订阅new后第一次update被拒(API3/errors1状态不变)；unsubscribe旧inbox并flush后重试成功(API4/errors1)，新inbox立即收到pending重投(delivered2/stream1 ack1 redelivered1 floor0)；ACK后floor2/1。
+- **4 normalized events** 候选=参考：event0 API2/0/5，event1 API3/1/5，event2/3 API4/1/5，实际PASS；计数Rust总**178**（库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分73）；参考差分73测试/**402 normalized events**（raw2+official71，其中S110 4）；版本0.118.0、44场景/220图；Rust-only clean WSL通过（sha256固定官方参考回退）；旧Python本版未计通过；仍不覆盖pull↔push切换/保留destination全部校验/rate等字段/复杂filter更新/waiting max_bytes等；1.0仍未达到，多语言/重构/A-B未启动。

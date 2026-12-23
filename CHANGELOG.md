@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.118.0] - 2026-12-23
+
+- **真实补齐deliver_subject更新的旧路径interest校验与forceExpirePending（S110）**：对照`checkNewConsumerConfig`，若deliver_subject变化且旧deliver_subject仍有interest，返回`consumer_create_response` 400/10013 `"consumer name already in use"`且不应用更新；旧interest消失后允许。对应`updateDeliverSubjectLocked`的`forceExpirePending`：切换成功时将未exhausted、未已有redeliver_at计划、未达到max_deliver的pending标记为立即redeliver(due now)，再由deliver_subject变化触发的push refill在**新交付路径**重投；旧路径active订阅不再迁移。
+- 官方 `async-nats 0.53.0` **S110** `s110_push_consumer_update_deliver_subject_force_expire_pending_official_nats_rs_client_reference_differential`：push pusher初始`_INBOX.s110.old`订阅收hello未ACK（delivered1/1 floor0 ack1，API2/0）；先订阅new inbox，尝试改deliver_subject到new必须Err（API3/errors1，状态不变）；unsubscribe旧inbox并flush后重试成功（API4/errors1），未ACK pending立即在新inbox重投（delivered2/stream1，num_ack_pending1，num_redelivered1，floor0/0）；ACK后最终delivered2/stream1、floor2/1、ackpending0、pending0。
+- **4 normalized events** 候选=参考：event0 API2/0/5，event1 API3/1/5，event2/3 API4/1/5；实际PASS。Rust总**178通过**：库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分**73**（raw2+official71）/ **402 normalized events**；版本0.118.0、44场景/220图；Rust-only clean WSL通过（Kiri CLI缺失，sha256固定官方下载参考回退）；旧Python本版未计通过。1.0 readiness仍**未达到1.0**（不创建v1.0.0）；其他保留/清理与rate字段/pull↔push切换/复杂filter/waiting max_bytes等仍未覆盖；多语言/重构/性能-A-B后置门禁未启动。
+
 ## [0.117.0] - 2026-12-23
 
 - **细化update唤醒条件与push新消息filter-aware signal（S109，两处真实差异）**：v0.116对任何update都调用js_push_deliver过宽；对照上游updateConfig，仅`max_ack_pending`变化signalNewMessages、`deliver_subject`变化重绑定需唤醒，纯filter/description/metadata不主动交付历史。现在update后仅在这两字段变化时refill，保留S108。

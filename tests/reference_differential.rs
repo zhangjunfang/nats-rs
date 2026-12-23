@@ -6722,6 +6722,144 @@ async fn run_official_push_consumer_update_filter_suite(
     events
 }
 
+async fn run_official_push_consumer_update_deliver_subject_force_expire_suite(
+    binary: &Path,
+    client_port: u16,
+    monitor_port: u16,
+    store_dir: &Path,
+) -> Vec<Value> {
+    let child = Command::new(binary)
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &client_port.to_string(),
+            "-m",
+            &monitor_port.to_string(),
+            "--name",
+            "officialpushupdatedeliverforce",
+            "--jetstream",
+            "--store_dir",
+            &store_dir.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap_or_else(|error| panic!("start {}: {error}", binary.display()));
+    let _guard = ChildGuard(child);
+    connect_with_timeout(client_port);
+    connect_with_timeout(monitor_port);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{client_port}"))
+        .await
+        .expect("official async-nats connect");
+    let mut events = Vec::new();
+    let mut observe = |path: &str| {
+        let mut value = http_json(monitor_port, path);
+        normalize(&mut value, "");
+        events.push(value);
+    };
+    let mut new_sub = client
+        .subscribe("_INBOX.s110.new")
+        .await
+        .expect("official nats.rs subscribe new deliver subject before pending expiry");
+    client.flush().await.expect("flush new deliver subject");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official nats.rs create deliver_subject force expiry stream");
+    let _consumer: async_nats::jetstream::consumer::PushConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::push::Config {
+            durable_name: Some("pusher".to_owned()),
+            deliver_subject: "_INBOX.s110.old".to_owned(),
+            filter_subject: "orders.>".to_owned(),
+            deliver_policy: async_nats::jetstream::consumer::DeliverPolicy::All,
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ack_wait: Duration::from_secs(30),
+            ..Default::default()
+        })
+        .await
+        .expect("official nats.rs create deliver_subject force expiry consumer");
+    let mut old_sub = client
+        .subscribe("_INBOX.s110.old")
+        .await
+        .expect("official nats.rs subscribe old deliver subject");
+    client.flush().await.expect("flush old deliver subject");
+    wait_push_bound(monitor_port);
+    official_publish(&jetstream, "orders.new", b"hello").await;
+    let first = tokio::time::timeout(Duration::from_secs(2), old_sub.next())
+        .await
+        .expect("deliver_subject force expiry first delivery timed out")
+        .expect("deliver_subject force expiry old messages ended");
+    assert_eq!(first.payload.as_ref(), b"hello");
+    observe("/jsz?consumers=1");
+    let rejected = stream
+        .update_consumer::<async_nats::jetstream::consumer::push::Config>(
+            async_nats::jetstream::consumer::push::Config {
+                durable_name: Some("pusher".to_owned()),
+                deliver_subject: "_INBOX.s110.new".to_owned(),
+                filter_subject: "orders.>".to_owned(),
+                deliver_policy: async_nats::jetstream::consumer::DeliverPolicy::All,
+                ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+                replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+                ack_wait: Duration::from_secs(30),
+                ..Default::default()
+            },
+        )
+        .await;
+    assert!(
+        rejected.is_err(),
+        "updating deliver_subject while the old destination still has interest must be rejected"
+    );
+    observe("/jsz?consumers=1");
+    old_sub
+        .unsubscribe()
+        .await
+        .expect("unsubscribe old deliver subject before retry");
+    client.flush().await.expect("flush old unsubscribe");
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let _updated: async_nats::jetstream::consumer::PushConsumer = stream
+        .update_consumer(async_nats::jetstream::consumer::push::Config {
+            durable_name: Some("pusher".to_owned()),
+            deliver_subject: "_INBOX.s110.new".to_owned(),
+            filter_subject: "orders.>".to_owned(),
+            deliver_policy: async_nats::jetstream::consumer::DeliverPolicy::All,
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ack_wait: Duration::from_secs(30),
+            ..Default::default()
+        })
+        .await
+        .expect("official nats.rs update deliver_subject while first delivery pending");
+    let redelivered = tokio::time::timeout(Duration::from_secs(2), new_sub.next())
+        .await
+        .expect("deliver_subject force expiry redelivery timed out")
+        .expect("deliver_subject force expiry new subscriber ended");
+    assert_eq!(redelivered.payload.as_ref(), b"hello");
+    observe("/jsz?consumers=1");
+    let reply = redelivered
+        .reply
+        .clone()
+        .expect("deliver_subject force expiry ACK reply subject");
+    client
+        .publish(reply, "+ACK".into())
+        .await
+        .expect("publish deliver_subject force expiry ACK");
+    client
+        .flush()
+        .await
+        .expect("flush deliver_subject force expiry ACK");
+    wait_push_acks(monitor_port);
+    observe("/jsz?consumers=1");
+    events
+}
+
 async fn run_official_pull_max_waiting_heartbeat_suite(
     binary: &Path,
     client_port: u16,
@@ -8984,6 +9122,84 @@ async fn s109_push_consumer_update_filter_subject_official_nats_rs_client_refere
     }
     eprintln!(
         "S109 push filter nonmatching publish stays muted, filter update waits for new b2 signal then delivers historical b1 and new b2 official nats.rs client reference differential: PASS (7 normalized events)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s110_push_consumer_update_deliver_subject_force_expire_pending_official_nats_rs_client_reference_differential()
+ {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let store_dir = unique_workspace("official-s110");
+    let ports = four_ports();
+    let reference_events = run_official_push_consumer_update_deliver_subject_force_expire_suite(
+        &reference, ports[0], ports[1], &store_dir,
+    )
+    .await;
+    let candidate_events = run_official_push_consumer_update_deliver_subject_force_expire_suite(
+        &candidate, ports[2], ports[3], &store_dir,
+    )
+    .await;
+    let _ = std::fs::remove_dir_all(&store_dir);
+    assert_eq!(reference_events.len(), 4);
+    assert_eq!(candidate_events.len(), 4);
+    for (index, (reference_event, candidate_event)) in reference_events
+        .iter()
+        .zip(candidate_events.iter())
+        .enumerate()
+    {
+        if candidate_event != reference_event {
+            let mut differences = Vec::new();
+            json_differences(reference_event, candidate_event, "", &mut differences);
+            panic!(
+                "official nats.rs S110 push deliver_subject force expiry normalized event {index} differs from nats-server v2.15.4: {differences:#?}"
+            );
+        }
+    }
+    let detail = |index: usize| -> &Value {
+        &reference_events[index]["account_details"][0]["stream_detail"][0]["consumer_detail"][0]
+    };
+    assert_eq!(detail(0)["delivered"]["consumer_seq"], 1);
+    assert_eq!(detail(0)["delivered"]["stream_seq"], 1);
+    assert_eq!(detail(0)["ack_floor"]["consumer_seq"], 0);
+    assert_eq!(detail(0)["ack_floor"]["stream_seq"], 0);
+    assert_eq!(detail(0)["num_ack_pending"], 1);
+    assert_eq!(detail(0)["push_bound"], true);
+    assert_eq!(detail(1)["delivered"]["consumer_seq"], 1);
+    assert_eq!(detail(1)["delivered"]["stream_seq"], 1);
+    assert_eq!(detail(1)["ack_floor"]["consumer_seq"], 0);
+    assert_eq!(detail(1)["ack_floor"]["stream_seq"], 0);
+    assert_eq!(detail(1)["num_ack_pending"], 1);
+    assert_eq!(detail(1)["num_redelivered"], 0);
+    assert_eq!(detail(2)["delivered"]["consumer_seq"], 2);
+    assert_eq!(detail(2)["delivered"]["stream_seq"], 1);
+    assert_eq!(detail(2)["ack_floor"]["consumer_seq"], 0);
+    assert_eq!(detail(2)["ack_floor"]["stream_seq"], 0);
+    assert_eq!(detail(2)["num_waiting"], 0);
+    assert_eq!(detail(2)["num_pending"], 0);
+    assert_eq!(detail(2)["num_ack_pending"], 1);
+    assert_eq!(detail(2)["num_redelivered"], 1);
+    assert_eq!(detail(3)["delivered"]["consumer_seq"], 2);
+    assert_eq!(detail(3)["delivered"]["stream_seq"], 1);
+    assert_eq!(detail(3)["ack_floor"]["consumer_seq"], 2);
+    assert_eq!(detail(3)["ack_floor"]["stream_seq"], 1);
+    assert_eq!(detail(3)["num_waiting"], 0);
+    assert_eq!(detail(3)["num_pending"], 0);
+    assert_eq!(detail(3)["num_ack_pending"], 0);
+    assert_eq!(
+        reference_events[0]["api"],
+        json!({"total":2,"errors":0,"level":5})
+    );
+    assert_eq!(
+        reference_events[1]["api"],
+        json!({"total":3,"errors":1,"level":5})
+    );
+    for event in &reference_events[2..] {
+        assert_eq!(event["api"], json!({"total":4,"errors":1,"level":5}));
+    }
+    eprintln!(
+        "S110 push update deliver_subject rejects bound old destination then, after unsubscribe, forces pending expiry/redelivery on new path official nats.rs client reference differential: PASS (4 normalized events)"
     );
 }
 
