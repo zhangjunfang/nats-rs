@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.131.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.132.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1428,10 +1428,10 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - 计数Rust总**192**（库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分87）；参考差分87测试/**448 normalized events**（raw2+official85，其中S1243）；版本0.130.0、44场景/220图；Rust-only clean WSL通过（sha256固定官方参考回退）；旧Python本版未计通过；仍不覆盖account默认request limits/priority/pin、rate/sample行为、file/cluster等；1.0仍未达到，多语言/重构/A-B未启动。
 
 
-## v0.131.0（S125 pull filter_subjects数组更新）
+## v0.132.0（S125 pull filter_subjects数组更新）
 
 - 无新增服务端逻辑；验证filter_subjects多元素动态替换：[orders.a]→[orders.b,orders.c]后pending0→2，pull历史b,c并ACK；3 normalized events，实际PASS。
-- 计数Rust总**193**（库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分88）；参考差分88测试/**451 normalized events**（raw2+official86，S125三事件）；版本0.131.0、44场景/220图；Rust-only clean WSL通过（sha256固定官方参考回退）；旧Python本版未计通过；1.0仍未达到，多语言/重构/A-B未启动。开发中一次S57 double progress ACK失败，单独及随后完整88均PASS（既有长时重试时序，本版未改S57）。
+- 计数Rust总**193**（库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分88）；参考差分88测试/**451 normalized events**（raw2+official86，S125三事件）；版本0.132.0、44场景/220图；Rust-only clean WSL通过（sha256固定官方参考回退）；旧Python本版未计通过；1.0仍未达到，多语言/重构/A-B未启动。开发中一次S57 double progress ACK失败，单独及随后完整88均PASS（既有长时重试时序，本版未改S57）。
 
 
 ## v0.125.0（S119 pull等待timeout/idle heartbeat头）

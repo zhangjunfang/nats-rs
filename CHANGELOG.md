@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.132.0] - 2026-12-23
+
+- **仅规划/文档：记录新发现的push filter_subjects数组更新P1已知差异，无新增通过测试/无服务端修复**。探索草案（未提交、未计入通过套件）发现：push初始filter_subjects=[orders.a]，订阅deliver subject后依次发布orders.a(a)、orders.b(b)、orders.c(c)（各间隔150ms），交付a并ACK；更新为[orders.b,orders.c]后150ms无即时交付；再发orders.c(d)：参考新信号后交付c,d且更新后num_pending=1；候选仅交付d且num_pending=0。说明候选push历史游标/扫描跳过b,c范围与参考不同，上游为何保留c待继续定位。不得在修复并用确定性官方差分验证前声称push filter更新全量1:1。
+- 后续步骤：最小确定性复现→定位上游sseq/游标与signal→修正scan且不破坏S109→审查维护ticker→加入S126→全量/干净验证。其余通过计数保持v0.131.0基线：Rust总**193通过**、参考差分**88/451**（raw2+official86）、44场景/220图；版本0.132.0仅文档同步；Rust-only clean WSL通过（Kiri CLI缺失，sha256固定官方参考回退）；旧Python本版未计通过；1.0仍未达到（不创建v1.0.0）；多语言/重构/性能-A-B后置门禁未启动。
+
 ## [0.131.0] - 2026-12-23
 
 - **新增pull多filter数组更新官方验证（S125，无新增服务端逻辑）**：创建C1 filter_subjects=[orders.a]，历史a,b,c中只交付a；更新为filter_subjects=[orders.b,orders.c]后pending从0变2（b,c历史匹配新filter），pull依次交付b,c并ACK，delivered3/3/floor3/3。
