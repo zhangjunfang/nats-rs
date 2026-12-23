@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.95.0）
+# 架构与并发模型（v0.96.0）
 
 ## 模块
 
@@ -91,9 +91,11 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.95.0 的事务边界
+## v0.96.0 的事务边界
 
-- **pull max_waiting 上限（S88）**：`js_consumer_next`在登记waiter前读取consumer配置的`max_waiting`（默认归一512），并查询`state.js_pull_waiters`对应(stream,consumer)队列长度；若`queued >= max_waiting`，不push waiter、不递增`waiting_count`，向reply发送`NATS/1.0 409 Exceeded MaxWaiting\r\n\r\n`并返回。已有等待请求不受影响。对应上游waiting.add容量满返回409（无heartbeat路径）；heartbeat抑制409与连接兴趣清理仍不在本子集。
+- **孤儿 pull waiter 清理（S89）**：`State::js_prune_orphan_pull_waiters`按(stream,consumer)检查每个waiter的reply是否仍有匹配订阅（`js_has_delivery_interest`）；无兴趣则从队列移除、按移除数量递减该consumer.waiting_count，空队列删key；不发送状态回复。`remove_sub`与`clear_client_subs`在sublist移除后调用，覆盖UNSUB/自动退订/连接断开/重连清订阅；仍存在的订阅兴趣则保留waiter。`num_waiting`因此及时下降且不占用max_waiting容量。
+
+- **pull max_waiting 上限（S88）**：`js_consumer_next`在登记waiter前读取consumer配置的`max_waiting`（默认归一512），并查询`state.js_pull_waiters`对应(stream,consumer)队列长度；若`queued >= max_waiting`，不push waiter、不递增`waiting_count`，向reply发送`NATS/1.0 409 Exceeded MaxWaiting\r\n\r\n`并返回。已有等待请求不受影响。对应上游waiting.add容量满返回409（无heartbeat路径）；heartbeat抑制409仍不在本子集。
 
 - **pull waiting 动态监控与 partial no_wait 语义（S87）**：`JsConsumer.waiting_count` 记录该consumer当前等待请求数；`js_consumer_next`登记waiter时+1，`js_service_pull_waiters`在满批弹出或no_wait排空弹出时-1，`js_expire_pull_waiters`按过期移除数-1，CONSUMER.DELETE移除该consumer所有waiters；`js_consumer_json.num_waiting`输出实际值。`JsPullWaiter`保存原始`no_wait`；`batch()`（no_wait=false）跨多次发布保留remaining继续等待；`fetch()`（no_wait=true且expires>0）在一次服务周期交付当前可用消息后若remaining>0，则弹出、递减waiting_count、向reply发送`NATS/1.0 404 No Messages`结束流（参考server排空可用消息后结束，不等待缺失余量）。空等待到期仍返回408并-1；单条fetch S86行为保持。
 
@@ -407,3 +409,5 @@ Arc<ServerShared>
 - v0.94 S87：waiting_count动态num_waiting，batch(no_wait=false)跨发布部分填充保留waiter，fetch(no_wait=true)排空可用消息后partial结束；8事件官方S87通过。
 
 - v0.95 S88：读取归一max_waiting，队列满时回409且不登记/不增waiting_count；官方max_waiting=1第二并发fetch拒绝、第一waiter仍交付，4事件通过。
+
+- v0.96 S89：remove_sub/clear_client_subs后按reply兴趣清理孤儿waiter并递减waiting_count；官方独立等待连接断开后2s内num_waiting 1→0，无交付变化，3事件通过。

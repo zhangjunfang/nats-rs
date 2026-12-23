@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.95.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.96.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1177,3 +1177,11 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - 实现：`js_consumer_next`读取归一`max_waiting`（缺失/0已归一512），登记前取该(stream,consumer)`VecDeque::len`；达到上限不push、不递增waiting_count，向reply发送`NATS/1.0 409 Exceeded MaxWaiting`并返回。已有waiters及服务/过期逻辑不变。
 - **S88** `s88_pull_max_waiting_rejection_official_nats_rs_client_reference_differential`：ORDERS/C1 explicit ACK filter orders.> New max_waiting=1；第一fetch等待并flush+120ms后num_waiting1；第二并发fetch在500ms内被拒绝且无消息，num_waiting仍1；发布hello首个waiter收到并ACK；最终num_waiting0、delivered1/1、floor1/1、ackpending0、pending0。
 - **4 normalized events** 候选=参考，API全程2/0/5，实际PASS；计数Rust总**155**（库单元35+core15+governance8+authorization6+TLS3+monitoring17+JetStream20+Rust参考差分51）；参考差分51测试/**319 normalized events**（raw2+official49，其中S88 4）；版本0.95.0、44场景/220图；Rust-only clean WSL通过；旧Python本版未计通过；边界：仍不覆盖连接断开/兴趣丢失清理、heartbeat抑制409、优先级、复杂重投交互、signal/reset/恢复；1.0仍未达到，多语言/重构/A-B未启动。
+
+
+## v0.96.0（S89 等待连接断开/兴趣丢失清理孤儿 pull waiter）
+
+- 上游依据：`consumer.go` `processWaiting` 检查`wr.trackRequesterInterest(s)`与`HasInterest(wr.interest)`，无兴趣则从waiting移除；等待客户端断开或取消reply inbox订阅后不应继续占用等待队列/max_waiting。
+- 实现：`State::js_prune_orphan_pull_waiters`过滤每个(stream,consumer)队列，保留`js_has_delivery_interest(self, reply)`为真的waiter；无兴趣waiter移除、按移除数递减waiting_count、空队列删key，不回状态。`remove_sub`/`clear_client_subs`在sublist移除后调用；等待连接关闭/退订不再保留至expires。
+- **S89** `s89_pull_waiting_disconnect_interest_prune_official_nats_rs_client_reference_differential`：主官方客户端创建ORDERS/C1 New explicit ACK orders.>；独立官方客户端get_stream/get_consumer（新增STREAM.INFO/CONSUMER.INFO共2次API）并发起30s长等fetch；event1 num_waiting1、delivered0/0、floor0/0、pending0、ack0；丢弃整个等待客户端句柄关闭连接后轮询≤2s，event2 num_waiting0、无任何交付/ACK/floor变化；event0 API2/0/5，event1/2 API4/0/5。
+- **3 normalized events** 候选=参考，实际PASS；计数Rust总**156**（库单元35+core15+governance8+authorization6+TLS3+monitoring17+JetStream20+Rust参考差分52）；参考差分52测试/**322 normalized events**（raw2+official50，其中S89 3）；版本0.96.0、44场景/220图；Rust-only clean WSL通过；旧Python本版未计通过；边界：仍不覆盖按单请求更复杂兴趣变化时序、heartbeat抑制409、优先级、复杂max_ack/重投交互、signal/reset/恢复、file/集群；1.0仍未达到，多语言/重构/A-B未启动。

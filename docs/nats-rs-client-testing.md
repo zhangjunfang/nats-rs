@@ -146,8 +146,8 @@
 
 ## 测试计数与 clean-test
 
-- Rust 总 **155通过**：库单元**35** + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream **20** + Rust参考差分 **51**（2原始TCP Rust harness + **49**官方 async-nats客户端 harness：S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50/S51/S52/S53/S54/S55/S56/S57/S58/S59/S60/S61/S62/S63/S64/S65/S66/S67/S68/S69/S70/S71/S72/S73/S74/S75/S76/S77/S78/S79/S80/S81/S82/S83/S84/S85/S86/S87/S88）。
-- 普通 cargo test 无 env：51个参考差分条件skip返回计通过；Rust原生回归默认实际运行（库单元35）。`tests/jetstream.rs` 回归与官方客户端typed Config同构，任何环境都运行。
+- Rust 总 **156通过**：库单元**35** + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream **20** + Rust参考差分 **52**（2原始TCP Rust harness + **50**官方 async-nats客户端 harness：S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50/S51/S52/S53/S54/S55/S56/S57/S58/S59/S60/S61/S62/S63/S64/S65/S66/S67/S68/S69/S70/S71/S72/S73/S74/S75/S76/S77/S78/S79/S80/S81/S82/S83/S84/S85/S86/S87/S88/S89）。
+- 普通 cargo test 无 env：52个参考差分条件skip返回计通过；Rust原生回归默认实际运行（库单元35）。`tests/jetstream.rs` 回归与官方客户端typed Config同构，任何环境都运行。
 - clean-test仍77步，第77步设置env运行13个参考差分（日志110）；summary包含官方客户端 S40/S41/S42/S43/S44/S45/S46/S47/S48/S49/S50 checks/events。
 - **v0.44.0/v0.45.0 实际 clean 证据**：PyPI/GitHub/crates.io网络不可用，传统Python77步套件未通过、不计；新增并运行 `scripts/clean-rust-test.sh` Rust-only clean WSL：全新工作根/CARGO_HOME/target，Rust114通过0失败（v0.52），参考差分13测试/127 normalized events实际PASS（日志110），summary `passed:true`/`legacy_python_clean_test:not-run-offline`。传统套件最后通过证据仍为v0.43。
 - 客户端依赖来自 nats-io/nats.rs 的 crates.io 发布；WSL干净环境编译缓存独立，随后清理。
@@ -402,6 +402,15 @@
 - **4 normalized events** 候选=参考：event0创建后全0；event1第一wait在队列 num_waiting1 delivered0/0 floor0/0 pending0 ack0；event2第二请求被拒绝后 num_waiting仍1、delivered0/0 floor0/0 pending0 ack0；event3 hello交付并ACK后 num_waiting0、delivered1/1、floor1/1、redelivered0、ackpending0、pending0；API全程2/0/5；实际PASS。
 - **真实服务端实现**：js_consumer_next登记前读取归一max_waiting、查询该consumer等待队列长度；`queued >= max_waiting`时不push、不增waiting_count，向reply发送`NATS/1.0 409 Exceeded MaxWaiting`并返回；已有等待请求不变。
 - 边界：仍不覆盖max_waiting>1复杂混合、连接断开/兴趣丢失清理、heartbeat抑制409、优先级组、复杂max_ack_pending/重投交互、signal/reset/恢复。Rust总155、参考差分51/319（official49），版本0.95.0，44场景/220图，Rust-only clean WSL通过。1.0仍未达到，多语言/重构/性能A-B后置门禁未启动。
+
+
+### v0.96.0 新增：S89 等待客户端断开/订阅兴趣丢失后清理孤儿waiter
+
+`s89_pull_waiting_disconnect_interest_prune_official_nats_rs_client_reference_differential`：主官方客户端创建ORDERS memory与C1 explicit ACK filter orders.> New；独立官方客户端通过get_stream/get_consumer（新增2次API查询）发起 `fetch().max_messages(1).expires(30s).messages()` 并flush+等120ms，监控num_waiting1；释放整个等待客户端后，监控应在≤2s内回到num_waiting0，而不是保留到30s到期；期间delivered/ack_floor/ACK/pending均无变化。
+
+- **3 normalized events** 候选=参考：event0创建后num_waiting0、delivered0/0、floor0/0、ack0、pending0，API2/0/5；event1等待登记 num_waiting1、delivered0/0、floor0/0、ack0、pending0，API4/0/5；event2连接关闭清理后 num_waiting0、delivered0/0、floor0/0、redelivered0、ackpending0、pending0，API4/0/5；实际PASS。
+- **真实服务端实现**：State::js_prune_orphan_pull_waiters按(stream,consumer)过滤waiter，保留reply仍有匹配兴趣订阅的项，移除无兴趣项并按移除数递减waiting_count，空队列删key，不发回复；remove_sub与clear_client_subs在sublist移除后调用，覆盖UNSUB/自动退订/连接断开/重连清订阅。
+- 边界：仍不覆盖按单请求的更复杂兴趣变化时序、heartbeat抑制409、优先级组、复杂max_ack_pending/重投交互、signal/reset/恢复。Rust总156、参考差分52/322（official50），版本0.96.0，44场景/220图，Rust-only clean WSL通过。1.0仍未达到，多语言/重构/性能A-B后置门禁未启动。
 
 
 ### 1.0 release 门禁

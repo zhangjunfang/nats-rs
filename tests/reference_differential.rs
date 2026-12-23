@@ -4719,6 +4719,114 @@ async fn run_official_pull_max_waiting_suite(
     events
 }
 
+async fn run_official_pull_waiting_disconnect_suite(
+    binary: &Path,
+    client_port: u16,
+    monitor_port: u16,
+    store_dir: &Path,
+) -> Vec<Value> {
+    let child = Command::new(binary)
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &client_port.to_string(),
+            "-m",
+            &monitor_port.to_string(),
+            "--name",
+            "officialpullwaitdisconnect",
+            "--jetstream",
+            "--store_dir",
+            &store_dir.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap_or_else(|error| panic!("start {}: {error}", binary.display()));
+    let _guard = ChildGuard(child);
+    connect_with_timeout(client_port);
+    connect_with_timeout(monitor_port);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{client_port}"))
+        .await
+        .expect("official async-nats connect");
+    let mut events = Vec::new();
+    let mut observe = |path: &str| {
+        let mut value = http_json(monitor_port, path);
+        normalize(&mut value, "");
+        events.push(value);
+    };
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official nats.rs create waiting disconnect stream");
+    let _consumer: async_nats::jetstream::consumer::PullConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("C1".to_owned()),
+            deliver_policy: async_nats::jetstream::consumer::DeliverPolicy::New,
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            filter_subject: "orders.>".to_owned(),
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ack_wait: Duration::from_secs(30),
+            ..Default::default()
+        })
+        .await
+        .expect("official nats.rs create waiting disconnect consumer");
+    observe("/jsz?consumers=1");
+    {
+        let waiting_client = async_nats::connect(format!("nats://127.0.0.1:{client_port}"))
+            .await
+            .expect("official nats.rs connect separate waiting client");
+        let waiting_js = async_nats::jetstream::new(waiting_client.clone());
+        let waiting_stream = waiting_js
+            .get_stream("ORDERS")
+            .await
+            .expect("official nats.rs get stream on waiting client");
+        let waiting_consumer: async_nats::jetstream::consumer::PullConsumer = waiting_stream
+            .get_consumer("C1")
+            .await
+            .expect("official nats.rs get pull consumer on waiting client");
+        let waiting_fetch = waiting_consumer
+            .fetch()
+            .max_messages(1)
+            .expires(Duration::from_secs(30))
+            .messages()
+            .await
+            .expect("official nats.rs long waiting fetch");
+        waiting_client
+            .flush()
+            .await
+            .expect("flush long waiting fetch request");
+        tokio::time::sleep(Duration::from_millis(120)).await;
+        observe("/jsz?consumers=1");
+        drop(waiting_fetch);
+        drop(waiting_consumer);
+        drop(waiting_stream);
+        drop(waiting_js);
+        drop(waiting_client);
+    }
+    let mut pruned = false;
+    for _ in 0..100 {
+        let raw = http_json(monitor_port, "/jsz?consumers=1");
+        if raw["account_details"][0]["stream_detail"][0]["consumer_detail"][0]["num_waiting"] == 0 {
+            pruned = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(
+        pruned,
+        "disconnecting the waiting client must prune its waiting request"
+    );
+    observe("/jsz?consumers=1");
+    events
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn s71_typed_push_consumer_official_nats_rs_client_reference_differential() {
     let Some((reference, candidate)) = reference_and_candidate() else {
@@ -5848,6 +5956,68 @@ async fn s88_pull_max_waiting_rejection_official_nats_rs_client_reference_differ
     }
     eprintln!(
         "S88 pull max_waiting=1 rejects second waiter and preserves first official nats.rs client reference differential: PASS (4 normalized events)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s89_pull_waiting_disconnect_interest_prune_official_nats_rs_client_reference_differential()
+{
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let store_dir = unique_workspace("official-s89");
+    let ports = four_ports();
+    let reference_events =
+        run_official_pull_waiting_disconnect_suite(&reference, ports[0], ports[1], &store_dir)
+            .await;
+    let candidate_events =
+        run_official_pull_waiting_disconnect_suite(&candidate, ports[2], ports[3], &store_dir)
+            .await;
+    let _ = std::fs::remove_dir_all(&store_dir);
+    assert_eq!(reference_events.len(), 3);
+    assert_eq!(candidate_events.len(), 3);
+    for (index, (reference_event, candidate_event)) in reference_events
+        .iter()
+        .zip(candidate_events.iter())
+        .enumerate()
+    {
+        if candidate_event != reference_event {
+            let mut differences = Vec::new();
+            json_differences(reference_event, candidate_event, "", &mut differences);
+            panic!(
+                "official nats.rs S89 waiting disconnect normalized event {index} differs from nats-server v2.15.4: {differences:#?}"
+            );
+        }
+    }
+    let detail = |index: usize| -> &Value {
+        &reference_events[index]["account_details"][0]["stream_detail"][0]["consumer_detail"][0]
+    };
+    assert_eq!(detail(0)["num_waiting"], 0);
+    assert_eq!(detail(0)["delivered"]["consumer_seq"], 0);
+    assert_eq!(detail(0)["num_pending"], 0);
+    assert_eq!(detail(0)["num_ack_pending"], 0);
+    assert_eq!(detail(1)["num_waiting"], 1);
+    assert_eq!(detail(1)["delivered"]["consumer_seq"], 0);
+    assert_eq!(detail(1)["ack_floor"]["consumer_seq"], 0);
+    assert_eq!(detail(1)["num_pending"], 0);
+    assert_eq!(detail(1)["num_ack_pending"], 0);
+    assert_eq!(detail(2)["num_waiting"], 0);
+    assert_eq!(detail(2)["delivered"]["consumer_seq"], 0);
+    assert_eq!(detail(2)["delivered"]["stream_seq"], 0);
+    assert_eq!(detail(2)["ack_floor"]["consumer_seq"], 0);
+    assert_eq!(detail(2)["ack_floor"]["stream_seq"], 0);
+    assert_eq!(detail(2)["num_redelivered"], 0);
+    assert_eq!(detail(2)["num_ack_pending"], 0);
+    assert_eq!(detail(2)["num_pending"], 0);
+    assert_eq!(
+        reference_events[0]["api"],
+        json!({"total":2,"errors":0,"level":5})
+    );
+    for event in &reference_events[1..] {
+        assert_eq!(event["api"], json!({"total":4,"errors":0,"level":5}));
+    }
+    eprintln!(
+        "S89 pull waiting client disconnect prunes orphan waiter official nats.rs client reference differential: PASS (3 normalized events)"
     );
 }
 

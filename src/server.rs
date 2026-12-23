@@ -1417,6 +1417,7 @@ impl State {
             record.sub_order.retain(|value| *value != id);
         }
         self.js_refresh_push_bindings();
+        self.js_prune_orphan_pull_waiters();
         Some(subscription)
     }
 
@@ -1448,6 +1449,42 @@ impl State {
             self.sublist.remove_batch(&batch);
         }
         self.js_refresh_push_bindings();
+        self.js_prune_orphan_pull_waiters();
+    }
+
+    fn js_prune_orphan_pull_waiters(&mut self) {
+        let keys: Vec<(String, String)> = self.js_pull_waiters.keys().cloned().collect();
+        for key in keys {
+            let keep: Vec<bool> = match self.js_pull_waiters.get(&key) {
+                Some(queue) => queue
+                    .iter()
+                    .map(|waiter| js_has_delivery_interest(self, &waiter.reply))
+                    .collect(),
+                None => continue,
+            };
+            let removed = keep.iter().filter(|keep| !**keep).count();
+            if removed == 0 {
+                continue;
+            }
+            let mut keep = keep.into_iter();
+            if let Some(queue) = self.js_pull_waiters.get_mut(&key) {
+                queue.retain(|_| keep.next().unwrap_or(true));
+            }
+            if self
+                .js_pull_waiters
+                .get(&key)
+                .is_some_and(VecDeque::is_empty)
+            {
+                self.js_pull_waiters.remove(&key);
+            }
+            if let Some(consumer) = self
+                .js_streams
+                .get_mut(&key.0)
+                .and_then(|stream| stream.consumers.get_mut(&key.1))
+            {
+                consumer.waiting_count = consumer.waiting_count.saturating_sub(removed);
+            }
+        }
     }
 
     fn js_refresh_push_bindings(&mut self) {
