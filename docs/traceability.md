@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.120.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.121.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1363,3 +1363,10 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - 无新增服务端逻辑；v0.119模式校验的push→pull分支由S113单独官方验证：push C1以pull Config省略deliver_subject更新必须Err，原push仍可交付/ACK。
 - **S113** `s113_push_consumer_update_to_pull_rejected_official_nats_rs_client_reference_differential`：push C1旧inbox，update Err(API2→3/errors0→1，无push_bound)；原push messages收到hello并ACK(delivered1/1 floor1/1)。
 - **4 normalized events** 候选=参考：event0 API2/0/5，event1 API3/1/5，event2/3 API3/1/5；实际PASS。计数Rust总**181**（库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分76）；参考差分76测试/**413 normalized events**（raw2+official74，其中S113 4）；版本0.120.0、44场景/220图；Rust-only clean WSL通过（sha256固定官方参考回退）；旧Python本版未计通过；仍不覆盖保留destination其他分支/rate等字段/复杂filter更新/waiting max_bytes等；1.0仍未达到，多语言/重构/A-B未启动。
+
+
+## v0.121.0（S114 forceExpirePending已达max_deliver）
+
+- 真实修复：deliver_subject切换forceExpirePending循环对max_deliver>0且deliveries>=max_deliver的pending标exhausted（不仅跳过重投），num_ack_pending立即降0；ACK走exhausted移除、floor保持0/0与参考一致（未修改全局metric/exhausted ACK floor）。
+- **S114** `s114_push_consumer_update_deliver_subject_skips_max_deliver_one_official_nats_rs_client_reference_differential`：push C1 max_deliver1旧inbox首投未ACK(delivered1/1 floor0/0 ack1 API2/0)；取消旧订阅后update new inbox(API3/0)，force不重投、新inbox200ms静默，ackpending0/red0/bound true/floor0；ACK旧reply后delivered1/1、floor保持0/0。
+- **3 normalized events** 候选=参考：event0 API2/0/5，event1/2 API3/0/5，实际PASS；计数Rust总**182**（库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分77）；参考差分77测试/**416 normalized events**（raw2+official75，其中S114 3）；版本0.121.0、44场景/220图；Rust-only clean WSL通过（sha256固定官方参考回退）；旧Python本版未计通过；仍不覆盖保留destination其他分支/rate等字段/复杂filter更新/waiting max_bytes等；1.0仍未达到，多语言/重构/A-B未启动。

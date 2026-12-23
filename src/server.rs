@@ -4309,6 +4309,7 @@ fn handle_js_api(
                                 continue;
                             }
                             if max_deliver > 0 && pending.deliveries >= max_deliver as u64 {
+                                pending.exhausted = true;
                                 continue;
                             }
                             pending.redeliver_at = Some(now);

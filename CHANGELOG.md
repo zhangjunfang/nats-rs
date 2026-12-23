@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.121.0] - 2026-12-23
+
+- **真实修复forceExpirePending对已达max_deliver pending的exhausted状态（S114）**：deliver_subject切换的强制到期循环仍跳过已有redeliver_at/exhausted的pending；当`max_deliver>0 && deliveries>=max_deliver`时不仅跳过重投，还标记`pending.exhausted=true`，使`num_ack_pending`与参考一样立即从1降为0（此前候选保持1导致S114事件差异）。不改变未达max_deliver pending的立即重投（S110）。
+- 官方 `async-nats 0.53.0` **S114** `s114_push_consumer_update_deliver_subject_skips_max_deliver_one_official_nats_rs_client_reference_differential`：push pusher旧inbox max_deliver=1；old订阅收到hello未ACK（delivered1/1 floor0/0 ackpending1 API2/0）；旧订阅取消后update deliver_subject到new inbox（API3/0），forceExpirePending不重投已达上限pending：新inbox200ms静默，监控delivered1/1、ackpending0、redelivered0、push_bound=true、floor0/0；对旧消息reply发送+ACK仍被接受，最终delivered1/1、ackpending0、pending0、floor保持0/0（与参考一致；本轮未改变exhausted ACK路径floor不计行为）。
+- **3 normalized events** 候选=参考：event0 API2/0/5，event1/2 API3/0/5；实际PASS。Rust总**182通过**：库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分**77**（raw2+official75）/ **416 normalized events**；版本0.121.0、44场景/220图；Rust-only clean WSL通过（Kiri CLI缺失，sha256固定官方下载参考回退）；旧Python本版未计通过。1.0 readiness仍**未达到1.0**（不创建v1.0.0）；保留destination剩余分支/rate等字段/复杂filter/waiting max_bytes等仍未覆盖；多语言/重构/性能-A-B后置门禁未启动。
+
 ## [0.120.0] - 2026-12-23
 
 - **补齐push→pull对称模式切换拒绝的官方验证（S113，无新增服务端逻辑）**：v0.119已实现push consumer更新到无deliver_subject的pull Config时返回400/10003 "can not update push consumer to pull based"；本轮以官方客户端单独验证该分支，并确认拒绝后原push仍可交付/ACK。

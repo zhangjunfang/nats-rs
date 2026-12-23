@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.120.0）
+# 架构与并发模型（v0.121.0）
 
 ## 模块
 
@@ -91,7 +91,9 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.120.0 的事务边界
+## v0.121.0 的事务边界
+
+- **forceExpirePending对已达max_deliver pending标exhausted（S114）**：deliver_subject变化时更新循环仍跳过exhausted/已有redeliver_at；若max_deliver>0且deliveries>=max_deliver，除不重投外将pending.exhausted=true，因此num_ack_pending与参考一样立即降0。该pending被ACK时走既有exhausted移除路径，floor保持0/0（参考行为，未修改exhausted ACK floor语义）。未达上限pending仍立即新路径重投（S110）。
 
 - **push→pull对称模式拒绝官方验证（S113）**：服务端逻辑沿用v0.119模式校验，无新增代码。S113以pull Config省略deliver_subject更新push C1，必须返回400/10003且原push可继续交付/ACK；补全S112只验证pull→push的另一分支。
 
@@ -507,3 +509,5 @@ Arc<ServerShared>
 - v0.119 S111/S112：reserved target拒绝10112且原路径仍可用；pull→push模式切换拒绝10003且pull仍可用，共7事件通过。
 
 - v0.120 S113：push→pull模式切换拒绝10003且原push仍可用，4事件通过（无新增服务端逻辑）。
+
+- v0.121 S114：forceExpirePending对max_deliver已达pending标exhausted，不重投/ackpending降0，ACK后floor保持，3事件通过。
