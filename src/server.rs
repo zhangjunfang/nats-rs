@@ -2257,6 +2257,24 @@ fn js_parse_consumer_config(
     for (key, value) in defaults {
         config.entry(key.to_owned()).or_insert(value);
     }
+    let is_durable = config
+        .get("durable_name")
+        .and_then(Value::as_str)
+        .is_some_and(|name| !name.is_empty());
+    if !is_durable
+        && config
+            .get("inactive_threshold")
+            .and_then(Value::as_u64)
+            .unwrap_or(0)
+            == 0
+    {
+        // Upstream defaults ephemeral consumers to five seconds. The
+        // candidate ticker uses a shorter cadence instead of the upstream jitter.
+        config.insert(
+            "inactive_threshold".into(),
+            serde_json::json!(5_000_000_000u64),
+        );
+    }
     // Upstream normalizes an explicit zero max_deliver to unlimited (-1),
     // matching the typed client's zero-value config semantics.
     if config

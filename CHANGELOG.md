@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.145.0] - 2026-12-24
+
+- **ephemeral默认inactive_threshold=5s（S136）**：js_parse_consumer对非durable且阈值0/缺省配置5s；durable无阈值仍0不过期。官方S136等待6.5s，E6到期NotFound、D6仍在且监控一致；1 normalized event PASS。
+- Rust总204、参考差分99/474（raw2+official97），版本0.145.0，44场景/220图；干净WSL通过；1.0仍未达到，rate限速/sample采样等仍缺。
+
 ## [0.144.0] - 2026-12-24
 
 - **过期pull请求刷新inactive_threshold（S135）**：pull waiter到期发送超时并刷新consumer.inactive_since。官方S135 ephemeral E5阈值2s，等待请求1.2s到期，创建后2.3s仍存在且num_waiting0；1 normalized event PASS。

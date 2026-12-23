@@ -9702,6 +9702,91 @@ async fn run_official_inactive_timeout_refresh_suite(
     events
 }
 
+async fn run_official_default_inactive_threshold_suite(
+    binary: &Path,
+    client_port: u16,
+    monitor_port: u16,
+    store_dir: &Path,
+) -> Vec<Value> {
+    let child = Command::new(binary)
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &client_port.to_string(),
+            "-m",
+            &monitor_port.to_string(),
+            "--name",
+            "officialdefaultinactive",
+            "--jetstream",
+            "--store_dir",
+            &store_dir.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap_or_else(|error| panic!("start {}: {error}", binary.display()));
+    let _guard = ChildGuard(child);
+    connect_with_timeout(client_port);
+    connect_with_timeout(monitor_port);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{client_port}"))
+        .await
+        .expect("connect");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("create stream");
+    let mut ephemeral: async_nats::jetstream::consumer::PullConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            name: Some("E6".to_owned()),
+            deliver_policy: async_nats::jetstream::consumer::DeliverPolicy::All,
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ack_wait: Duration::from_secs(30),
+            ..Default::default()
+        })
+        .await
+        .expect("create default ephemeral");
+    assert_eq!(
+        ephemeral
+            .info()
+            .await
+            .expect("default ephemeral info")
+            .config
+            .inactive_threshold,
+        Duration::from_secs(5)
+    );
+    let mut durable: async_nats::jetstream::consumer::PullConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("D6".to_owned()),
+            deliver_policy: async_nats::jetstream::consumer::DeliverPolicy::All,
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ack_wait: Duration::from_secs(30),
+            ..Default::default()
+        })
+        .await
+        .expect("create default durable");
+    tokio::time::sleep(Duration::from_millis(6500)).await;
+    assert!(
+        ephemeral.info().await.is_err(),
+        "ephemeral without explicit threshold must expire using 5s default"
+    );
+    durable
+        .info()
+        .await
+        .expect("durable without threshold must remain");
+    let mut value = http_json(monitor_port, "/jsz?consumers=1");
+    normalize(&mut value, "");
+    vec![value]
+}
+
 async fn run_official_pull_max_waiting_heartbeat_suite(
     binary: &Path,
     client_port: u16,
@@ -13415,6 +13500,41 @@ async fn s135_expired_pull_request_refreshes_inactive_threshold_official_nats_rs
     assert_eq!(detail["num_pending"], 0);
     eprintln!(
         "S135 pull request expires with 408 at 1.2s, refreshes inactive_threshold=2s so E5 remains at 2.3s from creation official nats.rs client reference differential: PASS (1 normalized event)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s136_default_inactive_threshold_expires_ephemeral_not_durable_official_nats_rs_client_reference_differential()
+ {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let store_dir = unique_workspace("official-s136");
+    let ports = four_ports();
+    let a =
+        run_official_default_inactive_threshold_suite(&reference, ports[0], ports[1], &store_dir)
+            .await;
+    let b =
+        run_official_default_inactive_threshold_suite(&candidate, ports[2], ports[3], &store_dir)
+            .await;
+    let _ = std::fs::remove_dir_all(&store_dir);
+    assert_eq!(a.len(), 1);
+    assert_eq!(b.len(), 1);
+    if a[0] != b[0] {
+        let mut d = Vec::new();
+        json_differences(&a[0], &b[0], "", &mut d);
+        panic!("S136 default inactive mismatch: {d:#?}");
+    }
+    let cs = &a[0]["account_details"][0]["stream_detail"][0]["consumer_detail"];
+    let names: Vec<&str> = cs
+        .as_array()
+        .expect("consumers")
+        .iter()
+        .filter_map(|v| v["name"].as_str())
+        .collect();
+    assert_eq!(names, vec!["D6"]);
+    eprintln!(
+        "S136 ephemeral E6 without explicit threshold expires by 5s default while durable D6 remains after 6.5s official nats.rs client reference differential: PASS (1 normalized event)"
     );
 }
 
