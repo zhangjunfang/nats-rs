@@ -1486,3 +1486,7 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - v0.144.0 S135：pull waiter超时发送408并刷新inactive_since；E5阈值2s，1.2s超时，2.3s仍存在num_waiting0；1事件PASS。总203/98/473。
 - v0.147.0 S136：ephemeral未设/0阈值默认5s，durable无阈值保留；E6默认5s、D6无阈值，6.5s后E6 NotFound、D6仍在；1事件PASS。总204/99/474。
 - 范围：以上仅证明这些活跃事件和到期删除路径；未复制pull模式的随机调度jitter、advisory、提交/兴趣等全部语义。实际rate限速/sample采样等仍缺，1.0未达到。
+## v0.146.0–v0.147.0（S137与S136扩展）
+
+- v0.146.0 S137：CONSUMER.UPDATE改变inactive_threshold时刷新inactive_since，重建deadline；D7 push durable无阈值，700ms后update设1s，600ms后仍存在；1事件PASS。总205/100/475。
+- v0.147.0 扩展S136：update省略阈值移除config键；effective threshold对非durable且config阈值0使用默认5s。E6与D6初始20s，再update清除，6.5s后E6到期、D6保留；仍为同一S136的1事件。实际jitter/advisory/其它活跃语义、rate限速/sample采样仍缺，1.0未达到。
