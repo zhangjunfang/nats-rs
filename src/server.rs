@@ -2848,12 +2848,17 @@ fn js_consumer_next(
         let key = (stream_name.to_owned(), consumer_name.to_owned());
         let queued = state.js_pull_waiters.get(&key).map_or(0, VecDeque::len);
         if queued >= max_waiting {
-            state.publish_internal_reply(
-                reply,
-                None,
-                Some(b"NATS/1.0 409 Exceeded MaxWaiting\r\n\r\n"),
-                b"",
-            );
+            // Upstream suppresses the 409 when the rejected request asked
+            // for idle heartbeats, so the client relies on missing heartbeat
+            // detection instead of entering a hot re-request loop.
+            if idle_heartbeat.is_zero() {
+                state.publish_internal_reply(
+                    reply,
+                    None,
+                    Some(b"NATS/1.0 409 Exceeded MaxWaiting\r\n\r\n"),
+                    b"",
+                );
+            }
             return (None, delivered_count);
         }
         let expires_at = (expires_ns > 0).then(|| {

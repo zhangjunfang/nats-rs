@@ -76,10 +76,10 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 
 ## 当前版本
 
-- Rust 包/标签：`v0.97.0`
+- Rust 包/标签：`v0.98.0`
 - 行为目标：`nats-server v2.15.4`
 - 上游提交：`0045630c9d65e23d6173642b071d4c5d78d0de87`
 - INFO 中 `version` 字段：`2.15.4`，表示该协议兼容目标；Rust 产物版本由 `nats-rs --version` 报告。
-- v0.97.0 实现 pull waiting idle heartbeat：JsPullWaiter保存idle_heartbeat与next_heartbeat；登记按请求设置下次心跳，部分交付后重置，维护tick发送`NATS/1.0 100 Idle Heartbeat`状态及Nats-Pending-Messages/字节头。官方S90 batch(max1,expires2s,heartbeat200ms)等待，持续450ms轮询仍Pending（客户端2×心跳=400ms未收到心跳会MissingHeartbeat），随后发布hello收到并ACK；3个监控事件与参考一致。1.0 就绪评估仍为**未达到1.0**，不创建v1.0.0；多语言客户端矩阵、重构、性能A/B仍后置，详见 [1.0 就绪评估](release-1.0-readiness.md)。
+- v0.98.0 修复 max_waiting 溢出且请求带心跳时的响应：带idle_heartbeat的请求被拒时不再回409，静默丢弃且不占队列；无心跳请求仍回409（S88保持）。官方S91 创建max_waiting=1，先有一等待fetch，再发heartbeat200ms的batch溢出请求；250ms内第二流保持Pending无立即409/结束，num_waiting仍1；发布hello首个waiter收到并ACK；4个监控事件与参考一致。1.0 就绪评估仍为**未达到1.0**，不创建v1.0.0；多语言客户端矩阵、重构、性能A/B仍后置，详见 [1.0 就绪评估](release-1.0-readiness.md)。
 - v0.1.0 至 v0.51.0 的场景文档与验证证据仍在仓库历史及各自 `artifacts/verification/` 目录中保留。
 - 未实现范围与后续轮次计划见[验证与覆盖边界](verification.md#未实现范围)。

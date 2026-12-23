@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.98.0] - 2026-12-23
+
+- **真实修复 max_waiting 溢出且请求带心跳时的响应语义**：`js_consumer_next` 在 `queued >= max_waiting` 时区分 `idle_heartbeat`：若为0（或未请求心跳）仍立即向reply发送`NATS/1.0 409 Exceeded MaxWaiting`（S88保持）；若请求了心跳则不再登记waiter、不递增waiting_count，但**不发送任何状态回复**，静默丢弃该请求，对应上游`if hb == 0 { sendErr(409...) }`避免客户端收到409后热循环重试。已有waiter/心跳服务不受影响。
+- 官方 `async-nats 0.53.0` **S91** `s91_pull_max_waiting_heartbeat_suppresses_409_official_nats_rs_client_reference_differential`：ORDERS/C1 New explicit ACK orders.>、max_waiting=1；第一waiter `fetch max1 expires2s`登记后num_waiting1；第二请求 `batch max1 expires2s heartbeat200ms`溢出；用250ms timeout轮询第二流`next()`，必须Pending超时（不立即409/不结束/不交付），随后丢弃该流；监控仍num_waiting1（第二请求未占用队列）；发布hello首个waiter收到并ACK；最终num_waiting0、delivered1/1、floor1/1、ackpending0、pending0。
+- **4 normalized events** 候选=参考，API counters全程2/0/5；实际PASS。测试边界诚实说明：本轮只断言参考与候选都不立即响应第二流且不占队列；未把第二流后续客户端错误形式纳入断言（试跑等待1s未观察到MissingHeartbeat，不能据此声称完整客户端最终错误状态）。
+- Rust 总 **158通过**：库单元35 + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream20 + Rust参考差分 **54**（raw2 + official52）/ **329 normalized events**；版本0.98.0、44场景/220图；Rust-only clean WSL通过（Kiri CLI仍缺失，按v0.97加入的sha256固定官方下载参考二进制回退，summary记录实际来源）；旧Python套件本版未计通过。1.0 readiness仍**未达到1.0**（不创建v1.0.0）；仍不覆盖max_bytes/Pending-Bytes非0、精确心跳相位、被拒心跳请求的客户端最终错误完整状态、优先级组、复杂max_ack/重投交互、signal/reset/恢复等；多语言/重构/性能A-B后置门禁未启动。
+
 ## [0.97.0] - 2026-12-23
 
 - **真实实现 pull waiting idle heartbeats（P0子集）**：`JsPullWaiter`新增`idle_heartbeat: Duration`与`next_heartbeat: Option<Instant>`；`js_consumer_next`解析请求`idle_heartbeat`纳秒值，登记时若非0则`next_heartbeat=now+hb`。服务等待请求部分交付但batch未完成时重置该waiter心跳时间（对应上游交付后`wr.hbt=now+hb`）。新增`js_send_pull_waiters_heartbeats`在10ms维护tick中（到期清理与服务之后）遍历所有waiter，hb非0且到点时收集reply与剩余batch、更新下次时间，并发送状态帧 `NATS/1.0 100 Idle Heartbeat\r\nNats-Pending-Messages: <remaining>\r\nNats-Pending-Bytes: 0\r\n\r\n`；不改变delivered/floor/pending/waiting_count。未实现max_bytes跟踪，故Pending-Bytes固定0仅覆盖测试的0字节请求；未覆盖逐请求精确相位/多请求心跳联合验证。

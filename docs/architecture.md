@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.97.0）
+# 架构与并发模型（v0.98.0）
 
 ## 模块
 
@@ -91,7 +91,9 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.97.0 的事务边界
+## v0.98.0 的事务边界
+
+- **带心跳请求的 max_waiting 溢出抑制409（S91）**：`js_consumer_next`在`queued >= max_waiting`分支检查`idle_heartbeat`：为0时仍向reply发送`NATS/1.0 409 Exceeded MaxWaiting`；非0时不发送任何回复、不push waiter、不递增waiting_count，直接返回（静默丢弃溢出请求），对应上游`if hb == 0 { sendErr(409...) }`。已有waiter及心跳服务不变。被拒请求后续客户端错误状态未纳入当前差分断言。
 
 - **pull waiting idle heartbeat（S90）**：`JsPullWaiter`保存请求`idle_heartbeat`纳秒值与`next_heartbeat`；登记时hb>0则now+hb，服务部分交付但未完成时重置now+hb。新增`js_send_pull_waiters_heartbeats`在10ms维护tick服务等待之后遍历各队列waiter，到点则记录(reply,remaining)、更新next=now+hb，并发送`NATS/1.0 100 Idle Heartbeat`与`Nats-Pending-Messages: <remaining>`/`Nats-Pending-Bytes: 0`状态帧。状态帧不计入消息交付、不改变floor/pending/ack或waiting_count。仅支持0字节Pending-Bytes与简化的tick相位，不声明精确per-request定时器/max_bytes/多waiter心跳+max_waiting抑制409交互。
 
@@ -415,3 +417,5 @@ Arc<ServerShared>
 - v0.96 S89：remove_sub/clear_client_subs后按reply兴趣清理孤儿waiter并递减waiting_count；官方独立等待连接断开后2s内num_waiting 1→0，无交付变化，3事件通过。
 
 - v0.97 S90：waiter新增idle_heartbeat/next_heartbeat，服务后重置，维护tick到点发送100 Idle Heartbeat及pending头；官方200ms心跳使等待batch跨过400ms MissingHeartbeat门限，3事件通过。
+
+- v0.98 S91：max_waiting溢出时若idle_heartbeat非0静默不回复/不登记，保持原waiter；官方带heartbeat第二请求250ms仍Pending不立即409，4事件通过。

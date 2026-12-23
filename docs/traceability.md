@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.97.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.98.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1193,3 +1193,11 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - 实现：JsPullWaiter增加idle_heartbeat/next_heartbeat；js_consumer_next解析请求idle_heartbeat纳秒并登记下一心跳；service部分交付后重置；10ms维护tick的js_send_pull_waiters_heartbeats检查全部waiter到点发送100状态帧并更新下一时间，不改交付/pending/floor/waiting_count。Pending-Bytes固定0（未实现max_bytes跟踪）。
 - **S90** `s90_pull_idle_heartbeat_official_nats_rs_client_reference_differential`：ORDERS/C1 New explicit ACK orders.>；官方batch(max1,expires2s,heartbeat200ms)flush后持续用450ms timeout轮询waiting.next，必须无消息、无错误、流不结束（客户端缺失心跳门限2×200=400ms）；随后num_waiting1、delivered0/0、floor0/0、pending/ack0；发布hello收到并ACK；最终num_waiting0、delivered1/1、floor1/1、ack0/pending0。
 - **3 normalized events** 候选=参考，API全程2/0/5，实际PASS；计数Rust总**157**（库单元35+core15+governance8+authorization6+TLS3+monitoring17+JetStream20+Rust参考差分53）；参考差分53测试/**325 normalized events**（raw2+official51，其中S90 3）；版本0.97.0、44场景/220图；Rust-only clean WSL通过；旧Python本版未计通过；边界：仍不覆盖max_bytes/Pending-Bytes非0、精确per-request心跳相位/多waiter状态、心跳与max_waiting抑制409交互、优先级、复杂max_ack/重投、signal/reset/恢复、file/集群；1.0仍未达到，多语言/重构/A-B未启动。
+
+
+## v0.98.0（S91 带心跳请求的 max_waiting 溢出抑制409）
+
+- 上游依据：`consumer.go` processNextMsgRequest：`waiting.add`失败后`if hb == 0 { sendErr(409, "Exceeded MaxWaiting") }`；hb非0不回复直接recycle，避免带心跳客户端收到409热循环重发。
+- 实现：js_consumer_next max_waiting满分支仅idle_heartbeat为0时发409；非0静默返回，不登记/不递增waiting_count，已有waiter保持。S88无心跳409行为保持。
+- **S91** `s91_pull_max_waiting_heartbeat_suppresses_409_official_nats_rs_client_reference_differential`：ORDERS/C1 max_waiting=1 New explicit ACK orders.>；第一fetch等待后num_waiting1；第二batch(max1,expires2s,heartbeat200ms)溢出；第二流next在250ms timeout内保持Pending（无立即409/结束/消息）；drop第二流；num_waiting仍1；发布hello第一waiter收到ACK；最终num_waiting0、delivered1/1、floor1/1、ack0/pending0。
+- **4 normalized events** 候选=参考，API全程2/0/5，实际PASS；边界：只断言不立即响应且不占队列，不声称完整客户端最终错误形式（试跑等待1s未观察到MissingHeartbeat）；计数Rust总**158**（库单元35+core15+governance8+authorization6+TLS3+monitoring17+JetStream20+Rust参考差分54）；参考差分54测试/**329 normalized events**（raw2+official52，其中S91 4）；版本0.98.0、44场景/220图；Rust-only clean WSL通过（sha256固定官方下载参考回退）；旧Python本版未计通过；仍不覆盖max_bytes/Pending-Bytes非0/精确相位/优先级/复杂重投/signal-reset等；1.0仍未达到，多语言/重构/A-B未启动。
