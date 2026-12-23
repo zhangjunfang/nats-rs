@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.104.0] - 2026-12-23
+
+- **真实实现 CONSUMER.CREATE `action:"update"` 的基础可变字段更新（P0子集）**：此前对已存在consumer的任何CREATE都直接返回旧配置；现在从请求JSON读取action，若为`"update"`则调用`js_apply_consumer_update`在保留运行状态（delivered/floor/pending/skip_list/waiting_count）前提下更新config中的`ack_wait`、`max_deliver`、`max_ack_pending`、`headers_only`，返回更新后的consumer info。各交付/重投/push路径本就动态读取这些config字段，因此新ack_wait可缩短现有pending重投等待。非update请求保持幂等返回旧consumer。未实现上游全部可变字段与不可变字段拒绝校验（deliver_policy/ack_policy/filter/max_waiting/deliver_subject等），仍为真实子集。
+- 官方 `async-nats 0.53.0` **S96** `s96_pull_consumer_update_ack_wait_official_nats_rs_client_reference_differential`：ORDERS memory/C1 New explicit ACK orders.> ack_wait30s；发布hello并首次pull得到未ACK的消息（delivered1/1、floor0/0、ackpending1）；调用官方`stream.update_consumer(pull::Config{ack_wait:300ms,...同原配置})`，action update使API total从2到3且配置更新；等450ms后pull得到同消息重投（`delivered=2`、consumer_seq2、stream_seq1），ACK后最终delivered2/stream1、floor2/1、ackpending0、pending0、num_waiting0。
+- **4 normalized events** 候选=参考：event0/1 API2/0/5，event2/3 API3/0/5；实际PASS。Rust总**164通过**：库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分**59**（raw2+official57）/ **348 normalized events**；版本0.104.0、44场景/220图；Rust-only clean WSL通过（Kiri缺失，sha256固定官方下载参考回退）；旧Python本版未计通过。1.0 readiness仍**未达到1.0**（不创建v1.0.0）；consumer update其余字段/拒绝校验、waiting max_bytes等仍未覆盖；多语言/重构/性能A-B后置门禁未启动。
+
 ## [0.103.0] - 2026-12-23
 
 - **新增 push `filter_subjects` 多过滤官方差分（S95，无服务端逻辑改动）**：验证v0.102的共享js_subject_matches_filters在typed push的初始待交付、实际分发与num_pending统计均生效，仅投递orders.a/orders.b匹配消息、排除orders.c；无需修改交付代码。

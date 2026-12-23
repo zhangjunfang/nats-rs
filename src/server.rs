@@ -2600,6 +2600,16 @@ fn js_consumer_list_item(stream: &JsStream, stream_name: &str, consumer: &JsCons
     item
 }
 
+fn js_apply_consumer_update(consumer: &mut JsConsumer, new_config: &Value) {
+    for field in ["ack_wait", "max_deliver", "max_ack_pending", "headers_only"] {
+        if let Some(value) = new_config.get(field) {
+            if let Some(config) = consumer.config.as_object_mut() {
+                config.insert(field.to_owned(), value.clone());
+            }
+        }
+    }
+}
+
 fn js_max_ack_pending_slots(limit: i64) -> usize {
     usize::try_from(limit).unwrap_or(usize::MAX)
 }
@@ -4110,6 +4120,15 @@ fn handle_js_api(
                 Ok(result) => result,
                 Err(error) => return Some(error),
             };
+        let action = serde_json::from_slice::<Value>(payload)
+            .ok()
+            .and_then(|request| {
+                request
+                    .get("action")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned)
+            })
+            .unwrap_or_default();
         let Some(stream) = state.js_streams.get_mut(stream_name) else {
             return Some(js_error(
                 "consumer_create_response",
@@ -4118,6 +4137,11 @@ fn handle_js_api(
                 "stream not found",
             ));
         };
+        if action == "update" {
+            if let Some(existing) = stream.consumers.get_mut(&consumer_name) {
+                js_apply_consumer_update(existing, &config);
+            }
+        }
         if let Some(existing) = stream.consumers.get(&consumer_name) {
             return Some(
                 js_consumer_json(stream, stream_name, existing, "consumer_create_response")

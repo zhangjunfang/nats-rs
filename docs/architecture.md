@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.103.0）
+# 架构与并发模型（v0.104.0）
 
 ## 模块
 
@@ -91,7 +91,9 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.103.0 的事务边界
+## v0.104.0 的事务边界
+
+- **consumer action=update基础可变字段（S96）**：CONSUMER.CREATE/DURABLE.CREATE解析payload的action；若consumer已存在且action为`update`，`js_apply_consumer_update`仅替换config中的`ack_wait`、`max_deliver`、`max_ack_pending`、`headers_only`并保留consumer运行状态（delivered/floor/pending/skip_list/waiting_count），返回更新后的info。pull重投/push定时动态读取consumer.config，故更新ack_wait可缩短现有pending的到期判断。未实现上游全部可变字段及不可变字段拒绝检查；非update幂等返回旧consumer。
 
 - **push filter_subjects多过滤验证（S95）**：不修改交付算法；typed push配置`filter_subjects=["orders.a","orders.b"]`、deliver_subject `_INBOX.deliver`、All/explicit ACK；`js_push_deliver`复用`js_subject_matches_filters`，创建后num_pending3（c1排除），官方PushConsumer.messages仅收到a1(1)→b1(3)→a2(4)并ACK，最终delivered3/stream4、floor3/4、pending0、ack0。未覆盖动态更新filter/所有非法组合。
 
@@ -439,3 +441,5 @@ Arc<ServerShared>
 - v0.102 S94：实现filter_subjects数组多过滤并启用async-nats server_2_10；consumer_limits:null归一{}；官方S94 pull多过滤3事件通过。
 
 - v0.103 S95：typed push filter_subjects多过滤官方验证，仅投递匹配并ACK全部；2事件通过（无服务端改动）。
+
+- v0.104 S96：解析action=update，基础更新ack_wait/max_deliver/max_ack_pending/headers_only；官方更新ack_wait30s→300ms后pending重投/ACK/floor4事件通过。
