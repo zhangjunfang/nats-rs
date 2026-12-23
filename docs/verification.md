@@ -200,6 +200,16 @@ bash scripts/clean-test.sh
 - **无服务端改动**：push初始headers_only=true、description=before、metadata env=before；update false/None/empty后info清除；收到hello完整payload、headers空；ACK后floor1/1；3 normalized events PASS。
 - Rust总196、参考差分91/461（official89），版本0.135.0，44场景/220图；干净WSL通过，证据artifacts/verification/v0.135.0。
 
+## v0.138.0 补充记录（S131 pull创建rate_limit拒绝）
+
+- **真实修复**：pull模式rate_limit>0按上游返回400/10086且不创建consumer；官方typed create rate_limit8000 Err，随后无rate创建C1成功info rate_limit0；2 normalized events PASS。
+- Rust总199、参考差分94/467（official92），版本0.138.0、44场景/220图；干净WSL通过，证据artifacts/verification/v0.138.0。实际限速/sample采样/inactive清理仍未实现。
+
+## v0.137.0 补充记录（S130动态配置传播，仅配置/监控层）
+
+- **真实修复**：CONSUMER.UPDATE复制rate_limit_bps/sample_freq/inactive_threshold；push update 8000→16000 bits/s、sample10→50、inactive10s→20s，info/jsz一致；1 normalized event PASS（无流量，不验证限速/采样/删除）。
+- Rust总198、参考差分93/465（official91），版本0.137.0、44场景/220图；干净WSL通过，证据artifacts/verification/v0.137.0。
+
 ## 本版本（v0.138.0）记录
 
 - **新增S125多filter数组更新验证（无服务端改动）**：pull [orders.a]→[orders.b,orders.c]后pending0→2，历史b,c交付并ACK；3事件。

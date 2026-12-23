@@ -734,5 +734,21 @@
 - Rust总197、参考差分92/464（official90），版本0.136.0，Rust-only clean WSL通过。1.0未达到。
 
 
+### v0.137.0 新增：S130动态配置传播（仅配置/监控层）
+
+`s130_push_consumer_update_rate_sample_inactive_config_official_nats_rs_client_reference_differential`：push rate_limit8000→16000、sample10→50、inactive10s→20s，info/jsz一致；1事件。
+
+- **真实修复**：CONSUMER.UPDATE复制rate_limit_bps/sample_freq/inactive_threshold。**不验证实际限速/采样/删除**，不能称生产行为完成。
+- Rust总198、参考差分93/465（official91），版本0.137.0。1.0未达到。
+
+
+### v0.138.0 新增：S131 pull创建rate_limit拒绝
+
+`s131_pull_consumer_create_rate_limit_rejected_official_nats_rs_client_reference_differential`：pull rate_limit8000创建Err，stream仍可创建无rate C1；2事件。
+
+- **真实修复**：pull模式rate_limit>0返回400/10086。实际令牌桶尚未实现。
+- Rust总199、参考差分94/467（official92），版本0.138.0。1.0未达到。
+
+
 ### 1.0 release 门禁
 新增 [release-1.0-readiness.md](release-1.0-readiness.md)：当前仅单节点内存与部分协议/监控/安全子集，持久化、集群、完整JetStream/ordered/账户/传输等 P0 未完成，**未达到1.0，不创建v1.0.0**。官方多语言客户端测试矩阵、集中重构、性能A/B仅在达到1.0后启动，本轮未执行也不声称通过。

@@ -1462,3 +1462,12 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - 无新增服务端逻辑；验证pull update省略filters后从[orders.a]清空，pending0→2，历史b,c交付并ACK。
 - S129：初始只deliver a并ACK(delivered1/1 floor1/1 pending0)；update清除后pending2；pull b,c并ACK后delivered3/3 floor3/3 ack0；3 normalized events PASS。
 - 计数Rust总197、参考差分92/464（raw2+official90，S1293）；版本0.138.0、44场景/220图；Rust-only clean WSL通过；旧Python本版未计通过；1.0未达到。
+## v0.137.0（S130动态配置传播，仅配置/监控层）
+
+- 真实修复：js_apply_consumer_update复制rate_limit_bps/sample_freq/inactive_threshold；官方push update 8000→16000 bits/s、sample10→50、inactive10s→20s，info/jsz一致。
+- S130仅验证配置传播，无消息流量，不验证令牌桶限速、采样统计、inactive删除业务行为；1 normalized event PASS。Rust总198、参考差分93/465（official91）；版本0.137.0、44场景/220图；干净WSL通过；1.0未达到。
+
+## v0.138.0（S131 pull创建rate_limit拒绝）
+
+- 真实修复：pull模式创建设置rate_limit>0按上游返回400/10086 "consumer in pull mode can not have rate limit set"，不创建consumer；无rate pull正常。
+- S131 typed pull create rate_limit8000 Err，监控无consumer；随后无rate C1成功info rate_limit0；2 normalized events PASS。Rust总199、参考差分94/467（official92）；版本0.138.0、44场景/220图；干净WSL通过；实际限速/sample/inactive清理仍缺；1.0未达到。
