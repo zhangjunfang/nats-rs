@@ -1475,3 +1475,6 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 
 - 真实修复：已有pull更新添加rate_limit_bps>0也被官方拒绝10086；js_apply_consumer_update在通用复制前校验无deliver_subject且rate_limit_bps>0，返回400/10086且不应用更新。
 - S131扩展：创建rate8000拒绝；无rate创建成功info0；update已有pull加rate8000拒绝info仍0；3 normalized events PASS。Rust总199、参考差分94/469（raw22+official446）；版本0.140.0、44场景/220图；重新干净WSL通过；实际限速/sample统计/inactive清理仍缺；1.0未达到。
+## v0.140.0（S130扩展：清除动态设置）
+
+- 真实修复：update省略rate_limit_bps/sample_freq/inactive_threshold时移除旧键；官方info断言新值16000/50/20s后再次省略恢复0/0/0。S130扩展为2 normalized events PASS。Rust总199、参考差分94/469（raw22+official447）；仅配置/监控层，实际限速/采样/删除未实现；版本0.140.0，干净WSL通过。

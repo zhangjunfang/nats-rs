@@ -215,6 +215,10 @@ bash scripts/clean-test.sh
 - **真实修复**：已有pull consumer更新添加rate_limit=8000也被官方拒绝400/10086；js_apply_consumer_update在应用前校验无deliver_subject且rate_limit_bps>0，不应用更新。S131现覆盖创建拒绝、无rate创建成功、已有pull update拒绝且info保持rate0；3 normalized events PASS。
 - Rust总199、参考差分94/469（raw22+official446）；版本0.140.0、44场景/220图；重新干净WSL通过。实际令牌桶限速/sample统计/inactive清理仍未实现。
 
+## v0.140.0 补充记录（S130扩展：清除动态设置）
+
+- **真实修复**：update省略三字段时移除旧键，info恢复rate0/sample0/inactive0；S130从上轮1事件扩为2 normalized events PASS。Rust总199、参考差分94/469，版本0.140.0；仍仅配置/监控层。
+
 ## 本版本（v0.140.0）记录
 
 - **新增S125多filter数组更新验证（无服务端改动）**：pull [orders.a]→[orders.b,orders.c]后pending0→2，历史b,c交付并ACK；3事件。
