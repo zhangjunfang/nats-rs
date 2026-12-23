@@ -2,6 +2,10 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.140.0] - 2026-12-23
+
+- **修复S130配置传播的清除分支**：update省略rate_limit_bps/sample_freq/inactive_threshold时移除旧键，info恢复0；扩展S130为2 normalized events PASS。Rust总199、参考差分94/469（raw22+official447），版本0.140.0；仅配置/监控层，实际限速/采样/删除仍未实现；clean WSL证据见artifacts/verification/v0.140.0。
+
 ## [0.139.0] - 2026-12-23
 
 - **真实修复CONSUMER.UPDATE给已有pull consumer添加rate_limit未被拒绝（扩展S131）**：上游对pull更新同样返回400/10086 "consumer in pull mode can not have rate limit set"；候选js_apply在通用复制rate_limit_bps前无此校验会接受。现于更新校验阶段：新config无deliver_subject且rate_limit_bps>0返回同错误、不应用更新。S131扩展：pull创建rate8000 Err；无rate创建成功；再update rate8000 Err且info保持rate0；3 normalized events PASS（同一测试，无新增测试数）。实际令牌桶限速仍未实现。

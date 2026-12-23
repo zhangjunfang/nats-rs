@@ -9227,6 +9227,24 @@ async fn run_official_push_update_rate_sample_inactive_suite(
     assert_eq!(info.config.sample_frequency, 50);
     assert_eq!(info.config.inactive_threshold, Duration::from_secs(20));
     observe("/jsz?consumers=1");
+    let mut cleared: async_nats::jetstream::consumer::PushConsumer = stream
+        .update_consumer(async_nats::jetstream::consumer::push::Config {
+            durable_name: Some("C1".to_owned()),
+            deliver_subject: "_INBOX.s130.deliver".to_owned(),
+            filter_subject: "orders.>".to_owned(),
+            deliver_policy: async_nats::jetstream::consumer::DeliverPolicy::All,
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ack_wait: Duration::from_secs(30),
+            ..Default::default()
+        })
+        .await
+        .expect("official nats.rs clear updated settings");
+    let cleared_info = cleared.info().await.expect("cleared settings info");
+    assert_eq!(cleared_info.config.rate_limit, 0);
+    assert_eq!(cleared_info.config.sample_frequency, 0);
+    assert_eq!(cleared_info.config.inactive_threshold, Duration::ZERO);
+    observe("/jsz?consumers=1");
     events
 }
 
@@ -12817,8 +12835,8 @@ async fn s130_push_consumer_update_rate_sample_inactive_config_official_nats_rs_
     )
     .await;
     let _ = std::fs::remove_dir_all(&store_dir);
-    assert_eq!(reference_events.len(), 1);
-    assert_eq!(candidate_events.len(), 1);
+    assert_eq!(reference_events.len(), 2);
+    assert_eq!(candidate_events.len(), 2);
     if candidate_events[0] != reference_events[0] {
         let mut differences = Vec::new();
         json_differences(
@@ -12839,7 +12857,7 @@ async fn s130_push_consumer_update_rate_sample_inactive_config_official_nats_rs_
     assert_eq!(detail["num_pending"], 0);
     assert_eq!(detail["num_waiting"], 0);
     eprintln!(
-        "S130 push consumer update rate_limit_bps8000→16000/sample_freq10→50/inactive_threshold10s→20s reflects in info and monitor; only config propagation validated official nats.rs client reference differential: PASS (1 normalized event)"
+        "S130 push consumer update propagates rate/sample/inactive values and clears them when omitted; only config propagation validated official nats.rs client reference differential: PASS (2 normalized events)"
     );
 }
 

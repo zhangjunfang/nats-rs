@@ -2732,6 +2732,13 @@ fn js_apply_consumer_update(consumer: &mut JsConsumer, new_config: &Value) -> Re
                 config.insert(field.to_owned(), value);
             }
         }
+        for field in ["rate_limit_bps", "sample_freq", "inactive_threshold"] {
+            if let Some(value) = new_config.get(field) {
+                config.insert(field.to_owned(), value.clone());
+            } else {
+                config.remove(field);
+            }
+        }
     }
     let new_filters = js_consumer_filter_subjects(new_config);
     if new_filters != consumer.filter_subjects {
