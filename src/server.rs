@@ -2622,6 +2622,10 @@ fn js_apply_consumer_update(consumer: &mut JsConsumer, new_config: &Value) -> Re
         ("ack_policy", "ack policy can not be updated"),
         ("replay_policy", "replay policy can not be updated"),
         ("max_waiting", "max waiting can not be updated"),
+        ("opt_start_seq", "start sequence can not be updated"),
+        ("opt_start_time", "start time can not be updated"),
+        ("heartbeat", "heart beats can not be updated"),
+        ("flow_control", "flow control can not be updated"),
     ] {
         if consumer.config.get(field) != new_config.get(field) {
             return Err(js_error("consumer_create_response", 400, 10003, message));

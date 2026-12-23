@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.109.0）
+# 架构与并发模型（v0.110.0）
 
 ## 模块
 
@@ -91,7 +91,9 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.109.0 的事务边界
+## v0.110.0 的事务边界
+
+- **扩展不可变update字段与max_waiting拒绝（S102）**：js_apply_consumer_update校验列表再增opt_start_seq/opt_start_time/heartbeat/flow_control，变化返回对应上游错误文本且不应用更新；S102官方验证max_waiting512→100被拒，API总2→3/errors1，原consumer仍可pull/ACK。deliver_subject/其余字段仍未覆盖。
 
 - **update headers_only交付HMSG验证（S101）**：不修改服务端代码；v0.104 action=update已更新config.headers_only。js_delivery_parts读取更新后的config，在pull交付时将5字节hello转为空payload并附加Nats-Msg-Size:5头；正常ACK/pending/floor。未声明push headers_only更新或与filter同时变更组合。
 
@@ -463,3 +465,5 @@ Arc<ServerShared>
 - v0.108 S100：update拒绝不可变deliver_policy变更并返回错误，consumer保持可用；监控API total/errors匹配；3事件通过。
 
 - v0.109 S101：update headers_only false→true后pull得到空payload/Nats-Msg-Size:5，ACK/floor3事件通过（无服务端改动）。
+
+- v0.110 S102：扩展不可变校验并官方验证max_waiting更新被拒、API errors+1、consumer仍可用；3事件通过。

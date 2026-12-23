@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.109.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.110.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1283,3 +1283,10 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - 本轮无服务端改动；验证v0.104 action=update对headers_only动态生效以及js_delivery_parts HMSG转换。
 - **S101** `s101_pull_consumer_update_headers_only_official_nats_rs_client_reference_differential`：ORDERS/C1 New explicit ACK orders.> ack_wait30s headers_only=false；官方update改true（API2→3）；发hello5字节；pull得orders.new、payload empty、headers Nats-Msg-Size=5；ACK后delivered1/1 floor1/1 pending0 ack0 waiting0。
 - **3 normalized events** 候选=参考：event0 API2/0/5，event1/2 API3/0/5，实际PASS；计数Rust总**169**（库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分64）；参考差分64测试/**366 normalized events**（raw2+official62，其中S101 3）；版本0.109.0、44场景/220图；Rust-only clean WSL通过（sha256固定官方参考回退）；旧Python本版未计通过；仍不覆盖其余可变/不可变字段/复杂filter更新/waiting max_bytes等；1.0仍未达到，多语言/重构/A-B未启动。
+
+
+## v0.110.0（S102 update拒绝不可变max_waiting）
+
+- 实现：扩展js_apply_consumer_update不可变校验列表增加opt_start_seq/opt_start_time/heartbeat/flow_control；原deliver_policy/ack_policy/replay_policy/max_waiting保持拒绝。其余如deliver_subject仍未覆盖。
+- **S102** `s102_pull_consumer_update_rejects_immutable_max_waiting_official_nats_rs_client_reference_differential`：ORDERS/C1 New explicit ACK orders.> ack_wait30s默认max_waiting512；官方update_consumer改max_waiting100必须Err；API2→3 errors0→1；原consumer仍可hello pull/ACK，最终delivered1/1 floor1/1 pending0 ack0 waiting0。
+- **3 normalized events** 候选=参考：event0 API2/0/5，event1/2 API3/1/5，实际PASS；计数Rust总**170**（库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分65）；参考差分65测试/**369 normalized events**（raw2+official63，其中S102 3）；版本0.110.0、44场景/220图；Rust-only clean WSL通过（sha256固定官方参考回退）；旧Python本版未计通过；仍不覆盖deliver_subject等不可变/其他可变/复杂filter更新/waiting max_bytes等；1.0仍未达到，多语言/重构/A-B未启动。
