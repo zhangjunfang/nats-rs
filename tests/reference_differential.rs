@@ -9144,6 +9144,92 @@ async fn run_official_pull_filter_subjects_clear_suite(
     events
 }
 
+async fn run_official_push_update_rate_sample_inactive_suite(
+    binary: &Path,
+    client_port: u16,
+    monitor_port: u16,
+    store_dir: &Path,
+) -> Vec<Value> {
+    let child = Command::new(binary)
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &client_port.to_string(),
+            "-m",
+            &monitor_port.to_string(),
+            "--name",
+            "officialpullupdatesettings",
+            "--jetstream",
+            "--store_dir",
+            &store_dir.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap_or_else(|error| panic!("start {}: {error}", binary.display()));
+    let _guard = ChildGuard(child);
+    connect_with_timeout(client_port);
+    connect_with_timeout(monitor_port);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{client_port}"))
+        .await
+        .expect("official async-nats connect");
+    let mut events = Vec::new();
+    let mut observe = |path: &str| {
+        let mut value = http_json(monitor_port, path);
+        normalize(&mut value, "");
+        events.push(value);
+    };
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official nats.rs create settings update stream");
+    let _consumer: async_nats::jetstream::consumer::PushConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::push::Config {
+            durable_name: Some("C1".to_owned()),
+            deliver_subject: "_INBOX.s130.deliver".to_owned(),
+            filter_subject: "orders.>".to_owned(),
+            deliver_policy: async_nats::jetstream::consumer::DeliverPolicy::All,
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ack_wait: Duration::from_secs(30),
+            rate_limit: 8_000,
+            sample_frequency: 10,
+            inactive_threshold: Duration::from_secs(10),
+            ..Default::default()
+        })
+        .await
+        .expect("official nats.rs create settings update consumer");
+    let mut updated: async_nats::jetstream::consumer::PushConsumer = stream
+        .update_consumer(async_nats::jetstream::consumer::push::Config {
+            durable_name: Some("C1".to_owned()),
+            deliver_subject: "_INBOX.s130.deliver".to_owned(),
+            filter_subject: "orders.>".to_owned(),
+            deliver_policy: async_nats::jetstream::consumer::DeliverPolicy::All,
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ack_wait: Duration::from_secs(30),
+            rate_limit: 16_000,
+            sample_frequency: 50,
+            inactive_threshold: Duration::from_secs(20),
+            ..Default::default()
+        })
+        .await
+        .expect("official nats.rs update rate_limit/sample_frequency/inactive_threshold");
+    let info = updated.info().await.expect("get updated settings info");
+    assert_eq!(info.config.rate_limit, 16_000);
+    assert_eq!(info.config.sample_frequency, 50);
+    assert_eq!(info.config.inactive_threshold, Duration::from_secs(20));
+    observe("/jsz?consumers=1");
+    events
+}
+
 async fn run_official_pull_max_waiting_heartbeat_suite(
     binary: &Path,
     client_port: u16,
@@ -12593,6 +12679,49 @@ async fn s129_pull_consumer_update_clears_filter_subjects_official_nats_rs_clien
     assert_eq!(detail(2)["num_pending"], 0);
     eprintln!(
         "S129 pull consumer update omitting filter_subjects clears [orders.a] and delivers historical b,c official nats.rs client reference differential: PASS (3 normalized events)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s130_push_consumer_update_rate_sample_inactive_config_official_nats_rs_client_reference_differential()
+ {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let store_dir = unique_workspace("official-s130");
+    let ports = four_ports();
+    let reference_events = run_official_push_update_rate_sample_inactive_suite(
+        &reference, ports[0], ports[1], &store_dir,
+    )
+    .await;
+    let candidate_events = run_official_push_update_rate_sample_inactive_suite(
+        &candidate, ports[2], ports[3], &store_dir,
+    )
+    .await;
+    let _ = std::fs::remove_dir_all(&store_dir);
+    assert_eq!(reference_events.len(), 1);
+    assert_eq!(candidate_events.len(), 1);
+    if candidate_events[0] != reference_events[0] {
+        let mut differences = Vec::new();
+        json_differences(
+            &reference_events[0],
+            &candidate_events[0],
+            "",
+            &mut differences,
+        );
+        panic!(
+            "official nats.rs S130 rate/sample/inactive config update differs from nats-server v2.15.4: {differences:#?}"
+        );
+    }
+    let detail =
+        &reference_events[0]["account_details"][0]["stream_detail"][0]["consumer_detail"][0];
+    assert_eq!(detail["delivered"]["consumer_seq"], 0);
+    assert_eq!(detail["delivered"]["stream_seq"], 0);
+    assert_eq!(detail["num_ack_pending"], 0);
+    assert_eq!(detail["num_pending"], 0);
+    assert_eq!(detail["num_waiting"], 0);
+    eprintln!(
+        "S130 push consumer update rate_limit_bps8000→16000/sample_freq10→50/inactive_threshold10s→20s reflects in info and monitor; only config propagation validated official nats.rs client reference differential: PASS (1 normalized event)"
     );
 }
 

@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.137.0] - 2026-12-23
+
+- **真实修复CONSUMER.UPDATE忽略rate_limit_bps/sample_freq/inactive_threshold配置传播（S130，仅配置/监控层）**：js_apply_consumer_update新增复制三个动态字段；官方typed push update rate_limit8000→16000 bits/s、sample_frequency10→50、inactive_threshold10s→20s，updated.info与/jsz监控配置与参考一致。**范围严格限定**：本轮只验证配置传播；候选尚未实现令牌桶限速、采样ack统计/采样监控、ephemeral超时删除等业务行为，不能声称这三个功能已1:1完成。
+- 官方 `async-nats 0.53.0` **S130** `s130_push_consumer_update_rate_sample_inactive_config_official_nats_rs_client_reference_differential`：push C1初始三项值→typed update→info断言新值，监控1 normalized event PASS（无消息流量，不验证限速/采样/删除）。
+- Rust总**198通过**：库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分**93**（raw2+official91）/ **465 normalized events**；版本0.137.0、44场景/220图；Rust-only clean WSL通过；旧Python本版未计通过。1.0 readiness仍**未达到1.0**；rate_limit实际限速/sample行为/inactive清理、account默认继承/priority/file/cluster仍未实现；多语言/重构/性能-A-B后置门禁未启动。
+
 ## [0.136.0] - 2026-12-23
 
 - **新增pull清除filter_subjects全部过滤的官方验证（S129，无新增服务端逻辑）**：验证update省略filter/subjects后从[orders.a]清空为无过滤，pending重算并交付历史b,c。

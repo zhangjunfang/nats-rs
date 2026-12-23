@@ -2675,6 +2675,9 @@ fn js_apply_consumer_update(consumer: &mut JsConsumer, new_config: &Value) -> Re
         "description",
         "metadata",
         "deliver_subject",
+        "rate_limit_bps",
+        "sample_freq",
+        "inactive_threshold",
     ] {
         if let Some(value) = new_config.get(field) {
             if let Some(config) = consumer.config.as_object_mut() {

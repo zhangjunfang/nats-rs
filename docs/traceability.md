@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.136.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.137.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1428,10 +1428,10 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - 计数Rust总**192**（库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分87）；参考差分87测试/**448 normalized events**（raw2+official85，其中S1243）；版本0.130.0、44场景/220图；Rust-only clean WSL通过（sha256固定官方参考回退）；旧Python本版未计通过；仍不覆盖account默认request limits/priority/pin、rate/sample行为、file/cluster等；1.0仍未达到，多语言/重构/A-B未启动。
 
 
-## v0.136.0（S125 pull filter_subjects数组更新）
+## v0.137.0（S125 pull filter_subjects数组更新）
 
 - 无新增服务端逻辑；验证filter_subjects多元素动态替换：[orders.a]→[orders.b,orders.c]后pending0→2，pull历史b,c并ACK；3 normalized events，实际PASS。
-- 计数Rust总**193**（库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分88）；参考差分88测试/**451 normalized events**（raw2+official86，S125三事件）；版本0.136.0、44场景/220图；Rust-only clean WSL通过（sha256固定官方参考回退）；旧Python本版未计通过；1.0仍未达到，多语言/重构/A-B未启动。开发中一次S57 double progress ACK失败，单独及随后完整88均PASS（既有长时重试时序，本版未改S57）。
+- 计数Rust总**193**（库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分88）；参考差分88测试/**451 normalized events**（raw2+official86，S125三事件）；版本0.137.0、44场景/220图；Rust-only clean WSL通过（sha256固定官方参考回退）；旧Python本版未计通过；1.0仍未达到，多语言/重构/A-B未启动。开发中一次S57 double progress ACK失败，单独及随后完整88均PASS（既有长时重试时序，本版未改S57）。
 
 
 ## v0.125.0（S119 pull等待timeout/idle heartbeat头）
@@ -1446,19 +1446,19 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - S126：先a交付ACK，b,c非匹配静默；update filter_subjects[a]→[b,c]后pending2且不立即交付；新publish d后交付历史b,c与新d并ACK；3 normalized events PASS。
 - 计数Rust总194、参考差分89/454（raw2+official87，S1263）；版本0.133.0、44场景/220图；Rust-only clean WSL通过；旧Python本版未计通过；1.0未达到。
 
-## v0.136.0（S127 reserved前缀更新拒绝矩阵）
+## v0.137.0（S127 reserved前缀更新拒绝矩阵）
 
 - 无新增服务端逻辑；验证js_reserved_deliver_subject全部前缀_R_./_GR_. /$GR./$JS.ACK/FC/SNAPSHOT/EVENT/$JS.domain.API。
 - S127：push旧inbox依次8个reserved update均Err，delivered0/pending0/no push_bound；之后旧inbox发布hello仍交付并ACK floor1/1；4 normalized events PASS。
-- 计数Rust总195、参考差分90/458（raw2+official88，S1274）；版本0.136.0、44场景/220图；Rust-only clean WSL通过；旧Python本版未计通过；1.0未达到。
+- 计数Rust总195、参考差分90/458（raw2+official88，S1274）；版本0.137.0、44场景/220图；Rust-only clean WSL通过；旧Python本版未计通过；1.0未达到。
 ## v0.135.0（S128 push清除headers_only/description/metadata）
 
 - 无新增服务端逻辑；验证S124清除字段语义在push交付路径。
 - S128：push初始headers_only=true/description before/metadata env before→update false/None/empty，updated.info断言清除；发布hello后收到完整payload/headers空；ACK后floor1/1；3 normalized events PASS。
 - 计数Rust总196、参考差分91/461（raw2+official89，S1283）；版本0.135.0、44场景/220图；Rust-only clean WSL通过；旧Python本版未计通过；1.0未达到。
 
-## v0.136.0（S129 pull清除filter_subjects）
+## v0.137.0（S129 pull清除filter_subjects）
 
 - 无新增服务端逻辑；验证pull update省略filters后从[orders.a]清空，pending0→2，历史b,c交付并ACK。
 - S129：初始只deliver a并ACK(delivered1/1 floor1/1 pending0)；update清除后pending2；pull b,c并ACK后delivered3/3 floor3/3 ack0；3 normalized events PASS。
-- 计数Rust总197、参考差分92/464（raw2+official90，S1293）；版本0.136.0、44场景/220图；Rust-only clean WSL通过；旧Python本版未计通过；1.0未达到。
+- 计数Rust总197、参考差分92/464（raw2+official90，S1293）；版本0.137.0、44场景/220图；Rust-only clean WSL通过；旧Python本版未计通过；1.0未达到。
