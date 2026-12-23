@@ -9449,6 +9449,89 @@ async fn run_official_inactive_threshold_expiry_suite(
     events
 }
 
+async fn run_official_inactive_pull_request_refresh_suite(
+    binary: &Path,
+    client_port: u16,
+    monitor_port: u16,
+    store_dir: &Path,
+) -> Vec<Value> {
+    let child = Command::new(binary)
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &client_port.to_string(),
+            "-m",
+            &monitor_port.to_string(),
+            "--name",
+            "officialinactiverefresh",
+            "--jetstream",
+            "--store_dir",
+            &store_dir.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap_or_else(|error| panic!("start {}: {error}", binary.display()));
+    let _guard = ChildGuard(child);
+    connect_with_timeout(client_port);
+    connect_with_timeout(monitor_port);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{client_port}"))
+        .await
+        .expect("official async-nats connect");
+    let mut events = Vec::new();
+    let mut observe = |path: &str| {
+        let mut value = http_json(monitor_port, path);
+        normalize(&mut value, "");
+        events.push(value);
+    };
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official nats.rs create request refresh stream");
+    let mut consumer: async_nats::jetstream::consumer::PullConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            name: Some("E2".to_owned()),
+            deliver_policy: async_nats::jetstream::consumer::DeliverPolicy::All,
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ack_wait: Duration::from_secs(30),
+            inactive_threshold: Duration::from_secs(1),
+            ..Default::default()
+        })
+        .await
+        .expect("official nats.rs create request refresh consumer");
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let inbox = "_INBOX.s133.reply";
+    let mut replies = client
+        .subscribe(inbox)
+        .await
+        .expect("subscribe refresh reply");
+    client
+        .publish_with_reply(
+            "$JS.API.CONSUMER.MSG.NEXT.ORDERS.E2",
+            inbox,
+            r#"{"batch":1,"expires":2000000000}"#.into(),
+        )
+        .await
+        .expect("publish waiting pull request");
+    client.flush().await.expect("flush waiting pull request");
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    consumer
+        .info()
+        .await
+        .expect("pull request must refresh inactivity before original deadline");
+    observe("/jsz?consumers=1");
+    let _ = replies.next();
+    events
+}
+
 async fn run_official_pull_max_waiting_heartbeat_suite(
     binary: &Path,
     client_port: u16,
@@ -13041,6 +13124,47 @@ async fn s132_inactive_threshold_expires_ephemeral_and_durable_consumers_officia
     );
     eprintln!(
         "S132 both explicitly named ephemeral E1 and durable D1 with inactive_threshold=1s expire after inactivity official nats.rs client reference differential: PASS (1 normalized event)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s133_pull_request_refreshes_inactive_threshold_official_nats_rs_client_reference_differential()
+ {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let store_dir = unique_workspace("official-s133");
+    let ports = four_ports();
+    let reference_events = run_official_inactive_pull_request_refresh_suite(
+        &reference, ports[0], ports[1], &store_dir,
+    )
+    .await;
+    let candidate_events = run_official_inactive_pull_request_refresh_suite(
+        &candidate, ports[2], ports[3], &store_dir,
+    )
+    .await;
+    let _ = std::fs::remove_dir_all(&store_dir);
+    assert_eq!(reference_events.len(), 1);
+    assert_eq!(candidate_events.len(), 1);
+    if candidate_events[0] != reference_events[0] {
+        let mut differences = Vec::new();
+        json_differences(
+            &reference_events[0],
+            &candidate_events[0],
+            "",
+            &mut differences,
+        );
+        panic!(
+            "official nats.rs S133 pull request inactivity refresh differs from nats-server v2.15.4: {differences:#?}"
+        );
+    }
+    let detail =
+        &reference_events[0]["account_details"][0]["stream_detail"][0]["consumer_detail"][0];
+    assert_eq!(detail["name"], "E2");
+    assert_eq!(detail["num_pending"], 0);
+    assert_eq!(detail["num_waiting"], 1);
+    eprintln!(
+        "S133 waiting pull request at 500ms refreshes inactive_threshold=1s so E2 remains at 1.2s with num_waiting=1 official nats.rs client reference differential: PASS (1 normalized event)"
     );
 }
 

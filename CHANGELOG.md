@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.142.0] - 2026-12-23
+
+- **完善inactive_threshold活跃语义（S133）**：pull CONSUMER.MSG.NEXT请求到达时刷新consumer.inactive_since；官方S133在创建阈值1s的E2后500ms发送等待pull请求，原截止点1.0s之后到1.2s仍存在且num_waiting=1，1 normalized event PASS。
+- Rust总201、参考差分96/471（raw2+official94），版本0.142.0，44场景/220图，干净WSL通过；1.0仍未达到，实际rate限速/sample采样仍缺。
+
 ## [0.141.0] - 2026-12-23
 
 - **真实新增 inactive_threshold 到期清理（S132）**：JsConsumer记录inactive_since并在每次交付更新；维护ticker扫描配置了inactive_threshold>0的consumer，到期从stream删除并移除pull waiter。官方验证发现显式配置阈值的durable同样会过期，候选初版错误豁免durable已修正。

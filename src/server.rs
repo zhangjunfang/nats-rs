@@ -4739,6 +4739,13 @@ fn handle_js_api(
                 "consumer next requires stream and consumer names",
             ));
         };
+        if let Some(consumer) = state
+            .js_streams
+            .get_mut(stream_name)
+            .and_then(|stream| stream.consumers.get_mut(consumer_name))
+        {
+            consumer.inactive_since = tokio::time::Instant::now();
+        }
         let (response, _, _, _) =
             js_consumer_next(state, stream_name, consumer_name, reply, payload, true);
         return response;
