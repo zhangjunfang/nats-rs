@@ -6038,6 +6038,97 @@ async fn run_official_pull_consumer_update_description_suite(
     events
 }
 
+async fn run_official_pull_consumer_update_metadata_suite(
+    binary: &Path,
+    client_port: u16,
+    monitor_port: u16,
+    store_dir: &Path,
+) -> Vec<Value> {
+    let child = Command::new(binary)
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &client_port.to_string(),
+            "-m",
+            &monitor_port.to_string(),
+            "--name",
+            "officialpullupdatemeta",
+            "--jetstream",
+            "--store_dir",
+            &store_dir.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap_or_else(|error| panic!("start {}: {error}", binary.display()));
+    let _guard = ChildGuard(child);
+    connect_with_timeout(client_port);
+    connect_with_timeout(monitor_port);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{client_port}"))
+        .await
+        .expect("official async-nats connect");
+    let mut events = Vec::new();
+    let mut observe = |path: &str| {
+        let mut value = http_json(monitor_port, path);
+        normalize(&mut value, "");
+        events.push(value);
+    };
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official nats.rs create update metadata stream");
+    let mut before = std::collections::HashMap::new();
+    before.insert("env".to_owned(), "before".to_owned());
+    let _consumer: async_nats::jetstream::consumer::PullConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("C1".to_owned()),
+            metadata: before,
+            deliver_policy: async_nats::jetstream::consumer::DeliverPolicy::New,
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            filter_subject: "orders.>".to_owned(),
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ack_wait: Duration::from_secs(30),
+            ..Default::default()
+        })
+        .await
+        .expect("official nats.rs create update metadata consumer");
+    observe("/jsz?consumers=1");
+    let mut after = std::collections::HashMap::new();
+    after.insert("env".to_owned(), "after".to_owned());
+    let mut updated: async_nats::jetstream::consumer::PullConsumer = stream
+        .update_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("C1".to_owned()),
+            metadata: after,
+            deliver_policy: async_nats::jetstream::consumer::DeliverPolicy::New,
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            filter_subject: "orders.>".to_owned(),
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ack_wait: Duration::from_secs(30),
+            ..Default::default()
+        })
+        .await
+        .expect("official nats.rs update metadata env to after");
+    observe("/jsz?consumers=1");
+    let updated_info = updated.info().await.expect("get updated metadata info");
+    assert_eq!(
+        updated_info.config.metadata.get("env").map(String::as_str),
+        Some("after")
+    );
+    official_publish(&jetstream, "orders.new", b"hello").await;
+    let message = official_pull_any(&updated).await;
+    assert_eq!(message.payload.as_ref(), b"hello");
+    official_ack(&client, &message).await;
+    observe("/jsz?consumers=1");
+    events
+}
+
 async fn run_official_pull_max_waiting_heartbeat_suite(
     binary: &Path,
     client_port: u16,
@@ -7867,6 +7958,76 @@ async fn s103_pull_consumer_update_description_official_nats_rs_client_reference
     );
     eprintln!(
         "S103 pull consumer update description before→after reflected in info leaves consumer usable official nats.rs client reference differential: PASS (3 normalized events)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s104_pull_consumer_update_metadata_official_nats_rs_client_reference_differential() {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let store_dir = unique_workspace("official-s104");
+    let ports = four_ports();
+    let reference_events = run_official_pull_consumer_update_metadata_suite(
+        &reference, ports[0], ports[1], &store_dir,
+    )
+    .await;
+    let candidate_events = run_official_pull_consumer_update_metadata_suite(
+        &candidate, ports[2], ports[3], &store_dir,
+    )
+    .await;
+    let _ = std::fs::remove_dir_all(&store_dir);
+    assert_eq!(reference_events.len(), 3);
+    assert_eq!(candidate_events.len(), 3);
+    for (index, (reference_event, candidate_event)) in reference_events
+        .iter()
+        .zip(candidate_events.iter())
+        .enumerate()
+    {
+        if candidate_event != reference_event {
+            let mut differences = Vec::new();
+            json_differences(reference_event, candidate_event, "", &mut differences);
+            panic!(
+                "official nats.rs S104 consumer update metadata normalized event {index} differs from nats-server v2.15.4: {differences:#?}"
+            );
+        }
+    }
+    let detail = |index: usize| -> &Value {
+        &reference_events[index]["account_details"][0]["stream_detail"][0]["consumer_detail"][0]
+    };
+    assert_eq!(detail(0)["delivered"]["consumer_seq"], 0);
+    assert_eq!(detail(0)["delivered"]["stream_seq"], 0);
+    assert_eq!(detail(0)["ack_floor"]["consumer_seq"], 0);
+    assert_eq!(detail(0)["ack_floor"]["stream_seq"], 0);
+    assert_eq!(detail(0)["num_pending"], 0);
+    assert_eq!(detail(0)["num_ack_pending"], 0);
+    assert_eq!(detail(1)["delivered"]["consumer_seq"], 0);
+    assert_eq!(detail(1)["delivered"]["stream_seq"], 0);
+    assert_eq!(detail(1)["ack_floor"]["consumer_seq"], 0);
+    assert_eq!(detail(1)["ack_floor"]["stream_seq"], 0);
+    assert_eq!(detail(1)["num_pending"], 0);
+    assert_eq!(detail(1)["num_ack_pending"], 0);
+    assert_eq!(detail(2)["delivered"]["consumer_seq"], 1);
+    assert_eq!(detail(2)["delivered"]["stream_seq"], 1);
+    assert_eq!(detail(2)["ack_floor"]["consumer_seq"], 1);
+    assert_eq!(detail(2)["ack_floor"]["stream_seq"], 1);
+    assert_eq!(detail(2)["num_waiting"], 0);
+    assert_eq!(detail(2)["num_pending"], 0);
+    assert_eq!(detail(2)["num_ack_pending"], 0);
+    assert_eq!(
+        reference_events[0]["api"],
+        json!({"total":2,"errors":0,"level":5})
+    );
+    assert_eq!(
+        reference_events[1]["api"],
+        json!({"total":3,"errors":0,"level":5})
+    );
+    assert_eq!(
+        reference_events[2]["api"],
+        json!({"total":4,"errors":0,"level":5})
+    );
+    eprintln!(
+        "S104 pull consumer update metadata env before→after reflected in info leaves consumer usable official nats.rs client reference differential: PASS (3 normalized events)"
     );
 }
 

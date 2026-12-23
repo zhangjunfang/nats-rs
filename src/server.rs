@@ -2637,6 +2637,7 @@ fn js_apply_consumer_update(consumer: &mut JsConsumer, new_config: &Value) -> Re
         "max_ack_pending",
         "headers_only",
         "description",
+        "metadata",
     ] {
         if let Some(value) = new_config.get(field) {
             if let Some(config) = consumer.config.as_object_mut() {

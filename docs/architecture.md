@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.111.0）
+# 架构与并发模型（v0.112.0）
 
 ## 模块
 
@@ -91,7 +91,9 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.111.0 的事务边界
+## v0.112.0 的事务边界
+
+- **update metadata（S104）**：js_apply_consumer_update可变字段列表加metadata，替换归一config的metadata对象并保持运行状态；S104 env before→after后官方updated.info()直接断言config.metadata env after（normalize会剥离用户metadata，故监控对比不足以证明）；随后hello pull/ACK正常。未声明全部_nats生成键合并策略/rate/deliver_subject等。
 
 - **update description字段（S103）**：js_apply_consumer_update可变字段列表增加description，替换config.description并保持运行状态。S103通过官方updated.info()直接断言config.description为after（normalize监控剥离description，仅配置对比监控事件无法单独证明），随后hello pull/ACK正常。不覆盖metadata/rate等其他字段。
 
@@ -471,3 +473,5 @@ Arc<ServerShared>
 - v0.110 S102：扩展不可变校验并官方验证max_waiting更新被拒、API errors+1、consumer仍可用；3事件通过。
 
 - v0.111 S103：js_apply_consumer_update支持description；官方before→after后Info直接断言after，监控API2→3→4，3事件通过。
+
+- v0.112 S104：js_apply_consumer_update支持metadata；env before→after后Info直接断言after，API2→3→4，3事件通过。

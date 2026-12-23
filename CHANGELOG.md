@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.112.0] - 2026-12-23
+
+- **真实实现 consumer action=update 的 `metadata` 可变更字段（S104）**：js_apply_consumer_update可变字段列表加入`metadata`，以新归一config的metadata替换原消费者metadata（含归一阶段保留的_nats.req.level及用户键；typed Config生成的_nats.level/_nats.ver处理沿用既有create路径）；运行状态保持。未覆盖metadata与所有生成键/合并策略的高级组合。
+- 官方 `async-nats 0.53.0` **S104** `s104_pull_consumer_update_metadata_official_nats_rs_client_reference_differential`：ORDERS/C1 metadata {"env":"before"}；官方update改{"env":"after"}（API total2→3）；随后官方`updated.info().await`直接断言`config.metadata["env"]=="after"`（API total变4；监控normalize会剥离用户metadata，故使用Info直接校验）；发布hello pull/ACK成功，最终delivered1/1、floor1/1、pending0、ackpending0、num_waiting0。
+- **3 normalized events** 候选=参考：event0 API2/0/5，event1 API3/0/5，event2 API4/0/5；实际PASS。Rust总**172通过**：库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分**67**（raw2+official65）/ **375 normalized events**；版本0.112.0、44场景/220图；Rust-only clean WSL通过（Kiri CLI缺失，sha256固定官方下载参考回退）；旧Python本版未计通过。1.0 readiness仍**未达到1.0**（不创建v1.0.0）；rate/deliver_subject等其余字段、复杂filter更新、waiting max_bytes等仍未覆盖；多语言/重构/性能-A-B后置门禁未启动。
+
 ## [0.111.0] - 2026-12-23
 
 - **真实实现 consumer action=update 的 `description` 可变更字段（S103）**：`js_apply_consumer_update`可变字段列表加入`description`，更新时替换config.description并保留运行状态；其他配置不变。仍不覆盖metadata/rate等其他字段。
