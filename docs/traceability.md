@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.98.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.99.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1201,3 +1201,11 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - 实现：js_consumer_next max_waiting满分支仅idle_heartbeat为0时发409；非0静默返回，不登记/不递增waiting_count，已有waiter保持。S88无心跳409行为保持。
 - **S91** `s91_pull_max_waiting_heartbeat_suppresses_409_official_nats_rs_client_reference_differential`：ORDERS/C1 max_waiting=1 New explicit ACK orders.>；第一fetch等待后num_waiting1；第二batch(max1,expires2s,heartbeat200ms)溢出；第二流next在250ms timeout内保持Pending（无立即409/结束/消息）；drop第二流；num_waiting仍1；发布hello第一waiter收到ACK；最终num_waiting0、delivered1/1、floor1/1、ack0/pending0。
 - **4 normalized events** 候选=参考，API全程2/0/5，实际PASS；边界：只断言不立即响应且不占队列，不声称完整客户端最终错误形式（试跑等待1s未观察到MissingHeartbeat）；计数Rust总**158**（库单元35+core15+governance8+authorization6+TLS3+monitoring17+JetStream20+Rust参考差分54）；参考差分54测试/**329 normalized events**（raw2+official52，其中S91 4）；版本0.98.0、44场景/220图；Rust-only clean WSL通过（sha256固定官方下载参考回退）；旧Python本版未计通过；仍不覆盖max_bytes/Pending-Bytes非0/精确相位/优先级/复杂重投/signal-reset等；1.0仍未达到，多语言/重构/A-B未启动。
+
+
+## v0.99.0（S92 last_per_subject TTL到期边界）
+
+- 上游依据：stream max_age TTL删除消息后，last_per_subject consumer的skip-list中对应seq同样应被清除；v0.92新增effective_skip_list按现存seq过滤，适用于TTL缺失。
+- 本轮无服务端代码修改，新增官方差分防回归。
+- **S92** `s92_pull_last_per_subject_ttl_expiry_official_nats_rs_client_reference_differential`：ORDERS memory max_age=500ms；发a1(1)/b1(2)/a2(3)/b2(4)/a3(5)，创建C1 LastPerSubject explicit ACK orders.>；快照pending2 delivered0/3 floor0/3；等850ms后官方get_stream刷新（API total2→3），监控stream消息清空、pending0、delivered0/3 floor0/3；发a4(6)/c1(7)只交付并ACK这两条，delivered2/7 floor2/7 pending0 ack0；再发a5(8)直接交付a5而不再重复a4/c1，最终delivered3/8 floor3/8 pending0 ack0。
+- **4 normalized events** 候选=参考，event0 API2/0/5，event1/2/3 API3/0/5，实际PASS；计数Rust总**159**（库单元35+core15+governance8+authorization6+TLS3+monitoring17+JetStream20+Rust参考差分55）；参考差分55测试/**333 normalized events**（raw2+official53，其中S92 4）；版本0.99.0、44场景/220图；Rust-only clean WSL通过（sha256固定官方下载参考回退）；旧Python本版未计通过；TTL过期由API触发js_expire_stream，不声明独立后台定时精度；仍不覆盖部分交付max_ack截断/重置/重连/集群等；1.0仍未达到，多语言/重构/A-B未启动。

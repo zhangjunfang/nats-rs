@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.98.0）
+# 架构与并发模型（v0.99.0）
 
 ## 模块
 
@@ -91,7 +91,9 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.98.0 的事务边界
+## v0.99.0 的事务边界
+
+- **last_per_subject TTL到期验证（S92）**：不修改交付算法；`js_expire_stream`在JS API触发时按max_age移除过期消息，`js_consumer_next`已有的`effective_skip_list`仅保留现存seq，因此TTL删除的快照项与S85 STREAM.MSG.DELETE同样被剪除；`js_consumer_json.num_pending`只计现存skip项和skip_resume后新消息。S92以500ms max_age验证消息TTL过期后pending归0、后续a4/c1/a5无重复交付；不声明独立后台到期定时精度或TTL与其他reset/集群组合。
 
 - **带心跳请求的 max_waiting 溢出抑制409（S91）**：`js_consumer_next`在`queued >= max_waiting`分支检查`idle_heartbeat`：为0时仍向reply发送`NATS/1.0 409 Exceeded MaxWaiting`；非0时不发送任何回复、不push waiter、不递增waiting_count，直接返回（静默丢弃溢出请求），对应上游`if hb == 0 { sendErr(409...) }`。已有waiter及心跳服务不变。被拒请求后续客户端错误状态未纳入当前差分断言。
 
@@ -419,3 +421,5 @@ Arc<ServerShared>
 - v0.97 S90：waiter新增idle_heartbeat/next_heartbeat，服务后重置，维护tick到点发送100 Idle Heartbeat及pending头；官方200ms心跳使等待batch跨过400ms MissingHeartbeat门限，3事件通过。
 
 - v0.98 S91：max_waiting溢出时若idle_heartbeat非0静默不回复/不登记，保持原waiter；官方带heartbeat第二请求250ms仍Pending不立即409，4事件通过。
+
+- v0.99 S92：新增last_per_subject max_age=500ms官方TTL到期差分；有效skip-list剪除过期项、后续a4/c1/a5无重复，4事件通过（复用既有逻辑，无服务端改动）。

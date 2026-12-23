@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.99.0] - 2026-12-23
+
+- **新增 last_per_subject TTL 到期边界验证（S92，无服务端逻辑改动）**：v0.92的`effective_skip_list`按`stream.messages.contains_key`剪枝机制同时适用于TTL过期删除；本轮不修改交付代码，新增官方差分防止回归并覆盖此前文档标注未测的TTL边界。
+- 官方 `async-nats 0.53.0` **S92** `s92_pull_last_per_subject_ttl_expiry_official_nats_rs_client_reference_differential`：ORDERS memory、`max_age=500ms`；发a1(1)/b1(2)/a2(3)/b2(4)/a3(5)；创建LastPerSubject C1 explicit ACK filter orders.>，快照应为b2(4)/a3(5)，监控delivered0/3、floor0/3、num_pending2；等850ms让全部消息TTL到期，再调用官方`get_stream("ORDERS")`刷新（API total从2到3），验证监控delivered0/3、floor0/3、num_pending0且stream detail消息已清空；随后发a4(6)/c1(7)，pull/ACK必须只按序得到a4(6)→c1(7)（delivered2/7、floor2/7、pending0、ack0）；再发a5(8)，下一次pull必须直接得a5(8)而非旧a4/c1重复（delivered3/8、floor3/8、pending0、ack0）。
+- **4 normalized events** 候选=参考：event0 API2/0/5；event1/2/3 API3/0/5；实际PASS。说明：TTL过期由触发API的`js_expire_stream`完成并同步到监控，不声称后台独立到期定时精度；部分快照交付max_ack截断/重置/重连/集群仍未覆盖。
+- Rust 总 **159通过**：库单元35 + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream20 + Rust参考差分 **55**（raw2 + official53）/ **333 normalized events**；版本0.99.0、44场景/220图；Rust-only clean WSL通过（Kiri CLI缺失，sha256固定官方下载参考二进制回退，summary记录来源与sha256）；旧Python套件本版未计通过。1.0 readiness仍**未达到1.0**（不创建v1.0.0）；多语言/重构/性能A-B后置门禁未启动。
+
 ## [0.98.0] - 2026-12-23
 
 - **真实修复 max_waiting 溢出且请求带心跳时的响应语义**：`js_consumer_next` 在 `queued >= max_waiting` 时区分 `idle_heartbeat`：若为0（或未请求心跳）仍立即向reply发送`NATS/1.0 409 Exceeded MaxWaiting`（S88保持）；若请求了心跳则不再登记waiter、不递增waiting_count，但**不发送任何状态回复**，静默丢弃该请求，对应上游`if hb == 0 { sendErr(409...) }`避免客户端收到409后热循环重试。已有waiter/心跳服务不受影响。

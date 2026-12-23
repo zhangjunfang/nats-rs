@@ -4371,6 +4371,107 @@ async fn run_official_pull_last_per_subject_deleted_suite(
     events
 }
 
+async fn run_official_pull_last_per_subject_ttl_suite(
+    binary: &Path,
+    client_port: u16,
+    monitor_port: u16,
+    store_dir: &Path,
+) -> Vec<Value> {
+    let child = Command::new(binary)
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &client_port.to_string(),
+            "-m",
+            &monitor_port.to_string(),
+            "--name",
+            "officiallpsttl",
+            "--jetstream",
+            "--store_dir",
+            &store_dir.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap_or_else(|error| panic!("start {}: {error}", binary.display()));
+    let _guard = ChildGuard(child);
+    connect_with_timeout(client_port);
+    connect_with_timeout(monitor_port);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{client_port}"))
+        .await
+        .expect("official async-nats connect");
+    let mut events = Vec::new();
+    let mut observe = |path: &str| {
+        let mut value = http_json(monitor_port, path);
+        normalize(&mut value, "");
+        events.push(value);
+    };
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            max_age: Duration::from_millis(500),
+            ..Default::default()
+        })
+        .await
+        .expect("official nats.rs create ttl last_per_subject stream");
+    for (subject, payload) in [
+        ("orders.a", b"a1".as_slice()),
+        ("orders.b", b"b1"),
+        ("orders.a", b"a2"),
+        ("orders.b", b"b2"),
+        ("orders.a", b"a3"),
+    ] {
+        official_publish(&jetstream, subject, payload).await;
+    }
+    let consumer: async_nats::jetstream::consumer::PullConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("C1".to_owned()),
+            deliver_policy: async_nats::jetstream::consumer::DeliverPolicy::LastPerSubject,
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            filter_subject: "orders.>".to_owned(),
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ack_wait: Duration::from_secs(30),
+            ..Default::default()
+        })
+        .await
+        .expect("official nats.rs create ttl last_per_subject pull consumer");
+    observe("/jsz?consumers=1");
+    tokio::time::sleep(Duration::from_millis(850)).await;
+    let _refreshed = jetstream
+        .get_stream("ORDERS")
+        .await
+        .expect("official nats.rs refresh ttl stream info");
+    observe("/jsz?consumers=1");
+    official_publish(&jetstream, "orders.a", b"a4").await;
+    official_publish(&jetstream, "orders.c", b"c1").await;
+    for (expected_subject, expected_payload, expected_stream_seq) in
+        [("orders.a", &b"a4"[..], 6u64), ("orders.c", &b"c1"[..], 7)]
+    {
+        let message = official_pull_any(&consumer).await;
+        assert_eq!(message.subject.as_str(), expected_subject);
+        assert_eq!(message.payload.as_ref(), expected_payload);
+        let info = message.info().expect("ttl last_per_subject message info");
+        assert_eq!(info.stream_sequence, expected_stream_seq);
+        assert_eq!(info.consumer_sequence, expected_stream_seq - 5);
+        official_ack(&client, &message).await;
+    }
+    observe("/jsz?consumers=1");
+    official_publish(&jetstream, "orders.a", b"a5").await;
+    let last = official_pull_any(&consumer).await;
+    assert_eq!(last.subject.as_str(), "orders.a");
+    assert_eq!(last.payload.as_ref(), b"a5");
+    let info = last.info().expect("ttl last_per_subject final info");
+    assert_eq!(info.stream_sequence, 8);
+    assert_eq!(info.consumer_sequence, 3);
+    official_ack(&client, &last).await;
+    observe("/jsz?consumers=1");
+    events
+}
+
 async fn run_official_pull_waiting_request_suite(
     binary: &Path,
     client_port: u16,
@@ -5941,6 +6042,78 @@ async fn s85_pull_last_per_subject_deleted_snapshot_official_nats_rs_client_refe
     }
     eprintln!(
         "S85 pull last_per_subject deleted snapshot skip plus post-create messages official nats.rs client reference differential: PASS (3 normalized events)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s92_pull_last_per_subject_ttl_expiry_official_nats_rs_client_reference_differential() {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let store_dir = unique_workspace("official-s92");
+    let ports = four_ports();
+    let reference_events =
+        run_official_pull_last_per_subject_ttl_suite(&reference, ports[0], ports[1], &store_dir)
+            .await;
+    let candidate_events =
+        run_official_pull_last_per_subject_ttl_suite(&candidate, ports[2], ports[3], &store_dir)
+            .await;
+    let _ = std::fs::remove_dir_all(&store_dir);
+    assert_eq!(reference_events.len(), 4);
+    assert_eq!(candidate_events.len(), 4);
+    for (index, (reference_event, candidate_event)) in reference_events
+        .iter()
+        .zip(candidate_events.iter())
+        .enumerate()
+    {
+        if candidate_event != reference_event {
+            let mut differences = Vec::new();
+            json_differences(reference_event, candidate_event, "", &mut differences);
+            panic!(
+                "official nats.rs S92 ttl last_per_subject normalized event {index} differs from nats-server v2.15.4: {differences:#?}"
+            );
+        }
+    }
+    let detail = |index: usize| -> &Value {
+        &reference_events[index]["account_details"][0]["stream_detail"][0]["consumer_detail"][0]
+    };
+    assert_eq!(detail(0)["delivered"]["consumer_seq"], 0);
+    assert_eq!(detail(0)["delivered"]["stream_seq"], 3);
+    assert_eq!(detail(0)["ack_floor"]["consumer_seq"], 0);
+    assert_eq!(detail(0)["ack_floor"]["stream_seq"], 3);
+    assert_eq!(detail(0)["num_pending"], 2);
+    assert_eq!(detail(0)["num_ack_pending"], 0);
+    assert_eq!(detail(1)["delivered"]["consumer_seq"], 0);
+    assert_eq!(detail(1)["delivered"]["stream_seq"], 3);
+    assert_eq!(detail(1)["ack_floor"]["consumer_seq"], 0);
+    assert_eq!(detail(1)["ack_floor"]["stream_seq"], 3);
+    assert_eq!(detail(1)["num_pending"], 0);
+    assert_eq!(detail(1)["num_ack_pending"], 0);
+    assert_eq!(detail(2)["delivered"]["consumer_seq"], 2);
+    assert_eq!(detail(2)["delivered"]["stream_seq"], 7);
+    assert_eq!(detail(2)["ack_floor"]["consumer_seq"], 2);
+    assert_eq!(detail(2)["ack_floor"]["stream_seq"], 7);
+    assert_eq!(detail(2)["num_waiting"], 0);
+    assert_eq!(detail(2)["num_redelivered"], 0);
+    assert_eq!(detail(2)["num_ack_pending"], 0);
+    assert_eq!(detail(2)["num_pending"], 0);
+    assert_eq!(detail(3)["delivered"]["consumer_seq"], 3);
+    assert_eq!(detail(3)["delivered"]["stream_seq"], 8);
+    assert_eq!(detail(3)["ack_floor"]["consumer_seq"], 3);
+    assert_eq!(detail(3)["ack_floor"]["stream_seq"], 8);
+    assert_eq!(detail(3)["num_waiting"], 0);
+    assert_eq!(detail(3)["num_redelivered"], 0);
+    assert_eq!(detail(3)["num_ack_pending"], 0);
+    assert_eq!(detail(3)["num_pending"], 0);
+    assert_eq!(
+        reference_events[0]["api"],
+        json!({"total":2,"errors":0,"level":5})
+    );
+    for event in &reference_events[1..] {
+        assert_eq!(event["api"], json!({"total":3,"errors":0,"level":5}));
+    }
+    eprintln!(
+        "S92 pull last_per_subject TTL expiry prunes snapshot entries and avoids duplicate later delivery official nats.rs client reference differential: PASS (4 normalized events)"
     );
 }
 
