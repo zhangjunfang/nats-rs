@@ -4,7 +4,7 @@
 
 ## 1. Rust 原生测试（主要测试代码）
 
-`cargo test --all-targets --locked` 运行全部 Rust 测试，v0.128.0 共 **190 通过**：
+`cargo test --all-targets --locked` 运行全部 Rust 测试，v0.129.0 共 **191 通过**：
 
 | Rust 测试目标 | 数量 | 覆盖 |
 |---|---:|---|
@@ -15,7 +15,7 @@
 | `tests/tls.rs` | 3 | TLS/mTLS 子集 |
 | `tests/jetstream.rs` | 20 | stream/consumer 内存 JetStream API、KV、TTL、direct get 等 |
 | `tests/monitoring.rs` | 17 | `/healthz` `/varz` `/connz` `/accountz` `/subsz` `/jsz` 及 S42/S43/S44 动态 consumer_detail |
-| `tests/reference_differential.rs` | 85 | **Rust 外部参考差分（2 raw Rust + 83官方 async-nats 客户端；v0.128.0）** |
+| `tests/reference_differential.rs` | 86 | **Rust 外部参考差分（2 raw Rust + 84官方 async-nats 客户端；v0.129.0）** |
 
 S42–S44 的 Rust 测试直接在进程内启动 `TestServer`，用 Rust 原始 TCP 客户端/HTTP 请求验证状态机与监控投影；这些不是 Python 脚本。
 
@@ -90,9 +90,9 @@ v0.31–v0.41 积累的 `tests/differential/*.py` 与 `tests/interop/*.py`（nat
 - 未设置时该条件测试正常 skip 返回，不伪造参考运行；
 - 既有 S44 Python差分/interop仍保留并回归；不将旧脚本数量误算为 Rust测试数量。
 
-## 5. v0.128.0 实测
+## 5. v0.129.0 实测
 
-- Rust 总 **190通过**：库单元36 + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream20 + Rust外部参考差分85（2 raw Rust + 83官方 async-nats 客户端 S40–S122）；
-- 参考差分 **85测试 / 443 normalized events PASS**（raw 22 + official 421）；其中 v0.128.0 新增 S122 pull update max_request limits真实修复，5 events；其余 S40–S121 全量回归通过；
+- Rust 总 **191通过**：库单元36 + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream20 + Rust外部参考差分86（2 raw Rust + 84官方 async-nats 客户端 S40–S123）；
+- 参考差分 **86测试 / 445 normalized events PASS**（raw 22 + official 423）；其中 v0.129.0 新增 S123清零max_request上限官方验证，2 events；其余 S40–S122 全量回归通过；
 - `scripts/clean-rust-test.sh` 在全新 mktemp 工作根/CARGO_HOME/target 中运行 fmt、clippy `-D warnings`、全部 Rust 测试、版本/文档检查、release 构建、官方参考差分；官方参考二进制从缓存的官方 `nats:2.15.4` Kiri 镜像提取并记录 SHA-256/version；
 - 历史 Python/nats-py 辅助套件在当前 Rust-only 干净验证中未计为通过；详见 [verification.md](verification.md) 与 [nats-rs-client-testing.md](nats-rs-client-testing.md)。

@@ -8399,6 +8399,111 @@ async fn run_official_pull_update_max_request_limits_suite(
     events
 }
 
+async fn run_official_pull_update_clears_max_request_limits_suite(
+    binary: &Path,
+    client_port: u16,
+    monitor_port: u16,
+    store_dir: &Path,
+) -> Vec<Value> {
+    let child = Command::new(binary)
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &client_port.to_string(),
+            "-m",
+            &monitor_port.to_string(),
+            "--name",
+            "officialpullclearreqlimits",
+            "--jetstream",
+            "--store_dir",
+            &store_dir.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap_or_else(|error| panic!("start {}: {error}", binary.display()));
+    let _guard = ChildGuard(child);
+    connect_with_timeout(client_port);
+    connect_with_timeout(monitor_port);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{client_port}"))
+        .await
+        .expect("official async-nats connect");
+    let mut events = Vec::new();
+    let mut observe = |path: &str| {
+        let mut value = http_json(monitor_port, path);
+        normalize(&mut value, "");
+        events.push(value);
+    };
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official nats.rs create clear max_request stream");
+    let _consumer: async_nats::jetstream::consumer::PullConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("C1".to_owned()),
+            filter_subject: "orders.>".to_owned(),
+            deliver_policy: async_nats::jetstream::consumer::DeliverPolicy::All,
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ack_wait: Duration::from_secs(30),
+            max_batch: 2,
+            max_bytes: 200,
+            max_expires: Duration::from_millis(500),
+            ..Default::default()
+        })
+        .await
+        .expect("official nats.rs create clear max_request consumer");
+    let mut updated: async_nats::jetstream::consumer::PullConsumer = stream
+        .update_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("C1".to_owned()),
+            filter_subject: "orders.>".to_owned(),
+            deliver_policy: async_nats::jetstream::consumer::DeliverPolicy::All,
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ack_wait: Duration::from_secs(30),
+            ..Default::default()
+        })
+        .await
+        .expect("official nats.rs clear pull max_request limits");
+    let updated_info = updated.info().await.expect("get cleared max_request info");
+    assert_eq!(updated_info.config.max_batch, 0);
+    assert_eq!(updated_info.config.max_bytes, 0);
+    assert_eq!(updated_info.config.max_expires, Duration::ZERO);
+    observe("/jsz?consumers=1");
+    let allowed = official_raw_pull_status(
+        &client,
+        "$JS.API.CONSUMER.MSG.NEXT.ORDERS.C1",
+        json!({"batch":4,"max_bytes":250,"expires":800_000_000u64}),
+    )
+    .await;
+    assert_eq!(allowed.status, Some(async_nats::StatusCode::TIMEOUT));
+    let headers = allowed
+        .headers
+        .as_ref()
+        .expect("cleared max_request timeout headers");
+    assert_eq!(
+        headers
+            .get("Nats-Pending-Messages")
+            .map(|value| value.as_str()),
+        Some("4")
+    );
+    assert_eq!(
+        headers
+            .get("Nats-Pending-Bytes")
+            .map(|value| value.as_str()),
+        Some("250")
+    );
+    observe("/jsz?consumers=1");
+    events
+}
+
 async fn run_official_pull_max_waiting_heartbeat_suite(
     binary: &Path,
     client_port: u16,
@@ -11455,6 +11560,55 @@ async fn s122_pull_consumer_update_max_request_limits_official_nats_rs_client_re
     }
     eprintln!(
         "S122 pull consumer update max_batch2→5/max_bytes200→300/max_expires500ms→1s changes enforcement and info config official nats.rs client reference differential: PASS (5 normalized events)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s123_pull_consumer_update_clears_max_request_limits_official_nats_rs_client_reference_differential()
+ {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let store_dir = unique_workspace("official-s123");
+    let ports = four_ports();
+    let reference_events = run_official_pull_update_clears_max_request_limits_suite(
+        &reference, ports[0], ports[1], &store_dir,
+    )
+    .await;
+    let candidate_events = run_official_pull_update_clears_max_request_limits_suite(
+        &candidate, ports[2], ports[3], &store_dir,
+    )
+    .await;
+    let _ = std::fs::remove_dir_all(&store_dir);
+    assert_eq!(reference_events.len(), 2);
+    assert_eq!(candidate_events.len(), 2);
+    for (index, (reference_event, candidate_event)) in reference_events
+        .iter()
+        .zip(candidate_events.iter())
+        .enumerate()
+    {
+        if candidate_event != reference_event {
+            let mut differences = Vec::new();
+            json_differences(reference_event, candidate_event, "", &mut differences);
+            panic!(
+                "official nats.rs S123 clear max_request limits normalized event {index} differs from nats-server v2.15.4: {differences:#?}"
+            );
+        }
+    }
+    let detail = |index: usize| -> &Value {
+        &reference_events[index]["account_details"][0]["stream_detail"][0]["consumer_detail"][0]
+    };
+    for index in 0..2 {
+        assert_eq!(detail(index)["delivered"]["consumer_seq"], 0);
+        assert_eq!(detail(index)["delivered"]["stream_seq"], 0);
+        assert_eq!(detail(index)["ack_floor"]["consumer_seq"], 0);
+        assert_eq!(detail(index)["ack_floor"]["stream_seq"], 0);
+        assert_eq!(detail(index)["num_ack_pending"], 0);
+        assert_eq!(detail(index)["num_pending"], 0);
+        assert_eq!(detail(index)["num_waiting"], 0);
+    }
+    eprintln!(
+        "S123 pull consumer update omitting max_request limits clears 2/200/500ms and allows batch4/max_bytes250/expires800ms to wait/time out official nats.rs client reference differential: PASS (2 normalized events)"
     );
 }
 

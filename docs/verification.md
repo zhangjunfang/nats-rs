@@ -1,4 +1,4 @@
-# 验证方法与 v0.128.0 结果
+# 验证方法与 v0.129.0 结果
 
 验证日期：2026-12-22（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
@@ -15,7 +15,7 @@
 6. `EXIT` trap 删除整个 `WORK_ROOT`（依赖、构建产物、参考二进制、证书、store、配置、日志）；
 7. 结束后检查 `/tmp/nats-rs-clean.*` 无残留、无 nats-server/nats-rs 进程。
 
-环境见 [clean-environment.txt](../artifacts/verification/v0.128.0/clean-environment.txt)：
+环境见 [clean-environment.txt](../artifacts/verification/v0.129.0/clean-environment.txt)：
 Ubuntu 22.04、rustc/cargo 1.100.1、Python 3.10.12、OpenSSL 3.0.2、git 2.34.1、nats-py 2.17.0。
 
 ## 一键复现
@@ -25,22 +25,22 @@ cd /mnt/f/DSH-code/nats-rs
 bash scripts/clean-test.sh
 ```
 
-`ARTIFACT_DIR=/path` 覆盖报告目录（默认 `artifacts/verification/v0.128.0/`），
+`ARTIFACT_DIR=/path` 覆盖报告目录（默认 `artifacts/verification/v0.129.0/`），
 `KEEP_WORK=1` 保留临时根目录。
 
 ## 实际结果（干净环境运行）
 
-> v0.128.0 的干净证据是 Rust-only WSL 套件；下方传统 Python/nats-py 历史辅助校验的日志仍指向最后一次完整 77 步运行的 v0.43.0 证据目录，不把这些历史日志声称为 v0.128.0 重新运行。
+> v0.129.0 的干净证据是 Rust-only WSL 套件；下方传统 Python/nats-py 历史辅助校验的日志仍指向最后一次完整 77 步运行的 v0.43.0 证据目录，不把这些历史日志声称为 v0.129.0 重新运行。
 > Kiri 容器冒烟日志指向最后一次实际 9/9 通过的 v0.39.0 证据目录；v0.40.0 以后外网镜像拉取不可用时均诚实 skipped，不把 v0.39.0 报告声称为当前版本重跑。
 
-脚本共 **77 步**；结果与 [summary.json](../artifacts/verification/v0.128.0/summary.json) 的 `checks` 对应：
+脚本共 **77 步**；结果与 [summary.json](../artifacts/verification/v0.129.0/summary.json) 的 `checks` 对应：
 
 | 检查 | 期望结果 | 证据 |
 |---|---|---|
 | 官方二进制校验 | tar.gz SHA-256 `OK` | [reference-checksum.log](../artifacts/verification/v0.43.0/reference-checksum.log) |
 | 代码格式/静态检查/Release | fmt、clippy `-D warnings`、release build 通过 | `01-`/`02-`/`04-` 日志 |
-| Rust 测试 | 36 单元 + 15 core + 8 governance + 6 authorization + 3 TLS + 17 monitoring + 20 JetStream + 85 Rust external reference differential = **190 通过，0 失败** | [03-cargo-test.log](../artifacts/verification/v0.128.0/03-cargo-test.log) |
-| 版本/图同步 | 产物 `0.128.0`、目标 `2.15.4`、44 场景、220 张 Mermaid 图；通过 | [05-version-check.log](../artifacts/verification/v0.128.0/05-version-check.log) |
+| Rust 测试 | 36 单元 + 15 core + 8 governance + 6 authorization + 3 TLS + 17 monitoring + 20 JetStream + 86 Rust external reference differential = **191 通过，0 失败** | [03-cargo-test.log](../artifacts/verification/v0.129.0/03-cargo-test.log) |
+| 版本/图同步 | 产物 `0.129.0`、目标 `2.15.4`、44 场景、220 张 Mermaid 图；通过 | [05-version-check.log](../artifacts/verification/v0.129.0/05-version-check.log) |
 | 核心/治理/授权/TLS/monitoring 差分 | core 164+13；governance 92；authorization 129；TLS 30；monitoring 11 事件一致 | `06-` 至 `10-` 日志及 report JSON |
 | JetStream 差分 | S13 14；S14 9；S15 11；S16 7；S17 9；S18 14；S19 7；S20 16；S21 22；S22 8；S23 6；S24 11；S25 3；S26 14；S27 22；S28 10 事件一致 | `11-` 至 `26-` 日志及对应 report |
 | healthz / no_auth_user / topology / accountz / connz auth 差分 | 36 / 11 / 7 / 3 / 5 个归一化事件一致 | `67-`,`70-`,`73-`,`76-`,`79-` 日志及对应 report |
@@ -127,7 +127,7 @@ bash scripts/clean-test.sh
    flow control/heartbeat/重置/重连恢复/inactive GC；KV direct 高级/object store/TTL；
    DIRECT.GET mirror/source/batch；file/Raft/集群；后台 TTL timer；
    JetStream 开启时 `/accountz` API活动后动态或 `$SYS` 活动后动态、`/subsz` JS on、`/jsz` JS on 有 stream/API 活动的动态 JSInfo（S38 对齐 disabled，S39 仅对齐原始空账户，S40 仅普通主题G与原始SYS）。
-- **v0.128.0 状态更新**：真实修复CONSUMER.UPDATE忽略max_request_batch/max_bytes/max_expires；S122验证新上限立即生效、旧batch限制解除与新限拒绝；account默认限制继承/priority/pin仍待补；**1.0仍未达到，不创建v1.0.0；多语言/重构/性能-A/B未启动。**
+- **v0.129.0 状态更新**：新增S123官方验证更新省略max_request上限时清零旧值并新更大请求合法（无服务端改动）；account默认限制继承/priority/pin仍待补；**1.0仍未达到，不创建v1.0.0；多语言/重构/性能-A/B未启动。**`n- **v0.128.0 状态更新**：真实修复CONSUMER.UPDATE忽略max_request_batch/max_bytes/max_expires；S122验证新上限立即生效、旧batch限制解除与新限拒绝；account默认限制继承/priority/pin仍待补；**1.0仍未达到，不创建v1.0.0；多语言/重构/性能-A/B未启动。**
 - **v0.127.0 状态更新**：新增S121官方验证部分交付2条后的idle heartbeat Nats-Last-Consumer/Stream2/2且无pending头，剩余batch继续（无服务端逻辑变更）；account默认限制继承/priority/pin仍待补；**1.0仍未达到，不创建v1.0.0；多语言/重构/性能-A/B未启动。**
 - **v0.126.0 状态更新**：真实实现pull显式max_request_batch/max_expires/max_bytes上限及409精确描述，S120验证边界相等仍有效；account默认限制继承/priority/pin仍待补；**1.0仍未达到，不创建v1.0.0；多语言/重构/性能-A/B未启动。**
 - **v0.125.0 状态更新**：真实修复pull等待idle heartbeat头部，S119验证100使用Nats-Last-Consumer/Stream且无pending头、408 timeout带非0 Pending-Bytes；priority/pin/max_request限制当时仍待补，后由v0.126补显式上限；**1.0仍未达到，不创建v1.0.0；多语言/重构/性能-A/B未启动。**
@@ -190,10 +190,15 @@ bash scripts/clean-test.sh
   - API counters保持2/0：NEXT/NAK/ACK不计；top streams1 consumers1 messages2 bytes64 memory64。
 - S44 **明确未对齐**：仅单pending的立即NAK重投；ack_wait超时自动重投时序、多次连续NAK、max_deliver上限、延迟NAK、多条pending聚合redelivered差异、push、持续waiting/no_wait/heartbeat、deliver_subject/flow control/idle heartbeat、pause/priority_groups、consumer更新/删除、direct consumers、cluster/file/Raft/mirror/source/DIRECT.GET counters/多账户等未实现。
 
-## 本版本（v0.128.0）记录
+## 本版本（v0.129.0）记录
+
+- **新增S123清零上限官方验证（无服务端改动）**：pull C1初始2/200/500ms，update省略三者后info0，新请求4/250/800ms合法timeout408(Pending4/Bytes250)；2事件。
+- **2 normalized events** 候选=参考，实际PASS。Rust总**191通过**：库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分86（raw2+official84，其中S1232）/**445 normalized events**；全量86实际PASS。版本0.129.0、44场景/220图；Rust-only clean WSL通过（sha256固定官方下载参考回退）；旧Python本版未计通过；证据`artifacts/verification/v0.129.0/`。1.0 readiness仍为未达到，不创建v1.0.0；多语言/重构/A-B后置门禁未启动；边界：account默认限制/priority/pin/集群/file未覆盖。
+
+## v0.128.0（S122 max_request update）记录
 
 - **S122真实修复**：CONSUMER.UPDATE max_batch/max_bytes/max_expires；S122从2/200/500ms→5/300/1s，info与后续raw请求验证生效；5事件。
-- **5 normalized events** 候选=参考，实际PASS。Rust总**190通过**：库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分85（raw2+official83，其中S1225）/**443 normalized events**；全量85实际PASS。版本0.128.0、44场景/220图；Rust-only clean WSL通过（sha256固定官方下载参考回退）；旧Python本版未计通过；证据`artifacts/verification/v0.128.0/`。1.0 readiness仍为未达到，不创建v1.0.0；多语言/重构/A-B后置门禁未启动；边界：account默认限制/priority/pin/集群/file未覆盖。
+- **5 normalized events** 候选=参考，实际PASS。Rust总**190通过**：库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分85（raw2+official83，其中S1225）/**443 normalized events**；全量85实际PASS。版本0.128.0、44场景/220图；Rust-only clean WSL通过（sha256固定官方下载参考回退）；旧Python本版未计通过；证据`artifacts/verification/v0.129.0/`。1.0 readiness仍为未达到，不创建v1.0.0；多语言/重构/A-B后置门禁未启动；边界：account默认限制/priority/pin/集群/file未覆盖。
 
 ## v0.127.0（S121 delivered heartbeat）记录
 

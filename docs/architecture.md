@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.128.0）
+# 架构与并发模型（v0.129.0）
 
 ## 模块
 
@@ -91,7 +91,9 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.128.0 的事务边界
+## v0.129.0 的事务边界
+
+- **CONSUMER.UPDATE清零max_request上限（S123）**：沿用v0.128更新路径，无新增服务端代码。update省略max_batch/max_bytes/max_expires时旧值2/200/500ms从config移除；updated.info为0；新raw请求batch4/max_bytes250/expires800ms合法等待并timeout，证明旧限制已解除。
 
 - **CONSUMER.UPDATE max_request_limit字段（S122）**：js_apply_consumer_update此前遗漏max_batch/max_bytes/max_expires，返回成功却继续使用旧限额。现在用新config三者更新consumer.config；缺省/0时移除键以表示无上限，非0覆盖。js_consumer_next下一次pull请求即读取新值；官方S122验证2/200/500ms→5/300/1s并检查updated.info。清零回退代码已实现但未单独官方。
 
@@ -539,3 +541,5 @@ Arc<ServerShared>
 - v0.127 S121：部分交付后idle heartbeat last-sequence2/2与剩余batch继续，4事件通过（无新增服务端逻辑）。
 
 - v0.128 S122：CONSUMER.UPDATE max_request_batch/max_bytes/max_expires新值立即生效，5事件通过。
+
+- v0.129 S123：CONSUMER.UPDATE省略/零值清零旧max_request限制并新更大请求合法，2事件通过（无新增服务端逻辑）。

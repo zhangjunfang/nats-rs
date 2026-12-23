@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.129.0] - 2026-12-23
+
+- **新增CONSUMER.UPDATE清零max_request上限的官方验证（S123，无新增服务端逻辑）**：v0.128已在js_apply_consumer_update中把缺省/0新值从config移除；本轮官方验证该分支。
+- 官方 `async-nats 0.53.0` **S123** `s123_pull_consumer_update_clears_max_request_limits_official_nats_rs_client_reference_differential`：pull C1初始max_batch2/max_bytes200/max_expires500ms；typed update省略三者；updated.info断言max_batch0/max_bytes0/max_expires0；随后raw请求batch4/max_bytes250/expires800ms合法，等待800ms后408，头Pending-Messages4/Pending-Bytes250；监控两事件delivered0/floor0/ack0/pending0/waiting0。
+- **2 normalized events** 候选=参考，实际PASS。Rust总**191通过**：库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分**86**（raw2+official84）/ **445 normalized events**；版本0.129.0、44场景/220图；Rust-only clean WSL通过（Kiri CLI缺失，sha256固定官方下载参考回退）；旧Python本版未计通过。1.0 readiness仍**未达到1.0**（不创建v1.0.0）；account默认request limits继承/priority/pin、file/cluster等仍不覆盖；多语言/重构/性能-A-B后置门禁未启动。
+
 ## [0.128.0] - 2026-12-23
 
 - **真实修复CONSUMER.UPDATE忽略max_request_limit字段（S122）**：js_apply_consumer_update此前不复制max_batch/max_bytes/max_expires，更新返回成功但旧上限仍生效。现在从新config复制三者；新值缺省/为0时从config对象移除以反映无上限，非0保留。官方S122单独验证2/200/500ms更新到5/300/1s，未单独验证清零回退。
