@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.129.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.130.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1419,6 +1419,13 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 
 - 无新增服务端逻辑；验证v0.128缺省/0移除config分支。pull初始2/200/500ms，update省略三者，info0；新raw请求4/250/800ms合法timeout408(Pending4/Bytes250)。
 - **S123** `s123_pull_consumer_update_clears_max_request_limits_official_nats_rs_client_reference_differential`：2 normalized events，实际PASS。计数Rust总**191**（库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分86）；参考差分86测试/**445 normalized events**（raw2+official84，其中S1232）；版本0.129.0、44场景/220图；Rust-only clean WSL通过（sha256固定官方参考回退）；旧Python本版未计通过；仍不覆盖account默认request limits/priority/pin、file/cluster等；1.0仍未达到，多语言/重构/A-B未启动。
+
+
+## v0.130.0（S124清楚headers_only/description/metadata）
+
+- 真实修复：js_apply_consumer_update对缺省/false headers_only移除旧键；缺省/null/空description移除，非空复制；metadata由归一化对象覆盖清除用户env并保留内部键。
+- **S124** `s124_pull_consumer_update_clears_headers_only_description_metadata_official_nats_rs_client_reference_differential`：初始true/before/envbefore→update false/None/空；info断言false/desc空/无env；发布hello后收到完整payload且headers空；ACK后floor1/1。3 normalized events；实际PASS。
+- 计数Rust总**192**（库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分87）；参考差分87测试/**448 normalized events**（raw2+official85，其中S1243）；版本0.130.0、44场景/220图；Rust-only clean WSL通过（sha256固定官方参考回退）；旧Python本版未计通过；仍不覆盖account默认request limits/priority/pin、rate/sample行为、file/cluster等；1.0仍未达到，多语言/重构/A-B未启动。
 
 
 ## v0.125.0（S119 pull等待timeout/idle heartbeat头）

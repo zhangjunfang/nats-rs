@@ -2683,6 +2683,26 @@ fn js_apply_consumer_update(consumer: &mut JsConsumer, new_config: &Value) -> Re
         }
     }
     if let Some(config) = consumer.config.as_object_mut() {
+        if new_config
+            .get("headers_only")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+        {
+            config.insert("headers_only".to_owned(), Value::Bool(true));
+        } else {
+            config.remove("headers_only");
+        }
+        if new_config
+            .get("description")
+            .and_then(Value::as_str)
+            .is_some_and(|description| !description.is_empty())
+        {
+            if let Some(description) = new_config.get("description") {
+                config.insert("description".to_owned(), description.clone());
+            }
+        } else {
+            config.remove("description");
+        }
         for field in ["max_batch", "max_bytes", "max_expires"] {
             let value = new_config
                 .get(field)

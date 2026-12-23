@@ -1,7 +1,7 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-23（Asia/Shanghai）
-评估基线：`nats-rs v0.129.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.130.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
 
 ## 结论
@@ -29,14 +29,14 @@
 
 ## 执行门禁
 
-1. **当前已通过**：Rust 原生测试 + 官方 `async-nats 0.53.0` 对官方 `nats-server v2.15.4` 的参考差分；干净 WSL 环境每版重跑，证据在 `artifacts/verification/v0.129.0/summary.json`。
+1. **当前已通过**：Rust 原生测试 + 官方 `async-nats 0.53.0` 对官方 `nats-server v2.15.4` 的参考差分；干净 WSL 环境每版重跑，证据在 `artifacts/verification/v0.130.0/summary.json`。
 2. **1.0 前置**：补齐持久化、集群、完整 JetStream、完整账户安全/传输/配置与监控等 P0 能力，并用官方参考差分覆盖核心业务场景；在此之前不得把 `0.x` 或局部通过称为 1.0。
 3. **达到 1.0 后**：执行多语言官方客户端测试并修复暴露的问题；随后集中重构；之后执行性能 A/B 与各场景阈值，全部有干净可复现证据后再发布 `1.0.0`。
 4. 本评估不改变当前每轮的发布流程：保持 `0.x` 版本、代码/文档/标签同步、干净 WSL 验证、推送 GitHub。
 
 ## 后续优先项
 
-- P0：file 持久化与重启恢复；集群/复制/路由拓扑；完整 consumer 等待队列（S86–S92、v0.100 408 pending头已覆盖，timeout非0 Pending-Bytes与idle heartbeat Nats-Last-Consumer/Stream已由S119与部分交付后S121官方验证；显式max_request_batch/expires/max_bytes上限由S120官方验证，仍需account limits默认继承、优先级/复杂重投/精确相位/最终错误全状态）/flow control/ordered 语义；consumer过滤pull S94/push S95已覆盖；CONSUMER.UPDATE已有ack_wait S96/push ack_wait S105/max_ack_pending S97/push max_ack_pending S108（且只在max_ack_pending/deliver_subject变化时update后立即push refill）/filter S98/max_deliver S99/headers_only S101/description S103/metadata S104/push deliver_subject S106（已有新interest立即重绑定）/S107（无新interest待后续订阅再绑定）/S110（旧destination仍有interest时拒绝变更code10013；旧interest消失后允许，forceExpirePending立即在新路径重投pending）/**S111（reserved destination拒绝10112）/S112（pull->push模式切换拒绝）/S113（push->pull模式切换拒绝，拒绝后原push仍可用）/S114（deliver_subject切换forceExpirePending跳过已达max_deliver pending并将其标exhausted；num_ack_pending降0、ACK后floor保持）/S115（delayed NAK的已计划redelivery_at也被forceExpirePending立即到期，新路径重投）/S116（push max_ack_pending 2→1保留2个in-flight pending不丢弃，单ACK后仍阻塞，两个ACK后才补投第三）/**S117/S118（pull max_bytes：按subject+ack reply+headers+payload字节限额，直达fetch与跨publish wake等待累计；超出剩余bytes发409 Message Size Exceeds MaxBytes并保留未交付pending；S118 raw官方nats.rs验证409 Nats-Pending-Messages/Bytes头）/S119（等待timeout 408带Pending-Messages5/Bytes130；idle heartbeat改为Nats-Last-Consumer/Last-Stream且无pending头）/S120（pull max_request_batch/max_expires/max_bytes超限409精确描述，等于上限仍有效）/S121（部分交付2条后等待heartbeat带Last-Consumer2/Last-Stream2，后续消息完成batch）/S122（pull consumer update max_batch/max_bytes/max_expires新值立即生效并反映info）/S123（更新省略三者时清零旧上限2/200/500ms；新请求batch4/max_bytes250/expires800ms合法并timeout）****/S109（push新消息只唤醒filter匹配消费者；非匹配发布静默、filter update不唤醒，新b2信号后交付历史b1+新b2），不可变校验deliver_policy等 S100/max_waiting S102（代码同时校验opt_start_seq/opt_start_time/heartbeat/flow_control但未单独官方验证），仍需保留destination校验全分支/rate等字段/合并元数据细节/复杂filter更新；已耗尽后再增大max_deliver不复活pending；last_per_subject已覆盖初始skip-list/删除/TTL/partial max_ack=1（S84/85/92/93），仍需mixed push/重置/重连/集群。
+- P0：file 持久化与重启恢复；集群/复制/路由拓扑；完整 consumer 等待队列（S86–S92、v0.100 408 pending头已覆盖，timeout非0 Pending-Bytes与idle heartbeat Nats-Last-Consumer/Stream已由S119与部分交付后S121官方验证；显式max_request_batch/expires/max_bytes上限由S120官方验证，仍需account limits默认继承、优先级/复杂重投/精确相位/最终错误全状态）/flow control/ordered 语义；consumer过滤pull S94/push S95已覆盖；CONSUMER.UPDATE已有ack_wait S96/push ack_wait S105/max_ack_pending S97/push max_ack_pending S108（且只在max_ack_pending/deliver_subject变化时update后立即push refill）/filter S98/max_deliver S99/headers_only S101/description S103/metadata S104/push deliver_subject S106（已有新interest立即重绑定）/S107（无新interest待后续订阅再绑定）/S110（旧destination仍有interest时拒绝变更code10013；旧interest消失后允许，forceExpirePending立即在新路径重投pending）/**S111（reserved destination拒绝10112）/S112（pull->push模式切换拒绝）/S113（push->pull模式切换拒绝，拒绝后原push仍可用）/S114（deliver_subject切换forceExpirePending跳过已达max_deliver pending并将其标exhausted；num_ack_pending降0、ACK后floor保持）/S115（delayed NAK的已计划redelivery_at也被forceExpirePending立即到期，新路径重投）/S116（push max_ack_pending 2→1保留2个in-flight pending不丢弃，单ACK后仍阻塞，两个ACK后才补投第三）/**S117/S118（pull max_bytes：按subject+ack reply+headers+payload字节限额，直达fetch与跨publish wake等待累计；超出剩余bytes发409 Message Size Exceeds MaxBytes并保留未交付pending；S118 raw官方nats.rs验证409 Nats-Pending-Messages/Bytes头）/S119（等待timeout 408带Pending-Messages5/Bytes130；idle heartbeat改为Nats-Last-Consumer/Last-Stream且无pending头）/S120（pull max_request_batch/max_expires/max_bytes超限409精确描述，等于上限仍有效）/S121（部分交付2条后等待heartbeat带Last-Consumer2/Last-Stream2，后续消息完成batch）/S122（pull consumer update max_batch/max_bytes/max_expires新值立即生效并反映info）/S123（更新省略三者时清零旧上限2/200/500ms；新请求batch4/max_bytes250/expires800ms合法并timeout）/S124（update清除headers_only true→false、description→空、metadata env→无；后续收到完整payload）****/S109（push新消息只唤醒filter匹配消费者；非匹配发布静默、filter update不唤醒，新b2信号后交付历史b1+新b2），不可变校验deliver_policy等 S100/max_waiting S102（代码同时校验opt_start_seq/opt_start_time/heartbeat/flow_control但未单独官方验证），仍需保留destination校验全分支/rate等字段/合并元数据细节/复杂filter更新；已耗尽后再增大max_deliver不复活pending；last_per_subject已覆盖初始skip-list/删除/TTL/partial max_ack=1（S84/85/92/93），仍需mixed push/重置/重连/集群。
 - P0：nkey/JWT/operator/account、多账户导入导出与权限；WebSocket/MQTT/leaf/gateway。
 - P1：完整配置/CLI/热重载/运维监控，补齐显式 501 的状态。
 - 随后按上面的 1.0 门禁执行多语言客户端矩阵、重构、性能 A/B，再重新评估。

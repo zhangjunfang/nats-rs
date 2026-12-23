@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.130.0] - 2026-12-23
+
+- **真实修复CONSUMER.UPDATE清除headers_only/description（S124）**：v0.129仅支持false→true/S103仅before→after；typed更新传headers_only=false时serde省略字段，description=None也省略，旧generic复制仅插入Some导致旧值残留。现在new_config headers_only缺省/false时移除旧键；description缺省/null/空串时移除，非空覆盖。metadata清理由现有js_parse归一化+generic插入清空env并保留系统元数据；S124验证，无额外metadata服务端改动。
+- 官方 `async-nats 0.53.0` **S124** `s124_pull_consumer_update_clears_headers_only_description_metadata_official_nats_rs_client_reference_differential`：pull C1创建headers_only=true/description="before"/metadata env=before；typed update headers_only=false、description=None、metadata空；updated.info断言headers_only false、description为空、metadata无env。发布hello后pull交付payload=hello且headers无（完整payload），delivered1/1/ACK后floor1/1；清理后首事件pending0、第二尚未ACK事件pending0/ack1、最终ack0。
+- **3 normalized events** 候选=参考，实际PASS。Rust总**192通过**：库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分**87**（raw2+official85）/ **448 normalized events**；版本0.130.0、44场景/220图；Rust-only clean WSL通过（Kiri CLI缺失，sha256固定官方下载参考回退）；旧Python本版未计通过。1.0 readiness仍**未达到1.0**（不创建v1.0.0）；account默认request limits继承/priority/pin、file/cluster等仍不覆盖；多语言/重构/性能-A-B后置门禁未启动。
+
 ## [0.129.0] - 2026-12-23
 
 - **新增CONSUMER.UPDATE清零max_request上限的官方验证（S123，无新增服务端逻辑）**：v0.128已在js_apply_consumer_update中把缺省/0新值从config移除；本轮官方验证该分支。

@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.129.0）
+# 架构与并发模型（v0.130.0）
 
 ## 模块
 
@@ -91,7 +91,9 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.129.0 的事务边界
+## v0.130.0 的事务边界
+
+- **CONSUMER.UPDATE清除headers_only/description/metadata（S124）**：generic只插入Some遗漏清除：新config headers_only缺省/false时从consumer.config移除旧键；description缺省/null/空时移除，非空复制；metadata由归一化始终产出的对象覆盖，用户env可被清除且保留内部系统键。更新后pull按headers_only=false发完整payload；info与参考一致。仍未实现rate/sample等字段行为。
 
 - **CONSUMER.UPDATE清零max_request上限（S123）**：沿用v0.128更新路径，无新增服务端代码。update省略max_batch/max_bytes/max_expires时旧值2/200/500ms从config移除；updated.info为0；新raw请求batch4/max_bytes250/expires800ms合法等待并timeout，证明旧限制已解除。
 
@@ -543,3 +545,5 @@ Arc<ServerShared>
 - v0.128 S122：CONSUMER.UPDATE max_request_batch/max_bytes/max_expires新值立即生效，5事件通过。
 
 - v0.129 S123：CONSUMER.UPDATE省略/零值清零旧max_request限制并新更大请求合法，2事件通过（无新增服务端逻辑）。
+
+- v0.130 S124：CONSUMER.UPDATE清除headers_only/description/metadata用户值，3事件通过。
