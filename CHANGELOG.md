@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.144.0] - 2026-12-24
+
+- **过期pull请求刷新inactive_threshold（S135）**：pull waiter到期发送超时并刷新consumer.inactive_since。官方S135 ephemeral E5阈值2s，等待请求1.2s到期，创建后2.3s仍存在且num_waiting0；1 normalized event PASS。
+- Rust总203、参考差分98/473（raw2+official96），版本0.144.0，44场景/220图；干净WSL通过；实际rate限速/sample采样等仍缺，1.0未达到。
+
 ## [0.143.0] - 2026-12-23
 
 - **ACK刷新inactive_threshold活跃时间（S134）**：js_ack_inner收到ACK控制消息后刷新inactive_since。官方S134 push ephemeral P3阈值1s，消息交付后600ms ACK，交付后1.3s仍存在且floor1/1 ackpending0；1 normalized event PASS。

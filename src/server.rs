@@ -3294,6 +3294,7 @@ fn js_expire_pull_waiters(state: &mut State) {
                 .and_then(|stream| stream.consumers.get_mut(&key.1))
             {
                 consumer.waiting_count = consumer.waiting_count.saturating_sub(expired.len());
+                consumer.inactive_since = now;
             }
         }
         for (reply, remaining, pending_bytes) in expired {
