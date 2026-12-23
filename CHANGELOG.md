@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.114.0] - 2026-12-23
+
+- **真实实现 push consumer update 的 `deliver_subject` 动态变更与重绑定（S106）**：`js_apply_consumer_update`可变字段加入deliver_subject替换config；handler在取得可变stream之前按新deliver_subject计算`js_has_delivery_interest`，应用更新后写回该consumer.push_bound，使**更新前已存在的新目的subject订阅**立即被识别为绑定，无需等后续订阅变化。旧目的interest不迁移；不声明pull↔push模式切换或保留旧目的缓冲语义。
+- 官方 `async-nats 0.53.0` **S106** `s106_push_consumer_update_deliver_subject_official_nats_rs_client_reference_differential`：ORDERS memory；先以官方client.subscribe `_INBOX.s106.updated`建立interest；push pusher初始deliver_subject `_INBOX.s106.old`（无interest，监控无push_bound）；官方update_consumer改为`_INBOX.s106.updated`（API total2→3，监控push_bound变true）；发布hello后该已有订阅收到payload hello，按reply subject+ACK；最终delivered1/1、floor1/1、push_bound true、pending0、ackpending0、num_waiting0。
+- **3 normalized events** 候选=参考：event0 API2/0/5且无push_bound，event1/2 API3/0/5且push_bound=true；实际PASS。Rust总**174通过**：库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分**69**（raw2+official67）/ **382 normalized events**；版本0.114.0、44场景/220图；Rust-only clean WSL通过（Kiri CLI缺失，sha256固定官方下载参考回退）；旧Python本版未计通过。1.0 readiness仍**未达到1.0**（不创建v1.0.0）；pull↔push模式切换/旧目的保留/rate等其他字段/复杂filter更新/waiting max_bytes等仍未覆盖；多语言/重构/性能-A-B后置门禁未启动。
+
 ## [0.113.0] - 2026-12-23
 
 - **新增 push consumer update `ack_wait` 官方差分（S105，无服务端逻辑改动）**：验证v0.104共享更新逻辑在push消费者上动态缩短`ack_wait`后，活跃push重投定时路径按更新值触发redelivery；同时校验不可变字段未变化时更新不被误拒。

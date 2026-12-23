@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.113.0）
+# 架构与并发模型（v0.114.0）
 
 ## 模块
 
@@ -91,7 +91,9 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.113.0 的事务边界
+## v0.114.0 的事务边界
+
+- **push deliver_subject动态更新与已有interest重绑定（S106）**：js_apply_consumer_update可变字段加入deliver_subject并替换config；handler在可变stream借用前按新subject计算js_has_delivery_interest，更新后写回existing.push_bound，故在update前已经建立的新目的subject订阅能立即生效。S106旧inbox无interest(no push_bound)，更新到新inbox后监控push_bound=true，已有raw订阅收到hello并按reply+ACK，最终floor1/1。不声明pull↔push模式切换、旧目的缓冲保留或所有invalid deliver_subject拒绝规则。
 
 - **push侧update ack_wait活跃重投（S105）**：无服务端改动；v0.104共享更新逻辑替换config.ack_wait，push重投定时路径读取新值。首条push消息未ACK后30s→300ms，450ms后observer收到redelivery（delivered2、consumer2、stream1），ACK后floor推进。验证push定时路径与不可变校验不误拒；不声明push其他update字段组合。
 
@@ -479,3 +481,5 @@ Arc<ServerShared>
 - v0.112 S104：js_apply_consumer_update支持metadata；env before→after后Info直接断言after，API2→3→4，3事件通过。
 
 - v0.113 S105：push ack_wait30s→300ms后活跃重投成功/ACK/floor，4事件通过（无服务端改动）。
+
+- v0.114 S106：push deliver_subject旧→新inbox并写回push_bound；已有订阅交付/ACK，3事件通过。

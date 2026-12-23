@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.113.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.114.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1311,3 +1311,10 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - 本轮无服务端修改；验证v0.104共享更新逻辑在push消费者上动态缩短ack_wait并按活跃重投定时路径红交付。
 - **S105** `s105_push_consumer_update_ack_wait_official_nats_rs_client_reference_differential`：push pusher/_INBOX.deliver orders.> All explicit ack_wait30s；首投hello未ACK delivered1/1 floor0/0 ack1；update ack_wait300ms（API2→3）；450ms后收到redelivery delivered2 consumer2 stream1并ACK；最终delivered2/stream1 floor2/1 pending0 ack0 waiting0。
 - **4 normalized events** 候选=参考：event0/1 API2/0/5，event2/3 API3/0/5，实际PASS；计数Rust总**173**（库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分68）；参考差分68测试/**379 normalized events**（raw2+official66，其中S105 4）；版本0.113.0、44场景/220图；Rust-only clean WSL通过（sha256固定官方参考回退）；旧Python本版未计通过；仍不覆盖rate/deliver_subject等/复杂filter更新/waiting max_bytes等；1.0仍未达到，多语言/重构/A-B未启动。
+
+
+## v0.114.0（S106 push update deliver_subject）
+
+- 实现：js_apply_consumer_update加deliver_subject；handler在mutable stream借用前按新subject计算interest，更新后写回push_bound，使已有新inbox interest立即绑定。
+- **S106** `s106_push_consumer_update_deliver_subject_official_nats_rs_client_reference_differential`：先subscribe新inbox建立interest；push pusher初始old inbox（无push_bound）；update改new inbox（API2→3，push_bound=true）；发hello该订阅收到并按reply+ACK；最终delivered1/1 floor1/1 push_bound=true pending0 ack0。
+- **3 normalized events** 候选=参考：event0 API2/0/5无push_bound，event1/2 API3/0/5 push_bound=true，实际PASS；计数Rust总**174**（库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分69）；参考差分69测试/**382 normalized events**（raw2+official67，其中S106 3）；版本0.114.0、44场景/220图；Rust-only clean WSL通过（sha256固定官方参考回退）；旧Python本版未计通过；仍不覆盖pull↔push切换/旧目的语义/rate等其他字段/复杂filter更新/waiting max_bytes等；1.0仍未达到，多语言/重构/A-B未启动。

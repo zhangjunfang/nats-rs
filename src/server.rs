@@ -2638,6 +2638,7 @@ fn js_apply_consumer_update(consumer: &mut JsConsumer, new_config: &Value) -> Re
         "headers_only",
         "description",
         "metadata",
+        "deliver_subject",
     ] {
         if let Some(value) = new_config.get(field) {
             if let Some(config) = consumer.config.as_object_mut() {
@@ -4171,6 +4172,14 @@ fn handle_js_api(
                     .map(str::to_owned)
             })
             .unwrap_or_default();
+        let updated_push_bound = if action == "update" {
+            config
+                .get("deliver_subject")
+                .and_then(Value::as_str)
+                .map(|subject| js_has_delivery_interest(state, subject))
+        } else {
+            None
+        };
         let Some(stream) = state.js_streams.get_mut(stream_name) else {
             return Some(js_error(
                 "consumer_create_response",
@@ -4183,6 +4192,9 @@ fn handle_js_api(
             if let Some(existing) = stream.consumers.get_mut(&consumer_name) {
                 if let Err(error) = js_apply_consumer_update(existing, &config) {
                     return Some(error);
+                }
+                if let Some(bound) = updated_push_bound {
+                    existing.push_bound = bound;
                 }
             }
         }
