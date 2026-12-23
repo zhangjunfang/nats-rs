@@ -1,7 +1,7 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-23（Asia/Shanghai）
-评估基线：`nats-rs v0.106.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.107.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
 
 ## 结论
@@ -29,14 +29,14 @@
 
 ## 执行门禁
 
-1. **当前已通过**：Rust 原生测试 + 官方 `async-nats 0.53.0` 对官方 `nats-server v2.15.4` 的参考差分；干净 WSL 环境每版重跑，证据在 `artifacts/verification/v0.106.0/summary.json`。
+1. **当前已通过**：Rust 原生测试 + 官方 `async-nats 0.53.0` 对官方 `nats-server v2.15.4` 的参考差分；干净 WSL 环境每版重跑，证据在 `artifacts/verification/v0.107.0/summary.json`。
 2. **1.0 前置**：补齐持久化、集群、完整 JetStream、完整账户安全/传输/配置与监控等 P0 能力，并用官方参考差分覆盖核心业务场景；在此之前不得把 `0.x` 或局部通过称为 1.0。
 3. **达到 1.0 后**：执行多语言官方客户端测试并修复暴露的问题；随后集中重构；之后执行性能 A/B 与各场景阈值，全部有干净可复现证据后再发布 `1.0.0`。
 4. 本评估不改变当前每轮的发布流程：保持 `0.x` 版本、代码/文档/标签同步、干净 WSL 验证、推送 GitHub。
 
 ## 后续优先项
 
-- P0：file 持久化与重启恢复；集群/复制/路由拓扑；完整 consumer 等待队列（S86–S92、v0.100 408 pending头已覆盖，仍需max_bytes/非0 Pending-Bytes、优先级/复杂重投/精确相位/最终错误全状态）/flow control/ordered 语义；consumer过滤pull S94/push S95已覆盖；CONSUMER.UPDATE已有ack_wait（S96）、max_ack_pending（S97）、filter_subject（S98）动态验证，仍需其余可变字段/不可变字段拒绝校验/复杂filter更新组合；last_per_subject 已覆盖初始skip-list/删除/TTL/partial max_ack=1（S84/85/92/93），仍需mixed push/重置/重连/集群。
+- P0：file 持久化与重启恢复；集群/复制/路由拓扑；完整 consumer 等待队列（S86–S92、v0.100 408 pending头已覆盖，仍需max_bytes/非0 Pending-Bytes、优先级/复杂重投/精确相位/最终错误全状态）/flow control/ordered 语义；consumer过滤pull S94/push S95已覆盖；CONSUMER.UPDATE已有ack_wait S96/max_ack_pending S97/filter_subject S98/max_deliver S99动态验证，仍需其余可变字段/不可变字段拒绝校验/复杂filter更新组合；已耗尽后再增大max_deliver不复活pending（S99探针与参考一致），last_per_subject 已覆盖初始skip-list/删除/TTL/partial max_ack=1（S84/85/92/93），仍需mixed push/重置/重连/集群。
 - P0：nkey/JWT/operator/account、多账户导入导出与权限；WebSocket/MQTT/leaf/gateway。
 - P1：完整配置/CLI/热重载/运维监控，补齐显式 501 的状态。
 - 随后按上面的 1.0 门禁执行多语言客户端矩阵、重构、性能 A/B，再重新评估。

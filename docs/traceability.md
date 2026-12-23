@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.106.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.107.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1260,3 +1260,11 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - 实现：抽出js_consumer_filter_subjects；js_apply_consumer_update比较并替换consumer.filter_subjects；num_pending/pull/push按新filter与当前next_seq。普通顺序消费中next_seq之后原先排除但匹配新filter的历史消息重新计入pending并可交付，对应上游updateConfig替换subjf后signal。
 - **S98** `s98_pull_consumer_update_filter_subject_official_nats_rs_client_reference_differential`：ORDERS/C1 New explicit ACK orders.a ack_wait30s；发a1(1)/b1(2)，先pull a1 ACK（delivered1/1 floor1/1 pending0）；官方update_consumer filter改为orders.b，API2→3；监控pending变1（b1重新匹配），delivered1/1 floor1/1保持；pull b1(2) ACK，再发b2(3)并pull ACK；最终delivered3/3 floor3/3 pending0 ack0 red0 waiting0。
 - **4 normalized events** 候选=参考：event0/1 API2/0/5，event2/3 API3/0/5，实际PASS；计数Rust总**166**（库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分61）；参考差分61测试/**356 normalized events**（raw2+official59，其中S98 4）；版本0.106.0、44场景/220图；Rust-only clean WSL通过（sha256固定官方参考回退）；旧Python本版未计通过；仍不覆盖其余update字段/不可变字段拒绝校验/复杂filter更新组合/waiting max_bytes等；1.0仍未达到，多语言/重构/A-B未启动。
+
+
+## v0.107.0（S99 consumer update max_deliver）
+
+- 本轮无服务端修改；验证v0.104 action=update对max_deliver动态生效及其时机边界。
+- **S99** `s99_pull_consumer_update_max_deliver_official_nats_rs_client_reference_differential`：ORDERS/C1 New explicit ACK ack_wait200ms max_deliver1；发hello首次pull未ACK delivered1/1 floor0/0 ack1；立即update max_deliver2（API2→3，未到ack_wait耗尽）；等250ms后pull重投 delivered2/consumer2/stream1并ACK；最终delivered2/stream1 floor2/1 pending0 ack0 waiting0。
+- **4 normalized events** 候选=参考：event0/1 API2/0/5，event2/3 API3/0/5，实际PASS。边界探针：先耗尽max_deliver=1后再提高2，候选与参考普通pull均未复活pending；最终只声明耗尽前更新允许后续重投。
+- 计数Rust总**167**（库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分62）；参考差分62测试/**360 normalized events**（raw2+official60，其中S99 4）；版本0.107.0、44场景/220图；Rust-only clean WSL通过（sha256固定官方参考回退）；旧Python本版未计通过；1.0仍未达到，多语言/重构/A-B未启动。

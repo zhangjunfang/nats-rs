@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.107.0] - 2026-12-23
+
+- **新增 consumer update `max_deliver` 官方差分（S99，无服务端逻辑改动）**：验证v0.104更新config后`js_consumer_next`动态读取新max_deliver与ack_wait生效：在ack_wait=200ms到期前把max_deliver从1提高到2，随后到期的pending允许一次重投；不修改交付代码。
+- 官方 `async-nats 0.53.0` **S99** `s99_pull_consumer_update_max_deliver_official_nats_rs_client_reference_differential`：ORDERS memory/C1 New explicit ACK orders.> ack_wait200ms max_deliver1；发hello首次pull未ACK（delivered1/1、floor0/0、ackpending1）；立即官方`update_consumer`将max_deliver改2（API total2→3）；等250ms后pull得到重投（delivered2、consumer_seq2、stream_seq1）并ACK；最终delivered2/stream1、floor2/1、pending0、ackpending0、waiting0。
+- **4 normalized events** 候选=参考：event0/1 API2/0/5，event2/3 API3/0/5；实际PASS。**边界探针**：若先让max_deliver=1的pending已经到期/耗尽后再更新为2，候选与参考的普通pull均未观察到复活重投；最终测试只声明“到期耗尽前提高上限可允许后续重投”，不声称可复活已耗尽pending。
+- Rust总**167通过**：库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分**62**（raw2+official60）/ **360 normalized events**；版本0.107.0、44场景/220图；Rust-only clean WSL通过（Kiri CLI缺失，sha256固定官方下载参考回退）；旧Python本版未计通过。1.0 readiness仍**未达到1.0**（不创建v1.0.0）；其余update字段/不可变字段拒绝/复杂filter更新/waiting max_bytes等仍未覆盖；多语言/重构/性能A-B后置门禁未启动。
+
 ## [0.106.0] - 2026-12-23
 
 - **真实补齐 consumer action=update 的动态filter更新（S98）**：抽出`js_consumer_filter_subjects(config)`供创建/更新共用；`js_apply_consumer_update`除基础数值/headers字段外，重新提取新filter列表，若与现有`consumer.filter_subjects`不同则替换。之后`num_pending`、pull/push候选与起始匹配使用新filter；在普通顺序消费模式下，next_seq之后原先被旧filter排除但匹配新filter的历史消息会重新计入pending并可交付（对应上游updateConfig替换subjf后signal）。不声明last_per_subject快照/多filter复杂组合/全部update字段。
