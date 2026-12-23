@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.106.0] - 2026-12-23
+
+- **真实补齐 consumer action=update 的动态filter更新（S98）**：抽出`js_consumer_filter_subjects(config)`供创建/更新共用；`js_apply_consumer_update`除基础数值/headers字段外，重新提取新filter列表，若与现有`consumer.filter_subjects`不同则替换。之后`num_pending`、pull/push候选与起始匹配使用新filter；在普通顺序消费模式下，next_seq之后原先被旧filter排除但匹配新filter的历史消息会重新计入pending并可交付（对应上游updateConfig替换subjf后signal）。不声明last_per_subject快照/多filter复杂组合/全部update字段。
+- 官方 `async-nats 0.53.0` **S98** `s98_pull_consumer_update_filter_subject_official_nats_rs_client_reference_differential`：ORDERS memory/C1 New explicit ACK orders.a ack_wait30s；发a1(1)/b1(2)，先pull a1并ACK（delivered1/1、floor1/1、pending0）；官方update_consumer仅把filter_subject orders.a→orders.b，API total2→3；监控num_pending变为1（b1历史现在匹配）、delivered仍1/1、floor1/1；pull得到b1(2)并ACK，再发b2(3) pull得到b2(3)并ACK；最终delivered3/3、floor3/3、pending0、ackpending0、redelivered0、num_waiting0。
+- **4 normalized events** 候选=参考：event0/1 API2/0/5，event2/3 API3/0/5；实际PASS。Rust总**166通过**：库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分**61**（raw2+official59）/ **356 normalized events**；版本0.106.0、44场景/220图；Rust-only clean WSL通过（Kiri CLI缺失，sha256固定官方下载参考回退）；旧Python本版未计通过。1.0 readiness仍**未达到1.0**（不创建v1.0.0）；其余update字段/不可变字段拒绝校验/复杂filter更新组合、waiting max_bytes等仍未覆盖；多语言/重构/性能A-B后置门禁未启动。
+
 ## [0.105.0] - 2026-12-23
 
 - **新增 consumer update 动态调整 `max_ack_pending` 官方差分（S97，无服务端逻辑改动）**：验证v0.104的action=update通用字段更新在`max_ack_pending`生效：从1提高到2后无需ACK旧pending即可立即交付第二条；`js_consumer_next`每次动态读取更新后的config/active pending计算可用槽，未修改交付算法。

@@ -2350,6 +2350,22 @@ struct JsStartingSelection {
     skip_resume: u64,
 }
 
+fn js_consumer_filter_subjects(config: &Value) -> Vec<String> {
+    if let Some(values) = config.get("filter_subjects").and_then(Value::as_array) {
+        values
+            .iter()
+            .filter_map(Value::as_str)
+            .map(str::to_owned)
+            .collect()
+    } else {
+        config
+            .get("filter_subject")
+            .and_then(Value::as_str)
+            .map(|filter| vec![filter.to_owned()])
+            .unwrap_or_default()
+    }
+}
+
 fn js_subject_matches_filters(subject: &str, filters: &[String]) -> bool {
     filters.is_empty()
         || filters
@@ -2607,6 +2623,10 @@ fn js_apply_consumer_update(consumer: &mut JsConsumer, new_config: &Value) {
                 config.insert(field.to_owned(), value.clone());
             }
         }
+    }
+    let new_filters = js_consumer_filter_subjects(new_config);
+    if new_filters != consumer.filter_subjects {
+        consumer.filter_subjects = new_filters;
     }
 }
 
@@ -4149,20 +4169,7 @@ fn handle_js_api(
                     .into_bytes(),
             );
         }
-        let filter_subjects: Vec<String> =
-            if let Some(values) = config.get("filter_subjects").and_then(Value::as_array) {
-                values
-                    .iter()
-                    .filter_map(Value::as_str)
-                    .map(str::to_owned)
-                    .collect()
-            } else {
-                config
-                    .get("filter_subject")
-                    .and_then(Value::as_str)
-                    .map(|filter| vec![filter.to_owned()])
-                    .unwrap_or_default()
-            };
+        let filter_subjects = js_consumer_filter_subjects(&config);
         let JsStartingSelection {
             next_seq,
             delivered_stream_seq,

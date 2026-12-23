@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.105.0）
+# 架构与并发模型（v0.106.0）
 
 ## 模块
 
@@ -91,7 +91,9 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.105.0 的事务边界
+## v0.106.0 的事务边界
+
+- **consumer update动态filter替换（S98）**：抽出js_consumer_filter_subjects供create/update共用；js_apply_consumer_update提取新config filter_subjects/filter_subject列表并与现有consumer.filter_subjects比较后替换。num_pending与pull/push候选随后按新filter和当前next_seq计算，普通顺序pull中next_seq之后原先被旧filter排除但匹配新filter的历史消息重新成为pending并可交付。未声明last_per_subject快照/多filter复杂组合/全部update字段或不可变字段拒绝校验。
 
 - **update max_ack_pending动态释放新交付槽（S97）**：不修改交付算法；v0.104的action=update已能替换max_ack_pending，`js_consumer_next`每次读取更新后的config并用`max_ack_pending-active_pending`计算可用槽。max_ack_pending=1满槽阻塞第二未ACK交付；更新为2后无需ACK旧pending即可交付第二条；ACK释放后交付第三条。验证单节点内存pull路径，不声明其他update字段或push组合。
 
@@ -447,3 +449,5 @@ Arc<ServerShared>
 - v0.104 S96：解析action=update，基础更新ack_wait/max_deliver/max_ack_pending/headers_only；官方更新ack_wait30s→300ms后pending重投/ACK/floor4事件通过。
 
 - v0.105 S97：官方update max_ack_pending1→2解除槽限制交付第二条，无需ACK旧pending；ACK后第三条；4事件通过（无服务端改动）。
+
+- v0.106 S98：js_apply_consumer_update动态替换filter列表；官方filter orders.a→orders.b重新计入b1历史pending并交付b1/b2，4事件通过。

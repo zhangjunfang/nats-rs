@@ -76,10 +76,10 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 
 ## 当前版本
 
-- Rust 包/标签：`v0.105.0`
+- Rust 包/标签：`v0.106.0`
 - 行为目标：`nats-server v2.15.4`
 - 上游提交：`0045630c9d65e23d6173642b071d4c5d78d0de87`
 - INFO 中 `version` 字段：`2.15.4`，表示该协议兼容目标；Rust 产物版本由 `nats-rs --version` 报告。
-- v0.105.0 新增 update max_ack_pending 验证（S97，无服务端改动）：C1 max_ack_pending=1，首条未ACK时fetch到期无第二条；官方update_consumer改2后无需ACK旧pending即可交付第二条；ACK后交付第三条；4个监控事件与参考一致。1.0 就绪评估仍为**未达到1.0**，不创建v1.0.0；多语言/重构/性能A/B仍后置，详见 [1.0 就绪评估](release-1.0-readiness.md)。
+- v0.106.0 实现 consumer update 动态filter替换：update后重新提取新filter并替换内部filter_subjects，num_pending/交付按新filter；官方S98 将C1 filter orders.a→orders.b，原先被排除的b1重新计入pending并可交付，随后b2也按新filter交付；4个监控事件与参考一致。1.0 就绪评估仍为**未达到1.0**，不创建v1.0.0；多语言/重构/性能A/B仍后置，详见 [1.0 就绪评估](release-1.0-readiness.md)。
 - v0.1.0 至 v0.51.0 的场景文档与验证证据仍在仓库历史及各自 `artifacts/verification/` 目录中保留。
 - 未实现范围与后续轮次计划见[验证与覆盖边界](verification.md#未实现范围)。

@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.105.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.106.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1253,3 +1253,10 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - 本轮无服务端逻辑修改；验证v0.104 action=update可动态调整max_ack_pending并由pull交付槽计算立即生效。
 - **S97** `s97_pull_consumer_update_max_ack_pending_official_nats_rs_client_reference_differential`：ORDERS/C1 New explicit ACK ack_wait30s max_ack_pending=1；发布one/two/three；首条one未ACK delivered1/1 floor0/0 pending2 ack1；fetch max1 expires200ms被满槽阻塞无消息；官方update_consumer改max_ack_pending2（API2→3）；无需ACK first立即pull到two（delivered2/2 floor0/0 pending1 ack2）；ACK first/two后pull three并ACK，最终delivered3/3 floor3/3 pending0 ack0 red0 waiting0。
 - **4 normalized events** 候选=参考：event0/1 API2/0/5，event2/3 API3/0/5，实际PASS；计数Rust总**165**（库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分60）；参考差分60测试/**352 normalized events**（raw2+official58，其中S97 4）；版本0.105.0、44场景/220图；Rust-only clean WSL通过（sha256固定官方参考回退）；旧Python本版未计通过；仍不覆盖update其余字段/拒绝校验/waiting max_bytes等；1.0仍未达到，多语言/重构/A-B未启动。
+
+
+## v0.106.0（S98 consumer update动态filter）
+
+- 实现：抽出js_consumer_filter_subjects；js_apply_consumer_update比较并替换consumer.filter_subjects；num_pending/pull/push按新filter与当前next_seq。普通顺序消费中next_seq之后原先排除但匹配新filter的历史消息重新计入pending并可交付，对应上游updateConfig替换subjf后signal。
+- **S98** `s98_pull_consumer_update_filter_subject_official_nats_rs_client_reference_differential`：ORDERS/C1 New explicit ACK orders.a ack_wait30s；发a1(1)/b1(2)，先pull a1 ACK（delivered1/1 floor1/1 pending0）；官方update_consumer filter改为orders.b，API2→3；监控pending变1（b1重新匹配），delivered1/1 floor1/1保持；pull b1(2) ACK，再发b2(3)并pull ACK；最终delivered3/3 floor3/3 pending0 ack0 red0 waiting0。
+- **4 normalized events** 候选=参考：event0/1 API2/0/5，event2/3 API3/0/5，实际PASS；计数Rust总**166**（库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分61）；参考差分61测试/**356 normalized events**（raw2+official59，其中S98 4）；版本0.106.0、44场景/220图；Rust-only clean WSL通过（sha256固定官方参考回退）；旧Python本版未计通过；仍不覆盖其余update字段/不可变字段拒绝校验/复杂filter更新组合/waiting max_bytes等；1.0仍未达到，多语言/重构/A-B未启动。
