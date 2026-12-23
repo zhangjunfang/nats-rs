@@ -2653,6 +2653,20 @@ fn js_apply_consumer_update(consumer: &mut JsConsumer, new_config: &Value) -> Re
             "can not update push consumer to pull based",
         ));
     }
+    if new_deliver.is_none()
+        && new_config
+            .get("rate_limit_bps")
+            .and_then(Value::as_u64)
+            .unwrap_or(0)
+            > 0
+    {
+        return Err(js_error(
+            "consumer_create_response",
+            400,
+            10086,
+            "consumer in pull mode can not have rate limit set",
+        ));
+    }
     for (field, message) in [
         ("deliver_policy", "deliver policy can not be updated"),
         ("ack_policy", "ack policy can not be updated"),

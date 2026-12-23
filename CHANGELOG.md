@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.139.0] - 2026-12-23
+
+- **真实修复CONSUMER.UPDATE给已有pull consumer添加rate_limit未被拒绝（扩展S131）**：上游对pull更新同样返回400/10086 "consumer in pull mode can not have rate limit set"；候选js_apply在通用复制rate_limit_bps前无此校验会接受。现于更新校验阶段：新config无deliver_subject且rate_limit_bps>0返回同错误、不应用更新。S131扩展：pull创建rate8000 Err；无rate创建成功；再update rate8000 Err且info保持rate0；3 normalized events PASS（同一测试，无新增测试数）。实际令牌桶限速仍未实现。
+- Rust总**199通过**、参考差分**94**（raw2+official92）/ **468 normalized events**；版本0.139.0、44场景/220图；Rust-only clean WSL通过；旧Python本版未计通过；1.0未达到，不创建v1.0.0；实际限速/sample行为/inactive清理、account默认继承/priority/file/cluster仍缺；多语言/重构/性能-A-B后置门禁未启动。
+
 ## [0.138.0] - 2026-12-23
 
 - **真实修复pull consumer创建时可设置rate_limit的差异（S131）**：上游checkConsumerConfig在pull mode且RateLimit>0时返回JSConsumerPullWithRateLimitError(code10086 description "consumer in pull mode can not have rate limit set")；候选创建分支此前接受。现在在创建新consumer前校验无deliver_subject且rate_limit_bps>0返回同400/10086错误，不创建consumer；无rate pull可正常创建。注意仅验证创建拒绝；rate_limit实际推送限速、pull update限额校验等仍保持未覆盖边界。

@@ -747,7 +747,7 @@
 `s131_pull_consumer_create_rate_limit_rejected_official_nats_rs_client_reference_differential`：pull rate_limit8000创建Err，stream仍可创建无rate C1；2事件。
 
 - **真实修复**：pull模式rate_limit>0返回400/10086。实际令牌桶尚未实现。
-- Rust总199、参考差分94/467（official92），版本0.138.0。1.0未达到。
+- Rust总199、参考差分94/468（official92），版本0.138.0。1.0未达到。
 
 
 ### 1.0 release 门禁

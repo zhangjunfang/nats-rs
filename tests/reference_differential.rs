@@ -9317,6 +9317,34 @@ async fn run_official_pull_rate_limit_create_rejection_suite(
         0
     );
     observe("/jsz?consumers=1");
+    let rejected_update = stream
+        .update_consumer::<async_nats::jetstream::consumer::pull::Config>(
+            async_nats::jetstream::consumer::pull::Config {
+                durable_name: Some("C1".to_owned()),
+                filter_subject: "orders.>".to_owned(),
+                deliver_policy: async_nats::jetstream::consumer::DeliverPolicy::All,
+                ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+                replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+                ack_wait: Duration::from_secs(30),
+                rate_limit: 8_000,
+                ..Default::default()
+            },
+        )
+        .await;
+    assert!(
+        rejected_update.is_err(),
+        "updating existing pull consumer with rate_limit must be rejected"
+    );
+    assert_eq!(
+        consumer
+            .info()
+            .await
+            .expect("pull rate still zero info")
+            .config
+            .rate_limit,
+        0
+    );
+    observe("/jsz?consumers=1");
     events
 }
 
@@ -12832,8 +12860,8 @@ async fn s131_pull_consumer_create_rate_limit_rejected_official_nats_rs_client_r
     )
     .await;
     let _ = std::fs::remove_dir_all(&store_dir);
-    assert_eq!(reference_events.len(), 2);
-    assert_eq!(candidate_events.len(), 2);
+    assert_eq!(reference_events.len(), 3);
+    assert_eq!(candidate_events.len(), 3);
     for (index, (reference_event, candidate_event)) in reference_events
         .iter()
         .zip(candidate_events.iter())
@@ -12855,8 +12883,21 @@ async fn s131_pull_consumer_create_rate_limit_rejected_official_nats_rs_client_r
     assert_eq!(consumers[0]["name"], "C1");
     assert_eq!(consumers[0]["delivered"]["consumer_seq"], 0);
     assert_eq!(consumers[0]["num_pending"], 0);
+    let updated_consumers =
+        reference_events[2]["account_details"][0]["stream_detail"][0]["consumer_detail"]
+            .as_array()
+            .expect("updated consumer detail array");
+    assert_eq!(updated_consumers.len(), 1);
+    assert_eq!(
+        updated_consumers[0]["config"]
+            .get("rate_limit_bps")
+            .and_then(Value::as_u64)
+            .unwrap_or(0),
+        0
+    );
+    assert_eq!(updated_consumers[0]["delivered"]["consumer_seq"], 0);
     eprintln!(
-        "S131 pull consumer creation with rate_limit is rejected and stream remains usable for a no-rate pull consumer official nats.rs client reference differential: PASS (2 normalized events)"
+        "S131 pull consumer creation and update with rate_limit are both rejected; no-rate creation stays unchanged official nats.rs client reference differential: PASS (3 normalized events)"
     );
 }
 

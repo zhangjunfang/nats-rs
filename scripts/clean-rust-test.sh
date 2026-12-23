@@ -120,7 +120,7 @@ report = {
   },
   "rust_tests_passed": int(passed), "rust_tests_failed": 0,
   "rust_reference_differential_test_count": 94,
-  "rust_reference_differential_normalized_events": 467,
+  "rust_reference_differential_normalized_events": 468,
   "official_nats_rs_client_normalized_events": {"s40": 9, "s41": 18, "s42": 16, "s43": 12, "s44": 10, "s45": 8, "s46": 6, "s47": 7, "s48": 8, "s49": 6, "s50": 5, "s51": 5, "s52": 7, "s53": 6, "s54": 6, "s55": 6, "s56": 8, "s57": 6, "s58": 6, "s59": 7, "s60": 5, "s61": 5, "s62": 8, "s63": 6, "s64": 7, "s65": 5, "s66": 5, "s67": 6, "s68": 6, "s69": 5, "s70": 6, "s71": 4, "s72": 4, "s73": 4, "s74": 4, "s75": 3, "s76": 4, "s77": 4, "s78": 4, "s79": 4, "s80": 4, "s81": 3, "s82": 5, "s83": 3, "s84": 3, "s85": 3, "s86": 3, "s87": 8, "s88": 4, "s89": 3, "s90": 3, "s91": 4, "s92": 4, "s93": 6, "s94": 3, "s95": 2, "s96": 4, "s97": 4, "s98": 4, "s99": 4, "s100": 3, "s101": 3, "s102": 3, "s103": 3, "s104": 3, "s105": 4, "s106": 3, "s107": 4, "s108": 5, "s109": 7, "s110": 4, "s111": 4, "s112": 3, "s113": 4, "s114": 3, "s115": 3, "s116": 5, "s117": 2, "s118": 2, "s119": 2, "s120": 4, "s121": 4, "s122": 5, "s123": 2, "s124": 3, "s125": 3, "s126": 3, "s127": 4, "s128": 3, "s129": 3, "s130": 1, "s131": 2},
   "official_client": "async-nats 0.53.0 from https://github.com/nats-io/nats.rs",
   "reference_binary_source": reference_source, "reference_binary_sha256": hashlib.sha256(pathlib.Path(reference).read_bytes()).hexdigest(),
@@ -129,4 +129,4 @@ report = {
 }
 (artifact/'summary.json').write_text(json.dumps(report, indent=2) + '\n')
 PY
-echo "RUST-ONLY CLEAN WSL VERIFICATION: PASS ($RUST_PASSED Rust tests; 94 reference differential tests / 467 events)"
+echo "RUST-ONLY CLEAN WSL VERIFICATION: PASS ($RUST_PASSED Rust tests; 94 reference differential tests / 468 events)"
