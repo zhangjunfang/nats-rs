@@ -1997,6 +1997,32 @@ fn js_state(stream: &JsStream) -> Value {
     state
 }
 
+fn js_reserved_bytes(streams: &HashMap<String, JsStream>) -> (u64, u64) {
+    let mut memory = 0u64;
+    let mut storage = 0u64;
+    for stream in streams.values() {
+        let max_bytes = stream
+            .config
+            .get("max_bytes")
+            .and_then(Value::as_i64)
+            .unwrap_or(-1);
+        if max_bytes <= 0 {
+            continue;
+        }
+        match stream
+            .config
+            .get("storage")
+            .and_then(Value::as_str)
+            .unwrap_or("memory")
+        {
+            "memory" => memory = memory.saturating_add(max_bytes as u64),
+            "file" => storage = storage.saturating_add(max_bytes as u64),
+            _ => {}
+        }
+    }
+    (memory, storage)
+}
+
 /// `JSz`'s `optCfg` stream_detail reports the desired config: server-generated
 /// `_nats.level` and `_nats.ver` metadata is stripped, while the stored
 /// `_nats.req.level` and any user metadata remain. The create/info API response
@@ -4323,12 +4349,13 @@ fn handle_js_api(
             .values()
             .map(|stream| js_state(stream)["bytes"].as_u64().unwrap_or(0))
             .sum();
+        let (reserved_memory, reserved_storage) = js_reserved_bytes(&state.js_streams);
         let response = serde_json::json!({
             "type": "io.nats.jetstream.api.v1.account_info_response",
             "memory": memory,
             "storage": 0,
-            "reserved_memory": 0,
-            "reserved_storage": 0,
+            "reserved_memory": reserved_memory,
+            "reserved_storage": reserved_storage,
             "streams": state.js_streams.len(),
             "consumers": state
                 .js_streams
@@ -6746,6 +6773,8 @@ fn jsz_json(
         consumer_count,
         message_count,
         total_bytes,
+        reserved_memory,
+        reserved_storage,
         stream_details,
     ) = {
         let state = lock_state(&shared.state);
@@ -6774,6 +6803,7 @@ fn jsz_json(
                 js_record_size(&message.subject, message.headers.as_deref(), &message.data)
             })
             .sum();
+        let (reserved_memory, reserved_storage) = js_reserved_bytes(&state.js_streams);
         let mut stream_details = Vec::new();
         if (streams_option || consumers_option) && !pristine {
             let mut names: Vec<&String> = state.js_streams.keys().collect();
@@ -6821,6 +6851,8 @@ fn jsz_json(
             consumer_count,
             message_count,
             total_bytes,
+            reserved_memory,
+            reserved_storage,
             stream_details,
         )
     };
@@ -6859,8 +6891,8 @@ fn jsz_json(
         "now": format_rfc3339(SystemTime::now()),
         "memory": total_bytes,
         "storage": 0,
-        "reserved_memory": 0,
-        "reserved_storage": 0,
+        "reserved_memory": reserved_memory,
+        "reserved_storage": reserved_storage,
         "accounts": 1,
         "ha_assets": 0,
         "api": {"total": api_total, "errors": api_errors, "level": 5},

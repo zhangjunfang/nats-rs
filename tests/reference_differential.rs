@@ -11767,6 +11767,88 @@ async fn run_official_max_msgs_eviction_terminates_pending_suite(
     vec![value]
 }
 
+async fn run_official_max_bytes_eviction_terminates_pending_suite(
+    binary: &Path,
+    client_port: u16,
+    monitor_port: u16,
+    store_dir: &Path,
+) -> Vec<Value> {
+    let child = Command::new(binary)
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &client_port.to_string(),
+            "-m",
+            &monitor_port.to_string(),
+            "--name",
+            "officialmaxbytesevict",
+            "--jetstream",
+            "--store_dir",
+            &store_dir.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap_or_else(|e| panic!("start {}: {e}", binary.display()));
+    let _guard = ChildGuard(child);
+    connect_with_timeout(client_port);
+    connect_with_timeout(monitor_port);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{client_port}"))
+        .await
+        .expect("connect");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            max_bytes: 25,
+            ..Default::default()
+        })
+        .await
+        .expect("create max_bytes eviction stream");
+    official_publish(&jetstream, "orders.a", b"a").await;
+    let consumer: async_nats::jetstream::consumer::PushConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::push::Config {
+            durable_name: Some("R27".to_owned()),
+            deliver_subject: "_INBOX.s157.delivery".to_owned(),
+            filter_subject: "orders.>".to_owned(),
+            deliver_policy: async_nats::jetstream::consumer::DeliverPolicy::All,
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ack_wait: Duration::from_secs(30),
+            ..Default::default()
+        })
+        .await
+        .expect("create max_bytes eviction consumer");
+    let mut messages = consumer
+        .messages()
+        .await
+        .expect("subscribe max_bytes eviction messages");
+    wait_push_bound(monitor_port);
+    let first = tokio::time::timeout(Duration::from_secs(2), messages.next())
+        .await
+        .expect("first max_bytes eviction timeout")
+        .expect("max_bytes eviction messages ended")
+        .expect("first max_bytes eviction error");
+    assert_eq!(first.payload.as_ref(), b"a");
+    official_publish(&jetstream, "orders.b", b"b").await;
+    let second = tokio::time::timeout(Duration::from_secs(2), messages.next())
+        .await
+        .expect("second max_bytes eviction timeout")
+        .expect("max_bytes eviction messages ended")
+        .expect("second max_bytes eviction error");
+    assert_eq!(second.payload.as_ref(), b"b");
+    second.ack().await.expect("ack surviving max_bytes b");
+    client.flush().await.expect("flush max_bytes surviving ack");
+    tokio::time::sleep(Duration::from_millis(80)).await;
+    let mut value = http_json(monitor_port, "/jsz?consumers=1");
+    normalize(&mut value, "");
+    let _ = first;
+    vec![value]
+}
+
 async fn run_official_rate_limit_nak_reserved_redelivery_suite(
     binary: &Path,
     client_port: u16,
@@ -16355,6 +16437,54 @@ async fn s156_max_msgs_old_eviction_terminates_evicted_pending_official_nats_rs_
     assert!(stream_state.get("num_deleted").is_none());
     eprintln!(
         "S156 max_msgs=1 discard old evicts pending orders.a when orders.b is published; consumer terminates evicted pending while remaining b survives/ACKs; final reference/candidate normalized event: PASS (1 normalized event)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s157_max_bytes_old_eviction_terminates_evicted_pending_official_nats_rs_client_reference_differential()
+ {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s157");
+    let ports = four_ports();
+    let a = run_official_max_bytes_eviction_terminates_pending_suite(
+        &reference, ports[0], ports[1], &dir,
+    )
+    .await;
+    let b = run_official_max_bytes_eviction_terminates_pending_suite(
+        &candidate, ports[2], ports[3], &dir,
+    )
+    .await;
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(a.len(), 1);
+    assert_eq!(b.len(), 1);
+    if a[0] != b[0] {
+        let mut d = Vec::new();
+        json_differences(&a[0], &b[0], "", &mut d);
+        panic!("S157 max_bytes eviction pending consumer mismatch: {d:#?}");
+    }
+    let detail = &a[0]["account_details"][0]["stream_detail"][0]["consumer_detail"][0];
+    assert_eq!(detail["name"], "R27");
+    assert_eq!(detail["delivered"]["consumer_seq"], 2);
+    assert_eq!(detail["delivered"]["stream_seq"], 2);
+    assert_eq!(detail["ack_floor"]["consumer_seq"], 2);
+    assert_eq!(detail["ack_floor"]["stream_seq"], 2);
+    assert!(detail["ack_floor"].get("last_active").is_some());
+    assert_eq!(detail["num_ack_pending"], 0);
+    assert_eq!(detail["num_redelivered"], 0);
+    assert_eq!(detail["num_pending"], 0);
+    let stream_state = &a[0]["account_details"][0]["stream_detail"][0]["state"];
+    assert_eq!(stream_state["messages"], 1);
+    assert_eq!(stream_state["bytes"], 25);
+    assert_eq!(stream_state["first_seq"], 2);
+    assert_eq!(stream_state["last_seq"], 2);
+    assert_eq!(stream_state["num_subjects"], 1);
+    assert!(stream_state.get("num_deleted").is_none());
+    assert_eq!(a[0]["reserved_memory"], 25);
+    assert_eq!(a[0]["reserved_storage"], 0);
+    eprintln!(
+        "S157 max_bytes=25 discard old evicts pending orders.a when orders.b is published; consumer terminates evicted pending while remaining b survives/ACKs; jsz reserved_memory reports 25; final reference/candidate normalized event: PASS (1 normalized event)"
     );
 }
 

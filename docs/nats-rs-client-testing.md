@@ -807,5 +807,14 @@
 - **真实修复**：新增`js_terminate_pending_for_removed_message`按subject匹配consumer filter移除pending[seq]，store_pending时重算floor，写ack_last_active；max_msgs/max_bytes淘汰与TTL过期删除共同调用。只有S156 max_msgs路径有官方证据，max_bytes/TTL未单独验证。
 - **v0.167.0 计数**：Rust总 **224**、参考差分 **119测试 / 494 normalized events**（raw Rust2 + 官方 async-nats117，S40–S156）；干净WSL通过；1.0仍未达到。
 
+### v0.168.0 新增：S157 max_bytes旧驱逐与`/jsz reserved_memory`
+
+`s157_max_bytes_old_eviction_terminates_evicted_pending_official_nats_rs_client_reference_differential`：
+
+- 官方`async-nats 0.53.0` memory stream `ORDERS`，`max_bytes=25`（orders.a/orders.b各25B），发布a后push `R27` explicit/ackwait30s收到a不ACK；发布b使总bytes50>25，驱逐a并交付b，收到b后ACK b等80ms观察`/jsz?consumers=1`。
+- 第一次运行差异仅有顶层`reserved_memory`参考25候选0；修复后参考/候选均R27 delivered2/2、ack_floor2/2带last_active、num_ack_pending0、num_redelivered0、num_pending0；stream messages1、bytes25、first_seq2、last_seq2、num_subjects1、无num_deleted；顶层reserved_memory25、reserved_storage0，1 normalized event。同时独立验证max_bytes旧驱逐consumer终结路径。
+- **真实修复**：新增`js_reserved_bytes(streams)`汇总max_bytes>0 memory/file reservation；`/jsz`顶层与ACCOUNT.INFO使用该值。仅`/jsz`顶层reserved_memory由S157验证，ACCOUNT.INFO/file reserved_storage未单独验证。
+- **v0.168.0 计数**：Rust总 **225**、参考差分 **120测试 / 495 normalized events**（raw Rust2 + 官方 async-nats118，S40–S157）；干净WSL通过；1.0仍未达到。
+
 ### 1.0 release 门禁
 新增 [release-1.0-readiness.md](release-1.0-readiness.md)：当前仅单节点内存与部分协议/监控/安全子集，持久化、集群、完整JetStream/ordered/账户/传输等 P0 未完成，**未达到1.0，不创建v1.0.0**。官方多语言客户端测试矩阵、集中重构、性能A/B仅在达到1.0后启动，本轮未执行也不声称通过。

@@ -2,6 +2,14 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.168.0] - 2026-12-24
+
+- **S157验证max_bytes旧驱逐pending终结并修复`/jsz reserved_memory`未计入stream max_bytes**：memory stream `ORDERS` `max_bytes=25`（每条subject8+payload1+16=25），a（seq1）交付后pending未ACK，发布b（seq2）触发byte超限驱逐最旧a并交付b；ACK b后参考/候选consumer状态一致，但参考顶层`reserved_memory=25`、候选0，导致唯一normalized差异。
+- 上游依据：`jetstream.go reserveStreamResources`对`MaxBytes>0`的流按storage增加`js.memReserved`（memory）或`storeReserved`（file）；`JetStreamStats.ReservedMemory`报告`js.memReserved`，`accountInfo`/jsz统计取该reservation。候选此前`/jsz`顶层和JetStream API ACCOUNT.INFO的`reserved_memory/reserved_storage`硬编码0。
+- **修复**：新增`js_reserved_bytes(streams)`，汇总每流`max_bytes>0`的配置值：storage memory计入reserved_memory，file计入reserved_storage（其余忽略）；`/jsz`顶层与ACCOUNT.INFO响应使用该汇总。仅S157 `/jsz` reserved_memory有官方差分；ACCOUNT.INFO及file存储reserved_storage仍未单独验证。
+- **S157最终**：参考/候选均R27 delivered2/2、ack_floor2/2带last_active、num_ack_pending0、num_redelivered0、num_pending0；stream messages1、bytes25、first_seq2、last_seq2、num_subjects1、无num_deleted；顶层reserved_memory25、reserved_storage0；1 normalized event PASS。max_bytes驱逐consumer路径与S156共用helper，本版获得独立官方证据。
+- Rust总 **225**、参考差分 **120/495**（raw 2 + 官方 async-nats 118，S40–S157）；fmt/clippy/全量回归/干净 WSL 通过；TTL驱逐独立差分、通配/seq/keep purge、极低速调度、sample_frequency、limits完整继承、持久化/集群等仍缺，**1.0 未达到**。
+
 ## [0.167.0] - 2026-12-24
 
 - **修复 max_msgs=旧消息驱逐未终结consumer pending（S156）**：上游 memstore 删除消息触发 storage remove callback → `stream.removeMsg`/`storeUpdates` → 按subject匹配consumer调用`decStreamPending(seq,subj)`；pending命中时异步`processTerm`（等价scoped explicit ACK）删除pending、推进floor并更新ack活动时间。候选此前`js_store_message`在max_msgs/max_bytes循环只删`stream.messages`，TTL `js_expire_stream`也只删消息，pending悬挂。

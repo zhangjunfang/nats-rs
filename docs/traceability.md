@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.167.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.168.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1570,3 +1570,10 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S156**：official async-nats，stream ORDERS max_msgs=1 discard默认old；发orders.a seq1，创建push R26 explicit/ackwait30s收到a不ACK；发orders.b seq2驱逐a并交付b，ACK b后参考/候选均delivered2/2、ack_floor2/2带last_active、ackpending0、redelivered0、pending0；stream messages1、bytes25、first_seq2、last_seq2、num_subjects1、无num_deleted；1 normalized event PASS。
 - **边界**：仅max_msgs旧驱逐有S156官方证据；max_bytes/TTL调用同helper但未单独官方验证；max_msgs_per_subject及其它驱逐、通配/seq/keep purge、TERM/WPI等仍待；sample_frequency、limits、持久化、集群等P0未完成，1.0未达到。
 - **当前基线v0.167.0**：Rust总**224**、参考差分**119/494**（raw2+official async-nats117，S40–S156）；fmt/clippy/全量回归/干净WSL通过；版本v0.167.0、44场景/220图。
+
+## v0.168.0（S157：max_bytes旧驱逐与`/jsz reserved_memory`汇总）
+
+- **上游依据**：`jetstream.go reserveStreamResources`（约2830–2848行）：cfg.MaxBytes>0时memory stream `js.memReserved += MaxBytes`，file stream `storeReserved`；JetStreamStats.ReservedMemory报告js.memReserved（约2746行），账户stats取reservedStorage/jsa.reservedStorage。候选`/jsz`顶层及ACCOUNT.INFO的reserved_*此前硬编码0。
+- **S157**：official async-nats，memory stream ORDERS `max_bytes=25`（每条25B），a交付后R27 pending未ACK，发b触发超bytes驱逐a并交付b，ACK b后参考/候选consumer状态一致；唯一差异`reserved_memory`参考25候选0。修复后均R27 delivered2/2、ack_floor2/2带last_active、ackpending0、redelivered0、pending0；stream messages1/bytes25/first_seq2/last_seq2/num_subjects1/无num_deleted；顶层reserved_memory25、reserved_storage0；1 normalized event PASS。S157为max_bytes旧驱逐helper路径提供独立官方证据。
+- **修复**：新增`js_reserved_bytes(streams)`，对max_bytes>0的stream按storage（默认memory）饱和累加memory/storage reservation；`/jsz`顶层及JetStream API ACCOUNT.INFO使用该汇总。仅`/jsz`顶层reserved_memory由S157验证；ACCOUNT.INFO和file reserved_storage未单独验证；TTL驱逐仍未有独立官方差分。
+- **当前基线v0.168.0**：Rust总**225**、参考差分**120/495**（raw2+official async-nats118，S40–S157）；fmt/clippy/全量回归/干净WSL通过；版本v0.168.0、44场景/220图。
