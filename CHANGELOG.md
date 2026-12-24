@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.204.0] - 2026-12-25
+
+- **为UPDATE discard_new_per_subject的max_msgs_per_subject<=0分支补独立官方证据（S193，无代码改动）**：v0.202.0在STREAM.UPDATE已实现两条上游约束；S191只验证第一条（discard必须new），第二条max_msgs_per_subject>0此前仅实现未实测。本轮使用discard=new + max_messages_per_subject=-1仍不满足上限条件。
+- **S193**：official async-nats创建memory ORDERS discard Old、max_messages_per_subject=-1、discard_new_per_subject=false；typed update_stream设discard New、max_messages_per_subject=-1、discard_new_per_subject=true。参考返回typed错误`JetStream(Error { code: 500, err_code: ErrorCode(10052), description: Some("discard new per subject requires max msgs per subject > 0") })`，typed get_stream info仍discard Old、discard_new_per_subject=false、max_messages_per_subject=-1。候选当前实现与参考完全一致（1 normalized event PASS），本轮未改src。
+- Rust总 **261**、参考差分 **156/531**（raw 2 + 官方 async-nats 154，S40–S193）；fmt/clippy/全量回归/干净 WSL 通过；rollup keep、极低速调度、持久化/集群等仍缺，**1.0 未达到**。v0.203.0为网络恢复后已同步远端main/tag的基线；本轮v0.204.0亦需正常推送。
+
 ## [0.203.0] - 2026-12-25
 
 - **修复STREAM.CREATE可创建非法discard_new_per_subject组合（S192）**：上游stream.go configUpdateCheckLocked的新配置约束与CREATE共用checkStreamCfg：discard_new_per_subject=true时要求discard=new与max_msgs_per_subject>0。v0.202.0仅给STREAM.UPDATE加校验，`js_parse_create`仍放行非法创建，甚至占用stream名称使随后合法创建失败。

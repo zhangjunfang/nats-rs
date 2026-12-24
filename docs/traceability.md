@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.203.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.204.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1817,3 +1817,9 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S192先失败后修复**：official async-nats先create memory ORDERS discard Old/max_messages_per_subject=-1/discard_new_per_subject=true，参考typed错误JetStream code500/ErrorCode(10052)/description discard new per subject requires discard new policy to be set且不创建；随后同名合法create discard New/max_messages_per_subject=1/flag=true成功，typed info为New/true/1。候选修复前非法create错误成功，导致合法create报400/10058 stream name already in use。
 - **修复**：js_parse_create补齐默认值后、创建前，若discard_new_per_subject==true校验discard=="new"与max_msgs_per_subject>0，不满足返回js_error code500/10052对应description且不插入stream。修复后invalid_create typed错误、无残留stream、合法create及typed配置与参考一致，1 normalized event PASS。CREATE的max_msgs_per_subject<=0分支已实现未单独验证；其它create/update限制待审计。
 - **当前基线v0.203.0**：Rust总**260**、参考差分**155/530**（raw2+official async-nats153，S40–S192）；fmt/clippy/全量回归/干净WSL通过；版本v0.203.0、44场景/220图；**不是1.0**。
+
+## v0.204.0（S193：UPDATE discard_new_per_subject的max_msgs_per_subject<=0分支，无代码改动）
+
+- **覆盖目的**：v0.202.0已实现UPDATE两约束；S191仅验证discard必须new，本轮验证discard=new但max_msgs_per_subject=-1仍不满足正数上限。
+- **S193**：official async-nats memory ORDERS初始discard Old/max_messages_per_subject=-1/discard_new_per_subject=false；typed update设discard New/max_messages_per_subject=-1/flag=true。参考typed错误JetStream code500/ErrorCode(10052)/description discard new per subject requires max msgs per subject > 0；typed get_stream info保持Old/false/-1。候选现有v0.202.0校验与参考一致，1 normalized event PASS。
+- **当前基线v0.204.0**：Rust总**261**、参考差分**156/531**（raw2+official async-nats154，S40–S193）；fmt/clippy/全量回归/干净WSL通过；版本v0.204.0、44场景/220图；**不是1.0**。

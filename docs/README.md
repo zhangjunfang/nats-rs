@@ -76,10 +76,10 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 
 ## 当前版本
 
-- Rust 包/标签：`v0.203.0`
+- Rust 包/标签：`v0.204.0`
 - 行为目标：`nats-server v2.15.4`
 - 上游提交：`0045630c9d65e23d6173642b071d4c5d78d0de87`
 - INFO 中 `version` 字段：`2.15.4`，表示该协议兼容目标；Rust 产物版本由 `nats-rs --version` 报告。
-- v0.203.0 修复STREAM.CREATE可创建非法discard_new_per_subject组合（S192）：discard=Old/max_msgs_per_subject=-1时create带discard_new_per_subject=true被拒为typed code500/err_code10052 `discard new per subject requires discard new policy to be set`且不残留stream，随后合法create discard=New/max_msgs_per_subject=1成功；修复前候选非法create成功占用名称，导致合法create报stream name already in use。1.0 就绪评估仍为**未达到1.0**，不创建v1.0.0；多语言/重构/性能A/B仍后置，详见 [1.0 就绪评估](release-1.0-readiness.md)。
+- v0.204.0 为UPDATE discard_new_per_subject的max_msgs_per_subject<=0分支补独立官方证据S193（无代码改动）：discard=New/max_msgs_per_subject=-1/flag=true被拒为typed code500/err_code10052 `discard new per subject requires max msgs per subject > 0`，typed info保持Old/false/-1；v0.202.0现有校验与参考一致。1.0 就绪评估仍为**未达到1.0**，不创建v1.0.0；多语言/重构/性能A/B仍后置，详见 [1.0 就绪评估](release-1.0-readiness.md)。
 - v0.1.0 至 v0.51.0 的场景文档与验证证据仍在仓库历史及各自 `artifacts/verification/` 目录中保留。
 - 未实现范围与后续轮次计划见[验证与覆盖边界](verification.md#未实现范围)。
