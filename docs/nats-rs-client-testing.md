@@ -1094,5 +1094,13 @@
 - **真实修复**：STREAM.UPDATE在retention检查后、sealed检查前，对有效discard_new_per_subject==true分别校验discard=="new"与max_msgs_per_subject>0，不满足返回js_error("stream_update_response",500,10052,各自description)，不修改stream。修复后typed错误及最终Old/false/-1与参考一致，1 normalized event。max_msgs_per_subject<=0分支已实现未单独官方验证；CREATE同名校验未实现/验证，其它update限制待审计。
 - **v0.202.0 计数**：Rust总 **259**、参考差分 **154测试 / 529 normalized events**（raw Rust2 + 官方 async-nats152，S40–S191）；干净WSL通过；1.0仍未达到。
 
+### v0.203.0 新增：S192 STREAM.CREATE非法discard_new_per_subject组合拒绝
+
+`s192_create_discard_new_per_subject_requires_discard_new_policy_official_nats_rs_client_reference_differential`：
+
+- 官方`async-nats 0.53.0`先create memory ORDERS discard Old/max_messages_per_subject=-1/discard_new_per_subject=true；参考typed错误`JetStream(Error { code: 500, err_code: ErrorCode(10052), description: Some("discard new per subject requires discard new policy to be set") })`且不创建；随后同名合法create discard New/max_messages_per_subject=1/flag=true成功，typed info为New/true/1。候选修复前非法create错误成功，导致合法create报400/10058 stream name already in use。
+- **真实修复**：js_parse_create补齐默认值后、创建前，若discard_new_per_subject==true校验discard=="new"与max_msgs_per_subject>0，不满足返回js_error code500/10052对应description且不插入stream。修复后invalid_create typed错误、无残留stream、合法create及typed配置与参考一致，1 normalized event。CREATE的max_msgs_per_subject<=0分支已实现未单独官方验证；其它create/update限制待审计。
+- **v0.203.0 计数**：Rust总 **260**、参考差分 **155测试 / 530 normalized events**（raw Rust2 + 官方 async-nats153，S40–S192）；干净WSL通过；1.0仍未达到。
+
 ### 1.0 release 门禁
 新增 [release-1.0-readiness.md](release-1.0-readiness.md)：当前仅单节点内存与部分协议/监控/安全子集，持久化、集群、完整JetStream/ordered/账户/传输等 P0 未完成，**未达到1.0，不创建v1.0.0**。官方多语言客户端测试矩阵、集中重构、性能A/B仅在达到1.0后启动，本轮未执行也不声称通过。

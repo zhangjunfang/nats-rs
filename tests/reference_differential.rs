@@ -14360,6 +14360,75 @@ async fn run_official_update_discard_new_per_subject_requires_discard_new_suite(
     })]
 }
 
+async fn run_official_create_discard_new_per_subject_requires_discard_new_suite(
+    binary: &Path,
+    client_port: u16,
+    monitor_port: u16,
+    store_dir: &Path,
+) -> Vec<Value> {
+    let child = Command::new(binary)
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &client_port.to_string(),
+            "-m",
+            &monitor_port.to_string(),
+            "--name",
+            "officialcreatediscardnewrequiresnew",
+            "--jetstream",
+            "--store_dir",
+            &store_dir.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap_or_else(|e| panic!("start {}: {e}", binary.display()));
+    let _guard = ChildGuard(child);
+    connect_with_timeout(client_port);
+    connect_with_timeout(monitor_port);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{client_port}"))
+        .await
+        .expect("connect");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let invalid_create = match jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            discard: async_nats::jetstream::stream::DiscardPolicy::Old,
+            max_messages_per_subject: -1,
+            discard_new_per_subject: true,
+            ..Default::default()
+        })
+        .await
+    {
+        Ok(_) => "unexpected-ok".to_owned(),
+        Err(error) => format!("error: {error:?}"),
+    };
+    let mut valid_stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            discard: async_nats::jetstream::stream::DiscardPolicy::New,
+            max_messages_per_subject: 1,
+            discard_new_per_subject: true,
+            ..Default::default()
+        })
+        .await
+        .expect("create valid discard-new per-subject stream after invalid create");
+    let info = valid_stream.info().await.expect("valid typed stream info");
+    let discard_after = format!("{:?}", info.config.discard);
+    vec![json!({
+        "invalid_create": invalid_create,
+        "valid_created": true,
+        "discard_after": discard_after,
+        "discard_new_per_subject_after": info.config.discard_new_per_subject,
+        "max_messages_per_subject_after": info.config.max_messages_per_subject,
+    })]
+}
+
 async fn run_official_rate_limit_nak_reserved_redelivery_suite(
     binary: &Path,
     client_port: u16,
@@ -20446,6 +20515,44 @@ async fn s191_update_discard_new_per_subject_requires_discard_new_policy_officia
     assert_eq!(a[0]["max_messages_per_subject_after"], -1);
     eprintln!(
         "S191 update enabling discard_new_per_subject without discard=new (discard=Old/max_msgs_per_subject=-1) is rejected as JetStream code500/ErrorCode(10052) discard new per subject requires discard new policy to be set; typed flags remain false; reference/candidate match: PASS"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s192_create_discard_new_per_subject_requires_discard_new_policy_official_nats_rs_client_reference_differential()
+ {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s192");
+    let ports = four_ports();
+    let a = run_official_create_discard_new_per_subject_requires_discard_new_suite(
+        &reference, ports[0], ports[1], &dir,
+    )
+    .await;
+    let b = run_official_create_discard_new_per_subject_requires_discard_new_suite(
+        &candidate, ports[2], ports[3], &dir,
+    )
+    .await;
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(a.len(), 1);
+    assert_eq!(b.len(), 1);
+    if a[0] != b[0] {
+        let mut d = Vec::new();
+        json_differences(&a[0], &b[0], "", &mut d);
+        panic!("S192 create invalid discard_new_per_subject mismatch: {d:#?}");
+    }
+    assert!(a[0]["invalid_create"].as_str().is_some_and(|value| {
+        value.contains("kind: JetStream(Error { code: 500")
+            && value.contains("ErrorCode(10052)")
+            && value.contains("discard new per subject requires discard new policy to be set")
+    }));
+    assert_eq!(a[0]["valid_created"], true);
+    assert_eq!(a[0]["discard_after"], "New");
+    assert_eq!(a[0]["discard_new_per_subject_after"], true);
+    assert_eq!(a[0]["max_messages_per_subject_after"], 1);
+    eprintln!(
+        "S192 create memory ORDERS discard_new_per_subject=true with discard=Old/max_msgs_per_subject=-1 is rejected as JetStream code500/ErrorCode(10052) discard new per subject requires discard new policy to be set and leaves no stream; subsequent valid create discard=New/max_msgs_per_subject=1/flag=true succeeds with matching typed config; reference/candidate match: PASS"
     );
 }
 

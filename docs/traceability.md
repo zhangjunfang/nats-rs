@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.202.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.203.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1810,3 +1810,10 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S191先失败后修复**：official async-nats memory ORDERS discard Old/max_messages_per_subject=-1/discard_new_per_subject=false；typed update设true参考typed错误JetStream code500/ErrorCode(10052)/description discard new per subject requires discard new policy to be set；typed get_stream info保持Old/false/-1。候选修复前返回Ok且typed info显示true。
 - **修复**：STREAM.UPDATE在retention检查后、sealed检查前，对有效discard_new_per_subject==true分别校验discard=="new"与max_msgs_per_subject>0，不满足返回js_error("stream_update_response",500,10052,各自description)，不修改stream。修复后typed错误及最终Old/false/-1与参考一致，1 normalized event PASS。max_msgs_per_subject<=0分支已实现未单独官方验证；CREATE同名校验未实现/验证，其它update限制待审计。
 - **当前基线v0.202.0**：Rust总**259**、参考差分**154/529**（raw2+official async-nats152，S40–S191）；fmt/clippy/全量回归/干净WSL通过；版本v0.202.0、44场景/220图；**不是1.0**。
+
+## v0.203.0（S192：STREAM.CREATE非法discard_new_per_subject组合拒绝）
+
+- **上游依据**：stream.go configUpdateCheckLocked的新配置约束与CREATE共用checkStreamCfg：discard_new_per_subject=true要求discard=new且max_msgs_per_subject>0，否则NewJSStreamInvalidConfigError对应description（code500/err_code10052）。v0.202.0仅UPDATE有校验，js_parse_create仍放行非法创建并占用名称。
+- **S192先失败后修复**：official async-nats先create memory ORDERS discard Old/max_messages_per_subject=-1/discard_new_per_subject=true，参考typed错误JetStream code500/ErrorCode(10052)/description discard new per subject requires discard new policy to be set且不创建；随后同名合法create discard New/max_messages_per_subject=1/flag=true成功，typed info为New/true/1。候选修复前非法create错误成功，导致合法create报400/10058 stream name already in use。
+- **修复**：js_parse_create补齐默认值后、创建前，若discard_new_per_subject==true校验discard=="new"与max_msgs_per_subject>0，不满足返回js_error code500/10052对应description且不插入stream。修复后invalid_create typed错误、无残留stream、合法create及typed配置与参考一致，1 normalized event PASS。CREATE的max_msgs_per_subject<=0分支已实现未单独验证；其它create/update限制待审计。
+- **当前基线v0.203.0**：Rust总**260**、参考差分**155/530**（raw2+official async-nats153，S40–S192）；fmt/clippy/全量回归/干净WSL通过；版本v0.203.0、44场景/220图；**不是1.0**。

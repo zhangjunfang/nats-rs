@@ -2166,6 +2166,33 @@ fn js_parse_create(name: &str, payload: &[u8]) -> Result<(Value, Vec<String>), V
             "stream configuration for create can not be sealed",
         ));
     }
+    if config
+        .get("discard_new_per_subject")
+        .and_then(Value::as_bool)
+        == Some(true)
+    {
+        if config.get("discard").and_then(Value::as_str) != Some("new") {
+            return Err(js_error(
+                kind,
+                500,
+                10052,
+                "discard new per subject requires discard new policy to be set",
+            ));
+        }
+        if config
+            .get("max_msgs_per_subject")
+            .and_then(Value::as_i64)
+            .unwrap_or(-1)
+            <= 0
+        {
+            return Err(js_error(
+                kind,
+                500,
+                10052,
+                "discard new per subject requires max msgs per subject > 0",
+            ));
+        }
+    }
     if config.get("consumer_limits").is_some_and(Value::is_null) {
         config.insert("consumer_limits".into(), serde_json::json!({}));
     }
