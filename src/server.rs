@@ -4716,6 +4716,16 @@ fn handle_js_api(
                 config.insert(key, value);
             }
         }
+        if config.get("deny_purge").and_then(Value::as_bool) == Some(true)
+            && config.get("allow_rollup_hdrs").and_then(Value::as_bool) == Some(true)
+        {
+            return Some(js_error(
+                kind,
+                500,
+                10052,
+                "roll-ups require the purge permission",
+            ));
+        }
         let required_level = js_required_api_level(&config);
         let metadata = config
             .entry("metadata".to_owned())

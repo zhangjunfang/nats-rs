@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.178.0] - 2026-12-24
+
+- **修复STREAM.UPDATE允许把stream更新为allow_rollup=true且deny_purge=true（S167）**：上游checkStreamCfg同样应用于update，冲突配置返回code500/err_code10052 `roll-ups require the purge permission`并保持旧配置。候选STREAM.UPDATE handler直接合并配置，未校验互斥。
+- **S167（先失败后修复）**：先创建合法ORDERS memory stream（allow_rollup=true,deny_purge=false），再调用官方async-nats `update_stream`传allow_rollup=true,deny_purge=true。参考typed JetStream错误code500/ErrorCode(10052)/description `roll-ups require the purge permission`，随后typed info仍allow_rollup=true/deny_purge=false；候选错误返回Ok并把deny_purge改成true。
+- **修复**：STREAM.UPDATE合并update后、修改stream subjects/config前执行与CREATE相同的deny_purge&&allow_rollup校验，返回js_error code500/10052/description，不触碰旧stream。修复后typed错误与旧配置状态和参考一致，1 normalized event PASS。
+- Rust总 **235**、参考差分 **130/505**（raw 2 + 官方 async-nats 128，S40–S167）；fmt/clippy/全量回归/干净 WSL 通过；rollup keep、通配/seq/keep purge、极低速调度、sample_frequency、limits完整继承、持久化/集群等仍缺，**1.0 未达到**。
+
 ## [0.177.0] - 2026-12-24
 
 - **修复stream创建允许`deny_purge=true`与`allow_rollup_hdrs=true`同时设置（S166）**：上游`checkStreamCfg`在`cfg.DenyPurge && cfg.AllowRollup`时返回`NewJSStreamInvalidConfigError("roll-ups require the purge permission")`（API code500 err_code10052），不会创建stream。候选`js_parse_create`未校验二者冲突，错误创建成功。

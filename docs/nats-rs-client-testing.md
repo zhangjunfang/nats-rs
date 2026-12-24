@@ -891,5 +891,13 @@
 - **真实修复**：js_parse_create补齐默认后校验deny_purge==true && allow_rollup_hdrs==true，返回js_error code500/10052 `roll-ups require the purge permission`。修复后typed错误一致，VALID info allow_rollup true/deny_purge false/storage Memory，1 normalized event。
 - **v0.177.0 计数**：Rust总 **234**、参考差分 **129测试 / 504 normalized events**（raw Rust2 + 官方 async-nats127，S40–S166）；干净WSL通过；1.0仍未达到。
 
+### v0.178.0 新增：S167 STREAM.UPDATE rollup/deny_purge冲突
+
+`s167_stream_update_rollup_with_deny_purge_rejected_and_old_config_kept_official_nats_rs_client_reference_differential`：
+
+- 官方`async-nats 0.53.0`创建合法ORDERS memory stream(allow_rollup=true,deny_purge=false)；再调用typed `update_stream`传allow_rollup=true,deny_purge=true。参考typed错误code500/ErrorCode(10052)/description `roll-ups require the purge permission`，随后typed info保持allow_rollup=true/deny_purge=false；候选修复前返回Ok且deny_purge变成true。
+- **真实修复**：STREAM.UPDATE合并update后，在应用subjects/config前校验deny_purge&&allow_rollup，返回js_error code500/10052/description且不触碰原stream。修复后typed错误与旧配置一致，1 normalized event。
+- **v0.178.0 计数**：Rust总 **235**、参考差分 **130测试 / 505 normalized events**（raw Rust2 + 官方 async-nats128，S40–S167）；干净WSL通过；1.0仍未达到。
+
 ### 1.0 release 门禁
 新增 [release-1.0-readiness.md](release-1.0-readiness.md)：当前仅单节点内存与部分协议/监控/安全子集，持久化、集群、完整JetStream/ordered/账户/传输等 P0 未完成，**未达到1.0，不创建v1.0.0**。官方多语言客户端测试矩阵、集中重构、性能A/B仅在达到1.0后启动，本轮未执行也不声称通过。

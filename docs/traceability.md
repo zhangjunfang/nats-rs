@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.177.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.178.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1640,3 +1640,10 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S166先失败后修复**：official async-nats create_stream memory ORDERS allow_rollup=true deny_purge=true；参考typed JetStream error code500/ErrorCode(10052)/description roll-ups require the purge permission且未创建；候选意外返回Ok。随后合法VALID stream(allow_rollup=true,deny_purge=false,storage Memory)创建成功。
 - **修复**：js_parse_create补齐默认后校验deny_purge==true && allow_rollup_hdrs==true，返回js_error code500/10052 `roll-ups require the purge permission`。修复后typed错误一致，VALID info正确，1 normalized event PASS。仅CREATE验证，UPDATE同冲突未实现/验证。
 - **当前基线v0.177.0**：Rust总**234**、参考差分**129/504**（raw2+official async-nats127，S40–S166）；fmt/clippy/全量回归/干净WSL通过；版本v0.177.0、44场景/220图。
+
+## v0.178.0（S167：STREAM.UPDATE的rollup/deny_purge互斥校验）
+
+- **上游依据**：checkStreamCfg同样用于update，DenyPurge&&AllowRollup→code500/err_code10052 `roll-ups require the purge permission`，拒绝保持旧配置。
+- **S167先失败后修复**：创建ORDERS memory allow_rollup=true/deny_purge=false，再update_stream传allow_rollup=true/deny_purge=true。参考typed错误code500/ErrorCode(10052)/description roll-ups require the purge permission，随后typed info仍allow_rollup=true/deny_purge=false；候选返回Ok并deny_purge变true。
+- **修复**：STREAM.UPDATE合并update后、应用subjects/config前执行与CREATE相同校验，返回js_error且不改旧stream。修复后typed错误与旧配置状态一致，1 normalized event PASS。
+- **当前基线v0.178.0**：Rust总**235**、参考差分**130/505**（raw2+official async-nats128，S40–S167）；fmt/clippy/全量回归/干净WSL通过；版本v0.178.0、44场景/220图。
