@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.198.0] - 2026-12-25
+
+- **修复STREAM.UPDATE sealed流不可解封与sealed配置规范化（S187）**：上游`stream.go configUpdateCheckLocked`检查`!cfg.Sealed && old.Sealed`，返回NewJSStreamInvalidConfigError("stream configuration update can not unseal a sealed stream")（code500/err_code10052）。有效cfg.Sealed时上游还强制max_age=0、discard=new、deny_delete=true、deny_purge=true、allow_rollup_hdrs=false。候选STREAM.UPDATE只合并更新并返回Ok，既未拒绝解封，也未规范化封存配置。
+- **S187（先失败后修复）**：official async-nats memory ORDERS初始非sealed；update_stream sealed=true成功；随后update_stream sealed=false参考返回typed错误`JetStream(Error { code: 500, err_code: ErrorCode(10052), description: Some("stream configuration update can not unseal a sealed stream") })`，typed get_stream info仍sealed=true且deny_delete=true、deny_purge=true、allow_rollup=false、discard=New、max_age=0ns。候选修复前对其返回Ok；且未规范化sealed配置字段。
+- **修复**：STREAM.UPDATE在合并前记录旧sealed与更新请求的sealed；旧sealed=true而更新未带sealed=true（false或省略默认）时返回js_error("stream_update_response",500,10052,"stream configuration update can not unseal a sealed stream")且不修改stream。合并后若有效sealed=true，设置max_age=0、discard="new"、deny_delete=true、deny_purge=true、allow_rollup_hdrs=false，再生成typed响应。参考/候选拒绝错误、sealed后typed配置六项不变式全部一致，1 normalized event PASS。deny_delete/deny_purge不可取消、TTL/schedules等其它update限制仍待审计。
+- Rust总 **255**、参考差分 **150/525**（raw 2 + 官方 async-nats 148，S40–S187）；fmt/clippy/全量回归/干净 WSL 通过；rollup keep、极低速调度、持久化/集群等仍缺，**1.0 未达到**。
+
 ## [0.197.0] - 2026-12-25
 
 - **修复sealed stream的STREAM.MSG.DELETE优先级缺失（S186）**：上游`jetstream_api.go` STREAM.MSG.DELETE先检查sealed再检查denyDelete；sealed=true应返回`NewJSStreamSealedError()`（code400/err_code10109/description `invalid operation on sealed stream`），优先于deny_delete检查且不删除。候选新增了deny_delete检查但缺少sealed检查，封存后的消息仍被删除。

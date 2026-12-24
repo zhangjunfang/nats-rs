@@ -2,12 +2,12 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.197.0）
+## 已验证基线（v0.198.0）
 
-- Rust 测试 254 通过；参考差分 149 测试 / 524 normalized events；官方 async-nats harness 147 个，S40–S186。
+- Rust 测试 255 通过；参考差分 150 测试 / 525 normalized events；官方 async-nats harness 148 个，S40–S187。
 - 官方 reference 固定 nats-server v2.15.4，SHA256 `4ef06dde54af54896b9ea41baf3a1a72ff45ef7de4f345ea73e7d9f987086e7c`。
-- 干净 WSL 证据在 `artifacts/verification/v0.197.0/`。
-- v0.167–v0.180见历史；v0.181–v0.183处理discard-new/rollup限制；v0.184实现max_bytes替换判定(S173)；v0.185–v0.188补purge相关证据；v0.189–v0.191扩展wildcard/多filter purge证据；v0.192/193补discard=new替换证据；v0.194实现deny_purge拒绝(S183)；v0.195实现deny_delete拒绝(S184)；v0.196/197实现sealed创建/purge/delete拒绝(S185/186)。
+- 干净 WSL 证据在 `artifacts/verification/v0.198.0/`。
+- v0.167–v0.180见历史；v0.181–v0.183处理discard-new/rollup限制；v0.184实现max_bytes替换判定(S173)；v0.185–v0.188补purge相关证据；v0.189–v0.191扩展wildcard/多filter purge证据；v0.192/193补discard=new替换证据；v0.194实现deny_purge拒绝(S183)；v0.195实现deny_delete拒绝(S184)；v0.196/197实现sealed创建/purge/delete拒绝(S185/186)；v0.198实现不可解封及sealed配置规范化(S187)。
 
 ## 阶段 A：完成当前 rate_limit 语义（第一优先）
 
@@ -48,9 +48,10 @@
 35. 已覆盖（v0.195.0）：deny_delete=true时delete_message(1)被拒为typed JetStream code500/err_code10057 `message delete not permitted`，不修改stream；原a1保持messages1/bytes26/first_seq1/last_seq1，API total2/errors1（S184）。
 36. 已覆盖（v0.196.0）：直接create sealed=true被拒为500/10052 stream configuration for create can not be sealed；update sealed=true后purge被拒为400/10109 invalid operation on sealed stream；stream保持空、API total4/errors2（S185）。
 37. 已覆盖（v0.197.0）：封存后delete_message(1)被拒为typed code400/10109 invalid operation on sealed stream且优先于deny_delete，a1保持messages1/bytes26/first_seq1/last_seq1、API total3/errors1（S186）。
-38. 下一差分：其它sealed操作限制（更新/消费者创建/发布等）；rollup keep；file storage/restart/account info错误路径；极低 bps长期调度；等待中 TERM/WPI/配置更新；多消费者独立 bucket；consumer删除/pause/max_ack_pending变化。
-39. 若差分不符，先修 debt/reservation 或 stream-consumer 状态机并回归 S138–S186。
-40. 完成标准：确定性官方差分、干净 WSL、同步版本与文档。
+38. 已覆盖（v0.198.0）：update sealed=true成功并规范化deny_delete=true、deny_purge=true、allow_rollup=false、discard=New、max_age=0；随后update sealed=false被拒为typed code500/10052 stream configuration update can not unseal a sealed stream，typed info保持sealed=true（S187）。
+39. 下一差分：deny_delete/deny_purge不可取消、TTL/schedules等其它update限制、sealed下消费者创建/发布限制；rollup keep；file storage/restart/account info错误路径；极低 bps长期调度；等待中 TERM/WPI/配置更新；多消费者独立 bucket；consumer删除/pause/max_ack_pending变化。
+40. 若差分不符，先修 debt/reservation 或 stream-consumer 状态机并回归 S138–S187。
+41. 完成标准：确定性官方差分、干净 WSL、同步版本与文档。
 
 ## 阶段 B：sample_frequency
 

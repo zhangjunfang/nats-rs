@@ -13986,6 +13986,89 @@ async fn run_official_sealed_delete_rejected_suite(
     vec![json!({"rejection": rejection, "jsz": value})]
 }
 
+async fn run_official_sealed_update_cannot_unseal_suite(
+    binary: &Path,
+    client_port: u16,
+    monitor_port: u16,
+    store_dir: &Path,
+) -> Vec<Value> {
+    let child = Command::new(binary)
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &client_port.to_string(),
+            "-m",
+            &monitor_port.to_string(),
+            "--name",
+            "officialsealedcannotunseal",
+            "--jetstream",
+            "--store_dir",
+            &store_dir.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap_or_else(|e| panic!("start {}: {e}", binary.display()));
+    let _guard = ChildGuard(child);
+    connect_with_timeout(client_port);
+    connect_with_timeout(monitor_port);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{client_port}"))
+        .await
+        .expect("connect");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("create unsealed stream before unseal test");
+    let sealed_info = jetstream
+        .update_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            sealed: true,
+            ..Default::default()
+        })
+        .await
+        .expect("seal stream by update");
+    assert!(sealed_info.config.sealed);
+    let rejection = match jetstream
+        .update_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            sealed: false,
+            ..Default::default()
+        })
+        .await
+    {
+        Ok(_) => "unexpected-ok".to_owned(),
+        Err(error) => format!("error: {error:?}"),
+    };
+    let mut after_stream = jetstream
+        .get_stream("ORDERS")
+        .await
+        .expect("get sealed stream after attempted unseal");
+    let after = after_stream
+        .info()
+        .await
+        .expect("typed sealed stream info after attempted unseal");
+    vec![json!({
+        "rejection": rejection,
+        "sealed_after": after.config.sealed,
+        "deny_delete_after": after.config.deny_delete,
+        "deny_purge_after": after.config.deny_purge,
+        "allow_rollup_after": after.config.allow_rollup,
+        "discard_after": format!("{:?}", after.config.discard),
+        "max_age_after_ms": after.config.max_age.as_millis(),
+    })]
+}
+
 async fn run_official_rate_limit_nak_reserved_redelivery_suite(
     binary: &Path,
     client_port: u16,
@@ -19893,6 +19976,41 @@ async fn s186_sealed_stream_rejects_message_delete_and_keeps_message_official_na
     assert_eq!(a[0]["jsz"]["bytes"], 26);
     eprintln!(
         "S186 sealed stream rejects stream.delete_message(1) as typed JetStream code400/ErrorCode(10109) invalid operation on sealed stream, increments API errors to1 (total3), and keeps a1 messages1/bytes26/first_seq1/last_seq1; reference/candidate match: PASS"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s187_sealed_stream_update_cannot_unseal_official_nats_rs_client_reference_differential() {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s187");
+    let ports = four_ports();
+    let a =
+        run_official_sealed_update_cannot_unseal_suite(&reference, ports[0], ports[1], &dir).await;
+    let b =
+        run_official_sealed_update_cannot_unseal_suite(&candidate, ports[2], ports[3], &dir).await;
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(a.len(), 1);
+    assert_eq!(b.len(), 1);
+    if a[0] != b[0] {
+        let mut d = Vec::new();
+        json_differences(&a[0], &b[0], "", &mut d);
+        panic!("S187 sealed update cannot unseal mismatch: {d:#?}");
+    }
+    assert!(a[0]["rejection"].as_str().is_some_and(|value| {
+        value.contains("kind: JetStream(Error { code: 500")
+            && value.contains("ErrorCode(10052)")
+            && value.contains("stream configuration update can not unseal a sealed stream")
+    }));
+    assert_eq!(a[0]["sealed_after"], true);
+    assert_eq!(a[0]["deny_delete_after"], true);
+    assert_eq!(a[0]["deny_purge_after"], true);
+    assert_eq!(a[0]["allow_rollup_after"], false);
+    assert_eq!(a[0]["discard_after"], "New");
+    assert_eq!(a[0]["max_age_after_ms"], 0);
+    eprintln!(
+        "S187 update sealed=true succeeds and normalizes deny_delete=true/deny_purge=true/allow_rollup=false/discard=New/max_age=0; subsequent update sealed=false is rejected as typed JetStream code500/ErrorCode(10052) stream configuration update can not unseal a sealed stream; typed info remains sealed=true; reference/candidate match: PASS"
     );
 }
 

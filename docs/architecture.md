@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.197.0）
+# 架构与并发模型（v0.198.0）
 
 ## 模块
 
@@ -91,7 +91,9 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.197.0 的事务边界
+## v0.198.0 的事务边界
+
+- **STREAM.UPDATE不可解封sealed流与sealed配置规范化（S187）**：上游stream.go configUpdateCheckLocked发现!cfg.Sealed && old.Sealed返回NewJSStreamInvalidConfigError("stream configuration update can not unseal a sealed stream")（code500/err_code10052）；对于有效cfg.Sealed，上游强制max_age=0、discard=new、deny_delete=true、deny_purge=true、allow_rollup_hdrs=false。候选只合并update并返回Ok，既未拒绝解封也未规范化封存配置。修复：STREAM.UPDATE在合并前记录旧sealed与请求update_sealed；旧sealed=true且更新未明确sealed=true时返回js_error("stream_update_response",500,10052,"stream configuration update can not unseal a sealed stream")，不修改stream。合并后若有效sealed=true则写入上述五项规范化（max_age=0、discard=new、deny_delete/deny_purge=true、allow_rollup_hdrs=false）再生成typed响应。S187 official async-nats memory ORDERS初始非sealed，update_stream sealed=true成功；typed info显示sealed=true/deny_delete=true/deny_purge=true/allow_rollup=false/discard=New/max_age=0ns；随后update_stream sealed=false参考typed错误JetStream(Error{code:500,err_code:ErrorCode(10052),description:"stream configuration update can not unseal a sealed stream"})，typed info保持全部不变式。候选修复前返回Ok且未规范化配置；修复后拒绝错误及六项typed配置与参考一致。deny_delete/deny_purge不可取消、TTL/schedules等其它update限制仍待审计。
 
 - **sealed stream的STREAM.MSG.DELETE优先级修复（S186）**：上游jetstream_api.go STREAM.MSG.DELETE先检查sealed再检查denyDelete；sealed=true返回NewJSStreamSealedError()（code400/err_code10109 `invalid operation on sealed stream`），不删除。候选已加deny_delete检查但缺少sealed检查。修复：STREAM.MSG.DELETE获取stream后、deny_delete检查前增加sealed==true检查，返回js_error("stream_msg_delete_response",400,10109,"invalid operation on sealed stream")，不修改stream。S186 official async-nats创建memory ORDERS非sealed，发orders.a a1(seq1)成功，update_stream sealed=true成功；stream.delete_message(1)参考typed错误JetStream(Error{code:400,err_code:ErrorCode(10109),description:"invalid operation on sealed stream"})，a1保持messages1/bytes26/first_seq1/last_seq1/num_subjects1，API total3/errors1。候选修复前Ok(true)并删除，messages0/first_seq2/memory0/errors0；修复后typed错误、total/errors、stream状态与参考一致。其它sealed操作（更新/消费者创建/发布等）仍待审计。
 

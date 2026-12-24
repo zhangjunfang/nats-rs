@@ -4745,11 +4745,25 @@ fn handle_js_api(
         let Some(stream) = state.js_streams.get_mut(name) else {
             return Some(js_error(kind, 404, 10059, "stream not found"));
         };
+        let was_sealed = stream
+            .config
+            .get("sealed")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let update_sealed = update.get("sealed").and_then(Value::as_bool);
         let mut config = stream.config.as_object().cloned().unwrap_or_default();
         for (key, value) in update {
             if key != "name" {
                 config.insert(key, value);
             }
+        }
+        if was_sealed && update_sealed != Some(true) {
+            return Some(js_error(
+                kind,
+                500,
+                10052,
+                "stream configuration update can not unseal a sealed stream",
+            ));
         }
         if config.get("deny_purge").and_then(Value::as_bool) == Some(true)
             && config.get("allow_rollup_hdrs").and_then(Value::as_bool) == Some(true)
@@ -4760,6 +4774,13 @@ fn handle_js_api(
                 10052,
                 "roll-ups require the purge permission",
             ));
+        }
+        if config.get("sealed").and_then(Value::as_bool) == Some(true) {
+            config.insert("max_age".to_owned(), serde_json::json!(0));
+            config.insert("discard".to_owned(), serde_json::json!("new"));
+            config.insert("deny_delete".to_owned(), serde_json::json!(true));
+            config.insert("deny_purge".to_owned(), serde_json::json!(true));
+            config.insert("allow_rollup_hdrs".to_owned(), serde_json::json!(false));
         }
         let required_level = js_required_api_level(&config);
         let metadata = config

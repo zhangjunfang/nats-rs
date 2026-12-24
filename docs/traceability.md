@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.197.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.198.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1775,3 +1775,10 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S186先失败后修复**：official async-nats memory ORDERS非sealed发orders.a a1(seq1)成功，update_stream sealed=true成功；delete_message(1)参考typed错误JetStream code400/ErrorCode(10109)/description invalid operation on sealed stream，a1保持messages1/bytes26/first_seq1/last_seq1/num_subjects1，API total3/errors1。候选修复前Ok(true)并删除，messages0/first_seq2/memory0/errors0。
 - **修复**：STREAM.MSG.DELETE获取stream后、deny_delete检查前检查sealed==true，返回js_error("stream_msg_delete_response",400,10109,"invalid operation on sealed stream")，不修改stream。修复后typed错误、API total3/errors1、stream状态全部与参考一致，1 normalized event PASS。其它sealed操作仍待审计。
 - **当前基线v0.197.0**：Rust总**254**、参考差分**149/524**（raw2+official async-nats147，S40–S186）；fmt/clippy/全量回归/干净WSL通过；版本v0.197.0、44场景/220图。
+
+## v0.198.0（S187：STREAM.UPDATE不可解封sealed流与sealed配置规范化）
+
+- **上游依据**：stream.go configUpdateCheckLocked检查!cfg.Sealed && old.Sealed→NewJSStreamInvalidConfigError("stream configuration update can not unseal a sealed stream")（code500/err_code10052）；有效cfg.Sealed强制max_age=0、discard=new、deny_delete=true、deny_purge=true、allow_rollup_hdrs=false。候选只合并更新返回Ok，缺拒绝与规范化。
+- **S187先失败后修复**：official async-nats memory ORDERS非sealed；update_stream sealed=true成功；随后update_stream sealed=false参考typed错误JetStream code500/ErrorCode(10052)/description stream configuration update can not unseal a sealed stream；typed info保持sealed=true且deny_delete=true、deny_purge=true、allow_rollup=false、discard=New、max_age=0ns。候选修复前返回Ok且未规范化。
+- **修复**：STREAM.UPDATE合并前记录旧sealed与update_sealed；旧sealed=true且未明确sealed=true时返回js_error("stream_update_response",500,10052,"stream configuration update can not unseal a sealed stream")，不修改stream。合并后有效sealed=true时设置max_age=0、discard="new"、deny_delete/deny_purge=true、allow_rollup_hdrs=false，再生成typed响应。修复后拒绝错误与六项typed配置不变式均与参考一致，1 normalized event PASS。其它update限制仍待审计。
+- **当前基线v0.198.0**：Rust总**255**、参考差分**150/525**（raw2+official async-nats148，S40–S187）；fmt/clippy/全量回归/干净WSL通过；版本v0.198.0、44场景/220图。

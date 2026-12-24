@@ -1054,5 +1054,13 @@
 - **真实修复**：STREAM.MSG.DELETE获取stream后、deny_delete检查前检查sealed==true，返回js_error("stream_msg_delete_response",400,10109,"invalid operation on sealed stream")，不修改stream。修复后typed错误、API total3/errors1、stream状态与参考一致，1 normalized event。其它sealed操作仍待审计。
 - **v0.197.0 计数**：Rust总 **254**、参考差分 **149测试 / 524 normalized events**（raw Rust2 + 官方 async-nats147，S40–S186）；干净WSL通过；1.0仍未达到。
 
+### v0.198.0 新增：S187 STREAM.UPDATE不可解封与sealed配置规范化
+
+`s187_sealed_stream_update_cannot_unseal_official_nats_rs_client_reference_differential`：
+
+- 官方`async-nats 0.53.0` memory ORDERS非sealed；update_stream sealed=true成功，typed info显示sealed=true、deny_delete=true、deny_purge=true、allow_rollup=false、discard=New、max_age=0ns；随后update_stream sealed=false参考typed错误`JetStream(Error { code: 500, err_code: ErrorCode(10052), description: Some("stream configuration update can not unseal a sealed stream") })`，typed info保持上述不变式。候选修复前返回Ok且未规范化。
+- **真实修复**：STREAM.UPDATE记录旧sealed与请求sealed；旧sealed=true且更新未明确sealed=true（false或省略默认）时返回js_error("stream_update_response",500,10052,"stream configuration update can not unseal a sealed stream")且不改stream；有效sealed=true时设置max_age=0、discard="new"、deny_delete/deny_purge=true、allow_rollup_hdrs=false再返回typed info。修复后拒绝错误及六项配置不变式与参考一致，1 normalized event。其它update限制仍待审计。
+- **v0.198.0 计数**：Rust总 **255**、参考差分 **150测试 / 525 normalized events**（raw Rust2 + 官方 async-nats148，S40–S187）；干净WSL通过；1.0仍未达到。
+
 ### 1.0 release 门禁
 新增 [release-1.0-readiness.md](release-1.0-readiness.md)：当前仅单节点内存与部分协议/监控/安全子集，持久化、集群、完整JetStream/ordered/账户/传输等 P0 未完成，**未达到1.0，不创建v1.0.0**。官方多语言客户端测试矩阵、集中重构、性能A/B仅在达到1.0后启动，本轮未执行也不声称通过。
