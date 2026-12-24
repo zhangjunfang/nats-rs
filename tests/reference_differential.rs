@@ -9923,6 +9923,7 @@ async fn run_official_rate_limit_burst_pacing_suite(
         .expect("create rate stream");
     official_publish(&jetstream, "orders.a", b"a").await;
     official_publish(&jetstream, "orders.b", b"b").await;
+    official_publish(&jetstream, "orders.c", b"c").await;
     let consumer: async_nats::jetstream::consumer::PushConsumer = stream
         .create_consumer(async_nats::jetstream::consumer::push::Config {
             durable_name: Some("R8".to_owned()),
@@ -9951,14 +9952,27 @@ async fn run_official_rate_limit_burst_pacing_suite(
         .expect("rate messages ended")
         .expect("second rate error");
     let gap = first_at.elapsed();
+    let second_at = tokio::time::Instant::now();
     assert_eq!(first.payload.as_ref(), b"a");
     assert_eq!(second.payload.as_ref(), b"b");
     assert!(
         gap >= Duration::from_millis(45),
         "rate_limit 4000bps burst70 expected >=45ms gap between two deliveries, got {gap:?}"
     );
+    let third = tokio::time::timeout(Duration::from_secs(2), messages.next())
+        .await
+        .expect("third rate message timeout")
+        .expect("rate messages ended")
+        .expect("third rate error");
+    let gap2 = second_at.elapsed();
+    assert_eq!(third.payload.as_ref(), b"c");
+    assert!(
+        gap2 >= Duration::from_millis(25),
+        "sequential multi-message pacing expected third >=25ms after second at4000bps,busrt70, got {gap2:?}"
+    );
     first.ack().await.expect("ack first rate message");
     second.ack().await.expect("ack second rate message");
+    third.ack().await.expect("ack third rate message");
     client.flush().await.expect("flush rate acks");
     wait_push_acks(monitor_port);
     let mut value = http_json(monitor_port, "/jsz?consumers=1");
@@ -14298,12 +14312,12 @@ async fn s138_rate_limit_token_bucket_paces_push_delivery_official_nats_rs_clien
     }
     let detail = &a[0]["account_details"][0]["stream_detail"][0]["consumer_detail"][0];
     assert_eq!(detail["name"], "R8");
-    assert_eq!(detail["delivered"]["consumer_seq"], 2);
-    assert_eq!(detail["delivered"]["stream_seq"], 2);
-    assert_eq!(detail["ack_floor"]["consumer_seq"], 2);
+    assert_eq!(detail["delivered"]["consumer_seq"], 3);
+    assert_eq!(detail["delivered"]["stream_seq"], 3);
+    assert_eq!(detail["ack_floor"]["consumer_seq"], 3);
     assert_eq!(detail["num_ack_pending"], 0);
     eprintln!(
-        "S138 rate_limit=4000bps burst=max_msg_size70 delivers first message immediately and paces second at least45ms later; final delivered2/2 floor2/2 ackpending0 official nats.rs client reference differential: PASS (1 normalized event)"
+        "S138 rate_limit=4000bps burst=max_msg_size70 delivers first immediately, paces second >=45ms later and third >=25ms after second; final delivered3/3 floor3/3 ackpending0 official nats.rs client reference differential: PASS (1 normalized event)"
     );
 }
 

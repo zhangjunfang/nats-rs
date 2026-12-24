@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.155.0] - 2026-12-24
+
+- **验证 token bucket 连续多消息 pacing（扩展 S138，无新增服务端逻辑）**：原两条消息扩为三条预发布 a/b/c；rate_limit4000bps、max_msg_size70。第一条立即、第二条距第一条>=45ms、第三条距第二条>=25ms；最终 delivered3/3、floor3/3、ackpending0，1 normalized event PASS（同一 S138，测试/事件计数不变）。
+- Rust总211、参考差分106/481（raw2+official104），版本0.155.0；干净WSL通过；未全面覆盖较长 Reserve/debt 队列、极低速率长期调度、sample frequency 等，1.0未达到。
+
 ## [0.154.0] - 2026-12-24
 
 - **验证从 0 开启 rate_limit 初始化完整 burst（S143，无新增服务端逻辑）**：R13 初始未限速；首条交付后 update rate_limit=1000bps；等待80ms使配置生效后发布 b，b应立即交付（<100ms）消耗 burst；再发布 c，应因 tokens 不足等待（>=180ms）。官方参考与候选均通过，最终 delivered3/3、floor3/3、ackpending0；1 normalized event PASS。
