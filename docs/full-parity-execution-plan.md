@@ -1,0 +1,59 @@
+# nats-server v2.15.4 → nats-rs 完整 1:1 执行规划
+
+状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
+
+## 已验证基线（v0.161.0）
+
+- Rust 测试 214 通过；参考差分 109 测试 / 484 normalized events；官方 async-nats harness 107 个，S40–S146。
+- 官方 reference 固定 nats-server v2.15.4，SHA256 `4ef06dde54af54896b9ea41baf3a1a72ff45ef7de4f345ea73e7d9f987086e7c`。
+- 干净 WSL 证据在 `artifacts/verification/v0.161.0/`。
+- v0.161 扩展 S138 校验五条连续消息的 token/debt pacing。
+
+## 阶段 A：完成当前 rate_limit 语义（第一优先）
+
+1. 已覆盖：新交付 pacing、NAK/ack_wait 重投、降速旧速率结算、清零保留等待、升速保留等待、0→非0 burst、stream max_msg_size 仅变保留旧 burst、rate 更新重算 burst、超 burst 负 debt、等待期间 rate/burst 更新、五条连续消息。
+2. 下一差分：ACK/NAK 唤醒与已有 reservation 的组合；极低 bps（例如 1–8bps）长期调度；更多消息及等待期间继续发布；reservation 消息被 TERM/ACK 后释放；多消费者独立 bucket。
+3. 若差分不符，先修 debt/reservation 状态机并回归 S138–S146。
+4. 完成标准：确定性官方差分、干净 WSL、同步版本与文档。
+
+## 阶段 B：sample_frequency
+
+1. 对照上游 ACK sampling 与监控字段，明确可观测 API；不要先添加无行为配置传播。
+2. 实现采样决定、采样统计、reset/update 行为及与 ACK/WPI/NAK 的交互。
+3. 官方 async-nats 客户端差分；无法观测的内部字段不得声称验证。
+
+## 阶段 C：inactive 剩余语义
+
+1. 对照上游 jitter（pull 模式）、deleteNotActive、waiting interest、advisories。
+2. 补齐 TERM/ACK/NAK 等已有刷新路径的差分；兴趣断开与等待过期交互。
+3. 对 random jitter 使用范围断言或受控时钟，禁止不稳定固定点断言。
+
+## 阶段 D：JetStream limits 与高级 consumer
+
+1. account/JetStream 默认 request limits、stream consumer_limits 继承与拒绝规则。
+2. priority groups、pinned clients、pause/unpause。
+3. flow-control stalled、replay、mirror/source 等。
+4. 每项先写官方差分/失败证据，再实现最小行为并全量回归。
+
+## 阶段 E：持久化与集群
+
+1. file storage、恢复、快照、删除/清理语义。
+2. 集群/Raft、复制、leader、路由/网关/leafnode、故障转移。
+3. 安全/协议/账号权限完整的剩余差异审计。
+4. 这些模块完成前绝不宣称完整 1:1 或达到 1.0。
+
+## 每个任务的固定工作流
+
+1. 阅读 upstream v2.15.4 对应函数与测试；记录上游文件/函数依据。
+2. 先写官方 nats.rs 参考差分（reference 与 candidate 同场景），确认失败可复现。
+3. 最小实现；只修改目标路径；检查 diff。
+4. `cargo fmt --check`、clippy `-D warnings`、全量 Rust/参考差分。
+5. 干净 WSL `scripts/clean-rust-test.sh`；确认脚本、summary、日志计数一致。
+6. bump 版本、更新 README/CHANGELOG/readiness/traceability/verification 等；提交、annotated tag、push、远端复核。
+
+## 1.0 门禁（全部满足才评估）
+
+- 完整目标范围无已知 P0/P1 逻辑差异；所有剩余规划实际完成。
+- 全量 Rust 测试、官方 async-nats 差分、干净环境通过。
+- 达到 1.0 后才执行 upstream 支持的多语言客户端矩阵，再集中重构，再做性能 A/B 阈值。
+- 当前仍远未满足；多语言、重构、性能门禁均未启动。
