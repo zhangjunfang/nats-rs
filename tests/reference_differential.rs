@@ -10755,6 +10755,131 @@ async fn run_official_rate_limit_update_burst_recompute_suite(
     vec![value]
 }
 
+async fn run_official_rate_limit_waiting_burst_change_suite(
+    binary: &Path,
+    client_port: u16,
+    monitor_port: u16,
+    store_dir: &Path,
+) -> Vec<Value> {
+    let child = Command::new(binary)
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &client_port.to_string(),
+            "-m",
+            &monitor_port.to_string(),
+            "--name",
+            "officialratelimitwaitburst",
+            "--jetstream",
+            "--store_dir",
+            &store_dir.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap_or_else(|e| panic!("start {}: {e}", binary.display()));
+    let _guard = ChildGuard(child);
+    connect_with_timeout(client_port);
+    connect_with_timeout(monitor_port);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{client_port}"))
+        .await
+        .expect("connect");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let mut stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            max_message_size: 70,
+            ..Default::default()
+        })
+        .await
+        .expect("create waiting burst stream");
+    official_publish(&jetstream, "orders.a", b"a").await;
+    let consumer: async_nats::jetstream::consumer::PushConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::push::Config {
+            durable_name: Some("R16".to_owned()),
+            deliver_subject: "_INBOX.s146.delivery".to_owned(),
+            filter_subject: "orders.>".to_owned(),
+            deliver_policy: async_nats::jetstream::consumer::DeliverPolicy::All,
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ack_wait: Duration::from_secs(30),
+            rate_limit: 1_000,
+            ..Default::default()
+        })
+        .await
+        .expect("create waiting burst consumer");
+    let mut messages = consumer
+        .messages()
+        .await
+        .expect("subscribe waiting burst messages");
+    wait_push_bound(monitor_port);
+    let first = tokio::time::timeout(Duration::from_secs(2), messages.next())
+        .await
+        .expect("first waiting burst timeout")
+        .expect("waiting burst messages ended")
+        .expect("first waiting burst error");
+    assert_eq!(first.payload.as_ref(), b"a");
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    official_publish(&jetstream, "orders.b", b"b").await;
+    let b_at = tokio::time::Instant::now();
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    let mut cfg = stream
+        .info()
+        .await
+        .expect("get waiting burst cfg")
+        .config
+        .clone();
+    cfg.max_message_size = 50;
+    jetstream
+        .update_stream(cfg)
+        .await
+        .expect("shrink stream max to50 while waiting");
+    let _updated: async_nats::jetstream::consumer::PushConsumer = stream
+        .update_consumer(async_nats::jetstream::consumer::push::Config {
+            durable_name: Some("R16".to_owned()),
+            deliver_subject: "_INBOX.s146.delivery".to_owned(),
+            filter_subject: "orders.>".to_owned(),
+            deliver_policy: async_nats::jetstream::consumer::DeliverPolicy::All,
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ack_wait: Duration::from_secs(30),
+            rate_limit: 2_000,
+            ..Default::default()
+        })
+        .await
+        .expect("update rate2000 while reservation waits");
+    let second = tokio::time::timeout(Duration::from_secs(2), messages.next())
+        .await
+        .expect("second waiting burst timeout")
+        .expect("waiting burst messages ended")
+        .expect("second waiting burst error");
+    let b_gap = b_at.elapsed();
+    assert_eq!(second.payload.as_ref(), b"b");
+    assert!(
+        b_gap >= Duration::from_millis(180),
+        "existing reservation under1000bps must retain old ~284ms wait despite rate/burst update, got {b_gap:?}"
+    );
+    let payload = vec![b'x'; 30];
+    official_publish(&jetstream, "orders.big", payload.as_slice()).await;
+    let third = tokio::time::timeout(Duration::from_secs(2), messages.next())
+        .await
+        .expect("third oversized after waiting burst change timeout")
+        .expect("waiting burst messages ended")
+        .expect("third waiting burst error");
+    assert_eq!(third.payload.as_ref(), payload.as_slice());
+    first.ack().await.expect("ack waitburst first");
+    second.ack().await.expect("ack waitburst second");
+    third.ack().await.expect("ack waitburst third");
+    client.flush().await.expect("flush waitburst acks");
+    wait_push_acks(monitor_port);
+    let mut value = http_json(monitor_port, "/jsz?consumers=1");
+    normalize(&mut value, "");
+    vec![value]
+}
+
 async fn run_official_pull_max_waiting_heartbeat_suite(
     binary: &Path,
     client_port: u16,
@@ -14778,6 +14903,38 @@ async fn s145_rate_limit_update_recomputes_burst_from_current_stream_max_msg_siz
     assert_eq!(detail["num_ack_pending"], 0);
     eprintln!(
         "S145 R15 created at burst70; stream max grows100; consumer rate update1000→2000 recalculates burst to100, so83B delivery succeeds instead of sticking at old70; then burst50 still delivers83B oversized message via temporary burst/debt; final3/3 floor3/3 ack0 official nats.rs client reference differential: PASS (1 normalized event)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s146_rate_limit_update_while_waiting_preserves_reservation_then_allows_oversized_official_nats_rs_client_reference_differential()
+ {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s146");
+    let ports = four_ports();
+    let a =
+        run_official_rate_limit_waiting_burst_change_suite(&reference, ports[0], ports[1], &dir)
+            .await;
+    let b =
+        run_official_rate_limit_waiting_burst_change_suite(&candidate, ports[2], ports[3], &dir)
+            .await;
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(a.len(), 1);
+    assert_eq!(b.len(), 1);
+    if a[0] != b[0] {
+        let mut d = Vec::new();
+        json_differences(&a[0], &b[0], "", &mut d);
+        panic!("S146 waiting burst change mismatch: {d:#?}");
+    }
+    let detail = &a[0]["account_details"][0]["stream_detail"][0]["consumer_detail"][0];
+    assert_eq!(detail["name"], "R16");
+    assert_eq!(detail["delivered"]["consumer_seq"], 3);
+    assert_eq!(detail["ack_floor"]["consumer_seq"], 3);
+    assert_eq!(detail["num_ack_pending"], 0);
+    eprintln!(
+        "S146 reservation made at1000bps/burst70 retains old ~284ms wait when stream shrinks50 and rate updates2000bps/burst50; subsequent83B>burst50 delivered via negative debt; final3/3 floor3/3 ack0 official nats.rs client reference differential: PASS (1 normalized event)"
     );
 }
 
