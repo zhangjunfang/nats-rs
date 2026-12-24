@@ -10239,8 +10239,35 @@ async fn run_official_rate_limit_update_settlement_suite(
         gap < Duration::from_millis(100),
         "tokens accrued for150ms at old4000bps should fill70B burst; after lowering to1000bps second should deliver promptly <100ms, got {gap:?}"
     );
+    official_publish(&jetstream, "orders.c", b"c").await;
+    let _zero: async_nats::jetstream::consumer::PushConsumer = stream
+        .update_consumer(async_nats::jetstream::consumer::push::Config {
+            durable_name: Some("R11".to_owned()),
+            deliver_subject: "_INBOX.s141.delivery".to_owned(),
+            filter_subject: "orders.>".to_owned(),
+            deliver_policy: async_nats::jetstream::consumer::DeliverPolicy::All,
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ack_wait: Duration::from_secs(30),
+            ..Default::default()
+        })
+        .await
+        .expect("clear rate limit to zero");
+    let cleared_at = tokio::time::Instant::now();
+    let third = tokio::time::timeout(Duration::from_secs(2), messages.next())
+        .await
+        .expect("third cleared rate timeout")
+        .expect("settlement messages ended")
+        .expect("third cleared rate error");
+    let cleared_gap = cleared_at.elapsed();
+    assert_eq!(third.payload.as_ref(), b"c");
+    assert!(
+        (Duration::from_millis(150)..Duration::from_millis(800)).contains(&cleared_gap),
+        "already reserved old-rate wait should survive clearing to zero and release around300-320ms after update, got {cleared_gap:?}"
+    );
     first.ack().await.expect("ack settlement first");
     second.ack().await.expect("ack settlement second");
+    third.ack().await.expect("ack settlement third");
     client.flush().await.expect("flush settlement acks");
     wait_push_acks(monitor_port);
     let mut value = http_json(monitor_port, "/jsz?consumers=1");
@@ -14147,12 +14174,12 @@ async fn s141_rate_limit_update_settles_old_rate_tokens_official_nats_rs_client_
     }
     let detail = &a[0]["account_details"][0]["stream_detail"][0]["consumer_detail"][0];
     assert_eq!(detail["name"], "R11");
-    assert_eq!(detail["delivered"]["consumer_seq"], 2);
-    assert_eq!(detail["delivered"]["stream_seq"], 2);
-    assert_eq!(detail["ack_floor"]["consumer_seq"], 2);
+    assert_eq!(detail["delivered"]["consumer_seq"], 3);
+    assert_eq!(detail["delivered"]["stream_seq"], 3);
+    assert_eq!(detail["ack_floor"]["consumer_seq"], 3);
     assert_eq!(detail["num_ack_pending"], 0);
     eprintln!(
-        "S141 rate_limit update4000→1000bps settles150ms at old rate, filling burst70 so next message delivers <100ms after publish; final delivered2/2 floor2/2 ackpending0 official nats.rs client reference differential: PASS (1 normalized event)"
+        "S141 rate_limit update4000→1000bps settles150ms at old rate and delivers second <100ms; clearing to zero preserves already scheduled old-rate wait for third (~300ms), final delivered3/3 floor3/3 ackpending0 official nats.rs client reference differential: PASS (1 normalized event)"
     );
 }
 

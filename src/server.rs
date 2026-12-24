@@ -408,6 +408,7 @@ struct JsConsumer {
     rate_tokens: Option<f64>,
     rate_last_refill: tokio::time::Instant,
     rate_bps: u64,
+    rate_wait_until: Option<tokio::time::Instant>,
 }
 
 #[derive(Clone)]
@@ -2788,6 +2789,9 @@ fn js_apply_consumer_update(consumer: &mut JsConsumer, new_config: &Value) -> Re
         .unwrap_or(0);
     if new_rate != old_rate {
         let now = tokio::time::Instant::now();
+        if new_rate != 0 {
+            consumer.rate_wait_until = None;
+        }
         if new_rate == 0 || old_rate == 0 {
             consumer.rate_tokens = None;
         } else if let Some(tokens) = consumer.rate_tokens.as_mut() {
@@ -3490,6 +3494,7 @@ fn js_push_rate_wake(state: &mut State) {
                             .and_then(Value::as_u64)
                             .unwrap_or(0)
                             > 0
+                        || consumer.rate_wait_until.is_some()
                 })
                 .map(|(consumer_name, _)| (stream_name.clone(), consumer_name.clone()))
         })
@@ -3728,6 +3733,14 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
     let Some(consumer) = stream.consumers.get_mut(consumer_name) else {
         return;
     };
+    if rate_limit_bps == 0 {
+        if let Some(wait_until) = consumer.rate_wait_until {
+            if now < wait_until {
+                return;
+            }
+            consumer.rate_wait_until = None;
+        }
+    }
     if rate_limit_bps > 0 {
         let had_tokens = consumer.rate_tokens.is_some();
         let mut tokens = consumer.rate_tokens.unwrap_or(rate_burst);
@@ -3741,6 +3754,7 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
         let original_due = due_redeliveries.len();
         let original_total = original_due + original_new_messages;
         let mut allowed_due = 0;
+        let mut blocked_size: Option<f64> = None;
         for (index, (stream_seq, message)) in due_redeliveries.iter().enumerate() {
             let deliveries = snapshot
                 .pending
@@ -3761,6 +3775,7 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
                 + headers.as_ref().map_or(0, Vec::len)
                 + data.len()) as f64;
             if tokens + 1e-9 < message_size {
+                blocked_size = Some(message_size);
                 break;
             }
             tokens -= message_size;
@@ -3787,6 +3802,7 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
                     + headers.as_ref().map_or(0, Vec::len)
                     + data.len()) as f64;
                 if tokens + 1e-9 < message_size {
+                    blocked_size = Some(message_size);
                     break;
                 }
                 tokens -= message_size;
@@ -3794,6 +3810,12 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
             }
         }
         consumer.rate_tokens = Some(tokens);
+        consumer.rate_wait_until = blocked_size.map(|size| {
+            let rate_bytes_per_second = rate_limit_bps as f64 / 8.0;
+            now + Duration::from_secs_f64(
+                ((size - tokens).max(0.0) / rate_bytes_per_second).max(0.001),
+            )
+        });
         messages.truncate(allowed);
     }
     let total_messages = messages.len() + due_redeliveries.len();
@@ -4841,6 +4863,7 @@ fn handle_js_api(
             rate_tokens: None,
             rate_last_refill: tokio::time::Instant::now(),
             rate_bps: 0,
+            rate_wait_until: None,
         };
         let response = js_consumer_json(stream, stream_name, &consumer, "consumer_create_response");
         stream.consumers.insert(consumer_name, consumer);

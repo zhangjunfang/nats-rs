@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.152.0] - 2026-12-24
+
+- **修复 rate_limit 清零未保留已发生等待（扩展现有 S141）**：consumer 记录 rate_wait_until；tokens 不足时按当前速率计算首条被阻塞消息的预计 ready 时刻；清为0保留该等待，ticker 仍扫描 rate_wait_until 的 consumer，到期后才清除并交付；非零更新清旧等待按新速率重算。
+- S141 扩展现：第三条 c 在降速1000bps 后等待，期间 update rate_limit=0；官方参考约319.8ms 后交付；候选保留旧等待并落在约300–320ms窗口；最终 delivered3/3、floor3/3、ackpending0，1 normalized event PASS（同一 S141，测试数不变）。
+- Rust总209、参考差分104/479（raw2+official102），版本0.152.0；干净WSL通过；1.0未达到。仍待复杂 update 组合、低速率长期调度等。
+
 ## [0.151.0] - 2026-12-24
 
 - **修复 rate_limit 更新时 tokens 按旧速率结算（S141）**：JsConsumer 记录 rate_bps；更新 rate 变化时先用旧速率补 elapsed tokens，再切换新速率/时刻；旧0→新>0或清零重置 bucket，下次交付获完整 burst；非零更新保留已结算 tokens，并在下次交付按新 burst 封顶。

@@ -1,6 +1,6 @@
 [package]
 name = "nats-rs"
-version = "0.151.0"
+version = "0.152.0"
 edition = "2024"
 rust-version = "1.85"
 description = "A Rust implementation targeting NATS server 2.15.4 wire and business semantics"
