@@ -5691,6 +5691,18 @@ fn publish_client_message(
                             .values()
                             .filter(|message| message.subject == subject)
                             .count() as i64,
+                        stream
+                            .messages
+                            .values()
+                            .filter(|message| message.subject == subject)
+                            .min_by_key(|message| message.seq)
+                            .map(|message| {
+                                js_record_size(
+                                    &message.subject,
+                                    message.headers.as_deref(),
+                                    &message.data,
+                                )
+                            }),
                     )
                 })
         });
@@ -5708,8 +5720,11 @@ fn publish_client_message(
             message_count,
             messages_bytes,
             subject_message_count,
+            oldest_subject_record_size,
         )) = publish_config
         {
+            let subject_at_limit =
+                max_msgs_per_subject > 0 && subject_message_count >= max_msgs_per_subject;
             let rollup_rejection: Option<(i64, i64, String)> =
                 match js_header_value(headers, "Nats-Rollup").filter(|value| !value.is_empty()) {
                     None => None,
@@ -5738,8 +5753,7 @@ fn publish_client_message(
                     Some(rejection)
                 } else if discard == "new"
                     && discard_new_per_subject
-                    && max_msgs_per_subject > 0
-                    && subject_message_count >= max_msgs_per_subject
+                    && subject_at_limit
                     && js_header_value(headers, "Nats-Rollup").is_none_or(str::is_empty)
                 {
                     Some((
@@ -5750,13 +5764,17 @@ fn publish_client_message(
                 } else if discard == "new"
                     && max_msgs >= 0
                     && message_count >= max_msgs
-                    && !(max_msgs_per_subject > 0 && subject_message_count >= max_msgs_per_subject)
+                    && !subject_at_limit
                 {
                     Some((503, 10077, "maximum messages exceeded".to_owned()))
                 } else if discard == "new"
                     && max_bytes >= 0
                     && messages_bytes.saturating_add(js_record_size(subject, headers, payload))
                         > max_bytes as u64
+                    && (!subject_at_limit
+                        || oldest_subject_record_size.is_none_or(|old_size| {
+                            old_size < js_record_size(subject, headers, payload)
+                        }))
                 {
                     Some((503, 10077, "maximum bytes exceeded".to_owned()))
                 } else {

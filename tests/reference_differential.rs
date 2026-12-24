@@ -12954,6 +12954,80 @@ async fn run_official_rollup_allowed_when_discard_new_per_subject_full_suite(
     vec![json!({"ack_sequence": ack.sequence, "jsz": value})]
 }
 
+async fn run_official_max_bytes_discard_new_subject_replacement_suite(
+    binary: &Path,
+    client_port: u16,
+    monitor_port: u16,
+    store_dir: &Path,
+) -> Vec<Value> {
+    let child = Command::new(binary)
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &client_port.to_string(),
+            "-m",
+            &monitor_port.to_string(),
+            "--name",
+            "officialmaxbytesdiscardnewreplace",
+            "--jetstream",
+            "--store_dir",
+            &store_dir.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap_or_else(|e| panic!("start {}: {e}", binary.display()));
+    let _guard = ChildGuard(child);
+    connect_with_timeout(client_port);
+    connect_with_timeout(monitor_port);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{client_port}"))
+        .await
+        .expect("connect");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let _stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            max_messages_per_subject: 1,
+            max_bytes: 40,
+            discard: async_nats::jetstream::stream::DiscardPolicy::New,
+            ..Default::default()
+        })
+        .await
+        .expect("create max_bytes discard-new per-subject replacement stream");
+    official_publish(&jetstream, "orders.a", b"aaaa").await;
+    let replacement = match jetstream
+        .publish("orders.a".to_owned(), b"bbbb".to_vec().into())
+        .await
+        .expect("official nats.rs equal-size replacement request")
+        .await
+    {
+        Ok(ack) => format!("ok: {ack:?}"),
+        Err(error) => format!("error: {error:?}"),
+    };
+    let oversized = match jetstream
+        .publish(
+            "orders.a".to_owned(),
+            b"cccccccccccccccccccc".to_vec().into(),
+        )
+        .await
+        .expect("official nats.rs oversized replacement request")
+        .await
+    {
+        Ok(ack) => format!("unexpected-ok: {ack:?}"),
+        Err(error) => format!("error: {error:?}"),
+    };
+    let mut value = http_json(monitor_port, "/jsz?consumers=1");
+    normalize(&mut value, "");
+    vec![json!({
+        "replacement": replacement,
+        "oversized": oversized,
+        "jsz": value,
+    })]
+}
+
 async fn run_official_rate_limit_nak_reserved_redelivery_suite(
     binary: &Path,
     client_port: u16,
@@ -18219,6 +18293,58 @@ async fn s172_rollup_replaces_full_same_subject_under_discard_new_per_subject_of
     assert_eq!(a[0]["jsz"]["bytes"], 60);
     eprintln!(
         "S172 Nats-Rollup sub replaces full same-subject message under discard=new discard_new_per_subject=true max_msgs_per_subject=1; ack seq2 and final state match reference: PASS"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s173_max_bytes_discard_new_allows_equal_size_same_subject_replacement_and_rejects_larger_official_nats_rs_client_reference_differential()
+ {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s173");
+    let ports = four_ports();
+    let a = run_official_max_bytes_discard_new_subject_replacement_suite(
+        &reference, ports[0], ports[1], &dir,
+    )
+    .await;
+    let b = run_official_max_bytes_discard_new_subject_replacement_suite(
+        &candidate, ports[2], ports[3], &dir,
+    )
+    .await;
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(a.len(), 1);
+    assert_eq!(b.len(), 1);
+    if a[0] != b[0] {
+        let mut d = Vec::new();
+        json_differences(&a[0], &b[0], "", &mut d);
+        panic!("S173 max_bytes discard-new per-subject replacement mismatch: {d:#?}");
+    }
+    assert!(
+        a[0]["replacement"].as_str().is_some_and(
+            |value| value.starts_with("ok: PublishAck") && value.contains("sequence: 2")
+        )
+    );
+    assert!(
+        a[0]["oversized"]
+            .as_str()
+            .is_some_and(|value| value.contains("code: 503")
+                && value.contains("ErrorCode(10077)")
+                && value.contains("maximum bytes exceeded"))
+    );
+    assert_eq!(a[0]["jsz"]["messages"], 1);
+    assert_eq!(a[0]["jsz"]["bytes"], 28);
+    assert_eq!(a[0]["jsz"]["reserved_memory"], 40);
+    let stream_state = &a[0]["jsz"]["account_details"][0]["stream_detail"][0]["state"];
+    assert_eq!(stream_state["messages"], 1);
+    assert_eq!(stream_state["bytes"], 28);
+    assert_eq!(stream_state["first_seq"], 2);
+    assert_eq!(stream_state["last_seq"], 2);
+    assert_eq!(stream_state["num_subjects"], 1);
+    assert_eq!(a[0]["jsz"]["memory"], 28);
+    assert_eq!(a[0]["jsz"]["bytes"], 28);
+    eprintln!(
+        "S173 max_bytes=40 discard=new max_msgs_per_subject=1: equal-size second orders.a replaces first as seq2, larger third rejected as code503/err_code10077 maximum bytes exceeded; final messages1/bytes28/first_seq2/last_seq2/reserved_memory40; reference/candidate match: PASS"
     );
 }
 

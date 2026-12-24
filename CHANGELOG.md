@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.184.0] - 2026-12-25
+
+- **修复discard=new且max_bytes满时忽略同subject替换能力（S173）**：上游`memStore.storeRawMsg`（memstore.go约279–291行）在Discard=New、MaxBytes>0且加入新消息会超限时：若该subject未满per-subject（!asl）→ErrMaxBytes；若asl=true，则比较该subject最旧消息记录大小与新消息记录大小，旧消息更小（old<new）→ErrMaxBytes，否则放行并随后驱逐旧同subject消息恢复上限。候选max_bytes分支一律拒绝，未读取asl/旧subject记录大小。
+- **S173（先失败后修复）**：official async-nats memory ORDERS max_bytes=40、max_msgs_per_subject=1、discard=New（未启用discard_new_per_subject）。publish orders.a "aaaa"(seq1)成功，记录28B；再publish orders.a "bbbb"（等大小28B，总56>40）。参考接受为seq2并替换旧消息，最终messages1/bytes28/first_seq2/last_seq2/num_subjects1、顶层memory28/bytes28/reserved_memory40、account_details memory28；候选错误返回code503/err_code10077 `maximum bytes exceeded`且first_seq1/last_seq1。随后publish orders.a 20字节payload（记录44B，old28<new44）参考与候选均拒绝code503/err_code10077 `maximum bytes exceeded`，不存储。
+- **修复**：发布配置快照增加该subject最旧消息记录大小；计算subject_at_limit（max_msgs_per_subject>0且exact subject条数>=limit）。max_bytes的discard=new拒绝条件仅在`!subject_at_limit || oldest_size < new_size`时成立；`subject_at_limit && oldest_size >= new_size`放行，由既有同subject驱逐逻辑移除旧消息。修复后S173 replacement ack seq2、oversized typed错误及最终状态全部与参考一致，1 normalized event PASS。
+- Rust总 **241**、参考差分 **136/511**（raw 2 + 官方 async-nats 134，S40–S173）；fmt/clippy/全量回归/干净 WSL 通过；max_bytes替换的pending终结/rollup+替换组合、filtered seq purge、极低速调度、持久化/集群等仍缺，**1.0 未达到**。
+
 ## [0.183.0] - 2026-12-25
 
 - **新增S172 discard=new满per-subject时合法rollup成功替换的官方证据（无服务端改动）**：上游memStore在asl（该subject达到MaxMsgsPer）且DiscardNewPer=true时，对携带Nats-Rollup header的消息放行，随后rollup purge保留最新消息并恢复限制。v0.182.0已保留有效rollup header的per-subject豁免且不再短路全局限制，本轮验证成功路径。

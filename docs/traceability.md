@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.183.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.184.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1682,3 +1682,10 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S172**：official async-nats memory ORDERS allow_rollup=true、max_msgs_per_subject=1、discard=New、discard_new_per_subject=true；publish orders.a old1(seq1)成功，再publish_with_headers orders.a rolled+`Nats-Rollup: sub`得到PublishAck seq2。参考/候选一致：最终messages1、bytes60、first_seq2、last_seq2、num_subjects1、无num_deleted；顶层memory60/bytes60，1 normalized event PASS。无服务端改动。
 - **边界**：max_bytes满且asl=true的替换判定仍未验证。
 - **当前基线v0.183.0**：Rust总**240**、参考差分**135/510**（raw2+official async-nats133，S40–S172）；fmt/clippy/全量回归/干净WSL通过；版本v0.183.0、44场景/220图。
+
+## v0.184.0（S173：discard=new满max_bytes的同subject替换判定）
+
+- **上游依据**：memStore.storeRawMsg在Discard=New、MaxBytes>0且新消息超限时：!asl→ErrMaxBytes；asl=true比较exact subject最旧消息(old)与新记录大小，old<new→ErrMaxBytes，否则允许并随后驱逐旧消息。
+- **S173先失败后修复**：official async-nats memory ORDERS max_bytes=40、max_msgs_per_subject=1、discard=New。发aaaa(28B,seq1)成功，再bbbb(28B，总56>40)参考接受为seq2替换，候选错误拒绝code503/10077 maximum bytes exceeded且first/last_seq1。随后20字节payload(44B，old28<new44)参考/候选均拒绝maximum bytes exceeded并保留替换后消息。
+- **修复**：发布配置快照增加exact subject最旧消息记录大小；subject_at_limit=max_msgs_per_subject>0且count>=limit；max_bytes拒绝条件为超限且`!subject_at_limit || oldest_size < new_size`；asl且old>=new放行，由既有subject驱逐移除旧消息。修复后replacement ack seq2、最终messages1/bytes28/first_seq2/last_seq2/num_subjects1、顶层memory28/bytes28/reserved_memory40，1 normalized event PASS。
+- **当前基线v0.184.0**：Rust总**241**、参考差分**136/511**（raw2+official async-nats134，S40–S173）；fmt/clippy/全量回归/干净WSL通过；版本v0.184.0、44场景/220图。

@@ -942,5 +942,13 @@
 - 参考/候选一致：old1被替换，最终messages1/bytes60/first_seq2/last_seq2/num_subjects1、无num_deleted；顶层memory60/bytes60，1 normalized event。该测试覆盖v0.182.0已实现的per-subject豁免成功路径，无服务端改动。
 - **v0.183.0 计数**：Rust总 **240**、参考差分 **135测试 / 510 normalized events**（raw Rust2 + 官方 async-nats133，S40–S172）；干净WSL通过；1.0仍未达到。
 
+### v0.184.0 新增：S173 discard=new满max_bytes的同subject替换判定
+
+`s173_max_bytes_discard_new_allows_equal_size_same_subject_replacement_and_rejects_larger_official_nats_rs_client_reference_differential`：
+
+- 官方`async-nats 0.53.0`创建memory ORDERS max_bytes=40、max_messages_per_subject=1、discard=New；publish orders.a aaaa(记录28B,seq1)成功；再publish orders.a bbbb（等大小28B，总56>40）：参考接受为PublishAck seq2并替换旧消息，候选修复前错误返回code503/ErrorCode(10077)/description maximum bytes exceeded且first/last_seq1。随后publish orders.a 20字节payload（记录44B，old28<new44）参考/候选均拒绝同错误并保留替换后的消息。
+- **真实修复**：发布配置快照增加exact subject最旧消息记录大小；subject_at_limit=max_msgs_per_subject>0且count>=limit；max_bytes的discard=new拒绝条件为超限且`!subject_at_limit || oldest_size < new_size`；asl且old>=new放行，由既有subject驱逐移除旧消息。修复后replacement ok seq2、oversized拒绝、最终messages1/bytes28/first_seq2/last_seq2/num_subjects1、顶层memory28/bytes28/reserved_memory40，1 normalized event。
+- **v0.184.0 计数**：Rust总 **241**、参考差分 **136测试 / 511 normalized events**（raw Rust2 + 官方 async-nats134，S40–S173）；干净WSL通过；1.0仍未达到。
+
 ### 1.0 release 门禁
 新增 [release-1.0-readiness.md](release-1.0-readiness.md)：当前仅单节点内存与部分协议/监控/安全子集，持久化、集群、完整JetStream/ordered/账户/传输等 P0 未完成，**未达到1.0，不创建v1.0.0**。官方多语言客户端测试矩阵、集中重构、性能A/B仅在达到1.0后启动，本轮未执行也不声称通过。
