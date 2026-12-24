@@ -14069,6 +14069,92 @@ async fn run_official_sealed_update_cannot_unseal_suite(
     })]
 }
 
+async fn run_official_update_cannot_cancel_deny_flags_suite(
+    binary: &Path,
+    client_port: u16,
+    monitor_port: u16,
+    store_dir: &Path,
+) -> Vec<Value> {
+    let child = Command::new(binary)
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &client_port.to_string(),
+            "-m",
+            &monitor_port.to_string(),
+            "--name",
+            "officialupdatecannotcanceldeny",
+            "--jetstream",
+            "--store_dir",
+            &store_dir.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap_or_else(|e| panic!("start {}: {e}", binary.display()));
+    let _guard = ChildGuard(child);
+    connect_with_timeout(client_port);
+    connect_with_timeout(monitor_port);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{client_port}"))
+        .await
+        .expect("connect");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            deny_delete: true,
+            deny_purge: true,
+            ..Default::default()
+        })
+        .await
+        .expect("create stream with both deny flags");
+    let cancel_delete = match jetstream
+        .update_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            deny_delete: false,
+            deny_purge: true,
+            ..Default::default()
+        })
+        .await
+    {
+        Ok(_) => "unexpected-ok".to_owned(),
+        Err(error) => format!("error: {error:?}"),
+    };
+    let cancel_purge = match jetstream
+        .update_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            deny_delete: true,
+            deny_purge: false,
+            ..Default::default()
+        })
+        .await
+    {
+        Ok(_) => "unexpected-ok".to_owned(),
+        Err(error) => format!("error: {error:?}"),
+    };
+    let mut after_stream = jetstream
+        .get_stream("ORDERS")
+        .await
+        .expect("get stream after denied cancel updates");
+    let after = after_stream
+        .info()
+        .await
+        .expect("typed stream info after denied cancel updates");
+    vec![json!({
+        "cancel_delete": cancel_delete,
+        "cancel_purge": cancel_purge,
+        "deny_delete_after": after.config.deny_delete,
+        "deny_purge_after": after.config.deny_purge,
+    })]
+}
+
 async fn run_official_rate_limit_nak_reserved_redelivery_suite(
     binary: &Path,
     client_port: u16,
@@ -20011,6 +20097,45 @@ async fn s187_sealed_stream_update_cannot_unseal_official_nats_rs_client_referen
     assert_eq!(a[0]["max_age_after_ms"], 0);
     eprintln!(
         "S187 update sealed=true succeeds and normalizes deny_delete=true/deny_purge=true/allow_rollup=false/discard=New/max_age=0; subsequent update sealed=false is rejected as typed JetStream code500/ErrorCode(10052) stream configuration update can not unseal a sealed stream; typed info remains sealed=true; reference/candidate match: PASS"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s188_update_cannot_cancel_deny_delete_or_deny_purge_official_nats_rs_client_reference_differential()
+ {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s188");
+    let ports = four_ports();
+    let a =
+        run_official_update_cannot_cancel_deny_flags_suite(&reference, ports[0], ports[1], &dir)
+            .await;
+    let b =
+        run_official_update_cannot_cancel_deny_flags_suite(&candidate, ports[2], ports[3], &dir)
+            .await;
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(a.len(), 1);
+    assert_eq!(b.len(), 1);
+    if a[0] != b[0] {
+        let mut d = Vec::new();
+        json_differences(&a[0], &b[0], "", &mut d);
+        panic!("S188 update cannot cancel deny flags mismatch: {d:#?}");
+    }
+    assert!(a[0]["cancel_delete"].as_str().is_some_and(|value| {
+        value.contains("kind: JetStream(Error { code: 500")
+            && value.contains("ErrorCode(10052)")
+            && value.contains("stream configuration update can not cancel deny message deletes")
+    }));
+    assert!(a[0]["cancel_purge"].as_str().is_some_and(|value| {
+        value.contains("kind: JetStream(Error { code: 500")
+            && value.contains("ErrorCode(10052)")
+            && value.contains("stream configuration update can not cancel deny purge")
+    }));
+    assert_eq!(a[0]["deny_delete_after"], true);
+    assert_eq!(a[0]["deny_purge_after"], true);
+    eprintln!(
+        "S188 deny_delete=true and deny_purge=true cannot be cancelled by typed update: each cancel attempt is rejected as JetStream code500/ErrorCode(10052) with its upstream description; final typed flags both remain true; reference/candidate match: PASS"
     );
 }
 

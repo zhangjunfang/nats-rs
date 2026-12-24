@@ -1062,5 +1062,13 @@
 - **真实修复**：STREAM.UPDATE记录旧sealed与请求sealed；旧sealed=true且更新未明确sealed=true（false或省略默认）时返回js_error("stream_update_response",500,10052,"stream configuration update can not unseal a sealed stream")且不改stream；有效sealed=true时设置max_age=0、discard="new"、deny_delete/deny_purge=true、allow_rollup_hdrs=false再返回typed info。修复后拒绝错误及六项配置不变式与参考一致，1 normalized event。其它update限制仍待审计。
 - **v0.198.0 计数**：Rust总 **255**、参考差分 **150测试 / 525 normalized events**（raw Rust2 + 官方 async-nats148，S40–S187）；干净WSL通过；1.0仍未达到。
 
+### v0.199.0 新增：S188 STREAM.UPDATE不可取消deny_delete/deny_purge
+
+`s188_update_cannot_cancel_deny_delete_or_deny_purge_official_nats_rs_client_reference_differential`：
+
+- 官方`async-nats 0.53.0` memory ORDERS deny_delete=true、deny_purge=true；update deny_delete=false/deny_purge=true参考typed错误`JetStream(Error { code: 500, err_code: ErrorCode(10052), description: Some("stream configuration update can not cancel deny message deletes") })`；update deny_delete=true/deny_purge=false参考typed错误`JetStream(Error { code: 500, err_code: ErrorCode(10052), description: Some("stream configuration update can not cancel deny purge") })`；最终typed info两项均true。候选修复前两次都返回Ok（省略的false按旧config合并使flags表面仍true），typed成功/失败不符。
+- **真实修复**：STREAM.UPDATE合并前记录旧deny flags与请求显式flags；旧true而请求未明确true（false或省略默认）分别返回上述上游错误，检查顺序解封→deny_delete→deny_purge，不修改stream。修复后typed错误码/描述与最终flags均与参考一致，1 normalized event。其它update限制仍待审计。
+- **v0.199.0 计数**：Rust总 **256**、参考差分 **151测试 / 526 normalized events**（raw Rust2 + 官方 async-nats149，S40–S188）；干净WSL通过；1.0仍未达到。
+
 ### 1.0 release 门禁
 新增 [release-1.0-readiness.md](release-1.0-readiness.md)：当前仅单节点内存与部分协议/监控/安全子集，持久化、集群、完整JetStream/ordered/账户/传输等 P0 未完成，**未达到1.0，不创建v1.0.0**。官方多语言客户端测试矩阵、集中重构、性能A/B仅在达到1.0后启动，本轮未执行也不声称通过。

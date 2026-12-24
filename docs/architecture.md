@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.198.0）
+# 架构与并发模型（v0.199.0）
 
 ## 模块
 
@@ -91,7 +91,9 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.198.0 的事务边界
+## v0.199.0 的事务边界
+
+- **STREAM.UPDATE不可取消deny_delete/deny_purge（S188）**：上游stream.go configUpdateCheckLocked在解封检查后依次拒绝`!cfg.DenyDelete && old.DenyDelete`→"stream configuration update can not cancel deny message deletes"与`!cfg.DenyPurge && old.DenyPurge`→"stream configuration update can not cancel deny purge"（均code500/err_code10052）。typed update携带false时客户端按默认省略，上游解码的新配置为false而拒绝；候选按旧config合并导致省略字段保持true，错误返回Ok。修复：STREAM.UPDATE合并前记录旧deny_delete/deny_purge以及请求中显式的update_deny_delete/update_deny_purge；旧true而请求未明确true（false或省略默认）分别返回js_error("stream_update_response",500,10052,上述description），检查顺序为解封→deny_delete→deny_purge，不修改stream。S188 official async-nats memory ORDERS deny_delete=true/deny_purge=true：cancel_delete请求(deny_delete=false/deny_purge=true)参考typed错误code500/ErrorCode(10052)/description stream configuration update can not cancel deny message deletes；cancel_purge请求(deny_delete=true/deny_purge=false)参考typed错误code500/ErrorCode(10052)/description stream configuration update can not cancel deny purge。最终typed info两项均true。候选修复前两次都返回Ok（flags因省略字段而表面保持true），typed成功/失败不一致；修复后两次typed错误码/描述和最终flags与参考一致。TTL/schedules等其它update限制仍待审计。
 
 - **STREAM.UPDATE不可解封sealed流与sealed配置规范化（S187）**：上游stream.go configUpdateCheckLocked发现!cfg.Sealed && old.Sealed返回NewJSStreamInvalidConfigError("stream configuration update can not unseal a sealed stream")（code500/err_code10052）；对于有效cfg.Sealed，上游强制max_age=0、discard=new、deny_delete=true、deny_purge=true、allow_rollup_hdrs=false。候选只合并update并返回Ok，既未拒绝解封也未规范化封存配置。修复：STREAM.UPDATE在合并前记录旧sealed与请求update_sealed；旧sealed=true且更新未明确sealed=true时返回js_error("stream_update_response",500,10052,"stream configuration update can not unseal a sealed stream")，不修改stream。合并后若有效sealed=true则写入上述五项规范化（max_age=0、discard=new、deny_delete/deny_purge=true、allow_rollup_hdrs=false）再生成typed响应。S187 official async-nats memory ORDERS初始非sealed，update_stream sealed=true成功；typed info显示sealed=true/deny_delete=true/deny_purge=true/allow_rollup=false/discard=New/max_age=0ns；随后update_stream sealed=false参考typed错误JetStream(Error{code:500,err_code:ErrorCode(10052),description:"stream configuration update can not unseal a sealed stream"})，typed info保持全部不变式。候选修复前返回Ok且未规范化配置；修复后拒绝错误及六项typed配置与参考一致。deny_delete/deny_purge不可取消、TTL/schedules等其它update限制仍待审计。
 

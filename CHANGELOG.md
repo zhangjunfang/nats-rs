@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.199.0] - 2026-12-25
+
+- **修复STREAM.UPDATE允许取消deny_delete/deny_purge（S188）**：上游`stream.go configUpdateCheckLocked`检查旧true而新false不可取消：`!cfg.DenyDelete && old.DenyDelete`返回NewJSStreamInvalidConfigError("stream configuration update can not cancel deny message deletes")；`!cfg.DenyPurge && old.DenyPurge`返回同样code500/err_code10052的"stream configuration update can not cancel deny purge"。typed update的false字段被客户端按默认省略时，上游将新配置视作false并拒绝；候选按旧config合并省略字段，错误返回Ok并保持旧true。
+- **S188（先失败后修复）**：official async-nats创建memory ORDERS deny_delete=true、deny_purge=true；update deny_delete=false/deny_purge=true参考typed错误code500/ErrorCode(10052)/description `stream configuration update can not cancel deny message deletes`；update deny_delete=true/deny_purge=false参考typed错误code500/ErrorCode(10052)/description `stream configuration update can not cancel deny purge`。最终typed info两项均true。候选修复前两次都返回Ok（合并省略的false字段使flags表面仍为true），typed成功/失败和错误契约不符。
+- **修复**：STREAM.UPDATE在合并前记录旧deny_delete/deny_purge及请求中显式的update_deny_delete/update_deny_purge；旧true而请求未明确true（false或省略默认）分别返回js_error("stream_update_response",500,10052,上述上游description），先检查解封、再检查deny_delete、再检查deny_purge，不修改stream。修复后两次typed拒绝的错误码/描述与最终flags均与参考一致，1 normalized event PASS。其它update限制（TTL/schedules等）仍待审计。
+- Rust总 **256**、参考差分 **151/526**（raw 2 + 官方 async-nats 149，S40–S188）；fmt/clippy/全量回归/干净 WSL 通过；rollup keep、极低速调度、持久化/集群等仍缺，**1.0 未达到**。
+
 ## [0.198.0] - 2026-12-25
 
 - **修复STREAM.UPDATE sealed流不可解封与sealed配置规范化（S187）**：上游`stream.go configUpdateCheckLocked`检查`!cfg.Sealed && old.Sealed`，返回NewJSStreamInvalidConfigError("stream configuration update can not unseal a sealed stream")（code500/err_code10052）。有效cfg.Sealed时上游还强制max_age=0、discard=new、deny_delete=true、deny_purge=true、allow_rollup_hdrs=false。候选STREAM.UPDATE只合并更新并返回Ok，既未拒绝解封，也未规范化封存配置。

@@ -1,14 +1,14 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-23（Asia/Shanghai）
-评估基线：`nats-rs v0.198.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.199.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
 
 ## 结论
 
 **未达到 1.0 release；不创建 `v1.0.0` 标签或 release，继续 `0.x` 增量版本。**
 
-当前已对齐的是清晰的单节点内存子集，而不是 `nats-server v2.15.4` 的可替代实现。已通过官方 Rust `async-nats 0.53.0` 客户端的参考差分（S40–S187，148 个官方客户端 harness）证明已实现路径的协议/监控/状态机子集行为一致；但多个生产核心能力仍缺失，不能把子集零误差外推为全量 1:1。
+当前已对齐的是清晰的单节点内存子集，而不是 `nats-server v2.15.4` 的可替代实现。已通过官方 Rust `async-nats 0.53.0` 客户端的参考差分（S40–S188，149 个官方客户端 harness）证明已实现路径的协议/监控/状态机子集行为一致；但多个生产核心能力仍缺失，不能把子集零误差外推为全量 1:1。
 
 ## 门槛矩阵
 
@@ -29,7 +29,7 @@
 
 ## 执行门禁
 
-1. **当前已通过**：Rust 原生测试 + 官方 `async-nats 0.53.0` 对官方 `nats-server v2.15.4` 的参考差分；干净 WSL 环境每版重跑，证据在 `artifacts/verification/v0.198.0/summary.json`。
+1. **当前已通过**：Rust 原生测试 + 官方 `async-nats 0.53.0` 对官方 `nats-server v2.15.4` 的参考差分；干净 WSL 环境每版重跑，证据在 `artifacts/verification/v0.199.0/summary.json`。
 2. **1.0 前置**：补齐持久化、集群、完整 JetStream、完整账户安全/传输/配置与监控等 P0 能力，并用官方参考差分覆盖核心业务场景；在此之前不得把 `0.x` 或局部通过称为 1.0。
 3. **达到 1.0 后**：执行多语言官方客户端测试并修复暴露的问题；随后集中重构；之后执行性能 A/B 与各场景阈值，全部有干净可复现证据后再发布 `1.0.0`。
 4. 本评估不改变当前每轮的发布流程：保持 `0.x` 版本、代码/文档/标签同步、干净 WSL 验证、推送 GitHub。
@@ -361,3 +361,10 @@
 - **S187先失败后修复**：official async-nats memory ORDERS非sealed；update_stream sealed=true成功；随后update_stream sealed=false参考typed错误JetStream code500/ErrorCode(10052)/description stream configuration update can not unseal a sealed stream；typed get_stream info仍sealed=true且deny_delete=true、deny_purge=true、allow_rollup=false、discard=New、max_age=0ns。候选修复前返回Ok，且未规范化sealed配置字段。
 - **修复**：STREAM.UPDATE合并前记录旧sealed与update_sealed；旧sealed=true且更新未明确sealed=true时返回js_error("stream_update_response",500,10052,"stream configuration update can not unseal a sealed stream")，不修改stream。合并后有效sealed=true时设置max_age=0、discard="new"、deny_delete/deny_purge=true、allow_rollup_hdrs=false，再生成typed响应。修复后拒绝错误与六项typed配置不变式均与参考一致，1 normalized event PASS。其它update限制（deny_delete/deny_purge不可取消、TTL/schedules等）仍待审计。
 - **计数**：Rust总 **255**、参考差分 **150/525**（raw2+official async-nats148，S40–S187）；fmt/clippy/全量回归/干净WSL通过；rollup keep、极低速bps、sample_frequency、limits完整继承、file持久化、集群等P0未完成，**1.0仍未达到**。
+
+## v0.199.0 状态更新：STREAM.UPDATE不可取消deny_delete/deny_purge（S188）
+
+- **上游依据**：stream.go configUpdateCheckLocked旧true新false不可取消：!cfg.DenyDelete && old.DenyDelete→NewJSStreamInvalidConfigError("stream configuration update can not cancel deny message deletes")；!cfg.DenyPurge && old.DenyPurge→同code500/err_code10052 "stream configuration update can not cancel deny purge"。typed update的false被客户端按默认省略，上游把新配置视false并拒绝；候选按旧config合并省略字段而错误返回Ok。
+- **S188先失败后修复**：official async-nats memory ORDERS deny_delete=true、deny_purge=true。cancel_delete请求(deny_delete=false/deny_purge=true)参考typed错误JetStream code500/ErrorCode(10052)/description stream configuration update can not cancel deny message deletes；cancel_purge请求(deny_delete=true/deny_purge=false)参考typed错误同code/desc stream configuration update can not cancel deny purge。最终typed info两项均true。候选修复前两次都返回Ok（flags因省略字段表面保持true），typed成功/失败不符。
+- **修复**：STREAM.UPDATE合并前记录旧deny_delete/deny_purge及请求显式update_deny_delete/update_deny_purge；旧true而请求未明确true分别返回js_error("stream_update_response",500,10052,上述description)，检查顺序解封→deny_delete→deny_purge，不修改stream。修复后两次typed错误码/描述与最终flags均与参考一致，1 normalized event PASS。其它update限制（TTL/schedules等）仍待审计。
+- **计数**：Rust总 **256**、参考差分 **151/526**（raw2+official async-nats149，S40–S188）；fmt/clippy/全量回归/干净WSL通过；rollup keep、极低速bps、sample_frequency、limits完整继承、file持久化、集群等P0未完成，**1.0仍未达到**。

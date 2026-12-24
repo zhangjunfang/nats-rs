@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.198.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.199.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1782,3 +1782,10 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S187先失败后修复**：official async-nats memory ORDERS非sealed；update_stream sealed=true成功；随后update_stream sealed=false参考typed错误JetStream code500/ErrorCode(10052)/description stream configuration update can not unseal a sealed stream；typed info保持sealed=true且deny_delete=true、deny_purge=true、allow_rollup=false、discard=New、max_age=0ns。候选修复前返回Ok且未规范化。
 - **修复**：STREAM.UPDATE合并前记录旧sealed与update_sealed；旧sealed=true且未明确sealed=true时返回js_error("stream_update_response",500,10052,"stream configuration update can not unseal a sealed stream")，不修改stream。合并后有效sealed=true时设置max_age=0、discard="new"、deny_delete/deny_purge=true、allow_rollup_hdrs=false，再生成typed响应。修复后拒绝错误与六项typed配置不变式均与参考一致，1 normalized event PASS。其它update限制仍待审计。
 - **当前基线v0.198.0**：Rust总**255**、参考差分**150/525**（raw2+official async-nats148，S40–S187）；fmt/clippy/全量回归/干净WSL通过；版本v0.198.0、44场景/220图。
+
+## v0.199.0（S188：STREAM.UPDATE不可取消deny_delete/deny_purge）
+
+- **上游依据**：stream.go configUpdateCheckLocked旧true新false不可取消：!cfg.DenyDelete && old.DenyDelete→NewJSStreamInvalidConfigError("stream configuration update can not cancel deny message deletes")；!cfg.DenyPurge && old.DenyPurge→同code500/err_code10052 "stream configuration update can not cancel deny purge"。typed update的false按默认省略，上游视新配置false并拒绝；候选按旧config合并而错误返回Ok。
+- **S188先失败后修复**：official async-nats memory ORDERS deny_delete=true、deny_purge=true；cancel_delete(deny_delete=false/deny_purge=true)参考typed错误JetStream code500/ErrorCode(10052)/description stream configuration update can not cancel deny message deletes；cancel_purge(deny_delete=true/deny_purge=false)参考typed错误同code/description stream configuration update can not cancel deny purge；最终typed info两项均true。候选修复前两次返回Ok（flags表面保持true）。
+- **修复**：STREAM.UPDATE合并前记录旧deny flags及请求显式flags；旧true而请求未明确true分别返回js_error("stream_update_response",500,10052,上述description)，检查顺序解封→deny_delete→deny_purge，不修改stream。修复后typed错误码/描述与最终flags均一致，1 normalized event PASS。其它update限制仍待审计。
+- **当前基线v0.199.0**：Rust总**256**、参考差分**151/526**（raw2+official async-nats149，S40–S188）；fmt/clippy/全量回归/干净WSL通过；版本v0.199.0、44场景/220图。

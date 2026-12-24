@@ -4751,6 +4751,18 @@ fn handle_js_api(
             .and_then(Value::as_bool)
             .unwrap_or(false);
         let update_sealed = update.get("sealed").and_then(Value::as_bool);
+        let was_deny_delete = stream
+            .config
+            .get("deny_delete")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let was_deny_purge = stream
+            .config
+            .get("deny_purge")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let update_deny_delete = update.get("deny_delete").and_then(Value::as_bool);
+        let update_deny_purge = update.get("deny_purge").and_then(Value::as_bool);
         let mut config = stream.config.as_object().cloned().unwrap_or_default();
         for (key, value) in update {
             if key != "name" {
@@ -4763,6 +4775,22 @@ fn handle_js_api(
                 500,
                 10052,
                 "stream configuration update can not unseal a sealed stream",
+            ));
+        }
+        if was_deny_delete && update_deny_delete != Some(true) {
+            return Some(js_error(
+                kind,
+                500,
+                10052,
+                "stream configuration update can not cancel deny message deletes",
+            ));
+        }
+        if was_deny_purge && update_deny_purge != Some(true) {
+            return Some(js_error(
+                kind,
+                500,
+                10052,
+                "stream configuration update can not cancel deny purge",
             ));
         }
         if config.get("deny_purge").and_then(Value::as_bool) == Some(true)
