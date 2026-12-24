@@ -10275,6 +10275,111 @@ async fn run_official_rate_limit_update_settlement_suite(
     vec![value]
 }
 
+async fn run_official_rate_limit_increase_wait_suite(
+    binary: &Path,
+    client_port: u16,
+    monitor_port: u16,
+    store_dir: &Path,
+) -> Vec<Value> {
+    let child = Command::new(binary)
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &client_port.to_string(),
+            "-m",
+            &monitor_port.to_string(),
+            "--name",
+            "officialratelimitincreasewait",
+            "--jetstream",
+            "--store_dir",
+            &store_dir.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap_or_else(|e| panic!("start {}: {e}", binary.display()));
+    let _guard = ChildGuard(child);
+    connect_with_timeout(client_port);
+    connect_with_timeout(monitor_port);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{client_port}"))
+        .await
+        .expect("connect");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            max_message_size: 70,
+            ..Default::default()
+        })
+        .await
+        .expect("create increase stream");
+    official_publish(&jetstream, "orders.a", b"a").await;
+    let consumer: async_nats::jetstream::consumer::PushConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::push::Config {
+            durable_name: Some("R12".to_owned()),
+            deliver_subject: "_INBOX.s142.delivery".to_owned(),
+            filter_subject: "orders.>".to_owned(),
+            deliver_policy: async_nats::jetstream::consumer::DeliverPolicy::All,
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ack_wait: Duration::from_secs(30),
+            rate_limit: 1_000,
+            ..Default::default()
+        })
+        .await
+        .expect("create increase consumer");
+    let mut messages = consumer
+        .messages()
+        .await
+        .expect("subscribe increase messages");
+    wait_push_bound(monitor_port);
+    let first = tokio::time::timeout(Duration::from_secs(2), messages.next())
+        .await
+        .expect("first increase timeout")
+        .expect("increase messages ended")
+        .expect("first increase error");
+    assert_eq!(first.payload.as_ref(), b"a");
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    official_publish(&jetstream, "orders.b", b"b").await;
+    let published_at = tokio::time::Instant::now();
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let _faster: async_nats::jetstream::consumer::PushConsumer = stream
+        .update_consumer(async_nats::jetstream::consumer::push::Config {
+            durable_name: Some("R12".to_owned()),
+            deliver_subject: "_INBOX.s142.delivery".to_owned(),
+            filter_subject: "orders.>".to_owned(),
+            deliver_policy: async_nats::jetstream::consumer::DeliverPolicy::All,
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ack_wait: Duration::from_secs(30),
+            rate_limit: 8_000,
+            ..Default::default()
+        })
+        .await
+        .expect("increase rate1000 to8000");
+    let second = tokio::time::timeout(Duration::from_secs(2), messages.next())
+        .await
+        .expect("second increase timeout")
+        .expect("increase messages ended")
+        .expect("second increase error");
+    let gap = published_at.elapsed();
+    assert_eq!(second.payload.as_ref(), b"b");
+    assert!(
+        gap >= Duration::from_millis(180),
+        "already reserved old1000bps wait should keep ~284ms delay despite update8000bps, observed {gap:?}"
+    );
+    first.ack().await.expect("ack increase first");
+    second.ack().await.expect("ack increase second");
+    client.flush().await.expect("flush increase acks");
+    wait_push_acks(monitor_port);
+    let mut value = http_json(monitor_port, "/jsz?consumers=1");
+    normalize(&mut value, "");
+    vec![value]
+}
+
 async fn run_official_pull_max_waiting_heartbeat_suite(
     binary: &Path,
     client_port: u16,
@@ -14180,6 +14285,34 @@ async fn s141_rate_limit_update_settles_old_rate_tokens_official_nats_rs_client_
     assert_eq!(detail["num_ack_pending"], 0);
     eprintln!(
         "S141 rate_limit update4000→1000bps settles150ms at old rate and delivers second <100ms; clearing to zero preserves already scheduled old-rate wait for third (~300ms), final delivered3/3 floor3/3 ackpending0 official nats.rs client reference differential: PASS (1 normalized event)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s142_rate_limit_increase_keeps_existing_reservation_wait_official_nats_rs_client_reference_differential()
+ {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s142");
+    let ports = four_ports();
+    let a = run_official_rate_limit_increase_wait_suite(&reference, ports[0], ports[1], &dir).await;
+    let b = run_official_rate_limit_increase_wait_suite(&candidate, ports[2], ports[3], &dir).await;
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(a.len(), 1);
+    assert_eq!(b.len(), 1);
+    if a[0] != b[0] {
+        let mut d = Vec::new();
+        json_differences(&a[0], &b[0], "", &mut d);
+        panic!("S142 increase while waiting mismatch: {d:#?}");
+    }
+    let detail = &a[0]["account_details"][0]["stream_detail"][0]["consumer_detail"][0];
+    assert_eq!(detail["name"], "R12");
+    assert_eq!(detail["delivered"]["consumer_seq"], 2);
+    assert_eq!(detail["ack_floor"]["consumer_seq"], 2);
+    assert_eq!(detail["num_ack_pending"], 0);
+    eprintln!(
+        "S142 rate1000→8000bps while second message already waits keeps old ~284ms reservation delay (>=180ms), final delivered2/2 floor2/2 ack0 official nats.rs client reference differential: PASS (1 normalized event)"
     );
 }
 

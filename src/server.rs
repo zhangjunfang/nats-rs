@@ -2789,9 +2789,6 @@ fn js_apply_consumer_update(consumer: &mut JsConsumer, new_config: &Value) -> Re
         .unwrap_or(0);
     if new_rate != old_rate {
         let now = tokio::time::Instant::now();
-        if new_rate != 0 {
-            consumer.rate_wait_until = None;
-        }
         if new_rate == 0 || old_rate == 0 {
             consumer.rate_tokens = None;
         } else if let Some(tokens) = consumer.rate_tokens.as_mut() {
@@ -3733,11 +3730,11 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
     let Some(consumer) = stream.consumers.get_mut(consumer_name) else {
         return;
     };
-    if rate_limit_bps == 0 {
-        if let Some(wait_until) = consumer.rate_wait_until {
-            if now < wait_until {
-                return;
-            }
+    if let Some(wait_until) = consumer.rate_wait_until {
+        if now < wait_until {
+            return;
+        }
+        if rate_limit_bps == 0 {
             consumer.rate_wait_until = None;
         }
     }
