@@ -1022,5 +1022,13 @@
 - 参考/候选一致：R40 delivered consumer2/stream2、ack_floor2/2带last_active、ackpending0、redelivered0、pending0；stream messages1/bytes26/first_seq2/last_seq2/num_subjects1；顶层memory26/bytes26，1 normalized event。覆盖替换终结旧pending，无服务端改动。
 - **v0.193.0 计数**：Rust总 **250**、参考差分 **145测试 / 520 normalized events**（raw Rust2 + 官方 async-nats143，S40–S182）；干净WSL通过；1.0仍未达到。
 
+### v0.194.0 新增：S183 deny_purge=true拒绝STREAM.PURGE
+
+`s183_deny_purge_rejects_stream_purge_and_keeps_messages_official_nats_rs_client_reference_differential`：
+
+- 官方`async-nats 0.53.0` memory ORDERS deny_purge=true，发orders.a a1(seq1)成功；`stream.purge().await`参考typed错误`JetStream(Error { code: 500, err_code: ErrorCode(10110), description: Some("stream purge not permitted") })`；消息保持messages1/bytes26/first_seq1/last_seq1/num_subjects1，API total2/errors1。候选修复前成功PurgeResponse{purged1}并清空，messages0/first_seq2/errors0。
+- **真实修复**：STREAM.PURGE获取stream后立即检查config deny_purge==true，返回js_error("stream_purge_response",500,10110,"stream purge not permitted")，不修改stream；统一API计数记录error。修复后typed错误、API计数、stream状态与参考一致，1 normalized event。deny_delete=true/STREAM.MSG.DELETE与sealed检查仍未实现/验证。
+- **v0.194.0 计数**：Rust总 **251**、参考差分 **146测试 / 521 normalized events**（raw Rust2 + 官方 async-nats144，S40–S183）；干净WSL通过；1.0仍未达到。
+
 ### 1.0 release 门禁
 新增 [release-1.0-readiness.md](release-1.0-readiness.md)：当前仅单节点内存与部分协议/监控/安全子集，持久化、集群、完整JetStream/ordered/账户/传输等 P0 未完成，**未达到1.0，不创建v1.0.0**。官方多语言客户端测试矩阵、集中重构、性能A/B仅在达到1.0后启动，本轮未执行也不声称通过。

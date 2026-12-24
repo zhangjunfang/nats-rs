@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.194.0] - 2026-12-25
+
+- **修复STREAM.PURGE未执行deny_purge限制（S183）**：上游`jetstream_api.go`的STREAM.PURGE处理器在sealed/denyPurge检查后返回`NewJSStreamPurgeFailedError(errors.New("stream purge not permitted"))`，API code500/err_code10110，不调用purge、不删消息。候选STREAM.PURGE handler未读取stream.config deny_purge，错误执行清除。
+- **S183（先失败后修复）**：official async-nats创建memory ORDERS deny_purge=true，发orders.a a1(seq1)成功；`stream.purge().await`参考返回typed错误`JetStream(Error { code: 500, err_code: ErrorCode(10110), description: Some("stream purge not permitted") })`，消息保持messages1/bytes26/first_seq1/last_seq1/num_subjects1；API total2/errors1。候选修复前成功返回PurgeResponse{purged:1}，messages0/first_seq2/memory0、API errors0。
+- **修复**：STREAM.PURGE获取stream后、解析/执行purge前检查config deny_purge==true，返回`js_error("stream_purge_response",500,10110,"stream purge not permitted")`，不改动stream，由统一JS API计数记录error。修复后typed错误、参考/候选API total2/errors1及stream状态完全一致，1 normalized event PASS。deny_delete=true的STREAM.MSG.DELETE路径与sealed检查仍未实现/验证。
+- Rust总 **251**、参考差分 **146/521**（raw 2 + 官方 async-nats 144，S40–S183）；fmt/clippy/全量回归/干净 WSL 通过；rollup keep、极低速调度、持久化/集群等仍缺，**1.0 未达到**。
+
 ## [0.193.0] - 2026-12-25
 
 - **新增S182 discard=new全局max满同subject替换时终结旧pending的官方差分（无服务端改动）**：S181验证替换本身；本轮验证替换旧消息触发storage remove后consumer pending终结、幸存新消息重新交付及ACK后floor。候选替换由js_store_message既有max_msgs_per_subject驱逐循环remove旧消息并调用js_terminate_pending_for_removed_message。

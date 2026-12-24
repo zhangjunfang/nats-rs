@@ -4492,6 +4492,14 @@ fn handle_js_api(
                 "stream not found",
             ));
         };
+        if stream.config.get("deny_purge").and_then(Value::as_bool) == Some(true) {
+            return Some(js_error(
+                "stream_purge_response",
+                500,
+                10110,
+                "stream purge not permitted",
+            ));
+        }
         let request: Value =
             serde_json::from_slice(payload).unwrap_or_else(|_| serde_json::json!({}));
         let seq_limit = request.get("seq").and_then(Value::as_u64);

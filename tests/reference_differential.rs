@@ -13747,6 +13747,57 @@ async fn run_official_discard_new_global_max_subject_replacement_terminates_pend
     vec![value]
 }
 
+async fn run_official_deny_purge_rejected_suite(
+    binary: &Path,
+    client_port: u16,
+    monitor_port: u16,
+    store_dir: &Path,
+) -> Vec<Value> {
+    let child = Command::new(binary)
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &client_port.to_string(),
+            "-m",
+            &monitor_port.to_string(),
+            "--name",
+            "officialdenypurgerejected",
+            "--jetstream",
+            "--store_dir",
+            &store_dir.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap_or_else(|e| panic!("start {}: {e}", binary.display()));
+    let _guard = ChildGuard(child);
+    connect_with_timeout(client_port);
+    connect_with_timeout(monitor_port);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{client_port}"))
+        .await
+        .expect("connect");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            deny_purge: true,
+            ..Default::default()
+        })
+        .await
+        .expect("create deny_purge stream");
+    official_publish(&jetstream, "orders.a", b"a1").await;
+    let rejection = match stream.purge().await {
+        Ok(response) => format!("unexpected-ok: {response:?}"),
+        Err(error) => format!("error: {error:?}"),
+    };
+    let mut value = http_json(monitor_port, "/jsz?consumers=1");
+    normalize(&mut value, "");
+    vec![json!({"rejection": rejection, "jsz": value})]
+}
+
 async fn run_official_rate_limit_nak_reserved_redelivery_suite(
     binary: &Path,
     client_port: u16,
@@ -19487,6 +19538,47 @@ async fn s182_discard_new_global_max_subject_replacement_terminates_old_pending_
     assert_eq!(a[0]["bytes"], 26);
     eprintln!(
         "S182 discard=new global max=1 per-subject max=1: a2 replaces pending a1 as seq2; R40 receives a2 consumer2/stream2, ACK yields floor2/2 with last_active, ackpending0; stream messages1/bytes26/first_seq2/last_seq2; reference/candidate match: PASS"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s183_deny_purge_rejects_stream_purge_and_keeps_messages_official_nats_rs_client_reference_differential()
+ {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s183");
+    let ports = four_ports();
+    let a = run_official_deny_purge_rejected_suite(&reference, ports[0], ports[1], &dir).await;
+    let b = run_official_deny_purge_rejected_suite(&candidate, ports[2], ports[3], &dir).await;
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(a.len(), 1);
+    assert_eq!(b.len(), 1);
+    if a[0] != b[0] {
+        let mut d = Vec::new();
+        json_differences(&a[0], &b[0], "", &mut d);
+        panic!("S183 deny_purge STREAM.PURGE mismatch: {d:#?}");
+    }
+    assert!(a[0]["rejection"].as_str().is_some_and(|value| {
+        value.contains("kind: JetStream(Error { code: 500")
+            && value.contains("ErrorCode(10110)")
+            && value.contains("stream purge not permitted")
+    }));
+    assert_eq!(a[0]["jsz"]["messages"], 1);
+    assert_eq!(a[0]["jsz"]["bytes"], 26);
+    assert_eq!(a[0]["jsz"]["api"]["total"], 2);
+    assert_eq!(a[0]["jsz"]["api"]["errors"], 1);
+    assert_eq!(a[0]["jsz"]["account_details"][0]["api"]["errors"], 1);
+    let stream_state = &a[0]["jsz"]["account_details"][0]["stream_detail"][0]["state"];
+    assert_eq!(stream_state["messages"], 1);
+    assert_eq!(stream_state["bytes"], 26);
+    assert_eq!(stream_state["first_seq"], 1);
+    assert_eq!(stream_state["last_seq"], 1);
+    assert_eq!(stream_state["num_subjects"], 1);
+    assert_eq!(a[0]["jsz"]["memory"], 26);
+    assert_eq!(a[0]["jsz"]["bytes"], 26);
+    eprintln!(
+        "S183 deny_purge=true rejects stream.purge as typed JetStream code500/ErrorCode(10110) stream purge not permitted, increments API errors to1, and keeps original a1 messages1/bytes26/first_seq1/last_seq1; reference/candidate match: PASS"
     );
 }
 

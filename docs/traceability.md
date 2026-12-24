@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.193.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.194.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1747,3 +1747,10 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **覆盖路径**：s181验证替换；s182验证移除回调终结consumer pending、幸存新消息再次交付、ACK后floor。候选max_msgs_per_subject驱逐循环调用js_terminate_pending_for_removed_message。
 - **S182**：official async-nats memory ORDERS max_msgs=1、max_msgs_per_subject=1、discard=New；push R40收到orders.a a1(seq1)且不ACK；publish a2(seq2)替换a1，R40收到a2 consumer2/stream2并ACK。参考/候选一致：R40 delivered consumer2/stream2、ack_floor2/2带last_active、ackpending0、redelivered0、pending0；stream messages1/bytes26/first_seq2/last_seq2/num_subjects1；顶层memory26/bytes26，1 normalized event PASS。无服务端改动。
 - **当前基线v0.193.0**：Rust总**250**、参考差分**145/520**（raw2+official async-nats143，S40–S182）；fmt/clippy/全量回归/干净WSL通过；版本v0.193.0、44场景/220图。
+
+## v0.194.0（S183：STREAM.PURGE的deny_purge拒绝）
+
+- **上游依据**：jetstream_api.go STREAM.PURGE约4324–4336行：sealed检查后cfg.DenyPurge→NewJSStreamPurgeFailedError(errors.New("stream purge not permitted")) code500/err_code10110，在校验/执行purge前return。
+- **S183先失败后修复**：official async-nats memory ORDERS deny_purge=true发orders.a a1(seq1)成功；stream.purge()参考typed错误JetStream code500/ErrorCode(10110)/description `stream purge not permitted`，stream保持messages1/bytes26/first_seq1/last_seq1/num_subjects1，API total2/errors1；候选修复前返回PurgeResponse{purged1}并清空，messages0/first_seq2/errors0。
+- **修复**：STREAM.PURGE获取stream后检查config deny_purge==true，返回js_error("stream_purge_response",500,10110,"stream purge not permitted")，不修改stream；统一API计数记录error。修复后typed错误、API计数、stream状态与参考一致，1 normalized event PASS。deny_delete=true的STREAM.MSG.DELETE与sealed检查未实现。
+- **当前基线v0.194.0**：Rust总**251**、参考差分**146/521**（raw2+official async-nats144，S40–S183）；fmt/clippy/全量回归/干净WSL通过；版本v0.194.0、44场景/220图。
