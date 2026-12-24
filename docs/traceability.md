@@ -1490,3 +1490,9 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 
 - v0.146.0 S137：CONSUMER.UPDATE改变inactive_threshold时刷新inactive_since，重建deadline；D7 push durable无阈值，700ms后update设1s，600ms后仍存在；1事件PASS。总205/100/475。
 - v0.150.0 扩展S136：update省略阈值移除config键；effective threshold对非durable且config阈值0使用默认5s。E6与D6初始20s，再update清除，6.5s后E6到期、D6保留；仍为同一S136的1事件。实际jitter/advisory/其它活跃语义、rate限速/sample采样仍缺，1.0未达到。
+## v0.148.0–v0.150.0（S138–S140 基础push令牌桶限速）
+
+- v0.148.0 S138：JsConsumer新增rate_tokens/rate_last_refill；push新消息按bps/8补充、burst=max_msg_size或1MiB，不足保留游标，10ms ticker重试；官方4000bps/70Bytes两消息首条立即、次条>=45ms，最终2/2 floor2/2 ack0；1事件PASS。
+- v0.149.0 S139：due_redeliveries与到期pending优先在共享bucket扣tokens；不足则保留到期状态，新消息不越过受限重投；官方NAK即时重投机>=45ms，最终delivered2/1 floor2/1 ack0；1事件PASS。
+- v0.150.0 S140：验证ack_wait到期重投复用同一bucket；官方1000bps/maxmsg70/ack_wait50ms，重投距首投>=150ms，最终2/1 floor2/1 ack0；1事件PASS。
+- 当前基线v0.150.0：Rust总208、参考差分103/478（raw2+official101）、官方async-nats客户端101个 S40–S140；干净WSL通过。仍缺：update tokens/burst精确old-rate结算、极低速率长期调度、多消息公平性、ACK唤醒组合、sample采样、account默认limits等；不能将基础S138–S140扩写为完整rate limiter 1:1，1.0未达到。
