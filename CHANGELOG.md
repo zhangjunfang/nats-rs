@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.156.0] - 2026-12-24
+
+- **继续完整 1:1：逐消息 reservation/debt 状态模型（无新增测试数）**：在 tokens 不足时立即扣减首条被阻塞消息的完整字节数形成负 debt，保存 rate_reserved_kind/seq 与 ready 时间；到期仅放行匹配消息且不重复扣 tokens，随后下一条可立即形成新 reservation。对应交付循环一次只挂起一条的顺序 Reserve 语义，不预排整个 VecDeque。
+- 回归：S138 三条连续 pacing、S141 降速/清零、S142 升速保留等待、S143 从0启用均通过；完整106差分/211 Rust测试全部通过。仍待补 burst 改变对既有 reservation、极低速率长链、ACK唤醒组合等官方差分；1.0 未达到。
+
 ## [0.155.0] - 2026-12-24
 
 - **验证 token bucket 连续多消息 pacing（扩展 S138，无新增服务端逻辑）**：原两条消息扩为三条预发布 a/b/c；rate_limit4000bps、max_msg_size70。第一条立即、第二条距第一条>=45ms、第三条距第二条>=25ms；最终 delivered3/3、floor3/3、ackpending0，1 normalized event PASS（同一 S138，测试/事件计数不变）。

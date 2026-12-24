@@ -39,4 +39,4 @@
 2. 处理等待期间 burst 缩小、多个 reserved 消息顺序、清零/升速/降速与设置更新。
 3. 用官方 nats-server v2.15.4 + async-nats 做确定性差分；必须保持干净 WSL 证据与版本同步。
 
-当前基线 v0.155.0：211 Rust 测试、106 参考差分/481 events、104 官方 async-nats harness；仍为 **未达 1.0**。
+当前基线 v0.156.0：211 Rust 测试、106 参考差分/481 events、104 官方 async-nats harness；仍为 **未达 1.0**。

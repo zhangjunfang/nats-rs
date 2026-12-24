@@ -409,6 +409,8 @@ struct JsConsumer {
     rate_last_refill: tokio::time::Instant,
     rate_bps: u64,
     rate_wait_until: Option<tokio::time::Instant>,
+    rate_reserved_kind: Option<u8>,
+    rate_reserved_seq: u64,
 }
 
 #[derive(Clone)]
@@ -3736,6 +3738,7 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
         }
         if rate_limit_bps == 0 {
             consumer.rate_wait_until = None;
+            consumer.rate_reserved_kind = None;
         }
     }
     if rate_limit_bps > 0 {
@@ -3772,7 +3775,17 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
                 + headers.as_ref().map_or(0, Vec::len)
                 + data.len()) as f64;
             if tokens + 1e-9 < message_size {
+                if consumer.rate_reserved_kind == Some(0)
+                    && consumer.rate_reserved_seq == *stream_seq
+                {
+                    consumer.rate_reserved_kind = None;
+                    allowed_due += 1;
+                    continue;
+                }
                 blocked_size = Some(message_size);
+                tokens -= message_size;
+                consumer.rate_reserved_kind = Some(0);
+                consumer.rate_reserved_seq = *stream_seq;
                 break;
             }
             tokens -= message_size;
@@ -3799,7 +3812,17 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
                     + headers.as_ref().map_or(0, Vec::len)
                     + data.len()) as f64;
                 if tokens + 1e-9 < message_size {
+                    if consumer.rate_reserved_kind == Some(1)
+                        && consumer.rate_reserved_seq == message.seq
+                    {
+                        consumer.rate_reserved_kind = None;
+                        allowed += 1;
+                        continue;
+                    }
                     blocked_size = Some(message_size);
+                    tokens -= message_size;
+                    consumer.rate_reserved_kind = Some(1);
+                    consumer.rate_reserved_seq = message.seq;
                     break;
                 }
                 tokens -= message_size;
@@ -3807,11 +3830,9 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
             }
         }
         consumer.rate_tokens = Some(tokens);
-        consumer.rate_wait_until = blocked_size.map(|size| {
+        consumer.rate_wait_until = blocked_size.map(|_| {
             let rate_bytes_per_second = rate_limit_bps as f64 / 8.0;
-            now + Duration::from_secs_f64(
-                ((size - tokens).max(0.0) / rate_bytes_per_second).max(0.001),
-            )
+            now + Duration::from_secs_f64(((-tokens).max(0.0) / rate_bytes_per_second).max(0.001))
         });
         messages.truncate(allowed);
     }
@@ -4861,6 +4882,8 @@ fn handle_js_api(
             rate_last_refill: tokio::time::Instant::now(),
             rate_bps: 0,
             rate_wait_until: None,
+            rate_reserved_kind: None,
+            rate_reserved_seq: 0,
         };
         let response = js_consumer_json(stream, stream_name, &consumer, "consumer_create_response");
         stream.consumers.insert(consumer_name, consumer);

@@ -1,7 +1,7 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-23（Asia/Shanghai）
-评估基线：`nats-rs v0.155.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.156.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
 
 ## 结论
@@ -29,7 +29,7 @@
 
 ## 执行门禁
 
-1. **当前已通过**：Rust 原生测试 + 官方 `async-nats 0.53.0` 对官方 `nats-server v2.15.4` 的参考差分；干净 WSL 环境每版重跑，证据在 `artifacts/verification/v0.155.0/summary.json`。
+1. **当前已通过**：Rust 原生测试 + 官方 `async-nats 0.53.0` 对官方 `nats-server v2.15.4` 的参考差分；干净 WSL 环境每版重跑，证据在 `artifacts/verification/v0.156.0/summary.json`。
 2. **1.0 前置**：补齐持久化、集群、完整 JetStream、完整账户安全/传输/配置与监控等 P0 能力，并用官方参考差分覆盖核心业务场景；在此之前不得把 `0.x` 或局部通过称为 1.0。
 3. **达到 1.0 后**：执行多语言官方客户端测试并修复暴露的问题；随后集中重构；之后执行性能 A/B 与各场景阈值，全部有干净可复现证据后再发布 `1.0.0`。
 4. 本评估不改变当前每轮的发布流程：保持 `0.x` 版本、代码/文档/标签同步、干净 WSL 验证、推送 GitHub。
@@ -41,7 +41,7 @@
 - P1：完整配置/CLI/热重载/运维监控，补齐显式 501 的状态。
 - 随后按上面的 1.0 门禁执行多语言客户端矩阵、重构、性能 A/B，再重新评估。
 
-## P1已修复并关闭（v0.155.0）：push ACK无条件refill信号导致历史游标
+## P1已修复并关闭（v0.156.0）：push ACK无条件refill信号导致历史游标
 
 - **解决**：对照上游`processAck`的`needSignal`，ACK仅在`max_ack_pending>0 && len(pending)>=max_ack_pending`时调用`signalNewMessages`。候选`js_ack_inner`现计算`ack_needs_signal`（移除pending前、含exhausted分支）并仅饱和时触发`js_push_deliver`；普通ACK不再无谓同步全扫旧filter到EOF。确定性S126已加入通过套件：先发布a并接收/ACK，再发布非匹配b,c，update filter_subjects→b,c，update后150ms静默；新publish d后参考与候选均交付历史b,c与新d，3 normalized events PASS。原先并发交错探索草案仍保留作时序背景，不作为通过测试。
 
@@ -72,7 +72,7 @@
 3. file 持久化/重启、cluster/replication/routing、完整安全与协议范围等 P0。
 4. 仅在到达 1.0 后启动多语言矩阵、集中重构、性能 A/B。
 
-## v0.155.0 评估后的实现清单（仅规划，以下业务行为尚未完成）
+## v0.156.0 评估后的实现清单（仅规划，以下业务行为尚未完成）
 
 ### 1. rate_limit 实际令牌桶（最高优先）
 - 上游依据：consumer.mu保护setRateLimit把rate_limit_bps按bits/8转bytes/s，burst取max_msg_size或服务器MaxPayload；交付前Reserve满足后延迟发送，更新limit保留已有tokens。
@@ -87,24 +87,28 @@
 
 ### 4. account/JetStream默认limits与priority/pin
 - account/stream limits默认request继承、priority groups/pinned客户端、pause、flow-control stalled与集群属于更大P0；保持未完成声明。
-### v0.155.0 状态更新：基础 rate limit 令牌桶已开始实现
+### v0.156.0 状态更新：基础 rate limit 令牌桶已开始实现
 
 - 已实现：push 新消息交付前补充 tokens（rate_limit_bps/8 字节/秒），burst=stream.max_msg_size 或 1MiB；不足时本轮不交付，ticker 每 10ms 重试；S138 官方 4000bps/max_msg_size70 两条消息的时间间隔至少45ms及最终状态通过。
 - 仍未实现/未验证：既有 pending redelivery 限速、update 时 tokens/burst 精确上游语义、极低速率长期调度、其它消费模式和性能边界。不能把基础 S138 扩写为完整限速模块完成。
-### v0.155.0 后续探测：rate_limit 清零不会撤销已发生的旧速率等待
+### v0.156.0 后续探测：rate_limit 清零不会撤销已发生的旧速率等待
 
 - 运行扩展 S141 探测：rate4000bps 降1000bps 后再发布第三条，并在其待交付期间 update rate_limit=0。官方参考约319ms后才释放第三条，表现为此前已 Reserve 的旧速率延迟仍完成；候选现行10ms ticker 清限速后立即释放，行为可能不一致。
 - 该扩展断言未通过（候选/参考的具体分支需继续隔离），已撤销未提交测试扩展；S141 通过的仍在库基线仅证明旧速率tokens结算与降速，不证明清零取消已调度等待。正式实现前需按上游 rate.Limiter Reserve 语义保存 next_ready/debt 或取消策略并做官方差分。
-### v0.155.0 状态更新：清零保留已经发生的旧速率等待
+### v0.156.0 状态更新：清零保留已经发生的旧速率等待
 
 - 修复：JsConsumer记录rate_wait_until；rate_limit>0时tokens不足计算首条被阻塞消息的预计ready时刻并保存；清为0时保留该等待，ticker仍唤醒即使配置速率0，待到期才清除并交付。非零更新会清除旧等待按新速率重算。
 - 官方S141扩展现覆盖第三条c：降速1000bps后发布时旧速率需约300ms，期间update rate_limit=0仍须等待约300-320ms才交付；参考与候选归一化监控及最终delivered3/3 floor3/3 ackpending0通过。仍仅验证该降速后清零组合；升速/其它burst重算、Reserve debt在复杂更新下的完整上游语义仍待覆盖。
-### v0.155.0 后续：rate 提升与已等待交付存在上游异步竞态
+### v0.156.0 后续：rate 提升与已等待交付存在上游异步竞态
 
 - 探测流程：R12 rate1000bps，首条交付后30ms发布第二条并进入约300ms等待；再等50ms update为8000bps，目标观察第二条是否加速。
 - 两次探测参考分别观察到约90ms与284.6ms，说明上游update setRateLimit经goroutine异步执行，与已Reserve的sleep发生竞态；不能用固定阈值建立确定性加速/不加速断言。候选当前sync更新可能稳定加速，但本轮无法以该不稳定场景宣称1:1或提交测试；S142探测已撤销，未计入基线。
 - 后续需用可控时钟或可观测同步点（例如等待限速配置/监控生效并证明旧Reserve状态）隔离竞态，再实现精确Reserve/debt模型。该探测不构成新增通过。
-### v0.155.0 更正：rate 提升保留已等待 Reserve 是确定性差异
+### v0.156.0 更正：rate 提升保留已等待 Reserve 是确定性差异
 
 - 前一节把参考的90ms/284.6ms归因异步竞态不准确：测试依次调用参考再候选，第一次失败发生在候选（参考已通过>=180），第二次把断言改为<150后失败发生在参考（约284.6ms）；两次结果实际一致且可复现。
 - 真实差异：rate_limit升速不会加速已经进入旧速率等待/Reserve的消息。候选此前非零更新清rate_wait_until导致提前到约90ms；v0.153改为任何rate更新都保留已有rate_wait_until，到期后再按更新后的tokens处理。S142参考与候选均>=180ms（约284ms）并监控一致。降速/清零已有S141覆盖；等待期间burst变化等另行覆盖前仍保持未完成声明。
+### v0.156.0：逐消息 reservation/debt 状态模型（继续完整1:1，不采纳缩小范围）
+
+- 用户明确选择继续完整1:1。rate 限速扩展为单条在下游等待的显式 reservation：rate_reserved_kind(0重投/1新交付)、rate_reserved_seq、负 tokens debt、rate_wait_until。Reserve时立即从tokens扣完整消息字节使debt可为负；到期只放行匹配seq/kind，不重复扣费；随后下一消息可立即建立新的reservation，形成顺序逐消息Reserve/debt。
+- 该模型对应当前单交付循环一次只挂起一条的语义，不预先把全部消息排成VecDeque；S138三条 pacing、S141降速/清零、S142升速保留等待、S143启用全部通过。仍需官方差分补：burst改变对既有reservation、更多消息/极低速率、ACK唤醒与reservation交互、服务器实际Reserve顺序与我们的单挂起近似在高并发下的差异。
