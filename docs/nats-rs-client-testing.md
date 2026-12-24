@@ -1046,5 +1046,13 @@
 - **真实修复**：js_parse_create补齐默认后sealed==true返回js_error(500,10052,"stream configuration for create can not be sealed")；STREAM.PURGE先于deny_purge检查sealed==true，返回js_error("stream_purge_response",400,10109,"invalid operation on sealed stream")。STREAM.MSG.DELETE的sealed优先级尚未验证。
 - **v0.196.0 计数**：Rust总 **253**、参考差分 **148测试 / 523 normalized events**（raw Rust2 + 官方 async-nats146，S40–S185）；干净WSL通过；1.0仍未达到。
 
+### v0.197.0 新增：S186 sealed STREAM.MSG.DELETE优先级
+
+`s186_sealed_stream_rejects_message_delete_and_keeps_message_official_nats_rs_client_reference_differential`：
+
+- 官方`async-nats 0.53.0` memory ORDERS非sealed发orders.a a1(seq1)成功，update_stream sealed=true成功；`stream.delete_message(1).await`参考typed错误`JetStream(Error { code: 400, err_code: ErrorCode(10109), description: Some("invalid operation on sealed stream") })`；a1保持messages1/bytes26/first_seq1/last_seq1/num_subjects1，API total3/errors1。候选修复前Ok(true)并删除，messages0/first_seq2/errors0。
+- **真实修复**：STREAM.MSG.DELETE获取stream后、deny_delete检查前检查sealed==true，返回js_error("stream_msg_delete_response",400,10109,"invalid operation on sealed stream")，不修改stream。修复后typed错误、API total3/errors1、stream状态与参考一致，1 normalized event。其它sealed操作仍待审计。
+- **v0.197.0 计数**：Rust总 **254**、参考差分 **149测试 / 524 normalized events**（raw Rust2 + 官方 async-nats147，S40–S186）；干净WSL通过；1.0仍未达到。
+
 ### 1.0 release 门禁
 新增 [release-1.0-readiness.md](release-1.0-readiness.md)：当前仅单节点内存与部分协议/监控/安全子集，持久化、集群、完整JetStream/ordered/账户/传输等 P0 未完成，**未达到1.0，不创建v1.0.0**。官方多语言客户端测试矩阵、集中重构、性能A/B仅在达到1.0后启动，本轮未执行也不声称通过。

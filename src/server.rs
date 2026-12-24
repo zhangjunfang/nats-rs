@@ -4894,6 +4894,14 @@ fn handle_js_api(
                 "stream not found",
             ));
         };
+        if stream.config.get("sealed").and_then(Value::as_bool) == Some(true) {
+            return Some(js_error(
+                "stream_msg_delete_response",
+                400,
+                10109,
+                "invalid operation on sealed stream",
+            ));
+        }
         if stream.config.get("deny_delete").and_then(Value::as_bool) == Some(true) {
             return Some(js_error(
                 "stream_msg_delete_response",

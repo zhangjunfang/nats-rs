@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.196.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.197.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1768,3 +1768,10 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S185**：official async-nats先尝试直接create sealed=true并记录typed错误；再create非sealed ORDERS、update_stream sealed=true成功；stream.purge()参考/候选typed code400/ErrorCode(10109)/description invalid operation on sealed stream。最终stream messages0/bytes0/first_seq0/last_seq0，顶层streams1/memory0/bytes0，API total4/errors2，1 normalized event PASS。
 - **修复**：js_parse_create补齐默认后sealed==true返回js_error(500,10052,"stream configuration for create can not be sealed")；STREAM.PURGE先于deny_purge检查sealed==true，返回js_error("stream_purge_response",400,10109,"invalid operation on sealed stream")，不修改stream。STREAM.MSG.DELETE的sealed优先级未验证。
 - **当前基线v0.196.0**：Rust总**253**、参考差分**148/523**（raw2+official async-nats146，S40–S185）；fmt/clippy/全量回归/干净WSL通过；版本v0.196.0、44场景/220图。
+
+## v0.197.0（S186：sealed STREAM.MSG.DELETE优先级）
+
+- **上游依据**：jetstream_api.go STREAM.MSG.DELETE先检查sealed再检查denyDelete；sealed=true返回code400/err_code10109 `invalid operation on sealed stream`，不删除。候选缺sealed检查。
+- **S186先失败后修复**：official async-nats memory ORDERS非sealed发orders.a a1(seq1)成功，update_stream sealed=true成功；delete_message(1)参考typed错误JetStream code400/ErrorCode(10109)/description invalid operation on sealed stream，a1保持messages1/bytes26/first_seq1/last_seq1/num_subjects1，API total3/errors1。候选修复前Ok(true)并删除，messages0/first_seq2/memory0/errors0。
+- **修复**：STREAM.MSG.DELETE获取stream后、deny_delete检查前检查sealed==true，返回js_error("stream_msg_delete_response",400,10109,"invalid operation on sealed stream")，不修改stream。修复后typed错误、API total3/errors1、stream状态全部与参考一致，1 normalized event PASS。其它sealed操作仍待审计。
+- **当前基线v0.197.0**：Rust总**254**、参考差分**149/524**（raw2+official async-nats147，S40–S186）；fmt/clippy/全量回归/干净WSL通过；版本v0.197.0、44场景/220图。
