@@ -11927,6 +11927,69 @@ async fn run_official_ttl_expiry_terminates_pending_suite(
     vec![value]
 }
 
+async fn run_official_typed_account_info_suite(
+    binary: &Path,
+    client_port: u16,
+    monitor_port: u16,
+    store_dir: &Path,
+) -> Vec<Value> {
+    let child = Command::new(binary)
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &client_port.to_string(),
+            "-m",
+            &monitor_port.to_string(),
+            "--name",
+            "officialtypedaccountinfo",
+            "--jetstream",
+            "--store_dir",
+            &store_dir.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap_or_else(|e| panic!("start {}: {e}", binary.display()));
+    let _guard = ChildGuard(child);
+    connect_with_timeout(client_port);
+    connect_with_timeout(monitor_port);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{client_port}"))
+        .await
+        .expect("connect");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let _stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            max_bytes: 25,
+            ..Default::default()
+        })
+        .await
+        .expect("create typed account info stream");
+    let account = jetstream
+        .query_account()
+        .await
+        .expect("official async-nats typed query_account must parse ACCOUNT.INFO");
+    vec![json!({
+        "memory": account.memory,
+        "storage": account.storage,
+        "reserved_memory": account.reserved_memory,
+        "reserved_storage": account.reserved_storage,
+        "streams": account.streams,
+        "consumers": account.consumers,
+        "requests_total": account.requests.total,
+        "requests_errors": account.requests.errors,
+        "limits_max_memory": account.limits.max_memory,
+        "limits_max_storage": account.limits.max_storage,
+        "limits_max_streams": account.limits.max_streams,
+        "limits_max_consumers": account.limits.max_consumers,
+        "limits_max_ack_pending": account.limits.max_ack_pending,
+        "limits_max_bytes_required": account.limits.max_bytes_required,
+    })]
+}
+
 async fn run_official_rate_limit_nak_reserved_redelivery_suite(
     binary: &Path,
     client_port: u16,
@@ -16606,6 +16669,36 @@ async fn s158_ttl_expiry_terminates_pending_official_nats_rs_client_reference_di
     assert_eq!(a[0]["reserved_storage"], 0);
     eprintln!(
         "S158 max_age=500ms expires pending orders.a; consumer terminates TTL-evicted pending, ack_floor1/1 with last_active, stream zero messages/first_seq2/last_seq1; final reference/candidate normalized event: PASS (1 normalized event)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s159_typed_account_info_reports_reserved_memory_and_request_stats_official_nats_rs_client_reference_differential()
+ {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s159");
+    let ports = four_ports();
+    let a = run_official_typed_account_info_suite(&reference, ports[0], ports[1], &dir).await;
+    let b = run_official_typed_account_info_suite(&candidate, ports[2], ports[3], &dir).await;
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(a.len(), 1);
+    assert_eq!(b.len(), 1);
+    if a[0] != b[0] {
+        let mut d = Vec::new();
+        json_differences(&a[0], &b[0], "", &mut d);
+        panic!("S159 typed account info mismatch: {d:#?}");
+    }
+    assert_eq!(a[0]["streams"], 1);
+    assert_eq!(a[0]["memory"], 0);
+    assert_eq!(a[0]["storage"], 0);
+    assert_eq!(a[0]["reserved_memory"], 25);
+    assert_eq!(a[0]["reserved_storage"], 0);
+    assert_eq!(a[0]["requests_total"], 1);
+    assert_eq!(a[0]["requests_errors"], 0);
+    eprintln!(
+        "S159 official async-nats typed query_account parses ACCOUNT.INFO and reports one memory stream, reserved_memory25, requests total1/errors0; reference/candidate match: PASS (1 normalized event)"
     );
 }
 

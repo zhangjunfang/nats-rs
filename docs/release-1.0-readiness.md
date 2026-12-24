@@ -1,14 +1,14 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-23（Asia/Shanghai）
-评估基线：`nats-rs v0.169.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.170.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
 
 ## 结论
 
 **未达到 1.0 release；不创建 `v1.0.0` 标签或 release，继续 `0.x` 增量版本。**
 
-当前已对齐的是清晰的单节点内存子集，而不是 `nats-server v2.15.4` 的可替代实现。已通过官方 Rust `async-nats 0.53.0` 客户端的参考差分（S40–S158，119 个官方客户端 harness）证明已实现路径的协议/监控/状态机子集行为一致；但多个生产核心能力仍缺失，不能把子集零误差外推为全量 1:1。
+当前已对齐的是清晰的单节点内存子集，而不是 `nats-server v2.15.4` 的可替代实现。已通过官方 Rust `async-nats 0.53.0` 客户端的参考差分（S40–S159，120 个官方客户端 harness）证明已实现路径的协议/监控/状态机子集行为一致；但多个生产核心能力仍缺失，不能把子集零误差外推为全量 1:1。
 
 ## 门槛矩阵
 
@@ -29,7 +29,7 @@
 
 ## 执行门禁
 
-1. **当前已通过**：Rust 原生测试 + 官方 `async-nats 0.53.0` 对官方 `nats-server v2.15.4` 的参考差分；干净 WSL 环境每版重跑，证据在 `artifacts/verification/v0.169.0/summary.json`。
+1. **当前已通过**：Rust 原生测试 + 官方 `async-nats 0.53.0` 对官方 `nats-server v2.15.4` 的参考差分；干净 WSL 环境每版重跑，证据在 `artifacts/verification/v0.170.0/summary.json`。
 2. **1.0 前置**：补齐持久化、集群、完整 JetStream、完整账户安全/传输/配置与监控等 P0 能力，并用官方参考差分覆盖核心业务场景；在此之前不得把 `0.x` 或局部通过称为 1.0。
 3. **达到 1.0 后**：执行多语言官方客户端测试并修复暴露的问题；随后集中重构；之后执行性能 A/B 与各场景阈值，全部有干净可复现证据后再发布 `1.0.0`。
 4. 本评估不改变当前每轮的发布流程：保持 `0.x` 版本、代码/文档/标签同步、干净 WSL 验证、推送 GitHub。
@@ -173,3 +173,9 @@
 - **上游语义**：store删除TTL过期消息触发`storeUpdates`→`decStreamPending`→scoped `processTerm`，与S156/S157同一consumer pending终结路径；候选v0.167.0已将`js_expire_stream`接入`js_terminate_pending_for_removed_message`，本轮无需服务端改动。
 - **S158**：memory stream ORDERS `max_age=500ms`，发布`orders.a`后push R28收到a不ACK；等待850ms、调用官方`get_stream`刷新stream info（候选API处理开头触发js_expire_stream），等待80ms后观察`/jsz?consumers=1`。参考/候选一致：R28 delivered1/1、ack_floor1/1带last_active、num_ack_pending0、num_redelivered0、num_pending0；stream messages0、bytes0、first_seq2、last_seq1、无num_subjects/num_deleted；顶层reserved_memory/storage0，1 normalized event PASS。
 - **计数与边界**：Rust总 **226**、参考差分 **121/496**（raw2+official async-nats119，S40–S158）；该测试覆盖TTL过期后由API刷新触发的清理，不覆盖后台精确实时清理、续TTL/update max_age、其它TTL相位等。通配/seq/keep purge、极低速bps、sample_frequency、limits完整继承、file持久化、集群等P0未完成，**1.0仍未达到**。
+
+## v0.170.0 状态更新：ACCOUNT.INFO typed契约与请求统计（S159）
+
+- **上游依据**：`jetstream_api.go JSApiAccountInfoResponse`嵌入`JetStreamAccountStats`，`jetstream.go JetStreamAccountStats`包含memory/storage/reserved_memory/reserved_storage/streams/consumers/limits/api（JetStreamAPIStats level,total,errors,inflight）。官方async-nats `Account`要求`api`（Requests.total/errors）；候选响应已有`api`但total/errors硬编码0。
+- **S159先失败后修复**：官方typed`jetstream.query_account().await`在两进程均成功解析；参考Account memory0/storage0/reserved_memory25/reserved_storage0/streams1/consumers0/requests total1 errors0；候选除requests.total0外均一致。修复后ACCOUNT.INFO api使用`state.js_api_total/js_api_errors`，参考/候选typed Account与选定JSON字段完全一致，1 normalized event PASS。该测试也为此前仅S157覆盖的reserved_memory提供官方typed客户端解析证据。
+- **边界**：仅验证单个memory stream max_bytes25、成功路径、当前客户端可反序列化字段；file reserved_storage、account info错误响应、tiers、inflight等未单独验证。Rust总 **227**、参考差分 **122/497**（raw2+official async-nats120，S40–S159）；fmt/clippy/全量回归/干净WSL通过；通配/seq/keep purge、极低速bps、limits完整继承、file持久化、集群等P0未完成，**1.0仍未达到**。

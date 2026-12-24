@@ -4372,7 +4372,11 @@ fn handle_js_api(
                 "storage_max_stream_bytes": -1,
                 "max_bytes_required": false,
             },
-            "api": {"level": 5, "total": 0, "errors": 0},
+            "api": {
+                "level": 5,
+                "total": state.js_api_total,
+                "errors": state.js_api_errors,
+            },
         });
         return Some(response.to_string().into_bytes());
     }

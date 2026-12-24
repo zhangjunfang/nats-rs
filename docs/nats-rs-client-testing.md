@@ -824,5 +824,14 @@
 - 参考/候选一致：R28 delivered1/1、ack_floor1/1带last_active、num_ack_pending0、num_redelivered0、num_pending0；stream messages0、bytes0、first_seq2、last_seq1、无num_subjects/num_deleted；顶层reserved_memory/storage0，1 normalized event。该测试为TTL路径提供独立官方证据，本版无服务端逻辑改动。
 - **v0.169.0 计数**：Rust总 **226**、参考差分 **121测试 / 496 normalized events**（raw Rust2 + 官方 async-nats119，S40–S158）；干净WSL通过；1.0仍未达到。
 
+### v0.170.0 新增：S159 typed query_account与ACCOUNT.INFO请求统计
+
+`s159_typed_account_info_reports_reserved_memory_and_request_stats_official_nats_rs_client_reference_differential`：
+
+- 官方`async-nats 0.53.0`创建memory stream `ORDERS` `max_bytes=25`后调用typed `jetstream.query_account().await`；参考和候选均成功解析为官方`Account`结构。
+- 第一次差异：参考`requests.total=1`，候选`0`；其余typed字段一致（memory0、storage0、reserved_memory25、reserved_storage0、streams1、consumers0、limits一致）。
+- **真实修复**：ACCOUNT.INFO响应`api.total/errors`从固定0改为`state.js_api_total/js_api_errors`。修复后参考/候选typed Account所有被比较字段一致，1 normalized event；同时为reserved_memory提供typed客户端解析证据。
+- **v0.170.0 计数**：Rust总 **227**、参考差分 **122测试 / 497 normalized events**（raw Rust2 + 官方 async-nats120，S40–S159）；干净WSL通过；1.0仍未达到。
+
 ### 1.0 release 门禁
 新增 [release-1.0-readiness.md](release-1.0-readiness.md)：当前仅单节点内存与部分协议/监控/安全子集，持久化、集群、完整JetStream/ordered/账户/传输等 P0 未完成，**未达到1.0，不创建v1.0.0**。官方多语言客户端测试矩阵、集中重构、性能A/B仅在达到1.0后启动，本轮未执行也不声称通过。

@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.169.0）
+# 架构与并发模型（v0.170.0）
 
 ## 模块
 
@@ -91,7 +91,9 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.169.0 的事务边界
+## v0.170.0 的事务边界
+
+- **ACCOUNT.INFO 的 API 请求统计与typed客户端契约（S159）**：上游`jetstream_api.go JSApiAccountInfoResponse`嵌入`JetStreamAccountStats`（含`JetStreamTier`、`API JetStreamAPIStats`），返回memory/storage/reserved_memory/reserved_storage/streams/consumers/limits/api等字段。Rust `handle_js_api`的`INFO`响应此前把`api.total/errors`硬编码0；现在改为读取`state.js_api_total/js_api_errors`（当前处理中的INFO尚未计入，随后`publish_client_message`仍统一递增total）。S159使用官方`async-nats 0.53.0` typed `jetstream.query_account().await`成功反序列化候选/参考响应：创建max_bytes25 memory stream后两者均memory0、storage0、reserved_memory25、reserved_storage0、streams1、consumers0、requests total1/errors0，limits字段一致。该测试也为reserved_memory提供typed官方客户端证据。file storage reserved_storage、account info错误路径、tiers等仍未单独验证。
 
 - **TTL过期驱逐pending的独立验证（S158，无代码变更）**：`js_expire_stream`对`max_age`过期消息调用`js_terminate_pending_for_removed_message`（v0.167.0已实现）。S158在max_age=500ms、push R28收到a后pending未ACK的条件下等待850ms并调用`get_stream`刷新（会触发候选`handle_js_api`开头的`js_expire_stream`），随后观察：R28 delivered1/1、ack_floor1/1带last_active、ackpending0、redelivered0、pending0；stream messages0/bytes0/first_seq2/last_seq1、无num_subjects/num_deleted；顶层reserved_memory/storage0。参考与候选完全一致，因此本版只增加测试与文档，没有新增服务端逻辑。该验证仅覆盖单条消息TTL到期后通过API刷新触发；不声明后台精确实时清理、续TTL、流update max_age、其它消费者状态等完整TTL语义。
 

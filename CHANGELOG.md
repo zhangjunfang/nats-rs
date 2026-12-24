@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.170.0] - 2026-12-24
+
+- **修复 JetStream API `ACCOUNT.INFO` 的 `api.total/errors` 硬编码0（S159）**：使用官方`async-nats 0.53.0` typed `jetstream.query_account().await`验证ACCOUNT.INFO可反序列化并报告reserved_memory。创建memory stream ORDERS max_bytes25后，参考typed Account `reserved_memory=25,reserved_storage=0,streams=1,consumers=0,memory=0,requests.total=1,requests.errors=0`；候选除`requests.total=0`外均一致（候选响应`api`里的total/errors此前固定0）。
+- **上游依据**：`jetstream_api.go JSApiAccountInfoResponse`嵌入`JetStreamAccountStats`，其`API JetStreamAPIStats`含`level/total/errors`；ACCOUNT.INFO返回的request统计来自服务器/账户当前API计数（先计入已发生的stream create等请求），参考本次查询前为total1。
+- **修复**：`handle_js_api`的`INFO`响应`api`从`{"level":5,"total":0,"errors":0}`改为`{"level":5,"total":state.js_api_total,"errors":state.js_api_errors}`。响应尚未发出，后续统一计数仍照常递增。S159修复后typed query_account字段与参考完全一致，1 normalized event PASS。该测试也为此前仅S157覆盖的reserved_memory提供官方typed客户端解析证据；file reserved_storage仍未单独验证。
+- Rust总 **227**、参考差分 **122/497**（raw 2 + 官方 async-nats 120，S40–S159）；fmt/clippy/全量回归/干净 WSL 通过；通配/多filter/seq/keep purge、极低速调度、sample_frequency、limits完整继承、file持久化/集群等仍缺，**1.0 未达到**。
+
 ## [0.169.0] - 2026-12-24
 
 - **新增S158 TTL过期驱逐pending的独立官方差分（无新增服务端逻辑）**：memory stream `ORDERS` `max_age=500ms`，发布`orders.a`后推送`R28`收到a并保持pending未ACK；等待850ms后调用官方`get_stream`刷新stream info，再等待80ms读取`/jsz?consumers=1`。该场景命中`js_expire_stream`→`js_terminate_pending_for_removed_message` helper（v0.167.0引入，此前仅max_msgs/max_bytes有独立证据）。

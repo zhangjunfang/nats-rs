@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.169.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.170.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1584,3 +1584,10 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S158**：official async-nats，memory stream ORDERS `max_age=500ms`，发orders.a后push R28收到a不ACK；等待850ms并调用官方`get_stream`刷新（候选handle_js_api开头触发expire），80ms后读`/jsz?consumers=1`。参考/候选一致：R28 delivered1/1、ack_floor1/1带last_active、ackpending0、redelivered0、pending0；stream messages0、bytes0、first_seq2、last_seq1、无num_subjects/num_deleted；顶层reserved_memory/storage0；1 normalized event PASS。本版无服务端逻辑修改。
 - **边界**：仅单条消息TTL到期后API刷新触发；后台实时timer精度、续TTL/update max_age、其它TTL相位未覆盖。
 - **当前基线v0.169.0**：Rust总**226**、参考差分**121/496**（raw2+official async-nats119，S40–S158）；fmt/clippy/全量回归/干净WSL通过；版本v0.169.0、44场景/220图。
+
+## v0.170.0（S159：ACCOUNT.INFO typed契约与请求统计）
+
+- **上游依据**：`jetstream_api.go JSApiAccountInfoResponse`嵌入`JetStreamAccountStats`；其字段含memory/storage/reserved_memory/reserved_storage/streams/consumers/limits/api（JetStreamAPIStats level,total,errors,inflight）。官方async-nats `Account`要求`api` Requests.total/errors。
+- **S159**：official typed `jetstream.query_account().await`；创建memory stream ORDERS max_bytes25后，参考Account memory0/storage0/reserved_memory25/reserved_storage0/streams1/consumers0/requests total1/errors0；候选除requests.total0外一致。修复后响应api使用`state.js_api_total/js_api_errors`，参考/候选typed JSON字段完全相同，1 normalized event PASS。该测试也为此前仅S157覆盖的reserved_memory补充typed官方客户端解析证据。
+- **边界**：仅成功路径、单memory stream、max_bytes25；file reserved_storage/account info错误路径/tiers/inflight未单独验证。
+- **当前基线v0.170.0**：Rust总**227**、参考差分**122/497**（raw2+official async-nats120，S40–S159）；fmt/clippy/全量回归/干净WSL通过；版本v0.170.0、44场景/220图。
