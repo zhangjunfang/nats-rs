@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.182.0] - 2026-12-25
+
+- **修复合法Nats-Rollup校验短路后续discard=new全局限制（S171）**：v0.181.0的拒绝链把合法rollup header落入`None`分支，使全局max_msgs/max_bytes等检查被跳过。上游`memStore.storeRawMsg`只对“该subject已满且DiscardNewPer=true”的ErrMaxMsgsPerSubject按Nats-Rollup header豁免；全局MaxMsgs满且该subject未满（!asl）仍返回ErrMaxMsgs，不受rollup header豁免。
+- **S171**：official async-nats创建memory ORDERS：max_msgs=1、discard=New、allow_rollup=true（无per-subject替换）。publish orders.a old1(seq1)成功；再用`publish_with_headers`发orders.a rolled+`Nats-Rollup: sub`。参考返回typed publish ack error code503/err_code10077/description `maximum messages exceeded`，rolled不存储、old1保留；最终messages1/bytes28/first_seq1/last_seq1/num_subjects1，顶层memory28/bytes28。修复后候选typed错误与状态一致，1 normalized event PASS。
+- **修复**：将rollup header错误单独计算为rollup_rejection，合法时不再提前跳过后续检查；max_msg_size→rollup_rejection→discard=new+discard_new_per_subject满subject且无header拒绝→全局max_msgs→max_bytes顺序求值。全局max_msgs满时若该subject已满per-subject（asl=true，上游允许替换而非全局拒绝）则跳过全局拒绝；per-subject上限默认关闭时不产生该替换豁免。max_bytes满且asl=true时按旧subject大小判定是否可替换的细节尚未建模/验证。
+- Rust总 **239**、参考差分 **134/509**（raw 2 + 官方 async-nats 132，S40–S171）；fmt/clippy/全量回归/干净 WSL 通过；discard=new+asl满时的rollup replace成功路径、filtered seq purge、极低速调度、持久化/集群等仍缺，**1.0 未达到**。
+
 ## [0.181.0] - 2026-12-25
 
 - **修复`discard_new_per_subject`被忽略（S170）**：上游`memStore.storeRawMsg`在Discard=New、DiscardNewPer=true、该subject已有条数>=MaxMsgsPer且无Nats-Rollup header时返回`ErrMaxMsgsPerSubject`，经stream映射为publish ack error code503/err_code10077/description `maximum messages per subject exceeded`，不存储新消息。候选未读取该配置，仍按discard old驱逐同subject旧消息并接受新消息。

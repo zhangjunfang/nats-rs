@@ -925,5 +925,14 @@
 - **真实修复**：发布配置快照增加stream max_msgs_per_subject、discard_new_per_subject与exact subject消息数；discard=new+discard_new_per_subject+limit+count>=limit时返回503/10077/description并return，不调用store；在rollup header校验后、全局max_msgs/max_bytes前检查。有效rollup header+满per-subject豁免未单独验证。
 - **v0.181.0 计数**：Rust总 **238**、参考差分 **133测试 / 508 normalized events**（raw Rust2 + 官方 async-nats131，S40–S170）；干净WSL通过；1.0仍未达到。
 
+### v0.182.0 新增：S171 合法rollup header不短路discard=new全局限制
+
+`s171_rollup_header_does_not_bypass_global_discard_new_max_msgs_official_nats_rs_client_reference_differential`：
+
+- 官方`async-nats 0.53.0`创建memory ORDERS：max_messages=1、discard=New、allow_rollup=true（无per-subject替换）；publish orders.a old1(seq1)成功；再publish_with_headers orders.a rolled+`Nats-Rollup: sub`返回typed错误code503/ErrorCode(10077)/description `maximum messages exceeded`；rolled不存储、old1保留。
+- 参考/候选最终一致：messages1/bytes28/first_seq1/last_seq1/num_subjects1，顶层memory28/bytes28，1 normalized event。v0.181拒绝链合法header→None跳过全局max_msgs/max_bytes；上游仅对asl&&DiscardNewPer的per-subject错误按header豁免，全局MaxMsgs满且!asl仍拒绝。
+- **真实修复**：rollup header错误单独计算为rollup_rejection且不再短路后续检查；依次max_msg_size→rollup_rejection→discard=new+discard_new_per_subject满subject且无header拒绝→全局max_msgs→max_bytes。全局max_msgs满且subject达per-subject上限(asl=true)时允许替换路径。discard=new+asl满的rollup成功替换与max_bytes替换细节尚未验证。
+- **v0.182.0 计数**：Rust总 **239**、参考差分 **134测试 / 509 normalized events**（raw Rust2 + 官方 async-nats132，S40–S171）；干净WSL通过；1.0仍未达到。
+
 ### 1.0 release 门禁
 新增 [release-1.0-readiness.md](release-1.0-readiness.md)：当前仅单节点内存与部分协议/监控/安全子集，持久化、集群、完整JetStream/ordered/账户/传输等 P0 未完成，**未达到1.0，不创建v1.0.0**。官方多语言客户端测试矩阵、集中重构、性能A/B仅在达到1.0后启动，本轮未执行也不声称通过。

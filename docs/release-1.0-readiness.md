@@ -1,14 +1,14 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-23（Asia/Shanghai）
-评估基线：`nats-rs v0.181.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.182.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
 
 ## 结论
 
 **未达到 1.0 release；不创建 `v1.0.0` 标签或 release，继续 `0.x` 增量版本。**
 
-当前已对齐的是清晰的单节点内存子集，而不是 `nats-server v2.15.4` 的可替代实现。已通过官方 Rust `async-nats 0.53.0` 客户端的参考差分（S40–S170，131 个官方客户端 harness）证明已实现路径的协议/监控/状态机子集行为一致；但多个生产核心能力仍缺失，不能把子集零误差外推为全量 1:1。
+当前已对齐的是清晰的单节点内存子集，而不是 `nats-server v2.15.4` 的可替代实现。已通过官方 Rust `async-nats 0.53.0` 客户端的参考差分（S40–S171，132 个官方客户端 harness）证明已实现路径的协议/监控/状态机子集行为一致；但多个生产核心能力仍缺失，不能把子集零误差外推为全量 1:1。
 
 ## 门槛矩阵
 
@@ -29,7 +29,7 @@
 
 ## 执行门禁
 
-1. **当前已通过**：Rust 原生测试 + 官方 `async-nats 0.53.0` 对官方 `nats-server v2.15.4` 的参考差分；干净 WSL 环境每版重跑，证据在 `artifacts/verification/v0.181.0/summary.json`。
+1. **当前已通过**：Rust 原生测试 + 官方 `async-nats 0.53.0` 对官方 `nats-server v2.15.4` 的参考差分；干净 WSL 环境每版重跑，证据在 `artifacts/verification/v0.182.0/summary.json`。
 2. **1.0 前置**：补齐持久化、集群、完整 JetStream、完整账户安全/传输/配置与监控等 P0 能力，并用官方参考差分覆盖核心业务场景；在此之前不得把 `0.x` 或局部通过称为 1.0。
 3. **达到 1.0 后**：执行多语言官方客户端测试并修复暴露的问题；随后集中重构；之后执行性能 A/B 与各场景阈值，全部有干净可复现证据后再发布 `1.0.0`。
 4. 本评估不改变当前每轮的发布流程：保持 `0.x` 版本、代码/文档/标签同步、干净 WSL 验证、推送 GitHub。
@@ -251,3 +251,10 @@
 - **S170先失败后修复**：official async-nats memory ORDERS max_msgs_per_subject=1、discard=New、discard_new_per_subject=true。发a1(seq1)成功，a2被拒，随后b1成功。修复前候选接受a2(seq2)并驱逐a1，b1成seq3(first_seq2/last_seq3)；参考typed错误code503/ErrorCode(10077)/description并保留a1(seq1)、b1(seq2)。
 - **修复**：发布配置快照增加stream max_msgs_per_subject、discard_new_per_subject、当前exact subject消息数；在rollup header校验后、全局max_msgs/max_bytes之前增加discard=new+discard_new_per_subject+limit+count>=limit拒绝，沿用error ack JSON并return，不调用store；有效rollup header已在前面校验分支处理并在store中清理。修复后typed错误一致，最终messages2/bytes52/first_seq1/last_seq2/num_subjects2，1 normalized event PASS。rollup header+满per-subject豁免未单独验证。
 - **计数**：Rust总 **238**、参考差分 **133/508**（raw2+official async-nats131，S40–S170）；fmt/clippy/全量回归/干净WSL通过；filtered seq purge、通配purge subject、多filter混合、rollup keep、极低速bps、sample_frequency、limits完整继承、file持久化、集群等P0未完成，**1.0仍未达到**。
+
+## v0.182.0 状态更新：合法rollup header不短路discard=new全局限制（S171）
+
+- **上游依据**：memStore.storeRawMsg仅对asl && DiscardNewPer && Nats-Rollup header豁免ErrMaxMsgsPerSubject；全局MaxMsgs满且!asl仍ErrMaxMsgs。v0.181拒绝链合法header→None跳过后续全局max_msgs/max_bytes。
+- **S171**：official async-nats memory ORDERS max_msgs=1、discard=New、allow_rollup=true（无per-subject替换）；old1(seq1)成功，再用publish_with_headers发rolled+`Nats-Rollup: sub`。参考typed错误code503/ErrorCode(10077)/description `maximum messages exceeded`，rolled不存、old1保留；最终messages1/bytes28/first_seq1/last_seq1/num_subjects1，顶层memory28/bytes28，1 normalized event PASS。
+- **修复**：rollup header错误单独计算为rollup_rejection，合法时不再短路；依次max_msg_size→rollup_rejection→discard=new+discard_new_per_subject满subject且无header拒绝→全局max_msgs→max_bytes。全局max_msgs满但该subject达per-subject上限(asl=true)时允许替换路径，不全局拒绝。修复后typed错误和状态与参考一致。
+- **边界/计数**：discard=new+asl满时rollup成功替换路径、max_bytes满且asl=true的旧subject大小判定尚未建模/验证。Rust总 **239**、参考差分 **134/509**（raw2+official async-nats132，S40–S171）；fmt/clippy/全量回归/干净WSL通过；filtered seq purge、通配purge subject、极低速bps、sample_frequency、limits完整继承、file持久化、集群等P0未完成，**1.0仍未达到**。

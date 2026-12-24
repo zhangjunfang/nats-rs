@@ -5710,6 +5710,23 @@ fn publish_client_message(
             subject_message_count,
         )) = publish_config
         {
+            let rollup_rejection: Option<(i64, i64, String)> =
+                match js_header_value(headers, "Nats-Rollup").filter(|value| !value.is_empty()) {
+                    None => None,
+                    Some(rollup_value) => {
+                        if !allow_rollup || deny_purge {
+                            Some((500, 10111, "rollup not permitted".to_owned()))
+                        } else if rollup_value != "sub" && rollup_value != "all" {
+                            Some((
+                                500,
+                                10111,
+                                format!("rollup value invalid: {rollup_value:?}"),
+                            ))
+                        } else {
+                            None
+                        }
+                    }
+                };
             let rejection: Option<(i64, i64, String)> =
                 if max_msg_size >= 0 && payload.len() as i64 > max_msg_size {
                     Some((
@@ -5717,20 +5734,8 @@ fn publish_client_message(
                         10054,
                         "message size exceeds maximum allowed".to_owned(),
                     ))
-                } else if let Some(rollup_value) =
-                    js_header_value(headers, "Nats-Rollup").filter(|value| !value.is_empty())
-                {
-                    if !allow_rollup || deny_purge {
-                        Some((500, 10111, "rollup not permitted".to_owned()))
-                    } else if rollup_value != "sub" && rollup_value != "all" {
-                        Some((
-                            500,
-                            10111,
-                            format!("rollup value invalid: {rollup_value:?}"),
-                        ))
-                    } else {
-                        None
-                    }
+                } else if let Some(rejection) = rollup_rejection {
+                    Some(rejection)
                 } else if discard == "new"
                     && discard_new_per_subject
                     && max_msgs_per_subject > 0
@@ -5742,7 +5747,11 @@ fn publish_client_message(
                         10077,
                         "maximum messages per subject exceeded".to_owned(),
                     ))
-                } else if discard == "new" && max_msgs >= 0 && message_count >= max_msgs {
+                } else if discard == "new"
+                    && max_msgs >= 0
+                    && message_count >= max_msgs
+                    && !(max_msgs_per_subject > 0 && subject_message_count >= max_msgs_per_subject)
+                {
                     Some((503, 10077, "maximum messages exceeded".to_owned()))
                 } else if discard == "new"
                     && max_bytes >= 0
