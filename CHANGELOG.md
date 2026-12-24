@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.159.0] - 2026-12-24
+
+- **验证 upsized 消息超过 burst 时的负 debt 交付（扩展 S145，无新增服务端逻辑）**：stream max_msg_size 从100缩到50，consumer rate从2000→3000bps，使既有 R15 burst 重算为50；随后发布实际交付大小约83B的消息（大于burst50）。上游临时提高 Reserve burst 并保留 debt，候选负debt reservation同样能在限速后交付；最终 delivered3/3、floor3/3、ackpending0，1 normalized event PASS（同一 S145，计数不变）。
+- Rust总213、参考差分108/483（raw2+official106），版本0.159.0；干净WSL通过；1.0未达到。更长债务链、极低速率、ACK唤醒等仍待验证。
+
 ## [0.158.0] - 2026-12-24
 
 - **修复 rate_limit 更新时未按当前 stream max_msg_size 重算 burst（S145）**：更新 rate 发生变化时，把 stream 当前 max_msg_size（或1MiB）传入 js_apply，重设 consumer.rate_burst；单纯 stream max_msg_size 改变但 rate 未更新仍保留创建时 burst（S144）。

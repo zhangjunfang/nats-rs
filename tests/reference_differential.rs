@@ -10716,8 +10716,38 @@ async fn run_official_rate_limit_update_burst_recompute_suite(
         .expect("burst update messages ended")
         .expect("second burst update error");
     assert_eq!(second.payload.as_ref(), payload.as_slice());
+    let mut shrunk = stream.info().await.expect("get shrink cfg").config.clone();
+    shrunk.max_message_size = 50;
+    jetstream
+        .update_stream(shrunk)
+        .await
+        .expect("shrink stream max message size to50");
+    let _shrunk_rate: async_nats::jetstream::consumer::PushConsumer = stream
+        .update_consumer(async_nats::jetstream::consumer::push::Config {
+            durable_name: Some("R15".to_owned()),
+            deliver_subject: "_INBOX.s145.delivery".to_owned(),
+            filter_subject: "orders.>".to_owned(),
+            deliver_policy: async_nats::jetstream::consumer::DeliverPolicy::All,
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ack_wait: Duration::from_secs(30),
+            rate_limit: 3_000,
+            ..Default::default()
+        })
+        .await
+        .expect("rate2000 to3000 recomputes burst to50");
+    official_publish(&jetstream, "orders.oversized", payload.as_slice()).await;
+    let third = tokio::time::timeout(Duration::from_secs(2), messages.next())
+        .await
+        .expect(
+            "oversized delivery timeout: burst50 with 83B message needs temporary burst support",
+        )
+        .expect("burst update messages ended")
+        .expect("oversized delivery error");
+    assert_eq!(third.payload.as_ref(), payload.as_slice());
     first.ack().await.expect("ack burst first");
     second.ack().await.expect("ack burst second");
+    third.ack().await.expect("ack oversized third");
     client.flush().await.expect("flush burst acks");
     wait_push_acks(monitor_port);
     let mut value = http_json(monitor_port, "/jsz?consumers=1");
@@ -14743,11 +14773,11 @@ async fn s145_rate_limit_update_recomputes_burst_from_current_stream_max_msg_siz
     }
     let detail = &a[0]["account_details"][0]["stream_detail"][0]["consumer_detail"][0];
     assert_eq!(detail["name"], "R15");
-    assert_eq!(detail["delivered"]["consumer_seq"], 2);
-    assert_eq!(detail["ack_floor"]["consumer_seq"], 2);
+    assert_eq!(detail["delivered"]["consumer_seq"], 3);
+    assert_eq!(detail["ack_floor"]["consumer_seq"], 3);
     assert_eq!(detail["num_ack_pending"], 0);
     eprintln!(
-        "S145 R15 created at burst70; stream max grows100; consumer rate update1000→2000 recalculates burst to100, so83B delivery succeeds instead of sticking at old70; final2/2 floor2/2 ack0 official nats.rs client reference differential: PASS (1 normalized event)"
+        "S145 R15 created at burst70; stream max grows100; consumer rate update1000→2000 recalculates burst to100, so83B delivery succeeds instead of sticking at old70; then burst50 still delivers83B oversized message via temporary burst/debt; final3/3 floor3/3 ack0 official nats.rs client reference differential: PASS (1 normalized event)"
     );
 }
 

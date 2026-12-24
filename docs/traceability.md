@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.158.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.159.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1428,10 +1428,10 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - 计数Rust总**192**（库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分87）；参考差分87测试/**448 normalized events**（raw2+official85，其中S1243）；版本0.130.0、44场景/220图；Rust-only clean WSL通过（sha256固定官方参考回退）；旧Python本版未计通过；仍不覆盖account默认request limits/priority/pin、rate/sample行为、file/cluster等；1.0仍未达到，多语言/重构/A-B未启动。
 
 
-## v0.158.0（S125 pull filter_subjects数组更新）
+## v0.159.0（S125 pull filter_subjects数组更新）
 
 - 无新增服务端逻辑；验证filter_subjects多元素动态替换：[orders.a]→[orders.b,orders.c]后pending0→2，pull历史b,c并ACK；3 normalized events，实际PASS。
-- 计数Rust总**193**（库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分88）；参考差分88测试/**451 normalized events**（raw2+official86，S125三事件）；版本0.158.0、44场景/220图；Rust-only clean WSL通过（sha256固定官方参考回退）；旧Python本版未计通过；1.0仍未达到，多语言/重构/A-B未启动。开发中一次S57 double progress ACK失败，单独及随后完整88均PASS（既有长时重试时序，本版未改S57）。
+- 计数Rust总**193**（库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分88）；参考差分88测试/**451 normalized events**（raw2+official86，S125三事件）；版本0.159.0、44场景/220图；Rust-only clean WSL通过（sha256固定官方参考回退）；旧Python本版未计通过；1.0仍未达到，多语言/重构/A-B未启动。开发中一次S57 double progress ACK失败，单独及随后完整88均PASS（既有长时重试时序，本版未改S57）。
 
 
 ## v0.125.0（S119 pull等待timeout/idle heartbeat头）
@@ -1446,64 +1446,64 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - S126：先a交付ACK，b,c非匹配静默；update filter_subjects[a]→[b,c]后pending2且不立即交付；新publish d后交付历史b,c与新d并ACK；3 normalized events PASS。
 - 计数Rust总194、参考差分89/454（raw2+official87，S1263）；版本0.133.0、44场景/220图；Rust-only clean WSL通过；旧Python本版未计通过；1.0未达到。
 
-## v0.158.0（S127 reserved前缀更新拒绝矩阵）
+## v0.159.0（S127 reserved前缀更新拒绝矩阵）
 
 - 无新增服务端逻辑；验证js_reserved_deliver_subject全部前缀_R_./_GR_. /$GR./$JS.ACK/FC/SNAPSHOT/EVENT/$JS.domain.API。
 - S127：push旧inbox依次8个reserved update均Err，delivered0/pending0/no push_bound；之后旧inbox发布hello仍交付并ACK floor1/1；4 normalized events PASS。
-- 计数Rust总195、参考差分90/458（raw2+official88，S1274）；版本0.158.0、44场景/220图；Rust-only clean WSL通过；旧Python本版未计通过；1.0未达到。
+- 计数Rust总195、参考差分90/458（raw2+official88，S1274）；版本0.159.0、44场景/220图；Rust-only clean WSL通过；旧Python本版未计通过；1.0未达到。
 ## v0.135.0（S128 push清除headers_only/description/metadata）
 
 - 无新增服务端逻辑；验证S124清除字段语义在push交付路径。
 - S128：push初始headers_only=true/description before/metadata env before→update false/None/empty，updated.info断言清除；发布hello后收到完整payload/headers空；ACK后floor1/1；3 normalized events PASS。
 - 计数Rust总196、参考差分91/461（raw2+official89，S1283）；版本0.135.0、44场景/220图；Rust-only clean WSL通过；旧Python本版未计通过；1.0未达到。
 
-## v0.158.0（S129 pull清除filter_subjects）
+## v0.159.0（S129 pull清除filter_subjects）
 
 - 无新增服务端逻辑；验证pull update省略filters后从[orders.a]清空，pending0→2，历史b,c交付并ACK。
 - S129：初始只deliver a并ACK(delivered1/1 floor1/1 pending0)；update清除后pending2；pull b,c并ACK后delivered3/3 floor3/3 ack0；3 normalized events PASS。
-- 计数Rust总197、参考差分92/464（raw2+official90，S1293）；版本0.158.0、44场景/220图；Rust-only clean WSL通过；旧Python本版未计通过；1.0未达到。
+- 计数Rust总197、参考差分92/464（raw2+official90，S1293）；版本0.159.0、44场景/220图；Rust-only clean WSL通过；旧Python本版未计通过；1.0未达到。
 ## v0.137.0（S130动态配置传播，仅配置/监控层）
 
 - 真实修复：js_apply_consumer_update复制rate_limit_bps/sample_freq/inactive_threshold；官方push update 8000→16000 bits/s、sample10→50、inactive10s→20s，info/jsz一致。
 - S130仅验证配置传播，无消息流量，不验证令牌桶限速、采样统计、inactive删除业务行为；1 normalized event PASS。Rust总198、参考差分93/465（official91）；版本0.137.0、44场景/220图；干净WSL通过；1.0未达到。
 
-## v0.158.0（S131 pull创建rate_limit拒绝）
+## v0.159.0（S131 pull创建rate_limit拒绝）
 
 - 真实修复：pull模式创建设置rate_limit>0按上游返回400/10086 "consumer in pull mode can not have rate limit set"，不创建consumer；无rate pull正常。
-- S131 typed pull create rate_limit8000 Err，监控无consumer；随后无rate C1成功info rate_limit0；2 normalized events PASS。Rust总199、参考差分94/469（official92）；版本0.158.0、44场景/220图；干净WSL通过；实际限速/sample/inactive清理仍缺；1.0未达到。
-## v0.158.0（扩展S131：pull update rate_limit拒绝10086）
+- S131 typed pull create rate_limit8000 Err，监控无consumer；随后无rate C1成功info rate_limit0；2 normalized events PASS。Rust总199、参考差分94/469（official92）；版本0.159.0、44场景/220图；干净WSL通过；实际限速/sample/inactive清理仍缺；1.0未达到。
+## v0.159.0（扩展S131：pull update rate_limit拒绝10086）
 
 - 真实修复：已有pull更新添加rate_limit_bps>0也被官方拒绝10086；js_apply_consumer_update在通用复制前校验无deliver_subject且rate_limit_bps>0，返回400/10086且不应用更新。
-- S131扩展：创建rate8000拒绝；无rate创建成功info0；update已有pull加rate8000拒绝info仍0；3 normalized events PASS。Rust总199、参考差分94/469（raw22+official446）；版本0.158.0、44场景/220图；重新干净WSL通过；实际限速/sample统计/inactive清理仍缺；1.0未达到。
-## v0.158.0（S130扩展：清除动态设置）
+- S131扩展：创建rate8000拒绝；无rate创建成功info0；update已有pull加rate8000拒绝info仍0；3 normalized events PASS。Rust总199、参考差分94/469（raw22+official446）；版本0.159.0、44场景/220图；重新干净WSL通过；实际限速/sample统计/inactive清理仍缺；1.0未达到。
+## v0.159.0（S130扩展：清除动态设置）
 
-- 真实修复：update省略rate_limit_bps/sample_freq/inactive_threshold时移除旧键；官方info断言新值16000/50/20s后再次省略恢复0/0/0。S130扩展为2 normalized events PASS。Rust总199、参考差分94/469（raw22+official447）；仅配置/监控层，实际限速/采样/删除未实现；版本0.158.0，干净WSL通过。
+- 真实修复：update省略rate_limit_bps/sample_freq/inactive_threshold时移除旧键；官方info断言新值16000/50/20s后再次省略恢复0/0/0。S130扩展为2 normalized events PASS。Rust总199、参考差分94/469（raw22+official447）；仅配置/监控层，实际限速/采样/删除未实现；版本0.159.0，干净WSL通过。
 
-## v0.142.0–v0.158.0（S133–S136 inactive_threshold 活跃与默认生命周期）
+## v0.142.0–v0.159.0（S133–S136 inactive_threshold 活跃与默认生命周期）
 
 - v0.142.0 S133：等待pull请求到达刷新inactive_since；E2阈值1s，500ms发请求，1.2s仍存在num_waiting1；1事件PASS。总201/96/471。
 - v0.143.0 S134：ACK控制消息刷新inactive_since；P3阈值1s，600ms ACK，1.3s仍存在floor1/1；1事件PASS。总202/97/472。
 - v0.144.0 S135：pull waiter超时发送408并刷新inactive_since；E5阈值2s，1.2s超时，2.3s仍存在num_waiting0；1事件PASS。总203/98/473。
-- v0.158.0 S136：ephemeral未设/0阈值默认5s，durable无阈值保留；E6默认5s、D6无阈值，6.5s后E6 NotFound、D6仍在；1事件PASS。总204/99/474。
+- v0.159.0 S136：ephemeral未设/0阈值默认5s，durable无阈值保留；E6默认5s、D6无阈值，6.5s后E6 NotFound、D6仍在；1事件PASS。总204/99/474。
 - 范围：以上仅证明这些活跃事件和到期删除路径；未复制pull模式的随机调度jitter、advisory、提交/兴趣等全部语义。实际rate限速/sample采样等仍缺，1.0未达到。
-## v0.146.0–v0.158.0（S137与S136扩展）
+## v0.146.0–v0.159.0（S137与S136扩展）
 
 - v0.146.0 S137：CONSUMER.UPDATE改变inactive_threshold时刷新inactive_since，重建deadline；D7 push durable无阈值，700ms后update设1s，600ms后仍存在；1事件PASS。总205/100/475。
-- v0.158.0 扩展S136：update省略阈值移除config键；effective threshold对非durable且config阈值0使用默认5s。E6与D6初始20s，再update清除，6.5s后E6到期、D6保留；仍为同一S136的1事件。实际jitter/advisory/其它活跃语义、rate限速/sample采样仍缺，1.0未达到。
-## v0.148.0–v0.158.0（S138–S140 基础push令牌桶限速）
+- v0.159.0 扩展S136：update省略阈值移除config键；effective threshold对非durable且config阈值0使用默认5s。E6与D6初始20s，再update清除，6.5s后E6到期、D6保留；仍为同一S136的1事件。实际jitter/advisory/其它活跃语义、rate限速/sample采样仍缺，1.0未达到。
+## v0.148.0–v0.159.0（S138–S140 基础push令牌桶限速）
 
 - v0.148.0 S138：JsConsumer新增rate_tokens/rate_last_refill；push新消息按bps/8补充、burst=max_msg_size或1MiB，不足保留游标，10ms ticker重试；官方4000bps/70Bytes两消息首条立即、次条>=45ms，最终2/2 floor2/2 ack0；1事件PASS。
 - v0.149.0 S139：due_redeliveries与到期pending优先在共享bucket扣tokens；不足则保留到期状态，新消息不越过受限重投；官方NAK即时重投机>=45ms，最终delivered2/1 floor2/1 ack0；1事件PASS。
-- v0.158.0 S140：验证ack_wait到期重投复用同一bucket；官方1000bps/maxmsg70/ack_wait50ms，重投距首投>=150ms，最终2/1 floor2/1 ack0；1事件PASS。
-- 当前基线v0.158.0：Rust总208、参考差分103/478（raw2+official101）、官方async-nats客户端101个 S40–S140；干净WSL通过。仍缺：update tokens/burst精确old-rate结算、极低速率长期调度、多消息公平性、ACK唤醒组合、sample采样、account默认limits等；不能将基础S138–S140扩写为完整rate limiter 1:1，1.0未达到。
-## v0.153.0–v0.158.0（rate_limit 升速/启用/多消息覆盖）
+- v0.159.0 S140：验证ack_wait到期重投复用同一bucket；官方1000bps/maxmsg70/ack_wait50ms，重投距首投>=150ms，最终2/1 floor2/1 ack0；1事件PASS。
+- 当前基线v0.159.0：Rust总208、参考差分103/478（raw2+official101）、官方async-nats客户端101个 S40–S140；干净WSL通过。仍缺：update tokens/burst精确old-rate结算、极低速率长期调度、多消息公平性、ACK唤醒组合、sample采样、account默认limits等；不能将基础S138–S140扩写为完整rate limiter 1:1，1.0未达到。
+## v0.153.0–v0.159.0（rate_limit 升速/启用/多消息覆盖）
 
 - v0.153.0 S142：更正前轮90ms/284.6ms为候选/参考差异，非参考随机竞态。升速1000→8000bps不加速已经等待的旧Reserve；候选保留rate_wait_until，参考约284ms、候选>=180ms通过；最终2/2 floor2/2 ack0，1事件PASS。总210/105/480。
 - v0.154.0 S143：从0开启rate_limit1000bps初始化完整burst；等待生效后首条b<100ms交付消耗burst，随后c>=180ms等待；最终3/3 floor3/3 ack0，1事件PASS。总211/106/481。
-- v0.158.0 扩展S138：三条预发布a/b/c，4000bps/maxmsg70，首条立即、次条>=45ms、第三条距第二条>=25ms，最终3/3 floor3/3 ack0；同1事件PASS，计数不变。
+- v0.159.0 扩展S138：三条预发布a/b/c，4000bps/maxmsg70，首条立即、次条>=45ms、第三条距第二条>=25ms，最终3/3 floor3/3 ack0；同1事件PASS，计数不变。
 - 仍未全面覆盖：很长多消息Reserve/debt链、极低速率长期调度、等待期间burst改变、ACK唤醒组合、sample frequency、account/JetStream limits等；1.0未达到。
-## v0.157.0–v0.158.0（S144–S145 burst生命周期）
+## v0.157.0–v0.159.0（S144–S145 burst生命周期）
 
 - v0.157.0 S144：consumer创建时保存rate_burst（stream.max_msg_size>0否则1MiB）；之后仅更新stream.max_msg_size不重建既有limiter。R14初始max70 burst70，stream缩至50后仍保留burst70，第三条83? 实际交付消息约>50<70仍可发送；最终3/3 floor3/3 ack0，1事件PASS。总212/107/482。
-- v0.158.0 S145：rate_limit更新且值改变时按当时stream.max_msg_size重算consumer.rate_burst。R15创建max70 burst70；stream增至100；consumer rate1000→2000bps后burst100，约83B消息能交付而非旧70永久卡住；最终2/2 floor2/2 ack0，1事件PASS。总213/108/483。
+- v0.159.0 S145：rate_limit更新且值改变时按当时stream.max_msg_size重算consumer.rate_burst。R15创建max70 burst70；stream增至100；consumer rate1000→2000bps后burst100，约83B消息能交付而非旧70永久卡住；最终2/2 floor2/2 ack0，1事件PASS。总213/108/483。
 - 仍未覆盖：等待中burst改变对已有reservation、更多Reserve/debt链、极低速率、ACK唤醒组合、sample_frequency等；1.0未达到。
