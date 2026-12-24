@@ -2,12 +2,12 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.164.0）
+## 已验证基线（v0.165.0）
 
-- Rust 测试 220 通过；参考差分 115 测试 / 490 normalized events；官方 async-nats harness 113 个，S40–S152。
+- Rust 测试 221 通过；参考差分 116 测试 / 491 normalized events；官方 async-nats harness 114 个，S40–S153。
 - 官方 reference 固定 nats-server v2.15.4，SHA256 `4ef06dde54af54896b9ea41baf3a1a72ff45ef7de4f345ea73e7d9f987086e7c`。
-- 干净 WSL 证据在 `artifacts/verification/v0.164.0/`。
-- v0.162 修复 reservation 等待期间 ACK/NAK 的交付顺序并新增 S147–S149；v0.163 修复已选 redelivery 等待期间原交付 ACK 后仍按原 reservation 投递并新增 S150；v0.164 保存已选 pmsg 快照跨 STREAM.MSG.DELETE 并补齐删除 pending/first_seq 语义，新增 S151–S152。
+- 干净 WSL 证据在 `artifacts/verification/v0.165.0/`。
+- v0.162 修复 reservation 等待期间 ACK/NAK 的交付顺序并新增 S147–S149；v0.163 修复已选 redelivery 等待期间原交付 ACK 后仍按原 reservation 投递并新增 S150；v0.164 保存已选 pmsg 快照跨 STREAM.MSG.DELETE 并补齐删除 pending/first_seq 语义，新增 S151–S152；v0.165 修复全量 STREAM.PURGE 的 consumer pending/ack_floor 收束，新增 S153。
 
 ## 阶段 A：完成当前 rate_limit 语义（第一优先）
 
@@ -15,9 +15,10 @@
 2. 已覆盖（v0.162.0）：等待中的新交付 reservation 遇到 NAK 不抢占（S147）；等待中的 ACK 不取消/提前释放 reservation（S148）；已预留高序号重投优先于后到的低序号 NAK 重投（S149）。
 3. 已覆盖（v0.163.0）：正在等待 reservation 的已选 redelivery，其原 pending 被 ACK 删除后仍在旧等待到期时投递 dseq2；重建 consumer pending 但保持 store pending/ack_floor 的差异（S150）。
 4. 已覆盖（v0.164.0）：STREAM.MSG.DELETE 删除已选重投的存储副本后仍按旧 reservation 交付并重建 consumer-only pending（S151）；删除已选新交付的存储副本后仍交付，正常pending/floor2/2，stream first_seq/last_seq/num_deleted/bytes正确（S152）。等待中 TERM/WPI、删除其它consumer pending、TTL/max_msgs等其它驱逐路径尚未覆盖。
-5. 下一差分：极低 bps（例如 1–8bps）长期调度；更多消息及等待期间继续发布；等待中 TERM/WPI/配置更新；多消费者独立 bucket；等待期间 consumer 删除/pause/max_ack_pending 变化；其它删除/驱逐路径（TTL、purge、max_msgs/max_bytes）对待消费 pending 的终结。
-6. 若差分不符，先修 debt/reservation 状态机并回归 S138–S152。
-7. 完成标准：确定性官方差分、干净 WSL、同步版本与文档。
+5. 已覆盖（v0.165.0）：全量 STREAM.PURGE（无filter/seq/keep）在push R23已有pending时清除pending、写ack_last_active，将ack_floor推进到delivered1/new_first-1=1，stream first_seq2/last_seq1（S153）。过滤/seq/keep复杂purge、TTL/max_msgs/max_bytes等驱逐路径、等待中TERM/WPI、多consumer共享stream尚未覆盖。
+6. 下一差分：过滤/seq/keep purge的consumer双状态机；TTL到期/limits驱逐的pending终结；极低 bps长期调度；更多消息及等待期间继续发布；等待中 TERM/WPI/配置更新；多消费者独立 bucket；等待期间 consumer 删除/pause/max_ack_pending 变化。
+7. 若差分不符，先修 debt/reservation 或 stream-consumer 状态机并回归 S138–S153。
+8. 完成标准：确定性官方差分、干净 WSL、同步版本与文档。
 
 ## 阶段 B：sample_frequency
 

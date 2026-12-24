@@ -781,5 +781,15 @@
 - **真实修复**：`JsConsumer.rate_reserved_message`保存reservation选定`JsMessage`快照（kind0和kind1）；到期从快照取回已选pmsg而不依赖stream副本存在；`has_reserved_selection`阻止messages/due为空提前return。`STREAM.MSG.DELETE` handler按memstore `updateFirstSeq`更新first_seq/first_ts，并对有pending的consumer执行scoped terminate（移除pending、重算floor、更新ack_last_active），不清除reservation快照/debt/tokens。
 - **v0.164.0 计数**：Rust总 **220**、参考差分 **115测试 / 490 normalized events**（raw Rust2 + 官方 async-nats113，S40–S152）；干净WSL通过；1.0仍未达到。
 
+### v0.165.0 新增：S153 全量 STREAM.PURGE 收束 consumer pending 与 ack floor
+
+`s153_stream_purge_terminates_pending_and_moves_ack_floor_official_nats_rs_client_reference_differential`：
+
+- 官方 `async-nats 0.53.0` 创建 memory stream `ORDERS`、push durable `R23`（explicit、ack_wait30s），发布 `a` 并接收首交但不 ACK；调用官方 typed `stream.purge().await`，期待 `PurgeResponse{success:true,purged:1}`，等待60ms后观察 `/jsz?consumers=1`。
+- 修复前候选/参考差异：参考 ack_floor `1/1` 且带 `last_active`、num_ack_pending `0`；候选 ack_floor `0/0` 无 last_active、num_ack_pending `1`。
+- 修复后参考/候选一致：delivered1/1、ack_floor1/1（含last_active）、num_ack_pending0、num_redelivered0、num_pending0；stream messages0、bytes0、first_seq2、last_seq1，1 normalized event。
+- **真实修复**：`STREAM.PURGE` 全量分支（filter/seq/keep均缺省）在清空stream后对每个consumer `next_seq=max(next_seq,new_first_seq)`；清除`stream_seq<=new_first_seq-1`的pending；pending空时设ack_floor consumer=`delivered_consumer_seq`、stream=`new_first_seq-1`；原pending非空则写`ack_last_active`。过滤/seq/keep复杂purge仍未实现。
+- **v0.165.0 计数**：Rust总 **221**、参考差分 **116测试 / 491 normalized events**（raw Rust2 + 官方 async-nats114，S40–S153）；干净WSL通过；1.0仍未达到。
+
 ### 1.0 release 门禁
 新增 [release-1.0-readiness.md](release-1.0-readiness.md)：当前仅单节点内存与部分协议/监控/安全子集，持久化、集群、完整JetStream/ordered/账户/传输等 P0 未完成，**未达到1.0，不创建v1.0.0**。官方多语言客户端测试矩阵、集中重构、性能A/B仅在达到1.0后启动，本轮未执行也不声称通过。

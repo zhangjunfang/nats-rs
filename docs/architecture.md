@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.164.0）
+# 架构与并发模型（v0.165.0）
 
 ## 模块
 
@@ -91,7 +91,9 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.164.0 的事务边界
+## v0.165.0 的事务边界
+
+- **全量 STREAM.PURGE 的 consumer 状态收束（S153）**：上游`stream.purgeLocked`先`store.Purge`，随后对每个consumer调用`consumer.purge(start,lseq,isWider)`：全量场景`o.sseq=max(o.sseq,newFirstSeq)`、`o.asflr=max(asflr,newFirstSeq-1)`；遍历pending删除`seq<=asflr`的项（同时删除rdc），pending空时`adflr=dseq-1`、`asflr=sseq-1`，并调用`updateAcks`写入ack活动时间。Rust全量purge分支（filter/seq/keep均缺省）在删除所有messages并更新first_seq/first_ts/last_ts后，对每个consumer执行`next_seq=max(next_seq,new_first_seq)`，retain仅保留`stream_seq>new_first_seq-1`的pending，pending空时设置`ack_floor_consumer_seq=delivered_consumer_seq`、`ack_floor_stream_seq=new_first_seq-1`，若有pending被清除则更新`ack_last_active`。S153验证push R23已交付未ACK、stream.purge后ack_floor1/1、ack_last_active存在、pending0、stream零消息first_seq2/last_seq1。过滤/seq/keep purge以及TTL/限制驱逐的consumer语义仍未实现，不能把全量S153外推为完整purge语义。
 
 - **reservation 已选 pmsg 快照跨越 STREAM.MSG.DELETE（S151/S152）**：上游交付协程在 `ReserveN` 前已经选中 `pmsg`，流删除无法撤销这个本地持有；删除会调用 `decStreamPending`，对原 pending 走 scoped terminate，并由 memstore `removeMsg/updateFirstSeq` 更新消息计数与 first sequence/time。Rust 在 `JsConsumer` 增加 `rate_reserved_message: Option<JsMessage>`：创建kind=0/1 reservation时保存所选消息快照；到期时新交付从快照取回（并移除stream中同seq候选），重投在due列表定位或缺失时用快照补入；`has_reserved_selection` 防止messages/due为空时提前返回。`STREAM.MSG.DELETE` handler 删除首条时重算 `first_seq/first_ts`（空流 `last_seq+1`、first_ts置空），并从各consumer pending移除同seq（仅store_pending时重算floor，更新ack_last_active），不删除reservation快照。S151验证已选重投在删除后仍到期交付（consumer-only pending + floor保持1/1）；S152验证已选新消息删除后仍到期交付（正常pending，双ACK后floor2/2，stream state messages1/bytes25/first_seq1/last_seq2/num_deleted1）。
 

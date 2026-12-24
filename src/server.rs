@@ -4406,6 +4406,7 @@ fn handle_js_api(
         let seq_limit = request.get("seq").and_then(Value::as_u64);
         let filter = request.get("filter").and_then(Value::as_str);
         let keep = request.get("keep").and_then(Value::as_u64);
+        let full_purge = filter.is_none() && seq_limit.is_none() && keep.is_none();
         let mut eligible: Vec<u64> = stream
             .messages
             .values()
@@ -4443,6 +4444,32 @@ fn handle_js_api(
                 .values()
                 .last()
                 .map(|message| message.time.clone());
+        }
+        if full_purge {
+            // Upstream `stream.purgeLocked` calls `consumer.purge` for every
+            // consumer. For a full purge the new consumer stream cursor is the
+            // new first stream seq (last_seq+1), and all pending entries at or
+            // below that floor are terminated; an empty pending map moves the
+            // ack floor to the last delivered consumer seq and new first-1.
+            let new_first_seq = stream.first_seq;
+            let now = js_now();
+            for consumer in stream.consumers.values_mut() {
+                consumer.next_seq = consumer.next_seq.max(new_first_seq);
+                let had_pending = !consumer.pending.is_empty();
+                let purge_floor = new_first_seq.saturating_sub(1);
+                consumer
+                    .pending
+                    .retain(|stream_seq, _| *stream_seq > purge_floor);
+                if consumer.pending.is_empty() {
+                    consumer.ack_floor_consumer_seq = consumer.delivered_consumer_seq;
+                    consumer.ack_floor_stream_seq = purge_floor;
+                } else {
+                    js_recompute_ack_floor(consumer);
+                }
+                if had_pending {
+                    consumer.ack_last_active = Some(now.clone());
+                }
+            }
         }
         return Some(
             serde_json::json!({

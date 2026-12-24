@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.164.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.165.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1544,3 +1544,12 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S152**：push R22 rate1000bps/maxmsg70；a已交付，新b进入reservation后30ms删除seq2；参考/候选均收到已选b（距发布>=150ms），双ACK后consumer delivered2/2、floor2/2、ackpending0、redelivered0、pending0；stream messages1、bytes25、first_seq1、last_seq2、num_deleted1、num_subjects1；1 normalized event PASS。
 - **边界**：仅STREAM.MSG.DELETE直接删除已选seq的两种reservation；TTL/max_msgs/max_bytes/purge等其它驱逐路径、TERM/WPI、多consumer共享同stream删除、pause/config更新、极低速bps等仍待；sample_frequency、account/JetStream limits、持久化/集群等P0未完成，1.0未达到。
 - **当前基线v0.164.0**：Rust总**220**、参考差分**115/490**（raw2+official async-nats113，S40–S152）；fmt/clippy/全量回归/干净WSL通过；版本v0.164.0、44场景/220图。
+
+## v0.165.0（S153：全量 STREAM.PURGE 收束 consumer pending 与 ack floor）
+
+- **上游依据**：`stream.go purgeLocked`（约3201–3277行）store.Purge后对每个consumer调用`consumer.purge(start,lseq,isWider)`；全量无filter时start=新FirstSeq=旧LastSeq+1。`consumer.go purge`（约6800–6883行）：`o.sseq=max(o.sseq,sseq)`；`o.asflr=max(asflr,sseq-1)`；删除pending `seq<=asflr`并删rdc、updateAcks；pending空时`adflr=dseq-1,asflr=sseq-1`；updateAcks写ack活动时间。
+- **修复前**：S153候选与参考4处差异：ack_floor.consumer_seq参考1候选0；ack_floor.stream_seq参考1候选0；ack_floor.last_active参考有候选无；num_ack_pending参考0候选1。
+- **修复**：STREAM.PURGE handler新增`full_purge=filter/seq/keep均缺省`，全量分支在stream state更新后对每个consumer：`next_seq=max(next_seq,new_first_seq)`；retain保留`stream_seq>new_first_seq-1`的pending；pending空设ack_floor_consumer=delivered_consumer_seq、ack_floor_stream=new_first_seq-1（否则js_recompute）；若原来有pending则写ack_last_active=now。非全量分支仍为旧行为，不声称对齐过滤/seq/keep复杂consumer语义。
+- **S153**：official async-nats，memory stream ORDERS，push R23 explicit/ackwait30s；发a收首交不ACK，调用`stream.purge().await`。参考/候选最终delivered1/1、ack_floor1/1且带last_active、num_ack_pending0、num_redelivered0、num_pending0；stream messages0、bytes0、first_seq2、last_seq1，无num_deleted/num_subjects；1 normalized event PASS。
+- **边界**：仅全量purge+单push consumer；过滤/seq/keep、isWider/partial pending、多consumer、pull waiting、reservation活跃时purge、TTL/limits驱逐等仍待；sample_frequency、account/JetStream limits、持久化/集群等P0未完成，1.0未达到。
+- **当前基线v0.165.0**：Rust总**221**、参考差分**116/491**（raw2+official async-nats114，S40–S153）；fmt/clippy/全量回归/干净WSL通过；版本v0.165.0、44场景/220图。

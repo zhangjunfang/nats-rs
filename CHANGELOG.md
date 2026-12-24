@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.165.0] - 2026-12-24
+
+- **修复全量 STREAM.PURGE 未终结 consumer pending / 未推进 ack floor（S153）**：上游 `stream.purgeLocked` 在store 清除消息后调用每个 consumer 的 `consumer.purge`。对全量 purge，consumer 的 `sseq` 推到新 first seq（原 last_seq+1），所有 `pending.stream_seq <= sseq-1` 的项被删除并终止（含 rdc），pending 空时 ack_floor consumer=`dseq-1`（最后 delivered consumer seq）、stream=`sseq-1`（新 first-1），并写入 ack 活动时间。候选此前只删 `stream.messages` 并更新 first_seq，consumer pending 仍停留在1、floor仍0/0。
+- 现在全量 purge（无 filter/seq/keep）在更新stream first_seq/first_ts后，对每个consumer：`next_seq=max(next_seq,new_first_seq)`；移除 `stream_seq <= new_first_seq-1` 的pending；pending空时设置 ack_floor 为最后delivered consumer seq与新first-1，并记录`ack_last_active`。过滤/seq/keep purge的复杂consumer路径仍未实现，继续保留为差异。
+- **先失败后修复的官方差分（S153）**：memory stream `ORDERS`、push durable `R23` explicit、ack_wait30s；发布`a`并接收首交（不ACK），调用官方 `stream.purge().await`。修复前差异：参考 ack_floor1/1含last_active、num_ack_pending0；候选 ack_floor0/0无last_active、num_ack_pending1。修复后参考/候选一致：delivered1/1、ack_floor1/1、num_ack_pending0、num_redelivered0、num_pending0；stream messages0、bytes0、first_seq2、last_seq1，1 normalized event PASS。
+- Rust总 **221**、参考差分 **116/491**（raw 2 + 官方 async-nats 114，S40–S153）；fmt/clippy/全量回归/干净 WSL 通过；极低速长期调度、过滤purge、TTL/limits驱逐、sample_frequency、account/JetStream limits、持久化/集群等仍缺，**1.0 未达到**。
+
 ## [0.164.0] - 2026-12-24
 
 - **修复 rate_limit reservation 等待期间 STREAM.MSG.DELETE 删除已选消息导致交付丢失（S151/S152）**：上游交付协程在 `ReserveN` 前已经选中并持有 `pmsg`；`STREAM.MSG.DELETE` 会调用 `removeMsg`、`updateFirstSeq` 和 `decStreamPending`（对等待中的 pending 走 scoped terminate），但无法撤销协程本地的已选消息。候选此前唤醒时只从 `stream.messages` 查找，已删除时找不到就不会投递，且 `messages/due` 为空会提前返回。
