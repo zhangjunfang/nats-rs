@@ -816,5 +816,13 @@
 - **真实修复**：新增`js_reserved_bytes(streams)`汇总max_bytes>0 memory/file reservation；`/jsz`顶层与ACCOUNT.INFO使用该值。仅`/jsz`顶层reserved_memory由S157验证，ACCOUNT.INFO/file reserved_storage未单独验证。
 - **v0.168.0 计数**：Rust总 **225**、参考差分 **120测试 / 495 normalized events**（raw Rust2 + 官方 async-nats118，S40–S157）；干净WSL通过；1.0仍未达到。
 
+### v0.169.0 新增：S158 TTL过期驱逐pending（无服务端改动）
+
+`s158_ttl_expiry_terminates_pending_official_nats_rs_client_reference_differential`：
+
+- 官方`async-nats 0.53.0` memory stream `ORDERS` `max_age=500ms`，发布`orders.a`后push `R28` explicit/ackwait30s收到a但不ACK；等待850ms并调用`jetstream.get_stream("ORDERS").await`刷新info，再等80ms观察`/jsz?consumers=1`。候选refresh API开头的`js_expire_stream`触发TTL过期与helper。
+- 参考/候选一致：R28 delivered1/1、ack_floor1/1带last_active、num_ack_pending0、num_redelivered0、num_pending0；stream messages0、bytes0、first_seq2、last_seq1、无num_subjects/num_deleted；顶层reserved_memory/storage0，1 normalized event。该测试为TTL路径提供独立官方证据，本版无服务端逻辑改动。
+- **v0.169.0 计数**：Rust总 **226**、参考差分 **121测试 / 496 normalized events**（raw Rust2 + 官方 async-nats119，S40–S158）；干净WSL通过；1.0仍未达到。
+
 ### 1.0 release 门禁
 新增 [release-1.0-readiness.md](release-1.0-readiness.md)：当前仅单节点内存与部分协议/监控/安全子集，持久化、集群、完整JetStream/ordered/账户/传输等 P0 未完成，**未达到1.0，不创建v1.0.0**。官方多语言客户端测试矩阵、集中重构、性能A/B仅在达到1.0后启动，本轮未执行也不声称通过。

@@ -1,14 +1,14 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-23（Asia/Shanghai）
-评估基线：`nats-rs v0.168.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.169.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
 
 ## 结论
 
 **未达到 1.0 release；不创建 `v1.0.0` 标签或 release，继续 `0.x` 增量版本。**
 
-当前已对齐的是清晰的单节点内存子集，而不是 `nats-server v2.15.4` 的可替代实现。已通过官方 Rust `async-nats 0.53.0` 客户端的参考差分（S40–S157，118 个官方客户端 harness）证明已实现路径的协议/监控/状态机子集行为一致；但多个生产核心能力仍缺失，不能把子集零误差外推为全量 1:1。
+当前已对齐的是清晰的单节点内存子集，而不是 `nats-server v2.15.4` 的可替代实现。已通过官方 Rust `async-nats 0.53.0` 客户端的参考差分（S40–S158，119 个官方客户端 harness）证明已实现路径的协议/监控/状态机子集行为一致；但多个生产核心能力仍缺失，不能把子集零误差外推为全量 1:1。
 
 ## 门槛矩阵
 
@@ -29,7 +29,7 @@
 
 ## 执行门禁
 
-1. **当前已通过**：Rust 原生测试 + 官方 `async-nats 0.53.0` 对官方 `nats-server v2.15.4` 的参考差分；干净 WSL 环境每版重跑，证据在 `artifacts/verification/v0.168.0/summary.json`。
+1. **当前已通过**：Rust 原生测试 + 官方 `async-nats 0.53.0` 对官方 `nats-server v2.15.4` 的参考差分；干净 WSL 环境每版重跑，证据在 `artifacts/verification/v0.169.0/summary.json`。
 2. **1.0 前置**：补齐持久化、集群、完整 JetStream、完整账户安全/传输/配置与监控等 P0 能力，并用官方参考差分覆盖核心业务场景；在此之前不得把 `0.x` 或局部通过称为 1.0。
 3. **达到 1.0 后**：执行多语言官方客户端测试并修复暴露的问题；随后集中重构；之后执行性能 A/B 与各场景阈值，全部有干净可复现证据后再发布 `1.0.0`。
 4. 本评估不改变当前每轮的发布流程：保持 `0.x` 版本、代码/文档/标签同步、干净 WSL 验证、推送 GitHub。
@@ -167,3 +167,9 @@
 - **S157与差异**：memory stream ORDERS `max_bytes=25`（orders.a/b各25），a交付后pending未ACK，发b驱逐a并交付b，ACK b后consumer状态已与参考一致，唯一normalized差异为顶层`reserved_memory`参考25候选0。修复后S157通过：R27 delivered2/2、ack_floor2/2带last_active、num_ack_pending0、num_redelivered0、num_pending0；stream messages1/bytes25/first_seq2/last_seq2/num_subjects1、无num_deleted；顶层reserved_memory25、reserved_storage0，1 event PASS。该测试同时为max_bytes旧驱逐调用`js_terminate_pending_for_removed_message`提供独立官方证据。
 - **修复**：新增`js_reserved_bytes(streams)`，对每流`max_bytes>0`按storage（默认memory）饱和汇总memory/storage；`/jsz`顶层与JetStream API ACCOUNT.INFO的reserved_memory/reserved_storage使用该值。仅`/jsz`顶层reserved_memory经S157官方验证；ACCOUNT.INFO和file reserved_storage尚无官方差分；TTL驱逐未单独验证。
 - **计数**：Rust总 **225**、参考差分 **120/495**（raw2+official async-nats118，S40–S157）；fmt/clippy/全量回归/干净WSL通过；TTL驱逐独立差分、通配/seq/keep purge、极低速bps、sample_frequency、limits完整继承、file持久化、集群等P0未完成，**1.0仍未达到**。
+
+## v0.169.0 状态更新：TTL过期驱逐pending独立官方验证（S158）
+
+- **上游语义**：store删除TTL过期消息触发`storeUpdates`→`decStreamPending`→scoped `processTerm`，与S156/S157同一consumer pending终结路径；候选v0.167.0已将`js_expire_stream`接入`js_terminate_pending_for_removed_message`，本轮无需服务端改动。
+- **S158**：memory stream ORDERS `max_age=500ms`，发布`orders.a`后push R28收到a不ACK；等待850ms、调用官方`get_stream`刷新stream info（候选API处理开头触发js_expire_stream），等待80ms后观察`/jsz?consumers=1`。参考/候选一致：R28 delivered1/1、ack_floor1/1带last_active、num_ack_pending0、num_redelivered0、num_pending0；stream messages0、bytes0、first_seq2、last_seq1、无num_subjects/num_deleted；顶层reserved_memory/storage0，1 normalized event PASS。
+- **计数与边界**：Rust总 **226**、参考差分 **121/496**（raw2+official async-nats119，S40–S158）；该测试覆盖TTL过期后由API刷新触发的清理，不覆盖后台精确实时清理、续TTL/update max_age、其它TTL相位等。通配/seq/keep purge、极低速bps、sample_frequency、limits完整继承、file持久化、集群等P0未完成，**1.0仍未达到**。

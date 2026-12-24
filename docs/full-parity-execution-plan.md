@@ -2,12 +2,12 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.168.0）
+## 已验证基线（v0.169.0）
 
-- Rust 测试 225 通过；参考差分 120 测试 / 495 normalized events；官方 async-nats harness 118 个，S40–S157。
+- Rust 测试 226 通过；参考差分 121 测试 / 496 normalized events；官方 async-nats harness 119 个，S40–S158。
 - 官方 reference 固定 nats-server v2.15.4，SHA256 `4ef06dde54af54896b9ea41baf3a1a72ff45ef7de4f345ea73e7d9f987086e7c`。
-- 干净 WSL 证据在 `artifacts/verification/v0.168.0/`。
-- v0.162–v0.166见历史记录；v0.167修复max_msgs旧驱逐pending终结(S156)；v0.168独立验证max_bytes旧驱逐并修复`/jsz reserved_memory`汇总(S157)。
+- 干净 WSL 证据在 `artifacts/verification/v0.169.0/`。
+- v0.162–v0.166见历史记录；v0.167修复max_msgs旧驱逐pending终结(S156)；v0.168独立验证max_bytes旧驱逐并修复`/jsz reserved_memory`汇总(S157)；v0.169独立验证TTL过期驱逐pending(S158，无服务端改动)。
 
 ## 阶段 A：完成当前 rate_limit 语义（第一优先）
 
@@ -18,10 +18,11 @@
 5. 已覆盖（v0.165.0）：全量 STREAM.PURGE（无filter/seq/keep）在push R23已有pending时清除pending、写ack_last_active，将ack_floor推进到delivered1/new_first-1=1，stream first_seq2/last_seq1（S153）。过滤/seq/keep复杂purge、TTL/max_msgs/max_bytes等驱逐路径、等待中TERM/WPI、多consumer共享stream尚未覆盖。
 6. 已覆盖（v0.166.0）：filtered purge wider消费者仅终结被删pending、保留存活pending并推进floor（S154）；精确filter无剩余匹配时 start=slseq+1、写回delivered.stream_seq2/floor stream2（S155）。通配filter、多filter混合、seq/keep、isWider缺失pending等仍未有官方差分。
 7. 已覆盖（v0.167.0）：max_msgs=1旧消息驱逐时按subject匹配consumer的pending终止，随后b幸存/ACK，最终floor2/2、pending0（S156）。同helper也用于TTL/max_bytes删除但尚未有独立官方差分；通配filter/多filter/seq/keep purge、is_wider缺失pending等仍未有官方证据。
-8. 已覆盖（v0.168.0）：max_bytes=25旧驱逐独立的consumer终结证据；同时发现并修复`/jsz reserved_memory`未汇总memory stream的正max_bytes（S157）。TTL驱逐仍未有独立官方证据；ACCOUNT.INFO/file reserved_storage未单独验证。
-9. 下一差分：TTL到期驱逐pending终结的独立官方差分；ACCOUNT.INFO reserved报告、file storage/restart；通配filter/多filter/seq/keep purge；极低 bps长期调度；等待中 TERM/WPI/配置更新；多消费者独立 bucket；consumer删除/pause/max_ack_pending变化。
-10. 若差分不符，先修 debt/reservation 或 stream-consumer 状态机并回归 S138–S157。
-11. 完成标准：确定性官方差分、干净 WSL、同步版本与文档。
+8. 已覆盖（v0.168.0）：max_bytes=25旧驱逐独立的consumer终结证据；同时发现并修复`/jsz reserved_memory`未汇总memory stream的正max_bytes（S157）。ACCOUNT.INFO/file reserved_storage未单独验证；TTL随后由v0.169.0 S158独立覆盖。
+9. 已覆盖（v0.169.0）：max_age=500ms过期驱逐pending的独立官方差分；R28 delivered1/1、floor1/1带last_active、pending0；stream zero/first_seq2/last_seq1（S158）。该轮仅加测试/文档，无服务端逻辑变化。其它TTL相位、续期/update、后台实时清理仍需覆盖。
+10. 下一差分：ACCOUNT.INFO reserved报告、file storage/restart；通配filter/多filter/seq/keep purge；max_msgs_per_subject等驱逐；极低 bps长期调度；等待中 TERM/WPI/配置更新；多消费者独立 bucket；consumer删除/pause/max_ack_pending变化。
+11. 若差分不符，先修 debt/reservation 或 stream-consumer 状态机并回归 S138–S158。
+12. 完成标准：确定性官方差分、干净 WSL、同步版本与文档。
 
 ## 阶段 B：sample_frequency
 

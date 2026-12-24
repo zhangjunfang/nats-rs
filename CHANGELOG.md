@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.169.0] - 2026-12-24
+
+- **新增S158 TTL过期驱逐pending的独立官方差分（无新增服务端逻辑）**：memory stream `ORDERS` `max_age=500ms`，发布`orders.a`后推送`R28`收到a并保持pending未ACK；等待850ms后调用官方`get_stream`刷新stream info，再等待80ms读取`/jsz?consumers=1`。该场景命中`js_expire_stream`→`js_terminate_pending_for_removed_message` helper（v0.167.0引入，此前仅max_msgs/max_bytes有独立证据）。
+- **参考与候选一致**：TTL过期删除消息并终结该pending，R28 delivered `1/1`、ack_floor `1/1`且带`last_active`、num_ack_pending0、num_redelivered0、num_pending0；stream messages0、bytes0、first_seq2、last_seq1、无num_subjects/num_deleted；顶层reserved_memory/reserved_storage均0；1 normalized event PASS，本版未修改服务端代码。
+- Rust总 **226**、参考差分 **121/496**（raw 2 + 官方 async-nats 119，S40–S158）；fmt/clippy/全量回归/干净 WSL 通过；TTL其它相位/定时器/续TTL、通配/seq/keep purge、极低速调度、sample_frequency、limits完整继承、持久化/集群等仍缺，**1.0 未达到**。
+
 ## [0.168.0] - 2026-12-24
 
 - **S157验证max_bytes旧驱逐pending终结并修复`/jsz reserved_memory`未计入stream max_bytes**：memory stream `ORDERS` `max_bytes=25`（每条subject8+payload1+16=25），a（seq1）交付后pending未ACK，发布b（seq2）触发byte超限驱逐最旧a并交付b；ACK b后参考/候选consumer状态一致，但参考顶层`reserved_memory=25`、候选0，导致唯一normalized差异。

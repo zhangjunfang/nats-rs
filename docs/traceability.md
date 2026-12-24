@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.168.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.169.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1577,3 +1577,10 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S157**：official async-nats，memory stream ORDERS `max_bytes=25`（每条25B），a交付后R27 pending未ACK，发b触发超bytes驱逐a并交付b，ACK b后参考/候选consumer状态一致；唯一差异`reserved_memory`参考25候选0。修复后均R27 delivered2/2、ack_floor2/2带last_active、ackpending0、redelivered0、pending0；stream messages1/bytes25/first_seq2/last_seq2/num_subjects1/无num_deleted；顶层reserved_memory25、reserved_storage0；1 normalized event PASS。S157为max_bytes旧驱逐helper路径提供独立官方证据。
 - **修复**：新增`js_reserved_bytes(streams)`，对max_bytes>0的stream按storage（默认memory）饱和累加memory/storage reservation；`/jsz`顶层及JetStream API ACCOUNT.INFO使用该汇总。仅`/jsz`顶层reserved_memory由S157验证；ACCOUNT.INFO和file reserved_storage未单独验证；TTL驱逐仍未有独立官方差分。
 - **当前基线v0.168.0**：Rust总**225**、参考差分**120/495**（raw2+official async-nats118，S40–S157）；fmt/clippy/全量回归/干净WSL通过；版本v0.168.0、44场景/220图。
+
+## v0.169.0（S158：TTL过期驱逐pending独立验证，无代码变更）
+
+- **覆盖路径**：`js_expire_stream`对`max_age`过期消息调用`js_terminate_pending_for_removed_message`（v0.167.0已接入）；上游store TTL删除触发`storeUpdates`→`decStreamPending`→scoped processTerm。
+- **S158**：official async-nats，memory stream ORDERS `max_age=500ms`，发orders.a后push R28收到a不ACK；等待850ms并调用官方`get_stream`刷新（候选handle_js_api开头触发expire），80ms后读`/jsz?consumers=1`。参考/候选一致：R28 delivered1/1、ack_floor1/1带last_active、ackpending0、redelivered0、pending0；stream messages0、bytes0、first_seq2、last_seq1、无num_subjects/num_deleted；顶层reserved_memory/storage0；1 normalized event PASS。本版无服务端逻辑修改。
+- **边界**：仅单条消息TTL到期后API刷新触发；后台实时timer精度、续TTL/update max_age、其它TTL相位未覆盖。
+- **当前基线v0.169.0**：Rust总**226**、参考差分**121/496**（raw2+official async-nats119，S40–S158）；fmt/clippy/全量回归/干净WSL通过；版本v0.169.0、44场景/220图。
