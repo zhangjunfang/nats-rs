@@ -1,14 +1,14 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-23（Asia/Shanghai）
-评估基线：`nats-rs v0.204.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.205.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
 
 ## 结论
 
 **未达到 1.0 release；不创建 `v1.0.0` 标签或 release，继续 `0.x` 增量版本。**
 
-当前已对齐的是清晰的单节点内存子集，而不是 `nats-server v2.15.4` 的可替代实现。已通过官方 Rust `async-nats 0.53.0` 客户端的参考差分（S40–S193，154 个官方客户端 harness）证明已实现路径的协议/监控/状态机子集行为一致；但多个生产核心能力仍缺失，不能把子集零误差外推为全量 1:1。
+当前已对齐的是清晰的单节点内存子集，而不是 `nats-server v2.15.4` 的可替代实现。已通过官方 Rust `async-nats 0.53.0` 客户端的参考差分（S40–S194，155 个官方客户端 harness）证明已实现路径的协议/监控/状态机子集行为一致；但多个生产核心能力仍缺失，不能把子集零误差外推为全量 1:1。
 
 ## 门槛矩阵
 
@@ -29,7 +29,7 @@
 
 ## 执行门禁
 
-1. **当前已通过**：Rust 原生测试 + 官方 `async-nats 0.53.0` 对官方 `nats-server v2.15.4` 的参考差分；干净 WSL 环境每版重跑，证据在 `artifacts/verification/v0.204.0/summary.json`。
+1. **当前已通过**：Rust 原生测试 + 官方 `async-nats 0.53.0` 对官方 `nats-server v2.15.4` 的参考差分；干净 WSL 环境每版重跑，证据在 `artifacts/verification/v0.205.0/summary.json`。
 2. **1.0 前置**：补齐持久化、集群、完整 JetStream、完整账户安全/传输/配置与监控等 P0 能力，并用官方参考差分覆盖核心业务场景；在此之前不得把 `0.x` 或局部通过称为 1.0。
 3. **达到 1.0 后**：执行多语言官方客户端测试并修复暴露的问题；随后集中重构；之后执行性能 A/B 与各场景阈值，全部有干净可复现证据后再发布 `1.0.0`。
 4. 本评估不改变当前每轮的发布流程：保持 `0.x` 版本、代码/文档/标签同步、干净 WSL 验证、推送 GitHub。
@@ -402,3 +402,11 @@
 - **覆盖目的**：v0.202.0已实现UPDATE两约束；S191仅验证discard必须new，本轮验证discard=new但max_msgs_per_subject=-1仍不满足正数上限。
 - **S193**：official async-nats memory ORDERS初始discard Old/max_messages_per_subject=-1/discard_new_per_subject=false；typed update设discard New/max_messages_per_subject=-1/flag=true。参考typed错误JetStream code500/ErrorCode(10052)/description discard new per subject requires max msgs per subject > 0；typed get_stream info保持Old/false/-1。候选当前实现与参考一致，1 normalized event PASS，无src改动。
 - **计数**：Rust总 **261**、参考差分 **156/531**（raw2+official async-nats154，S40–S193）；fmt/clippy/全量回归/干净WSL通过；rollup keep、极低速bps、sample_frequency、limits完整继承、file持久化、集群等P0未完成，**1.0仍未达到**。
+
+## v0.205.0 状态更新：STREAM.UPDATE allow_msg_ttl不可禁用（S194）
+
+- **上游依据**：stream.go configUpdateCheckLocked拒绝old.AllowMsgTTL && !cfg.AllowMsgTTL，返回NewJSStreamInvalidConfigError("message TTL status can not be disabled")（code500/err_code10052）。typed update的false按默认省略，上游解码为false并拒绝；候选合并旧config后错误返回Ok。
+- **测试能力**：dev-dependency async-nats 0.53.0在ring/jetstream/server_2_10基础上启用server_2_11/server_2_12，使用官方typed allow_message_ttl/allow_message_schedules/allow_message_counter字段；版本不变，默认false字段仍按官方skip_serializing_if省略，现有157测试全量回归验证兼容性。
+- **S194先失败后修复**：official async-nats memory ORDERS allow_message_ttl=true创建成功typed info true；typed update设allow_message_ttl=false参考typed错误JetStream code500/ErrorCode(10052)/description message TTL status can not be disabled，typed get_stream info仍true。候选修复前返回Ok。
+- **修复**：STREAM.UPDATE合并前记录旧allow_msg_ttl与请求显式update_allow_msg_ttl；旧true而请求未明确true（false或省略默认）返回js_error("stream_update_response",500,10052,"message TTL status can not be disabled")，不修改stream。修复后typed错误code/err_code/description与最终true与参考一致，1 normalized event PASS。allow_msg_counter不可改、allow_msg_schedules不可禁用、persist_mode不可改等其它update限制待实现/验证。
+- **计数**：Rust总 **262**、参考差分 **157/532**（raw2+official async-nats155，S40–S194）；fmt/clippy/全量回归/干净WSL通过；rollup keep、极低速bps、sample_frequency、limits完整继承、file持久化、集群等P0未完成，**1.0仍未达到**。

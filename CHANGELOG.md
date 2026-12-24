@@ -2,6 +2,14 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.205.0] - 2026-12-25
+
+- **修复STREAM.UPDATE可禁用allow_msg_ttl（S194）**：上游`stream.go configUpdateCheckLocked`在discard_new_per检查后拒绝`old.AllowMsgTTL && !cfg.AllowMsgTTL`，返回NewJSStreamInvalidConfigError("message TTL status can not be disabled")（code500/err_code10052）。typed update把false按默认省略时上游把新配置解码为false并拒绝；候选合并旧config后错误返回Ok，未实现该单向不可逆约束。
+- **测试能力**：dev-dependency `async-nats 0.53.0`在原有ring/jetstream/server_2_10基础上显式启用server_2_11与server_2_12，以使用官方typed Config的allow_message_ttl/allow_message_schedules/allow_message_counter字段；不引入新的crate版本，默认false字段仍按官方skip_serializing_if规则省略，现有157测试回归验证兼容性。
+- **S194（先失败后修复）**：official async-nats创建memory ORDERS allow_message_ttl=true成功，typed info为true；typed update_stream设allow_message_ttl=false。参考返回typed错误`JetStream(Error { code: 500, err_code: ErrorCode(10052), description: Some("message TTL status can not be disabled") })`，typed get_stream info仍allow_message_ttl=true。候选修复前错误返回Ok。
+- **修复**：STREAM.UPDATE合并前记录旧allow_msg_ttl及请求显式update_allow_msg_ttl；旧true而请求未明确true（false或省略默认）时返回js_error("stream_update_response",500,10052,"message TTL status can not be disabled")，不修改stream。修复后typed错误code/err_code/description与最终true均与参考一致，1 normalized event PASS。allow_msg_counter不可改、allow_msg_schedules不可禁用、persist_mode不可改等其它update限制仍待实现/验证。
+- Rust总 **262**、参考差分 **157/532**（raw 2 + 官方 async-nats 155，S40–S194）；fmt/clippy/全量回归/干净 WSL 通过；rollup keep、极低速调度、持久化/集群等仍缺，**1.0 未达到**。
+
 ## [0.204.0] - 2026-12-25
 
 - **为UPDATE discard_new_per_subject的max_msgs_per_subject<=0分支补独立官方证据（S193，无代码改动）**：v0.202.0在STREAM.UPDATE已实现两条上游约束；S191只验证第一条（discard必须new），第二条max_msgs_per_subject>0此前仅实现未实测。本轮使用discard=new + max_messages_per_subject=-1仍不满足上限条件。

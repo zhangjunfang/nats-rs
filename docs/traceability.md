@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.204.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.205.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1823,3 +1823,11 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **覆盖目的**：v0.202.0已实现UPDATE两约束；S191仅验证discard必须new，本轮验证discard=new但max_msgs_per_subject=-1仍不满足正数上限。
 - **S193**：official async-nats memory ORDERS初始discard Old/max_messages_per_subject=-1/discard_new_per_subject=false；typed update设discard New/max_messages_per_subject=-1/flag=true。参考typed错误JetStream code500/ErrorCode(10052)/description discard new per subject requires max msgs per subject > 0；typed get_stream info保持Old/false/-1。候选现有v0.202.0校验与参考一致，1 normalized event PASS。
 - **当前基线v0.204.0**：Rust总**261**、参考差分**156/531**（raw2+official async-nats154，S40–S193）；fmt/clippy/全量回归/干净WSL通过；版本v0.204.0、44场景/220图；**不是1.0**。
+
+## v0.205.0（S194：STREAM.UPDATE allow_msg_ttl不可禁用）
+
+- **上游依据**：stream.go configUpdateCheckLocked拒绝old.AllowMsgTTL && !cfg.AllowMsgTTL，返回NewJSStreamInvalidConfigError("message TTL status can not be disabled")（code500/err_code10052）。typed update的false按默认省略，上游解码为false并拒绝；候选合并旧config后错误返回Ok。
+- **测试能力**：dev-dependency async-nats 0.53.0在ring/jetstream/server_2_10基础上启用server_2_11/server_2_12，使用官方typed allow_message_ttl/schedules/counter字段；版本不变，默认false字段仍省略，157测试全量回归验证兼容性。
+- **S194先失败后修复**：official async-nats memory ORDERS allow_message_ttl=true成功typed info true；typed update设false参考typed错误JetStream code500/ErrorCode(10052)/description message TTL status can not be disabled，typed get_stream info仍true。候选修复前返回Ok。
+- **修复**：STREAM.UPDATE合并前记录旧allow_msg_ttl与请求显式update_allow_msg_ttl；旧true而请求未明确true（false或省略默认）返回js_error("stream_update_response",500,10052,"message TTL status can not be disabled")，不修改stream。修复后typed错误及最终true与参考一致，1 normalized event PASS。其它update/业务限制待审计。
+- **当前基线v0.205.0**：Rust总**262**、参考差分**157/532**（raw2+official async-nats155，S40–S194）；fmt/clippy/全量回归/干净WSL通过；版本v0.205.0、44场景/220图；**不是1.0**。

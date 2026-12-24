@@ -14504,6 +14504,83 @@ async fn run_official_update_discard_new_per_subject_requires_positive_max_suite
     })]
 }
 
+async fn run_official_update_cannot_disable_allow_msg_ttl_suite(
+    binary: &Path,
+    client_port: u16,
+    monitor_port: u16,
+    store_dir: &Path,
+) -> Vec<Value> {
+    let child = Command::new(binary)
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &client_port.to_string(),
+            "-m",
+            &monitor_port.to_string(),
+            "--name",
+            "officialupdatecannotdisablettl",
+            "--jetstream",
+            "--store_dir",
+            &store_dir.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap_or_else(|e| panic!("start {}: {e}", binary.display()));
+    let _guard = ChildGuard(child);
+    connect_with_timeout(client_port);
+    connect_with_timeout(monitor_port);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{client_port}"))
+        .await
+        .expect("connect");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let created = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            allow_message_ttl: true,
+            ..Default::default()
+        })
+        .await
+        .expect("create stream with allow_message_ttl=true");
+    let mut created = created;
+    assert!(
+        created
+            .info()
+            .await
+            .expect("typed info after allow_message_ttl=true create")
+            .config
+            .allow_message_ttl
+    );
+    let rejection = match jetstream
+        .update_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            allow_message_ttl: false,
+            ..Default::default()
+        })
+        .await
+    {
+        Ok(_) => "unexpected-ok".to_owned(),
+        Err(error) => format!("error: {error:?}"),
+    };
+    let mut after_stream = jetstream
+        .get_stream("ORDERS")
+        .await
+        .expect("get stream after attempted allow_message_ttl disable");
+    let after = after_stream
+        .info()
+        .await
+        .expect("typed stream info after attempted allow_message_ttl disable");
+    vec![json!({
+        "rejection": rejection,
+        "allow_message_ttl_after": after.config.allow_message_ttl,
+    })]
+}
+
 async fn run_official_rate_limit_nak_reserved_redelivery_suite(
     binary: &Path,
     client_port: u16,
@@ -20665,6 +20742,40 @@ async fn s193_update_discard_new_per_subject_requires_positive_max_official_nats
     assert_eq!(a[0]["max_messages_per_subject_after"], -1);
     eprintln!(
         "S193 update discard=New/discard_new_per_subject=true with max_msgs_per_subject=-1 is rejected as JetStream code500/ErrorCode(10052) discard new per subject requires max msgs per subject > 0; typed info remains Old/false/-1; reference/candidate match: PASS"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s194_update_cannot_disable_allow_msg_ttl_official_nats_rs_client_reference_differential() {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s194");
+    let ports = four_ports();
+    let a = run_official_update_cannot_disable_allow_msg_ttl_suite(
+        &reference, ports[0], ports[1], &dir,
+    )
+    .await;
+    let b = run_official_update_cannot_disable_allow_msg_ttl_suite(
+        &candidate, ports[2], ports[3], &dir,
+    )
+    .await;
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(a.len(), 1);
+    assert_eq!(b.len(), 1);
+    if a[0] != b[0] {
+        let mut d = Vec::new();
+        json_differences(&a[0], &b[0], "", &mut d);
+        panic!("S194 update disable allow_msg_ttl mismatch: {d:#?}");
+    }
+    assert!(a[0]["rejection"].as_str().is_some_and(|value| {
+        value.contains("kind: JetStream(Error { code: 500")
+            && value.contains("ErrorCode(10052)")
+            && value.contains("message TTL status can not be disabled")
+    }));
+    assert_eq!(a[0]["allow_message_ttl_after"], true);
+    eprintln!(
+        "S194 update allow_message_ttl true→false is rejected as JetStream code500/ErrorCode(10052) message TTL status can not be disabled; typed info remains true; reference/candidate match: PASS"
     );
 }
 

@@ -1109,5 +1109,14 @@
 - 官方`async-nats 0.53.0` memory ORDERS初始discard Old/max_messages_per_subject=-1/discard_new_per_subject=false；typed update设discard New/max_messages_per_subject=-1/flag=true参考typed错误`JetStream(Error { code: 500, err_code: ErrorCode(10052), description: Some("discard new per subject requires max msgs per subject > 0") })`；typed get_stream info保持Old/false/-1。候选现有v0.202.0校验与参考一致，1 normalized event PASS，无src改动。
 - **v0.204.0 计数**：Rust总 **261**、参考差分 **156测试 / 531 normalized events**（raw Rust2 + 官方 async-nats154，S40–S193）；干净WSL通过；1.0仍未达到。
 
+### v0.205.0 新增：S194 STREAM.UPDATE allow_msg_ttl不可禁用
+
+`s194_update_cannot_disable_allow_msg_ttl_official_nats_rs_client_reference_differential`：
+
+- dev-dependency `async-nats 0.53.0` 启用 server_2_11/server_2_12 特性以使用官方 typed `allow_message_ttl` 等字段；版本不变，默认false字段仍省略。
+- 官方客户端创建memory ORDERS `allow_message_ttl=true` 成功，typed info为true；typed update_stream设false参考typed错误`JetStream(Error { code: 500, err_code: ErrorCode(10052), description: Some("message TTL status can not be disabled") })`；typed get_stream info仍true。候选修复前错误返回Ok。
+- **真实修复**：STREAM.UPDATE合并前记录旧allow_msg_ttl与请求显式update_allow_msg_ttl；旧true而请求未明确true（false或省略默认）返回js_error("stream_update_response",500,10052,"message TTL status can not be disabled")，不修改stream。修复后typed错误及最终true与参考一致，1 normalized event。其它update/业务限制待审计。
+- **v0.205.0 计数**：Rust总 **262**、参考差分 **157测试 / 532 normalized events**（raw Rust2 + 官方 async-nats155，S40–S194）；干净WSL通过；1.0仍未达到。
+
 ### 1.0 release 门禁
 新增 [release-1.0-readiness.md](release-1.0-readiness.md)：当前仅单节点内存与部分协议/监控/安全子集，持久化、集群、完整JetStream/ordered/账户/传输等 P0 未完成，**未达到1.0，不创建v1.0.0**。官方多语言客户端测试矩阵、集中重构、性能A/B仅在达到1.0后启动，本轮未执行也不声称通过。

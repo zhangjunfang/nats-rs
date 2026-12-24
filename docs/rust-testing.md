@@ -111,6 +111,13 @@ v0.31–v0.41 积累的 `tests/differential/*.py` 与 `tests/interop/*.py`（nat
 - `scripts/clean-rust-test.sh`在全新`mktemp`工作根/CARGO_HOME/target中运行fmt、clippy `-D warnings`、全部Rust测试、版本文档检查、release构建、官方参考差分；证据在`artifacts/verification/v0.163.0/`。
 - 仍为单节点内存子集，1.0未达到；历史Python辅助套件未在当前Rust-only干净验证计为通过。
 
+## 49. v0.205.0 实测
+
+- Rust 总 **262通过、0失败**：库单元36 + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream20 + Rust外部参考差分157（2 raw Rust + 155官方 async-nats 客户端 harness，S40–S194）。
+- 参考差分 **157测试 / 532 normalized events PASS**（raw Rust 2测试/22事件 + 官方 async-nats 155测试/510事件）。v0.205.0 新增S194（1 normalized event）：allow_message_ttl=true stream typed update设false被拒为JetStream code500/ErrorCode(10052) message TTL status can not be disabled，typed info仍true；真实修复允许TTL的单向不可逆约束。官方dev-dependency启用server_2_11/server_2_12特性访问typed字段，现有测试全量回归兼容。
+- `scripts/clean-rust-test.sh`在全新`mktemp`工作根/CARGO_HOME/target中运行fmt、clippy `-D warnings`、全部Rust测试、版本文档检查、release构建、官方参考差分；证据在`artifacts/verification/v0.205.0/`。
+- 仍为单节点内存子集，1.0未达到；历史Python辅助套件未在当前Rust-only干净验证计为通过。
+
 ## 48. v0.204.0 实测
 
 - Rust 总 **261通过、0失败**：库单元36 + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream20 + Rust外部参考差分156（2 raw Rust + 154官方 async-nats 客户端 harness，S40–S193）。

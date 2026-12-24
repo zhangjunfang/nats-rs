@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.204.0）
+# 架构与并发模型（v0.205.0）
 
 ## 模块
 
@@ -91,7 +91,9 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.204.0 的事务边界
+## v0.205.0 的事务边界
+
+- **STREAM.UPDATE allow_msg_ttl不可禁用（S194）**：上游stream.go configUpdateCheckLocked在discard_new_per检查后拒绝old.AllowMsgTTL && !cfg.AllowMsgTTL，返回NewJSStreamInvalidConfigError("message TTL status can not be disabled")（code500/err_code10052）。typed update的false按默认省略时上游视新cfg为false并拒绝；候选合并旧config后错误返回Ok。修复：STREAM.UPDATE合并前记录旧allow_msg_ttl及请求显式update_allow_msg_ttl；旧true而请求未明确true（false或省略默认）返回js_error("stream_update_response",500,10052,"message TTL status can not be disabled")，不修改stream。S194 official async-nats创建memory ORDERS allow_message_ttl=true成功，typed info为true；typed update设allow_message_ttl=false参考typed错误JetStream(Error{code:500,err_code:ErrorCode(10052),description:"message TTL status can not be disabled"})，typed get_stream info仍allow_message_ttl=true。候选修复前返回Ok；修复后typed错误及最终true与参考一致。dev-dependency async-nats 0.53.0在ring/jetstream/server_2_10基础上启用server_2_11/server_2_12，支持typed allow_message_ttl/schedules/counter字段，版本不变、默认false字段仍被省略。allow_msg_counter不可改、allow_msg_schedules不可禁用、persist_mode不可改等其它update限制仍待实现/验证。
 
 - **UPDATE discard_new_per_subject的max_msgs_per_subject<=0分支独立验证（S193，无代码改动）**：v0.202.0在STREAM.UPDATE已实现两条上游约束；S191仅验证第一条（discard必须new），第二条max_msgs_per_subject>0此前未实测。S193 official async-nats创建memory ORDERS discard Old/max_messages_per_subject=-1/discard_new_per_subject=false；typed update_stream设discard New/max_messages_per_subject=-1/discard_new_per_subject=true。参考返回typed错误JetStream(Error{code:500,err_code:ErrorCode(10052),description:"discard new per subject requires max msgs per subject > 0"})，typed get_stream info仍discard Old、discard_new_per_subject=false、max_messages_per_subject=-1。候选当前实现与参考完全一致（1 normalized event PASS），本轮未改src。
 
