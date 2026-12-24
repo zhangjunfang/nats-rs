@@ -76,10 +76,10 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 
 ## 当前版本
 
-- Rust 包/标签：`v0.184.0`
+- Rust 包/标签：`v0.185.0`
 - 行为目标：`nats-server v2.15.4`
 - 上游提交：`0045630c9d65e23d6173642b071d4c5d78d0de87`
 - INFO 中 `version` 字段：`2.15.4`，表示该协议兼容目标；Rust 产物版本由 `nats-rs --version` 报告。
-- v0.184.0 修复discard=new+max_bytes满时忽略同subject替换能力（S173）：max_bytes=40/max_msgs_per_subject=1下等大小第二条orders.a替换旧消息为seq2，更大第三条被拒为typed code503/err_code10077 `maximum bytes exceeded`；最终messages1/bytes28/first_seq2/last_seq2/reserved_memory40。修复前候选连等大小替换也错误拒绝。max_bytes替换的pending终结/rollup组合尚未验证。1.0 就绪评估仍为**未达到1.0**，不创建v1.0.0；多语言/重构/性能A/B仍后置，详见 [1.0 就绪评估](release-1.0-readiness.md)。
+- v0.185.0 为max_bytes替换终结旧pending补独立官方证据S174（无服务端改动）：push R35旧aaaa pending在bbbb=seq2替换时终结，随后ACK bbbb后delivered2/2、floor2/2带last_active、ackpending0，stream messages1/bytes28/first_seq2/last_seq2。max_bytes+rollup组合尚未验证。1.0 就绪评估仍为**未达到1.0**，不创建v1.0.0；多语言/重构/性能A/B仍后置，详见 [1.0 就绪评估](release-1.0-readiness.md)。
 - v0.1.0 至 v0.51.0 的场景文档与验证证据仍在仓库历史及各自 `artifacts/verification/` 目录中保留。
 - 未实现范围与后续轮次计划见[验证与覆盖边界](verification.md#未实现范围)。

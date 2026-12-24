@@ -13028,6 +13028,98 @@ async fn run_official_max_bytes_discard_new_subject_replacement_suite(
     })]
 }
 
+async fn run_official_max_bytes_discard_new_replacement_terminates_pending_suite(
+    binary: &Path,
+    client_port: u16,
+    monitor_port: u16,
+    store_dir: &Path,
+) -> Vec<Value> {
+    let child = Command::new(binary)
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &client_port.to_string(),
+            "-m",
+            &monitor_port.to_string(),
+            "--name",
+            "officialmaxbytesreplacepending",
+            "--jetstream",
+            "--store_dir",
+            &store_dir.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap_or_else(|e| panic!("start {}: {e}", binary.display()));
+    let _guard = ChildGuard(child);
+    connect_with_timeout(client_port);
+    connect_with_timeout(monitor_port);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{client_port}"))
+        .await
+        .expect("connect");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            max_messages_per_subject: 1,
+            max_bytes: 40,
+            discard: async_nats::jetstream::stream::DiscardPolicy::New,
+            ..Default::default()
+        })
+        .await
+        .expect("create max_bytes replacement pending stream");
+    let consumer: async_nats::jetstream::consumer::PushConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::push::Config {
+            durable_name: Some("R35".to_owned()),
+            deliver_subject: "_INBOX.s174.delivery".to_owned(),
+            filter_subject: "orders.>".to_owned(),
+            deliver_policy: async_nats::jetstream::consumer::DeliverPolicy::All,
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ack_wait: Duration::from_secs(30),
+            ..Default::default()
+        })
+        .await
+        .expect("create max_bytes replacement pending consumer");
+    let mut messages = consumer
+        .messages()
+        .await
+        .expect("subscribe max_bytes replacement pending messages");
+    wait_push_bound(monitor_port);
+    official_publish(&jetstream, "orders.a", b"aaaa").await;
+    let first = tokio::time::timeout(Duration::from_secs(2), messages.next())
+        .await
+        .expect("max_bytes replacement first delivery timeout")
+        .expect("max_bytes replacement messages ended")
+        .expect("max_bytes replacement first delivery error");
+    assert_eq!(first.payload.as_ref(), b"aaaa");
+    official_publish(&jetstream, "orders.a", b"bbbb").await;
+    let second = tokio::time::timeout(Duration::from_secs(2), messages.next())
+        .await
+        .expect("max_bytes replacement second delivery timeout")
+        .expect("max_bytes replacement messages ended")
+        .expect("max_bytes replacement second delivery error");
+    assert_eq!(second.payload.as_ref(), b"bbbb");
+    let info = second.info().expect("max_bytes replacement second info");
+    assert_eq!(info.consumer_sequence, 2);
+    assert_eq!(info.stream_sequence, 2);
+    second
+        .ack()
+        .await
+        .expect("ack max_bytes replacement second");
+    client
+        .flush()
+        .await
+        .expect("flush max_bytes replacement ack");
+    tokio::time::sleep(Duration::from_millis(80)).await;
+    let mut value = http_json(monitor_port, "/jsz?consumers=1");
+    normalize(&mut value, "");
+    vec![value]
+}
+
 async fn run_official_rate_limit_nak_reserved_redelivery_suite(
     binary: &Path,
     client_port: u16,
@@ -18345,6 +18437,54 @@ async fn s173_max_bytes_discard_new_allows_equal_size_same_subject_replacement_a
     assert_eq!(a[0]["jsz"]["bytes"], 28);
     eprintln!(
         "S173 max_bytes=40 discard=new max_msgs_per_subject=1: equal-size second orders.a replaces first as seq2, larger third rejected as code503/err_code10077 maximum bytes exceeded; final messages1/bytes28/first_seq2/last_seq2/reserved_memory40; reference/candidate match: PASS"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s174_max_bytes_replacement_terminates_replaced_pending_and_ack_floor_tracks_survivor_official_nats_rs_client_reference_differential()
+ {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s174");
+    let ports = four_ports();
+    let a = run_official_max_bytes_discard_new_replacement_terminates_pending_suite(
+        &reference, ports[0], ports[1], &dir,
+    )
+    .await;
+    let b = run_official_max_bytes_discard_new_replacement_terminates_pending_suite(
+        &candidate, ports[2], ports[3], &dir,
+    )
+    .await;
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(a.len(), 1);
+    assert_eq!(b.len(), 1);
+    if a[0] != b[0] {
+        let mut d = Vec::new();
+        json_differences(&a[0], &b[0], "", &mut d);
+        panic!("S174 max_bytes replacement pending termination mismatch: {d:#?}");
+    }
+    let detail = &a[0]["account_details"][0]["stream_detail"][0]["consumer_detail"][0];
+    assert_eq!(detail["name"], "R35");
+    assert_eq!(detail["delivered"]["consumer_seq"], 2);
+    assert_eq!(detail["delivered"]["stream_seq"], 2);
+    assert_eq!(detail["ack_floor"]["consumer_seq"], 2);
+    assert_eq!(detail["ack_floor"]["stream_seq"], 2);
+    assert!(detail["ack_floor"].get("last_active").is_some());
+    assert_eq!(detail["num_ack_pending"], 0);
+    assert_eq!(detail["num_redelivered"], 0);
+    assert_eq!(detail["num_pending"], 0);
+    let stream_state = &a[0]["account_details"][0]["stream_detail"][0]["state"];
+    assert_eq!(stream_state["messages"], 1);
+    assert_eq!(stream_state["bytes"], 28);
+    assert_eq!(stream_state["first_seq"], 2);
+    assert_eq!(stream_state["last_seq"], 2);
+    assert_eq!(stream_state["num_subjects"], 1);
+    assert_eq!(a[0]["memory"], 28);
+    assert_eq!(a[0]["bytes"], 28);
+    assert_eq!(a[0]["reserved_memory"], 40);
+    eprintln!(
+        "S174 max_bytes discard-new same-subject replacement terminates old pending aaaa, delivers replacement bbbb as consumer2/stream2; ACK yields floor2/2 with last_active, ackpending0, stream messages1/bytes28/first_seq2/last_seq2; reference/candidate match: PASS"
     );
 }
 

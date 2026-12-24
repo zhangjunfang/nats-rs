@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.185.0] - 2026-12-25
+
+- **新增S174 max_bytes满时的同subject替换终结旧pending官方差分（无服务端改动）**：v0.184.0实现discard=new+asl满max_bytes时按旧/新记录大小允许替换；本轮验证替换真实走storage remove callback→pending终结路径。memory ORDERS max_bytes=40、max_msgs_per_subject=1、discard=New；push R35收到旧orders.a aaaa(seq1)不ACK；publish orders.a bbbb(seq2)替换旧消息，R35再次收到bbbb并ACK。
+- **参考/候选一致**：R35 delivered consumer2/stream2、ack_floor2/2带last_active（旧pending aaaa终结，ACK幸存bbbb推进floor）、num_ack_pending0、num_redelivered0、num_pending0；stream messages1、bytes28、first_seq2、last_seq2、num_subjects1；顶层memory28/bytes28/reserved_memory40，1 normalized event PASS。本版无服务端代码改动。
+- Rust总 **242**、参考差分 **137/512**（raw 2 + 官方 async-nats 135，S40–S174）；fmt/clippy/全量回归/干净 WSL 通过；max_bytes替换与rollup组合、filtered seq purge、极低速调度、持久化/集群等仍缺，**1.0 未达到**。
+
 ## [0.184.0] - 2026-12-25
 
 - **修复discard=new且max_bytes满时忽略同subject替换能力（S173）**：上游`memStore.storeRawMsg`（memstore.go约279–291行）在Discard=New、MaxBytes>0且加入新消息会超限时：若该subject未满per-subject（!asl）→ErrMaxBytes；若asl=true，则比较该subject最旧消息记录大小与新消息记录大小，旧消息更小（old<new）→ErrMaxBytes，否则放行并随后驱逐旧同subject消息恢复上限。候选max_bytes分支一律拒绝，未读取asl/旧subject记录大小。

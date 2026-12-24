@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.184.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.185.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1689,3 +1689,10 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S173先失败后修复**：official async-nats memory ORDERS max_bytes=40、max_msgs_per_subject=1、discard=New。发aaaa(28B,seq1)成功，再bbbb(28B，总56>40)参考接受为seq2替换，候选错误拒绝code503/10077 maximum bytes exceeded且first/last_seq1。随后20字节payload(44B，old28<new44)参考/候选均拒绝maximum bytes exceeded并保留替换后消息。
 - **修复**：发布配置快照增加exact subject最旧消息记录大小；subject_at_limit=max_msgs_per_subject>0且count>=limit；max_bytes拒绝条件为超限且`!subject_at_limit || oldest_size < new_size`；asl且old>=new放行，由既有subject驱逐移除旧消息。修复后replacement ack seq2、最终messages1/bytes28/first_seq2/last_seq2/num_subjects1、顶层memory28/bytes28/reserved_memory40，1 normalized event PASS。
 - **当前基线v0.184.0**：Rust总**241**、参考差分**136/511**（raw2+official async-nats134，S40–S173）；fmt/clippy/全量回归/干净WSL通过；版本v0.184.0、44场景/220图。
+
+## v0.185.0（S174：max_bytes替换终结旧pending的独立验证，无代码变更）
+
+- **覆盖路径**：v0.184.0允许discard=new+max_bytes满+asl替换，既有subject驱逐循环调用js_terminate_pending_for_removed_message终结旧pending；S174验证该路径。
+- **S174**：official async-nats memory ORDERS max_bytes=40、max_msgs_per_subject=1、discard=New；push R35 filter orders.>收到aaaa(seq1)不ACK，publish bbbb(seq2)替换后再次收到并ACK。参考/候选一致：R35 delivered consumer2/stream2、ack_floor2/2带last_active、ackpending0、redelivered0、pending0；stream messages1、bytes28、first_seq2、last_seq2、num_subjects1；顶层memory28/bytes28/reserved_memory40；1 normalized event PASS。无服务端改动。
+- **边界**：max_bytes替换+rollup组合仍未验证。
+- **当前基线v0.185.0**：Rust总**242**、参考差分**137/512**（raw2+official async-nats135，S40–S174）；fmt/clippy/全量回归/干净WSL通过；版本v0.185.0、44场景/220图。
