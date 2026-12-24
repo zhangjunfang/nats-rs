@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.163.0] - 2026-12-24
+
+- **修复 rate_limit reservation 等待期间 ACK 原始投递导致已选 redelivery 被丢弃（S150）**：上游交付协程在 `ReserveN` 前已选中 redelivery `pmsg`，等待期间对原交付 `dseq1` 的 ACK 只删除 `pending`/`rdc`，不会撤销协程本地持有的 `dseq2`；约 320ms 旧 reservation 到期后仍投递该 `dseq2`。候选此前在 ACK 后失去 `pending`，到期扫描为空并永久丢失这条已预留重投。
+- 现在保留预留 redelivery 的预期 delivery count（`rate_reserved_deliveries`）。到期时若对应 pending 已被 ACK/TERM 移除，则从 stream 重新取得已选消息并先于其它候选交付；按上游 `trackPending` 语义重新建立 consumer pending（`dseq2`），同时用 `store_pending=false` 保留上游内存 store 没有重建 pending 的差异：后续 ACK 清除 pending 但不推进可见 ack_floor，`num_redelivered` 也不把该 consumer-only pending 计为 redelivered。正常交付保持 `store_pending=true`。
+- **先失败后修复的官方差分（S150）**：`R20` push，rate_limit1000bps、max_msg_size70、ack_wait30s；首条 `a` 交付后立即 NAK 进入约320ms重投 reservation，30ms 后 ACK 原始 `a`。参考：第二回合同一 `a` 在 >=150ms 后仍到达，reply `dseq2/deliveries2`；最后 ACK 后 delivered `2/1`、ack_floor `1/1`、num_ack_pending0、num_redelivered0、num_pending0，1 normalized event。修复前候选在等待第二回合时超时失败；修复后参考/候选完全一致。
+- Rust总 **218**、参考差分 **113/488**（raw 2 + 官方 async-nats 111，S40–S150）；fmt/clippy/全量回归/干净 WSL 通过；极低速长期调度、sample_frequency、account/JetStream limits、持久化/集群等仍缺，**1.0 未达到**。
+
 ## [0.162.0] - 2026-12-24
 
 - **修复 rate_limit reservation 等待期间的 ACK/NAK 交付顺序（S147–S149）**：上游在同一 consumer 交付协程中先完成 `ReserveN` 选定消息，再等待 reservation 到期；期间 ACK/NAK 产生的重投不会抢占已选定消息。候选此前在唤醒时按 `BTreeMap` 新算 `due_redeliveries`，会让等待期间 NAK 产生的低序号 redelivery 越过已保留的新交付，并把已保留消息重新计 debt。

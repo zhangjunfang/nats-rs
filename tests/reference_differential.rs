@@ -11118,6 +11118,118 @@ async fn run_official_rate_limit_ack_during_reservation_suite(
     vec![value]
 }
 
+async fn run_official_rate_limit_ack_during_reserved_redelivery_suite(
+    binary: &Path,
+    client_port: u16,
+    monitor_port: u16,
+    store_dir: &Path,
+) -> Vec<Value> {
+    let child = Command::new(binary)
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &client_port.to_string(),
+            "-m",
+            &monitor_port.to_string(),
+            "--name",
+            "officialratelimitackredelivery",
+            "--jetstream",
+            "--store_dir",
+            &store_dir.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap_or_else(|e| panic!("start {}: {e}", binary.display()));
+    let _guard = ChildGuard(child);
+    connect_with_timeout(client_port);
+    connect_with_timeout(monitor_port);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{client_port}"))
+        .await
+        .expect("connect");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            max_message_size: 70,
+            ..Default::default()
+        })
+        .await
+        .expect("create ACK-reserved-redelivery stream");
+    official_publish(&jetstream, "orders.a", b"a").await;
+    let consumer: async_nats::jetstream::consumer::PushConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::push::Config {
+            durable_name: Some("R20".to_owned()),
+            deliver_subject: "_INBOX.s150.delivery".to_owned(),
+            filter_subject: "orders.>".to_owned(),
+            deliver_policy: async_nats::jetstream::consumer::DeliverPolicy::All,
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ack_wait: Duration::from_secs(30),
+            rate_limit: 1_000,
+            ..Default::default()
+        })
+        .await
+        .expect("create ACK-reserved-redelivery consumer");
+    let mut messages = consumer
+        .messages()
+        .await
+        .expect("subscribe ACK-reserved-redelivery messages");
+    wait_push_bound(monitor_port);
+    let first = tokio::time::timeout(Duration::from_secs(2), messages.next())
+        .await
+        .expect("first ACK-reserved-redelivery timeout")
+        .expect("ACK-reserved-redelivery messages ended")
+        .expect("first ACK-reserved-redelivery error");
+    assert_eq!(first.payload.as_ref(), b"a");
+    first
+        .ack_with(async_nats::jetstream::AckKind::Nak(None))
+        .await
+        .expect("NAK a to reserve its redelivery");
+    client
+        .flush()
+        .await
+        .expect("flush NAK for reserved redelivery");
+    let redelivery_scheduled_at = tokio::time::Instant::now();
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    // ACK the original dseq1 delivery while the already-selected dseq2
+    // redelivery is sleeping on its rate reservation. Upstream removes the
+    // pending record here, but the local delivery goroutine still owns the
+    // selected pmsg and delivers it when its timer expires; trackPending then
+    // re-creates the pending record under the newly assigned consumer seq.
+    first
+        .ack()
+        .await
+        .expect("ACK original a during its reserved redelivery wait");
+    client
+        .flush()
+        .await
+        .expect("flush ACK during reserved redelivery");
+    let second = tokio::time::timeout(Duration::from_secs(2), messages.next())
+        .await
+        .expect("reserved redelivery was canceled by ACK instead of keeping its selected pmsg")
+        .expect("ACK-reserved-redelivery messages ended")
+        .expect("second ACK-reserved-redelivery error");
+    let second_gap = redelivery_scheduled_at.elapsed();
+    assert_eq!(second.payload.as_ref(), b"a");
+    assert!(
+        second_gap >= Duration::from_millis(150),
+        "the already-selected redelivery must still wait out its old ~320ms rate reservation, got {second_gap:?}"
+    );
+    second.ack().await.expect("ack the reserved redelivery");
+    client
+        .flush()
+        .await
+        .expect("flush reserved-redelivery final ack");
+    wait_push_acks(monitor_port);
+    let mut value = http_json(monitor_port, "/jsz?consumers=1");
+    normalize(&mut value, "");
+    vec![value]
+}
+
 async fn run_official_rate_limit_nak_reserved_redelivery_suite(
     binary: &Path,
     client_port: u16,
@@ -15394,6 +15506,44 @@ async fn s149_rate_limit_nak_reserved_higher_sequence_redelivery_precedes_later_
     assert_eq!(detail["num_pending"], 0);
     eprintln!(
         "S149 rate_limit=4000bps burst70: after initial a,b, NAK(b) reserves b's redelivery; NAK(a) 30ms later must not jump BTree order; redeliveries are b,a; final delivered4/2 floor4/2 ack0 official nats.rs client reference differential: PASS (1 normalized event)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s150_rate_limit_ack_during_reserved_redelivery_keeps_selected_delivery_official_nats_rs_client_reference_differential()
+ {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s150");
+    let ports = four_ports();
+    let a = run_official_rate_limit_ack_during_reserved_redelivery_suite(
+        &reference, ports[0], ports[1], &dir,
+    )
+    .await;
+    let b = run_official_rate_limit_ack_during_reserved_redelivery_suite(
+        &candidate, ports[2], ports[3], &dir,
+    )
+    .await;
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(a.len(), 1);
+    assert_eq!(b.len(), 1);
+    if a[0] != b[0] {
+        let mut d = Vec::new();
+        json_differences(&a[0], &b[0], "", &mut d);
+        panic!("S150 ACK during reserved redelivery mismatch: {d:#?}");
+    }
+    let detail = &a[0]["account_details"][0]["stream_detail"][0]["consumer_detail"][0];
+    assert_eq!(detail["name"], "R20");
+    assert_eq!(detail["delivered"]["consumer_seq"], 2);
+    assert_eq!(detail["delivered"]["stream_seq"], 1);
+    assert_eq!(detail["ack_floor"]["consumer_seq"], 1);
+    assert_eq!(detail["ack_floor"]["stream_seq"], 1);
+    assert_eq!(detail["num_ack_pending"], 0);
+    assert_eq!(detail["num_redelivered"], 0);
+    assert_eq!(detail["num_pending"], 0);
+    eprintln!(
+        "S150 rate_limit=1000bps burst70: NAK(a) reserves a redelivery, then ACK of original dseq1 does not cancel already-selected dseq2; dseq2 arrives after old wait, pending re-created, final ACK leaves delivered2/1 floor1/1 ack0 redelivered0 official nats.rs client reference differential: PASS (1 normalized event)"
     );
 }
 

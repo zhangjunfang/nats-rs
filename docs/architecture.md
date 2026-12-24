@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.162.0）
+# 架构与并发模型（v0.163.0）
 
 ## 模块
 
@@ -91,7 +91,9 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.162.0 的事务边界
+## v0.163.0 的事务边界
+
+- **等待中的已选 redelivery 跨越原始交付 ACK（S150）**：上游 `getNextMsg` 在 `ReserveN` 前选中重投 `pmsg` 并计算 `ackReply`；等待期间 ACK 原 `dseq1` 会删 consumer pending 与 `rdc`，但本地 goroutine 仍持有 `pmsg`，到期后 `deliverMsg` 以 `dseq2` 投递并 `trackPending` 仅在 consumer pending map 重建记录。上游 memstore `UpdateDelivered` 因该 stream seq 已投递且 store pending 不存在而不重建 store pending，因此第二次 ACK 的 `UpdateAcks` 返回 not-found，可见 ack_floor 仍为 `1/1`，`rdc` 也为空。Rust `js_push_deliver` 在 reservation 活跃且 kind=0 但 due 列表无对应项时，从 stream 取回已预留 seq并把旧 `rate_reserved_deliveries` 带入实际投递；重建 `JsPending{store_pending:false}`，`js_ack_inner` 对该 pending 执行ACK时不重算ack_floor，`num_redelivered` 不计非store pending。正常投递的`store_pending=true`路径保持原语义。S150官方差分覆盖该完整序列，最终delivered2/1、floor1/1、ackpending0、redelivered0。
 
 - **rate_limit reservation等待期间的ACK/NAK顺序（S147–S149）**：上游consumer交付循环在`ReserveN`选定消息后，在同一协程内等待reservation到期；期间ACK/NAK只改变pending/redelivery队列，不替换已选定消息。Rust保持单`State`锁与10ms maintenance ticker，但`JsConsumer`已有`rate_wait_until`、`rate_reserved_kind`(0=重投/1=新交付)、`rate_reserved_seq`和已扣减的负tokens debt。修复点位于`js_push_deliver`：ticker发现reservation到期后，先取出已预留的新消息并在due列表处理前交付；若预留的是重投，则把对应`(stream_seq,message)`轮转到due列表首位。随后才用同一bucket为下一条计算新reservation，已预留消息不重复扣费，也不因等待期间ACK/NAK而改变原计划或次序。S147/S148/S149分别验证等待中NAK、ACK及高序号预留重投对后到低序号NAK的优先级，最终监控与官方参考一致。边界仍是单节点内存、单consumer交付任务近似；不声明群集/持久化/全部Reserve边缘情况。
 

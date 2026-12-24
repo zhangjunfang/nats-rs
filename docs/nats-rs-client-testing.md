@@ -762,5 +762,15 @@
 
 **v0.162.0 计数**：Rust 总 **217**、参考差分 **112测试 / 487 normalized events**（raw Rust2 + 官方 async-nats110，S40–S149）；干净 WSL 通过；仍为 **未达到1.0**，多语言/重构/性能A/B后置门禁未启动。
 
+### v0.163.0 新增：S150 等待中 reservation 的已选 redelivery 跨越原交付 ACK
+
+`s150_rate_limit_ack_during_reserved_redelivery_keeps_selected_delivery_official_nats_rs_client_reference_differential`：
+
+- 官方 `async-nats 0.53.0` 创建 `ORDERS` stream（memory、`max_message_size=70`）、push `R20`（explicit ACK、`ack_wait=30s`、`rate_limit=1000bps`）。预发布 `a`，收到首交 `a` 后立即 `ack_with(AckKind::Nak(None))` 并 flush，使其进入约320ms重投 reservation；30ms 后对原 dseq1 `first.ack()` 并 flush。
+- 修复前候选：等待第二回合 `a` 超时（已选 redelivery 因 pending 被 ACK 删除而丢失）。参考：旧 reservation 到期后仍投递同一消息，reply 为 `dc=2,sseq=1,dseq=2`，与首投间隔>=150ms。
+- 修复后参考/候选均收到第二回合 `a`，最终 ACK 后监控完全一致：delivered consumer_seq2/stream_seq1、ack_floor consumer_seq1/stream_seq1、num_ack_pending0、num_redelivered0、num_pending0，1 normalized event。
+- **真实修复**：`JsConsumer.rate_reserved_deliveries`记录已选redelivery预期delivery次数；到期时若pending已不在，从stream取回已选seq并置due首位（避免空列表提前返回）；投递时建立`JsPending{store_pending:false}`匹配上游consumer-level `trackPending`重建而memstore未重建pending的差异。后续ACK对`store_pending=false`不推进可见ack_floor，`num_redelivered`排除此类consumer-only pending。正常pending保持`store_pending=true`。
+- **v0.163.0 计数**：Rust总 **218**、参考差分 **113测试 / 488 normalized events**（raw Rust2 + 官方 async-nats111，S40–S150）；干净WSL通过；1.0仍未达到。
+
 ### 1.0 release 门禁
 新增 [release-1.0-readiness.md](release-1.0-readiness.md)：当前仅单节点内存与部分协议/监控/安全子集，持久化、集群、完整JetStream/ordered/账户/传输等 P0 未完成，**未达到1.0，不创建v1.0.0**。官方多语言客户端测试矩阵、集中重构、性能A/B仅在达到1.0后启动，本轮未执行也不声称通过。

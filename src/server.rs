@@ -411,6 +411,10 @@ struct JsConsumer {
     rate_wait_until: Option<tokio::time::Instant>,
     rate_reserved_kind: Option<u8>,
     rate_reserved_seq: u64,
+    /// Expected delivery count for a reserved redelivery selected before its
+    /// timer wait. Used if an ACK/TERM removes the pending record while the
+    /// already-selected redelivery is still waiting on its rate reservation.
+    rate_reserved_deliveries: u64,
     rate_burst: f64,
 }
 
@@ -422,6 +426,11 @@ struct JsPending {
     delivered_at: tokio::time::Instant,
     redeliver_at: Option<tokio::time::Instant>,
     exhausted: bool,
+    /// The upstream in-memory store keeps its own pending map. A reserved
+    /// redelivery whose pending entry was ACKed during the wait is re-created
+    /// only in the consumer's pending map (trackPending), not in store state;
+    /// a later ACK therefore leaves the stored ack floor unchanged.
+    store_pending: bool,
 }
 
 type JsDelivery = (String, Option<Vec<u8>>, String, Vec<u8>);
@@ -2611,7 +2620,7 @@ fn js_consumer_json(
         "num_redelivered": consumer
             .pending
             .values()
-            .filter(|pending| pending.deliveries > 1)
+            .filter(|pending| pending.store_pending && pending.deliveries > 1)
             .count(),
         "num_waiting": consumer.waiting_count,
         "num_pending": num_pending,
@@ -3163,6 +3172,7 @@ fn js_consumer_next(
                 delivered_at: now,
                 redeliver_at: None,
                 exhausted: false,
+                store_pending: true,
             },
         );
         deliveries.push((message.subject, headers, ack_subject, data));
@@ -3658,6 +3668,25 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
                 .map(|message| (*stream_seq, message))
         })
         .collect();
+    // The upstream delivery goroutine selects a redelivery before calling
+    // ReserveN and keeps that message in a local variable while sleeping.
+    // ACK/TERM can remove its pending record during that sleep, but the
+    // selected message still wakes and is delivered. Re-admit that held
+    // message from the stream here, and remember whether its pending record
+    // had already disappeared.
+    let mut reserved_redelivery_missing_pending = false;
+    if snapshot.rate_reserved_kind == Some(0)
+        && snapshot.rate_wait_until.is_some()
+        && !due_redeliveries
+            .iter()
+            .any(|(stream_seq, _)| *stream_seq == snapshot.rate_reserved_seq)
+    {
+        if let Some(message) = stream.messages.get(&snapshot.rate_reserved_seq).cloned() {
+            reserved_redelivery_missing_pending =
+                !snapshot.pending.contains_key(&snapshot.rate_reserved_seq);
+            due_redeliveries.insert(0, (snapshot.rate_reserved_seq, message));
+        }
+    }
     if !exhausted.is_empty() {
         if let Some(consumer) = stream.consumers.get_mut(consumer_name) {
             for stream_seq in &exhausted {
@@ -3742,6 +3771,7 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
         if rate_limit_bps == 0 {
             consumer.rate_wait_until = None;
             consumer.rate_reserved_kind = None;
+            consumer.rate_reserved_deliveries = 0;
         }
     }
     if rate_limit_bps > 0 {
@@ -3774,6 +3804,7 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
                     }
                     consumer.rate_reserved_kind = None;
                     consumer.rate_reserved_seq = 0;
+                    consumer.rate_reserved_deliveries = 0;
                 }
                 Some(0) => {
                     if let Some(index) = due_redeliveries
@@ -3785,6 +3816,7 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
                     } else {
                         consumer.rate_reserved_kind = None;
                         consumer.rate_reserved_seq = 0;
+                        consumer.rate_reserved_deliveries = 0;
                     }
                 }
                 _ => {}
@@ -3818,6 +3850,7 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
                     && consumer.rate_reserved_seq == *stream_seq
                 {
                     consumer.rate_reserved_kind = None;
+                    consumer.rate_reserved_deliveries = 0;
                     allowed_due += 1;
                     continue;
                 }
@@ -3825,6 +3858,7 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
                 tokens -= message_size;
                 consumer.rate_reserved_kind = Some(0);
                 consumer.rate_reserved_seq = *stream_seq;
+                consumer.rate_reserved_deliveries = deliveries;
                 break;
             }
             tokens -= message_size;
@@ -3855,6 +3889,7 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
                         && consumer.rate_reserved_seq == message.seq
                     {
                         consumer.rate_reserved_kind = None;
+                        consumer.rate_reserved_deliveries = 0;
                         allowed += 1;
                         continue;
                     }
@@ -3862,6 +3897,7 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
                     tokens -= message_size;
                     consumer.rate_reserved_kind = Some(1);
                     consumer.rate_reserved_seq = message.seq;
+                    consumer.rate_reserved_deliveries = 0;
                     break;
                 }
                 tokens -= message_size;
@@ -3892,6 +3928,25 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
         consumer.last_active = Some(js_now());
         consumer.inactive_since = tokio::time::Instant::now();
         let consumer_seq = consumer.delivered_consumer_seq;
+        if reserved_redelivery_missing_pending && stream_seq == snapshot.rate_reserved_seq {
+            // Upstream trackPending re-creates its consumer-level pending
+            // entry after the ACK removed it, while the memory store's
+            // UpdateDelivered does not re-add a pending record for an
+            // already-delivered stream sequence. Keep that distinction so
+            // the later ACK does not over-advance the visible ack floor.
+            consumer.pending.insert(
+                stream_seq,
+                JsPending {
+                    consumer_seq,
+                    first_consumer_seq: consumer_seq,
+                    deliveries: snapshot.rate_reserved_deliveries.saturating_sub(1).max(1),
+                    delivered_at: now,
+                    redeliver_at: None,
+                    exhausted: false,
+                    store_pending: false,
+                },
+            );
+        }
         let Some(pending) = consumer.pending.get_mut(&stream_seq) else {
             continue;
         };
@@ -3942,6 +3997,7 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
                     delivered_at: now,
                     redeliver_at: None,
                     exhausted: false,
+                    store_pending: true,
                 },
             );
         }
@@ -4147,8 +4203,10 @@ fn js_ack_inner(state: &mut State, subject: &str, payload: &[u8]) {
         }
         return;
     }
-    if consumer.pending.remove(&stream_seq).is_some() {
-        js_recompute_ack_floor(consumer);
+    if let Some(pending) = consumer.pending.remove(&stream_seq) {
+        if pending.store_pending {
+            js_recompute_ack_floor(consumer);
+        }
         consumer.ack_last_active = Some(js_now());
     }
     if ack_needs_signal {
@@ -4942,6 +5000,7 @@ fn handle_js_api(
             rate_wait_until: None,
             rate_reserved_kind: None,
             rate_reserved_seq: 0,
+            rate_reserved_deliveries: 0,
             rate_burst: initial_rate_burst,
         };
         let response = js_consumer_json(stream, stream_name, &consumer, "consumer_create_response");

@@ -103,3 +103,10 @@ v0.31–v0.41 积累的 `tests/differential/*.py` 与 `tests/interop/*.py`（nat
 - 参考差分 **112测试 / 487 normalized events PASS**（raw Rust 2测试/22事件 + 官方 async-nats 110测试/465事件；S41本身18事件，其余每个场景按摘要）。v0.162.0 新增 S147/S148/S149 各1事件，覆盖 reservation 等待中 NAK/ACK 及高序号预留重投优先；实际修复见 [nats-rs-client-testing.md](nats-rs-client-testing.md)。
 - `scripts/clean-rust-test.sh` 在全新 `mktemp` 工作根/CARGO_HOME/target 中执行 fmt、clippy `-D warnings`、全部 Rust 测试、版本/文档检查、release 构建、官方参考差分；官方参考二进制固定 sha256，并记录版本/哈希。
 - 历史 Python/nats-py 辅助套件未在当前 Rust-only 干净验证中计为通过；仅单节点内存子集，1.0仍未达到。
+
+## 7. v0.163.0 实测
+
+- Rust 总 **218通过、0失败**：库单元36 + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream20 + Rust外部参考差分113（2 raw Rust + 111官方 async-nats 客户端 harness，S40–S150）。
+- 参考差分 **113测试 / 488 normalized events PASS**（raw Rust 2测试/22事件 + 官方 async-nats 111测试/466事件）。v0.163.0 新增 S150（1 normalized event）：rate_limit1000bps下NAK(a)的已选重投在等待约320ms期间ACK原始dseq1后仍到期投递dseq2；参考/候选最终delivered2/1、ack_floor1/1、ackpending0、redelivered0、pending0。
+- `scripts/clean-rust-test.sh`在全新`mktemp`工作根/CARGO_HOME/target中运行fmt、clippy `-D warnings`、全部Rust测试、版本文档检查、release构建、官方参考差分；证据在`artifacts/verification/v0.163.0/`。
+- 仍为单节点内存子集，1.0未达到；历史Python辅助套件未在当前Rust-only干净验证计为通过。

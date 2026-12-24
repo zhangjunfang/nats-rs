@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.162.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.163.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1525,3 +1525,12 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S149**：4000bps/burst70，初始`a,b`交付后先NAK(`b`)预留redelivery，30ms后NAK(`a`)；参考/候选重投顺序均为`b,a`，最终delivered4/2、floor4/2、ack0；1事件PASS。
 - **边界**：仅单节点内存push、单挂起reservation的上述ACK/NAK组合；等待中TERM掉预留消息、consumer删除/pause、等待中配置变化、极低bps长期调度、多消费者bucket、sample_frequency、account/JetStream limits、持久化/集群等仍待实现/差分；1.0未达到。
 - **当前基线v0.162.0**：Rust总**217**、参考差分**112/487**（raw2+official async-nats110，S40–S149）；fmt/clippy/全量回归/干净WSL通过；版本v0.162.0、44场景/220图。
+
+## v0.163.0（S150：等待 reservation 的已选 redelivery 跨越原交付 ACK）
+
+- **上游依据**：`consumer.go` `getNextMsg`（约5120–5232行）redelivery分支先`incDeliveryCount(seq)`返回`pmsg,dc`；交付循环计算`ackReply/sz`后`ReserveN`，并`time.After(delay)`等待。等待期间ACK原`dseq1`删除`o.pending/o.rdc`但不影响本地已选`pmsg`；到期`deliverMsg`仍以`dseq2`投递并`trackPending`重建consumer pending。`consumerMemStore.UpdateDelivered`（约2920–2984行）对已投递过的stream seq只更新已有store pending，不重建被ACK删掉的store pending；随后ACK dseq2的`memStore.UpdateAcks`（约2986–3065行）因store pending为空返回`ErrStoreMsgNotFound`，可见ack_floor保持1/1；leader `NumRedelivered=len(o.rdc)=0`。
+- **修复前**：S150候选在等待第二回合时确定性超时（`reserved redelivery was canceled by ACK... Elapsed`），参考收到已选dseq2。原因：候选到期重建due列表只来自`pending`，原pending已被ACK移除，且`messages/due`为空时提前返回，reservation丢失。
+- **修复**：`JsConsumer.rate_reserved_deliveries`保存已选redelivery预期delivery次数；`js_push_deliver`在kind=0 reservation活跃但due列表缺少该seq时，从stream取回已选seq并插入due首位；实际投递发现snapshot pending已不存在时建立`JsPending{store_pending:false}`（交付次数2）。`js_ack_inner`仅在`store_pending=true`时`js_recompute_ack_floor`；`js_consumer_json.num_redelivered`只统计`store_pending && deliveries>1`，与上游leader的rdc口径一致。正常投递/重投的`store_pending`为true。
+- **S150**：official async-nats，push R20 rate_limit1000bps/max_message_size70/ack_wait30s；a首交dseq1后立即NAK（重投reservation约320ms），30ms后ACK原dseq1；参考/候选均在旧等待到期后收到第二回合a（dseq2, deliveries2），间隔>=150ms；第二ACK后delivered2/1、ack_floor1/1、num_ack_pending0、num_redelivered0、num_pending0，1 normalized event PASS。
+- **边界**：仅覆盖此ACK组合，TERM/WPI/stream删除已选消息、consumer删除/pause、等待中配置更新、极低速bps、多消费者bucket等仍待；sample_frequency、account/JetStream limits、持久化/集群等P0未完成，1.0未达到。
+- **当前基线v0.163.0**：Rust总**218**、参考差分**113/488**（raw2+official async-nats111，S40–S150）；fmt/clippy/全量回归/干净WSL通过；版本v0.163.0、44场景/220图。

@@ -1,14 +1,14 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-23（Asia/Shanghai）
-评估基线：`nats-rs v0.162.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.163.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
 
 ## 结论
 
 **未达到 1.0 release；不创建 `v1.0.0` 标签或 release，继续 `0.x` 增量版本。**
 
-当前已对齐的是清晰的单节点内存子集，而不是 `nats-server v2.15.4` 的可替代实现。已通过官方 Rust `async-nats 0.53.0` 客户端的参考差分（S40–S149，110 个官方客户端 harness）证明已实现路径的协议/监控/状态机子集行为一致；但多个生产核心能力仍缺失，不能把子集零误差外推为全量 1:1。
+当前已对齐的是清晰的单节点内存子集，而不是 `nats-server v2.15.4` 的可替代实现。已通过官方 Rust `async-nats 0.53.0` 客户端的参考差分（S40–S150，111 个官方客户端 harness）证明已实现路径的协议/监控/状态机子集行为一致；但多个生产核心能力仍缺失，不能把子集零误差外推为全量 1:1。
 
 ## 门槛矩阵
 
@@ -29,7 +29,7 @@
 
 ## 执行门禁
 
-1. **当前已通过**：Rust 原生测试 + 官方 `async-nats 0.53.0` 对官方 `nats-server v2.15.4` 的参考差分；干净 WSL 环境每版重跑，证据在 `artifacts/verification/v0.162.0/summary.json`。
+1. **当前已通过**：Rust 原生测试 + 官方 `async-nats 0.53.0` 对官方 `nats-server v2.15.4` 的参考差分；干净 WSL 环境每版重跑，证据在 `artifacts/verification/v0.163.0/summary.json`。
 2. **1.0 前置**：补齐持久化、集群、完整 JetStream、完整账户安全/传输/配置与监控等 P0 能力，并用官方参考差分覆盖核心业务场景；在此之前不得把 `0.x` 或局部通过称为 1.0。
 3. **达到 1.0 后**：执行多语言官方客户端测试并修复暴露的问题；随后集中重构；之后执行性能 A/B 与各场景阈值，全部有干净可复现证据后再发布 `1.0.0`。
 4. 本评估不改变当前每轮的发布流程：保持 `0.x` 版本、代码/文档/标签同步、干净 WSL 验证、推送 GitHub。
@@ -120,3 +120,11 @@
 - **修复**：`js_push_deliver` 在 reservation 到期时恢复已选消息的顺序。`rate_reserved_kind=1`（新交付）从当前 `messages` 中取出预留 seq，先处理其它候选，随后插回 `messages` 首位交付；`kind=0`（redelivery）在 `due_redeliveries` 中定位预留 seq并轮转到首位。两者均沿用此前已扣的 tokens/debt，不在恢复时二次扣费；随后仍用同一 bucket 为下一条建立 reservation。
 - **官方差分**：S147 `a,b,a(redelivery)`、S148 等待中 ACK 不取消/提前释放 `b`约400ms调度（`a,b`）、S149先 NAK(`b`) 后 NAK(`a`) 仍 `a,b,b(redelivery),a(redelivery)`；参考与候选各1 normalized event一致，最终状态分别为3/2、2/2、4/2 delivered，floor一致且ackpending0。Rust总 **217**、参考差分 **112/487**。
 - **边界/下一步**：以上只覆盖单节点内存 push consumer、单挂起 reservation 与 ACK/NAK 交互。等待期间 TERM/ACK 掉已预留消息、consumer 删除/pause、配置在等待中变更、极低 bps 长期调度、多消费者 bucket 等仍需差分；`sample_frequency`、account/JetStream默认limits、file持久化、cluster等P0未完成，**1.0仍未达到**；多语言客户端、集中重构、性能A/B仍后置。
+
+## v0.163.0 状态更新：等待 reservation 的已选 redelivery 跨越原交付 ACK
+
+- **上游依据**：`consumer.go` 的 `getNextMsg`（约5120–5232行）在 redelivery 分支先 `incDeliveryCount(seq)` 并返回 `pmsg, dc`；交付循环随后计算 `ackReply`、`sz`，再 `ReserveN` 并 `time.After(delay)`。等待期间 ACK 原交付删除 `o.pending`/`o.rdc`，但不会触碰本地已选 `pmsg`。到期 `deliverMsg` 仍执行 `dseq:=o.dseq; o.dseq++`、`updateDelivered`、`trackPending`；`trackPending` 在 consumer pending map 重建 `Pending`，而 `consumerMemStore.UpdateDelivered`（约2920–2984行）对已投递过的 stream seq 只更新已有 store pending，不会重建被 ACK 删除的 store pending。随后 ACK dseq2 调用 `memStore.UpdateAcks`（约2986–3065行）时因 store pending 为空返回 `ErrStoreMsgNotFound`，可见 ack_floor 维持1/1；leader `NumRedelivered=len(o.rdc)=0`。
+- **修复前证据**：S150 在候选上确定性超时：`R20` rate1000bps/burst70，`a` 首交 dseq1 后立即 NAK（约320ms reservation），30ms 后 ACK 原 dseq1；参考收到重投 dseq2，候选未收到任何第二回合。
+- **修复**：`JsConsumer.rate_reserved_deliveries` 保存已选redelivery预期delivery次数；`js_push_deliver` 发现 kind=0 reservation等待但 `due_redeliveries` 无该seq时，从stream取回已选消息并排入due首位，避免“messages/due为空”提前返回。实际投递若发现snapshot pending已不在，建立`JsPending{store_pending:false}`记录（dseq2），后续ACK跳过`js_recompute_ack_floor`且监控`num_redelivered`不计该consumer-only pending；正常投递/重投保持`store_pending:true`。
+- **官方差分**：S150最后ACK后参考/候选均delivered2/1、ack_floor1/1、num_ack_pending0、num_redelivered0、num_pending0，1 normalized event PASS。Rust总 **218**、参考差分 **113/488**（raw2+official async-nats111，S40–S150）。
+- **边界/下一步**：仅覆盖单节点内存push的这一ACK组合；TERM/WPI/stream删除已选消息、config更新/consumer删除、极低速长期调度、多消费者bucket仍未差分；sample_frequency、account/JetStream limits、file持久化、集群等P0未完成，**1.0仍未达到**；多语言客户端、集中重构、性能A/B仍后置。
