@@ -99,3 +99,8 @@
 
 - 修复：JsConsumer记录rate_wait_until；rate_limit>0时tokens不足计算首条被阻塞消息的预计ready时刻并保存；清为0时保留该等待，ticker仍唤醒即使配置速率0，待到期才清除并交付。非零更新会清除旧等待按新速率重算。
 - 官方S141扩展现覆盖第三条c：降速1000bps后发布时旧速率需约300ms，期间update rate_limit=0仍须等待约300-320ms才交付；参考与候选归一化监控及最终delivered3/3 floor3/3 ackpending0通过。仍仅验证该降速后清零组合；升速/其它burst重算、Reserve debt在复杂更新下的完整上游语义仍待覆盖。
+### v0.152.0 后续：rate 提升与已等待交付存在上游异步竞态
+
+- 探测流程：R12 rate1000bps，首条交付后30ms发布第二条并进入约300ms等待；再等50ms update为8000bps，目标观察第二条是否加速。
+- 两次探测参考分别观察到约90ms与284.6ms，说明上游update setRateLimit经goroutine异步执行，与已Reserve的sleep发生竞态；不能用固定阈值建立确定性加速/不加速断言。候选当前sync更新可能稳定加速，但本轮无法以该不稳定场景宣称1:1或提交测试；S142探测已撤销，未计入基线。
+- 后续需用可控时钟或可观测同步点（例如等待限速配置/监控生效并证明旧Reserve状态）隔离竞态，再实现精确Reserve/debt模型。该探测不构成新增通过。
