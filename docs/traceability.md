@@ -1510,3 +1510,7 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 ## v0.160.0（S145扩展：超burst交付与负debt）
 
 - R15既有limiter，stream max_msg_size100→50，consumer rate2000→3000bps重算burst50；随后发布实际交付约83B>burst50消息，负debt reservation保留并等待补充后交付，对应上游临时提高Reserve burst。三条ACK最终delivered3/3 floor3/3 ack0；同S145的1事件PASS，总213/108/483。仍待等待中burst改变、更长债链、极低速率、ACK唤醒等；1.0未达到。
+
+## v0.160.0（S146：等待 reservation 跨越 rate/burst 更新）
+
+- R16初始1000bps/burst70，首条交付后30ms发布b进入~284ms等待；再30ms stream max70→50、consumer rate1000→2000bps重算burst50；旧reservation保留原ready等待（>=180ms）；随后83B>burst50消息由负debt/临时超burst交付。最终3/3 floor3/3 ack0，1事件PASS；总214/109/484。仍待长债链、极低速率、ACK唤醒等；1.0未达到。
