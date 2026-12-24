@@ -1,0 +1,251 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.09s
+     Running tests/reference_differential.rs (/tmp/nats-rs-rust-clean.oF3RvK/target/debug/build/nats-rs/13bc7fb02113caef/out/reference_differential-13bc7fb02113caef)
+
+running 122 tests
+test s100_pull_consumer_update_rejects_immutable_deliver_policy_official_nats_rs_client_reference_differential ... S100 pull consumer update rejecting immutable deliver_policy leaves consumer usable official nats.rs client reference differential: PASS (3 normalized events)
+ok
+test s101_pull_consumer_update_headers_only_official_nats_rs_client_reference_differential ... S101 pull consumer update headers_only true returns empty payload with Nats-Msg-Size header official nats.rs client reference differential: PASS (3 normalized events)
+ok
+test s102_pull_consumer_update_rejects_immutable_max_waiting_official_nats_rs_client_reference_differential ... S102 pull consumer update rejecting immutable max_waiting keeps consumer usable official nats.rs client reference differential: PASS (3 normalized events)
+ok
+test s103_pull_consumer_update_description_official_nats_rs_client_reference_differential ... S103 pull consumer update description before→after reflected in info leaves consumer usable official nats.rs client reference differential: PASS (3 normalized events)
+ok
+test s104_pull_consumer_update_metadata_official_nats_rs_client_reference_differential ... S104 pull consumer update metadata env before→after reflected in info leaves consumer usable official nats.rs client reference differential: PASS (3 normalized events)
+ok
+test s105_push_consumer_update_ack_wait_official_nats_rs_client_reference_differential ... S105 push consumer update ack_wait 30s→300ms triggers active redelivery timer official nats.rs client reference differential: PASS (4 normalized events)
+ok
+test s106_push_consumer_update_deliver_subject_official_nats_rs_client_reference_differential ... S106 push consumer update deliver_subject old→updated inbox rebinds existing interest and delivers/ACKs official nats.rs client reference differential: PASS (3 normalized events)
+ok
+test s107_push_consumer_update_deliver_subject_late_interest_official_nats_rs_client_reference_differential ... S107 push consumer update deliver_subject with late interest binds later and delivers/ACKs official nats.rs client reference differential: PASS (4 normalized events)
+ok
+test s108_push_consumer_update_max_ack_pending_official_nats_rs_client_reference_differential ... S108 push consumer update max_ack_pending 1→2 unblocks second delivery and allows third after ACKs official nats.rs client reference differential: PASS (5 normalized events)
+ok
+test s109_push_consumer_update_filter_subject_official_nats_rs_client_reference_differential ... S109 push filter nonmatching publish stays muted, filter update waits for new b2 signal then delivers historical b1 and new b2 official nats.rs client reference differential: PASS (7 normalized events)
+ok
+test s110_push_consumer_update_deliver_subject_force_expire_pending_official_nats_rs_client_reference_differential ... S110 push update deliver_subject rejects bound old destination then, after unsubscribe, forces pending expiry/redelivery on new path official nats.rs client reference differential: PASS (4 normalized events)
+ok
+test s111_push_consumer_update_reserved_deliver_subject_official_nats_rs_client_reference_differential ... S111 push update reserved $JS.API deliver_subject is rejected and original old path remains usable official nats.rs client reference differential: PASS (4 normalized events)
+ok
+test s112_pull_consumer_update_to_push_rejected_official_nats_rs_client_reference_differential ... S112 pull consumer update with push deliver_subject is rejected and existing pull remains usable official nats.rs client reference differential: PASS (3 normalized events)
+ok
+test s113_push_consumer_update_to_pull_rejected_official_nats_rs_client_reference_differential ... S113 push consumer update omitting deliver_subject is rejected and original push remains usable official nats.rs client reference differential: PASS (4 normalized events)
+ok
+test s114_push_consumer_update_deliver_subject_skips_max_deliver_one_official_nats_rs_client_reference_differential ... S114 deliver_subject update skips force-expiry for max_deliver=1 pending and ACK accepted while floor stays0/0 official nats.rs client reference differential: PASS (3 normalized events)
+ok
+test s115_push_consumer_update_deliver_subject_force_expires_delayed_nak_official_nats_rs_client_reference_differential ... S115 deliver_subject update force-expires a delayed NAK pending and redelivers immediately on the new path official nats.rs client reference differential: PASS (3 normalized events)
+ok
+test s116_push_consumer_update_max_ack_pending_decrease_preserves_inflight_official_nats_rs_client_reference_differential ... S116 push max_ack_pending decrease 2→1 preserves both in-flight pendings and refills only after both ACKs official nats.rs client reference differential: PASS (5 normalized events)
+ok
+test s117_pull_fetch_max_bytes_stops_before_oversize_message_official_nats_rs_client_reference_differential ... S117 pull fetch max_bytes=130 delivers a,b then rejects oversize c with status, leaving c pending official nats.rs client reference differential: PASS (2 normalized events)
+ok
+test s118_pull_waiting_fetch_max_bytes_accumulates_across_wakes_official_nats_rs_client_reference_differential ... S118 waiting pull fetch max_bytes=130 accumulates a,b across separate publish wakes and rejects oversize c official nats.rs client reference differential: PASS (2 normalized events)
+ok
+test s119_pull_waiting_timeout_and_heartbeat_report_nonzero_pending_bytes_official_nats_rs_client_reference_differential ... S119 pull waiting timeout reports Pending-Messages5/Pending-Bytes130 and idle heartbeat reports Last-Consumer/Last-Stream0 without pending headers official nats.rs client reference differential: PASS (2 normalized events)
+ok
+test s120_pull_max_request_batch_bytes_expires_rejections_official_nats_rs_client_reference_differential ... S120 pull max_request batch/bytes/expires over-limit requests receive exact 409 descriptions; equal limits remain valid and time out official nats.rs client reference differential: PASS (4 normalized events)
+ok
+test s121_pull_waiting_heartbeat_reports_last_delivered_sequences_official_nats_rs_client_reference_differential ... S121 pull waiting heartbeat after partial delivery reports Nats-Last-Consumer2/Last-Stream2 then remaining message completes batch official nats.rs client reference differential: PASS (4 normalized events)
+ok
+test s122_pull_consumer_update_max_request_limits_official_nats_rs_client_reference_differential ... S122 pull consumer update max_batch2→5/max_bytes200→300/max_expires500ms→1s changes enforcement and info config official nats.rs client reference differential: PASS (5 normalized events)
+ok
+test s123_pull_consumer_update_clears_max_request_limits_official_nats_rs_client_reference_differential ... S123 pull consumer update omitting max_request limits clears 2/200/500ms and allows batch4/max_bytes250/expires800ms to wait/time out official nats.rs client reference differential: PASS (2 normalized events)
+ok
+test s124_pull_consumer_update_clears_headers_only_description_metadata_official_nats_rs_client_reference_differential ... S124 pull consumer update clears headers_only true→false, description before→empty and metadata env before→removed; full payload delivered official nats.rs client reference differential: PASS (3 normalized events)
+ok
+test s125_pull_consumer_update_filter_subjects_array_official_nats_rs_client_reference_differential ... S125 pull consumer update filter_subjects [orders.a]→[orders.b,orders.c] recalculates pending and delivers both newly matching messages official nats.rs client reference differential: PASS (3 normalized events)
+ok
+test s126_push_consumer_update_filter_subjects_array_waits_for_new_signal_official_nats_rs_client_reference_differential ... S126 push update filter_subjects [orders.a]→[orders.b,orders.c] stays silent until matching publish d then delivers historical b,c and new d official nats.rs client reference differential: PASS (3 normalized events)
+ok
+test s127_push_update_all_reserved_destination_prefixes_official_nats_rs_client_reference_differential ... S127 push updates to _R_./_GR_. /$GR./$JS.ACK/FC/SNAPSHOT/EVENT/$JS.domain.API reserved destinations all reject and old path stays usable official nats.rs client reference differential: PASS (4 normalized events)
+ok
+test s128_push_consumer_update_clears_headers_only_description_metadata_official_nats_rs_client_reference_differential ... S128 push consumer update clears headers_only/description/metadata and delivers full payload; ACK advances floor official nats.rs client reference differential: PASS (3 normalized events)
+ok
+test s129_pull_consumer_update_clears_filter_subjects_official_nats_rs_client_reference_differential ... S129 pull consumer update omitting filter_subjects clears [orders.a] and delivers historical b,c official nats.rs client reference differential: PASS (3 normalized events)
+ok
+test s130_push_consumer_update_rate_sample_inactive_config_official_nats_rs_client_reference_differential ... S130 push consumer update propagates rate/sample/inactive values and clears them when omitted; only config propagation validated official nats.rs client reference differential: PASS (2 normalized events)
+ok
+test s131_pull_consumer_create_rate_limit_rejected_official_nats_rs_client_reference_differential ... S131 pull consumer creation and update with rate_limit are both rejected; no-rate creation stays unchanged official nats.rs client reference differential: PASS (3 normalized events)
+ok
+test s132_inactive_threshold_expires_ephemeral_and_durable_consumers_official_nats_rs_client_reference_differential ... S132 both explicitly named ephemeral E1 and durable D1 with inactive_threshold=1s expire after inactivity official nats.rs client reference differential: PASS (1 normalized event)
+ok
+test s133_pull_request_refreshes_inactive_threshold_official_nats_rs_client_reference_differential ... S133 waiting pull request at 500ms refreshes inactive_threshold=1s so E2 remains at 1.2s with num_waiting=1 official nats.rs client reference differential: PASS (1 normalized event)
+ok
+test s134_ack_refreshes_inactive_threshold_official_nats_rs_client_reference_differential ... S134 ACK at 600ms refreshes inactive_threshold=1s so ephemeral push P3 remains at 1.3s after delivery with floor1/1 official nats.rs client reference differential: PASS (1 normalized event)
+ok
+test s135_expired_pull_request_refreshes_inactive_threshold_official_nats_rs_client_reference_differential ... S135 pull request expires with 408 at 1.2s, refreshes inactive_threshold=2s so E5 remains at 2.3s from creation official nats.rs client reference differential: PASS (1 normalized event)
+ok
+test s136_default_inactive_threshold_expires_ephemeral_not_durable_official_nats_rs_client_reference_differential ... S136 ephemeral E6 and durable D6 created with threshold20s then updated omitting it: E6 falls back to 5s default and expires, durable D6 remains after 6.5s official nats.rs client reference differential: PASS (1 normalized event)
+ok
+test s137_inactive_threshold_update_restarts_deadline_official_nats_rs_client_reference_differential ... S137 durable D7 created without threshold, update at 700ms sets inactive_threshold=1s and restarts deadline so D7 remains 600ms after update official nats.rs client reference differential: PASS (1 normalized event)
+ok
+test s138_rate_limit_token_bucket_paces_push_delivery_official_nats_rs_client_reference_differential ... S138 rate_limit=4000bps burst=max_msg_size70 delivers first immediately, paces second >=45ms later then third/fourth/fifth each >=25ms after previous; final delivered5/5 floor5/5 ackpending0 official nats.rs client reference differential: PASS (1 normalized event)
+ok
+test s139_rate_limit_paces_nak_redelivery_official_nats_rs_client_reference_differential ... S139 rate_limit=4000bps burst70 paces NAK redelivery at least45ms after NAK; final delivered2/1 floor2/1 ackpending0 official nats.rs client reference differential: PASS (1 normalized event)
+ok
+test s140_rate_limit_paces_ack_wait_redelivery_official_nats_rs_client_reference_differential ... S140 rate_limit=1000bps with ack_wait50ms delays ack_wait redelivery to at least150ms from first delivery; final delivered2/1 floor2/1 ackpending0 official nats.rs client reference differential: PASS (1 normalized event)
+ok
+test s141_rate_limit_update_settles_old_rate_tokens_official_nats_rs_client_reference_differential ... S141 rate_limit update4000→1000bps settles150ms at old rate and delivers second <100ms; clearing to zero preserves already scheduled old-rate wait for third (~300ms), final delivered3/3 floor3/3 ackpending0 official nats.rs client reference differential: PASS (1 normalized event)
+ok
+test s142_rate_limit_increase_keeps_existing_reservation_wait_official_nats_rs_client_reference_differential ... S142 rate1000→8000bps while second message already waits keeps old ~284ms reservation delay (>=180ms), final delivered2/2 floor2/2 ack0 official nats.rs client reference differential: PASS (1 normalized event)
+ok
+test s143_enabling_rate_limit_from_zero_initializes_burst_then_throttles_official_nats_rs_client_reference_differential ... S143 enabling1000bps from zero initializes full70B burst: first post-enable delivers <100ms, next paced>=180ms; final delivered3/3 floor3/3 ack0 official nats.rs client reference differential: PASS (1 normalized event)
+ok
+test s144_stream_max_msg_size_shrink_keeps_existing_consumer_rate_burst_official_nats_rs_client_reference_differential ... S144 stream max_msg_size70→50 after consumer R14 creation keeps existing limiter burst70; next message still paced>=180ms and delivered, final3/3 floor3/3 ack0 official nats.rs client reference differential: PASS (1 normalized event)
+ok
+test s145_rate_limit_update_recomputes_burst_from_current_stream_max_msg_size_official_nats_rs_client_reference_differential ... S145 R15 created at burst70; stream max grows100; consumer rate update1000→2000 recalculates burst to100, so83B delivery succeeds instead of sticking at old70; then burst50 still delivers83B oversized message via temporary burst/debt; final3/3 floor3/3 ack0 official nats.rs client reference differential: PASS (1 normalized event)
+ok
+test s146_rate_limit_update_while_waiting_preserves_reservation_then_allows_oversized_official_nats_rs_client_reference_differential ... S146 reservation made at1000bps/burst70 retains old ~284ms wait when stream shrinks50 and rate updates2000bps/burst50; subsequent83B>burst50 delivered via negative debt; final3/3 floor3/3 ack0 official nats.rs client reference differential: PASS (1 normalized event)
+ok
+test s147_rate_limit_nak_during_reservation_delivers_reserved_message_before_newly_due_redelivery_official_nats_rs_client_reference_differential ... S147 rate_limit=1000bps burst70: while b is awaiting its reservation, NAK(a) queues redelivery without preempting b; deliveries are a,b,a(redelivery); final3/2 floor3/2 ack0 official nats.rs client reference differential: PASS (1 normalized event)
+ok
+test s148_rate_limit_ack_during_reservation_keeps_existing_schedule_official_nats_rs_client_reference_differential ... S148 rate_limit=800bps burst70: ACK(a) while b holds an existing reservation neither cancels nor early-releases b; b arrives after its ~400ms schedule; final2/2 floor2/2 ack0 official nats.rs client reference differential: PASS (1 normalized event)
+ok
+test s149_rate_limit_nak_reserved_higher_sequence_redelivery_precedes_later_lower_sequence_nak_official_nats_rs_client_reference_differential ... S149 rate_limit=4000bps burst70: after initial a,b, NAK(b) reserves b's redelivery; NAK(a) 30ms later must not jump BTree order; redeliveries are b,a; final delivered4/2 floor4/2 ack0 official nats.rs client reference differential: PASS (1 normalized event)
+ok
+test s150_rate_limit_ack_during_reserved_redelivery_keeps_selected_delivery_official_nats_rs_client_reference_differential ... S150 rate_limit=1000bps burst70: NAK(a) reserves a redelivery, then ACK of original dseq1 does not cancel already-selected dseq2; dseq2 arrives after old wait, pending re-created, final ACK leaves delivered2/1 floor1/1 ack0 redelivered0 official nats.rs client reference differential: PASS (1 normalized event)
+ok
+test s151_rate_limit_delete_stored_message_during_reserved_redelivery_keeps_selected_delivery_official_nats_rs_client_reference_differential ... S151 rate_limit=1000bps burst70: NAK(a) reserves ~320ms redelivery, STREAM.MSG.DELETE(1) at30ms removes stored copy and pending, already-selected pmsg still arrives at old timer; final reference/candidate normalized event: PASS (1 normalized event)
+ok
+test s152_rate_limit_delete_stored_message_during_reserved_new_delivery_keeps_selected_delivery_official_nats_rs_client_reference_differential ... S152 rate_limit=1000bps burst70: new b is selected into a ~320ms reservation, STREAM.MSG.DELETE(2) at30ms removes stored copy, already-selected b still arrives at old timer; final reference/candidate normalized event: PASS (1 normalized event)
+ok
+test s153_stream_purge_terminates_pending_and_moves_ack_floor_official_nats_rs_client_reference_differential ... S153 stream.purge with push R23 pending after a delivery terminates pending, moves ack floor to delivered1/1 and last_active, leaves stream messages0 first_seq2/last_seq1; final reference/candidate normalized event: PASS (1 normalized event)
+ok
+test s154_filtered_stream_purge_terminates_only_matching_pending_official_nats_rs_client_reference_differential ... S154 filtered stream.purge(orders.a) with wider push R24 pending a,b terminates only pending a, preserves pending b and advances floor; final reference/candidate normalized event: PASS (1 normalized event)
+ok
+test s155_filtered_stream_purge_matching_consumer_moves_floor_to_new_first_official_nats_rs_client_reference_differential ... S155 filtered stream.purge(orders.a) with exact push R25 pending a clears pending and advances ack floor to delivered consumer1/new stream first2-1; final reference/candidate normalized event: PASS (1 normalized event)
+ok
+test s156_max_msgs_old_eviction_terminates_evicted_pending_official_nats_rs_client_reference_differential ... S156 max_msgs=1 discard old evicts pending orders.a when orders.b is published; consumer terminates evicted pending while remaining b survives/ACKs; final reference/candidate normalized event: PASS (1 normalized event)
+ok
+test s157_max_bytes_old_eviction_terminates_evicted_pending_official_nats_rs_client_reference_differential ... S157 max_bytes=25 discard old evicts pending orders.a when orders.b is published; consumer terminates evicted pending while remaining b survives/ACKs; jsz reserved_memory reports 25; final reference/candidate normalized event: PASS (1 normalized event)
+ok
+test s158_ttl_expiry_terminates_pending_official_nats_rs_client_reference_differential ... S158 max_age=500ms expires pending orders.a; consumer terminates TTL-evicted pending, ack_floor1/1 with last_active, stream zero messages/first_seq2/last_seq1; final reference/candidate normalized event: PASS (1 normalized event)
+ok
+test s159_typed_account_info_reports_reserved_memory_and_request_stats_official_nats_rs_client_reference_differential ... S159 official async-nats typed query_account parses ACCOUNT.INFO and reports one memory stream, reserved_memory25, requests total1/errors0; reference/candidate match: PASS (1 normalized event)
+ok
+test s40_accountz_official_nats_rs_client_reference_differential ... S40 official nats.rs client reference differential: PASS (9 normalized events)
+ok
+test s41_subsz_official_nats_rs_client_reference_differential ... S41 official nats.rs client reference differential: PASS (18 subsz events)
+ok
+test s42_dynamic_jsz_official_nats_rs_client_reference_differential ... S42 official nats.rs client reference differential: PASS (16 normalized events)
+ok
+test s43_consumer_detail_reference_differential_in_rust ... S43 rust reference differential: PASS (12 normalized events)
+ok
+test s43_official_nats_rs_client_reference_differential ... S43 official nats.rs client reference differential: PASS (12 normalized events)
+ok
+test s44_nak_redelivery_reference_differential_in_rust ... S44 rust reference differential: PASS (10 normalized events)
+ok
+test s44_official_nats_rs_client_reference_differential ... S44 official nats.rs client reference differential: PASS (10 normalized events)
+ok
+test s45_ack_wait_timeout_official_nats_rs_client_reference_differential ... S45 ack_wait timeout official nats.rs client reference differential: PASS (8 normalized events)
+ok
+test s46_multi_pending_ack_wait_official_nats_rs_client_reference_differential ... S46 multi-pending ack_wait official nats.rs client reference differential: PASS (6 normalized events)
+ok
+test s47_repeated_ack_wait_official_nats_rs_client_reference_differential ... S47 repeated ack_wait timeouts official nats.rs client reference differential: PASS (7 normalized events)
+ok
+test s48_delayed_nak_official_nats_rs_client_reference_differential ... S48 delayed NAK official nats.rs client reference differential: PASS (8 normalized events)
+ok
+test s49_max_deliver_official_nats_rs_client_reference_differential ... S49 max_deliver official nats.rs client reference differential: PASS (6 normalized events)
+ok
+test s50_max_deliver_one_official_nats_rs_client_reference_differential ... S50 max_deliver one official nats.rs client reference differential: PASS (5 normalized events)
+ok
+test s51_max_deliver_zero_official_nats_rs_client_reference_differential ... S51 max_deliver zero normalization official nats.rs client reference differential: PASS (5 normalized events)
+ok
+test s52_exhausted_ack_official_nats_rs_client_reference_differential ... S52 exhausted ACK official nats.rs client reference differential: PASS (7 normalized events)
+ok
+test s53_progress_ack_official_nats_rs_client_reference_differential ... S53 progress ACK official nats.rs client reference differential: PASS (6 normalized events)
+ok
+test s54_term_ack_official_nats_rs_client_reference_differential ... S54 TERM ACK official nats.rs client reference differential: PASS (6 normalized events)
+ok
+test s55_double_ack_official_nats_rs_client_reference_differential ... S55 double ACK official nats.rs client reference differential: PASS (6 normalized events)
+ok
+test s56_double_delayed_nak_official_nats_rs_client_reference_differential ... S56 double delayed NAK official nats.rs client reference differential: PASS (8 normalized events)
+ok
+test s57_double_progress_ack_official_nats_rs_client_reference_differential ... S57 double progress ACK official nats.rs client reference differential: PASS (6 normalized events)
+ok
+test s58_double_term_ack_official_nats_rs_client_reference_differential ... S58 double TERM ACK official nats.rs client reference differential: PASS (6 normalized events)
+ok
+test s59_max_ack_pending_official_nats_rs_client_reference_differential ... S59 max_ack_pending official nats.rs client reference differential: PASS (7 normalized events)
+ok
+test s60_max_ack_pending_zero_official_nats_rs_client_reference_differential ... S60 max_ack_pending zero official nats.rs client reference differential: PASS (5 normalized events)
+ok
+test s61_max_ack_pending_redelivery_official_nats_rs_client_reference_differential ... S61 max_ack_pending redelivery official nats.rs client reference differential: PASS (5 normalized events)
+ok
+test s62_max_ack_pending_two_official_nats_rs_client_reference_differential ... S62 max_ack_pending two multi-slot official nats.rs client reference differential: PASS (8 normalized events)
+ok
+test s63_max_ack_pending_two_redelivery_official_nats_rs_client_reference_differential ... S63 max_ack_pending two redelivery mixed official nats.rs client reference differential: PASS (6 normalized events)
+ok
+test s64_max_ack_pending_refill_batch_official_nats_rs_client_reference_differential ... S64 max_ack_pending refill batch official nats.rs client reference differential: PASS (7 normalized events)
+ok
+test s65_max_deliver_one_max_ack_one_official_nats_rs_client_reference_differential ... S65 max_deliver=1 max_ack_pending=1 interplay official nats.rs client reference differential: PASS (5 normalized events)
+ok
+test s66_two_exhausted_release_official_nats_rs_client_reference_differential ... S66 two exhausted max_deliver=1 release max_ack_pending=2 slots official nats.rs client reference differential: PASS (5 normalized events)
+ok
+test s67_two_redelivered_then_exhausted_official_nats_rs_client_reference_differential ... S67 two redelivered then exhausted release slots official nats.rs client reference differential: PASS (6 normalized events)
+ok
+test s68_max_deliver_two_max_ack_one_official_nats_rs_client_reference_differential ... S68 max_deliver=2 max_ack_pending=1 slot release official nats.rs client reference differential: PASS (6 normalized events)
+ok
+test s69_max_deliver_zero_max_ack_one_official_nats_rs_client_reference_differential ... S69 max_deliver=0 max_ack_pending=1 interplay official nats.rs client reference differential: PASS (5 normalized events)
+ok
+test s70_max_deliver_zero_max_ack_one_repeated_official_nats_rs_client_reference_differential ... S70 repeated redelivery with max_deliver=0 unlimited and max_ack_pending=1 official nats.rs client reference differential: PASS (6 normalized events)
+ok
+test s71_typed_push_consumer_official_nats_rs_client_reference_differential ... S71 typed push consumer official nats.rs client reference differential: PASS (4 normalized events)
+ok
+test s72_typed_push_nak_official_nats_rs_client_reference_differential ... S72 typed push NAK redelivery official nats.rs client reference differential: PASS (4 normalized events)
+ok
+test s73_typed_push_max_ack_pending_one_official_nats_rs_client_reference_differential ... S73 typed push max_ack_pending=1 official nats.rs client reference differential: PASS (4 normalized events)
+ok
+test s74_typed_push_max_ack_pending_two_official_nats_rs_client_reference_differential ... S74 typed push max_ack_pending=2 official nats.rs client reference differential: PASS (4 normalized events)
+ok
+test s75_typed_push_full_refill_official_nats_rs_client_reference_differential ... S75 typed push full two-slot refill official nats.rs client reference differential: PASS (3 normalized events)
+ok
+test s76_typed_push_ack_wait_timer_official_nats_rs_client_reference_differential ... S76 typed push ack_wait timer redelivery official nats.rs client reference differential: PASS (4 normalized events)
+ok
+test s77_typed_push_max_deliver_one_timer_exhaustion_official_nats_rs_client_reference_differential ... S77 typed push max_deliver=1 timer exhaustion official nats.rs client reference differential: PASS (4 normalized events)
+ok
+test s78_typed_push_delayed_nak_timer_official_nats_rs_client_reference_differential ... S78 typed push delayed NAK timer official nats.rs client reference differential: PASS (4 normalized events)
+ok
+test s79_deliver_by_start_sequence_official_nats_rs_client_reference_differential ... S79 deliver by start sequence official nats.rs client reference differential: PASS (4 normalized events)
+ok
+test s80_deliver_by_start_time_push_official_nats_rs_client_reference_differential ... S80 deliver by start time push official nats.rs client reference differential: PASS (4 normalized events)
+ok
+test s81_typed_push_deliver_group_official_nats_rs_client_reference_differential ... S81 typed push deliver_group queue distribution official nats.rs client reference differential: PASS (3 normalized events)
+ok
+test s82_typed_push_unbind_and_rebind_official_nats_rs_client_reference_differential ... S82 typed push unbind and rebind official nats.rs client reference differential: PASS (5 normalized events)
+ok
+test s83_typed_push_headers_only_official_nats_rs_client_reference_differential ... S83 typed push headers_only Nats-Msg-Size official nats.rs client reference differential: PASS (3 normalized events)
+ok
+test s84_pull_last_per_subject_official_nats_rs_client_reference_differential ... S84 pull last_per_subject initial snapshot plus post-create messages official nats.rs client reference differential: PASS (3 normalized events)
+ok
+test s85_pull_last_per_subject_deleted_snapshot_official_nats_rs_client_reference_differential ... S85 pull last_per_subject deleted snapshot skip plus post-create messages official nats.rs client reference differential: PASS (3 normalized events)
+ok
+test s86_pull_waiting_request_official_nats_rs_client_reference_differential ... S86 pull waiting fetch delivered on later publish and expired cleanup official nats.rs client reference differential: PASS (3 normalized events)
+ok
+test s87_pull_waiting_batch_partial_fill_and_num_waiting_official_nats_rs_client_reference_differential ... S87 pull waiting batch partial fill, num_waiting, and partial no_wait termination official nats.rs client reference differential: PASS (8 normalized events)
+ok
+test s88_pull_max_waiting_rejection_official_nats_rs_client_reference_differential ... S88 pull max_waiting=1 rejects second waiter and preserves first official nats.rs client reference differential: PASS (4 normalized events)
+ok
+test s89_pull_waiting_disconnect_interest_prune_official_nats_rs_client_reference_differential ... S89 pull waiting client disconnect prunes orphan waiter official nats.rs client reference differential: PASS (3 normalized events)
+ok
+test s90_pull_idle_heartbeat_official_nats_rs_client_reference_differential ... S90 pull idle heartbeat keeps waiting batch alive beyond missed-heartbeat deadline official nats.rs client reference differential: PASS (3 normalized events)
+ok
+test s91_pull_max_waiting_heartbeat_suppresses_409_official_nats_rs_client_reference_differential ... S91 pull max_waiting overflow with heartbeat suppresses immediate 409 and leaves client pending official nats.rs client reference differential: PASS (4 normalized events)
+ok
+test s92_pull_last_per_subject_ttl_expiry_official_nats_rs_client_reference_differential ... S92 pull last_per_subject TTL expiry prunes snapshot entries and avoids duplicate later delivery official nats.rs client reference differential: PASS (4 normalized events)
+ok
+test s93_pull_last_per_subject_partial_snapshot_max_ack_one_official_nats_rs_client_reference_differential ... S93 pull last_per_subject partial snapshot delivery with max_ack_pending=1 and post-snapshot updates official nats.rs client reference differential: PASS (6 normalized events)
+ok
+test s94_pull_filter_subjects_official_nats_rs_client_reference_differential ... S94 pull filter_subjects multi-filter excludes nonmatching subject and updates pending official nats.rs client reference differential: PASS (3 normalized events)
+ok
+test s95_push_filter_subjects_official_nats_rs_client_reference_differential ... S95 push filter_subjects multi-filter delivers only matching subjects and acknowledges all official nats.rs client reference differential: PASS (2 normalized events)
+ok
+test s96_pull_consumer_update_ack_wait_official_nats_rs_client_reference_differential ... S96 pull consumer update ack_wait to 300ms shortens pending redelivery timer official nats.rs client reference differential: PASS (4 normalized events)
+ok
+test s97_pull_consumer_update_max_ack_pending_official_nats_rs_client_reference_differential ... S97 pull consumer update max_ack_pending 1→2 unblocks second delivery without ACK official nats.rs client reference differential: PASS (4 normalized events)
+ok
+test s98_pull_consumer_update_filter_subject_official_nats_rs_client_reference_differential ... S98 pull consumer update filter orders.a→orders.b recalculates pending and delivers newly matching history official nats.rs client reference differential: PASS (4 normalized events)
+ok
+test s99_pull_consumer_update_max_deliver_official_nats_rs_client_reference_differential ... S99 pull consumer update max_deliver 1→2 before exhaustion allows due redelivery official nats.rs client reference differential: PASS (4 normalized events)
+ok
+
+test result: ok. 122 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 152.96s
+
