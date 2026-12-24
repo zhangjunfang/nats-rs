@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.182.0）
+# 架构与并发模型（v0.183.0）
 
 ## 模块
 
@@ -91,9 +91,11 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.182.0 的事务边界
+## v0.183.0 的事务边界
 
-- **rollup header不短路discard=new全局限制（S171）**：v0.181.0拒绝链把合法rollup header落入None分支，提前跳过后续max_msgs/max_bytes检查。上游`memStore.storeRawMsg`对Nats-Rollup header只豁免DiscardNewPer满subject的ErrMaxMsgsPerSubject；全局MaxMsgs满且exact subject未满（!asl）仍返回ErrMaxMsgs。修复将rollup header错误单独计算为rollup_rejection，随后依次检查max_msg_size、rollup_rejection、discard=new+discard_new_per_subject满subject且无header、全局max_msgs、max_bytes；全局max_msgs满但该subject已达per-subject上限（asl=true，候选将其视作可替换旧同subject消息）时不再全局拒绝。S171 memory ORDERS max_msgs=1/discard=New/allow_rollup=true，无per-subject替换，发old1(seq1)成功；带`Nats-Rollup: sub`的rolled被拒为typed code503/ErrorCode(10077)/description `maximum messages exceeded`，rolled不存、old1保留messages1/bytes28/first_seq1/last_seq1/num_subjects1。候选修复后typed错误与状态和参考一致。discard=new+asl满的rollup成功替换路径、max_bytes满且asl=true的旧subject大小替换判定未建模/验证。
+- **discard=new满per-subject时合法rollup成功替换的独立证据（S172，无代码变更）**：上游memStore.storeRawMsg对asl&&DiscardNewPer&&无header才返回ErrMaxMsgsPerSubject；携带Nats-Rollup header放行，随后rollup purge保留最新并恢复限制。v0.182.0已保留有效header的per-subject豁免（rollup_rejection合法时仍继续后续检查，per-subject拒绝条件要求无header，全局max_msgs在asl=true时允许替换）。S172 memory ORDERS allow_rollup=true、max_msgs_per_subject=1、discard=New、discard_new_per_subject=true：publish orders.a old1(seq1)成功；官方async-nats publish_with_headers发orders.a rolled+`Nats-Rollup: sub`得到PublishAck seq2。参考/候选一致：最终messages1、bytes60（含rollup header）、first_seq2、last_seq2、num_subjects1、无num_deleted；顶层memory60/bytes60。本轮无服务端代码修改；max_bytes满且asl=true的替换判定仍未建模/验证。
+
+- **rollup header不短路discard=new全局限制（S171）**：v0.181.0拒绝链把合法rollup header落入None分支，提前跳过后续max_msgs/max_bytes检查。上游`memStore.storeRawMsg`对Nats-Rollup header只豁免DiscardNewPer满subject的ErrMaxMsgsPerSubject；全局MaxMsgs满且exact subject未满（!asl）仍返回ErrMaxMsgs。修复将rollup header错误单独计算为rollup_rejection，随后依次检查max_msg_size、rollup_rejection、discard=new+discard_new_per_subject满subject且无header、全局max_msgs、max_bytes；全局max_msgs满但该subject已达per-subject上限（asl=true，候选将其视作可替换旧同subject消息）时不再全局拒绝。S171 memory ORDERS max_msgs=1/discard=New/allow_rollup=true，无per-subject替换，发old1(seq1)成功；带`Nats-Rollup: sub`的rolled被拒为typed code503/ErrorCode(10077)/description `maximum messages exceeded`，rolled不存、old1保留messages1/bytes28/first_seq1/last_seq1/num_subjects1。候选修复后typed错误与状态和参考一致。discard=new+asl满的rollup成功替换路径随后由v0.183.0 S172独立验证；max_bytes满且asl=true的旧subject大小替换判定仍未建模/验证。
 
 - **`discard_new_per_subject`按subject拒绝新消息（S170）**：上游`memStore.storeRawMsg`（memstore.go约249–286行）在Discard=New、DiscardNewPer=true、该exact subject已有条数>=MaxMsgsPer且无Nats-Rollup header时返回ErrMaxMsgsPerSubject；stream映射为publish ack error code503/err_code10077/description `maximum messages per subject exceeded`，不存储、不驱逐。候选未识别该配置。修复：发布配置快照增加stream max_msgs_per_subject、discard_new_per_subject、当前exact subject消息数；在max_msg_size与rollup header校验之后、全局max_msgs/max_bytes之前增加上述拒绝条件，复用错误ack JSON并return；有效rollup header此前已由rollup校验分支接受，随后在store中先清理旧消息，符合上游豁免满per-subject时rollup存储的意图。S170 official async-nats memory ORDERS(max_msgs_per_subject=1,discard=New,discard_new_per_subject=true)：发a1(seq1)成功，再发a2被拒绝，随后发orders.b b1成功。参考/候选typed错误一致，最终a1(seq1)/b1(seq2)、messages2/bytes52/first_seq1/last_seq2/num_subjects2；修复前候选接受a2并驱逐a1、b1成seq3。rollup header+满per-subject的豁免组合未单独官方验证。
 

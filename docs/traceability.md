@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.182.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.183.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1675,3 +1675,10 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S171**：official async-nats memory ORDERS max_msgs=1、discard=New、allow_rollup=true（无per-subject替换）；old1(seq1)成功，再publish_with_headers发rolled+`Nats-Rollup: sub`。参考typed错误code503/ErrorCode(10077)/description maximum messages exceeded，rolled不存、old1保留；最终messages1/bytes28/first_seq1/last_seq1/num_subjects1，顶层memory28/bytes28，1 normalized event PASS。修复后候选typed错误与状态和参考一致。
 - **修复**：rollup header错误单独计算为rollup_rejection，合法时不再短路；依次max_msg_size→rollup_rejection→discard=new+discard_new_per_subject满subject且无header拒绝→全局max_msgs→max_bytes。全局max_msgs满且该subject达到per-subject上限(asl=true)时允许替换路径。discard=new+asl满的rollup成功替换及max_bytes满时旧subject大小判定尚未建模/验证。
 - **当前基线v0.182.0**：Rust总**239**、参考差分**134/509**（raw2+official async-nats132，S40–S171）；fmt/clippy/全量回归/干净WSL通过；版本v0.182.0、44场景/220图。
+
+## v0.183.0（S172：discard=new满per-subject时合法rollup成功替换，无代码变更）
+
+- **覆盖路径**：v0.182.0保留有效Nats-Rollup header对DiscardNewPer满subject的豁免；上游store放行后rollup purge保留最新并恢复限制。
+- **S172**：official async-nats memory ORDERS allow_rollup=true、max_msgs_per_subject=1、discard=New、discard_new_per_subject=true；publish orders.a old1(seq1)成功，再publish_with_headers orders.a rolled+`Nats-Rollup: sub`得到PublishAck seq2。参考/候选一致：最终messages1、bytes60、first_seq2、last_seq2、num_subjects1、无num_deleted；顶层memory60/bytes60，1 normalized event PASS。无服务端改动。
+- **边界**：max_bytes满且asl=true的替换判定仍未验证。
+- **当前基线v0.183.0**：Rust总**240**、参考差分**135/510**（raw2+official async-nats133，S40–S172）；fmt/clippy/全量回归/干净WSL通过；版本v0.183.0、44场景/220图。

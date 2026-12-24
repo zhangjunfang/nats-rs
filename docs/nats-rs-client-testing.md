@@ -934,5 +934,13 @@
 - **真实修复**：rollup header错误单独计算为rollup_rejection且不再短路后续检查；依次max_msg_size→rollup_rejection→discard=new+discard_new_per_subject满subject且无header拒绝→全局max_msgs→max_bytes。全局max_msgs满且subject达per-subject上限(asl=true)时允许替换路径。discard=new+asl满的rollup成功替换与max_bytes替换细节尚未验证。
 - **v0.182.0 计数**：Rust总 **239**、参考差分 **134测试 / 509 normalized events**（raw Rust2 + 官方 async-nats132，S40–S171）；干净WSL通过；1.0仍未达到。
 
+### v0.183.0 新增：S172 discard=new满per-subject时合法rollup成功替换（无服务端改动）
+
+`s172_rollup_replaces_full_same_subject_under_discard_new_per_subject_official_nats_rs_client_reference_differential`：
+
+- 官方`async-nats 0.53.0`创建memory ORDERS allow_rollup=true、max_messages_per_subject=1、discard=New、discard_new_per_subject=true；publish orders.a old1(seq1)成功；`publish_with_headers("orders.a", {"Nats-Rollup":"sub"}, "rolled")`被接受且PublishAck seq2。
+- 参考/候选一致：old1被替换，最终messages1/bytes60/first_seq2/last_seq2/num_subjects1、无num_deleted；顶层memory60/bytes60，1 normalized event。该测试覆盖v0.182.0已实现的per-subject豁免成功路径，无服务端改动。
+- **v0.183.0 计数**：Rust总 **240**、参考差分 **135测试 / 510 normalized events**（raw Rust2 + 官方 async-nats133，S40–S172）；干净WSL通过；1.0仍未达到。
+
 ### 1.0 release 门禁
 新增 [release-1.0-readiness.md](release-1.0-readiness.md)：当前仅单节点内存与部分协议/监控/安全子集，持久化、集群、完整JetStream/ordered/账户/传输等 P0 未完成，**未达到1.0，不创建v1.0.0**。官方多语言客户端测试矩阵、集中重构、性能A/B仅在达到1.0后启动，本轮未执行也不声称通过。

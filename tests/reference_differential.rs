@@ -12896,6 +12896,64 @@ async fn run_official_rollup_does_not_bypass_discard_new_max_msgs_suite(
     vec![json!({"rejection": rejection, "jsz": value})]
 }
 
+async fn run_official_rollup_allowed_when_discard_new_per_subject_full_suite(
+    binary: &Path,
+    client_port: u16,
+    monitor_port: u16,
+    store_dir: &Path,
+) -> Vec<Value> {
+    let child = Command::new(binary)
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &client_port.to_string(),
+            "-m",
+            &monitor_port.to_string(),
+            "--name",
+            "officialrollupreplacesdiscardnewsubject",
+            "--jetstream",
+            "--store_dir",
+            &store_dir.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap_or_else(|e| panic!("start {}: {e}", binary.display()));
+    let _guard = ChildGuard(child);
+    connect_with_timeout(client_port);
+    connect_with_timeout(monitor_port);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{client_port}"))
+        .await
+        .expect("connect");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let _stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            max_messages_per_subject: 1,
+            discard: async_nats::jetstream::stream::DiscardPolicy::New,
+            discard_new_per_subject: true,
+            allow_rollup: true,
+            ..Default::default()
+        })
+        .await
+        .expect("create full per-subject discard-new rollup stream");
+    official_publish(&jetstream, "orders.a", b"old1").await;
+    let mut headers = async_nats::HeaderMap::new();
+    headers.insert("Nats-Rollup", "sub");
+    let ack = jetstream
+        .publish_with_headers("orders.a", headers, b"rolled".to_vec().into())
+        .await
+        .expect("official nats.rs rollup replace under full per-subject limit request")
+        .await
+        .expect("rollup sub should replace full same-subject discard-new message");
+    let mut value = http_json(monitor_port, "/jsz?consumers=1");
+    normalize(&mut value, "");
+    vec![json!({"ack_sequence": ack.sequence, "jsz": value})]
+}
+
 async fn run_official_rate_limit_nak_reserved_redelivery_suite(
     binary: &Path,
     client_port: u16,
@@ -18120,6 +18178,47 @@ async fn s171_rollup_header_does_not_bypass_global_discard_new_max_msgs_official
     assert_eq!(a[0]["jsz"]["bytes"], 28);
     eprintln!(
         "S171 valid Nats-Rollup sub with allow_rollup=true is still rejected as code503/err_code10077 maximum messages exceeded when global discard=new max_msgs=1 is full without per-subject replacement; old1 remains unchanged; reference/candidate match: PASS"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s172_rollup_replaces_full_same_subject_under_discard_new_per_subject_official_nats_rs_client_reference_differential()
+ {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s172");
+    let ports = four_ports();
+    let a = run_official_rollup_allowed_when_discard_new_per_subject_full_suite(
+        &reference, ports[0], ports[1], &dir,
+    )
+    .await;
+    let b = run_official_rollup_allowed_when_discard_new_per_subject_full_suite(
+        &candidate, ports[2], ports[3], &dir,
+    )
+    .await;
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(a.len(), 1);
+    assert_eq!(b.len(), 1);
+    if a[0] != b[0] {
+        let mut d = Vec::new();
+        json_differences(&a[0], &b[0], "", &mut d);
+        panic!("S172 rollup replace full discard-new per-subject mismatch: {d:#?}");
+    }
+    assert_eq!(a[0]["ack_sequence"], 2);
+    assert_eq!(a[0]["jsz"]["messages"], 1);
+    assert_eq!(a[0]["jsz"]["bytes"], 60);
+    assert_eq!(a[0]["jsz"]["streams"], 1);
+    let stream_state = &a[0]["jsz"]["account_details"][0]["stream_detail"][0]["state"];
+    assert_eq!(stream_state["messages"], 1);
+    assert_eq!(stream_state["bytes"], 60);
+    assert_eq!(stream_state["first_seq"], 2);
+    assert_eq!(stream_state["last_seq"], 2);
+    assert_eq!(stream_state["num_subjects"], 1);
+    assert_eq!(a[0]["jsz"]["memory"], 60);
+    assert_eq!(a[0]["jsz"]["bytes"], 60);
+    eprintln!(
+        "S172 Nats-Rollup sub replaces full same-subject message under discard=new discard_new_per_subject=true max_msgs_per_subject=1; ack seq2 and final state match reference: PASS"
     );
 }
 

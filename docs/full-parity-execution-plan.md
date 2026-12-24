@@ -2,12 +2,12 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.182.0）
+## 已验证基线（v0.183.0）
 
-- Rust 测试 239 通过；参考差分 134 测试 / 509 normalized events；官方 async-nats harness 132 个，S40–S171。
+- Rust 测试 240 通过；参考差分 135 测试 / 510 normalized events；官方 async-nats harness 133 个，S40–S172。
 - 官方 reference 固定 nats-server v2.15.4，SHA256 `4ef06dde54af54896b9ea41baf3a1a72ff45ef7de4f345ea73e7d9f987086e7c`。
-- 干净 WSL 证据在 `artifacts/verification/v0.182.0/`。
-- v0.167–v0.180见历史；v0.181实现discard_new_per_subject(S170)；v0.182修复合法rollup header短路discard=new全局限制(S171)。
+- 干净 WSL 证据在 `artifacts/verification/v0.183.0/`。
+- v0.167–v0.180见历史；v0.181实现discard_new_per_subject(S170)；v0.182修复合法rollup header短路全局限制(S171)；v0.183验证满per-subject的rollup成功替换(S172，无代码改动)。
 
 ## 阶段 A：完成当前 rate_limit 语义（第一优先）
 
@@ -33,9 +33,10 @@
 20. 已覆盖（v0.180.0）：sequence(10)越过末尾3清除全部旧pending并把下一publish推进到seq10；R34重投stream10、ACK后delivered4/10、floor4/10带last_active、pending0，stream messages1/bytes26/first_seq10/last_seq10（S169）。filtered seq purge、通配purge subject、多filter混合仍待。
 21. 已覆盖（v0.181.0）：max_msgs_per_subject=1+discard=new+discard_new_per_subject=true时第二条orders.a被拒为503/10077 maximum messages per subject exceeded，a1(seq1)保留，b1(seq2)、messages2/bytes52/first_seq1/last_seq2/num_subjects2（S170）。rollup header+满per-subject豁免未单独验证。
 22. 已覆盖（v0.182.0）：max_msgs=1/discard=new/allow_rollup=true且per-subject替换不适用时，合法Nats-Rollup sub仍被拒为503/10077 maximum messages exceeded，old1保留messages1/bytes28/first_seq1/last_seq1（S171）。discard=new+asl满的rollup成功替换、max_bytes替换细节未验证。
-23. 下一差分：discard=new+asl满的rollup成功替换/max_bytes替换细节；filtered seq purge/通配purge subject/多filter；rollup keep；file storage/restart/account info错误路径；极低 bps长期调度；等待中 TERM/WPI/配置更新；多消费者独立 bucket；consumer删除/pause/max_ack_pending变化。
-24. 若差分不符，先修 debt/reservation 或 stream-consumer 状态机并回归 S138–S171。
-25. 完成标准：确定性官方差分、干净 WSL、同步版本与文档。
+23. 已覆盖（v0.183.0）：max_msgs_per_subject=1/discard=new/discard_new_per_subject=true/allow_rollup=true时Nats-Rollup sub被接受为ack seq2并替换old1，最终messages1/bytes60/first_seq2/last_seq2/num_subjects1（S172，无代码改动）。max_bytes替换细节仍未验证。
+24. 下一差分：max_bytes满且asl=true的替换判定；filtered seq purge/通配purge subject/多filter；rollup keep；file storage/restart/account info错误路径；极低 bps长期调度；等待中 TERM/WPI/配置更新；多消费者独立 bucket；consumer删除/pause/max_ack_pending变化。
+25. 若差分不符，先修 debt/reservation 或 stream-consumer 状态机并回归 S138–S172。
+26. 完成标准：确定性官方差分、干净 WSL、同步版本与文档。
 
 ## 阶段 B：sample_frequency
 

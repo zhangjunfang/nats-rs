@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.183.0] - 2026-12-25
+
+- **新增S172 discard=new满per-subject时合法rollup成功替换的官方证据（无服务端改动）**：上游memStore在asl（该subject达到MaxMsgsPer）且DiscardNewPer=true时，对携带Nats-Rollup header的消息放行，随后rollup purge保留最新消息并恢复限制。v0.182.0已保留有效rollup header的per-subject豁免且不再短路全局限制，本轮验证成功路径。
+- **S172**：official async-nats memory ORDERS allow_rollup=true、max_msgs_per_subject=1、discard=New、discard_new_per_subject=true；publish orders.a old1(seq1)成功；`publish_with_headers("orders.a", {"Nats-Rollup":"sub"}, "rolled")`被接受且ack seq2，old1被替换而非拒绝。参考/候选一致：messages1、bytes60（含rollup header）、first_seq2、last_seq2、num_subjects1、无num_deleted；顶层memory60/bytes60，1 normalized event PASS，无服务端代码改动。
+- Rust总 **240**、参考差分 **135/510**（raw 2 + 官方 async-nats 133，S40–S172）；fmt/clippy/全量回归/干净 WSL 通过；max_bytes满且asl=true的替换判定、filtered seq purge、极低速调度、持久化/集群等仍缺，**1.0 未达到**。
+
 ## [0.182.0] - 2026-12-25
 
 - **修复合法Nats-Rollup校验短路后续discard=new全局限制（S171）**：v0.181.0的拒绝链把合法rollup header落入`None`分支，使全局max_msgs/max_bytes等检查被跳过。上游`memStore.storeRawMsg`只对“该subject已满且DiscardNewPer=true”的ErrMaxMsgsPerSubject按Nats-Rollup header豁免；全局MaxMsgs满且该subject未满（!asl）仍返回ErrMaxMsgs，不受rollup header豁免。
