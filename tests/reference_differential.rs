@@ -10511,6 +10511,111 @@ async fn run_official_rate_limit_enable_from_zero_suite(
     vec![value]
 }
 
+async fn run_official_rate_limit_burst_shrink_suite(
+    binary: &Path,
+    client_port: u16,
+    monitor_port: u16,
+    store_dir: &Path,
+) -> Vec<Value> {
+    let child = Command::new(binary)
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &client_port.to_string(),
+            "-m",
+            &monitor_port.to_string(),
+            "--name",
+            "officialratelimitburstshrink",
+            "--jetstream",
+            "--store_dir",
+            &store_dir.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap_or_else(|e| panic!("start {}: {e}", binary.display()));
+    let _guard = ChildGuard(child);
+    connect_with_timeout(client_port);
+    connect_with_timeout(monitor_port);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{client_port}"))
+        .await
+        .expect("connect");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let mut stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            max_message_size: 70,
+            ..Default::default()
+        })
+        .await
+        .expect("create shrink stream");
+    official_publish(&jetstream, "orders.a", b"a").await;
+    let consumer: async_nats::jetstream::consumer::PushConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::push::Config {
+            durable_name: Some("R14".to_owned()),
+            deliver_subject: "_INBOX.s144.delivery".to_owned(),
+            filter_subject: "orders.>".to_owned(),
+            deliver_policy: async_nats::jetstream::consumer::DeliverPolicy::All,
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ack_wait: Duration::from_secs(30),
+            rate_limit: 1_000,
+            ..Default::default()
+        })
+        .await
+        .expect("create shrink consumer");
+    let mut messages = consumer
+        .messages()
+        .await
+        .expect("subscribe shrink messages");
+    wait_push_bound(monitor_port);
+    let first = tokio::time::timeout(Duration::from_secs(2), messages.next())
+        .await
+        .expect("first shrink timeout")
+        .expect("shrink messages ended")
+        .expect("first shrink error");
+    assert_eq!(first.payload.as_ref(), b"a");
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    official_publish(&jetstream, "orders.b", b"b").await;
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    let mut cfg = stream.info().await.expect("get stream cfg").config.clone();
+    cfg.max_message_size = 50;
+    jetstream
+        .update_stream(cfg)
+        .await
+        .expect("shrink stream max message size to50");
+    let second = tokio::time::timeout(Duration::from_secs(2), messages.next())
+        .await
+        .expect("second shrink timeout")
+        .expect("shrink messages ended")
+        .expect("second shrink error");
+    assert_eq!(second.payload.as_ref(), b"b");
+    let c_at = tokio::time::Instant::now();
+    official_publish(&jetstream, "orders.c", b"c").await;
+    let third = tokio::time::timeout(Duration::from_secs(2), messages.next())
+        .await
+        .expect("third shrink timeout after stream shrink")
+        .expect("shrink messages ended")
+        .expect("third shrink error");
+    let gap = c_at.elapsed();
+    assert_eq!(third.payload.as_ref(), b"c");
+    assert!(
+        gap >= Duration::from_millis(180),
+        "existing limiter burst70 should remain after stream max_msg_size shrinks to50; next message must still be allowed (paced>=180ms), got {gap:?}"
+    );
+    first.ack().await.expect("ack shrink first");
+    second.ack().await.expect("ack shrink second");
+    third.ack().await.expect("ack shrink third");
+    client.flush().await.expect("flush shrink acks");
+    wait_push_acks(monitor_port);
+    let mut value = http_json(monitor_port, "/jsz?consumers=1");
+    normalize(&mut value, "");
+    vec![value]
+}
+
 async fn run_official_pull_max_waiting_heartbeat_suite(
     binary: &Path,
     client_port: u16,
@@ -14474,6 +14579,34 @@ async fn s143_enabling_rate_limit_from_zero_initializes_burst_then_throttles_off
     assert_eq!(detail["num_ack_pending"], 0);
     eprintln!(
         "S143 enabling1000bps from zero initializes full70B burst: first post-enable delivers <100ms, next paced>=180ms; final delivered3/3 floor3/3 ack0 official nats.rs client reference differential: PASS (1 normalized event)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s144_stream_max_msg_size_shrink_keeps_existing_consumer_rate_burst_official_nats_rs_client_reference_differential()
+ {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s144");
+    let ports = four_ports();
+    let a = run_official_rate_limit_burst_shrink_suite(&reference, ports[0], ports[1], &dir).await;
+    let b = run_official_rate_limit_burst_shrink_suite(&candidate, ports[2], ports[3], &dir).await;
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(a.len(), 1);
+    assert_eq!(b.len(), 1);
+    if a[0] != b[0] {
+        let mut d = Vec::new();
+        json_differences(&a[0], &b[0], "", &mut d);
+        panic!("S144 burst shrink mismatch: {d:#?}");
+    }
+    let detail = &a[0]["account_details"][0]["stream_detail"][0]["consumer_detail"][0];
+    assert_eq!(detail["name"], "R14");
+    assert_eq!(detail["delivered"]["consumer_seq"], 3);
+    assert_eq!(detail["ack_floor"]["consumer_seq"], 3);
+    assert_eq!(detail["num_ack_pending"], 0);
+    eprintln!(
+        "S144 stream max_msg_size70→50 after consumer R14 creation keeps existing limiter burst70; next message still paced>=180ms and delivered, final3/3 floor3/3 ack0 official nats.rs client reference differential: PASS (1 normalized event)"
     );
 }
 

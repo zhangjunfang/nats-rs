@@ -411,6 +411,7 @@ struct JsConsumer {
     rate_wait_until: Option<tokio::time::Instant>,
     rate_reserved_kind: Option<u8>,
     rate_reserved_seq: u64,
+    rate_burst: f64,
 }
 
 #[derive(Clone)]
@@ -3624,13 +3625,7 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
         .get("rate_limit_bps")
         .and_then(Value::as_u64)
         .unwrap_or(0);
-    let rate_burst = stream
-        .config
-        .get("max_msg_size")
-        .and_then(Value::as_i64)
-        .filter(|size| *size > 0)
-        .map(|size| size as f64)
-        .unwrap_or(1_048_576.0);
+    let rate_burst = snapshot.rate_burst;
     let ack_wait = js_ack_wait_duration(&snapshot.config);
     let max_deliver = snapshot
         .config
@@ -4860,6 +4855,13 @@ fn handle_js_api(
             Ok(selection) => selection,
             Err(error) => return Some(error),
         };
+        let initial_rate_burst = stream
+            .config
+            .get("max_msg_size")
+            .and_then(Value::as_i64)
+            .filter(|size| *size > 0)
+            .map(|size| size as f64)
+            .unwrap_or(1_048_576.0);
         let consumer = JsConsumer {
             name: consumer_name.clone(),
             config,
@@ -4884,6 +4886,7 @@ fn handle_js_api(
             rate_wait_until: None,
             rate_reserved_kind: None,
             rate_reserved_seq: 0,
+            rate_burst: initial_rate_burst,
         };
         let response = js_consumer_json(stream, stream_name, &consumer, "consumer_create_response");
         stream.consumers.insert(consumer_name, consumer);

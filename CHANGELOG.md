@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.157.0] - 2026-12-24
+
+- **修复 stream max_msg_size 改变后错误改变既有 consumer rate burst（S144）**：上游 limiter burst 在 consumer 创建时确定，stream 后续 max_msg_size 更新不会重建既有 consumer limiter。候选此前每次交付都读取 stream 当前 max_msg_size，缩到小于待交付消息时可能永久无法发送。
+- 现在 JsConsumer 在创建时保存 rate_burst（max_msg_size>0 取该值，否则1MiB）。S144：R14创建时max_msg_size70、rate1000bps；stream随后更新max_msg_size50；仍保留burst70，第三条消息可继续按限速交付而非卡死。最终delivered3/3、floor3/3、ackpending0，1 normalized event PASS。
+- Rust总212、参考差分107/482（raw2+official105），版本0.157.0；干净WSL通过；1.0未达到。stream max_msg_size增大、consumer rate更新重新计算burst等组合仍未覆盖。
+
 ## [0.156.0] - 2026-12-24
 
 - **继续完整 1:1：逐消息 reservation/debt 状态模型（无新增测试数）**：在 tokens 不足时立即扣减首条被阻塞消息的完整字节数形成负 debt，保存 rate_reserved_kind/seq 与 ready 时间；到期仅放行匹配消息且不重复扣 tokens，随后下一条可立即形成新 reservation。对应交付循环一次只挂起一条的顺序 Reserve 语义，不预排整个 VecDeque。
