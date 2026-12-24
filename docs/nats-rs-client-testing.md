@@ -974,5 +974,13 @@
 - 参考/候选最终messages1/bytes28/first_seq1/last_seq1/num_subjects1；顶层memory28/bytes28/reserved_memory40，1 normalized event。该测试验证v0.184.0的max_bytes替换大小判定对更大rollup记录同样拒绝，无服务端改动。
 - **v0.187.0 计数**：Rust总 **244**、参考差分 **139测试 / 514 normalized events**（raw Rust2 + 官方 async-nats137，S40–S176）；干净WSL通过；1.0仍未达到。
 
+### v0.188.0 新增：S177 filtered sequence purge部分删除与pending保留（无服务端改动）
+
+`s177_filtered_sequence_purge_removes_only_matching_pending_before_limit_official_nats_rs_client_reference_differential`：
+
+- 官方`async-nats 0.53.0` memory ORDERS subjects orders.*发布orders.a a1(seq1)、orders.b b1(2)、orders.a a2(3)、orders.b b2(4)；push R36 filter orders.*收到4条且不ACK；`stream.purge().filter("orders.a").sequence(3)`响应purged1，只删seq1 a1，保留b1/a2/b2。
+- 参考/候选一致：R36 delivered4/4、ack_floor1/1带last_active、ackpending3、redelivered0、pending0；stream messages3/bytes78/first_seq2/last_seq4/num_subjects2；顶层memory78/bytes78，1 normalized event。覆盖filtered purge与sequence组合，无服务端改动。
+- **v0.188.0 计数**：Rust总 **245**、参考差分 **140测试 / 515 normalized events**（raw Rust2 + 官方 async-nats138，S40–S177）；干净WSL通过；1.0仍未达到。
+
 ### 1.0 release 门禁
 新增 [release-1.0-readiness.md](release-1.0-readiness.md)：当前仅单节点内存与部分协议/监控/安全子集，持久化、集群、完整JetStream/ordered/账户/传输等 P0 未完成，**未达到1.0，不创建v1.0.0**。官方多语言客户端测试矩阵、集中重构、性能A/B仅在达到1.0后启动，本轮未执行也不声称通过。

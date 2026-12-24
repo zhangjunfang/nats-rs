@@ -13240,6 +13240,93 @@ async fn run_official_larger_rollup_rejected_at_full_bytes_suite(
     vec![json!({"rejection": rejection, "jsz": value})]
 }
 
+async fn run_official_filtered_sequence_purge_pending_suite(
+    binary: &Path,
+    client_port: u16,
+    monitor_port: u16,
+    store_dir: &Path,
+) -> Vec<Value> {
+    let child = Command::new(binary)
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &client_port.to_string(),
+            "-m",
+            &monitor_port.to_string(),
+            "--name",
+            "officialfilteredsequencepurge",
+            "--jetstream",
+            "--store_dir",
+            &store_dir.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap_or_else(|e| panic!("start {}: {e}", binary.display()));
+    let _guard = ChildGuard(child);
+    connect_with_timeout(client_port);
+    connect_with_timeout(monitor_port);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{client_port}"))
+        .await
+        .expect("connect");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("create filtered sequence purge stream");
+    for (subject, payload) in [
+        ("orders.a", b"a1".as_slice()),
+        ("orders.b", b"b1"),
+        ("orders.a", b"a2"),
+        ("orders.b", b"b2"),
+    ] {
+        official_publish(&jetstream, subject, payload).await;
+    }
+    let consumer: async_nats::jetstream::consumer::PushConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::push::Config {
+            durable_name: Some("R36".to_owned()),
+            deliver_subject: "_INBOX.s177.delivery".to_owned(),
+            filter_subject: "orders.*".to_owned(),
+            deliver_policy: async_nats::jetstream::consumer::DeliverPolicy::All,
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ack_wait: Duration::from_secs(30),
+            ..Default::default()
+        })
+        .await
+        .expect("create filtered sequence purge consumer");
+    let mut messages = consumer
+        .messages()
+        .await
+        .expect("subscribe filtered sequence purge messages");
+    wait_push_bound(monitor_port);
+    for expected in [&b"a1"[..], b"b1", b"a2", b"b2"] {
+        let message = tokio::time::timeout(Duration::from_secs(2), messages.next())
+            .await
+            .expect("filtered sequence purge delivery timeout")
+            .expect("filtered sequence purge messages ended")
+            .expect("filtered sequence purge delivery error");
+        assert_eq!(message.payload.as_ref(), expected);
+    }
+    let purge = stream
+        .purge()
+        .filter("orders.a")
+        .sequence(3)
+        .await
+        .expect("official nats.rs filtered sequence3 purge orders.a");
+    assert_eq!(purge.purged, 1);
+    tokio::time::sleep(Duration::from_millis(80)).await;
+    let mut value = http_json(monitor_port, "/jsz?consumers=1");
+    normalize(&mut value, "");
+    vec![value]
+}
+
 async fn run_official_rate_limit_nak_reserved_redelivery_suite(
     binary: &Path,
     client_port: u16,
@@ -18693,6 +18780,51 @@ async fn s176_larger_rollup_record_rejected_when_full_subject_max_bytes_discard_
     assert_eq!(a[0]["jsz"]["bytes"], 28);
     eprintln!(
         "S176 max_bytes=40 discard=new max_msgs_per_subject=1 allow_rollup=true: rollup header record60B is larger than old plain record28B, so it is rejected as code503/err_code10077 maximum bytes exceeded and old1(seq1) remains messages1/bytes28; reference/candidate match: PASS"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s177_filtered_sequence_purge_removes_only_matching_pending_before_limit_official_nats_rs_client_reference_differential()
+ {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s177");
+    let ports = four_ports();
+    let a =
+        run_official_filtered_sequence_purge_pending_suite(&reference, ports[0], ports[1], &dir)
+            .await;
+    let b =
+        run_official_filtered_sequence_purge_pending_suite(&candidate, ports[2], ports[3], &dir)
+            .await;
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(a.len(), 1);
+    assert_eq!(b.len(), 1);
+    if a[0] != b[0] {
+        let mut d = Vec::new();
+        json_differences(&a[0], &b[0], "", &mut d);
+        panic!("S177 filtered sequence purge pending mismatch: {d:#?}");
+    }
+    let detail = &a[0]["account_details"][0]["stream_detail"][0]["consumer_detail"][0];
+    assert_eq!(detail["name"], "R36");
+    assert_eq!(detail["delivered"]["consumer_seq"], 4);
+    assert_eq!(detail["delivered"]["stream_seq"], 4);
+    assert_eq!(detail["ack_floor"]["consumer_seq"], 1);
+    assert_eq!(detail["ack_floor"]["stream_seq"], 1);
+    assert!(detail["ack_floor"].get("last_active").is_some());
+    assert_eq!(detail["num_ack_pending"], 3);
+    assert_eq!(detail["num_redelivered"], 0);
+    assert_eq!(detail["num_pending"], 0);
+    let stream_state = &a[0]["account_details"][0]["stream_detail"][0]["state"];
+    assert_eq!(stream_state["messages"], 3);
+    assert_eq!(stream_state["bytes"], 78);
+    assert_eq!(stream_state["first_seq"], 2);
+    assert_eq!(stream_state["last_seq"], 4);
+    assert_eq!(stream_state["num_subjects"], 2);
+    assert_eq!(a[0]["memory"], 78);
+    assert_eq!(a[0]["bytes"], 78);
+    eprintln!(
+        "S177 purge filter orders.a sequence3 over four delivered pending removes only orders.a a1(seq1), preserves b1/a2/b2 pending; final reference/candidate normalized event: PASS (1 normalized event)"
     );
 }
 

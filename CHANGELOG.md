@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.188.0] - 2026-12-25
+
+- **新增S177 filtered `sequence` purge的部分删除/pending保留官方差分（无服务端改动）**：上游`PurgeEx(subject,sequence,keep)`在subject非空时只删匹配subject且seq<sequence的消息，sequence为不包含上界；随后consumer.purge从剩余匹配首seq继续并保留未删pending。本轮验证filtered purge与sequence组合，而非单独filter或keep。
+- **S177**：official async-nats memory ORDERS subjects orders.*发布a1(seq1,orders.a)、b1(2,orders.b)、a2(3,orders.a)、b2(4,orders.b)；push R36 filter orders.*收到4条且不ACK；调用`stream.purge().filter("orders.a").sequence(3)`，响应purged=1，只删除seq1 a1；seq2 b1、seq3 a2、seq4 b2保留。参考/候选一致：R36 delivered4/4、ack_floor1/1带last_active（仅a1 pending终结）、num_ack_pending3、num_redelivered0、num_pending0；stream messages3、bytes78、first_seq2、last_seq4、num_subjects2；顶层memory78/bytes78，1 normalized event PASS。本版无服务端代码改动。
+- Rust总 **245**、参考差分 **140/515**（raw 2 + 官方 async-nats 138，S40–S177）；fmt/clippy/全量回归/干净 WSL 通过；通配purge subject、多filter混合、rollup keep、极低速调度、持久化/集群等仍缺，**1.0 未达到**。
+
 ## [0.187.0] - 2026-12-25
 
 - **新增S176 max_bytes满+discard=new+更大rollup记录被拒的官方差分（无服务端改动）**：S175验证等记录大小rollup替换成功；本轮验证old<new拒绝分支与rollup header豁免不混淆。上游满subject替换只在old_size>=new_size时允许，bytes记录含保存的rollup header。memory ORDERS allow_rollup=true、max_bytes=40、max_msgs_per_subject=1、discard=New：发orders.a old1(记录28B,seq1)成功；`publish_with_headers("orders.a", {"Nats-Rollup":"sub"}, "rolled")`（含header记录60B，old28<new60且总量88>40）被拒绝。

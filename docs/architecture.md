@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.187.0）
+# 架构与并发模型（v0.188.0）
 
 ## 模块
 
@@ -91,7 +91,9 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.187.0 的事务边界
+## v0.188.0 的事务边界
+
+- **filtered `sequence` purge部分删除与pending保留的独立证据（S177，无代码变更）**：上游`PurgeEx(subject,sequence,keep)`在subject非空时走过滤路径，只移除匹配subject且seq<sequence的消息（sequence为不包含上界）；`purgeLocked`随后以FilteredState(fseq,purgeSubject)的剩余首个匹配seq作为consumer.purge start；wider consumer保留仍存在的未删pending。候选STREAM.PURGE的eligible同时filter与`message.seq < limit`，filtered_first取剩余匹配min或0，非全量consumer分支按wider和store存在性保留pending。S177 memory ORDERS subjects orders.*发布orders.a a1(seq1)、orders.b b1(2)、orders.a a2(3)、orders.b b2(4)；push R36 filter orders.*收到4条且不ACK；官方async-nats `stream.purge().filter("orders.a").sequence(3)`响应purged1，只删seq1 a1，seq2 b1/seq3 a2/seq4 b2保留。参考/候选一致：R36 delivered4/4、ack_floor1/1带last_active（仅a1 pending终结）、num_ack_pending3、redelivered0、pending0；stream messages3、bytes78、first_seq2、last_seq4、num_subjects2；顶层memory78/bytes78。无服务端改动；通配purge subject、多filter混合仍未验证。
 
 - **max_bytes满+discard=new+更大rollup记录拒绝的独立证据（S176，无代码变更）**：v0.184.0 max_bytes替换条件为超限且`!subject_at_limit || oldest_size < new_size`；合法rollup header只豁免per-subject错误、不豁免bytes拒绝。S175旧plain记录60B、新rollup记录60B等大允许替换；S176旧plain记录28B、新rollup记录含header60B，old<new且总量88>max_bytes40，所以拒绝。场景配置：memory ORDERS allow_rollup=true、max_bytes=40、max_msgs_per_subject=1、discard=New；发orders.a old1(记录28B,seq1)成功；官方async-nats publish_with_headers发orders.a rolled+`Nats-Rollup: sub`。参考/候选typed错误均为code503/ErrorCode(10077)/description `maximum bytes exceeded`，rolled不存、old1保留；最终messages1、bytes28、first_seq1、last_seq1、num_subjects1；顶层memory28/bytes28/reserved_memory40。无服务端代码改动。
 

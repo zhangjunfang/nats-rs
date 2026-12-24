@@ -76,10 +76,10 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 
 ## 当前版本
 
-- Rust 包/标签：`v0.187.0`
+- Rust 包/标签：`v0.188.0`
 - 行为目标：`nats-server v2.15.4`
 - 上游提交：`0045630c9d65e23d6173642b071d4c5d78d0de87`
 - INFO 中 `version` 字段：`2.15.4`，表示该协议兼容目标；Rust 产物版本由 `nats-rs --version` 报告。
-- v0.187.0 为max_bytes满时更大rollup记录被拒补独立官方证据S176（无服务端改动）：max_bytes=40/discard=new/max_msgs_per_subject=1/allow_rollup=true下rollup记录60B大于旧plain记录28B，被拒为typed code503/err_code10077 `maximum bytes exceeded`，old1保留messages1/bytes28/first_seq1/last_seq1。1.0 就绪评估仍为**未达到1.0**，不创建v1.0.0；多语言/重构/性能A/B仍后置，详见 [1.0 就绪评估](release-1.0-readiness.md)。
+- v0.188.0 新增filtered `sequence` purge官方差分S177（无服务端改动）：4条orders.* pending中filter orders.a sequence3只删seq1 a1，R36 delivered4/4、ack_floor1/1带last_active、ackpending3，stream messages3/bytes78/first_seq2/last_seq4/num_subjects2。通配purge subject/多filter混合仍未验证。1.0 就绪评估仍为**未达到1.0**，不创建v1.0.0；多语言/重构/性能A/B仍后置，详见 [1.0 就绪评估](release-1.0-readiness.md)。
 - v0.1.0 至 v0.51.0 的场景文档与验证证据仍在仓库历史及各自 `artifacts/verification/` 目录中保留。
 - 未实现范围与后续轮次计划见[验证与覆盖边界](verification.md#未实现范围)。
