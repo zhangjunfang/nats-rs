@@ -91,3 +91,7 @@
 
 - 已实现：push 新消息交付前补充 tokens（rate_limit_bps/8 字节/秒），burst=stream.max_msg_size 或 1MiB；不足时本轮不交付，ticker 每 10ms 重试；S138 官方 4000bps/max_msg_size70 两条消息的时间间隔至少45ms及最终状态通过。
 - 仍未实现/未验证：既有 pending redelivery 限速、update 时 tokens/burst 精确上游语义、极低速率长期调度、其它消费模式和性能边界。不能把基础 S138 扩写为完整限速模块完成。
+### v0.151.0 后续探测：rate_limit 清零不会撤销已发生的旧速率等待
+
+- 运行扩展 S141 探测：rate4000bps 降1000bps 后再发布第三条，并在其待交付期间 update rate_limit=0。官方参考约319ms后才释放第三条，表现为此前已 Reserve 的旧速率延迟仍完成；候选现行10ms ticker 清限速后立即释放，行为可能不一致。
+- 该扩展断言未通过（候选/参考的具体分支需继续隔离），已撤销未提交测试扩展；S141 通过的仍在库基线仅证明旧速率tokens结算与降速，不证明清零取消已调度等待。正式实现前需按上游 rate.Limiter Reserve 语义保存 next_ready/debt 或取消策略并做官方差分。
