@@ -2657,7 +2657,11 @@ fn js_reserved_deliver_subject(subject: &str) -> bool {
     }
 }
 
-fn js_apply_consumer_update(consumer: &mut JsConsumer, new_config: &Value) -> Result<(), Vec<u8>> {
+fn js_apply_consumer_update(
+    consumer: &mut JsConsumer,
+    new_config: &Value,
+    current_rate_burst: f64,
+) -> Result<(), Vec<u8>> {
     let old_deliver = consumer
         .config
         .get("deliver_subject")
@@ -2792,6 +2796,9 @@ fn js_apply_consumer_update(consumer: &mut JsConsumer, new_config: &Value) -> Re
         .unwrap_or(0);
     if new_rate != old_rate {
         let now = tokio::time::Instant::now();
+        if new_rate != 0 {
+            consumer.rate_burst = current_rate_burst;
+        }
         if new_rate == 0 || old_rate == 0 {
             consumer.rate_tokens = None;
         } else if let Some(tokens) = consumer.rate_tokens.as_mut() {
@@ -4736,6 +4743,13 @@ fn handle_js_api(
                     ));
                 };
                 if let Some(existing) = stream.consumers.get_mut(&consumer_name) {
+                    let current_rate_burst = stream
+                        .config
+                        .get("max_msg_size")
+                        .and_then(Value::as_i64)
+                        .filter(|size| *size > 0)
+                        .map(|size| size as f64)
+                        .unwrap_or(1_048_576.0);
                     let deliver_subject_changed =
                         existing.config.get("deliver_subject") != config.get("deliver_subject");
                     if deliver_subject_changed && previous_deliver_has_interest {
@@ -4749,7 +4763,9 @@ fn handle_js_api(
                     wake_push_after_update = existing.config.get("max_ack_pending")
                         != config.get("max_ack_pending")
                         || deliver_subject_changed;
-                    if let Err(error) = js_apply_consumer_update(existing, &config) {
+                    if let Err(error) =
+                        js_apply_consumer_update(existing, &config, current_rate_burst)
+                    {
                         return Some(error);
                     }
                     if let Some(bound) = updated_push_bound {

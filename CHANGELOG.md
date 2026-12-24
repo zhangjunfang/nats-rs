@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.158.0] - 2026-12-24
+
+- **修复 rate_limit 更新时未按当前 stream max_msg_size 重算 burst（S145）**：更新 rate 发生变化时，把 stream 当前 max_msg_size（或1MiB）传入 js_apply，重设 consumer.rate_burst；单纯 stream max_msg_size 改变但 rate 未更新仍保留创建时 burst（S144）。
+- 官方 S145：R15 创建时 max_msg_size70 burst70，stream 后增至100；consumer rate 1000→2000bps 后 burst 重算为100，83B 交付成功（旧burst70会永久卡住），最终 delivered2/2 floor2/2 ackpending0；1 normalized event PASS。
+- Rust总213、参考差分108/483（raw2+official106），版本0.158.0；干净WSL通过；1.0未达到。更长 Reserve/debt 链、极低速率、ACK唤醒组合与其它大模块仍待补。
+
 ## [0.157.0] - 2026-12-24
 
 - **修复 stream max_msg_size 改变后错误改变既有 consumer rate burst（S144）**：上游 limiter burst 在 consumer 创建时确定，stream 后续 max_msg_size 更新不会重建既有 consumer limiter。候选此前每次交付都读取 stream 当前 max_msg_size，缩到小于待交付消息时可能永久无法发送。

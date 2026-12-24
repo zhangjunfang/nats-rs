@@ -10616,6 +10616,115 @@ async fn run_official_rate_limit_burst_shrink_suite(
     vec![value]
 }
 
+async fn run_official_rate_limit_update_burst_recompute_suite(
+    binary: &Path,
+    client_port: u16,
+    monitor_port: u16,
+    store_dir: &Path,
+) -> Vec<Value> {
+    let child = Command::new(binary)
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &client_port.to_string(),
+            "-m",
+            &monitor_port.to_string(),
+            "--name",
+            "officialratelimitupdburst",
+            "--jetstream",
+            "--store_dir",
+            &store_dir.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap_or_else(|e| panic!("start {}: {e}", binary.display()));
+    let _guard = ChildGuard(child);
+    connect_with_timeout(client_port);
+    connect_with_timeout(monitor_port);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{client_port}"))
+        .await
+        .expect("connect");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let mut stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            max_message_size: 70,
+            ..Default::default()
+        })
+        .await
+        .expect("create burst update stream");
+    official_publish(&jetstream, "orders.a", b"a").await;
+    let consumer: async_nats::jetstream::consumer::PushConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::push::Config {
+            durable_name: Some("R15".to_owned()),
+            deliver_subject: "_INBOX.s145.delivery".to_owned(),
+            filter_subject: "orders.>".to_owned(),
+            deliver_policy: async_nats::jetstream::consumer::DeliverPolicy::All,
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ack_wait: Duration::from_secs(30),
+            rate_limit: 1_000,
+            ..Default::default()
+        })
+        .await
+        .expect("create burst update consumer");
+    let mut messages = consumer
+        .messages()
+        .await
+        .expect("subscribe burst update messages");
+    wait_push_bound(monitor_port);
+    let first = tokio::time::timeout(Duration::from_secs(2), messages.next())
+        .await
+        .expect("first burst update timeout")
+        .expect("burst update messages ended")
+        .expect("first burst update error");
+    assert_eq!(first.payload.as_ref(), b"a");
+    let mut cfg = stream
+        .info()
+        .await
+        .expect("get burst update cfg")
+        .config
+        .clone();
+    cfg.max_message_size = 100;
+    jetstream
+        .update_stream(cfg)
+        .await
+        .expect("increase stream max message size to100");
+    let _updated: async_nats::jetstream::consumer::PushConsumer = stream
+        .update_consumer(async_nats::jetstream::consumer::push::Config {
+            durable_name: Some("R15".to_owned()),
+            deliver_subject: "_INBOX.s145.delivery".to_owned(),
+            filter_subject: "orders.>".to_owned(),
+            deliver_policy: async_nats::jetstream::consumer::DeliverPolicy::All,
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ack_wait: Duration::from_secs(30),
+            rate_limit: 2_000,
+            ..Default::default()
+        })
+        .await
+        .expect("update rate1000 to2000 recomputes burst");
+    let payload = vec![b'x'; 30];
+    official_publish(&jetstream, "orders.big", payload.as_slice()).await;
+    let second = tokio::time::timeout(Duration::from_secs(2), messages.next())
+        .await
+        .expect("second burst update timeout: recomputed burst should allow83B message")
+        .expect("burst update messages ended")
+        .expect("second burst update error");
+    assert_eq!(second.payload.as_ref(), payload.as_slice());
+    first.ack().await.expect("ack burst first");
+    second.ack().await.expect("ack burst second");
+    client.flush().await.expect("flush burst acks");
+    wait_push_acks(monitor_port);
+    let mut value = http_json(monitor_port, "/jsz?consumers=1");
+    normalize(&mut value, "");
+    vec![value]
+}
+
 async fn run_official_pull_max_waiting_heartbeat_suite(
     binary: &Path,
     client_port: u16,
@@ -14607,6 +14716,38 @@ async fn s144_stream_max_msg_size_shrink_keeps_existing_consumer_rate_burst_offi
     assert_eq!(detail["num_ack_pending"], 0);
     eprintln!(
         "S144 stream max_msg_size70→50 after consumer R14 creation keeps existing limiter burst70; next message still paced>=180ms and delivered, final3/3 floor3/3 ack0 official nats.rs client reference differential: PASS (1 normalized event)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s145_rate_limit_update_recomputes_burst_from_current_stream_max_msg_size_official_nats_rs_client_reference_differential()
+ {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s145");
+    let ports = four_ports();
+    let a =
+        run_official_rate_limit_update_burst_recompute_suite(&reference, ports[0], ports[1], &dir)
+            .await;
+    let b =
+        run_official_rate_limit_update_burst_recompute_suite(&candidate, ports[2], ports[3], &dir)
+            .await;
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(a.len(), 1);
+    assert_eq!(b.len(), 1);
+    if a[0] != b[0] {
+        let mut d = Vec::new();
+        json_differences(&a[0], &b[0], "", &mut d);
+        panic!("S145 burst recompute mismatch: {d:#?}");
+    }
+    let detail = &a[0]["account_details"][0]["stream_detail"][0]["consumer_detail"][0];
+    assert_eq!(detail["name"], "R15");
+    assert_eq!(detail["delivered"]["consumer_seq"], 2);
+    assert_eq!(detail["ack_floor"]["consumer_seq"], 2);
+    assert_eq!(detail["num_ack_pending"], 0);
+    eprintln!(
+        "S145 R15 created at burst70; stream max grows100; consumer rate update1000→2000 recalculates burst to100, so83B delivery succeeds instead of sticking at old70; final2/2 floor2/2 ack0 official nats.rs client reference differential: PASS (1 normalized event)"
     );
 }
 
