@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.180.0）
+# 架构与并发模型（v0.181.0）
 
 ## 模块
 
@@ -91,7 +91,9 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.180.0 的事务边界
+## v0.181.0 的事务边界
+
+- **`discard_new_per_subject`按subject拒绝新消息（S170）**：上游`memStore.storeRawMsg`（memstore.go约249–286行）在Discard=New、DiscardNewPer=true、该exact subject已有条数>=MaxMsgsPer且无Nats-Rollup header时返回ErrMaxMsgsPerSubject；stream映射为publish ack error code503/err_code10077/description `maximum messages per subject exceeded`，不存储、不驱逐。候选未识别该配置。修复：发布配置快照增加stream max_msgs_per_subject、discard_new_per_subject、当前exact subject消息数；在max_msg_size与rollup header校验之后、全局max_msgs/max_bytes之前增加上述拒绝条件，复用错误ack JSON并return；有效rollup header此前已由rollup校验分支接受，随后在store中先清理旧消息，符合上游豁免满per-subject时rollup存储的意图。S170 official async-nats memory ORDERS(max_msgs_per_subject=1,discard=New,discard_new_per_subject=true)：发a1(seq1)成功，再发a2被拒绝，随后发orders.b b1成功。参考/候选typed错误一致，最终a1(seq1)/b1(seq2)、messages2/bytes52/first_seq1/last_seq2/num_subjects2；修复前候选接受a2并驱逐a1、b1成seq3。rollup header+满per-subject的豁免组合未单独官方验证。
 
 - **全流seq purge越过末尾的序列推进修复（S169）**：上游`memStore.PurgeEx("",sequence,0)`对sequence>1委托`compact(sequence)`；若sequence>LastSeq，移除全部消息并令FirstSeq=sequence、LastSeq=sequence-1，下一次存储正好使用sequence。候选STREAM.PURGE只按seq<limit删除并推导first_seq，未推进next_seq/last_seq，seq10 purge后下一publish错误得到旧next4。修复：无filter且seq_limit>1且seq_limit>last_seq时，设置stream.next_seq=limit、stream.last_seq=limit-1；后续空stream分支计算first_seq=last_seq+1并运行非全量consumer purge。S169 memory ORDERS发a1(1)/b1(2)/c1(3)，push R34收到且不ACK，`stream.purge().sequence(10)`后publish d1：参考/候选均ack seq10、R34重投stream_seq10；ACK后delivered consumer4/stream10、ack_floor4/10带last_active、ackpending0/redelivered0/pending0；stream messages1/bytes26/first_seq10/last_seq10/num_subjects1；顶层memory26/bytes26。仅memory全流越界seq已验证；filtered seq purge等仍待验证。
 

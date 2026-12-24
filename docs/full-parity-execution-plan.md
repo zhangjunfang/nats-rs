@@ -2,12 +2,12 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.180.0）
+## 已验证基线（v0.181.0）
 
-- Rust 测试 237 通过；参考差分 132 测试 / 507 normalized events；官方 async-nats harness 130 个，S40–S169。
+- Rust 测试 238 通过；参考差分 133 测试 / 508 normalized events；官方 async-nats harness 131 个，S40–S170。
 - 官方 reference 固定 nats-server v2.15.4，SHA256 `4ef06dde54af54896b9ea41baf3a1a72ff45ef7de4f345ea73e7d9f987086e7c`。
-- 干净 WSL 证据在 `artifacts/verification/v0.180.0/`。
-- v0.167–v0.178见历史；v0.179为keep=1 purge补证(S168)；v0.180修复seq purge越过末尾未推进序列(S169)。
+- 干净 WSL 证据在 `artifacts/verification/v0.181.0/`。
+- v0.167–v0.180见历史；v0.181实现discard_new_per_subject的per-subject拒绝新消息(S170)。
 
 ## 阶段 A：完成当前 rate_limit 语义（第一优先）
 
@@ -31,9 +31,10 @@
 18. 已覆盖（v0.178.0）：update_stream尝试allow_rollup=true/deny_purge=true被拒绝为code500/err_code10052，旧配置保持allow_rollup=true/deny_purge=false（S167）。rollup keep与deny_purge发布分支仍未单独验证/实现。
 19. 已覆盖（v0.179.0）：keep=1全流purge保留最新pending，3条pending删除seq1/2，R33 delivered3/3、floor2/2带last_active、ackpending1，stream messages1/bytes26/first_seq3/last_seq3（S168，无代码改动）。rollup keep、seq purge、通配purge subject、多filter混合仍待。
 20. 已覆盖（v0.180.0）：sequence(10)越过末尾3清除全部旧pending并把下一publish推进到seq10；R34重投stream10、ACK后delivered4/10、floor4/10带last_active、pending0，stream messages1/bytes26/first_seq10/last_seq10（S169）。filtered seq purge、通配purge subject、多filter混合仍待。
-21. 下一差分：filtered seq purge/通配purge subject/多filter；rollup keep；file storage/restart/account info错误路径；极低 bps长期调度；等待中 TERM/WPI/配置更新；多消费者独立 bucket；consumer删除/pause/max_ack_pending变化。
-22. 若差分不符，先修 debt/reservation 或 stream-consumer 状态机并回归 S138–S169。
-23. 完成标准：确定性官方差分、干净 WSL、同步版本与文档。
+21. 已覆盖（v0.181.0）：max_msgs_per_subject=1+discard=new+discard_new_per_subject=true时第二条orders.a被拒为503/10077 maximum messages per subject exceeded，a1(seq1)保留，b1(seq2)、messages2/bytes52/first_seq1/last_seq2/num_subjects2（S170）。rollup header+满per-subject豁免未单独验证。
+22. 下一差分：rollup header+满per-subject豁免；filtered seq purge/通配purge subject/多filter；rollup keep；file storage/restart/account info错误路径；极低 bps长期调度；等待中 TERM/WPI/配置更新；多消费者独立 bucket；consumer删除/pause/max_ack_pending变化。
+23. 若差分不符，先修 debt/reservation 或 stream-consumer 状态机并回归 S138–S170。
+24. 完成标准：确定性官方差分、干净 WSL、同步版本与文档。
 
 ## 阶段 B：sample_frequency
 

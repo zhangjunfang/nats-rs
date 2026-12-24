@@ -5645,6 +5645,16 @@ fn publish_client_message(
                             .unwrap_or(-1),
                         stream
                             .config
+                            .get("max_msgs_per_subject")
+                            .and_then(Value::as_i64)
+                            .unwrap_or(-1),
+                        stream
+                            .config
+                            .get("discard_new_per_subject")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false),
+                        stream
+                            .config
                             .get("discard")
                             .and_then(Value::as_str)
                             .unwrap_or("old")
@@ -5676,6 +5686,11 @@ fn publish_client_message(
                                 )
                             })
                             .sum::<u64>(),
+                        stream
+                            .messages
+                            .values()
+                            .filter(|message| message.subject == subject)
+                            .count() as i64,
                     )
                 })
         });
@@ -5684,12 +5699,15 @@ fn publish_client_message(
             max_msg_size,
             max_msgs,
             max_bytes,
+            max_msgs_per_subject,
+            discard_new_per_subject,
             discard,
             duplicate_window,
             allow_rollup,
             deny_purge,
             message_count,
             messages_bytes,
+            subject_message_count,
         )) = publish_config
         {
             let rejection: Option<(i64, i64, String)> =
@@ -5713,6 +5731,17 @@ fn publish_client_message(
                     } else {
                         None
                     }
+                } else if discard == "new"
+                    && discard_new_per_subject
+                    && max_msgs_per_subject > 0
+                    && subject_message_count >= max_msgs_per_subject
+                    && js_header_value(headers, "Nats-Rollup").is_none_or(str::is_empty)
+                {
+                    Some((
+                        503,
+                        10077,
+                        "maximum messages per subject exceeded".to_owned(),
+                    ))
                 } else if discard == "new" && max_msgs >= 0 && message_count >= max_msgs {
                     Some((503, 10077, "maximum messages exceeded".to_owned()))
                 } else if discard == "new"

@@ -2,6 +2,14 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.181.0] - 2026-12-25
+
+- **修复`discard_new_per_subject`被忽略（S170）**：上游`memStore.storeRawMsg`在Discard=New、DiscardNewPer=true、该subject已有条数>=MaxMsgsPer且无Nats-Rollup header时返回`ErrMaxMsgsPerSubject`，经stream映射为publish ack error code503/err_code10077/description `maximum messages per subject exceeded`，不存储新消息。候选未读取该配置，仍按discard old驱逐同subject旧消息并接受新消息。
+- **S170（先失败后修复）**：official async-nats创建memory ORDERS：max_msgs_per_subject=1、discard=New、discard_new_per_subject=true；publish orders.a a1(seq1)成功；publish orders.a a2被拒绝；再publish orders.b b1成功。参考typed错误code503/ErrorCode(10077)/description maximum messages per subject exceeded，最终a1(seq1)保留、b1(seq2)、messages2/bytes52/first_seq1/last_seq2/num_subjects2；候选错误接受a2(seq2)并驱逐a1，b1成seq3，first_seq2/last_seq3。
+- **修复**：发布配置快照增加stream max_msgs_per_subject、discard_new_per_subject及当前exact subject消息数；discard=new且discard_new_per_subject且max_msgs_per_subject>0且subject_message_count>=limit时（无有效Nats-Rollup header），沿用error ack JSON返回503/10077 `maximum messages per subject exceeded`并return，不进入store；有效rollup header仍走既有rollup校验/清理路径。
+- **修复后**：参考/候选typed错误完全一致、最终a1/b1保留messages2/bytes52/first_seq1/last_seq2/num_subjects2，1 normalized event PASS。rollup header+满per-subject的组合豁免尚未单独官方验证。
+- Rust总 **238**、参考差分 **133/508**（raw 2 + 官方 async-nats 131，S40–S170）；fmt/clippy/全量回归/干净 WSL 通过；filtered seq purge、通配purge subject、多filter混合、极低速调度、持久化/集群等仍缺，**1.0 未达到**。
+
 ## [0.180.0] - 2026-12-24
 
 - **修复全流seq purge越过末尾后未推进序列（S169）**：上游`memStore.PurgeEx("",sequence,0)`对sequence>1调用`compact(sequence)`；当sequence>LastSeq时清空全部消息并把FirstSeq=sequence、LastSeq=sequence-1，使下一次publish得到sequence。候选STREAM.PURGE只删除seq<limit并设first_seq=旧last_seq+1，next_seq未推进，导致seq10 purge后下一条仍是旧next4。

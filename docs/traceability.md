@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.180.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.181.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1661,3 +1661,10 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S169先失败后修复**：memory ORDERS发a1(1)/b1(2)/c1(3)，push R34收到且不ACK；官方`stream.purge().sequence(10)`越过末尾。参考下一条d1 ack seq10、R34重投stream_seq10；候选下一条ack seq4。修复后参考/候选：R34 delivered consumer4/stream10、ack_floor4/10带last_active、ackpending0/redelivered0/pending0；stream messages1/bytes26/first_seq10/last_seq10/num_subjects1；顶层memory26/bytes26，1 normalized event PASS。
 - **修复**：无filter且seq_limit>1且seq_limit>last_seq时设stream.next_seq=limit、stream.last_seq=limit-1，后续空stream分支推first_seq=limit并收束consumer。
 - **当前基线v0.180.0**：Rust总**237**、参考差分**132/507**（raw2+official async-nats130，S40–S169）；fmt/clippy/全量回归/干净WSL通过；版本v0.180.0、44场景/220图。
+
+## v0.181.0（S170：discard_new_per_subject按subject拒绝新消息）
+
+- **上游依据**：`memStore.storeRawMsg`（memstore.go约249–286行）在Discard=New、DiscardNewPer=true、exact subject已有条数>=MaxMsgsPer且无Nats-Rollup header时返回ErrMaxMsgsPerSubject，stream映射publish ack error code503/err_code10077/description `maximum messages per subject exceeded`，不存储不驱逐。
+- **S170先失败后修复**：official async-nats memory ORDERS max_msgs_per_subject=1、discard=New、discard_new_per_subject=true；发a1(seq1)成功，a2被拒，随后b1成功。参考typed错误code503/ErrorCode(10077)/description并保留a1(seq1)/b1(seq2)；候选错误接受a2(seq2)并驱逐a1，b1成seq3(first_seq2/last_seq3)。修复后messages2/bytes52/first_seq1/last_seq2/num_subjects2，1 normalized event PASS。
+- **修复**：发布配置快照增加stream max_msgs_per_subject、discard_new_per_subject、当前exact subject消息数；在rollup header校验后、全局max_msgs/max_bytes之前增加discard=new+discard_new_per_subject+limit+count>=limit拒绝，沿用error ack JSON并return，不调用store。rollup header+满per-subject豁免未单独验证。
+- **当前基线v0.181.0**：Rust总**238**、参考差分**133/508**（raw2+official async-nats131，S40–S170）；fmt/clippy/全量回归/干净WSL通过；版本v0.181.0、44场景/220图。

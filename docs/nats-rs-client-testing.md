@@ -916,5 +916,14 @@
 - **真实修复**：STREAM.PURGE无filter且seq_limit>1且seq_limit>stream.last_seq时，设stream.next_seq=limit、stream.last_seq=limit-1；后续空stream分支推first_seq=limit并收束consumer。修复后参考/候选状态与publish ack序列一致，1 normalized event。
 - **v0.180.0 计数**：Rust总 **237**、参考差分 **132测试 / 507 normalized events**（raw Rust2 + 官方 async-nats130，S40–S169）；干净WSL通过；1.0仍未达到。
 
+### v0.181.0 新增：S170 discard_new_per_subject按subject拒绝新消息
+
+`s170_discard_new_per_subject_rejects_same_subject_but_accepts_other_official_nats_rs_client_reference_differential`：
+
+- 官方`async-nats 0.53.0`创建memory ORDERS：max_messages_per_subject=1、discard=New、discard_new_per_subject=true；publish orders.a a1(seq1)成功；publish orders.a a2返回typed错误code503/ErrorCode(10077)/description `maximum messages per subject exceeded`；随后publish orders.b b1成功(seq2)。
+- 参考/候选修复后一致：a1保留、a2不存、最终messages2/bytes52/first_seq1/last_seq2/num_subjects2；候选修复前错误接受a2(seq2)并驱逐a1，b1成seq3(first_seq2/last_seq3)。
+- **真实修复**：发布配置快照增加stream max_msgs_per_subject、discard_new_per_subject与exact subject消息数；discard=new+discard_new_per_subject+limit+count>=limit时返回503/10077/description并return，不调用store；在rollup header校验后、全局max_msgs/max_bytes前检查。有效rollup header+满per-subject豁免未单独验证。
+- **v0.181.0 计数**：Rust总 **238**、参考差分 **133测试 / 508 normalized events**（raw Rust2 + 官方 async-nats131，S40–S170）；干净WSL通过；1.0仍未达到。
+
 ### 1.0 release 门禁
 新增 [release-1.0-readiness.md](release-1.0-readiness.md)：当前仅单节点内存与部分协议/监控/安全子集，持久化、集群、完整JetStream/ordered/账户/传输等 P0 未完成，**未达到1.0，不创建v1.0.0**。官方多语言客户端测试矩阵、集中重构、性能A/B仅在达到1.0后启动，本轮未执行也不声称通过。

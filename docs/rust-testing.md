@@ -111,6 +111,13 @@ v0.31–v0.41 积累的 `tests/differential/*.py` 与 `tests/interop/*.py`（nat
 - `scripts/clean-rust-test.sh`在全新`mktemp`工作根/CARGO_HOME/target中运行fmt、clippy `-D warnings`、全部Rust测试、版本文档检查、release构建、官方参考差分；证据在`artifacts/verification/v0.163.0/`。
 - 仍为单节点内存子集，1.0未达到；历史Python辅助套件未在当前Rust-only干净验证计为通过。
 
+## 25. v0.181.0 实测
+
+- Rust 总 **238通过、0失败**：库单元36 + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream20 + Rust外部参考差分133（2 raw Rust + 131官方 async-nats 客户端 harness，S40–S170）。
+- 参考差分 **133测试 / 508 normalized events PASS**（raw Rust 2测试/22事件 + 官方 async-nats 131测试/486事件）。v0.181.0 新增S170（1 normalized event）：discard_new_per_subject=true/max_msgs_per_subject=1/discard=new时第二条orders.a被拒为typed code503/err_code10077 maximum messages per subject exceeded，a1保留，b1为seq2，最终messages2/bytes52/first_seq1/last_seq2/num_subjects2。
+- `scripts/clean-rust-test.sh`在全新`mktemp`工作根/CARGO_HOME/target中运行fmt、clippy `-D warnings`、全部Rust测试、版本文档检查、release构建、官方参考差分；证据在`artifacts/verification/v0.181.0/`。
+- 仍为单节点内存子集，1.0未达到；历史Python辅助套件未在当前Rust-only干净验证计为通过。
+
 ## 24. v0.180.0 实测
 
 - Rust 总 **237通过、0失败**：库单元36 + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream20 + Rust外部参考差分132（2 raw Rust + 130官方 async-nats 客户端 harness，S40–S169）。
