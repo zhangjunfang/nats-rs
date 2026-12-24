@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.178.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.179.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1647,3 +1647,10 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S167先失败后修复**：创建ORDERS memory allow_rollup=true/deny_purge=false，再update_stream传allow_rollup=true/deny_purge=true。参考typed错误code500/ErrorCode(10052)/description roll-ups require the purge permission，随后typed info仍allow_rollup=true/deny_purge=false；候选返回Ok并deny_purge变true。
 - **修复**：STREAM.UPDATE合并update后、应用subjects/config前执行与CREATE相同校验，返回js_error且不改旧stream。修复后typed错误与旧配置状态一致，1 normalized event PASS。
 - **当前基线v0.178.0**：Rust总**235**、参考差分**130/505**（raw2+official async-nats128，S40–S167）；fmt/clippy/全量回归/干净WSL通过；版本v0.178.0、44场景/220图。
+
+## v0.179.0（S168：keep=1全流purge保留最新pending扩展验证）
+
+- **覆盖路径**：v0.166非全量purge Keep路径；上游store保留最新seq3推进FirstSeq，consumer.purge以newFirst=3清理<=2 pending并推进ack floor，保留seq3 pending。
+- **S168**：official async-nats memory ORDERS发布a1(1)、b1(2)、c1(3)，push R33 filter orders.>收到三条且不ACK；`stream.purge().keep(1)`删除seq1/2。参考/候选一致：R33 delivered3/3、ack_floor2/2带last_active、ackpending1、redelivered0、pending0；stream messages1、bytes26、first_seq3、last_seq3、num_subjects1、无num_deleted；顶层memory26/bytes26；1 normalized event PASS。无服务端改动。
+- **边界**：仅memory+单push+3条pending；seq purge、通配purge subject、多filter仍待验证。
+- **当前基线v0.179.0**：Rust总**236**、参考差分**131/506**（raw2+official async-nats129，S40–S168）；fmt/clippy/全量回归/干净WSL通过；版本v0.179.0、44场景/220图。

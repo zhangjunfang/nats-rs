@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.178.0）
+# 架构与并发模型（v0.179.0）
 
 ## 模块
 
@@ -91,7 +91,9 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.178.0 的事务边界
+## v0.179.0 的事务边界
+
+- **keep=1全流purge保留最新pending的扩展验证（S168，无代码变更）**：v0.166非全量purge路径处理`Keep`时先由store保留最新消息，stream.first_seq推进到保留消息seq3，再令consumer purge从该first_seq收束：asflr推进到newFirst-1=2并移除<=2的旧pending a1/b1，保留seq3 pending。S168 memory ORDERS发布a1(1)/b1(2)/c1(3)，push R33收到三条且不ACK；官方async-nats `stream.purge().keep(1)`删除seq1/2。参考/候选一致：R33 delivered3/3、ack_floor2/2带last_active、num_ack_pending1、redelivered0、pending0；stream messages1、bytes26、first_seq3、last_seq3、num_subjects1、无num_deleted；顶层memory26/bytes26。无服务端代码修改；seq purge、通配purge subject、多filter仍待验证。
 
 - **STREAM.UPDATE的deny_purge/allow_rollup互斥校验（S167）**：上游`checkStreamCfg`同时用于create/update，冲突配置拒绝并保留旧stream配置。Rust STREAM.UPDATE在合并update字段后、修改stream.subjects/config之前执行与CREATE相同的校验，返回js_error code500/err_code10052 `roll-ups require the purge permission`。S167创建ORDERS(allow_rollup=true,deny_purge=false)后用官方async-nats update_stream传allow_rollup=true,deny_purge=true：修复前候选返回Ok并将deny_purge改成true，参考返回typed JetStream错误且随后typed info仍为allow_rollup=true/deny_purge=false。修复后typed错误与旧配置状态均和参考一致。
 

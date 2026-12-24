@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.179.0] - 2026-12-24
+
+- **新增S168 keep=1全流purge的官方差分（无服务端改动）**：memory stream ORDERS发布a1(1)、b1(2)、c1(3)，push R33 filter orders.>收到三条且暂不ACK；调用官方async-nats `stream.purge().keep(1)`只删除seq1、次新seq2，保留seq3 c1 pending。该场景扩展覆盖v0.166非全量purge实现的保留最新消息路径。
+- **参考/候选一致**：R33 delivered consumer3/stream3、ack_floor2/2带last_active（旧pending a1/b1终结推进floor，保留c1）、num_ack_pending1、num_redelivered0、num_pending0；stream messages1、bytes26、first_seq3、last_seq3、num_subjects1、无num_deleted；顶层memory26/bytes26，1 normalized event PASS。本版无服务端代码改动。
+- Rust总 **236**、参考差分 **131/506**（raw 2 + 官方 async-nats 129，S40–S168）；fmt/clippy/全量回归/干净 WSL 通过；seq purge、通配purge subject、多filter混合、极低速调度、sample_frequency、limits完整继承、持久化/集群等仍缺，**1.0 未达到**。
+
 ## [0.178.0] - 2026-12-24
 
 - **修复STREAM.UPDATE允许把stream更新为allow_rollup=true且deny_purge=true（S167）**：上游checkStreamCfg同样应用于update，冲突配置返回code500/err_code10052 `roll-ups require the purge permission`并保持旧配置。候选STREAM.UPDATE handler直接合并配置，未校验互斥。

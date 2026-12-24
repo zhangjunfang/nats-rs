@@ -1,14 +1,14 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-23（Asia/Shanghai）
-评估基线：`nats-rs v0.178.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.179.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
 
 ## 结论
 
 **未达到 1.0 release；不创建 `v1.0.0` 标签或 release，继续 `0.x` 增量版本。**
 
-当前已对齐的是清晰的单节点内存子集，而不是 `nats-server v2.15.4` 的可替代实现。已通过官方 Rust `async-nats 0.53.0` 客户端的参考差分（S40–S167，128 个官方客户端 harness）证明已实现路径的协议/监控/状态机子集行为一致；但多个生产核心能力仍缺失，不能把子集零误差外推为全量 1:1。
+当前已对齐的是清晰的单节点内存子集，而不是 `nats-server v2.15.4` 的可替代实现。已通过官方 Rust `async-nats 0.53.0` 客户端的参考差分（S40–S168，129 个官方客户端 harness）证明已实现路径的协议/监控/状态机子集行为一致；但多个生产核心能力仍缺失，不能把子集零误差外推为全量 1:1。
 
 ## 门槛矩阵
 
@@ -29,7 +29,7 @@
 
 ## 执行门禁
 
-1. **当前已通过**：Rust 原生测试 + 官方 `async-nats 0.53.0` 对官方 `nats-server v2.15.4` 的参考差分；干净 WSL 环境每版重跑，证据在 `artifacts/verification/v0.178.0/summary.json`。
+1. **当前已通过**：Rust 原生测试 + 官方 `async-nats 0.53.0` 对官方 `nats-server v2.15.4` 的参考差分；干净 WSL 环境每版重跑，证据在 `artifacts/verification/v0.179.0/summary.json`。
 2. **1.0 前置**：补齐持久化、集群、完整 JetStream、完整账户安全/传输/配置与监控等 P0 能力，并用官方参考差分覆盖核心业务场景；在此之前不得把 `0.x` 或局部通过称为 1.0。
 3. **达到 1.0 后**：执行多语言官方客户端测试并修复暴露的问题；随后集中重构；之后执行性能 A/B 与各场景阈值，全部有干净可复现证据后再发布 `1.0.0`。
 4. 本评估不改变当前每轮的发布流程：保持 `0.x` 版本、代码/文档/标签同步、干净 WSL 验证、推送 GitHub。
@@ -231,3 +231,9 @@
 - **S167先失败后修复**：创建ORDERS memory stream allow_rollup=true/deny_purge=false，再update_stream传allow_rollup=true/deny_purge=true。参考typed错误code500/ErrorCode(10052)/description roll-ups require the purge permission，随后typed info仍allow_rollup=true/deny_purge=false；候选返回Ok并deny_purge变true。
 - **修复**：STREAM.UPDATE合并update后、修改subjects/config前执行与CREATE相同的校验并返回js_error，原stream不变。修复后typed错误与原配置状态一致，1 normalized event PASS。
 - **计数**：Rust总 **235**、参考差分 **130/505**（raw2+official async-nats128，S40–S167）；fmt/clippy/全量回归/干净WSL通过；rollup keep/deny_purge发布分支、通配/seq/keep purge、极低速bps、sample_frequency、limits完整继承、file持久化、集群等P0未完成，**1.0仍未达到**。
+
+## v0.179.0 状态更新：keep=1全流purge保留最新pending的扩展验证（S168）
+
+- **覆盖目的**：扩展v0.166非全量purge的Keep路径到3条已交付pending；上游store先保留最新seq3并推进FirstSeq，consumer purge以newFirst=3清理<=2 pending及推进ack floor，seq3 pending保留。
+- **S168**：memory ORDERS发布a1(1)、b1(2)、c1(3)，push R33收到三条不ACK；官方`stream.purge().keep(1)`删除seq1/2。参考/候选一致：R33 delivered3/3、ack_floor2/2带last_active、num_ack_pending1、num_redelivered0、num_pending0；stream messages1、bytes26、first_seq3、last_seq3、num_subjects1、无num_deleted；顶层memory26/bytes26，1 normalized event PASS。本轮无服务端改动。
+- **计数**：Rust总 **236**、参考差分 **131/506**（raw2+official async-nats129，S40–S168）；fmt/clippy/全量回归/干净WSL通过；seq purge、通配purge subject、多filter混合、极低速bps、sample_frequency、limits完整继承、file持久化、集群等P0未完成，**1.0仍未达到**。

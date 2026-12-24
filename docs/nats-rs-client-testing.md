@@ -899,5 +899,13 @@
 - **真实修复**：STREAM.UPDATE合并update后，在应用subjects/config前校验deny_purge&&allow_rollup，返回js_error code500/10052/description且不触碰原stream。修复后typed错误与旧配置一致，1 normalized event。
 - **v0.178.0 计数**：Rust总 **235**、参考差分 **130测试 / 505 normalized events**（raw Rust2 + 官方 async-nats128，S40–S167）；干净WSL通过；1.0仍未达到。
 
+### v0.179.0 新增：S168 keep=1全流purge保留最新pending
+
+`s168_purge_keep_one_preserves_latest_pending_and_prior_floor_official_nats_rs_client_reference_differential`：
+
+- 官方`async-nats 0.53.0` memory stream ORDERS发布orders.a a1(seq1)、orders.b b1(2)、orders.c c1(3)；push R33 filter orders.>收到3条且不ACK；调用`stream.purge().keep(1).await`只删除seq1/2，保留seq3 pending。
+- 参考/候选一致：R33 delivered3/3、ack_floor2/2带last_active（旧pending a1/b1终结推进floor，保留c1）、num_ack_pending1、num_redelivered0、num_pending0；stream messages1、bytes26、first_seq3、last_seq3、num_subjects1、无num_deleted；顶层memory26/bytes26，1 normalized event。该测试扩展覆盖v0.166非全量purge的Keep路径；无服务端改动。
+- **v0.179.0 计数**：Rust总 **236**、参考差分 **131测试 / 506 normalized events**（raw Rust2 + 官方 async-nats129，S40–S168）；干净WSL通过；1.0仍未达到。
+
 ### 1.0 release 门禁
 新增 [release-1.0-readiness.md](release-1.0-readiness.md)：当前仅单节点内存与部分协议/监控/安全子集，持久化、集群、完整JetStream/ordered/账户/传输等 P0 未完成，**未达到1.0，不创建v1.0.0**。官方多语言客户端测试矩阵、集中重构、性能A/B仅在达到1.0后启动，本轮未执行也不声称通过。

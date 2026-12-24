@@ -2,12 +2,12 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.178.0）
+## 已验证基线（v0.179.0）
 
-- Rust 测试 235 通过；参考差分 130 测试 / 505 normalized events；官方 async-nats harness 128 个，S40–S167。
+- Rust 测试 236 通过；参考差分 131 测试 / 506 normalized events；官方 async-nats harness 129 个，S40–S168。
 - 官方 reference 固定 nats-server v2.15.4，SHA256 `4ef06dde54af54896b9ea41baf3a1a72ff45ef7de4f345ea73e7d9f987086e7c`。
-- 干净 WSL 证据在 `artifacts/verification/v0.178.0/`。
-- v0.167–v0.176见历史；v0.177修复stream创建deny_purge+allow_rollup互斥(S166)；v0.178修复STREAM.UPDATE同冲突校验(S167)。
+- 干净 WSL 证据在 `artifacts/verification/v0.179.0/`。
+- v0.167–v0.176见历史；v0.177/178修复create/update互斥校验；v0.179扩展keep=1 purge官方证据(S168，无代码改动)。
 
 ## 阶段 A：完成当前 rate_limit 语义（第一优先）
 
@@ -29,9 +29,10 @@
 16. 已覆盖（v0.176.0）：allow_rollup=false时Nats-Rollup sub被拒绝为code500/err_code10111 `rollup not permitted`，bad不存，后续ok唯一messages1/bytes26/first_seq1/last_seq1（S165，无代码改动）。deny_purge=true分支未单独验证；rollup keep仍未实现。
 17. 已覆盖（v0.177.0）：create_stream同时allow_rollup/deny_purge被拒绝为code500/err_code10052 `roll-ups require the purge permission`；随后合法rollup stream VALID可创建（S166）。stream UPDATE同冲突校验随后由v0.178.0 S167实现并验证；rollup keep仍未实现。
 18. 已覆盖（v0.178.0）：update_stream尝试allow_rollup=true/deny_purge=true被拒绝为code500/err_code10052，旧配置保持allow_rollup=true/deny_purge=false（S167）。rollup keep与deny_purge发布分支仍未单独验证/实现。
-19. 下一差分：rollup keep/deny_purge发布分支；通配purge subject/多filter/seq/keep purge；file storage/restart/account info错误路径；极低 bps长期调度；等待中 TERM/WPI/配置更新；多消费者独立 bucket；consumer删除/pause/max_ack_pending变化。
-20. 若差分不符，先修 debt/reservation 或 stream-consumer 状态机并回归 S138–S167。
-21. 完成标准：确定性官方差分、干净 WSL、同步版本与文档。
+19. 已覆盖（v0.179.0）：keep=1全流purge保留最新pending，3条pending删除seq1/2，R33 delivered3/3、floor2/2带last_active、ackpending1，stream messages1/bytes26/first_seq3/last_seq3（S168，无代码改动）。rollup keep、seq purge、通配purge subject、多filter混合仍待。
+20. 下一差分：seq purge/通配purge subject/多filter；rollup keep/deny_purge发布分支；file storage/restart/account info错误路径；极低 bps长期调度；等待中 TERM/WPI/配置更新；多消费者独立 bucket；consumer删除/pause/max_ack_pending变化。
+21. 若差分不符，先修 debt/reservation 或 stream-consumer 状态机并回归 S138–S168。
+22. 完成标准：确定性官方差分、干净 WSL、同步版本与文档。
 
 ## 阶段 B：sample_frequency
 
