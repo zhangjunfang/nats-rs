@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.154.0] - 2026-12-24
+
+- **验证从 0 开启 rate_limit 初始化完整 burst（S143，无新增服务端逻辑）**：R13 初始未限速；首条交付后 update rate_limit=1000bps；等待80ms使配置生效后发布 b，b应立即交付（<100ms）消耗 burst；再发布 c，应因 tokens 不足等待（>=180ms）。官方参考与候选均通过，最终 delivered3/3、floor3/3、ackpending0；1 normalized event PASS。
+- Rust总211、参考差分106/481（raw2+official104），版本0.154.0；干净WSL通过；1.0未达到。等待期间 burst 变化、极低速率长期调度等仍未覆盖。
+
 ## [0.153.0] - 2026-12-24
 
 - **修复 rate_limit 升速提前释放已等待消息（S142）**：非零 rate 更新不再清除已存在 rate_wait_until；tokens 仍按更新时刻旧速率结算后切换新速率，但已等待消息保持原 Reserve ready 时刻。官方 S142：1000bps 首条交付后30ms发布第二条进入等待，再50ms升8000bps；参考保持约284ms延迟，候选旧版约90ms，修复后>=180ms且最终delivered2/2 floor2/2 ack0通过。
