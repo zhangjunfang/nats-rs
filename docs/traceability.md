@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.186.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.187.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1703,3 +1703,9 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S175**：official async-nats memory ORDERS allow_rollup=true、max_bytes=80、max_msgs_per_subject=1、discard=New；发36字节plain旧(记录60B,seq1)成功；publish_with_headers orders.a rolled+`Nats-Rollup: sub`（含header记录60B）得到PublishAck seq2。参考/候选一致：最终messages1、bytes60、first_seq2、last_seq2、num_subjects1、无num_deleted；顶层memory60/bytes60/reserved_memory80；1 normalized event PASS。无服务端改动。
 - **边界**：rollup记录更大old<new的拒绝同组合未单独验证。
 - **当前基线v0.186.0**：Rust总**243**、参考差分**138/513**（raw2+official async-nats136，S40–S175）；fmt/clippy/全量回归/干净WSL通过；版本v0.186.0、44场景/220图。
+
+## v0.187.0（S176：max_bytes满时更大rollup记录被拒，无代码变更）
+
+- **覆盖路径**：v0.184.0 max_bytes替换仅在old_size>=new_size且asl允许；合法rollup header只豁免per-subject错误、不绕过bytes拒绝。S176验证old<new拒绝分支。
+- **S176**：official async-nats memory ORDERS allow_rollup=true、max_bytes=40、max_msgs_per_subject=1、discard=New；发orders.a old1(记录28B,seq1)成功；publish_with_headers orders.a rolled+`Nats-Rollup: sub`（含header记录60B，old28<new60且总量88>40）返回typed code503/ErrorCode(10077)/description maximum bytes exceeded；rolled不存、old1保留。参考/候选最终messages1/bytes28/first_seq1/last_seq1/num_subjects1；顶层memory28/bytes28/reserved_memory40，1 normalized event PASS。无服务端改动。
+- **当前基线v0.187.0**：Rust总**244**、参考差分**139/514**（raw2+official async-nats137，S40–S176）；fmt/clippy/全量回归/干净WSL通过；版本v0.187.0、44场景/220图。

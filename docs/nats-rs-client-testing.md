@@ -966,5 +966,13 @@
 - 参考/候选一致：最终messages1/bytes60/first_seq2/last_seq2/num_subjects1、无num_deleted；顶层memory60/bytes60/reserved_memory80，1 normalized event。该测试验证v0.184.0的max_bytes替换判定、v0.182.0的rollup校验/清理组合，无服务端改动。rollup记录更大old<new的拒绝在该组合未单独验证。
 - **v0.186.0 计数**：Rust总 **243**、参考差分 **138测试 / 513 normalized events**（raw Rust2 + 官方 async-nats136，S40–S175）；干净WSL通过；1.0仍未达到。
 
+### v0.187.0 新增：S176 max_bytes满时更大rollup记录被拒（无服务端改动）
+
+`s176_larger_rollup_record_rejected_when_full_subject_max_bytes_discard_new_official_nats_rs_client_reference_differential`：
+
+- 官方`async-nats 0.53.0` memory ORDERS allow_rollup=true、max_bytes=40、max_messages_per_subject=1、discard=New；发orders.a old1(记录28B,seq1)成功；publish_with_headers orders.a rolled+`Nats-Rollup: sub`（含header记录60B，old28<new60且总量88>40）返回typed错误code503/ErrorCode(10077)/description `maximum bytes exceeded`；rolled不存、old1保留。
+- 参考/候选最终messages1/bytes28/first_seq1/last_seq1/num_subjects1；顶层memory28/bytes28/reserved_memory40，1 normalized event。该测试验证v0.184.0的max_bytes替换大小判定对更大rollup记录同样拒绝，无服务端改动。
+- **v0.187.0 计数**：Rust总 **244**、参考差分 **139测试 / 514 normalized events**（raw Rust2 + 官方 async-nats137，S40–S176）；干净WSL通过；1.0仍未达到。
+
 ### 1.0 release 门禁
 新增 [release-1.0-readiness.md](release-1.0-readiness.md)：当前仅单节点内存与部分协议/监控/安全子集，持久化、集群、完整JetStream/ordered/账户/传输等 P0 未完成，**未达到1.0，不创建v1.0.0**。官方多语言客户端测试矩阵、集中重构、性能A/B仅在达到1.0后启动，本轮未执行也不声称通过。

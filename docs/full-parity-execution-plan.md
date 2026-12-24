@@ -2,12 +2,12 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.186.0）
+## 已验证基线（v0.187.0）
 
-- Rust 测试 243 通过；参考差分 138 测试 / 513 normalized events；官方 async-nats harness 136 个，S40–S175。
+- Rust 测试 244 通过；参考差分 139 测试 / 514 normalized events；官方 async-nats harness 137 个，S40–S176。
 - 官方 reference 固定 nats-server v2.15.4，SHA256 `4ef06dde54af54896b9ea41baf3a1a72ff45ef7de4f345ea73e7d9f987086e7c`。
-- 干净 WSL 证据在 `artifacts/verification/v0.186.0/`。
-- v0.167–v0.180见历史；v0.181–v0.183处理discard-new/rollup限制；v0.184实现max_bytes替换判定(S173)；v0.185/186补替换终结pending与max_bytes+rollup成功组合证据(S174/175，无代码改动)。
+- 干净 WSL 证据在 `artifacts/verification/v0.187.0/`。
+- v0.167–v0.180见历史；v0.181–v0.183处理discard-new/rollup限制；v0.184实现max_bytes替换判定(S173)；v0.185–v0.187补替换终结pending/max_bytes+rollup成功与更大记录拒绝证据(S174–176，无代码改动)。
 
 ## 阶段 A：完成当前 rate_limit 语义（第一优先）
 
@@ -37,9 +37,10 @@
 24. 已覆盖（v0.184.0）：max_bytes=40/discard=new/max_msgs_per_subject=1下等大小第二orders.a替换为seq2、更大第三被拒为503/10077 maximum bytes exceeded；最终messages1/bytes28/first_seq2/last_seq2/reserved_memory40（S173）。max_bytes替换的pending终结/rollup组合仍未验证。
 25. 已覆盖（v0.185.0）：max_bytes替换终结旧pending aaaa，R35收到bbbb(consumer2/stream2)并ACK后floor2/2带last_active、ackpending0、redelivered0、pending0；stream messages1/bytes28/first_seq2/last_seq2（S174，无代码改动）。max_bytes替换+rollup组合仍未验证。
 26. 已覆盖（v0.186.0）：max_bytes=80/discard=new/max_msgs_per_subject=1/allow_rollup=true时plain旧记录60B被rollup header记录60B替换为seq2，总量120>80但asl且old>=new允许；最终messages1/bytes60/first_seq2/last_seq2/reserved_memory80（S175，无代码改动）。rollup记录更大old<new的拒绝同组合未单独验证。
-27. 下一差分：rollup记录更大old<new拒绝同组合；filtered seq purge/通配purge subject/多filter；rollup keep；file storage/restart/account info错误路径；极低 bps长期调度；等待中 TERM/WPI/配置更新；多消费者独立 bucket；consumer删除/pause/max_ack_pending变化。
-28. 若差分不符，先修 debt/reservation 或 stream-consumer 状态机并回归 S138–S175。
-29. 完成标准：确定性官方差分、干净 WSL、同步版本与文档。
+27. 已覆盖（v0.187.0）：max_bytes=40/discard=new/max_msgs_per_subject=1/allow_rollup=true时rollup记录60B大于旧plain记录28B，被拒为503/10077 maximum bytes exceeded且old1保留messages1/bytes28/first_seq1/last_seq1（S176，无代码改动）。
+28. 下一差分：filtered seq purge/通配purge subject/多filter；rollup keep；file storage/restart/account info错误路径；极低 bps长期调度；等待中 TERM/WPI/配置更新；多消费者独立 bucket；consumer删除/pause/max_ack_pending变化。
+29. 若差分不符，先修 debt/reservation 或 stream-consumer 状态机并回归 S138–S176。
+30. 完成标准：确定性官方差分、干净 WSL、同步版本与文档。
 
 ## 阶段 B：sample_frequency
 

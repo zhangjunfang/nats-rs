@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.187.0] - 2026-12-25
+
+- **新增S176 max_bytes满+discard=new+更大rollup记录被拒的官方差分（无服务端改动）**：S175验证等记录大小rollup替换成功；本轮验证old<new拒绝分支与rollup header豁免不混淆。上游满subject替换只在old_size>=new_size时允许，bytes记录含保存的rollup header。memory ORDERS allow_rollup=true、max_bytes=40、max_msgs_per_subject=1、discard=New：发orders.a old1(记录28B,seq1)成功；`publish_with_headers("orders.a", {"Nats-Rollup":"sub"}, "rolled")`（含header记录60B，old28<new60且总量88>40）被拒绝。
+- **S176**：参考/候选typed错误均code503/err_code10077/description `maximum bytes exceeded`；rolled不存、old1保留，最终messages1/bytes28/first_seq1/last_seq1/num_subjects1；顶层memory28/bytes28/reserved_memory40，1 normalized event PASS，无服务端代码改动。
+- Rust总 **244**、参考差分 **139/514**（raw 2 + 官方 async-nats 137，S40–S176）；fmt/clippy/全量回归/干净 WSL 通过；filtered seq purge/通配purge subject/多filter、rollup keep、极低速调度、持久化/集群等仍缺，**1.0 未达到**。
+
 ## [0.186.0] - 2026-12-25
 
 - **新增S175 max_bytes满+discard=new+合法rollup替换组合的官方差分（无服务端改动）**：v0.184.0实现max_bytes满且asl时按old_size>=new_size允许同subject替换，v0.182.0实现合法rollup校验不短路全局bytes检查、满per-subject的rollup header豁免；本轮验证三者组合的成功替换。上游record大小包含保存的header，旧plain记录60B、新rollup记录60B时总量将超max_bytes80但在满subject替换允许范围内。
