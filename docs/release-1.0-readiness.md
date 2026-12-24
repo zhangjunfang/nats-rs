@@ -1,14 +1,14 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-23（Asia/Shanghai）
-评估基线：`nats-rs v0.200.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.201.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
 
 ## 结论
 
 **未达到 1.0 release；不创建 `v1.0.0` 标签或 release，继续 `0.x` 增量版本。**
 
-当前已对齐的是清晰的单节点内存子集，而不是 `nats-server v2.15.4` 的可替代实现。已通过官方 Rust `async-nats 0.53.0` 客户端的参考差分（S40–S189，150 个官方客户端 harness）证明已实现路径的协议/监控/状态机子集行为一致；但多个生产核心能力仍缺失，不能把子集零误差外推为全量 1:1。
+当前已对齐的是清晰的单节点内存子集，而不是 `nats-server v2.15.4` 的可替代实现。已通过官方 Rust `async-nats 0.53.0` 客户端的参考差分（S40–S190，151 个官方客户端 harness）证明已实现路径的协议/监控/状态机子集行为一致；但多个生产核心能力仍缺失，不能把子集零误差外推为全量 1:1。
 
 ## 门槛矩阵
 
@@ -29,7 +29,7 @@
 
 ## 执行门禁
 
-1. **当前已通过**：Rust 原生测试 + 官方 `async-nats 0.53.0` 对官方 `nats-server v2.15.4` 的参考差分；干净 WSL 环境每版重跑，证据在 `artifacts/verification/v0.200.0/summary.json`。
+1. **当前已通过**：Rust 原生测试 + 官方 `async-nats 0.53.0` 对官方 `nats-server v2.15.4` 的参考差分；干净 WSL 环境每版重跑，证据在 `artifacts/verification/v0.201.0/summary.json`。
 2. **1.0 前置**：补齐持久化、集群、完整 JetStream、完整账户安全/传输/配置与监控等 P0 能力，并用官方参考差分覆盖核心业务场景；在此之前不得把 `0.x` 或局部通过称为 1.0。
 3. **达到 1.0 后**：执行多语言官方客户端测试并修复暴露的问题；随后集中重构；之后执行性能 A/B 与各场景阈值，全部有干净可复现证据后再发布 `1.0.0`。
 4. 本评估不改变当前每轮的发布流程：保持 `0.x` 版本、代码/文档/标签同步、干净 WSL 验证、推送 GitHub。
@@ -375,3 +375,10 @@
 - **S189先失败后修复**：official async-nats创建memory ORDERS（StorageType::Memory）；typed update_stream storage=File参考返回typed错误JetStream code500/ErrorCode(10052)/description stream configuration update can not change storage type；随后typed get_stream info的config.storage仍Memory。候选修复前返回Ok且typed info变成File。
 - **修复**：STREAM.UPDATE合并前保存旧config.storage（缺省file），合并后、解封检查前比较有效storage；不同返回js_error("stream_update_response",500,10052,"stream configuration update can not change storage type")，不修改stream。修复后typed错误code/err_code/description及最终Memory类型与参考一致，1 normalized event PASS。retention策略变更限制、TTL/schedules等其它update限制仍待审计。
 - **计数**：Rust总 **257**、参考差分 **152/527**（raw2+official async-nats150，S40–S189）；fmt/clippy/全量回归/干净WSL通过；**0.200.0只是Rust产品版本，仍不是1.0**；rollup keep、极低速bps、sample_frequency、limits完整继承、file持久化、集群等P0未完成，**1.0仍未达到**。
+
+## v0.201.0 状态更新：STREAM.UPDATE retention不可变为/来自WorkQueue（S190）
+
+- **上游依据**：stream.go configUpdateCheckLocked在storage检查后、sealed前比较retention；若old或new为WorkQueue且不同→NewJSStreamInvalidConfigError("stream configuration update can not change retention policy to/from workqueue")（code500/err_code10052）。Limits↔Interest允许，不可入/出WorkQueue。候选未校验，错误接受memory limits stream变为WorkQueue。
+- **S190先失败后修复**：official async-nats创建memory ORDERS retention Limits；typed update_stream retention WorkQueue参考typed错误JetStream code500/ErrorCode(10052)/description stream configuration update can not change retention policy to/from workqueue；typed get_stream info的config.retention仍Limits。候选修复前返回Ok并显示WorkQueue，而其行为仍按limits路径。
+- **修复**：STREAM.UPDATE合并前保存旧config.retention（缺省limits），合并后在storage检查后、sealed检查前比较有效retention；不同且任一侧为workqueue返回js_error("stream_update_response",500,10052,上述description)，不修改stream。修复后typed错误code/err_code/description及最终Limits与参考一致，1 normalized event PASS。Limits↔Interest允许转换、WorkQueue初始retention其它行为及TTL/schedules等update限制仍待审计。
+- **计数**：Rust总 **258**、参考差分 **153/528**（raw2+official async-nats151，S40–S190）；fmt/clippy/全量回归/干净WSL通过；rollup keep、极低速bps、sample_frequency、limits完整继承、file持久化、集群等P0未完成，**1.0仍未达到**。

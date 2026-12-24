@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.200.0）
+# 架构与并发模型（v0.201.0）
 
 ## 模块
 
@@ -91,7 +91,9 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.200.0 的事务边界
+## v0.201.0 的事务边界
+
+- **STREAM.UPDATE retention不可变为/来自WorkQueue（S190）**：上游stream.go configUpdateCheckLocked在storage检查后、sealed检查前检查retention变化；若old或new为WorkQueue且不同，返回NewJSStreamInvalidConfigError("stream configuration update can not change retention policy to/from workqueue")（code500/err_code10052）。Limits↔Interest允许；不可入/出WorkQueue。候选只合并update未校验，错误接受memory limits stream的retention变成WorkQueue，且实现仍走limits路径。修复：STREAM.UPDATE合并前保存旧config.retention（缺省limits），合并后在storage检查后、sealed检查前比较有效retention；不同且任一侧为workqueue返回js_error("stream_update_response",500,10052,上述description)，不修改stream。S190 official async-nats创建memory ORDERS retention Limits，typed update_stream retention WorkQueue：参考typed错误JetStream(Error{code:500,err_code:ErrorCode(10052),description:"stream configuration update can not change retention policy to/from workqueue"})，typed get_stream info的config.retention仍Limits。候选修复前返回Ok并显示WorkQueue；修复后typed错误及最终Limits与参考一致。Limits↔Interest允许转换路径、WorkQueue作为初始retention的其它操作及TTL/schedules等update限制仍待审计。
 
 - **STREAM.UPDATE不可改storage类型（S189）**：上游stream.go configUpdateCheckLocked检查cfg.Storage != old.Storage，返回NewJSStreamInvalidConfigError("stream configuration update can not change storage type")（code500/err_code10052），在修改stream前return。候选只合并update，未校验storage不变，甚至把纯内存候选的typed config改为file。修复：STREAM.UPDATE合并前保存旧config.storage（缺省file），合并后、解封检查前比较有效storage；不同则返回js_error("stream_update_response",500,10052,"stream configuration update can not change storage type")，不修改stream。S189 official async-nats创建memory ORDERS，typed update_stream把storage改为File：参考typed错误JetStream(Error{code:500,err_code:ErrorCode(10052),description:"stream configuration update can not change storage type"})，随后typed get_stream info的config.storage仍为Memory。候选修复前返回Ok且typed info变成File；修复后typed错误code/err_code/description及最终Memory类型与参考一致。retention策略变更限制、TTL/schedules等其它update限制仍待审计。0.200.0是Rust产品版本，不是1.0。
 

@@ -1078,5 +1078,13 @@
 - **真实修复**：STREAM.UPDATE合并前保存旧config.storage（缺省file），合并后、解封检查前比较有效storage；不同返回js_error("stream_update_response",500,10052,"stream configuration update can not change storage type")，不修改stream。修复后typed错误code/err_code/description及最终Memory类型与参考一致，1 normalized event。其它update限制仍待审计。
 - **v0.200.0 计数**：Rust总 **257**、参考差分 **152测试 / 527 normalized events**（raw Rust2 + 官方 async-nats150，S40–S189）；干净WSL通过；**0.200.0只是Rust产品版本，仍不是1.0**。
 
+### v0.201.0 新增：S190 STREAM.UPDATE retention不可变为/来自WorkQueue
+
+`s190_update_cannot_change_retention_to_or_from_workqueue_official_nats_rs_client_reference_differential`：
+
+- 官方`async-nats 0.53.0`创建memory ORDERS retention Limits；typed update_stream设WorkQueue参考typed错误`JetStream(Error { code: 500, err_code: ErrorCode(10052), description: Some("stream configuration update can not change retention policy to/from workqueue") })`；typed get_stream info的config.retention仍Limits。候选修复前返回Ok并显示WorkQueue，而行为仍按limits路径。
+- **真实修复**：STREAM.UPDATE合并前保存旧config.retention（缺省limits），合并后在storage检查后、sealed检查前比较有效retention；不同且任一侧为workqueue返回js_error("stream_update_response",500,10052,上述description)，不修改stream。修复后typed错误code/err_code/description及最终Limits与参考一致，1 normalized event。其它retention/update路径仍待审计。
+- **v0.201.0 计数**：Rust总 **258**、参考差分 **153测试 / 528 normalized events**（raw Rust2 + 官方 async-nats151，S40–S190）；干净WSL通过；1.0仍未达到。
+
 ### 1.0 release 门禁
 新增 [release-1.0-readiness.md](release-1.0-readiness.md)：当前仅单节点内存与部分协议/监控/安全子集，持久化、集群、完整JetStream/ordered/账户/传输等 P0 未完成，**未达到1.0，不创建v1.0.0**。官方多语言客户端测试矩阵、集中重构、性能A/B仅在达到1.0后启动，本轮未执行也不声称通过。

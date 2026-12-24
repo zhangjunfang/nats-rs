@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.200.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.201.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1796,3 +1796,10 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S189先失败后修复**：official async-nats创建memory ORDERS；typed update_stream storage=File参考typed错误JetStream code500/ErrorCode(10052)/description stream configuration update can not change storage type；typed get_stream info的config.storage仍Memory。候选修复前返回Ok且typed info变成File。
 - **修复**：STREAM.UPDATE合并前保存旧config.storage（缺省file），合并后、解封检查前比较有效storage；不同返回js_error("stream_update_response",500,10052,"stream configuration update can not change storage type")，不修改stream。修复后typed错误及最终Memory类型与参考一致，1 normalized event PASS。其它update限制仍待审计。
 - **当前基线v0.200.0**：Rust总**257**、参考差分**152/527**（raw2+official async-nats150，S40–S189）；fmt/clippy/全量回归/干净WSL通过；版本v0.200.0、44场景/220图；**0.200.0不是1.0**。
+
+## v0.201.0（S190：STREAM.UPDATE retention不可变为/来自WorkQueue）
+
+- **上游依据**：stream.go configUpdateCheckLocked在storage检查后、sealed前比较retention；若old或new为WorkQueue且不同→NewJSStreamInvalidConfigError("stream configuration update can not change retention policy to/from workqueue")（code500/err_code10052）。Limits↔Interest允许，不可入/出WorkQueue。候选未校验，错误接受memory limits stream变为WorkQueue。
+- **S190先失败后修复**：official async-nats memory ORDERS retention Limits；typed update_stream设WorkQueue参考typed错误JetStream code500/ErrorCode(10052)/description stream configuration update can not change retention policy to/from workqueue；typed get_stream info的config.retention仍Limits。候选修复前返回Ok并显示WorkQueue。
+- **修复**：STREAM.UPDATE合并前保存旧config.retention（缺省limits），合并后在storage检查后、sealed检查前比较有效retention；不同且任一侧为workqueue返回js_error("stream_update_response",500,10052,上述description)，不修改stream。修复后typed错误及最终Limits与参考一致，1 normalized event PASS。其它retention/update路径仍待审计。
+- **当前基线v0.201.0**：Rust总**258**、参考差分**153/528**（raw2+official async-nats151，S40–S190）；fmt/clippy/全量回归/干净WSL通过；版本v0.201.0、44场景/220图；**0.200.0、0.201.0仍不是1.0**。

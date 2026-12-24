@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.201.0] - 2026-12-25
+
+- **修复STREAM.UPDATE可把retention改为WorkQueue（S190）**：上游`stream.go configUpdateCheckLocked`在storage检查后、sealed检查前检查retention变化：若old或new为WorkQueue且二者不同，返回NewJSStreamInvalidConfigError("stream configuration update can not change retention policy to/from workqueue")（code500/err_code10052）。Limits↔Interest允许；不可从Limits/Interest改为WorkQueue，也不可从WorkQueue改出。候选只合并update，未校验该不变式，错误把memory limits stream的typed config保留策略改成WorkQueue。
+- **S190（先失败后修复）**：official async-nats创建memory ORDERS，storage Memory、retention Limits；typed update_stream设retention WorkQueue。参考返回typed错误`JetStream(Error { code: 500, err_code: ErrorCode(10052), description: Some("stream configuration update can not change retention policy to/from workqueue") })`，typed get_stream info的config.retention仍Limits。候选修复前返回Ok并显示retention=WorkQueue，而其队列实现仍按内存limits路径运行，配置描述与行为不符。
+- **修复**：STREAM.UPDATE合并前保存旧config.retention（缺省limits），合并后在storage检查后、sealed检查前比较有效retention；不同且任一侧为workqueue时返回js_error("stream_update_response",500,10052,上述description)，不修改stream。修复后typed错误code/err_code/description及最终Limits与参考一致，1 normalized event PASS。Limits↔Interest允许转换路径、WorkQueue作为初始retention的其它操作及TTL/schedules等update限制仍待审计。
+- Rust总 **258**、参考差分 **153/528**（raw 2 + 官方 async-nats 151，S40–S190）；fmt/clippy/全量回归/干净 WSL 通过；rollup keep、极低速调度、持久化/集群等仍缺，**1.0 未达到**。
+
 ## [0.200.0] - 2026-12-25
 
 - **修复STREAM.UPDATE可把memory stream的storage类型改为file（S189）**：上游`stream.go configUpdateCheckLocked`检查`cfg.Storage != old.Storage`，返回NewJSStreamInvalidConfigError("stream configuration update can not change storage type")（code500/err_code10052），在修改stream前return。候选只合并update，未校验storage不变，甚至把纯内存候选的typed config改成file。

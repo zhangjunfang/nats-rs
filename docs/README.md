@@ -76,10 +76,10 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 
 ## 当前版本
 
-- Rust 包/标签：`v0.200.0`
+- Rust 包/标签：`v0.201.0`
 - 行为目标：`nats-server v2.15.4`
 - 上游提交：`0045630c9d65e23d6173642b071d4c5d78d0de87`
 - INFO 中 `version` 字段：`2.15.4`，表示该协议兼容目标；Rust 产物版本由 `nats-rs --version` 报告。
-- v0.200.0 修复STREAM.UPDATE可改storage类型（S189）：typed update把memory改为file被拒为typed code500/err_code10052 `stream configuration update can not change storage type`，typed info仍Memory；修复前候选错误返回Ok且类型改为File。**0.200.0仍不是1.0**，1.0 就绪评估仍为**未达到1.0**，不创建v1.0.0；多语言/重构/性能A/B仍后置，详见 [1.0 就绪评估](release-1.0-readiness.md)。
+- v0.201.0 修复STREAM.UPDATE可把retention改为WorkQueue（S190）：typed update Limits→WorkQueue被拒为typed code500/err_code10052 `stream configuration update can not change retention policy to/from workqueue`，typed info仍Limits；修复前候选错误返回Ok并显示WorkQueue而实现仍是内存limits。**0.201.0仍不是1.0**，1.0 就绪评估仍为**未达到1.0**，不创建v1.0.0；多语言/重构/性能A/B仍后置，详见 [1.0 就绪评估](release-1.0-readiness.md)。
 - v0.1.0 至 v0.51.0 的场景文档与验证证据仍在仓库历史及各自 `artifacts/verification/` 目录中保留。
 - 未实现范围与后续轮次计划见[验证与覆盖边界](verification.md#未实现范围)。

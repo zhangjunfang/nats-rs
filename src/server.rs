@@ -4757,6 +4757,12 @@ fn handle_js_api(
             .and_then(Value::as_str)
             .unwrap_or("file")
             .to_owned();
+        let was_retention = stream
+            .config
+            .get("retention")
+            .and_then(Value::as_str)
+            .unwrap_or("limits")
+            .to_owned();
         let was_deny_delete = stream
             .config
             .get("deny_delete")
@@ -4786,6 +4792,19 @@ fn handle_js_api(
                 500,
                 10052,
                 "stream configuration update can not change storage type",
+            ));
+        }
+        let retention = config
+            .get("retention")
+            .and_then(Value::as_str)
+            .unwrap_or("limits");
+        if retention != was_retention && (retention == "workqueue" || was_retention == "workqueue")
+        {
+            return Some(js_error(
+                kind,
+                500,
+                10052,
+                "stream configuration update can not change retention policy to/from workqueue",
             ));
         }
         if was_sealed && update_sealed != Some(true) {
