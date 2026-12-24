@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.191.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.192.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1735,3 +1735,9 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **覆盖路径**：any consumer filter为purge subject子集→doPurge；all才是subset才non-wider，任意不是subset则isWider=true且start=state.FirstSeq。S180 orders.a+events.*部分重叠，清除orders.a pending、保留events pending。
 - **S180**：official async-nats memory ORDERS subjects [`orders.*`,`events.*`]发orders.a a1(seq1)、orders.b b1(2)、orders.c c1(3)、events.x x1(4)、events.y y1(5)；push R39 filter_subjects[orders.a,events.*]收到三条且不ACK；`stream.purge().filter("orders.*")`响应purged3，删除seq1–3、保留seq4/5。参考/候选一致：R39 delivered consumer3/stream5、ack_floor1/3带last_active、ackpending2、redelivered0、pending0；stream messages2/bytes52/first_seq4/last_seq5/num_subjects2、无num_deleted；顶层memory52/bytes52，1 normalized event PASS。无服务端改动。
 - **当前基线v0.191.0**：Rust总**248**、参考差分**143/518**（raw2+official async-nats141，S40–S180）；fmt/clippy/全量回归/干净WSL通过；版本v0.191.0、44场景/220图。
+
+## v0.192.0（S181：discard=new全局max_msgs满时同subject替换/他subject拒绝，无代码变更）
+
+- **上游依据**：memStore.storeRawMsg全局MaxMsgs满时仅!asl返回ErrMaxMsgs；asl=true允许继续存储并由per-subject max驱逐旧同subject。v0.182.0让候选全局max_msgs拒绝在subject_at_limit时不拒绝。
+- **S181**：official async-nats memory ORDERS max_msgs=1、max_msgs_per_subject=1、discard=New（无rollup header）。orders.a a1(seq1)成功；orders.a a2被接受为seq2替换a1；orders.b b1被拒为typed code503/ErrorCode(10077)/description maximum messages exceeded。参考/候选一致：最终messages1/bytes26/first_seq2/last_seq2/num_subjects1、无num_deleted；顶层memory26/bytes26，1 normalized event PASS。无服务端改动。
+- **当前基线v0.192.0**：Rust总**249**、参考差分**144/519**（raw2+official async-nats142，S40–S181）；fmt/clippy/全量回归/干净WSL通过；版本v0.192.0、44场景/220图。

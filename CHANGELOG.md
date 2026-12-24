@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.192.0] - 2026-12-25
+
+- **新增S181 discard=new全局max_msgs满时同subject替换/他subject拒绝的官方差分（无服务端改动）**：上游memStore.storeRawMsg的全局MaxMsgs检查仅!asl时返回ErrMaxMsgs；asl=true（该subject已有条数>=MaxMsgsPer）允许继续存储，并在存储后因per-subject max驱逐旧同subject消息，保持全局max。v0.182.0已让候选全局max_msgs拒绝在subject_at_limit时为同subject替换让路。
+- **S181**：official async-nats memory ORDERS max_msgs=1、max_msgs_per_subject=1、discard=New（discard_new_per_subject=false，无rollup header）。发orders.a a1(seq1)成功；publish orders.a a2被接受为PublishAck seq2并替换a1；随后publish orders.b b1被拒为typed code503/err_code10077/description `maximum messages exceeded`（b subject未满，asl=false，不能借本subject替换绕过全局max）。
+- **参考/候选一致**：最终messages1、bytes26、first_seq2、last_seq2、num_subjects1、无num_deleted；顶层memory26/bytes26，1 normalized event PASS。本版无服务端代码改动。
+- Rust总 **249**、参考差分 **144/519**（raw 2 + 官方 async-nats 142，S40–S181）；fmt/clippy/全量回归/干净 WSL 通过；rollup keep、极低速调度、持久化/集群等仍缺，**1.0 未达到**。
+
 ## [0.191.0] - 2026-12-25
 
 - **新增S180多filter_subjects部分重叠触发wider purge的官方差分（无服务端改动）**：S179验证所有consumer filters均为purge subject子集（non-wider）；本轮验证数组包含非子集filter，使doPurge=true但isWider=true，consumer.purge以存储首seq为start并保留仍存在的pending，floor stream游标由start决定。

@@ -1006,5 +1006,13 @@
 - 参考/候选一致：R39 delivered consumer3/stream5、ack_floor1/3带last_active、ackpending2、redelivered0、pending0；stream messages2/bytes52/first_seq4/last_seq5/num_subjects2、无num_deleted；顶层memory52/bytes52，1 normalized event。覆盖多filter部分重叠wider路径，无服务端改动。
 - **v0.191.0 计数**：Rust总 **248**、参考差分 **143测试 / 518 normalized events**（raw Rust2 + 官方 async-nats141，S40–S180）；干净WSL通过；1.0仍未达到。
 
+### v0.192.0 新增：S181 discard=new全局max满时同subject替换/他subject拒绝（无服务端改动）
+
+`s181_discard_new_global_max_allows_full_subject_replacement_and_rejects_other_subject_official_nats_rs_client_reference_differential`：
+
+- 官方`async-nats 0.53.0` memory ORDERS max_messages=1、max_messages_per_subject=1、discard=New；publish orders.a a1(seq1)成功；orders.a a2被接受为PublishAck seq2并替换a1；orders.b b1被拒为typed code503/ErrorCode(10077)/description `maximum messages exceeded`。
+- 参考/候选一致：最终messages1/bytes26/first_seq2/last_seq2/num_subjects1、无num_deleted；顶层memory26/bytes26，1 normalized event。覆盖discard=new全局max_msgs的asl同subject替换与不同subject拒绝，无服务端改动。
+- **v0.192.0 计数**：Rust总 **249**、参考差分 **144测试 / 519 normalized events**（raw Rust2 + 官方 async-nats142，S40–S181）；干净WSL通过；1.0仍未达到。
+
 ### 1.0 release 门禁
 新增 [release-1.0-readiness.md](release-1.0-readiness.md)：当前仅单节点内存与部分协议/监控/安全子集，持久化、集群、完整JetStream/ordered/账户/传输等 P0 未完成，**未达到1.0，不创建v1.0.0**。官方多语言客户端测试矩阵、集中重构、性能A/B仅在达到1.0后启动，本轮未执行也不声称通过。

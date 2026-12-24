@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.191.0）
+# 架构与并发模型（v0.192.0）
 
 ## 模块
 
@@ -91,7 +91,9 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.191.0 的事务边界
+## v0.192.0 的事务边界
+
+- **discard=new全局max_msgs满时同subject asl替换/他subject拒绝的独立证据（S181，无代码变更）**：上游memStore.storeRawMsg对Discard=New：全局MaxMsgs满时仅!asl返回ErrMaxMsgs；若exact subject已有条数>=maxp（asl=true），允许继续存储并随后由per-subject max驱逐旧同subject消息，全局仍保持一个。v0.182.0已使候选全局max_msgs拒绝增加`!subject_at_limit`条件，max_msgs_per_subject的旧驱逐循环保留。S181 memory ORDERS max_msgs=1、max_msgs_per_subject=1、discard=New（discard_new_per_subject=false，无rollup header）：发orders.a a1(seq1)成功；publish orders.a a2被接受为PublishAck seq2并替换a1；publish orders.b b1被拒为typed code503/ErrorCode(10077)/description `maximum messages exceeded`（b的asl=false不能借本subject替换绕过全局max）。参考/候选一致：最终messages1、bytes26、first_seq2、last_seq2、num_subjects1、无num_deleted；顶层memory26/bytes26。无服务端改动。
 
 - **多filter_subjects部分重叠触发wider purge的独立证据（S180，无代码变更）**：上游any consumer filter是purge subject子集→doPurge；all是子集才non-wider，任意不是子集则isWider=true并以store state.FirstSeq为start。候选对于filter_covers(purge_subject, filter) any=true/all=false选择(doPurge=true,isWider=true,start=stream.first_seq)。S180 memory ORDERS subjects [`orders.*`,`events.*`]发orders.a a1(seq1)、orders.b b1(2)、orders.c c1(3)、events.x x1(4)、events.y y1(5)；push R39 filter_subjects[orders.a,events.*]收到a1/x1/y1三条且不ACK；官方async-nats `stream.purge().filter("orders.*")`响应purged3，删除seq1–3 orders消息、保留seq4/5 events。orders.a是orders.*子集所以doPurge；events.*不是orders.*子集所以wider，start=state.FirstSeq4，asflr=3；seq1<=3 pending终结adflr=consumer1，seq4/5仍存在保留pending。参考/候选一致：R39 delivered consumer3/stream5、ack_floor consumer1/stream3带last_active、num_ack_pending2、redelivered0、pending0；stream messages2、bytes52、first_seq4、last_seq5、num_subjects2、无num_deleted；顶层memory52/bytes52。无服务端改动。
 
