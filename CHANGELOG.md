@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.149.0] - 2026-12-24
+
+- **扩展 rate_limit 到 redelivery（S139）**：due_redeliveries 与 due pending 在同一 token bucket 下按重投优先扣 tokens；不足则不重投、保留 redeliver_at=now 由 ticker 10ms 唤醒；new 消息不会越过受限的 redelivery。
+- 官方 S139：rate_limit=4000bps、max_msg_size=70，单消息首次交付后立即 NAK，重投至少 45ms 后才到达；最终 delivered 2/1、floor 2/1、ackpending 0；1 normalized event PASS。
+- Rust 总 207、参考差分 102/477（raw2+official100），版本 0.149.0；干净 WSL 通过；1.0 未达到。范围：NAK 即时重投节流；ACK wait 到期重投、update tokens 精确语义等仍待覆盖。
+
 ## [0.148.0] - 2026-12-24
 
 - **开始实现 rate_limit 实际令牌桶（S138）**：JsConsumer 增加 rate_tokens/rate_last_refill；push 新消息交付前按 bps/8 补充 tokens，burst 取 stream.max_msg_size 或 1MiB；不足时不交付且不推进游标，ticker 每 10ms 唤醒；成功交付扣 tokens。

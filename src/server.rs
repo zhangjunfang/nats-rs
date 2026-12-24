@@ -3612,7 +3612,7 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
         .and_then(Value::as_i64)
         .unwrap_or(-1);
     let mut exhausted = Vec::new();
-    let due_redeliveries: Vec<(u64, JsMessage)> = snapshot
+    let mut due_redeliveries: Vec<(u64, JsMessage)> = snapshot
         .pending
         .iter()
         .filter_map(|(stream_seq, pending)| {
@@ -3711,18 +3711,24 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
         let elapsed = now.saturating_duration_since(consumer.rate_last_refill);
         tokens = (tokens + elapsed.as_secs_f64() * (rate_limit_bps as f64 / 8.0)).min(rate_burst);
         consumer.rate_last_refill = now;
-        let mut allowed = 0;
-        for (index, message) in messages.iter().enumerate() {
-            let (headers, data) = js_delivery_parts(message, headers_only);
-            let delivery_index = due_redeliveries.len() + index;
+        let original_due = due_redeliveries.len();
+        let original_total = original_due + original_new_messages;
+        let mut allowed_due = 0;
+        for (index, (stream_seq, message)) in due_redeliveries.iter().enumerate() {
+            let deliveries = snapshot
+                .pending
+                .get(stream_seq)
+                .map(|pending| pending.deliveries.saturating_add(1))
+                .unwrap_or(1);
             let preview_ack_subject = ack_reply_subject(
                 stream_name,
                 consumer_name,
-                1,
-                message.seq,
-                consumer.delivered_consumer_seq + delivery_index as u64 + 1,
-                original_new_messages.saturating_sub(index + 1),
+                deliveries,
+                *stream_seq,
+                consumer.delivered_consumer_seq + index as u64 + 1,
+                original_total.saturating_sub(index + 1),
             );
+            let (headers, data) = js_delivery_parts(message, headers_only);
             let message_size = (message.subject.len()
                 + preview_ack_subject.len()
                 + headers.as_ref().map_or(0, Vec::len)
@@ -3731,7 +3737,34 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
                 break;
             }
             tokens -= message_size;
-            allowed += 1;
+            allowed_due += 1;
+        }
+        due_redeliveries.truncate(allowed_due);
+        let due_blocked = allowed_due < original_due;
+        let total_after_due = due_redeliveries.len() + original_new_messages;
+        let mut allowed = 0;
+        if !due_blocked {
+            for (index, message) in messages.iter().enumerate() {
+                let (headers, data) = js_delivery_parts(message, headers_only);
+                let delivery_index = due_redeliveries.len() + index;
+                let preview_ack_subject = ack_reply_subject(
+                    stream_name,
+                    consumer_name,
+                    1,
+                    message.seq,
+                    consumer.delivered_consumer_seq + delivery_index as u64 + 1,
+                    total_after_due.saturating_sub(index + 1),
+                );
+                let message_size = (message.subject.len()
+                    + preview_ack_subject.len()
+                    + headers.as_ref().map_or(0, Vec::len)
+                    + data.len()) as f64;
+                if tokens + 1e-9 < message_size {
+                    break;
+                }
+                tokens -= message_size;
+                allowed += 1;
+            }
         }
         consumer.rate_tokens = Some(tokens);
         messages.truncate(allowed);
