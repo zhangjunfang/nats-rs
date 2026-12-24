@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.165.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.166.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1553,3 +1553,11 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S153**：official async-nats，memory stream ORDERS，push R23 explicit/ackwait30s；发a收首交不ACK，调用`stream.purge().await`。参考/候选最终delivered1/1、ack_floor1/1且带last_active、num_ack_pending0、num_redelivered0、num_pending0；stream messages0、bytes0、first_seq2、last_seq1，无num_deleted/num_subjects；1 normalized event PASS。
 - **边界**：仅全量purge+单push consumer；过滤/seq/keep、isWider/partial pending、多consumer、pull waiting、reservation活跃时purge、TTL/limits驱逐等仍待；sample_frequency、account/JetStream limits、持久化/集群等P0未完成，1.0未达到。
 - **当前基线v0.165.0**：Rust总**221**、参考差分**116/491**（raw2+official async-nats114，S40–S153）；fmt/clippy/全量回归/干净WSL通过；版本v0.165.0、44场景/220图。
+
+## v0.166.0（S154–S155：filtered STREAM.PURGE 的 consumer.purge 部分对齐）
+
+- **上游依据**：`stream.go purgeLocked`约3236–3275行按consumer filter与purge subject关系决定doPurge/isWider/start；无剩余匹配FilteredState.First=0，`consumer.purge`对`sseq==0 && !isWider`取`slseq+1`。`consumer.go purge`约6800–6883行更新`sseq/asflr`，删除floor内pending及isWider下store已不存在pending，pending空设`adflr=dseq-1/asflr=sseq-1`，最后`writeStoreState`使Delivered.Stream=`o.sseq-1`。
+- **S154**：先失败后修复。push R24 filter`orders.>`，发布并交付`orders.a`(1)/`orders.b`(2)后两pending；`stream.purge().filter("orders.a")`只删seq1。修复前参考floor1/1带last_active、ackpending1 vs 候选floor0/0无last_active、ackpending2。修复后delivered2/2、floor1/1、ackpending1（保留seq2）、redelivered0、pending0；stream messages1/bytes25/first_seq2/last_seq2/num_subjects1/无num_deleted；1 normalized event PASS。
+- **S155**：先失败后修复。push R25精确filter`orders.a`，发布`orders.a`(1)/`orders.b`(2)仅交付a；purge filter orders.a。第一版修复后仍差异参考delivered.stream_seq2 vs候选1；补`delivered_stream_seq=max(delivered_stream_seq,next_seq-1)`后一致：delivered consumer1/stream2、ack_floor1/2带last_active、ackpending0/redelivered0/pending0；stream messages1/bytes25/first_seq2/last_seq2/num_subjects1/无num_deleted；1 event PASS。
+- **实现**：非全量purge计算filtered_first（剩余匹配最小seq或0）、按filter_covers/subject_matches_filter判定每个consumer do_purge/is_wider/start；`next_seq=max`、`delivered_stream_seq=max(next_seq-1)`、asflr更新；删除floor内pending、推进adflr；is_wider且store无seq时移除pending并更新floor；pending空收束floor=start-1；有删除写ack_last_active。官方证据仅literal filter的wider/exact两场景；通配filter、多filter混合、seq/keep、isWider缺失pending等仍未独立验证，不能声称完整purge 1:1。
+- **当前基线v0.166.0**：Rust总**223**、参考差分**118/493**（raw2+official async-nats116，S40–S155）；fmt/clippy/全量回归/干净WSL通过；版本v0.166.0、44场景/220图。

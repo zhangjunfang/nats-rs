@@ -2,6 +2,14 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.166.0] - 2026-12-24
+
+- **补齐 filtered STREAM.PURGE 的 consumer 语义（S154/S155）**：上游 `consumer.purge(sseq,slseq,isWider)` 不仅用于全量 purge；过滤 purge 按 `isEqualOrSubsetMatch` / `isFilteredMatch` / `isFilterSubsetOf` 决定 doPurge、isWider 与 start，删除落在新 floor 内的 pending，并在 wider/filtered 场景按 store 存活状态保留未删除的 pending。候选此前非全量分支只删 stream messages，完全不动 consumer。
+- **S154（先失败后修复）**：memory stream，push `R24` filter `orders.>`，发布并交付 `orders.a`/`orders.b` 后两者 pending；`stream.purge().filter("orders.a").await` 只删 seq1。修复前候选 ack_floor0/0、num_ack_pending2；参考 ack_floor1/1（带last_active）、num_ack_pending1。修复后参考/候选均保留 seq2 pending，delivered2/2、ack_floor1/1、num_ack_pending1、num_redelivered0、num_pending0；stream messages1、bytes25、first_seq2、last_seq2、num_subjects1，1 normalized event PASS。
+- **S155（先失败后修复）**：push `R25` 精确 filter `orders.a`，发布 `orders.a` 与 `orders.b`，仅交付 a 后 purge filter `orders.a`。修复第一版后仍发现 delivered.stream_seq 参考为2、候选1：上游 purge 把 `o.sseq` 推到无匹配过滤结果时的 `slseq+1=3`，随后 `writeStoreState` 将 store Delivered.Stream 写为 `sseq-1=2`。补齐 `delivered_stream_seq=max(delivered_stream_seq,next_seq-1)` 后，参考/候选均 delivered consumer1/stream2、ack_floor1/2（带last_active）、pending0；stream messages1(orders.b)、bytes25、first_seq2、last_seq2、num_subjects1，1 normalized event PASS。
+- **实现**：非全量 `STREAM.PURGE` 现在按上游规则判定每个 consumer 的 `do_purge/is_wider/start`（空filter消费者、单/多filter的 subset/wider关系、无剩余匹配时 `start=slseq+1`）；推进 `next_seq` 与 `delivered_stream_seq`，按新 floor 删除 pending，wider 且 store 已无对应 seq 的 pending 也清理，更新 ack_floor/last_active；pending清空时 consumer floor=最后delivered、stream floor=start-1。仅 S154/S155 的literal filter组合有官方差分证据；通配filter、多filter混合、seq/keep、isWider缺失pending等仍未单独验证。
+- Rust总 **223**、参考差分 **118/493**（raw 2 + 官方 async-nats 116，S40–S155）；fmt/clippy/全量回归/干净 WSL 通过；TTL/max_msgs/max_bytes驱逐、极低速长期调度、sample_frequency、account/JetStream limits、持久化/集群等仍缺，**1.0 未达到**。
+
 ## [0.165.0] - 2026-12-24
 
 - **修复全量 STREAM.PURGE 未终结 consumer pending / 未推进 ack floor（S153）**：上游 `stream.purgeLocked` 在store 清除消息后调用每个 consumer 的 `consumer.purge`。对全量 purge，consumer 的 `sseq` 推到新 first seq（原 last_seq+1），所有 `pending.stream_seq <= sseq-1` 的项被删除并终止（含 rdc），pending 空时 ack_floor consumer=`dseq-1`（最后 delivered consumer seq）、stream=`sseq-1`（新 first-1），并写入 ack 活动时间。候选此前只删 `stream.messages` 并更新 first_seq，consumer pending 仍停留在1、floor仍0/0。

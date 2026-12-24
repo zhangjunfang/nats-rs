@@ -791,5 +791,12 @@
 - **真实修复**：`STREAM.PURGE` 全量分支（filter/seq/keep均缺省）在清空stream后对每个consumer `next_seq=max(next_seq,new_first_seq)`；清除`stream_seq<=new_first_seq-1`的pending；pending空时设ack_floor consumer=`delivered_consumer_seq`、stream=`new_first_seq-1`；原pending非空则写`ack_last_active`。过滤/seq/keep复杂purge仍未实现。
 - **v0.165.0 计数**：Rust总 **221**、参考差分 **116测试 / 491 normalized events**（raw Rust2 + 官方 async-nats114，S40–S153）；干净WSL通过；1.0仍未达到。
 
+### v0.166.0 新增：S154–S155 filtered STREAM.PURGE 的 consumer 语义
+
+- **S154** `s154_filtered_stream_purge_terminates_only_matching_pending_official_nats_rs_client_reference_differential`：official `async-nats 0.53.0`，push `R24` filter`orders.>`，发布并交付`orders.a`/`orders.b`（pending2）后调用`stream.purge().filter("orders.a").await`。修复前候选floor0/0、ackpending2；参考floor1/1含last_active、ackpending1。修复后参考/候选：delivered2/2、ack_floor1/1带last_active、num_ack_pending1（保留orders.b）、redelivered0、pending0；stream messages1、bytes25、first_seq2、last_seq2、num_subjects1，1 normalized event。
+- **S155** `s155_filtered_stream_purge_matching_consumer_moves_floor_to_new_first_official_nats_rs_client_reference_differential`：push `R25`精确filter`orders.a`，发布`orders.a`/`orders.b`，仅交付a；`stream.purge().filter("orders.a").await`。第一版修复后仍有差异：参考delivered.stream_seq2、候选1。补齐`delivered_stream_seq=max(delivered_stream_seq,next_seq-1)`后参考/候选均delivered consumer1/stream2、ack_floor1/2带last_active、num_ack_pending0、num_redelivered0、num_pending0；stream messages1、bytes25、first_seq2、last_seq2、num_subjects1，1 normalized event。
+- **真实修复**：非全量`STREAM.PURGE`根据`filter_covers`与`subject_matches_filter`对每个consumer判定do_purge/is_wider/start（无剩余匹配且非wider时start=lseq+1）；推进`next_seq`和`delivered_stream_seq=max(next_seq-1)`、更新floor，删除floor内pending；is_wider且store无该seq的pending也移除；pending空收束floor；有pending移除写ack_last_active。通配/多filter/seq/keep等仍未有官方证据。
+- **v0.166.0 计数**：Rust总 **223**、参考差分 **118测试 / 493 normalized events**（raw Rust2 + 官方 async-nats116，S40–S155）；干净WSL通过；1.0仍未达到。
+
 ### 1.0 release 门禁
 新增 [release-1.0-readiness.md](release-1.0-readiness.md)：当前仅单节点内存与部分协议/监控/安全子集，持久化、集群、完整JetStream/ordered/账户/传输等 P0 未完成，**未达到1.0，不创建v1.0.0**。官方多语言客户端测试矩阵、集中重构、性能A/B仅在达到1.0后启动，本轮未执行也不声称通过。
