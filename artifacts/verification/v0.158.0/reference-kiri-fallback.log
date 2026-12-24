@@ -1,0 +1,5 @@
+extracting official nats:2.15.4 /nats-server from cached Kiri image or pinned binary
+kiri.exe unavailable or image extraction failed; using sha256-pinned official downloaded binary: /mnt/f/DSH-code/.tmp/nats-server-v2.15.4-linux-amd64/nats-server
+reference_source=sha256-pinned official downloaded nats-server v2.15.4 linux-amd64 binary
+4ef06dde54af54896b9ea41baf3a1a72ff45ef7de4f345ea73e7d9f987086e7c  /tmp/nats-rs-rust-clean.mUZVPo/reference/nats-server-v2.15.4-linux-amd64/nats-server
+nats-server: v2.15.4
