@@ -958,5 +958,13 @@
 - 参考/候选一致：R35 delivered consumer2/stream2、ack_floor2/2带last_active（旧pending aaaa终结、ACK bbbb推进floor）、ackpending0、redelivered0、pending0；stream messages1/bytes28/first_seq2/last_seq2/num_subjects1；顶层memory28/bytes28/reserved_memory40，1 normalized event。该测试覆盖v0.184.0已实现的max_bytes替换pending终结路径，无服务端改动。
 - **v0.185.0 计数**：Rust总 **242**、参考差分 **137测试 / 512 normalized events**（raw Rust2 + 官方 async-nats135，S40–S174）；干净WSL通过；1.0仍未达到。
 
+### v0.186.0 新增：S175 max_bytes满+discard=new+合法rollup成功替换组合（无服务端改动）
+
+`s175_rollup_replaces_equal_record_size_subject_when_max_bytes_would_exceed_discard_new_official_nats_rs_client_reference_differential`：
+
+- 官方`async-nats 0.53.0` memory ORDERS allow_rollup=true、max_bytes=80、max_messages_per_subject=1、discard=New；发orders.a 36字节plain旧消息（记录60B，seq1）成功；publish_with_headers orders.a rolled+`Nats-Rollup: sub`（含header记录60B，总量120>80但subject_at_limit且old>=new允许）被接受为PublishAck seq2。
+- 参考/候选一致：最终messages1/bytes60/first_seq2/last_seq2/num_subjects1、无num_deleted；顶层memory60/bytes60/reserved_memory80，1 normalized event。该测试验证v0.184.0的max_bytes替换判定、v0.182.0的rollup校验/清理组合，无服务端改动。rollup记录更大old<new的拒绝在该组合未单独验证。
+- **v0.186.0 计数**：Rust总 **243**、参考差分 **138测试 / 513 normalized events**（raw Rust2 + 官方 async-nats136，S40–S175）；干净WSL通过；1.0仍未达到。
+
 ### 1.0 release 门禁
 新增 [release-1.0-readiness.md](release-1.0-readiness.md)：当前仅单节点内存与部分协议/监控/安全子集，持久化、集群、完整JetStream/ordered/账户/传输等 P0 未完成，**未达到1.0，不创建v1.0.0**。官方多语言客户端测试矩阵、集中重构、性能A/B仅在达到1.0后启动，本轮未执行也不声称通过。

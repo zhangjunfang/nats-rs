@@ -13120,6 +13120,65 @@ async fn run_official_max_bytes_discard_new_replacement_terminates_pending_suite
     vec![value]
 }
 
+async fn run_official_rollup_replaces_at_full_bytes_discard_new_suite(
+    binary: &Path,
+    client_port: u16,
+    monitor_port: u16,
+    store_dir: &Path,
+) -> Vec<Value> {
+    let child = Command::new(binary)
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &client_port.to_string(),
+            "-m",
+            &monitor_port.to_string(),
+            "--name",
+            "officialrollupatfullbytesdiscardnew",
+            "--jetstream",
+            "--store_dir",
+            &store_dir.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap_or_else(|e| panic!("start {}: {e}", binary.display()));
+    let _guard = ChildGuard(child);
+    connect_with_timeout(client_port);
+    connect_with_timeout(monitor_port);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{client_port}"))
+        .await
+        .expect("connect");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let _stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            max_messages_per_subject: 1,
+            max_bytes: 80,
+            discard: async_nats::jetstream::stream::DiscardPolicy::New,
+            allow_rollup: true,
+            ..Default::default()
+        })
+        .await
+        .expect("create full-bytes discard-new rollup replacement stream");
+    let old_payload = vec![b'a'; 36];
+    official_publish(&jetstream, "orders.a", &old_payload).await;
+    let mut headers = async_nats::HeaderMap::new();
+    headers.insert("Nats-Rollup", "sub");
+    let ack = jetstream
+        .publish_with_headers("orders.a", headers, b"rolled".to_vec().into())
+        .await
+        .expect("official nats.rs full-bytes rollup replacement request")
+        .await
+        .expect("equal-record-size rollup sub should replace when max_bytes would be exceeded");
+    let mut value = http_json(monitor_port, "/jsz?consumers=1");
+    normalize(&mut value, "");
+    vec![json!({"ack_sequence": ack.sequence, "jsz": value})]
+}
+
 async fn run_official_rate_limit_nak_reserved_redelivery_suite(
     binary: &Path,
     client_port: u16,
@@ -18485,6 +18544,47 @@ async fn s174_max_bytes_replacement_terminates_replaced_pending_and_ack_floor_tr
     assert_eq!(a[0]["reserved_memory"], 40);
     eprintln!(
         "S174 max_bytes discard-new same-subject replacement terminates old pending aaaa, delivers replacement bbbb as consumer2/stream2; ACK yields floor2/2 with last_active, ackpending0, stream messages1/bytes28/first_seq2/last_seq2; reference/candidate match: PASS"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s175_rollup_replaces_equal_record_size_subject_when_max_bytes_would_exceed_discard_new_official_nats_rs_client_reference_differential()
+ {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s175");
+    let ports = four_ports();
+    let a = run_official_rollup_replaces_at_full_bytes_discard_new_suite(
+        &reference, ports[0], ports[1], &dir,
+    )
+    .await;
+    let b = run_official_rollup_replaces_at_full_bytes_discard_new_suite(
+        &candidate, ports[2], ports[3], &dir,
+    )
+    .await;
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(a.len(), 1);
+    assert_eq!(b.len(), 1);
+    if a[0] != b[0] {
+        let mut d = Vec::new();
+        json_differences(&a[0], &b[0], "", &mut d);
+        panic!("S175 rollup replacement at full bytes discard-new mismatch: {d:#?}");
+    }
+    assert_eq!(a[0]["ack_sequence"], 2);
+    assert_eq!(a[0]["jsz"]["messages"], 1);
+    assert_eq!(a[0]["jsz"]["bytes"], 60);
+    assert_eq!(a[0]["jsz"]["reserved_memory"], 80);
+    let stream_state = &a[0]["jsz"]["account_details"][0]["stream_detail"][0]["state"];
+    assert_eq!(stream_state["messages"], 1);
+    assert_eq!(stream_state["bytes"], 60);
+    assert_eq!(stream_state["first_seq"], 2);
+    assert_eq!(stream_state["last_seq"], 2);
+    assert_eq!(stream_state["num_subjects"], 1);
+    assert_eq!(a[0]["jsz"]["memory"], 60);
+    assert_eq!(a[0]["jsz"]["bytes"], 60);
+    eprintln!(
+        "S175 max_bytes=80 discard=new max_msgs_per_subject=1 allow_rollup=true: plain old record60B replaced by rollup header record60B as seq2 when total would exceed max_bytes; final messages1/bytes60/first_seq2/last_seq2/reserved_memory80; reference/candidate match: PASS"
     );
 }
 

@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.186.0] - 2026-12-25
+
+- **新增S175 max_bytes满+discard=new+合法rollup替换组合的官方差分（无服务端改动）**：v0.184.0实现max_bytes满且asl时按old_size>=new_size允许同subject替换，v0.182.0实现合法rollup校验不短路全局bytes检查、满per-subject的rollup header豁免；本轮验证三者组合的成功替换。上游record大小包含保存的header，旧plain记录60B、新rollup记录60B时总量将超max_bytes80但在满subject替换允许范围内。
+- **S175**：official async-nats memory ORDERS allow_rollup=true、max_bytes=80、max_msgs_per_subject=1、discard=New（discard_new_per_subject默认关闭）；发orders.a 36字节plain旧消息(记录60B,seq1)成功；`publish_with_headers("orders.a", {"Nats-Rollup":"sub"}, "rolled")`（含header记录60B）被接受为PublishAck seq2并替换旧消息。参考/候选一致：messages1、bytes60、first_seq2、last_seq2、num_subjects1、无num_deleted；顶层memory60/bytes60/reserved_memory80，1 normalized event PASS，无服务端代码改动。
+- Rust总 **243**、参考差分 **138/513**（raw 2 + 官方 async-nats 136，S40–S175）；fmt/clippy/全量回归/干净 WSL 通过；rollup header记录更大时按old<new拒绝已由S173分支覆盖但未在该组合单独验证；filtered seq purge、极低速调度、持久化/集群等仍缺，**1.0 未达到**。
+
 ## [0.185.0] - 2026-12-25
 
 - **新增S174 max_bytes满时的同subject替换终结旧pending官方差分（无服务端改动）**：v0.184.0实现discard=new+asl满max_bytes时按旧/新记录大小允许替换；本轮验证替换真实走storage remove callback→pending终结路径。memory ORDERS max_bytes=40、max_msgs_per_subject=1、discard=New；push R35收到旧orders.a aaaa(seq1)不ACK；publish orders.a bbbb(seq2)替换旧消息，R35再次收到bbbb并ACK。
