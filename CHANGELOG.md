@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.206.0] - 2026-12-25
+
+- **修复STREAM.UPDATE可更改allow_msg_counter（S195）**：上游`stream.go configUpdateCheckLocked`在allow_msg_ttl检查后拒绝`cfg.AllowMsgCounter != old.AllowMsgCounter`（任一方向true↔false均不可），返回NewJSStreamInvalidConfigError("stream configuration update can not change message counter setting")（code500/err_code10052）。候选只合并update，未校验该设置，错误把普通stream改成counter-enabled；候选尚无消息counter业务实现，配置与行为不一致。
+- **S195（先失败后修复）**：dev-dependency已启用官方async-nats server_2_11/server_2_12 typed字段。official async-nats创建memory ORDERS allow_message_counter=false，typed info确认false；typed update_stream设allow_message_counter=true。参考返回typed错误`JetStream(Error { code: 500, err_code: ErrorCode(10052), description: Some("stream configuration update can not change message counter setting") })`，typed get_stream info仍allow_message_counter=false。候选修复前返回Ok并把typed info显示true。
+- **修复**：STREAM.UPDATE合并前记录旧allow_msg_counter及请求有效allow_msg_counter（显式true才为true，false或省略默认均按false解码），二者不同即返回js_error("stream_update_response",500,10052,"stream configuration update can not change message counter setting")，覆盖false→true与true→false/省略，不修改stream。修复后S195 typed错误code/err_code/description与最终false均与参考一致，1 normalized event PASS。仅false→true经本轮官方验证；true→false分支由同一不等比较实现但未单独验证；消息counter的TTL/调度实现及真实计数业务语义仍未完成。
+- Rust总 **263**、参考差分 **158/533**（raw 2 + 官方 async-nats 156，S40–S195）；fmt/clippy/全量回归/干净 WSL 通过；rollup keep、极低速调度、持久化/集群等仍缺，**1.0 未达到**。
+
 ## [0.205.0] - 2026-12-25
 
 - **修复STREAM.UPDATE可禁用allow_msg_ttl（S194）**：上游`stream.go configUpdateCheckLocked`在discard_new_per检查后拒绝`old.AllowMsgTTL && !cfg.AllowMsgTTL`，返回NewJSStreamInvalidConfigError("message TTL status can not be disabled")（code500/err_code10052）。typed update把false按默认省略时上游把新配置解码为false并拒绝；候选合并旧config后错误返回Ok，未实现该单向不可逆约束。

@@ -1118,5 +1118,13 @@
 - **真实修复**：STREAM.UPDATE合并前记录旧allow_msg_ttl与请求显式update_allow_msg_ttl；旧true而请求未明确true（false或省略默认）返回js_error("stream_update_response",500,10052,"message TTL status can not be disabled")，不修改stream。修复后typed错误及最终true与参考一致，1 normalized event。其它update/业务限制待审计。
 - **v0.205.0 计数**：Rust总 **262**、参考差分 **157测试 / 532 normalized events**（raw Rust2 + 官方 async-nats155，S40–S194）；干净WSL通过；1.0仍未达到。
 
+### v0.206.0 新增：S195 STREAM.UPDATE allow_msg_counter不可更改
+
+`s195_update_cannot_change_allow_msg_counter_official_nats_rs_client_reference_differential`：
+
+- 官方`async-nats 0.53.0`（dev-dependency启用server_2_11/server_2_12 typed字段）创建memory ORDERS allow_message_counter=false，typed info false；typed update_stream设allow_message_counter=true参考typed错误`JetStream(Error { code: 500, err_code: ErrorCode(10052), description: Some("stream configuration update can not change message counter setting") })`；typed get_stream info仍false。候选修复前返回Ok并显示true。
+- **真实修复**：STREAM.UPDATE合并前记录旧allow_msg_counter及请求有效allow_msg_counter（显式true才true，false或省略默认均false），二者不同返回js_error("stream_update_response",500,10052,上述description)，覆盖false→true及true→false/省略，不修改stream。修复后typed错误及最终false与参考一致，1 normalized event。仅false→true官方验证；true→false分支由同一比较实现未单独验证；真实counter业务语义仍未实现。
+- **v0.206.0 计数**：Rust总 **263**、参考差分 **158测试 / 533 normalized events**（raw Rust2 + 官方 async-nats156，S40–S195）；干净WSL通过；1.0仍未达到。
+
 ### 1.0 release 门禁
 新增 [release-1.0-readiness.md](release-1.0-readiness.md)：当前仅单节点内存与部分协议/监控/安全子集，持久化、集群、完整JetStream/ordered/账户/传输等 P0 未完成，**未达到1.0，不创建v1.0.0**。官方多语言客户端测试矩阵、集中重构、性能A/B仅在达到1.0后启动，本轮未执行也不声称通过。

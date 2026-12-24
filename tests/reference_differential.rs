@@ -14581,6 +14581,83 @@ async fn run_official_update_cannot_disable_allow_msg_ttl_suite(
     })]
 }
 
+async fn run_official_update_cannot_change_allow_msg_counter_suite(
+    binary: &Path,
+    client_port: u16,
+    monitor_port: u16,
+    store_dir: &Path,
+) -> Vec<Value> {
+    let child = Command::new(binary)
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &client_port.to_string(),
+            "-m",
+            &monitor_port.to_string(),
+            "--name",
+            "officialupdatecannotchangecounter",
+            "--jetstream",
+            "--store_dir",
+            &store_dir.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap_or_else(|e| panic!("start {}: {e}", binary.display()));
+    let _guard = ChildGuard(child);
+    connect_with_timeout(client_port);
+    connect_with_timeout(monitor_port);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{client_port}"))
+        .await
+        .expect("connect");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let created = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            allow_message_counter: false,
+            ..Default::default()
+        })
+        .await
+        .expect("create non-counter stream");
+    let mut created = created;
+    assert!(
+        !created
+            .info()
+            .await
+            .expect("typed info after non-counter create")
+            .config
+            .allow_message_counter
+    );
+    let rejection = match jetstream
+        .update_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            allow_message_counter: true,
+            ..Default::default()
+        })
+        .await
+    {
+        Ok(_) => "unexpected-ok".to_owned(),
+        Err(error) => format!("error: {error:?}"),
+    };
+    let mut after_stream = jetstream
+        .get_stream("ORDERS")
+        .await
+        .expect("get stream after attempted allow_message_counter change");
+    let after = after_stream
+        .info()
+        .await
+        .expect("typed stream info after attempted allow_message_counter change");
+    vec![json!({
+        "rejection": rejection,
+        "allow_message_counter_after": after.config.allow_message_counter,
+    })]
+}
+
 async fn run_official_rate_limit_nak_reserved_redelivery_suite(
     binary: &Path,
     client_port: u16,
@@ -20776,6 +20853,41 @@ async fn s194_update_cannot_disable_allow_msg_ttl_official_nats_rs_client_refere
     assert_eq!(a[0]["allow_message_ttl_after"], true);
     eprintln!(
         "S194 update allow_message_ttl true→false is rejected as JetStream code500/ErrorCode(10052) message TTL status can not be disabled; typed info remains true; reference/candidate match: PASS"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s195_update_cannot_change_allow_msg_counter_official_nats_rs_client_reference_differential()
+ {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s195");
+    let ports = four_ports();
+    let a = run_official_update_cannot_change_allow_msg_counter_suite(
+        &reference, ports[0], ports[1], &dir,
+    )
+    .await;
+    let b = run_official_update_cannot_change_allow_msg_counter_suite(
+        &candidate, ports[2], ports[3], &dir,
+    )
+    .await;
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(a.len(), 1);
+    assert_eq!(b.len(), 1);
+    if a[0] != b[0] {
+        let mut d = Vec::new();
+        json_differences(&a[0], &b[0], "", &mut d);
+        panic!("S195 update allow_msg_counter change mismatch: {d:#?}");
+    }
+    assert!(a[0]["rejection"].as_str().is_some_and(|value| {
+        value.contains("kind: JetStream(Error { code: 500")
+            && value.contains("ErrorCode(10052)")
+            && value.contains("stream configuration update can not change message counter setting")
+    }));
+    assert_eq!(a[0]["allow_message_counter_after"], false);
+    eprintln!(
+        "S195 update allow_message_counter false→true is rejected as JetStream code500/ErrorCode(10052) stream configuration update can not change message counter setting; typed info remains false; reference/candidate match: PASS"
     );
 }
 

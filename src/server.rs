@@ -4808,6 +4808,15 @@ fn handle_js_api(
             .and_then(Value::as_bool)
             .unwrap_or(false);
         let update_allow_msg_ttl = update.get("allow_msg_ttl").and_then(Value::as_bool);
+        let was_allow_msg_counter = stream
+            .config
+            .get("allow_msg_counter")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let update_allow_msg_counter = update
+            .get("allow_msg_counter")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
         let mut config = stream.config.as_object().cloned().unwrap_or_default();
         for (key, value) in update {
             if key != "name" {
@@ -4897,6 +4906,14 @@ fn handle_js_api(
                 500,
                 10052,
                 "message TTL status can not be disabled",
+            ));
+        }
+        if was_allow_msg_counter != update_allow_msg_counter {
+            return Some(js_error(
+                kind,
+                500,
+                10052,
+                "stream configuration update can not change message counter setting",
             ));
         }
         if config.get("deny_purge").and_then(Value::as_bool) == Some(true)

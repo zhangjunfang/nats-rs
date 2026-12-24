@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.205.0）
+# 架构与并发模型（v0.206.0）
 
 ## 模块
 
@@ -91,7 +91,9 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.205.0 的事务边界
+## v0.206.0 的事务边界
+
+- **STREAM.UPDATE allow_msg_counter不可更改（S195）**：上游stream.go configUpdateCheckLocked在allow_msg_ttl检查后拒绝cfg.AllowMsgCounter != old.AllowMsgCounter（任一方向均不可），返回NewJSStreamInvalidConfigError("stream configuration update can not change message counter setting")（code500/err_code10052）。候选只合并update未校验，错误把普通stream改成counter-enabled，且候选还没有消息counter业务实现。修复：STREAM.UPDATE合并前记录旧allow_msg_counter与请求有效allow_msg_counter（显式true才为true，false或省略默认均解码为false），二者不同即返回js_error("stream_update_response",500,10052,"stream configuration update can not change message counter setting")，覆盖false→true及true→false/省略，不修改stream。S195使用dev-dependency已启用的官方async-nats server_2_11/server_2_12 typed字段：创建memory ORDERS allow_message_counter=false，typed info确认false；typed update_stream设allow_message_counter=true。参考typed错误JetStream(Error{code:500,err_code:ErrorCode(10052),description:"stream configuration update can not change message counter setting"})，typed get_stream info仍false。候选修复前返回Ok并显示true；修复后typed错误及最终false与参考一致。仅false→true经官方验证，true→false分支由同一比较实现但未单独验证；真实counter业务语义及与TTL/schedules的互斥等仍未完成。
 
 - **STREAM.UPDATE allow_msg_ttl不可禁用（S194）**：上游stream.go configUpdateCheckLocked在discard_new_per检查后拒绝old.AllowMsgTTL && !cfg.AllowMsgTTL，返回NewJSStreamInvalidConfigError("message TTL status can not be disabled")（code500/err_code10052）。typed update的false按默认省略时上游视新cfg为false并拒绝；候选合并旧config后错误返回Ok。修复：STREAM.UPDATE合并前记录旧allow_msg_ttl及请求显式update_allow_msg_ttl；旧true而请求未明确true（false或省略默认）返回js_error("stream_update_response",500,10052,"message TTL status can not be disabled")，不修改stream。S194 official async-nats创建memory ORDERS allow_message_ttl=true成功，typed info为true；typed update设allow_message_ttl=false参考typed错误JetStream(Error{code:500,err_code:ErrorCode(10052),description:"message TTL status can not be disabled"})，typed get_stream info仍allow_message_ttl=true。候选修复前返回Ok；修复后typed错误及最终true与参考一致。dev-dependency async-nats 0.53.0在ring/jetstream/server_2_10基础上启用server_2_11/server_2_12，支持typed allow_message_ttl/schedules/counter字段，版本不变、默认false字段仍被省略。allow_msg_counter不可改、allow_msg_schedules不可禁用、persist_mode不可改等其它update限制仍待实现/验证。
 

@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.205.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.206.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1831,3 +1831,10 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S194先失败后修复**：official async-nats memory ORDERS allow_message_ttl=true成功typed info true；typed update设false参考typed错误JetStream code500/ErrorCode(10052)/description message TTL status can not be disabled，typed get_stream info仍true。候选修复前返回Ok。
 - **修复**：STREAM.UPDATE合并前记录旧allow_msg_ttl与请求显式update_allow_msg_ttl；旧true而请求未明确true（false或省略默认）返回js_error("stream_update_response",500,10052,"message TTL status can not be disabled")，不修改stream。修复后typed错误及最终true与参考一致，1 normalized event PASS。其它update/业务限制待审计。
 - **当前基线v0.205.0**：Rust总**262**、参考差分**157/532**（raw2+official async-nats155，S40–S194）；fmt/clippy/全量回归/干净WSL通过；版本v0.205.0、44场景/220图；**不是1.0**。
+
+## v0.206.0（S195：STREAM.UPDATE allow_msg_counter不可更改）
+
+- **上游依据**：stream.go configUpdateCheckLocked在allow_msg_ttl后拒绝cfg.AllowMsgCounter != old.AllowMsgCounter（任一方向），返回NewJSStreamInvalidConfigError("stream configuration update can not change message counter setting")（code500/err_code10052）。候选未校验且尚无counter业务实现。
+- **S195先失败后修复**：official async-nats（typed server_2_11/12字段）创建memory ORDERS allow_message_counter=false，typed info false；typed update设true参考typed错误JetStream code500/ErrorCode(10052)/description stream configuration update can not change message counter setting，typed info仍false。候选修复前返回Ok且typed info显示true。
+- **修复**：STREAM.UPDATE合并前记录旧allow_msg_counter与请求有效allow_msg_counter（显式true才true，false或省略默认均false），二者不同返回js_error("stream_update_response",500,10052,上述description)，覆盖false→true和true→false/省略，不修改stream。修复后typed错误及最终false与参考一致，1 normalized event PASS。仅false→true经官方验证；true→false分支由同一比较实现未单独验证；真实counter业务语义未完成。
+- **当前基线v0.206.0**：Rust总**263**、参考差分**158/533**（raw2+official async-nats156，S40–S195）；fmt/clippy/全量回归/干净WSL通过；版本v0.206.0、44场景/220图；**不是1.0**。
