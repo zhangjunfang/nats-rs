@@ -1502,3 +1502,8 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - v0.154.0 S143：从0开启rate_limit1000bps初始化完整burst；等待生效后首条b<100ms交付消耗burst，随后c>=180ms等待；最终3/3 floor3/3 ack0，1事件PASS。总211/106/481。
 - v0.158.0 扩展S138：三条预发布a/b/c，4000bps/maxmsg70，首条立即、次条>=45ms、第三条距第二条>=25ms，最终3/3 floor3/3 ack0；同1事件PASS，计数不变。
 - 仍未全面覆盖：很长多消息Reserve/debt链、极低速率长期调度、等待期间burst改变、ACK唤醒组合、sample frequency、account/JetStream limits等；1.0未达到。
+## v0.157.0–v0.158.0（S144–S145 burst生命周期）
+
+- v0.157.0 S144：consumer创建时保存rate_burst（stream.max_msg_size>0否则1MiB）；之后仅更新stream.max_msg_size不重建既有limiter。R14初始max70 burst70，stream缩至50后仍保留burst70，第三条83? 实际交付消息约>50<70仍可发送；最终3/3 floor3/3 ack0，1事件PASS。总212/107/482。
+- v0.158.0 S145：rate_limit更新且值改变时按当时stream.max_msg_size重算consumer.rate_burst。R15创建max70 burst70；stream增至100；consumer rate1000→2000bps后burst100，约83B消息能交付而非旧70永久卡住；最终2/2 floor2/2 ack0，1事件PASS。总213/108/483。
+- 仍未覆盖：等待中burst改变对已有reservation、更多Reserve/debt链、极低速率、ACK唤醒组合、sample_frequency等；1.0未达到。
