@@ -982,5 +982,13 @@
 - 参考/候选一致：R36 delivered4/4、ack_floor1/1带last_active、ackpending3、redelivered0、pending0；stream messages3/bytes78/first_seq2/last_seq4/num_subjects2；顶层memory78/bytes78，1 normalized event。覆盖filtered purge与sequence组合，无服务端改动。
 - **v0.188.0 计数**：Rust总 **245**、参考差分 **140测试 / 515 normalized events**（raw Rust2 + 官方 async-nats138，S40–S177）；干净WSL通过；1.0仍未达到。
 
+### v0.189.0 新增：S178 wildcard purge subject跨subject删除pending（无服务端改动）
+
+`s178_wildcard_filtered_purge_removes_interior_and_nonmatching_subject_pending_only_official_nats_rs_client_reference_differential`：
+
+- 官方`async-nats 0.53.0` memory ORDERS subjects [`orders.*`,`events.*`]，发orders.a a1(seq1)、events.x x1(seq2)、orders.b b1(seq3)；push R37 filter `>`收到3条且不ACK；`stream.purge().filter("orders.*")`响应purged2，删除seq1/seq3、保留seq2 events.x。
+- 参考/候选一致：R37 delivered3/3、ack_floor1/1带last_active、ackpending1、redelivered0、pending0；stream messages1/bytes26/first_seq2/last_seq3/num_subjects1/num_deleted1；顶层memory26/bytes26，1 normalized event。覆盖通配purge subject，无服务端改动。
+- **v0.189.0 计数**：Rust总 **246**、参考差分 **141测试 / 516 normalized events**（raw Rust2 + 官方 async-nats139，S40–S178）；干净WSL通过；1.0仍未达到。
+
 ### 1.0 release 门禁
 新增 [release-1.0-readiness.md](release-1.0-readiness.md)：当前仅单节点内存与部分协议/监控/安全子集，持久化、集群、完整JetStream/ordered/账户/传输等 P0 未完成，**未达到1.0，不创建v1.0.0**。官方多语言客户端测试矩阵、集中重构、性能A/B仅在达到1.0后启动，本轮未执行也不声称通过。

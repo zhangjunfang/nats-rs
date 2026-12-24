@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.189.0] - 2026-12-25
+
+- **新增S178 wildcard purge subject跨subject删除pending的官方差分（无服务端改动）**：上游PurgeEx对通配filter（如orders.*）只删除匹配subject的消息，其他subject保留；wider consumer的pending按删除/保留逐个收束。此前仅验证literal purge subject，本轮扩展到wildcard filter并含内部删除。
+- **S178**：official async-nats memory ORDERS subjects [`orders.*`,`events.*`]，发布orders.a a1(seq1)、events.x x1(seq2)、orders.b b1(seq3)；push R37 filter `>`收到三条且不ACK；调用`stream.purge().filter("orders.*")`响应purged=2，删除seq1、seq3（含中间非匹配seq2之后的seq3），仅保留events.x x1(seq2)。
+- **参考/候选一致**：R37 delivered consumer3/stream3、ack_floor1/1带last_active（仅seq1触发floor推进；seq3被删但first_consumer3!=adflr+1不推进floor）、num_ack_pending1（events.x保留pending）、num_redelivered0、num_pending0；stream messages1、bytes26（events.x 8B+payload x1 2B+16B）、first_seq2、last_seq3、num_subjects1、num_deleted1；顶层memory26/bytes26，1 normalized event PASS。本版无服务端代码改动。
+- Rust总 **246**、参考差分 **141/516**（raw 2 + 官方 async-nats 139，S40–S178）；fmt/clippy/全量回归/干净 WSL 通过；多filter混合、rollup keep、极低速调度、持久化/集群等仍缺，**1.0 未达到**。
+
 ## [0.188.0] - 2026-12-25
 
 - **新增S177 filtered `sequence` purge的部分删除/pending保留官方差分（无服务端改动）**：上游`PurgeEx(subject,sequence,keep)`在subject非空时只删匹配subject且seq<sequence的消息，sequence为不包含上界；随后consumer.purge从剩余匹配首seq继续并保留未删pending。本轮验证filtered purge与sequence组合，而非单独filter或keep。
