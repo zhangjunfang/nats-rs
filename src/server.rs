@@ -2148,6 +2148,16 @@ fn js_parse_create(name: &str, payload: &[u8]) -> Result<(Value, Vec<String>), V
     for (key, value) in defaults {
         config.entry(key.to_owned()).or_insert(value);
     }
+    if config.get("deny_purge").and_then(Value::as_bool) == Some(true)
+        && config.get("allow_rollup_hdrs").and_then(Value::as_bool) == Some(true)
+    {
+        return Err(js_error(
+            kind,
+            500,
+            10052,
+            "roll-ups require the purge permission",
+        ));
+    }
     if config.get("consumer_limits").is_some_and(Value::is_null) {
         config.insert("consumer_limits".into(), serde_json::json!({}));
     }

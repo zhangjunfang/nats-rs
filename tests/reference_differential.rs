@@ -12452,6 +12452,74 @@ async fn run_official_rollup_not_permitted_suite(
     vec![json!({"rejection": rejection, "jsz": value})]
 }
 
+async fn run_official_rollup_requires_purge_permission_suite(
+    binary: &Path,
+    client_port: u16,
+    monitor_port: u16,
+    store_dir: &Path,
+) -> Vec<Value> {
+    let child = Command::new(binary)
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &client_port.to_string(),
+            "-m",
+            &monitor_port.to_string(),
+            "--name",
+            "officialrolluprequirespurge",
+            "--jetstream",
+            "--store_dir",
+            &store_dir.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap_or_else(|e| panic!("start {}: {e}", binary.display()));
+    let _guard = ChildGuard(child);
+    connect_with_timeout(client_port);
+    connect_with_timeout(monitor_port);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{client_port}"))
+        .await
+        .expect("connect");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let rejection = match jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            allow_rollup: true,
+            deny_purge: true,
+            ..Default::default()
+        })
+        .await
+    {
+        Ok(_) => "unexpected-ok".to_owned(),
+        Err(error) => format!("error: {error:?}"),
+    };
+    let mut valid = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "VALID".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            allow_rollup: true,
+            ..Default::default()
+        })
+        .await
+        .expect("valid rollup stream creation after rejected invalid config");
+    let valid_info = valid
+        .info()
+        .await
+        .expect("valid rollup stream info after creation");
+    vec![json!({
+        "rejection": rejection,
+        "valid_stream": valid_info.config.name,
+        "allow_rollup": valid_info.config.allow_rollup,
+        "deny_purge": valid_info.config.deny_purge,
+        "storage": valid_info.config.storage,
+    })]
+}
+
 async fn run_official_rate_limit_nak_reserved_redelivery_suite(
     binary: &Path,
     client_port: u16,
@@ -17426,6 +17494,41 @@ async fn s165_rollup_header_without_allow_rollup_is_not_permitted_official_nats_
     assert_eq!(stream_state["num_subjects"], 1);
     eprintln!(
         "S165 Nats-Rollup sub with allow_rollup=false is rejected as code500/err_code10111 rollup not permitted and is not stored; only subsequent ok remains; reference/candidate match: PASS"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s166_stream_create_rollup_with_deny_purge_rejected_official_nats_rs_client_reference_differential()
+ {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s166");
+    let ports = four_ports();
+    let a =
+        run_official_rollup_requires_purge_permission_suite(&reference, ports[0], ports[1], &dir)
+            .await;
+    let b =
+        run_official_rollup_requires_purge_permission_suite(&candidate, ports[2], ports[3], &dir)
+            .await;
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(a.len(), 1);
+    assert_eq!(b.len(), 1);
+    if a[0] != b[0] {
+        let mut d = Vec::new();
+        json_differences(&a[0], &b[0], "", &mut d);
+        panic!("S166 rollup require purge permission mismatch: {d:#?}");
+    }
+    assert!(
+        a[0]["rejection"]
+            .as_str()
+            .is_some_and(|value| value.starts_with("error:"))
+    );
+    assert_eq!(a[0]["valid_stream"], "VALID");
+    assert_eq!(a[0]["allow_rollup"], true);
+    assert_eq!(a[0]["deny_purge"], false);
+    eprintln!(
+        "S166 create_stream allow_rollup=true deny_purge=true rejected as code500/err_code10052 roll-ups require the purge permission; subsequent valid rollup stream VALID creation succeeds; reference/candidate match: PASS"
     );
 }
 

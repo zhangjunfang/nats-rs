@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.177.0] - 2026-12-24
+
+- **修复stream创建允许`deny_purge=true`与`allow_rollup_hdrs=true`同时设置（S166）**：上游`checkStreamCfg`在`cfg.DenyPurge && cfg.AllowRollup`时返回`NewJSStreamInvalidConfigError("roll-ups require the purge permission")`（API code500 err_code10052），不会创建stream。候选`js_parse_create`未校验二者冲突，错误创建成功。
+- **S166（先失败后修复）**：官方async-nats `create_stream`请求memory stream ORDERS、allow_rollup=true、deny_purge=true。参考返回typed错误`Error { kind: JetStream(Error { code: 500, err_code: ErrorCode(10052), description: Some("roll-ups require the purge permission") }), source: None }`且未创建；候选意外返回Ok。随后合法创建另一stream VALID（allow_rollup=true、deny_purge=false）成功。
+- **修复**：`js_parse_create`补齐配置默认值后校验`deny_purge==true && allow_rollup_hdrs==true`，返回js_error code500/10052/description `roll-ups require the purge permission`。修复后参考/候选typed错误完全一致；随后合法VALID stream info为allow_rollup true/deny_purge false、storage Memory，1 normalized event PASS。
+- Rust总 **234**、参考差分 **129/504**（raw 2 + 官方 async-nats 127，S40–S166）；fmt/clippy/全量回归/干净 WSL 通过；stream update的同冲突校验、rollup keep、通配/seq/keep purge、极低速调度、sample_frequency、limits完整继承、持久化/集群等仍缺，**1.0 未达到**。
+
 ## [0.176.0] - 2026-12-24
 
 - **新增S165 rollup not permitted独立官方差分（无服务端改动）**：memory stream `ORDERS`不设置allow_rollup_hdrs（默认false），官方async-nats `publish_with_headers`发送`Nats-Rollup: sub`。参考typed publish ack error为code500/ErrorCode(10111)/description `rollup not permitted`，拒绝消息不存储；随后正常publish`orders.a ok`仅存一条(messages1/bytes26/first_seq1/last_seq1/num_subjects1)。候选v0.175.0已实现该分支，本轮验证typed错误与stream状态完全一致，1 normalized event PASS，无服务端代码修改。

@@ -883,5 +883,13 @@
 - 官方`async-nats 0.53.0`创建memory stream ORDERS，不设置allow_rollup（默认false）；publish_with_headers发送`Nats-Rollup: sub` bad。参考/候选typed错误均code500/ErrorCode(10111)/description `rollup not permitted`，bad不存；后续合法ok是唯一消息(messages1/bytes26/first_seq1/last_seq1/num_subjects1)，1 normalized event。该测试覆盖v0.175.0已实现分支，无服务端改动。
 - **v0.176.0 计数**：Rust总 **233**、参考差分 **128测试 / 503 normalized events**（raw Rust2 + 官方 async-nats126，S40–S165）；干净WSL通过；1.0仍未达到。
 
+### v0.177.0 新增：S166 stream配置deny_purge与allow_rollup互斥
+
+`s166_stream_create_rollup_with_deny_purge_rejected_official_nats_rs_client_reference_differential`：
+
+- 官方`async-nats 0.53.0` create_stream请求memory stream ORDERS allow_rollup=true、deny_purge=true。参考typed错误`Error { kind: JetStream(Error { code: 500, err_code: ErrorCode(10052), description: Some("roll-ups require the purge permission") }), source: None }`且未创建；候选修复前返回Ok。随后合法创建VALID(allow_rollup=true,deny_purge=false,storage Memory)成功并读取typed info。
+- **真实修复**：js_parse_create补齐默认后校验deny_purge==true && allow_rollup_hdrs==true，返回js_error code500/10052 `roll-ups require the purge permission`。修复后typed错误一致，VALID info allow_rollup true/deny_purge false/storage Memory，1 normalized event。
+- **v0.177.0 计数**：Rust总 **234**、参考差分 **129测试 / 504 normalized events**（raw Rust2 + 官方 async-nats127，S40–S166）；干净WSL通过；1.0仍未达到。
+
 ### 1.0 release 门禁
 新增 [release-1.0-readiness.md](release-1.0-readiness.md)：当前仅单节点内存与部分协议/监控/安全子集，持久化、集群、完整JetStream/ordered/账户/传输等 P0 未完成，**未达到1.0，不创建v1.0.0**。官方多语言客户端测试矩阵、集中重构、性能A/B仅在达到1.0后启动，本轮未执行也不声称通过。

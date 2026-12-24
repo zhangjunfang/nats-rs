@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.176.0）
+# 架构与并发模型（v0.177.0）
 
 ## 模块
 
@@ -91,7 +91,9 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.176.0 的事务边界
+## v0.177.0 的事务边界
+
+- **stream配置deny_purge与allow_rollup互斥校验（S166）**：上游`checkStreamCfg`（stream.go约2076–2078行）在`cfg.DenyPurge && cfg.AllowRollup`时返回`NewJSStreamInvalidConfigError("roll-ups require the purge permission")`，API code500/err_code10052，不创建stream。Rust `js_parse_create`补齐字段默认值后新增同条件校验，以`js_error(kind,500,10052,"roll-ups require the purge permission")`拒绝。S166官方async-nats create_stream配置ORDERS allow_rollup=true deny_purge=true：参考返回typed JetStream error code500/ErrorCode(10052)，候选此前返回Ok并创建；修复后typed错误完全一致，随后合法创建VALID(allow_rollup=true/deny_purge=false, storage Memory)成功。仅CREATE路径已验证；stream UPDATE启用冲突字段的校验尚未实现/验证。
 
 - **rollup not permitted独立验证（S165，无代码变更）**：`publish_client_message`预校验在`!allow_rollup || deny_purge`时拒绝非空Nats-Rollup为code500/10111 `rollup not permitted`（v0.175.0实现）。S165默认allow_rollup=false stream，用官方async-nats publish_with_headers发送Nats-Rollup sub与payload bad：参考/候选typed publish ack error完全相同，bad未存；随后合法ok是唯一消息messages1/bytes26/first_seq1/last_seq1/num_subjects1。无服务端代码变更；deny_purge=true分支未单独验证，rollup keep仍未实现。
 
