@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.192.0）
+# 架构与并发模型（v0.193.0）
 
 ## 模块
 
@@ -91,7 +91,9 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.192.0 的事务边界
+## v0.193.0 的事务边界
+
+- **discard=new全局max满同subject替换终结旧pending的独立证据（S182，无代码变更）**：上游store在asl=true时允许同subject替换并由per-subject/global enforcement移除旧消息；移除回调使consumer pending终结，幸存新消息可再次投递。候选js_store_message在max_msgs_per_subject驱逐循环对每个remove调用js_terminate_pending_for_removed_message，后续delivery/ACK走既有floor。S182 memory ORDERS max_msgs=1、max_msgs_per_subject=1、discard=New（无rollup header）；push R40 filter orders.>收到orders.a a1(seq1)且不ACK；publish orders.a a2被接受(seq2)并替换a1，R40收到a2 consumer2/stream2并ACK。参考/候选一致：R40 delivered consumer2/stream2、ack_floor2/2带last_active、num_ack_pending0、redelivered0、pending0；stream messages1、bytes26、first_seq2、last_seq2、num_subjects1；顶层memory26/bytes26。无服务端改动。
 
 - **discard=new全局max_msgs满时同subject asl替换/他subject拒绝的独立证据（S181，无代码变更）**：上游memStore.storeRawMsg对Discard=New：全局MaxMsgs满时仅!asl返回ErrMaxMsgs；若exact subject已有条数>=maxp（asl=true），允许继续存储并随后由per-subject max驱逐旧同subject消息，全局仍保持一个。v0.182.0已使候选全局max_msgs拒绝增加`!subject_at_limit`条件，max_msgs_per_subject的旧驱逐循环保留。S181 memory ORDERS max_msgs=1、max_msgs_per_subject=1、discard=New（discard_new_per_subject=false，无rollup header）：发orders.a a1(seq1)成功；publish orders.a a2被接受为PublishAck seq2并替换a1；publish orders.b b1被拒为typed code503/ErrorCode(10077)/description `maximum messages exceeded`（b的asl=false不能借本subject替换绕过全局max）。参考/候选一致：最终messages1、bytes26、first_seq2、last_seq2、num_subjects1、无num_deleted；顶层memory26/bytes26。无服务端改动。
 

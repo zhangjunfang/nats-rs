@@ -2,12 +2,12 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.192.0）
+## 已验证基线（v0.193.0）
 
-- Rust 测试 249 通过；参考差分 144 测试 / 519 normalized events；官方 async-nats harness 142 个，S40–S181。
+- Rust 测试 250 通过；参考差分 145 测试 / 520 normalized events；官方 async-nats harness 143 个，S40–S182。
 - 官方 reference 固定 nats-server v2.15.4，SHA256 `4ef06dde54af54896b9ea41baf3a1a72ff45ef7de4f345ea73e7d9f987086e7c`。
-- 干净 WSL 证据在 `artifacts/verification/v0.192.0/`。
-- v0.167–v0.180见历史；v0.181–v0.183处理discard-new/rollup限制；v0.184实现max_bytes替换判定(S173)；v0.185–v0.188补purge相关证据；v0.189–v0.191扩展wildcard/多filter purge证据；v0.192补discard=new全局max同subject替换证据(S181，无代码改动)。
+- 干净 WSL 证据在 `artifacts/verification/v0.193.0/`。
+- v0.167–v0.180见历史；v0.181–v0.183处理discard-new/rollup限制；v0.184实现max_bytes替换判定(S173)；v0.185–v0.188补purge相关证据；v0.189–v0.191扩展wildcard/多filter purge证据；v0.192/193补discard=new全局max替换及pending终结证据(S181/182，无代码改动)。
 
 ## 阶段 A：完成当前 rate_limit 语义（第一优先）
 
@@ -43,9 +43,10 @@
 30. 已覆盖（v0.190.0）：多filter_subjects消费者R38在orders.* purge下清除orders两pending并保留events.x seq4；delivered consumer2/stream4、floor2/4带last_active、ackpending0，stream messages1/bytes26/first_seq4/last_seq4（S179，无代码改动）。
 31. 已覆盖（v0.191.0）：多filter部分重叠R39（orders.a+events.*）在purge orders.*下wider清除seq1 orders.a pending、保留events.x/y；delivered consumer3/stream5、floor1/3带last_active、ackpending2，stream messages2/bytes52/first_seq4/last_seq5（S180，无代码改动）。
 32. 已覆盖（v0.192.0）：max_msgs=1/max_msgs_per_subject=1/discard=new时orders.a a2被接受为seq2替换a1，orders.b b1被拒为503/10077 maximum messages exceeded；最终messages1/bytes26/first_seq2/last_seq2（S181，无代码改动）。
-33. 下一差分：rollup keep；file storage/restart/account info错误路径；极低 bps长期调度；等待中 TERM/WPI/配置更新；多消费者独立 bucket；consumer删除/pause/max_ack_pending变化。
-34. 若差分不符，先修 debt/reservation 或 stream-consumer 状态机并回归 S138–S181。
-35. 完成标准：确定性官方差分、干净 WSL、同步版本与文档。
+33. 已覆盖（v0.193.0）：同配置下R40旧a1 pending在a2=seq2替换时终结，收到a2并ACK后delivered2/2、floor2/2带last_active、ackpending0，stream messages1/bytes26/first_seq2/last_seq2（S182，无代码改动）。
+34. 下一差分：rollup keep；file storage/restart/account info错误路径；极低 bps长期调度；等待中 TERM/WPI/配置更新；多消费者独立 bucket；consumer删除/pause/max_ack_pending变化。
+35. 若差分不符，先修 debt/reservation 或 stream-consumer 状态机并回归 S138–S182。
+36. 完成标准：确定性官方差分、干净 WSL、同步版本与文档。
 
 ## 阶段 B：sample_frequency
 

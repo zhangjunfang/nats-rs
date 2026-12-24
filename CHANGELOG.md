@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.193.0] - 2026-12-25
+
+- **新增S182 discard=new全局max满同subject替换时终结旧pending的官方差分（无服务端改动）**：S181验证替换本身；本轮验证替换旧消息触发storage remove后consumer pending终结、幸存新消息重新交付及ACK后floor。候选替换由js_store_message既有max_msgs_per_subject驱逐循环remove旧消息并调用js_terminate_pending_for_removed_message。
+- **S182**：official async-nats memory ORDERS max_msgs=1、max_msgs_per_subject=1、discard=New；push R40 filter orders.>先收到orders.a a1(seq1)且不ACK；publish orders.a a2被接受并替换a1，R40再次收到a2(consumer2/stream2)并ACK。参考/候选一致：R40 delivered consumer2/stream2、ack_floor2/2带last_active（旧pending a1终结，ACK a2推进floor）、num_ack_pending0、num_redelivered0、num_pending0；stream messages1、bytes26、first_seq2、last_seq2、num_subjects1；顶层memory26/bytes26，1 normalized event PASS。本版无服务端代码改动。
+- Rust总 **250**、参考差分 **145/520**（raw 2 + 官方 async-nats 143，S40–S182）；fmt/clippy/全量回归/干净 WSL 通过；rollup keep、极低速调度、持久化/集群等仍缺，**1.0 未达到**。
+
 ## [0.192.0] - 2026-12-25
 
 - **新增S181 discard=new全局max_msgs满时同subject替换/他subject拒绝的官方差分（无服务端改动）**：上游memStore.storeRawMsg的全局MaxMsgs检查仅!asl时返回ErrMaxMsgs；asl=true（该subject已有条数>=MaxMsgsPer）允许继续存储，并在存储后因per-subject max驱逐旧同subject消息，保持全局max。v0.182.0已让候选全局max_msgs拒绝在subject_at_limit时为同subject替换让路。
