@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.176.0] - 2026-12-24
+
+- **新增S165 rollup not permitted独立官方差分（无服务端改动）**：memory stream `ORDERS`不设置allow_rollup_hdrs（默认false），官方async-nats `publish_with_headers`发送`Nats-Rollup: sub`。参考typed publish ack error为code500/ErrorCode(10111)/description `rollup not permitted`，拒绝消息不存储；随后正常publish`orders.a ok`仅存一条(messages1/bytes26/first_seq1/last_seq1/num_subjects1)。候选v0.175.0已实现该分支，本轮验证typed错误与stream状态完全一致，1 normalized event PASS，无服务端代码修改。
+- Rust总 **233**、参考差分 **128/503**（raw 2 + 官方 async-nats 126，S40–S165）；fmt/clippy/全量回归/干净 WSL 通过；rollup keep、通配purge subject、多filter/seq/keep purge、极低速调度、sample_frequency、limits完整继承、持久化/集群等仍缺，**1.0 未达到**。
+
 ## [0.175.0] - 2026-12-24
 
 - **修复非法`Nats-Rollup` header被当成普通消息接受（S164）**：上游`processJetStreamMsg`先验证allow_rollup/deny_purge与header值：`sub`/`all`以外值返回publish ack error code500、err_code10111、description `rollup value invalid: "<value>"`；不允许rollup/deny_purge时返回`rollup not permitted`，且不存储该消息。候选此前仅对合法sub/all做清除，非法值直接落入普通存储，导致stream多出消息。

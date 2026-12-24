@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.175.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.176.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1626,3 +1626,10 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S164先失败后修复**：official async-nats publish_with_headers向allow_rollup true stream发`Nats-Rollup: bogus` bad。参考typed错误code500/ErrorCode(10111)/description rollup value invalid: "bogus"；bad不存，后续合法ok是messages1/bytes26/first_seq1/last_seq1。候选错误返回PublishAck并存储bad，后续ok成seq2/messages2/bytes85。
 - **修复**：publish预校验读取allow_rollup_hdrs/deny_purge；非空Nats-Rollup按上述规则返回500/10111 error ack并return，不调用store；js_store_message改为精确大小写敏感匹配sub/all。修复后typed错误完全一致、stream只存ok，1 normalized event PASS。`rollup not permitted`分支已实现未单独官方验证；rollup keep未实现。
 - **当前基线v0.175.0**：Rust总**232**、参考差分**127/502**（raw2+official async-nats125，S40–S164）；fmt/clippy/全量回归/干净WSL通过；版本v0.175.0、44场景/220图。
+
+## v0.176.0（S165：rollup not permitted独立验证，无代码变更）
+
+- **覆盖分支**：publish预校验`!allow_rollup || deny_purge`→code500/10111 `rollup not permitted`（v0.175.0实现）。
+- **S165**：官方async-nats默认allow_rollup=false stream；publish_with_headers发送`Nats-Rollup: sub` bad。参考/候选typed错误均为code500/ErrorCode(10111)/description rollup not permitted；bad不存，后续合法ok唯一messages1/bytes26/first_seq1/last_seq1/num_subjects1；1 normalized event PASS。无服务端改动。
+- **边界**：deny_purge=true分支未单独验证；rollup keep仍未实现。
+- **当前基线v0.176.0**：Rust总**233**、参考差分**128/503**（raw2+official async-nats126，S40–S165）；fmt/clippy/全量回归/干净WSL通过；版本v0.176.0、44场景/220图。
