@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.191.0] - 2026-12-25
+
+- **新增S180多filter_subjects部分重叠触发wider purge的官方差分（无服务端改动）**：S179验证所有consumer filters均为purge subject子集（non-wider）；本轮验证数组包含非子集filter，使doPurge=true但isWider=true，consumer.purge以存储首seq为start并保留仍存在的pending，floor stream游标由start决定。
+- **S180**：official async-nats memory ORDERS subjects [`orders.*`,`events.*`]发orders.a a1(seq1)、orders.b b1(seq2)、orders.c c1(seq3)、events.x x1(seq4)、events.y y1(seq5)；push R39 `filter_subjects=["orders.a","events.*"]`收到a1/x1/y1三条且不ACK；`stream.purge().filter("orders.*")`响应purged3，删除seq1–3 orders消息、保留seq4/5 events消息。
+- **参考/候选一致**：R39 delivered consumer3/stream5、ack_floor consumer1/stream3带last_active（seq1 pending终结，asflr=start-1=3；events.x/y仍pending）、num_ack_pending2、num_redelivered0、num_pending0；stream messages2、bytes52、first_seq4、last_seq5、num_subjects2、无num_deleted；顶层memory52/bytes52，1 normalized event PASS。本版无服务端代码改动。
+- Rust总 **248**、参考差分 **143/518**（raw 2 + 官方 async-nats 141，S40–S180）；fmt/clippy/全量回归/干净 WSL 通过；rollup keep、极低速调度、持久化/集群等仍缺，**1.0 未达到**。
+
 ## [0.190.0] - 2026-12-25
 
 - **新增S179多filter_subjects消费者+wildcard purge的官方差分（无服务端改动）**：上游consumer.purge对数组filter全部是purge subject子集时按non-wider处理，计算新的stream首seq并清除已交付pending，floor随存活stream游标推进。此前S178用通配消费者单个filter，本轮改为多filter消费者验证any/all subset判定。

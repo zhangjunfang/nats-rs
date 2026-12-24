@@ -76,10 +76,10 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 
 ## 当前版本
 
-- Rust 包/标签：`v0.190.0`
+- Rust 包/标签：`v0.191.0`
 - 行为目标：`nats-server v2.15.4`
 - 上游提交：`0045630c9d65e23d6173642b071d4c5d78d0de87`
 - INFO 中 `version` 字段：`2.15.4`，表示该协议兼容目标；Rust 产物版本由 `nats-rs --version` 报告。
-- v0.190.0 新增多filter_subjects消费者+wildcard purge官方差分S179（无服务端改动）：R38 filter_subjects[orders.a,orders.b]两条pending在orders.* purge时全清除，events.x seq4保留；最终delivered consumer2/stream4、floor2/4带last_active、ackpending0，stream messages1/bytes26/first_seq4/last_seq4。1.0 就绪评估仍为**未达到1.0**，不创建v1.0.0；多语言/重构/性能A/B仍后置，详见 [1.0 就绪评估](release-1.0-readiness.md)。
+- v0.191.0 新增多filter_subjects部分重叠触发wider purge官方差分S180（无服务端改动）：R39 filter_subjects[orders.a,events.*]的seq1 a1 pending终结，events.x/y seq4/5仍pending；delivered consumer3/stream5、floor1/3带last_active、ackpending2，stream messages2/bytes52/first_seq4/last_seq5。1.0 就绪评估仍为**未达到1.0**，不创建v1.0.0；多语言/重构/性能A/B仍后置，详见 [1.0 就绪评估](release-1.0-readiness.md)。
 - v0.1.0 至 v0.51.0 的场景文档与验证证据仍在仓库历史及各自 `artifacts/verification/` 目录中保留。
 - 未实现范围与后续轮次计划见[验证与覆盖边界](verification.md#未实现范围)。

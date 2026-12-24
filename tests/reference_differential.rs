@@ -13498,6 +13498,92 @@ async fn run_official_multi_filter_consumer_wildcard_purge_suite(
     vec![value]
 }
 
+async fn run_official_multi_filter_partial_overlap_wider_purge_suite(
+    binary: &Path,
+    client_port: u16,
+    monitor_port: u16,
+    store_dir: &Path,
+) -> Vec<Value> {
+    let child = Command::new(binary)
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &client_port.to_string(),
+            "-m",
+            &monitor_port.to_string(),
+            "--name",
+            "officialmultifilterwiderpurge",
+            "--jetstream",
+            "--store_dir",
+            &store_dir.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap_or_else(|e| panic!("start {}: {e}", binary.display()));
+    let _guard = ChildGuard(child);
+    connect_with_timeout(client_port);
+    connect_with_timeout(monitor_port);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{client_port}"))
+        .await
+        .expect("connect");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned(), "events.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("create multi-filter partial-overlap purge stream");
+    for (subject, payload) in [
+        ("orders.a", b"a1".as_slice()),
+        ("orders.b", b"b1"),
+        ("orders.c", b"c1"),
+        ("events.x", b"x1"),
+        ("events.y", b"y1"),
+    ] {
+        official_publish(&jetstream, subject, payload).await;
+    }
+    let consumer: async_nats::jetstream::consumer::PushConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::push::Config {
+            durable_name: Some("R39".to_owned()),
+            deliver_subject: "_INBOX.s180.delivery".to_owned(),
+            filter_subjects: vec!["orders.a".to_owned(), "events.*".to_owned()],
+            deliver_policy: async_nats::jetstream::consumer::DeliverPolicy::All,
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ack_wait: Duration::from_secs(30),
+            ..Default::default()
+        })
+        .await
+        .expect("create multi-filter partial-overlap purge consumer");
+    let mut messages = consumer
+        .messages()
+        .await
+        .expect("subscribe multi-filter partial-overlap purge messages");
+    wait_push_bound(monitor_port);
+    for expected in [&b"a1"[..], b"x1", b"y1"] {
+        let message = tokio::time::timeout(Duration::from_secs(2), messages.next())
+            .await
+            .expect("multi-filter partial-overlap purge delivery timeout")
+            .expect("multi-filter partial-overlap purge messages ended")
+            .expect("multi-filter partial-overlap purge delivery error");
+        assert_eq!(message.payload.as_ref(), expected);
+    }
+    let purge =
+        stream.purge().filter("orders.*").await.expect(
+            "official nats.rs wildcard purge with partially overlapping multi-filter consumer",
+        );
+    assert_eq!(purge.purged, 3);
+    tokio::time::sleep(Duration::from_millis(80)).await;
+    let mut value = http_json(monitor_port, "/jsz?consumers=1");
+    normalize(&mut value, "");
+    vec![value]
+}
+
 async fn run_official_rate_limit_nak_reserved_redelivery_suite(
     binary: &Path,
     client_port: u16,
@@ -19092,6 +19178,54 @@ async fn s179_multi_filter_consumer_wildcard_purge_clears_all_pending_and_advanc
     assert_eq!(a[0]["bytes"], 26);
     eprintln!(
         "S179 multi-filter consumer orders.a+orders.b under wildcard purge orders.*: all three orders pending terminate, events.x kept at seq4; R38 delivered consumer2/stream4, floor2/4 with last_active, ackpending0; stream messages1/bytes26/first_seq4/last_seq4; reference/candidate normalized event: PASS (1 normalized event)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s180_multi_filter_partial_overlap_wildcard_purge_is_wider_and_preserves_remaining_pending_official_nats_rs_client_reference_differential()
+ {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s180");
+    let ports = four_ports();
+    let a = run_official_multi_filter_partial_overlap_wider_purge_suite(
+        &reference, ports[0], ports[1], &dir,
+    )
+    .await;
+    let b = run_official_multi_filter_partial_overlap_wider_purge_suite(
+        &candidate, ports[2], ports[3], &dir,
+    )
+    .await;
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(a.len(), 1);
+    assert_eq!(b.len(), 1);
+    if a[0] != b[0] {
+        let mut d = Vec::new();
+        json_differences(&a[0], &b[0], "", &mut d);
+        panic!("S180 multi-filter partial-overlap wider purge mismatch: {d:#?}");
+    }
+    let detail = &a[0]["account_details"][0]["stream_detail"][0]["consumer_detail"][0];
+    assert_eq!(detail["name"], "R39");
+    assert_eq!(detail["delivered"]["consumer_seq"], 3);
+    assert_eq!(detail["delivered"]["stream_seq"], 5);
+    assert_eq!(detail["ack_floor"]["consumer_seq"], 1);
+    assert_eq!(detail["ack_floor"]["stream_seq"], 3);
+    assert!(detail["ack_floor"].get("last_active").is_some());
+    assert_eq!(detail["num_ack_pending"], 2);
+    assert_eq!(detail["num_redelivered"], 0);
+    assert_eq!(detail["num_pending"], 0);
+    let stream_state = &a[0]["account_details"][0]["stream_detail"][0]["state"];
+    assert_eq!(stream_state["messages"], 2);
+    assert_eq!(stream_state["bytes"], 52);
+    assert_eq!(stream_state["first_seq"], 4);
+    assert_eq!(stream_state["last_seq"], 5);
+    assert_eq!(stream_state["num_subjects"], 2);
+    assert!(stream_state.get("num_deleted").is_none());
+    assert_eq!(a[0]["memory"], 52);
+    assert_eq!(a[0]["bytes"], 52);
+    eprintln!(
+        "S180 multi-filter consumer orders.a+events.* under purge orders.* is wider: seq1 orders.a pending terminates while events.x/y remain pending; R39 delivered consumer3/stream5, floor1/3 with last_active, ackpending2; stream messages2/bytes52/first_seq4/last_seq5; reference/candidate normalized event: PASS (1 normalized event)"
     );
 }
 

@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.190.0）
+# 架构与并发模型（v0.191.0）
 
 ## 模块
 
@@ -91,7 +91,9 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.190.0 的事务边界
+## v0.191.0 的事务边界
+
+- **多filter_subjects部分重叠触发wider purge的独立证据（S180，无代码变更）**：上游any consumer filter是purge subject子集→doPurge；all是子集才non-wider，任意不是子集则isWider=true并以store state.FirstSeq为start。候选对于filter_covers(purge_subject, filter) any=true/all=false选择(doPurge=true,isWider=true,start=stream.first_seq)。S180 memory ORDERS subjects [`orders.*`,`events.*`]发orders.a a1(seq1)、orders.b b1(2)、orders.c c1(3)、events.x x1(4)、events.y y1(5)；push R39 filter_subjects[orders.a,events.*]收到a1/x1/y1三条且不ACK；官方async-nats `stream.purge().filter("orders.*")`响应purged3，删除seq1–3 orders消息、保留seq4/5 events。orders.a是orders.*子集所以doPurge；events.*不是orders.*子集所以wider，start=state.FirstSeq4，asflr=3；seq1<=3 pending终结adflr=consumer1，seq4/5仍存在保留pending。参考/候选一致：R39 delivered consumer3/stream5、ack_floor consumer1/stream3带last_active、num_ack_pending2、redelivered0、pending0；stream messages2、bytes52、first_seq4、last_seq5、num_subjects2、无num_deleted；顶层memory52/bytes52。无服务端改动。
 
 - **多filter_subjects消费者+wildcard purge的独立证据（S179，无代码变更）**：上游purgeLocked对filter数组：isEqualOrSubsetMatch任一个消费者filter为purge subject子集→doPurge；isFilterSubsetOf要求全部消费者filter为purge subject子集，否则isWider。候选any（filter_covers(purge_subject, filter)）/all对应。S179 memory ORDERS subjects [`orders.*`,`events.*`]发orders.a a1(seq1)、orders.b b1(seq2)、orders.c c1(seq3)、events.x x1(seq4)；push R38 `filter_subjects=["orders.a","orders.b"]`收到a1/b1两条且不ACK；官方async-nats `stream.purge().filter("orders.*")`响应purged3，删除seq1–3的orders消息、保留seq4 events.x。两filter均subset of orders.*，all_subset true→isWider false；remaining matching purge subject none→consumer.purge nonwider用lseq+1=5作为start，asflr推到start-1=4，两pending清除，pending空则adflr=delivered consumer2。参考/候选一致：R38 delivered consumer2/stream4、ack_floor consumer2/stream4带last_active、num_ack_pending0、redelivered0、pending0；stream messages1、bytes26、first_seq4、last_seq4、num_subjects1、无num_deleted；顶层memory26/bytes26。无服务端改动。
 
