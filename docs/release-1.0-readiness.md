@@ -1,14 +1,14 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-23（Asia/Shanghai）
-评估基线：`nats-rs v0.163.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.164.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
 
 ## 结论
 
 **未达到 1.0 release；不创建 `v1.0.0` 标签或 release，继续 `0.x` 增量版本。**
 
-当前已对齐的是清晰的单节点内存子集，而不是 `nats-server v2.15.4` 的可替代实现。已通过官方 Rust `async-nats 0.53.0` 客户端的参考差分（S40–S150，111 个官方客户端 harness）证明已实现路径的协议/监控/状态机子集行为一致；但多个生产核心能力仍缺失，不能把子集零误差外推为全量 1:1。
+当前已对齐的是清晰的单节点内存子集，而不是 `nats-server v2.15.4` 的可替代实现。已通过官方 Rust `async-nats 0.53.0` 客户端的参考差分（S40–S152，113 个官方客户端 harness）证明已实现路径的协议/监控/状态机子集行为一致；但多个生产核心能力仍缺失，不能把子集零误差外推为全量 1:1。
 
 ## 门槛矩阵
 
@@ -29,7 +29,7 @@
 
 ## 执行门禁
 
-1. **当前已通过**：Rust 原生测试 + 官方 `async-nats 0.53.0` 对官方 `nats-server v2.15.4` 的参考差分；干净 WSL 环境每版重跑，证据在 `artifacts/verification/v0.163.0/summary.json`。
+1. **当前已通过**：Rust 原生测试 + 官方 `async-nats 0.53.0` 对官方 `nats-server v2.15.4` 的参考差分；干净 WSL 环境每版重跑，证据在 `artifacts/verification/v0.164.0/summary.json`。
 2. **1.0 前置**：补齐持久化、集群、完整 JetStream、完整账户安全/传输/配置与监控等 P0 能力，并用官方参考差分覆盖核心业务场景；在此之前不得把 `0.x` 或局部通过称为 1.0。
 3. **达到 1.0 后**：执行多语言官方客户端测试并修复暴露的问题；随后集中重构；之后执行性能 A/B 与各场景阈值，全部有干净可复现证据后再发布 `1.0.0`。
 4. 本评估不改变当前每轮的发布流程：保持 `0.x` 版本、代码/文档/标签同步、干净 WSL 验证、推送 GitHub。
@@ -128,3 +128,11 @@
 - **修复**：`JsConsumer.rate_reserved_deliveries` 保存已选redelivery预期delivery次数；`js_push_deliver` 发现 kind=0 reservation等待但 `due_redeliveries` 无该seq时，从stream取回已选消息并排入due首位，避免“messages/due为空”提前返回。实际投递若发现snapshot pending已不在，建立`JsPending{store_pending:false}`记录（dseq2），后续ACK跳过`js_recompute_ack_floor`且监控`num_redelivered`不计该consumer-only pending；正常投递/重投保持`store_pending:true`。
 - **官方差分**：S150最后ACK后参考/候选均delivered2/1、ack_floor1/1、num_ack_pending0、num_redelivered0、num_pending0，1 normalized event PASS。Rust总 **218**、参考差分 **113/488**（raw2+official async-nats111，S40–S150）。
 - **边界/下一步**：仅覆盖单节点内存push的这一ACK组合；TERM/WPI/stream删除已选消息、config更新/consumer删除、极低速长期调度、多消费者bucket仍未差分；sample_frequency、account/JetStream limits、file持久化、集群等P0未完成，**1.0仍未达到**；多语言客户端、集中重构、性能A/B仍后置。
+
+## v0.164.0 状态更新：已选 reservation pmsg 快照跨越 STREAM.MSG.DELETE
+
+- **上游依据**：`consumer.go`交付循环先`getNextMsg`返回`pmsg`，再`ReserveN`与`time.After(delay)`；`stream.go deleteMsg`（约3287–3301行）只调用store `RemoveMsg`并清理pre-acks，不持有/撤销交付协程本地`pmsg`。`consumer.go decStreamPending`（约7211–7240行）对仍pending的seq异步走scoped `processTerm`（等价显式ACK，抑制重投但不影响已选pmsg）。`memstore.go removeMsg/updateFirstSeq`（约2317–2346、2423–2485行）删除消息并维护FirstSeq/FirstTime（删空时FirstSeq=LastSeq+1、FirstTime=zero）与Msgs/Bytes/deleted map。
+- **修复前证据**：S151（已选重投）与S152（已选新消息）均在候选上确定性超时：删除stored message后候选唤醒只查`stream.messages`，找不到已选seq；`messages/due`均为空时更在wait处理前提前return。参考仍按旧reservation约320ms到期投递删除前已选pmsg。
+- **修复**：`JsConsumer.rate_reserved_message: Option<JsMessage>`在kind=0/1 reservation创建时保存已选消息快照；到期时新交付优先取回快照并移除stream中同seq候选；重投在due缺失时用快照补入首位；`has_reserved_selection`避免空messages/due提前返回。`STREAM.MSG.DELETE` handler按`updateFirstSeq`更新first_seq/first_ts，对持有pending的consumer scoped terminate（store_pending时重算floor，更新ack_last_active），但保留已选完整reservation快照与debt/tokens。
+- **官方差分**：S151删除仅消息的已选重投：修复后参考/候选均收到dseq2 a，最终consumer delivered2/1、floor1/1、ackpending0、redelivered0、pending0；stream messages0、bytes0、first_seq2、last_seq1、无num_deleted/num_subjects，1 event PASS。S152删除已选新消息b：修复后参考/候选均收到b，双ACK后consumer delivered2/2、floor2/2、ackpending0、redelivered0、pending0；stream messages1、bytes25、first_seq1、last_seq2、num_deleted1、num_subjects1，1 event PASS。Rust总 **220**、参考差分 **115/490**（raw2+official async-nats113，S40–S152）。
+- **边界/下一步**：仅覆盖STREAM.MSG.DELETE直接删除已选seq的两种reservation，其它驱逐路径（TTL/max_msgs/max_bytes/purge）、TERM/WPI、多consumer共享同stream删除、pause/config更新等仍未覆盖；sample_frequency、account/JetStream limits、file持久化、集群等P0未完成，**1.0仍未达到**。

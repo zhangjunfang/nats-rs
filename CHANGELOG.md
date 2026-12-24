@@ -2,6 +2,15 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.164.0] - 2026-12-24
+
+- **修复 rate_limit reservation 等待期间 STREAM.MSG.DELETE 删除已选消息导致交付丢失（S151/S152）**：上游交付协程在 `ReserveN` 前已经选中并持有 `pmsg`；`STREAM.MSG.DELETE` 会调用 `removeMsg`、`updateFirstSeq` 和 `decStreamPending`（对等待中的 pending 走 scoped terminate），但无法撤销协程本地的已选消息。候选此前唤醒时只从 `stream.messages` 查找，已删除时找不到就不会投递，且 `messages/due` 为空会提前返回。
+- 现在 `JsConsumer.rate_reserved_message: Option<JsMessage>` 在 reservation 创建时保存上游等价的已选 `pmsg` 快照（新交付与重投都保存）；到期时新交付优先取回快照并把 stream 中同 seq 项移除，重投也会在 due 列表缺失时用快照重新排到首位；即使 STREAM 中已无该消息、messages/due 均为空，也不会提前返回。成功投递后仍按上游 `trackPending`/store 语义记录 pending 与 floor。
+- **STREAM.MSG.DELETE 语义补齐**：删除首条消息时按 memstore `updateFirstSeq` 重算 `first_seq/first_ts`（空流为 `last_seq+1`、zero first_ts），删除任意消息时对持有 pending 的 consumer 执行 scoped terminate（移除 pending 并重算 ack floor，记录 ack_last_active）；不删除已选 reservation 快照。
+- **S151**：push `R21` rate1000bps/burst70，首条 `a` 交付后立即 NAK 预留约320ms重投，30ms 后 `STREAM.MSG.DELETE(1)`。修复前候选等待第二回合超时；修复后参考/候选均收到 `dseq2/deliveries2` 的 `a`（间隔>=150ms），最终 consumer delivered2/1、ack_floor1/1、ackpending0、redelivered0、pending0；stream messages0、bytes0、first_seq2、last_seq1、无 num_deleted/num_subjects，1 normalized event PASS。
+- **S152**：push `R22` rate1000bps/burst70，首条 `a` 已交付，新 `b` 被选入约320ms reservation 后30ms执行 `STREAM.MSG.DELETE(2)`。修复前候选等待第二回合超时；修复后参考/候选均在旧等待到期后收到已删除的 `b`，ACK 两个 pending 后 consumer delivered2/2、ack_floor2/2、ackpending0、redelivered0、pending0；stream messages1、bytes25、first_seq1、last_seq2、num_deleted1、num_subjects1，1 normalized event PASS。
+- Rust总 **220**、参考差分 **115/490**（raw 2 + 官方 async-nats 113，S40–S152）；fmt/clippy/全量回归/干净 WSL 通过；极低速长期调度、sample_frequency、account/JetStream limits、持久化/集群等仍缺，**1.0 未达到**。
+
 ## [0.163.0] - 2026-12-24
 
 - **修复 rate_limit reservation 等待期间 ACK 原始投递导致已选 redelivery 被丢弃（S150）**：上游交付协程在 `ReserveN` 前已选中 redelivery `pmsg`，等待期间对原交付 `dseq1` 的 ACK 只删除 `pending`/`rdc`，不会撤销协程本地持有的 `dseq2`；约 320ms 旧 reservation 到期后仍投递该 `dseq2`。候选此前在 ACK 后失去 `pending`，到期扫描为空并永久丢失这条已预留重投。

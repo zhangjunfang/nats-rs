@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.163.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.164.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1534,3 +1534,13 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S150**：official async-nats，push R20 rate_limit1000bps/max_message_size70/ack_wait30s；a首交dseq1后立即NAK（重投reservation约320ms），30ms后ACK原dseq1；参考/候选均在旧等待到期后收到第二回合a（dseq2, deliveries2），间隔>=150ms；第二ACK后delivered2/1、ack_floor1/1、num_ack_pending0、num_redelivered0、num_pending0，1 normalized event PASS。
 - **边界**：仅覆盖此ACK组合，TERM/WPI/stream删除已选消息、consumer删除/pause、等待中配置更新、极低速bps、多消费者bucket等仍待；sample_frequency、account/JetStream limits、持久化/集群等P0未完成，1.0未达到。
 - **当前基线v0.163.0**：Rust总**218**、参考差分**113/488**（raw2+official async-nats111，S40–S150）；fmt/clippy/全量回归/干净WSL通过；版本v0.163.0、44场景/220图。
+
+## v0.164.0（S151–S152：已选 reservation pmsg 跨越 STREAM.MSG.DELETE）
+
+- **上游依据**：`consumer.go`交付循环先`getNextMsg`选定`pmsg`再`ReserveN/time.After`；`stream.go deleteMsg`（约3287–3301行）只删store副本，不撤销交付协程本地持有。`consumer.go decStreamPending`（约7211–7240行）对pending seq异步scoped `processTerm`；`memstore.go removeMsg/updateFirstSeq`（约2317–2346、2423–2485行）维护Msgs/Bytes/deleted map与FirstSeq/FirstTime（删空时FirstSeq=LastSeq+1、FirstTime=zero）。
+- **修复前**：S151（已选重投删除）与S152（已选新交付删除）候选均第二回合超时；原因：到期只查`stream.messages`，删除后无候选；空messages/due在wait前提前return。
+- **修复**：`JsConsumer.rate_reserved_message: Option<JsMessage>`在reservation创建时保存已选pmsg（kind0/1）；到期新交付优先从快照取回并移除stream同seq候选，重投缺失时用快照补入due首位；`has_reserved_selection`避免空列表提前返回。`STREAM.MSG.DELETE` handler按`updateFirstSeq`更新first_seq/first_ts，对持有pending的consumer执行scoped terminate（移除pending、store_pending时重算floor、更新ack_last_active），保留reservation快照/debt/tokens。
+- **S151**：official async-nats，push R21 rate1000bps/maxmsg70；a首交后立即NAK预留约320ms重投，30ms后`STREAM.MSG.DELETE(1)`；参考/候选均收到第二回合a（dseq2/deliveries2，距NAK>=150ms）。最终consumer delivered2/1、floor1/1、ackpending0、redelivered0、pending0；stream messages0、bytes0、first_seq2、last_seq1、无num_deleted/num_subjects；1 normalized event PASS。
+- **S152**：push R22 rate1000bps/maxmsg70；a已交付，新b进入reservation后30ms删除seq2；参考/候选均收到已选b（距发布>=150ms），双ACK后consumer delivered2/2、floor2/2、ackpending0、redelivered0、pending0；stream messages1、bytes25、first_seq1、last_seq2、num_deleted1、num_subjects1；1 normalized event PASS。
+- **边界**：仅STREAM.MSG.DELETE直接删除已选seq的两种reservation；TTL/max_msgs/max_bytes/purge等其它驱逐路径、TERM/WPI、多consumer共享同stream删除、pause/config更新、极低速bps等仍待；sample_frequency、account/JetStream limits、持久化/集群等P0未完成，1.0未达到。
+- **当前基线v0.164.0**：Rust总**220**、参考差分**115/490**（raw2+official async-nats113，S40–S152）；fmt/clippy/全量回归/干净WSL通过；版本v0.164.0、44场景/220图。

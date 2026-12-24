@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.163.0）
+# 架构与并发模型（v0.164.0）
 
 ## 模块
 
@@ -91,7 +91,9 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.163.0 的事务边界
+## v0.164.0 的事务边界
+
+- **reservation 已选 pmsg 快照跨越 STREAM.MSG.DELETE（S151/S152）**：上游交付协程在 `ReserveN` 前已经选中 `pmsg`，流删除无法撤销这个本地持有；删除会调用 `decStreamPending`，对原 pending 走 scoped terminate，并由 memstore `removeMsg/updateFirstSeq` 更新消息计数与 first sequence/time。Rust 在 `JsConsumer` 增加 `rate_reserved_message: Option<JsMessage>`：创建kind=0/1 reservation时保存所选消息快照；到期时新交付从快照取回（并移除stream中同seq候选），重投在due列表定位或缺失时用快照补入；`has_reserved_selection` 防止messages/due为空时提前返回。`STREAM.MSG.DELETE` handler 删除首条时重算 `first_seq/first_ts`（空流 `last_seq+1`、first_ts置空），并从各consumer pending移除同seq（仅store_pending时重算floor，更新ack_last_active），不删除reservation快照。S151验证已选重投在删除后仍到期交付（consumer-only pending + floor保持1/1）；S152验证已选新消息删除后仍到期交付（正常pending，双ACK后floor2/2，stream state messages1/bytes25/first_seq1/last_seq2/num_deleted1）。
 
 - **等待中的已选 redelivery 跨越原始交付 ACK（S150）**：上游 `getNextMsg` 在 `ReserveN` 前选中重投 `pmsg` 并计算 `ackReply`；等待期间 ACK 原 `dseq1` 会删 consumer pending 与 `rdc`，但本地 goroutine 仍持有 `pmsg`，到期后 `deliverMsg` 以 `dseq2` 投递并 `trackPending` 仅在 consumer pending map 重建记录。上游 memstore `UpdateDelivered` 因该 stream seq 已投递且 store pending 不存在而不重建 store pending，因此第二次 ACK 的 `UpdateAcks` 返回 not-found，可见 ack_floor 仍为 `1/1`，`rdc` 也为空。Rust `js_push_deliver` 在 reservation 活跃且 kind=0 但 due 列表无对应项时，从 stream 取回已预留 seq并把旧 `rate_reserved_deliveries` 带入实际投递；重建 `JsPending{store_pending:false}`，`js_ack_inner` 对该 pending 执行ACK时不重算ack_floor，`num_redelivered` 不计非store pending。正常投递的`store_pending=true`路径保持原语义。S150官方差分覆盖该完整序列，最终delivered2/1、floor1/1、ackpending0、redelivered0。
 

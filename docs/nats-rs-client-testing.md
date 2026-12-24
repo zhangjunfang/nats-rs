@@ -772,5 +772,14 @@
 - **真实修复**：`JsConsumer.rate_reserved_deliveries`记录已选redelivery预期delivery次数；到期时若pending已不在，从stream取回已选seq并置due首位（避免空列表提前返回）；投递时建立`JsPending{store_pending:false}`匹配上游consumer-level `trackPending`重建而memstore未重建pending的差异。后续ACK对`store_pending=false`不推进可见ack_floor，`num_redelivered`排除此类consumer-only pending。正常pending保持`store_pending=true`。
 - **v0.163.0 计数**：Rust总 **218**、参考差分 **113测试 / 488 normalized events**（raw Rust2 + 官方 async-nats111，S40–S150）；干净WSL通过；1.0仍未达到。
 
+### v0.164.0 新增：S151–S152 已选 reservation pmsg 跨越 STREAM.MSG.DELETE
+
+两条均通过官方 `async-nats 0.53.0` typed JetStream API 对 memory stream（`max_message_size=70`）操作，官方参考与候选同场景：
+
+- **S151** `s151_rate_limit_delete_stored_message_during_reserved_redelivery_keeps_selected_delivery_official_nats_rs_client_reference_differential`：push `R21` rate_limit1000bps，`a`首交后立即NAK进入约320ms重投reservation，30ms后`stream.delete_message(1).await`删除存储副本。修复前候选等待第二回合超时；修复后参考/候选均收到`a`第二回合（距NAK>=150ms）。最终consumer delivered2/1、ack_floor1/1、ackpending0、redelivered0、pending0；stream messages0、bytes0、first_seq2、last_seq1、无num_deleted/num_subjects；1 normalized event。
+- **S152** `s152_rate_limit_delete_stored_message_during_reserved_new_delivery_keeps_selected_delivery_official_nats_rs_client_reference_differential`：push `R22` rate_limit1000bps，`a`已交付，新`b`被选入约320ms reservation后30ms `stream.delete_message(2).await`。修复前候选等待第二回合超时；修复后参考/候选均收到已被删除的`b`（距发布>=150ms），双ACK后consumer delivered2/2、ack_floor2/2、ackpending0、redelivered0、pending0；stream messages1、bytes25、first_seq1、last_seq2、num_deleted1、num_subjects1；1 normalized event。
+- **真实修复**：`JsConsumer.rate_reserved_message`保存reservation选定`JsMessage`快照（kind0和kind1）；到期从快照取回已选pmsg而不依赖stream副本存在；`has_reserved_selection`阻止messages/due为空提前return。`STREAM.MSG.DELETE` handler按memstore `updateFirstSeq`更新first_seq/first_ts，并对有pending的consumer执行scoped terminate（移除pending、重算floor、更新ack_last_active），不清除reservation快照/debt/tokens。
+- **v0.164.0 计数**：Rust总 **220**、参考差分 **115测试 / 490 normalized events**（raw Rust2 + 官方 async-nats113，S40–S152）；干净WSL通过；1.0仍未达到。
+
 ### 1.0 release 门禁
 新增 [release-1.0-readiness.md](release-1.0-readiness.md)：当前仅单节点内存与部分协议/监控/安全子集，持久化、集群、完整JetStream/ordered/账户/传输等 P0 未完成，**未达到1.0，不创建v1.0.0**。官方多语言客户端测试矩阵、集中重构、性能A/B仅在达到1.0后启动，本轮未执行也不声称通过。

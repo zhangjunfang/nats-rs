@@ -1,4 +1,4 @@
-# 验证方法与 v0.163.0 结果
+# 验证方法与 v0.164.0 结果
 
 验证日期：2026-12-24（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
@@ -15,7 +15,7 @@
 6. `EXIT` trap 删除整个 `WORK_ROOT`（依赖、构建产物、参考二进制、证书、store、配置、日志）；
 7. 结束后检查 `/tmp/nats-rs-clean.*` 无残留、无 nats-server/nats-rs 进程。
 
-环境见 [clean-environment.txt](../artifacts/verification/v0.163.0/clean-environment.txt)：
+环境见 [clean-environment.txt](../artifacts/verification/v0.164.0/clean-environment.txt)：
 Ubuntu 22.04、rustc/cargo 1.100.1、Python 3.10.12、OpenSSL 3.0.2、git 2.34.1、nats-py 2.17.0。
 
 ## 一键复现
@@ -25,22 +25,22 @@ cd /mnt/f/DSH-code/nats-rs
 bash scripts/clean-test.sh
 ```
 
-`ARTIFACT_DIR=/path` 覆盖报告目录（默认 `artifacts/verification/v0.163.0/`），
+`ARTIFACT_DIR=/path` 覆盖报告目录（默认 `artifacts/verification/v0.164.0/`），
 `KEEP_WORK=1` 保留临时根目录。
 
 ## 实际结果（干净环境运行）
 
-> v0.163.0 的干净证据是 Rust-only WSL 套件（`scripts/clean-rust-test.sh`，6 阶段：fmt、clippy、全部 Rust 测试、版本文档、release 构建、官方参考差分）；下方传统 Python/nats-py 历史辅助校验的日志仍指向最后一次完整 77 步运行的 v0.43.0 证据目录，不把这些历史日志声称为 v0.163.0 重新运行。
+> v0.164.0 的干净证据是 Rust-only WSL 套件（`scripts/clean-rust-test.sh`，6 阶段：fmt、clippy、全部 Rust 测试、版本文档、release 构建、官方参考差分）；下方传统 Python/nats-py 历史辅助校验的日志仍指向最后一次完整 77 步运行的 v0.43.0 证据目录，不把这些历史日志声称为 v0.164.0 重新运行。
 > Kiri 容器冒烟日志指向最后一次实际 9/9 通过的 v0.39.0 证据目录；v0.40.0 以后外网镜像拉取不可用时均诚实 skipped，不把 v0.39.0 报告声称为当前版本重跑。
 
-历史传统 `clean-test.sh` 共 **77 步**；下表历史兼容性结果仍对应其原始日志。当前 v0.163.0 的 Rust-only 结果与 [summary.json](../artifacts/verification/v0.163.0/summary.json) 的 `checks` 对应：
+历史传统 `clean-test.sh` 共 **77 步**；下表历史兼容性结果仍对应其原始日志。当前 v0.164.0 的 Rust-only 结果与 [summary.json](../artifacts/verification/v0.164.0/summary.json) 的 `checks` 对应：
 
 | 检查 | 期望结果 | 证据 |
 |---|---|---|
 | 官方二进制校验 | tar.gz SHA-256 `OK` | [reference-checksum.log](../artifacts/verification/v0.43.0/reference-checksum.log) |
 | 代码格式/静态检查/Release | fmt、clippy `-D warnings`、release build 通过 | `01-`/`02-`/`04-` 日志 |
-| Rust 测试 | 36 单元 + 15 core + 8 governance + 6 authorization + 3 TLS + 17 monitoring + 20 JetStream + **113** Rust external reference differential = **218 通过，0 失败** | [03-cargo-test.log](../artifacts/verification/v0.163.0/03-cargo-test.log) |
-| 版本/图同步 | 产物 `0.163.0`、目标 `2.15.4`、44 场景、220 张 Mermaid 图；通过 | [05-version-check.log](../artifacts/verification/v0.163.0/05-version-check.log) |
+| Rust 测试 | 36 单元 + 15 core + 8 governance + 6 authorization + 3 TLS + 17 monitoring + 20 JetStream + **115** Rust external reference differential = **220 通过，0 失败** | [03-cargo-test.log](../artifacts/verification/v0.164.0/03-cargo-test.log) |
+| 版本/图同步 | 产物 `0.164.0`、目标 `2.15.4`、44 场景、220 张 Mermaid 图；通过 | [05-version-check.log](../artifacts/verification/v0.164.0/05-version-check.log) |
 | 核心/治理/授权/TLS/monitoring 差分 | core 164+13；governance 92；authorization 129；TLS 30；monitoring 11 事件一致 | `06-` 至 `10-` 日志及 report JSON |
 | JetStream 差分 | S13 14；S14 9；S15 11；S16 7；S17 9；S18 14；S19 7；S20 16；S21 22；S22 8；S23 6；S24 11；S25 3；S26 14；S27 22；S28 10 事件一致 | `11-` 至 `26-` 日志及对应 report |
 | healthz / no_auth_user / topology / accountz / connz auth 差分 | 36 / 11 / 7 / 3 / 5 个归一化事件一致 | `67-`,`70-`,`73-`,`76-`,`79-` 日志及对应 report |
@@ -219,7 +219,15 @@ bash scripts/clean-test.sh
 
 - **真实修复**：update省略三字段时移除旧键，info恢复rate0/sample0/inactive0；S130从上轮1事件扩为2 normalized events PASS。Rust总199、参考差分94/469，版本0.161.0；仍仅配置/监控层。
 
-## 本版本（v0.163.0）记录
+## 本版本（v0.164.0）记录
+
+- **范围**：单节点内存 push consumer `rate_limit_bps` 已选 `pmsg` 快照跨越 `STREAM.MSG.DELETE`，以及删除存储消息时consumer pending与stream first_seq/first_ts语义；新增官方参考差分 S151/S152。
+- **S151（先失败后修复）**：`R21` rate1000bps/burst70，首条`a`交付后立即NAK预留约320ms重投，30ms后`STREAM.MSG.DELETE(1)`。修复前候选等待第二回合超时；参考仍按旧等待投递`dseq2/deliveries2`的`a`。修复后参考/候选均收到第二回合`a`且距NAK>=150ms，最终 consumer delivered2/1、floor1/1、ackpending0、redelivered0、pending0；stream messages0、bytes0、first_seq2、last_seq1、无num_deleted/num_subjects，1 normalized event PASS。
+- **S152（先失败后修复）**：`R22` rate1000bps/burst70，`a`已交付；新`b`进入约320ms reservation 后30ms执行`STREAM.MSG.DELETE(2)`。修复前候选等待第二回合超时；参考仍交付已选`b`。修复后双ACK后 consumer delivered2/2、floor2/2、ackpending0、redelivered0、pending0；stream messages1、bytes25、first_seq1、last_seq2、num_deleted1、num_subjects1，1 normalized event PASS。
+- **实现**：`JsConsumer.rate_reserved_message`保存reservation选定的`JsMessage`快照（kind0/1）；到期取回快照，不依赖stream中是否仍存在；`has_reserved_selection`避免空messages/due提前返回。`STREAM.MSG.DELETE`更新first_seq/first_ts，并对各consumer持有pending的同seq执行scoped terminate（重算floor、记录ack_last_active），不清除reservation快照/debt。
+- **验证计数**：Rust总 **220通过、0失败**（库单元36 + authorization6 + core15 + governance8 + TLS3 + monitoring17 + JetStream20 + reference differential115）；参考差分 **115测试 / 490 normalized events**（raw Rust2 + 官方async-nats113，S40–S152）；fmt/clippy/release build/版本文档检查通过；干净WSL使用全新mktemp工作根/CARGO_HOME/target，证据`artifacts/verification/v0.164.0/`；仍为**未达到1.0**，多语言/重构/性能A-B后置门禁未启动。
+
+## v0.163.0 记录
 
 - **范围**：单节点内存 push consumer `rate_limit_bps` 已选 redelivery 在 reservation 等待期间遇到原交付 ACK 的去留；新增 S150 官方参考差分，修复候选丢失已选重投。
 - **S150（先失败后修复）**：`R20` rate1000bps/max_msg_size70/ack_wait30s；首条 `a` 交后立即 NAK 进入约320ms重投 reservation，30ms 后 ACK 原始 `dseq1`。修复前候选等待第二回合超时；参考在旧 reservation 到期后仍投递 `dseq2/deliveries2`。修复后参考/候选消息序列均含第二回合 `a` 且间隔>=150ms，最终 delivered `2/1`、floor `1/1`、num_ack_pending0、num_redelivered0、num_pending0，1 normalized event PASS。

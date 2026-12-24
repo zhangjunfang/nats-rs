@@ -415,6 +415,10 @@ struct JsConsumer {
     /// timer wait. Used if an ACK/TERM removes the pending record while the
     /// already-selected redelivery is still waiting on its rate reservation.
     rate_reserved_deliveries: u64,
+    /// The message selected before sleeping on its rate reservation. Upstream
+    /// keeps this selected pmsg in the delivery goroutine, so a stream delete
+    /// during the wait cannot revoke it.
+    rate_reserved_message: Option<JsMessage>,
     rate_burst: f64,
 }
 
@@ -3671,9 +3675,9 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
     // The upstream delivery goroutine selects a redelivery before calling
     // ReserveN and keeps that message in a local variable while sleeping.
     // ACK/TERM can remove its pending record during that sleep, but the
-    // selected message still wakes and is delivered. Re-admit that held
-    // message from the stream here, and remember whether its pending record
-    // had already disappeared.
+    // selected message still wakes and is delivered. Re-admit that saved
+    // selection here, even when STREAM.MSG.DELETE removed the stored copy,
+    // and remember whether its pending record had already disappeared.
     let mut reserved_redelivery_missing_pending = false;
     if snapshot.rate_reserved_kind == Some(0)
         && snapshot.rate_wait_until.is_some()
@@ -3681,7 +3685,7 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
             .iter()
             .any(|(stream_seq, _)| *stream_seq == snapshot.rate_reserved_seq)
     {
-        if let Some(message) = stream.messages.get(&snapshot.rate_reserved_seq).cloned() {
+        if let Some(message) = snapshot.rate_reserved_message.clone() {
             reserved_redelivery_missing_pending =
                 !snapshot.pending.contains_key(&snapshot.rate_reserved_seq);
             due_redeliveries.insert(0, (snapshot.rate_reserved_seq, message));
@@ -3756,7 +3760,10 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
             consumer.next_seq = consumer.next_seq.max(skipped_cursor);
         }
     }
-    if messages.is_empty() && due_redeliveries.is_empty() {
+    let has_reserved_selection = snapshot.rate_wait_until.is_some()
+        && snapshot.rate_reserved_kind.is_some()
+        && snapshot.rate_reserved_message.is_some();
+    if messages.is_empty() && due_redeliveries.is_empty() && !has_reserved_selection {
         return;
     }
     let original_new_messages = messages.len();
@@ -3772,6 +3779,7 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
             consumer.rate_wait_until = None;
             consumer.rate_reserved_kind = None;
             consumer.rate_reserved_deliveries = 0;
+            consumer.rate_reserved_message = None;
         }
     }
     if rate_limit_bps > 0 {
@@ -3796,12 +3804,12 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
         if reservation_expired {
             match consumer.rate_reserved_kind {
                 Some(1) => {
-                    if let Some(index) = messages
+                    let selected_in_stream = messages
                         .iter()
                         .position(|message| message.seq == consumer.rate_reserved_seq)
-                    {
-                        reserved_new_message = Some(messages.remove(index));
-                    }
+                        .map(|index| messages.remove(index));
+                    reserved_new_message =
+                        consumer.rate_reserved_message.take().or(selected_in_stream);
                     consumer.rate_reserved_kind = None;
                     consumer.rate_reserved_seq = 0;
                     consumer.rate_reserved_deliveries = 0;
@@ -3817,6 +3825,7 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
                         consumer.rate_reserved_kind = None;
                         consumer.rate_reserved_seq = 0;
                         consumer.rate_reserved_deliveries = 0;
+                        consumer.rate_reserved_message = None;
                     }
                 }
                 _ => {}
@@ -3851,6 +3860,7 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
                 {
                     consumer.rate_reserved_kind = None;
                     consumer.rate_reserved_deliveries = 0;
+                    consumer.rate_reserved_message = None;
                     allowed_due += 1;
                     continue;
                 }
@@ -3859,6 +3869,7 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
                 consumer.rate_reserved_kind = Some(0);
                 consumer.rate_reserved_seq = *stream_seq;
                 consumer.rate_reserved_deliveries = deliveries;
+                consumer.rate_reserved_message = Some(message.clone());
                 break;
             }
             tokens -= message_size;
@@ -3890,6 +3901,7 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
                     {
                         consumer.rate_reserved_kind = None;
                         consumer.rate_reserved_deliveries = 0;
+                        consumer.rate_reserved_message = None;
                         allowed += 1;
                         continue;
                     }
@@ -3898,6 +3910,7 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
                     consumer.rate_reserved_kind = Some(1);
                     consumer.rate_reserved_seq = message.seq;
                     consumer.rate_reserved_deliveries = 0;
+                    consumer.rate_reserved_message = Some(message.clone());
                     break;
                 }
                 tokens -= message_size;
@@ -4645,6 +4658,7 @@ fn handle_js_api(
                 "sequence number is required",
             ));
         };
+        let first_removed = stream.first_seq == seq;
         if stream.messages.remove(&seq).is_none() {
             return Some(js_error(
                 "stream_msg_delete_response",
@@ -4652,6 +4666,28 @@ fn handle_js_api(
                 10037,
                 "no message found",
             ));
+        }
+        if first_removed {
+            if let Some((first_seq, first_message)) = stream.messages.iter().next() {
+                stream.first_seq = *first_seq;
+                stream.first_ts = Some(first_message.time.clone());
+            } else {
+                stream.first_seq = stream.last_seq.saturating_add(1);
+                stream.first_ts = None;
+            }
+        }
+        // Upstream stream delete calls decStreamPending, which terminates a
+        // matching pending delivery like a scoped explicit ACK. A rate
+        // reservation already selected by the delivery goroutine keeps its
+        // local pmsg snapshot and still fires; only the stored pending record
+        // is removed here.
+        for consumer in stream.consumers.values_mut() {
+            if let Some(pending) = consumer.pending.remove(&seq) {
+                if pending.store_pending {
+                    js_recompute_ack_floor(consumer);
+                }
+                consumer.ack_last_active = Some(js_now());
+            }
         }
         return Some(
             serde_json::json!({
@@ -5001,6 +5037,7 @@ fn handle_js_api(
             rate_reserved_kind: None,
             rate_reserved_seq: 0,
             rate_reserved_deliveries: 0,
+            rate_reserved_message: None,
             rate_burst: initial_rate_burst,
         };
         let response = js_consumer_json(stream, stream_name, &consumer, "consumer_create_response");
