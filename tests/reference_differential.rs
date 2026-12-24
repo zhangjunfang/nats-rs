@@ -9924,6 +9924,8 @@ async fn run_official_rate_limit_burst_pacing_suite(
     official_publish(&jetstream, "orders.a", b"a").await;
     official_publish(&jetstream, "orders.b", b"b").await;
     official_publish(&jetstream, "orders.c", b"c").await;
+    official_publish(&jetstream, "orders.d", b"d").await;
+    official_publish(&jetstream, "orders.e", b"e").await;
     let consumer: async_nats::jetstream::consumer::PushConsumer = stream
         .create_consumer(async_nats::jetstream::consumer::push::Config {
             durable_name: Some("R8".to_owned()),
@@ -9970,9 +9972,35 @@ async fn run_official_rate_limit_burst_pacing_suite(
         gap2 >= Duration::from_millis(25),
         "sequential multi-message pacing expected third >=25ms after second at4000bps,busrt70, got {gap2:?}"
     );
+    let third_at = tokio::time::Instant::now();
+    let fourth = tokio::time::timeout(Duration::from_secs(2), messages.next())
+        .await
+        .expect("fourth rate message timeout")
+        .expect("rate messages ended")
+        .expect("fourth rate error");
+    let gap3 = third_at.elapsed();
+    assert_eq!(fourth.payload.as_ref(), b"d");
+    assert!(
+        gap3 >= Duration::from_millis(25),
+        "fourth message pacing expected >=25ms after third, got {gap3:?}"
+    );
+    let fourth_at = tokio::time::Instant::now();
+    let fifth = tokio::time::timeout(Duration::from_secs(2), messages.next())
+        .await
+        .expect("fifth rate message timeout")
+        .expect("rate messages ended")
+        .expect("fifth rate error");
+    let gap4 = fourth_at.elapsed();
+    assert_eq!(fifth.payload.as_ref(), b"e");
+    assert!(
+        gap4 >= Duration::from_millis(25),
+        "fifth message pacing expected >=25ms after fourth, got {gap4:?}"
+    );
     first.ack().await.expect("ack first rate message");
     second.ack().await.expect("ack second rate message");
     third.ack().await.expect("ack third rate message");
+    fourth.ack().await.expect("ack fourth rate message");
+    fifth.ack().await.expect("ack fifth rate message");
     client.flush().await.expect("flush rate acks");
     wait_push_acks(monitor_port);
     let mut value = http_json(monitor_port, "/jsz?consumers=1");
@@ -14681,12 +14709,12 @@ async fn s138_rate_limit_token_bucket_paces_push_delivery_official_nats_rs_clien
     }
     let detail = &a[0]["account_details"][0]["stream_detail"][0]["consumer_detail"][0];
     assert_eq!(detail["name"], "R8");
-    assert_eq!(detail["delivered"]["consumer_seq"], 3);
-    assert_eq!(detail["delivered"]["stream_seq"], 3);
-    assert_eq!(detail["ack_floor"]["consumer_seq"], 3);
+    assert_eq!(detail["delivered"]["consumer_seq"], 5);
+    assert_eq!(detail["delivered"]["stream_seq"], 5);
+    assert_eq!(detail["ack_floor"]["consumer_seq"], 5);
     assert_eq!(detail["num_ack_pending"], 0);
     eprintln!(
-        "S138 rate_limit=4000bps burst=max_msg_size70 delivers first immediately, paces second >=45ms later and third >=25ms after second; final delivered3/3 floor3/3 ackpending0 official nats.rs client reference differential: PASS (1 normalized event)"
+        "S138 rate_limit=4000bps burst=max_msg_size70 delivers first immediately, paces second >=45ms later then third/fourth/fifth each >=25ms after previous; final delivered5/5 floor5/5 ackpending0 official nats.rs client reference differential: PASS (1 normalized event)"
     );
 }
 

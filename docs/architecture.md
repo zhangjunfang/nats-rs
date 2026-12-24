@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.160.0）
+# 架构与并发模型（v0.161.0）
 
 ## 模块
 
@@ -91,7 +91,7 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.160.0 的事务边界
+## v0.161.0 的事务边界
 
 - **pull多filter数组更新（S125）**：沿用js_consumer_filter_subjects+js_apply比较覆盖，无服务端改动。初始[orders.a]交付a后pending0；更新为[orders.b,orders.c]后pull pending重算为2，新请求交付历史b,c，证明多元素数组动态替换与pending重算。
 

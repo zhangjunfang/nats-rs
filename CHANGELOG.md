@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.161.0] - 2026-12-24
+
+- **扩展 S138 验证五条连续消息的负 debt reservation pacing（无新增服务端逻辑）**：预发布 a/b/c/d/e 五条消息，rate_limit4000bps、max_msg_size70 burst70。第一条立即；第二条>=45ms；第三/第四/第五条各距前一条>=25ms；最终 delivered5/5、floor5/5、ackpending0，1 normalized event PASS（同一 S138，计数不变）。
+- Rust总214、参考差分109/484（raw2+official107），版本0.161.0；干净WSL通过；更长/极低速率债务链仍待覆盖，1.0未达到。
+
 ## [0.160.0] - 2026-12-24
 
 - **验证已有 reservation 等待期间 rate/burst 更新的行为（S146，无新增服务端逻辑）**：R16 在1000bps/burst70下首条交付后30ms发布第二条进入约284ms等待；再30ms stream max70→50、consumer rate1000→2000bps使新 burst 为50；旧 reservation 仍保留原等待（>=180ms）；随后发布实际约83B>burst50消息，经临时超burst/负debt正常限速交付。最终 delivered3/3、floor3/3、ackpending0，1 normalized event PASS。
