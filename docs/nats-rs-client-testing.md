@@ -907,5 +907,14 @@
 - 参考/候选一致：R33 delivered3/3、ack_floor2/2带last_active（旧pending a1/b1终结推进floor，保留c1）、num_ack_pending1、num_redelivered0、num_pending0；stream messages1、bytes26、first_seq3、last_seq3、num_subjects1、无num_deleted；顶层memory26/bytes26，1 normalized event。该测试扩展覆盖v0.166非全量purge的Keep路径；无服务端改动。
 - **v0.179.0 计数**：Rust总 **236**、参考差分 **131测试 / 506 normalized events**（raw Rust2 + 官方 async-nats129，S40–S168）；干净WSL通过；1.0仍未达到。
 
+### v0.180.0 新增：S169 seq purge越过末尾后的序列推进
+
+`s169_purge_sequence_past_end_jumps_stream_and_consumer_to_requested_sequence_official_nats_rs_client_reference_differential`：
+
+- 官方`async-nats 0.53.0` memory stream ORDERS发布orders.a a1(1)、orders.b b1(2)、orders.c c1(3)；push R34收到3条且不ACK；调用`stream.purge().sequence(10).await`（越过last_seq3）；随后publish orders.d d1。
+- 参考下一条d1的publish ack为seq10、R34重投d1的stream_seq10，最终R34 delivered consumer4/stream10、ack_floor4/10带last_active、ackpending0、redelivered0、pending0；stream messages1/bytes26/first_seq10/last_seq10/num_subjects1。候选修复前下一条publish仍是seq4，测试断言失败。
+- **真实修复**：STREAM.PURGE无filter且seq_limit>1且seq_limit>stream.last_seq时，设stream.next_seq=limit、stream.last_seq=limit-1；后续空stream分支推first_seq=limit并收束consumer。修复后参考/候选状态与publish ack序列一致，1 normalized event。
+- **v0.180.0 计数**：Rust总 **237**、参考差分 **132测试 / 507 normalized events**（raw Rust2 + 官方 async-nats130，S40–S169）；干净WSL通过；1.0仍未达到。
+
 ### 1.0 release 门禁
 新增 [release-1.0-readiness.md](release-1.0-readiness.md)：当前仅单节点内存与部分协议/监控/安全子集，持久化、集群、完整JetStream/ordered/账户/传输等 P0 未完成，**未达到1.0，不创建v1.0.0**。官方多语言客户端测试矩阵、集中重构、性能A/B仅在达到1.0后启动，本轮未执行也不声称通过。

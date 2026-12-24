@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.179.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.180.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1654,3 +1654,10 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S168**：official async-nats memory ORDERS发布a1(1)、b1(2)、c1(3)，push R33 filter orders.>收到三条且不ACK；`stream.purge().keep(1)`删除seq1/2。参考/候选一致：R33 delivered3/3、ack_floor2/2带last_active、ackpending1、redelivered0、pending0；stream messages1、bytes26、first_seq3、last_seq3、num_subjects1、无num_deleted；顶层memory26/bytes26；1 normalized event PASS。无服务端改动。
 - **边界**：仅memory+单push+3条pending；seq purge、通配purge subject、多filter仍待验证。
 - **当前基线v0.179.0**：Rust总**236**、参考差分**131/506**（raw2+official async-nats129，S40–S168）；fmt/clippy/全量回归/干净WSL通过；版本v0.179.0、44场景/220图。
+
+## v0.180.0（S169：seq purge越过末尾的序列推进）
+
+- **上游依据**：`memStore.PurgeEx("",sequence,0)`对sequence>1调用`compact(sequence)`；sequence>LastSeq时清空全部并设FirstSeq=sequence、LastSeq=sequence-1，下一次存储使用sequence。候选未推进next_seq。
+- **S169先失败后修复**：memory ORDERS发a1(1)/b1(2)/c1(3)，push R34收到且不ACK；官方`stream.purge().sequence(10)`越过末尾。参考下一条d1 ack seq10、R34重投stream_seq10；候选下一条ack seq4。修复后参考/候选：R34 delivered consumer4/stream10、ack_floor4/10带last_active、ackpending0/redelivered0/pending0；stream messages1/bytes26/first_seq10/last_seq10/num_subjects1；顶层memory26/bytes26，1 normalized event PASS。
+- **修复**：无filter且seq_limit>1且seq_limit>last_seq时设stream.next_seq=limit、stream.last_seq=limit-1，后续空stream分支推first_seq=limit并收束consumer。
+- **当前基线v0.180.0**：Rust总**237**、参考差分**132/507**（raw2+official async-nats130，S40–S169）；fmt/clippy/全量回归/干净WSL通过；版本v0.180.0、44场景/220图。

@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.179.0）
+# 架构与并发模型（v0.180.0）
 
 ## 模块
 
@@ -91,7 +91,9 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.179.0 的事务边界
+## v0.180.0 的事务边界
+
+- **全流seq purge越过末尾的序列推进修复（S169）**：上游`memStore.PurgeEx("",sequence,0)`对sequence>1委托`compact(sequence)`；若sequence>LastSeq，移除全部消息并令FirstSeq=sequence、LastSeq=sequence-1，下一次存储正好使用sequence。候选STREAM.PURGE只按seq<limit删除并推导first_seq，未推进next_seq/last_seq，seq10 purge后下一publish错误得到旧next4。修复：无filter且seq_limit>1且seq_limit>last_seq时，设置stream.next_seq=limit、stream.last_seq=limit-1；后续空stream分支计算first_seq=last_seq+1并运行非全量consumer purge。S169 memory ORDERS发a1(1)/b1(2)/c1(3)，push R34收到且不ACK，`stream.purge().sequence(10)`后publish d1：参考/候选均ack seq10、R34重投stream_seq10；ACK后delivered consumer4/stream10、ack_floor4/10带last_active、ackpending0/redelivered0/pending0；stream messages1/bytes26/first_seq10/last_seq10/num_subjects1；顶层memory26/bytes26。仅memory全流越界seq已验证；filtered seq purge等仍待验证。
 
 - **keep=1全流purge保留最新pending的扩展验证（S168，无代码变更）**：v0.166非全量purge路径处理`Keep`时先由store保留最新消息，stream.first_seq推进到保留消息seq3，再令consumer purge从该first_seq收束：asflr推进到newFirst-1=2并移除<=2的旧pending a1/b1，保留seq3 pending。S168 memory ORDERS发布a1(1)/b1(2)/c1(3)，push R33收到三条且不ACK；官方async-nats `stream.purge().keep(1)`删除seq1/2。参考/候选一致：R33 delivered3/3、ack_floor2/2带last_active、num_ack_pending1、redelivered0、pending0；stream messages1、bytes26、first_seq3、last_seq3、num_subjects1、无num_deleted；顶层memory26/bytes26。无服务端代码修改；seq purge、通配purge subject、多filter仍待验证。
 

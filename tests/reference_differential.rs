@@ -12676,6 +12676,107 @@ async fn run_official_purge_keep_latest_pending_suite(
     vec![value]
 }
 
+async fn run_official_purge_sequence_past_end_suite(
+    binary: &Path,
+    client_port: u16,
+    monitor_port: u16,
+    store_dir: &Path,
+) -> Vec<Value> {
+    let child = Command::new(binary)
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &client_port.to_string(),
+            "-m",
+            &monitor_port.to_string(),
+            "--name",
+            "officialpurgesequencepastend",
+            "--jetstream",
+            "--store_dir",
+            &store_dir.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap_or_else(|e| panic!("start {}: {e}", binary.display()));
+    let _guard = ChildGuard(child);
+    connect_with_timeout(client_port);
+    connect_with_timeout(monitor_port);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{client_port}"))
+        .await
+        .expect("connect");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("create purge sequence past end stream");
+    for (subject, payload) in [
+        ("orders.a", b"a1".as_slice()),
+        ("orders.b", b"b1"),
+        ("orders.c", b"c1"),
+    ] {
+        official_publish(&jetstream, subject, payload).await;
+    }
+    let consumer: async_nats::jetstream::consumer::PushConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::push::Config {
+            durable_name: Some("R34".to_owned()),
+            deliver_subject: "_INBOX.s169.delivery".to_owned(),
+            filter_subject: "orders.>".to_owned(),
+            deliver_policy: async_nats::jetstream::consumer::DeliverPolicy::All,
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ack_wait: Duration::from_secs(30),
+            ..Default::default()
+        })
+        .await
+        .expect("create purge sequence past end consumer");
+    let mut messages = consumer
+        .messages()
+        .await
+        .expect("subscribe purge sequence past end messages");
+    wait_push_bound(monitor_port);
+    for expected in [&b"a1"[..], b"b1", b"c1"] {
+        let message = tokio::time::timeout(Duration::from_secs(2), messages.next())
+            .await
+            .expect("purge sequence past end delivery timeout")
+            .expect("purge sequence past end messages ended")
+            .expect("purge sequence past end delivery error");
+        assert_eq!(message.payload.as_ref(), expected);
+    }
+    let _purge = stream
+        .purge()
+        .sequence(10)
+        .await
+        .expect("official nats.rs purge sequence10 past last3");
+    tokio::time::sleep(Duration::from_millis(60)).await;
+    official_publish(&jetstream, "orders.d", b"d1").await;
+    let after_message = tokio::time::timeout(Duration::from_secs(2), messages.next())
+        .await
+        .expect("purge sequence past end post-purge delivery timeout")
+        .expect("purge sequence past end messages ended")
+        .expect("purge sequence past end post-purge delivery error");
+    assert_eq!(after_message.payload.as_ref(), b"d1");
+    assert_eq!(
+        after_message
+            .info()
+            .expect("post-purge d1 delivery info")
+            .stream_sequence,
+        10
+    );
+    after_message.ack().await.expect("ack post-purge d1");
+    client.flush().await.expect("flush post-purge d1 ack");
+    tokio::time::sleep(Duration::from_millis(80)).await;
+    let mut value = http_json(monitor_port, "/jsz?consumers=1");
+    normalize(&mut value, "");
+    vec![value]
+}
+
 async fn run_official_rate_limit_nak_reserved_redelivery_suite(
     binary: &Path,
     client_port: u16,
@@ -17766,6 +17867,47 @@ async fn s168_purge_keep_one_preserves_latest_pending_and_prior_floor_official_n
     assert_eq!(a[0]["bytes"], 26);
     eprintln!(
         "S168 purge keep=1 of three delivered pending a1,b1,c1 keeps only latest c1 pending, terminates a1/b1 and advances floor; final reference/candidate normalized event: PASS (1 normalized event)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s169_purge_sequence_past_end_jumps_stream_and_consumer_to_requested_sequence_official_nats_rs_client_reference_differential()
+ {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s169");
+    let ports = four_ports();
+    let a = run_official_purge_sequence_past_end_suite(&reference, ports[0], ports[1], &dir).await;
+    let b = run_official_purge_sequence_past_end_suite(&candidate, ports[2], ports[3], &dir).await;
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(a.len(), 1);
+    assert_eq!(b.len(), 1);
+    if a[0] != b[0] {
+        let mut d = Vec::new();
+        json_differences(&a[0], &b[0], "", &mut d);
+        panic!("S169 purge sequence past end mismatch: {d:#?}");
+    }
+    let detail = &a[0]["account_details"][0]["stream_detail"][0]["consumer_detail"][0];
+    assert_eq!(detail["name"], "R34");
+    assert_eq!(detail["delivered"]["consumer_seq"], 4);
+    assert_eq!(detail["delivered"]["stream_seq"], 10);
+    assert_eq!(detail["ack_floor"]["consumer_seq"], 4);
+    assert_eq!(detail["ack_floor"]["stream_seq"], 10);
+    assert!(detail["ack_floor"].get("last_active").is_some());
+    assert_eq!(detail["num_ack_pending"], 0);
+    assert_eq!(detail["num_redelivered"], 0);
+    assert_eq!(detail["num_pending"], 0);
+    let stream_state = &a[0]["account_details"][0]["stream_detail"][0]["state"];
+    assert_eq!(stream_state["messages"], 1);
+    assert_eq!(stream_state["bytes"], 26);
+    assert_eq!(stream_state["first_seq"], 10);
+    assert_eq!(stream_state["last_seq"], 10);
+    assert_eq!(stream_state["num_subjects"], 1);
+    assert_eq!(a[0]["memory"], 26);
+    assert_eq!(a[0]["bytes"], 26);
+    eprintln!(
+        "S169 purge sequence=10 past end3 removes all pending and advances next publish to sequence10; R34 redelivers d1 as stream10 and final reference/candidate state matches: PASS (1 normalized event)"
     );
 }
 

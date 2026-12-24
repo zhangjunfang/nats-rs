@@ -4519,6 +4519,17 @@ fn handle_js_api(
         for seq in eligible {
             stream.messages.remove(&seq);
         }
+        if filter.is_none() {
+            if let Some(limit) = seq_limit.filter(|limit| *limit > 1 && *limit > stream.last_seq) {
+                // Upstream empty-subject PurgeEx delegates nonzero sequence
+                // purges to memStore.compact. When the requested sequence is
+                // past the last message, compact removes everything and
+                // advances FirstSeq/LastSeq so the next stored message gets
+                // exactly `limit` rather than the old next sequence.
+                stream.next_seq = limit;
+                stream.last_seq = limit.saturating_sub(1);
+            }
+        }
         if stream.messages.is_empty() {
             stream.first_seq = stream.last_seq.saturating_add(1);
             stream.first_ts = None;

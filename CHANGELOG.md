@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.180.0] - 2026-12-24
+
+- **修复全流seq purge越过末尾后未推进序列（S169）**：上游`memStore.PurgeEx("",sequence,0)`对sequence>1调用`compact(sequence)`；当sequence>LastSeq时清空全部消息并把FirstSeq=sequence、LastSeq=sequence-1，使下一次publish得到sequence。候选STREAM.PURGE只删除seq<limit并设first_seq=旧last_seq+1，next_seq未推进，导致seq10 purge后下一条仍是旧next4。
+- **S169（先失败后修复）**：memory ORDERS发a1(1)、b1(2)、c1(3)，push R34收到三条且不ACK；官方async-nats `stream.purge().sequence(10)`越过末尾。参考下一条`orders.d d1` ack seq10、R34重投d1的stream_seq10，最终stream messages1/bytes26/first_seq10/last_seq10；候选下一条ack seq4，测试断言失败。
+- **修复**：STREAM.PURGE在无filter且seq_limit>1且seq_limit>stream.last_seq时，将stream.next_seq设为limit、stream.last_seq设为limit-1，之后原空stream分支推first_seq=last_seq+1及consumer purge按newFirst收束。参考/候选一致：R34 delivered consumer4/stream10、ack_floor4/10带last_active、ackpending0、redelivered0、pending0；stream messages1、bytes26、first_seq10、last_seq10、num_subjects1；顶层memory26/bytes26，1 normalized event PASS。
+- Rust总 **237**、参考差分 **132/507**（raw 2 + 官方 async-nats 130，S40–S169）；fmt/clippy/全量回归/干净 WSL 通过；filtered seq purge、通配purge subject、多filter混合、rollup keep、极低速调度、持久化/集群等仍缺，**1.0 未达到**。
+
 ## [0.179.0] - 2026-12-24
 
 - **新增S168 keep=1全流purge的官方差分（无服务端改动）**：memory stream ORDERS发布a1(1)、b1(2)、c1(3)，push R33 filter orders.>收到三条且暂不ACK；调用官方async-nats `stream.purge().keep(1)`只删除seq1、次新seq2，保留seq3 c1 pending。该场景扩展覆盖v0.166非全量purge实现的保留最新消息路径。
