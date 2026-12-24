@@ -858,5 +858,14 @@
 - 参考/候选一致：R31 delivered4/4、ack_floor1/1带last_active（中间删除seq3不推进floor）、num_ack_pending2、num_redelivered0、num_pending0；stream messages2、bytes52、first_seq2、last_seq4、num_deleted1、num_subjects1；顶层memory52/bytes52，1 normalized event。该测试扩展覆盖v0.166的`is_wider`分支；无服务端改动。
 - **v0.173.0 计数**：Rust总 **230**、参考差分 **125测试 / 500 normalized events**（raw Rust2 + 官方 async-nats123，S40–S162）；干净WSL通过；1.0仍未达到。
 
+### v0.174.0 新增：S163实现`Nats-Rollup: all`
+
+`s163_rollup_all_terminates_all_existing_pending_official_nats_rs_client_reference_differential`：
+
+- 官方`async-nats 0.53.0` memory stream ORDERS allow_rollup true；发orders.a olda(1)、orders.b oldb(2)，push R32 filter orders.>收到两条不ACK；`publish_with_headers("orders.c", {"Nats-Rollup":"all"}, "allnew")`发布seq3。
+- 修复前候选/参考差异：memory/bytes116 vs60、messages3 vs1、first_seq1 vs3、num_subjects3 vs1、ack_floor0/0 vs3/3、num_ack_pending2 vs0。修复后参考/候选R32 delivered3/3、ack_floor3/3带last_active、num_ack_pending0、num_redelivered0、num_pending0；stream messages1、bytes60、first_seq3、last_seq3、num_subjects1、无num_deleted；顶层memory60/bytes60，1 normalized event。
+- **真实修复**：抽出`js_purge_all_consumers`供全量purge与rollup all共用；`js_store_message`检测rollup all后清空stream消息、推进first_seq并收束consumer，再存新消息。rollup keep与非法header值未实现/验证。
+- **v0.174.0 计数**：Rust总 **231**、参考差分 **126测试 / 501 normalized events**（raw Rust2 + 官方 async-nats124，S40–S163）；干净WSL通过；1.0仍未达到。
+
 ### 1.0 release 门禁
 新增 [release-1.0-readiness.md](release-1.0-readiness.md)：当前仅单节点内存与部分协议/监控/安全子集，持久化、集群、完整JetStream/ordered/账户/传输等 P0 未完成，**未达到1.0，不创建v1.0.0**。官方多语言客户端测试矩阵、集中重构、性能A/B仅在达到1.0后启动，本轮未执行也不声称通过。

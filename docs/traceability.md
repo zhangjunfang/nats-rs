@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.173.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.174.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1612,3 +1612,10 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S162**：official async-nats，memory stream ORDERS发布orders.a a1(1)、orders.b b1(2)、orders.a a2(3)、orders.b b2(4)，push R31 filter orders.*收到4条不ACK；`stream.purge().filter("orders.a")`删除seq1/3。参考/候选一致：R31 delivered4/4、ack_floor1/1带last_active、ackpending2、redelivered0、pending0；stream messages2、bytes52、first_seq2、last_seq4、num_deleted1、num_subjects1；顶层memory52/bytes52；1 normalized event PASS。本版无服务端改动。
 - **边界**：仅literal purge subject+consumer通配filter交错场景；通配purge subject、多filter混合、seq/keep尚未验证。
 - **当前基线v0.173.0**：Rust总**230**、参考差分**125/500**（raw2+official async-nats123，S40–S162）；fmt/clippy/全量回归/干净WSL通过；版本v0.173.0、44场景/220图。
+
+## v0.174.0（S163：实现`Nats-Rollup: all`）
+
+- **上游依据**：`stream.go processJetStreamMsgWithRollup`（约7635–7654行）：rollupSub→purgeLocked(subject,keep)；rollupAll→purgeLocked(Keep:0)全流purge收束consumer后再存新消息。
+- **S163**：先失败后修复。memory stream ORDERS allow_rollup true；发orders.a olda(1)、orders.b oldb(2)，push R32收到两条不ACK；publish orders.c allnew(3)+`Nats-Rollup: all`。修复前候选/参考差异：memory/bytes116 vs60、messages3 vs1、first_seq1 vs3、num_subjects3 vs1、ack_floor0/0 vs3/3、num_ack_pending2 vs0。修复后R32 delivered3/3、floor3/3带last_active、ackpending0、redelivered0、pending0；stream messages1、bytes60、first_seq3、last_seq3、num_subjects1、无num_deleted；顶层memory60/bytes60；1 normalized event PASS。
+- **修复**：抽出`js_purge_all_consumers(stream,new_first_seq)`供STREAM.PURGE全量分支与rollup all共用（next_seq/delivered_stream提升、floor内pending清理、pending空floor=delivered/newFirst-1、ack_last_active）；`js_store_message` rollup all时清空messages、first_seq=last_seq+1、first_ts=None后调用helper，再正常存新消息。rollup keep/非法header值未实现/验证。
+- **当前基线v0.174.0**：Rust总**231**、参考差分**126/501**（raw2+official async-nats124，S40–S163）；fmt/clippy/全量回归/干净WSL通过；版本v0.174.0、44场景/220图。

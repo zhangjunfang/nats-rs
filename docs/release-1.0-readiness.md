@@ -1,14 +1,14 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-23（Asia/Shanghai）
-评估基线：`nats-rs v0.173.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.174.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
 
 ## 结论
 
 **未达到 1.0 release；不创建 `v1.0.0` 标签或 release，继续 `0.x` 增量版本。**
 
-当前已对齐的是清晰的单节点内存子集，而不是 `nats-server v2.15.4` 的可替代实现。已通过官方 Rust `async-nats 0.53.0` 客户端的参考差分（S40–S162，123 个官方客户端 harness）证明已实现路径的协议/监控/状态机子集行为一致；但多个生产核心能力仍缺失，不能把子集零误差外推为全量 1:1。
+当前已对齐的是清晰的单节点内存子集，而不是 `nats-server v2.15.4` 的可替代实现。已通过官方 Rust `async-nats 0.53.0` 客户端的参考差分（S40–S163，124 个官方客户端 harness）证明已实现路径的协议/监控/状态机子集行为一致；但多个生产核心能力仍缺失，不能把子集零误差外推为全量 1:1。
 
 ## 门槛矩阵
 
@@ -29,7 +29,7 @@
 
 ## 执行门禁
 
-1. **当前已通过**：Rust 原生测试 + 官方 `async-nats 0.53.0` 对官方 `nats-server v2.15.4` 的参考差分；干净 WSL 环境每版重跑，证据在 `artifacts/verification/v0.173.0/summary.json`。
+1. **当前已通过**：Rust 原生测试 + 官方 `async-nats 0.53.0` 对官方 `nats-server v2.15.4` 的参考差分；干净 WSL 环境每版重跑，证据在 `artifacts/verification/v0.174.0/summary.json`。
 2. **1.0 前置**：补齐持久化、集群、完整 JetStream、完整账户安全/传输/配置与监控等 P0 能力，并用官方参考差分覆盖核心业务场景；在此之前不得把 `0.x` 或局部通过称为 1.0。
 3. **达到 1.0 后**：执行多语言官方客户端测试并修复暴露的问题；随后集中重构；之后执行性能 A/B 与各场景阈值，全部有干净可复现证据后再发布 `1.0.0`。
 4. 本评估不改变当前每轮的发布流程：保持 `0.x` 版本、代码/文档/标签同步、干净 WSL 验证、推送 GitHub。
@@ -198,3 +198,10 @@
 - **覆盖目的**：v0.166.0新增非全量purge `is_wider`分支后仅S154/S155两个literal filter场景。S162扩展到4条已交付pending（orders.a a1 seq1、orders.b b1 seq2、orders.a a2 seq3、orders.b b2 seq4）与中间删除seq3，验证wider保留未删pending与floor语义。
 - **S162**：push R31 filter orders.* 收到4条且不ACK；`stream.purge().filter("orders.a")`删除seq1/3。参考/候选一致：R31 delivered4/4、ack_floor1/1带last_active（删除中间seq3不推进floor）、num_ack_pending2、num_redelivered0、num_pending0；stream messages2、bytes52、first_seq2、last_seq4、num_deleted1、num_subjects1；顶层memory52/bytes52，1 normalized event PASS。本轮无服务端代码改动。
 - **计数与边界**：Rust总 **230**、参考差分 **125/500**（raw2+official async-nats123，S40–S162）；通配purge subject、多filter混合、seq/keep purge、极低速bps、sample_frequency、limits完整继承、file持久化、集群等P0未完成，**1.0仍未达到**。
+
+## v0.174.0 状态更新：实现`Nats-Rollup: all`（S163）
+
+- **上游依据**：`stream.go processJetStreamMsgWithRollup`（约7635–7654行）：rollupSub→purgeLocked(Subject=current subject,Keep)；rollupAll→purgeLocked(Keep:0 no subject)，即全流purge收束consumer后再存新消息。
+- **修复前证据**：S163 `allow_rollup_hdrs=true`，发orders.a olda(1)、orders.b oldb(2)，push R32收到两条不ACK；publish orders.c allnew(3)带`Nats-Rollup: all`。候选与参考差异：memory/bytes116 vs60、messages3 vs1、first_seq1 vs3、num_subjects3 vs1、ack_floor0/0 vs3/3、num_ack_pending2 vs0。候选仅处理`sub`，忽略`all`。
+- **修复**：抽出`js_purge_all_consumers(stream,new_first_seq)`（v0.165全量purge分支共用）；`js_store_message`检测rollup all时先clear messages、first_seq=last_seq+1、first_ts=None、调用helper，随后正常存新消息。修复后参考/候选R32 delivered3/3、ack_floor3/3带last_active、ackpending0、redelivered0、pending0；stream messages1、bytes60、first_seq3、last_seq3、num_subjects1、无num_deleted；顶层memory60/bytes60，1 normalized event PASS。
+- **边界/计数**：rollup keep与非法header值错误响应未实现/未验证；Rust总 **231**、参考差分 **126/501**（raw2+official async-nats124，S40–S163）；fmt/clippy/全量回归/干净WSL通过；通配/seq/keep purge、极低速bps、sample_frequency、limits完整继承、file持久化、集群等P0未完成，**1.0仍未达到**。

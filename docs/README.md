@@ -76,10 +76,10 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 
 ## 当前版本
 
-- Rust 包/标签：`v0.173.0`
+- Rust 包/标签：`v0.174.0`
 - 行为目标：`nats-server v2.15.4`
 - 上游提交：`0045630c9d65e23d6173642b071d4c5d78d0de87`
 - INFO 中 `version` 字段：`2.15.4`，表示该协议兼容目标；Rust 产物版本由 `nats-rs --version` 报告。
-- v0.173.0 扩展filtered purge官方差分S162（无服务端改动）：4条pending(a1,b1,a2,b2)中purge orders.a删除seq1/3，仅保留b1/b2 pending，R31 delivered4/4、ack_floor1/1带last_active、ackpending2，stream messages2/bytes52/first_seq2/last_seq4/num_deleted1。1.0 就绪评估仍为**未达到1.0**，不创建v1.0.0；多语言/重构/性能A/B仍后置，详见 [1.0 就绪评估](release-1.0-readiness.md)。
+- v0.174.0 实现`Nats-Rollup: all`（S163）：先清空整个stream并复用全量purge consumer收束helper，再存新消息；修复前候选遗留3条消息/2 pending，修复后R32 delivered3/3、floor3/3带last_active、pending0，stream messages1/bytes60/first_seq3/last_seq3。keep/非法值未实现/验证。1.0 就绪评估仍为**未达到1.0**，不创建v1.0.0；多语言/重构/性能A/B仍后置，详见 [1.0 就绪评估](release-1.0-readiness.md)。
 - v0.1.0 至 v0.51.0 的场景文档与验证证据仍在仓库历史及各自 `artifacts/verification/` 目录中保留。
 - 未实现范围与后续轮次计划见[验证与覆盖边界](verification.md#未实现范围)。

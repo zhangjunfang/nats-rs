@@ -1905,6 +1905,34 @@ fn js_terminate_pending_for_removed_message(stream: &mut JsStream, seq: u64, sub
     }
 }
 
+fn js_purge_all_consumers(stream: &mut JsStream, new_first_seq: u64) {
+    // Upstream `consumer.purge` for a full stream purge: move the consumer
+    // cursor to the new first seq, drop pending at/below that floor, and when
+    // pending becomes empty set ack_floor to the last delivered consumer seq
+    // and newFirstSeq-1.
+    let now = js_now();
+    for consumer in stream.consumers.values_mut() {
+        consumer.next_seq = consumer.next_seq.max(new_first_seq);
+        consumer.delivered_stream_seq = consumer
+            .delivered_stream_seq
+            .max(consumer.next_seq.saturating_sub(1));
+        let had_pending = !consumer.pending.is_empty();
+        let purge_floor = new_first_seq.saturating_sub(1);
+        consumer
+            .pending
+            .retain(|stream_seq, _| *stream_seq > purge_floor);
+        if consumer.pending.is_empty() {
+            consumer.ack_floor_consumer_seq = consumer.delivered_consumer_seq;
+            consumer.ack_floor_stream_seq = purge_floor;
+        } else {
+            js_recompute_ack_floor(consumer);
+        }
+        if had_pending {
+            consumer.ack_last_active = Some(now.clone());
+        }
+    }
+}
+
 fn js_expire_stream(stream: &mut JsStream) {
     let max_age = stream
         .config
@@ -4499,33 +4527,7 @@ fn handle_js_api(
                 .map(|message| message.time.clone());
         }
         if full_purge {
-            // Upstream `stream.purgeLocked` calls `consumer.purge` for every
-            // consumer. For a full purge the new consumer stream cursor is the
-            // new first stream seq (last_seq+1), and all pending entries at or
-            // below that floor are terminated; an empty pending map moves the
-            // ack floor to the last delivered consumer seq and new first-1.
-            let new_first_seq = stream.first_seq;
-            let now = js_now();
-            for consumer in stream.consumers.values_mut() {
-                consumer.next_seq = consumer.next_seq.max(new_first_seq);
-                consumer.delivered_stream_seq = consumer
-                    .delivered_stream_seq
-                    .max(consumer.next_seq.saturating_sub(1));
-                let had_pending = !consumer.pending.is_empty();
-                let purge_floor = new_first_seq.saturating_sub(1);
-                consumer
-                    .pending
-                    .retain(|stream_seq, _| *stream_seq > purge_floor);
-                if consumer.pending.is_empty() {
-                    consumer.ack_floor_consumer_seq = consumer.delivered_consumer_seq;
-                    consumer.ack_floor_stream_seq = purge_floor;
-                } else {
-                    js_recompute_ack_floor(consumer);
-                }
-                if had_pending {
-                    consumer.ack_last_active = Some(now.clone());
-                }
-            }
+            js_purge_all_consumers(stream, stream.first_seq);
         } else {
             // Follow `stream.purgeLocked` -> `consumer.purge` for filtered,
             // seq, and keep purges. `start` matches the upstream new first
@@ -5397,19 +5399,28 @@ impl State {
             .get("allow_rollup_hdrs")
             .and_then(Value::as_bool)
             .unwrap_or(false);
-        if allow_rollup
-            && js_header_value(headers, "Nats-Rollup")
-                .is_some_and(|value| value.eq_ignore_ascii_case("sub"))
-        {
-            let rolled_up: Vec<(u64, String)> = stream
-                .messages
-                .iter()
-                .filter(|(_, message)| message.subject == subject)
-                .map(|(seq, message)| (*seq, message.subject.clone()))
-                .collect();
-            for (seq, subject) in rolled_up {
-                stream.messages.remove(&seq);
-                js_terminate_pending_for_removed_message(stream, seq, &subject);
+        if allow_rollup {
+            let rollup = js_header_value(headers, "Nats-Rollup");
+            if rollup.is_some_and(|value| value.eq_ignore_ascii_case("sub")) {
+                let rolled_up: Vec<(u64, String)> = stream
+                    .messages
+                    .iter()
+                    .filter(|(_, message)| message.subject == subject)
+                    .map(|(seq, message)| (*seq, message.subject.clone()))
+                    .collect();
+                for (seq, subject) in rolled_up {
+                    stream.messages.remove(&seq);
+                    js_terminate_pending_for_removed_message(stream, seq, &subject);
+                }
+            } else if rollup.is_some_and(|value| value.eq_ignore_ascii_case("all")) {
+                // Upstream `processJetStreamMsgWithRollup` for rollup "all"
+                // calls stream.purgeLocked(Keep:0, no subject) before storing
+                // the new message, then runs consumer.purge on every consumer.
+                let new_first_seq = stream.last_seq.saturating_add(1);
+                stream.messages.clear();
+                stream.first_seq = new_first_seq;
+                stream.first_ts = None;
+                js_purge_all_consumers(stream, new_first_seq);
             }
         }
         if max_per_subject > 0 {

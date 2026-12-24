@@ -2,6 +2,14 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.174.0] - 2026-12-24
+
+- **实现 `Nats-Rollup: all`（此前仅处理`sub`）（S163）**：上游`processJetStreamMsgWithRollup`对`rollupAll`调用`stream.purgeLocked(Keep:0)`清除整个stream、收束所有consumer pending/floor，再存新消息。候选`js_store_message`仅识别`sub`，`all`被忽略，旧消息与pending全部遗留。
+- **S163（先失败后修复）**：memory stream ORDERS allow_rollup true；发orders.a olda(seq1)、orders.b oldb(seq2)，push R32 filter orders.>收到两条且不ACK；用官方async-nats `publish_with_headers`发送`Nats-Rollup: all`的新orders.c allnew(seq3)。修复前候选/参考差异：memory/bytes116 vs60、messages3 vs1、first_seq1 vs3、num_subjects3 vs1、ack_floor0/0 vs3/3、num_ack_pending2 vs0。
+- **修复**：把v0.165全量purge的consumer收束逻辑抽为`js_purge_all_consumers(stream,new_first_seq)`（推进next_seq/delivered_stream_seq、清除floor内pending、pending空设floor为最后delivered/newFirst-1、写ack_last_active），STREAM.PURGE全量分支复用；`js_store_message` rollup为`all`时先`stream.messages.clear()`、设`first_seq=last_seq+1`/first_ts None，再调用helper，然后正常存新seq3。`sub`路径保持逐subject删除+scoped pending终结。
+- **修复后**：参考/候选均R32 delivered3/3、ack_floor3/3带last_active、num_ack_pending0、num_redelivered0、num_pending0；stream messages1、bytes60、first_seq3、last_seq3、num_subjects1、无num_deleted；顶层memory60/bytes60；1 normalized event PASS。无效rollup header值的错误响应尚未实现/验证。
+- Rust总 **231**、参考差分 **126/501**（raw 2 + 官方 async-nats 124，S40–S163）；fmt/clippy/全量回归/干净 WSL 通过；rollup keep/非法值、通配/seq/keep purge、极低速调度、sample_frequency、limits完整继承、持久化/集群等仍缺，**1.0 未达到**。
+
 ## [0.173.0] - 2026-12-24
 
 - **扩展filtered purge官方差分到多条pending与中间删除（S162，无服务端改动）**：memory stream ORDERS发布4条`orders.a a1`(1)、`orders.b b1`(2)、`orders.a a2`(3)、`orders.b b2`(4)，push `R31` filter`orders.*`收到四条且全部暂不ACK；调用`stream.purge().filter("orders.a")`只删除seq1与seq3（含中间pending a2），保留seq2/seq4 pending。该场景覆盖v0.166.0实现的filtered purge较复杂pending保留、floor与stream state路径。

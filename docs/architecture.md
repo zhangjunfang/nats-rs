@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.173.0）
+# 架构与并发模型（v0.174.0）
 
 ## 模块
 
@@ -91,11 +91,13 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.173.0 的事务边界
+## v0.174.0 的事务边界
+
+- **`Nats-Rollup: all`全流rollup实现（S163）**：上游`processJetStreamMsgWithRollup`对rollupAll调用`purgeLocked(Keep:0)`，清除全部消息、收束所有consumer pending/floor，再存储新消息。Rust抽出`js_purge_all_consumers(stream,new_first_seq)`（v0.165全量purge API分支复用同一函数）：对每个consumer `next_seq=max`、`delivered_stream_seq=max(next_seq-1)`、retain仅`stream_seq>new_first_seq-1`的pending、pending空时`ack_floor_consumer_seq=delivered_consumer_seq`且`ack_floor_stream_seq=new_first_seq-1`、原pending非空则写ack_last_active。`js_store_message`检测到allow_rollup且Nats-Rollup为all时先`messages.clear`、`first_seq=last_seq+1`、`first_ts=None`、调用helper，随后按正常next_seq存新消息；`sub`路径保持逐subject scoped pending终结。S163修复前候选留下3条消息/3 subjects/2 pending/floor0，修复后R32 delivered3/3、floor3/3带last_active、pending0；stream messages1/bytes60/first_seq3/last_seq3/num_subjects1。rollup keep与非法header值错误响应尚未实现/验证。
 
 - **filtered purge的多pending/中间删除扩展验证（S162，无代码变更）**：v0.166.0实现的非全量purge路径在wider消费者场景按is_wider运行。S162 memory stream ORDERS发布orders.a a1(1)、orders.b b1(2)、orders.a a2(3)、orders.b b2(4)，push R31 filter orders.*收到全部且不ACK；`stream.purge().filter("orders.a")`删除seq1、3（中间pending a2），保留seq2、4 pending。参考/候选一致：R31 delivered4/4、ack_floor1/1带last_active（删除seq3时first_consumer_seq3不等于adflr+1故不推进floor）、num_ack_pending2、redelivered0、pending0；stream messages2、bytes52、first_seq2、last_seq4、num_deleted1、num_subjects1；顶层memory52/bytes52。本轮只增加测试/文档；通配purge subject、多filter混合、seq/keep purge仍未验证。
 
-- **rollup删除路径的独立验证（S161，无代码变更）**：`allow_rollup_hdrs=true`时`Nats-Rollup: sub`由`js_store_message`收集同subject `(seq,subject)`逐个remove并调用`js_terminate_pending_for_removed_message`（v0.171.0已实现）。S161发`orders.a old1`后push R30收到old1不ACK；通过官方async-nats publish_with_headers发送`Nats-Rollup:sub`的新`orders.a rolled`。参考/候选均终结old1 pending、存储并交付rolled，ACK rolled后R30 delivered2/2、ack_floor2/2带last_active、ackpending0、redelivered0、pending0；stream messages1/bytes60（保存的rollup header计入记录大小）/first_seq2/last_seq2/num_subjects1/无num_deleted；顶层memory60/bytes60。该轮无服务端代码变更；rollup其它选项（all/keep等）未验证。
+- **rollup删除路径的独立验证（S161，无代码变更）**：`allow_rollup_hdrs=true`时`Nats-Rollup: sub`由`js_store_message`收集同subject `(seq,subject)`逐个remove并调用`js_terminate_pending_for_removed_message`（v0.171.0已实现）。S161发`orders.a old1`后push R30收到old1不ACK；通过官方async-nats publish_with_headers发送`Nats-Rollup:sub`的新`orders.a rolled`。参考/候选均终结old1 pending、存储并交付rolled，ACK rolled后R30 delivered2/2、ack_floor2/2带last_active、ackpending0、redelivered0、pending0；stream messages1/bytes60（保存的rollup header计入记录大小）/first_seq2/last_seq2/num_subjects1/无num_deleted；顶层memory60/bytes60。该轮无服务端代码变更；rollup `all`随后由v0.174.0 S163实现并验证，keep与非法header值仍未验证。
 
 - **per-subject限量与rollup删除的pending通知（S160）**：上游memory store删除消息（max_msgs_per_subject或rollup）同样触发storage remove callback→`decStreamPending`→scoped processTerm。Rust `js_store_message`此前`allow_rollup_hdrs`+`Nats-Rollup: sub`用`retain`直接丢弃匹配subject消息、`max_msgs_per_subject`循环只`stream.messages.remove`，均未调用helper。现在rollup先收集匹配的`(seq,subject)`再逐个remove并调用`js_terminate_pending_for_removed_message`；max_msgs_per_subject淘汰oldest后同样调用helper。S160验证max_msgs_per_subject=1：a1 pending未ACK时发a2驱逐a1，ACK a2后R29 delivered2/2、ack_floor2/2带last_active、ackpending0、redelivered0、pending0；stream messages1/bytes26/first_seq2/last_seq2/num_subjects1。rollup路径随后由v0.172.0 S161独立验证。
 

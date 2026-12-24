@@ -12246,6 +12246,97 @@ async fn run_official_filtered_purge_interior_pending_suite(
     vec![value]
 }
 
+async fn run_official_rollup_all_terminates_all_pending_suite(
+    binary: &Path,
+    client_port: u16,
+    monitor_port: u16,
+    store_dir: &Path,
+) -> Vec<Value> {
+    let child = Command::new(binary)
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &client_port.to_string(),
+            "-m",
+            &monitor_port.to_string(),
+            "--name",
+            "officialrollupallpending",
+            "--jetstream",
+            "--store_dir",
+            &store_dir.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap_or_else(|e| panic!("start {}: {e}", binary.display()));
+    let _guard = ChildGuard(child);
+    connect_with_timeout(client_port);
+    connect_with_timeout(monitor_port);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{client_port}"))
+        .await
+        .expect("connect");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            allow_rollup: true,
+            ..Default::default()
+        })
+        .await
+        .expect("create rollup-all pending stream");
+    official_publish(&jetstream, "orders.a", b"olda").await;
+    official_publish(&jetstream, "orders.b", b"oldb").await;
+    let consumer: async_nats::jetstream::consumer::PushConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::push::Config {
+            durable_name: Some("R32".to_owned()),
+            deliver_subject: "_INBOX.s163.delivery".to_owned(),
+            filter_subject: "orders.>".to_owned(),
+            deliver_policy: async_nats::jetstream::consumer::DeliverPolicy::All,
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ack_wait: Duration::from_secs(30),
+            ..Default::default()
+        })
+        .await
+        .expect("create rollup-all pending consumer");
+    let mut messages = consumer
+        .messages()
+        .await
+        .expect("subscribe rollup-all pending messages");
+    wait_push_bound(monitor_port);
+    for expected in [&b"olda"[..], b"oldb"] {
+        let message = tokio::time::timeout(Duration::from_secs(2), messages.next())
+            .await
+            .expect("rollup-all old delivery timeout")
+            .expect("rollup-all messages ended")
+            .expect("rollup-all old delivery error");
+        assert_eq!(message.payload.as_ref(), expected);
+    }
+    let mut headers = async_nats::HeaderMap::new();
+    headers.insert("Nats-Rollup", "all");
+    jetstream
+        .publish_with_headers("orders.c", headers, b"allnew".to_vec().into())
+        .await
+        .expect("official nats.rs rollup-all publish request")
+        .await
+        .expect("official nats.rs rollup-all publish ack");
+    let new_message = tokio::time::timeout(Duration::from_secs(2), messages.next())
+        .await
+        .expect("rollup-all new delivery timeout")
+        .expect("rollup-all messages ended")
+        .expect("rollup-all new delivery error");
+    assert_eq!(new_message.payload.as_ref(), b"allnew");
+    new_message.ack().await.expect("ack rollup-all survivor");
+    client.flush().await.expect("flush rollup-all ack");
+    tokio::time::sleep(Duration::from_millis(80)).await;
+    let mut value = http_json(monitor_port, "/jsz?consumers=1");
+    normalize(&mut value, "");
+    vec![value]
+}
+
 async fn run_official_rate_limit_nak_reserved_redelivery_suite(
     binary: &Path,
     client_port: u16,
@@ -17093,6 +17184,52 @@ async fn s162_filtered_purge_with_interior_removed_pending_preserves_later_pendi
     assert_eq!(a[0]["bytes"], 52);
     eprintln!(
         "S162 four delivered pending a1,b1,a2,b2; purge filter orders.a removes interior pending a2 while retaining b1,b2; final reference/candidate normalized event: PASS (1 normalized event)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s163_rollup_all_terminates_all_existing_pending_official_nats_rs_client_reference_differential()
+ {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s163");
+    let ports = four_ports();
+    let a =
+        run_official_rollup_all_terminates_all_pending_suite(&reference, ports[0], ports[1], &dir)
+            .await;
+    let b =
+        run_official_rollup_all_terminates_all_pending_suite(&candidate, ports[2], ports[3], &dir)
+            .await;
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(a.len(), 1);
+    assert_eq!(b.len(), 1);
+    if a[0] != b[0] {
+        let mut d = Vec::new();
+        json_differences(&a[0], &b[0], "", &mut d);
+        panic!("S163 rollup-all pending consumer mismatch: {d:#?}");
+    }
+    let detail = &a[0]["account_details"][0]["stream_detail"][0]["consumer_detail"][0];
+    assert_eq!(detail["name"], "R32");
+    assert_eq!(detail["delivered"]["consumer_seq"], 3);
+    assert_eq!(detail["delivered"]["stream_seq"], 3);
+    assert_eq!(detail["ack_floor"]["consumer_seq"], 3);
+    assert_eq!(detail["ack_floor"]["stream_seq"], 3);
+    assert!(detail["ack_floor"].get("last_active").is_some());
+    assert_eq!(detail["num_ack_pending"], 0);
+    assert_eq!(detail["num_redelivered"], 0);
+    assert_eq!(detail["num_pending"], 0);
+    let stream_state = &a[0]["account_details"][0]["stream_detail"][0]["state"];
+    assert_eq!(stream_state["messages"], 1);
+    assert_eq!(stream_state["bytes"], 60);
+    assert_eq!(stream_state["first_seq"], 3);
+    assert_eq!(stream_state["last_seq"], 3);
+    assert_eq!(stream_state["num_subjects"], 1);
+    assert!(stream_state.get("num_deleted").is_none());
+    assert_eq!(a[0]["memory"], 60);
+    assert_eq!(a[0]["bytes"], 60);
+    eprintln!(
+        "S163 Nats-Rollup all removes all existing olda/oldb pending while storing/delivering allnew; R32 ACKs survivor and final reference/candidate match: PASS (1 normalized event)"
     );
 }
 
