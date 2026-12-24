@@ -833,5 +833,14 @@
 - **真实修复**：ACCOUNT.INFO响应`api.total/errors`从固定0改为`state.js_api_total/js_api_errors`。修复后参考/候选typed Account所有被比较字段一致，1 normalized event；同时为reserved_memory提供typed客户端解析证据。
 - **v0.170.0 计数**：Rust总 **227**、参考差分 **122测试 / 497 normalized events**（raw Rust2 + 官方 async-nats120，S40–S159）；干净WSL通过；1.0仍未达到。
 
+### v0.171.0 新增：S160 max_msgs_per_subject旧驱逐pending终结
+
+`s160_max_msgs_per_subject_eviction_terminates_pending_official_nats_rs_client_reference_differential`：
+
+- 官方`async-nats 0.53.0` memory stream `ORDERS` `max_messages_per_subject=1`，发`orders.a` a1(seq1)后push `R29` explicit/ackwait30s收到a1不ACK；再发同subject a2(seq2)触发旧驱逐并交付a2，ACK a2等80ms观察`/jsz?consumers=1`。
+- 修复前差异：参考ack_floor2/2、num_ack_pending0；候选ack_floor0/0、num_ack_pending1（a1悬挂）。修复后参考/候选R29 delivered2/2、ack_floor2/2带last_active、ackpending0、redelivered0、pending0；stream messages1、bytes26、first_seq2、last_seq2、num_subjects1、无num_deleted；顶层memory26/bytes26，1 normalized event。
+- **真实修复**：rollup删除收集`(seq,subject)`逐个remove并调用helper；max_msgs_per_subject淘汰oldest后调用helper。仅per-subject路径由S160官方验证，rollup路径未单独验证。
+- **v0.171.0 计数**：Rust总 **228**、参考差分 **123测试 / 498 normalized events**（raw Rust2 + 官方 async-nats121，S40–S160）；干净WSL通过；1.0仍未达到。
+
 ### 1.0 release 门禁
 新增 [release-1.0-readiness.md](release-1.0-readiness.md)：当前仅单节点内存与部分协议/监控/安全子集，持久化、集群、完整JetStream/ordered/账户/传输等 P0 未完成，**未达到1.0，不创建v1.0.0**。官方多语言客户端测试矩阵、集中重构、性能A/B仅在达到1.0后启动，本轮未执行也不声称通过。

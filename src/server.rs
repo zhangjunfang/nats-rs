@@ -5401,9 +5401,16 @@ impl State {
             && js_header_value(headers, "Nats-Rollup")
                 .is_some_and(|value| value.eq_ignore_ascii_case("sub"))
         {
-            stream
+            let rolled_up: Vec<(u64, String)> = stream
                 .messages
-                .retain(|_, message| message.subject != subject);
+                .iter()
+                .filter(|(_, message)| message.subject == subject)
+                .map(|(seq, message)| (*seq, message.subject.clone()))
+                .collect();
+            for (seq, subject) in rolled_up {
+                stream.messages.remove(&seq);
+                js_terminate_pending_for_removed_message(stream, seq, &subject);
+            }
         }
         if max_per_subject > 0 {
             let limit = max_per_subject as usize;
@@ -5418,7 +5425,9 @@ impl State {
                     break;
                 }
                 if let Some(oldest) = matching.first().copied() {
-                    stream.messages.remove(&oldest);
+                    if let Some(removed) = stream.messages.remove(&oldest) {
+                        js_terminate_pending_for_removed_message(stream, oldest, &removed.subject);
+                    }
                 } else {
                     break;
                 }

@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.170.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.171.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1591,3 +1591,10 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S159**：official typed `jetstream.query_account().await`；创建memory stream ORDERS max_bytes25后，参考Account memory0/storage0/reserved_memory25/reserved_storage0/streams1/consumers0/requests total1/errors0；候选除requests.total0外一致。修复后响应api使用`state.js_api_total/js_api_errors`，参考/候选typed JSON字段完全相同，1 normalized event PASS。该测试也为此前仅S157覆盖的reserved_memory补充typed官方客户端解析证据。
 - **边界**：仅成功路径、单memory stream、max_bytes25；file reserved_storage/account info错误路径/tiers/inflight未单独验证。
 - **当前基线v0.170.0**：Rust总**227**、参考差分**122/497**（raw2+official async-nats120，S40–S159）；fmt/clippy/全量回归/干净WSL通过；版本v0.170.0、44场景/220图。
+
+## v0.171.0（S160：max_msgs_per_subject与rollup删除的pending通知）
+
+- **上游依据**：memory store删除per-subject超限/rollup消息仍触发storage remove callback→`storeUpdates`→`decStreamPending`→scoped processTerm；候选helper此前只接入max_msgs/max_bytes/TTL，rollup `retain`和max_msgs_per_subject手动remove缺失。
+- **S160**：先失败后修复。memory stream ORDERS max_msgs_per_subject=1，发orders.a a1 seq1后push R29 explicit/ackwait30s收到a1不ACK；发orders.a a2 seq2触发a1驱逐并交付a2，ACK a2等80ms。修复前参考ack_floor2/2、ackpending0 vs候选ack_floor0/0、ackpending1。修复后R29 delivered2/2、floor2/2带last_active、ackpending0、redelivered0、pending0；stream messages1、bytes26、first_seq2、last_seq2、num_subjects1、无num_deleted；顶层memory26/bytes26；1 normalized event PASS。
+- **修复**：`allow_rollup_hdrs`+`Nats-Rollup: sub`收集`(seq,subject)`逐个remove并调用helper；`max_msgs_per_subject`淘汰oldest后同样调用`js_terminate_pending_for_removed_message`。仅max_msgs_per_subject由S160验证；rollup未单独官方验证。
+- **当前基线v0.171.0**：Rust总**228**、参考差分**123/498**（raw2+official async-nats121，S40–S160）；fmt/clippy/全量回归/干净WSL通过；版本v0.171.0、44场景/220图。

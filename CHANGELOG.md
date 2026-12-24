@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.171.0] - 2026-12-24
+
+- **修复max_msgs_per_subject与rollup删除路径未终结consumer pending（S160）**：上游memory store对同subject超限最旧消息或rollup删除同样通过storage remove callback→`decStreamPending`终结pending。候选`js_store_message`早期`allow_rollup_hdrs`的`Nats-Rollup: sub`使用`retain`直接删消息，`max_msgs_per_subject`循环也只删`stream.messages`，都未调用`js_terminate_pending_for_removed_message`；此前v0.167 helper只接入max_msgs/max_bytes/TTL。
+- **S160（先失败后修复）**：memory stream ORDERS `max_msgs_per_subject=1`，发布`orders.a`值`a1`(seq1)，push `R29` explicit/ackwait30s收到a1不ACK；再发同subject `a2`(seq2)触发同subject旧驱逐并交付a2，ACK a2后观察`/jsz?consumers=1`。修复前差异：参考ack_floor2/2、num_ack_pending0；候选ack_floor0/0、num_ack_pending1（a1悬挂）。修复后参考/候选均R29 delivered2/2、ack_floor2/2带last_active、num_ack_pending0、num_redelivered0、num_pending0；stream messages1、bytes26、first_seq2、last_seq2、num_subjects1、无num_deleted；顶层memory26/bytes26，1 normalized event PASS。
+- **修复**：`allow_rollup_hdrs`+`Nats-Rollup: sub`路径先收集该subject的`(seq,subject)`再逐个remove并调用`js_terminate_pending_for_removed_message`；`max_msgs_per_subject`淘汰最旧时同样在remove后调用helper。仅max_msgs_per_subject旧驱逐有S160官方差分；rollup路径未单独官方验证。
+- Rust总 **228**、参考差分 **123/498**（raw 2 + 官方 async-nats 121，S40–S160）；fmt/clippy/全量回归/干净 WSL 通过；rollup独立差分、通配/多filter/seq/keep purge、极低速调度、sample_frequency、limits完整继承、持久化/集群等仍缺，**1.0 未达到**。
+
 ## [0.170.0] - 2026-12-24
 
 - **修复 JetStream API `ACCOUNT.INFO` 的 `api.total/errors` 硬编码0（S159）**：使用官方`async-nats 0.53.0` typed `jetstream.query_account().await`验证ACCOUNT.INFO可反序列化并报告reserved_memory。创建memory stream ORDERS max_bytes25后，参考typed Account `reserved_memory=25,reserved_storage=0,streams=1,consumers=0,memory=0,requests.total=1,requests.errors=0`；候选除`requests.total=0`外均一致（候选响应`api`里的total/errors此前固定0）。
