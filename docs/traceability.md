@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.201.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.202.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1803,3 +1803,10 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S190先失败后修复**：official async-nats memory ORDERS retention Limits；typed update_stream设WorkQueue参考typed错误JetStream code500/ErrorCode(10052)/description stream configuration update can not change retention policy to/from workqueue；typed get_stream info的config.retention仍Limits。候选修复前返回Ok并显示WorkQueue。
 - **修复**：STREAM.UPDATE合并前保存旧config.retention（缺省limits），合并后在storage检查后、sealed检查前比较有效retention；不同且任一侧为workqueue返回js_error("stream_update_response",500,10052,上述description)，不修改stream。修复后typed错误及最终Limits与参考一致，1 normalized event PASS。其它retention/update路径仍待审计。
 - **当前基线v0.201.0**：Rust总**258**、参考差分**153/528**（raw2+official async-nats151，S40–S190）；fmt/clippy/全量回归/干净WSL通过；版本v0.201.0、44场景/220图；**0.200.0、0.201.0仍不是1.0**。
+
+## v0.202.0（S191：STREAM.UPDATE非法discard_new_per_subject组合拒绝）
+
+- **上游依据**：stream.go configUpdateCheckLocked retention后：cfg.DiscardNewPer必须Discard==DiscardNew，否则NewJSStreamInvalidConfigError("discard new per subject requires discard new policy to be set")（code500/err_code10052）；还要求MaxMsgsPer>0，否则"discard new per subject requires max msgs per subject > 0"。候选未校验。
+- **S191先失败后修复**：official async-nats memory ORDERS discard Old/max_messages_per_subject=-1/discard_new_per_subject=false；typed update设true参考typed错误JetStream code500/ErrorCode(10052)/description discard new per subject requires discard new policy to be set；typed get_stream info保持Old/false/-1。候选修复前返回Ok且typed info显示true。
+- **修复**：STREAM.UPDATE在retention检查后、sealed检查前，对有效discard_new_per_subject==true分别校验discard=="new"与max_msgs_per_subject>0，不满足返回js_error("stream_update_response",500,10052,各自description)，不修改stream。修复后typed错误及最终Old/false/-1与参考一致，1 normalized event PASS。max_msgs_per_subject<=0分支已实现未单独官方验证；CREATE同名校验未实现/验证，其它update限制待审计。
+- **当前基线v0.202.0**：Rust总**259**、参考差分**154/529**（raw2+official async-nats152，S40–S191）；fmt/clippy/全量回归/干净WSL通过；版本v0.202.0、44场景/220图；**不是1.0**。

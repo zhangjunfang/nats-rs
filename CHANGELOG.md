@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.202.0] - 2026-12-25
+
+- **修复STREAM.UPDATE可启用discard_new_per_subject的非法组合（S191）**：上游`stream.go configUpdateCheckLocked`在retention检查后校验新配置：若cfg.DiscardNewPer为true，必须cfg.Discard==DiscardNew，否则NewJSStreamInvalidConfigError("discard new per subject requires discard new policy to be set")（code500/err_code10052）；另要求cfg.MaxMsgsPer>0，否则"discard new per subject requires max msgs per subject > 0"。候选STREAM.UPDATE仅合并update，未校验该组合，错误启用discard_new_per_subject=true而discard仍Old、max_msgs_per_subject=-1。
+- **S191（先失败后修复）**：official async-nats创建memory ORDERS，storage Memory、discard Old、max_messages_per_subject=-1、discard_new_per_subject=false；typed update_stream尝试把discard_new_per_subject设true，其余保持Old/-1。参考返回typed错误`JetStream(Error { code: 500, err_code: ErrorCode(10052), description: Some("discard new per subject requires discard new policy to be set") })`，typed get_stream info保持discard=Old、discard_new_per_subject=false、max_messages_per_subject=-1。候选修复前返回Ok并把typed info显示discard_new_per_subject=true。
+- **修复**：STREAM.UPDATE在retention检查后、sealed检查前，对有效config.discard_new_per_subject==true分别校验discard=="new"与max_msgs_per_subject>0，不满足返回js_error("stream_update_response",500,10052,各自上游description)，不修改stream。修复后S191 typed错误code/err_code/description与最终Old/false/-1均与参考一致，1 normalized event PASS。max_msgs_per_subject<=0分支已实现但未单独官方验证；CREATE同名校验仍未实现/验证，TTL/schedules等其它update限制仍待审计。
+- Rust总 **259**、参考差分 **154/529**（raw 2 + 官方 async-nats 152，S40–S191）；fmt/clippy/全量回归/干净 WSL 通过；rollup keep、极低速调度、持久化/集群等仍缺，**1.0 未达到**。
+
 ## [0.201.0] - 2026-12-25
 
 - **修复STREAM.UPDATE可把retention改为WorkQueue（S190）**：上游`stream.go configUpdateCheckLocked`在storage检查后、sealed检查前检查retention变化：若old或new为WorkQueue且二者不同，返回NewJSStreamInvalidConfigError("stream configuration update can not change retention policy to/from workqueue")（code500/err_code10052）。Limits↔Interest允许；不可从Limits/Interest改为WorkQueue，也不可从WorkQueue改出。候选只合并update，未校验该不变式，错误把memory limits stream的typed config保留策略改成WorkQueue。

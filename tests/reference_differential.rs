@@ -14285,6 +14285,81 @@ async fn run_official_update_cannot_change_retention_to_workqueue_suite(
     vec![json!({"rejection": rejection, "retention_after": retention_after})]
 }
 
+async fn run_official_update_discard_new_per_subject_requires_discard_new_suite(
+    binary: &Path,
+    client_port: u16,
+    monitor_port: u16,
+    store_dir: &Path,
+) -> Vec<Value> {
+    let child = Command::new(binary)
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &client_port.to_string(),
+            "-m",
+            &monitor_port.to_string(),
+            "--name",
+            "officialupdatediscardnewrequiresnew",
+            "--jetstream",
+            "--store_dir",
+            &store_dir.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap_or_else(|e| panic!("start {}: {e}", binary.display()));
+    let _guard = ChildGuard(child);
+    connect_with_timeout(client_port);
+    connect_with_timeout(monitor_port);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{client_port}"))
+        .await
+        .expect("connect");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            discard: async_nats::jetstream::stream::DiscardPolicy::Old,
+            max_messages_per_subject: -1,
+            discard_new_per_subject: false,
+            ..Default::default()
+        })
+        .await
+        .expect("create limits/discard old stream before invalid per-subject update");
+    let rejection = match jetstream
+        .update_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            discard: async_nats::jetstream::stream::DiscardPolicy::Old,
+            max_messages_per_subject: -1,
+            discard_new_per_subject: true,
+            ..Default::default()
+        })
+        .await
+    {
+        Ok(_) => "unexpected-ok".to_owned(),
+        Err(error) => format!("error: {error:?}"),
+    };
+    let mut after_stream = jetstream
+        .get_stream("ORDERS")
+        .await
+        .expect("get stream after invalid per-subject update");
+    let after = after_stream
+        .info()
+        .await
+        .expect("typed stream info after invalid per-subject update");
+    let discard_after = format!("{:?}", after.config.discard);
+    vec![json!({
+        "rejection": rejection,
+        "discard_after": discard_after,
+        "discard_new_per_subject_after": after.config.discard_new_per_subject,
+        "max_messages_per_subject_after": after.config.max_messages_per_subject,
+    })]
+}
+
 async fn run_official_rate_limit_nak_reserved_redelivery_suite(
     binary: &Path,
     client_port: u16,
@@ -20334,6 +20409,43 @@ async fn s190_update_cannot_change_retention_to_or_from_workqueue_official_nats_
     assert_eq!(a[0]["retention_after"], "Limits");
     eprintln!(
         "S190 typed update from Limits retention to WorkQueue is rejected as JetStream code500/ErrorCode(10052) stream configuration update can not change retention policy to/from workqueue; typed info remains Limits; reference/candidate match: PASS"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s191_update_discard_new_per_subject_requires_discard_new_policy_official_nats_rs_client_reference_differential()
+ {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s191");
+    let ports = four_ports();
+    let a = run_official_update_discard_new_per_subject_requires_discard_new_suite(
+        &reference, ports[0], ports[1], &dir,
+    )
+    .await;
+    let b = run_official_update_discard_new_per_subject_requires_discard_new_suite(
+        &candidate, ports[2], ports[3], &dir,
+    )
+    .await;
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(a.len(), 1);
+    assert_eq!(b.len(), 1);
+    if a[0] != b[0] {
+        let mut d = Vec::new();
+        json_differences(&a[0], &b[0], "", &mut d);
+        panic!("S191 update invalid discard_new_per_subject mismatch: {d:#?}");
+    }
+    assert!(a[0]["rejection"].as_str().is_some_and(|value| {
+        value.contains("kind: JetStream(Error { code: 500")
+            && value.contains("ErrorCode(10052)")
+            && value.contains("discard new per subject requires discard new policy to be set")
+    }));
+    assert_eq!(a[0]["discard_after"], "Old");
+    assert_eq!(a[0]["discard_new_per_subject_after"], false);
+    assert_eq!(a[0]["max_messages_per_subject_after"], -1);
+    eprintln!(
+        "S191 update enabling discard_new_per_subject without discard=new (discard=Old/max_msgs_per_subject=-1) is rejected as JetStream code500/ErrorCode(10052) discard new per subject requires discard new policy to be set; typed flags remain false; reference/candidate match: PASS"
     );
 }
 

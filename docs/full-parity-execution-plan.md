@@ -2,12 +2,12 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.201.0）
+## 已验证基线（v0.202.0）
 
-- Rust 测试 258 通过；参考差分 153 测试 / 528 normalized events；官方 async-nats harness 151 个，S40–S190。
+- Rust 测试 259 通过；参考差分 154 测试 / 529 normalized events；官方 async-nats harness 152 个，S40–S191。
 - 官方 reference 固定 nats-server v2.15.4，SHA256 `4ef06dde54af54896b9ea41baf3a1a72ff45ef7de4f345ea73e7d9f987086e7c`。
-- 干净 WSL 证据在 `artifacts/verification/v0.201.0/`。
-- v0.167–v0.180见历史；v0.181–v0.183处理discard-new/rollup限制；v0.184实现max_bytes替换判定(S173)；v0.185–v0.188补purge相关证据；v0.189–v0.191扩展wildcard/多filter purge证据；v0.192/193补discard=new替换证据；v0.194实现deny_purge拒绝(S183)；v0.195实现deny_delete拒绝(S184)；v0.196/197实现sealed创建/purge/delete拒绝(S185/186)；v0.198实现不可解封及sealed配置规范化(S187)；v0.199实现deny flags不可取消(S188)；v0.200实现storage类型不可变(S189)；v0.201实现retention不可入/出WorkQueue(S190)。
+- 干净 WSL 证据在 `artifacts/verification/v0.202.0/`。
+- v0.167–v0.180见历史；v0.181–v0.183处理discard-new/rollup限制；v0.184实现max_bytes替换判定(S173)；v0.185–v0.188补purge相关证据；v0.189–v0.191扩展wildcard/多filter purge证据；v0.192/193补discard=new替换证据；v0.194实现deny_purge拒绝(S183)；v0.195实现deny_delete拒绝(S184)；v0.196/197实现sealed创建/purge/delete拒绝(S185/186)；v0.198实现不可解封及sealed配置规范化(S187)；v0.199实现deny flags不可取消(S188)；v0.200实现storage类型不可变(S189)；v0.201实现retention不可入/出WorkQueue(S190)；v0.202实现update非法discard_new_per_subject组合拒绝(S191)。
 
 ## 阶段 A：完成当前 rate_limit 语义（第一优先）
 
@@ -52,9 +52,10 @@
 39. 已覆盖（v0.199.0）：deny_delete=true时update设false被拒为500/10052 stream configuration update can not cancel deny message deletes；deny_purge=true时update设false被拒为500/10052 stream configuration update can not cancel deny purge；最终两flags保持true（S188）。
 40. 已覆盖（v0.200.0）：memory stream typed update storage=File被拒为500/10052 stream configuration update can not change storage type，typed info仍Memory（S189）。
 41. 已覆盖（v0.201.0）：Limits retention typed update为WorkQueue被拒为500/10052 stream configuration update can not change retention policy to/from workqueue，typed info仍Limits（S190）。
-42. 下一差分：Limits↔Interest允许转换、WorkQueue初始retention相关行为、TTL/schedules等其它update限制、sealed下消费者创建/发布限制；rollup keep；file storage/restart/account info错误路径；极低 bps长期调度；等待中 TERM/WPI/配置更新；多消费者独立 bucket；consumer删除/pause/max_ack_pending变化。
-43. 若差分不符，先修 debt/reservation 或 stream-consumer 状态机并回归 S138–S190。
-44. 完成标准：确定性官方差分、干净 WSL、同步版本与文档。
+42. 已覆盖（v0.202.0）：discard=Old/max_msgs_per_subject=-1时update设discard_new_per_subject=true被拒为500/10052 discard new per subject requires discard new policy to be set；typed info保持Old/false/-1（S191）。max_msgs_per_subject<=0分支未单独验证。
+43. 下一差分：CREATE非法discard_new_per_subject组合、update max_msgs_per_subject<=0分支、Limits↔Interest允许转换、TTL/schedules等其它update限制；rollup keep；file storage/restart/account info错误路径；极低 bps长期调度；等待中 TERM/WPI/配置更新；多消费者独立 bucket；consumer删除/pause/max_ack_pending变化。
+44. 若差分不符，先修 debt/reservation 或 stream-consumer 状态机并回归 S138–S191。
+45. 完成标准：确定性官方差分、干净 WSL、同步版本与文档。
 
 ## 阶段 B：sample_frequency
 

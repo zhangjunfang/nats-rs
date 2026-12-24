@@ -1086,5 +1086,13 @@
 - **真实修复**：STREAM.UPDATE合并前保存旧config.retention（缺省limits），合并后在storage检查后、sealed检查前比较有效retention；不同且任一侧为workqueue返回js_error("stream_update_response",500,10052,上述description)，不修改stream。修复后typed错误code/err_code/description及最终Limits与参考一致，1 normalized event。其它retention/update路径仍待审计。
 - **v0.201.0 计数**：Rust总 **258**、参考差分 **153测试 / 528 normalized events**（raw Rust2 + 官方 async-nats151，S40–S190）；干净WSL通过；1.0仍未达到。
 
+### v0.202.0 新增：S191 STREAM.UPDATE非法discard_new_per_subject组合拒绝
+
+`s191_update_discard_new_per_subject_requires_discard_new_policy_official_nats_rs_client_reference_differential`：
+
+- 官方`async-nats 0.53.0` memory ORDERS discard Old/max_messages_per_subject=-1/discard_new_per_subject=false；typed update设discard_new_per_subject=true参考typed错误`JetStream(Error { code: 500, err_code: ErrorCode(10052), description: Some("discard new per subject requires discard new policy to be set") })`；typed get_stream info保持discard=Old、discard_new_per_subject=false、max_messages_per_subject=-1。候选修复前返回Ok且typed info显示true。
+- **真实修复**：STREAM.UPDATE在retention检查后、sealed检查前，对有效discard_new_per_subject==true分别校验discard=="new"与max_msgs_per_subject>0，不满足返回js_error("stream_update_response",500,10052,各自description)，不修改stream。修复后typed错误及最终Old/false/-1与参考一致，1 normalized event。max_msgs_per_subject<=0分支已实现未单独官方验证；CREATE同名校验未实现/验证，其它update限制待审计。
+- **v0.202.0 计数**：Rust总 **259**、参考差分 **154测试 / 529 normalized events**（raw Rust2 + 官方 async-nats152，S40–S191）；干净WSL通过；1.0仍未达到。
+
 ### 1.0 release 门禁
 新增 [release-1.0-readiness.md](release-1.0-readiness.md)：当前仅单节点内存与部分协议/监控/安全子集，持久化、集群、完整JetStream/ordered/账户/传输等 P0 未完成，**未达到1.0，不创建v1.0.0**。官方多语言客户端测试矩阵、集中重构、性能A/B仅在达到1.0后启动，本轮未执行也不声称通过。

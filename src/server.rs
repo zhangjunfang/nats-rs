@@ -4807,6 +4807,33 @@ fn handle_js_api(
                 "stream configuration update can not change retention policy to/from workqueue",
             ));
         }
+        if config
+            .get("discard_new_per_subject")
+            .and_then(Value::as_bool)
+            == Some(true)
+        {
+            if config.get("discard").and_then(Value::as_str) != Some("new") {
+                return Some(js_error(
+                    kind,
+                    500,
+                    10052,
+                    "discard new per subject requires discard new policy to be set",
+                ));
+            }
+            if config
+                .get("max_msgs_per_subject")
+                .and_then(Value::as_i64)
+                .unwrap_or(-1)
+                <= 0
+            {
+                return Some(js_error(
+                    kind,
+                    500,
+                    10052,
+                    "discard new per subject requires max msgs per subject > 0",
+                ));
+            }
+        }
         if was_sealed && update_sealed != Some(true) {
             return Some(js_error(
                 kind,
