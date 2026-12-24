@@ -1887,6 +1887,24 @@ fn js_record_size(subject: &str, headers: Option<&[u8]>, payload: &[u8]) -> u64 
     (subject.len() + headers.map_or(0, <[u8]>::len) + payload.len() + 16) as u64
 }
 
+fn js_terminate_pending_for_removed_message(stream: &mut JsStream, seq: u64, subject: &str) {
+    // Upstream's storage update callback calls `decStreamPending(seq, subj)`
+    // for consumers whose filter matches the removed message, which turns a
+    // matching pending delivery into a scoped explicit termination.
+    let now = js_now();
+    for consumer in stream.consumers.values_mut() {
+        if !js_subject_matches_filters(subject, &consumer.filter_subjects) {
+            continue;
+        }
+        if let Some(pending) = consumer.pending.remove(&seq) {
+            if pending.store_pending {
+                js_recompute_ack_floor(consumer);
+            }
+            consumer.ack_last_active = Some(now.clone());
+        }
+    }
+}
+
 fn js_expire_stream(stream: &mut JsStream) {
     let max_age = stream
         .config
@@ -1907,7 +1925,9 @@ fn js_expire_stream(stream: &mut JsStream) {
         return;
     }
     for seq in expired {
-        stream.messages.remove(&seq);
+        if let Some(removed) = stream.messages.remove(&seq) {
+            js_terminate_pending_for_removed_message(stream, seq, &removed.subject);
+        }
     }
     if stream.messages.is_empty() {
         stream.first_seq = stream.last_seq.saturating_add(1);
@@ -5393,7 +5413,9 @@ impl State {
         if max_msgs >= 0 {
             while stream.messages.len() as i64 > max_msgs {
                 if let Some(oldest) = stream.messages.keys().next().copied() {
-                    stream.messages.remove(&oldest);
+                    if let Some(removed) = stream.messages.remove(&oldest) {
+                        js_terminate_pending_for_removed_message(stream, oldest, &removed.subject);
+                    }
                 } else {
                     break;
                 }
@@ -5417,6 +5439,7 @@ impl State {
                     break;
                 };
                 if let Some(removed) = stream.messages.remove(&oldest) {
+                    js_terminate_pending_for_removed_message(stream, oldest, &removed.subject);
                     total_bytes = total_bytes.saturating_sub(js_record_size(
                         &removed.subject,
                         removed.headers.as_deref(),

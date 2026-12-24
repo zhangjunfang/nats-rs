@@ -1,14 +1,14 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-23（Asia/Shanghai）
-评估基线：`nats-rs v0.166.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.167.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
 
 ## 结论
 
 **未达到 1.0 release；不创建 `v1.0.0` 标签或 release，继续 `0.x` 增量版本。**
 
-当前已对齐的是清晰的单节点内存子集，而不是 `nats-server v2.15.4` 的可替代实现。已通过官方 Rust `async-nats 0.53.0` 客户端的参考差分（S40–S155，116 个官方客户端 harness）证明已实现路径的协议/监控/状态机子集行为一致；但多个生产核心能力仍缺失，不能把子集零误差外推为全量 1:1。
+当前已对齐的是清晰的单节点内存子集，而不是 `nats-server v2.15.4` 的可替代实现。已通过官方 Rust `async-nats 0.53.0` 客户端的参考差分（S40–S156，117 个官方客户端 harness）证明已实现路径的协议/监控/状态机子集行为一致；但多个生产核心能力仍缺失，不能把子集零误差外推为全量 1:1。
 
 ## 门槛矩阵
 
@@ -29,7 +29,7 @@
 
 ## 执行门禁
 
-1. **当前已通过**：Rust 原生测试 + 官方 `async-nats 0.53.0` 对官方 `nats-server v2.15.4` 的参考差分；干净 WSL 环境每版重跑，证据在 `artifacts/verification/v0.166.0/summary.json`。
+1. **当前已通过**：Rust 原生测试 + 官方 `async-nats 0.53.0` 对官方 `nats-server v2.15.4` 的参考差分；干净 WSL 环境每版重跑，证据在 `artifacts/verification/v0.167.0/summary.json`。
 2. **1.0 前置**：补齐持久化、集群、完整 JetStream、完整账户安全/传输/配置与监控等 P0 能力，并用官方参考差分覆盖核心业务场景；在此之前不得把 `0.x` 或局部通过称为 1.0。
 3. **达到 1.0 后**：执行多语言官方客户端测试并修复暴露的问题；随后集中重构；之后执行性能 A/B 与各场景阈值，全部有干净可复现证据后再发布 `1.0.0`。
 4. 本评估不改变当前每轮的发布流程：保持 `0.x` 版本、代码/文档/标签同步、干净 WSL 验证、推送 GitHub。
@@ -152,3 +152,11 @@
 - **S155先失败后修复**：push R25精确filter`orders.a`，发布`orders.a`(1)/`orders.b`(2)，仅交付a；purge filter`orders.a`。第一版修复后仍差异：参考delivered.stream_seq2，候选1。原因是上游`o.sseq`推进到无剩余匹配的start=`slseq+1=3`，`writeStoreState`把store Delivered.Stream写为2。补齐`delivered_stream_seq=max(delivered_stream_seq,next_seq-1)`后参考/候选：delivered consumer1/stream2、ack_floor1/2（带last_active）、num_ack_pending0、num_redelivered0、num_pending0；stream messages1、bytes25、first_seq2、last_seq2、num_subjects1，1 normalized event。
 - **实现**：非全量purge handler按`filter_covers`及`subject_matches_filter`判定每个consumer的do_purge/is_wider/start；推进next_seq、delivered_stream_seq、asflr；删除floor内pending、推进adflr；is_wider且store无该seq时移除pending；pending空时收束floor；有移除时写ack_last_active。官方证据仅S154/S155的literal filter组合；通配filter、多filter混合、seq/keep、isWider缺失pending等尚未独立验证。
 - **计数**：Rust总 **223**、参考差分 **118/493**（raw2+official async-nats116，S40–S155）；fmt/clippy/全量回归/干净WSL通过；TTL/限量驱逐、极低速bps、sample_frequency、account/JetStream limits、file持久化、集群等P0未完成，**1.0仍未达到**；多语言/重构/性能A/B仍后置。
+
+## v0.167.0 状态更新：存储删除消息通知consumer终结pending（S156 max_msgs）
+
+- **上游依据**：`stream.go storeUpdates`约5674–5709行及storage remove callback（约5642–5656行）：memstore删除消息（包括max_msgs/max_bytes/TTL等）触发`stream.removeMsg`→`storeUpdates(md=-1,seq,subj)`，随后对匹配subject的consumer调用`decStreamPending(seq,subj)`（约7211–7240行）；若该seq在consumer pending中，异步`processTerm`按scoped explicit ACK删除pending并更新floor/ack活动时间。
+- **修复前证据**：S156候选与参考3处差异：`ack_floor.consumer_seq`参考2候选0；`ack_floor.stream_seq`参考2候选0；`num_ack_pending`参考0候选1。候选evict a后仍保留a的pending；ACK b后pending只剩悬挂a，floor无法推进。
+- **修复**：新增`js_terminate_pending_for_removed_message(stream,seq,subject)`，遍历consumer，仅在`js_subject_matches_filters(subject,filter_subjects)`时移除pending[seq]；`store_pending`为真重算floor，写`ack_last_active`。接入`max_msgs`淘汰最旧、`max_bytes`淘汰最旧、TTL过期删除；不清除`rate_reserved_message`快照/debt。
+- **官方差分**：S156 `max_msgs=1 discard old`，发布a后push R26收到a不ACK；发b驱逐a并交付b，ACK b后参考/候选：delivered2/2、ack_floor2/2带last_active、num_ack_pending0、num_redelivered0、num_pending0；stream messages1、bytes25、first_seq2、last_seq2、num_subjects1，1 normalized event PASS。Rust总 **224**、参考差分 **119/494**（raw2+official async-nats117，S40–S156）。
+- **边界**：只有max_msgs旧驱逐场景获官方证据；TTL、max_bytes、max_msgs_per_subject等驱逐路径虽调用同一helper但未单独官方验证；通配/seq/keep purge、极低速bps、sample_frequency、limits、持久化、集群等P0未完成，**1.0仍未达到**。

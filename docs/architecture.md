@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.166.0）
+# 架构与并发模型（v0.167.0）
 
 ## 模块
 
@@ -91,7 +91,9 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.166.0 的事务边界
+## v0.167.0 的事务边界
+
+- **存储删除通知consumer pending终结（S156）**：上游memstore删除消息触发storage remove callback，stream的`removeMsg/storeUpdates`按subject匹配consumer调用`decStreamPending(seq,subj)`；pending命中时异步`processTerm`按scoped explicit ACK清除pending并更新floor/ack活动时间。Rust新增`js_terminate_pending_for_removed_message(stream,seq,subject)`：遍历`stream.consumers`，只在`js_subject_matches_filters(subject,consumer.filter_subjects)`时移除`consumer.pending[seq]`；`store_pending==true`时`js_recompute_ack_floor`，写`ack_last_active=js_now()`；不触碰`rate_reserved_message`快照/debt（已选reservation仍按原timer交付）。helper接入TTL `js_expire_stream`的每条过期消息、`js_store_message`的max_msgs淘汰最旧循环、max_bytes淘汰最旧循环。S156只官方验证max_msgs旧驱逐：max_msgs=1，a已pending未ACK，发b驱逐a并交付b，ACK b后R26 delivered2/2、ack_floor2/2带last_active、ackpending0、redelivered0、pending0，stream messages1/bytes25/first_seq2/last_seq2。TTL和max_bytes路径未单独官方验证，不能外推为完整存储删除通知范围。
 
 - **filtered STREAM.PURGE 的 consumer.purge 实现（S154/S155）**：`STREAM.PURGE` handler非全量分支计算purge后剩余匹配subject的最小seq（`filtered_first`，无则为0）；逐consumer按上游规则判定：`purge_subject`为空(仅seq/keep)→do=true,is_wider=false,start=stream.first_seq；consumer无filter→do=true,is_wider=true,start=stream.first_seq；consumer有filters且任一`filter_covers(purge_subject,f)`→do=true，全部覆盖时start=filtered_first，否则is_wider=true start=stream.first_seq；否则若purge_subject匹配任一consumer filter→do=true,is_wider=true,start=stream.first_seq；其余skip。若start=0且!is_wider则start=lseq+1。随后`next_seq=max(next_seq,start)`、`delivered_stream_seq=max(delivered_stream_seq,next_seq-1)`（对应上游writeStoreState把Delivered.Stream写为o.sseq-1）、asflr=max(old,start-1)；删除pending中seq<=asflr的项并推进adflr；is_wider且store已无该seq的pending也删除并更新floor；pending清空则adflr=delivered_consumer_seq、asflr=start-1；有删除则写ack_last_active。Rust两处官方差分：S154 wider filter保留未删pending；S155 exact filter无剩余匹配时delivered.stream_seq写回为2（候选第一版仍为1，补齐max(next_seq-1)后通过）。未独立验证通配filter、多filter混合、seq/keep与isWider缺失pending路径。
 

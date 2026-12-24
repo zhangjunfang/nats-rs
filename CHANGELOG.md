@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.167.0] - 2026-12-24
+
+- **修复 max_msgs=旧消息驱逐未终结consumer pending（S156）**：上游 memstore 删除消息触发 storage remove callback → `stream.removeMsg`/`storeUpdates` → 按subject匹配consumer调用`decStreamPending(seq,subj)`；pending命中时异步`processTerm`（等价scoped explicit ACK）删除pending、推进floor并更新ack活动时间。候选此前`js_store_message`在max_msgs/max_bytes循环只删`stream.messages`，TTL `js_expire_stream`也只删消息，pending悬挂。
+- **S156（先失败后修复）**：memory stream `ORDERS` `max_msgs=1`（discard old默认），发布`orders.a`后创建push `R26` explicit/ack_wait30s并收到a（pending1，不ACK）；发布`orders.b`触发最旧a驱逐并交付b，ACK b后观察`/jsz`。修复前差异：参考ack_floor2/2含last_active、num_ack_pending0；候选ack_floor0/0、num_ack_pending1（a悬挂）。修复后参考/候选均delivered2/2、ack_floor2/2带last_active、num_ack_pending0、num_redelivered0、num_pending0；stream messages1、bytes25、first_seq2、last_seq2、num_subjects1，1 normalized event PASS。
+- **修复**：新增`js_terminate_pending_for_removed_message(stream,seq,subject)`，对匹配该subject的consumer（`js_subject_matches_filters`）移除同seq pending；`store_pending`为真时`js_recompute_ack_floor`，并记录`ack_last_active`。`max_msgs`淘汰最旧、`max_bytes`淘汰最旧和TTL过期删除路径均调用该helper；reservation快照不在此helper清除。仅max_msgs旧驱逐有S156官方差分，max_bytes/TTL路径未单独官方验证。
+- Rust总 **224**、参考差分 **119/494**（raw 2 + 官方 async-nats 117，S40–S156）；fmt/clippy/全量回归/干净 WSL 通过；极低速长期调度、TTL/max_bytes驱逐官方差分、通配/seq/keep purge、sample_frequency、account/JetStream limits、持久化/集群等仍缺，**1.0 未达到**。
+
 ## [0.166.0] - 2026-12-24
 
 - **补齐 filtered STREAM.PURGE 的 consumer 语义（S154/S155）**：上游 `consumer.purge(sseq,slseq,isWider)` 不仅用于全量 purge；过滤 purge 按 `isEqualOrSubsetMatch` / `isFilteredMatch` / `isFilterSubsetOf` 决定 doPurge、isWider 与 start，删除落在新 floor 内的 pending，并在 wider/filtered 场景按 store 存活状态保留未删除的 pending。候选此前非全量分支只删 stream messages，完全不动 consumer。

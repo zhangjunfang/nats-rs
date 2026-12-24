@@ -798,5 +798,14 @@
 - **真实修复**：非全量`STREAM.PURGE`根据`filter_covers`与`subject_matches_filter`对每个consumer判定do_purge/is_wider/start（无剩余匹配且非wider时start=lseq+1）；推进`next_seq`和`delivered_stream_seq=max(next_seq-1)`、更新floor，删除floor内pending；is_wider且store无该seq的pending也移除；pending空收束floor；有pending移除写ack_last_active。通配/多filter/seq/keep等仍未有官方证据。
 - **v0.166.0 计数**：Rust总 **223**、参考差分 **118测试 / 493 normalized events**（raw Rust2 + 官方 async-nats116，S40–S155）；干净WSL通过；1.0仍未达到。
 
+### v0.167.0 新增：S156 max_msgs 旧消息驱逐终结 pending
+
+`s156_max_msgs_old_eviction_terminates_evicted_pending_official_nats_rs_client_reference_differential`：
+
+- 官方 `async-nats 0.53.0` 创建 memory stream `ORDERS`（subjects orders.*，`max_messages=1`，默认discard old），发布`orders.a`后创建push durable `R26`（explicit、ack_wait30s、filter orders.>），wait_push_bound并收到a但不ACK；发布`orders.b`触发a驱逐和b交付，收到b后ACK b，等待80ms观察`/jsz?consumers=1`。
+- 修复前差异：参考 ack_floor2/2含last_active、num_ack_pending0；候选ack_floor0/0、num_ack_pending1（悬挂a）。修复后参考/候选均delivered2/2、ack_floor2/2带last_active、num_ack_pending0、num_redelivered0、num_pending0；stream messages1、bytes25、first_seq2、last_seq2、num_subjects1，1 normalized event。
+- **真实修复**：新增`js_terminate_pending_for_removed_message`按subject匹配consumer filter移除pending[seq]，store_pending时重算floor，写ack_last_active；max_msgs/max_bytes淘汰与TTL过期删除共同调用。只有S156 max_msgs路径有官方证据，max_bytes/TTL未单独验证。
+- **v0.167.0 计数**：Rust总 **224**、参考差分 **119测试 / 494 normalized events**（raw Rust2 + 官方 async-nats117，S40–S156）；干净WSL通过；1.0仍未达到。
+
 ### 1.0 release 门禁
 新增 [release-1.0-readiness.md](release-1.0-readiness.md)：当前仅单节点内存与部分协议/监控/安全子集，持久化、集群、完整JetStream/ordered/账户/传输等 P0 未完成，**未达到1.0，不创建v1.0.0**。官方多语言客户端测试矩阵、集中重构、性能A/B仅在达到1.0后启动，本轮未执行也不声称通过。

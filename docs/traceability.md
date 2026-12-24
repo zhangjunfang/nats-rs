@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.166.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.167.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1561,3 +1561,12 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S155**：先失败后修复。push R25精确filter`orders.a`，发布`orders.a`(1)/`orders.b`(2)仅交付a；purge filter orders.a。第一版修复后仍差异参考delivered.stream_seq2 vs候选1；补`delivered_stream_seq=max(delivered_stream_seq,next_seq-1)`后一致：delivered consumer1/stream2、ack_floor1/2带last_active、ackpending0/redelivered0/pending0；stream messages1/bytes25/first_seq2/last_seq2/num_subjects1/无num_deleted；1 event PASS。
 - **实现**：非全量purge计算filtered_first（剩余匹配最小seq或0）、按filter_covers/subject_matches_filter判定每个consumer do_purge/is_wider/start；`next_seq=max`、`delivered_stream_seq=max(next_seq-1)`、asflr更新；删除floor内pending、推进adflr；is_wider且store无seq时移除pending并更新floor；pending空收束floor=start-1；有删除写ack_last_active。官方证据仅literal filter的wider/exact两场景；通配filter、多filter混合、seq/keep、isWider缺失pending等仍未独立验证，不能声称完整purge 1:1。
 - **当前基线v0.166.0**：Rust总**223**、参考差分**118/493**（raw2+official async-nats116，S40–S155）；fmt/clippy/全量回归/干净WSL通过；版本v0.166.0、44场景/220图。
+
+## v0.167.0（S156：max_msgs 旧消息驱逐终结consumer pending）
+
+- **上游依据**：`stream.go storeUpdates`约5674–5709行及storage remove callback约5642–5656行：store删除消息（max_msgs/max_bytes/TTL等）触发`stream.removeMsg`→`storeUpdates(md=-1,seq,subj)`，对匹配subject的consumer调用`decStreamPending`（consumer.go约7211–7240行）；pending命中时异步`processTerm`按scoped explicit ACK删除pending并推进floor/ack活动时间。
+- **修复前**：S156差异：ack_floor.consumer_seq参考2候选0；ack_floor.stream_seq参考2候选0；num_ack_pending参考0候选1。候选evict a后悬挂其pending，ACK b后floor无法推进。
+- **修复**：新增`js_terminate_pending_for_removed_message(stream,seq,subject)`，按`js_subject_matches_filters`遍历consumer，移除pending[seq]；store_pending为真调用js_recompute_ack_floor，写ack_last_active；不清除rate_reserved_message/debt。接入js_store_message的max_msgs旧淘汰、max_bytes旧淘汰以及js_expire_stream的TTL过期删除。
+- **S156**：official async-nats，stream ORDERS max_msgs=1 discard默认old；发orders.a seq1，创建push R26 explicit/ackwait30s收到a不ACK；发orders.b seq2驱逐a并交付b，ACK b后参考/候选均delivered2/2、ack_floor2/2带last_active、ackpending0、redelivered0、pending0；stream messages1、bytes25、first_seq2、last_seq2、num_subjects1、无num_deleted；1 normalized event PASS。
+- **边界**：仅max_msgs旧驱逐有S156官方证据；max_bytes/TTL调用同helper但未单独官方验证；max_msgs_per_subject及其它驱逐、通配/seq/keep purge、TERM/WPI等仍待；sample_frequency、limits、持久化、集群等P0未完成，1.0未达到。
+- **当前基线v0.167.0**：Rust总**224**、参考差分**119/494**（raw2+official async-nats117，S40–S156）；fmt/clippy/全量回归/干净WSL通过；版本v0.167.0、44场景/220图。
