@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.148.0] - 2026-12-24
+
+- **开始实现 rate_limit 实际令牌桶（S138）**：JsConsumer 增加 rate_tokens/rate_last_refill；push 新消息交付前按 bps/8 补充 tokens，burst 取 stream.max_msg_size 或 1MiB；不足时不交付且不推进游标，ticker 每 10ms 唤醒；成功交付扣 tokens。
+- 官方 S138：rate_limit=4000bps、max_msg_size=70，预发布两条消息；第一条立即交付、第二条至少 45ms 后交付，最终 delivered 2/2、floor 2/2、ackpending 0；1 normalized event PASS。
+- 范围限定：仅基础新交付节流；redelivery 限速、update tokens 精确语义、其它速率场景尚未验证。Rust 总 206、参考差分 101/476（raw2+official99），版本 0.148.0；干净 WSL 通过；1.0 未达到。
+
 ## [0.147.0] - 2026-12-24
 
 - **修复清除ephemeral inactive_threshold后的有效默认阈值（扩展S136）**：update省略阈值会从config移除；清理判断现对非durable且config阈值0采用有效5s默认（不改变监控配置0的表示）。S136现创建E6/D6阈值20s，再update清除：E6回退5s到期、durable D6保留；等待6.5s两者监控一致，1 normalized event PASS（同一测试）。

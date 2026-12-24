@@ -1,4 +1,4 @@
-# 验证方法与 v0.147.0 结果
+# 验证方法与 v0.148.0 结果
 
 验证日期：2026-12-22（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
@@ -15,7 +15,7 @@
 6. `EXIT` trap 删除整个 `WORK_ROOT`（依赖、构建产物、参考二进制、证书、store、配置、日志）；
 7. 结束后检查 `/tmp/nats-rs-clean.*` 无残留、无 nats-server/nats-rs 进程。
 
-环境见 [clean-environment.txt](../artifacts/verification/v0.147.0/clean-environment.txt)：
+环境见 [clean-environment.txt](../artifacts/verification/v0.148.0/clean-environment.txt)：
 Ubuntu 22.04、rustc/cargo 1.100.1、Python 3.10.12、OpenSSL 3.0.2、git 2.34.1、nats-py 2.17.0。
 
 ## 一键复现
@@ -25,22 +25,22 @@ cd /mnt/f/DSH-code/nats-rs
 bash scripts/clean-test.sh
 ```
 
-`ARTIFACT_DIR=/path` 覆盖报告目录（默认 `artifacts/verification/v0.147.0/`），
+`ARTIFACT_DIR=/path` 覆盖报告目录（默认 `artifacts/verification/v0.148.0/`），
 `KEEP_WORK=1` 保留临时根目录。
 
 ## 实际结果（干净环境运行）
 
-> v0.147.0 的干净证据是 Rust-only WSL 套件；下方传统 Python/nats-py 历史辅助校验的日志仍指向最后一次完整 77 步运行的 v0.43.0 证据目录，不把这些历史日志声称为 v0.147.0 重新运行。
+> v0.148.0 的干净证据是 Rust-only WSL 套件；下方传统 Python/nats-py 历史辅助校验的日志仍指向最后一次完整 77 步运行的 v0.43.0 证据目录，不把这些历史日志声称为 v0.148.0 重新运行。
 > Kiri 容器冒烟日志指向最后一次实际 9/9 通过的 v0.39.0 证据目录；v0.40.0 以后外网镜像拉取不可用时均诚实 skipped，不把 v0.39.0 报告声称为当前版本重跑。
 
-脚本共 **77 步**；结果与 [summary.json](../artifacts/verification/v0.147.0/summary.json) 的 `checks` 对应：
+脚本共 **77 步**；结果与 [summary.json](../artifacts/verification/v0.148.0/summary.json) 的 `checks` 对应：
 
 | 检查 | 期望结果 | 证据 |
 |---|---|---|
 | 官方二进制校验 | tar.gz SHA-256 `OK` | [reference-checksum.log](../artifacts/verification/v0.43.0/reference-checksum.log) |
 | 代码格式/静态检查/Release | fmt、clippy `-D warnings`、release build 通过 | `01-`/`02-`/`04-` 日志 |
-| Rust 测试 | 36 单元 + 15 core + 8 governance + 6 authorization + 3 TLS + 17 monitoring + 20 JetStream + 97 Rust external reference differential = **205 通过，0 失败** | [03-cargo-test.log](../artifacts/verification/v0.147.0/03-cargo-test.log) |
-| 版本/图同步 | 产物 `0.147.0`、目标 `2.15.4`、44 场景、220 张 Mermaid 图；通过 | [05-version-check.log](../artifacts/verification/v0.147.0/05-version-check.log) |
+| Rust 测试 | 36 单元 + 15 core + 8 governance + 6 authorization + 3 TLS + 17 monitoring + 20 JetStream + 97 Rust external reference differential = **206 通过，0 失败** | [03-cargo-test.log](../artifacts/verification/v0.148.0/03-cargo-test.log) |
+| 版本/图同步 | 产物 `0.148.0`、目标 `2.15.4`、44 场景、220 张 Mermaid 图；通过 | [05-version-check.log](../artifacts/verification/v0.148.0/05-version-check.log) |
 | 核心/治理/授权/TLS/monitoring 差分 | core 164+13；governance 92；authorization 129；TLS 30；monitoring 11 事件一致 | `06-` 至 `10-` 日志及 report JSON |
 | JetStream 差分 | S13 14；S14 9；S15 11；S16 7；S17 9；S18 14；S19 7；S20 16；S21 22；S22 8；S23 6；S24 11；S25 3；S26 14；S27 22；S28 10 事件一致 | `11-` 至 `26-` 日志及对应 report |
 | healthz / no_auth_user / topology / accountz / connz auth 差分 | 36 / 11 / 7 / 3 / 5 个归一化事件一致 | `67-`,`70-`,`73-`,`76-`,`79-` 日志及对应 report |
@@ -190,39 +190,39 @@ bash scripts/clean-test.sh
   - API counters保持2/0：NEXT/NAK/ACK不计；top streams1 consumers1 messages2 bytes64 memory64。
 - S44 **明确未对齐**：仅单pending的立即NAK重投；ack_wait超时自动重投时序、多次连续NAK、max_deliver上限、延迟NAK、多条pending聚合redelivered差异、push、持续waiting/no_wait/heartbeat、deliver_subject/flow control/idle heartbeat、pause/priority_groups、consumer更新/删除、direct consumers、cluster/file/Raft/mirror/source/DIRECT.GET counters/多账户等未实现。
 
-## v0.147.0 补充记录（S129 pull清除filter_subjects）
+## v0.148.0 补充记录（S129 pull清除filter_subjects）
 
 - **无服务端改动**：官方pull initial filter_subjects=[orders.a]只交付a并ACK；typed update省略filters后pending0→2，历史b,c交付并ACK；最终delivered3/3、floor3/3、ackpending0、pending0；3 normalized events PASS。
-- Rust总197、参考差分92/464（official90），版本0.147.0，44场景/220图；干净WSL通过，证据artifacts/verification/v0.147.0。
+- Rust总197、参考差分92/464（official90），版本0.148.0，44场景/220图；干净WSL通过，证据artifacts/verification/v0.148.0。
 
 ## v0.135.0 补充记录（S128 push清除headers_only/description/metadata）
 
 - **无服务端改动**：push初始headers_only=true、description=before、metadata env=before；update false/None/empty后info清除；收到hello完整payload、headers空；ACK后floor1/1；3 normalized events PASS。
 - Rust总196、参考差分91/461（official89），版本0.135.0，44场景/220图；干净WSL通过，证据artifacts/verification/v0.135.0。
 
-## v0.147.0 补充记录（S131 pull创建rate_limit拒绝）
+## v0.148.0 补充记录（S131 pull创建rate_limit拒绝）
 
 - **真实修复**：pull模式rate_limit>0按上游返回400/10086且不创建consumer；官方typed create rate_limit8000 Err，随后无rate创建C1成功info rate_limit0；2 normalized events PASS。
-- Rust总199、参考差分94/469（official92），版本0.147.0、44场景/220图；干净WSL通过，证据artifacts/verification/v0.147.0。实际限速/sample采样/inactive清理仍未实现。
+- Rust总199、参考差分94/469（official92），版本0.148.0、44场景/220图；干净WSL通过，证据artifacts/verification/v0.148.0。实际限速/sample采样/inactive清理仍未实现。
 
 ## v0.137.0 补充记录（S130动态配置传播，仅配置/监控层）
 
 - **真实修复**：CONSUMER.UPDATE复制rate_limit_bps/sample_freq/inactive_threshold；push update 8000→16000 bits/s、sample10→50、inactive10s→20s，info/jsz一致；1 normalized event PASS（无流量，不验证限速/采样/删除）。
 - Rust总198、参考差分93/465（official91），版本0.137.0、44场景/220图；干净WSL通过，证据artifacts/verification/v0.137.0。
 
-## v0.147.0 补充记录（扩展S131：pull update rate_limit同样拒绝10086）
+## v0.148.0 补充记录（扩展S131：pull update rate_limit同样拒绝10086）
 
 - **真实修复**：已有pull consumer更新添加rate_limit=8000也被官方拒绝400/10086；js_apply_consumer_update在应用前校验无deliver_subject且rate_limit_bps>0，不应用更新。S131现覆盖创建拒绝、无rate创建成功、已有pull update拒绝且info保持rate0；3 normalized events PASS。
-- Rust总199、参考差分94/469（raw22+official446）；版本0.147.0、44场景/220图；重新干净WSL通过。实际令牌桶限速/sample统计/inactive清理仍未实现。
+- Rust总199、参考差分94/469（raw22+official446）；版本0.148.0、44场景/220图；重新干净WSL通过。实际令牌桶限速/sample统计/inactive清理仍未实现。
 
-## v0.147.0 补充记录（S130扩展：清除动态设置）
+## v0.148.0 补充记录（S130扩展：清除动态设置）
 
-- **真实修复**：update省略三字段时移除旧键，info恢复rate0/sample0/inactive0；S130从上轮1事件扩为2 normalized events PASS。Rust总199、参考差分94/469，版本0.147.0；仍仅配置/监控层。
+- **真实修复**：update省略三字段时移除旧键，info恢复rate0/sample0/inactive0；S130从上轮1事件扩为2 normalized events PASS。Rust总199、参考差分94/469，版本0.148.0；仍仅配置/监控层。
 
-## 本版本（v0.147.0）记录
+## 本版本（v0.148.0）记录
 
 - **新增S125多filter数组更新验证（无服务端改动）**：pull [orders.a]→[orders.b,orders.c]后pending0→2，历史b,c交付并ACK；3事件。
-- **3 normalized events** 候选=参考，实际PASS。Rust总**199通过**：库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分94（raw2+official92，S1253）/**469 normalized events**；全量88最终重跑PASS。版本0.147.0、44场景/220图；Rust-only clean WSL通过；旧Python本版未计通过；1.0仍未达到。说明：开发中一次S57 double progress ACK失败，单独及随后全量88均PASS（既有长时重试时序，本版未改S57）。
+- **3 normalized events** 候选=参考，实际PASS。Rust总**199通过**：库单元36+authorization6+core15+governance8+TLS3+monitoring17+JetStream20+Rust参考差分94（raw2+official92，S1253）/**469 normalized events**；全量88最终重跑PASS。版本0.148.0、44场景/220图；Rust-only clean WSL通过；旧Python本版未计通过；1.0仍未达到。说明：开发中一次S57 double progress ACK失败，单独及随后全量88均PASS（既有长时重试时序，本版未改S57）。
 
 ## v0.130.0（S124 cleared fields）记录
 

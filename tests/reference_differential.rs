@@ -9880,6 +9880,92 @@ async fn run_official_inactive_update_restart_suite(
     vec![value]
 }
 
+async fn run_official_rate_limit_burst_pacing_suite(
+    binary: &Path,
+    client_port: u16,
+    monitor_port: u16,
+    store_dir: &Path,
+) -> Vec<Value> {
+    let child = Command::new(binary)
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &client_port.to_string(),
+            "-m",
+            &monitor_port.to_string(),
+            "--name",
+            "officialratelimitpace",
+            "--jetstream",
+            "--store_dir",
+            &store_dir.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap_or_else(|e| panic!("start {}: {e}", binary.display()));
+    let _guard = ChildGuard(child);
+    connect_with_timeout(client_port);
+    connect_with_timeout(monitor_port);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{client_port}"))
+        .await
+        .expect("connect");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            max_message_size: 70,
+            ..Default::default()
+        })
+        .await
+        .expect("create rate stream");
+    official_publish(&jetstream, "orders.a", b"a").await;
+    official_publish(&jetstream, "orders.b", b"b").await;
+    let consumer: async_nats::jetstream::consumer::PushConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::push::Config {
+            durable_name: Some("R8".to_owned()),
+            deliver_subject: "_INBOX.s138.delivery".to_owned(),
+            filter_subject: "orders.>".to_owned(),
+            deliver_policy: async_nats::jetstream::consumer::DeliverPolicy::All,
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ack_wait: Duration::from_secs(30),
+            rate_limit: 4_000,
+            ..Default::default()
+        })
+        .await
+        .expect("create rate consumer");
+    let mut messages = consumer.messages().await.expect("subscribe rate messages");
+    wait_push_bound(monitor_port);
+    let first = tokio::time::timeout(Duration::from_secs(2), messages.next())
+        .await
+        .expect("first rate message timeout")
+        .expect("rate messages ended")
+        .expect("first rate error");
+    let first_at = tokio::time::Instant::now();
+    let second = tokio::time::timeout(Duration::from_secs(2), messages.next())
+        .await
+        .expect("second rate message timeout")
+        .expect("rate messages ended")
+        .expect("second rate error");
+    let gap = first_at.elapsed();
+    assert_eq!(first.payload.as_ref(), b"a");
+    assert_eq!(second.payload.as_ref(), b"b");
+    assert!(
+        gap >= Duration::from_millis(45),
+        "rate_limit 4000bps burst70 expected >=45ms gap between two deliveries, got {gap:?}"
+    );
+    first.ack().await.expect("ack first rate message");
+    second.ack().await.expect("ack second rate message");
+    client.flush().await.expect("flush rate acks");
+    wait_push_acks(monitor_port);
+    let mut value = http_json(monitor_port, "/jsz?consumers=1");
+    normalize(&mut value, "");
+    vec![value]
+}
+
 async fn run_official_pull_max_waiting_heartbeat_suite(
     binary: &Path,
     client_port: u16,
@@ -13656,6 +13742,37 @@ async fn s137_inactive_threshold_update_restarts_deadline_official_nats_rs_clien
     assert_eq!(detail["delivered"]["consumer_seq"], 0);
     eprintln!(
         "S137 durable D7 created without threshold, update at 700ms sets inactive_threshold=1s and restarts deadline so D7 remains 600ms after update official nats.rs client reference differential: PASS (1 normalized event)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s138_rate_limit_token_bucket_paces_push_delivery_official_nats_rs_client_reference_differential()
+ {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let store_dir = unique_workspace("official-s138");
+    let ports = four_ports();
+    let a = run_official_rate_limit_burst_pacing_suite(&reference, ports[0], ports[1], &store_dir)
+        .await;
+    let b = run_official_rate_limit_burst_pacing_suite(&candidate, ports[2], ports[3], &store_dir)
+        .await;
+    let _ = std::fs::remove_dir_all(&store_dir);
+    assert_eq!(a.len(), 1);
+    assert_eq!(b.len(), 1);
+    if a[0] != b[0] {
+        let mut d = Vec::new();
+        json_differences(&a[0], &b[0], "", &mut d);
+        panic!("S138 rate limit pacing mismatch: {d:#?}");
+    }
+    let detail = &a[0]["account_details"][0]["stream_detail"][0]["consumer_detail"][0];
+    assert_eq!(detail["name"], "R8");
+    assert_eq!(detail["delivered"]["consumer_seq"], 2);
+    assert_eq!(detail["delivered"]["stream_seq"], 2);
+    assert_eq!(detail["ack_floor"]["consumer_seq"], 2);
+    assert_eq!(detail["num_ack_pending"], 0);
+    eprintln!(
+        "S138 rate_limit=4000bps burst=max_msg_size70 delivers first message immediately and paces second at least45ms later; final delivered2/2 floor2/2 ackpending0 official nats.rs client reference differential: PASS (1 normalized event)"
     );
 }
 

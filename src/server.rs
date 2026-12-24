@@ -405,6 +405,8 @@ struct JsConsumer {
     pending: BTreeMap<u64, JsPending>,
     waiting_count: usize,
     inactive_since: tokio::time::Instant,
+    rate_tokens: Option<f64>,
+    rate_last_refill: tokio::time::Instant,
 }
 
 #[derive(Clone)]
@@ -3439,9 +3441,39 @@ async fn js_push_maintenance_loop(shared: Arc<ServerShared>, mut shutdown: watch
                     js_service_pull_waiters_for_stream(&mut state, &stream_name);
                 }
                 js_send_pull_waiters_heartbeats(&mut state);
+                js_push_rate_wake(&mut state);
                 js_expire_inactive_consumers(&mut state);
             }
         }
+    }
+}
+
+fn js_push_rate_wake(state: &mut State) {
+    let targets: Vec<(String, String)> = state
+        .js_streams
+        .iter()
+        .flat_map(|(stream_name, stream)| {
+            stream
+                .consumers
+                .iter()
+                .filter(|(_, consumer)| {
+                    consumer
+                        .config
+                        .get("deliver_subject")
+                        .and_then(Value::as_str)
+                        .is_some()
+                        && consumer
+                            .config
+                            .get("rate_limit_bps")
+                            .and_then(Value::as_u64)
+                            .unwrap_or(0)
+                            > 0
+                })
+                .map(|(consumer_name, _)| (stream_name.clone(), consumer_name.clone()))
+        })
+        .collect();
+    for (stream_name, consumer_name) in targets {
+        js_push_deliver(state, &stream_name, &consumer_name);
     }
 }
 
@@ -3561,6 +3593,18 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
     let ack_none = snapshot.config.get("ack_policy").and_then(Value::as_str) == Some("none");
     let headers_only = snapshot.config.get("headers_only").and_then(Value::as_bool) == Some(true);
     let now = tokio::time::Instant::now();
+    let rate_limit_bps = snapshot
+        .config
+        .get("rate_limit_bps")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let rate_burst = stream
+        .config
+        .get("max_msg_size")
+        .and_then(Value::as_i64)
+        .filter(|size| *size > 0)
+        .map(|size| size as f64)
+        .unwrap_or(1_048_576.0);
     let ack_wait = js_ack_wait_duration(&snapshot.config);
     let max_deliver = snapshot
         .config
@@ -3658,10 +3702,41 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
     if messages.is_empty() && due_redeliveries.is_empty() {
         return;
     }
-    let total_messages = messages.len() + due_redeliveries.len();
+    let original_new_messages = messages.len();
     let Some(consumer) = stream.consumers.get_mut(consumer_name) else {
         return;
     };
+    if rate_limit_bps > 0 {
+        let mut tokens = consumer.rate_tokens.unwrap_or(rate_burst).min(rate_burst);
+        let elapsed = now.saturating_duration_since(consumer.rate_last_refill);
+        tokens = (tokens + elapsed.as_secs_f64() * (rate_limit_bps as f64 / 8.0)).min(rate_burst);
+        consumer.rate_last_refill = now;
+        let mut allowed = 0;
+        for (index, message) in messages.iter().enumerate() {
+            let (headers, data) = js_delivery_parts(message, headers_only);
+            let delivery_index = due_redeliveries.len() + index;
+            let preview_ack_subject = ack_reply_subject(
+                stream_name,
+                consumer_name,
+                1,
+                message.seq,
+                consumer.delivered_consumer_seq + delivery_index as u64 + 1,
+                original_new_messages.saturating_sub(index + 1),
+            );
+            let message_size = (message.subject.len()
+                + preview_ack_subject.len()
+                + headers.as_ref().map_or(0, Vec::len)
+                + data.len()) as f64;
+            if tokens + 1e-9 < message_size {
+                break;
+            }
+            tokens -= message_size;
+            allowed += 1;
+        }
+        consumer.rate_tokens = Some(tokens);
+        messages.truncate(allowed);
+    }
+    let total_messages = messages.len() + due_redeliveries.len();
     if last_per_subject && !snapshot.skip_list.is_empty() {
         consumer.skip_list = effective_skip_list;
         if consumer.skip_list.is_empty() {
@@ -4703,6 +4778,8 @@ fn handle_js_api(
             pending: BTreeMap::new(),
             waiting_count: 0,
             inactive_since: tokio::time::Instant::now(),
+            rate_tokens: None,
+            rate_last_refill: tokio::time::Instant::now(),
         };
         let response = js_consumer_json(stream, stream_name, &consumer, "consumer_create_response");
         stream.consumers.insert(consumer_name, consumer);
