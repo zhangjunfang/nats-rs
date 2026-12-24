@@ -1,14 +1,14 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-23（Asia/Shanghai）
-评估基线：`nats-rs v0.194.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.195.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
 
 ## 结论
 
 **未达到 1.0 release；不创建 `v1.0.0` 标签或 release，继续 `0.x` 增量版本。**
 
-当前已对齐的是清晰的单节点内存子集，而不是 `nats-server v2.15.4` 的可替代实现。已通过官方 Rust `async-nats 0.53.0` 客户端的参考差分（S40–S183，144 个官方客户端 harness）证明已实现路径的协议/监控/状态机子集行为一致；但多个生产核心能力仍缺失，不能把子集零误差外推为全量 1:1。
+当前已对齐的是清晰的单节点内存子集，而不是 `nats-server v2.15.4` 的可替代实现。已通过官方 Rust `async-nats 0.53.0` 客户端的参考差分（S40–S184，145 个官方客户端 harness）证明已实现路径的协议/监控/状态机子集行为一致；但多个生产核心能力仍缺失，不能把子集零误差外推为全量 1:1。
 
 ## 门槛矩阵
 
@@ -29,7 +29,7 @@
 
 ## 执行门禁
 
-1. **当前已通过**：Rust 原生测试 + 官方 `async-nats 0.53.0` 对官方 `nats-server v2.15.4` 的参考差分；干净 WSL 环境每版重跑，证据在 `artifacts/verification/v0.194.0/summary.json`。
+1. **当前已通过**：Rust 原生测试 + 官方 `async-nats 0.53.0` 对官方 `nats-server v2.15.4` 的参考差分；干净 WSL 环境每版重跑，证据在 `artifacts/verification/v0.195.0/summary.json`。
 2. **1.0 前置**：补齐持久化、集群、完整 JetStream、完整账户安全/传输/配置与监控等 P0 能力，并用官方参考差分覆盖核心业务场景；在此之前不得把 `0.x` 或局部通过称为 1.0。
 3. **达到 1.0 后**：执行多语言官方客户端测试并修复暴露的问题；随后集中重构；之后执行性能 A/B 与各场景阈值，全部有干净可复现证据后再发布 `1.0.0`。
 4. 本评估不改变当前每轮的发布流程：保持 `0.x` 版本、代码/文档/标签同步、干净 WSL 验证、推送 GitHub。
@@ -333,3 +333,10 @@
 - **S183先失败后修复**：official async-nats memory ORDERS deny_purge=true发orders.a a1(seq1)成功；`stream.purge().await`参考typed错误`JetStream(Error { code: 500, err_code: ErrorCode(10110), description: Some("stream purge not permitted") })`，stream messages1/bytes26/first_seq1/last_seq1/num_subjects1；API total2/errors1。候选修复前返回PurgeResponse{purged1}并清空，messages0/first_seq2/memory0/errors0。
 - **修复**：STREAM.PURGE获取stream后立即检查config deny_purge==true，返回`js_error("stream_purge_response",500,10110,"stream purge not permitted")`，不修改stream；统一API计数记录error。修复后typed错误、total2/errors1、stream状态全部与参考一致，1 normalized event PASS。deny_delete=true的STREAM.MSG.DELETE与sealed检查仍未实现/验证。
 - **计数**：Rust总 **251**、参考差分 **146/521**（raw2+official async-nats144，S40–S183）；fmt/clippy/全量回归/干净WSL通过；rollup keep、极低速bps、sample_frequency、limits完整继承、file持久化、集群等P0未完成，**1.0仍未达到**。
+
+## v0.195.0 状态更新：STREAM.MSG.DELETE的deny_delete拒绝（S184）
+
+- **上游依据**：`jetstream_api.go` STREAM.MSG.DELETE约3889–3900行：sealed检查后cfg.DenyDelete→NewJSStreamMsgDeleteFailedError(errors.New("message delete not permitted")) code500/err_code10057，在removeMsg/eraseMsg前return。候选未检查deny_delete。
+- **S184先失败后修复**：official async-nats memory ORDERS deny_delete=true发orders.a a1(seq1)成功；stream.delete_message(1)参考typed错误JetStream code500/ErrorCode(10057)/description `message delete not permitted`；stream保持messages1/bytes26/first_seq1/last_seq1/num_subjects1，API total2/errors1。候选修复前Ok(true)并删除，messages0/first_seq2/errors0。
+- **修复**：STREAM.MSG.DELETE获取stream后立即检查config deny_delete==true，返回js_error("stream_msg_delete_response",500,10057,"message delete not permitted")，不修改stream；统一API计数记录error。修复后typed错误、API计数、stream状态全部与参考一致，1 normalized event PASS。sealed错误仍未实现/验证。
+- **计数**：Rust总 **252**、参考差分 **147/522**（raw2+official async-nats145，S40–S184）；fmt/clippy/全量回归/干净WSL通过；rollup keep、极低速bps、sample_frequency、limits完整继承、file持久化、集群等P0未完成，**1.0仍未达到**。

@@ -111,6 +111,13 @@ v0.31–v0.41 积累的 `tests/differential/*.py` 与 `tests/interop/*.py`（nat
 - `scripts/clean-rust-test.sh`在全新`mktemp`工作根/CARGO_HOME/target中运行fmt、clippy `-D warnings`、全部Rust测试、版本文档检查、release构建、官方参考差分；证据在`artifacts/verification/v0.163.0/`。
 - 仍为单节点内存子集，1.0未达到；历史Python辅助套件未在当前Rust-only干净验证计为通过。
 
+## 39. v0.195.0 实测
+
+- Rust 总 **252通过、0失败**：库单元36 + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream20 + Rust外部参考差分147（2 raw Rust + 145官方 async-nats 客户端 harness，S40–S184）。
+- 参考差分 **147测试 / 522 normalized events PASS**（raw Rust 2测试/22事件 + 官方 async-nats 145测试/500事件）。v0.195.0 新增S184（1 normalized event）：deny_delete=true时delete_message(1)被拒为JetStream code500/ErrorCode(10057) message delete not permitted，a1保持messages1/bytes26/first_seq1/last_seq1，API errors1；真实修复handler前置拒绝。
+- `scripts/clean-rust-test.sh`在全新`mktemp`工作根/CARGO_HOME/target中运行fmt、clippy `-D warnings`、全部Rust测试、版本文档检查、release构建、官方参考差分；证据在`artifacts/verification/v0.195.0/`。
+- 仍为单节点内存子集，1.0未达到；历史Python辅助套件未在当前Rust-only干净验证计为通过。
+
 ## 38. v0.194.0 实测
 
 - Rust 总 **251通过、0失败**：库单元36 + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream20 + Rust外部参考差分146（2 raw Rust + 144官方 async-nats 客户端 harness，S40–S183）。

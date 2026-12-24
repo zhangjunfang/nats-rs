@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.194.0）
+# 架构与并发模型（v0.195.0）
 
 ## 模块
 
@@ -91,9 +91,11 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.194.0 的事务边界
+## v0.195.0 的事务边界
 
-- **STREAM.PURGE的deny_purge执行修复（S183）**：上游jetstream_api.go STREAM.PURGE在sealed检查后检查mset.cfg.DenyPurge，true则返回NewJSStreamPurgeFailedError(errors.New("stream purge not permitted"))，API code500/err_code10110，并在解析或执行purge前return。候选handler未检查stream.config deny_purge，错误清空消息。修复：STREAM.PURGE找到stream后立即读取config deny_purge，为true返回js_error("stream_purge_response",500,10110,"stream purge not permitted")，不修改stream；统一API wrapper递增total/errors。S183 memory ORDERS deny_purge=true发orders.a a1(seq1)成功；stream.purge()参考typed错误JetStream(Error{code:500,err_code:ErrorCode(10110),description:"stream purge not permitted"})，消息保持messages1、bytes26、first_seq1、last_seq1、num_subjects1，API total2/errors1。候选修复前返回PurgeResponse{purged1}，messages0/first_seq2/memory0/errors0；修复后typed错误、total/errors及stream状态与参考一致。deny_delete=true的STREAM.MSG.DELETE与sealed错误仍未实现/验证；rollup内部清理不走该API deny检查（allow_rollup与deny_purge本身配置互斥）。
+- **STREAM.MSG.DELETE的deny_delete执行修复（S184）**：上游jetstream_api.go STREAM.MSG.DELETE在sealed检查后检查mset.cfg.DenyDelete，true则返回NewJSStreamMsgDeleteFailedError(errors.New("message delete not permitted"))，API code500/err_code10057，在removeMsg/eraseMsg前return。候选handler未检查stream.config deny_delete，错误删除消息。修复：STREAM.MSG.DELETE找到stream后立即读取config deny_delete，为true返回js_error("stream_msg_delete_response",500,10057,"message delete not permitted")，不修改stream；统一API wrapper递增total/errors。S184 memory ORDERS deny_delete=true发orders.a a1(seq1)成功；stream.delete_message(1)参考typed错误JetStream(Error{code:500,err_code:ErrorCode(10057),description:"message delete not permitted"})，消息保持messages1、bytes26、first_seq1、last_seq1、num_subjects1，API total2/errors1。候选修复前Ok(true)并删除，messages0/first_seq2/memory0/errors0；修复后typed错误、total/errors及stream状态与参考一致。sealed错误仍未实现/验证。
+
+- **STREAM.PURGE的deny_purge执行修复（S183）**：上游jetstream_api.go STREAM.PURGE在sealed检查后检查mset.cfg.DenyPurge，true则返回NewJSStreamPurgeFailedError(errors.New("stream purge not permitted"))，API code500/err_code10110，并在解析或执行purge前return。候选handler未检查stream.config deny_purge，错误清空消息。修复：STREAM.PURGE找到stream后立即读取config deny_purge，为true返回js_error("stream_purge_response",500,10110,"stream purge not permitted")，不修改stream；统一API wrapper递增total/errors。S183 memory ORDERS deny_purge=true发orders.a a1(seq1)成功；stream.purge()参考typed错误JetStream(Error{code:500,err_code:ErrorCode(10110),description:"stream purge not permitted"})，消息保持messages1、bytes26、first_seq1、last_seq1、num_subjects1，API total2/errors1。候选修复前返回PurgeResponse{purged1}，messages0/first_seq2/memory0/errors0；修复后typed错误、total/errors及stream状态与参考一致。deny_delete=true的STREAM.MSG.DELETE随后由v0.195.0 S184实现并验证；sealed错误仍未实现/验证；rollup内部清理不走该API deny检查（allow_rollup与deny_purge本身配置互斥）。
 
 - **discard=new全局max满同subject替换终结旧pending的独立证据（S182，无代码变更）**：上游store在asl=true时允许同subject替换并由per-subject/global enforcement移除旧消息；移除回调使consumer pending终结，幸存新消息可再次投递。候选js_store_message在max_msgs_per_subject驱逐循环对每个remove调用js_terminate_pending_for_removed_message，后续delivery/ACK走既有floor。S182 memory ORDERS max_msgs=1、max_msgs_per_subject=1、discard=New（无rollup header）；push R40 filter orders.>收到orders.a a1(seq1)且不ACK；publish orders.a a2被接受(seq2)并替换a1，R40收到a2 consumer2/stream2并ACK。参考/候选一致：R40 delivered consumer2/stream2、ack_floor2/2带last_active、num_ack_pending0、redelivered0、pending0；stream messages1、bytes26、first_seq2、last_seq2、num_subjects1；顶层memory26/bytes26。无服务端改动。
 

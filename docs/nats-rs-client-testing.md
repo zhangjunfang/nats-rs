@@ -1030,5 +1030,13 @@
 - **真实修复**：STREAM.PURGE获取stream后立即检查config deny_purge==true，返回js_error("stream_purge_response",500,10110,"stream purge not permitted")，不修改stream；统一API计数记录error。修复后typed错误、API计数、stream状态与参考一致，1 normalized event。deny_delete=true/STREAM.MSG.DELETE与sealed检查仍未实现/验证。
 - **v0.194.0 计数**：Rust总 **251**、参考差分 **146测试 / 521 normalized events**（raw Rust2 + 官方 async-nats144，S40–S183）；干净WSL通过；1.0仍未达到。
 
+### v0.195.0 新增：S184 deny_delete=true拒绝STREAM.MSG.DELETE
+
+`s184_deny_delete_rejects_stream_msg_delete_and_keeps_message_official_nats_rs_client_reference_differential`：
+
+- 官方`async-nats 0.53.0` memory ORDERS deny_delete=true，发orders.a a1(seq1)成功；`stream.delete_message(1).await`参考typed错误`JetStream(Error { code: 500, err_code: ErrorCode(10057), description: Some("message delete not permitted") })`；消息保持messages1/bytes26/first_seq1/last_seq1/num_subjects1，API total2/errors1。候选修复前Ok(true)并删除，messages0/first_seq2/errors0。
+- **真实修复**：STREAM.MSG.DELETE获取stream后立即检查config deny_delete==true，返回js_error("stream_msg_delete_response",500,10057,"message delete not permitted")，不修改stream；统一API计数记录error。修复后typed错误、API计数、stream状态与参考一致，1 normalized event。sealed检查仍未实现/验证。
+- **v0.195.0 计数**：Rust总 **252**、参考差分 **147测试 / 522 normalized events**（raw Rust2 + 官方 async-nats145，S40–S184）；干净WSL通过；1.0仍未达到。
+
 ### 1.0 release 门禁
 新增 [release-1.0-readiness.md](release-1.0-readiness.md)：当前仅单节点内存与部分协议/监控/安全子集，持久化、集群、完整JetStream/ordered/账户/传输等 P0 未完成，**未达到1.0，不创建v1.0.0**。官方多语言客户端测试矩阵、集中重构、性能A/B仅在达到1.0后启动，本轮未执行也不声称通过。

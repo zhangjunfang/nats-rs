@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.194.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.195.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1754,3 +1754,10 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S183先失败后修复**：official async-nats memory ORDERS deny_purge=true发orders.a a1(seq1)成功；stream.purge()参考typed错误JetStream code500/ErrorCode(10110)/description `stream purge not permitted`，stream保持messages1/bytes26/first_seq1/last_seq1/num_subjects1，API total2/errors1；候选修复前返回PurgeResponse{purged1}并清空，messages0/first_seq2/errors0。
 - **修复**：STREAM.PURGE获取stream后检查config deny_purge==true，返回js_error("stream_purge_response",500,10110,"stream purge not permitted")，不修改stream；统一API计数记录error。修复后typed错误、API计数、stream状态与参考一致，1 normalized event PASS。deny_delete=true的STREAM.MSG.DELETE与sealed检查未实现。
 - **当前基线v0.194.0**：Rust总**251**、参考差分**146/521**（raw2+official async-nats144，S40–S183）；fmt/clippy/全量回归/干净WSL通过；版本v0.194.0、44场景/220图。
+
+## v0.195.0（S184：STREAM.MSG.DELETE的deny_delete拒绝）
+
+- **上游依据**：jetstream_api.go STREAM.MSG.DELETE约3889–3900行：sealed检查后cfg.DenyDelete→NewJSStreamMsgDeleteFailedError(errors.New("message delete not permitted")) code500/err_code10057，在removeMsg/eraseMsg前return。
+- **S184先失败后修复**：official async-nats memory ORDERS deny_delete=true发orders.a a1(seq1)成功；stream.delete_message(1)参考typed错误JetStream code500/ErrorCode(10057)/description `message delete not permitted`，stream保持messages1/bytes26/first_seq1/last_seq1/num_subjects1，API total2/errors1；候选修复前Ok(true)并删除，messages0/first_seq2/errors0。
+- **修复**：STREAM.MSG.DELETE获取stream后检查config deny_delete==true，返回js_error("stream_msg_delete_response",500,10057,"message delete not permitted")，不修改stream；统一API计数记录error。修复后typed错误、API计数、stream状态与参考一致，1 normalized event PASS。sealed检查未实现。
+- **当前基线v0.195.0**：Rust总**252**、参考差分**147/522**（raw2+official async-nats145，S40–S184）；fmt/clippy/全量回归/干净WSL通过；版本v0.195.0、44场景/220图。

@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.195.0] - 2026-12-25
+
+- **修复STREAM.MSG.DELETE未执行deny_delete限制（S184）**：上游`jetstream_api.go`的STREAM.MSG.DELETE处理器在sealed/denyDelete检查后返回`NewJSStreamMsgDeleteFailedError(errors.New("message delete not permitted"))`，API code500/err_code10057，不调用removeMsg/eraseMsg。候选STREAM.MSG.DELETE handler未读取stream.config deny_delete，错误删除消息。
+- **S184（先失败后修复）**：official async-nats创建memory ORDERS deny_delete=true，发orders.a a1(seq1)成功；`stream.delete_message(1).await`参考返回typed错误`JetStream(Error { code: 500, err_code: ErrorCode(10057), description: Some("message delete not permitted") })`，消息保持messages1/bytes26/first_seq1/last_seq1/num_subjects1；API total2/errors1。候选修复前返回Ok(true)并删除，messages0/first_seq2/memory0、API errors0。
+- **修复**：STREAM.MSG.DELETE获取stream后、解析/执行delete前检查config deny_delete==true，返回`js_error("stream_msg_delete_response",500,10057,"message delete not permitted")`，不改动stream；统一API wrapper记录error。修复后typed错误、参考/候选API total2/errors1及stream状态完全一致，1 normalized event PASS。sealed检查仍未实现/验证。
+- Rust总 **252**、参考差分 **147/522**（raw 2 + 官方 async-nats 145，S40–S184）；fmt/clippy/全量回归/干净 WSL 通过；rollup keep、极低速调度、持久化/集群等仍缺，**1.0 未达到**。
+
 ## [0.194.0] - 2026-12-25
 
 - **修复STREAM.PURGE未执行deny_purge限制（S183）**：上游`jetstream_api.go`的STREAM.PURGE处理器在sealed/denyPurge检查后返回`NewJSStreamPurgeFailedError(errors.New("stream purge not permitted"))`，API code500/err_code10110，不调用purge、不删消息。候选STREAM.PURGE handler未读取stream.config deny_purge，错误执行清除。

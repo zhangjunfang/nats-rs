@@ -2,12 +2,12 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.194.0）
+## 已验证基线（v0.195.0）
 
-- Rust 测试 251 通过；参考差分 146 测试 / 521 normalized events；官方 async-nats harness 144 个，S40–S183。
+- Rust 测试 252 通过；参考差分 147 测试 / 522 normalized events；官方 async-nats harness 145 个，S40–S184。
 - 官方 reference 固定 nats-server v2.15.4，SHA256 `4ef06dde54af54896b9ea41baf3a1a72ff45ef7de4f345ea73e7d9f987086e7c`。
-- 干净 WSL 证据在 `artifacts/verification/v0.194.0/`。
-- v0.167–v0.180见历史；v0.181–v0.183处理discard-new/rollup限制；v0.184实现max_bytes替换判定(S173)；v0.185–v0.188补purge相关证据；v0.189–v0.191扩展wildcard/多filter purge证据；v0.192/193补discard=new替换证据；v0.194实现STREAM.PURGE deny_purge拒绝(S183)。
+- 干净 WSL 证据在 `artifacts/verification/v0.195.0/`。
+- v0.167–v0.180见历史；v0.181–v0.183处理discard-new/rollup限制；v0.184实现max_bytes替换判定(S173)；v0.185–v0.188补purge相关证据；v0.189–v0.191扩展wildcard/多filter purge证据；v0.192/193补discard=new替换证据；v0.194实现STREAM.PURGE deny_purge拒绝(S183)；v0.195实现STREAM.MSG.DELETE deny_delete拒绝(S184)。
 
 ## 阶段 A：完成当前 rate_limit 语义（第一优先）
 
@@ -45,9 +45,10 @@
 32. 已覆盖（v0.192.0）：max_msgs=1/max_msgs_per_subject=1/discard=new时orders.a a2被接受为seq2替换a1，orders.b b1被拒为503/10077 maximum messages exceeded；最终messages1/bytes26/first_seq2/last_seq2（S181，无代码改动）。
 33. 已覆盖（v0.193.0）：同配置下R40旧a1 pending在a2=seq2替换时终结，收到a2并ACK后delivered2/2、floor2/2带last_active、ackpending0，stream messages1/bytes26/first_seq2/last_seq2（S182，无代码改动）。
 34. 已覆盖（v0.194.0）：deny_purge=true时stream.purge()被拒为typed JetStream code500/err_code10110 `stream purge not permitted`，不修改stream；原a1保持messages1/bytes26/first_seq1/last_seq1，API total2/errors1（S183）。
-35. 下一差分：deny_delete=true的STREAM.MSG.DELETE拒绝与sealed检查；rollup keep；file storage/restart/account info错误路径；极低 bps长期调度；等待中 TERM/WPI/配置更新；多消费者独立 bucket；consumer删除/pause/max_ack_pending变化。
-36. 若差分不符，先修 debt/reservation 或 stream-consumer 状态机并回归 S138–S183。
-37. 完成标准：确定性官方差分、干净 WSL、同步版本与文档。
+35. 已覆盖（v0.195.0）：deny_delete=true时delete_message(1)被拒为typed JetStream code500/err_code10057 `message delete not permitted`，不修改stream；原a1保持messages1/bytes26/first_seq1/last_seq1，API total2/errors1（S184）。
+36. 下一差分：sealed检查；rollup keep；file storage/restart/account info错误路径；极低 bps长期调度；等待中 TERM/WPI/配置更新；多消费者独立 bucket；consumer删除/pause/max_ack_pending变化。
+37. 若差分不符，先修 debt/reservation 或 stream-consumer 状态机并回归 S138–S184。
+38. 完成标准：确定性官方差分、干净 WSL、同步版本与文档。
 
 ## 阶段 B：sample_frequency
 

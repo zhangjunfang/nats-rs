@@ -4878,6 +4878,14 @@ fn handle_js_api(
                 "stream not found",
             ));
         };
+        if stream.config.get("deny_delete").and_then(Value::as_bool) == Some(true) {
+            return Some(js_error(
+                "stream_msg_delete_response",
+                500,
+                10057,
+                "message delete not permitted",
+            ));
+        }
         let request: Value =
             serde_json::from_slice(payload).unwrap_or_else(|_| serde_json::json!({}));
         let Some(seq) = request.get("seq").and_then(Value::as_u64) else {
