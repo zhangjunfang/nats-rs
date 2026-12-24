@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.190.0] - 2026-12-25
+
+- **新增S179多filter_subjects消费者+wildcard purge的官方差分（无服务端改动）**：上游consumer.purge对数组filter全部是purge subject子集时按non-wider处理，计算新的stream首seq并清除已交付pending，floor随存活stream游标推进。此前S178用通配消费者单个filter，本轮改为多filter消费者验证any/all subset判定。
+- **S179**：official async-nats memory ORDERS subjects [`orders.*`,`events.*`]发orders.a a1(seq1)、orders.b b1(seq2)、orders.c c1(seq3)、events.x x1(seq4)；push R38 `filter_subjects=["orders.a","orders.b"]`只收到a1/b1两条且不ACK；`stream.purge().filter("orders.*")`响应purged3，删除全部orders消息、保留events.x seq4。
+- **参考/候选一致**：R38 delivered consumer2/stream4、ack_floor consumer2/stream4带last_active（两pending全清除，floor消费seq为delivered2、流seq为新first4）、num_ack_pending0、num_redelivered0、num_pending0；stream messages1、bytes26、first_seq4、last_seq4、num_subjects1、无num_deleted；顶层memory26/bytes26，1 normalized event PASS。本版无服务端代码改动。
+- Rust总 **247**、参考差分 **142/517**（raw 2 + 官方 async-nats 140，S40–S179）；fmt/clippy/全量回归/干净 WSL 通过；rollup keep、极低速调度、持久化/集群等仍缺，**1.0 未达到**。
+
 ## [0.189.0] - 2026-12-25
 
 - **新增S178 wildcard purge subject跨subject删除pending的官方差分（无服务端改动）**：上游PurgeEx对通配filter（如orders.*）只删除匹配subject的消息，其他subject保留；wider consumer的pending按删除/保留逐个收束。此前仅验证literal purge subject，本轮扩展到wildcard filter并含内部删除。

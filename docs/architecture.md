@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.189.0）
+# 架构与并发模型（v0.190.0）
 
 ## 模块
 
@@ -91,9 +91,11 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.189.0 的事务边界
+## v0.190.0 的事务边界
 
-- **wildcard purge subject跨subject删除pending的独立证据（S178，无代码变更）**：上游PurgeEx对通配subject orders.*仅删除匹配消息、保留events.*；随后consumer.purge对wider consumer按剩余store消息保留pending。候选STREAM.PURGE eligible用subject_matches_filter匹配通配pattern，filtered_first为剩余匹配min（none→0），wider consumer分支仅移除store中已不存在的pending并在first_consumer_seq==adflr+1时推进floor。S178 memory ORDERS subjects [`orders.*`,`events.*`]发布orders.a a1(seq1)、events.x x1(seq2)、orders.b b1(seq3)；push R37 filter `>`收到三条且不ACK；官方async-nats `stream.purge().filter("orders.*")`响应purged2，删除seq1和内部seq3，仅保留seq2。参考/候选一致：R37 delivered3/3、ack_floor1/1带last_active（删除seq1推进floor；删除seq3时first_consumer_seq3!=adflr1+1不推进）、num_ack_pending1、redelivered0、pending0；stream messages1、bytes26（events.x8+payload x1两字节+16）、first_seq2、last_seq3、num_subjects1、num_deleted1；顶层memory26/bytes26。无服务端改动；多filter混合仍未验证。
+- **多filter_subjects消费者+wildcard purge的独立证据（S179，无代码变更）**：上游purgeLocked对filter数组：isEqualOrSubsetMatch任一个消费者filter为purge subject子集→doPurge；isFilterSubsetOf要求全部消费者filter为purge subject子集，否则isWider。候选any（filter_covers(purge_subject, filter)）/all对应。S179 memory ORDERS subjects [`orders.*`,`events.*`]发orders.a a1(seq1)、orders.b b1(seq2)、orders.c c1(seq3)、events.x x1(seq4)；push R38 `filter_subjects=["orders.a","orders.b"]`收到a1/b1两条且不ACK；官方async-nats `stream.purge().filter("orders.*")`响应purged3，删除seq1–3的orders消息、保留seq4 events.x。两filter均subset of orders.*，all_subset true→isWider false；remaining matching purge subject none→consumer.purge nonwider用lseq+1=5作为start，asflr推到start-1=4，两pending清除，pending空则adflr=delivered consumer2。参考/候选一致：R38 delivered consumer2/stream4、ack_floor consumer2/stream4带last_active、num_ack_pending0、redelivered0、pending0；stream messages1、bytes26、first_seq4、last_seq4、num_subjects1、无num_deleted；顶层memory26/bytes26。无服务端改动。
+
+- **wildcard purge subject跨subject删除pending的独立证据（S178，无代码变更）**：上游PurgeEx对通配subject orders.*仅删除匹配消息、保留events.*；随后consumer.purge对wider consumer按剩余store消息保留pending。候选STREAM.PURGE eligible用subject_matches_filter匹配通配pattern，filtered_first为剩余匹配min（none→0），wider consumer分支仅移除store中已不存在的pending并在first_consumer_seq==adflr+1时推进floor。S178 memory ORDERS subjects [`orders.*`,`events.*`]发布orders.a a1(seq1)、events.x x1(seq2)、orders.b b1(seq3)；push R37 filter `>`收到三条且不ACK；官方async-nats `stream.purge().filter("orders.*")`响应purged2，删除seq1和内部seq3，仅保留seq2。参考/候选一致：R37 delivered3/3、ack_floor1/1带last_active（删除seq1推进floor；删除seq3时first_consumer_seq3!=adflr1+1不推进）、num_ack_pending1、redelivered0、pending0；stream messages1、bytes26（events.x8+payload x1两字节+16）、first_seq2、last_seq3、num_subjects1、num_deleted1；顶层memory26/bytes26。无服务端改动；多filter组合随后由v0.190.0 S179独立验证。
 
 - **filtered `sequence` purge部分删除与pending保留的独立证据（S177，无代码变更）**：上游`PurgeEx(subject,sequence,keep)`在subject非空时走过滤路径，只移除匹配subject且seq<sequence的消息（sequence为不包含上界）；`purgeLocked`随后以FilteredState(fseq,purgeSubject)的剩余首个匹配seq作为consumer.purge start；wider consumer保留仍存在的未删pending。候选STREAM.PURGE的eligible同时filter与`message.seq < limit`，filtered_first取剩余匹配min或0，非全量consumer分支按wider和store存在性保留pending。S177 memory ORDERS subjects orders.*发布orders.a a1(seq1)、orders.b b1(2)、orders.a a2(3)、orders.b b2(4)；push R36 filter orders.*收到4条且不ACK；官方async-nats `stream.purge().filter("orders.a").sequence(3)`响应purged1，只删seq1 a1，seq2 b1/seq3 a2/seq4 b2保留。参考/候选一致：R36 delivered4/4、ack_floor1/1带last_active（仅a1 pending终结）、num_ack_pending3、redelivered0、pending0；stream messages3、bytes78、first_seq2、last_seq4、num_subjects2；顶层memory78/bytes78。无服务端改动；通配purge subject随后由v0.189.0 S178独立验证，多filter混合仍未验证。
 

@@ -1,14 +1,14 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-23（Asia/Shanghai）
-评估基线：`nats-rs v0.189.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.190.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
 
 ## 结论
 
 **未达到 1.0 release；不创建 `v1.0.0` 标签或 release，继续 `0.x` 增量版本。**
 
-当前已对齐的是清晰的单节点内存子集，而不是 `nats-server v2.15.4` 的可替代实现。已通过官方 Rust `async-nats 0.53.0` 客户端的参考差分（S40–S178，139 个官方客户端 harness）证明已实现路径的协议/监控/状态机子集行为一致；但多个生产核心能力仍缺失，不能把子集零误差外推为全量 1:1。
+当前已对齐的是清晰的单节点内存子集，而不是 `nats-server v2.15.4` 的可替代实现。已通过官方 Rust `async-nats 0.53.0` 客户端的参考差分（S40–S179，140 个官方客户端 harness）证明已实现路径的协议/监控/状态机子集行为一致；但多个生产核心能力仍缺失，不能把子集零误差外推为全量 1:1。
 
 ## 门槛矩阵
 
@@ -29,7 +29,7 @@
 
 ## 执行门禁
 
-1. **当前已通过**：Rust 原生测试 + 官方 `async-nats 0.53.0` 对官方 `nats-server v2.15.4` 的参考差分；干净 WSL 环境每版重跑，证据在 `artifacts/verification/v0.189.0/summary.json`。
+1. **当前已通过**：Rust 原生测试 + 官方 `async-nats 0.53.0` 对官方 `nats-server v2.15.4` 的参考差分；干净 WSL 环境每版重跑，证据在 `artifacts/verification/v0.190.0/summary.json`。
 2. **1.0 前置**：补齐持久化、集群、完整 JetStream、完整账户安全/传输/配置与监控等 P0 能力，并用官方参考差分覆盖核心业务场景；在此之前不得把 `0.x` 或局部通过称为 1.0。
 3. **达到 1.0 后**：执行多语言官方客户端测试并修复暴露的问题；随后集中重构；之后执行性能 A/B 与各场景阈值，全部有干净可复现证据后再发布 `1.0.0`。
 4. 本评估不改变当前每轮的发布流程：保持 `0.x` 版本、代码/文档/标签同步、干净 WSL 验证、推送 GitHub。
@@ -302,3 +302,9 @@
 - **覆盖目的**：上游PurgeEx通配subject orders.*只删orders.a/b匹配消息、保留events.*；wider consumer按删除/保留逐个收束pending。候选subject_matches_filter已在S162/177验证literal/sequence等，本轮覆盖wildcard purge subject与内部删除。
 - **S178**：official async-nats memory ORDERS subjects [`orders.*`,`events.*`]、发orders.a a1(seq1)、events.x x1(seq2)、orders.b b1(seq3)；push R37 filter `>`收到3条且不ACK；`stream.purge().filter("orders.*")`响应purged2，删除seq1/seq3，保留seq2。参考/候选一致：R37 delivered3/3、ack_floor1/1带last_active、num_ack_pending1（events.x保留）、redelivered0、pending0；stream messages1、bytes26、first_seq2、last_seq3、num_subjects1、num_deleted1；顶层memory26/bytes26，1 normalized event PASS。本轮无服务端改动。
 - **计数**：Rust总 **246**、参考差分 **141/516**（raw2+official async-nats139，S40–S178）；fmt/clippy/全量回归/干净WSL通过；多filter混合、rollup keep、极低速bps、sample_frequency、limits完整继承、file持久化、集群等P0未完成，**1.0仍未达到**。
+
+## v0.190.0 状态更新：多filter_subjects消费者+wildcard purge（S179）
+
+- **覆盖目的**：上游purgeLocked对filter数组按any subset决定doPurge、all subset决定isWider。S179验证consumer filter_subjects=["orders.a","orders.b"]全部是purge orders.*子集，non-wider路径清除全部已交付pending并将floor推到delivered consumer2/new stream4。
+- **S179**：official async-nats memory ORDERS subjects [`orders.*`,`events.*`]发orders.a a1(seq1)、orders.b b1(seq2)、orders.c c1(seq3)、events.x x1(seq4)；push R38多filter只收到a1/b1两条且不ACK；`stream.purge().filter("orders.*")`响应purged3，删除orders消息、保留events.x seq4。参考/候选一致：R38 delivered consumer2/stream4、ack_floor2/4带last_active、num_ack_pending0、redelivered0、pending0；stream messages1、bytes26、first_seq4、last_seq4、num_subjects1、无num_deleted；顶层memory26/bytes26，1 normalized event PASS。本轮无服务端改动。
+- **计数**：Rust总 **247**、参考差分 **142/517**（raw2+official async-nats140，S40–S179）；fmt/clippy/全量回归/干净WSL通过；rollup keep、极低速bps、sample_frequency、limits完整继承、file持久化、集群等P0未完成，**1.0仍未达到**。

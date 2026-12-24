@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.189.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.190.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1723,3 +1723,9 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S178**：official async-nats memory ORDERS subjects [`orders.*`,`events.*`]，发orders.a a1(seq1)、events.x x1(seq2)、orders.b b1(seq3)；push R37 filter `>`收到3条且不ACK；`stream.purge().filter("orders.*")`响应purged2，删除seq1/seq3、保留seq2。参考/候选一致：R37 delivered3/3、ack_floor1/1带last_active、ackpending1、redelivered0、pending0；stream messages1/bytes26/first_seq2/last_seq3/num_subjects1/num_deleted1；顶层memory26/bytes26，1 normalized event PASS。无服务端改动。
 - **边界**：多filter混合未验证。
 - **当前基线v0.189.0**：Rust总**246**、参考差分**141/516**（raw2+official async-nats139，S40–S178）；fmt/clippy/全量回归/干净WSL通过；版本v0.189.0、44场景/220图。
+
+## v0.190.0（S179：多filter_subjects消费者+wildcard purge，无代码变更）
+
+- **覆盖路径**：上游purgeLocked对filter数组any subset决定doPurge、all subset决定isWider；S179两filter均为orders.*子集，non-wider清除两pending，floor consumer=delivered2/stream=newfirst4。
+- **S179**：official async-nats memory ORDERS subjects [`orders.*`,`events.*`]发orders.a a1(seq1)、orders.b b1(seq2)、orders.c c1(seq3)、events.x x1(seq4)；push R38 filter_subjects[orders.a,orders.b]收到两条且不ACK；`stream.purge().filter("orders.*")`响应purged3，删除orders消息、保留events.x seq4。参考/候选一致：R38 delivered consumer2/stream4、ack_floor2/4带last_active、ackpending0、redelivered0、pending0；stream messages1/bytes26/first_seq4/last_seq4/num_subjects1、无num_deleted；顶层memory26/bytes26，1 normalized event PASS。无服务端改动。
+- **当前基线v0.190.0**：Rust总**247**、参考差分**142/517**（raw2+official async-nats140，S40–S179）；fmt/clippy/全量回归/干净WSL通过；版本v0.190.0、44场景/220图。
