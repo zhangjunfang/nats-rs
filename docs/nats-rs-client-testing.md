@@ -750,5 +750,17 @@
 - Rust总199、参考差分94/468（official92），版本0.138.0。1.0未达到。
 
 
+### v0.162.0 新增：S147–S149 rate_limit reservation 与 ACK/NAK 交互
+
+三条均使用官方 `async-nats 0.53.0` typed JetStream `create_stream`/`create_consumer`/`messages()`，真实对官方 `nats-server v2.15.4` 与候选各跑同场景，并比较归一化 `/jsz?consumers=1`：
+
+- **S147** `s147_rate_limit_nak_during_reservation_delivers_reserved_message_before_newly_due_redelivery_official_nats_rs_client_reference_differential`：stream `max_message_size=70`、push `R17` rate_limit=1000bps，首条 `a` 交付后发布 `b`，30ms 后 `ack_with(AckKind::Nak(None))` NAK `a`。参考下一交付是已经占住 reservation 的 `b`，再重投 `a`。修复前候选错误下一交付 `a`（`left:[97] right:[98]`）；修复后参考/候选消息次序均 `a,b,a(redelivery)`，`b` 距发布 >=150ms，最终 delivered3/2、floor3/2、ackpending0，1 normalized event。
+- **S148** `s148_rate_limit_ack_during_reservation_keeps_existing_schedule_official_nats_rs_client_reference_differential`：push `R18` rate_limit=800bps，`b` 处于约400ms reservation 时 `first.ack()` ACK `a`。ACK 不取消也不提前释放既有 `b` 预约；`b` 距发布 >=250ms，最终 delivered2/2、floor2/2、ackpending0，1 normalized event。
+- **S149** `s149_rate_limit_nak_reserved_higher_sequence_redelivery_precedes_later_lower_sequence_nak_official_nats_rs_client_reference_differential`：push `R19` rate_limit=4000bps，预发布 `a,b` 并交付后先 NAK `b`、flush，30ms 后 NAK `a`。即使 `a` 的 stream/consumer 序号更低，已先选定的 `b` 重投仍先交付；参考/候选重投次序 `b,a`（整体 `a,b,b,a`），最终 delivered4/2、floor4/2、ackpending0，1 normalized event。
+
+**真实修复（候选）**：`js_push_deliver` 在 reservation 到期时不再仅按当前 BTreeMap 从 `due_redeliveries` 重新选消息，而是先恢复已预留消息的优先级：新消息（kind=1）从候选列表取出后插回首位交付；重投（kind=0）在 due 列表定位后轮转到首位。二者复用 reservation 已扣 tokens/debt，不重复扣费，然后才继续为下一条建立 reservation。此修复不引入任何非测试客户端依赖。
+
+**v0.162.0 计数**：Rust 总 **217**、参考差分 **112测试 / 487 normalized events**（raw Rust2 + 官方 async-nats110，S40–S149）；干净 WSL 通过；仍为 **未达到1.0**，多语言/重构/性能A/B后置门禁未启动。
+
 ### 1.0 release 门禁
 新增 [release-1.0-readiness.md](release-1.0-readiness.md)：当前仅单节点内存与部分协议/监控/安全子集，持久化、集群、完整JetStream/ordered/账户/传输等 P0 未完成，**未达到1.0，不创建v1.0.0**。官方多语言客户端测试矩阵、集中重构、性能A/B仅在达到1.0后启动，本轮未执行也不声称通过。

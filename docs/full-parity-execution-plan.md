@@ -2,19 +2,20 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.161.0）
+## 已验证基线（v0.162.0）
 
-- Rust 测试 214 通过；参考差分 109 测试 / 484 normalized events；官方 async-nats harness 107 个，S40–S146。
+- Rust 测试 217 通过；参考差分 112 测试 / 487 normalized events；官方 async-nats harness 110 个，S40–S149。
 - 官方 reference 固定 nats-server v2.15.4，SHA256 `4ef06dde54af54896b9ea41baf3a1a72ff45ef7de4f345ea73e7d9f987086e7c`。
-- 干净 WSL 证据在 `artifacts/verification/v0.161.0/`。
-- v0.161 扩展 S138 校验五条连续消息的 token/debt pacing。
+- 干净 WSL 证据在 `artifacts/verification/v0.162.0/`。
+- v0.162 修复 reservation 等待期间 ACK/NAK 的交付顺序并新增 S147–S149。
 
 ## 阶段 A：完成当前 rate_limit 语义（第一优先）
 
 1. 已覆盖：新交付 pacing、NAK/ack_wait 重投、降速旧速率结算、清零保留等待、升速保留等待、0→非0 burst、stream max_msg_size 仅变保留旧 burst、rate 更新重算 burst、超 burst 负 debt、等待期间 rate/burst 更新、五条连续消息。
-2. 下一差分：ACK/NAK 唤醒与已有 reservation 的组合；极低 bps（例如 1–8bps）长期调度；更多消息及等待期间继续发布；reservation 消息被 TERM/ACK 后释放；多消费者独立 bucket。
-3. 若差分不符，先修 debt/reservation 状态机并回归 S138–S146。
-4. 完成标准：确定性官方差分、干净 WSL、同步版本与文档。
+2. 已覆盖（v0.162.0）：等待中的新交付 reservation 遇到 NAK 不抢占（S147）；等待中的 ACK 不取消/提前释放 reservation（S148）；已预留高序号重投优先于后到的低序号 NAK 重投（S149）。
+3. 下一差分：极低 bps（例如 1–8bps）长期调度；更多消息及等待期间继续发布；已选中/已预留消息在等待中被 TERM/ACK 后释放；多消费者独立 bucket；等待期间 consumer 删除/pause/max_ack_pending 变化。
+4. 若差分不符，先修 debt/reservation 状态机并回归 S138–S149。
+5. 完成标准：确定性官方差分、干净 WSL、同步版本与文档。
 
 ## 阶段 B：sample_frequency
 

@@ -2,6 +2,15 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.162.0] - 2026-12-24
+
+- **修复 rate_limit reservation 等待期间的 ACK/NAK 交付顺序（S147–S149）**：上游在同一 consumer 交付协程中先完成 `ReserveN` 选定消息，再等待 reservation 到期；期间 ACK/NAK 产生的重投不会抢占已选定消息。候选此前在唤醒时按 `BTreeMap` 新算 `due_redeliveries`，会让等待期间 NAK 产生的低序号 redelivery 越过已保留的新交付，并把已保留消息重新计 debt。
+- 现在 `js_push_deliver` 在 reservation 到期时先恢复原选定消息：`kind=1` 的新交付从当前候选列表中取出并在原重投/新交付处理之前交付，`kind=0` 的 redelivery 轮转到 due 列表首位；已预留的 token/debt 不重复扣费，随后才为下一条建立新 reservation。
+- S147：1000bps/burst70，b 等待 reservation 时 NAK(a)，官方 async-nats 验证交付次序 `a,b,a(redelivery)`；修复前候选错误交付 `a`，修复后参考/候选一致，最终 delivered3/2、floor3/2、ackpending0，1 normalized event。
+- S148：800bps/burst70，b 等待期间 ACK(a)，b 保持约400ms原计划既不被取消也不提前释放，最终 delivered2/2、floor2/2、ackpending0，1 normalized event。
+- S149：4000bps/burst70，初始 a,b 交付后先 NAK(b) 占用 redelivery reservation，30ms 后 NAK(a)；尽管 a 序号更低，重投次序仍为 `b,a`，最终 delivered4/2、floor4/2、ackpending0，1 normalized event。
+- Rust总 **217**、参考差分 **112/487**（raw 2 + 官方 async-nats 110，S40–S149）；fmt/clippy/全量回归/干净 WSL 通过；极低速长期调度、sample_frequency、account/JetStream limits、持久化/集群等仍缺，**1.0 未达到**。
+
 ## [0.161.0] - 2026-12-24
 
 - **扩展 S138 验证五条连续消息的负 debt reservation pacing（无新增服务端逻辑）**：预发布 a/b/c/d/e 五条消息，rate_limit4000bps、max_msg_size70 burst70。第一条立即；第二条>=45ms；第三/第四/第五条各距前一条>=25ms；最终 delivered5/5、floor5/5、ackpending0，1 normalized event PASS（同一 S138，计数不变）。

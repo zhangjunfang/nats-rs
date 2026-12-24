@@ -96,3 +96,10 @@ v0.31–v0.41 积累的 `tests/differential/*.py` 与 `tests/interop/*.py`（nat
 - 参考差分 **88测试 / 451 normalized events PASS**（raw 22 + official 429）；其中 v0.131.0 新增 S125多filter数组更新官方验证，3 events；其余 S40–S124 最终全量回归通过（一次S57 flake单独及重跑PASS）；
 - `scripts/clean-rust-test.sh` 在全新 mktemp 工作根/CARGO_HOME/target 中运行 fmt、clippy `-D warnings`、全部 Rust 测试、版本/文档检查、release 构建、官方参考差分；官方参考二进制从缓存的官方 `nats:2.15.4` Kiri 镜像提取并记录 SHA-256/version；
 - 历史 Python/nats-py 辅助套件在当前 Rust-only 干净验证中未计为通过；详见 [verification.md](verification.md) 与 [nats-rs-client-testing.md](nats-rs-client-testing.md)。
+
+## 6. v0.162.0 实测
+
+- Rust 总 **217通过、0失败**：库单元36 + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream20 + Rust外部参考差分112（2 raw Rust + 110官方 async-nats 客户端 harness，S40–S149）。
+- 参考差分 **112测试 / 487 normalized events PASS**（raw Rust 2测试/22事件 + 官方 async-nats 110测试/465事件；S41本身18事件，其余每个场景按摘要）。v0.162.0 新增 S147/S148/S149 各1事件，覆盖 reservation 等待中 NAK/ACK 及高序号预留重投优先；实际修复见 [nats-rs-client-testing.md](nats-rs-client-testing.md)。
+- `scripts/clean-rust-test.sh` 在全新 `mktemp` 工作根/CARGO_HOME/target 中执行 fmt、clippy `-D warnings`、全部 Rust 测试、版本/文档检查、release 构建、官方参考差分；官方参考二进制固定 sha256，并记录版本/哈希。
+- 历史 Python/nats-py 辅助套件未在当前 Rust-only 干净验证中计为通过；仅单节点内存子集，1.0仍未达到。

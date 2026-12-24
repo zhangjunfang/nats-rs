@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.161.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.162.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1514,3 +1514,14 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 ## v0.161.0（S146：等待 reservation 跨越 rate/burst 更新）
 
 - R16初始1000bps/burst70，首条交付后30ms发布b进入~284ms等待；再30ms stream max70→50、consumer rate1000→2000bps重算burst50；旧reservation保留原ready等待（>=180ms）；随后83B>burst50消息由负debt/临时超burst交付。最终3/3 floor3/3 ack0，1事件PASS；总214/109/484。仍待长债链、极低速率、ACK唤醒等；1.0未达到。
+
+## v0.162.0（S147–S149：reservation 等待中 ACK/NAK 交互）
+
+- **上游依据**：`nats-server v2.15.4 server/consumer.go` 交付循环约5585–5749行先 `getNextMsg` + `ackReply` + 计算 `sz`，再 `o.rlimit.ReserveN(now,sz)` 并在同一 goroutine `select` `qch`/`time.After(delay)`；ACK/NAK 回调不替换已选消息，到期直接 `deliverMsg`。因此等待期间新 due 的重投不能抢占已预留消息，且先选定的 redelivery 优先于后到低序号 NAK。
+- **修复前**：S147在候选上稳定失败，参考交付`a,b`而候选下一交付`a`（`left:[97] right:[98]`）；原因是维护 ticker 重新按 BTreeMap 组合 due/new，后到 NAK(`a`) 抢占预留的新消息`b`并再次扣 debt。
+- **真实修复**：`js_push_deliver` 到期时恢复已选消息优先级：`rate_reserved_kind=1` 将预留 seq 的新消息从`messages`取出，其它候选处理前/后插回首交付；`kind=0` 将预留 seq 的`(stream_seq,message)`在`due_redeliveries`轮转到首位。复用已扣tokens/debt、不重复扣费；随后再用同一bucket为下一条建立reservation。
+- **S147**：official async-nats，1000bps/burst70，首条`a`交付后发`b`等待，30ms后NAK(`a`)；参考/候选交付次序`a,b,a(redelivery)`，最终delivered3/2、floor3/2、num_ack_pending0、num_pending0；1 normalized event PASS。
+- **S148**：800bps/burst70，`b`等待期间ACK(`a`)；`b`仍保持约400ms既有计划（>=250ms），既不被取消也不提前释放；参考/候选`a,b`，最终2/2、floor2/2、ack0；1事件PASS。
+- **S149**：4000bps/burst70，初始`a,b`交付后先NAK(`b`)预留redelivery，30ms后NAK(`a`)；参考/候选重投顺序均为`b,a`，最终delivered4/2、floor4/2、ack0；1事件PASS。
+- **边界**：仅单节点内存push、单挂起reservation的上述ACK/NAK组合；等待中TERM掉预留消息、consumer删除/pause、等待中配置变化、极低bps长期调度、多消费者bucket、sample_frequency、account/JetStream limits、持久化/集群等仍待实现/差分；1.0未达到。
+- **当前基线v0.162.0**：Rust总**217**、参考差分**112/487**（raw2+official async-nats110，S40–S149）；fmt/clippy/全量回归/干净WSL通过；版本v0.162.0、44场景/220图。

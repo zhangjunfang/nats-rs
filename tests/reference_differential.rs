@@ -10908,6 +10908,332 @@ async fn run_official_rate_limit_waiting_burst_change_suite(
     vec![value]
 }
 
+async fn run_official_rate_limit_nak_during_reservation_suite(
+    binary: &Path,
+    client_port: u16,
+    monitor_port: u16,
+    store_dir: &Path,
+) -> Vec<Value> {
+    let child = Command::new(binary)
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &client_port.to_string(),
+            "-m",
+            &monitor_port.to_string(),
+            "--name",
+            "officialratelimitnakreserved",
+            "--jetstream",
+            "--store_dir",
+            &store_dir.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap_or_else(|e| panic!("start {}: {e}", binary.display()));
+    let _guard = ChildGuard(child);
+    connect_with_timeout(client_port);
+    connect_with_timeout(monitor_port);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{client_port}"))
+        .await
+        .expect("connect");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            max_message_size: 70,
+            ..Default::default()
+        })
+        .await
+        .expect("create NAK-reserved stream");
+    official_publish(&jetstream, "orders.a", b"a").await;
+    let consumer: async_nats::jetstream::consumer::PushConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::push::Config {
+            durable_name: Some("R17".to_owned()),
+            deliver_subject: "_INBOX.s147.delivery".to_owned(),
+            filter_subject: "orders.>".to_owned(),
+            deliver_policy: async_nats::jetstream::consumer::DeliverPolicy::All,
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ack_wait: Duration::from_secs(30),
+            rate_limit: 1_000,
+            ..Default::default()
+        })
+        .await
+        .expect("create NAK-reserved consumer");
+    let mut messages = consumer
+        .messages()
+        .await
+        .expect("subscribe NAK-reserved messages");
+    wait_push_bound(monitor_port);
+    let first = tokio::time::timeout(Duration::from_secs(2), messages.next())
+        .await
+        .expect("first NAK-reserved timeout")
+        .expect("NAK-reserved messages ended")
+        .expect("first NAK-reserved error");
+    assert_eq!(first.payload.as_ref(), b"a");
+    official_publish(&jetstream, "orders.b", b"b").await;
+    let b_published_at = tokio::time::Instant::now();
+    // Let the consumer reserve b under its existing 1000 bps debt before a
+    // NAK makes a due for redelivery. Upstream already holds b in its
+    // dedicated delivery goroutine and delivers b when that reservation
+    // expires, ahead of the newly due redelivery of a.
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    first
+        .ack_with(async_nats::jetstream::AckKind::Nak(None))
+        .await
+        .expect("NAK first rate-reserved message");
+    client.flush().await.expect("flush NAK during reservation");
+    let second = tokio::time::timeout(Duration::from_secs(2), messages.next())
+        .await
+        .expect("second NAK-reserved timeout")
+        .expect("NAK-reserved messages ended")
+        .expect("second NAK-reserved error");
+    let second_gap = b_published_at.elapsed();
+    assert_eq!(
+        second.payload.as_ref(),
+        b"b",
+        "the already-reserved b must be delivered before a, which became due after the NAK"
+    );
+    assert!(
+        second_gap >= Duration::from_millis(150),
+        "b still needs its existing ~320ms rate reservation, got {second_gap:?} from b publish"
+    );
+    let third = tokio::time::timeout(Duration::from_secs(2), messages.next())
+        .await
+        .expect("third NAK-reserved timeout")
+        .expect("NAK-reserved messages ended")
+        .expect("third NAK-reserved error");
+    assert_eq!(
+        third.payload.as_ref(),
+        b"a",
+        "NAKed a is redelivered only after the reserved b delivery completes"
+    );
+    second.ack().await.expect("ack second NAK-reserved b");
+    third.ack().await.expect("ack redelivered a");
+    client.flush().await.expect("flush NAK-reserved acks");
+    wait_push_acks(monitor_port);
+    let mut value = http_json(monitor_port, "/jsz?consumers=1");
+    normalize(&mut value, "");
+    vec![value]
+}
+
+async fn run_official_rate_limit_ack_during_reservation_suite(
+    binary: &Path,
+    client_port: u16,
+    monitor_port: u16,
+    store_dir: &Path,
+) -> Vec<Value> {
+    let child = Command::new(binary)
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &client_port.to_string(),
+            "-m",
+            &monitor_port.to_string(),
+            "--name",
+            "officialratelimitackreserved",
+            "--jetstream",
+            "--store_dir",
+            &store_dir.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap_or_else(|e| panic!("start {}: {e}", binary.display()));
+    let _guard = ChildGuard(child);
+    connect_with_timeout(client_port);
+    connect_with_timeout(monitor_port);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{client_port}"))
+        .await
+        .expect("connect");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            max_message_size: 70,
+            ..Default::default()
+        })
+        .await
+        .expect("create ACK-reserved stream");
+    official_publish(&jetstream, "orders.a", b"a").await;
+    let consumer: async_nats::jetstream::consumer::PushConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::push::Config {
+            durable_name: Some("R18".to_owned()),
+            deliver_subject: "_INBOX.s148.delivery".to_owned(),
+            filter_subject: "orders.>".to_owned(),
+            deliver_policy: async_nats::jetstream::consumer::DeliverPolicy::All,
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ack_wait: Duration::from_secs(30),
+            rate_limit: 800,
+            ..Default::default()
+        })
+        .await
+        .expect("create ACK-reserved consumer");
+    let mut messages = consumer
+        .messages()
+        .await
+        .expect("subscribe ACK-reserved messages");
+    wait_push_bound(monitor_port);
+    let first = tokio::time::timeout(Duration::from_secs(2), messages.next())
+        .await
+        .expect("first ACK-reserved timeout")
+        .expect("ACK-reserved messages ended")
+        .expect("first ACK-reserved error");
+    assert_eq!(first.payload.as_ref(), b"a");
+    official_publish(&jetstream, "orders.b", b"b").await;
+    let b_published_at = tokio::time::Instant::now();
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    first
+        .ack()
+        .await
+        .expect("ack first message during b reservation");
+    client.flush().await.expect("flush ACK during reservation");
+    let second = tokio::time::timeout(Duration::from_secs(2), messages.next())
+        .await
+        .expect("second ACK-reserved timeout")
+        .expect("ACK-reserved messages ended")
+        .expect("second ACK-reserved error");
+    let second_gap = b_published_at.elapsed();
+    assert_eq!(second.payload.as_ref(), b"b");
+    assert!(
+        second_gap >= Duration::from_millis(250),
+        "ACKing a during the reservation must not release reserved b before its scheduled ~400ms wait, got {second_gap:?}"
+    );
+    second
+        .ack()
+        .await
+        .expect("ack second message after reservation");
+    client.flush().await.expect("flush ACK-reserved final ack");
+    wait_push_acks(monitor_port);
+    let mut value = http_json(monitor_port, "/jsz?consumers=1");
+    normalize(&mut value, "");
+    vec![value]
+}
+
+async fn run_official_rate_limit_nak_reserved_redelivery_suite(
+    binary: &Path,
+    client_port: u16,
+    monitor_port: u16,
+    store_dir: &Path,
+) -> Vec<Value> {
+    let child = Command::new(binary)
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &client_port.to_string(),
+            "-m",
+            &monitor_port.to_string(),
+            "--name",
+            "officialratelimitnakredelivery",
+            "--jetstream",
+            "--store_dir",
+            &store_dir.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap_or_else(|e| panic!("start {}: {e}", binary.display()));
+    let _guard = ChildGuard(child);
+    connect_with_timeout(client_port);
+    connect_with_timeout(monitor_port);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{client_port}"))
+        .await
+        .expect("connect");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            max_message_size: 70,
+            ..Default::default()
+        })
+        .await
+        .expect("create reserved-redelivery stream");
+    official_publish(&jetstream, "orders.a", b"a").await;
+    official_publish(&jetstream, "orders.b", b"b").await;
+    let consumer: async_nats::jetstream::consumer::PushConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::push::Config {
+            durable_name: Some("R19".to_owned()),
+            deliver_subject: "_INBOX.s149.delivery".to_owned(),
+            filter_subject: "orders.>".to_owned(),
+            deliver_policy: async_nats::jetstream::consumer::DeliverPolicy::All,
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ack_wait: Duration::from_secs(30),
+            rate_limit: 4_000,
+            ..Default::default()
+        })
+        .await
+        .expect("create reserved-redelivery consumer");
+    let mut messages = consumer
+        .messages()
+        .await
+        .expect("subscribe reserved-redelivery messages");
+    wait_push_bound(monitor_port);
+    let first = tokio::time::timeout(Duration::from_secs(2), messages.next())
+        .await
+        .expect("first reserved-redelivery timeout")
+        .expect("reserved-redelivery messages ended")
+        .expect("first reserved-redelivery error");
+    let second = tokio::time::timeout(Duration::from_secs(2), messages.next())
+        .await
+        .expect("second reserved-redelivery timeout")
+        .expect("reserved-redelivery messages ended")
+        .expect("second reserved-redelivery error");
+    assert_eq!(first.payload.as_ref(), b"a");
+    assert_eq!(second.payload.as_ref(), b"b");
+    // NAK b first so the delivery goroutine reserves b's redelivery. NAK a
+    // shortly afterwards; b must still be redelivered before a even though
+    // a has the lower stream sequence and both are due when b's timer fires.
+    second
+        .ack_with(async_nats::jetstream::AckKind::Nak(None))
+        .await
+        .expect("NAK b first");
+    client.flush().await.expect("flush NAK b");
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    first
+        .ack_with(async_nats::jetstream::AckKind::Nak(None))
+        .await
+        .expect("NAK a second");
+    client.flush().await.expect("flush NAK a");
+    let third = tokio::time::timeout(Duration::from_secs(2), messages.next())
+        .await
+        .expect("third reserved-redelivery timeout")
+        .expect("reserved-redelivery messages ended")
+        .expect("third reserved-redelivery error");
+    assert_eq!(
+        third.payload.as_ref(),
+        b"b",
+        "b's already-reserved redelivery must be delivered before a's later NAK redelivery"
+    );
+    let fourth = tokio::time::timeout(Duration::from_secs(2), messages.next())
+        .await
+        .expect("fourth reserved-redelivery timeout")
+        .expect("reserved-redelivery messages ended")
+        .expect("fourth reserved-redelivery error");
+    assert_eq!(fourth.payload.as_ref(), b"a");
+    third.ack().await.expect("ack redelivered b");
+    fourth.ack().await.expect("ack redelivered a");
+    client
+        .flush()
+        .await
+        .expect("flush reserved-redelivery acks");
+    wait_push_acks(monitor_port);
+    let mut value = http_json(monitor_port, "/jsz?consumers=1");
+    normalize(&mut value, "");
+    vec![value]
+}
+
 async fn run_official_pull_max_waiting_heartbeat_suite(
     binary: &Path,
     client_port: u16,
@@ -14963,6 +15289,111 @@ async fn s146_rate_limit_update_while_waiting_preserves_reservation_then_allows_
     assert_eq!(detail["num_ack_pending"], 0);
     eprintln!(
         "S146 reservation made at1000bps/burst70 retains old ~284ms wait when stream shrinks50 and rate updates2000bps/burst50; subsequent83B>burst50 delivered via negative debt; final3/3 floor3/3 ack0 official nats.rs client reference differential: PASS (1 normalized event)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s147_rate_limit_nak_during_reservation_delivers_reserved_message_before_newly_due_redelivery_official_nats_rs_client_reference_differential()
+ {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s147");
+    let ports = four_ports();
+    let a =
+        run_official_rate_limit_nak_during_reservation_suite(&reference, ports[0], ports[1], &dir)
+            .await;
+    let b =
+        run_official_rate_limit_nak_during_reservation_suite(&candidate, ports[2], ports[3], &dir)
+            .await;
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(a.len(), 1);
+    assert_eq!(b.len(), 1);
+    if a[0] != b[0] {
+        let mut d = Vec::new();
+        json_differences(&a[0], &b[0], "", &mut d);
+        panic!("S147 NAK during reservation mismatch: {d:#?}");
+    }
+    let detail = &a[0]["account_details"][0]["stream_detail"][0]["consumer_detail"][0];
+    assert_eq!(detail["name"], "R17");
+    assert_eq!(detail["delivered"]["consumer_seq"], 3);
+    assert_eq!(detail["delivered"]["stream_seq"], 2);
+    assert_eq!(detail["ack_floor"]["consumer_seq"], 3);
+    assert_eq!(detail["ack_floor"]["stream_seq"], 2);
+    assert_eq!(detail["num_ack_pending"], 0);
+    assert_eq!(detail["num_pending"], 0);
+    eprintln!(
+        "S147 rate_limit=1000bps burst70: while b is awaiting its reservation, NAK(a) queues redelivery without preempting b; deliveries are a,b,a(redelivery); final3/2 floor3/2 ack0 official nats.rs client reference differential: PASS (1 normalized event)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s148_rate_limit_ack_during_reservation_keeps_existing_schedule_official_nats_rs_client_reference_differential()
+ {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s148");
+    let ports = four_ports();
+    let a =
+        run_official_rate_limit_ack_during_reservation_suite(&reference, ports[0], ports[1], &dir)
+            .await;
+    let b =
+        run_official_rate_limit_ack_during_reservation_suite(&candidate, ports[2], ports[3], &dir)
+            .await;
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(a.len(), 1);
+    assert_eq!(b.len(), 1);
+    if a[0] != b[0] {
+        let mut d = Vec::new();
+        json_differences(&a[0], &b[0], "", &mut d);
+        panic!("S148 ACK during reservation mismatch: {d:#?}");
+    }
+    let detail = &a[0]["account_details"][0]["stream_detail"][0]["consumer_detail"][0];
+    assert_eq!(detail["name"], "R18");
+    assert_eq!(detail["delivered"]["consumer_seq"], 2);
+    assert_eq!(detail["delivered"]["stream_seq"], 2);
+    assert_eq!(detail["ack_floor"]["consumer_seq"], 2);
+    assert_eq!(detail["ack_floor"]["stream_seq"], 2);
+    assert_eq!(detail["num_ack_pending"], 0);
+    assert_eq!(detail["num_pending"], 0);
+    eprintln!(
+        "S148 rate_limit=800bps burst70: ACK(a) while b holds an existing reservation neither cancels nor early-releases b; b arrives after its ~400ms schedule; final2/2 floor2/2 ack0 official nats.rs client reference differential: PASS (1 normalized event)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s149_rate_limit_nak_reserved_higher_sequence_redelivery_precedes_later_lower_sequence_nak_official_nats_rs_client_reference_differential()
+ {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s149");
+    let ports = four_ports();
+    let a =
+        run_official_rate_limit_nak_reserved_redelivery_suite(&reference, ports[0], ports[1], &dir)
+            .await;
+    let b =
+        run_official_rate_limit_nak_reserved_redelivery_suite(&candidate, ports[2], ports[3], &dir)
+            .await;
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(a.len(), 1);
+    assert_eq!(b.len(), 1);
+    if a[0] != b[0] {
+        let mut d = Vec::new();
+        json_differences(&a[0], &b[0], "", &mut d);
+        panic!("S149 reserved redelivery priority mismatch: {d:#?}");
+    }
+    let detail = &a[0]["account_details"][0]["stream_detail"][0]["consumer_detail"][0];
+    assert_eq!(detail["name"], "R19");
+    assert_eq!(detail["delivered"]["consumer_seq"], 4);
+    assert_eq!(detail["delivered"]["stream_seq"], 2);
+    assert_eq!(detail["ack_floor"]["consumer_seq"], 4);
+    assert_eq!(detail["ack_floor"]["stream_seq"], 2);
+    assert_eq!(detail["num_ack_pending"], 0);
+    assert_eq!(detail["num_pending"], 0);
+    eprintln!(
+        "S149 rate_limit=4000bps burst70: after initial a,b, NAK(b) reserves b's redelivery; NAK(a) 30ms later must not jump BTree order; redeliveries are b,a; final delivered4/2 floor4/2 ack0 official nats.rs client reference differential: PASS (1 normalized event)"
     );
 }
 

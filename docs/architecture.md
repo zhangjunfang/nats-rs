@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.161.0）
+# 架构与并发模型（v0.162.0）
 
 ## 模块
 
@@ -91,7 +91,9 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.161.0 的事务边界
+## v0.162.0 的事务边界
+
+- **rate_limit reservation等待期间的ACK/NAK顺序（S147–S149）**：上游consumer交付循环在`ReserveN`选定消息后，在同一协程内等待reservation到期；期间ACK/NAK只改变pending/redelivery队列，不替换已选定消息。Rust保持单`State`锁与10ms maintenance ticker，但`JsConsumer`已有`rate_wait_until`、`rate_reserved_kind`(0=重投/1=新交付)、`rate_reserved_seq`和已扣减的负tokens debt。修复点位于`js_push_deliver`：ticker发现reservation到期后，先取出已预留的新消息并在due列表处理前交付；若预留的是重投，则把对应`(stream_seq,message)`轮转到due列表首位。随后才用同一bucket为下一条计算新reservation，已预留消息不重复扣费，也不因等待期间ACK/NAK而改变原计划或次序。S147/S148/S149分别验证等待中NAK、ACK及高序号预留重投对后到低序号NAK的优先级，最终监控与官方参考一致。边界仍是单节点内存、单consumer交付任务近似；不声明群集/持久化/全部Reserve边缘情况。
 
 - **pull多filter数组更新（S125）**：沿用js_consumer_filter_subjects+js_apply比较覆盖，无服务端改动。初始[orders.a]交付a后pending0；更新为[orders.b,orders.c]后pull pending重算为2，新请求交付历史b,c，证明多元素数组动态替换与pending重算。
 

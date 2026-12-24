@@ -3734,6 +3734,7 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
     let Some(consumer) = stream.consumers.get_mut(consumer_name) else {
         return;
     };
+    let mut reserved_new_message: Option<JsMessage> = None;
     if let Some(wait_until) = consumer.rate_wait_until {
         if now < wait_until {
             return;
@@ -3753,6 +3754,42 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
         tokens = tokens.min(rate_burst);
         consumer.rate_last_refill = now;
         consumer.rate_bps = rate_limit_bps;
+        // Upstream reserves a message and then sleeps in the same delivery
+        // goroutine. That selected message keeps its place across a NAK/ACK
+        // arriving during the wait: the reservation is delivered first when
+        // its timer expires, and only then does the loop select newly due
+        // redeliveries. Rebuild that ordering here by setting the reserved
+        // new message aside before due redeliveries are considered, and by
+        // rotating a reserved redelivery to the front of the due list.
+        let reservation_expired =
+            consumer.rate_wait_until.is_some() && consumer.rate_reserved_kind.is_some();
+        if reservation_expired {
+            match consumer.rate_reserved_kind {
+                Some(1) => {
+                    if let Some(index) = messages
+                        .iter()
+                        .position(|message| message.seq == consumer.rate_reserved_seq)
+                    {
+                        reserved_new_message = Some(messages.remove(index));
+                    }
+                    consumer.rate_reserved_kind = None;
+                    consumer.rate_reserved_seq = 0;
+                }
+                Some(0) => {
+                    if let Some(index) = due_redeliveries
+                        .iter()
+                        .position(|(stream_seq, _)| *stream_seq == consumer.rate_reserved_seq)
+                    {
+                        let reserved = due_redeliveries.remove(index);
+                        due_redeliveries.insert(0, reserved);
+                    } else {
+                        consumer.rate_reserved_kind = None;
+                        consumer.rate_reserved_seq = 0;
+                    }
+                }
+                _ => {}
+            }
+        }
         let original_due = due_redeliveries.len();
         let original_total = original_due + original_new_messages;
         let mut allowed_due = 0;
@@ -3837,6 +3874,9 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
             now + Duration::from_secs_f64(((-tokens).max(0.0) / rate_bytes_per_second).max(0.001))
         });
         messages.truncate(allowed);
+    }
+    if let Some(reserved) = reserved_new_message {
+        messages.insert(0, reserved);
     }
     let total_messages = messages.len() + due_redeliveries.len();
     if last_per_subject && !snapshot.skip_list.is_empty() {

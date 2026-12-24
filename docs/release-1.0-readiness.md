@@ -1,14 +1,14 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-23（Asia/Shanghai）
-评估基线：`nats-rs v0.161.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.162.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
 
 ## 结论
 
 **未达到 1.0 release；不创建 `v1.0.0` 标签或 release，继续 `0.x` 增量版本。**
 
-当前已对齐的是清晰的单节点内存子集，而不是 `nats-server v2.15.4` 的可替代实现。已通过官方 Rust `async-nats 0.53.0` 客户端参考差分的 44 个场景（S40–S83）证明已实现路径的协议/监控/状态机子集行为一致；但多个生产核心能力仍缺失，不能把子集零误差外推为全量 1:1。
+当前已对齐的是清晰的单节点内存子集，而不是 `nats-server v2.15.4` 的可替代实现。已通过官方 Rust `async-nats 0.53.0` 客户端的参考差分（S40–S149，110 个官方客户端 harness）证明已实现路径的协议/监控/状态机子集行为一致；但多个生产核心能力仍缺失，不能把子集零误差外推为全量 1:1。
 
 ## 门槛矩阵
 
@@ -29,7 +29,7 @@
 
 ## 执行门禁
 
-1. **当前已通过**：Rust 原生测试 + 官方 `async-nats 0.53.0` 对官方 `nats-server v2.15.4` 的参考差分；干净 WSL 环境每版重跑，证据在 `artifacts/verification/v0.161.0/summary.json`。
+1. **当前已通过**：Rust 原生测试 + 官方 `async-nats 0.53.0` 对官方 `nats-server v2.15.4` 的参考差分；干净 WSL 环境每版重跑，证据在 `artifacts/verification/v0.162.0/summary.json`。
 2. **1.0 前置**：补齐持久化、集群、完整 JetStream、完整账户安全/传输/配置与监控等 P0 能力，并用官方参考差分覆盖核心业务场景；在此之前不得把 `0.x` 或局部通过称为 1.0。
 3. **达到 1.0 后**：执行多语言官方客户端测试并修复暴露的问题；随后集中重构；之后执行性能 A/B 与各场景阈值，全部有干净可复现证据后再发布 `1.0.0`。
 4. 本评估不改变当前每轮的发布流程：保持 `0.x` 版本、代码/文档/标签同步、干净 WSL 验证、推送 GitHub。
@@ -112,3 +112,11 @@
 
 - 用户明确选择继续完整1:1。rate 限速扩展为单条在下游等待的显式 reservation：rate_reserved_kind(0重投/1新交付)、rate_reserved_seq、负 tokens debt、rate_wait_until。Reserve时立即从tokens扣完整消息字节使debt可为负；到期只放行匹配seq/kind，不重复扣费；随后下一消息可立即建立新的reservation，形成顺序逐消息Reserve/debt。
 - 该模型对应当前单交付循环一次只挂起一条的语义，不预先把全部消息排成VecDeque；S138三条 pacing、S141降速/清零、S142升速保留等待、S143启用全部通过。仍需官方差分补：burst改变对既有reservation、更多消息/极低速率、ACK唤醒与reservation交互、服务器实际Reserve顺序与我们的单挂起近似在高并发下的差异。
+
+## v0.162.0 状态更新：已选定 reservation 在 ACK/NAK 期间保持交付优先
+
+- **上游依据**：`nats-server v2.15.4 server/consumer.go` 的交付循环（约 5585–5749 行）通过 `getNextMsg` 选定消息并计算 `ackReply/sz`，然后调用 `o.rlimit.ReserveN(now, sz)`；有 `delay>0` 时在同一 goroutine 的 `select { case <-qch: ... case <-time.After(delay): }` 中等待。ACK/NAK 回调只更新 pending/redelivery queue；它们不会替换正在等待的消息。到期后该循环直接 `deliverMsg` 选定的消息，再继续取下一消息。因此等待期间新变为 due 的低序号 redelivery 不能越过已经预留的新消息；一个已先选定的高序号 redelivery 也先于后到的低序号 NAK 重投。
+- **修复前证据**：S147 在候选上确定性失败：1000bps/burst70，`a` 交付后发 `b` 并等待 reservation，30ms 后 NAK(`a`)；参考下一交付是 `b`，候选下一交付却为 `a`，failed assertion `left:[97] right:[98]`。原因是候选 ticker 唤醒时重新按 `BTreeMap` 组合 `due_redeliveries` 再决定 reservation，错误地让后到重投抢占，并重新扣一次 `b` 的 debt。
+- **修复**：`js_push_deliver` 在 reservation 到期时恢复已选消息的顺序。`rate_reserved_kind=1`（新交付）从当前 `messages` 中取出预留 seq，先处理其它候选，随后插回 `messages` 首位交付；`kind=0`（redelivery）在 `due_redeliveries` 中定位预留 seq并轮转到首位。两者均沿用此前已扣的 tokens/debt，不在恢复时二次扣费；随后仍用同一 bucket 为下一条建立 reservation。
+- **官方差分**：S147 `a,b,a(redelivery)`、S148 等待中 ACK 不取消/提前释放 `b`约400ms调度（`a,b`）、S149先 NAK(`b`) 后 NAK(`a`) 仍 `a,b,b(redelivery),a(redelivery)`；参考与候选各1 normalized event一致，最终状态分别为3/2、2/2、4/2 delivered，floor一致且ackpending0。Rust总 **217**、参考差分 **112/487**。
+- **边界/下一步**：以上只覆盖单节点内存 push consumer、单挂起 reservation 与 ACK/NAK 交互。等待期间 TERM/ACK 掉已预留消息、consumer 删除/pause、配置在等待中变更、极低 bps 长期调度、多消费者 bucket 等仍需差分；`sample_frequency`、account/JetStream默认limits、file持久化、cluster等P0未完成，**1.0仍未达到**；多语言客户端、集中重构、性能A/B仍后置。
