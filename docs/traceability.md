@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.171.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.172.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1598,3 +1598,10 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S160**：先失败后修复。memory stream ORDERS max_msgs_per_subject=1，发orders.a a1 seq1后push R29 explicit/ackwait30s收到a1不ACK；发orders.a a2 seq2触发a1驱逐并交付a2，ACK a2等80ms。修复前参考ack_floor2/2、ackpending0 vs候选ack_floor0/0、ackpending1。修复后R29 delivered2/2、floor2/2带last_active、ackpending0、redelivered0、pending0；stream messages1、bytes26、first_seq2、last_seq2、num_subjects1、无num_deleted；顶层memory26/bytes26；1 normalized event PASS。
 - **修复**：`allow_rollup_hdrs`+`Nats-Rollup: sub`收集`(seq,subject)`逐个remove并调用helper；`max_msgs_per_subject`淘汰oldest后同样调用`js_terminate_pending_for_removed_message`。仅max_msgs_per_subject由S160验证；rollup未单独官方验证。
 - **当前基线v0.171.0**：Rust总**228**、参考差分**123/498**（raw2+official async-nats121，S40–S160）；fmt/clippy/全量回归/干净WSL通过；版本v0.171.0、44场景/220图。
+
+## v0.172.0（S161：rollup删除路径pending终结的独立验证）
+
+- **覆盖路径**：`allow_rollup_hdrs=true`+`Nats-Rollup: sub`在`js_store_message`先收集同subject `(seq,subject)`逐个remove并调用`js_terminate_pending_for_removed_message`（v0.171.0已实现）；上游storage remove callback→decStreamPending→processTerm。
+- **S161**：official async-nats memory stream ORDERS allow_rollup true；发orders.a old1 seq1后push R30收到old1不ACK；`publish_with_headers`发送`Nats-Rollup: sub`的新orders.a rolled seq2。参考/候选一致：old1 pending终结、rolled交付；ACK rolled后R30 delivered2/2、ack_floor2/2带last_active、ackpending0、redelivered0、pending0；stream messages1、bytes60、first_seq2、last_seq2、num_subjects1、无num_deleted；顶层memory60/bytes60；1 normalized event PASS。本版无服务端代码修改。
+- **边界**：仅`Nats-Rollup: sub`单subject；all/keep等rollup选项未验证；通配/seq/keep purge、极低速bps等仍待。
+- **当前基线v0.172.0**：Rust总**229**、参考差分**124/499**（raw2+official async-nats122，S40–S161）；fmt/clippy/全量回归/干净WSL通过；版本v0.172.0、44场景/220图。

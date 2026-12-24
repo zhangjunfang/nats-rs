@@ -842,5 +842,13 @@
 - **真实修复**：rollup删除收集`(seq,subject)`逐个remove并调用helper；max_msgs_per_subject淘汰oldest后调用helper。仅per-subject路径由S160官方验证，rollup路径未单独验证。
 - **v0.171.0 计数**：Rust总 **228**、参考差分 **123测试 / 498 normalized events**（raw Rust2 + 官方 async-nats121，S40–S160）；干净WSL通过；1.0仍未达到。
 
+### v0.172.0 新增：S161 rollup `Nats-Rollup: sub` pending终结（无服务端改动）
+
+`s161_rollup_subject_terminates_existing_pending_official_nats_rs_client_reference_differential`：
+
+- 官方`async-nats 0.53.0` memory stream ORDERS `allow_rollup=true`，发`orders.a`值old1(seq1)后push R30 explicit/ackwait30s收到old1不ACK；用官方`jetstream.publish_with_headers("orders.a", {"Nats-Rollup":"sub"}, "rolled")`发布seq2。
+- 参考/候选一致：old1 pending被rollup终结、rolled交付；ACK rolled后R30 delivered2/2、ack_floor2/2带last_active、num_ack_pending0、num_redelivered0、num_pending0；stream messages1、bytes60（含header）、first_seq2、last_seq2、num_subjects1、无num_deleted；顶层memory60/bytes60，1 normalized event。该测试为rollup path提供独立官方证据，本版无服务端改动。
+- **v0.172.0 计数**：Rust总 **229**、参考差分 **124测试 / 499 normalized events**（raw Rust2 + 官方 async-nats122，S40–S161）；干净WSL通过；1.0仍未达到。
+
 ### 1.0 release 门禁
 新增 [release-1.0-readiness.md](release-1.0-readiness.md)：当前仅单节点内存与部分协议/监控/安全子集，持久化、集群、完整JetStream/ordered/账户/传输等 P0 未完成，**未达到1.0，不创建v1.0.0**。官方多语言客户端测试矩阵、集中重构、性能A/B仅在达到1.0后启动，本轮未执行也不声称通过。

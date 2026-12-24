@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.172.0] - 2026-12-24
+
+- **新增S161 rollup删除路径pending终结的独立官方差分（无新增服务端逻辑）**：memory stream `ORDERS` `allow_rollup_hdrs=true`，发布`orders.a`值`old1`(seq1)后push `R30`收到old1保持pending未ACK；通过官方`async-nats` `publish_with_headers`发送header `Nats-Rollup: sub`的新`orders.a`值`rolled`(seq2)。v0.171.0已让rollup路径收集匹配subject的seq并调用`js_terminate_pending_for_removed_message`，本轮验证该路径。
+- **参考/候选一致**：rollup删除pending old1并存储/交付rolled；ACK rolled后R30 delivered2/2、ack_floor2/2带last_active、num_ack_pending0、num_redelivered0、num_pending0；stream messages1、bytes60（含保存的rollup header）、first_seq2、last_seq2、num_subjects1、无num_deleted；顶层memory60/bytes60；1 normalized event PASS，无服务端代码改动。
+- Rust总 **229**、参考差分 **124/499**（raw 2 + 官方 async-nats 122，S40–S161）；fmt/clippy/全量回归/干净 WSL 通过；通配/多filter/seq/keep purge、极低速调度、sample_frequency、limits完整继承、file持久化/集群等仍缺，**1.0 未达到**。
+
 ## [0.171.0] - 2026-12-24
 
 - **修复max_msgs_per_subject与rollup删除路径未终结consumer pending（S160）**：上游memory store对同subject超限最旧消息或rollup删除同样通过storage remove callback→`decStreamPending`终结pending。候选`js_store_message`早期`allow_rollup_hdrs`的`Nats-Rollup: sub`使用`retain`直接删消息，`max_msgs_per_subject`循环也只删`stream.messages`，都未调用`js_terminate_pending_for_removed_message`；此前v0.167 helper只接入max_msgs/max_bytes/TTL。

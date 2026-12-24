@@ -76,10 +76,10 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 
 ## 当前版本
 
-- Rust 包/标签：`v0.171.0`
+- Rust 包/标签：`v0.172.0`
 - 行为目标：`nats-server v2.15.4`
 - 上游提交：`0045630c9d65e23d6173642b071d4c5d78d0de87`
 - INFO 中 `version` 字段：`2.15.4`，表示该协议兼容目标；Rust 产物版本由 `nats-rs --version` 报告。
-- v0.171.0 修复max_msgs_per_subject与rollup删除路径未终结consumer pending（S160）：max_msgs_per_subject=1同subject驱逐a1后，R29 ACK幸存a2，ack_floor2/2、ackpending0、stream bytes26/first_seq2/last_seq2与参考一致；rollup路径接入同helper但未单独验证。1.0 就绪评估仍为**未达到1.0**，不创建v1.0.0；多语言/重构/性能A/B仍后置，详见 [1.0 就绪评估](release-1.0-readiness.md)。
+- v0.172.0 新增S161为rollup删除路径提供独立官方证据（无服务端改动）：allow_rollup_hdrs=true，Nats-Rollup:sub替代orders.a old1，pending old1被终结、rolled交付，ACK后R30 delivered2/2、floor2/2带last_active、pending0，stream messages1/bytes60/first_seq2/last_seq2。1.0 就绪评估仍为**未达到1.0**，不创建v1.0.0；多语言/重构/性能A/B仍后置，详见 [1.0 就绪评估](release-1.0-readiness.md)。
 - v0.1.0 至 v0.51.0 的场景文档与验证证据仍在仓库历史及各自 `artifacts/verification/` 目录中保留。
 - 未实现范围与后续轮次计划见[验证与覆盖边界](verification.md#未实现范围)。

@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.171.0）
+# 架构与并发模型（v0.172.0）
 
 ## 模块
 
@@ -91,9 +91,11 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.171.0 的事务边界
+## v0.172.0 的事务边界
 
-- **per-subject限量与rollup删除的pending通知（S160）**：上游memory store删除消息（max_msgs_per_subject或rollup）同样触发storage remove callback→`decStreamPending`→scoped processTerm。Rust `js_store_message`此前`allow_rollup_hdrs`+`Nats-Rollup: sub`用`retain`直接丢弃匹配subject消息、`max_msgs_per_subject`循环只`stream.messages.remove`，均未调用helper。现在rollup先收集匹配的`(seq,subject)`再逐个remove并调用`js_terminate_pending_for_removed_message`；max_msgs_per_subject淘汰oldest后同样调用helper。S160验证max_msgs_per_subject=1：a1 pending未ACK时发a2驱逐a1，ACK a2后R29 delivered2/2、ack_floor2/2带last_active、ackpending0、redelivered0、pending0；stream messages1/bytes26/first_seq2/last_seq2/num_subjects1。rollup路径未单独官方验证。
+- **rollup删除路径的独立验证（S161，无代码变更）**：`allow_rollup_hdrs=true`时`Nats-Rollup: sub`由`js_store_message`收集同subject `(seq,subject)`逐个remove并调用`js_terminate_pending_for_removed_message`（v0.171.0已实现）。S161发`orders.a old1`后push R30收到old1不ACK；通过官方async-nats publish_with_headers发送`Nats-Rollup:sub`的新`orders.a rolled`。参考/候选均终结old1 pending、存储并交付rolled，ACK rolled后R30 delivered2/2、ack_floor2/2带last_active、ackpending0、redelivered0、pending0；stream messages1/bytes60（保存的rollup header计入记录大小）/first_seq2/last_seq2/num_subjects1/无num_deleted；顶层memory60/bytes60。该轮无服务端代码变更；rollup其它选项（all/keep等）未验证。
+
+- **per-subject限量与rollup删除的pending通知（S160）**：上游memory store删除消息（max_msgs_per_subject或rollup）同样触发storage remove callback→`decStreamPending`→scoped processTerm。Rust `js_store_message`此前`allow_rollup_hdrs`+`Nats-Rollup: sub`用`retain`直接丢弃匹配subject消息、`max_msgs_per_subject`循环只`stream.messages.remove`，均未调用helper。现在rollup先收集匹配的`(seq,subject)`再逐个remove并调用`js_terminate_pending_for_removed_message`；max_msgs_per_subject淘汰oldest后同样调用helper。S160验证max_msgs_per_subject=1：a1 pending未ACK时发a2驱逐a1，ACK a2后R29 delivered2/2、ack_floor2/2带last_active、ackpending0、redelivered0、pending0；stream messages1/bytes26/first_seq2/last_seq2/num_subjects1。rollup路径随后由v0.172.0 S161独立验证。
 
 - **ACCOUNT.INFO 的 API 请求统计与typed客户端契约（S159）**：上游`jetstream_api.go JSApiAccountInfoResponse`嵌入`JetStreamAccountStats`（含`JetStreamTier`、`API JetStreamAPIStats`），返回memory/storage/reserved_memory/reserved_storage/streams/consumers/limits/api等字段。Rust `handle_js_api`的`INFO`响应此前把`api.total/errors`硬编码0；现在改为读取`state.js_api_total/js_api_errors`（当前处理中的INFO尚未计入，随后`publish_client_message`仍统一递增total）。S159使用官方`async-nats 0.53.0` typed `jetstream.query_account().await`成功反序列化候选/参考响应：创建max_bytes25 memory stream后两者均memory0、storage0、reserved_memory25、reserved_storage0、streams1、consumers0、requests total1/errors0，limits字段一致。该测试也为reserved_memory提供typed官方客户端证据。file storage reserved_storage、account info错误路径、tiers等仍未单独验证。
 
