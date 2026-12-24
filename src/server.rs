@@ -407,6 +407,7 @@ struct JsConsumer {
     inactive_since: tokio::time::Instant,
     rate_tokens: Option<f64>,
     rate_last_refill: tokio::time::Instant,
+    rate_bps: u64,
 }
 
 #[derive(Clone)]
@@ -2663,6 +2664,11 @@ fn js_apply_consumer_update(consumer: &mut JsConsumer, new_config: &Value) -> Re
         .get("inactive_threshold")
         .and_then(Value::as_u64)
         .unwrap_or(0);
+    let old_rate = consumer
+        .config
+        .get("rate_limit_bps")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
     if old_deliver.is_none() && new_deliver.is_some() {
         return Err(js_error(
             "consumer_create_response",
@@ -2774,6 +2780,22 @@ fn js_apply_consumer_update(consumer: &mut JsConsumer, new_config: &Value) -> Re
     if new_inactive != old_inactive {
         // Upstream restarts the inactive deadline when the threshold changes.
         consumer.inactive_since = tokio::time::Instant::now();
+    }
+    let new_rate = consumer
+        .config
+        .get("rate_limit_bps")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    if new_rate != old_rate {
+        let now = tokio::time::Instant::now();
+        if new_rate == 0 || old_rate == 0 {
+            consumer.rate_tokens = None;
+        } else if let Some(tokens) = consumer.rate_tokens.as_mut() {
+            let elapsed = now.saturating_duration_since(consumer.rate_last_refill);
+            *tokens += elapsed.as_secs_f64() * (consumer.rate_bps as f64 / 8.0);
+        }
+        consumer.rate_bps = new_rate;
+        consumer.rate_last_refill = now;
     }
     let new_filters = js_consumer_filter_subjects(new_config);
     if new_filters != consumer.filter_subjects {
@@ -3707,10 +3729,15 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
         return;
     };
     if rate_limit_bps > 0 {
-        let mut tokens = consumer.rate_tokens.unwrap_or(rate_burst).min(rate_burst);
+        let had_tokens = consumer.rate_tokens.is_some();
+        let mut tokens = consumer.rate_tokens.unwrap_or(rate_burst);
         let elapsed = now.saturating_duration_since(consumer.rate_last_refill);
-        tokens = (tokens + elapsed.as_secs_f64() * (rate_limit_bps as f64 / 8.0)).min(rate_burst);
+        if had_tokens {
+            tokens += elapsed.as_secs_f64() * (consumer.rate_bps as f64 / 8.0);
+        }
+        tokens = tokens.min(rate_burst);
         consumer.rate_last_refill = now;
+        consumer.rate_bps = rate_limit_bps;
         let original_due = due_redeliveries.len();
         let original_total = original_due + original_new_messages;
         let mut allowed_due = 0;
@@ -4813,6 +4840,7 @@ fn handle_js_api(
             inactive_since: tokio::time::Instant::now(),
             rate_tokens: None,
             rate_last_refill: tokio::time::Instant::now(),
+            rate_bps: 0,
         };
         let response = js_consumer_json(stream, stream_name, &consumer, "consumer_create_response");
         stream.consumers.insert(consumer_name, consumer);

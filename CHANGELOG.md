@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.151.0] - 2026-12-24
+
+- **修复 rate_limit 更新时 tokens 按旧速率结算（S141）**：JsConsumer 记录 rate_bps；更新 rate 变化时先用旧速率补 elapsed tokens，再切换新速率/时刻；旧0→新>0或清零重置 bucket，下次交付获完整 burst；非零更新保留已结算 tokens，并在下次交付按新 burst 封顶。
+- 官方 S141：R11 rate_limit4000bps、burst70；首条交付消耗后无 pending 等150ms 使旧速率补至满 burst；update降为1000bps后发布第二条，应在<100ms内交付；最终 delivered2/2、floor2/2、ackpending0；1 normalized event PASS。
+- Rust总209、参考差分104/479（raw2+official102），版本0.151.0；干净WSL通过；1.0未达到。
+
 ## [0.150.0] - 2026-12-24
 
 - **验证 rate_limit 覆盖 ack_wait 到期重投（S140，无新增服务端逻辑）**：push durable R10、rate_limit=1000bps、max_msg_size=70、ack_wait=50ms；首投不 ACK，重投须等 token 补充，实测从首投至少 150ms 才到达；最终 delivered 2/1、floor 2/1、ackpending0；1 normalized event PASS。
