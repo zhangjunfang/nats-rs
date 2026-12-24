@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.199.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.200.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1789,3 +1789,10 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S188先失败后修复**：official async-nats memory ORDERS deny_delete=true、deny_purge=true；cancel_delete(deny_delete=false/deny_purge=true)参考typed错误JetStream code500/ErrorCode(10052)/description stream configuration update can not cancel deny message deletes；cancel_purge(deny_delete=true/deny_purge=false)参考typed错误同code/description stream configuration update can not cancel deny purge；最终typed info两项均true。候选修复前两次返回Ok（flags表面保持true）。
 - **修复**：STREAM.UPDATE合并前记录旧deny flags及请求显式flags；旧true而请求未明确true分别返回js_error("stream_update_response",500,10052,上述description)，检查顺序解封→deny_delete→deny_purge，不修改stream。修复后typed错误码/描述与最终flags均一致，1 normalized event PASS。其它update限制仍待审计。
 - **当前基线v0.199.0**：Rust总**256**、参考差分**151/526**（raw2+official async-nats149，S40–S188）；fmt/clippy/全量回归/干净WSL通过；版本v0.199.0、44场景/220图。
+
+## v0.200.0（S189：STREAM.UPDATE不可改storage类型）
+
+- **上游依据**：stream.go configUpdateCheckLocked检查cfg.Storage != old.Storage→NewJSStreamInvalidConfigError("stream configuration update can not change storage type")（code500/err_code10052），修改stream前return。候选错误接受memory→file。
+- **S189先失败后修复**：official async-nats创建memory ORDERS；typed update_stream storage=File参考typed错误JetStream code500/ErrorCode(10052)/description stream configuration update can not change storage type；typed get_stream info的config.storage仍Memory。候选修复前返回Ok且typed info变成File。
+- **修复**：STREAM.UPDATE合并前保存旧config.storage（缺省file），合并后、解封检查前比较有效storage；不同返回js_error("stream_update_response",500,10052,"stream configuration update can not change storage type")，不修改stream。修复后typed错误及最终Memory类型与参考一致，1 normalized event PASS。其它update限制仍待审计。
+- **当前基线v0.200.0**：Rust总**257**、参考差分**152/527**（raw2+official async-nats150，S40–S189）；fmt/clippy/全量回归/干净WSL通过；版本v0.200.0、44场景/220图；**0.200.0不是1.0**。

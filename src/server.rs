@@ -4751,6 +4751,12 @@ fn handle_js_api(
             .and_then(Value::as_bool)
             .unwrap_or(false);
         let update_sealed = update.get("sealed").and_then(Value::as_bool);
+        let was_storage = stream
+            .config
+            .get("storage")
+            .and_then(Value::as_str)
+            .unwrap_or("file")
+            .to_owned();
         let was_deny_delete = stream
             .config
             .get("deny_delete")
@@ -4768,6 +4774,19 @@ fn handle_js_api(
             if key != "name" {
                 config.insert(key, value);
             }
+        }
+        if config
+            .get("storage")
+            .and_then(Value::as_str)
+            .unwrap_or("file")
+            != was_storage
+        {
+            return Some(js_error(
+                kind,
+                500,
+                10052,
+                "stream configuration update can not change storage type",
+            ));
         }
         if was_sealed && update_sealed != Some(true) {
             return Some(js_error(

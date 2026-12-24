@@ -14155,6 +14155,70 @@ async fn run_official_update_cannot_cancel_deny_flags_suite(
     })]
 }
 
+async fn run_official_update_cannot_change_storage_suite(
+    binary: &Path,
+    client_port: u16,
+    monitor_port: u16,
+    store_dir: &Path,
+) -> Vec<Value> {
+    let child = Command::new(binary)
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &client_port.to_string(),
+            "-m",
+            &monitor_port.to_string(),
+            "--name",
+            "officialupdatecannotchangestorage",
+            "--jetstream",
+            "--store_dir",
+            &store_dir.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap_or_else(|e| panic!("start {}: {e}", binary.display()));
+    let _guard = ChildGuard(child);
+    connect_with_timeout(client_port);
+    connect_with_timeout(monitor_port);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{client_port}"))
+        .await
+        .expect("connect");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("create memory stream before storage change test");
+    let rejection = match jetstream
+        .update_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::File,
+            ..Default::default()
+        })
+        .await
+    {
+        Ok(_) => "unexpected-ok".to_owned(),
+        Err(error) => format!("error: {error:?}"),
+    };
+    let mut after_stream = jetstream
+        .get_stream("ORDERS")
+        .await
+        .expect("get stream after attempted storage change");
+    let after = after_stream
+        .info()
+        .await
+        .expect("typed stream info after attempted storage change");
+    let storage_after = format!("{:?}", after.config.storage);
+    vec![json!({"rejection": rejection, "storage_after": storage_after})]
+}
+
 async fn run_official_rate_limit_nak_reserved_redelivery_suite(
     binary: &Path,
     client_port: u16,
@@ -20136,6 +20200,37 @@ async fn s188_update_cannot_cancel_deny_delete_or_deny_purge_official_nats_rs_cl
     assert_eq!(a[0]["deny_purge_after"], true);
     eprintln!(
         "S188 deny_delete=true and deny_purge=true cannot be cancelled by typed update: each cancel attempt is rejected as JetStream code500/ErrorCode(10052) with its upstream description; final typed flags both remain true; reference/candidate match: PASS"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s189_update_cannot_change_stream_storage_type_official_nats_rs_client_reference_differential()
+ {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s189");
+    let ports = four_ports();
+    let a =
+        run_official_update_cannot_change_storage_suite(&reference, ports[0], ports[1], &dir).await;
+    let b =
+        run_official_update_cannot_change_storage_suite(&candidate, ports[2], ports[3], &dir).await;
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(a.len(), 1);
+    assert_eq!(b.len(), 1);
+    if a[0] != b[0] {
+        let mut d = Vec::new();
+        json_differences(&a[0], &b[0], "", &mut d);
+        panic!("S189 update cannot change storage type mismatch: {d:#?}");
+    }
+    assert!(a[0]["rejection"].as_str().is_some_and(|value| {
+        value.contains("kind: JetStream(Error { code: 500")
+            && value.contains("ErrorCode(10052)")
+            && value.contains("stream configuration update can not change storage type")
+    }));
+    assert_eq!(a[0]["storage_after"], "Memory");
+    eprintln!(
+        "S189 typed update of memory stream to file is rejected as JetStream code500/ErrorCode(10052) stream configuration update can not change storage type; typed info remains Memory; reference/candidate match: PASS"
     );
 }
 

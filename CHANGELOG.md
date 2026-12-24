@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.200.0] - 2026-12-25
+
+- **修复STREAM.UPDATE可把memory stream的storage类型改为file（S189）**：上游`stream.go configUpdateCheckLocked`检查`cfg.Storage != old.Storage`，返回NewJSStreamInvalidConfigError("stream configuration update can not change storage type")（code500/err_code10052），在修改stream前return。候选只合并update，未校验storage不变，甚至把纯内存候选的typed config改成file。
+- **S189（先失败后修复）**：official async-nats创建memory ORDERS（StorageType::Memory）；调用typed update_stream把storage改为File。参考返回typed错误`JetStream(Error { code: 500, err_code: ErrorCode(10052), description: Some("stream configuration update can not change storage type") })`，随后typed get_stream info的config.storage仍为Memory。候选修复前返回Ok且typed info错误变成File。
+- **修复**：STREAM.UPDATE在合并前保存旧config.storage（缺省file），合并后、解封检查前比较有效storage；不同则返回js_error("stream_update_response",500,10052,"stream configuration update can not change storage type")，不修改stream。修复后typed错误、code/err_code/description及最终Memory类型均与参考一致，1 normalized event PASS。retention策略变更限制、TTL/schedules等其它update限制仍待审计。
+- **0.200.0只是Rust产品版本，不代表1.0**。Rust总 **257**、参考差分 **152/527**（raw 2 + 官方 async-nats 150，S40–S189）；fmt/clippy/全量回归/干净 WSL 通过；rollup keep、极低速调度、持久化/集群等仍缺，**1.0 未达到**。
+
 ## [0.199.0] - 2026-12-25
 
 - **修复STREAM.UPDATE允许取消deny_delete/deny_purge（S188）**：上游`stream.go configUpdateCheckLocked`检查旧true而新false不可取消：`!cfg.DenyDelete && old.DenyDelete`返回NewJSStreamInvalidConfigError("stream configuration update can not cancel deny message deletes")；`!cfg.DenyPurge && old.DenyPurge`返回同样code500/err_code10052的"stream configuration update can not cancel deny purge"。typed update的false字段被客户端按默认省略时，上游将新配置视作false并拒绝；候选按旧config合并省略字段，错误返回Ok并保持旧true。

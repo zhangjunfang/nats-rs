@@ -1070,5 +1070,13 @@
 - **真实修复**：STREAM.UPDATE合并前记录旧deny flags与请求显式flags；旧true而请求未明确true（false或省略默认）分别返回上述上游错误，检查顺序解封→deny_delete→deny_purge，不修改stream。修复后typed错误码/描述与最终flags均与参考一致，1 normalized event。其它update限制仍待审计。
 - **v0.199.0 计数**：Rust总 **256**、参考差分 **151测试 / 526 normalized events**（raw Rust2 + 官方 async-nats149，S40–S188）；干净WSL通过；1.0仍未达到。
 
+### v0.200.0 新增：S189 STREAM.UPDATE不可改storage类型
+
+`s189_update_cannot_change_stream_storage_type_official_nats_rs_client_reference_differential`：
+
+- 官方`async-nats 0.53.0`创建memory ORDERS（StorageType::Memory）；typed update_stream storage=File参考typed错误`JetStream(Error { code: 500, err_code: ErrorCode(10052), description: Some("stream configuration update can not change storage type") })`；随后typed get_stream info的config.storage仍为Memory。候选修复前返回Ok且typed info变成File。
+- **真实修复**：STREAM.UPDATE合并前保存旧config.storage（缺省file），合并后、解封检查前比较有效storage；不同返回js_error("stream_update_response",500,10052,"stream configuration update can not change storage type")，不修改stream。修复后typed错误code/err_code/description及最终Memory类型与参考一致，1 normalized event。其它update限制仍待审计。
+- **v0.200.0 计数**：Rust总 **257**、参考差分 **152测试 / 527 normalized events**（raw Rust2 + 官方 async-nats150，S40–S189）；干净WSL通过；**0.200.0只是Rust产品版本，仍不是1.0**。
+
 ### 1.0 release 门禁
 新增 [release-1.0-readiness.md](release-1.0-readiness.md)：当前仅单节点内存与部分协议/监控/安全子集，持久化、集群、完整JetStream/ordered/账户/传输等 P0 未完成，**未达到1.0，不创建v1.0.0**。官方多语言客户端测试矩阵、集中重构、性能A/B仅在达到1.0后启动，本轮未执行也不声称通过。

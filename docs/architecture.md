@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.199.0）
+# 架构与并发模型（v0.200.0）
 
 ## 模块
 
@@ -91,7 +91,9 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.199.0 的事务边界
+## v0.200.0 的事务边界
+
+- **STREAM.UPDATE不可改storage类型（S189）**：上游stream.go configUpdateCheckLocked检查cfg.Storage != old.Storage，返回NewJSStreamInvalidConfigError("stream configuration update can not change storage type")（code500/err_code10052），在修改stream前return。候选只合并update，未校验storage不变，甚至把纯内存候选的typed config改为file。修复：STREAM.UPDATE合并前保存旧config.storage（缺省file），合并后、解封检查前比较有效storage；不同则返回js_error("stream_update_response",500,10052,"stream configuration update can not change storage type")，不修改stream。S189 official async-nats创建memory ORDERS，typed update_stream把storage改为File：参考typed错误JetStream(Error{code:500,err_code:ErrorCode(10052),description:"stream configuration update can not change storage type"})，随后typed get_stream info的config.storage仍为Memory。候选修复前返回Ok且typed info变成File；修复后typed错误code/err_code/description及最终Memory类型与参考一致。retention策略变更限制、TTL/schedules等其它update限制仍待审计。0.200.0是Rust产品版本，不是1.0。
 
 - **STREAM.UPDATE不可取消deny_delete/deny_purge（S188）**：上游stream.go configUpdateCheckLocked在解封检查后依次拒绝`!cfg.DenyDelete && old.DenyDelete`→"stream configuration update can not cancel deny message deletes"与`!cfg.DenyPurge && old.DenyPurge`→"stream configuration update can not cancel deny purge"（均code500/err_code10052）。typed update携带false时客户端按默认省略，上游解码的新配置为false而拒绝；候选按旧config合并导致省略字段保持true，错误返回Ok。修复：STREAM.UPDATE合并前记录旧deny_delete/deny_purge以及请求中显式的update_deny_delete/update_deny_purge；旧true而请求未明确true（false或省略默认）分别返回js_error("stream_update_response",500,10052,上述description），检查顺序为解封→deny_delete→deny_purge，不修改stream。S188 official async-nats memory ORDERS deny_delete=true/deny_purge=true：cancel_delete请求(deny_delete=false/deny_purge=true)参考typed错误code500/ErrorCode(10052)/description stream configuration update can not cancel deny message deletes；cancel_purge请求(deny_delete=true/deny_purge=false)参考typed错误code500/ErrorCode(10052)/description stream configuration update can not cancel deny purge。最终typed info两项均true。候选修复前两次都返回Ok（flags因省略字段而表面保持true），typed成功/失败不一致；修复后两次typed错误码/描述和最终flags与参考一致。TTL/schedules等其它update限制仍待审计。
 
