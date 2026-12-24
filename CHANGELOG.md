@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.196.0] - 2026-12-25
+
+- **修复sealed stream创建校验与STREAM.PURGE sealed拒绝（S185）**：上游不能直接create sealed stream；参考typed错误code500/err_code10052/description `stream configuration for create can not be sealed`。通过update设置sealed=true后，STREAM.PURGE在deny_purge检查前先检查sealed，返回code400/err_code10109/description `invalid operation on sealed stream`。候选`js_parse_create`未拒绝sealed=true创建，STREAM.PURGE也未检查sealed。
+- **S185**：official async-nats先尝试memory ORDERS sealed=true直接create并记录typed错误；再创建非sealed ORDERS，官方update_stream设置sealed=true成功；调用`stream.purge().await`。参考typed错误code400/ErrorCode(10109)/description invalid operation on sealed stream，stream保持0消息；API total4/errors2（invalid create、create、update、sealed purge拒绝），顶层streams1/memory0/bytes0，sealed stream first_seq0/last_seq0。
+- **修复**：`js_parse_create`补齐默认值后若sealed==true返回js_error code500/10052 `stream configuration for create can not be sealed`；STREAM.PURGE获取stream后先于deny_purge检查sealed==true，返回js_error code400/10109 `invalid operation on sealed stream`，不修改stream。修复后参考/候选错误、API计数与stream状态完全一致，1 normalized event PASS。STREAM.MSG.DELETE的sealed优先级及其它sealed操作限制尚未验证。
+- Rust总 **253**、参考差分 **148/523**（raw 2 + 官方 async-nats 146，S40–S185）；fmt/clippy/全量回归/干净 WSL 通过；rollup keep、极低速调度、持久化/集群等仍缺，**1.0 未达到**。
+
 ## [0.195.0] - 2026-12-25
 
 - **修复STREAM.MSG.DELETE未执行deny_delete限制（S184）**：上游`jetstream_api.go`的STREAM.MSG.DELETE处理器在sealed/denyDelete检查后返回`NewJSStreamMsgDeleteFailedError(errors.New("message delete not permitted"))`，API code500/err_code10057，不调用removeMsg/eraseMsg。候选STREAM.MSG.DELETE handler未读取stream.config deny_delete，错误删除消息。

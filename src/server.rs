@@ -2158,6 +2158,14 @@ fn js_parse_create(name: &str, payload: &[u8]) -> Result<(Value, Vec<String>), V
             "roll-ups require the purge permission",
         ));
     }
+    if config.get("sealed").and_then(Value::as_bool) == Some(true) {
+        return Err(js_error(
+            kind,
+            500,
+            10052,
+            "stream configuration for create can not be sealed",
+        ));
+    }
     if config.get("consumer_limits").is_some_and(Value::is_null) {
         config.insert("consumer_limits".into(), serde_json::json!({}));
     }
@@ -4492,6 +4500,14 @@ fn handle_js_api(
                 "stream not found",
             ));
         };
+        if stream.config.get("sealed").and_then(Value::as_bool) == Some(true) {
+            return Some(js_error(
+                "stream_purge_response",
+                400,
+                10109,
+                "invalid operation on sealed stream",
+            ));
+        }
         if stream.config.get("deny_purge").and_then(Value::as_bool) == Some(true) {
             return Some(js_error(
                 "stream_purge_response",

@@ -1038,5 +1038,13 @@
 - **真实修复**：STREAM.MSG.DELETE获取stream后立即检查config deny_delete==true，返回js_error("stream_msg_delete_response",500,10057,"message delete not permitted")，不修改stream；统一API计数记录error。修复后typed错误、API计数、stream状态与参考一致，1 normalized event。sealed检查仍未实现/验证。
 - **v0.195.0 计数**：Rust总 **252**、参考差分 **147测试 / 522 normalized events**（raw Rust2 + 官方 async-nats145，S40–S184）；干净WSL通过；1.0仍未达到。
 
+### v0.196.0 新增：S185 sealed创建拒绝与sealed STREAM.PURGE拒绝
+
+`s185_sealed_stream_rejects_purge_with_sealed_error_official_nats_rs_client_reference_differential`：
+
+- 官方`async-nats 0.53.0`直接create memory ORDERS sealed=true，参考typed错误`JetStream(Error { code: 500, err_code: ErrorCode(10052), description: Some("stream configuration for create can not be sealed") })`；再create非sealed ORDERS并update_stream sealed=true成功；`stream.purge().await`参考/候选typed错误`JetStream(Error { code: 400, err_code: ErrorCode(10109), description: Some("invalid operation on sealed stream") })`。最终stream messages0/bytes0/first_seq0/last_seq0，顶层streams1/memory0/bytes0，API total4/errors2，1 normalized event PASS。候选js_parse_create与STREAM.PURGE两处sealed校验缺失（代码审阅）。
+- **真实修复**：js_parse_create补齐默认后sealed==true返回js_error(500,10052,"stream configuration for create can not be sealed")；STREAM.PURGE先于deny_purge检查sealed==true，返回js_error("stream_purge_response",400,10109,"invalid operation on sealed stream")。STREAM.MSG.DELETE的sealed优先级尚未验证。
+- **v0.196.0 计数**：Rust总 **253**、参考差分 **148测试 / 523 normalized events**（raw Rust2 + 官方 async-nats146，S40–S185）；干净WSL通过；1.0仍未达到。
+
 ### 1.0 release 门禁
 新增 [release-1.0-readiness.md](release-1.0-readiness.md)：当前仅单节点内存与部分协议/监控/安全子集，持久化、集群、完整JetStream/ordered/账户/传输等 P0 未完成，**未达到1.0，不创建v1.0.0**。官方多语言客户端测试矩阵、集中重构、性能A/B仅在达到1.0后启动，本轮未执行也不声称通过。

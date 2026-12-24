@@ -13849,6 +13849,83 @@ async fn run_official_deny_delete_rejected_suite(
     vec![json!({"rejection": rejection, "jsz": value})]
 }
 
+async fn run_official_sealed_purge_rejected_suite(
+    binary: &Path,
+    client_port: u16,
+    monitor_port: u16,
+    store_dir: &Path,
+) -> Vec<Value> {
+    let child = Command::new(binary)
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &client_port.to_string(),
+            "-m",
+            &monitor_port.to_string(),
+            "--name",
+            "officialsealedpurgerejected",
+            "--jetstream",
+            "--store_dir",
+            &store_dir.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap_or_else(|e| panic!("start {}: {e}", binary.display()));
+    let _guard = ChildGuard(child);
+    connect_with_timeout(client_port);
+    connect_with_timeout(monitor_port);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{client_port}"))
+        .await
+        .expect("connect");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let sealed_create = match jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            sealed: true,
+            ..Default::default()
+        })
+        .await
+    {
+        Ok(_) => "unexpected-ok".to_owned(),
+        Err(error) => format!("error: {error:?}"),
+    };
+    let stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            sealed: false,
+            ..Default::default()
+        })
+        .await
+        .expect("create unsealed stream before update");
+    jetstream
+        .update_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            sealed: true,
+            ..Default::default()
+        })
+        .await
+        .expect("seal existing stream by update");
+    let rejection = match stream.purge().await {
+        Ok(response) => format!("unexpected-ok: {response:?}"),
+        Err(error) => format!("error: {error:?}"),
+    };
+    let mut value = http_json(monitor_port, "/jsz?consumers=1");
+    normalize(&mut value, "");
+    vec![json!({
+        "sealed_create": sealed_create,
+        "rejection": rejection,
+        "jsz": value,
+    })]
+}
+
 async fn run_official_rate_limit_nak_reserved_redelivery_suite(
     binary: &Path,
     client_port: u16,
@@ -19671,6 +19748,50 @@ async fn s184_deny_delete_rejects_stream_msg_delete_and_keeps_message_official_n
     assert_eq!(a[0]["jsz"]["bytes"], 26);
     eprintln!(
         "S184 deny_delete=true rejects stream.delete_message(1) as typed JetStream code500/ErrorCode(10057) message delete not permitted, increments API errors to1, and keeps original a1 messages1/bytes26/first_seq1/last_seq1; reference/candidate match: PASS"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s185_sealed_stream_rejects_purge_with_sealed_error_official_nats_rs_client_reference_differential()
+ {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s185");
+    let ports = four_ports();
+    let a = run_official_sealed_purge_rejected_suite(&reference, ports[0], ports[1], &dir).await;
+    let b = run_official_sealed_purge_rejected_suite(&candidate, ports[2], ports[3], &dir).await;
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(a.len(), 1);
+    assert_eq!(b.len(), 1);
+    if a[0] != b[0] {
+        let mut d = Vec::new();
+        json_differences(&a[0], &b[0], "", &mut d);
+        panic!("S185 sealed STREAM.PURGE mismatch: {d:#?}");
+    }
+    assert!(a[0]["sealed_create"].as_str().is_some_and(|value| {
+        value.contains("kind: JetStream(Error { code: 500")
+            && value.contains("ErrorCode(10052)")
+            && value.contains("stream configuration for create can not be sealed")
+    }));
+    assert!(a[0]["rejection"].as_str().is_some_and(|value| {
+        value.contains("kind: JetStream(Error { code: 400")
+            && value.contains("ErrorCode(10109)")
+            && value.contains("invalid operation on sealed stream")
+    }));
+    assert_eq!(a[0]["jsz"]["api"]["total"], 4);
+    assert_eq!(a[0]["jsz"]["api"]["errors"], 2);
+    assert_eq!(a[0]["jsz"]["account_details"][0]["api"]["errors"], 2);
+    assert_eq!(a[0]["jsz"]["streams"], 1);
+    assert_eq!(a[0]["jsz"]["messages"], 0);
+    assert_eq!(a[0]["jsz"]["bytes"], 0);
+    let stream_state = &a[0]["jsz"]["account_details"][0]["stream_detail"][0]["state"];
+    assert_eq!(stream_state["messages"], 0);
+    assert_eq!(stream_state["bytes"], 0);
+    assert_eq!(stream_state["first_seq"], 0);
+    assert_eq!(stream_state["last_seq"], 0);
+    eprintln!(
+        "S185 create sealed=true is rejected as code500/err_code10052 stream configuration for create can not be sealed; sealing via update then purge is rejected as code400/err_code10109 invalid operation on sealed stream; API errors2/total4 and empty sealed stream state match reference: PASS"
     );
 }
 

@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.195.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.196.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1761,3 +1761,10 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S184先失败后修复**：official async-nats memory ORDERS deny_delete=true发orders.a a1(seq1)成功；stream.delete_message(1)参考typed错误JetStream code500/ErrorCode(10057)/description `message delete not permitted`，stream保持messages1/bytes26/first_seq1/last_seq1/num_subjects1，API total2/errors1；候选修复前Ok(true)并删除，messages0/first_seq2/errors0。
 - **修复**：STREAM.MSG.DELETE获取stream后检查config deny_delete==true，返回js_error("stream_msg_delete_response",500,10057,"message delete not permitted")，不修改stream；统一API计数记录error。修复后typed错误、API计数、stream状态与参考一致，1 normalized event PASS。sealed检查未实现。
 - **当前基线v0.195.0**：Rust总**252**、参考差分**147/522**（raw2+official async-nats145，S40–S184）；fmt/clippy/全量回归/干净WSL通过；版本v0.195.0、44场景/220图。
+
+## v0.196.0（S185：sealed创建拒绝与STREAM.PURGE sealed拒绝）
+
+- **上游依据**：直接create sealed=true被拒为code500/err_code10052 `stream configuration for create can not be sealed`；先create非sealed再update sealed=true成功；STREAM.PURGE先检查sealed再检查denyPurge，sealed返回code400/err_code10109 `invalid operation on sealed stream`。候选js_parse_create与STREAM.PURGE两处校验缺失（代码审阅）。
+- **S185**：official async-nats先尝试直接create sealed=true并记录typed错误；再create非sealed ORDERS、update_stream sealed=true成功；stream.purge()参考/候选typed code400/ErrorCode(10109)/description invalid operation on sealed stream。最终stream messages0/bytes0/first_seq0/last_seq0，顶层streams1/memory0/bytes0，API total4/errors2，1 normalized event PASS。
+- **修复**：js_parse_create补齐默认后sealed==true返回js_error(500,10052,"stream configuration for create can not be sealed")；STREAM.PURGE先于deny_purge检查sealed==true，返回js_error("stream_purge_response",400,10109,"invalid operation on sealed stream")，不修改stream。STREAM.MSG.DELETE的sealed优先级未验证。
+- **当前基线v0.196.0**：Rust总**253**、参考差分**148/523**（raw2+official async-nats146，S40–S185）；fmt/clippy/全量回归/干净WSL通过；版本v0.196.0、44场景/220图。
