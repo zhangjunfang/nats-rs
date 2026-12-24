@@ -76,10 +76,10 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 
 ## 当前版本
 
-- Rust 包/标签：`v0.174.0`
+- Rust 包/标签：`v0.175.0`
 - 行为目标：`nats-server v2.15.4`
 - 上游提交：`0045630c9d65e23d6173642b071d4c5d78d0de87`
 - INFO 中 `version` 字段：`2.15.4`，表示该协议兼容目标；Rust 产物版本由 `nats-rs --version` 报告。
-- v0.174.0 实现`Nats-Rollup: all`（S163）：先清空整个stream并复用全量purge consumer收束helper，再存新消息；修复前候选遗留3条消息/2 pending，修复后R32 delivered3/3、floor3/3带last_active、pending0，stream messages1/bytes60/first_seq3/last_seq3。keep/非法值未实现/验证。1.0 就绪评估仍为**未达到1.0**，不创建v1.0.0；多语言/重构/性能A/B仍后置，详见 [1.0 就绪评估](release-1.0-readiness.md)。
+- v0.175.0 修复非法`Nats-Rollup`值被当普通消息接受（S164）：发布预校验返回typed code500/err_code10111 `rollup value invalid: "bogus"`且不存储，stream仍可正常接收后续合法消息；`rollup not permitted`分支已实现未单独验证，keep选项仍未实现。1.0 就绪评估仍为**未达到1.0**，不创建v1.0.0；多语言/重构/性能A/B仍后置，详见 [1.0 就绪评估](release-1.0-readiness.md)。
 - v0.1.0 至 v0.51.0 的场景文档与验证证据仍在仓库历史及各自 `artifacts/verification/` 目录中保留。
 - 未实现范围与后续轮次计划见[验证与覆盖边界](verification.md#未实现范围)。

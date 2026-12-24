@@ -12337,6 +12337,64 @@ async fn run_official_rollup_all_terminates_all_pending_suite(
     vec![value]
 }
 
+async fn run_official_invalid_rollup_rejected_suite(
+    binary: &Path,
+    client_port: u16,
+    monitor_port: u16,
+    store_dir: &Path,
+) -> Vec<Value> {
+    let child = Command::new(binary)
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &client_port.to_string(),
+            "-m",
+            &monitor_port.to_string(),
+            "--name",
+            "officialinvalidrollup",
+            "--jetstream",
+            "--store_dir",
+            &store_dir.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap_or_else(|e| panic!("start {}: {e}", binary.display()));
+    let _guard = ChildGuard(child);
+    connect_with_timeout(client_port);
+    connect_with_timeout(monitor_port);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{client_port}"))
+        .await
+        .expect("connect");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let _stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            allow_rollup: true,
+            ..Default::default()
+        })
+        .await
+        .expect("create invalid rollup stream");
+    let mut headers = async_nats::HeaderMap::new();
+    headers.insert("Nats-Rollup", "bogus");
+    let rejection = match jetstream
+        .publish_with_headers("orders.a", headers, b"bad".to_vec().into())
+        .await
+        .expect("official nats.rs invalid rollup publish request")
+        .await
+    {
+        Ok(ack) => format!("unexpected-ok: {ack:?}"),
+        Err(error) => format!("error: {error:?}"),
+    };
+    official_publish(&jetstream, "orders.a", b"ok").await;
+    let mut value = http_json(monitor_port, "/jsz?consumers=1");
+    normalize(&mut value, "");
+    vec![json!({"rejection": rejection, "jsz": value})]
+}
+
 async fn run_official_rate_limit_nak_reserved_redelivery_suite(
     binary: &Path,
     client_port: u16,
@@ -17230,6 +17288,50 @@ async fn s163_rollup_all_terminates_all_existing_pending_official_nats_rs_client
     assert_eq!(a[0]["bytes"], 60);
     eprintln!(
         "S163 Nats-Rollup all removes all existing olda/oldb pending while storing/delivering allnew; R32 ACKs survivor and final reference/candidate match: PASS (1 normalized event)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s164_invalid_rollup_header_rejected_and_stream_stays_usable_official_nats_rs_client_reference_differential()
+ {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s164");
+    let ports = four_ports();
+    let a = run_official_invalid_rollup_rejected_suite(&reference, ports[0], ports[1], &dir).await;
+    let b = run_official_invalid_rollup_rejected_suite(&candidate, ports[2], ports[3], &dir).await;
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(a.len(), 1);
+    assert_eq!(b.len(), 1);
+    if a[0] != b[0] {
+        let mut d = Vec::new();
+        json_differences(&a[0], &b[0], "", &mut d);
+        panic!("S164 invalid rollup header mismatch: {d:#?}");
+    }
+    assert!(
+        a[0]["rejection"]
+            .as_str()
+            .is_some_and(|value| value.starts_with("error:"))
+    );
+    assert!(
+        a[0]["rejection"]
+            .as_str()
+            .is_some_and(|value| value.contains("code: 500")
+                && value.contains("ErrorCode(10111)")
+                && value.contains("rollup value invalid: \\\"bogus\\\""))
+    );
+    assert_eq!(a[0]["jsz"]["messages"], 1);
+    assert_eq!(a[0]["jsz"]["bytes"], 26);
+    assert_eq!(a[0]["jsz"]["streams"], 1);
+    let stream_state = &a[0]["jsz"]["account_details"][0]["stream_detail"][0]["state"];
+    assert_eq!(stream_state["messages"], 1);
+    assert_eq!(stream_state["bytes"], 26);
+    assert_eq!(stream_state["first_seq"], 1);
+    assert_eq!(stream_state["last_seq"], 1);
+    assert_eq!(stream_state["num_subjects"], 1);
+    eprintln!(
+        "S164 Nats-Rollup bogus is rejected with code500/err_code10111 description rollup value invalid, stream stores only subsequent valid ok; reference/candidate match: PASS"
     );
 }
 

@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.174.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.175.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1619,3 +1619,10 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S163**：先失败后修复。memory stream ORDERS allow_rollup true；发orders.a olda(1)、orders.b oldb(2)，push R32收到两条不ACK；publish orders.c allnew(3)+`Nats-Rollup: all`。修复前候选/参考差异：memory/bytes116 vs60、messages3 vs1、first_seq1 vs3、num_subjects3 vs1、ack_floor0/0 vs3/3、num_ack_pending2 vs0。修复后R32 delivered3/3、floor3/3带last_active、ackpending0、redelivered0、pending0；stream messages1、bytes60、first_seq3、last_seq3、num_subjects1、无num_deleted；顶层memory60/bytes60；1 normalized event PASS。
 - **修复**：抽出`js_purge_all_consumers(stream,new_first_seq)`供STREAM.PURGE全量分支与rollup all共用（next_seq/delivered_stream提升、floor内pending清理、pending空floor=delivered/newFirst-1、ack_last_active）；`js_store_message` rollup all时清空messages、first_seq=last_seq+1、first_ts=None后调用helper，再正常存新消息。rollup keep/非法header值未实现/验证。
 - **当前基线v0.174.0**：Rust总**231**、参考差分**126/501**（raw2+official async-nats124，S40–S163）；fmt/clippy/全量回归/干净WSL通过；版本v0.174.0、44场景/220图。
+
+## v0.175.0（S164：非法Nats-Rollup header发布预校验）
+
+- **上游依据**：`stream.go processJetStreamMsg`约7162–7191行：allowRollupPurge=false→`rollup not permitted`；否则switch仅接`sub`/`all`，default→`rollup value invalid: %q`；错误ack code500/err_code10111且不存储。
+- **S164先失败后修复**：official async-nats publish_with_headers向allow_rollup true stream发`Nats-Rollup: bogus` bad。参考typed错误code500/ErrorCode(10111)/description rollup value invalid: "bogus"；bad不存，后续合法ok是messages1/bytes26/first_seq1/last_seq1。候选错误返回PublishAck并存储bad，后续ok成seq2/messages2/bytes85。
+- **修复**：publish预校验读取allow_rollup_hdrs/deny_purge；非空Nats-Rollup按上述规则返回500/10111 error ack并return，不调用store；js_store_message改为精确大小写敏感匹配sub/all。修复后typed错误完全一致、stream只存ok，1 normalized event PASS。`rollup not permitted`分支已实现未单独官方验证；rollup keep未实现。
+- **当前基线v0.175.0**：Rust总**232**、参考差分**127/502**（raw2+official async-nats125，S40–S164）；fmt/clippy/全量回归/干净WSL通过；版本v0.175.0、44场景/220图。

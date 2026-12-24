@@ -867,5 +867,14 @@
 - **真实修复**：抽出`js_purge_all_consumers`供全量purge与rollup all共用；`js_store_message`检测rollup all后清空stream消息、推进first_seq并收束consumer，再存新消息。rollup keep与非法header值未实现/验证。
 - **v0.174.0 计数**：Rust总 **231**、参考差分 **126测试 / 501 normalized events**（raw Rust2 + 官方 async-nats124，S40–S163）；干净WSL通过；1.0仍未达到。
 
+### v0.175.0 新增：S164非法Nats-Rollup header校验
+
+`s164_invalid_rollup_header_rejected_and_stream_stays_usable_official_nats_rs_client_reference_differential`：
+
+- 官方`async-nats 0.53.0`创建memory stream ORDERS allow_rollup true；`publish_with_headers("orders.a", {"Nats-Rollup":"bogus"}, "bad")`捕获typed ack future结果；随后正常publish orders.a "ok"并观察`/jsz?consumers=1`。
+- 参考错误：`Error { kind: Other, source: Some(Error { code: 500, err_code: ErrorCode(10111), description: Some("rollup value invalid: \"bogus\"") }) }`。候选修复前意外返回PublishAck并存入bad，后续ok成seq2/messages2/bytes85。修复后typed错误完全相同，stream只存ok：messages1、bytes26、first_seq1、last_seq1、num_subjects1，1 normalized event。
+- **真实修复**：publish预校验读取allow_rollup_hdrs/deny_purge；不允许→500/10111 `rollup not permitted`，允许但值非精确sub/all→500/10111 `rollup value invalid: "value"`；走已有error ack JSON且不调用store。`rollup not permitted`实现未单独验证；rollup keep未实现。
+- **v0.175.0 计数**：Rust总 **232**、参考差分 **127测试 / 502 normalized events**（raw Rust2 + 官方 async-nats125，S40–S164）；干净WSL通过；1.0仍未达到。
+
 ### 1.0 release 门禁
 新增 [release-1.0-readiness.md](release-1.0-readiness.md)：当前仅单节点内存与部分协议/监控/安全子集，持久化、集群、完整JetStream/ordered/账户/传输等 P0 未完成，**未达到1.0，不创建v1.0.0**。官方多语言客户端测试矩阵、集中重构、性能A/B仅在达到1.0后启动，本轮未执行也不声称通过。

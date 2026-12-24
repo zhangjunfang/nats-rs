@@ -2,6 +2,14 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.175.0] - 2026-12-24
+
+- **修复非法`Nats-Rollup` header被当成普通消息接受（S164）**：上游`processJetStreamMsg`先验证allow_rollup/deny_purge与header值：`sub`/`all`以外值返回publish ack error code500、err_code10111、description `rollup value invalid: "<value>"`；不允许rollup/deny_purge时返回`rollup not permitted`，且不存储该消息。候选此前仅对合法sub/all做清除，非法值直接落入普通存储，导致stream多出消息。
+- **S164（先失败后修复）**：官方async-nats publish_with_headers向allow_rollup=true memory stream发`Nats-Rollup: bogus` payload bad。参考返回typed错误`Error { kind: Other, source: Some(Error { code: 500, err_code: ErrorCode(10111), description: Some("rollup value invalid: \"bogus\"") }) }`且stream未存bad；候选错误地返回PublishAck并存入seq1，之后合法ok成seq2（messages2/bytes85/last_seq2）。
+- **修复**：`publish_client_message`的发布预校验读取stream allow_rollup_hdrs/deny_purge；max_msg_size检查后用js_header_value读取Nats-Rollup：不允许则reject 500/10111 `rollup not permitted`；允许但值不是精确`sub`或`all`则reject 500/10111 `rollup value invalid: "{value}"`；沿用已有错误ack JSON路径返回client，不调用store。js_store_message的rollup比较改为大小写敏感精确值。
+- **修复后**：参考/候选typed错误完全一致，stream只保留后续合法`orders.a ok`：messages1、bytes26、first_seq1、last_seq1、num_subjects1；1 normalized event PASS。`rollup not permitted`分支已实现但本轮未单独官方验证。
+- Rust总 **232**、参考差分 **127/502**（raw 2 + 官方 async-nats 125，S40–S164）；fmt/clippy/全量回归/干净 WSL 通过；rollup keep/not-permitted独立证据、通配/seq/keep purge、极低速调度、sample_frequency、limits完整继承、持久化/集群等仍缺，**1.0 未达到**。
+
 ## [0.174.0] - 2026-12-24
 
 - **实现 `Nats-Rollup: all`（此前仅处理`sub`）（S163）**：上游`processJetStreamMsgWithRollup`对`rollupAll`调用`stream.purgeLocked(Keep:0)`清除整个stream、收束所有consumer pending/floor，再存新消息。候选`js_store_message`仅识别`sub`，`all`被忽略，旧消息与pending全部遗留。

@@ -5401,7 +5401,7 @@ impl State {
             .unwrap_or(false);
         if allow_rollup {
             let rollup = js_header_value(headers, "Nats-Rollup");
-            if rollup.is_some_and(|value| value.eq_ignore_ascii_case("sub")) {
+            if rollup == Some("sub") {
                 let rolled_up: Vec<(u64, String)> = stream
                     .messages
                     .iter()
@@ -5412,7 +5412,7 @@ impl State {
                     stream.messages.remove(&seq);
                     js_terminate_pending_for_removed_message(stream, seq, &subject);
                 }
-            } else if rollup.is_some_and(|value| value.eq_ignore_ascii_case("all")) {
+            } else if rollup == Some("all") {
                 // Upstream `processJetStreamMsgWithRollup` for rollup "all"
                 // calls stream.purgeLocked(Keep:0, no subject) before storing
                 // the new message, then runs consumer.purge on every consumer.
@@ -5623,6 +5623,16 @@ fn publish_client_message(
                             .get("duplicate_window")
                             .and_then(Value::as_u64)
                             .unwrap_or(120_000_000_000),
+                        stream
+                            .config
+                            .get("allow_rollup_hdrs")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false),
+                        stream
+                            .config
+                            .get("deny_purge")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false),
                         stream.messages.len() as i64,
                         stream
                             .messages
@@ -5645,23 +5655,44 @@ fn publish_client_message(
             max_bytes,
             discard,
             duplicate_window,
+            allow_rollup,
+            deny_purge,
             message_count,
             messages_bytes,
         )) = publish_config
         {
-            let rejection = if max_msg_size >= 0 && payload.len() as i64 > max_msg_size {
-                Some((400, 10054, "message size exceeds maximum allowed"))
-            } else if discard == "new" && max_msgs >= 0 && message_count >= max_msgs {
-                Some((503, 10077, "maximum messages exceeded"))
-            } else if discard == "new"
-                && max_bytes >= 0
-                && messages_bytes.saturating_add(js_record_size(subject, headers, payload))
-                    > max_bytes as u64
-            {
-                Some((503, 10077, "maximum bytes exceeded"))
-            } else {
-                None
-            };
+            let rejection: Option<(i64, i64, String)> =
+                if max_msg_size >= 0 && payload.len() as i64 > max_msg_size {
+                    Some((
+                        400,
+                        10054,
+                        "message size exceeds maximum allowed".to_owned(),
+                    ))
+                } else if let Some(rollup_value) =
+                    js_header_value(headers, "Nats-Rollup").filter(|value| !value.is_empty())
+                {
+                    if !allow_rollup || deny_purge {
+                        Some((500, 10111, "rollup not permitted".to_owned()))
+                    } else if rollup_value != "sub" && rollup_value != "all" {
+                        Some((
+                            500,
+                            10111,
+                            format!("rollup value invalid: {rollup_value:?}"),
+                        ))
+                    } else {
+                        None
+                    }
+                } else if discard == "new" && max_msgs >= 0 && message_count >= max_msgs {
+                    Some((503, 10077, "maximum messages exceeded".to_owned()))
+                } else if discard == "new"
+                    && max_bytes >= 0
+                    && messages_bytes.saturating_add(js_record_size(subject, headers, payload))
+                        > max_bytes as u64
+                {
+                    Some((503, 10077, "maximum bytes exceeded".to_owned()))
+                } else {
+                    None
+                };
             if let Some((code, err_code, description)) = rejection {
                 if let Some(reply) = reply.filter(|value| !value.is_empty()) {
                     let ack = serde_json::json!({
