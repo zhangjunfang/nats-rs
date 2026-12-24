@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.150.0] - 2026-12-24
+
+- **验证 rate_limit 覆盖 ack_wait 到期重投（S140，无新增服务端逻辑）**：push durable R10、rate_limit=1000bps、max_msg_size=70、ack_wait=50ms；首投不 ACK，重投须等 token 补充，实测从首投至少 150ms 才到达；最终 delivered 2/1、floor 2/1、ackpending0；1 normalized event PASS。
+- 验证边界：到期重投复用 S139 的 token bucket 限额与 ticker；未验证极低速率长期调度、update tokens 精确语义等。Rust总208、参考差分103/478（raw2+official101），版本0.150.0。开发中一次全量103出现1失败但未保存失败测试名，随后完整重跑103全部通过；最终以干净WSL证据为准。
+
 ## [0.149.0] - 2026-12-24
 
 - **扩展 rate_limit 到 redelivery（S139）**：due_redeliveries 与 due pending 在同一 token bucket 下按重投优先扣 tokens；不足则不重投、保留 redeliver_at=now 由 ticker 10ms 唤醒；new 消息不会越过受限的 redelivery。
