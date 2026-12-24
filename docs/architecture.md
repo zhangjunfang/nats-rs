@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.172.0）
+# 架构与并发模型（v0.173.0）
 
 ## 模块
 
@@ -91,7 +91,9 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.172.0 的事务边界
+## v0.173.0 的事务边界
+
+- **filtered purge的多pending/中间删除扩展验证（S162，无代码变更）**：v0.166.0实现的非全量purge路径在wider消费者场景按is_wider运行。S162 memory stream ORDERS发布orders.a a1(1)、orders.b b1(2)、orders.a a2(3)、orders.b b2(4)，push R31 filter orders.*收到全部且不ACK；`stream.purge().filter("orders.a")`删除seq1、3（中间pending a2），保留seq2、4 pending。参考/候选一致：R31 delivered4/4、ack_floor1/1带last_active（删除seq3时first_consumer_seq3不等于adflr+1故不推进floor）、num_ack_pending2、redelivered0、pending0；stream messages2、bytes52、first_seq2、last_seq4、num_deleted1、num_subjects1；顶层memory52/bytes52。本轮只增加测试/文档；通配purge subject、多filter混合、seq/keep purge仍未验证。
 
 - **rollup删除路径的独立验证（S161，无代码变更）**：`allow_rollup_hdrs=true`时`Nats-Rollup: sub`由`js_store_message`收集同subject `(seq,subject)`逐个remove并调用`js_terminate_pending_for_removed_message`（v0.171.0已实现）。S161发`orders.a old1`后push R30收到old1不ACK；通过官方async-nats publish_with_headers发送`Nats-Rollup:sub`的新`orders.a rolled`。参考/候选均终结old1 pending、存储并交付rolled，ACK rolled后R30 delivered2/2、ack_floor2/2带last_active、ackpending0、redelivered0、pending0；stream messages1/bytes60（保存的rollup header计入记录大小）/first_seq2/last_seq2/num_subjects1/无num_deleted；顶层memory60/bytes60。该轮无服务端代码变更；rollup其它选项（all/keep等）未验证。
 

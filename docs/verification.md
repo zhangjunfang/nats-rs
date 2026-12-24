@@ -1,4 +1,4 @@
-# 验证方法与 v0.172.0 结果
+# 验证方法与 v0.173.0 结果
 
 验证日期：2026-12-24（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
@@ -15,7 +15,7 @@
 6. `EXIT` trap 删除整个 `WORK_ROOT`（依赖、构建产物、参考二进制、证书、store、配置、日志）；
 7. 结束后检查 `/tmp/nats-rs-clean.*` 无残留、无 nats-server/nats-rs 进程。
 
-环境见 [clean-environment.txt](../artifacts/verification/v0.172.0/clean-environment.txt)：
+环境见 [clean-environment.txt](../artifacts/verification/v0.173.0/clean-environment.txt)：
 Ubuntu 22.04、rustc/cargo 1.100.1、Python 3.10.12、OpenSSL 3.0.2、git 2.34.1、nats-py 2.17.0。
 
 ## 一键复现
@@ -25,22 +25,22 @@ cd /mnt/f/DSH-code/nats-rs
 bash scripts/clean-test.sh
 ```
 
-`ARTIFACT_DIR=/path` 覆盖报告目录（默认 `artifacts/verification/v0.172.0/`），
+`ARTIFACT_DIR=/path` 覆盖报告目录（默认 `artifacts/verification/v0.173.0/`），
 `KEEP_WORK=1` 保留临时根目录。
 
 ## 实际结果（干净环境运行）
 
-> v0.172.0 的干净证据是 Rust-only WSL 套件（`scripts/clean-rust-test.sh`，6 阶段：fmt、clippy、全部 Rust 测试、版本文档、release 构建、官方参考差分）；下方传统 Python/nats-py 历史辅助校验的日志仍指向最后一次完整 77 步运行的 v0.43.0 证据目录，不把这些历史日志声称为 v0.172.0 重新运行。
+> v0.173.0 的干净证据是 Rust-only WSL 套件（`scripts/clean-rust-test.sh`，6 阶段：fmt、clippy、全部 Rust 测试、版本文档、release 构建、官方参考差分）；下方传统 Python/nats-py 历史辅助校验的日志仍指向最后一次完整 77 步运行的 v0.43.0 证据目录，不把这些历史日志声称为 v0.173.0 重新运行。
 > Kiri 容器冒烟日志指向最后一次实际 9/9 通过的 v0.39.0 证据目录；v0.40.0 以后外网镜像拉取不可用时均诚实 skipped，不把 v0.39.0 报告声称为当前版本重跑。
 
-历史传统 `clean-test.sh` 共 **77 步**；下表历史兼容性结果仍对应其原始日志。当前 v0.172.0 的 Rust-only 结果与 [summary.json](../artifacts/verification/v0.172.0/summary.json) 的 `checks` 对应：
+历史传统 `clean-test.sh` 共 **77 步**；下表历史兼容性结果仍对应其原始日志。当前 v0.173.0 的 Rust-only 结果与 [summary.json](../artifacts/verification/v0.173.0/summary.json) 的 `checks` 对应：
 
 | 检查 | 期望结果 | 证据 |
 |---|---|---|
 | 官方二进制校验 | tar.gz SHA-256 `OK` | [reference-checksum.log](../artifacts/verification/v0.43.0/reference-checksum.log) |
 | 代码格式/静态检查/Release | fmt、clippy `-D warnings`、release build 通过 | `01-`/`02-`/`04-` 日志 |
-| Rust 测试 | 36 单元 + 15 core + 8 governance + 6 authorization + 3 TLS + 17 monitoring + 20 JetStream + **124** Rust external reference differential = **229 通过，0 失败** | [03-cargo-test.log](../artifacts/verification/v0.172.0/03-cargo-test.log) |
-| 版本/图同步 | 产物 `0.172.0`、目标 `2.15.4`、44 场景、220 张 Mermaid 图；通过 | [05-version-check.log](../artifacts/verification/v0.172.0/05-version-check.log) |
+| Rust 测试 | 36 单元 + 15 core + 8 governance + 6 authorization + 3 TLS + 17 monitoring + 20 JetStream + **125** Rust external reference differential = **230 通过，0 失败** | [03-cargo-test.log](../artifacts/verification/v0.173.0/03-cargo-test.log) |
+| 版本/图同步 | 产物 `0.173.0`、目标 `2.15.4`、44 场景、220 张 Mermaid 图；通过 | [05-version-check.log](../artifacts/verification/v0.173.0/05-version-check.log) |
 | 核心/治理/授权/TLS/monitoring 差分 | core 164+13；governance 92；authorization 129；TLS 30；monitoring 11 事件一致 | `06-` 至 `10-` 日志及 report JSON |
 | JetStream 差分 | S13 14；S14 9；S15 11；S16 7；S17 9；S18 14；S19 7；S20 16；S21 22；S22 8；S23 6；S24 11；S25 3；S26 14；S27 22；S28 10 事件一致 | `11-` 至 `26-` 日志及对应 report |
 | healthz / no_auth_user / topology / accountz / connz auth 差分 | 36 / 11 / 7 / 3 / 5 个归一化事件一致 | `67-`,`70-`,`73-`,`76-`,`79-` 日志及对应 report |
@@ -219,7 +219,14 @@ bash scripts/clean-test.sh
 
 - **真实修复**：update省略三字段时移除旧键，info恢复rate0/sample0/inactive0；S130从上轮1事件扩为2 normalized events PASS。Rust总199、参考差分94/469，版本0.161.0；仍仅配置/监控层。
 
-## 本版本（v0.172.0）记录
+## 本版本（v0.173.0）记录
+
+- **范围**：filtered purge多pending与中间删除的扩展官方验证（S162）；无服务端改动，覆盖v0.166.0的is_wider分支。
+- **S162**：memory stream ORDERS发布orders.a a1(1)、orders.b b1(2)、orders.a a2(3)、orders.b b2(4)，push R31 filter orders.*收到4条不ACK；`stream.purge().filter("orders.a")`删除seq1/3。参考/候选一致：R31 delivered4/4、ack_floor1/1带last_active、num_ack_pending2、num_redelivered0、num_pending0；stream messages2、bytes52、first_seq2、last_seq4、num_deleted1、num_subjects1；顶层memory52/bytes52，1 normalized event PASS。
+- **边界**：literal purge subject+consumer通配filter订单交错场景；通配purge subject、多filter混合、seq/keep purge尚未验证。
+- **验证计数**：Rust总 **230通过、0失败**（库单元36 + authorization6 + core15 + governance8 + TLS3 + monitoring17 + JetStream20 + reference differential125）；参考差分 **125测试 / 500 normalized events**（raw Rust2 + 官方async-nats123，S40–S162）；fmt/clippy/release build/版本文档检查通过；干净WSL使用全新mktemp工作根/CARGO_HOME/target，证据`artifacts/verification/v0.173.0/`；仍为**未达到1.0**，多语言/重构/性能A-B后置门禁未启动。
+
+## v0.172.0 记录
 
 - **范围**：rollup `Nats-Rollup: sub`删除路径pending终结的独立官方验证（S161）；无服务端代码改动，复用v0.171.0已接入的helper。
 - **S161**：memory stream ORDERS allow_rollup true，发orders.a old1 seq1后push R30收到old1不ACK；官方async-nats `publish_with_headers`发送`Nats-Rollup: sub`的新orders.a rolled seq2。参考/候选一致：old1 pending终结、rolled交付；ACK rolled后R30 delivered2/2、ack_floor2/2带last_active、num_ack_pending0、num_redelivered0、num_pending0；stream messages1、bytes60、first_seq2、last_seq2、num_subjects1、无num_deleted；顶层memory60/bytes60，1 normalized event PASS。

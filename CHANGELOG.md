@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.173.0] - 2026-12-24
+
+- **扩展filtered purge官方差分到多条pending与中间删除（S162，无服务端改动）**：memory stream ORDERS发布4条`orders.a a1`(1)、`orders.b b1`(2)、`orders.a a2`(3)、`orders.b b2`(4)，push `R31` filter`orders.*`收到四条且全部暂不ACK；调用`stream.purge().filter("orders.a")`只删除seq1与seq3（含中间pending a2），保留seq2/seq4 pending。该场景覆盖v0.166.0实现的filtered purge较复杂pending保留、floor与stream state路径。
+- **参考/候选一致**：R31 delivered4/4、ack_floor consumer1/stream1带last_active（中间删除seq3不推进floor）、num_ack_pending2（仅b1,b2）、num_redelivered0、num_pending0；stream messages2、bytes52、first_seq2、last_seq4、num_deleted1、num_subjects1；顶层memory52/bytes52，1 normalized event PASS。本版无服务端代码改动。
+- Rust总 **230**、参考差分 **125/500**（raw 2 + 官方 async-nats 123，S40–S162）；fmt/clippy/全量回归/干净 WSL 通过；通配purge subject、多filter混合、seq/keep purge、极低速调度、sample_frequency、limits完整继承、file持久化/集群等仍缺，**1.0 未达到**。
+
 ## [0.172.0] - 2026-12-24
 
 - **新增S161 rollup删除路径pending终结的独立官方差分（无新增服务端逻辑）**：memory stream `ORDERS` `allow_rollup_hdrs=true`，发布`orders.a`值`old1`(seq1)后push `R30`收到old1保持pending未ACK；通过官方`async-nats` `publish_with_headers`发送header `Nats-Rollup: sub`的新`orders.a`值`rolled`(seq2)。v0.171.0已让rollup路径收集匹配subject的seq并调用`js_terminate_pending_for_removed_message`，本轮验证该路径。

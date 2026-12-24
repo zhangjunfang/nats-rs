@@ -2,12 +2,12 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.172.0）
+## 已验证基线（v0.173.0）
 
-- Rust 测试 229 通过；参考差分 124 测试 / 499 normalized events；官方 async-nats harness 122 个，S40–S161。
+- Rust 测试 230 通过；参考差分 125 测试 / 500 normalized events；官方 async-nats harness 123 个，S40–S162。
 - 官方 reference 固定 nats-server v2.15.4，SHA256 `4ef06dde54af54896b9ea41baf3a1a72ff45ef7de4f345ea73e7d9f987086e7c`。
-- 干净 WSL 证据在 `artifacts/verification/v0.172.0/`。
-- v0.162–v0.166见历史；v0.167–v0.170见历史；v0.171修复max_msgs_per_subject/rollup删除pending通知(S160)；v0.172为rollup路径提供独立官方证据(S161，无代码变更)。
+- 干净 WSL 证据在 `artifacts/verification/v0.173.0/`。
+- v0.167–v0.172见历史；v0.173扩展filtered purge多pending/中间删除官方证据(S162，无服务端改动)。
 
 ## 阶段 A：完成当前 rate_limit 语义（第一优先）
 
@@ -23,9 +23,10 @@
 10. 已覆盖（v0.170.0）：官方async-nats typed `query_account`解析ACCOUNT.INFO；max_bytes25 memory stream后reserved_memory25、streams1、requests total1/errors0，修复响应api.total/errors硬编码0（S159）。file reserved_storage、account info错误路径、tiers等未单独验证。
 11. 已覆盖（v0.171.0）：max_msgs_per_subject=1同subject旧驱逐pending终结，ACK幸存a2后floor2/2、pending0、bytes26/first_seq2/last_seq2（S160）；rollup删除路径接入同helper，随后由v0.172.0 S161独立验证。通配filter/多filter/seq/keep purge、file storage/restart、极低 bps调度、TERM/WPI等仍待。
 12. 已覆盖（v0.172.0）：rollup `Nats-Rollup: sub`删除pending old1，R30 delivered2/2、floor2/2、pending0、stream bytes60/first_seq2/last_seq2（S161，无服务端改动）。rollup其它选项/all/keep尚未验证。
-13. 下一差分：通配/多filter/seq/keep purge；file storage/restart/account info错误路径；极低 bps长期调度；等待中 TERM/WPI/配置更新；多消费者独立 bucket；consumer删除/pause/max_ack_pending变化。
-14. 若差分不符，先修 debt/reservation 或 stream-consumer 状态机并回归 S138–S161。
-15. 完成标准：确定性官方差分、干净 WSL、同步版本与文档。
+13. 已覆盖（v0.173.0）：4条pending a1,b1,a2,b2的filtered purge orders.a删除seq1/3保留seq2/4；R31 delivered4/4、floor1/1带last_active、ackpending2、stream bytes52/first_seq2/last_seq4/num_deleted1（S162，无代码变更）。通配purge subject、多filter混合、seq/keep仍待。
+14. 下一差分：通配purge subject/多filter/seq/keep purge；file storage/restart/account info错误路径；极低 bps长期调度；等待中 TERM/WPI/配置更新；多消费者独立 bucket；consumer删除/pause/max_ack_pending变化。
+15. 若差分不符，先修 debt/reservation 或 stream-consumer 状态机并回归 S138–S162。
+16. 完成标准：确定性官方差分、干净 WSL、同步版本与文档。
 
 ## 阶段 B：sample_frequency
 

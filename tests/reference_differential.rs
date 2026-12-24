@@ -12161,6 +12161,91 @@ async fn run_official_rollup_terminates_pending_suite(
     vec![value]
 }
 
+async fn run_official_filtered_purge_interior_pending_suite(
+    binary: &Path,
+    client_port: u16,
+    monitor_port: u16,
+    store_dir: &Path,
+) -> Vec<Value> {
+    let child = Command::new(binary)
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &client_port.to_string(),
+            "-m",
+            &monitor_port.to_string(),
+            "--name",
+            "officialfilteredinterior",
+            "--jetstream",
+            "--store_dir",
+            &store_dir.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap_or_else(|e| panic!("start {}: {e}", binary.display()));
+    let _guard = ChildGuard(child);
+    connect_with_timeout(client_port);
+    connect_with_timeout(monitor_port);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{client_port}"))
+        .await
+        .expect("connect");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("create interior filtered purge stream");
+    for (subject, payload) in [
+        ("orders.a", b"a1".as_slice()),
+        ("orders.b", b"b1"),
+        ("orders.a", b"a2"),
+        ("orders.b", b"b2"),
+    ] {
+        official_publish(&jetstream, subject, payload).await;
+    }
+    let consumer: async_nats::jetstream::consumer::PushConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::push::Config {
+            durable_name: Some("R31".to_owned()),
+            deliver_subject: "_INBOX.s162.delivery".to_owned(),
+            filter_subject: "orders.*".to_owned(),
+            deliver_policy: async_nats::jetstream::consumer::DeliverPolicy::All,
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ack_wait: Duration::from_secs(30),
+            ..Default::default()
+        })
+        .await
+        .expect("create interior filtered purge consumer");
+    let mut messages = consumer
+        .messages()
+        .await
+        .expect("subscribe interior filtered purge messages");
+    wait_push_bound(monitor_port);
+    for expected in [&b"a1"[..], b"b1", b"a2", b"b2"] {
+        let message = tokio::time::timeout(Duration::from_secs(2), messages.next())
+            .await
+            .expect("interior filtered purge delivery timeout")
+            .expect("interior filtered purge messages ended")
+            .expect("interior filtered purge delivery error");
+        assert_eq!(message.payload.as_ref(), expected);
+    }
+    let _purge = stream
+        .purge()
+        .filter("orders.a")
+        .await
+        .expect("official nats.rs interior filtered purge orders.a");
+    tokio::time::sleep(Duration::from_millis(80)).await;
+    let mut value = http_json(monitor_port, "/jsz?consumers=1");
+    normalize(&mut value, "");
+    vec![value]
+}
+
 async fn run_official_rate_limit_nak_reserved_redelivery_suite(
     binary: &Path,
     client_port: u16,
@@ -16962,6 +17047,52 @@ async fn s161_rollup_subject_terminates_existing_pending_official_nats_rs_client
     assert_eq!(a[0]["bytes"], 60);
     eprintln!(
         "S161 Nats-Rollup sub on orders.a removes pending old1 while storing/delivering rolled; R30 ACKs survivor and final state matches reference: PASS (1 normalized event)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s162_filtered_purge_with_interior_removed_pending_preserves_later_pending_official_nats_rs_client_reference_differential()
+ {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s162");
+    let ports = four_ports();
+    let a =
+        run_official_filtered_purge_interior_pending_suite(&reference, ports[0], ports[1], &dir)
+            .await;
+    let b =
+        run_official_filtered_purge_interior_pending_suite(&candidate, ports[2], ports[3], &dir)
+            .await;
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(a.len(), 1);
+    assert_eq!(b.len(), 1);
+    if a[0] != b[0] {
+        let mut d = Vec::new();
+        json_differences(&a[0], &b[0], "", &mut d);
+        panic!("S162 interior filtered purge pending consumer mismatch: {d:#?}");
+    }
+    let detail = &a[0]["account_details"][0]["stream_detail"][0]["consumer_detail"][0];
+    assert_eq!(detail["name"], "R31");
+    assert_eq!(detail["delivered"]["consumer_seq"], 4);
+    assert_eq!(detail["delivered"]["stream_seq"], 4);
+    assert_eq!(detail["ack_floor"]["consumer_seq"], 1);
+    assert_eq!(detail["ack_floor"]["stream_seq"], 1);
+    assert!(detail["ack_floor"].get("last_active").is_some());
+    assert_eq!(detail["num_ack_pending"], 2);
+    assert_eq!(detail["num_redelivered"], 0);
+    assert_eq!(detail["num_pending"], 0);
+    let stream_state = &a[0]["account_details"][0]["stream_detail"][0]["state"];
+    assert_eq!(stream_state["messages"], 2);
+    assert_eq!(stream_state["bytes"], 52);
+    assert_eq!(stream_state["first_seq"], 2);
+    assert_eq!(stream_state["last_seq"], 4);
+    assert_eq!(stream_state["num_deleted"], 1);
+    assert_eq!(stream_state["num_subjects"], 1);
+    assert_eq!(a[0]["memory"], 52);
+    assert_eq!(a[0]["bytes"], 52);
+    eprintln!(
+        "S162 four delivered pending a1,b1,a2,b2; purge filter orders.a removes interior pending a2 while retaining b1,b2; final reference/candidate normalized event: PASS (1 normalized event)"
     );
 }
 

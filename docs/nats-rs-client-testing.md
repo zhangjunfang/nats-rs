@@ -850,5 +850,13 @@
 - 参考/候选一致：old1 pending被rollup终结、rolled交付；ACK rolled后R30 delivered2/2、ack_floor2/2带last_active、num_ack_pending0、num_redelivered0、num_pending0；stream messages1、bytes60（含header）、first_seq2、last_seq2、num_subjects1、无num_deleted；顶层memory60/bytes60，1 normalized event。该测试为rollup path提供独立官方证据，本版无服务端改动。
 - **v0.172.0 计数**：Rust总 **229**、参考差分 **124测试 / 499 normalized events**（raw Rust2 + 官方 async-nats122，S40–S161）；干净WSL通过；1.0仍未达到。
 
+### v0.173.0 新增：S162 filtered purge多pending与中间删除扩展
+
+`s162_filtered_purge_with_interior_removed_pending_preserves_later_pending_official_nats_rs_client_reference_differential`：
+
+- 官方`async-nats 0.53.0` memory stream ORDERS发布`orders.a` a1(seq1)、`orders.b` b1(2)、`orders.a` a2(3)、`orders.b` b2(4)；push R31 filter orders.*收到4条后全部不ACK；调用`stream.purge().filter("orders.a").await`只删除seq1、3，保留seq2、4 pending。
+- 参考/候选一致：R31 delivered4/4、ack_floor1/1带last_active（中间删除seq3不推进floor）、num_ack_pending2、num_redelivered0、num_pending0；stream messages2、bytes52、first_seq2、last_seq4、num_deleted1、num_subjects1；顶层memory52/bytes52，1 normalized event。该测试扩展覆盖v0.166的`is_wider`分支；无服务端改动。
+- **v0.173.0 计数**：Rust总 **230**、参考差分 **125测试 / 500 normalized events**（raw Rust2 + 官方 async-nats123，S40–S162）；干净WSL通过；1.0仍未达到。
+
 ### 1.0 release 门禁
 新增 [release-1.0-readiness.md](release-1.0-readiness.md)：当前仅单节点内存与部分协议/监控/安全子集，持久化、集群、完整JetStream/ordered/账户/传输等 P0 未完成，**未达到1.0，不创建v1.0.0**。官方多语言客户端测试矩阵、集中重构、性能A/B仅在达到1.0后启动，本轮未执行也不声称通过。
