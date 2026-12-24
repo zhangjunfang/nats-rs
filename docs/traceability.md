@@ -1496,3 +1496,9 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - v0.149.0 S139：due_redeliveries与到期pending优先在共享bucket扣tokens；不足则保留到期状态，新消息不越过受限重投；官方NAK即时重投机>=45ms，最终delivered2/1 floor2/1 ack0；1事件PASS。
 - v0.155.0 S140：验证ack_wait到期重投复用同一bucket；官方1000bps/maxmsg70/ack_wait50ms，重投距首投>=150ms，最终2/1 floor2/1 ack0；1事件PASS。
 - 当前基线v0.155.0：Rust总208、参考差分103/478（raw2+official101）、官方async-nats客户端101个 S40–S140；干净WSL通过。仍缺：update tokens/burst精确old-rate结算、极低速率长期调度、多消息公平性、ACK唤醒组合、sample采样、account默认limits等；不能将基础S138–S140扩写为完整rate limiter 1:1，1.0未达到。
+## v0.153.0–v0.155.0（rate_limit 升速/启用/多消息覆盖）
+
+- v0.153.0 S142：更正前轮90ms/284.6ms为候选/参考差异，非参考随机竞态。升速1000→8000bps不加速已经等待的旧Reserve；候选保留rate_wait_until，参考约284ms、候选>=180ms通过；最终2/2 floor2/2 ack0，1事件PASS。总210/105/480。
+- v0.154.0 S143：从0开启rate_limit1000bps初始化完整burst；等待生效后首条b<100ms交付消耗burst，随后c>=180ms等待；最终3/3 floor3/3 ack0，1事件PASS。总211/106/481。
+- v0.155.0 扩展S138：三条预发布a/b/c，4000bps/maxmsg70，首条立即、次条>=45ms、第三条距第二条>=25ms，最终3/3 floor3/3 ack0；同1事件PASS，计数不变。
+- 仍未全面覆盖：很长多消息Reserve/debt链、极低速率长期调度、等待期间burst改变、ACK唤醒组合、sample frequency、account/JetStream limits等；1.0未达到。
