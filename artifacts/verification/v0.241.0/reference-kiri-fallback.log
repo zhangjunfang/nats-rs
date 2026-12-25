@@ -1,0 +1,8 @@
+extracting official nats:2.15.4 /nats-server from cached Kiri image or pinned binary
+Kiri engine started
+1e00bd81f4a91f80cc893684c8fdcf75e6b1d05b9e326f4875252f3c9ebd4c4a
+nats-rs-clean-rust-ref
+Kiri engine stopped
+reference_source=cached official nats:2.15.4 Kiri image
+4ef06dde54af54896b9ea41baf3a1a72ff45ef7de4f345ea73e7d9f987086e7c  /tmp/nats-rs-rust-clean.oATYul/reference/nats-server-v2.15.4-linux-amd64/nats-server
+nats-server: v2.15.4
