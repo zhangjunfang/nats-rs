@@ -1,0 +1,14 @@
+os=Microsoft Windows 10 专业版 version=10.0.19045 arch=AMD64
+rustc=rustc 1.101.0 (4fe83d837 2026-12-22)
+binary: rustc
+commit-hash: 4fe83d837d4fb63f0c49e9bf5c74ea07cb8ced25
+commit-date: 2026-12-22
+host: x86_64-pc-windows-gnu
+release: 1.101.0
+LLVM version: 23.1.8
+
+reference=nats-server: v2.15.4
+candidate=nats-rs 0.242.0
+reference_sha256=11285F3F7FB87EA91593CEE2B03C047B6AC44DA1605D4ABCB076F30C380EEC29
+candidate_sha256=D503D21697DBD58C1C11C0191A773D4FC1862F4E569FB57DAEDC2A0839165BD1
+toolkit=w64devkit portable v2.12.1, dlltool/gcc provided; workspace-local TMP and libgcc_eh compatibility archive; not a clean native rebuild of all tests
