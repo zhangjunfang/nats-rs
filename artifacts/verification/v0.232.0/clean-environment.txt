@@ -1,0 +1,14 @@
+timestamp_utc=2026-12-25T08:34:54Z
+verification=Rust-only clean WSL verification (official nats.rs client)
+workspace=/mnt/d/AI-code-agent/nats-rs
+clean_work_root=/tmp/nats-rs-rust-clean.OFNMmE
+version=0.232.0
+target_nats_server=2.15.4
+head=7f1ddf3ce3754ac30b37111d1d28a5d48ceb6a60
+rustc 1.96.1 (31fca3adb 2026-06-26) (Alpine Linux Rust 1.96.1-r0)
+cargo 1.96.1 (356927216 2026-06-26) (Alpine Linux Rust 1.96.1-r0)
+git version 2.54.1
+cargo_net_offline=true
+local_cargo_registry_cache_reused=1
+worktree_status_before_tests:
+
