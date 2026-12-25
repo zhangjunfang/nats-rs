@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.259.0] - 2026-12-26
+
+- **修复WorkQueue stream可创建重复/重叠filter consumer（S240）**：上游WorkQueue要求每个consumer filter集合唯一且互不重叠，重复创建返回typed code400/err_code10100 `filtered consumer not unique on workqueue stream`。候选此前无校验会接受W2并插入。实现新consumer创建在WorkQueue retention下比较`js_consumer_filter_subjects`与既有consumer filters，通过新增`js_filters_overlap`（逐token处理literal/`*`/`>`的重叠判断）检测重叠并返回同typed错误，不插入consumer。
+- **S240官方typed差分（先失败后修复）**：official async-nats Memory JOBS retention WorkQueue，先创建durable pull W1 filter jobs.*；再创建W2 filter jobs.*。参考typed错误JetStream code400/ErrorCode(10100) filtered consumer not unique on workqueue stream，W2不存在；候选修复前unexpected-ok且w2_present=true，修复后与参考一致，1 normalized event PASS。S239 WorkQueue ACK单consumer回归仍通过。
+- **边界/未达1.0**：S240只官方验证两个完全相同filters；通配/包含关系/多filter部分重叠的`js_filters_overlap`已实现但未单独官方差分；consumer update filter后与其它consumer重叠、失败后名称/资源保留、push/pull混用、WorkQueue多consumer ACK竞争终止pending等未验证/实现。其它P0仍缺；Rust总 **308**、参考差分 **203/578**（raw2+official async-nats201，S40–S240）；fmt/clippy/全量/干净WSL通过；**1.0未达到**。
+
 ## [0.258.0] - 2026-12-26
 
 - **实现WorkQueue retention ACK后移除已确认消息（S239，受限单consumer路径）**：此前retention仅保存配置，ACK清理只处理Interest，WorkQueue ACK后仍留消息。上游WorkQueue消息在任一消费者确认后即可删除（工作队列语义，非等待所有consumer）。修复js_remove_interest_message_if_acked（继续沿用现有名称）对`retention=="workqueue"`在ACK/TERM/空payload完成后直接移除传入的已确认seq，并按剩余首条重算first_seq/first_ts或置last_seq+1/None；Interest路径原逐消息判定不变。

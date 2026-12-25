@@ -6140,6 +6140,24 @@ fn handle_js_api(
                     .into_bytes(),
             );
         }
+        if stream.config.get("retention").and_then(Value::as_str) == Some("workqueue") {
+            let new_filters = js_consumer_filter_subjects(&config);
+            let overlaps_existing = stream.consumers.values().any(|existing| {
+                existing.filter_subjects.iter().any(|existing_filter| {
+                    new_filters
+                        .iter()
+                        .any(|new_filter| js_filters_overlap(existing_filter, new_filter))
+                })
+            });
+            if overlaps_existing {
+                return Some(js_error(
+                    "consumer_create_response",
+                    400,
+                    10100,
+                    "filtered consumer not unique on workqueue stream",
+                ));
+            }
+        }
         if config
             .get("deliver_subject")
             .and_then(Value::as_str)
@@ -6301,6 +6319,22 @@ fn handle_js_api(
         10039,
         "unsupported JetStream API subject in v0.6",
     ))
+}
+
+fn js_filters_overlap(left: &str, right: &str) -> bool {
+    let left: Vec<&str> = left.split('.').collect();
+    let right: Vec<&str> = right.split('.').collect();
+    fn overlap(left: &[&str], right: &[&str]) -> bool {
+        match (left.first(), right.first()) {
+            (None, None) => true,
+            (Some(&">"), Some(_)) | (Some(_), Some(&">")) => !left.is_empty() && !right.is_empty(),
+            (Some(&"*"), Some(_)) => overlap(&left[1..], &right[1..]),
+            (Some(_), Some(&"*")) => overlap(&left[1..], &right[1..]),
+            (Some(a), Some(b)) if a == b => overlap(&left[1..], &right[1..]),
+            _ => false,
+        }
+    }
+    overlap(&left, &right)
 }
 
 impl State {

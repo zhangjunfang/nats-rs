@@ -18171,6 +18171,80 @@ async fn run_official_workqueue_ack_removal_suite(
     ]
 }
 
+async fn run_official_workqueue_two_consumers_ack_suite(
+    binary: &Path,
+    c: u16,
+    m: u16,
+    d: &Path,
+) -> Vec<Value> {
+    let mut child = Command::new(binary);
+    child
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &c.to_string(),
+            "-m",
+            &m.to_string(),
+            "--name",
+            "officialworkqueuetwoack",
+            "--jetstream",
+            "--store_dir",
+            &d.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let _g = ChildGuard(
+        child
+            .spawn()
+            .unwrap_or_else(|e| panic!("start {}: {e}", binary.display())),
+    );
+    connect_with_timeout(c);
+    connect_with_timeout(m);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{c}"))
+        .await
+        .expect("connect");
+    let js = async_nats::jetstream::new(client.clone());
+    let stream = js
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "JOBS".into(),
+            subjects: vec!["jobs.*".into()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            retention: async_nats::jetstream::stream::RetentionPolicy::WorkQueue,
+            ..Default::default()
+        })
+        .await
+        .expect("create workqueue");
+    let _w1: async_nats::jetstream::consumer::PullConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("W1".into()),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            filter_subject: "jobs.*".into(),
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ..Default::default()
+        })
+        .await
+        .expect("W1");
+    let w2: Result<async_nats::jetstream::consumer::PullConsumer, _> = stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("W2".into()),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            filter_subject: "jobs.*".into(),
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ..Default::default()
+        })
+        .await;
+    let error = match w2 {
+        Ok(_) => "unexpected-ok".to_owned(),
+        Err(error) => format!("error: {error:?}"),
+    };
+    let present = stream
+        .get_consumer::<async_nats::jetstream::consumer::pull::Config>("W2")
+        .await
+        .is_ok();
+    vec![json!({"error":error,"w2_present":present})]
+}
+
 async fn run_official_rate_limit_nak_reserved_redelivery_suite(
     binary: &Path,
     client_port: u16,
@@ -25946,6 +26020,31 @@ async fn s239_workqueue_retention_ack_removes_message_official_nats_rs_client_re
     assert_eq!(a[0]["consumer"]["num_ack_pending"], 0);
     eprintln!(
         "S239 WorkQueue JOBS durable pull W1 filter jobs.* stores/fetches/ACKs jobs.one; reference/candidate remove message: messages0/bytes0/first_seq2/last_seq1 consumer floor1/1 ackpending0; PASS"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s240_workqueue_rejects_duplicate_filtered_consumer_official_nats_rs_client_reference_differential()
+ {
+    let Some((r, c)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s240");
+    let p = four_ports();
+    let a = run_official_workqueue_two_consumers_ack_suite(&r, p[0], p[1], &dir).await;
+    let b = run_official_workqueue_two_consumers_ack_suite(&c, p[2], p[3], &dir).await;
+    let _ = std::fs::remove_dir_all(dir);
+    if a != b {
+        panic!("S240 mismatch: reference={a:?} candidate={b:?}");
+    }
+    assert!(a[0]["error"].as_str().is_some_and(
+        |v| v.contains("kind: JetStream(Error { code: 400")
+            && v.contains("ErrorCode(10100)")
+            && v.contains("filtered consumer not unique on workqueue stream")
+    ));
+    assert_eq!(a[0]["w2_present"], false);
+    eprintln!(
+        "S240 WorkQueue JOBS already has W1 filter jobs.*; creating W2 with same overlapping filter is rejected as typed JetStream code400/ErrorCode(10100) filtered consumer not unique on workqueue stream and W2 absent; reference/candidate match: PASS"
     );
 }
 
