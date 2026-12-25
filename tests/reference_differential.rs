@@ -16137,6 +16137,116 @@ async fn run_official_file_restart_suite(
     result
 }
 
+async fn run_official_file_record_bytes_suite(
+    binary: &Path,
+    port: u16,
+    monitor: u16,
+    dir: &Path,
+) -> Value {
+    if let Err(error) = std::fs::create_dir_all(dir) {
+        panic!("create {}: {error}", dir.display());
+    }
+    let first = start_file_restart_server(binary, port, monitor, dir).await;
+    let client = async_nats::connect(format!("nats://127.0.0.1:{port}"))
+        .await
+        .expect("connect first");
+    let js = async_nats::jetstream::new(client.clone());
+    let mut fit = js
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "FIT".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::File,
+            allow_direct: true,
+            discard: async_nats::jetstream::stream::DiscardPolicy::New,
+            max_bytes: 51,
+            ..Default::default()
+        })
+        .await
+        .expect("create exact-file-record stream");
+    let before = fit.info().await.expect("typed info before publish");
+    let fit_bytes_before = before.state.bytes;
+    let fit_publish = match js
+        .publish(
+            "orders.1".to_owned(),
+            bytes::Bytes::from_static(b"persisted-one"),
+        )
+        .await
+        .expect("fit publish request")
+        .await
+    {
+        Ok(_) => "ok".to_owned(),
+        Err(error) => format!("error: {error:?}"),
+    };
+    let after = fit.info().await.expect("typed info after publish");
+    let fit_messages_after = after.state.messages;
+    let fit_bytes_after = after.state.bytes;
+    let fit_first_seq_after = after.state.first_sequence;
+    let fit_last_seq_after = after.state.last_sequence;
+    let mut small = js
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "SMALL".to_owned(),
+            subjects: vec!["small.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::File,
+            discard: async_nats::jetstream::stream::DiscardPolicy::New,
+            max_bytes: 49,
+            ..Default::default()
+        })
+        .await
+        .expect("create one-byte-short stream");
+    let small_publish = match js
+        .publish(
+            "small.1".to_owned(),
+            bytes::Bytes::from_static(b"persisted-one"),
+        )
+        .await
+        .expect("small publish request")
+        .await
+    {
+        Ok(ack) => format!("unexpected-ok: {ack:?}"),
+        Err(error) => format!("error: {error:?}"),
+    };
+    let small_after = small.info().await.expect("typed info of small stream");
+    let small_messages_after = small_after.state.messages;
+    let small_bytes_after = small_after.state.bytes;
+    let small_first_seq_after = small_after.state.first_sequence;
+    let small_last_seq_after = small_after.state.last_sequence;
+    drop(js);
+    drop(client);
+    drop(first);
+    let port2 = free_port();
+    let monitor2 = free_port();
+    let second = start_file_restart_server(binary, port2, monitor2, dir).await;
+    let client2 = async_nats::connect(format!("nats://127.0.0.1:{port2}"))
+        .await
+        .expect("connect restarted");
+    let js2 = async_nats::jetstream::new(client2.clone());
+    let mut recovered = js2
+        .get_stream("FIT")
+        .await
+        .expect("get recovered exact-file-record stream");
+    let recovered_info = recovered.info().await.expect("typed info after restart");
+    let result = json!({
+        "fit_bytes_before": fit_bytes_before,
+        "fit_publish": fit_publish,
+        "fit_messages_after": fit_messages_after,
+        "fit_bytes_after": fit_bytes_after,
+        "fit_first_seq_after": fit_first_seq_after,
+        "fit_last_seq_after": fit_last_seq_after,
+        "small_publish": small_publish,
+        "small_messages_after": small_messages_after,
+        "small_bytes_after": small_bytes_after,
+        "small_first_seq_after": small_first_seq_after,
+        "small_last_seq_after": small_last_seq_after,
+        "fit_messages_after_restart": recovered_info.state.messages,
+        "fit_bytes_after_restart": recovered_info.state.bytes,
+        "fit_first_seq_after_restart": recovered_info.state.first_sequence,
+        "fit_last_seq_after_restart": recovered_info.state.last_sequence,
+    });
+    drop(client2);
+    drop(second);
+    result
+}
+
 async fn run_official_rate_limit_nak_reserved_redelivery_suite(
     binary: &Path,
     client_port: u16,
@@ -23088,6 +23198,57 @@ async fn s217_file_stream_persists_config_message_and_sequence_across_restart_of
     assert_eq!(a["allow_direct_after"], true);
     eprintln!(
         "S217 typed official async-nats publishes to File storage memory-backed durable snapshot stream; after server process stop/restart with same store_dir reference and candidate recover stream config, message count/sequences/bytes and raw payload subject; PASS (single-node custom snapshot subset, not upstream file format/durability proof)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s218_file_storage_uses_file_record_size_for_state_bytes_and_max_bytes_official_nats_rs_client_reference_differential()
+ {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s218");
+    let ports = four_ports();
+    let a = run_official_file_record_bytes_suite(
+        &reference,
+        ports[0],
+        ports[1],
+        &dir.join("reference"),
+    )
+    .await;
+    let b = run_official_file_record_bytes_suite(
+        &candidate,
+        ports[2],
+        ports[3],
+        &dir.join("candidate"),
+    )
+    .await;
+    let _ = std::fs::remove_dir_all(&dir);
+    if a != b {
+        let mut d = Vec::new();
+        json_differences(&a, &b, "", &mut d);
+        panic!("S218 file record bytes mismatch: {d:#?}");
+    }
+    assert_eq!(a["fit_bytes_before"], 0);
+    assert_eq!(a["fit_publish"], "ok");
+    assert_eq!(a["fit_messages_after"], 1);
+    assert_eq!(a["fit_bytes_after"], 51);
+    assert_eq!(a["fit_first_seq_after"], 1);
+    assert_eq!(a["fit_last_seq_after"], 1);
+    assert!(a["small_publish"].as_str().is_some_and(|value| {
+        value.contains("code: 503")
+            && value.contains("ErrorCode(10077)")
+            && value.contains("maximum bytes exceeded")
+    }));
+    assert_eq!(a["small_messages_after"], 0);
+    assert_eq!(a["small_bytes_after"], 0);
+    assert_eq!(a["small_last_seq_after"], 0);
+    assert_eq!(a["fit_messages_after_restart"], 1);
+    assert_eq!(a["fit_bytes_after_restart"], 51);
+    assert_eq!(a["fit_first_seq_after_restart"], 1);
+    assert_eq!(a["fit_last_seq_after_restart"], 1);
+    eprintln!(
+        "S218 File storage ORDERS record is 51 bytes (subject 8 + payload 13 + upstream file record framing); max_bytes=51 accepts it, max_bytes=49 rejects with typed code503/ErrorCode(10077) maximum bytes exceeded, and the 51-byte state persists across restart; reference/candidate match: PASS"
     );
 }
 

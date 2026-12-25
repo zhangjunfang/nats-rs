@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.228.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.229.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1890,6 +1890,14 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **覆盖目的**：v0.213.0在STREAM.UPDATE schedule启用分支加入有效discard=="new"拒绝但未单独官方验证；上游stream.go checkStreamCfg对更新后的cfg在AllowMsgSchedules且DiscardNew时返回NewJSStreamInvalidConfigError("message scheduling cannot use discard new")（code500/err_code10052）。
 - **S203**：official async-nats创建普通memory ORDERS allow_message_schedules=false/discard Old；typed update同时设allow_message_schedules=true、discard New，参考typed错误JetStream code500/ErrorCode(10052)/description message scheduling cannot use discard new，typed get_stream info保持discard Old、allow_message_schedules=false、allow_rollup=false、deny_purge=false。候选现有v0.213.0新校验与参考完全一致，1 normalized event PASS。
 - **当前基线v0.214.0**：Rust总**271**、参考差分**166/541**（raw2+official async-nats164，S40–S203）；fmt/clippy/全量回归/干净WSL通过；版本v0.214.0、44场景/220图；**不是1.0**。真实File storage仍为已确认P0。
+
+## v0.229.0（S218：File storage 记录大小与 max_bytes 计费）
+
+- **上游依据**：`server/filestore.go` 的 `fileStoreMsgSizeRaw`（无headers：22+slen+mlen+8；有headers：22+slen+4+hlen+mlen+8）与 `fileStoreMsgSize`；`memstore.go` 的 `memStoreMsgSizeRaw` 为 slen+hlen+mlen+16。File `state.Bytes` 在 storeRawMsg 后加上实际记录长度，max_bytes discard=new 预检也使用该长度。
+- **先失败后修复**：v0.228.0 的 `js_record_size` 统一使用内存公式；S218 参考/候选在 `FIT`（File,max_bytes51）的 state.bytes 为51/37，重启后51/37；`SMALL`（File,max_bytes49）参考拒绝50B记录而候选错误接受为seq1、bytes36。
+- **修复**：新增 `js_file_record_size`/`js_storage_record_size` 按 storage 分派；接入 `js_state`、store max_bytes old 驱逐、publish discard=new max_bytes 预检、`/jsz` total bytes。memory 计费保持不变。
+- **S218**：official async-nats typed File `FIT` accept orders.1 persisted-one、state.bytes51、messages1、first/last1；File `SMALL` reject small.1 persisted-one with code503/err_code10077 `maximum bytes exceeded`、0/0/0；重启恢复FIT bytes51，1 normalized event PASS。Rust总286、参考差分181/556（raw2+official async-nats179，S40–S218）。
+- **仍未达到1.0**：快照自定义JSON非上游filestore格式，无fsync/目录同步/断电崩溃保证；consumers/pending/dedup/定时状态不持久化；完整File TTL/retention/schedules/marker、async flush、复制/集群未完成。
 
 ## v0.228.0（S217：首个File storage持久化子集）
 

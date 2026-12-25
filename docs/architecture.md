@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.228.0）
+# 架构与并发模型（v0.229.0）
 
 ## 模块
 
@@ -90,6 +90,14 @@ Arc<ServerShared>
 | `client.mperms/checkDenySub` | `PermissionsConfig::denies_delivery`，在 `State::deliver` 中检查 |
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
+
+## v0.229.0 的 File storage 记录计费（S218，修复记录大小差异）
+
+- **上游依据**：`nats-server v2.15.4` 的 `server/filestore.go fileStoreMsgSizeRaw` 按磁盘记录计算：无 headers 为 `22 + slen + mlen + 8`，有 headers 为 `22 + slen + 4 + hlen + mlen + 8`；内存 `server/memstore.go memStoreMsgSizeRaw` 才是 `slen + hlen + mlen + 16`。
+- **差异**：v0.228.0 的 `js_record_size` 对 File stream 也复用内存公式，导致 `state.bytes`（参考51/候选37）与 `max_bytes` 准入判断偏小。
+- **修复**：新增 `js_file_record_size` 与 `js_storage_record_size(storage, subject, headers, payload)`，按 `config.storage` 分派；接入 `js_state`、File store 的 max_bytes old 驱逐、publish 的 discard=new max_bytes 拒绝、`/jsz` 总 bytes/stream state。
+- **差分**：S218 的 File `FIT`（max_bytes51/discard new）接受 `orders.1`=`persisted-one`（51B记录），state.bytes 0→51；File `SMALL`（max_bytes49）的同长度 `small.1` 记录50B被拒为 code503/err_code10077；重启后 FIT bytes51 保持。修复前参考/候选分别为51/37，SMALL 被候选错误接受。
+- **仍未完成**：自定义JSON快照、无fsync/目录同步/崩溃保证、consumers/pending/dedup/定时状态不持久化、File TTL/retention/schedules/marker执行、async flush 与复制/集群均未对齐。
 
 ## v0.228.0 的 File storage 快照事务边界（S217，受限子集）
 

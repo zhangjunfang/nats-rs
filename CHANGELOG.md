@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.229.0] - 2026-12-25
+
+- **File storage 字节计费对齐（S218）**：上游 `server/filestore.go fileStoreMsgSizeRaw` 按磁盘记录计费：无 headers 为 22+subject+payload+8，有 headers 再加 4+headers；此前 `js_record_size` 对所有 storage 都套用内存 store 的 subject+headers+payload+16，导致 File `state.bytes` 与 `max_bytes` 判断偏小。新增 `js_file_record_size` / `js_storage_record_size`，按 storage 分派，并接入 `js_state`、`max_bytes` old 驱逐与 discard=new 拒绝、`/jsz` total bytes。
+- **S218 官方 typed 差分（先失败后修复）**：official async-nats 0.53.0 File stream `FIT` max_bytes=51/discard=new 发布 `orders.1`=`persisted-one`（subject 8 + payload 13，文件记录 51B）被接受，state.bytes 0→51；另一 File stream `SMALL` max_bytes=49 的 `small.1`/`persisted-one`（文件记录 50B）被拒为 typed code 503/err_code 10077 `maximum bytes exceeded`，保持0消息/0字节/无序列推进。修复前参考51/候选37，SMALL 被候选错误接受为 seq1。重启后 FIT 恢复 messages1/bytes51/first=last=1，与参考一致。
+- **限制/未达1.0**：本增量仅对齐单节点 File 计费公式；快照仍是自定义 JSON，不是上游 filestore block/索引格式；仍无 fsync/目录同步/断电崩溃保证，不持久化 consumers/pending/dedup/定时状态；async flush、完整 File retention/TTL/schedules/marker 执行、复制/集群等 P0 未完成。
+- Rust 总 **286**、参考差分 **181/556**（raw2+official async-nats179，S40–S218）；fmt/clippy/全量回归/干净 WSL 通过；**1.0 仍未达到**，后置门禁不启动。
+
 ## [0.228.0] - 2026-12-25
 
 - **首个真实 File storage 持久化增量（S217，仍是受限子集）**：撤销 CREATE 对 `storage:"file"` 的无条件 `400/10003 v0.6 supports only storage: "memory"` 拒绝，允许 File stream。`State` 新增 `file_store_path`；当 JetStream 启用且配置 `store_dir` 时使用 `<store_dir>/jetstream/nats-rs-state-v1.json`，启动加载前不接收客户端，JetStream API 调用后及成功存储消息后把 storage=="file" 的 stream 快照原子写入同目录 `.json.tmp` 后 rename。快照为 nats-rs 自定义版本1 JSON，保存 subjects/config/created/messages(subject,seq,headers,data,time)/next_seq/first_seq/last_seq/first_ts/last_ts；memory stream 不写入。所有内存 API 等现有路径仍保留。

@@ -111,6 +111,12 @@ v0.31–v0.41 积累的 `tests/differential/*.py` 与 `tests/interop/*.py`（nat
 - `scripts/clean-rust-test.sh`在全新`mktemp`工作根/CARGO_HOME/target中运行fmt、clippy `-D warnings`、全部Rust测试、版本文档检查、release构建、官方参考差分；证据在`artifacts/verification/v0.163.0/`。
 - 仍为单节点内存子集，1.0未达到；历史Python辅助套件未在当前Rust-only干净验证计为通过。
 
+## 61. v0.229.0 实测
+
+- Rust总 **286通过、0失败**（reference differential181）；参考差分 **181测试 / 556 normalized events**（raw Rust2/22 + official async-nats179/S40–S218）。
+- S218（1 normalized event）修复File storage记录计费：`js_file_record_size`按上游`fileStoreMsgSizeRaw`计入file record framing，`js_storage_record_size`按storage分派至`js_state`、max_bytes old驱逐、discard=new预检和`/jsz` total bytes。official typed验证File FIT max_bytes51接受51B记录/state.bytes51，File SMALL max_bytes49拒绝50B记录code503/10077，重启后bytes51保持。
+- **未达1.0**：自定义JSON快照/无fsync/不持久化consumers/pending/dedup/定时状态、完整File业务语义、复制集群仍是P0；fmt/clippy/全量/干净WSL通过，证据`artifacts/verification/v0.229.0/`。
+
 ## 60. v0.228.0 实测
 
 - Rust总 **285通过、0失败**（reference differential180）；参考差分 **180测试 / 555 normalized events**（raw Rust2/22 + official async-nats178/S40–S217）。

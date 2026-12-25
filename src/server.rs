@@ -2067,6 +2067,28 @@ fn js_record_size(subject: &str, headers: Option<&[u8]>, payload: &[u8]) -> u64 
     (subject.len() + headers.map_or(0, <[u8]>::len) + payload.len() + 16) as u64
 }
 
+/// Upstream `fileStoreMsgSizeRaw` accounts for the on-disk record framing:
+/// total length (4), sequence (8), timestamp (8), subject length (2), subject,
+/// optional header length (4) + headers, payload and checksum (8).
+fn js_file_record_size(subject: &str, headers: Option<&[u8]>, payload: &[u8]) -> u64 {
+    let header_len = headers.map_or(0, <[u8]>::len);
+    let header_bytes = if header_len == 0 { 0 } else { 4 + header_len };
+    (22 + subject.len() + header_bytes + payload.len() + 8) as u64
+}
+
+fn js_storage_record_size(
+    storage: &str,
+    subject: &str,
+    headers: Option<&[u8]>,
+    payload: &[u8],
+) -> u64 {
+    if storage == "file" {
+        js_file_record_size(subject, headers, payload)
+    } else {
+        js_record_size(subject, headers, payload)
+    }
+}
+
 fn js_terminate_pending_for_removed_message(stream: &mut JsStream, seq: u64, subject: &str) {
     // Upstream's storage update callback calls `decStreamPending(seq, subj)`
     // for consumers whose filter matches the removed message, which turns a
@@ -2173,10 +2195,22 @@ fn js_error(kind: &str, code: i64, err_code: i64, description: &str) -> Vec<u8> 
 }
 
 fn js_state(stream: &JsStream) -> Value {
+    let storage = stream
+        .config
+        .get("storage")
+        .and_then(Value::as_str)
+        .unwrap_or("memory");
     let bytes: u64 = stream
         .messages
         .values()
-        .map(|message| js_record_size(&message.subject, message.headers.as_deref(), &message.data))
+        .map(|message| {
+            js_storage_record_size(
+                storage,
+                &message.subject,
+                message.headers.as_deref(),
+                &message.data,
+            )
+        })
         .sum();
     let mut state = serde_json::json!({
         "messages": stream.messages.len(),
@@ -6131,11 +6165,22 @@ impl State {
             .and_then(Value::as_i64)
             .unwrap_or(-1);
         if max_bytes >= 0 {
+            let storage = stream
+                .config
+                .get("storage")
+                .and_then(Value::as_str)
+                .unwrap_or("memory")
+                .to_owned();
             let mut total_bytes: u64 = stream
                 .messages
                 .values()
                 .map(|message| {
-                    js_record_size(&message.subject, message.headers.as_deref(), &message.data)
+                    js_storage_record_size(
+                        &storage,
+                        &message.subject,
+                        message.headers.as_deref(),
+                        &message.data,
+                    )
                 })
                 .sum();
             while total_bytes > max_bytes as u64 {
@@ -6144,7 +6189,8 @@ impl State {
                 };
                 if let Some(removed) = stream.messages.remove(&oldest) {
                     js_terminate_pending_for_removed_message(stream, oldest, &removed.subject);
-                    total_bytes = total_bytes.saturating_sub(js_record_size(
+                    total_bytes = total_bytes.saturating_sub(js_storage_record_size(
+                        &storage,
                         &removed.subject,
                         removed.headers.as_deref(),
                         &removed.data,
@@ -6297,12 +6343,23 @@ fn publish_client_message(
                             .get("deny_purge")
                             .and_then(Value::as_bool)
                             .unwrap_or(false),
+                        stream
+                            .config
+                            .get("storage")
+                            .and_then(Value::as_str)
+                            .unwrap_or("memory")
+                            .to_owned(),
                         stream.messages.len() as i64,
                         stream
                             .messages
                             .values()
                             .map(|message| {
-                                js_record_size(
+                                js_storage_record_size(
+                                    stream
+                                        .config
+                                        .get("storage")
+                                        .and_then(Value::as_str)
+                                        .unwrap_or("memory"),
                                     &message.subject,
                                     message.headers.as_deref(),
                                     &message.data,
@@ -6320,7 +6377,12 @@ fn publish_client_message(
                             .filter(|message| message.subject == subject)
                             .min_by_key(|message| message.seq)
                             .map(|message| {
-                                js_record_size(
+                                js_storage_record_size(
+                                    stream
+                                        .config
+                                        .get("storage")
+                                        .and_then(Value::as_str)
+                                        .unwrap_or("memory"),
                                     &message.subject,
                                     message.headers.as_deref(),
                                     &message.data,
@@ -6340,6 +6402,7 @@ fn publish_client_message(
             duplicate_window,
             allow_rollup,
             deny_purge,
+            storage,
             message_count,
             messages_bytes,
             subject_message_count,
@@ -6392,11 +6455,12 @@ fn publish_client_message(
                     Some((503, 10077, "maximum messages exceeded".to_owned()))
                 } else if discard == "new"
                     && max_bytes >= 0
-                    && messages_bytes.saturating_add(js_record_size(subject, headers, payload))
+                    && messages_bytes
+                        .saturating_add(js_storage_record_size(&storage, subject, headers, payload))
                         > max_bytes as u64
                     && (!subject_at_limit
                         || oldest_subject_record_size.is_none_or(|old_size| {
-                            old_size < js_record_size(subject, headers, payload)
+                            old_size < js_storage_record_size(&storage, subject, headers, payload)
                         }))
                 {
                     Some((503, 10077, "maximum bytes exceeded".to_owned()))
@@ -7564,9 +7628,24 @@ fn jsz_json(
         let total_bytes: u64 = state
             .js_streams
             .values()
-            .flat_map(|stream| stream.messages.values())
-            .map(|message| {
-                js_record_size(&message.subject, message.headers.as_deref(), &message.data)
+            .map(|stream| {
+                let storage = stream
+                    .config
+                    .get("storage")
+                    .and_then(Value::as_str)
+                    .unwrap_or("memory");
+                stream
+                    .messages
+                    .values()
+                    .map(|message| {
+                        js_storage_record_size(
+                            storage,
+                            &message.subject,
+                            message.headers.as_deref(),
+                            &message.data,
+                        )
+                    })
+                    .sum::<u64>()
             })
             .sum();
         let (reserved_memory, reserved_storage) = js_reserved_bytes(&state.js_streams);

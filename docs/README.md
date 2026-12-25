@@ -76,10 +76,10 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 
 ## 当前版本
 
-- Rust 包/标签：`v0.228.0`
+- Rust 包/标签：`v0.229.0`
 - 行为目标：`nats-server v2.15.4`
 - 上游提交：`0045630c9d65e23d6173642b071d4c5d78d0de87`
 - INFO 中 `version` 字段：`2.15.4`，表示该协议兼容目标；Rust 产物版本由 `nats-rs --version` 报告。
-- v0.228.0 的 S217 首个真实 File storage 持久化增量：允许 storage=file，File stream 在 API/publish 后原子写自定义JSON快照 `<store_dir>/jetstream/nats-rs-state-v1.json`，重启从同目录恢复 config/messages/seq/timestamps。official async-nats typed publish后进程重启验证messages1、first/last1、raw payload均匹配。**仍非上游filestore格式、无fsync/崩溃一致性，不持久化consumers/dedup/pending，File state.bytes参考51/候选37未对齐被排除；仍是受限子集和重大P0，1.0未达到。**
+- v0.229.0 的 S218 对齐 File storage 字节计费：S217 的自定义JSON File快照（`<store_dir>/jetstream/nats-rs-state-v1.json`，重启恢复 config/messages/seq/timestamps）之上，按上游 `fileStoreMsgSizeRaw` 对 File `state.bytes` 与 `max_bytes` 计费；official async-nats typed 验证 `ORDERS` 记录51B、`max_bytes=51` 接受、`max_bytes=49` 报503/10077、重启后 bytes51 保持。**仍是自定义JSON快照、非上游filestore格式、无fsync/崩溃保证，不持久化consumers/dedup/pending；仍是受限子集和重大P0，1.0未达到。**
 - v0.1.0 至 v0.51.0 的场景文档与验证证据仍在仓库历史及各自 `artifacts/verification/` 目录中保留。
 - 未实现范围与后续轮次计划见[验证与覆盖边界](verification.md#未实现范围)。

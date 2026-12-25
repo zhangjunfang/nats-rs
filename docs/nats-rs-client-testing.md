@@ -1202,5 +1202,14 @@
 - **真实src实现**：允许storage=file，State启动加载自定义版本1 JSON、JetStream API后及成功publish后原子写tmp+rename保存File streams config/messages/seqs/timestamps；memory streams不写盘。**不是上游filestore格式，不是complete File parity**。
 - **明确限制**：无fsync/目录同步/断电崩溃与写失败恢复；consumers（含durable）/pending/ackfloor/dedup/计时状态不持久化；File state.bytes参考51/候选37不一致，S217排除该字段；async File flush、完整File TTL/retention/schedules/marker执行/复制集群未实现。Rust总285、参考差分180/555（raw2+official async-nats178，S40–S217）；1.0仍未达到。
 
+### v0.229.0 新增：S218 File storage 记录字节计费与 max_bytes
+
+`s218_file_storage_uses_file_record_size_for_state_bytes_and_max_bytes_official_nats_rs_client_reference_differential`：
+
+- **官方 typed 流程**：official async-nats 0.53.0 创建两个 File stream：`FIT` subjects orders.*/max_bytes51/discard New 发布 `orders.1`=`persisted-one`；`SMALL` subjects small.*/max_bytes49/discard New 发布 `small.1`=`persisted-one`。`FIT` 接受并得到 state.bytes51/messages1/first1/last1；`SMALL` 被拒为 typed JetStream code503/ErrorCode(10077) `maximum bytes exceeded`，保持0消息/0字节/first0/last0。停止并同store_dir重启，`FIT` 恢复 messages1/bytes51/first1/last1；参考/候选一致，1 normalized event PASS。
+- **先失败后修复**：旧实现用内存公式计算 File 记录，S218观察到 FIT bytes 参考51/候选37、重启51/37；SMALL参考拒绝而候选错误接受为seq1、bytes36。
+- **真实修复**：`js_file_record_size` 按上游 fileStoreMsgSizeRaw 计入记录开销（无headers=22+subject+payload+8），`js_storage_record_size` 按storage分派并用于state.bytes、old max_bytes驱逐、discard=new max_bytes预检和/jsz total bytes。
+- **仍不是1.0**：自定义JSON快照不是上游filestore格式，无fsync/断电崩溃保证，consumers/pending/dedup/计时状态不持久化，async File flush、完整File语义、复制集群未实现。**Rust总286、参考差分181/556（raw2+official async-nats179，S40–S218）**。
+
 ### 1.0 release 门禁
 新增 [release-1.0-readiness.md](release-1.0-readiness.md)：当前仅单节点内存与部分协议/监控/安全子集，持久化、集群、完整JetStream/ordered/账户/传输等 P0 未完成，**未达到1.0，不创建v1.0.0**。官方多语言客户端测试矩阵、集中重构、性能A/B仅在达到1.0后启动，本轮未执行也不声称通过。

@@ -1,7 +1,14 @@
-# 验证方法与 v0.228.0 结果
+# 验证方法与 v0.229.0 结果
 
-验证日期：2026-12-24（Asia/Shanghai）。基线：`nats-server v2.15.4`，
+验证日期：2026-12-25（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
+
+## v0.229.0（S218）本轮记录
+
+- **范围**：File storage 记录字节计费修复，src 改动为 storage-aware record size；不改变 memory stream 计费。
+- **先失败后修复**：S218 在 v0.228.0 行为下记录 reference/candidate 差异：`fit_bytes_after` 51/37、`fit_bytes_after_restart` 51/37、`small_bytes_after` 0/36、`small_messages_after` 0/1、`small_first_seq_after` 0/1、`small_last_seq_after` 0/1，SMALL publish 参考为 typed error code503/ErrorCode(10077) `maximum bytes exceeded`、候选为 `unexpected-ok` seq1。
+- **S218**：official async-nats 0.53.0 File `FIT` subjects orders.*/max_bytes51/discard=new 发布 orders.1=`persisted-one`（8+13字节，文件记录51B）成功；state.bytes 51、messages1、first/last1。File `SMALL` subjects small.*/max_bytes49/discard=new 发布 small.1=`persisted-one`（文件记录50B）被拒为 code503/err_code10077 `maximum bytes exceeded`，保持0消息/0字节/无序列推进；同store_dir重启后 FIT 恢复 messages1/bytes51/first=last1。1 normalized event PASS。
+- **限制/门禁**：仅对齐单节点 File 字节计费与 max_bytes 边界；快照仍为自定义JSON、无fsync/断电崩溃保证，consumers/pending/dedup/计时状态不持久化，async File flush、完整 File retention/TTL/schedules/marker、复制集群等P0仍未完成。Rust总286（reference differential181、556 events），干净WSL证据在`artifacts/verification/v0.229.0/`；**1.0未达到**。
 
 ## v0.228.0（S217）本轮记录
 
