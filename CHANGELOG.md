@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.274.0] - 2026-12-26
+
+- **为WorkQueue max_deliver=1 exhausted后消息保留补独立官方证据（S252，无src改动）**：探索边界并确认参考语义——Memory JOBS WorkQueue W1 jobs.* max_deliver=1，publish/fetch jobs.one后NAK，等待100ms再pull fetch expires300ms：参考/候选均不再投递(got_second=false)，但stream消息不自动删除：messages1/bytes32/first_seq1/last_seq1；W1 delivered stream1/consumer1、num_ack_pending0、num_pending0、ack_floor0/0。说明参考WorkQueue max_deliver exhausted保留消息且不推进floor，候选现有通用exhausted/WorkQueue分支一致。1 normalized event PASS，无src改动。
+- **边界**：仅单consumer max_deliver1 immediate NAK后一次短fetch/300ms窗口；更长窗口后台状态、max_ack_pending/exhausted pending是否稍后清理、TERM/多consumer/多消息/File/TTL等未验证。其它P0仍缺；Rust总 **320**、参考差分 **215/590**（raw2+official async-nats213，S40–S252）；fmt/clippy/全量/干净WSL通过；**1.0未达到**。
+
 ## [0.273.0] - 2026-12-26
 
 - **为WorkQueue同一consumer多pending乱序ACK逐条移除补独立官方证据（S251，无src改动）**：S243验证两不相交consumer，S236验证Interest单consumer乱序；WorkQueue候选对传入seq直接删除。S251 Memory JOBS WorkQueue单W1 jobs.* fetch A(seq1)/B(seq2)；先ACK B(seq2)即移除seq2留下messages1/bytes23/first_seq1/last_seq2，W1仍pending1/floor0/0；再ACK A(seq1)移除剩余，最终messages0/bytes0/first_seq3/last_seq2，W1 floor stream2/consumer2 ackpending0。参考/候选一致，1 normalized event PASS，无src改动。
