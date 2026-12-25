@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.244.0] - 2026-12-25
+
+- **当前Windows实体机首次全量参考差分通过：194/194 tests**：使用已建立的原生Windows GNU工具链（便携w64devkit+workspace TMP+libgcc_eh兼容）编译的`nats-rs.exe`与官方Windows `nats-server.exe v2.15.4`，原生cargo test `reference_differential`全部194 passed/0 failed，318.15s，日志`artifacts/verification/v0.244.0/native-windows/full-differential-native-windows.log`。这覆盖S40–S231全部官方async-nats harness与raw Rust外部差分，不再只是v0.243.0的2个定向用例。
+- **首次原生全量暴露并加固S229跨平台时间窗口（仅测试代码改动，无src改动）**：首次原生全量193/194，仅S229失败：候选已按修复后逻辑运行但Windows进程重启耗时较长，使原测试固定重启后1250ms观察点落入过期后阶段。将S229 named ephemeral pull E3的ack_wait500ms→2000ms，重启后观察1500ms，最终空闲等待改为总计5700ms（覆盖参考pull dthresh随机抖动上限），扩大“修复前已过早删除/修复后与参考仍保留”的判别窗口；复测原生S229 PASS并再次全量194/194 PASS。WSL旧S229结果不能替代该原生稳健性验证。
+- **范围/未达1.0**：原生全量仅`reference_differential`集成194；尚未原生完成仓库全部299 Rust测试、fmt/clippy/release构建、干净隔离CARGO_HOME/target/临时根重建、性能或其它语言客户端。WSL clean继续作为版本发布门禁；工具链为临时workspace方案。无src功能新增，Rust总299、参考差分194/569（raw2+official async-nats192，S40–S231）；**1.0未达到**，后置门禁不启动。
+
 ## [0.243.0] - 2026-12-25
 
 - **首次建立当前Windows实体机原生测试通过证据（仅S230/S231定向，不是全量原生）**：下载校验官方`nats-server v2.15.4` Windows amd64 `nats-server.exe`；用workspace-local便携w64devkit v2.12.1提供dlltool/gcc（临时目录受限改用workspace TMP；其libgcc无libgcc_eh文件，使用同版本libgcc.a复制兼容命名并设置LIBRARY_PATH）。原生编译`nats-rs 0.243.0` Windows x86_64-pc-windows-gnu `nats-rs.exe`成功。原生cargo test在Windows直接启动官方exe与候选exe，S230 active ephemeral push保留、S231无interest ephemeral push到期/删除持久化均PASS（2 passed/0 failed、192 filtered，8.49s）；环境、SHA256、日志在`artifacts/verification/v0.243.0/native-windows/`。

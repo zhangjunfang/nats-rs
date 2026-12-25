@@ -17408,7 +17408,7 @@ async fn run_official_file_ephemeral_inactive_pending_suite(
             ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
             filter_subject: "orders.>".to_owned(),
             replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
-            ack_wait: Duration::from_millis(500),
+            ack_wait: Duration::from_millis(2000),
             inactive_threshold: Duration::from_millis(1000),
             ..Default::default()
         })
@@ -17449,13 +17449,13 @@ async fn run_official_file_ephemeral_inactive_pending_suite(
         result["restored_after_restart"] = json!(false);
         result["restored_info"] = json!("consumer-missing");
     }
-    tokio::time::sleep(Duration::from_millis(1250)).await;
-    result["monitor_at_1250ms_after_restart"] = http_json(monitor2, "/jsz?consumers=1")
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    result["monitor_at_1500ms_after_restart"] = http_json(monitor2, "/jsz?consumers=1")
         .get("consumers")
         .cloned()
         .unwrap_or(Value::Null);
-    tokio::time::sleep(Duration::from_millis(1700)).await;
-    result["monitor_after_idle_2950ms"] = http_json(monitor2, "/jsz?consumers=1")
+    tokio::time::sleep(Duration::from_millis(4200)).await;
+    result["monitor_after_idle_5700ms"] = http_json(monitor2, "/jsz?consumers=1")
         .get("consumers")
         .cloned()
         .unwrap_or(Value::Null);
@@ -25110,11 +25110,11 @@ async fn s229_file_ephemeral_inactive_wait_respects_pending_ack_wait_official_na
     }
     assert_eq!(a["restored_after_restart"], true);
     assert_eq!(a["restored_info"]["num_ack_pending"], 1);
-    assert_eq!(a["monitor_at_1250ms_after_restart"], 1);
-    assert_eq!(a["monitor_after_idle_2950ms"], 0);
+    assert_eq!(a["monitor_at_1500ms_after_restart"], 1);
+    assert_eq!(a["monitor_after_idle_5700ms"], 0);
     assert_eq!(a["present_after_removed_restart"], false);
     eprintln!(
-        "S229 official typed File ORDERS named ephemeral pull E3 ack_wait500ms/inactive_threshold1000ms fetches one pending without ACK, stops/restarts; reference keeps E3 with pending beyond1250ms (ack wait contributes to inactive grace) then removes by2950ms and deletion persists across another restart; reference/candidate match: PASS"
+        "S229 official typed File ORDERS named ephemeral pull E3 ack_wait2000ms/inactive_threshold1000ms fetches one pending without ACK, stops/restarts; reference and fixed candidate keep E3 with pending beyond1500ms (ack wait contributes to inactive grace) then remove by5700ms and deletion persists across another restart; pre-fix candidate removed by1500ms; reference/candidate match: PASS"
     );
 }
 
