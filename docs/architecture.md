@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.230.0）
+# 架构与并发模型（v0.231.0）
 
 ## 模块
 
@@ -90,6 +90,14 @@ Arc<ServerShared>
 | `client.mperms/checkDenySub` | `PermissionsConfig::denies_delivery`，在 `State::deliver` 中检查 |
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
+
+## v0.231.0 的 File storage durable push consumer 恢复（S220）
+
+- **上游行为**：durable push consumer 的 config/deliver_subject 与 delivered/ack_floor/pending 状态随文件store恢复；重启时并无 live deliver interest，需要在客户端重新订阅deliver_subject后恢复下发。上游恢复逻辑对consumer状态在启动阶段恢复，`push_bound`/interest是运行时状态。
+- **实现**：`js_consumer_is_durable`仅判断`durable_name`非空，因此S219快照同时包含durable pull与push consumer；push config中的`deliver_subject`、filter、ack_wait等随config保存，pending的绝对时间也保存。启动加载consumer时`push_bound=false`，不伪造订阅。
+- **重新绑定**：客户端SUB deliver_subject时上游式`js_trigger_push_for_subject`匹配当前存活订阅、置`push_bound=true`并调用`js_push_deliver`；重启后new publish经`js_push_new_messages`触发投递。`$JS.ACK.*`后快照持久化floor/pending。
+- **S220**：official async-nats typed File ORDERS durable push C2（deliver_subject `_INBOX.s220.deliver`，ack_wait30s）。重启前交付one/two、ACK one，delivered2/2、floor1/1、ackpending1；修复前候选重启consumer-missing。修复后重启info恢复同state且push_bound=false；重新messages订阅绑定true，发布three收到并ACK，再用重启前reply ACK two，floor3/3、ackpending0、pending0；第二次重启后恢复并重新绑定。参考/候选一致。
+- **仍未完成**：ephemeral consumer、dedup、waiting/heartbeat、ack_wait/redelivery timer与rate reservation未恢复；重启后ack_wait重投相位未独立验证；自定义JSON/时间戳并非上游filestore/consumer-state格式，无fsync/崩溃保证、完整File语义、async flush与复制集群。
 
 ## v0.230.0 的 File storage durable pull consumer 恢复（S219，受限子集）
 

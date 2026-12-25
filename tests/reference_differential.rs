@@ -16247,7 +16247,7 @@ async fn run_official_file_record_bytes_suite(
     result
 }
 
-fn typed_pull_consumer_snapshot(info: &async_nats::jetstream::consumer::Info) -> Value {
+fn typed_consumer_snapshot(info: &async_nats::jetstream::consumer::Info) -> Value {
     json!({
         "stream_name": info.stream_name,
         "name": info.name,
@@ -16262,6 +16262,7 @@ fn typed_pull_consumer_snapshot(info: &async_nats::jetstream::consumer::Info) ->
         "num_redelivered": info.num_redelivered,
         "num_waiting": info.num_waiting,
         "num_pending": info.num_pending,
+        "push_bound": info.push_bound,
     })
 }
 
@@ -16318,7 +16319,7 @@ async fn run_official_file_durable_consumer_restart_suite(
         .info()
         .await
         .expect("typed consumer info before restart");
-    let before = typed_pull_consumer_snapshot(before_info);
+    let before = typed_consumer_snapshot(before_info);
     drop(consumer);
     drop(stream);
     drop(js);
@@ -16345,7 +16346,7 @@ async fn run_official_file_durable_consumer_restart_suite(
             .info()
             .await
             .expect("typed consumer info after restart");
-        result["after_restart"] = typed_pull_consumer_snapshot(info_after);
+        result["after_restart"] = typed_consumer_snapshot(info_after);
         let third = official_pull_any(&recovered_consumer).await;
         assert_eq!(third.payload.as_ref(), b"three");
         official_ack(&client2, &third).await;
@@ -16359,7 +16360,7 @@ async fn run_official_file_durable_consumer_restart_suite(
             .info()
             .await
             .expect("typed consumer info after post-restart ack");
-        result["after_post_restart_ack"] = typed_pull_consumer_snapshot(after_ack);
+        result["after_post_restart_ack"] = typed_consumer_snapshot(after_ack);
         drop(recovered_consumer);
         drop(stream2);
         drop(js2);
@@ -16385,7 +16386,173 @@ async fn run_official_file_durable_consumer_restart_suite(
             .info()
             .await
             .expect("typed consumer info after second restart");
-        result["after_second_restart"] = typed_pull_consumer_snapshot(info_again);
+        result["after_second_restart"] = typed_consumer_snapshot(info_again);
+        drop(client3);
+        drop(third_server);
+    } else {
+        result["after_restart"] = json!("consumer-missing");
+        result["after_post_restart_ack"] = json!("not-run");
+        result["after_second_restart"] = json!("not-run");
+    }
+    result
+}
+
+async fn run_official_file_durable_push_consumer_restart_suite(
+    binary: &Path,
+    port: u16,
+    monitor: u16,
+    dir: &Path,
+) -> Value {
+    if let Err(error) = std::fs::create_dir_all(dir) {
+        panic!("create {}: {error}", dir.display());
+    }
+    let first = start_file_restart_server(binary, port, monitor, dir).await;
+    let client = async_nats::connect(format!("nats://127.0.0.1:{port}"))
+        .await
+        .expect("connect first push server");
+    let js = async_nats::jetstream::new(client.clone());
+    let stream = js
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::File,
+            allow_direct: true,
+            ..Default::default()
+        })
+        .await
+        .expect("create file stream for push consumer restart");
+    for payload in [b"one".as_slice(), b"two".as_slice()] {
+        official_publish(&js, "orders.new", payload).await;
+    }
+    let mut consumer: async_nats::jetstream::consumer::PushConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::push::Config {
+            durable_name: Some("C2".to_owned()),
+            deliver_subject: "_INBOX.s220.deliver".to_owned(),
+            deliver_policy: async_nats::jetstream::consumer::DeliverPolicy::All,
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            filter_subject: "orders.>".to_owned(),
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ack_wait: Duration::from_secs(30),
+            ..Default::default()
+        })
+        .await
+        .expect("create durable file push consumer");
+    let mut messages = consumer
+        .messages()
+        .await
+        .expect("subscribe durable push consumer before restart");
+    let first_message = tokio::time::timeout(Duration::from_secs(2), messages.next())
+        .await
+        .expect("first push message before restart timed out")
+        .expect("push messages before restart ended")
+        .expect("first push message before restart failed");
+    assert_eq!(first_message.payload.as_ref(), b"one");
+    let second_message = tokio::time::timeout(Duration::from_secs(2), messages.next())
+        .await
+        .expect("second push message before restart timed out")
+        .expect("push messages before restart ended")
+        .expect("second push message before restart failed");
+    assert_eq!(second_message.payload.as_ref(), b"two");
+    let pending_reply = second_message
+        .reply
+        .clone()
+        .expect("second push ack reply")
+        .to_string();
+    official_ack(&client, &first_message).await;
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    let before_info = consumer
+        .info()
+        .await
+        .expect("typed push consumer info before restart");
+    let before = typed_consumer_snapshot(before_info);
+    drop(messages);
+    drop(consumer);
+    drop(stream);
+    drop(js);
+    drop(client);
+    drop(first);
+    let port2 = free_port();
+    let monitor2 = free_port();
+    let second = start_file_restart_server(binary, port2, monitor2, dir).await;
+    let client2 = async_nats::connect(format!("nats://127.0.0.1:{port2}"))
+        .await
+        .expect("connect first restart push server");
+    let js2 = async_nats::jetstream::new(client2.clone());
+    let stream2 = js2
+        .get_stream("ORDERS")
+        .await
+        .expect("get restarted stream for push consumer");
+    let recovered: Result<async_nats::jetstream::consumer::PushConsumer, _> =
+        stream2.get_consumer("C2").await;
+    let mut result = json!({
+        "before_restart": before,
+    });
+    if let Ok(mut recovered_consumer) = recovered {
+        let info_after = recovered_consumer
+            .info()
+            .await
+            .expect("typed push consumer info after restart");
+        result["after_restart"] = typed_consumer_snapshot(info_after);
+        let mut recovered_messages = recovered_consumer
+            .messages()
+            .await
+            .expect("resubscribe durable push consumer after restart");
+        client2
+            .flush()
+            .await
+            .expect("flush push resubscription after restart");
+        tokio::time::sleep(Duration::from_millis(120)).await;
+        official_publish(&js2, "orders.new", b"three").await;
+        let third = tokio::time::timeout(Duration::from_secs(2), recovered_messages.next())
+            .await
+            .expect("post-restart pushed third message timed out")
+            .expect("post-restart push stream ended")
+            .expect("post-restart pushed third message failed");
+        assert_eq!(third.payload.as_ref(), b"three");
+        official_ack(&client2, &third).await;
+        client2
+            .publish(pending_reply, "+ACK".into())
+            .await
+            .expect("ack original push pending message after restart");
+        client2.flush().await.expect("flush post-restart push ack");
+        tokio::time::sleep(Duration::from_millis(80)).await;
+        let after_ack = recovered_consumer
+            .info()
+            .await
+            .expect("typed push consumer info after post-restart ack");
+        result["after_post_restart_ack"] = typed_consumer_snapshot(after_ack);
+        drop(recovered_messages);
+        drop(recovered_consumer);
+        drop(stream2);
+        drop(js2);
+        drop(client2);
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        drop(second);
+        let port3 = free_port();
+        let monitor3 = free_port();
+        let third_server = start_file_restart_server(binary, port3, monitor3, dir).await;
+        let client3 = async_nats::connect(format!("nats://127.0.0.1:{port3}"))
+            .await
+            .expect("connect second restart for push consumer");
+        let js3 = async_nats::jetstream::new(client3.clone());
+        let stream3 = js3
+            .get_stream("ORDERS")
+            .await
+            .expect("get stream after second restart for push consumer");
+        let recovered_again: Result<async_nats::jetstream::consumer::PushConsumer, _> =
+            stream3.get_consumer("C2").await;
+        match recovered_again {
+            Ok(mut recovered_again) => {
+                let info_again = recovered_again
+                    .info()
+                    .await
+                    .expect("typed push consumer info after second restart");
+                result["after_second_restart"] = typed_consumer_snapshot(info_again);
+            }
+            Err(error) => {
+                result["after_second_restart"] = json!(format!("consumer-missing: {error:?}"));
+            }
+        }
         drop(client3);
         drop(third_server);
     } else {
@@ -23440,6 +23607,51 @@ async fn s219_file_storage_durable_pull_consumer_survives_restart_official_nats_
     assert_eq!(a["after_second_restart"]["num_pending"], 0);
     eprintln!(
         "S219 File storage durable pull consumer C1 survives two stop/restarts: config, delivered2/pending1/ack floor1 restored, third delivery ACK plus original pending ACK advance floor3/pending0 and persist across second restart; reference/candidate match: PASS"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s220_file_storage_durable_push_consumer_survives_restart_official_nats_rs_client_reference_differential()
+ {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s220");
+    let ports = four_ports();
+    let a = run_official_file_durable_push_consumer_restart_suite(
+        &reference,
+        ports[0],
+        ports[1],
+        &dir.join("reference"),
+    )
+    .await;
+    let b = run_official_file_durable_push_consumer_restart_suite(
+        &candidate,
+        ports[2],
+        ports[3],
+        &dir.join("candidate"),
+    )
+    .await;
+    let _ = std::fs::remove_dir_all(&dir);
+    if a != b {
+        let mut d = Vec::new();
+        json_differences(&a, &b, "", &mut d);
+        panic!("S220 file durable push consumer restart mismatch: {d:#?}");
+    }
+    assert_eq!(a["before_restart"]["durable_name"], "C2");
+    assert_eq!(a["before_restart"]["delivered_consumer"], 2);
+    assert_eq!(a["before_restart"]["ack_floor_consumer"], 1);
+    assert_eq!(a["before_restart"]["num_ack_pending"], 1);
+    assert_eq!(a["after_restart"]["delivered_consumer"], 2);
+    assert_eq!(a["after_restart"]["num_ack_pending"], 1);
+    assert_eq!(a["after_post_restart_ack"]["delivered_consumer"], 3);
+    assert_eq!(a["after_post_restart_ack"]["ack_floor_consumer"], 3);
+    assert_eq!(a["after_post_restart_ack"]["num_ack_pending"], 0);
+    assert_eq!(a["after_second_restart"]["ack_floor_consumer"], 3);
+    assert_eq!(a["after_second_restart"]["num_ack_pending"], 0);
+    assert_eq!(a["after_second_restart"]["num_pending"], 0);
+    eprintln!(
+        "S220 File storage durable push consumer C2 survives two stop/restarts: config/delivered2/floor1/pending1 restored, resubscribe receives post-restart three, ACK three and original pending two advance floor3/pending0 and persist; reference/candidate match: PASS"
     );
 }
 

@@ -1,7 +1,14 @@
-# 验证方法与 v0.230.0 结果
+# 验证方法与 v0.231.0 结果
 
 验证日期：2026-12-25（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
+
+## v0.231.0（S220）本轮记录
+
+- **范围**：durable快照从仅pull扩展为durable pull/push；durable push config/state/pending保存，push_bound不写入而由客户端重新订阅deliver_subject触发绑定。
+- **先失败后修复**：S220首跑参考重启后恢复C2（deliver_subject `_INBOX.s220.deliver`，delivered2/2、floor1/1、ackpending1、pending count0即无新未交付消息、push_bound=false）而候选`consumer-missing`；后续ACK参考floor3/3/pending0并第二次重启保持，候选not-run。
+- **S220**：official async-nats 0.53.0 File ORDERS创建durable push C2；发布one/two并订阅交付，ACK one后delivered2/2、floor1/1、ackpending1；重启info恢复，重新订阅deliver_subject后push_bound=true，publish third收到three，ACK three并用重启前reply ACK原pending two，floor3/3、ackpending0、pending0；第二次重启后恢复并在重新订阅时绑定。参考/候选一致，1 normalized event PASS。
+- **限制/门禁**：只覆盖durable pull/push的config/state/pending；ephemeral consumer、dedup、waiting/heartbeat、ack_wait/redelivery timer、rate reservation未恢复；本测试不证明重启后ack_wait重投相位；自定义JSON/毫秒时间戳非上游filestore/consumer state格式，无fsync/崩溃保证。Rust总288（reference differential183、558 events），干净WSL证据在`artifacts/verification/v0.231.0/`；**1.0未达到**。
 
 ## v0.230.0（S219）本轮记录
 

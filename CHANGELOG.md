@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.231.0] - 2026-12-25
+
+- **File storage durable push consumer 恢复（S220）**：S219的durable快照条件从仅pull扩展为`durable_name`非空的durable pull/push consumer；durable push的config/deliver_subject/ack_wait/filter/created、delivered/ack_floor、pending及时间均随File stream快照保存。启动时`push_bound`恢复为false，实际订阅同一deliver_subject后由`js_trigger_push_for_subject`重新绑定、设置push_bound并继续交付；不恢复过期interest、waiting/heartbeat或正在运行的timer。
+- **S220官方typed差分（先失败后修复）**：official async-nats 0.53.0 File ORDERS创建durable push C2（deliver_subject `_INBOX.s220.deliver`，ack_wait30s）；发布one/two并订阅接收，ACK one后delivered2/2、ack_floor1/1、num_ack_pending1。停止重启：参考恢复C2及state（push_bound=false、delivered2/2、floor1/1、pending1），候选修复前consumer-missing。修复后重新订阅同一deliver_subject（push_bound=true），发布third后收到three；ACK three并用重启前保存的reply ACK原pending two，floor3/3、ackpending0、pending0；第二次停止重启仍恢复该state并重新绑定；参考/候选一致，1 normalized event PASS。
+- **限制/未达1.0**：此轮仅durable pull/push consumer的上述子集；ephemeral consumer、dedup、waiting/heartbeat、ack_wait/redelivery timer、rate reservation不持久化/不恢复；重启后ack_wait重投相位仍未独立验证。自定义JSON、绝对Unix毫秒时间戳非上游filestore/consumer state格式，无fsync/崩溃与写失败恢复；完整File业务语义、async flush、复制/集群等P0未完成。
+- Rust总 **288**、参考差分 **183/558**（raw2+official async-nats181，S40–S220）；fmt/clippy/全量回归/干净WSL通过；**1.0仍未达到**，后置门禁不启动。
+
 ## [0.230.0] - 2026-12-25
 
 - **File storage durable pull consumer 状态持久化（S219，受限子集）**：在版本1自定义JSON File快照的每个File stream中增加可选`consumers`（旧快照缺省为空）。仅持久化durable pull consumer（`durable_name`非空且无`deliver_subject`）：name/config/created/filter_subjects/next_seq/skip_list/skip_resume、delivered consumer/stream、ack_floor与last_active、ack_last_active，以及pending的stream_seq/consumer_seq/first_consumer_seq/deliveries/绝对投递时间/redeliver_at/exhausted/store_pending。启动在accept前恢复consumer；`waiting_count=0`、rate reservation/token重置，ephemeral/push consumer、dedup和运行中计时器不持久化。

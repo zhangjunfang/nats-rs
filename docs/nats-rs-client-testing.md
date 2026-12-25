@@ -1219,5 +1219,13 @@
 - **先失败后修复**：S219首跑差异为after_restart参考完整C1/候选consumer-missing，after_post_restart_ack参考floor3/pending0/候选not-run。
 - **实现边界**：仅durable pull consumer（durable_name非空、无deliver_subject）的config/state/pending写自定义JSON快照；`$JS.ACK.*`后持久化；waiting/heartbeat、rate state、ephemeral/push consumer、dedup不恢复；绝对毫秒时间自定义编码，不是上游filestore/consumer-state格式，无fsync/崩溃保证。**Rust总287、参考差分182/557（raw2+official async-nats180，S40–S219）**。
 
+### v0.231.0 新增：S220 File storage durable push consumer 停止重启与重新绑定
+
+`s220_file_storage_durable_push_consumer_survives_restart_official_nats_rs_client_reference_differential`：
+
+- **官方 typed 流程**：official async-nats 0.53.0 在File ORDERS创建durable push C2（deliver_subject `_INBOX.s220.deliver`、filter orders.>、explicit、ack_wait30s）；发布one/two后订阅交付，ACK one，before delivered2/2、floor1/1、ackpending1、push_bound=true。首次停止重启后参考恢复C2 config/state且push_bound=false，候选修复前consumer-missing；修复后重新订阅同一deliver_subject得到push_bound=true，发布third收到three并ACK，再用重启前reply ACK原pending two，floor3/3、ackpending0、pending0；第二次停止重启后仍恢复state并在重新订阅时绑定。参考/候选一致，1 normalized event PASS。
+- **先失败后修复**：S220首跑差异为after_restart参考C2完整state/候选consumer-missing，after_post_restart_ack与after_second_restart候选not-run。
+- **实现边界**：durable predicate放宽到durable_name非空，恢复durable pull/push的config/state/pending；push_bound不保存而由live SUB重新绑定；ephemeral consumer、dedup、waiting/heartbeat、timer、rate不恢复；自定义JSON/毫秒时间非上游filestore/consumer state格式，无fsync/崩溃保证。**Rust总288、参考差分183/558（raw2+official async-nats181，S40–S220）**。
+
 ### 1.0 release 门禁
 新增 [release-1.0-readiness.md](release-1.0-readiness.md)：当前仅单节点内存与部分协议/监控/安全子集，持久化、集群、完整JetStream/ordered/账户/传输等 P0 未完成，**未达到1.0，不创建v1.0.0**。官方多语言客户端测试矩阵、集中重构、性能A/B仅在达到1.0后启动，本轮未执行也不声称通过。

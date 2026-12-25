@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.230.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.231.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1890,6 +1890,14 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **覆盖目的**：v0.213.0在STREAM.UPDATE schedule启用分支加入有效discard=="new"拒绝但未单独官方验证；上游stream.go checkStreamCfg对更新后的cfg在AllowMsgSchedules且DiscardNew时返回NewJSStreamInvalidConfigError("message scheduling cannot use discard new")（code500/err_code10052）。
 - **S203**：official async-nats创建普通memory ORDERS allow_message_schedules=false/discard Old；typed update同时设allow_message_schedules=true、discard New，参考typed错误JetStream code500/ErrorCode(10052)/description message scheduling cannot use discard new，typed get_stream info保持discard Old、allow_message_schedules=false、allow_rollup=false、deny_purge=false。候选现有v0.213.0新校验与参考完全一致，1 normalized event PASS。
 - **当前基线v0.214.0**：Rust总**271**、参考差分**166/541**（raw2+official async-nats164，S40–S203）；fmt/clippy/全量回归/干净WSL通过；版本v0.214.0、44场景/220图；**不是1.0**。真实File storage仍为已确认P0。
+
+## v0.231.0（S220：File storage durable push consumer 恢复与重新绑定）
+
+- **上游依据**：durable push consumer的ConsumerConfig/state随filestore恢复；启动无live interest时push_bound是运行时状态，订阅deliver_subject后重新绑定并继续投递。
+- **先失败后修复**：S220参考重启恢复C2 delivered2/2、floor1/1、ackpending1、push_bound=false，候选consumer-missing；重新订阅并ACK新three与原pending two后floor3/3、ackpending0、pending0，第二次重启保持。
+- **实现**：js_consumer_is_durable放宽为durable_name非空；durable push的config(deliver_subject/filter/ack_wait等)与状态/pending随File stream自定义JSON保存，load时push_bound=false；SUB触发js_trigger_push_for_subject置bound并投递；ACK后persist。ephemeral/dedup/timer/rate不恢复。
+- **S220**：official async-nats typed durable push C2（`_INBOX.s220.deliver`）两次停止重启：恢复config/state，重新订阅后重新绑定、收到post-restart three并ACK，再ACK重启前pending two，floor3/3/pending0，1 normalized event PASS。Rust总288、参考差分183/558（raw2+official async-nats181，S40–S220）。
+- **未达1.0**：自定义JSON非上游filestore/consumer state格式；无fsync/目录同步/崩溃恢复；ephemeral、dedup、waiting/heartbeat、ack_wait/redelivery timer、rate未恢复；完整File、async flush、复制集群未完成。
 
 ## v0.230.0（S219：File storage durable pull consumer 状态恢复）
 
