@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.257.0] - 2026-12-26
+
+- **最新S237/S238后重新完成Windows原生隔离干净全套306测试**：新建全新workspace `native-clean-v257`，独立空`CARGO_HOME/CARGO_TARGET_DIR/TMP/TEMP/LIBRARY_PATH`重新下载编译，原生release构建exit0（1m24s），`nats-rs.exe --version=0.257.0`。同一隔离根全套Rust测试306 passed/0 failed（36+0+6+15+8+20+17+201+3+0），reference_differential201/201/324.14s，实际启动隔离release候选exe与官方Windows v2.15.4 exe，包含S237 Interest skip dedup修复与S238 File重启语义测试。隔离根fmt exit0、clippy all-targets -D warnings exit0（30.71s）。
+- **清理/证据**：记录OS/rustc/候选与参考exe版本和SHA256后删除隔离根，`cleanup_removed=True`；日志在`artifacts/verification/v0.257.0/`。便携w64devkit+libgcc_eh兼容仍为workspace临时工具链，非正式CI runner；本轮无src/测试改动。
+- 计数Rust总 **306**、参考差分 **201/576**（raw2+official async-nats199，S40–S238）不变；**原生环境/测试通过不等于功能完整1:1或1.0**：真实filestore格式/fsync、Interest完整语义、consumer运行态、完整File业务、复制集群等仍缺；后置门禁不启动。
+
 ## [0.256.0] - 2026-12-26
 
 - **S238验证File Interest跳过消息的去重记录不会跨重启恢复（无src改动，纠正预期）**：S237验证Memory内skip消息同ID即时重复返回duplicate。初始假设File上游会持久化该skip ddentry并加断言；实际官方v2.15.4参考重启后同ID不被去重：首次File Interest无consumer publish_with_headers Nats-Msg-Id=skip-restart-id ack seq1 duplicate=false（messages0）；停止重启同store_dir，再次同ID ack seq2 duplicate=false，state仍messages0/bytes0/first_seq3/last_seq2。候选File快照不保存skip dedup、load仅从存活消息重建，行为与参考一致。1 normalized event PASS，无src改动。
