@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.240.0] - 2026-12-25
+
+- **修复恢复后的 File ephemeral pull consumer 忽略 pending AckWait 而过早按 inactive_threshold 删除（S229）**：S228 已有后台 inactive 删除持久化，但 `js_expire_inactive_consumers` 仅判断 `now-inactive_since >= threshold`，未考虑未ACK pending。上游 `server/consumer.go deleteNotActive` 的 pull 分支会先检查有效 waiting 请求，再对 pending 取 `p.Timestamp + ackWait + dthresh` 的最大到期时间，没有等待请求时先等到最后 pending 可能耗尽 AckWait，再从未活跃阈值倒计时；push 模式只看 delivery interest，不应用 pending grace。
+- **S229（先失败后修复）**：official async-nats 0.53.0 File ORDERS 创建 named ephemeral pull E3（durable None、ack_wait500ms、inactive_threshold1000ms），发布 `pending-inactive` 并 fetch一条但不ACK；等待100ms后停止/重启。恢复info两侧均 E3/delivered1/stream1/ackpending1/ack_wait500/threshold1000。重启后1250ms仅HTTP `/jsz?consumers=1`观察：参考consumers仍1（pending AckWait贡献宽限），候选修复前因 inactive_since=恢复时now 在阈值1000ms已删除为0。修复后候选在1250ms仍1；等到2950ms两侧均0，第二次重启后 E3仍不存在（删除已持久化）。1 normalized event PASS。
+- **实现边界**：修复对pull consumer（无deliver_subject或空）在inactive阈值之外要求全部pending满足 `now-delivered_at >= ack_wait + effective_threshold`；push不应用pending grace。未模拟上游pull dthresh的100–1000ms随机抖动，因此只比较选定的宽裕观察时点而非精确计时；多pending不同AckWait、exhausted pending、backoff列表、重投后timestamp、等待请求heartbeat、live activity重置和默认5s阈值等边界仍未覆盖。自定义JSON/无fsync崩溃保证/完整File业务仍缺，**1.0未达到**。
+- Rust总 **297**、参考差分 **192/567**（raw2+official async-nats190，S40–S229）；fmt/clippy/全量回归/干净WSL通过；后置门禁不启动。
+
 ## [0.239.0] - 2026-12-25
 
 - **File storage ephemeral inactive 删除跨重启持久化（S228）**：S227保存全部consumer后，后台`js_expire_inactive_consumers`会移除到期ephemeral，但删除结果未写回File快照，导致第二次重启后已删除consumer复活。上游persist存储consumer删除。修复让`js_expire_inactive_consumers`返回是否移除了consumer；维护循环将`expired || inactive_removed`作为persist条件，inactive删除后写File快照。

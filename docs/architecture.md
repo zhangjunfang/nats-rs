@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.239.0）
+# 架构与并发模型（v0.240.0）
 
 ## 模块
 
@@ -90,6 +90,11 @@ Arc<ServerShared>
 | `client.mperms/checkDenySub` | `PermissionsConfig::denies_delivery`，在 `State::deliver` 中检查 |
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
+
+## v0.240.0 的 inactive pull 等待 pending AckWait（S229）
+
+- `js_expire_inactive_consumers`恢复后的消费者不再只看`now-inactive_since>=threshold`。识别pull（无/空deliver_subject）后，在阈值外要求全部pending满足`now-delivered_at >= js_ack_wait_duration(config)+effective_threshold`，然后才从过期集合移除并持久化删除；push仍只按interest/阈值处理。S229：File ephemeral pull E3 ack_wait500ms/threshold1000ms fetch不ACK→restart，1250ms参考有consumer候选修复前后为0/1，2950ms两侧0且再重启不复现。
+- 未模拟上游pull dthresh随机100–1000ms抖动；仅单pending/宽裕观察时点；多pending、backoff、exhausted、重投时间戳、waiting heartbeat与live activity重置仍未覆盖。自定义JSON/无fsync/完整File业务仍为P0。
 
 ## v0.239.0 的 inactive consumer 删除持久化（S228）
 

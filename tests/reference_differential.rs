@@ -17376,6 +17376,111 @@ async fn run_official_file_ephemeral_inactive_removal_suite(
     result
 }
 
+async fn run_official_file_ephemeral_inactive_pending_suite(
+    binary: &Path,
+    port: u16,
+    monitor: u16,
+    dir: &Path,
+) -> Value {
+    if let Err(error) = std::fs::create_dir_all(dir) {
+        panic!("create {}: {error}", dir.display());
+    }
+    let first = start_file_restart_server(binary, port, monitor, dir).await;
+    let client = async_nats::connect(format!("nats://127.0.0.1:{port}"))
+        .await
+        .expect("connect pending-inactive first server");
+    let js = async_nats::jetstream::new(client.clone());
+    let stream = js
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::File,
+            allow_direct: true,
+            ..Default::default()
+        })
+        .await
+        .expect("create file stream for pending inactive ephemeral");
+    official_publish(&js, "orders.new", b"pending-inactive").await;
+    let consumer: async_nats::jetstream::consumer::PullConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            name: Some("E3".to_owned()),
+            deliver_policy: async_nats::jetstream::consumer::DeliverPolicy::All,
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            filter_subject: "orders.>".to_owned(),
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ack_wait: Duration::from_millis(500),
+            inactive_threshold: Duration::from_millis(1000),
+            ..Default::default()
+        })
+        .await
+        .expect("create ephemeral pull with short ack wait and inactive threshold");
+    let delivered = official_pull_any(&consumer).await;
+    assert_eq!(delivered.payload.as_ref(), b"pending-inactive");
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    drop(delivered);
+    drop(consumer);
+    drop(stream);
+    drop(js);
+    drop(client);
+    drop(first);
+    let port2 = free_port();
+    let monitor2 = free_port();
+    let second = start_file_restart_server(binary, port2, monitor2, dir).await;
+    let client2 = async_nats::connect(format!("nats://127.0.0.1:{port2}"))
+        .await
+        .expect("connect restarted pending-inactive server");
+    let js2 = async_nats::jetstream::new(client2.clone());
+    let stream2 = js2
+        .get_stream("ORDERS")
+        .await
+        .expect("get restarted stream for pending inactive consumer");
+    let recovered: Result<async_nats::jetstream::consumer::PullConsumer, _> =
+        stream2.get_consumer("E3").await;
+    let mut result = json!({});
+    if let Ok(mut restored) = recovered {
+        result["restored_after_restart"] = json!(true);
+        let info = restored
+            .info()
+            .await
+            .expect("restored ephemeral pending info");
+        result["restored_info"] = typed_consumer_snapshot(info);
+        drop(restored);
+    } else {
+        result["restored_after_restart"] = json!(false);
+        result["restored_info"] = json!("consumer-missing");
+    }
+    tokio::time::sleep(Duration::from_millis(1250)).await;
+    result["monitor_at_1250ms_after_restart"] = http_json(monitor2, "/jsz?consumers=1")
+        .get("consumers")
+        .cloned()
+        .unwrap_or(Value::Null);
+    tokio::time::sleep(Duration::from_millis(1700)).await;
+    result["monitor_after_idle_2950ms"] = http_json(monitor2, "/jsz?consumers=1")
+        .get("consumers")
+        .cloned()
+        .unwrap_or(Value::Null);
+    drop(stream2);
+    drop(js2);
+    drop(client2);
+    drop(second);
+    let port3 = free_port();
+    let monitor3 = free_port();
+    let third = start_file_restart_server(binary, port3, monitor3, dir).await;
+    let client3 = async_nats::connect(format!("nats://127.0.0.1:{port3}"))
+        .await
+        .expect("connect after pending inactive removal");
+    let js3 = async_nats::jetstream::new(client3.clone());
+    let stream3 = js3.get_stream("ORDERS").await.expect("get final stream");
+    let present_again = stream3
+        .get_consumer::<async_nats::jetstream::consumer::pull::Config>("E3")
+        .await
+        .is_ok();
+    result["present_after_removed_restart"] = json!(present_again);
+    drop(client3);
+    drop(third);
+    result
+}
+
 async fn run_official_rate_limit_nak_reserved_redelivery_suite(
     binary: &Path,
     client_port: u16,
@@ -24816,6 +24921,44 @@ async fn s228_file_storage_ephemeral_inactive_removal_persists_across_restart_of
     assert_eq!(a["present_after_removed_and_restarted"], false);
     eprintln!(
         "S228 File storage ephemeral E2 (inactive_threshold1000ms) is restored after first restart, removed after 3000ms idle with zero monitor consumers, and stays removed after second restart; reference/candidate match: PASS"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s229_file_ephemeral_inactive_wait_respects_pending_ack_wait_official_nats_rs_client_reference_differential()
+ {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s229");
+    let ports = four_ports();
+    let a = run_official_file_ephemeral_inactive_pending_suite(
+        &reference,
+        ports[0],
+        ports[1],
+        &dir.join("reference"),
+    )
+    .await;
+    let b = run_official_file_ephemeral_inactive_pending_suite(
+        &candidate,
+        ports[2],
+        ports[3],
+        &dir.join("candidate"),
+    )
+    .await;
+    let _ = std::fs::remove_dir_all(&dir);
+    if a != b {
+        let mut d = Vec::new();
+        json_differences(&a, &b, "", &mut d);
+        panic!("S229 mismatch: {d:#?}");
+    }
+    assert_eq!(a["restored_after_restart"], true);
+    assert_eq!(a["restored_info"]["num_ack_pending"], 1);
+    assert_eq!(a["monitor_at_1250ms_after_restart"], 1);
+    assert_eq!(a["monitor_after_idle_2950ms"], 0);
+    assert_eq!(a["present_after_removed_restart"], false);
+    eprintln!(
+        "S229 official typed File ORDERS named ephemeral pull E3 ack_wait500ms/inactive_threshold1000ms fetches one pending without ACK, stops/restarts; reference keeps E3 with pending beyond1250ms (ack wait contributes to inactive grace) then removes by2950ms and deletion persists across another restart; reference/candidate match: PASS"
     );
 }
 

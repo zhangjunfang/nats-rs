@@ -1291,5 +1291,13 @@
 - **先失败后修复**：旧实现inactive移除仅改内存，快照未写，二次重启E2复活（参考false/候选true）。修复让js_expire_inactive_consumers返回bool，维护tick以expired||inactive_removed触发persist_file_streams。测试等待从1.6s放宽至3s，避免上游inactive timer抖动。
 - **实现边界**：仅显式1s阈值named ephemeral pull；默认5s、匿名命名、ephemeral push、activity/计时重置、精确timer/jitter未验证；自定义JSON非上游filestore格式、无fsync/崩溃保证，其余P0未解决。**Rust总296、参考差分191/566（raw2+official async-nats189，S40–S228）**。
 
+### v0.240.0 新增：S229 inactive pull等待pending AckWait宽限
+
+`s229_file_ephemeral_inactive_wait_respects_pending_ack_wait_official_nats_rs_client_reference_differential`：
+
+- official async-nats 0.53.0 File ORDERS named ephemeral pull E3：ack_wait500ms、inactive_threshold1000ms，publish `pending-inactive`并fetch一条不ACK，100ms后停止同store_dir重启；typed恢复E3/delivered1/1/ackpending1。
+- 修复前：重启后1250ms HTTP `/jsz?consumers=1`参考1、候选0（候选inactive_since=恢复now，忽略pending宽限提前删）。修复后pull consumer须inactive阈值已到且所有pending满足`now-delivered_at>=ack_wait+effective_threshold`才可删；1250ms双方1，2950ms双方0，再次重启E3仍不存在（删除持久化）。1 normalized event PASS。
+- **边界**：未模拟上游pull dthresh随机100–1000ms抖动，只比较宽裕时点；多pending/backoff/exhausted/重投timestamp/waiting heartbeat/live activity/default5s阈值未覆盖。自定义JSON/无fsync/完整File业务仍缺；Rust总297、参考差分192/567（raw2+official async-nats190，S40–S229）；1.0未达到。
+
 ### 1.0 release 门禁
 新增 [release-1.0-readiness.md](release-1.0-readiness.md)：当前仅单节点内存与部分协议/监控/安全子集，持久化、集群、完整JetStream/ordered/账户/传输等 P0 未完成，**未达到1.0，不创建v1.0.0**。官方多语言客户端测试矩阵、集中重构、性能A/B仅在达到1.0后启动，本轮未执行也不声称通过。

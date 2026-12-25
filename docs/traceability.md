@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.239.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.240.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1890,6 +1890,13 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **覆盖目的**：v0.213.0在STREAM.UPDATE schedule启用分支加入有效discard=="new"拒绝但未单独官方验证；上游stream.go checkStreamCfg对更新后的cfg在AllowMsgSchedules且DiscardNew时返回NewJSStreamInvalidConfigError("message scheduling cannot use discard new")（code500/err_code10052）。
 - **S203**：official async-nats创建普通memory ORDERS allow_message_schedules=false/discard Old；typed update同时设allow_message_schedules=true、discard New，参考typed错误JetStream code500/ErrorCode(10052)/description message scheduling cannot use discard new，typed get_stream info保持discard Old、allow_message_schedules=false、allow_rollup=false、deny_purge=false。候选现有v0.213.0新校验与参考完全一致，1 normalized event PASS。
 - **当前基线v0.214.0**：Rust总**271**、参考差分**166/541**（raw2+official async-nats164，S40–S203）；fmt/clippy/全量回归/干净WSL通过；版本v0.214.0、44场景/220图；**不是1.0**。真实File storage仍为已确认P0。
+
+## v0.240.0（S229：inactive pull等待pending AckWait宽限）
+
+- **上游依据**：server/consumer.go deleteNotActive对pull无有效waiting请求时遍历pending取`p.Timestamp+ackWait+dthresh`最大延迟，先等到最后pending可能耗尽AckWait，再计inactive阈值；push只看interest。
+- **修复**：js_expire_inactive_consumers识别pull（deliver_subject无/空），在inactive阈值外要求全部pending满足`now-delivered_at >= js_ack_wait_duration(config)+threshold`；push不pending宽限。
+- **S229**：File ORDERS ephemeral E3 ack_wait500ms/threshold1000ms，fetch一条不ACK，停止重启两侧恢复delivered1/1/ackpending1；重启后1250ms /jsz consumers参考1候选修复前0修复后1；2950ms均0，再次重启不复现。1 normalized event PASS。
+- **边界**：随机dthresh抖动未模拟，仅宽裕时点；多pending/backoff/exhausted/heartbeat/live重置未验证；自定义JSON/无fsync/完整File业务未达到。Rust总297、参考差分192/567（raw2+official async-nats190，S40–S229）；**不是1.0**。
 
 ## v0.239.0（S228：File storage ephemeral inactive删除持久化）
 

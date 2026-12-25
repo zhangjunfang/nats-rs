@@ -1,8 +1,14 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-25（Asia/Shanghai）
-评估基线：`nats-rs v0.239.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.240.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.240.0 状态更新：inactive pull等待pending AckWait宽限（S229）
+
+- **问题与修复**：恢复的File ephemeral pull consumer `inactive_since=now`，后台删除只看自身阈值忽略未ACK pending。上游deleteNotActive对pull在无等待请求时取pending `Timestamp + ackWait + dthresh` 最大到期时间，先等AckWait耗尽再计不活跃。修复：仅pull consumer要求全部pending满足 `now-delivered_at >= ack_wait + effective_threshold` 才可inactive删除，push不应用pending宽限。
+- **S229官方typed+HTTP `/jsz`**：File ORDERS named ephemeral E3，ack_wait500ms/inactive_threshold1000ms；publish并fetch不ACK，100ms后停止重启；两侧恢复delivered1/1、ackpending1。重启后1250ms参考consumers=1、候选修复前0、修复后1；2950ms两侧0，第二次重启均不存在。1 normalized event PASS。
+- **限制**：未模拟上游pull dthresh随机100–1000ms抖动；仅宽裕时点、单pending；多pending/backoff/exhausted/重投后时间戳/等待heartbeat/live activity重置/default5s阈值未验证。自定义JSON/无fsync崩溃保证/完整File业务仍缺，**1.0未达到**。Rust总297、参考差分192/567（raw2+official async-nats190，S40–S229）；fmt/clippy/全量/干净WSL通过。
 
 ## v0.239.0 状态更新：File storage ephemeral inactive 删除持久化（S228）
 
@@ -89,7 +95,7 @@
 
 ## 执行门禁
 
-1. **当前已通过**：Rust 原生测试 + 官方 `async-nats 0.53.0` 对官方 `nats-server v2.15.4` 的参考差分；干净 WSL 环境每版重跑，证据在 `artifacts/verification/v0.239.0/summary.json`。
+1. **当前已通过**：Rust 原生测试 + 官方 `async-nats 0.53.0` 对官方 `nats-server v2.15.4` 的参考差分；干净 WSL 环境每版重跑，证据在 `artifacts/verification/v0.240.0/summary.json`。
 2. **1.0 前置**：补齐持久化、集群、完整 JetStream、完整账户安全/传输/配置与监控等 P0 能力，并用官方参考差分覆盖核心业务场景；在此之前不得把 `0.x` 或局部通过称为 1.0。
 3. **达到 1.0 后**：执行多语言官方客户端测试并修复暴露的问题；随后集中重构；之后执行性能 A/B 与各场景阈值，全部有干净可复现证据后再发布 `1.0.0`。
 4. 本评估不改变当前每轮的发布流程：保持 `0.x` 版本、代码/文档/标签同步、干净 WSL 验证、推送 GitHub。

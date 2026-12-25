@@ -4190,6 +4190,11 @@ fn js_expire_inactive_consumers(state: &mut State) -> bool {
                 .get("durable_name")
                 .and_then(Value::as_str)
                 .is_some_and(|name| !name.is_empty());
+            let is_pull = consumer
+                .config
+                .get("deliver_subject")
+                .and_then(Value::as_str)
+                .is_none_or(str::is_empty);
             let effective_threshold = if threshold > 0 {
                 threshold
             } else if !durable {
@@ -4197,9 +4202,19 @@ fn js_expire_inactive_consumers(state: &mut State) -> bool {
             } else {
                 0
             };
+            // Upstream deleteNotActive keeps a pull consumer alive until the
+            // latest pending message could have exhausted its AckWait, then
+            // starts another full inactive threshold. Push inactivity is only
+            // bounded by delivery interest.
+            let threshold_duration = Duration::from_nanos(effective_threshold);
+            let pending_grace_elapsed = !is_pull
+                || consumer.pending.values().all(|pending| {
+                    now.saturating_duration_since(pending.delivered_at)
+                        >= js_ack_wait_duration(&consumer.config).saturating_add(threshold_duration)
+                });
             if effective_threshold > 0
-                && now.saturating_duration_since(consumer.inactive_since)
-                    >= Duration::from_nanos(effective_threshold)
+                && now.saturating_duration_since(consumer.inactive_since) >= threshold_duration
+                && pending_grace_elapsed
             {
                 expired.push((stream_name.clone(), consumer_name.clone()));
             }
