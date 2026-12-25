@@ -18106,6 +18106,71 @@ async fn run_official_interest_skipped_dedup_restart_suite(
     json!({"first_seq":a1.sequence,"first_dup":a1.duplicate,"second_seq":a2.sequence,"second_dup":a2.duplicate,"messages":info2.state.messages,"bytes":info2.state.bytes,"first_message_seq":info1.state.first_sequence,"last_seq":info2.state.last_sequence,"first_seq_state":info2.state.first_sequence})
 }
 
+async fn run_official_workqueue_ack_removal_suite(
+    binary: &Path,
+    c: u16,
+    m: u16,
+    d: &Path,
+) -> Vec<Value> {
+    let mut child = Command::new(binary);
+    child
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &c.to_string(),
+            "-m",
+            &m.to_string(),
+            "--name",
+            "officialworkqueueack",
+            "--jetstream",
+            "--store_dir",
+            &d.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let _g = ChildGuard(
+        child
+            .spawn()
+            .unwrap_or_else(|e| panic!("start {}: {e}", binary.display())),
+    );
+    connect_with_timeout(c);
+    connect_with_timeout(m);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{c}"))
+        .await
+        .expect("connect");
+    let js = async_nats::jetstream::new(client.clone());
+    let mut stream = js
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "JOBS".into(),
+            subjects: vec!["jobs.*".into()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            retention: async_nats::jetstream::stream::RetentionPolicy::WorkQueue,
+            ..Default::default()
+        })
+        .await
+        .expect("create workqueue stream");
+    let mut consumer: async_nats::jetstream::consumer::PullConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("W1".into()),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            filter_subject: "jobs.*".into(),
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ..Default::default()
+        })
+        .await
+        .expect("create workqueue pull consumer");
+    official_publish(&js, "jobs.one", b"job").await;
+    let msg = official_pull_any(&consumer).await;
+    assert_eq!(msg.payload.as_ref(), b"job");
+    official_ack(&client, &msg).await;
+    tokio::time::sleep(Duration::from_millis(80)).await;
+    let info = stream.info().await.expect("workqueue info");
+    vec![
+        json!({"messages":info.state.messages,"bytes":info.state.bytes,"first_seq":info.state.first_sequence,"last_seq":info.state.last_sequence,"consumer":typed_consumer_snapshot(consumer.info().await.expect("workqueue consumer info"))}),
+    ]
+}
+
 async fn run_official_rate_limit_nak_reserved_redelivery_suite(
     binary: &Path,
     client_port: u16,
@@ -25855,6 +25920,32 @@ async fn s238_interest_retention_skipped_message_dedup_is_not_restored_after_res
     assert_eq!(a["last_seq"], 2);
     eprintln!(
         "S238 File Interest ORDERS no consumers publish_with_headers Nats-Msg-Id skip-restart-id -> seq1; restart same store_dir then same ID is NOT deduplicated by reference or candidate: second ack seq2 duplicate=false, skipped state messages0/bytes0/first3/last2; reference/candidate match: PASS"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s239_workqueue_retention_ack_removes_message_official_nats_rs_client_reference_differential()
+ {
+    let Some((r, c)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s239");
+    let p = four_ports();
+    let a = run_official_workqueue_ack_removal_suite(&r, p[0], p[1], &dir).await;
+    let b = run_official_workqueue_ack_removal_suite(&c, p[2], p[3], &dir).await;
+    let _ = std::fs::remove_dir_all(dir);
+    if a != b {
+        panic!("S239 mismatch: reference={a:?} candidate={b:?}");
+    }
+    assert_eq!(a[0]["messages"], 0);
+    assert_eq!(a[0]["bytes"], 0);
+    assert_eq!(a[0]["first_seq"], 2);
+    assert_eq!(a[0]["last_seq"], 1);
+    assert_eq!(a[0]["consumer"]["ack_floor_stream"], 1);
+    assert_eq!(a[0]["consumer"]["ack_floor_consumer"], 1);
+    assert_eq!(a[0]["consumer"]["num_ack_pending"], 0);
+    eprintln!(
+        "S239 WorkQueue JOBS durable pull W1 filter jobs.* stores/fetches/ACKs jobs.one; reference/candidate remove message: messages0/bytes0/first_seq2/last_seq1 consumer floor1/1 ackpending0; PASS"
     );
 }
 

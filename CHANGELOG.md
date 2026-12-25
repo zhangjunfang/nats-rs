@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.258.0] - 2026-12-26
+
+- **实现WorkQueue retention ACK后移除已确认消息（S239，受限单consumer路径）**：此前retention仅保存配置，ACK清理只处理Interest，WorkQueue ACK后仍留消息。上游WorkQueue消息在任一消费者确认后即可删除（工作队列语义，非等待所有consumer）。修复js_remove_interest_message_if_acked（继续沿用现有名称）对`retention=="workqueue"`在ACK/TERM/空payload完成后直接移除传入的已确认seq，并按剩余首条重算first_seq/first_ts或置last_seq+1/None；Interest路径原逐消息判定不变。
+- **S239官方typed差分（先失败后修复）**：official async-nats 0.53.0 Memory JOBS subjects jobs.* retention WorkQueue，durable pull W1 filter jobs.*；publish jobs.one=job，fetch并ACK。参考messages0/bytes0/first_seq2/last_seq1，W1 floor1/1/ackpending0；候选修复前messages1/bytes27/first_seq1。修复后完全一致，1 normalized event PASS。
+- **边界/未达1.0**：仅单durable pull consumer单条消息ACK。WorkQueue多consumer竞争/任一ACK终止其它pending、NAK/重投/exhausted/TERM、多条/乱序、发布max_ack_pending限制、WorkQueue与rollup/purge/retention更新/File持久化重启等未实现/验证；本实现不会在WorkQueue删除消息时自动终止其他consumer pending。其它P0仍缺；Rust总 **307**、参考差分 **202/577**（raw2+official async-nats200，S40–S239）；fmt/clippy/全量/干净WSL通过；**1.0未达到**。
+
 ## [0.257.0] - 2026-12-26
 
 - **最新S237/S238后重新完成Windows原生隔离干净全套306测试**：新建全新workspace `native-clean-v257`，独立空`CARGO_HOME/CARGO_TARGET_DIR/TMP/TEMP/LIBRARY_PATH`重新下载编译，原生release构建exit0（1m24s），`nats-rs.exe --version=0.257.0`。同一隔离根全套Rust测试306 passed/0 failed（36+0+6+15+8+20+17+201+3+0），reference_differential201/201/324.14s，实际启动隔离release候选exe与官方Windows v2.15.4 exe，包含S237 Interest skip dedup修复与S238 File重启语义测试。隔离根fmt exit0、clippy all-targets -D warnings exit0（30.71s）。
