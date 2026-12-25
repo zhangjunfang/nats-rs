@@ -6310,8 +6310,14 @@ impl State {
             .get("allow_rollup_hdrs")
             .and_then(Value::as_bool)
             .unwrap_or(false);
+        let has_interest = stream.consumers.values().any(|consumer| {
+            consumer
+                .filter_subjects
+                .iter()
+                .any(|filter| subject_matches_filter(subject, filter))
+        });
         if stream.config.get("retention").and_then(Value::as_str) == Some("interest")
-            && stream.consumers.is_empty()
+            && !has_interest
         {
             // Upstream InterestPolicy publish without any consumer interest
             // skips message storage but still advances the stream sequence.

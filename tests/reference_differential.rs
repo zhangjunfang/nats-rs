@@ -17688,6 +17688,69 @@ async fn run_official_interest_no_consumer_publish_suite(
     ]
 }
 
+async fn run_official_interest_filter_interest_suite(
+    binary: &Path,
+    c: u16,
+    m: u16,
+    d: &Path,
+) -> Vec<Value> {
+    let mut child = Command::new(binary);
+    child
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &c.to_string(),
+            "-m",
+            &m.to_string(),
+            "--name",
+            "officialinterestfilter",
+            "--jetstream",
+            "--store_dir",
+            &d.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let _g = ChildGuard(
+        child
+            .spawn()
+            .unwrap_or_else(|e| panic!("start {}: {e}", binary.display())),
+    );
+    connect_with_timeout(c);
+    connect_with_timeout(m);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{c}"))
+        .await
+        .expect("connect");
+    let js = async_nats::jetstream::new(client);
+    let mut stream = js
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".into(),
+            subjects: vec!["orders.*".into(), "events.*".into()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            retention: async_nats::jetstream::stream::RetentionPolicy::Interest,
+            ..Default::default()
+        })
+        .await
+        .expect("create interest stream");
+    let _consumer: async_nats::jetstream::consumer::PullConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("C1".into()),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            filter_subject: "events.*".into(),
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ..Default::default()
+        })
+        .await
+        .expect("create events-only consumer");
+    official_publish(&js, "orders.skip", b"no-matching-interest").await;
+    let info1 = stream.info().await.expect("info after skipped");
+    let first = json!({"messages":info1.state.messages,"bytes":info1.state.bytes,"first_seq":info1.state.first_sequence,"last_seq":info1.state.last_sequence});
+    official_publish(&js, "events.hit", b"matched").await;
+    let info2 = stream.info().await.expect("info after matched");
+    let second = json!({"messages":info2.state.messages,"bytes":info2.state.bytes,"first_seq":info2.state.first_sequence,"last_seq":info2.state.last_sequence});
+    vec![first, second]
+}
+
 async fn run_official_rate_limit_nak_reserved_redelivery_suite(
     binary: &Path,
     client_port: u16,
@@ -25266,6 +25329,32 @@ async fn s232_interest_retention_without_consumers_skips_storage_but_advances_se
     assert_eq!(a[0]["last_seq"], 1);
     eprintln!(
         "S232 interest retention ORDERS with no consumers: publish orders.skip succeeds ack, nothing stored, stream state messages0/bytes0/first_seq2/last_seq1; reference/candidate match: PASS"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s233_interest_retention_uses_consumer_filter_interest_official_nats_rs_client_reference_differential()
+ {
+    let Some((r, c)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s233");
+    let p = four_ports();
+    let a = run_official_interest_filter_interest_suite(&r, p[0], p[1], &dir).await;
+    let b = run_official_interest_filter_interest_suite(&c, p[2], p[3], &dir).await;
+    let _ = std::fs::remove_dir_all(dir);
+    if a != b {
+        panic!("S233 mismatch: reference={a:?} candidate={b:?}");
+    }
+    assert_eq!(a[0]["messages"], 0);
+    assert_eq!(a[0]["bytes"], 0);
+    assert_eq!(a[0]["first_seq"], 2);
+    assert_eq!(a[0]["last_seq"], 1);
+    assert_eq!(a[1]["messages"], 1);
+    assert_eq!(a[1]["first_seq"], 2);
+    assert_eq!(a[1]["last_seq"], 2);
+    eprintln!(
+        "S233 Interest ORDERS with durable pull C1 filter events.*: publish orders.skip has no matching consumer interest and is not stored but advances seq1; publish events.hit matches and is stored seq2; stream states match reference/candidate: PASS"
     );
 }
 

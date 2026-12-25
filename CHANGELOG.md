@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.249.0] - 2026-12-26
+
+- **修复Interest retention把“存在consumer”误当“存在subject interest”（S233）**：S232只处理consumers为空。上游publish的`noInterest`实际检查consumer interest sublist对当前subject的filter兴趣。修复`js_store_message`：Interest retention时仅当至少一个consumer的`filter_subjects`中有filter匹配发布subject才存储；无匹配interest则按S232 skip存储并推进seq。过滤匹配复用`subject_matches_filter`。
+- **S233官方typed差分（先失败后修复）**：Memory ORDERS subjects `orders.*,events.*` retention Interest，创建durable pull C1 filter `events.*`。先publish `orders.skip`：参考无匹配interest→ack seq1但state messages0/bytes0/first_seq2/last_seq1；候选修复前错误存1条/47bytes/first_seq1。再publish `events.hit`=`matched`：参考/候选均存储为seq2，最终messages1/bytes33/first_seq2/last_seq2。两端两阶段state完全一致，1 normalized event PASS。
+- **仍未完整**：有interest存储路径覆盖了filter匹配，但ACK后`checkInterestState`按所有consumer floor压缩/删除、多consumer进度、pending/重投、wildcard/filter_subjects组合、Interest+File持久化重启、消息TTL/counter/schedules与Interest交互均未实现/验证。S233是真实语义增量而非Interest完整1:1；其它P0仍缺。
+- Rust总 **301**、参考差分 **196/571**（raw2+official async-nats194，S40–S233）；fmt/clippy/全量/干净WSL通过；**1.0仍未达到**，后置门禁不启动。
+
 ## [0.248.0] - 2026-12-26
 
 - **修复Interest retention无consumer时仍存储消息（S232）**：上游stream.go publish对`interestRetention`计算`noInterest = numConsumers==0 || csl no subject interest`；无interest时`SkipMsgNoInterest`只推进lseq/序列，不存消息、不增加bytes。候选此前仅保存retention配置，publish仍按Limits存储。修复js_store_message：retention=="interest"且consumers为空时分配next_seq并更新last_seq/first_seq=last+1、first_ts=None、不插message；仍返回stream,seq使typed publish得到正确ack。仅实现无consumer分支；有consumer但无匹配subject interest、ACK后checkInterestState压缩及第二consumer floor等仍未实现/验证。
