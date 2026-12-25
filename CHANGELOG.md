@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.250.0] - 2026-12-26
+
+- **Interest retention ACK后清理消息（S234，受限于已匹配consumer已ACK的简单路径）**：上游ACK触发checkInterestState，对Interest stream根据consumer ack floor/interest移除已确认消息并推进first_seq。候选此前ACK只清pending/ackfloor，不删除消息。实现`js_remove_interest_message_if_acked`：在ACK/TERM/空payload完成js_ack_inner后，对Interest stream取已存消息，检查所有filter匹配该subject的consumer的ack_floor_stream_seq均已>=seq；满足则移除消息，若为first_seq则推进到下一条或last_seq+1、更新/清空first_ts。未匹配subject的consumer不阻止删除；仍存在匹配consumer未ACK则保留。
+- **S234官方typed差分**：Memory ORDERS retention Interest，durable pull C1 filter orders.*；publish orders.one=retained存储seq1（messages1/bytes36），fetch并ACK后参考/候选stream messages0/bytes0/first_seq2/last_seq1，consumer ack_floor stream1/consumer1、ackpending0。1 normalized event PASS。**说明**：该轮是在加入实现后首次跑S234即通过，未保留“实现前失败”的独立运行记录；修复前行为来自旧代码ACK不删除消息的静态审阅。
+- **限制**：仅覆盖单一/所有匹配consumer已ACK且无pending的简单清理；未实现上游checkStateForInterestStream完整chkflr扫描、多consumer不同进度、同subject多消息头部压缩、delivered未pending的ackMsg、exhausted/TERM特殊交互、filter wildcards/多filters组合、Interest File持久化重启、Interest+TTL/counter/schedules。其它P0仍缺；Rust总 **302**、参考差分 **197/572**（raw2+official async-nats195，S40–S234）；**1.0未达到**，后置门禁不启动。
+
 ## [0.249.0] - 2026-12-26
 
 - **修复Interest retention把“存在consumer”误当“存在subject interest”（S233）**：S232只处理consumers为空。上游publish的`noInterest`实际检查consumer interest sublist对当前subject的filter兴趣。修复`js_store_message`：Interest retention时仅当至少一个consumer的`filter_subjects`中有filter匹配发布subject才存储；无匹配interest则按S232 skip存储并推进seq。过滤匹配复用`subject_matches_filter`。

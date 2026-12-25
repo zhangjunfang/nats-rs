@@ -4788,8 +4788,50 @@ fn ack_reply_subject(
 
 fn js_ack(state: &mut State, subject: &str, payload: &[u8], reply: Option<&str>) {
     js_ack_inner(state, subject, payload);
+    if matches!(payload, b"" | b"+ACK" | b"+TERM") {
+        let tokens: Vec<&str> = subject.split('.').collect();
+        if tokens.len() >= 9
+            && tokens[0] == "$JS"
+            && tokens[1] == "ACK"
+            && let Ok(seq) = tokens[5].parse::<u64>()
+        {
+            js_remove_interest_message_if_acked(state, tokens[2], seq);
+        }
+    }
     if let Some(reply) = reply.filter(|value| !value.is_empty()) {
         state.publish_internal(reply, None, b"");
+    }
+}
+
+fn js_remove_interest_message_if_acked(state: &mut State, stream_name: &str, seq: u64) {
+    let Some(stream) = state.js_streams.get_mut(stream_name) else {
+        return;
+    };
+    if stream.config.get("retention").and_then(Value::as_str) != Some("interest") {
+        return;
+    }
+    let Some(message) = stream.messages.get(&seq).cloned() else {
+        return;
+    };
+    let all_matching_consumers_acked = stream.consumers.values().all(|consumer| {
+        !consumer
+            .filter_subjects
+            .iter()
+            .any(|filter| subject_matches_filter(&message.subject, filter))
+            || consumer.ack_floor_stream_seq >= seq
+    });
+    if !all_matching_consumers_acked {
+        return;
+    }
+    stream.messages.remove(&seq);
+    if seq == stream.first_seq {
+        if let Some((first_seq, first_message)) = stream.messages.iter().next() {
+            stream.first_seq = *first_seq;
+            stream.first_ts = Some(first_message.time.clone());
+        } else {
+            stream.first_seq = stream.last_seq.saturating_add(1);
+            stream.first_ts = None;
+        }
     }
 }
 
