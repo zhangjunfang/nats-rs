@@ -1283,5 +1283,13 @@
 - **先失败后修复**：旧快照只保存durable_name非空consumer，候选重启consumer-missing；参考恢复并ACK。修复移除加载/保存durable过滤，保存所有consumer config/state/pending/绝对时间；push_bound由live订阅重新绑定、waiting/rate reset、inactive_since=now。S219/S220回归通过。
 - **实现边界**：仅named ephemeral pull显式inactive30s；默认阈值、重启后inactive过期计时、匿名服务端命名、ephemeral push重绑、二次重启未验证；自定义JSON非上游filestore格式、无fsync/崩溃保证，其余P0未解决。**Rust总295、参考差分190/565（raw2+official async-nats188，S40–S227）**。
 
+### v0.239.0 新增：S228 File storage ephemeral inactive 删除跨二次重启
+
+`s228_file_storage_ephemeral_inactive_removal_persists_across_restart_official_nats_rs_client_reference_differential`：
+
+- **官方 typed+monitor 流程**：official async-nats 0.53.0 File ORDERS named ephemeral pull E2（durable None、inactive_threshold1000ms、ack_wait30s）；停止重启后恢复E2；空闲3000ms仅HTTP /jsz?consumers=1观察consumers0；再次停止重启，get_consumer("E2")不存在。参考/候选一致，1 normalized event PASS。
+- **先失败后修复**：旧实现inactive移除仅改内存，快照未写，二次重启E2复活（参考false/候选true）。修复让js_expire_inactive_consumers返回bool，维护tick以expired||inactive_removed触发persist_file_streams。测试等待从1.6s放宽至3s，避免上游inactive timer抖动。
+- **实现边界**：仅显式1s阈值named ephemeral pull；默认5s、匿名命名、ephemeral push、activity/计时重置、精确timer/jitter未验证；自定义JSON非上游filestore格式、无fsync/崩溃保证，其余P0未解决。**Rust总296、参考差分191/566（raw2+official async-nats189，S40–S228）**。
+
 ### 1.0 release 门禁
 新增 [release-1.0-readiness.md](release-1.0-readiness.md)：当前仅单节点内存与部分协议/监控/安全子集，持久化、集群、完整JetStream/ordered/账户/传输等 P0 未完成，**未达到1.0，不创建v1.0.0**。官方多语言客户端测试矩阵、集中重构、性能A/B仅在达到1.0后启动，本轮未执行也不声称通过。

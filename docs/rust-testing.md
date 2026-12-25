@@ -111,6 +111,12 @@ v0.31–v0.41 积累的 `tests/differential/*.py` 与 `tests/interop/*.py`（nat
 - `scripts/clean-rust-test.sh`在全新`mktemp`工作根/CARGO_HOME/target中运行fmt、clippy `-D warnings`、全部Rust测试、版本文档检查、release构建、官方参考差分；证据在`artifacts/verification/v0.163.0/`。
 - 仍为单节点内存子集，1.0未达到；历史Python辅助套件未在当前Rust-only干净验证计为通过。
 
+## 71. v0.239.0 实测
+
+- Rust总 **296通过、0失败**（reference differential191）；参考差分 **191测试 / 566 normalized events**（raw Rust2/22 + official async-nats189/S40–S228）。
+- S228（1 normalized event）修复inactive consumer删除未持久化：js_expire_inactive_consumers返回bool，维护tick按expired||inactive_removed调用persist_file_streams。official typed+HTTP /jsz验证E2(inactive1s)首次重启恢复、空闲3000ms consumers0、二次重启E2不存在；修复前二次重启复活。等待放宽到3s避免上游inactive timer抖动。
+- **未达1.0**：仅显式1s阈值named ephemeral pull；默认5s、匿名命名、ephemeral push、activity/计时重置、精确timer/jitter未验证；自定义JSON无fsync、waiting/heartbeat/rate、完整File与复制集群仍为P0。fmt/clippy/全量/干净WSL通过，证据`artifacts/verification/v0.239.0/`。
+
 ## 70. v0.238.0 实测
 
 - Rust总 **295通过、0失败**（reference differential190）；参考差分 **190测试 / 565 normalized events**（raw Rust2/22 + official async-nats188/S40–S227）。

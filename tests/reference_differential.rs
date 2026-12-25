@@ -17277,6 +17277,105 @@ async fn run_official_file_ephemeral_consumer_restart_suite(
     result
 }
 
+async fn run_official_file_ephemeral_inactive_removal_suite(
+    binary: &Path,
+    port: u16,
+    monitor: u16,
+    dir: &Path,
+) -> Value {
+    if let Err(error) = std::fs::create_dir_all(dir) {
+        panic!("create {}: {error}", dir.display());
+    }
+    let first = start_file_restart_server(binary, port, monitor, dir).await;
+    let client = async_nats::connect(format!("nats://127.0.0.1:{port}"))
+        .await
+        .expect("connect first inactive ephemeral server");
+    let js = async_nats::jetstream::new(client.clone());
+    let stream = js
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::File,
+            allow_direct: true,
+            ..Default::default()
+        })
+        .await
+        .expect("create file stream for inactive ephemeral removal");
+    let _consumer: async_nats::jetstream::consumer::PullConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            name: Some("E2".to_owned()),
+            deliver_policy: async_nats::jetstream::consumer::DeliverPolicy::All,
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            filter_subject: "orders.>".to_owned(),
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ack_wait: Duration::from_secs(30),
+            inactive_threshold: Duration::from_secs(1),
+            ..Default::default()
+        })
+        .await
+        .expect("create 1s-inactive ephemeral pull consumer");
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    drop(stream);
+    drop(js);
+    drop(client);
+    drop(first);
+    let port2 = free_port();
+    let monitor2 = free_port();
+    let second = start_file_restart_server(binary, port2, monitor2, dir).await;
+    let client2 = async_nats::connect(format!("nats://127.0.0.1:{port2}"))
+        .await
+        .expect("connect first restarted inactive ephemeral server");
+    let js2 = async_nats::jetstream::new(client2.clone());
+    let stream2 = js2
+        .get_stream("ORDERS")
+        .await
+        .expect("get restarted stream for inactive ephemeral");
+    let restored: Result<async_nats::jetstream::consumer::PullConsumer, _> =
+        stream2.get_consumer("E2").await;
+    let mut result = json!({});
+    if let Ok(mut restored_consumer) = restored {
+        result["restored_after_first_restart"] = json!(true);
+        let info = restored_consumer
+            .info()
+            .await
+            .expect("typed restored ephemeral info");
+        result["restored_info"] = typed_consumer_snapshot(info);
+        drop(restored_consumer);
+    } else {
+        result["restored_after_first_restart"] = json!(false);
+        result["restored_info"] = json!("consumer-missing");
+    }
+    tokio::time::sleep(Duration::from_millis(3000)).await;
+    let monitor_after_idle = http_json(monitor2, "/jsz?consumers=1");
+    result["after_idle_monitor_consumers"] = monitor_after_idle
+        .get("consumers")
+        .cloned()
+        .unwrap_or(Value::Null);
+    drop(stream2);
+    drop(js2);
+    drop(client2);
+    drop(second);
+    let port3 = free_port();
+    let monitor3 = free_port();
+    let third = start_file_restart_server(binary, port3, monitor3, dir).await;
+    let client3 = async_nats::connect(format!("nats://127.0.0.1:{port3}"))
+        .await
+        .expect("connect second restarted inactive ephemeral server");
+    let js3 = async_nats::jetstream::new(client3.clone());
+    let stream3 = js3
+        .get_stream("ORDERS")
+        .await
+        .expect("get stream after second restart for inactive ephemeral");
+    let present_again = stream3
+        .get_consumer::<async_nats::jetstream::consumer::pull::Config>("E2")
+        .await
+        .is_ok();
+    result["present_after_removed_and_restarted"] = json!(present_again);
+    drop(client3);
+    drop(third);
+    result
+}
+
 async fn run_official_rate_limit_nak_reserved_redelivery_suite(
     binary: &Path,
     client_port: u16,
@@ -24679,6 +24778,44 @@ async fn s227_file_storage_ephemeral_pull_consumer_survives_restart_official_nat
     assert_eq!(a["after_ack"]["num_ack_pending"], 0);
     eprintln!(
         "S227 File storage named ephemeral pull consumer E1 survives stop/restart with inactive_threshold30000ms and pending state, then ACK advances floor1/1; reference/candidate match: PASS"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s228_file_storage_ephemeral_inactive_removal_persists_across_restart_official_nats_rs_client_reference_differential()
+ {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s228");
+    let ports = four_ports();
+    let a = run_official_file_ephemeral_inactive_removal_suite(
+        &reference,
+        ports[0],
+        ports[1],
+        &dir.join("reference"),
+    )
+    .await;
+    let b = run_official_file_ephemeral_inactive_removal_suite(
+        &candidate,
+        ports[2],
+        ports[3],
+        &dir.join("candidate"),
+    )
+    .await;
+    let _ = std::fs::remove_dir_all(&dir);
+    if a != b {
+        let mut d = Vec::new();
+        json_differences(&a, &b, "", &mut d);
+        panic!("S228 ephemeral inactive removal restart mismatch: {d:#?}");
+    }
+    assert_eq!(a["restored_after_first_restart"], true);
+    assert_eq!(a["restored_info"]["name"], "E2");
+    assert_eq!(a["restored_info"]["inactive_threshold_ms"], 1000);
+    assert_eq!(a["after_idle_monitor_consumers"], 0);
+    assert_eq!(a["present_after_removed_and_restarted"], false);
+    eprintln!(
+        "S228 File storage ephemeral E2 (inactive_threshold1000ms) is restored after first restart, removed after 3000ms idle with zero monitor consumers, and stays removed after second restart; reference/candidate match: PASS"
     );
 }
 

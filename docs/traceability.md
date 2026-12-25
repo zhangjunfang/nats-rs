@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.238.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.239.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1890,6 +1890,14 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **覆盖目的**：v0.213.0在STREAM.UPDATE schedule启用分支加入有效discard=="new"拒绝但未单独官方验证；上游stream.go checkStreamCfg对更新后的cfg在AllowMsgSchedules且DiscardNew时返回NewJSStreamInvalidConfigError("message scheduling cannot use discard new")（code500/err_code10052）。
 - **S203**：official async-nats创建普通memory ORDERS allow_message_schedules=false/discard Old；typed update同时设allow_message_schedules=true、discard New，参考typed错误JetStream code500/ErrorCode(10052)/description message scheduling cannot use discard new，typed get_stream info保持discard Old、allow_message_schedules=false、allow_rollup=false、deny_purge=false。候选现有v0.213.0新校验与参考完全一致，1 normalized event PASS。
 - **当前基线v0.214.0**：Rust总**271**、参考差分**166/541**（raw2+official async-nats164，S40–S203）；fmt/clippy/全量回归/干净WSL通过；版本v0.214.0、44场景/220图；**不是1.0**。真实File storage仍为已确认P0。
+
+## v0.239.0（S228：File storage ephemeral inactive删除持久化）
+
+- **上游依据**：ephemeral inactive threshold到期删除consumer并持久化，重启不恢复已删除consumer。
+- **先失败后修复**：S228修复前二次重启E2复活（参考false/候选true）；inactive清理未触发persist。放宽等待3000ms避免上游inactive timer抖动（1.6s曾不稳定）。
+- **修复**：js_expire_inactive_consumers返回bool；维护tick以`expired || inactive_removed`作为persist_file_streams条件，inactive删除后更新File快照。
+- **S228**：official typed File named ephemeral pull E2（inactive1s）首次重启恢复，空闲3000ms /jsz consumers0，二次重启E2不存在，参考/候选一致，1 normalized event PASS。Rust总296、参考差分191/566（raw2+official async-nats189，S40–S228）。
+- **未达1.0**：仅显式1s阈值named ephemeral pull；默认5s、匿名命名、ephemeral push、activity/计时重置、精确timer/jitter未验证；无fsync/崩溃保证，非上游文件格式，其余P0未完成。
 
 ## v0.238.0（S227：File storage ephemeral pull consumer 快照恢复）
 

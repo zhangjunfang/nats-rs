@@ -4124,8 +4124,8 @@ async fn js_push_maintenance_loop(shared: Arc<ServerShared>, mut shutdown: watch
                 }
                 js_send_pull_waiters_heartbeats(&mut state);
                 js_push_rate_wake(&mut state);
-                js_expire_inactive_consumers(&mut state);
-                if expired {
+                let inactive_removed = js_expire_inactive_consumers(&mut state);
+                if expired || inactive_removed {
                     state.persist_file_streams();
                 }
             }
@@ -4175,7 +4175,7 @@ fn js_push_rate_wake(state: &mut State) {
     }
 }
 
-fn js_expire_inactive_consumers(state: &mut State) {
+fn js_expire_inactive_consumers(state: &mut State) -> bool {
     let now = tokio::time::Instant::now();
     let mut expired = Vec::new();
     for (stream_name, stream) in &state.js_streams {
@@ -4205,12 +4205,14 @@ fn js_expire_inactive_consumers(state: &mut State) {
             }
         }
     }
+    let removed = !expired.is_empty();
     for (stream_name, consumer_name) in expired {
         if let Some(stream) = state.js_streams.get_mut(&stream_name) {
             stream.consumers.remove(&consumer_name);
         }
         state.js_pull_waiters.remove(&(stream_name, consumer_name));
     }
+    removed
 }
 
 fn js_push_redeliver_due(state: &mut State) {

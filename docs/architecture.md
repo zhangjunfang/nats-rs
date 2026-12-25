@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.238.0）
+# 架构与并发模型（v0.239.0）
 
 ## 模块
 
@@ -90,6 +90,14 @@ Arc<ServerShared>
 | `client.mperms/checkDenySub` | `PermissionsConfig::denies_delivery`，在 `State::deliver` 中检查 |
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
+
+## v0.239.0 的 inactive consumer 删除持久化（S228）
+
+- **上游行为**：ephemeral inactive threshold到期时删除consumer并持久删除结果，之后重启不应重新恢复。上游inactive timer有延迟/抖动，因此测试留宽等待窗口。
+- **差异**：S227保存全部consumer后，maintenance中js_expire_inactive_consumers从内存移除到期E2，但persist条件只看max_age消息过期；删除未落盘，第二次重启时旧快照把E2复活。参考二次重启E2缺失，候选仍存在。
+- **修复**：js_expire_inactive_consumers改为返回bool（expired列表非空）；维护tick计算inactive_removed=js_expire_inactive_consumers(&mut state)，并以`expired || inactive_removed`作为persist_file_streams条件，使inactive删除后的File快照同步写盘。max_age过期和inactive删除共存于同一tick的持久化。
+- **S228**：official async-nats typed File ORDERS named ephemeral E2（durable None、inactive_threshold1000ms、ack_wait30s）；首次重启恢复E2 config，空闲3000ms仅HTTP /jsz consumers0，第二次重启E2不存在。修复后参考/候选一致。
+- **边界**：仅显式1s阈值的named ephemeral pull；默认5s阈值、匿名命名、ephemeral push、重绑、inactive计时重置/抖动、精确timer相位未验证；无fsync/崩溃保证，非上游filestore格式。
 
 ## v0.238.0 的 ephemeral consumer 快照与恢复（S227）
 

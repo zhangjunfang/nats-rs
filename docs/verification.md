@@ -1,7 +1,14 @@
-# 验证方法与 v0.238.0 结果
+# 验证方法与 v0.239.0 结果
 
 验证日期：2026-12-25（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
+
+## v0.239.0（S228）本轮记录
+
+- **范围**：File storage ephemeral inactive删除结果持久化；真实src改动为js_expire_inactive_consumers返回bool并在维护tick按expired||inactive_removed持久化File快照。
+- **先失败后修复**：S228首跑差异present_after_removed_and_restarted：参考false、候选true；after_idle_monitor_consumers在加入修复后的中间调试运行曾出现参考1/候选0，放宽等待为3000ms后稳定一致，暴露上游inactive timer延迟/抖动边界。
+- **S228**：official async-nats 0.53.0 File ORDERS创建named ephemeral pull E2（durable None、inactive_threshold1000ms、ack_wait30s）；停止重启后恢复；空闲3000ms仅HTTP /jsz?consumers=1观察consumers0；再次停止重启get_consumer E2不存在。参考/候选一致，1 normalized event PASS。
+- **限制/门禁**：仅显式1s阈值named ephemeral pull到期删除+二次重启；默认5s、匿名命名、ephemeral push、重启后activity/计时重置、精确timer/jitter未验证。自定义JSON/无fsync/非上游格式，waiting/heartbeat/rate、完整File、async flush、复制集群未完成。Rust总296（reference differential191、566 events），干净WSL证据在`artifacts/verification/v0.239.0/`；**1.0未达到**。
 
 ## v0.238.0（S227）本轮记录
 
