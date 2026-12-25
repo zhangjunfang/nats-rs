@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.210.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.211.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1864,3 +1864,9 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S199先失败后修复**：official async-nats创建memory ORDERS默认persist_mode（typed info None）成功；typed update设persist_mode=Some(Async)、storage Memory参考typed错误JetStream code500/ErrorCode(10052)/description async persist mode is only supported on file storage，typed get_stream info仍None。候选修复前返回Ok并显示Some(Async)。
 - **修复**：js_parse_create在schedule校验前对persist_mode=="async"实现三条兼容性检查；STREAM.UPDATE在discard_new校验后、sealed前基于请求有效persist_mode=="async"检查合并后的有效storage/replicas/allow_atomic，并在schedule检查后比较旧与新有效persist_mode（缺省default），不同返回js_error("stream_update_response",500,10052,"stream configuration update can not change persist mode")。S199命中file storage错误，修复后typed错误及最终None与参考一致，1 normalized event PASS。仅file storage约束官方验证；其余两条async约束、File+async真实持久化、文件路径persist变更未验证；File storage仍非真实磁盘持久化。
 - **当前基线v0.210.0**：Rust总**267**、参考差分**162/537**（raw2+official async-nats160，S40–S199）；fmt/clippy/全量回归/干净WSL通过；版本v0.210.0、44场景/220图；**不是1.0**。
+
+## v0.211.0（S200：CREATE async persist_mode仅file storage约束，无代码改动）
+
+- **覆盖目的**：v0.210.0已在js_parse_create对persist_mode=="async"实现三条兼容性检查，但只官方验证UPDATE内存路径；本轮验证CREATE。上游stream.go checkStreamCfg在AsyncPersistMode且Storage!=FileStorage返回NewJSStreamInvalidConfigError("async persist mode is only supported on file storage")（code500/err_code10052）。
+- **S200**：official async-nats先create memory ORDERS storage Memory/persist_mode=Some(Async)，参考typed错误JetStream code500/ErrorCode(10052)/description async persist mode is only supported on file storage且不创建；随后同名合法create memory ORDERS默认persist_mode成功，typed info persist_mode=None。候选现有v0.210.0的create校验两端与参考一致，1 normalized event PASS。
+- **当前基线v0.211.0**：Rust总**268**、参考差分**163/538**（raw2+official async-nats161，S40–S200）；fmt/clippy/全量回归/干净WSL通过；版本v0.211.0、44场景/220图；**不是1.0**。

@@ -1156,5 +1156,12 @@
 - **真实修复**：js_parse_create在schedule校验前对persist_mode=="async"实现storage File/replicas<=1/allow_atomic_publish=false三条兼容性检查；STREAM.UPDATE在discard_new校验后、sealed前按请求有效persist_mode=="async"检查合并后有效storage/replicas/allow_atomic，并在schedule检查后比较旧/新有效persist_mode（缺省default），不同返回js_error("stream_update_response",500,10052,"stream configuration update can not change persist mode")。S199命中file storage错误，修复后typed错误及最终None与参考一致，1 normalized event。另两条async约束、File+async真实持久化、文件路径persist变更未官方验证；File storage仍非真实磁盘持久化。
 - **v0.210.0 计数**：Rust总 **267**、参考差分 **162测试 / 537 normalized events**（raw Rust2 + 官方 async-nats160，S40–S199）；干净WSL通过；1.0仍未达到。
 
+### v0.211.0 新增：S200 CREATE async persist_mode仅file storage约束
+
+`s200_create_async_persist_mode_requires_file_storage_official_nats_rs_client_reference_differential`：
+
+- 官方`async-nats 0.53.0`先create memory ORDERS storage Memory/persist_mode=Some(Async)，参考typed错误`JetStream(Error { code: 500, err_code: ErrorCode(10052), description: Some("async persist mode is only supported on file storage") })`且不创建；随后同名合法create memory ORDERS默认persist_mode成功，typed info persist_mode=None。候选现有v0.210.0的create校验两端与参考一致，1 normalized event PASS，无src改动。
+- **v0.211.0 计数**：Rust总 **268**、参考差分 **163测试 / 538 normalized events**（raw Rust2 + 官方 async-nats161，S40–S200）；干净WSL通过；1.0仍未达到。
+
 ### 1.0 release 门禁
 新增 [release-1.0-readiness.md](release-1.0-readiness.md)：当前仅单节点内存与部分协议/监控/安全子集，持久化、集群、完整JetStream/ordered/账户/传输等 P0 未完成，**未达到1.0，不创建v1.0.0**。官方多语言客户端测试矩阵、集中重构、性能A/B仅在达到1.0后启动，本轮未执行也不声称通过。

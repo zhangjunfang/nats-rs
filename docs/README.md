@@ -76,10 +76,10 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 
 ## 当前版本
 
-- Rust 包/标签：`v0.210.0`
+- Rust 包/标签：`v0.211.0`
 - 行为目标：`nats-server v2.15.4`
 - 上游提交：`0045630c9d65e23d6173642b071d4c5d78d0de87`
 - INFO 中 `version` 字段：`2.15.4`，表示该协议兼容目标；Rust 产物版本由 `nats-rs --version` 报告。
-- v0.210.0 修复STREAM.UPDATE可把memory stream设为async persist_mode（S199）：typed update persist_mode=Some(Async)被拒为typed code500/err_code10052 `async persist mode is only supported on file storage`，typed info仍None；修复前候选错误返回Ok并显示Some(Async)。CREATE/UPDATE async兼容性三约束与UPDATE persist mode不可更改已实现，当前仅file storage错误分支有官方差分；file持久化仍未实现。1.0 就绪评估仍为**未达到1.0**，不创建v1.0.0；多语言/重构/性能A/B仍后置，详见 [1.0 就绪评估](release-1.0-readiness.md)。
+- v0.211.0 为CREATE async persist_mode仅file storage约束补官方证据S200（无代码改动）：create memory ORDERS persist_mode=Some(Async)被拒为typed code500/err_code10052 `async persist mode is only supported on file storage`且不留stream，随后默认memory create成功且persist_mode=None；v0.210.0现有create校验与参考一致。File+async真实持久化仍未实现。1.0 就绪评估仍为**未达到1.0**，不创建v1.0.0；多语言/重构/性能A/B仍后置，详见 [1.0 就绪评估](release-1.0-readiness.md)。
 - v0.1.0 至 v0.51.0 的场景文档与验证证据仍在仓库历史及各自 `artifacts/verification/` 目录中保留。
 - 未实现范围与后续轮次计划见[验证与覆盖边界](verification.md#未实现范围)。

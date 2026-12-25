@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.210.0）
+# 架构与并发模型（v0.211.0）
 
 ## 模块
 
@@ -91,7 +91,9 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.210.0 的事务边界
+## v0.211.0 的事务边界
+
+- **CREATE async persist_mode仅file storage约束独立验证（S200，无代码改动）**：v0.210.0已在js_parse_create对persist_mode=="async"实现三条兼容性检查，只官方验证了STREAM.UPDATE内存路径；本轮验证CREATE。上游stream.go checkStreamCfg在PersistMode==AsyncPersistMode且Storage!=FileStorage时返回NewJSStreamInvalidConfigError("async persist mode is only supported on file storage")（code500/err_code10052）。S200 official async-nats先create memory ORDERS storage Memory/persist_mode=Some(Async)：参考typed错误JetStream(Error{code:500,err_code:ErrorCode(10052),description:"async persist mode is only supported on file storage"})且不创建；随后同名合法create memory ORDERS默认persist_mode成功，typed info persist_mode=None。候选现有v0.210.0的create校验两端与参考一致，1 normalized event PASS，本轮未改src。File+async真实持久化、replicas>1/allow_atomic另两条async约束仍未验证/完成。
 
 - **async persist_mode兼容性与不可更改（S199）**：上游stream.go checkStreamCfg在schedule检查后判定PersistMode==AsyncPersistMode：storage必须File（否则"async persist mode is only supported on file storage"）、replicas不可>1（"async persist mode is not supported on replicated streams"）、不可同时allow_atomic_publish（"async persist mode is not supported with atomic batch publish"），均code500/err_code10052；configUpdateCheckLocked另拒绝old.PersistMode!=cfg.PersistMode，返回"stream configuration update can not change persist mode"。候选CREATE/UPDATE均未校验，memory stream可错误启用async。修复：js_parse_create在schedule校验前对persist_mode=="async"实现三条兼容性检查；STREAM.UPDATE在discard_new校验后、sealed前对请求有效persist_mode=="async"用合并后的有效storage/replicas/allow_atomic同样检查，并在schedule检查后比较旧与新有效persist_mode（缺省default），不同返回js_error("stream_update_response",500,10052,"stream configuration update can not change persist mode")。S199 official async-nats创建memory ORDERS默认persist_mode（typed info None）成功；typed update设persist_mode=Some(Async)、storage Memory。参考typed错误JetStream(Error{code:500,err_code:ErrorCode(10052),description:"async persist mode is only supported on file storage"})，typed get_stream info仍None；候选修复前返回Ok并显示Some(Async)，修复后typed错误及最终None与参考一致。只有file storage约束有本轮官方差分；另两条async约束、File+async真实持久化行为、文件路径persist_mode不可更改尚未官方验证，候选File storage仍非真实磁盘持久化。
 

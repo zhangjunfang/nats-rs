@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.211.0] - 2026-12-25
+
+- **为CREATE的async persist_mode仅file storage约束补独立官方证据（S200，无代码改动）**：v0.210.0已在js_parse_create对persist_mode=="async"实现三条兼容性检查，只官方验证了STREAM.UPDATE内存路径；本轮验证CREATE。上游`stream.go checkStreamCfg`在PersistMode==AsyncPersistMode且Storage!=FileStorage时返回NewJSStreamInvalidConfigError("async persist mode is only supported on file storage")（code500/err_code10052）。
+- **S200**：official async-nats先create memory ORDERS storage Memory、persist_mode=Some(Async)；参考返回typed错误`JetStream(Error { code: 500, err_code: ErrorCode(10052), description: Some("async persist mode is only supported on file storage") })`且不创建。随后同名合法create memory ORDERS使用默认persist_mode成功，typed info persist_mode=None。候选现有v0.210.0的create校验两端均与参考一致，1 normalized event PASS，本轮未改src。
+- Rust总 **268**、参考差分 **163/538**（raw 2 + 官方 async-nats 161，S40–S200）；fmt/clippy/全量回归/干净 WSL 通过；File+async真实持久化、replicas>1/allow_atomic另两条async约束、rollup keep、极低速调度等仍缺，**1.0 未达到**。
+
 ## [0.210.0] - 2026-12-25
 
 - **修复STREAM.UPDATE可把memory stream设为async persist_mode（S199）**：上游`stream.go checkStreamCfg`在schedule检查后判定cfg.PersistMode==AsyncPersistMode：storage必须File（否则"async persist mode is only supported on file storage"）、replicas不可>1（"async persist mode is not supported on replicated streams"）、不可同时allow_atomic_publish（"async persist mode is not supported with atomic batch publish"），均code500/err_code10052；`configUpdateCheckLocked`还拒绝old.PersistMode!=cfg.PersistMode，返回"stream configuration update can not change persist mode"。候选CREATE/UPDATE均未校验，memory stream可错误启用async，typed info显示Some(Async)。
