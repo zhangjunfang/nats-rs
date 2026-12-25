@@ -2232,17 +2232,24 @@ fn js_parse_create(name: &str, payload: &[u8]) -> Result<(Value, Vec<String>), V
             ));
         }
     }
-    if config
+    if let Some(ttl) = config
         .get("subject_delete_marker_ttl")
         .and_then(Value::as_u64)
-        .is_some_and(|ttl| ttl > 0 && ttl < 1_000_000_000)
+        .filter(|ttl| *ttl > 0)
     {
-        return Err(js_error(
-            kind,
-            500,
-            10052,
-            "subject delete marker TTL must be at least 1 second",
-        ));
+        if ttl < 1_000_000_000 {
+            return Err(js_error(
+                kind,
+                500,
+                10052,
+                "subject delete marker TTL must be at least 1 second",
+            ));
+        }
+        config.insert("allow_msg_ttl".to_owned(), serde_json::json!(true));
+        if config.get("allow_rollup_hdrs").and_then(Value::as_bool) != Some(true) {
+            config.insert("allow_rollup_hdrs".to_owned(), serde_json::json!(true));
+            config.insert("deny_purge".to_owned(), serde_json::json!(false));
+        }
     }
     if config.get("persist_mode").and_then(Value::as_str) == Some("async") {
         if config.get("storage").and_then(Value::as_str) != Some("file") {

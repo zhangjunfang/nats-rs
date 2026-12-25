@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.221.0] - 2026-12-25
+
+- **修复合法subject_delete_marker_ttl未规范化allow_message_ttl/rollup/purge（S210）**：上游checkStreamCfg对SubjectDeleteMarkerTTL>0且>=1s的配置自动设AllowMsgTTL=true；若AllowRollup=false则非pedantic设AllowRollup=true、DenyPurge=false。v0.220.0仅拒绝不足1秒，未实现合法TTL的规范化，typed info错误保留allow_ttl=false/rollup=false。
+- **S210（先失败后修复）**：official async-nats create memory ORDERS subject_delete_marker_ttl=1s成功；参考typed info为ttl Some(1s)、allow_message_ttl=true、allow_rollup=true、deny_purge=false；候选修复前allow_ttl=false/rollup=false。修复：js_parse_create对0<ttl<1s拒绝；ttl>=1s设置allow_msg_ttl=true，并在allow_rollup_hdrs!=true时设置allow_rollup_hdrs=true、deny_purge=false。修复后四字段与参考一致，1 normalized event PASS。真实delete marker创建/到期删除业务语义未验证。
+- Rust总 **278**、参考差分 **173/548**（raw2+official async-nats171，S40–S210）；fmt/clippy/全量回归/干净WSL通过；真实File storage仍是首要P0，**1.0未达到**。
+
 ## [0.220.0] - 2026-12-25
 
 - **修复CREATE可接受不足1秒的subject_delete_marker_ttl（S209）**：上游stream.go checkStreamCfg对SubjectDeleteMarkerTTL>0且<time.Second返回NewJSStreamInvalidConfigError("subject delete marker TTL must be at least 1 second")（code500/err_code10052）；v0.215.0等候选配置检查未涵盖该字段，错误创建标记TTL=500ms的stream并占用名称。
