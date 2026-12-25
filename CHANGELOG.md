@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.253.0] - 2026-12-26
+
+- **当前Windows实体机复验最新Interest语义后的全套Rust测试**：v0.248–v0.252新增S232–S236 Interest retention真实存储/清理语义后，在Windows原生工具链重新编译并跑完整`cargo test`：各目标0 failed，汇总36+0+6+15+8+20+17+199+3+0=304 passed，其中reference_differential 199/199/323.36s，实际启动官方Windows v2.15.4 exe和最新候选exe；最新源码原生fmt/clippy all-targets -D warnings亦通过（clippy11.92s）。日志`artifacts/verification/v0.253.0/native-windows/`。本轮无src/测试改动，仅版本/证据。
+- **范围**：此为复用workspace缓存的原生门禁复验，不是v0.253.0原生隔离干净重建（最后一次隔离干净原生全套为v0.247.0的299测试；当前新增Interest测试后尚未重做隔离干净原生）。WSL clean继续提供最新隔离全量证据。**1.0未达到**：真实filestore格式/fsync/consumer运行态/File完整业务/复制集群仍缺；后置客户端矩阵/重构/性能门禁不启动。
+
 ## [0.252.0] - 2026-12-26
 
 - **修复Interest retention只清理首个/当前ACK消息导致乱序ACK及连续已确认消息残留（S236）**：S234实现只移除参数指定消息；S236发现上游更完整行为：C1 fetch seq1/seq2，先ACK seq2即可立即移除seq2（即使ack floor因seq1 pending仍为0），stream messages1/bytes31/first_seq1/last_seq2；再ACK seq1后剩余头部清除为messages0/bytes0/first_seq3/last_seq2/floor2/2。候选修复前先ACK seq2后仍messages2/bytes63；旧helper仅按当前seq删除也无法一次清空两者。
