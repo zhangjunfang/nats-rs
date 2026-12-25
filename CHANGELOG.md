@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.226.0] - 2026-12-25
+
+- **修复CREATE接受过短duplicate_window（S215）**：上游stream.go checkStreamCfg对Duplicates>0且<100ms返回NewJSStreamInvalidConfigError("duplicates window needs to be >= 100ms")（code500/err_code10052）。候选js_parse_create计算默认window但未校验显式过小值，错误创建50ms stream并占用名称。
+- **S215（先失败后修复）**：official async-nats create memory ORDERS duplicate_window=50ms；参考typed错误JetStream code500/ErrorCode(10052) duplicates window needs to be >= 100ms且不创建；候选修复前错误成功导致合法后续create报400/10058 already in use。修复：js_parse_create在subject delete marker/persist mode校验前拒绝0<duplicate_window纳秒<1e8，不插入stream。随后默认create成功typed duplicate_window=120000ms。修复后两端与参考一致，1 normalized event PASS。UPDATE duplicate_window边界未验证；真实File storage仍是首要P0，**1.0未达到**。
+- Rust总 **283**、参考差分 **178/553**（raw2+official async-nats176，S40–S215）；fmt/clippy/全量回归/干净WSL通过。
+
 ## [0.225.0] - 2026-12-25
 
 - **为TTL-enabled stream添加短delete marker TTL的错误优先级补独立官方证据（S214，无代码改动）**：v0.224.0用marker_sets_allow_ttl(true)让标记TTL>0跳过allow_ttl不可禁用检查，从而由后续marker TTL逻辑决定拒绝或规范化。本轮验证短TTL仍报marker错误而非TTL-disabled错误。

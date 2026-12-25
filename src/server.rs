@@ -2251,6 +2251,18 @@ fn js_parse_create(name: &str, payload: &[u8]) -> Result<(Value, Vec<String>), V
             config.insert("deny_purge".to_owned(), serde_json::json!(false));
         }
     }
+    if config
+        .get("duplicate_window")
+        .and_then(Value::as_u64)
+        .is_some_and(|window| window > 0 && window < 100_000_000)
+    {
+        return Err(js_error(
+            kind,
+            500,
+            10052,
+            "duplicates window needs to be >= 100ms",
+        ));
+    }
     if config.get("persist_mode").and_then(Value::as_str) == Some("async") {
         if config.get("storage").and_then(Value::as_str) != Some("file") {
             return Err(js_error(
