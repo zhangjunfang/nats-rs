@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.208.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.209.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1851,3 +1851,9 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **覆盖目的**：v0.207.0在js_parse_create加入allow_msg_schedules与discard=new互斥校验但未单独官方验证；上游stream.go checkStreamCfg在allow_msg_schedules分支首先拒绝DiscardNew，返回NewJSStreamInvalidConfigError("message scheduling cannot use discard new")（code500/err_code10052）。
 - **S197**：official async-nats先create memory ORDERS allow_message_schedules=true/discard New，参考typed错误JetStream code500/ErrorCode(10052)/description message scheduling cannot use discard new且不创建；随后同名合法create allow_message_schedules=true/discard Old成功，typed info为schedules=true/allow_rollup=true/deny_purge=false。候选现有v0.207.0实现两端与参考一致，1 normalized event PASS。
 - **当前基线v0.208.0**：Rust总**265**、参考差分**160/535**（raw2+official async-nats158，S40–S197）；fmt/clippy/全量回归/干净WSL通过；版本v0.208.0、44场景/220图；**不是1.0**。
+
+## v0.209.0（S198：UPDATE allow_msg_counter true→false分支，无代码改动）
+
+- **覆盖目的**：v0.206.0用有效新旧布尔值不等拒绝counter setting变化，但只官方验证false→true；本轮验证反向禁用。上游stream.go configUpdateCheckLocked的cfg.AllowMsgCounter != old.AllowMsgCounter对任一方向返回"stream configuration update can not change message counter setting"（code500/err_code10052）。
+- **S198**：official async-nats（typed server_2_11/12字段）创建memory ORDERS allow_message_counter=true成功，typed info true；typed update设false参考typed错误JetStream code500/ErrorCode(10052)/description stream configuration update can not change message counter setting，typed get_stream info仍true。候选现有v0.206.0实现与参考完全一致，1 normalized event PASS。
+- **当前基线v0.209.0**：Rust总**266**、参考差分**161/536**（raw2+official async-nats159，S40–S198）；fmt/clippy/全量回归/干净WSL通过；版本v0.209.0、44场景/220图；**不是1.0**。

@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.209.0] - 2026-12-25
+
+- **为UPDATE allow_msg_counter的true→false分支补独立官方证据（S198，无代码改动）**：v0.206.0用有效新旧布尔值不等拒绝counter setting变化，但只官方验证了false→true；本轮从counter-enabled stream反向禁用，验证同一不可更改约束。上游`stream.go configUpdateCheckLocked`的`cfg.AllowMsgCounter != old.AllowMsgCounter`对任一方向都返回"stream configuration update can not change message counter setting"（code500/err_code10052）。
+- **S198**：dev-dependency已启用官方async-nats server_2_11/server_2_12 typed字段。official async-nats创建memory ORDERS allow_message_counter=true成功，typed info确认true；typed update_stream设allow_message_counter=false。参考返回typed错误`JetStream(Error { code: 500, err_code: ErrorCode(10052), description: Some("stream configuration update can not change message counter setting") })`，typed get_stream info保持allow_message_counter=true。候选当前v0.206.0实现与参考完全一致，1 normalized event PASS，本轮未改src。
+- Rust总 **266**、参考差分 **161/536**（raw 2 + 官方 async-nats 159，S40–S198）；fmt/clippy/全量回归/干净 WSL 通过；counter stream真实计数业务、TTL/调度互斥、rollup keep、极低速调度、持久化/集群等仍缺，**1.0 未达到**。
+
 ## [0.208.0] - 2026-12-25
 
 - **为调度stream的discard=new互斥补独立官方证据（S197，无代码改动）**：v0.207.0在js_parse_create加入allow_msg_schedules与discard=new的互斥校验但未单独官方验证；上游`stream.go checkStreamCfg`在allow_msg_schedules分支首先拒绝DiscardNew，返回NewJSStreamInvalidConfigError("message scheduling cannot use discard new")（code500/err_code10052）。

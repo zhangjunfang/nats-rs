@@ -76,10 +76,10 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 
 ## 当前版本
 
-- Rust 包/标签：`v0.208.0`
+- Rust 包/标签：`v0.209.0`
 - 行为目标：`nats-server v2.15.4`
 - 上游提交：`0045630c9d65e23d6173642b071d4c5d78d0de87`
 - INFO 中 `version` 字段：`2.15.4`，表示该协议兼容目标；Rust 产物版本由 `nats-rs --version` 报告。
-- v0.208.0 为调度stream的discard=new互斥补独立官方证据S197（无代码改动）：create allow_message_schedules=true且discard=New被拒为typed code500/err_code10052 `message scheduling cannot use discard new`且不留stream，随后合法create discard=Old成功并规范化为schedules=true/rollup=true/deny_purge=false；v0.207.0现有实现与参考一致。消息调度实际执行语义尚未实现。1.0 就绪评估仍为**未达到1.0**，不创建v1.0.0；多语言/重构/性能A/B仍后置，详见 [1.0 就绪评估](release-1.0-readiness.md)。
+- v0.209.0 为UPDATE allow_msg_counter的true→false分支补独立官方证据S198（无代码改动）：counter-enabled stream typed update设false被拒为typed code500/err_code10052 `stream configuration update can not change message counter setting`，typed info仍allow_message_counter=true；v0.206.0现有不等比较实现与参考一致。counter stream真实计数业务仍未实现。1.0 就绪评估仍为**未达到1.0**，不创建v1.0.0；多语言/重构/性能A/B仍后置，详见 [1.0 就绪评估](release-1.0-readiness.md)。
 - v0.1.0 至 v0.51.0 的场景文档与验证证据仍在仓库历史及各自 `artifacts/verification/` 目录中保留。
 - 未实现范围与后续轮次计划见[验证与覆盖边界](verification.md#未实现范围)。

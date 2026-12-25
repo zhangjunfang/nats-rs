@@ -111,6 +111,13 @@ v0.31–v0.41 积累的 `tests/differential/*.py` 与 `tests/interop/*.py`（nat
 - `scripts/clean-rust-test.sh`在全新`mktemp`工作根/CARGO_HOME/target中运行fmt、clippy `-D warnings`、全部Rust测试、版本文档检查、release构建、官方参考差分；证据在`artifacts/verification/v0.163.0/`。
 - 仍为单节点内存子集，1.0未达到；历史Python辅助套件未在当前Rust-only干净验证计为通过。
 
+## 53. v0.209.0 实测
+
+- Rust 总 **266通过、0失败**：库单元36 + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream20 + Rust外部参考差分161（2 raw Rust + 159官方 async-nats 客户端 harness，S40–S198）。
+- 参考差分 **161测试 / 536 normalized events PASS**（raw Rust 2测试/22事件 + 官方 async-nats 159测试/514事件）。v0.209.0 新增S198（1 normalized event）：counter-enabled stream typed update设allow_message_counter=false被拒为JetStream code500/ErrorCode(10052) stream configuration update can not change message counter setting，typed info仍true；现有v0.206.0实现一致，本轮无src改动。
+- `scripts/clean-rust-test.sh`在全新`mktemp`工作根/CARGO_HOME/target中运行fmt、clippy `-D warnings`、全部Rust测试、版本文档检查、release构建、官方参考差分；证据在`artifacts/verification/v0.209.0/`。
+- 仍为单节点内存子集，1.0未达到；历史Python辅助套件未在当前Rust-only干净验证计为通过。
+
 ## 52. v0.208.0 实测
 
 - Rust 总 **265通过、0失败**：库单元36 + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream20 + Rust外部参考差分160（2 raw Rust + 158官方 async-nats 客户端 harness，S40–S197）。

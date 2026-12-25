@@ -2,12 +2,12 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.208.0）
+## 已验证基线（v0.209.0）
 
-- Rust 测试 265 通过；参考差分 160 测试 / 535 normalized events；官方 async-nats harness 158 个，S40–S197。
+- Rust 测试 266 通过；参考差分 161 测试 / 536 normalized events；官方 async-nats harness 159 个，S40–S198。
 - 官方 reference 固定 nats-server v2.15.4，SHA256 `4ef06dde54af54896b9ea41baf3a1a72ff45ef7de4f345ea73e7d9f987086e7c`。
-- 干净 WSL 证据在 `artifacts/verification/v0.208.0/`。
-- v0.167–v0.180见历史；v0.181–v0.183处理discard-new/rollup限制；v0.184实现max_bytes替换判定(S173)；v0.185–v0.188补purge相关证据；v0.189–v0.191扩展wildcard/多filter purge证据；v0.192/193补discard=new替换证据；v0.194实现deny_purge拒绝(S183)；v0.195实现deny_delete拒绝(S184)；v0.196/197实现sealed创建/purge/delete拒绝(S185/186)；v0.198实现不可解封及sealed配置规范化(S187)；v0.199实现deny flags不可取消(S188)；v0.200实现storage类型不可变(S189)；v0.201实现retention不可入/出WorkQueue(S190)；v0.202实现update非法discard_new_per_subject组合拒绝(S191)；v0.203实现create非法discard_new_per_subject组合拒绝(S192)；v0.204为update max_msgs_per_subject<=0分支补官方证据(S193)；v0.205实现allow_msg_ttl不可禁用(S194)；v0.206实现allow_msg_counter不可更改(S195)；v0.207实现allow_msg_schedules创建规范化与不可禁用(S196)；v0.208为schedules+discard=new互斥补官方证据(S197，无代码改动)。
+- 干净 WSL 证据在 `artifacts/verification/v0.209.0/`。
+- v0.167–v0.180见历史；v0.181–v0.183处理discard-new/rollup限制；v0.184实现max_bytes替换判定(S173)；v0.185–v0.188补purge相关证据；v0.189–v0.191扩展wildcard/多filter purge证据；v0.192/193补discard=new替换证据；v0.194实现deny_purge拒绝(S183)；v0.195实现deny_delete拒绝(S184)；v0.196/197实现sealed创建/purge/delete拒绝(S185/186)；v0.198实现不可解封及sealed配置规范化(S187)；v0.199实现deny flags不可取消(S188)；v0.200实现storage类型不可变(S189)；v0.201实现retention不可入/出WorkQueue(S190)；v0.202实现update非法discard_new_per_subject组合拒绝(S191)；v0.203实现create非法discard_new_per_subject组合拒绝(S192)；v0.204为update max_msgs_per_subject<=0分支补官方证据(S193)；v0.205实现allow_msg_ttl不可禁用(S194)；v0.206实现allow_msg_counter不可更改(S195)；v0.207实现allow_msg_schedules创建规范化与不可禁用(S196)；v0.208为schedules+discard=new互斥补官方证据(S197)；v0.209为allow_msg_counter true→false分支补官方证据(S198，无代码改动)。
 
 ## 阶段 A：完成当前 rate_limit 语义（第一优先）
 
@@ -58,10 +58,11 @@
 45. 已覆盖（v0.205.0）：allow_message_ttl=true stream的typed update设false被拒为500/10052 message TTL status can not be disabled，typed info仍true（S194）。
 46. 已覆盖（v0.206.0）：普通stream typed update allow_message_counter false→true被拒为500/10052 stream configuration update can not change message counter setting，typed info仍false（S195）。true→false分支未单独验证。
 47. 已覆盖（v0.207.0）：create allow_message_schedules=true规范化为schedules=true/allow_rollup=true/deny_purge=false；typed update设false被拒为500/10052 message schedules can not be disabled并保持三flags（S196）。
-48. 已覆盖（v0.208.0）：create allow_message_schedules=true/discard=new被拒为500/10052 message scheduling cannot use discard new且不留stream；随后合法discard Old create成功并规范化（S197，现有实现已一致）。实际调度业务未完成。
-49. 下一差分：CREATE的max_msgs_per_subject<=0分支、allow_msg_counter true→false、persist_mode不可改、Limits↔Interest允许转换，以及TTL/counter/schedules实际消息业务语义与配置互斥；rollup keep；file storage/restart/account info错误路径；极低 bps长期调度；等待中 TERM/WPI/配置更新；多消费者独立 bucket；consumer删除/pause/max_ack_pending变化。
-50. 若差分不符，先修 debt/reservation 或 stream-consumer 状态机并回归 S138–S197。
-51. 完成标准：确定性官方差分、干净 WSL、同步版本与文档。
+48. 已覆盖（v0.208.0）：create allow_message_schedules=true/discard=new被拒为500/10052 message scheduling cannot use discard new且不留stream；随后合法discard Old create成功并规范化（S197，现有实现已一致）。
+49. 已覆盖（v0.209.0）：counter-enabled stream typed update allow_message_counter true→false被拒为500/10052 stream configuration update can not change message counter setting，typed info仍true（S198，现有实现已一致）。实际counter业务未完成。
+50. 下一差分：CREATE的max_msgs_per_subject<=0分支、allow_msg_schedules update false→true、persist_mode不可改、Limits↔Interest允许转换，以及TTL/counter/schedules实际消息业务语义与配置互斥；rollup keep；file storage/restart/account info错误路径；极低 bps长期调度；等待中 TERM/WPI/配置更新；多消费者独立 bucket；consumer删除/pause/max_ack_pending变化。
+51. 若差分不符，先修 debt/reservation 或 stream-consumer 状态机并回归 S138–S198。
+52. 完成标准：确定性官方差分、干净 WSL、同步版本与文档。
 
 ## 阶段 B：sample_frequency
 

@@ -14807,6 +14807,80 @@ async fn run_official_create_schedules_cannot_use_discard_new_suite(
     })]
 }
 
+async fn run_official_update_cannot_disable_allow_msg_counter_suite(
+    binary: &Path,
+    client_port: u16,
+    monitor_port: u16,
+    store_dir: &Path,
+) -> Vec<Value> {
+    let child = Command::new(binary)
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &client_port.to_string(),
+            "-m",
+            &monitor_port.to_string(),
+            "--name",
+            "officialupdatecannotdisablecounter",
+            "--jetstream",
+            "--store_dir",
+            &store_dir.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap_or_else(|e| panic!("start {}: {e}", binary.display()));
+    let _guard = ChildGuard(child);
+    connect_with_timeout(client_port);
+    connect_with_timeout(monitor_port);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{client_port}"))
+        .await
+        .expect("connect");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let created = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            allow_message_counter: true,
+            ..Default::default()
+        })
+        .await
+        .expect("create counter-enabled stream");
+    let mut created = created;
+    let created_info = created
+        .info()
+        .await
+        .expect("typed info after counter-enabled create");
+    let rejection = match jetstream
+        .update_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            allow_message_counter: false,
+            ..Default::default()
+        })
+        .await
+    {
+        Ok(_) => "unexpected-ok".to_owned(),
+        Err(error) => format!("error: {error:?}"),
+    };
+    let mut after_stream = jetstream
+        .get_stream("ORDERS")
+        .await
+        .expect("get stream after attempted counter disable");
+    let after = after_stream
+        .info()
+        .await
+        .expect("typed stream info after attempted counter disable");
+    vec![json!({
+        "created_allow_message_counter": created_info.config.allow_message_counter,
+        "rejection": rejection,
+        "allow_message_counter_after": after.config.allow_message_counter,
+    })]
+}
+
 async fn run_official_rate_limit_nak_reserved_redelivery_suite(
     binary: &Path,
     client_port: u16,
@@ -21116,6 +21190,42 @@ async fn s197_create_schedules_cannot_use_discard_new_official_nats_rs_client_re
     assert_eq!(a[0]["deny_purge_after"], false);
     eprintln!(
         "S197 create allow_message_schedules=true with discard=new is rejected as JetStream code500/ErrorCode(10052) message scheduling cannot use discard new and leaves no stream; subsequent legal schedules create with discard Old succeeds with schedules=true/rollup=true/deny_purge=false; reference/candidate match: PASS"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s198_update_cannot_disable_allow_msg_counter_official_nats_rs_client_reference_differential()
+ {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s198");
+    let ports = four_ports();
+    let a = run_official_update_cannot_disable_allow_msg_counter_suite(
+        &reference, ports[0], ports[1], &dir,
+    )
+    .await;
+    let b = run_official_update_cannot_disable_allow_msg_counter_suite(
+        &candidate, ports[2], ports[3], &dir,
+    )
+    .await;
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(a.len(), 1);
+    assert_eq!(b.len(), 1);
+    if a[0] != b[0] {
+        let mut d = Vec::new();
+        json_differences(&a[0], &b[0], "", &mut d);
+        panic!("S198 update allow_msg_counter true→false mismatch: {d:#?}");
+    }
+    assert_eq!(a[0]["created_allow_message_counter"], true);
+    assert!(a[0]["rejection"].as_str().is_some_and(|value| {
+        value.contains("kind: JetStream(Error { code: 500")
+            && value.contains("ErrorCode(10052)")
+            && value.contains("stream configuration update can not change message counter setting")
+    }));
+    assert_eq!(a[0]["allow_message_counter_after"], true);
+    eprintln!(
+        "S198 counter-enabled stream typed update allow_message_counter true→false is rejected as JetStream code500/ErrorCode(10052) stream configuration update can not change message counter setting; typed info remains true; reference/candidate match: PASS"
     );
 }
 
