@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.233.0）
+# 架构与并发模型（v0.234.0）
 
 ## 模块
 
@@ -90,6 +90,13 @@ Arc<ServerShared>
 | `client.mperms/checkDenySub` | `PermissionsConfig::denies_delivery`，在 `State::deliver` 中检查 |
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
+
+## v0.234.0 的 File stream 去重表恢复（S223）
+
+- **上游依据**：`server/stream.go rebuildDedupe`在stream恢复后按`duplicate_window`从消息时间窗内扫描存活消息，把带`Nats-Msg-Id`的header放入ddmap，并按其原始消息时间维护过期；这是恢复后的重建而非把ddmap序列化。
+- **修复**：`load_file_streams`在构造messages BTreeMap后调用`js_rebuild_file_dedup(&saved.config,&messages)`，从`message.headers`的`Nats-Msg-Id`提取ID，解析RFC3339 `message.time`并计算age；age>=duplicate_window忽略，否则插入`(seq, Instant::now()-age)`。通过`Instant::checked_sub`处理age；`dedup`字段使用重建结果，后续publish仍按`at.elapsed()<duplicate_window`判重。
+- **S223先失败后修复**：File ORDERS first带ID restart-dedup-1为seq1；重启后同ID second在参考返回seq1/duplicate=true且state messages1/bytes91/last_seq1、message1仍first；候选修复前存seq2/duplicate=false/messages2/bytes183/last_seq2。修复后一致；新ID存seq2，最终messages2/bytes182/last_seq2。
+- **边界**：只按当前存活消息集重建，测试覆盖默认window内唯一ID和重复拒绝；不验证窗口到期/ID重用、删除/purge后的重建、同ID覆盖或与max_msgs/rollup组合。内存stream不改；自定义JSON/无fsync/非上游格式，其余P0仍未解决。
 
 ## v0.233.0 的 ack_wait 跨重启到期语义（S222，官方证据，无src变化）
 

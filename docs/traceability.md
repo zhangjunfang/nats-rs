@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.233.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.234.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1890,6 +1890,14 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **覆盖目的**：v0.213.0在STREAM.UPDATE schedule启用分支加入有效discard=="new"拒绝但未单独官方验证；上游stream.go checkStreamCfg对更新后的cfg在AllowMsgSchedules且DiscardNew时返回NewJSStreamInvalidConfigError("message scheduling cannot use discard new")（code500/err_code10052）。
 - **S203**：official async-nats创建普通memory ORDERS allow_message_schedules=false/discard Old；typed update同时设allow_message_schedules=true、discard New，参考typed错误JetStream code500/ErrorCode(10052)/description message scheduling cannot use discard new，typed get_stream info保持discard Old、allow_message_schedules=false、allow_rollup=false、deny_purge=false。候选现有v0.213.0新校验与参考完全一致，1 normalized event PASS。
 - **当前基线v0.214.0**：Rust总**271**、参考差分**166/541**（raw2+official async-nats164，S40–S203）；fmt/clippy/全量回归/干净WSL通过；版本v0.214.0、44场景/220图；**不是1.0**。真实File storage仍为已确认P0。
+
+## v0.234.0（S223：File storage Nats-Msg-Id 去重表恢复）
+
+- **上游依据**：stream.go rebuildDedupe按duplicate_window从消息时间窗内存活消息扫描Nats-Msg-Id重建ddmap；raw message时间决定过期。候选对应js_rebuild_file_dedup。
+- **先失败后修复**：S223首跑参考after_duplicate messages1/bytes91/last_seq1、duplicate_ack seq1/duplicate=true；候选messages2/bytes183/last_seq2、seq2/duplicate=false。final参考messages2/bytes182/last2，候选3/274/3。
+- **修复**：load_file_streams在恢复messages后用js_rebuild_file_dedup从headers Nats-Msg-Id和RFC3339 time重建dedup，按年龄调整Instant；dedup不再初始化为空。新ID正常存储为seq2。
+- **S223**：official async-nats publish_with_headers File ORDERS同ID重启后返回原seq1 duplicate=true且不存second；新ID seq2；最终messages2/bytes182/last2，1 normalized event PASS。Rust总291、参考差分186/561（raw2+official async-nats184，S40–S223）。
+- **未达1.0**：仅File默认window内唯一ID；窗口到期/重用、删除/purge后重建、同ID覆盖、与max_msgs/rollup组合未验证；无fsync/崩溃保证，非上游filestore格式，其余P0未完成。
 
 ## v0.233.0（S222：ack_wait 到期跨停止/重启验证）
 

@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.234.0] - 2026-12-25
+
+- **File storage Nats-Msg-Id 去重跨停止/重启恢复（S223）**：上游`server/stream.go rebuildDedupe`在恢复stream后按duplicate_window从存活消息重建ddmap，扫描Nats-Msg-Id并用消息原始ts恢复过期时间。候选load后dedup为空，重复ID被错误存储。修复新增`js_rebuild_file_dedup(config,messages)`：加载File stream消息后遍历raw headers的Nats-Msg-Id，按RFC3339消息时间计算age，忽略age>=duplicate_window的消息；对存活的ID写入`(seq, Instant::now()-age)`，使重复拒绝窗口从原始消息时间延续。`JsStream.dedup`在load使用重建结果。
+- **S223官方typed差分（先失败后修复）**：official async-nats 0.53.0 File ORDERS publish_with_headers `Nats-Msg-Id: restart-dedup-1` payload first得seq1 duplicate=false；停止并同store_dir重启，再发布同ID payload second。参考返回seq1 duplicate=true且state messages1/bytes91/last_seq1，原始message1 payload first；候选修复前返回seq2 duplicate=false、messages2/bytes183/last_seq2。修复后参考/候选一致。随后新ID `restart-dedup-2`被存为seq2，最终messages2/bytes182/last_seq2，1 normalized event PASS。
+- **限制/未达1.0**：仅验证File storage、默认duplicate_window内、存活消息带唯一ID的恢复；duplicate_window到期/跨重启边界、ID在窗口后重用、删除/purge后重建、同ID覆盖、重复ID与max_msgs/rollup组合未独立验证。内存stream未改；自定义JSON/无fsync/崩溃保证、ephemeral consumer、定时器、waiting/heartbeat、rate、完整File业务、async flush、复制/集群等P0仍未完成。
+- Rust总 **291**、参考差分 **186/561**（raw2+official async-nats184，S40–S223）；fmt/clippy/全量回归/干净WSL通过；**1.0仍未达到**，后置门禁不启动。
+
 ## [0.233.0] - 2026-12-25
 
 - **S222 验证 File storage durable pull consumer 的 ack_wait 到期跨停止/重启（无src变更）**：S219持久化绝对`delivered_at_unix_ms`，load转回`Instant`后fetch按`now - delivered_at >= ack_wait`判到期；上游`server/consumer.go`恢复pending并重置检查定时器，按恢复的pending timestamp+ack_wait到期重投。

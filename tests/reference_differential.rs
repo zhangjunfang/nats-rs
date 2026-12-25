@@ -16784,6 +16784,140 @@ async fn run_official_file_ack_wait_restart_suite(
     result
 }
 
+async fn run_official_file_dedup_restart_suite(
+    binary: &Path,
+    port: u16,
+    monitor: u16,
+    dir: &Path,
+) -> Value {
+    if let Err(error) = std::fs::create_dir_all(dir) {
+        panic!("create {}: {error}", dir.display());
+    }
+    let first = start_file_restart_server(binary, port, monitor, dir).await;
+    let client = async_nats::connect(format!("nats://127.0.0.1:{port}"))
+        .await
+        .expect("connect first dedup server");
+    let js = async_nats::jetstream::new(client.clone());
+    let _stream = js
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::File,
+            allow_direct: true,
+            ..Default::default()
+        })
+        .await
+        .expect("create file stream for dedup restart");
+    let mut first_headers = async_nats::HeaderMap::new();
+    first_headers.insert("Nats-Msg-Id", "restart-dedup-1");
+    let first_ack = js
+        .publish_with_headers(
+            "orders.new",
+            first_headers,
+            bytes::Bytes::from_static(b"first"),
+        )
+        .await
+        .expect("first dedup publish request")
+        .await
+        .expect("first dedup publish ack");
+    let first_ack = json!({
+        "stream": first_ack.stream,
+        "sequence": first_ack.sequence,
+        "duplicate": first_ack.duplicate,
+    });
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    drop(js);
+    drop(client);
+    drop(first);
+    let port2 = free_port();
+    let monitor2 = free_port();
+    let second = start_file_restart_server(binary, port2, monitor2, dir).await;
+    let client2 = async_nats::connect(format!("nats://127.0.0.1:{port2}"))
+        .await
+        .expect("connect restarted dedup server");
+    let js2 = async_nats::jetstream::new(client2.clone());
+    let mut stream2 = js2
+        .get_stream("ORDERS")
+        .await
+        .expect("get restarted dedup stream");
+    let mut duplicate_headers = async_nats::HeaderMap::new();
+    duplicate_headers.insert("Nats-Msg-Id", "restart-dedup-1");
+    let duplicate_ack = js2
+        .publish_with_headers(
+            "orders.new",
+            duplicate_headers,
+            bytes::Bytes::from_static(b"second"),
+        )
+        .await
+        .expect("post-restart duplicate publish request")
+        .await
+        .expect("post-restart duplicate publish ack");
+    let duplicate_ack = json!({
+        "stream": duplicate_ack.stream,
+        "sequence": duplicate_ack.sequence,
+        "duplicate": duplicate_ack.duplicate,
+    });
+    let state_after_duplicate = stream2
+        .info()
+        .await
+        .expect("info after duplicate")
+        .state
+        .clone();
+    let first_stored = stream2
+        .get_raw_message(1)
+        .await
+        .expect("get original stored message after duplicate");
+    let first_stored = json!({
+        "subject": first_stored.subject.to_string(),
+        "sequence": first_stored.sequence,
+        "payload": String::from_utf8_lossy(&first_stored.payload),
+    });
+    let mut new_headers = async_nats::HeaderMap::new();
+    new_headers.insert("Nats-Msg-Id", "restart-dedup-2");
+    let new_ack = js2
+        .publish_with_headers(
+            "orders.new",
+            new_headers,
+            bytes::Bytes::from_static(b"third"),
+        )
+        .await
+        .expect("post-restart new-id publish request")
+        .await
+        .expect("post-restart new-id publish ack");
+    let new_ack = json!({
+        "stream": new_ack.stream,
+        "sequence": new_ack.sequence,
+        "duplicate": new_ack.duplicate,
+    });
+    let state_final = stream2
+        .info()
+        .await
+        .expect("info after new id")
+        .state
+        .clone();
+    let result = json!({
+        "first_ack": first_ack,
+        "duplicate_ack": duplicate_ack,
+        "after_duplicate": {
+            "messages": state_after_duplicate.messages,
+            "bytes": state_after_duplicate.bytes,
+            "first_seq": state_after_duplicate.first_sequence,
+            "last_seq": state_after_duplicate.last_sequence,
+        },
+        "first_stored": first_stored,
+        "new_ack": new_ack,
+        "final": {
+            "messages": state_final.messages,
+            "bytes": state_final.bytes,
+            "first_seq": state_final.first_sequence,
+            "last_seq": state_final.last_sequence,
+        },
+    });
+    drop(client2);
+    drop(second);
+    result
+}
+
 async fn run_official_rate_limit_nak_reserved_redelivery_suite(
     binary: &Path,
     client_port: u16,
@@ -23962,6 +24096,50 @@ async fn s222_file_storage_ack_wait_expiry_survives_restart_official_nats_rs_cli
     assert_eq!(a["after_final_ack"]["num_pending"], 0);
     eprintln!(
         "S222 File storage durable pull consumer ack_wait expiry survives stop/restart: restored pending one redelivers as delivery2 (consumer_seq2/stream_seq1), num_redelivered1, final ACK advances floor2/1 with ackpending0/pending0; reference/candidate match: PASS"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s223_file_storage_dedup_id_survives_restart_official_nats_rs_client_reference_differential()
+ {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s223");
+    let ports = four_ports();
+    let a = run_official_file_dedup_restart_suite(
+        &reference,
+        ports[0],
+        ports[1],
+        &dir.join("reference"),
+    )
+    .await;
+    let b = run_official_file_dedup_restart_suite(
+        &candidate,
+        ports[2],
+        ports[3],
+        &dir.join("candidate"),
+    )
+    .await;
+    let _ = std::fs::remove_dir_all(&dir);
+    if a != b {
+        let mut d = Vec::new();
+        json_differences(&a, &b, "", &mut d);
+        panic!("S223 file dedup restart mismatch: {d:#?}");
+    }
+    assert_eq!(a["first_ack"]["sequence"], 1);
+    assert_eq!(a["first_ack"]["duplicate"], false);
+    assert_eq!(a["duplicate_ack"]["sequence"], 1);
+    assert_eq!(a["duplicate_ack"]["duplicate"], true);
+    assert_eq!(a["after_duplicate"]["messages"], 1);
+    assert_eq!(a["after_duplicate"]["last_seq"], 1);
+    assert_eq!(a["first_stored"]["payload"], "first");
+    assert_eq!(a["new_ack"]["sequence"], 2);
+    assert_eq!(a["new_ack"]["duplicate"], false);
+    assert_eq!(a["final"]["messages"], 2);
+    assert_eq!(a["final"]["last_seq"], 2);
+    eprintln!(
+        "S223 File storage Nats-Msg-Id dedup survives stop/restart: duplicate id after restart returns original seq1 with duplicate=true and does not store the second payload; new id is stored as seq2; reference/candidate match: PASS"
     );
 }
 

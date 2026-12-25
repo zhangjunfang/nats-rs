@@ -111,6 +111,12 @@ v0.31–v0.41 积累的 `tests/differential/*.py` 与 `tests/interop/*.py`（nat
 - `scripts/clean-rust-test.sh`在全新`mktemp`工作根/CARGO_HOME/target中运行fmt、clippy `-D warnings`、全部Rust测试、版本文档检查、release构建、官方参考差分；证据在`artifacts/verification/v0.163.0/`。
 - 仍为单节点内存子集，1.0未达到；历史Python辅助套件未在当前Rust-only干净验证计为通过。
 
+## 66. v0.234.0 实测
+
+- Rust总 **291通过、0失败**（reference differential186）；参考差分 **186测试 / 561 normalized events**（raw Rust2/22 + official async-nats184/S40–S223）。
+- S223（1 normalized event）修复File storage dedup恢复：新增load后js_rebuild_file_dedup，从存活消息raw headers Nats-Msg-Id与RFC3339时间按duplicate_window重建，保留age使过期窗口从原消息时间继续。official typed验证重启后same ID→原seq1/duplicate=true不存second，新ID→seq2，messages1→2/bytes91→182/last1→2。
+- **未达1.0**：窗口到期/ID重用、删除/purge重建、同ID覆盖、max_msgs/rollup组合未验证；ephemeral/timer/waiting/heartbeat/rate、完整File、async flush、复制集群仍为P0；自定义JSON无fsync。fmt/clippy/全量/干净WSL通过，证据`artifacts/verification/v0.234.0/`。
+
 ## 65. v0.233.0 实测
 
 - Rust总 **290通过、0失败**（reference differential185）；参考差分 **185测试 / 560 normalized events**（raw Rust2/22 + official async-nats183/S40–S222）。

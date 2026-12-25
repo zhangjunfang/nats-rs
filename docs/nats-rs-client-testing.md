@@ -1243,5 +1243,13 @@
 - **覆盖含义**：验证S219持久化的`delivered_at_unix_ms`恢复后控制ack_wait到期重投；无src改动。
 - **仍未覆盖**：多次NAK/max_deliver、多pending交错、downtime>ack_wait、重投后再重启、push timer、ephemeral、dedup、waiting/heartbeat、rate；不比较精确墙钟，上游有秒级存储舍入。自定义JSON/毫秒时间非上游filestore格式、无fsync/崩溃保证。**Rust总290、参考差分185/560（raw2+official async-nats183，S40–S222）**。
 
+### v0.234.0 新增：S223 File storage Nats-Msg-Id 去重跨停止/重启
+
+`s223_file_storage_dedup_id_survives_restart_official_nats_rs_client_reference_differential`：
+
+- **官方 typed 流程**：official async-nats 0.53.0 File ORDERS publish_with_headers `Nats-Msg-Id: restart-dedup-1` first得seq1/duplicate=false；停止重启后同ID second：参考/候选均seq1/duplicate=true，state messages1/bytes91/first1/last1，raw message1仍payload first。随后新ID restart-dedup-2得seq2/duplicate=false，最终messages2/bytes182/first1/last2。1 normalized event PASS。
+- **先失败后修复**：旧实现重启dedup为空，同ID second被存为seq2/duplicate=false；after_duplicate messages2 vs参考1、bytes183 vs91、last_seq2 vs1，新ID seq3 vs2。修复为load后从存活消息headers与time按duplicate_window重建dedup。
+- **实现边界**：仅File默认duplicate_window内唯一Nats-Msg-Id；duplicate_window到期/ID重用、删除/purge后的重建、同ID覆盖、max_msgs/rollup组合未验证；自定义JSON非上游filestore格式、无fsync/崩溃保证，其他P0未解决。**Rust总291、参考差分186/561（raw2+official async-nats184，S40–S223）**。
+
 ### 1.0 release 门禁
 新增 [release-1.0-readiness.md](release-1.0-readiness.md)：当前仅单节点内存与部分协议/监控/安全子集，持久化、集群、完整JetStream/ordered/账户/传输等 P0 未完成，**未达到1.0，不创建v1.0.0**。官方多语言客户端测试矩阵、集中重构、性能A/B仅在达到1.0后启动，本轮未执行也不声称通过。

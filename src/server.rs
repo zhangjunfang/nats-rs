@@ -394,6 +394,7 @@ impl State {
                     )
                 })
                 .collect();
+            let dedup = js_rebuild_file_dedup(&saved.config, &messages);
             let consumers = saved
                 .consumers
                 .into_iter()
@@ -467,7 +468,7 @@ impl State {
                     first_ts: saved.first_ts,
                     last_ts: saved.last_ts,
                     consumers,
-                    dedup: HashMap::new(),
+                    dedup,
                 },
             );
         }
@@ -6413,6 +6414,46 @@ fn js_header_value<'a>(headers: Option<&'a [u8]>, name: &str) -> Option<&'a str>
         }
     }
     None
+}
+
+fn js_rebuild_file_dedup(
+    config: &Value,
+    messages: &BTreeMap<u64, JsMessage>,
+) -> HashMap<String, (u64, tokio::time::Instant)> {
+    let window_ns = config
+        .get("duplicate_window")
+        .and_then(Value::as_u64)
+        .unwrap_or(120_000_000_000);
+    if window_ns == 0 {
+        return HashMap::new();
+    }
+    let window = Duration::from_nanos(window_ns);
+    let now_wall = SystemTime::now();
+    let now_instant = tokio::time::Instant::now();
+    let mut dedup = HashMap::new();
+    for (&seq, message) in messages {
+        let Some(msg_id) = js_header_value(message.headers.as_deref(), "Nats-Msg-Id") else {
+            continue;
+        };
+        if msg_id.is_empty() {
+            continue;
+        }
+        let Ok(timestamp) = time::OffsetDateTime::parse(
+            &message.time,
+            &time::format_description::well_known::Rfc3339,
+        ) else {
+            continue;
+        };
+        let age = now_wall
+            .duration_since(SystemTime::from(timestamp))
+            .unwrap_or_default();
+        if age >= window {
+            continue;
+        }
+        let stored_at = now_instant.checked_sub(age).unwrap_or(now_instant);
+        dedup.insert(msg_id.to_owned(), (seq, stored_at));
+    }
+    dedup
 }
 
 fn publish_client_message(

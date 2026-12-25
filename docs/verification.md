@@ -1,7 +1,14 @@
-# 验证方法与 v0.233.0 结果
+# 验证方法与 v0.234.0 结果
 
 验证日期：2026-12-25（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
+
+## v0.234.0（S223）本轮记录
+
+- **范围**：File storage Nats-Msg-Id去重表恢复，真实src改动为load后调用js_rebuild_file_dedup；memory stream行为不变。
+- **先失败后修复**：S223首跑差异：after_duplicate.bytes参考91/候选183、last_seq参考1/候选2、messages参考1/候选2；duplicate_ack.duplicate参考true/候选false、sequence参考1/候选2；final.bytes182/274、last_seq2/3、messages2/3、new_ack.sequence2/3。
+- **S223**：official async-nats 0.53.0 File ORDERS publish_with_headers `Nats-Msg-Id: restart-dedup-1` first→seq1/duplicate=false；stop/restart后同ID second→参考/候选均seq1/duplicate=true，state messages1/bytes91/first1/last1，raw message1 payload first。新ID restart-dedup-2→seq2/duplicate=false，最终messages2/bytes182/first1/last2。1 normalized event PASS。
+- **限制/门禁**：仅File默认窗口内唯一ID恢复/拒绝；窗口到期/ID重用、删除/purge重建、同ID覆盖、与max_msgs/rollup组合未独立验证；自定义JSON/无fsync/非上游格式，ephemeral/timer/waiting/heartbeat/rate、完整File、async flush、复制集群未完成。Rust总291（reference differential186、561 events），干净WSL证据在`artifacts/verification/v0.234.0/`；**1.0未达到**。
 
 ## v0.233.0（S222）本轮记录
 

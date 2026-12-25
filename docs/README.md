@@ -76,10 +76,10 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 
 ## 当前版本
 
-- Rust 包/标签：`v0.233.0`
+- Rust 包/标签：`v0.234.0`
 - 行为目标：`nats-server v2.15.4`
 - 上游提交：`0045630c9d65e23d6173642b071d4c5d78d0de87`
 - INFO 中 `version` 字段：`2.15.4`，表示该协议兼容目标；Rust 产物版本由 `nats-rs --version` 报告。
-- v0.233.0 的 S219/S220 扩展 File storage 自定义JSON快照：为durable pull与push consumer保存config/delivered/ack_floor/pending与绝对投递时间，启动accept前恢复；S219的C1两次停止重启恢复delivered2/pending1/floor1并保持ACK后floor3/pending0；S220的durable push C2恢复config/state，重启后重新订阅同一deliver_subject得到push_bound=true并交付新three，ACK后floor3/pending0在第二次重启仍保持。v0.233.0 的 S221 进一步官方验证durable pull的delayed NAK跨重启：2秒delay经持久化`redeliver_at`恢复后到期重投one，delivery2、num_redelivered1，最终floor3/2/pending0。v0.233.0 的 S222 进一步官方验证durable pull的ack_wait2000ms到期跨重启：恢复pending后fetch等待到期重投one，delivery2、delivered2/1、num_redelivered1，最终floor2/1/pending0。**S218已对齐File记录计费；但仍是自定义JSON而非上游filestore格式、无fsync/崩溃保证，ephemeral consumer、dedup与运行中定时状态未持久化；仍是受限子集和重大P0，1.0未达到。**
+- v0.234.0 的 S219/S220 扩展 File storage 自定义JSON快照：为durable pull与push consumer保存config/delivered/ack_floor/pending与绝对投递时间，启动accept前恢复；S219的C1两次停止重启恢复delivered2/pending1/floor1并保持ACK后floor3/pending0；S220的durable push C2恢复config/state，重启后重新订阅同一deliver_subject得到push_bound=true并交付新three，ACK后floor3/pending0在第二次重启仍保持。v0.234.0 的 S221 进一步官方验证durable pull的delayed NAK跨重启：2秒delay经持久化`redeliver_at`恢复后到期重投one，delivery2、num_redelivered1，最终floor3/2/pending0。v0.234.0 的 S222 进一步官方验证durable pull的ack_wait2000ms到期跨重启：恢复pending后fetch等待到期重投one，delivery2、delivered2/1、num_redelivered1，最终floor2/1/pending0。v0.234.0 的 S223 从File存活消息重建Nats-Msg-Id去重表：重启后同ID返回原seq1/duplicate=true且不存second，新ID存seq2，state messages/bytes/last_seq与参考一致。**S218已对齐File记录计费；但仍是自定义JSON而非上游filestore格式、无fsync/崩溃保证，ephemeral consumer与运行中定时状态未持久化；仍是受限子集和重大P0，1.0未达到。**
 - v0.1.0 至 v0.51.0 的场景文档与验证证据仍在仓库历史及各自 `artifacts/verification/` 目录中保留。
 - 未实现范围与后续轮次计划见[验证与覆盖边界](verification.md#未实现范围)。

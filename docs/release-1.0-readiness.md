@@ -1,8 +1,13 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-25（Asia/Shanghai）
-评估基线：`nats-rs v0.233.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.234.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.234.0 状态更新：File storage Nats-Msg-Id 去重恢复（S223）
+
+- **已实现**：load File stream时在恢复messages后调用`js_rebuild_file_dedup`，按duplicate_window从存活消息的raw headers读取Nats-Msg-Id并解析RFC3339 time，将ID及按age回推的Instant写入dedup。S223 official async-nats typed File ORDERS在重启后同ID返回原seq1/duplicate=true、不存second，state messages1/bytes91/last_seq1；新ID存seq2，最终messages2/bytes182/last2。修复前候选把second存为seq2/duplicate=false，messages2/bytes183/last2，新ID seq3。
+- **仍未达到1.0**：仅File默认窗口内唯一ID的恢复/拒绝；duplicate_window到期与ID重用、删除/purge后的重建、同ID覆盖、与max_msgs/rollup组合未独立验证。内存stream未改；自定义JSON不是上游filestore格式，无fsync/目录同步/断电崩溃与写失败恢复；ephemeral consumer、timer/waiting/heartbeat/rate、完整File语义、async flush、复制/集群等P0仍缺。不得开始多语言/重构/性能A/B门禁。
 
 ## v0.233.0 状态更新：ack_wait 到期跨停止/重启官方证据（S222）
 
@@ -38,7 +43,7 @@
 
 **未达到 1.0 release；不创建 `v1.0.0` 标签或 release，继续 `0.x` 增量版本。**
 
-当前已对齐的是单节点内存子集和受限的 File storage 自定义JSON快照/计费/durable pull+push consumer 恢复子集，而不是 `nats-server v2.15.4` 的可替代实现。已通过官方 Rust `async-nats 0.53.0` 客户端的参考差分（S40–S222，183 个官方客户端 harness）证明已实现路径的协议/监控/状态机子集行为一致；但多个生产核心能力仍缺失，不能把子集零误差外推为全量 1:1。
+当前已对齐的是单节点内存子集和受限的 File storage 自定义JSON快照/计费/durable pull+push consumer 恢复子集，而不是 `nats-server v2.15.4` 的可替代实现。已通过官方 Rust `async-nats 0.53.0` 客户端的参考差分（S40–S223，184 个官方客户端 harness）证明已实现路径的协议/监控/状态机子集行为一致；但多个生产核心能力仍缺失，不能把子集零误差外推为全量 1:1。
 
 ## 门槛矩阵
 
@@ -59,7 +64,7 @@
 
 ## 执行门禁
 
-1. **当前已通过**：Rust 原生测试 + 官方 `async-nats 0.53.0` 对官方 `nats-server v2.15.4` 的参考差分；干净 WSL 环境每版重跑，证据在 `artifacts/verification/v0.233.0/summary.json`。
+1. **当前已通过**：Rust 原生测试 + 官方 `async-nats 0.53.0` 对官方 `nats-server v2.15.4` 的参考差分；干净 WSL 环境每版重跑，证据在 `artifacts/verification/v0.234.0/summary.json`。
 2. **1.0 前置**：补齐持久化、集群、完整 JetStream、完整账户安全/传输/配置与监控等 P0 能力，并用官方参考差分覆盖核心业务场景；在此之前不得把 `0.x` 或局部通过称为 1.0。
 3. **达到 1.0 后**：执行多语言官方客户端测试并修复暴露的问题；随后集中重构；之后执行性能 A/B 与各场景阈值，全部有干净可复现证据后再发布 `1.0.0`。
 4. 本评估不改变当前每轮的发布流程：保持 `0.x` 版本、代码/文档/标签同步、干净 WSL 验证、推送 GitHub。
