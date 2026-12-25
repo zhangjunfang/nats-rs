@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.267.0] - 2026-12-26
+
+- **为WorkQueue NAK重投后ACK删除补独立官方证据（S247，无src改动）**：候选js_ack对NAK早返回不清理消息，重投后ACK才走WorkQueue删除。S247 official async-nats Memory JOBS WorkQueue W1 jobs.* fetch jobs.one，发送`AckKind::Nak(None)`；再次fetch得到同payload且message delivered=2、stream仍messages1、W1 ackpending1；再ACK后移除消息，最终messages0/bytes0/first_seq2/last_seq1，W1 ack_floor stream1/consumer2 ackpending0。参考/候选一致，1 normalized event PASS，无src改动。
+- **边界**：仅即时NAK单consumer单消息；delayed NAK/max_deliver exhausted/max_ack_pending/多consumer/多pending/File持久化/WorkQueue+TTL等未独立验证。其它P0仍缺；Rust总 **315**、参考差分 **210/585**（raw2+official async-nats208，S40–S247）；fmt/clippy/全量/干净WSL通过；**1.0未达到**。
+
 ## [0.266.0] - 2026-12-26
 
 - **为Interest retention非匹配consumer不阻止已确认消息删除补独立官方证据（S246，无src改动）**：S233验证publish根据matching filter interest决定存储，S235/S236验证匹配consumer ACK清理；候选清理判定仅匹配filter的consumer需确认。S246 Memory ORDERS subjects orders.*,events.* Interest，C1 filter orders.*、C2 filter events.*；publish/fetch/ACK orders.one by C1后参考/候选删除消息，state messages0/bytes0/first_seq2/last_seq1，C1 floor1/1 ackpending0，C2 floor0/0 num_pending0 num_ack_pending0。1 normalized event PASS，无src改动。

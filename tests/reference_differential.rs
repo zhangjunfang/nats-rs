@@ -18694,6 +18694,79 @@ async fn run_official_interest_nonmatching_consumer_ack_suite(
     ]
 }
 
+async fn run_official_workqueue_nak_redelivery_suite(
+    binary: &Path,
+    c: u16,
+    m: u16,
+    d: &Path,
+) -> Vec<Value> {
+    let mut child = Command::new(binary);
+    child
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &c.to_string(),
+            "-m",
+            &m.to_string(),
+            "--name",
+            "officialworkqueuenak",
+            "--jetstream",
+            "--store_dir",
+            &d.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let _g = ChildGuard(
+        child
+            .spawn()
+            .unwrap_or_else(|e| panic!("start {}: {e}", binary.display())),
+    );
+    connect_with_timeout(c);
+    connect_with_timeout(m);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{c}"))
+        .await
+        .expect("connect");
+    let js = async_nats::jetstream::new(client.clone());
+    let mut stream = js
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "JOBS".into(),
+            subjects: vec!["jobs.*".into()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            retention: async_nats::jetstream::stream::RetentionPolicy::WorkQueue,
+            ..Default::default()
+        })
+        .await
+        .expect("create workqueue");
+    let mut w1: async_nats::jetstream::consumer::PullConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("W1".into()),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            filter_subject: "jobs.*".into(),
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ..Default::default()
+        })
+        .await
+        .expect("W1");
+    official_publish(&js, "jobs.one", b"retry-job").await;
+    let first = official_pull_any(&w1).await;
+    assert_eq!(first.payload.as_ref(), b"retry-job");
+    first
+        .ack_with(async_nats::jetstream::AckKind::Nak(None))
+        .await
+        .expect("NAK workqueue job");
+    let second = official_pull_any(&w1).await;
+    assert_eq!(second.payload.as_ref(), b"retry-job");
+    let delivered = second.info().expect("redelivery info").delivered;
+    let i1 = stream.info().await.expect("info while pending redelivery");
+    let pending = json!({"messages":i1.state.messages,"bytes":i1.state.bytes,"first_seq":i1.state.first_sequence,"last_seq":i1.state.last_sequence,"consumer":typed_consumer_snapshot(w1.info().await.expect("W1 pending")),"delivered":delivered});
+    official_ack(&client, &second).await;
+    tokio::time::sleep(Duration::from_millis(80)).await;
+    let i2 = stream.info().await.expect("info final");
+    let final_state = json!({"messages":i2.state.messages,"bytes":i2.state.bytes,"first_seq":i2.state.first_sequence,"last_seq":i2.state.last_sequence,"consumer":typed_consumer_snapshot(w1.info().await.expect("W1 final"))});
+    vec![pending, final_state]
+}
+
 async fn run_official_rate_limit_nak_reserved_redelivery_suite(
     binary: &Path,
     client_port: u16,
@@ -26658,6 +26731,35 @@ async fn s246_interest_nonmatching_consumer_does_not_block_ack_removal_official_
     assert_eq!(a[0]["c2"]["num_ack_pending"], 0);
     eprintln!(
         "S246 Interest ORDERS subjects orders.*,events.* C1 orders.*/C2 events.*; publish/fetch/ACK orders.one by C1 removes message despite C2 nonmatching, state messages0/bytes0/first2/last1, C1 floor1/1 ackpending0, C2 floor0/0 pending0; reference/candidate match: PASS"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s247_workqueue_nak_redelivers_then_ack_removes_message_official_nats_rs_client_reference_differential()
+ {
+    let Some((r, c)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s247");
+    let p = four_ports();
+    let a = run_official_workqueue_nak_redelivery_suite(&r, p[0], p[1], &dir).await;
+    let b = run_official_workqueue_nak_redelivery_suite(&c, p[2], p[3], &dir).await;
+    let _ = std::fs::remove_dir_all(dir);
+    if a != b {
+        panic!("S247 mismatch: reference={a:?} candidate={b:?}");
+    }
+    assert_eq!(a[0]["delivered"], 2);
+    assert_eq!(a[0]["messages"], 1);
+    assert_eq!(a[0]["consumer"]["num_ack_pending"], 1);
+    assert_eq!(a[1]["messages"], 0);
+    assert_eq!(a[1]["bytes"], 0);
+    assert_eq!(a[1]["first_seq"], 2);
+    assert_eq!(a[1]["last_seq"], 1);
+    assert_eq!(a[1]["consumer"]["ack_floor_stream"], 1);
+    assert_eq!(a[1]["consumer"]["ack_floor_consumer"], 2);
+    assert_eq!(a[1]["consumer"]["num_ack_pending"], 0);
+    eprintln!(
+        "S247 WorkQueue JOBS W1 jobs.* fetch jobs.one, NAK, redelivery delivered2, then ACK removes message: final messages0/bytes0/first_seq2/last_seq1 floor stream1/consumer2 ackpending0; reference/candidate match: PASS"
     );
 }
 
