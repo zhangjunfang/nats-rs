@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.225.0] - 2026-12-25
+
+- **为TTL-enabled stream添加短delete marker TTL的错误优先级补独立官方证据（S214，无代码改动）**：v0.224.0用marker_sets_allow_ttl(true)让标记TTL>0跳过allow_ttl不可禁用检查，从而由后续marker TTL逻辑决定拒绝或规范化。本轮验证短TTL仍报marker错误而非TTL-disabled错误。
+- **S214**：official memory ORDERS allow_message_ttl=true；typed update添加subject_delete_marker_ttl=500ms（allow_ttl默认省略）。参考/候选typed错误均为JetStream code500/ErrorCode(10052) subject delete marker TTL must be at least 1 second；typed info保持ttl None/allow_ttl=true/rollup=false。1 normalized event PASS，无src改动。真实File storage仍是首要P0；marker生命周期语义未实现；**1.0未达到**。
+- Rust总 **282**、参考差分 **177/552**（raw2+official async-nats175，S40–S214）；fmt/clippy/全量回归/干净WSL通过。
+
 ## [0.224.0] - 2026-12-25
 
 - **修复TTL-enabled stream添加合法delete marker TTL被误报TTL disabled（S213）**：STREAM.UPDATE先执行old.AllowMsgTTL && !update.AllowMsgTTL拒绝，而typed update的allow_message_ttl=false按默认省略；但上游checkStreamCfg先因positive SubjectDeleteMarkerTTL自动设AllowMsgTTL=true，因此新cfg允许TTL并应接受更新。候选旧配置allow_msg_ttl=true时先报"message TTL status can not be disabled"。
