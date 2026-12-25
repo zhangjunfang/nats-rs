@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.246.0] - 2026-12-25
+
+- **当前Windows实体机原生质量门禁扩展**：为Windows GNU工具链安装官方rustfmt/clippy组件；原生`cargo fmt --check`通过（exit0），原生`cargo clippy --all-targets -- -D warnings`通过（exit0，Finished dev 29.25s）。原生`cargo build --release --bin nats-rs`通过（exit0），生成Windows `target/release/nats-rs.exe`，执行`--version`输出`nats-rs 0.246.0`（日志记录构建时产物版本；本轮版本号仅发布记账，无源码变更）。原生日志在`artifacts/verification/v0.246.0/native-windows/`。
+- 与v0.245.0原生299/299 Rust测试共同覆盖：当前Windows实体机已通过全套Rust测试、fmt、clippy、release构建；尚未原生完成隔离`CARGO_HOME`/`target`/临时根的从零干净重建（当前原生仍复用workspace下载与编译缓存），发布全量clean仍为WSL。
+- **未达1.0**：无src改动，Rust总299、参考差分194/569（raw2+official async-nats192，S40–S231）；实体机通过不等同功能完整、性能或其它语言客户端通过。真实filestore格式/fsync崩溃恢复、consumer waiting/heartbeat/rate及复杂timer、File完整TTL/counter/schedules/retention/marker/rollup、复制集群仍缺；后置门禁不启动。
+
 ## [0.245.0] - 2026-12-25
 
 - **当前Windows实体机首次全量Rust测试通过：299/299**：同一原生Windows工具链下执行整个`cargo test`（含库/二进制单元、authorization、core_protocol、governance、jetstream、monitoring、TLS、reference_differential），各目标均0 failed；汇总36+0+6+15+8+20+17+194+3+0=299，reference_differential 194/194/318.86s。日志`artifacts/verification/v0.245.0/native-windows/all-rust-tests-native-windows.log`。
