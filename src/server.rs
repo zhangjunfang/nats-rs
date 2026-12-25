@@ -5090,6 +5090,25 @@ fn handle_js_api(
                 config.insert("deny_purge".to_owned(), serde_json::json!(false));
             }
         }
+        if let Some(ttl) = config
+            .get("subject_delete_marker_ttl")
+            .and_then(Value::as_u64)
+            .filter(|ttl| *ttl > 0)
+        {
+            if ttl < 1_000_000_000 {
+                return Some(js_error(
+                    kind,
+                    500,
+                    10052,
+                    "subject delete marker TTL must be at least 1 second",
+                ));
+            }
+            config.insert("allow_msg_ttl".to_owned(), serde_json::json!(true));
+            if config.get("allow_rollup_hdrs").and_then(Value::as_bool) != Some(true) {
+                config.insert("allow_rollup_hdrs".to_owned(), serde_json::json!(true));
+                config.insert("deny_purge".to_owned(), serde_json::json!(false));
+            }
+        }
         if was_persist_mode != update_persist_mode {
             return Some(js_error(
                 kind,

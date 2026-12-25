@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.222.0] - 2026-12-25
+
+- **修复UPDATE设置合法subject_delete_marker_ttl未规范化TTL/rollup/purge（S211）**：上游checkStreamCfg对SubjectDeleteMarkerTTL>0且>=1s自动设AllowMsgTTL=true；AllowRollup=false时非pedantic设AllowRollup=true、DenyPurge=false。v0.221.0只修复CREATE，UPDATE仅合并字段。
+- **S211（先失败后修复）**：official async-nats普通memory ORDERS typed update设subject_delete_marker_ttl=1s；参考update响应和get_stream均为TTL Some(1s)/allow_message_ttl=true/allow_rollup=true/deny_purge=false，候选修复前TTL Some(1s)但allow_ttl=false/rollup=false。修复：STREAM.UPDATE在schedule规范化后、persist mode比较前，对有效0<ttl<1s拒绝，ttl>=1s设置allow_msg_ttl=true并在allow_rollup_hdrs!=true时设allow_rollup_hdrs=true、deny_purge=false。修复后响应与fetch四字段均一致，1 normalized event PASS。UPDATE marker TTL不足1秒拒绝分支已实现未单独验证；真实marker生命周期语义未验证；真实File storage仍是首要P0，1.0未达到。
+- Rust总 **279**、参考差分 **174/549**（raw2+official async-nats172，S40–S211）；fmt/clippy/全量回归/干净WSL通过。
+
 ## [0.221.0] - 2026-12-25
 
 - **修复合法subject_delete_marker_ttl未规范化allow_message_ttl/rollup/purge（S210）**：上游checkStreamCfg对SubjectDeleteMarkerTTL>0且>=1s的配置自动设AllowMsgTTL=true；若AllowRollup=false则非pedantic设AllowRollup=true、DenyPurge=false。v0.220.0仅拒绝不足1秒，未实现合法TTL的规范化，typed info错误保留allow_ttl=false/rollup=false。

@@ -15669,6 +15669,65 @@ async fn run_official_create_valid_delete_marker_normalizes_suite(
     ]
 }
 
+async fn run_official_update_valid_delete_marker_normalizes_suite(
+    binary: &Path,
+    c: u16,
+    m: u16,
+    d: &Path,
+) -> Vec<Value> {
+    let mut child = Command::new(binary);
+    child
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &c.to_string(),
+            "-m",
+            &m.to_string(),
+            "--name",
+            "officialupdatedeletemarker",
+            "--jetstream",
+            "--store_dir",
+            &d.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let _g = ChildGuard(
+        child
+            .spawn()
+            .unwrap_or_else(|e| panic!("start {}: {e}", binary.display())),
+    );
+    connect_with_timeout(c);
+    connect_with_timeout(m);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{c}"))
+        .await
+        .expect("connect");
+    let js = async_nats::jetstream::new(client);
+    js.create_stream(async_nats::jetstream::stream::Config {
+        name: "ORDERS".into(),
+        subjects: vec!["orders.*".into()],
+        storage: async_nats::jetstream::stream::StorageType::Memory,
+        ..Default::default()
+    })
+    .await
+    .expect("ordinary create");
+    let updated = js
+        .update_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".into(),
+            subjects: vec!["orders.*".into()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            subject_delete_marker_ttl: Some(Duration::from_secs(1)),
+            ..Default::default()
+        })
+        .await
+        .expect("valid marker TTL update");
+    let mut s = js.get_stream("ORDERS").await.expect("get stream");
+    let info = s.info().await.expect("info");
+    vec![
+        json!({"response_ttl":format!("{:?}",updated.config.subject_delete_marker_ttl),"response_allow_ttl":updated.config.allow_message_ttl,"response_rollup":updated.config.allow_rollup,"response_deny_purge":updated.config.deny_purge,"fetched_ttl":format!("{:?}",info.config.subject_delete_marker_ttl),"fetched_allow_ttl":info.config.allow_message_ttl,"fetched_rollup":info.config.allow_rollup,"fetched_deny_purge":info.config.deny_purge}),
+    ]
+}
+
 async fn run_official_rate_limit_nak_reserved_redelivery_suite(
     binary: &Path,
     client_port: u16,
@@ -22410,6 +22469,40 @@ async fn s210_valid_delete_marker_ttl_normalizes_allow_ttl_rollup_and_purge_offi
     assert_eq!(a[0]["deny_purge"], false);
     eprintln!(
         "S210 create memory ORDERS subject_delete_marker_ttl=1s succeeds and normalizes allow_message_ttl=true/allow_rollup=true/deny_purge=false; reference/candidate match: PASS. Actual marker deletion business semantics not asserted."
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s211_update_valid_delete_marker_ttl_normalizes_ttl_rollup_and_purge_official_nats_rs_client_reference_differential()
+ {
+    let Some((r, c)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s211");
+    let p = four_ports();
+    let a = run_official_update_valid_delete_marker_normalizes_suite(&r, p[0], p[1], &dir).await;
+    let b = run_official_update_valid_delete_marker_normalizes_suite(&c, p[2], p[3], &dir).await;
+    let _ = std::fs::remove_dir_all(dir);
+    if a[0] != b[0] {
+        let mut d = Vec::new();
+        json_differences(&a[0], &b[0], "", &mut d);
+        panic!("S211 mismatch: {d:#?}");
+    }
+    for k in [
+        "response_allow_ttl",
+        "response_rollup",
+        "fetched_allow_ttl",
+        "fetched_rollup",
+    ] {
+        assert_eq!(a[0][k], true);
+    }
+    for k in ["response_deny_purge", "fetched_deny_purge"] {
+        assert_eq!(a[0][k], false);
+    }
+    assert_eq!(a[0]["response_ttl"], "Some(1s)");
+    assert_eq!(a[0]["fetched_ttl"], "Some(1s)");
+    eprintln!(
+        "S211 ordinary memory stream typed update subject_delete_marker_ttl=1s normalizes update response and fetched info to TTL Some(1s)/allow_message_ttl=true/allow_rollup=true/deny_purge=false; reference/candidate match: PASS. Actual marker lifecycle not asserted."
     );
 }
 
