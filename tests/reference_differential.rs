@@ -16679,6 +16679,111 @@ async fn run_official_file_delayed_nak_restart_suite(
     result
 }
 
+async fn run_official_file_ack_wait_restart_suite(
+    binary: &Path,
+    port: u16,
+    monitor: u16,
+    dir: &Path,
+) -> Value {
+    if let Err(error) = std::fs::create_dir_all(dir) {
+        panic!("create {}: {error}", dir.display());
+    }
+    let first = start_file_restart_server(binary, port, monitor, dir).await;
+    let client = async_nats::connect(format!("nats://127.0.0.1:{port}"))
+        .await
+        .expect("connect first ack-wait server");
+    let js = async_nats::jetstream::new(client.clone());
+    let stream = js
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::File,
+            allow_direct: true,
+            ..Default::default()
+        })
+        .await
+        .expect("create file stream for ack-wait restart");
+    official_publish(&js, "orders.new", b"one").await;
+    let mut consumer: async_nats::jetstream::consumer::PullConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("C4".to_owned()),
+            deliver_policy: async_nats::jetstream::consumer::DeliverPolicy::All,
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            filter_subject: "orders.>".to_owned(),
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ack_wait: Duration::from_millis(2000),
+            ..Default::default()
+        })
+        .await
+        .expect("create durable pull consumer for ack-wait restart");
+    let first_delivery = official_pull_any(&consumer).await;
+    assert_eq!(first_delivery.payload.as_ref(), b"one");
+    tokio::time::sleep(Duration::from_millis(250)).await;
+    let before_info = consumer
+        .info()
+        .await
+        .expect("typed consumer info before ack-wait restart");
+    let before = typed_consumer_snapshot(before_info);
+    drop(first_delivery);
+    drop(consumer);
+    drop(stream);
+    drop(js);
+    drop(client);
+    drop(first);
+    let port2 = free_port();
+    let monitor2 = free_port();
+    let second = start_file_restart_server(binary, port2, monitor2, dir).await;
+    let client2 = async_nats::connect(format!("nats://127.0.0.1:{port2}"))
+        .await
+        .expect("connect restarted ack-wait server");
+    let js2 = async_nats::jetstream::new(client2.clone());
+    let stream2 = js2
+        .get_stream("ORDERS")
+        .await
+        .expect("get restarted stream after ack-wait expiry");
+    let recovered: Result<async_nats::jetstream::consumer::PullConsumer, _> =
+        stream2.get_consumer("C4").await;
+    let mut result = json!({
+        "before_restart": before,
+    });
+    if let Ok(mut recovered_consumer) = recovered {
+        let info_after = recovered_consumer
+            .info()
+            .await
+            .expect("typed consumer info after ack-wait restart");
+        result["after_restart"] = typed_consumer_snapshot(info_after);
+        let redelivered = official_pull_any(&recovered_consumer).await;
+        assert_eq!(redelivered.payload.as_ref(), b"one");
+        let redelivered_info = redelivered
+            .info()
+            .expect("redelivered message metadata after ack-wait restart");
+        result["redelivery_payload"] = json!(String::from_utf8_lossy(&redelivered.payload));
+        result["redelivery_delivery_count"] = json!(redelivered_info.delivered);
+        let during = recovered_consumer
+            .info()
+            .await
+            .expect("typed consumer info after ack-wait redelivery");
+        result["after_restart_redelivery"] = typed_consumer_snapshot(during);
+        official_ack(&client2, &redelivered).await;
+        tokio::time::sleep(Duration::from_millis(80)).await;
+        let after_ack = recovered_consumer
+            .info()
+            .await
+            .expect("typed consumer info after ack-wait final ACK");
+        result["after_final_ack"] = typed_consumer_snapshot(after_ack);
+        drop(recovered_consumer);
+    } else {
+        result["after_restart"] = json!("consumer-missing");
+        result["redelivery_payload"] = json!("not-run");
+        result["redelivery_delivery_count"] = json!(0);
+        result["after_restart_redelivery"] = json!("not-run");
+        result["after_final_ack"] = json!("not-run");
+    }
+    drop(client2);
+    drop(second);
+    result
+}
+
 async fn run_official_rate_limit_nak_reserved_redelivery_suite(
     binary: &Path,
     client_port: u16,
@@ -23811,6 +23916,52 @@ async fn s221_file_storage_delayed_nak_survives_restart_official_nats_rs_client_
     assert_eq!(a["after_final_ack"]["num_pending"], 0);
     eprintln!(
         "S221 File storage durable pull consumer delayed NAK (2s) survives stop/restart: restored pending redelivers one as delivery2 (consumer_seq3/stream_seq2), num_redelivered1, final ACK advances floor3/2 with ackpending0/pending0; reference/candidate match: PASS"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s222_file_storage_ack_wait_expiry_survives_restart_official_nats_rs_client_reference_differential()
+ {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s222");
+    let ports = four_ports();
+    let a = run_official_file_ack_wait_restart_suite(
+        &reference,
+        ports[0],
+        ports[1],
+        &dir.join("reference"),
+    )
+    .await;
+    let b = run_official_file_ack_wait_restart_suite(
+        &candidate,
+        ports[2],
+        ports[3],
+        &dir.join("candidate"),
+    )
+    .await;
+    let _ = std::fs::remove_dir_all(&dir);
+    if a != b {
+        let mut d = Vec::new();
+        json_differences(&a, &b, "", &mut d);
+        panic!("S222 file ack_wait restart mismatch: {d:#?}");
+    }
+    assert_eq!(a["before_restart"], a["after_restart"]);
+    assert_eq!(a["before_restart"]["delivered_consumer"], 1);
+    assert_eq!(a["before_restart"]["num_ack_pending"], 1);
+    assert_eq!(a["before_restart"]["num_redelivered"], 0);
+    assert_eq!(a["redelivery_payload"], "one");
+    assert_eq!(a["redelivery_delivery_count"], 2);
+    assert_eq!(a["after_restart_redelivery"]["delivered_consumer"], 2);
+    assert_eq!(a["after_restart_redelivery"]["delivered_stream"], 1);
+    assert_eq!(a["after_restart_redelivery"]["num_redelivered"], 1);
+    assert_eq!(a["after_final_ack"]["ack_floor_consumer"], 2);
+    assert_eq!(a["after_final_ack"]["ack_floor_stream"], 1);
+    assert_eq!(a["after_final_ack"]["num_ack_pending"], 0);
+    assert_eq!(a["after_final_ack"]["num_pending"], 0);
+    eprintln!(
+        "S222 File storage durable pull consumer ack_wait expiry survives stop/restart: restored pending one redelivers as delivery2 (consumer_seq2/stream_seq1), num_redelivered1, final ACK advances floor2/1 with ackpending0/pending0; reference/candidate match: PASS"
     );
 }
 

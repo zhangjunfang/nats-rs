@@ -1235,5 +1235,13 @@
 - **覆盖含义**：验证S219持久化的`redeliver_at_unix_ms`在重启后仍控制delayed NAK到期重投；无src改动。
 - **仍未覆盖**：普通ack_wait到期、多次NAK/max_deliver、重投期间再次重启、push timer、ephemeral、dedup、waiting/heartbeat、rate reservation；自定义JSON/时间戳非上游filestore格式、无fsync/崩溃保证。**Rust总289、参考差分184/559（raw2+official async-nats182，S40–S221）**。
 
+### v0.233.0 新增：S222 File storage ack_wait 到期跨停止/重启
+
+`s222_file_storage_ack_wait_expiry_survives_restart_official_nats_rs_client_reference_differential`：
+
+- **官方 typed 流程**：official async-nats 0.53.0 File ORDERS创建durable pull C4（orders.>、explicit、ack_wait2000ms）；publish one并fetch一次不ACK，等待250ms后停止重启。重启后typed info与before一致（delivered1/1、ackpending1、num_redelivered0）；fetch等待到ack_wait到期收到one重投，message.info().delivered=2，state delivered2/1、num_redelivered1；ACK后floor2/1、ackpending0、pending0。参考/候选一致，1 normalized event PASS。
+- **覆盖含义**：验证S219持久化的`delivered_at_unix_ms`恢复后控制ack_wait到期重投；无src改动。
+- **仍未覆盖**：多次NAK/max_deliver、多pending交错、downtime>ack_wait、重投后再重启、push timer、ephemeral、dedup、waiting/heartbeat、rate；不比较精确墙钟，上游有秒级存储舍入。自定义JSON/毫秒时间非上游filestore格式、无fsync/崩溃保证。**Rust总290、参考差分185/560（raw2+official async-nats183，S40–S222）**。
+
 ### 1.0 release 门禁
 新增 [release-1.0-readiness.md](release-1.0-readiness.md)：当前仅单节点内存与部分协议/监控/安全子集，持久化、集群、完整JetStream/ordered/账户/传输等 P0 未完成，**未达到1.0，不创建v1.0.0**。官方多语言客户端测试矩阵、集中重构、性能A/B仅在达到1.0后启动，本轮未执行也不声称通过。

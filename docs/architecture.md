@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.232.0）
+# 架构与并发模型（v0.233.0）
 
 ## 模块
 
@@ -90,6 +90,13 @@ Arc<ServerShared>
 | `client.mperms/checkDenySub` | `PermissionsConfig::denies_delivery`，在 `State::deliver` 中检查 |
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
+
+## v0.233.0 的 ack_wait 跨重启到期语义（S222，官方证据，无src变化）
+
+- **上游依据**：`server/consumer.go`恢复stored pending Timestamp与Redelivered计数；`applyState`根据AckWait/恢复的pending设置检查timer；`processAck`/`processNak`更新ack floor与pending状态。上游consumer state以秒级精度保存pending时间。
+- **候选路径**：S219以绝对`delivered_at_unix_ms`保存pending投递时间，load换回`Instant`；`js_consumer_next`比较`now - delivered_at >= ack_wait`到期重投；fetch到期前waiting，维护循环服务到期的pull请求；ACK后更新并持久化floor/pending。
+- **S222**：official async-nats typed File ORDERS durable pull C4（ack_wait2000ms）；发布one并fetch一次不ACK，等待250ms后停止重启；before/after info一致（delivered1/1、ackpending1、num_redelivered0）。重启后fetch等待到期收到one，message.info().delivered=2，delivered consumer2/stream1、num_redelivered1；ACK后floor2/1、ackpending0、pending0。
+- **边界**：本测试仅比较最终交付/状态，不比较精确墙钟；不覆盖多次NAK/max_deliver、多pending交错、重启时间大于ack_wait、重投后再次重启或push timer。仍为自定义JSON/毫秒时间，无fsync/崩溃保证、非上游格式。
 
 ## v0.232.0 的 delayed NAK 重启语义（S221，官方证据，无src变化）
 

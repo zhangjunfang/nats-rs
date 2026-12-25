@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.233.0] - 2026-12-25
+
+- **S222 验证 File storage durable pull consumer 的 ack_wait 到期跨停止/重启（无src变更）**：S219持久化绝对`delivered_at_unix_ms`，load转回`Instant`后fetch按`now - delivered_at >= ack_wait`判到期；上游`server/consumer.go`恢复pending并重置检查定时器，按恢复的pending timestamp+ack_wait到期重投。
+- **S222官方typed差分**：official async-nats 0.53.0 File ORDERS创建durable pull C4（ack_wait2000ms）；发布one并fetch一次不ACK，等待250ms后停止并重启。重启后info与before一致（delivered1/1、ackpending1、num_redelivered0）；fetch等待至ack_wait到期收到one重投，message.info().delivered=2，state delivered consumer_seq2/stream_seq1、num_redelivered1；ACK后ack_floor2/1、num_ack_pending0、num_pending0。参考/候选一致，1 normalized event PASS。
+- **边界/未达1.0**：仅验证单个pending的ack_wait到期跨重启；多次NAK/max_deliver组合、多个pending交错、重启耗时超过ack_wait、重投后再次重启、push timer、ephemeral、dedup、waiting/heartbeat、rate reservation未独立验证/实现。上游恢复consumer pending timestamp有秒级存储舍入、候选自定义JSON为毫秒；本测试只比较最终状态/交付，不比较精确墙钟差。自定义JSON/时间戳非上游filestore/consumer state格式，无fsync/崩溃保证；完整File语义、async flush、复制/集群等P0未完成。
+- Rust总 **290**、参考差分 **185/560**（raw2+official async-nats183，S40–S222）；fmt/clippy/全量回归/干净WSL通过；**1.0仍未达到**，后置门禁不启动。
+
 ## [0.232.0] - 2026-12-25
 
 - **S221 验证 File storage delayed NAK 跨停止/重启生效（无src变更）**：S219已把pending的`redeliver_at_unix_ms`写入File stream快照并在load转回`Instant`；S220将durable快照扩展到push但不影响pull。上游`server/consumer.go processNak`对delay解析后把pending.Timestamp设为`now - AckWait + delay`，随consumer state持久化，恢复时按该时间到期。
