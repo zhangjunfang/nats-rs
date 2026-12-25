@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.242.0] - 2026-12-25
+
+- **为无interest ephemeral push到期删除及持久化补独立官方证据（S231，无src改动）**：S230防止active push被inactive维护误删后，本轮验证相反分支。上游push `updateDeliveryInterest(false)`在无interest且dthresh>0时启动删除timer；删除结果写回File快照。
+- **S231官方typed+HTTP `/jsz`**：official async-nats 0.53.0 File ORDERS named ephemeral push EP0（durable None、deliver_subject `_INBOX.s231.unused.deliver`、ack_wait30s、inactive_threshold1000ms）创建后不订阅deliver subject；1700ms后参考/候选HTTP consumers=0、typed get_consumer EP0不存在；停止重启后EP0仍不存在。候选v0.241.0现有维护逻辑、S230 interest guard和删除持久化与参考一致，1 normalized event PASS，无src改动。
+- **边界**：仅无interest named ephemeral push显式1s阈值/无pending/无restart前timer重绑；push queue/group、durable push阈值、默认5s、消息publish无interest、restart恢复后interest消失/重绑与jitter未验证。自定义JSON/无fsync崩溃保证/完整File业务仍缺；Rust总 **299**、参考差分 **194/569**（raw2+official async-nats192，S40–S231）；fmt/clippy/全量回归/干净WSL通过；**1.0未达到**。
+- **目标环境**：已下载校验官方Windows amd64 `nats-server.exe --version=v2.15.4`；本机Rust host为`x86_64-pc-windows-gnu`，原生cargo build在windows-sys编译阶段因缺`dlltool.exe`失败，尚未建立原生Windows测试通过证据；所有通过证据仍为WSL，最新“当前实体机测试”要求未满足。
+
 ## [0.241.0] - 2026-12-25
 
 - **修复active ephemeral push consumer被inactive维护错误删除（S230）**：`js_expire_inactive_consumers`只判断阈值（S229增加pull pending宽限），未识别push delivery interest为活跃。上游`server/consumer.go updateDeliveryInterest/deleteNotActive`对push模式若`o.active`直接保留；只有当无interest时timer才删除。候选File ORDERS named ephemeral push EP1（inactive_threshold1000ms）有活跃subscription并收消息后，1600ms时已被维护循环删除；参考仍consumers1/push_bound=true。

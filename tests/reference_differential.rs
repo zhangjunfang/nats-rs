@@ -17562,6 +17562,81 @@ async fn run_official_file_ephemeral_push_active_interest_suite(
     result
 }
 
+async fn run_official_file_ephemeral_push_no_interest_suite(
+    binary: &Path,
+    port: u16,
+    monitor: u16,
+    dir: &Path,
+) -> Value {
+    if let Err(error) = std::fs::create_dir_all(dir) {
+        panic!("create {}: {error}", dir.display());
+    }
+    let first = start_file_restart_server(binary, port, monitor, dir).await;
+    let client = async_nats::connect(format!("nats://127.0.0.1:{port}"))
+        .await
+        .expect("connect no-interest ephemeral push server");
+    let js = async_nats::jetstream::new(client.clone());
+    let stream = js
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::File,
+            allow_direct: true,
+            ..Default::default()
+        })
+        .await
+        .expect("create file stream for no-interest ephemeral push");
+    let _consumer: async_nats::jetstream::consumer::PushConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::push::Config {
+            name: Some("EP0".to_owned()),
+            deliver_subject: "_INBOX.s231.unused.deliver".to_owned(),
+            deliver_policy: async_nats::jetstream::consumer::DeliverPolicy::All,
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            filter_subject: "orders.>".to_owned(),
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ack_wait: Duration::from_secs(30),
+            inactive_threshold: Duration::from_millis(1000),
+            ..Default::default()
+        })
+        .await
+        .expect("create named ephemeral push without delivery interest");
+    tokio::time::sleep(Duration::from_millis(1700)).await;
+    let mut result = json!({});
+    result["monitor_after_idle_1700ms"] = http_json(monitor, "/jsz?consumers=1")
+        .get("consumers")
+        .cloned()
+        .unwrap_or(Value::Null);
+    let present_before_restart = stream
+        .get_consumer::<async_nats::jetstream::consumer::push::Config>("EP0")
+        .await
+        .is_ok();
+    result["present_before_restart"] = json!(present_before_restart);
+    drop(stream);
+    drop(js);
+    drop(client);
+    drop(first);
+    let port2 = free_port();
+    let monitor2 = free_port();
+    let second = start_file_restart_server(binary, port2, monitor2, dir).await;
+    let client2 = async_nats::connect(format!("nats://127.0.0.1:{port2}"))
+        .await
+        .expect("connect after no-interest ephemeral push removal");
+    let js2 = async_nats::jetstream::new(client2.clone());
+    let stream2 = js2
+        .get_stream("ORDERS")
+        .await
+        .expect("get stream after no-interest ephemeral push removal");
+    result["present_after_removed_restart"] = json!(
+        stream2
+            .get_consumer::<async_nats::jetstream::consumer::push::Config>("EP0")
+            .await
+            .is_ok()
+    );
+    drop(client2);
+    drop(second);
+    result
+}
+
 async fn run_official_rate_limit_nak_reserved_redelivery_suite(
     binary: &Path,
     client_port: u16,
@@ -25079,6 +25154,42 @@ async fn s230_active_ephemeral_push_interest_prevents_inactive_removal_official_
     assert_eq!(a["info_after_idle"]["num_ack_pending"], 0);
     eprintln!(
         "S230 official typed File ORDERS named ephemeral push EP1 inactive_threshold1000ms with live deliver-subject interest receives and ACKs orders.live, remains subscribed 1600ms later; reference and candidate keep EP1 consumers=1 push_bound=true ackpending0; PASS"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s231_ephemeral_push_without_interest_expires_and_removal_persists_official_nats_rs_client_reference_differential()
+ {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s231");
+    let ports = four_ports();
+    let a = run_official_file_ephemeral_push_no_interest_suite(
+        &reference,
+        ports[0],
+        ports[1],
+        &dir.join("reference"),
+    )
+    .await;
+    let b = run_official_file_ephemeral_push_no_interest_suite(
+        &candidate,
+        ports[2],
+        ports[3],
+        &dir.join("candidate"),
+    )
+    .await;
+    let _ = std::fs::remove_dir_all(&dir);
+    if a != b {
+        let mut d = Vec::new();
+        json_differences(&a, &b, "", &mut d);
+        panic!("S231 mismatch: {d:#?}");
+    }
+    assert_eq!(a["monitor_after_idle_1700ms"], 0);
+    assert_eq!(a["present_before_restart"], false);
+    assert_eq!(a["present_after_removed_restart"], false);
+    eprintln!(
+        "S231 official typed File ORDERS named ephemeral push EP0 inactive_threshold1000ms with no deliver_subject subscriber expires by1700ms; HTTP /jsz consumers=0, consumer absent before and after another restart; reference/candidate match: PASS"
     );
 }
 
