@@ -1,10 +1,10 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-25（Asia/Shanghai）
-评估基线：`nats-rs v0.270.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.271.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
 
-## v0.270.0 状态更新：无interest ephemeral push到期证据（S231）
+## v0.271.0 状态更新：无interest ephemeral push到期证据（S231）
 
 - S231 official typed File ORDERS named ephemeral push EP0（inactive_threshold1000ms、无deliver_subject订阅）创建后1700ms，参考/候选HTTP `/jsz` consumers0、get_consumer不存在，停止重启仍不存在；验证S230 interest guard不错误保留无interest push，删除持久化生效，1 normalized event PASS，无src改动。
 - 仅无interest/显式1s/无pending；publish无interest、queue/durable/default5s/restart重绑/jitter未验证。官方Windows nats-server.exe v2.15.4已下载校验，但Rust host x86_64-pc-windows-gnu编译windows-sys缺dlltool.exe失败，尚无原生实体机通过证据，通过证据仍WSL。Rust总299、参考差分194/569（S40–S231）；自定义JSON/无fsync/完整File业务仍缺，**1.0未达到**。
@@ -106,7 +106,7 @@
 
 ## 执行门禁
 
-1. **当前已通过**：Rust 原生测试 + 官方 `async-nats 0.53.0` 对官方 `nats-server v2.15.4` 的参考差分；干净 WSL 环境每版重跑，证据在 `artifacts/verification/v0.270.0/summary.json`。
+1. **当前已通过**：Rust 原生测试 + 官方 `async-nats 0.53.0` 对官方 `nats-server v2.15.4` 的参考差分；干净 WSL 环境每版重跑，证据在 `artifacts/verification/v0.271.0/summary.json`。
 2. **1.0 前置**：补齐持久化、集群、完整 JetStream、完整账户安全/传输/配置与监控等 P0 能力，并用官方参考差分覆盖核心业务场景；在此之前不得把 `0.x` 或局部通过称为 1.0。
 3. **达到 1.0 后**：执行多语言官方客户端测试并修复暴露的问题；随后集中重构；之后执行性能 A/B 与各场景阈值，全部有干净可复现证据后再发布 `1.0.0`。
 4. 本评估不改变当前每轮的发布流程：保持 `0.x` 版本、代码/文档/标签同步、干净 WSL 验证、推送 GitHub。

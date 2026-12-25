@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.271.0] - 2026-12-26
+
+- **最新WorkQueue/Interest/File证据测试后重新完成Windows原生隔离干净全套317测试**：新建全新workspace `native-clean-v271`，独立空`CARGO_HOME/CARGO_TARGET_DIR/TMP/TEMP/LIBRARY_PATH`重新下载编译；原生release构建exit0（1m22s），`nats-rs.exe --version=0.271.0`。同一隔离根全套Rust测试317 passed/0 failed（36+0+6+15+8+20+17+212+3+0），reference_differential212/212/340.16s，实际启动隔离release候选exe与官方Windows v2.15.4 exe，包含S244–S249 WorkQueue/Interest/File证据测试。隔离根fmt exit0、clippy all-targets -D warnings exit0（30.70s）。
+- **清理/证据**：记录OS/rustc/候选与参考exe版本及SHA256后删除隔离根，`cleanup_removed=True`；日志在`artifacts/verification/v0.271.0/`。便携w64devkit+libgcc_eh兼容仍为workspace临时工具链，不是正式CI runner；本轮无src/测试改动。
+- 计数Rust总 **317**、参考差分 **212/587**（raw2+official async-nats210，S40–S249）不变；**环境/测试通过不等于功能完整1:1或1.0**：真实filestore格式/fsync、Interest/WorkQueue完整语义、consumer运行态、完整File业务、复制集群等仍缺；后置门禁不启动。
+
 ## [0.270.0] - 2026-12-26
 
 - **当前Windows实体机复验最新317 Rust测试**：v0.264–v0.269新增S244–S249 Interest/WorkQueue/File证据测试后，在Windows原生工具链重新编译并跑完整`cargo test`：各目标0 failed，36+0+6+15+8+20+17+212+3+0=317 passed；reference_differential212/212/342.33s，实际启动官方Windows v2.15.4 exe与最新候选exe。最新源码原生fmt exit0、clippy all-targets -D warnings exit0（13.19s）。日志`artifacts/verification/v0.270.0/native-windows/`。本轮无src/测试改动，仅版本/证据。
