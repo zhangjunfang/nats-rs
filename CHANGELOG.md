@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.261.0] - 2026-12-26
+
+- **为WorkQueue通配/子集filter重叠校验补独立官方证据（S242，无src改动）**：S240验证完全相同filters，S241验证update冲突；`js_filters_overlap`对通配/子集此前只有单元推导。S242 official async-nats Memory JOBS WorkQueue先创建W1 filter jobs.*，再创建W2 literal jobs.a（与jobs.*重叠子集），参考/候选均返回typed code400/ErrorCode(10100) filtered consumer not unique on workqueue stream，W2 absent。1 normalized event PASS，无src改动。
+- **S229测试高负载计时稳健性加固（仅测试代码）**：v0.261.0全量首次运行时S229在最终观察点受参考timer延迟影响：参考仍1、候选0，且再次重启参考仍有E3；此前原生与WSL多次已通过，确定为计时余量问题而非Interest/WorkQueue改动。将S229最终等待从重启后总计5700ms延长到8500ms（前段1500ms仍判别修复前后），给参考pull随机dthresh/pending与高负载维护timer更大余量；S229定向重测PASS并重新全量验证。
+- **边界**：仅一个通配`*`与literal子集的create；`>`/多filters数组/部分重叠update/非重叠通配组合未独立差分；WorkQueue多consumer ACK竞争/重投/TERM/File等仍缺。其它P0仍缺；Rust总 **310**、参考差分 **205/580**（raw2+official async-nats203，S40–S242）；fmt/clippy/全量/干净WSL通过；**1.0未达到**。
+
 ## [0.260.0] - 2026-12-26
 
 - **修复WorkQueue consumer UPDATE可把filter改为与其它consumer重叠（S241）**：S240只校验新consumer创建。上游对update后的WorkQueue filters同样要求与其它consumer互不重叠，失败返回typed code400/err_code10100 `filtered consumer not unique on workqueue stream`并保留旧filter。候选此前update返回unexpected-ok。修复consumer action=update入口在可变修改前：若stream retention WorkQueue，取新config filters与除自身外所有consumer filters用`js_filters_overlap`检测，重叠则返回同typed错误且不调用更新/不修改consumer。

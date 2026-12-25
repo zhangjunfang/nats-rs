@@ -17454,8 +17454,8 @@ async fn run_official_file_ephemeral_inactive_pending_suite(
         .get("consumers")
         .cloned()
         .unwrap_or(Value::Null);
-    tokio::time::sleep(Duration::from_millis(4200)).await;
-    result["monitor_after_idle_5700ms"] = http_json(monitor2, "/jsz?consumers=1")
+    tokio::time::sleep(Duration::from_millis(7000)).await;
+    result["monitor_after_idle_8500ms"] = http_json(monitor2, "/jsz?consumers=1")
         .get("consumers")
         .cloned()
         .unwrap_or(Value::Null);
@@ -18328,6 +18328,80 @@ async fn run_official_workqueue_update_filter_conflict_suite(
         .expect("W2 still present");
     let info = w2.info().await.expect("W2 info");
     vec![json!({"error":error,"filter_after":info.config.filter_subject})]
+}
+
+async fn run_official_workqueue_subset_filter_conflict_suite(
+    binary: &Path,
+    c: u16,
+    m: u16,
+    d: &Path,
+) -> Vec<Value> {
+    let mut child = Command::new(binary);
+    child
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &c.to_string(),
+            "-m",
+            &m.to_string(),
+            "--name",
+            "officialworkqueuesubsetconflict",
+            "--jetstream",
+            "--store_dir",
+            &d.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let _g = ChildGuard(
+        child
+            .spawn()
+            .unwrap_or_else(|e| panic!("start {}: {e}", binary.display())),
+    );
+    connect_with_timeout(c);
+    connect_with_timeout(m);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{c}"))
+        .await
+        .expect("connect");
+    let js = async_nats::jetstream::new(client);
+    let stream = js
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "JOBS".into(),
+            subjects: vec!["jobs.*".into()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            retention: async_nats::jetstream::stream::RetentionPolicy::WorkQueue,
+            ..Default::default()
+        })
+        .await
+        .expect("create workqueue");
+    let _w1: async_nats::jetstream::consumer::PullConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("W1".into()),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            filter_subject: "jobs.*".into(),
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ..Default::default()
+        })
+        .await
+        .expect("W1 wildcard filter");
+    let w2: Result<async_nats::jetstream::consumer::PullConsumer, _> = stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("W2".into()),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            filter_subject: "jobs.a".into(),
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ..Default::default()
+        })
+        .await;
+    let error = match w2 {
+        Ok(_) => "unexpected-ok".into(),
+        Err(e) => format!("error: {e:?}"),
+    };
+    let present = stream
+        .get_consumer::<async_nats::jetstream::consumer::pull::Config>("W2")
+        .await
+        .is_ok();
+    vec![json!({"error":error,"w2_present":present})]
 }
 
 async fn run_official_rate_limit_nak_reserved_redelivery_suite(
@@ -25804,10 +25878,10 @@ async fn s229_file_ephemeral_inactive_wait_respects_pending_ack_wait_official_na
     assert_eq!(a["restored_after_restart"], true);
     assert_eq!(a["restored_info"]["num_ack_pending"], 1);
     assert_eq!(a["monitor_at_1500ms_after_restart"], 1);
-    assert_eq!(a["monitor_after_idle_5700ms"], 0);
+    assert_eq!(a["monitor_after_idle_8500ms"], 0);
     assert_eq!(a["present_after_removed_restart"], false);
     eprintln!(
-        "S229 official typed File ORDERS named ephemeral pull E3 ack_wait2000ms/inactive_threshold1000ms fetches one pending without ACK, stops/restarts; reference and fixed candidate keep E3 with pending beyond1500ms (ack wait contributes to inactive grace) then remove by5700ms and deletion persists across another restart; pre-fix candidate removed by1500ms; reference/candidate match: PASS"
+        "S229 official typed File ORDERS named ephemeral pull E3 ack_wait2000ms/inactive_threshold1000ms fetches one pending without ACK, stops/restarts; reference and fixed candidate keep E3 with pending beyond1500ms (ack wait contributes to inactive grace) then remove by8500ms and deletion persists across another restart; pre-fix candidate removed by1500ms; reference/candidate match: PASS"
     );
 }
 
@@ -26155,6 +26229,31 @@ async fn s241_workqueue_rejects_consumer_update_to_overlapping_filter_official_n
     assert_eq!(a[0]["filter_after"], "jobs.b");
     eprintln!(
         "S241 WorkQueue JOBS W1 filter jobs.a/W2 filter jobs.b created; updating W2 to jobs.a rejected typed code400/ErrorCode(10100) filtered consumer not unique on workqueue stream and W2 filter stays jobs.b; reference/candidate match: PASS"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s242_workqueue_rejects_subset_filter_overlapping_wildcard_consumer_official_nats_rs_client_reference_differential()
+ {
+    let Some((r, c)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s242");
+    let p = four_ports();
+    let a = run_official_workqueue_subset_filter_conflict_suite(&r, p[0], p[1], &dir).await;
+    let b = run_official_workqueue_subset_filter_conflict_suite(&c, p[2], p[3], &dir).await;
+    let _ = std::fs::remove_dir_all(dir);
+    if a != b {
+        panic!("S242 mismatch: reference={a:?} candidate={b:?}");
+    }
+    assert!(a[0]["error"].as_str().is_some_and(
+        |v| v.contains("kind: JetStream(Error { code: 400")
+            && v.contains("ErrorCode(10100)")
+            && v.contains("filtered consumer not unique on workqueue stream")
+    ));
+    assert_eq!(a[0]["w2_present"], false);
+    eprintln!(
+        "S242 WorkQueue JOBS W1 wildcard jobs.* then W2 literal jobs.a overlapping subset rejected typed code400/ErrorCode(10100) filtered consumer not unique on workqueue stream and W2 absent; reference/candidate match: PASS"
     );
 }
 
