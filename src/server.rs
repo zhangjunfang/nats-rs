@@ -5125,6 +5125,18 @@ fn handle_js_api(
                 config.insert("deny_purge".to_owned(), serde_json::json!(false));
             }
         }
+        if config
+            .get("duplicate_window")
+            .and_then(Value::as_u64)
+            .is_some_and(|window| window > 0 && window < 100_000_000)
+        {
+            return Some(js_error(
+                kind,
+                500,
+                10052,
+                "duplicates window needs to be >= 100ms",
+            ));
+        }
         if was_persist_mode != update_persist_mode {
             return Some(js_error(
                 kind,

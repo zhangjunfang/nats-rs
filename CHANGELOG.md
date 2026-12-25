@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.227.0] - 2026-12-25
+
+- **修复UPDATE接受过短duplicate_window（S216）**：v0.226.0仅修复CREATE显式duplicate_window 0<ns<100ms拒绝；上游checkStreamCfg对更新后的有效cfg同样校验，候选UPDATE未检查，错误将默认120000ms改为50ms。上游错误"duplicates window needs to be >= 100ms"（code500/err_code10052）。
+- **S216（先失败后修复）**：official async-nats普通memory ORDERS typed update duplicate_window=50ms；参考typed错误JetStream code500/ErrorCode(10052) duplicates window needs to be >= 100ms且typed info仍120000ms；候选修复前update成功并变为50ms。修复：STREAM.UPDATE在marker TTL规范化后、persist mode比较前检查有效duplicate_window纳秒0<window<1e8返回同样typed错误且不写回config。修复后响应与fetch与参考一致，1 normalized event PASS。窗口到期真实去重语义与>0合法短边界规范化未单独验证；真实File storage仍是首要P0，**1.0未达到**。
+- Rust总 **284**、参考差分 **179/554**（raw2+official async-nats177，S40–S216）；fmt/clippy/全量回归/干净WSL通过。
+
 ## [0.226.0] - 2026-12-25
 
 - **修复CREATE接受过短duplicate_window（S215）**：上游stream.go checkStreamCfg对Duplicates>0且<100ms返回NewJSStreamInvalidConfigError("duplicates window needs to be >= 100ms")（code500/err_code10052）。候选js_parse_create计算默认window但未校验显式过小值，错误创建50ms stream并占用名称。
