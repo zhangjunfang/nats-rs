@@ -1163,5 +1163,12 @@
 - 官方`async-nats 0.53.0`先create memory ORDERS storage Memory/persist_mode=Some(Async)，参考typed错误`JetStream(Error { code: 500, err_code: ErrorCode(10052), description: Some("async persist mode is only supported on file storage") })`且不创建；随后同名合法create memory ORDERS默认persist_mode成功，typed info persist_mode=None。候选现有v0.210.0的create校验两端与参考一致，1 normalized event PASS，无src改动。
 - **v0.211.0 计数**：Rust总 **268**、参考差分 **163测试 / 538 normalized events**（raw Rust2 + 官方 async-nats161，S40–S200）；干净WSL通过；1.0仍未达到。
 
+### v0.212.0 新增：S201 CREATE discard_new_per_subject正数上限约束
+
+`s201_create_discard_new_per_subject_requires_positive_max_official_nats_rs_client_reference_differential`：
+
+- 官方`async-nats 0.53.0`先create memory ORDERS discard New/max_messages_per_subject=-1/discard_new_per_subject=true，参考typed错误`JetStream(Error { code: 500, err_code: ErrorCode(10052), description: Some("discard new per subject requires max msgs per subject > 0") })`且不创建；随后同名合法create改max=1成功，typed info显示discard=New/discard_new_per_subject=true/max_messages_per_subject=1。候选现有v0.211.0的js_parse_create校验两端与参考一致，1 normalized event PASS，无src改动。
+- **v0.212.0 计数**：Rust总 **269**、参考差分 **164测试 / 539 normalized events**（raw Rust2 + 官方 async-nats162，S40–S201）；干净WSL通过；1.0仍未达到。
+
 ### 1.0 release 门禁
 新增 [release-1.0-readiness.md](release-1.0-readiness.md)：当前仅单节点内存与部分协议/监控/安全子集，持久化、集群、完整JetStream/ordered/账户/传输等 P0 未完成，**未达到1.0，不创建v1.0.0**。官方多语言客户端测试矩阵、集中重构、性能A/B仅在达到1.0后启动，本轮未执行也不声称通过。

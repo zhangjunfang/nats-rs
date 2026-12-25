@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.212.0] - 2026-12-25
+
+- **为CREATE的discard_new_per_subject正数上限约束补独立官方证据（S201，无代码改动）**：v0.202.0已实现CREATE/UPDATE共用合法性约束，S192验证CREATE的discard必须new，S193验证UPDATE的max_msgs_per_subject<=0；CREATE的第二条此前未单独实测。上游`stream.go checkStreamCfg`在DiscardNewPer且MaxMsgsPer<=0时返回NewJSStreamInvalidConfigError("discard new per subject requires max msgs per subject > 0")（code500/err_code10052）。
+- **S201**：official async-nats先create memory ORDERS discard New、max_messages_per_subject=-1、discard_new_per_subject=true；参考返回typed错误`JetStream(Error { code: 500, err_code: ErrorCode(10052), description: Some("discard new per subject requires max msgs per subject > 0") })`且不创建。随后同名合法create改max_messages_per_subject=1成功，typed info显示discard=New、discard_new_per_subject=true、max_messages_per_subject=1。候选现有v0.211.0的js_parse_create校验两端均与参考一致，1 normalized event PASS，本轮未改src。
+- Rust总 **269**、参考差分 **164/539**（raw 2 + 官方 async-nats 162，S40–S201）；fmt/clippy/全量回归/干净 WSL 通过；TTL/counter/schedules真实消息业务、rollup keep、极低速调度等仍缺，**1.0 未达到**。
+
 ## [0.211.0] - 2026-12-25
 
 - **为CREATE的async persist_mode仅file storage约束补独立官方证据（S200，无代码改动）**：v0.210.0已在js_parse_create对persist_mode=="async"实现三条兼容性检查，只官方验证了STREAM.UPDATE内存路径；本轮验证CREATE。上游`stream.go checkStreamCfg`在PersistMode==AsyncPersistMode且Storage!=FileStorage时返回NewJSStreamInvalidConfigError("async persist mode is only supported on file storage")（code500/err_code10052）。

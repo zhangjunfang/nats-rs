@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.211.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.212.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1870,3 +1870,9 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **覆盖目的**：v0.210.0已在js_parse_create对persist_mode=="async"实现三条兼容性检查，但只官方验证UPDATE内存路径；本轮验证CREATE。上游stream.go checkStreamCfg在AsyncPersistMode且Storage!=FileStorage返回NewJSStreamInvalidConfigError("async persist mode is only supported on file storage")（code500/err_code10052）。
 - **S200**：official async-nats先create memory ORDERS storage Memory/persist_mode=Some(Async)，参考typed错误JetStream code500/ErrorCode(10052)/description async persist mode is only supported on file storage且不创建；随后同名合法create memory ORDERS默认persist_mode成功，typed info persist_mode=None。候选现有v0.210.0的create校验两端与参考一致，1 normalized event PASS。
 - **当前基线v0.211.0**：Rust总**268**、参考差分**163/538**（raw2+official async-nats161，S40–S200）；fmt/clippy/全量回归/干净WSL通过；版本v0.211.0、44场景/220图；**不是1.0**。
+
+## v0.212.0（S201：CREATE discard_new_per_subject正数上限约束，无代码改动）
+
+- **覆盖目的**：v0.202.0已实现CREATE/UPDATE合法性约束；S192验证CREATE的discard必须new，S193验证UPDATE的max_msgs_per_subject<=0；CREATE第二条此前未单独实测。上游stream.go checkStreamCfg在DiscardNewPer且MaxMsgsPer<=0返回NewJSStreamInvalidConfigError("discard new per subject requires max msgs per subject > 0")（code500/err_code10052）。
+- **S201**：official async-nats先create memory ORDERS discard New/max_messages_per_subject=-1/discard_new_per_subject=true，参考typed错误JetStream code500/ErrorCode(10052)/description discard new per subject requires max msgs per subject > 0且不创建；随后同名合法create改max=1成功，typed info显示discard=New/discard_new_per_subject=true/max_messages_per_subject=1。候选现有v0.211.0的js_parse_create校验两端与参考一致，1 normalized event PASS。
+- **当前基线v0.212.0**：Rust总**269**、参考差分**164/539**（raw2+official async-nats162，S40–S201）；fmt/clippy/全量回归/干净WSL通过；版本v0.212.0、44场景/220图；**不是1.0**。

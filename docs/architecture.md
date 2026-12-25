@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.211.0）
+# 架构与并发模型（v0.212.0）
 
 ## 模块
 
@@ -91,7 +91,9 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.211.0 的事务边界
+## v0.212.0 的事务边界
+
+- **CREATE discard_new_per_subject正数上限约束独立验证（S201，无代码改动）**：v0.202.0已实现CREATE/UPDATE共用合法性约束，S192验证CREATE的discard必须new，S193验证UPDATE的max_msgs_per_subject<=0；CREATE第二条此前未单独实测。上游stream.go checkStreamCfg在DiscardNewPer且MaxMsgsPer<=0返回NewJSStreamInvalidConfigError("discard new per subject requires max msgs per subject > 0")（code500/err_code10052）。S201 official async-nats先create memory ORDERS discard New/max_messages_per_subject=-1/discard_new_per_subject=true：参考typed错误JetStream(Error{code:500,err_code:ErrorCode(10052),description:"discard new per subject requires max msgs per subject > 0"})且不创建；随后同名合法create改max_messages_per_subject=1成功，typed info显示discard=New/discard_new_per_subject=true/max_messages_per_subject=1。候选现有v0.211.0的js_parse_create校验两端与参考一致，1 normalized event PASS，本轮未改src。
 
 - **CREATE async persist_mode仅file storage约束独立验证（S200，无代码改动）**：v0.210.0已在js_parse_create对persist_mode=="async"实现三条兼容性检查，只官方验证了STREAM.UPDATE内存路径；本轮验证CREATE。上游stream.go checkStreamCfg在PersistMode==AsyncPersistMode且Storage!=FileStorage时返回NewJSStreamInvalidConfigError("async persist mode is only supported on file storage")（code500/err_code10052）。S200 official async-nats先create memory ORDERS storage Memory/persist_mode=Some(Async)：参考typed错误JetStream(Error{code:500,err_code:ErrorCode(10052),description:"async persist mode is only supported on file storage"})且不创建；随后同名合法create memory ORDERS默认persist_mode成功，typed info persist_mode=None。候选现有v0.210.0的create校验两端与参考一致，1 normalized event PASS，本轮未改src。File+async真实持久化、replicas>1/allow_atomic另两条async约束仍未验证/完成。
 
