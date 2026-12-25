@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.262.0] - 2026-12-26
+
+- **为WorkQueue不相交filter多consumer乱序ACK清理补独立官方证据（S243，无src改动）**：S239只单consumer单消息；S241证明jobs.a/jobs.b不相交允许创建。S243 Memory JOBS WorkQueue W1 jobs.a/W2 jobs.b，publish A=seq1/B=seq2并各自fetch；先ACK W2(seq2)参考/候选即移除seq2，剩messages1/bytes23/first_seq1/last_seq2，W1仍ackpending1，W2 floor stream2/consumer1。再ACK W1(seq1)移除剩余，最终messages0/bytes0/first_seq3/last_seq2，W1 floor1/1、W2 floor2/1、均ackpending0。两阶段参考/候选完全一致，1 normalized event PASS，无src改动。
+- **边界/未达1.0**：仅两不相交literal filters/两消息/非头部先ACK；通配不重叠组合、3+ consumer、同一consumer多pending、NAK/TERM/exhausted、File持久化、TTL/counter/schedules等未验证。WorkQueue重叠创建/update拒绝见S240/S241/S242。其它P0仍缺；Rust总 **311**、参考差分 **206/581**（raw2+official async-nats204，S40–S243）；fmt/clippy/全量/干净WSL通过；**1.0未达到**。
+
 ## [0.261.0] - 2026-12-26
 
 - **为WorkQueue通配/子集filter重叠校验补独立官方证据（S242，无src改动）**：S240验证完全相同filters，S241验证update冲突；`js_filters_overlap`对通配/子集此前只有单元推导。S242 official async-nats Memory JOBS WorkQueue先创建W1 filter jobs.*，再创建W2 literal jobs.a（与jobs.*重叠子集），参考/候选均返回typed code400/ErrorCode(10100) filtered consumer not unique on workqueue stream，W2 absent。1 normalized event PASS，无src改动。
