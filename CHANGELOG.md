@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.273.0] - 2026-12-26
+
+- **为WorkQueue同一consumer多pending乱序ACK逐条移除补独立官方证据（S251，无src改动）**：S243验证两不相交consumer，S236验证Interest单consumer乱序；WorkQueue候选对传入seq直接删除。S251 Memory JOBS WorkQueue单W1 jobs.* fetch A(seq1)/B(seq2)；先ACK B(seq2)即移除seq2留下messages1/bytes23/first_seq1/last_seq2，W1仍pending1/floor0/0；再ACK A(seq1)移除剩余，最终messages0/bytes0/first_seq3/last_seq2，W1 floor stream2/consumer2 ackpending0。参考/候选一致，1 normalized event PASS，无src改动。
+- **边界**：仅单consumer两消息先非头部ACK；3+ pending/重复NAK/延迟redelivery/exhausted/max_ack_pending/多consumer/File组合未验证。其它P0仍缺；Rust总 **319**、参考差分 **214/589**（raw2+official async-nats212，S40–S251）；fmt/clippy/全量/干净WSL通过；**1.0未达到**。
+
 ## [0.272.0] - 2026-12-26
 
 - **为WorkQueue delayed NAK延迟重投再ACK删除补独立官方证据（S250，无src改动）**：S247即时NAK；候选NAK只安排`redeliver_at`不清理存储。S250 official async-nats Memory JOBS WorkQueue W1 jobs.* fetch jobs.one后`AckKind::Nak(Some(200ms))`：NAK后立即stream仍messages1；320ms后再次fetch得到同payload且delivered2；最终ACK删除，state messages0/bytes0/first_seq2/last_seq1、W1 floor stream1/consumer2、ackpending0。参考/候选一致，1 normalized event PASS，无src改动。
