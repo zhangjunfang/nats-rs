@@ -1291,6 +1291,14 @@
 - **先失败后修复**：旧实现inactive移除仅改内存，快照未写，二次重启E2复活（参考false/候选true）。修复让js_expire_inactive_consumers返回bool，维护tick以expired||inactive_removed触发persist_file_streams。测试等待从1.6s放宽至3s，避免上游inactive timer抖动。
 - **实现边界**：仅显式1s阈值named ephemeral pull；默认5s、匿名命名、ephemeral push、activity/计时重置、精确timer/jitter未验证；自定义JSON非上游filestore格式、无fsync/崩溃保证，其余P0未解决。**Rust总296、参考差分191/566（raw2+official async-nats189，S40–S228）**。
 
+### v0.241.0 新增：S230 active ephemeral push interest保留
+
+`s230_active_ephemeral_push_interest_prevents_inactive_removal_official_nats_rs_client_reference_differential`：
+
+- official async-nats 0.53.0 File ORDERS named ephemeral push EP1（durable None、deliver_subject `_INBOX.s230.ephemeral.deliver`、ack_wait30s、inactive_threshold1000ms），`consumer.messages()`订阅、publish orders.live接收ACK，保持订阅1600ms。参考cons1/EP1存在/push_bound=true/delivered1/floor1/ackpending0；候选修复前cons0/consumer-missing。
+- **修复**：js_expire_inactive_consumers对非pull consumer检查deliver_subject的js_has_delivery_interest，有活跃客户端interest则跳过inactive删除；无interest仍按阈值，pull仍应用pending AckWait宽限。1 normalized event PASS。
+- **边界**：无interest到期删除、push queue/group、durable push阈值、default5s、restarttimer/重绑/jitter未验证；自定义JSON/无fsync/完整File业务仍缺；Rust总298、参考差分193/568（raw2+official async-nats191，S40–S230）；1.0未达到。
+
 ### v0.240.0 新增：S229 inactive pull等待pending AckWait宽限
 
 `s229_file_ephemeral_inactive_wait_respects_pending_ack_wait_official_nats_rs_client_reference_differential`：

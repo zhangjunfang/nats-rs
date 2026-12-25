@@ -1,8 +1,14 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-25（Asia/Shanghai）
-评估基线：`nats-rs v0.240.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.241.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.241.0 状态更新：active ephemeral push interest保留（S230）
+
+- **问题与修复**：inactive维护未识别push delivery interest。上游deleteNotActive对push `o.active`直接保留；候选按阈值删除活跃EP1。修复：js_expire_inactive_consumers对非pull检查deliver_subject的js_has_delivery_interest，有interest跳过；无interest仍按阈值，pull仍应用pending AckWait宽限。
+- **S230官方typed+HTTP `/jsz`**：File ORDERS named ephemeral push EP1（durable None、deliver_subject、ack_wait30s、inactive1000ms），订阅并收orders.live ACK，保持订阅1600ms：参考cons1/EP1存在/push_bound=true/delivered1/floor1/ackpending0；候选修复前cons0/consumer-missing，修复后一致。1 normalized event PASS。
+- **限制**：无interest push到期删除、queue/group、durable push默认阈值、restart timer/重绑/抖动未独立验证；自定义JSON/无fsync/完整File业务仍缺，**1.0未达到**。Rust总298、参考差分193/568（raw2+official async-nats191，S40–S230）；fmt/clippy/全量/干净WSL通过。
 
 ## v0.240.0 状态更新：inactive pull等待pending AckWait宽限（S229）
 
@@ -95,7 +101,7 @@
 
 ## 执行门禁
 
-1. **当前已通过**：Rust 原生测试 + 官方 `async-nats 0.53.0` 对官方 `nats-server v2.15.4` 的参考差分；干净 WSL 环境每版重跑，证据在 `artifacts/verification/v0.240.0/summary.json`。
+1. **当前已通过**：Rust 原生测试 + 官方 `async-nats 0.53.0` 对官方 `nats-server v2.15.4` 的参考差分；干净 WSL 环境每版重跑，证据在 `artifacts/verification/v0.241.0/summary.json`。
 2. **1.0 前置**：补齐持久化、集群、完整 JetStream、完整账户安全/传输/配置与监控等 P0 能力，并用官方参考差分覆盖核心业务场景；在此之前不得把 `0.x` 或局部通过称为 1.0。
 3. **达到 1.0 后**：执行多语言官方客户端测试并修复暴露的问题；随后集中重构；之后执行性能 A/B 与各场景阈值，全部有干净可复现证据后再发布 `1.0.0`。
 4. 本评估不改变当前每轮的发布流程：保持 `0.x` 版本、代码/文档/标签同步、干净 WSL 验证、推送 GitHub。

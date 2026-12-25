@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.241.0] - 2026-12-25
+
+- **修复active ephemeral push consumer被inactive维护错误删除（S230）**：`js_expire_inactive_consumers`只判断阈值（S229增加pull pending宽限），未识别push delivery interest为活跃。上游`server/consumer.go updateDeliveryInterest/deleteNotActive`对push模式若`o.active`直接保留；只有当无interest时timer才删除。候选File ORDERS named ephemeral push EP1（inactive_threshold1000ms）有活跃subscription并收消息后，1600ms时已被维护循环删除；参考仍consumers1/push_bound=true。
+- **S230官方typed+HTTP `/jsz`（先失败后修复）**：official async-nats 0.53.0 File ORDERS创建named ephemeral push EP1（durable None、deliver_subject `_INBOX.s230.ephemeral.deliver`、ack_wait30s、inactive_threshold1000ms），`consumer.messages()`订阅，`orders.live` payload active-push发布、接收并ACK。空闲1600ms且保持订阅：参考consumers=1、EP1存在、typed info push_bound=true/durable None/threshold1000/ackpending0/delivered1/floor1。候选修复前consumers=0/get_consumer consumer-missing。修复：js_expire_inactive_consumers对非pull（push）consumer检查deliver_subject的当前客户端interest，若js_has_delivery_interest为true则永不因inactive删除；无interest仍按阈值，pull仍走S229 pending AckWait宽限。修复后参考/候选一致，1 normalized event PASS。
+- **边界/未达1.0**：仅验证单节点File named ephemeral push在活跃subscription下不被删；无interest到期删除、恢复后重新绑定前后timer、push_group/queue、durable push阈值、默认5s、精确timer/抖动、restart状态等未独立验证。自定义JSON/无fsync崩溃一致性/完整File业务/异步flush/复制集群等P0仍缺；Rust总 **298**、参考差分 **193/568**（raw2+official async-nats191，S40–S230）；fmt/clippy/全量回归/干净WSL通过；后置门禁不启动。
+
 ## [0.240.0] - 2026-12-25
 
 - **修复恢复后的 File ephemeral pull consumer 忽略 pending AckWait 而过早按 inactive_threshold 删除（S229）**：S228 已有后台 inactive 删除持久化，但 `js_expire_inactive_consumers` 仅判断 `now-inactive_since >= threshold`，未考虑未ACK pending。上游 `server/consumer.go deleteNotActive` 的 pull 分支会先检查有效 waiting 请求，再对 pending 取 `p.Timestamp + ackWait + dthresh` 的最大到期时间，没有等待请求时先等到最后 pending 可能耗尽 AckWait，再从未活跃阈值倒计时；push 模式只看 delivery interest，不应用 pending grace。

@@ -4195,6 +4195,12 @@ fn js_expire_inactive_consumers(state: &mut State) -> bool {
                 .get("deliver_subject")
                 .and_then(Value::as_str)
                 .is_none_or(str::is_empty);
+            let push_has_interest = !is_pull
+                && consumer
+                    .config
+                    .get("deliver_subject")
+                    .and_then(Value::as_str)
+                    .is_some_and(|subject| js_has_delivery_interest(state, subject));
             let effective_threshold = if threshold > 0 {
                 threshold
             } else if !durable {
@@ -4215,6 +4221,7 @@ fn js_expire_inactive_consumers(state: &mut State) -> bool {
             if effective_threshold > 0
                 && now.saturating_duration_since(consumer.inactive_since) >= threshold_duration
                 && pending_grace_elapsed
+                && !push_has_interest
             {
                 expired.push((stream_name.clone(), consumer_name.clone()));
             }

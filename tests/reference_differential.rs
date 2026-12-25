@@ -17481,6 +17481,87 @@ async fn run_official_file_ephemeral_inactive_pending_suite(
     result
 }
 
+async fn run_official_file_ephemeral_push_active_interest_suite(
+    binary: &Path,
+    port: u16,
+    monitor: u16,
+    dir: &Path,
+) -> Value {
+    if let Err(error) = std::fs::create_dir_all(dir) {
+        panic!("create {}: {error}", dir.display());
+    }
+    let server = start_file_restart_server(binary, port, monitor, dir).await;
+    let client = async_nats::connect(format!("nats://127.0.0.1:{port}"))
+        .await
+        .expect("connect active ephemeral push server");
+    let js = async_nats::jetstream::new(client.clone());
+    let stream = js
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::File,
+            allow_direct: true,
+            ..Default::default()
+        })
+        .await
+        .expect("create file stream for active ephemeral push");
+    let consumer: async_nats::jetstream::consumer::PushConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::push::Config {
+            name: Some("EP1".to_owned()),
+            deliver_subject: "_INBOX.s230.ephemeral.deliver".to_owned(),
+            deliver_policy: async_nats::jetstream::consumer::DeliverPolicy::All,
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            filter_subject: "orders.>".to_owned(),
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ack_wait: Duration::from_secs(30),
+            inactive_threshold: Duration::from_millis(1000),
+            ..Default::default()
+        })
+        .await
+        .expect("create named ephemeral push consumer with 1s inactive threshold");
+    let mut messages = consumer
+        .messages()
+        .await
+        .expect("subscribe active ephemeral push deliver subject");
+    wait_push_bound(monitor);
+    official_publish(&js, "orders.live", b"active-push").await;
+    let message = tokio::time::timeout(Duration::from_secs(2), messages.next())
+        .await
+        .expect("active ephemeral push delivery timed out")
+        .expect("active ephemeral push messages ended")
+        .expect("active ephemeral push delivery failed");
+    assert_eq!(message.payload.as_ref(), b"active-push");
+    official_ack(&client, &message).await;
+    tokio::time::sleep(Duration::from_millis(1600)).await;
+    let mut result = json!({});
+    result["consumers_after_idle_1600ms"] = http_json(monitor, "/jsz?consumers=1")
+        .get("consumers")
+        .cloned()
+        .unwrap_or(Value::Null);
+    let still_present: Result<async_nats::jetstream::consumer::PushConsumer, _> =
+        stream.get_consumer("EP1").await;
+    if let Ok(mut present) = still_present {
+        result["present_after_idle"] = json!(true);
+        let info = present
+            .info()
+            .await
+            .expect("typed still-active ephemeral push info");
+        result["info_after_idle"] = typed_consumer_snapshot(info);
+        drop(present);
+    } else {
+        result["present_after_idle"] = json!(false);
+        result["info_after_idle"] = json!("consumer-missing");
+    }
+    drop(message);
+    drop(messages);
+    drop(consumer);
+    drop(stream);
+    drop(js);
+    drop(client);
+    drop(server);
+    result
+}
+
 async fn run_official_rate_limit_nak_reserved_redelivery_suite(
     binary: &Path,
     client_port: u16,
@@ -24959,6 +25040,45 @@ async fn s229_file_ephemeral_inactive_wait_respects_pending_ack_wait_official_na
     assert_eq!(a["present_after_removed_restart"], false);
     eprintln!(
         "S229 official typed File ORDERS named ephemeral pull E3 ack_wait500ms/inactive_threshold1000ms fetches one pending without ACK, stops/restarts; reference keeps E3 with pending beyond1250ms (ack wait contributes to inactive grace) then removes by2950ms and deletion persists across another restart; reference/candidate match: PASS"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s230_active_ephemeral_push_interest_prevents_inactive_removal_official_nats_rs_client_reference_differential()
+ {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s230");
+    let ports = four_ports();
+    let a = run_official_file_ephemeral_push_active_interest_suite(
+        &reference,
+        ports[0],
+        ports[1],
+        &dir.join("reference"),
+    )
+    .await;
+    let b = run_official_file_ephemeral_push_active_interest_suite(
+        &candidate,
+        ports[2],
+        ports[3],
+        &dir.join("candidate"),
+    )
+    .await;
+    let _ = std::fs::remove_dir_all(&dir);
+    if a != b {
+        let mut d = Vec::new();
+        json_differences(&a, &b, "", &mut d);
+        panic!("S230 mismatch: {d:#?}");
+    }
+    assert_eq!(a["consumers_after_idle_1600ms"], 1);
+    assert_eq!(a["present_after_idle"], true);
+    assert_eq!(a["info_after_idle"]["name"], "EP1");
+    assert_eq!(a["info_after_idle"]["durable_name"], Value::Null);
+    assert_eq!(a["info_after_idle"]["inactive_threshold_ms"], 1000);
+    assert_eq!(a["info_after_idle"]["num_ack_pending"], 0);
+    eprintln!(
+        "S230 official typed File ORDERS named ephemeral push EP1 inactive_threshold1000ms with live deliver-subject interest receives and ACKs orders.live, remains subscribed 1600ms later; reference and candidate keep EP1 consumers=1 push_bound=true ackpending0; PASS"
     );
 }
 
