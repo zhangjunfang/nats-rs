@@ -1,32 +1,32 @@
-# 验证方法与 v0.265.0 结果
+# 验证方法与 v0.266.0 结果
 
 验证日期：2026-12-25（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
-## v0.265.0（S231）本轮记录
+## v0.266.0（S231）本轮记录
 
 - **范围**：为无interest ephemeral push到期删除及持久化补官方证据S231；无src改动。
 - **S231**：official async-nats File ORDERS named ephemeral push EP0（durable None、deliver_subject `_INBOX.s231.unused.deliver`、ack_wait30s、inactive_threshold1000ms）创建后不订阅；1700ms后参考/候选 `/jsz?consumers=1` consumers0、typed get_consumer缺失；停止重启仍缺失。1 normalized event PASS。
-- 边界：仅无interest named ephemeral push显式1s；publish无interest、queue/group、durable/default5s/restart重绑/jitter未验证。v0.265.0首次建立原生Windows定向证据：便携w64devkit提供dlltool/gcc+workspace TMP+libgcc_eh兼容archive，编译nats-rs.exe，用官方Windows exe v2.15.4原生运行S230/S231通过（2/192filtered）；全量/干净重建仍WSL。Rust总299、参考差分194/569（raw2+official async-nats192，S40–S231）；干净WSL通过，证据`artifacts/verification/v0.265.0/`；1.0未达到。
+- 边界：仅无interest named ephemeral push显式1s；publish无interest、queue/group、durable/default5s/restart重绑/jitter未验证。v0.266.0首次建立原生Windows定向证据：便携w64devkit提供dlltool/gcc+workspace TMP+libgcc_eh兼容archive，编译nats-rs.exe，用官方Windows exe v2.15.4原生运行S230/S231通过（2/192filtered）；全量/干净重建仍WSL。Rust总299、参考差分194/569（raw2+official async-nats192，S40–S231）；干净WSL通过，证据`artifacts/verification/v0.266.0/`；1.0未达到。
 
 ## v0.241.0（S230）记录
 
 - **范围**：修复active ephemeral push consumer被inactive维护误删；push consumer的deliver_subject存在客户端interest时跳过inactive删除。新增S230。
 - **S230先失败后修复**：official async-nats 0.53.0 File ORDERS named ephemeral push EP1（durable None、deliver_subject `_INBOX.s230.ephemeral.deliver`、ack_wait30s、inactive_threshold1000ms），订阅、publish orders.live接收并ACK，保持订阅1600ms；参考cons1/EP1存在/push_bound=true/delivered1/floor1/ackpending0；候选修复前cons0/consumer-missing，修复后一致。1 normalized event PASS。
-- **未覆盖/限制**：无interest的ephemeral push到期删除、push queue/group、durable push阈值、default5s、restart timer/重绑/jitter未独立验证；自定义JSON/无fsync/完整File业务/复制集群仍缺。Rust总298、参考差分193/568（raw2+official async-nats191，S40–S230）；fmt/clippy/全量/干净WSL通过，证据`artifacts/verification/v0.265.0/`；**1.0未达到**。
+- **未覆盖/限制**：无interest的ephemeral push到期删除、push queue/group、durable push阈值、default5s、restart timer/重绑/jitter未独立验证；自定义JSON/无fsync/完整File业务/复制集群仍缺。Rust总298、参考差分193/568（raw2+official async-nats191，S40–S230）；fmt/clippy/全量/干净WSL通过，证据`artifacts/verification/v0.266.0/`；**1.0未达到**。
 
 ## v0.240.0（S229）记录
 
 - **范围**：修复恢复后的File ephemeral pull consumer在仍有未ACK pending时忽略AckWait、仅按inactive_threshold提前删除；新增pull pending grace `now-delivered_at >= ack_wait + effective_threshold`，push仍由interest控制。
 - **S229先失败后修复**：official async-nats 0.53.0 File ORDERS named ephemeral E3（durable None、ack_wait500ms、inactive_threshold1000ms），publish `pending-inactive` fetch一条不ACK，100ms后停止同目录重启；两侧typed恢复E3/delivered1/1/ackpending1。重启后1250ms HTTP `/jsz?consumers=1`参考1候选修复前0；修复后1；2950ms两侧0，第二次重启仍无E3。1 normalized event PASS。
-- **未覆盖/限制**：上游pull dthresh随机100–1000ms未模拟，仅宽裕观察时点；多pending不同AckWait/backoff/exhausted/重投时间戳/等待heartbeat/live activity/default5s阈值未覆盖；自定义JSON/无fsync/崩溃与完整File业务仍缺。Rust总297、参考差分192/567（raw2+official async-nats190，S40–S229）；fmt/clippy/全量/干净WSL通过，证据`artifacts/verification/v0.265.0/`；**1.0未达到**。
+- **未覆盖/限制**：上游pull dthresh随机100–1000ms未模拟，仅宽裕观察时点；多pending不同AckWait/backoff/exhausted/重投时间戳/等待heartbeat/live activity/default5s阈值未覆盖；自定义JSON/无fsync/崩溃与完整File业务仍缺。Rust总297、参考差分192/567（raw2+official async-nats190，S40–S229）；fmt/clippy/全量/干净WSL通过，证据`artifacts/verification/v0.266.0/`；**1.0未达到**。
 
 ## v0.239.0（S228）记录
 
 - **范围**：File storage ephemeral inactive删除结果持久化；真实src改动为js_expire_inactive_consumers返回bool并在维护tick按expired||inactive_removed持久化File快照。
 - **先失败后修复**：S228首跑差异present_after_removed_and_restarted：参考false、候选true；after_idle_monitor_consumers在加入修复后的中间调试运行曾出现参考1/候选0，放宽等待为3000ms后稳定一致，暴露上游inactive timer延迟/抖动边界。
 - **S228**：official async-nats 0.53.0 File ORDERS创建named ephemeral pull E2（durable None、inactive_threshold1000ms、ack_wait30s）；停止重启后恢复；空闲3000ms仅HTTP /jsz?consumers=1观察consumers0；再次停止重启get_consumer E2不存在。参考/候选一致，1 normalized event PASS。
-- **限制/门禁**：仅显式1s阈值named ephemeral pull到期删除+二次重启；默认5s、匿名命名、ephemeral push、重启后activity/计时重置、精确timer/jitter未验证。自定义JSON/无fsync/非上游格式，waiting/heartbeat/rate、完整File、async flush、复制集群未完成。Rust总296（reference differential191、566 events），干净WSL证据在`artifacts/verification/v0.265.0/`；**1.0未达到**。
+- **限制/门禁**：仅显式1s阈值named ephemeral pull到期删除+二次重启；默认5s、匿名命名、ephemeral push、重启后activity/计时重置、精确timer/jitter未验证。自定义JSON/无fsync/非上游格式，waiting/heartbeat/rate、完整File、async flush、复制集群未完成。Rust总296（reference differential191、566 events），干净WSL证据在`artifacts/verification/v0.266.0/`；**1.0未达到**。
 
 ## v0.238.0（S227）本轮记录
 

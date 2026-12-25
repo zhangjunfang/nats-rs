@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.266.0] - 2026-12-26
+
+- **为Interest retention非匹配consumer不阻止已确认消息删除补独立官方证据（S246，无src改动）**：S233验证publish根据matching filter interest决定存储，S235/S236验证匹配consumer ACK清理；候选清理判定仅匹配filter的consumer需确认。S246 Memory ORDERS subjects orders.*,events.* Interest，C1 filter orders.*、C2 filter events.*；publish/fetch/ACK orders.one by C1后参考/候选删除消息，state messages0/bytes0/first_seq2/last_seq1，C1 floor1/1 ackpending0，C2 floor0/0 num_pending0 num_ack_pending0。1 normalized event PASS，无src改动。
+- **边界**：仅两consumer非匹配filter、单条orders message、ACK；C2后续匹配events消息+混合ACK/多consumer节奏/backoff/exhausted/TERM/File持久化等未独立验证。其它P0仍缺；Rust总 **314**、参考差分 **209/584**（raw2+official async-nats207，S40–S246）；fmt/clippy/全量/干净WSL通过；**1.0未达到**。
+
 ## [0.265.0] - 2026-12-26
 
 - **为Interest retention TERM移除消息补独立官方证据（S245，无src改动）**：S234/S236验证ACK清理；TERM与其他终结ack同样使Interest consumer失去兴趣。S245 official async-nats Memory ORDERS Interest C1 filter orders.* fetch orders.one后发送`AckKind::Term`：参考/候选均清除消息，state messages0/bytes0/first_seq2/last_seq1，C1 floor1/1/ackpending0。1 normalized event PASS，无src改动。
