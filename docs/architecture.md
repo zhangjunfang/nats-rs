@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.229.0）
+# 架构与并发模型（v0.230.0）
 
 ## 模块
 
@@ -90,6 +90,14 @@ Arc<ServerShared>
 | `client.mperms/checkDenySub` | `PermissionsConfig::denies_delivery`，在 `State::deliver` 中检查 |
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
+
+## v0.230.0 的 File storage durable pull consumer 恢复（S219，受限子集）
+
+- **上游依据**：`server/consumer.go` 的 `writeStoreStateUnlocked` 保存Delivered/AckFloor/Pending/Redelivered，`readStoredState`/`applyState`恢复；`server/filestore.go` 的 `consumerFileStore.Update`持久化consumer state，流元数据恢复时recover consumer；单机重启后durable consumer继续存在。
+- **快照**：`PersistedFileStream.consumers` 使用`#[serde(default)]`，保持现有版本1快照兼容。仅durable pull consumer（`durable_name`非空且无`deliver_subject`）写入；保存config、created、filters、next_seq/skip状态、delivered/ack_floor序列与last_active、pending的序号/交付次数/绝对unix毫秒`delivered_at`和`redeliver_at`/exhausted/store_pending。
+- **恢复**：`load_file_streams`在accept前恢复consumer并在`js_unix_ms_to_instant`把绝对时间换回`Instant`；durable pull config可被后续`CONSUMER.INFO`与fetch继续使用。`waiting_count`重置0，rate token/reservation重置，ephemeral/push consumer与dedup不写入。
+- **持久化时点**：JetStream API调用后及成功File publish后已调用`persist_file_streams`；`$JS.ACK.*`状态变更路径在`js_ack`后新增调用，覆盖ACK/NAK/TERM/WPI引起的pending/floor变化。该自定义JSON仍为同步tmp+rename，不是上游文件格式，无fsync/崩溃一致性。
+- **S219**：official async-nats typed File ORDERS创建durable pull C1，fetch two/ACK one后delivered2/2、floor1/1、pending1；重启参考恢复相同状态，候选修复前consumer缺失；修复后fetch three并ACK、用旧reply ACK原pending two，floor3/3、pending0，第二次重启后仍恢复。1 normalized event PASS。
 
 ## v0.229.0 的 File storage 记录计费（S218，修复记录大小差异）
 

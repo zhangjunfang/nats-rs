@@ -111,6 +111,12 @@ v0.31–v0.41 积累的 `tests/differential/*.py` 与 `tests/interop/*.py`（nat
 - `scripts/clean-rust-test.sh`在全新`mktemp`工作根/CARGO_HOME/target中运行fmt、clippy `-D warnings`、全部Rust测试、版本文档检查、release构建、官方参考差分；证据在`artifacts/verification/v0.163.0/`。
 - 仍为单节点内存子集，1.0未达到；历史Python辅助套件未在当前Rust-only干净验证计为通过。
 
+## 62. v0.230.0 实测
+
+- Rust总 **287通过、0失败**（reference differential182）；参考差分 **182测试 / 557 normalized events**（raw Rust2/22 + official async-nats180/S40–S219）。
+- S219（1 normalized event）实现File storage durable pull consumer状态持久化：仅durable pull的config/filter/next_seq/skip/delivered/ack_floor/pending与绝对投递时间保存于自定义JSON版本1快照；`$JS.ACK.*`后也persist。official typed验证C1停止重启恢复delivered2/2、floor1/1、ackpending1、pending1；ACK后floor3/3、pending0在第二次停止重启后保持。
+- **未达1.0**：ephemeral/push consumer、dedup、waiting/heartbeat、定时器、rate reservation未恢复；自定义JSON/无fsync/非上游filestore格式；重启后ack_wait重投相位未独立验证；完整File语义与复制集群仍是P0。fmt/clippy/全量/干净WSL通过，证据`artifacts/verification/v0.230.0/`。
+
 ## 61. v0.229.0 实测
 
 - Rust总 **286通过、0失败**（reference differential181）；参考差分 **181测试 / 556 normalized events**（raw Rust2/22 + official async-nats179/S40–S218）。

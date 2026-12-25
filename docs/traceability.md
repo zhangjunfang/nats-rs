@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.229.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.230.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1890,6 +1890,14 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **覆盖目的**：v0.213.0在STREAM.UPDATE schedule启用分支加入有效discard=="new"拒绝但未单独官方验证；上游stream.go checkStreamCfg对更新后的cfg在AllowMsgSchedules且DiscardNew时返回NewJSStreamInvalidConfigError("message scheduling cannot use discard new")（code500/err_code10052）。
 - **S203**：official async-nats创建普通memory ORDERS allow_message_schedules=false/discard Old；typed update同时设allow_message_schedules=true、discard New，参考typed错误JetStream code500/ErrorCode(10052)/description message scheduling cannot use discard new，typed get_stream info保持discard Old、allow_message_schedules=false、allow_rollup=false、deny_purge=false。候选现有v0.213.0新校验与参考完全一致，1 normalized event PASS。
 - **当前基线v0.214.0**：Rust总**271**、参考差分**166/541**（raw2+official async-nats164，S40–S203）；fmt/clippy/全量回归/干净WSL通过；版本v0.214.0、44场景/220图；**不是1.0**。真实File storage仍为已确认P0。
+
+## v0.230.0（S219：File storage durable pull consumer 状态恢复）
+
+- **上游依据**：`server/consumer.go` `writeStoreStateUnlocked`/`readStoredState`/`applyState`；`server/filestore.go` `consumerFileStore.Update`/state编码与recover；durable consumer重启后config/state继续存在。上游pending保存墙钟timestamp，恢复以ack_wait继续计时。
+- **先失败后修复**：S219参考重启后C1 delivered2/2、floor1/1、ackpending1、pending1，候选consumer-missing；后续ACK参考floor3/3/pending0，候选not-run。
+- **实现**：PersistedFileStream新增`#[serde(default)] consumers`；仅durable pull保存config/filter/next_seq/skip/delivered/ack_floor/last_active及pending(seq、consumer_seq、deliveries、绝对unix毫秒delivered_at/redeliver_at、exhausted、store_pending)。load在accept前恢复consumer、时间转Instant、waiting_count=0并重置rate状态；`$JS.ACK.*`后调用persist。ephemeral/push与dedup不持久化。
+- **S219**：official async-nats typed File C1两次停止重启：delivered2/2、floor1/1、ackpending1、pending1恢复；fetch three/ACK及用旧reply ACK原pending two后floor3/3、pending0；第二次重启仍floor3/3、pending0，1 normalized event PASS。Rust总287、参考差分182/557（raw2+official async-nats180，S40–S219）。
+- **未达1.0**：自定义JSON非上游filestore/consumer-state格式；无fsync/目录同步/崩溃/写失败恢复；ephemeral/push consumer、dedup、waiting/heartbeat、定时器、rate reservation未恢复；重启后ack_wait重投相位未独立验证；完整File业务、async flush、复制/集群未完成。
 
 ## v0.229.0（S218：File storage 记录大小与 max_bytes 计费）
 

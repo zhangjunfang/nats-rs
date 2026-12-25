@@ -16247,6 +16247,155 @@ async fn run_official_file_record_bytes_suite(
     result
 }
 
+fn typed_pull_consumer_snapshot(info: &async_nats::jetstream::consumer::Info) -> Value {
+    json!({
+        "stream_name": info.stream_name,
+        "name": info.name,
+        "durable_name": info.config.durable_name,
+        "filter_subject": info.config.filter_subject,
+        "ack_wait_ms": info.config.ack_wait.as_millis() as u64,
+        "delivered_consumer": info.delivered.consumer_sequence,
+        "delivered_stream": info.delivered.stream_sequence,
+        "ack_floor_consumer": info.ack_floor.consumer_sequence,
+        "ack_floor_stream": info.ack_floor.stream_sequence,
+        "num_ack_pending": info.num_ack_pending,
+        "num_redelivered": info.num_redelivered,
+        "num_waiting": info.num_waiting,
+        "num_pending": info.num_pending,
+    })
+}
+
+async fn run_official_file_durable_consumer_restart_suite(
+    binary: &Path,
+    port: u16,
+    monitor: u16,
+    dir: &Path,
+) -> Value {
+    if let Err(error) = std::fs::create_dir_all(dir) {
+        panic!("create {}: {error}", dir.display());
+    }
+    let first = start_file_restart_server(binary, port, monitor, dir).await;
+    let client = async_nats::connect(format!("nats://127.0.0.1:{port}"))
+        .await
+        .expect("connect first");
+    let js = async_nats::jetstream::new(client.clone());
+    let stream = js
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::File,
+            allow_direct: true,
+            ..Default::default()
+        })
+        .await
+        .expect("create file stream for consumer restart");
+    for payload in [b"one".as_slice(), b"two".as_slice(), b"three".as_slice()] {
+        official_publish(&js, "orders.new", payload).await;
+    }
+    let mut consumer: async_nats::jetstream::consumer::PullConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("C1".to_owned()),
+            deliver_policy: async_nats::jetstream::consumer::DeliverPolicy::All,
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            filter_subject: "orders.>".to_owned(),
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ack_wait: Duration::from_secs(30),
+            ..Default::default()
+        })
+        .await
+        .expect("create durable file pull consumer");
+    let messages = official_pull_batch(&consumer, 2).await;
+    assert_eq!(messages[0].payload.as_ref(), b"one");
+    assert_eq!(messages[1].payload.as_ref(), b"two");
+    let pending_reply = messages[1]
+        .reply
+        .clone()
+        .expect("second message ack reply")
+        .to_string();
+    official_ack(&client, &messages[0]).await;
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    let before_info = consumer
+        .info()
+        .await
+        .expect("typed consumer info before restart");
+    let before = typed_pull_consumer_snapshot(before_info);
+    drop(consumer);
+    drop(stream);
+    drop(js);
+    drop(client);
+    drop(first);
+    let port2 = free_port();
+    let monitor2 = free_port();
+    let second = start_file_restart_server(binary, port2, monitor2, dir).await;
+    let client2 = async_nats::connect(format!("nats://127.0.0.1:{port2}"))
+        .await
+        .expect("connect restarted");
+    let js2 = async_nats::jetstream::new(client2.clone());
+    let stream2 = js2
+        .get_stream("ORDERS")
+        .await
+        .expect("get restarted stream");
+    let recovered: Result<async_nats::jetstream::consumer::PullConsumer, _> =
+        stream2.get_consumer("C1").await;
+    let mut result = json!({
+        "before_restart": before,
+    });
+    if let Ok(mut recovered_consumer) = recovered {
+        let info_after = recovered_consumer
+            .info()
+            .await
+            .expect("typed consumer info after restart");
+        result["after_restart"] = typed_pull_consumer_snapshot(info_after);
+        let third = official_pull_any(&recovered_consumer).await;
+        assert_eq!(third.payload.as_ref(), b"three");
+        official_ack(&client2, &third).await;
+        client2
+            .publish(pending_reply, "+ACK".into())
+            .await
+            .expect("ack original pending message after restart");
+        client2.flush().await.expect("flush post-restart ack");
+        tokio::time::sleep(Duration::from_millis(80)).await;
+        let after_ack = recovered_consumer
+            .info()
+            .await
+            .expect("typed consumer info after post-restart ack");
+        result["after_post_restart_ack"] = typed_pull_consumer_snapshot(after_ack);
+        drop(recovered_consumer);
+        drop(stream2);
+        drop(js2);
+        drop(client2);
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        drop(second);
+        let port3 = free_port();
+        let monitor3 = free_port();
+        let third_server = start_file_restart_server(binary, port3, monitor3, dir).await;
+        let client3 = async_nats::connect(format!("nats://127.0.0.1:{port3}"))
+            .await
+            .expect("connect second restart");
+        let js3 = async_nats::jetstream::new(client3.clone());
+        let stream3 = js3
+            .get_stream("ORDERS")
+            .await
+            .expect("get stream after second restart");
+        let mut recovered_again: async_nats::jetstream::consumer::PullConsumer = stream3
+            .get_consumer("C1")
+            .await
+            .expect("get durable consumer after second restart");
+        let info_again = recovered_again
+            .info()
+            .await
+            .expect("typed consumer info after second restart");
+        result["after_second_restart"] = typed_pull_consumer_snapshot(info_again);
+        drop(client3);
+        drop(third_server);
+    } else {
+        result["after_restart"] = json!("consumer-missing");
+        result["after_post_restart_ack"] = json!("not-run");
+        result["after_second_restart"] = json!("not-run");
+    }
+    result
+}
+
 async fn run_official_rate_limit_nak_reserved_redelivery_suite(
     binary: &Path,
     client_port: u16,
@@ -23249,6 +23398,48 @@ async fn s218_file_storage_uses_file_record_size_for_state_bytes_and_max_bytes_o
     assert_eq!(a["fit_last_seq_after_restart"], 1);
     eprintln!(
         "S218 File storage ORDERS record is 51 bytes (subject 8 + payload 13 + upstream file record framing); max_bytes=51 accepts it, max_bytes=49 rejects with typed code503/ErrorCode(10077) maximum bytes exceeded, and the 51-byte state persists across restart; reference/candidate match: PASS"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s219_file_storage_durable_pull_consumer_survives_restart_official_nats_rs_client_reference_differential()
+ {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s219");
+    let ports = four_ports();
+    let a = run_official_file_durable_consumer_restart_suite(
+        &reference,
+        ports[0],
+        ports[1],
+        &dir.join("reference"),
+    )
+    .await;
+    let b = run_official_file_durable_consumer_restart_suite(
+        &candidate,
+        ports[2],
+        ports[3],
+        &dir.join("candidate"),
+    )
+    .await;
+    let _ = std::fs::remove_dir_all(&dir);
+    if a != b {
+        let mut d = Vec::new();
+        json_differences(&a, &b, "", &mut d);
+        panic!("S219 file durable consumer restart mismatch: {d:#?}");
+    }
+    assert_eq!(a["before_restart"]["delivered_consumer"], 2);
+    assert_eq!(a["before_restart"]["ack_floor_consumer"], 1);
+    assert_eq!(a["before_restart"]["num_ack_pending"], 1);
+    assert_eq!(a["after_restart"]["num_ack_pending"], 1);
+    assert_eq!(a["after_post_restart_ack"]["ack_floor_consumer"], 3);
+    assert_eq!(a["after_post_restart_ack"]["num_ack_pending"], 0);
+    assert_eq!(a["after_second_restart"]["ack_floor_consumer"], 3);
+    assert_eq!(a["after_second_restart"]["num_ack_pending"], 0);
+    assert_eq!(a["after_second_restart"]["num_pending"], 0);
+    eprintln!(
+        "S219 File storage durable pull consumer C1 survives two stop/restarts: config, delivered2/pending1/ack floor1 restored, third delivery ACK plus original pending ACK advance floor3/pending0 and persist across second restart; reference/candidate match: PASS"
     );
 }
 

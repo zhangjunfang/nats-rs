@@ -1,7 +1,14 @@
-# 验证方法与 v0.229.0 结果
+# 验证方法与 v0.230.0 结果
 
 验证日期：2026-12-25（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
+
+## v0.230.0（S219）本轮记录
+
+- **范围**：File storage durable pull consumer状态持久化；在现有自定义版本1 JSON快照stream下增加可选consumers，并在`$JS.ACK.*`后持久化。
+- **先失败后修复**：S219首跑参考/候选差异：`after_restart`参考恢复完整C1（delivered2/2、floor1/1、num_ack_pending1、num_pending1、ack_wait30000ms、durable_name C1）而候选`consumer-missing`；`after_post_restart_ack`参考floor3/3/pending0，候选`not-run`。
+- **S219**：official async-nats 0.53.0 File ORDERS创建durable pull C1；publish one/two/three，fetch two并ACK one，state delivered2/2、floor1/1、ackpending1、pending1；停止重启后保持；fetch three/ACK three、用重启前reply ACK原pending two，floor3/3、ackpending0、pending0；第二次停止重启后仍floor3/3、ackpending0、pending0。参考/候选一致，1 normalized event PASS。
+- **限制/门禁**：仅durable pull consumer（durable_name非空、无deliver_subject）的config/state/pending；ephemeral/push consumer、dedup、waiting/heartbeat、redelivery timer、rate reservation不恢复；自定义JSON/毫秒时间戳非上游filestore/consumer state格式，无fsync/崩溃保证；本测试不单独证明重启后ack_wait重投相位。Rust总287（reference differential182、557 events），干净WSL证据在`artifacts/verification/v0.230.0/`；**1.0未达到**。
 
 ## v0.229.0（S218）本轮记录
 

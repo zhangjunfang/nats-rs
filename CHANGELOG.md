@@ -2,6 +2,14 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.230.0] - 2026-12-25
+
+- **File storage durable pull consumer 状态持久化（S219，受限子集）**：在版本1自定义JSON File快照的每个File stream中增加可选`consumers`（旧快照缺省为空）。仅持久化durable pull consumer（`durable_name`非空且无`deliver_subject`）：name/config/created/filter_subjects/next_seq/skip_list/skip_resume、delivered consumer/stream、ack_floor与last_active、ack_last_active，以及pending的stream_seq/consumer_seq/first_consumer_seq/deliveries/绝对投递时间/redeliver_at/exhausted/store_pending。启动在accept前恢复consumer；`waiting_count=0`、rate reservation/token重置，ephemeral/push consumer、dedup和运行中计时器不持久化。
+- **持久化时点**：JetStream API调用后与成功File publish后既有快照调用现包含durable pull consumer；`$JS.ACK.*`（ACK/NAK/TERM/WPI）处理完成后新增调用以持久化ack_floor/pending变化。内存stream与未纳入子集的consumer行为不变。
+- **S219官方typed差分（先失败后修复）**：official async-nats 0.53.0 File ORDERS创建durable pull C1（ack_wait30s）；发布one/two/three，fetch两条并ACK one，观察delivered2/2、ack_floor1/1、num_ack_pending1、num_pending1。停止并重启：参考保持相同consumer config与计数，候选修复前consumer缺失；候选修复后继续fetch three、ACK three并用重启前保存的ACK reply ACK原始pending two，floor3/3、ackpending0、pending0，再第二次停止重启仍恢复floor3/3与pending0。参考/候选一致，1 normalized event PASS。
+- **限制/未达1.0**：此轮仅恢复durable pull consumer的上述状态，不证明等待请求/心跳、push consumer timer、ephemeral生命周期、rate reservation、dedup或File业务语义全量1:1；投递时间用自定义JSON毫秒值保存，不是上游consumer state二进制/元数据格式；仍无fsync/断电崩溃与写失败恢复。复制/集群、完整File TTL/retention/schedules/marker、async flush等P0未完成。
+- Rust总 **287**、参考差分 **182/557**（raw2+official async-nats180，S40–S219）；fmt/clippy/全量回归/干净WSL通过；**1.0仍未达到**，后置门禁不启动。
+
 ## [0.229.0] - 2026-12-25
 
 - **File storage 字节计费对齐（S218）**：上游 `server/filestore.go fileStoreMsgSizeRaw` 按磁盘记录计费：无 headers 为 22+subject+payload+8，有 headers 再加 4+headers；此前 `js_record_size` 对所有 storage 都套用内存 store 的 subject+headers+payload+16，导致 File `state.bytes` 与 `max_bytes` 判断偏小。新增 `js_file_record_size` / `js_storage_record_size`，按 storage 分派，并接入 `js_state`、`max_bytes` old 驱逐与 discard=new 拒绝、`/jsz` total bytes。

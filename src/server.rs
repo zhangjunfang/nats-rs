@@ -4,7 +4,7 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
@@ -370,6 +370,13 @@ impl State {
             if saved.config.get("storage").and_then(Value::as_str) != Some("file") {
                 continue;
             }
+            let rate_burst = saved
+                .config
+                .get("max_msg_size")
+                .and_then(Value::as_i64)
+                .filter(|size| *size > 0)
+                .map(|size| size as f64)
+                .unwrap_or(1_048_576.0);
             let messages = saved
                 .messages
                 .into_iter()
@@ -387,6 +394,66 @@ impl State {
                     )
                 })
                 .collect();
+            let consumers = saved
+                .consumers
+                .into_iter()
+                .filter(|saved| js_consumer_is_durable_pull(&saved.config))
+                .map(|saved| {
+                    let pending = saved
+                        .pending
+                        .into_iter()
+                        .map(|pending| {
+                            (
+                                pending.stream_seq,
+                                JsPending {
+                                    consumer_seq: pending.consumer_seq,
+                                    first_consumer_seq: pending.first_consumer_seq,
+                                    deliveries: pending.deliveries,
+                                    delivered_at: js_unix_ms_to_instant(
+                                        pending.delivered_at_unix_ms,
+                                    ),
+                                    redeliver_at: pending
+                                        .redeliver_at_unix_ms
+                                        .map(js_unix_ms_to_instant),
+                                    exhausted: pending.exhausted,
+                                    store_pending: pending.store_pending,
+                                },
+                            )
+                        })
+                        .collect();
+                    (
+                        saved.name.clone(),
+                        JsConsumer {
+                            name: saved.name,
+                            config: saved.config,
+                            created: saved.created,
+                            push_bound: false,
+                            filter_subjects: saved.filter_subjects,
+                            next_seq: saved.next_seq,
+                            skip_list: saved.skip_list,
+                            skip_resume: saved.skip_resume,
+                            delivered_stream_seq: saved.delivered_stream_seq,
+                            delivered_consumer_seq: saved.delivered_consumer_seq,
+                            last_active: saved.last_active,
+                            ack_floor_stream_seq: saved.ack_floor_stream_seq,
+                            ack_floor_consumer_seq: saved.ack_floor_consumer_seq,
+                            ack_last_active: saved.ack_last_active,
+                            pending,
+                            waiting_count: 0,
+                            inactive_since: tokio::time::Instant::now(),
+                            rate_tokens: None,
+                            rate_last_refill: tokio::time::Instant::now(),
+                            rate_bps: 0,
+                            rate_wait_until: None,
+                            rate_reserved_kind: None,
+                            rate_reserved_seq: 0,
+                            rate_reserved_deliveries: 0,
+                            rate_reserved_message: None,
+                            rate_burst,
+                        },
+                    )
+                })
+                .collect();
             self.js_streams.insert(
                 name,
                 JsStream {
@@ -399,7 +466,7 @@ impl State {
                     last_seq: saved.last_seq,
                     first_ts: saved.first_ts,
                     last_ts: saved.last_ts,
-                    consumers: HashMap::new(),
+                    consumers,
                     dedup: HashMap::new(),
                 },
             );
@@ -434,6 +501,48 @@ impl State {
                                 time: message.time.clone(),
                             })
                             .collect(),
+                        consumers: {
+                            let mut consumers: Vec<PersistedFileConsumer> = stream
+                                .consumers
+                                .values()
+                                .filter(|consumer| js_consumer_is_durable_pull(&consumer.config))
+                                .map(|consumer| PersistedFileConsumer {
+                                    name: consumer.name.clone(),
+                                    config: consumer.config.clone(),
+                                    created: consumer.created.clone(),
+                                    filter_subjects: consumer.filter_subjects.clone(),
+                                    next_seq: consumer.next_seq,
+                                    skip_list: consumer.skip_list.clone(),
+                                    skip_resume: consumer.skip_resume,
+                                    delivered_stream_seq: consumer.delivered_stream_seq,
+                                    delivered_consumer_seq: consumer.delivered_consumer_seq,
+                                    last_active: consumer.last_active.clone(),
+                                    ack_floor_stream_seq: consumer.ack_floor_stream_seq,
+                                    ack_floor_consumer_seq: consumer.ack_floor_consumer_seq,
+                                    ack_last_active: consumer.ack_last_active.clone(),
+                                    pending: consumer
+                                        .pending
+                                        .iter()
+                                        .map(|(&stream_seq, pending)| PersistedFilePending {
+                                            stream_seq,
+                                            consumer_seq: pending.consumer_seq,
+                                            first_consumer_seq: pending.first_consumer_seq,
+                                            deliveries: pending.deliveries,
+                                            delivered_at_unix_ms: js_instant_to_unix_ms(
+                                                pending.delivered_at,
+                                            ),
+                                            redeliver_at_unix_ms: pending
+                                                .redeliver_at
+                                                .map(js_instant_to_unix_ms),
+                                            exhausted: pending.exhausted,
+                                            store_pending: pending.store_pending,
+                                        })
+                                        .collect(),
+                                })
+                                .collect();
+                            consumers.sort_by(|left, right| left.name.cmp(&right.name));
+                            consumers
+                        },
                         next_seq: stream.next_seq,
                         first_seq: stream.first_seq,
                         last_seq: stream.last_seq,
@@ -492,11 +601,46 @@ struct PersistedFileStream {
     config: Value,
     created: String,
     messages: Vec<PersistedFileMessage>,
+    #[serde(default)]
+    consumers: Vec<PersistedFileConsumer>,
     next_seq: u64,
     first_seq: u64,
     last_seq: u64,
     first_ts: Option<String>,
     last_ts: Option<String>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct PersistedFileConsumer {
+    name: String,
+    config: Value,
+    created: String,
+    filter_subjects: Vec<String>,
+    next_seq: u64,
+    skip_list: Vec<u64>,
+    skip_resume: u64,
+    delivered_stream_seq: u64,
+    delivered_consumer_seq: u64,
+    #[serde(default)]
+    last_active: Option<String>,
+    ack_floor_stream_seq: u64,
+    ack_floor_consumer_seq: u64,
+    #[serde(default)]
+    ack_last_active: Option<String>,
+    #[serde(default)]
+    pending: Vec<PersistedFilePending>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct PersistedFilePending {
+    stream_seq: u64,
+    consumer_seq: u64,
+    first_consumer_seq: u64,
+    deliveries: u64,
+    delivered_at_unix_ms: u64,
+    redeliver_at_unix_ms: Option<u64>,
+    exhausted: bool,
+    store_pending: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -2063,6 +2207,35 @@ fn js_now() -> String {
     format_rfc3339(SystemTime::now())
 }
 
+fn js_unix_ms_now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis()
+        .min(u64::MAX as u128) as u64
+}
+
+fn js_instant_to_unix_ms(at: tokio::time::Instant) -> u64 {
+    let now = tokio::time::Instant::now();
+    let now_ms = js_unix_ms_now();
+    if at >= now {
+        now_ms.saturating_add((at - now).as_millis().min(u64::MAX as u128) as u64)
+    } else {
+        now_ms.saturating_sub((now - at).as_millis().min(u64::MAX as u128) as u64)
+    }
+}
+
+fn js_unix_ms_to_instant(unix_ms: u64) -> tokio::time::Instant {
+    let now = tokio::time::Instant::now();
+    let now_ms = js_unix_ms_now();
+    if unix_ms >= now_ms {
+        now + Duration::from_millis(unix_ms - now_ms)
+    } else {
+        now.checked_sub(Duration::from_millis(now_ms - unix_ms))
+            .unwrap_or(now)
+    }
+}
+
 fn js_record_size(subject: &str, headers: Option<&[u8]>, payload: &[u8]) -> u64 {
     (subject.len() + headers.map_or(0, <[u8]>::len) + payload.len() + 16) as u64
 }
@@ -2854,6 +3027,19 @@ fn js_consumer_filter_subjects(config: &Value) -> Vec<String> {
             .map(|filter| vec![filter.to_owned()])
             .unwrap_or_default()
     }
+}
+
+/// Durable pull consumers have recoverable state in this snapshot subset.
+/// Ephemeral and push consumers retain their existing runtime-only scope.
+fn js_consumer_is_durable_pull(config: &Value) -> bool {
+    config
+        .get("durable_name")
+        .and_then(Value::as_str)
+        .is_some_and(|name| !name.is_empty())
+        && config
+            .get("deliver_subject")
+            .and_then(Value::as_str)
+            .is_none()
 }
 
 fn js_subject_matches_filters(subject: &str, filters: &[String]) -> bool {
@@ -6243,6 +6429,7 @@ fn publish_client_message(
 ) {
     if shared.config.jetstream && subject.starts_with("$JS.ACK.") {
         js_ack(state, subject, payload, reply);
+        state.persist_file_streams();
         return;
     }
     if shared.config.jetstream && subject.starts_with("$JS.API.") {

@@ -1211,5 +1211,13 @@
 - **真实修复**：`js_file_record_size` 按上游 fileStoreMsgSizeRaw 计入记录开销（无headers=22+subject+payload+8），`js_storage_record_size` 按storage分派并用于state.bytes、old max_bytes驱逐、discard=new max_bytes预检和/jsz total bytes。
 - **仍不是1.0**：自定义JSON快照不是上游filestore格式，无fsync/断电崩溃保证，consumers/pending/dedup/计时状态不持久化，async File flush、完整File语义、复制集群未实现。**Rust总286、参考差分181/556（raw2+official async-nats179，S40–S218）**。
 
+### v0.230.0 新增：S219 File storage durable pull consumer 停止重启恢复
+
+`s219_file_storage_durable_pull_consumer_survives_restart_official_nats_rs_client_reference_differential`：
+
+- **官方 typed 流程**：official async-nats 0.53.0 在File ORDERS创建durable pull C1（orders.>，explicit，ack_wait30s）；发布one/two/three，fetch两条并ACK one，before delivered2/2、ack_floor1/1、ackpending1、pending1。首次停止重启后参考恢复相同C1 config与state，候选修复前consumer-missing；修复后继续fetch three并ACK、用重启前保存的旧reply ACK原pending two，floor3/3、ackpending0、pending0；第二次停止重启后仍恢复floor3/3、ackpending0、pending0。参考/候选一致，1 normalized event PASS。
+- **先失败后修复**：S219首跑差异为after_restart参考完整C1/候选consumer-missing，after_post_restart_ack参考floor3/pending0/候选not-run。
+- **实现边界**：仅durable pull consumer（durable_name非空、无deliver_subject）的config/state/pending写自定义JSON快照；`$JS.ACK.*`后持久化；waiting/heartbeat、rate state、ephemeral/push consumer、dedup不恢复；绝对毫秒时间自定义编码，不是上游filestore/consumer-state格式，无fsync/崩溃保证。**Rust总287、参考差分182/557（raw2+official async-nats180，S40–S219）**。
+
 ### 1.0 release 门禁
 新增 [release-1.0-readiness.md](release-1.0-readiness.md)：当前仅单节点内存与部分协议/监控/安全子集，持久化、集群、完整JetStream/ordered/账户/传输等 P0 未完成，**未达到1.0，不创建v1.0.0**。官方多语言客户端测试矩阵、集中重构、性能A/B仅在达到1.0后启动，本轮未执行也不声称通过。
