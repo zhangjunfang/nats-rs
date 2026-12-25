@@ -1158,7 +1158,14 @@ async fn jsz_disabled_projection_query_validation_and_error_order() {
 async fn jsz_enabled_pristine_projection_option_rules_and_unsupported_states() {
     let mut config = local_config();
     config.jetstream = true;
-    config.store_dir = Some(std::path::PathBuf::from("/tmp/nats-rs-monitor-store"));
+    config.store_dir = Some(std::env::temp_dir().join("nats-rs-monitor-store"));
+    let expected_store_dir = config
+        .store_dir
+        .as_ref()
+        .expect("test store_dir")
+        .join("jetstream")
+        .to_string_lossy()
+        .into_owned();
     let server = TestServer::with_config(config).await;
     let monitor = server.monitor_addr().expect("monitoring listener");
     let expected = serde_json::json!({
@@ -1174,7 +1181,7 @@ async fn jsz_enabled_pristine_projection_option_rules_and_unsupported_states() {
         "config": {
             "max_memory": 0,
             "max_storage": 0,
-            "store_dir": "/tmp/nats-rs-monitor-store/jetstream",
+            "store_dir": expected_store_dir,
             "strict": true,
             "sync_interval": 120_000_000_000u64,
         },

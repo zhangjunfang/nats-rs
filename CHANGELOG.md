@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.245.0] - 2026-12-25
+
+- **当前Windows实体机首次全量Rust测试通过：299/299**：同一原生Windows工具链下执行整个`cargo test`（含库/二进制单元、authorization、core_protocol、governance、jetstream、monitoring、TLS、reference_differential），各目标均0 failed；汇总36+0+6+15+8+20+17+194+3+0=299，reference_differential 194/194/318.86s。日志`artifacts/verification/v0.245.0/native-windows/all-rust-tests-native-windows.log`。
+- **原生全量暴露monitoring测试硬编码POSIX路径（仅测试可移植性修复，无src改动）**：首次原生全套在`tests/monitoring.rs::jsz_enabled_pristine_projection_option_rules_and_unsupported_states`失败：测试写死`/tmp/nats-rs-monitor-store`并期望`.../jetstream`，Windows候选按平台生成`\jetstream`且不能写`/tmp/...`，与参考Windows的filepath行为差异需用平台路径。修复测试改用`std::env::temp_dir().join("nats-rs-monitor-store")`，期望store_dir由同一配置`.join("jetstream").to_string_lossy()`推导；原生monitoring重测17/17 PASS，随后整套原生重跑299/299 PASS。WSL上该推导仍产生POSIX路径，全套clean复验。
+- **范围/未达1.0**：原生完成全部仓库Rust测试（其中reference_differential194真实启动官方Windows exe），尚未原生完成fmt/clippy/release构建/隔离干净CARGO_HOME+target重建，亦未原生做其它语言客户端/性能。便携w64devkit+libgcc_eh兼容仍非正式runner；主要发布clean证据仍WSL。无src功能新增；Rust总299、参考差分194/569（raw2+official async-nats192，S40–S231）；**1.0未达到**，后置门禁不启动。
+
 ## [0.244.0] - 2026-12-25
 
 - **当前Windows实体机首次全量参考差分通过：194/194 tests**：使用已建立的原生Windows GNU工具链（便携w64devkit+workspace TMP+libgcc_eh兼容）编译的`nats-rs.exe`与官方Windows `nats-server.exe v2.15.4`，原生cargo test `reference_differential`全部194 passed/0 failed，318.15s，日志`artifacts/verification/v0.244.0/native-windows/full-differential-native-windows.log`。这覆盖S40–S231全部官方async-nats harness与raw Rust外部差分，不再只是v0.243.0的2个定向用例。
