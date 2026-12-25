@@ -1,7 +1,13 @@
-# 验证方法与 v0.231.0 结果
+# 验证方法与 v0.232.0 结果
 
 验证日期：2026-12-25（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
+
+## v0.232.0（S221）本轮记录
+
+- **范围**：验证File storage durable pull consumer的delayed NAK（2s）跨停止/重启，无src变更；依据S219的`redeliver_at_unix_ms`持久化。
+- **S221**：official async-nats 0.53.0 File ORDERS创建C3 durable pull（ack_wait30s）；one/two fetch两条，one `AckKind::Nak(Some(2s))`、two ACK；before与重启后的typed info一致。重启后fetch等到延迟到期收到one重投，message.info().delivered=2，state delivered consumer3/stream2、num_redelivered1；ACK重投后ack_floor3/2、num_ack_pending0、num_pending0。参考/候选一致，1 normalized event PASS。
+- **边界/门禁**：只证明delayed NAK到期时间/交付计数跨重启；普通ack_wait到期、多次NAK/max_deliver、重投期间再次重启、ephemeral/push timer、dedup、waiting/heartbeat、rate未独立验证/实现。自定义JSON/毫秒时间戳非上游filestore/consumer state格式，无fsync/崩溃保证。Rust总289（reference differential184、559 events），干净WSL证据在`artifacts/verification/v0.232.0/`；**1.0未达到**。
 
 ## v0.231.0（S220）本轮记录
 

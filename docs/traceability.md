@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.231.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.232.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1890,6 +1890,12 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **覆盖目的**：v0.213.0在STREAM.UPDATE schedule启用分支加入有效discard=="new"拒绝但未单独官方验证；上游stream.go checkStreamCfg对更新后的cfg在AllowMsgSchedules且DiscardNew时返回NewJSStreamInvalidConfigError("message scheduling cannot use discard new")（code500/err_code10052）。
 - **S203**：official async-nats创建普通memory ORDERS allow_message_schedules=false/discard Old；typed update同时设allow_message_schedules=true、discard New，参考typed错误JetStream code500/ErrorCode(10052)/description message scheduling cannot use discard new，typed get_stream info保持discard Old、allow_message_schedules=false、allow_rollup=false、deny_purge=false。候选现有v0.213.0新校验与参考完全一致，1 normalized event PASS。
 - **当前基线v0.214.0**：Rust总**271**、参考差分**166/541**（raw2+official async-nats164，S40–S203）；fmt/clippy/全量回归/干净WSL通过；版本v0.214.0、44场景/220图；**不是1.0**。真实File storage仍为已确认P0。
+
+## v0.232.0（S221：delayed NAK 跨停止/重启到期验证）
+
+- **上游依据**：`server/consumer.go processNak`解析delay并将pending Timestamp设为`now - AckWait + delay`，随consumer state持久化；恢复按timestamp到期重投。S219候选使用等价绝对unix毫秒`redeliver_at_unix_ms`并持久化。
+- **S221**：official async-nats typed File durable pull C3 ack_wait30s，发布one/two、fetch两条；one delayed NAK(2s)、two ACK；before与重启后info一致；重启后fetch等待延迟到期收到one，message.info().delivered=2，delivered consumer3/stream2、num_redelivered1；ACK后ack_floor3/2、ackpending0、pending0，参考/候选一致，1 normalized event PASS。本轮无src改动。
+- **未达1.0**：仅delayed NAK路径；普通ack_wait到期相位、多次NAK/max_deliver、重投期间重启、ephemeral/push timer、dedup、waiting/heartbeat、rate未验证/实现；自定义JSON/毫秒时间并非上游格式，无fsync/崩溃保证，完整File/async flush/复制集群未完成。Rust总289、参考差分184/559（raw2+official async-nats182，S40–S221）。
 
 ## v0.231.0（S220：File storage durable push consumer 恢复与重新绑定）
 

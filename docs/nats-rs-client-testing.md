@@ -1227,5 +1227,13 @@
 - **先失败后修复**：S220首跑差异为after_restart参考C2完整state/候选consumer-missing，after_post_restart_ack与after_second_restart候选not-run。
 - **实现边界**：durable predicate放宽到durable_name非空，恢复durable pull/push的config/state/pending；push_bound不保存而由live SUB重新绑定；ephemeral consumer、dedup、waiting/heartbeat、timer、rate不恢复；自定义JSON/毫秒时间非上游filestore/consumer state格式，无fsync/崩溃保证。**Rust总288、参考差分183/558（raw2+official async-nats181，S40–S220）**。
 
+### v0.232.0 新增：S221 File storage delayed NAK 跨停止/重启
+
+`s221_file_storage_delayed_nak_survives_restart_official_nats_rs_client_reference_differential`：
+
+- **官方 typed 流程**：official async-nats 0.53.0 File ORDERS创建durable pull C3（orders.>、explicit、ack_wait30s）；publish one/two并fetch两条，对one发送`AckKind::Nak(Some(2s))`、ACK two。重启前与重启后的typed info一致。重启后fetch等到延迟到期收到one，message.info().delivered=2，state delivered consumer3/stream2、num_redelivered1；ACK后ack_floor3/2、ackpending0、pending0。参考/候选一致，1 normalized event PASS。
+- **覆盖含义**：验证S219持久化的`redeliver_at_unix_ms`在重启后仍控制delayed NAK到期重投；无src改动。
+- **仍未覆盖**：普通ack_wait到期、多次NAK/max_deliver、重投期间再次重启、push timer、ephemeral、dedup、waiting/heartbeat、rate reservation；自定义JSON/时间戳非上游filestore格式、无fsync/崩溃保证。**Rust总289、参考差分184/559（raw2+official async-nats182，S40–S221）**。
+
 ### 1.0 release 门禁
 新增 [release-1.0-readiness.md](release-1.0-readiness.md)：当前仅单节点内存与部分协议/监控/安全子集，持久化、集群、完整JetStream/ordered/账户/传输等 P0 未完成，**未达到1.0，不创建v1.0.0**。官方多语言客户端测试矩阵、集中重构、性能A/B仅在达到1.0后启动，本轮未执行也不声称通过。

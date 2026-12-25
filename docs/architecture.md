@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.231.0）
+# 架构与并发模型（v0.232.0）
 
 ## 模块
 
@@ -90,6 +90,13 @@ Arc<ServerShared>
 | `client.mperms/checkDenySub` | `PermissionsConfig::denies_delivery`，在 `State::deliver` 中检查 |
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
+
+## v0.232.0 的 delayed NAK 重启语义（S221，官方证据，无src变化）
+
+- **上游依据**：`server/consumer.go processNak` 在解析delay后将`pending[sseq].Timestamp`设为 `now - ack_wait + delay`，并通过`updateDelivered`进入persisted consumer state；恢复时pending保留，按该绝对时间到期重投。普通ack_wait使用原`delivered_at + ack_wait`。
+- **候选路径**：S219将pending `redeliver_at_unix_ms`与`delivered_at_unix_ms`写入File stream快照；S220扩展durable push仍保留该字段。`js_ack_inner`对delayed NAK设置`redeliver_at=now+delay`，ACK分支后`persist_file_streams`；load在accept前恢复并转回`Instant`，fetch按`now >= redeliver_at`选择重投。
+- **S221**：official async-nats typed File ORDERS durable pull C3（ack_wait30s）；one/two先交付，one发送`AckKind::Nak(Some(2s))`、two ACK；before与重启后info一致。重启后fetch等待到延迟到期收到one，message.info().delivered=2，delivered consumer3/stream2，num_redelivered1；ACK后floor3/2、ackpending0、pending0。
+- **边界**：仅验证delayed NAK的持久化redeliver_at恢复路径，不证明普通ack_wait跨重启相位或多次NAK/max_deliver边界；自定义JSON/时间仍在进程停止重启范围内，非上游格式、无fsync/崩溃保证。
 
 ## v0.231.0 的 File storage durable push consumer 恢复（S220）
 

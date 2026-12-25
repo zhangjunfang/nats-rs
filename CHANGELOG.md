@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.232.0] - 2026-12-25
+
+- **S221 验证 File storage delayed NAK 跨停止/重启生效（无src变更）**：S219已把pending的`redeliver_at_unix_ms`写入File stream快照并在load转回`Instant`；S220将durable快照扩展到push但不影响pull。上游`server/consumer.go processNak`对delay解析后把pending.Timestamp设为`now - AckWait + delay`，随consumer state持久化，恢复时按该时间到期。
+- **S221官方typed差分**：official async-nats 0.53.0 File ORDERS创建durable pull C3（ack_wait30s）；发布one/two，fetch两条，对one发送`AckKind::Nak(Some(2s))`并ACK two；before/restart后info一致（pending保留、延迟尚未到期）。重启后fetch在延迟到期时收到one重投，message.info().delivered=2，consumer state delivered consumer_seq3/stream_seq2、num_redelivered1；ACK重投后ack_floor consumer3/stream2、num_ack_pending0、num_pending0。参考/候选一致，1 normalized event PASS。
+- **边界/未达1.0**：S221只验证delayed NAK的到期时间与交付计数跨重启；普通ack_wait到期、多次NAK/max_deliver边界、重投期间再次重启、ephemeral/push timer、dedup、waiting/heartbeat、rate reservation仍未独立验证/实现。自定义JSON/毫秒时间戳非上游filestore/consumer state格式，无fsync/崩溃保证；完整File语义、async flush、复制/集群等P0未完成。
+- Rust总 **289**、参考差分 **184/559**（raw2+official async-nats182，S40–S221）；fmt/clippy/全量回归/干净WSL通过；**1.0仍未达到**，后置门禁不启动。
+
 ## [0.231.0] - 2026-12-25
 
 - **File storage durable push consumer 恢复（S220）**：S219的durable快照条件从仅pull扩展为`durable_name`非空的durable pull/push consumer；durable push的config/deliver_subject/ack_wait/filter/created、delivered/ack_floor、pending及时间均随File stream快照保存。启动时`push_bound`恢复为false，实际订阅同一deliver_subject后由`js_trigger_push_for_subject`重新绑定、设置push_bound并继续交付；不恢复过期interest、waiting/heartbeat或正在运行的timer。
