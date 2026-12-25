@@ -1186,5 +1186,13 @@
 - 官方`async-nats 0.53.0`创建普通memory ORDERS allow_message_schedules=false/discard Old；typed update同时设allow_message_schedules=true、discard New参考typed错误`JetStream(Error { code: 500, err_code: ErrorCode(10052), description: Some("message scheduling cannot use discard new") })`；typed get_stream info保持discard Old/schedules=false/rollup=false/deny_purge=false。候选现有v0.213.0新校验与参考一致，1 normalized event PASS，无src改动。
 - **v0.214.0 计数**：Rust总 **271**、参考差分 **166测试 / 541 normalized events**（raw Rust2 + 官方 async-nats164，S40–S203）；干净WSL通过；1.0仍未达到。
 
+### v0.215.0 新增：S204 CREATE counter stream互斥校验
+
+`s204_create_counter_rejects_discard_new_official_nats_rs_client_reference_differential`：
+
+- 官方`async-nats 0.53.0`先create memory ORDERS allow_message_counter=true/discard New，参考typed错误`JetStream(Error { code: 500, err_code: ErrorCode(10052), description: Some("counter stream cannot use discard new") })`且不创建；候选修复前错误成功占用名称，合法后续create报400/10058 already in use。随后合法create discard Old成功typed info Old/counter=true。
+- **真实修复**：js_parse_create在discard_new_per校验后、persist_mode前对allow_msg_counter==true依次实现DiscardNew、AllowMsgTTL、AllowMsgSchedules、Retention非Limits四条上游拒绝。只有discard=new经官方验证，其余三条已实现未单独验证；counter实际业务仍未实现。真实File storage仍是首要P0。
+- **v0.215.0 计数**：Rust总 **272**、参考差分 **167测试 / 542 normalized events**（raw Rust2 + 官方 async-nats165，S40–S204）；干净WSL通过；1.0仍未达到。
+
 ### 1.0 release 门禁
 新增 [release-1.0-readiness.md](release-1.0-readiness.md)：当前仅单节点内存与部分协议/监控/安全子集，持久化、集群、完整JetStream/ordered/账户/传输等 P0 未完成，**未达到1.0，不创建v1.0.0**。官方多语言客户端测试矩阵、集中重构、性能A/B仅在达到1.0后启动，本轮未执行也不声称通过。

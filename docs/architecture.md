@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.214.0）
+# 架构与并发模型（v0.215.0）
 
 ## 模块
 
@@ -91,7 +91,9 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.214.0 的事务边界
+## v0.215.0 的事务边界
+
+- **counter stream CREATE互斥校验（S204）**：上游stream.go checkStreamCfg对AllowMsgCounter=true检查：DiscardNew→"counter stream cannot use discard new"；AllowMsgTTL→"counter stream cannot use message TTLs"；AllowMsgSchedules→"counter stream cannot use message schedules"；Retention!=Limits→"counter stream can only use limits retention"（均code500/err_code10052）。候选js_parse_create未校验，错误接受counter+discard new并占用名称。修复：js_parse_create在discard_new_per校验后、persist_mode前对allow_msg_counter==true依次实现四条拒绝。S204 official async-nats先create memory ORDERS allow_message_counter=true/discard New：参考typed错误JetStream(Error{code:500,err_code:ErrorCode(10052),description:"counter stream cannot use discard new"})且不创建；候选修复前错误成功导致随后合法create报400/10058 already in use。随后合法create discard Old成功typed info Old/counter=true。修复后两端与参考一致，只有discard=new分支有本轮官方差分；TTL/schedules/retention三条已实现未单独验证，counter真实消息语义仍未实现；File storage仍为已确认P0。
 
 - **UPDATE启用schedules时discard=new互斥独立验证（S203，无代码改动）**：v0.213.0在STREAM.UPDATE schedule启用分支加入有效discard=="new"拒绝但未单独官方验证；上游stream.go checkStreamCfg对更新后的cfg在AllowMsgSchedules且DiscardNew时返回NewJSStreamInvalidConfigError("message scheduling cannot use discard new")（code500/err_code10052）。S203 official async-nats创建普通memory ORDERS allow_message_schedules=false/discard Old；typed update同时设allow_message_schedules=true、discard New：参考typed错误JetStream(Error{code:500,err_code:ErrorCode(10052),description:"message scheduling cannot use discard new"})，typed get_stream info保持discard Old、allow_message_schedules=false、allow_rollup=false、deny_purge=false。候选现有v0.213.0新校验与参考完全一致，1 normalized event PASS，本轮未改src。真实File storage P0仍未解决（候选仍显式返回400/10003只支持memory）。
 

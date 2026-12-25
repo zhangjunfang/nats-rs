@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.215.0] - 2026-12-25
+
+- **修复CREATE可创建counter stream与discard=new非法组合（S204）**：上游`stream.go checkStreamCfg`对AllowMsgCounter=true检查互斥：DiscardNew返回"counter stream cannot use discard new"；AllowMsgTTL返回"counter stream cannot use message TTLs"；AllowMsgSchedules返回"counter stream cannot use message schedules"；Retention!=Limits返回"counter stream can only use limits retention"（均code500/err_code10052）。候选js_parse_create未校验，错误接受counter+discard new并占用stream名称；UPDATE此前已有counter setting不可更改校验。
+- **S204（先失败后修复）**：official async-nats先create memory ORDERS allow_message_counter=true、discard New；参考typed错误`JetStream(Error { code: 500, err_code: ErrorCode(10052), description: Some("counter stream cannot use discard new") })`且不创建。随后同名合法create改discard Old成功，typed info显示discard Old、allow_message_counter=true。候选修复前invalid create错误成功，合法create报400/10058 stream name already in use。
+- **修复**：js_parse_create在discard_new_per校验后、persist_mode校验前，对allow_msg_counter==true依次实现DiscardNew、AllowMsgTTL、AllowMsgSchedules、Retention非Limits四条上游拒绝。只有discard=new分支本轮有官方差分；其余三条已实现未单独验证，消息counter实际语义仍未实现。真实File storage仍为已确认P0（候选返回400/10003仅memory）。
+- Rust总 **272**、参考差分 **167/542**（raw 2 + 官方 async-nats 165，S40–S204）；fmt/clippy/全量回归/干净 WSL 通过；rollup keep、极低速调度、持久化/集群等仍缺，**1.0 未达到**。
+
 ## [0.214.0] - 2026-12-25
 
 - **为UPDATE启用schedules时的discard=new互斥补独立官方证据（S203，无代码改动）**：v0.213.0在STREAM.UPDATE的schedule启用分支加入有效discard=="new"拒绝但未单独官方验证；上游`stream.go checkStreamCfg`对更新后的cfg在AllowMsgSchedules且DiscardNew时返回NewJSStreamInvalidConfigError("message scheduling cannot use discard new")（code500/err_code10052）。

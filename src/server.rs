@@ -2193,6 +2193,45 @@ fn js_parse_create(name: &str, payload: &[u8]) -> Result<(Value, Vec<String>), V
             ));
         }
     }
+    if config.get("allow_msg_counter").and_then(Value::as_bool) == Some(true) {
+        if config.get("discard").and_then(Value::as_str) == Some("new") {
+            return Err(js_error(
+                kind,
+                500,
+                10052,
+                "counter stream cannot use discard new",
+            ));
+        }
+        if config.get("allow_msg_ttl").and_then(Value::as_bool) == Some(true) {
+            return Err(js_error(
+                kind,
+                500,
+                10052,
+                "counter stream cannot use message TTLs",
+            ));
+        }
+        if config.get("allow_msg_schedules").and_then(Value::as_bool) == Some(true) {
+            return Err(js_error(
+                kind,
+                500,
+                10052,
+                "counter stream cannot use message schedules",
+            ));
+        }
+        if config
+            .get("retention")
+            .and_then(Value::as_str)
+            .unwrap_or("limits")
+            != "limits"
+        {
+            return Err(js_error(
+                kind,
+                500,
+                10052,
+                "counter stream can only use limits retention",
+            ));
+        }
+    }
     if config.get("persist_mode").and_then(Value::as_str) == Some("async") {
         if config.get("storage").and_then(Value::as_str) != Some("file") {
             return Err(js_error(
