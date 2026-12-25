@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.243.0] - 2026-12-25
+
+- **首次建立当前Windows实体机原生测试通过证据（仅S230/S231定向，不是全量原生）**：下载校验官方`nats-server v2.15.4` Windows amd64 `nats-server.exe`；用workspace-local便携w64devkit v2.12.1提供dlltool/gcc（临时目录受限改用workspace TMP；其libgcc无libgcc_eh文件，使用同版本libgcc.a复制兼容命名并设置LIBRARY_PATH）。原生编译`nats-rs 0.243.0` Windows x86_64-pc-windows-gnu `nats-rs.exe`成功。原生cargo test在Windows直接启动官方exe与候选exe，S230 active ephemeral push保留、S231无interest ephemeral push到期/删除持久化均PASS（2 passed/0 failed、192 filtered，8.49s）；环境、SHA256、日志在`artifacts/verification/v0.243.0/native-windows/`。
+- **范围限制/未达1.0**：仅原生跑S230/S231两个定向typed集成；未原生编译全套Rust测试、未原生干净环境重建、未原生跑194差分/性能/其它客户端；WSL clean仍是主要全量证据。便携链接兼容不是项目构建方案，后续应建立可复现Windows runner（正版MSVC或完整MinGW-GNU工具链），不得把2测试通过外推为实体机全量通过。Rust总299、参考差分194/569（raw2+official async-nats192，S40–S231）计数不变（本轮无src/测试代码改动）；**1.0未达到**。
+
 ## [0.242.0] - 2026-12-25
 
 - **为无interest ephemeral push到期删除及持久化补独立官方证据（S231，无src改动）**：S230防止active push被inactive维护误删后，本轮验证相反分支。上游push `updateDeliveryInterest(false)`在无interest且dthresh>0时启动删除timer；删除结果写回File快照。

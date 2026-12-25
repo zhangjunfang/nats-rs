@@ -2,14 +2,14 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.242.0）
+## 已验证基线（v0.243.0）
 
 - Rust 测试 296 通过；参考差分 191 测试 / 566 normalized events；官方 async-nats harness 189 个，S40–S228。
 - 官方 reference 固定 nats-server v2.15.4，SHA256 `4ef06dde54af54896b9ea41baf3a1a72ff45ef7de4f345ea73e7d9f987086e7c`。
-- 干净 WSL 证据在 `artifacts/verification/v0.242.0/`。
+- 干净 WSL 证据在 `artifacts/verification/v0.243.0/`。
 - v0.167–v0.180见历史；v0.181–v0.183处理discard-new/rollup限制；v0.184实现max_bytes替换判定(S173)；v0.185–v0.188补purge相关证据；v0.189–v0.191扩展wildcard/多filter purge证据；v0.192/193补discard=new替换证据；v0.194实现deny_purge拒绝(S183)；v0.195实现deny_delete拒绝(S184)；v0.196/197实现sealed创建/purge/delete拒绝(S185/186)；v0.198实现不可解封及sealed配置规范化(S187)；v0.199实现deny flags不可取消(S188)；v0.200实现storage类型不可变(S189)；v0.201实现retention不可入/出WorkQueue(S190)；v0.202实现update非法discard_new_per_subject组合拒绝(S191)；v0.203实现create非法discard_new_per_subject组合拒绝(S192)；v0.204为update max_msgs_per_subject<=0分支补官方证据(S193)；v0.205实现allow_msg_ttl不可禁用(S194)；v0.206实现allow_msg_counter不可更改(S195)；v0.207实现allow_msg_schedules创建规范化与不可禁用(S196)；v0.208为schedules+discard=new互斥补官方证据(S197)；v0.209为allow_msg_counter true→false分支补官方证据(S198)；v0.210实现async persist_mode兼容性校验与persist_mode不可更改(S199)；v0.211为CREATE memory async persist拒绝补官方证据(S200)；v0.212为CREATE非正max_msgs_per_subject上限拒绝补官方证据(S201)；v0.213实现UPDATE启用schedules的rollup/purge规范化(S202)；v0.214为UPDATE启用schedules+discard=new互斥补官方证据(S203，无代码改动)。
 
-### v0.242.0 里程碑（S230，active ephemeral push interest保留）
+### v0.243.0 里程碑（S230，active ephemeral push interest保留）
 
 修复inactive维护对active ephemeral push误删：push consumer的deliver_subject存在客户端interest时跳过inactive过期删除。S230 official typed+HTTP `/jsz` File ORDERS named ephemeral push EP1 threshold1000ms，订阅收消息ACK后空闲1600ms：参考cons1/EP1存在/push_bound=true/ackpending0，候选修复前cons0/consumer-missing，修复后一致。无interest到期删除、queue/durable/default5s/restart timer未独立验证。Rust总298、参考差分193/568（S40–S230）；**1.0未达到**。
 
@@ -122,7 +122,7 @@ File storage不再是彻底拒绝的memory-only入口：实现单节点自定义
 53. 已覆盖（v0.213.0）：普通memory stream typed update设allow_message_schedules=true后，update响应与get_stream均规范化为schedules=true/allow_rollup=true/deny_purge=false（S202）。
 54. 已覆盖（v0.214.0）：typed update同时设allow_message_schedules=true/discard=New被拒为500/10052 message scheduling cannot use discard new，typed info保持Old/schedules=false/rollup=false/deny_purge=false（S203，现有实现一致）。File storage仍被候选显式拒绝（400/10003 v0.6 supports only storage memory），async+allow_atomic File路径为已知P0失败尝试。
 55. 已覆盖（v0.215.0）：CREATE counter=true/discard=New被拒为500/10052 counter stream cannot use discard new且不留stream，随后合法counter create discard Old成功（S204）。同时实现CREATE counter与TTL/schedules/非Limits retention互斥，仅discard分支有官方证据。
-56. 下一差分（v0.242.0后）：S218已对齐File记录大小，S219/S220恢复durable pull/push状态，S221验证delayed NAK，S222验证ack_wait到期，S223恢复File dedup ID，S224恢复File max_age原始时间，S225验证max_age终结pending，S226实现后台max_age到期，S227恢复named ephemeral pull，S228持久化inactive删除；继续默认5s阈值/匿名命名/ephemeral push重绑/activity与计时重置、多pending/部分过期、组合限制、到期后立即重启、精确timer/jitter相位、内存stream后台TTL专项、duplicate_window到期/ID重用、删除/purge后的dedup重建、同ID覆盖、多次NAK/max_deliver、downtime>ack_wait、waiting/heartbeat、async persist/flush与fs错误恢复；counter其余三条互斥与TTL/counter/schedules业务语义；Limits↔Interest转换；rollup keep；极低速调度。
+56. 下一差分（v0.243.0后）：S218已对齐File记录大小，S219/S220恢复durable pull/push状态，S221验证delayed NAK，S222验证ack_wait到期，S223恢复File dedup ID，S224恢复File max_age原始时间，S225验证max_age终结pending，S226实现后台max_age到期，S227恢复named ephemeral pull，S228持久化inactive删除；继续默认5s阈值/匿名命名/ephemeral push重绑/activity与计时重置、多pending/部分过期、组合限制、到期后立即重启、精确timer/jitter相位、内存stream后台TTL专项、duplicate_window到期/ID重用、删除/purge后的dedup重建、同ID覆盖、多次NAK/max_deliver、downtime>ack_wait、waiting/heartbeat、async persist/flush与fs错误恢复；counter其余三条互斥与TTL/counter/schedules业务语义；Limits↔Interest转换；rollup keep；极低速调度。
 57. 若差分不符，先修 debt/reservation 或 stream-consumer 状态机并回归 S138–S204。
 58. 完成标准：确定性官方差分、干净 WSL、同步版本与文档。
 
