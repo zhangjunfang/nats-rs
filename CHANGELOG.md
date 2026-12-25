@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.208.0] - 2026-12-25
+
+- **为调度stream的discard=new互斥补独立官方证据（S197，无代码改动）**：v0.207.0在js_parse_create加入allow_msg_schedules与discard=new的互斥校验但未单独官方验证；上游`stream.go checkStreamCfg`在allow_msg_schedules分支首先拒绝DiscardNew，返回NewJSStreamInvalidConfigError("message scheduling cannot use discard new")（code500/err_code10052）。
+- **S197**：official async-nats先create memory ORDERS allow_message_schedules=true、discard New；参考返回typed错误`JetStream(Error { code: 500, err_code: ErrorCode(10052), description: Some("message scheduling cannot use discard new") })`且不创建。随后同名合法create allow_message_schedules=true、discard Old成功，typed info显示schedules=true、allow_rollup=true、deny_purge=false。候选现有v0.207.0实现两端均与参考一致，1 normalized event PASS，本轮未改src。
+- Rust总 **265**、参考差分 **160/535**（raw 2 + 官方 async-nats 158，S40–S197）；fmt/clippy/全量回归/干净 WSL 通过；消息调度实际执行语义、rollup keep、极低速调度、持久化/集群等仍缺，**1.0 未达到**。
+
 ## [0.207.0] - 2026-12-25
 
 - **修复allow_msg_schedules的CREATE规范化与UPDATE不可禁用（S196）**：上游`stream.go checkStreamCfg`对allow_msg_schedules=true的非pedantic配置：discard=new返回"message scheduling cannot use discard new"；若allow_rollup=false则自动设置allow_rollup=true、deny_purge=false；`configUpdateCheckLocked`拒绝old.AllowMsgSchedules && !cfg.AllowMsgSchedules，返回"message schedules can not be disabled"（code500/err_code10052）。候选js_parse_create未规范化调度stream，STREAM.UPDATE也允许禁用。

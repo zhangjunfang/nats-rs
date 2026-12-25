@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.207.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.208.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1845,3 +1845,9 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S196先失败后修复**：official async-nats memory ORDERS allow_message_schedules=true创建；参考typed info为schedules=true/allow_rollup=true/deny_purge=false，候选修复前allow_rollup=false。typed update设false参考typed错误JetStream code500/ErrorCode(10052)/description message schedules can not be disabled，typed info保持三flags true/true/false；候选修复前返回Ok。
 - **修复**：js_parse_create在discard_new_per校验后，若allow_msg_schedules==true则拒绝discard=="new"（已实现未单独官方验证），并在allow_rollup_hdrs!=true时设置allow_rollup_hdrs=true、deny_purge=false。STREAM.UPDATE合并前记录旧allow_msg_schedules与请求有效值，旧true新false返回js_error("stream_update_response",500,10052,"message schedules can not be disabled")，不修改stream。修复后创建typed三flags、拒绝错误及最终flags与参考一致，1 normalized event PASS。实际消息调度业务、update false→true、rollup/purge业务联动未完成。
 - **当前基线v0.207.0**：Rust总**264**、参考差分**159/534**（raw2+official async-nats157，S40–S196）；fmt/clippy/全量回归/干净WSL通过；版本v0.207.0、44场景/220图；**不是1.0**。
+
+## v0.208.0（S197：调度stream与discard=new互斥，无代码改动）
+
+- **覆盖目的**：v0.207.0在js_parse_create加入allow_msg_schedules与discard=new互斥校验但未单独官方验证；上游stream.go checkStreamCfg在allow_msg_schedules分支首先拒绝DiscardNew，返回NewJSStreamInvalidConfigError("message scheduling cannot use discard new")（code500/err_code10052）。
+- **S197**：official async-nats先create memory ORDERS allow_message_schedules=true/discard New，参考typed错误JetStream code500/ErrorCode(10052)/description message scheduling cannot use discard new且不创建；随后同名合法create allow_message_schedules=true/discard Old成功，typed info为schedules=true/allow_rollup=true/deny_purge=false。候选现有v0.207.0实现两端与参考一致，1 normalized event PASS。
+- **当前基线v0.208.0**：Rust总**265**、参考差分**160/535**（raw2+official async-nats158，S40–S197）；fmt/clippy/全量回归/干净WSL通过；版本v0.208.0、44场景/220图；**不是1.0**。

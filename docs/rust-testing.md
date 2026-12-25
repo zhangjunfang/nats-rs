@@ -111,6 +111,13 @@ v0.31–v0.41 积累的 `tests/differential/*.py` 与 `tests/interop/*.py`（nat
 - `scripts/clean-rust-test.sh`在全新`mktemp`工作根/CARGO_HOME/target中运行fmt、clippy `-D warnings`、全部Rust测试、版本文档检查、release构建、官方参考差分；证据在`artifacts/verification/v0.163.0/`。
 - 仍为单节点内存子集，1.0未达到；历史Python辅助套件未在当前Rust-only干净验证计为通过。
 
+## 52. v0.208.0 实测
+
+- Rust 总 **265通过、0失败**：库单元36 + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream20 + Rust外部参考差分160（2 raw Rust + 158官方 async-nats 客户端 harness，S40–S197）。
+- 参考差分 **160测试 / 535 normalized events PASS**（raw Rust 2测试/22事件 + 官方 async-nats 158测试/513事件）。v0.208.0 新增S197（1 normalized event）：create allow_message_schedules=true/discard New被拒为JetStream code500/ErrorCode(10052) message scheduling cannot use discard new且无残留stream；随后合法create discard Old成功并规范化schedules=true/rollup=true/deny_purge=false；现有v0.207.0实现两端一致，本轮无src改动。
+- `scripts/clean-rust-test.sh`在全新`mktemp`工作根/CARGO_HOME/target中运行fmt、clippy `-D warnings`、全部Rust测试、版本文档检查、release构建、官方参考差分；证据在`artifacts/verification/v0.208.0/`。
+- 仍为单节点内存子集，1.0未达到；历史Python辅助套件未在当前Rust-only干净验证计为通过。
+
 ## 51. v0.207.0 实测
 
 - Rust 总 **264通过、0失败**：库单元36 + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream20 + Rust外部参考差分159（2 raw Rust + 157官方 async-nats 客户端 harness，S40–S196）。

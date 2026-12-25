@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.207.0）
+# 架构与并发模型（v0.208.0）
 
 ## 模块
 
@@ -91,7 +91,9 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.207.0 的事务边界
+## v0.208.0 的事务边界
+
+- **调度stream的discard=new互斥独立验证（S197，无代码改动）**：v0.207.0在js_parse_create加入allow_msg_schedules与discard=new互斥校验但未单独官方验证；上游stream.go checkStreamCfg在allow_msg_schedules分支首先拒绝DiscardNew，返回NewJSStreamInvalidConfigError("message scheduling cannot use discard new")（code500/err_code10052）。S197 official async-nats先create memory ORDERS allow_message_schedules=true/discard New：参考typed错误JetStream(Error{code:500,err_code:ErrorCode(10052),description:"message scheduling cannot use discard new"})且不创建。随后同名合法create allow_message_schedules=true/discard Old成功，typed info为schedules=true/allow_rollup=true/deny_purge=false。候选现有v0.207.0实现两端与参考一致，1 normalized event PASS，本轮未改src。
 
 - **allow_msg_schedules的CREATE规范化与UPDATE不可禁用（S196）**：上游stream.go checkStreamCfg对allow_msg_schedules=true的非pedantic配置要求discard!=new（否则"message scheduling cannot use discard new"）；若allow_rollup=false则自动设allow_rollup=true、deny_purge=false。configUpdateCheckLocked拒绝old.AllowMsgSchedules && !cfg.AllowMsgSchedules，返回"message schedules can not be disabled"（code500/err_code10052）。候选js_parse_create未规范化调度stream，STREAM.UPDATE也允许禁用。修复：js_parse_create在discard_new_per校验后检查allow_msg_schedules==true：discard=="new"返回js_error code500/10052 message scheduling cannot use discard new（已实现未单独官方验证）；allow_rollup_hdrs!=true时设置allow_rollup_hdrs=true、deny_purge=false。STREAM.UPDATE合并前记录旧allow_msg_schedules及请求有效值（显式true才true，false/省略默认false），旧true而新false返回js_error("stream_update_response",500,10052,"message schedules can not be disabled")，不修改stream。S196 official async-nats创建memory ORDERS allow_message_schedules=true：参考typed info为schedules=true/allow_rollup=true/deny_purge=false，候选修复前allow_rollup=false；随后typed update设allow_message_schedules=false，参考typed错误JetStream(Error{code:500,err_code:ErrorCode(10052),description:"message schedules can not be disabled"})，typed info保持三flags true/true/false；候选修复前返回Ok。修复后创建typed配置、拒绝错误及最终flags与参考一致。消息调度实际执行语义、update false→true、rollup/purge业务联动仍未完成。
 
