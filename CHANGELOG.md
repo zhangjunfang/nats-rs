@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.270.0] - 2026-12-26
+
+- **当前Windows实体机复验最新317 Rust测试**：v0.264–v0.269新增S244–S249 Interest/WorkQueue/File证据测试后，在Windows原生工具链重新编译并跑完整`cargo test`：各目标0 failed，36+0+6+15+8+20+17+212+3+0=317 passed；reference_differential212/212/342.33s，实际启动官方Windows v2.15.4 exe与最新候选exe。最新源码原生fmt exit0、clippy all-targets -D warnings exit0（13.19s）。日志`artifacts/verification/v0.270.0/native-windows/`。本轮无src/测试改动，仅版本/证据。
+- **范围**：此为复用workspace缓存的原生门禁复验；最后一次原生隔离干净全套为v0.263.0的311测试。v0.264–v0.270新增证据测试（无src变化）尚未在隔离干净原生重跑317；WSL clean继续提供最新隔离全量证据。**1.0未达到**：Interest/WorkQueue完整语义、真实filestore/fsync、consumer运行态、完整File、复制集群仍缺；后置门禁不启动。
+
 ## [0.269.0] - 2026-12-26
 
 - **为File WorkQueue ACK移除及consumer状态跨停止重启持久化补独立官方证据（S249，无src改动）**：S239/S243验证Memory WorkQueue ACK删除，候选ACK后persist_file_streams持久化File stream/consumer。S249 official async-nats File JOBS subjects jobs.* retention WorkQueue allow_direct=true，durable pull W1 filter jobs.*；publish jobs.one=file-workqueue-ack，fetch/ACK后双方messages0/bytes0/first_seq2/last_seq1、W1 floor1/1 ackpending0；停止同store_dir重启后恢复state仍为空/first2/last1、W1 config/state floor1/1 ackpending0一致。1 normalized event PASS，无src改动。
