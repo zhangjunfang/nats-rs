@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.236.0] - 2026-12-25
+
+- **S225 验证 File storage max_age 到期终结 durable pull pending 的重启路径（无src变更）**：S224恢复原始published_at后，S225验证重启后的File TTL到期仍触发`js_terminate_pending_for_removed_message`并收束consumer ack floor。上游流删除消息经storeUpdates/decStreamPending/scoped processTerm终结pending。
+- **S225官方typed差分**：official async-nats 0.53.0 File ORDERS max_age2000ms、durable pull C5（ack_wait30s）；发布ttl-pending并fetch一次不ACK，重启前delivered1/1、ackpending1、num_redelivered0；停止并重启，重启后info一致。等待原始发布时间超过max_age并触发info后：stream messages0/bytes0/first_seq2/last_seq1；consumer ack_floor1/1、num_ack_pending0、num_pending0、num_redelivered0。参考/候选一致，1 normalized event PASS。
+- **边界/未达1.0**：仅单条pending + 单条TTL消息跨重启；多pending/部分过期、后台timer不调用API时实时清理、max_age与max_msgs/max_bytes/rollup/schedules组合、TTL到期快照再重启未独立验证。自定义JSON/无fsync/崩溃保证，ephemeral、waiting/heartbeat、rate、完整File、async flush、复制集群等P0未完成。
+- Rust总 **293**、参考差分 **188/563**（raw2+official async-nats186，S40–S225）；fmt/clippy/全量回归/干净WSL通过；**1.0仍未达到**，后置门禁不启动。
+
 ## [0.235.0] - 2026-12-25
 
 - **File storage max_age 跨停止/重启从原始消息时间继续（S224）**：load_file_streams此前将所有恢复消息的`published_at`设为当前`Instant::now()`，导致重启后max_age到期窗口重新计时。上游stream恢复保留消息原始时间戳，age timer/TTL按原始时间到期。修复新增`js_rfc3339_to_instant`：解析snapshot中消息RFC3339 `time`，按age相减得到原始`published_at`（解析失败才回退now）；load用其构造JsMessage。S223 dedup重建改用已恢复的`published_at`，语义保持。

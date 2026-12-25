@@ -1,7 +1,13 @@
-# 验证方法与 v0.235.0 结果
+# 验证方法与 v0.236.0 结果
 
 验证日期：2026-12-25（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
+
+## v0.236.0（S225）本轮记录
+
+- **范围**：File max_age到期终结durable pull pending的停止重启路径，无src改动；验证S224时间恢复与S219 consumer恢复的交互。
+- **S225**：official async-nats 0.53.0 File ORDERS max_age2000ms、durable pull C5 ack_wait30s；publish ttl-pending/fetch不ACK；重启前delivered1/1、ackpending1；stop/restart后info一致。等待原始max_age超过并调用info：stream messages0/bytes0/first_seq2/last_seq1；consumer ack_floor1/1、num_ack_pending0、num_pending0、num_redelivered0。参考/候选一致，1 normalized event PASS。
+- **限制/门禁**：只覆盖单pending/单TTL消息；多pending部分过期、后台timer不调API的实时清理、与max_msgs/max_bytes/rollup/schedules组合、TTL到期后再次重启未验证；自定义JSON/无fsync/非上游格式，ephemeral/waiting/heartbeat/rate、完整File、async flush、复制集群未完成。Rust总293（reference differential188、563 events），干净WSL证据在`artifacts/verification/v0.236.0/`；**1.0未达到**。
 
 ## v0.235.0（S224）本轮记录
 

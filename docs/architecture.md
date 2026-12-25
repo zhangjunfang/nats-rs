@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.235.0）
+# 架构与并发模型（v0.236.0）
 
 ## 模块
 
@@ -90,6 +90,13 @@ Arc<ServerShared>
 | `client.mperms/checkDenySub` | `PermissionsConfig::denies_delivery`，在 `State::deliver` 中检查 |
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
+
+## v0.236.0 的 File TTL 到期终结 pending（S225，官方证据，无src变化）
+
+- **上游依据**：File max_age到期删除消息触发storage remove callback/storeUpdates→decStreamPending(seq,subj)，匹配consumer pending异步processTerm，更新ack floor/ack活动。sparse consumer pending不会悬留。
+- **候选路径**：S224恢复消息原始published_at后，`js_expire_stream`按`published_at.elapsed() >= max_age`删除消息，并调用`js_terminate_pending_for_removed_message`：匹配filter的pending移除、store_pending时重算ack floor、写ack_last_active；API后快照持久化。
+- **S225**：official async-nats File ORDERS max_age2000ms、durable pull C5（ack_wait30s）；ttl-pending交付不ACK，重启前delivered1/1、ackpending1；重启后info不变。等待原始max_age超过后info触发到期：stream messages0/bytes0/first_seq2/last_seq1，consumer ack_floor1/1、ackpending0、pending0、num_redelivered0。
+- **边界**：仅单pending/单TTL消息；多pending部分过期、后台timer在无API时的主动清理、与max_msgs/max_bytes/rollup/schedules组合、TTL到期后再次重启未验证；自定义JSON/无fsync/非上游格式。
 
 ## v0.235.0 的 File 消息时间恢复与 max_age（S224）
 

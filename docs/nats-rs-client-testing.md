@@ -1259,5 +1259,13 @@
 - **先失败后修复**：旧load把所有恢复消息published_at设为now，重启后重新计时；S224初始候选messages1/bytes47/first_seq1，参考0/0/2。修复为按snapshot消息RFC3339 time与age恢复published_at（js_rfc3339_to_instant），S223 dedup重建复用该时间并回归通过。
 - **实现边界**：仅单消息max_age跨重启；多消息部分过期/批量淘汰、恢复时已过期消息清理、TTL与consumer pending/rollup/schedules、精确timer相位未验证；自定义JSON非上游filestore格式、无fsync/崩溃保证，其余P0未解决。**Rust总292、参考差分187/562（raw2+official async-nats185，S40–S224）**。
 
+### v0.236.0 新增：S225 File storage max_age 到期终结 durable pull pending
+
+`s225_file_storage_max_age_terminates_pending_after_restart_official_nats_rs_client_reference_differential`：
+
+- **官方 typed 流程**：official async-nats 0.53.0 File ORDERS max_age2000ms、durable pull C5（ack_wait30s）；publish ttl-pending并fetch一次不ACK，重启前delivered1/1/ackpending1/num_redelivered0；停止重启后info一致。等待原始max_age超过后info触发到期：stream messages0/bytes0/first_seq2/last_seq1，consumer ack_floor1/1、ackpending0、pending0、num_redelivered0。参考/候选一致，1 normalized event PASS。
+- **覆盖含义**：验证S224原始时间恢复 + S219 pending恢复 + js_expire_stream/js_terminate_pending_for_removed_message交互；无src改动。
+- **仍未覆盖**：多pending/部分过期、后台timer不调API时清理、max_age与max_msgs/max_bytes/rollup/schedules组合、TTL到期后再次重启；自定义JSON非上游格式/无fsync/崩溃保证，其余P0未完成。**Rust总293、参考差分188/563（raw2+official async-nats186，S40–S225）**。
+
 ### 1.0 release 门禁
 新增 [release-1.0-readiness.md](release-1.0-readiness.md)：当前仅单节点内存与部分协议/监控/安全子集，持久化、集群、完整JetStream/ordered/账户/传输等 P0 未完成，**未达到1.0，不创建v1.0.0**。官方多语言客户端测试矩阵、集中重构、性能A/B仅在达到1.0后启动，本轮未执行也不声称通过。

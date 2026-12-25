@@ -16992,6 +16992,109 @@ async fn run_official_file_max_age_restart_suite(
     result
 }
 
+async fn run_official_file_ttl_pending_restart_suite(
+    binary: &Path,
+    port: u16,
+    monitor: u16,
+    dir: &Path,
+) -> Value {
+    if let Err(error) = std::fs::create_dir_all(dir) {
+        panic!("create {}: {error}", dir.display());
+    }
+    let first = start_file_restart_server(binary, port, monitor, dir).await;
+    let client = async_nats::connect(format!("nats://127.0.0.1:{port}"))
+        .await
+        .expect("connect first TTL pending server");
+    let js = async_nats::jetstream::new(client.clone());
+    let stream = js
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::File,
+            allow_direct: true,
+            max_age: Duration::from_millis(2000),
+            ..Default::default()
+        })
+        .await
+        .expect("create file stream max_age2000ms with pending consumer");
+    let mut consumer: async_nats::jetstream::consumer::PullConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("C5".to_owned()),
+            deliver_policy: async_nats::jetstream::consumer::DeliverPolicy::All,
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            filter_subject: "orders.>".to_owned(),
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ack_wait: Duration::from_secs(30),
+            ..Default::default()
+        })
+        .await
+        .expect("create durable pull consumer for TTL pending restart");
+    official_publish(&js, "orders.new", b"ttl-pending").await;
+    let delivered = official_pull_any(&consumer).await;
+    assert_eq!(delivered.payload.as_ref(), b"ttl-pending");
+    tokio::time::sleep(Duration::from_millis(250)).await;
+    let before_info = consumer
+        .info()
+        .await
+        .expect("typed consumer info before TTL pending restart");
+    let before = typed_consumer_snapshot(before_info);
+    drop(delivered);
+    drop(consumer);
+    drop(stream);
+    drop(js);
+    drop(client);
+    drop(first);
+    let port2 = free_port();
+    let monitor2 = free_port();
+    let second = start_file_restart_server(binary, port2, monitor2, dir).await;
+    let client2 = async_nats::connect(format!("nats://127.0.0.1:{port2}"))
+        .await
+        .expect("connect restarted TTL pending server");
+    let js2 = async_nats::jetstream::new(client2.clone());
+    let mut stream2 = js2
+        .get_stream("ORDERS")
+        .await
+        .expect("get restarted TTL pending stream");
+    let recovered: Result<async_nats::jetstream::consumer::PullConsumer, _> =
+        stream2.get_consumer("C5").await;
+    let mut result = json!({
+        "before_restart": before,
+    });
+    if let Ok(mut recovered_consumer) = recovered {
+        let info_after = recovered_consumer
+            .info()
+            .await
+            .expect("typed consumer info after TTL pending restart");
+        result["after_restart"] = typed_consumer_snapshot(info_after);
+        tokio::time::sleep(Duration::from_millis(2200)).await;
+        let stream_after = stream2
+            .info()
+            .await
+            .expect("stream info after original max_age expiry")
+            .state
+            .clone();
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let consumer_after = recovered_consumer
+            .info()
+            .await
+            .expect("consumer info after original max_age expiry");
+        result["after_expiry"] = json!({
+            "stream_messages": stream_after.messages,
+            "stream_bytes": stream_after.bytes,
+            "stream_first_seq": stream_after.first_sequence,
+            "stream_last_seq": stream_after.last_sequence,
+            "consumer": typed_consumer_snapshot(consumer_after),
+        });
+        drop(recovered_consumer);
+    } else {
+        result["after_restart"] = json!("consumer-missing");
+        result["after_expiry"] = json!("not-run");
+    }
+    drop(client2);
+    drop(second);
+    result
+}
+
 async fn run_official_rate_limit_nak_reserved_redelivery_suite(
     binary: &Path,
     client_port: u16,
@@ -24254,6 +24357,51 @@ async fn s224_file_storage_max_age_continues_after_restart_official_nats_rs_clie
     assert_eq!(a["after_original_max_age"]["last_seq"], 1);
     eprintln!(
         "S224 File storage max_age=3000ms continues from original message timestamp across stop/restart: after original expiry the recovered stream has messages0/bytes0/first_seq2/last_seq1; reference/candidate match: PASS"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s225_file_storage_max_age_terminates_pending_after_restart_official_nats_rs_client_reference_differential()
+ {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s225");
+    let ports = four_ports();
+    let a = run_official_file_ttl_pending_restart_suite(
+        &reference,
+        ports[0],
+        ports[1],
+        &dir.join("reference"),
+    )
+    .await;
+    let b = run_official_file_ttl_pending_restart_suite(
+        &candidate,
+        ports[2],
+        ports[3],
+        &dir.join("candidate"),
+    )
+    .await;
+    let _ = std::fs::remove_dir_all(&dir);
+    if a != b {
+        let mut d = Vec::new();
+        json_differences(&a, &b, "", &mut d);
+        panic!("S225 file max_age pending restart mismatch: {d:#?}");
+    }
+    assert_eq!(a["before_restart"]["delivered_consumer"], 1);
+    assert_eq!(a["before_restart"]["num_ack_pending"], 1);
+    assert_eq!(a["after_restart"], a["before_restart"]);
+    assert_eq!(a["after_expiry"]["stream_messages"], 0);
+    assert_eq!(a["after_expiry"]["stream_bytes"], 0);
+    assert_eq!(a["after_expiry"]["stream_first_seq"], 2);
+    assert_eq!(a["after_expiry"]["stream_last_seq"], 1);
+    assert_eq!(a["after_expiry"]["consumer"]["ack_floor_consumer"], 1);
+    assert_eq!(a["after_expiry"]["consumer"]["ack_floor_stream"], 1);
+    assert_eq!(a["after_expiry"]["consumer"]["num_ack_pending"], 0);
+    assert_eq!(a["after_expiry"]["consumer"]["num_pending"], 0);
+    assert_eq!(a["after_expiry"]["consumer"]["num_redelivered"], 0);
+    eprintln!(
+        "S225 File storage max_age expiry after stop/restart terminates durable pull pending: stream messages0/bytes0/first_seq2/last_seq1, consumer ack_floor1/1, num_ack_pending0, num_pending0, num_redelivered0; reference/candidate match: PASS"
     );
 }
 
