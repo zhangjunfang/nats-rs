@@ -1,14 +1,14 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-23（Asia/Shanghai）
-评估基线：`nats-rs v0.213.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.214.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
 
 ## 结论
 
 **未达到 1.0 release；不创建 `v1.0.0` 标签或 release，继续 `0.x` 增量版本。**
 
-当前已对齐的是清晰的单节点内存子集，而不是 `nats-server v2.15.4` 的可替代实现。已通过官方 Rust `async-nats 0.53.0` 客户端的参考差分（S40–S202，163 个官方客户端 harness）证明已实现路径的协议/监控/状态机子集行为一致；但多个生产核心能力仍缺失，不能把子集零误差外推为全量 1:1。
+当前已对齐的是清晰的单节点内存子集，而不是 `nats-server v2.15.4` 的可替代实现。已通过官方 Rust `async-nats 0.53.0` 客户端的参考差分（S40–S203，164 个官方客户端 harness）证明已实现路径的协议/监控/状态机子集行为一致；但多个生产核心能力仍缺失，不能把子集零误差外推为全量 1:1。
 
 ## 门槛矩阵
 
@@ -29,7 +29,7 @@
 
 ## 执行门禁
 
-1. **当前已通过**：Rust 原生测试 + 官方 `async-nats 0.53.0` 对官方 `nats-server v2.15.4` 的参考差分；干净 WSL 环境每版重跑，证据在 `artifacts/verification/v0.213.0/summary.json`。
+1. **当前已通过**：Rust 原生测试 + 官方 `async-nats 0.53.0` 对官方 `nats-server v2.15.4` 的参考差分；干净 WSL 环境每版重跑，证据在 `artifacts/verification/v0.214.0/summary.json`。
 2. **1.0 前置**：补齐持久化、集群、完整 JetStream、完整账户安全/传输/配置与监控等 P0 能力，并用官方参考差分覆盖核心业务场景；在此之前不得把 `0.x` 或局部通过称为 1.0。
 3. **达到 1.0 后**：执行多语言官方客户端测试并修复暴露的问题；随后集中重构；之后执行性能 A/B 与各场景阈值，全部有干净可复现证据后再发布 `1.0.0`。
 4. 本评估不改变当前每轮的发布流程：保持 `0.x` 版本、代码/文档/标签同步、干净 WSL 验证、推送 GitHub。
@@ -463,3 +463,9 @@
 - **修复**：STREAM.UPDATE旧schedules true→false拒绝检查后，若请求有效allow_msg_schedules==true：拒绝有效discard=="new"（message scheduling cannot use discard new，UPDATE错误分支已实现未单独官方验证）；若allow_rollup_hdrs!=true设置allow_rollup_hdrs=true、deny_purge=false，再继续persist_mode检查并写回config。修复后update响应与get_stream三flags均与参考一致，1 normalized event PASS。消息调度实际执行语义、UPDATE schedules+discard=new错误未验证。
 - **已确认P0差距**：为验证async+allow_atomic曾尝试File存储非法组合；参考返回目标500/10052错误，候选在更早的CREATE File支持检查返回typed 400/10003 `v0.6 supports only storage: "memory"`。此失败尝试未纳入通过测试。File存储真实实现仍是应先解决的P0。
 - **计数**：Rust总 **270**、参考差分 **165/540**（raw2+official async-nats163，S40–S202）；fmt/clippy/全量回归/干净WSL通过；rollup keep、极低速bps、sample_frequency、limits完整继承、file持久化、集群等P0未完成，**1.0仍未达到**。
+
+## v0.214.0 状态更新：UPDATE启用schedules时discard=new互斥官方证据（S203）
+
+- **覆盖目的**：v0.213.0在STREAM.UPDATE schedule启用分支加入有效discard=="new"拒绝但未单独官方验证；上游stream.go checkStreamCfg对更新后的cfg在AllowMsgSchedules且DiscardNew时返回NewJSStreamInvalidConfigError("message scheduling cannot use discard new")（code500/err_code10052）。
+- **S203**：official async-nats创建普通memory ORDERS allow_message_schedules=false/discard Old；typed update同时设allow_message_schedules=true、discard New，参考typed错误JetStream code500/ErrorCode(10052)/description message scheduling cannot use discard new，typed get_stream info保持discard Old、allow_message_schedules=false、allow_rollup=false、deny_purge=false。候选现有v0.213.0新校验与参考完全一致，1 normalized event PASS，无src改动。
+- **计数**：Rust总 **271**、参考差分 **166/541**（raw2+official async-nats164，S40–S203）；fmt/clippy/全量回归/干净WSL通过；真实File storage仍为已确认P0（候选返回400/10003只支持memory），rollup keep、极低速bps、sample_frequency、limits完整继承、file持久化、集群等未完成，**1.0仍未达到**。

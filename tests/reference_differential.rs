@@ -15164,6 +15164,80 @@ async fn run_official_update_enable_schedules_normalizes_rollup_suite(
     })]
 }
 
+async fn run_official_update_enable_schedules_rejects_discard_new_suite(
+    binary: &Path,
+    client_port: u16,
+    monitor_port: u16,
+    store_dir: &Path,
+) -> Vec<Value> {
+    let child = Command::new(binary)
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &client_port.to_string(),
+            "-m",
+            &monitor_port.to_string(),
+            "--name",
+            "officialupdateenableschedulesdiscardnew",
+            "--jetstream",
+            "--store_dir",
+            &store_dir.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap_or_else(|e| panic!("start {}: {e}", binary.display()));
+    let _guard = ChildGuard(child);
+    connect_with_timeout(client_port);
+    connect_with_timeout(monitor_port);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{client_port}"))
+        .await
+        .expect("connect");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            allow_message_schedules: false,
+            discard: async_nats::jetstream::stream::DiscardPolicy::Old,
+            ..Default::default()
+        })
+        .await
+        .expect("create ordinary stream before invalid schedule enable");
+    let rejection = match jetstream
+        .update_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            allow_message_schedules: true,
+            discard: async_nats::jetstream::stream::DiscardPolicy::New,
+            ..Default::default()
+        })
+        .await
+    {
+        Ok(_) => "unexpected-ok".to_owned(),
+        Err(error) => format!("error: {error:?}"),
+    };
+    let mut after_stream = jetstream
+        .get_stream("ORDERS")
+        .await
+        .expect("get stream after invalid schedule enable");
+    let after = after_stream
+        .info()
+        .await
+        .expect("typed stream info after invalid schedule enable");
+    let discard_after = format!("{:?}", after.config.discard);
+    vec![json!({
+        "rejection": rejection,
+        "discard_after": discard_after,
+        "allow_message_schedules_after": after.config.allow_message_schedules,
+        "allow_rollup_after": after.config.allow_rollup,
+        "deny_purge_after": after.config.deny_purge,
+    })]
+}
+
 async fn run_official_rate_limit_nak_reserved_redelivery_suite(
     binary: &Path,
     client_port: u16,
@@ -21657,6 +21731,44 @@ async fn s202_update_enabling_schedules_normalizes_rollup_and_purge_official_nat
     assert_eq!(a[0]["fetched_deny_purge"], false);
     eprintln!(
         "S202 ordinary memory stream typed update enables allow_message_schedules=true; reference and candidate update response plus fetched typed info all normalize to schedules=true/allow_rollup=true/deny_purge=false; reference/candidate match: PASS"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s203_update_enabling_schedules_rejects_discard_new_official_nats_rs_client_reference_differential()
+ {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s203");
+    let ports = four_ports();
+    let a = run_official_update_enable_schedules_rejects_discard_new_suite(
+        &reference, ports[0], ports[1], &dir,
+    )
+    .await;
+    let b = run_official_update_enable_schedules_rejects_discard_new_suite(
+        &candidate, ports[2], ports[3], &dir,
+    )
+    .await;
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(a.len(), 1);
+    assert_eq!(b.len(), 1);
+    if a[0] != b[0] {
+        let mut d = Vec::new();
+        json_differences(&a[0], &b[0], "", &mut d);
+        panic!("S203 update schedules with discard new mismatch: {d:#?}");
+    }
+    assert!(a[0]["rejection"].as_str().is_some_and(|value| {
+        value.contains("kind: JetStream(Error { code: 500")
+            && value.contains("ErrorCode(10052)")
+            && value.contains("message scheduling cannot use discard new")
+    }));
+    assert_eq!(a[0]["discard_after"], "Old");
+    assert_eq!(a[0]["allow_message_schedules_after"], false);
+    assert_eq!(a[0]["allow_rollup_after"], false);
+    assert_eq!(a[0]["deny_purge_after"], false);
+    eprintln!(
+        "S203 typed update enabling allow_message_schedules=true while discard=New is rejected as JetStream code500/ErrorCode(10052) message scheduling cannot use discard new; typed info remains Old/schedules=false/rollup=false/deny_purge=false; reference/candidate match: PASS"
     );
 }
 

@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.213.0）
+# 架构与并发模型（v0.214.0）
 
 ## 模块
 
@@ -91,7 +91,9 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.213.0 的事务边界
+## v0.214.0 的事务边界
+
+- **UPDATE启用schedules时discard=new互斥独立验证（S203，无代码改动）**：v0.213.0在STREAM.UPDATE schedule启用分支加入有效discard=="new"拒绝但未单独官方验证；上游stream.go checkStreamCfg对更新后的cfg在AllowMsgSchedules且DiscardNew时返回NewJSStreamInvalidConfigError("message scheduling cannot use discard new")（code500/err_code10052）。S203 official async-nats创建普通memory ORDERS allow_message_schedules=false/discard Old；typed update同时设allow_message_schedules=true、discard New：参考typed错误JetStream(Error{code:500,err_code:ErrorCode(10052),description:"message scheduling cannot use discard new"})，typed get_stream info保持discard Old、allow_message_schedules=false、allow_rollup=false、deny_purge=false。候选现有v0.213.0新校验与参考完全一致，1 normalized event PASS，本轮未改src。真实File storage P0仍未解决（候选仍显式返回400/10003只支持memory）。
 
 - **STREAM.UPDATE启用allow_msg_schedules规范化（S202）**：上游stream.go checkStreamCfg对更新后的有效cfg同样执行调度配置规范化：allow_msg_schedules=true时非pedantic场景若allow_rollup=false则设allow_rollup=true、deny_purge=false，结果用于typed update响应与后续get_stream。v0.207.0只修复CREATE规范化，UPDATE false→true路径只合并字段，留下schedules=true/allow_rollup=false无效配置。修复：STREAM.UPDATE在旧schedules true→false拒绝检查后，若请求有效allow_msg_schedules==true：先拒绝有效discard=="new"（js_error code500/10052 message scheduling cannot use discard new，UPDATE错误分支已实现未单独官方验证）；若allow_rollup_hdrs!=true则设allow_rollup_hdrs=true、deny_purge=false，再继续persist_mode检查并写回config。S202 official async-nats创建普通memory ORDERS allow_message_schedules=false；typed update设allow_message_schedules=true（默认discard Old，未显式allow_rollup）。参考update响应和随后get_stream typed info均为schedules=true/allow_rollup=true/deny_purge=false；候选修复前两者rollup=false；修复后与参考一致。File storage仍被候选显式拒绝（400/10003 v0.6 supports only storage: "memory"），因此async+allow_atomic的File上游错误当前无法匹配，仍是已确认P0差距。
 

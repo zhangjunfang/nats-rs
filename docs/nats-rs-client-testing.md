@@ -1179,5 +1179,12 @@
 - **已知P0**：尝试File+async+allow_atomic时参考500/10052 atomic error，候选更早返回400/10003 `v0.6 supports only storage: "memory"`；失败尝试未纳入通过测试，真实File存储仍需先实现。
 - **v0.213.0 计数**：Rust总 **270**、参考差分 **165测试 / 540 normalized events**（raw Rust2 + 官方 async-nats163，S40–S202）；干净WSL通过；1.0仍未达到。
 
+### v0.214.0 新增：S203 UPDATE启用schedules时discard=new互斥
+
+`s203_update_enabling_schedules_rejects_discard_new_official_nats_rs_client_reference_differential`：
+
+- 官方`async-nats 0.53.0`创建普通memory ORDERS allow_message_schedules=false/discard Old；typed update同时设allow_message_schedules=true、discard New参考typed错误`JetStream(Error { code: 500, err_code: ErrorCode(10052), description: Some("message scheduling cannot use discard new") })`；typed get_stream info保持discard Old/schedules=false/rollup=false/deny_purge=false。候选现有v0.213.0新校验与参考一致，1 normalized event PASS，无src改动。
+- **v0.214.0 计数**：Rust总 **271**、参考差分 **166测试 / 541 normalized events**（raw Rust2 + 官方 async-nats164，S40–S203）；干净WSL通过；1.0仍未达到。
+
 ### 1.0 release 门禁
 新增 [release-1.0-readiness.md](release-1.0-readiness.md)：当前仅单节点内存与部分协议/监控/安全子集，持久化、集群、完整JetStream/ordered/账户/传输等 P0 未完成，**未达到1.0，不创建v1.0.0**。官方多语言客户端测试矩阵、集中重构、性能A/B仅在达到1.0后启动，本轮未执行也不声称通过。

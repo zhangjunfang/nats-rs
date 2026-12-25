@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.214.0] - 2026-12-25
+
+- **为UPDATE启用schedules时的discard=new互斥补独立官方证据（S203，无代码改动）**：v0.213.0在STREAM.UPDATE的schedule启用分支加入有效discard=="new"拒绝但未单独官方验证；上游`stream.go checkStreamCfg`对更新后的cfg在AllowMsgSchedules且DiscardNew时返回NewJSStreamInvalidConfigError("message scheduling cannot use discard new")（code500/err_code10052）。
+- **S203**：official async-nats创建普通memory ORDERS allow_message_schedules=false、discard Old；typed update_stream同时设allow_message_schedules=true、discard New。参考返回typed错误`JetStream(Error { code: 500, err_code: ErrorCode(10052), description: Some("message scheduling cannot use discard new") })`，typed get_stream info保持discard Old、allow_message_schedules=false、allow_rollup=false、deny_purge=false。候选现有v0.213.0新校验与参考完全一致，1 normalized event PASS，本轮未改src。
+- Rust总 **271**、参考差分 **166/541**（raw 2 + 官方 async-nats 164，S40–S203）；fmt/clippy/全量回归/干净 WSL 通过；真实File storage P0仍未解决（候选仍显式返回400/10003只支持memory），消息调度业务、rollup keep、极低速调度等仍缺，**1.0 未达到**。
+
 ## [0.213.0] - 2026-12-25
 
 - **修复STREAM.UPDATE启用allow_msg_schedules时未规范化allow_rollup/deny_purge（S202）**：上游`stream.go checkStreamCfg`对更新后的有效cfg同样执行调度配置规范化：allow_msg_schedules=true时非pedantic场景若allow_rollup=false则设allow_rollup=true、deny_purge=false；该规范化结果用于typed update响应与后续get_stream。v0.207.0只修复了CREATE规范化，UPDATE旧false→新true路径只合并字段，留下schedules=true但allow_rollup=false的无效配置。
