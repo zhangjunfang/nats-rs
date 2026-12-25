@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.254.0] - 2026-12-26
+
+- **最新Interest语义后重新完成Windows原生隔离干净环境全套**：v0.253.0只做了共享缓存原生复验；本轮新建全新workspace `native-clean-v254`，独立空`CARGO_HOME/CARGO_TARGET_DIR/TMP/TEMP/LIBRARY_PATH`重新下载编译。原生release构建exit0（首轮1m26s），`nats-rs.exe --version=0.254.0`。同一隔离根运行最新全套Rust测试：304 passed/0 failed（36+0+6+15+8+20+17+199+3+0），reference_differential199/199/322.60s，实际启动隔离release候选exe与官方Windows v2.15.4 exe，包含S232–S236 Interest retention新语义。隔离根fmt exit0、clippy all-targets -D warnings exit0（36.64s）。
+- **清理/证据**：记录OS/rustc/候选与参考exe版本和SHA256后删除隔离根，`cleanup_removed=True`；日志在`artifacts/verification/v0.254.0/`。便携w64devkit+libgcc_eh兼容仍为workspace临时工具链，不是正式CI runner；本轮无src/测试改动。
+- 计数Rust总 **304**、参考差分 **199/574**（raw2+official async-nats197，S40–S236）不变；**原生/干净测试通过不等于完整功能1:1或1.0**：Interest完整多consumer/backoff/TERM/File、真实filestore格式/fsync、consumer运行态、完整File语义、复制集群等仍缺；后置客户端矩阵/重构/性能门禁不启动。
+
 ## [0.253.0] - 2026-12-26
 
 - **当前Windows实体机复验最新Interest语义后的全套Rust测试**：v0.248–v0.252新增S232–S236 Interest retention真实存储/清理语义后，在Windows原生工具链重新编译并跑完整`cargo test`：各目标0 failed，汇总36+0+6+15+8+20+17+199+3+0=304 passed，其中reference_differential 199/199/323.36s，实际启动官方Windows v2.15.4 exe和最新候选exe；最新源码原生fmt/clippy all-targets -D warnings亦通过（clippy11.92s）。日志`artifacts/verification/v0.253.0/native-windows/`。本轮无src/测试改动，仅版本/证据。
