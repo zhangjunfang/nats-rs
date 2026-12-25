@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.247.0] - 2026-12-26
+
+- **当前Windows实体机首次隔离干净环境全量通过**：新建全新workspace工作根`native-clean-v247`，其内独立`CARGO_HOME`、`CARGO_TARGET_DIR`、`TMP/TEMP`、`LIBRARY_PATH`均从空开始；cargo重新下载注册表/crates，release从零清理构建首次2m17s，原生`nats-rs.exe --version=0.247.0`。随后全部原生Rust测试在同一隔离环境运行：299 passed/0 failed（36+0+6+15+8+20+17+194+3+0），reference_differential 194/194/317.68s，实际启动隔离release候选exe及官方Windows v2.15.4 exe。隔离环境fmt exit0、clippy all-targets -D warnings exit0（29.76s）。
+- **清理**：记录OS/rustc/候选与参考exe版本及SHA256后删除隔离工作根，`cleanup_removed=True`；日志与哈希在`artifacts/verification/v0.247.0/`。这补齐了v0.246.0尚未完成的原生隔离干净`CARGO_HOME/target/TMP`重建要求；工具链仍为workspace便携w64devkit+同版本libgcc.a派生的libgcc_eh兼容archive，非正式安装包/CI runner，应在后续固化为可复现脚本。
+- 本轮无src/测试/Rust行为改动（仅版本与证据/文档），计数Rust总299、参考差分194/569（raw2+official async-nats192，S40–S231）不变。**原生环境通过不等于完整功能1:1或1.0**：真实filestore格式/fsync崩溃恢复、consumer运行态与复杂timer、File完整语义、复制集群等仍缺；后置客户端矩阵/重构/性能门禁不启动。
+
 ## [0.246.0] - 2026-12-25
 
 - **当前Windows实体机原生质量门禁扩展**：为Windows GNU工具链安装官方rustfmt/clippy组件；原生`cargo fmt --check`通过（exit0），原生`cargo clippy --all-targets -- -D warnings`通过（exit0，Finished dev 29.25s）。原生`cargo build --release --bin nats-rs`通过（exit0），生成Windows `target/release/nats-rs.exe`，执行`--version`输出`nats-rs 0.246.0`（日志记录构建时产物版本；本轮版本号仅发布记账，无源码变更）。原生日志在`artifacts/verification/v0.246.0/native-windows/`。
