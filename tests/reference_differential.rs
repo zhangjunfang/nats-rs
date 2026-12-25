@@ -15557,6 +15557,68 @@ async fn run_official_update_limits_to_interest_retention_suite(
     ]
 }
 
+async fn run_official_create_short_subject_delete_marker_ttl_suite(
+    binary: &Path,
+    c: u16,
+    m: u16,
+    d: &Path,
+) -> Vec<Value> {
+    let mut child = Command::new(binary);
+    child
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &c.to_string(),
+            "-m",
+            &m.to_string(),
+            "--name",
+            "officialcreateshortdeletemarker",
+            "--jetstream",
+            "--store_dir",
+            &d.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let _g = ChildGuard(
+        child
+            .spawn()
+            .unwrap_or_else(|e| panic!("start {}: {e}", binary.display())),
+    );
+    connect_with_timeout(c);
+    connect_with_timeout(m);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{c}"))
+        .await
+        .expect("connect");
+    let js = async_nats::jetstream::new(client);
+    let invalid = match js
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".into(),
+            subjects: vec!["orders.*".into()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            subject_delete_marker_ttl: Some(Duration::from_millis(500)),
+            ..Default::default()
+        })
+        .await
+    {
+        Ok(_) => "unexpected-ok".into(),
+        Err(e) => format!("error: {e:?}"),
+    };
+    let mut valid = js
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".into(),
+            subjects: vec!["orders.*".into()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("default create after invalid marker ttl");
+    let info = valid.info().await.expect("typed info");
+    vec![
+        json!({"invalid_create":invalid,"valid_created":true,"marker_ttl_after":format!("{:?}",info.config.subject_delete_marker_ttl)}),
+    ]
+}
+
 async fn run_official_rate_limit_nak_reserved_redelivery_suite(
     binary: &Path,
     client_port: u16,
@@ -22245,6 +22307,34 @@ async fn s208_update_limits_to_interest_retention_is_allowed_official_nats_rs_cl
     assert_eq!(a[0]["fetched_retention"], "Interest");
     eprintln!(
         "S208 typed update Limits retention to Interest is accepted; update response and fetched retention Interest; reference/candidate configuration match: PASS. Interest retention message behavior not asserted."
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s209_create_rejects_subsecond_subject_delete_marker_ttl_official_nats_rs_client_reference_differential()
+ {
+    let Some((r, c)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s209");
+    let p = four_ports();
+    let a = run_official_create_short_subject_delete_marker_ttl_suite(&r, p[0], p[1], &dir).await;
+    let b = run_official_create_short_subject_delete_marker_ttl_suite(&c, p[2], p[3], &dir).await;
+    let _ = std::fs::remove_dir_all(dir);
+    if a[0] != b[0] {
+        let mut d = Vec::new();
+        json_differences(&a[0], &b[0], "", &mut d);
+        panic!("S209 mismatch: {d:#?}");
+    }
+    assert!(a[0]["invalid_create"].as_str().is_some_and(|v| {
+        v.contains("kind: JetStream(Error { code: 500")
+            && v.contains("ErrorCode(10052)")
+            && v.contains("subject delete marker TTL must be at least 1 second")
+    }));
+    assert_eq!(a[0]["valid_created"], true);
+    assert_eq!(a[0]["marker_ttl_after"], "None");
+    eprintln!(
+        "S209 create memory ORDERS subject_delete_marker_ttl=500ms is rejected as JetStream code500/ErrorCode(10052) subject delete marker TTL must be at least 1 second and leaves no stream; subsequent default create succeeds with marker TTL None; reference/candidate match: PASS"
     );
 }
 

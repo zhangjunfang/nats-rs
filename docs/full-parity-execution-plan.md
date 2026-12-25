@@ -2,7 +2,7 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.219.0）
+## 已验证基线（v0.220.0）
 
 - Rust 测试 273 通过；参考差分 168 测试 / 543 normalized events；官方 async-nats harness 166 个，S40–S205。
 - 官方 reference 固定 nats-server v2.15.4，SHA256 `4ef06dde54af54896b9ea41baf3a1a72ff45ef7de4f345ea73e7d9f987086e7c`。

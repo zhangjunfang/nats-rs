@@ -2,11 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.220.0] - 2026-12-25
+
+- **修复CREATE可接受不足1秒的subject_delete_marker_ttl（S209）**：上游stream.go checkStreamCfg对SubjectDeleteMarkerTTL>0且<time.Second返回NewJSStreamInvalidConfigError("subject delete marker TTL must be at least 1 second")（code500/err_code10052）；v0.215.0等候选配置检查未涵盖该字段，错误创建标记TTL=500ms的stream并占用名称。
+- **S209（先失败后修复）**：official async-nats create memory ORDERS subject_delete_marker_ttl=Some(500ms)；参考typed错误JetStream(Error{code:500,err_code:ErrorCode(10052),description:"subject delete marker TTL must be at least 1 second"})且不创建；候选修复前错误成功并占用名称。随后默认memory create成功typed marker_ttl None。修复：js_parse_create在counter兼容性与persist_mode校验之间检查subject_delete_marker_ttl纳秒值0<ttl<1e9，返回同样typed错误且不插入stream。修复后两端与参考一致，1 normalized event PASS。更长的合法marker TTL规范化（自动AllowMsgTTL/Rollup/DenyPurge）与真实删除标记TTL语义尚未实现/验证。
+- **真实File storage仍是首要P0；TTL/counter/schedules真实业务语义、rollup keep、极低速调度、持久化/集群等仍缺，1.0未达到。** Rust总 **277**、参考差分 **172/547**（raw2+official async-nats170，S40–S209）；fmt/clippy/全量回归/干净WSL通过。
+
 ## [0.219.0] - 2026-12-25
-
-- **验证UPDATE允许Limits→Interest retention转换（S208，无代码改动）**：v0.201仅允许非WorkQueue的保留策略转换但未验证合法方向。typed update limits memory stream to interest，参考/候选update响应与get_stream均为Interest，1 normalized event PASS。仅配置接受性；Interest按consumer ACK自动清除消息行为未验证/实现。Rust总276、参考差分171/546（raw2+official async-nats169，S40–S208）；fmt/clippy/全量回归/干净WSL通过；**1.0未达到**。
-
-## [0.218.0] - 2026-12-25
 
 - **为CREATE counter stream必须使用limits retention补独立官方证据（S207，无代码改动）**：v0.215.0已实现AllowMsgCounter=true时拒绝非Limits retention，本轮验证Interest分支。上游checkStreamCfg返回"counter stream can only use limits retention"（code500/err_code10052）。
 - **S207**：typed create memory ORDERS allow_message_counter=true、retention Interest被拒且不留stream；随后合法counter create retention Limits成功counter=true/retention=Limits；现有校验与参考一致，1 normalized event PASS，无src改动。真实File storage仍为首要P0；counter真实业务仍未实现。

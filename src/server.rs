@@ -2232,6 +2232,18 @@ fn js_parse_create(name: &str, payload: &[u8]) -> Result<(Value, Vec<String>), V
             ));
         }
     }
+    if config
+        .get("subject_delete_marker_ttl")
+        .and_then(Value::as_u64)
+        .is_some_and(|ttl| ttl > 0 && ttl < 1_000_000_000)
+    {
+        return Err(js_error(
+            kind,
+            500,
+            10052,
+            "subject delete marker TTL must be at least 1 second",
+        ));
+    }
     if config.get("persist_mode").and_then(Value::as_str) == Some("async") {
         if config.get("storage").and_then(Value::as_str) != Some("file") {
             return Err(js_error(
