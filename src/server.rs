@@ -5018,6 +5018,20 @@ fn handle_js_api(
                 "message schedules can not be disabled",
             ));
         }
+        if update_allow_msg_schedules {
+            if config.get("discard").and_then(Value::as_str) == Some("new") {
+                return Some(js_error(
+                    kind,
+                    500,
+                    10052,
+                    "message scheduling cannot use discard new",
+                ));
+            }
+            if config.get("allow_rollup_hdrs").and_then(Value::as_bool) != Some(true) {
+                config.insert("allow_rollup_hdrs".to_owned(), serde_json::json!(true));
+                config.insert("deny_purge".to_owned(), serde_json::json!(false));
+            }
+        }
         if was_persist_mode != update_persist_mode {
             return Some(js_error(
                 kind,

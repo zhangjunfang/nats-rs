@@ -1170,5 +1170,14 @@
 - 官方`async-nats 0.53.0`先create memory ORDERS discard New/max_messages_per_subject=-1/discard_new_per_subject=true，参考typed错误`JetStream(Error { code: 500, err_code: ErrorCode(10052), description: Some("discard new per subject requires max msgs per subject > 0") })`且不创建；随后同名合法create改max=1成功，typed info显示discard=New/discard_new_per_subject=true/max_messages_per_subject=1。候选现有v0.211.0的js_parse_create校验两端与参考一致，1 normalized event PASS，无src改动。
 - **v0.212.0 计数**：Rust总 **269**、参考差分 **164测试 / 539 normalized events**（raw Rust2 + 官方 async-nats162，S40–S201）；干净WSL通过；1.0仍未达到。
 
+### v0.213.0 新增：S202 UPDATE启用schedules的rollup/purge规范化
+
+`s202_update_enabling_schedules_normalizes_rollup_and_purge_official_nats_rs_client_reference_differential`：
+
+- 官方`async-nats 0.53.0`创建普通memory ORDERS allow_message_schedules=false；typed update_stream设allow_message_schedules=true（默认discard Old，未显式allow_rollup）。参考update响应及随后get_stream typed info均为schedules=true/allow_rollup=true/deny_purge=false；候选修复前两者rollup=false。
+- **真实修复**：STREAM.UPDATE旧true→false拒绝检查后，若请求有效allow_msg_schedules==true：先拒绝有效discard=="new"（message scheduling cannot use discard new，UPDATE错误分支已实现未单独官方验证）；若allow_rollup_hdrs!=true则设true并deny_purge=false，再继续persist_mode检查并写回config。修复后update响应与get_stream三flags均与参考一致，1 normalized event。实际消息调度业务仍缺。
+- **已知P0**：尝试File+async+allow_atomic时参考500/10052 atomic error，候选更早返回400/10003 `v0.6 supports only storage: "memory"`；失败尝试未纳入通过测试，真实File存储仍需先实现。
+- **v0.213.0 计数**：Rust总 **270**、参考差分 **165测试 / 540 normalized events**（raw Rust2 + 官方 async-nats163，S40–S202）；干净WSL通过；1.0仍未达到。
+
 ### 1.0 release 门禁
 新增 [release-1.0-readiness.md](release-1.0-readiness.md)：当前仅单节点内存与部分协议/监控/安全子集，持久化、集群、完整JetStream/ordered/账户/传输等 P0 未完成，**未达到1.0，不创建v1.0.0**。官方多语言客户端测试矩阵、集中重构、性能A/B仅在达到1.0后启动，本轮未执行也不声称通过。

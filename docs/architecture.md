@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.212.0）
+# 架构与并发模型（v0.213.0）
 
 ## 模块
 
@@ -91,7 +91,9 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.212.0 的事务边界
+## v0.213.0 的事务边界
+
+- **STREAM.UPDATE启用allow_msg_schedules规范化（S202）**：上游stream.go checkStreamCfg对更新后的有效cfg同样执行调度配置规范化：allow_msg_schedules=true时非pedantic场景若allow_rollup=false则设allow_rollup=true、deny_purge=false，结果用于typed update响应与后续get_stream。v0.207.0只修复CREATE规范化，UPDATE false→true路径只合并字段，留下schedules=true/allow_rollup=false无效配置。修复：STREAM.UPDATE在旧schedules true→false拒绝检查后，若请求有效allow_msg_schedules==true：先拒绝有效discard=="new"（js_error code500/10052 message scheduling cannot use discard new，UPDATE错误分支已实现未单独官方验证）；若allow_rollup_hdrs!=true则设allow_rollup_hdrs=true、deny_purge=false，再继续persist_mode检查并写回config。S202 official async-nats创建普通memory ORDERS allow_message_schedules=false；typed update设allow_message_schedules=true（默认discard Old，未显式allow_rollup）。参考update响应和随后get_stream typed info均为schedules=true/allow_rollup=true/deny_purge=false；候选修复前两者rollup=false；修复后与参考一致。File storage仍被候选显式拒绝（400/10003 v0.6 supports only storage: "memory"），因此async+allow_atomic的File上游错误当前无法匹配，仍是已确认P0差距。
 
 - **CREATE discard_new_per_subject正数上限约束独立验证（S201，无代码改动）**：v0.202.0已实现CREATE/UPDATE共用合法性约束，S192验证CREATE的discard必须new，S193验证UPDATE的max_msgs_per_subject<=0；CREATE第二条此前未单独实测。上游stream.go checkStreamCfg在DiscardNewPer且MaxMsgsPer<=0返回NewJSStreamInvalidConfigError("discard new per subject requires max msgs per subject > 0")（code500/err_code10052）。S201 official async-nats先create memory ORDERS discard New/max_messages_per_subject=-1/discard_new_per_subject=true：参考typed错误JetStream(Error{code:500,err_code:ErrorCode(10052),description:"discard new per subject requires max msgs per subject > 0"})且不创建；随后同名合法create改max_messages_per_subject=1成功，typed info显示discard=New/discard_new_per_subject=true/max_messages_per_subject=1。候选现有v0.211.0的js_parse_create校验两端与参考一致，1 normalized event PASS，本轮未改src。
 
