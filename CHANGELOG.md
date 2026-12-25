@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.235.0] - 2026-12-25
+
+- **File storage max_age 跨停止/重启从原始消息时间继续（S224）**：load_file_streams此前将所有恢复消息的`published_at`设为当前`Instant::now()`，导致重启后max_age到期窗口重新计时。上游stream恢复保留消息原始时间戳，age timer/TTL按原始时间到期。修复新增`js_rfc3339_to_instant`：解析snapshot中消息RFC3339 `time`，按age相减得到原始`published_at`（解析失败才回退now）；load用其构造JsMessage。S223 dedup重建改用已恢复的`published_at`，语义保持。
+- **S224官方typed差分（先失败后修复）**：official async-nats 0.53.0 File ORDERS `max_age=3000ms`、allow_direct=true；发布`ttl-one`，1200ms后停止并同store_dir重启，再等待2200ms使原始发布时间后的3000ms到期。参考最终state messages0/bytes0/first_seq2/last_seq1，候选修复前仍messages1/bytes47/first_seq1/last_seq1。修复后参考/候选一致，1 normalized event PASS。S223 dedup回归同时通过。
+- **边界/未达1.0**：仅验证单消息File max_age跨重启到期；多消息不同时间/部分过期批量淘汰、重启时已过期消息的即时清理、TTL与consumer pending/rollup/schedules组合、精确timer相位未独立验证。S223 dedup窗口到期/删除/purge重建等边界仍未验证；自定义JSON/无fsync/崩溃保证、ephemeral consumer、waiting/heartbeat、rate、完整File语义、async flush、复制/集群等P0未完成。
+- Rust总 **292**、参考差分 **187/562**（raw2+official async-nats185，S40–S224）；fmt/clippy/全量回归/干净WSL通过；**1.0仍未达到**，后置门禁不启动。
+
 ## [0.234.0] - 2026-12-25
 
 - **File storage Nats-Msg-Id 去重跨停止/重启恢复（S223）**：上游`server/stream.go rebuildDedupe`在恢复stream后按duplicate_window从存活消息重建ddmap，扫描Nats-Msg-Id并用消息原始ts恢复过期时间。候选load后dedup为空，重复ID被错误存储。修复新增`js_rebuild_file_dedup(config,messages)`：加载File stream消息后遍历raw headers的Nats-Msg-Id，按RFC3339消息时间计算age，忽略age>=duplicate_window的消息；对存活的ID写入`(seq, Instant::now()-age)`，使重复拒绝窗口从原始消息时间延续。`JsStream.dedup`在load使用重建结果。

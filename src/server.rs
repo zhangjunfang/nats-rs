@@ -381,6 +381,8 @@ impl State {
                 .messages
                 .into_iter()
                 .map(|message| {
+                    let published_at = js_rfc3339_to_instant(&message.time)
+                        .unwrap_or_else(tokio::time::Instant::now);
                     (
                         message.seq,
                         JsMessage {
@@ -389,7 +391,7 @@ impl State {
                             data: message.data,
                             headers: message.headers,
                             time: message.time,
-                            published_at: tokio::time::Instant::now(),
+                            published_at,
                         },
                     )
                 })
@@ -2235,6 +2237,16 @@ fn js_unix_ms_to_instant(unix_ms: u64) -> tokio::time::Instant {
         now.checked_sub(Duration::from_millis(now_ms - unix_ms))
             .unwrap_or(now)
     }
+}
+
+fn js_rfc3339_to_instant(value: &str) -> Option<tokio::time::Instant> {
+    let timestamp =
+        time::OffsetDateTime::parse(value, &time::format_description::well_known::Rfc3339).ok()?;
+    let age = SystemTime::now()
+        .duration_since(SystemTime::from(timestamp))
+        .unwrap_or_default();
+    let now = tokio::time::Instant::now();
+    Some(now.checked_sub(age).unwrap_or(now))
 }
 
 fn js_record_size(subject: &str, headers: Option<&[u8]>, payload: &[u8]) -> u64 {
@@ -6428,7 +6440,6 @@ fn js_rebuild_file_dedup(
         return HashMap::new();
     }
     let window = Duration::from_nanos(window_ns);
-    let now_wall = SystemTime::now();
     let now_instant = tokio::time::Instant::now();
     let mut dedup = HashMap::new();
     for (&seq, message) in messages {
@@ -6438,20 +6449,10 @@ fn js_rebuild_file_dedup(
         if msg_id.is_empty() {
             continue;
         }
-        let Ok(timestamp) = time::OffsetDateTime::parse(
-            &message.time,
-            &time::format_description::well_known::Rfc3339,
-        ) else {
-            continue;
-        };
-        let age = now_wall
-            .duration_since(SystemTime::from(timestamp))
-            .unwrap_or_default();
-        if age >= window {
+        if now_instant.saturating_duration_since(message.published_at) >= window {
             continue;
         }
-        let stored_at = now_instant.checked_sub(age).unwrap_or(now_instant);
-        dedup.insert(msg_id.to_owned(), (seq, stored_at));
+        dedup.insert(msg_id.to_owned(), (seq, message.published_at));
     }
     dedup
 }

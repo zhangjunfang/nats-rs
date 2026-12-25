@@ -1,7 +1,14 @@
-# 验证方法与 v0.234.0 结果
+# 验证方法与 v0.235.0 结果
 
 验证日期：2026-12-25（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
+
+## v0.235.0（S224）本轮记录
+
+- **范围**：File消息恢复时间与max_age跨重启，真实src改动为load_file_streams恢复原始published_at、新增js_rfc3339_to_instant，S223 dedup重建复用该时间。
+- **先失败后修复**：S224首跑after_original_max_age：参考messages0/bytes0/first_seq2，候选messages1/bytes47/first_seq1；last_seq均1。
+- **S224**：official async-nats 0.53.0 File ORDERS max_age3000ms/allow_direct=true发布ttl-one，1200ms后stop/restart，再等待2200ms；参考/候选最终messages0/bytes0/first_seq2/last_seq1，1 normalized event PASS。S223 dedup重启回归通过。
+- **限制/门禁**：仅单消息File max_age跨重启到期；多消息部分过期/批量淘汰、恢复时已过期消息清理、TTL与consumer pending/rollup/schedules、精确timer相位未独立验证；S223窗口到期/删除/purge重建边界仍未验证。自定义JSON/无fsync/非上游格式，ephemeral/waiting/heartbeat/rate、完整File、async flush、复制集群未完成。Rust总292（reference differential187、562 events），干净WSL证据在`artifacts/verification/v0.235.0/`；**1.0未达到**。
 
 ## v0.234.0（S223）本轮记录
 

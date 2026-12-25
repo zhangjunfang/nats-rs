@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.234.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.235.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1890,6 +1890,14 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **覆盖目的**：v0.213.0在STREAM.UPDATE schedule启用分支加入有效discard=="new"拒绝但未单独官方验证；上游stream.go checkStreamCfg对更新后的cfg在AllowMsgSchedules且DiscardNew时返回NewJSStreamInvalidConfigError("message scheduling cannot use discard new")（code500/err_code10052）。
 - **S203**：official async-nats创建普通memory ORDERS allow_message_schedules=false/discard Old；typed update同时设allow_message_schedules=true、discard New，参考typed错误JetStream code500/ErrorCode(10052)/description message scheduling cannot use discard new，typed get_stream info保持discard Old、allow_message_schedules=false、allow_rollup=false、deny_purge=false。候选现有v0.213.0新校验与参考完全一致，1 normalized event PASS。
 - **当前基线v0.214.0**：Rust总**271**、参考差分**166/541**（raw2+official async-nats164，S40–S203）；fmt/clippy/全量回归/干净WSL通过；版本v0.214.0、44场景/220图；**不是1.0**。真实File storage仍为已确认P0。
+
+## v0.235.0（S224：File storage max_age 跨停止/重启按原始消息时间继续）
+
+- **上游依据**：store恢复保留消息timestamp；stream max_age/age timer使用原始消息时间。
+- **先失败后修复**：S224参考File max_age3000ms在原始发布+约3.4s后messages0/bytes0/first_seq2/last_seq1；候选因load published_at=now仍messages1/bytes47/first_seq1。
+- **修复**：新增js_rfc3339_to_instant解析RFC3339 time并按age回推published_at，load使用该值；dedup重建复用已恢复published_at；解析失败回退now。
+- **S224**：official async-nats typed File ORDERS max_age3000ms发布ttl-one，1200ms后stop/restart、再等待2200ms，最终messages0/bytes0/first_seq2/last_seq1，参考/候选一致，S223回归通过，1 normalized event PASS。Rust总292、参考差分187/562（raw2+official async-nats185，S40–S224）。
+- **未达1.0**：仅单消息max_age到期；多消息部分过期/批量淘汰、恢复时已过期清理、TTL与consumer pending/rollup/schedules、精确timer相位未验证；无fsync/崩溃保证，非上游filestore格式，其余P0未完成。
 
 ## v0.234.0（S223：File storage Nats-Msg-Id 去重表恢复）
 

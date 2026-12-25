@@ -16918,6 +16918,80 @@ async fn run_official_file_dedup_restart_suite(
     result
 }
 
+async fn run_official_file_max_age_restart_suite(
+    binary: &Path,
+    port: u16,
+    monitor: u16,
+    dir: &Path,
+) -> Value {
+    if let Err(error) = std::fs::create_dir_all(dir) {
+        panic!("create {}: {error}", dir.display());
+    }
+    let first = start_file_restart_server(binary, port, monitor, dir).await;
+    let client = async_nats::connect(format!("nats://127.0.0.1:{port}"))
+        .await
+        .expect("connect first max-age server");
+    let js = async_nats::jetstream::new(client.clone());
+    let mut stream = js
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::File,
+            allow_direct: true,
+            max_age: Duration::from_millis(3000),
+            ..Default::default()
+        })
+        .await
+        .expect("create file stream with max_age=3000ms");
+    official_publish(&js, "orders.new", b"ttl-one").await;
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    let before_state = stream
+        .info()
+        .await
+        .expect("info before max-age restart")
+        .state
+        .clone();
+    let before = json!({
+        "messages": before_state.messages,
+        "bytes": before_state.bytes,
+        "first_seq": before_state.first_sequence,
+        "last_seq": before_state.last_sequence,
+    });
+    drop(stream);
+    drop(js);
+    drop(client);
+    drop(first);
+    let port2 = free_port();
+    let monitor2 = free_port();
+    let second = start_file_restart_server(binary, port2, monitor2, dir).await;
+    let client2 = async_nats::connect(format!("nats://127.0.0.1:{port2}"))
+        .await
+        .expect("connect restarted max-age server");
+    let js2 = async_nats::jetstream::new(client2.clone());
+    let mut stream2 = js2
+        .get_stream("ORDERS")
+        .await
+        .expect("get restarted max-age stream");
+    tokio::time::sleep(Duration::from_millis(2200)).await;
+    let final_info = stream2
+        .info()
+        .await
+        .expect("typed info after original max_age elapsed");
+    let after = json!({
+        "messages": final_info.state.messages,
+        "bytes": final_info.state.bytes,
+        "first_seq": final_info.state.first_sequence,
+        "last_seq": final_info.state.last_sequence,
+    });
+    let result = json!({
+        "before_restart": before,
+        "after_original_max_age": after,
+    });
+    drop(client2);
+    drop(second);
+    result
+}
+
 async fn run_official_rate_limit_nak_reserved_redelivery_suite(
     binary: &Path,
     client_port: u16,
@@ -24140,6 +24214,46 @@ async fn s223_file_storage_dedup_id_survives_restart_official_nats_rs_client_ref
     assert_eq!(a["final"]["last_seq"], 2);
     eprintln!(
         "S223 File storage Nats-Msg-Id dedup survives stop/restart: duplicate id after restart returns original seq1 with duplicate=true and does not store the second payload; new id is stored as seq2; reference/candidate match: PASS"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s224_file_storage_max_age_continues_after_restart_official_nats_rs_client_reference_differential()
+ {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s224");
+    let ports = four_ports();
+    let a = run_official_file_max_age_restart_suite(
+        &reference,
+        ports[0],
+        ports[1],
+        &dir.join("reference"),
+    )
+    .await;
+    let b = run_official_file_max_age_restart_suite(
+        &candidate,
+        ports[2],
+        ports[3],
+        &dir.join("candidate"),
+    )
+    .await;
+    let _ = std::fs::remove_dir_all(&dir);
+    if a != b {
+        let mut d = Vec::new();
+        json_differences(&a, &b, "", &mut d);
+        panic!("S224 file max_age restart mismatch: {d:#?}");
+    }
+    assert_eq!(a["before_restart"]["messages"], 1);
+    assert_eq!(a["before_restart"]["first_seq"], 1);
+    assert_eq!(a["before_restart"]["last_seq"], 1);
+    assert_eq!(a["after_original_max_age"]["messages"], 0);
+    assert_eq!(a["after_original_max_age"]["bytes"], 0);
+    assert_eq!(a["after_original_max_age"]["first_seq"], 2);
+    assert_eq!(a["after_original_max_age"]["last_seq"], 1);
+    eprintln!(
+        "S224 File storage max_age=3000ms continues from original message timestamp across stop/restart: after original expiry the recovered stream has messages0/bytes0/first_seq2/last_seq1; reference/candidate match: PASS"
     );
 }
 

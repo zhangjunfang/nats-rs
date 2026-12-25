@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.234.0）
+# 架构与并发模型（v0.235.0）
 
 ## 模块
 
@@ -90,6 +90,14 @@ Arc<ServerShared>
 | `client.mperms/checkDenySub` | `PermissionsConfig::denies_delivery`，在 `State::deliver` 中检查 |
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
+
+## v0.235.0 的 File 消息时间恢复与 max_age（S224）
+
+- **上游依据**：文件store恢复消息会保留原始消息timestamp；stream max_age过期检查与age timer使用原始消息时间，重启不应重新计时。
+- **差异**：v0.234.0的load_file_streams把恢复消息的`published_at`设置为`tokio::time::Instant::now()`；S224参考在原始发布3s后过期，候选仍messages1/bytes47/first_seq1。
+- **修复**：新增`js_rfc3339_to_instant(value)`解析RFC3339 time，用`SystemTime::now().duration_since(message_time)`得到age并从`Instant::now()`减去，解析失败回退now；load用该值作为`JsMessage.published_at`。S223 `js_rebuild_file_dedup`不再重复解析time，改用恢复后的published_at判window/作dedup时间，回归通过。
+- **S224**：official async-nats typed File ORDERS max_age=3000ms发布ttl-one；1200ms后停止重启，再等待2200ms。参考/候选最终messages0/bytes0/first_seq2/last_seq1，1 normalized event PASS。
+- **边界**：仅单消息到期；多消息不同时间/批量部分淘汰、恢复时已过期消息即时淘汰、TTL与consumer pending/rollup/schedules、waiting timer均未验证。仍为自定义JSON/无fsync/非上游格式。
 
 ## v0.234.0 的 File stream 去重表恢复（S223）
 

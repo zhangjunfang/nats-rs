@@ -1251,5 +1251,13 @@
 - **先失败后修复**：旧实现重启dedup为空，同ID second被存为seq2/duplicate=false；after_duplicate messages2 vs参考1、bytes183 vs91、last_seq2 vs1，新ID seq3 vs2。修复为load后从存活消息headers与time按duplicate_window重建dedup。
 - **实现边界**：仅File默认duplicate_window内唯一Nats-Msg-Id；duplicate_window到期/ID重用、删除/purge后的重建、同ID覆盖、max_msgs/rollup组合未验证；自定义JSON非上游filestore格式、无fsync/崩溃保证，其他P0未解决。**Rust总291、参考差分186/561（raw2+official async-nats184，S40–S223）**。
 
+### v0.235.0 新增：S224 File storage max_age 跨停止/重启续期
+
+`s224_file_storage_max_age_continues_after_restart_official_nats_rs_client_reference_differential`：
+
+- **官方 typed 流程**：official async-nats 0.53.0 File ORDERS max_age3000ms/allow_direct=true发布ttl-one，1200ms后停止重启，再等待2200ms使原始发布后3s到期；参考/候选最终messages0/bytes0/first_seq2/last_seq1。1 normalized event PASS。
+- **先失败后修复**：旧load把所有恢复消息published_at设为now，重启后重新计时；S224初始候选messages1/bytes47/first_seq1，参考0/0/2。修复为按snapshot消息RFC3339 time与age恢复published_at（js_rfc3339_to_instant），S223 dedup重建复用该时间并回归通过。
+- **实现边界**：仅单消息max_age跨重启；多消息部分过期/批量淘汰、恢复时已过期消息清理、TTL与consumer pending/rollup/schedules、精确timer相位未验证；自定义JSON非上游filestore格式、无fsync/崩溃保证，其余P0未解决。**Rust总292、参考差分187/562（raw2+official async-nats185，S40–S224）**。
+
 ### 1.0 release 门禁
 新增 [release-1.0-readiness.md](release-1.0-readiness.md)：当前仅单节点内存与部分协议/监控/安全子集，持久化、集群、完整JetStream/ordered/账户/传输等 P0 未完成，**未达到1.0，不创建v1.0.0**。官方多语言客户端测试矩阵、集中重构、性能A/B仅在达到1.0后启动，本轮未执行也不声称通过。
