@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.256.0] - 2026-12-26
+
+- **S238验证File Interest跳过消息的去重记录不会跨重启恢复（无src改动，纠正预期）**：S237验证Memory内skip消息同ID即时重复返回duplicate。初始假设File上游会持久化该skip ddentry并加断言；实际官方v2.15.4参考重启后同ID不被去重：首次File Interest无consumer publish_with_headers Nats-Msg-Id=skip-restart-id ack seq1 duplicate=false（messages0）；停止重启同store_dir，再次同ID ack seq2 duplicate=false，state仍messages0/bytes0/first_seq3/last_seq2。候选File快照不保存skip dedup、load仅从存活消息重建，行为与参考一致。1 normalized event PASS，无src改动。
+- **意义**：避免把“即时去重”错误外推为“File重启后仍去重”；S237仍保持Memory即时/存活消息重启重建（S223）语义。限制：仅无consumer File Interest skip、默认duplicate_window、单次重启；有效窗口边界/FIle有匹配filter的skip、带rollup/headers组合/TTL等未验证。其它P0仍缺；Rust总 **306**、参考差分 **201/576**（raw2+official async-nats199，S40–S238）；fmt/clippy/全量/干净WSL通过；**1.0未达到**。
+
 ## [0.255.0] - 2026-12-26
 
 - **修复Interest retention无interest跳过存储时丢失Nats-Msg-Id去重记录（S237）**：上游stream.go `SkipMsgNoInterest`路径仍保存`msgId`对应的ddentry（sequence/timestamp）；候选S232 skip分支只推进seq返回，没有写dedup，导致重复ID再次发布错误获得新seq并再次推进。修复该分支在无匹配interest时若Nats-Msg-Id非空，将`(seq, Instant::now())`写入stream.dedup再返回；消息仍不存储/bytes0。
