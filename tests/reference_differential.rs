@@ -17637,6 +17637,57 @@ async fn run_official_file_ephemeral_push_no_interest_suite(
     result
 }
 
+async fn run_official_interest_no_consumer_publish_suite(
+    binary: &Path,
+    c: u16,
+    m: u16,
+    d: &Path,
+) -> Vec<Value> {
+    let mut child = Command::new(binary);
+    child
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &c.to_string(),
+            "-m",
+            &m.to_string(),
+            "--name",
+            "officialinterestnopublish",
+            "--jetstream",
+            "--store_dir",
+            &d.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let _g = ChildGuard(
+        child
+            .spawn()
+            .unwrap_or_else(|e| panic!("start {}: {e}", binary.display())),
+    );
+    connect_with_timeout(c);
+    connect_with_timeout(m);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{c}"))
+        .await
+        .expect("connect");
+    let js = async_nats::jetstream::new(client);
+    let mut stream = js
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".into(),
+            subjects: vec!["orders.*".into()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            retention: async_nats::jetstream::stream::RetentionPolicy::Interest,
+            ..Default::default()
+        })
+        .await
+        .expect("create interest stream");
+    official_publish(&js, "orders.skip", b"no-interest").await;
+    let info = stream.info().await.expect("typed interest info");
+    vec![
+        json!({"messages":info.state.messages,"bytes":info.state.bytes,"first_seq":info.state.first_sequence,"last_seq":info.state.last_sequence}),
+    ]
+}
+
 async fn run_official_rate_limit_nak_reserved_redelivery_suite(
     binary: &Path,
     client_port: u16,
@@ -25190,6 +25241,31 @@ async fn s231_ephemeral_push_without_interest_expires_and_removal_persists_offic
     assert_eq!(a["present_after_removed_restart"], false);
     eprintln!(
         "S231 official typed File ORDERS named ephemeral push EP0 inactive_threshold1000ms with no deliver_subject subscriber expires by1700ms; HTTP /jsz consumers=0, consumer absent before and after another restart; reference/candidate match: PASS"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s232_interest_retention_without_consumers_skips_storage_but_advances_sequence_official_nats_rs_client_reference_differential()
+ {
+    let Some((r, c)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s232");
+    let p = four_ports();
+    let a = run_official_interest_no_consumer_publish_suite(&r, p[0], p[1], &dir).await;
+    let b = run_official_interest_no_consumer_publish_suite(&c, p[2], p[3], &dir).await;
+    let _ = std::fs::remove_dir_all(dir);
+    if a[0] != b[0] {
+        let mut d = Vec::new();
+        json_differences(&a[0], &b[0], "", &mut d);
+        panic!("S232 mismatch: {d:#?}");
+    }
+    assert_eq!(a[0]["messages"], 0);
+    assert_eq!(a[0]["bytes"], 0);
+    assert_eq!(a[0]["first_seq"], 2);
+    assert_eq!(a[0]["last_seq"], 1);
+    eprintln!(
+        "S232 interest retention ORDERS with no consumers: publish orders.skip succeeds ack, nothing stored, stream state messages0/bytes0/first_seq2/last_seq1; reference/candidate match: PASS"
     );
 }
 

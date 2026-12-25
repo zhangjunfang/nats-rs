@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.248.0] - 2026-12-26
+
+- **修复Interest retention无consumer时仍存储消息（S232）**：上游stream.go publish对`interestRetention`计算`noInterest = numConsumers==0 || csl no subject interest`；无interest时`SkipMsgNoInterest`只推进lseq/序列，不存消息、不增加bytes。候选此前仅保存retention配置，publish仍按Limits存储。修复js_store_message：retention=="interest"且consumers为空时分配next_seq并更新last_seq/first_seq=last+1、first_ts=None、不插message；仍返回stream,seq使typed publish得到正确ack。仅实现无consumer分支；有consumer但无匹配subject interest、ACK后checkInterestState压缩及第二consumer floor等仍未实现/验证。
+- **S232官方typed差分（先失败后修复）**：official async-nats 0.53.0 Memory ORDERS retention Interest、无consumer；publish orders.skip=`no-interest`等待ack成功sequence1。参考state messages0/bytes0/first_seq2/last_seq1；候选修复前messages1/bytes38/first_seq1/last_seq1，修复后四字段与参考一致，1 normalized event PASS。此轮首次真实改变Interest retention消息存储语义，不代表Interest完整1:1。
+- Rust总 **300**、参考差分 **195/570**（raw2+official async-nats193，S40–S232）；fmt/clippy/全量/干净WSL通过；**1.0仍未达到**。消费者相关interest/kick、ACK清理、File持久化组合、其它retention语义及既有P0仍缺；后置门禁不启动。
+
 ## [0.247.0] - 2026-12-26
 
 - **当前Windows实体机首次隔离干净环境全量通过**：新建全新workspace工作根`native-clean-v247`，其内独立`CARGO_HOME`、`CARGO_TARGET_DIR`、`TMP/TEMP`、`LIBRARY_PATH`均从空开始；cargo重新下载注册表/crates，release从零清理构建首次2m17s，原生`nats-rs.exe --version=0.247.0`。随后全部原生Rust测试在同一隔离环境运行：299 passed/0 failed（36+0+6+15+8+20+17+194+3+0），reference_differential 194/194/317.68s，实际启动隔离release候选exe及官方Windows v2.15.4 exe。隔离环境fmt exit0、clippy all-targets -D warnings exit0（29.76s）。

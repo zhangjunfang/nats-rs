@@ -6310,6 +6310,20 @@ impl State {
             .get("allow_rollup_hdrs")
             .and_then(Value::as_bool)
             .unwrap_or(false);
+        if stream.config.get("retention").and_then(Value::as_str) == Some("interest")
+            && stream.consumers.is_empty()
+        {
+            // Upstream InterestPolicy publish without any consumer interest
+            // skips message storage but still advances the stream sequence.
+            let seq = stream.next_seq;
+            stream.next_seq = stream.next_seq.saturating_add(1);
+            stream.last_seq = seq;
+            if stream.messages.is_empty() {
+                stream.first_seq = seq.saturating_add(1);
+                stream.first_ts = None;
+            }
+            return Some((name.clone(), seq));
+        }
         if allow_rollup {
             let rollup = js_header_value(headers, "Nats-Rollup");
             if rollup == Some("sub") {
