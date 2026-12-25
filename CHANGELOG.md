@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.272.0] - 2026-12-26
+
+- **为WorkQueue delayed NAK延迟重投再ACK删除补独立官方证据（S250，无src改动）**：S247即时NAK；候选NAK只安排`redeliver_at`不清理存储。S250 official async-nats Memory JOBS WorkQueue W1 jobs.* fetch jobs.one后`AckKind::Nak(Some(200ms))`：NAK后立即stream仍messages1；320ms后再次fetch得到同payload且delivered2；最终ACK删除，state messages0/bytes0/first_seq2/last_seq1、W1 floor stream1/consumer2、ackpending0。参考/候选一致，1 normalized event PASS，无src改动。
+- **边界**：仅单consumer单消息200ms delayed NAK，固定320ms等待在WSL通过；不证明精确timer上限/Windows高负载时间抖动/极长delay；max_deliver exhausted/max_ack_pending/多consumer/File组合等未验证。其它P0仍缺；Rust总 **318**、参考差分 **213/588**（raw2+official async-nats211，S40–S250）；fmt/clippy/全量/干净WSL通过；**1.0未达到**。
+
 ## [0.271.0] - 2026-12-26
 
 - **最新WorkQueue/Interest/File证据测试后重新完成Windows原生隔离干净全套317测试**：新建全新workspace `native-clean-v271`，独立空`CARGO_HOME/CARGO_TARGET_DIR/TMP/TEMP/LIBRARY_PATH`重新下载编译；原生release构建exit0（1m22s），`nats-rs.exe --version=0.271.0`。同一隔离根全套Rust测试317 passed/0 failed（36+0+6+15+8+20+17+212+3+0），reference_differential212/212/340.16s，实际启动隔离release候选exe与官方Windows v2.15.4 exe，包含S244–S249 WorkQueue/Interest/File证据测试。隔离根fmt exit0、clippy all-targets -D warnings exit0（30.70s）。
