@@ -76,10 +76,10 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 
 ## 当前版本
 
-- Rust 包/标签：`v0.227.0`
+- Rust 包/标签：`v0.228.0`
 - 行为目标：`nats-server v2.15.4`
 - 上游提交：`0045630c9d65e23d6173642b071d4c5d78d0de87`
 - INFO 中 `version` 字段：`2.15.4`，表示该协议兼容目标；Rust 产物版本由 `nats-rs --version` 报告。
-- v0.227.0 为counter CREATE的TTL互斥补独立官方证据S205（无src改动）：typed create allow_message_counter=true/allow_message_ttl=true被拒为typed code500/err_code10052 `counter stream cannot use message TTLs`且不留stream，随后合法counter create成功counter=true/ttl=false；v0.215.0现有校验与参考一致。真实File storage仍是首要P0差距。1.0 就绪评估仍为**未达到1.0**，不创建v1.0.0；多语言/重构/性能A/B仍后置，详见 [1.0 就绪评估](release-1.0-readiness.md)。
+- v0.228.0 的 S217 首个真实 File storage 持久化增量：允许 storage=file，File stream 在 API/publish 后原子写自定义JSON快照 `<store_dir>/jetstream/nats-rs-state-v1.json`，重启从同目录恢复 config/messages/seq/timestamps。official async-nats typed publish后进程重启验证messages1、first/last1、raw payload均匹配。**仍非上游filestore格式、无fsync/崩溃一致性，不持久化consumers/dedup/pending，File state.bytes参考51/候选37未对齐被排除；仍是受限子集和重大P0，1.0未达到。**
 - v0.1.0 至 v0.51.0 的场景文档与验证证据仍在仓库历史及各自 `artifacts/verification/` 目录中保留。
 - 未实现范围与后续轮次计划见[验证与覆盖边界](verification.md#未实现范围)。

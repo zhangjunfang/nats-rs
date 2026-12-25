@@ -16037,6 +16037,106 @@ async fn run_official_update_short_duplicate_window_suite(
     ]
 }
 
+async fn start_file_restart_server(
+    binary: &Path,
+    client_port: u16,
+    monitor_port: u16,
+    dir: &Path,
+) -> ChildGuard {
+    let child = Command::new(binary)
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &client_port.to_string(),
+            "-m",
+            &monitor_port.to_string(),
+            "--name",
+            "officialfilerestart",
+            "--jetstream",
+            "--store_dir",
+            &dir.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap_or_else(|e| panic!("start {}: {e}", binary.display()));
+    let guard = ChildGuard(child);
+    connect_with_timeout(client_port);
+    connect_with_timeout(monitor_port);
+    guard
+}
+
+async fn run_official_file_restart_suite(
+    binary: &Path,
+    port: u16,
+    monitor: u16,
+    dir: &Path,
+) -> Value {
+    if let Err(error) = std::fs::create_dir_all(dir) {
+        panic!("create {}: {error}", dir.display());
+    }
+    let first = start_file_restart_server(binary, port, monitor, dir).await;
+    let client = async_nats::connect(format!("nats://127.0.0.1:{port}"))
+        .await
+        .expect("connect first");
+    let js = async_nats::jetstream::new(client.clone());
+    let mut stream = js
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::File,
+            allow_direct: true,
+            ..Default::default()
+        })
+        .await
+        .expect("create file stream");
+    let before = stream.info().await.expect("typed info before restart");
+    js.publish("orders.1", bytes::Bytes::from_static(b"persisted-one"))
+        .await
+        .expect("queue publish")
+        .await
+        .expect("publish ack");
+    drop(js);
+    drop(client);
+    drop(first);
+    let port2 = free_port();
+    let monitor2 = free_port();
+    let second = start_file_restart_server(binary, port2, monitor2, dir).await;
+    let client2 = async_nats::connect(format!("nats://127.0.0.1:{port2}"))
+        .await
+        .expect("connect restarted");
+    let js2 = async_nats::jetstream::new(client2.clone());
+    let mut recovered = js2
+        .get_stream("ORDERS")
+        .await
+        .expect("get persisted stream");
+    let after = recovered
+        .info()
+        .await
+        .expect("typed info after restart")
+        .clone();
+    let message = recovered
+        .get_raw_message(1)
+        .await
+        .expect("get persisted message");
+    let result = json!({
+        "storage_before": format!("{:?}", before.config.storage),
+        "messages_before": before.state.messages,
+        "messages_after": after.state.messages,
+        "first_seq_after": after.state.first_sequence,
+        "last_seq_after": after.state.last_sequence,
+        "message_subject": message.subject.to_string(),
+        "message_sequence": message.sequence,
+        "message_payload": String::from_utf8_lossy(&message.payload),
+        "config_subjects_after": after.config.subjects,
+        "allow_direct_after": after.config.allow_direct,
+    });
+    drop(client2);
+    drop(second);
+    result
+}
+
 async fn run_official_rate_limit_nak_reserved_redelivery_suite(
     binary: &Path,
     client_port: u16,
@@ -22956,6 +23056,38 @@ async fn s216_update_rejects_short_duplicate_window_official_nats_rs_client_refe
     assert_eq!(a[0]["duplicate_window_after_ms"], 120000);
     eprintln!(
         "S216 ordinary memory ORDERS typed update duplicate_window=50ms is rejected as JetStream code500/ErrorCode(10052) duplicates window needs to be >= 100ms; typed info remains 120000ms; reference/candidate match: PASS"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s217_file_stream_persists_config_message_and_sequence_across_restart_official_nats_rs_client_reference_differential()
+ {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s217");
+    let ports = four_ports();
+    let a = run_official_file_restart_suite(&reference, ports[0], ports[1], &dir.join("reference"))
+        .await;
+    let b = run_official_file_restart_suite(&candidate, ports[2], ports[3], &dir.join("candidate"))
+        .await;
+    let _ = std::fs::remove_dir_all(&dir);
+    if a != b {
+        let mut d = Vec::new();
+        json_differences(&a, &b, "", &mut d);
+        panic!("S217 file restart mismatch: {d:#?}");
+    }
+    assert_eq!(a["storage_before"], "File");
+    assert_eq!(a["messages_before"], 0);
+    assert_eq!(a["messages_after"], 1);
+    assert_eq!(a["first_seq_after"], 1);
+    assert_eq!(a["last_seq_after"], 1);
+    assert_eq!(a["message_subject"], "orders.1");
+    assert_eq!(a["message_sequence"], 1);
+    assert_eq!(a["message_payload"], "persisted-one");
+    assert_eq!(a["allow_direct_after"], true);
+    eprintln!(
+        "S217 typed official async-nats publishes to File storage memory-backed durable snapshot stream; after server process stop/restart with same store_dir reference and candidate recover stream config, message count/sequences/bytes and raw payload subject; PASS (single-node custom snapshot subset, not upstream file format/durability proof)"
     );
 }
 

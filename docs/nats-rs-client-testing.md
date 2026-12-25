@@ -1194,5 +1194,13 @@
 - **真实修复**：js_parse_create在discard_new_per校验后、persist_mode前对allow_msg_counter==true依次实现DiscardNew、AllowMsgTTL、AllowMsgSchedules、Retention非Limits四条上游拒绝。只有discard=new经官方验证，其余三条已实现未单独验证；counter实际业务仍未实现。真实File storage仍是首要P0。
 - **v0.215.0 计数**：Rust总 **272**、参考差分 **167测试 / 542 normalized events**（raw Rust2 + 官方 async-nats165，S40–S204）；干净WSL通过；1.0仍未达到。
 
+### v0.228.0 新增：S217 File storage 停止重启持久化子集
+
+`s217_file_stream_persists_config_message_and_sequence_across_restart_official_nats_rs_client_reference_differential`：
+
+- official async-nats 0.53.0 typed创建File ORDERS（orders.*、allow_direct=true），publish orders.1=`persisted-one`并等待ack；停止进程，从相同store_dir重启并重新连接。参考/候选均恢复storage File、subjects、allow_direct、messages发布前0→重启后1、first/last seq1、raw subject orders.1/sequence1/payload persisted-one，1 normalized event PASS。
+- **真实src实现**：允许storage=file，State启动加载自定义版本1 JSON、JetStream API后及成功publish后原子写tmp+rename保存File streams config/messages/seqs/timestamps；memory streams不写盘。**不是上游filestore格式，不是complete File parity**。
+- **明确限制**：无fsync/目录同步/断电崩溃与写失败恢复；consumers（含durable）/pending/ackfloor/dedup/计时状态不持久化；File state.bytes参考51/候选37不一致，S217排除该字段；async File flush、完整File TTL/retention/schedules/marker执行/复制集群未实现。Rust总285、参考差分180/555（raw2+official async-nats178，S40–S217）；1.0仍未达到。
+
 ### 1.0 release 门禁
 新增 [release-1.0-readiness.md](release-1.0-readiness.md)：当前仅单节点内存与部分协议/监控/安全子集，持久化、集群、完整JetStream/ordered/账户/传输等 P0 未完成，**未达到1.0，不创建v1.0.0**。官方多语言客户端测试矩阵、集中重构、性能A/B仅在达到1.0后启动，本轮未执行也不声称通过。

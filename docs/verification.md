@@ -1,7 +1,13 @@
-# 验证方法与 v0.227.0 结果
+# 验证方法与 v0.228.0 结果
 
 验证日期：2026-12-24（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
+
+## v0.228.0（S217）本轮记录
+
+- **范围**：首个File storage持久化子集，真实src改动：CREATE允许storage=file；State加载/保存自定义版本1 JSON快照；API调用后及成功publish后原子tmp+rename写入File streams；memory streams不写盘。
+- **S217**：official async-nats 0.53.0 typed创建File ORDERS subjects orders.*/allow_direct=true，publish orders.1=`persisted-one`并等待ack，停止进程后同store_dir重启。参考/候选均恢复storage File/subjects/allow_direct、messages发布前0→重启后1、first/last seq1、raw subject orders.1/sequence1/payload persisted-one，1 normalized event PASS。
+- **明确排除/限制**：File state.bytes参考51/候选37不一致，不纳入通过字段；自定义JSON非上游filestore格式，无fsync/崩溃一致性，不持久化consumers/pending/dedup等；真实async File flush与完整File语义未实现。Rust总285（reference differential180）；干净WSL证据在`artifacts/verification/v0.228.0/`；**1.0未达到**。
 
 ## 干净环境定义
 

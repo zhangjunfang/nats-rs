@@ -1,8 +1,13 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-23（Asia/Shanghai）
-评估基线：`nats-rs v0.227.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.228.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.228.0 状态更新：首个File storage持久化子集（S217）
+
+- **已实现**：CREATE允许storage=file；`<store_dir>/jetstream/nats-rs-state-v1.json`自定义版本1 JSON保存File stream的config/messages/headers/timestamps/seqs，API/成功publish后原子tmp+rename，启动accept前恢复。S217 official async-nats typed File ORDERS发布后停止重启，参考/候选恢复File config、messages1、first/last seq1、raw payload。Rust总285、参考差分180/555（raw2+official async-nats178，S40–S217）；fmt/clippy/全量/干净WSL通过。
+- **仍未达到1.0且不是上游File parity**：自定义JSON非上游filestore块/索引/恢复格式；无fsync/目录同步/断电崩溃和写失败恢复；consumers（含durable）/pending/ackfloor/dedup/计时状态不持久化；File `state.bytes`实测reference51/candidate37未对齐，S217排除该字段；async File flush、File完整TTL/retention/schedules/marker执行、复制集群等P0仍缺。不得开始多语言/重构/性能A/B门禁。
 
 ## 结论
 

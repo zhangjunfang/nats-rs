@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.227.0）
+# 架构与并发模型（v0.228.0）
 
 ## 模块
 
@@ -90,6 +90,14 @@ Arc<ServerShared>
 | `client.mperms/checkDenySub` | `PermissionsConfig::denies_delivery`，在 `State::deliver` 中检查 |
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
+
+## v0.228.0 的 File storage 快照事务边界（S217，受限子集）
+
+- `js_parse_create` 现允许 `storage:"file"` 并保留原值，未知storage仍拒绝；此前无条件memory-only的P0缺口开始收敛，但远非完整filestore。
+- `State.file_store_path` 在 JetStream 启用且配置 `store_dir` 时为 `<store_dir>/jetstream/nats-rs-state-v1.json`。`State::new` 在accept客户端前同步加载版本1 JSON，只恢复storage=file的stream：subjects/config/created/messages(subject,seq,data,headers,time)/next_seq/first_seq/last_seq/first_ts/last_ts；`published_at`重建为当前`Instant`，consumers/dedup恢复为空。
+- JetStream API调用返回后及`js_store_message`成功存入/publish后调用`persist_file_streams`：过滤File stream，把内存stream子集序列化为自定义JSON，写同目录`.json.tmp`后rename覆盖。memory stream不写盘。写/编码失败目前仅stderr，不回滚已变更的内存状态或API响应。
+- S217使用official async-nats创建File ORDERS（orders.*、allow_direct=true），typed publish `orders.1`=`persisted-one`等待ack，停止服务器并同store_dir重启：参考和候选配置storage File/subjects/allow_direct、消息数0→1、first/last seq1、raw msg subject/seq/payload均一致。
+- **未达到1:1的边界**：自定义JSON不是上游filestore数据/索引格式；无fsync/目录同步/崩溃断电与写失败恢复；不持久化consumers(含durable)、pending/ackfloor、dedup、rate reservation及定时状态；File `state.bytes`上游含记录开销，S217实测reference=51/candidate=37，测试明确排除该字段。async persist mode真实File flush、完整TTL/retention/schedules/marker执行、复制与集群仍未实现。
 
 ## v0.216.0 的事务边界
 

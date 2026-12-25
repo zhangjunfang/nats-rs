@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::io;
 use std::net::SocketAddr;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, SystemTime};
@@ -9,7 +10,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use bytes::Bytes;
 use rand::RngCore;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::io::{
     AsyncBufRead, AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader,
@@ -116,6 +117,14 @@ impl RunningServer {
         // JetStream installs one additional `$JS.API.>` service-import
         // subscription on the default account before any client connects.
         let g_sublist_seed = if config.jetstream { 5 } else { 4 };
+        let file_store_path = if config.jetstream {
+            config
+                .store_dir
+                .as_ref()
+                .map(|dir| dir.join("jetstream").join("nats-rs-state-v1.json"))
+        } else {
+            None
+        };
         let shared = Arc::new(ServerShared {
             config,
             server_id,
@@ -123,7 +132,7 @@ impl RunningServer {
             host,
             port: addr.port(),
             tls,
-            state: Mutex::new(State::new(g_sublist_seed)),
+            state: Mutex::new(State::new(g_sublist_seed, file_store_path)),
             start_wall: SystemTime::now(),
             monitor_addr,
             http_req_stats: Mutex::new(HashMap::new()),
@@ -301,6 +310,10 @@ struct State {
     js_api_errors: u64,
     js_api_metrics_exact: bool,
     js_pull_waiters: HashMap<(String, String), VecDeque<JsPullWaiter>>,
+    /// Durable snapshot for the currently implemented single-node file-storage
+    /// subset. It is written atomically after every JetStream API/store
+    /// mutation and reloaded before accepting clients.
+    file_store_path: Option<PathBuf>,
 }
 
 #[derive(Clone)]
@@ -315,7 +328,7 @@ struct JsPullWaiter {
 }
 
 impl State {
-    fn new(g_sublist_seed: u32) -> Self {
+    fn new(g_sublist_seed: u32, file_store_path: Option<PathBuf>) -> Self {
         let mut state = Self::default();
         // Default `$G` owns four service-import subscriptions from `$SYS`
         // (five with JetStream's `$JS.API.>` import) before any client
@@ -324,8 +337,175 @@ impl State {
         // (count/inserts/genid = seed with an empty front cache).
         state.sublist.seed_virtual_subscriptions(g_sublist_seed);
         state.js_api_metrics_exact = true;
+        state.file_store_path = file_store_path;
+        state.load_file_streams();
         state
     }
+
+    fn load_file_streams(&mut self) {
+        let Some(path) = self.file_store_path.as_ref() else {
+            return;
+        };
+        let Ok(bytes) = std::fs::read(path) else {
+            return;
+        };
+        let snapshot: PersistedFileState = match serde_json::from_slice(&bytes) {
+            Ok(snapshot) => snapshot,
+            Err(error) => {
+                eprintln!(
+                    "[ERR] cannot decode file stream snapshot {}: {error}",
+                    path.display()
+                );
+                return;
+            }
+        };
+        if snapshot.version != 1 {
+            eprintln!(
+                "[ERR] unsupported file stream snapshot version {}",
+                snapshot.version
+            );
+            return;
+        }
+        for (name, saved) in snapshot.streams {
+            if saved.config.get("storage").and_then(Value::as_str) != Some("file") {
+                continue;
+            }
+            let messages = saved
+                .messages
+                .into_iter()
+                .map(|message| {
+                    (
+                        message.seq,
+                        JsMessage {
+                            subject: message.subject,
+                            seq: message.seq,
+                            data: message.data,
+                            headers: message.headers,
+                            time: message.time,
+                            published_at: tokio::time::Instant::now(),
+                        },
+                    )
+                })
+                .collect();
+            self.js_streams.insert(
+                name,
+                JsStream {
+                    subjects: saved.subjects,
+                    config: saved.config,
+                    created: saved.created,
+                    messages,
+                    next_seq: saved.next_seq,
+                    first_seq: saved.first_seq,
+                    last_seq: saved.last_seq,
+                    first_ts: saved.first_ts,
+                    last_ts: saved.last_ts,
+                    consumers: HashMap::new(),
+                    dedup: HashMap::new(),
+                },
+            );
+        }
+    }
+
+    fn persist_file_streams(&self) {
+        let Some(path) = self.file_store_path.as_ref() else {
+            return;
+        };
+        let streams = self
+            .js_streams
+            .iter()
+            .filter(|(_, stream)| {
+                stream.config.get("storage").and_then(Value::as_str) == Some("file")
+            })
+            .map(|(name, stream)| {
+                (
+                    name.clone(),
+                    PersistedFileStream {
+                        subjects: stream.subjects.clone(),
+                        config: stream.config.clone(),
+                        created: stream.created.clone(),
+                        messages: stream
+                            .messages
+                            .values()
+                            .map(|message| PersistedFileMessage {
+                                subject: message.subject.clone(),
+                                seq: message.seq,
+                                data: message.data.clone(),
+                                headers: message.headers.clone(),
+                                time: message.time.clone(),
+                            })
+                            .collect(),
+                        next_seq: stream.next_seq,
+                        first_seq: stream.first_seq,
+                        last_seq: stream.last_seq,
+                        first_ts: stream.first_ts.clone(),
+                        last_ts: stream.last_ts.clone(),
+                    },
+                )
+            })
+            .collect();
+        let snapshot = PersistedFileState {
+            version: 1,
+            streams,
+        };
+        let encoded = match serde_json::to_vec(&snapshot) {
+            Ok(encoded) => encoded,
+            Err(error) => {
+                eprintln!("[ERR] cannot encode file stream snapshot: {error}");
+                return;
+            }
+        };
+        if let Some(parent) = path.parent() {
+            if let Err(error) = std::fs::create_dir_all(parent) {
+                eprintln!(
+                    "[ERR] cannot create stream snapshot directory {}: {error}",
+                    parent.display()
+                );
+                return;
+            }
+        }
+        let temp = path.with_extension("json.tmp");
+        if let Err(error) = std::fs::write(&temp, encoded) {
+            eprintln!(
+                "[ERR] cannot write stream snapshot {}: {error}",
+                temp.display()
+            );
+            return;
+        }
+        if let Err(error) = std::fs::rename(&temp, path) {
+            eprintln!(
+                "[ERR] cannot commit stream snapshot {}: {error}",
+                path.display()
+            );
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+struct PersistedFileState {
+    version: u32,
+    streams: HashMap<String, PersistedFileStream>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct PersistedFileStream {
+    subjects: Vec<String>,
+    config: Value,
+    created: String,
+    messages: Vec<PersistedFileMessage>,
+    next_seq: u64,
+    first_seq: u64,
+    last_seq: u64,
+    first_ts: Option<String>,
+    last_ts: Option<String>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct PersistedFileMessage {
+    subject: String,
+    seq: u64,
+    data: Vec<u8>,
+    headers: Option<Vec<u8>>,
+    time: String,
 }
 
 #[derive(Default)]
@@ -2104,8 +2284,9 @@ fn js_parse_create(name: &str, payload: &[u8]) -> Result<(Value, Vec<String>), V
     let storage = config
         .get("storage")
         .and_then(Value::as_str)
-        .unwrap_or("file");
-    if storage != "memory" {
+        .unwrap_or("file")
+        .to_owned();
+    if storage != "memory" && storage != "file" {
         return Err(js_error(
             kind,
             400,
@@ -2114,7 +2295,7 @@ fn js_parse_create(name: &str, payload: &[u8]) -> Result<(Value, Vec<String>), V
         ));
     }
     config.insert("name".into(), Value::String(name.to_owned()));
-    config.insert("storage".into(), Value::String("memory".into()));
+    config.insert("storage".into(), Value::String(storage));
     let max_age_for_duplicate = config.get("max_age").and_then(Value::as_u64).unwrap_or(0);
     let default_duplicate_window = if max_age_for_duplicate > 0 {
         max_age_for_duplicate.min(120_000_000_000)
@@ -6021,6 +6202,7 @@ fn publish_client_message(
     if shared.config.jetstream && subject.starts_with("$JS.API.") {
         if let Some(reply) = reply.filter(|value| !value.is_empty()) {
             let response = handle_js_api(shared, state, subject, payload, Some(reply));
+            state.persist_file_streams();
             if response.is_none() && subject.starts_with("$JS.API.DIRECT.GET.") {
                 state.js_api_metrics_exact = false;
             }
@@ -6267,6 +6449,7 @@ fn publish_client_message(
                 let ack = serde_json::json!({"stream": stream, "seq": seq}).to_string();
                 state.publish_internal(reply, None, ack.as_bytes());
             }
+            state.persist_file_streams();
             return;
         }
     }

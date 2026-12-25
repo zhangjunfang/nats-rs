@@ -111,6 +111,12 @@ v0.31–v0.41 积累的 `tests/differential/*.py` 与 `tests/interop/*.py`（nat
 - `scripts/clean-rust-test.sh`在全新`mktemp`工作根/CARGO_HOME/target中运行fmt、clippy `-D warnings`、全部Rust测试、版本文档检查、release构建、官方参考差分；证据在`artifacts/verification/v0.163.0/`。
 - 仍为单节点内存子集，1.0未达到；历史Python辅助套件未在当前Rust-only干净验证计为通过。
 
+## 60. v0.228.0 实测
+
+- Rust总 **285通过、0失败**（reference differential180）；参考差分 **180测试 / 555 normalized events**（raw Rust2/22 + official async-nats178/S40–S217）。
+- S217（1 normalized event）是首个真实File持久化增量：official typed File ORDERS publish后stop/restart，参考/候选恢复config/messages/seq/raw payload；候选保存自定义版本1 JSON快照 `<store_dir>/jetstream/nats-rs-state-v1.json`，仅File streams，API/publish后原子tmp+rename，启动accept前加载。
+- **不是File parity**：非上游filestore格式、无fsync/崩溃保证、consumers/pending/dedup不持久化、File state.bytes参考51/候选37未对齐并在测试中排除、async flush/File完整业务语义未实现。fmt/clippy/全量/干净WSL通过，证据`artifacts/verification/v0.228.0/`；**1.0未达到**。
+
 ## 59. v0.215.0 实测
 
 - Rust 总 **272通过、0失败**：库单元36 + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream20 + Rust外部参考差分167（2 raw Rust + 165官方 async-nats 客户端 harness，S40–S204）。

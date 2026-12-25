@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.228.0] - 2026-12-25
+
+- **首个真实 File storage 持久化增量（S217，仍是受限子集）**：撤销 CREATE 对 `storage:"file"` 的无条件 `400/10003 v0.6 supports only storage: "memory"` 拒绝，允许 File stream。`State` 新增 `file_store_path`；当 JetStream 启用且配置 `store_dir` 时使用 `<store_dir>/jetstream/nats-rs-state-v1.json`，启动加载前不接收客户端，JetStream API 调用后及成功存储消息后把 storage=="file" 的 stream 快照原子写入同目录 `.json.tmp` 后 rename。快照为 nats-rs 自定义版本1 JSON，保存 subjects/config/created/messages(subject,seq,headers,data,time)/next_seq/first_seq/last_seq/first_ts/last_ts；memory stream 不写入。所有内存 API 等现有路径仍保留。
+- **S217 官方 typed 差分**：参考 nats-server v2.15.4 与候选各自使用独立 store_dir/端口；official async-nats 0.53.0 创建 File `ORDERS`（subjects orders.*、allow_direct=true），typed publish `orders.1` payload `persisted-one` 并等待 ack；停止并重启进程，从同一 store_dir 重新连接。参考和候选恢复 config storage File/subjects、allow_direct=true、消息数由发布前0到重启后1、first/last sequence1、raw message subject orders.1/seq1/payload persisted-one。1 normalized event PASS。
+- **已知限制（不得视为上游 File parity）**：持久化格式是自定义 JSON，不是 nats-server v2.15.4 filestore 格式，也未实现 filestore block/索引/恢复算法；无 fsync/目录同步与断电/崩溃一致性保证，仅进程停止重启实测。消费者（含 durable）、pending/ack floor、dedup、有活动计时器的状态等未持久化，重启后 consumers为空/dedup为空。File stream 的 `state.bytes` 上游计费含文件记录开销，实测同一消息 JSON 对比 reference=51、candidate=37，字节计费尚未对齐并在S217中排除该字段。File 路径下的完整 retention/TTL/schedules/marker 执行、极低速调度、replication、集群/多节点、fs错误恢复仍未实现。`async` persist_mode 的 File 路径/真实 async flush 也未实现，仅此前 memory 拒绝路径仍通过。
+- Rust总 **285**、参考差分 **180/555**（raw2+official async-nats178，S40–S217）；fmt/clippy/全量回归/干净WSL通过；**1.0 仍未达到**，后置门禁不启动。
+
 ## [0.227.0] - 2026-12-25
 
 - **修复UPDATE接受过短duplicate_window（S216）**：v0.226.0仅修复CREATE显式duplicate_window 0<ns<100ms拒绝；上游checkStreamCfg对更新后的有效cfg同样校验，候选UPDATE未检查，错误将默认120000ms改为50ms。上游错误"duplicates window needs to be >= 100ms"（code500/err_code10052）。
