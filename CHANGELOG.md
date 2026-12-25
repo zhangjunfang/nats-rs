@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.275.0] - 2026-12-26
+
+- **当前Windows实体机复验最新320 Rust测试**：v0.272–v0.274新增S250–S252 WorkQueue延迟NAK/单consumer乱序ACK/max_deliver耗尽保留消息证据后，在Windows原生工具链重新编译并跑完整`cargo test`：各目标0 failed，36+0+6+15+8+20+17+215+3+0=320 passed；reference_differential215/215/344.75s，实际启动官方Windows v2.15.4 exe与最新候选exe。最新源码原生fmt exit0、clippy all-targets -D warnings exit0（13.10s）。日志`artifacts/verification/v0.275.0/native-windows/`。本轮无src/测试改动，仅版本/证据。
+- **范围**：复用workspace缓存的原生门禁复验；最后一次原生隔离干净全套为v0.271.0的317测试，v0.272–v0.275新增证据测试（无src变化）尚未隔离干净原生重跑320；WSL clean继续提供最新隔离全量证据。**1.0未达到**：Interest/WorkQueue完整语义、真实filestore/fsync、consumer运行态、完整File、复制集群仍缺；后置门禁不启动。
+
 ## [0.274.0] - 2026-12-26
 
 - **为WorkQueue max_deliver=1 exhausted后消息保留补独立官方证据（S252，无src改动）**：探索边界并确认参考语义——Memory JOBS WorkQueue W1 jobs.* max_deliver=1，publish/fetch jobs.one后NAK，等待100ms再pull fetch expires300ms：参考/候选均不再投递(got_second=false)，但stream消息不自动删除：messages1/bytes32/first_seq1/last_seq1；W1 delivered stream1/consumer1、num_ack_pending0、num_pending0、ack_floor0/0。说明参考WorkQueue max_deliver exhausted保留消息且不推进floor，候选现有通用exhausted/WorkQueue分支一致。1 normalized event PASS，无src改动。
