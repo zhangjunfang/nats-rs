@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.218.0] - 2026-12-25
+
+- **为CREATE counter stream必须使用limits retention补独立官方证据（S207，无代码改动）**：v0.215.0已实现AllowMsgCounter=true时拒绝非Limits retention，本轮验证Interest分支。上游checkStreamCfg返回"counter stream can only use limits retention"（code500/err_code10052）。
+- **S207**：typed create memory ORDERS allow_message_counter=true、retention Interest被拒且不留stream；随后合法counter create retention Limits成功counter=true/retention=Limits；现有校验与参考一致，1 normalized event PASS，无src改动。真实File storage仍为首要P0；counter真实业务仍未实现。
+- Rust总 **275**、参考差分 **170/545**（raw2+official async-nats168，S40–S207）；**1.0未达到**。
+
 ## [0.217.0] - 2026-12-25
 
 - **为CREATE counter stream与schedules互斥补独立官方证据（S206，无代码改动）**：v0.215.0已实现AllowMsgCounter且AllowMsgSchedules拒绝，本轮验证schedules分支。上游返回"counter stream cannot use message schedules"（code500/err_code10052）。
