@@ -400,7 +400,6 @@ impl State {
             let consumers = saved
                 .consumers
                 .into_iter()
-                .filter(|saved| js_consumer_is_durable(&saved.config))
                 .map(|saved| {
                     let pending = saved
                         .pending
@@ -508,7 +507,6 @@ impl State {
                             let mut consumers: Vec<PersistedFileConsumer> = stream
                                 .consumers
                                 .values()
-                                .filter(|consumer| js_consumer_is_durable(&consumer.config))
                                 .map(|consumer| PersistedFileConsumer {
                                     name: consumer.name.clone(),
                                     config: consumer.config.clone(),
@@ -3040,16 +3038,6 @@ fn js_consumer_filter_subjects(config: &Value) -> Vec<String> {
             .map(|filter| vec![filter.to_owned()])
             .unwrap_or_default()
     }
-}
-
-/// Durable pull and push consumers share the recoverable config/state subset.
-/// Ephemeral consumers retain their existing runtime-only scope; push interest
-/// (`push_bound`) is rebound from live subscriptions after recovery.
-fn js_consumer_is_durable(config: &Value) -> bool {
-    config
-        .get("durable_name")
-        .and_then(Value::as_str)
-        .is_some_and(|name| !name.is_empty())
 }
 
 fn js_subject_matches_filters(subject: &str, filters: &[String]) -> bool {

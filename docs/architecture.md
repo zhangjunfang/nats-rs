@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.237.0）
+# 架构与并发模型（v0.238.0）
 
 ## 模块
 
@@ -90,6 +90,13 @@ Arc<ServerShared>
 | `client.mperms/checkDenySub` | `PermissionsConfig::denies_delivery`，在 `State::deliver` 中检查 |
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
+
+## v0.238.0 的 ephemeral consumer 快照与恢复（S227）
+
+- **上游依据**：JetStream恢复读取consumer meta，包括ephemeral；内部先以durable形式添加再`switchToEphemeral`，保留name/config/state，inactive阈值决定后续删除。ephemeral push同样由live interest重新绑定。
+- **修复**：移除load_file_streams和persist_file_streams中`js_consumer_is_durable`过滤；PersistedFileStream.consumers保存所有consumer（durable pull/push、named ephemeral pull/push），load恢复其config/state/pending/绝对时间。`push_bound`仍为false由SUB重绑，`waiting_count`/rate reset，`inactive_since=now`；默认或显式inactive阈值继续走既有js_expire_inactive_consumers。
+- **S227**：official async-nats typed File ORDERS named ephemeral pull E1（name E1、durable_name None、ack_wait30s、inactive_threshold30s）；ephemeral-one交付不ACK。修复前重启consumer-missing；修复后恢复name E1/durable None/delivered1/1/ackpending1/inactive30000ms，使用旧reply ACK后floor1/1、ackpending0、pending0。S219/S220回归通过。
+- **边界**：只验证显式30s阈值的named ephemeral pull停止重启与ACK；默认inactive阈值、重启后inactive过期计时、匿名服务端命名、ephemeral push重绑、二次重启未验证；自定义JSON/无fsync/非上游格式。
 
 ## v0.237.0 的后台 max_age 维护与快照（S226）
 

@@ -111,6 +111,12 @@ v0.31–v0.41 积累的 `tests/differential/*.py` 与 `tests/interop/*.py`（nat
 - `scripts/clean-rust-test.sh`在全新`mktemp`工作根/CARGO_HOME/target中运行fmt、clippy `-D warnings`、全部Rust测试、版本文档检查、release构建、官方参考差分；证据在`artifacts/verification/v0.163.0/`。
 - 仍为单节点内存子集，1.0未达到；历史Python辅助套件未在当前Rust-only干净验证计为通过。
 
+## 70. v0.238.0 实测
+
+- Rust总 **295通过、0失败**（reference differential190）；参考差分 **190测试 / 565 normalized events**（raw Rust2/22 + official async-nats188/S40–S227）。
+- S227（1 normalized event）修复File consumer快照覆盖：移除load/persist durable过滤，保存全部consumer config/state/pending；official typed named ephemeral pull E1（durable_name None、inactive30s）stop/restart恢复并ACK到floor1/1/pending0；修复前候选consumer-missing。S219/S220回归通过。
+- **未达1.0**：仅named ephemeral pull显式阈值；默认inactive、重启后过期计时、匿名命名、ephemeral push重绑、二次重启未验证；自定义JSON无fsync、waiting/heartbeat/rate、完整File与复制集群仍为P0。fmt/clippy/全量/干净WSL通过，证据`artifacts/verification/v0.238.0/`。
+
 ## 69. v0.237.0 实测
 
 - Rust总 **294通过、0失败**（reference differential189）；参考差分 **189测试 / 564 normalized events**（raw Rust2/22 + official async-nats187/S40–S226）。

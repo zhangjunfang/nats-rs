@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.238.0] - 2026-12-25
+
+- **File storage ephemeral consumer 状态恢复（S227）**：此前自定义JSON仅保存durable_name非空的consumer。上游restore读取consumer meta并恢复ephemeral（内部先按durable添加再switchToEphemeral），保留name、无durable配置、状态与inactive阈值。修复移除加载/保存的durable过滤，`PersistedFileStream.consumers`保存所有consumer（含durable pull/push与named ephemeral），load恢复其config/state/pending/绝对时间；空ephemeral默认inactive语义仍由现有`js_expire_inactive_consumers`处理。
+- **S227官方typed差分（先失败后修复）**：official async-nats 0.53.0 File ORDERS创建named ephemeral pull E1（name Some("E1")、durable_name None、ack_wait30s、inactive_threshold30s）；发布ephemeral-one并fetch不ACK。重启前name E1/durable_name None/delivered1/1/ackpending1/inactive30000ms；停止并重启：参考恢复同config与state，候选修复前consumer-missing；修复后info一致，使用重启前reply ACK后ack_floor1/1、num_ack_pending0、num_pending0，参考/候选一致，S219/S220回归通过，1 normalized event PASS。
+- **限制/未达1.0**：S227验证named ephemeral pull的显式inactive_threshold；未验证默认inactive阈值、重启后inactive过期计时、ephemeral push重新绑定、匿名由服务端命名、ephemeral恢复后再次重启。消费者全部快照保存不代表以上行为1:1；waiting/heartbeat、rate reservation、timer、fsync/崩溃、异步flush、完整File、复制/集群等P0仍未完成。
+- Rust总 **295**、参考差分 **190/565**（raw2+official async-nats188，S40–S227）；fmt/clippy/全量回归/干净WSL通过；**1.0仍未达到**，后置门禁不启动。
+
 ## [0.237.0] - 2026-12-25
 
 - **File storage max_age 后台到期（S226）**：此前候选只在JetStream API、publish、fetch等路径惰性调用`js_expire_stream`；维护循环不清理过期，参考的age timer会在无API时主动删除并终结pending。修复在10ms维护循环每tick先调用`js_expire_streams_background`，对每个stream调用既有`js_expire_stream`，只要消息数变化就把File stream快照持久化；同tick随后执行push重投/pull waiter等维护。内存stream也使用同一到期检查，本轮只做File官方差分。

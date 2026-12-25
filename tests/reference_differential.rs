@@ -16254,6 +16254,7 @@ fn typed_consumer_snapshot(info: &async_nats::jetstream::consumer::Info) -> Valu
         "durable_name": info.config.durable_name,
         "filter_subject": info.config.filter_subject,
         "ack_wait_ms": info.config.ack_wait.as_millis() as u64,
+        "inactive_threshold_ms": info.config.inactive_threshold.as_millis() as u64,
         "delivered_consumer": info.delivered.consumer_sequence,
         "delivered_stream": info.delivered.stream_sequence,
         "ack_floor_consumer": info.ack_floor.consumer_sequence,
@@ -17174,6 +17175,105 @@ async fn run_official_file_background_ttl_suite(
     drop(js);
     drop(client);
     drop(server);
+    result
+}
+
+async fn run_official_file_ephemeral_consumer_restart_suite(
+    binary: &Path,
+    port: u16,
+    monitor: u16,
+    dir: &Path,
+) -> Value {
+    if let Err(error) = std::fs::create_dir_all(dir) {
+        panic!("create {}: {error}", dir.display());
+    }
+    let first = start_file_restart_server(binary, port, monitor, dir).await;
+    let client = async_nats::connect(format!("nats://127.0.0.1:{port}"))
+        .await
+        .expect("connect first ephemeral restart server");
+    let js = async_nats::jetstream::new(client.clone());
+    let stream = js
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::File,
+            allow_direct: true,
+            ..Default::default()
+        })
+        .await
+        .expect("create file stream for ephemeral consumer restart");
+    let mut consumer: async_nats::jetstream::consumer::PullConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            name: Some("E1".to_owned()),
+            deliver_policy: async_nats::jetstream::consumer::DeliverPolicy::All,
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            filter_subject: "orders.>".to_owned(),
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ack_wait: Duration::from_secs(30),
+            inactive_threshold: Duration::from_secs(30),
+            ..Default::default()
+        })
+        .await
+        .expect("create named ephemeral pull consumer");
+    official_publish(&js, "orders.new", b"ephemeral-one").await;
+    let delivered = official_pull_any(&consumer).await;
+    assert_eq!(delivered.payload.as_ref(), b"ephemeral-one");
+    let pending_reply = delivered
+        .reply
+        .clone()
+        .expect("ephemeral pending ack reply")
+        .to_string();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let before_info = consumer
+        .info()
+        .await
+        .expect("typed ephemeral consumer info before restart");
+    let before = typed_consumer_snapshot(before_info);
+    drop(delivered);
+    drop(consumer);
+    drop(stream);
+    drop(js);
+    drop(client);
+    drop(first);
+    let port2 = free_port();
+    let monitor2 = free_port();
+    let second = start_file_restart_server(binary, port2, monitor2, dir).await;
+    let client2 = async_nats::connect(format!("nats://127.0.0.1:{port2}"))
+        .await
+        .expect("connect restarted ephemeral server");
+    let js2 = async_nats::jetstream::new(client2.clone());
+    let stream2 = js2
+        .get_stream("ORDERS")
+        .await
+        .expect("get restarted stream for ephemeral consumer");
+    let recovered: Result<async_nats::jetstream::consumer::PullConsumer, _> =
+        stream2.get_consumer("E1").await;
+    let mut result = json!({
+        "before_restart": before,
+    });
+    if let Ok(mut recovered_consumer) = recovered {
+        let info_after = recovered_consumer
+            .info()
+            .await
+            .expect("typed ephemeral consumer info after restart");
+        result["after_restart"] = typed_consumer_snapshot(info_after);
+        client2
+            .publish(pending_reply, "+ACK".into())
+            .await
+            .expect("ACK original ephemeral pending message after restart");
+        client2.flush().await.expect("flush ephemeral pending ACK");
+        tokio::time::sleep(Duration::from_millis(80)).await;
+        let after_ack = recovered_consumer
+            .info()
+            .await
+            .expect("typed ephemeral consumer info after restart ACK");
+        result["after_ack"] = typed_consumer_snapshot(after_ack);
+    } else {
+        result["after_restart"] = json!("consumer-missing");
+        result["after_ack"] = json!("not-run");
+    }
+    drop(client2);
+    drop(second);
     result
 }
 
@@ -24535,6 +24635,50 @@ async fn s226_file_storage_background_max_age_expires_without_jetstream_api_offi
     );
     eprintln!(
         "S226 File storage background max_age expiry works without any JetStream API call: after 1400ms only /jsz is queried and stream is messages0/bytes0/first_seq2/last_seq1 with durable pending terminated ack_floor1/1/ackpending0; reference/candidate match: PASS"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s227_file_storage_ephemeral_pull_consumer_survives_restart_official_nats_rs_client_reference_differential()
+ {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s227");
+    let ports = four_ports();
+    let a = run_official_file_ephemeral_consumer_restart_suite(
+        &reference,
+        ports[0],
+        ports[1],
+        &dir.join("reference"),
+    )
+    .await;
+    let b = run_official_file_ephemeral_consumer_restart_suite(
+        &candidate,
+        ports[2],
+        ports[3],
+        &dir.join("candidate"),
+    )
+    .await;
+    let _ = std::fs::remove_dir_all(&dir);
+    if a != b {
+        let mut d = Vec::new();
+        json_differences(&a, &b, "", &mut d);
+        panic!("S227 ephemeral consumer restart mismatch: {d:#?}");
+    }
+    assert_eq!(a["before_restart"]["durable_name"], Value::Null);
+    assert_eq!(a["before_restart"]["delivered_consumer"], 1);
+    assert_eq!(a["before_restart"]["num_ack_pending"], 1);
+    assert_eq!(a["before_restart"]["inactive_threshold_ms"], 30000);
+    assert_eq!(a["after_restart"]["name"], "E1");
+    assert_eq!(a["after_restart"]["durable_name"], Value::Null);
+    assert_eq!(a["after_restart"]["delivered_consumer"], 1);
+    assert_eq!(a["after_restart"]["num_ack_pending"], 1);
+    assert_eq!(a["after_ack"]["ack_floor_consumer"], 1);
+    assert_eq!(a["after_ack"]["ack_floor_stream"], 1);
+    assert_eq!(a["after_ack"]["num_ack_pending"], 0);
+    eprintln!(
+        "S227 File storage named ephemeral pull consumer E1 survives stop/restart with inactive_threshold30000ms and pending state, then ACK advances floor1/1; reference/candidate match: PASS"
     );
 }
 

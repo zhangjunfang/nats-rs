@@ -1,7 +1,14 @@
-# 验证方法与 v0.237.0 结果
+# 验证方法与 v0.238.0 结果
 
 验证日期：2026-12-25（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
+
+## v0.238.0（S227）本轮记录
+
+- **范围**：File consumer快照从仅durable扩展至所有consumer，真实src改动为移除load/persist的durable过滤及js_consumer_is_durable辅助。
+- **先失败后修复**：S227首跑参考重启恢复named ephemeral E1（durable_name null、delivered1/1、ackpending1、inactive30000ms），候选consumer-missing；参考ACK后floor1/1/pending0，候选not-run。
+- **S227**：official async-nats 0.53.0 File ORDERS创建name E1、durable_name None、ack_wait30s、inactive_threshold30s pull；发布ephemeral-one并fetch不ACK；停止并重启后参考/候选config/state一致；使用重启前reply ACK后ack_floor1/1、num_ack_pending0、num_pending0。S219/S220回归通过，1 normalized event PASS。
+- **限制/门禁**：仅named ephemeral pull显式30s inactive阈值；默认inactive阈值、重启后inactive过期计时、匿名服务端命名、ephemeral push重绑、二次重启未验证。自定义JSON/无fsync/非上游格式，waiting/heartbeat/rate、完整File、async flush、复制集群未完成。Rust总295（reference differential190、565 events），干净WSL证据在`artifacts/verification/v0.238.0/`；**1.0未达到**。
 
 ## v0.237.0（S226）本轮记录
 

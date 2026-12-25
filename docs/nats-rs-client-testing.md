@@ -1275,5 +1275,13 @@
 - **先失败后修复**：旧维护循环不调用js_expire_stream，候选after仍stream bytes54/messages1/first_seq1、ack_floor0/0、ackpending1。修复为10ms维护tick起始调用js_expire_streams_background遍历各stream到期，发生过期时tick末持久化File快照；S224/S225回归通过。
 - **实现边界**：仅单消息+单pending后台到期；多消息部分过期/批量淘汰、max_msgs/max_bytes/rollup/schedules组合、到期后立即重启、精确timer相位、内存stream后台TTL专项未验证；自定义JSON非上游filestore格式、无fsync/崩溃保证，其余P0未解决。**Rust总294、参考差分189/564（raw2+official async-nats187，S40–S226）**。
 
+### v0.238.0 新增：S227 File storage ephemeral pull consumer 停止重启
+
+`s227_file_storage_ephemeral_pull_consumer_survives_restart_official_nats_rs_client_reference_differential`：
+
+- **官方 typed 流程**：official async-nats 0.53.0 File ORDERS创建named ephemeral pull E1（name Some("E1")、durable_name None、ack_wait30s、inactive_threshold30s）；发布ephemeral-one/fetch不ACK；停止重启后参考/候选恢复name E1/durable null/delivered1/1/ackpending1/inactive30000ms；用重启前reply ACK后floor1/1/pending0。1 normalized event PASS。
+- **先失败后修复**：旧快照只保存durable_name非空consumer，候选重启consumer-missing；参考恢复并ACK。修复移除加载/保存durable过滤，保存所有consumer config/state/pending/绝对时间；push_bound由live订阅重新绑定、waiting/rate reset、inactive_since=now。S219/S220回归通过。
+- **实现边界**：仅named ephemeral pull显式inactive30s；默认阈值、重启后inactive过期计时、匿名服务端命名、ephemeral push重绑、二次重启未验证；自定义JSON非上游filestore格式、无fsync/崩溃保证，其余P0未解决。**Rust总295、参考差分190/565（raw2+official async-nats188，S40–S227）**。
+
 ### 1.0 release 门禁
 新增 [release-1.0-readiness.md](release-1.0-readiness.md)：当前仅单节点内存与部分协议/监控/安全子集，持久化、集群、完整JetStream/ordered/账户/传输等 P0 未完成，**未达到1.0，不创建v1.0.0**。官方多语言客户端测试矩阵、集中重构、性能A/B仅在达到1.0后启动，本轮未执行也不声称通过。

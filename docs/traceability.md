@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.237.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.238.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1890,6 +1890,14 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **覆盖目的**：v0.213.0在STREAM.UPDATE schedule启用分支加入有效discard=="new"拒绝但未单独官方验证；上游stream.go checkStreamCfg对更新后的cfg在AllowMsgSchedules且DiscardNew时返回NewJSStreamInvalidConfigError("message scheduling cannot use discard new")（code500/err_code10052）。
 - **S203**：official async-nats创建普通memory ORDERS allow_message_schedules=false/discard Old；typed update同时设allow_message_schedules=true、discard New，参考typed错误JetStream code500/ErrorCode(10052)/description message scheduling cannot use discard new，typed get_stream info保持discard Old、allow_message_schedules=false、allow_rollup=false、deny_purge=false。候选现有v0.213.0新校验与参考完全一致，1 normalized event PASS。
 - **当前基线v0.214.0**：Rust总**271**、参考差分**166/541**（raw2+official async-nats164，S40–S203）；fmt/clippy/全量回归/干净WSL通过；版本v0.214.0、44场景/220图；**不是1.0**。真实File storage仍为已确认P0。
+
+## v0.238.0（S227：File storage ephemeral pull consumer 快照恢复）
+
+- **上游依据**：recover读取全部consumer meta，ephemeral先按durable添加再switchToEphemeral，保留name/config/state与inactive阈值。
+- **先失败后修复**：S227参考重启后E1（durable_name null、delivered1/1、ackpending1、inactive30000ms）存在并可ACK到floor1/1/pending0；候选consumer-missing/not-run。
+- **修复**：移除load/persist的durable过滤，PersistedFileStream.consumers保存所有consumers；load恢复config/state/pending/绝对时间，push_bound=false、waiting/rate重置、inactive_since=now；既有inactive清理继续生效。
+- **S227**：official async-nats typed named ephemeral pull E1（inactive_threshold30s）重启恢复与ACK，参考/候选一致，S219/S220回归通过，1 normalized event PASS。Rust总295、参考差分190/565（raw2+official async-nats188，S40–S227）。
+- **未达1.0**：仅named ephemeral pull显式阈值；默认inactive、重启后过期、匿名命名、ephemeral push重绑、二次重启未验证；无fsync/崩溃保证，非上游filestore格式，其余P0未完成。
 
 ## v0.237.0（S226：File storage max_age 后台到期与快照）
 
