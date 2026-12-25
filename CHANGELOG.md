@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.265.0] - 2026-12-26
+
+- **为Interest retention TERM移除消息补独立官方证据（S245，无src改动）**：S234/S236验证ACK清理；TERM与其他终结ack同样使Interest consumer失去兴趣。S245 official async-nats Memory ORDERS Interest C1 filter orders.* fetch orders.one后发送`AckKind::Term`：参考/候选均清除消息，state messages0/bytes0/first_seq2/last_seq1，C1 floor1/1/ackpending0。1 normalized event PASS，无src改动。
+- **边界**：仅单consumer单消息TERM；TERM与多条乱序/多consumer不同filter进度/exhausted/backoff/File持久化/Interest+TTL等未验证。其它P0仍缺；Rust总 **313**、参考差分 **208/583**（raw2+official async-nats206，S40–S245）；fmt/clippy/全量/干净WSL通过；**1.0未达到**。
+
 ## [0.264.0] - 2026-12-26
 
 - **为WorkQueue TERM移除消息补独立官方证据（S244，无src改动）**：S239验证ACK；候选js_ack将TERM与ACK同样传入WorkQueue删除分支。S244 official async-nats Memory JOBS WorkQueue W1 jobs.* fetch jobs.one后发送`AckKind::Term`：参考/候选均移除消息，state messages0/bytes0/first_seq2/last_seq1，W1 ack_floor stream1/consumer1、ackpending0。1 normalized event PASS，无src改动。
