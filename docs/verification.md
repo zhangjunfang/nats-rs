@@ -1,7 +1,14 @@
-# 验证方法与 v0.236.0 结果
+# 验证方法与 v0.237.0 结果
 
 验证日期：2026-12-25（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
+
+## v0.237.0（S226）本轮记录
+
+- **范围**：File storage max_age后台到期与快照，真实src改动为维护循环调用js_expire_streams_background并在发生过期时persist。
+- **先失败后修复**：S226首跑after_without_jetstream_api差异：consumer ack_floor 1/1 vs0/0、ackpending0 vs1；stream bytes0 vs54、first_seq2 vs1、messages0 vs1。
+- **S226**：official async-nats 0.53.0 File ORDERS max_age1000ms、durable pull C6 ack_wait30s；发布background-ttl/fetch不ACK，/jsz before messages1/ackpending1；等待1400ms且不调用任何JetStream API，只查询HTTP `/jsz?consumers=1`。参考/候选stream messages0/bytes0/first_seq2/last_seq1，consumer floor1/1/ackpending0/pending0/redelivered0。S224/S225回归通过，1 normalized event PASS。
+- **限制/门禁**：仅单消息+单pending后台到期；多消息部分过期/批量淘汰、与max_msgs/max_bytes/rollup/schedules组合、到期后立即重启读盘、精确timer相位、内存stream后台TTL专项未验证。自定义JSON/无fsync/非上游格式，ephemeral/waiting/heartbeat/rate、完整File、async flush、复制集群未完成。Rust总294（reference differential189、564 events），干净WSL证据在`artifacts/verification/v0.237.0/`；**1.0未达到**。
 
 ## v0.236.0（S225）本轮记录
 

@@ -1267,5 +1267,13 @@
 - **覆盖含义**：验证S224原始时间恢复 + S219 pending恢复 + js_expire_stream/js_terminate_pending_for_removed_message交互；无src改动。
 - **仍未覆盖**：多pending/部分过期、后台timer不调API时清理、max_age与max_msgs/max_bytes/rollup/schedules组合、TTL到期后再次重启；自定义JSON非上游格式/无fsync/崩溃保证，其余P0未完成。**Rust总293、参考差分188/563（raw2+official async-nats186，S40–S225）**。
 
+### v0.237.0 新增：S226 File storage 后台 max_age 到期（无 JetStream API）
+
+`s226_file_storage_background_max_age_expires_without_jetstream_api_official_nats_rs_client_reference_differential`：
+
+- **官方 typed+monitor 流程**：official async-nats 0.53.0 File ORDERS max_age1000ms、durable pull C6（ack_wait30s）；publish background-ttl并fetch不ACK，/jsz before messages1/ackpending1；等待1400ms期间不调用任何JetStream API，只通过HTTP查询`/jsz?consumers=1`。参考/候选stream messages0/bytes0/first_seq2/last_seq1，consumer ack_floor1/1、ackpending0、pending0、num_redelivered0。1 normalized event PASS。
+- **先失败后修复**：旧维护循环不调用js_expire_stream，候选after仍stream bytes54/messages1/first_seq1、ack_floor0/0、ackpending1。修复为10ms维护tick起始调用js_expire_streams_background遍历各stream到期，发生过期时tick末持久化File快照；S224/S225回归通过。
+- **实现边界**：仅单消息+单pending后台到期；多消息部分过期/批量淘汰、max_msgs/max_bytes/rollup/schedules组合、到期后立即重启、精确timer相位、内存stream后台TTL专项未验证；自定义JSON非上游filestore格式、无fsync/崩溃保证，其余P0未解决。**Rust总294、参考差分189/564（raw2+official async-nats187，S40–S226）**。
+
 ### 1.0 release 门禁
 新增 [release-1.0-readiness.md](release-1.0-readiness.md)：当前仅单节点内存与部分协议/监控/安全子集，持久化、集群、完整JetStream/ordered/账户/传输等 P0 未完成，**未达到1.0，不创建v1.0.0**。官方多语言客户端测试矩阵、集中重构、性能A/B仅在达到1.0后启动，本轮未执行也不声称通过。

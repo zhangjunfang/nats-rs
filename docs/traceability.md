@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.236.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.237.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1890,6 +1890,14 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **覆盖目的**：v0.213.0在STREAM.UPDATE schedule启用分支加入有效discard=="new"拒绝但未单独官方验证；上游stream.go checkStreamCfg对更新后的cfg在AllowMsgSchedules且DiscardNew时返回NewJSStreamInvalidConfigError("message scheduling cannot use discard new")（code500/err_code10052）。
 - **S203**：official async-nats创建普通memory ORDERS allow_message_schedules=false/discard Old；typed update同时设allow_message_schedules=true、discard New，参考typed错误JetStream code500/ErrorCode(10052)/description message scheduling cannot use discard new，typed get_stream info保持discard Old、allow_message_schedules=false、allow_rollup=false、deny_purge=false。候选现有v0.213.0新校验与参考完全一致，1 normalized event PASS。
 - **当前基线v0.214.0**：Rust总**271**、参考差分**166/541**（raw2+official async-nats164，S40–S203）；fmt/clippy/全量回归/干净WSL通过；版本v0.214.0、44场景/220图；**不是1.0**。真实File storage仍为已确认P0。
+
+## v0.237.0（S226：File storage max_age 后台到期与快照）
+
+- **上游依据**：stream age timer在不调用API时主动删除max_age过期消息，并经storage callback终结consumer pending。
+- **先失败后修复**：S226只查询/js_z（无JetStream API）时，参考stream messages0/bytes0/first_seq2/last_seq1、consumer floor1/1/ackpending0/pending0，候选仍messages1/bytes54/first_seq1、floor0/0/ackpending1。
+- **修复**：新增js_expire_streams_background遍历各stream调用js_expire_stream并检测message count变化；10ms维护tick起始调用，过期时在tick末持久化File快照。既有pending终止/first_seq更新复用。
+- **S226**：official async-nats typed File max_age1000ms、durable pull C6交付不ACK；等待1400ms且无JS API后仅/js_z，参考/候选一致stream0/0/2/1、consumer floor1/1/ackpending0/pending0/redelivered0；S224/S225回归通过，1 normalized event PASS。Rust总294、参考差分189/564（raw2+official async-nats187，S40–S226）。
+- **未达1.0**：仅单消息+单pending；多消息部分过期、组合限制、到期后立即重启、内存stream后台TTL专项、精确timer相位未验证；无fsync/崩溃保证，非上游filestore格式，其余P0未完成。
 
 ## v0.236.0（S225：File max_age 到期终结durable pull pending的重启路径）
 

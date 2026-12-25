@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.237.0] - 2026-12-25
+
+- **File storage max_age 后台到期（S226）**：此前候选只在JetStream API、publish、fetch等路径惰性调用`js_expire_stream`；维护循环不清理过期，参考的age timer会在无API时主动删除并终结pending。修复在10ms维护循环每tick先调用`js_expire_streams_background`，对每个stream调用既有`js_expire_stream`，只要消息数变化就把File stream快照持久化；同tick随后执行push重投/pull waiter等维护。内存stream也使用同一到期检查，本轮只做File官方差分。
+- **S226官方typed+monitor差分（先失败后修复）**：official async-nats 0.53.0 File ORDERS max_age1000ms、durable pull C6（ack_wait30s）；发布background-ttl并fetch不ACK，/jsz确认messages1、ackpending1；等待1400ms且期间**不调用任何JetStream API**，只查询HTTP `/jsz?consumers=1`。参考stream messages0/bytes0/first_seq2/last_seq1，consumer ack_floor1/1、num_ack_pending0、num_pending0、num_redelivered0；候选修复前仍messages1/bytes54/first_seq1、ack_floor0/0、ackpending1。修复后参考/候选一致，S224/S225回归通过，1 normalized event PASS。
+- **限制/未达1.0**：S226覆盖单File消息+单pending的后台到期和API-free观察；多消息部分过期/批量淘汰、与max_msgs/max_bytes/rollup/schedules组合、后台到期后立即再次重启读盘、精确timer相位、内存stream后台TTL专门证据未覆盖。自定义JSON/无fsync/崩溃保证、ephemeral、waiting/heartbeat/rate、完整File、async flush、复制/集群等P0未完成。
+- Rust总 **294**、参考差分 **189/564**（raw2+official async-nats187，S40–S226）；fmt/clippy/全量回归/干净WSL通过；**1.0仍未达到**，后置门禁不启动。
+
 ## [0.236.0] - 2026-12-25
 
 - **S225 验证 File storage max_age 到期终结 durable pull pending 的重启路径（无src变更）**：S224恢复原始published_at后，S225验证重启后的File TTL到期仍触发`js_terminate_pending_for_removed_message`并收束consumer ack floor。上游流删除消息经storeUpdates/decStreamPending/scoped processTerm终结pending。

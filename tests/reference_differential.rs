@@ -17095,6 +17095,88 @@ async fn run_official_file_ttl_pending_restart_suite(
     result
 }
 
+fn observe_file_ttl_state(monitor: u16) -> Value {
+    let mut value = http_json(monitor, "/jsz?consumers=1");
+    normalize(&mut value, "");
+    let stream = &value["account_details"][0]["stream_detail"][0];
+    let consumer = &stream["consumer_detail"][0];
+    json!({
+        "stream": {
+            "messages": stream["state"]["messages"],
+            "bytes": stream["state"]["bytes"],
+            "first_seq": stream["state"]["first_seq"],
+            "last_seq": stream["state"]["last_seq"],
+        },
+        "consumer": {
+            "delivered_consumer": consumer["delivered"]["consumer_seq"],
+            "delivered_stream": consumer["delivered"]["stream_seq"],
+            "ack_floor_consumer": consumer["ack_floor"]["consumer_seq"],
+            "ack_floor_stream": consumer["ack_floor"]["stream_seq"],
+            "num_ack_pending": consumer["num_ack_pending"],
+            "num_redelivered": consumer["num_redelivered"],
+            "num_pending": consumer["num_pending"],
+        },
+    })
+}
+
+async fn run_official_file_background_ttl_suite(
+    binary: &Path,
+    port: u16,
+    monitor: u16,
+    dir: &Path,
+) -> Value {
+    if let Err(error) = std::fs::create_dir_all(dir) {
+        panic!("create {}: {error}", dir.display());
+    }
+    let server = start_file_restart_server(binary, port, monitor, dir).await;
+    let client = async_nats::connect(format!("nats://127.0.0.1:{port}"))
+        .await
+        .expect("connect background TTL server");
+    let js = async_nats::jetstream::new(client.clone());
+    let stream = js
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::File,
+            allow_direct: true,
+            max_age: Duration::from_millis(1000),
+            ..Default::default()
+        })
+        .await
+        .expect("create file stream max_age1000ms for background expiry");
+    let consumer: async_nats::jetstream::consumer::PullConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("C6".to_owned()),
+            deliver_policy: async_nats::jetstream::consumer::DeliverPolicy::All,
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            filter_subject: "orders.>".to_owned(),
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ack_wait: Duration::from_secs(30),
+            ..Default::default()
+        })
+        .await
+        .expect("create durable pull consumer for background TTL");
+    official_publish(&js, "orders.new", b"background-ttl").await;
+    let delivered = official_pull_any(&consumer).await;
+    assert_eq!(delivered.payload.as_ref(), b"background-ttl");
+    let before = observe_file_ttl_state(monitor);
+    tokio::time::sleep(Duration::from_millis(1400)).await;
+    // Only the monitor endpoint is queried after the wait. No JetStream API,
+    // publish, fetch, ACK, or stream.info call can lazily trigger expiration.
+    let after = observe_file_ttl_state(monitor);
+    let result = json!({
+        "before": before,
+        "after_without_jetstream_api": after,
+    });
+    drop(delivered);
+    drop(consumer);
+    drop(stream);
+    drop(js);
+    drop(client);
+    drop(server);
+    result
+}
+
 async fn run_official_rate_limit_nak_reserved_redelivery_suite(
     binary: &Path,
     client_port: u16,
@@ -24402,6 +24484,57 @@ async fn s225_file_storage_max_age_terminates_pending_after_restart_official_nat
     assert_eq!(a["after_expiry"]["consumer"]["num_redelivered"], 0);
     eprintln!(
         "S225 File storage max_age expiry after stop/restart terminates durable pull pending: stream messages0/bytes0/first_seq2/last_seq1, consumer ack_floor1/1, num_ack_pending0, num_pending0, num_redelivered0; reference/candidate match: PASS"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s226_file_storage_background_max_age_expires_without_jetstream_api_official_nats_rs_client_reference_differential()
+ {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s226");
+    let ports = four_ports();
+    let a = run_official_file_background_ttl_suite(
+        &reference,
+        ports[0],
+        ports[1],
+        &dir.join("reference"),
+    )
+    .await;
+    let b = run_official_file_background_ttl_suite(
+        &candidate,
+        ports[2],
+        ports[3],
+        &dir.join("candidate"),
+    )
+    .await;
+    let _ = std::fs::remove_dir_all(&dir);
+    if a != b {
+        let mut d = Vec::new();
+        json_differences(&a, &b, "", &mut d);
+        panic!("S226 background File max_age mismatch: {d:#?}");
+    }
+    assert_eq!(a["before"]["stream"]["messages"], 1);
+    assert_eq!(a["before"]["consumer"]["num_ack_pending"], 1);
+    assert_eq!(a["after_without_jetstream_api"]["stream"]["messages"], 0);
+    assert_eq!(a["after_without_jetstream_api"]["stream"]["bytes"], 0);
+    assert_eq!(a["after_without_jetstream_api"]["stream"]["first_seq"], 2);
+    assert_eq!(a["after_without_jetstream_api"]["stream"]["last_seq"], 1);
+    assert_eq!(
+        a["after_without_jetstream_api"]["consumer"]["ack_floor_consumer"],
+        1
+    );
+    assert_eq!(
+        a["after_without_jetstream_api"]["consumer"]["num_ack_pending"],
+        0
+    );
+    assert_eq!(
+        a["after_without_jetstream_api"]["consumer"]["num_pending"],
+        0
+    );
+    eprintln!(
+        "S226 File storage background max_age expiry works without any JetStream API call: after 1400ms only /jsz is queried and stream is messages0/bytes0/first_seq2/last_seq1 with durable pending terminated ack_floor1/1/ackpending0; reference/candidate match: PASS"
     );
 }
 

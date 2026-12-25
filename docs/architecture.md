@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.236.0）
+# 架构与并发模型（v0.237.0）
 
 ## 模块
 
@@ -90,6 +90,14 @@ Arc<ServerShared>
 | `client.mperms/checkDenySub` | `PermissionsConfig::denies_delivery`，在 `State::deliver` 中检查 |
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
+
+## v0.237.0 的后台 max_age 维护与快照（S226）
+
+- **上游依据**：stream在存储/恢复后使用max_age age timer主动清理过期消息；cleanup经storeUpdates/decStreamPending终结匹配pending，不依赖下一次API请求。
+- **差异**：候选此前仅在handle_js_api、publish subject预清理、consumer next、push deliver等路径调用js_expire_stream；空闲时的维护tick不检查max_age。S226只查询/js_z时，参考已清空，候选仍messages1/acks1。
+- **修复**：新增`js_expire_streams_background(&mut State) -> bool`，遍历js_streams调用既有js_expire_stream并比较message count变化。10ms维护tick的起始调用该函数；若任一stream发生过期，在该tick维护工作完成后调用state.persist_file_streams，把File stream消息/consumer pending/floor变化写入自定义JSON。js_expire_stream已有pending终结与first_seq/first_ts更新逻辑。
+- **S226**：official async-nats typed File max_age1000ms、durable pull C6交付不ACK；1400ms期间不调用JS API，仅HTTP /jsz?consumers=1。参考/候选stream messages0/bytes0/first_seq2/last_seq1、consumer floor1/1/ackpending0/pending0/redelivered0。S224/S225回归通过。
+- **边界**：仅单消息+单pending后台到期；多消息部分过期、组合限制、到期后立即重启、内存stream后台TTL独立证据、精确timer相位未验证；自定义JSON/无fsync/非上游格式。
 
 ## v0.236.0 的 File TTL 到期终结 pending（S225，官方证据，无src变化）
 

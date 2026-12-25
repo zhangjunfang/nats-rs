@@ -4127,6 +4127,7 @@ async fn js_push_maintenance_loop(shared: Arc<ServerShared>, mut shutdown: watch
             _ = shutdown.wait_for(|value| *value) => break,
             _ = ticker.tick() => {
                 let mut state = lock_state(&shared.state);
+                let expired = js_expire_streams_background(&mut state);
                 js_push_redeliver_due(&mut state);
                 js_expire_pull_waiters(&mut state);
                 let stream_names: Vec<String> = state.js_streams.keys().cloned().collect();
@@ -4136,9 +4137,24 @@ async fn js_push_maintenance_loop(shared: Arc<ServerShared>, mut shutdown: watch
                 js_send_pull_waiters_heartbeats(&mut state);
                 js_push_rate_wake(&mut state);
                 js_expire_inactive_consumers(&mut state);
+                if expired {
+                    state.persist_file_streams();
+                }
             }
         }
     }
+}
+
+fn js_expire_streams_background(state: &mut State) -> bool {
+    let mut expired = false;
+    for stream in state.js_streams.values_mut() {
+        let before = stream.messages.len();
+        js_expire_stream(stream);
+        if stream.messages.len() != before {
+            expired = true;
+        }
+    }
+    expired
 }
 
 fn js_push_rate_wake(state: &mut State) {
