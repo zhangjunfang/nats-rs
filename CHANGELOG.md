@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.268.0] - 2026-12-26
+
+- **为File Interest retention ACK移除跨停止重启持久化补独立官方证据（S248，无src改动）**：S234/S236/S245验证Memory Interest清理，候选ACK后persist_file_streams保存已移除消息/序列/durable consumer。S248 official async-nats File ORDERS subjects orders.* retention Interest allow_direct=true，durable pull C1 filter orders.*；publish orders.one=file-interest-ack，fetch/ACK后参考/候选均messages0/bytes0/first_seq2/last_seq1、C1 floor1/1 ackpending0；停止并从相同store_dir重启，恢复state仍为空/first2/last1，C1 config/state floor1/1/ackpending0一致。1 normalized event PASS，无src改动。
+- **边界**：单File Interest stream、单consumer单消息ACK、单次重启；File多consumer/不同filter进度、多条乱序、TERM/backoff/exhausted、File Interest skip dedup重启（S238参考不恢复）、File+TTL/counter/schedules未验证。仍为自定义JSON快照非上游filestore。其它P0仍缺；Rust总 **316**、参考差分 **211/586**（raw2+official async-nats209，S40–S248）；fmt/clippy/全量/干净WSL通过；**1.0未达到**。
+
 ## [0.267.0] - 2026-12-26
 
 - **为WorkQueue NAK重投后ACK删除补独立官方证据（S247，无src改动）**：候选js_ack对NAK早返回不清理消息，重投后ACK才走WorkQueue删除。S247 official async-nats Memory JOBS WorkQueue W1 jobs.* fetch jobs.one，发送`AckKind::Nak(None)`；再次fetch得到同payload且message delivered=2、stream仍messages1、W1 ackpending1；再ACK后移除消息，最终messages0/bytes0/first_seq2/last_seq1，W1 ack_floor stream1/consumer2 ackpending0。参考/候选一致，1 normalized event PASS，无src改动。

@@ -18767,6 +18767,75 @@ async fn run_official_workqueue_nak_redelivery_suite(
     vec![pending, final_state]
 }
 
+async fn run_official_file_interest_ack_restart_suite(
+    binary: &Path,
+    p: u16,
+    m: u16,
+    dir: &Path,
+) -> Value {
+    if let Err(e) = std::fs::create_dir_all(dir) {
+        panic!("create {}: {e}", dir.display());
+    }
+    let first = start_file_restart_server(binary, p, m, dir).await;
+    let client = async_nats::connect(format!("nats://127.0.0.1:{p}"))
+        .await
+        .expect("connect");
+    let js = async_nats::jetstream::new(client.clone());
+    let mut stream = js
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".into(),
+            subjects: vec!["orders.*".into()],
+            storage: async_nats::jetstream::stream::StorageType::File,
+            retention: async_nats::jetstream::stream::RetentionPolicy::Interest,
+            allow_direct: true,
+            ..Default::default()
+        })
+        .await
+        .expect("create file interest");
+    let mut c1: async_nats::jetstream::consumer::PullConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("C1".into()),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            filter_subject: "orders.*".into(),
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ..Default::default()
+        })
+        .await
+        .expect("C1");
+    official_publish(&js, "orders.one", b"file-interest-ack").await;
+    let msg = official_pull_any(&c1).await;
+    assert_eq!(msg.payload.as_ref(), b"file-interest-ack");
+    official_ack(&client, &msg).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let i1 = stream.info().await.expect("before restart");
+    let before = json!({"state":{"messages":i1.state.messages,"bytes":i1.state.bytes,"first_seq":i1.state.first_sequence,"last_seq":i1.state.last_sequence},"consumer":typed_consumer_snapshot(c1.info().await.expect("C1 before"))});
+    drop(c1);
+    drop(stream);
+    drop(js);
+    drop(client);
+    drop(first);
+    let p2 = free_port();
+    let m2 = free_port();
+    let second = start_file_restart_server(binary, p2, m2, dir).await;
+    let c2 = async_nats::connect(format!("nats://127.0.0.1:{p2}"))
+        .await
+        .expect("connect restart");
+    let js2 = async_nats::jetstream::new(c2.clone());
+    let mut stream2 = js2
+        .get_stream("ORDERS")
+        .await
+        .expect("get restarted interest");
+    let mut c1r = stream2
+        .get_consumer::<async_nats::jetstream::consumer::pull::Config>("C1")
+        .await
+        .expect("C1 restored");
+    let i2 = stream2.info().await.expect("after restart");
+    let after = json!({"state":{"messages":i2.state.messages,"bytes":i2.state.bytes,"first_seq":i2.state.first_sequence,"last_seq":i2.state.last_sequence},"consumer":typed_consumer_snapshot(c1r.info().await.expect("C1 after"))});
+    drop(c2);
+    drop(second);
+    json!({"before":before,"after":after})
+}
+
 async fn run_official_rate_limit_nak_reserved_redelivery_suite(
     binary: &Path,
     client_port: u16,
@@ -26760,6 +26829,38 @@ async fn s247_workqueue_nak_redelivers_then_ack_removes_message_official_nats_rs
     assert_eq!(a[1]["consumer"]["num_ack_pending"], 0);
     eprintln!(
         "S247 WorkQueue JOBS W1 jobs.* fetch jobs.one, NAK, redelivery delivered2, then ACK removes message: final messages0/bytes0/first_seq2/last_seq1 floor stream1/consumer2 ackpending0; reference/candidate match: PASS"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s248_file_interest_retention_ack_removal_persists_across_restart_official_nats_rs_client_reference_differential()
+ {
+    let Some((r, c)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s248");
+    let p = four_ports();
+    let a =
+        run_official_file_interest_ack_restart_suite(&r, p[0], p[1], &dir.join("reference")).await;
+    let b =
+        run_official_file_interest_ack_restart_suite(&c, p[2], p[3], &dir.join("candidate")).await;
+    let _ = std::fs::remove_dir_all(dir);
+    if a != b {
+        panic!("S248 mismatch: reference={a:?} candidate={b:?}");
+    }
+    assert_eq!(a["before"]["state"]["messages"], 0);
+    assert_eq!(a["before"]["state"]["bytes"], 0);
+    assert_eq!(a["before"]["state"]["first_seq"], 2);
+    assert_eq!(a["before"]["state"]["last_seq"], 1);
+    assert_eq!(a["after"]["state"]["messages"], 0);
+    assert_eq!(a["after"]["state"]["bytes"], 0);
+    assert_eq!(a["after"]["state"]["first_seq"], 2);
+    assert_eq!(a["after"]["state"]["last_seq"], 1);
+    assert_eq!(a["after"]["consumer"]["ack_floor_stream"], 1);
+    assert_eq!(a["after"]["consumer"]["ack_floor_consumer"], 1);
+    assert_eq!(a["after"]["consumer"]["num_ack_pending"], 0);
+    eprintln!(
+        "S248 File ORDERS Interest C1 fetch/ACK orders.one then stop/restart same store_dir: both remove message before restart and recovered state stays messages0/bytes0/first_seq2/last_seq1, C1 floor1/1 ackpending0; reference/candidate match: PASS"
     );
 }
 
