@@ -4803,35 +4803,41 @@ fn js_ack(state: &mut State, subject: &str, payload: &[u8], reply: Option<&str>)
     }
 }
 
-fn js_remove_interest_message_if_acked(state: &mut State, stream_name: &str, seq: u64) {
+fn js_remove_interest_message_if_acked(state: &mut State, stream_name: &str, _seq: u64) {
     let Some(stream) = state.js_streams.get_mut(stream_name) else {
         return;
     };
     if stream.config.get("retention").and_then(Value::as_str) != Some("interest") {
         return;
     }
-    let Some(message) = stream.messages.get(&seq).cloned() else {
-        return;
-    };
-    let all_matching_consumers_acked = stream.consumers.values().all(|consumer| {
-        !consumer
-            .filter_subjects
-            .iter()
-            .any(|filter| subject_matches_filter(&message.subject, filter))
-            || consumer.ack_floor_stream_seq >= seq
-    });
-    if !all_matching_consumers_acked {
+    let removable: Vec<u64> = stream
+        .messages
+        .iter()
+        .filter(|(message_seq, message)| {
+            stream.consumers.values().all(|consumer| {
+                !consumer
+                    .filter_subjects
+                    .iter()
+                    .any(|filter| subject_matches_filter(&message.subject, filter))
+                    || consumer.ack_floor_stream_seq >= **message_seq
+                    || (consumer.delivered_stream_seq >= **message_seq
+                        && !consumer.pending.contains_key(message_seq))
+            })
+        })
+        .map(|(message_seq, _)| *message_seq)
+        .collect();
+    if removable.is_empty() {
         return;
     }
-    stream.messages.remove(&seq);
-    if seq == stream.first_seq {
-        if let Some((first_seq, first_message)) = stream.messages.iter().next() {
-            stream.first_seq = *first_seq;
-            stream.first_ts = Some(first_message.time.clone());
-        } else {
-            stream.first_seq = stream.last_seq.saturating_add(1);
-            stream.first_ts = None;
-        }
+    for message_seq in removable {
+        stream.messages.remove(&message_seq);
+    }
+    if let Some((first_seq, first_message)) = stream.messages.iter().next() {
+        stream.first_seq = *first_seq;
+        stream.first_ts = Some(first_message.time.clone());
+    } else {
+        stream.first_seq = stream.last_seq.saturating_add(1);
+        stream.first_ts = None;
     }
 }
 

@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.252.0] - 2026-12-26
+
+- **修复Interest retention只清理首个/当前ACK消息导致乱序ACK及连续已确认消息残留（S236）**：S234实现只移除参数指定消息；S236发现上游更完整行为：C1 fetch seq1/seq2，先ACK seq2即可立即移除seq2（即使ack floor因seq1 pending仍为0），stream messages1/bytes31/first_seq1/last_seq2；再ACK seq1后剩余头部清除为messages0/bytes0/first_seq3/last_seq2/floor2/2。候选修复前先ACK seq2后仍messages2/bytes63；旧helper仅按当前seq删除也无法一次清空两者。
+- **实现**：`js_remove_interest_message_if_acked`改为扫描所有已存消息，对每条消息检查所有filter匹配consumer是否已确认：`ack_floor_stream_seq>=seq` 或 `delivered_stream_seq>=seq且pending不含seq`。仅移除全部匹配consumer均满足的消息（单条乱序ACK的seq2可删，仍pending的seq1保留），循环后重算first_seq/first_ts到剩余首条或last_seq+1。非匹配consumer不阻止删除。S234/S235回归及S236均PASS，1 normalized event PASS。
+- **边界/未达1.0**：仍不是上游checkStateForInterestStream完整chkfloor算法；仅Memory Interest、单pull consumer两消息乱序ACK、无backoff/重投/exhausted/TERM/多consumer错序/不同filters/File持久化/Interest+TTL/counter/schedules。其它P0仍缺；Rust总 **304**、参考差分 **199/574**（raw2+official async-nats197，S40–S236）；fmt/clippy/全量/干净WSL通过；后置门禁不启动。
+
 ## [0.251.0] - 2026-12-26
 
 - **为Interest retention多consumer ACK门禁补独立官方证据（S235，无src改动）**：S234实现所有匹配consumer ack_floor>=seq才删除。上游checkInterestState对多consumer以最小check/ack进度保护未完成消息，只有所有匹配兴趣consumer都确认后头部消息可清。S235用两个durable pull C1/C2均filter orders.*同时fetch同一orders.one=two-interests；先ACK C1：消息保留messages1/first_seq1，C1 floor1/1，C2仍pending1/floor0/0；再ACK C2：缓存删除messages0/bytes0/first_seq2/last_seq1，C1/C2均floor1/1/ackpending0。官方typed两阶段参考/候选完全一致，1 normalized event PASS，无src改动。
