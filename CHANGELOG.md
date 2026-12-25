@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.251.0] - 2026-12-26
+
+- **为Interest retention多consumer ACK门禁补独立官方证据（S235，无src改动）**：S234实现所有匹配consumer ack_floor>=seq才删除。上游checkInterestState对多consumer以最小check/ack进度保护未完成消息，只有所有匹配兴趣consumer都确认后头部消息可清。S235用两个durable pull C1/C2均filter orders.*同时fetch同一orders.one=two-interests；先ACK C1：消息保留messages1/first_seq1，C1 floor1/1，C2仍pending1/floor0/0；再ACK C2：缓存删除messages0/bytes0/first_seq2/last_seq1，C1/C2均floor1/1/ackpending0。官方typed两阶段参考/候选完全一致，1 normalized event PASS，无src改动。
+- **边界**：仅两个同filter durable pull、单条消息、顺序ACK、无重投/延迟/TERM/exhausted/不同filter进度。上游完整chkfloor扫描、非匹配consumer混合、多条连续压缩、exhausted/TERM、Interest File持久化重启、Interest+TTL/counter/schedules仍未实现/验证。其它P0仍缺；Rust总 **303**、参考差分 **198/573**（raw2+official async-nats196，S40–S235）；**1.0未达到**，后置门禁不启动。
+
 ## [0.250.0] - 2026-12-26
 
 - **Interest retention ACK后清理消息（S234，受限于已匹配consumer已ACK的简单路径）**：上游ACK触发checkInterestState，对Interest stream根据consumer ack floor/interest移除已确认消息并推进first_seq。候选此前ACK只清pending/ackfloor，不删除消息。实现`js_remove_interest_message_if_acked`：在ACK/TERM/空payload完成js_ack_inner后，对Interest stream取已存消息，检查所有filter匹配该subject的consumer的ack_floor_stream_seq均已>=seq；满足则移除消息，若为first_seq则推进到下一条或last_seq+1、更新/清空first_ts。未匹配subject的consumer不阻止删除；仍存在匹配consumer未ACK则保留。

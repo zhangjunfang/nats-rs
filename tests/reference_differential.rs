@@ -17817,6 +17817,86 @@ async fn run_official_interest_ack_compaction_suite(
     vec![stored, after]
 }
 
+async fn run_official_interest_two_consumers_ack_suite(
+    binary: &Path,
+    c: u16,
+    m: u16,
+    d: &Path,
+) -> Vec<Value> {
+    let mut child = Command::new(binary);
+    child
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &c.to_string(),
+            "-m",
+            &m.to_string(),
+            "--name",
+            "officialinteresttwoacks",
+            "--jetstream",
+            "--store_dir",
+            &d.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let _g = ChildGuard(
+        child
+            .spawn()
+            .unwrap_or_else(|e| panic!("start {}: {e}", binary.display())),
+    );
+    connect_with_timeout(c);
+    connect_with_timeout(m);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{c}"))
+        .await
+        .expect("connect");
+    let js = async_nats::jetstream::new(client.clone());
+    let mut stream = js
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".into(),
+            subjects: vec!["orders.*".into()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            retention: async_nats::jetstream::stream::RetentionPolicy::Interest,
+            ..Default::default()
+        })
+        .await
+        .expect("create interest stream");
+    let mut c1: async_nats::jetstream::consumer::PullConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("C1".into()),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            filter_subject: "orders.*".into(),
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ..Default::default()
+        })
+        .await
+        .expect("create C1");
+    let mut c2: async_nats::jetstream::consumer::PullConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("C2".into()),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            filter_subject: "orders.*".into(),
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ..Default::default()
+        })
+        .await
+        .expect("create C2");
+    official_publish(&js, "orders.one", b"two-interests").await;
+    let m1 = official_pull_any(&c1).await;
+    let m2 = official_pull_any(&c2).await;
+    assert_eq!(m1.payload.as_ref(), b"two-interests");
+    assert_eq!(m2.payload.as_ref(), b"two-interests");
+    official_ack(&client, &m1).await;
+    tokio::time::sleep(Duration::from_millis(80)).await;
+    let i1 = stream.info().await.expect("info after first ack");
+    let one = json!({"state":{"messages":i1.state.messages,"bytes":i1.state.bytes,"first_seq":i1.state.first_sequence,"last_seq":i1.state.last_sequence},"c1":typed_consumer_snapshot(c1.info().await.expect("c1 info")),"c2":typed_consumer_snapshot(c2.info().await.expect("c2 info"))});
+    official_ack(&client, &m2).await;
+    tokio::time::sleep(Duration::from_millis(80)).await;
+    let i2 = stream.info().await.expect("info after second ack");
+    let two = json!({"state":{"messages":i2.state.messages,"bytes":i2.state.bytes,"first_seq":i2.state.first_sequence,"last_seq":i2.state.last_sequence},"c1":typed_consumer_snapshot(c1.info().await.expect("c1 final")),"c2":typed_consumer_snapshot(c2.info().await.expect("c2 final"))});
+    vec![one, two]
+}
+
 async fn run_official_rate_limit_nak_reserved_redelivery_suite(
     binary: &Path,
     client_port: u16,
@@ -25448,6 +25528,37 @@ async fn s234_interest_retention_ack_removes_message_and_advances_first_seq_offi
     assert_eq!(a[1]["consumer"]["num_ack_pending"], 0);
     eprintln!(
         "S234 Interest ORDERS durable pull C1 filter orders.* stores orders.one seq1, fetches and ACKs; reference/candidate remove message, bytes0 first_seq2 last_seq1, consumer floor1/1 ackpending0; PASS"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s235_interest_retention_waits_for_all_matching_consumers_ack_official_nats_rs_client_reference_differential()
+ {
+    let Some((r, c)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s235");
+    let p = four_ports();
+    let a = run_official_interest_two_consumers_ack_suite(&r, p[0], p[1], &dir).await;
+    let b = run_official_interest_two_consumers_ack_suite(&c, p[2], p[3], &dir).await;
+    let _ = std::fs::remove_dir_all(dir);
+    if a != b {
+        panic!("S235 mismatch: reference={a:?} candidate={b:?}");
+    }
+    assert_eq!(a[0]["state"]["messages"], 1);
+    assert_eq!(a[0]["state"]["first_seq"], 1);
+    assert_eq!(a[0]["c1"]["ack_floor_stream"], 1);
+    assert_eq!(a[0]["c2"]["ack_floor_stream"], 0);
+    assert_eq!(a[0]["c2"]["num_ack_pending"], 1);
+    assert_eq!(a[1]["state"]["messages"], 0);
+    assert_eq!(a[1]["state"]["bytes"], 0);
+    assert_eq!(a[1]["state"]["first_seq"], 2);
+    assert_eq!(a[1]["state"]["last_seq"], 1);
+    assert_eq!(a[1]["c1"]["ack_floor_stream"], 1);
+    assert_eq!(a[1]["c2"]["ack_floor_stream"], 1);
+    assert_eq!(a[1]["c2"]["num_ack_pending"], 0);
+    eprintln!(
+        "S235 Interest ORDERS two durable pull consumers C1/C2 both filter orders.* fetch same message; ACK C1 alone keeps message and C2 pending; ACK C2 then removes message, first_seq2, both floors1/1 ackpending0; reference/candidate match: PASS"
     );
 }
 
