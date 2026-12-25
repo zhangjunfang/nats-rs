@@ -15368,6 +15368,70 @@ async fn run_official_create_counter_rejects_ttl_suite(
     })]
 }
 
+async fn run_official_create_counter_rejects_schedules_suite(
+    binary: &Path,
+    client_port: u16,
+    monitor_port: u16,
+    store_dir: &Path,
+) -> Vec<Value> {
+    let child = Command::new(binary)
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &client_port.to_string(),
+            "-m",
+            &monitor_port.to_string(),
+            "--name",
+            "officialcreatecounterrejectsschedules",
+            "--jetstream",
+            "--store_dir",
+            &store_dir.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap_or_else(|e| panic!("start {}: {e}", binary.display()));
+    let _guard = ChildGuard(child);
+    connect_with_timeout(client_port);
+    connect_with_timeout(monitor_port);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{client_port}"))
+        .await
+        .expect("connect");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let invalid_create = match jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            allow_message_counter: true,
+            allow_message_schedules: true,
+            ..Default::default()
+        })
+        .await
+    {
+        Ok(_) => "unexpected-ok".to_owned(),
+        Err(error) => format!("error: {error:?}"),
+    };
+    let mut valid_stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            allow_message_counter: true,
+            ..Default::default()
+        })
+        .await
+        .expect("create valid counter stream after invalid counter+schedules create");
+    let info = valid_stream.info().await.expect("valid counter typed info");
+    vec![json!({
+        "invalid_create": invalid_create,
+        "valid_created": true,
+        "allow_message_counter_after": info.config.allow_message_counter,
+        "allow_message_schedules_after": info.config.allow_message_schedules,
+    })]
+}
+
 async fn run_official_rate_limit_nak_reserved_redelivery_suite(
     binary: &Path,
     client_port: u16,
@@ -21965,6 +22029,41 @@ async fn s205_create_counter_rejects_message_ttl_official_nats_rs_client_referen
     assert_eq!(a[0]["allow_message_ttl_after"], false);
     eprintln!(
         "S205 create memory ORDERS allow_message_counter=true/allow_message_ttl=true is rejected as JetStream code500/ErrorCode(10052) counter stream cannot use message TTLs and leaves no stream; subsequent legal counter create succeeds counter=true/ttl=false; reference/candidate match: PASS"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s206_create_counter_rejects_message_schedules_official_nats_rs_client_reference_differential()
+ {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s206");
+    let ports = four_ports();
+    let a =
+        run_official_create_counter_rejects_schedules_suite(&reference, ports[0], ports[1], &dir)
+            .await;
+    let b =
+        run_official_create_counter_rejects_schedules_suite(&candidate, ports[2], ports[3], &dir)
+            .await;
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(a.len(), 1);
+    assert_eq!(b.len(), 1);
+    if a[0] != b[0] {
+        let mut d = Vec::new();
+        json_differences(&a[0], &b[0], "", &mut d);
+        panic!("S206 mismatch: {d:#?}");
+    }
+    assert!(a[0]["invalid_create"].as_str().is_some_and(|v| {
+        v.contains("kind: JetStream(Error { code: 500")
+            && v.contains("ErrorCode(10052)")
+            && v.contains("counter stream cannot use message schedules")
+    }));
+    assert_eq!(a[0]["valid_created"], true);
+    assert_eq!(a[0]["allow_message_counter_after"], true);
+    assert_eq!(a[0]["allow_message_schedules_after"], false);
+    eprintln!(
+        "S206 create memory ORDERS allow_message_counter=true/allow_message_schedules=true is rejected as JetStream code500/ErrorCode(10052) counter stream cannot use message schedules and leaves no stream; subsequent legal counter create succeeds counter=true/schedules=false; reference/candidate match: PASS"
     );
 }
 

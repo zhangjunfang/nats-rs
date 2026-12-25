@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.217.0] - 2026-12-25
+
+- **为CREATE counter stream与schedules互斥补独立官方证据（S206，无代码改动）**：v0.215.0已实现AllowMsgCounter且AllowMsgSchedules拒绝，本轮验证schedules分支。上游返回"counter stream cannot use message schedules"（code500/err_code10052）。
+- **S206**：typed create memory ORDERS allow_message_counter=true、allow_message_schedules=true被拒且不留stream；随后合法counter create成功counter=true/schedules=false，1 normalized event PASS，无src改动。真实File storage仍为首要P0；TTL/counter/schedules真实业务语义未实现。
+- Rust总 **274**、参考差分 **169/544**（raw2+official async-nats167，S40–S206）；**1.0未达到**。
+
 ## [0.216.0] - 2026-12-25
 
 - **为CREATE counter stream与TTL互斥补独立官方证据（S205，无代码改动）**：v0.215.0已实现AllowMsgCounter=true时拒绝AllowMsgTTL/AllowMsgSchedules/非Limits retention；本轮验证TTL分支。上游checkStreamCfg返回"counter stream cannot use message TTLs"（code500/err_code10052）。
