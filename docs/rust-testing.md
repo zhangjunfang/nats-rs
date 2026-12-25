@@ -111,6 +111,13 @@ v0.31–v0.41 积累的 `tests/differential/*.py` 与 `tests/interop/*.py`（nat
 - `scripts/clean-rust-test.sh`在全新`mktemp`工作根/CARGO_HOME/target中运行fmt、clippy `-D warnings`、全部Rust测试、版本文档检查、release构建、官方参考差分；证据在`artifacts/verification/v0.163.0/`。
 - 仍为单节点内存子集，1.0未达到；历史Python辅助套件未在当前Rust-only干净验证计为通过。
 
+## 54. v0.210.0 实测
+
+- Rust 总 **267通过、0失败**：库单元36 + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream20 + Rust外部参考差分162（2 raw Rust + 160官方 async-nats 客户端 harness，S40–S199）。
+- 参考差分 **162测试 / 537 normalized events PASS**（raw Rust 2测试/22事件 + 官方 async-nats 160测试/515事件）。v0.210.0 新增S199（1 normalized event）：memory stream typed update persist_mode=Some(Async)被拒为JetStream code500/ErrorCode(10052) async persist mode is only supported on file storage，typed info仍None；真实修复create/update async兼容性与UPDATE persist_mode不可更改，当前仅file storage错误分支有官方差分。File storage仍非真实持久化。
+- `scripts/clean-rust-test.sh`在全新`mktemp`工作根/CARGO_HOME/target中运行fmt、clippy `-D warnings`、全部Rust测试、版本文档检查、release构建、官方参考差分；证据在`artifacts/verification/v0.210.0/`。
+- 仍为单节点内存子集，1.0未达到；历史Python辅助套件未在当前Rust-only干净验证计为通过。
+
 ## 53. v0.209.0 实测
 
 - Rust 总 **266通过、0失败**：库单元36 + core15 + governance8 + authorization6 + TLS3 + monitoring17 + JetStream20 + Rust外部参考差分161（2 raw Rust + 159官方 async-nats 客户端 harness，S40–S198）。

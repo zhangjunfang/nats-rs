@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.210.0] - 2026-12-25
+
+- **修复STREAM.UPDATE可把memory stream设为async persist_mode（S199）**：上游`stream.go checkStreamCfg`在schedule检查后判定cfg.PersistMode==AsyncPersistMode：storage必须File（否则"async persist mode is only supported on file storage"）、replicas不可>1（"async persist mode is not supported on replicated streams"）、不可同时allow_atomic_publish（"async persist mode is not supported with atomic batch publish"），均code500/err_code10052；`configUpdateCheckLocked`还拒绝old.PersistMode!=cfg.PersistMode，返回"stream configuration update can not change persist mode"。候选CREATE/UPDATE均未校验，memory stream可错误启用async，typed info显示Some(Async)。
+- **S199（先失败后修复）**：dev-dependency官方async-nats server_2_10等typed字段可用。official async-nats创建memory ORDERS默认persist_mode（typed info None）成功；typed update_stream设persist_mode=Some(Async)、storage Memory。参考typed错误`JetStream(Error { code: 500, err_code: ErrorCode(10052), description: Some("async persist mode is only supported on file storage") })`，typed get_stream info的persist_mode仍None。候选修复前返回Ok并把typed info显示Some(Async)。
+- **修复**：js_parse_create在schedule校验前对persist_mode=="async"实现上游三条兼容性检查；STREAM.UPDATE在discard_new校验后、sealed检查前对请求有效persist_mode=="async"用合并后的有效storage/replicas/allow_atomic同样检查，并另在schedule检查后比较旧与新有效persist_mode（缺省default），不同返回js_error("stream_update_response",500,10052,"stream configuration update can not change persist mode")。S199内存async组合命中file storage错误，参考/候选typed错误code/err_code/description与最终None均一致，1 normalized event PASS。另两条async约束、persist mode文件async真实持久化行为、update到/从async的文件路径仍未官方验证；候选file storage仍非真实磁盘持久化实现。
+- Rust总 **267**、参考差分 **162/537**（raw 2 + 官方 async-nats 160，S40–S199）；fmt/clippy/全量回归/干净 WSL 通过；rollup keep、极低速调度、真实持久化/集群等仍缺，**1.0 未达到**。
+
 ## [0.209.0] - 2026-12-25
 
 - **为UPDATE allow_msg_counter的true→false分支补独立官方证据（S198，无代码改动）**：v0.206.0用有效新旧布尔值不等拒绝counter setting变化，但只官方验证了false→true；本轮从counter-enabled stream反向禁用，验证同一不可更改约束。上游`stream.go configUpdateCheckLocked`的`cfg.AllowMsgCounter != old.AllowMsgCounter`对任一方向都返回"stream configuration update can not change message counter setting"（code500/err_code10052）。

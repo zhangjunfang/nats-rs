@@ -2193,6 +2193,36 @@ fn js_parse_create(name: &str, payload: &[u8]) -> Result<(Value, Vec<String>), V
             ));
         }
     }
+    if config.get("persist_mode").and_then(Value::as_str) == Some("async") {
+        if config.get("storage").and_then(Value::as_str) != Some("file") {
+            return Err(js_error(
+                kind,
+                500,
+                10052,
+                "async persist mode is only supported on file storage",
+            ));
+        }
+        if config
+            .get("num_replicas")
+            .and_then(Value::as_u64)
+            .is_some_and(|replicas| replicas > 1)
+        {
+            return Err(js_error(
+                kind,
+                500,
+                10052,
+                "async persist mode is not supported on replicated streams",
+            ));
+        }
+        if config.get("allow_atomic").and_then(Value::as_bool) == Some(true) {
+            return Err(js_error(
+                kind,
+                500,
+                10052,
+                "async persist mode is not supported with atomic batch publish",
+            ));
+        }
+    }
     if config.get("allow_msg_schedules").and_then(Value::as_bool) == Some(true) {
         if config.get("discard").and_then(Value::as_str) == Some("new") {
             return Err(js_error(
@@ -4840,6 +4870,17 @@ fn handle_js_api(
             .get("allow_msg_schedules")
             .and_then(Value::as_bool)
             .unwrap_or(false);
+        let was_persist_mode = stream
+            .config
+            .get("persist_mode")
+            .and_then(Value::as_str)
+            .unwrap_or("default")
+            .to_owned();
+        let update_persist_mode = update
+            .get("persist_mode")
+            .and_then(Value::as_str)
+            .unwrap_or("default")
+            .to_owned();
         let mut config = stream.config.as_object().cloned().unwrap_or_default();
         for (key, value) in update {
             if key != "name" {
@@ -4899,6 +4940,36 @@ fn handle_js_api(
                 ));
             }
         }
+        if update_persist_mode == "async" {
+            if config.get("storage").and_then(Value::as_str) != Some("file") {
+                return Some(js_error(
+                    kind,
+                    500,
+                    10052,
+                    "async persist mode is only supported on file storage",
+                ));
+            }
+            if config
+                .get("num_replicas")
+                .and_then(Value::as_u64)
+                .is_some_and(|replicas| replicas > 1)
+            {
+                return Some(js_error(
+                    kind,
+                    500,
+                    10052,
+                    "async persist mode is not supported on replicated streams",
+                ));
+            }
+            if config.get("allow_atomic").and_then(Value::as_bool) == Some(true) {
+                return Some(js_error(
+                    kind,
+                    500,
+                    10052,
+                    "async persist mode is not supported with atomic batch publish",
+                ));
+            }
+        }
         if was_sealed && update_sealed != Some(true) {
             return Some(js_error(
                 kind,
@@ -4945,6 +5016,14 @@ fn handle_js_api(
                 500,
                 10052,
                 "message schedules can not be disabled",
+            ));
+        }
+        if was_persist_mode != update_persist_mode {
+            return Some(js_error(
+                kind,
+                500,
+                10052,
+                "stream configuration update can not change persist mode",
             ));
         }
         if config.get("deny_purge").and_then(Value::as_bool) == Some(true)

@@ -1,14 +1,14 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-23（Asia/Shanghai）
-评估基线：`nats-rs v0.209.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.210.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
 
 ## 结论
 
 **未达到 1.0 release；不创建 `v1.0.0` 标签或 release，继续 `0.x` 增量版本。**
 
-当前已对齐的是清晰的单节点内存子集，而不是 `nats-server v2.15.4` 的可替代实现。已通过官方 Rust `async-nats 0.53.0` 客户端的参考差分（S40–S198，159 个官方客户端 harness）证明已实现路径的协议/监控/状态机子集行为一致；但多个生产核心能力仍缺失，不能把子集零误差外推为全量 1:1。
+当前已对齐的是清晰的单节点内存子集，而不是 `nats-server v2.15.4` 的可替代实现。已通过官方 Rust `async-nats 0.53.0` 客户端的参考差分（S40–S199，160 个官方客户端 harness）证明已实现路径的协议/监控/状态机子集行为一致；但多个生产核心能力仍缺失，不能把子集零误差外推为全量 1:1。
 
 ## 门槛矩阵
 
@@ -29,7 +29,7 @@
 
 ## 执行门禁
 
-1. **当前已通过**：Rust 原生测试 + 官方 `async-nats 0.53.0` 对官方 `nats-server v2.15.4` 的参考差分；干净 WSL 环境每版重跑，证据在 `artifacts/verification/v0.209.0/summary.json`。
+1. **当前已通过**：Rust 原生测试 + 官方 `async-nats 0.53.0` 对官方 `nats-server v2.15.4` 的参考差分；干净 WSL 环境每版重跑，证据在 `artifacts/verification/v0.210.0/summary.json`。
 2. **1.0 前置**：补齐持久化、集群、完整 JetStream、完整账户安全/传输/配置与监控等 P0 能力，并用官方参考差分覆盖核心业务场景；在此之前不得把 `0.x` 或局部通过称为 1.0。
 3. **达到 1.0 后**：执行多语言官方客户端测试并修复暴露的问题；随后集中重构；之后执行性能 A/B 与各场景阈值，全部有干净可复现证据后再发布 `1.0.0`。
 4. 本评估不改变当前每轮的发布流程：保持 `0.x` 版本、代码/文档/标签同步、干净 WSL 验证、推送 GitHub。
@@ -436,3 +436,10 @@
 - **覆盖目的**：v0.206.0用有效新旧布尔值不等拒绝counter setting变化，但只官方验证false→true；本轮从counter-enabled stream反向禁用。上游stream.go configUpdateCheckLocked的cfg.AllowMsgCounter != old.AllowMsgCounter对任一方向返回"stream configuration update can not change message counter setting"（code500/err_code10052）。
 - **S198**：official async-nats（typed server_2_11/12字段）创建memory ORDERS allow_message_counter=true成功，typed info true；typed update设false参考typed错误JetStream code500/ErrorCode(10052)/description stream configuration update can not change message counter setting，typed get_stream info仍true。候选现有v0.206.0实现与参考完全一致，1 normalized event PASS，无src改动。counter真实计数业务及TTL/调度互斥仍未实现。
 - **计数**：Rust总 **266**、参考差分 **161/536**（raw2+official async-nats159，S40–S198）；fmt/clippy/全量回归/干净WSL通过；rollup keep、极低速bps、sample_frequency、limits完整继承、file持久化、集群等P0未完成，**1.0仍未达到**。
+
+## v0.210.0 状态更新：async persist_mode兼容性与不可更改（S199）
+
+- **上游依据**：stream.go checkStreamCfg在schedule后对AsyncPersistMode要求storage=File（否则"async persist mode is only supported on file storage"）、replicas<=1（否则"async persist mode is not supported on replicated streams"）、allow_atomic_publish=false（否则"async persist mode is not supported with atomic batch publish"），均code500/err_code10052；configUpdateCheckLocked另拒绝old.PersistMode!=cfg.PersistMode→"stream configuration update can not change persist mode"。候选CREATE/UPDATE未校验。
+- **S199先失败后修复**：official async-nats创建memory ORDERS默认persist_mode（typed info None）成功；typed update设persist_mode=Some(Async)、storage Memory。参考typed错误JetStream code500/ErrorCode(10052)/description async persist mode is only supported on file storage，typed get_stream info仍None。候选修复前返回Ok并显示Some(Async)。
+- **修复**：js_parse_create在schedule校验前对persist_mode=="async"实现三条兼容性检查；STREAM.UPDATE在discard_new校验后、sealed前基于请求有效persist_mode=="async"检查合并后的有效storage/replicas/allow_atomic，并在schedule检查后比较旧与新有效persist_mode（缺省default），不同返回js_error("stream_update_response",500,10052,"stream configuration update can not change persist mode")。S199内存async组合的typed错误code/err_code/description与最终None与参考一致，1 normalized event PASS。只有file storage约束有本轮官方差分；replicas/atomic另两条、File+async真实持久化、文件路径persist变更未官方验证；候选File storage仍非真实磁盘持久化实现。
+- **计数**：Rust总 **267**、参考差分 **162/537**（raw2+official async-nats160，S40–S199）；fmt/clippy/全量回归/干净WSL通过；rollup keep、极低速bps、sample_frequency、limits完整继承、file持久化、集群等P0未完成，**1.0仍未达到**。
