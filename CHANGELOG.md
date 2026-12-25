@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.216.0] - 2026-12-25
+
+- **为CREATE counter stream与TTL互斥补独立官方证据（S205，无代码改动）**：v0.215.0已实现AllowMsgCounter=true时拒绝AllowMsgTTL/AllowMsgSchedules/非Limits retention；本轮验证TTL分支。上游checkStreamCfg返回"counter stream cannot use message TTLs"（code500/err_code10052）。
+- **S205**：official async-nats create memory ORDERS allow_message_counter=true、allow_message_ttl=true被拒为typed JetStream code500/ErrorCode(10052) counter stream cannot use message TTLs且不留stream；随后同名合法counter create成功，typed info counter=true、allow_message_ttl=false。候选v0.215.0现有校验与参考一致，1 normalized event PASS，无src改动。真实File storage仍是首要P0；消息counter真实业务仍未实现。
+- Rust总 **273**、参考差分 **168/543**（raw2+official async-nats166，S40–S205）；fmt/clippy/全量回归/干净WSL通过；**1.0未达到**。
+
 ## [0.215.0] - 2026-12-25
 
 - **修复CREATE可创建counter stream与discard=new非法组合（S204）**：上游`stream.go checkStreamCfg`对AllowMsgCounter=true检查互斥：DiscardNew返回"counter stream cannot use discard new"；AllowMsgTTL返回"counter stream cannot use message TTLs"；AllowMsgSchedules返回"counter stream cannot use message schedules"；Retention!=Limits返回"counter stream can only use limits retention"（均code500/err_code10052）。候选js_parse_create未校验，错误接受counter+discard new并占用stream名称；UPDATE此前已有counter setting不可更改校验。
