@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.269.0] - 2026-12-26
+
+- **为File WorkQueue ACK移除及consumer状态跨停止重启持久化补独立官方证据（S249，无src改动）**：S239/S243验证Memory WorkQueue ACK删除，候选ACK后persist_file_streams持久化File stream/consumer。S249 official async-nats File JOBS subjects jobs.* retention WorkQueue allow_direct=true，durable pull W1 filter jobs.*；publish jobs.one=file-workqueue-ack，fetch/ACK后双方messages0/bytes0/first_seq2/last_seq1、W1 floor1/1 ackpending0；停止同store_dir重启后恢复state仍为空/first2/last1、W1 config/state floor1/1 ackpending0一致。1 normalized event PASS，无src改动。
+- **边界**：单File WorkQueue stream、单consumer单消息ACK、一次重启；File多consumer不相交/多消息乱序/NAK/exhausted/TERM/File+TTL等未验证；File快照仍自定义JSON非上游filestore。其它P0仍缺；Rust总 **317**、参考差分 **212/587**（raw2+official async-nats210，S40–S249）；fmt/clippy/全量/干净WSL通过；**1.0未达到**。
+
 ## [0.268.0] - 2026-12-26
 
 - **为File Interest retention ACK移除跨停止重启持久化补独立官方证据（S248，无src改动）**：S234/S236/S245验证Memory Interest清理，候选ACK后persist_file_streams保存已移除消息/序列/durable consumer。S248 official async-nats File ORDERS subjects orders.* retention Interest allow_direct=true，durable pull C1 filter orders.*；publish orders.one=file-interest-ack，fetch/ACK后参考/候选均messages0/bytes0/first_seq2/last_seq1、C1 floor1/1 ackpending0；停止并从相同store_dir重启，恢复state仍为空/first2/last1，C1 config/state floor1/1/ackpending0一致。1 normalized event PASS，无src改动。
