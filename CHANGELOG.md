@@ -2,6 +2,10 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.219.0] - 2026-12-25
+
+- **验证UPDATE允许Limits→Interest retention转换（S208，无代码改动）**：v0.201仅允许非WorkQueue的保留策略转换但未验证合法方向。typed update limits memory stream to interest，参考/候选update响应与get_stream均为Interest，1 normalized event PASS。仅配置接受性；Interest按consumer ACK自动清除消息行为未验证/实现。Rust总276、参考差分171/546（raw2+official async-nats169，S40–S208）；fmt/clippy/全量回归/干净WSL通过；**1.0未达到**。
+
 ## [0.218.0] - 2026-12-25
 
 - **为CREATE counter stream必须使用limits retention补独立官方证据（S207，无代码改动）**：v0.215.0已实现AllowMsgCounter=true时拒绝非Limits retention，本轮验证Interest分支。上游checkStreamCfg返回"counter stream can only use limits retention"（code500/err_code10052）。

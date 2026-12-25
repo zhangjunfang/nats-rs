@@ -15497,6 +15497,66 @@ async fn run_official_create_counter_requires_limits_retention_suite(
     })]
 }
 
+async fn run_official_update_limits_to_interest_retention_suite(
+    binary: &Path,
+    c: u16,
+    m: u16,
+    d: &Path,
+) -> Vec<Value> {
+    let mut child = Command::new(binary);
+    child
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &c.to_string(),
+            "-m",
+            &m.to_string(),
+            "--name",
+            "officialupdateinterestretention",
+            "--jetstream",
+            "--store_dir",
+            &d.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let _g = ChildGuard(
+        child
+            .spawn()
+            .unwrap_or_else(|e| panic!("start {}: {e}", binary.display())),
+    );
+    connect_with_timeout(c);
+    connect_with_timeout(m);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{c}"))
+        .await
+        .expect("connect");
+    let js = async_nats::jetstream::new(client);
+    js.create_stream(async_nats::jetstream::stream::Config {
+        name: "ORDERS".into(),
+        subjects: vec!["orders.*".into()],
+        storage: async_nats::jetstream::stream::StorageType::Memory,
+        retention: async_nats::jetstream::stream::RetentionPolicy::Limits,
+        ..Default::default()
+    })
+    .await
+    .expect("create limits");
+    let updated = js
+        .update_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".into(),
+            subjects: vec!["orders.*".into()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            retention: async_nats::jetstream::stream::RetentionPolicy::Interest,
+            ..Default::default()
+        })
+        .await
+        .expect("update limits to interest");
+    let mut s = js.get_stream("ORDERS").await.expect("get stream");
+    let info = s.info().await.expect("info");
+    vec![
+        json!({"updated_retention":format!("{:?}",updated.config.retention),"fetched_retention":format!("{:?}",info.config.retention)}),
+    ]
+}
+
 async fn run_official_rate_limit_nak_reserved_redelivery_suite(
     binary: &Path,
     client_port: u16,
@@ -22166,6 +22226,25 @@ async fn s207_create_counter_requires_limits_retention_official_nats_rs_client_r
     assert_eq!(a[0]["retention_after"], "Limits");
     eprintln!(
         "S207 create memory ORDERS allow_message_counter=true/retention=Interest is rejected as JetStream code500/ErrorCode(10052) counter stream can only use limits retention and leaves no stream; subsequent limits counter create succeeds counter=true/retention=Limits; reference/candidate match: PASS"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s208_update_limits_to_interest_retention_is_allowed_official_nats_rs_client_reference_differential()
+ {
+    let Some((r, c)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s208");
+    let p = four_ports();
+    let a = run_official_update_limits_to_interest_retention_suite(&r, p[0], p[1], &dir).await;
+    let b = run_official_update_limits_to_interest_retention_suite(&c, p[2], p[3], &dir).await;
+    let _ = std::fs::remove_dir_all(dir);
+    assert_eq!(a, b);
+    assert_eq!(a[0]["updated_retention"], "Interest");
+    assert_eq!(a[0]["fetched_retention"], "Interest");
+    eprintln!(
+        "S208 typed update Limits retention to Interest is accepted; update response and fetched retention Interest; reference/candidate configuration match: PASS. Interest retention message behavior not asserted."
     );
 }
 
