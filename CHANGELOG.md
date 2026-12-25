@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.223.0] - 2026-12-25
+
+- **为UPDATE subject_delete_marker_ttl不足1秒拒绝分支补独立官方证据（S212，无代码改动）**：v0.222.0在STREAM.UPDATE已实现有效TTL 0<ttl<1s拒绝，但只官方验证合法1s规范化；本轮验证短TTL拒绝。上游checkStreamCfg返回"subject delete marker TTL must be at least 1 second"（code500/err_code10052）。
+- **S212**：ordinary memory ORDERS typed update subject_delete_marker_ttl=500ms被拒为JetStream code500/ErrorCode(10052) subject delete marker TTL must be at least 1 second；typed info保持ttl=None/allow_message_ttl=false/allow_rollup=false/deny_purge=false。候选现有校验与参考一致，1 normalized event PASS，无src改动。真实File storage仍是首要P0；subject delete marker真实生命周期语义未验证。
+- Rust总 **280**、参考差分 **175/550**（raw2+official async-nats173，S40–S212）；fmt/clippy/全量回归/干净WSL通过；**1.0未达到**。
+
 ## [0.222.0] - 2026-12-25
 
 - **修复UPDATE设置合法subject_delete_marker_ttl未规范化TTL/rollup/purge（S211）**：上游checkStreamCfg对SubjectDeleteMarkerTTL>0且>=1s自动设AllowMsgTTL=true；AllowRollup=false时非pedantic设AllowRollup=true、DenyPurge=false。v0.221.0只修复CREATE，UPDATE仅合并字段。
