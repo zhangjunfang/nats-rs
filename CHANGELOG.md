@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.263.0] - 2026-12-26
+
+- **最新Interest+WorkQueue语义后重新完成Windows原生隔离干净全套311测试**：新建全新workspace `native-clean-v263`，独立空`CARGO_HOME/CARGO_TARGET_DIR/TMP/TEMP/LIBRARY_PATH`重新下载编译；原生release构建exit0（1m26s），`nats-rs.exe --version=0.263.0`。同一隔离根全套Rust测试311 passed/0 failed（36+0+6+15+8+20+17+206+3+0），reference_differential206/206/334.33s，实际启动隔离release候选exe与官方Windows v2.15.4 exe，包含S237–S243 Interest dedup及WorkQueue ACK/filter唯一性/多consumer证据。隔离根fmt exit0、clippy all-targets -D warnings exit0（29.93s）。
+- **清理/证据**：记录OS/rustc/候选与参考exe版本及SHA256后删除隔离根，`cleanup_removed=True`；日志在`artifacts/verification/v0.263.0/`。便携w64devkit+libgcc_eh兼容仍为workspace临时工具链，不是正式CI runner；本轮无src/测试改动。
+- 计数Rust总 **311**、参考差分 **206/581**（raw2+official async-nats204，S40–S243）不变；**环境/测试通过不等于功能完整1:1或1.0**：真实filestore格式/fsync、Interest/WorkQueue完整多consumer/重投/File组合、consumer运行态、完整File业务、复制集群等仍缺；后置门禁不启动。
+
 ## [0.262.0] - 2026-12-26
 
 - **为WorkQueue不相交filter多consumer乱序ACK清理补独立官方证据（S243，无src改动）**：S239只单consumer单消息；S241证明jobs.a/jobs.b不相交允许创建。S243 Memory JOBS WorkQueue W1 jobs.a/W2 jobs.b，publish A=seq1/B=seq2并各自fetch；先ACK W2(seq2)参考/候选即移除seq2，剩messages1/bytes23/first_seq1/last_seq2，W1仍ackpending1，W2 floor stream2/consumer1。再ACK W1(seq1)移除剩余，最终messages0/bytes0/first_seq3/last_seq2，W1 floor1/1、W2 floor2/1、均ackpending0。两阶段参考/候选完全一致，1 normalized event PASS，无src改动。
