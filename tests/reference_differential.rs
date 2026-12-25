@@ -14658,6 +14658,84 @@ async fn run_official_update_cannot_change_allow_msg_counter_suite(
     })]
 }
 
+async fn run_official_update_cannot_disable_allow_msg_schedules_suite(
+    binary: &Path,
+    client_port: u16,
+    monitor_port: u16,
+    store_dir: &Path,
+) -> Vec<Value> {
+    let child = Command::new(binary)
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &client_port.to_string(),
+            "-m",
+            &monitor_port.to_string(),
+            "--name",
+            "officialupdatecannotdisableschedules",
+            "--jetstream",
+            "--store_dir",
+            &store_dir.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap_or_else(|e| panic!("start {}: {e}", binary.display()));
+    let _guard = ChildGuard(child);
+    connect_with_timeout(client_port);
+    connect_with_timeout(monitor_port);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{client_port}"))
+        .await
+        .expect("connect");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let created = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            allow_message_schedules: true,
+            ..Default::default()
+        })
+        .await
+        .expect("create stream with allow_message_schedules=true");
+    let mut created = created;
+    let created_info = created
+        .info()
+        .await
+        .expect("typed info after allow_message_schedules=true create");
+    let rejection = match jetstream
+        .update_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.*".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            allow_message_schedules: false,
+            ..Default::default()
+        })
+        .await
+    {
+        Ok(_) => "unexpected-ok".to_owned(),
+        Err(error) => format!("error: {error:?}"),
+    };
+    let mut after_stream = jetstream
+        .get_stream("ORDERS")
+        .await
+        .expect("get stream after attempted allow_message_schedules disable");
+    let after = after_stream
+        .info()
+        .await
+        .expect("typed stream info after attempted allow_message_schedules disable");
+    vec![json!({
+        "created_allow_message_schedules": created_info.config.allow_message_schedules,
+        "created_allow_rollup": created_info.config.allow_rollup,
+        "created_deny_purge": created_info.config.deny_purge,
+        "rejection": rejection,
+        "allow_message_schedules_after": after.config.allow_message_schedules,
+        "allow_rollup_after": after.config.allow_rollup,
+        "deny_purge_after": after.config.deny_purge,
+    })]
+}
+
 async fn run_official_rate_limit_nak_reserved_redelivery_suite(
     binary: &Path,
     client_port: u16,
@@ -20888,6 +20966,46 @@ async fn s195_update_cannot_change_allow_msg_counter_official_nats_rs_client_ref
     assert_eq!(a[0]["allow_message_counter_after"], false);
     eprintln!(
         "S195 update allow_message_counter false→true is rejected as JetStream code500/ErrorCode(10052) stream configuration update can not change message counter setting; typed info remains false; reference/candidate match: PASS"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s196_update_cannot_disable_allow_msg_schedules_official_nats_rs_client_reference_differential()
+ {
+    let Some((reference, candidate)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s196");
+    let ports = four_ports();
+    let a = run_official_update_cannot_disable_allow_msg_schedules_suite(
+        &reference, ports[0], ports[1], &dir,
+    )
+    .await;
+    let b = run_official_update_cannot_disable_allow_msg_schedules_suite(
+        &candidate, ports[2], ports[3], &dir,
+    )
+    .await;
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(a.len(), 1);
+    assert_eq!(b.len(), 1);
+    if a[0] != b[0] {
+        let mut d = Vec::new();
+        json_differences(&a[0], &b[0], "", &mut d);
+        panic!("S196 update disable allow_msg_schedules mismatch: {d:#?}");
+    }
+    assert_eq!(a[0]["created_allow_message_schedules"], true);
+    assert_eq!(a[0]["created_allow_rollup"], true);
+    assert_eq!(a[0]["created_deny_purge"], false);
+    assert!(a[0]["rejection"].as_str().is_some_and(|value| {
+        value.contains("kind: JetStream(Error { code: 500")
+            && value.contains("ErrorCode(10052)")
+            && value.contains("message schedules can not be disabled")
+    }));
+    assert_eq!(a[0]["allow_message_schedules_after"], true);
+    assert_eq!(a[0]["allow_rollup_after"], true);
+    assert_eq!(a[0]["deny_purge_after"], false);
+    eprintln!(
+        "S196 create allow_message_schedules=true normalizes allow_rollup=true/deny_purge=false; typed update allow_message_schedules=false is rejected as JetStream code500/ErrorCode(10052) message schedules can not be disabled; typed info remains schedules=true/rollup=true/deny_purge=false; reference/candidate match: PASS"
     );
 }
 

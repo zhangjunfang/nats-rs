@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.206.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.207.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1838,3 +1838,10 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S195先失败后修复**：official async-nats（typed server_2_11/12字段）创建memory ORDERS allow_message_counter=false，typed info false；typed update设true参考typed错误JetStream code500/ErrorCode(10052)/description stream configuration update can not change message counter setting，typed info仍false。候选修复前返回Ok且typed info显示true。
 - **修复**：STREAM.UPDATE合并前记录旧allow_msg_counter与请求有效allow_msg_counter（显式true才true，false或省略默认均false），二者不同返回js_error("stream_update_response",500,10052,上述description)，覆盖false→true和true→false/省略，不修改stream。修复后typed错误及最终false与参考一致，1 normalized event PASS。仅false→true经官方验证；true→false分支由同一比较实现未单独验证；真实counter业务语义未完成。
 - **当前基线v0.206.0**：Rust总**263**、参考差分**158/533**（raw2+official async-nats156，S40–S195）；fmt/clippy/全量回归/干净WSL通过；版本v0.206.0、44场景/220图；**不是1.0**。
+
+## v0.207.0（S196：allow_msg_schedules的CREATE规范化与UPDATE不可禁用）
+
+- **上游依据**：stream.go checkStreamCfg对allow_msg_schedules=true的非pedantic配置：discard=new返回"message scheduling cannot use discard new"；若allow_rollup=false则自动设allow_rollup=true、deny_purge=false。configUpdateCheckLocked拒绝old.AllowMsgSchedules && !cfg.AllowMsgSchedules，返回"message schedules can not be disabled"（code500/err_code10052）。候选未规范化create并允许update禁用。
+- **S196先失败后修复**：official async-nats memory ORDERS allow_message_schedules=true创建；参考typed info为schedules=true/allow_rollup=true/deny_purge=false，候选修复前allow_rollup=false。typed update设false参考typed错误JetStream code500/ErrorCode(10052)/description message schedules can not be disabled，typed info保持三flags true/true/false；候选修复前返回Ok。
+- **修复**：js_parse_create在discard_new_per校验后，若allow_msg_schedules==true则拒绝discard=="new"（已实现未单独官方验证），并在allow_rollup_hdrs!=true时设置allow_rollup_hdrs=true、deny_purge=false。STREAM.UPDATE合并前记录旧allow_msg_schedules与请求有效值，旧true新false返回js_error("stream_update_response",500,10052,"message schedules can not be disabled")，不修改stream。修复后创建typed三flags、拒绝错误及最终flags与参考一致，1 normalized event PASS。实际消息调度业务、update false→true、rollup/purge业务联动未完成。
+- **当前基线v0.207.0**：Rust总**264**、参考差分**159/534**（raw2+official async-nats157，S40–S196）；fmt/clippy/全量回归/干净WSL通过；版本v0.207.0、44场景/220图；**不是1.0**。

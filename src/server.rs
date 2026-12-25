@@ -2193,6 +2193,20 @@ fn js_parse_create(name: &str, payload: &[u8]) -> Result<(Value, Vec<String>), V
             ));
         }
     }
+    if config.get("allow_msg_schedules").and_then(Value::as_bool) == Some(true) {
+        if config.get("discard").and_then(Value::as_str) == Some("new") {
+            return Err(js_error(
+                kind,
+                500,
+                10052,
+                "message scheduling cannot use discard new",
+            ));
+        }
+        if config.get("allow_rollup_hdrs").and_then(Value::as_bool) != Some(true) {
+            config.insert("allow_rollup_hdrs".to_owned(), serde_json::json!(true));
+            config.insert("deny_purge".to_owned(), serde_json::json!(false));
+        }
+    }
     if config.get("consumer_limits").is_some_and(Value::is_null) {
         config.insert("consumer_limits".into(), serde_json::json!({}));
     }
@@ -4817,6 +4831,15 @@ fn handle_js_api(
             .get("allow_msg_counter")
             .and_then(Value::as_bool)
             .unwrap_or(false);
+        let was_allow_msg_schedules = stream
+            .config
+            .get("allow_msg_schedules")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let update_allow_msg_schedules = update
+            .get("allow_msg_schedules")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
         let mut config = stream.config.as_object().cloned().unwrap_or_default();
         for (key, value) in update {
             if key != "name" {
@@ -4914,6 +4937,14 @@ fn handle_js_api(
                 500,
                 10052,
                 "stream configuration update can not change message counter setting",
+            ));
+        }
+        if was_allow_msg_schedules && !update_allow_msg_schedules {
+            return Some(js_error(
+                kind,
+                500,
+                10052,
+                "message schedules can not be disabled",
             ));
         }
         if config.get("deny_purge").and_then(Value::as_bool) == Some(true)

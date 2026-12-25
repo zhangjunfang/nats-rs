@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.206.0）
+# 架构与并发模型（v0.207.0）
 
 ## 模块
 
@@ -91,7 +91,9 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.206.0 的事务边界
+## v0.207.0 的事务边界
+
+- **allow_msg_schedules的CREATE规范化与UPDATE不可禁用（S196）**：上游stream.go checkStreamCfg对allow_msg_schedules=true的非pedantic配置要求discard!=new（否则"message scheduling cannot use discard new"）；若allow_rollup=false则自动设allow_rollup=true、deny_purge=false。configUpdateCheckLocked拒绝old.AllowMsgSchedules && !cfg.AllowMsgSchedules，返回"message schedules can not be disabled"（code500/err_code10052）。候选js_parse_create未规范化调度stream，STREAM.UPDATE也允许禁用。修复：js_parse_create在discard_new_per校验后检查allow_msg_schedules==true：discard=="new"返回js_error code500/10052 message scheduling cannot use discard new（已实现未单独官方验证）；allow_rollup_hdrs!=true时设置allow_rollup_hdrs=true、deny_purge=false。STREAM.UPDATE合并前记录旧allow_msg_schedules及请求有效值（显式true才true，false/省略默认false），旧true而新false返回js_error("stream_update_response",500,10052,"message schedules can not be disabled")，不修改stream。S196 official async-nats创建memory ORDERS allow_message_schedules=true：参考typed info为schedules=true/allow_rollup=true/deny_purge=false，候选修复前allow_rollup=false；随后typed update设allow_message_schedules=false，参考typed错误JetStream(Error{code:500,err_code:ErrorCode(10052),description:"message schedules can not be disabled"})，typed info保持三flags true/true/false；候选修复前返回Ok。修复后创建typed配置、拒绝错误及最终flags与参考一致。消息调度实际执行语义、update false→true、rollup/purge业务联动仍未完成。
 
 - **STREAM.UPDATE allow_msg_counter不可更改（S195）**：上游stream.go configUpdateCheckLocked在allow_msg_ttl检查后拒绝cfg.AllowMsgCounter != old.AllowMsgCounter（任一方向均不可），返回NewJSStreamInvalidConfigError("stream configuration update can not change message counter setting")（code500/err_code10052）。候选只合并update未校验，错误把普通stream改成counter-enabled，且候选还没有消息counter业务实现。修复：STREAM.UPDATE合并前记录旧allow_msg_counter与请求有效allow_msg_counter（显式true才为true，false或省略默认均解码为false），二者不同即返回js_error("stream_update_response",500,10052,"stream configuration update can not change message counter setting")，覆盖false→true及true→false/省略，不修改stream。S195使用dev-dependency已启用的官方async-nats server_2_11/server_2_12 typed字段：创建memory ORDERS allow_message_counter=false，typed info确认false；typed update_stream设allow_message_counter=true。参考typed错误JetStream(Error{code:500,err_code:ErrorCode(10052),description:"stream configuration update can not change message counter setting"})，typed get_stream info仍false。候选修复前返回Ok并显示true；修复后typed错误及最终false与参考一致。仅false→true经官方验证，true→false分支由同一比较实现但未单独验证；真实counter业务语义及与TTL/schedules的互斥等仍未完成。
 

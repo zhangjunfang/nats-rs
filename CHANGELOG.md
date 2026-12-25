@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.207.0] - 2026-12-25
+
+- **修复allow_msg_schedules的CREATE规范化与UPDATE不可禁用（S196）**：上游`stream.go checkStreamCfg`对allow_msg_schedules=true的非pedantic配置：discard=new返回"message scheduling cannot use discard new"；若allow_rollup=false则自动设置allow_rollup=true、deny_purge=false；`configUpdateCheckLocked`拒绝old.AllowMsgSchedules && !cfg.AllowMsgSchedules，返回"message schedules can not be disabled"（code500/err_code10052）。候选js_parse_create未规范化调度stream，STREAM.UPDATE也允许禁用。
+- **S196（先失败后修复）**：official async-nats创建memory ORDERS allow_message_schedules=true。参考typed info显示schedules=true、allow_rollup=true、deny_purge=false；候选修复前显示schedules=true、allow_rollup=false、deny_purge=false。随后typed update_stream设allow_message_schedules=false：参考typed错误`JetStream(Error { code: 500, err_code: ErrorCode(10052), description: Some("message schedules can not be disabled") })`，typed info保持schedules=true/rollup=true/deny_purge=false。候选修复前返回Ok。
+- **修复**：js_parse_create在discard_new_per校验后检查allow_msg_schedules==true：若discard=="new"返回js_error code500/10052 message scheduling cannot use discard new（已实现未单独官方验证）；若allow_rollup_hdrs!=true则设allow_rollup_hdrs=true、deny_purge=false。STREAM.UPDATE合并前记录旧allow_msg_schedules及请求有效值（true才true，false/省略默认false），旧true而新false返回js_error("stream_update_response",500,10052,"message schedules can not be disabled")，不修改stream。修复后参考/候选创建后typed三flags、拒绝错误code/err_code/description与更新后flags全部一致，1 normalized event PASS。消息调度实际执行语义、update false→true、rollup/purge业务联动仍未完成。
+- Rust总 **264**、参考差分 **159/534**（raw 2 + 官方 async-nats 157，S40–S196）；fmt/clippy/全量回归/干净 WSL 通过；rollup keep、极低速调度、持久化/集群等仍缺，**1.0 未达到**。
+
 ## [0.206.0] - 2026-12-25
 
 - **修复STREAM.UPDATE可更改allow_msg_counter（S195）**：上游`stream.go configUpdateCheckLocked`在allow_msg_ttl检查后拒绝`cfg.AllowMsgCounter != old.AllowMsgCounter`（任一方向true↔false均不可），返回NewJSStreamInvalidConfigError("stream configuration update can not change message counter setting")（code500/err_code10052）。候选只合并update，未校验该设置，错误把普通stream改成counter-enabled；候选尚无消息counter业务实现，配置与行为不一致。

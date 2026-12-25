@@ -1126,5 +1126,13 @@
 - **真实修复**：STREAM.UPDATE合并前记录旧allow_msg_counter及请求有效allow_msg_counter（显式true才true，false或省略默认均false），二者不同返回js_error("stream_update_response",500,10052,上述description)，覆盖false→true及true→false/省略，不修改stream。修复后typed错误及最终false与参考一致，1 normalized event。仅false→true官方验证；true→false分支由同一比较实现未单独验证；真实counter业务语义仍未实现。
 - **v0.206.0 计数**：Rust总 **263**、参考差分 **158测试 / 533 normalized events**（raw Rust2 + 官方 async-nats156，S40–S195）；干净WSL通过；1.0仍未达到。
 
+### v0.207.0 新增：S196 allow_msg_schedules的CREATE规范化与UPDATE不可禁用
+
+`s196_update_cannot_disable_allow_msg_schedules_official_nats_rs_client_reference_differential`：
+
+- 官方`async-nats 0.53.0`创建memory ORDERS allow_message_schedules=true；参考typed info显示schedules=true、allow_rollup=true、deny_purge=false，候选修复前allow_rollup=false。typed update_stream设false参考typed错误`JetStream(Error { code: 500, err_code: ErrorCode(10052), description: Some("message schedules can not be disabled") })`；typed info保持schedules=true/rollup=true/deny_purge=false。候选修复前返回Ok。
+- **真实修复**：js_parse_create在discard_new_per校验后：allow_msg_schedules=true时拒绝discard=="new"（message scheduling cannot use discard new，已实现未单独官方验证），allow_rollup_hdrs!=true时设allow_rollup_hdrs=true、deny_purge=false。STREAM.UPDATE旧allow_msg_schedules=true而请求有效值为false/省略时返回js_error("stream_update_response",500,10052,"message schedules can not be disabled")，不修改stream。修复后创建typed三flags、拒绝错误及最终flags与参考一致，1 normalized event。实际消息调度执行语义、update false→true、rollup/purge业务联动未完成。
+- **v0.207.0 计数**：Rust总 **264**、参考差分 **159测试 / 534 normalized events**（raw Rust2 + 官方 async-nats157，S40–S196）；干净WSL通过；1.0仍未达到。
+
 ### 1.0 release 门禁
 新增 [release-1.0-readiness.md](release-1.0-readiness.md)：当前仅单节点内存与部分协议/监控/安全子集，持久化、集群、完整JetStream/ordered/账户/传输等 P0 未完成，**未达到1.0，不创建v1.0.0**。官方多语言客户端测试矩阵、集中重构、性能A/B仅在达到1.0后启动，本轮未执行也不声称通过。
