@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.255.0] - 2026-12-26
+
+- **修复Interest retention无interest跳过存储时丢失Nats-Msg-Id去重记录（S237）**：上游stream.go `SkipMsgNoInterest`路径仍保存`msgId`对应的ddentry（sequence/timestamp）；候选S232 skip分支只推进seq返回，没有写dedup，导致重复ID再次发布错误获得新seq并再次推进。修复该分支在无匹配interest时若Nats-Msg-Id非空，将`(seq, Instant::now())`写入stream.dedup再返回；消息仍不存储/bytes0。
+- **S237官方typed差分（先失败后修复）**：official async-nats 0.53.0 Memory ORDERS retention Interest、无consumer；`publish_with_headers("orders.skip", Nats-Msg-Id=skip-dedup-1, first-skipped)` ack seq1 duplicate=false；再次同subject/同ID payload second-same-id：参考ack seq1 duplicate=true，state messages0/bytes0/first_seq2/last_seq1；候选修复前错误ack seq2 duplicate=false、first3/last2。修复后两端ack与state一致，1 normalized event PASS。
+- **边界**：只验证Memory Interest无consumer skip的同一ID即时重复与默认duplicate_window内行为；无匹配filter但存在其他consumer的skip+dedup、窗口到期后ID复用、skip消息带rollup、File Interest skip重启恢复dedup、带headers/为空ID边界、Interest+TTL/counter/schedules等未验证。其它P0仍缺；Rust总 **305**、参考差分 **200/575**（raw2+official async-nats198，S40–S237）；fmt/clippy/全量/干净WSL通过；**1.0未达到**。
+
 ## [0.254.0] - 2026-12-26
 
 - **最新Interest语义后重新完成Windows原生隔离干净环境全套**：v0.253.0只做了共享缓存原生复验；本轮新建全新workspace `native-clean-v254`，独立空`CARGO_HOME/CARGO_TARGET_DIR/TMP/TEMP/LIBRARY_PATH`重新下载编译。原生release构建exit0（首轮1m26s），`nats-rs.exe --version=0.254.0`。同一隔离根运行最新全套Rust测试：304 passed/0 failed（36+0+6+15+8+20+17+199+3+0），reference_differential199/199/322.60s，实际启动隔离release候选exe与官方Windows v2.15.4 exe，包含S232–S236 Interest retention新语义。隔离根fmt exit0、clippy all-targets -D warnings exit0（36.64s）。

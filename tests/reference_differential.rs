@@ -17968,6 +17968,80 @@ async fn run_official_interest_contiguous_ack_suite(
     vec![reverse, all]
 }
 
+async fn run_official_interest_skipped_dedup_suite(
+    binary: &Path,
+    c: u16,
+    m: u16,
+    d: &Path,
+) -> Vec<Value> {
+    let mut child = Command::new(binary);
+    child
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &c.to_string(),
+            "-m",
+            &m.to_string(),
+            "--name",
+            "officialinterestskipdedup",
+            "--jetstream",
+            "--store_dir",
+            &d.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let _g = ChildGuard(
+        child
+            .spawn()
+            .unwrap_or_else(|e| panic!("start {}: {e}", binary.display())),
+    );
+    connect_with_timeout(c);
+    connect_with_timeout(m);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{c}"))
+        .await
+        .expect("connect");
+    let js = async_nats::jetstream::new(client);
+    let mut stream = js
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".into(),
+            subjects: vec!["orders.*".into()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            retention: async_nats::jetstream::stream::RetentionPolicy::Interest,
+            ..Default::default()
+        })
+        .await
+        .expect("create interest stream");
+    let mut h1 = async_nats::HeaderMap::new();
+    h1.insert("Nats-Msg-Id", "skip-dedup-1");
+    let a1 = js
+        .publish_with_headers(
+            "orders.skip",
+            h1,
+            bytes::Bytes::from_static(b"first-skipped"),
+        )
+        .await
+        .expect("first request")
+        .await
+        .expect("first ack");
+    let mut h2 = async_nats::HeaderMap::new();
+    h2.insert("Nats-Msg-Id", "skip-dedup-1");
+    let a2 = js
+        .publish_with_headers(
+            "orders.skip",
+            h2,
+            bytes::Bytes::from_static(b"second-same-id"),
+        )
+        .await
+        .expect("second request")
+        .await
+        .expect("second ack");
+    let info = stream.info().await.expect("interest info");
+    vec![
+        json!({"first_seq":a1.sequence,"first_duplicate":a1.duplicate,"second_seq":a2.sequence,"second_duplicate":a2.duplicate,"state":{"messages":info.state.messages,"bytes":info.state.bytes,"first_seq":info.state.first_sequence,"last_seq":info.state.last_sequence}}),
+    ]
+}
+
 async fn run_official_rate_limit_nak_reserved_redelivery_suite(
     binary: &Path,
     client_port: u16,
@@ -25660,6 +25734,33 @@ async fn s236_interest_retention_ack_compacts_contiguous_acked_messages_official
     assert_eq!(a[1]["consumer"]["num_ack_pending"], 0);
     eprintln!(
         "S236 Interest ORDERS C1 fetch seq1/seq2; ACK seq2 first removes that individually acked message while seq1 stays pending (messages1/bytes31/first_seq1/last_seq2); ACK seq1 then clears remaining head to messages0/bytes0/first_seq3/last_seq2 floor2/2 ackpending0; reference/candidate match: PASS"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s237_interest_retention_skipped_message_still_deduplicates_by_msg_id_official_nats_rs_client_reference_differential()
+ {
+    let Some((r, c)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s237");
+    let p = four_ports();
+    let a = run_official_interest_skipped_dedup_suite(&r, p[0], p[1], &dir).await;
+    let b = run_official_interest_skipped_dedup_suite(&c, p[2], p[3], &dir).await;
+    let _ = std::fs::remove_dir_all(dir);
+    if a != b {
+        panic!("S237 mismatch: reference={a:?} candidate={b:?}");
+    }
+    assert_eq!(a[0]["first_seq"], 1);
+    assert_eq!(a[0]["first_duplicate"], false);
+    assert_eq!(a[0]["second_seq"], 1);
+    assert_eq!(a[0]["second_duplicate"], true);
+    assert_eq!(a[0]["state"]["messages"], 0);
+    assert_eq!(a[0]["state"]["bytes"], 0);
+    assert_eq!(a[0]["state"]["first_seq"], 2);
+    assert_eq!(a[0]["state"]["last_seq"], 1);
+    eprintln!(
+        "S237 Interest ORDERS no consumers, publish_with_headers Nats-Msg-Id skip-dedup-1 twice: first ack seq1 duplicate=false, second ack seq1 duplicate=true, skipped state messages0/bytes0/first2/last1; reference/candidate match: PASS"
     );
 }
 

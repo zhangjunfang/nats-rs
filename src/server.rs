@@ -6376,6 +6376,15 @@ impl State {
                 stream.first_seq = seq.saturating_add(1);
                 stream.first_ts = None;
             }
+            if let Some(msg_id) =
+                js_header_value(headers, "Nats-Msg-Id").filter(|id| !id.is_empty())
+            {
+                // Upstream SkipMsgNoInterest still records the dedup entry for
+                // a skipped message so retrying the same ID is recognized.
+                stream
+                    .dedup
+                    .insert(msg_id.to_owned(), (seq, tokio::time::Instant::now()));
+            }
             return Some((name.clone(), seq));
         }
         if allow_rollup {

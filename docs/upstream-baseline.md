@@ -53,7 +53,7 @@ git -C nats-server describe --tags --exact-match
 
 | 概念 | 值 | 位置/含义 |
 |---|---|---|
-| Rust 产物版本 | `0.254.0` | Cargo 包版本、`nats-rs --version`、Git 标签 `v0.254.0` |
+| Rust 产物版本 | `0.255.0` | Cargo 包版本、`nats-rs --version`、Git 标签 `v0.255.0` |
 | 被追踪的上游版本 | `2.15.4` | 文档基线、测试下载的官方二进制、Rust 常量 `TARGET_NATS_VERSION` |
 | 客户端 `INFO.version` | `2.15.4` | 协议兼容目标；客户端用该字段判断可用的 NATS 协议能力 |
 
