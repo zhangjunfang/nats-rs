@@ -18485,6 +18485,73 @@ async fn run_official_workqueue_disjoint_consumers_out_of_order_ack_suite(
     vec![mid, end]
 }
 
+async fn run_official_workqueue_term_removal_suite(
+    binary: &Path,
+    c: u16,
+    m: u16,
+    d: &Path,
+) -> Vec<Value> {
+    let mut child = Command::new(binary);
+    child
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &c.to_string(),
+            "-m",
+            &m.to_string(),
+            "--name",
+            "officialworkqueueterm",
+            "--jetstream",
+            "--store_dir",
+            &d.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let _g = ChildGuard(
+        child
+            .spawn()
+            .unwrap_or_else(|e| panic!("start {}: {e}", binary.display())),
+    );
+    connect_with_timeout(c);
+    connect_with_timeout(m);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{c}"))
+        .await
+        .expect("connect");
+    let js = async_nats::jetstream::new(client);
+    let mut stream = js
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "JOBS".into(),
+            subjects: vec!["jobs.*".into()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            retention: async_nats::jetstream::stream::RetentionPolicy::WorkQueue,
+            ..Default::default()
+        })
+        .await
+        .expect("create workqueue");
+    let mut w1: async_nats::jetstream::consumer::PullConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("W1".into()),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            filter_subject: "jobs.*".into(),
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ..Default::default()
+        })
+        .await
+        .expect("W1");
+    official_publish(&js, "jobs.one", b"term-job").await;
+    let msg = official_pull_any(&w1).await;
+    assert_eq!(msg.payload.as_ref(), b"term-job");
+    msg.ack_with(async_nats::jetstream::AckKind::Term)
+        .await
+        .expect("TERM workqueue message");
+    tokio::time::sleep(Duration::from_millis(80)).await;
+    let info = stream.info().await.expect("info after term");
+    vec![
+        json!({"messages":info.state.messages,"bytes":info.state.bytes,"first_seq":info.state.first_sequence,"last_seq":info.state.last_sequence,"consumer":typed_consumer_snapshot(w1.info().await.expect("W1 after term"))}),
+    ]
+}
+
 async fn run_official_rate_limit_nak_reserved_redelivery_suite(
     binary: &Path,
     client_port: u16,
@@ -26369,6 +26436,31 @@ async fn s243_workqueue_disjoint_consumers_out_of_order_ack_removes_individually
     assert_eq!(a[1]["w2"]["num_ack_pending"], 0);
     eprintln!(
         "S243 WorkQueue JOBS W1 jobs.a/W2 jobs.b fetch A(seq1)/B(seq2); ACK W2 first removes seq2 leaving A/messages1/bytes23/first_seq1/last_seq2, W1 still pending, W2 floor stream2/consumer1; ACK W1 then removes seq1 final messages0/bytes0/first_seq3/last_seq2 W1 floor1/1 W2 floor2/1 both ackpending0; reference/candidate match: PASS"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s244_workqueue_term_removes_message_official_nats_rs_client_reference_differential() {
+    let Some((r, c)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s244");
+    let p = four_ports();
+    let a = run_official_workqueue_term_removal_suite(&r, p[0], p[1], &dir).await;
+    let b = run_official_workqueue_term_removal_suite(&c, p[2], p[3], &dir).await;
+    let _ = std::fs::remove_dir_all(dir);
+    if a != b {
+        panic!("S244 mismatch: reference={a:?} candidate={b:?}");
+    }
+    assert_eq!(a[0]["messages"], 0);
+    assert_eq!(a[0]["bytes"], 0);
+    assert_eq!(a[0]["first_seq"], 2);
+    assert_eq!(a[0]["last_seq"], 1);
+    assert_eq!(a[0]["consumer"]["ack_floor_stream"], 1);
+    assert_eq!(a[0]["consumer"]["ack_floor_consumer"], 1);
+    assert_eq!(a[0]["consumer"]["num_ack_pending"], 0);
+    eprintln!(
+        "S244 WorkQueue JOBS W1 fetch jobs.one then TERM removes message: messages0/bytes0/first_seq2/last_seq1 consumer floor1/1 ackpending0; reference/candidate match: PASS"
     );
 }
 

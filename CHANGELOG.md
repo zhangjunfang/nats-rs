@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.264.0] - 2026-12-26
+
+- **为WorkQueue TERM移除消息补独立官方证据（S244，无src改动）**：S239验证ACK；候选js_ack将TERM与ACK同样传入WorkQueue删除分支。S244 official async-nats Memory JOBS WorkQueue W1 jobs.* fetch jobs.one后发送`AckKind::Term`：参考/候选均移除消息，state messages0/bytes0/first_seq2/last_seq1，W1 ack_floor stream1/consumer1、ackpending0。1 normalized event PASS，无src改动。
+- **边界**：仅单consumer单消息显式TERM无其它pending；TERM与多条乱序、重投/exhausted max_deliver、多consumer、File持久化、Interest TERM等未独立验证。其它P0仍缺；Rust总 **312**、参考差分 **207/582**（raw2+official async-nats205，S40–S244）；fmt/clippy/全量/干净WSL通过；**1.0未达到**。
+
 ## [0.263.0] - 2026-12-26
 
 - **最新Interest+WorkQueue语义后重新完成Windows原生隔离干净全套311测试**：新建全新workspace `native-clean-v263`，独立空`CARGO_HOME/CARGO_TARGET_DIR/TMP/TEMP/LIBRARY_PATH`重新下载编译；原生release构建exit0（1m26s），`nats-rs.exe --version=0.263.0`。同一隔离根全套Rust测试311 passed/0 failed（36+0+6+15+8+20+17+206+3+0），reference_differential206/206/334.33s，实际启动隔离release候选exe与官方Windows v2.15.4 exe，包含S237–S243 Interest dedup及WorkQueue ACK/filter唯一性/多consumer证据。隔离根fmt exit0、clippy all-targets -D warnings exit0（29.93s）。
