@@ -6039,6 +6039,28 @@ fn handle_js_api(
                         "stream not found",
                     ));
                 };
+                if stream.config.get("retention").and_then(Value::as_str) == Some("workqueue") {
+                    let new_filters = js_consumer_filter_subjects(&config);
+                    let overlaps_other = stream
+                        .consumers
+                        .iter()
+                        .filter(|(name, _)| name.as_str() != consumer_name)
+                        .any(|(_, existing)| {
+                            existing.filter_subjects.iter().any(|existing_filter| {
+                                new_filters.iter().any(|new_filter| {
+                                    js_filters_overlap(existing_filter, new_filter)
+                                })
+                            })
+                        });
+                    if overlaps_other {
+                        return Some(js_error(
+                            "consumer_create_response",
+                            400,
+                            10100,
+                            "filtered consumer not unique on workqueue stream",
+                        ));
+                    }
+                }
                 if let Some(existing) = stream.consumers.get_mut(&consumer_name) {
                     let current_rate_burst = stream
                         .config

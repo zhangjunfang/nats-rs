@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.260.0] - 2026-12-26
+
+- **修复WorkQueue consumer UPDATE可把filter改为与其它consumer重叠（S241）**：S240只校验新consumer创建。上游对update后的WorkQueue filters同样要求与其它consumer互不重叠，失败返回typed code400/err_code10100 `filtered consumer not unique on workqueue stream`并保留旧filter。候选此前update返回unexpected-ok。修复consumer action=update入口在可变修改前：若stream retention WorkQueue，取新config filters与除自身外所有consumer filters用`js_filters_overlap`检测，重叠则返回同typed错误且不调用更新/不修改consumer。
+- **S241官方typed差分（先失败后修复）**：Memory JOBS WorkQueue，先成功创建W1 filter jobs.a、W2 filter jobs.b（不重叠允许）；typed update W2 filter jobs.a。参考typed错误JetStream code400/ErrorCode(10100) filtered consumer not unique on workqueue stream，随后typed W2 filter仍jobs.b。候选修复前unexpected-ok（W2 filter读回仍jobs.b，但API错误不符）；修复后typed错误与最终filter一致，1 normalized event PASS。
+- **边界/未达1.0**：相同filter jobs.*的创建（S240）与update为已存在完全同filter的拒绝有证据；非重叠允许及通配/部分重叠update仅代码实现/本场景间接创建，无独立数组/多filters/通配差分；失败响应配置序列化细节、并发update、WorkQueue多consumer ACK竞争/重投/TERM/File仍缺。其它P0仍缺；Rust总 **309**、参考差分 **204/579**（raw2+official async-nats202，S40–S241）；fmt/clippy/全量/干净WSL通过；**1.0未达到**。
+
 ## [0.259.0] - 2026-12-26
 
 - **修复WorkQueue stream可创建重复/重叠filter consumer（S240）**：上游WorkQueue要求每个consumer filter集合唯一且互不重叠，重复创建返回typed code400/err_code10100 `filtered consumer not unique on workqueue stream`。候选此前无校验会接受W2并插入。实现新consumer创建在WorkQueue retention下比较`js_consumer_filter_subjects`与既有consumer filters，通过新增`js_filters_overlap`（逐token处理literal/`*`/`>`的重叠判断）检测重叠并返回同typed错误，不插入consumer。
