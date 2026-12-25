@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.224.0] - 2026-12-25
+
+- **修复TTL-enabled stream添加合法delete marker TTL被误报TTL disabled（S213）**：STREAM.UPDATE先执行old.AllowMsgTTL && !update.AllowMsgTTL拒绝，而typed update的allow_message_ttl=false按默认省略；但上游checkStreamCfg先因positive SubjectDeleteMarkerTTL自动设AllowMsgTTL=true，因此新cfg允许TTL并应接受更新。候选旧配置allow_msg_ttl=true时先报"message TTL status can not be disabled"。
+- **S213（先失败后修复）**：official async-nats创建memory ORDERS allow_message_ttl=true；typed update添加subject_delete_marker_ttl=1s（默认allow_ttl false省略）。参考成功，update响应/fetch均marker TTL Some(1s)、allow_ttl=true、rollup=true、deny_purge=false。候选修复前typed错误500/10052 message TTL status can not be disabled。
+- **修复**：STREAM.UPDATE计算marker_sets_allow_ttl=有效subject_delete_marker_ttl>0；旧的TTL不可禁用检查仅在该值为false且请求未显式allow true时触发，让后续marker TTL逻辑校验<1s或规范化>=1s。修复后响应/fetch与参考一致，1 normalized event PASS。真实File storage仍是首要P0；subject delete marker真实生命周期语义未实现；**1.0未达到**。
+- Rust总 **281**、参考差分 **176/551**（raw2+official async-nats174，S40–S213）；fmt/clippy/全量回归/干净WSL通过。
+
 ## [0.223.0] - 2026-12-25
 
 - **为UPDATE subject_delete_marker_ttl不足1秒拒绝分支补独立官方证据（S212，无代码改动）**：v0.222.0在STREAM.UPDATE已实现有效TTL 0<ttl<1s拒绝，但只官方验证合法1s规范化；本轮验证短TTL拒绝。上游checkStreamCfg返回"subject delete marker TTL must be at least 1 second"（code500/err_code10052）。

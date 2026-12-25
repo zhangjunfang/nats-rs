@@ -15790,6 +15790,66 @@ async fn run_official_update_short_delete_marker_ttl_suite(
     ]
 }
 
+async fn run_official_update_marker_ttl_on_ttl_enabled_stream_suite(
+    binary: &Path,
+    c: u16,
+    m: u16,
+    d: &Path,
+) -> Vec<Value> {
+    let mut child = Command::new(binary);
+    child
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &c.to_string(),
+            "-m",
+            &m.to_string(),
+            "--name",
+            "officialupdatemarkeronenabledttl",
+            "--jetstream",
+            "--store_dir",
+            &d.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let _g = ChildGuard(
+        child
+            .spawn()
+            .unwrap_or_else(|e| panic!("start {}: {e}", binary.display())),
+    );
+    connect_with_timeout(c);
+    connect_with_timeout(m);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{c}"))
+        .await
+        .expect("connect");
+    let js = async_nats::jetstream::new(client);
+    js.create_stream(async_nats::jetstream::stream::Config {
+        name: "ORDERS".into(),
+        subjects: vec!["orders.*".into()],
+        storage: async_nats::jetstream::stream::StorageType::Memory,
+        allow_message_ttl: true,
+        ..Default::default()
+    })
+    .await
+    .expect("ttl enabled create");
+    let updated = js
+        .update_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".into(),
+            subjects: vec!["orders.*".into()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            subject_delete_marker_ttl: Some(Duration::from_secs(1)),
+            ..Default::default()
+        })
+        .await
+        .expect("add delete marker TTL to TTL-enabled stream");
+    let mut s = js.get_stream("ORDERS").await.expect("get stream");
+    let info = s.info().await.expect("info");
+    vec![
+        json!({"response_ttl":format!("{:?}",updated.config.subject_delete_marker_ttl),"response_allow_ttl":updated.config.allow_message_ttl,"response_rollup":updated.config.allow_rollup,"response_deny_purge":updated.config.deny_purge,"fetched_ttl":format!("{:?}",info.config.subject_delete_marker_ttl),"fetched_allow_ttl":info.config.allow_message_ttl}),
+    ]
+}
+
 async fn run_official_rate_limit_nak_reserved_redelivery_suite(
     binary: &Path,
     client_port: u16,
@@ -22595,6 +22655,33 @@ async fn s212_update_rejects_subsecond_subject_delete_marker_ttl_official_nats_r
     }
     eprintln!(
         "S212 ordinary memory stream typed update subject_delete_marker_ttl=500ms is rejected as JetStream code500/ErrorCode(10052) subject delete marker TTL must be at least 1 second; typed info remains ttl=None/allow_ttl=false/rollup=false/deny_purge=false; reference/candidate match: PASS"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s213_update_delete_marker_ttl_on_ttl_enabled_stream_is_allowed_official_nats_rs_client_reference_differential()
+ {
+    let Some((r, c)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s213");
+    let p = four_ports();
+    let a = run_official_update_marker_ttl_on_ttl_enabled_stream_suite(&r, p[0], p[1], &dir).await;
+    let b = run_official_update_marker_ttl_on_ttl_enabled_stream_suite(&c, p[2], p[3], &dir).await;
+    let _ = std::fs::remove_dir_all(dir);
+    if a[0] != b[0] {
+        let mut d = Vec::new();
+        json_differences(&a[0], &b[0], "", &mut d);
+        panic!("S213 mismatch: {d:#?}");
+    }
+    assert_eq!(a[0]["response_ttl"], "Some(1s)");
+    assert_eq!(a[0]["fetched_ttl"], "Some(1s)");
+    for k in ["response_allow_ttl", "response_rollup", "fetched_allow_ttl"] {
+        assert_eq!(a[0][k], true);
+    }
+    assert_eq!(a[0]["response_deny_purge"], false);
+    eprintln!(
+        "S213 TTL-enabled stream typed update adding subject_delete_marker_ttl=1s succeeds; response/fetched marker TTL Some(1s), allow_ttl=true, rollup=true, deny_purge=false; reference/candidate match: PASS"
     );
 }
 

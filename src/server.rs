@@ -5052,7 +5052,11 @@ fn handle_js_api(
                 "stream configuration update can not cancel deny purge",
             ));
         }
-        if was_allow_msg_ttl && update_allow_msg_ttl != Some(true) {
+        let marker_sets_allow_ttl = config
+            .get("subject_delete_marker_ttl")
+            .and_then(Value::as_u64)
+            .is_some_and(|ttl| ttl > 0);
+        if was_allow_msg_ttl && update_allow_msg_ttl != Some(true) && !marker_sets_allow_ttl {
             return Some(js_error(
                 kind,
                 500,
