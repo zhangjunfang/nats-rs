@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.310.0] - 2026-12-26
+
+- **Windows实体机复验最新扩展S251全套326/604**：原生工具链完整`cargo test`各目标0 failed，36+0+6+15+8+20+17+221+3+0=326 passed；reference_differential221/221/350.97s共604 normalized events，实际启动官方Windows v2.15.4 exe与最新候选exe；包含S251清空filter两条pending保留并先ACK seq2再ACK seq1清理、S258旧backlog与pending语义、S257历史交付、S256多阶段config、S255 File持久化、filter源码修复与fsync快照。原生fmt/clippy all-targets -D warnings exit0。日志`artifacts/verification/v0.310.0/native-windows/`。本轮无src/测试改动，仅版本/证据。
+- **范围**：复用workspace缓存target的原生全量；最新原生隔离干净全套为v0.308.0的326/221/604（此后仅扩展S251测试过程、无src变化且未新增events），WSL clean提供最新隔离全量326/221/604。**1.0未达到**：真实filestore/断电故障注入、更多pending/TERM/NAK/旧backlog/通配、Interest/WorkQueue完整语义、consumer运行态、复制集群仍缺；后置门禁不启动。
+
 ## [0.309.0] - 2026-12-26
 
 - **扩展S251：清空filter时两个已有pending消息均保留，随后仍可乱序ACK逐条移除（测试代码，无src改动）**：Memory JOBS WorkQueue单W1 jobs.* fetch A(seq1)/B(seq2)后typed清空filter；参考/候选均保留两条pending；先ACK B(seq2)只移除seq2，剩messages1/bytes23/first1/last2、W1 pending1/floor0/0；再ACK A(seq1)清空最终messages0/bytes0/first3/last2、W1 floor2/2 ackpending0。验证filter清空不清除多条pending且不破坏其独立ACK顺序；S251仍2阶段normalized events，总事件604/测试326/参考差分221/官方harness219不变。
