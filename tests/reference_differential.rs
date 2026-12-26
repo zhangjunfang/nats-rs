@@ -19014,6 +19014,7 @@ async fn run_official_workqueue_single_consumer_out_of_order_ack_suite(
     m: u16,
     d: &Path,
     terminate: bool,
+    terminate_a: bool,
 ) -> Vec<Value> {
     let mut child = Command::new(binary);
     child
@@ -19088,7 +19089,7 @@ async fn run_official_workqueue_single_consumer_out_of_order_ack_suite(
     tokio::time::sleep(Duration::from_millis(80)).await;
     let i1 = stream.info().await.expect("after second ack");
     let mid = json!({"messages":i1.state.messages,"bytes":i1.state.bytes,"first_seq":i1.state.first_sequence,"last_seq":i1.state.last_sequence,"consumer":typed_consumer_snapshot(w1.info().await.expect("W1 mid"))});
-    if terminate {
+    if terminate_a {
         a.ack_with(async_nats::jetstream::AckKind::Term)
             .await
             .expect("TERM A after filter clear");
@@ -27886,12 +27887,14 @@ async fn s251_workqueue_single_consumer_out_of_order_ack_removes_individually_of
     };
     let dir = unique_workspace("official-s251");
     let p = four_ports();
-    let a =
-        run_official_workqueue_single_consumer_out_of_order_ack_suite(&r, p[0], p[1], &dir, false)
-            .await;
-    let b =
-        run_official_workqueue_single_consumer_out_of_order_ack_suite(&c, p[2], p[3], &dir, false)
-            .await;
+    let a = run_official_workqueue_single_consumer_out_of_order_ack_suite(
+        &r, p[0], p[1], &dir, false, false,
+    )
+    .await;
+    let b = run_official_workqueue_single_consumer_out_of_order_ack_suite(
+        &c, p[2], p[3], &dir, false, false,
+    )
+    .await;
     let _ = std::fs::remove_dir_all(dir);
     if a != b {
         panic!("S251 mismatch: reference={a:?} candidate={b:?}");
@@ -28209,12 +28212,14 @@ async fn s260_workqueue_two_pending_term_after_filter_clear_out_of_order_officia
     };
     let dir = unique_workspace("official-s260");
     let p = four_ports();
-    let a =
-        run_official_workqueue_single_consumer_out_of_order_ack_suite(&r, p[0], p[1], &dir, true)
-            .await;
-    let b =
-        run_official_workqueue_single_consumer_out_of_order_ack_suite(&c, p[2], p[3], &dir, true)
-            .await;
+    let a = run_official_workqueue_single_consumer_out_of_order_ack_suite(
+        &r, p[0], p[1], &dir, true, true,
+    )
+    .await;
+    let b = run_official_workqueue_single_consumer_out_of_order_ack_suite(
+        &c, p[2], p[3], &dir, true, true,
+    )
+    .await;
     let _ = std::fs::remove_dir_all(dir);
     if a != b {
         panic!("S260 mismatch: reference={a:?} candidate={b:?}");
@@ -28234,6 +28239,44 @@ async fn s260_workqueue_two_pending_term_after_filter_clear_out_of_order_officia
     assert_eq!(a[1]["consumer"]["num_ack_pending"], 0);
     eprintln!(
         "S260 WorkQueue JOBS single W1 fetch A(seq1)/B(seq2) pending then clear filters; TERM B first removes seq2 leaves messages1/bytes23/first1/last2 W1 pending1 floor0/0; TERM A then removes seq1 final messages0/bytes0/first3/last2 floor2/2 ackpending0; reference/candidate match: PASS (2 normalized events)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s261_workqueue_mixed_ack_b_then_term_a_after_filter_clear_official_nats_rs_client_reference_differential()
+ {
+    let Some((r, c)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s261");
+    let p = four_ports();
+    let a = run_official_workqueue_single_consumer_out_of_order_ack_suite(
+        &r, p[0], p[1], &dir, false, true,
+    )
+    .await;
+    let b = run_official_workqueue_single_consumer_out_of_order_ack_suite(
+        &c, p[2], p[3], &dir, false, true,
+    )
+    .await;
+    let _ = std::fs::remove_dir_all(dir);
+    if a != b {
+        panic!("S261 mismatch: reference={a:?} candidate={b:?}");
+    }
+    assert_eq!(a[0]["messages"], 1);
+    assert_eq!(a[0]["bytes"], 23);
+    assert_eq!(a[0]["first_seq"], 1);
+    assert_eq!(a[0]["last_seq"], 2);
+    assert_eq!(a[0]["consumer"]["num_ack_pending"], 1);
+    assert_eq!(a[0]["consumer"]["ack_floor_stream"], 0);
+    assert_eq!(a[1]["messages"], 0);
+    assert_eq!(a[1]["bytes"], 0);
+    assert_eq!(a[1]["first_seq"], 3);
+    assert_eq!(a[1]["last_seq"], 2);
+    assert_eq!(a[1]["consumer"]["ack_floor_stream"], 2);
+    assert_eq!(a[1]["consumer"]["ack_floor_consumer"], 2);
+    assert_eq!(a[1]["consumer"]["num_ack_pending"], 0);
+    eprintln!(
+        "S261 WorkQueue JOBS single W1 fetch A(seq1)/B(seq2) pending then clear filters; ACK B first removes seq2 leaves messages1/bytes23/first1/last2 W1 pending1 floor0/0; TERM A then removes seq1 final messages0/bytes0/first3/last2 floor2/2 ackpending0; mixed ACK/TERM after clear reference/candidate match: PASS (2 normalized events)"
     );
 }
 
