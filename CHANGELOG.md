@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.334.0] - 2026-12-27
+
+- **修复 pull 纯数字 batch 请求未生效（`src/server.rs`）**：上游 `consumer.go::nextReqFromMsg` 先 `bytes.TrimSpace`；首字节为 `{` 才按 JSON 解析，否则用 `strconv.Atoi` 将非 JSON 文本解析为 batch size（空串/非数字退回默认1）。候选 `js_consumer_next` 对所有 payload 直接用 `serde_json::from_slice`，`"+NXT 2"` 余下的 `" 2"` 解析 JSON 数字成功但不是对象，随后 `get("batch")` 为空而按默认 batch1 处理。现在先按 trim 后首字符分流：`{` 走 JSON；否则尝试 `i64`，成功写为 `{"batch": n}`；其他退回空对象/默认 batch1。该入口由普通 pull `MSG.NEXT` 与 S268 的 `+NXT` 共用，因此纯数字请求的批量语义一并修正。
+- **S269 官方 async-nats 参考差分**：Memory WorkQueue `JOBS`/durable explicit pull `W1`（`jobs.*`）预置四条：`jobs.one=first-job`、`jobs.two=second-job`、`jobs.three=third-job`、`jobs.four=fourth-job`；普通 fetch 第一条后通过官方 `async_nats::Client::publish_with_reply(first.reply, inbox, "+NXT 2")`。参考/修复后候选 ACK并删除 seq1，从 inbox 收到两条实际投递 `jobs.two`（delivered1/stream_seq2/consumer_seq2）与 `jobs.three`（delivered1/stream_seq3/consumer_seq3），无空 ACK 回复；stream messages3/bytes104/first2/last4，consumer delivered3/3、ack_floor1/1、num_ack_pending2、num_pending1、num_redelivered0。修复前候选只交付 jobs.two（deliveries1、delivered2/2、ackpending1、num_pending2），超时未收到第二条。分别 raw `+ACK` 两条后 stream messages1/bytes35/first4/last4、consumer delivered3/3、ack_floor3/3、ackpending0、num_pending1；2 normalized events PASS。
+- **验证计数**：Rust 总 **338**（库单元37不变、reference differential231→232）、参考差分 **232/626**（raw2 + official async-nats 230，S40–S269）；S260–S269 定向 10/10、S44 两类 NAK 回归 2/2。
+- **边界与门禁**：差分仅覆盖无空白的正整数 `+NXT 2` / 默认 batch1 回归，Memory WorkQueue 单 durable pull、四条消息中两条可立即批量交付、本地 inbox 与随后 raw ACK。不覆盖 `"0"`/负整数/超大整数/溢出、非法 JSON 对象/数组/字符串、`no_wait`/`max_bytes`/`expires`/心跳、带 JSON batch 的 `+NXT`、当前不足一批时等待后续发布、`max_request_*`、push 409、`_R_` 路由、File/TTL/流控与集群；**1.0 仍未达到**，多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.333.0] - 2026-12-27
 
 - **实现 `+NXT` ACK-and-next（`src/server.rs`）**：上游 `consumer.go::processAck` 对 `+NXT` 前缀先调用 `processAckMsg` 退休当前 pending，再把剩余字节作为下一次 pull 请求交给 `processNextMsgRequest`，新消息投递到该 ACK 发布的 reply subject，且不向 reply 发送普通空 ACK 回应。候选此前把 `+NXT` 当未知 payload 忽略确认，并走普通 ACK reply 分支向 inbox 发送空消息。现 `js_ack_inner` 将 `+NXT` 计入 ACK 路径（退休 pending 并沿用 S265 retention 门控），`js_ack` 在 ACK/删除完成后调用既有 `js_consumer_next`，以 `tokens[2]/tokens[3]` 和 ACK 发布的 reply 作为新请求目标，参数取 `+NXT` 余下字节，默认 batch=1；`+NXT` 分支不再发送空 ACK reply。

@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.333.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.334.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -2002,9 +2002,9 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **修复**：js_parse_create对allow_msg_counter==true依次实现四条拒绝；仅discard=new本轮官方验证，其余三条未单独验证，counter真实业务未实现。
 - **当前基线v0.215.0**：Rust总**272**、参考差分**167/542**（raw2+official async-nats165，S40–S204）；版本v0.215.0、44场景/220图；**不是1.0**，真实File storage仍为首要P0。
 
-## v0.333.0 增量追踪索引（S220–S268）
+## v0.334.0 增量追踪索引（S220–S269）
 
-本文件较早的逐场景正文止于 S219；其后实现的逐版本依据、先失败后修复证据、命令结果与边界记录在 [CHANGELOG](../CHANGELOG.md) 及 `artifacts/verification/v*/`。本节是 S220–S268 的索引，不把定向测试子集描述为完整功能。
+本文件较早的逐场景正文止于 S219；其后实现的逐版本依据、先失败后修复证据、命令结果与边界记录在 [CHANGELOG](../CHANGELOG.md) 及 `artifacts/verification/v*/`。本节是 S220–S269 的索引，不把定向测试子集描述为完整功能。
 
 - **S220–S231 File consumer 子集**：durable pull/push 状态恢复、延后 NAK 与 ack_wait 重投、max_age 到期、dedup 重建、ephemeral pull/push inactive 清理与持久化。快照为本实现自定义 JSON，不是上游 filestore；等待/心跳/速率运行态、完整 TTL/rollup/schedules 仍缺。
 - **S232–S238 Interest retention 子集**：无匹配 interest 的 publish 推进序列但跳过存储；Nats-Msg-Id skip dedup 在 Memory 生效、File 重启不恢复的记录按官方参考对齐。多 consumer 完整 ackfloor/backoff/exhausted/TERM 与 File+TTL 等仍缺。
@@ -2014,4 +2014,5 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S266**：上游 `consumer.go` `AckOK="+OK"` 仍被 `processAck` 接受，任意 `+TERM` 前缀的余下字节为终止原因。候选原精确匹配丢弃两者；`js_ack_inner` 现对空/`+ACK`/`+OK` 与 `+TERM` 前缀分类并退休已投递 pending。S266 official async-nats 两条 pending：`+OK` 删除 seq1、带原因 `+TERM` 删除 seq2，2 events PASS；`+NXT`、NAK 文本 duration、TERM advisory 发布仍缺。
 - **S267**：上游 `consumer.go::processNak` 对 `-NAK <duration>` 文本使用 Go `time.ParseDuration`，合法延迟设置 pending 未来时间并重排 timer，仅非法参数退回立即 NAK。新增 `js_parse_go_duration` 移植符号/单位/小数/组合/溢出规则；S267 official async-nats `-NAK 600ms`：180ms early fetch无重投，800ms后收到 delivered2/consumer_seq2，ACK 后 floor2/1/pending0，2 events PASS。仅合法文本正延迟 Memory 单 consumer；非法/负数/溢出回收仅有单测，push/JSON/`+NXT`/advisory/File/TTL/集群未验证。
 - **S268**：上游 `consumer.go::processAck` `+NXT` 前缀先 ACK 当前 pending，再以 ACK 发布 reply inbox 为目标发起下一次 pull 请求且不发普通空 ACK。候选原忽略确认并向 inbox 发空 ACK；现 `js_ack_inner` 将 `+NXT` 纳入 ACK，`js_ack` 退休/删除后调用 `js_consumer_next` 投递下一条并提前返回。S268 official async-nats 三条消息：+NXT 删除 seq1 并向 inbox 交付 jobs.two delivered1/consumer_seq2，随后 ACK seq2、普通 fetch/ACK seq3 得最终空流、floor3/3，3 events PASS；参数化 +NXT、无消息等待、错误/409/路由等未覆盖。
-- **当前验证基线**：`nats-rs 0.333.0`；Rust 总 **337 passed / 0 failed**；参考差分 **231 passed / 0 failed，624 normalized events**（raw2 + official async-nats 229，S40–S268）；44 场景 / 220 图。结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。
+- **S269**：上游 `nextReqFromMsg` 对非JSON纯数字文本用 `Atoi` 取 batch，`+NXT 2` 同路径；候选 `js_consumer_next` 先按JSON解析 `" 2"` 取不到batch回退1，只交付一条。现 trim 后首字节 `{` 才走JSON，否则尝试 `i64` 形成batch；S269 official async-nats 四条，`+NXT 2` 删除seq1并交付jobs.two/jobs.three两条，messages3/bytes104/first2/last4/delivered3/3/floor1/1/ackpending2，无空ACK；分别ACK两条后bytes35/first4/floor3/3/ackpending0，2 events PASS。仅正整数；0/负/溢出/非法JSON/等待/错误等未覆盖。
+- **当前验证基线**：`nats-rs 0.334.0`；Rust 总 **338 passed / 0 failed**；参考差分 **232 passed / 0 failed，626 normalized events**（raw2 + official async-nats 230，S40–S269）；44 场景 / 220 图。结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。

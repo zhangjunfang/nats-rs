@@ -2,7 +2,7 @@
 
 用户目标新增“测试客户端使用 https://github.com/nats-io/nats.rs”。本项目使用该仓库发布的官方 Rust 客户端 **`async-nats 0.53.0`**（crates.io `repository=https://github.com/nats-io/nats.rs`，`rust-version=1.89.0`）作为测试客户端，不改写/不复制客户端实现。
 
-> **最新状态（v0.333.0）**：官方 async-nats 定向参考差分已到 **S268 / 229 个官方客户端 harness**，加 2 个 raw Rust 差分共 **231 passed / 624 normalized events**；完整 Rust 目标 **337 passed / 0 failed**。S265 验证未投递 ACK/TERM 保护；S266 验证 `+OK`/带原因 `+TERM`；S267 验证 `-NAK 600ms` 延迟；S268 用官方 `async_nats::Client::publish_with_reply` 发送 `+NXT`，验证先 ACK 删除 seq1 并向 inbox 交付 jobs.two（delivered1/stream_seq2/consumer_seq2），无空 ACK 回应，随后 ACK 第二条并普通 fetch/ACK 第三条得到 floor3/3。修复与边界见 [release-1.0-readiness.md](release-1.0-readiness.md)、[traceability.md](traceability.md)、[CHANGELOG](../CHANGELOG.md)。下文 v0.43.0 起各节是历史增量记录，不是当前基线。
+> **最新状态（v0.334.0）**：官方 async-nats 定向参考差分已到 **S269 / 230 个官方客户端 harness**，加 2 个 raw Rust 差分共 **232 passed / 626 normalized events**；完整 Rust 目标 **338 passed / 0 failed**。S265–S266 验证未投递保护及 ACK/TERM 拼写；S267 验证 `-NAK 600ms`；S268 验证默认 `+NXT` 先 ACK 删除 seq1 并向 inbox 交付下一条、无空 ACK；S269 用官方 `publish_with_reply(first.reply, inbox, "+NXT 2")` 验证纯数字batch2：删除seq1后 inbox收到jobs.two与jobs.three两条（consumer_seq2/3），messages3/bytes104/ackpending2，ACK两条后 floor3/3、剩余messages1/bytes35。修复与边界见 [release-1.0-readiness.md](release-1.0-readiness.md)、[traceability.md](traceability.md)、[CHANGELOG](../CHANGELOG.md)。下文 v0.43.0 起各节是历史增量记录，不是当前基线。
 
 ## 依赖与范围
 

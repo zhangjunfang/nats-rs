@@ -1,8 +1,14 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-27（Asia/Shanghai）
-评估基线：`nats-rs v0.333.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.334.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.334.0 状态更新：pull 纯数字 batch 请求（S269）
+
+- **问题与修复**：上游 `consumer.go::nextReqFromMsg` trim 后仅对 `{` 开头走 JSON；非 JSON 文本以 `strconv.Atoi` 作为 batch，其他默认1。`+NXT` 余下字节复用该解析器。候选 `js_consumer_next` 对 `"+NXT 2"` 的 `" 2"` 先按 JSON 解析成数字但取不到 `batch` 字段，退回默认1。现按 trim 后首字符分流：`{` 走原 JSON，否则尝试 `i64` 并形成 `{"batch": n}`，其余空对象；普通 pull 与 `+NXT` 共用。
+- **S269 官方 async-nats 参考差分**：Memory WorkQueue `JOBS`、durable explicit pull `W1`/`jobs.*` 四条 `first-job`/`second-job`/`third-job`/`fourth-job`；普通 fetch 第一条后通过官方 `publish_with_reply(first.reply, inbox, "+NXT 2")`。参考/修复后候选删除 seq1 并向 inbox 交付 jobs.two 与 jobs.three 两条（delivered1/stream_seq2/consumer_seq2、delivered1/stream_seq3/consumer_seq3），无空ACK，messages3/bytes104/first2/last4、delivered3/3、floor1/1、ackpending2、num_pending1；修复前候选只交付 jobs.two（deliveries1、delivered2/2、ackpending1、num_pending2）。分别 raw ACK 两条后 messages1/bytes35/first4/last4、delivered3/3、floor3/3、ackpending0、num_pending1，2 normalized events PASS。
+- **验证与边界**：Rust 总 **338**、参考差分 **232/626**（raw2 + official async-nats 230，S40–S269）；S260–S269 定向10/10、S44回归2/2。仅正整数 `+NXT 2` 与默认1回归；不覆盖0/负数/溢出、非法JSON/数组/字符串、等待不足一批/超时/心跳/no_wait/max_bytes、带JSON batch的+NXT、max_request、push409、路由、多consumer、File/TTL/流控、复制集群。**仍未达到1.0**；多语言矩阵、集中重构、性能A/B门禁不启动。
 
 ## v0.333.0 状态更新：+NXT ACK-and-next（S268）
 
@@ -109,7 +115,7 @@
 
 **未达到 1.0 release；不创建 `v1.0.0` 标签或 release，继续 `0.x` 增量版本。**
 
-当前已对齐的是单节点内存子集和受限的 File storage 自定义JSON快照/计费/durable pull+push consumer 恢复子集，而不是 `nats-server v2.15.4` 的可替代实现。已通过官方 Rust `async-nats 0.53.0` 客户端的参考差分（S40–S268，229 个官方客户端 harness）证明已实现路径的协议/监控/状态机子集行为一致；但多个生产核心能力仍缺失，不能把子集零误差外推为全量 1:1。
+当前已对齐的是单节点内存子集和受限的 File storage 自定义JSON快照/计费/durable pull+push consumer 恢复子集，而不是 `nats-server v2.15.4` 的可替代实现。已通过官方 Rust `async-nats 0.53.0` 客户端的参考差分（S40–S269，230 个官方客户端 harness）证明已实现路径的协议/监控/状态机子集行为一致；但多个生产核心能力仍缺失，不能把子集零误差外推为全量 1:1。
 
 ## 门槛矩阵
 
@@ -130,7 +136,7 @@
 
 ## 执行门禁
 
-1. **当前已通过**：Rust 原生测试 + 官方 `async-nats 0.53.0` 对官方 `nats-server v2.15.4` 的参考差分；干净 WSL 环境每版重跑，证据在 `artifacts/verification/v0.333.0/summary.json`。
+1. **当前已通过**：Rust 原生测试 + 官方 `async-nats 0.53.0` 对官方 `nats-server v2.15.4` 的参考差分；干净 WSL 环境每版重跑，证据在 `artifacts/verification/v0.334.0/summary.json`。
 2. **1.0 前置**：补齐持久化、集群、完整 JetStream、完整账户安全/传输/配置与监控等 P0 能力，并用官方参考差分覆盖核心业务场景；在此之前不得把 `0.x` 或局部通过称为 1.0。
 3. **达到 1.0 后**：执行多语言官方客户端测试并修复暴露的问题；随后集中重构；之后执行性能 A/B 与各场景阈值，全部有干净可复现证据后再发布 `1.0.0`。
 4. 本评估不改变当前每轮的发布流程：保持 `0.x` 版本、代码/文档/标签同步、干净 WSL 验证、推送 GitHub。

@@ -3700,7 +3700,16 @@ fn js_consumer_next(
     let Some(reply) = reply.filter(|value| !value.is_empty()) else {
         return (None, 0, 0, false);
     };
-    let request: Value = serde_json::from_slice(payload).unwrap_or_else(|_| serde_json::json!({}));
+    let request_text = std::str::from_utf8(payload).ok().map(str::trim);
+    let request: Value = if request_text.is_some_and(|text| text.starts_with('{')) {
+        serde_json::from_slice(payload).unwrap_or_else(|_| serde_json::json!({}))
+    } else if let Some(batch) = request_text.and_then(|text| text.parse::<i64>().ok()) {
+        // Upstream nextReqFromMsg trims the request; a non-JSON request is
+        // parsed with strconv.Atoi as the requested batch size.
+        serde_json::json!({ "batch": batch })
+    } else {
+        serde_json::json!({})
+    };
     let batch = request
         .get("batch")
         .and_then(Value::as_u64)

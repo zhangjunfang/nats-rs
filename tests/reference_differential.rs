@@ -632,6 +632,28 @@ async fn official_ack(client: &async_nats::Client, message: &async_nats::jetstre
     tokio::time::sleep(Duration::from_millis(30)).await;
 }
 
+fn raw_jetstream_delivery_snapshot(message: &async_nats::Message) -> Option<Value> {
+    let reply_subject = message.reply.as_ref()?.to_string();
+    let tokens: Vec<&str> = reply_subject.split('.').collect();
+    let offset = if tokens.len() == 9 {
+        2
+    } else if tokens.len() >= 11 {
+        4
+    } else {
+        return None;
+    };
+    let delivered = tokens[offset + 2].parse::<u64>().ok()?;
+    let stream_seq = tokens[offset + 3].parse::<u64>().ok()?;
+    let consumer_seq = tokens[offset + 4].parse::<u64>().ok()?;
+    Some(json!({
+        "subject": message.subject.to_string(),
+        "payload": String::from_utf8_lossy(&message.payload).into_owned(),
+        "delivered": delivered,
+        "stream_seq": stream_seq,
+        "consumer_seq": consumer_seq
+    }))
+}
+
 async fn official_nak(client: &async_nats::Client, message: &async_nats::jetstream::Message) {
     message
         .ack_with(async_nats::jetstream::AckKind::Nak(None))
@@ -19665,6 +19687,140 @@ async fn run_official_workqueue_ack_next_suite(
     vec![after_next, after_second_ack, after_third]
 }
 
+async fn run_official_workqueue_ack_next_batch_suite(
+    binary: &Path,
+    c: u16,
+    m: u16,
+    d: &Path,
+) -> Vec<Value> {
+    let mut child = Command::new(binary);
+    child
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &c.to_string(),
+            "-m",
+            &m.to_string(),
+            "--name",
+            "officialworkqueueacknextbatch",
+            "--jetstream",
+            "--store_dir",
+            &d.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let _g = ChildGuard(
+        child
+            .spawn()
+            .unwrap_or_else(|e| panic!("start {}: {e}", binary.display())),
+    );
+    connect_with_timeout(c);
+    connect_with_timeout(m);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{c}"))
+        .await
+        .expect("connect");
+    let js = async_nats::jetstream::new(client.clone());
+    let mut stream = js
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "JOBS".into(),
+            subjects: vec!["jobs.*".into()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            retention: async_nats::jetstream::stream::RetentionPolicy::WorkQueue,
+            ..Default::default()
+        })
+        .await
+        .expect("create workqueue");
+    let mut w1: async_nats::jetstream::consumer::PullConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("W1".into()),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            filter_subject: "jobs.*".into(),
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ..Default::default()
+        })
+        .await
+        .expect("W1");
+    official_publish(&js, "jobs.one", b"first-job").await;
+    official_publish(&js, "jobs.two", b"second-job").await;
+    official_publish(&js, "jobs.three", b"third-job").await;
+    official_publish(&js, "jobs.four", b"fourth-job").await;
+    let first = official_pull_any(&w1).await;
+    assert_eq!(first.subject.to_string(), "jobs.one");
+    assert_eq!(first.payload.as_ref(), b"first-job");
+    let first_reply = first
+        .reply
+        .clone()
+        .expect("first delivered message ack reply")
+        .to_string();
+    let inbox = client.new_inbox();
+    let mut replies = client
+        .subscribe(inbox.clone())
+        .await
+        .expect("subscribe +NXT batch inbox");
+    client.flush().await.expect("flush +NXT batch inbox");
+    // Upstream nextReqFromMsg parses a plain integer request as batch size.
+    // "+NXT 2" therefore ACKs the current delivery and requests two new ones.
+    client
+        .publish_with_reply(first_reply, inbox, bytes::Bytes::from_static(b"+NXT 2"))
+        .await
+        .expect("publish +NXT batch acknowledgement");
+    client
+        .flush()
+        .await
+        .expect("flush +NXT batch acknowledgement");
+    let deadline = tokio::time::Instant::now() + Duration::from_millis(1000);
+    let mut deliveries = Vec::new();
+    let mut ack_replies = Vec::new();
+    let mut unexpected_empty_ack_reply = false;
+    while deliveries.len() < 2 {
+        match tokio::time::timeout_at(deadline, replies.next()).await {
+            Ok(Some(message)) if message.reply.is_some() => {
+                ack_replies.push(message.reply.as_ref().unwrap().to_string());
+                deliveries.push(raw_jetstream_delivery_snapshot(&message));
+            }
+            Ok(Some(_)) => unexpected_empty_ack_reply = true,
+            _ => break,
+        }
+    }
+    let after_nxt = {
+        let i = stream.info().await.expect("info after +NXT batch");
+        json!({
+            "stage": "after_ack_and_next_batch2",
+            "deliveries": deliveries,
+            "unexpected_empty_ack_reply": unexpected_empty_ack_reply,
+            "messages": i.state.messages,
+            "bytes": i.state.bytes,
+            "first_seq": i.state.first_sequence,
+            "last_seq": i.state.last_sequence,
+            "consumer": typed_consumer_snapshot(w1.info().await.expect("W1 after +NXT batch"))
+        })
+    };
+    for reply_subject in ack_replies {
+        client
+            .publish(reply_subject, bytes::Bytes::from_static(b"+ACK"))
+            .await
+            .expect("publish ACK for +NXT batch delivery");
+    }
+    client
+        .flush()
+        .await
+        .expect("flush ACKs for +NXT batch deliveries");
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let after_acks = {
+        let i = stream.info().await.expect("info after +NXT batch ACKs");
+        json!({
+            "stage": "after_ack_batch_deliveries",
+            "messages": i.state.messages,
+            "bytes": i.state.bytes,
+            "first_seq": i.state.first_sequence,
+            "last_seq": i.state.last_sequence,
+            "consumer": typed_consumer_snapshot(w1.info().await.expect("W1 after +NXT batch ACKs"))
+        })
+    };
+    vec![after_nxt, after_acks]
+}
+
 async fn run_official_workqueue_max_deliver_exhaust_suite(
     binary: &Path,
     c: u16,
@@ -29322,6 +29478,61 @@ async fn s268_workqueue_ack_next_acks_and_delivers_following_message_official_na
     assert_eq!(a[2]["consumer"]["num_redelivered"], 0);
     eprintln!(
         "S268 WorkQueue JOBS Memory W1 three queued; fetch first then raw official async-nats Client publish_with_reply(first.reply, inbox, '+NXT'); reference/candidate ACK seq1, remove it, deliver jobs.two to inbox as delivered1/consumer_seq2/stream_seq2 leaving messages2/bytes69/first2/floor1/1/pending1. ACK second leaves messages1/bytes35/first3/floor2/2; ordinary fetch third and ACK empties stream first4/last3/floor3/3/pending0; PASS (3 normalized events)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s269_workqueue_ack_next_plain_integer_batch_delivers_two_official_nats_rs_client_reference_differential()
+ {
+    let Some((r, c)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s269");
+    let p = four_ports();
+    let a =
+        run_official_workqueue_ack_next_batch_suite(&r, p[0], p[1], &dir.join("reference")).await;
+    let b =
+        run_official_workqueue_ack_next_batch_suite(&c, p[2], p[3], &dir.join("candidate")).await;
+    let _ = std::fs::remove_dir_all(dir);
+    if a != b {
+        panic!("S269 mismatch: reference={a:#?} candidate={b:#?}");
+    }
+    assert_eq!(a[0]["unexpected_empty_ack_reply"], false);
+    assert_eq!(a[0]["deliveries"].as_array().map(Vec::len), Some(2));
+    assert_eq!(a[0]["deliveries"][0]["subject"], "jobs.two");
+    assert_eq!(a[0]["deliveries"][0]["payload"], "second-job");
+    assert_eq!(a[0]["deliveries"][0]["delivered"], 1);
+    assert_eq!(a[0]["deliveries"][0]["stream_seq"], 2);
+    assert_eq!(a[0]["deliveries"][0]["consumer_seq"], 2);
+    assert_eq!(a[0]["deliveries"][1]["subject"], "jobs.three");
+    assert_eq!(a[0]["deliveries"][1]["payload"], "third-job");
+    assert_eq!(a[0]["deliveries"][1]["delivered"], 1);
+    assert_eq!(a[0]["deliveries"][1]["stream_seq"], 3);
+    assert_eq!(a[0]["deliveries"][1]["consumer_seq"], 3);
+    assert_eq!(a[0]["messages"], 3);
+    assert_eq!(a[0]["bytes"], 104);
+    assert_eq!(a[0]["first_seq"], 2);
+    assert_eq!(a[0]["last_seq"], 4);
+    assert_eq!(a[0]["consumer"]["delivered_stream"], 3);
+    assert_eq!(a[0]["consumer"]["delivered_consumer"], 3);
+    assert_eq!(a[0]["consumer"]["ack_floor_stream"], 1);
+    assert_eq!(a[0]["consumer"]["ack_floor_consumer"], 1);
+    assert_eq!(a[0]["consumer"]["num_ack_pending"], 2);
+    assert_eq!(a[0]["consumer"]["num_pending"], 1);
+    assert_eq!(a[0]["consumer"]["num_redelivered"], 0);
+    assert_eq!(a[1]["messages"], 1);
+    assert_eq!(a[1]["bytes"], 35);
+    assert_eq!(a[1]["first_seq"], 4);
+    assert_eq!(a[1]["last_seq"], 4);
+    assert_eq!(a[1]["consumer"]["delivered_stream"], 3);
+    assert_eq!(a[1]["consumer"]["delivered_consumer"], 3);
+    assert_eq!(a[1]["consumer"]["ack_floor_stream"], 3);
+    assert_eq!(a[1]["consumer"]["ack_floor_consumer"], 3);
+    assert_eq!(a[1]["consumer"]["num_ack_pending"], 0);
+    assert_eq!(a[1]["consumer"]["num_pending"], 1);
+    assert_eq!(a[1]["consumer"]["num_redelivered"], 0);
+    eprintln!(
+        "S269 WorkQueue JOBS Memory W1 four queued; fetch first then raw official async-nats Client publish_with_reply(first.reply, inbox, '+NXT 2'); reference/candidate retire/delete seq1 and deliver jobs.two (delivered1/stream_seq2/consumer_seq2) plus jobs.three (delivered1/stream_seq3/consumer_seq3) with no empty ACK reply; messages3/bytes104/first2/last4, consumer delivered3/3, floor1/1, ackpending2, num_pending1. ACK both leaves messages1/bytes35/first4/last4, floor3/3, ackpending0, num_pending1; PASS (2 normalized events)"
     );
 }
 

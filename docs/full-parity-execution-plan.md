@@ -2,12 +2,19 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.333.0）
+## 已验证基线（v0.334.0）
 
-- Rust 测试 **337** 通过；参考差分 **231** 测试 / **624** normalized events；官方 async-nats harness **229** 个，S40–S268。
+- Rust 测试 **338** 通过；参考差分 **232** 测试 / **626** normalized events；官方 async-nats harness **230** 个，S40–S269。
 - 官方 reference 固定 nats-server v2.15.4，SHA256 `4ef06dde54af54896b9ea41baf3a1a72ff45ef7de4f345ea73e7d9f987086e7c`。
-- 干净 WSL 证据在 `artifacts/verification/v0.333.0/`。
+- 干净 WSL 证据在 `artifacts/verification/v0.334.0/`。
 - v0.167–v0.180见历史；v0.181–v0.183处理discard-new/rollup限制；v0.184实现max_bytes替换判定(S173)；v0.185–v0.188补purge相关证据；v0.189–v0.191扩展wildcard/多filter purge证据；v0.192/193补discard=new替换证据；v0.194实现deny_purge拒绝(S183)；v0.195实现deny_delete拒绝(S184)；v0.196/197实现sealed创建/purge/delete拒绝(S185/186)；v0.198实现不可解封及sealed配置规范化(S187)；v0.199实现deny flags不可取消(S188)；v0.200实现storage类型不可变(S189)；v0.201实现retention不可入/出WorkQueue(S190)；v0.202实现update非法discard_new_per_subject组合拒绝(S191)；v0.203实现create非法discard_new_per_subject组合拒绝(S192)；v0.204为update max_msgs_per_subject<=0分支补官方证据(S193)；v0.205实现allow_msg_ttl不可禁用(S194)；v0.206实现allow_msg_counter不可更改(S195)；v0.207实现allow_msg_schedules创建规范化与不可禁用(S196)；v0.208为schedules+discard=new互斥补官方证据(S197)；v0.209为allow_msg_counter true→false分支补官方证据(S198)；v0.210实现async persist_mode兼容性校验与persist_mode不可更改(S199)；v0.211为CREATE memory async persist拒绝补官方证据(S200)；v0.212为CREATE非正max_msgs_per_subject上限拒绝补官方证据(S201)；v0.213实现UPDATE启用schedules的rollup/purge规范化(S202)；v0.214为UPDATE启用schedules+discard=new互斥补官方证据(S203，无代码改动)。
+
+### 里程碑（S269，pull 纯数字 batch 请求）
+
+- **上游依据**：`server/consumer.go::nextReqFromMsg` 先 trim；空请求 batch1；首字节 `{` 按 JSON，非 JSON 用 `strconv.Atoi` 成功则取该 batch，其他默认1。`+NXT` 余下字节经 `processNextMsgRequest` 使用同一解析器。
+- **修复**：`js_consumer_next` 不再对任意 payload 先试 JSON；trim 后以 `{` 开头走 JSON，否则尝试 `i64` 并写 `{"batch": n}`，其余默认对象。普通 `MSG.NEXT` 与 `+NXT` 共用。
+- **先失败后修复**：Memory WorkQueue `JOBS`/`W1` 四条，fetch第一条后官方 Client `publish_with_reply(first.reply, inbox, "+NXT 2")`；参考退休/删除 seq1，向 inbox 交付 jobs.two 与 jobs.three 两条（delivered1/stream_seq2/consumer_seq2、delivered1/stream_seq3/consumer_seq3），messages3/bytes104/first2/last4、delivered3/3/floor1/1/ackpending2/num_pending1、无空ACK；候选修复前只交付 jobs.two（deliveries1、delivered2/2、ackpending1、num_pending2）。修复后一致，随后 ACK 两条得 messages1/bytes35/first4/last4/floor3/3/ackpending0/num_pending1，2 events PASS。
+- **验证与边界**：Rust **338**、参考差分 **232/626**（raw2 + official async-nats 230，S40–S269）；S260–S269 定向10/10、S44回归2/2。仅正整数无空白 `+NXT 2` 与默认1回归；0/负数/溢出/非法JSON/其他非数字、等待不足一批/超时/心跳/no_wait/max_bytes、max_request、push409、路由、File/TTL/流控/集群未覆盖；**1.0未达到**。
 
 ### 里程碑（S268，+NXT ACK-and-next）
 

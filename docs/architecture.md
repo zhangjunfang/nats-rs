@@ -1,6 +1,6 @@
-# 架构与并发模型（v0.333.0）
+# 架构与并发模型（v0.334.0）
 
-> 当前增量为 S268：`+NXT` 由 `js_ack_inner` 作为 ACK 先退休已投递 pending，`js_ack` 在 retention 删除后把余下参数交给 `js_consumer_next`，新消息投递到 ACK 发布的 reply inbox 且不发送普通空 ACK 回应。保留 S267 `-NAK <duration>` 的 Go duration 调度、S266 `+OK`/带原因 `+TERM` 识别与 S265 仅已投递 pending 可触发删除的门控。`+NXT` 的参数化批量/无消息等待/限制错误、push consumer 409、`_R_` 路由、完整 TERM advisory、多 consumer `needAck`/`noInterest`、真实 filestore 与集群仍未实现。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
+> 当前增量为 S269：`js_consumer_next` 按上游 `nextReqFromMsg` 分流请求：trim 后以 `{` 开头才解析 JSON，否则将纯整数文本作为 batch size（`+NXT 2` 的 `" 2"` 与其他普通 pull 请求共用）。`js_ack` 仍先退休并删除当前 pending，再把 `+NXT` 余下参数交给 `js_consumer_next` 投递到 reply inbox，且不发普通空 ACK。保留 S268 默认 `+NXT`、S267 NAK 文本延迟、S266 ACK/TERM 拼写及 S265 未投递保护。负/零/溢出数字、非法JSON、等待/超时/心跳/限制错误、push409、路由、多 consumer、真实 filestore 与集群仍未实现。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
 
 ## 模块
 

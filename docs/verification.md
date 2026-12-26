@@ -3,6 +3,15 @@
 验证日期：2026-12-27（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.334.0（S269，pull 纯数字 batch 请求）本轮记录
+
+- **范围与代码**：`src/server.rs::js_consumer_next` 按上游 `nextReqFromMsg` 分流：trim 后首字符为 `{` 才按 JSON 解析，否则尝试 `i64` 并形成 `{"batch": n}`，其余回退空对象/默认 batch1。普通 pull `MSG.NEXT` 与 S268 `+NXT` 共用入口；修复 `+NXT 2` 余下 `" 2"` 被 JSON 数字解析后丢失 batch 字段而退回1的问题。
+- **S269 先失败后修复**：official `async-nats 0.53.0` Memory WorkQueue `JOBS`/durable explicit pull `W1`/`jobs.*` 预置 `first-job`/`second-job`/`third-job`/`fourth-job` 四条；普通 fetch 第一条后经官方 `async_nats::Client::publish_with_reply(first.reply, inbox, "+NXT 2")`。参考/修复后候选删除 seq1 并向 inbox 投递 `jobs.two=second-job`（delivered1/stream_seq2/consumer_seq2）与 `jobs.three=third-job`（delivered1/stream_seq3/consumer_seq3），无空 ACK；messages3/bytes104/first2/last4、delivered3/3、ack_floor1/1、num_ack_pending2、num_pending1、num_redelivered0。候选修复前只交付 jobs.two（deliveries1、delivered2/2、ackpending1、num_pending2），等待第二条超时；修复后参考/候选一致。
+- **后续与终态**：分别 raw `+ACK` 两条后 messages1/bytes35/first4/last4、consumer delivered3/3、ack_floor3/3、num_ack_pending0、num_pending1、num_redelivered0。S269 共 2 normalized events PASS；日志在 `artifacts/verification/v0.334.0/native-windows/s269-before-fix.log`、`s269-after-fix.log`。原生 S260–S269 定向 10/10、S44 两类 NAK 回归 2/2。
+- **原生 Windows 实体机回归**：rustc/cargo 1.101.0；完整 `cargo test --all-targets --locked` 各目标 **37+0+6+15+8+20+17+232+3 = 338 passed / 0 failed**，`reference_differential` 232/232（52.74s，真实启动官方 Windows v2.15.4 exe 与候选 debug exe），共 **626 normalized events**；fmt/clippy all-targets `-D warnings` exit0。原生全量测试运行在仅修改 manifest 版本号 0.333.0→0.334.0 之前，代码与测试相同；证据在 `artifacts/verification/v0.334.0/native-windows/`，临时运行目录为 `F:\DSH-code\.tmp\native-s269-runtime`。
+- **干净 WSL 全量**：`wsl -d Ubuntu -- bash scripts/clean-rust-test.sh` exit0；独立空 `CARGO_HOME`/`CARGO_TARGET_DIR`/`TMP` 工作根 `/tmp/nats-rs-rust-clean.bRfYG7`，官方 Linux 参考二进制由缓存 `nats:2.15.4` Kiri 官方镜像提取，SHA256 `4ef06dde54af54896b9ea41baf3a1a72ff45ef7de4f345ea73e7d9f987086e7c`，离线复用本地 cargo registry。rustc/cargo 1.100.1；fmt、clippy all-targets `-D warnings`、version/docs check、release build、Rust 全量 **338 passed / 0 failed**、官方参考差分 **232 passed / 0 failed / 626 normalized events**（S40–S269）通过。`summary.json` 记录 `clean_work_root_removed_on_exit:true`、`cleanup_exit_status:0`、`official_nats_rs_client_s269:pass`、`s269:2`；证据在 `artifacts/verification/v0.334.0/`。
+- **边界与门禁**：S269 仅覆盖无空白正整数 `+NXT 2` 与默认 batch1 回归、Memory WorkQueue 单 durable pull、四条消息中两条可立即批量交付、本地 inbox 和随后 raw ACK；不覆盖 `0`/负数/超大/溢出、非法 JSON/数组/字符串、`no_wait`/`max_bytes`/`expires`/心跳、带 JSON batch 的 `+NXT`、当前不足一批时等待、`max_request_*`、push 409、`_R_` 路由、TERM/NAK 组合、File/TTL/流控、断电与集群。**1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.333.0（S268，+NXT ACK-and-next）本轮记录
 
 - **范围与代码**：`src/server.rs` `js_ack_inner` 将 `+NXT` 前缀纳入 ACK 类别；`js_ack` 在退休与 retention 删除后调用既有 `js_consumer_next(state, tokens[2], tokens[3], Some(reply), args, true)`，把 `+NXT` 余下字节作为新 pull 请求、ACK 发布的 reply inbox 作为投递目标，并提前返回避免发送普通空 ACK。对应上游 `consumer.go::processAck` 的 `AckNext` 分支及 `processNextMsgRequest`。
