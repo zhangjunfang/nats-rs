@@ -3,6 +3,14 @@
 验证日期：2026-12-27（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.346.0（S281，`+NXT`部分batch `no_wait:true`交付后404且不留waiter验证，无生产代码改动）本轮记录
+
+- **范围与结论**：本轮只扩展官方客户端参考验证，**没有修改生产Rust源码**。候选现有`js_consumer_next`的`immediate_no_wait`分支在部分交付后立即发404、不注册waiter的行为已与参考一致，不把本轮描述为修复既有生产差异。
+- **S281 官方 async-nats 两阶段**：Memory WorkQueue `JOBS`/durable explicit pull `W1`先发布`jobs.one=first-job`与`jobs.two=second-job`，官方fetch第一条后`publish_with_reply(first.reply, inbox, "+NXT {\"batch\":2,\"no_wait\":true}")`。阶段1：先ACK/删除seq1；仅剩seq2可交付，inbox依次收到jobs.two/second-job/有ack reply/无status，然后status404/description `No Messages`/空payload/无reply/无pending headers；messages1/bytes34/first2/last2、delivered2/2、floor1/1、ackpending1、num_pending0、num_waiting0（未留下waiter）。阶段2：对交付reply raw `+ACK`，80ms后messages0/bytes0/first3/last2、delivered2/2、floor2/2、ackpending0、num_pending0、num_waiting0。两阶段参考/候选一致，**2 normalized events PASS**；日志 `native-windows/s281-partial-no-wait-regression.log`。
+- **原生 Windows 实体机回归**：rustc/cargo 1.101.0；`cargo test --all-targets --locked` 各目标 **38+0+6+15+8+20+17+244+3 = 351 passed / 0 failed**，`reference_differential` 244/244（54.59s，真实启动官方Windows v2.15.4 exe与候选debug exe），共 **650 normalized events**；fmt、clippy all-targets `-D warnings` exit0。生产源码与v0.345.0相同；原生全量运行在仅修改manifest版本0.345.0→0.346.0之前。证据在 `artifacts/verification/v0.346.0/native-windows/`，临时运行目录 `F:\DSH-code\.tmp\native-s281-runtime`。
+- **干净 WSL 全量**：`wsl -d Ubuntu -- bash scripts/clean-rust-test.sh` exit0；独立空 `CARGO_HOME`/`CARGO_TARGET_DIR`/`TMP` 工作根 `/tmp/nats-rs-rust-clean.ZbRICf`，官方Linux参考二进制由缓存 `nats:2.15.4` Kiri官方镜像提取，SHA256 `4ef06dde54af54896b9ea41baf3a1a72ff45ef7de4f345ea73e7d9f987086e7c`，离线复用本地cargo registry。rustc/cargo 1.100.1；fmt、clippy all-targets `-D warnings`、version/docs check、release build、Rust全量 **351 passed / 0 failed**、官方参考差分 **244 passed / 0 failed / 650 normalized events**（S40–S281）通过。`summary.json` 记录 `clean_work_root_removed_on_exit:true`、`cleanup_exit_status:0`、`official_nats_rs_client_s281:pass`、`s281:2`；证据在 `artifacts/verification/v0.346.0/`。
+- **边界与门禁**：仅batch2/no_wait=true且队列有一条可交付消息的一条路径；无no_wait空队列、batch1/更大batch、与expires/idle_heartbeat/max_bytes组合、取消/断连、多waiter公平/priority groups；不改变等待队列、到期、心跳、流控、路由、多consumer、File/TTL、断电与集群实现。**1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.345.0（S280，`+NXT`部分batch心跳计数器重置与到期408验证，无生产代码改动）本轮记录
 
 - **范围与结论**：本轮只扩展官方客户端参考验证，**没有修改生产Rust源码**。候选现有`js_send_pull_waiters_heartbeats`、`js_service_pull_waiters`重置`next_heartbeat`与`js_expire_pull_waiters`在batch2/300ms心跳/1s到期路径已与参考一致，不把本轮描述为修复既有生产差异。

@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.346.0] - 2026-12-27
+
+- **S281 官方 async-nats `+NXT` 部分batch `no_wait:true` 交付后404、不留waiter差分（无生产代码改动）**：验证no_wait请求在batch未满足时立即结束：已有可交付消息先交付，剩余槽位以404终止而不是进入等待队列。Memory WorkQueue `JOBS`/durable pull `W1`先发布`jobs.one=first-job`与`jobs.two=second-job`，官方fetch第一条后raw官方Client `publish_with_reply(first.reply, inbox, "+NXT {\"batch\":2,\"no_wait\":true}")`。参考/候选先ACK并从队列删除seq1，仅剩seq2可交付；inbox依次收到jobs.two/second-job/有ack reply/无status，然后`status404`/description `No Messages`/空payload/无reply/无pending headers。等待立即结束：messages1/bytes34/first2/last2、delivered2/2、floor1/1、ackpending1、num_pending0、num_waiting0。对该交付reply raw `+ACK`后messages0/bytes0/first3/last2、delivered2/2、floor2/2、ackpending0、num_pending0、num_waiting0。两阶段参考/候选均一致，**2 normalized events PASS**；现有no_wait部分交付/404逻辑无需修改，不宣称修复生产差异。
+- **验证与计数**：Rust总 **351**（库单元38不变、reference differential243→244）；参考差分 **244/650**（raw2 + official async-nats 242，S40–S281）。仅新增测试/文档/版本，无生产源码改动。
+- **边界与门禁**：仅batch2、no_wait=true、有一条第2条可交付的一条路径；无no_wait空队列、batch1/更大batch、no_wait与expires/idle_heartbeat/max_bytes组合、到期/取消/断连、多waiter公平/priority groups；不改变等待队列、到期、心跳、流控、路由、多consumer、File/TTL或集群实现。**1.0仍未达到**，多语言矩阵、集中重构、性能A/B后置门禁不启动。
+
 ## [0.345.0] - 2026-12-27
 
 - **S280 官方 async-nats `+NXT` 部分batch的idle heartbeat计数器重置→expires 408差分（无生产代码改动）**：验证等待请求同时带`idle_heartbeat`与`expires`时，首条交付前心跳报告已ACK后的last counters，部分交付后下一次心跳更新为新的last counters且不携带pending头，最终到期408仍只报告剩余槽位。Memory WorkQueue `JOBS`/durable pull `W1`先仅发布first-job，官方fetch后raw官方Client `publish_with_reply(first.reply, inbox, "+NXT {\"batch\":2,\"expires\":1000000000,\"idle_heartbeat\":300000000}")`。参考/候选先ACK/删seq1，首条心跳在800ms窗口内到达：status100、description `Idle Heartbeat`、空payload、无reply、`Nats-Last-Consumer:1`/`Nats-Last-Stream:1`，无`Nats-Pending-Messages`/`Nats-Pending-Bytes`。随后官方JetStream发布`jobs.two=second-job`：inbox收到jobs.two/second-job/有ack reply/无status；messages1/bytes34/first2/last2、delivered2/2、ackpending1、num_waiting1。下一心跳status100/description `Idle Heartbeat`/空payload/无reply、last counters更新为`2`/`2`、仍无pending头，stream/consumer保持待ACK及waiting1。跳过其间额外周期心跳，直到收到status408/description `Request Timeout`/空payload/无reply、`Nats-Pending-Messages:1`/`Nats-Pending-Bytes:0`，无last-consumer/stream头；等待计数0但messages1/bytes34/ackpending1保留。raw `+ACK`后messages0/bytes0/first3/last2、delivered2/2/floor2/2/ackpending0/num_pending0/num_waiting0。四阶段参考/候选均一致，**4 normalized events PASS**；现有心跳重置与到期路径无需修改，不宣称修复生产差异。
