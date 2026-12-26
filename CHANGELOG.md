@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.284.0] - 2026-12-26
+
+- **新增S254 WorkQueue consumer原位更新自身ack_wait不被filter唯一性误拒（测试代码，无src改动）**：S241要求改为与其它consumer重叠的filter须拒绝；v0.260.0 update校验排除当前consumer名。S254 official async-nats Memory JOBS WorkQueue W1 jobs.* ack_wait30s，typed update_consumer保持相同filter jobs.*并把ack_wait改为2s：参考/候选均成功，随后typed信息filter jobs.*、ack_wait_ms2000。验证WorkQueue自更新不被“与自己重叠”误拒，1 normalized event PASS，无src改动。
+- **边界**：仅单WorkQueue consumer更新ack_wait/相同filter；改动deliver_policy/filter为不相交/最大投递/多filter/并发与失败响应等未独立验证。其它P0仍缺；Rust总 **322**、参考差分 **217/595**（raw2+official async-nats215，S40–S254）；fmt/clippy/全量/干净WSL通过；**1.0未达到**。
+
 ## [0.283.0] - 2026-12-26
 
 - **最新321测试代码在Windows原生全新隔离环境从零验证**：新建全新workspace `native-clean-v283`，独立空`CARGO_HOME/CARGO_TARGET_DIR/TMP/TEMP/LIBRARY_PATH`重新下载编译；原生release构建exit0（1m18s），`nats-rs.exe --version=0.283.0`。同一隔离根全套Rust测试321 passed/0 failed（36+0+6+15+8+20+17+216+3+0），reference_differential216/216/346.20s共594 normalized events，实际启动隔离release候选exe与官方Windows v2.15.4 exe。包含S253 File WorkQueue耗尽状态跨重启及后续独立ACK测试与v0.277.0 fsync快照源码；隔离根fmt exit0、clippy all-targets -D warnings exit0（35.94s）。
