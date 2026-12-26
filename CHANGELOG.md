@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.324.0] - 2026-12-26
+
+- **修复README历史版本说明失真的文档债务（仅文档/版本，无src或测试改动）**：README 原历史长段在多次版本文档批量替换后，大量 S76–S262 的历史条目都被错误标为同一最新版本，不能作为可信版本沿革。现将其收敛为准确摘要，历史逐版本说明统一指向 CHANGELOG 与 `artifacts/verification/v*/`，不再在 README 保留被错误覆盖的重复历史版本号；追踪索引见 `docs/traceability.md`。当前基线 nats-rs 0.324.0、Rust 330、参考差分225/612、raw2+official async-nats223、S40–S262，不是完整1:1或1.0。
+- **验证范围**：仅文档/版本更新，可执行代码、测试、依赖语义与锁文件版本条目未变；沿用 v0.322.0 最新 Windows 原生隔离干净330/330与WSL clean330/225/612运行证据，本轮不声称重新运行测试。`check-version.sh`通过；**未达到1.0**，后置门禁不启动。
+
 ## [0.323.0] - 2026-12-26
 
 - **补全追踪矩阵增量索引（仅文档/版本，无src或测试改动）**：`docs/traceability.md` 原先逐场景正文止于 S219，现补 S220–S262 索引，明确区分已由官方 async-nats 定向差分验证的子集与完整 nats-server 1:1 未完成范围，并指向 CHANGELOG 和 `artifacts/verification/` 证据。当前基线更正为 nats-rs 0.323.0、Rust 330、reference differential 225/612、raw2+official async-nats223、S40–S262。
