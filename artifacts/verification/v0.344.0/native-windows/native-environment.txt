@@ -1,0 +1,19 @@
+verification=native Windows x86_64 full test and S279 partial-batch expiry regression
+date_local=2026-12-27 Asia/Shanghai
+host_os=
+Microsoft Windows NT 10.0.19045.0
+rustc=rustc 1.101.0 (4fe83d837 2026-12-22)
+cargo=cargo 1.101.0 (6b5fa4792 2026-12-16)
+reference=nats-server v2.15.4 official Windows amd64 executable
+reference_sha256=11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29
+candidate=target/debug/nats-rs.exe built from unchanged v0.343.0 production source; no src changes this round
+manifest_note=full native suite ran before manifest-only 0.343.0 -> 0.344.0 bump; production source unchanged, only S279 test added
+temp_note=C:\Users\Administrator\AppData\Local\Temp rejected reference mkdir; used F:\DSH-code\.tmp\native-s279-runtime
+all_tests=349 passed / 0 failed (lib 38, reference differential 242)
+reference_differential=242 passed / 0 failed / 644 normalized events
+s279_result=PASS 4 normalized events; no production-code bug found or fixed
+s279_waiting=no premature reply for 80ms; messages0/bytes0/first2/last1; delivered1/1/floor1/1/ackpending0/num_pending0/num_waiting1
+s279_delivered=before expiry inbox jobs.two=second-job with ack reply/no status; messages1/bytes34/first2/last2; delivered2/2/ackpending1/num_pending0/num_waiting1
+s279_timeout=status408/description Request Timeout/empty payload/no reply; pending headers messages1 bytes0; messages1/bytes34, delivered2/2/ackpending1/num_pending0/num_waiting0
+s279_acked=raw +ACK surviving delivery; messages0/bytes0/first3/last2; delivered2/2/floor2/2/ackpending0/num_pending0/num_waiting0
+observation=candidate existing partial-batch expiry and unacked delivery retention already matched reference; this round adds evidence only

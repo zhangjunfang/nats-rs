@@ -1,0 +1,25 @@
+cargo :    Compiling nats-rs v0.343.0 (F:\DSH-code\nats-rs)
+所在位置 行:1 字符: 497
++ ... ts-rs.exe'; cargo test --test reference_differential s279_ -- --nocap ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling na...H-code\nats-rs):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 25.69s
+     Running tests\reference_differential.rs (target\debug\build\nats-rs/e471fc0da3660560\out\reference_differential-e4
+71fc0da3660560.exe)
+
+running 1 test
+S279 WorkQueue JOBS Memory W1 publish first-job only, fetch first, raw official async-nats Client publish_with_reply(fi
+rst.reply, inbox, '+NXT {"batch":2,"expires":500000000}'). Upstream ACKs/removes seq1 and waits for two with 500ms expi
+ry: no premature reply for 80ms, messages0/bytes0/first2/last1, delivered1/1/floor1/1/ackpending0/num_pending0/num_wait
+ing1. Publish jobs.two=second-job before expiry: inbox receives it with ack reply/no status but leaves one unacked deli
+very and one waiting slot; messages1/bytes34/first2/last2, delivered2/2, ackpending1, num_waiting1. On expiry inbox get
+s status408/description Request Timeout/empty payload/no reply with Nats-Pending-Messages1/Nats-Pending-Bytes0; waiting
+0 while the unacked seq2 remains messages1/bytes34/ackpending1. Raw +ACK of delivered message clears stream messages0/b
+ytes0/first3/last2, delivered2/2/floor2/2/ackpending0/num_pending0/waiting0. Reference/candidate match: PASS (4 normali
+zed events)
+test s279_ack_next_partial_batch_expires_reports_pending_after_one_delivery_official_nats_rs_client_reference_differential ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 241 filtered out; finished in 2.26s
+
