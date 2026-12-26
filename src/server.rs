@@ -557,6 +557,12 @@ impl State {
             version: 1,
             streams,
         };
+        // File streams still use this implementation's snapshot format, not
+        // nats-server's filestore. Do not create an empty snapshot merely
+        // because a Memory-only stream performed an API operation.
+        if snapshot.streams.is_empty() && !path.exists() {
+            return;
+        }
         let encoded = match serde_json::to_vec(&snapshot) {
             Ok(encoded) => encoded,
             Err(error) => {
@@ -574,18 +580,58 @@ impl State {
             }
         }
         let temp = path.with_extension("json.tmp");
-        if let Err(error) = std::fs::write(&temp, encoded) {
+        let mut file = match std::fs::File::create(&temp) {
+            Ok(file) => file,
+            Err(error) => {
+                eprintln!(
+                    "[ERR] cannot create stream snapshot {}: {error}",
+                    temp.display()
+                );
+                return;
+            }
+        };
+        if let Err(error) = std::io::Write::write_all(&mut file, &encoded) {
             eprintln!(
                 "[ERR] cannot write stream snapshot {}: {error}",
                 temp.display()
             );
             return;
         }
+        // A successful rename alone does not make the new file contents
+        // durable. Flush the temporary file before publishing it with rename.
+        if let Err(error) = file.sync_all() {
+            eprintln!(
+                "[ERR] cannot sync stream snapshot {}: {error}",
+                temp.display()
+            );
+            return;
+        }
+        drop(file);
         if let Err(error) = std::fs::rename(&temp, path) {
             eprintln!(
                 "[ERR] cannot commit stream snapshot {}: {error}",
                 path.display()
             );
+        } else {
+            #[cfg(unix)]
+            if let Some(parent) = path.parent() {
+                match std::fs::File::open(parent) {
+                    Ok(directory) => {
+                        if let Err(error) = directory.sync_all() {
+                            eprintln!(
+                                "[ERR] cannot sync stream snapshot directory {}: {error}",
+                                parent.display()
+                            );
+                        }
+                    }
+                    Err(error) => {
+                        eprintln!(
+                            "[ERR] cannot open stream snapshot directory {} for sync: {error}",
+                            parent.display()
+                        );
+                    }
+                }
+            }
         }
     }
 }
