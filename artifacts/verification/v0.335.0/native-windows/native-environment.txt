@@ -1,0 +1,19 @@
+verification=native Windows x86_64 full test and targeted S270 differential
+date_local=2026-12-27 Asia/Shanghai
+host_os=
+Microsoft Windows NT 10.0.19045.0
+rustc=rustc 1.101.0 (4fe83d837 2026-12-22)
+cargo=cargo 1.101.0 (6b5fa4792 2026-12-16)
+reference=nats-server v2.15.4 official Windows amd64 executable
+reference_sha256=11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29
+candidate=target/debug/nats-rs.exe built from S270 source
+manifest_note=full native suite ran before the manifest-only 0.334.0 -> 0.335.0 bump; production source unchanged
+test_cleanup_note=after full suite, a clippy needless-borrow cleanup changed typed_consumer_snapshot(&info) to typed_consumer_snapshot(info); S270 was rerun and passed
+temp_note=C:\Users\Administrator\AppData\Local\Temp rejected reference mkdir; used F:\DSH-code\.tmp\native-s270-runtime
+all_tests=339 passed / 0 failed (lib 37, reference differential 233)
+reference_differential=233 passed / 0 failed / 627 normalized events
+s26_targeted=10 passed / 0 failed (S260-S269)
+s270_targeted=1 passed / 0 failed
+s44_targeted=2 passed / 0 failed (raw Rust and official async-nats NAK)
+s270_before_fix=candidate applied ACK floor1/1 but queued pull waiter num_waiting1 and sent no 409 reply
+s270_after_fix=reply inbox got status409 Consumer is push based with empty payload/no reply; ACK floor1/1, ackpending1, num_waiting0, push_bound true; Limits stream retained messages2/bytes64; 1 normalized event
