@@ -1,0 +1,18 @@
+os=Microsoft Windows 10 专业版 version=10.0.19045 arch=AMD64
+rustc=rustc 1.101.0 (4fe83d837 2026-12-22)
+binary: rustc
+commit-hash: 4fe83d837d4fb63f0c49e9bf5c74ea07cb8ced25
+commit-date: 2026-12-22
+host: x86_64-pc-windows-gnu
+release: 1.101.0
+LLVM version: 23.1.8
+
+candidate=nats-rs 0.278.0
+reference=nats-server: v2.15.4
+candidate_sha256=FC54C18B8AF0F2AD58C49C9B7CF00E77E4630F5A0D276F670009902BA13F20E0
+reference_sha256=11285F3F7FB87EA91593CEE2B03C047B6AC44DA1605D4ABCB076F30C380EEC29
+clean_root=F:\DSH-code\.tmp\native-clean-v278
+fresh_environment=CARGO_HOME, CARGO_TARGET_DIR, TMP, TEMP and LIBRARY_PATH all inside fresh root; crates downloaded afresh; release build 1m18s
+tests=320 passed 0 failed (native cargo test; reference differential215/215/344.01s), latest v0.278.0 fsync File snapshot temp and WorkQueue evidence
+fmt=pass clippy_all_targets_deny_warnings=pass
+toolchain=portable w64devkit v2.12.1 plus libgcc_eh compatibility archive from same-version libgcc.a
