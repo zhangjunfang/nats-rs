@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.301.0）
+# 架构与并发模型（v0.302.0）
 
 ## 模块
 
@@ -91,7 +91,7 @@ Arc<ServerShared>
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
-## v0.301.0 的 active ephemeral push 与 inactive 删除（S230）
+## v0.302.0 的 active ephemeral push 与 inactive 删除（S230）
 
 - `js_expire_inactive_consumers`对非pull（有deliver_subject）consumer检查`js_has_delivery_interest(state, deliver_subject)`：存在客户端delivery interest则不进入inactive过期删除；无interest才按threshold，pull仍走S229 pending AckWait宽限。上游`updateDeliveryInterest/deleteNotActive`对push `o.active`直接保留，interest消失才启动删除timer。
 - S230：official async-nats File ORDERS named ephemeral push EP1（durable None、`_INBOX.s230.ephemeral.deliver`、ack_wait30s、inactive_threshold1000ms），订阅、publish orders.live并接收ACK，保持订阅1600ms：参考cons1/EP1存在/push_bound=true/ackpending0；候选修复前cons0/consumer-missing，修复后一致。
