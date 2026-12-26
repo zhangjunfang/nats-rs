@@ -1,0 +1,22 @@
+cargo :    Compiling nats-rs v0.341.0 (F:\DSH-code\nats-rs)
+所在位置 行:1 字符: 497
++ ... ts-rs.exe'; cargo test --test reference_differential s277_ -- --nocap ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling na...H-code\nats-rs):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 13.26s
+     Running tests\reference_differential.rs (target\debug\build\nats-rs/c53d25ff6ffa9862\out\reference_differential-c5
+3d25ff6ffa9862.exe)
+
+running 1 test
+S277 WorkQueue JOBS Memory W1 publish first-job only, fetch first, raw official async-nats Client publish_with_reply(fi
+rst.reply, inbox, '+NXT'). Upstream ACKs/removes seq1 then leaves one waiter: no premature reply for 100ms, stream mess
+ages0/bytes0/first2/last1, consumer delivered1/1/floor1/1/ackpending0/num_pending0/num_waiting1. Publish jobs.two=secon
+d-job then inbox receives it with ack reply, no status: messages1/bytes34/first2/last2, delivered2/2, ackpending1, num_
+waiting0. Raw +ACK yields messages0/bytes0/first3/last2, delivered2/2/floor2/2/ackpending0/num_pending0/num_waiting0. R
+eference/candidate match: PASS (3 normalized events)
+test s277_ack_next_waits_for_next_message_then_delivers_and_acks_official_nats_rs_client_reference_differential ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 239 filtered out; finished in 1.02s
+
