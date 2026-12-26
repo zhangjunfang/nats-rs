@@ -1,0 +1,21 @@
+cargo :     Finished `test` profile [unoptimized + debuginfo] target(s) in 0.26s
+所在位置 行:1 字符: 423
++ ... ts-rs.exe'; cargo test --test reference_differential s274_ -- --nocap ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (    Finished `t...get(s) in 0.26s:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+     Running tests\reference_differential.rs (target\debug\build\nats-rs/cf2b7261fe775d8c\out\reference_differential-cf
+2b7261fe775d8c.exe)
+
+running 1 test
+S274 WorkQueue JOBS Memory W1 two queued; fetch first then raw official async-nats Client publish_with_reply(first.repl
+y, inbox, '+NXT {"no_wait":"yes","batch":"x"}'). Upstream ACKs/removes seq1, then Go reports first type error in JSON i
+nput order: no_wait string/bool precedes batch string/int despite Batch earlier in struct. Reply status400, description
+ starts Bad Request - json: cannot unmarshal string into Go struct field .no_wait of type bool, empty payload/no reply;
+ no jobs.two delivery, messages1/bytes34/first2/last2, delivered1/1/floor1/1/ackpending0/num_pending1; PASS (1 normaliz
+ed event)
+test s274_ack_next_multiple_wrong_fields_reports_first_in_json_order_official_nats_rs_client_reference_differential ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 236 filtered out; finished in 0.80s
+

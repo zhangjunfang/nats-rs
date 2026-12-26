@@ -1,0 +1,46 @@
+cargo :    Compiling nats-rs v0.339.0 (F:\DSH-code\nats-rs)
+所在位置 行:1 字符: 423
++ ... ts-rs.exe'; cargo test --test reference_differential s27 -- --nocaptu ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling na...H-code\nats-rs):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 28.36s
+     Running tests\reference_differential.rs (target\debug\build\nats-rs/cf2b7261fe775d8c\out\reference_differential-cf
+2b7261fe775d8c.exe)
+
+running 5 tests
+S270 ORDERS Memory Limits push durable P1 receives hello/world!!; raw official async-nats Client publish_with_reply(fir
+st.reply, inbox, '+NXT'). Upstream applies the ACK (ack_floor1/1, num_ack_pending1) then rejects pull-style next reques
+t on push consumer with 409 reply status on inbox and num_waiting0; stream still messages2/bytes64. Candidate must not 
+queue a pull waiter or deliver via reply inbox on a push consumer; reference/candidate match: PASS (1 normalized event)
+test s270_push_consumer_ack_next_returns_409_after_ack_official_nats_rs_client_reference_differential ... ok
+S271 ORDERS Memory Limits durable push P1 created without delivery-subject interest, two messages queued; raw official 
+async-nats Client publish_with_reply('$JS.API.CONSUMER.MSG.NEXT.ORDERS.P1', inbox, '1'). Upstream nextReq/push check re
+plies status409 Consumer is push based and performs no pull delivery; stream stays messages2/bytes64, consumer delivere
+d0/0/pending2/ackpending0/num_waiting0/push_boundfalse. Candidate must not deliver a message through ordinary MSG.NEXT 
+on a push consumer; reference/candidate match: PASS (1 normalized event)
+test s271_ordinary_pull_request_on_push_consumer_returns_409_official_nats_rs_client_reference_differential ... ok
+S272 WorkQueue JOBS Memory W1 two queued; fetch first then raw official async-nats Client publish_with_reply(first.repl
+y, inbox, '+NXT {'). Upstream ACKs/removes seq1, then JSON-decodes trimmed '{' with EOF and replies status400 Bad Reque
+st - unexpected end of JSON input without delivering jobs.two. Stream leaves messages1/bytes34/first2/last2, consumer d
+elivered1/1/floor1/1/ackpending0/num_pending1. Candidate must not fall back to batch1 and deliver the second message; r
+eference/candidate match: PASS (1 normalized event)
+test s272_ack_next_truncated_json_returns_400_after_ack_official_nats_rs_client_reference_differential ... ok
+S273 WorkQueue JOBS Memory W1 two queued; fetch first then raw official async-nats Client publish_with_reply(first.repl
+y, inbox, '+NXT {"batch":"two"}'). Upstream ACKs/removes seq1, then Go JSON decoding rejects string batch with status40
+0 Bad Request - json: cannot unmarshal string into Go struct field .batch of type int, without delivering jobs.two. Str
+eam leaves messages1/bytes34/first2/last2, consumer delivered1/1/floor1/1/ackpending0/num_pending1. Candidate must not 
+silently default batch to1 when a present field has the wrong JSON type; reference/candidate match: PASS (1 normalized 
+event)
+test s273_ack_next_wrong_json_field_type_returns_400_official_nats_rs_client_reference_differential ... ok
+S274 WorkQueue JOBS Memory W1 two queued; fetch first then raw official async-nats Client publish_with_reply(first.repl
+y, inbox, '+NXT {"no_wait":"yes","batch":"x"}'). Upstream ACKs/removes seq1, then Go reports first type error in JSON i
+nput order: no_wait string/bool precedes batch string/int despite Batch earlier in struct. Reply status400, description
+ starts Bad Request - json: cannot unmarshal string into Go struct field .no_wait of type bool, empty payload/no reply;
+ no jobs.two delivery, messages1/bytes34/first2/last2, delivered1/1/floor1/1/ackpending0/num_pending1; PASS (1 normaliz
+ed event)
+test s274_ack_next_multiple_wrong_fields_reports_first_in_json_order_official_nats_rs_client_reference_differential ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 232 filtered out; finished in 4.45s
+
