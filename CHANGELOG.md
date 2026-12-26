@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.279.0] - 2026-12-26
+
+- **扩展S252：WorkQueue max_deliver耗尽后新消息仍可投递并单独ACK清理（测试代码，无src改动）**：在seq1耗尽保留后publish jobs.two=after-exhaust(seq2)，W1再次fetch只收到seq2(payload正确、stream_seq2)，ACK seq2仅移除seq2，耗尽seq1仍保留。参考/候选最终messages1/bytes32/first_seq1/last_seq2，W1 delivered stream2/consumer2、ack_floor stream2/consumer2、ackpending0/pending0：floor跳过耗尽seq1但存储字节仍保留。S252现验证两阶段共2 normalized events；总事件590→591，测试数仍215/320，官方harness213。
+- **边界**：仅单consumer max_deliver1、一次立即NAK耗尽、随后一条新消息ACK；耗尽旧消息以后生命周期/删除/TTL、max_ack_pending、多consumer/多messages/File等未验证。其它P0仍缺；Rust总 **320**、参考差分 **215/591**（raw2+official async-nats213，S40–S252）；fmt/clippy/全量/干净WSL通过；**1.0未达到**。
+
 ## [0.278.0] - 2026-12-26
 
 - **fsync File快照真实改动后在Windows原生全新隔离环境从零验证**：新建全新workspace `native-clean-v278`，独立空`CARGO_HOME/CARGO_TARGET_DIR/TMP/TEMP/LIBRARY_PATH`重新下载编译；原生release构建exit0（1m18s），`nats-rs.exe --version=0.278.0`。同一隔离根全套Rust测试320 passed/0 failed（36+0+6+15+8+20+17+215+3+0），reference_differential215/215/344.01s，实际启动隔离release候选exe与官方Windows v2.15.4 exe。包含v0.277.0新增的自定义File快照`sync_all`临时文件→rename及纯Memory无快照提前返回代码；隔离根fmt exit0、clippy all-targets -D warnings exit0（30.68s）。

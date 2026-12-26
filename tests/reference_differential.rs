@@ -19090,7 +19090,7 @@ async fn run_official_workqueue_max_deliver_exhaust_suite(
     let client = async_nats::connect(format!("nats://127.0.0.1:{c}"))
         .await
         .expect("connect");
-    let js = async_nats::jetstream::new(client);
+    let js = async_nats::jetstream::new(client.clone());
     let mut stream = js
         .create_stream(async_nats::jetstream::stream::Config {
             name: "JOBS".into(),
@@ -19132,9 +19132,16 @@ async fn run_official_workqueue_max_deliver_exhaust_suite(
         .expect("exhausted fetch timeout")
         .is_some();
     let i = stream.info().await.expect("info after exhaust");
-    vec![
-        json!({"got_second":got_second,"messages":i.state.messages,"bytes":i.state.bytes,"first_seq":i.state.first_sequence,"last_seq":i.state.last_sequence,"consumer":typed_consumer_snapshot(w1.info().await.expect("W1 exhausted"))}),
-    ]
+    let exhausted = json!({"got_second":got_second,"messages":i.state.messages,"bytes":i.state.bytes,"first_seq":i.state.first_sequence,"last_seq":i.state.last_sequence,"consumer":typed_consumer_snapshot(w1.info().await.expect("W1 exhausted"))});
+    official_publish(&js, "jobs.two", b"after-exhaust").await;
+    let next = official_pull_any(&w1).await;
+    assert_eq!(next.payload.as_ref(), b"after-exhaust");
+    assert_eq!(next.info().expect("next info").stream_sequence, 2);
+    official_ack(&client, &next).await;
+    tokio::time::sleep(Duration::from_millis(80)).await;
+    let i2 = stream.info().await.expect("info after next acknowledged");
+    let after = json!({"messages":i2.state.messages,"bytes":i2.state.bytes,"first_seq":i2.state.first_sequence,"last_seq":i2.state.last_sequence,"consumer":typed_consumer_snapshot(w1.info().await.expect("W1 after next"))});
+    vec![exhausted, after]
 }
 
 async fn run_official_rate_limit_nak_reserved_redelivery_suite(
@@ -27282,8 +27289,17 @@ async fn s252_workqueue_max_deliver_one_exhaustion_official_nats_rs_client_refer
     assert_eq!(a[0]["consumer"]["ack_floor_stream"], 0);
     assert_eq!(a[0]["consumer"]["ack_floor_consumer"], 0);
     assert_eq!(a[0]["consumer"]["delivered_stream"], 1);
+    assert_eq!(a[1]["messages"], 1);
+    assert_eq!(a[1]["bytes"], 32);
+    assert_eq!(a[1]["first_seq"], 1);
+    assert_eq!(a[1]["last_seq"], 2);
+    assert_eq!(a[1]["consumer"]["ack_floor_stream"], 2);
+    assert_eq!(a[1]["consumer"]["ack_floor_consumer"], 2);
+    assert_eq!(a[1]["consumer"]["delivered_stream"], 2);
+    assert_eq!(a[1]["consumer"]["delivered_consumer"], 2);
+    assert_eq!(a[1]["consumer"]["num_ack_pending"], 0);
     eprintln!(
-        "S252 WorkQueue JOBS W1 max_deliver1 fetch jobs.one then NAK: no second delivery, message remains stored messages1/bytes32/first_seq1/last_seq1, W1 delivered1/1 ackpending0 floor0/0; reference/candidate match: PASS"
+        "S252 WorkQueue JOBS W1 max_deliver1 fetch jobs.one then NAK: no second delivery, seq1 remains messages1/bytes32/first_seq1/last_seq1, W1 delivered1/1 ackpending0 floor0/0; publish jobs.two=after-exhaust seq2 fetch/ACK removes only seq2 leaving exhausted seq1: final messages1/bytes32/first_seq1/last_seq2 W1 delivered2/2 floor2/2 ackpending0; reference/candidate match: PASS (2 normalized events)"
     );
 }
 
