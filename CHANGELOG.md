@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.289.0] - 2026-12-26
+
+- **Windows实体机复验最新S255全套323**：原生工具链完整`cargo test`各目标0 failed，36+0+6+15+8+20+17+218+3+0=323 passed；reference_differential218/218/348.46s共597 normalized events，实际启动官方Windows v2.15.4 exe与最新候选exe，包含S255 File WorkQueue更新typed filter配置跨停止重启恢复、v0.287.0序列化config与matcher同步修复。原生fmt/clippy all-targets -D warnings exit0。日志`artifacts/verification/v0.289.0/native-windows/`。本轮无src/测试改动，仅版本/证据。
+- **范围**：复用workspace缓存target的原生全量；最新原生隔离干净全套为v0.286.0的322，尚未对v0.287.0 filter更新源码修复重新隔离原生从零构建；WSL clean提供最新隔离全量323。**1.0未达到**：真实filestore/断电故障注入、Interest/WorkQueue完整语义、consumer运行态、完整File、复制集群仍缺；后置门禁不启动。
+
 ## [0.288.0] - 2026-12-26
 
 - **新增S255 File WorkQueue更新typed filter后跨重启持久化（测试代码，验证v0.287.0修复）**：Memory S241已证typed更新，S255创建File JOBS WorkQueue allow_direct=true，W1 jobs.a/W2 jobs.b；typed update W1到不相交jobs.c成功，停止/同store_dir重启后再次get_consumer，参考/候选前后均W1 filter jobs.c、W2 jobs.b。验证v0.287.0把更新后的filter写入consumer.config后经节点保存JSON快照恢复不丢；1 normalized event PASS，无新增src改动。
