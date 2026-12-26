@@ -1,0 +1,19 @@
+verification=native Windows x86_64 full test and S287 consumer priority-config validation fix differential
+date_local=2026-12-27 Asia/Shanghai
+host_os=
+Microsoft Windows NT 10.0.19045.0
+rustc=rustc 1.101.0 (4fe83d837 2026-12-22)
+cargo=cargo 1.101.0 (6b5fa4792 2026-12-16)
+reference=nats-server v2.15.4 official Windows amd64 executable
+reference_sha256=11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29
+candidate=target/debug/nats-rs.exe rebuilt from S287 production source
+manifest_note=full native suite ran before manifest-only 0.351.0 -> 0.352.0 bump; production source and tests unchanged
+temp_note=C:\Users\Administrator\AppData\Local\Temp rejected reference mkdir; used F:\DSH-code\.tmp\native-s287-runtime
+all_tests=357 passed / 0 failed (lib 38, reference differential 250)
+reference_differential=250 passed / 0 failed / 656 normalized events
+s28_targeted=8 passed / 0 failed (S280-S287)
+priority_config_unit=existing Go-examples unit expanded with 13 consumer priority-config validation vectors; total unit test count remains 38
+s287_before_fix=candidate accepted official typed pull C1 on ORDERS with priority_policy overflow and omitted groups, created consumer_count1
+s287_after_fix=create_consumer Err JetStream error: Setting PriorityPolicy requires at least one PriorityGroup to be set (code 400, error code 10159); stream consumer_count0; 1 normalized event
+production_change=js_parse_consumer_config validates non-none push rejection10178, nonempty groups10159, nonempty group name10161, valid ASCII group regex1-16 10162, none policy groups10196, none positive priority_timeout10197; returns exact API errors before storing consumer
+not_implemented=unknown priority_policy enum Go unmarshal text, real currentPinId/423/pinned timer, overflow scheduling/budget remain unimplemented

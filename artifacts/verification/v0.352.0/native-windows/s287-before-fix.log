@@ -1,0 +1,45 @@
+cargo :    Compiling nats-rs v0.351.0 (F:\DSH-code\nats-rs)
+所在位置 行:1 字符: 440
++ ... ts-rs.exe'; cargo test --test reference_differential s287_ -- --nocap ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling na...H-code\nats-rs):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 18.79s
+     Running tests\reference_differential.rs (target\debug\build\nats-rs/1b295992b00e6ffd\out\reference_differential-1b
+295992b00e6ffd.exe)
+
+running 1 test
+
+thread 's287_overflow_policy_without_groups_rejected_at_consumer_creation_official_nats_rs_client_reference_differentia
+l' (14804) panicked at tests\reference_differential.rs:32797:9:
+S287 mismatch: reference=[
+    Object {
+        "consumers": Number(0),
+        "create_consumer": Object {
+            "created": Bool(false),
+            "error": String("JetStream error: Setting PriorityPolicy requires at least one PriorityGroup to be set (cod
+e 400, error code 10159)"),
+        },
+        "stage": String("priority_policy_without_configured_groups"),
+    },
+] candidate=[
+    Object {
+        "consumers": Number(1),
+        "create_consumer": Object {
+            "created": Bool(true),
+        },
+        "stage": String("priority_policy_without_configured_groups"),
+    },
+]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test s287_overflow_policy_without_groups_rejected_at_consumer_creation_official_nats_rs_client_reference_differential ... FAILED
+
+failures:
+
+failures:
+    s287_overflow_policy_without_groups_rejected_at_consumer_creation_official_nats_rs_client_reference_differential
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 249 filtered out; finished in 1.06s
+
+error: test failed, to rerun pass `--test reference_differential`
