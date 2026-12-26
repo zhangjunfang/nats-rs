@@ -3720,7 +3720,21 @@ fn js_consumer_next(
     }
     let request_text = std::str::from_utf8(payload).ok().map(str::trim);
     let request: Value = if request_text.is_some_and(|text| text.starts_with('{')) {
-        serde_json::from_slice(payload).unwrap_or_else(|_| serde_json::json!({}))
+        match serde_json::from_slice(payload) {
+            Ok(request) => request,
+            Err(error) => {
+                // Go's json.Unmarshal reports EOF with this exact description;
+                // processNextMsgRequest wraps it in a 400 status to the reply.
+                let detail = if error.is_eof() {
+                    "unexpected end of JSON input"
+                } else {
+                    "invalid JSON"
+                };
+                let header = format!("NATS/1.0 400 Bad Request - {detail}\r\n\r\n");
+                state.publish_internal_reply(reply, None, Some(header.as_bytes()), b"");
+                return (None, 0, 0, false);
+            }
+        }
     } else if let Some(batch) = request_text.and_then(|text| text.parse::<i64>().ok()) {
         // Upstream nextReqFromMsg trims the request; a non-JSON request is
         // parsed with strconv.Atoi as the requested batch size.

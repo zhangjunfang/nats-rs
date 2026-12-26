@@ -3,6 +3,15 @@
 验证日期：2026-12-27（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.337.0（S272，非法/截断 JSON pull 请求返回 400）本轮记录
+
+- **范围与代码**：`src/server.rs::js_consumer_next` 在push 409守卫之后，对trim后`{`开头的JSON请求执行语法解析；失败时向reply发送400并返回 `(None,0,0,false)`，不再回退`{}`/默认batch1或投递。serde EOF错误映射精确Go `NATS/1.0 400 Bad Request - unexpected end of JSON input\r\n\r\n`；非EOF语法错误暂发通用`invalid JSON`。共享入口覆盖普通pull与`+NXT`余下参数，`+NXT`仍先ACK/retention。
+- **S272 先失败后修复**：official `async-nats 0.53.0` Memory WorkQueue `JOBS`/durable explicit pull `W1`/`jobs.*` 发布 `first-job`/`second-job`；fetch第一条后官方 `publish_with_reply(first.reply, inbox, "+NXT {")`。参考/修复后候选先ACK删除seq1，再收到status400/空payload/无reply且不交付jobs.two；stream剩messages1/bytes34/first2/last2，consumer delivered1/1、ack_floor1/1、num_ack_pending0、num_pending1、num_redelivered0。修复前候选把截断JSON当作空请求，向inbox交付实际`jobs.two=second-job`（有ack reply、status无），delivered2/2、ackpending1、num_pending0。修复后1 normalized event PASS；日志在 `artifacts/verification/v0.337.0/native-windows/s272-before-fix.log`、`s272-after-fix.log`。
+- **定向回归**：原生S270–S272定向3/3通过（push +NXT409、普通MSG.NEXT push409、截断JSON400）；日志在 `native-windows/s272-s27-regression.log`。
+- **原生 Windows 实体机回归**：rustc/cargo 1.101.0；完整 `cargo test --all-targets --locked` 各目标 **37+0+6+15+8+20+17+235+3 = 341 passed / 0 failed**，`reference_differential` 235/235（52.97s，真实启动官方 Windows v2.15.4 exe 与候选 debug exe），共 **629 normalized events**；fmt/clippy all-targets `-D warnings` exit0。原生全量测试运行在仅修改 manifest 版本号 0.336.0→0.337.0 之前，代码与测试相同；证据在 `artifacts/verification/v0.337.0/native-windows/`，临时运行目录为 `F:\DSH-code\.tmp\native-s272-runtime`。
+- **干净 WSL 全量**：`wsl -d Ubuntu -- bash scripts/clean-rust-test.sh` exit0；独立空 `CARGO_HOME`/`CARGO_TARGET_DIR`/`TMP` 工作根 `/tmp/nats-rs-rust-clean.N1Pbnk`，官方 Linux 参考二进制由缓存 `nats:2.15.4` Kiri 官方镜像提取，SHA256 `4ef06dde54af54896b9ea41baf3a1a72ff45ef7de4f345ea73e7d9f987086e7c`，离线复用本地 cargo registry。rustc/cargo 1.100.1；fmt、clippy all-targets `-D warnings`、version/docs check、release build、Rust 全量 **341 passed / 0 failed**、官方参考差分 **235 passed / 0 failed / 629 normalized events**（S40–S272）通过。`summary.json` 记录 `clean_work_root_removed_on_exit:true`、`cleanup_exit_status:0`、`official_nats_rs_client_s272:pass`、`s272:1`；证据在 `artifacts/verification/v0.337.0/`。
+- **边界与门禁**：S272仅精确差分 `+NXT {`（trim后`{`、serde EOF、Go错误文本 unexpected end of JSON input）；非EOF语法错误的通用候选文案未证明逐字Go一致；合法JSON字段类型不匹配（如batch字符串）未实现Go反序列化类型错误400，仍Value/默认路径；其他malformed、expires/no_wait/heartbeat组合、路由、push（push守卫先于解析）、多consumer、File/TTL/流控、断电与集群未覆盖。**1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.336.0（S271，普通 MSG.NEXT 对 push consumer 返回 409）本轮记录
 
 - **范围与代码**：`src/server.rs::js_consumer_next` 在解析batch/交付/入waiting前先检查目标consumer是否有 `deliver_subject`；为push时向reply发送精确 `NATS/1.0 409 Consumer is push based\r\n\r\n` 并返回 `(None,0,0,false)`。普通 `MSG.NEXT` 与 `js_ack` 的 `+NXT` 余下请求共用该入口；移除 `js_ack` 中S270重复特判，S270回归确认 `+NXT` 仍先ACK再经共享guard得到409。

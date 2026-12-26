@@ -1,6 +1,6 @@
-# 架构与并发模型（v0.336.0）
+# 架构与并发模型（v0.337.0）
 
-> 当前增量为 S271：push consumer 的409检查集中在共享入口 `js_consumer_next` 开头：若目标 consumer 配置 `deliver_subject`，在读取batch/交付/入waiting前向非空reply发送 `NATS/1.0 409 Consumer is push based` 并返回。普通 `MSG.NEXT` 与 `js_ack` 的 `+NXT` 余下请求都走该入口；`+NXT` 仍在调用前先应用ACK/retention。pull consumer 继续 S269 JSON/整数batch分流、S268 reply-inbox交付与无空ACK。负/零/溢出数字、非法JSON、等待/超时/心跳/限制错误、路由、多consumer、真实filestore与集群仍未实现。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
+> 当前增量为 S272：共享 `js_consumer_next` 先做push 409检查，再对trim后`{`开头的JSON做语法解析；EOF错误向reply发送精确 `NATS/1.0 400 Bad Request - unexpected end of JSON input` 并返回不交付，其他语法错误发送通用invalid JSON 400，`+NXT`仍先ACK/retention再进入该入口。保留S271共享push守卫、S269纯整数batch解析、S268 reply-inbox交付、S267 NAK duration、S266 ACK/TERM与S265未投递保护。JSON字段类型不匹配的Go反序列化错误、非EOF Go错误文案、负/零/溢出batch、等待/超时/心跳/限制错误、路由、多consumer、真实filestore与集群仍未实现。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
 
 ## 模块
 

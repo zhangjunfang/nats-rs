@@ -2,7 +2,7 @@
 
 用户目标新增“测试客户端使用 https://github.com/nats-io/nats.rs”。本项目使用该仓库发布的官方 Rust 客户端 **`async-nats 0.53.0`**（crates.io `repository=https://github.com/nats-io/nats.rs`，`rust-version=1.89.0`）作为测试客户端，不改写/不复制客户端实现。
 
-> **最新状态（v0.336.0）**：官方 async-nats 定向参考差分已到 **S271 / 232 个官方客户端 harness**，加 2 个 raw Rust 差分共 **234 passed / 628 normalized events**；完整 Rust 目标 **340 passed / 0 failed**。S265–S267 验证未投递保护、ACK/TERM/NAK；S268–S269 验证 `+NXT`/`+NXT 2`；S270 验证 push `+NXT` ACK后409；S271 用官方 typed PushConsumer 创建无delivery订阅的 Memory Limits push `P1`，通过官方 Client `publish_with_reply("$JS.API.CONSUMER.MSG.NEXT.ORDERS.P1", inbox, "1")` 验证普通 MSG.NEXT 返回 status409、无pull交付、delivered0/0、num_waiting0、push_boundfalse、stream保留两条。修复与边界见 [release-1.0-readiness.md](release-1.0-readiness.md)、[traceability.md](traceability.md)、[CHANGELOG](../CHANGELOG.md)。下文 v0.43.0 起各节是历史增量记录，不是当前基线。
+> **最新状态（v0.337.0）**：官方 async-nats 定向参考差分已到 **S272 / 233 个官方客户端 harness**，加 2 个 raw Rust 差分共 **235 passed / 629 normalized events**；完整 Rust 目标 **341 passed / 0 failed**。S265–S267 验证未投递保护、ACK/TERM/NAK；S268–S269 验证 `+NXT`/`+NXT 2`；S270–S271 验证 push `+NXT`/普通 MSG.NEXT 的409语义；S272 用官方 Client `publish_with_reply(first.reply, inbox, "+NXT {")` 验证先ACK删除seq1，再收到 status400 且不交付jobs.two（messages1/bytes34/first2、delivered1/1、floor1/1、ackpending0、num_pending1）。修复与边界见 [release-1.0-readiness.md](release-1.0-readiness.md)、[traceability.md](traceability.md)、[CHANGELOG](../CHANGELOG.md)。下文 v0.43.0 起各节是历史增量记录，不是当前基线。
 
 ## 依赖与范围
 

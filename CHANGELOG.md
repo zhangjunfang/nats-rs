@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.337.0] - 2026-12-27
+
+- **修复非法/截断 JSON pull 请求被静默当作默认 batch（`src/server.rs`）**：上游 `nextReqFromMsg` 对 trim 后以 `{` 开头的参数执行 `json.Unmarshal`，语法错误直接返回 err；`processNextMsgRequest` 将其作为 `400 Bad Request - <Go json错误>` 状态发给 reply，不投递消息。候选 `js_consumer_next` 在 JSON 解码失败时 `unwrap_or_else(json!({}))`，把 `+NXT {` 当成默认 batch1，错误交付下一条。现在共享入口对 `{` 开头的 JSON 解码失败返回 `(None,0,0,false)`；当 serde 错误为 EOF 时发送与 Go `encoding/json` 相同的 `NATS/1.0 400 Bad Request - unexpected end of JSON input\r\n\r\n`。普通 pull 与 `+NXT` 路径均生效，`+NXT` 仍先应用 ACK/retention 再解析剩余参数。
+- **S272 官方 async-nats 参考差分**：Memory WorkQueue `JOBS`/durable explicit pull `W1`（`jobs.*`）发布 `jobs.one=first-job`、`jobs.two=second-job`；fetch 第一条后经官方 `async_nats::Client::publish_with_reply(first.reply, inbox, "+NXT {")`。参考/修复后候选先 ACK并删除 seq1，再向 inbox 返回 status400、payload空、无reply，不交付 jobs.two；stream剩messages1/bytes34/first2/last2，consumer delivered1/1、ack_floor1/1、num_ack_pending0、num_pending1、num_redelivered0。修复前候选回复实际 `jobs.two=second-job`（有ack reply、status无），consumer delivered2/2、num_ack_pending1、num_pending0。修复后1 normalized event PASS；S270/S271 push 409回归均通过。
+- **验证计数**：Rust 总 **341**（库单元37不变、reference differential234→235）、参考差分 **235/629**（raw2 + official async-nats 233，S40–S272）；S270–S272定向3/3。
+- **边界与门禁**：仅精确差分 `+NXT {`（trim后 `{`、serde EOF、Go错误文本 unexpected end of JSON input）及单WorkQueue actor状态；非EOF语法错误的候选文案为通用 invalid JSON（状态400但未证明逐字Go错误文本相同）；JSON合法但字段类型不匹配（如batch为字符串）仍走Value/默认逻辑，未实现Go反序列化类型错误的400，未差分；其他 malformed payload、带expires/no_wait/heartbeat的错误组合、路由、push（S271 push检查先于JSON解析）、多consumer、File/TTL/流控与集群未覆盖。**1.0仍未达到**，多语言矩阵、集中重构、性能A/B后置门禁不启动。
+
 ## [0.336.0] - 2026-12-27
 
 - **修复普通 `MSG.NEXT` 向 push consumer 错误交付（`src/server.rs`）**：上游 `consumer.go::processNextMsgRequest` 在任何参数解析/交付/等待队列前先检查 `o.isPushMode()`，push consumer 向请求 reply 返回 `409 Consumer is push based`；普通 pull API 请求与 `+NXT` 余下请求都经过该逻辑。S270 仅在 `js_ack` 的 `+NXT` 分支做了特判，普通 `$JS.API.CONSUMER.MSG.NEXT.<stream>.<push>` 仍进入 `js_consumer_next` 并把消息以 pull 方式交付。现在将 push 检查下沉到共享入口 `js_consumer_next` 开头（在读取 batch/立即交付/入 waiting 之前）：若目标 consumer 有 `deliver_subject`，向 reply 发送精确 `NATS/1.0 409 Consumer is push based\r\n\r\n` 并返回 `(None,0,0,false)`；删除 `js_ack` 中重复特判，S270 `+NXT` 路径自动复用该守卫。
