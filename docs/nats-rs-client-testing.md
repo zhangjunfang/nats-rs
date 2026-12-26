@@ -2,7 +2,7 @@
 
 用户目标新增“测试客户端使用 https://github.com/nats-io/nats.rs”。本项目使用该仓库发布的官方 Rust 客户端 **`async-nats 0.53.0`**（crates.io `repository=https://github.com/nats-io/nats.rs`，`rust-version=1.89.0`）作为测试客户端，不改写/不复制客户端实现。
 
-> **最新状态（v0.338.0）**：官方 async-nats 定向参考差分已到 **S273 / 234 个官方客户端 harness**，加 2 个 raw Rust 差分共 **236 passed / 630 normalized events**；完整 Rust 目标 **343 passed / 0 failed**（库单元38含Go duration与pull JSON类型错误对照单测）。S265–S267验证未投递保护、ACK/TERM/NAK；S268–S269验证`+NXT`/`+NXT 2`；S270–S271验证push409；S272验证截断JSON400；S273用官方 Client `publish_with_reply(first.reply, inbox, "+NXT {\"batch\":\"two\"}")` 验证先ACK删除seq1，再收到 status400及Go batch类型错误、不交付jobs.two（messages1/bytes34/first2、delivered1/1、floor1/1、ackpending0、num_pending1）。修复与边界见 [release-1.0-readiness.md](release-1.0-readiness.md)、[traceability.md](traceability.md)、[CHANGELOG](../CHANGELOG.md)。下文 v0.43.0 起各节是历史增量记录，不是当前基线。
+> **最新状态（v0.339.0）**：官方 async-nats 定向参考差分已到 **S274 / 235 个官方客户端 harness**，加 2 个 raw Rust 差分共 **237 passed / 631 normalized events**；完整 Rust 目标 **344 passed / 0 failed**（库单元38含Go duration与pull JSON类型错误对照单测）。S265–S272验证未投递/ACK拼写/NAK延迟/batch `+NXT`/push409/截断JSON；S273–S274用官方 Client `publish_with_reply` 发送 `+NXT` 错误类型字段，S274 payload为 `{"no_wait":"yes","batch":"x"}`，验证先ACK删除seq1后 status400、description精确 `Bad Request - json: cannot unmarshal string into Go struct field .no_wait of type bool`、不交付jobs.two（messages1/bytes34/first2、delivered1/1、floor1/1、ackpending0/num_pending1）。该实测纠正v0.338错误的类型名前缀/结构顺序假设，官方 harness 直接读取并断言 `Message.description`。修复与边界见 [release-1.0-readiness.md](release-1.0-readiness.md)、[traceability.md](traceability.md)、[CHANGELOG](../CHANGELOG.md)。下文 v0.43.0 起各节是历史增量记录，不是当前基线。
 
 ## 依赖与范围
 
