@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.328.0] - 2026-12-26
+
+- **新增S264 File WorkQueue ACK删除后跨重启dedup记录不恢复（测试代码，无src改动）**：File JOBS WorkQueue allow_direct=true W1 jobs.*；带Nats-Msg-Id file-wq-ack-id发布jobs.one=file-first-job，fetch/ACK后messages0/bytes0/first_seq2/last_seq1；停止同store_dir重启后用同ID发布jobs.two=file-second-job，参考/候选均接受为新seq2 duplicate=false并存储，messages1/bytes98/first_seq2/last_seq2。对照S263 Memory同ID ACK后立即重发仍dedup原seq1：File重启dedup重建依据存活消息，已ACK删除的记录无存活消息可重建，参考不恢复；候选一致。1 normalized event PASS，总事件613→614，测试332/227、官方harness225。
+- **边界**：单File WorkQueue consumer即时ACK一次重启，重启后未再次ACK/再重启；窗口内未重启/窗口过期/TERM/purge/File真实filestore等未验证。其它P0仍缺；Rust总 **332**、参考差分 **227/614**（raw2+official async-nats225，S40–S264）；**1.0未达到**。
+
 ## [0.327.0] - 2026-12-26
 
 - **Windows实体机复验最新S263全套331/613**：原生工具链完整`cargo test`各目标0 failed，36+0+6+15+8+20+17+226+3+0=331 passed；reference_differential226/226/356.80s共613 normalized events，实际启动官方Windows v2.15.4 exe与最新候选exe；包含S263 WorkQueue ACK删除后同Nats-Msg-Id重发仍dedup seq1 duplicate=true且不存储，S253–S262、filter更新源码修复、fsync/失败清理快照源码。原生fmt/clippy all-targets -D warnings exit0。日志`artifacts/verification/v0.327.0/native-windows/`。本轮无src/测试改动，仅版本/证据。

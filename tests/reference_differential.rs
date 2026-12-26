@@ -19879,6 +19879,92 @@ async fn run_official_workqueue_dedup_after_ack_suite(
     ]
 }
 
+async fn run_official_file_workqueue_dedup_after_ack_restart_suite(
+    binary: &Path,
+    p: u16,
+    m: u16,
+    dir: &Path,
+) -> Vec<Value> {
+    if let Err(e) = std::fs::create_dir_all(dir) {
+        panic!("create {}: {e}", dir.display());
+    }
+    let first = start_file_restart_server(binary, p, m, dir).await;
+    let client = async_nats::connect(format!("nats://127.0.0.1:{p}"))
+        .await
+        .expect("connect");
+    let js = async_nats::jetstream::new(client.clone());
+    let mut stream = js
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "JOBS".into(),
+            subjects: vec!["jobs.*".into()],
+            storage: async_nats::jetstream::stream::StorageType::File,
+            retention: async_nats::jetstream::stream::RetentionPolicy::WorkQueue,
+            allow_direct: true,
+            ..Default::default()
+        })
+        .await
+        .expect("create file workqueue");
+    let w1: async_nats::jetstream::consumer::PullConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("W1".into()),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            filter_subject: "jobs.*".into(),
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ..Default::default()
+        })
+        .await
+        .expect("W1");
+    let mut h1 = async_nats::HeaderMap::new();
+    h1.insert("Nats-Msg-Id", "file-wq-ack-id");
+    let a1 = js
+        .publish_with_headers("jobs.one", h1, bytes::Bytes::from_static(b"file-first-job"))
+        .await
+        .expect("first request")
+        .await
+        .expect("first ack");
+    let msg = official_pull_any(&w1).await;
+    assert_eq!(msg.payload.as_ref(), b"file-first-job");
+    official_ack(&client, &msg).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let after_ack = stream.info().await.expect("file info after ACK");
+    let before = json!({"first_seq":a1.sequence,"first_duplicate":a1.duplicate,"messages":after_ack.state.messages,"bytes":after_ack.state.bytes,"stream_first_seq":after_ack.state.first_sequence,"last_seq":after_ack.state.last_sequence});
+    drop(w1);
+    drop(stream);
+    drop(js);
+    drop(client);
+    drop(first);
+    let p2 = free_port();
+    let m2 = free_port();
+    let second = start_file_restart_server(binary, p2, m2, dir).await;
+    let c2 = async_nats::connect(format!("nats://127.0.0.1:{p2}"))
+        .await
+        .expect("connect restart");
+    let js2 = async_nats::jetstream::new(c2);
+    let mut stream2 = js2
+        .get_stream("JOBS")
+        .await
+        .expect("restarted file workqueue");
+    let mut h2 = async_nats::HeaderMap::new();
+    h2.insert("Nats-Msg-Id", "file-wq-ack-id");
+    let a2 = js2
+        .publish_with_headers(
+            "jobs.two",
+            h2,
+            bytes::Bytes::from_static(b"file-second-job"),
+        )
+        .await
+        .expect("second request")
+        .await
+        .expect("second ack");
+    let after_republish = stream2
+        .info()
+        .await
+        .expect("file info after restart republish");
+    let after = json!({"second_seq":a2.sequence,"second_duplicate":a2.duplicate,"messages":after_republish.state.messages,"bytes":after_republish.state.bytes,"stream_first_seq":after_republish.state.first_sequence,"last_seq":after_republish.state.last_sequence});
+    drop(second);
+    vec![json!({"before_restart":before,"after_restart":after})]
+}
+
 async fn run_official_rate_limit_nak_reserved_redelivery_suite(
     binary: &Path,
     client_port: u16,
@@ -28439,6 +28525,49 @@ async fn s263_workqueue_dedup_id_after_ack_official_nats_rs_client_reference_dif
     assert_eq!(a[0]["consumer"]["num_ack_pending"], 0);
     eprintln!(
         "S263 WorkQueue JOBS Memory W1 fetch/ACK jobs.one with Nats-Msg-Id workqueue-ack-id removes message (messages0/bytes0/first_seq2/last_seq1); republishing same ID jobs.two is still deduplicated to original seq1 duplicate=true and remains unstored; dedup entry survives ACK removal; reference/candidate match: PASS"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s264_file_workqueue_dedup_id_after_ack_restart_official_nats_rs_client_reference_differential()
+ {
+    let Some((r, c)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s264");
+    let p = four_ports();
+    let a = run_official_file_workqueue_dedup_after_ack_restart_suite(
+        &r,
+        p[0],
+        p[1],
+        &dir.join("reference"),
+    )
+    .await;
+    let b = run_official_file_workqueue_dedup_after_ack_restart_suite(
+        &c,
+        p[2],
+        p[3],
+        &dir.join("candidate"),
+    )
+    .await;
+    let _ = std::fs::remove_dir_all(dir);
+    if a != b {
+        panic!("S264 mismatch: reference={a:?} candidate={b:?}");
+    }
+    assert_eq!(a[0]["before_restart"]["first_seq"], 1);
+    assert_eq!(a[0]["before_restart"]["first_duplicate"], false);
+    assert_eq!(a[0]["before_restart"]["messages"], 0);
+    assert_eq!(a[0]["before_restart"]["bytes"], 0);
+    assert_eq!(a[0]["before_restart"]["stream_first_seq"], 2);
+    assert_eq!(a[0]["before_restart"]["last_seq"], 1);
+    assert_eq!(a[0]["after_restart"]["second_seq"], 2);
+    assert_eq!(a[0]["after_restart"]["second_duplicate"], false);
+    assert_eq!(a[0]["after_restart"]["messages"], 1);
+    assert_eq!(a[0]["after_restart"]["bytes"], 98);
+    assert_eq!(a[0]["after_restart"]["stream_first_seq"], 2);
+    assert_eq!(a[0]["after_restart"]["last_seq"], 2);
+    eprintln!(
+        "S264 File JOBS WorkQueue W1 publish jobs.one with Nats-Msg-Id file-wq-ack-id fetch/ACK removes message; restart same store_dir then same ID jobs.two accepted as new seq2 duplicate=false stored messages1/bytes98/first_seq2/last_seq2; File restart has no surviving message from which to rebuild removed-ID dedup record; reference/candidate match: PASS"
     );
 }
 
