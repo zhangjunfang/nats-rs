@@ -3689,6 +3689,63 @@ fn js_go_leading_fraction(s: &str) -> (u64, f64, &str) {
     (value, scale, &s[index..])
 }
 
+fn js_json_go_kind(value: &Value) -> &'static str {
+    match value {
+        Value::Null => "null",
+        Value::Bool(_) => "bool",
+        Value::Number(_) => "number",
+        Value::String(_) => "string",
+        Value::Array(_) => "array",
+        Value::Object(_) => "object",
+    }
+}
+
+fn js_pull_json_int_field_error(request: &Value, field: &str, go_type: &str) -> Option<String> {
+    let value = request.get(field)?;
+    if value.is_null() || value.as_i64().is_some() {
+        return None;
+    }
+    let kind = if value.is_number() {
+        format!("number {value}")
+    } else {
+        js_json_go_kind(value).to_owned()
+    };
+    Some(format!(
+        "json: cannot unmarshal {kind} into Go struct field JSApiConsumerGetNextRequest.{field} of type {go_type}"
+    ))
+}
+
+fn js_pull_json_scalar_field_error(
+    request: &Value,
+    field: &str,
+    go_type: &str,
+    accepts: fn(&Value) -> bool,
+) -> Option<String> {
+    let value = request.get(field)?;
+    if value.is_null() || accepts(value) {
+        return None;
+    }
+    Some(format!(
+        "json: cannot unmarshal {} into Go struct field JSApiConsumerGetNextRequest.{field} of type {go_type}",
+        js_json_go_kind(value)
+    ))
+}
+
+/// Returns the encoding/json type error Go reports when unmarshalling a pull
+/// request into JSApiConsumerGetNextRequest, in Go struct field order.
+fn js_pull_request_json_type_error(request: &Value) -> Option<String> {
+    js_pull_json_int_field_error(request, "expires", "time.Duration")
+        .or_else(|| js_pull_json_int_field_error(request, "batch", "int"))
+        .or_else(|| js_pull_json_int_field_error(request, "max_bytes", "int"))
+        .or_else(|| js_pull_json_scalar_field_error(request, "no_wait", "bool", Value::is_boolean))
+        .or_else(|| js_pull_json_int_field_error(request, "idle_heartbeat", "time.Duration"))
+        .or_else(|| js_pull_json_scalar_field_error(request, "group", "string", Value::is_string))
+        .or_else(|| js_pull_json_int_field_error(request, "min_pending", "int64"))
+        .or_else(|| js_pull_json_int_field_error(request, "min_ack_pending", "int64"))
+        .or_else(|| js_pull_json_scalar_field_error(request, "id", "string", Value::is_string))
+        .or_else(|| js_pull_json_int_field_error(request, "priority", "int"))
+}
+
 fn js_consumer_next(
     state: &mut State,
     stream_name: &str,
@@ -3742,6 +3799,11 @@ fn js_consumer_next(
     } else {
         serde_json::json!({})
     };
+    if let Some(error) = js_pull_request_json_type_error(&request) {
+        let header = format!("NATS/1.0 400 Bad Request - {error}\r\n\r\n");
+        state.publish_internal_reply(reply, None, Some(header.as_bytes()), b"");
+        return (None, 0, 0, false);
+    }
     let batch = request
         .get("batch")
         .and_then(Value::as_u64)
@@ -8702,6 +8764,98 @@ mod tests {
                 js_parse_go_duration(invalid),
                 None,
                 "invalid Go duration {invalid:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn pull_request_json_type_errors_match_go_examples() {
+        let valid = [
+            r#"{}"#,
+            r#"{"unknown":1}"#,
+            r#"{"batch":null}"#,
+            r#"{"group":null}"#,
+            r#"{"no_wait":null}"#,
+            r#"{"batch":-1}"#,
+            r#"{"expires":-5}"#,
+            r#"{"max_bytes":0,"no_wait":false,"priority":9}"#,
+        ];
+        for input in valid {
+            let request: Value = serde_json::from_str(input).expect("valid JSON value");
+            assert_eq!(
+                js_pull_request_json_type_error(&request),
+                None,
+                "accepted Go JSON {input:?}"
+            );
+        }
+        let invalid = [
+            (
+                r#"{"batch":"two"}"#,
+                "json: cannot unmarshal string into Go struct field JSApiConsumerGetNextRequest.batch of type int",
+            ),
+            (
+                r#"{"batch":2.5}"#,
+                "json: cannot unmarshal number 2.5 into Go struct field JSApiConsumerGetNextRequest.batch of type int",
+            ),
+            (
+                r#"{"batch":true}"#,
+                "json: cannot unmarshal bool into Go struct field JSApiConsumerGetNextRequest.batch of type int",
+            ),
+            (
+                r#"{"batch":[1]}"#,
+                "json: cannot unmarshal array into Go struct field JSApiConsumerGetNextRequest.batch of type int",
+            ),
+            (
+                r#"{"batch":{"x":1}}"#,
+                "json: cannot unmarshal object into Go struct field JSApiConsumerGetNextRequest.batch of type int",
+            ),
+            (
+                r#"{"batch":9223372036854775808}"#,
+                "json: cannot unmarshal number 9223372036854775808 into Go struct field JSApiConsumerGetNextRequest.batch of type int",
+            ),
+            (
+                r#"{"max_bytes":1.5}"#,
+                "json: cannot unmarshal number 1.5 into Go struct field JSApiConsumerGetNextRequest.max_bytes of type int",
+            ),
+            (
+                r#"{"no_wait":1}"#,
+                "json: cannot unmarshal number into Go struct field JSApiConsumerGetNextRequest.no_wait of type bool",
+            ),
+            (
+                r#"{"expires":"fast"}"#,
+                "json: cannot unmarshal string into Go struct field JSApiConsumerGetNextRequest.expires of type time.Duration",
+            ),
+            (
+                r#"{"idle_heartbeat":1.5}"#,
+                "json: cannot unmarshal number 1.5 into Go struct field JSApiConsumerGetNextRequest.idle_heartbeat of type time.Duration",
+            ),
+            (
+                r#"{"group":5}"#,
+                "json: cannot unmarshal number into Go struct field JSApiConsumerGetNextRequest.group of type string",
+            ),
+            (
+                r#"{"id":true}"#,
+                "json: cannot unmarshal bool into Go struct field JSApiConsumerGetNextRequest.id of type string",
+            ),
+            (
+                r#"{"min_pending":"x"}"#,
+                "json: cannot unmarshal string into Go struct field JSApiConsumerGetNextRequest.min_pending of type int64",
+            ),
+            (
+                r#"{"min_ack_pending":1.5}"#,
+                "json: cannot unmarshal number 1.5 into Go struct field JSApiConsumerGetNextRequest.min_ack_pending of type int64",
+            ),
+            (
+                r#"{"priority":"high"}"#,
+                "json: cannot unmarshal string into Go struct field JSApiConsumerGetNextRequest.priority of type int",
+            ),
+        ];
+        for (input, expected) in invalid {
+            let request: Value = serde_json::from_str(input).expect("valid JSON value");
+            assert_eq!(
+                js_pull_request_json_type_error(&request),
+                Some(expected.to_owned()),
+                "Go JSON type error for {input:?}"
             );
         }
     }

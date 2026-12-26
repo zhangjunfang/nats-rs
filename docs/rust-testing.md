@@ -2,7 +2,7 @@
 
 用户目标在 v0.41.0 要求“测试代码使用 rust 语言”。本页记录 Rust 原生测试、Rust 外部参考差分 harness 与尚未迁移的旧 Python 辅助校验脚本的准确边界。
 
-> **最新状态（v0.337.0）**：全部 Rust 目标 **341 passed / 0 failed**（库单元37 + 授权6 + core15 + governance8 + TLS3 + JetStream20 + monitoring17 + reference differential235）；参考差分 **235 passed，629 normalized events**（2 raw Rust + 233 官方 async-nats harness，S40–S272）。参考与候选均为真实独立进程；S265–S272 在原生 Windows 使用官方 nats-server v2.15.4 exe 与候选 debug exe，干净 WSL 证据见 `artifacts/verification/v0.337.0/`。S272 验证截断JSON `+NXT {` 先ACK删除seq1再返回status400且不交付jobs.two；S270–S272定向3/3。GitHub Actions `.github/workflows/ci.yml` 在 `ubuntu-latest` 上下载并用 SHA-256 校验官方 v2.15.4 Linux 参考二进制，执行 `scripts/clean-rust-test.sh` 并上传验证产物；旧 77 步 Python 辅助脚本不再是 CI 门禁。下文从 v0.41.0 起是历史记录，早期数量（如 v0.131.0 的193）不代表当前基线。
+> **最新状态（v0.338.0）**：全部 Rust 目标 **343 passed / 0 failed**（库单元38 + 授权6 + core15 + governance8 + TLS3 + JetStream20 + monitoring17 + reference differential236）；参考差分 **236 passed，630 normalized events**（2 raw Rust + 234 官方 async-nats harness，S40–S273）。参考与候选均为真实独立进程；S265–S273 在原生 Windows 使用官方 nats-server v2.15.4 exe 与候选 debug exe，干净 WSL 证据见 `artifacts/verification/v0.338.0/`。新增 `pull_request_json_type_errors_match_go_examples` 单测8合法/15非法字段类型；S273验证 `+NXT {"batch":"two"}` 先ACK/删除再返回Go类型错误status400且不交付。GitHub Actions `.github/workflows/ci.yml` 在 `ubuntu-latest` 上下载并用 SHA-256 校验官方 v2.15.4 Linux 参考二进制，执行 `scripts/clean-rust-test.sh` 并上传验证产物；旧 77 步 Python 辅助脚本不再是 CI 门禁。下文从 v0.41.0 起是历史记录，早期数量（如 v0.131.0 的193）不代表当前基线。
 
 ## 1. Rust 原生测试（主要测试代码）
 

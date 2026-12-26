@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.338.0] - 2026-12-27
+
+- **修复 pull JSON 字段类型不匹配时静默回退默认值（`src/server.rs`）**：上游把对象反序列化到 `JSApiConsumerGetNextRequest`（`expires time.Duration`、`batch int`、`max_bytes int`、`no_wait bool`、`idle_heartbeat time.Duration`、内嵌 `PriorityGroup{group string,min_pending int64,min_ack_pending int64,id string,priority int}`）；JSON 合法但字段类型错误/整数溢出时 `json.Unmarshal` 返回精确类型错误，`processNextMsgRequest` 发 `400 Bad Request - <Go错误>` 且不交付。候选解析为 `serde_json::Value` 后 `as_u64/as_bool` 失败静默取默认，`+NXT {"batch":"two"}` 错按 batch1 交付下一条。新增 `js_pull_request_json_type_error` 按 Go 字段类型/顺序验证：整数字段接受 null 或 i64（duration 同为 int64），非整数 number 报 `cannot unmarshal number <literal> ... of type <int|int64|time.Duration>`，其他类型报 string/bool/array/object 不匹配；bool/string 字段仅接受对应类型或 null。错误统一发400并返回不交付，普通pull与`+NXT`共享。
+- **S273 官方 async-nats 参考差分**：Memory WorkQueue `JOBS`/durable explicit pull `W1`（`jobs.*`）发布 `first-job`/`second-job`，fetch第一条后经官方 `async_nats::Client::publish_with_reply(first.reply, inbox, "+NXT {\"batch\":\"two\"}")`。参考/修复后候选先ACK/删除seq1，再向inbox返回status400、空payload、无reply；错误文本为 Go `json: cannot unmarshal string into Go struct field JSApiConsumerGetNextRequest.batch of type int`，不交付jobs.two；stream剩messages1/bytes34/first2/last2，consumer delivered1/1、ack_floor1/1、num_ack_pending0、num_pending1。修复前候选回复实际`jobs.two=second-job`（有ack reply、status无），delivered2/2、ackpending1、num_pending0。修复后1 normalized event PASS；S270–S273定向4/4。
+- **验证计数**：新增 Rust 单测 `pull_request_json_type_errors_match_go_examples`（8合法、15非法字段类型向量，覆盖 batch/max_bytes/no_wait/expires/idle_heartbeat/group/id/min_pending/min_ack_pending/priority 的 bool/string/number/array/object/溢出错误文本）。Rust 总 **343**（库单元37→38、reference differential235→236）、参考差分 **236/630**（raw2 + official async-nats 234，S40–S273）。
+- **边界与门禁**：差分仅一个字符串batch字段；其余字段类型由单测与Go探针对照，未在真实服务差分。多字段同时类型错误时Go按输入出现顺序返回首个，候选serde Value丢失输入顺序而按固定结构顺序验证，可能优先级不同；重复键、科学计数法/大数原样文本、负数/零batch的后续行为、非EOF语法错误文案、其他malformed/expires/no_wait/heartbeat组合、路由、多consumer、File/TTL/流控与集群未覆盖。**1.0仍未达到**，多语言矩阵、集中重构、性能A/B后置门禁不启动。
+
 ## [0.337.0] - 2026-12-27
 
 - **修复非法/截断 JSON pull 请求被静默当作默认 batch（`src/server.rs`）**：上游 `nextReqFromMsg` 对 trim 后以 `{` 开头的参数执行 `json.Unmarshal`，语法错误直接返回 err；`processNextMsgRequest` 将其作为 `400 Bad Request - <Go json错误>` 状态发给 reply，不投递消息。候选 `js_consumer_next` 在 JSON 解码失败时 `unwrap_or_else(json!({}))`，把 `+NXT {` 当成默认 batch1，错误交付下一条。现在共享入口对 `{` 开头的 JSON 解码失败返回 `(None,0,0,false)`；当 serde 错误为 EOF 时发送与 Go `encoding/json` 相同的 `NATS/1.0 400 Bad Request - unexpected end of JSON input\r\n\r\n`。普通 pull 与 `+NXT` 路径均生效，`+NXT` 仍先应用 ACK/retention 再解析剩余参数。

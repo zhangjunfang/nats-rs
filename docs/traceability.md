@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.337.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.338.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -2002,9 +2002,9 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **修复**：js_parse_create对allow_msg_counter==true依次实现四条拒绝；仅discard=new本轮官方验证，其余三条未单独验证，counter真实业务未实现。
 - **当前基线v0.215.0**：Rust总**272**、参考差分**167/542**（raw2+official async-nats165，S40–S204）；版本v0.215.0、44场景/220图；**不是1.0**，真实File storage仍为首要P0。
 
-## v0.337.0 增量追踪索引（S220–S272）
+## v0.338.0 增量追踪索引（S220–S273）
 
-本文件较早的逐场景正文止于 S219；其后实现的逐版本依据、先失败后修复证据、命令结果与边界记录在 [CHANGELOG](../CHANGELOG.md) 及 `artifacts/verification/v*/`。本节是 S220–S272 的索引，不把定向测试子集描述为完整功能。
+本文件较早的逐场景正文止于 S219；其后实现的逐版本依据、先失败后修复证据、命令结果与边界记录在 [CHANGELOG](../CHANGELOG.md) 及 `artifacts/verification/v*/`。本节是 S220–S273 的索引，不把定向测试子集描述为完整功能。
 
 - **S220–S231 File consumer 子集**：durable pull/push 状态恢复、延后 NAK 与 ack_wait 重投、max_age 到期、dedup 重建、ephemeral pull/push inactive 清理与持久化。快照为本实现自定义 JSON，不是上游 filestore；等待/心跳/速率运行态、完整 TTL/rollup/schedules 仍缺。
 - **S232–S238 Interest retention 子集**：无匹配 interest 的 publish 推进序列但跳过存储；Nats-Msg-Id skip dedup 在 Memory 生效、File 重启不恢复的记录按官方参考对齐。多 consumer 完整 ackfloor/backoff/exhausted/TERM 与 File+TTL 等仍缺。
@@ -2018,4 +2018,5 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S270**：上游 `processNextMsgRequest` 首步对 push consumer 返回 `409 Consumer is push based`；`+NXT` 已先 ACK。候选 ACK 后错误调用 `js_consumer_next`，增加pull waiter且无409回复。现 `js_ack` 检测deliver_subject，push+非空reply发送精确409并提前返回。S270 official async-nats typed Memory Limits durable push P1：两条已推送，+NXT后inbox status409/空payload，consumer ACK floor1/1、ackpending1、num_waiting0、push_boundtrue，stream保留messages2/bytes64，1 event PASS；普通MSG.NEXT对push409未修，带参数push错误优先级/File等未覆盖。
 - **S271**：上游push检查位于 `processNextMsgRequest` 首步，普通 MSG.NEXT 与 +NXT 共用。候选S270仅特判+NXT，普通 `$JS.API.CONSUMER.MSG.NEXT.ORDERS.P1` 错把hello作为pull交付；现将守卫下沉到 `js_consumer_next` 解析payload前，移除 `js_ack` 重复特判。S271 official async-nats：无delivery订阅的Memory Limits push P1有两条未推送，普通MSG.NEXT数字1后inbox status409/空payload，delivered0/0/floor0/0/ackpending0/num_pending2/num_waiting0/push_boundfalse，1 event PASS；S270回归1/1。路由/带delivery interest并发/其他参数/File等未覆盖。
 - **S272**：上游nextReqFromMsg对`{`开头JSON语法错误返回err，processNextMsgRequest发400；候选失败回退{}并交付下一条。现共享json分支对解析错误发400并返回不交付，EOF映射Go `unexpected end of JSON input`；S272 official async-nats WorkQueue两条，`+NXT {`先ACK删除seq1，再status400/空payload/无reply且不交付jobs.two，remaining messages1/bytes34/first2，delivered1/1/floor1/1/ackpending0/num_pending1，1 event PASS；非EOF错误文本/JSON类型错误/其他malformed未覆盖。
-- **当前验证基线**：`nats-rs 0.337.0`；Rust 总 **341 passed / 0 failed**；参考差分 **235 passed / 0 failed，629 normalized events**（raw2 + official async-nats 233，S40–S272）；44 场景 / 220 图。结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。
+- **S273**：上游`JSApiConsumerGetNextRequest`字段类型/tag见`jetstream_api.go`与内嵌`PriorityGroup`；候选Value错误类型静默默认。新增`js_pull_request_json_type_error`按字段类型/整数范围生成Go错误文本并发400不交付；S273 official async-nats WorkQueue `+NXT {"batch":"two"}`先ACK删seq1，再status400/空payload/无reply，不交jobs.two，remaining messages1/bytes34/first2，delivered1/1/floor1/1/ackpending0/num_pending1，1 event PASS；单测8合法/15非法向量，多错字段输入顺序/重复键/科学计数原文未覆盖。
+- **当前验证基线**：`nats-rs 0.338.0`；Rust 总 **343 passed / 0 failed**；参考差分 **236 passed / 0 failed，630 normalized events**（raw2 + official async-nats 234，S40–S273）；44 场景 / 220 图。结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。

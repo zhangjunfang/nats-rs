@@ -1,6 +1,6 @@
-# 架构与并发模型（v0.337.0）
+# 架构与并发模型（v0.338.0）
 
-> 当前增量为 S272：共享 `js_consumer_next` 先做push 409检查，再对trim后`{`开头的JSON做语法解析；EOF错误向reply发送精确 `NATS/1.0 400 Bad Request - unexpected end of JSON input` 并返回不交付，其他语法错误发送通用invalid JSON 400，`+NXT`仍先ACK/retention再进入该入口。保留S271共享push守卫、S269纯整数batch解析、S268 reply-inbox交付、S267 NAK duration、S266 ACK/TERM与S265未投递保护。JSON字段类型不匹配的Go反序列化错误、非EOF Go错误文案、负/零/溢出batch、等待/超时/心跳/限制错误、路由、多consumer、真实filestore与集群仍未实现。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
+> 当前增量为 S273：共享 `js_consumer_next` 在push409检查与JSON语法解析后，按上游 `JSApiConsumerGetNextRequest`/`PriorityGroup` 字段类型校验JSON对象（整数字段、duration、bool、string），错误向reply发送精确Go类型错误400并返回不交付；EOF语法错误仍为 `unexpected end of JSON input`，非EOF语法错误暂用通用invalid JSON。`+NXT`仍先ACK/retention再解析剩余参数。保留S272/S271共享入口、S269整数batch、S268 reply-inbox交付、S267 NAK duration、S266 ACK/TERM与S265未投递保护。多字段类型错误的输入顺序/重复键、科学计数原文、非EOF Go错误文案、负数/零batch后续行为、等待/超时/心跳/限制错误、路由、多consumer、真实filestore与集群仍未实现。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
 
 ## 模块
 
