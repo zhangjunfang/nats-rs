@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.281.0] - 2026-12-26
+
+- **新增S253 File WorkQueue耗尽消息跨重启及后续新消息独立ACK（测试代码，无src改动）**：official async-nats File JOBS WorkQueue allow_direct=true W1 jobs.* max_deliver=1；publish/fetch file-one-shot后NAK→短fetch无第二投递，seq1耗尽保留、W1 pending释放/floor0；停止同store_dir重启，参考/候选均保持messages1/first1/last1和W1 delivered1/floor0/ackpending0（耗尽状态持久化）。重启后publish jobs.two seq2，再fetch/ACK只移除seq2，耗尽seq1仍保留；最终messages1/first_seq1/last_seq2，W1 delivered stream2/consumer2、floor2/2、ackpending0。3 normalized events PASS，无src改动，验证fsynced自定义快照持久化exhausted pending及后续清理。
+- **边界**：单File WorkQueue consumer、max_deliver1一次重启后一条新消息；耗尽旧消息以后删除/TTL、多consumer/多pending、NAK delay、Interest+File混合、上游真实filestore等未验证。其它P0仍缺；Rust总 **321**、参考差分 **216/594**（raw2+official async-nats214，S40–S253）；fmt/clippy/全量/干净WSL通过；**1.0未达到**。
+
 ## [0.280.0] - 2026-12-26
 
 - **Windows实体机复验最新fsync快照+扩展S252全套320**：原生工具链完整`cargo test`各目标0 failed，36+0+6+15+8+20+17+215+3+0=320 passed；reference_differential215/215/344.95s共591 normalized events，实际启动官方Windows v2.15.4 exe与最新候选exe，包含v0.277.0 fsync快照源码及v0.279.0扩展S252（耗尽seq1保留、seq2新消息可单独ACK清理）。原生fmt/clippy all-targets -D warnings exit0（13.32s）。日志`artifacts/verification/v0.280.0/native-windows/`。本轮无src/测试改动，仅版本/证据。

@@ -19144,6 +19144,99 @@ async fn run_official_workqueue_max_deliver_exhaust_suite(
     vec![exhausted, after]
 }
 
+async fn run_official_file_workqueue_exhaustion_restart_suite(
+    binary: &Path,
+    p: u16,
+    m: u16,
+    dir: &Path,
+) -> Vec<Value> {
+    if let Err(e) = std::fs::create_dir_all(dir) {
+        panic!("create {}: {e}", dir.display());
+    }
+    let first = start_file_restart_server(binary, p, m, dir).await;
+    let client = async_nats::connect(format!("nats://127.0.0.1:{p}"))
+        .await
+        .expect("connect");
+    let js = async_nats::jetstream::new(client.clone());
+    let mut stream = js
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "JOBS".into(),
+            subjects: vec!["jobs.*".into()],
+            storage: async_nats::jetstream::stream::StorageType::File,
+            retention: async_nats::jetstream::stream::RetentionPolicy::WorkQueue,
+            allow_direct: true,
+            ..Default::default()
+        })
+        .await
+        .expect("create file workqueue");
+    let mut w1: async_nats::jetstream::consumer::PullConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("W1".into()),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            filter_subject: "jobs.*".into(),
+            max_deliver: 1,
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ..Default::default()
+        })
+        .await
+        .expect("W1 maxdeliver1");
+    official_publish(&js, "jobs.one", b"file-one-shot").await;
+    let first_msg = official_pull_any(&w1).await;
+    assert_eq!(first_msg.payload.as_ref(), b"file-one-shot");
+    first_msg
+        .ack_with(async_nats::jetstream::AckKind::Nak(None))
+        .await
+        .expect("NAK file job");
+    tokio::time::sleep(Duration::from_millis(120)).await;
+    let mut fetch = w1
+        .fetch()
+        .max_messages(1)
+        .expires(Duration::from_millis(300))
+        .messages()
+        .await
+        .expect("file exhausted fetch");
+    let got_second = tokio::time::timeout(Duration::from_millis(600), fetch.next())
+        .await
+        .expect("file exhausted fetch timeout")
+        .is_some();
+    let i1 = stream.info().await.expect("file before restart");
+    let exhausted = json!({"got_second":got_second,"state":{"messages":i1.state.messages,"bytes":i1.state.bytes,"first_seq":i1.state.first_sequence,"last_seq":i1.state.last_sequence},"consumer":typed_consumer_snapshot(w1.info().await.expect("W1 file exhausted"))});
+    drop(fetch);
+    drop(w1);
+    drop(stream);
+    drop(js);
+    drop(client);
+    drop(first);
+    let p2 = free_port();
+    let m2 = free_port();
+    let second = start_file_restart_server(binary, p2, m2, dir).await;
+    let c2 = async_nats::connect(format!("nats://127.0.0.1:{p2}"))
+        .await
+        .expect("connect restart");
+    let js2 = async_nats::jetstream::new(c2.clone());
+    let mut stream2 = js2
+        .get_stream("JOBS")
+        .await
+        .expect("get restarted workqueue");
+    let mut w1r = stream2
+        .get_consumer::<async_nats::jetstream::consumer::pull::Config>("W1")
+        .await
+        .expect("W1 restored");
+    let i2 = stream2.info().await.expect("file after restart");
+    let restarted = json!({"state":{"messages":i2.state.messages,"bytes":i2.state.bytes,"first_seq":i2.state.first_sequence,"last_seq":i2.state.last_sequence},"consumer":typed_consumer_snapshot(w1r.info().await.expect("W1 restarted exhausted"))});
+    official_publish(&js2, "jobs.two", b"after-file-exhaust").await;
+    let next = official_pull_any(&w1r).await;
+    assert_eq!(next.payload.as_ref(), b"after-file-exhaust");
+    assert_eq!(next.info().expect("file next info").stream_sequence, 2);
+    official_ack(&c2, &next).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let i3 = stream2.info().await.expect("file after next ACK");
+    let after = json!({"state":{"messages":i3.state.messages,"bytes":i3.state.bytes,"first_seq":i3.state.first_sequence,"last_seq":i3.state.last_sequence},"consumer":typed_consumer_snapshot(w1r.info().await.expect("W1 file after next ACK"))});
+    drop(c2);
+    drop(second);
+    vec![exhausted, restarted, after]
+}
+
 async fn run_official_rate_limit_nak_reserved_redelivery_suite(
     binary: &Path,
     client_port: u16,
@@ -27300,6 +27393,54 @@ async fn s252_workqueue_max_deliver_one_exhaustion_official_nats_rs_client_refer
     assert_eq!(a[1]["consumer"]["num_ack_pending"], 0);
     eprintln!(
         "S252 WorkQueue JOBS W1 max_deliver1 fetch jobs.one then NAK: no second delivery, seq1 remains messages1/bytes32/first_seq1/last_seq1, W1 delivered1/1 ackpending0 floor0/0; publish jobs.two=after-exhaust seq2 fetch/ACK removes only seq2 leaving exhausted seq1: final messages1/bytes32/first_seq1/last_seq2 W1 delivered2/2 floor2/2 ackpending0; reference/candidate match: PASS (2 normalized events)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s253_file_workqueue_exhausted_message_restart_and_next_ack_official_nats_rs_client_reference_differential()
+ {
+    let Some((r, c)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s253");
+    let p = four_ports();
+    let a = run_official_file_workqueue_exhaustion_restart_suite(
+        &r,
+        p[0],
+        p[1],
+        &dir.join("reference"),
+    )
+    .await;
+    let b = run_official_file_workqueue_exhaustion_restart_suite(
+        &c,
+        p[2],
+        p[3],
+        &dir.join("candidate"),
+    )
+    .await;
+    let _ = std::fs::remove_dir_all(dir);
+    if a != b {
+        panic!("S253 mismatch: reference={a:?} candidate={b:?}");
+    }
+    assert_eq!(a[0]["got_second"], false);
+    assert_eq!(a[0]["state"]["messages"], 1);
+    assert_eq!(a[0]["state"]["first_seq"], 1);
+    assert_eq!(a[0]["state"]["last_seq"], 1);
+    assert_eq!(a[0]["consumer"]["num_ack_pending"], 0);
+    assert_eq!(a[0]["consumer"]["ack_floor_stream"], 0);
+    assert_eq!(a[1]["state"], a[0]["state"]);
+    assert_eq!(a[1]["consumer"]["num_ack_pending"], 0);
+    assert_eq!(a[1]["consumer"]["ack_floor_stream"], 0);
+    assert_eq!(a[1]["consumer"]["delivered_stream"], 1);
+    assert_eq!(a[2]["state"]["messages"], 1);
+    assert_eq!(a[2]["state"]["first_seq"], 1);
+    assert_eq!(a[2]["state"]["last_seq"], 2);
+    assert_eq!(a[2]["consumer"]["ack_floor_stream"], 2);
+    assert_eq!(a[2]["consumer"]["ack_floor_consumer"], 2);
+    assert_eq!(a[2]["consumer"]["delivered_stream"], 2);
+    assert_eq!(a[2]["consumer"]["num_ack_pending"], 0);
+    eprintln!(
+        "S253 File JOBS WorkQueue W1 max_deliver1 fetch/NAK file-one-shot exhausted; seq1 retained; stop/restart same store_dir both retain exhausted seq1 state/consumer; publish jobs.two seq2 on restarted W1 fetch/ACK removes only seq2, final exhausted seq1 remains messages1/first1/last2, W1 delivered2/2 floor2/2 ackpending0; reference/candidate match: PASS (3 normalized events)"
     );
 }
 
