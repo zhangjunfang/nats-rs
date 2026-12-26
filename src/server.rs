@@ -3503,6 +3503,23 @@ fn js_apply_consumer_update(
     }
     let new_filters = js_consumer_filter_subjects(new_config);
     if new_filters != consumer.filter_subjects {
+        // The runtime matcher and the serialized consumer config are two
+        // separate representations. Updating only the former makes a
+        // successful filter update invisible to typed ConsumerInfo and to a
+        // later persisted snapshot. Keep the public config normalized like a
+        // newly created consumer.
+        if let Some(config) = consumer.config.as_object_mut() {
+            config.remove("filter_subject");
+            config.remove("filter_subjects");
+            if new_filters.len() == 1 {
+                config.insert(
+                    "filter_subject".to_owned(),
+                    Value::String(new_filters[0].clone()),
+                );
+            } else if !new_filters.is_empty() {
+                config.insert("filter_subjects".to_owned(), serde_json::json!(new_filters));
+            }
+        }
         consumer.filter_subjects = new_filters;
     }
     Ok(())

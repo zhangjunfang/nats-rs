@@ -18327,7 +18327,29 @@ async fn run_official_workqueue_update_filter_conflict_suite(
         .await
         .expect("W2 still present");
     let info = w2.info().await.expect("W2 info");
-    vec![json!({"error":error,"filter_after":info.config.filter_subject})]
+    let conflict = json!({"error":error,"filter_after":info.config.filter_subject});
+    let moved: Result<async_nats::jetstream::consumer::PullConsumer, _> = stream
+        .update_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("W1".into()),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            filter_subject: "jobs.c".into(),
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ..Default::default()
+        })
+        .await;
+    let moved_error = match moved {
+        Ok(_) => "ok".into(),
+        Err(e) => format!("error: {e:?}"),
+    };
+    let mut w1 = stream
+        .get_consumer::<async_nats::jetstream::consumer::pull::Config>("W1")
+        .await
+        .expect("W1 still present");
+    let moved_info = w1.info().await.expect("W1 moved info");
+    vec![
+        conflict,
+        json!({"error":moved_error,"filter_after":moved_info.config.filter_subject,"w2_filter":info.config.filter_subject}),
+    ]
 }
 
 async fn run_official_workqueue_subset_filter_conflict_suite(
@@ -27139,8 +27161,11 @@ async fn s241_workqueue_rejects_consumer_update_to_overlapping_filter_official_n
             && v.contains("filtered consumer not unique on workqueue stream")
     ));
     assert_eq!(a[0]["filter_after"], "jobs.b");
+    assert_eq!(a[1]["error"], "ok");
+    assert_eq!(a[1]["filter_after"], "jobs.c");
+    assert_eq!(a[1]["w2_filter"], "jobs.b");
     eprintln!(
-        "S241 WorkQueue JOBS W1 filter jobs.a/W2 filter jobs.b created; updating W2 to jobs.a rejected typed code400/ErrorCode(10100) filtered consumer not unique on workqueue stream and W2 filter stays jobs.b; reference/candidate match: PASS"
+        "S241 WorkQueue JOBS W1 jobs.a/W2 jobs.b; updating W2 to jobs.a rejected typed code400/ErrorCode(10100) filtered consumer not unique and W2 stays jobs.b; then updating W1 to disjoint jobs.c succeeds and W1 reads back jobs.c while W2 stays jobs.b; reference/candidate match: PASS (2 normalized events)"
     );
 }
 

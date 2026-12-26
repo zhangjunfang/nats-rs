@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.287.0] - 2026-12-26
+
+- **修复consumer UPDATE filter只改运行时matcher、未更新序列化config的缺口（S241扩展，真实src修复）**：扩展S241在冲突UPDATE被拒后，再对WorkQueue W1原filter jobs.a做与W2 jobs.b不重叠的UPDATE→jobs.c。参考返回ok且随后typed W1 config.filter_subject=jobs.c、W2仍jobs.b；候选修复前也返回ok但typed W1仍jobs.a。根因：js_apply_consumer_update仅替换consumer.filter_subjects，未规范化更新consumer.config中的filter_subject/filter_subjects；typed ConsumerInfo及持久化快照读取旧config。修复在filter实际变化时移除旧两个filter字段并写回新的filter_subject（单filter）或filter_subjects（多/空按无filter处理），再更新matcher。
+- **验证/边界**：扩展S241现2 normalized events，总事件595→596；测试数仍322、参考差分217、官方harness215。S241冲突拒绝→不相交更新成功、S98普通Limits stream typed filter update、S254同filter仅改ack_wait回归PASS；fmt/clippy与全量通过。只验证创建两组互不相交literal单filter后更新其中一个且无消息pending；通配/多filter数组/错误后原子性/更新filter后pending与File快照等未全面验证。整体仍**未达到1.0**。
+
 ## [0.286.0] - 2026-12-26
 
 - **最新322测试代码在Windows原生全新隔离环境从零验证**：新建全新workspace `native-clean-v286`，独立空`CARGO_HOME/CARGO_TARGET_DIR/TMP/TEMP/LIBRARY_PATH`重新下载编译；原生release构建exit0（1m16s），`nats-rs.exe --version=0.286.0`。同一隔离根全套Rust测试322 passed/0 failed（36+0+6+15+8+20+17+217+3+0），reference_differential217/217/347.08s共595 normalized events，实际启动隔离release候选exe与官方Windows v2.15.4 exe。包含S253 File WorkQueue耗尽重启与S254 WorkQueue自更新测试；隔离根fmt exit0、clippy all-targets -D warnings exit0（30.12s）。
