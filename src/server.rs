@@ -3838,6 +3838,71 @@ fn js_pull_request_json_type_error(request: &Value) -> Option<String> {
         .or_else(|| js_pull_json_int_field_error(request, "priority", "int"))
 }
 
+fn js_json_error_byte(payload: &[u8], error: &serde_json::Error) -> Option<u8> {
+    let mut line = 1usize;
+    let mut column = 1usize;
+    for &byte in payload {
+        if line == error.line() && column == error.column() {
+            return Some(byte);
+        }
+        if byte == b'\n' {
+            line += 1;
+            column = 1;
+        } else {
+            column += 1;
+        }
+    }
+    None
+}
+
+fn js_go_invalid_character(byte: u8) -> String {
+    match byte {
+        b'\'' => "'\\''".to_owned(),
+        b'\\' => "'\\\\'".to_owned(),
+        b'\n' => "'\\n'".to_owned(),
+        b'\r' => "'\\r'".to_owned(),
+        b'\t' => "'\\t'".to_owned(),
+        0x20..=0x7e => format!("'{}'", byte as char),
+        _ => format!("'\\x{byte:02x}'"),
+    }
+}
+
+/// Maps serde_json syntax errors to the text Go encoding/json reports for the
+/// same offending byte. Unknown syntax classes return None for the caller's
+/// generic fallback.
+fn js_go_json_syntax_error_detail(payload: &[u8], error: &serde_json::Error) -> Option<String> {
+    if error.is_eof() {
+        return Some("unexpected end of JSON input".to_owned());
+    }
+    let invalid = js_json_error_byte(payload, error)
+        .map(js_go_invalid_character)
+        .unwrap_or_else(|| "unknown".to_owned());
+    let message = error.to_string();
+    if message.starts_with("expected value") {
+        Some(format!(
+            "invalid character {invalid} looking for beginning of value"
+        ))
+    } else if message.starts_with("key must be a string")
+        || (message.starts_with("trailing comma") && invalid == "'}'")
+    {
+        Some(format!(
+            "invalid character {invalid} looking for beginning of object key string"
+        ))
+    } else if message.starts_with("expected `:`") {
+        Some(format!("invalid character {invalid} after object key"))
+    } else if message.starts_with("expected `,` or `}`") {
+        Some(format!(
+            "invalid character {invalid} after object key:value pair"
+        ))
+    } else if message.starts_with("trailing characters") {
+        Some(format!("invalid character {invalid} after top-level value"))
+    } else if message.starts_with("invalid number") && invalid == "'}'" {
+        Some(format!("invalid character {invalid} in numeric literal"))
+    } else {
+        None
+    }
+}
+
 fn js_consumer_next(
     state: &mut State,
     stream_name: &str,
@@ -3874,11 +3939,8 @@ fn js_consumer_next(
             Err(error) => {
                 // Go's json.Unmarshal reports EOF with this exact description;
                 // processNextMsgRequest wraps it in a 400 status to the reply.
-                let detail = if error.is_eof() {
-                    "unexpected end of JSON input"
-                } else {
-                    "invalid JSON"
-                };
+                let detail = js_go_json_syntax_error_detail(payload, &error)
+                    .unwrap_or_else(|| "invalid JSON".to_owned());
                 let header = format!("NATS/1.0 400 Bad Request - {detail}\r\n\r\n");
                 state.publish_internal_reply(reply, None, Some(header.as_bytes()), b"");
                 return (None, 0, 0, false);
@@ -8982,6 +9044,49 @@ mod tests {
                 js_pull_request_ordered_type_error(&object.0),
                 Some(expected.to_owned()),
                 "Go first type error in JSON input order for {input:?}"
+            );
+        }
+        let syntax_cases = [
+            (
+                r#"{"batch":}"#,
+                "invalid character '}' looking for beginning of value",
+            ),
+            (
+                r#"{"batch":1,}"#,
+                "invalid character '}' looking for beginning of object key string",
+            ),
+            (
+                r#"{batch:1}"#,
+                "invalid character 'b' looking for beginning of object key string",
+            ),
+            (r#"{"batch" 1}"#, "invalid character '1' after object key"),
+            (
+                r#"{"batch":1 "no_wait":true}"#,
+                "invalid character '\"' after object key:value pair",
+            ),
+            (
+                r#"{"batch":1}x"#,
+                "invalid character 'x' after top-level value",
+            ),
+            (
+                r#"{"batch":+1}"#,
+                "invalid character '+' looking for beginning of value",
+            ),
+            (
+                r#"{"batch":1e}"#,
+                "invalid character '}' in numeric literal",
+            ),
+            (
+                r#"{"batch":1}{"x":2}"#,
+                "invalid character '{' after top-level value",
+            ),
+        ];
+        for (input, expected) in syntax_cases {
+            let error = serde_json::from_str::<Value>(input).expect_err("malformed JSON");
+            assert_eq!(
+                js_go_json_syntax_error_detail(input.as_bytes(), &error),
+                Some(expected.to_owned()),
+                "Go syntax error text for {input:?}"
             );
         }
     }

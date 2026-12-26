@@ -2,12 +2,19 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.340.0）
+## 已验证基线（v0.341.0）
 
-- Rust 测试 **345** 通过；参考差分 **238** 测试 / **632** normalized events；官方 async-nats harness **236** 个，S40–S275。
+- Rust 测试 **346** 通过；参考差分 **239** 测试 / **633** normalized events；官方 async-nats harness **237** 个，S40–S276。
 - 官方 reference 固定 nats-server v2.15.4，SHA256 `4ef06dde54af54896b9ea41baf3a1a72ff45ef7de4f345ea73e7d9f987086e7c`。
-- 干净 WSL 证据在 `artifacts/verification/v0.340.0/`。
+- 干净 WSL 证据在 `artifacts/verification/v0.341.0/`。
 - v0.167–v0.180见历史；v0.181–v0.183处理discard-new/rollup限制；v0.184实现max_bytes替换判定(S173)；v0.185–v0.188补purge相关证据；v0.189–v0.191扩展wildcard/多filter purge证据；v0.192/193补discard=new替换证据；v0.194实现deny_purge拒绝(S183)；v0.195实现deny_delete拒绝(S184)；v0.196/197实现sealed创建/purge/delete拒绝(S185/186)；v0.198实现不可解封及sealed配置规范化(S187)；v0.199实现deny flags不可取消(S188)；v0.200实现storage类型不可变(S189)；v0.201实现retention不可入/出WorkQueue(S190)；v0.202实现update非法discard_new_per_subject组合拒绝(S191)；v0.203实现create非法discard_new_per_subject组合拒绝(S192)；v0.204为update max_msgs_per_subject<=0分支补官方证据(S193)；v0.205实现allow_msg_ttl不可禁用(S194)；v0.206实现allow_msg_counter不可更改(S195)；v0.207实现allow_msg_schedules创建规范化与不可禁用(S196)；v0.208为schedules+discard=new互斥补官方证据(S197)；v0.209为allow_msg_counter true→false分支补官方证据(S198)；v0.210实现async persist_mode兼容性校验与persist_mode不可更改(S199)；v0.211为CREATE memory async persist拒绝补官方证据(S200)；v0.212为CREATE非正max_msgs_per_subject上限拒绝补官方证据(S201)；v0.213实现UPDATE启用schedules的rollup/purge规范化(S202)；v0.214为UPDATE启用schedules+discard=new互斥补官方证据(S203，无代码改动)。
+
+### 里程碑（S276，常见JSON语法错误Go描述）
+
+- **上游依据**：Go `encoding/json`按坏字符/上下文返回具体语法错误（缺值、尾逗号、非字符串key、缺冒号/逗号、top-level尾随、numeric literal等），`processNextMsgRequest`包装400；v0.340除EOF外仅返回通用invalid JSON。
+- **修复**：`js_json_error_byte`依据serde error行列定位原始payload坏字节；`js_go_invalid_character`生成Go引号字符；`js_go_json_syntax_error_detail`映射8类常见serde消息到Go描述，EOF保留；仅对`}`处trailing comma/invalid number做上下文限定，未识别回退通用invalid JSON。
+- **先失败后修复**：Memory WorkQueue JOBS/W1两条，fetch第一条后官方`publish_with_reply(first.reply,inbox,"+NXT {\"batch\":}")`。参考描述 `Bad Request - invalid character '}' looking for beginning of value`，v0.340候选`Bad Request - invalid JSON`；修复后一致，status400/空payload/无reply，不交jobs.two，messages1/bytes34/first2/last2、delivered1/1/floor1/1/ackpending0/num_pending1，1 event PASS；S270–S276定向7/7。
+- **验证与边界**：单测扩9语法向量并对照Go `**T`探针；Rust **346**（unit38、ref239）、参考差分 **239/633**（raw2 + official async-nats 237，S40–S276）。真实差分仅缺值遇`}`一类，其余8类仅单测；嵌套/转义/Unicode/非法字面量等未识别类可能仍generic；重复键、负数/零batch、等待/错误、路由/File/TTL/集群未覆盖；**1.0未达到**。
 
 ### 里程碑（S275，Go数值类型错误原文词法）
 

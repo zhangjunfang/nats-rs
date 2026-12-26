@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.341.0] - 2026-12-27
+
+- **修复非EOF JSON语法错误仅返回通用`invalid JSON`（`src/server.rs`）**：Go `encoding/json` 对语法错误按坏字符及解析状态返回具体文本（如`+NXT {"batch":}`为`invalid character '}' looking for beginning of value`），`processNextMsgRequest`包装为400描述。候选自v0.337起仅EOF映射精确，其他语法错误一律`Bad Request - invalid JSON`。新增`js_json_error_byte`按serde行列定位坏字节、`js_go_invalid_character`格式化Go风格字符、`js_go_json_syntax_error_detail`映射常见语法类：`expected value`→`looking for beginning of value`；`key must be a string`或`}`处trailing comma→`looking for beginning of object key string`；`expected ':'`→`after object key`；`expected ',' or '}'`→`after object key:value pair`；`trailing characters`→`after top-level value`；`}`处`invalid number`→`in numeric literal`；EOF仍为`unexpected end of JSON input`。未识别类/不适用上下文仍回退通用`invalid JSON`。共享pull与`+NXT`路径生效，`+NXT`仍先ACK/retention。
+- **S276 官方 async-nats 参考差分**：Memory WorkQueue `JOBS`/durable pull `W1`（`jobs.*`）发布first-job/second-job，fetch第一条后经官方 `async_nats::Client::publish_with_reply(first.reply, inbox, "+NXT {\"batch\":}")`。参考/修复后候选先ACK/删除seq1，再返回status400/空payload/无reply，`description`精确 `Bad Request - invalid character '}' looking for beginning of value`，不交付jobs.two；messages1/bytes34/first2/last2、delivered1/1、floor1/1、ackpending0、num_pending1。修复前v0.340描述为`Bad Request - invalid JSON`。修复后1 normalized event PASS；S270–S276定向7/7。
+- **单测与计数**：`pull_request_json_type_errors_match_go_examples` 增加9个语法错误描述向量（缺值`}`、尾逗号、非字符串key、缺冒号、缺逗号、top-level尾随、前导`+`、不完整指数、第二个对象），与Go `**JSApiConsumerGetNextRequest`探针对照；库单元总数保持38。Rust总 **346**（库单元38、reference differential238→239）、参考差分 **239/633**（raw2 + official async-nats 237，S40–S276）。
+- **边界与门禁**：真实服务差分仅`+NXT {"batch":}`一个“期望值却遇`}`”类；其余8类由helper单测与Go探针对照。嵌套数组/字符串/Unicode转义/非法字面量等其他语法类可能仍走通用`invalid JSON`；重复键、负数/零batch后续、等待/超时/心跳/限制错误、路由、多consumer、File/TTL/流控与集群未覆盖。**1.0仍未达到**，多语言矩阵、集中重构、性能A/B后置门禁不启动。
+
 ## [0.340.0] - 2026-12-27
 
 - **修复类型错误中的数值原文被规范化（`src/server.rs`、`Cargo.toml`）**：Go `encoding/json` 的 `UnmarshalTypeError.Value` 对数字保留输入词法原文，例如 `{"batch":1e3}` 的错误为 `number 1e3`，`2.50` 为 `number 2.50`，不会规范化成 `1000.0`/`2.5`。v0.339.0按有序字段校验类型但值保存在`serde_json::Value`，其`Display`会规范化数字，导致`+NXT {"batch":1e3}` 虽状态400/不交付正确，`description`错为`number 1000.0`。启用`serde_json` `raw_value` feature；`JsOrderedJsonObject`改为保存`Box<RawValue>`，有序校验解析副本用于类型判断，但对非法整数的number错误使用`RawValue::get().trim()`原文构造`json: cannot unmarshal number <raw> into Go struct field .<field> of type <goType>`。Value回退校验只用于非对象/合成默认请求，合法数字不会触发类型错误。
