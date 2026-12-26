@@ -1,0 +1,183 @@
+cargo :     Finished `test` profile [unoptimized + debuginfo] target(s) in 0.17s
+所在位置 行:1 字符: 480
++ ... ts-rs.exe'; cargo test --test reference_differential s265_ -- --nocap ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (    Finished `t...get(s) in 0.17s:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+     Running tests\reference_differential.rs (target\debug\build\nats-rs/694dfc445b47093c\out\reference_differential-69
+4dfc445b47093c.exe)
+
+running 1 test
+
+thread 's265_workqueue_pre_delivery_ack_and_term_are_rejected_official_nats_rs_client_reference_differential' (8788) pa
+nicked at tests\reference_differential.rs:28698:9:
+S265 mismatch: reference=[
+    Object {
+        "bytes": Number(76),
+        "consumer": Object {
+            "ack_floor_consumer": Number(0),
+            "ack_floor_stream": Number(0),
+            "ack_wait_ms": Number(30000),
+            "delivered_consumer": Number(0),
+            "delivered_stream": Number(0),
+            "durable_name": String("W1"),
+            "filter_subject": String("jobs.*"),
+            "inactive_threshold_ms": Number(0),
+            "name": String("W1"),
+            "num_ack_pending": Number(0),
+            "num_pending": Number(2),
+            "num_redelivered": Number(0),
+            "num_waiting": Number(0),
+            "push_bound": Bool(false),
+            "stream_name": String("JOBS"),
+        },
+        "first_seq": Number(1),
+        "last_seq": Number(2),
+        "messages": Number(2),
+        "stage": String("before_forged_ack"),
+    },
+    Object {
+        "bytes": Number(76),
+        "consumer": Object {
+            "ack_floor_consumer": Number(0),
+            "ack_floor_stream": Number(0),
+            "ack_wait_ms": Number(30000),
+            "delivered_consumer": Number(0),
+            "delivered_stream": Number(0),
+            "durable_name": String("W1"),
+            "filter_subject": String("jobs.*"),
+            "inactive_threshold_ms": Number(0),
+            "name": String("W1"),
+            "num_ack_pending": Number(0),
+            "num_pending": Number(2),
+            "num_redelivered": Number(0),
+            "num_waiting": Number(0),
+            "push_bound": Bool(false),
+            "stream_name": String("JOBS"),
+        },
+        "first_seq": Number(1),
+        "last_seq": Number(2),
+        "messages": Number(2),
+        "stage": String("after_forged_ack"),
+    },
+    Object {
+        "bytes": Number(0),
+        "consumer": Object {
+            "ack_floor_consumer": Number(2),
+            "ack_floor_stream": Number(2),
+            "ack_wait_ms": Number(30000),
+            "delivered_consumer": Number(2),
+            "delivered_stream": Number(2),
+            "durable_name": String("W1"),
+            "filter_subject": String("jobs.*"),
+            "inactive_threshold_ms": Number(0),
+            "name": String("W1"),
+            "num_ack_pending": Number(0),
+            "num_pending": Number(0),
+            "num_redelivered": Number(0),
+            "num_waiting": Number(0),
+            "push_bound": Bool(false),
+            "stream_name": String("JOBS"),
+        },
+        "delivered": Array [
+            Object {
+                "payload": String("queued-job-one"),
+                "subject": String("jobs.one"),
+            },
+            Object {
+                "payload": String("queued-job-two"),
+                "subject": String("jobs.two"),
+            },
+        ],
+        "first_seq": Number(3),
+        "last_seq": Number(2),
+        "messages": Number(0),
+        "stage": String("after_fetch_and_ack"),
+    },
+] candidate=[
+    Object {
+        "bytes": Number(76),
+        "consumer": Object {
+            "ack_floor_consumer": Number(0),
+            "ack_floor_stream": Number(0),
+            "ack_wait_ms": Number(30000),
+            "delivered_consumer": Number(0),
+            "delivered_stream": Number(0),
+            "durable_name": String("W1"),
+            "filter_subject": String("jobs.*"),
+            "inactive_threshold_ms": Number(0),
+            "name": String("W1"),
+            "num_ack_pending": Number(0),
+            "num_pending": Number(2),
+            "num_redelivered": Number(0),
+            "num_waiting": Number(0),
+            "push_bound": Bool(false),
+            "stream_name": String("JOBS"),
+        },
+        "first_seq": Number(1),
+        "last_seq": Number(2),
+        "messages": Number(2),
+        "stage": String("before_forged_ack"),
+    },
+    Object {
+        "bytes": Number(0),
+        "consumer": Object {
+            "ack_floor_consumer": Number(0),
+            "ack_floor_stream": Number(0),
+            "ack_wait_ms": Number(30000),
+            "delivered_consumer": Number(0),
+            "delivered_stream": Number(0),
+            "durable_name": String("W1"),
+            "filter_subject": String("jobs.*"),
+            "inactive_threshold_ms": Number(0),
+            "name": String("W1"),
+            "num_ack_pending": Number(0),
+            "num_pending": Number(0),
+            "num_redelivered": Number(0),
+            "num_waiting": Number(0),
+            "push_bound": Bool(false),
+            "stream_name": String("JOBS"),
+        },
+        "first_seq": Number(3),
+        "last_seq": Number(2),
+        "messages": Number(0),
+        "stage": String("after_forged_ack"),
+    },
+    Object {
+        "bytes": Number(0),
+        "consumer": Object {
+            "ack_floor_consumer": Number(0),
+            "ack_floor_stream": Number(0),
+            "ack_wait_ms": Number(30000),
+            "delivered_consumer": Number(0),
+            "delivered_stream": Number(0),
+            "durable_name": String("W1"),
+            "filter_subject": String("jobs.*"),
+            "inactive_threshold_ms": Number(0),
+test s265_workqueue_pre_delivery_ack_and_term_are_rejected_official_nats_rs_client_reference_differential ... FAILED
+
+failures:
+
+failures:
+    s265_workqueue_pre_delivery_ack_and_term_are_rejected_official_nats_rs_client_reference_differential
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 227 filtered out; finished in 1.36s
+
+            "name": String("W1"),
+            "num_ack_pending": Number(0),
+            "num_pending": Number(0),
+            "num_redelivered": Number(0),
+            "num_waiting": Number(0),
+            "push_bound": Bool(false),
+            "stream_name": String("JOBS"),
+        },
+        "delivered": Array [],
+        "first_seq": Number(3),
+        "last_seq": Number(2),
+        "messages": Number(0),
+        "stage": String("after_fetch_and_ack"),
+    },
+]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+error: test failed, to rerun pass `--test reference_differential`

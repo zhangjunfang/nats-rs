@@ -1,0 +1,19 @@
+cargo :    Compiling nats-rs v0.329.0 (F:\DSH-code\nats-rs)
+所在位置 行:1 字符: 644
++ ... ts-rs.exe'; cargo test --test reference_differential s265_ -- --nocap ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling na...H-code\nats-rs):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 11.53s
+     Running tests\reference_differential.rs (target\debug\build\nats-rs/694dfc445b47093c\out\reference_differential-69
+4dfc445b47093c.exe)
+
+running 1 test
+S265 WorkQueue JOBS Memory W1 two queued messages before any fetch; forged pre-delivery ACK seq1 and TERM seq2 are igno
+red by upstream (messages2/bytes76/delivered0), candidate must not remove WorkQueue messages outside delivered pending;
+ subsequent fetch receives both and ACK empties stream; reference/candidate match: PASS (3 normalized events)
+test s265_workqueue_pre_delivery_ack_and_term_are_rejected_official_nats_rs_client_reference_differential ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 227 filtered out; finished in 1.62s
+

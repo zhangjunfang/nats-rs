@@ -1,0 +1,15 @@
+verification=native Windows x86_64 full test and targeted S265 differential
+date_local=2026-12-26 Asia/Shanghai
+host_os=
+Microsoft Windows NT 10.0.19045.0
+rustc=rustc 1.101.0 (4fe83d837 2026-12-22)
+cargo=cargo 1.101.0 (6b5fa4792 2026-12-16)
+reference=nats-server v2.15.4 official Windows amd64 executable
+reference_sha256=11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29
+candidate=target/debug/nats-rs.exe built from S265 source
+manifest_note=full native suite ran before the manifest-only 0.329.0 -> 0.330.0 bump; source and tests unchanged
+temp_note=C:\Users\Administrator\AppData\Local\Temp rejected reference mkdir; used F:\DSH-code\.tmp\native-s265-runtime
+all_tests=333 passed / 0 failed
+reference_differential=228 passed / 0 failed / 617 normalized events
+s265_before_fix=candidate mismatch reproduced: queued messages erased by forged pre-delivery ACK/TERM
+s265_after_fix=reference/candidate match; 3 normalized events
