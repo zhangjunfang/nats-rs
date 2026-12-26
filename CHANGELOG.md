@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.293.0] - 2026-12-26
+
+- **最新324测试代码在Windows原生全新隔离环境从零验证**：新建全新workspace `native-clean-v293`，独立空`CARGO_HOME/CARGO_TARGET_DIR/TMP/TEMP/LIBRARY_PATH`重新下载编译；原生release构建exit0（1m25s），`nats-rs.exe --version=0.293.0`。同一隔离根全套Rust测试324 passed/0 failed（36+0+6+15+8+20+17+219+3+0），reference_differential219/219/349.45s共598 normalized events，实际启动隔离release候选exe与官方Windows v2.15.4 exe；包含S255 File持久化与S256单→多filter typed config序列化测试及filter更新源码修复、fsync快照。隔离根fmt exit0、clippy all-targets -D warnings exit0（30.77s）。
+- **清理/证据**：记录OS/rustc/候选与参考exe版本及SHA256后删除隔离根，`cleanup_removed=True`；日志在`artifacts/verification/v0.293.0/`。便携w64devkit+libgcc_eh兼容仍为workspace临时工具链，不是正式CI runner；本轮无src/测试改动。
+- 计数Rust总 **324**、参考差分 **219/598**（raw2+official async-nats217，S40–S256）不变；**环境/测试通过不等于功能完整1:1或1.0**：自定义JSON快照仍非上游filestore，无故障注入/断电完全保证，filter多→单/overlap/pending、Interest/WorkQueue完整语义、consumer运行态、复制集群仍缺；后置门禁不启动。
+
 ## [0.292.0] - 2026-12-26
 
 - **Windows实体机复验最新S256全套324**：原生工具链完整`cargo test`各目标0 failed，36+0+6+15+8+20+17+219+3+0=324 passed；reference_differential219/219/349.78s共598 normalized events，实际启动官方Windows v2.15.4 exe与最新候选exe；包含S256 WorkQueue单filter→多filters更新typed config序列化、S255 File持久化、v0.287.0 filter更新源码修复与fsync快照。原生fmt/clippy all-targets -D warnings exit0。日志`artifacts/verification/v0.292.0/native-windows/`。本轮无src/测试改动，仅版本/证据。
