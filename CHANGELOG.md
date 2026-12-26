@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.288.0] - 2026-12-26
+
+- **新增S255 File WorkQueue更新typed filter后跨重启持久化（测试代码，验证v0.287.0修复）**：Memory S241已证typed更新，S255创建File JOBS WorkQueue allow_direct=true，W1 jobs.a/W2 jobs.b；typed update W1到不相交jobs.c成功，停止/同store_dir重启后再次get_consumer，参考/候选前后均W1 filter jobs.c、W2 jobs.b。验证v0.287.0把更新后的filter写入consumer.config后经节点保存JSON快照恢复不丢；1 normalized event PASS，无新增src改动。
+- **边界**：仅单File WorkQueue、两个不相交literal单filter、无消息pending、一次重启；通配/多filters/更新后pending、NAK/ACK/TERM交互/真实filestore等未验证。其它P0仍缺；Rust总 **323**、参考差分 **218/597**（raw2+official async-nats216，S40–S255）；fmt/clippy/全量/干净WSL通过；**1.0未达到**。
+
 ## [0.287.0] - 2026-12-26
 
 - **修复consumer UPDATE filter只改运行时matcher、未更新序列化config的缺口（S241扩展，真实src修复）**：扩展S241在冲突UPDATE被拒后，再对WorkQueue W1原filter jobs.a做与W2 jobs.b不重叠的UPDATE→jobs.c。参考返回ok且随后typed W1 config.filter_subject=jobs.c、W2仍jobs.b；候选修复前也返回ok但typed W1仍jobs.a。根因：js_apply_consumer_update仅替换consumer.filter_subjects，未规范化更新consumer.config中的filter_subject/filter_subjects；typed ConsumerInfo及持久化快照读取旧config。修复在filter实际变化时移除旧两个filter字段并写回新的filter_subject（单filter）或filter_subjects（多/空按无filter处理），再更新matcher。

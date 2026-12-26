@@ -19338,6 +19338,97 @@ async fn run_official_workqueue_update_self_ack_wait_suite(
     ]
 }
 
+async fn run_official_file_workqueue_filter_update_restart_suite(
+    binary: &Path,
+    p: u16,
+    m: u16,
+    dir: &Path,
+) -> Vec<Value> {
+    if let Err(e) = std::fs::create_dir_all(dir) {
+        panic!("create {}: {e}", dir.display());
+    }
+    let first = start_file_restart_server(binary, p, m, dir).await;
+    let client = async_nats::connect(format!("nats://127.0.0.1:{p}"))
+        .await
+        .expect("connect");
+    let js = async_nats::jetstream::new(client.clone());
+    let stream = js
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "JOBS".into(),
+            subjects: vec!["jobs.*".into()],
+            storage: async_nats::jetstream::stream::StorageType::File,
+            retention: async_nats::jetstream::stream::RetentionPolicy::WorkQueue,
+            allow_direct: true,
+            ..Default::default()
+        })
+        .await
+        .expect("create file workqueue");
+    let _w1: async_nats::jetstream::consumer::PullConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("W1".into()),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            filter_subject: "jobs.a".into(),
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ..Default::default()
+        })
+        .await
+        .expect("W1 jobs.a");
+    let _w2: async_nats::jetstream::consumer::PullConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("W2".into()),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            filter_subject: "jobs.b".into(),
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ..Default::default()
+        })
+        .await
+        .expect("W2 jobs.b");
+    let mut moved: async_nats::jetstream::consumer::PullConsumer = stream
+        .update_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("W1".into()),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            filter_subject: "jobs.c".into(),
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ..Default::default()
+        })
+        .await
+        .expect("W1 disjoint update jobs.c");
+    let mut w2 = stream
+        .get_consumer::<async_nats::jetstream::consumer::pull::Config>("W2")
+        .await
+        .expect("W2 before");
+    let before = json!({"w1_filter":moved.info().await.expect("W1 before info").config.filter_subject,"w2_filter":w2.info().await.expect("W2 before info").config.filter_subject});
+    drop(w2);
+    drop(moved);
+    drop(stream);
+    drop(js);
+    drop(client);
+    drop(first);
+    let p2 = free_port();
+    let m2 = free_port();
+    let second = start_file_restart_server(binary, p2, m2, dir).await;
+    let c2 = async_nats::connect(format!("nats://127.0.0.1:{p2}"))
+        .await
+        .expect("connect restart");
+    let js2 = async_nats::jetstream::new(c2.clone());
+    let stream2 = js2
+        .get_stream("JOBS")
+        .await
+        .expect("get restarted file workqueue");
+    let mut w1r = stream2
+        .get_consumer::<async_nats::jetstream::consumer::pull::Config>("W1")
+        .await
+        .expect("W1 restored");
+    let mut w2r = stream2
+        .get_consumer::<async_nats::jetstream::consumer::pull::Config>("W2")
+        .await
+        .expect("W2 restored");
+    let after = json!({"w1_filter":w1r.info().await.expect("W1 after info").config.filter_subject,"w2_filter":w2r.info().await.expect("W2 after info").config.filter_subject});
+    drop(c2);
+    drop(second);
+    vec![json!({"before":before,"after":after})]
+}
+
 async fn run_official_rate_limit_nak_reserved_redelivery_suite(
     binary: &Path,
     client_port: u16,
@@ -27567,6 +27658,41 @@ async fn s254_workqueue_update_own_ack_wait_same_filter_allowed_official_nats_rs
     assert_eq!(a[0]["ack_wait_ms"], 2000);
     eprintln!(
         "S254 WorkQueue JOBS W1 jobs.* ack_wait30s updated in place same filter jobs.* to ack_wait2s: succeeds without self filter-overlap rejection, W1 filter unchanged jobs.* ack_wait2000ms; reference/candidate match: PASS"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s255_file_workqueue_filter_update_to_disjoint_persists_typed_config_across_restart_official_nats_rs_client_reference_differential()
+ {
+    let Some((r, c)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s255");
+    let p = four_ports();
+    let a = run_official_file_workqueue_filter_update_restart_suite(
+        &r,
+        p[0],
+        p[1],
+        &dir.join("reference"),
+    )
+    .await;
+    let b = run_official_file_workqueue_filter_update_restart_suite(
+        &c,
+        p[2],
+        p[3],
+        &dir.join("candidate"),
+    )
+    .await;
+    let _ = std::fs::remove_dir_all(dir);
+    if a != b {
+        panic!("S255 mismatch: reference={a:?} candidate={b:?}");
+    }
+    assert_eq!(a[0]["before"]["w1_filter"], "jobs.c");
+    assert_eq!(a[0]["before"]["w2_filter"], "jobs.b");
+    assert_eq!(a[0]["after"]["w1_filter"], "jobs.c");
+    assert_eq!(a[0]["after"]["w2_filter"], "jobs.b");
+    eprintln!(
+        "S255 File JOBS WorkQueue W1 jobs.a/W2 jobs.b; typed update W1 to disjoint jobs.c succeeds and both before/after stop+restart typed filters are jobs.c/jobs.b: updated serialized consumer config persists across recovery; reference/candidate match: PASS"
     );
 }
 
