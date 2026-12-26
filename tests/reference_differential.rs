@@ -19520,9 +19520,27 @@ async fn run_official_workqueue_update_to_multi_filters_suite(
         .await
         .expect("W1 after narrowing");
     let narrowed_info = w1.info().await.expect("W1 narrowed info");
+    let all_subjects: Result<async_nats::jetstream::consumer::PullConsumer, _> = stream
+        .update_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("W1".into()),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ..Default::default()
+        })
+        .await;
+    let all_error = match all_subjects {
+        Ok(_) => "ok".into(),
+        Err(e) => format!("error: {e:?}"),
+    };
+    let mut w1 = stream
+        .get_consumer::<async_nats::jetstream::consumer::pull::Config>("W1")
+        .await
+        .expect("W1 after clearing filters");
+    let all_info = w1.info().await.expect("W1 all subjects info");
     vec![
         multi,
         json!({"error":narrow_error,"filter_subject":narrowed_info.config.filter_subject,"filter_subjects":narrowed_info.config.filter_subjects}),
+        json!({"error":all_error,"filter_subject":all_info.config.filter_subject,"filter_subjects":all_info.config.filter_subjects}),
     ]
 }
 
@@ -27817,8 +27835,11 @@ async fn s256_workqueue_update_single_to_multi_filters_serializes_typed_config_o
     assert_eq!(a[1]["error"], "ok");
     assert_eq!(a[1]["filter_subject"], "jobs.d");
     assert_eq!(a[1]["filter_subjects"], serde_json::json!([]));
+    assert_eq!(a[2]["error"], "ok");
+    assert_eq!(a[2]["filter_subject"], "");
+    assert_eq!(a[2]["filter_subjects"], serde_json::json!([]));
     eprintln!(
-        "S256 WorkQueue JOBS W1 jobs.a→typed multi filter_subjects [jobs.a,jobs.c]→typed single jobs.d: both updates succeed; typed reads return two ordered filters then single jobs.d with empty filter_subjects; single/multi serialized config branches match reference: PASS (2 normalized events)"
+        "S256 WorkQueue JOBS W1 jobs.a→typed multi [jobs.a,jobs.c]→typed single jobs.d→no filters: updates succeed; typed reads return two ordered filters, then jobs.d/empty list, then empty filter_subject/list; single/multi/empty serialized config branches match reference: PASS (3 normalized events)"
     );
 }
 

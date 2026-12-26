@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.296.0] - 2026-12-26
+
+- **扩展S256多filters→无filters的typed config序列化验证（测试代码，无src改动）**：WorkQueue W1从单jobs.a→多[jobs.a,jobs.c]→单jobs.d后再次typed更新为无filter；参考/候选更新成功，最终typed filter_subject为空字符串、filter_subjects=[]，表示所有subjects而非保留jobs.d。覆盖v0.287.0修复空filters移除旧字段分支；S256现3 normalized events，总事件599→600，测试数仍324/219、官方harness217。
+- **边界**：仅单WorkQueue consumer、无pending、literal单/多/空顺序更新；通配/重叠拒绝、更新后pending/ACK/TERM、File恢复等未验证。其它P0仍缺；Rust总 **324**、参考差分 **219/600**（raw2+official async-nats217，S40–S256）；fmt/clippy/全量/干净WSL通过；**1.0未达到**。
+
 ## [0.295.0] - 2026-12-26
 
 - **Windows实体机复验最新S256两阶段全套324/599**：原生工具链完整`cargo test`各目标0 failed，36+0+6+15+8+20+17+219+3+0=324 passed；reference_differential219/219/349.92s共599 normalized events，实际启动官方Windows v2.15.4 exe与最新候选exe；包含S256 WorkQueue单→多→单filters typed config序列化两阶段、S255 File持久化、v0.287.0 filter修复与fsync快照。原生fmt/clippy all-targets -D warnings exit0。日志`artifacts/verification/v0.295.0/native-windows/`。本轮无src/测试改动，仅版本/证据。
