@@ -1,0 +1,46 @@
+cargo :     Finished `test` profile [unoptimized + debuginfo] target(s) in 0.13s
+所在位置 行:1 字符: 423
++ ... ts-rs.exe'; cargo test --test reference_differential s26 -- --nocaptu ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (    Finished `t...get(s) in 0.13s:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+     Running tests\reference_differential.rs (target\debug\build\nats-rs/18a0adf6d49c4a6c\out\reference_differential-18
+a0adf6d49c4a6c.exe)
+
+running 8 tests
+S260 WorkQueue JOBS single W1 fetch A(seq1)/B(seq2) pending then clear filters; TERM B first removes seq2 leaves messag
+es1/bytes23/first1/last2 W1 pending1 floor0/0; TERM A then removes seq1 final messages0/bytes0/first3/last2 floor2/2 ac
+kpending0; reference/candidate match: PASS (2 normalized events)
+test s260_workqueue_two_pending_term_after_filter_clear_out_of_order_official_nats_rs_client_reference_differential ... ok
+S261 WorkQueue JOBS single W1 fetch A(seq1)/B(seq2) pending then clear filters; ACK B first removes seq2 leaves message
+s1/bytes23/first1/last2 W1 pending1 floor0/0; TERM A then removes seq1 final messages0/bytes0/first3/last2 floor2/2 ack
+pending0; mixed ACK/TERM after clear reference/candidate match: PASS (2 normalized events)
+test s261_workqueue_mixed_ack_b_then_term_a_after_filter_clear_official_nats_rs_client_reference_differential ... ok
+S262 WorkQueue JOBS single W1 fetch A(seq1)/B(seq2) pending then clear filters; TERM B first removes seq2 leaves messag
+es1/bytes23/first1/last2 W1 pending1 floor0/0; ACK A then removes seq1 final messages0/bytes0/first3/last2 floor2/2 ack
+pending0; reverse mixed TERM/ACK after clear reference/candidate match: PASS (2 normalized events)
+test s262_workqueue_mixed_term_b_then_ack_a_after_filter_clear_official_nats_rs_client_reference_differential ... ok
+S263 WorkQueue JOBS Memory W1 fetch/ACK jobs.one with Nats-Msg-Id workqueue-ack-id removes message (messages0/bytes0/fi
+rst_seq2/last_seq1); republishing same ID jobs.two is still deduplicated to original seq1 duplicate=true and remains un
+stored; dedup entry survives ACK removal; reference/candidate match: PASS
+test s263_workqueue_dedup_id_after_ack_official_nats_rs_client_reference_differential ... ok
+S264 File JOBS WorkQueue W1 publish jobs.one with Nats-Msg-Id file-wq-ack-id fetch/ACK removes message; restart same st
+ore_dir then same ID jobs.two accepted as new seq2 duplicate=false stored messages1/bytes98/first_seq2/last_seq2; File 
+restart has no surviving message from which to rebuild removed-ID dedup record; reference/candidate match: PASS
+test s264_file_workqueue_dedup_id_after_ack_restart_official_nats_rs_client_reference_differential ... ok
+S265 WorkQueue JOBS Memory W1 two queued messages before any fetch; forged pre-delivery ACK seq1 and TERM seq2 are igno
+red by upstream (messages2/bytes76/delivered0), candidate must not remove WorkQueue messages outside delivered pending;
+ subsequent fetch receives both and ACK empties stream; reference/candidate match: PASS (3 normalized events)
+test s265_workqueue_pre_delivery_ack_and_term_are_rejected_official_nats_rs_client_reference_differential ... ok
+S266 WorkQueue JOBS Memory W1 fetch both queued messages; raw official async-nats Client +OK acknowledges seq1 (removes
+ it, leaves messages1/bytes38/first2, floor1/1 pending1); +TERM worker finished with current job terminates seq2 (remov
+es tail, messages0/bytes0/first3, floor2/2 pending0); reference/candidate match: PASS (2 normalized events)
+test s266_workqueue_ok_ack_and_reason_term_retire_pending_official_nats_rs_client_reference_differential ... ok
+S267 WorkQueue JOBS Memory W1 pulls queued message then raw official async-nats Client sends '-NAK 600ms'; early 180ms 
+fetch gets nothing while message remains messages1/bytes39/delivered1/pending1, after 800ms fetch receives redelivery d
+elivered2/consumer_seq2 and ACK empties stream floor2/1 pending0; reference/candidate match: PASS (2 normalized events)
+test s267_workqueue_text_duration_nak_delays_redelivery_official_nats_rs_client_reference_differential ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 222 filtered out; finished in 10.00s
+

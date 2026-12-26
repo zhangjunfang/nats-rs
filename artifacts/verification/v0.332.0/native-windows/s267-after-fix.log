@@ -1,0 +1,19 @@
+cargo :    Compiling nats-rs v0.331.0 (F:\DSH-code\nats-rs)
+所在位置 行:1 字符: 849
++ ... ts-rs.exe'; cargo test --test reference_differential s267_ -- --nocap ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling na...H-code\nats-rs):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.98s
+     Running tests\reference_differential.rs (target\debug\build\nats-rs/18a0adf6d49c4a6c\out\reference_differential-18
+a0adf6d49c4a6c.exe)
+
+running 1 test
+S267 WorkQueue JOBS Memory W1 pulls queued message then raw official async-nats Client sends '-NAK 600ms'; early 180ms 
+fetch gets nothing while message remains messages1/bytes39/delivered1/pending1, after 800ms fetch receives redelivery d
+elivered2/consumer_seq2 and ACK empties stream floor2/1 pending0; reference/candidate match: PASS (2 normalized events)
+test s267_workqueue_text_duration_nak_delays_redelivery_official_nats_rs_client_reference_differential ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 229 filtered out; finished in 2.97s
+

@@ -1,0 +1,139 @@
+cargo :    Compiling nats-rs v0.331.0 (F:\DSH-code\nats-rs)
+所在位置 行:1 字符: 497
++ ... ts-rs.exe'; cargo test --test reference_differential s267_ -- --nocap ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling na...H-code\nats-rs):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 23.86s
+     Running tests\reference_differential.rs (target\debug\build\nats-rs/18a0adf6d49c4a6c\out\reference_differential-18
+a0adf6d49c4a6c.exe)
+
+running 1 test
+
+thread 's267_workqueue_text_duration_nak_delays_redelivery_official_nats_rs_client_reference_differential' (11324) pani
+cked at tests\reference_differential.rs:29039:9:
+S267 mismatch: reference=[
+    Object {
+        "bytes": Number(39),
+        "consumer": Object {
+            "ack_floor_consumer": Number(0),
+            "ack_floor_stream": Number(0),
+            "ack_wait_ms": Number(30000),
+            "delivered_consumer": Number(1),
+            "delivered_stream": Number(1),
+            "durable_name": String("W1"),
+            "filter_subject": String("jobs.*"),
+            "inactive_threshold_ms": Number(0),
+            "name": String("W1"),
+            "num_ack_pending": Number(1),
+            "num_pending": Number(0),
+            "num_redelivered": Number(0),
+            "num_waiting": Number(0),
+            "push_bound": Bool(false),
+            "stream_name": String("JOBS"),
+        },
+        "early_delivery": Null,
+        "first_seq": Number(1),
+        "last_seq": Number(1),
+        "messages": Number(1),
+        "stage": String("early_probe"),
+    },
+    Object {
+        "bytes": Number(0),
+        "consumer": Object {
+            "ack_floor_consumer": Number(2),
+            "ack_floor_stream": Number(1),
+            "ack_wait_ms": Number(30000),
+            "delivered_consumer": Number(2),
+            "delivered_stream": Number(1),
+            "durable_name": String("W1"),
+            "filter_subject": String("jobs.*"),
+            "inactive_threshold_ms": Number(0),
+            "name": String("W1"),
+            "num_ack_pending": Number(0),
+            "num_pending": Number(0),
+            "num_redelivered": Number(0),
+            "num_waiting": Number(0),
+            "push_bound": Bool(false),
+            "stream_name": String("JOBS"),
+        },
+        "delayed_delivery": Object {
+            "consumer_seq": Number(2),
+            "delivered": Number(2),
+            "payload": String("delayed-by-text"),
+            "stream_seq": Number(1),
+        },
+        "first_seq": Number(2),
+        "last_seq": Number(1),
+        "messages": Number(0),
+        "stage": String("after_delay_and_ack"),
+    },
+] candidate=[
+    Object {
+        "bytes": Number(39),
+        "consumer": Object {
+            "ack_floor_consumer": Number(0),
+            "ack_floor_stream": Number(0),
+            "ack_wait_ms": Number(30000),
+            "delivered_consumer": Number(2),
+            "delivered_stream": Number(1),
+            "durable_name": String("W1"),
+            "filter_subject": String("jobs.*"),
+            "inactive_threshold_ms": Number(0),
+            "name": String("W1"),
+            "num_ack_pending": Number(1),
+            "num_pending": Number(0),
+            "num_redelivered": Number(1),
+            "num_waiting": Number(0),
+            "push_bound": Bool(false),
+            "stream_name": String("JOBS"),
+        },
+        "early_delivery": Object {
+            "consumer_seq": Number(2),
+            "delivered": Number(2),
+            "payload": String("delayed-by-text"),
+            "stream_seq": Number(1),
+        },
+        "first_seq": Number(1),
+        "last_seq": Number(1),
+        "messages": Number(1),
+        "stage": String("early_probe"),
+    },
+    Object {
+        "bytes": Number(0),
+        "consumer": Object {
+            "ack_floor_consumer": Number(2),
+            "ack_floor_stream": Number(1),
+            "ack_wait_ms": Number(30000),
+            "delivered_consumer": Number(2),
+            "delivered_stream": Number(1),
+            "durable_name": String("W1"),
+            "filter_subject": String("jobs.*"),
+            "inactive_threshold_ms": Number(0),
+            "name": String("W1"),
+            "num_ack_pending": Number(0),
+            "num_pending": Number(0),
+            "num_redelivered": Number(0),
+            "num_waiting": Number(0),
+            "push_bound": Bool(false),
+            "stream_name": String("JOBS"),
+        },
+        "delayed_delivery": Null,
+        "first_seq": Number(2),
+        "last_seq": Number(1),
+        "messages": Number(0),
+        "stage": String("after_delay_and_ack"),
+    },
+]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test s267_workqueue_text_duration_nak_delays_redelivery_official_nats_rs_client_reference_differential ... FAILED
+
+failures:
+
+failures:
+    s267_workqueue_text_duration_nak_delays_redelivery_official_nats_rs_client_reference_differential
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 229 filtered out; finished in 4.12s
+
+error: test failed, to rerun pass `--test reference_differential`
