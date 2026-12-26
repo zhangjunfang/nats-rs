@@ -1,0 +1,87 @@
+cargo :    Compiling nats-rs v0.335.0 (F:\DSH-code\nats-rs)
+所在位置 行:1 字符: 497
++ ... ts-rs.exe'; cargo test --test reference_differential s271_ -- --nocap ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling na...H-code\nats-rs):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 13.07s
+     Running tests\reference_differential.rs (target\debug\build\nats-rs/901fdd41c633abf5\out\reference_differential-90
+1fdd41c633abf5.exe)
+
+running 1 test
+
+thread 's271_ordinary_pull_request_on_push_consumer_returns_409_official_nats_rs_client_reference_differential' (3552) 
+panicked at tests\reference_differential.rs:29818:9:
+S271 mismatch: reference=[
+    Object {
+        "bytes": Number(64),
+        "consumer": Object {
+            "ack_floor_consumer": Number(0),
+            "ack_floor_stream": Number(0),
+            "ack_wait_ms": Number(30000),
+            "delivered_consumer": Number(0),
+            "delivered_stream": Number(0),
+            "durable_name": String("P1"),
+            "filter_subject": String("orders.new"),
+            "inactive_threshold_ms": Number(0),
+            "name": String("P1"),
+            "num_ack_pending": Number(0),
+            "num_pending": Number(2),
+            "num_redelivered": Number(0),
+            "num_waiting": Number(0),
+            "push_bound": Bool(false),
+            "stream_name": String("ORDERS"),
+        },
+        "error_reply": Object {
+            "has_reply": Bool(false),
+            "payload": String(""),
+            "status": Number(409),
+        },
+        "first_seq": Number(1),
+        "last_seq": Number(2),
+        "messages": Number(2),
+        "stage": String("ordinary_pull_request_on_push_consumer"),
+    },
+] candidate=[
+    Object {
+        "bytes": Number(64),
+        "consumer": Object {
+            "ack_floor_consumer": Number(0),
+            "ack_floor_stream": Number(0),
+            "ack_wait_ms": Number(30000),
+            "delivered_consumer": Number(1),
+            "delivered_stream": Number(1),
+            "durable_name": String("P1"),
+            "filter_subject": String("orders.new"),
+            "inactive_threshold_ms": Number(0),
+            "name": String("P1"),
+            "num_ack_pending": Number(1),
+            "num_pending": Number(1),
+            "num_redelivered": Number(0),
+            "num_waiting": Number(0),
+            "push_bound": Bool(false),
+            "stream_name": String("ORDERS"),
+        },
+        "error_reply": Object {
+            "has_reply": Bool(true),
+            "payload": String("hello"),
+            "status": Null,
+        },
+        "first_seq": Number(1),
+        "last_seq": Number(2),
+        "messages": Number(2),
+        "stage": String("ordinary_pull_request_on_push_consumer"),
+    },
+]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test s271_ordinary_pull_request_on_push_consumer_returns_409_official_nats_rs_client_reference_differential ... FAILED
+
+failures:
+
+failures:
+    s271_ordinary_pull_request_on_push_consumer_returns_409_official_nats_rs_client_reference_differential
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 233 filtered out; finished in 0.78s
+
+error: test failed, to rerun pass `--test reference_differential`

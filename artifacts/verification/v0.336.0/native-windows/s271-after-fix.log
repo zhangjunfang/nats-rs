@@ -1,0 +1,20 @@
+cargo :     Finished `test` profile [unoptimized + debuginfo] target(s) in 0.15s
+所在位置 行:1 字符: 824
++ ... ; exit $a}; cargo test --test reference_differential s271_ -- --nocap ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (    Finished `t...get(s) in 0.15s:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+     Running tests\reference_differential.rs (target\debug\build\nats-rs/901fdd41c633abf5\out\reference_differential-90
+1fdd41c633abf5.exe)
+
+running 1 test
+S271 ORDERS Memory Limits durable push P1 created without delivery-subject interest, two messages queued; raw official 
+async-nats Client publish_with_reply('$JS.API.CONSUMER.MSG.NEXT.ORDERS.P1', inbox, '1'). Upstream nextReq/push check re
+plies status409 Consumer is push based and performs no pull delivery; stream stays messages2/bytes64, consumer delivere
+d0/0/pending2/ackpending0/num_waiting0/push_boundfalse. Candidate must not deliver a message through ordinary MSG.NEXT 
+on a push consumer; reference/candidate match: PASS (1 normalized event)
+test s271_ordinary_pull_request_on_push_consumer_returns_409_official_nats_rs_client_reference_differential ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 233 filtered out; finished in 0.78s
+
