@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.330.0] - 2026-12-26
+
+- **修复未投递 ACK/TERM 误删 WorkQueue 消息（`src/server.rs`）**：上游 `consumer.go` 的 `processAckMsgLocked` 在 `sseq >= o.sseq` 时先拒绝 ACK，`processTermLocked` 复用同一入口，只有被接受的终结才调用 `stream.go` 的 `mset.ackMsg`。候选原先仅凭 ACK subject 的 payload 为空/`+ACK`/`+TERM` 就调用 `js_remove_interest_message_if_acked`，即使该 consumer 对该消息没有 pending；因此发布后、fetch 前伪造匹配格式的 ACK/TERM 会误删 WorkQueue 中尚未投递的消息。现 `js_ack_inner` 返回是否确有被接受的 ACK/TERM 终结了已投递 pending，`js_ack` 仅在该结果为 true 时执行 retention 删除；NAK/WPI、非法 payload 和无 pending 的伪造终结均不删除。这是针对未投递保护的子集修复，不等同于实现完整上游 `needAck`/`noInterest` 多 consumer 算法。
+- **S265 官方 async-nats 参考差分**：Memory `JOBS` WorkQueue、durable explicit pull `W1`（filter `jobs.*`）；发布 `jobs.one=queued-job-one`、`jobs.two=queued-job-two` 后不 fetch，经官方 `async_nats::Client` 直接向 `$JS.ACK.JOBS.W1.1.1.1.1.0` 发送空 ACK、向 `$JS.ACK.JOBS.W1.1.2.2.1.0` 发送 `+TERM`。参考与修复后候选均为 messages2/bytes76/first_seq1/last_seq2/delivered0/pending0；修复前候选误删为 messages0/bytes0/first_seq3/last_seq2。随后 fetch 按序收到两条并 ACK，最终 messages0/bytes0/first_seq3/last_seq2、delivered2/2、ack_floor2/2、num_ack_pending0。3 normalized events PASS；Rust 总 **333**、参考差分 **228/617**（raw2 + official async-nats 226，S40–S265）。
+- **边界与门禁**：仅验证单节点 Memory WorkQueue、单 durable pull consumer、两条未投递消息及发布后 fetch 前的伪造 ACK/TERM；ACK 与 consumer filter 不匹配、多 WorkQueue/Interest consumer 的完整 `noInterest`/`preAcks`、重复 ACK、乱序/延迟 ACK、File、TTL、流控及集群未独立验证。**1.0 仍未达到**，多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.329.0] - 2026-12-26
 
 - **Windows实体机复验最新S264全套332/614**：原生工具链完整`cargo test`各目标0 failed，36+0+6+15+8+20+17+227+3+0=332 passed；reference_differential227/227/358.25s共614 normalized events，实际启动官方Windows v2.15.4 exe与最新候选exe；包含S264 File WorkQueue已ACK删除的Nats-Msg-Id跨重启不恢复（同ID新seq2 duplicate=false），S263 Memory同ID即时dedup对照、S253–S262、filter源码修复与fsync/失败清理快照。原生fmt/clippy all-targets -D warnings exit0。日志`artifacts/verification/v0.329.0/native-windows/`。本轮无src/测试改动，仅版本/证据。

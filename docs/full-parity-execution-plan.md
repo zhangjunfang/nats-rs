@@ -2,12 +2,18 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.329.0）
+## 已验证基线（v0.330.0）
 
-- Rust 测试 296 通过；参考差分 191 测试 / 566 normalized events；官方 async-nats harness 189 个，S40–S228。
+- Rust 测试 **333** 通过；参考差分 **228** 测试 / **617** normalized events；官方 async-nats harness **226** 个，S40–S265。
 - 官方 reference 固定 nats-server v2.15.4，SHA256 `4ef06dde54af54896b9ea41baf3a1a72ff45ef7de4f345ea73e7d9f987086e7c`。
-- 干净 WSL 证据在 `artifacts/verification/v0.329.0/`。
+- 干净 WSL 证据在 `artifacts/verification/v0.330.0/`。
 - v0.167–v0.180见历史；v0.181–v0.183处理discard-new/rollup限制；v0.184实现max_bytes替换判定(S173)；v0.185–v0.188补purge相关证据；v0.189–v0.191扩展wildcard/多filter purge证据；v0.192/193补discard=new替换证据；v0.194实现deny_purge拒绝(S183)；v0.195实现deny_delete拒绝(S184)；v0.196/197实现sealed创建/purge/delete拒绝(S185/186)；v0.198实现不可解封及sealed配置规范化(S187)；v0.199实现deny flags不可取消(S188)；v0.200实现storage类型不可变(S189)；v0.201实现retention不可入/出WorkQueue(S190)；v0.202实现update非法discard_new_per_subject组合拒绝(S191)；v0.203实现create非法discard_new_per_subject组合拒绝(S192)；v0.204为update max_msgs_per_subject<=0分支补官方证据(S193)；v0.205实现allow_msg_ttl不可禁用(S194)；v0.206实现allow_msg_counter不可更改(S195)；v0.207实现allow_msg_schedules创建规范化与不可禁用(S196)；v0.208为schedules+discard=new互斥补官方证据(S197)；v0.209为allow_msg_counter true→false分支补官方证据(S198)；v0.210实现async persist_mode兼容性校验与persist_mode不可更改(S199)；v0.211为CREATE memory async persist拒绝补官方证据(S200)；v0.212为CREATE非正max_msgs_per_subject上限拒绝补官方证据(S201)；v0.213实现UPDATE启用schedules的rollup/purge规范化(S202)；v0.214为UPDATE启用schedules+discard=new互斥补官方证据(S203，无代码改动)。
+
+### 里程碑（S265，未投递 ACK/TERM 不删除 WorkQueue 消息）
+
+- **上游依据**：`server/consumer.go` `processAckMsgLocked` 在 `sseq >= o.sseq && !o.cfg.FlowControl` 时先拒绝 ACK；`processTermLocked` 复用同一入口后再发 advisory。只有被接受的路径才进入 `stream.go` `mset.ackMsg` → `noInterest` 的 WorkQueue 删除。
+- **先失败后修复**：official async-nats 0.53.0 Memory WorkQueue `JOBS`/`W1` 发布两条后不 fetch，经官方 Client 向匹配格式 ACK subject 发布空 ACK 与 `+TERM`；参考保留 messages2/bytes76/delivered0，候选修复前误删 messages0/bytes0/first_seq3。`js_ack_inner` 现在返回是否实际终结了已投递 pending，`js_ack` 仅在该结果为 true 时执行 retention 删除。
+- **验证与边界**：S265 3 normalized events，参考/修复后候选一致，随后 fetch 两条并 ACK 得 delivered2/2、floor2/2、ack_pending0；Rust **333**、参考差分 **228/617**（raw2 + official async-nats 226，S40–S265）。仅 Memory 单 durable explicit pull、两条未投递消息；不覆盖 filter 不匹配 ACK、多 consumer `noInterest`/`preAcks`、重复/乱序/延迟 ACK、File/TTL/流控/集群；**1.0 未达到**。
 
 ### 里程碑（S230，active ephemeral push interest保留）
 

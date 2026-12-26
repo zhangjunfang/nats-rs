@@ -19102,6 +19102,116 @@ async fn run_official_workqueue_single_consumer_out_of_order_ack_suite(
     vec![mid, end]
 }
 
+async fn run_official_workqueue_pre_delivery_ack_suite(
+    binary: &Path,
+    c: u16,
+    m: u16,
+    d: &Path,
+) -> Vec<Value> {
+    let mut child = Command::new(binary);
+    child
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &c.to_string(),
+            "-m",
+            &m.to_string(),
+            "--name",
+            "officialworkqueueearlyack",
+            "--jetstream",
+            "--store_dir",
+            &d.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let _g = ChildGuard(
+        child
+            .spawn()
+            .unwrap_or_else(|e| panic!("start {}: {e}", binary.display())),
+    );
+    connect_with_timeout(c);
+    connect_with_timeout(m);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{c}"))
+        .await
+        .expect("connect");
+    let js = async_nats::jetstream::new(client.clone());
+    let mut stream = js
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "JOBS".into(),
+            subjects: vec!["jobs.*".into()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            retention: async_nats::jetstream::stream::RetentionPolicy::WorkQueue,
+            ..Default::default()
+        })
+        .await
+        .expect("create workqueue");
+    let mut w1: async_nats::jetstream::consumer::PullConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("W1".into()),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            filter_subject: "jobs.*".into(),
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ..Default::default()
+        })
+        .await
+        .expect("W1");
+    official_publish(&js, "jobs.one", b"queued-job-one").await;
+    official_publish(&js, "jobs.two", b"queued-job-two").await;
+    let before = {
+        let i = stream.info().await.expect("info before forged acks");
+        json!({"messages":i.state.messages,"bytes":i.state.bytes,"first_seq":i.state.first_sequence,"last_seq":i.state.last_sequence,"consumer":typed_consumer_snapshot(w1.info().await.expect("W1 before forged acks"))})
+    };
+    // Both subjects are still undelivered for W1. Upstream rejects an ACK or
+    // TERM at or above the consumer's next delivery sequence before it reaches
+    // stream.ackMsg(), so neither message may be removed from the WorkQueue.
+    client
+        .publish("$JS.ACK.JOBS.W1.1.1.1.1.0", bytes::Bytes::from_static(b""))
+        .await
+        .expect("publish forged pre-delivery ACK");
+    client
+        .publish(
+            "$JS.ACK.JOBS.W1.1.2.2.1.0",
+            bytes::Bytes::from_static(b"+TERM"),
+        )
+        .await
+        .expect("publish forged pre-delivery TERM");
+    client.flush().await.expect("flush forged acks");
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let after_forged = {
+        let i = stream.info().await.expect("info after forged acks");
+        json!({"messages":i.state.messages,"bytes":i.state.bytes,"first_seq":i.state.first_sequence,"last_seq":i.state.last_sequence,"consumer":typed_consumer_snapshot(w1.info().await.expect("W1 after forged acks"))})
+    };
+    let mut fetch = w1
+        .fetch()
+        .max_messages(2)
+        .expires(Duration::from_millis(300))
+        .messages()
+        .await
+        .expect("fetch after forged acks");
+    let mut delivered = Vec::new();
+    for _ in 0..2 {
+        let Ok(Some(Ok(message))) =
+            tokio::time::timeout(Duration::from_millis(600), fetch.next()).await
+        else {
+            break;
+        };
+        delivered.push(json!({
+            "subject": message.subject.to_string(),
+            "payload": String::from_utf8_lossy(&message.payload).into_owned()
+        }));
+        official_ack(&client, &message).await;
+    }
+    drop(fetch);
+    tokio::time::sleep(Duration::from_millis(80)).await;
+    let i = stream.info().await.expect("final info after forged acks");
+    vec![
+        json!({"stage":"before_forged_ack","messages":before["messages"],"bytes":before["bytes"],"first_seq":before["first_seq"],"last_seq":before["last_seq"],"consumer":before["consumer"]}),
+        json!({"stage":"after_forged_ack","messages":after_forged["messages"],"bytes":after_forged["bytes"],"first_seq":after_forged["first_seq"],"last_seq":after_forged["last_seq"],"consumer":after_forged["consumer"]}),
+        json!({"stage":"after_fetch_and_ack","delivered":delivered,"messages":i.state.messages,"bytes":i.state.bytes,"first_seq":i.state.first_sequence,"last_seq":i.state.last_sequence,"consumer":typed_consumer_snapshot(w1.info().await.expect("W1 final after forged acks"))}),
+    ]
+}
+
 async fn run_official_workqueue_max_deliver_exhaust_suite(
     binary: &Path,
     c: u16,
@@ -28568,6 +28678,49 @@ async fn s264_file_workqueue_dedup_id_after_ack_restart_official_nats_rs_client_
     assert_eq!(a[0]["after_restart"]["last_seq"], 2);
     eprintln!(
         "S264 File JOBS WorkQueue W1 publish jobs.one with Nats-Msg-Id file-wq-ack-id fetch/ACK removes message; restart same store_dir then same ID jobs.two accepted as new seq2 duplicate=false stored messages1/bytes98/first_seq2/last_seq2; File restart has no surviving message from which to rebuild removed-ID dedup record; reference/candidate match: PASS"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s265_workqueue_pre_delivery_ack_and_term_are_rejected_official_nats_rs_client_reference_differential()
+ {
+    let Some((r, c)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s265");
+    let p = four_ports();
+    let a =
+        run_official_workqueue_pre_delivery_ack_suite(&r, p[0], p[1], &dir.join("reference")).await;
+    let b =
+        run_official_workqueue_pre_delivery_ack_suite(&c, p[2], p[3], &dir.join("candidate")).await;
+    let _ = std::fs::remove_dir_all(dir);
+    if a != b {
+        panic!("S265 mismatch: reference={a:#?} candidate={b:#?}");
+    }
+    assert_eq!(a[0]["messages"], 2);
+    assert_eq!(a[0]["bytes"], 76);
+    assert_eq!(a[1]["messages"], 2);
+    assert_eq!(a[1]["bytes"], 76);
+    assert_eq!(a[1]["first_seq"], 1);
+    assert_eq!(a[1]["last_seq"], 2);
+    assert_eq!(a[1]["consumer"]["num_ack_pending"], 0);
+    assert_eq!(a[1]["consumer"]["delivered_stream"], 0);
+    assert_eq!(a[2]["delivered"].as_array().map(Vec::len), Some(2));
+    assert_eq!(a[2]["delivered"][0]["subject"], "jobs.one");
+    assert_eq!(a[2]["delivered"][0]["payload"], "queued-job-one");
+    assert_eq!(a[2]["delivered"][1]["subject"], "jobs.two");
+    assert_eq!(a[2]["delivered"][1]["payload"], "queued-job-two");
+    assert_eq!(a[2]["messages"], 0);
+    assert_eq!(a[2]["bytes"], 0);
+    assert_eq!(a[2]["first_seq"], 3);
+    assert_eq!(a[2]["last_seq"], 2);
+    assert_eq!(a[2]["consumer"]["delivered_stream"], 2);
+    assert_eq!(a[2]["consumer"]["delivered_consumer"], 2);
+    assert_eq!(a[2]["consumer"]["ack_floor_stream"], 2);
+    assert_eq!(a[2]["consumer"]["ack_floor_consumer"], 2);
+    assert_eq!(a[2]["consumer"]["num_ack_pending"], 0);
+    eprintln!(
+        "S265 WorkQueue JOBS Memory W1 two queued messages before any fetch; forged pre-delivery ACK seq1 and TERM seq2 are ignored by upstream (messages2/bytes76/delivered0), candidate must not remove WorkQueue messages outside delivered pending; subsequent fetch receives both and ACK empties stream; reference/candidate match: PASS (3 normalized events)"
     );
 }
 

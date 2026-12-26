@@ -4854,8 +4854,8 @@ fn ack_reply_subject(
 }
 
 fn js_ack(state: &mut State, subject: &str, payload: &[u8], reply: Option<&str>) {
-    js_ack_inner(state, subject, payload);
-    if matches!(payload, b"" | b"+ACK" | b"+TERM") {
+    let accepted_for_retention = js_ack_inner(state, subject, payload);
+    if accepted_for_retention {
         let tokens: Vec<&str> = subject.split('.').collect();
         if tokens.len() >= 9
             && tokens[0] == "$JS"
@@ -4945,21 +4945,27 @@ fn js_recompute_ack_floor(consumer: &mut JsConsumer) {
         .unwrap_or(consumer.delivered_stream_seq);
 }
 
-fn js_ack_inner(state: &mut State, subject: &str, payload: &[u8]) {
+/// Applies a JetStream ACK/TERM/WPI/NAK control frame.
+///
+/// Returns true only when an accepted ACK/TERM retired a delivered pending
+/// record. Upstream `processAckMsgLocked` rejects a stream sequence at or above
+/// the consumer's next delivery sequence before calling `mset.ackMsg`, so an
+/// ACK/TERM for an undelivered message must not remove it from a WorkQueue.
+fn js_ack_inner(state: &mut State, subject: &str, payload: &[u8]) -> bool {
     let tokens: Vec<&str> = subject.split('.').collect();
     if tokens.len() < 9 || tokens[0] != "$JS" || tokens[1] != "ACK" {
-        return;
+        return false;
     }
     let stream_name = tokens[2];
     let consumer_name = tokens[3];
     let Ok(stream_seq) = tokens[5].parse::<u64>() else {
-        return;
+        return false;
     };
     let Some(stream) = state.js_streams.get_mut(stream_name) else {
-        return;
+        return false;
     };
     let Some(consumer) = stream.consumers.get_mut(consumer_name) else {
-        return;
+        return false;
     };
     consumer.inactive_since = tokio::time::Instant::now();
     let is_push = consumer
@@ -4992,7 +4998,7 @@ fn js_ack_inner(state: &mut State, subject: &str, payload: &[u8]) {
         if redeliver_now && is_push {
             js_push_deliver(state, stream_name, consumer_name);
         }
-        return;
+        return false;
     }
     if payload == b"+WPI" {
         if let Some(pending) = consumer.pending.get_mut(&stream_seq) {
@@ -5001,10 +5007,10 @@ fn js_ack_inner(state: &mut State, subject: &str, payload: &[u8]) {
                 pending.redeliver_at = None;
             }
         }
-        return;
+        return false;
     }
     if !payload.is_empty() && payload != b"+ACK" && payload != b"+TERM" {
-        return;
+        return false;
     }
     if consumer
         .pending
@@ -5016,9 +5022,11 @@ fn js_ack_inner(state: &mut State, subject: &str, payload: &[u8]) {
         if ack_needs_signal {
             js_push_deliver(state, stream_name, consumer_name);
         }
-        return;
+        return true;
     }
+    let mut accepted_for_retention = false;
     if let Some(pending) = consumer.pending.remove(&stream_seq) {
+        accepted_for_retention = true;
         if pending.store_pending {
             js_recompute_ack_floor(consumer);
         }
@@ -5027,6 +5035,7 @@ fn js_ack_inner(state: &mut State, subject: &str, payload: &[u8]) {
     if ack_needs_signal {
         js_push_deliver(state, stream_name, consumer_name);
     }
+    accepted_for_retention
 }
 
 fn handle_js_api(

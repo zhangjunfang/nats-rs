@@ -1,7 +1,15 @@
 # 验证方法与当前版本结果
 
-验证日期：2026-12-25（Asia/Shanghai）。基线：`nats-server v2.15.4`，
+验证日期：2026-12-26（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
+
+## v0.330.0（S265，WorkQueue 未投递 ACK/TERM 不删除）本轮记录
+
+- **范围与代码**：`src/server.rs` 的 `js_ack_inner` 现返回是否确有 ACK/TERM 终结已投递 pending；`js_ack` 仅在该结果为 true 时调用 `js_remove_interest_message_if_acked`。依据为上游 `server/consumer.go` `processAckMsgLocked`（`sseq >= o.sseq` 先拒绝未投递 ACK，`processTermLocked` 复用入口）与 `server/stream.go` `mset.ackMsg`/`noInterest`。这是未投递误删的定向保护，不宣称完整多 consumer `needAck`/`noInterest` 算法已实现。
+- **S265 先失败后修复**：official `async-nats 0.53.0` Memory WorkQueue `JOBS`/durable explicit pull `W1`/`jobs.*` 发布 `jobs.one=queued-job-one`、`jobs.two=queued-job-two` 后不 fetch，直接通过官方 Client 向 `$JS.ACK.JOBS.W1.1.1.1.1.0` 发空 ACK、向 `$JS.ACK.JOBS.W1.1.2.2.1.0` 发 `+TERM`。参考保留 messages2/bytes76/first1/last2/delivered0/pending2；候选修复前 messages0/bytes0/first3/delivered0/pending0，后续 fetch 为空。修复后参考/候选三阶段 3 normalized events 完全一致：伪造后保留两条，fetch 按序收到两条并 ACK 后 messages0/bytes0/first3/last2、delivered2/2、ack_floor2/2、num_ack_pending0。失败与修复后原始日志见 `artifacts/verification/v0.330.0/native-windows/s265-before-fix.log`、`s265-after-fix.log`。
+- **原生 Windows 实体机回归**：rustc 1.101.0、cargo 1.101.0；完整 `cargo test --all-targets --locked` 各目标 **36+0+6+15+8+20+17+228+3 = 333 passed / 0 failed**，`reference_differential` 228/228（52.30s，真实启动官方 Windows v2.15.4 exe 与候选 debug exe），共 **617 normalized events**；`cargo fmt --all --check` 与 `cargo clippy --all-targets --locked -- -D warnings` exit0。原生全量测试运行于仅修改 manifest 版本号 0.329.0→0.330.0 之前，代码与测试相同；日志在 `artifacts/verification/v0.330.0/native-windows/`。宿主的用户 Temp 目录不允许参考进程创建 `jetstream` 子目录，本轮改用 `F:\DSH-code\.tmp\native-s265-runtime`，不修改系统 Temp ACL。
+- **干净 WSL 全量**：`wsl -d Ubuntu -- bash scripts/clean-rust-test.sh` exit0；独立空 `CARGO_HOME`/`CARGO_TARGET_DIR`/`TMP` 工作根 `/tmp/nats-rs-rust-clean.k1ekhG`，使用缓存官方 `nats:2.15.4` Kiri 镜像抽取的 Linux 参考二进制（SHA256 `4ef06dde54af54896b9ea41baf3a1a72ff45ef7de4f345ea73e7d9f987086e7c`，离线复用本地 cargo registry）。rustc/cargo 1.100.1；fmt、clippy all-targets `-D warnings`、version/docs check、release build、Rust 全量 **333 passed / 0 failed**、官方参考差分 **228 passed / 0 failed / 617 normalized events**（S265 在列，S40–S265）均通过。`summary.json` 记录 `clean_work_root_removed_on_exit:true`、`cleanup_exit_status:0`、`official_nats_rs_client_s265:pass`、`s265:3`；证据在 `artifacts/verification/v0.330.0/`。
+- **边界与门禁**：S265 仅单节点 Memory WorkQueue、单 durable explicit pull、两条未投递消息与首次 fetch 前伪造空 ACK/`+TERM`；不证明 ACK 与 filter 不匹配、重复/乱序/延迟 ACK、多 WorkQueue/Interest consumer `noInterest`/`preAcks`、流控、File/TTL、断电与集群语义。**1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## S231记录
 

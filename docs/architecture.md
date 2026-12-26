@@ -1,4 +1,6 @@
-# 架构与并发模型（v0.329.0）
+# 架构与并发模型（v0.330.0）
+
+> 当前增量为 S265：`js_ack_inner` 在 ACK/TERM 实际终结一个已投递 pending 记录时返回 `true`，`js_ack` 只有收到该结果才调用 `js_remove_interest_message_if_acked` 进入 retention 删除。未投递（无 pending）的伪造 ACK/TERM 不改变 WorkQueue 消息。该保护不替代完整上游 `needAck`/`noInterest` 多 consumer 算法；完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准。下文保留历史架构与并发演进记录。
 
 ## 模块
 
