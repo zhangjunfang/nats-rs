@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.333.0] - 2026-12-27
+
+- **实现 `+NXT` ACK-and-next（`src/server.rs`）**：上游 `consumer.go::processAck` 对 `+NXT` 前缀先调用 `processAckMsg` 退休当前 pending，再把剩余字节作为下一次 pull 请求交给 `processNextMsgRequest`，新消息投递到该 ACK 发布的 reply subject，且不向 reply 发送普通空 ACK 回应。候选此前把 `+NXT` 当未知 payload 忽略确认，并走普通 ACK reply 分支向 inbox 发送空消息。现 `js_ack_inner` 将 `+NXT` 计入 ACK 路径（退休 pending 并沿用 S265 retention 门控），`js_ack` 在 ACK/删除完成后调用既有 `js_consumer_next`，以 `tokens[2]/tokens[3]` 和 ACK 发布的 reply 作为新请求目标，参数取 `+NXT` 余下字节，默认 batch=1；`+NXT` 分支不再发送空 ACK reply。
+- **S268 官方 async-nats 参考差分**：Memory WorkQueue `JOBS`/durable explicit pull `W1`（`jobs.*`）预置 `jobs.one=first-job`、`jobs.two=second-job`、`jobs.three=third-job`；先普通 fetch 第一条，再以官方 `async_nats::Client::publish_with_reply(first.reply, inbox, "+NXT")` 发送组合帧。参考/修复后候选从 inbox 收到 `jobs.two=second-job`（delivered1/stream_seq2/consumer_seq2），无普通空 ACK 回复；stream 变为 messages2/bytes69/first2/last3，consumer delivered2/2、ack_floor1/1、num_ack_pending1、num_pending1。修复前候选未删除 seq1（messages3/bytes102/first1）、delivered1/1、floor0/0，inbox 只收到空 ACK 回应。再用官方 Client 对第二条 reply 原始发布 `+ACK`，stream 剩 messages1/bytes35/first3/last3、consumer floor2/2、num_ack_pending0、num_pending1；普通 fetch 第三条并 ACK 后 messages0/bytes0/first4/last3、delivered3/3、floor3/3、pending0、redelivered0。3 normalized events PASS。
+- **验证计数**：Rust 总 **337**（库单元37不变、reference differential230→231）、参考差分 **231/624**（raw2 + official async-nats 229，S40–S268）；S260–S268 定向 9/9、S44 两类 NAK 回归 2/2。
+- **边界与门禁**：差分仅覆盖单节点 Memory WorkQueue、单 durable pull consumer、本地直接 reply inbox、`+NXT` 无参数默认 batch1、下一条消息已存在可立即交付，以及随后普通 fetch/ACK。不覆盖 `+NXT <batch/JSON>` 参数解析与多消息批量、当前无消息时挂起后再发布/超时/心跳、max_request 限制或非法请求 400、push consumer 的 409、`_R_` 路由/请求信息头、无 reply subject、`+TERM`/NAK 变体、多 consumer、File/TTL/流控与集群。**1.0 仍未达到**，多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.332.0] - 2026-12-27
 
 - **修复 `-NAK <duration>` 文本延迟被当作立即重投（`src/server.rs`）**：上游 `consumer.go::processNak` 对 `-NAK` 后的参数先看是否以 `{` 开头：JSON 解析 `ConsumerNakOptions.Delay`，否则调用 Go `time.ParseDuration`。合法正延迟会从 `-ack_wait + delay` 设置 pending 时间并重置 timer，只有非法延迟才退回普通立即 NAK；候选此前只解析 JSON `delay`，把 `-NAK 600ms` 当成立即重投。新增 `js_parse_go_duration`，按 Go `time.ParseDuration` 的整数/小数累计与溢出检查解析 `ns/us/µs/μs/ms/s/m/h`、正负号、组合与小数单位；`js_ack_inner` 的 NAK 路径对文本参数使用该解析器，JSON 延迟按 `i64` 读取并保留非正/非法值立即重投语义。

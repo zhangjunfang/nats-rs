@@ -2,7 +2,7 @@
 
 用户目标在 v0.41.0 要求“测试代码使用 rust 语言”。本页记录 Rust 原生测试、Rust 外部参考差分 harness 与尚未迁移的旧 Python 辅助校验脚本的准确边界。
 
-> **最新状态（v0.332.0）**：全部 Rust 目标 **336 passed / 0 failed**（库单元37 + 授权6 + core15 + governance8 + TLS3 + JetStream20 + monitoring17 + reference differential230）；参考差分 **230 passed，621 normalized events**（2 raw Rust + 228 官方 async-nats harness，S40–S267）。参考与候选均为真实独立进程；S265–S267 在原生 Windows 使用官方 nats-server v2.15.4 exe 与候选 debug exe，干净 WSL 证据见 `artifacts/verification/v0.332.0/`。新增 `go_duration_parser_matches_upstream_examples` 单测19合法/11非法 Go duration 向量。GitHub Actions `.github/workflows/ci.yml` 在 `ubuntu-latest` 上下载并用 SHA-256 校验官方 v2.15.4 Linux 参考二进制，执行 `scripts/clean-rust-test.sh` 并上传验证产物；旧 77 步 Python 辅助脚本不再是 CI 门禁。下文从 v0.41.0 起是历史记录，早期数量（如 v0.131.0 的193）不代表当前基线。
+> **最新状态（v0.333.0）**：全部 Rust 目标 **337 passed / 0 failed**（库单元37 + 授权6 + core15 + governance8 + TLS3 + JetStream20 + monitoring17 + reference differential231）；参考差分 **231 passed，624 normalized events**（2 raw Rust + 229 官方 async-nats harness，S40–S268）。参考与候选均为真实独立进程；S265–S268 在原生 Windows 使用官方 nats-server v2.15.4 exe 与候选 debug exe，干净 WSL 证据见 `artifacts/verification/v0.333.0/`。`+NXT` 差分由官方 Client `publish_with_reply` 发起，并检查投递到 inbox 的 MSG reply ack subject 的 delivered/stream_seq/consumer_seq。GitHub Actions `.github/workflows/ci.yml` 在 `ubuntu-latest` 上下载并用 SHA-256 校验官方 v2.15.4 Linux 参考二进制，执行 `scripts/clean-rust-test.sh` 并上传验证产物；旧 77 步 Python 辅助脚本不再是 CI 门禁。下文从 v0.41.0 起是历史记录，早期数量（如 v0.131.0 的193）不代表当前基线。
 
 ## 1. Rust 原生测试（主要测试代码）
 

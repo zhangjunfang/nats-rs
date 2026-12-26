@@ -1,6 +1,6 @@
-# 架构与并发模型（v0.332.0）
+# 架构与并发模型（v0.333.0）
 
-> 当前增量为 S267：`processNak` 的 `-NAK <duration>` 文本参数由新增 `js_parse_go_duration` 按 Go `time.ParseDuration` 规则解析，合法正延迟写入 pending 的未来 `redeliver_at`，不再误作立即重投；JSON `delay` 继续按整数纳秒读取。`js_ack_inner` 保留 S266 对空/`+ACK`/`+OK` ACK 与任意 `+TERM` 前缀的分类，以及 S265 仅已投递 pending 可触发 WorkQueue retention 删除的门控。`+NXT`、完整 TERM advisory、多 consumer `needAck`/`noInterest`、真实 filestore 与集群仍未实现。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
+> 当前增量为 S268：`+NXT` 由 `js_ack_inner` 作为 ACK 先退休已投递 pending，`js_ack` 在 retention 删除后把余下参数交给 `js_consumer_next`，新消息投递到 ACK 发布的 reply inbox 且不发送普通空 ACK 回应。保留 S267 `-NAK <duration>` 的 Go duration 调度、S266 `+OK`/带原因 `+TERM` 识别与 S265 仅已投递 pending 可触发删除的门控。`+NXT` 的参数化批量/无消息等待/限制错误、push consumer 409、`_R_` 路由、完整 TERM advisory、多 consumer `needAck`/`noInterest`、真实 filestore 与集群仍未实现。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
 
 ## 模块
 

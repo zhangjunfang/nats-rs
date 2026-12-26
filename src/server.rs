@@ -4994,16 +4994,34 @@ fn ack_reply_subject(
 }
 
 fn js_ack(state: &mut State, subject: &str, payload: &[u8], reply: Option<&str>) {
+    let ack_next = payload.starts_with(b"+NXT");
     let accepted_for_retention = js_ack_inner(state, subject, payload);
-    if accepted_for_retention {
-        let tokens: Vec<&str> = subject.split('.').collect();
-        if tokens.len() >= 9
-            && tokens[0] == "$JS"
-            && tokens[1] == "ACK"
-            && let Ok(seq) = tokens[5].parse::<u64>()
+    let tokens: Vec<&str> = subject.split('.').collect();
+    if accepted_for_retention
+        && tokens.len() >= 9
+        && tokens[0] == "$JS"
+        && tokens[1] == "ACK"
+        && let Ok(seq) = tokens[5].parse::<u64>()
+    {
+        js_remove_interest_message_if_acked(state, tokens[2], seq);
+    }
+    if ack_next {
+        if let Some(reply) = reply.filter(|value| !value.is_empty())
+            && tokens.len() >= 9
         {
-            js_remove_interest_message_if_acked(state, tokens[2], seq);
+            // Upstream processAck handles +NXT by ACKing the pending
+            // delivery and then feeding the remaining bytes into a new pull
+            // request whose reply destination is the ACK publish's reply.
+            let _ = js_consumer_next(
+                state,
+                tokens[2],
+                tokens[3],
+                Some(reply),
+                payload.get(4..).unwrap_or_default(),
+                true,
+            );
         }
+        return;
     }
     if let Some(reply) = reply.filter(|value| !value.is_empty()) {
         state.publish_internal(reply, None, b"");
@@ -5160,8 +5178,10 @@ fn js_ack_inner(state: &mut State, subject: &str, payload: &[u8]) -> bool {
     }
     // Upstream processAck accepts an empty payload, "+ACK" or the deprecated
     // "+OK" as an ACK, and any "+TERM" prefix as TERM (the remaining bytes are
-    // the optional termination reason).
-    let is_ack = payload.is_empty() || matches!(payload, b"+ACK" | b"+OK");
+    // the optional termination reason). "+NXT" ACKs first and then requests
+    // the next message(s) through the ACK publish's reply subject.
+    let is_ack =
+        payload.is_empty() || matches!(payload, b"+ACK" | b"+OK") || payload.starts_with(b"+NXT");
     let is_term = payload.starts_with(b"+TERM");
     if !is_ack && !is_term {
         return false;
