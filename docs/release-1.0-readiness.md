@@ -1,8 +1,14 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-27（Asia/Shanghai）
-评估基线：`nats-rs v0.335.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.336.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.336.0 状态更新：普通 MSG.NEXT 对 push consumer 返回 409（S271）
+
+- **问题与修复**：上游 `processNextMsgRequest` 在batch解析/交付/等待前先检查push模式并返回 `409 Consumer is push based`；普通 `MSG.NEXT` 与 `+NXT` 余下请求共用该逻辑。S270只在 `js_ack` 的`+NXT`路径特判，普通 `$JS.API.CONSUMER.MSG.NEXT.ORDERS.P1` 仍经 `js_consumer_next` 错误pull交付。现将push守卫下沉到 `js_consumer_next` 开头：目标consumer有`deliver_subject`时向reply发送精确409并返回 `(None,0,0,false)`，不入waiting/不交付；删除 `js_ack` 重复特判，S270自动复用同一守卫。
+- **S271 官方 async-nats 参考差分**：Memory `ORDERS` Limits、durable push `P1`（deliver_subject未订阅、filter orders.new、显式ACK）不调用 `messages()`，发布 `hello`/`world!!` 得num_pending2。官方 `publish_with_reply("$JS.API.CONSUMER.MSG.NEXT.ORDERS.P1", reply_inbox, "1")`：参考/修复后候选inbox收到status409/空payload/无reply，stream messages2/bytes64/first1/last2，consumer delivered0/0、floor0/0、ackpending0、num_pending2、num_waiting0、delivered0、redelivered0、push_boundfalse。修复前候选把 `orders.new=hello` 普通pull交付到inbox（有ack reply），delivered1/1、ackpending1、num_pending1。修复后1 normalized event PASS。
+- **验证与边界**：Rust总 **340**、参考差分 **234/628**（raw2 + official async-nats 232，S40–S271）；S260–S269定向10/10、S270回归1/1、S271 1/1、S44回归2/2。仅Memory Limits单durable push无delivery订阅、两条未推送、本地数字1请求；malformed/其他batch在push上是否先409未差分（实现先检查push）、路由、delivery interest并发、queue push、File/TTL/流控/集群未覆盖。**仍未达到1.0**；多语言矩阵、集中重构、性能A/B门禁不启动。
 
 ## v0.335.0 状态更新：push consumer 的 +NXT 在 ACK 后返回 409（S270）
 
@@ -121,7 +127,7 @@
 
 **未达到 1.0 release；不创建 `v1.0.0` 标签或 release，继续 `0.x` 增量版本。**
 
-当前已对齐的是单节点内存子集和受限的 File storage 自定义JSON快照/计费/durable pull+push consumer 恢复子集，而不是 `nats-server v2.15.4` 的可替代实现。已通过官方 Rust `async-nats 0.53.0` 客户端的参考差分（S40–S270，231 个官方客户端 harness）证明已实现路径的协议/监控/状态机子集行为一致；但多个生产核心能力仍缺失，不能把子集零误差外推为全量 1:1。
+当前已对齐的是单节点内存子集和受限的 File storage 自定义JSON快照/计费/durable pull+push consumer 恢复子集，而不是 `nats-server v2.15.4` 的可替代实现。已通过官方 Rust `async-nats 0.53.0` 客户端的参考差分（S40–S271，232 个官方客户端 harness）证明已实现路径的协议/监控/状态机子集行为一致；但多个生产核心能力仍缺失，不能把子集零误差外推为全量 1:1。
 
 ## 门槛矩阵
 
@@ -142,7 +148,7 @@
 
 ## 执行门禁
 
-1. **当前已通过**：Rust 原生测试 + 官方 `async-nats 0.53.0` 对官方 `nats-server v2.15.4` 的参考差分；干净 WSL 环境每版重跑，证据在 `artifacts/verification/v0.335.0/summary.json`。
+1. **当前已通过**：Rust 原生测试 + 官方 `async-nats 0.53.0` 对官方 `nats-server v2.15.4` 的参考差分；干净 WSL 环境每版重跑，证据在 `artifacts/verification/v0.336.0/summary.json`。
 2. **1.0 前置**：补齐持久化、集群、完整 JetStream、完整账户安全/传输/配置与监控等 P0 能力，并用官方参考差分覆盖核心业务场景；在此之前不得把 `0.x` 或局部通过称为 1.0。
 3. **达到 1.0 后**：执行多语言官方客户端测试并修复暴露的问题；随后集中重构；之后执行性能 A/B 与各场景阈值，全部有干净可复现证据后再发布 `1.0.0`。
 4. 本评估不改变当前每轮的发布流程：保持 `0.x` 版本、代码/文档/标签同步、干净 WSL 验证、推送 GitHub。

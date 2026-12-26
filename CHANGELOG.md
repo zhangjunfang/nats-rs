@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.336.0] - 2026-12-27
+
+- **修复普通 `MSG.NEXT` 向 push consumer 错误交付（`src/server.rs`）**：上游 `consumer.go::processNextMsgRequest` 在任何参数解析/交付/等待队列前先检查 `o.isPushMode()`，push consumer 向请求 reply 返回 `409 Consumer is push based`；普通 pull API 请求与 `+NXT` 余下请求都经过该逻辑。S270 仅在 `js_ack` 的 `+NXT` 分支做了特判，普通 `$JS.API.CONSUMER.MSG.NEXT.<stream>.<push>` 仍进入 `js_consumer_next` 并把消息以 pull 方式交付。现在将 push 检查下沉到共享入口 `js_consumer_next` 开头（在读取 batch/立即交付/入 waiting 之前）：若目标 consumer 有 `deliver_subject`，向 reply 发送精确 `NATS/1.0 409 Consumer is push based\r\n\r\n` 并返回 `(None,0,0,false)`；删除 `js_ack` 中重复特判，S270 `+NXT` 路径自动复用该守卫。
+- **S271 官方 async-nats 参考差分**：Memory `ORDERS` Limits stream、durable push `P1`（`deliver_subject` 为未订阅 inbox、filter `orders.new`、显式ACK）不调用 typed `messages()`，发布 `hello`/`world!!` 两条使 push consumer 有 `num_pending2`。经官方 `async_nats::Client::publish_with_reply("$JS.API.CONSUMER.MSG.NEXT.ORDERS.P1", reply_inbox, "1")`：参考/修复后候选 inbox 收到 status409、payload空、无reply；stream保持messages2/bytes64/first1/last2，consumer delivered0/0、ack_floor0/0、num_ack_pending0、num_pending2、num_waiting0、num_redelivered0、push_bound=false。修复前候选把 `orders.new=hello` 作为普通 pull 消息投递给 inbox（有ack reply、status无），consumer delivered1/1、num_ack_pending1、num_pending1。修复后参考/候选 1 normalized event PASS。
+- **验证计数**：Rust 总 **340**（库单元37不变、reference differential233→234）、参考差分 **234/628**（raw2 + official async-nats 232，S40–S271）；S260–S269 定向10/10、S270 `+NXT` 回归1/1、S271 1/1、S44 两类NAK回归2/2。
+- **边界与门禁**：仅验证 Memory Limits 单 durable push、无 deliver_subject 订阅、两条未推送消息、普通本地 `MSG.NEXT` 数字 `"1"`、返回409且无 pull 交付；未独立差分 malformed JSON/其他 batch 文本在 push 上是否仍先409（当前实现先检查push，符合上游首步但未测）、路由pull请求、queue push consumer、带deliver_subject interest的push并发、File/TTL/流控与集群。**1.0仍未达到**，多语言矩阵、集中重构、性能A/B后置门禁不启动。
+
 ## [0.335.0] - 2026-12-27
 
 - **修复 push consumer 上的 `+NXT` 未返回 409（`src/server.rs`）**：上游 `processAck` 的 `+NXT` 分支先执行 ACK，再调用 `processNextMsgRequest`；后者第一步检查 `o.isPushMode()`，push consumer 向请求 reply 发送 `NATS/1.0 409 Consumer is push based` 并返回，不创建 pull waiting。候选此前 ACK 后仍将 `+NXT` 交给 `js_consumer_next`，给 push consumer 增加 pull waiter（`num_waiting=1`），inbox 收不到 409。现 `js_ack` 在处理 `+NXT` 时检查该 consumer 配置是否存在 `deliver_subject`：若是 push 且 ACK 发布带非空 reply，则向 reply 发送精确 `NATS/1.0 409 Consumer is push based` 状态并提前返回；ACK 已先行应用，与上游顺序一致。

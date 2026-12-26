@@ -1,6 +1,6 @@
-# 架构与并发模型（v0.335.0）
+# 架构与并发模型（v0.336.0）
 
-> 当前增量为 S270：`js_ack` 的 `+NXT` 路径在 ACK 退休/删除后检查目标 consumer 是否为 push（存在 `deliver_subject`）；若为 push，则向 ACK 发布的非空 reply 发送 `NATS/1.0 409 Consumer is push based` 并提前返回，不调用 `js_consumer_next`、不增加 pull waiting。pull consumer 继续走 S269 的 JSON/纯整数 batch 分流、S268 的 reply-inbox 交付与无空 ACK。普通 `MSG.NEXT` 对 push 的 409、负/零/溢出数字、非法JSON、等待/超时/心跳/限制错误、路由、多 consumer、真实 filestore 与集群仍未实现。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
+> 当前增量为 S271：push consumer 的409检查集中在共享入口 `js_consumer_next` 开头：若目标 consumer 配置 `deliver_subject`，在读取batch/交付/入waiting前向非空reply发送 `NATS/1.0 409 Consumer is push based` 并返回。普通 `MSG.NEXT` 与 `js_ack` 的 `+NXT` 余下请求都走该入口；`+NXT` 仍在调用前先应用ACK/retention。pull consumer 继续 S269 JSON/整数batch分流、S268 reply-inbox交付与无空ACK。负/零/溢出数字、非法JSON、等待/超时/心跳/限制错误、路由、多consumer、真实filestore与集群仍未实现。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
 
 ## 模块
 

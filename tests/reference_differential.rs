@@ -19940,6 +19940,115 @@ async fn run_official_push_ack_next_error_suite(
     })]
 }
 
+async fn run_official_pull_request_on_push_error_suite(
+    binary: &Path,
+    c: u16,
+    m: u16,
+    d: &Path,
+) -> Vec<Value> {
+    let mut child = Command::new(binary);
+    child
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &c.to_string(),
+            "-m",
+            &m.to_string(),
+            "--name",
+            "officialpullrequestonpusherror",
+            "--jetstream",
+            "--store_dir",
+            &d.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let _g = ChildGuard(
+        child
+            .spawn()
+            .unwrap_or_else(|e| panic!("start {}: {e}", binary.display())),
+    );
+    connect_with_timeout(c);
+    connect_with_timeout(m);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{c}"))
+        .await
+        .expect("connect");
+    let js = async_nats::jetstream::new(client.clone());
+    let mut stream = js
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".into(),
+            subjects: vec!["orders.*".into()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("create memory stream");
+    official_publish(&js, "orders.new", b"hello").await;
+    official_publish(&js, "orders.new", b"world!!").await;
+    let deliver_subject = client.new_inbox().to_string();
+    let mut consumer: async_nats::jetstream::consumer::PushConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::push::Config {
+            durable_name: Some("P1".into()),
+            deliver_subject,
+            filter_subject: "orders.new".into(),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ..Default::default()
+        })
+        .await
+        .expect("create push consumer P1 without delivery interest");
+    let reply_inbox = client.new_inbox();
+    let mut replies = client
+        .subscribe(reply_inbox.clone())
+        .await
+        .expect("subscribe MSG.NEXT reply inbox");
+    client.flush().await.expect("flush MSG.NEXT reply inbox");
+    // Upstream processNextMsgRequest handles both MSG.NEXT and the +NXT
+    // remainder; a push consumer must receive 409 and must not deliver a
+    // message through this pull request.
+    client
+        .publish_with_reply(
+            "$JS.API.CONSUMER.MSG.NEXT.ORDERS.P1",
+            reply_inbox,
+            bytes::Bytes::from_static(b"1"),
+        )
+        .await
+        .expect("publish MSG.NEXT to push consumer");
+    client
+        .flush()
+        .await
+        .expect("flush MSG.NEXT to push consumer");
+    let response = match tokio::time::timeout(Duration::from_millis(800), replies.next()).await {
+        Ok(Some(message)) => Some(message),
+        _ => None,
+    };
+    let response_snapshot = response.as_ref().map(|message| {
+        json!({
+            "status": message.status.map(|status| status.as_u16()),
+            "payload": String::from_utf8_lossy(&message.payload).into_owned(),
+            "has_reply": message.reply.is_some()
+        })
+    });
+    tokio::time::sleep(Duration::from_millis(80)).await;
+    let i = stream
+        .info()
+        .await
+        .expect("stream info after MSG.NEXT on push");
+    let info = consumer
+        .info()
+        .await
+        .expect("P1 info after MSG.NEXT on push");
+    vec![json!({
+        "stage": "ordinary_pull_request_on_push_consumer",
+        "error_reply": response_snapshot,
+        "messages": i.state.messages,
+        "bytes": i.state.bytes,
+        "first_seq": i.state.first_sequence,
+        "last_seq": i.state.last_sequence,
+        "consumer": typed_consumer_snapshot(info)
+    })]
+}
+
 async fn run_official_workqueue_max_deliver_exhaust_suite(
     binary: &Path,
     c: u16,
@@ -29689,6 +29798,44 @@ async fn s270_push_consumer_ack_next_returns_409_after_ack_official_nats_rs_clie
     assert_eq!(a[0]["consumer"]["num_redelivered"], 0);
     eprintln!(
         "S270 ORDERS Memory Limits push durable P1 receives hello/world!!; raw official async-nats Client publish_with_reply(first.reply, inbox, '+NXT'). Upstream applies the ACK (ack_floor1/1, num_ack_pending1) then rejects pull-style next request on push consumer with 409 reply status on inbox and num_waiting0; stream still messages2/bytes64. Candidate must not queue a pull waiter or deliver via reply inbox on a push consumer; reference/candidate match: PASS (1 normalized event)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s271_ordinary_pull_request_on_push_consumer_returns_409_official_nats_rs_client_reference_differential()
+ {
+    let Some((r, c)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s271");
+    let p = four_ports();
+    let a =
+        run_official_pull_request_on_push_error_suite(&r, p[0], p[1], &dir.join("reference")).await;
+    let b =
+        run_official_pull_request_on_push_error_suite(&c, p[2], p[3], &dir.join("candidate")).await;
+    let _ = std::fs::remove_dir_all(dir);
+    if a != b {
+        panic!("S271 mismatch: reference={a:#?} candidate={b:#?}");
+    }
+    assert_eq!(a[0]["error_reply"]["status"], 409);
+    assert_eq!(a[0]["error_reply"]["payload"], "");
+    assert_eq!(a[0]["error_reply"]["has_reply"], false);
+    assert_eq!(a[0]["messages"], 2);
+    assert_eq!(a[0]["bytes"], 64);
+    assert_eq!(a[0]["first_seq"], 1);
+    assert_eq!(a[0]["last_seq"], 2);
+    assert_eq!(a[0]["consumer"]["name"], "P1");
+    assert_eq!(a[0]["consumer"]["push_bound"], false);
+    assert_eq!(a[0]["consumer"]["delivered_stream"], 0);
+    assert_eq!(a[0]["consumer"]["delivered_consumer"], 0);
+    assert_eq!(a[0]["consumer"]["ack_floor_stream"], 0);
+    assert_eq!(a[0]["consumer"]["ack_floor_consumer"], 0);
+    assert_eq!(a[0]["consumer"]["num_ack_pending"], 0);
+    assert_eq!(a[0]["consumer"]["num_pending"], 2);
+    assert_eq!(a[0]["consumer"]["num_waiting"], 0);
+    assert_eq!(a[0]["consumer"]["num_redelivered"], 0);
+    eprintln!(
+        "S271 ORDERS Memory Limits durable push P1 created without delivery-subject interest, two messages queued; raw official async-nats Client publish_with_reply('$JS.API.CONSUMER.MSG.NEXT.ORDERS.P1', inbox, '1'). Upstream nextReq/push check replies status409 Consumer is push based and performs no pull delivery; stream stays messages2/bytes64, consumer delivered0/0/pending2/ackpending0/num_waiting0/push_boundfalse. Candidate must not deliver a message through ordinary MSG.NEXT on a push consumer; reference/candidate match: PASS (1 normalized event)"
     );
 }
 

@@ -3,6 +3,15 @@
 验证日期：2026-12-27（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.336.0（S271，普通 MSG.NEXT 对 push consumer 返回 409）本轮记录
+
+- **范围与代码**：`src/server.rs::js_consumer_next` 在解析batch/交付/入waiting前先检查目标consumer是否有 `deliver_subject`；为push时向reply发送精确 `NATS/1.0 409 Consumer is push based\r\n\r\n` 并返回 `(None,0,0,false)`。普通 `MSG.NEXT` 与 `js_ack` 的 `+NXT` 余下请求共用该入口；移除 `js_ack` 中S270重复特判，S270回归确认 `+NXT` 仍先ACK再经共享guard得到409。
+- **S271 先失败后修复**：official `async-nats 0.53.0` Memory `ORDERS` Limits/durable push `P1`（deliver_subject未订阅、filter `orders.new`、显式ACK）不调用 `messages()`，发布 `hello`/`world!!` 得 `num_pending2`。官方 `publish_with_reply("$JS.API.CONSUMER.MSG.NEXT.ORDERS.P1", reply_inbox, "1")`：参考/修复后候选 inbox 收到 status409、payload空、无reply；stream messages2/bytes64/first1/last2，consumer delivered0/0、ack_floor0/0、num_ack_pending0、num_pending2、num_waiting0、num_redelivered0、push_bound=false。修复前候选错误将 `orders.new=hello` 作为pull消息交付到inbox（有ack reply、status无），consumer delivered1/1、ackpending1、num_pending1。修复后1 normalized event PASS；日志在 `artifacts/verification/v0.336.0/native-windows/s271-before-fix.log`、`s271-after-fix.log`。
+- **定向回归**：原生 S260–S269定向10/10、S270 `+NXT`回归1/1、S2711/1、S44两类NAK回归2/2；日志在 `native-windows/s271-s26-regression.log`、`s271-s270-regression.log`、`s271-after-fix.log`、`s271-s44-regression.log`。
+- **原生 Windows 实体机回归**：rustc/cargo 1.101.0；完整 `cargo test --all-targets --locked` 各目标 **37+0+6+15+8+20+17+234+3 = 340 passed / 0 failed**，`reference_differential` 234/234（53.15s，真实启动官方 Windows v2.15.4 exe 与候选 debug exe），共 **628 normalized events**；fmt/clippy all-targets `-D warnings` exit0。原生全量测试运行在仅修改 manifest 版本号 0.335.0→0.336.0 之前，代码与测试相同；证据在 `artifacts/verification/v0.336.0/native-windows/`，临时运行目录为 `F:\DSH-code\.tmp\native-s271-runtime`。
+- **干净 WSL 全量**：`wsl -d Ubuntu -- bash scripts/clean-rust-test.sh` exit0；独立空 `CARGO_HOME`/`CARGO_TARGET_DIR`/`TMP` 工作根 `/tmp/nats-rs-rust-clean.LG2feY`，官方 Linux 参考二进制由缓存 `nats:2.15.4` Kiri 官方镜像提取，SHA256 `4ef06dde54af54896b9ea41baf3a1a72ff45ef7de4f345ea73e7d9f987086e7c`，离线复用本地 cargo registry。rustc/cargo 1.100.1；fmt、clippy all-targets `-D warnings`、version/docs check、release build、Rust 全量 **340 passed / 0 failed**、官方参考差分 **234 passed / 0 failed / 628 normalized events**（S40–S271）通过。`summary.json` 记录 `clean_work_root_removed_on_exit:true`、`cleanup_exit_status:0`、`official_nats_rs_client_s271:pass`、`s271:1`；证据在 `artifacts/verification/v0.336.0/`。
+- **边界与门禁**：S271仅Memory Limits单durable push、无delivery订阅、两条未推送、本地数字`1`普通MSG.NEXT、409且无pull交付；未独立差分malformed JSON/其他batch文本在push上仍先409（实现先检查push，符合上游首步）、路由pull、queue push、带deliver interest的推送并发、File/TTL/流控、断电与集群。**1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.335.0（S270，push consumer 的 +NXT 在 ACK 后返回 409）本轮记录
 
 - **范围与代码**：`src/server.rs::js_ack` 的 `+NXT` 路径在 ACK/retention 删除后检查目标 consumer 是否配置 `deliver_subject`；若为 push 且有非空 reply，向 reply 发送精确 `NATS/1.0 409 Consumer is push based\r\n\r\n` 并提前返回，不调用 `js_consumer_next`、不增加 pull waiting。对应上游 `processAck` 先 ACK、`processNextMsgRequest` 首步 `isPushMode()` 发409的顺序。
