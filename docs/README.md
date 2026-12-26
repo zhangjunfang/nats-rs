@@ -76,11 +76,11 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 
 ## 当前版本
 
-- Rust 包/标签：`v0.343.0`
+- Rust 包/标签：`v0.344.0`
 - 行为目标：`nats-server v2.15.4`
 - 上游提交：`0045630c9d65e23d6173642b071d4c5d78d0de87`
 - INFO 中 `version` 字段：`2.15.4`，表示该协议兼容目标；Rust 产物版本由 `nats-rs --version` 报告。
-- 当前增量 S278：新增官方 async-nats `+NXT 2` 部分batch等待→逐条发布两次唤醒→分别ACK四阶段参考差分（4 normalized events）。候选现有等待器先扣余量1、保留`num_waiting1`，第二条到达后完成并清零；参考/候选一致，**本轮无生产代码改动**。覆盖消息/字节/交付/floors/ackpending等待计数转换；保留S277默认batch1长轮询、S276常见JSON语法描述、S275数值原文、S274真实wire文本/输入顺序、S273字段校验与S265–S272各项修复。仅单节点 Memory 单consumer子集，依据、边界与计数见 [CHANGELOG](../CHANGELOG.md)、[就绪评估](release-1.0-readiness.md) 与 [追踪索引](traceability.md)。
+- 当前增量 S279：新增官方 async-nats `+NXT {"batch":2,"expires":500000000}` 部分等待→首条交付→到期408→ACK四阶段参考差分（4 normalized events）。候选现有到期逻辑对剩余槽位发 `Request Timeout`/`Nats-Pending-Messages:1`/`Nats-Pending-Bytes:0`并清等待计数，同时保留已交付未ACK的seq2；参考/候选一致，**本轮无生产代码改动**。保留S278部分batch余量、S277默认batch1长轮询、S276常见JSON语法描述、S275数值原文、S274真实wire文本/输入顺序、S273字段校验与S265–S272各项修复。仅单节点 Memory 单consumer子集，依据、边界与计数见 [CHANGELOG](../CHANGELOG.md)、[就绪评估](release-1.0-readiness.md) 与 [追踪索引](traceability.md)。
 - 历史逐版本 File consumer、retention、WorkQueue 与快照改动及边界以 [CHANGELOG](../CHANGELOG.md) 和各版验证证据为准；当前基线见文首版本与 [traceability.md](traceability.md)。
 - v0.1.0 至 v0.51.0 的场景文档与验证证据仍在仓库历史及各自 `artifacts/verification/` 目录中保留。
 - 未实现范围与后续轮次计划见[验证与覆盖边界](verification.md#未实现范围)。

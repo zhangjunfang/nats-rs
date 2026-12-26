@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.344.0] - 2026-12-27
+
+- **S279 官方 async-nats `+NXT` 部分batch等待超时差分（无生产代码改动）**：验证`expires`作用于整个等待请求，首条交付只消耗batch余量/保留到期时间，到期后对剩余槽位发408及pending计数，而已经交付但未ACK的消息仍留在consumer pending中。Memory WorkQueue `JOBS`/durable pull `W1`先仅发布`jobs.one=first-job`，官方fetch后raw官方Client `publish_with_reply(first.reply, inbox, "+NXT {\"batch\":2,\"expires\":500000000}")`。参考/候选先ACK/删除seq1；80ms无提前回复，messages0/bytes0/first2/last1、delivered1/1、floor1/1、ackpending0、num_pending0、num_waiting1。发布`jobs.two=second-job`：inbox收到jobs.two/second-job/有ack reply/无status；messages1/bytes34/first2/last2、delivered2/2、floor1/1、ackpending1、num_waiting1（剩余槽位1仍待到期）。到期后inbox收到status408、description `Request Timeout`、空payload、无reply，headers `Nats-Pending-Messages:1`/`Nats-Pending-Bytes:0`；stream仍messages1/bytes34/first2/last2，consumer delivered2/2、ackpending1、num_waiting0（未ACK交付未被超时清除）。对该交付reply raw `+ACK`后messages0/bytes0/first3/last2、delivered2/2、floor2/2、ackpending0、num_pending0、num_waiting0。四阶段参考/候选均一致，**4 normalized events PASS**；现有等待到期/合并交付逻辑无需修改，不宣称修复生产差异。
+- **验证与计数**：Rust总 **349**（库单元38不变、reference differential241→242）；参考差分 **242/644**（raw2 + official async-nats 240，S40–S279）。测试断言服务端真实header/description、pending计数及超时后未ACK交付保留；没有生产源码改动。
+- **边界与门禁**：仅一个batch2等待请求在500ms到期前收到1条的情况；无idle_heartbeat/no_wait/max_bytes、到期前多条混合、超时后迟到消息、取消/断连、多waiter优先级/公平轮转/priority groups；不改变等待队列、到期调度、心跳、流控、路由、多consumer、File/TTL或集群实现。**1.0仍未达到**，多语言矩阵、集中重构、性能A/B后置门禁不启动。
+
 ## [0.343.0] - 2026-12-27
 
 - **S278 官方 async-nats `+NXT 2` 部分batch等待余量→再次唤醒差分（无生产代码改动）**：S277只验证默认batch1，本轮验证一次等待请求需要两条消息、分两次发布时等待余量保留与再次交付。Memory WorkQueue `JOBS`/durable pull `W1`先仅发布`jobs.one=first-job`，官方fetch后raw官方Client `publish_with_reply(first.reply, inbox, "+NXT 2")`。参考/候选先ACK/删除seq1，100ms无提前回复；等待态messages0/bytes0/first2/last1、delivered1/1、floor1/1、ackpending0、num_pending0、num_waiting1。发布`jobs.two=second-job`：inbox收到该消息并带ack reply、无status；messages1/bytes34/first2/last2、delivered2/2、ackpending1、num_waiting仍1（余量1）。再发布`jobs.three=third-job`：inbox收到第二条并完成batch，messages2/bytes69/first2/last3、delivered3/3、ackpending2、num_waiting0。分别对两条交付reply raw `+ACK`后messages0/bytes0/first4/last3、delivered3/3、floor3/3、ackpending0、num_pending0、num_waiting0。四阶段参考/候选均一致，**4 normalized events PASS**；候选现有`js_service_pull_waiters`余量扣减/保留/再次唤醒无需修改，不宣称修复已存在的生产差异。
