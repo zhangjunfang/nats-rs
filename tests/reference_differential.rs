@@ -19068,6 +19068,15 @@ async fn run_official_workqueue_single_consumer_out_of_order_ack_suite(
     let b = official_pull_any(&w1).await;
     assert_eq!(a.payload.as_ref(), b"A");
     assert_eq!(b.payload.as_ref(), b"B");
+    let _cleared: async_nats::jetstream::consumer::PullConsumer = stream
+        .update_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("W1".into()),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ..Default::default()
+        })
+        .await
+        .expect("clear W1 filter with two pending messages");
     official_ack(&client, &b).await;
     tokio::time::sleep(Duration::from_millis(80)).await;
     let i1 = stream.info().await.expect("after second ack");
@@ -27878,7 +27887,7 @@ async fn s251_workqueue_single_consumer_out_of_order_ack_removes_individually_of
     assert_eq!(a[1]["consumer"]["ack_floor_consumer"], 2);
     assert_eq!(a[1]["consumer"]["num_ack_pending"], 0);
     eprintln!(
-        "S251 WorkQueue JOBS single W1 fetch A(seq1)/B(seq2); ACK B first removes seq2 leaves messages1/bytes23/first1/last2, W1 pending1 floor0/0; ACK A then removes seq1 final messages0/bytes0/first3/last2 W1 floor2/2 ackpending0; reference/candidate match: PASS"
+        "S251 WorkQueue JOBS single W1 fetch A(seq1)/B(seq2) as two pending then clear filters; pending both survive; ACK B first removes seq2 leaves messages1/bytes23/first1/last2, W1 pending1 floor0/0; ACK A then removes seq1 final messages0/bytes0/first3/last2 W1 floor2/2 ackpending0; reference/candidate match: PASS"
     );
 }
 
