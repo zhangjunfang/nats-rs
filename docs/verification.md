@@ -3,6 +3,15 @@
 验证日期：2026-12-27（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.343.0（S278，`+NXT 2`部分batch等待余量/再次唤醒验证，无生产代码改动）本轮记录
+
+- **范围与结论**：本轮只扩展官方客户端参考验证，**没有修改生产Rust源码**。候选现有`js_consumer_next`+`js_service_pull_waiters`在首条交付后扣减`remaining`、保留等待器、下次发布再次唤醒的路径，在该batch2场景已与参考一致，不把本轮描述为修复既有生产差异。
+- **S278 官方 async-nats 四阶段**：Memory WorkQueue `JOBS`/durable explicit pull `W1`先只发布`jobs.one=first-job`，官方fetch后`publish_with_reply(first.reply, inbox, "+NXT 2")`。阶段1：先ACK/删除seq1，100ms无提前回复，messages0/bytes0/first2/last1、delivered1/1、floor1/1、ackpending0、num_pending0、num_waiting1。阶段2：官方JetStream publish `jobs.two=second-job`，inbox交付jobs.two/second-job/有ack reply/无status；messages1/bytes34/first2/last2、delivered2/2、ackpending1、num_waiting1（余量1）。阶段3：发布`jobs.three=third-job`，inbox第二条交付完成batch；messages2/bytes69/first2/last3、delivered3/3、ackpending2、num_waiting0。阶段4：对两条交付reply分别raw `+ACK`，80ms后messages0/bytes0/first4/last3、delivered3/3、floor3/3、ackpending0、num_pending0、num_waiting0。四阶段参考/候选一致，**4 normalized events PASS**；日志 `native-windows/s278-partial-batch-wait-regression.log`。
+- **测试预期修正**：首次定向运行reference/candidate快照已一致；仅测试作者将两条消息累计stream bytes断言写为68，而参考与候选均返回69，纠正测试断言后通过，非生产缺陷。
+- **原生 Windows 实体机回归**：rustc/cargo 1.101.0；`cargo test --all-targets --locked` 各目标 **38+0+6+15+8+20+17+241+3 = 348 passed / 0 failed**，`reference_differential` 241/241（53.88s，真实启动官方Windows v2.15.4 exe与候选debug exe），共 **640 normalized events**；fmt、clippy all-targets `-D warnings` exit0。生产源码与v0.342.0相同；原生全量运行在仅修改manifest版本0.342.0→0.343.0之前。证据在 `artifacts/verification/v0.343.0/native-windows/`，临时运行目录 `F:\DSH-code\.tmp\native-s278-runtime`。
+- **干净 WSL 全量**：`wsl -d Ubuntu -- bash scripts/clean-rust-test.sh` exit0；独立空 `CARGO_HOME`/`CARGO_TARGET_DIR`/`TMP` 工作根 `/tmp/nats-rs-rust-clean.VxXavU`，官方Linux参考二进制由缓存 `nats:2.15.4` Kiri官方镜像提取，SHA256 `4ef06dde54af54896b9ea41baf3a1a72ff45ef7de4f345ea73e7d9f987086e7c`，离线复用本地cargo registry。rustc/cargo 1.100.1；fmt、clippy all-targets `-D warnings`、version/docs check、release build、Rust全量 **348 passed / 0 failed**、官方参考差分 **241 passed / 0 failed / 640 normalized events**（S40–S278）通过。`summary.json` 记录 `clean_work_root_removed_on_exit:true`、`cleanup_exit_status:0`、`official_nats_rs_client_s278:pass`、`s278:4`；证据在 `artifacts/verification/v0.343.0/`。
+- **边界与门禁**：仅空等待队列→逐条发布2条完成batch，无expires/idle_heartbeat/no_wait/max_bytes、部分batch后超时/取消/断连/多waiter公平轮转/priority groups；不改变等待队列、过期、心跳、流控、路由、多consumer、File/TTL、断电与集群实现。**1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.342.0（S277，`+NXT`长轮询等待→交付→ACK验证，无生产代码改动）本轮记录
 
 - **范围与结论**：本轮只扩展官方客户端参考验证，**没有修改生产Rust源码**。候选已有`js_consumer_next`等待注册、内部发布触发`js_service_pull_waiters_for_stream`唤醒与ACK退休路径在默认batch1下已与参考一致，不把本轮描述为修复既有生产差异。

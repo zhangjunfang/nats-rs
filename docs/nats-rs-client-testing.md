@@ -2,7 +2,7 @@
 
 用户目标新增“测试客户端使用 https://github.com/nats-io/nats.rs”。本项目使用该仓库发布的官方 Rust 客户端 **`async-nats 0.53.0`**（crates.io `repository=https://github.com/nats-io/nats.rs`，`rust-version=1.89.0`）作为测试客户端，不改写/不复制客户端实现。
 
-> **最新状态（v0.342.0）**：官方 async-nats 定向参考差分已到 **S277 / 238 个官方客户端 harness**，加 2 个 raw Rust 差分共 **240 passed / 636 normalized events**；完整 Rust 目标 **347 passed / 0 failed**（库单元38含Go duration与pull JSON字段/语法错误对照单测）。S265–S276验证未投递/ACK拼写/NAK延迟/batch `+NXT`/push409/截断JSON/类型与数值原文/常见语法描述；S277用官方 Client发送默认`+NXT`后等待100ms无提前回复，随后官方JetStream发布jobs.two唤醒inbox交付，再raw `+ACK`，三阶段状态快照参考/候选一致（3 events）。现有实现已匹配，本轮无生产src改动；修复与边界见 [release-1.0-readiness.md](release-1.0-readiness.md)、[traceability.md](traceability.md)、[CHANGELOG](../CHANGELOG.md)。下文 v0.43.0 起各节是历史增量记录，不是当前基线。
+> **最新状态（v0.343.0）**：官方 async-nats 定向参考差分已到 **S278 / 239 个官方客户端 harness**，加 2 个 raw Rust 差分共 **241 passed / 640 normalized events**；完整 Rust 目标 **348 passed / 0 failed**（库单元38含Go duration与pull JSON字段/语法错误对照单测）。S265–S277验证既有修复与默认batch1长轮询；S278用官方 Client发送`+NXT 2`，分两次官方JetStream发布jobs.two/jobs.three，四阶段快照验证首条交付后`remaining1/num_waiting1`保留、第二条完成并清零waiting，随后分别raw `+ACK`（4 events）。现有实现已匹配，本轮无生产src改动；修复与边界见 [release-1.0-readiness.md](release-1.0-readiness.md)、[traceability.md](traceability.md)、[CHANGELOG](../CHANGELOG.md)。下文 v0.43.0 起各节是历史增量记录，不是当前基线。
 
 ## 依赖与范围
 

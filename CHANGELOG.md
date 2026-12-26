@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.343.0] - 2026-12-27
+
+- **S278 官方 async-nats `+NXT 2` 部分batch等待余量→再次唤醒差分（无生产代码改动）**：S277只验证默认batch1，本轮验证一次等待请求需要两条消息、分两次发布时等待余量保留与再次交付。Memory WorkQueue `JOBS`/durable pull `W1`先仅发布`jobs.one=first-job`，官方fetch后raw官方Client `publish_with_reply(first.reply, inbox, "+NXT 2")`。参考/候选先ACK/删除seq1，100ms无提前回复；等待态messages0/bytes0/first2/last1、delivered1/1、floor1/1、ackpending0、num_pending0、num_waiting1。发布`jobs.two=second-job`：inbox收到该消息并带ack reply、无status；messages1/bytes34/first2/last2、delivered2/2、ackpending1、num_waiting仍1（余量1）。再发布`jobs.three=third-job`：inbox收到第二条并完成batch，messages2/bytes69/first2/last3、delivered3/3、ackpending2、num_waiting0。分别对两条交付reply raw `+ACK`后messages0/bytes0/first4/last3、delivered3/3、floor3/3、ackpending0、num_pending0、num_waiting0。四阶段参考/候选均一致，**4 normalized events PASS**；候选现有`js_service_pull_waiters`余量扣减/保留/再次唤醒无需修改，不宣称修复已存在的生产差异。
+- **验证与计数**：Rust总 **348**（库单元38不变、reference differential240→241）；参考差分 **241/640**（raw2 + official async-nats 239，S40–S278）。首次定向运行reference/candidate快照已相同，仅测试作者对两条消息累计stream bytes预期写成68而实际双方均69，纠正测试断言后通过，非生产缺陷。
+- **边界与门禁**：仅等待空队列→逐条发布2条完成batch，无expires/idle_heartbeat/no_wait/max_bytes/部分batch后超时/取消/断连/多waiter公平轮转/priority groups；不改变等待队列、过期、心跳、流控、路由、多consumer、File/TTL或集群实现。**1.0仍未达到**，多语言矩阵、集中重构、性能A/B后置门禁不启动。
+
 ## [0.342.0] - 2026-12-27
 
 - **S277 官方 async-nats `+NXT` 长轮询等待→交付→ACK 差分（无生产代码改动）**：此前S268/S269/S275只证明已有下一条时`+NXT`的立即交付/回复语义；本轮新增真实等待路径验证。Memory WorkQueue `JOBS`/durable explicit pull `W1`（`jobs.*`）先只发布`jobs.one=first-job`，官方`fetch`第一条后经官方`async_nats::Client::publish_with_reply(first.reply, inbox, "+NXT")`（默认batch1）。参考/候选先ACK并从队列删除seq1，100ms内inbox无任何回复/status；stream等待态messages0/bytes0/first_seq2/last_seq1，consumer delivered_stream1/delivered_consumer1、ack_floor1/1、num_ack_pending0、num_pending0、num_waiting1。随后官方JetStream publish `jobs.two=second-job`，inbox收到该消息及ack reply、无status：messages1/bytes34/first2/last2，delivered2/2、floor仍1/1、ackpending1、num_pending0、num_waiting0。再经交付消息的reply发送`+ACK`，80ms后stream messages0/bytes0/first3/last2，delivered2/2、floor2/2、ackpending0、num_pending0、num_waiting0。参考/候选三阶段快照均一致，**3 normalized events PASS**。实现无需改动，不能把本轮描述为修复已存在的生产差异。
