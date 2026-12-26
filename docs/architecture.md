@@ -1,6 +1,6 @@
-# 架构与并发模型（v0.331.0）
+# 架构与并发模型（v0.332.0）
 
-> 当前增量为 S266：`js_ack_inner` 按上游 `processAck` 的载荷分类，把空、`+ACK`、`+OK` 识别为 ACK，把任意 `+TERM` 前缀识别为 TERM（含可选原因）。它在 ACK/TERM 实际终结一个已投递 pending 记录时返回 `true`，`js_ack` 只有收到该结果才调用 `js_remove_interest_message_if_acked` 进入 retention 删除（S265 未投递保护）。未投递（无 pending）的伪造 ACK/TERM 不改变 WorkQueue 消息；`+NXT`、完整 TERM advisory、NAK 文本 duration 与多 consumer `needAck`/`noInterest` 仍未实现。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
+> 当前增量为 S267：`processNak` 的 `-NAK <duration>` 文本参数由新增 `js_parse_go_duration` 按 Go `time.ParseDuration` 规则解析，合法正延迟写入 pending 的未来 `redeliver_at`，不再误作立即重投；JSON `delay` 继续按整数纳秒读取。`js_ack_inner` 保留 S266 对空/`+ACK`/`+OK` ACK 与任意 `+TERM` 前缀的分类，以及 S265 仅已投递 pending 可触发 WorkQueue retention 删除的门控。`+NXT`、完整 TERM advisory、多 consumer `needAck`/`noInterest`、真实 filestore 与集群仍未实现。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
 
 ## 模块
 

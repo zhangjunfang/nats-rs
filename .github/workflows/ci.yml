@@ -37,5 +37,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: nats-rs-verification-${{ github.sha }}
-          path: artifacts/verification/v0.331.0
+          path: artifacts/verification/v0.332.0
           if-no-files-found: error

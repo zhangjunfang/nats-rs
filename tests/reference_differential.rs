@@ -19312,6 +19312,163 @@ async fn run_official_workqueue_ack_payload_variants_suite(
     vec![after_ok, after_reason_term]
 }
 
+async fn run_official_workqueue_text_nak_delay_suite(
+    binary: &Path,
+    c: u16,
+    m: u16,
+    d: &Path,
+) -> Vec<Value> {
+    let mut child = Command::new(binary);
+    child
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &c.to_string(),
+            "-m",
+            &m.to_string(),
+            "--name",
+            "officialworkqueuetextnakdelay",
+            "--jetstream",
+            "--store_dir",
+            &d.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let _g = ChildGuard(
+        child
+            .spawn()
+            .unwrap_or_else(|e| panic!("start {}: {e}", binary.display())),
+    );
+    connect_with_timeout(c);
+    connect_with_timeout(m);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{c}"))
+        .await
+        .expect("connect");
+    let js = async_nats::jetstream::new(client.clone());
+    let mut stream = js
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "JOBS".into(),
+            subjects: vec!["jobs.*".into()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            retention: async_nats::jetstream::stream::RetentionPolicy::WorkQueue,
+            ..Default::default()
+        })
+        .await
+        .expect("create workqueue");
+    let mut w1: async_nats::jetstream::consumer::PullConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("W1".into()),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            filter_subject: "jobs.*".into(),
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ..Default::default()
+        })
+        .await
+        .expect("W1");
+    official_publish(&js, "jobs.one", b"delayed-by-text").await;
+    let first = official_pull_any(&w1).await;
+    assert_eq!(first.subject.to_string(), "jobs.one");
+    assert_eq!(first.payload.as_ref(), b"delayed-by-text");
+    let first_reply = first
+        .reply
+        .clone()
+        .expect("first delivered message ack reply")
+        .to_string();
+    let nak_at = tokio::time::Instant::now();
+    // Upstream processNak parses "-NAK <duration>" with Go time.ParseDuration;
+    // a valid positive duration delays redelivery instead of retrying at once.
+    client
+        .publish(first_reply, bytes::Bytes::from_static(b"-NAK 600ms"))
+        .await
+        .expect("publish text-duration NAK");
+    client.flush().await.expect("flush text-duration NAK");
+    let mut early_fetch = w1
+        .fetch()
+        .max_messages(1)
+        .expires(Duration::from_millis(180))
+        .messages()
+        .await
+        .expect("early fetch after text NAK");
+    let early_message =
+        match tokio::time::timeout(Duration::from_millis(450), early_fetch.next()).await {
+            Ok(Some(Ok(message))) => Some(message),
+            _ => None,
+        };
+    let early_delivery = early_message.as_ref().map(|message| {
+        let info = message.info().expect("early delivery info");
+        json!({
+            "payload": String::from_utf8_lossy(&message.payload).into_owned(),
+            "delivered": info.delivered,
+            "stream_seq": info.stream_sequence,
+            "consumer_seq": info.consumer_sequence
+        })
+    });
+    let early = {
+        let i = stream
+            .info()
+            .await
+            .expect("info after text NAK early probe");
+        json!({
+            "stage": "early_probe",
+            "early_delivery": early_delivery,
+            "messages": i.state.messages,
+            "bytes": i.state.bytes,
+            "first_seq": i.state.first_sequence,
+            "last_seq": i.state.last_sequence,
+            "consumer": typed_consumer_snapshot(w1.info().await.expect("W1 after text NAK early probe"))
+        })
+    };
+    drop(early_fetch);
+    let remaining = Duration::from_millis(800).saturating_sub(nak_at.elapsed());
+    tokio::time::sleep(remaining).await;
+    let mut delayed_fetch = w1
+        .fetch()
+        .max_messages(1)
+        .expires(Duration::from_millis(1200))
+        .messages()
+        .await
+        .expect("delayed fetch after text NAK");
+    let delayed_message =
+        match tokio::time::timeout(Duration::from_millis(1600), delayed_fetch.next()).await {
+            Ok(Some(Ok(message))) => Some(message),
+            _ => None,
+        };
+    let delayed_delivery = delayed_message.as_ref().map(|message| {
+        let info = message.info().expect("delayed delivery info");
+        json!({
+            "payload": String::from_utf8_lossy(&message.payload).into_owned(),
+            "delivered": info.delivered,
+            "stream_seq": info.stream_sequence,
+            "consumer_seq": info.consumer_sequence
+        })
+    });
+    if let Some(message) = delayed_message.as_ref().or(early_message.as_ref()) {
+        official_ack(&client, message).await;
+    }
+    drop(delayed_fetch);
+    drop(delayed_message);
+    drop(early_message);
+    drop(first);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let final_state = {
+        let i = stream
+            .info()
+            .await
+            .expect("final info after delayed redelivery ACK");
+        json!({
+            "stage": "after_delay_and_ack",
+            "delayed_delivery": delayed_delivery,
+            "messages": i.state.messages,
+            "bytes": i.state.bytes,
+            "first_seq": i.state.first_sequence,
+            "last_seq": i.state.last_sequence,
+            "consumer": typed_consumer_snapshot(w1.info().await.expect("W1 final after delayed redelivery ACK"))
+        })
+    };
+    vec![early, final_state]
+}
+
 async fn run_official_workqueue_max_deliver_exhaust_suite(
     binary: &Path,
     c: u16,
@@ -28862,6 +29019,52 @@ async fn s266_workqueue_ok_ack_and_reason_term_retire_pending_official_nats_rs_c
     assert_eq!(a[1]["consumer"]["num_ack_pending"], 0);
     eprintln!(
         "S266 WorkQueue JOBS Memory W1 fetch both queued messages; raw official async-nats Client +OK acknowledges seq1 (removes it, leaves messages1/bytes38/first2, floor1/1 pending1); +TERM worker finished with current job terminates seq2 (removes tail, messages0/bytes0/first3, floor2/2 pending0); reference/candidate match: PASS (2 normalized events)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s267_workqueue_text_duration_nak_delays_redelivery_official_nats_rs_client_reference_differential()
+ {
+    let Some((r, c)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s267");
+    let p = four_ports();
+    let a =
+        run_official_workqueue_text_nak_delay_suite(&r, p[0], p[1], &dir.join("reference")).await;
+    let b =
+        run_official_workqueue_text_nak_delay_suite(&c, p[2], p[3], &dir.join("candidate")).await;
+    let _ = std::fs::remove_dir_all(dir);
+    if a != b {
+        panic!("S267 mismatch: reference={a:#?} candidate={b:#?}");
+    }
+    assert!(a[0]["early_delivery"].is_null());
+    assert_eq!(a[0]["messages"], 1);
+    assert_eq!(a[0]["bytes"], 39);
+    assert_eq!(a[0]["first_seq"], 1);
+    assert_eq!(a[0]["last_seq"], 1);
+    assert_eq!(a[0]["consumer"]["delivered_stream"], 1);
+    assert_eq!(a[0]["consumer"]["delivered_consumer"], 1);
+    assert_eq!(a[0]["consumer"]["ack_floor_stream"], 0);
+    assert_eq!(a[0]["consumer"]["ack_floor_consumer"], 0);
+    assert_eq!(a[0]["consumer"]["num_ack_pending"], 1);
+    assert_eq!(a[0]["consumer"]["num_redelivered"], 0);
+    assert_eq!(a[1]["delayed_delivery"]["payload"], "delayed-by-text");
+    assert_eq!(a[1]["delayed_delivery"]["delivered"], 2);
+    assert_eq!(a[1]["delayed_delivery"]["stream_seq"], 1);
+    assert_eq!(a[1]["delayed_delivery"]["consumer_seq"], 2);
+    assert_eq!(a[1]["messages"], 0);
+    assert_eq!(a[1]["bytes"], 0);
+    assert_eq!(a[1]["first_seq"], 2);
+    assert_eq!(a[1]["last_seq"], 1);
+    assert_eq!(a[1]["consumer"]["delivered_stream"], 1);
+    assert_eq!(a[1]["consumer"]["delivered_consumer"], 2);
+    assert_eq!(a[1]["consumer"]["ack_floor_stream"], 1);
+    assert_eq!(a[1]["consumer"]["ack_floor_consumer"], 2);
+    assert_eq!(a[1]["consumer"]["num_ack_pending"], 0);
+    assert_eq!(a[1]["consumer"]["num_redelivered"], 0);
+    eprintln!(
+        "S267 WorkQueue JOBS Memory W1 pulls queued message then raw official async-nats Client sends '-NAK 600ms'; early 180ms fetch gets nothing while message remains messages1/bytes39/delivered1/pending1, after 800ms fetch receives redelivery delivered2/consumer_seq2 and ACK empties stream floor2/1 pending0; reference/candidate match: PASS (2 normalized events)"
     );
 }
 

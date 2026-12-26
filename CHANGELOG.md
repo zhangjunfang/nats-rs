@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.332.0] - 2026-12-27
+
+- **修复 `-NAK <duration>` 文本延迟被当作立即重投（`src/server.rs`）**：上游 `consumer.go::processNak` 对 `-NAK` 后的参数先看是否以 `{` 开头：JSON 解析 `ConsumerNakOptions.Delay`，否则调用 Go `time.ParseDuration`。合法正延迟会从 `-ack_wait + delay` 设置 pending 时间并重置 timer，只有非法延迟才退回普通立即 NAK；候选此前只解析 JSON `delay`，把 `-NAK 600ms` 当成立即重投。新增 `js_parse_go_duration`，按 Go `time.ParseDuration` 的整数/小数累计与溢出检查解析 `ns/us/µs/μs/ms/s/m/h`、正负号、组合与小数单位；`js_ack_inner` 的 NAK 路径对文本参数使用该解析器，JSON 延迟按 `i64` 读取并保留非正/非法值立即重投语义。
+- **S267 官方 async-nats 参考差分**：Memory WorkQueue `JOBS`/durable explicit pull `W1`（`jobs.*`）发布 `jobs.one=delayed-by-text` 并 fetch；经官方 `async_nats::Client` 向 reply 原始发布 `-NAK 600ms`。参考在立即的 180ms early fetch 不重投，消息仍为 messages1/bytes39/first1/last1、delivered1/1、ack_floor0/0、num_ack_pending1、num_redelivered0；修复前候选 early fetch 已收到 `delivered2/consumer_seq2` 的立即重投。等待 800ms 后参考 fetch 收到重投 `delivered2/consumer_seq2`，ACK 后 messages0/bytes0/first_seq2/last_seq1、delivered_stream1、delivered_consumer2、ack_floor2/1、num_ack_pending0、num_redelivered0；修复后参考/候选 2 normalized events PASS。
+- **验证计数**：新增 Rust 单元测试 `go_duration_parser_matches_upstream_examples`（19 个合法向量、11 个非法向量，含 `600ms`、`1.5s`、`2h45m`、`1µs/1μs/1us`、小数、`i64::MIN/MAX` 与溢出拒绝）。Rust 总 **336**（库单元36→37、reference differential229→230）、参考差分 **230/621**（raw2 + official async-nats 228，S40–S267）；S260–S267 定向 8/8、S44 两类 NAK 回归 2/2。
+- **边界与门禁**：差分仅验证单节点 Memory WorkQueue、单 durable pull consumer、一条 pending 的合法文本正延迟 `-NAK 600ms`；非法/负数/溢出文本仅解析器单测并预期退回普通 NAK，未做行为差分；JSON 延迟、push NAK、`+NXT`、TERM advisory、多 consumer、File/TTL/流控与集群未独立验证。**1.0 仍未达到**，多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.331.0] - 2026-12-27
 
 - **修复合法 ACK 拼写与带原因 TERM 未被识别（`src/server.rs`）**：上游 `consumer.go` 定义 `AckAck="+ACK"`、`AckOK="+OK"`、`AckTerm="+TERM"`；`processAck` 把空 payload、`+ACK` 或已弃用但仍接受的 `+OK` 当作 ACK，把任何 `+TERM` 前缀当作 TERM（余下内容为可选原因）。候选此前只精确接受空 payload、`+ACK`、`+TERM`，导致 `+OK` 与 `+TERM <reason>` 被忽略，pending 不退休、WorkQueue 消息不删除、ack floor 不推进。现 `js_ack_inner` 用空/`+ACK`/`+OK` 判定 ACK，用 `starts_with("+TERM")` 判定 TERM；命中已投递 pending 后正常退休并沿用 S265 的 retention 删除门控。仅处理确认状态，不实现 TERM 原因 advisory 的完整发布。

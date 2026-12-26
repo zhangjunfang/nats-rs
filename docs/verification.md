@@ -3,6 +3,15 @@
 验证日期：2026-12-27（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.332.0（S267，-NAK 文本延迟按 Go duration 调度）本轮记录
+
+- **范围与代码**：`src/server.rs` 新增 `js_parse_go_duration`（及 `js_go_leading_int`/`js_go_leading_fraction`），按 Go `time.ParseDuration` 处理符号、整数/小数累计、`ns/us/µs/μs/ms/s/m/h`、组合与溢出；`js_ack_inner` 的 NAK 路径对非 JSON 文本采用该解析器，JSON delay 按 `i64` 纳秒读取。合法正延迟写未来 `redeliver_at`，非正/非法参数退回立即重投；对应上游 `consumer.go::processNak`。
+- **S267 先失败后修复**：official `async-nats 0.53.0` Memory WorkQueue `JOBS`/durable explicit pull `W1`/`jobs.*` 发布 `jobs.one=delayed-by-text` 并 fetch；经官方 `async_nats::Client` 向 reply 原始发布 `-NAK 600ms`。参考 180ms early fetch 无重投，仍 messages1/bytes39/first1/last1、delivered1/1、floor0/0、pending1、num_redelivered0；候选修复前 early fetch 立即收到重投 `delivered2/consumer_seq2`。等待800ms后参考 fetch 收到重投 `delivered2/consumer_seq2`，ACK 后 messages0/bytes0/first2/last1、delivered_stream1、delivered_consumer2、ack_floor2/1、pending0、num_redelivered0；修复后参考/候选 2 normalized events 一致。日志在 `artifacts/verification/v0.332.0/native-windows/s267-before-fix.log`、`s267-after-fix.log`。
+- **解析器与定向回归**：新增 Rust 单测 `go_duration_parser_matches_upstream_examples` 覆盖19个合法与11个非法 Go duration 向量（`600ms`、`1.5s`、`2h45m`、`1µs/1μs/1us`、组合、小数、`i64::MIN/MAX`、正负溢出），通过。原生 S260–S267 定向 8/8、S44 两种 NAK 回归 2/2；日志在 `native-windows/s267-s26-regression.log`、`s267-s44-regression.log`、`s267-parser-unit.log`。
+- **原生 Windows 实体机回归**：rustc/cargo 1.101.0；完整 `cargo test --all-targets --locked` 各目标 **37+0+6+15+8+20+17+230+3 = 336 passed / 0 failed**，`reference_differential` 230/230（52.53s，真实启动官方 Windows v2.15.4 exe 与候选 debug exe），共 **621 normalized events**；fmt/clippy all-targets `-D warnings` exit0。原生全量测试运行在仅修改 manifest 版本号 0.331.0→0.332.0 之前，代码与测试相同；证据在 `artifacts/verification/v0.332.0/native-windows/`，临时运行目录为 `F:\DSH-code\.tmp\native-s267-runtime`。
+- **干净 WSL 全量**：`wsl -d Ubuntu -- bash scripts/clean-rust-test.sh` exit0；独立空 `CARGO_HOME`/`CARGO_TARGET_DIR`/`TMP` 工作根 `/tmp/nats-rs-rust-clean.a7g9FX`，官方 Linux 参考二进制由缓存 `nats:2.15.4` Kiri 官方镜像提取，SHA256 `4ef06dde54af54896b9ea41baf3a1a72ff45ef7de4f345ea73e7d9f987086e7c`，离线复用本地 cargo registry。rustc/cargo 1.100.1；fmt、clippy all-targets `-D warnings`、version/docs check、release build、Rust 全量 **336 passed / 0 failed**、官方参考差分 **230 passed / 0 failed / 621 normalized events**（S40–S267）通过。`summary.json` 记录 `clean_work_root_removed_on_exit:true`、`cleanup_exit_status:0`、`official_nats_rs_client_s267:pass`、`s267:2`；证据在 `artifacts/verification/v0.332.0/`。
+- **边界与门禁**：S267 差分仅覆盖 Memory WorkQueue、单 durable pull consumer、一条 pending 的合法文本正延迟 `-NAK 600ms`；非法/负数/溢出文本只有解析器单测并预期退回普通立即 NAK，未做行为差分；JSON delay、push NAK、`+NXT`、TERM advisory、多 consumer、File/TTL/流控、断电与集群未独立验证。**1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.331.0（S266，+OK 与带原因 +TERM 退休 pending）本轮记录
 
 - **范围与代码**：上游 `server/consumer.go` `AckOK="+OK"` 被 `processAck` 当作 ACK，任意 `+TERM` 前缀带可选 reason；候选原只精确匹配空/`+ACK`/`+TERM`。`src/server.rs` `js_ack_inner` 现按空/`+ACK`/`+OK` 与 `+TERM` 前缀分类，命中已投递 pending 后退休并沿用 S265 的 retention 删除门控。仅状态机修复，不发布 TERM reason advisory。

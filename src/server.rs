@@ -3549,6 +3549,146 @@ fn js_go_duration_string(nanos: u64) -> String {
     format!("{nanos}ns")
 }
 
+/// Parses a Go `time.ParseDuration` string into signed nanoseconds.
+///
+/// This mirrors the integer/fraction accumulation and overflow checks of
+/// Go's `time.ParseDuration`, including the deprecated `us` spelling and both
+/// micro symbols, so NAK delay arguments follow upstream `processNak`.
+fn js_parse_go_duration(input: &str) -> Option<i64> {
+    const MAX_DURATION: u64 = 1 << 63;
+    let mut s = input;
+    let mut negative = false;
+    if let Some(first) = s.as_bytes().first() {
+        if *first == b'-' || *first == b'+' {
+            negative = *first == b'-';
+            s = &s[1..];
+        }
+    }
+    if s == "0" {
+        return Some(0);
+    }
+    if s.is_empty() {
+        return None;
+    }
+    let mut duration = 0u64;
+    while !s.is_empty() {
+        if !(s.starts_with('.') || s.as_bytes()[0].is_ascii_digit()) {
+            return None;
+        }
+        let (value, remainder) = js_go_leading_int(s)?;
+        let has_integer = remainder.len() != s.len();
+        s = remainder;
+        let mut fraction = 0u64;
+        let mut scale = 1f64;
+        let mut has_fraction = false;
+        if let Some(remainder) = s.strip_prefix('.') {
+            let (parsed, parsed_scale, remainder) = js_go_leading_fraction(remainder);
+            has_fraction = remainder.len() != s.len() - 1;
+            fraction = parsed;
+            scale = parsed_scale;
+            s = remainder;
+        }
+        if !has_integer && !has_fraction {
+            return None;
+        }
+        let mut unit_len = 0usize;
+        while let Some(byte) = s.as_bytes().get(unit_len) {
+            if *byte == b'.' || byte.is_ascii_digit() {
+                break;
+            }
+            unit_len += 1;
+        }
+        if unit_len == 0 {
+            return None;
+        }
+        let unit_name = &s[..unit_len];
+        let unit = match unit_name {
+            "ns" => 1u64,
+            "us" | "µs" | "μs" => 1_000,
+            "ms" => 1_000_000,
+            "s" => 1_000_000_000,
+            "m" => 60_000_000_000,
+            "h" => 3_600_000_000_000,
+            _ => return None,
+        };
+        s = &s[unit_len..];
+        if value > MAX_DURATION / unit {
+            return None;
+        }
+        let mut part = value * unit;
+        if fraction > 0 {
+            part = part.checked_add((fraction as f64 * (unit as f64 / scale)) as u64)?;
+            if part > MAX_DURATION {
+                return None;
+            }
+        }
+        duration = duration.checked_add(part)?;
+        if duration > MAX_DURATION {
+            return None;
+        }
+    }
+    if negative {
+        if duration == MAX_DURATION {
+            Some(i64::MIN)
+        } else {
+            Some(-(duration as i64))
+        }
+    } else if duration > i64::MAX as u64 {
+        None
+    } else {
+        Some(duration as i64)
+    }
+}
+
+fn js_go_leading_int(s: &str) -> Option<(u64, &str)> {
+    const MAX_DURATION: u64 = 1 << 63;
+    let mut value = 0u64;
+    let mut index = 0usize;
+    while let Some(byte) = s.as_bytes().get(index) {
+        if !byte.is_ascii_digit() {
+            break;
+        }
+        if value > MAX_DURATION / 10 {
+            return None;
+        }
+        value = value * 10 + u64::from(byte - b'0');
+        if value > MAX_DURATION {
+            return None;
+        }
+        index += 1;
+    }
+    Some((value, &s[index..]))
+}
+
+fn js_go_leading_fraction(s: &str) -> (u64, f64, &str) {
+    const MAX_DURATION: u64 = 1 << 63;
+    let mut value = 0u64;
+    let mut scale = 1f64;
+    let mut overflow = false;
+    let mut index = 0usize;
+    while let Some(byte) = s.as_bytes().get(index) {
+        if !byte.is_ascii_digit() {
+            break;
+        }
+        index += 1;
+        if overflow {
+            continue;
+        }
+        if value > (i64::MAX as u64) / 10 {
+            overflow = true;
+            continue;
+        }
+        let next = value * 10 + u64::from(byte - b'0');
+        if next > MAX_DURATION {
+            overflow = true;
+            continue;
+        }
+        value = next;
+        scale *= 10.0;
+    }
+    (value, scale, &s[index..])
+}
+
 fn js_consumer_next(
     state: &mut State,
     stream_name: &str,
@@ -4983,11 +5123,20 @@ fn js_ack_inner(state: &mut State, subject: &str, payload: &[u8]) -> bool {
     if payload.starts_with(b"-NAK") {
         let mut redeliver_now = false;
         if let Some(pending) = consumer.pending.get_mut(&stream_seq) {
-            let delay_nanos = std::str::from_utf8(payload.get(4..).unwrap_or_default())
-                .ok()
-                .and_then(|rest| serde_json::from_str::<Value>(rest.trim()).ok())
-                .and_then(|request| request.get("delay").and_then(Value::as_u64))
-                .unwrap_or(0);
+            let delay_argument = std::str::from_utf8(payload.get(4..).unwrap_or_default())
+                .unwrap_or_default()
+                .trim();
+            let delay_nanos = if delay_argument.is_empty() {
+                0
+            } else if delay_argument.starts_with('{') {
+                serde_json::from_str::<Value>(delay_argument)
+                    .ok()
+                    .and_then(|request| request.get("delay").and_then(Value::as_i64))
+                    .unwrap_or(0)
+                    .max(0) as u64
+            } else {
+                js_parse_go_duration(delay_argument).unwrap_or(0).max(0) as u64
+            };
             pending.redeliver_at = Some(
                 tokio::time::Instant::now()
                     .checked_add(Duration::from_nanos(delay_nanos))
@@ -8440,5 +8589,59 @@ mod tests {
             js_pull_request_timeout_header(0, 0),
             "NATS/1.0 408 Request Timeout\r\nNats-Pending-Messages: 0\r\nNats-Pending-Bytes: 0\r\n\r\n"
         );
+    }
+
+    #[test]
+    fn go_duration_parser_matches_upstream_examples() {
+        let valid: &[(&str, i64)] = &[
+            ("0", 0),
+            ("0s", 0),
+            ("+0", 0),
+            ("-0", 0),
+            ("600ms", 600_000_000),
+            ("1.5s", 1_500_000_000),
+            ("2h45m", 9_900_000_000_000),
+            ("1h2m3s4ms5us6ns", 3_723_004_005_006),
+            ("1µs", 1_000),
+            ("1μs", 1_000),
+            ("1us", 1_000),
+            (".5s", 500_000_000),
+            ("1.s", 1_000_000_000),
+            ("-1.5h", -5_400_000_000_000),
+            ("+2m", 120_000_000_000),
+            ("-9223372036854775808ns", i64::MIN),
+            ("9223372036854775807ns", i64::MAX),
+            ("1m0.5s", 60_500_000_000),
+            (
+                "1.000000000000000000000000000000000000000001s",
+                1_000_000_000,
+            ),
+        ];
+        for (input, expected) in valid {
+            assert_eq!(
+                js_parse_go_duration(input),
+                Some(*expected),
+                "valid Go duration {input:?}"
+            );
+        }
+        for invalid in [
+            "",
+            "-",
+            "+",
+            "1",
+            "1.2",
+            "1xs",
+            "1e3s",
+            "9223372036854775808ns",
+            "-9223372036854775809ns",
+            ".s",
+            "1..2s",
+        ] {
+            assert_eq!(
+                js_parse_go_duration(invalid),
+                None,
+                "invalid Go duration {invalid:?}"
+            );
+        }
     }
 }

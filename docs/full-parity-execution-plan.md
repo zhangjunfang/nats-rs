@@ -2,12 +2,19 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.331.0）
+## 已验证基线（v0.332.0）
 
-- Rust 测试 **334** 通过；参考差分 **229** 测试 / **619** normalized events；官方 async-nats harness **227** 个，S40–S266。
+- Rust 测试 **336** 通过；参考差分 **230** 测试 / **621** normalized events；官方 async-nats harness **228** 个，S40–S267。
 - 官方 reference 固定 nats-server v2.15.4，SHA256 `4ef06dde54af54896b9ea41baf3a1a72ff45ef7de4f345ea73e7d9f987086e7c`。
-- 干净 WSL 证据在 `artifacts/verification/v0.331.0/`。
+- 干净 WSL 证据在 `artifacts/verification/v0.332.0/`。
 - v0.167–v0.180见历史；v0.181–v0.183处理discard-new/rollup限制；v0.184实现max_bytes替换判定(S173)；v0.185–v0.188补purge相关证据；v0.189–v0.191扩展wildcard/多filter purge证据；v0.192/193补discard=new替换证据；v0.194实现deny_purge拒绝(S183)；v0.195实现deny_delete拒绝(S184)；v0.196/197实现sealed创建/purge/delete拒绝(S185/186)；v0.198实现不可解封及sealed配置规范化(S187)；v0.199实现deny flags不可取消(S188)；v0.200实现storage类型不可变(S189)；v0.201实现retention不可入/出WorkQueue(S190)；v0.202实现update非法discard_new_per_subject组合拒绝(S191)；v0.203实现create非法discard_new_per_subject组合拒绝(S192)；v0.204为update max_msgs_per_subject<=0分支补官方证据(S193)；v0.205实现allow_msg_ttl不可禁用(S194)；v0.206实现allow_msg_counter不可更改(S195)；v0.207实现allow_msg_schedules创建规范化与不可禁用(S196)；v0.208为schedules+discard=new互斥补官方证据(S197)；v0.209为allow_msg_counter true→false分支补官方证据(S198)；v0.210实现async persist_mode兼容性校验与persist_mode不可更改(S199)；v0.211为CREATE memory async persist拒绝补官方证据(S200)；v0.212为CREATE非正max_msgs_per_subject上限拒绝补官方证据(S201)；v0.213实现UPDATE启用schedules的rollup/purge规范化(S202)；v0.214为UPDATE启用schedules+discard=new互斥补官方证据(S203，无代码改动)。
+
+### 里程碑（S267，-NAK 文本延迟按 Go duration 调度）
+
+- **上游依据**：`server/consumer.go::processNak` 对 `-NAK` 后参数：`{` 开头按 `ConsumerNakOptions.Delay` JSON，其余用 `time.ParseDuration`；合法延迟写 `pending.Timestamp = now - AckWait + delay` 并重置 pending timer，非法参数退回普通立即 NAK。候选只解析 JSON，`-NAK 600ms` 被当成立即重投。
+- **修复**：新增 `js_parse_go_duration` 精确移植 `time.ParseDuration` 的符号、整数/小数累计、单位表、组合及溢出规则；NAK 对文本参数采用解析结果，JSON delay 按 `i64` 纳秒读取。合法正延迟写未来 `redeliver_at`；非正/非法延迟立即重投。
+- **先失败后修复**：Memory WorkQueue `JOBS`/`W1` 发布一条并 fetch，官方 Client 向 reply 发 `-NAK 600ms`；180ms early fetch 参考无重投、候选修复前立即收到重投 delivered2/consumer_seq2。修复后参考/候选 early 保持 delivered1/pending1/messages1/bytes39；800ms 后收到重投 delivered2/consumer_seq2，ACK 后 messages0/bytes0/first2/last1、floor2/1、pending0，2 normalized events PASS。
+- **验证与边界**：Go duration 解析器单测19合法/11非法向量；Rust **336**、参考差分 **230/621**（raw2 + official async-nats 228，S40–S267）。差分仅限 Memory 单 consumer 合法 `-NAK 600ms`；非法/负数/溢出回收行为只有解析器单测，push/JSON/`+NXT`/advisory/File/TTL/集群未测；**1.0 未达到**。
 
 ### 里程碑（S266，+OK 与带原因 +TERM 退休 pending）
 
