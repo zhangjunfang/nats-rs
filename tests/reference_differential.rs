@@ -21896,6 +21896,143 @@ async fn run_official_workqueue_ack_next_priority_policy_suite(
     })]
 }
 
+async fn run_official_workqueue_ack_next_overflow_missing_group_suite(
+    binary: &Path,
+    c: u16,
+    m: u16,
+    d: &Path,
+) -> Vec<Value> {
+    let mut child = Command::new(binary);
+    child
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &c.to_string(),
+            "-m",
+            &m.to_string(),
+            "--name",
+            "officialworkqueueoverflowgroup",
+            "--jetstream",
+            "--store_dir",
+            &d.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let _g = ChildGuard(
+        child
+            .spawn()
+            .unwrap_or_else(|e| panic!("start {}: {e}", binary.display())),
+    );
+    connect_with_timeout(c);
+    connect_with_timeout(m);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{c}"))
+        .await
+        .expect("connect");
+    let js = async_nats::jetstream::new(client.clone());
+    let mut stream = js
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "JOBS".into(),
+            subjects: vec!["jobs.*".into()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            retention: async_nats::jetstream::stream::RetentionPolicy::WorkQueue,
+            ..Default::default()
+        })
+        .await
+        .expect("create workqueue");
+    let mut w1: async_nats::jetstream::consumer::PullConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("W1".into()),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            filter_subject: "jobs.*".into(),
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            priority_policy: async_nats::jetstream::consumer::PriorityPolicy::Overflow,
+            priority_groups: vec!["g".into()],
+            ..Default::default()
+        })
+        .await
+        .expect("overflow W1");
+    official_publish(&js, "jobs.one", b"first-job").await;
+    official_publish(&js, "jobs.two", b"second-job").await;
+    // A one-shot typed fetch sends JSON and requires a priority group on an
+    // overflow consumer. Use a raw plain numeric pull here: upstream
+    // nextReqFromMsg returns a nil PriorityGroup for non-JSON, so it reaches
+    // the first delivery and gives us an ACK reply for the +NXT assertion.
+    let pull_inbox = client.new_inbox();
+    let mut pull_replies = client
+        .subscribe(pull_inbox.clone())
+        .await
+        .expect("subscribe initial plain pull inbox");
+    client
+        .publish_with_reply(
+            "$JS.API.CONSUMER.MSG.NEXT.JOBS.W1",
+            pull_inbox,
+            bytes::Bytes::from_static(b"1"),
+        )
+        .await
+        .expect("publish initial plain numeric pull");
+    let first = tokio::time::timeout(Duration::from_millis(800), pull_replies.next())
+        .await
+        .expect("initial plain pull timed out")
+        .expect("initial plain pull ended early");
+    assert_eq!(first.subject.to_string(), "jobs.one");
+    assert_eq!(first.payload.as_ref(), b"first-job");
+    let first_reply = first
+        .reply
+        .clone()
+        .expect("first delivered message ack reply")
+        .to_string();
+    let inbox = client.new_inbox();
+    let mut replies = client
+        .subscribe(inbox.clone())
+        .await
+        .expect("subscribe overflow-group reply inbox");
+    client
+        .flush()
+        .await
+        .expect("flush overflow-group reply inbox");
+    // Overflow policy allows non-zero MinPending, but JSON requests must name
+    // a configured group. +NXT has already ACKed its target before validation.
+    client
+        .publish_with_reply(
+            first_reply,
+            inbox,
+            bytes::Bytes::from_static(br#"+NXT {"batch":1,"min_pending":1}"#),
+        )
+        .await
+        .expect("publish +NXT without required overflow group");
+    client
+        .flush()
+        .await
+        .expect("flush +NXT without required overflow group");
+    let response = match tokio::time::timeout(Duration::from_millis(800), replies.next()).await {
+        Ok(Some(message)) => Some(message),
+        _ => None,
+    };
+    let response_snapshot = response.as_ref().map(|message| {
+        json!({
+            "status": message.status.map(|status| status.as_u16()),
+            "description": message.description,
+            "payload": String::from_utf8_lossy(&message.payload).into_owned(),
+            "has_reply": message.reply.is_some()
+        })
+    });
+    tokio::time::sleep(Duration::from_millis(80)).await;
+    let i = stream
+        .info()
+        .await
+        .expect("stream info after overflow-group +NXT");
+    vec![json!({
+        "stage": "after_ack_next_overflow_missing_group",
+        "error_reply": response_snapshot,
+        "messages": i.state.messages,
+        "bytes": i.state.bytes,
+        "first_seq": i.state.first_sequence,
+        "last_seq": i.state.last_sequence,
+        "consumer": typed_consumer_snapshot(w1.info().await.expect("W1 after overflow-group +NXT"))
+    })]
+}
+
 async fn run_official_workqueue_max_deliver_exhaust_suite(
     binary: &Path,
     c: u16,
@@ -32455,6 +32592,56 @@ async fn s284_ack_next_min_pending_on_default_consumer_returns_overflow_policy_4
     assert_eq!(a[0]["consumer"]["num_redelivered"], 0);
     eprintln!(
         "S284 WorkQueue JOBS Memory default-policy durable pull W1 two queued; fetch first then raw official async-nats Client publish_with_reply(first.reply, inbox, '+NXT {{\"batch\":1,\"min_pending\":1}}'). Non-zero MinPending on a consumer whose PriorityPolicy is none is rejected by upstream processNextMsgRequest before delivery/waiting: status400, description Bad Request - Not a Overflow Priority consumer, empty payload/no reply. +NXT already ACKed/deleted seq1; jobs.two remains undelivered, no waiter: messages1/bytes34/first2/last2, delivered1/1/floor1/1/ackpending0/num_pending1/num_waiting0. Reference/candidate match: PASS (1 normalized event)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s285_ack_next_min_pending_on_overflow_consumer_requires_group_official_nats_rs_client_reference_differential()
+ {
+    let Some((r, c)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s285");
+    let p = four_ports();
+    let a = run_official_workqueue_ack_next_overflow_missing_group_suite(
+        &r,
+        p[0],
+        p[1],
+        &dir.join("reference"),
+    )
+    .await;
+    let b = run_official_workqueue_ack_next_overflow_missing_group_suite(
+        &c,
+        p[2],
+        p[3],
+        &dir.join("candidate"),
+    )
+    .await;
+    let _ = std::fs::remove_dir_all(dir);
+    if a != b {
+        panic!("S285 mismatch: reference={a:#?} candidate={b:#?}");
+    }
+    assert_eq!(a[0]["error_reply"]["status"], 400);
+    assert_eq!(
+        a[0]["error_reply"]["description"],
+        "Bad Request - Priority Group missing"
+    );
+    assert_eq!(a[0]["error_reply"]["payload"], "");
+    assert_eq!(a[0]["error_reply"]["has_reply"], false);
+    assert_eq!(a[0]["messages"], 1);
+    assert_eq!(a[0]["bytes"], 34);
+    assert_eq!(a[0]["first_seq"], 2);
+    assert_eq!(a[0]["last_seq"], 2);
+    assert_eq!(a[0]["consumer"]["delivered_stream"], 1);
+    assert_eq!(a[0]["consumer"]["delivered_consumer"], 1);
+    assert_eq!(a[0]["consumer"]["ack_floor_stream"], 1);
+    assert_eq!(a[0]["consumer"]["ack_floor_consumer"], 1);
+    assert_eq!(a[0]["consumer"]["num_ack_pending"], 0);
+    assert_eq!(a[0]["consumer"]["num_pending"], 1);
+    assert_eq!(a[0]["consumer"]["num_waiting"], 0);
+    assert_eq!(a[0]["consumer"]["num_redelivered"], 0);
+    eprintln!(
+        "S285 WorkQueue JOBS Memory W1 typed official async-nats config priority_policy=overflow, priority_groups=[g], two queued; fetch first then raw official Client publish_with_reply(first.reply, inbox, '+NXT {{\"batch\":1,\"min_pending\":1}}'). Overflow permits non-zero MinPending, but JSON pull requests with a non-none policy require Group; missing group is rejected before delivery/waiting with status400/description Bad Request - Priority Group missing/empty payload/no reply. +NXT already ACKed/deleted seq1; jobs.two remains undelivered, no waiter: messages1/bytes34/first2/last2, delivered1/1/floor1/1/ackpending0/num_pending1/num_waiting0. Reference/candidate match: PASS (1 normalized event)"
     );
 }
 

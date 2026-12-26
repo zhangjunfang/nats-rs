@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.350.0] - 2026-12-27
+
+- **S285 官方 async-nats typed overflow消费者缺Group的400参考差分（无生产代码改动）**：验证v0.349.0新增policy/group校验对真实官方typed配置生效。用官方`async-nats 0.53.0`创建Memory WorkQueue `JOBS`的durable pull `W1`，typed配置`priority_policy=Overflow`、`priority_groups=["g"]`；发布first-job/second-job。因为官方one-shot fetch会发送JSON请求并触发overflow的Group要求，helper改用官方Client向`$JS.API.CONSUMER.MSG.NEXT.JOBS.W1`发送plain `"1"`取得第一条（上游nextReqFromMsg对非JSON返回nil priorityGroup），再从交付ack reply raw发送`+NXT {"batch":1,"min_pending":1}`。参考/候选已匹配：先ACK/删除seq1，随后inbox收到status400、description `Bad Request - Priority Group missing`、空payload、无reply；不交付jobs.two、无waiter：messages1/bytes34/first2/last2、delivered1/1、floor1/1、ackpending0、num_pending1、num_waiting0。**1 normalized event PASS**；无生产src改动，不宣称修复新差异。
+- **验证与计数**：S285证明typed `priority_policy=overflow`与`priority_groups=["g"]`被候选读取并用于JSON请求校验，同时非JSON plain request不受Group要求影响。Rust总 **355**（库单元38、reference differential247→248）、参考差分 **248/654**（raw2 + official async-nats 246，S40–S285）。
+- **边界与门禁**：仅缺Group的拒绝路径；带合法`group:"g"`的实际overflow优先级预算/调度未验证且未实现，pinned_client的pin/423/timer亦未实现；无no_wait/max_bytes/取消/订阅断开/多waiter公平、路由、多consumer、File/TTL、集群。**1.0仍未达到**，多语言矩阵、集中重构、性能A/B后置门禁不启动。
+
 ## [0.349.0] - 2026-12-27
 
 - **修复后续`PriorityGroup`策略/组校验缺失（`src/server.rs`）**：v0.348.0只校验priority范围。上游`processNextMsgRequest`在交付/等待前还要求：`MinPending/MinAckPending`非零必须`PriorityPolicy=overflow`，否则`400 Bad Request - Not a Overflow Priority consumer`；`Id`非空必须`PriorityPolicy=pinned_client`，否则`400 Bad Request - Not a Pinned Client Priority consumer`；合法priority[0,9]后，若为JSON对象且policy非none，`Group`为空→`400 Bad Request - Priority Group missing`，Group不在配置`priority_groups`→`400 Bad Request - Invalid Priority Group`。新增`js_pull_request_priority_validation_error`按上游顺序合并这些检查并调用范围校验；共享`js_consumer_next`在request limits后、交付/等待前根据该consumer的`priority_policy`/`priority_groups`配置与请求是否JSON对象返回精确400。普通pull/`+NXT`共享，`+NXT`仍先ACK/retention。**仍未实现**`currentPinId`的pin匹配/423拒绝、pinned timer、overflow优先级队列调度/预算等真实priority功能；本轮只对齐请求校验分支。
