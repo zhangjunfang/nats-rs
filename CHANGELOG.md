@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.326.0] - 2026-12-26
+
+- **新增S263 WorkQueue ACK删除后Nats-Msg-Id去重记录仍保留（测试代码，无src改动）**：Memory JOBS WorkQueue W1 jobs.*；带Nats-Msg-Id workqueue-ack-id首次发布jobs.one=first-job得到ack seq1 duplicate=false；fetch/ACK删除消息后state messages0/bytes0/first_seq2/last_seq1。再用同一ID发布jobs.two=second-job，参考/候选均返回ack seq1 duplicate=true，state仍为空，不被存储也不分配seq2。说明WorkQueue ACK删除不擦除重复窗口去重记录；1 normalized event PASS，总事件612→613，测试331/226、官方harness224。
+- **边界**：单Memory WorkQueue consumer、即时ACK、同进程短时间同ID；窗口过期/重启/purge/TERM后同ID、不同payload同ID、File等未验证。其它P0仍缺；Rust总 **331**、参考差分 **226/613**（raw2+official async-nats224，S40–S263）；**1.0未达到**。
+
 ## [0.325.0] - 2026-12-26
 
 - **清理文档中剩余的“历史版本被批量改写成最新版”失真（仅文档/版本，无src或测试改动）**：审计 README 之外文档，发现 docs/README 历史 File 长段、full-parity-execution-plan 的 S230 里程碑/后续差分引用、architecture 的 S230 小节、release-1.0-readiness 的 S231 更新标题、verification 的 S231 记录及原生Windows首次证据说明仍带被批量替换错误的当前版本号。将它们改为不含误导版本号的历史叙述或“当版”，保留真正当前基线引用并统一指向 CHANGELOG/证据目录；当前基线为 nats-rs 0.325.0、Rust 330、参考差分225/612、raw2+official async-nats223、S40–S262。

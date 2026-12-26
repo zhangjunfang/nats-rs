@@ -19788,6 +19788,97 @@ async fn run_official_workqueue_clear_filter_with_pending_suite(
     ]
 }
 
+async fn run_official_workqueue_dedup_after_ack_suite(
+    binary: &Path,
+    c: u16,
+    m: u16,
+    d: &Path,
+) -> Vec<Value> {
+    let mut child = Command::new(binary);
+    child
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &c.to_string(),
+            "-m",
+            &m.to_string(),
+            "--name",
+            "officialworkqueuededupack",
+            "--jetstream",
+            "--store_dir",
+            &d.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let _g = ChildGuard(
+        child
+            .spawn()
+            .unwrap_or_else(|e| panic!("start {}: {e}", binary.display())),
+    );
+    connect_with_timeout(c);
+    connect_with_timeout(m);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{c}"))
+        .await
+        .expect("connect");
+    let js = async_nats::jetstream::new(client.clone());
+    let mut stream = js
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "JOBS".into(),
+            subjects: vec!["jobs.*".into()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            retention: async_nats::jetstream::stream::RetentionPolicy::WorkQueue,
+            ..Default::default()
+        })
+        .await
+        .expect("create workqueue");
+    let w1: async_nats::jetstream::consumer::PullConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("W1".into()),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            filter_subject: "jobs.*".into(),
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ..Default::default()
+        })
+        .await
+        .expect("W1");
+    let mut h1 = async_nats::HeaderMap::new();
+    h1.insert("Nats-Msg-Id", "workqueue-ack-id");
+    let a1 = js
+        .publish_with_headers("jobs.one", h1, bytes::Bytes::from_static(b"first-job"))
+        .await
+        .expect("first request")
+        .await
+        .expect("first ack");
+    let first = official_pull_any(&w1).await;
+    assert_eq!(first.payload.as_ref(), b"first-job");
+    official_ack(&client, &first).await;
+    tokio::time::sleep(Duration::from_millis(80)).await;
+    let after_ack_state = {
+        let info = stream.info().await.expect("info after ACK");
+        json!({"messages":info.state.messages,"bytes":info.state.bytes,"first_seq":info.state.first_sequence,"last_seq":info.state.last_sequence})
+    };
+    let mut h2 = async_nats::HeaderMap::new();
+    h2.insert("Nats-Msg-Id", "workqueue-ack-id");
+    let a2 = js
+        .publish_with_headers("jobs.two", h2, bytes::Bytes::from_static(b"second-job"))
+        .await
+        .expect("second request")
+        .await
+        .expect("second ack");
+    let after_republish_state = {
+        let info = stream.info().await.expect("info after republish");
+        json!({"messages":info.state.messages,"bytes":info.state.bytes,"first_seq":info.state.first_sequence,"last_seq":info.state.last_sequence})
+    };
+    let mut w1 = stream
+        .get_consumer::<async_nats::jetstream::consumer::pull::Config>("W1")
+        .await
+        .expect("W1 info handle");
+    vec![
+        json!({"first_seq":a1.sequence,"first_duplicate":a1.duplicate,"after_ack":after_ack_state,"second_seq":a2.sequence,"second_duplicate":a2.duplicate,"after_republish":after_republish_state,"consumer":typed_consumer_snapshot(w1.info().await.expect("W1 after republish"))}),
+    ]
+}
+
 async fn run_official_rate_limit_nak_reserved_redelivery_suite(
     binary: &Path,
     client_port: u16,
@@ -28315,6 +28406,39 @@ async fn s262_workqueue_mixed_term_b_then_ack_a_after_filter_clear_official_nats
     assert_eq!(a[1]["consumer"]["num_ack_pending"], 0);
     eprintln!(
         "S262 WorkQueue JOBS single W1 fetch A(seq1)/B(seq2) pending then clear filters; TERM B first removes seq2 leaves messages1/bytes23/first1/last2 W1 pending1 floor0/0; ACK A then removes seq1 final messages0/bytes0/first3/last2 floor2/2 ackpending0; reverse mixed TERM/ACK after clear reference/candidate match: PASS (2 normalized events)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s263_workqueue_dedup_id_after_ack_official_nats_rs_client_reference_differential() {
+    let Some((r, c)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s263");
+    let p = four_ports();
+    let a = run_official_workqueue_dedup_after_ack_suite(&r, p[0], p[1], &dir).await;
+    let b = run_official_workqueue_dedup_after_ack_suite(&c, p[2], p[3], &dir).await;
+    let _ = std::fs::remove_dir_all(dir);
+    if a != b {
+        panic!("S263 mismatch: reference={a:?} candidate={b:?}");
+    }
+    assert_eq!(a[0]["first_seq"], 1);
+    assert_eq!(a[0]["first_duplicate"], false);
+    assert_eq!(a[0]["after_ack"]["messages"], 0);
+    assert_eq!(a[0]["after_ack"]["bytes"], 0);
+    assert_eq!(a[0]["after_ack"]["first_seq"], 2);
+    assert_eq!(a[0]["after_ack"]["last_seq"], 1);
+    assert_eq!(a[0]["second_seq"], 1);
+    assert_eq!(a[0]["second_duplicate"], true);
+    assert_eq!(a[0]["after_republish"]["messages"], 0);
+    assert_eq!(a[0]["after_republish"]["bytes"], 0);
+    assert_eq!(a[0]["after_republish"]["first_seq"], 2);
+    assert_eq!(a[0]["after_republish"]["last_seq"], 1);
+    assert_eq!(a[0]["consumer"]["ack_floor_stream"], 1);
+    assert_eq!(a[0]["consumer"]["ack_floor_consumer"], 1);
+    assert_eq!(a[0]["consumer"]["num_ack_pending"], 0);
+    eprintln!(
+        "S263 WorkQueue JOBS Memory W1 fetch/ACK jobs.one with Nats-Msg-Id workqueue-ack-id removes message (messages0/bytes0/first_seq2/last_seq1); republishing same ID jobs.two is still deduplicated to original seq1 duplicate=true and remains unstored; dedup entry survives ACK removal; reference/candidate match: PASS"
     );
 }
 
