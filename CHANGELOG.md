@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.303.0] - 2026-12-26
+
+- **新增S258 WorkQueue清空filter时保留已pending消息供ACK（测试代码，无src改动）**：Memory JOBS WorkQueue W1 jobs.a；publish/fetch jobs.a=pending-before-clear后消息pending，typed清空W1 filters；参考/候选清空后仍ackpending1/delivered1/floor0，随后ACK该旧pending移除消息，最终messages0/bytes0/first_seq2/last_seq1、W1 floor1/1、ackpending0。证明更新filter不清除已进入pending的投递，ACK按原pending正确清理。1 normalized event PASS。
+- **边界**：单Memory WorkQueue consumer、先fetch已匹配消息后清空；清空时同时存在历史不匹配backlog、多pending/乱序、重投/TERM/File/TTL等未验证。其它P0仍缺；Rust总 **326**、参考差分 **221/603**（raw2+official async-nats219，S40–S258）；fmt/clippy/全量/干净WSL通过；**1.0未达到**。
+
 ## [0.302.0] - 2026-12-26
 
 - **最新325/602测试代码在Windows原生全新隔离环境从零验证**：新建全新workspace `native-clean-v302`，独立空`CARGO_HOME/CARGO_TARGET_DIR/TMP/TEMP/LIBRARY_PATH`重新下载编译；release构建exit0（1m24s），`nats-rs.exe --version=0.302.0`。同一隔离根全套Rust测试325 passed/0 failed（36+0+6+15+8+20+17+220+3+0），reference_differential220/220/349.52s共602 normalized events，实际启动隔离release候选exe与官方Windows v2.15.4 exe；包含S257清空filter后交付先前不匹配已存储历史消息、S256四阶段配置与清除后新消息、S255 File持久化、filter源码修复与fsync快照。隔离根fmt exit0、clippy all-targets -D warnings exit0（33.32s）。

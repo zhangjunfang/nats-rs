@@ -19653,6 +19653,85 @@ async fn run_official_workqueue_clear_filter_backlog_suite(
     ]
 }
 
+async fn run_official_workqueue_clear_filter_with_pending_suite(
+    binary: &Path,
+    c: u16,
+    m: u16,
+    d: &Path,
+) -> Vec<Value> {
+    let mut child = Command::new(binary);
+    child
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &c.to_string(),
+            "-m",
+            &m.to_string(),
+            "--name",
+            "officialworkqueueclearpending",
+            "--jetstream",
+            "--store_dir",
+            &d.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let _g = ChildGuard(
+        child
+            .spawn()
+            .unwrap_or_else(|e| panic!("start {}: {e}", binary.display())),
+    );
+    connect_with_timeout(c);
+    connect_with_timeout(m);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{c}"))
+        .await
+        .expect("connect");
+    let js = async_nats::jetstream::new(client.clone());
+    let mut stream = js
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "JOBS".into(),
+            subjects: vec!["jobs.*".into()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            retention: async_nats::jetstream::stream::RetentionPolicy::WorkQueue,
+            ..Default::default()
+        })
+        .await
+        .expect("create workqueue");
+    let _w1: async_nats::jetstream::consumer::PullConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("W1".into()),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            filter_subject: "jobs.a".into(),
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ..Default::default()
+        })
+        .await
+        .expect("W1 jobs.a");
+    official_publish(&js, "jobs.a", b"pending-before-clear").await;
+    let pending = official_pull_any(&_w1).await;
+    assert_eq!(pending.payload.as_ref(), b"pending-before-clear");
+    let _updated: async_nats::jetstream::consumer::PullConsumer = stream
+        .update_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("W1".into()),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ..Default::default()
+        })
+        .await
+        .expect("clear W1 filter while pending");
+    let mut w1 = stream
+        .get_consumer::<async_nats::jetstream::consumer::pull::Config>("W1")
+        .await
+        .expect("W1");
+    let mid = typed_consumer_snapshot(w1.info().await.expect("W1 pending after clear"));
+    official_ack(&client, &pending).await;
+    tokio::time::sleep(Duration::from_millis(80)).await;
+    let i = stream.info().await.expect("info after pending ACK");
+    vec![
+        json!({"pending_after_clear":mid,"messages":i.state.messages,"bytes":i.state.bytes,"first_seq":i.state.first_sequence,"last_seq":i.state.last_sequence,"consumer":typed_consumer_snapshot(w1.info().await.expect("W1 final"))}),
+    ]
+}
+
 async fn run_official_rate_limit_nak_reserved_redelivery_suite(
     binary: &Path,
     client_port: u16,
@@ -27986,6 +28065,35 @@ async fn s257_workqueue_clear_filter_delivers_previously_nonmatching_stored_mess
     assert_eq!(a[0]["consumer"]["num_ack_pending"], 0);
     eprintln!(
         "S257 WorkQueue JOBS W1 jobs.a; publish jobs.b=pre-clear before clearing W1 filters seq1 stored; typed clear then fetch delivers previously nonmatching message jobs.b and ACK removes it messages0/bytes0/first_seq2/last_seq1 delivered1/1 floor1/1 ackpending0; reference/candidate match: PASS"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s258_workqueue_clear_filter_preserves_already_pending_message_for_ack_official_nats_rs_client_reference_differential()
+ {
+    let Some((r, c)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s258");
+    let p = four_ports();
+    let a = run_official_workqueue_clear_filter_with_pending_suite(&r, p[0], p[1], &dir).await;
+    let b = run_official_workqueue_clear_filter_with_pending_suite(&c, p[2], p[3], &dir).await;
+    let _ = std::fs::remove_dir_all(dir);
+    if a != b {
+        panic!("S258 mismatch: reference={a:?} candidate={b:?}");
+    }
+    assert_eq!(a[0]["pending_after_clear"]["num_ack_pending"], 1);
+    assert_eq!(a[0]["pending_after_clear"]["delivered_stream"], 1);
+    assert_eq!(a[0]["pending_after_clear"]["ack_floor_stream"], 0);
+    assert_eq!(a[0]["messages"], 0);
+    assert_eq!(a[0]["bytes"], 0);
+    assert_eq!(a[0]["first_seq"], 2);
+    assert_eq!(a[0]["last_seq"], 1);
+    assert_eq!(a[0]["consumer"]["ack_floor_stream"], 1);
+    assert_eq!(a[0]["consumer"]["ack_floor_consumer"], 1);
+    assert_eq!(a[0]["consumer"]["num_ack_pending"], 0);
+    eprintln!(
+        "S258 WorkQueue JOBS W1 jobs.a fetch jobs.a=pending-before-clear delivered1 ackpending1; typed clear filter while pending keeps it pending for ACK; ACK removes message final messages0/bytes0/first_seq2/last_seq1 W1 floor1/1 ackpending0; reference/candidate match: PASS"
     );
 }
 
