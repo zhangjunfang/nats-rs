@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.322.0] - 2026-12-26
+
+- **快照失败清理新src改动在Windows原生全新隔离环境从零验证**：新建全新workspace `native-clean-v322`，独立空`CARGO_HOME/CARGO_TARGET_DIR/TMP/TEMP/LIBRARY_PATH`重新下载编译；release构建exit0（1m40s），`nats-rs.exe --version=0.322.0`。同一隔离根全套Rust测试330 passed/0 failed（36+0+6+15+8+20+17+225+3+0），reference_differential225/225/356.58s共612 normalized events，实际启动隔离release候选exe与官方Windows v2.15.4 exe；包含v0.321.0临时快照write/sync失败drop后删除.tmp清理源码、filter配置修复、S253–S262和fsync快照。隔离根fmt exit0、clippy all-targets -D warnings exit0（31.09s）。
+- **清理/证据**：记录OS/rustc/候选与参考exe版本及SHA256后删除隔离根，`cleanup_removed=True`；日志在`artifacts/verification/v0.322.0/`。便携w64devkit+libgcc_eh兼容仍为workspace临时工具链，不是正式CI runner；本轮无src/测试改动。
+- 计数Rust总 **330**、参考差分 **225/612**（raw2+official async-nats223，S40–S262）不变；**环境/测试通过不等于功能完整1:1或1.0**：失败清理无故障注入自动证据，自定义JSON仍非上游filestore、无断电保证，Interest/WorkQueue完整语义、consumer运行态、复制集群仍缺；后置门禁不启动。
+
 ## [0.321.0] - 2026-12-26
 
 - **File快照写失败清理临时文件（新src改动，仍非上游filestore）**：`persist_file_streams`在临时快照`write_all`失败或`sync_all`失败记录错误后，先drop文件句柄再删除`.json.tmp`，避免失败后遗留未提交临时文件；rename失败路径保留以便诊断，原正式快照未被替换。正常File Interest/WorkQueue ACK重启定向S248/S249回归PASS，fmt/clippy及225差分全量通过。
