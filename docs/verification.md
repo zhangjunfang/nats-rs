@@ -3,6 +3,15 @@
 验证日期：2026-12-27（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.351.0（S286，typed overflow消费者未配置Group拒绝验证，无生产代码改动）本轮记录
+
+- **范围与结论**：本轮只扩展官方客户端参考验证，**没有修改生产Rust源码**。S286确认v0.349校验读取真实官方typed `priority_policy=overflow`/`priority_groups=["g"]`并检查Group成员：非空但未配置的`bad`在交付/等待前返回400；不把本轮描述为修复新生产差异。
+- **S286 官方 async-nats typed配置**：Memory WorkQueue `JOBS`/durable pull `W1` typed `PriorityPolicy::Overflow`、`priority_groups=["g"]`，发布first-job/second-job；官方Client发送plain `"1"`到`$JS.API.CONSUMER.MSG.NEXT.JOBS.W1`取得first-job与ACK reply（非JSON nil PriorityGroup），随后raw `+NXT {"batch":1,"min_pending":1,"group":"bad"}`。参考/候选一致：先ACK/删除seq1，inbox收到status400、description `Bad Request - Invalid Priority Group`、空payload、无reply；不交jobs.two、无waiter：messages1/bytes34/first2/last2、delivered1/1、floor1/1、ackpending0、num_pending1、num_waiting0。**1 normalized event PASS**；日志 `native-windows/s286-invalid-overflow-group-regression.log`。
+- **测试helper复用**：S285的typed overflow helper改为接收`payload: &'static [u8]`，S285/S286复用同一配置、plain取首条与状态快照流程；仅测试整理，无生产影响。S280–S286定向7/7通过。
+- **原生 Windows 实体机回归**：rustc/cargo 1.101.0；`cargo test --all-targets --locked` 各目标 **38+0+6+15+8+20+17+249+3 = 356 passed / 0 failed**，`reference_differential` 249/249（55.11s，真实启动官方Windows v2.15.4 exe与候选debug exe），共 **655 normalized events**；fmt、clippy all-targets `-D warnings` exit0。生产源码与v0.350.0相同；原生全量运行在仅修改manifest版本0.350.0→0.351.0之前。证据在 `artifacts/verification/v0.351.0/native-windows/`，临时运行目录 `F:\DSH-code\.tmp\native-s286-runtime`。
+- **干净 WSL 全量**：`wsl -d Ubuntu -- bash scripts/clean-rust-test.sh` exit0；独立空 `CARGO_HOME`/`CARGO_TARGET_DIR`/`TMP` 工作根 `/tmp/nats-rs-rust-clean.Uqtls6`，官方Linux参考二进制由缓存 `nats:2.15.4` Kiri官方镜像提取，SHA256 `4ef06dde54af54896b9ea41baf3a1a72ff45ef7de4f345ea73e7d9f987086e7c`，离线复用本地cargo registry。rustc/cargo 1.100.1；fmt、clippy all-targets `-D warnings`、version/docs check、release build、Rust全量 **356 passed / 0 failed**、官方参考差分 **249 passed / 0 failed / 655 normalized events**（S40–S286）通过。`summary.json` 记录 `clean_work_root_removed_on_exit:true`、`cleanup_exit_status:0`、`official_nats_rs_client_s286:pass`、`s286:1`；证据在 `artifacts/verification/v0.351.0/`。
+- **边界与门禁**：只验证未配置group的拒绝；带合法`group:"g"`的真实overflow优先级预算/公平调度未实现/验证，pinned_client pin/423/timer亦未实现；无no_wait/max_bytes/取消/断连/多waiter公平、路由、多consumer、File/TTL、断电与集群。**1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.350.0（S285，typed overflow消费者缺Group拒绝验证，无生产代码改动）本轮记录
 
 - **范围与结论**：本轮只扩展官方客户端参考验证，**没有修改生产Rust源码**。S285确认v0.349的`js_pull_request_priority_validation_error`读取真实官方typed配置`priority_policy=overflow`/`priority_groups=["g"]`，JSON请求且policy非none时缺Group先ACK后精确400；plain非JSON请求的priorityGroup为nil，不受Group要求。不把本轮描述为修复新生产差异。

@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.351.0] - 2026-12-27
+
+- **S286 官方 async-nats typed overflow消费者提供未配置Group的400参考差分（无生产代码改动）**：S285验证缺Group，本轮验证`Group`非空但不在consumer配置`priority_groups`中的`Invalid Priority Group`分支。使用官方typed `PullConfig` `priority_policy=Overflow`、`priority_groups=["g"]`创建Memory WorkQueue `JOBS`/durable `W1`，plain `"1"`取first-job后对ACK reply raw发送`+NXT {"batch":1,"min_pending":1,"group":"bad"}`。参考/候选先ACK/删除seq1，随后inbox收到status400、description `Bad Request - Invalid Priority Group`、空payload、无reply；不交付jobs.two、无waiter：messages1/bytes34/first2/last2、delivered1/1、floor1/1、ackpending0、num_pending1、num_waiting0。**1 normalized event PASS**；现有v0.349校验读取typed配置并匹配group已正确，本轮无生产src改动，不宣称修复新差异。
+- **测试helper复用**：将S285的overflow helper改为接收`payload: &'static [u8]`的`..._overflow_group_payload_suite`，S285与S286复用同一typed配置/plain取首条/状态快照流程；仅测试整理，无生产影响。
+- **验证与计数**：Rust总 **356**（库单元38、reference differential248→249）、参考差分 **249/655**（raw2 + official async-nats 247，S40–S286）。S280–S286定向7/7。
+- **边界与门禁**：只验证未配置group的拒绝；带合法`group:"g"`的真实overflow优先级预算/公平调度、pinned_client pin/423/timer仍未实现/验证；无no_wait/max_bytes/取消/断连/多waiter公平、路由、多consumer、File/TTL、集群。**1.0仍未达到**，多语言矩阵、集中重构、性能A/B后置门禁不启动。
+
 ## [0.350.0] - 2026-12-27
 
 - **S285 官方 async-nats typed overflow消费者缺Group的400参考差分（无生产代码改动）**：验证v0.349.0新增policy/group校验对真实官方typed配置生效。用官方`async-nats 0.53.0`创建Memory WorkQueue `JOBS`的durable pull `W1`，typed配置`priority_policy=Overflow`、`priority_groups=["g"]`；发布first-job/second-job。因为官方one-shot fetch会发送JSON请求并触发overflow的Group要求，helper改用官方Client向`$JS.API.CONSUMER.MSG.NEXT.JOBS.W1`发送plain `"1"`取得第一条（上游nextReqFromMsg对非JSON返回nil priorityGroup），再从交付ack reply raw发送`+NXT {"batch":1,"min_pending":1}`。参考/候选已匹配：先ACK/删除seq1，随后inbox收到status400、description `Bad Request - Priority Group missing`、空payload、无reply；不交付jobs.two、无waiter：messages1/bytes34/first2/last2、delivered1/1、floor1/1、ackpending0、num_pending1、num_waiting0。**1 normalized event PASS**；无生产src改动，不宣称修复新差异。

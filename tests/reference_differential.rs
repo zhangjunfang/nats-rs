@@ -21896,11 +21896,12 @@ async fn run_official_workqueue_ack_next_priority_policy_suite(
     })]
 }
 
-async fn run_official_workqueue_ack_next_overflow_missing_group_suite(
+async fn run_official_workqueue_ack_next_overflow_group_payload_suite(
     binary: &Path,
     c: u16,
     m: u16,
     d: &Path,
+    payload: &'static [u8],
 ) -> Vec<Value> {
     let mut child = Command::new(binary);
     child
@@ -21994,17 +21995,13 @@ async fn run_official_workqueue_ack_next_overflow_missing_group_suite(
     // Overflow policy allows non-zero MinPending, but JSON requests must name
     // a configured group. +NXT has already ACKed its target before validation.
     client
-        .publish_with_reply(
-            first_reply,
-            inbox,
-            bytes::Bytes::from_static(br#"+NXT {"batch":1,"min_pending":1}"#),
-        )
+        .publish_with_reply(first_reply, inbox, bytes::Bytes::from_static(payload))
         .await
-        .expect("publish +NXT without required overflow group");
+        .expect("publish +NXT with overflow group test payload");
     client
         .flush()
         .await
-        .expect("flush +NXT without required overflow group");
+        .expect("flush +NXT with overflow group test payload");
     let response = match tokio::time::timeout(Duration::from_millis(800), replies.next()).await {
         Ok(Some(message)) => Some(message),
         _ => None,
@@ -32603,18 +32600,20 @@ async fn s285_ack_next_min_pending_on_overflow_consumer_requires_group_official_
     };
     let dir = unique_workspace("official-s285");
     let p = four_ports();
-    let a = run_official_workqueue_ack_next_overflow_missing_group_suite(
+    let a = run_official_workqueue_ack_next_overflow_group_payload_suite(
         &r,
         p[0],
         p[1],
         &dir.join("reference"),
+        br#"+NXT {"batch":1,"min_pending":1}"#,
     )
     .await;
-    let b = run_official_workqueue_ack_next_overflow_missing_group_suite(
+    let b = run_official_workqueue_ack_next_overflow_group_payload_suite(
         &c,
         p[2],
         p[3],
         &dir.join("candidate"),
+        br#"+NXT {"batch":1,"min_pending":1}"#,
     )
     .await;
     let _ = std::fs::remove_dir_all(dir);
@@ -32642,6 +32641,59 @@ async fn s285_ack_next_min_pending_on_overflow_consumer_requires_group_official_
     assert_eq!(a[0]["consumer"]["num_redelivered"], 0);
     eprintln!(
         "S285 WorkQueue JOBS Memory W1 typed official async-nats config priority_policy=overflow, priority_groups=[g], two queued; fetch first then raw official Client publish_with_reply(first.reply, inbox, '+NXT {{\"batch\":1,\"min_pending\":1}}'). Overflow permits non-zero MinPending, but JSON pull requests with a non-none policy require Group; missing group is rejected before delivery/waiting with status400/description Bad Request - Priority Group missing/empty payload/no reply. +NXT already ACKed/deleted seq1; jobs.two remains undelivered, no waiter: messages1/bytes34/first2/last2, delivered1/1/floor1/1/ackpending0/num_pending1/num_waiting0. Reference/candidate match: PASS (1 normalized event)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s286_ack_next_invalid_group_on_overflow_consumer_returns_400_official_nats_rs_client_reference_differential()
+ {
+    let Some((r, c)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s286");
+    let p = four_ports();
+    let payload = br#"+NXT {"batch":1,"min_pending":1,"group":"bad"}"#;
+    let a = run_official_workqueue_ack_next_overflow_group_payload_suite(
+        &r,
+        p[0],
+        p[1],
+        &dir.join("reference"),
+        payload,
+    )
+    .await;
+    let b = run_official_workqueue_ack_next_overflow_group_payload_suite(
+        &c,
+        p[2],
+        p[3],
+        &dir.join("candidate"),
+        payload,
+    )
+    .await;
+    let _ = std::fs::remove_dir_all(dir);
+    if a != b {
+        panic!("S286 mismatch: reference={a:#?} candidate={b:#?}");
+    }
+    assert_eq!(a[0]["error_reply"]["status"], 400);
+    assert_eq!(
+        a[0]["error_reply"]["description"],
+        "Bad Request - Invalid Priority Group"
+    );
+    assert_eq!(a[0]["error_reply"]["payload"], "");
+    assert_eq!(a[0]["error_reply"]["has_reply"], false);
+    assert_eq!(a[0]["messages"], 1);
+    assert_eq!(a[0]["bytes"], 34);
+    assert_eq!(a[0]["first_seq"], 2);
+    assert_eq!(a[0]["last_seq"], 2);
+    assert_eq!(a[0]["consumer"]["delivered_stream"], 1);
+    assert_eq!(a[0]["consumer"]["delivered_consumer"], 1);
+    assert_eq!(a[0]["consumer"]["ack_floor_stream"], 1);
+    assert_eq!(a[0]["consumer"]["ack_floor_consumer"], 1);
+    assert_eq!(a[0]["consumer"]["num_ack_pending"], 0);
+    assert_eq!(a[0]["consumer"]["num_pending"], 1);
+    assert_eq!(a[0]["consumer"]["num_waiting"], 0);
+    assert_eq!(a[0]["consumer"]["num_redelivered"], 0);
+    eprintln!(
+        "S286 WorkQueue JOBS Memory W1 typed official async-nats config priority_policy=overflow, priority_groups=[g], two queued; take first via raw plain numeric pull, then raw official Client publish_with_reply(first.reply, inbox, '+NXT {{\"batch\":1,\"min_pending\":1,\"group\":\"bad\"}}'). Group bad is not in configured groups: upstream rejects before delivery/waiting with status400/description Bad Request - Invalid Priority Group/empty payload/no reply. +NXT already ACKed/deleted seq1; jobs.two remains undelivered, no waiter: messages1/bytes34/first2/last2, delivered1/1/floor1/1/ackpending0/num_pending1/num_waiting0. Reference/candidate match: PASS (1 normalized event)"
     );
 }
 

@@ -1,6 +1,6 @@
-# 架构与并发模型（v0.350.0）
+# 架构与并发模型（v0.351.0）
 
-> 当前增量为 S285：仅新增官方async-nats typed `priority_policy=overflow`/`priority_groups=["g"]`消费者差分，验证S284的`js_pull_request_priority_validation_error`读取真实typed配置、plain非JSON pull不受group要求，JSON `+NXT min_pending1`缺Group先ACK后400 `Priority Group missing`且不交付/不等待；参考/候选一致，**无生产代码或架构改动**。真实pin/423/timer与overflow预算/调度仍未实现。S284校验、S283范围、S282–S273修复继续保留；no_wait/max_bytes/取消/多waiter公平、路由、多consumer、真实filestore与集群仍未实现。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
+> 当前增量为 S286：仅新增官方async-nats typed overflow消费者给出未配置Group的验证：`priority_groups=["g"]`，plain `"1"`取首条后`+NXT {"batch":1,"min_pending":1,"group":"bad"}`先ACK后返回400 `Invalid Priority Group`且不交付/不等待；参考/候选一致，**无生产代码或架构改动**，仅把S285测试helper参数化payload供复用。真实pin/423/timer与overflow预算/调度仍未实现。S285/S284校验、S283范围、S282–S273修复继续保留；no_wait/max_bytes/取消/多waiter公平、路由、多consumer、真实filestore与集群仍未实现。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
 
 ## 模块
 

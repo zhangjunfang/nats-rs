@@ -76,11 +76,11 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 
 ## 当前版本
 
-- Rust 包/标签：`v0.350.0`
+- Rust 包/标签：`v0.351.0`
 - 行为目标：`nats-server v2.15.4`
 - 上游提交：`0045630c9d65e23d6173642b071d4c5d78d0de87`
 - INFO 中 `version` 字段：`2.15.4`，表示该协议兼容目标；Rust 产物版本由 `nats-rs --version` 报告。
-- 当前增量 S285：新增官方async-nats typed `priority_policy=overflow`、`priority_groups=["g"]`消费者参考差分：先以plain `"1"`取第一条（非JSON不受Group要求），`+NXT {"batch":1,"min_pending":1}`缺group先ACK/删除后返回精确 `400 Bad Request - Priority Group missing`、不交付、不留waiter（1 event）。验证S284新增校验读取真实typed配置；**本轮无生产代码改动**，真实pin/423/timer与overflow调度仍未实现。保留S284 policy/group校验、S283范围、S282 heartbeat上限、S281 no_wait部分交付404、S280–S277等待/余量、S276–S273 JSON错误修复及S265–S272修复。依据、边界与计数见 [CHANGELOG](../CHANGELOG.md)、[就绪评估](release-1.0-readiness.md) 与 [追踪索引](traceability.md)。
+- 当前增量 S286：新增官方async-nats typed overflow消费者提供未配置Group的参考差分：配置`priority_groups=["g"]`，plain `"1"`取首条后发送`+NXT {"batch":1,"min_pending":1,"group":"bad"}`，先ACK/删除seq1再返回精确 `400 Bad Request - Invalid Priority Group`、不交付、不留waiter（1 event）。验证S284校验的已配置Group成员匹配；**本轮无生产代码改动**（仅复用S285测试helper参数化payload），真实pin/423/timer与overflow调度仍未实现。保留S285缺组拒绝、S284 policy/group校验、S283范围、S282 heartbeat上限、S281 no_wait部分交付404、S280–S277等待/余量、S276–S273 JSON错误修复及S265–S272修复。依据、边界与计数见 [CHANGELOG](../CHANGELOG.md)、[就绪评估](release-1.0-readiness.md) 与 [追踪索引](traceability.md)。
 - 历史逐版本 File consumer、retention、WorkQueue 与快照改动及边界以 [CHANGELOG](../CHANGELOG.md) 和各版验证证据为准；当前基线见文首版本与 [traceability.md](traceability.md)。
 - v0.1.0 至 v0.51.0 的场景文档与验证证据仍在仓库历史及各自 `artifacts/verification/` 目录中保留。
 - 未实现范围与后续轮次计划见[验证与覆盖边界](verification.md#未实现范围)。
