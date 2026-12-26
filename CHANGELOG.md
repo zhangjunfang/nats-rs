@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.313.0] - 2026-12-26
+
+- **Windows实体机复验最新S259全套327/606**：原生工具链完整`cargo test`各目标0 failed，36+0+6+15+8+20+17+222+3+0=327 passed；reference_differential222/222/353.36s共606 normalized events，实际启动官方Windows v2.15.4 exe与最新候选exe；包含S259清空filter后TERM已pending消息保留更旧存储backlog且不回溯重投、S258 ACK路径、S257/S256/S255、扩展S251、filter源码修复与fsync快照。原生fmt/clippy all-targets -D warnings exit0。日志`artifacts/verification/v0.313.0/native-windows/`。本轮无src/测试改动，仅版本/证据。
+- **范围**：复用workspace缓存target的原生全量；最新原生隔离干净全套为v0.311.0的326/221/604（此后仅新增S259证据测试无src变化），WSL clean提供最新隔离全量327/222/606。**1.0未达到**：真实filestore/断电故障注入、更多pending/TERM/NAK/旧backlog/通配、Interest/WorkQueue完整语义、consumer运行态、复制集群仍缺；后置门禁不启动。
+
 ## [0.312.0] - 2026-12-26
 
 - **新增S259 WorkQueue清空filter后TERM已pending消息并保留更旧backlog（测试代码，无src改动）**：S258已验证ACK；本轮同一序列改为TERM pending：Memory JOBS WorkQueue W1 jobs.a，先存旧jobs.b=older-pre-clear seq1，再fetch jobs.a seq2 pending，清空filters后发送AckKind::Term。参考/候选均清理seq2，保留seq1 messages1/bytes37/first1/last2，W1 delivered stream2/consumer1 floor2/1 ackpending0；短fetch仍不回溯重投更旧seq1。验证TERM与ACK同样处理WorkQueue已pending消息且不改变游标语义；2 normalized events PASS，总事件604→606，测试327/222、官方harness220。
