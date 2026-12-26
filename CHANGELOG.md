@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.291.0] - 2026-12-26
+
+- **新增S256 WorkQueue单filter更新为多filter的typed config序列化验证（测试代码，无src改动）**：v0.287.0修复包含单filter→单filter与多filter写回分支；S241/S255只验证单分支。S256 official async-nats Memory JOBS WorkQueue W1初始jobs.a，typed update filter_subjects=[jobs.a,jobs.c]成功，随后typed get_consumer W1返回filter_subjects两项且顺序jobs.a/jobs.c；参考/候选一致。覆盖修复中单→多分支的序列化与typed读取，1 normalized event PASS。
+- **边界**：仅单WorkQueue consumer、无待处理消息、多filter中保持原jobs.a并新增jobs.c；通配/重叠拒绝、多→单/多→空、更新后pending或File恢复未验证。其它P0仍缺；Rust总 **324**、参考差分 **219/598**（raw2+official async-nats217，S40–S256）；fmt/clippy/全量/干净WSL通过；**1.0未达到**。
+
 ## [0.290.0] - 2026-12-26
 
 - **真实filter更新修复后在Windows原生全新隔离环境从零验证**：新建全新workspace `native-clean-v290`，独立空`CARGO_HOME/CARGO_TARGET_DIR/TMP/TEMP/LIBRARY_PATH`重新下载编译；原生release构建exit0（1m24s），`nats-rs.exe --version=0.290.0`。同一隔离根全套Rust测试323 passed/0 failed（36+0+6+15+8+20+17+218+3+0），reference_differential218/218/348.25s共597 normalized events，实际启动隔离release候选exe与官方Windows v2.15.4 exe；覆盖v0.287.0 `js_apply_consumer_update`同步序列化filter config修复、S255 File WorkQueue更新jobs.c跨重启typed config恢复，以及fsync快照与S253。隔离根fmt exit0、clippy all-targets -D warnings exit0（33.42s）。

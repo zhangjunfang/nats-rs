@@ -19429,6 +19429,81 @@ async fn run_official_file_workqueue_filter_update_restart_suite(
     vec![json!({"before":before,"after":after})]
 }
 
+async fn run_official_workqueue_update_to_multi_filters_suite(
+    binary: &Path,
+    c: u16,
+    m: u16,
+    d: &Path,
+) -> Vec<Value> {
+    let mut child = Command::new(binary);
+    child
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &c.to_string(),
+            "-m",
+            &m.to_string(),
+            "--name",
+            "officialworkqueuemultifilterupdate",
+            "--jetstream",
+            "--store_dir",
+            &d.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let _g = ChildGuard(
+        child
+            .spawn()
+            .unwrap_or_else(|e| panic!("start {}: {e}", binary.display())),
+    );
+    connect_with_timeout(c);
+    connect_with_timeout(m);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{c}"))
+        .await
+        .expect("connect");
+    let js = async_nats::jetstream::new(client);
+    let stream = js
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "JOBS".into(),
+            subjects: vec!["jobs.*".into()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            retention: async_nats::jetstream::stream::RetentionPolicy::WorkQueue,
+            ..Default::default()
+        })
+        .await
+        .expect("create workqueue");
+    let _w1: async_nats::jetstream::consumer::PullConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("W1".into()),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            filter_subject: "jobs.a".into(),
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ..Default::default()
+        })
+        .await
+        .expect("W1 jobs.a");
+    let updated: Result<async_nats::jetstream::consumer::PullConsumer, _> = stream
+        .update_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("W1".into()),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            filter_subjects: vec!["jobs.a".into(), "jobs.c".into()],
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ..Default::default()
+        })
+        .await;
+    let error = match updated {
+        Ok(_) => "ok".into(),
+        Err(e) => format!("error: {e:?}"),
+    };
+    let mut w1 = stream
+        .get_consumer::<async_nats::jetstream::consumer::pull::Config>("W1")
+        .await
+        .expect("W1 still");
+    let info = w1.info().await.expect("W1 multi filter info");
+    vec![json!({"error":error,"filter_subjects":info.config.filter_subjects})]
+}
+
 async fn run_official_rate_limit_nak_reserved_redelivery_suite(
     binary: &Path,
     client_port: u16,
@@ -27693,6 +27768,32 @@ async fn s255_file_workqueue_filter_update_to_disjoint_persists_typed_config_acr
     assert_eq!(a[0]["after"]["w2_filter"], "jobs.b");
     eprintln!(
         "S255 File JOBS WorkQueue W1 jobs.a/W2 jobs.b; typed update W1 to disjoint jobs.c succeeds and both before/after stop+restart typed filters are jobs.c/jobs.b: updated serialized consumer config persists across recovery; reference/candidate match: PASS"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s256_workqueue_update_single_to_multi_filters_serializes_typed_config_official_nats_rs_client_reference_differential()
+ {
+    let Some((r, c)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s256");
+    let p = four_ports();
+    let a = run_official_workqueue_update_to_multi_filters_suite(&r, p[0], p[1], &dir).await;
+    let b = run_official_workqueue_update_to_multi_filters_suite(&c, p[2], p[3], &dir).await;
+    let _ = std::fs::remove_dir_all(dir);
+    if a != b {
+        panic!("S256 mismatch: reference={a:?} candidate={b:?}");
+    }
+    assert_eq!(a[0]["error"], "ok");
+    let filters = a[0]["filter_subjects"]
+        .as_array()
+        .expect("typed filter_subjects array");
+    assert_eq!(filters.len(), 2);
+    assert_eq!(filters[0], "jobs.a");
+    assert_eq!(filters[1], "jobs.c");
+    eprintln!(
+        "S256 WorkQueue JOBS single W1 jobs.a typed update to filter_subjects [jobs.a,jobs.c]: succeeds and typed get_consumer returns both filters in order; updated serialized config multi-filter branch matches reference: PASS"
     );
 }
 
