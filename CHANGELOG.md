@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.280.0] - 2026-12-26
+
+- **Windows实体机复验最新fsync快照+扩展S252全套320**：原生工具链完整`cargo test`各目标0 failed，36+0+6+15+8+20+17+215+3+0=320 passed；reference_differential215/215/344.95s共591 normalized events，实际启动官方Windows v2.15.4 exe与最新候选exe，包含v0.277.0 fsync快照源码及v0.279.0扩展S252（耗尽seq1保留、seq2新消息可单独ACK清理）。原生fmt/clippy all-targets -D warnings exit0（13.32s）。日志`artifacts/verification/v0.280.0/native-windows/`。本轮无src/测试改动，仅版本/证据。
+- **范围**：复用workspace缓存target的原生全量；最新原生隔离干净全套为v0.278.0的320/320。**1.0未达到**：Interest/WorkQueue完整语义、真实filestore/断电故障注入、consumer运行态、完整File、复制集群仍缺；后置门禁不启动。
+
 ## [0.279.0] - 2026-12-26
 
 - **扩展S252：WorkQueue max_deliver耗尽后新消息仍可投递并单独ACK清理（测试代码，无src改动）**：在seq1耗尽保留后publish jobs.two=after-exhaust(seq2)，W1再次fetch只收到seq2(payload正确、stream_seq2)，ACK seq2仅移除seq2，耗尽seq1仍保留。参考/候选最终messages1/bytes32/first_seq1/last_seq2，W1 delivered stream2/consumer2、ack_floor stream2/consumer2、ackpending0/pending0：floor跳过耗尽seq1但存储字节仍保留。S252现验证两阶段共2 normalized events；总事件590→591，测试数仍215/320，官方harness213。
