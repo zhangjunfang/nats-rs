@@ -1,0 +1,21 @@
+cargo :    Compiling nats-rs v0.336.0 (F:\DSH-code\nats-rs)
+所在位置 行:1 字符: 583
++ ... ts-rs.exe'; cargo test --test reference_differential s272_ -- --nocap ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling na...H-code\nats-rs):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.34s
+     Running tests\reference_differential.rs (target\debug\build\nats-rs/acdacc8784fc47e2\out\reference_differential-ac
+dacc8784fc47e2.exe)
+
+running 1 test
+S272 WorkQueue JOBS Memory W1 two queued; fetch first then raw official async-nats Client publish_with_reply(first.repl
+y, inbox, '+NXT {'). Upstream ACKs/removes seq1, then JSON-decodes trimmed '{' with EOF and replies status400 Bad Reque
+st - unexpected end of JSON input without delivering jobs.two. Stream leaves messages1/bytes34/first2/last2, consumer d
+elivered1/1/floor1/1/ackpending0/num_pending1. Candidate must not fall back to batch1 and deliver the second message; r
+eference/candidate match: PASS (1 normalized event)
+test s272_ack_next_truncated_json_returns_400_after_ack_official_nats_rs_client_reference_differential ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 234 filtered out; finished in 1.21s
+

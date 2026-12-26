@@ -1,0 +1,16 @@
+verification=native Windows x86_64 full test and targeted S272 differential
+date_local=2026-12-27 Asia/Shanghai
+host_os=
+Microsoft Windows NT 10.0.19045.0
+rustc=rustc 1.101.0 (4fe83d837 2026-12-22)
+cargo=cargo 1.101.0 (6b5fa4792 2026-12-16)
+reference=nats-server v2.15.4 official Windows amd64 executable
+reference_sha256=11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29
+candidate=target/debug/nats-rs.exe built from S272 source
+manifest_note=full native suite ran before the manifest-only 0.336.0 -> 0.337.0 bump; source and tests unchanged
+temp_note=C:\Users\Administrator\AppData\Local\Temp rejected reference mkdir; used F:\DSH-code\.tmp\native-s272-runtime
+all_tests=341 passed / 0 failed (lib 37, reference differential 235)
+reference_differential=235 passed / 0 failed / 629 normalized events
+s27_targeted=3 passed / 0 failed (S270-S272)
+s272_before_fix=candidate treated truncated +NXT {{ JSON as empty request and delivered jobs.two=second-job with ack reply; delivered2/2, ackpending1, num_pending0
+s272_after_fix=after ACK/delete seq1, inbox received status400 empty payload/no reply and no delivery; messages1/bytes34/first2/last2, delivered1/1/floor1/1/ackpending0/num_pending1; 1 normalized event
