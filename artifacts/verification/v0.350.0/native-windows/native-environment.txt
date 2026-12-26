@@ -1,0 +1,20 @@
+verification=native Windows x86_64 full test and S285 typed overflow missing-group regression
+date_local=2026-12-27 Asia/Shanghai
+host_os=
+Microsoft Windows NT 10.0.19045.0
+rustc=rustc 1.101.0 (4fe83d837 2026-12-22)
+cargo=cargo 1.101.0 (6b5fa4792 2026-12-16)
+reference=nats-server v2.15.4 official Windows amd64 executable
+reference_sha256=11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29
+candidate=target/debug/nats-rs.exe built from unchanged v0.349.0 production source; no src changes this round
+manifest_note=full native suite ran before manifest-only 0.349.0 -> 0.350.0 bump; production source unchanged, only S285 test added
+temp_note=C:\Users\Administrator\AppData\Local\Temp rejected reference mkdir; used F:\DSH-code\.tmp\native-s285-runtime
+all_tests=355 passed / 0 failed (lib 38, reference differential 248)
+reference_differential=248 passed / 0 failed / 654 normalized events
+s285_result=PASS 1 normalized event; no production-code bug found or fixed
+s285_config=official async-nats typed PullConfig priority_policy Overflow and priority_groups [g]
+s285_initial_fetch=typed one-shot fetch sends JSON and requires a group; helper sends official Client raw plain numeric 1 to $JS.API.CONSUMER.MSG.NEXT.JOBS.W1 to get first-job with ack reply (non-JSON gives nil PriorityGroup)
+s285_request=+NXT {"batch":1,"min_pending":1} lacks required group
+s285_response=status400/description Bad Request - Priority Group missing/empty payload/no reply; +NXT already ACKed/deleted seq1
+s285_state=messages1/bytes34/first2/last2; delivered1/1/floor1/1/ackpending0/num_pending1/num_waiting0
+observation=S284 validation reads real typed overflow policy/groups and rejects missing-group JSON requests; plain non-JSON accepted; valid-group overflow scheduling remains unimplemented
