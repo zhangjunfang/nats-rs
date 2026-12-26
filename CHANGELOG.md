@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.342.0] - 2026-12-27
+
+- **S277 官方 async-nats `+NXT` 长轮询等待→交付→ACK 差分（无生产代码改动）**：此前S268/S269/S275只证明已有下一条时`+NXT`的立即交付/回复语义；本轮新增真实等待路径验证。Memory WorkQueue `JOBS`/durable explicit pull `W1`（`jobs.*`）先只发布`jobs.one=first-job`，官方`fetch`第一条后经官方`async_nats::Client::publish_with_reply(first.reply, inbox, "+NXT")`（默认batch1）。参考/候选先ACK并从队列删除seq1，100ms内inbox无任何回复/status；stream等待态messages0/bytes0/first_seq2/last_seq1，consumer delivered_stream1/delivered_consumer1、ack_floor1/1、num_ack_pending0、num_pending0、num_waiting1。随后官方JetStream publish `jobs.two=second-job`，inbox收到该消息及ack reply、无status：messages1/bytes34/first2/last2，delivered2/2、floor仍1/1、ackpending1、num_pending0、num_waiting0。再经交付消息的reply发送`+ACK`，80ms后stream messages0/bytes0/first3/last2，delivered2/2、floor2/2、ackpending0、num_pending0、num_waiting0。参考/候选三阶段快照均一致，**3 normalized events PASS**。实现无需改动，不能把本轮描述为修复已存在的生产差异。
+- **验证与计数**：Rust总 **347**（库单元38不变、reference differential239→240）；参考差分 **240/636**（raw2 + official async-nats 238，S40–S277）。新增测试覆盖等待注册、无空ACK reply、消息到达唤醒、交付并消耗等待请求（默认batch1无剩余）、ACK退休及`num_waiting`计数转换；S273的非法输入先ACK路径与S277正常长轮询路径均保留。
+- **边界与门禁**：仅默认batch1、无expires/idle_heartbeat/no_wait/max_bytes/部分batch余量/超时/取消/断连/多个等待者与公平轮转/priority groups；不改变等待队列、过期、心跳、流控、路由、多consumer、File/TTL或集群实现。**1.0仍未达到**，多语言矩阵、集中重构、性能A/B后置门禁不启动。
+
 ## [0.341.0] - 2026-12-27
 
 - **修复非EOF JSON语法错误仅返回通用`invalid JSON`（`src/server.rs`）**：Go `encoding/json` 对语法错误按坏字符及解析状态返回具体文本（如`+NXT {"batch":}`为`invalid character '}' looking for beginning of value`），`processNextMsgRequest`包装为400描述。候选自v0.337起仅EOF映射精确，其他语法错误一律`Bad Request - invalid JSON`。新增`js_json_error_byte`按serde行列定位坏字节、`js_go_invalid_character`格式化Go风格字符、`js_go_json_syntax_error_detail`映射常见语法类：`expected value`→`looking for beginning of value`；`key must be a string`或`}`处trailing comma→`looking for beginning of object key string`；`expected ':'`→`after object key`；`expected ',' or '}'`→`after object key:value pair`；`trailing characters`→`after top-level value`；`}`处`invalid number`→`in numeric literal`；EOF仍为`unexpected end of JSON input`。未识别类/不适用上下文仍回退通用`invalid JSON`。共享pull与`+NXT`路径生效，`+NXT`仍先ACK/retention。

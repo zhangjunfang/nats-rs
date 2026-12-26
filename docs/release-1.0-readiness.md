@@ -1,8 +1,14 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-27（Asia/Shanghai）
-评估基线：`nats-rs v0.341.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.342.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.342.0 状态更新：`+NXT`长轮询等待→交付→ACK参考验证（S277，无生产代码改动）
+
+- **覆盖目标**：此前`+NXT`差分验证已有下一条时的立即交付/回复；本轮新增无下一条时的等待注册、发布新消息唤醒回复inbox、交付后ACK退休及`num_waiting`计数三阶段真实客户端证据。
+- **S277 官方 async-nats 参考差分**：Memory WorkQueue JOBS/W1先只发布first-job，官方fetch第一条后`publish_with_reply(first.reply,inbox,"+NXT")`。参考/候选先ACK/删除seq1，100ms内无提前回复，messages0/bytes0/first2/last1、delivered1/1/floor1/1/ackpending0/num_pending0/num_waiting1；官方JetStream publish jobs.two=second-job后inbox收到该消息及ack reply/无status，messages1/bytes34/first2/last2、delivered2/2、ackpending1、waiting0；raw `+ACK`后messages0/bytes0/first3/last2、delivered2/2/floor2/2/ackpending0/num_pending0/waiting0。参考/候选三阶段一致，3 normalized events PASS。
+- **结论与边界**：候选现有等待队列/唤醒实现已与参考一致，**本轮无生产src改动**，不算修复已存在差异。Rust总 **347**（unit38、ref240）、参考差分 **240/636**（raw2 + official async-nats 238，S40–S277）。仅默认batch1；无expires/idle_heartbeat/no_wait/max_bytes/部分batch余量/超时/取消/断连/多waiter公平轮转/priority groups；其余P0与多语言/重构/性能后置门禁不变，**仍未达到1.0**。
 
 ## v0.341.0 状态更新：常见非EOF JSON语法错误返回Go描述（S276）
 
@@ -157,7 +163,7 @@
 
 **未达到 1.0 release；不创建 `v1.0.0` 标签或 release，继续 `0.x` 增量版本。**
 
-当前已对齐的是单节点内存子集和受限的 File storage 自定义JSON快照/计费/durable pull+push consumer 恢复子集，而不是 `nats-server v2.15.4` 的可替代实现。已通过官方 Rust `async-nats 0.53.0` 客户端的参考差分（S40–S276，237 个官方客户端 harness）证明已实现路径的协议/监控/状态机子集行为一致；但多个生产核心能力仍缺失，不能把子集零误差外推为全量 1:1。
+当前已对齐的是单节点内存子集和受限的 File storage 自定义JSON快照/计费/durable pull+push consumer 恢复子集，而不是 `nats-server v2.15.4` 的可替代实现。已通过官方 Rust `async-nats 0.53.0` 客户端的参考差分（S40–S277，238 个官方客户端 harness）证明已实现路径的协议/监控/状态机子集行为一致；但多个生产核心能力仍缺失，不能把子集零误差外推为全量 1:1。
 
 ## 门槛矩阵
 
@@ -178,7 +184,7 @@
 
 ## 执行门禁
 
-1. **当前已通过**：Rust 原生测试 + 官方 `async-nats 0.53.0` 对官方 `nats-server v2.15.4` 的参考差分；干净 WSL 环境每版重跑，证据在 `artifacts/verification/v0.341.0/summary.json`。
+1. **当前已通过**：Rust 原生测试 + 官方 `async-nats 0.53.0` 对官方 `nats-server v2.15.4` 的参考差分；干净 WSL 环境每版重跑，证据在 `artifacts/verification/v0.342.0/summary.json`。
 2. **1.0 前置**：补齐持久化、集群、完整 JetStream、完整账户安全/传输/配置与监控等 P0 能力，并用官方参考差分覆盖核心业务场景；在此之前不得把 `0.x` 或局部通过称为 1.0。
 3. **达到 1.0 后**：执行多语言官方客户端测试并修复暴露的问题；随后集中重构；之后执行性能 A/B 与各场景阈值，全部有干净可复现证据后再发布 `1.0.0`。
 4. 本评估不改变当前每轮的发布流程：保持 `0.x` 版本、代码/文档/标签同步、干净 WSL 验证、推送 GitHub。

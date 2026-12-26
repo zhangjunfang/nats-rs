@@ -3,6 +3,14 @@
 验证日期：2026-12-27（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.342.0（S277，`+NXT`长轮询等待→交付→ACK验证，无生产代码改动）本轮记录
+
+- **范围与结论**：本轮只扩展官方客户端参考验证，**没有修改生产Rust源码**。候选已有`js_consumer_next`等待注册、内部发布触发`js_service_pull_waiters_for_stream`唤醒与ACK退休路径在默认batch1下已与参考一致，不把本轮描述为修复既有生产差异。
+- **S277 官方 async-nats 三阶段**：Memory WorkQueue `JOBS`/durable explicit pull `W1`（`jobs.*`）先只发布`jobs.one=first-job`，官方fetch第一条后`publish_with_reply(first.reply, inbox, "+NXT")`。参考/候选先ACK并从WorkQueue删除seq1；100ms内inbox无提前回复/status，等待态messages0/bytes0/first_seq2/last_seq1、delivered1/1、ack_floor1/1、ackpending0、num_pending0、num_waiting1。随后官方JetStream publish `jobs.two=second-job`，inbox收到subject jobs.two、payload second-job、有ack reply、无status；messages1/bytes34/first2/last2、delivered2/2、ackpending1、num_waiting0。对交付消息reply raw发送`+ACK`，80ms后messages0/bytes0/first3/last2、delivered2/2、ack_floor2/2、ackpending0、num_pending0、num_waiting0。三阶段参考/候选快照一致，**3 normalized events PASS**；日志 `native-windows/s277-wait-deliver-ack-regression.log`。
+- **原生 Windows 实体机回归**：rustc/cargo 1.101.0；`cargo test --all-targets --locked` 各目标 **38+0+6+15+8+20+17+240+3 = 347 passed / 0 failed**，`reference_differential` 240/240（53.71s，真实启动官方Windows v2.15.4 exe与候选debug exe），共 **636 normalized events**；fmt、clippy all-targets `-D warnings` exit0。生产源码与v0.341.0相同；原生全量运行在仅修改manifest版本0.341.0→0.342.0之前。证据在 `artifacts/verification/v0.342.0/native-windows/`，临时运行目录 `F:\DSH-code\.tmp\native-s277-runtime`。
+- **干净 WSL 全量**：`wsl -d Ubuntu -- bash scripts/clean-rust-test.sh` exit0；独立空 `CARGO_HOME`/`CARGO_TARGET_DIR`/`TMP` 工作根 `/tmp/nats-rs-rust-clean.kHVsjg`，官方Linux参考二进制由缓存 `nats:2.15.4` Kiri官方镜像提取，SHA256 `4ef06dde54af54896b9ea41baf3a1a72ff45ef7de4f345ea73e7d9f987086e7c`，离线复用本地cargo registry。rustc/cargo 1.100.1；fmt、clippy all-targets `-D warnings`、version/docs check、release build、Rust全量 **347 passed / 0 failed**、官方参考差分 **240 passed / 0 failed / 636 normalized events**（S40–S277）通过。`summary.json` 记录 `clean_work_root_removed_on_exit:true`、`cleanup_exit_status:0`、`official_nats_rs_client_s277:pass`、`s277:3`；证据在 `artifacts/verification/v0.342.0/`。
+- **边界与门禁**：仅默认batch1、无expires/idle_heartbeat/no_wait/max_bytes、部分batch余量/等待超时/取消/断连/多waiter公平轮转/priority groups；不改变等待队列、过期、心跳、流控、路由、多consumer、File/TTL、断电与集群实现。**1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.341.0（S276，常见非EOF JSON语法错误映射Go描述）本轮记录
 
 - **范围与代码**：v0.340.0对非EOF JSON语法错误只返回通用`invalid JSON`。新增`js_json_error_byte`按serde行/列定位原始payload坏字节、`js_go_invalid_character`格式化Go风格字符、`js_go_json_syntax_error_detail`将常见serde语法类映射为Go `encoding/json`描述：缺少值→`looking for beginning of value`；非字符串key或`}`处尾逗号→`looking for beginning of object key string`；缺冒号→`after object key`；缺逗号或`}`→`after object key:value pair`；顶层尾随→`after top-level value`；`}`处不完整数字→`in numeric literal`；EOF仍为`unexpected end of JSON input`。嵌套/其他未识别类仍回退通用`invalid JSON`。
