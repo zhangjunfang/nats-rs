@@ -1,10 +1,10 @@
 # nats-rs
 
-用 Rust 实现的 NATS 服务器，当前版本 `v0.328.0`，以
+用 Rust 实现的 NATS 服务器，当前版本 `v0.329.0`，以
 [`nats-server v2.15.4`](https://github.com/nats-io/nats-server/releases/tag/v2.15.4)
 （提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）为逐场景行为基线。
 
-> **范围声明**：`v0.328.0` 已实现并差分验证四十四个核心场景：发布订阅与 headers、
+> **范围声明**：`v0.329.0` 已实现并差分验证四十四个核心场景：发布订阅与 headers、
 > 简单及多用户认证、每用户 publish/subscribe allow/deny（含投递期 deny）、
 > 服务端 PING/PONG keepalive、最大连接数与每连接最大订阅数、TLS/mTLS 与 TLS handshake-first、
 > HTTP `/healthz`、`/varz`、`/connz` 运维监控、内存 JetStream Stream API 与发布确认、
@@ -23,7 +23,7 @@
 > `/jsz` JetStream 开启的原始空账户投影与 Accounts/分页选项规则、
 > `/accountz` 与 `/subsz` 在 JetStream 开启的 `$G` 动态投影（普通应用主题；JS-on `$SYS` 参考内部统计异步漂移，不声明固定值）。
 > 自 v0.36.0 起，干净环境验证还通过 [Kiri 容器冒烟](docs/kiri-testing.md) 在真实容器中对比候选与官方 nats-server v2.15.4（原始 TCP 协议与 `/jsz`、`/accountz` 投影）。
-> 历史逐版本的实现、修复、验证与边界说明以 [CHANGELOG.md](CHANGELOG.md) 和各版本 `artifacts/verification/v*/` 证据为准；[docs/traceability.md](docs/traceability.md) 提供 S220–S262 增量索引。当前基线为 `nats-rs 0.328.0`：Rust **332 passed / 0 failed**；参考差分 **227 passed / 0 failed，614 normalized events**（raw2 + official async-nats 225，S40–S264）；44 场景 / 220 图。上述是官方 Rust 客户端定向差分子集，**不是 nats-server v2.15.4 完整 1:1，不是 1.0**。真实 filestore 格式与崩溃恢复、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+> 历史逐版本的实现、修复、验证与边界说明以 [CHANGELOG.md](CHANGELOG.md) 和各版本 `artifacts/verification/v*/` 证据为准；[docs/traceability.md](docs/traceability.md) 提供 S220–S262 增量索引。当前基线为 `nats-rs 0.329.0`：Rust **332 passed / 0 failed**；参考差分 **227 passed / 0 failed，614 normalized events**（raw2 + official async-nats 225，S40–S264）；44 场景 / 220 图。上述是官方 Rust 客户端定向差分子集，**不是 nats-server v2.15.4 完整 1:1，不是 1.0**。真实 filestore 格式与崩溃恢复、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 > 它**不是**完整 `nats-server 2.15.4` 的替代品；
 > JetStream、集群、TLS、nkey/JWT/operator、MQTT、WebSocket、完整配置文件/热重载、
 > 监控等尚未实现。总体 1:1 目标仍在后续轮次推进，
@@ -267,11 +267,11 @@ bash scripts/clean-test.sh
 
 最近一次验证的命令、计数、报告路径和覆盖边界见
 [docs/verification.md](docs/verification.md)。证据文件保存在
-`artifacts/verification/v0.328.0/`（历史版本的证据仍保留在各自目录）。
+`artifacts/verification/v0.329.0/`（历史版本的证据仍保留在各自目录）。
 
 ## 版本
 
-- Rust 包/标签：`0.328.0` / `v0.328.0`（[CHANGELOG.md](CHANGELOG.md)）
+- Rust 包/标签：`0.329.0` / `v0.329.0`（[CHANGELOG.md](CHANGELOG.md)）
 - 被追踪的 nats-server：`2.15.4`
 - `INFO.version`：`2.15.4`（客户端协议能力目标）；`nats-rs --version` 报告 Rust 产物版本
 - 上游源码提交与参考二进制 SHA-256 见 [docs/upstream-baseline.md](docs/upstream-baseline.md)
@@ -322,7 +322,7 @@ docs/verification.md         干净环境、结果与覆盖边界
 docs/release-1.0-readiness.md 1.0 release 就绪评估、门禁与多语言/重构/A-B后置条件
 scripts/clean-test.sh        干净环境一键验证
 scripts/check-version.sh     版本/文档同步检查
-artifacts/verification/      各版本实测报告与日志（当前 v0.328.0 及历史版本）
+artifacts/verification/      各版本实测报告与日志（当前 v0.329.0 及历史版本）
 docs/kiri-testing.md         Kiri 容器冒烟说明、7检查、清理与边界
 docs/rust-testing.md         Rust测试代码、外部参考差分harness与遗留Python迁移状态
 docs/nats-rs-client-testing.md 官方 async-nats 官方客户端测试、发现的零限制bug与修复

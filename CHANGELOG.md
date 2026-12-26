@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.329.0] - 2026-12-26
+
+- **Windows实体机复验最新S264全套332/614**：原生工具链完整`cargo test`各目标0 failed，36+0+6+15+8+20+17+227+3+0=332 passed；reference_differential227/227/358.25s共614 normalized events，实际启动官方Windows v2.15.4 exe与最新候选exe；包含S264 File WorkQueue已ACK删除的Nats-Msg-Id跨重启不恢复（同ID新seq2 duplicate=false），S263 Memory同ID即时dedup对照、S253–S262、filter源码修复与fsync/失败清理快照。原生fmt/clippy all-targets -D warnings exit0。日志`artifacts/verification/v0.329.0/native-windows/`。本轮无src/测试改动，仅版本/证据。
+- **范围**：复用workspace缓存target的原生全量；最新原生隔离干净全套为v0.322.0的330/225/612（v0.321.0源码含失败清理改动；此后仅测试与文档新增、无src变化），WSL clean提供最新隔离全量332/227/614。**1.0未达到**：真实filestore/断电故障注入、更多dedup/retention/pending组合、Interest/WorkQueue完整语义、consumer运行态、复制集群仍缺；后置门禁不启动。
+
 ## [0.328.0] - 2026-12-26
 
 - **新增S264 File WorkQueue ACK删除后跨重启dedup记录不恢复（测试代码，无src改动）**：File JOBS WorkQueue allow_direct=true W1 jobs.*；带Nats-Msg-Id file-wq-ack-id发布jobs.one=file-first-job，fetch/ACK后messages0/bytes0/first_seq2/last_seq1；停止同store_dir重启后用同ID发布jobs.two=file-second-job，参考/候选均接受为新seq2 duplicate=false并存储，messages1/bytes98/first_seq2/last_seq2。对照S263 Memory同ID ACK后立即重发仍dedup原seq1：File重启dedup重建依据存活消息，已ACK删除的记录无存活消息可重建，参考不恢复；候选一致。1 normalized event PASS，总事件613→614，测试332/227、官方harness225。
