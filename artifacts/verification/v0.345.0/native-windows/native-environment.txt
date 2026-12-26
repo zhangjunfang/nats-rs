@@ -1,0 +1,21 @@
+verification=native Windows x86_64 full test and S280 partial-batch heartbeat/expiry regression
+date_local=2026-12-27 Asia/Shanghai
+host_os=
+Microsoft Windows NT 10.0.19045.0
+rustc=rustc 1.101.0 (4fe83d837 2026-12-22)
+cargo=cargo 1.101.0 (6b5fa4792 2026-12-16)
+reference=nats-server v2.15.4 official Windows amd64 executable
+reference_sha256=11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29
+candidate=target/debug/nats-rs.exe built from unchanged v0.344.0 production source; no src changes this round
+manifest_note=archived native full log is the final retry before manifest-only 0.344.0 -> 0.345.0 bump; production source unchanged, only S280 test added
+temp_note=C:\Users\Administrator\AppData\Local\Temp rejected reference mkdir; used F:\DSH-code\.tmp\native-s280-runtime
+all_tests=350 passed / 0 failed (lib 38, reference differential 243)
+reference_differential=243 passed / 0 failed / 648 normalized events
+s280_result=PASS 4 normalized events; no production-code bug found or fixed
+s280_heartbeat1=status100/description Idle Heartbeat/empty payload/no reply; Nats-Last-Consumer1/Nats-Last-Stream1; no pending headers
+s280_delivery=jobs.two second-job with ack reply/no status; messages1/bytes34/first2/last2; delivered2/2/ackpending1/num_waiting1
+s280_heartbeat2=status100/Idle Heartbeat; last counters2/2; no pending headers; waiting remains1 with unacked delivery retained
+s280_timeout=skipping extra periodic100 heartbeats until status408/Request Timeout/empty payload/no reply; pending messages1 bytes0; no last headers; messages1/bytes34/ackpending1/waiting0
+s280_acked=raw +ACK; messages0/bytes0/first3/last2; delivered2/2/floor2/2/ackpending0/num_pending0/num_waiting0
+test_cleanup_note=draft normalized random inbox subject and read a fixed third message that was another heartbeat; final compares only delivery subjects and loops until real408; closure borrows removed for clippy; non-production fixes
+flaky_note=one earlier full run failed unrelated S199 waiting for port12399 readiness while WSL full suite also ran; immediate rerun of identical final code passed all 350; S280 dedicated passed before and after cleanup

@@ -1,0 +1,25 @@
+cargo :    Compiling nats-rs v0.345.0 (F:\DSH-code\nats-rs)
+所在位置 行:1 字符: 800
++ ... ts-rs.exe'; cargo test --test reference_differential s280_ -- --nocap ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling na...H-code\nats-rs):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 24.01s
+     Running tests\reference_differential.rs (target\debug\build\nats-rs/25be620aff8c4d4f\out\reference_differential-25
+be620aff8c4d4f.exe)
+
+running 1 test
+S280 WorkQueue JOBS Memory W1 publish first-job only, fetch first, raw official async-nats Client publish_with_reply(fi
+rst.reply, inbox, '+NXT {"batch":2,"expires":1000000000,"idle_heartbeat":300000000}'). Before delivery inbox receives s
+tatus100/description Idle Heartbeat/empty payload/no reply with Nats-Last-Consumer1/Nats-Last-Stream1 and no pending he
+aders. Publish jobs.two=second-job: delivered with ack reply/no status, messages1/bytes34/first2/last2, delivered2/2/ac
+kpending1/num_waiting1. After partial delivery next heartbeat carries updated Nats-Last-Consumer2/Nats-Last-Stream2/no 
+pending headers while waiting remains1. At expiry inbox receives status408/description Request Timeout/empty payload/no
+ reply with Nats-Pending-Messages1/Nats-Pending-Bytes0, no last-consumer/stream headers; messages1/bytes34/ackpending1/
+num_waiting0. Raw +ACK yields messages0/bytes0/first3/last2, delivered2/2/floor2/2/ackpending0/num_pending0/num_waiting
+0. Reference/candidate match: PASS (4 normalized events)
+test s280_ack_next_partial_batch_idle_heartbeat_resets_last_counters_then_expires_official_nats_rs_client_reference_differential ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 242 filtered out; finished in 3.23s
+
