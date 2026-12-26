@@ -1,0 +1,14 @@
+timestamp_utc=2026-12-26T05:51:23Z
+verification=Rust-only clean WSL verification (official nats.rs client)
+workspace=/mnt/f/DSH-code/nats-rs
+clean_work_root=/tmp/nats-rs-rust-clean.v0tX0d
+version=0.296.0
+target_nats_server=2.15.4
+head=8f36253ef03ba7b01dea81a3594da49978d9961b
+rustc 1.100.1 (20ddd0171 2026-11-25)
+cargo 1.100.1 (3acc79c0c 2026-11-05)
+git version 2.34.1
+cargo_net_offline=true
+local_cargo_registry_cache_reused=1
+worktree_status_before_tests:
+
