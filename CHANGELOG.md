@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.285.0] - 2026-12-26
+
+- **Windows实体机复验最新S254全套322**：原生工具链完整`cargo test`各目标0 failed，36+0+6+15+8+20+17+217+3+0=322 passed；reference_differential217/217/348.88s共595 normalized events，实际启动官方Windows v2.15.4 exe与最新候选exe，包含S254 WorkQueue consumer原位更新相同filter/ack_wait成功且不被filter唯一性误拒；最新fsync快照与S253 File耗尽重启测试也在全量内。原生fmt/clippy all-targets -D warnings exit0（13.64s）。日志`artifacts/verification/v0.285.0/native-windows/`。本轮无src/测试改动，仅版本/证据。
+- **范围**：复用workspace缓存target的原生全量；最新原生隔离干净全套为v0.283.0的321（S254之后仅增测试无src变化），WSL clean提供最新隔离全量322。**1.0未达到**：真实filestore/断电故障注入、Interest/WorkQueue完整语义、consumer运行态、完整File、复制集群仍缺；后置门禁不启动。
+
 ## [0.284.0] - 2026-12-26
 
 - **新增S254 WorkQueue consumer原位更新自身ack_wait不被filter唯一性误拒（测试代码，无src改动）**：S241要求改为与其它consumer重叠的filter须拒绝；v0.260.0 update校验排除当前consumer名。S254 official async-nats Memory JOBS WorkQueue W1 jobs.* ack_wait30s，typed update_consumer保持相同filter jobs.*并把ack_wait改为2s：参考/候选均成功，随后typed信息filter jobs.*、ack_wait_ms2000。验证WorkQueue自更新不被“与自己重叠”误拒，1 normalized event PASS，无src改动。
