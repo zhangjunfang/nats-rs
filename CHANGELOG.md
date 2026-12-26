@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.321.0] - 2026-12-26
+
+- **File快照写失败清理临时文件（新src改动，仍非上游filestore）**：`persist_file_streams`在临时快照`write_all`失败或`sync_all`失败记录错误后，先drop文件句柄再删除`.json.tmp`，避免失败后遗留未提交临时文件；rename失败路径保留以便诊断，原正式快照未被替换。正常File Interest/WorkQueue ACK重启定向S248/S249回归PASS，fmt/clippy及225差分全量通过。
+- **边界**：仅异常写/同步路径清理；无故障注入自动验证，无上游filestore块索引/严格断电一致性。计数仍Rust **330**、参考差分 **225/612**（raw2+official async-nats223，S40–S262）；**1.0未达到**。
+
 ## [0.320.0] - 2026-12-26
 
 - **Windows实体机复验最新S262全套330/612**：原生工具链完整`cargo test`各目标0 failed，36+0+6+15+8+20+17+225+3+0=330 passed；reference_differential225/225/357.24s共612 normalized events，实际启动官方Windows v2.15.4 exe与最新候选exe；包含S262反向混合TERM B再ACK A、S261 ACK B再TERM A、S260双TERM、S259 SINGLE TERM、S258 ACK、扩展S251、S257/S256/S255、filter源码修复与fsync快照。原生fmt/clippy all-targets -D warnings exit0。日志`artifacts/verification/v0.320.0/native-windows/`。本轮无src/测试改动，仅版本/证据。

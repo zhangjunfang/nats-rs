@@ -595,6 +595,8 @@ impl State {
                 "[ERR] cannot write stream snapshot {}: {error}",
                 temp.display()
             );
+            drop(file);
+            let _ = std::fs::remove_file(&temp);
             return;
         }
         // A successful rename alone does not make the new file contents
@@ -604,6 +606,8 @@ impl State {
                 "[ERR] cannot sync stream snapshot {}: {error}",
                 temp.display()
             );
+            drop(file);
+            let _ = std::fs::remove_file(&temp);
             return;
         }
         drop(file);
