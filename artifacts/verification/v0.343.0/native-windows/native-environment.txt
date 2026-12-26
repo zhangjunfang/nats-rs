@@ -1,0 +1,20 @@
+verification=native Windows x86_64 full test and S278 partial-batch waiting regression
+date_local=2026-12-27 Asia/Shanghai
+host_os=
+Microsoft Windows NT 10.0.19045.0
+rustc=rustc 1.101.0 (4fe83d837 2026-12-22)
+cargo=cargo 1.101.0 (6b5fa4792 2026-12-16)
+reference=nats-server v2.15.4 official Windows amd64 executable
+reference_sha256=11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29
+candidate=target/debug/nats-rs.exe built from unchanged v0.342.0 production source; no src changes this round
+manifest_note=full native suite ran before manifest-only 0.342.0 -> 0.343.0 bump; production source unchanged, only S278 test added
+temp_note=C:\Users\Administrator\AppData\Local\Temp rejected reference mkdir; used F:\DSH-code\.tmp\native-s278-runtime
+all_tests=348 passed / 0 failed (lib 38, reference differential 241)
+reference_differential=241 passed / 0 failed / 640 normalized events
+s278_result=PASS 4 normalized events; no production-code bug found or fixed
+s278_waiting=no premature reply for 100ms; messages0/bytes0/first2/last1; delivered1/1/floor1/1/ackpending0/num_pending0/num_waiting1
+s278_first_delivery=jobs.two=second-job with ack reply/no status; messages1/bytes34/first2/last2; delivered2/2/ackpending1/num_pending0/num_waiting1
+s278_second_delivery=jobs.three=third-job with ack reply/no status; messages2/bytes69/first2/last3; delivered3/3/ackpending2/num_pending0/num_waiting0
+s278_acked=raw +ACK both; messages0/bytes0/first4/last3; delivered3/3/floor3/3/ackpending0/num_pending0/num_waiting0
+observation=candidate existing partial-batch waiter already matched reference in this path; this round adds evidence only
+test_expectation_note=first probe matched reference/candidate; the test author expected stored bytes68 but both returned69, assertion corrected before final pass
