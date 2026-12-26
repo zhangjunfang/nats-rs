@@ -3919,6 +3919,51 @@ fn js_pull_request_priority_out_of_range(request: &Value) -> bool {
     !(0..=9).contains(&priority)
 }
 
+fn js_pull_request_priority_validation_error(
+    request: &Value,
+    config: &Value,
+    is_json_object: bool,
+) -> Option<&'static str> {
+    let policy = config
+        .get("priority_policy")
+        .and_then(Value::as_str)
+        .unwrap_or("none");
+    let overflow = policy == "overflow";
+    let pinned = policy == "pinned_client";
+    let min_pending = request
+        .get("min_pending")
+        .and_then(Value::as_i64)
+        .unwrap_or(0);
+    let min_ack_pending = request
+        .get("min_ack_pending")
+        .and_then(Value::as_i64)
+        .unwrap_or(0);
+    if (min_pending != 0 || min_ack_pending != 0) && !overflow {
+        return Some("Not a Overflow Priority consumer");
+    }
+    let id = request.get("id").and_then(Value::as_str).unwrap_or("");
+    if !id.is_empty() && !pinned {
+        return Some("Not a Pinned Client Priority consumer");
+    }
+    if js_pull_request_priority_out_of_range(request) {
+        return Some("Priority must be between 0 and 9");
+    }
+    if is_json_object && policy != "none" {
+        let group = request.get("group").and_then(Value::as_str).unwrap_or("");
+        if group.is_empty() {
+            return Some("Priority Group missing");
+        }
+        let configured = config
+            .get("priority_groups")
+            .and_then(Value::as_array)
+            .is_some_and(|groups| groups.iter().any(|value| value.as_str() == Some(group)));
+        if !configured {
+            return Some("Invalid Priority Group");
+        }
+    }
+    None
+}
+
 fn js_consumer_next(
     state: &mut State,
     stream_name: &str,
@@ -3949,7 +3994,8 @@ fn js_consumer_next(
         return (None, 0, 0, false);
     }
     let request_text = std::str::from_utf8(payload).ok().map(str::trim);
-    let request: Value = if request_text.is_some_and(|text| text.starts_with('{')) {
+    let is_json_object = request_text.is_some_and(|text| text.starts_with('{'));
+    let request: Value = if is_json_object {
         match serde_json::from_slice(payload) {
             Ok(request) => request,
             Err(error) => {
@@ -4054,13 +4100,16 @@ fn js_consumer_next(
             return (None, 0, 0, false);
         }
     }
-    if js_pull_request_priority_out_of_range(&request) {
-        state.publish_internal_reply(
-            reply,
-            None,
-            Some(b"NATS/1.0 400 Bad Request - Priority must be between 0 and 9\r\n\r\n"),
-            b"",
-        );
+    let priority_error = state
+        .js_streams
+        .get(stream_name)
+        .and_then(|stream| stream.consumers.get(consumer_name))
+        .and_then(|consumer| {
+            js_pull_request_priority_validation_error(&request, &consumer.config, is_json_object)
+        });
+    if let Some(error) = priority_error {
+        let header = format!("NATS/1.0 400 Bad Request - {error}\r\n\r\n");
+        state.publish_internal_reply(reply, None, Some(header.as_bytes()), b"");
         return (None, 0, 0, false);
     }
     let Some(stream) = state.js_streams.get_mut(stream_name) else {
@@ -9159,6 +9208,75 @@ mod tests {
                 js_pull_request_priority_out_of_range(&request),
                 expected,
                 "Go PriorityGroup.Priority [0,9] validation for {input:?}"
+            );
+        }
+        let none = serde_json::json!({});
+        let overflow = serde_json::json!({
+            "priority_policy": "overflow",
+            "priority_groups": ["g"]
+        });
+        let pinned = serde_json::json!({
+            "priority_policy": "pinned_client",
+            "priority_groups": ["g"]
+        });
+        for (input, config, is_json_object, expected) in [
+            (
+                r#"{"min_pending":1}"#,
+                &none,
+                true,
+                Some("Not a Overflow Priority consumer"),
+            ),
+            (
+                r#"{"min_ack_pending":-1}"#,
+                &none,
+                true,
+                Some("Not a Overflow Priority consumer"),
+            ),
+            (r#"{"min_pending":0}"#, &none, true, None),
+            (
+                r#"{"id":"x"}"#,
+                &none,
+                true,
+                Some("Not a Pinned Client Priority consumer"),
+            ),
+            (r#"{"id":""}"#, &none, true, None),
+            (
+                r#"{"min_pending":1}"#,
+                &overflow,
+                true,
+                Some("Priority Group missing"),
+            ),
+            (r#"{"min_pending":1,"group":"g"}"#, &overflow, true, None),
+            (
+                r#"{"min_pending":1,"priority":10}"#,
+                &overflow,
+                true,
+                Some("Priority must be between 0 and 9"),
+            ),
+            (r#"{}"#, &overflow, true, Some("Priority Group missing")),
+            (
+                r#"{"group":"bad"}"#,
+                &overflow,
+                true,
+                Some("Invalid Priority Group"),
+            ),
+            (r#"{"group":"g"}"#, &overflow, true, None),
+            (r#"{}"#, &overflow, false, None),
+            (r#"{"group":"g"}"#, &pinned, true, None),
+            (r#"{"id":"abc","group":"g"}"#, &pinned, true, None),
+            (
+                r#"{"min_pending":1}"#,
+                &pinned,
+                true,
+                Some("Not a Overflow Priority consumer"),
+            ),
+        ] {
+            let request: Value =
+                serde_json::from_str(input).expect("valid priority policy request");
+            assert_eq!(
+                js_pull_request_priority_validation_error(&request, config, is_json_object),
+                expected,
+                "Go PriorityGroup policy validation for {input:?} with {config}"
             );
         }
     }

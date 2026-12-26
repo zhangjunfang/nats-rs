@@ -2,7 +2,7 @@
 
 用户目标在 v0.41.0 要求“测试代码使用 rust 语言”。本页记录 Rust 原生测试、Rust 外部参考差分 harness 与尚未迁移的旧 Python 辅助校验脚本的准确边界。
 
-> **最新状态（v0.348.0）**：全部 Rust 目标 **353 passed / 0 failed**（库单元38 + 授权6 + core15 + governance8 + TLS3 + JetStream20 + monitoring17 + reference differential246）；参考差分 **246 passed，652 normalized events**（2 raw Rust + 244 官方 async-nats harness，S40–S283）。参考与候选均为真实独立进程；S265–S283 在原生 Windows 使用官方 nats-server v2.15.4 exe 与候选 debug exe，干净 WSL 证据见 `artifacts/verification/v0.348.0/`。S283新增生产priority范围[0,9]校验返回400及不交付/不等待，单测新增8个范围向量。GitHub Actions `.github/workflows/ci.yml` 在 `ubuntu-latest` 上下载并用 SHA-256 校验官方 v2.15.4 Linux 参考二进制，执行 `scripts/clean-rust-test.sh` 并上传验证产物；旧 77 步 Python 辅助脚本不再是 CI 门禁。下文从 v0.41.0 起是历史记录，早期数量（如 v0.131.0 的193）不代表当前基线。
+> **最新状态（v0.349.0）**：全部 Rust 目标 **354 passed / 0 failed**（库单元38 + 授权6 + core15 + governance8 + TLS3 + JetStream20 + monitoring17 + reference differential247）；参考差分 **247 passed，653 normalized events**（2 raw Rust + 245 官方 async-nats harness，S40–S284）。参考与候选均为真实独立进程；S265–S284 在原生 Windows 使用官方 nats-server v2.15.4 exe 与候选 debug exe，干净 WSL 证据见 `artifacts/verification/v0.349.0/`。S284新增生产PriorityGroup policy/group/id请求校验分支与精确400，单测新增14分支向量。GitHub Actions `.github/workflows/ci.yml` 在 `ubuntu-latest` 上下载并用 SHA-256 校验官方 v2.15.4 Linux 参考二进制，执行 `scripts/clean-rust-test.sh` 并上传验证产物；旧 77 步 Python 辅助脚本不再是 CI 门禁。下文从 v0.41.0 起是历史记录，早期数量（如 v0.131.0 的193）不代表当前基线。
 
 ## 1. Rust 原生测试（主要测试代码）
 

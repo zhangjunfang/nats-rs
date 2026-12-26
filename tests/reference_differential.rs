@@ -21781,6 +21781,121 @@ async fn run_official_workqueue_ack_next_priority_out_of_range_suite(
     })]
 }
 
+async fn run_official_workqueue_ack_next_priority_policy_suite(
+    binary: &Path,
+    c: u16,
+    m: u16,
+    d: &Path,
+) -> Vec<Value> {
+    let mut child = Command::new(binary);
+    child
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &c.to_string(),
+            "-m",
+            &m.to_string(),
+            "--name",
+            "officialworkqueueprioritypolicy",
+            "--jetstream",
+            "--store_dir",
+            &d.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let _g = ChildGuard(
+        child
+            .spawn()
+            .unwrap_or_else(|e| panic!("start {}: {e}", binary.display())),
+    );
+    connect_with_timeout(c);
+    connect_with_timeout(m);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{c}"))
+        .await
+        .expect("connect");
+    let js = async_nats::jetstream::new(client.clone());
+    let mut stream = js
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "JOBS".into(),
+            subjects: vec!["jobs.*".into()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            retention: async_nats::jetstream::stream::RetentionPolicy::WorkQueue,
+            ..Default::default()
+        })
+        .await
+        .expect("create workqueue");
+    let mut w1: async_nats::jetstream::consumer::PullConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("W1".into()),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            filter_subject: "jobs.*".into(),
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ..Default::default()
+        })
+        .await
+        .expect("W1");
+    official_publish(&js, "jobs.one", b"first-job").await;
+    official_publish(&js, "jobs.two", b"second-job").await;
+    let first = official_pull_any(&w1).await;
+    assert_eq!(first.subject.to_string(), "jobs.one");
+    assert_eq!(first.payload.as_ref(), b"first-job");
+    let first_reply = first
+        .reply
+        .clone()
+        .expect("first delivered message ack reply")
+        .to_string();
+    let inbox = client.new_inbox();
+    let mut replies = client
+        .subscribe(inbox.clone())
+        .await
+        .expect("subscribe priority-policy reply inbox");
+    client
+        .flush()
+        .await
+        .expect("flush priority-policy reply inbox");
+    // A default consumer has PriorityPolicy none, so non-zero MinPending is
+    // rejected before delivery/waiting. +NXT has already ACKed its target.
+    client
+        .publish_with_reply(
+            first_reply,
+            inbox,
+            bytes::Bytes::from_static(br#"+NXT {"batch":1,"min_pending":1}"#),
+        )
+        .await
+        .expect("publish +NXT with overflow-only min_pending");
+    client
+        .flush()
+        .await
+        .expect("flush +NXT with overflow-only min_pending");
+    let response = match tokio::time::timeout(Duration::from_millis(800), replies.next()).await {
+        Ok(Some(message)) => Some(message),
+        _ => None,
+    };
+    let response_snapshot = response.as_ref().map(|message| {
+        json!({
+            "status": message.status.map(|status| status.as_u16()),
+            "description": message.description,
+            "payload": String::from_utf8_lossy(&message.payload).into_owned(),
+            "has_reply": message.reply.is_some()
+        })
+    });
+    tokio::time::sleep(Duration::from_millis(80)).await;
+    let i = stream
+        .info()
+        .await
+        .expect("stream info after priority-policy +NXT");
+    vec![json!({
+        "stage": "after_ack_next_priority_policy_rejection",
+        "error_reply": response_snapshot,
+        "messages": i.state.messages,
+        "bytes": i.state.bytes,
+        "first_seq": i.state.first_sequence,
+        "last_seq": i.state.last_sequence,
+        "consumer": typed_consumer_snapshot(w1.info().await.expect("W1 after priority-policy +NXT"))
+    })]
+}
+
 async fn run_official_workqueue_max_deliver_exhaust_suite(
     binary: &Path,
     c: u16,
@@ -32290,6 +32405,56 @@ async fn s283_ack_next_priority_out_of_range_returns_400_after_ack_without_deliv
     assert_eq!(a[0]["consumer"]["num_redelivered"], 0);
     eprintln!(
         "S283 WorkQueue JOBS Memory W1 two queued; fetch first then raw official async-nats Client publish_with_reply(first.reply, inbox, '+NXT {{\"batch\":1,\"priority\":10}}'). Upstream validates PriorityGroup.Priority in [0,9] for JSON pull requests before delivery/waiting. processNextMsgRequest sends status400 with description Bad Request - Priority must be between 0 and 9, empty payload/no reply; +NXT already ACKed/deleted seq1, no jobs.two delivery and no waiter. messages1/bytes34/first2/last2, delivered1/1/floor1/1/ackpending0/num_pending1/num_waiting0. Candidate must reject priority10 before delivery/wait registration; reference/candidate match: PASS (1 normalized event)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s284_ack_next_min_pending_on_default_consumer_returns_overflow_policy_400_after_ack_official_nats_rs_client_reference_differential()
+ {
+    let Some((r, c)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s284");
+    let p = four_ports();
+    let a = run_official_workqueue_ack_next_priority_policy_suite(
+        &r,
+        p[0],
+        p[1],
+        &dir.join("reference"),
+    )
+    .await;
+    let b = run_official_workqueue_ack_next_priority_policy_suite(
+        &c,
+        p[2],
+        p[3],
+        &dir.join("candidate"),
+    )
+    .await;
+    let _ = std::fs::remove_dir_all(dir);
+    if a != b {
+        panic!("S284 mismatch: reference={a:#?} candidate={b:#?}");
+    }
+    assert_eq!(a[0]["error_reply"]["status"], 400);
+    assert_eq!(
+        a[0]["error_reply"]["description"],
+        "Bad Request - Not a Overflow Priority consumer"
+    );
+    assert_eq!(a[0]["error_reply"]["payload"], "");
+    assert_eq!(a[0]["error_reply"]["has_reply"], false);
+    assert_eq!(a[0]["messages"], 1);
+    assert_eq!(a[0]["bytes"], 34);
+    assert_eq!(a[0]["first_seq"], 2);
+    assert_eq!(a[0]["last_seq"], 2);
+    assert_eq!(a[0]["consumer"]["delivered_stream"], 1);
+    assert_eq!(a[0]["consumer"]["delivered_consumer"], 1);
+    assert_eq!(a[0]["consumer"]["ack_floor_stream"], 1);
+    assert_eq!(a[0]["consumer"]["ack_floor_consumer"], 1);
+    assert_eq!(a[0]["consumer"]["num_ack_pending"], 0);
+    assert_eq!(a[0]["consumer"]["num_pending"], 1);
+    assert_eq!(a[0]["consumer"]["num_waiting"], 0);
+    assert_eq!(a[0]["consumer"]["num_redelivered"], 0);
+    eprintln!(
+        "S284 WorkQueue JOBS Memory default-policy durable pull W1 two queued; fetch first then raw official async-nats Client publish_with_reply(first.reply, inbox, '+NXT {{\"batch\":1,\"min_pending\":1}}'). Non-zero MinPending on a consumer whose PriorityPolicy is none is rejected by upstream processNextMsgRequest before delivery/waiting: status400, description Bad Request - Not a Overflow Priority consumer, empty payload/no reply. +NXT already ACKed/deleted seq1; jobs.two remains undelivered, no waiter: messages1/bytes34/first2/last2, delivered1/1/floor1/1/ackpending0/num_pending1/num_waiting0. Reference/candidate match: PASS (1 normalized event)"
     );
 }
 

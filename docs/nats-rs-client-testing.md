@@ -2,7 +2,7 @@
 
 用户目标新增“测试客户端使用 https://github.com/nats-io/nats.rs”。本项目使用该仓库发布的官方 Rust 客户端 **`async-nats 0.53.0`**（crates.io `repository=https://github.com/nats-io/nats.rs`，`rust-version=1.89.0`）作为测试客户端，不改写/不复制客户端实现。
 
-> **最新状态（v0.348.0）**：官方 async-nats 定向参考差分已到 **S283 / 244 个官方客户端 harness**，加 2 个 raw Rust 差分共 **246 passed / 652 normalized events**；完整 Rust 目标 **353 passed / 0 failed**（库单元38含Go duration与pull JSON字段/语法/心跳/priority边界对照）。S283用官方 Client发送`+NXT {"batch":1,"priority":10}`，验证priority超出[0,9]时先ACK/删除seq1再status400/description `Bad Request - Priority must be between 0 and 9`、不交jobs.two、不留waiter；修复前候选错交jobs.two（1 event）。**本轮有生产代码修复**；policy/group/pin未实现；修复与边界见 [release-1.0-readiness.md](release-1.0-readiness.md)、[traceability.md](traceability.md)、[CHANGELOG](../CHANGELOG.md)。下文 v0.43.0 起各节是历史增量记录，不是当前基线。
+> **最新状态（v0.349.0）**：官方 async-nats 定向参考差分已到 **S284 / 245 个官方客户端 harness**，加 2 个 raw Rust 差分共 **247 passed / 653 normalized events**；完整 Rust 目标 **354 passed / 0 failed**（库单元38含Go duration与pull JSON字段/语法/心跳/priority范围与policy/group分支对照）。S284用官方 Client发送`+NXT {"batch":1,"min_pending":1}`到默认policy消费者，验证先ACK/删除seq1再status400/description `Bad Request - Not a Overflow Priority consumer`、不交jobs.two、不留waiter；修复前候选错交jobs.two（1 event）。**本轮有生产代码修复**；真实pin/overflow调度仍未实现；修复与边界见 [release-1.0-readiness.md](release-1.0-readiness.md)、[traceability.md](traceability.md)、[CHANGELOG](../CHANGELOG.md)。下文 v0.43.0 起各节是历史增量记录，不是当前基线。
 
 ## 依赖与范围
 

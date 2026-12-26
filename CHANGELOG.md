@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.349.0] - 2026-12-27
+
+- **修复后续`PriorityGroup`策略/组校验缺失（`src/server.rs`）**：v0.348.0只校验priority范围。上游`processNextMsgRequest`在交付/等待前还要求：`MinPending/MinAckPending`非零必须`PriorityPolicy=overflow`，否则`400 Bad Request - Not a Overflow Priority consumer`；`Id`非空必须`PriorityPolicy=pinned_client`，否则`400 Bad Request - Not a Pinned Client Priority consumer`；合法priority[0,9]后，若为JSON对象且policy非none，`Group`为空→`400 Bad Request - Priority Group missing`，Group不在配置`priority_groups`→`400 Bad Request - Invalid Priority Group`。新增`js_pull_request_priority_validation_error`按上游顺序合并这些检查并调用范围校验；共享`js_consumer_next`在request limits后、交付/等待前根据该consumer的`priority_policy`/`priority_groups`配置与请求是否JSON对象返回精确400。普通pull/`+NXT`共享，`+NXT`仍先ACK/retention。**仍未实现**`currentPinId`的pin匹配/423拒绝、pinned timer、overflow优先级队列调度/预算等真实priority功能；本轮只对齐请求校验分支。
+- **S284 官方 async-nats 参考差分**：Memory WorkQueue `JOBS`/durable pull `W1`（默认policy none）发布first-job/second-job，fetch第一条后raw官方Client `publish_with_reply(first.reply, inbox, "+NXT {\"batch\":1,\"min_pending\":1}")`。参考/修复后候选先ACK/删除seq1，随后inbox收到status400、description `Bad Request - Not a Overflow Priority consumer`、空payload、无reply；不交付jobs.two、无waiter：messages1/bytes34/first2/last2、delivered1/1、floor1/1、ackpending0、num_pending1、num_waiting0。修复前v0.348候选实际交付`jobs.two=second-job`（有ack reply、无status），delivered2/2、ackpending1、num_pending0。修复后1 normalized event PASS；S280–S284定向5/5。
+- **单测与计数**：现有`pull_request_json_type_errors_match_go_examples`新增14个policy校验断言，覆盖默认none下min_pending/min_ack非零拒绝与零允许、Id非空拒绝/空允许；overflow允许min但JSON对象要求group存在/已配置；pinned有效group/id允许而min_pending仍报overflow策略错误；非JSON对象跳过group校验；priority范围顺序仍保留。库单元总数保持38。Rust总 **354**（库单元38、reference differential246→247）、参考差分 **247/653**（raw2 + official async-nats 245，S40–S284）。
+- **边界与门禁**：真实服务差分只覆盖默认policy的`min_pending:1`拒绝；其它policy/group/id/非JSON分支仅单测，且配置policy的消费者尚未完整实现pin/overflow调度。priority pin/423/timer、no_wait/max_bytes/取消/多waiter公平、路由、多consumer、File/TTL/流控与集群未覆盖。**1.0仍未达到**，多语言矩阵、集中重构、性能A/B后置门禁不启动。
+
 ## [0.348.0] - 2026-12-27
 
 - **修复未校验pull请求`priority`范围（`src/server.rs`）**：上游`processNextMsgRequest`在request limits后检查`priorityGroup.Priority < 0 || priorityGroup.Priority > 9`即`sendErr(400, "Bad Request - Priority must be between 0 and 9")`，在交付/等待前结束；候选只做字段类型验证，忽略合法整数priority的业务范围。新增`js_pull_request_priority_out_of_range`读取`priority`的i64（缺省/null为0），在共享`js_consumer_next`的类型/heartbeat校验与request limits后、交付/等待前拒绝`<0`或`>9`，发送精确 `NATS/1.0 400 Bad Request - Priority must be between 0 and 9`并返回不交付/不queue；普通pull与`+NXT`共享，`+NXT`仍先ACK/retention。本轮只修复优先级数字范围，priority policy/group存在性/pin校验仍未实现。
