@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.278.0] - 2026-12-26
+
+- **fsync File快照真实改动后在Windows原生全新隔离环境从零验证**：新建全新workspace `native-clean-v278`，独立空`CARGO_HOME/CARGO_TARGET_DIR/TMP/TEMP/LIBRARY_PATH`重新下载编译；原生release构建exit0（1m18s），`nats-rs.exe --version=0.278.0`。同一隔离根全套Rust测试320 passed/0 failed（36+0+6+15+8+20+17+215+3+0），reference_differential215/215/344.01s，实际启动隔离release候选exe与官方Windows v2.15.4 exe。包含v0.277.0新增的自定义File快照`sync_all`临时文件→rename及纯Memory无快照提前返回代码；隔离根fmt exit0、clippy all-targets -D warnings exit0（30.68s）。
+- **清理/证据**：记录OS/rustc/候选与参考exe版本及SHA256后删除隔离根，`cleanup_removed=True`；日志在`artifacts/verification/v0.278.0/`。便携w64devkit+libgcc_eh兼容仍为workspace临时工具链，不是正式CI runner；本轮无src/测试改动。
+- 计数Rust总 **320**、参考差分 **215/590**（raw2+official async-nats213，S40–S252）不变；**环境/测试通过不等于功能完整1:1或1.0**：自定义JSON快照仍非上游filestore，目录同步失败仅日志/无断电故障注入，Interest/WorkQueue完整语义、consumer运行态、完整File业务、复制集群等仍缺；后置门禁不启动。
+
 ## [0.277.0] - 2026-12-26
 
 - **加强自定义File快照落盘同步（真实src改动，仍非上游filestore）**：`State::persist_file_streams`原先std::fs::write临时文件后rename，未调用同步；现在以File::create写全部JSON、`sync_all`确认临时文件内容落稳，再rename替换；Unix下再打开父目录调用`sync_all`并记录错误（best-effort目录同步）。纯Memory且尚无快照文件时提前返回，不为每个Memory API生成空快照；已有快照且File streams变空仍写空快照以持久化删除。编码/创建/写/同步失败记录错误并保持旧快照，不再误rename未落稳内容。
