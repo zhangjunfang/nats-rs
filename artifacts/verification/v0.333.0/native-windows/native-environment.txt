@@ -1,0 +1,17 @@
+verification=native Windows x86_64 full test and targeted S268 differential
+date_local=2026-12-27 Asia/Shanghai
+host_os=
+Microsoft Windows NT 10.0.19045.0
+rustc=rustc 1.101.0 (4fe83d837 2026-12-22)
+cargo=cargo 1.101.0 (6b5fa4792 2026-12-16)
+reference=nats-server v2.15.4 official Windows amd64 executable
+reference_sha256=11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29
+candidate=target/debug/nats-rs.exe built from S268 source
+manifest_note=full native suite ran before the manifest-only 0.332.0 -> 0.333.0 bump; source and tests unchanged
+temp_note=C:\Users\Administrator\AppData\Local\Temp rejected reference mkdir; used F:\DSH-code\.tmp\native-s268-runtime
+all_tests=337 passed / 0 failed (lib 37, reference differential 231)
+reference_differential=231 passed / 0 failed / 624 normalized events
+s26_targeted=9 passed / 0 failed (S260-S268)
+s44_targeted=2 passed / 0 failed (raw Rust and official async-nats NAK)
+s268_before_fix=candidate ignored +NXT ACK, messages3/bytes102/delivered1/1/floor0/0 and inbox received only empty ACK reply
+s268_after_fix=+NXT removes seq1 and delivers jobs.two to inbox delivered1/stream_seq2/consumer_seq2, leaves messages2/bytes69/floor1/1/pending1 without empty ACK; ACK second leaves messages1/bytes35/floor2/2; third fetch+ACK empties stream floor3/3; 3 normalized events

@@ -1,0 +1,20 @@
+cargo :    Compiling nats-rs v0.332.0 (F:\DSH-code\nats-rs)
+所在位置 行:1 字符: 583
++ ... ts-rs.exe'; cargo test --test reference_differential s268_ -- --nocap ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling na...H-code\nats-rs):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.85s
+     Running tests\reference_differential.rs (target\debug\build\nats-rs/6a3efdfc3e8b4b0f\out\reference_differential-6a
+3efdfc3e8b4b0f.exe)
+
+running 1 test
+S268 WorkQueue JOBS Memory W1 three queued; fetch first then raw official async-nats Client publish_with_reply(first.re
+ply, inbox, '+NXT'); reference/candidate ACK seq1, remove it, deliver jobs.two to inbox as delivered1/consumer_seq2/str
+eam_seq2 leaving messages2/bytes69/first2/floor1/1/pending1. ACK second leaves messages1/bytes35/first3/floor2/2; ordin
+ary fetch third and ACK empties stream first4/last3/floor3/3/pending0; PASS (3 normalized events)
+test s268_workqueue_ack_next_acks_and_delivers_following_message_official_nats_rs_client_reference_differential ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 230 filtered out; finished in 1.47s
+
