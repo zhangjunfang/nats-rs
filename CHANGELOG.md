@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.327.0] - 2026-12-26
+
+- **Windows实体机复验最新S263全套331/613**：原生工具链完整`cargo test`各目标0 failed，36+0+6+15+8+20+17+226+3+0=331 passed；reference_differential226/226/356.80s共613 normalized events，实际启动官方Windows v2.15.4 exe与最新候选exe；包含S263 WorkQueue ACK删除后同Nats-Msg-Id重发仍dedup seq1 duplicate=true且不存储，S253–S262、filter更新源码修复、fsync/失败清理快照源码。原生fmt/clippy all-targets -D warnings exit0。日志`artifacts/verification/v0.327.0/native-windows/`。本轮无src/测试改动，仅版本/证据。
+- **范围**：复用workspace缓存target的原生全量；最新原生隔离干净全套为v0.322.0的330/225/612（v0.321.0源码含失败清理改动；此后仅测试与文档新增、无src变化），WSL clean提供最新隔离全量331/226/613。**1.0未达到**：真实filestore/断电故障注入、更多dedup/retention/pending组合、Interest/WorkQueue完整语义、consumer运行态、复制集群仍缺；后置门禁不启动。
+
 ## [0.326.0] - 2026-12-26
 
 - **新增S263 WorkQueue ACK删除后Nats-Msg-Id去重记录仍保留（测试代码，无src改动）**：Memory JOBS WorkQueue W1 jobs.*；带Nats-Msg-Id workqueue-ack-id首次发布jobs.one=first-job得到ack seq1 duplicate=false；fetch/ACK删除消息后state messages0/bytes0/first_seq2/last_seq1。再用同一ID发布jobs.two=second-job，参考/候选均返回ack seq1 duplicate=true，state仍为空，不被存储也不分配seq2。说明WorkQueue ACK删除不擦除重复窗口去重记录；1 normalized event PASS，总事件612→613，测试331/226、官方harness224。
