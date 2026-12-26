@@ -1,0 +1,399 @@
+cargo :    Compiling nats-rs v0.330.0 (F:\DSH-code\nats-rs)
+所在位置 行:1 字符: 480
++ ... ts-rs.exe'; cargo test --all-targets --locked *> ..\.tmp\s266-native- ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling na...H-code\nats-rs):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 14.97s
+     Running unittests src\lib.rs (target\debug\build\nats-rs/2e2af413dd2ab6a3\out\nats_rs-2e2af413dd2ab6a3.exe)
+
+running 36 tests
+test config::tests::defaults_match_upstream_governance_values ... ok
+test config::tests::token_takes_precedence_and_password_only_not_auth ... ok
+test conf::tests::rejects_bad_syntax ... ok
+test conf::tests::parses_nested_maps_arrays_and_comments ... ok
+test config::tests::zero_values_follow_upstream_normalization ... ok
+test config::tests::tls_block_parses_supported_subset_and_rejects_unsupported_fields ... ok
+test config::tests::config_file_subset_parses_scalars_and_authorization_blocks ... ok
+test config::tests::unsupported_features_and_invalid_permissions_fail_loudly ... ok
+test config::tests::default_permissions_apply_only_to_users_without_their_own ... ok
+test config::tests::multi_user_auth_and_permissions_match_upstream_rules ... ok
+test protocol::tests::connect_preserves_json_whitespace ... ok
+test protocol::tests::command_parsing_is_case_insensitive_for_opcodes ... ok
+test protocol::tests::control_argument_length_excludes_opcode_and_leading_spaces ... ok
+test protocol::tests::malformed_and_unknown_commands_are_separated ... ok
+test protocol::tests::parse_size_matches_upstream_limits ... ok
+test protocol::tests::pub_and_hpub_argument_shapes ... ok
+test server::tests::pull_waiting_timeout_status_includes_pending_headers ... ok
+test server::tests::no_responders_frame_matches_upstream_constant_header ... ok
+test server::tests::header_frames_are_stripped_for_old_clients ... ok
+test subject::tests::literal_publication_subjects_reject_wildcard_tokens ... ok
+test server::tests::options_use_upstream_defaults_and_partial_updates ... ok
+test server::tests::null_fields_keep_previous_values_and_wrong_types_fail ... ok
+test subject::tests::permission_filters_cover_only_broader_or_equal_requested_filters ... ok
+test server::tests::consumer_max_deliver_zero_normalizes_to_unlimited ... ok
+test server::tests::consumer_max_ack_pending_zero_normalizes_to_default ... ok
+test server::tests::consumer_max_waiting_normalizes_and_defaults ... ok
+test subject::tests::publication_filter_matching_matches_sublist_semantics ... ok
+test subject::tests::valid_subjects_match_upstream_rules ... ok
+test server::tests::server_identifiers_have_nkey_shape ... ok
+test sublist::tests::invalid_publication_has_no_matches ... ok
+test sublist::tests::literal_cache_matching_rules_cover_star_and_full_wildcards ... ok
+test sublist::tests::literal_single_and_full_wildcards ... ok
+test sublist::tests::invalid_filters_are_rejected_and_removal_prunes ... ok
+test sublist::tests::queue_group_is_merged_across_matching_filters ... ok
+test sublist::tests::stats_remove_batch_clears_all_cache_and_invalidates_generation_once ... ok
+test sublist::tests::stats_follow_upstream_cache_insert_remove_accounting ... ok
+
+test result: ok. 36 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\main.rs (target\debug\build\nats-rs/ba296033c8aadfad\out\nats_rs-ba296033c8aadfad.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\authorization.rs (target\debug\build\nats-rs/109a9b720d2eec4c\out\authorization-109a9b720d2eec4c.exe
+)
+
+running 6 tests
+test multiuser_auth_subscription_permissions_and_queue_error_text ... ok
+test second_connect_switches_permission_set_and_still_reauthenticates ... ok
+test no_auth_user_fallback_permissions_info_and_config_validation ... ok
+test allowed_wildcard_subscription_still_filters_denied_deliveries ... ok
+test authorization_block_simple_auth_timeout_and_missing_section_defaults ... ok
+test publish_permissions_for_pub_and_hpub_keep_connection_usable ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.39s
+
+     Running tests\core_protocol.rs (target\debug\build\nats-rs/ae9db086d3850b11\out\core_protocol-ae9db086d3850b11.exe
+)
+
+running 15 tests
+test exported_subject_validation_sanity ... ok
+test initial_info_advertises_target_protocol ... ok
+test hpub_without_headers_is_rejected_before_payload_consumption ... ok
+test fragmented_pipelined_binary_payload_round_trip ... ok
+test max_payload_error_is_flushed_before_close ... ok
+test connect_validation_errors_flush_and_close ... ok
+test unknown_protocol_and_bad_payload_terminator_close_with_error ... ok
+test headers_forward_strip_and_no_responders ... ok
+test duplicate_sid_is_ignored_and_second_connect_clears_subscriptions ... ok
+test connect_defaults_and_protocol_one_first_pong_connect_info ... ok
+test wildcard_routing_delivers_exact_and_matching_filters ... ok
+test invalid_subscription_and_pedantic_publish_errors_keep_connection_open ... ok
+test echo_false_skips_sender_for_plain_and_queue_delivery ... ok
+test unsubscribe_immediate_and_auto_unsubscribe_limits ... ok
+test queue_groups_deliver_exactly_once_and_merge_matching_filters ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.75s
+
+     Running tests\governance.rs (target\debug\build\nats-rs/16e3fc5eb994742b\out\governance-16e3fc5eb994742b.exe)
+
+running 8 tests
+test second_connect_requires_auth_again_and_retains_old_credentials ... ok
+test max_subscriptions_precedes_duplicate_sid_and_unsub_frees_slots ... ok
+test token_precedence_and_password_only_not_auth ... ok
+test userpass_auth_gate_and_failures ... ok
+test auth_timeout_closes_with_exact_error ... ok
+test max_connections_rejects_after_info_and_slot_is_released_on_close ... ok
+test pongs_clear_outstanding_pings_and_keep_connection_usable ... ok
+test missing_pongs_trigger_stale_connection_after_max_outstanding ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.23s
+
+     Running tests\jetstream.rs (target\debug\build\nats-rs/73bb74eb8452d6b3\out\jetstream-73bb74eb8452d6b3.exe)
+
+running 20 tests
+test disabled_jetstream_does_not_answer_api_requests ... ok
+test kv_ordered_live_watch_receives_updates_after_empty_initial_snapshot ... ok
+test memory_stream_create_publish_get_info_purge_delete ... ok
+test kv_ordered_consumers_support_keys_watch_and_history ... ok
+test direct_get_merges_user_headers_before_nats_headers ... ok
+test direct_get_returns_message_headers_and_status_errors ... ok
+test key_value_put_get_delete_create_update_purge_with_expected_sequence ... ok
+test consumer_list_and_names_sorted_paginated_with_deliver_policy_new ... ok
+test pull_no_wait_with_no_messages_returns_404_status ... ok
+test nak_redelivers_immediately_and_ack_floor_advances_only_on_ack ... ok
+test official_client_zero_value_stream_limits_normalize_to_unlimited ... ok
+test pull_consumer_fetches_original_subject_and_explicit_ack_updates_info ... ok
+test stream_names_subject_discovery_and_subscribe_without_stream ... ok
+test state_bytes_formula_and_max_bytes_retention ... ok
+test push_consumer_delivers_existing_and_new_messages_to_deliver_subject ... ok
+test purge_seq_filter_keep_and_next_by_subj_lookup ... ok
+test stream_max_limits_discard_new_size_limit_and_dedup ... ok
+test stream_update_list_names_and_message_delete ... ok
+test pending_message_is_redelivered_after_ack_wait_elapses ... ok
+test stream_max_age_expires_messages_and_preserves_seq_boundaries ... ok
+
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.58s
+
+     Running tests\monitoring.rs (target\debug\build\nats-rs/4c0ee524c44dfeb0\out\monitoring-4c0ee524c44dfeb0.exe)
+
+running 17 tests
+test accountz_g_detail_counts_subscribed_client_before_any_publish ... ok
+test accountz_idle_default_account_detail_subset ... ok
+test accountz_default_list_unknown_account_and_sys_detail_not_implemented ... ok
+test health_varz_and_connz_track_live_server_and_client_statistics ... ok
+test connz_auth_adds_authorized_user_for_users_and_no_auth_user ... ok
+test healthz_query_validation_and_jetstream_health_errors ... ok
+test accountz_g_detail_tracks_publish_l1_cache_hits_and_removals ... ok
+test accountz_jetstream_on_g_dynamic_and_sys_unsupported ... ok
+test jsz_disabled_projection_query_validation_and_error_order ... ok
+test jsz_consumer_detail_tracks_nak_redelivery ... ok
+test topology_monitoring_endpoints_report_empty_single_node_skeletons ... ok
+test varz_reports_optional_auth_flag_and_http_is_disabled_by_default ... ok
+test subsz_g_tracks_live_subscriptions_messages_filters_and_removals ... ok
+test jsz_enabled_pristine_projection_option_rules_and_unsupported_states ... ok
+test subsz_jetstream_on_g_details_and_sys_aggregate_unsupported ... ok
+test subsz_pristine_aggregates_query_validation_and_g_details ... ok
+test jsz_dynamic_usage_api_counters_and_stream_details ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running tests\reference_differential.rs (target\debug\build\nats-rs/a9801ff2e1747c8a\out\reference_differential-a9
+801ff2e1747c8a.exe)
+
+running 229 tests
+test s106_push_consumer_update_deliver_subject_official_nats_rs_client_reference_differential ... ok
+test s103_pull_consumer_update_description_official_nats_rs_client_reference_differential ... ok
+test s100_pull_consumer_update_rejects_immutable_deliver_policy_official_nats_rs_client_reference_differential ... ok
+test s102_pull_consumer_update_rejects_immutable_max_waiting_official_nats_rs_client_reference_differential ... ok
+test s101_pull_consumer_update_headers_only_official_nats_rs_client_reference_differential ... ok
+test s107_push_consumer_update_deliver_subject_late_interest_official_nats_rs_client_reference_differential ... ok
+test s104_pull_consumer_update_metadata_official_nats_rs_client_reference_differential ... ok
+test s111_push_consumer_update_reserved_deliver_subject_official_nats_rs_client_reference_differential ... ok
+test s110_push_consumer_update_deliver_subject_force_expire_pending_official_nats_rs_client_reference_differential ... ok
+test s113_push_consumer_update_to_pull_rejected_official_nats_rs_client_reference_differential ... ok
+test s112_pull_consumer_update_to_push_rejected_official_nats_rs_client_reference_differential ... ok
+test s108_push_consumer_update_max_ack_pending_official_nats_rs_client_reference_differential ... ok
+test s105_push_consumer_update_ack_wait_official_nats_rs_client_reference_differential ... ok
+test s109_push_consumer_update_filter_subject_official_nats_rs_client_reference_differential ... ok
+test s115_push_consumer_update_deliver_subject_force_expires_delayed_nak_official_nats_rs_client_reference_differential ... ok
+test s114_push_consumer_update_deliver_subject_skips_max_deliver_one_official_nats_rs_client_reference_differential ... ok
+test s117_pull_fetch_max_bytes_stops_before_oversize_message_official_nats_rs_client_reference_differential ... ok
+test s118_pull_waiting_fetch_max_bytes_accumulates_across_wakes_official_nats_rs_client_reference_differential ... ok
+test s121_pull_waiting_heartbeat_reports_last_delivered_sequences_official_nats_rs_client_reference_differential ... ok
+test s119_pull_waiting_timeout_and_heartbeat_report_nonzero_pending_bytes_official_nats_rs_client_reference_differential ... ok
+test s122_pull_consumer_update_max_request_limits_official_nats_rs_client_reference_differential ... ok
+test s124_pull_consumer_update_clears_headers_only_description_metadata_official_nats_rs_client_reference_differential ... ok
+test s116_push_consumer_update_max_ack_pending_decrease_preserves_inflight_official_nats_rs_client_reference_differential ... ok
+test s125_pull_consumer_update_filter_subjects_array_official_nats_rs_client_reference_differential ... ok
+test s120_pull_max_request_batch_bytes_expires_rejections_official_nats_rs_client_reference_differential ... ok
+test s127_push_update_all_reserved_destination_prefixes_official_nats_rs_client_reference_differential ... ok
+test s128_push_consumer_update_clears_headers_only_description_metadata_official_nats_rs_client_reference_differential ... ok
+test s130_push_consumer_update_rate_sample_inactive_config_official_nats_rs_client_reference_differential ... ok
+test s131_pull_consumer_create_rate_limit_rejected_official_nats_rs_client_reference_differential ... ok
+test s129_pull_consumer_update_clears_filter_subjects_official_nats_rs_client_reference_differential ... ok
+test s123_pull_consumer_update_clears_max_request_limits_official_nats_rs_client_reference_differential ... ok
+test s126_push_consumer_update_filter_subjects_array_waits_for_new_signal_official_nats_rs_client_reference_differential ... ok
+test s139_rate_limit_paces_nak_redelivery_official_nats_rs_client_reference_differential ... ok
+test s138_rate_limit_token_bucket_paces_push_delivery_official_nats_rs_client_reference_differential ... ok
+test s133_pull_request_refreshes_inactive_threshold_official_nats_rs_client_reference_differential ... ok
+test s140_rate_limit_paces_ack_wait_redelivery_official_nats_rs_client_reference_differential ... ok
+test s134_ack_refreshes_inactive_threshold_official_nats_rs_client_reference_differential ... ok
+test s137_inactive_threshold_update_restarts_deadline_official_nats_rs_client_reference_differential ... ok
+test s141_rate_limit_update_settles_old_rate_tokens_official_nats_rs_client_reference_differential ... ok
+test s142_rate_limit_increase_keeps_existing_reservation_wait_official_nats_rs_client_reference_differential ... ok
+test s143_enabling_rate_limit_from_zero_initializes_burst_then_throttles_official_nats_rs_client_reference_differential ... ok
+test s145_rate_limit_update_recomputes_burst_from_current_stream_max_msg_size_official_nats_rs_client_reference_differential ... ok
+test s135_expired_pull_request_refreshes_inactive_threshold_official_nats_rs_client_reference_differential ... ok
+test s144_stream_max_msg_size_shrink_keeps_existing_consumer_rate_burst_official_nats_rs_client_reference_differential ... ok
+test s146_rate_limit_update_while_waiting_preserves_reservation_then_allows_oversized_official_nats_rs_client_reference_differential ... ok
+test s148_rate_limit_ack_during_reservation_keeps_existing_schedule_official_nats_rs_client_reference_differential ... ok
+test s147_rate_limit_nak_during_reservation_delivers_reserved_message_before_newly_due_redelivery_official_nats_rs_client_reference_differential ... ok
+test s132_inactive_threshold_expires_ephemeral_and_durable_consumers_official_nats_rs_client_reference_differential ... ok
+test s149_rate_limit_nak_reserved_higher_sequence_redelivery_precedes_later_lower_sequence_nak_official_nats_rs_client_reference_differential ... ok
+test s150_rate_limit_ack_during_reserved_redelivery_keeps_selected_delivery_official_nats_rs_client_reference_differential ... ok
+test s153_stream_purge_terminates_pending_and_moves_ack_floor_official_nats_rs_client_reference_differential ... ok
+test s151_rate_limit_delete_stored_message_during_reserved_redelivery_keeps_selected_delivery_official_nats_rs_client_reference_differential ... ok
+test s152_rate_limit_delete_stored_message_during_reserved_new_delivery_keeps_selected_delivery_official_nats_rs_client_reference_differential ... ok
+test s154_filtered_stream_purge_terminates_only_matching_pending_official_nats_rs_client_reference_differential ... ok
+test s156_max_msgs_old_eviction_terminates_evicted_pending_official_nats_rs_client_reference_differential ... ok
+test s159_typed_account_info_reports_reserved_memory_and_request_stats_official_nats_rs_client_reference_differential ... ok
+test s155_filtered_stream_purge_matching_consumer_moves_floor_to_new_first_official_nats_rs_client_reference_differential ... ok
+test s157_max_bytes_old_eviction_terminates_evicted_pending_official_nats_rs_client_reference_differential ... ok
+test s160_max_msgs_per_subject_eviction_terminates_pending_official_nats_rs_client_reference_differential ... ok
+test s161_rollup_subject_terminates_existing_pending_official_nats_rs_client_reference_differential ... ok
+test s164_invalid_rollup_header_rejected_and_stream_stays_usable_official_nats_rs_client_reference_differential ... ok
+test s165_rollup_header_without_allow_rollup_is_not_permitted_official_nats_rs_client_reference_differential ... ok
+test s162_filtered_purge_with_interior_removed_pending_preserves_later_pending_official_nats_rs_client_reference_differential ... ok
+test s163_rollup_all_terminates_all_existing_pending_official_nats_rs_client_reference_differential ... ok
+test s166_stream_create_rollup_with_deny_purge_rejected_official_nats_rs_client_reference_differential ... ok
+test s167_stream_update_rollup_with_deny_purge_rejected_and_old_config_kept_official_nats_rs_client_reference_differential ... ok
+test s170_discard_new_per_subject_rejects_same_subject_but_accepts_other_official_nats_rs_client_reference_differential ... ok
+test s171_rollup_header_does_not_bypass_global_discard_new_max_msgs_official_nats_rs_client_reference_differential ... ok
+test s172_rollup_replaces_full_same_subject_under_discard_new_per_subject_official_nats_rs_client_reference_differential ... ok
+test s168_purge_keep_one_preserves_latest_pending_and_prior_floor_official_nats_rs_client_reference_differential ... ok
+test s169_purge_sequence_past_end_jumps_stream_and_consumer_to_requested_sequence_official_nats_rs_client_reference_differential ... ok
+test s173_max_bytes_discard_new_allows_equal_size_same_subject_replacement_and_rejects_larger_official_nats_rs_client_reference_differential ... ok
+test s158_ttl_expiry_terminates_pending_official_nats_rs_client_reference_differential ... ok
+test s175_rollup_replaces_equal_record_size_subject_when_max_bytes_would_exceed_discard_new_official_nats_rs_client_reference_differential ... ok
+test s176_larger_rollup_record_rejected_when_full_subject_max_bytes_discard_new_official_nats_rs_client_reference_differential ... ok
+test s174_max_bytes_replacement_terminates_replaced_pending_and_ack_floor_tracks_survivor_official_nats_rs_client_reference_differential ... ok
+test s177_filtered_sequence_purge_removes_only_matching_pending_before_limit_official_nats_rs_client_reference_differential ... ok
+test s178_wildcard_filtered_purge_removes_interior_and_nonmatching_subject_pending_only_official_nats_rs_client_reference_differential ... ok
+test s181_discard_new_global_max_allows_full_subject_replacement_and_rejects_other_subject_official_nats_rs_client_reference_differential ... ok
+test s179_multi_filter_consumer_wildcard_purge_clears_all_pending_and_advances_floor_official_nats_rs_client_reference_differential ... ok
+test s180_multi_filter_partial_overlap_wildcard_purge_is_wider_and_preserves_remaining_pending_official_nats_rs_client_reference_differential ... ok
+test s183_deny_purge_rejects_stream_purge_and_keeps_messages_official_nats_rs_client_reference_differential ... ok
+test s182_discard_new_global_max_subject_replacement_terminates_old_pending_official_nats_rs_client_reference_differential ... ok
+test s184_deny_delete_rejects_stream_msg_delete_and_keeps_message_official_nats_rs_client_reference_differential ... ok
+test s185_sealed_stream_rejects_purge_with_sealed_error_official_nats_rs_client_reference_differential ... ok
+test s186_sealed_stream_rejects_message_delete_and_keeps_message_official_nats_rs_client_reference_differential ... ok
+test s187_sealed_stream_update_cannot_unseal_official_nats_rs_client_reference_differential ... ok
+test s188_update_cannot_cancel_deny_delete_or_deny_purge_official_nats_rs_client_reference_differential ... ok
+test s189_update_cannot_change_stream_storage_type_official_nats_rs_client_reference_differential ... ok
+test s190_update_cannot_change_retention_to_or_from_workqueue_official_nats_rs_client_reference_differential ... ok
+test s191_update_discard_new_per_subject_requires_discard_new_policy_official_nats_rs_client_reference_differential ... ok
+test s192_create_discard_new_per_subject_requires_discard_new_policy_official_nats_rs_client_reference_differential ... ok
+test s193_update_discard_new_per_subject_requires_positive_max_official_nats_rs_client_reference_differential ... ok
+test s194_update_cannot_disable_allow_msg_ttl_official_nats_rs_client_reference_differential ... ok
+test s195_update_cannot_change_allow_msg_counter_official_nats_rs_client_reference_differential ... ok
+test s196_update_cannot_disable_allow_msg_schedules_official_nats_rs_client_reference_differential ... ok
+test s197_create_schedules_cannot_use_discard_new_official_nats_rs_client_reference_differential ... ok
+test s198_update_cannot_disable_allow_msg_counter_official_nats_rs_client_reference_differential ... ok
+test s199_update_async_persist_mode_requires_file_storage_official_nats_rs_client_reference_differential ... ok
+test s200_create_async_persist_mode_requires_file_storage_official_nats_rs_client_reference_differential ... ok
+test s201_create_discard_new_per_subject_requires_positive_max_official_nats_rs_client_reference_differential ... ok
+test s202_update_enabling_schedules_normalizes_rollup_and_purge_official_nats_rs_client_reference_differential ... ok
+test s203_update_enabling_schedules_rejects_discard_new_official_nats_rs_client_reference_differential ... ok
+test s204_create_counter_rejects_discard_new_official_nats_rs_client_reference_differential ... ok
+test s205_create_counter_rejects_message_ttl_official_nats_rs_client_reference_differential ... ok
+test s206_create_counter_rejects_message_schedules_official_nats_rs_client_reference_differential ... ok
+test s207_create_counter_requires_limits_retention_official_nats_rs_client_reference_differential ... ok
+test s208_update_limits_to_interest_retention_is_allowed_official_nats_rs_client_reference_differential ... ok
+test s209_create_rejects_subsecond_subject_delete_marker_ttl_official_nats_rs_client_reference_differential ... ok
+test s210_valid_delete_marker_ttl_normalizes_allow_ttl_rollup_and_purge_official_nats_rs_client_reference_differential ... ok
+test s211_update_valid_delete_marker_ttl_normalizes_ttl_rollup_and_purge_official_nats_rs_client_reference_differential ... ok
+test s212_update_rejects_subsecond_subject_delete_marker_ttl_official_nats_rs_client_reference_differential ... ok
+test s213_update_delete_marker_ttl_on_ttl_enabled_stream_is_allowed_official_nats_rs_client_reference_differential ... ok
+test s214_update_short_marker_ttl_on_ttl_enabled_stream_reports_marker_error_official_nats_rs_client_reference_differential ... ok
+test s215_create_rejects_short_duplicate_window_official_nats_rs_client_reference_differential ... ok
+test s216_update_rejects_short_duplicate_window_official_nats_rs_client_reference_differential ... ok
+test s217_file_stream_persists_config_message_and_sequence_across_restart_official_nats_rs_client_reference_differential ... ok
+test s218_file_storage_uses_file_record_size_for_state_bytes_and_max_bytes_official_nats_rs_client_reference_differential ... ok
+test s136_default_inactive_threshold_expires_ephemeral_not_durable_official_nats_rs_client_reference_differential ... ok
+test s223_file_storage_dedup_id_survives_restart_official_nats_rs_client_reference_differential ... ok
+test s219_file_storage_durable_pull_consumer_survives_restart_official_nats_rs_client_reference_differential ... ok
+test s220_file_storage_durable_push_consumer_survives_restart_official_nats_rs_client_reference_differential ... ok
+test s227_file_storage_ephemeral_pull_consumer_survives_restart_official_nats_rs_client_reference_differential ... ok
+test s226_file_storage_background_max_age_expires_without_jetstream_api_official_nats_rs_client_reference_differential ... ok
+test s221_file_storage_delayed_nak_survives_restart_official_nats_rs_client_reference_differential ... ok
+test s222_file_storage_ack_wait_expiry_survives_restart_official_nats_rs_client_reference_differential ... ok
+test s232_interest_retention_without_consumers_skips_storage_but_advances_sequence_official_nats_rs_client_reference_differential ... ok
+test s233_interest_retention_uses_consumer_filter_interest_official_nats_rs_client_reference_differential ... ok
+test s234_interest_retention_ack_removes_message_and_advances_first_seq_official_nats_rs_client_reference_differential ... ok
+test s235_interest_retention_waits_for_all_matching_consumers_ack_official_nats_rs_client_reference_differential ... ok
+test s237_interest_retention_skipped_message_still_deduplicates_by_msg_id_official_nats_rs_client_reference_differential ... ok
+test s236_interest_retention_ack_compacts_contiguous_acked_messages_official_nats_rs_client_reference_differential ... ok
+test s225_file_storage_max_age_terminates_pending_after_restart_official_nats_rs_client_reference_differential ... ok
+test s230_active_ephemeral_push_interest_prevents_inactive_removal_official_nats_rs_client_reference_differential ... ok
+test s239_workqueue_retention_ack_removes_message_official_nats_rs_client_reference_differential ... ok
+test s240_workqueue_rejects_duplicate_filtered_consumer_official_nats_rs_client_reference_differential ... ok
+test s241_workqueue_rejects_consumer_update_to_overlapping_filter_official_nats_rs_client_reference_differential ... ok
+test s238_interest_retention_skipped_message_dedup_is_not_restored_after_restart_official_nats_rs_client_reference_differential ... ok
+test s242_workqueue_rejects_subset_filter_overlapping_wildcard_consumer_official_nats_rs_client_reference_differential ... ok
+test s224_file_storage_max_age_continues_after_restart_official_nats_rs_client_reference_differential ... ok
+test s244_workqueue_term_removes_message_official_nats_rs_client_reference_differential ... ok
+test s245_interest_retention_term_removes_message_official_nats_rs_client_reference_differential ... ok
+test s231_ephemeral_push_without_interest_expires_and_removal_persists_official_nats_rs_client_reference_differential ... ok
+test s243_workqueue_disjoint_consumers_out_of_order_ack_removes_individually_official_nats_rs_client_reference_differential ... ok
+test s246_interest_nonmatching_consumer_does_not_block_ack_removal_official_nats_rs_client_reference_differential ... ok
+test s247_workqueue_nak_redelivers_then_ack_removes_message_official_nats_rs_client_reference_differential ... ok
+test s251_workqueue_single_consumer_out_of_order_ack_removes_individually_official_nats_rs_client_reference_differential ... ok
+test s248_file_interest_retention_ack_removal_persists_across_restart_official_nats_rs_client_reference_differential ... ok
+test s249_file_workqueue_ack_removal_persists_across_restart_official_nats_rs_client_reference_differential ... ok
+test s250_workqueue_delayed_nak_retains_until_delay_then_redelivers_and_ack_removes_official_nats_rs_client_reference_differential ... ok
+test s254_workqueue_update_own_ack_wait_same_filter_allowed_official_nats_rs_client_reference_differential ... ok
+test s228_file_storage_ephemeral_inactive_removal_persists_across_restart_official_nats_rs_client_reference_differential ... ok
+test s252_workqueue_max_deliver_one_exhaustion_official_nats_rs_client_reference_differential ... ok
+test s257_workqueue_clear_filter_delivers_previously_nonmatching_stored_message_official_nats_rs_client_reference_differential ... ok
+test s256_workqueue_update_single_to_multi_filters_serializes_typed_config_official_nats_rs_client_reference_differential ... ok
+test s255_file_workqueue_filter_update_to_disjoint_persists_typed_config_across_restart_official_nats_rs_client_reference_differential ... ok
+test s260_workqueue_two_pending_term_after_filter_clear_out_of_order_official_nats_rs_client_reference_differential ... ok
+test s253_file_workqueue_exhausted_message_restart_and_next_ack_official_nats_rs_client_reference_differential ... ok
+test s262_workqueue_mixed_term_b_then_ack_a_after_filter_clear_official_nats_rs_client_reference_differential ... ok
+test s263_workqueue_dedup_id_after_ack_official_nats_rs_client_reference_differential ... ok
+test s259_workqueue_term_pending_after_filter_clear_leaves_older_backlog_official_nats_rs_client_reference_differential ... ok
+test s258_workqueue_clear_filter_preserves_already_pending_message_for_ack_official_nats_rs_client_reference_differential ... ok
+test s261_workqueue_mixed_ack_b_then_term_a_after_filter_clear_official_nats_rs_client_reference_differential ... ok
+test s265_workqueue_pre_delivery_ack_and_term_are_rejected_official_nats_rs_client_reference_differential ... ok
+test s266_workqueue_ok_ack_and_reason_term_retire_pending_official_nats_rs_client_reference_differential ... ok
+test s264_file_workqueue_dedup_id_after_ack_restart_official_nats_rs_client_reference_differential ... ok
+test s42_dynamic_jsz_official_nats_rs_client_reference_differential ... ok
+test s43_consumer_detail_reference_differential_in_rust ... ok
+test s40_accountz_official_nats_rs_client_reference_differential ... ok
+test s41_subsz_official_nats_rs_client_reference_differential ... ok
+test s43_official_nats_rs_client_reference_differential ... ok
+test s44_nak_redelivery_reference_differential_in_rust ... ok
+test s44_official_nats_rs_client_reference_differential ... ok
+test s45_ack_wait_timeout_official_nats_rs_client_reference_differential ... ok
+test s46_multi_pending_ack_wait_official_nats_rs_client_reference_differential ... ok
+test s48_delayed_nak_official_nats_rs_client_reference_differential ... ok
+test s50_max_deliver_one_official_nats_rs_client_reference_differential ... ok
+test s51_max_deliver_zero_official_nats_rs_client_reference_differential ... ok
+test s47_repeated_ack_wait_official_nats_rs_client_reference_differential ... ok
+test s54_term_ack_official_nats_rs_client_reference_differential ... ok
+test s49_max_deliver_official_nats_rs_client_reference_differential ... ok
+test s55_double_ack_official_nats_rs_client_reference_differential ... ok
+test s58_double_term_ack_official_nats_rs_client_reference_differential ... ok
+test s56_double_delayed_nak_official_nats_rs_client_reference_differential ... ok
+test s60_max_ack_pending_zero_official_nats_rs_client_reference_differential ... ok
+test s52_exhausted_ack_official_nats_rs_client_reference_differential ... ok
+test s59_max_ack_pending_official_nats_rs_client_reference_differential ... ok
+test s61_max_ack_pending_redelivery_official_nats_rs_client_reference_differential ... ok
+test s62_max_ack_pending_two_official_nats_rs_client_reference_differential ... ok
+test s63_max_ack_pending_two_redelivery_official_nats_rs_client_reference_differential ... ok
+test s64_max_ack_pending_refill_batch_official_nats_rs_client_reference_differential ... ok
+test s65_max_deliver_one_max_ack_one_official_nats_rs_client_reference_differential ... ok
+test s66_two_exhausted_release_official_nats_rs_client_reference_differential ... ok
+test s71_typed_push_consumer_official_nats_rs_client_reference_differential ... ok
+test s69_max_deliver_zero_max_ack_one_official_nats_rs_client_reference_differential ... ok
+test s229_file_ephemeral_inactive_wait_respects_pending_ack_wait_official_nats_rs_client_reference_differential ... ok
+test s72_typed_push_nak_official_nats_rs_client_reference_differential ... ok
+test s67_two_redelivered_then_exhausted_official_nats_rs_client_reference_differential ... ok
+test s68_max_deliver_two_max_ack_one_official_nats_rs_client_reference_differential ... ok
+test s74_typed_push_max_ack_pending_two_official_nats_rs_client_reference_differential ... ok
+test s70_max_deliver_zero_max_ack_one_repeated_official_nats_rs_client_reference_differential ... ok
+test s73_typed_push_max_ack_pending_one_official_nats_rs_client_reference_differential ... ok
+test s75_typed_push_full_refill_official_nats_rs_client_reference_differential ... ok
+test s79_deliver_by_start_sequence_official_nats_rs_client_reference_differential ... ok
+test s76_typed_push_ack_wait_timer_official_nats_rs_client_reference_differential ... ok
+test s78_typed_push_delayed_nak_timer_official_nats_rs_client_reference_differential ... ok
+test s80_deliver_by_start_time_push_official_nats_rs_client_reference_differential ... ok
+test s81_typed_push_deliver_group_official_nats_rs_client_reference_differential ... ok
+test s82_typed_push_unbind_and_rebind_official_nats_rs_client_reference_differential ... ok
+test s77_typed_push_max_deliver_one_timer_exhaustion_official_nats_rs_client_reference_differential ... ok
+test s83_typed_push_headers_only_official_nats_rs_client_reference_differential ... ok
+test s84_pull_last_per_subject_official_nats_rs_client_reference_differential ... ok
+test s85_pull_last_per_subject_deleted_snapshot_official_nats_rs_client_reference_differential ... ok
+test s88_pull_max_waiting_rejection_official_nats_rs_client_reference_differential ... ok
+test s89_pull_waiting_disconnect_interest_prune_official_nats_rs_client_reference_differential ... ok
+test s86_pull_waiting_request_official_nats_rs_client_reference_differential ... ok
+test s87_pull_waiting_batch_partial_fill_and_num_waiting_official_nats_rs_client_reference_differential ... ok
+test s94_pull_filter_subjects_official_nats_rs_client_reference_differential ... ok
+test s93_pull_last_per_subject_partial_snapshot_max_ack_one_official_nats_rs_client_reference_differential ... ok
+test s95_push_filter_subjects_official_nats_rs_client_reference_differential ... ok
+test s91_pull_max_waiting_heartbeat_suppresses_409_official_nats_rs_client_reference_differential ... ok
+test s90_pull_idle_heartbeat_official_nats_rs_client_reference_differential ... ok
+test s98_pull_consumer_update_filter_subject_official_nats_rs_client_reference_differential ... ok
+test s97_pull_consumer_update_max_ack_pending_official_nats_rs_client_reference_differential ... ok
+test s99_pull_consumer_update_max_deliver_official_nats_rs_client_reference_differential ... ok
+test s96_pull_consumer_update_ack_wait_official_nats_rs_client_reference_differential ... ok
+test s92_pull_last_per_subject_ttl_expiry_official_nats_rs_client_reference_differential ... ok
+test s53_progress_ack_official_nats_rs_client_reference_differential ... ok
+test s57_double_progress_ack_official_nats_rs_client_reference_differential ... ok
+
+test result: ok. 229 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 52.13s
+
+     Running tests\tls.rs (target\debug\build\nats-rs/f53c1e313b62fda5\out\tls-f53c1e313b62fda5.exe)
+
+running 3 tests
+test normal_tls_sends_plaintext_info_then_encrypts_nats_session ... ok
+test mtls_requires_trusted_client_certificate ... ok
+test handshake_first_expects_tls_before_sending_info ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+

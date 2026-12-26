@@ -1,0 +1,8 @@
+cargo :     Checking nats-rs v0.331.0 (F:\DSH-code\nats-rs)
+所在位置 行:1 字符: 403
++ ... P=$runtime; cargo clippy --all-targets --locked -- -D warnings *> ..\ ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (    Checking na...H-code\nats-rs):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 15.10s

@@ -1,0 +1,121 @@
+cargo :    Compiling nats-rs v0.330.0 (F:\DSH-code\nats-rs)
+所在位置 行:1 字符: 497
++ ... ts-rs.exe'; cargo test --test reference_differential s266_ -- --nocap ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling na...H-code\nats-rs):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 28.93s
+     Running tests\reference_differential.rs (target\debug\build\nats-rs/a9801ff2e1747c8a\out\reference_differential-a9
+801ff2e1747c8a.exe)
+
+running 1 test
+
+thread 's266_workqueue_ok_ack_and_reason_term_retire_pending_official_nats_rs_client_reference_differential' (14372) pa
+nicked at tests\reference_differential.rs:28843:9:
+S266 mismatch: reference=[
+    Object {
+        "bytes": Number(38),
+        "consumer": Object {
+            "ack_floor_consumer": Number(1),
+            "ack_floor_stream": Number(1),
+            "ack_wait_ms": Number(30000),
+            "delivered_consumer": Number(2),
+            "delivered_stream": Number(2),
+            "durable_name": String("W1"),
+            "filter_subject": String("jobs.*"),
+            "inactive_threshold_ms": Number(0),
+            "name": String("W1"),
+            "num_ack_pending": Number(1),
+            "num_pending": Number(0),
+            "num_redelivered": Number(0),
+            "num_waiting": Number(0),
+            "push_bound": Bool(false),
+            "stream_name": String("JOBS"),
+        },
+        "first_seq": Number(2),
+        "last_seq": Number(2),
+        "messages": Number(1),
+    },
+    Object {
+        "bytes": Number(0),
+        "consumer": Object {
+            "ack_floor_consumer": Number(2),
+            "ack_floor_stream": Number(2),
+            "ack_wait_ms": Number(30000),
+            "delivered_consumer": Number(2),
+            "delivered_stream": Number(2),
+            "durable_name": String("W1"),
+            "filter_subject": String("jobs.*"),
+            "inactive_threshold_ms": Number(0),
+            "name": String("W1"),
+            "num_ack_pending": Number(0),
+            "num_pending": Number(0),
+            "num_redelivered": Number(0),
+            "num_waiting": Number(0),
+            "push_bound": Bool(false),
+            "stream_name": String("JOBS"),
+        },
+        "first_seq": Number(3),
+        "last_seq": Number(2),
+        "messages": Number(0),
+    },
+] candidate=[
+    Object {
+        "bytes": Number(76),
+        "consumer": Object {
+            "ack_floor_consumer": Number(0),
+            "ack_floor_stream": Number(0),
+            "ack_wait_ms": Number(30000),
+            "delivered_consumer": Number(2),
+            "delivered_stream": Number(2),
+            "durable_name": String("W1"),
+            "filter_subject": String("jobs.*"),
+            "inactive_threshold_ms": Number(0),
+            "name": String("W1"),
+            "num_ack_pending": Number(2),
+            "num_pending": Number(0),
+            "num_redelivered": Number(0),
+            "num_waiting": Number(0),
+            "push_bound": Bool(false),
+            "stream_name": String("JOBS"),
+        },
+        "first_seq": Number(1),
+        "last_seq": Number(2),
+        "messages": Number(2),
+    },
+    Object {
+        "bytes": Number(76),
+        "consumer": Object {
+            "ack_floor_consumer": Number(0),
+            "ack_floor_stream": Number(0),
+            "ack_wait_ms": Number(30000),
+            "delivered_consumer": Number(2),
+            "delivered_stream": Number(2),
+            "durable_name": String("W1"),
+            "filter_subject": String("jobs.*"),
+            "inactive_threshold_ms": Number(0),
+            "name": String("W1"),
+            "num_ack_pending": Number(2),
+            "num_pending": Number(0),
+            "num_redelivered": Number(0),
+            "num_waiting": Number(0),
+            "push_bound": Bool(false),
+            "stream_name": String("JOBS"),
+        },
+        "first_seq": Number(1),
+        "last_seq": Number(2),
+        "messages": Number(2),
+    },
+]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test s266_workqueue_ok_ack_and_reason_term_retire_pending_official_nats_rs_client_reference_differential ... FAILED
+
+failures:
+
+failures:
+    s266_workqueue_ok_ack_and_reason_term_retire_pending_official_nats_rs_client_reference_differential
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 228 filtered out; finished in 1.54s
+
+error: test failed, to rerun pass `--test reference_differential`
