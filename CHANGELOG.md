@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.301.0] - 2026-12-26
+
+- **Windows实体机复验最新S257全套325/602**：原生工具链完整`cargo test`各目标0 failed，36+0+6+15+8+20+17+220+3+0=325 passed；reference_differential220/220/351.49s共602 normalized events，实际启动官方Windows v2.15.4 exe与最新候选exe；包含S257清空filter后交付先前不匹配的jobs.b历史消息并ACK清理、S256四阶段config与清空后新消息验证、S255 File持久化、filter源码修复与fsync快照。原生fmt/clippy all-targets -D warnings exit0。日志`artifacts/verification/v0.301.0/native-windows/`。本轮无src/测试改动，仅版本/证据。
+- **范围**：复用workspace缓存target的原生全量；最新原生隔离干净全套为v0.299.0的324/219/601（此后仅新增S257证据测试无src变化），WSL clean提供最新隔离全量325/220/602。**1.0未达到**：真实filestore/断电故障注入、清空时已有pending/多consumer/通配/pending等、Interest/WorkQueue完整语义、consumer运行态、复制集群仍缺；后置门禁不启动。
+
 ## [0.300.0] - 2026-12-26
 
 - **新增S257 WorkQueue清空filter后交付此前不匹配的已存储历史消息（测试代码，无src改动）**：S256只清空后publish新消息；S257 Memory JOBS WorkQueue单W1 jobs.a，先publish jobs.b=pre-clear（seq1存储但不匹配），再typed清空W1 filters；随后fetch得到此前不匹配的jobs.b/pre-clear并ACK，参考/候选均messages0/bytes0/first_seq2/last_seq1，W1 delivered1/1、floor1/1、ackpending0。证明清空filter会让已有存储消息重新符合匹配并进入pending（候选next_seq/matcher/WorkQueue ACK一致）；1 normalized event PASS。
