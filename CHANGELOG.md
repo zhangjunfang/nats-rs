@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.292.0] - 2026-12-26
+
+- **Windows实体机复验最新S256全套324**：原生工具链完整`cargo test`各目标0 failed，36+0+6+15+8+20+17+219+3+0=324 passed；reference_differential219/219/349.78s共598 normalized events，实际启动官方Windows v2.15.4 exe与最新候选exe；包含S256 WorkQueue单filter→多filters更新typed config序列化、S255 File持久化、v0.287.0 filter更新源码修复与fsync快照。原生fmt/clippy all-targets -D warnings exit0。日志`artifacts/verification/v0.292.0/native-windows/`。本轮无src/测试改动，仅版本/证据。
+- **范围**：复用workspace缓存target的原生全量；最新原生隔离干净全套为v0.290.0的323（S256之后仅增测试无src变化），WSL clean提供最新隔离全量324。**1.0未达到**：真实filestore/断电故障注入、filter通配/多filters/pending等、Interest/WorkQueue完整语义、consumer运行态、复制集群仍缺；后置门禁不启动。
+
 ## [0.291.0] - 2026-12-26
 
 - **新增S256 WorkQueue单filter更新为多filter的typed config序列化验证（测试代码，无src改动）**：v0.287.0修复包含单filter→单filter与多filter写回分支；S241/S255只验证单分支。S256 official async-nats Memory JOBS WorkQueue W1初始jobs.a，typed update filter_subjects=[jobs.a,jobs.c]成功，随后typed get_consumer W1返回filter_subjects两项且顺序jobs.a/jobs.c；参考/候选一致。覆盖修复中单→多分支的序列化与typed读取，1 normalized event PASS。
