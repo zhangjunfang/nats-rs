@@ -19558,6 +19558,101 @@ async fn run_official_workqueue_update_to_multi_filters_suite(
     ]
 }
 
+async fn run_official_workqueue_clear_filter_backlog_suite(
+    binary: &Path,
+    c: u16,
+    m: u16,
+    d: &Path,
+) -> Vec<Value> {
+    let mut child = Command::new(binary);
+    child
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &c.to_string(),
+            "-m",
+            &m.to_string(),
+            "--name",
+            "officialworkqueueclearbacklog",
+            "--jetstream",
+            "--store_dir",
+            &d.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let _g = ChildGuard(
+        child
+            .spawn()
+            .unwrap_or_else(|e| panic!("start {}: {e}", binary.display())),
+    );
+    connect_with_timeout(c);
+    connect_with_timeout(m);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{c}"))
+        .await
+        .expect("connect");
+    let js = async_nats::jetstream::new(client.clone());
+    let mut stream = js
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "JOBS".into(),
+            subjects: vec!["jobs.*".into()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            retention: async_nats::jetstream::stream::RetentionPolicy::WorkQueue,
+            ..Default::default()
+        })
+        .await
+        .expect("create workqueue");
+    let _w1: async_nats::jetstream::consumer::PullConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("W1".into()),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            filter_subject: "jobs.a".into(),
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ..Default::default()
+        })
+        .await
+        .expect("W1 jobs.a");
+    official_publish(&js, "jobs.b", b"pre-clear").await;
+    let _updated: async_nats::jetstream::consumer::PullConsumer = stream
+        .update_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("W1".into()),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ..Default::default()
+        })
+        .await
+        .expect("clear W1 filter");
+    let mut w1 = stream
+        .get_consumer::<async_nats::jetstream::consumer::pull::Config>("W1")
+        .await
+        .expect("W1");
+    let mut fetch = w1
+        .fetch()
+        .max_messages(1)
+        .expires(Duration::from_millis(300))
+        .messages()
+        .await
+        .expect("backlog fetch");
+    let got = tokio::time::timeout(Duration::from_millis(600), fetch.next())
+        .await
+        .expect("backlog fetch timeout");
+    let (message_subject, delivered_payload) = match got {
+        Some(Ok(message)) => {
+            let subject = message.subject.to_string();
+            let payload = message.payload.clone();
+            official_ack(&client, &message).await;
+            (subject, payload)
+        }
+        _ => (String::new(), bytes::Bytes::new()),
+    };
+    drop(fetch);
+    tokio::time::sleep(Duration::from_millis(80)).await;
+    let i = stream.info().await.expect("info after backlog");
+    vec![
+        json!({"subject":message_subject,"payload":String::from_utf8_lossy(&delivered_payload),"messages":i.state.messages,"bytes":i.state.bytes,"first_seq":i.state.first_sequence,"last_seq":i.state.last_sequence,"consumer":typed_consumer_snapshot(w1.info().await.expect("W1 after backlog"))}),
+    ]
+}
+
 async fn run_official_rate_limit_nak_reserved_redelivery_suite(
     binary: &Path,
     client_port: u16,
@@ -27863,6 +27958,34 @@ async fn s256_workqueue_update_single_to_multi_filters_serializes_typed_config_o
     assert_eq!(a[3]["consumer"]["num_ack_pending"], 0);
     eprintln!(
         "S256 WorkQueue JOBS W1 jobs.a→multi [jobs.a,jobs.c]→single jobs.d→no filters: typed config updates succeed; after clearing filters publish jobs.e=all-filter is fetched/ACKed and removed (final messages0/bytes0/first_seq2/last_seq1, W1 delivered1/1 floor1/1 ackpending0); single/multi/empty serialization and empty-filter delivery match reference: PASS (4 normalized events)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s257_workqueue_clear_filter_delivers_previously_nonmatching_stored_message_official_nats_rs_client_reference_differential()
+ {
+    let Some((r, c)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s257");
+    let p = four_ports();
+    let a = run_official_workqueue_clear_filter_backlog_suite(&r, p[0], p[1], &dir).await;
+    let b = run_official_workqueue_clear_filter_backlog_suite(&c, p[2], p[3], &dir).await;
+    let _ = std::fs::remove_dir_all(dir);
+    if a != b {
+        panic!("S257 mismatch: reference={a:?} candidate={b:?}");
+    }
+    assert_eq!(a[0]["subject"], "jobs.b");
+    assert_eq!(a[0]["payload"], "pre-clear");
+    assert_eq!(a[0]["messages"], 0);
+    assert_eq!(a[0]["bytes"], 0);
+    assert_eq!(a[0]["first_seq"], 2);
+    assert_eq!(a[0]["last_seq"], 1);
+    assert_eq!(a[0]["consumer"]["delivered_stream"], 1);
+    assert_eq!(a[0]["consumer"]["ack_floor_stream"], 1);
+    assert_eq!(a[0]["consumer"]["num_ack_pending"], 0);
+    eprintln!(
+        "S257 WorkQueue JOBS W1 jobs.a; publish jobs.b=pre-clear before clearing W1 filters seq1 stored; typed clear then fetch delivers previously nonmatching message jobs.b and ACK removes it messages0/bytes0/first_seq2/last_seq1 delivered1/1 floor1/1 ackpending0; reference/candidate match: PASS"
     );
 }
 
