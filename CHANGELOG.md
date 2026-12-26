@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.347.0] - 2026-12-27
+
+- **修复未校验`idle_heartbeat * 2 > expires`（`src/server.rs`）**：上游`nextReqFromMsg`在JSON反序列化后、任何limit/wait/delivery前检查`if cr.Heartbeat > 0 && cr.Heartbeat*2 > cr.Expires { return errors.New("heartbeat value too large") }`；`processNextMsgRequest`把该错误发为`NATS/1.0 400 Bad Request - heartbeat value too large`，不投递、不注册waiter。v0.346.0只读取heartbeat/expires，无此校验：`+NXT {"batch":1,"expires":100000000,"idle_heartbeat":60000000}`在ACK/删除seq1后仍立即交付已排队的jobs.two（或会等待/发心跳），与参考不符。新增`js_pull_request_heartbeat_too_large`在共享`js_consumer_next`解析类型后、batch/limits/交付前检查正整数heartbeat的`wrapping_mul(2) > expires`（保持Go int64乘法语义），命中则发精确400并返回不交付；普通pull与`+NXT`共享，`+NXT`仍先ACK/retention。
+- **S282 官方 async-nats 参考差分**：Memory WorkQueue `JOBS`/durable pull `W1`发布first-job/second-job，fetch第一条后raw官方Client `publish_with_reply(first.reply, inbox, "+NXT {\"batch\":1,\"expires\":100000000,\"idle_heartbeat\":60000000}")`。参考/修复后候选先ACK/删除seq1，随后inbox收到status400、description `Bad Request - heartbeat value too large`、空payload、无reply；不交付jobs.two、不注册waiter：messages1/bytes34/first2/last2、delivered1/1、floor1/1、ackpending0、num_pending1、num_waiting0。修复前v0.346候选实际交付`jobs.two=second-job`（payload second-job、有ack reply、无status），delivered2/2、ackpending1、num_pending0。修复后1 normalized event PASS；S280–S282定向3/3。
+- **单测与计数**：现有`pull_request_json_type_errors_match_go_examples`新增9个heartbeat边界断言：60m/100m拒绝、50m/100m允许、50m+1ns拒绝、无expires拒绝、heartbeat0允许、负expires拒绝、负heartbeat允许、`i64::MAX*2`按Go wrapping不拒绝、null允许；库单元总数保持38。Rust总 **352**（库单元38、reference differential244→245）、参考差分 **245/651**（raw2 + official async-nats 243，S40–S282）。
+- **边界与门禁**：差分只覆盖正常正整数60ms/100ms拒绝；相等边界、无expires、负值与wrapping仅单测/源码对照，未真服务差分。仍未实现/验证priority group校验、heartbeat太大但带priority等分支、no_wait/max_bytes/取消/多waiter公平等；路由、多consumer、File/TTL/流控与集群未覆盖。**1.0仍未达到**，多语言矩阵、集中重构、性能A/B后置门禁不启动。
+
 ## [0.346.0] - 2026-12-27
 
 - **S281 官方 async-nats `+NXT` 部分batch `no_wait:true` 交付后404、不留waiter差分（无生产代码改动）**：验证no_wait请求在batch未满足时立即结束：已有可交付消息先交付，剩余槽位以404终止而不是进入等待队列。Memory WorkQueue `JOBS`/durable pull `W1`先发布`jobs.one=first-job`与`jobs.two=second-job`，官方fetch第一条后raw官方Client `publish_with_reply(first.reply, inbox, "+NXT {\"batch\":2,\"no_wait\":true}")`。参考/候选先ACK并从队列删除seq1，仅剩seq2可交付；inbox依次收到jobs.two/second-job/有ack reply/无status，然后`status404`/description `No Messages`/空payload/无reply/无pending headers。等待立即结束：messages1/bytes34/first2/last2、delivered2/2、floor1/1、ackpending1、num_pending0、num_waiting0。对该交付reply raw `+ACK`后messages0/bytes0/first3/last2、delivered2/2、floor2/2、ackpending0、num_pending0、num_waiting0。两阶段参考/候选均一致，**2 normalized events PASS**；现有no_wait部分交付/404逻辑无需修改，不宣称修复生产差异。

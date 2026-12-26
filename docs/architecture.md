@@ -1,6 +1,6 @@
-# 架构与并发模型（v0.346.0）
+# 架构与并发模型（v0.347.0）
 
-> 当前增量为 S281：仅新增官方 async-nats `+NXT` batch2/`no_wait:true` 参考差分，验证已有第二条可交付时`js_consumer_next`先交付该条，`immediate_no_wait`在delivered_count<batch时发送404 No Messages/空payload且不注册waiter，随后ACK退休；参考/候选一致，**无生产代码或架构改动**。S280心跳/到期、S279到期、S278部分batch余量、S277默认batch1继续保留。实现现状仍为 S276：共享 `js_consumer_next` 在push409后解析JSON；EOF仍返回`unexpected end of JSON input`，非EOF语法错误通过`js_json_error_byte`定位serde行列坏字节并用`js_go_json_syntax_error_detail`映射常见Go `encoding/json` 文本。未识别类仍回退通用`invalid JSON`。字段顺序/类型/数值原文继续由`JsOrderedJsonObject<Box<RawValue>>`保留；`+NXT`先ACK/retention。保留S275–S265各项修复。其他嵌套/转义语法类、重复键、负数/零batch后续、no_wait/max_bytes/取消/多waiter公平、路由、多consumer、真实filestore与集群仍未实现。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
+> 当前增量为 S282：共享 `js_consumer_next` 在字段类型校验后、batch/limit/交付前调用`js_pull_request_heartbeat_too_large`，按上游`nextReqFromMsg`检查正整数heartbeat且`heartbeat*2 > expires`（i64 wrapping），命中发`NATS/1.0 400 Bad Request - heartbeat value too large`并返回不交付/不等待；修复候选此前接受该无效请求并错交下一条或注册等待器。普通pull/`+NXT`共享，`+NXT`先ACK/retention。S281 no_wait部分交付404、S280心跳/到期、S279到期、S278余量、S277默认batch1继续保留。S276 JSON语法描述、S275数值原文、S274真实wire/输入顺序、S273字段校验及S272–S265修复保留。priority groups校验、no_wait/max_bytes/取消/多waiter公平、路由、多consumer、真实filestore与集群仍未实现。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
 
 ## 模块
 

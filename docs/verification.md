@@ -3,6 +3,15 @@
 验证日期：2026-12-27（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.347.0（S282，修复未校验`heartbeat*2 > expires`）本轮记录
+
+- **范围与代码**：上游`nextReqFromMsg`在JSON反序列化后、limit/wait/delivery前检查`cr.Heartbeat > 0 && cr.Heartbeat*2 > cr.Expires`，失败返回`heartbeat value too large`，由`processNextMsgRequest`发status400/description `Bad Request - heartbeat value too large`。v0.346候选无此检查，会接受无效请求并错交下一条/注册等待器。`src/server.rs`新增`js_pull_request_heartbeat_too_large`读取idle_heartbeat/expires的i64，对正整数heartbeat按Go wrapping int64乘2后比较；共享`js_consumer_next`在字段类型校验后、batch/limits/交付前命中即发精确400并返回不交付/不等待。普通pull/`+NXT`共享，`+NXT`仍先ACK/retention。
+- **S282 先失败后修复**：official `async-nats 0.53.0` Memory WorkQueue `JOBS`/durable pull `W1`发布first-job/second-job，fetch第一条后官方 `publish_with_reply(first.reply, inbox, "+NXT {\"batch\":1,\"expires\":100000000,\"idle_heartbeat\":60000000}")`。参考/修复后候选先ACK/删除seq1，inbox收到status400、description `Bad Request - heartbeat value too large`、空payload、无reply；不交付jobs.two、无waiter：messages1/bytes34/first2/last2、delivered1/1、floor1/1、ackpending0、num_pending1、num_waiting0。修复前v0.346实际交付`jobs.two=second-job`（有ack reply、无status），delivered2/2、ackpending1、num_pending0。修复后1 normalized event PASS；S280–S282定向3/3；日志 `native-windows/s282-before-fix.log`、`s282-after-fix.log`。
+- **单测扩展**：现有`pull_request_json_type_errors_match_go_examples`增加9个heartbeat向量：60m/100m拒绝、50m/100m允许、50m+1ns拒绝、无expires拒绝、heartbeat0允许、负expires拒绝、负heartbeat允许、`i64::MAX*2`按Go wrapping不拒绝、null允许；库单元总数保持38，日志 `native-windows/s282-heartbeat-unit.log`。
+- **原生 Windows 实体机回归**：rustc/cargo 1.101.0；源码经fmt/clippy all-targets `-D warnings` exit0后重建候选bin，完整 `cargo test --all-targets --locked` 各目标 **38+0+6+15+8+20+17+245+3 = 352 passed / 0 failed**，`reference_differential` 245/245（54.59s，真实启动官方Windows v2.15.4 exe与候选debug exe），共 **651 normalized events**。证据在 `artifacts/verification/v0.347.0/native-windows/`，临时运行目录 `F:\DSH-code\.tmp\native-s282-runtime`；原生全量在仅修改manifest版本0.346.0→0.347.0之前。
+- **干净 WSL 全量**：`wsl -d Ubuntu -- bash scripts/clean-rust-test.sh` exit0；独立空 `CARGO_HOME`/`CARGO_TARGET_DIR`/`TMP` 工作根 `/tmp/nats-rs-rust-clean.jCmeE8`，官方Linux参考二进制由缓存 `nats:2.15.4` Kiri官方镜像提取，SHA256 `4ef06dde54af54896b9ea41baf3a1a72ff45ef7de4f345ea73e7d9f987086e7c`，离线复用本地cargo registry。rustc/cargo 1.100.1；fmt、clippy all-targets `-D warnings`、version/docs check、release build、Rust全量 **352 passed / 0 failed**、官方参考差分 **245 passed / 0 failed / 651 normalized events**（S40–S282）通过。`summary.json` 记录 `clean_work_root_removed_on_exit:true`、`cleanup_exit_status:0`、`official_nats_rs_client_s282:pass`、`s282:1`；证据在 `artifacts/verification/v0.347.0/`。
+- **边界与门禁**：真实服务差分仅正常正整数60ms/100ms拒绝；相等边界、无expires、负值、i64 wrapping及null仅单测/源码对照。priority groups校验及其他组合、no_wait/max_bytes/取消/断连/多waiter公平、路由、多consumer、File/TTL/流控、断电与集群未覆盖。**1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.346.0（S281，`+NXT`部分batch `no_wait:true`交付后404且不留waiter验证，无生产代码改动）本轮记录
 
 - **范围与结论**：本轮只扩展官方客户端参考验证，**没有修改生产Rust源码**。候选现有`js_consumer_next`的`immediate_no_wait`分支在部分交付后立即发404、不注册waiter的行为已与参考一致，不把本轮描述为修复既有生产差异。

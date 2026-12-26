@@ -2,7 +2,7 @@
 
 用户目标新增“测试客户端使用 https://github.com/nats-io/nats.rs”。本项目使用该仓库发布的官方 Rust 客户端 **`async-nats 0.53.0`**（crates.io `repository=https://github.com/nats-io/nats.rs`，`rust-version=1.89.0`）作为测试客户端，不改写/不复制客户端实现。
 
-> **最新状态（v0.346.0）**：官方 async-nats 定向参考差分已到 **S281 / 242 个官方客户端 harness**，加 2 个 raw Rust 差分共 **244 passed / 650 normalized events**；完整 Rust 目标 **351 passed / 0 failed**（库单元38含Go duration与pull JSON字段/语法错误对照单测）。S265–S280验证既有修复及batch2等待/心跳/到期；S281用官方 Client发送`+NXT {"batch":2,"no_wait":true}`，验证先交付jobs.two、未满足余量立即404 No Messages且不留waiter，再raw `+ACK`退休（2 events）。现有实现已匹配，本轮无生产src改动；修复与边界见 [release-1.0-readiness.md](release-1.0-readiness.md)、[traceability.md](traceability.md)、[CHANGELOG](../CHANGELOG.md)。下文 v0.43.0 起各节是历史增量记录，不是当前基线。
+> **最新状态（v0.347.0）**：官方 async-nats 定向参考差分已到 **S282 / 243 个官方客户端 harness**，加 2 个 raw Rust 差分共 **245 passed / 651 normalized events**；完整 Rust 目标 **352 passed / 0 failed**（库单元38含Go duration与pull JSON字段/语法/心跳边界对照）。S282用官方 Client发送`+NXT {"batch":1,"expires":100000000,"idle_heartbeat":60000000}`，验证positive heartbeat*2>expires时先ACK/删除seq1再status400/description `Bad Request - heartbeat value too large`、不交jobs.two、不留waiter；修复前候选错交jobs.two（1 event）。**本轮有生产代码修复**；修复与边界见 [release-1.0-readiness.md](release-1.0-readiness.md)、[traceability.md](traceability.md)、[CHANGELOG](../CHANGELOG.md)。下文 v0.43.0 起各节是历史增量记录，不是当前基线。
 
 ## 依赖与范围
 

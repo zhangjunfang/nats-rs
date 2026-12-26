@@ -3903,6 +3903,17 @@ fn js_go_json_syntax_error_detail(payload: &[u8], error: &serde_json::Error) -> 
     }
 }
 
+fn js_pull_request_heartbeat_too_large(request: &Value) -> bool {
+    let heartbeat = request
+        .get("idle_heartbeat")
+        .and_then(Value::as_i64)
+        .unwrap_or(0);
+    let expires = request.get("expires").and_then(Value::as_i64).unwrap_or(0);
+    // Upstream compares time.Duration values using Go's wrapping int64
+    // multiplication after checking that the heartbeat is positive.
+    heartbeat > 0 && heartbeat.wrapping_mul(2) > expires
+}
+
 fn js_consumer_next(
     state: &mut State,
     stream_name: &str,
@@ -3959,6 +3970,15 @@ fn js_consumer_next(
     if let Some(error) = ordered_type_error.or_else(|| js_pull_request_json_type_error(&request)) {
         let header = format!("NATS/1.0 400 Bad Request - {error}\r\n\r\n");
         state.publish_internal_reply(reply, None, Some(header.as_bytes()), b"");
+        return (None, 0, 0, false);
+    }
+    if js_pull_request_heartbeat_too_large(&request) {
+        state.publish_internal_reply(
+            reply,
+            None,
+            Some(b"NATS/1.0 400 Bad Request - heartbeat value too large\r\n\r\n"),
+            b"",
+        );
         return (None, 0, 0, false);
     }
     let batch = request
@@ -9087,6 +9107,27 @@ mod tests {
                 js_go_json_syntax_error_detail(input.as_bytes(), &error),
                 Some(expected.to_owned()),
                 "Go syntax error text for {input:?}"
+            );
+        }
+        for (input, expected) in [
+            (r#"{"expires":100000000,"idle_heartbeat":60000000}"#, true),
+            (r#"{"expires":100000000,"idle_heartbeat":50000000}"#, false),
+            (r#"{"expires":100000000,"idle_heartbeat":50000001}"#, true),
+            (r#"{"idle_heartbeat":1}"#, true),
+            (r#"{"idle_heartbeat":0}"#, false),
+            (r#"{"expires":-1,"idle_heartbeat":1}"#, true),
+            (r#"{"expires":-1,"idle_heartbeat":-5}"#, false),
+            (
+                r#"{"expires":0,"idle_heartbeat":9223372036854775807}"#,
+                false,
+            ),
+            (r#"{"expires":null,"idle_heartbeat":null}"#, false),
+        ] {
+            let request: Value = serde_json::from_str(input).expect("valid heartbeat request");
+            assert_eq!(
+                js_pull_request_heartbeat_too_large(&request),
+                expected,
+                "Go heartbeat*2 > expires validation for {input:?}"
             );
         }
     }

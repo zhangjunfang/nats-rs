@@ -2,7 +2,7 @@
 
 用户目标在 v0.41.0 要求“测试代码使用 rust 语言”。本页记录 Rust 原生测试、Rust 外部参考差分 harness 与尚未迁移的旧 Python 辅助校验脚本的准确边界。
 
-> **最新状态（v0.346.0）**：全部 Rust 目标 **351 passed / 0 failed**（库单元38 + 授权6 + core15 + governance8 + TLS3 + JetStream20 + monitoring17 + reference differential244）；参考差分 **244 passed，650 normalized events**（2 raw Rust + 242 官方 async-nats harness，S40–S281）。参考与候选均为真实独立进程；S265–S281 在原生 Windows 使用官方 nats-server v2.15.4 exe 与候选 debug exe，干净 WSL 证据见 `artifacts/verification/v0.346.0/`。S281验证`+NXT` batch2/`no_wait:true`部分交付后404 No Messages且不留waiter，两阶段快照现有实现已匹配，无生产src改动。GitHub Actions `.github/workflows/ci.yml` 在 `ubuntu-latest` 上下载并用 SHA-256 校验官方 v2.15.4 Linux 参考二进制，执行 `scripts/clean-rust-test.sh` 并上传验证产物；旧 77 步 Python 辅助脚本不再是 CI 门禁。下文从 v0.41.0 起是历史记录，早期数量（如 v0.131.0 的193）不代表当前基线。
+> **最新状态（v0.347.0）**：全部 Rust 目标 **352 passed / 0 failed**（库单元38 + 授权6 + core15 + governance8 + TLS3 + JetStream20 + monitoring17 + reference differential245）；参考差分 **245 passed，651 normalized events**（2 raw Rust + 243 官方 async-nats harness，S40–S282）。参考与候选均为真实独立进程；S265–S282 在原生 Windows 使用官方 nats-server v2.15.4 exe 与候选 debug exe，干净 WSL 证据见 `artifacts/verification/v0.347.0/`。S282新增生产校验`heartbeat*2 > expires`返回400及不交付/不等待，单测新增9个边界向量。GitHub Actions `.github/workflows/ci.yml` 在 `ubuntu-latest` 上下载并用 SHA-256 校验官方 v2.15.4 Linux 参考二进制，执行 `scripts/clean-rust-test.sh` 并上传验证产物；旧 77 步 Python 辅助脚本不再是 CI 门禁。下文从 v0.41.0 起是历史记录，早期数量（如 v0.131.0 的193）不代表当前基线。
 
 ## 1. Rust 原生测试（主要测试代码）
 
