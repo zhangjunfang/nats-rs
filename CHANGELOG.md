@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.294.0] - 2026-12-26
+
+- **扩展S256多filters→单filter的typed config序列化验证（测试代码，无src改动）**：v0.287.0修复亦含多→单写回分支；继单→多后，WorkQueue W1从[jobs.a,jobs.c] typed更新为单一jobs.d成功；参考/候选typed读回filter_subject=jobs.d且filter_subjects=[]。覆盖config移除旧multi字段并写single字段，1→2 normalized events，总事件598→599，测试数仍324/219、官方harness217。
+- **边界**：仅单WorkQueue consumer、无pending、literal filters顺序更新；多→空/通配重叠/更新后pending或File恢复等未验证。其它P0仍缺；Rust总 **324**、参考差分 **219/599**（raw2+official async-nats217，S40–S256）；fmt/clippy/全量/干净WSL通过；**1.0未达到**。
+
 ## [0.293.0] - 2026-12-26
 
 - **最新324测试代码在Windows原生全新隔离环境从零验证**：新建全新workspace `native-clean-v293`，独立空`CARGO_HOME/CARGO_TARGET_DIR/TMP/TEMP/LIBRARY_PATH`重新下载编译；原生release构建exit0（1m25s），`nats-rs.exe --version=0.293.0`。同一隔离根全套Rust测试324 passed/0 failed（36+0+6+15+8+20+17+219+3+0），reference_differential219/219/349.45s共598 normalized events，实际启动隔离release候选exe与官方Windows v2.15.4 exe；包含S255 File持久化与S256单→多filter typed config序列化测试及filter更新源码修复、fsync快照。隔离根fmt exit0、clippy all-targets -D warnings exit0（30.77s）。
