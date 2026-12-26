@@ -2,7 +2,7 @@
 
 用户目标在 v0.41.0 要求“测试代码使用 rust 语言”。本页记录 Rust 原生测试、Rust 外部参考差分 harness 与尚未迁移的旧 Python 辅助校验脚本的准确边界。
 
-> **最新状态（v0.339.0）**：全部 Rust 目标 **344 passed / 0 failed**（库单元38 + 授权6 + core15 + governance8 + TLS3 + JetStream20 + monitoring17 + reference differential237）；参考差分 **237 passed，631 normalized events**（2 raw Rust + 235 官方 async-nats harness，S40–S274）。参考与候选均为真实独立进程；S265–S274 在原生 Windows 使用官方 nats-server v2.15.4 exe 与候选 debug exe，干净 WSL 证据见 `artifacts/verification/v0.339.0/`。`pull_request_json_type_errors_match_go_examples`单测按Go `**T`实测更正为无结构体名错误文本，并加no_wait先/batch先顺序向量；S274用官方Message.description直接断言真实描述。GitHub Actions `.github/workflows/ci.yml` 在 `ubuntu-latest` 上下载并用 SHA-256 校验官方 v2.15.4 Linux 参考二进制，执行 `scripts/clean-rust-test.sh` 并上传验证产物；旧 77 步 Python 辅助脚本不再是 CI 门禁。下文从 v0.41.0 起是历史记录，早期数量（如 v0.131.0 的193）不代表当前基线。
+> **最新状态（v0.340.0）**：全部 Rust 目标 **345 passed / 0 failed**（库单元38 + 授权6 + core15 + governance8 + TLS3 + JetStream20 + monitoring17 + reference differential238）；参考差分 **238 passed，632 normalized events**（2 raw Rust + 236 官方 async-nats harness，S40–S275）。参考与候选均为真实独立进程；S265–S275 在原生 Windows 使用官方 nats-server v2.15.4 exe 与候选 debug exe，干净 WSL 证据见 `artifacts/verification/v0.340.0/`。启用serde_json `raw_value`保留数字原文，`pull_request_json_type_errors_match_go_examples`有序向量新增1e3/2.50/1E+2；S275用官方Message.description断言`number 1e3`。GitHub Actions `.github/workflows/ci.yml` 在 `ubuntu-latest` 上下载并用 SHA-256 校验官方 v2.15.4 Linux 参考二进制，执行 `scripts/clean-rust-test.sh` 并上传验证产物；旧 77 步 Python 辅助脚本不再是 CI 门禁。下文从 v0.41.0 起是历史记录，早期数量（如 v0.131.0 的193）不代表当前基线。
 
 ## 1. Rust 原生测试（主要测试代码）
 

@@ -2,12 +2,19 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.339.0）
+## 已验证基线（v0.340.0）
 
-- Rust 测试 **344** 通过；参考差分 **237** 测试 / **631** normalized events；官方 async-nats harness **235** 个，S40–S274。
+- Rust 测试 **345** 通过；参考差分 **238** 测试 / **632** normalized events；官方 async-nats harness **236** 个，S40–S275。
 - 官方 reference 固定 nats-server v2.15.4，SHA256 `4ef06dde54af54896b9ea41baf3a1a72ff45ef7de4f345ea73e7d9f987086e7c`。
-- 干净 WSL 证据在 `artifacts/verification/v0.339.0/`。
+- 干净 WSL 证据在 `artifacts/verification/v0.340.0/`。
 - v0.167–v0.180见历史；v0.181–v0.183处理discard-new/rollup限制；v0.184实现max_bytes替换判定(S173)；v0.185–v0.188补purge相关证据；v0.189–v0.191扩展wildcard/多filter purge证据；v0.192/193补discard=new替换证据；v0.194实现deny_purge拒绝(S183)；v0.195实现deny_delete拒绝(S184)；v0.196/197实现sealed创建/purge/delete拒绝(S185/186)；v0.198实现不可解封及sealed配置规范化(S187)；v0.199实现deny flags不可取消(S188)；v0.200实现storage类型不可变(S189)；v0.201实现retention不可入/出WorkQueue(S190)；v0.202实现update非法discard_new_per_subject组合拒绝(S191)；v0.203实现create非法discard_new_per_subject组合拒绝(S192)；v0.204为update max_msgs_per_subject<=0分支补官方证据(S193)；v0.205实现allow_msg_ttl不可禁用(S194)；v0.206实现allow_msg_counter不可更改(S195)；v0.207实现allow_msg_schedules创建规范化与不可禁用(S196)；v0.208为schedules+discard=new互斥补官方证据(S197)；v0.209为allow_msg_counter true→false分支补官方证据(S198)；v0.210实现async persist_mode兼容性校验与persist_mode不可更改(S199)；v0.211为CREATE memory async persist拒绝补官方证据(S200)；v0.212为CREATE非正max_msgs_per_subject上限拒绝补官方证据(S201)；v0.213实现UPDATE启用schedules的rollup/purge规范化(S202)；v0.214为UPDATE启用schedules+discard=new互斥补官方证据(S203，无代码改动)。
+
+### 里程碑（S275，Go数值类型错误原文词法）
+
+- **上游依据**：Go `encoding/json.UnmarshalTypeError.Value` 对数字保留输入原文；`{"batch":1e3}`错误含`number 1e3`，`2.50`保留尾零。候选v0.339虽按输入校验但值经serde_json::Value Display规范化为1000.0/2.5。
+- **修复**：启用serde_json `raw_value` feature；`JsOrderedJsonObject`保存`Box<RawValue>`，有序校验解析副本判类型、非法整数number使用原始`raw.get().trim()`构造Go文本。现有Value回退仅合成合法值/非对象路径，合法数字不触发错误。
+- **先失败后修复**：Memory WorkQueue JOBS/W1两条，fetch第一条后官方`publish_with_reply(first.reply,inbox,"+NXT {\"batch\":1e3}")`。参考描述 `Bad Request - json: cannot unmarshal number 1e3 into Go struct field .batch of type int`，候选v0.339描述`number 1000.0`；修复后一致，status400/空payload/无reply，不交jobs.two，messages1/bytes34/first2/last2、delivered1/1/floor1/1/ackpending0/num_pending1，1 event PASS；S270–S275定向6/6。
+- **验证与边界**：有序单测添加`1e3`、`2.50`、`1E+2`原文向量并与Go `**T`探针对照；Rust **345**（unit38、ref238）、参考差分 **238/632**（raw2 + official async-nats 236，S40–S275）；Cargo.lock无新增包。差分仅1e3 batch；重复键、负数/零batch后续、非EOF语法文案、等待/错误组合、路由/File/TTL/集群未覆盖；**1.0未达到**。
 
 ### 里程碑（S274，Go类型错误真实文本与输入顺序）
 
@@ -20,7 +27,7 @@
 
 - **上游依据**：`JSApiConsumerGetNextRequest` 字段类型为 `expires/idle_heartbeat time.Duration(int64)`、`batch/max_bytes/priority int`、`no_wait bool`、`group/id string`、`min_pending/min_ack_pending int64`；`json.Unmarshal` 对类型/溢出错误返回精确文本，`processNextMsgRequest`包装400且不交付。
 - **修复**：新增 `js_pull_request_json_type_error` 等helper校验Value字段；整数接受null/i64，错误number含原文、其他kind不含原文；bool/string只接受各自类型/null；错误发 `NATS/1.0 400 Bad Request - json: ...\r\n\r\n` 并返回不交付，共享pull/+NXT。
-- **先失败后修复**：Memory WorkQueue JOBS/W1两条，fetch第一条后官方Client `publish_with_reply(first.reply,inbox,"+NXT {\"batch\":\"two\"}")`。参考/修复后候选ACK/删除seq1后回复status400/空payload/无reply，错误文本 `json: cannot unmarshal string into Go struct field JSApiConsumerGetNextRequest.batch of type int`，不交付jobs.two；messages1/bytes34/first2/last2、delivered1/1/floor1/1/ackpending0/num_pending1。修复前候选交付`jobs.two`，delivered2/2/ackpending1。1 event PASS，S270–S273定向4/4。
+- **先失败后修复**：Memory WorkQueue JOBS/W1两条，fetch第一条后官方Client `publish_with_reply(first.reply,inbox,"+NXT {\"batch\":\"two\"}")`。参考真实wire错误文本 `json: cannot unmarshal string into Go struct field .batch of type int`；v0.338.0候选先ACK/删除seq1后回复status400/空payload/无reply但不交付jobs.two，其实际描述错误地带`JSApiConsumerGetNextRequest.`前缀（v0.339.0已纠正）；messages1/bytes34/first2/last2、delivered1/1/floor1/1/ackpending0/num_pending1。修复前候选交付`jobs.two`，delivered2/2/ackpending1。1 event PASS，S270–S273定向4/4。
 - **验证与边界**：新增单测8合法/15非法向量；Rust **343**（unit38、ref236）、参考差分 **236/630**（raw2 + official async-nats 234，S40–S273）。仅batch字符串差分；其他字段由Go探针/单测对照；多错误字段输入顺序/重复键/科学计数原文、负数/零batch后续、非EOF语法错误文案、等待/错误组合、路由、File/TTL/集群未覆盖；**1.0未达到**。**勘误（v0.339.0 S274）**：本版实际wire描述带`JSApiConsumerGetNextRequest`前缀且多错按结构顺序，与真实Go不符；v0.339.0已修正为无结构体名并按输入顺序。
 
 ### 里程碑（S272，非法/截断 JSON pull 请求返回400）

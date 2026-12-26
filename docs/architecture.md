@@ -1,6 +1,6 @@
-# 架构与并发模型（v0.339.0）
+# 架构与并发模型（v0.340.0）
 
-> 当前增量为 S274：共享 `js_consumer_next` 在push409/JSON语法/EOF之后，用 `JsOrderedJsonObject` 保留原始JSON对象字段输入顺序并校验 `JSApiConsumerGetNextRequest`/`PriorityGroup` 类型；由于上游执行 `json.Unmarshal(req, &cr)` 对 `**JSApiConsumerGetNextRequest` 反序列化，类型错误文本为 `json: cannot unmarshal ... into Go struct field .<field> of type <goType>`（无结构体名），多字段错误按输入出现顺序返回首个。错误发400并返回不交付；`+NXT`仍先ACK/retention再解析参数。保留S273字段校验、S272 EOF400、S271共享push409、S269整数batch、S268 reply-inbox交付、S267 NAK duration、S266 ACK/TERM与S265未投递保护。重复键、科学计数原文、非EOF Go错误文案、负数/零batch后续行为、等待/超时/心跳/限制错误、路由、多consumer、真实filestore与集群仍未实现。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
+> 当前增量为 S275：`JsOrderedJsonObject`保存`Box<RawValue>`以同时保留JSON字段输入顺序与数字原始词法；类型校验仍用解析后的值，但非法整数number的Go错误使用`RawValue::get().trim()`原文（如`1e3`不变成`1000.0`、`2.50`不变成`2.5`），文本为`Go struct field .<field>`无结构体名。保留S274输入首错、S273字段类型校验、S272 EOF400、S271共享push409、S269整数batch、S268 reply-inbox交付、S267 NAK duration、S266 ACK/TERM与S265未投递保护。重复键行为、负数/零batch后续、非EOF Go错误文案、等待/超时/心跳/限制错误、路由、多consumer、真实filestore与集群仍未实现。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
 
 ## 模块
 

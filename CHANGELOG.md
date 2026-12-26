@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.340.0] - 2026-12-27
+
+- **修复类型错误中的数值原文被规范化（`src/server.rs`、`Cargo.toml`）**：Go `encoding/json` 的 `UnmarshalTypeError.Value` 对数字保留输入词法原文，例如 `{"batch":1e3}` 的错误为 `number 1e3`，`2.50` 为 `number 2.50`，不会规范化成 `1000.0`/`2.5`。v0.339.0按有序字段校验类型但值保存在`serde_json::Value`，其`Display`会规范化数字，导致`+NXT {"batch":1e3}` 虽状态400/不交付正确，`description`错为`number 1000.0`。启用`serde_json` `raw_value` feature；`JsOrderedJsonObject`改为保存`Box<RawValue>`，有序校验解析副本用于类型判断，但对非法整数的number错误使用`RawValue::get().trim()`原文构造`json: cannot unmarshal number <raw> into Go struct field .<field> of type <goType>`。Value回退校验只用于非对象/合成默认请求，合法数字不会触发类型错误。
+- **S275 官方 async-nats 参考差分**：Memory WorkQueue `JOBS`/durable pull `W1`（`jobs.*`）发布first-job/second-job，fetch第一条后经官方 `async_nats::Client::publish_with_reply(first.reply, inbox, "+NXT {\"batch\":1e3}")`。参考/修复后候选先ACK/删除seq1，再返回status400/空payload/无reply，`description`精确 `Bad Request - json: cannot unmarshal number 1e3 into Go struct field .batch of type int`，不交付jobs.two；stream messages1/bytes34/first2/last2，delivered1/1、floor1/1、ackpending0、num_pending1。修复前v0.339候选描述为`number 1000.0`。修复后1 normalized event PASS；S270–S275定向6/6。
+- **单测与计数**：`pull_request_json_type_errors_match_go_examples` 的有序校验向量新增`batch:1e3`、`batch:2.50`、`expires:1E+2`，断言保留原始数字词法并与Go `**T`探针对照；库单元总数保持38。Rust总 **345**（库单元38、reference differential237→238）、参考差分 **238/632**（raw2 + official async-nats 236，S40–S275）；Cargo.lock无新增包，仅serde_json feature。
+- **边界与门禁**：差分仅科学计数`1e3`的batch错误原文；尾零/指数大小写/其他字段由有序单测与Go探针对照。重复键、负数/零batch后续行为、非EOF语法错误文案、其他malformed/expires/no_wait/heartbeat组合、路由、多consumer、File/TTL/流控与集群未覆盖。**1.0仍未达到**，多语言矩阵、集中重构、性能A/B后置门禁不启动。
+
 ## [0.339.0] - 2026-12-27
 
 - **更正并实现 Go pull JSON 类型错误的真实字段名与输入顺序（`src/server.rs`）**：上游 `nextReqFromMsg` 从池取 `cr := ...(*JSApiConsumerGetNextRequest)` 后调用 `json.Unmarshal(req, &cr)`，即传入 **指向指针的指针**；因此真实 wire 错误文本的Go struct字段名为空：`json: cannot unmarshal string into Go struct field .batch of type int`，而不是v0.338.0候选输出的 `...JSApiConsumerGetNextRequest.batch...`。同时 `encoding/json` 按JSON对象**输入出现顺序**报告首个类型错误。v0.338.0对 `+NXT {"batch":"two"}` 的状态400/不交付正确，但描述文本多了结构体名；对多字段错误还按固定结构顺序选错字段。现 `JsOrderedJsonObject` 自定义 `Deserialize` 用 `MapAccess` 保留对象键值顺序，`js_pull_request_ordered_type_error` 逐输入字段生成低级类型错误，统一发送 `NATS/1.0 400 Bad Request - json: cannot unmarshal ... into Go struct field .<field> of type <goType>`；Value回退校验也改为真实无结构体名文本。**v0.338.0发布说明勘误**：其S273错误文本与“按Go结构顺序”表述已由本版实测纠正，状态码结论保留。

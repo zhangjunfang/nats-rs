@@ -1,8 +1,14 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-27（Asia/Shanghai）
-评估基线：`nats-rs v0.339.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.340.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.340.0 状态更新：Go数值类型错误保留输入词法（S275）
+
+- **问题与修复**：Go `UnmarshalTypeError.Value` 对数字保留原始输入文本（`1e3`、`2.50`、`1E+2`不规范化）。v0.339.0将有序字段值存为`serde_json::Value`，其Display把`1e3`规范成`1000.0`，导致类型错误描述不一致。现启用`serde_json` `raw_value` feature，`JsOrderedJsonObject`保存`Box<RawValue>`；有序校验解析副本判断类型，但对非法整数number使用`RawValue::get().trim()`原文生成Go错误。Value回退仅在无RawValue的合法合成/非对象路径，合法数字不触发类型错误。
+- **S275 官方 async-nats 参考差分**：Memory WorkQueue JOBS/W1发布first-job/second-job，fetch第一条后官方`publish_with_reply(first.reply,inbox,"+NXT {\"batch\":1e3}")`。参考/修复后候选先ACK/删除seq1，回复status400/空payload/无reply，`description`精确 `Bad Request - json: cannot unmarshal number 1e3 into Go struct field .batch of type int`，不交付jobs.two；messages1/bytes34/first2/last2、delivered1/1、floor1/1、ackpending0、num_pending1。修复前v0.339描述`number 1000.0`。修复后1 normalized event PASS；S270–S275定向6/6。
+- **验证与边界**：有序单测新增`batch:1e3`、`batch:2.50`、`expires:1E+2`原文向量并与Go `**T`探针对照；Rust总 **345**（unit38、ref238）、参考差分 **238/632**（raw2 + official async-nats 236，S40–S275）；Cargo.lock无新增包。差分仅1e3 batch；重复键、负数/零batch后续、非EOF语法文案、等待/错误组合、路由、多consumer、File/TTL/集群未覆盖。**仍未达到1.0**；多语言矩阵、集中重构、性能A/B门禁不启动。
 
 ## v0.339.0 状态更新：Go JSON 类型错误真实文本与输入顺序（S274）
 
@@ -145,7 +151,7 @@
 
 **未达到 1.0 release；不创建 `v1.0.0` 标签或 release，继续 `0.x` 增量版本。**
 
-当前已对齐的是单节点内存子集和受限的 File storage 自定义JSON快照/计费/durable pull+push consumer 恢复子集，而不是 `nats-server v2.15.4` 的可替代实现。已通过官方 Rust `async-nats 0.53.0` 客户端的参考差分（S40–S274，235 个官方客户端 harness）证明已实现路径的协议/监控/状态机子集行为一致；但多个生产核心能力仍缺失，不能把子集零误差外推为全量 1:1。
+当前已对齐的是单节点内存子集和受限的 File storage 自定义JSON快照/计费/durable pull+push consumer 恢复子集，而不是 `nats-server v2.15.4` 的可替代实现。已通过官方 Rust `async-nats 0.53.0` 客户端的参考差分（S40–S275，236 个官方客户端 harness）证明已实现路径的协议/监控/状态机子集行为一致；但多个生产核心能力仍缺失，不能把子集零误差外推为全量 1:1。
 
 ## 门槛矩阵
 
@@ -166,7 +172,7 @@
 
 ## 执行门禁
 
-1. **当前已通过**：Rust 原生测试 + 官方 `async-nats 0.53.0` 对官方 `nats-server v2.15.4` 的参考差分；干净 WSL 环境每版重跑，证据在 `artifacts/verification/v0.339.0/summary.json`。
+1. **当前已通过**：Rust 原生测试 + 官方 `async-nats 0.53.0` 对官方 `nats-server v2.15.4` 的参考差分；干净 WSL 环境每版重跑，证据在 `artifacts/verification/v0.340.0/summary.json`。
 2. **1.0 前置**：补齐持久化、集群、完整 JetStream、完整账户安全/传输/配置与监控等 P0 能力，并用官方参考差分覆盖核心业务场景；在此之前不得把 `0.x` 或局部通过称为 1.0。
 3. **达到 1.0 后**：执行多语言官方客户端测试并修复暴露的问题；随后集中重构；之后执行性能 A/B 与各场景阈值，全部有干净可复现证据后再发布 `1.0.0`。
 4. 本评估不改变当前每轮的发布流程：保持 `0.x` 版本、代码/文档/标签同步、干净 WSL 验证、推送 GitHub。

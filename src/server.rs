@@ -14,6 +14,7 @@ use rand::RngCore;
 use serde::de::{MapAccess, Visitor};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use serde_json::value::RawValue;
 use tokio::io::{
     AsyncBufRead, AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader,
 };
@@ -3702,6 +3703,12 @@ fn js_json_go_kind(value: &Value) -> &'static str {
     }
 }
 
+fn js_pull_json_number_error(number: &str, field: &str, go_type: &str) -> String {
+    format!(
+        "json: cannot unmarshal number {number} into Go struct field .{field} of type {go_type}"
+    )
+}
+
 fn js_pull_json_int_value_error(value: &Value, field: &str, go_type: &str) -> Option<String> {
     if value.is_null() || value.as_i64().is_some() {
         return None;
@@ -3744,23 +3751,7 @@ fn js_pull_json_scalar_field_error(
     js_pull_json_scalar_value_error(request.get(field)?, field, go_type, accepts)
 }
 
-fn js_pull_json_field_value_error(field: &str, value: &Value) -> Option<String> {
-    match field {
-        "expires" => js_pull_json_int_value_error(value, field, "time.Duration"),
-        "batch" => js_pull_json_int_value_error(value, field, "int"),
-        "max_bytes" => js_pull_json_int_value_error(value, field, "int"),
-        "no_wait" => js_pull_json_scalar_value_error(value, field, "bool", Value::is_boolean),
-        "idle_heartbeat" => js_pull_json_int_value_error(value, field, "time.Duration"),
-        "group" => js_pull_json_scalar_value_error(value, field, "string", Value::is_string),
-        "min_pending" => js_pull_json_int_value_error(value, field, "int64"),
-        "min_ack_pending" => js_pull_json_int_value_error(value, field, "int64"),
-        "id" => js_pull_json_scalar_value_error(value, field, "string", Value::is_string),
-        "priority" => js_pull_json_int_value_error(value, field, "int"),
-        _ => None,
-    }
-}
-
-struct JsOrderedJsonObject(Vec<(String, Value)>);
+struct JsOrderedJsonObject(Vec<(String, Box<RawValue>)>);
 
 impl<'de> Deserialize<'de> for JsOrderedJsonObject {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
@@ -3782,7 +3773,7 @@ impl<'de> Deserialize<'de> for JsOrderedJsonObject {
             {
                 let mut fields = Vec::new();
                 while let Some(key) = map.next_key::<String>()? {
-                    let value = map.next_value::<Value>()?;
+                    let value = map.next_value::<Box<RawValue>>()?;
                     fields.push((key, value));
                 }
                 Ok(JsOrderedJsonObject(fields))
@@ -3793,10 +3784,42 @@ impl<'de> Deserialize<'de> for JsOrderedJsonObject {
     }
 }
 
-fn js_pull_request_ordered_type_error(fields: &[(String, Value)]) -> Option<String> {
-    fields
-        .iter()
-        .find_map(|(field, value)| js_pull_json_field_value_error(field, value))
+fn js_pull_json_ordered_int_error(
+    value: &Value,
+    raw: &str,
+    field: &str,
+    go_type: &str,
+) -> Option<String> {
+    if value.is_null() || value.as_i64().is_some() {
+        return None;
+    }
+    if value.is_number() {
+        Some(js_pull_json_number_error(raw, field, go_type))
+    } else {
+        js_pull_json_int_value_error(value, field, go_type)
+    }
+}
+
+fn js_pull_request_ordered_type_error(fields: &[(String, Box<RawValue>)]) -> Option<String> {
+    fields.iter().find_map(|(field, raw)| {
+        let raw_text = raw.get().trim();
+        let value: Value = serde_json::from_str(raw_text).ok()?;
+        match field.as_str() {
+            "expires" => js_pull_json_ordered_int_error(&value, raw_text, field, "time.Duration"),
+            "batch" => js_pull_json_ordered_int_error(&value, raw_text, field, "int"),
+            "max_bytes" => js_pull_json_ordered_int_error(&value, raw_text, field, "int"),
+            "no_wait" => js_pull_json_scalar_value_error(&value, field, "bool", Value::is_boolean),
+            "idle_heartbeat" => {
+                js_pull_json_ordered_int_error(&value, raw_text, field, "time.Duration")
+            }
+            "group" => js_pull_json_scalar_value_error(&value, field, "string", Value::is_string),
+            "min_pending" => js_pull_json_ordered_int_error(&value, raw_text, field, "int64"),
+            "min_ack_pending" => js_pull_json_ordered_int_error(&value, raw_text, field, "int64"),
+            "id" => js_pull_json_scalar_value_error(&value, field, "string", Value::is_string),
+            "priority" => js_pull_json_ordered_int_error(&value, raw_text, field, "int"),
+            _ => None,
+        }
+    })
 }
 
 /// Returns the encoding/json type error Go reports when unmarshalling a pull
@@ -8938,6 +8961,18 @@ mod tests {
             (
                 r#"{"batch":"x","no_wait":"yes"}"#,
                 "json: cannot unmarshal string into Go struct field .batch of type int",
+            ),
+            (
+                r#"{"batch":1e3}"#,
+                "json: cannot unmarshal number 1e3 into Go struct field .batch of type int",
+            ),
+            (
+                r#"{"batch":2.50}"#,
+                "json: cannot unmarshal number 2.50 into Go struct field .batch of type int",
+            ),
+            (
+                r#"{"expires":1E+2}"#,
+                "json: cannot unmarshal number 1E+2 into Go struct field .expires of type time.Duration",
             ),
         ];
         for (input, expected) in ordered_cases {
