@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.322.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.323.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1891,7 +1891,7 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S203**：official async-nats创建普通memory ORDERS allow_message_schedules=false/discard Old；typed update同时设allow_message_schedules=true、discard New，参考typed错误JetStream code500/ErrorCode(10052)/description message scheduling cannot use discard new，typed get_stream info保持discard Old、allow_message_schedules=false、allow_rollup=false、deny_purge=false。候选现有v0.213.0新校验与参考完全一致，1 normalized event PASS。
 - **当前基线v0.214.0**：Rust总**271**、参考差分**166/541**（raw2+official async-nats164，S40–S203）；fmt/clippy/全量回归/干净WSL通过；版本v0.214.0、44场景/220图；**不是1.0**。真实File storage仍为已确认P0。
 
-## v0.322.0（S230：active ephemeral push interest保留）
+## v0.323.0（S230：active ephemeral push interest保留）
 
 - **上游依据**：server/consumer.go updateDeliveryInterest/deleteNotActive对push当`o.active`直接保留，无interest才按dthresh删除；pull另有pending AckWait宽限。
 - **修复**：js_expire_inactive_consumers对非pull consumer检查deliver_subject的当前客户端interest，有interest不加入expired；无interest仍按阈值。
@@ -2001,3 +2001,13 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S204先失败后修复**：official async-nats create memory ORDERS allow_message_counter=true/discard New；参考typed错误JetStream code500/ErrorCode(10052)且不创建；候选修复前错误成功占用名称，后续合法create报400/10058 already in use。随后合法create discard Old成功typed info Old/counter=true。
 - **修复**：js_parse_create对allow_msg_counter==true依次实现四条拒绝；仅discard=new本轮官方验证，其余三条未单独验证，counter真实业务未实现。
 - **当前基线v0.215.0**：Rust总**272**、参考差分**167/542**（raw2+official async-nats165，S40–S204）；版本v0.215.0、44场景/220图；**不是1.0**，真实File storage仍为首要P0。
+
+## v0.323.0 增量追踪索引（S220–S262）
+
+本文件较早的逐场景正文止于 S219；其后实现的逐版本依据、先失败后修复证据、命令结果与边界记录在 [CHANGELOG](../CHANGELOG.md) 及 `artifacts/verification/v*/`。本节是 S220–S262 的索引，不把定向测试子集描述为完整功能。
+
+- **S220–S231 File consumer 子集**：durable pull/push 状态恢复、延后 NAK 与 ack_wait 重投、max_age 到期、dedup 重建、ephemeral pull/push inactive 清理与持久化。快照为本实现自定义 JSON，不是上游 filestore；等待/心跳/速率运行态、完整 TTL/rollup/schedules 仍缺。
+- **S232–S238 Interest retention 子集**：无匹配 interest 的 publish 推进序列但跳过存储；Nats-Msg-Id skip dedup 在 Memory 生效、File 重启不恢复的记录按官方参考对齐。多 consumer 完整 ackfloor/backoff/exhausted/TERM 与 File+TTL 等仍缺。
+- **S239–S261 WorkQueue retention 子集**：ACK/TERM 移除；重复与通配重叠 filter consumer 创建/UPDATE 拒绝；不相交 consumer 与单 consumer 多 pending 乱序 ACK；delayed NAK；max_deliver 耗尽保留；File 耗尽重启恢复；typed filter UPDATE 序列化 config 及 File 跨重启恢复；单→多→单→空 filter config；清空 filter 后新消息与游标内旧未匹配历史可交付；已 pending 保留并 ACK/TERM/混合顺序清理，低于游标旧跳过消息不回溯重投。详见 CHANGELOG 的 S239–S261 条目。
+- **S262**：反向混合 TERM B→ACK A 清空 filter 后两条 pending 乱序终结核对；详见 CHANGELOG。
+- **当前验证基线**：`nats-rs 0.323.0`；Rust 总 **330 passed / 0 failed**；参考差分 **225 passed / 0 failed，612 normalized events**（raw2 + official async-nats 223，S40–S262）；44 场景 / 220 图。结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。

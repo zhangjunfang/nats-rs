@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.323.0] - 2026-12-26
+
+- **补全追踪矩阵增量索引（仅文档/版本，无src或测试改动）**：`docs/traceability.md` 原先逐场景正文止于 S219，现补 S220–S262 索引，明确区分已由官方 async-nats 定向差分验证的子集与完整 nats-server 1:1 未完成范围，并指向 CHANGELOG 和 `artifacts/verification/` 证据。当前基线更正为 nats-rs 0.323.0、Rust 330、reference differential 225/612、raw2+official async-nats223、S40–S262。
+- **验证范围**：仅文档/版本更新，未改动可执行代码、测试、依赖语义或锁文件版本条目；沿用 v0.322.0 的最新 Windows 原生隔离干净 330/330 与 WSL clean 330/225/612 证据，不声称本轮重新运行了测试。`check-version.sh`、`git diff --check` 通过。整体仍**未达到1.0**，后置门禁不启动。
+
 ## [0.322.0] - 2026-12-26
 
 - **快照失败清理新src改动在Windows原生全新隔离环境从零验证**：新建全新workspace `native-clean-v322`，独立空`CARGO_HOME/CARGO_TARGET_DIR/TMP/TEMP/LIBRARY_PATH`重新下载编译；release构建exit0（1m40s），`nats-rs.exe --version=0.322.0`。同一隔离根全套Rust测试330 passed/0 failed（36+0+6+15+8+20+17+225+3+0），reference_differential225/225/356.58s共612 normalized events，实际启动隔离release候选exe与官方Windows v2.15.4 exe；包含v0.321.0临时快照write/sync失败drop后删除.tmp清理源码、filter配置修复、S253–S262和fsync快照。隔离根fmt exit0、clippy all-targets -D warnings exit0（31.09s）。
