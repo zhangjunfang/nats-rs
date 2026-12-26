@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.316.0] - 2026-12-26
+
+- **Windows实体机复验最新S260全套328/608**：原生工具链完整`cargo test`各目标0 failed，36+0+6+15+8+20+17+223+3+0=328 passed；reference_differential223/223/354.47s共608 normalized events，实际启动官方Windows v2.15.4 exe与最新候选exe；包含S260清空filter后两条pending乱序TERM逐条移除、S259单pending TERM与旧backlog、S258 ACK、扩展S251、S257/S256/S255、filter源码修复与fsync快照。原生fmt/clippy all-targets -D warnings exit0。日志`artifacts/verification/v0.316.0/native-windows/`。本轮无src/测试改动，仅版本/证据。
+- **范围**：复用workspace缓存target的原生全量；最新原生隔离干净全套为v0.314.0的327/222/606（此后仅新增S260证据测试无src变化），WSL clean提供最新隔离全量328/223/608。**1.0未达到**：真实filestore/断电故障注入、混合ACK/TERM/NAK/更多pending/旧backlog/通配、Interest/WorkQueue完整语义、consumer运行态、复制集群仍缺；后置门禁不启动。
+
 ## [0.315.0] - 2026-12-26
 
 - **新增S260 WorkQueue清空filter后多条pending乱序TERM逐条移除（测试代码，无src改动）**：S251验证ACK两条、S259验证单pending TERM；S260单W1 fetch A(seq1)/B(seq2)后清空filters，先TERM B移除seq2，剩messages1/bytes23/first1/last2、W1 pending1/floor0/0，再TERM A移除seq1，最终messages0/bytes0/first3/last2、W1 floor2/2 ackpending0。参考/候选2 normalized events一致；总事件606→608，测试328/223、官方harness221。
