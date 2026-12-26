@@ -2,12 +2,18 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.344.0）
+## 已验证基线（v0.345.0）
 
-- Rust 测试 **349** 通过；参考差分 **242** 测试 / **644** normalized events；官方 async-nats harness **240** 个，S40–S279。
+- Rust 测试 **350** 通过；参考差分 **243** 测试 / **648** normalized events；官方 async-nats harness **241** 个，S40–S280。
 - 官方 reference 固定 nats-server v2.15.4，SHA256 `4ef06dde54af54896b9ea41baf3a1a72ff45ef7de4f345ea73e7d9f987086e7c`。
-- 干净 WSL 证据在 `artifacts/verification/v0.344.0/`。
+- 干净 WSL 证据在 `artifacts/verification/v0.345.0/`。
 - v0.167–v0.180见历史；v0.181–v0.183处理discard-new/rollup限制；v0.184实现max_bytes替换判定(S173)；v0.185–v0.188补purge相关证据；v0.189–v0.191扩展wildcard/多filter purge证据；v0.192/193补discard=new替换证据；v0.194实现deny_purge拒绝(S183)；v0.195实现deny_delete拒绝(S184)；v0.196/197实现sealed创建/purge/delete拒绝(S185/186)；v0.198实现不可解封及sealed配置规范化(S187)；v0.199实现deny flags不可取消(S188)；v0.200实现storage类型不可变(S189)；v0.201实现retention不可入/出WorkQueue(S190)；v0.202实现update非法discard_new_per_subject组合拒绝(S191)；v0.203实现create非法discard_new_per_subject组合拒绝(S192)；v0.204为update max_msgs_per_subject<=0分支补官方证据(S193)；v0.205实现allow_msg_ttl不可禁用(S194)；v0.206实现allow_msg_counter不可更改(S195)；v0.207实现allow_msg_schedules创建规范化与不可禁用(S196)；v0.208为schedules+discard=new互斥补官方证据(S197)；v0.209为allow_msg_counter true→false分支补官方证据(S198)；v0.210实现async persist_mode兼容性校验与persist_mode不可更改(S199)；v0.211为CREATE memory async persist拒绝补官方证据(S200)；v0.212为CREATE非正max_msgs_per_subject上限拒绝补官方证据(S201)；v0.213实现UPDATE启用schedules的rollup/purge规范化(S202)；v0.214为UPDATE启用schedules+discard=new互斥补官方证据(S203，无代码改动)。
+
+### 里程碑（S280，+NXT部分batch的idle heartbeat计数器重置与到期，无生产代码改动）
+
+- **目标**：验证请求同时带`idle_heartbeat`与`expires`时，首条交付前心跳报告已ACK后last counters，部分交付后下一次心跳更新为新的last counters且无pending头，到期408仍仅报剩余槽位。
+- **官方async-nats四阶段**：Memory WorkQueue JOBS/W1只发布first-job，fetch后raw`publish_with_reply(first.reply,inbox,"+NXT {\"batch\":2,\"expires\":1000000000,\"idle_heartbeat\":300000000}")`。首个心跳status100/description Idle Heartbeat/空payload/无reply、`Nats-Last-Consumer:1`/`Nats-Last-Stream:1`无pending头；发布second-job交付后messages1/bytes34/first2/last2、delivered2/2/ackpending1/num_waiting1；下一心跳last counters2/2无pending头，状态保持待ACK；跳过额外周期心跳直到status408/description Request Timeout/空payload/无reply、`Nats-Pending-Messages:1`/`Nats-Pending-Bytes:0`无last头，waiting0、messages1/bytes34/ackpending1保留；raw ACK后messages0/bytes0/first3/last2、delivered2/2/floor2/2/ackpending0/num_pending0/waiting0。4 events PASS。
+- **结论与边界**：候选`js_send_pull_waiters_heartbeats`/`js_service_pull_waiters`重置next_heartbeat与`js_expire_pull_waiters`已匹配，**无src改动**。测试草稿曾把随机inbox subject纳入归一化、并误将周期中额外心跳当408，已改为只对普通投递归一化subject并循环跳过额外100直到实际408，非生产缺陷。Rust **350**（unit38、ref243）、参考差分 **243/648**（raw2 + official async-nats 241，S40–S280）。仅batch2/300ms heartbeat/1s expires路径；无精确timer相位、no_wait/max_bytes、取消/断连/多waiter公平等，**1.0未达到**。
 
 ### 里程碑（S279，+NXT部分batch等待超时与未ACK交付保留，无生产代码改动）
 

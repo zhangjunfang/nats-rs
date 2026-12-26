@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.344.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.345.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -2002,9 +2002,9 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **修复**：js_parse_create对allow_msg_counter==true依次实现四条拒绝；仅discard=new本轮官方验证，其余三条未单独验证，counter真实业务未实现。
 - **当前基线v0.215.0**：Rust总**272**、参考差分**167/542**（raw2+official async-nats165，S40–S204）；版本v0.215.0、44场景/220图；**不是1.0**，真实File storage仍为首要P0。
 
-## v0.344.0 增量追踪索引（S220–S279）
+## v0.345.0 增量追踪索引（S220–S280）
 
-本文件较早的逐场景正文止于 S219；其后实现的逐版本依据、先失败后修复证据、命令结果与边界记录在 [CHANGELOG](../CHANGELOG.md) 及 `artifacts/verification/v*/`。本节是 S220–S279 的索引，不把定向测试子集描述为完整功能。
+本文件较早的逐场景正文止于 S219；其后实现的逐版本依据、先失败后修复证据、命令结果与边界记录在 [CHANGELOG](../CHANGELOG.md) 及 `artifacts/verification/v*/`。本节是 S220–S280 的索引，不把定向测试子集描述为完整功能。
 
 - **S220–S231 File consumer 子集**：durable pull/push 状态恢复、延后 NAK 与 ack_wait 重投、max_age 到期、dedup 重建、ephemeral pull/push inactive 清理与持久化。快照为本实现自定义 JSON，不是上游 filestore；等待/心跳/速率运行态、完整 TTL/rollup/schedules 仍缺。
 - **S232–S238 Interest retention 子集**：无匹配 interest 的 publish 推进序列但跳过存储；Nats-Msg-Id skip dedup 在 Memory 生效、File 重启不恢复的记录按官方参考对齐。多 consumer 完整 ackfloor/backoff/exhausted/TERM 与 File+TTL 等仍缺。
@@ -2025,4 +2025,5 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S277**：`+NXT`长轮询等待→官方publish唤醒交付→`+ACK`退休三阶段官方async-nats参考差分；默认batch1，无提前回复，waiting1→0，messages0→1→0、delivered1→2、floor1→2、ackpending0→1→0，参考/候选一致，3 events PASS。现有生产实现已匹配，本轮无src改动，仅补真实等待路径证据。
 - **S278**：`+NXT 2`等待余量分两次发布验证：waiting1时首条交付后remaining1/num_waiting仍1，第二条完成batch后waiting0，分别ACK退休。四阶段messages/bytes/delivered/floors/ackpending/pending/waiting快照参考/候选一致，4 events PASS；现有实现已匹配，无src改动，仅补部分batch等待证据。
 - **S279**：`+NXT {"batch":2,"expires":500000000}`部分等待到期验证：首条交付后未ACK保留，剩余槽位到期发408 Request Timeout与pending headers1/0并清waiting，再ACK已交付消息清stream/floor。四阶段快照参考/候选一致，4 events PASS；现有实现已匹配，无src改动，仅补超时路径证据。
-- **当前验证基线**：`nats-rs 0.344.0`；Rust 总 **349 passed / 0 failed**；参考差分 **242 passed / 0 failed，644 normalized events**（raw2 + official async-nats 240，S40–S279）；44 场景 / 220 图。结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。
+- **S280**：`+NXT` batch2/300ms idle_heartbeat/1s expires验证：部分交付前心跳last counters1/1无pending头，交付后下一心跳2/2并保留waiting1，到期408 pending1/0清waiting但保留未ACK交付，再ACK退休。四阶段快照参考/候选一致，4 events PASS；现有实现已匹配，无src改动，仅补心跳重置/到期组合证据。
+- **当前验证基线**：`nats-rs 0.345.0`；Rust 总 **350 passed / 0 failed**；参考差分 **243 passed / 0 failed，648 normalized events**（raw2 + official async-nats 241，S40–S280）；44 场景 / 220 图。结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。

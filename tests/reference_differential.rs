@@ -21175,6 +21175,221 @@ async fn run_official_workqueue_ack_next_partial_expiry_suite(
     ]
 }
 
+async fn run_official_workqueue_ack_next_partial_heartbeat_suite(
+    binary: &Path,
+    c: u16,
+    m: u16,
+    d: &Path,
+) -> Vec<Value> {
+    let mut child = Command::new(binary);
+    child
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &c.to_string(),
+            "-m",
+            &m.to_string(),
+            "--name",
+            "officialworkqueueacknextheartbeat",
+            "--jetstream",
+            "--store_dir",
+            &d.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let _g = ChildGuard(
+        child
+            .spawn()
+            .unwrap_or_else(|e| panic!("start {}: {e}", binary.display())),
+    );
+    connect_with_timeout(c);
+    connect_with_timeout(m);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{c}"))
+        .await
+        .expect("connect");
+    let js = async_nats::jetstream::new(client.clone());
+    let mut stream = js
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "JOBS".into(),
+            subjects: vec!["jobs.*".into()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            retention: async_nats::jetstream::stream::RetentionPolicy::WorkQueue,
+            ..Default::default()
+        })
+        .await
+        .expect("create workqueue");
+    let mut w1: async_nats::jetstream::consumer::PullConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("W1".into()),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            filter_subject: "jobs.*".into(),
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ..Default::default()
+        })
+        .await
+        .expect("W1");
+    official_publish(&js, "jobs.one", b"first-job").await;
+    let first = official_pull_any(&w1).await;
+    assert_eq!(first.subject.to_string(), "jobs.one");
+    assert_eq!(first.payload.as_ref(), b"first-job");
+    let first_reply = first
+        .reply
+        .clone()
+        .expect("first delivered message ack reply")
+        .to_string();
+    let inbox = client.new_inbox();
+    let mut replies = client
+        .subscribe(inbox.clone())
+        .await
+        .expect("subscribe partial-heartbeat inbox");
+    client.flush().await.expect("flush partial-heartbeat inbox");
+    // batch2 + 300ms idle heartbeat + 1s expiry. Read one heartbeat before
+    // any delivery, deliver only the first slot, then read the heartbeat
+    // reset to last-consumer/stream 2 before the final timeout.
+    client
+        .publish_with_reply(
+            first_reply,
+            inbox.clone(),
+            bytes::Bytes::from_static(
+                br#"+NXT {"batch":2,"expires":1000000000,"idle_heartbeat":300000000}"#,
+            ),
+        )
+        .await
+        .expect("publish +NXT batch2 with heartbeat and expires");
+    client
+        .flush()
+        .await
+        .expect("flush +NXT batch2 with heartbeat and expires");
+    let describe = |message: &async_nats::Message| {
+        let mut snapshot = json!({
+            "status": message.status.map(|status| status.as_u16()),
+            "description": message.description.clone(),
+            "payload": String::from_utf8_lossy(&message.payload).into_owned(),
+            "has_reply": message.reply.is_some(),
+            "pending_messages": message.headers.as_ref().and_then(|headers| headers.get("Nats-Pending-Messages")).map(|value| value.as_str().to_owned()),
+            "pending_bytes": message.headers.as_ref().and_then(|headers| headers.get("Nats-Pending-Bytes")).map(|value| value.as_str().to_owned()),
+            "last_consumer": message.headers.as_ref().and_then(|headers| headers.get("Nats-Last-Consumer")).map(|value| value.as_str().to_owned()),
+            "last_stream": message.headers.as_ref().and_then(|headers| headers.get("Nats-Last-Stream")).map(|value| value.as_str().to_owned())
+        });
+        if message.status.is_none() {
+            snapshot["subject"] = json!(message.subject.to_string());
+        }
+        snapshot
+    };
+    let heartbeat1 = match tokio::time::timeout(Duration::from_millis(800), replies.next()).await {
+        Ok(Some(message)) => Some(message),
+        _ => None,
+    };
+    let heartbeat1_snapshot = heartbeat1.as_ref().map(describe);
+    official_publish(&js, "jobs.two", b"second-job").await;
+    let delivered = match tokio::time::timeout(Duration::from_millis(500), replies.next()).await {
+        Ok(Some(message)) => Some(message),
+        _ => None,
+    };
+    let delivered_reply = delivered.as_ref().and_then(|message| message.reply.clone());
+    let delivered_snapshot = delivered.as_ref().map(describe);
+    let i_delivered = stream
+        .info()
+        .await
+        .expect("stream info after first delivery with heartbeat");
+    let w_delivered = w1
+        .info()
+        .await
+        .expect("W1 info after first delivery with heartbeat");
+    let delivered_state = json!({
+        "stage": "after_first_heartbeat_then_partial_delivery",
+        "first_heartbeat": heartbeat1_snapshot,
+        "delivered_to_inbox": delivered_snapshot,
+        "messages": i_delivered.state.messages,
+        "bytes": i_delivered.state.bytes,
+        "first_seq": i_delivered.state.first_sequence,
+        "last_seq": i_delivered.state.last_sequence,
+        "consumer": typed_consumer_snapshot(w_delivered)
+    });
+    let heartbeat2 = match tokio::time::timeout(Duration::from_millis(700), replies.next()).await {
+        Ok(Some(message)) => Some(message),
+        _ => None,
+    };
+    let heartbeat2_snapshot = heartbeat2.as_ref().map(describe);
+    let i_heartbeat2 = stream
+        .info()
+        .await
+        .expect("stream info after post-delivery heartbeat");
+    let w_heartbeat2 = w1
+        .info()
+        .await
+        .expect("W1 info after post-delivery heartbeat");
+    let heartbeat2_state = json!({
+        "stage": "after_partial_delivery_heartbeat_reset",
+        "second_heartbeat": heartbeat2_snapshot,
+        "messages": i_heartbeat2.state.messages,
+        "bytes": i_heartbeat2.state.bytes,
+        "first_seq": i_heartbeat2.state.first_sequence,
+        "last_seq": i_heartbeat2.state.last_sequence,
+        "consumer": typed_consumer_snapshot(w_heartbeat2)
+    });
+    let mut timed_out = None;
+    for _ in 0..10 {
+        match tokio::time::timeout(Duration::from_millis(900), replies.next()).await {
+            Ok(Some(message)) if message.status.map(|status| status.as_u16()) == Some(408) => {
+                timed_out = Some(message);
+                break;
+            }
+            Ok(Some(_)) => {}
+            _ => break,
+        }
+    }
+    let timeout_snapshot = timed_out.as_ref().map(describe);
+    let i_timeout = stream
+        .info()
+        .await
+        .expect("stream info after heartbeat expiry");
+    let w_timeout = w1.info().await.expect("W1 info after heartbeat expiry");
+    let timeout_state = json!({
+        "stage": "after_partial_batch_with_heartbeat_expires",
+        "timeout_reply": timeout_snapshot,
+        "messages": i_timeout.state.messages,
+        "bytes": i_timeout.state.bytes,
+        "first_seq": i_timeout.state.first_sequence,
+        "last_seq": i_timeout.state.last_sequence,
+        "consumer": typed_consumer_snapshot(w_timeout)
+    });
+    if let Some(reply) = delivered_reply {
+        client
+            .publish(reply, bytes::Bytes::from_static(b"+ACK"))
+            .await
+            .expect("ACK delivery surviving expiring heartbeat request");
+        client
+            .flush()
+            .await
+            .expect("flush ACK after expiring heartbeat request");
+    }
+    tokio::time::sleep(Duration::from_millis(80)).await;
+    let i_acked = stream
+        .info()
+        .await
+        .expect("stream info after heartbeat-request ACK");
+    let w_acked = w1
+        .info()
+        .await
+        .expect("W1 info after heartbeat-request ACK");
+    let acked_state = json!({
+        "stage": "after_ack_of_heartbeat_request_delivery",
+        "messages": i_acked.state.messages,
+        "bytes": i_acked.state.bytes,
+        "first_seq": i_acked.state.first_sequence,
+        "last_seq": i_acked.state.last_sequence,
+        "consumer": typed_consumer_snapshot(w_acked)
+    });
+    vec![
+        delivered_state,
+        heartbeat2_state,
+        timeout_state,
+        acked_state,
+    ]
+}
+
 async fn run_official_workqueue_max_deliver_exhaust_suite(
     binary: &Path,
     c: u16,
@@ -31415,6 +31630,110 @@ async fn s279_ack_next_partial_batch_expires_reports_pending_after_one_delivery_
     assert_eq!(a[3]["consumer"]["num_waiting"], 0);
     eprintln!(
         "S279 WorkQueue JOBS Memory W1 publish first-job only, fetch first, raw official async-nats Client publish_with_reply(first.reply, inbox, '+NXT {{\"batch\":2,\"expires\":500000000}}'). Upstream ACKs/removes seq1 and waits for two with 500ms expiry: no premature reply for 80ms, messages0/bytes0/first2/last1, delivered1/1/floor1/1/ackpending0/num_pending0/num_waiting1. Publish jobs.two=second-job before expiry: inbox receives it with ack reply/no status but leaves one unacked delivery and one waiting slot; messages1/bytes34/first2/last2, delivered2/2, ackpending1, num_waiting1. On expiry inbox gets status408/description Request Timeout/empty payload/no reply with Nats-Pending-Messages1/Nats-Pending-Bytes0; waiting0 while the unacked seq2 remains messages1/bytes34/ackpending1. Raw +ACK of delivered message clears stream messages0/bytes0/first3/last2, delivered2/2/floor2/2/ackpending0/num_pending0/waiting0. Reference/candidate match: PASS (4 normalized events)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s280_ack_next_partial_batch_idle_heartbeat_resets_last_counters_then_expires_official_nats_rs_client_reference_differential()
+ {
+    let Some((r, c)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s280");
+    let p = four_ports();
+    let a = run_official_workqueue_ack_next_partial_heartbeat_suite(
+        &r,
+        p[0],
+        p[1],
+        &dir.join("reference"),
+    )
+    .await;
+    let b = run_official_workqueue_ack_next_partial_heartbeat_suite(
+        &c,
+        p[2],
+        p[3],
+        &dir.join("candidate"),
+    )
+    .await;
+    let _ = std::fs::remove_dir_all(dir);
+    if a != b {
+        panic!("S280 mismatch: reference={a:#?} candidate={b:#?}");
+    }
+    assert_eq!(a.len(), 4);
+    assert_eq!(a[0]["first_heartbeat"]["status"], 100);
+    assert_eq!(a[0]["first_heartbeat"]["description"], "Idle Heartbeat");
+    assert_eq!(a[0]["first_heartbeat"]["payload"], "");
+    assert_eq!(a[0]["first_heartbeat"]["has_reply"], false);
+    assert!(a[0]["first_heartbeat"]["pending_messages"].is_null());
+    assert!(a[0]["first_heartbeat"]["pending_bytes"].is_null());
+    assert_eq!(a[0]["first_heartbeat"]["last_consumer"], "1");
+    assert_eq!(a[0]["first_heartbeat"]["last_stream"], "1");
+    assert_eq!(a[0]["delivered_to_inbox"]["subject"], "jobs.two");
+    assert_eq!(a[0]["delivered_to_inbox"]["payload"], "second-job");
+    assert_eq!(a[0]["delivered_to_inbox"]["has_reply"], true);
+    assert!(a[0]["delivered_to_inbox"]["status"].is_null());
+    assert_eq!(a[0]["messages"], 1);
+    assert_eq!(a[0]["bytes"], 34);
+    assert_eq!(a[0]["first_seq"], 2);
+    assert_eq!(a[0]["last_seq"], 2);
+    assert_eq!(a[0]["consumer"]["delivered_stream"], 2);
+    assert_eq!(a[0]["consumer"]["delivered_consumer"], 2);
+    assert_eq!(a[0]["consumer"]["ack_floor_stream"], 1);
+    assert_eq!(a[0]["consumer"]["ack_floor_consumer"], 1);
+    assert_eq!(a[0]["consumer"]["num_ack_pending"], 1);
+    assert_eq!(a[0]["consumer"]["num_pending"], 0);
+    assert_eq!(a[0]["consumer"]["num_waiting"], 1);
+    assert_eq!(a[1]["second_heartbeat"]["status"], 100);
+    assert_eq!(a[1]["second_heartbeat"]["description"], "Idle Heartbeat");
+    assert_eq!(a[1]["second_heartbeat"]["payload"], "");
+    assert_eq!(a[1]["second_heartbeat"]["has_reply"], false);
+    assert!(a[1]["second_heartbeat"]["pending_messages"].is_null());
+    assert!(a[1]["second_heartbeat"]["pending_bytes"].is_null());
+    assert_eq!(a[1]["second_heartbeat"]["last_consumer"], "2");
+    assert_eq!(a[1]["second_heartbeat"]["last_stream"], "2");
+    assert_eq!(a[1]["messages"], 1);
+    assert_eq!(a[1]["bytes"], 34);
+    assert_eq!(a[1]["first_seq"], 2);
+    assert_eq!(a[1]["last_seq"], 2);
+    assert_eq!(a[1]["consumer"]["delivered_stream"], 2);
+    assert_eq!(a[1]["consumer"]["delivered_consumer"], 2);
+    assert_eq!(a[1]["consumer"]["ack_floor_stream"], 1);
+    assert_eq!(a[1]["consumer"]["ack_floor_consumer"], 1);
+    assert_eq!(a[1]["consumer"]["num_ack_pending"], 1);
+    assert_eq!(a[1]["consumer"]["num_pending"], 0);
+    assert_eq!(a[1]["consumer"]["num_waiting"], 1);
+    assert_eq!(a[2]["timeout_reply"]["status"], 408);
+    assert_eq!(a[2]["timeout_reply"]["description"], "Request Timeout");
+    assert_eq!(a[2]["timeout_reply"]["payload"], "");
+    assert_eq!(a[2]["timeout_reply"]["has_reply"], false);
+    assert_eq!(a[2]["timeout_reply"]["pending_messages"], "1");
+    assert_eq!(a[2]["timeout_reply"]["pending_bytes"], "0");
+    assert!(a[2]["timeout_reply"]["last_consumer"].is_null());
+    assert!(a[2]["timeout_reply"]["last_stream"].is_null());
+    assert_eq!(a[2]["messages"], 1);
+    assert_eq!(a[2]["bytes"], 34);
+    assert_eq!(a[2]["first_seq"], 2);
+    assert_eq!(a[2]["last_seq"], 2);
+    assert_eq!(a[2]["consumer"]["delivered_stream"], 2);
+    assert_eq!(a[2]["consumer"]["delivered_consumer"], 2);
+    assert_eq!(a[2]["consumer"]["ack_floor_stream"], 1);
+    assert_eq!(a[2]["consumer"]["ack_floor_consumer"], 1);
+    assert_eq!(a[2]["consumer"]["num_ack_pending"], 1);
+    assert_eq!(a[2]["consumer"]["num_pending"], 0);
+    assert_eq!(a[2]["consumer"]["num_waiting"], 0);
+    assert_eq!(a[3]["messages"], 0);
+    assert_eq!(a[3]["bytes"], 0);
+    assert_eq!(a[3]["first_seq"], 3);
+    assert_eq!(a[3]["last_seq"], 2);
+    assert_eq!(a[3]["consumer"]["delivered_stream"], 2);
+    assert_eq!(a[3]["consumer"]["delivered_consumer"], 2);
+    assert_eq!(a[3]["consumer"]["ack_floor_stream"], 2);
+    assert_eq!(a[3]["consumer"]["ack_floor_consumer"], 2);
+    assert_eq!(a[3]["consumer"]["num_ack_pending"], 0);
+    assert_eq!(a[3]["consumer"]["num_pending"], 0);
+    assert_eq!(a[3]["consumer"]["num_waiting"], 0);
+    eprintln!(
+        "S280 WorkQueue JOBS Memory W1 publish first-job only, fetch first, raw official async-nats Client publish_with_reply(first.reply, inbox, '+NXT {{\"batch\":2,\"expires\":1000000000,\"idle_heartbeat\":300000000}}'). Before delivery inbox receives status100/description Idle Heartbeat/empty payload/no reply with Nats-Last-Consumer1/Nats-Last-Stream1 and no pending headers. Publish jobs.two=second-job: delivered with ack reply/no status, messages1/bytes34/first2/last2, delivered2/2/ackpending1/num_waiting1. After partial delivery next heartbeat carries updated Nats-Last-Consumer2/Nats-Last-Stream2/no pending headers while waiting remains1. At expiry inbox receives status408/description Request Timeout/empty payload/no reply with Nats-Pending-Messages1/Nats-Pending-Bytes0, no last-consumer/stream headers; messages1/bytes34/ackpending1/num_waiting0. Raw +ACK yields messages0/bytes0/first3/last2, delivered2/2/floor2/2/ackpending0/num_pending0/num_waiting0. Reference/candidate match: PASS (4 normalized events)"
     );
 }
 
