@@ -1,0 +1,89 @@
+cargo :    Compiling nats-rs v0.340.0 (F:\DSH-code\nats-rs)
+所在位置 行:1 字符: 497
++ ... ts-rs.exe'; cargo test --test reference_differential s276_ -- --nocap ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling na...H-code\nats-rs):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 18.30s
+     Running tests\reference_differential.rs (target\debug\build\nats-rs/4cf06051743fa92f\out\reference_differential-4c
+f06051743fa92f.exe)
+
+running 1 test
+
+thread 's276_ack_next_unexpected_value_syntax_error_matches_go_description_official_nats_rs_client_reference_differenti
+al' (14740) panicked at tests\reference_differential.rs:30593:9:
+S276 mismatch: reference=[
+    Object {
+        "bytes": Number(34),
+        "consumer": Object {
+            "ack_floor_consumer": Number(1),
+            "ack_floor_stream": Number(1),
+            "ack_wait_ms": Number(30000),
+            "delivered_consumer": Number(1),
+            "delivered_stream": Number(1),
+            "durable_name": String("W1"),
+            "filter_subject": String("jobs.*"),
+            "inactive_threshold_ms": Number(0),
+            "name": String("W1"),
+            "num_ack_pending": Number(0),
+            "num_pending": Number(1),
+            "num_redelivered": Number(0),
+            "num_waiting": Number(0),
+            "push_bound": Bool(false),
+            "stream_name": String("JOBS"),
+        },
+        "error_reply": Object {
+            "description": String("Bad Request - invalid character '}' looking for beginning of value"),
+            "has_reply": Bool(false),
+            "payload": String(""),
+            "status": Number(400),
+        },
+        "first_seq": Number(2),
+        "last_seq": Number(2),
+        "messages": Number(1),
+        "stage": String("after_ack_next_unexpected_value"),
+    },
+] candidate=[
+    Object {
+        "bytes": Number(34),
+        "consumer": Object {
+            "ack_floor_consumer": Number(1),
+            "ack_floor_stream": Number(1),
+            "ack_wait_ms": Number(30000),
+            "delivered_consumer": Number(1),
+            "delivered_stream": Number(1),
+            "durable_name": String("W1"),
+            "filter_subject": String("jobs.*"),
+            "inactive_threshold_ms": Number(0),
+            "name": String("W1"),
+            "num_ack_pending": Number(0),
+            "num_pending": Number(1),
+            "num_redelivered": Number(0),
+            "num_waiting": Number(0),
+            "push_bound": Bool(false),
+            "stream_name": String("JOBS"),
+        },
+        "error_reply": Object {
+            "description": String("Bad Request - invalid JSON"),
+            "has_reply": Bool(false),
+            "payload": String(""),
+            "status": Number(400),
+        },
+        "first_seq": Number(2),
+        "last_seq": Number(2),
+        "messages": Number(1),
+        "stage": String("after_ack_next_unexpected_value"),
+    },
+]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test s276_ack_next_unexpected_value_syntax_error_matches_go_description_official_nats_rs_client_reference_differential ... FAILED
+
+failures:
+
+failures:
+    s276_ack_next_unexpected_value_syntax_error_matches_go_description_official_nats_rs_client_reference_differential
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 238 filtered out; finished in 1.25s
+
+error: test failed, to rerun pass `--test reference_differential`
