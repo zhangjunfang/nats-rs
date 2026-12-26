@@ -2,12 +2,19 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.334.0）
+## 已验证基线（v0.335.0）
 
-- Rust 测试 **338** 通过；参考差分 **232** 测试 / **626** normalized events；官方 async-nats harness **230** 个，S40–S269。
+- Rust 测试 **339** 通过；参考差分 **233** 测试 / **627** normalized events；官方 async-nats harness **231** 个，S40–S270。
 - 官方 reference 固定 nats-server v2.15.4，SHA256 `4ef06dde54af54896b9ea41baf3a1a72ff45ef7de4f345ea73e7d9f987086e7c`。
-- 干净 WSL 证据在 `artifacts/verification/v0.334.0/`。
+- 干净 WSL 证据在 `artifacts/verification/v0.335.0/`。
 - v0.167–v0.180见历史；v0.181–v0.183处理discard-new/rollup限制；v0.184实现max_bytes替换判定(S173)；v0.185–v0.188补purge相关证据；v0.189–v0.191扩展wildcard/多filter purge证据；v0.192/193补discard=new替换证据；v0.194实现deny_purge拒绝(S183)；v0.195实现deny_delete拒绝(S184)；v0.196/197实现sealed创建/purge/delete拒绝(S185/186)；v0.198实现不可解封及sealed配置规范化(S187)；v0.199实现deny flags不可取消(S188)；v0.200实现storage类型不可变(S189)；v0.201实现retention不可入/出WorkQueue(S190)；v0.202实现update非法discard_new_per_subject组合拒绝(S191)；v0.203实现create非法discard_new_per_subject组合拒绝(S192)；v0.204为update max_msgs_per_subject<=0分支补官方证据(S193)；v0.205实现allow_msg_ttl不可禁用(S194)；v0.206实现allow_msg_counter不可更改(S195)；v0.207实现allow_msg_schedules创建规范化与不可禁用(S196)；v0.208为schedules+discard=new互斥补官方证据(S197)；v0.209为allow_msg_counter true→false分支补官方证据(S198)；v0.210实现async persist_mode兼容性校验与persist_mode不可更改(S199)；v0.211为CREATE memory async persist拒绝补官方证据(S200)；v0.212为CREATE非正max_msgs_per_subject上限拒绝补官方证据(S201)；v0.213实现UPDATE启用schedules的rollup/purge规范化(S202)；v0.214为UPDATE启用schedules+discard=new互斥补官方证据(S203，无代码改动)。
+
+### 里程碑（S270，push consumer +NXT 返回 409）
+
+- **上游依据**：`consumer.go::processAck` 对 `+NXT` 先 `processAckMsg`，再 `processNextMsgRequest`；后者首步 `if o.isPushMode() || o.waiting == nil { sendErr(409,"Consumer is push based"); return }`，即 ACK 已生效、不加入 pull waiting，向请求 reply 发送 `NATS/1.0 409 Consumer is push based`。
+- **修复**：`js_ack` 的 `+NXT` 路径在 ACK/retention 后检查目标 consumer 是否配置 `deliver_subject`；若为 push 且 reply 非空，调用 `publish_internal_reply(reply,None,Some("NATS/1.0 409 Consumer is push based\r\n\r\n"),b"")` 并提前返回，不调用 `js_consumer_next`。
+- **先失败后修复**：Memory `ORDERS` Limits/durable push `P1`，两条 `hello`/`world!!` 经 typed push `messages()` 收到后，官方 Client `publish_with_reply(first.reply,reply_inbox,"+NXT")`。参考/修复后候选 inbox 收到 status409/空payload/无reply，stream仍messages2/bytes64/first1/last2，consumer delivered2/2、ack_floor1/1、ackpending1、num_pending0、num_waiting0、redelivered0、push_bound=true。修复前候选 inbox 无回应且 num_waiting=1。修复后1 normalized event PASS。
+- **验证与边界**：Rust **339**、参考差分 **233/627**（raw2 + official async-nats 231，S40–S270）；S260–S269定向10/10、S270单独1/1、S44回归2/2。仅Memory Limits单durable push、两条已推送、无参数+NXT、本地reply inbox和状态投影；不覆盖普通MSG.NEXT对push的409、+NXT带参数的push错误优先级差分、无reply、TERM/NAK组合、waiting/心跳、File/TTL/流控/集群；**1.0未达到**。
 
 ### 里程碑（S269，pull 纯数字 batch 请求）
 

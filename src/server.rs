@@ -5015,6 +5015,30 @@ fn js_ack(state: &mut State, subject: &str, payload: &[u8], reply: Option<&str>)
         js_remove_interest_message_if_acked(state, tokens[2], seq);
     }
     if ack_next {
+        let is_push = state
+            .js_streams
+            .get(tokens.get(2).copied().unwrap_or_default())
+            .and_then(|stream| {
+                stream
+                    .consumers
+                    .get(tokens.get(3).copied().unwrap_or_default())
+            })
+            .and_then(|consumer| consumer.config.get("deliver_subject"))
+            .and_then(Value::as_str)
+            .is_some();
+        if is_push {
+            if let Some(reply) = reply.filter(|value| !value.is_empty()) {
+                // Upstream processNextMsgRequest rejects a pull-style next
+                // request on a push consumer after the +NXT ACK was applied.
+                state.publish_internal_reply(
+                    reply,
+                    None,
+                    Some(b"NATS/1.0 409 Consumer is push based\r\n\r\n"),
+                    b"",
+                );
+            }
+            return;
+        }
         if let Some(reply) = reply.filter(|value| !value.is_empty())
             && tokens.len() >= 9
         {

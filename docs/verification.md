@@ -3,6 +3,15 @@
 验证日期：2026-12-27（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.335.0（S270，push consumer 的 +NXT 在 ACK 后返回 409）本轮记录
+
+- **范围与代码**：`src/server.rs::js_ack` 的 `+NXT` 路径在 ACK/retention 删除后检查目标 consumer 是否配置 `deliver_subject`；若为 push 且有非空 reply，向 reply 发送精确 `NATS/1.0 409 Consumer is push based\r\n\r\n` 并提前返回，不调用 `js_consumer_next`、不增加 pull waiting。对应上游 `processAck` 先 ACK、`processNextMsgRequest` 首步 `isPushMode()` 发409的顺序。
+- **S270 先失败后修复**：official `async-nats 0.53.0` Memory `ORDERS` Limits、durable push `P1`（typed `deliver_subject` inbox、filter `orders.new`、显式ACK），发布 `orders.new=hello`、`world!!` 并经官方 typed PushConsumer `messages()` 收齐两条。官方 `async_nats::Client::publish_with_reply(first.reply, reply_inbox, "+NXT")`：参考/修复后候选 inbox 收到 status409、payload空、无reply、无额外header-status；stream保留messages2/bytes64/first1/last2，consumer delivered2/2、ack_floor1/1、num_ack_pending1、num_pending0、num_waiting0、num_redelivered0、push_bound=true。修复前候选无回应且 num_waiting=1。1 normalized event PASS；日志在 `artifacts/verification/v0.335.0/native-windows/s270-before-fix.log`、`s270-after-fix.log`。
+- **定向回归**：原生 S260–S269 定向10/10、S270单独1/1、S44两类NAK回归2/2；日志在 `native-windows/s270-s26-regression.log`、`s270-after-fix.log`、`s270-s44-regression.log`。
+- **原生 Windows 实体机回归**：rustc/cargo 1.101.0；完整 `cargo test --all-targets --locked` 各目标 **37+0+6+15+8+20+17+233+3 = 339 passed / 0 failed**，`reference_differential` 233/233（52.91s，真实启动官方 Windows v2.15.4 exe 与候选 debug exe），共 **627 normalized events**；fmt/clippy all-targets `-D warnings` exit0。原生全量测试运行在仅修改 manifest 版本号 0.334.0→0.335.0 之前；之后按 clippy 清理测试中无行为影响的 `typed_consumer_snapshot(&info)` needless-borrow 并重跑 S270 通过。证据在 `artifacts/verification/v0.335.0/native-windows/`，临时运行目录为 `F:\DSH-code\.tmp\native-s270-runtime`。
+- **干净 WSL 全量**：`wsl -d Ubuntu -- bash scripts/clean-rust-test.sh` exit0；独立空 `CARGO_HOME`/`CARGO_TARGET_DIR`/`TMP` 工作根 `/tmp/nats-rs-rust-clean.XOu7ea`，官方 Linux 参考二进制由缓存 `nats:2.15.4` Kiri 官方镜像提取，SHA256 `4ef06dde54af54896b9ea41baf3a1a72ff45ef7de4f345ea73e7d9f987086e7c`，离线复用本地 cargo registry。rustc/cargo 1.100.1；fmt、clippy all-targets `-D warnings`、version/docs check、release build、Rust 全量 **339 passed / 0 failed**、官方参考差分 **233 passed / 0 failed / 627 normalized events**（S40–S270）通过。`summary.json` 记录 `clean_work_root_removed_on_exit:true`、`cleanup_exit_status:0`、`official_nats_rs_client_s270:pass`、`s270:1`；证据在 `artifacts/verification/v0.335.0/`。
+- **边界与门禁**：S270仅Memory Limits单durable push、两条已推送pending、无参数`+NXT`、本地reply inbox与状态投影；普通`MSG.NEXT`直接向push consumer请求的409未修、未差分带参数`+NXT`的push错误优先级、无reply、TERM/NAK变体、waiting/心跳、File/TTL/流控、断电与集群。**1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.334.0（S269，pull 纯数字 batch 请求）本轮记录
 
 - **范围与代码**：`src/server.rs::js_consumer_next` 按上游 `nextReqFromMsg` 分流：trim 后首字符为 `{` 才按 JSON 解析，否则尝试 `i64` 并形成 `{"batch": n}`，其余回退空对象/默认 batch1。普通 pull `MSG.NEXT` 与 S268 `+NXT` 共用入口；修复 `+NXT 2` 余下 `" 2"` 被 JSON 数字解析后丢失 batch 字段而退回1的问题。

@@ -2,7 +2,7 @@
 
 用户目标在 v0.41.0 要求“测试代码使用 rust 语言”。本页记录 Rust 原生测试、Rust 外部参考差分 harness 与尚未迁移的旧 Python 辅助校验脚本的准确边界。
 
-> **最新状态（v0.334.0）**：全部 Rust 目标 **338 passed / 0 failed**（库单元37 + 授权6 + core15 + governance8 + TLS3 + JetStream20 + monitoring17 + reference differential232）；参考差分 **232 passed，626 normalized events**（2 raw Rust + 230 官方 async-nats harness，S40–S269）。参考与候选均为真实独立进程；S265–S269 在原生 Windows 使用官方 nats-server v2.15.4 exe 与候选 debug exe，干净 WSL 证据见 `artifacts/verification/v0.334.0/`。S269 检查 `+NXT 2` 向 inbox 批量投递两条，解析每条 MSG reply ack subject 的 delivered/stream_seq/consumer_seq。GitHub Actions `.github/workflows/ci.yml` 在 `ubuntu-latest` 上下载并用 SHA-256 校验官方 v2.15.4 Linux 参考二进制，执行 `scripts/clean-rust-test.sh` 并上传验证产物；旧 77 步 Python 辅助脚本不再是 CI 门禁。下文从 v0.41.0 起是历史记录，早期数量（如 v0.131.0 的193）不代表当前基线。
+> **最新状态（v0.335.0）**：全部 Rust 目标 **339 passed / 0 failed**（库单元37 + 授权6 + core15 + governance8 + TLS3 + JetStream20 + monitoring17 + reference differential233）；参考差分 **233 passed，627 normalized events**（2 raw Rust + 231 官方 async-nats harness，S40–S270）。参考与候选均为真实独立进程；S265–S270 在原生 Windows 使用官方 nats-server v2.15.4 exe 与候选 debug exe，干净 WSL 证据见 `artifacts/verification/v0.335.0/`。S270 用官方 typed PushConsumer 与 raw `+NXT` 检查 ACK 生效、回复 status409、`num_waiting0` 与 Limits stream 保留消息。GitHub Actions `.github/workflows/ci.yml` 在 `ubuntu-latest` 上下载并用 SHA-256 校验官方 v2.15.4 Linux 参考二进制，执行 `scripts/clean-rust-test.sh` 并上传验证产物；旧 77 步 Python 辅助脚本不再是 CI 门禁。下文从 v0.41.0 起是历史记录，早期数量（如 v0.131.0 的193）不代表当前基线。
 
 ## 1. Rust 原生测试（主要测试代码）
 

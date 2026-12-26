@@ -1,6 +1,6 @@
-# 架构与并发模型（v0.334.0）
+# 架构与并发模型（v0.335.0）
 
-> 当前增量为 S269：`js_consumer_next` 按上游 `nextReqFromMsg` 分流请求：trim 后以 `{` 开头才解析 JSON，否则将纯整数文本作为 batch size（`+NXT 2` 的 `" 2"` 与其他普通 pull 请求共用）。`js_ack` 仍先退休并删除当前 pending，再把 `+NXT` 余下参数交给 `js_consumer_next` 投递到 reply inbox，且不发普通空 ACK。保留 S268 默认 `+NXT`、S267 NAK 文本延迟、S266 ACK/TERM 拼写及 S265 未投递保护。负/零/溢出数字、非法JSON、等待/超时/心跳/限制错误、push409、路由、多 consumer、真实 filestore 与集群仍未实现。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
+> 当前增量为 S270：`js_ack` 的 `+NXT` 路径在 ACK 退休/删除后检查目标 consumer 是否为 push（存在 `deliver_subject`）；若为 push，则向 ACK 发布的非空 reply 发送 `NATS/1.0 409 Consumer is push based` 并提前返回，不调用 `js_consumer_next`、不增加 pull waiting。pull consumer 继续走 S269 的 JSON/纯整数 batch 分流、S268 的 reply-inbox 交付与无空 ACK。普通 `MSG.NEXT` 对 push 的 409、负/零/溢出数字、非法JSON、等待/超时/心跳/限制错误、路由、多 consumer、真实 filestore 与集群仍未实现。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
 
 ## 模块
 

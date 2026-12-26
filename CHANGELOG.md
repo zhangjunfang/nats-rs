@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.335.0] - 2026-12-27
+
+- **修复 push consumer 上的 `+NXT` 未返回 409（`src/server.rs`）**：上游 `processAck` 的 `+NXT` 分支先执行 ACK，再调用 `processNextMsgRequest`；后者第一步检查 `o.isPushMode()`，push consumer 向请求 reply 发送 `NATS/1.0 409 Consumer is push based` 并返回，不创建 pull waiting。候选此前 ACK 后仍将 `+NXT` 交给 `js_consumer_next`，给 push consumer 增加 pull waiter（`num_waiting=1`），inbox 收不到 409。现 `js_ack` 在处理 `+NXT` 时检查该 consumer 配置是否存在 `deliver_subject`：若是 push 且 ACK 发布带非空 reply，则向 reply 发送精确 `NATS/1.0 409 Consumer is push based` 状态并提前返回；ACK 已先行应用，与上游顺序一致。
+- **S270 官方 async-nats 参考差分**：Memory `ORDERS` Limits stream、durable push `P1`（`deliver_subject` 为新 inbox、filter `orders.new`、显式 ACK），发布 `orders.new=hello` 和 `world!!` 并通过官方 typed PushConsumer `messages()` 收到两条。经官方 `async_nats::Client::publish_with_reply(first.reply, reply_inbox, "+NXT")`：参考/修复后候选 reply inbox 收到 status409、空 payload、无 reply、无额外 header-status；stream 保留 messages2/bytes64/first1/last2（Limits retention），consumer delivered2/2、ack_floor1/1、num_ack_pending1、num_pending0、num_waiting0、num_redelivered0、push_bound=true。修复前候选无 409 回应且 num_waiting=1。1 normalized event PASS。
+- **验证计数**：Rust 总 **339**（库单元37不变、reference differential232→233）、参考差分 **233/627**（raw2 + official async-nats 231，S40–S270）；S260–S269 定向 10/10、S270 1/1、S44 两类 NAK 回归 2/2。
+- **边界与门禁**：仅验证 Memory Limits 单 durable push、两条已推送 pending、无参数 `+NXT`、本地 reply inbox、核验状态409及状态投影；不覆盖 `+NXT <batch>` 在 push 上的错误优先级（当前实现先判断 push 再解析参数，符合上游首步检查但未差分）、普通 `MSG.NEXT` 直接向 push consumer 请求的 409（本轮只修 `+NXT` 路径）、无 reply subject、多 waiting/心跳、TERM/NAK 变体、File/TTL/流控与集群。**1.0 仍未达到**，多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.334.0] - 2026-12-27
 
 - **修复 pull 纯数字 batch 请求未生效（`src/server.rs`）**：上游 `consumer.go::nextReqFromMsg` 先 `bytes.TrimSpace`；首字节为 `{` 才按 JSON 解析，否则用 `strconv.Atoi` 将非 JSON 文本解析为 batch size（空串/非数字退回默认1）。候选 `js_consumer_next` 对所有 payload 直接用 `serde_json::from_slice`，`"+NXT 2"` 余下的 `" 2"` 解析 JSON 数字成功但不是对象，随后 `get("batch")` 为空而按默认 batch1 处理。现在先按 trim 后首字符分流：`{` 走 JSON；否则尝试 `i64`，成功写为 `{"batch": n}`；其他退回空对象/默认 batch1。该入口由普通 pull `MSG.NEXT` 与 S268 的 `+NXT` 共用，因此纯数字请求的批量语义一并修正。
