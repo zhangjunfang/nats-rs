@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.325.0] - 2026-12-26
+
+- **清理文档中剩余的“历史版本被批量改写成最新版”失真（仅文档/版本，无src或测试改动）**：审计 README 之外文档，发现 docs/README 历史 File 长段、full-parity-execution-plan 的 S230 里程碑/后续差分引用、architecture 的 S230 小节、release-1.0-readiness 的 S231 更新标题、verification 的 S231 记录及原生Windows首次证据说明仍带被批量替换错误的当前版本号。将它们改为不含误导版本号的历史叙述或“当版”，保留真正当前基线引用并统一指向 CHANGELOG/证据目录；当前基线为 nats-rs 0.325.0、Rust 330、参考差分225/612、raw2+official async-nats223、S40–S262。
+- **验证范围**：仅文档/版本更新，无可执行代码、测试或依赖语义变更；沿用 v0.322.0 最新 Windows 原生隔离干净330/330与WSL clean330/225/612证据，本轮未重新运行测试；`check-version.sh`、`git diff --check`通过。整体仍**未达到1.0**，后置门禁不启动。
+
 ## [0.324.0] - 2026-12-26
 
 - **修复README历史版本说明失真的文档债务（仅文档/版本，无src或测试改动）**：README 原历史长段在多次版本文档批量替换后，大量 S76–S262 的历史条目都被错误标为同一最新版本，不能作为可信版本沿革。现将其收敛为准确摘要，历史逐版本说明统一指向 CHANGELOG 与 `artifacts/verification/v*/`，不再在 README 保留被错误覆盖的重复历史版本号；追踪索引见 `docs/traceability.md`。当前基线 nats-rs 0.324.0、Rust 330、参考差分225/612、raw2+official async-nats223、S40–S262，不是完整1:1或1.0。
