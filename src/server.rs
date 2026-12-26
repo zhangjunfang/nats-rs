@@ -5009,7 +5009,12 @@ fn js_ack_inner(state: &mut State, subject: &str, payload: &[u8]) -> bool {
         }
         return false;
     }
-    if !payload.is_empty() && payload != b"+ACK" && payload != b"+TERM" {
+    // Upstream processAck accepts an empty payload, "+ACK" or the deprecated
+    // "+OK" as an ACK, and any "+TERM" prefix as TERM (the remaining bytes are
+    // the optional termination reason).
+    let is_ack = payload.is_empty() || matches!(payload, b"+ACK" | b"+OK");
+    let is_term = payload.starts_with(b"+TERM");
+    if !is_ack && !is_term {
         return false;
     }
     if consumer

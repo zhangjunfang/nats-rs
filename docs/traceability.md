@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.330.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.331.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -2002,13 +2002,14 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **修复**：js_parse_create对allow_msg_counter==true依次实现四条拒绝；仅discard=new本轮官方验证，其余三条未单独验证，counter真实业务未实现。
 - **当前基线v0.215.0**：Rust总**272**、参考差分**167/542**（raw2+official async-nats165，S40–S204）；版本v0.215.0、44场景/220图；**不是1.0**，真实File storage仍为首要P0。
 
-## v0.330.0 增量追踪索引（S220–S265）
+## v0.331.0 增量追踪索引（S220–S266）
 
-本文件较早的逐场景正文止于 S219；其后实现的逐版本依据、先失败后修复证据、命令结果与边界记录在 [CHANGELOG](../CHANGELOG.md) 及 `artifacts/verification/v*/`。本节是 S220–S265 的索引，不把定向测试子集描述为完整功能。
+本文件较早的逐场景正文止于 S219；其后实现的逐版本依据、先失败后修复证据、命令结果与边界记录在 [CHANGELOG](../CHANGELOG.md) 及 `artifacts/verification/v*/`。本节是 S220–S266 的索引，不把定向测试子集描述为完整功能。
 
 - **S220–S231 File consumer 子集**：durable pull/push 状态恢复、延后 NAK 与 ack_wait 重投、max_age 到期、dedup 重建、ephemeral pull/push inactive 清理与持久化。快照为本实现自定义 JSON，不是上游 filestore；等待/心跳/速率运行态、完整 TTL/rollup/schedules 仍缺。
 - **S232–S238 Interest retention 子集**：无匹配 interest 的 publish 推进序列但跳过存储；Nats-Msg-Id skip dedup 在 Memory 生效、File 重启不恢复的记录按官方参考对齐。多 consumer 完整 ackfloor/backoff/exhausted/TERM 与 File+TTL 等仍缺。
 - **S239–S261 WorkQueue retention 子集**：ACK/TERM 移除；重复与通配重叠 filter consumer 创建/UPDATE 拒绝；不相交 consumer 与单 consumer 多 pending 乱序 ACK；delayed NAK；max_deliver 耗尽保留；File 耗尽重启恢复；typed filter UPDATE 序列化 config 及 File 跨重启恢复；单→多→单→空 filter config；清空 filter 后新消息与游标内旧未匹配历史可交付；已 pending 保留并 ACK/TERM/混合顺序清理，低于游标旧跳过消息不回溯重投。详见 CHANGELOG 的 S239–S261 条目。
 - **S262–S264**：反向混合 TERM B→ACK A 清空 filter 后两条 pending 乱序终结核对；S263 Memory WorkQueue ACK 删除后 dedup 记录仍保留；S264 File WorkQueue ACK 删除的 ID 重启后无存活消息可重建故同 ID 按新消息存储；详见 CHANGELOG。
 - **S265**：`server/consumer.go` `processAckMsgLocked` 在 `sseq >= o.sseq` 先拒绝未投递 ACK，`processTermLocked` 复用该入口；修复候选仅按 payload 类型误删 WorkQueue。`js_ack_inner -> bool` 返回是否终结已投递 pending，`js_ack` 仅 true 时删除；official async-nats 发布后 fetch 前伪造空 ACK/+TERM 被忽略、随后两条正常交付 ACK，3 events PASS。仅此 Memory 单 consumer 子集，完整 `needAck`/`noInterest`/多 consumer 仍缺。
-- **当前验证基线**：`nats-rs 0.330.0`；Rust 总 **333 passed / 0 failed**；参考差分 **228 passed / 0 failed，617 normalized events**（raw2 + official async-nats 226，S40–S265）；44 场景 / 220 图。结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。
+- **S266**：上游 `consumer.go` `AckOK="+OK"` 仍被 `processAck` 接受，任意 `+TERM` 前缀的余下字节为终止原因。候选原精确匹配丢弃两者；`js_ack_inner` 现对空/`+ACK`/`+OK` 与 `+TERM` 前缀分类并退休已投递 pending。S266 official async-nats 两条 pending：`+OK` 删除 seq1、带原因 `+TERM` 删除 seq2，2 events PASS；`+NXT`、NAK 文本 duration、TERM advisory 发布仍缺。
+- **当前验证基线**：`nats-rs 0.331.0`；Rust 总 **334 passed / 0 failed**；参考差分 **229 passed / 0 failed，619 normalized events**（raw2 + official async-nats 227，S40–S266）；44 场景 / 220 图。结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。

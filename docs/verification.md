@@ -1,7 +1,15 @@
 # 验证方法与当前版本结果
 
-验证日期：2026-12-26（Asia/Shanghai）。基线：`nats-server v2.15.4`，
+验证日期：2026-12-27（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
+
+## v0.331.0（S266，+OK 与带原因 +TERM 退休 pending）本轮记录
+
+- **范围与代码**：上游 `server/consumer.go` `AckOK="+OK"` 被 `processAck` 当作 ACK，任意 `+TERM` 前缀带可选 reason；候选原只精确匹配空/`+ACK`/`+TERM`。`src/server.rs` `js_ack_inner` 现按空/`+ACK`/`+OK` 与 `+TERM` 前缀分类，命中已投递 pending 后退休并沿用 S265 的 retention 删除门控。仅状态机修复，不发布 TERM reason advisory。
+- **S266 先失败后修复**：official `async-nats 0.53.0` Memory WorkQueue `JOBS`/durable explicit pull `W1`/`jobs.*` 发布 `jobs.one=queued-job-one`、`jobs.two=queued-job-two` 并 fetch 两条；经官方 `async_nats::Client` 向第一条 reply 原始发布 `+OK`。参考删除 seq1，得到 messages1/bytes38/first2/last2、delivered2/2、ack_floor1/1、num_ack_pending1；候选修复前仍 messages2/bytes76/first1、ack_floor0/0、num_ack_pending2。再向第二条 reply 发布 `+TERM worker finished with current job`，参考删除 seq2，最终 messages0/bytes0/first3/last2、delivered2/2、floor2/2、pending0；修复前候选两次均无变化。修复后参考/候选 2 normalized events 一致；日志在 `artifacts/verification/v0.331.0/native-windows/s266-before-fix.log`、`s266-after-fix.log`，S260–S266 定向回归 7/7 通过。
+- **原生 Windows 实体机回归**：rustc 1.101.0、cargo 1.101.0；完整 `cargo test --all-targets --locked` 各目标 **36+0+6+15+8+20+17+229+3 = 334 passed / 0 failed**，`reference_differential` 229/229（52.13s，真实启动官方 Windows v2.15.4 exe 与候选 debug exe），共 **619 normalized events**；fmt/clippy all-targets `-D warnings` exit0。原生全量测试运行在仅修改 manifest 版本号 0.330.0→0.331.0 之前，代码与测试相同；证据在 `artifacts/verification/v0.331.0/native-windows/`，临时运行目录为 `F:\DSH-code\.tmp\native-s266-runtime`。
+- **干净 WSL 全量**：`wsl -d Ubuntu -- bash scripts/clean-rust-test.sh` exit0；独立空 `CARGO_HOME`/`CARGO_TARGET_DIR`/`TMP` 工作根 `/tmp/nats-rs-rust-clean.whDgfH`，官方 Linux 参考二进制由缓存 `nats:2.15.4` Kiri 官方镜像提取，SHA256 `4ef06dde54af54896b9ea41baf3a1a72ff45ef7de4f345ea73e7d9f987086e7c`，离线复用本地 cargo registry。rustc/cargo 1.100.1；fmt、clippy all-targets `-D warnings`、version/docs check、release build、Rust 全量 **334 passed / 0 failed**、官方参考差分 **229 passed / 0 failed / 619 normalized events**（S40–S266）通过。`summary.json` 记录 `clean_work_root_removed_on_exit:true`、`cleanup_exit_status:0`、`official_nats_rs_client_s265:pass`、`official_nats_rs_client_s266:pass`、`s266:2`；证据在 `artifacts/verification/v0.331.0/`。
+- **边界与门禁**：S266 仅 Memory WorkQueue、单 durable explicit pull、两条已投递 pending 的 `+OK` 与带原因 `+TERM`；不覆盖 `+NXT`、`-NAK <duration>` 文本/非法延迟、TERM advisory 内容/订阅者、多 consumer `noInterest`/`preAcks`、重复/乱序 ACK、File/TTL/流控、断电与集群。**1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.330.0（S265，WorkQueue 未投递 ACK/TERM 不删除）本轮记录
 

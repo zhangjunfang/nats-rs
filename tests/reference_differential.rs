@@ -19212,6 +19212,106 @@ async fn run_official_workqueue_pre_delivery_ack_suite(
     ]
 }
 
+async fn run_official_workqueue_ack_payload_variants_suite(
+    binary: &Path,
+    c: u16,
+    m: u16,
+    d: &Path,
+) -> Vec<Value> {
+    let mut child = Command::new(binary);
+    child
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &c.to_string(),
+            "-m",
+            &m.to_string(),
+            "--name",
+            "officialworkqueueackvariants",
+            "--jetstream",
+            "--store_dir",
+            &d.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let _g = ChildGuard(
+        child
+            .spawn()
+            .unwrap_or_else(|e| panic!("start {}: {e}", binary.display())),
+    );
+    connect_with_timeout(c);
+    connect_with_timeout(m);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{c}"))
+        .await
+        .expect("connect");
+    let js = async_nats::jetstream::new(client.clone());
+    let mut stream = js
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "JOBS".into(),
+            subjects: vec!["jobs.*".into()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            retention: async_nats::jetstream::stream::RetentionPolicy::WorkQueue,
+            ..Default::default()
+        })
+        .await
+        .expect("create workqueue");
+    let mut w1: async_nats::jetstream::consumer::PullConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("W1".into()),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            filter_subject: "jobs.*".into(),
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ..Default::default()
+        })
+        .await
+        .expect("W1");
+    official_publish(&js, "jobs.one", b"queued-job-one").await;
+    official_publish(&js, "jobs.two", b"queued-job-two").await;
+    let first = official_pull_any(&w1).await;
+    let second = official_pull_any(&w1).await;
+    assert_eq!(first.subject.to_string(), "jobs.one");
+    assert_eq!(first.payload.as_ref(), b"queued-job-one");
+    assert_eq!(second.subject.to_string(), "jobs.two");
+    assert_eq!(second.payload.as_ref(), b"queued-job-two");
+    // Upstream processAck handles `+OK` as the deprecated spelling of ACK.
+    // Both +OK and +TERM with a reason are accepted acknowledgements.
+    let first_ack_subject = first
+        .reply
+        .clone()
+        .expect("first delivered message ack reply")
+        .to_string();
+    client
+        .publish(first_ack_subject, bytes::Bytes::from_static(b"+OK"))
+        .await
+        .expect("publish +OK acknowledgement");
+    client.flush().await.expect("flush +OK acknowledgement");
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let after_ok = {
+        let i = stream.info().await.expect("info after +OK");
+        json!({"messages":i.state.messages,"bytes":i.state.bytes,"first_seq":i.state.first_sequence,"last_seq":i.state.last_sequence,"consumer":typed_consumer_snapshot(w1.info().await.expect("W1 after +OK"))})
+    };
+    let second_ack_subject = second
+        .reply
+        .clone()
+        .expect("second delivered message ack reply")
+        .to_string();
+    client
+        .publish(
+            second_ack_subject,
+            bytes::Bytes::from_static(b"+TERM worker finished with current job"),
+        )
+        .await
+        .expect("publish TERM with reason");
+    client.flush().await.expect("flush TERM with reason");
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let after_reason_term = {
+        let i = stream.info().await.expect("info after TERM reason");
+        json!({"messages":i.state.messages,"bytes":i.state.bytes,"first_seq":i.state.first_sequence,"last_seq":i.state.last_sequence,"consumer":typed_consumer_snapshot(w1.info().await.expect("W1 after TERM reason"))})
+    };
+    vec![after_ok, after_reason_term]
+}
+
 async fn run_official_workqueue_max_deliver_exhaust_suite(
     binary: &Path,
     c: u16,
@@ -28721,6 +28821,47 @@ async fn s265_workqueue_pre_delivery_ack_and_term_are_rejected_official_nats_rs_
     assert_eq!(a[2]["consumer"]["num_ack_pending"], 0);
     eprintln!(
         "S265 WorkQueue JOBS Memory W1 two queued messages before any fetch; forged pre-delivery ACK seq1 and TERM seq2 are ignored by upstream (messages2/bytes76/delivered0), candidate must not remove WorkQueue messages outside delivered pending; subsequent fetch receives both and ACK empties stream; reference/candidate match: PASS (3 normalized events)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s266_workqueue_ok_ack_and_reason_term_retire_pending_official_nats_rs_client_reference_differential()
+ {
+    let Some((r, c)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s266");
+    let p = four_ports();
+    let a =
+        run_official_workqueue_ack_payload_variants_suite(&r, p[0], p[1], &dir.join("reference"))
+            .await;
+    let b =
+        run_official_workqueue_ack_payload_variants_suite(&c, p[2], p[3], &dir.join("candidate"))
+            .await;
+    let _ = std::fs::remove_dir_all(dir);
+    if a != b {
+        panic!("S266 mismatch: reference={a:#?} candidate={b:#?}");
+    }
+    assert_eq!(a[0]["messages"], 1);
+    assert_eq!(a[0]["bytes"], 38);
+    assert_eq!(a[0]["first_seq"], 2);
+    assert_eq!(a[0]["last_seq"], 2);
+    assert_eq!(a[0]["consumer"]["delivered_stream"], 2);
+    assert_eq!(a[0]["consumer"]["delivered_consumer"], 2);
+    assert_eq!(a[0]["consumer"]["ack_floor_stream"], 1);
+    assert_eq!(a[0]["consumer"]["ack_floor_consumer"], 1);
+    assert_eq!(a[0]["consumer"]["num_ack_pending"], 1);
+    assert_eq!(a[1]["messages"], 0);
+    assert_eq!(a[1]["bytes"], 0);
+    assert_eq!(a[1]["first_seq"], 3);
+    assert_eq!(a[1]["last_seq"], 2);
+    assert_eq!(a[1]["consumer"]["delivered_stream"], 2);
+    assert_eq!(a[1]["consumer"]["delivered_consumer"], 2);
+    assert_eq!(a[1]["consumer"]["ack_floor_stream"], 2);
+    assert_eq!(a[1]["consumer"]["ack_floor_consumer"], 2);
+    assert_eq!(a[1]["consumer"]["num_ack_pending"], 0);
+    eprintln!(
+        "S266 WorkQueue JOBS Memory W1 fetch both queued messages; raw official async-nats Client +OK acknowledges seq1 (removes it, leaves messages1/bytes38/first2, floor1/1 pending1); +TERM worker finished with current job terminates seq2 (removes tail, messages0/bytes0/first3, floor2/2 pending0); reference/candidate match: PASS (2 normalized events)"
     );
 }
 

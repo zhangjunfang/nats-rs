@@ -2,7 +2,7 @@
 
 用户目标新增“测试客户端使用 https://github.com/nats-io/nats.rs”。本项目使用该仓库发布的官方 Rust 客户端 **`async-nats 0.53.0`**（crates.io `repository=https://github.com/nats-io/nats.rs`，`rust-version=1.89.0`）作为测试客户端，不改写/不复制客户端实现。
 
-> **最新状态（v0.330.0）**：官方 async-nats 定向参考差分已到 **S265 / 226 个官方客户端 harness**，加 2 个 raw Rust 差分共 **228 passed / 617 normalized events**；完整 Rust 目标 **333 passed / 0 failed**。S265 以官方 `async_nats::Client` 的 raw `publish` 向匹配格式的 ACK subject 发送 fetch 前 ACK/TERM，验证未投递消息不被 WorkQueue 删除；修复与边界见 [release-1.0-readiness.md](release-1.0-readiness.md)、[traceability.md](traceability.md)、[CHANGELOG](../CHANGELOG.md)。下文 v0.43.0 起各节是历史增量记录，不是当前基线。
+> **最新状态（v0.331.0）**：官方 async-nats 定向参考差分已到 **S266 / 227 个官方客户端 harness**，加 2 个 raw Rust 差分共 **229 passed / 619 normalized events**；完整 Rust 目标 **334 passed / 0 failed**。S265 用官方 `async_nats::Client` raw publish 验证 fetch 前 ACK/TERM 不删除未投递消息；S266 用同一官方客户端向已交付 reply subject 原始发布 `+OK` 与带原因 `+TERM`，验证上游接受的 ACK 拼写均退休 pending 并删除对应 WorkQueue 消息。修复与边界见 [release-1.0-readiness.md](release-1.0-readiness.md)、[traceability.md](traceability.md)、[CHANGELOG](../CHANGELOG.md)。下文 v0.43.0 起各节是历史增量记录，不是当前基线。
 
 ## 依赖与范围
 
