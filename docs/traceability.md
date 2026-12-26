@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.347.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.348.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -2002,9 +2002,9 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **修复**：js_parse_create对allow_msg_counter==true依次实现四条拒绝；仅discard=new本轮官方验证，其余三条未单独验证，counter真实业务未实现。
 - **当前基线v0.215.0**：Rust总**272**、参考差分**167/542**（raw2+official async-nats165，S40–S204）；版本v0.215.0、44场景/220图；**不是1.0**，真实File storage仍为首要P0。
 
-## v0.347.0 增量追踪索引（S220–S282）
+## v0.348.0 增量追踪索引（S220–S283）
 
-本文件较早的逐场景正文止于 S219；其后实现的逐版本依据、先失败后修复证据、命令结果与边界记录在 [CHANGELOG](../CHANGELOG.md) 及 `artifacts/verification/v*/`。本节是 S220–S282 的索引，不把定向测试子集描述为完整功能。
+本文件较早的逐场景正文止于 S219；其后实现的逐版本依据、先失败后修复证据、命令结果与边界记录在 [CHANGELOG](../CHANGELOG.md) 及 `artifacts/verification/v*/`。本节是 S220–S283 的索引，不把定向测试子集描述为完整功能。
 
 - **S220–S231 File consumer 子集**：durable pull/push 状态恢复、延后 NAK 与 ack_wait 重投、max_age 到期、dedup 重建、ephemeral pull/push inactive 清理与持久化。快照为本实现自定义 JSON，不是上游 filestore；等待/心跳/速率运行态、完整 TTL/rollup/schedules 仍缺。
 - **S232–S238 Interest retention 子集**：无匹配 interest 的 publish 推进序列但跳过存储；Nats-Msg-Id skip dedup 在 Memory 生效、File 重启不恢复的记录按官方参考对齐。多 consumer 完整 ackfloor/backoff/exhausted/TERM 与 File+TTL 等仍缺。
@@ -2028,4 +2028,5 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S280**：`+NXT` batch2/300ms idle_heartbeat/1s expires验证：部分交付前心跳last counters1/1无pending头，交付后下一心跳2/2并保留waiting1，到期408 pending1/0清waiting但保留未ACK交付，再ACK退休。四阶段快照参考/候选一致，4 events PASS；现有实现已匹配，无src改动，仅补心跳重置/到期组合证据。
 - **S281**：`+NXT` batch2/`no_wait:true`验证：有一条可交付先交付jobs.two，余量立即404 No Messages且不留waiter，再ACK退休。两阶段快照参考/候选一致，2 events PASS；现有实现已匹配，无src改动，仅补no_wait部分交付证据。
 - **S282**：上游`nextReqFromMsg`要求正整数`heartbeat*2 <= expires`；候选此前缺少校验。新增`js_pull_request_heartbeat_too_large`共享入口在类型校验后/交付前拒绝，`+NXT`先ACK后返回400 `Bad Request - heartbeat value too large`且不交jobs.two/不留waiter。S282 official async-nats参考差分1 event PASS；单测加9边界向量；真实差分仅正常正整数拒绝。
-- **当前验证基线**：`nats-rs 0.347.0`；Rust 总 **352 passed / 0 failed**；参考差分 **245 passed / 0 failed，651 normalized events**（raw2 + official async-nats 243，S40–S282）；44 场景 / 220 图。结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。
+- **S283**：上游processNextMsgRequest要求priority整数在[0,9]；候选此前缺少范围校验。新增`js_pull_request_priority_out_of_range`共享入口在limits后/交付前拒绝，`+NXT`先ACK后返回400 `Bad Request - Priority must be between 0 and 9`且不交jobs.two/不留waiter。S283 official async-nats参考差分1 event PASS；单测加8范围向量；真实差分仅priority10；policy/group/pin仍未实现。
+- **当前验证基线**：`nats-rs 0.348.0`；Rust 总 **353 passed / 0 failed**；参考差分 **246 passed / 0 failed，652 normalized events**（raw2 + official async-nats 244，S40–S283）；44 场景 / 220 图。结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。

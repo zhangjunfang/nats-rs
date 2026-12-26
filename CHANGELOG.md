@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.348.0] - 2026-12-27
+
+- **修复未校验pull请求`priority`范围（`src/server.rs`）**：上游`processNextMsgRequest`在request limits后检查`priorityGroup.Priority < 0 || priorityGroup.Priority > 9`即`sendErr(400, "Bad Request - Priority must be between 0 and 9")`，在交付/等待前结束；候选只做字段类型验证，忽略合法整数priority的业务范围。新增`js_pull_request_priority_out_of_range`读取`priority`的i64（缺省/null为0），在共享`js_consumer_next`的类型/heartbeat校验与request limits后、交付/等待前拒绝`<0`或`>9`，发送精确 `NATS/1.0 400 Bad Request - Priority must be between 0 and 9`并返回不交付/不queue；普通pull与`+NXT`共享，`+NXT`仍先ACK/retention。本轮只修复优先级数字范围，priority policy/group存在性/pin校验仍未实现。
+- **S283 官方 async-nats 参考差分**：Memory WorkQueue `JOBS`/durable pull `W1`发布first-job/second-job，fetch第一条后raw官方Client `publish_with_reply(first.reply, inbox, "+NXT {\"batch\":1,\"priority\":10}")`。参考/修复后候选先ACK/删除seq1，随后inbox收到status400、description `Bad Request - Priority must be between 0 and 9`、空payload、无reply；不交付jobs.two、无waiter：messages1/bytes34/first2/last2、delivered1/1、floor1/1、ackpending0、num_pending1、num_waiting0。修复前v0.347候选实际交付`jobs.two=second-job`（有ack reply、无status），delivered2/2、ackpending1、num_pending0。修复后1 normalized event PASS；S280–S283定向4/4。
+- **单测与计数**：现有`pull_request_json_type_errors_match_go_examples`新增8个priority范围断言：缺省/null/0/9允许，10/-1/i64::MAX/i64::MIN拒绝；库单元总数保持38。Rust总 **353**（库单元38、reference differential245→246）、参考差分 **246/652**（raw2 + official async-nats 244，S40–S283）。
+- **边界与门禁**：真实差分仅正常默认policy消费者priority10拒绝；0/9边界、负数、极值/null仅单测。上游其余`PriorityGroup`校验（Overflow/PinnedClient policy、MinPending/MinAckPending、Group/Id/pin、priority policy group配置）未实现；no_wait/max_bytes/取消/断连/多waiter公平等、路由、多consumer、File/TTL/流控与集群未覆盖。**1.0仍未达到**，多语言矩阵、集中重构、性能A/B后置门禁不启动。
+
 ## [0.347.0] - 2026-12-27
 
 - **修复未校验`idle_heartbeat * 2 > expires`（`src/server.rs`）**：上游`nextReqFromMsg`在JSON反序列化后、任何limit/wait/delivery前检查`if cr.Heartbeat > 0 && cr.Heartbeat*2 > cr.Expires { return errors.New("heartbeat value too large") }`；`processNextMsgRequest`把该错误发为`NATS/1.0 400 Bad Request - heartbeat value too large`，不投递、不注册waiter。v0.346.0只读取heartbeat/expires，无此校验：`+NXT {"batch":1,"expires":100000000,"idle_heartbeat":60000000}`在ACK/删除seq1后仍立即交付已排队的jobs.two（或会等待/发心跳），与参考不符。新增`js_pull_request_heartbeat_too_large`在共享`js_consumer_next`解析类型后、batch/limits/交付前检查正整数heartbeat的`wrapping_mul(2) > expires`（保持Go int64乘法语义），命中则发精确400并返回不交付；普通pull与`+NXT`共享，`+NXT`仍先ACK/retention。

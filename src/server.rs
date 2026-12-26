@@ -3914,6 +3914,11 @@ fn js_pull_request_heartbeat_too_large(request: &Value) -> bool {
     heartbeat > 0 && heartbeat.wrapping_mul(2) > expires
 }
 
+fn js_pull_request_priority_out_of_range(request: &Value) -> bool {
+    let priority = request.get("priority").and_then(Value::as_i64).unwrap_or(0);
+    !(0..=9).contains(&priority)
+}
+
 fn js_consumer_next(
     state: &mut State,
     stream_name: &str,
@@ -4048,6 +4053,15 @@ fn js_consumer_next(
             state.publish_internal_reply(reply, None, Some(header.as_bytes()), b"");
             return (None, 0, 0, false);
         }
+    }
+    if js_pull_request_priority_out_of_range(&request) {
+        state.publish_internal_reply(
+            reply,
+            None,
+            Some(b"NATS/1.0 400 Bad Request - Priority must be between 0 and 9\r\n\r\n"),
+            b"",
+        );
+        return (None, 0, 0, false);
     }
     let Some(stream) = state.js_streams.get_mut(stream_name) else {
         return (None, 0, 0, false);
@@ -9128,6 +9142,23 @@ mod tests {
                 js_pull_request_heartbeat_too_large(&request),
                 expected,
                 "Go heartbeat*2 > expires validation for {input:?}"
+            );
+        }
+        for (input, expected) in [
+            (r#"{}"#, false),
+            (r#"{"priority":0}"#, false),
+            (r#"{"priority":9}"#, false),
+            (r#"{"priority":10}"#, true),
+            (r#"{"priority":-1}"#, true),
+            (r#"{"priority":null}"#, false),
+            (r#"{"priority":9223372036854775807}"#, true),
+            (r#"{"priority":-9223372036854775808}"#, true),
+        ] {
+            let request: Value = serde_json::from_str(input).expect("valid priority request");
+            assert_eq!(
+                js_pull_request_priority_out_of_range(&request),
+                expected,
+                "Go PriorityGroup.Priority [0,9] validation for {input:?}"
             );
         }
     }

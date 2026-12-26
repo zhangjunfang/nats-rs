@@ -1,6 +1,6 @@
-# 架构与并发模型（v0.347.0）
+# 架构与并发模型（v0.348.0）
 
-> 当前增量为 S282：共享 `js_consumer_next` 在字段类型校验后、batch/limit/交付前调用`js_pull_request_heartbeat_too_large`，按上游`nextReqFromMsg`检查正整数heartbeat且`heartbeat*2 > expires`（i64 wrapping），命中发`NATS/1.0 400 Bad Request - heartbeat value too large`并返回不交付/不等待；修复候选此前接受该无效请求并错交下一条或注册等待器。普通pull/`+NXT`共享，`+NXT`先ACK/retention。S281 no_wait部分交付404、S280心跳/到期、S279到期、S278余量、S277默认batch1继续保留。S276 JSON语法描述、S275数值原文、S274真实wire/输入顺序、S273字段校验及S272–S265修复保留。priority groups校验、no_wait/max_bytes/取消/多waiter公平、路由、多consumer、真实filestore与集群仍未实现。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
+> 当前增量为 S283：共享 `js_consumer_next` 在字段类型、heartbeat与request limits校验后、交付/等待前调用`js_pull_request_priority_out_of_range`，按上游`processNextMsgRequest`检查priority整数是否在[0,9]，越界发`NATS/1.0 400 Bad Request - Priority must be between 0 and 9`并返回不交付/不等待；修复候选此前忽略priority10而错交下一条。普通pull/`+NXT`共享，`+NXT`先ACK/retention。S282 heartbeat上限、S281 no_wait部分交付404、S280心跳/到期、S279到期、S278余量、S277默认batch1及S276–S273 JSON错误修复继续保留。本轮只实现priority范围；上游priority policy/group/pin等校验仍未实现。no_wait/max_bytes/取消/多waiter公平、路由、多consumer、真实filestore与集群仍未实现。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
 
 ## 模块
 
