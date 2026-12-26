@@ -1,0 +1,91 @@
+cargo :    Compiling nats-rs v0.339.0 (F:\DSH-code\nats-rs)
+所在位置 行:1 字符: 497
++ ... ts-rs.exe'; cargo test --test reference_differential s275_ -- --nocap ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling na...H-code\nats-rs):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 14.22s
+     Running tests\reference_differential.rs (target\debug\build\nats-rs/cf2b7261fe775d8c\out\reference_differential-cf
+2b7261fe775d8c.exe)
+
+running 1 test
+
+thread 's275_ack_next_numeric_type_error_preserves_source_lexeme_official_nats_rs_client_reference_differential' (6976)
+ panicked at tests\reference_differential.rs:30433:9:
+S275 mismatch: reference=[
+    Object {
+        "bytes": Number(34),
+        "consumer": Object {
+            "ack_floor_consumer": Number(1),
+            "ack_floor_stream": Number(1),
+            "ack_wait_ms": Number(30000),
+            "delivered_consumer": Number(1),
+            "delivered_stream": Number(1),
+            "durable_name": String("W1"),
+            "filter_subject": String("jobs.*"),
+            "inactive_threshold_ms": Number(0),
+            "name": String("W1"),
+            "num_ack_pending": Number(0),
+            "num_pending": Number(1),
+            "num_redelivered": Number(0),
+            "num_waiting": Number(0),
+            "push_bound": Bool(false),
+            "stream_name": String("JOBS"),
+        },
+        "error_reply": Object {
+            "description": String("Bad Request - json: cannot unmarshal number 1e3 into Go struct field .batch of type 
+int"),
+            "has_reply": Bool(false),
+            "payload": String(""),
+            "status": Number(400),
+        },
+        "first_seq": Number(2),
+        "last_seq": Number(2),
+        "messages": Number(1),
+        "stage": String("after_ack_next_numeric_lexeme"),
+    },
+] candidate=[
+    Object {
+        "bytes": Number(34),
+        "consumer": Object {
+            "ack_floor_consumer": Number(1),
+            "ack_floor_stream": Number(1),
+            "ack_wait_ms": Number(30000),
+            "delivered_consumer": Number(1),
+            "delivered_stream": Number(1),
+            "durable_name": String("W1"),
+            "filter_subject": String("jobs.*"),
+            "inactive_threshold_ms": Number(0),
+            "name": String("W1"),
+            "num_ack_pending": Number(0),
+            "num_pending": Number(1),
+            "num_redelivered": Number(0),
+            "num_waiting": Number(0),
+            "push_bound": Bool(false),
+            "stream_name": String("JOBS"),
+        },
+        "error_reply": Object {
+            "description": String("Bad Request - json: cannot unmarshal number 1000.0 into Go struct field .batch of ty
+pe int"),
+            "has_reply": Bool(false),
+            "payload": String(""),
+            "status": Number(400),
+        },
+        "first_seq": Number(2),
+        "last_seq": Number(2),
+        "messages": Number(1),
+        "stage": String("after_ack_next_numeric_lexeme"),
+    },
+]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test s275_ack_next_numeric_type_error_preserves_source_lexeme_official_nats_rs_client_reference_differential ... FAILED
+
+failures:
+
+failures:
+    s275_ack_next_numeric_type_error_preserves_source_lexeme_official_nats_rs_client_reference_differential
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 237 filtered out; finished in 0.82s
+
+error: test failed, to rerun pass `--test reference_differential`

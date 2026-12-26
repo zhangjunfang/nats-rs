@@ -1,0 +1,17 @@
+cargo :    Compiling serde_json v1.0.157
+所在位置 行:1 字符: 234
++ ... P=$runtime; cargo test --lib pull_request_json_type_errors_match_go_e ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling serde_json v1.0.157:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+   Compiling async-nats v0.53.0
+   Compiling nats-rs v0.339.0 (F:\DSH-code\nats-rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 11.94s
+     Running unittests src\lib.rs (target\debug\build\nats-rs/be636e0769bac6b3\out\nats_rs-be636e0769bac6b3.exe)
+
+running 1 test
+test server::tests::pull_request_json_type_errors_match_go_examples ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 37 filtered out; finished in 0.00s
+

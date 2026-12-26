@@ -1,0 +1,18 @@
+verification=native Windows x86_64 full test and targeted S275 differential
+date_local=2026-12-27 Asia/Shanghai
+host_os=
+Microsoft Windows NT 10.0.19045.0
+rustc=rustc 1.101.0 (4fe83d837 2026-12-22)
+cargo=cargo 1.101.0 (6b5fa4792 2026-12-16)
+reference=nats-server v2.15.4 official Windows amd64 executable
+reference_sha256=11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29
+candidate=target/debug/nats-rs.exe built from S275 source
+manifest_note=full native suite ran before the manifest-only 0.339.0 -> 0.340.0 bump; source and tests unchanged
+dependency_note=serde_json raw_value feature enabled; Cargo.lock has no new package, only nats-rs version change
+temp_note=C:\Users\Administrator\AppData\Local\Temp rejected reference mkdir; used F:\DSH-code\.tmp\native-s275-runtime
+all_tests=345 passed / 0 failed (lib 38, reference differential 238)
+reference_differential=238 passed / 0 failed / 632 normalized events
+s27_targeted=6 passed / 0 failed (S270-S275)
+json_unit=8 valid, 15 invalid wire Go field texts plus input-order and raw numeric lexeme 1e3/2.50/1E+2 cases
+s275_before_fix=status400/non-delivery already matched but description normalized batch number 1e3 to 1000.0
+s275_after_fix=after ACK/delete seq1, description Bad Request - json: cannot unmarshal number 1e3 into Go struct field .batch of type int, status400/empty payload/no reply, no jobs.two delivery; messages1/bytes34/first2/last2, delivered1/1/floor1/1/ackpending0/num_pending1; 1 normalized event

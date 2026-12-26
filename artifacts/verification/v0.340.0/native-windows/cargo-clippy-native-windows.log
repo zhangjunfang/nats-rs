@@ -1,0 +1,10 @@
+cargo :     Checking serde_json v1.0.157
+所在位置 行:1 字符: 403
++ ... P=$runtime; cargo clippy --all-targets --locked -- -D warnings *> ..\ ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (    Checking serde_json v1.0.157:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Checking nats-rs v0.340.0 (F:\DSH-code\nats-rs)
+    Checking async-nats v0.53.0
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 15.56s
