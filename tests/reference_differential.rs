@@ -19462,8 +19462,8 @@ async fn run_official_workqueue_update_to_multi_filters_suite(
     let client = async_nats::connect(format!("nats://127.0.0.1:{c}"))
         .await
         .expect("connect");
-    let js = async_nats::jetstream::new(client);
-    let stream = js
+    let js = async_nats::jetstream::new(client.clone());
+    let mut stream = js
         .create_stream(async_nats::jetstream::stream::Config {
             name: "JOBS".into(),
             subjects: vec!["jobs.*".into()],
@@ -19536,11 +19536,25 @@ async fn run_official_workqueue_update_to_multi_filters_suite(
         .get_consumer::<async_nats::jetstream::consumer::pull::Config>("W1")
         .await
         .expect("W1 after clearing filters");
-    let all_info = w1.info().await.expect("W1 all subjects info");
+    let (all_subject, all_filters) = {
+        let all_info = w1.info().await.expect("W1 all subjects info");
+        (
+            all_info.config.filter_subject.clone(),
+            all_info.config.filter_subjects.clone(),
+        )
+    };
+    official_publish(&js, "jobs.e", b"all-filter").await;
+    let delivered = official_pull_any(&w1).await;
+    assert_eq!(delivered.subject.as_str(), "jobs.e");
+    assert_eq!(delivered.payload.as_ref(), b"all-filter");
+    official_ack(&client, &delivered).await;
+    tokio::time::sleep(Duration::from_millis(80)).await;
+    let delivered_stream = stream.info().await.expect("stream after all-filter ACK");
     vec![
         multi,
         json!({"error":narrow_error,"filter_subject":narrowed_info.config.filter_subject,"filter_subjects":narrowed_info.config.filter_subjects}),
-        json!({"error":all_error,"filter_subject":all_info.config.filter_subject,"filter_subjects":all_info.config.filter_subjects}),
+        json!({"error":all_error,"filter_subject":all_subject,"filter_subjects":all_filters}),
+        json!({"messages":delivered_stream.state.messages,"bytes":delivered_stream.state.bytes,"first_seq":delivered_stream.state.first_sequence,"last_seq":delivered_stream.state.last_sequence,"consumer":typed_consumer_snapshot(w1.info().await.expect("W1 after all-filter ACK"))}),
     ]
 }
 
@@ -27838,8 +27852,17 @@ async fn s256_workqueue_update_single_to_multi_filters_serializes_typed_config_o
     assert_eq!(a[2]["error"], "ok");
     assert_eq!(a[2]["filter_subject"], "");
     assert_eq!(a[2]["filter_subjects"], serde_json::json!([]));
+    assert_eq!(a[3]["messages"], 0);
+    assert_eq!(a[3]["bytes"], 0);
+    assert_eq!(a[3]["first_seq"], 2);
+    assert_eq!(a[3]["last_seq"], 1);
+    assert_eq!(a[3]["consumer"]["delivered_stream"], 1);
+    assert_eq!(a[3]["consumer"]["delivered_consumer"], 1);
+    assert_eq!(a[3]["consumer"]["ack_floor_stream"], 1);
+    assert_eq!(a[3]["consumer"]["ack_floor_consumer"], 1);
+    assert_eq!(a[3]["consumer"]["num_ack_pending"], 0);
     eprintln!(
-        "S256 WorkQueue JOBS W1 jobs.a→typed multi [jobs.a,jobs.c]→typed single jobs.d→no filters: updates succeed; typed reads return two ordered filters, then jobs.d/empty list, then empty filter_subject/list; single/multi/empty serialized config branches match reference: PASS (3 normalized events)"
+        "S256 WorkQueue JOBS W1 jobs.a→multi [jobs.a,jobs.c]→single jobs.d→no filters: typed config updates succeed; after clearing filters publish jobs.e=all-filter is fetched/ACKed and removed (final messages0/bytes0/first_seq2/last_seq1, W1 delivered1/1 floor1/1 ackpending0); single/multi/empty serialization and empty-filter delivery match reference: PASS (4 normalized events)"
     );
 }
 

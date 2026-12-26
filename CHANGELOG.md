@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.297.0] - 2026-12-26
+
+- **扩展S256清空filter后的实际投递/ACK清理（测试代码，无src改动）**：typed更新W1为无filter后publish jobs.e=all-filter，W1 fetch得到该subject/payload并ACK；参考/候选均移除消息，最终stream messages0/bytes0/first_seq2/last_seq1，W1 delivered1/1、floor1/1、ackpending0。证明清空后运行时matcher确实匹配所有subjects且WorkQueue ACK删除正常；S256现4 normalized events，总事件600→601，测试数324/219、官方harness217不变。
+- **边界**：仅单Memory WorkQueue consumer、无此前pending、清空后一条新消息；清空filter后旧历史消息/backlog/pending/TERM/File/TTL等未验证。其它P0仍缺；Rust总 **324**、参考差分 **219/601**（raw2+official async-nats217，S40–S256）；**1.0未达到**。
+
 ## [0.296.0] - 2026-12-26
 
 - **扩展S256多filters→无filters的typed config序列化验证（测试代码，无src改动）**：WorkQueue W1从单jobs.a→多[jobs.a,jobs.c]→单jobs.d后再次typed更新为无filter；参考/候选更新成功，最终typed filter_subject为空字符串、filter_subjects=[]，表示所有subjects而非保留jobs.d。覆盖v0.287.0修复空filters移除旧字段分支；S256现3 normalized events，总事件599→600，测试数仍324/219、官方harness217。
