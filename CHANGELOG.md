@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.298.0] - 2026-12-26
+
+- **Windows实体机复验最新S256四阶段全套324/601**：原生工具链完整`cargo test`各目标0 failed，36+0+6+15+8+20+17+219+3+0=324 passed；reference_differential219/219/350.51s共601 normalized events，实际启动官方Windows v2.15.4 exe与最新候选exe；包含S256单→多→单→无filter typed config及清空后新消息全subject fetch/ACK删除证据、S255 File持久化、v0.287.0 filter修复与fsync快照。原生fmt/clippy all-targets -D warnings exit0。日志`artifacts/verification/v0.298.0/native-windows/`。本轮无src/测试改动，仅版本/证据。
+- **范围**：复用workspace缓存target的原生全量；最新原生隔离干净全套为v0.293.0的324/219/598（v0.294后仅扩展同一测试、无src变化），WSL clean提供最新隔离全量324/219/601。**1.0未达到**：真实filestore/断电故障注入、filter清空后历史backlog/pending、通配/重叠等、Interest/WorkQueue完整语义、consumer运行态、复制集群仍缺；后置门禁不启动。
+
 ## [0.297.0] - 2026-12-26
 
 - **扩展S256清空filter后的实际投递/ACK清理（测试代码，无src改动）**：typed更新W1为无filter后publish jobs.e=all-filter，W1 fetch得到该subject/payload并ACK；参考/候选均移除消息，最终stream messages0/bytes0/first_seq2/last_seq1，W1 delivered1/1、floor1/1、ackpending0。证明清空后运行时matcher确实匹配所有subjects且WorkQueue ACK删除正常；S256现4 normalized events，总事件600→601，测试数324/219、官方harness217不变。
