@@ -19707,6 +19707,7 @@ async fn run_official_workqueue_clear_filter_with_pending_suite(
         })
         .await
         .expect("W1 jobs.a");
+    official_publish(&js, "jobs.b", b"older-pre-clear").await;
     official_publish(&js, "jobs.a", b"pending-before-clear").await;
     let pending = official_pull_any(&_w1).await;
     assert_eq!(pending.payload.as_ref(), b"pending-before-clear");
@@ -19727,8 +19728,32 @@ async fn run_official_workqueue_clear_filter_with_pending_suite(
     official_ack(&client, &pending).await;
     tokio::time::sleep(Duration::from_millis(80)).await;
     let i = stream.info().await.expect("info after pending ACK");
+    let after_pending = json!({"pending_after_clear":mid,"messages":i.state.messages,"bytes":i.state.bytes,"first_seq":i.state.first_sequence,"last_seq":i.state.last_sequence,"consumer":typed_consumer_snapshot(w1.info().await.expect("W1 after pending ACK"))});
+    let mut fetch = w1
+        .fetch()
+        .max_messages(1)
+        .expires(Duration::from_millis(300))
+        .messages()
+        .await
+        .expect("older backlog fetch");
+    let older = tokio::time::timeout(Duration::from_millis(600), fetch.next())
+        .await
+        .expect("older backlog timeout");
+    let (older_subject, older_payload) = match older {
+        Some(Ok(message)) => {
+            let subject = message.subject.to_string();
+            let payload = message.payload.clone();
+            official_ack(&client, &message).await;
+            (subject, payload)
+        }
+        _ => (String::new(), bytes::Bytes::new()),
+    };
+    drop(fetch);
+    tokio::time::sleep(Duration::from_millis(80)).await;
+    let i2 = stream.info().await.expect("info after older backlog");
     vec![
-        json!({"pending_after_clear":mid,"messages":i.state.messages,"bytes":i.state.bytes,"first_seq":i.state.first_sequence,"last_seq":i.state.last_sequence,"consumer":typed_consumer_snapshot(w1.info().await.expect("W1 final"))}),
+        after_pending,
+        json!({"older_subject":older_subject,"older_payload":String::from_utf8_lossy(&older_payload),"messages":i2.state.messages,"bytes":i2.state.bytes,"first_seq":i2.state.first_sequence,"last_seq":i2.state.last_sequence,"consumer":typed_consumer_snapshot(w1.info().await.expect("W1 after older backlog"))}),
     ]
 }
 
@@ -28083,17 +28108,25 @@ async fn s258_workqueue_clear_filter_preserves_already_pending_message_for_ack_o
         panic!("S258 mismatch: reference={a:?} candidate={b:?}");
     }
     assert_eq!(a[0]["pending_after_clear"]["num_ack_pending"], 1);
-    assert_eq!(a[0]["pending_after_clear"]["delivered_stream"], 1);
+    assert_eq!(a[0]["pending_after_clear"]["delivered_stream"], 2);
     assert_eq!(a[0]["pending_after_clear"]["ack_floor_stream"], 0);
-    assert_eq!(a[0]["messages"], 0);
-    assert_eq!(a[0]["bytes"], 0);
-    assert_eq!(a[0]["first_seq"], 2);
-    assert_eq!(a[0]["last_seq"], 1);
-    assert_eq!(a[0]["consumer"]["ack_floor_stream"], 1);
+    assert_eq!(a[0]["messages"], 1);
+    assert_eq!(a[0]["first_seq"], 1);
+    assert_eq!(a[0]["last_seq"], 2);
+    assert_eq!(a[0]["consumer"]["ack_floor_stream"], 2);
     assert_eq!(a[0]["consumer"]["ack_floor_consumer"], 1);
     assert_eq!(a[0]["consumer"]["num_ack_pending"], 0);
+    assert_eq!(a[1]["older_subject"], "");
+    assert_eq!(a[1]["older_payload"], "");
+    assert_eq!(a[1]["messages"], 1);
+    assert_eq!(a[1]["bytes"], 37);
+    assert_eq!(a[1]["first_seq"], 1);
+    assert_eq!(a[1]["last_seq"], 2);
+    assert_eq!(a[1]["consumer"]["delivered_stream"], 2);
+    assert_eq!(a[1]["consumer"]["ack_floor_stream"], 2);
+    assert_eq!(a[1]["consumer"]["num_ack_pending"], 0);
     eprintln!(
-        "S258 WorkQueue JOBS W1 jobs.a fetch jobs.a=pending-before-clear delivered1 ackpending1; typed clear filter while pending keeps it pending for ACK; ACK removes message final messages0/bytes0/first_seq2/last_seq1 W1 floor1/1 ackpending0; reference/candidate match: PASS"
+        "S258 WorkQueue JOBS W1 jobs.a with older nonmatching stored seq1 jobs.b and pending seq2 jobs.a; clear filter preserves pending seq2 (ackpending1/floor0/0); ACK removes seq2 leaving older seq1 messages1/bytes37/first1/last2 W1 delivered stream2/consumer1 floor2/1 ackpending0; older seq1 below delivery cursor is not revisited by filter clear and fetch times out, still stored; reference/candidate match: PASS (2 normalized events)"
     );
 }
 
