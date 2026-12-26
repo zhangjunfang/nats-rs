@@ -19667,6 +19667,7 @@ async fn run_official_workqueue_clear_filter_with_pending_suite(
     c: u16,
     m: u16,
     d: &Path,
+    terminate: bool,
 ) -> Vec<Value> {
     let mut child = Command::new(binary);
     child
@@ -19734,7 +19735,14 @@ async fn run_official_workqueue_clear_filter_with_pending_suite(
         .await
         .expect("W1");
     let mid = typed_consumer_snapshot(w1.info().await.expect("W1 pending after clear"));
-    official_ack(&client, &pending).await;
+    if terminate {
+        pending
+            .ack_with(async_nats::jetstream::AckKind::Term)
+            .await
+            .expect("TERM pending after filter clear");
+    } else {
+        official_ack(&client, &pending).await;
+    }
     tokio::time::sleep(Duration::from_millis(80)).await;
     let i = stream.info().await.expect("info after pending ACK");
     let after_pending = json!({"pending_after_clear":mid,"messages":i.state.messages,"bytes":i.state.bytes,"first_seq":i.state.first_sequence,"last_seq":i.state.last_sequence,"consumer":typed_consumer_snapshot(w1.info().await.expect("W1 after pending ACK"))});
@@ -28110,8 +28118,10 @@ async fn s258_workqueue_clear_filter_preserves_already_pending_message_for_ack_o
     };
     let dir = unique_workspace("official-s258");
     let p = four_ports();
-    let a = run_official_workqueue_clear_filter_with_pending_suite(&r, p[0], p[1], &dir).await;
-    let b = run_official_workqueue_clear_filter_with_pending_suite(&c, p[2], p[3], &dir).await;
+    let a =
+        run_official_workqueue_clear_filter_with_pending_suite(&r, p[0], p[1], &dir, false).await;
+    let b =
+        run_official_workqueue_clear_filter_with_pending_suite(&c, p[2], p[3], &dir, false).await;
     let _ = std::fs::remove_dir_all(dir);
     if a != b {
         panic!("S258 mismatch: reference={a:?} candidate={b:?}");
@@ -28136,6 +28146,43 @@ async fn s258_workqueue_clear_filter_preserves_already_pending_message_for_ack_o
     assert_eq!(a[1]["consumer"]["num_ack_pending"], 0);
     eprintln!(
         "S258 WorkQueue JOBS W1 jobs.a with older nonmatching stored seq1 jobs.b and pending seq2 jobs.a; clear filter preserves pending seq2 (ackpending1/floor0/0); ACK removes seq2 leaving older seq1 messages1/bytes37/first1/last2 W1 delivered stream2/consumer1 floor2/1 ackpending0; older seq1 below delivery cursor is not revisited by filter clear and fetch times out, still stored; reference/candidate match: PASS (2 normalized events)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s259_workqueue_term_pending_after_filter_clear_leaves_older_backlog_official_nats_rs_client_reference_differential()
+ {
+    let Some((r, c)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s259");
+    let p = four_ports();
+    let a =
+        run_official_workqueue_clear_filter_with_pending_suite(&r, p[0], p[1], &dir, true).await;
+    let b =
+        run_official_workqueue_clear_filter_with_pending_suite(&c, p[2], p[3], &dir, true).await;
+    let _ = std::fs::remove_dir_all(dir);
+    if a != b {
+        panic!("S259 mismatch: reference={a:?} candidate={b:?}");
+    }
+    assert_eq!(a[0]["pending_after_clear"]["num_ack_pending"], 1);
+    assert_eq!(a[0]["pending_after_clear"]["delivered_stream"], 2);
+    assert_eq!(a[0]["messages"], 1);
+    assert_eq!(a[0]["first_seq"], 1);
+    assert_eq!(a[0]["last_seq"], 2);
+    assert_eq!(a[0]["consumer"]["ack_floor_stream"], 2);
+    assert_eq!(a[0]["consumer"]["ack_floor_consumer"], 1);
+    assert_eq!(a[0]["consumer"]["num_ack_pending"], 0);
+    assert_eq!(a[1]["older_subject"], "");
+    assert_eq!(a[1]["messages"], 1);
+    assert_eq!(a[1]["bytes"], 37);
+    assert_eq!(a[1]["first_seq"], 1);
+    assert_eq!(a[1]["last_seq"], 2);
+    assert_eq!(a[1]["consumer"]["delivered_stream"], 2);
+    assert_eq!(a[1]["consumer"]["ack_floor_stream"], 2);
+    assert_eq!(a[1]["consumer"]["num_ack_pending"], 0);
+    eprintln!(
+        "S259 WorkQueue JOBS W1 jobs.a with older stored jobs.b seq1 and pending jobs.a seq2; clear filters then TERM pending seq2 removes it, leaves old seq1 messages1/bytes37/first1/last2, W1 delivered2/1 floor2/1 ackpending0; older seq below cursor still not revisited by short fetch; reference/candidate match: PASS (2 normalized events)"
     );
 }
 

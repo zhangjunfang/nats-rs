@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.312.0] - 2026-12-26
+
+- **新增S259 WorkQueue清空filter后TERM已pending消息并保留更旧backlog（测试代码，无src改动）**：S258已验证ACK；本轮同一序列改为TERM pending：Memory JOBS WorkQueue W1 jobs.a，先存旧jobs.b=older-pre-clear seq1，再fetch jobs.a seq2 pending，清空filters后发送AckKind::Term。参考/候选均清理seq2，保留seq1 messages1/bytes37/first1/last2，W1 delivered stream2/consumer1 floor2/1 ackpending0；短fetch仍不回溯重投更旧seq1。验证TERM与ACK同样处理WorkQueue已pending消息且不改变游标语义；2 normalized events PASS，总事件604→606，测试327/222、官方harness220。
+- **边界**：单Memory WorkQueue consumer、两消息一条旧backlog一条pending TERM；多pending/TERM多条乱序/File/TTL/多consumer/通配等未验证。其它P0仍缺；Rust总 **327**、参考差分 **222/606**（raw2+official async-nats220，S40–S259）；**1.0未达到**。
+
 ## [0.311.0] - 2026-12-26
 
 - **最新326/604测试代码在Windows原生全新隔离环境从零验证**：新建全新workspace `native-clean-v311`，独立空`CARGO_HOME/CARGO_TARGET_DIR/TMP/TEMP/LIBRARY_PATH`重新下载编译；release构建exit0（1m45s），`nats-rs.exe --version=0.311.0`。同一隔离根全套Rust测试326 passed/0 failed（36+0+6+15+8+20+17+221+3+0），reference_differential221/221/352.61s共604 normalized events，实际启动隔离release候选exe与官方Windows v2.15.4 exe；包含扩展S251两条pending跨filter清空及乱序ACK、S258旧backlog与pending语义、S257、S256、S255、filter源码修复与fsync快照。隔离根fmt exit0、clippy all-targets -D warnings exit0（30.87s）。
