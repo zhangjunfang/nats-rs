@@ -9,12 +9,33 @@ on:
 jobs:
   clean-verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - name: Install Rust toolchain with rustfmt and clippy
         uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
-      - name: Run clean-environment verification
-        run: bash scripts/clean-test.sh
+      - name: Download and verify official nats-server v2.15.4
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/nats-server-v2.15.4-linux-amd64.tar.gz"
+          curl --fail --location --retry 3 --silent --show-error \
+            "https://github.com/nats-io/nats-server/releases/download/v2.15.4/nats-server-v2.15.4-linux-amd64.tar.gz" \
+            --output "$archive"
+          echo "f18e89a0646174fef4eae3ba9f6e8bec96f277657f089f1c2e6b51d3f37b9d85  $archive" | sha256sum --check -
+          tar -xzf "$archive" -C "$RUNNER_TEMP"
+          reference="$RUNNER_TEMP/nats-server-v2.15.4-linux-amd64/nats-server"
+          chmod +x "$reference"
+          "$reference" --version
+          echo "NATS_RS_OFFICIAL_REFERENCE_BIN=$reference" >> "$GITHUB_ENV"
+      - name: Run clean-environment Rust verification
+        run: bash scripts/clean-rust-test.sh
+      - name: Upload clean verification evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nats-rs-verification-${{ github.sha }}
+          path: artifacts/verification/v0.330.0
+          if-no-files-found: error

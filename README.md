@@ -258,12 +258,14 @@ python3 tests/differential/tls.py \
   --candidate target/release/nats-rs
 ```
 
-**干净环境验证**（推荐；每次都重新下载并校验官方二进制、使用全新的
-`CARGO_HOME`/`CARGO_TARGET_DIR`/Python 依赖目录，退出时删除临时根目录）：
+**干净环境验证**（推荐；使用全新的 `CARGO_HOME`/`CARGO_TARGET_DIR`/临时目录，
+对官方 nats-server v2.15.4 参考二进制做 SHA-256 校验，退出时删除临时根目录）：
 
 ```bash
-bash scripts/clean-test.sh
+bash scripts/clean-rust-test.sh
 ```
+
+GitHub Actions [`.github/workflows/ci.yml`](.github/workflows/ci.yml) 在 `main` 与 `v*` 标签推送时执行同一 Rust-only 干净验证：下载官方 v2.15.4 Linux 参考二进制、校验固定 SHA-256、设置 `NATS_RS_OFFICIAL_REFERENCE_BIN`，并上传 `artifacts/verification/` 证据。历史 `scripts/clean-test.sh` 的 77 步 Python/nats-py 辅助套件仅作为迁移资料保留，不是当前 CI 或 1.0 门禁。
 
 最近一次验证的命令、计数、报告路径和覆盖边界见
 [docs/verification.md](docs/verification.md)。证据文件保存在
