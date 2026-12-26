@@ -1,0 +1,53 @@
+cargo :    Compiling nats-rs v0.348.0 (F:\DSH-code\nats-rs)
+所在位置 行:1 字符: 855
++ ... ts-rs.exe'; cargo test --test reference_differential s28 -- --nocaptu ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling na...H-code\nats-rs):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.34s
+     Running tests\reference_differential.rs (target\debug\build\nats-rs/44a7cbf3d0b59128\out\reference_differential-44
+a7cbf3d0b59128.exe)
+
+running 5 tests
+S280 WorkQueue JOBS Memory W1 publish first-job only, fetch first, raw official async-nats Client publish_with_reply(fi
+rst.reply, inbox, '+NXT {"batch":2,"expires":1000000000,"idle_heartbeat":300000000}'). Before delivery inbox receives s
+tatus100/description Idle Heartbeat/empty payload/no reply with Nats-Last-Consumer1/Nats-Last-Stream1 and no pending he
+aders. Publish jobs.two=second-job: delivered with ack reply/no status, messages1/bytes34/first2/last2, delivered2/2/ac
+kpending1/num_waiting1. After partial delivery next heartbeat carries updated Nats-Last-Consumer2/Nats-Last-Stream2/no 
+pending headers while waiting remains1. At expiry inbox receives status408/description Request Timeout/empty payload/no
+ reply with Nats-Pending-Messages1/Nats-Pending-Bytes0, no last-consumer/stream headers; messages1/bytes34/ackpending1/
+num_waiting0. Raw +ACK yields messages0/bytes0/first3/last2, delivered2/2/floor2/2/ackpending0/num_pending0/num_waiting
+0. Reference/candidate match: PASS (4 normalized events)
+test s280_ack_next_partial_batch_idle_heartbeat_resets_last_counters_then_expires_official_nats_rs_client_reference_differential ... ok
+S281 WorkQueue JOBS Memory W1 publish first-job and second-job, fetch first, raw official async-nats Client publish_wit
+h_reply(first.reply, inbox, '+NXT {"batch":2,"no_wait":true}'). After ACK/removing seq1 only one message remains: inbox
+ gets jobs.two=second-job with ack reply/no status, then status404/description No Messages/empty payload/no reply and n
+o pending headers. No waiter is left; messages1/bytes34/first2/last2, delivered2/2/floor1/1/ackpending1/num_pending0/nu
+m_waiting0. Raw +ACK of delivered message yields messages0/bytes0/first3/last2, delivered2/2/floor2/2/ackpending0/num_p
+ending0/num_waiting0. Reference/candidate match: PASS (2 normalized events)
+test s281_ack_next_partial_batch_no_wait_delivers_then_404_without_waiter_official_nats_rs_client_reference_differential ... ok
+S282 WorkQueue JOBS Memory W1 two queued; fetch first then raw official async-nats Client publish_with_reply(first.repl
+y, inbox, '+NXT {"batch":1,"expires":100000000,"idle_heartbeat":60000000}'). Upstream nextReqFromMsg sees positive hear
+tbeat*2=120000000 > expires=100000000 and returns heartbeat value too large. processNextMsgRequest sends status400 with
+ description Bad Request - heartbeat value too large, empty payload/no reply; +NXT already ACKed/deleted seq1, no jobs.
+two delivery and no waiter. messages1/bytes34/first2/last2, delivered1/1/floor1/1/ackpending0/num_pending1/num_waiting0
+. Candidate must reject before delivery/wait registration; reference/candidate match: PASS (1 normalized event)
+test s282_ack_next_heartbeat_too_large_returns_400_after_ack_without_delivery_official_nats_rs_client_reference_differential ... ok
+S283 WorkQueue JOBS Memory W1 two queued; fetch first then raw official async-nats Client publish_with_reply(first.repl
+y, inbox, '+NXT {"batch":1,"priority":10}'). Upstream validates PriorityGroup.Priority in [0,9] for JSON pull requests 
+before delivery/waiting. processNextMsgRequest sends status400 with description Bad Request - Priority must be between 
+0 and 9, empty payload/no reply; +NXT already ACKed/deleted seq1, no jobs.two delivery and no waiter. messages1/bytes34
+/first2/last2, delivered1/1/floor1/1/ackpending0/num_pending1/num_waiting0. Candidate must reject priority10 before del
+ivery/wait registration; reference/candidate match: PASS (1 normalized event)
+test s283_ack_next_priority_out_of_range_returns_400_after_ack_without_delivery_official_nats_rs_client_reference_differential ... ok
+S284 WorkQueue JOBS Memory default-policy durable pull W1 two queued; fetch first then raw official async-nats Client p
+ublish_with_reply(first.reply, inbox, '+NXT {"batch":1,"min_pending":1}'). Non-zero MinPending on a consumer whose Prio
+rityPolicy is none is rejected by upstream processNextMsgRequest before delivery/waiting: status400, description Bad Re
+quest - Not a Overflow Priority consumer, empty payload/no reply. +NXT already ACKed/deleted seq1; jobs.two remains und
+elivered, no waiter: messages1/bytes34/first2/last2, delivered1/1/floor1/1/ackpending0/num_pending1/num_waiting0. Refer
+ence/candidate match: PASS (1 normalized event)
+test s284_ack_next_min_pending_on_default_consumer_returns_overflow_policy_400_after_ack_official_nats_rs_client_reference_differential ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 242 filtered out; finished in 6.45s
+

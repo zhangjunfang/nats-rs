@@ -1,0 +1,19 @@
+verification=native Windows x86_64 full test and S284 priority-policy validation fix differential
+date_local=2026-12-27 Asia/Shanghai
+host_os=
+Microsoft Windows NT 10.0.19045.0
+rustc=rustc 1.101.0 (4fe83d837 2026-12-22)
+cargo=cargo 1.101.0 (6b5fa4792 2026-12-16)
+reference=nats-server v2.15.4 official Windows amd64 executable
+reference_sha256=11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29
+candidate=target/debug/nats-rs.exe rebuilt from S284 production source
+manifest_note=full native suite ran before manifest-only 0.348.0 -> 0.349.0 bump; production source and tests unchanged
+temp_note=C:\Users\Administrator\AppData\Local\Temp rejected reference mkdir; used F:\DSH-code\.tmp\native-s284-runtime
+all_tests=354 passed / 0 failed (lib 38, reference differential 247)
+reference_differential=247 passed / 0 failed / 653 normalized events
+s28_targeted=5 passed / 0 failed (S280-S284)
+priority_policy_unit=existing Go-examples unit expanded with 14 policy/group/id/non-JSON assertions; total unit test count remains 38
+s284_before_fix=candidate accepted min_pending1 on default none-policy consumer and delivered jobs.two=second-job to inbox with ack reply/no status; delivered2/2, ackpending1, num_pending0
+s284_after_fix=after ACK/delete seq1, status400/description Bad Request - Not a Overflow Priority consumer/empty payload/no reply, jobs.two remains undelivered, no waiter; messages1/bytes34/first2/last2, delivered1/1/floor1/1/ackpending0/num_pending1/num_waiting0; 1 normalized event
+production_change=js_pull_request_priority_validation_error validates overflow-only min fields, pinned-only id, priority range and configured group presence/membership in upstream order; called after request limits before delivery/wait using stored policy config and JSON-object flag
+not_implemented=real currentPinId/423/pinned timer/overflow scheduling and queue budget remain unimplemented; only request validation branches were aligned
