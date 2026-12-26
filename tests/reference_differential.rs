@@ -28281,6 +28281,44 @@ async fn s261_workqueue_mixed_ack_b_then_term_a_after_filter_clear_official_nats
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s262_workqueue_mixed_term_b_then_ack_a_after_filter_clear_official_nats_rs_client_reference_differential()
+ {
+    let Some((r, c)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s262");
+    let p = four_ports();
+    let a = run_official_workqueue_single_consumer_out_of_order_ack_suite(
+        &r, p[0], p[1], &dir, true, false,
+    )
+    .await;
+    let b = run_official_workqueue_single_consumer_out_of_order_ack_suite(
+        &c, p[2], p[3], &dir, true, false,
+    )
+    .await;
+    let _ = std::fs::remove_dir_all(dir);
+    if a != b {
+        panic!("S262 mismatch: reference={a:?} candidate={b:?}");
+    }
+    assert_eq!(a[0]["messages"], 1);
+    assert_eq!(a[0]["bytes"], 23);
+    assert_eq!(a[0]["first_seq"], 1);
+    assert_eq!(a[0]["last_seq"], 2);
+    assert_eq!(a[0]["consumer"]["num_ack_pending"], 1);
+    assert_eq!(a[0]["consumer"]["ack_floor_stream"], 0);
+    assert_eq!(a[1]["messages"], 0);
+    assert_eq!(a[1]["bytes"], 0);
+    assert_eq!(a[1]["first_seq"], 3);
+    assert_eq!(a[1]["last_seq"], 2);
+    assert_eq!(a[1]["consumer"]["ack_floor_stream"], 2);
+    assert_eq!(a[1]["consumer"]["ack_floor_consumer"], 2);
+    assert_eq!(a[1]["consumer"]["num_ack_pending"], 0);
+    eprintln!(
+        "S262 WorkQueue JOBS single W1 fetch A(seq1)/B(seq2) pending then clear filters; TERM B first removes seq2 leaves messages1/bytes23/first1/last2 W1 pending1 floor0/0; ACK A then removes seq1 final messages0/bytes0/first3/last2 floor2/2 ackpending0; reverse mixed TERM/ACK after clear reference/candidate match: PASS (2 normalized events)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn s86_pull_waiting_request_official_nats_rs_client_reference_differential() {
     let Some((reference, candidate)) = reference_and_candidate() else {
         return;
