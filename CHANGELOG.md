@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.276.0] - 2026-12-26
+
+- **最新WorkQueue/Interest/File证据测试后重新完成Windows原生隔离干净全套320测试**：新建全新workspace `native-clean-v276`，独立空`CARGO_HOME/CARGO_TARGET_DIR/TMP/TEMP/LIBRARY_PATH`重新下载编译；原生release构建exit0（1m36s），`nats-rs.exe --version=0.276.0`。同一隔离根全套Rust测试320 passed/0 failed（36+0+6+15+8+20+17+215+3+0），reference_differential215/215/344.34s，实际启动隔离release候选exe与官方Windows v2.15.4 exe，包含S250–S252 WorkQueue delayed NAK/单consumer乱序ACK/max_deliver exhausted保留消息证据。隔离根fmt exit0、clippy all-targets -D warnings exit0（33.01s）。
+- **清理/证据**：记录OS/rustc/候选与参考exe版本及SHA256后删除隔离根，`cleanup_removed=True`；日志在`artifacts/verification/v0.276.0/`。便携w64devkit+libgcc_eh兼容仍为workspace临时工具链，不是正式CI runner；本轮无src/测试改动。
+- 计数Rust总 **320**、参考差分 **215/590**（raw2+official async-nats213，S40–S252）不变；**环境/测试通过不等于功能完整1:1或1.0**：真实filestore格式/fsync、Interest/WorkQueue完整语义、consumer运行态、完整File业务、复制集群等仍缺；后置门禁不启动。
+
 ## [0.275.0] - 2026-12-26
 
 - **当前Windows实体机复验最新320 Rust测试**：v0.272–v0.274新增S250–S252 WorkQueue延迟NAK/单consumer乱序ACK/max_deliver耗尽保留消息证据后，在Windows原生工具链重新编译并跑完整`cargo test`：各目标0 failed，36+0+6+15+8+20+17+215+3+0=320 passed；reference_differential215/215/344.75s，实际启动官方Windows v2.15.4 exe与最新候选exe。最新源码原生fmt exit0、clippy all-targets -D warnings exit0（13.10s）。日志`artifacts/verification/v0.275.0/native-windows/`。本轮无src/测试改动，仅版本/证据。
