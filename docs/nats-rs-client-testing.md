@@ -2,7 +2,7 @@
 
 用户目标新增“测试客户端使用 https://github.com/nats-io/nats.rs”。本项目使用该仓库发布的官方 Rust 客户端 **`async-nats 0.53.0`**（crates.io `repository=https://github.com/nats-io/nats.rs`，`rust-version=1.89.0`）作为测试客户端，不改写/不复制客户端实现。
 
-> **最新状态（v0.351.0）**：官方 async-nats 定向参考差分已到 **S286 / 247 个官方客户端 harness**，加 2 个 raw Rust 差分共 **249 passed / 655 normalized events**；完整 Rust 目标 **356 passed / 0 failed**（库单元38含Go duration与pull JSON字段/语法/心跳/priority范围与policy/group对照）。S286用官方typed PullConfig `priority_policy=Overflow`、`priority_groups=[g]`创建消费者，plain `"1"`取首条后发送`+NXT {"batch":1,"min_pending":1,"group":"bad"}`，验证未配置Group先ACK/删除seq1再status400 `Invalid Priority Group`、不交jobs.two、不留waiter（1 event）；本轮无生产src改动，仅复用S285 helper参数payload，真实pin/overflow调度仍未实现。修复与边界见 [release-1.0-readiness.md](release-1.0-readiness.md)、[traceability.md](traceability.md)、[CHANGELOG](../CHANGELOG.md)。下文 v0.43.0 起各节是历史增量记录，不是当前基线。
+> **最新状态（v0.352.0）**：官方 async-nats 定向参考差分已到 **S287 / 248 个官方客户端 harness**，加 2 个 raw Rust 差分共 **250 passed / 656 normalized events**；完整 Rust 目标 **357 passed / 0 failed**（库单元38含Go duration与pull JSON/priority/consumer config对照）。S287用官方typed PullConfig在ORDERS创建pull C1，`priority_policy=Overflow`但省略groups：参考返回 `400/10159 Setting PriorityPolicy requires at least one PriorityGroup to be set`且consumer_count0；修复前候选错误接受并创建1，修复后错误字符串/consumer_count一致（1 event）。**本轮有生产代码修复**（consumer配置校验）；真实pin/overflow调度仍未实现。修复与边界见 [release-1.0-readiness.md](release-1.0-readiness.md)、[traceability.md](traceability.md)、[CHANGELOG](../CHANGELOG.md)。下文 v0.43.0 起各节是历史增量记录，不是当前基线。
 
 ## 依赖与范围
 

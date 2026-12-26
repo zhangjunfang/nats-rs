@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.352.0] - 2026-12-27
+
+- **修复消费者创建/解析缺少priority配置验证（`src/server.rs`）**：上游`checkConsumerConfig`在metadata校验后要求：非none `PriorityPolicy`不能与push `DeliverSubject`共用（`10178 priority groups can not be used with push consumers`），且`PriorityGroups`非空（`10159 Setting PriorityPolicy requires at least one PriorityGroup to be set`）；每组不得为空（`10161 Group name cannot be an empty string`），并须匹配`^[a-zA-Z0-9/_=-]{1,16}$`（`10162 Valid priority group name must match A-Z, a-z, 0-9, -_/=)+ and may not exceed 16 characters`）。none policy下禁止非空`PriorityGroups`（`10196 consumer can not have priority groups when policy is none`）及正`priority_timeout`/PinnedTTL（`10197 PinnedTTL cannot be set when PriorityPolicy is none`）。候选`js_parse_consumer_config`完全缺少这些校验：官方typed `priority_policy=overflow`、未配置groups的创建被接受并实际建立消费者。现在解析器在校验末尾按上游顺序返回上述400/err_code/description错误；新增`js_valid_priority_group_name`（ASCII字母数字/-_/=，长度1–16）。**未实现**未知`priority_policy`字符串的Go反序列化错误文案、真实pin/overflow调度；仅对齐配置接受/拒绝分支。
+- **S287 官方 async-nats 参考差分**：Memory stream ORDERS，官方typed pull `PullConfig` `durable_name=C1, ack_policy=explicit, replay_policy=instant, filter_subject=orders.*, priority_policy=Overflow`且`priority_groups`省略。参考拒绝创建：`create_consumer` Err，错误 `JetStream error: Setting PriorityPolicy requires at least one PriorityGroup to be set (code 400, error code 10159)`，stream consumer_count0。修复前v0.351候选接受并创建，consumer_count1。修复后候选错误字符串及消费者数一致，**1 normalized event PASS**；S280–S287定向8/8。
+- **单测与计数**：扩展现有Go对照单测，新增13个consumer priority配置向量：overflow/pinned无groups、空数组、空组名、非法字符/17字符、合法特殊字符及16字符边界、prioritized+group、none+groups、none+priority_timeout、overflow+pinnedTTL允许、push+优先策略拒绝；断言HTTP风格code400、err_code及完整description。库单元总数保持38。Rust总 **357**（库单元38、reference differential249→250）、参考差分 **250/656**（raw2 + official async-nats 248，S40–S287）。
+- **边界与门禁**：真实差分只覆盖typed overflow无groups创建拒绝；其余错误分支仅单测/源码对照；新增/更新consumer共用解析路径但update专属优先级差异未差分。真实pin/overflow调度、no_wait/max_bytes/取消/多waiter公平、路由、多consumer、File/TTL/流控、断电与集群仍未覆盖。**1.0仍未达到**，多语言矩阵、集中重构、性能A/B后置门禁不启动。
+
 ## [0.351.0] - 2026-12-27
 
 - **S286 官方 async-nats typed overflow消费者提供未配置Group的400参考差分（无生产代码改动）**：S285验证缺Group，本轮验证`Group`非空但不在consumer配置`priority_groups`中的`Invalid Priority Group`分支。使用官方typed `PullConfig` `priority_policy=Overflow`、`priority_groups=["g"]`创建Memory WorkQueue `JOBS`/durable `W1`，plain `"1"`取first-job后对ACK reply raw发送`+NXT {"batch":1,"min_pending":1,"group":"bad"}`。参考/候选先ACK/删除seq1，随后inbox收到status400、description `Bad Request - Invalid Priority Group`、空payload、无reply；不交付jobs.two、无waiter：messages1/bytes34/first2/last2、delivered1/1、floor1/1、ackpending0、num_pending1、num_waiting0。**1 normalized event PASS**；现有v0.349校验读取typed配置并匹配group已正确，本轮无生产src改动，不宣称修复新差异。

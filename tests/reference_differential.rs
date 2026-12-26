@@ -22030,6 +22030,79 @@ async fn run_official_workqueue_ack_next_overflow_group_payload_suite(
     })]
 }
 
+async fn run_official_consumer_priority_config_rejection_suite(
+    binary: &Path,
+    c: u16,
+    m: u16,
+    d: &Path,
+) -> Vec<Value> {
+    let mut child = Command::new(binary);
+    child
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &c.to_string(),
+            "-m",
+            &m.to_string(),
+            "--name",
+            "officialconsumerpriorityconfig",
+            "--jetstream",
+            "--store_dir",
+            &d.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let _g = ChildGuard(
+        child
+            .spawn()
+            .unwrap_or_else(|e| panic!("start {}: {e}", binary.display())),
+    );
+    connect_with_timeout(c);
+    connect_with_timeout(m);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{c}"))
+        .await
+        .expect("connect");
+    let js = async_nats::jetstream::new(client);
+    let mut stream = js
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".into(),
+            subjects: vec!["orders.*".into()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("create stream");
+    // Official typed config: Overflow non-none policy, but no priority groups.
+    // Upstream rejects at consumer config validation before creating anything.
+    let created: Result<async_nats::jetstream::consumer::PullConsumer, _> = stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("C1".into()),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            filter_subject: "orders.*".into(),
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            priority_policy: async_nats::jetstream::consumer::PriorityPolicy::Overflow,
+            ..Default::default()
+        })
+        .await;
+    let create_snapshot = match created {
+        Ok(_) => json!({"created": true}),
+        Err(error) => json!({
+            "created": false,
+            "error": error.to_string()
+        }),
+    };
+    let info = stream
+        .info()
+        .await
+        .expect("stream info after create attempt");
+    vec![json!({
+        "stage": "priority_policy_without_configured_groups",
+        "create_consumer": create_snapshot,
+        "consumers": info.state.consumer_count
+    })]
+}
+
 async fn run_official_workqueue_max_deliver_exhaust_suite(
     binary: &Path,
     c: u16,
@@ -32694,6 +32767,39 @@ async fn s286_ack_next_invalid_group_on_overflow_consumer_returns_400_official_n
     assert_eq!(a[0]["consumer"]["num_redelivered"], 0);
     eprintln!(
         "S286 WorkQueue JOBS Memory W1 typed official async-nats config priority_policy=overflow, priority_groups=[g], two queued; take first via raw plain numeric pull, then raw official Client publish_with_reply(first.reply, inbox, '+NXT {{\"batch\":1,\"min_pending\":1,\"group\":\"bad\"}}'). Group bad is not in configured groups: upstream rejects before delivery/waiting with status400/description Bad Request - Invalid Priority Group/empty payload/no reply. +NXT already ACKed/deleted seq1; jobs.two remains undelivered, no waiter: messages1/bytes34/first2/last2, delivered1/1/floor1/1/ackpending0/num_pending1/num_waiting0. Reference/candidate match: PASS (1 normalized event)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s287_overflow_policy_without_groups_rejected_at_consumer_creation_official_nats_rs_client_reference_differential()
+ {
+    let Some((r, c)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s287");
+    let p = four_ports();
+    let a = run_official_consumer_priority_config_rejection_suite(
+        &r,
+        p[0],
+        p[1],
+        &dir.join("reference"),
+    )
+    .await;
+    let b = run_official_consumer_priority_config_rejection_suite(
+        &c,
+        p[2],
+        p[3],
+        &dir.join("candidate"),
+    )
+    .await;
+    let _ = std::fs::remove_dir_all(dir);
+    if a != b {
+        panic!("S287 mismatch: reference={a:#?} candidate={b:#?}");
+    }
+    assert_eq!(a[0]["create_consumer"]["created"], false);
+    assert_eq!(a[0]["consumers"], 0);
+    eprintln!(
+        "S287 official async-nats typed pull PullConsumer create on stream ORDERS with priority_policy=overflow, priority_groups omitted: upstream validate rejects before consumer creation, so create_consumer is Err and stream consumers stays0. Candidate must return equivalent API error instead of creating a consumer. Reference/candidate match: PASS (1 normalized event)"
     );
 }
 

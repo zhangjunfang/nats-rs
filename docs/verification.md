@@ -3,6 +3,15 @@
 验证日期：2026-12-27（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.352.0（S287，修复消费者创建缺少priority配置验证）本轮记录
+
+- **范围与代码**：上游`checkConsumerConfig`在metadata校验后要求非none `PriorityPolicy`拒绝push DeliverSubject（10178）、要求非空PriorityGroups（10159）、每组非空（10161）且匹配ASCII字母数字/`-_/=`、长度1–16（10162）；none policy拒绝非空groups（10196）与正PinnedTTL/priority_timeout（10197）。v0.351候选未验证：官方typed `priority_policy=overflow`且省略groups的创建被错误接受并实际建立消费者。`src/server.rs`新增`js_valid_priority_group_name`，并在`js_parse_consumer_config`末尾按上游顺序返回上述精确400/err_code/description，非法创建不进入内存消费者表。**仍未实现**未知policy字符串的Go反序列化文案及真实pin/overflow调度，本轮仅对齐配置验证分支。
+- **S287 先失败后修复**：official `async-nats 0.53.0` Memory stream ORDERS，typed pull `PullConfig` C1/explicit/instant/filter orders.*/`priority_policy=Overflow`且`priority_groups`省略。参考`create_consumer` Err：`JetStream error: Setting PriorityPolicy requires at least one PriorityGroup to be set (code 400, error code 10159)`，stream consumer_count0。修复前v0.351候选接受并实际创建，consumer_count1。修复后候选错误字符串和消费者数一致，**1 normalized event PASS**；S280–S287定向8/8；日志 `native-windows/s287-before-fix.log`、`s287-after-fix.log`。
+- **单测扩展**：现有Go对照单测新增13个consumer priority配置向量：overflow/pinned无groups、空数组、空组名、非法字符、17字符、合法特殊字符及16字符边界、prioritized+group、none+groups、none+priority_timeout、overflow+pinnedTTL允许、push+优先策略拒绝；断言code400、err_code及完整description。库单元总数保持38，日志 `native-windows/s287-priority-config-unit.log`。
+- **原生 Windows 实体机回归**：rustc/cargo 1.101.0；源码经fmt/clippy all-targets `-D warnings` exit0后重建候选bin，完整 `cargo test --all-targets --locked` 各目标 **38+0+6+15+8+20+17+250+3 = 357 passed / 0 failed**，`reference_differential` 250/250（55.76s，真实启动官方Windows v2.15.4 exe与候选debug exe），共 **656 normalized events**。证据在 `artifacts/verification/v0.352.0/native-windows/`，临时运行目录 `F:\DSH-code\.tmp\native-s287-runtime`；原生全量在仅修改manifest版本0.351.0→0.352.0之前。
+- **干净 WSL 全量**：`wsl -d Ubuntu -- bash scripts/clean-rust-test.sh` exit0；独立空 `CARGO_HOME`/`CARGO_TARGET_DIR`/`TMP` 工作根 `/tmp/nats-rs-rust-clean.aZNOoM`，官方Linux参考二进制由缓存 `nats:2.15.4` Kiri官方镜像提取，SHA256 `4ef06dde54af54896b9ea41baf3a1a72ff45ef7de4f345ea73e7d9f987086e7c`，离线复用本地cargo registry。rustc/cargo 1.100.1；fmt、clippy all-targets `-D warnings`、version/docs check、release build、Rust全量 **357 passed / 0 failed**、官方参考差分 **250 passed / 0 failed / 656 normalized events**（S40–S287）通过。`summary.json` 记录 `clean_work_root_removed_on_exit:true`、`cleanup_exit_status:0`、`official_nats_rs_client_s287:pass`、`s287:1`；证据在 `artifacts/verification/v0.352.0/`。
+- **边界与门禁**：真实差分仅typed overflow无groups创建拒绝；其他错误分支仅单测/源码对照；创建与更新共享解析路径但update专属优先级差异未差分，未知policy枚举文案未对齐。真实pin/overflow调度、no_wait/max_bytes/取消/断连/多waiter公平、路由、多consumer、File/TTL/流控、断电与集群未覆盖。**1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.351.0（S286，typed overflow消费者未配置Group拒绝验证，无生产代码改动）本轮记录
 
 - **范围与结论**：本轮只扩展官方客户端参考验证，**没有修改生产Rust源码**。S286确认v0.349校验读取真实官方typed `priority_policy=overflow`/`priority_groups=["g"]`并检查Group成员：非空但未配置的`bad`在交付/等待前返回400；不把本轮描述为修复新生产差异。

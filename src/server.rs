@@ -2889,6 +2889,14 @@ fn js_stream_list_item(shared: &ServerShared, stream: &JsStream) -> Value {
     item
 }
 
+fn js_valid_priority_group_name(group: &str) -> bool {
+    !group.is_empty()
+        && group.len() <= 16
+        && group
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'/' | b'='))
+}
+
 fn js_parse_consumer_config(
     subject_name: &str,
     subject_filter: Option<&str>,
@@ -3065,6 +3073,73 @@ fn js_parse_consumer_config(
             "_nats.ver".into(),
             Value::String(TARGET_NATS_VERSION.to_owned()),
         );
+    }
+    let priority_policy = config
+        .get("priority_policy")
+        .and_then(Value::as_str)
+        .unwrap_or("none");
+    let priority_groups = config
+        .get("priority_groups")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    if priority_policy != "none" {
+        if has_deliver_subject {
+            return Err(js_error(
+                kind,
+                400,
+                10178,
+                "priority groups can not be used with push consumers",
+            ));
+        }
+        if priority_groups.is_empty() {
+            return Err(js_error(
+                kind,
+                400,
+                10159,
+                "Setting PriorityPolicy requires at least one PriorityGroup to be set",
+            ));
+        }
+        for group in &priority_groups {
+            let name = group.as_str().unwrap_or("");
+            if name.is_empty() {
+                return Err(js_error(
+                    kind,
+                    400,
+                    10161,
+                    "Group name cannot be an empty string",
+                ));
+            }
+            if !js_valid_priority_group_name(name) {
+                return Err(js_error(
+                    kind,
+                    400,
+                    10162,
+                    "Valid priority group name must match A-Z, a-z, 0-9, -_/=)+ and may not exceed 16 characters",
+                ));
+            }
+        }
+    } else {
+        if !priority_groups.is_empty() {
+            return Err(js_error(
+                kind,
+                400,
+                10196,
+                "consumer can not have priority groups when policy is none",
+            ));
+        }
+        let pinned_ttl = config
+            .get("priority_timeout")
+            .and_then(Value::as_i64)
+            .unwrap_or(0);
+        if pinned_ttl > 0 {
+            return Err(js_error(
+                kind,
+                400,
+                10197,
+                "PinnedTTL cannot be set when PriorityPolicy is none",
+            ));
+        }
     }
     Ok((Value::Object(config), consumer_name))
 }
@@ -9278,6 +9353,99 @@ mod tests {
                 expected,
                 "Go PriorityGroup policy validation for {input:?} with {config}"
             );
+        }
+        for (config, expected_error) in [
+            (
+                serde_json::json!({"priority_policy":"overflow"}),
+                Some((
+                    10159,
+                    "Setting PriorityPolicy requires at least one PriorityGroup to be set",
+                )),
+            ),
+            (
+                serde_json::json!({"priority_policy":"overflow","priority_groups":[]}),
+                Some((
+                    10159,
+                    "Setting PriorityPolicy requires at least one PriorityGroup to be set",
+                )),
+            ),
+            (
+                serde_json::json!({"priority_policy":"overflow","priority_groups":[""]}),
+                Some((10161, "Group name cannot be an empty string")),
+            ),
+            (
+                serde_json::json!({"priority_policy":"overflow","priority_groups":["bad!"]}),
+                Some((
+                    10162,
+                    "Valid priority group name must match A-Z, a-z, 0-9, -_/=)+ and may not exceed 16 characters",
+                )),
+            ),
+            (
+                serde_json::json!({"priority_policy":"overflow","priority_groups":["abcdefghijklmnopq"]}),
+                Some((
+                    10162,
+                    "Valid priority group name must match A-Z, a-z, 0-9, -_/=)+ and may not exceed 16 characters",
+                )),
+            ),
+            (
+                serde_json::json!({"priority_policy":"overflow","priority_groups":["A0_-/="]}),
+                None,
+            ),
+            (
+                serde_json::json!({"priority_policy":"overflow","priority_groups":["abcdefghijklmnop"]}),
+                None,
+            ),
+            (
+                serde_json::json!({"priority_policy":"pinned_client"}),
+                Some((
+                    10159,
+                    "Setting PriorityPolicy requires at least one PriorityGroup to be set",
+                )),
+            ),
+            (
+                serde_json::json!({"priority_policy":"prioritized","priority_groups":["g"]}),
+                None,
+            ),
+            (
+                serde_json::json!({"priority_groups":["g"]}),
+                Some((
+                    10196,
+                    "consumer can not have priority groups when policy is none",
+                )),
+            ),
+            (
+                serde_json::json!({"priority_timeout":1}),
+                Some((10197, "PinnedTTL cannot be set when PriorityPolicy is none")),
+            ),
+            (
+                serde_json::json!({"priority_policy":"overflow","priority_groups":["g"],"priority_timeout":1}),
+                None,
+            ),
+            (
+                serde_json::json!({"priority_policy":"overflow","priority_groups":["g"],"deliver_subject":"out"}),
+                Some((10178, "priority groups can not be used with push consumers")),
+            ),
+        ] {
+            let payload = serde_json::json!({"config": config}).to_string();
+            let parsed = js_parse_consumer_config("C1", None, payload.as_bytes());
+            match expected_error {
+                Some((code, description)) => {
+                    let error = parsed.expect_err("invalid priority consumer config");
+                    let error: Value =
+                        serde_json::from_slice(&error).expect("consumer config error JSON");
+                    assert_eq!(error["error"]["code"], 400);
+                    assert_eq!(error["error"]["err_code"], code);
+                    assert_eq!(error["error"]["description"], description);
+                }
+                None => {
+                    parsed.unwrap_or_else(|error| {
+                        panic!(
+                            "valid priority consumer config rejected: {}",
+                            String::from_utf8_lossy(&error)
+                        )
+                    });
+                }
+            }
         }
     }
 }

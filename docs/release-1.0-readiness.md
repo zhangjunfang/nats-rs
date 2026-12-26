@@ -1,8 +1,14 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-27（Asia/Shanghai）
-评估基线：`nats-rs v0.351.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.352.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.352.0 状态更新：修复消费者创建缺少priority配置验证（S287）
+
+- **问题与修复**：上游`checkConsumerConfig`要求非none PriorityPolicy不能用于push(10178)、必须至少一个PriorityGroup(10159)、每组非空(10161)且匹配ASCII字母数字/-_/=长度1–16(10162)；none policy禁止groups(10196)与正PinnedTTL/priority_timeout(10197)。候选解析器未验证，官方typed `priority_policy=overflow`且无groups的创建被错误接受并实际建立consumer。`js_parse_consumer_config`末尾现按上游顺序返回精确400/err_code/description错误，新增`js_valid_priority_group_name`；非法创建不进入内存消费者表。**未实现**未知policy枚举反序列化文案及真实pin/overflow调度，只对齐配置验证分支。
+- **S287 官方 async-nats 参考差分**：Memory stream ORDERS，官方typed pull Config C1/explicit/instant/filter orders.*/priority_policy Overflow且省略groups。参考`create_consumer` Err，错误 `JetStream error: Setting PriorityPolicy requires at least one PriorityGroup to be set (code 400, error code 10159)`，stream consumer_count0；修复前v0.351接受并创建，consumer_count1。修复后错误字符串与消费者数一致，1 normalized event PASS；S280–S287定向8/8。
+- **验证与边界**：现有Go对照单测新增13个consumer priority配置向量，库单元总数保持38。Rust总 **357**（unit38、ref250）、参考差分 **250/656**（raw2 + official async-nats 248，S40–S287）。真实差分仅typed overflow无groups；其余分支仅单测/源码对照；update专属优先级差异未差分；pin/overflow实际调度及P0仍缺，**仍未达到1.0**；多语言/重构/性能后置门禁不变。
 
 ## v0.351.0 状态更新：typed overflow消费者未配置Group拒绝验证（S286，无生产代码改动）
 
@@ -217,7 +223,7 @@
 
 **未达到 1.0 release；不创建 `v1.0.0` 标签或 release，继续 `0.x` 增量版本。**
 
-当前已对齐的是单节点内存子集和受限的 File storage 自定义JSON快照/计费/durable pull+push consumer 恢复子集，而不是 `nats-server v2.15.4` 的可替代实现。已通过官方 Rust `async-nats 0.53.0` 客户端的参考差分（S40–S286，247 个官方客户端 harness）证明已实现路径的协议/监控/状态机子集行为一致；但多个生产核心能力仍缺失，不能把子集零误差外推为全量 1:1。
+当前已对齐的是单节点内存子集和受限的 File storage 自定义JSON快照/计费/durable pull+push consumer 恢复子集，而不是 `nats-server v2.15.4` 的可替代实现。已通过官方 Rust `async-nats 0.53.0` 客户端的参考差分（S40–S287，248 个官方客户端 harness）证明已实现路径的协议/监控/状态机子集行为一致；但多个生产核心能力仍缺失，不能把子集零误差外推为全量 1:1。
 
 ## 门槛矩阵
 
@@ -238,7 +244,7 @@
 
 ## 执行门禁
 
-1. **当前已通过**：Rust 原生测试 + 官方 `async-nats 0.53.0` 对官方 `nats-server v2.15.4` 的参考差分；干净 WSL 环境每版重跑，证据在 `artifacts/verification/v0.351.0/summary.json`。
+1. **当前已通过**：Rust 原生测试 + 官方 `async-nats 0.53.0` 对官方 `nats-server v2.15.4` 的参考差分；干净 WSL 环境每版重跑，证据在 `artifacts/verification/v0.352.0/summary.json`。
 2. **1.0 前置**：补齐持久化、集群、完整 JetStream、完整账户安全/传输/配置与监控等 P0 能力，并用官方参考差分覆盖核心业务场景；在此之前不得把 `0.x` 或局部通过称为 1.0。
 3. **达到 1.0 后**：执行多语言官方客户端测试并修复暴露的问题；随后集中重构；之后执行性能 A/B 与各场景阈值，全部有干净可复现证据后再发布 `1.0.0`。
 4. 本评估不改变当前每轮的发布流程：保持 `0.x` 版本、代码/文档/标签同步、干净 WSL 验证、推送 GitHub。
