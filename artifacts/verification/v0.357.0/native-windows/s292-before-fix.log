@@ -1,0 +1,93 @@
+cargo :    Compiling nats-rs v0.356.0 (F:\DSH-code\nats-rs)
+所在位置 行:1 字符: 440
++ ... ts-rs.exe'; cargo test --test reference_differential s292_ -- --nocap ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling na...H-code\nats-rs):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+warning: variable does not need to be mutable
+     --> tests\reference_differential.rs:22284:13
+      |
+22284 |     let mut stream = js
+      |         ----^^^^^^
+      |         |
+      |         help: remove this `mut`
+      |
+      = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: `nats-rs` (test "reference_differential") generated 1 warning (run `cargo fix --test "reference_differential" 
+-p nats-rs` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 19.04s
+     Running tests\reference_differential.rs (target\debug\build\nats-rs/544f4d9c41c92c21\out\reference_differential-54
+4f4d9c41c92c21.exe)
+
+running 1 test
+
+thread 's292_overflow_min_pending_holds_request_until_more_pending_official_nats_rs_client_reference_differential' (146
+92) panicked at tests\reference_differential.rs:33247:9:
+S292 mismatch: reference=[
+    Object {
+        "after_third_published_delivery": Object {
+            "has_ack_reply": Bool(true),
+            "payload": String("second-job"),
+            "subject": String("jobs.two"),
+        },
+        "consumer": Object {
+            "ack_floor_consumer": Number(2),
+            "ack_floor_stream": Number(2),
+            "ack_wait_ms": Number(30000),
+            "delivered_consumer": Number(2),
+            "delivered_stream": Number(2),
+            "durable_name": String("W1"),
+            "filter_subject": String("jobs.*"),
+            "inactive_threshold_ms": Number(0),
+            "name": String("W1"),
+            "num_ack_pending": Number(0),
+            "num_pending": Number(1),
+            "num_redelivered": Number(0),
+            "num_waiting": Number(0),
+            "push_bound": Bool(false),
+            "stream_name": String("JOBS"),
+        },
+        "early_delivery": Null,
+        "stage": String("overflow_min_pending_waits_for_threshold"),
+    },
+] candidate=[
+    Object {
+        "after_third_published_delivery": Null,
+        "consumer": Object {
+            "ack_floor_consumer": Number(1),
+            "ack_floor_stream": Number(1),
+            "ack_wait_ms": Number(30000),
+            "delivered_consumer": Number(2),
+            "delivered_stream": Number(2),
+            "durable_name": String("W1"),
+            "filter_subject": String("jobs.*"),
+            "inactive_threshold_ms": Number(0),
+            "name": String("W1"),
+            "num_ack_pending": Number(1),
+            "num_pending": Number(0),
+            "num_redelivered": Number(0),
+            "num_waiting": Number(0),
+            "push_bound": Bool(false),
+            "stream_name": String("JOBS"),
+        },
+        "early_delivery": Object {
+            "has_ack_reply": Bool(true),
+            "payload": String("second-job"),
+            "subject": String("jobs.two"),
+        },
+        "stage": String("overflow_min_pending_waits_for_threshold"),
+    },
+]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test s292_overflow_min_pending_holds_request_until_more_pending_official_nats_rs_client_reference_differential ... FAILED
+
+failures:
+
+failures:
+    s292_overflow_min_pending_holds_request_until_more_pending_official_nats_rs_client_reference_differential
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 254 filtered out; finished in 1.29s
+
+error: test failed, to rerun pass `--test reference_differential`

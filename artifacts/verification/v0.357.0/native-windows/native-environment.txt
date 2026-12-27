@@ -1,0 +1,19 @@
+verification=native Windows x86_64 full test and S292 Overflow MinPending gating fix differential
+date_local=2026-12-27 Asia/Shanghai
+host_os=
+Microsoft Windows NT 10.0.19045.0
+rustc=rustc 1.101.0 (4fe83d837 2026-12-22)
+cargo=cargo 1.101.0 (6b5fa4792 2026-12-16)
+reference=nats-server v2.15.4 official Windows amd64 executable
+reference_sha256=11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29
+candidate=target/debug/nats-rs.exe rebuilt from S292 production source
+manifest_note=final full native suite ran before manifest-only 0.356.0 -> 0.357.0 bump and after test-helper clippy cleanup; production source unchanged after rebuild
+temp_note=C:\Users\Administrator\AppData\Local\Temp rejected reference mkdir; used F:\DSH-code\.tmp\native-s292-runtime
+all_tests=362 passed / 0 failed (lib 38, reference differential 255); final run 56.66s
+reference_differential=255 passed / 0 failed / 661 normalized events
+s28_targeted=10 passed / 0 failed (S280-S289)
+s29_targeted=3 passed / 0 failed (S290-S292)
+s292_before_fix=candidate delivered jobs.two immediately despite min_pending2 with pending1; after third publish no late delivery; ackpending1 num_pending0
+s292_after_fix=request holds 250ms no early delivery; jobs.three publish raises pending to2 and wakes waiter; candidate delivers existing jobs.two then ACK yields delivered stream/consumer2, ackfloor2/2, ackpending0, num_pending1, waiting0; 1 normalized event
+production_change=JsPullWaiter stores min_pending/min_ack_pending/overflow_group; js_consumer_next gates overflow thresholds using shared js_consumer_num_pending and active pending count; blocked request enqueues via max_waiting/heartbeat path; service re-evaluates saved thresholds
+boundaries=single waiter long-poll MinPending positive path only; MinAckPending coded but untested differential; front waiter gating does not cycle later eligible requests; fairness/budgets, no_wait combinations, cancel/disconnect, pin/423/timer remain unimplemented

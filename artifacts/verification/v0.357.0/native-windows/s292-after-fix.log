@@ -1,0 +1,33 @@
+cargo :    Compiling nats-rs v0.356.0 (F:\DSH-code\nats-rs)
+所在位置 行:1 字符: 593
++ ... ts-rs.exe'; cargo test --test reference_differential s292_ -- --nocap ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling na...H-code\nats-rs):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+warning: variable does not need to be mutable
+     --> tests\reference_differential.rs:22284:13
+      |
+22284 |     let mut stream = js
+      |         ----^^^^^^
+      |         |
+      |         help: remove this `mut`
+      |
+      = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: `nats-rs` (test "reference_differential") generated 1 warning (run `cargo fix --test "reference_differential" 
+-p nats-rs` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.27s
+     Running tests\reference_differential.rs (target\debug\build\nats-rs/544f4d9c41c92c21\out\reference_differential-54
+4f4d9c41c92c21.exe)
+
+running 1 test
+S292 WorkQueue JOBS Memory typed Overflow W1 groups[g]. Publish jobs.one/jobs.two, take first via raw plain numeric pul
+l and ACK it, leaving pending1. Send JSON min_pending2 group g batch1: threshold not met so request waits with no early
+ delivery. Publish jobs.three to raise pending count to2, waking the waiter; upstream delivers already-pending jobs.two
+ first (not the newly published jobs.three), ACK removes it and leaves jobs.three pending. Reference/candidate match: P
+ASS (1 normalized event)
+test s292_overflow_min_pending_holds_request_until_more_pending_official_nats_rs_client_reference_differential ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 254 filtered out; finished in 1.55s
+
