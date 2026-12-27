@@ -13,7 +13,7 @@
 ## v0.391.0（S324，+TERM保留waiter预算接收后续新消息完成batch2，无生产代码改动）本轮记录
 
 - 仅原生Windows/官方Windows exe，无WSL/Kiri；无生产src改动。S324默认policy durable WQ W1 ack_wait30s，两raw JSON `batch2,max_bytes200,expires60s`。首交jobs.one/two各54余146 remaining1后+TERM：pending移除、floor2/2、ackpending0，waiter保留余额146缺1。随后jobs.three/four payload three/four成本58≤146，轮转各交一条新消息带新ACK reply，remaining归零正常完成无额外状态。最终delivered stream4/consumer4、floor2/2、ackpending2、num_pending0、redelivered0、waiting0，**1 normalized event PASS**；日志`native-windows/s324-pass.log`。
-- 原生全量各目标 **38+0+6+15+8+20+17+287+3=394 passed/0 failed**；参考差分287/287、61.60s、**693 normalized events**；fmt、clippy通过。临时目录`F:\DSH-code\.tmp\native-s324-runtime`，独立store/新端口；全量在manifest-only bump之前。新提交CI未等待；仅验证TERM后新消息在余量内完成，不覆盖恰尽/再次超限、TERM reason/其他控制/多次WPI/priority/timers/no_wait/pin；**1.0未达到**。
+- 原生全量各目标 **38+0+6+15+8+20+17+287+3=394 passed/0 failed**；参考差分287/287、61.60s、**693 normalized events**；fmt、clippy通过。临时目录`F:\DSH-code\.tmp\native-s324-runtime`，独立store/新端口；全量在manifest-only bump之前。v0.391.0托管原生Windows run52083863539、run52083878720均全部成功，未使用WSL/Kiri；本轮仅补CI结果文档。仅验证TERM后新消息在余量内完成，不覆盖恰尽/再次超限、TERM reason/其他控制/多次WPI/priority/timers/no_wait/pin；**1.0未达到**。
 
 ## v0.390.0（S323，+TERM后保留waiter余额，新消息超余额409/移除，无生产代码改动）本轮记录
 

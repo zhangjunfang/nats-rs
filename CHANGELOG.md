@@ -6,6 +6,7 @@
 
 - **S324 `+TERM`保留的waiter预算可接收后续新消息并完成batch2（无生产代码改动）**：默认policy durable WorkQueue W1 ack_wait30s，两raw JSON `batch2,max_bytes200,expires60s`。首交jobs.one/two各54余146 remaining1后发+TERM：pending移除、floor2/2、ackpending0，waiter仍保留146预算且缺1条。helper再发jobs.three/four（payload three/four），每条成本58≤146：轮转各将新消息交first/second，带新ACK reply，remaining归零并正常完成，无额外状态。最终delivered stream4/consumer4、ackfloor2/2、ackpending2、num_pending0、redelivered0、waiting0；**1 normalized event PASS**；v0.390生产已匹配，只新增测试。
 - **验证与边界**：仅原生Windows/官方Windows exe，无WSL/Kiri。Rust总 **394**（unit38、ref287）、参考差分 **287/693**（raw2 + official async-nats285，S40–S324）。未验证TERM后新消息精确耗尽预算/再次超限、TERM reason、ACK/INPROGRESS、多次WPI、混合waiter/priority/timers/no_wait/pin及P0，**1.0未达到**。
+- **托管CI核验**：v0.391.0原生Windows run52083863539、run52083878720均全部成功；未使用WSL/Kiri。本轮仅补CI结果文档，不另增版本或代码改动。
 
 ## [0.390.0] - 2026-12-27
 
