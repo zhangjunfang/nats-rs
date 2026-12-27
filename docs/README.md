@@ -69,6 +69,7 @@
 | S50 | WebSocket 专属认证覆盖、cookie 凭据与 auth_timeout：`authorization`/`no_auth_user`/user/pass/token cookie、仅 WS 生效、cookie 仅填空字段、WS INFO auth_required | [S50](scenarios/S50-websocket-auth-override-and-cookies.md) | v0.415.0 单账户 WS 认证子集；官方 async-nats user/pass/token 与 nats-server v2.15.4 进程 10 events 差分通过；JWT cookie/operator、压缩/监控未实现 |
 | S51 | WebSocket permessage-deflate：compression 协商固定 no-context-takeover、入站压缩/分片解压、出站压缩、未协商 RSV1 Close 1002 | [S51](scenarios/S51-websocket-permessage-deflate.md) | v0.416.0 压缩子集；原始 Rust 压缩客户端与官方 nats-server v2.15.4 进程 5 events 差分通过；官方 async-nats 无 offer 兼容；浏览器分帧/参数协商/监控未实现 |
 | S52 | WebSocket ping_interval：仅 WS 非零覆盖全局心跳；/varz websocket 配置对象（含空对象/实际端口）；/connz type=websocket（无 websocket 布尔字段） | [S52](scenarios/S52-websocket-ping-interval-and-monitoring.md) | v0.417.0 监控/心跳子集；原始 Rust 客户端与官方 nats-server v2.15.4 进程 3 events 差分通过；官方 async-nats 多次缩短心跳后通信；advertise/ws_connect_urls/TLSMap/热重载未实现 |
+| S53 | 用户/NKey allowed_connection_types：字符串/数组/别名解析、大写校验；STANDARD=TCP、WEBSOCKET=WS；NKey/no_auth_user 限制 | [S53](scenarios/S53-allowed-connection-types.md) | v0.418.0 单账户认证子集；官方 async-nats 的 TCP/WS/NKey/no_auth_user 7 组 14 events 与官方 nats-server v2.15.4 一致；TLSMap/JWT/operator/MQTT/leaf/in-process/proxy_required 未实现 |
 
 ## 每份场景文档的图
 
@@ -84,11 +85,11 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 
 ## 当前版本
 
-- Rust 包/标签：`v0.417.0`
+- Rust 包/标签：`v0.418.0`
 - 行为目标：`nats-server v2.15.4`
 - 上游提交：`0045630c9d65e23d6173642b071d4c5d78d0de87`
 - INFO 中 `version` 字段：`2.15.4`，表示该协议兼容目标；Rust 产物版本由 `nats-rs --version` 报告。
-- 当前增量 v0.417.0（S52）：`websocket.ping_interval` 支持 duration/整数秒解析，仅 WebSocket 连接在非零时覆盖全局心跳，TCP 保持全局值。`/varz` 始终输出 `websocket` 对象（未配置为 `{}`），投影 host、实际 port、no_auth_user/jwt_cookie、handshake_timeout(ns)、auth_timeout(秒)、no_tls、same_origin、allowed_origins、compression；上游 varz 不暴露 ping_interval，候选同样不输出。`/connz` 依据 `ClientShared.is_websocket` 输出 `type:"websocket"`，不添加不存在的 websocket 布尔字段。测试新增 2 个 websocket 集成（含官方 nats-server v2.15.4 进程 3 events 差分）与 1 个 config 单测；库单元 58→59，WebSocket 16→18，总 Rust 439，参考差分 294/733，52 场景/260 图。仅原生Windows/官方Windows exe，无WSL/Kiri。advertise/ws_connect_urls、TLSMap/TLS 固定证书/OCSP 监控、热重载、JWT cookie/operator、官方 filestore/集群/多账户等 P0 未实现；**1.0 未达到**。依据、边界与计数见 [CHANGELOG](../CHANGELOG.md)、[就绪评估](release-1.0-readiness.md) 与 [追踪索引](traceability.md)。
+- 当前增量 v0.418.0（S53）：普通用户与 NKey 用户新增 `allowed_connection_types`（别名 `connection_types`/`clients`），支持字符串或字符串数组，大小写归一为 7 个已知 JWT 连接类型并拒绝未知值。TCP/WebSocket 授权分别按 `STANDARD`/`WEBSOCKET` 检查；空列表允许全部；NKey 分支与 NKey `no_auth_user` 分支在签名/返回前检查；普通用户/`no_auth_user` 在凭据匹配后按用户记录检查；WebSocket auth override 保留全局 users/nkeys 的限制。官方 async-nats 7 组 TCP/WS/NKey/no_auth_user 2×7=14 events 与官方 nats-server v2.15.4 一致。测试新增 1 个 websocket 集成与 1 个 config 单测；库单元 59→60，WebSocket 18→19，总 Rust 441，参考差分 295/747，53 场景/265 图。仅原生Windows/官方Windows exe，无WSL/Kiri。JWT/operator/creds、TLSMap/证书映射、bcrypt、auth callout、proxy_required、MQTT/leaf/in-process 传输及官方 filestore/集群/多账户等 P0 未实现；**1.0 未达到**。依据、边界与计数见 [CHANGELOG](../CHANGELOG.md)、[就绪评估](release-1.0-readiness.md) 与 [追踪索引](traceability.md)。
 - 历史逐版本 File consumer、retention、WorkQueue 与快照改动及边界以 [CHANGELOG](../CHANGELOG.md) 和各版验证证据为准；当前基线见文首版本与 [traceability.md](traceability.md)。
 - v0.1.0 至 v0.51.0 的场景文档与验证证据仍在仓库历史及各自 `artifacts/verification/` 目录中保留。
 - 未实现范围与后续轮次计划见[验证与覆盖边界](verification.md#未实现范围)。

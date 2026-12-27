@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.418.0] - 2026-12-28
+
+- **新增用户/NKey allowed_connection_types（S53）**：`UserConfig`/`NkeyUserConfig` 新增 `allowed_connection_types: Vec<String>`；`parse_users` 接受 `allowed_connection_types`/`connection_types`/`clients`，值可为字符串或字符串数组，统一转大写去重并按上游 7 类（STANDARD、WEBSOCKET、LEAFNODE、LEAFNODE_WS、MQTT、MQTT_WS、IN_PROCESS）校验，未知值报 `invalid connection types`。`proxy_required` 仍明确不支持。
+- **连接类型授权**：`connection_type_allowed` 在空列表时允许全部，否则 TCP 只匹配 STANDARD、WebSocket 只匹配 WEBSOCKET。`authenticate_connect_for_transport(is_websocket)` 覆盖 NKey 匹配、NKey no_auth_user、普通用户/全局 no_auth_user 的匹配路径；TCP 的 `authenticate_connect` 包装传 false，WebSocket `authenticate_websocket` 传 true；WebSocket auth override 克隆配置后仍保留全局 users/nkeys 的限制。失败统一走原有 `Authorization Violation`，成功写权限与 authorized_user。
+- **验证**：`tests/websocket.rs` 18→19 集成：`allowed_connection_types_restrict_transport_and_match_reference_nats_server` 用官方 async-nats 对 both/ws/tcp/mqtt/mixed 五个普通用户、NKey 用户、全局 no_auth_user 发起 TCP/WS 共 14 个事件，先在候选断言允许/拒绝矩阵，再与官方 nats-server v2.15.4 Windows 进程逐事件比较；`src/config.rs` 新增 1 个 config 单测（字符串/数组/3 个别名、大小写、NKey、no_auth_user、非法类型）。库单元 59→60；总 Rust **441 passed / 0 failed**；参考差分 **295 passed / 0 failed，747 normalized events**（raw2 + official async-nats 293，S40–S325、S47–S53）；53 场景 / 265 图。fmt/clippy/release build 通过；全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s441-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.418.0/native-windows/`。
+- **边界**：只支持单账户普通用户/NKey 与当前存在的 TCP/WebSocket；MQTT、LEAFNODE、LEAFNODE_WS、MQTT_WS、IN_PROCESS 名称仅作为配置合法值存储，对应监听器/传输/认证路径未实现；JWT/operator/creds、account resolver、TLSMap/证书 subject/email 映射、bcrypt、auth callout、proxy_required、配置热重载、官方 filestore/集群/多账户等 P0 仍未完成；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.417.0] - 2026-12-28
 
 - **新增 WebSocket 专属 ping_interval（S52）**：`WebsocketConfig` 新增 `ping_interval: Duration`（默认 0 = 回退全局），`parse_websocket_block` 支持 duration 字符串（ns/us/ms/s/m/h/`0`）与整数秒，负数/非法值报错。上游依据 `opts.go::WebsocketOpts.PingInterval`/`parseWebsocket` 与 `client.go::processPingTimer/setFirstPingTimer/setPingTimer`；`run_client_session` 仅对 WebSocket 客户端且 WS 值非零时用其覆盖全局心跳，TCP 保持全局值。首次心跳沿用现有 2s 截断+0..20% 抖动。

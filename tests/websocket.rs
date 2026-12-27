@@ -10,6 +10,7 @@ use flate2::read::DeflateDecoder;
 use flate2::write::DeflateEncoder;
 use futures_util::StreamExt;
 use nats_rs::{RunningServer, Server, ServerConfig, TlsConfig, WebsocketConfig};
+use nkeys::KeyPair as NkeyKeyPair;
 use rcgen::{CertificateParams, DnType, ExtendedKeyUsagePurpose, KeyPair};
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -2158,6 +2159,201 @@ websocket {{
     assert_eq!(
         candidate_events, reference_events,
         "candidate WS ping/monitor behavior differs from nats-server v2.15.4"
+    );
+
+    candidate.shutdown().await;
+    drop(reference_server);
+}
+
+async fn connection_types_scenario(
+    tcp_port: u16,
+    websocket_port: u16,
+    nkey_seed: &str,
+) -> Vec<Value> {
+    let mut events = Vec::new();
+    for (user, password) in [
+        ("both", "pw"),
+        ("ws", "pw"),
+        ("tcp", "pw"),
+        ("mqtt", "pw"),
+        ("mixed", "pw"),
+    ] {
+        for (transport, url) in [
+            ("tcp", format!("nats://127.0.0.1:{tcp_port}")),
+            ("ws", format!("ws://127.0.0.1:{websocket_port}")),
+        ] {
+            let options = async_nats::ConnectOptions::new()
+                .user_and_password(user.to_owned(), password.to_owned());
+            let outcome = match options.connect(url).await {
+                Ok(client) => {
+                    client.flush().await.expect("authorized client flush");
+                    "ok".to_owned()
+                }
+                Err(error) => format!("{:?}", error.kind()),
+            };
+            events.push(json!({
+                "case": user,
+                "transport": transport,
+                "outcome": outcome,
+            }));
+        }
+    }
+    for (transport, url) in [
+        ("tcp", format!("nats://127.0.0.1:{tcp_port}")),
+        ("ws", format!("ws://127.0.0.1:{websocket_port}")),
+    ] {
+        let outcome = match async_nats::ConnectOptions::with_nkey(nkey_seed.to_owned())
+            .connect(url)
+            .await
+        {
+            Ok(client) => {
+                client.flush().await.expect("authorized nkey client flush");
+                "ok".to_owned()
+            }
+            Err(error) => format!("{:?}", error.kind()),
+        };
+        events.push(json!({
+            "case": "nkey",
+            "transport": transport,
+            "outcome": outcome,
+        }));
+    }
+    for (transport, url) in [
+        ("tcp", format!("nats://127.0.0.1:{tcp_port}")),
+        ("ws", format!("ws://127.0.0.1:{websocket_port}")),
+    ] {
+        let outcome = match async_nats::ConnectOptions::new().connect(url).await {
+            Ok(client) => {
+                client
+                    .flush()
+                    .await
+                    .expect("authorized no_auth_user client flush");
+                "ok".to_owned()
+            }
+            Err(error) => format!("{:?}", error.kind()),
+        };
+        events.push(json!({
+            "case": "anonymous",
+            "transport": transport,
+            "outcome": outcome,
+        }));
+    }
+    events
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn allowed_connection_types_restrict_transport_and_match_reference_nats_server() {
+    let key_pair = NkeyKeyPair::new_user();
+    let public_key = key_pair.public_key();
+    let seed = key_pair.seed().unwrap();
+    let reference_client_port = free_port();
+    let reference_websocket_port = free_port();
+    let candidate_client_port = free_port();
+    let candidate_websocket_port = free_port();
+    let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!(
+            "allowed-connection-types-differential-{}",
+            std::process::id()
+        ));
+    std::fs::create_dir_all(&directory).unwrap();
+    let config_template = |client_port: u16, websocket_port: u16| {
+        format!(
+            r#"host: "127.0.0.1"
+port: {client_port}
+no_auth_user: "tcp"
+websocket {{
+  host: "127.0.0.1"
+  port: {websocket_port}
+  no_tls: true
+}}
+authorization {{
+  users: [
+    {{ user: "both", password: "pw", allowed_connection_types: ["STANDARD", "WEBSOCKET"] }}
+    {{ user: "ws", password: "pw", allowed_connection_types: "WEBSOCKET" }}
+    {{ user: "tcp", password: "pw", connection_types: ["STANDARD"] }}
+    {{ user: "mqtt", password: "pw", clients: ["MQTT"] }}
+    {{ user: "mixed", password: "pw", allowed_connection_types: ["mqtt", "websocket"] }}
+    {{ nkey: "{public_key}", allowed_connection_types: ["WEBSOCKET"] }}
+  ]
+}}
+"#
+        )
+    };
+    let candidate_config_path = directory.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_client_port, candidate_websocket_port),
+    )
+    .unwrap();
+    let mut candidate_config = ServerConfig::default();
+    candidate_config
+        .load_config_file(&candidate_config_path)
+        .unwrap();
+    let candidate = Server::start(candidate_config)
+        .await
+        .expect("start candidate allowed-connection-types server");
+    let candidate_events = connection_types_scenario(
+        candidate.addr().port(),
+        candidate.websocket_addr().unwrap().port(),
+        &seed,
+    )
+    .await;
+    for event in &candidate_events {
+        let case = event["case"].as_str().unwrap();
+        let transport = event["transport"].as_str().unwrap();
+        let expected_allowed = matches!(
+            (case, transport),
+            ("both", _)
+                | ("ws", "ws")
+                | ("tcp", "tcp")
+                | ("mixed", "ws")
+                | ("nkey", "ws")
+                | ("anonymous", "tcp")
+        );
+        assert_eq!(
+            event["outcome"] == "ok",
+            expected_allowed,
+            "unexpected candidate allowed_connection_types outcome: {event}"
+        );
+    }
+    assert_eq!(candidate_events.len(), 14);
+
+    let Some(reference) = std::env::var_os("NATS_RS_REFERENCE_BIN") else {
+        eprintln!(
+            "NATS_RS_REFERENCE_BIN is not set; skipping allowed_connection_types reference diff"
+        );
+        candidate.shutdown().await;
+        let _ = std::fs::remove_dir_all(&directory);
+        return;
+    };
+    let reference = PathBuf::from(reference);
+    assert!(
+        reference.is_file(),
+        "missing reference binary {reference:?}"
+    );
+    let reference_config_path = directory.join("reference.conf");
+    std::fs::write(
+        &reference_config_path,
+        config_template(reference_client_port, reference_websocket_port),
+    )
+    .unwrap();
+    let child = Command::new(&reference)
+        .arg("-c")
+        .arg(&reference_config_path)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("spawn reference nats-server");
+    let mut reference_server = ReferenceServer { child, directory };
+    wait_for_port(reference_client_port, Some(&mut reference_server.child)).await;
+    wait_for_port(reference_websocket_port, Some(&mut reference_server.child)).await;
+    let reference_events =
+        connection_types_scenario(reference_client_port, reference_websocket_port, &seed).await;
+    assert_eq!(
+        candidate_events, reference_events,
+        "candidate allowed_connection_types behavior differs from nats-server v2.15.4"
     );
 
     candidate.shutdown().await;

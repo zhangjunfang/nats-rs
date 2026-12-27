@@ -83,6 +83,9 @@ pub struct UserConfig {
     pub username: String,
     pub password: String,
     pub permissions: PermissionsConfig,
+    /// Upstream `AllowedConnectionTypes`, normalized to uppercase names.
+    /// Empty means every connection type is allowed.
+    pub allowed_connection_types: Vec<String>,
 }
 
 /// Public user NKey (`U...`) configuration entry with its permissions.
@@ -90,6 +93,56 @@ pub struct UserConfig {
 pub struct NkeyUserConfig {
     pub nkey: String,
     pub permissions: PermissionsConfig,
+    /// Upstream `AllowedConnectionTypes`, normalized to uppercase names.
+    pub allowed_connection_types: Vec<String>,
+}
+
+const ALLOWED_CONNECTION_TYPES: [&str; 7] = [
+    "STANDARD",
+    "WEBSOCKET",
+    "LEAFNODE",
+    "LEAFNODE_WS",
+    "MQTT",
+    "MQTT_WS",
+    "IN_PROCESS",
+];
+
+fn connection_type_allowed(allowed: &[String], is_websocket: bool) -> bool {
+    allowed.is_empty()
+        || allowed.iter().any(|kind| {
+            kind == if is_websocket {
+                "WEBSOCKET"
+            } else {
+                "STANDARD"
+            }
+        })
+}
+
+fn parse_allowed_connection_types(value: &Value) -> Result<Vec<String>, String> {
+    let entries = match value {
+        Value::String(text) => vec![text.clone()],
+        Value::Array(values) => values
+            .iter()
+            .map(|value| {
+                value
+                    .as_str()
+                    .map(str::to_owned)
+                    .ok_or_else(|| "allowed connection types entries must be strings".to_owned())
+            })
+            .collect::<Result<Vec<_>, _>>()?,
+        _ => return Err("allowed connection types must be a string or array of strings".into()),
+    };
+    let mut allowed = Vec::new();
+    for entry in entries {
+        let kind = entry.to_ascii_uppercase();
+        if !ALLOWED_CONNECTION_TYPES.contains(&kind.as_str()) {
+            return Err(format!("invalid connection types [\"{entry}\"]"));
+        }
+        if !allowed.contains(&kind) {
+            allowed.push(kind);
+        }
+    }
+    Ok(allowed)
 }
 
 #[derive(Debug, Clone)]
@@ -383,6 +436,25 @@ impl ServerConfig {
         jwt: Option<&str>,
         nonce: Option<&str>,
     ) -> Option<(Option<String>, PermissionsConfig)> {
+        self.authenticate_connect_for_transport(
+            username, password, token, nkey_value, signature, jwt, nonce, false,
+        )
+    }
+
+    /// Same as `authenticate_connect`, with the client's transport so a
+    /// user/nkey `allowed_connection_types` list can be enforced.
+    #[allow(clippy::too_many_arguments)]
+    pub fn authenticate_connect_for_transport(
+        &self,
+        username: Option<&str>,
+        password: Option<&str>,
+        token: Option<&str>,
+        nkey_value: Option<&str>,
+        signature: Option<&str>,
+        jwt: Option<&str>,
+        nonce: Option<&str>,
+        is_websocket: bool,
+    ) -> Option<(Option<String>, PermissionsConfig)> {
         if jwt.is_some_and(|value| !value.is_empty()) {
             return None;
         }
@@ -392,6 +464,9 @@ impl ServerConfig {
                 let user = self.nkey_users.iter().rev().find(|candidate| {
                     constant_time_eq(candidate.nkey.as_bytes(), value.as_bytes())
                 })?;
+                if !connection_type_allowed(&user.allowed_connection_types, is_websocket) {
+                    return None;
+                }
                 let skip_signature = nonempty(&self.no_auth_user) == Some(value);
                 if !skip_signature
                     && !nkey::verify_user_signature(
@@ -415,6 +490,9 @@ impl ServerConfig {
                         .rev()
                         .find(|candidate| candidate.nkey == name)
                     {
+                        if !connection_type_allowed(&user.allowed_connection_types, is_websocket) {
+                            return None;
+                        }
                         return Some((Some(user.nkey.clone()), user.permissions.clone()));
                     }
                 }
@@ -429,10 +507,15 @@ impl ServerConfig {
             }
         }
         let permissions = self.authenticate(username, password, token)?;
-        Some((
-            self.authorized_user_name(username, password, token),
-            permissions,
-        ))
+        let authorized_user = self.authorized_user_name(username, password, token);
+        if let Some(name) = authorized_user.as_deref() {
+            if let Some(user) = self.users.iter().rev().find(|user| user.username == name) {
+                if !connection_type_allowed(&user.allowed_connection_types, is_websocket) {
+                    return None;
+                }
+            }
+        }
+        Some((authorized_user, permissions))
     }
 
     pub fn credentials_match(
@@ -533,7 +616,7 @@ impl ServerConfig {
             effective.auth_token = nonempty(&websocket.token).map(str::to_owned);
             effective.no_auth_user = nonempty(&websocket.no_auth_user).map(str::to_owned);
         }
-        effective.authenticate_connect(
+        effective.authenticate_connect_for_transport(
             username.as_deref(),
             password.as_deref(),
             token.as_deref(),
@@ -541,6 +624,7 @@ impl ServerConfig {
             signature,
             jwt.as_deref(),
             nonce,
+            true,
         )
     }
 
@@ -689,10 +773,11 @@ impl ServerConfig {
                         user.permissions = parse_permissions(field_value)?;
                         explicit_permissions = true;
                     }
-                    "allowed_connection_types"
-                    | "connection_types"
-                    | "clients"
-                    | "proxy_required" => {
+                    "allowed_connection_types" | "connection_types" | "clients" => {
+                        user.allowed_connection_types =
+                            parse_allowed_connection_types(field_value)?;
+                    }
+                    "proxy_required" => {
                         return Err(format!(
                             "users[{index}].{key} is not supported by this implementation"
                         ));
@@ -713,6 +798,7 @@ impl ServerConfig {
                     config: NkeyUserConfig {
                         nkey: nkey_value,
                         permissions: user.permissions,
+                        allowed_connection_types: user.allowed_connection_types,
                     },
                     explicit_permissions,
                 });
@@ -1566,6 +1652,97 @@ mod tests {
         assert!(
             invalid
                 .apply_config_text("websocket { port: 8080 ping_interval: -1 }")
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn allowed_connection_types_parse_and_gate_users_and_nkeys() {
+        let key_pair = nkeys::KeyPair::new_user();
+        let public_key = key_pair.public_key();
+        let mut config = ServerConfig::default();
+        config
+            .apply_config_text(&format!(
+                r#"
+                authorization {{
+                    users: [
+                        {{ user: "ws", pass: "pw", allowed_connection_types: ["websocket"] }}
+                        {{ user: "tcp", pass: "pw", connection_types: "standard" }}
+                        {{ user: "mqtt", pass: "pw", clients: ["MQTT", "MQTT_WS"] }}
+                        {{ nkey: "{public_key}", allowed_connection_types: ["WEBSOCKET"] }}
+                    ]
+                }}
+                "#
+            ))
+            .unwrap();
+        assert_eq!(config.users[0].allowed_connection_types, vec!["WEBSOCKET"]);
+        assert_eq!(config.users[1].allowed_connection_types, vec!["STANDARD"]);
+        assert_eq!(
+            config.users[2].allowed_connection_types,
+            vec!["MQTT", "MQTT_WS"]
+        );
+        assert_eq!(
+            config.nkey_users[0].allowed_connection_types,
+            vec!["WEBSOCKET"]
+        );
+
+        let accepts = |config: &ServerConfig, user, password, websocket| {
+            config
+                .authenticate_connect_for_transport(
+                    Some(user),
+                    Some(password),
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    websocket,
+                )
+                .is_some()
+        };
+        assert!(accepts(&config, "ws", "pw", true));
+        assert!(!accepts(&config, "ws", "pw", false));
+        assert!(accepts(&config, "tcp", "pw", false));
+        assert!(!accepts(&config, "tcp", "pw", true));
+        assert!(!accepts(&config, "mqtt", "pw", false));
+        assert!(!accepts(&config, "mqtt", "pw", true));
+
+        config.no_auth_user = Some(public_key.clone());
+        assert!(
+            config
+                .authenticate_connect_for_transport(
+                    None,
+                    None,
+                    None,
+                    Some(&public_key),
+                    None,
+                    None,
+                    Some("nonce"),
+                    true,
+                )
+                .is_some()
+        );
+        assert!(
+            config
+                .authenticate_connect_for_transport(
+                    None,
+                    None,
+                    None,
+                    Some(&public_key),
+                    None,
+                    None,
+                    Some("nonce"),
+                    false,
+                )
+                .is_none()
+        );
+
+        let mut invalid = ServerConfig::default();
+        assert!(
+            invalid
+                .apply_config_text(
+                    "authorization { users: [ { user: \"x\", pass: \"p\", allowed_connection_types: [\"BOGUS\"] } ] }"
+                )
                 .is_err()
         );
     }

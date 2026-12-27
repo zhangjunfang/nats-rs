@@ -3,6 +3,15 @@
 验证日期：2026-12-28（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.418.0（用户/NKey allowed_connection_types，S53）
+
+- 代码：`src/config.rs` `UserConfig`/`NkeyUserConfig` 新增 `allowed_connection_types`，`parse_users` 支持 `allowed_connection_types`/`connection_types`/`clients` 的字符串或字符串数组、大小写归一、去重及 7 类校验；`connection_type_allowed` 空列表允许全部、TCP 匹配 STANDARD、WebSocket 匹配 WEBSOCKET；`authenticate_connect_for_transport(is_websocket)` 在 NKey、NKey no_auth_user、普通用户和全局 no_auth_user 路径执行检查；`authenticate_websocket` 传 true，TCP `authenticate_connect` 包装传 false；WebSocket auth override 克隆配置后保留全局 users/nkeys 列表。
+- 测试：`tests/websocket.rs` 18→19 集成：`allowed_connection_types_restrict_transport_and_match_reference_nats_server` 先断言候选，再与官方 nats-server v2.15.4 Windows 进程比较 14 个 normalized events（both/ws/tcp/mqtt/mixed 五用户 × TCP/WS、NKey WEBSOCKET × TCP/WS、全局 no_auth_user tcp × TCP/WS）。`src/config.rs` 新增 1 个 config 单测。
+- 环境：原生 Windows（rustc/cargo 1.101.0），无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s441-runtime`。
+- 结果：库单元 60、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 19、main 0；总 **441 passed / 0 failed**；参考差分 **295 passed / 0 failed，747 normalized events**（raw2 + official async-nats 293，S40–S325、S47–S53）。fmt/clippy/release build 通过。
+- 证据：`artifacts/verification/v0.418.0/native-windows/`（all-rust-tests、fmt、clippy、release-build、native-environment）。
+- 边界：只覆盖单账户普通用户/NKey 与当前存在的 TCP/WebSocket 传输；MQTT/leaf/in-process 等 7 类名称可解析但不代表对应传输已实现；JWT/operator/creds、account resolver、TLSMap/证书映射、bcrypt、auth callout、proxy_required、配置热重载、官方 filestore/集群/多账户未实现；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.417.0（WebSocket ping_interval 与监控投影，S52）
 
 - 代码：`src/config.rs` 新增 `WebsocketConfig.ping_interval`，`parse_websocket_block` 支持 duration 字符串（ns/us/ms/s/m/h/`0`）和整数秒，负数/非法值报错；`src/server.rs::run_client_session` 在 WebSocket session 且 WS 值非零时覆盖全局心跳，TCP 保持全局值并沿用候选 keepalive 首次 2s 截断+0..20% 抖动。`websocket_varz_json` 始终投影 `websocket` 对象（无配置 `{}`），字段为 host、实际监听 port（`-1` 取 `websocket_addr`）、no_auth_user、jwt_cookie、handshake_timeout(ns)、auth_timeout(秒，Go 风格数字)、no_tls、same_origin、allowed_origins、compression；不输出上游 `WebsocketOptsVarz` 不存在的 ping_interval。`register_client` 将 transport 标记写入 `ClientShared.is_websocket`，`/connz` 对 WS 客户端输出 `type:"websocket"`、TCP 输出 `"nats"`；不添加 `ConnInfo` 不存在的 websocket 布尔字段（该字段属于 `/leafz` 的 `LeafInfo`）。

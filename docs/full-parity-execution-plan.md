@@ -2,12 +2,19 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.417.0）
+## 已验证基线（v0.418.0）
 
-- Rust 测试 **439** 通过；参考差分 **294** 测试 / **733** normalized events；官方 async-nats harness **292** 个，S40–S325、S47–S52。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
+- Rust 测试 **441** 通过；参考差分 **295** 测试 / **747** normalized events；官方 async-nats harness **293** 个，S40–S325、S47–S53。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
 - 官方 reference 固定 nats-server v2.15.4 Windows 原生 exe，SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`。
-- 原生 Windows 干净证据在 `artifacts/verification/v0.417.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s439-runtime`；无 WSL/Kiri）。
+- 原生 Windows 干净证据在 `artifacts/verification/v0.418.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s441-runtime`；无 WSL/Kiri）。
 - v0.413.1 仅修复 v0.413.0 托管 CI 暴露的既有 background push 持久化测试竞态（ack_wait 250ms→2s，快照轮询上限 10s→15s），生产代码不变；能力边界与 S48 里程碑相同。
+
+### 里程碑（S53，用户/NKey allowed_connection_types）
+
+- **目标**：补齐用户/NKey 的建连类型 RBAC，解析 `allowed_connection_types` 家族并对 TCP/WebSocket 执行 STANDARD/WEBSOCKET 匹配；不实现 TLSMap/JWT/operator/auth callout/proxy_required 或其他传输。
+- **实现**：`UserConfig/NkeyUserConfig` 新增限制列表；`parse_allowed_connection_types` 支持 string/array、别名、大小写归一、7 类校验；`connection_type_allowed` + `authenticate_connect_for_transport(is_websocket)` 覆盖 NKey、NKey no_auth_user、普通用户与 no_auth_user；`authenticate_websocket` 传 true，TCP `authenticate_connect` 包装传 false。
+- **验证**：新增 1 个 websocket 集成（官方 async-nats 的 7 组 TCP/WS/NKey/no_auth_user 共 14 events 与官方 nats-server v2.15.4 一致）与 1 个 config 单测；库单元 60、总 441、ref 295/747、53 场景/265 图。
+- **边界**：只支持单账户普通用户/NKey 与 TCP/WebSocket；JWT/operator/creds、TLS 证书映射、bcrypt、auth callout、proxy_required、MQTT/leaf/in-process 传输及官方 filestore/集群/多账户未实现；**1.0 未达到**。
 
 ### 里程碑（S52，WebSocket ping_interval 与监控投影）
 

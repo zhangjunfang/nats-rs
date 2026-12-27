@@ -1,6 +1,6 @@
-# 架构与并发模型（v0.417.0）
+# 架构与并发模型（v0.418.0）
 
-> 当前增量为 v0.417.0（S52）：在 WebSocket 传输/压缩基础上，新增 `websocket.ping_interval` 解析与仅 WebSocket 生效的心跳覆盖（TCP 保持全局 `ping_interval`）；`/varz` 新增 `websocket` 配置对象投影（未配置为 `{}`，使用实际绑定端口、Duration ns/秒及 Go 风格数字），`/connz` 通过 `ClientShared.is_websocket` 将 WebSocket 客户端标为 `type:"websocket"`。不添加上游 `ConnInfo` 不存在的 websocket 布尔字段；`ws_connect_urls`/advertise/TLSMap 等未实现。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
+> 当前增量为 v0.418.0（S53）：普通用户与 NKey 用户新增 `allowed_connection_types`（别名 `connection_types`/`clients`），支持字符串/数组、大写归一和 7 类校验；TCP 按 `STANDARD`、WebSocket 按 `WEBSOCKET` 匹配，空列表允许全部。`authenticate_connect_for_transport(is_websocket)` 在 NKey、NKey `no_auth_user`、普通用户和普通 `no_auth_user` 路径执行限制，`authenticate_websocket` 传入 `true`，TCP 包装传入 `false`。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
 
 ## 模块
 
@@ -8,14 +8,14 @@
 |---|---|
 | `src/main.rs` | 解析 `-a/-p/-n/--max_payload/--max_control_line/--max_connect_line/-c/--user/--pass/--auth`；配置文件作为基础，再应用 CLI 覆盖；等待 Ctrl-C/SIGTERM。 |
 | `src/conf.rs` | 递归下降配置解析器：map/array/引号字符串/数字/布尔、注释，产出 `Value`。 |
-| `src/config.rs` | `ServerConfig` 默认值与归一化；`authorization { users/default_permissions/timeout }`（users 数组支持 `nkey` 条目）；`NkeyUserConfig`、`requires_nonce`、`authenticate_connect`；WS `authorization`/no_auth_user/cookie/auth_timeout/ping_interval 字段、`auth_override`、`validate_websocket_auth`、`websocket_auth_required`、`authenticate_websocket`；用户认证、权限 allow/deny 与过滤器覆盖判断；`websocket/ws` 配置子集解析（含 duration 字符串/整数秒心跳）。 |
+| `src/config.rs` | `ServerConfig` 默认值与归一化；`authorization { users/default_permissions/timeout }`（users 数组支持 `nkey` 条目与 `allowed_connection_types`，别名 `connection_types`/`clients`，字符串/数组解析、大写去重与 7 类校验）；`NkeyUserConfig`/`UserConfig.allowed_connection_types`、`requires_nonce`、`authenticate_connect`（TCP 包装）与 `authenticate_connect_for_transport(is_websocket)`；WS `authorization`/no_auth_user/cookie/auth_timeout/ping_interval 字段、`auth_override`、`validate_websocket_auth`、`websocket_auth_required`、`authenticate_websocket`；用户认证、权限 allow/deny 与过滤器覆盖判断；`websocket/ws` 配置子集解析。 |
 | `src/nkey.rs` | NKey 辅助：每连接 15 字符无填充 base64url nonce（11 字节随机），U 类型公钥校验（`nkeys 0.4.5`），nonce Ed25519 签名验证（base64url-no-pad 优先、标准 base64 回退）。 |
 | `src/tls.rs` | 用 rustls 从 PEM 证书/私钥与可选客户端 CA 构建 `BuiltTls`；支持 mTLS 校验、握手超时与 handshake-first 标志。 |
 | `src/protocol.rs` | 控制行到 `Command` 的纯函数解析；`parse_size` 与上游同样只接受 1..9 位十进制数字。 |
 | `src/subject.rs` | 订阅主题、字面发布主题校验（含 `*`、`>` 的整 token 规则）。 |
 | `src/sublist.rs` | 主题 token trie（`next`/`pwc`/`fwc`/`psubs`/按队列名分组的 `qsubs`）；literal subject front cache、count/inserts/removes/matches/cache_hits/genid、`SublistStats`、单条/批量移除的缓存失效。 |
 | `src/websocket.rs` | RFC 6455 HTTP Upgrade 握手、Sec-WebSocket-Accept、HTTP 错误响应、Nats-No-Masking、Origin 解析与 same_origin/allowed_origins 校验、101 自定义响应头、Cookie 头解析（`Upgraded.cookies`）、permessage-deflate 协商与 flate2 压缩/解压（无上下文接管，压缩上限 `min(max_payload*8,64MiB)`/解压上限 max_payload）、读帧校验/解掩码/分片、Ping/Pong/Close 控制帧、未掩码二进制写帧；入/出站 duplex 泵与 WsIo 启停。 |
-| `src/server.rs` | TCP/WebSocket 监听、连接任务与 TLS/WS 传输升级、认证门禁与超时、NKey INFO nonce/CONNECT nkey+sig+jwt 合并、权限快照/发布订阅检查/投递期 deny、keepalive 任务（WS `ping_interval` 非零覆盖全局）、连接/订阅上限、共享状态、发布路由、投递、自动退订、输出帧编码、HTTP monitoring（healthz/varz/connz）；`websocket_varz_json` 投影 websocket 配置对象，`ClientShared.is_websocket` 驱动 `/connz` 的 `type:"websocket"`；`websocket_accept_loop`/`websocket_client_task`/`register_client`/`run_client_session`。 |
+| `src/server.rs` | TCP/WebSocket 监听、连接任务与 TLS/WS 传输升级、认证门禁与超时、NKey INFO nonce/CONNECT nkey+sig+jwt 合并、WebSocket 路径经 `authenticate_websocket` 传递连接类型限制、TCP 路径经 `authenticate_connect` 使用 STANDARD、权限快照/发布订阅检查/投递期 deny、keepalive 任务（WS `ping_interval` 非零覆盖全局）、连接/订阅上限、共享状态、发布路由、投递、自动退订、输出帧编码、HTTP monitoring（healthz/varz/connz）；`websocket_varz_json` 投影 websocket 配置对象，`ClientShared.is_websocket` 驱动 `/connz` 的 `type:"websocket"`；`websocket_accept_loop`/`websocket_client_task`/`register_client`/`run_client_session`。 |
 
 ## 运行时结构
 
