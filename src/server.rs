@@ -4579,7 +4579,7 @@ fn js_consumer_next(
     if immediate_no_wait && delivered_count < batch {
         state.publish_internal_reply(reply, None, Some(b"NATS/1.0 404 No Messages\r\n\r\n"), b"");
     }
-    if max_bytes > 0 && delivered_count >= batch && bytes_left > 0 {
+    if allow_wait && max_bytes > 0 && delivered_count >= batch && bytes_left > 0 {
         let header = format!(
             "NATS/1.0 409 Batch Completed\r\nNats-Pending-Messages: 0\r\nNats-Pending-Bytes: {bytes_left}\r\n\r\n"
         );
@@ -4710,9 +4710,10 @@ fn js_service_pull_waiters(state: &mut State, stream_name: &str, consumer_name: 
         // Upstream delivers one message per delivery-loop iteration. When
         // several waiters are queued, a request that still has items left is
         // moved to the tail after that one message, giving round-robin
-        // service. Keep byte-limited requests on their existing path until
-        // per-waiter max_bytes cycling is implemented.
-        let round_robin_step = queued > 1 && requested_bytes == 0;
+        // service. Byte-limited waiters keep their remaining byte budget on
+        // each step; internal steps do not emit the terminal Batch Completed
+        // status because the original request may still be requeued.
+        let round_robin_step = queued > 1;
         let mut synthetic = serde_json::json!({
             "batch": if round_robin_step { 1 } else { requested },
             "max_bytes": requested_bytes

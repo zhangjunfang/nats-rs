@@ -1,6 +1,6 @@
-# 架构与并发模型（v0.360.0）
+# 架构与并发模型（v0.361.0）
 
-> 当前增量为 S295：`js_service_pull_waiters`在多个waiter且无max_bytes限制时改为逐消息轮转：合成请求batch1，front成功收到一条后remaining递减；若仍未完成则front移到队尾，继续服务下一waiter。单waiter部分batch保持原路径；有限max_bytes的多waiter轮转尚未实现。仅两个普通durable pull waiter/batch2有真实证据；溢出/优先策略预算排序、复杂过期/heartbeat、no_wait部分batch、真实pin/423/timer仍未实现。按更新目标只使用当前实体机原生Windows/官方Windows exe，无WSL/Kiri；CI runner为windows-latest。S294–S273修复继续保留。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
+> 当前增量为 S296：`js_service_pull_waiters`的queued>1逐消息轮转覆盖有max_bytes的waiter：每步合成batch1并使用该waiter当前remaining_bytes；内部步骤交付后剩余字节为正时不发送终止Batch Completed，外层按实际交付字节扣减预算，未完成则front移到back继续，预算归零/oversize走既有完成移除路径。真实客户端请求的Batch Completed行为保留。仅两个普通durable waiter、batch2、小消息充足预算有真实证据；精确字节边界/过大后续消息409、溢出/优先策略预算排序、复杂过期/heartbeat、no_wait部分batch、真实pin/423/timer仍未实现。按更新目标只用当前实体机原生Windows/官方Windows exe，无WSL/Kiri；CI runnerwindows-latest。S295–S273修复保留。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
 
 ## 模块
 

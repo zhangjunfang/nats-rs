@@ -76,11 +76,11 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 
 ## 当前版本
 
-- Rust 包/标签：`v0.360.0`
+- Rust 包/标签：`v0.361.0`
 - 行为目标：`nats-server v2.15.4`
 - 上游提交：`0045630c9d65e23d6173642b071d4c5d78d0de87`
 - INFO 中 `version` 字段：`2.15.4`，表示该协议兼容目标；Rust 产物版本由 `nats-rs --version` 报告。
-- 当前增量 S295：修复多个等待中部分batch请求的轮转交付。默认policy durable pull W1空队列时两个`batch:2`请求等待，发布jobs.one/two后参考每个waiter各得一条并继续等待；修复前第一waiter独占两条、第二饥饿。现队列>1且无max_bytes限制时service按上游逐消息交付，将仍未完成的front移到back继续。**仍仅当前实体机原生Windows/官方Windows exe验证，无WSL/Kiri；CI为windows-latest。** 有限max_bytes轮转、溢出/优先策略预算排序、复杂心跳/过期、no_wait部分batch、pin/423/timer仍未实现。依据、边界与计数见 [CHANGELOG](../CHANGELOG.md)、[就绪评估](release-1.0-readiness.md) 与 [追踪索引](traceability.md)。
+- 当前增量 S296：修复带`max_bytes`预算的多个部分batch waiter轮转。默认policy durable pull W1两个`{"batch":2,"max_bytes":1000,"expires":5s}`等待，发布jobs.one/two后参考各给一条并继续等待；修复前第一waiter独占两条、第二饥饿/收到终止状态。现queued>1一律逐条，携带各waiter当前剩余字节预算；内部步骤不误发Batch Completed，外层扣减预算并在未完成时轮转。**仅当前实体机原生Windows/官方Windows exe验证，无WSL/Kiri。** 精确max_bytes过大消息边界、优先策略预算排序、复杂心跳/过期、no_wait、pin/423/timer仍未实现。依据、边界与计数见 [CHANGELOG](../CHANGELOG.md)、[就绪评估](release-1.0-readiness.md) 与 [追踪索引](traceability.md)。
 - 历史逐版本 File consumer、retention、WorkQueue 与快照改动及边界以 [CHANGELOG](../CHANGELOG.md) 和各版验证证据为准；当前基线见文首版本与 [traceability.md](traceability.md)。
 - v0.1.0 至 v0.51.0 的场景文档与验证证据仍在仓库历史及各自 `artifacts/verification/` 目录中保留。
 - 未实现范围与后续轮次计划见[验证与覆盖边界](verification.md#未实现范围)。

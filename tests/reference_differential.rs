@@ -22726,6 +22726,8 @@ async fn run_official_workqueue_two_partial_batch_waiters_suite(
     c: u16,
     m: u16,
     d: &Path,
+    stage: &'static str,
+    request_payload: &'static [u8],
 ) -> Vec<Value> {
     let mut child = Command::new(binary);
     child
@@ -22786,7 +22788,7 @@ async fn run_official_workqueue_two_partial_batch_waiters_suite(
         .await
         .expect("subscribe second batch waiter");
     client.flush().await.expect("flush batch waiter inboxes");
-    let request = bytes::Bytes::from_static(br#"{"batch":2,"expires":5000000000}"#);
+    let request = bytes::Bytes::from_static(request_payload);
     for inbox in [first_inbox, second_inbox] {
         client
             .publish_with_reply("$JS.API.CONSUMER.MSG.NEXT.JOBS.W1", inbox, request.clone())
@@ -22829,7 +22831,7 @@ async fn run_official_workqueue_two_partial_batch_waiters_suite(
         .flatten();
     let info = w1.info().await.expect("W1 info after two partial batches");
     vec![json!({
-        "stage": "two_batch2_waiters_round_robin_partial_delivery",
+        "stage": stage,
         "empty_first": empty_first.as_ref().map(snapshot),
         "empty_second": empty_second.as_ref().map(snapshot),
         "first": first.as_ref().map(snapshot),
@@ -33816,6 +33818,8 @@ async fn s295_two_partial_batch2_waiters_share_messages_round_robin_official_nat
         p[0],
         p[1],
         &dir.join("reference"),
+        "two_batch2_waiters_round_robin_partial_delivery",
+        br#"{"batch":2,"expires":5000000000}"#,
     )
     .await;
     let b = run_official_workqueue_two_partial_batch_waiters_suite(
@@ -33823,6 +33827,8 @@ async fn s295_two_partial_batch2_waiters_share_messages_round_robin_official_nat
         p[2],
         p[3],
         &dir.join("candidate"),
+        "two_batch2_waiters_round_robin_partial_delivery",
+        br#"{"batch":2,"expires":5000000000}"#,
     )
     .await;
     let _ = std::fs::remove_dir_all(dir);
@@ -33848,6 +33854,54 @@ async fn s295_two_partial_batch2_waiters_share_messages_round_robin_official_nat
     assert_eq!(a[0]["consumer"]["num_waiting"], 2);
     eprintln!(
         "S295 WorkQueue JOBS Memory default-policy durable pull W1. Queue two raw JSON requests batch2 expires5s while empty. Publish jobs.one and jobs.two. Upstream pops one message per delivery cycle and requeues a still-pending waiter at the tail while another waiter exists: first waiter gets jobs.one, second gets jobs.two; each has remaining1 and stays waiting, no extra delivery. Final delivered2/2, ackfloor0/0, ackpending2, num_pending0, waiting2. Candidate before fix gives both messages to first waiter, starving second. Reference/candidate match: PASS (1 normalized event)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s296_two_partial_batch2_max_bytes_waiters_share_messages_round_robin_official_nats_rs_client_reference_differential()
+ {
+    let Some((r, c)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s296");
+    let p = four_ports();
+    let payload = br#"{"batch":2,"max_bytes":1000,"expires":5000000000}"#;
+    let stage = "two_batch2_max_bytes_waiters_round_robin_partial_delivery";
+    let a = run_official_workqueue_two_partial_batch_waiters_suite(
+        &r,
+        p[0],
+        p[1],
+        &dir.join("reference"),
+        stage,
+        payload,
+    )
+    .await;
+    let b = run_official_workqueue_two_partial_batch_waiters_suite(
+        &c,
+        p[2],
+        p[3],
+        &dir.join("candidate"),
+        stage,
+        payload,
+    )
+    .await;
+    let _ = std::fs::remove_dir_all(dir);
+    if a != b {
+        panic!("S296 mismatch: reference={a:#?} candidate={b:#?}");
+    }
+    assert_eq!(a[0]["first"]["subject"], "jobs.one");
+    assert_eq!(a[0]["first"]["payload"], "one");
+    assert_eq!(a[0]["second"]["subject"], "jobs.two");
+    assert_eq!(a[0]["second"]["payload"], "two");
+    assert_eq!(a[0]["first_extra"], Value::Null);
+    assert_eq!(a[0]["second_extra"], Value::Null);
+    assert_eq!(a[0]["consumer"]["delivered_stream"], 2);
+    assert_eq!(a[0]["consumer"]["delivered_consumer"], 2);
+    assert_eq!(a[0]["consumer"]["num_ack_pending"], 2);
+    assert_eq!(a[0]["consumer"]["num_pending"], 0);
+    assert_eq!(a[0]["consumer"]["num_waiting"], 2);
+    eprintln!(
+        "S296 WorkQueue JOBS Memory default-policy durable pull W1. Two raw JSON requests batch2 max_bytes1000 expires5s wait while empty. Publish jobs.one and jobs.two, each far below the byte budget. Upstream still delivers one message then requeues each unfinished waiter: first gets jobs.one, second gets jobs.two, both remain waiting with one message and positive byte budget. Final delivered2/2, ackfloor0/0, ackpending2, num_pending0, waiting2. Candidate before fix ignores max_bytes waiters for round-robin and lets first consume both. Reference/candidate match: PASS (1 normalized event)"
     );
 }
 

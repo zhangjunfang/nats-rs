@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.361.0] - 2026-12-27
+
+- **修复有max_bytes限制的多个部分batch waiter不公平（`src/server.rs`，S296）**：v0.360为避免内部合成batch1触发错误的409 `Batch Completed`，把`round_robin_step`限定为`requested_bytes==0`；因此有字节预算的多个waiter仍由front一次取完可用消息，后续waiter饥饿或收到终止状态。上游每个交付循环仍只取一条并检查该waiter的剩余字节预算，未完成且仍有队列时移到队尾。现queued>1的全部waiter均逐条轮转，合成请求携带该waiter当前`remaining_bytes`作max_bytes；内部service步骤（`allow_wait=false`）在交付后剩余字节仍为正时不发终止`409 Batch Completed`，真实客户端请求（`allow_wait=true`）原行为不变。外层继续按交付字节扣减waiter预算；预算归零/oversize时按既有完成路径移除，未完成则移到队尾继续。
+- **S296 官方 async-nats 参考差分**：将S295 helper参数化为请求payload/stage复用；Memory WorkQueue JOBS默认policy W1，空队列两个raw JSON `{"batch":2,"max_bytes":1000,"expires":5000000000}`等待；发布jobs.one/two（均远小于1000字节预算）。参考first waiter得jobs.one、second得jobs.two，各剩1条且字节预算仍为正，继续等待、无额外交付；最终delivered2/2、ackfloor0/0、ackpending2、num_pending0、waiting2。修复前v0.360第一waiter独占jobs.one/two，第二未获消息且收到终止状态，num_waiting0。修复后参考/候选一致，**1 normalized event PASS**；S270–S296定向27/27。
+- **验证与计数**：仅当前实体机原生Windows/官方Windows exe，无WSL/Kiri。Rust总 **366**（库单元38不变、reference differential258→259）、参考差分 **259/665**（raw2 + official async-nats 257，S40–S296）。S292–S296正向交付观察使用5000ms超时稳定性设置；预期无交付窗口保持短值。
+- **边界与门禁**：仅验证两个普通durable pull waiter、batch2、小消息且总字节预算充足时的逐条轮转；max_bytes精确边界/后续消息过大时的pending计数与409、overflow/prioritized完整预算排序、更多waiter复杂过期/heartbeat、no_wait组合、取消断连、pin/423/timer及P0仍缺；**1.0仍未达到**，多语言矩阵、集中重构、性能A/B后置门禁不启动。
+
 ## [0.360.0] - 2026-12-27
 
 - **修复多waiter部分batch交付不公平/后续请求饥饿（`src/server.rs`，S295）**：上游交付循环每次只取一条消息；`waitQueue.pop()`在请求仍有剩余且队列>1时把当前请求移到队尾，因此多个等待中的batch请求按消息轮转。v0.359的service一次调用`js_consumer_next`按front请求的完整remaining batch，可能把当时全部消息交给第一个请求，后续waiter无消息。现`js_service_pull_waiters`在队列>1、字节限制为0时采用`round_robin_step`：合成请求batch固定1；成功交付后front剩余扣减，若仍未完成则front移到back继续服务下一waiter。单waiter原有partial batch/expiry行为保持原路径；有限max_bytes的多waiter轮转仍未实现并保持旧路径。

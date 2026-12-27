@@ -3,6 +3,16 @@
 验证日期：2026-12-27（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.361.0（S296，max_bytes预算多waiter逐条轮转修复；仅当前实体机原生Windows）本轮记录
+
+- **执行方式**：只使用当前实体机原生Windows、官方Windows `nats-server.exe v2.15.4`与Rust测试；**本轮未运行WSL、未使用Kiri**。每轮新建`F:\DSH-code\.tmp\native-s296-runtime`作TEMP/TMP，各差分使用独立store目录与全新端口。
+- **范围与代码**：v0.360为避免内部合成batch1误触发409 Batch Completed，将round_robin_step限制为无max_bytes，导致有预算的多个waiter仍由front独占。`src/server.rs`现对queued>1全部waiter采用batch1逐条轮转，并携带该waiter当前remaining_bytes；`js_consumer_next`仅在真实客户端请求（allow_wait=true）交付达到batch且字节仍余时发Batch Completed，内部service步骤不误终止。外层按实际交付字节扣减预算，字节归零/oversize走既有完成移除，未完成front移到back继续。
+- **S296 先失败后修复**：将S295 helper参数化为payload/stage复用。Memory WorkQueue JOBS默认policy durable W1 explicit/instant/filter jobs.*；空队列入队两个raw JSON `{"batch":2,"max_bytes":1000,"expires":5000000000}`，发布jobs.one/two（均远小1000字节预算）。参考first waiter得jobs.one、second得jobs.two，各剩1条且预算正继续等待、无额外交付；delivered2/2、ackfloor0/0、ackpending2、pending0、waiting2。修复前v0.360第一waiter独占两条，第二未获真实消息而无ack reply的状态帧，waiting0。修复后一致，**1 normalized event PASS**；日志`native-windows/s296-before-fix.log`、`s296-after-fix.log`。
+- **定向回归**：S270–S296共27/27（s270–279=10、s280–289=10、s290–296=7）；另保留v0.360等待稳定性调整后的S290–S295 6/6日志。库单元总数保持38。
+- **原生 Windows 实体机回归**：rustc/cargo 1.101.0；重建候选bin；完整`cargo test --all-targets --locked`各目标 **38+0+6+15+8+20+17+259+3 = 366 passed / 0 failed**，`reference_differential`259/259（56.74s，真实启动官方Windows v2.15.4 exe与候选debug exe），共**665 normalized events**；`cargo fmt --all --check` exit0，`cargo clippy --all-targets --locked -- -D warnings` exit0。证据在`artifacts/verification/v0.361.0/native-windows/`；原生全量在manifest-only 0.360.0→0.361.0 bump之前。
+- **CI**：`.github/workflows/ci.yml`继续`windows-latest`原生验证并双SHA256校验官方Windows zip/exe，测试输出/证据上传至`artifacts/verification/v0.361.0`；提交后结果以最终报告为准，不重写历史tag。
+- **边界与门禁**：仅验证两个普通durable pull waiter、batch2、小消息且max_bytes总预算充足时的逐条轮转；精确max_bytes归零边界、后续消息过大时的pending计数/409、overflow/prioritized完整预算与排序、复杂过期/heartbeat、no_wait部分batch组合、取消/断连、真实pin/423/timer、Prioritized轮转、路由、File/TTL/真实filestore、断电与集群仍未实现。**1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.360.0（S295，多waiter部分batch逐消息轮转修复；仅当前实体机原生Windows）本轮记录
 
 - **执行方式**：只使用当前实体机原生Windows、官方Windows `nats-server.exe v2.15.4`与Rust测试；**本轮未运行WSL、未使用Kiri**。每轮新建`F:\DSH-code\.tmp\native-s295-runtime`作为TEMP/TMP，各差分使用独立store目录与全新端口，不重放旧store/配置。

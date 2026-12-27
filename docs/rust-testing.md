@@ -2,7 +2,7 @@
 
 用户目标在 v0.41.0 要求“测试代码使用 rust 语言”。本页记录 Rust 原生测试、Rust 外部参考差分 harness 与尚未迁移的旧 Python 辅助校验脚本的准确边界。
 
-> **最新状态（v0.360.0）**：全部 Rust 目标 **365 passed / 0 failed**（库单元38 + 授权6 + core15 + governance8 + TLS3 + JetStream20 + monitoring17 + reference differential258）；参考差分 **258 passed，664 normalized events**（2 raw Rust + 256 官方 async-nats harness，S40–S295）。参考与候选均为真实独立进程；按用户更新约束只使用当前实体机原生Windows与官方 nats-server v2.15.4 Windows exe，**未运行WSL、未使用Kiri**；证据在 `artifacts/verification/v0.360.0/`。S295修复多waiter无max_bytes部分batch逐消息轮转，S270–S295定向26/26。CI为`windows-latest`，SHA-256校验官方Windows zip/exe，原生fmt/clippy/build/Rust全量并上传证据。历史WSL/Kiri内容仅为历史记录。下文从 v0.41.0 起是历史记录，早期数量（如 v0.131.0 的193）不代表当前基线。
+> **最新状态（v0.361.0）**：全部 Rust 目标 **366 passed / 0 failed**（库单元38 + 授权6 + core15 + governance8 + TLS3 + JetStream20 + monitoring17 + reference differential259）；参考差分 **259 passed，665 normalized events**（2 raw Rust + 257 官方 async-nats harness，S40–S296）。参考与候选均为真实独立进程；按用户更新约束只使用当前实体机原生Windows与官方 nats-server v2.15.4 Windows exe，**未运行WSL、未使用Kiri**；证据在 `artifacts/verification/v0.361.0/`。S296修复带max_bytes预算的多waiter逐条轮转，S270–S296定向27/27。CI为`windows-latest`，SHA-256校验官方Windows zip/exe，原生fmt/clippy/build/Rust全量并上传证据。历史WSL/Kiri内容仅为历史记录。下文从 v0.41.0 起是历史记录，早期数量（如 v0.131.0 的193）不代表当前基线。
 
 ## 1. Rust 原生测试（主要测试代码）
 
