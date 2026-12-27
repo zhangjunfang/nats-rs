@@ -2,12 +2,18 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.361.0）
+## 已验证基线（v0.362.0）
 
-- Rust 测试 **366** 通过；参考差分 **259** 测试 / **665** normalized events；官方 async-nats harness **257** 个，S40–S296。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
+- Rust 测试 **367** 通过；参考差分 **260** 测试 / **666** normalized events；官方 async-nats harness **258** 个，S40–S297。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
 - 官方 reference 固定 nats-server v2.15.4，SHA256 `4ef06dde54af54896b9ea41baf3a1a72ff45ef7de4f345ea73e7d9f987086e7c`。
-- 干净 WSL 证据在 `artifacts/verification/v0.361.0/`。
+- 干净 WSL 证据在 `artifacts/verification/v0.362.0/`。
 - v0.167–v0.180见历史；v0.181–v0.183处理discard-new/rollup限制；v0.184实现max_bytes替换判定(S173)；v0.185–v0.188补purge相关证据；v0.189–v0.191扩展wildcard/多filter purge证据；v0.192/193补discard=new替换证据；v0.194实现deny_purge拒绝(S183)；v0.195实现deny_delete拒绝(S184)；v0.196/197实现sealed创建/purge/delete拒绝(S185/186)；v0.198实现不可解封及sealed配置规范化(S187)；v0.199实现deny flags不可取消(S188)；v0.200实现storage类型不可变(S189)；v0.201实现retention不可入/出WorkQueue(S190)；v0.202实现update非法discard_new_per_subject组合拒绝(S191)；v0.203实现create非法discard_new_per_subject组合拒绝(S192)；v0.204为update max_msgs_per_subject<=0分支补官方证据(S193)；v0.205实现allow_msg_ttl不可禁用(S194)；v0.206实现allow_msg_counter不可更改(S195)；v0.207实现allow_msg_schedules创建规范化与不可禁用(S196)；v0.208为schedules+discard=new互斥补官方证据(S197)；v0.209为allow_msg_counter true→false分支补官方证据(S198)；v0.210实现async persist_mode兼容性校验与persist_mode不可更改(S199)；v0.211为CREATE memory async persist拒绝补官方证据(S200)；v0.212为CREATE非正max_msgs_per_subject上限拒绝补官方证据(S201)；v0.213实现UPDATE启用schedules的rollup/purge规范化(S202)；v0.214为UPDATE启用schedules+discard=new互斥补官方证据(S203，无代码改动)。
+
+### 里程碑（S297，max_bytes预算耗尽与超限409多waiter覆盖，无生产代码改动）
+
+- **目标**：验证S296轮转后的精确预算计费、耗尽剩余预算、后续消息超限409及移除。
+- **官方async-nats参考差分**：默认policy W1两waiter batch3/max_bytes130/expires60s；发布jobs.a..e(1字节payload)。按轮转a/c给first、b/d给second；每条计费50，余30且pending messages1。jobs.e超限使两者各收到409 Message Size Exceeds MaxBytes/payload空/无ACK reply/pending messages1/bytes30，并移除waiter；jobs.e未交付。最终delivered4/4、ackpending4、num_pending1、waiting0。1 event PASS。
+- **验证与边界**：初稿误期望余18（沿用subject更长场景），参考/候选实际均30，纠正测试期望；v0.361生产已匹配，本轮无src改动。Rust **367**（unit38、ref260）、参考差分 **260/666**（raw2 + official async-nats258，S40–S297）。未验证预算恰为零而非超限、ACK/重投、overflow/prioritized预算排序、复杂过期/heartbeat、no_wait、pin/423/timer及P0，**1.0未达到**。
 
 ### 里程碑（S296，max_bytes预算多waiter逐条轮转修复）
 

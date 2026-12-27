@@ -1,8 +1,14 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-27（Asia/Shanghai）
-评估基线：`nats-rs v0.361.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.362.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.362.0 状态更新：max_bytes多waiter预算耗尽/超限409覆盖（S297，无生产代码改动）
+
+- **覆盖目标**：验证S296逐条轮转下预算计费、剩余预算、后续消息过大409及waiter移除。
+- **S297 官方 async-nats 参考差分**：默认policy W1两waiter `batch3,max_bytes130,expires60s`；逐条发布jobs.a..e(1字节payload)。轮转将a/c交first、b/d交second；每条计费50，各余30字节且pending messages1。jobs.e超过两者余量，各自收到409 Message Size Exceeds MaxBytes/空payload/无ACK reply/pending messages1/bytes30并被移除，jobs.e未交付；delivered4/4、ackpending4、num_pending1、waiting0。1 normalized event PASS。初稿误用18字节预期，探测确认参考/候选均30，仅纠正测试断言；v0.361生产已匹配，本轮无src改动。
+- **验证与边界**：仅当前实体机原生Windows/官方Windows exe，无WSL/Kiri。Rust总 **367**（unit38、ref260）、参考差分 **260/666**（raw2 + official async-nats258，S40–S297）。未验证预算恰为零而非超限、ACK/重投、overflow/prioritized预算排序、复杂过期/heartbeat、no_wait、pin/423/timer及P0，**仍未达到1.0**；多语言/重构/性能后置门禁不变。
 
 ## v0.361.0 状态更新：修复max_bytes预算多waiter轮转不公平（S296）
 
@@ -278,7 +284,7 @@
 
 **未达到 1.0 release；不创建 `v1.0.0` 标签或 release，继续 `0.x` 增量版本。**
 
-当前已对齐的是单节点内存子集和受限的 File storage 自定义JSON快照/计费/durable pull+push consumer 恢复子集，而不是 `nats-server v2.15.4` 的可替代实现。已通过官方 Rust `async-nats 0.53.0` 客户端的参考差分（S40–S296，257 个官方客户端 harness）证明已实现路径的协议/监控/状态机子集行为一致；但多个生产核心能力仍缺失，不能把子集零误差外推为全量 1:1。
+当前已对齐的是单节点内存子集和受限的 File storage 自定义JSON快照/计费/durable pull+push consumer 恢复子集，而不是 `nats-server v2.15.4` 的可替代实现。已通过官方 Rust `async-nats 0.53.0` 客户端的参考差分（S40–S297，258 个官方客户端 harness）证明已实现路径的协议/监控/状态机子集行为一致；但多个生产核心能力仍缺失，不能把子集零误差外推为全量 1:1。
 
 ## 门槛矩阵
 
@@ -299,7 +305,7 @@
 
 ## 执行门禁
 
-1. **当前已通过**：按更新约束仅使用当前实体机原生Windows；Rust原生测试 + 官方`async-nats 0.53.0`对官方`nats-server v2.15.4` Windows exe参考差分。本轮未用WSL/Kiri；证据在 `artifacts/verification/v0.361.0/`（历史版本的WSL/Kiri证据仅为历史记录）。
+1. **当前已通过**：按更新约束仅使用当前实体机原生Windows；Rust原生测试 + 官方`async-nats 0.53.0`对官方`nats-server v2.15.4` Windows exe参考差分。本轮未用WSL/Kiri；证据在 `artifacts/verification/v0.362.0/`（历史版本的WSL/Kiri证据仅为历史记录）。
 2. **1.0 前置**：补齐持久化、集群、完整 JetStream、完整账户安全/传输/配置与监控等 P0 能力，并用官方参考差分覆盖核心业务场景；在此之前不得把 `0.x` 或局部通过称为 1.0。
 3. **达到 1.0 后**：执行多语言官方客户端测试并修复暴露的问题；随后集中重构；之后执行性能 A/B 与各场景阈值，全部有干净可复现证据后再发布 `1.0.0`。
 4. 本评估不改变当前每轮的发布流程：保持 `0.x` 版本、代码/文档/标签同步、干净 WSL 验证、推送 GitHub。

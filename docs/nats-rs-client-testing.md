@@ -2,7 +2,7 @@
 
 用户目标新增“测试客户端使用 https://github.com/nats-io/nats.rs”。本项目使用该仓库发布的官方 Rust 客户端 **`async-nats 0.53.0`**（crates.io `repository=https://github.com/nats-io/nats.rs`，`rust-version=1.89.0`）作为测试客户端，不改写/不复制客户端实现。
 
-> **最新状态（v0.361.0）**：按用户约束只使用**当前实体机原生Windows**与官方Windows exe，**不运行WSL/Kiri**。官方 async-nats 定向参考差分已到 **S296 / 257 个官方客户端 harness**，加 2 个 raw Rust 差分共 **259 passed / 665 normalized events**；完整 Rust 目标 **366 passed / 0 failed**（库单元38）。S296验证两个默认policy durable pull的batch2/max_bytes1000 waiter：发布jobs.one/two后参考逐消息轮转，第一得one、第二得two，各剩1条且预算正继续等待（delivered2/2、ackpending2、waiting2）；修复前第一独占两条，第二饥饿/得到终止状态（1 event）。**本轮有生产代码修复**（有预算waiter逐条轮转与内部终止状态区分）；精确max_bytes边界、优先级预算、pin/423/timer仍未实现。边界见 [release-1.0-readiness.md](release-1.0-readiness.md)、[traceability.md](traceability.md)、[CHANGELOG](../CHANGELOG.md)。下文 v0.43.0 起各节是历史增量记录，不是当前基线。
+> **最新状态（v0.362.0）**：按用户约束只使用**当前实体机原生Windows**与官方Windows exe，**不运行WSL/Kiri**。官方 async-nats 定向参考差分已到 **S297 / 258 个官方客户端 harness**，加 2 个 raw Rust 差分共 **260 passed / 666 normalized events**；完整 Rust 目标 **367 passed / 0 failed**（库单元38）。S297用两个batch3/max_bytes130 waiter验证a/c与b/d轮转后各余30字节且pending1；jobs.e超限使两者各收到409 Message Size Exceeds MaxBytes/pending1/bytes30并被移除，jobs.e未交付（delivered4/4、ackpending4、pending1、waiting0）；v0.361实现已匹配，本轮无生产src改动（1 event）。边界见 [release-1.0-readiness.md](release-1.0-readiness.md)、[traceability.md](traceability.md)、[CHANGELOG](../CHANGELOG.md)。下文 v0.43.0 起各节是历史增量记录，不是当前基线。
 
 ## 依赖与范围
 

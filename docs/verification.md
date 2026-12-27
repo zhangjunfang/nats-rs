@@ -3,6 +3,16 @@
 验证日期：2026-12-27（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.362.0（S297，两个max_bytes预算waiter耗尽与超限409官方覆盖，无生产代码改动）本轮记录
+
+- **执行方式**：只使用当前实体机原生Windows、官方Windows `nats-server.exe v2.15.4`与Rust测试；**本轮未运行WSL、未使用Kiri**。每轮新建`F:\DSH-code\.tmp\native-s297-runtime`作TEMP/TMP，各差分使用独立store目录与全新端口。
+- **范围与结论**：本轮只新增官方typed/default-policy durable pull参考差分，**没有修改生产Rust源码**。v0.361 S296实现已正确匹配预算计费、耗尽后剩余预算、超限409及移除，无可宣称的新生产修复。
+- **S297 官方 async-nats参考差分**：Memory WorkQueue JOBS默认policy W1，两raw JSON `{"batch":3,"max_bytes":130,"expires":60000000000}`等待。逐条发布jobs.a..e（payload各1字节）：轮转first waiter得jobs.a/jobs.c、second得jobs.b/jobs.d（均正常MSG带ack reply）；每条计费50，各余30字节且pending messages1；jobs.e超过两者余量，各收到status409、description `Message Size Exceeds MaxBytes`、空payload、无ACK reply、`Nats-Pending-Messages:1`、`Nats-Pending-Bytes:30`并从waiter移除，jobs.e保持未交付。最终delivered4/4、ackpending4、num_pending1、waiting0。**1 normalized event PASS**。日志`native-windows/s297-pass.log`。
+- **测试期望纠错**：初稿误将剩余字节期望为18（沿用subject更长的既有orders.new场景），实际参考/候选均30；探测日志`native-windows/s297-initial-expected-bytes-correction.log`显示只有本地断言失败而非参考差分。修正断言为30后通过，不将初稿错误当生产缺陷。
+- **原生 Windows 实体机回归**：rustc/cargo 1.101.0；完整`cargo test --all-targets --locked`各目标 **38+0+6+15+8+20+17+260+3 = 367 passed / 0 failed**，`reference_differential`260/260（56.82s，真实启动官方Windows v2.15.4 exe与候选debug exe），共**666 normalized events**；`cargo fmt --all --check` exit0，`cargo clippy --all-targets --locked -- -D warnings` exit0。证据在`artifacts/verification/v0.362.0/native-windows/`；原生全量在manifest-only 0.361.0→0.362.0 bump之前，生产源码与v0.361.0相同。
+- **CI**：`.github/workflows/ci.yml`继续`windows-latest`原生验证、官方Windows zip/exe双SHA256、并发测试线程2、失败详细annotation并上传`artifacts/verification/v0.362.0`；提交后结果以最终报告为准，不重写历史tag。
+- **边界与门禁**：验证默认policy、两个waiter、batch3/max_bytes130、1字节payload的预算计费与超限409；未验证预算恰好耗尽为零且不超限、ACK/重投交互、overflow/prioritized完整预算与排序、复杂过期/heartbeat、no_wait部分batch组合、取消断连、真实pin/423/timer及P0。**1.0未达到**；多语言矩阵、集中重构、性能A/B后置门禁不启动。
+
 ## v0.361.0（S296，max_bytes预算多waiter逐条轮转修复；仅当前实体机原生Windows）本轮记录
 
 - **执行方式**：只使用当前实体机原生Windows、官方Windows `nats-server.exe v2.15.4`与Rust测试；**本轮未运行WSL、未使用Kiri**。每轮新建`F:\DSH-code\.tmp\native-s296-runtime`作TEMP/TMP，各差分使用独立store目录与全新端口。

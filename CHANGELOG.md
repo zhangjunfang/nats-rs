@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.362.0] - 2026-12-27
+
+- **S297 两个max_bytes预算waiter耗尽与超限409官方参考差分（无生产代码改动）**：验证S296带预算轮转后的精确耗尽与后续消息过大路径。Memory WorkQueue JOBS默认policy durable W1，两个raw JSON请求均`batch3,max_bytes130,expires60s`；逐条发布jobs.a..e（payload各1字节）。参考/候选按轮转把a/c交first waiter、b/d交second waiter；每条消息计费50（含subject/ack reply/payload等），每个waiter交付2条后余30字节预算且仍需1条。jobs.e超过两个waiter剩余预算：各自收到status409、description `Message Size Exceeds MaxBytes`、空payload、无ACK reply，Nats-Pending-Messages1、Nats-Pending-Bytes30，并从等待队列移除；jobs.e保持未交付。最终delivered4/4、ackpending4、num_pending1、waiting0。**1 normalized event PASS**；初稿误期望余18（沿用更长subject的既有场景），探测确认参考/候选均30，仅修正测试期望，不是生产差异。
+- **验证与计数**：仅当前实体机原生Windows/官方Windows exe，无WSL/Kiri。v0.361生产源码已正确匹配S297，本轮只新增测试；Rust总 **367**（库单元38、reference differential259→260）、参考差分 **260/666**（raw2 + official async-nats 258，S40–S297）。CI继续windows-latest原生、测试线程2、超时/过期稳定性设置并上传artifacts/verification/v0.362.0。
+- **边界与门禁**：验证默认policy、两个waiter、batch3/max_bytes130、1字节payload的预算计费与409；未验证多waiter max_bytes恰为零边界（预算恰好耗尽而不超限）、ACK/重投影响、overflow/prioritized预算排序、复杂过期/heartbeat、no_wait部分batch、取消断连、真实pin/423/timer及P0；**1.0仍未达到**，多语言矩阵、集中重构、性能A/B后置门禁不启动。
+
 ## [0.361.0] - 2026-12-27
 
 - **修复有max_bytes限制的多个部分batch waiter不公平（`src/server.rs`，S296）**：v0.360为避免内部合成batch1触发错误的409 `Batch Completed`，把`round_robin_step`限定为`requested_bytes==0`；因此有字节预算的多个waiter仍由front一次取完可用消息，后续waiter饥饿或收到终止状态。上游每个交付循环仍只取一条并检查该waiter的剩余字节预算，未完成且仍有队列时移到队尾。现queued>1的全部waiter均逐条轮转，合成请求携带该waiter当前`remaining_bytes`作max_bytes；内部service步骤（`allow_wait=false`）在交付后剩余字节仍为正时不发终止`409 Batch Completed`，真实客户端请求（`allow_wait=true`）原行为不变。外层继续按交付字节扣减waiter预算；预算归零/oversize时按既有完成路径移除，未完成则移到队尾继续。

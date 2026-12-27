@@ -22842,6 +22842,135 @@ async fn run_official_workqueue_two_partial_batch_waiters_suite(
     })]
 }
 
+async fn run_official_workqueue_two_max_bytes_exhaust_waiters_suite(
+    binary: &Path,
+    c: u16,
+    m: u16,
+    d: &Path,
+) -> Vec<Value> {
+    let mut child = Command::new(binary);
+    child
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &c.to_string(),
+            "-m",
+            &m.to_string(),
+            "--name",
+            "officialworkqueuebytelimit",
+            "--jetstream",
+            "--store_dir",
+            &d.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let _g = ChildGuard(
+        child
+            .spawn()
+            .unwrap_or_else(|e| panic!("start {}: {e}", binary.display())),
+    );
+    connect_with_timeout(c);
+    connect_with_timeout(m);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{c}"))
+        .await
+        .expect("connect");
+    let js = async_nats::jetstream::new(client.clone());
+    let stream = js
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "JOBS".into(),
+            subjects: vec!["jobs.*".into()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            retention: async_nats::jetstream::stream::RetentionPolicy::WorkQueue,
+            ..Default::default()
+        })
+        .await
+        .expect("create workqueue");
+    let mut w1: async_nats::jetstream::consumer::PullConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("W1".into()),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            filter_subject: "jobs.*".into(),
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            ..Default::default()
+        })
+        .await
+        .expect("default-policy W1");
+    let first_inbox = client.new_inbox();
+    let mut first_replies = client
+        .subscribe(first_inbox.clone())
+        .await
+        .expect("subscribe first byte-limit waiter");
+    let second_inbox = client.new_inbox();
+    let mut second_replies = client
+        .subscribe(second_inbox.clone())
+        .await
+        .expect("subscribe second byte-limit waiter");
+    client.flush().await.expect("flush byte-limit inboxes");
+    let request =
+        bytes::Bytes::from_static(br#"{"batch":3,"max_bytes":130,"expires":60000000000}"#);
+    for inbox in [first_inbox, second_inbox] {
+        client
+            .publish_with_reply("$JS.API.CONSUMER.MSG.NEXT.JOBS.W1", inbox, request.clone())
+            .await
+            .expect("publish byte-limit waiter");
+    }
+    client.flush().await.expect("flush byte-limit waiters");
+    for (name, payload) in [
+        ("jobs.a", b"a".as_slice()),
+        ("jobs.b", b"b".as_slice()),
+        ("jobs.c", b"c".as_slice()),
+        ("jobs.d", b"d".as_slice()),
+        ("jobs.e", b"e".as_slice()),
+    ] {
+        official_publish(&js, name, payload).await;
+    }
+    let snapshot = |message: &async_nats::Message| {
+        let headers = message.headers.as_ref();
+        json!({
+            "is_status": message.status.is_some(),
+            "subject": if message.status.is_some() { Value::Null } else { Value::String(message.subject.to_string()) },
+            "payload": String::from_utf8_lossy(&message.payload).into_owned(),
+            "status": message.status.map(|status| status.as_u16()),
+            "description": message.description,
+            "pending_messages": headers.and_then(|value| value.get("Nats-Pending-Messages")).map(|value| value.as_str().to_owned()),
+            "pending_bytes": headers.and_then(|value| value.get("Nats-Pending-Bytes")).map(|value| value.as_str().to_owned()),
+            "has_ack_reply": message.reply.is_some()
+        })
+    };
+    let mut first_messages = Vec::new();
+    let mut second_messages = Vec::new();
+    for slot in 0..3 {
+        let message = tokio::time::timeout(Duration::from_millis(10000), first_replies.next())
+            .await
+            .unwrap_or_else(|_| panic!("first byte-limit frame {slot} timed out"))
+            .expect("first byte-limit inbox ended early");
+        first_messages.push(snapshot(&message));
+        let message = tokio::time::timeout(Duration::from_millis(10000), second_replies.next())
+            .await
+            .unwrap_or_else(|_| panic!("second byte-limit frame {slot} timed out"))
+            .expect("second byte-limit inbox ended early");
+        second_messages.push(snapshot(&message));
+    }
+    let first_extra = tokio::time::timeout(Duration::from_millis(150), first_replies.next())
+        .await
+        .ok()
+        .flatten();
+    let second_extra = tokio::time::timeout(Duration::from_millis(150), second_replies.next())
+        .await
+        .ok()
+        .flatten();
+    let info = w1.info().await.expect("W1 info after byte exhaustion");
+    vec![json!({
+        "stage": "two_batch3_max_bytes130_waiters_exhaust_and_oversize",
+        "first": first_messages,
+        "second": second_messages,
+        "first_extra": first_extra.as_ref().map(snapshot),
+        "second_extra": second_extra.as_ref().map(snapshot),
+        "consumer": typed_consumer_snapshot(info)
+    })]
+}
+
 async fn run_official_workqueue_max_deliver_exhaust_suite(
     binary: &Path,
     c: u16,
@@ -33902,6 +34031,65 @@ async fn s296_two_partial_batch2_max_bytes_waiters_share_messages_round_robin_of
     assert_eq!(a[0]["consumer"]["num_waiting"], 2);
     eprintln!(
         "S296 WorkQueue JOBS Memory default-policy durable pull W1. Two raw JSON requests batch2 max_bytes1000 expires60s wait while empty. Publish jobs.one and jobs.two, each far below the byte budget. Upstream still delivers one message then requeues each unfinished waiter: first gets jobs.one, second gets jobs.two, both remain waiting with one message and positive byte budget. Final delivered2/2, ackfloor0/0, ackpending2, num_pending0, waiting2. Candidate before fix ignores max_bytes waiters for round-robin and lets first consume both. Reference/candidate match: PASS (1 normalized event)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s297_two_max_bytes_waiters_exhaust_budget_and_receive_oversize_status_official_nats_rs_client_reference_differential()
+ {
+    let Some((r, c)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s297");
+    let p = four_ports();
+    let a = run_official_workqueue_two_max_bytes_exhaust_waiters_suite(
+        &r,
+        p[0],
+        p[1],
+        &dir.join("reference"),
+    )
+    .await;
+    let b = run_official_workqueue_two_max_bytes_exhaust_waiters_suite(
+        &c,
+        p[2],
+        p[3],
+        &dir.join("candidate"),
+    )
+    .await;
+    let _ = std::fs::remove_dir_all(dir);
+    if a != b {
+        panic!("S297 mismatch: reference={a:#?} candidate={b:#?}");
+    }
+    assert_eq!(a[0]["first"][0]["subject"], "jobs.a");
+    assert_eq!(a[0]["first"][0]["payload"], "a");
+    assert_eq!(a[0]["first"][0]["has_ack_reply"], true);
+    assert_eq!(a[0]["first"][1]["subject"], "jobs.c");
+    assert_eq!(a[0]["first"][1]["payload"], "c");
+    assert_eq!(a[0]["first"][1]["has_ack_reply"], true);
+    assert_eq!(a[0]["second"][0]["subject"], "jobs.b");
+    assert_eq!(a[0]["second"][0]["payload"], "b");
+    assert_eq!(a[0]["second"][0]["has_ack_reply"], true);
+    assert_eq!(a[0]["second"][1]["subject"], "jobs.d");
+    assert_eq!(a[0]["second"][1]["payload"], "d");
+    assert_eq!(a[0]["second"][1]["has_ack_reply"], true);
+    for (inbox, name) in [("first", "first"), ("second", "second")] {
+        let rejected = &a[0][inbox][2];
+        assert_eq!(rejected["is_status"], true, "{name} third frame is status");
+        assert_eq!(rejected["status"], 409, "{name} status code");
+        assert_eq!(rejected["payload"], "", "{name} empty payload");
+        assert_eq!(rejected["pending_messages"], "1", "{name} pending messages");
+        assert_eq!(rejected["pending_bytes"], "30", "{name} pending bytes");
+        assert_eq!(rejected["has_ack_reply"], false, "{name} no ack reply");
+    }
+    assert_eq!(a[0]["first_extra"], Value::Null);
+    assert_eq!(a[0]["second_extra"], Value::Null);
+    assert_eq!(a[0]["consumer"]["delivered_stream"], 4);
+    assert_eq!(a[0]["consumer"]["delivered_consumer"], 4);
+    assert_eq!(a[0]["consumer"]["num_ack_pending"], 4);
+    assert_eq!(a[0]["consumer"]["num_pending"], 1);
+    assert_eq!(a[0]["consumer"]["num_waiting"], 0);
+    eprintln!(
+        "S297 WorkQueue JOBS Memory default-policy durable pull W1. Two raw JSON waiters batch3 max_bytes130 expires60s. Publish jobs.a..e small payloads one at a time: round-robin gives first waiter a then c (each message costs50 including subject/ack reply/data, remaining byte budget30 for one pending message), second gets b then d (also30/1). jobs.e exceeds both remaining budgets, so each waiter receives409 Message Size Exceeds MaxBytes with pending messages1/pending bytes30, no ACK reply and is removed. jobs.e remains undelivered. Final delivered4/4, ackpending4, num_pending1, waiting0. Reference/candidate match: PASS (1 normalized event)"
     );
 }
 
