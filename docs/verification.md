@@ -9,6 +9,7 @@
 - 修复（仅测试代码，生产 `src` 除测试模块外无改动）：该测试 `ack_wait` 250ms→2s（仍验证一次 ack_wait 到期重投与持久化），`wait_for_persisted_consumer_delivery` 轮询上限 10s→15s。定向测试连续 8 次通过（每次约 2.06–2.09s）。
 - 验证：v0.413.1 原生 Windows 全量重新通过：库单元 52、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 6、main 0，总 **420 passed / 0 failed**；参考差分 **290 passed / 0 failed，707 normalized events**（raw2 + official async-nats 288，S40–S325、S47、S48）；48 场景 / 240 图。fmt/clippy/release 构建通过；全新工作区干净 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s421-runtime`；无 WSL/Kiri。
 - 证据：`artifacts/verification/v0.413.1/native-windows/`（all-rust-tests、fmt、clippy、release-build、native-environment）。
+- 托管CI补证：v0.413.0 `main` run 52133382427 因测试竞态失败、标签 run 52133389203 成功；v0.413.1 `main` run 52134448225 与标签 run 52134457085 均 `completed successfully`（无 WSL/Kiri）；本机 release build 日志 `cargo-build-release-native-windows.log` 通过，`nats-rs 0.413.1` 二进制约 3.78MB。
 - 边界：与 v0.413.0 相同，仅 NKey 单账户用户认证子集；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.413.0（NKey 用户认证子集）
