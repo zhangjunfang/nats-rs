@@ -2,15 +2,15 @@
 
 用户目标新增“测试客户端使用 https://github.com/nats-io/nats.rs”。本项目使用该仓库发布的官方 Rust 客户端 **`async-nats 0.53.0`**（crates.io `repository=https://github.com/nats-io/nats.rs`，`rust-version=1.89.0`）作为测试客户端，不改写/不复制客户端实现。
 
-> **最新状态（v0.412.0）**：仅当前实体机原生Windows与官方Windows exe，**不运行WSL/Kiri**。官方 async-nats 定向参考差分到 **S325 + S47 / 287 个官方客户端 harness**，加2个raw Rust差分共 **289 passed / 698 normalized events**；完整Rust目标 **412 passed / 0 failed**（库单元49）。v0.412.0新增官方 async-nats `ws://`/`wss://` WebSocket 测试：headers pubsub、600000B 大载荷、request/reply、no responders；与官方 nats-server v2.15.4 进程的 4 个 WebSocket normalized events 全一致；wss 使用 rcgen 自签证书。仍非官方filestore/断电，WebSocket compression/origin/cookie/专属认证与监控投影未实现。边界见 [release-1.0-readiness.md](release-1.0-readiness.md)、[traceability.md](traceability.md)、[CHANGELOG](../CHANGELOG.md)。下文历史仅供追溯。
+> **最新状态（v0.413.0）**：仅当前实体机原生Windows与官方Windows exe，**不运行WSL/Kiri**。官方 async-nats 定向参考差分到 **S325 + S47 + S48 / 288 个官方客户端 harness**，加2个raw Rust差分共 **290 passed / 707 normalized events**；完整Rust目标 **420 passed / 0 failed**（库单元52）。v0.413.0新增官方 async-nats `ConnectOptions::with_nkey(seed)` 测试：发布订阅+headers+/connz authorized_user+/varz auth_required、no_auth_user NKey 免凭据、缺失/错误/未知签名与 nkey-only 普通 user/pass 拒绝；与官方 nats-server v2.15.4 进程 9 个 NKey normalized events 全一致。仍非官方filestore/断电，JWT/operator/多账户/creds 与 NKey 其余能力未实现。边界见 [release-1.0-readiness.md](release-1.0-readiness.md)、[traceability.md](traceability.md)、[CHANGELOG](../CHANGELOG.md)。下文历史仅供追溯。
 
 ## 依赖与范围
 
 - `Cargo.toml` `[dev-dependencies]`：
-  - `async-nats = { version = "0.53.0", default-features = false, features = ["ring", "jetstream", "server_2_10", "server_2_11", "server_2_12", "websockets"] }`（v0.412.0 为 WebSocket 测试加入 `websockets` feature，Cargo.lock 同步）
+  - `async-nats = { version = "0.53.0", default-features = false, features = ["ring", "jetstream", "nkeys", "server_2_10", "server_2_11", "server_2_12", "websockets"] }`（v0.412.0 加入 `websockets`，v0.413.0 加入 `nkeys`，Cargo.lock 同步）
   - `futures-util = "0.3"`（消费官方客户端 `messages()` Stream）
 - 只用于测试代码/验证；候选服务器 `nats-rs` 运行时不依赖 async-nats。
-- v0.412.0 之前官方客户端仅裁剪为 ring TLS + JetStream；现额外启用 `websockets`，kv/object-store/nkeys/harness 仍未启用。官方 typed JetStream API 仍可用。
+- v0.412.0 之前官方客户端仅裁剪为 ring TLS + JetStream；v0.412.0 额外启用 `websockets`，v0.413.0 额外启用 `nkeys`，kv/object-store/harness 仍未启用。官方 typed JetStream API 仍可用。
 
 ## Rust 测试（v0.43.0）
 

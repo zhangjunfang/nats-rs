@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use crate::conf::{self, Value};
+use crate::nkey;
 use crate::subject::{filter_covers, is_valid_subject, subject_matches_filter};
 
 /// Publish or subscribe permission lists for one user.
@@ -83,6 +84,13 @@ pub struct UserConfig {
     pub permissions: PermissionsConfig,
 }
 
+/// Public user NKey (`U...`) configuration entry with its permissions.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct NkeyUserConfig {
+    pub nkey: String,
+    pub permissions: PermissionsConfig,
+}
+
 #[derive(Debug, Clone)]
 pub struct TlsConfig {
     pub cert_file: PathBuf,
@@ -149,6 +157,8 @@ pub struct ServerConfig {
     pub no_auth_user: Option<String>,
     /// Multiple users from the `authorization { users: [...] }` block.
     pub users: Vec<UserConfig>,
+    /// Public NKey users from the same `users` array (`{ nkey: "U..." }`).
+    pub nkey_users: Vec<NkeyUserConfig>,
     pub tls: Option<TlsConfig>,
     /// Optional WebSocket listener (`websocket { ... }` / `ws { ... }`).
     pub websocket: Option<WebsocketConfig>,
@@ -181,6 +191,7 @@ impl Default for ServerConfig {
             auth_timeout: Duration::from_secs(2),
             no_auth_user: None,
             users: Vec::new(),
+            nkey_users: Vec::new(),
             tls: None,
             websocket: None,
             http_port: 0,
@@ -229,13 +240,24 @@ struct PendingUser {
     explicit_permissions: bool,
 }
 
+struct PendingNkeyUser {
+    config: NkeyUserConfig,
+    explicit_permissions: bool,
+}
+
 impl ServerConfig {
     /// Upstream `configureAuthorization` sets `auth_required` when simple
     /// auth fields or a users list are configured.
     pub fn auth_required(&self) -> bool {
         !self.users.is_empty()
+            || !self.nkey_users.is_empty()
             || nonempty(&self.auth_token).is_some()
             || nonempty(&self.username).is_some()
+    }
+
+    /// True when INFO must carry a per-connection nonce challenge.
+    pub fn requires_nonce(&self) -> bool {
+        !self.nkey_users.is_empty()
     }
 
     /// Authenticate a client's CONNECT credentials.
@@ -294,6 +316,77 @@ impl ServerConfig {
             return Some(PermissionsConfig::default());
         }
         None
+    }
+
+    /// Authenticate a CONNECT carrying username/password/token, NKey, JWT and
+    /// signature fields. Returns the authorized identity and permissions.
+    ///
+    /// The implemented NKey subset mirrors upstream order: any non-empty JWT
+    /// takes the unsupported operator/JWT path and fails; a non-empty NKey
+    /// selects the configured public user key and verifies its signature over
+    /// the INFO nonce unless it names `no_auth_user`; otherwise normal
+    /// users/simple authentication is used.
+    #[allow(clippy::too_many_arguments)]
+    pub fn authenticate_connect(
+        &self,
+        username: Option<&str>,
+        password: Option<&str>,
+        token: Option<&str>,
+        nkey_value: Option<&str>,
+        signature: Option<&str>,
+        jwt: Option<&str>,
+        nonce: Option<&str>,
+    ) -> Option<(Option<String>, PermissionsConfig)> {
+        if jwt.is_some_and(|value| !value.is_empty()) {
+            return None;
+        }
+        let nkey_value = nkey_value.filter(|value| !value.is_empty());
+        if !self.nkey_users.is_empty() {
+            if let Some(value) = nkey_value {
+                let user = self.nkey_users.iter().rev().find(|candidate| {
+                    constant_time_eq(candidate.nkey.as_bytes(), value.as_bytes())
+                })?;
+                let skip_signature = nonempty(&self.no_auth_user) == Some(value);
+                if !skip_signature
+                    && !nkey::verify_user_signature(
+                        &user.nkey,
+                        nonce.unwrap_or(""),
+                        signature.unwrap_or(""),
+                    )
+                {
+                    return None;
+                }
+                return Some((Some(user.nkey.clone()), user.permissions.clone()));
+            }
+            let no_credentials = username.unwrap_or("").is_empty()
+                && password.unwrap_or("").is_empty()
+                && token.unwrap_or("").is_empty();
+            if no_credentials {
+                if let Some(name) = nonempty(&self.no_auth_user) {
+                    if let Some(user) = self
+                        .nkey_users
+                        .iter()
+                        .rev()
+                        .find(|candidate| candidate.nkey == name)
+                    {
+                        return Some((Some(user.nkey.clone()), user.permissions.clone()));
+                    }
+                }
+            }
+            // With only NKey users configured there is no permissive fallback:
+            // arbitrary username/password credentials must not authorize.
+            if self.users.is_empty()
+                && nonempty(&self.auth_token).is_none()
+                && nonempty(&self.username).is_none()
+            {
+                return None;
+            }
+        }
+        let permissions = self.authenticate(username, password, token)?;
+        Some((
+            self.authorized_user_name(username, password, token),
+            permissions,
+        ))
     }
 
     pub fn credentials_match(
@@ -356,6 +449,7 @@ impl ServerConfig {
             .as_map()
             .ok_or_else(|| "authorization must be a map/block".to_owned())?;
         let mut pending_users: Vec<PendingUser> = Vec::new();
+        let mut pending_nkeys: Vec<PendingNkeyUser> = Vec::new();
         let mut default_permissions: Option<PermissionsConfig> = None;
         for (key, value) in entries {
             match key.to_ascii_lowercase().as_str() {
@@ -387,7 +481,7 @@ impl ServerConfig {
                     self.auth_timeout = duration;
                 }
                 "users" => {
-                    pending_users = self.parse_users(value)?;
+                    (pending_users, pending_nkeys) = self.parse_users(value)?;
                 }
                 "default_permission" | "default_permissions" | "permissions" => {
                     default_permissions = Some(parse_permissions(value)?);
@@ -405,26 +499,46 @@ impl ServerConfig {
                     user.config.permissions = default.clone();
                 }
             }
+            for user in &mut pending_nkeys {
+                if !user.explicit_permissions {
+                    user.config.permissions = default.clone();
+                }
+            }
+        }
+        for (index, user) in pending_nkeys.iter().enumerate() {
+            if pending_nkeys[..index]
+                .iter()
+                .any(|previous| previous.config.nkey == user.config.nkey)
+            {
+                return Err(format!("Duplicate nkey {:?} detected", user.config.nkey));
+            }
         }
         self.users = pending_users.into_iter().map(|user| user.config).collect();
+        self.nkey_users = pending_nkeys.into_iter().map(|user| user.config).collect();
         Ok(())
     }
 
-    fn parse_users(&self, value: &Value) -> Result<Vec<PendingUser>, String> {
+    fn parse_users(
+        &self,
+        value: &Value,
+    ) -> Result<(Vec<PendingUser>, Vec<PendingNkeyUser>), String> {
         let entries = value
             .as_array()
             .ok_or_else(|| "authorization.users must be an array".to_owned())?;
         let mut users = Vec::with_capacity(entries.len());
+        let mut nkeys = Vec::new();
         for (index, entry) in entries.iter().enumerate() {
             let fields = entry
                 .as_map()
                 .ok_or_else(|| format!("users[{index}] must be a map/object"))?;
             let mut user = UserConfig::default();
+            let mut nkey_value: Option<String> = None;
             let mut explicit_permissions = false;
             for (key, field_value) in fields {
                 match key.to_ascii_lowercase().as_str() {
                     "user" | "username" => user.username = expect_string(field_value, key)?,
                     "pass" | "password" => user.password = expect_string(field_value, key)?,
+                    "nkey" => nkey_value = Some(expect_string(field_value, key)?),
                     "permission" | "permissions" | "authorization" => {
                         user.permissions = parse_permissions(field_value)?;
                         explicit_permissions = true;
@@ -432,7 +546,6 @@ impl ServerConfig {
                     "allowed_connection_types"
                     | "connection_types"
                     | "clients"
-                    | "nkey"
                     | "proxy_required" => {
                         return Err(format!(
                             "users[{index}].{key} is not supported by this implementation"
@@ -443,6 +556,22 @@ impl ServerConfig {
                     }
                 }
             }
+            if let Some(nkey_value) = nkey_value {
+                if !user.username.is_empty() || !user.password.is_empty() {
+                    return Err("Nkey users do not take usernames or passwords".into());
+                }
+                if !nkey::is_valid_user_public_key(&nkey_value) {
+                    return Err("Not a valid public nkey for a user".into());
+                }
+                nkeys.push(PendingNkeyUser {
+                    config: NkeyUserConfig {
+                        nkey: nkey_value,
+                        permissions: user.permissions,
+                    },
+                    explicit_permissions,
+                });
+                continue;
+            }
             if user.username.is_empty() {
                 return Err(format!("users[{index}] requires a non-empty user"));
             }
@@ -451,7 +580,7 @@ impl ServerConfig {
                 explicit_permissions,
             });
         }
-        Ok(users)
+        Ok((users, nkeys))
     }
 
     /// Load the v0.3 configuration subset: top-level scalars plus an optional
@@ -546,12 +675,14 @@ impl ServerConfig {
             }
         }
         if let Some(name) = nonempty(&self.no_auth_user) {
-            if self.users.is_empty() {
+            if self.users.is_empty() && self.nkey_users.is_empty() {
                 return Err(format!(
                     "no_auth_user: \"{name}\" present, but users/nkeys are not defined"
                 ));
             }
-            if !self.users.iter().any(|user| user.username == name) {
+            if !self.users.iter().any(|user| user.username == name)
+                && !self.nkey_users.iter().any(|user| user.nkey == name)
+            {
                 return Err(format!(
                     "no_auth_user: \"{name}\" not present as user or nkey in authorization block or account configuration"
                 ));
@@ -1142,6 +1273,132 @@ mod tests {
         assert!(
             invalid
                 .apply_config_text("websocket { port: 8080 no_tls: \"yes\" }")
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn authorization_nkey_user_parses_validates_and_applies_defaults() {
+        use base64::Engine as _;
+        use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+
+        let key_pair = nkeys::KeyPair::new_user();
+        let public_key = key_pair.public_key();
+        let mut config = ServerConfig::default();
+        config
+            .apply_config_text(&format!(
+                r#"
+                authorization {{
+                    default_permissions: {{
+                        publish: ["orders.>"]
+                        subscribe: ["orders.>"]
+                    }}
+                    users: [
+                        {{ nkey: "{public_key}" }}
+                        {{ user: "alice", password: "secret" }}
+                    ]
+                }}
+                "#
+            ))
+            .unwrap();
+        assert!(config.auth_required());
+        assert!(config.requires_nonce());
+        assert_eq!(config.nkey_users.len(), 1);
+        assert_eq!(config.nkey_users[0].nkey, public_key);
+        assert!(
+            config.nkey_users[0]
+                .permissions
+                .allows_publish("orders.new")
+        );
+        assert!(
+            !config.nkey_users[0]
+                .permissions
+                .allows_publish("secret.new")
+        );
+
+        let nonce = "nonce-value";
+        let signature = URL_SAFE_NO_PAD.encode(key_pair.sign(nonce.as_bytes()).unwrap());
+        let (authorized, permissions) = config
+            .authenticate_connect(
+                None,
+                None,
+                None,
+                Some(&public_key),
+                Some(&signature),
+                None,
+                Some(nonce),
+            )
+            .expect("valid nkey signature authenticates");
+        assert_eq!(authorized.as_deref(), Some(public_key.as_str()));
+        assert!(permissions.allows_publish("orders.new"));
+        assert!(!permissions.allows_subscribe("secret.>"));
+        assert!(
+            config
+                .authenticate_connect(
+                    None,
+                    None,
+                    None,
+                    Some(&public_key),
+                    Some(&signature),
+                    None,
+                    Some("other-nonce"),
+                )
+                .is_none()
+        );
+        assert!(
+            config
+                .authenticate_connect(None, None, None, Some(&public_key), None, None, Some(nonce),)
+                .is_none()
+        );
+        assert!(
+            config
+                .authenticate_connect(None, None, None, None, None, Some("jwt"), None)
+                .is_none()
+        );
+        assert!(
+            config
+                .authenticate_connect(
+                    Some("alice"),
+                    Some("wrong"),
+                    None,
+                    None,
+                    None,
+                    None,
+                    Some(nonce)
+                )
+                .is_none()
+        );
+
+        let mut no_auth = ServerConfig::default();
+        no_auth
+            .apply_config_text(&format!(
+                r#"no_auth_user: "{public_key}"
+                authorization {{ users: [ {{ nkey: "{public_key}" }} ] }}"#
+            ))
+            .unwrap();
+        let (authorized, _) = no_auth
+            .authenticate_connect(None, None, None, None, None, None, Some(nonce))
+            .expect("no_auth_user nkey needs no signature");
+        assert_eq!(authorized.as_deref(), Some(public_key.as_str()));
+
+        let mut invalid = ServerConfig::default();
+        assert!(
+            invalid
+                .apply_config_text("authorization { users: [ { nkey: \"U-not-a-valid-key\" } ] }")
+                .is_err()
+        );
+        assert!(
+            invalid
+                .apply_config_text(&format!(
+                    "authorization {{ users: [ {{ nkey: \"{public_key}\", user: \"x\" }} ] }}"
+                ))
+                .is_err()
+        );
+        assert!(
+            invalid
+                .apply_config_text(&format!(
+                    "authorization {{ users: [ {{ nkey: \"{public_key}\" }} {{ nkey: \"{public_key}\" }} ] }}"
+                ))
                 .is_err()
         );
     }

@@ -2,6 +2,14 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.413.0] - 2026-12-27
+
+- **新增 NKey 用户认证（单服务器/单账户）**：`ServerConfig` 新增 `nkey_users: Vec<NkeyUserConfig>`，`authorization.users` 数组支持 `{ nkey: "U...", permissions... }` 条目；配置解析校验 U 类型公钥+CRC（`nkeys 0.4.5`）、拒绝同条目 `user`/`password`、应用 `default_permissions`、检测重复 NKey、`no_auth_user` 可指向已配置 NKey（原 users 校验兼容）；`auth_required()` 与新增 `requires_nonce()` 覆盖 NKey 配置。
+- **INFO nonce 与 CONNECT 验签**：新增 `src/nkey.rs`，每连接用 11 字节随机数生成 15 字符无填充 base64url nonce，仅初始 INFO 写入 `nonce`，CONNECT 后的 async INFO 不携带；`ClientOptions/ClientCredentials` 新增并合并 `nkey`/`sig`/`jwt` 字段（缺失/null 保留旧值，语义同 `json.Unmarshal`）。`authenticate_connect` 按上游顺序：JWT 非空走本实现未支持的 operator/JWT 路径并失败；NKey 非空时在 nkey_users 逆序查找并校验 Ed25519 签名（base64url-no-pad 优先，标准 base64 回退），匹配 `no_auth_user` 时跳过签名；无凭据且 `no_auth_user` 为 NKey 时免签名授权该 NKey；nkey-only 配置拒绝任意普通 user/pass 回退；混合配置可回退既有 users/token/simple 认证。NKey 成功后 `/connz?auth=1` 的 `authorized_user` 为公钥。
+- **依赖**：生产新增 `nkeys = "0.4"`（Cargo.lock 同步，解析后 0.4.5）；dev `async-nats` 增加 `nkeys` feature 以使用官方 `ConnectOptions::with_nkey(seed)`。
+- **验证**：新增 `tests/nkey_auth.rs` 5 个集成测试（官方 async-nats with_nkey 发布订阅+headers+/connz 公钥+/varz auth_required；经 WebSocket 传输用 with_nkey 发布订阅+/connz 公钥；no_auth_user NKey 免凭据；缺失/错误/未知签名与 nkey-only 普通 user/pass 拒绝；与官方 nats-server v2.15.4 Windows 进程 9 个 normalized events 差分：info、pubsub、request-reply、connz、varz、缺失签名、错误签名、未知 NKey、错误 user/pass）。`src/nkey.rs` 2 个单测 + config 1 个单测。库单元 49→52；总 Rust **420 passed / 0 failed**；参考差分 **290 passed / 0 failed，707 normalized events**（raw2 + official async-nats 288，S40–S325、S47、S48）；48 场景 / 240 图。原生 Windows 全量、fmt、clippy `-D warnings` 通过；干净工作区 TEMP `F:\DSH-code\.tmp\native-s419-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.413.0/native-windows/`。
+- **边界**：JWT/operator/多账户/解析器/creds 文件、NKey seed 配置与服务器/账户/叶子 NKey 身份、签名回调、allowed_connection_types/clients/proxy_required/auth_callout、TLS map/bcrypt/FIPS/后量子算法策略、nonce 计时窗口/跨连接重放策略未实现；`jwt` 非空直接失败。**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.412.0] - 2026-12-27
 
 - **新增 WebSocket 客户端传输（ws/wss）**：新增 `src/websocket.rs` 与独立 `websocket_accept_loop/websocket_client_task`；配置新增 `websocket`/`ws` 块子集 `host`/`net`、`port`（`-1` 随机、`0` 关闭）、`no_tls`、`compression`/`compress`、`handshake_timeout`（整数秒或 duration 字符串）。无 TLS 且 `no_tls=false` 返回 `websocket requires TLS configuration`；配置了 TLS 时即使 `no_tls=true` 也使用 wss（与上游一致）；`compression=true` 显式启动失败，不静默关闭。

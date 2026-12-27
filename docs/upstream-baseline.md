@@ -48,6 +48,7 @@ git -C nats-server describe --tags --exact-match
 | `server/consumer.go` | `93521cb76bf129e20dc1af2ed9472037b316405ac270331981c85c23255ee63b` |
 | `server/store.go` | `a0b6980123f2daf8ab7dc28616ada2a73b27e1f077e40e2df6f71a3ddbed452c` |
 | `server/websocket.go`（v0.412.0 新增审阅） | `05a607b72a33e5a1acd38bb388d3833479266fc5527eabb398ffe495930c75d2` |
+| `server/nkey.go`（v0.413.0 新增审阅） | `e84fb192ca6684855b3d74d9568cf71611ba385d6af1a94b4123e4dc3ae0b495` |
 
 ## 版本映射
 
@@ -55,7 +56,7 @@ git -C nats-server describe --tags --exact-match
 
 | 概念 | 值 | 位置/含义 |
 |---|---|---|
-| Rust 产物版本 | `0.412.0` | Cargo 包版本、`nats-rs --version`、Git 标签 `v0.412.0` |
+| Rust 产物版本 | `0.413.0` | Cargo 包版本、`nats-rs --version`、Git 标签 `v0.413.0` |
 | 被追踪的上游版本 | `2.15.4` | 文档基线、测试下载的官方二进制、Rust 常量 `TARGET_NATS_VERSION` |
 | 客户端 `INFO.version` | `2.15.4` | 协议兼容目标；客户端用该字段判断可用的 NATS 协议能力 |
 

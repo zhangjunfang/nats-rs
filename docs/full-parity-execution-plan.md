@@ -2,11 +2,18 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.412.0）
+## 已验证基线（v0.413.0）
 
-- Rust 测试 **412** 通过；参考差分 **289** 测试 / **698** normalized events；官方 async-nats harness **287** 个，S40–S325 与 S47。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
+- Rust 测试 **420** 通过；参考差分 **290** 测试 / **707** normalized events；官方 async-nats harness **288** 个，S40–S325、S47、S48。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
 - 官方 reference 固定 nats-server v2.15.4，SHA256 `4ef06dde54af54896b9ea41baf3a1a72ff45ef7de4f345ea73e7d9f987086e7c`。
-- 原生 Windows 干净证据在 `artifacts/verification/v0.412.0/`（使用工作区干净 TEMP/TMP；无 WSL/Kiri）。
+- 原生 Windows 干净证据在 `artifacts/verification/v0.413.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s419-runtime`；无 WSL/Kiri）。
+
+### 里程碑（S48，单服务器/单账户 NKey 用户认证）
+
+- **目标**：推进 P0 安全缺口，从 `authorization.users[].nkey` 公钥配置、per-connection INFO nonce 与 Ed25519 CONNECT 签名开始，不启动 JWT/operator/多账户，也不启动后置多语言/重构/性能门禁。
+- **实现**：`src/nkey.rs`（15 字符 nonce、U 类型公钥校验、签名验证）；`src/config.rs`（`NkeyUserConfig`/`nkey_users`/`requires_nonce`/`authenticate_connect`/nkey 条目解析/default_permissions/重复键/no_auth_user）；`src/server.rs`（register_client 生成 nonce、初始 INFO nonce、CONNECT nkey/sig/jwt 合并、认证顺序、/connz authorized_user）。
+- **验证**：官方 async-nats 0.53.0 `with_nkey(seed)` 通过并覆盖 headers pubsub+/connz+/varz；no_auth_user NKey；缺失/错误/未知签名与 nkey-only 普通 user/pass 拒绝；与官方 nats-server v2.15.4 进程 9 个 normalized events 一致；Rust 总 420、ref 290/707。
+- **边界**：JWT/operator/多账户/creds、NKey seed 与服务器/账户/叶子身份、签名回调、allowed_connection_types/clients/proxy_required/auth_callout、bcrypt/TLS map/FIPS/后量子、nonce 窗口/重放未实现；真实官方 filestore、复制/集群、完整协议/配置/热重载/监控仍为后续 P0；**1.0 未达到**。
 
 ### 里程碑（S47，WebSocket ws/wss 客户端传输首个真实子集）
 

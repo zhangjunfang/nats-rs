@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.412.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.413.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -69,6 +69,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 [tests/differential/monitoring_jsz_consumer_detail.py](../tests/differential/monitoring_jsz_consumer_detail.py) 对 S43 比较 JetStream on `/jsz?consumers=1` consumer_detail 共 **12 个归一化事件**：consumer创建后5 options + 首条交付/ACK/配置3 + 第二条交付/ACK/streams-config3 + 断开1；normalize server_id/now/config.max_*/store_dir/RFC3339 last_active/created/ts与stream/consumer名排序，其余完整对象精确。
 [tests/differential/monitoring_jsz_consumer_redelivery.py](../tests/differential/monitoring_jsz_consumer_redelivery.py) 对 S44 比较 NAK 重投 consumer_detail 共 **10 个归一化事件**：create + first-delivery + NAK-before-redelivery + NAK-redelivery(+config) + ACK-redelivery + second-delivery + ACK-second + after-ack-second-streams-consumers-config + disconnect；only server_id/now/config max/store_dir/RFC3339/name排序归一化。
 [tests/websocket.rs](../tests/websocket.rs) 对 S47 使用官方 `async-nats 0.53.0`（启用 `websockets` feature）分别以 `ws://` 连接官方 nats-server v2.15.4 进程与候选 WebSocket 监听器，比较 **4 个归一化事件**：headers pubsub、request/reply、no responders 错误、300000 字节大载荷（长度/校验和/首尾字节）；候选另通过 ws 发布订阅/600000B/request-reply/no responders、wss 自签证书、原始握手校验/掩码错误/分片/控制帧共 6 个 Rust 集成测试。
+[tests/nkey_auth.rs](../tests/nkey_auth.rs) 对 S48 使用官方 `async-nats 0.53.0`（启用 `nkeys` feature）`ConnectOptions::with_nkey(seed)` 分别连接官方 nats-server v2.15.4 进程与候选，比较 **9 个归一化事件**：INFO（version/proto/headers/auth_required/nonce 长度与 base64url 字符集）、headers pubsub、request-reply、`/connz?auth=1` authorized_user、`/varz` auth_required、缺失签名/错误签名/未知 NKey 的 `-ERR 'Authorization Violation'`、nkey-only 服务器错误 user/pass；候选另通过 no_auth_user NKey 等 4 个 Rust 集成测试。
 
 ## 总表
 
@@ -119,6 +120,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 | S43 Monitoring `/jsz` JetStream-on consumer_detail | `server/monitor.go` accountDetail optConsumers/optCfg；`server/consumer.go` ConsumerInfo/SequenceInfo.Info/LastActive/num counters；`server/jetstream_api.go` pull不计API counters | `src/server.rs` JsConsumer last_active/ack_last_active；交付路径与js_ack更新；js_consumer_json条件last_active；jsz_json consumer_detail/config target metadata过滤；wrapper仅Some响应计数 | `tests/monitoring.rs` 17（S42测试扩展consumer_detail与两次pull/ACK断言，总114）；单元32；差分12事件；interop12检查；Kiri9；S42回归 | 12事件全字段一致（仅server_id/now/machine max/store_dir/RFC3339/server名排序归一化）；create后delivered0/0 pending2；hello未ACK delivered1/1+last_active ackpending1 pending1；ACK后ack_floor1/1+last_active pending1；world!!未ACK delivered2/2 ackpending1 pending0；ACK后floor2/2；pull/ACK API保持2/0 | **部分对齐**：durable pull consumer create→pull→explicit ACK；push、持续waiting、NAK/ack_wait重投、pause/priority、更新删除、direct consumer、cluster/file/Raft/mirror等未实现 |
 | S44 Monitoring `/jsz` JetStream-on NAK redelivery | `server/monitor.go` accountDetail consumer.info；`server/consumer.go` NAK/redelivery/pending deliveries/rdc/NumRedelivered/last_active；`server/jetstream_api.go` pull/NAK/ACK不计API counters | `src/server.rs` 复用 JsConsumer pending.deliveries/redeliver_at,last_active/ack_last_active,js_ack -NAK分支；js_consumer_json num_redelivered/pending/last_active；无新增服务端分支 | `tests/monitoring.rs` 17（新增 jsz_consumer_detail_tracks_nak_redelivery，总114）；单元32；差分10事件；interop10检查；S43/S42回归；Kiri9 | 10事件全字段一致：create delivered0/0 pending2；hello delivered1/1+last_active；NAK未重投不变；重投 delivered2/1 num_redelivered1 pending1；ACK重投 floor2/1 redelivered0 pending1；world!! delivered3/2 pending0；ACK floor3/2 pending0；API保持2/0 | **部分对齐**：仅单pending立即NAK重投；ack_wait超时/多次NAK/max_deliver/延迟NAK/多pending聚合/push/waiting/no_wait/heartbeat/consumer更新删除/direct/cluster/file/Raft/mirror等未实现 |
 | S47 WebSocket ws/wss 客户端传输 | `server/websocket.go`（`wsUpgrade`/`wsAcceptKey`/`wsReadLoop`/`wsHandleControlFrame`/`wsCollapsePtoNB`）；`server/server.go:startWebsocketServer`；`server/opts.go:parseWebsocket/validateWebsocketOptions`；`client.go:createWSClient` INFO host/port | `src/websocket.rs:upgrade/handshake/ws_accept_key/read_frames` 与读/写泵；`src/server.rs:websocket_accept_loop/websocket_client_task/register_client/run_client_session`；`src/config.rs:WebsocketConfig/parse_websocket_block` | `tests/websocket.rs` 6 个集成（官方 async-nats ws/wss + 参考差分 + 原始握手/帧）；`src/websocket.rs` 2 个单测；config 1 个单测 | 与官方 v2.15.4 进程 4 normalized events 全一致：pubsub/header、request-reply、no responders、300000B 大载荷 | **部分对齐**：仅 ws/wss 客户端基础传输；compression/permessage-deflate、origin/headers/cookies/专属认证、advertise/connect_urls、ping_interval、监控投影、MQTT/leaf-over-WS 未实现 |
+| S48 NKey 用户认证 | `server/opts.go:parseAuthorization/parseUsers`；`server/nkey.go:nonceRequired/generateNonce`；`server/server.go:createClientEx` 初始 INFO nonce；`server/auth.go:processClientOrLeafAuthentication/verifyAuthNonce`；`server/client.go:getRawAuthUser` | `src/nkey.rs:generate_nonce/is_valid_user_public_key/verify_user_signature`；`src/config.rs:NkeyUserConfig/requires_nonce/authenticate_connect/parse_users`；`src/server.rs:register_client/info_bytes_at/ClientOptions/Connect` | `tests/nkey_auth.rs` 5 集成（官方 async-nats with_nkey、no_auth_user、负向签名、参考进程 9 events 差分）；`src/nkey.rs` 2 单测；config 1 单测 | 9 events 全一致：info、pubsub、request-reply、connz、varz、缺失签名、错误签名、未知 NKey、错误 user/pass | **部分对齐**：单服务器/单账户 NKey 公钥用户认证；JWT/operator/多账户/creds、NKey 其余身份、签名回调、bcrypt/TLS map/FIPS/后量子、nonce 窗口等未实现 |
 
 ## 逐场景证据索引
 
@@ -711,13 +713,21 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - 验证：`tests/websocket.rs` 6 集成（官方 async-nats 0.53.0 ws/wss、与官方 nats-server v2.15.4 进程 4 normalized events 差分、原始握手/掩码/分片/控制帧）；`src/websocket.rs` 2 单测；config 1 单测；库单元 46→49、总 412、参考差分 289/698；原生 Windows 全量通过，使用工作区干净 TEMP/TMP，无 WSL/Kiri。
 - 明确差异：仅 ws/wss 客户端基础传输；permessage-deflate 压缩、origin/headers/cookies/专属认证与 auth_timeout、advertise/connect_urls、WebSocket ping_interval、浏览器分帧/出站合并、/varz /connz WebSocket 投影、MQTT-over-WS、LeafNode-over-WS 未实现；HTTP 错误正文为简版；单帧 64MiB 上限。不是完整 nats-server v2.15.4 1:1，1.0 未达到。
 
+### S48
+
+- 上游：`server/opts.go` `parseAuthorization`/`parseUsers`；`server/nkey.go` `nonceRequired`/`generateNonce`；`server/server.go` `createClientEx` 初始 INFO nonce；`server/auth.go` `processClientOrLeafAuthentication`/`verifyAuthNonce`；`server/client.go` `getRawAuthUser`。
+- Rust：`src/nkey.rs:generate_nonce/is_valid_user_public_key/verify_user_signature`；`src/config.rs:NkeyUserConfig/requires_nonce/authenticate_connect/parse_users`；`src/server.rs:register_client/info_bytes_at/ClientOptions/Connect 分支`。
+- 图与说明：[S48-nkey-user-authentication.md](scenarios/S48-nkey-user-authentication.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
+- 验证：`tests/nkey_auth.rs` 5 集成（官方 async-nats with_nkey、no_auth_user NKey、错误/缺失/未知签名、官方 nats-server v2.15.4 进程 9 events 差分）；`src/nkey.rs` 2 单测；config 1 单测；库单元 49→52、总 420、参考差分 290/707；原生 Windows 全量通过，使用全新工作区干净 TEMP/TMP，无 WSL/Kiri。
+- 明确差异：仅单服务器/单账户 NKey 公钥用户认证；JWT/operator/多账户/creds、NKey seed 配置/服务器/账户/叶子身份、签名回调、allowed_connection_types/clients/proxy_required/auth_callout、bcrypt/TLS map/FIPS/后量子、nonce 窗口/重放等未实现。不是完整 nats-server v2.15.4 1:1，1.0 未达到。
+
 ## 非场景性的版本追踪
 
 | 要求 | 实现/证据 |
 |---|---|
-| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.412.0`；`VERSION` 文件同步为 `0.412.0` |
+| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.413.0`；`VERSION` 文件同步为 `0.413.0` |
 | 上游目标版本 | `TARGET_NATS_VERSION="2.15.4"`，`INFO.version="2.15.4"` |
-| Git 标签 | `v0.412.0`（v0.1.0 至 v0.411.0 历史标签保留） |
+| Git 标签 | `v0.413.0`（v0.1.0 至 v0.412.0 历史标签保留） |
 | 变更记录 | [CHANGELOG.md](../CHANGELOG.md) |
 | 文档同步检查 | `scripts/check-version.sh` 校验 Cargo/VERSION/CHANGELOG/文档存在同一版本 |
 | 干净环境证据 | [verification.md](verification.md)；`artifacts/verification/v0.54.0/`；旧版本证据保留于各自版本目录 |
@@ -2063,4 +2073,5 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S45 图表补充（S309–S325 族）**：新增 [JetStream redelivery 与 max_bytes 精确预算](scenarios/S45-jetstream-redelivery-budget.md)，含业务流程图、逻辑流程图、数据流程图、参考/候选时序图及判定表；现已纳入S318/S319一次+WPI续期、S320/S321带/不带max_bytes的expires408，以及S322–S325显式+TERM后pending移除/floor推进与保留waiter预算接收新消息的结果。只描述已测默认 policy 两个 pull waiter 子集，不增加其覆盖声明。文档场景计数44→45、图220→224；不另增代码测试计数。
 - **S46 图表补充（v0.393–v0.399自定义快照）**：[S46](scenarios/S46-custom-json-snapshot-durability.md) 含业务/逻辑/数据/时序四图，记录损坏快照失败关闭、公开Server::start传播、后台到期重投revision dirty保存，以及pull/push真实重启恢复验证；明确非官方filestore或断电兼容。文档场景45→46、图224→228。
 - **S47 图表补充（v0.412.0 WebSocket 传输）**：新增 [S47 WebSocket 传输](scenarios/S47-websocket-transport.md)，含业务流程图、逻辑流程图、数据流程图、nats-server v2.15.4 时序图与 nats-rs 时序图，及上游→Rust 对应表和已测/未测边界。S45/S46 同步拆分出独立的参考/候选时序图，使 47 个场景均为 5 图；文档场景 46→47、图 228→235。真实新增 `src/websocket.rs`、配置/监听器集成与 6 个集成/3 个单元测试；`scripts/check-version.sh` 场景数更新为 47。
-- **当前验证基线**：`nats-rs 0.412.0`；Rust 总 **412 passed / 0 failed**；参考差分 **289 passed / 0 failed，698 normalized events**（raw2 + official async-nats 287，S40–S325 与 S47）；47 场景 / 235 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 52129797062 与标签 `v0.412.0` run 52129827233 均成功；结果仍为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。
+- **S48 图表补充（v0.413.0 NKey 用户认证）**：新增 [S48 NKey 用户认证](scenarios/S48-nkey-user-authentication.md)，含业务流程图、逻辑流程图、数据流程图、nats-server v2.15.4 时序图与 nats-rs 时序图，及上游→Rust 对应表和已测/未测边界。文档场景 47→48、图 235→240；真实新增 `src/nkey.rs`、`NkeyUserConfig`/`authenticate_connect`、`tests/nkey_auth.rs` 5 集成与 3 单测。
+- **当前验证基线**：`nats-rs 0.413.0`；Rust 总 **420 passed / 0 failed**；参考差分 **290 passed / 0 failed，707 normalized events**（raw2 + official async-nats 288，S40–S325、S47、S48）；48 场景 / 240 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。

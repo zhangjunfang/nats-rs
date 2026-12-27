@@ -23,6 +23,7 @@ use tokio::sync::{mpsc, watch};
 use tokio::task::{JoinHandle, JoinSet};
 
 use crate::config::{PermissionsConfig, ServerConfig};
+use crate::nkey;
 use crate::protocol::{Command, ParseCommandError, control_arg_len, parse_command};
 use crate::subject::{
     filter_covers, is_valid_literal_subject, is_valid_subject, subject_matches_filter,
@@ -300,11 +301,26 @@ struct InfoJson<'a> {
     connect_info: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     remote_account: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    nonce: Option<&'a str>,
 }
 
 impl ServerShared {
-    fn info_bytes(&self, client_id: u64, client_ip: &str, connect_info: bool) -> Bytes {
-        self.info_bytes_at(client_id, client_ip, connect_info, &self.host, self.port)
+    fn info_bytes(
+        &self,
+        client_id: u64,
+        client_ip: &str,
+        connect_info: bool,
+        nonce: Option<&str>,
+    ) -> Bytes {
+        self.info_bytes_at(
+            client_id,
+            client_ip,
+            connect_info,
+            &self.host,
+            self.port,
+            nonce,
+        )
     }
 
     fn info_bytes_at(
@@ -314,6 +330,7 @@ impl ServerShared {
         connect_info: bool,
         host: &str,
         port: u16,
+        nonce: Option<&str>,
     ) -> Bytes {
         let info = InfoJson {
             server_id: &self.server_id,
@@ -341,6 +358,7 @@ impl ServerShared {
             client_ip: Some(client_ip),
             connect_info: connect_info.then_some(true),
             remote_account: connect_info.then_some("$G"),
+            nonce: (!connect_info).then_some(nonce).flatten(),
         };
         let json = serde_json::to_string(&info).expect("INFO serialization cannot fail");
         // Upstream `generateInfoJSON` joins INFO, JSON, and CRLF with a
@@ -1011,12 +1029,19 @@ struct ClientShared {
     out_bytes: AtomicU64,
     meta: Mutex<ClientMeta>,
     credentials: Mutex<ClientCredentials>,
+    /// Per-connection INFO challenge used by NKey CONNECT signatures.
+    nonce: Option<String>,
     permissions: Mutex<PermissionsConfig>,
     authorized_user: Mutex<Option<String>>,
 }
 
 impl ClientShared {
-    fn new(id: u64, peer: SocketAddr, tx: mpsc::UnboundedSender<Bytes>) -> Self {
+    fn new(
+        id: u64,
+        peer: SocketAddr,
+        tx: mpsc::UnboundedSender<Bytes>,
+        nonce: Option<String>,
+    ) -> Self {
         // `defaultOpts` in nats-server v2.15.4 is
         // ClientOpts{Verbose:true, Pedantic:true, Echo:true}.
         Self {
@@ -1042,6 +1067,7 @@ impl ClientShared {
             out_bytes: AtomicU64::new(0),
             meta: Mutex::new(ClientMeta::default()),
             credentials: Mutex::new(ClientCredentials::default()),
+            nonce,
             permissions: Mutex::new(PermissionsConfig::default()),
             authorized_user: Mutex::new(None),
         }
@@ -1096,6 +1122,9 @@ struct ClientCredentials {
     username: Option<String>,
     password: Option<String>,
     token: Option<String>,
+    nkey: Option<String>,
+    signature: Option<String>,
+    jwt: Option<String>,
 }
 
 #[derive(Clone)]
@@ -1109,6 +1138,9 @@ struct ClientOptions {
     username: Option<String>,
     password: Option<String>,
     token: Option<String>,
+    nkey: Option<String>,
+    signature: Option<String>,
+    jwt: Option<String>,
     name: Option<String>,
     lang: Option<String>,
     version: Option<String>,
@@ -1126,6 +1158,9 @@ impl Default for ClientOptions {
             username: None,
             password: None,
             token: None,
+            nkey: None,
+            signature: None,
+            jwt: None,
             name: None,
             lang: None,
             version: None,
@@ -1154,6 +1189,9 @@ fn load_options(client: &ClientShared) -> ClientOptions {
         username: credentials.username,
         password: credentials.password,
         token: credentials.token,
+        nkey: credentials.nkey,
+        signature: credentials.signature,
+        jwt: credentials.jwt,
         name: meta.name,
         lang: meta.lang,
         version: meta.version,
@@ -1176,6 +1214,9 @@ fn store_options(client: &ClientShared, options: &ClientOptions) {
     credentials.username = options.username.clone();
     credentials.password = options.password.clone();
     credentials.token = options.token.clone();
+    credentials.nkey = options.nkey.clone();
+    credentials.signature = options.signature.clone();
+    credentials.jwt = options.jwt.clone();
     *client
         .meta
         .lock()
@@ -1246,14 +1287,10 @@ fn parse_connect_options(raw: &str, mut options: ClientOptions) -> Result<Client
         let mut ignored = false;
         json_bool(&map, key, &mut ignored)?;
     }
-    for key in [
-        "nkey",
-        "jwt",
-        "sig",
-        "account",
-        "remote_account",
-        "proxy_sig",
-    ] {
+    json_string(&map, "nkey", &mut options.nkey)?;
+    json_string(&map, "sig", &mut options.signature)?;
+    json_string(&map, "jwt", &mut options.jwt)?;
+    for key in ["account", "remote_account", "proxy_sig"] {
         validate_string_field(&map, key)?;
     }
     json_string(&map, "name", &mut options.name)?;
@@ -1346,7 +1383,8 @@ fn register_client(
     let cid = state.next_cid;
     state.next_cid = state.next_cid.wrapping_add(1);
     state.total_connections = state.total_connections.saturating_add(1);
-    let client = Arc::new(ClientShared::new(cid, peer, tx));
+    let nonce = shared.config.requires_nonce().then(nkey::generate_nonce);
+    let client = Arc::new(ClientShared::new(cid, peer, tx, nonce));
     let limit = shared.config.max_connections;
     let rejected = limit < 0 || (limit > 0 && state.clients.len() as i64 >= limit);
     if !rejected {
@@ -1411,6 +1449,7 @@ async fn websocket_client_task(
         false,
         &websocket.host.to_string(),
         websocket_addr.port(),
+        client.nonce.as_deref(),
     );
     if rejected {
         let (_, mut write_half) = tokio::io::split(upgraded.io);
@@ -1523,7 +1562,7 @@ async fn client_task(
     let (tx, rx) = mpsc::unbounded_channel::<Bytes>();
 
     let (cid, client, rejected) = register_client(&shared, peer, tx.clone());
-    let info = shared.info_bytes(cid, &peer_ip, false);
+    let info = shared.info_bytes(cid, &peer_ip, false, client.nonce.as_deref());
     if rejected {
         // Upstream sends the initial INFO before checking MaxConn, then emits
         // `-ERR 'maximum connections exceeded'` and closes without adding the
@@ -1713,7 +1752,7 @@ async fn run_client_session(
                 };
                 let _ = client.tx.send(Bytes::from_static(PONG));
                 if send_connect_info {
-                    let _ = client.tx.send(shared.info_bytes(cid, &peer_ip, true));
+                    let _ = client.tx.send(shared.info_bytes(cid, &peer_ip, true, None));
                 }
             }
             Command::Pong => {
@@ -1737,20 +1776,20 @@ async fn run_client_session(
                 store_options(&client, &options);
                 client.connect_received.store(true, Ordering::Release);
 
-                let Some(permissions) = shared.config.authenticate(
+                let Some((authorized_user, permissions)) = shared.config.authenticate_connect(
                     options.username.as_deref(),
                     options.password.as_deref(),
                     options.token.as_deref(),
+                    options.nkey.as_deref(),
+                    options.signature.as_deref(),
+                    options.jwt.as_deref(),
+                    client.nonce.as_deref(),
                 ) else {
                     send_error(&client, "Authorization Violation");
                     break;
                 };
                 client.set_permissions(permissions);
-                client.set_authorized_user(shared.config.authorized_user_name(
-                    options.username.as_deref(),
-                    options.password.as_deref(),
-                    options.token.as_deref(),
-                ));
+                client.set_authorized_user(authorized_user);
                 authorized = true;
 
                 // ClientProtoZero..=ClientProtoInfo in v2.15.4 are 0..=1.

@@ -64,6 +64,7 @@
 | S45 | JetStream durable pull 等待请求的 redelivery 与 `max_bytes` 精确预算：到期/显式NAK/延迟NAK/WPI续期/TERM后余额保留、408/409 pending headers、多 waiter 逐条轮转 | [S45](scenarios/S45-jetstream-redelivery-budget.md) | S309–S325 已差分；仅 Memory WorkQueue `JOBS`/`W1` 指定控制组合，其余重投/优先级/File/集群未覆盖 |
 | S46 | 自定义 File Stream JSON 快照：损坏/未知版本拒绝启动、file consumer/pending/限速预留持久化、写失败 pending 与后台指数退避、优雅关闭最终提交 | [S46](scenarios/S46-custom-json-snapshot-durability.md) | v0.393–v0.411 部分持久化安全/恢复子集；自定义JSON，非官方filestore，无断电/回滚/跨实现兼容 |
 | S47 | WebSocket 客户端传输（ws/wss）：HTTP Upgrade、Sec-WebSocket-Accept、Nats-No-Masking、掩码/分片/Ping-Pong/Close、复用 NATS 会话与 INFO host/port | [S47](scenarios/S47-websocket-transport.md) | v0.412.0 首个 WebSocket 子集；官方 async-nats ws/wss 与参考差分核心事件通过；compression/origin/cookie/专属认证/监控投影/MQTT/leaf 未实现 |
+| S48 | NKey 用户认证：`authorization.users[].nkey`、15 字符 INFO nonce、CONNECT nkey/sig Ed25519 验签、权限/default_permissions、`no_auth_user` NKey、/connz authorized_user | [S48](scenarios/S48-nkey-user-authentication.md) | v0.413.0 单服务器/单账户公钥用户 NKey 子集；官方 async-nats with_nkey 与 nats-server v2.15.4 进程 9 events 差分通过；JWT/operator/多账户/creds/NKey 其余能力未实现 |
 
 ## 每份场景文档的图
 
@@ -79,11 +80,11 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 
 ## 当前版本
 
-- Rust 包/标签：`v0.412.0`
+- Rust 包/标签：`v0.413.0`
 - 行为目标：`nats-server v2.15.4`
 - 上游提交：`0045630c9d65e23d6173642b071d4c5d78d0de87`
 - INFO 中 `version` 字段：`2.15.4`，表示该协议兼容目标；Rust 产物版本由 `nats-rs --version` 报告。
-- 当前增量 v0.412.0（S47）：新增独立 WebSocket 监听器与 `websocket {}` 配置子集（host/net、port、no_tls、compression、handshake_timeout），实现 RFC 6455 握手、掩码约束/`Nats-No-Masking`、分片重组、Ping/Pong/Close、ws/wss 与 64KiB 入/出站 duplex 泵；客户端 NATS 业务复用 `run_client_session`。官方 `async-nats 0.53.0` ws/wss 客户端通过，且与官方 nats-server v2.15.4 在 pubsub/header、request-reply、no responders、300000B 大载荷 4 个事件一致。仅原生Windows/官方Windows exe，无WSL/Kiri。permessage-deflate、origin/cookie/专属认证、监控 WebSocket 字段、MQTT/leaf-over-WS 仍未实现；**1.0 未达到**。依据、边界与计数见 [CHANGELOG](../CHANGELOG.md)、[就绪评估](release-1.0-readiness.md) 与 [追踪索引](traceability.md)。
+- 当前增量 v0.413.0（S48）：新增单服务器/单账户 NKey 公钥用户认证，`authorization.users` 支持 `nkey` 条目、权限/default_permissions、重复键校验与 `no_auth_user` NKey；每连接初始 INFO 下发 15 字符 base64url nonce，CONNECT `nkey`/`sig` 通过 `nkeys 0.4.5` 做 Ed25519 验签，`/connz?auth=1` 投影 NKey 公钥。官方 `async-nats 0.53.0` `with_nkey` 客户端通过，并与官方 nats-server v2.15.4 进程 9 个 normalized events 一致（info、pubsub、request-reply、connz、varz、缺失/错误签名、未知 NKey、错误 user/pass）。库单元 49→52，总 Rust 420，参考差分 290/707，48 场景/240 图。仅原生Windows/官方Windows exe，无WSL/Kiri。JWT/operator/多账户/creds、NKey 账户/服务端身份、nonce 窗口等其余能力未实现；**1.0 未达到**。依据、边界与计数见 [CHANGELOG](../CHANGELOG.md)、[就绪评估](release-1.0-readiness.md) 与 [追踪索引](traceability.md)。
 - 历史逐版本 File consumer、retention、WorkQueue 与快照改动及边界以 [CHANGELOG](../CHANGELOG.md) 和各版验证证据为准；当前基线见文首版本与 [traceability.md](traceability.md)。
 - v0.1.0 至 v0.51.0 的场景文档与验证证据仍在仓库历史及各自 `artifacts/verification/` 目录中保留。
 - 未实现范围与后续轮次计划见[验证与覆盖边界](verification.md#未实现范围)。

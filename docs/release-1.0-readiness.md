@@ -1,8 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-27（Asia/Shanghai）
-评估基线：`nats-rs v0.412.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.413.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.413.0 状态更新：单服务器/单账户 NKey 用户认证子集（生产新增 + 测试）
+
+- **已实现**：`authorization.users[].nkey` 解析为 `NkeyUserConfig`，校验 U 类型公钥/CRC、拒绝同条目 user/password、应用 default_permissions、重复 NKey 检测、`no_auth_user` 可指向 NKey；`auth_required()`/`requires_nonce()` 覆盖 NKey。每连接用 11 字节随机数生成 15 字符无填充 base64url nonce，仅初始 INFO 携带（connect_info async INFO 不带）；CONNECT 解析/合并 `nkey`/`sig`/`jwt`；`authenticate_connect` 按 JWT→NKey→no_auth_user→users/token/simple 顺序，NKey 用 `nkeys 0.4.5` 校验 Ed25519 签名（base64url-no-pad 优先、标准 base64 回退），NKey==no_auth_user 免签名，无凭据 no_auth_user 为 NKey 时免签名授权，nkey-only 服务器拒绝任意普通 user/pass；`/connz?auth=1` authorized_user 投影 NKey 公钥。
+- **验证**：新增 `tests/nkey_auth.rs` 5 个集成测试全部通过：官方 async-nats 0.53.0 `ConnectOptions::with_nkey(seed)` 发布订阅+headers+/connz 公钥+/varz auth_required；经 WebSocket 传输用 with_nkey 发布订阅+/connz 公钥；no_auth_user NKey 免凭据；缺失/错误/未知签名与 nkey-only 普通 user/pass 拒绝；与官方 nats-server v2.15.4 Windows 进程 9 个 normalized events 逐事件一致。`src/nkey.rs` 2 个单测 + config 1 个单测。
+- **计数**：库单元 49→52；总 Rust **420 passed / 0 failed**；参考差分 **290 passed / 0 failed，707 normalized events**（raw2 + official async-nats 288）；48 场景 / 240 图。fmt、clippy `-D warnings` 通过；仅原生 Windows / 官方 Windows exe，无 WSL/Kiri；使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s419-runtime`。证据 `artifacts/verification/v0.413.0/`。
+- **仍未达到 1.0**：JWT/operator/多账户/账户解析器/creds 文件、NKey seed 配置与服务器/账户/叶子 NKey 身份、签名回调、allowed_connection_types/clients/proxy_required/auth_callout、TLS map/bcrypt/FIPS/后量子算法策略、nonce 计时窗口/跨连接重放策略未实现；`jwt` 非空直接认证失败。真实官方 filestore、集群/复制、完整协议/配置/热重载/监控仍是 P0；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.412.0 状态更新：首个 WebSocket 客户端传输（ws/wss）子集（生产新增 + 测试）
 
@@ -519,7 +526,7 @@
 
 **未达到 1.0 release；不创建 `v1.0.0` 标签或 release，继续 `0.x` 增量版本。**
 
-当前已对齐的是单节点内存子集、受限的 File storage 自定义JSON快照/计费/durable pull+push consumer 恢复子集，以及 v0.412.0 的 WebSocket ws/wss 最小传输子集，而不是 `nats-server v2.15.4` 的可替代实现。已通过官方 Rust `async-nats 0.53.0` 客户端的参考差分（S40–S325 与 S47，287 个官方客户端 harness）证明已实现路径的协议/监控/状态机/WebSocket 传输子集行为一致；但多个生产核心能力仍缺失，不能把子集零误差外推为全量 1:1。
+当前已对齐的是单节点内存子集、受限的 File storage 自定义JSON快照/计费/durable pull+push consumer 恢复子集、v0.412.0 的 WebSocket ws/wss 最小传输子集，以及 v0.413.0 的单服务器/单账户 NKey 公钥用户认证子集，而不是 `nats-server v2.15.4` 的可替代实现。已通过官方 Rust `async-nats 0.53.0` 客户端的参考差分（S40–S325、S47、S48，288 个官方客户端 harness）证明已实现路径的协议/监控/状态机/WebSocket 传输/NKey 认证子集行为一致；但多个生产核心能力仍缺失，不能把子集零误差外推为全量 1:1。
 
 ## 门槛矩阵
 
@@ -531,7 +538,7 @@
 | KV / Object Store | 内存 KV 基础 put/get/delete/purge/watch/history 子集 | 完整 KV 语义、历史/监听恢复、对象存储、直接读取高级路径 | S20/S23/S25/S28 文档，仍为子集 |
 | 持久化 | 自定义version1 JSON原子快照（临时文件写入、sync_all、rename、Unix目录fsync）；包含file stream消息、序列及consumer投影/pending；重启加载；损坏或未知版本拒绝启动 | 官方filestore块/WAL/索引/压缩兼容、真实断电与写失败恢复、配额/加密/平台存储、完整消费者动态状态 | **部分子集，不是官方filestore兼容**；见v0.393.0生产修复及v0.394.0公开启动测试 |
 | 集群/拓扑 | 无 routes、gateways、leafnodes、Raft/meta/placement | 与上游兼容的集群、复制、leader 迁移、脑裂/恢复、拓扑监控 | 监控仅空拓扑骨架 |
-| 多账户/安全 | 单默认账户 + users/no_auth_user/allow-deny 子集 | nkey/JWT/operator/account resolver、bcrypt、auth callout、多账户、导入导出/映射 | 未实现 |
+| 多账户/安全 | 单默认账户 + users/no_auth_user/allow-deny 子集；v0.413.0 新增单账户 NKey 公钥用户认证与 nonce 签名、nkey no_auth_user 子集 | JWT/operator/account resolver、creds、NKey 其余身份、bcrypt、auth callout、多账户、导入导出/映射 | 部分实现（S48）；其余未实现 |
 | 传输 | TCP + TLS 客户端端口子集；v0.412.0 新增 ws/wss 客户端 WebSocket 最小传输子集（握手/掩码/分片/控制帧） | 完整 WebSocket 选项/压缩/origin/cookie/专属认证/监控投影、MQTT、route/leaf/gateway TLS、OCSP/CRL/高级 TLS、热重载 | 部分实现（S47）；其余未实现 |
 | 监控/运维 | healthz/varz/connz/accountz/subsz/jsz 子集，部分状态显式 501 | 完整投影/端点/系统统计/HTTP 认证/HTTPS、lame duck、信号控制、配置热重载 | [verification](verification.md) |
 | 性能 | 仅零散 smoke/历史基准记录，未建立 1.0 阈值矩阵 | 完成官方多语言客户端兼容后，按场景做 Rust vs Go A/B 阈值、资源/尾延迟/长稳 | 未进入正式 A/B 阶段 |

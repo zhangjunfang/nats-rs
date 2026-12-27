@@ -3,6 +3,15 @@
 验证日期：2026-12-27（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.413.0（NKey 用户认证子集）
+
+- 代码：新增 `src/nkey.rs`（15 字符 base64url nonce、U 类型公钥校验、Ed25519 验签）；`src/config.rs` 新增 `NkeyUserConfig`、`nkey_users`、`requires_nonce`、`authenticate_connect` 与 `authorization.users[].nkey` 解析/default_permissions/重复 NKey/no_auth_user 校验；`src/server.rs` 在 `register_client` 生成 nonce、初始 INFO 携带 `nonce`（connect_info async INFO 不带）、CONNECT 合并 `nkey`/`sig`/`jwt` 字段、认证改走 `authenticate_connect`、`/connz` 投影 NKey 公钥。生产新增 `nkeys 0.4.5`，dev async-nats 增加 `nkeys` feature。
+- 测试：新增 `tests/nkey_auth.rs` 5 个集成（官方 async-nats 0.53.0 `ConnectOptions::with_nkey(seed)` 发布订阅+headers+/connz 公钥+/varz auth_required；经 WebSocket 传输用 with_nkey 发布订阅+/connz 公钥；no_auth_user NKey 免凭据；缺失/错误/未知签名与 nkey-only 普通 user/pass 拒绝；官方 nats-server v2.15.4 Windows 进程 9 normalized events 差分：info、pubsub、request-reply、connz、varz、缺失签名、错误签名、未知 NKey、错误 user/pass）。`src/nkey.rs` 2 个单测；config 1 个单测。
+- 环境：当前实体机原生 Windows（rustc/cargo 1.101.0），无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s419-runtime`。
+- 结果：库单元 52、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 认证 5、参考差分 288、TLS 3、WebSocket 6、main 0；总 **420 passed / 0 failed**；参考差分 **290 passed / 0 failed，707 normalized events**（raw2 + official async-nats 288，S40–S325、S47、S48）。`cargo fmt --all --check`、`cargo clippy --all-targets --locked -- -D warnings` 通过。
+- 证据：`artifacts/verification/v0.413.0/native-windows/all-rust-tests-native-windows.log`、`cargo-fmt-native-windows.log`、`cargo-clippy-native-windows.log`、`native-environment.txt`。
+- 边界：JWT/operator/多账户/creds、NKey seed 配置与服务器/账户/叶子身份、签名回调、allowed_connection_types/clients/proxy_required/auth_callout、bcrypt/TLS map/FIPS/后量子、nonce 窗口/重放未实现；`jwt` 非空直接失败。**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.412.0（首个 WebSocket ws/wss 客户端传输子集）
 
 - 代码：新增 `src/websocket.rs`（RFC 6455 握手/accept key/HTTP 错误/Nats-No-Masking/掩码/分片/Ping/Pong/Close/未掩码二进制写帧）、`websocket {}` 配置子集、`websocket_accept_loop`/`websocket_client_task`，并从 `client_task` 抽取 `register_client`/`run_client_session` 复用 NATS 会话。`Cargo.toml` 新增生产依赖 `sha1 0.10`，dev `async-nats` 增加 `websockets` feature（Cargo.lock 同步）。
