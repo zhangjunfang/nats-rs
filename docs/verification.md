@@ -3,6 +3,10 @@
 验证日期：2026-12-27（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.399.0（仅测试扩展：push后台重投持久化状态经真实重启恢复）
+
+- 扩展`background_push_redelivery_is_persisted_before_shutdown`：读快照P1 delivered2/pending1/deliveries2后，同store_dir公开Server::start重启；async-nats typed恢复EVENTS/P1并读取info，断言delivered.consumer_sequence2、num_ack_pending1、num_redelivered1，shutdown后清理。无新增生产行为、库单元42/总399/ref288/694不变。原生全量各目标 **42+0+6+15+8+20+17+288+3=399 passed/0 failed**；参考差分288/288、62.33s、**694 normalized events**；fmt、clippy通过。临时目录`F:\DSH-code\.tmp\native-s332-runtime`，独立store/新端口；全量早于manifest-only bump。仅原生Windows/官方exe无WSL/Kiri，仍自定义JSON非官方filestore/真实断电，**1.0未达到**。
+
 ## v0.398.0 托管CI补证：push后台重投持久化测试与全量原生任务成功
 
 - v0.398.0推送run52092188071、标签run52092228922均completed successfully；native windows-latest，未使用WSL/Kiri。新增push P1 file durable ack_wait到期tick重投后自定义快照持久化测试在托管运行也通过，整包全量成功。无代码/测试计数/版本变化；不追记本次文档提交的CI。

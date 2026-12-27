@@ -1,0 +1,15 @@
+cargo :    Compiling nats-rs v0.398.0 (F:\DSH-code\nats-rs)
+所在位置 行:1 字符: 145
++ ... o fmt --all;cargo test --lib background_push_redelivery_is_persisted_ ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling na...H-code\nats-rs):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 8.63s
+     Running unittests src\lib.rs (target\debug\build\nats-rs/31bc57ba54c90720\out\nats_rs-31bc57ba54c90720.exe)
+
+running 1 test
+test server::persistence_failure_tests::background_push_redelivery_is_persisted_before_shutdown ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 41 filtered out; finished in 0.40s
+

@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.399.0] - 2026-12-27
+
+- **扩展push后台重投持久化测试为真实重启恢复（仅测试，无新增生产改动）**：在`background_push_redelivery_is_persisted_before_shutdown`直接读取快照断言P1 delivered2/pending1/deliveries2后，用相同store_dir公开`Server::start`重启；async-nats typed恢复EVENTS/P1，断言delivered.consumer_sequence=2、num_ack_pending=1、num_redelivered=1后正常shutdown。把v0.396/v0.398 push路径持久化证据延伸至实际恢复API。无新增生产行为，库单元42/总399/ref288/694不变。
+- **验证与边界**：仅原生Windows/官方Windows exe，无WSL/Kiri。仍为自定义JSON快照，不是官方filestore/WAL/真实断电/跨实现兼容，**1.0未达到**。
+
 ## [0.398.0] - 2026-12-27
 
 - **新增file push consumer后台到期重投的自定义快照持久化测试（仅测试，无新增生产改动）**：`persistence_failure_tests::background_push_redelivery_is_persisted_before_shutdown`公开Server::start file EVENTS，真实async-nats typed durable push P1、deliver.p1、ack_wait250ms；先建立`push.messages()`订阅再发布events.one，首交不ACK由维护tick到期重投同payload新reply；不调用额外info API，关停后直接读快照断言delivered_consumer_seq2、pending.len1、pending.deliveries2。验证v0.396 dirty revision持久化覆盖push路径。
