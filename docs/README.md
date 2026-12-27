@@ -76,11 +76,11 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 
 ## 当前版本
 
-- Rust 包/标签：`v0.365.0`
+- Rust 包/标签：`v0.366.0`
 - 行为目标：`nats-server v2.15.4`
 - 上游提交：`0045630c9d65e23d6173642b071d4c5d78d0de87`
 - INFO 中 `version` 字段：`2.15.4`，表示该协议兼容目标；Rust 产物版本由 `nats-rs --version` 报告。
-- 当前增量 S300：新增两个`batch2,max_bytes112`waiter第二轮恰好耗尽预算并完成的官方差分。首轮jobs.one/two各计费54，first/second各一条后余58；次轮jobs.three/four各计费58，轮转给first three/second four，各自第二轮后预算恰零并完成batch2，无额外状态或消息；delivered4/4、ackfloor0/0、ackpending4、pending0、waiting0。**本轮无生产代码改动**，v0.364生产已匹配；初稿预算110因次轮计费估错被双方一致判超限，改用112校准，不是生产差异。仅当前实体机原生Windows/官方Windows exe，无WSL/Kiri。ACK重投/次轮不足/优先策略/复杂心跳/过期/no_wait/pin仍未实现。依据、边界与计数见 [CHANGELOG](../CHANGELOG.md)、[就绪评估](release-1.0-readiness.md) 与 [追踪索引](traceability.md)。
+- 当前增量 S301：新增两个`batch2,max_bytes110`waiter第二轮余预算不足的官方差分。首轮jobs.one/two各计费54后余58；次轮jobs.three/four各计费58超出余量2，参考各发409 Message Size Exceeds MaxBytes、pending messages1/bytes56、空payload无ACK reply并移除waiter，jobs.three/four未交付；delivered2/2、ackfloor0/0、ackpending2、pending2、waiting0。**本轮无生产代码改动**，v0.365生产匹配；仅新增测试/规范化状态快照字段。仅当前实体机原生Windows/官方Windows exe，无WSL/Kiri。ACK重投/多轮超限/优先策略/复杂心跳/过期/no_wait/pin仍未实现。依据、边界与计数见 [CHANGELOG](../CHANGELOG.md)、[就绪评估](release-1.0-readiness.md) 与 [追踪索引](traceability.md)。
 - 历史逐版本 File consumer、retention、WorkQueue 与快照改动及边界以 [CHANGELOG](../CHANGELOG.md) 和各版验证证据为准；当前基线见文首版本与 [traceability.md](traceability.md)。
 - v0.1.0 至 v0.51.0 的场景文档与验证证据仍在仓库历史及各自 `artifacts/verification/` 目录中保留。
 - 未实现范围与后续轮次计划见[验证与覆盖边界](verification.md#未实现范围)。

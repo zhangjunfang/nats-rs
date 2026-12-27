@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.366.0] - 2026-12-27
+
+- **S301 两个max_bytes waiter第二轮余预算不足的409状态/计数/移除官方差分（无生产代码改动）**：S300验证第二轮恰达零；本轮验证第二轮余不足。Memory WorkQueue JOBS默认policy durable W1两raw JSON `batch2,max_bytes110,expires60s`。首轮jobs.one/two每条计费54，各交一条后余58且还需1条；次轮jobs.three/four每条计费58，超出各waiter余预算2。参考/候选各自收到status409、description `Message Size Exceeds MaxBytes`、空payload、无ACK reply、Nats-Pending-Messages1、Nats-Pending-Bytes56并从等待队列移除；jobs.three/four保持未交付。最终delivered2/2、ackfloor0/0、ackpending2、num_pending2、num_waiting0，**1 normalized event PASS**；v0.365实现已匹配，本轮只新增测试与泛型helper状态快照字段。
+- **helper状态快照增强**：generic two partial-batch helper的snapshot为兼容既有普通帧，新增is_status/status/description/pending_messages/pending_bytes；状态帧随机inbox subject统一为null，普通帧仍保留subject。仅测试改动，无生产影响。
+- **验证与计数**：仅当前实体机原生Windows/官方Windows exe，无WSL/Kiri。Rust总 **371**（库单元38、reference differential263→264）、参考差分 **264/670**（raw2 + official async-nats 262，S40–S301）。CI继续windows-latest原生、线程2及稳定性设置并上传artifacts/verification/v0.366.0。
+- **边界与门禁**：验证默认policy两waiter、batch2、第一轮消耗54后第二轮58超余预算2的409/计数/移除；未验证ACK/重投对预算影响、多轮连续超限、overflow/prioritized完整预算排序、复杂过期/heartbeat、no_wait部分batch、取消断连、真实pin/423/timer及P0；**1.0仍未达到**，多语言矩阵、集中重构、性能A/B后置门禁不启动。
+
 ## [0.365.0] - 2026-12-27
 
 - **S300 两个max_bytes waiter第二轮恰好耗尽余预算并完成batch2（无生产代码改动）**：S299验证余量充足跨两轮完成；本轮验证第二轮才耗尽。Memory WorkQueue JOBS默认policy durable W1两raw JSON `batch2,max_bytes112,expires60s`。首轮jobs.one/two（3字节payload）每条计费54，给first one、second two后各余58；次轮jobs.three/four（5字节payload）每条计费58，轮转给first three、second four，各自第二轮后预算恰零并完成batch2，无额外状态/消息。最终delivered4/4、ackfloor0/0、ackpending4、num_pending0、num_waiting0。v0.364生产实现已匹配，**1 normalized event PASS**；本轮只新增测试。

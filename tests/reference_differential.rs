@@ -22808,10 +22808,16 @@ async fn run_official_workqueue_two_partial_batch_waiters_suite(
     official_publish(&js, "jobs.one", b"one").await;
     official_publish(&js, "jobs.two", b"two").await;
     let snapshot = |message: &async_nats::Message| {
+        let headers = message.headers.as_ref();
         json!({
-            "subject": message.subject.to_string(),
+            "subject": if message.status.is_some() { Value::Null } else { Value::String(message.subject.to_string()) },
             "payload": String::from_utf8_lossy(&message.payload).into_owned(),
-            "has_ack_reply": message.reply.is_some()
+            "has_ack_reply": message.reply.is_some(),
+            "is_status": message.status.is_some(),
+            "status": message.status.map(|status| status.as_u16()),
+            "description": message.description,
+            "pending_messages": headers.and_then(|value| value.get("Nats-Pending-Messages")).map(|value| value.as_str().to_owned()),
+            "pending_bytes": headers.and_then(|value| value.get("Nats-Pending-Bytes")).map(|value| value.as_str().to_owned())
         })
     };
     let first = tokio::time::timeout(Duration::from_millis(10000), first_replies.next())
@@ -34269,6 +34275,72 @@ async fn s300_two_max_bytes_waiters_second_round_exact_budget_completion_officia
     assert_eq!(a[0]["consumer"]["num_waiting"], 0);
     eprintln!(
         "S300 WorkQueue JOBS Memory default-policy durable pull W1. Two raw JSON batch2 max_bytes112 expires60s waiters. jobs.one/two with 3-byte payloads cost54 each, leaving58 per waiter after round one. jobs.three/four with 5-byte payloads cost58 each. Round-robin gives three to first and four to second; each reaches exactly zero remaining bytes on its second message and completes batch2 without extra status/message. Final delivered4/4, ackfloor0/0, ackpending4, num_pending0, waiting0. Reference/candidate match: PASS (1 normalized event)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s301_two_max_bytes_waiters_second_round_insufficient_budget_emit_oversize_status_official_nats_rs_client_reference_differential()
+ {
+    let Some((r, c)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s301");
+    let p = four_ports();
+    let payload = br#"{"batch":2,"max_bytes":110,"expires":60000000000}"#;
+    let stage = "two_batch2_max_bytes_waiters_second_round_insufficient_budget";
+    let a = run_official_workqueue_two_partial_batch_waiters_suite(
+        &r,
+        p[0],
+        p[1],
+        &dir.join("reference"),
+        stage,
+        payload,
+        true,
+    )
+    .await;
+    let b = run_official_workqueue_two_partial_batch_waiters_suite(
+        &c,
+        p[2],
+        p[3],
+        &dir.join("candidate"),
+        stage,
+        payload,
+        true,
+    )
+    .await;
+    let _ = std::fs::remove_dir_all(dir);
+    if a != b {
+        panic!("S301 mismatch: reference={a:#?} candidate={b:#?}");
+    }
+    assert_eq!(a[0]["first"]["subject"], "jobs.one");
+    assert_eq!(a[0]["second"]["subject"], "jobs.two");
+    for (inbox, name) in [("first_extra", "first"), ("second_extra", "second")] {
+        let rejected = &a[0][inbox];
+        assert_eq!(rejected["is_status"], true, "{name} second round status");
+        assert_eq!(rejected["status"], 409, "{name} status code");
+        assert_eq!(
+            rejected["subject"],
+            Value::Null,
+            "{name} normalized subject"
+        );
+        assert_eq!(rejected["payload"], "", "{name} empty payload");
+        assert_eq!(rejected["has_ack_reply"], false, "{name} no ack reply");
+        assert_eq!(
+            rejected["description"], "Message Size Exceeds MaxBytes",
+            "{name} description"
+        );
+        assert_eq!(rejected["pending_messages"], "1", "{name} pending messages");
+        assert_eq!(rejected["pending_bytes"], "56", "{name} remaining budget");
+    }
+    assert_eq!(a[0]["consumer"]["delivered_stream"], 2);
+    assert_eq!(a[0]["consumer"]["delivered_consumer"], 2);
+    assert_eq!(a[0]["consumer"]["ack_floor_stream"], 0);
+    assert_eq!(a[0]["consumer"]["ack_floor_consumer"], 0);
+    assert_eq!(a[0]["consumer"]["num_ack_pending"], 2);
+    assert_eq!(a[0]["consumer"]["num_pending"], 2);
+    assert_eq!(a[0]["consumer"]["num_waiting"], 0);
+    eprintln!(
+        "S301 WorkQueue JOBS Memory default-policy durable pull W1. Two raw JSON batch2 max_bytes110 expires60s waiters. First round jobs.one/two cost54 each, leaving56 per waiter with one item required. Second-round jobs.three/four cost58 each, exceeding each waiter remaining budget by2. Each waiter receives409 Message Size Exceeds MaxBytes with empty payload no ACK reply Nats-Pending-Messages1 Nats-Pending-Bytes56 and is removed; jobs.three/four remain undelivered. Final delivered2/2, ackfloor0/0, ackpending2, num_pending2, waiting0. Reference/candidate match: PASS (1 normalized event)"
     );
 }
 

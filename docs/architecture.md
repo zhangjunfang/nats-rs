@@ -1,6 +1,6 @@
-# 架构与并发模型（v0.365.0）
+# 架构与并发模型（v0.366.0）
 
-> 当前增量为 S300：只新增两个waiter `batch2,max_bytes112`第二轮恰好耗尽并完成差分。首轮one/two各计费54，各余58；次轮three/four各计费58，轮转first得three、second得four后各自归零并完成，无额外状态/消息；delivered4/4、floor0/0、ackpending4、pending0、waiting0。参考/候选一致，**无生产代码或架构改动**；初稿按次轮56估算budget110，双方一致超限409，改112后通过，仅测试输入校准。仍未覆盖ACK/重投、次轮余量不足、overflow/prioritized预算排序、复杂过期/heartbeat、no_wait、pin/423/timer。仅当前实体机原生Windows/官方Windows exe，无WSL/Kiri；CI runnerwindows-latest。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
+> 当前增量为 S301：只新增两个waiter `batch2,max_bytes110`第二轮余预算不足差分。首轮one/two各计费54余58，次轮three/four各计费58超出余量2；两者各收409 Message Size Exceeds MaxBytes/空payload/无ACK reply/pending messages1/bytes56并移除，jobs.three/four未交付，delivered2/2、floor0/0、ackpending2、pending2、waiting0。参考/候选一致，**无生产代码或架构改动**；helper状态快照新增description/pending headers/status字段并规范化随机inbox subject。仍未覆盖ACK/重投、多轮超限、overflow/prioritized预算排序、复杂过期/heartbeat、no_wait、pin/423/timer。仅当前实体机原生Windows/官方Windows exe，无WSL/Kiri；CI runnerwindows-latest。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
 
 ## 模块
 

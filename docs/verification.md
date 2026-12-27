@@ -3,6 +3,14 @@
 验证日期：2026-12-27（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.366.0（S301，两个max_bytes waiter第二轮余量不足409/计数/移除，无生产代码改动）本轮记录
+
+- **执行方式与范围**：仅当前实体机原生Windows/官方Windows exe；**未运行WSL、未使用Kiri**。只新增官方async-nats测试并扩展helper状态快照，**无生产src改动**；v0.365实现已匹配。
+- **S301参考差分**：默认policy Memory WorkQueue JOBS W1两raw JSON `batch2,max_bytes110,expires60s`；首轮jobs.one/two各计费54，first/second各一条后余58且pending1；次轮jobs.three/four各计费58超余量2。两边各收到409 Message Size Exceeds MaxBytes、空payload、无ACK reply、pending messages1/bytes56并移除；jobs.three/four未交付。最终delivered2/2、ackfloor0/0、ackpending2、num_pending2、waiting0，**1 normalized event PASS**；日志`native-windows/s301-pass.log`。
+- **helper**：generic snapshot新增is_status/status/description/pending headers，状态帧随机inbox subject规范化为null；普通帧保持subject，既有断言不变。仅测试影响。
+- **原生全量**：完整`cargo test --all-targets --locked` **38+0+6+15+8+20+17+264+3 = 371 passed / 0 failed**，参考差分264/264（57.65s，真实官方Windows exe与候选debug exe），共**670 normalized events**；fmt、clippy all-targets `-D warnings`通过。证据`artifacts/verification/v0.366.0/native-windows/`；临时目录新建`F:\DSH-code\.tmp\native-s301-runtime`，独立store/新端口；全量在manifest-only 0.365.0→0.366.0之前。
+- **CI与边界**：CI继续windows-latest原生、线程2、官方Windows zip/exe双SHA256并上传v0.366.0证据；托管结果见最终报告。未验证ACK/重投、多轮超限、overflow/prioritized完整预算排序、复杂过期/heartbeat、no_wait部分batch、取消断连、真实pin/423/timer及P0。**1.0未达到**；多语言/重构/性能后置门禁不启动。
+
 ## v0.365.0（S300，两个waiter第二轮恰耗尽max_bytes余预算并完成，无生产代码改动）本轮记录
 
 - **执行方式**：只使用当前实体机原生Windows、官方Windows `nats-server.exe v2.15.4`与Rust测试；**本轮未运行WSL、未使用Kiri**。每轮新建`F:\DSH-code\.tmp\native-s300-runtime`作TEMP/TMP，各差分独立store目录和全新端口。
