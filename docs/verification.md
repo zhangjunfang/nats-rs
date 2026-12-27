@@ -13,7 +13,7 @@
 ## v0.392.0（S325，+TERM保留预算被后续新消息恰好耗尽并完成batch2，无生产代码改动）本轮记录
 
 - 仅原生Windows/官方Windows exe，无WSL/Kiri；无生产src改动。S325默认policy durable WQ W1 ack_wait30s，两raw JSON `batch2,max_bytes112,expires60s`。首交jobs.one/two各54余58 remaining1后+TERM移除pending、floor2/2、ackpending0，waiter保留58缺1。jobs.three/four每条58恰好耗尽余额并满足最后1项，带新ACK reply正常完成无额外状态。最终delivered stream4/consumer4、floor2/2、ackpending2、num_pending0、redelivered0、waiting0，**1 normalized event PASS**；日志`native-windows/s325-pass.log`。
-- 原生全量各目标 **38+0+6+15+8+20+17+288+3=395 passed/0 failed**；参考差分288/288、61.87s、**694 normalized events**；fmt、clippy通过。临时目录`F:\DSH-code\.tmp\native-s325-runtime`，独立store/新端口；全量在manifest-only bump之前。新提交CI未等待；仅验证TERM后新消息恰耗预算正常完成，不覆盖再次超限/TERM reason/ACK/INPROGRESS/多次WPI/priority/timers/no_wait/pin；**1.0未达到**。
+- 原生全量各目标 **38+0+6+15+8+20+17+288+3=395 passed/0 failed**；参考差分288/288、61.87s、**694 normalized events**；fmt、clippy通过。临时目录`F:\DSH-code\.tmp\native-s325-runtime`，独立store/新端口；全量在manifest-only bump之前。v0.392.0托管原生Windows run52084939856、run52084955604均全部成功，未使用WSL/Kiri；本轮仅补CI结果文档。仅验证TERM后新消息恰耗预算正常完成，不覆盖再次超限/TERM reason/ACK/INPROGRESS/多次WPI/priority/timers/no_wait/pin；**1.0未达到**。
 
 ## v0.391.0（S324，+TERM保留waiter预算接收后续新消息完成batch2，无生产代码改动）本轮记录
 
