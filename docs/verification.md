@@ -3,6 +3,11 @@
 验证日期：2026-12-27（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## S45 redelivery/max_bytes四图文档提交的CI核验（2026-12-27）
+
+- 文档提交`d704219`新增S45业务/逻辑/数据/时序四张Mermaid图及判定表，场景计数44→45、图220→224，仅文档不增代码测试覆盖。
+- 托管原生Windows仅push run52076546972已全部成功；未运行WSL/Kiri。原生实体机基线仍为v0.384.0 **387 passed/0 failed、参考差分280/280、686 normalized events**；未另增版本或代码。
+
 ## v0.384.0（S317，JSON delay0 NAK立即redelivery恰好耗尽max_bytes余预算，无生产代码改动）本轮记录
 
 - 仅原生Windows/官方Windows exe，无WSL/Kiri；无生产src改动。S317默认policy durable WQ W1 ack_wait30s，两raw JSON `batch2,max_bytes108,expires60s`。首交one/two各54余54 remaining1不ACK；`-NAK {"delay":0}`并flush，双方立即redeliver原消息带新ACK reply不等30s，成本54恰耗尽余额并正常完成无额外状态。delivered stream2/consumer4、ackfloor0/0、ackpending2、redelivered2、pending0、waiting0，**1 normalized event PASS**；日志`native-windows/s317-pass.log`。
