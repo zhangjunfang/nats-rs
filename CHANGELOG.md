@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.392.0] - 2026-12-27
+
+- **S325 `+TERM`保留的waiter预算被后续新消息恰好耗尽并完成batch2（无生产代码改动）**：默认policy durable WorkQueue W1 ack_wait30s，两raw JSON `batch2,max_bytes112,expires60s`。首交jobs.one/two各54余58 remaining1后发+TERM：pending移除、floor2/2、ackpending0，waiter保留58预算缺1。helper发布jobs.three/four每条成本58：轮转各交一条新消息带新ACK reply，恰好耗尽余额并满足最后1条，两请求正常完成，无额外状态。最终delivered stream4/consumer4、ackfloor2/2、ackpending2、num_pending0、redelivered0、waiting0；**1 normalized event PASS**；v0.391生产已匹配，只新增测试。
+- **验证与边界**：仅原生Windows/官方Windows exe，无WSL/Kiri。Rust总 **395**（unit38、ref288）、参考差分 **288/694**（raw2 + official async-nats286，S40–S325）。未验证TERM后新消息再次超限/TERM reason/ACK/INPROGRESS/多次WPI/混合waiter/priority/timers/no_wait/pin及P0，**1.0未达到**。
+
 ## [0.391.0] - 2026-12-27
 
 - **S324 `+TERM`保留的waiter预算可接收后续新消息并完成batch2（无生产代码改动）**：默认policy durable WorkQueue W1 ack_wait30s，两raw JSON `batch2,max_bytes200,expires60s`。首交jobs.one/two各54余146 remaining1后发+TERM：pending移除、floor2/2、ackpending0，waiter仍保留146预算且缺1条。helper再发jobs.three/four（payload three/four），每条成本58≤146：轮转各将新消息交first/second，带新ACK reply，remaining归零并正常完成，无额外状态。最终delivered stream4/consumer4、ackfloor2/2、ackpending2、num_pending0、redelivered0、waiting0；**1 normalized event PASS**；v0.390生产已匹配，只新增测试。
