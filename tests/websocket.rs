@@ -16,6 +16,7 @@ use rcgen::{
     KeyUsagePurpose, SanType,
 };
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
@@ -142,6 +143,7 @@ async fn websocket_startup_requires_tls_or_no_tls_and_allows_compression() {
         ca_file: None,
         verify_client: false,
         verify_optional: false,
+        pinned_certs: Vec::new(),
         map: false,
         handshake_first: false,
         timeout: Duration::from_secs(2),
@@ -1426,6 +1428,7 @@ async fn official_async_nats_wss_client_uses_tls_websocket_listener() {
                 ca_file: None,
                 verify_client: false,
                 verify_optional: false,
+                pinned_certs: Vec::new(),
                 map: false,
                 handshake_first: false,
                 timeout: Duration::from_secs(2),
@@ -3203,4 +3206,201 @@ websocket {{
         drop(reference_server);
     }
     let _ = std::fs::remove_dir_all(&base_directory);
+}
+
+fn certificate_spki_sha256(path: &Path) -> String {
+    let pem = std::fs::read(path).unwrap();
+    let (_, pem) = x509_parser::pem::parse_x509_pem(&pem).unwrap();
+    let (_, certificate) = x509_parser::parse_x509_certificate(&pem.contents).unwrap();
+    let digest = Sha256::digest(certificate.tbs_certificate.subject_pki.raw);
+    digest.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+async fn pinned_cert_scenario(
+    tcp_port: u16,
+    websocket_port: u16,
+    monitor_port: u16,
+    pki: &TlsMapPki,
+) -> Vec<Value> {
+    let mut events = vec![
+        tls_optional_connect_event(
+            "tcp_pinned_certificate",
+            format!("tls://localhost:{tcp_port}"),
+            &pki.ca,
+            Some((&pki.alice_cert, &pki.alice_key)),
+        )
+        .await,
+        tls_optional_connect_event(
+            "tcp_other_certificate",
+            format!("tls://localhost:{tcp_port}"),
+            &pki.ca,
+            Some((&pki.bob_cert, &pki.bob_key)),
+        )
+        .await,
+        tls_optional_connect_event(
+            "tcp_no_certificate",
+            format!("tls://localhost:{tcp_port}"),
+            &pki.ca,
+            None,
+        )
+        .await,
+        tls_optional_connect_event(
+            "wss_pinned_certificate",
+            format!("wss://localhost:{websocket_port}"),
+            &pki.ca,
+            Some((&pki.alice_cert, &pki.alice_key)),
+        )
+        .await,
+        tls_optional_connect_event(
+            "wss_other_certificate",
+            format!("wss://localhost:{websocket_port}"),
+            &pki.ca,
+            Some((&pki.bob_cert, &pki.bob_key)),
+        )
+        .await,
+        tls_optional_connect_event(
+            "wss_no_certificate",
+            format!("wss://localhost:{websocket_port}"),
+            &pki.ca,
+            None,
+        )
+        .await,
+    ];
+    let varz = http_json(monitor_port, "/varz").await;
+    events.push(json!({
+        "event": "monitor_projection",
+        "websocket_tls_pinned_certs": varz["websocket"]["tls_pinned_certs"],
+        "top_tls_verify": varz["tls_verify"],
+    }));
+    events
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn tls_pinned_certificates_match_reference_nats_server() {
+    let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("tls-pinned-differential-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let pki = write_tls_map_pki(&directory);
+    let alice_pin = certificate_spki_sha256(&pki.alice_cert);
+    let bob_pin = certificate_spki_sha256(&pki.bob_cert);
+    let config_path = |path: &Path| path.to_string_lossy().replace('\\', "/");
+    let ca_text = config_path(&pki.ca);
+    let server_cert_text = config_path(&pki.server_cert);
+    let server_key_text = config_path(&pki.server_key);
+    let config_template = |client_port: u16, websocket_port: u16, monitor_port: u16| {
+        format!(
+            r#"host: "127.0.0.1"
+port: {client_port}
+http_port: {monitor_port}
+tls {{
+  cert_file: "{server_cert_text}"
+  key_file: "{server_key_text}"
+  ca_file: "{ca_text}"
+  verify: true
+  pinned_certs: ["{alice_pin}"]
+}}
+websocket {{
+  host: "127.0.0.1"
+  port: {websocket_port}
+  tls {{
+    cert_file: "{server_cert_text}"
+    key_file: "{server_key_text}"
+    ca_file: "{ca_text}"
+    verify: true
+    pinned_certs: ["{bob_pin}"]
+  }}
+}}
+"#
+        )
+    };
+    let reference_client_port = free_port();
+    let reference_websocket_port = free_port();
+    let reference_monitor_port = free_port();
+    let candidate_client_port = free_port();
+    let candidate_websocket_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = directory.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(
+            candidate_client_port,
+            candidate_websocket_port,
+            candidate_monitor_port,
+        ),
+    )
+    .unwrap();
+    let mut candidate_config = ServerConfig::default();
+    candidate_config
+        .load_config_file(&candidate_config_path)
+        .unwrap();
+    let candidate = Server::start(candidate_config)
+        .await
+        .expect("start candidate pinned cert server");
+    let candidate_events = pinned_cert_scenario(
+        candidate.addr().port(),
+        candidate.websocket_addr().unwrap().port(),
+        candidate.monitor_addr().unwrap().port(),
+        &pki,
+    )
+    .await;
+    assert_eq!(candidate_events[0]["outcome"], "ok");
+    assert_ne!(candidate_events[1]["outcome"], "ok");
+    assert_ne!(candidate_events[2]["outcome"], "ok");
+    assert_eq!(candidate_events[3]["outcome"], "ok");
+    assert_eq!(candidate_events[4]["outcome"], "ok");
+    assert_ne!(candidate_events[5]["outcome"], "ok");
+    assert_eq!(
+        candidate_events[6]["websocket_tls_pinned_certs"],
+        json!([bob_pin])
+    );
+    assert_eq!(candidate_events[6]["top_tls_verify"], true);
+
+    let Some(reference) = std::env::var_os("NATS_RS_REFERENCE_BIN") else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping pinned cert reference diff");
+        candidate.shutdown().await;
+        let _ = std::fs::remove_dir_all(&directory);
+        return;
+    };
+    let reference = PathBuf::from(reference);
+    assert!(
+        reference.is_file(),
+        "missing reference binary {reference:?}"
+    );
+    let reference_config_path = directory.join("reference.conf");
+    std::fs::write(
+        &reference_config_path,
+        config_template(
+            reference_client_port,
+            reference_websocket_port,
+            reference_monitor_port,
+        ),
+    )
+    .unwrap();
+    let child = Command::new(&reference)
+        .arg("-c")
+        .arg(&reference_config_path)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("spawn reference nats-server");
+    let mut reference_server = ReferenceServer { child, directory };
+    wait_for_port(reference_client_port, Some(&mut reference_server.child)).await;
+    wait_for_port(reference_websocket_port, Some(&mut reference_server.child)).await;
+    wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+    let reference_events = pinned_cert_scenario(
+        reference_client_port,
+        reference_websocket_port,
+        reference_monitor_port,
+        &pki,
+    )
+    .await;
+    assert_eq!(
+        candidate_events, reference_events,
+        "candidate pinned certificate behavior differs from nats-server v2.15.4"
+    );
+
+    candidate.shutdown().await;
+    drop(reference_server);
 }

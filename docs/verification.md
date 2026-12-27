@@ -3,6 +3,15 @@
 验证日期：2026-12-28（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.422.0（TLS pinned_certs 证书公钥固定，S57）
+
+- 代码：`src/config.rs` `TlsConfig.pinned_certs` 与 `parse_tls_block`（64 hex 小写/去重校验）；`src/tls.rs` `pinned_certificate_matches`（x509-parser + sha2，第一张 peer cert 的 SPKI SHA256）；`src/server.rs` 全局 TCP TLS accept 后检查 pin（失败关闭，不进入会话），`websocket_varz_json` 投影 `websocket.tls.pinned_certs`；WebSocket TLS pin 仅解析/校验/投影，入站 WSS 检查按官方 v2.15.4 实测保持不执行。
+- 测试：`tests/websocket.rs` 新增 `tls_pinned_certificates_match_reference_nats_server`：CA/服务器/alice+bob 客户端证书，计算 SPKI pin，全局 pin=alice、WebSocket pin=bob；官方 async-nats TCP/WSS 连接，与官方 nats-server v2.15.4 Windows 进程比较 7 个 normalized events（TCP alice 成功、TCP bob pin 失败、TCP 无证书失败、WSS alice/bob 成功、WSS 无证书失败、/varz tls_pinned_certs=[bob_pin] 等）；config 解析测试增加 pin 归一与非法 pin 拒绝。
+- 环境：原生 Windows（rustc/cargo 1.101.0），无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s445-runtime`。
+- 结果：库单元 60、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 23、main 0；总 **445 passed / 0 failed**；参考差分 **299 passed / 0 failed，781 normalized events**（raw2 + official async-nats 297，S40–S325、S47–S57）。fmt/clippy/release build 通过。
+- 证据：`artifacts/verification/v0.422.0/native-windows/`（all-rust-tests、fmt、clippy、release-build、native-environment）。
+- 边界：仅第一张客户端证书 SPKI；无中间证书/多证书固定、CRL/OCSP、verify_cert_and_check_known_urls、动态 reload、JWT/operator 身份、MQTT/leaf pin 路径；WSS 入站 pin 按上游不执行；官方 filestore/集群/多账户/热重载未实现；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.421.0（TLS verify optional 与 WebSocket INFO tls_verify，S56）
 
 - 代码：`src/config.rs` `TlsConfig.verify_optional`、`parse_tls_block` 支持 `verify: "optional"`（bool 与 optional 冲突校验）；`src/tls.rs` `build_tls` 对 optional 使用 `WebPkiClientVerifier.allow_unauthenticated()`，无证书放行、提供证书仍按 CA 校验；`src/server.rs` `info_bytes_at` 将 `tls_verify` 改为全局 `self.tls.verify_client`，TCP/WSS 的 `tls_required/tls_available` 仍取当前传输 TLS。

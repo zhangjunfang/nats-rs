@@ -135,6 +135,7 @@ fn tls_config(pki: &TestPki, verify_client: bool, handshake_first: bool) -> Serv
             ca_file: verify_client.then(|| pki.ca_pem.clone()),
             verify_client,
             verify_optional: false,
+            pinned_certs: Vec::new(),
             map: false,
             handshake_first,
             timeout: Duration::from_secs(2),

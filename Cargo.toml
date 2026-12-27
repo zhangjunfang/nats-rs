@@ -1,6 +1,6 @@
 [package]
 name = "nats-rs"
-version = "0.421.0"
+version = "0.422.0"
 edition = "2024"
 rust-version = "1.85"
 description = "A Rust implementation targeting NATS server 2.15.4 wire and business semantics"
@@ -29,6 +29,7 @@ rustls-pemfile = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
 sha1 = "0.10"
+sha2 = "0.10"
 tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 time = { version = "0.3", features = ["formatting", "parsing"] }

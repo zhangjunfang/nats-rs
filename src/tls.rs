@@ -6,6 +6,7 @@ use std::sync::Arc;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use rustls::server::WebPkiClientVerifier;
 use rustls::{RootCertStore, ServerConfig as RustlsServerConfig};
+use sha2::{Digest, Sha256};
 use tokio_rustls::TlsAcceptor;
 
 use crate::config::TlsConfig;
@@ -16,6 +17,25 @@ pub struct BuiltTls {
     pub handshake_first: bool,
     pub timeout: std::time::Duration,
     pub verify_client: bool,
+    pub pinned_certs: Vec<String>,
+}
+
+/// Upstream `matchesPinnedCert` hashes the client certificate's DER-encoded
+/// SubjectPublicKeyInfo with SHA256 and requires the lowercase hex key ID to
+/// be present in the configured pin set.
+pub fn pinned_certificate_matches(pinned: &[String], certificate_der: Option<&[u8]>) -> bool {
+    if pinned.is_empty() {
+        return true;
+    }
+    let Some(certificate_der) = certificate_der else {
+        return false;
+    };
+    let Ok((_, certificate)) = x509_parser::parse_x509_certificate(certificate_der) else {
+        return false;
+    };
+    let digest = Sha256::digest(certificate.tbs_certificate.subject_pki.raw);
+    let key_id: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
+    pinned.iter().any(|candidate| candidate == &key_id)
 }
 
 fn load_certs(path: &Path) -> io::Result<Vec<CertificateDer<'static>>> {
@@ -118,5 +138,6 @@ pub fn build_tls(config: &TlsConfig) -> io::Result<BuiltTls> {
         handshake_first: config.handshake_first,
         timeout: config.timeout,
         verify_client,
+        pinned_certs: config.pinned_certs.clone(),
     })
 }

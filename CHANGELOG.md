@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.422.0] - 2026-12-28
+
+- **新增 TLS pinned_certs（S57）**：`TlsConfig.pinned_certs` 与 `parse_tls_block` 支持 64 位十六进制 SPKI SHA256 列表（转小写、去重、非法值报错）；新增直接依赖 `sha2 0.10.9`。`tls::pinned_certificate_matches` 使用 x509-parser 解析第一张客户端证书的 DER SubjectPublicKeyInfo 并计算 SHA256；全局 TCP TLS accept 后检查 pin，不命中或缺少证书则关闭连接并不进入 CONNECT 会话。WebSocket `tls.pinned_certs` 仅解析、校验并投影到 `/varz.websocket.tls_pinned_certs`；经官方 nats-server v2.15.4 进程差分实测，上游入站 WSS 不执行 `matchesPinnedCert`，候选保持同构，不擅自扩大安全校验。
+- **验证**：`tests/websocket.rs` 22→23 集成：`tls_pinned_certificates_match_reference_nats_server` 生成 CA/服务器/alice+bob 客户端证书并计算其 SPKI pin，全局 pin=alice、WebSocket pin=bob；官方 async-nats 对 TCP/WSS 连接，与官方 nats-server v2.15.4 Windows 进程比较 7 个 normalized events（TCP alice 成功、TCP bob pin 失败、TCP 无证书失败、WSS alice/bob 成功、WSS 无证书失败、/varz websocket.tls_pinned_certs=[bob_pin] 与顶层 tls_verify=true）。config 解析测试增加大写 pin 归一与非法 pin 拒绝。库单元 60；总 Rust **445 passed / 0 failed**；参考差分 **299 passed / 0 failed，781 normalized events**（raw2 + official async-nats 297，S40–S325、S47–S57）；57 场景 / 285 图。fmt/clippy/release build 通过；全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s445-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.422.0/native-windows/`。
+- **边界**：仅第一张客户端证书 SPKI SHA256；未实现中间证书/多证书固定、CRL/OCSP、verify_cert_and_check_known_urls、动态 reload、JWT/operator 证书身份、MQTT/leaf pin 路径；WSS 入站 pin 配置按上游实测不执行；optional/verify_and_map 可与 pin 共存但无自动映射；JWT/operator/其他传输、auth callout、proxy_required、配置热重载、官方 filestore/集群/多账户等 P0 仍未完成；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.421.0] - 2026-12-28
 
 - **新增 TLS verify: "optional"（S56）**：`TlsConfig.verify_optional` 与 `parse_tls_block` 支持 `verify: "optional"`（大小写不敏感）；`verify: true` 与 optional/verify_and_map 的 required 组合在解析与 `build_tls` 阶段拒绝。`build_tls` 对 optional 使用 `WebPkiClientVerifier.allow_unauthenticated()`，无客户端证书放行、提供证书仍按 CA 校验。`info_bytes_at` 的 `tls_required`/`tls_available` 仍取当前 TCP/WS TLS，而 `tls_verify` 改为服务器全局 `ServerShared.tls.verify_client`，符合上游 `generateClientInfoJSON` 只覆盖 WebSocket `TLSRequired/TLSAvailable` 的行为；`/varz.tls_verify` 只反映全局 required verify。

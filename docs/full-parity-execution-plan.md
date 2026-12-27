@@ -2,12 +2,19 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.421.0）
+## 已验证基线（v0.422.0）
 
-- Rust 测试 **444** 通过；参考差分 **298** 测试 / **774** normalized events；官方 async-nats harness **296** 个，S40–S325、S47–S56。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
+- Rust 测试 **445** 通过；参考差分 **299** 测试 / **781** normalized events；官方 async-nats harness **297** 个，S40–S325、S47–S57。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
 - 官方 reference 固定 nats-server v2.15.4 Windows 原生 exe，SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`。
-- 原生 Windows 干净证据在 `artifacts/verification/v0.421.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s444-runtime`；无 WSL/Kiri）。
+- 原生 Windows 干净证据在 `artifacts/verification/v0.422.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s445-runtime`；无 WSL/Kiri）。
 - v0.413.1 仅修复 v0.413.0 托管 CI 暴露的既有 background push 持久化测试竞态（ack_wait 250ms→2s，快照轮询上限 10s→15s），生产代码不变；能力边界与 S48 里程碑相同。
+
+### 里程碑（S57，TLS pinned_certs 证书公钥固定）
+
+- **目标**：实现 `pinned_certs` 的 64 hex SPKI SHA256 配置解析、全局 TCP pin 校验与 `/varz.websocket.tls_pinned_certs` 投影；按上游实测保持 WSS 入站 pin 不执行的同构行为。
+- **实现**：`TlsConfig.pinned_certs`、parse_tls_block pinned_certs 校验；`tls::pinned_certificate_matches`（SHA256 SPKI）；TCP TLS accept 后检查；WebSocket varz 投影；新增 sha2 直接依赖。
+- **验证**：新增 1 个 websocket 集成（alice/bob 证书 SPKI pin，全局 pin=alice、WS pin=bob、TCP alice 成功/bob 失败/无证书失败、WSS alice/bob 成功/无证书失败、/varz，共 7 events，官方 async-nats + 官方 nats-server v2.15.4 进程）；总 445、ref 299/781、57 场景/285 图。
+- **边界**：仅第一张客户端证书 SPKI；无动态 reload/OCSP/verify_cert_and_check_known_urls/JWT/operator/其他传输；WSS pin 配置按上游未执行；**1.0 未达到**。
 
 ### 里程碑（S56，TLS verify optional 与 WebSocket INFO tls_verify）
 

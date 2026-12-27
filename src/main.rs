@@ -179,6 +179,10 @@ fn config_from_cli(cli: Cli) -> io::Result<ServerConfig> {
             verify_client: cli.tlsverify || previous.as_ref().is_some_and(|tls| tls.verify_client),
             verify_optional: !cli.tlsverify
                 && previous.as_ref().is_some_and(|tls| tls.verify_optional),
+            pinned_certs: previous
+                .as_ref()
+                .map(|tls| tls.pinned_certs.clone())
+                .unwrap_or_default(),
             map: previous.as_ref().is_some_and(|tls| tls.map),
             handshake_first: previous.as_ref().is_some_and(|tls| tls.handshake_first),
             timeout: previous

@@ -154,6 +154,8 @@ pub struct TlsConfig {
     pub verify_client: bool,
     /// Upstream `verify: "optional"` (VerifyClientCertIfGiven).
     pub verify_optional: bool,
+    /// Lowercase hex SHA256 fingerprints of DER SubjectPublicKeyInfo.
+    pub pinned_certs: Vec<String>,
     /// `verify_and_map` enables certificate identity mapping from
     /// email/DNS/URI SANs to a configured user.
     pub map: bool,
@@ -1006,6 +1008,7 @@ fn parse_tls_block(value: &Value) -> Result<TlsConfig, String> {
     let mut ca_file: Option<PathBuf> = None;
     let mut verify_client = false;
     let mut verify_optional = false;
+    let mut pinned_certs = Vec::new();
     let mut map = false;
     let mut handshake_first = false;
     let mut timeout = Duration::from_secs(2);
@@ -1032,6 +1035,30 @@ fn parse_tls_block(value: &Value) -> Result<TlsConfig, String> {
                 if *flag {
                     verify_client = true;
                 }
+            }
+            "pinned_certs" => {
+                let Value::Array(values) = value else {
+                    return Err(
+                        "tls.pinned_certs must be a list of hex-encoded sha256 of DER encoded SubjectPublicKeyInfo"
+                            .into(),
+                    );
+                };
+                let mut pins = Vec::new();
+                for value in values {
+                    let text = value
+                        .as_str()
+                        .ok_or_else(|| "tls.pinned_certs entries must be strings".to_owned())?;
+                    let pin = text.to_ascii_lowercase();
+                    if pin.len() != 64 || !pin.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+                        return Err(format!(
+                            "tls.pinned_certs key {pin} does not look like hex-encoded sha256 of DER encoded SubjectPublicKeyInfo"
+                        ));
+                    }
+                    if !pins.contains(&pin) {
+                        pins.push(pin);
+                    }
+                }
+                pinned_certs = pins;
             }
             "timeout" => {
                 let duration = match value {
@@ -1079,7 +1106,7 @@ fn parse_tls_block(value: &Value) -> Result<TlsConfig, String> {
             }
             _ => {
                 return Err(format!(
-                    "unsupported tls key {key:?} (supported subset: cert_file, key_file, ca_file, verify, verify_and_map, timeout, handshake_first)"
+                    "unsupported tls key {key:?} (supported subset: cert_file, key_file, ca_file, verify, verify_and_map, pinned_certs, timeout, handshake_first)"
                 ));
             }
         }
@@ -1098,6 +1125,7 @@ fn parse_tls_block(value: &Value) -> Result<TlsConfig, String> {
         ca_file,
         verify_client,
         verify_optional,
+        pinned_certs,
         map,
         handshake_first,
         timeout,
@@ -1668,9 +1696,19 @@ mod tests {
                 )
                 .is_err()
         );
+        let mut pinned = ServerConfig::default();
+        let pin = "A".repeat(64);
+        pinned
+            .apply_config_text(&format!(
+                "tls {{ cert_file: \"a\" key_file: \"b\" pinned_certs: [\"{pin}\"] }}"
+            ))
+            .unwrap();
+        assert_eq!(pinned.tls.unwrap().pinned_certs, vec!["a".repeat(64)]);
         assert!(
             invalid
-                .apply_config_text("tls { cert_file: \"a\" key_file: \"b\" pinned_certs: [] }")
+                .apply_config_text(
+                    "tls { cert_file: \"a\" key_file: \"b\" pinned_certs: [\"xyz\"] }"
+                )
                 .is_err()
         );
         assert!(

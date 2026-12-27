@@ -29,7 +29,7 @@ use crate::subject::{
     filter_covers, is_valid_literal_subject, is_valid_subject, subject_matches_filter,
 };
 use crate::sublist::{Sublist, SublistStats};
-use crate::tls::{BuiltTls, build_tls};
+use crate::tls::{BuiltTls, build_tls, pinned_certificate_matches};
 use crate::websocket::{self, BoxedRead, BoxedWrite};
 
 /// Upstream release whose behavior this implementation is traced against.
@@ -1736,6 +1736,14 @@ async fn client_task(
             (Box::new(read), Box::new(write), true)
         };
 
+    if let Some(tls) = shared.tls.as_ref() {
+        if !pinned_certificate_matches(&tls.pinned_certs, peer_certificate.as_deref()) {
+            remove_client_record(&shared, cid);
+            drop(tx);
+            drop(client);
+            return;
+        }
+    }
     if let Some(certificate) = peer_certificate {
         client.set_peer_certificate(certificate);
     }
@@ -9013,6 +9021,14 @@ fn websocket_varz_json(shared: &ServerShared) -> Value {
     }
     if websocket.tls.as_ref().is_some_and(|tls| tls.map) {
         value.insert("tls_map".to_owned(), Value::Bool(true));
+    }
+    if let Some(tls) = websocket.tls.as_ref() {
+        if !tls.pinned_certs.is_empty() {
+            value.insert(
+                "tls_pinned_certs".to_owned(),
+                serde_json::json!(tls.pinned_certs),
+            );
+        }
     }
     if websocket.same_origin {
         value.insert("same_origin".to_owned(), Value::Bool(true));
