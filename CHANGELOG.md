@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.387.0] - 2026-12-27
+
+- **S320 pull请求300ms过期时各发408 Request Timeout及剩余预算headers（无生产代码改动）**：默认policy durable WorkQueue W1 ack_wait30s，两raw JSON `batch2,max_bytes108,expires300ms`。jobs.one/two首交各54、remaining1不ACK；约300ms请求过期，参考/候选各向inbox发送status408、description Request Timeout、空payload、无ACK reply、pending messages1、pending bytes54，并移除等待请求。最终delivered stream2/consumer2、ackfloor0/0、ackpending2、num_pending0、redelivered0、waiting0。**1 normalized event PASS**；v0.386实现已匹配，只新增测试。
+- **初稿断言校准**：初稿误期first_extra/second_extra为Null；实际参考候选均408/headers一致，仅改测试断言并重命名场景/输出为请求过期超时。无生产差异。该测试在发送请求前还设置了延迟NAK，但本断言仅验证过期408与快照，不宣称验证延迟到期后行为。
+- **验证与边界**：仅原生Windows/官方Windows exe，无WSL/Kiri。Rust总 **390**（unit38、ref283）、参考差分 **283/689**（raw2 + official async-nats281，S40–S320）。未验证无预算headers的过期、过期与后续pull重投、多次WPI/混合控制、priority/timers/no_wait/pin及P0，**1.0未达到**。
+
 ## [0.386.0] - 2026-12-27
 
 - **S319 `+WPI`续期后redelivery超出剩余max_bytes预算，409并移除等待请求（无生产代码改动）**：默认policy durable WorkQueue W1，两raw JSON `batch2,max_bytes60,expires60s`。jobs.one/two首交各54余6 remaining1不ACK；约300ms后向两reply发送`+WPI`，之后300ms观察窗覆盖原500ms超时点但双方均无提前redelivery（early_redelivery_observation=false）。刷新后期限到期redelivery原消息超余6：双方各409 Message Size Exceeds MaxBytes/空payload/无ACK reply/pending messages1/bytes6并移除等待请求，原消息仍待ACK。最终delivered2/2、ackfloor0/0、ackpending2、num_pending0、redelivered0、waiting0；**1 normalized event PASS**；v0.385生产已匹配，只新增测试。

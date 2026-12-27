@@ -8,6 +8,11 @@
 - 文档提交`d704219`新增S45业务/逻辑/数据/时序四张Mermaid图及判定表，场景计数44→45、图220→224，仅文档不增代码测试覆盖。
 - 托管原生Windows仅push run52076546972已全部成功；未运行WSL/Kiri。原生实体机基线仍为v0.384.0 **387 passed/0 failed、参考差分280/280、686 normalized events**；未另增版本或代码。
 
+## v0.387.0（S320，pull请求过期发出408 Request Timeout及pending预算headers，无生产代码改动）本轮记录
+
+- 仅原生Windows/官方Windows exe，无WSL/Kiri；无生产src改动。S320默认policy durable WQ W1 ack_wait30s，两raw JSON `batch2,max_bytes108,expires300ms`。首交one/two各54 remaining1不ACK；请求到期双方各向inbox发408 Request Timeout/空payload/无ACK reply/pending messages1/bytes54并移除等待请求。delivered stream2/consumer2、ackfloor0/0、ackpending2、num_pending0、redelivered0、waiting0，**1 normalized event PASS**；日志`native-windows/s320-pass.log`。
+- 初稿误期extras Null，实际参考候选两边均408/headers一致，仅测试断言校准。原生全量各目标 **38+0+6+15+8+20+17+283+3=390 passed/0 failed**；参考差分283/283、60.90s、**689 normalized events**；fmt、clippy通过。临时目录`F:\DSH-code\.tmp\native-s320-runtime`，独立store/新端口；全量在manifest-only bump之前。新提交CI未等待；本场景仅断言过期408与快照，不覆盖无预算headers/过期后再次pull/多次WPI/混合控制/priority/timers/no_wait/pin；**1.0未达到**。
+
 ## v0.386.0（S319，+WPI续期后redelivery超max_bytes余预算409/移除，无生产代码改动）本轮记录
 
 - 仅原生Windows/官方Windows exe，无WSL/Kiri；无生产src改动。S319默认policy durable WQ W1 ack_wait500ms，两raw JSON `batch2,max_bytes60,expires60s`。首交one/two各54余6 remaining1不ACK；约300ms后两reply发送`+WPI`，后续300ms观察窗覆盖原500ms期限无提前redelivery（early_redelivery_observation=false）。刷新期限到期redelivery原消息超余6：双方各409 Message Size Exceeds MaxBytes/空payload/无ACK reply/pending messages1/bytes6并移除等待请求，原消息仍待ACK。delivered2/2、ackfloor0/0、ackpending2、num_pending0、redelivered0、waiting0，**1 normalized event PASS**；日志`native-windows/s319-pass.log`。

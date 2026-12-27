@@ -35661,6 +35661,72 @@ async fn s319_wpi_extends_ack_deadline_then_redelivery_exceeds_remaining_max_byt
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s320_pull_request_expiry_emits_request_timeout_with_pending_budget_headers_official_nats_rs_client_reference_differential()
+ {
+    let Some((r, c)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s320");
+    let p = four_ports();
+    let payload = br#"{"batch":2,"max_bytes":108,"expires":300000000}"#;
+    let stage = "two_batch2_max_bytes_waiters_request_expiry_timeout";
+    let a = run_official_workqueue_two_partial_batch_waiters_suite(
+        &r,
+        p[0],
+        p[1],
+        &dir.join("reference"),
+        stage,
+        payload,
+        false,
+        Duration::from_secs(30),
+        true,
+        Some(Duration::from_millis(500)),
+        false,
+    )
+    .await;
+    let b = run_official_workqueue_two_partial_batch_waiters_suite(
+        &c,
+        p[2],
+        p[3],
+        &dir.join("candidate"),
+        stage,
+        payload,
+        false,
+        Duration::from_secs(30),
+        true,
+        Some(Duration::from_millis(500)),
+        false,
+    )
+    .await;
+    let _ = std::fs::remove_dir_all(dir);
+    assert_eq!(a, b, "S320 mismatch reference={a:#?} candidate={b:#?}");
+    assert_eq!(a[0]["first"]["subject"], "jobs.one");
+    assert_eq!(a[0]["second"]["subject"], "jobs.two");
+    for key in ["first_extra", "second_extra"] {
+        let x = &a[0][key];
+        assert_eq!(x["is_status"], true, "{key} status");
+        assert_eq!(x["status"], 408, "{key} code");
+        assert_eq!(x["subject"], Value::Null, "{key} normalized subject");
+        assert_eq!(x["payload"], "", "{key} empty");
+        assert_eq!(x["has_ack_reply"], false, "{key} no ack");
+        assert_eq!(x["description"], "Request Timeout", "{key} description");
+        assert_eq!(x["pending_messages"], "1", "{key} pending msgs");
+        assert_eq!(x["pending_bytes"], "54", "{key} remaining bytes");
+    }
+    assert_eq!(a[0]["consumer"]["delivered_stream"], 2);
+    assert_eq!(a[0]["consumer"]["delivered_consumer"], 2);
+    assert_eq!(a[0]["consumer"]["ack_floor_stream"], 0);
+    assert_eq!(a[0]["consumer"]["ack_floor_consumer"], 0);
+    assert_eq!(a[0]["consumer"]["num_ack_pending"], 2);
+    assert_eq!(a[0]["consumer"]["num_pending"], 0);
+    assert_eq!(a[0]["consumer"]["num_redelivered"], 0);
+    assert_eq!(a[0]["consumer"]["num_waiting"], 0);
+    eprintln!(
+        "S320 WorkQueue JOBS Memory default-policy durable W1 ack_wait30s. Two raw JSON batch2 max_bytes108 expires300ms waiters. First jobs.one/two delivered cost54 leaving54 remaining1 unacked. After300ms both waiter requests expire: each inbox receives status408 Request Timeout empty payload noACK reply pending messages1 pending bytes54, and waiters removed. State delivered stream2 consumer2, floor0/0, ackpending2, num_pending0,redelivered0,waiting0. Reference/candidate match: PASS (1 normalized event)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn s86_pull_waiting_request_official_nats_rs_client_reference_differential() {
     let Some((reference, candidate)) = reference_and_candidate() else {
         return;
