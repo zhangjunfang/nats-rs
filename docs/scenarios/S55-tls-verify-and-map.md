@@ -160,6 +160,7 @@ sequenceDiagram
 - 单元测试/解析：现有 `websocket_block_parses_supported_subset_and_rejects_unsupported_fields` 增加 `verify_and_map` 解析及 `TlsConfig.map` 断言。
 - 计数：库单元 60、WebSocket 集成 20→21、总 Rust **443 passed / 0 failed**；参考差分 **297 passed / 0 failed，760 normalized events**（raw2 + official async-nats 295，S40–S325、S47–S55）；55 场景 / 275 图。
 - `cargo fmt --all --check`、`cargo clippy --all-targets --locked -- -D warnings`、`cargo build --release --locked` 通过；证据 `artifacts/verification/v0.420.0/native-windows/`。
+- 托管CI：原生 Windows `main` run 52155870829、标签 `v0.420.0` run 52155876133 均 completed successfully；本机 release 构建 `nats-rs 0.420.0`（4,120,064 字节）。
 
 **明确未实现（不得宣称完整 TLS map parity）**
 
