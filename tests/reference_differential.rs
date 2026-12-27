@@ -22364,7 +22364,10 @@ async fn run_official_workqueue_overflow_min_pending_wait_suite(
         .map(snapshot);
     let late = if early.is_none() {
         official_publish(&js, "jobs.three", b"third-job").await;
-        let second = tokio::time::timeout(Duration::from_millis(800), replies.next())
+        // Hosted Windows runners can pause longer than a local second between
+        // publish and the woken waiter delivery; keep the threshold hold short
+        // but allow ample time for the positive post-publish delivery.
+        let second = tokio::time::timeout(Duration::from_millis(5000), replies.next())
             .await
             .ok()
             .flatten();

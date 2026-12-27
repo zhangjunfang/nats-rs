@@ -7,6 +7,7 @@
 - **修复多waiter部分batch交付不公平/后续请求饥饿（`src/server.rs`，S295）**：上游交付循环每次只取一条消息；`waitQueue.pop()`在请求仍有剩余且队列>1时把当前请求移到队尾，因此多个等待中的batch请求按消息轮转。v0.359的service一次调用`js_consumer_next`按front请求的完整remaining batch，可能把当时全部消息交给第一个请求，后续waiter无消息。现`js_service_pull_waiters`在队列>1、字节限制为0时采用`round_robin_step`：合成请求batch固定1；成功交付后front剩余扣减，若仍未完成则front移到back继续服务下一waiter。单waiter原有partial batch/expiry行为保持原路径；有限max_bytes的多waiter轮转仍未实现并保持旧路径。
 - **S295 官方 async-nats 参考差分**：Memory WorkQueue JOBS，默认priority policy durable pull W1 explicit/instant/filter jobs.*；空队列时两个raw JSON请求均`batch:2,expires:5s`入队。发布jobs.one/two：参考每个waiter各得一条（第一得jobs.one、第二得jobs.two），两者remaining1继续等待，无额外交付；最终delivered stream/consumer2、ackfloor0/0、ackpending2、num_pending0、num_waiting2。修复前v0.359第一waiter独占jobs.one/two完成batch2，第二waiter无交付，num_waiting仅1。修复后参考/候选一致，**1 normalized event PASS**；S270–S295定向26/26。
 - **验证与计数**：仅当前实体机原生Windows/官方Windows exe，无WSL/Kiri。Rust总 **365**（库单元38不变、reference differential257→258）、参考差分 **258/664**（raw2 + official async-nats 256，S40–S295）。CI仍为windows-latest原生任务，验证输出保存在artifacts/verification/v0.360.0。
+- **托管CI与超时跟进**：v0.360.0原生首轮一成功一失败；失败annotation定位为S292（非本轮S295逻辑失败），未取得具体reference/candidate差异。将S292跨越publish后的正向交付等待从800ms提高到5000ms，保留250ms阈值阻塞观察；S292原生定向重跑通过（1.59s）。该测试跟进位于发布tag之后的main文档/稳定性提交，不修改已推送tag。
 - **边界与门禁**：只验证两个普通durable pull waiter、batch2、无max_bytes时的逐消息轮转；有限max_bytes/剩余bytes的waiter轮转、溢出与优先策略的完整预算/排序、更多waiter复杂过期/heartbeat、no_wait部分batch组合、取消断连、真实pin/423/timer、Prioritized轮转、P0 File/TTL/集群等仍缺；**1.0仍未达到**，多语言矩阵、集中重构、性能A/B后置门禁不启动。
 
 ## [0.359.0] - 2026-12-27
