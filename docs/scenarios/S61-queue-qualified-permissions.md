@@ -158,6 +158,9 @@ sequenceDiagram
   14. `svc.secret` 不投递给 `workers.eu` 队列（队列限定投递期 deny）；
   15. `svc.secret` 投递给 `other` 队列（payload `secret`）；
   16. `svc.secret` 投递给无队列订阅（payload `secret`）。
+- 测试同步：qdeny 在 plain 订阅之后追加一个被拒绝的哨兵队列订阅并等待其权限错误
+  事件；delivery 在所有允许订阅之后追加一个被拒绝的哨兵订阅并等待错误事件。哨兵
+  错误不进入 16 个归一化事件；该屏障消除了“订阅尚未被服务端处理即发布”的竞态。
 - 配置单元测试：`queue_qualified_subscribe_permissions_follow_upstream_matching`
   覆盖队列通配符、allow/deny 覆盖语义、投递期队列 deny、队列限定 allow 不影响无队列
   订阅的规则、publish 队列限定条目拒绝、非法 subject/队列/字段数量拒绝。

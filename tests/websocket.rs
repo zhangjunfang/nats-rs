@@ -1429,6 +1429,10 @@ async fn allow_responses_service(
         .await
         .expect("official async-nats service connects");
     let subscription = client.subscribe(subject).await.expect("service SUB");
+    let _sentinel = client
+        .subscribe("notallowed-sentinel")
+        .await
+        .expect("service denied sentinel SUB");
     client.flush().await.expect("service flush");
     (client, event_rx, subscription)
 }
@@ -1474,6 +1478,9 @@ async fn allow_responses_scenario(port: u16) -> Vec<Value> {
 
     let (svc, mut svc_events, mut svc_sub) =
         allow_responses_service(port, "svc", "svcpw", "svc").await;
+    // The denied sentinel SUB is sent after the service SUB; consuming its
+    // violation proves the service subscription is registered.
+    let _ = next_subscription_violation(&mut svc_events, Duration::from_secs(2)).await;
     {
         let requester_clone = requester.clone();
         let request =
@@ -1514,6 +1521,7 @@ async fn allow_responses_scenario(port: u16) -> Vec<Value> {
 
     let (limited, mut limited_events, mut limited_sub) =
         allow_responses_service(port, "limited", "limitedpw", "svc3").await;
+    let _ = next_subscription_violation(&mut limited_events, Duration::from_secs(2)).await;
     {
         let requester_clone = requester.clone();
         let request =
@@ -1563,6 +1571,7 @@ async fn allow_responses_scenario(port: u16) -> Vec<Value> {
 
     let (expiring, mut expiring_events, mut expiring_sub) =
         allow_responses_service(port, "expiring", "expiringpw", "svc2").await;
+    let _ = next_subscription_violation(&mut expiring_events, Duration::from_secs(2)).await;
     {
         let requester_clone = requester.clone();
         let request =
@@ -1592,6 +1601,7 @@ async fn allow_responses_scenario(port: u16) -> Vec<Value> {
 
     let (combo, mut combo_events, mut combo_sub) =
         allow_responses_service(port, "combo", "combopw", "svc4").await;
+    let _ = next_subscription_violation(&mut combo_events, Duration::from_secs(2)).await;
     {
         combo.publish("allowed", "ok".into()).await.unwrap();
         combo.flush().await.unwrap();
@@ -1850,11 +1860,18 @@ async fn queue_permission_scenario(port: u16) -> Vec<Value> {
         .await
         .expect("qdeny bad.eu queue SUB");
     let mut qdeny_plain = qdeny.subscribe("svc").await.expect("qdeny plain SUB");
+    let _qdeny_sentinel = qdeny
+        .queue_subscribe("svc", "bad.sentinel".to_owned())
+        .await
+        .expect("qdeny sentinel queue SUB");
     qdeny.flush().await.expect("qdeny flush");
     events.push(json!({
         "event": "qdeny_bad_eu_violation",
         "violation": next_subscription_violation(&mut qdeny_events, Duration::from_secs(2)).await,
     }));
+    // The sentinel SUB is sent after the plain SUB. Waiting for its violation
+    // proves the server processed the plain SUB before we publish.
+    let _ = next_subscription_violation(&mut qdeny_events, Duration::from_secs(2)).await;
     requester.publish("svc", "hello".into()).await.unwrap();
     requester.flush().await.unwrap();
     let qdeny_good_delivery = tokio::time::timeout(Duration::from_secs(2), qdeny_good.next()).await;
@@ -1880,7 +1897,8 @@ async fn queue_permission_scenario(port: u16) -> Vec<Value> {
         "delivered": qdeny_bad_eu_delivery.is_ok(),
     }));
 
-    let (delivery, _delivery_events) = connect_capture_events(port, "delivery", "deliverypw").await;
+    let (delivery, mut delivery_events) =
+        connect_capture_events(port, "delivery", "deliverypw").await;
     let mut delivery_workers = delivery
         .queue_subscribe("svc.>", "workers.eu".to_owned())
         .await
@@ -1893,7 +1911,14 @@ async fn queue_permission_scenario(port: u16) -> Vec<Value> {
         .subscribe("svc.>")
         .await
         .expect("delivery plain SUB");
+    let _delivery_sentinel = delivery
+        .subscribe("notallowed")
+        .await
+        .expect("delivery denied sentinel SUB");
     delivery.flush().await.expect("delivery flush");
+    // The denied sentinel SUB is sent after all allowed SUBs; its violation
+    // proves the server registered them before we publish.
+    let _ = next_subscription_violation(&mut delivery_events, Duration::from_secs(2)).await;
     requester
         .publish("svc.public", "public".into())
         .await

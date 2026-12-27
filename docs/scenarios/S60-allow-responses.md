@@ -153,6 +153,9 @@ sequenceDiagram
   9. `combo` 向显式 allow 的 `allowed` 发布成功并送达；
   10. `combo` 向 `denied.topic` 发布被拒；
   11. `combo` 的请求/应答成功，收到 `pong`。
+- 测试同步：`allow_responses_service` 在服务订阅之后追加一个被拒绝的哨兵订阅，
+  等待其权限错误事件后再发起请求；哨兵错误不进入 11 个归一化事件。该屏障消除了
+  “服务订阅尚未被服务端处理即发送请求”的竞态。
 - 配置解析：`allow_responses_parses_defaults_limits_and_publish_restriction`
   覆盖 `allow_responses: true`（max=1、expires=120s、普通发布拒绝）、
   `max_responses`/`expiration` 别名、`max: -1`/`ttl: "1.5s"`、显式
