@@ -3,6 +3,11 @@
 验证日期：2026-12-27（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.376.0（S310，ACK超时redelivery超出max_bytes余预算409/移除，无生产代码改动）本轮记录
+
+- 仅原生Windows/官方Windows exe，无WSL/Kiri；无生产src改动。S310默认policy durable WorkQueue W1 ack_wait500ms，两raw JSON `batch2,max_bytes60,expires60s`。jobs.one/two首交各54余6、remaining1不ACK；超时后服务器redelivery原消息到等待请求，消息大小超余6，两边各收409 Message Size Exceeds MaxBytes/空payload/无ACK reply/pending messages1/bytes6并移除两waiter，无额外帧。最终delivered2/2、ackfloor0/0、ackpending2、num_pending0、num_redelivered0、waiting0，**1 normalized event PASS**；日志`native-windows/s310-pass.log`。
+- 输入预期校准：初稿预期num_pending2，实际参考/候选均0；原消息仍ackpending2但无未交付stream消息，仅修正测试断言。原生全量各目标 **38+0+6+15+8+20+17+273+3=380 passed/0 failed**；参考差分273/273、59.35s、**679 normalized events**；fmt、clippy通过。证据`artifacts/verification/v0.376.0/native-windows/`；临时目录`F:\DSH-code\.tmp\native-s310-runtime`，独立store/新端口；全量在manifest-only bump之前。新提交CI未等待；仅验证自动超时redelivery超余量，不覆盖显式NAK/ACK/TERM、混合余量、priority/timers/no_wait/pin；**1.0未达到**。
+
 ## v0.375.0（S309，ACK超时redelivery消耗max_bytes余预算并完成，无生产代码改动）本轮记录
 
 - 仅原生Windows/官方Windows exe，无WSL/Kiri；无生产src改动。S309默认policy durable WorkQueue W1 ack_wait500ms，两raw JSON `batch2,max_bytes1000,expires60s`。jobs.one/two先各交first/second一条且不ACK，保留remaining1及余预算。约500ms后服务器redelivery各原消息（payload one/two、新ACK reply）给原waiter；计费消耗余预算并满足remaining1，两请求完成无额外终止状态。最终delivered stream2/consumer4、ackfloor0/0、ackpending2、redelivered2、pending0、waiting0，**1 normalized event PASS**。日志`native-windows/s309-pass.log`。

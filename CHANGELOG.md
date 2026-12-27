@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.376.0] - 2026-12-27
+
+- **S310 两个max_bytes waiter的ACK超时redelivery超出各自余预算时发409并移除（无生产代码改动）**：默认policy durable WorkQueue W1 ack_wait500ms，两raw JSON `batch2,max_bytes60,expires60s`。jobs.one/two首交各计费54，各余6字节且remaining1、不ACK。超时后服务器尝试向等待请求redelivery原消息（one/two），其计费超过剩余6字节；参考/候选各收到status409、Message Size Exceeds MaxBytes、空payload、无ACK reply、Nats-Pending-Messages1、Nats-Pending-Bytes6并移除两个waiter。无额外帧。最终delivered2/2、ackfloor0/0、ackpending2、num_pending0（无未交付stream消息，原消息仍待ACK）、num_redelivered0、waiting0。**1 normalized event PASS**；v0.375实现匹配，只新增测试。
+- **断言校准**：初稿预期num_pending2，实际参考/候选均0；两者同时ackpending2且409/headers一致。此差异仅为测试对监控字段pending语义的预期修正，非生产差异。
+- **验证与边界**：仅原生Windows/官方Windows exe，无WSL/Kiri。Rust总 **380**（unit38、ref273）、参考差分 **273/679**（raw2 + official async-nats271，S40–S310）。未验证显式NAK/ACK/TERM、未超预算redelivery混合、priority排序/timers/no_wait/pin及P0，**1.0未达到**。
+
 ## [0.375.0] - 2026-12-27
 
 - **S309 两个max_bytes waiter在ACK等待超时后接收原未ACK消息的redelivery，消耗剩余预算并完成（无生产代码改动）**：默认policy durable WorkQueue W1，ack_wait500ms，两raw JSON `batch2,max_bytes1000,expires60s`。jobs.one/two各交first/second一条后均未ACK，分别剩1条及正字节预算；ACK等待超时后各收到自己原消息的redelivery（one/two，有新ACK reply），redelivery计费消耗余预算并满足remaining1，两waiter完成无额外终止状态。最终delivered stream2（不因redelivery推进）/consumer4、ackfloor0/0、ackpending2、num_redelivered2、pending0、waiting0。v0.374生产匹配，**1 normalized event PASS**。

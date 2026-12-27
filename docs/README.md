@@ -76,11 +76,11 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 
 ## 当前版本
 
-- Rust 包/标签：`v0.375.0`
+- Rust 包/标签：`v0.376.0`
 - 行为目标：`nats-server v2.15.4`
 - 上游提交：`0045630c9d65e23d6173642b071d4c5d78d0de87`
 - INFO 中 `version` 字段：`2.15.4`，表示该协议兼容目标；Rust 产物版本由 `nats-rs --version` 报告。
-- 当前增量 S309：新增两个`batch2,max_bytes1000`waiter在ack_wait500ms到期后接收未ACK原消息redelivery的差分；每条redelivery有新ACK reply，计费消耗各自余预算满足remaining1后完成。delivered stream2/consumer4、ackfloor0/0、ackpending2、redelivered2、pending0、waiting0。**本轮无生产代码改动**，验证v0.374生产匹配；仅扩展helper ack_wait参数。仅原生Windows/官方Windows exe，无WSL/Kiri。显式NAK/重投超预算/优先策略/复杂心跳/过期/no_wait/pin仍未实现。依据、边界与计数见 [CHANGELOG](../CHANGELOG.md)、[就绪评估](release-1.0-readiness.md) 与 [追踪索引](traceability.md)。
+- 当前增量 S310：新增两个`batch2,max_bytes60`waiter在ack_wait500ms超时后redelivery超出各自剩余6字节预算的差分；两边各发409 Message Size Exceeds MaxBytes/pending messages1/bytes6并移除waiter，无额外帧；delivered2/2、ackfloor0/0、ackpending2、num_pending0、redelivered0、waiting0。**本轮无生产代码改动**，验证v0.375实现匹配。仅原生Windows/官方Windows exe，无WSL/Kiri。显式NAK/混合redelivery/优先策略/复杂心跳/过期/no_wait/pin仍未实现。依据、边界与计数见 [CHANGELOG](../CHANGELOG.md)、[就绪评估](release-1.0-readiness.md) 与 [追踪索引](traceability.md)。
 - 历史逐版本 File consumer、retention、WorkQueue 与快照改动及边界以 [CHANGELOG](../CHANGELOG.md) 和各版验证证据为准；当前基线见文首版本与 [traceability.md](traceability.md)。
 - v0.1.0 至 v0.51.0 的场景文档与验证证据仍在仓库历史及各自 `artifacts/verification/` 目录中保留。
 - 未实现范围与后续轮次计划见[验证与覆盖边界](verification.md#未实现范围)。

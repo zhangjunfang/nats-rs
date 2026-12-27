@@ -34785,6 +34785,77 @@ async fn s309_two_max_bytes_waiters_accept_redelivery_with_reduced_budget_offici
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s310_two_max_bytes_waiters_redelivery_exceeding_remaining_budget_emit_oversize_status_official_nats_rs_client_reference_differential()
+ {
+    let Some((r, c)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s310");
+    let p = four_ports();
+    let payload = br#"{"batch":2,"max_bytes":60,"expires":60000000000}"#;
+    let stage = "two_batch2_max_bytes_waiters_redelivery_oversize";
+    let ack_wait = Duration::from_millis(500);
+    let a = run_official_workqueue_two_partial_batch_waiters_suite(
+        &r,
+        p[0],
+        p[1],
+        &dir.join("reference"),
+        stage,
+        payload,
+        true,
+        ack_wait,
+    )
+    .await;
+    let b = run_official_workqueue_two_partial_batch_waiters_suite(
+        &c,
+        p[2],
+        p[3],
+        &dir.join("candidate"),
+        stage,
+        payload,
+        true,
+        ack_wait,
+    )
+    .await;
+    let _ = std::fs::remove_dir_all(dir);
+    assert_eq!(a, b, "S310 mismatch reference={a:#?} candidate={b:#?}");
+    for key in ["first", "second"] {
+        assert_eq!(
+            a[0][key]["is_status"], false,
+            "{key} original normal message"
+        );
+        assert_eq!(a[0][key]["has_ack_reply"], true, "{key} ack reply");
+    }
+    assert_eq!(a[0]["first"]["subject"], "jobs.one");
+    assert_eq!(a[0]["second"]["subject"], "jobs.two");
+    for key in ["first_extra", "second_extra"] {
+        let rejected = &a[0][key];
+        assert_eq!(rejected["is_status"], true, "{key} status");
+        assert_eq!(rejected["status"], 409, "{key} code");
+        assert_eq!(rejected["subject"], Value::Null, "{key} normalized subject");
+        assert_eq!(rejected["payload"], "", "{key} empty");
+        assert_eq!(rejected["has_ack_reply"], false, "{key} no ack");
+        assert_eq!(
+            rejected["description"], "Message Size Exceeds MaxBytes",
+            "{key} description"
+        );
+        assert_eq!(rejected["pending_messages"], "1", "{key} pending msgs");
+        assert_eq!(rejected["pending_bytes"], "6", "{key} remaining bytes");
+    }
+    assert_eq!(a[0]["consumer"]["delivered_stream"], 2);
+    assert_eq!(a[0]["consumer"]["delivered_consumer"], 2);
+    assert_eq!(a[0]["consumer"]["ack_floor_stream"], 0);
+    assert_eq!(a[0]["consumer"]["ack_floor_consumer"], 0);
+    assert_eq!(a[0]["consumer"]["num_ack_pending"], 2);
+    assert_eq!(a[0]["consumer"]["num_pending"], 0);
+    assert_eq!(a[0]["consumer"]["num_redelivered"], 0);
+    assert_eq!(a[0]["consumer"]["num_waiting"], 0);
+    eprintln!(
+        "S310 WorkQueue JOBS Memory default-policy durable W1 ack_wait500ms. Two raw JSON batch2 max_bytes60 expires60s waiters. jobs.one/two each first delivery costs54 leaving6 bytes and remaining1 unacked. On ack_wait timeout server attempts redelivery to the waiting requests; redelivery message exceeds remaining6 bytes. Both receive409 Message Size Exceeds MaxBytes empty payload noACK reply pending messages1 pending bytes6 and are removed; original pending jobs remain unacked. delivered2/2, ackfloor0/0, ackpending2, num_pending0 (no undelivered stream messages; originals remain pending ACK), num_redelivered0, waiting0. Reference/candidate match: PASS (1 normalized event)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn s86_pull_waiting_request_official_nats_rs_client_reference_differential() {
     let Some((reference, candidate)) = reference_and_candidate() else {
         return;
