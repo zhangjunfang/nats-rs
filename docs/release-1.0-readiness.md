@@ -1,8 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-28（Asia/Shanghai）
-评估基线：`nats-rs v0.420.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.421.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.421.0 状态更新：TLS verify optional 与 WebSocket INFO tls_verify（S56）
+
+- **已实现**：`TlsConfig.verify_optional` 与 `parse_tls_block` 支持 `verify: "optional"`（大小写不敏感）；`build_tls` 使用 `WebPkiClientVerifier.allow_unauthenticated()`，无客户端证书放行、提供证书仍按 CA 校验，required 与 optional/verify_and_map 不能组合并在解析/构建两处拒绝。`info_bytes_at` 的 `tls_required`/`tls_available` 仍由当前 TCP/WS TLS 决定，而 `tls_verify` 改为全局 `ServerShared.tls.verify_client`，与上游 `generateClientInfoJSON` 不覆盖 WebSocket `TLSVerify` 的行为一致；`/varz.tls_verify` 只反映全局 required verify。
+- **验证**：`tests/websocket.rs` 新增 `tls_optional_verify_and_monitor_match_reference_nats_server`：同一 CA/服务器/有效客户端/rogue 客户端证书，两种配置模式 `global_optional_websocket_required` 与 `global_required_websocket_optional`，官方 async-nats 对 TCP/WSS 发起无证书/有效证书/rogue 证书，再比较 `/varz.tls_required` 与 `tls_verify`，共 14 个 normalized events 与官方 nats-server v2.15.4 一致。config 解析测试增加 optional 字段与冲突拒绝。
+- **计数**：库单元 60；WebSocket 集成 21→22；总 Rust **444 passed / 0 failed**；参考差分 **298 passed / 0 failed，774 normalized events**（raw2 + official async-nats 296）；56 场景 / 280 图。fmt/clippy/release build 通过；全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s444-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.421.0/`。
+- **仍未达到 1.0**：optional 仅校验证书链，不自动映射用户（映射仍由 verify_and_map required 显式开启）；verify_cert_and_check_known_urls、证书 pin/OCSP/allow_non_tls、TLS 版本/密码套件策略、LDAP DN Equal/重排、JWT/operator/creds、TLSMap 其他传输、auth callout、proxy_required、官方 filestore/集群/多账户及热重载未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.420.0 状态更新：TLS verify_and_map 证书用户映射（S55）
 
@@ -590,7 +597,7 @@
 
 **未达到 1.0 release；不创建 `v1.0.0` 标签或 release，继续 `0.x` 增量版本。**
 
-当前已对齐的是单节点内存子集、受限的 File storage 自定义JSON快照/计费/durable pull+push consumer 恢复子集、v0.412.0 的 WebSocket ws/wss 最小传输子集、v0.414.0 的 Origin 校验与自定义响应头子集、v0.415.0 的 WebSocket 专属认证覆盖/cookie/auth_timeout 子集、v0.416.0 的 permessage-deflate 压缩子集，v0.417.0 的 WebSocket 专属 ping_interval、`/varz` websocket 配置投影与 `/connz` `type:"websocket"` 子集，v0.418.0 的用户/NKey `allowed_connection_types` TCP/WebSocket 连接类型限制，v0.419.0 的 WebSocket 专属 TLS、WSS INFO TLS 字段与 WS host/port 投影，以及 v0.420.0 的 TLS `verify_and_map` 证书 SAN/用户映射，以及 v0.413.0 的单服务器/单账户 NKey 公钥用户认证子集，而不是 `nats-server v2.15.4` 的可替代实现。已通过官方 Rust `async-nats 0.53.0` 客户端的参考差分（S40–S325、S47–S55，295 个官方客户端 harness）证明已实现路径的协议/监控/状态机/WebSocket 传输/NKey 认证子集行为一致；但多个生产核心能力仍缺失，不能把子集零误差外推为全量 1:1。
+当前已对齐的是单节点内存子集、受限的 File storage 自定义JSON快照/计费/durable pull+push consumer 恢复子集、v0.412.0 的 WebSocket ws/wss 最小传输子集、v0.414.0 的 Origin 校验与自定义响应头子集、v0.415.0 的 WebSocket 专属认证覆盖/cookie/auth_timeout 子集、v0.416.0 的 permessage-deflate 压缩子集，v0.417.0 的 WebSocket 专属 ping_interval、`/varz` websocket 配置投影与 `/connz` `type:"websocket"` 子集，v0.418.0 的用户/NKey `allowed_connection_types` TCP/WebSocket 连接类型限制，v0.419.0 的 WebSocket 专属 TLS、WSS INFO TLS 字段与 WS host/port 投影，v0.420.0 的 TLS `verify_and_map` 证书 SAN/用户映射，以及 v0.421.0 的 TLS `verify: "optional"` 客户端证书可选校验与 WS INFO tls_verify 全局语义，以及 v0.413.0 的单服务器/单账户 NKey 公钥用户认证子集，而不是 `nats-server v2.15.4` 的可替代实现。已通过官方 Rust `async-nats 0.53.0` 客户端的参考差分（S40–S325、S47–S56，296 个官方客户端 harness）证明已实现路径的协议/监控/状态机/WebSocket 传输/NKey 认证子集行为一致；但多个生产核心能力仍缺失，不能把子集零误差外推为全量 1:1。
 
 ## 门槛矩阵
 
@@ -602,8 +609,8 @@
 | KV / Object Store | 内存 KV 基础 put/get/delete/purge/watch/history 子集 | 完整 KV 语义、历史/监听恢复、对象存储、直接读取高级路径 | S20/S23/S25/S28 文档，仍为子集 |
 | 持久化 | 自定义version1 JSON原子快照（临时文件写入、sync_all、rename、Unix目录fsync）；包含file stream消息、序列及consumer投影/pending；重启加载；损坏或未知版本拒绝启动 | 官方filestore块/WAL/索引/压缩兼容、真实断电与写失败恢复、配额/加密/平台存储、完整消费者动态状态 | **部分子集，不是官方filestore兼容**；见v0.393.0生产修复及v0.394.0公开启动测试 |
 | 集群/拓扑 | 无 routes、gateways、leafnodes、Raft/meta/placement | 与上游兼容的集群、复制、leader 迁移、脑裂/恢复、拓扑监控 | 监控仅空拓扑骨架 |
-| 多账户/安全 | 单默认账户 + users/no_auth_user/allow-deny 子集；v0.413.0 新增单账户 NKey 公钥用户认证与 nonce 签名、nkey no_auth_user 子集；v0.418.0 新增用户/NKey `allowed_connection_types` 的 STANDARD/WEBSOCKET 建连限制；v0.420.0 新增 TLS `verify_and_map` email/DNS/URI SAN 与 subject 精确映射 users | JWT/operator/account resolver、creds、NKey 其余身份、bcrypt、完整 LDAP DN/证书多形式映射、optional verify、auth callout、proxy_required、MQTT/leaf/in-process 传输、多账户、导入导出/映射 | 部分实现（S48、S53、S55）；其余未实现 |
-| 传输 | TCP + TLS 客户端端口子集；v0.412.0 ws/wss WebSocket 最小传输；v0.414.0 Origin/自定义响应头；v0.415.0 WS 专属 authorization/no_auth_user/cookie/auth_timeout（jwt_cookie 拒绝）；v0.416.0 permessage-deflate 无上下文接管压缩；v0.417.0 WS 专属 ping_interval、/varz websocket 对象与 /connz type:"websocket"；v0.419.0 独立 websocket.tls、WSS INFO tls_required/tls_available/WS host-port | 完整 WebSocket 选项/参数协商/JWT cookie/advertise/ws_connect_urls/leaf WebSocket/websocket.tls.map/固定证书/OCSP/allow_non_tls、监控 TLS 字段、MQTT、route/leaf/gateway TLS、高级 TLS、热重载 | 部分实现（S47、S49、S50、S51、S52、S54）；其余未实现 |
+| 多账户/安全 | 单默认账户 + users/no_auth_user/allow-deny 子集；v0.413.0 新增单账户 NKey 公钥用户认证与 nonce 签名、nkey no_auth_user 子集；v0.418.0 新增用户/NKey `allowed_connection_types` 的 STANDARD/WEBSOCKET 建连限制；v0.420.0 新增 TLS `verify_and_map` email/DNS/URI SAN 与 subject 精确映射 users；v0.421.0 新增 `verify: "optional"` 可选客户端证书校验 | JWT/operator/account resolver、creds、NKey 其余身份、bcrypt、完整 LDAP DN/证书多形式映射、verify_cert_and_check_known_urls、auth callout、proxy_required、MQTT/leaf/in-process 传输、多账户、导入导出/映射 | 部分实现（S48、S53、S55、S56）；其余未实现 |
+| 传输 | TCP + TLS 客户端端口子集；v0.412.0 ws/wss WebSocket 最小传输；v0.414.0 Origin/自定义响应头；v0.415.0 WS 专属 authorization/no_auth_user/cookie/auth_timeout（jwt_cookie 拒绝）；v0.416.0 permessage-deflate 无上下文接管压缩；v0.417.0 WS 专属 ping_interval、/varz websocket 对象与 /connz type:"websocket"；v0.419.0 独立 websocket.tls、WSS INFO tls_required/tls_available/WS host-port；v0.421.0 TLS optional verify 与 WS INFO tls_verify 全局语义 | 完整 WebSocket 选项/参数协商/JWT cookie/advertise/ws_connect_urls/leaf WebSocket/websocket.tls.map/固定证书/OCSP/allow_non_tls、verify_cert_and_check_known_urls、监控 TLS 字段、MQTT、route/leaf/gateway TLS、高级 TLS、热重载 | 部分实现（S47、S49、S50、S51、S52、S54、S56）；其余未实现 |
 | 监控/运维 | healthz/varz/connz/accountz/subsz/jsz 子集，部分状态显式 501 | 完整投影/端点/系统统计/HTTP 认证/HTTPS、lame duck、信号控制、配置热重载 | [verification](verification.md) |
 | 性能 | 仅零散 smoke/历史基准记录，未建立 1.0 阈值矩阵 | 完成官方多语言客户端兼容后，按场景做 Rust vs Go A/B 阈值、资源/尾延迟/长稳 | 未进入正式 A/B 阶段 |
 | 多语言客户端 | 仅官方 Rust async-nats（+历史 Python/nats-py 辅助子集） | 达到 1.0 后执行 nats-server 生态支持的 Go/Java/.NET/JS/Python 等多语言客户端矩阵 | **按门槛暂不启动**；当前运行不能代表完整客户端兼容 |

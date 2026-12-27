@@ -3,6 +3,15 @@
 验证日期：2026-12-28（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.421.0（TLS verify optional 与 WebSocket INFO tls_verify，S56）
+
+- 代码：`src/config.rs` `TlsConfig.verify_optional`、`parse_tls_block` 支持 `verify: "optional"`（bool 与 optional 冲突校验）；`src/tls.rs` `build_tls` 对 optional 使用 `WebPkiClientVerifier.allow_unauthenticated()`，无证书放行、提供证书仍按 CA 校验；`src/server.rs` `info_bytes_at` 将 `tls_verify` 改为全局 `self.tls.verify_client`，TCP/WSS 的 `tls_required/tls_available` 仍取当前传输 TLS。
+- 测试：`tests/websocket.rs` 新增 `tls_optional_verify_and_monitor_match_reference_nats_server`：同一 CA/服务器/有效客户端/rogue 自签客户端证书，两种模式 `global_optional_websocket_required` 与 `global_required_websocket_optional`；官方 async-nats 对 TCP/WSS 发起无证书/有效证书/rogue 证书并读取 `/varz`，与官方 nats-server v2.15.4 Windows 进程比较 14 个 normalized events。config 解析测试增加 optional 字段与冲突拒绝。
+- 环境：原生 Windows（rustc/cargo 1.101.0），无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s444-runtime`。
+- 结果：库单元 60、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 22、main 0；总 **444 passed / 0 failed**；参考差分 **298 passed / 0 failed，774 normalized events**（raw2 + official async-nats 296，S40–S325、S47–S56）。fmt/clippy/release build 通过。
+- 证据：`artifacts/verification/v0.421.0/native-windows/`（all-rust-tests、fmt、clippy、release-build、native-environment）。
+- 边界：optional 仅校验证书链不自动映射用户；verify_cert_and_check_known_urls、证书 pin/OCSP/allow_non_tls、TLS 版本/密码套件、JWT/operator/creds、TLSMap 其他传输、auth callout、proxy_required、官方 filestore/集群/多账户/热重载未实现；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.420.0（TLS verify_and_map 证书用户映射，S55）
 
 - 代码：`src/config.rs` `TlsConfig.map` 与 `parse_tls_block` 的 `verify_and_map`；`src/tls.rs` 对 map 强制客户端证书验证；`src/server.rs` 在 TCP/WebSocket TLS accept 后捕获第一张 peer certificate DER 到 `ClientShared`；CONNECT 时 users 非空且当前传输 map 启用（且非有效 NKey 分支）时调用 `authenticate_tls_map`，否则走既有认证；`x509-parser` 按 email/DNS/URI SAN、subject RFC2253 精确匹配 users，并检查 `allowed_connection_types`，映射失败不回退；`/varz.websocket` 输出 `tls_map`。

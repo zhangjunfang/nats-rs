@@ -404,7 +404,14 @@ impl ServerShared {
             headers: true,
             auth_required: auth_required.then_some(true),
             tls_required: active_tls.map(|_| true),
-            tls_verify: active_tls.filter(|tls| tls.verify_client).map(|_| true),
+            // Upstream `generateClientInfoJSON` overrides only TLSRequired and
+            // TLSAvailable for WebSocket clients; TLSVerify remains the
+            // server-wide client TLS verification flag.
+            tls_verify: self
+                .tls
+                .as_ref()
+                .filter(|tls| tls.verify_client)
+                .map(|_| true),
             tls_available: (is_websocket && active_tls.is_some()).then_some(true),
             max_payload: self.config.max_payload,
             client_id: Some(client_id),

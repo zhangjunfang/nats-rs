@@ -48,13 +48,19 @@ fn load_private_key(path: &Path) -> io::Result<PrivateKeyDer<'static>> {
 
 /// Build a rustls server configuration from the v0.4 TLS subset.
 ///
-/// Supports server certificates, optional required client-certificate
+/// Supports server certificates, required or optional client-certificate
 /// verification against a CA file (including verify_and_map's mandatory
 /// client-certificate check), handshake timeout and TLS-handshake-first.
 /// Cipher suites, curves, pinned certs, OCSP and deny lists are intentionally
 /// out of scope.
 pub fn build_tls(config: &TlsConfig) -> io::Result<BuiltTls> {
     let verify_client = config.verify_client || config.map;
+    if verify_client && config.verify_optional {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "cannot enable both required and optional client certificate verification",
+        ));
+    }
     let certificates = load_certs(&config.cert_file)?;
     let private_key = load_private_key(&config.key_file)?;
     #[allow(deprecated)]
@@ -63,7 +69,7 @@ pub fn build_tls(config: &TlsConfig) -> io::Result<BuiltTls> {
         .with_safe_default_protocol_versions()
         .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
 
-    let server_config = if verify_client {
+    let client_verifier = if verify_client || config.verify_optional {
         let ca_path = config.ca_file.as_deref().ok_or_else(|| {
             io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -79,15 +85,23 @@ pub fn build_tls(config: &TlsConfig) -> io::Result<BuiltTls> {
                 )
             })?;
         }
-        let verifier =
-            WebPkiClientVerifier::builder_with_provider(Arc::new(roots), provider.clone())
-                .build()
-                .map_err(|error| {
-                    io::Error::new(
-                        io::ErrorKind::InvalidData,
-                        format!("unable to build client verifier: {error}"),
-                    )
-                })?;
+        let verifier_builder =
+            WebPkiClientVerifier::builder_with_provider(Arc::new(roots), provider.clone());
+        let verifier_builder = if config.verify_optional {
+            verifier_builder.allow_unauthenticated()
+        } else {
+            verifier_builder
+        };
+        Some(verifier_builder.build().map_err(|error| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("unable to build client verifier: {error}"),
+            )
+        })?)
+    } else {
+        None
+    };
+    let server_config = if let Some(verifier) = client_verifier {
         builder
             .with_client_cert_verifier(verifier)
             .with_single_cert(certificates, private_key)

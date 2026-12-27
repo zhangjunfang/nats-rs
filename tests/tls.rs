@@ -134,6 +134,7 @@ fn tls_config(pki: &TestPki, verify_client: bool, handshake_first: bool) -> Serv
             key_file: pki.server_key.clone(),
             ca_file: verify_client.then(|| pki.ca_pem.clone()),
             verify_client,
+            verify_optional: false,
             map: false,
             handshake_first,
             timeout: Duration::from_secs(2),

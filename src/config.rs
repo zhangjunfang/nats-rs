@@ -152,6 +152,8 @@ pub struct TlsConfig {
     pub key_file: PathBuf,
     pub ca_file: Option<PathBuf>,
     pub verify_client: bool,
+    /// Upstream `verify: "optional"` (VerifyClientCertIfGiven).
+    pub verify_optional: bool,
     /// `verify_and_map` enables certificate identity mapping from
     /// email/DNS/URI SANs to a configured user.
     pub map: bool,
@@ -1003,6 +1005,7 @@ fn parse_tls_block(value: &Value) -> Result<TlsConfig, String> {
     let mut key_file: Option<PathBuf> = None;
     let mut ca_file: Option<PathBuf> = None;
     let mut verify_client = false;
+    let mut verify_optional = false;
     let mut map = false;
     let mut handshake_first = false;
     let mut timeout = Duration::from_secs(2);
@@ -1011,14 +1014,16 @@ fn parse_tls_block(value: &Value) -> Result<TlsConfig, String> {
             "cert_file" => cert_file = Some(PathBuf::from(expect_string(value, key)?)),
             "key_file" => key_file = Some(PathBuf::from(expect_string(value, key)?)),
             "ca_file" => ca_file = Some(PathBuf::from(expect_string(value, key)?)),
-            "verify" => {
-                let Value::Bool(flag) = value else {
-                    return Err(
-                        "tls.verify must be a boolean (optional verify is not supported)".into(),
-                    );
-                };
-                verify_client = *flag;
-            }
+            "verify" => match value {
+                Value::Bool(flag) => verify_client = *flag,
+                Value::String(text) if text.eq_ignore_ascii_case("optional") => {
+                    verify_optional = true;
+                    verify_client = false;
+                }
+                _ => {
+                    return Err("tls.verify must be a boolean or \"optional\"".into());
+                }
+            },
             "verify_and_map" => {
                 let Value::Bool(flag) = value else {
                     return Err("tls.verify_and_map must be a boolean".into());
@@ -1082,11 +1087,17 @@ fn parse_tls_block(value: &Value) -> Result<TlsConfig, String> {
     if map {
         verify_client = true;
     }
+    if verify_client && verify_optional {
+        return Err(
+            "cannot enable both required and optional client certificate verification".into(),
+        );
+    }
     Ok(TlsConfig {
         cert_file: cert_file.ok_or_else(|| "tls block requires cert_file".to_owned())?,
         key_file: key_file.ok_or_else(|| "tls block requires key_file".to_owned())?,
         ca_file,
         verify_client,
+        verify_optional,
         map,
         handshake_first,
         timeout,
@@ -1635,13 +1646,26 @@ mod tests {
         assert_eq!(tls.key_file.to_str(), Some("/tmp/server.key"));
         assert_eq!(tls.ca_file.unwrap().to_str(), Some("/tmp/ca.pem"));
         assert!(tls.verify_client);
+        assert!(!tls.verify_optional);
         assert!(tls.handshake_first);
         assert_eq!(tls.timeout, Duration::from_millis(250));
+
+        let mut optional = ServerConfig::default();
+        optional
+            .apply_config_text(
+                "tls { cert_file: \"a\" key_file: \"b\" ca_file: \"ca\" verify: \"optional\" }",
+            )
+            .unwrap();
+        let optional = optional.tls.expect("optional TLS configured");
+        assert!(optional.verify_optional);
+        assert!(!optional.verify_client);
 
         let mut invalid = ServerConfig::default();
         assert!(
             invalid
-                .apply_config_text("tls { cert_file: \"a\" key_file: \"b\" verify: \"optional\" }")
+                .apply_config_text(
+                    "tls { cert_file: \"a\" key_file: \"b\" ca_file: \"ca\" verify: \"optional\" verify_and_map: true }"
+                )
                 .is_err()
         );
         assert!(
@@ -1694,7 +1718,29 @@ mod tests {
         assert!(tls.map);
         assert_eq!(tls.timeout, Duration::from_secs(3));
 
+        let mut optional = ServerConfig::default();
+        optional
+            .apply_config_text(
+                "websocket { port: 8080 tls { cert_file: \"/tmp/cert.pem\" key_file: \"/tmp/key.pem\" ca_file: \"/tmp/ca.pem\" verify: \"optional\" } }",
+            )
+            .unwrap();
+        let optional_tls = optional
+            .websocket
+            .unwrap()
+            .tls
+            .expect("optional TLS parsed");
+        assert!(optional_tls.verify_optional);
+        assert!(!optional_tls.verify_client);
+
         let mut invalid = ServerConfig::default();
+        assert!(
+            invalid
+                .apply_config_text(
+                    "websocket { port: 8080 tls { cert_file: \"/tmp/cert.pem\" key_file: \"/tmp/key.pem\" ca_file: \"/tmp/ca.pem\" verify: \"optional\" verify_and_map: true } }"
+                )
+                .is_err()
+        );
+
         assert!(
             invalid
                 .apply_config_text("websocket { port: 8080 advertise: \"ws\" }")

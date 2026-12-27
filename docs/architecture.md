@@ -1,6 +1,6 @@
-# 架构与并发模型（v0.420.0）
+# 架构与并发模型（v0.421.0）
 
-> 当前增量为 v0.420.0（S55）：TLS 支持 `verify_and_map`，rustls 验证客户端证书后捕获第一张 peer certificate；`authenticate_tls_map` 用 `x509-parser` 按 email/DNS/URI SAN、subject 字符串映射 users，并复用 `allowed_connection_types` 检查。TCP/WebSocket 分别使用全局/专属 TLS map；users 存在且 map 启用时映射失败不回退到 CONNECT user/pass，有效 NKey 分支优先；`/varz.websocket.tls_map` 投影该开关。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
+> 当前增量为 v0.421.0（S56）：TLS 支持 `verify: "optional"`，`build_tls` 用 `WebPkiClientVerifier.allow_unauthenticated()` 实现“无客户端证书放行、提供证书仍按 CA 校验”，并拒绝与 required/verify_and_map 的组合；TCP/WSS INFO 的 `tls_required/tls_available` 取当前传输 TLS，而 `tls_verify` 取全局 TLS 验证配置（WebSocket generateClientInfoJSON 不覆盖该字段）；`/varz.tls_verify` 只反映全局 required 验证。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
 
 ## 模块
 
@@ -8,14 +8,14 @@
 |---|---|
 | `src/main.rs` | 解析 `-a/-p/-n/--max_payload/--max_control_line/--max_connect_line/-c/--user/--pass/--auth`；配置文件作为基础，再应用 CLI 覆盖；等待 Ctrl-C/SIGTERM。 |
 | `src/conf.rs` | 递归下降配置解析器：map/array/引号字符串/数字/布尔、注释，产出 `Value`。 |
-| `src/config.rs` | `ServerConfig` 默认值与归一化；`authorization { users/default_permissions/timeout }`（users 数组支持 `nkey` 条目与 `allowed_connection_types`）；用户/NKey 认证与传输限制、`TlsConfig.map`/`verify_and_map`、`tls_map_enabled`/`authenticate_tls_map`（email/DNS/URI SAN + subject，x509-parser）；WS 配置与认证覆盖、`validate_websocket_auth`、`websocket_auth_required`、`authenticate_websocket`；权限 allow/deny；`websocket/ws` 配置子集解析（含专属 `tls` 块）。 |
+| `src/config.rs` | `ServerConfig` 默认值与归一化；`authorization { users/default_permissions/timeout }`（users 数组支持 `nkey` 与 `allowed_connection_types`）；用户/NKey 认证与传输限制、`TlsConfig.verify_optional`/`map`/`verify_and_map`、`tls_map_enabled`/`authenticate_tls_map`（email/DNS/URI SAN + subject，x509-parser）；WS 配置与认证覆盖、`validate_websocket_auth`、`websocket_auth_required`、`authenticate_websocket`；权限 allow/deny；`websocket/ws` 配置子集解析（含专属 `tls` 块）。 |
 | `src/nkey.rs` | NKey 辅助：每连接 15 字符无填充 base64url nonce（11 字节随机），U 类型公钥校验（`nkeys 0.4.5`），nonce Ed25519 签名验证（base64url-no-pad 优先、标准 base64 回退）。 |
-| `src/tls.rs` | 用 rustls 从 PEM 证书/私钥与可选客户端 CA 构建 `BuiltTls`；支持 mTLS 校验（含 verify_and_map 的强制客户端证书检查）、握手超时与 handshake-first 标志。 |
+| `src/tls.rs` | 用 rustls 从 PEM 证书/私钥与可选客户端 CA 构建 `BuiltTls`；支持 required client cert（WebPki required）、optional client cert（allow_unauthenticated）、无客户端认证、verify_and_map 强制检查，以及握手超时与 handshake-first 标志。 |
 | `src/protocol.rs` | 控制行到 `Command` 的纯函数解析；`parse_size` 与上游同样只接受 1..9 位十进制数字。 |
 | `src/subject.rs` | 订阅主题、字面发布主题校验（含 `*`、`>` 的整 token 规则）。 |
 | `src/sublist.rs` | 主题 token trie（`next`/`pwc`/`fwc`/`psubs`/按队列名分组的 `qsubs`）；literal subject front cache、count/inserts/removes/matches/cache_hits/genid、`SublistStats`、单条/批量移除的缓存失效。 |
 | `src/websocket.rs` | RFC 6455 HTTP Upgrade 握手、Sec-WebSocket-Accept、HTTP 错误响应、Nats-No-Masking、Origin 解析与 same_origin/allowed_origins 校验、101 自定义响应头、Cookie 头解析（`Upgraded.cookies`）、permessage-deflate 协商与 flate2 压缩/解压（无上下文接管，压缩上限 `min(max_payload*8,64MiB)`/解压上限 max_payload）、读帧校验/解掩码/分片、Ping/Pong/Close 控制帧、未掩码二进制写帧；入/出站 duplex 泵与 WsIo 启停。 |
-| `src/server.rs` | TCP/WebSocket 监听、连接任务与传输升级；全局 `ServerShared.tls` 与独立 `websocket_tls`，TLS accept 后把第一张 peer certificate 存入 `ClientShared.peer_certificate`；CONNECT 时执行 users + TLS map 证书映射（无回退，NKey 分支优先），并保留连接类型限制/权限/keepalive/路由/监控；`info_bytes` 对 WS 使用 WS host/port；`websocket_varz_json` 输出 `tls_map`；`websocket_accept_loop`/`websocket_client_task`/`register_client`/`run_client_session`。 |
+| `src/server.rs` | TCP/WebSocket 监听、连接任务与传输升级；全局 `ServerShared.tls` 与独立 `websocket_tls`，TLS accept 后把第一张 peer certificate 存入 `ClientShared.peer_certificate`；CONNECT 时执行 users + TLS map 证书映射（无回退，NKey 分支优先），并保留连接类型限制/权限/keepalive/路由/监控；`info_bytes_at` 按当前传输输出 tls_required/tls_available、按全局 TLS 输出 tls_verify；`websocket_varz_json` 输出 `tls_map`；`websocket_accept_loop`/`websocket_client_task`/`register_client`/`run_client_session`。 |
 
 ## 运行时结构
 

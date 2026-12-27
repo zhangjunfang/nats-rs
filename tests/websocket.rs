@@ -141,6 +141,7 @@ async fn websocket_startup_requires_tls_or_no_tls_and_allows_compression() {
         key_file: PathBuf::from("unused-key.pem"),
         ca_file: None,
         verify_client: false,
+        verify_optional: false,
         map: false,
         handshake_first: false,
         timeout: Duration::from_secs(2),
@@ -1424,6 +1425,7 @@ async fn official_async_nats_wss_client_uses_tls_websocket_listener() {
                 key_file: key_path,
                 ca_file: None,
                 verify_client: false,
+                verify_optional: false,
                 map: false,
                 handshake_first: false,
                 timeout: Duration::from_secs(2),
@@ -2930,4 +2932,275 @@ authorization {{
 
     candidate.shutdown().await;
     drop(reference_server);
+}
+
+fn write_self_signed_client_cert(directory: &Path, prefix: &str) -> (PathBuf, PathBuf) {
+    let cert_path = directory.join(format!("{prefix}.pem"));
+    let key_path = directory.join(format!("{prefix}.key"));
+    let key = KeyPair::generate().unwrap();
+    let mut params = CertificateParams::new(Vec::<String>::new()).unwrap();
+    params
+        .distinguished_name
+        .push(DnType::CommonName, "rogue-client");
+    params.key_usages = vec![KeyUsagePurpose::DigitalSignature];
+    params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ClientAuth];
+    let cert = params.self_signed(&key).unwrap();
+    std::fs::write(&cert_path, cert.pem()).unwrap();
+    std::fs::write(&key_path, key.serialize_pem()).unwrap();
+    (cert_path, key_path)
+}
+
+async fn tls_optional_connect_event(
+    name: &str,
+    url: String,
+    ca: &Path,
+    client_certificate: Option<(&Path, &Path)>,
+) -> Value {
+    let mut options = async_nats::ConnectOptions::new().add_root_certificates(ca.to_path_buf());
+    if let Some((certificate, key)) = client_certificate {
+        options = options.add_client_certificate(certificate.to_path_buf(), key.to_path_buf());
+    }
+    match options.connect(url).await {
+        Ok(client) => {
+            let info = client.server_info();
+            client.flush().await.expect("optional-verify client flush");
+            json!({
+                "event": name,
+                "outcome": "ok",
+                "tls_required": info.tls_required,
+                "tls_available": info.tls_available,
+            })
+        }
+        Err(error) => json!({
+            "event": name,
+            "outcome": format!("{:?}", error.kind()),
+        }),
+    }
+}
+
+async fn tls_optional_scenario(
+    tcp_port: u16,
+    websocket_port: u16,
+    monitor_port: u16,
+    pki: &TlsMapPki,
+    rogue: &(PathBuf, PathBuf),
+) -> Vec<Value> {
+    let mut events = Vec::new();
+    for (transport, url) in [
+        ("tcp", format!("tls://localhost:{tcp_port}")),
+        ("wss", format!("wss://localhost:{websocket_port}")),
+    ] {
+        for (cert_kind, certificate) in [
+            ("no_cert", None),
+            (
+                "valid_cert",
+                Some((pki.alice_cert.as_path(), pki.alice_key.as_path())),
+            ),
+            ("rogue_cert", Some((rogue.0.as_path(), rogue.1.as_path()))),
+        ] {
+            events.push(
+                tls_optional_connect_event(
+                    &format!("{transport}_{cert_kind}"),
+                    url.clone(),
+                    &pki.ca,
+                    certificate,
+                )
+                .await,
+            );
+        }
+    }
+    let varz = http_json(monitor_port, "/varz").await;
+    events.push(json!({
+        "event": "monitor_projection",
+        "top_tls_required": varz["tls_required"],
+        "top_tls_verify": varz["tls_verify"],
+    }));
+    events
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn tls_optional_verify_and_monitor_match_reference_nats_server() {
+    let base_directory = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("tls-optional-differential-{}", std::process::id()));
+    std::fs::create_dir_all(&base_directory).unwrap();
+    let pki = write_tls_map_pki(&base_directory);
+    let rogue = write_self_signed_client_cert(&base_directory, "rogue");
+    let reference_binary = std::env::var_os("NATS_RS_REFERENCE_BIN").map(PathBuf::from);
+    let config_path = |path: &Path| path.to_string_lossy().replace('\\', "/");
+    let ca_text = config_path(&pki.ca);
+    let server_cert_text = config_path(&pki.server_cert);
+    let server_key_text = config_path(&pki.server_key);
+    let modes = [
+        (
+            "global_optional_websocket_required",
+            "optional",
+            "true",
+            false,
+        ),
+        (
+            "global_required_websocket_optional",
+            "true",
+            "optional",
+            true,
+        ),
+    ];
+    for (mode, global_verify, websocket_verify, global_required) in modes {
+        let pair_directory = base_directory.join(mode);
+        std::fs::create_dir_all(&pair_directory).unwrap();
+        let reference_client_port = free_port();
+        let reference_websocket_port = free_port();
+        let reference_monitor_port = free_port();
+        let candidate_client_port = free_port();
+        let candidate_websocket_port = free_port();
+        let candidate_monitor_port = free_port();
+        let config_template = |client_port: u16, websocket_port: u16, monitor_port: u16| {
+            format!(
+                r#"host: "127.0.0.1"
+port: {client_port}
+http_port: {monitor_port}
+tls {{
+  cert_file: "{server_cert_text}"
+  key_file: "{server_key_text}"
+  ca_file: "{ca_text}"
+  verify: {global_verify}
+}}
+websocket {{
+  host: "127.0.0.1"
+  port: {websocket_port}
+  tls {{
+    cert_file: "{server_cert_text}"
+    key_file: "{server_key_text}"
+    ca_file: "{ca_text}"
+    verify: {websocket_verify}
+  }}
+}}
+"#
+            )
+        };
+        let candidate_config_path = pair_directory.join("candidate.conf");
+        std::fs::write(
+            &candidate_config_path,
+            config_template(
+                candidate_client_port,
+                candidate_websocket_port,
+                candidate_monitor_port,
+            ),
+        )
+        .unwrap();
+        let mut candidate_config = ServerConfig::default();
+        candidate_config
+            .load_config_file(&candidate_config_path)
+            .unwrap();
+        let candidate = Server::start(candidate_config)
+            .await
+            .expect("start candidate optional TLS server");
+        let candidate_events = tls_optional_scenario(
+            candidate.addr().port(),
+            candidate.websocket_addr().unwrap().port(),
+            candidate.monitor_addr().unwrap().port(),
+            &pki,
+            &rogue,
+        )
+        .await;
+        let transport_optional = |transport: &str| {
+            if global_required {
+                transport == "wss"
+            } else {
+                transport == "tcp"
+            }
+        };
+        for (index, (transport, cert_kind)) in [
+            ("tcp", "no_cert"),
+            ("tcp", "valid_cert"),
+            ("tcp", "rogue_cert"),
+            ("wss", "no_cert"),
+            ("wss", "valid_cert"),
+            ("wss", "rogue_cert"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            assert_eq!(
+                candidate_events[index]["event"],
+                format!("{transport}_{cert_kind}"),
+                "unexpected event order for {mode}"
+            );
+            let expected_ok = match cert_kind {
+                "no_cert" => transport_optional(transport),
+                "valid_cert" => true,
+                _ => false,
+            };
+            assert_eq!(
+                candidate_events[index]["outcome"] == "ok",
+                expected_ok,
+                "unexpected optional TLS outcome for {mode}: {}",
+                candidate_events[index]
+            );
+            if expected_ok {
+                assert_eq!(candidate_events[index]["tls_required"], true);
+                assert_eq!(candidate_events[index]["tls_available"], transport == "wss");
+            }
+        }
+        assert_eq!(candidate_events[6]["top_tls_required"], true);
+        assert_eq!(
+            candidate_events[6]["top_tls_verify"],
+            if global_required {
+                json!(true)
+            } else {
+                Value::Null
+            }
+        );
+
+        let Some(reference) = reference_binary.as_ref() else {
+            eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping optional TLS reference diff");
+            candidate.shutdown().await;
+            let _ = std::fs::remove_dir_all(&pair_directory);
+            continue;
+        };
+        assert!(
+            reference.is_file(),
+            "missing reference binary {reference:?}"
+        );
+        let reference_config_path = pair_directory.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(
+                reference_client_port,
+                reference_websocket_port,
+                reference_monitor_port,
+            ),
+        )
+        .unwrap();
+        let child = Command::new(reference)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: pair_directory,
+        };
+        wait_for_port(reference_client_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_websocket_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let reference_events = tls_optional_scenario(
+            reference_client_port,
+            reference_websocket_port,
+            reference_monitor_port,
+            &pki,
+            &rogue,
+        )
+        .await;
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate optional TLS behavior differs from nats-server v2.15.4 for {mode}"
+        );
+        candidate.shutdown().await;
+        drop(reference_server);
+    }
+    let _ = std::fs::remove_dir_all(&base_directory);
 }

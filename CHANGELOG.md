@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.421.0] - 2026-12-28
+
+- **新增 TLS verify: "optional"（S56）**：`TlsConfig.verify_optional` 与 `parse_tls_block` 支持 `verify: "optional"`（大小写不敏感）；`verify: true` 与 optional/verify_and_map 的 required 组合在解析与 `build_tls` 阶段拒绝。`build_tls` 对 optional 使用 `WebPkiClientVerifier.allow_unauthenticated()`，无客户端证书放行、提供证书仍按 CA 校验。`info_bytes_at` 的 `tls_required`/`tls_available` 仍取当前 TCP/WS TLS，而 `tls_verify` 改为服务器全局 `ServerShared.tls.verify_client`，符合上游 `generateClientInfoJSON` 只覆盖 WebSocket `TLSRequired/TLSAvailable` 的行为；`/varz.tls_verify` 只反映全局 required verify。
+- **验证**：`tests/websocket.rs` 21→22 集成：`tls_optional_verify_and_monitor_match_reference_nats_server` 用同一 CA/服务器/有效客户端/rogue 客户端证书，运行 `global_optional_websocket_required` 与 `global_required_websocket_optional` 两种模式，官方 async-nats 对 TCP/WSS 发起无证书/有效/rogue 连接并读取 `/varz`，与官方 nats-server v2.15.4 Windows 进程比较 14 个 normalized events。config 解析测试增加 optional 字段、verify_client/verify_optional 断言及 optional+verify_and_map 冲突拒绝。库单元 60；总 Rust **444 passed / 0 failed**；参考差分 **298 passed / 0 failed，774 normalized events**（raw2 + official async-nats 296，S40–S325、S47–S56）；56 场景 / 280 图。fmt/clippy/release build 通过；全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s444-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.421.0/native-windows/`。
+- **边界**：optional 仅校验 TLS 证书链，不会自动将证书身份映射到用户；用户映射仍必须显式启用 required 的 `verify_and_map`。`verify_cert_and_check_known_urls`、证书 pin、OCSP/CRL、allow_non_tls、TLS 版本/密码套件策略、LDAP DN Equal/重排、JWT/operator/creds、TLSMap 其他传输、auth callout、proxy_required、配置热重载、官方 filestore/集群/多账户等 P0 仍未完成；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.420.0] - 2026-12-28
 
 - **新增 TLS verify_and_map 证书用户映射（S55）**：`TlsConfig` 新增 `map`，`parse_tls_block` 支持 `verify_and_map`（为 true 时同时强制 `verify_client`），`build_tls` 强制客户端证书验证；新增生产依赖 `x509-parser 0.16.0`。TCP/WebSocket TLS accept 后捕获第一张 peer certificate DER 存入 `ClientShared`；CONNECT 时若 users 非空且当前传输 map 启用（TCP 用全局 `tls.map`，WS 用 `websocket.tls.map`），且不属于有效 NKey 分支，则只接受证书映射，不回退到 CONNECT user/pass。`authenticate_tls_map` 按 email SAN、DNS SAN、URI SAN、subject RFC2253 精确匹配 users（后定义重复用户优先），并执行 `allowed_connection_types` 检查；映射成功写权限与 authorized_user。`/varz.websocket` 新增 `tls_map:true` 投影。

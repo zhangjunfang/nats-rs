@@ -2,12 +2,19 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.420.0）
+## 已验证基线（v0.421.0）
 
-- Rust 测试 **443** 通过；参考差分 **297** 测试 / **760** normalized events；官方 async-nats harness **295** 个，S40–S325、S47–S55。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
+- Rust 测试 **444** 通过；参考差分 **298** 测试 / **774** normalized events；官方 async-nats harness **296** 个，S40–S325、S47–S56。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
 - 官方 reference 固定 nats-server v2.15.4 Windows 原生 exe，SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`。
-- 原生 Windows 干净证据在 `artifacts/verification/v0.420.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s443-runtime`；无 WSL/Kiri）。
+- 原生 Windows 干净证据在 `artifacts/verification/v0.421.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s444-runtime`；无 WSL/Kiri）。
 - v0.413.1 仅修复 v0.413.0 托管 CI 暴露的既有 background push 持久化测试竞态（ack_wait 250ms→2s，快照轮询上限 10s→15s），生产代码不变；能力边界与 S48 里程碑相同。
+
+### 里程碑（S56，TLS verify optional 与 WebSocket INFO tls_verify）
+
+- **目标**：实现 `verify: "optional"` 客户端证书可选校验与 required/optional 冲突校验，并修正 WebSocket INFO 的 tls_verify 全局语义；不实现 verify_cert_and_check_known_urls、pin/OCSP/optional 自动映射。
+- **实现**：`TlsConfig.verify_optional`、`parse_tls_block`、`build_tls` 的 allow_unauthenticated verifier；`info_bytes_at` 的 tls_verify 改为全局 TLS；TCP/WSS 的 tls_required/tls_available 仍取当前传输 TLS；monitor varz tls_verify 仅全局 required。
+- **验证**：新增 1 个 websocket 集成（两种 global/WS required-optional 模式的 TCP/WSS 无证书/有效/rogue 与 varz，共 14 events，官方 async-nats + 官方 nats-server v2.15.4 进程）；总 444、ref 298/774、56 场景/280 图。
+- **边界**：仅 TLS optional 链校验；optional 不自动映射用户；verify_cert_and_check_known_urls、pin/OCSP/allow_non_tls、JWT/operator/其他传输/官方 filestore/集群未实现；**1.0 未达到**。
 
 ### 里程碑（S55，TLS verify_and_map 证书用户映射）
 
