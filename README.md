@@ -110,8 +110,10 @@ CLI 选项：`-a/--addr`、`-p/--port`（`-1` 选择随机端口，`0` 按上游
 ./target/release/nats-rs -a 127.0.0.1 -p 4222 --auth topsecret
 ```
 
-WebSocket 客户端监听器通过配置文件启用（与上游 `websocket {}` 同名键；当前仅支持
-`host`/`net`、`port`、`no_tls`、`compression`、`handshake_timeout` 子集）：
+WebSocket 客户端监听器通过配置文件启用（与上游 `websocket {}` 同名键；当前支持
+`host`/`net`、`port`、`no_tls`、`compression`、`handshake_timeout`、`same_origin`、
+`allowed_origins`、`headers`、`authorization`/`authentication`、`no_auth_user`、
+`user_cookie`/`pass_cookie`/`token_cookie`/`jwt_cookie` 子集）：
 
 ```text
 port: 4222
@@ -124,7 +126,9 @@ websocket {
 ```
 
 客户端使用 `ws://127.0.0.1:8080`（或配置 TLS 后使用 `wss://`）。`compression: true`
-当前会在启动时明确报错；permessage-deflate、Origin 校验、WebSocket 专属认证/cookie
+在客户端 offer `permessage-deflate` 时协商无上下文接管压缩（官方 async-nats 默认不
+offer，仍按未压缩通信）；Origin 校验、WS 专属认证/cookie/auth_timeout 已实现。
+JWT cookie（启动时明确拒绝）、WebSocket ping_interval、advertise/connect_urls
 与监控投影尚未实现。
 
 `v0.5.0` 支持上游配置文件的标量子集及 `authorization`、`tls` 块（`host/net`、`port`、`server_name`、
