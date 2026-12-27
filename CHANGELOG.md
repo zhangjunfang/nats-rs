@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.355.0] - 2026-12-27
+
+- **S290 官方 async-nats typed overflow消费者ConsumerInfo priority_groups投影验证（无生产代码改动）**：S289验证PinnedClient的静态group状态；本轮验证S289通用投影对`priority_policy=Overflow`消费者同样生效。官方typed PullConfig在ORDERS创建P1，`priority_policy=Overflow`、`priority_groups=["g"]`，无pin分配；读取`cached_info().priority_groups`得到`[PriorityGroupState { group:"g", pinned_client_id:None, pinned_ts:None }]`。同时沿用S285的plain `"1"`取first-job及`+NXT {"batch":1,"min_pending":1}`缺group拒绝，确认消息/consumer状态仍为messages1/bytes34/first2/last2、delivered1/1、floor1/1、ackpending0、num_pending1、num_waiting0。**1 normalized event PASS**；v0.354投影实现已匹配，本轮无生产src改动。
+- **helper增强**：S285/S286共用的typed overflow helper输出新增`cached_info_priority_groups`，使这两条既有真实差分也校验配置group状态投影；仍仅测试改动。
+- **验证与计数**：Rust总 **360**（库单元38、reference differential252→253）、参考差分 **253/659**（raw2 + official async-nats 251，S40–S290）。仅证明未分配pin时overflow配置group的静态info投影；真实overflow阈值/调度/预算、pin/423/timer未实现。
+- **边界与门禁**：无no_wait/max_bytes/取消/断连/多waiter公平、路由、多consumer、File/TTL/流控、真实filestore、故障注入、复制集群；**1.0仍未达到**，多语言矩阵、集中重构、性能A/B后置门禁不启动。
+
 ## [0.354.0] - 2026-12-27
 
 - **修复ConsumerInfo缺少priority_groups配置/状态投影（`src/server.rs`）**：上游`ConsumerInfo`用`PriorityGroups []PriorityGroupState json:"priority_groups,omitempty"`返回；构造info时只要配置`PriorityGroups`非空就加入第一项（目前仅支持一个）`{Group: cfg.PriorityGroups[0], PinnedClientID: o.currentPinId, PinnedTS: o.pinnedTS}`。Go JSON省略空`pinned_client_id`但显式序列化零`time.Time`为`"0001-01-01T00:00:00Z"`；async-nats typed解码把该零时间映射None。候选`js_consumer_json`完全没有该字段，typed创建成功后的`cached_info().priority_groups`为空`[]`，参考则含`[PriorityGroupState { group:"g", pinned_client_id:None, pinned_ts:None }]`。现info在配置groups存在首项时投影`[{group:<first>,pinned_ts:"0001-01-01T00:00:00Z"}]`；无配置groups仍省略。**候选尚无真实pin状态跟踪**，因此仅准确投影未分配状态，不声称已实现pin/client id/时间更新。

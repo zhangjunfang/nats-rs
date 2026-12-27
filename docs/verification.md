@@ -3,6 +3,14 @@
 验证日期：2026-12-27（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.355.0（S290，typed overflow ConsumerInfo priority_groups静态投影验证，无生产代码改动）本轮记录
+
+- **范围与结论**：本轮只扩展官方客户端参考验证，**没有修改生产Rust源码**。S289的通用`js_consumer_json`投影对typed Overflow消费者同样生效：`cached_info().priority_groups`包含配置首group且未分配pin。S290另让S285/S286共用helper比较该字段。
+- **S290 官方 async-nats typed配置**：typed ORDERS/P1 `priority_policy=Overflow`、`priority_groups=["g"]`；读取cached ConsumerInfo得到`[PriorityGroupState { group:"g", pinned_client_id:None, pinned_ts:None }]`。沿用plain `"1"`取first-job与`+NXT {"batch":1,"min_pending":1}`缺group拒绝，状态messages1/bytes34/first2/last2、delivered1/1/floor1/1/ackpending0/num_pending1/num_waiting0。参考/候选一致，**1 normalized event PASS**；日志 `native-windows/s290-overflow-info-projection-regression.log`。
+- **原生 Windows 实体机回归**：rustc/cargo 1.101.0；`cargo test --all-targets --locked` 各目标 **38+0+6+15+8+20+17+253+3 = 360 passed / 0 failed**，`reference_differential` 253/253（55.67s，真实启动官方Windows v2.15.4 exe与候选debug exe），共 **659 normalized events**；fmt、clippy all-targets `-D warnings` exit0。生产源码与v0.354.0相同；原生全量运行在仅修改manifest版本0.354.0→0.355.0之前。证据在 `artifacts/verification/v0.355.0/native-windows/`，临时运行目录 `F:\DSH-code\.tmp\native-s290-runtime`。
+- **干净 WSL 全量**：`wsl -d Ubuntu -- bash scripts/clean-rust-test.sh` exit0；独立空 `CARGO_HOME`/`CARGO_TARGET_DIR`/`TMP` 工作根 `/tmp/nats-rs-rust-clean.MXfFfN`，官方Linux参考二进制由缓存 `nats:2.15.4` Kiri官方镜像提取，SHA256 `4ef06dde54af54896b9ea41baf3a1a72ff45ef7de4f345ea73e7d9f987086e7c`，离线复用本地cargo registry。rustc/cargo 1.100.1；fmt、clippy all-targets `-D warnings`、version/docs check、release build、Rust全量 **360 passed / 0 failed**、官方参考差分 **253 passed / 0 failed / 659 normalized events**（S40–S290）通过。`summary.json` 记录 `clean_work_root_removed_on_exit:true`、`cleanup_exit_status:0`、`official_nats_rs_client_s290:pass`、`s290:1`；证据在 `artifacts/verification/v0.355.0/`。
+- **边界与门禁**：仅验证未分配pin时overflow配置group的静态info投影；真实overflow阈值/预算/调度、pin分配/423/timer未实现。no_wait/max_bytes/取消/断连/多waiter公平、路由、多consumer、File/TTL/流控、断电与集群未覆盖。**1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.354.0（S289，修复ConsumerInfo priority_groups状态投影缺失）本轮记录
 
 - **范围与代码**：上游ConsumerInfo使用`priority_groups,omitempty`数组；配置PriorityGroups非空时加入第一组state`{group:cfg.PriorityGroups[0], pinned_client_id:o.currentPinId, pinned_ts:o.pinnedTS}`。空client id省略，Go零time显式JSON为`0001-01-01T00:00:00Z`，async-nats typed解码映射None。候选`js_consumer_json`完全未输出该字段，typed创建后`cached_info().priority_groups`为空`[]`。现配置有首group时投影`[{"group":<first>,"pinned_ts":"0001-01-01T00:00:00Z"}]`，无groups仍省略。**候选尚无真实pin状态跟踪**，仅准确投影未分配状态，不声称client id/timestamp更新已实现。

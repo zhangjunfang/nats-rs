@@ -2,7 +2,7 @@
 
 用户目标在 v0.41.0 要求“测试代码使用 rust 语言”。本页记录 Rust 原生测试、Rust 外部参考差分 harness 与尚未迁移的旧 Python 辅助校验脚本的准确边界。
 
-> **最新状态（v0.354.0）**：全部 Rust 目标 **359 passed / 0 failed**（库单元38 + 授权6 + core15 + governance8 + TLS3 + JetStream20 + monitoring17 + reference differential252）；参考差分 **252 passed，658 normalized events**（2 raw Rust + 250 官方 async-nats harness，S40–S289）。参考与候选均为真实独立进程；S265–S289 在原生 Windows 使用官方 nats-server v2.15.4 exe 与候选 debug exe，干净 WSL 证据见 `artifacts/verification/v0.354.0/`。S289新增生产ConsumerInfo priority_groups静态投影（首个配置group/零pinned_ts），通过typed cached_info验证。GitHub Actions `.github/workflows/ci.yml` 在 `ubuntu-latest` 上下载并用 SHA-256 校验官方 v2.15.4 Linux 参考二进制，执行 `scripts/clean-rust-test.sh` 并上传验证产物；旧 77 步 Python 辅助脚本不再是 CI 门禁。下文从 v0.41.0 起是历史记录，早期数量（如 v0.131.0 的193）不代表当前基线。
+> **最新状态（v0.355.0）**：全部 Rust 目标 **360 passed / 0 failed**（库单元38 + 授权6 + core15 + governance8 + TLS3 + JetStream20 + monitoring17 + reference differential253）；参考差分 **253 passed，659 normalized events**（2 raw Rust + 251 官方 async-nats harness，S40–S290）。参考与候选均为真实独立进程；S265–S290 在原生 Windows 使用官方 nats-server v2.15.4 exe 与候选 debug exe，干净 WSL 证据见 `artifacts/verification/v0.355.0/`。S290验证typed Overflow消费者cached_info.priority_groups静态投影并加强S285/S286 helper，无生产src改动。GitHub Actions `.github/workflows/ci.yml` 在 `ubuntu-latest` 上下载并用 SHA-256 校验官方 v2.15.4 Linux 参考二进制，执行 `scripts/clean-rust-test.sh` 并上传验证产物；旧 77 步 Python 辅助脚本不再是 CI 门禁。下文从 v0.41.0 起是历史记录，早期数量（如 v0.131.0 的193）不代表当前基线。
 
 ## 1. Rust 原生测试（主要测试代码）
 

@@ -22026,6 +22026,7 @@ async fn run_official_workqueue_ack_next_overflow_group_payload_suite(
         "bytes": i.state.bytes,
         "first_seq": i.state.first_sequence,
         "last_seq": i.state.last_sequence,
+        "cached_info_priority_groups": format!("{:?}", w1.cached_info().priority_groups),
         "consumer": typed_consumer_snapshot(w1.info().await.expect("W1 after overflow-group +NXT"))
     })]
 }
@@ -32929,6 +32930,49 @@ async fn s289_consumer_info_exposes_configured_priority_group_state_official_nat
     );
     eprintln!(
         "S289 official async-nats typed PullConsumer create returns cached consumer info. ORDERS durable P1 is PinnedClient with priority_groups=[g] and default timeout2m. Upstream projects the first configured group into ConsumerInfo.priority_groups as an array containing one PriorityGroupState: group g, pinned_client_id absent/None, pinned_ts zero-time decoded None while no pin is assigned. Candidate must expose the configured group state; reference/candidate match: PASS (1 normalized event)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s290_overflow_consumer_info_exposes_configured_priority_group_state_official_nats_rs_client_reference_differential()
+ {
+    let Some((r, c)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s290");
+    let p = four_ports();
+    let payload = br#"+NXT {"batch":1,"min_pending":1}"#;
+    let a = run_official_workqueue_ack_next_overflow_group_payload_suite(
+        &r,
+        p[0],
+        p[1],
+        &dir.join("reference"),
+        payload,
+    )
+    .await;
+    let b = run_official_workqueue_ack_next_overflow_group_payload_suite(
+        &c,
+        p[2],
+        p[3],
+        &dir.join("candidate"),
+        payload,
+    )
+    .await;
+    let _ = std::fs::remove_dir_all(dir);
+    if a != b {
+        panic!("S290 mismatch: reference={a:#?} candidate={b:#?}");
+    }
+    assert_eq!(
+        a[0]["cached_info_priority_groups"],
+        "[PriorityGroupState { group: \"g\", pinned_client_id: None, pinned_ts: None }]"
+    );
+    assert_eq!(
+        a[0]["error_reply"]["description"],
+        "Bad Request - Priority Group missing"
+    );
+    assert_eq!(a[0]["consumer"]["num_waiting"], 0);
+    eprintln!(
+        "S290 official async-nats typed PullConsumer create with priority_policy=Overflow and priority_groups=[g] returns cached ConsumerInfo whose priority_groups contains one PriorityGroupState for group g with no pin id/ts. This generalizes S289 projection to overflow consumers and keeps the S285 missing-group rejection state; one configured group is still unassigned. Reference/candidate match: PASS (1 normalized event)"
     );
 }
 

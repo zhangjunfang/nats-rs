@@ -1,6 +1,6 @@
-# 架构与并发模型（v0.354.0）
+# 架构与并发模型（v0.355.0）
 
-> 当前增量为 S289：`js_consumer_json`从consumer配置读取首个`priority_groups`，在ConsumerInfo投影`priority_groups:[{group, pinned_ts:"0001-01-01T00:00:00Z"}]`；无配置组时省略。Go空pinned_client_id省略，typed解码零时间为None。候选尚无pin状态跟踪，因此只能准确输出未分配状态；真实pin分配/423/timer更新、overflow/prioritized调度仍未实现。S288默认PinnedTTL、S287–S273配置/请求校验修复继续保留；no_wait/max_bytes/取消/断连/多waiter公平、路由、多consumer、真实filestore与集群仍未实现。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
+> 当前增量为 S290：仅扩展typed Overflow消费者差分，读取`cached_info().priority_groups`确认S289的未分配group状态投影对overflow配置同样生效，并让S285/S286共用helper比较该字段；参考/候选一致，**无生产代码或架构改动**。真实overflow阈值/调度/预算、pin分配/423/timer仍未实现。S289投影、S288默认PinnedTTL、S287–S273修复继续保留；no_wait/max_bytes/取消/多waiter公平、路由、多consumer、真实filestore与集群仍未实现。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
 
 ## 模块
 
