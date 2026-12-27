@@ -3,6 +3,16 @@
 验证日期：2026-12-27（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.360.0（S295，多waiter部分batch逐消息轮转修复；仅当前实体机原生Windows）本轮记录
+
+- **执行方式**：只使用当前实体机原生Windows、官方Windows `nats-server.exe v2.15.4`与Rust测试；**本轮未运行WSL、未使用Kiri**。每轮新建`F:\DSH-code\.tmp\native-s295-runtime`作为TEMP/TMP，各差分使用独立store目录与全新端口，不重放旧store/配置。
+- **范围与代码**：上游交付循环每次一条；`waitQueue.pop()`在请求仍有剩余且队列>1时移到队尾。v0.359 service一次按front完整remaining batch交付，首waiter可独占全部消息。`src/server.rs`的`js_service_pull_waiters`对queued>1且requested_bytes==0采用round_robin_step：合成batch1，交付后扣减remaining，若仍未完成front移到back继续。单waiter部分batch/expiry保持原路径；有限max_bytes请求仍走旧路径，多waiter轮转未实现。
+- **S295 先失败后修复**：official `async-nats 0.53.0` Memory WorkQueue JOBS默认priority policy durable W1 explicit/instant/filter jobs.*；空队列入队两个raw JSON `{"batch":2,"expires":5000000000}`。发布jobs.one/two：参考first waiter得jobs.one、second得jobs.two，各剩1继续等待、无额外交付；最终delivered2/2、ackfloor0/0、ackpending2、num_pending0、num_waiting2。修复前v0.359第一waiter独占jobs.one/two完成batch2，第二无交付、num_waiting1。修复后参考/候选一致，**1 normalized event PASS**；日志 `native-windows/s295-before-fix.log`、`s295-after-fix.log`。
+- **定向回归**：S270–S295共26/26（s270–279为10、s280–289为10、s290–295为6）；库单元总数保持38。
+- **原生 Windows 实体机回归**：rustc/cargo 1.101.0；重建候选bin，`cargo fmt --all --check` exit0，`cargo clippy --all-targets --locked -- -D warnings` exit0；完整`cargo test --all-targets --locked`各目标 **38+0+6+15+8+20+17+258+3 = 365 passed / 0 failed**，`reference_differential` 258/258（56.50s，真实启动官方Windows v2.15.4 exe与候选debug exe），共 **664 normalized events**。证据在 `artifacts/verification/v0.360.0/native-windows/`；原生全量在manifest-only 0.359.0→0.360.0 bump之前。
+- **CI**：`.github/workflows/ci.yml`继续`windows-latest`原生验证并校验官方Windows zip/exe哈希；测试输出写入上传目录`artifacts/verification/v0.360.0`。提交后托管原生任务结果见最终报告/后续文档；不将v0.359历史失败归因于本轮。
+- **边界与门禁**：仅两个普通durable pull waiter、batch2、无max_bytes时的逐消息轮转；有限max_bytes多waiter轮转、overflow/prioritized预算与排序、更多waiter复杂过期/heartbeat、no_wait部分batch组合、取消/断连、真实pin/423/timer、Prioritized轮转、路由、File/TTL/真实filestore、断电与集群仍未实现。**1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.359.0（S294，修复Overflow阻塞waiter轮转；仅当前实体机原生Windows验证）本轮记录
 
 - **执行方式（用户本轮更新）**：只使用当前实体机原生Windows、官方Windows `nats-server.exe v2.15.4`与Rust测试；**本轮未运行WSL、未使用Kiri**。历史版本的WSL/Kiri产物只是历史记录，不代表本轮复验。CI改为`windows-latest`原生任务并SHA-256校验官方Windows zip及exe。

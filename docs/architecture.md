@@ -1,6 +1,6 @@
-# 架构与并发模型（v0.359.0）
+# 架构与并发模型（v0.360.0）
 
-> 当前增量为 S294：`js_service_pull_waiters`对Overflow阈值阻塞的front waiter执行cycle：`js_pull_overflow_waiter_blocked`用共享待投递/活动ack pending计数判断；队列>1时将front移到back并继续，最多一轮全阻塞后返回，成功交付后重置轮转。只有两个waiter、batch1的轮转与后续交付有真实证据；部分batch交付后的overflow requeue、优先级排序/预算、更多waiter过期/heartbeat、no_wait组合、真实pin/423/timer仍未实现。按更新目标，本轮验证仅用当前实体机原生Windows与官方Windows exe，不运行WSL/Kiri；CI runner为windows-latest。S293–S273配置/投影/校验修复继续保留。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
+> 当前增量为 S295：`js_service_pull_waiters`在多个waiter且无max_bytes限制时改为逐消息轮转：合成请求batch1，front成功收到一条后remaining递减；若仍未完成则front移到队尾，继续服务下一waiter。单waiter部分batch保持原路径；有限max_bytes的多waiter轮转尚未实现。仅两个普通durable pull waiter/batch2有真实证据；溢出/优先策略预算排序、复杂过期/heartbeat、no_wait部分batch、真实pin/423/timer仍未实现。按更新目标只使用当前实体机原生Windows/官方Windows exe，无WSL/Kiri；CI runner为windows-latest。S294–S273修复继续保留。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
 
 ## 模块
 

@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.360.0] - 2026-12-27
+
+- **修复多waiter部分batch交付不公平/后续请求饥饿（`src/server.rs`，S295）**：上游交付循环每次只取一条消息；`waitQueue.pop()`在请求仍有剩余且队列>1时把当前请求移到队尾，因此多个等待中的batch请求按消息轮转。v0.359的service一次调用`js_consumer_next`按front请求的完整remaining batch，可能把当时全部消息交给第一个请求，后续waiter无消息。现`js_service_pull_waiters`在队列>1、字节限制为0时采用`round_robin_step`：合成请求batch固定1；成功交付后front剩余扣减，若仍未完成则front移到back继续服务下一waiter。单waiter原有partial batch/expiry行为保持原路径；有限max_bytes的多waiter轮转仍未实现并保持旧路径。
+- **S295 官方 async-nats 参考差分**：Memory WorkQueue JOBS，默认priority policy durable pull W1 explicit/instant/filter jobs.*；空队列时两个raw JSON请求均`batch:2,expires:5s`入队。发布jobs.one/two：参考每个waiter各得一条（第一得jobs.one、第二得jobs.two），两者remaining1继续等待，无额外交付；最终delivered stream/consumer2、ackfloor0/0、ackpending2、num_pending0、num_waiting2。修复前v0.359第一waiter独占jobs.one/two完成batch2，第二waiter无交付，num_waiting仅1。修复后参考/候选一致，**1 normalized event PASS**；S270–S295定向26/26。
+- **验证与计数**：仅当前实体机原生Windows/官方Windows exe，无WSL/Kiri。Rust总 **365**（库单元38不变、reference differential257→258）、参考差分 **258/664**（raw2 + official async-nats 256，S40–S295）。CI仍为windows-latest原生任务，验证输出保存在artifacts/verification/v0.360.0。
+- **边界与门禁**：只验证两个普通durable pull waiter、batch2、无max_bytes时的逐消息轮转；有限max_bytes/剩余bytes的waiter轮转、溢出与优先策略的完整预算/排序、更多waiter复杂过期/heartbeat、no_wait部分batch组合、取消断连、真实pin/423/timer、Prioritized轮转、P0 File/TTL/集群等仍缺；**1.0仍未达到**，多语言矩阵、集中重构、性能A/B后置门禁不启动。
+
 ## [0.359.0] - 2026-12-27
 
 - **修复Overflow阻塞前端waiter阻止后续合格waiter被服务（`src/server.rs`，S294）**：上游`nextWaiting`遇到Overflow阈值未满足的前端请求时`cycle()`将其移到队尾，继续检查后续waiter，最多一轮队列长度；v0.358的service在第一个未交付请求处直接break，导致后面的合格请求饥饿。现`js_pull_overflow_waiter_blocked`按同一待投递/ackpending阈值判断阻塞；`js_service_pull_waiters`遇到阻塞且队列>1时把front移到back并继续，一轮全部阻塞后保留原队序返回；任一请求成功交付后重置轮转计数。

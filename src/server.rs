@@ -4707,8 +4707,14 @@ fn js_service_pull_waiters(state: &mut State, stream_name: &str, consumer_name: 
         })
     {
         let queued = state.js_pull_waiters.get(&key).map_or(0, VecDeque::len);
+        // Upstream delivers one message per delivery-loop iteration. When
+        // several waiters are queued, a request that still has items left is
+        // moved to the tail after that one message, giving round-robin
+        // service. Keep byte-limited requests on their existing path until
+        // per-waiter max_bytes cycling is implemented.
+        let round_robin_step = queued > 1 && requested_bytes == 0;
         let mut synthetic = serde_json::json!({
-            "batch": requested,
+            "batch": if round_robin_step { 1 } else { requested },
             "max_bytes": requested_bytes
         });
         if min_pending > 0 || min_ack_pending > 0 {
@@ -4774,6 +4780,14 @@ fn js_service_pull_waiters(state: &mut State, stream_name: &str, consumer_name: 
             }
         }
         if !completed {
+            if round_robin_step {
+                if let Some(queue) = state.js_pull_waiters.get_mut(&key) {
+                    if let Some(front) = queue.pop_front() {
+                        queue.push_back(front);
+                    }
+                }
+                continue;
+            }
             break;
         }
         if let Some(consumer) = state
