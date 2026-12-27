@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.409.0] - 2026-12-27
+
+- **修正过期版本字样的生产诊断文案（仅错误文本，无协议行为改动）**：config.rs授权不支持key由“v0.3 supports ...”改为“supported subset: user, password, token, timeout, users, default permissions”；通用配置key由“v0.3.0 subset”改为“not in this implementation's supported subset”；server.rs不支持的JetStream API由“in v0.6”改为“in this implementation”。不再用历史版本号误导当前能力范围。测试未有这些精确文案断言，源码检索无残留旧文案。
+- **验证与边界**：仅3条错误字符串及版本同步；无功能新增/测试计数变化，库单元45/总402/ref288/694。仅原生Windows/官方exe无WSL/Kiri，仍非官方filestore，**1.0未达到**。
+
 ## [0.408.0] - 2026-12-27
 
 - **新增真实后台自动重试端到端测试（仅测试，无新增生产行为）**：`maintenance_retries_failed_file_snapshot_write_until_success`公开Server::start file RETRY stream，async-nats发布retry.one使快照提交含1条；随后删除快照并用目录占据最终路径，再发布retry.two（请求路径sync temp后rename失败，记录ERR且仍ACK）；移除目录阻碍后**不再发任何API/publish/delivery**，轮询最多5s直到维护tick自动提交快照含2条且无临时文件，再shutdown。验证v0.406/v0.407生产pending+退避重试真实有效，不只是内部标志。

@@ -363,7 +363,7 @@ impl ServerConfig {
                 }
                 _ => {
                     return Err(format!(
-                        "unsupported authorization key {key:?} (v0.3 supports user/pass/token/timeout/users/default permissions)"
+                        "unsupported authorization key {key:?} (supported subset: user, password, token, timeout, users, default permissions)"
                     ));
                 }
             }
@@ -508,7 +508,7 @@ impl ServerConfig {
                 }
                 _ => {
                     return Err(format!(
-                        "unsupported configuration key {key:?} (v0.3.0 subset)"
+                        "unsupported configuration key {key:?} (not in this implementation's supported subset)"
                     ));
                 }
             }

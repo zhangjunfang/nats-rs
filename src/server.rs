@@ -7368,7 +7368,7 @@ fn handle_js_api(
         "error_response",
         404,
         10039,
-        "unsupported JetStream API subject in v0.6",
+        "unsupported JetStream API subject in this implementation",
     ))
 }
 

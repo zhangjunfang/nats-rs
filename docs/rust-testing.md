@@ -2,7 +2,7 @@
 
 用户目标在 v0.41.0 要求“测试代码使用 rust 语言”。本页记录 Rust 原生测试、Rust 外部参考差分 harness 与尚未迁移的旧 Python 辅助校验脚本的准确边界。
 
-> **最新状态（v0.408.0）**：全部 Rust 目标 **402 passed / 0 failed**（库单元45 + 授权6 + core15 + governance8 + TLS3 + JetStream20 + monitoring17 + reference differential288）；参考差分 **288 passed，694 normalized events**。仅当前实体机原生Windows与官方 nats-server v2.15.4 Windows exe，**未运行WSL、未使用Kiri**；证据在 `artifacts/verification/v0.408.0/`。v0.408.0新增真实后台tick自动重试端到端测试：请求路径写快照失败后清除临时阻碍，无再API变更，维护tick自动成功提交；移除pending条件实失败5.06s、恢复通过。仍非官方filestore，不客户端同步传播错误。CI windows-latest、线程2、原生fmt/clippy/build/Rust全量并上传证据；历史仅供追溯。
+> **最新状态（v0.409.0）**：全部 Rust 目标 **402 passed / 0 failed**（库单元45 + 授权6 + core15 + governance8 + TLS3 + JetStream20 + monitoring17 + reference differential288）；参考差分 **288 passed，694 normalized events**。仅当前实体机原生Windows与官方 nats-server v2.15.4 Windows exe，**未运行WSL、未使用Kiri**；证据在 `artifacts/verification/v0.409.0/`。v0.409.0新增真实后台tick自动重试端到端测试：请求路径写快照失败后清除临时阻碍，无再API变更，维护tick自动成功提交；移除pending条件实失败5.06s、恢复通过。仍非官方filestore，不客户端同步传播错误。CI windows-latest、线程2、原生fmt/clippy/build/Rust全量并上传证据；历史仅供追溯。
 
 ## 1. Rust 原生测试（主要测试代码）
 

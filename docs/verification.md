@@ -3,6 +3,10 @@
 验证日期：2026-12-27（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.409.0（仅生产诊断文案准确性，无协议行为变化）
+
+- 清理`config.rs`授权不支持key的“v0.3 supports ...”为当前实际supported subset（user/password/token/timeout/users/default permissions）；通用配置key“v0.3.0 subset”为not in supported subset；`server.rs`不支持JetStream API subject“in v0.6”为in this implementation。源码检索三条仅出现在生产实现，无测试依赖精确旧文案；无功能/测试数变化45/402/ref288/694。原生全量各目标 **45+0+6+15+8+20+17+288+3=402 passed/0 failed**；参考差分288/288、62.42s、**694 normalized events**；fmt、clippy通过。临时目录`F:\DSH-code\.tmp\native-s342-runtime`，独立store/新端口；全量早于manifest-only bump。仅原生Windows/官方exe无WSL/Kiri，仍非官方filestore，**1.0未达到**。
+
 ## S46 文档补充：v0.400–v0.408限速预留与写失败重试说明
 
 - 更新`docs/scenarios/S46-custom-json-snapshot-durability.md`范围至v0.408，保留原四图并补充v400限速字段/tick dirty、v401真实重启继续交付、v402旧v1缺字段、v403–404轮询稳定化、v405 persist返回bool/cleanup、v406–407 pending退避、v408真实tick自动重试端到端与负控。明确未实现客户端同步错误/回滚/磁盘满断电。文档仅补充，无新图/代码/计数/版本变化；不追记本次纯文档CI。
