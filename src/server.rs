@@ -10045,6 +10045,7 @@ mod persistence_failure_tests {
         drop(js2);
         drop(client2);
         restarted.shutdown().await;
+
         std::fs::remove_dir_all(base).unwrap();
     }
 
@@ -10170,6 +10171,7 @@ mod persistence_failure_tests {
         drop(js2);
         drop(client2);
         restarted.shutdown().await;
+
         std::fs::remove_dir_all(base).unwrap();
     }
 
@@ -10302,6 +10304,40 @@ mod persistence_failure_tests {
         drop(js2);
         drop(client2);
         restarted.shutdown().await;
+
+        // Generated v0.399-era snapshots predate the optional rate fields.
+        // Removing them from this real snapshot must still load as version 1
+        // with safe defaults rather than rejecting the file as corrupt.
+        let mut legacy: Value =
+            serde_json::from_slice(&std::fs::read(&snapshot).expect("read rate snapshot again"))
+                .expect("decode rate snapshot as generic JSON");
+        let saved_consumer = legacy["streams"]["RATE"]["consumers"]
+            .as_array_mut()
+            .expect("RATE consumers array")
+            .iter_mut()
+            .find(|consumer| consumer["name"] == "R8")
+            .expect("generic saved R8");
+        for field in [
+            "rate_tokens",
+            "rate_last_refill_unix_ms",
+            "rate_bps",
+            "rate_wait_until_unix_ms",
+            "rate_reserved_kind",
+            "rate_reserved_seq",
+            "rate_reserved_deliveries",
+            "rate_reserved_message",
+        ] {
+            saved_consumer.as_object_mut().unwrap().remove(field);
+        }
+        std::fs::write(&snapshot, serde_json::to_vec(&legacy).unwrap()).unwrap();
+        let legacy_state = State::new(4, Some(snapshot))
+            .expect("v0.399-style v1 snapshot without rate fields remains loadable");
+        let legacy_consumer = &legacy_state.js_streams["RATE"].consumers["R8"];
+        assert!(legacy_consumer.rate_tokens.is_none());
+        assert!(legacy_consumer.rate_wait_until.is_none());
+        assert_eq!(legacy_consumer.rate_bps, 0);
+        assert!(legacy_consumer.rate_reserved_kind.is_none());
+        assert!(legacy_consumer.rate_reserved_message.is_none());
         std::fs::remove_dir_all(base).unwrap();
     }
 }

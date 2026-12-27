@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.402.0] - 2026-12-27
+
+- **新增旧版v1快照缺失限速字段的兼容恢复验证（仅测试）**：在`rate_limit_reserved_message_is_persisted_for_restart`完成真实重启/shutdown后，将同次生成快照作为通用JSON，移除R8 consumer的8个rate_*新字段（tokens/refill/bps/wait/reserved kind/seq/deliveries/message），写回并`State::new`加载；断言成功而非当损坏拒绝，rate_tokens/wait/reserved kind/message均None、rate_bps0。验证v0.400新增serde默认字段确实向后兼容v0.399-era version1快照，无新增生产改动。
+- **边界与计数**：只验证缺字段默认恢复，不验证更老结构/未知版本/未来版本迁移；仍非官方filestore。库单元43/总400/ref288/694不变；仅原生Windows/官方exe无WSL/Kiri，**1.0未达到**。
+
 ## [0.401.0] - 2026-12-27
 
 - **扩展限速预留持久化测试至真实重启后继续交付（仅测试，无新增生产改动）**：`rate_limit_reserved_message_is_persisted_for_restart`在快照断言R8 reserved kind1/seq2/payload b/wait/tokens/bps后，同store_dir公开Server::start重启；async-nats typed恢复RATE/R8并`push2.messages()`订阅，3s内收到被保留的第二条payload b且带ACK reply；恢复ConsumerInfo断言delivered.consumer_sequence2、num_ack_pending2（a/b均未ACK）、num_redelivered0，随后shutdown。验证v0.400生产修复保存的限速选中消息和期限能被真实重启继续交付，不只是磁盘字段。

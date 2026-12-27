@@ -3,6 +3,10 @@
 验证日期：2026-12-27（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.402.0（仅测试：v0.399-era version1快照缺限速字段仍可加载）
+
+- 扩展`rate_limit_reserved_message_is_persisted_for_restart`：真实重启shutdown后将同次生成快照解析Value，对RATE/R8移除rate_tokens/rate_last_refill_unix_ms/rate_bps/rate_wait_until_unix_ms/rate_reserved_kind/seq/deliveries/message，写回并`State::new`，成功加载且rate_tokens/wait/reserved_kind/reserved_message None、rate_bps0；验证v0.400 serde默认字段向后兼容旧v1。初稿补丁误插到pull重启测试，首次全量该测试对JOBS找RATE数组失败且并发下rate测试reservation None；随后全库单测复核定位，把块移至rate测试后lib43/43通过。属测试放置错误，非生产缺陷。最终新独立runtime全量各目标 **43+0+6+15+8+20+17+288+3=400 passed/0 failed**，参考差分288/288、62.41s、**694 normalized events**；fmt/clippy通过。库单元43/总400/ref288/694不变；全量早于manifest-only bump。仅原生Windows/官方exe无WSL/Kiri；仅测缺字段兼容，不代表官方filestore/未来迁移，**1.0未达到**。
+
 ## v0.401.0 托管CI补证：限速预留快照真实重启继续交付测试及原生全量成功
 
 - v0.401.0原生Windows推送run52096203293、标签run52096219797均completed successfully；未使用WSL/Kiri。托管runner通过file push R8 rate400bps等待reserved第二条时关停、真实重启同store后恢复订阅交付b及恢复投影校验，并且全量无本地首轮S297波动。无代码/计数/版本变化；不追记本次纯文档提交CI。
