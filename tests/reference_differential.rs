@@ -22160,6 +22160,7 @@ async fn run_official_consumer_pinned_timeout_default_suite(
         .await
         .expect("create pinned consumer");
     let config = created.cached_info().config.clone();
+    let info_priority_groups = format!("{:?}", created.cached_info().priority_groups);
     let info = stream
         .info()
         .await
@@ -22169,6 +22170,7 @@ async fn run_official_consumer_pinned_timeout_default_suite(
         "priority_timeout_ns": config.priority_timeout.as_nanos().to_string(),
         "priority_groups": config.priority_groups,
         "priority_policy": format!("{:?}", config.priority_policy),
+        "info_priority_groups": info_priority_groups,
         "consumers": info.state.consumer_count
     })]
 }
@@ -32896,6 +32898,37 @@ async fn s288_pinned_consumer_defaults_priority_timeout_to_two_minutes_official_
     assert_eq!(a[0]["consumers"], 1);
     eprintln!(
         "S288 official async-nats typed PullConsumer create on ORDERS creates durable P1 with priority_policy=PinnedClient, priority_groups=[g], and typed priority_timeout left zero. Upstream sets default pinned TTL to JsDefaultPinnedTTL=2m when pinned policy is used and value is zero, so returned consumer config has priority_timeout=120000000000ns and stream has consumers1. Candidate must normalize the default instead of reporting zero. Reference/candidate match: PASS (1 normalized event)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s289_consumer_info_exposes_configured_priority_group_state_official_nats_rs_client_reference_differential()
+ {
+    let Some((r, c)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s289");
+    let p = four_ports();
+    let a =
+        run_official_consumer_pinned_timeout_default_suite(&r, p[0], p[1], &dir.join("reference"))
+            .await;
+    let b =
+        run_official_consumer_pinned_timeout_default_suite(&c, p[2], p[3], &dir.join("candidate"))
+            .await;
+    let _ = std::fs::remove_dir_all(dir);
+    if a != b {
+        panic!("S289 mismatch: reference={a:#?} candidate={b:#?}");
+    }
+    assert_eq!(a[0]["consumers"], 1);
+    assert_eq!(a[0]["priority_policy"], "PinnedClient");
+    assert_eq!(a[0]["priority_groups"], json!(["g"]));
+    assert_eq!(a[0]["priority_timeout_ns"], "120000000000");
+    assert_eq!(
+        a[0]["info_priority_groups"],
+        "[PriorityGroupState { group: \"g\", pinned_client_id: None, pinned_ts: None }]"
+    );
+    eprintln!(
+        "S289 official async-nats typed PullConsumer create returns cached consumer info. ORDERS durable P1 is PinnedClient with priority_groups=[g] and default timeout2m. Upstream projects the first configured group into ConsumerInfo.priority_groups as an array containing one PriorityGroupState: group g, pinned_client_id absent/None, pinned_ts zero-time decoded None while no pin is assigned. Candidate must expose the configured group state; reference/candidate match: PASS (1 normalized event)"
     );
 }
 

@@ -3412,6 +3412,21 @@ fn js_consumer_json(
     if let Some(last_active) = &consumer.ack_last_active {
         info["ack_floor"]["last_active"] = Value::String(last_active.clone());
     }
+    if let Some(group) = consumer
+        .config
+        .get("priority_groups")
+        .and_then(Value::as_array)
+        .and_then(|groups| groups.first())
+        .and_then(Value::as_str)
+    {
+        // Upstream projects the first configured priority group into
+        // ConsumerInfo. No pin can be assigned here yet, so its client id is
+        // omitted and its Go zero time is serialized explicitly.
+        info["priority_groups"] = serde_json::json!([{
+            "group": group,
+            "pinned_ts": "0001-01-01T00:00:00Z",
+        }]);
+    }
     if consumer.push_bound {
         info["push_bound"] = Value::Bool(true);
     }

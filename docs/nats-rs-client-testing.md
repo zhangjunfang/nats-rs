@@ -2,7 +2,7 @@
 
 用户目标新增“测试客户端使用 https://github.com/nats-io/nats.rs”。本项目使用该仓库发布的官方 Rust 客户端 **`async-nats 0.53.0`**（crates.io `repository=https://github.com/nats-io/nats.rs`，`rust-version=1.89.0`）作为测试客户端，不改写/不复制客户端实现。
 
-> **最新状态（v0.353.0）**：官方 async-nats 定向参考差分已到 **S288 / 249 个官方客户端 harness**，加 2 个 raw Rust 差分共 **251 passed / 657 normalized events**；完整 Rust 目标 **358 passed / 0 failed**（库单元38含pull JSON/priority/consumer config对照）。S288用官方typed PullConfig创建ORDERS durable P1，`priority_policy=PinnedClient`、groups[g]、priority_timeout默认0：参考成功且返回config timeout120000000000ns、consumer_count1；修复前v0.352报告0，修复后一致（1 event）。**本轮有生产代码修复**（默认PinnedTTL规范化）；真实pin/423/timer仍未实现。修复与边界见 [release-1.0-readiness.md](release-1.0-readiness.md)、[traceability.md](traceability.md)、[CHANGELOG](../CHANGELOG.md)。下文 v0.43.0 起各节是历史增量记录，不是当前基线。
+> **最新状态（v0.354.0）**：官方 async-nats 定向参考差分已到 **S289 / 250 个官方客户端 harness**，加 2 个 raw Rust 差分共 **252 passed / 658 normalized events**；完整 Rust 目标 **359 passed / 0 failed**（库单元38含pull JSON/priority/consumer config对照）。S289用官方typed PinnedClient创建ORDERS/P1 groups[g]，读取cached_info().priority_groups：参考含group g且pin id/ts为None的一项；修复前候选为`[]`，修复后一致（1 event）。**本轮有生产代码修复**（ConsumerInfo静态priority_groups投影）；真实pin分配/423/timer更新仍未实现。修复与边界见 [release-1.0-readiness.md](release-1.0-readiness.md)、[traceability.md](traceability.md)、[CHANGELOG](../CHANGELOG.md)。下文 v0.43.0 起各节是历史增量记录，不是当前基线。
 
 ## 依赖与范围
 

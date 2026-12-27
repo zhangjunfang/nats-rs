@@ -3,6 +3,14 @@
 验证日期：2026-12-27（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.354.0（S289，修复ConsumerInfo priority_groups状态投影缺失）本轮记录
+
+- **范围与代码**：上游ConsumerInfo使用`priority_groups,omitempty`数组；配置PriorityGroups非空时加入第一组state`{group:cfg.PriorityGroups[0], pinned_client_id:o.currentPinId, pinned_ts:o.pinnedTS}`。空client id省略，Go零time显式JSON为`0001-01-01T00:00:00Z`，async-nats typed解码映射None。候选`js_consumer_json`完全未输出该字段，typed创建后`cached_info().priority_groups`为空`[]`。现配置有首group时投影`[{"group":<first>,"pinned_ts":"0001-01-01T00:00:00Z"}]`，无groups仍省略。**候选尚无真实pin状态跟踪**，仅准确投影未分配状态，不声称client id/timestamp更新已实现。
+- **S289 先失败后修复**：复用S288 typed ORDERS durable P1 PinnedClient/groups[g]/default priority_timeout2m，新增检查typed cached_info().priority_groups Debug。参考`[PriorityGroupState { group:"g", pinned_client_id:None, pinned_ts:None }]`；修复前v0.353为空`[]`（该场景timeout已为2m）。修复后参考/候选一致，**1 normalized event PASS**；S280–S289定向10/10；日志 `native-windows/s289-before-fix.log`、`s289-after-fix.log`。
+- **原生 Windows 实体机回归**：rustc/cargo 1.101.0；源码经fmt/clippy all-targets `-D warnings` exit0后重建候选bin，完整 `cargo test --all-targets --locked` 各目标 **38+0+6+15+8+20+17+252+3 = 359 passed / 0 failed**，`reference_differential` 252/252（55.37s，真实启动官方Windows v2.15.4 exe与候选debug exe），共 **658 normalized events**。证据在 `artifacts/verification/v0.354.0/native-windows/`，临时运行目录 `F:\DSH-code\.tmp\native-s289-runtime`；原生全量在仅修改manifest版本0.353.0→0.354.0之前。
+- **干净 WSL 全量**：`wsl -d Ubuntu -- bash scripts/clean-rust-test.sh` exit0；独立空 `CARGO_HOME`/`CARGO_TARGET_DIR`/`TMP` 工作根 `/tmp/nats-rs-rust-clean.mOVpQW`，官方Linux参考二进制由缓存 `nats:2.15.4` Kiri官方镜像提取，SHA256 `4ef06dde54af54896b9ea41baf3a1a72ff45ef7de4f345ea73e7d9f987086e7c`，离线复用本地cargo registry。rustc/cargo 1.100.1；fmt、clippy all-targets `-D warnings`、version/docs check、release build、Rust全量 **359 passed / 0 failed**、官方参考差分 **252 passed / 0 failed / 658 normalized events**（S40–S289）通过。`summary.json` 记录 `clean_work_root_removed_on_exit:true`、`cleanup_exit_status:0`、`official_nats_rs_client_s289:pass`、`s289:1`；证据在 `artifacts/verification/v0.354.0/`。
+- **边界与门禁**：仅验证未分配pin时第一配置group的静态投影；真实pin分配、`Nats-Pin-Id`/423、timer/换pin后的client id与pinned_ts更新、多个group及priority调度未实现。no_wait/max_bytes/取消/断连/多waiter公平、路由、多consumer、File/TTL/流控、断电与集群未覆盖。**1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.353.0（S288，修复pinned_client默认PinnedTTL未写入）本轮记录
 
 - **范围与代码**：上游`normalizeConsumerConfig`先将负PinnedTTL归一0，随后`if config.PriorityPolicy == PriorityPinnedClient && config.PinnedTTL == 0 { config.PinnedTTL = JsDefaultPinnedTTL }`，默认2m，JSON字段`priority_timeout`为纳秒。v0.352候选通过校验后保留缺失/0/负值，创建响应报告0。`js_parse_consumer_config`末尾现对pinned_client且timeout缺失/0/负写`120_000_000_000`ns；正值保留，其它policy不写默认。**未实现**真实pin分配、Nats-Pin-Id/423、timer/runtime，仅配置规范化值。

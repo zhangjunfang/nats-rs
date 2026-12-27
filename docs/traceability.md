@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.353.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.354.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -2002,9 +2002,9 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **修复**：js_parse_create对allow_msg_counter==true依次实现四条拒绝；仅discard=new本轮官方验证，其余三条未单独验证，counter真实业务未实现。
 - **当前基线v0.215.0**：Rust总**272**、参考差分**167/542**（raw2+official async-nats165，S40–S204）；版本v0.215.0、44场景/220图；**不是1.0**，真实File storage仍为首要P0。
 
-## v0.353.0 增量追踪索引（S220–S288）
+## v0.354.0 增量追踪索引（S220–S289）
 
-本文件较早的逐场景正文止于 S219；其后实现的逐版本依据、先失败后修复证据、命令结果与边界记录在 [CHANGELOG](../CHANGELOG.md) 及 `artifacts/verification/v*/`。本节是 S220–S288 的索引，不把定向测试子集描述为完整功能。
+本文件较早的逐场景正文止于 S219；其后实现的逐版本依据、先失败后修复证据、命令结果与边界记录在 [CHANGELOG](../CHANGELOG.md) 及 `artifacts/verification/v*/`。本节是 S220–S289 的索引，不把定向测试子集描述为完整功能。
 
 - **S220–S231 File consumer 子集**：durable pull/push 状态恢复、延后 NAK 与 ack_wait 重投、max_age 到期、dedup 重建、ephemeral pull/push inactive 清理与持久化。快照为本实现自定义 JSON，不是上游 filestore；等待/心跳/速率运行态、完整 TTL/rollup/schedules 仍缺。
 - **S232–S238 Interest retention 子集**：无匹配 interest 的 publish 推进序列但跳过存储；Nats-Msg-Id skip dedup 在 Memory 生效、File 重启不恢复的记录按官方参考对齐。多 consumer 完整 ackfloor/backoff/exhausted/TERM 与 File+TTL 等仍缺。
@@ -2034,4 +2034,5 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S286**：typed Overflow+groups[g]消费者验证未配置group `"bad"`：plain `"1"`取首条后JSON `+NXT min_pending1/group bad`先ACK后精确400 `Invalid Priority Group`且不交jobs.two/不留waiter。1 event PASS；复用S285 helper参数payload，无src改动；有效group实际overflow调度仍未实现。
 - **S287**：修复消费者创建缺少priority配置校验：非none策略/推送互斥、groups非空、组名1–16 ASCII字母数字/-_/=，none策略拒绝groups与正PinnedTTL；对应上游10178/10159/10161/10162/10196/10197错误。官方typed overflow无groups创建：参考Err/consumer_count0，修复前候选接受并创建1，修复后错误字符串及count一致，1 event PASS；单测加13配置向量；真实pin/overflow调度仍未实现。
 - **S288**：修复pinned_client缺省/0/负priority_timeout未写上游默认2m：解析器写入120000000000ns，正值保留，其它policy不写。官方typed pinned创建ORDERS/P1 groups[g]：参考consumer_count1且config timeout120s，修复前候选0，修复后一致，1 event PASS；单测加5规范化向量；真实pin/423/timer仍未实现。
-- **当前验证基线**：`nats-rs 0.353.0`；Rust 总 **358 passed / 0 failed**；参考差分 **251 passed / 0 failed，657 normalized events**（raw2 + official async-nats 249，S40–S288）；44 场景 / 220 图。结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。
+- **S289**：修复ConsumerInfo未投影配置的priority_groups：typed pinned ORDERS/P1 groups[g]参考cached info含group g/pin None，修复前候选空数组，修复后投影首个配置group与零pinned_ts字符串一致，1 event PASS；真实pin状态更新/调度仍未实现。
+- **当前验证基线**：`nats-rs 0.354.0`；Rust 总 **359 passed / 0 failed**；参考差分 **252 passed / 0 failed，658 normalized events**（raw2 + official async-nats 250，S40–S289）；44 场景 / 220 图。结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。

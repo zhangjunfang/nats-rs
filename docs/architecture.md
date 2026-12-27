@@ -1,6 +1,6 @@
-# 架构与并发模型（v0.353.0）
+# 架构与并发模型（v0.354.0）
 
-> 当前增量为 S288：`js_parse_consumer_config`通过S287验证后，对`priority_policy=pinned_client`且`priority_timeout`缺失/0/负值写入上游`JsDefaultPinnedTTL=120_000_000_000ns`；正值保留，overflow等其它policy不写默认。参考/候选typed创建响应配置现已一致，但真实pin分配、Nats-Pin-Id/423、pinned timer及overflow/prioritized调度仍未实现。S287–S273配置/请求校验修复继续保留；no_wait/max_bytes/取消/断连/多waiter公平、路由、多consumer、真实filestore与集群仍未实现。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
+> 当前增量为 S289：`js_consumer_json`从consumer配置读取首个`priority_groups`，在ConsumerInfo投影`priority_groups:[{group, pinned_ts:"0001-01-01T00:00:00Z"}]`；无配置组时省略。Go空pinned_client_id省略，typed解码零时间为None。候选尚无pin状态跟踪，因此只能准确输出未分配状态；真实pin分配/423/timer更新、overflow/prioritized调度仍未实现。S288默认PinnedTTL、S287–S273配置/请求校验修复继续保留；no_wait/max_bytes/取消/断连/多waiter公平、路由、多consumer、真实filestore与集群仍未实现。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
 
 ## 模块
 

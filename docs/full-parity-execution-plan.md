@@ -2,12 +2,19 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.353.0）
+## 已验证基线（v0.354.0）
 
-- Rust 测试 **358** 通过；参考差分 **251** 测试 / **657** normalized events；官方 async-nats harness **249** 个，S40–S288。
+- Rust 测试 **359** 通过；参考差分 **252** 测试 / **658** normalized events；官方 async-nats harness **250** 个，S40–S289。
 - 官方 reference 固定 nats-server v2.15.4，SHA256 `4ef06dde54af54896b9ea41baf3a1a72ff45ef7de4f345ea73e7d9f987086e7c`。
-- 干净 WSL 证据在 `artifacts/verification/v0.353.0/`。
+- 干净 WSL 证据在 `artifacts/verification/v0.354.0/`。
 - v0.167–v0.180见历史；v0.181–v0.183处理discard-new/rollup限制；v0.184实现max_bytes替换判定(S173)；v0.185–v0.188补purge相关证据；v0.189–v0.191扩展wildcard/多filter purge证据；v0.192/193补discard=new替换证据；v0.194实现deny_purge拒绝(S183)；v0.195实现deny_delete拒绝(S184)；v0.196/197实现sealed创建/purge/delete拒绝(S185/186)；v0.198实现不可解封及sealed配置规范化(S187)；v0.199实现deny flags不可取消(S188)；v0.200实现storage类型不可变(S189)；v0.201实现retention不可入/出WorkQueue(S190)；v0.202实现update非法discard_new_per_subject组合拒绝(S191)；v0.203实现create非法discard_new_per_subject组合拒绝(S192)；v0.204为update max_msgs_per_subject<=0分支补官方证据(S193)；v0.205实现allow_msg_ttl不可禁用(S194)；v0.206实现allow_msg_counter不可更改(S195)；v0.207实现allow_msg_schedules创建规范化与不可禁用(S196)；v0.208为schedules+discard=new互斥补官方证据(S197)；v0.209为allow_msg_counter true→false分支补官方证据(S198)；v0.210实现async persist_mode兼容性校验与persist_mode不可更改(S199)；v0.211为CREATE memory async persist拒绝补官方证据(S200)；v0.212为CREATE非正max_msgs_per_subject上限拒绝补官方证据(S201)；v0.213实现UPDATE启用schedules的rollup/purge规范化(S202)；v0.214为UPDATE启用schedules+discard=new互斥补官方证据(S203，无代码改动)。
+
+### 里程碑（S289，ConsumerInfo priority_groups状态投影修复）
+
+- **上游依据**：ConsumerInfo.priority_groups是PriorityGroupState数组，配置PriorityGroups非空时加入第一组`{group, pinned_client_id:o.currentPinId, pinned_ts:o.pinnedTS}`；空pinned_client_id省略，零time.Time序列化`0001-01-01T00:00:00Z`，typed解码为None。
+- **修复**：`js_consumer_json`在配置存在首group时输出`priority_groups:[{group:<first>,pinned_ts:"0001-01-01T00:00:00Z"}]`；无groups仍省略。候选尚无pin状态，只投影未分配组状态。
+- **先失败后修复**：S288同款typed ORDERS/P1 PinnedClient groups[g]创建，新增快照检查cached_info().priority_groups。参考`[PriorityGroupState { group:"g", pinned_client_id:None, pinned_ts:None }]`，修复前v0.353为空`[]`（timeout2m已正确）。修复后一致，1 event PASS；S280–S289定向10/10。
+- **验证与边界**：Rust **359**（unit38、ref252）、参考差分 **252/658**（raw2 + official async-nats 250，S40–S289）。S289直接通过typed API验证wire投影；真实pin分配/423/timer/状态更新与overflow调度及P0未实现，**1.0未达到**。
 
 ### 里程碑（S288，pinned_client默认PinnedTTL规范化修复）
 

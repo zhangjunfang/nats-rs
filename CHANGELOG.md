@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.354.0] - 2026-12-27
+
+- **修复ConsumerInfo缺少priority_groups配置/状态投影（`src/server.rs`）**：上游`ConsumerInfo`用`PriorityGroups []PriorityGroupState json:"priority_groups,omitempty"`返回；构造info时只要配置`PriorityGroups`非空就加入第一项（目前仅支持一个）`{Group: cfg.PriorityGroups[0], PinnedClientID: o.currentPinId, PinnedTS: o.pinnedTS}`。Go JSON省略空`pinned_client_id`但显式序列化零`time.Time`为`"0001-01-01T00:00:00Z"`；async-nats typed解码把该零时间映射None。候选`js_consumer_json`完全没有该字段，typed创建成功后的`cached_info().priority_groups`为空`[]`，参考则含`[PriorityGroupState { group:"g", pinned_client_id:None, pinned_ts:None }]`。现info在配置groups存在首项时投影`[{group:<first>,pinned_ts:"0001-01-01T00:00:00Z"}]`；无配置groups仍省略。**候选尚无真实pin状态跟踪**，因此仅准确投影未分配状态，不声称已实现pin/client id/时间更新。
+- **S289 官方 async-nats 参考差分**：复用S288 typed ORDERS durable P1 `PinnedClient`/groups[g]/默认priority_timeout2m创建，新增快照断言typed `cached_info().priority_groups` Debug。参考为含group g且无pin id/ts的一项；修复前v0.353候选为`[]`（同场景timeout2m已正确）。修复后参考/候选一致，**1 normalized event PASS**；S280–S289定向10/10。
+- **验证与计数**：Rust总 **359**（库单元38不变、reference differential251→252）、参考差分 **252/658**（raw2 + official async-nats 250，S40–S289）。无新增单测函数，S289通过官方typed API验证wire字段到typed结构。
+- **边界与门禁**：仅验证未分配pin时静态配置第一group的投影；真实pin分配、`Nats-Pin-Id`/423、pinned timer/换pin后的client id与pinned_ts更新、多个group/priority完整调度未实现。无no_wait/max_bytes/取消/断连/多waiter公平、路由、多consumer、File/TTL/流控与集群。**1.0仍未达到**，多语言矩阵、集中重构、性能A/B后置门禁不启动。
+
 ## [0.353.0] - 2026-12-27
 
 - **修复pinned_client consumer未写入默认PinnedTTL（`src/server.rs`）**：上游`normalizeConsumerConfig`先把负PinnedTTL归一为0，随后`if config.PriorityPolicy == PriorityPinnedClient && config.PinnedTTL == 0 { config.PinnedTTL = JsDefaultPinnedTTL }`（`2m`）。JSON字段是`priority_timeout`（纳秒）。v0.352候选通过配置校验后原样保留0/缺省/负值，导致创建响应/consumer info报告`priority_timeout:0`；上游为`120000000000`ns。`js_parse_consumer_config`末尾现对pinned_client且缺失/0/负的priority_timeout写入120_000_000_000ns；正值保持，overflow等非pinned policy不写默认。**未实现**实际pin/423/timer行为，本轮只对齐配置规范化值。

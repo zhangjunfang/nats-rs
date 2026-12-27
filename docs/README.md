@@ -76,11 +76,11 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 
 ## 当前版本
 
-- Rust 包/标签：`v0.353.0`
+- Rust 包/标签：`v0.354.0`
 - 行为目标：`nats-server v2.15.4`
 - 上游提交：`0045630c9d65e23d6173642b071d4c5d78d0de87`
 - INFO 中 `version` 字段：`2.15.4`，表示该协议兼容目标；Rust 产物版本由 `nats-rs --version` 报告。
-- 当前增量 S288：修复`pinned_client`消费者未写入上游默认PinnedTTL。typed `priority_policy=PinnedClient`/groups[g]且priority_timeout留0时，参考返回`priority_timeout=120000000000`ns并成功创建consumer1；修复前候选报告0。现解析器将pinned缺失/0/负值规范化为120s，正值保留，非pinned不写入。**真实pin/423/timer与overflow调度仍未实现**，本轮仅对齐配置默认值。保留S287创建/解析校验、S286/S285请求校验、S284–S273修复。依据、边界与计数见 [CHANGELOG](../CHANGELOG.md)、[就绪评估](release-1.0-readiness.md) 与 [追踪索引](traceability.md)。
+- 当前增量 S289：修复ConsumerInfo缺少`priority_groups`状态投影。配置groups[g]时上游返回第一组`{group:"g", pinned_ts:"0001-01-01T00:00:00Z"}`（无pin则id省略，typed为group g/pinned None），修复前候选字段缺失导致typed数组`[]`。现`js_consumer_json`投影首个配置组及未分配零时间；**真实pin分配/423/timer状态更新仍未实现**，只对齐未分配静态投影。保留S288 pinned默认timeout、S287–S273配置/请求校验修复。依据、边界与计数见 [CHANGELOG](../CHANGELOG.md)、[就绪评估](release-1.0-readiness.md) 与 [追踪索引](traceability.md)。
 - 历史逐版本 File consumer、retention、WorkQueue 与快照改动及边界以 [CHANGELOG](../CHANGELOG.md) 和各版验证证据为准；当前基线见文首版本与 [traceability.md](traceability.md)。
 - v0.1.0 至 v0.51.0 的场景文档与验证证据仍在仓库历史及各自 `artifacts/verification/` 目录中保留。
 - 未实现范围与后续轮次计划见[验证与覆盖边界](verification.md#未实现范围)。
