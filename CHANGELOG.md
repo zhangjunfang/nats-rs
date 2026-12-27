@@ -6,6 +6,7 @@
 
 - **修复S294测试最终快照的ACK处理竞态（仅测试，无生产代码改动）**：从v0.372.0托管失败run52066476069的公开annotation取得完整差异：reference与candidate投递的jobs.a/jobs.b及delivered3/3一致，但reference的最终ack_floor2/2、ackpending1，candidate为3/3、0。原因是helper发送jobs.b的+ACK并flush后立即读取info，hosted runner上参考server尚未处理ACK；这不是调度生产差异。S294 helper在最终info前最多轮询100次（20ms间隔）直到ack_floor.stream_sequence>=3，再取诊断快照。原生定向S294与全量通过。
 - **验证与计数**：本轮未新增场景，Rust总 **377**、参考差分 **270/676**（S40–S307）不变；仅测试等待稳定化。仍缺后续轮次补齐/ACK重投/priority排序/timers/no_wait/pin及P0，**1.0未达到**。
+- **托管CI核验**：v0.373.0原生Windows run52067436636、run52067442144均全部成功；S294 ACK-floor轮询稳定化后两个托管任务全绿，未使用WSL/Kiri。本轮仅补CI结果文档，不另增版本。
 
 ## [0.372.0] - 2026-12-27
 

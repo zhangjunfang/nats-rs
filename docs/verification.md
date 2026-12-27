@@ -6,7 +6,7 @@
 ## v0.373.0（S294 ACK-floor轮询稳定化，仅测试）本轮记录
 
 - 公开annotation完整差异确认v0.372.0托管失败run52066476069中S294的reference/candidate消息与delivered均一致，但最终reference ack_floor2/2/ackpending1、candidate3/3/0：reference尚未处理jobs.b ACK。原因是测试在flush后立即取info，属于测试竞态，不是调度生产缺陷。
-- S294 helper最终info前轮询最多100次×20ms直到ack_floor.stream_sequence>=3；原生S294定向通过，全量回归见本轮采集日志。无生产src改动，无新增测试，计数 **377 passed/0 failed、270/676**不变。未运行WSL/Kiri；其余边界与1.0未达到不变。
+- S294 helper最终info前轮询最多100次×20ms直到ack_floor.stream_sequence>=3；原生S294定向通过，全量回归见本轮采集日志。无生产src改动，无新增测试，计数 **377 passed/0 failed、270/676**不变。v0.373.0原生Windows run52067436636、run52067442144均全部成功，未使用WSL/Kiri；本轮仅补CI结果文档。其余边界与1.0未达到不变。
 ## v0.372.0（S307，batch8/max_bytes两waiter两轮后各剩6条与余预算，无生产代码改动）本轮记录
 
 - 仅当前实体机原生Windows/官方Windows exe，未运行WSL/Kiri；无生产src改动。S307默认policy WorkQueue JOBS W1两raw JSON `batch8,max_bytes1000,expires60s`；两轮jobs.one..four轮转后各交2/8条，保留正余预算与remaining6继续等待；delivered4/4、ackfloor0/0、ackpending4、pending0、waiting2，**1 normalized event PASS**；日志`native-windows/s307-pass.log`。原生全量各目标 **38+0+6+15+8+20+17+270+3 = 377 passed / 0 failed**；参考差分270/270、58.62s、**676 normalized events**；fmt/clippy通过。临时目录`F:\DSH-code\.tmp\native-s307-runtime`，独立store/新端口；全量在manifest-only bump之前。托管原生Windows run52066481735成功、run52066476069失败，未取得失败归因，不宣称托管全绿；边界为后续补齐/ACK重投/priority排序/timers/no_wait/pin及P0，**1.0未达到**。
