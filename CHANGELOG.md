@@ -2,6 +2,15 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.412.0] - 2026-12-27
+
+- **新增 WebSocket 客户端传输（ws/wss）**：新增 `src/websocket.rs` 与独立 `websocket_accept_loop/websocket_client_task`；配置新增 `websocket`/`ws` 块子集 `host`/`net`、`port`（`-1` 随机、`0` 关闭）、`no_tls`、`compression`/`compress`、`handshake_timeout`（整数秒或 duration 字符串）。无 TLS 且 `no_tls=false` 返回 `websocket requires TLS configuration`；配置了 TLS 时即使 `no_tls=true` 也使用 wss（与上游一致）；`compression=true` 显式启动失败，不静默关闭。
+- **协议实现**：RFC 6455 HTTP Upgrade 校验（GET/Host/Upgrade/Connection/16字节 Key/Version 13），101 + `Sec-WebSocket-Accept=Base64(SHA1(key+GUID))`，错误响应 400/405 并带 `Sec-Websocket-Version: 13`；支持 `Nats-No-Masking: true` 请求/响应头与未掩码读、默认要求 masked 客户端帧、RSV/opcode/FIN/控制帧长度校验、文本/二进制分片重组、Ping→Pong、Close 状态码/UTF-8/1字节 payload 处理与回显、服务端未掩码二进制分帧（每次 ≤16KiB，单帧 payload 上限 64MiB）。
+- **会话复用**：从 `client_task` 抽取 `register_client` 与 `run_client_session`，WebSocket 与 TCP 客户端共享同一 NATS 业务状态机（认证、权限、sublist、JetStream、监控计数）；WebSocket 连接 INFO 的 host/port 使用 websocket 监听器配置 host 与实际端口，max_connections 拒绝路径在帧内发送 INFO 与 `-ERR 'maximum connections exceeded'` 后关闭。ws 使用入站/出站 64KiB duplex 与独立读/写泵；WsIo drop 停止读泵，正常会话结束发送 Close 1000。
+- **验证**：新增 `tests/websocket.rs` 6 个集成测试（官方 async-nats 0.53.0 ws 发布订阅/headers/600000B 大载荷/request-reply/no responders；wss + 自签证书；原始握手拒绝；掩码错误 Close 1002；Nats-No-Masking 分片/Ping/Close；官方 nats-server v2.15.4 进程参考差分 pubsub/header、request-reply、no responders、300000B 大载荷共 4 个 normalized events），`src/websocket.rs` 2 个单元测试与 config 1 个单元测试。`tests/websocket.rs` 使用官方 `async-nats` 新增 `websockets` dev feature（更新 Cargo.lock；新增生产依赖 `sha1 0.10`）。
+- **计数与证据**：库单元 46→49、总 **412 passed / 0 failed**；参考差分 **289 passed / 0 failed，698 normalized events**（raw2 + official async-nats 287，S40–S325 与 S47）；47 场景 / 235 图（S45/S46 各补拆为独立参考/候选两张时序图，S47 新增 5 图并同步 `scripts/check-version.sh` 的 47 场景/每场景 5 Mermaid 图检查）。原生 Windows（rustc/cargo 1.101.0）全量、fmt、clippy `-D warnings` 通过；使用工作区干净 `TEMP/TMP` 运行，官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；无 WSL/Kiri。日志见 `artifacts/verification/v0.412.0/native-windows/`。
+- **边界**：permessage-deflate 压缩（配置开启直接拒绝）、allowed_origins/same_origin/Origin 校验、headers 自定义响应头、jwt/user/pass/token cookie、WebSocket 专属认证/覆盖与 auth_timeout、advertise/connect_urls、WebSocket ping_interval、浏览器 4096 分帧、出站合并/压缩、/varz /connz WebSocket 投影、MQTT-over-WS、LeafNode-over-WS 未实现；HTTP 错误正文为简版状态文本；单帧 64MiB 人为上限。**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁未启动。
+
 ## [0.411.0] - 2026-12-27
 
 - **生产增强：优雅shutdown在任务退出后提交pending的快照重试**：RunningServer的顶层任务克隆`shutdown_shared`；accept/monitor/maintenance等任务全部join结束后，持state锁若`file_persist_pending`为真，执行一次最终同步`persist_file_streams`。覆盖请求路径写失败仍处退避等待时立即shutdown、否则任务停止后待重试状态随进程退出丢失的情况。正常无pending不额外写盘；失败仍走既有日志/重试标志语义。

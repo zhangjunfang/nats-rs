@@ -104,70 +104,115 @@ S322–S325 中 `+TERM` 删除原 pending 并推进 floor，但不删除仍未�
 其剩余预算保留给后续新消息；新消息成本高于余额则409并移除，低于或恰好等于余额则
 交付、扣费、满足 remaining 后正常完成（S324/S325）。
 
-## 4. 时序图
+## 4. nats-server v2.15.4 时序图
 
 ```mermaid
 sequenceDiagram
     participant C as 官方 async-nats 测试客户端
     participant R as nats-server v2.15.4（参考）
-    participant K as nats-rs（候选）
-    par 参考独立进程
-      C->>R: NEXT JOBS.W1 inbox1 batch B max_bytes M
-      C->>R: NEXT JOBS.W1 inbox2 batch B max_bytes M
-      C->>R: PUB jobs.one / jobs.two
-      R-->>C: one(seq1) → first；two(seq2) → second；各带 ACK reply
-      alt ACK 等待超时 S309/S310/S311
-        C->>R: 不 ACK，等待 ack_wait
-        R-->>C: 到期后各原消息可重投
-      else 立即显式 NAK S312/S313/S314
-        C->>R: 对两首交 reply PUB -NAK
-        R-->>C: 立即重投原 one/two（新 ACK reply）
-      else JSON delay=300ms S315/S316
-        C->>R: 对两首交 reply PUB -NAK {"delay":300000000}
-        Note over R: 前200ms窗口不重投；到期再重投
-        R-->>C: 到期后原 one/two（新 ACK reply）
-        C->>R: flush 后读取 extras，核对未提前
-      else JSON delay=0 S317
-        C->>R: 对两首交 reply PUB -NAK {"delay":0}
-        R-->>C: 立即重投原 one/two（新 ACK reply）
-      else 一次 +WPI 续期 S318/S319
-        C->>R: 首交约300ms后向两reply PUB +WPI 并flush
-        Note over R: ack_wait=500ms；观察后续300ms覆盖原到期点，不提前重投
-        R-->>C: 刷新后到期才重投原 one/two（新 ACK reply）
-      else 请求 expires=300ms S320/S321
-        C->>R: 不强求 ACK；观察请求inbox到期响应
-        R-->>C: 408 Request Timeout；pending messages1；pending bytes54或显式0；移除等待请求
-      else 显式 +TERM S322/S323/S324/S325
-        C->>R: 首交后向两reply PUB +TERM 并flush
-        R-->>C: 移除原pending，floor2/2，ackpending0；未满waiter保留余额继续等待
-        C->>R: 发布新jobs.three/four
-        alt 新消息成本超余额 S323
-          R-->>C: 409 Message Size Exceeds MaxBytes pending messages1 bytes54；移除waiters
-        else 新消息成本≤余额 S324/S325
-          R-->>C: 各正常交付一条带新ACK reply；remaining1满足后完成（S325余额恰尽）
-        end
+    C->>R: NEXT JOBS.W1 inbox1 batch B max_bytes M
+    C->>R: NEXT JOBS.W1 inbox2 batch B max_bytes M
+    C->>R: PUB jobs.one / jobs.two
+    R-->>C: one(seq1) → first；two(seq2) → second；各带 ACK reply
+    alt ACK 等待超时 S309/S310/S311
+      C->>R: 不 ACK，等待 ack_wait
+      R-->>C: 到期后各原消息可重投
+    else 立即显式 NAK S312/S313/S314
+      C->>R: 对两首交 reply PUB -NAK
+      R-->>C: 立即重投原 one/two（新 ACK reply）
+    else JSON delay=300ms S315/S316
+      C->>R: 对两首交 reply PUB -NAK {"delay":300000000}
+      Note over R: 前200ms窗口不重投；到期再重投
+      R-->>C: 到期后原 one/two（新 ACK reply）
+      C->>R: flush 后读取 extras，核对未提前
+    else JSON delay=0 S317
+      C->>R: 对两首交 reply PUB -NAK {"delay":0}
+      R-->>C: 立即重投原 one/two（新 ACK reply）
+    else 一次 +WPI 续期 S318/S319
+      C->>R: 首交约300ms后向两reply PUB +WPI 并flush
+      Note over R: ack_wait=500ms；观察后续300ms覆盖原到期点，不提前重投
+      R-->>C: 刷新后到期才重投原 one/two（新 ACK reply）
+    else 请求 expires=300ms S320/S321
+      C->>R: 不强求 ACK；观察请求inbox到期响应
+      R-->>C: 408 Request Timeout；pending messages1；pending bytes54或显式0；移除等待请求
+    else 显式 +TERM S322/S323/S324/S325
+      C->>R: 首交后向两reply PUB +TERM 并flush
+      R-->>C: 移除原pending，floor2/2，ackpending0；未满waiter保留余额继续等待
+      C->>R: 发布新jobs.three/four
+      alt 新消息成本超余额 S323
+        R-->>C: 409 Message Size Exceeds MaxBytes pending messages1 bytes54；移除waiters
+      else 新消息成本≤余额 S324/S325
+        R-->>C: 各正常交付一条带新ACK reply；remaining1满足后完成（S325余额恰尽）
       end
-      alt 重投可放入余预算 S311/S315/S317/S318 及 S309 宽余量
-        R-->>C: 正常完成；无额外状态帧；delivered stream2/consumer4
-      else 重投超出余预算 S310/S313/S316/S319
-        R-->>C: 409 Message Size Exceeds MaxBytes，pending headers，移除请求
-      else batch3 重投后仍缺1条 S314
-        R-->>C: 保持等待，num_waiting=2，redelivered=2
-      end
-    and 候选独立进程
-      C->>K: 同序、同载荷、同异步请求
-      K-->>C: one(seq1) → first；two(seq2) → second；各带 ACK reply
-      Note over K: 对应超时/NAK/delay分支按相同阶段处理
-      K-->>C: 同序重投原 one/two（新 ACK reply）
-      Note over K: 完成/409/继续等待/续期后投递/请求过期408/TERM移除pending与保留预算的边界与参考规范化快照一致
+    end
+    alt 重投可放入余预算 S311/S315/S317/S318 及 S309 宽余量
+      R-->>C: 正常完成；无额外状态帧；delivered stream2/consumer4
+    else 重投超出余预算 S310/S313/S316/S319
+      R-->>C: 409 Message Size Exceeds MaxBytes，pending headers，移除请求
+    else batch3 重投后仍缺1条 S314
+      R-->>C: 保持等待，num_waiting=2，redelivered=2
     end
     C->>R: GET ConsumerInfo W1
-    C->>K: GET ConsumerInfo W1
     R-->>C: 规范化状态与事件
-    K-->>C: 规范化状态与事件
-    Note over C,R,K: 比较前已规范化随机 inbox subject；每个S309–S325各记1 normalized event PASS
+    Note over C,R: 比较前已规范化随机 inbox subject；每个S309–S325各记1 normalized event PASS
 ```
 
+## 5. nats-rs v0.391.0 时序图
+
+```mermaid
+sequenceDiagram
+    participant C as 官方 async-nats 测试客户端
+    participant K as nats-rs（候选）
+    C->>K: NEXT JOBS.W1 inbox1 batch B max_bytes M
+    C->>K: NEXT JOBS.W1 inbox2 batch B max_bytes M
+    K->>K: js_consumer_next 登记两个 JsPullWaiter（remaining/remaining_bytes）
+    C->>K: PUB jobs.one / jobs.two
+    K->>K: js_service_pull_waiters 逐条轮转、按交付大小扣减预算并保留 waiter
+    K-->>C: one(seq1) → first；two(seq2) → second；各带 ACK reply
+    alt ACK 等待超时 S309/S310/S311
+      C->>K: 不 ACK，等待 ack_wait
+      K->>K: js_push_redeliver_due 到期产生 redelivery
+      K-->>C: 到期后各原消息可重投
+    else 立即显式 NAK S312/S313/S314
+      C->>K: 对两首交 reply PUB -NAK
+      K->>K: js_ack 移除 pending；service 立即重投
+      K-->>C: 立即重投原 one/two（新 ACK reply）
+    else JSON delay=300ms S315/S316
+      C->>K: 对两首交 reply PUB -NAK {"delay":300000000}
+      K->>K: 按 Go duration 解析设置 redeliver_at；等待期内不交付
+      K-->>C: 到期后原 one/two（新 ACK reply）
+    else JSON delay=0 S317
+      C->>K: 对两首交 reply PUB -NAK {"delay":0}
+      K-->>C: 立即重投原 one/two（新 ACK reply）
+    else 一次 +WPI 续期 S318/S319
+      C->>K: 首交约300ms后向两reply PUB +WPI 并flush
+      K->>K: 重设 delivery deadline，等待期内不提前重投
+      K-->>C: 刷新后到期才重投原 one/two（新 ACK reply）
+    else 请求 expires=300ms S320/S321
+      C->>K: 不发 ACK；js_expire_pull_waiters 到期检查
+      K-->>C: 408 Request Timeout；pending messages1；pending bytes54或显式0；移除等待请求
+    else 显式 +TERM S322/S323/S324/S325
+      C->>K: 首交后向两reply PUB +TERM 并flush
+      K->>K: js_ack_inner 移除原pending/推进floor；保留未满waiter预算
+      K-->>C: ackpending0；waiter继续等待
+      C->>K: 发布新jobs.three/four
+      alt 新消息成本超余额 S323
+        K-->>C: 409 Message Size Exceeds MaxBytes pending messages1 bytes54；移除waiters
+      else 新消息成本≤余额 S324/S325
+        K-->>C: 各正常交付一条带新ACK reply；remaining1满足后完成（S325余额恰尽）
+      end
+    end
+    alt 重投可放入余预算 S311/S315/S317/S318 及 S309 宽余量
+      K-->>C: 正常完成；无额外状态帧；delivered stream2/consumer4
+    else 重投超出余预算 S310/S313/S316/S319
+      K-->>C: 409 Message Size Exceeds MaxBytes，pending headers，移除请求
+    else batch3 重投后仍缺1条 S314
+      K-->>C: 保持等待，num_waiting=2，redelivered=2
+    end
+    C->>K: GET ConsumerInfo W1
+    K-->>C: 规范化状态与事件
+    Note over C,K: 与参考同场景逐事件比较；S309–S325 每个各有1 normalized event PASS
+```
 ### 已覆盖的判定表
 
 | 测试 | 触发 | batch / max_bytes | 结果 |

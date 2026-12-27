@@ -2,7 +2,7 @@
 
 用户目标在 v0.41.0 要求“测试代码使用 rust 语言”。本页记录 Rust 原生测试、Rust 外部参考差分 harness 与尚未迁移的旧 Python 辅助校验脚本的准确边界。
 
-> **最新状态（v0.411.0）**：全部 Rust 目标 **403 passed / 0 failed**（库单元46 + 授权6 + core15 + governance8 + TLS3 + JetStream20 + monitoring17 + reference differential288）；参考差分 **288 passed，694 normalized events**。仅当前实体机原生Windows与官方 nats-server v2.15.4 Windows exe，**未运行WSL、未使用Kiri**；证据在 `artifacts/verification/v0.411.0/`。v0.411.0生产增强：任务退出后若file_persist_pending为真，执行一次最终同步persist；真实file SHUT重试退避中立即shutdown的测试验证，去除flush负控失败。仍非官方filestore，无客户端写失败同步错误/回滚。CI windows-latest、线程2、原生fmt/clippy/build/Rust全量并上传证据；历史仅供追溯。
+> **最新状态（v0.412.0）**：全部 Rust 目标 **412 passed / 0 failed**（库单元49 + 授权6 + core15 + governance8 + TLS3 + JetStream20 + monitoring17 + reference differential288 + WebSocket6）；参考差分 **289 passed，698 normalized events**（含 `tests/websocket.rs` 官方 nats-server v2.15.4 参考进程 4 events）。仅当前实体机原生Windows与官方 nats-server v2.15.4 Windows exe，**未运行WSL、未使用Kiri**；证据在 `artifacts/verification/v0.412.0/`。v0.412.0新增 WebSocket ws/wss 客户端传输与 6 个集成/3 个单元测试；使用工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s347-runtime` 全量通过。仍非官方filestore/完整WebSocket选项，不宣称1.0。CI windows-latest、线程2、原生fmt/clippy/build/Rust全量并上传证据；历史仅供追溯。
 
 ## 1. Rust 原生测试（主要测试代码）
 
@@ -15,6 +15,7 @@
 | `tests/governance.rs` | 8 | 连接限制、ping/pong、认证/权限制约 |
 | `tests/authorization.rs` | 6 | user/pass、权限、no_auth_user 等 |
 | `tests/tls.rs` | 3 | TLS/mTLS 子集 |
+| `tests/websocket.rs`（v0.412.0） | 6 | 官方 async-nats ws/wss、与官方 nats-server 进程参考差分、原始握手/掩码/分片/控制帧 |
 | `tests/jetstream.rs` | 20 | stream/consumer 内存 JetStream API、KV、TTL、direct get 等 |
 | `tests/monitoring.rs` | 17 | `/healthz` `/varz` `/connz` `/accountz` `/subsz` `/jsz` 及 S42/S43/S44 动态 consumer_detail |
 | `tests/reference_differential.rs` | 88 | **Rust 外部参考差分（2 raw Rust + 86官方 async-nats 客户端；v0.131.0）** |

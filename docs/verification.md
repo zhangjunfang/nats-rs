@@ -3,6 +3,15 @@
 验证日期：2026-12-27（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.412.0（首个 WebSocket ws/wss 客户端传输子集）
+
+- 代码：新增 `src/websocket.rs`（RFC 6455 握手/accept key/HTTP 错误/Nats-No-Masking/掩码/分片/Ping/Pong/Close/未掩码二进制写帧）、`websocket {}` 配置子集、`websocket_accept_loop`/`websocket_client_task`，并从 `client_task` 抽取 `register_client`/`run_client_session` 复用 NATS 会话。`Cargo.toml` 新增生产依赖 `sha1 0.10`，dev `async-nats` 增加 `websockets` feature（Cargo.lock 同步）。
+- 测试：`tests/websocket.rs` 6 个集成全部通过（官方 async-nats 0.53.0 ws 发布订阅/headers/600000B/request-reply/no responders；wss 自签证书；原始握手 400/405 与未掩码 Close 1002；Nats-No-Masking 分片/Ping/Close；与官方 nats-server v2.15.4 进程 4 normalized events 差分），`src/websocket.rs` 2 个单测，config 1 个单测。
+- 环境：当前实体机原生 Windows（rustc/cargo 1.101.0），无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；`TEMP/TMP` 指向新建干净工作区目录 `F:\DSH-code\.tmp\native-s347-runtime`（首次用默认 TEMP 时既有 TLS 测试创建目录 PermissionDenied，改用工作区干净 TEMP 后全量通过，不是代码失败）。
+- 结果：库单元 49、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、参考差分 288、TLS 3、WebSocket 6、main 0；总 **412 passed / 0 failed**；参考差分 **289 passed / 0 failed，698 normalized events**（raw2 + official async-nats 287，S40–S325 与 S47）。`cargo fmt --all --check`、`cargo clippy --all-targets --locked -- -D warnings` 通过。
+- 证据：`artifacts/verification/v0.412.0/native-windows/all-rust-tests-native-windows.log`、`cargo-fmt-native-windows.log`、`cargo-clippy-native-windows.log`、`native-environment.txt`。
+- 边界：compression/permessage-deflate、origin/headers/cookies/专属认证、advertise/connect_urls、ping_interval、监控 WebSocket 投影、MQTT/leaf-over-WS 未实现；HTTP 错误正文简化；单帧 64MiB 上限。**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.411.0（生产增强：优雅shutdown退出前最终提交pending快照）
 
 - 托管CI补证：v0.411.0原生Windows推送run52124110091、标签run52124152531均completed successfully；未使用WSL/Kiri。托管runner通过优雅shutdown pending flush真实file SHUT测试与全部持久化/恢复/参考差分。无代码/计数/版本变化，不追记本次纯文档提交CI。

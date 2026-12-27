@@ -1,12 +1,13 @@
 # nats-rs
 
-用 Rust 实现的 NATS 服务器，当前版本 `v0.411.0`，以
+用 Rust 实现的 NATS 服务器，当前版本 `v0.412.0`，以
 [`nats-server v2.15.4`](https://github.com/nats-io/nats-server/releases/tag/v2.15.4)
 （提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）为逐场景行为基线。
 
-> **范围声明**：`v0.411.0` 已实现并差分验证四十四个核心场景：发布订阅与 headers、
+> **范围声明**：`v0.412.0` 已实现并差分验证四十七个核心场景：发布订阅与 headers、
 > 简单及多用户认证、每用户 publish/subscribe allow/deny（含投递期 deny）、
 > 服务端 PING/PONG keepalive、最大连接数与每连接最大订阅数、TLS/mTLS 与 TLS handshake-first、
+> WebSocket 客户端传输（ws/wss、RFC 6455 握手/掩码/分片/Ping-Pong/Close、Nats-No-Masking；compression/origin/cookie 等外围选项未实现）、
 > HTTP `/healthz`、`/varz`、`/connz` 运维监控、内存 JetStream Stream API 与发布确认、
 > 具名 durable pull consumer、fetch 与显式 ACK、NAK/ack_wait 重投递、durable push consumer 与 deliver_subject、
 > Stream 更新/列表/名称与 MSG.DELETE 管理 API、条件 PURGE 与 next_by_subj 查询、DIRECT.GET 直接读取与响应头、
@@ -22,12 +23,8 @@
 > `/subsz` 的 `$G` 统计与订阅详情（含内部导入投影、查询校验、过滤/分页）、`/jsz` JetStream 关闭投影与查询校验、
 > `/jsz` JetStream 开启的原始空账户投影与 Accounts/分页选项规则、
 > `/accountz` 与 `/subsz` 在 JetStream 开启的 `$G` 动态投影（普通应用主题；JS-on `$SYS` 参考内部统计异步漂移，不声明固定值）。
-> 自 v0.36.0 起，干净环境验证还通过 [Kiri 容器冒烟](docs/kiri-testing.md) 在真实容器中对比候选与官方 nats-server v2.15.4（原始 TCP 协议与 `/jsz`、`/accountz` 投影）。
-> 历史逐版本的实现、修复、验证与边界说明以 [CHANGELOG.md](CHANGELOG.md) 和各版本 `artifacts/verification/v*/` 证据为准；[docs/traceability.md](docs/traceability.md) 提供 S220–S325 增量索引。当前基线为 `nats-rs 0.411.0`：Rust **403 passed / 0 failed**；参考差分 **288 passed / 0 failed，694 normalized events**（raw2 + official async-nats 286，S40–S325）；46 场景 / 228 图（[S45 redelivery 与 max_bytes 预算](docs/scenarios/S45-jetstream-redelivery-budget.md) 与新增 [S46 自定义JSON快照失败关闭/后台交付持久化](docs/scenarios/S46-custom-json-snapshot-durability.md)，各含业务/逻辑/数据/时序四图）。上述是官方 Rust 客户端定向差分子集，**不是 nats-server v2.15.4 完整 1:1，不是 1.0**。真实 filestore 格式与崩溃恢复、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
-> 它**不是**完整 `nats-server 2.15.4` 的替代品；
-> JetStream、集群、TLS、nkey/JWT/operator、MQTT、WebSocket、完整配置文件/热重载、
-> 监控等尚未实现。总体 1:1 目标仍在后续轮次推进，
-> 当前不会把局部覆盖声称为全量等价。
+> 历史逐版本的实现、修复、验证与边界说明以 [CHANGELOG.md](CHANGELOG.md) 和各版本 `artifacts/verification/v*/` 证据为准；[docs/traceability.md](docs/traceability.md) 提供 S220–S325 增量索引。当前基线为 `nats-rs 0.412.0`：Rust **412 passed / 0 failed**；参考差分 **289 passed / 0 failed，698 normalized events**（raw2 + official async-nats 287，S40–S325 与 S47）；47 场景 / 235 图（[S45 redelivery 与 max_bytes 预算](docs/scenarios/S45-jetstream-redelivery-budget.md)、[S46 自定义JSON快照失败关闭/后台交付持久化](docs/scenarios/S46-custom-json-snapshot-durability.md)、新增 [S47 WebSocket 传输](docs/scenarios/S47-websocket-transport.md)）。上述是官方 Rust 客户端定向差分子集，**不是 nats-server v2.15.4 完整 1:1，不是 1.0**。真实 filestore 格式与崩溃恢复、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+> 它**不是**完整 `nats-server 2.15.4` 的替代品；集群/routes/gateways/leafnodes、nkey/JWT/operator、多账户、MQTT、WebSocket 压缩/origin/cookie/专属认证、完整配置文件/热重载、监控投影等仍缺失或仅子集。总体 1:1 目标仍在后续轮次推进，当前不会把局部覆盖声称为全量等价。
 
 ## 已实现场景
 
@@ -77,6 +74,9 @@
 | S42 | `/jsz` JetStream 开启动态：内存 stream 的顶层 streams/consumers/messages/bytes/memory、API total/errors、account_details 用量、stream_detail 摘要/state/config target 投影/raft leader 计数；已有 consumer 的 consumer_detail 仍 501 | [S42](docs/scenarios/S42-monitoring-jsz-dynamic.md) |
 | S43 | `/jsz?consumers=1` JetStream-on `consumer_detail`：pull consumer 的 delivered/ack_floor（含 last_active）、num_ack_pending/num_pending、target consumer config metadata 投影；pull/ACK 不计 API total/errors；S42 的 consumer_detail 501 已补齐 | [S43](docs/scenarios/S43-monitoring-jsz-consumer-detail.md) |
 | S44 | `/jsz?consumers=1` NAK 重投：delivered consumer_seq/stream_seq、delivered与ack_floor last_active、num_redelivered 0→1→0、num_ack_pending/num_pending；重投ACK/第二条消息/断开；pull/NAK/ACK API total/errors 保持2/0 | [S44](docs/scenarios/S44-monitoring-jsz-consumer-redelivery.md) |
+| S45 | JetStream durable pull 等待请求的 redelivery 与 `max_bytes` 精确预算：ack_wait/NAK/WPI 续期/TERM 后余额保留、408/409 pending headers、多 waiter 逐条轮转 | [S45](docs/scenarios/S45-jetstream-redelivery-budget.md) |
+| S46 | 自定义 File Stream JSON 快照：损坏/未知版本拒绝启动、file consumer/pending/限速预留持久化、写失败 pending 与后台指数退避、优雅关闭最终提交（非官方 filestore） | [S46](docs/scenarios/S46-custom-json-snapshot-durability.md) |
+| S47 | WebSocket 客户端传输（ws/wss）：HTTP Upgrade、Sec-WebSocket-Accept、Nats-No-Masking、掩码/分片/Ping-Pong/Close、复用 NATS 会话与 INFO host/port | [S47](docs/scenarios/S47-websocket-transport.md) |
 
 每个场景文档包含业务流程图、逻辑流程图、数据流程图，以及分别对应 `nats-server` 与
 `nats-rs` 的两张时序图。完整索引、架构和追踪矩阵见 [docs/README.md](docs/README.md)。
@@ -106,11 +106,28 @@ CLI 选项：`-a/--addr`、`-p/--port`（`-1` 选择随机端口，`0` 按上游
 ./target/release/nats-rs -a 127.0.0.1 -p 4222 --auth topsecret
 ```
 
+WebSocket 客户端监听器通过配置文件启用（与上游 `websocket {}` 同名键；当前仅支持
+`host`/`net`、`port`、`no_tls`、`compression`、`handshake_timeout` 子集）：
+
+```text
+port: 4222
+websocket {
+    host: "127.0.0.1"
+    port: 8080
+    no_tls: true            # 无 TLS 配置时必须显式声明；配置 tls {} 后自动使用 wss
+    handshake_timeout: "2s"
+}
+```
+
+客户端使用 `ws://127.0.0.1:8080`（或配置 TLS 后使用 `wss://`）。`compression: true`
+当前会在启动时明确报错；permessage-deflate、Origin 校验、WebSocket 专属认证/cookie
+与监控投影尚未实现。
+
 `v0.5.0` 支持上游配置文件的标量子集及 `authorization`、`tls` 块（`host/net`、`port`、`server_name`、
 `max_payload`、`max_control_line`、`max_connect_line`、`max_connections/max_conn`、
 `max_subscriptions/max_subs`、`ping_interval`、`ping_max`、`http_port/monitor_port`、`jetstream: true`，以及
 `authorization { user/password/token/timeout/users/default_permissions }`、
-`tls { cert_file/key_file/ca_file/verify/timeout/handshake_first }`）。
+`tls { cert_file/key_file/ca_file/verify/timeout/handshake_first }`、`websocket/ws { host/net/port/no_tls/compression/handshake_timeout }`）。
 其他块、数组、未知键、queue-qualified 权限、`allow_responses` 等会明确报错。
 
 ```text

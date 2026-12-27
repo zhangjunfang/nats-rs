@@ -1,8 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-27（Asia/Shanghai）
-评估基线：`nats-rs v0.411.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.412.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.412.0 状态更新：首个 WebSocket 客户端传输（ws/wss）子集（生产新增 + 测试）
+
+- **已实现**：`websocket`/`ws` 配置子集（host/net、port -1/0/1..65535、no_tls、compression/compress、handshake_timeout）；独立 `websocket_accept_loop/websocket_client_task`；TLS 配置存在时 wss 优先于 no_tls，否则要求 `no_tls=true` 且 compression 必须 false（显式拒绝）。RFC 6455 握手校验/101/accept key/HTTP 400/405 与 `Sec-Websocket-Version: 13`；Nats-No-Masking；默认 masked 帧、RSV/FIN/opcode/控制帧长度校验、文本/二进制分片、Ping/Pong、Close 状态码/UTF-8/1字节处理；未掩码二进制服务端帧 ≤16KiB/次；入/出站 64KiB duplex 泵。抽取 `register_client`/`run_client_session` 让 ws 与 TCP 共用同一 NATS 业务状态机，WS INFO host/port 使用 websocket 监听器配置与实际端口。
+- **验证**：`tests/websocket.rs` 6 个集成测试全部通过：官方 async-nats 0.53.0 `ws://` 的 headers pubsub、600000B 大载荷、request/reply、no responders；`wss://` 自签证书连接；原始握手拒绝（400/405、未掩码 Close 1002 `mask bit missing`）；Nats-No-Masking 分片/Ping/Close 回显；与官方 nats-server v2.15.4 进程的 4 个 normalized events（pubsub/header、request-reply、no responders、300000B 大载荷）逐事件一致。`src/websocket.rs` 2 个单测与 config 1 个单测通过。
+- **计数**：库单元 46→49；总 Rust **412 passed / 0 failed**；参考差分 **289 passed / 0 failed，698 normalized events**（raw2 + official async-nats 287）；47 场景 / 235 图（S45/S46 已拆为独立的参考/候选时序图）。`cargo fmt --all --check`、`cargo clippy --all-targets --locked -- -D warnings` 通过；仅原生 Windows / 官方 Windows exe，无 WSL/Kiri；使用工作区干净 TEMP/TMP 运行。证据 `artifacts/verification/v0.412.0/`。
+- **仍未达到 1.0**：compression/permessage-deflate、Origin/same_origin/allowed_origins、WebSocket headers/cookies/专属认证与 auth_timeout、advertise/connect_urls、WebSocket ping_interval、浏览器分帧与出站合并、/varz /connz 的 WebSocket 投影、MQTT-over-WS、LeafNode-over-WS 未实现；HTTP 错误正文简化；单帧 64MiB 上限为本实现策略。真实官方 filestore、集群/复制、nkey/JWT/operator/多账户、完整协议/配置/热重载/监控仍是 P0；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.411.0 状态更新：优雅shutdown退出前最终同步尝试pending快照（生产增强）
 
@@ -511,7 +518,7 @@
 
 **未达到 1.0 release；不创建 `v1.0.0` 标签或 release，继续 `0.x` 增量版本。**
 
-当前已对齐的是单节点内存子集和受限的 File storage 自定义JSON快照/计费/durable pull+push consumer 恢复子集，而不是 `nats-server v2.15.4` 的可替代实现。已通过官方 Rust `async-nats 0.53.0` 客户端的参考差分（S40–S325，286 个官方客户端 harness）证明已实现路径的协议/监控/状态机子集行为一致；但多个生产核心能力仍缺失，不能把子集零误差外推为全量 1:1。
+当前已对齐的是单节点内存子集、受限的 File storage 自定义JSON快照/计费/durable pull+push consumer 恢复子集，以及 v0.412.0 的 WebSocket ws/wss 最小传输子集，而不是 `nats-server v2.15.4` 的可替代实现。已通过官方 Rust `async-nats 0.53.0` 客户端的参考差分（S40–S325 与 S47，287 个官方客户端 harness）证明已实现路径的协议/监控/状态机/WebSocket 传输子集行为一致；但多个生产核心能力仍缺失，不能把子集零误差外推为全量 1:1。
 
 ## 门槛矩阵
 
@@ -524,7 +531,7 @@
 | 持久化 | 自定义version1 JSON原子快照（临时文件写入、sync_all、rename、Unix目录fsync）；包含file stream消息、序列及consumer投影/pending；重启加载；损坏或未知版本拒绝启动 | 官方filestore块/WAL/索引/压缩兼容、真实断电与写失败恢复、配额/加密/平台存储、完整消费者动态状态 | **部分子集，不是官方filestore兼容**；见v0.393.0生产修复及v0.394.0公开启动测试 |
 | 集群/拓扑 | 无 routes、gateways、leafnodes、Raft/meta/placement | 与上游兼容的集群、复制、leader 迁移、脑裂/恢复、拓扑监控 | 监控仅空拓扑骨架 |
 | 多账户/安全 | 单默认账户 + users/no_auth_user/allow-deny 子集 | nkey/JWT/operator/account resolver、bcrypt、auth callout、多账户、导入导出/映射 | 未实现 |
-| 传输 | TCP + TLS 客户端端口子集 | WebSocket、MQTT、route/leaf/gateway TLS、OCSP/CRL/高级 TLS、热重载 | 未实现 |
+| 传输 | TCP + TLS 客户端端口子集；v0.412.0 新增 ws/wss 客户端 WebSocket 最小传输子集（握手/掩码/分片/控制帧） | 完整 WebSocket 选项/压缩/origin/cookie/专属认证/监控投影、MQTT、route/leaf/gateway TLS、OCSP/CRL/高级 TLS、热重载 | 部分实现（S47）；其余未实现 |
 | 监控/运维 | healthz/varz/connz/accountz/subsz/jsz 子集，部分状态显式 501 | 完整投影/端点/系统统计/HTTP 认证/HTTPS、lame duck、信号控制、配置热重载 | [verification](verification.md) |
 | 性能 | 仅零散 smoke/历史基准记录，未建立 1.0 阈值矩阵 | 完成官方多语言客户端兼容后，按场景做 Rust vs Go A/B 阈值、资源/尾延迟/长稳 | 未进入正式 A/B 阶段 |
 | 多语言客户端 | 仅官方 Rust async-nats（+历史 Python/nats-py 辅助子集） | 达到 1.0 后执行 nats-server 生态支持的 Go/Java/.NET/JS/Python 等多语言客户端矩阵 | **按门槛暂不启动**；当前运行不能代表完整客户端兼容 |

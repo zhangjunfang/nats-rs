@@ -29,6 +29,7 @@ use crate::subject::{
 };
 use crate::sublist::{Sublist, SublistStats};
 use crate::tls::{BuiltTls, build_tls};
+use crate::websocket::{self, BoxedRead, BoxedWrite, UpgradeOptions};
 
 /// Upstream release whose behavior this implementation is traced against.
 pub const TARGET_NATS_VERSION: &str = "2.15.4";
@@ -53,6 +54,7 @@ impl Server {
 pub struct RunningServer {
     addr: SocketAddr,
     monitor_addr: Option<SocketAddr>,
+    websocket_addr: Option<SocketAddr>,
     shutdown: Option<watch::Sender<bool>>,
     task: Option<JoinHandle<()>>,
 }
@@ -107,6 +109,38 @@ impl RunningServer {
             Some(listener) => Some(listener.local_addr()?),
             None => None,
         };
+        let websocket_listener = match config.websocket.as_ref() {
+            Some(websocket) if websocket.port != 0 => {
+                if websocket.compression {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        "websocket compression is not supported by this implementation",
+                    ));
+                }
+                if config.tls.is_none() && !websocket.no_tls {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        "websocket requires TLS configuration",
+                    ));
+                }
+                let port = match websocket.port {
+                    -1 => 0,
+                    port @ 1..=65535 => port as u16,
+                    _ => {
+                        return Err(io::Error::new(
+                            io::ErrorKind::InvalidInput,
+                            "websocket.port must be -1 or 0..=65535",
+                        ));
+                    }
+                };
+                Some(TcpListener::bind(SocketAddr::new(websocket.host, port)).await?)
+            }
+            _ => None,
+        };
+        let websocket_addr = match websocket_listener.as_ref() {
+            Some(listener) => Some(listener.local_addr()?),
+            None => None,
+        };
         let server_id = encode_nkey(13 << 3);
         let server_name = match config.server_name.as_deref() {
             Some(name) if !name.is_empty() => name.to_owned(),
@@ -138,6 +172,7 @@ impl RunningServer {
             state: Mutex::new(State::new(g_sublist_seed, file_store_path)?),
             start_wall: SystemTime::now(),
             monitor_addr,
+            websocket_addr,
             http_req_stats: Mutex::new(HashMap::new()),
         });
         let (shutdown_tx, shutdown_rx) = watch::channel(false);
@@ -147,6 +182,8 @@ impl RunningServer {
         let maintenance_shared = shared.clone();
         let shutdown_shared = shared.clone();
         let maintenance_shutdown = shutdown_rx.clone();
+        let websocket_shared = shared.clone();
+        let websocket_shutdown = shutdown_rx.clone();
         let maintenance_enabled = shared.config.jetstream;
         let task = tokio::spawn(async move {
             let mut tasks = JoinSet::new();
@@ -155,6 +192,13 @@ impl RunningServer {
                 tasks.spawn(async move {
                     monitor_loop(listener, monitor_shared, shutdown_rx).await;
                 });
+            }
+            if let Some(listener) = websocket_listener {
+                tasks.spawn(websocket_accept_loop(
+                    listener,
+                    websocket_shared,
+                    websocket_shutdown,
+                ));
             }
             if maintenance_enabled {
                 tasks.spawn(js_push_maintenance_loop(
@@ -174,6 +218,7 @@ impl RunningServer {
         Ok(Self {
             addr,
             monitor_addr,
+            websocket_addr,
             shutdown: Some(shutdown_tx),
             task: Some(task),
         })
@@ -189,6 +234,10 @@ impl RunningServer {
 
     pub fn monitor_addr(&self) -> Option<SocketAddr> {
         self.monitor_addr
+    }
+
+    pub fn websocket_addr(&self) -> Option<SocketAddr> {
+        self.websocket_addr
     }
 
     /// Signal all connection tasks and wait for the listener task to drain.
@@ -223,6 +272,7 @@ struct ServerShared {
     state: Mutex<State>,
     start_wall: SystemTime,
     monitor_addr: Option<SocketAddr>,
+    websocket_addr: Option<SocketAddr>,
     http_req_stats: Mutex<HashMap<String, u64>>,
 }
 
@@ -254,13 +304,24 @@ struct InfoJson<'a> {
 
 impl ServerShared {
     fn info_bytes(&self, client_id: u64, client_ip: &str, connect_info: bool) -> Bytes {
+        self.info_bytes_at(client_id, client_ip, connect_info, &self.host, self.port)
+    }
+
+    fn info_bytes_at(
+        &self,
+        client_id: u64,
+        client_ip: &str,
+        connect_info: bool,
+        host: &str,
+        port: u16,
+    ) -> Bytes {
         let info = InfoJson {
             server_id: &self.server_id,
             server_name: &self.server_name,
             version: TARGET_NATS_VERSION,
             proto: 1,
-            host: &self.host,
-            port: self.port,
+            host,
+            port,
             headers: true,
             auth_required: (self.config.auth_required()
                 && self
@@ -1246,8 +1307,137 @@ async fn accept_loop(
     while tasks.join_next().await.is_some() {}
 }
 
-type BoxedRead = Box<dyn AsyncRead + Send + Unpin>;
-type BoxedWrite = Box<dyn AsyncWrite + Send + Unpin>;
+async fn websocket_accept_loop(
+    listener: TcpListener,
+    shared: Arc<ServerShared>,
+    shutdown: watch::Receiver<bool>,
+) {
+    let mut tasks = JoinSet::new();
+    loop {
+        let mut wait_for_shutdown = shutdown.clone();
+        tokio::select! {
+            _ = wait_for_shutdown.wait_for(|value| *value) => break,
+            Some(_) = tasks.join_next(), if !tasks.is_empty() => {}
+            accepted = listener.accept() => {
+                match accepted {
+                    Ok((stream, peer)) => {
+                        let _ = stream.set_nodelay(true);
+                        let server = shared.clone();
+                        let rx = shutdown.clone();
+                        tasks.spawn(websocket_client_task(stream, peer, server, rx));
+                    }
+                    Err(error) => {
+                        eprintln!("[ERR] websocket accept error: {error}");
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    while tasks.join_next().await.is_some() {}
+}
+
+fn register_client(
+    shared: &ServerShared,
+    peer: SocketAddr,
+    tx: mpsc::UnboundedSender<Bytes>,
+) -> (u64, Arc<ClientShared>, bool) {
+    let mut state = lock_state(&shared.state);
+    let cid = state.next_cid;
+    state.next_cid = state.next_cid.wrapping_add(1);
+    state.total_connections = state.total_connections.saturating_add(1);
+    let client = Arc::new(ClientShared::new(cid, peer, tx));
+    let limit = shared.config.max_connections;
+    let rejected = limit < 0 || (limit > 0 && state.clients.len() as i64 >= limit);
+    if !rejected {
+        state.clients.insert(
+            cid,
+            ClientRecord {
+                shared: client.clone(),
+                sids: HashMap::new(),
+                sub_order: Vec::new(),
+                in_genid: 0,
+                in_results: HashSet::new(),
+            },
+        );
+    }
+    (cid, client, rejected)
+}
+
+async fn websocket_client_task(
+    stream: TcpStream,
+    peer: SocketAddr,
+    shared: Arc<ServerShared>,
+    shutdown: watch::Receiver<bool>,
+) {
+    let peer_ip = peer.ip().to_string();
+    let Some(websocket) = shared.config.websocket.clone() else {
+        return;
+    };
+    let (read_half, write_half): (BoxedRead, BoxedWrite) = if let Some(tls) = shared.tls.as_ref() {
+        let accepted = tokio::time::timeout(tls.timeout, tls.acceptor.accept(stream)).await;
+        let Ok(Ok(tls_stream)) = accepted else {
+            return;
+        };
+        let (read, write) = tokio::io::split(tls_stream);
+        (Box::new(read), Box::new(write))
+    } else {
+        let (read, write) = tokio::io::split(stream);
+        (Box::new(read), Box::new(write))
+    };
+    let upgraded = match websocket::upgrade(
+        read_half,
+        write_half,
+        UpgradeOptions {
+            handshake_timeout: websocket.handshake_timeout,
+        },
+    )
+    .await
+    {
+        Ok(upgraded) => upgraded,
+        Err(error) => {
+            eprintln!("[ERR] websocket handshake error: {error}");
+            return;
+        }
+    };
+    let (tx, rx) = mpsc::unbounded_channel::<Bytes>();
+    let (cid, client, rejected) = register_client(&shared, peer, tx.clone());
+    let Some(websocket_addr) = shared.websocket_addr else {
+        return;
+    };
+    let info = shared.info_bytes_at(
+        cid,
+        &peer_ip,
+        false,
+        &websocket.host.to_string(),
+        websocket_addr.port(),
+    );
+    if rejected {
+        let (_, mut write_half) = tokio::io::split(upgraded.io);
+        let _ = write_half.write_all(&info).await;
+        let _ = write_half
+            .write_all(b"-ERR 'maximum connections exceeded'\r\n")
+            .await;
+        let _ = write_half.shutdown().await;
+        drop(tx);
+        drop(client);
+        return;
+    }
+    let (read_half, write_half) = tokio::io::split(upgraded.io);
+    drop(tx);
+    run_client_session(
+        Box::new(read_half),
+        Box::new(write_half),
+        cid,
+        client,
+        peer_ip,
+        shared,
+        shutdown,
+        rx,
+        Some(info),
+    )
+    .await;
+}
 
 async fn write_loop<W: AsyncWrite + Send + Unpin + 'static>(
     mut writer: W,
@@ -1327,33 +1517,12 @@ async fn client_task(
     mut stream: TcpStream,
     peer: SocketAddr,
     shared: Arc<ServerShared>,
-    mut shutdown: watch::Receiver<bool>,
+    shutdown: watch::Receiver<bool>,
 ) {
     let peer_ip = peer.ip().to_string();
     let (tx, rx) = mpsc::unbounded_channel::<Bytes>();
 
-    let (cid, client, rejected) = {
-        let mut state = lock_state(&shared.state);
-        let cid = state.next_cid;
-        state.next_cid = state.next_cid.wrapping_add(1);
-        state.total_connections = state.total_connections.saturating_add(1);
-        let client = Arc::new(ClientShared::new(cid, peer, tx.clone()));
-        let limit = shared.config.max_connections;
-        let rejected = limit < 0 || (limit > 0 && state.clients.len() as i64 >= limit);
-        if !rejected {
-            state.clients.insert(
-                cid,
-                ClientRecord {
-                    shared: client.clone(),
-                    sids: HashMap::new(),
-                    sub_order: Vec::new(),
-                    in_genid: 0,
-                    in_results: HashSet::new(),
-                },
-            );
-        }
-        (cid, client, rejected)
-    };
+    let (cid, client, rejected) = register_client(&shared, peer, tx.clone());
     let info = shared.info_bytes(cid, &peer_ip, false);
     if rejected {
         // Upstream sends the initial INFO before checking MaxConn, then emits
@@ -1414,10 +1583,37 @@ async fn client_task(
             (Box::new(read), Box::new(write), true)
         };
 
-    if queue_info {
-        let _ = tx.send(info);
-    }
+    let pending_info = queue_info.then_some(info);
     drop(tx);
+    run_client_session(
+        read_half,
+        write_half,
+        cid,
+        client,
+        peer_ip,
+        shared,
+        shutdown,
+        rx,
+        pending_info,
+    )
+    .await;
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn run_client_session(
+    read_half: BoxedRead,
+    write_half: BoxedWrite,
+    cid: u64,
+    client: Arc<ClientShared>,
+    peer_ip: String,
+    shared: Arc<ServerShared>,
+    mut shutdown: watch::Receiver<bool>,
+    rx: mpsc::UnboundedReceiver<Bytes>,
+    pending_info: Option<Bytes>,
+) {
+    if let Some(info) = pending_info {
+        let _ = client.tx.send(info);
+    }
     let mut writer = tokio::spawn(write_loop(write_half, rx));
     let mut reader = BufReader::with_capacity(8 * 1024, read_half);
     let max_line = shared.max_line_bytes();

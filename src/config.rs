@@ -93,6 +93,34 @@ pub struct TlsConfig {
     pub timeout: Duration,
 }
 
+/// WebSocket listener options for the supported upstream `websocket {}` subset.
+#[derive(Debug, Clone)]
+pub struct WebsocketConfig {
+    /// Bind address. Upstream defaults to `0.0.0.0` when a websocket port is set.
+    pub host: IpAddr,
+    /// `0` disables the listener; `-1` asks the OS for an ephemeral port.
+    pub port: i64,
+    /// Plain `ws://` is allowed only when this is true and no TLS block is set.
+    pub no_tls: bool,
+    /// `permessage-deflate` is parsed for configuration compatibility but the
+    /// data path currently rejects enabling it instead of silently ignoring it.
+    pub compression: bool,
+    /// Zero means no explicit upgrade deadline, matching upstream.
+    pub handshake_timeout: Duration,
+}
+
+impl Default for WebsocketConfig {
+    fn default() -> Self {
+        Self {
+            host: IpAddr::V4(Ipv4Addr::UNSPECIFIED),
+            port: 0,
+            no_tls: false,
+            compression: false,
+            handshake_timeout: Duration::ZERO,
+        }
+    }
+}
+
 /// Runtime options for the v0.3 authorization server.
 ///
 /// Defaults follow `server/const.go` and `server/opts.go` in nats-server
@@ -122,6 +150,8 @@ pub struct ServerConfig {
     /// Multiple users from the `authorization { users: [...] }` block.
     pub users: Vec<UserConfig>,
     pub tls: Option<TlsConfig>,
+    /// Optional WebSocket listener (`websocket { ... }` / `ws { ... }`).
+    pub websocket: Option<WebsocketConfig>,
     /// HTTP monitoring port: 0 disables, -1 asks the OS for an ephemeral port.
     pub http_port: i64,
     /// In-memory JetStream Stream API and message store (v0.6 subset).
@@ -152,6 +182,7 @@ impl Default for ServerConfig {
             no_auth_user: None,
             users: Vec::new(),
             tls: None,
+            websocket: None,
             http_port: 0,
             jetstream: false,
             store_dir: None,
@@ -491,6 +522,7 @@ impl ServerConfig {
                 "authorization" => self.apply_authorization(value)?,
                 "no_auth_user" => self.no_auth_user = Some(expect_string(value, key)?),
                 "tls" => self.tls = Some(parse_tls_block(value)?),
+                "websocket" | "ws" => self.websocket = Some(parse_websocket_block(value)?),
                 "http_port" | "monitor_port" => {
                     let Value::Int(port) = value else {
                         return Err(format!("{key} must be an integer"));
@@ -617,6 +649,64 @@ fn parse_tls_block(value: &Value) -> Result<TlsConfig, String> {
         handshake_first,
         timeout,
     })
+}
+
+fn parse_websocket_block(value: &Value) -> Result<WebsocketConfig, String> {
+    let entries = value
+        .as_map()
+        .ok_or_else(|| "websocket must be a map/block".to_owned())?;
+    let mut websocket = WebsocketConfig::default();
+    for (key, value) in entries {
+        match key.to_ascii_lowercase().as_str() {
+            "host" | "net" => {
+                let text = expect_string(value, key)?;
+                websocket.host = text
+                    .parse::<IpAddr>()
+                    .map_err(|_| format!("websocket.{key} must be an IP address, got {text:?}"))?;
+            }
+            "port" => {
+                let port = expect_i64(value, key)?;
+                if !(-1..=u16::MAX as i64).contains(&port) {
+                    return Err("websocket.port must be -1 or 0..=65535".into());
+                }
+                websocket.port = port;
+            }
+            "no_tls" => match value {
+                Value::Bool(flag) => websocket.no_tls = *flag,
+                _ => return Err("websocket.no_tls must be a boolean".into()),
+            },
+            "compress" | "compression" => match value {
+                Value::Bool(flag) => websocket.compression = *flag,
+                _ => return Err("websocket.compression must be a boolean".into()),
+            },
+            "handshake_timeout" => match value {
+                Value::Int(seconds) => {
+                    let seconds = u64::try_from(*seconds).map_err(|_| {
+                        "websocket.handshake_timeout must be non-negative".to_owned()
+                    })?;
+                    websocket.handshake_timeout = Duration::from_secs(seconds);
+                }
+                Value::String(text) => {
+                    let duration = parse_duration(text).ok_or_else(|| {
+                        "websocket.handshake_timeout is not a valid duration".to_owned()
+                    })?;
+                    websocket.handshake_timeout = duration;
+                }
+                _ => {
+                    return Err(
+                        "websocket.handshake_timeout must be a duration string or integer seconds"
+                            .into(),
+                    );
+                }
+            },
+            _ => {
+                return Err(format!(
+                    "unsupported websocket key {key:?} (supported subset: host/net, port, no_tls, compression, handshake_timeout)"
+                ));
+            }
+        }
+    }
+    Ok(websocket)
 }
 
 fn parse_permissions(value: &Value) -> Result<PermissionsConfig, String> {
@@ -1011,6 +1101,47 @@ mod tests {
         assert!(
             invalid
                 .apply_config_text("tls { cert_file: \"a\" }")
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn websocket_block_parses_supported_subset_and_rejects_unsupported_fields() {
+        let mut config = ServerConfig::default();
+        config
+            .apply_config_text(
+                r#"
+                websocket {
+                    host: "127.0.0.1"
+                    port: -1
+                    no_tls: true
+                    compression: false
+                    handshake_timeout: "750ms"
+                }
+                "#,
+            )
+            .unwrap();
+        let websocket = config.websocket.expect("websocket configured");
+        assert_eq!(websocket.host.to_string(), "127.0.0.1");
+        assert_eq!(websocket.port, -1);
+        assert!(websocket.no_tls);
+        assert!(!websocket.compression);
+        assert_eq!(websocket.handshake_timeout, Duration::from_millis(750));
+
+        let mut invalid = ServerConfig::default();
+        assert!(
+            invalid
+                .apply_config_text("websocket { port: 8080 same_origin: true }")
+                .is_err()
+        );
+        assert!(
+            invalid
+                .apply_config_text("websocket { port: 70000 }")
+                .is_err()
+        );
+        assert!(
+            invalid
+                .apply_config_text("websocket { port: 8080 no_tls: \"yes\" }")
                 .is_err()
         );
     }

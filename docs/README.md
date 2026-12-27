@@ -61,6 +61,9 @@
 | S42 | `/jsz` JetStream 开启动态：顶层 stream/consumer/message/bytes/memory 用量、API total/errors、account_details用量、stream_detail摘要/state/config target投影/raft leader计数；已有consumer的consumer_detail仍501 | [S42](scenarios/S42-monitoring-jsz-dynamic.md) | v0.38.0新增；仅单节点内存stream、单账户；consumer_detail、file/Raft集群、真实镜像/来源、DIRECT.GET计数等未实现 |
 | S43 | `/jsz?consumers=1` consumer_detail：delivered/ack_floor含last_active、pending计数、pull/ACK动态、config target投影（metadata仅_nats.req.level）；pull/ACK不计API counters | [S43](scenarios/S43-monitoring-jsz-consumer-detail.md) | v0.39.0新增；单节点内存pull consumer创建/交付/ACK子集；redelivery/push/等待队列/consumer更新删除/cluster等未实现 |
 | S44 | `/jsz?consumers=1` NAK重投：首条delivery→NAK待重投→重投delivered2/1 num_redelivered1→ACK floor2/1 redelivered0→第二条新消息3/2→ACK3/2→断开；last_active/num_ack_pending/num_pending/API counters精确 | [S44](scenarios/S44-monitoring-jsz-consumer-redelivery.md) | v0.40.0新增；仅单节点durable pull consumer C1的立即NAK重投；ack_wait超时/多次NAK/max_deliver/延迟NAK/push/等待队列/cluster等未实现 |
+| S45 | JetStream durable pull 等待请求的 redelivery 与 `max_bytes` 精确预算：到期/显式NAK/延迟NAK/WPI续期/TERM后余额保留、408/409 pending headers、多 waiter 逐条轮转 | [S45](scenarios/S45-jetstream-redelivery-budget.md) | S309–S325 已差分；仅 Memory WorkQueue `JOBS`/`W1` 指定控制组合，其余重投/优先级/File/集群未覆盖 |
+| S46 | 自定义 File Stream JSON 快照：损坏/未知版本拒绝启动、file consumer/pending/限速预留持久化、写失败 pending 与后台指数退避、优雅关闭最终提交 | [S46](scenarios/S46-custom-json-snapshot-durability.md) | v0.393–v0.411 部分持久化安全/恢复子集；自定义JSON，非官方filestore，无断电/回滚/跨实现兼容 |
+| S47 | WebSocket 客户端传输（ws/wss）：HTTP Upgrade、Sec-WebSocket-Accept、Nats-No-Masking、掩码/分片/Ping-Pong/Close、复用 NATS 会话与 INFO host/port | [S47](scenarios/S47-websocket-transport.md) | v0.412.0 首个 WebSocket 子集；官方 async-nats ws/wss 与参考差分核心事件通过；compression/origin/cookie/专属认证/监控投影/MQTT/leaf 未实现 |
 
 ## 每份场景文档的图
 
@@ -76,11 +79,11 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 
 ## 当前版本
 
-- Rust 包/标签：`v0.411.0`
+- Rust 包/标签：`v0.412.0`
 - 行为目标：`nats-server v2.15.4`
 - 上游提交：`0045630c9d65e23d6173642b071d4c5d78d0de87`
 - INFO 中 `version` 字段：`2.15.4`，表示该协议兼容目标；Rust 产物版本由 `nats-rs --version` 报告。
-- 当前增量 S325：新增两个`batch2,max_bytes112`waiter在`+TERM`后保留余额58，新jobs.three/four各计费58恰好耗尽余额并完成batch2的差分；新消息带新ACK reply，无额外状态；delivered stream4/consumer4、ackfloor2/2、ackpending2、num_pending0、redelivered0、waiting0。**本轮无生产代码改动**，验证v0.391实现匹配。仅原生Windows/官方Windows exe，无WSL/Kiri。TERM后新消息再超限/TERM reason/其他控制/多次WPI/优先策略/复杂心跳/pin仍未实现。依据、边界与计数见 [CHANGELOG](../CHANGELOG.md)、[就绪评估](release-1.0-readiness.md) 与 [追踪索引](traceability.md)。
+- 当前增量 v0.412.0（S47）：新增独立 WebSocket 监听器与 `websocket {}` 配置子集（host/net、port、no_tls、compression、handshake_timeout），实现 RFC 6455 握手、掩码约束/`Nats-No-Masking`、分片重组、Ping/Pong/Close、ws/wss 与 64KiB 入/出站 duplex 泵；客户端 NATS 业务复用 `run_client_session`。官方 `async-nats 0.53.0` ws/wss 客户端通过，且与官方 nats-server v2.15.4 在 pubsub/header、request-reply、no responders、300000B 大载荷 4 个事件一致。仅原生Windows/官方Windows exe，无WSL/Kiri。permessage-deflate、origin/cookie/专属认证、监控 WebSocket 字段、MQTT/leaf-over-WS 仍未实现；**1.0 未达到**。依据、边界与计数见 [CHANGELOG](../CHANGELOG.md)、[就绪评估](release-1.0-readiness.md) 与 [追踪索引](traceability.md)。
 - 历史逐版本 File consumer、retention、WorkQueue 与快照改动及边界以 [CHANGELOG](../CHANGELOG.md) 和各版验证证据为准；当前基线见文首版本与 [traceability.md](traceability.md)。
 - v0.1.0 至 v0.51.0 的场景文档与验证证据仍在仓库历史及各自 `artifacts/verification/` 目录中保留。
 - 未实现范围与后续轮次计划见[验证与覆盖边界](verification.md#未实现范围)。

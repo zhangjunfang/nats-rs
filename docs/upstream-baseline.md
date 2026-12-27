@@ -28,6 +28,7 @@ git -C nats-server describe --tags --exact-match
 - 下载地址：<https://github.com/nats-io/nats-server/releases/download/v2.15.4/nats-server-v2.15.4-linux-amd64.tar.gz>
 - 官方 `SHA256SUMS` 中记录的摘要：`f18e89a0646174fef4eae3ba9f6e8bec96f277657f089f1c2e6b51d3f37b9d85`
 - 干净测试脚本每次都重新下载、用官方 `SHA256SUMS` 校验后再解包。
+- 当前实体机原生 Windows 差分使用官方 `nats-server-v2.15.4-windows-amd64.zip` 及其 `nats-server.exe`（SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`），不使用 WSL/Kiri；Linux 二进制记录保留为历史证据。
 
 ## 本次审计涉及的上游源文件指纹
 
@@ -46,6 +47,7 @@ git -C nats-server describe --tags --exact-match
 | `server/auth.go` | `caf061f5e7591f48b8ea58f616883ccdcb631c3f71a4f8f8856180931a8ed583` |
 | `server/consumer.go` | `93521cb76bf129e20dc1af2ed9472037b316405ac270331981c85c23255ee63b` |
 | `server/store.go` | `a0b6980123f2daf8ab7dc28616ada2a73b27e1f077e40e2df6f71a3ddbed452c` |
+| `server/websocket.go`（v0.412.0 新增审阅） | `05a607b72a33e5a1acd38bb388d3833479266fc5527eabb398ffe495930c75d2` |
 
 ## 版本映射
 
@@ -53,7 +55,7 @@ git -C nats-server describe --tags --exact-match
 
 | 概念 | 值 | 位置/含义 |
 |---|---|---|
-| Rust 产物版本 | `0.411.0` | Cargo 包版本、`nats-rs --version`、Git 标签 `v0.411.0` |
+| Rust 产物版本 | `0.412.0` | Cargo 包版本、`nats-rs --version`、Git 标签 `v0.412.0` |
 | 被追踪的上游版本 | `2.15.4` | 文档基线、测试下载的官方二进制、Rust 常量 `TARGET_NATS_VERSION` |
 | 客户端 `INFO.version` | `2.15.4` | 协议兼容目标；客户端用该字段判断可用的 NATS 协议能力 |
 

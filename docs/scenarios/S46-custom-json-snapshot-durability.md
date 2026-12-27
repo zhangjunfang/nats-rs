@@ -71,15 +71,31 @@ flowchart LR
     BAD["损坏JSON/未知版本"] --> FAIL["State::new/Server::start Err<br/>不进入MEM"]
 ```
 
-## 4. 时序图
+## 4. nats-server v2.15.4 时序图（官方机制对照，未在本组差分）
+
+```mermaid
+sequenceDiagram
+    participant API as 官方 async-nats 客户端
+    participant G as nats-server v2.15.4
+    participant F as 官方 filestore（消息块/索引/恢复）
+    API->>G: JetStream file stream 创建/发布/管理 API
+    G->>F: storeMsg：写消息块并记录序列/索引
+    F-->>G: 持久化结果
+    G-->>API: PubAck / API 响应
+    Note over API,G: 进程停止后重新启动同一 store_dir
+    G->>F: NewFileStore：扫描/恢复块与索引（含损坏处理）
+    F-->>G: 恢复的 stream state
+    G-->>API: 重新提供 INFO/API
+    Note over API,F: 本实现的 S46 测试未使用官方 filestore，也未与官方损坏/断电恢复做黑盒差分；此处仅列上游机制作对照
+```
+
+## 5. nats-rs v0.393.0–v0.411.0 时序图
 
 ```mermaid
 sequenceDiagram
     participant API as async-nats 官方Rust客户端
     participant K as 候选 nats-rs（公开 Server::start）
     participant D as 自定义JSON快照
-    participant G as 官方 nats-server（仅作为上游目标说明）
-    Note over G: 官方使用自身filestore；本组测试未与官方损坏/断电恢复做差分
     rect rgb(235,245,255)
       Note over API,D: 失败关闭（v0.393–v0.394）
       API->>K: JetStream file stream创建/发布/API
@@ -110,7 +126,6 @@ sequenceDiagram
       K-->>API: delivered.consumer_sequence2<br/>ackpending1/redelivered1（对应consumer）
     end
 ```
-
 ### 测试边界与证据
 
 - v0.393.0生产改动：`State::new/load_file_streams -> io::Result`，损坏／未知版本拒绝启动。

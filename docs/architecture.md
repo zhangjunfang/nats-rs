@@ -1,6 +1,6 @@
-# 架构与并发模型（v0.411.0）
+# 架构与并发模型（v0.412.0）
 
-> 当前增量为 S308：只新增两个waiter `batch9,max_bytes1000`两轮后部分等待差分；各交2/9条，分别保留正余预算与remaining7，delivered4/4、floor0/0、ackpending4、pending0、waiting2。参考/候选一致，**无生产代码或架构改动**。未验证后续补齐/ACK重投/priority预算排序/timers/no_wait/pin。仅当前实体机原生Windows/官方Windows exe，无WSL/Kiri；CI runnerwindows-latest。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
+> 当前增量为 v0.412.0（S47）：新增独立 WebSocket 客户端监听器与 `websocket {}` 配置子集，`src/websocket.rs` 以 tokio duplex + 读/写泵承载 RFC 6455 帧，`run_client_session` 被抽取为 TCP 与 WebSocket 共用的 NATS 会话状态机。当前只支持 ws/wss 基础传输；compression、Origin/cookie/专属认证、监控投影、MQTT/leaf-over-WS 未实现。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
 
 ## 模块
 
@@ -8,12 +8,13 @@
 |---|---|
 | `src/main.rs` | 解析 `-a/-p/-n/--max_payload/--max_control_line/--max_connect_line/-c/--user/--pass/--auth`；配置文件作为基础，再应用 CLI 覆盖；等待 Ctrl-C/SIGTERM。 |
 | `src/conf.rs` | 递归下降配置解析器：map/array/引号字符串/数字/布尔、注释，产出 `Value`。 |
-| `src/config.rs` | `ServerConfig` 默认值与归一化；`authorization { users/default_permissions/timeout }`；用户认证、权限 allow/deny 与过滤器覆盖判断。 |
+| `src/config.rs` | `ServerConfig` 默认值与归一化；`authorization { users/default_permissions/timeout }`；用户认证、权限 allow/deny 与过滤器覆盖判断；`websocket/ws { host/net, port, no_tls, compression, handshake_timeout }` 子集解析。 |
 | `src/tls.rs` | 用 rustls 从 PEM 证书/私钥与可选客户端 CA 构建 `BuiltTls`；支持 mTLS 校验、握手超时与 handshake-first 标志。 |
 | `src/protocol.rs` | 控制行到 `Command` 的纯函数解析；`parse_size` 与上游同样只接受 1..9 位十进制数字。 |
 | `src/subject.rs` | 订阅主题、字面发布主题校验（含 `*`、`>` 的整 token 规则）。 |
 | `src/sublist.rs` | 主题 token trie（`next`/`pwc`/`fwc`/`psubs`/按队列名分组的 `qsubs`）；literal subject front cache、count/inserts/removes/matches/cache_hits/genid、`SublistStats`、单条/批量移除的缓存失效。 |
-| `src/server.rs` | 监听、连接任务与 TLS 传输升级、认证门禁与超时、权限快照/发布订阅检查/投递期 deny、keepalive 任务、连接/订阅上限、共享状态、发布路由、投递、自动退订、输出帧编码、HTTP monitoring（healthz/varz/connz）。 |
+| `src/websocket.rs` | RFC 6455 HTTP Upgrade 握手、Sec-WebSocket-Accept、HTTP 错误响应、Nats-No-Masking、读帧校验/解掩码/分片、Ping/Pong/Close 控制帧、未掩码二进制写帧；入/出站 duplex 泵与 WsIo 启停。 |
+| `src/server.rs` | TCP/WebSocket 监听、连接任务与 TLS/WS 传输升级、认证门禁与超时、权限快照/发布订阅检查/投递期 deny、keepalive 任务、连接/订阅上限、共享状态、发布路由、投递、自动退订、输出帧编码、HTTP monitoring（healthz/varz/connz）；`websocket_accept_loop`/`websocket_client_task`/`register_client`/`run_client_session`。 |
 
 ## 运行时结构
 
@@ -27,6 +28,15 @@ Tokio listener task (accept_loop)
        ├─ session_close watch: stale-connection signal from keepalive
        ├─ keepalive_task: first/periodic timer, PING, Stale Connection
        └─ write_loop task: OwnedWriteHalf + unbounded rx
+
+WebSocket listener task (websocket_accept_loop, 配置 websocket.port != 0)
+  └─ one websocket_client_task per connection
+       ├─ transport: optional TLS accept（ws 需 no_tls=true；配置 TLS 时优先 wss）
+       ├─ BoxedRead/BoxedWrite → websocket::upgrade（HTTP 101）
+       │    ├─ read pump: read_frames → inbound duplex (64KiB) → NATS 字节流
+       │    └─ write pump: outbound duplex (64KiB) → binary frame → TCP/TLS
+       ├─ register_client；INFO host/port = websocket host/actual port
+       └─ run_client_session（与 TCP 共用的 NATS 状态机）
 
 JetStream push maintenance task (js_push_maintenance_loop, only config.jetstream)
   └─ 10ms ticker → lock State → js_push_redeliver_due → js_push_deliver

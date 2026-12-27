@@ -2,15 +2,15 @@
 
 用户目标新增“测试客户端使用 https://github.com/nats-io/nats.rs”。本项目使用该仓库发布的官方 Rust 客户端 **`async-nats 0.53.0`**（crates.io `repository=https://github.com/nats-io/nats.rs`，`rust-version=1.89.0`）作为测试客户端，不改写/不复制客户端实现。
 
-> **最新状态（v0.411.0）**：仅当前实体机原生Windows与官方Windows exe，**不运行WSL/Kiri**。官方 async-nats 定向参考差分到 **S325 / 286 个官方客户端 harness**，加2个raw Rust差分共 **288 passed / 694 normalized events**；完整Rust目标 **403 passed / 0 failed**（库单元46）。v0.411.0生产增强：优雅shutdown在任务结束后若仍有pending写失败状态则最终同步尝试持久化；真实file SHUT写失败、清阻碍后立刻shutdown恢复2条的测试通过，负控不flush时不存在快照失败。仍非官方filestore/断电，客户端同步错误/回滚未实现。边界见 [release-1.0-readiness.md](release-1.0-readiness.md)、[traceability.md](traceability.md)、[CHANGELOG](../CHANGELOG.md)。下文历史仅供追溯。
+> **最新状态（v0.412.0）**：仅当前实体机原生Windows与官方Windows exe，**不运行WSL/Kiri**。官方 async-nats 定向参考差分到 **S325 + S47 / 287 个官方客户端 harness**，加2个raw Rust差分共 **289 passed / 698 normalized events**；完整Rust目标 **412 passed / 0 failed**（库单元49）。v0.412.0新增官方 async-nats `ws://`/`wss://` WebSocket 测试：headers pubsub、600000B 大载荷、request/reply、no responders；与官方 nats-server v2.15.4 进程的 4 个 WebSocket normalized events 全一致；wss 使用 rcgen 自签证书。仍非官方filestore/断电，WebSocket compression/origin/cookie/专属认证与监控投影未实现。边界见 [release-1.0-readiness.md](release-1.0-readiness.md)、[traceability.md](traceability.md)、[CHANGELOG](../CHANGELOG.md)。下文历史仅供追溯。
 
 ## 依赖与范围
 
 - `Cargo.toml` `[dev-dependencies]`：
-  - `async-nats = { version = "0.53.0", default-features = false, features = ["ring", "jetstream"] }`
+  - `async-nats = { version = "0.53.0", default-features = false, features = ["ring", "jetstream", "server_2_10", "server_2_11", "server_2_12", "websockets"] }`（v0.412.0 为 WebSocket 测试加入 `websockets` feature，Cargo.lock 同步）
   - `futures-util = "0.3"`（消费官方客户端 `messages()` Stream）
 - 只用于测试代码/验证；候选服务器 `nats-rs` 运行时不依赖 async-nats。
-- 官方客户端默认 features 的 websockets/kv/object-store/nkeys/harness 不需要，因此裁剪为 ring TLS + JetStream；官方 typed JetStream API 可用。
+- v0.412.0 之前官方客户端仅裁剪为 ring TLS + JetStream；现额外启用 `websockets`，kv/object-store/nkeys/harness 仍未启用。官方 typed JetStream API 仍可用。
 
 ## Rust 测试（v0.43.0）
 
