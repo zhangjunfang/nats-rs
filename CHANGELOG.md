@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.377.0] - 2026-12-27
+
+- **S311 max_bytes waiter在ACK超时后redelivery恰好耗尽余预算并完成（无生产代码改动）**：默认policy durable WorkQueue W1 ack_wait500ms，两raw JSON `batch2,max_bytes108,expires60s`。jobs.one/two首交各54字节，各余恰54字节且remaining1不ACK；超时redelivery各自原消息带新ACK reply，每条redelivery计费54恰耗尽余额并满足remaining1，两waiter正常完成，无额外状态/消息。最终delivered stream2/consumer4、ackfloor0/0、ackpending2、redelivered2、pending0、waiting0。参考与候选一致，**1 normalized event PASS**；v0.376实现已匹配，只新增测试。
+- **边界校准**：max_bytes110、109、108双方均接受redelivery并完成；107（首交后余53）双方均409超限、归还pending计数，阈值为108→余54。校准日志与最终通过证据归档；无生产差异。
+- **验证与边界**：仅原生Windows/官方Windows exe，无WSL/Kiri。Rust总 **381**（unit38、ref274）、参考差分 **274/680**（raw2 + official async-nats272，S40–S311）。未验证显式NAK/ACK/TERM、混合余量/waiter、priority排序/timers/no_wait/pin及P0，**1.0未达到**。
+
 ## [0.376.0] - 2026-12-27
 
 - **S310 两个max_bytes waiter的ACK超时redelivery超出各自余预算时发409并移除（无生产代码改动）**：默认policy durable WorkQueue W1 ack_wait500ms，两raw JSON `batch2,max_bytes60,expires60s`。jobs.one/two首交各计费54，各余6字节且remaining1、不ACK。超时后服务器尝试向等待请求redelivery原消息（one/two），其计费超过剩余6字节；参考/候选各收到status409、Message Size Exceeds MaxBytes、空payload、无ACK reply、Nats-Pending-Messages1、Nats-Pending-Bytes6并移除两个waiter。无额外帧。最终delivered2/2、ackfloor0/0、ackpending2、num_pending0（无未交付stream消息，原消息仍待ACK）、num_redelivered0、waiting0。**1 normalized event PASS**；v0.375实现匹配，只新增测试。
