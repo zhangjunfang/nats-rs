@@ -142,6 +142,7 @@ sequenceDiagram
 - 配置解析：`config_file_subset_parses_scalars_and_authorization_blocks` 增加 `allow_non_tls: true` 解析断言。
 - 计数：库单元 60、WebSocket 集成 23→24、总 Rust **446 passed / 0 failed**；参考差分 **300 passed / 0 failed，785 normalized events**（raw2 + official async-nats 298，S40–S325、S47–S58）；58 场景 / 290 图。
 - `cargo fmt --all --check`、`cargo clippy --all-targets --locked -- -D warnings`、`cargo build --release --locked` 通过；证据 `artifacts/verification/v0.423.0/native-windows/`。
+- 托管CI：原生 Windows `main` run 52162558734、标签 `v0.423.0` run 52162565244 均 completed successfully；本机 release 构建 `nats-rs 0.423.0`（4,143,104 字节）。
 
 **明确未实现（不得宣称完整 TLS/传输 parity）**
 

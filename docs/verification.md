@@ -10,6 +10,7 @@
 - 环境：原生 Windows（rustc/cargo 1.101.0），无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s446-runtime`。
 - 结果：库单元 60、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 24、main 0；总 **446 passed / 0 failed**；参考差分 **300 passed / 0 failed，785 normalized events**（raw2 + official async-nats 298，S40–S325、S47–S58）。fmt/clippy/release build 通过。
 - 证据：`artifacts/verification/v0.423.0/native-windows/`（all-rust-tests、fmt、clippy、release-build、native-environment）。
+- 托管CI核验：原生 Windows `main` run 52162558734、标签 `v0.423.0` run 52162565244 均 `completed successfully`（无 WSL/Kiri）；本机 release build 日志通过，`nats-rs 0.423.0` 二进制 4,143,104 字节。
 - 边界：仅 TCP 首字节 0x16 分流；PROXY protocol/TLS First fallback/其他 listener/高级 TLS/证书 pin 仅 TLS 路径、WSS 入站 pin 不执行、JWT/operator/证书高级路径、官方 filestore/集群/多账户/热重载未实现；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.422.0（TLS pinned_certs 证书公钥固定，S57）

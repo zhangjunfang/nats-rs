@@ -9,6 +9,7 @@
 - **已实现**：`ServerConfig.allow_non_tls` 与顶层配置解析。TCP INFO 在 `allow_non_tls=true` 且非 `handshake_first` 时省略 `tls_required`、输出 `tls_available=true`；`tls_verify` 仍取全局 TLS。`client_task` 在发送初始明文 INFO 后通过 `TcpStream::peek` 窥探首字节：`0x16` 进入 TLS acceptor，否则按明文 NATS 会话处理；`used_tls` 控制 TLS pin 和 peer cert 处理，明文连接不执行 TLS pin。`handshake_first` 仍强制 TLS（INFO required=true）并覆盖 allow_non_tls。`/varz.tls_required` 在 allow_non_tls 时省略。WebSocket 继续使用独立 `no_tls`/`websocket.tls` 规则。
 - **验证**：`tests/websocket.rs` 新增 `allow_non_tls_tcp_listener_matches_reference_nats_server`：同一自签服务器证书与错误 CA，官方 async-nats 运行明文 `nats://`、正确 root CA `tls://`、错误 root CA `tls://`，与官方 nats-server v2.15.4 Windows 进程比较 4 个 normalized events（均成功/失败结果、INFO tls_required/tls_available、/varz 顶层 tls_required/tls_verify 省略）。config 标量测试增加 allow_non_tls 断言。
 - **计数**：库单元 60；WebSocket 集成 23→24；总 Rust **446 passed / 0 failed**；参考差分 **300 passed / 0 failed，785 normalized events**（raw2 + official async-nats 298）；58 场景 / 290 图。fmt/clippy/release build 通过；全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s446-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.423.0/`。
+- **托管CI**：`main` run 52162558734、标签 run 52162565244 均 completed successfully（原生 Windows runner，无 WSL/Kiri）；本机 release 构建 `nats-rs 0.423.0` 通过（4,143,104 字节）。
 - **仍未达到 1.0**：仅 TCP 首字节 0x16 分流；PROXY protocol、TLS First fallback 延迟、TLS 版本/密码套件策略、其他 listener（WebSocket/MQTT/leaf/gateway）不适用；TLS 高级策略、LDAP DN/证书映射、JWT/operator/creds、auth callout、proxy_required、官方 filestore/集群/多账户及热重载未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.422.0 状态更新：TLS pinned_certs 证书公钥固定（S57）
