@@ -1,0 +1,50 @@
+cargo :    Compiling nats-rs v0.353.0 (F:\DSH-code\nats-rs)
+所在位置 行:1 字符: 497
++ ... ts-rs.exe'; cargo test --test reference_differential s289_ -- --nocap ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling na...H-code\nats-rs):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 26.67s
+     Running tests\reference_differential.rs (target\debug\build\nats-rs/c63db2e096ce85a0\out\reference_differential-c6
+3db2e096ce85a0.exe)
+
+running 1 test
+
+thread 's289_consumer_info_exposes_configured_priority_group_state_official_nats_rs_client_reference_differential' (598
+8) panicked at tests\reference_differential.rs:32920:9:
+S289 mismatch: reference=[
+    Object {
+        "consumers": Number(1),
+        "info_priority_groups": String("[PriorityGroupState { group: \"g\", pinned_client_id: None, pinned_ts: None }]"
+),
+        "priority_groups": Array [
+            String("g"),
+        ],
+        "priority_policy": String("PinnedClient"),
+        "priority_timeout_ns": String("120000000000"),
+        "stage": String("pinned_consumer_priority_timeout_default"),
+    },
+] candidate=[
+    Object {
+        "consumers": Number(1),
+        "info_priority_groups": String("[]"),
+        "priority_groups": Array [
+            String("g"),
+        ],
+        "priority_policy": String("PinnedClient"),
+        "priority_timeout_ns": String("120000000000"),
+        "stage": String("pinned_consumer_priority_timeout_default"),
+    },
+]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test s289_consumer_info_exposes_configured_priority_group_state_official_nats_rs_client_reference_differential ... FAILED
+
+failures:
+
+failures:
+    s289_consumer_info_exposes_configured_priority_group_state_official_nats_rs_client_reference_differential
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 251 filtered out; finished in 1.07s
+
+error: test failed, to rerun pass `--test reference_differential`

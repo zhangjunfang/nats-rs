@@ -1,0 +1,17 @@
+verification=native Windows x86_64 full test and S289 ConsumerInfo priority_groups projection fix differential
+date_local=2026-12-27 Asia/Shanghai
+host_os=
+Microsoft Windows NT 10.0.19045.0
+rustc=rustc 1.101.0 (4fe83d837 2026-12-22)
+cargo=cargo 1.101.0 (6b5fa4792 2026-12-16)
+reference=nats-server v2.15.4 official Windows amd64 executable
+reference_sha256=11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29
+candidate=target/debug/nats-rs.exe rebuilt from S289 production source
+manifest_note=full native suite ran before manifest-only 0.353.0 -> 0.354.0 bump; production source and tests unchanged
+temp_note=C:\Users\Administrator\AppData\Local\Temp rejected reference mkdir; used F:\DSH-code\.tmp\native-s289-runtime
+all_tests=359 passed / 0 failed (lib 38, reference differential 252)
+reference_differential=252 passed / 0 failed / 658 normalized events
+s28_targeted=10 passed / 0 failed (S280-S289)
+s289_before_fix=candidate typed pinned ORDERS/P1 groups[g] cached_info().priority_groups was empty []; config timeout120s already correct
+s289_after_fix=reference/candidate cached_info priority_groups one item group g pinned_client_id None pinned_ts None; raw projection includes group g and Go zero pinned_ts0001-01-01T00:00:00Z with empty id omitted; 1 normalized event
+production_change=js_consumer_json projects first configured priority group into ConsumerInfo.priority_groups with zero pinned_ts and no pinned_client_id; actual pin state/timer/423 remain unimplemented
