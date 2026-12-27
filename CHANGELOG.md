@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.411.0] - 2026-12-27
+
+- **生产增强：优雅shutdown在任务退出后提交pending的快照重试**：RunningServer的顶层任务克隆`shutdown_shared`；accept/monitor/maintenance等任务全部join结束后，持state锁若`file_persist_pending`为真，执行一次最终同步`persist_file_streams`。覆盖请求路径写失败仍处退避等待时立即shutdown、否则任务停止后待重试状态随进程退出丢失的情况。正常无pending不额外写盘；失败仍走既有日志/重试标志语义。
+- **真实端到端测试及先失败负控**：`graceful_shutdown_flushes_pending_failed_snapshot_write`公开Server::start file `SHUT`，发`shut.one`写初始快照；删除快照、目录占据最终路径，发`shut.two`使请求路径写失败仍ACK；移除目录后立即shutdown（尚未到100ms后台退避）。读取快照断言含2条且无tmp。临时禁用flush（`if false && file_persist_pending`）负控失败：快照NotFound；恢复生产实现后0.05s通过，有预期rename ERR日志。
+- **边界**：只保证graceful shutdown路径的最后一次同步尝试，不保证同步成功、不处理SIGKILL/断电，不向ACK/publish/API客户端同步传播错误或回滚；仍自定义JSON快照非官方filestore。库单元45→46、总 **403**、ref288/694；仅原生Windows/官方exe无WSL/Kiri，**1.0未达到**。
+
 ## [0.410.0] - 2026-12-27
 
 - **继续清理剩余生产错误文案中的过期版本/错误能力描述（仅文本）**：users不支持字段改为this implementation；jetstream布尔错误去掉in v0.6；TLS不支持key改为准确supported subset（cert_file/key_file/ca_file/verify/timeout/handshake_first）；空subjects去掉for v0.6 streams；storage校验错误由错误的“v0.6 supports only memory”更正为“unsupported storage; supported values: \"memory\", \"file\"”，与当前确实接受memory/file的代码一致。测试不依赖这些旧精确文案。

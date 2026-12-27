@@ -2,7 +2,7 @@
 
 用户目标新增“测试客户端使用 https://github.com/nats-io/nats.rs”。本项目使用该仓库发布的官方 Rust 客户端 **`async-nats 0.53.0`**（crates.io `repository=https://github.com/nats-io/nats.rs`，`rust-version=1.89.0`）作为测试客户端，不改写/不复制客户端实现。
 
-> **最新状态（v0.410.0）**：仅当前实体机原生Windows与官方Windows exe，**不运行WSL/Kiri**。官方 async-nats 定向参考差分到 **S325 / 286 个官方客户端 harness**，加2个raw Rust差分共 **288 passed / 694 normalized events**；完整Rust目标 **402 passed / 0 failed**（库单元45）。v0.410.0新增真实file stream发布请求路径快照写失败后，维持pending并由后台tick自动重试成功的端到端测试（无进一步API变更），移除pending条件时失败。仍未向ACK/publish/API同步传播失败或回滚，非官方filestore。边界见 [release-1.0-readiness.md](release-1.0-readiness.md)、[traceability.md](traceability.md)、[CHANGELOG](../CHANGELOG.md)。下文历史仅供追溯。
+> **最新状态（v0.411.0）**：仅当前实体机原生Windows与官方Windows exe，**不运行WSL/Kiri**。官方 async-nats 定向参考差分到 **S325 / 286 个官方客户端 harness**，加2个raw Rust差分共 **288 passed / 694 normalized events**；完整Rust目标 **403 passed / 0 failed**（库单元46）。v0.411.0生产增强：优雅shutdown在任务结束后若另有pending写失败状态则最终同步尝试持久化；真实file SHUT写失败、清阻碍后立刻shutdown恢复2条的测试通过，负控不flush时不存在快照失败。仍非官方filestore/断电，客户端同步错误/回滚未实现。边界见 [release-1.0-readiness.md](release-1.0-readiness.md)、[traceability.md](traceability.md)、[CHANGELOG](../CHANGELOG.md)。下文历史仅供追溯。
 
 ## 依赖与范围
 

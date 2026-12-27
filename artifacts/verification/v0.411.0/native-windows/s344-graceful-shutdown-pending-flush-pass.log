@@ -1,0 +1,17 @@
+cargo :    Compiling nats-rs v0.410.0 (F:\DSH-code\nats-rs)
+所在位置 行:1 字符: 262
++ ... o fmt --all;cargo test --lib graceful_shutdown_flushes_pending_failed ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling na...H-code\nats-rs):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 13.74s
+     Running unittests src\lib.rs (target\debug\build\nats-rs/962319af059d7836\out\nats_rs-962319af059d7836.exe)
+
+running 1 test
+[ERR] cannot commit stream snapshot F:\DSH-code\nats-rs\target\nats-rs-graceful-pending-flush-12544-1798382170741092800
+\jetstream\nats-rs-state-v1.json: 拒绝访问。 (os error 5)
+test server::persistence_failure_tests::graceful_shutdown_flushes_pending_failed_snapshot_write ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 45 filtered out; finished in 0.05s
+

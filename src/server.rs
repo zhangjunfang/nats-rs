@@ -145,6 +145,7 @@ impl RunningServer {
         let accept_shutdown = shutdown_rx.clone();
         let monitor_shared = shared.clone();
         let maintenance_shared = shared.clone();
+        let shutdown_shared = shared.clone();
         let maintenance_shutdown = shutdown_rx.clone();
         let maintenance_enabled = shared.config.jetstream;
         let task = tokio::spawn(async move {
@@ -162,6 +163,13 @@ impl RunningServer {
                 ));
             }
             while tasks.join_next().await.is_some() {}
+            // A request-path persistence failure may still be inside its
+            // retry backoff when a graceful shutdown arrives. Give that dirty
+            // state one final synchronous attempt after the tasks stopped.
+            let mut state = lock_state(&shutdown_shared.state);
+            if state.file_persist_pending {
+                state.persist_file_streams();
+            }
         });
         Ok(Self {
             addr,
@@ -10548,6 +10556,68 @@ mod persistence_failure_tests {
         drop(js);
         drop(client);
         running.shutdown().await;
+        std::fs::remove_dir_all(base).unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn graceful_shutdown_flushes_pending_failed_snapshot_write() {
+        let base = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("target")
+            .join(format!(
+                "nats-rs-graceful-pending-flush-{}-{}",
+                std::process::id(),
+                SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .unwrap()
+                    .as_nanos()
+            ));
+        let snapshot = base.join("jetstream").join("nats-rs-state-v1.json");
+        let running = Server::start(ServerConfig {
+            port: 0,
+            jetstream: true,
+            store_dir: Some(base.clone()),
+            ..Default::default()
+        })
+        .await
+        .expect("start file-backed shutdown-flush candidate");
+        let client = async_nats::connect(format!("nats://127.0.0.1:{}", running.addr().port()))
+            .await
+            .expect("connect shutdown-flush candidate");
+        let js = async_nats::jetstream::new(client.clone());
+        let stream = js
+            .create_stream(async_nats::jetstream::stream::Config {
+                name: "SHUT".into(),
+                subjects: vec!["shut.*".into()],
+                storage: async_nats::jetstream::stream::StorageType::File,
+                ..Default::default()
+            })
+            .await
+            .expect("create shutdown stream");
+        js.publish("shut.one", bytes::Bytes::from_static(b"one"))
+            .await
+            .expect("first shutdown publish request")
+            .await
+            .expect("first shutdown publish ack");
+        std::fs::remove_file(&snapshot).expect("remove committed snapshot");
+        std::fs::create_dir(&snapshot).expect("block snapshot path with directory");
+        js.publish("shut.two", bytes::Bytes::from_static(b"two"))
+            .await
+            .expect("second shutdown publish request")
+            .await
+            .expect("request still acks when write fails");
+        std::fs::remove_dir(&snapshot).expect("clear obstruction before shutdown");
+        drop(stream);
+        drop(js);
+        drop(client);
+        // Leave the retry backoff pending: only the graceful shutdown flush
+        // can commit the replacement snapshot during this short interval.
+        running.shutdown().await;
+        let saved: PersistedFileState = serde_json::from_slice(
+            &std::fs::read(&snapshot).expect("read shutdown-flushed snapshot"),
+        )
+        .expect("decode shutdown-flushed snapshot");
+        assert_eq!(saved.streams["SHUT"].messages.len(), 2);
+        assert!(!snapshot.with_extension("json.tmp").exists());
         std::fs::remove_dir_all(base).unwrap();
     }
 }

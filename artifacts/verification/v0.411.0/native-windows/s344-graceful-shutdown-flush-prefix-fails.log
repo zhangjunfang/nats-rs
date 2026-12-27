@@ -1,0 +1,28 @@
+cargo :    Compiling nats-rs v0.410.0 (F:\DSH-code\nats-rs)
+所在位置 行:5 字符: 178
++ ... lse));try { cargo test --lib graceful_shutdown_flushes_pending_failed ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling na...H-code\nats-rs):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.11s
+     Running unittests src\lib.rs (target\debug\build\nats-rs/962319af059d7836\out\nats_rs-962319af059d7836.exe)
+
+running 1 test
+[ERR] cannot commit stream snapshot F:\DSH-code\nats-rs\target\nats-rs-graceful-pending-flush-8792-1798382180062359100\
+jetstream\nats-rs-state-v1.json: 拒绝访问。 (os error 5)
+
+thread 'server::persistence_failure_tests::graceful_shutdown_flushes_pending_failed_snapshot_write' (5420) panicked at 
+src\server.rs:10616:39:
+read shutdown-flushed snapshot: Os { code: 2, kind: NotFound, message: "系统找不到指定的文件。" }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test server::persistence_failure_tests::graceful_shutdown_flushes_pending_failed_snapshot_write ... FAILED
+
+failures:
+
+failures:
+    server::persistence_failure_tests::graceful_shutdown_flushes_pending_failed_snapshot_write
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 45 filtered out; finished in 0.04s
+
+error: test failed, to rerun pass `--lib`
