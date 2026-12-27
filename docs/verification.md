@@ -3,6 +3,11 @@
 验证日期：2026-12-27（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.379.0（S312，显式-NAK redelivery恰好耗尽max_bytes余预算，无生产代码改动）本轮记录
+
+- 仅原生Windows/官方Windows exe，无WSL/Kiri；无生产src改动。S312默认policy durable WorkQueue W1 ack_wait30s，两raw JSON `batch2,max_bytes108,expires60s`。jobs.one/two首交各54余54 remaining1不ACK；客户端向两原ACK reply发送显式`-NAK`并flush，无需等待ack_wait。服务器立即redeliver原消息带新ACK reply，计费54恰耗尽余额并满足remaining1，两请求正常完成无额外状态。最终delivered stream2/consumer4、ackfloor0/0、ackpending2、redelivered2、pending0、waiting0，**1 normalized event PASS**；日志`native-windows/s312-pass.log`。
+- 泛型helper新增nak_first模式：既有调用false不变；S312 true在首交后向两reply发`-NAK`并等待服务器redelivery，不发布额外消息。原生全量各目标 **38+0+6+15+8+20+17+275+3=382 passed/0 failed**；参考差分275/275、60.02s、**681 normalized events**；fmt、clippy通过。临时目录`F:\DSH-code\.tmp\native-s312nak-runtime`，独立store/新端口；全量在manifest-only bump之前。新提交CI未等待；未验证显式NAK超预算/延迟/其他控制消息、混合waiter/priority/timers/no_wait/pin；**1.0未达到**。
+
 ## v0.378.0（S292 ACK-floor轮询稳定化，仅测试）本轮记录
 
 - v0.377.0托管失败run52069792427完整annotation：S292 reference/candidate投递jobs.two及delivered2/2一致；reference floor1/1 ackpending1，candidate2/2/0，原因同S294为flush后立即读info的ACK异步处理竞态。S292 helper最终快照前最多100×20ms轮询typed info直到ack_floor.stream_sequence>=2。无生产src改动、无新增测试，计数 **381/274/680**不变。原生S292定向通过；完整目标 **381 passed/0 failed**、参考差分274/274、59.58s、680 normalized events；fmt、clippy通过。证据`artifacts/verification/v0.378.0/native-windows/`，临时目录`F:\DSH-code\.tmp\native-s312-runtime`，独立store/新端口。v0.378.0托管原生Windows run52070808007、run52070820928均全部成功，未使用WSL/Kiri；本轮仅补CI结果文档。1.0仍未达到。

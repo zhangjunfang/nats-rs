@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.379.0] - 2026-12-27
+
+- **S312 显式`-NAK`触发redelivery并恰好耗尽max_bytes余预算（无生产代码改动）**：默认policy durable WorkQueue W1 ack_wait30s，两raw JSON `batch2,max_bytes108,expires60s`。jobs.one/two首交各54余54、remaining1，均不ACK；客户端向两原ACK reply发送显式`-NAK`并flush，不等ack_wait。服务器立即各redeliver原消息（one/two、带新ACK reply），每条计费54恰好耗尽余额并满足remaining1，两请求正常完成无额外状态。最终delivered stream2/consumer4、ackfloor0/0、ackpending2、num_redelivered2、pending0、waiting0，参考候选一致，**1 normalized event PASS**；v0.378实现已匹配，仅新增测试。
+- **测试改动**：generic helper增加`nak_first`模式，既有S295..S311调用为false保持原行为；S312为true，读取首交后向两ACK reply发`-NAK`并等待redelivery，不发布额外轮消息。无生产src改动。
+- **验证与边界**：仅原生Windows/官方Windows exe，无WSL/Kiri。Rust总 **382**（unit38、ref275）、参考差分 **275/681**（raw2 + official async-nats273，S40–S312）。未验证显式-NAK超余量、NAK delay/其他控制消息、混合waiter/priority/timers/no_wait/pin及P0，**1.0未达到**。
+
 ## [0.378.0] - 2026-12-27
 
 - **修复S292最终快照同类ACK处理竞态（仅测试，无生产代码改动）**：v0.377.0托管失败run52069792427的annotation显示reference/candidate投递jobs.two及delivered2/2一致，仅reference最终ack_floor1/1、ackpending1而candidate2/2、0：发送`+ACK`并flush不等价于参考server已应用ACK。S292 helper在最终info前最多100次×20ms轮询，等待ack_floor.stream_sequence>=2再取快照。S294同类已修复（v0.373.0），本轮补齐S292；无生产src改动。
