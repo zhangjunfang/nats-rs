@@ -3,6 +3,16 @@
 验证日期：2026-12-27（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.364.0（S299，max_bytes两waiter跨两轮保留各自余预算至完成，无生产代码改动）本轮记录
+
+- **执行方式**：只使用当前实体机原生Windows、官方Windows `nats-server.exe v2.15.4`与Rust测试；**本轮未运行WSL、未使用Kiri**。每轮新建`F:\DSH-code\.tmp\native-s299-runtime`作TEMP/TMP，各差分使用独立store目录与全新端口。
+- **范围与结论**：本轮只扩展测试helper和新增官方async-nats参考差分，**没有修改生产Rust源码**。v0.363 S296实现已正确保留每个waiter余预算并跨轮轮转完成。
+- **S299 官方 async-nats参考差分**：Memory WorkQueue JOBS默认policy W1，两raw JSON `batch2,max_bytes1000,expires60s`。发布jobs.one/two(payload one/two)：first得one、second得two，各自remaining1并保留扣减后的独立字节预算；发布jobs.three/four(payload three/four)：first再得three、second再得four，继续扣各自预算并完成batch2，无额外帧。最终delivered4/4、ackfloor0/0、ackpending4、num_pending0、waiting0。**1 normalized event PASS**；日志`native-windows/s299-pass.log`。
+- **helper扩展**：generic two partial-batch helper新增`completion_round: bool`；S295/S296/S298既有调用为false保留原行为，S299为true在首轮后发布three/four并等待第二轮。仅测试复用整理，无生产影响。
+- **原生 Windows 实体机回归**：rustc/cargo 1.101.0；完整`cargo test --all-targets --locked`各目标 **38+0+6+15+8+20+17+262+3 = 369 passed / 0 failed**，`reference_differential`262/262（57.18s，真实官方Windows v2.15.4 exe与候选debug exe），共**668 normalized events**；S290–S299定向10/10；fmt、clippy all-targets `-D warnings`原生通过。证据在`artifacts/verification/v0.364.0/native-windows/`；原生全量在manifest-only 0.363.0→0.364.0 bump之前。
+- **CI**：`.github/workflows/ci.yml`继续`windows-latest`原生验证、官方Windows zip/exe双SHA256、并发测试线程2、失败详细annotation并上传`artifacts/verification/v0.364.0`；提交后结果见最终报告，不改写历史tag。
+- **边界与门禁**：验证默认policy、两waiter、batch2、余量充足时跨两轮轮转与各自预算扣减；未验证ACK/重投对余预算影响、第二轮余量过小或恰零边界、overflow/prioritized完整预算排序、复杂过期/heartbeat、no_wait部分batch、取消/断连、真实pin/423/timer及P0。**1.0未达到**；多语言矩阵、集中重构、性能A/B后置门禁不启动。
+
 ## v0.363.0（S298，两个waiter的max_bytes恰耗尽预算边界官方覆盖，无生产代码改动）本轮记录
 
 - **执行方式**：只使用当前实体机原生Windows、官方Windows `nats-server.exe v2.15.4`与Rust测试；**本轮未运行WSL、未使用Kiri**。每轮新建`F:\DSH-code\.tmp\native-s298-runtime`作TEMP/TMP，各差分独立store目录与全新端口。

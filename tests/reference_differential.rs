@@ -22728,6 +22728,7 @@ async fn run_official_workqueue_two_partial_batch_waiters_suite(
     d: &Path,
     stage: &'static str,
     request_payload: &'static [u8],
+    completion_round: bool,
 ) -> Vec<Value> {
     let mut child = Command::new(binary);
     child
@@ -22821,14 +22822,21 @@ async fn run_official_workqueue_two_partial_batch_waiters_suite(
         .await
         .ok()
         .flatten();
-    let first_extra = tokio::time::timeout(Duration::from_millis(150), first_replies.next())
-        .await
-        .ok()
-        .flatten();
-    let second_extra = tokio::time::timeout(Duration::from_millis(150), second_replies.next())
-        .await
-        .ok()
-        .flatten();
+    let extra_timeout = if completion_round { 10000 } else { 150 };
+    if completion_round {
+        official_publish(&js, "jobs.three", b"three").await;
+        official_publish(&js, "jobs.four", b"four").await;
+    }
+    let first_extra =
+        tokio::time::timeout(Duration::from_millis(extra_timeout), first_replies.next())
+            .await
+            .ok()
+            .flatten();
+    let second_extra =
+        tokio::time::timeout(Duration::from_millis(extra_timeout), second_replies.next())
+            .await
+            .ok()
+            .flatten();
     let info = w1.info().await.expect("W1 info after two partial batches");
     vec![json!({
         "stage": stage,
@@ -33949,6 +33957,7 @@ async fn s295_two_partial_batch2_waiters_share_messages_round_robin_official_nat
         &dir.join("reference"),
         "two_batch2_waiters_round_robin_partial_delivery",
         br#"{"batch":2,"expires":60000000000}"#,
+        false,
     )
     .await;
     let b = run_official_workqueue_two_partial_batch_waiters_suite(
@@ -33958,6 +33967,7 @@ async fn s295_two_partial_batch2_waiters_share_messages_round_robin_official_nat
         &dir.join("candidate"),
         "two_batch2_waiters_round_robin_partial_delivery",
         br#"{"batch":2,"expires":60000000000}"#,
+        false,
     )
     .await;
     let _ = std::fs::remove_dir_all(dir);
@@ -34003,6 +34013,7 @@ async fn s296_two_partial_batch2_max_bytes_waiters_share_messages_round_robin_of
         &dir.join("reference"),
         stage,
         payload,
+        false,
     )
     .await;
     let b = run_official_workqueue_two_partial_batch_waiters_suite(
@@ -34012,6 +34023,7 @@ async fn s296_two_partial_batch2_max_bytes_waiters_share_messages_round_robin_of
         &dir.join("candidate"),
         stage,
         payload,
+        false,
     )
     .await;
     let _ = std::fs::remove_dir_all(dir);
@@ -34110,6 +34122,7 @@ async fn s298_two_waiters_exact_max_bytes_budget_complete_without_terminal_statu
         &dir.join("reference"),
         stage,
         payload,
+        false,
     )
     .await;
     let b = run_official_workqueue_two_partial_batch_waiters_suite(
@@ -34119,6 +34132,7 @@ async fn s298_two_waiters_exact_max_bytes_budget_complete_without_terminal_statu
         &dir.join("candidate"),
         stage,
         payload,
+        false,
     )
     .await;
     let _ = std::fs::remove_dir_all(dir);
@@ -34142,6 +34156,62 @@ async fn s298_two_waiters_exact_max_bytes_budget_complete_without_terminal_statu
     assert_eq!(a[0]["consumer"]["num_waiting"], 0);
     eprintln!(
         "S298 WorkQueue JOBS Memory default-policy durable pull W1. Two raw JSON waiters batch2 max_bytes54 expires60s wait on empty queue. Publish jobs.one payload one and jobs.two payload two; each costs exactly54 bytes (subject+generated ack reply+payload). Upstream round-robin gives one message to each waiter, byte budget reaches exactly zero, sets each completed after that one item, and removes both without an extra terminal status or message. Final delivered2/2, ackfloor0/0, ackpending2, num_pending0, num_waiting0; no extra frames. Reference/candidate match: PASS (1 normalized event)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s299_two_max_bytes_waiters_complete_second_round_with_per_waiter_remaining_budget_official_nats_rs_client_reference_differential()
+ {
+    let Some((r, c)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s299");
+    let p = four_ports();
+    let payload = br#"{"batch":2,"max_bytes":1000,"expires":60000000000}"#;
+    let stage = "two_batch2_max_bytes_waiters_complete_second_round";
+    let a = run_official_workqueue_two_partial_batch_waiters_suite(
+        &r,
+        p[0],
+        p[1],
+        &dir.join("reference"),
+        stage,
+        payload,
+        true,
+    )
+    .await;
+    let b = run_official_workqueue_two_partial_batch_waiters_suite(
+        &c,
+        p[2],
+        p[3],
+        &dir.join("candidate"),
+        stage,
+        payload,
+        true,
+    )
+    .await;
+    let _ = std::fs::remove_dir_all(dir);
+    if a != b {
+        panic!("S299 mismatch: reference={a:#?} candidate={b:#?}");
+    }
+    assert_eq!(a[0]["first"]["subject"], "jobs.one");
+    assert_eq!(a[0]["first"]["payload"], "one");
+    assert_eq!(a[0]["second"]["subject"], "jobs.two");
+    assert_eq!(a[0]["second"]["payload"], "two");
+    assert_eq!(a[0]["first_extra"]["subject"], "jobs.three");
+    assert_eq!(a[0]["first_extra"]["payload"], "three");
+    assert_eq!(a[0]["first_extra"]["has_ack_reply"], true);
+    assert_eq!(a[0]["second_extra"]["subject"], "jobs.four");
+    assert_eq!(a[0]["second_extra"]["payload"], "four");
+    assert_eq!(a[0]["second_extra"]["has_ack_reply"], true);
+    assert_eq!(a[0]["consumer"]["delivered_stream"], 4);
+    assert_eq!(a[0]["consumer"]["delivered_consumer"], 4);
+    assert_eq!(a[0]["consumer"]["ack_floor_stream"], 0);
+    assert_eq!(a[0]["consumer"]["ack_floor_consumer"], 0);
+    assert_eq!(a[0]["consumer"]["num_ack_pending"], 4);
+    assert_eq!(a[0]["consumer"]["num_pending"], 0);
+    assert_eq!(a[0]["consumer"]["num_waiting"], 0);
+    eprintln!(
+        "S299 WorkQueue JOBS Memory default-policy durable pull W1. Two raw JSON batch2 max_bytes1000 expires60s waiters. Publish jobs.one/two: each waiter receives one and stays queued with one item remaining and its own reduced byte budget. Publish jobs.three/four: round-robin continues from the requeued order, first waiter receives jobs.three and second receives jobs.four, reducing each budget again and completing batch2. No extra frames; delivered4/4, ackfloor0/0, ackpending4, num_pending0, waiting0. Reference/candidate match: PASS (1 normalized event)"
     );
 }
 
