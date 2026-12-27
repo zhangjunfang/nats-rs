@@ -1,0 +1,24 @@
+cargo :     Finished `test` profile [unoptimized + debuginfo] target(s) in 0.15s
+所在位置 行:1 字符: 423
++ ... ts-rs.exe'; cargo test --test reference_differential s29 --locked --  ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (    Finished `t...get(s) in 0.15s:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+     Running tests\reference_differential.rs (target\debug\build\nats-rs/6a6580643811aba4\out\reference_differential-6a
+6580643811aba4.exe)
+
+running 10 tests
+test s290_overflow_consumer_info_exposes_configured_priority_group_state_official_nats_rs_client_reference_differential ... ok
+test s291_prioritized_consumer_info_projects_group_without_default_timeout_official_nats_rs_client_reference_differential ... ok
+test s292_overflow_min_pending_holds_request_until_more_pending_official_nats_rs_client_reference_differential ... ok
+test s293_overflow_min_ack_pending_holds_request_until_enough_unacked_official_nats_rs_client_reference_differential ... ok
+test s294_overflow_blocked_front_waiter_cycles_to_eligible_later_waiter_official_nats_rs_client_reference_differential ... ok
+test s295_two_partial_batch2_waiters_share_messages_round_robin_official_nats_rs_client_reference_differential ... ok
+test s296_two_partial_batch2_max_bytes_waiters_share_messages_round_robin_official_nats_rs_client_reference_differential ... ok
+test s297_two_max_bytes_waiters_exhaust_budget_and_receive_oversize_status_official_nats_rs_client_reference_differential ... ok
+test s298_two_waiters_exact_max_bytes_budget_complete_without_terminal_status_official_nats_rs_client_reference_differential ... ok
+test s299_two_max_bytes_waiters_complete_second_round_with_per_waiter_remaining_budget_official_nats_rs_client_reference_differential ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 252 filtered out; finished in 12.15s
+
