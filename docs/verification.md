@@ -3,6 +3,10 @@
 验证日期：2026-12-27（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.405.0 托管CI补证：持久化结果返回/rename临时清理与全量原生访问成功
+
+- v0.405.0原生Windows推送run52102256387、标签run52102279523均completed successfully；未使用WSL/Kiri。托管runner通过目录占据目标路径的rename失败注入（persist false、temp清除）以及五个持久化/旧v1兼容/限速恢复单测和其余全量原生参考差分。无代码/计数/版本变化；不追记本次纯文档提交CI。
+
 ## v0.405.0（生产修复：persist返回bool，rename失败清临时文件）
 
 - `State::persist_file_streams -> bool`：no store/Memory no-op true，error paths false，rename Err remove `.json.tmp`并false，Unix目录fsync错误false，成功true。调用点暂忽略结果，**不宣称解除ACK/publish/API写失败静默**。新单测`failed_snapshot_rename_reports_false_and_removes_temporary_file`目录占据目标路径制造rename失败，State::new(4,None)后设置store path（初稿直接加载目录Windows PermissionDenied属测试构造），断言false、目标仍dir、temp不存在，通过。
