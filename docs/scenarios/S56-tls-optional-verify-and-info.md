@@ -140,6 +140,7 @@ sequenceDiagram
 - 单元测试/解析：`websocket_block_parses_supported_subset_and_rejects_unsupported_fields` 增加 `verify: "optional"` 解析、`verify_optional=true`/`verify_client=false` 断言，以及 optional 与 verify_and_map 冲突拒绝。
 - 计数：库单元 60、WebSocket 集成 21→22、总 Rust **444 passed / 0 failed**；参考差分 **298 passed / 0 failed，774 normalized events**（raw2 + official async-nats 296，S40–S325、S47–S56）；56 场景 / 280 图。
 - `cargo fmt --all --check`、`cargo clippy --all-targets --locked -- -D warnings`、`cargo build --release --locked` 通过；证据 `artifacts/verification/v0.421.0/native-windows/`。
+- 托管CI：原生 Windows `main` run 52158166444、标签 `v0.421.0` run 52158173992 均 completed successfully；本机 release 构建 `nats-rs 0.421.0`（4,120,064 字节）。
 
 **明确未实现（不得宣称完整 TLS 验证 parity）**
 
