@@ -1,0 +1,45 @@
+A Rust implementation targeting nats-server 2.15.4 semantics
+
+Usage: nats-rs.exe [OPTIONS]
+
+Options:
+  -a, --addr <ADDR>
+          Host address to bind
+  -p, --port <PORT>
+          Client port. -1 selects an available random port; 0 means the default 4222
+  -n, --name <NAME>
+          Server name reported in INFO. Defaults to the generated server ID
+      --max_payload <MAX_PAYLOAD>
+          Maximum payload bytes accepted from a client
+      --max_control_line <MAX_CONTROL_LINE>
+          Maximum control-line argument bytes
+      --max_connect_line <MAX_CONNECT_LINE>
+          Maximum CONNECT argument bytes
+  -c, --config <CONFIG>
+          Configuration file (v0.2.0 top-level scalar subset)
+      --user <USER>
+          Username required for connections (simple auth)
+      --pass <PASS>
+          Password required for connections (simple auth)
+      --auth <AUTH>
+          Authorization token required for connections (takes precedence over user/pass)
+      --tls
+          Enable TLS for client connections
+      --tlscert <TLSCERT>
+          Server certificate PEM file
+      --tlskey <TLSKEY>
+          Server private key PEM file
+      --tlsverify
+          Require and verify a client certificate
+      --tlscacert <TLSCACERT>
+          CA certificate PEM file used to verify client certificates
+  -m, --http_port <HTTP_PORT>
+          HTTP monitoring port for /healthz, /varz and /connz (0 disables, -1 random)
+      --jetstream
+          Enable the in-memory JetStream Stream API and message publishing
+      --store_dir <STORE_DIR>
+          JetStream store directory. Memory streams remain memory-only. File streams use this implementation's custom JSON snapshot at `jetstream/nats-rs-state-v1.json`; this is not nats-server's filestore format
+  -h, --help
+          Print help
+  -V, --version
+          Print version

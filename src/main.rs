@@ -80,7 +80,9 @@ struct Cli {
     #[arg(long = "jetstream", alias = "js")]
     jetstream: bool,
 
-    /// Accepted for CLI compatibility; v0.6 JetStream stores messages in memory only.
+    /// JetStream store directory. Memory streams remain memory-only. File streams
+    /// use this implementation's custom JSON snapshot at
+    /// `jetstream/nats-rs-state-v1.json`; this is not nats-server's filestore format.
     #[arg(long = "store_dir")]
     store_dir: Option<PathBuf>,
 }

@@ -3,6 +3,11 @@
 验证日期：2026-12-27（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.395.0（仅CLI帮助与持久化文档事实修正，无运行行为改动）本轮记录
+
+- `src/main.rs` `--store_dir` doc更新：Memory仅内存，File使用自定义JSON快照`jetstream/nats-rs-state-v1.json`，不是官方filestore格式。此前帮助“v0.6仅内存”与v0.393持久化不符，已修正。原生Windows `cargo run --quiet -- --help`实读新文本，exit0；日志`native-s328-help.log`。
+- `release-1.0-readiness.md`当前门槛矩阵持久化与JetStream Stream行更正为已有自定义v1原子快照/重启/损坏拒绝启动部分子集；v0.228历史记录不改写。无运行逻辑、测试计数变化（397总、ref288/694）。fmt通过；仅原生Windows/官方exe无WSL/Kiri；仍缺官方filestore格式/WAL/真实断电恢复/写失败恢复，**1.0未达到**。
+
 ## v0.394.0（仅新增测试：公开Server::start快照错误传播／合法快照可启动）本轮记录
 
 - `persistence_failure_tests::public_server_start_propagates_corrupt_snapshot_error_and_accepts_valid_snapshot`调用真实公开`Server::start`，jetstream=true、port=0、store_dir唯一目录；先在`jetstream/nats-rs-state-v1.json`写损坏JSON，期望InvalidData且含decode错误、无成功RunningServer；再写有效空v1快照，期望能启动并正常shutdown。无新增生产改动，验证v0.393 fail-closed修复的公开API传播。

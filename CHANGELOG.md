@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.395.0] - 2026-12-27
+
+- **修正CLI `--store_dir`帮助及就绪评估持久化事实过期**：旧帮助称v0.6仅内存，与v0.393实现不符。现明确Memory streams仍仅内存；File streams使用本实现自定义JSON快照`jetstream/nats-rs-state-v1.json`，**不是nats-server filestore格式**。就绪矩阵持久化由“仅内存占位未实现”更新为自定义v1 JSON原子快照/重启加载/损坏拒绝启动的**部分子集**，JetStream Stream行同步；v0.228历史段保留为历史版本证据。
+- **验证与边界**：仅文档/CLI帮助文本，无运行行为与测试计数变化，Rust总397、ref288/694。原生Windows cargo run --help实读新说明，fmt通过；仅原生Windows/官方exe无WSL/Kiri。仍非官方filestore、无真实断电恢复，**1.0未达到**。
+
 ## [0.394.0] - 2026-12-27
 
 - **新增公开Server::start验证损坏快照错误传播及合法快照可启动（仅测试，无新增生产改动）**：在`persistence_failure_tests`新增异步单测`public_server_start_propagates_corrupt_snapshot_error_and_accepts_valid_snapshot`，用真实`Server::start(ServerConfig{jetstream:true,port:0,store_dir})`入口：自定义快照损坏时返回InvalidData含decode错误、不会得到运行中服务器；替换为有效空version1快照后可启动并正常shutdown。验证v0.393生产修复从State加载到公开启动API的传播链，而非仅内部函数。
