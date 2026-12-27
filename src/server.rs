@@ -324,6 +324,9 @@ struct JsPullWaiter {
     reply: String,
     remaining: usize,
     remaining_bytes: u64,
+    min_pending: i64,
+    min_ack_pending: i64,
+    overflow_group: Option<String>,
     expires_at: Option<tokio::time::Instant>,
     no_wait: bool,
     idle_heartbeat: Duration,
@@ -3342,19 +3345,14 @@ fn js_select_starting_sequence(
     })
 }
 
-fn js_consumer_json(
-    stream: &JsStream,
-    stream_name: &str,
-    consumer: &JsConsumer,
-    kind: &str,
-) -> Value {
+fn js_consumer_num_pending(stream: &JsStream, consumer: &JsConsumer) -> usize {
     let filters = &consumer.filter_subjects;
     let is_last_per_subject = consumer
         .config
         .get("deliver_policy")
         .and_then(Value::as_str)
         == Some("last_per_subject");
-    let num_pending = if is_last_per_subject && !consumer.skip_list.is_empty() {
+    if is_last_per_subject && !consumer.skip_list.is_empty() {
         consumer
             .skip_list
             .iter()
@@ -3377,7 +3375,16 @@ fn js_consumer_json(
                     && js_subject_matches_filters(&message.subject, filters)
             })
             .count()
-    };
+    }
+}
+
+fn js_consumer_json(
+    stream: &JsStream,
+    stream_name: &str,
+    consumer: &JsConsumer,
+    kind: &str,
+) -> Value {
+    let num_pending = js_consumer_num_pending(stream, consumer);
     let mut info = serde_json::json!({
         "type": format!("io.nats.jetstream.api.v1.{kind}"),
         "stream_name": stream_name,
@@ -4156,6 +4163,32 @@ fn js_consumer_next(
         .get("max_bytes")
         .and_then(Value::as_u64)
         .unwrap_or(0);
+    let overflow_min_pending = if is_json_object {
+        request
+            .get("min_pending")
+            .and_then(Value::as_i64)
+            .unwrap_or(0)
+            .max(0)
+    } else {
+        0
+    };
+    let overflow_min_ack_pending = if is_json_object {
+        request
+            .get("min_ack_pending")
+            .and_then(Value::as_i64)
+            .unwrap_or(0)
+            .max(0)
+    } else {
+        0
+    };
+    let overflow_group = if is_json_object {
+        request
+            .get("group")
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+    } else {
+        None
+    };
     let mut bytes_left = max_bytes;
     let mut delivered_bytes = 0u64;
     let mut oversized = false;
@@ -4309,6 +4342,61 @@ fn js_consumer_next(
                 .count()
         })
         .unwrap_or(0);
+    let overflow_policy = consumer_snapshot
+        .config
+        .get("priority_policy")
+        .and_then(Value::as_str)
+        == Some("overflow");
+    let overflow_cycles = overflow_policy
+        && (overflow_min_pending > 0 || overflow_min_ack_pending > 0)
+        && !((overflow_min_pending > 0
+            && overflow_min_pending <= js_consumer_num_pending(stream, &consumer_snapshot) as i64)
+            || (overflow_min_ack_pending > 0 && overflow_min_ack_pending <= active_pending as i64));
+    if overflow_cycles {
+        if allow_wait {
+            let key = (stream_name.to_owned(), consumer_name.to_owned());
+            let queued = state.js_pull_waiters.get(&key).map_or(0, VecDeque::len);
+            if queued >= max_waiting {
+                if idle_heartbeat.is_zero() {
+                    state.publish_internal_reply(
+                        reply,
+                        None,
+                        Some(b"NATS/1.0 409 Exceeded MaxWaiting\r\n\r\n"),
+                        b"",
+                    );
+                }
+                return (None, 0, 0, false);
+            }
+            let expires_at = (expires_ns > 0).then(|| {
+                now.checked_add(Duration::from_nanos(expires_ns))
+                    .unwrap_or(now + Duration::from_secs(86_400))
+            });
+            state
+                .js_pull_waiters
+                .entry(key)
+                .or_default()
+                .push_back(JsPullWaiter {
+                    reply: reply.to_owned(),
+                    remaining: batch,
+                    remaining_bytes: if max_bytes > 0 { bytes_left } else { 0 },
+                    min_pending: overflow_min_pending,
+                    min_ack_pending: overflow_min_ack_pending,
+                    overflow_group,
+                    expires_at,
+                    no_wait,
+                    idle_heartbeat,
+                    next_heartbeat: (!idle_heartbeat.is_zero()).then(|| now + idle_heartbeat),
+                });
+            if let Some(consumer) = state
+                .js_streams
+                .get_mut(stream_name)
+                .and_then(|stream| stream.consumers.get_mut(consumer_name))
+            {
+                consumer.waiting_count = consumer.waiting_count.saturating_add(1);
+            }
+        }
+        return (None, 0, 0, false);
+    }
     redelivery_keys.sort_unstable();
     let redelivery_messages: Vec<JsMessage> = redelivery_keys
         .into_iter()
@@ -4530,6 +4618,9 @@ fn js_consumer_next(
                 reply: reply.to_owned(),
                 remaining: batch.saturating_sub(delivered_count),
                 remaining_bytes: if max_bytes > 0 { bytes_left } else { 0 },
+                min_pending: 0,
+                min_ack_pending: 0,
+                overflow_group: None,
                 expires_at,
                 no_wait,
                 idle_heartbeat,
@@ -4560,7 +4651,14 @@ fn js_service_pull_waiters_for_stream(state: &mut State, stream_name: &str) {
 
 fn js_service_pull_waiters(state: &mut State, stream_name: &str, consumer_name: &str) {
     let key = (stream_name.to_owned(), consumer_name.to_owned());
-    while let Some((reply, requested, requested_bytes)) = state
+    while let Some((
+        reply,
+        requested,
+        requested_bytes,
+        min_pending,
+        min_ack_pending,
+        overflow_group,
+    )) = state
         .js_pull_waiters
         .get(&key)
         .and_then(|queue| queue.front())
@@ -4569,11 +4667,22 @@ fn js_service_pull_waiters(state: &mut State, stream_name: &str, consumer_name: 
                 waiter.reply.clone(),
                 waiter.remaining,
                 waiter.remaining_bytes,
+                waiter.min_pending,
+                waiter.min_ack_pending,
+                waiter.overflow_group.clone(),
             )
         })
     {
-        let payload =
-            serde_json::json!({ "batch": requested, "max_bytes": requested_bytes }).to_string();
+        let mut synthetic = serde_json::json!({
+            "batch": requested,
+            "max_bytes": requested_bytes
+        });
+        if min_pending > 0 || min_ack_pending > 0 {
+            synthetic["min_pending"] = serde_json::json!(min_pending);
+            synthetic["min_ack_pending"] = serde_json::json!(min_ack_pending);
+            synthetic["group"] = serde_json::json!(overflow_group.unwrap_or_default());
+        }
+        let payload = synthetic.to_string();
         let (_, delivered, delivered_bytes, oversized) = js_consumer_next(
             state,
             stream_name,

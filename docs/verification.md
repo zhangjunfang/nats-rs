@@ -3,6 +3,15 @@
 验证日期：2026-12-27（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.357.0（S292，修复Overflow MinPending阈值等待）本轮记录
+
+- **范围与代码**：上游`nextWaiting`仅在Overflow请求`MinPending <= o.npc+1`（选中前待投递数）或`MinAckPending <= len(o.pending)`时交付，否则cycle保留。v0.356候选忽略阈值立即交付。`src/server.rs`为`JsPullWaiter`加入`min_pending/min_ack_pending/overflow_group`；`js_consumer_next`阈值未满足时不交付，按max_waiting/heartbeat规则入队；后续service将保存阈值带入重判。抽出`js_consumer_num_pending`并与ConsumerInfo计算复用。**仅单waiter长轮询MinPending正向阈值已验证**；MinAckPending已编码未真实差分，前端阻塞不会cycle后续合格waiter，公平轮转/预算、no_wait组合、取消断连、pin/423/timer仍未实现。
+- **S292 先失败后修复**：official Memory WorkQueue JOBS typed Overflow W1 groups[g]，发布jobs.one/jobs.two；raw plain数字pull取首条并ACK，余jobs.two待投递1。raw `{"batch":1,"group":"g","min_pending":2}`：参考250ms不交付，再发布jobs.three使待投递2，唤醒后交付**原有jobs.two**，ACK删除jobs.two保留jobs.three；最终delivered stream/consumer均2、ack floor stream/consumer均2、ackpending0、num_pending1、num_waiting0。修复前v0.356立即交付jobs.two，之后晚到投递为空、ackpending1/num_pending0、ack floor1/1。修复后参考/候选一致，**1 normalized event PASS**；日志 `native-windows/s292-before-fix.log`、`s292-after-fix.log`。
+- **定向回归**：S280–S292共13/13通过（`s280-s289-regression.log` 10、`s290-s292-regression.log` 3）。库单元总数保持38；本轮无新增单测函数。
+- **原生 Windows 实体机回归**：rustc/cargo 1.101.0；源码重建候选bin并清理测试helper的clippy告警后，fmt/clippy all-targets `-D warnings` exit0；最终完整 `cargo test --all-targets --locked` 各目标 **38+0+6+15+8+20+17+255+3 = 362 passed / 0 failed**，`reference_differential` 255/255（56.66s，真实启动官方Windows v2.15.4 exe与候选debug exe），共 **661 normalized events**。证据在 `artifacts/verification/v0.357.0/native-windows/`，临时运行目录 `F:\DSH-code\.tmp\native-s292-runtime`；最终全量在仅修改manifest版本0.356.0→0.357.0之前。
+- **干净 WSL 全量**：`wsl -d Ubuntu -- bash scripts/clean-rust-test.sh` exit0；独立空 `CARGO_HOME`/`CARGO_TARGET_DIR`/`TMP` 工作根 `/tmp/nats-rs-rust-clean.wbqPaL`，官方Linux参考二进制由缓存 `nats:2.15.4` Kiri官方镜像提取，SHA256 `4ef06dde54af54896b9ea41baf3a1a72ff45ef7de4f345ea73e7d9f987086e7c`，离线复用本地cargo registry。rustc/cargo 1.100.1；fmt、clippy all-targets `-D warnings`、version/docs check、release build、Rust全量 **362 passed / 0 failed**、官方参考差分 **255 passed / 0 failed / 661 normalized events**（S40–S292）通过。`summary.json` 记录 `clean_work_root_removed_on_exit:true`、`cleanup_exit_status:0`、`official_nats_rs_client_s292:pass`、`s292:1`；证据在 `artifacts/verification/v0.357.0/`。
+- **边界与门禁**：只实现/验证单waiter长轮询MinPending正向阈值与后续唤醒；MinAckPending分支仅编码、无官方差分；多waiter时前端阈值阻塞不会cycle后续合格请求、公平轮转/预算、no_wait/expires阈值组合、取消/断连/多consumer公平、pin/423/timer、路由、File/TTL/真实filestore、断电与集群仍缺。**1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.356.0（S291，typed prioritized配置与info静态投影验证，无生产代码改动）本轮记录
 
 - **范围与结论**：本轮只新增官方typed prioritized消费者参考差分，**没有修改生产Rust源码**。S288的默认timeout只对pinned生效，S289通用静态group投影对prioritized同样生效；v0.355候选已匹配。

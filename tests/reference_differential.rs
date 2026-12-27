@@ -22247,6 +22247,150 @@ async fn run_official_consumer_prioritized_info_suite(
     })]
 }
 
+async fn run_official_workqueue_overflow_min_pending_wait_suite(
+    binary: &Path,
+    c: u16,
+    m: u16,
+    d: &Path,
+) -> Vec<Value> {
+    let mut child = Command::new(binary);
+    child
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &c.to_string(),
+            "-m",
+            &m.to_string(),
+            "--name",
+            "officialworkqueueoverflowpending",
+            "--jetstream",
+            "--store_dir",
+            &d.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let _g = ChildGuard(
+        child
+            .spawn()
+            .unwrap_or_else(|e| panic!("start {}: {e}", binary.display())),
+    );
+    connect_with_timeout(c);
+    connect_with_timeout(m);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{c}"))
+        .await
+        .expect("connect");
+    let js = async_nats::jetstream::new(client.clone());
+    let stream = js
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "JOBS".into(),
+            subjects: vec!["jobs.*".into()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            retention: async_nats::jetstream::stream::RetentionPolicy::WorkQueue,
+            ..Default::default()
+        })
+        .await
+        .expect("create workqueue");
+    let mut w1: async_nats::jetstream::consumer::PullConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("W1".into()),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            filter_subject: "jobs.*".into(),
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            priority_policy: async_nats::jetstream::consumer::PriorityPolicy::Overflow,
+            priority_groups: vec!["g".into()],
+            ..Default::default()
+        })
+        .await
+        .expect("overflow W1");
+    official_publish(&js, "jobs.one", b"first-job").await;
+    official_publish(&js, "jobs.two", b"second-job").await;
+    // Plain numeric pull has no PriorityGroup/MinPending and takes jobs.one.
+    let pull_inbox = client.new_inbox();
+    let mut pull_replies = client
+        .subscribe(pull_inbox.clone())
+        .await
+        .expect("subscribe initial plain pull inbox");
+    client
+        .publish_with_reply(
+            "$JS.API.CONSUMER.MSG.NEXT.JOBS.W1",
+            pull_inbox,
+            bytes::Bytes::from_static(b"1"),
+        )
+        .await
+        .expect("publish initial plain numeric pull");
+    let first = tokio::time::timeout(Duration::from_millis(800), pull_replies.next())
+        .await
+        .expect("initial plain pull timed out")
+        .expect("initial plain pull ended early");
+    assert_eq!(first.subject.to_string(), "jobs.one");
+    let first_reply = first
+        .reply
+        .clone()
+        .expect("first delivered message ack reply")
+        .to_string();
+    client
+        .publish(first_reply.clone(), bytes::Bytes::from_static(b"+ACK"))
+        .await
+        .expect("ACK initial delivered message");
+    client.flush().await.expect("flush initial ACK");
+    let inbox = client.new_inbox();
+    let mut replies = client
+        .subscribe(inbox.clone())
+        .await
+        .expect("subscribe overflow min_pending inbox");
+    client.flush().await.expect("flush min_pending inbox");
+    client
+        .publish_with_reply(
+            "$JS.API.CONSUMER.MSG.NEXT.JOBS.W1",
+            inbox,
+            bytes::Bytes::from_static(br#"{"batch":1,"group":"g","min_pending":2}"#),
+        )
+        .await
+        .expect("publish overflow min_pending request");
+    client.flush().await.expect("flush min_pending request");
+    let snapshot = |message: &async_nats::Message| {
+        json!({
+            "subject": message.subject.to_string(),
+            "payload": String::from_utf8_lossy(&message.payload).into_owned(),
+            "has_ack_reply": message.reply.is_some()
+        })
+    };
+    let early = tokio::time::timeout(Duration::from_millis(250), replies.next())
+        .await
+        .ok()
+        .flatten()
+        .as_ref()
+        .map(snapshot);
+    let late = if early.is_none() {
+        official_publish(&js, "jobs.three", b"third-job").await;
+        let second = tokio::time::timeout(Duration::from_millis(800), replies.next())
+            .await
+            .ok()
+            .flatten();
+        if let Some(message) = &second {
+            client
+                .publish(
+                    message.reply.clone().expect("second message ACK reply"),
+                    bytes::Bytes::from_static(b"+ACK"),
+                )
+                .await
+                .expect("ACK threshold-delivered message");
+            client.flush().await.expect("flush threshold ACK");
+        }
+        second.as_ref().map(snapshot)
+    } else {
+        None
+    };
+    let info = w1.info().await.expect("overflow W1 info");
+    vec![json!({
+        "stage": "overflow_min_pending_waits_for_threshold",
+        "early_delivery": early,
+        "after_third_published_delivery": late,
+        "consumer": typed_consumer_snapshot(info)
+    })]
+}
+
 async fn run_official_workqueue_max_deliver_exhaust_suite(
     binary: &Path,
     c: u16,
@@ -33073,6 +33217,55 @@ async fn s291_prioritized_consumer_info_projects_group_without_default_timeout_o
     );
     eprintln!(
         "S291 official async-nats typed PullConsumer create on ORDERS with durable P1, priority_policy=Prioritized, priority_groups=[g], typed priority_timeout default0. Upstream keeps timeout0 for prioritized (only pinned defaults to2m) and ConsumerInfo projects one unassigned PriorityGroupState for group g. Candidate must normalize only pinned and expose the same static info group projection. Reference/candidate match: PASS (1 normalized event)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s292_overflow_min_pending_holds_request_until_more_pending_official_nats_rs_client_reference_differential()
+ {
+    let Some((r, c)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s292");
+    let p = four_ports();
+    let a = run_official_workqueue_overflow_min_pending_wait_suite(
+        &r,
+        p[0],
+        p[1],
+        &dir.join("reference"),
+    )
+    .await;
+    let b = run_official_workqueue_overflow_min_pending_wait_suite(
+        &c,
+        p[2],
+        p[3],
+        &dir.join("candidate"),
+    )
+    .await;
+    let _ = std::fs::remove_dir_all(dir);
+    if a != b {
+        panic!("S292 mismatch: reference={a:#?} candidate={b:#?}");
+    }
+    assert_eq!(a[0]["early_delivery"], Value::Null);
+    assert_eq!(
+        a[0]["after_third_published_delivery"]["subject"],
+        "jobs.two"
+    );
+    assert_eq!(
+        a[0]["after_third_published_delivery"]["payload"],
+        "second-job"
+    );
+    assert_eq!(
+        a[0]["after_third_published_delivery"]["has_ack_reply"],
+        true
+    );
+    assert_eq!(a[0]["consumer"]["delivered_stream"], 2);
+    assert_eq!(a[0]["consumer"]["delivered_consumer"], 2);
+    assert_eq!(a[0]["consumer"]["num_ack_pending"], 0);
+    assert_eq!(a[0]["consumer"]["num_pending"], 1);
+    assert_eq!(a[0]["consumer"]["num_waiting"], 0);
+    eprintln!(
+        "S292 WorkQueue JOBS Memory typed Overflow W1 groups[g]. Publish jobs.one/jobs.two, take first via raw plain numeric pull and ACK it, leaving pending1. Send JSON min_pending2 group g batch1: threshold not met so request waits with no early delivery. Publish jobs.three to raise pending count to2, waking the waiter; upstream delivers already-pending jobs.two first (not the newly published jobs.three), ACK removes it and leaves jobs.three pending. Reference/candidate match: PASS (1 normalized event)"
     );
 }
 

@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.357.0] - 2026-12-27
+
+- **修复Overflow消费者忽略MinPending阈值（`src/server.rs`，S292）**：上游`nextWaiting`在Overflow请求携带非零`MinPending`/`MinAckPending`时按反向条件决定是否投递：仅当`MinPending <= o.npc+1`（调用前交付循环已对当前选中新消息执行npc--，即选中前的待投递数量）或`MinAckPending <= len(o.pending)`时才满足；否则cycle并保留等待请求。v0.356候选接受请求后立即交付，即使只有1条待投递而请求`min_pending:2`。现`JsPullWaiter`保存`min_pending/min_ack_pending/overflow_group`；`js_consumer_next`在Overflow阈值未满足时不交付，按既有max_waiting/heartbeat规则入队，并在后续消息触发service时用已保存阈值重新判定。`js_consumer_num_pending`抽出与consumer info相同的待投递计数，避免两处算法漂移。
+- **S292 官方 async-nats 参考差分**：Memory WorkQueue JOBS typed Overflow W1 groups[g]，发布jobs.one/jobs.two；plain数字pull取jobs.one并ACK，剩jobs.two待投递1。raw请求`{"batch":1,"group":"g","min_pending":2}`：参考250ms内不交付、保留waiter。再发布jobs.three使待投递数达到2，唤醒后参考交付**原本待处理的jobs.two**（不是新发布的jobs.three），ACK后jobs.two删除、jobs.three仍pending：delivered stream/consumer均2、ack floor stream/consumer均2、ackpending0、num_pending1、num_waiting0。修复前v0.356提前交付jobs.two，之后晚到投递为空、ackpending1/num_pending0；修复后参考/候选一致，**1 normalized event PASS**；S280–S292定向13/13（s28 10、s29 3）。
+- **验证与计数**：Rust总 **362**（库单元38不变、reference differential254→255）、参考差分 **255/661**（raw2 + official async-nats 253，S40–S292）。
+- **边界与门禁**：仅实现/验证单waiter、长轮询下`MinPending`正向阈值与后续唤醒；`MinAckPending`分支已编码但未真实差分；多waiter时待处理阈值请求在前端会阻塞service（上游可cycle到后续合格请求）、overflow优先级公平轮转/预算、no_wait阈值组合、取消/断连未实现。真实pin分配/423/timer、P0 File/TTL/集群等仍缺；**1.0仍未达到**，多语言矩阵、集中重构、性能A/B后置门禁不启动。
+
 ## [0.356.0] - 2026-12-27
 
 - **S291 官方 async-nats typed prioritized消费者配置与info静态投影验证（无生产代码改动）**：新增官方typed `PullConfig` ORDERS durable P1，`priority_policy=Prioritized`、`priority_groups=["g"]`、typed `priority_timeout`默认0。参考创建成功consumer_count1，返回config policy Prioritized/groups[g]/priority_timeout0ns（只有pinned policy写2m默认）；`cached_info().priority_groups`投影一项`{group:"g", pinned_client_id:None, pinned_ts:None}`。v0.355候选两处投影/规范化均已匹配，**1 normalized event PASS**；本轮无生产src改动，也没有新差异修复可宣称。

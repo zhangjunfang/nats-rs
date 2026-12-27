@@ -1,6 +1,6 @@
-# 架构与并发模型（v0.356.0）
+# 架构与并发模型（v0.357.0）
 
-> 当前增量为 S291：仅新增typed Prioritized/groups[g]消费者差分，读取配置与cached_info().priority_groups确认：只有pinned写默认timeout2m，prioritized保持0；未分配组静态投影仍为group g/pin None。参考/候选一致，**无生产代码或架构改动**。真实Prioritized轮转调度、overflow阈值/预算、pin分配/423/timer仍未实现。S290–S273投影与校验修复继续保留；no_wait/max_bytes/取消/多waiter公平、路由、多consumer、真实filestore与集群仍未实现。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
+> 当前增量为 S292：Overflow pull waiter新增`min_pending/min_ack_pending/overflow_group`状态。`js_consumer_next`在阈值未满足时不投递，按既有等待/超时/heartbeat路径保留请求；消息触发service时用保存的阈值对照`js_consumer_num_pending`与活动ack pending重新判定，满足后交付已有待处理消息。当前仅单waiter长轮询MinPending路径有真实证据；前端被阈值阻塞时不会cycle到后续等待者，公平轮转/预算、MinAckPending真实差分、真实pin/423/timer仍未实现。S291–S273配置/投影/请求校验修复继续保留；no_wait/max_bytes/取消/多consumer/真实filestore/集群仍未实现。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
 
 ## 模块
 

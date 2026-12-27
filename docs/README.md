@@ -76,11 +76,11 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 
 ## 当前版本
 
-- Rust 包/标签：`v0.356.0`
+- Rust 包/标签：`v0.357.0`
 - 行为目标：`nats-server v2.15.4`
 - 上游提交：`0045630c9d65e23d6173642b071d4c5d78d0de87`
 - INFO 中 `version` 字段：`2.15.4`，表示该协议兼容目标；Rust 产物版本由 `nats-rs --version` 报告。
-- 当前增量 S291：新增typed `priority_policy=Prioritized`/groups[g]消费者差分，验证配置成功、default priority_timeout保持0（不写pinned的2m默认）、`cached_info().priority_groups`投影一项未分配group g。**本轮无生产代码改动**，v0.355通用投影/规范化已匹配；真实Prioritized优先级轮转/调度、overflow阈值及pin/423/timer仍未实现。保留S290/S289静态投影、S288默认timeout、S287–S273修复。依据、边界与计数见 [CHANGELOG](../CHANGELOG.md)、[就绪评估](release-1.0-readiness.md) 与 [追踪索引](traceability.md)。
+- 当前增量 S292：修复Overflow消费者忽略`min_pending`阈值而提前交付。typed Overflow/groups[g] W1剩1条待投递时请求`min_pending:2`：参考等待不交付，发布第2条待投递消息后唤醒并交付原本待处理的jobs.two；修复前候选立即交付。现等待器保存min_pending/min_ack_pending/group，阈值未满足时不交付、后续service按待投递数与ack pending数重新判定。**仅验证单waiter长轮询MinPending正向阈值；多waiter cycle/公平、MinAckPending真实差分、优先级预算与pin/423/timer仍未实现**。保留S291–S273配置/投影/请求校验修复。依据、边界与计数见 [CHANGELOG](../CHANGELOG.md)、[就绪评估](release-1.0-readiness.md) 与 [追踪索引](traceability.md)。
 - 历史逐版本 File consumer、retention、WorkQueue 与快照改动及边界以 [CHANGELOG](../CHANGELOG.md) 和各版验证证据为准；当前基线见文首版本与 [traceability.md](traceability.md)。
 - v0.1.0 至 v0.51.0 的场景文档与验证证据仍在仓库历史及各自 `artifacts/verification/` 目录中保留。
 - 未实现范围与后续轮次计划见[验证与覆盖边界](verification.md#未实现范围)。

@@ -2,12 +2,19 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.356.0）
+## 已验证基线（v0.357.0）
 
-- Rust 测试 **361** 通过；参考差分 **254** 测试 / **660** normalized events；官方 async-nats harness **252** 个，S40–S291。
+- Rust 测试 **362** 通过；参考差分 **255** 测试 / **661** normalized events；官方 async-nats harness **253** 个，S40–S292。
 - 官方 reference 固定 nats-server v2.15.4，SHA256 `4ef06dde54af54896b9ea41baf3a1a72ff45ef7de4f345ea73e7d9f987086e7c`。
-- 干净 WSL 证据在 `artifacts/verification/v0.356.0/`。
+- 干净 WSL 证据在 `artifacts/verification/v0.357.0/`。
 - v0.167–v0.180见历史；v0.181–v0.183处理discard-new/rollup限制；v0.184实现max_bytes替换判定(S173)；v0.185–v0.188补purge相关证据；v0.189–v0.191扩展wildcard/多filter purge证据；v0.192/193补discard=new替换证据；v0.194实现deny_purge拒绝(S183)；v0.195实现deny_delete拒绝(S184)；v0.196/197实现sealed创建/purge/delete拒绝(S185/186)；v0.198实现不可解封及sealed配置规范化(S187)；v0.199实现deny flags不可取消(S188)；v0.200实现storage类型不可变(S189)；v0.201实现retention不可入/出WorkQueue(S190)；v0.202实现update非法discard_new_per_subject组合拒绝(S191)；v0.203实现create非法discard_new_per_subject组合拒绝(S192)；v0.204为update max_msgs_per_subject<=0分支补官方证据(S193)；v0.205实现allow_msg_ttl不可禁用(S194)；v0.206实现allow_msg_counter不可更改(S195)；v0.207实现allow_msg_schedules创建规范化与不可禁用(S196)；v0.208为schedules+discard=new互斥补官方证据(S197)；v0.209为allow_msg_counter true→false分支补官方证据(S198)；v0.210实现async persist_mode兼容性校验与persist_mode不可更改(S199)；v0.211为CREATE memory async persist拒绝补官方证据(S200)；v0.212为CREATE非正max_msgs_per_subject上限拒绝补官方证据(S201)；v0.213实现UPDATE启用schedules的rollup/purge规范化(S202)；v0.214为UPDATE启用schedules+discard=new互斥补官方证据(S203，无代码改动)。
+
+### 里程碑（S292，Overflow MinPending阈值等待修复）
+
+- **上游依据**：nextWaiting对Overflow非零MinPending/MinAckPending invert检查：满足`MinPending <= pending_before_selected`（o.npc+1）或`MinAckPending <= len(o.pending)`才交付，否则cycle保留请求。
+- **修复**：JsPullWaiter保存min_pending/min_ack_pending/overflow_group；js_consumer_next在阈值未满足时不交付，按max_waiting/heartbeat规则入队；消息触发service时携带已存阈值重判，达标后交付已有待处理消息。抽出js_consumer_num_pending与info共享计数。
+- **先失败后修复**：typed Overflow W1 groups[g]，jobs.one/jobs.two，plain取并ACK首条剩pending1；JSON min_pending2 group g：参考250ms不交付，再发布jobs.three使pending2后交付jobs.two并ACK，最终delivered2/2、ackfloor2/2、ackpending0、num_pending1、waiting0。修复前候选立即交付jobs.two，之后无晚到交付、ackpending1/pending0。修复后1 event PASS；S280–S292定向13/13。
+- **验证与边界**：Rust **362**（unit38、ref255）、参考差分 **255/661**（raw2 + official async-nats 253，S40–S292）。仅单waiter长轮询MinPending正向阈值；MinAckPending已编码未真实差分；前端阈值阻塞不会cycle后续waiter、公平轮转/预算、no_wait组合、取消断连、pin/423/timer及P0仍缺，**1.0未达到**。
 
 ### 里程碑（S291，typed prioritized ConsumerInfo静态投影与timeout验证，无生产代码改动）
 
