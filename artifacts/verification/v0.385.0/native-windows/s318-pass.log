@@ -1,0 +1,16 @@
+cargo :    Compiling nats-rs v0.384.0 (F:\DSH-code\nats-rs)
+所在位置 行:1 字符: 464
++ ... ats-rs.exe';cargo test --test reference_differential s318_ -- --test- ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling na...H-code\nats-rs):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 25.73s
+     Running tests\reference_differential.rs (target\debug\build\nats-rs/5ef489e6c617ccdc\out\reference_differential-5e
+f489e6c617ccdc.exe)
+
+running 1 test
+test s318_wpi_postpones_ack_timeout_redelivery_then_exact_budget_completion_official_nats_rs_client_reference_differential ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 280 filtered out; finished in 3.05s
+
