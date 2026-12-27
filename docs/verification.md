@@ -9,7 +9,7 @@
 - **S301参考差分**：默认policy Memory WorkQueue JOBS W1两raw JSON `batch2,max_bytes110,expires60s`；首轮jobs.one/two各计费54，first/second各一条后余58且pending1；次轮jobs.three/four各计费58超余量2。两边各收到409 Message Size Exceeds MaxBytes、空payload、无ACK reply、pending messages1/bytes56并移除；jobs.three/four未交付。最终delivered2/2、ackfloor0/0、ackpending2、num_pending2、waiting0，**1 normalized event PASS**；日志`native-windows/s301-pass.log`。
 - **helper**：generic snapshot新增is_status/status/description/pending headers，状态帧随机inbox subject规范化为null；普通帧保持subject，既有断言不变。仅测试影响。
 - **原生全量**：完整`cargo test --all-targets --locked` **38+0+6+15+8+20+17+264+3 = 371 passed / 0 failed**，参考差分264/264（57.65s，真实官方Windows exe与候选debug exe），共**670 normalized events**；fmt、clippy all-targets `-D warnings`通过。证据`artifacts/verification/v0.366.0/native-windows/`；临时目录新建`F:\DSH-code\.tmp\native-s301-runtime`，独立store/新端口；全量在manifest-only 0.365.0→0.366.0之前。
-- **CI与边界**：CI继续windows-latest原生、线程2、官方Windows zip/exe双SHA256并上传v0.366.0证据；托管结果见最终报告。未验证ACK/重投、多轮超限、overflow/prioritized完整预算排序、复杂过期/heartbeat、no_wait部分batch、取消断连、真实pin/423/timer及P0。**1.0未达到**；多语言/重构/性能后置门禁不启动。
+- **CI与边界**：CI继续windows-latest原生、线程2、官方Windows zip/exe双SHA256并上传v0.366.0证据。发布提交推送与标签任务run52060777432、run52060783943均全部成功，未使用WSL/Kiri。未验证ACK/重投、多轮超限、overflow/prioritized完整预算排序、复杂过期/heartbeat、no_wait部分batch、取消断连、真实pin/423/timer及P0。**1.0未达到**；多语言/重构/性能后置门禁不启动。
 
 ## v0.365.0（S300，两个waiter第二轮恰耗尽max_bytes余预算并完成，无生产代码改动）本轮记录
 
