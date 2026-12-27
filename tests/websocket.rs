@@ -2754,6 +2754,416 @@ authorization {{ users: [ {{ user: "s65", password: "s65pw" }} ] }}
     let _ = std::fs::remove_dir_all(&root);
 }
 
+fn connz_s66_record_view(connection: &Value, include_detail: bool) -> Value {
+    let mut value = json!({
+        "cid": connection["cid"],
+        "name": connection.get("name").cloned().unwrap_or(Value::Null),
+        "authorized_user": connection
+            .get("authorized_user")
+            .cloned()
+            .unwrap_or(Value::Null),
+        "reason": connection.get("reason").cloned().unwrap_or(Value::Null),
+        "stop_present": connection.get("stop").is_some(),
+        "subscriptions": connection["subscriptions"],
+        "in_msgs": connection["in_msgs"],
+        "out_msgs": connection["out_msgs"],
+        "in_bytes": connection["in_bytes"],
+        "out_bytes": connection["out_bytes"],
+        "subscriptions_list_present": connection.get("subscriptions_list").is_some(),
+        "subscriptions_list_detail_present": connection
+            .get("subscriptions_list_detail")
+            .is_some(),
+    });
+    if include_detail {
+        let details = connection
+            .get("subscriptions_list_detail")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        let mut normalized: Vec<Value> = details
+            .iter()
+            .map(|detail| {
+                json!({
+                    "subject": detail["subject"],
+                    "qgroup": detail.get("qgroup").cloned().unwrap_or(Value::Null),
+                    "sid": detail["sid"],
+                    "msgs": detail["msgs"],
+                    "max": detail.get("max").cloned().unwrap_or(Value::Null),
+                    "cid": detail["cid"],
+                })
+            })
+            .collect();
+        normalized.sort_by(|left, right| {
+            left["subject"]
+                .as_str()
+                .unwrap_or("")
+                .cmp(right["subject"].as_str().unwrap_or(""))
+        });
+        value["subscriptions_list_detail"] = Value::Array(normalized);
+    }
+    value
+}
+
+fn connz_s66_page_view(payload: &Value, include_detail: bool) -> Value {
+    let connections = payload["connections"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    json!({
+        "num_connections": payload["num_connections"],
+        "total": payload["total"],
+        "offset": payload["offset"],
+        "limit": payload["limit"],
+        "connections": connections
+            .iter()
+            .map(|connection| connz_s66_record_view(connection, include_detail))
+            .collect::<Vec<_>>(),
+    })
+}
+
+async fn connz_s66_error(monitor_port: u16, path: &str) -> Value {
+    let response = raw_http(
+        monitor_port,
+        &format!("GET {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"),
+    )
+    .await;
+    let (head, body) = response.split_once("\r\n\r\n").unwrap();
+    let status = head
+        .lines()
+        .next()
+        .and_then(|line| line.split_whitespace().nth(1))
+        .unwrap_or("");
+    let body = if head
+        .to_ascii_lowercase()
+        .contains("\r\ntransfer-encoding: chunked")
+    {
+        String::from_utf8(decode_chunked_body(body.as_bytes())).unwrap()
+    } else {
+        body.to_owned()
+    };
+    json!({
+        "status": status,
+        "body": body,
+    })
+}
+
+async fn s66_connect(
+    port: u16,
+    user: &str,
+    name: &str,
+) -> (
+    async_nats::Client,
+    mpsc::UnboundedReceiver<async_nats::Event>,
+) {
+    let (event_tx, event_rx) = mpsc::unbounded_channel();
+    let client = async_nats::ConnectOptions::new()
+        .name(name)
+        .user_and_password(user.to_owned(), "s66pw".to_owned())
+        .event_callback(move |event| {
+            let event_tx = event_tx.clone();
+            async move {
+                let _ = event_tx.send(event);
+            }
+        })
+        .connect(format!("nats://127.0.0.1:{port}"))
+        .await
+        .expect("official async-nats S66 client connects");
+    (client, event_rx)
+}
+
+async fn s66_subscription_barrier(
+    client: &async_nats::Client,
+    events: &mut mpsc::UnboundedReceiver<async_nats::Event>,
+) {
+    let sentinel = client.subscribe("s66.deny").await.unwrap();
+    client.flush().await.unwrap();
+    let violation = next_subscription_violation(events, Duration::from_secs(2)).await;
+    assert!(
+        violation.is_some(),
+        "denied sentinel SUB did not prove prior subscriptions were registered"
+    );
+    drop(sentinel);
+}
+
+async fn connz_sort_detail_filter_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let mut events = Vec::new();
+    let dummy = loop {
+        match TcpStream::connect((Ipv4Addr::LOCALHOST, tcp_port)).await {
+            Ok(stream) => break stream,
+            Err(_) => tokio::time::sleep(Duration::from_millis(20)).await,
+        }
+    };
+    drop(dummy);
+    wait_closed_connz_total(monitor_port, 1).await;
+
+    let (carol, mut carol_events) = s66_connect(tcp_port, "carol", "s66-carol").await;
+    let mut carol_main = carol.subscribe("s66.carol").await.unwrap();
+    s66_subscription_barrier(&carol, &mut carol_events).await;
+
+    let (bob, mut bob_events) = s66_connect(tcp_port, "bob", "s66-bob").await;
+    let mut bob_main = bob.subscribe("s66.bob").await.unwrap();
+    let mut bob_extra = bob.subscribe("s66.bob.extra").await.unwrap();
+    bob_extra.unsubscribe_after(2).await.unwrap();
+    s66_subscription_barrier(&bob, &mut bob_events).await;
+
+    let (alice, mut alice_events) = s66_connect(tcp_port, "alice", "s66-alice").await;
+    let mut alice_main = alice.subscribe("s66.alice").await.unwrap();
+    let _alice_extra = alice.subscribe("s66.alice.extra").await.unwrap();
+    let _alice_queue = alice
+        .queue_subscribe("s66.queue", "workers".to_owned())
+        .await
+        .unwrap();
+    s66_subscription_barrier(&alice, &mut alice_events).await;
+
+    for _ in 0..3 {
+        alice.publish("s66.bob", "12345".into()).await.unwrap();
+    }
+    alice.flush().await.unwrap();
+    for _ in 0..2 {
+        bob.publish("s66.carol", "12".into()).await.unwrap();
+    }
+    bob.flush().await.unwrap();
+    carol.publish("s66.alice", "123".into()).await.unwrap();
+    carol.flush().await.unwrap();
+
+    for _ in 0..3 {
+        tokio::time::timeout(Duration::from_secs(3), bob_main.next())
+            .await
+            .expect("bob delivery timeout")
+            .expect("bob delivery");
+    }
+    for _ in 0..2 {
+        tokio::time::timeout(Duration::from_secs(3), carol_main.next())
+            .await
+            .expect("carol delivery timeout")
+            .expect("carol delivery");
+    }
+    tokio::time::timeout(Duration::from_secs(3), alice_main.next())
+        .await
+        .expect("alice delivery timeout")
+        .expect("alice delivery");
+
+    let sort_cid = http_json(monitor_port, "/connz?sort=cid&auth=1").await;
+    events.push(json!({
+        "event": "open_sort_cid",
+        "connz": connz_s66_page_view(&sort_cid, false),
+    }));
+    let sort_msgs_from = http_json(monitor_port, "/connz?sort=msgs_from&auth=1").await;
+    events.push(json!({
+        "event": "open_sort_msgs_from",
+        "connz": connz_s66_page_view(&sort_msgs_from, false),
+    }));
+    let sort_msgs_to = http_json(monitor_port, "/connz?sort=msgs_to&auth=1").await;
+    events.push(json!({
+        "event": "open_sort_msgs_to",
+        "connz": connz_s66_page_view(&sort_msgs_to, false),
+    }));
+    let sort_bytes_from = http_json(monitor_port, "/connz?sort=bytes_from&auth=1").await;
+    events.push(json!({
+        "event": "open_sort_bytes_from",
+        "connz": connz_s66_page_view(&sort_bytes_from, false),
+    }));
+    let sort_bytes_to = http_json(monitor_port, "/connz?sort=bytes_to&auth=1").await;
+    events.push(json!({
+        "event": "open_sort_bytes_to",
+        "connz": connz_s66_page_view(&sort_bytes_to, false),
+    }));
+    let sort_subs = http_json(monitor_port, "/connz?sort=subs&auth=1").await;
+    events.push(json!({
+        "event": "open_sort_subs",
+        "connz": connz_s66_page_view(&sort_subs, false),
+    }));
+    let sort_uptime = http_json(monitor_port, "/connz?sort=uptime&auth=1").await;
+    events.push(json!({
+        "event": "open_sort_uptime",
+        "connz": connz_s66_page_view(&sort_uptime, false),
+    }));
+    let open_detail = http_json(monitor_port, "/connz?sort=cid&subs=detail&auth=1").await;
+    events.push(json!({
+        "event": "open_subs_detail",
+        "connz": connz_s66_page_view(&open_detail, true),
+    }));
+    let user_filter = http_json(monitor_port, "/connz?user=alice&sort=cid&auth=1").await;
+    events.push(json!({
+        "event": "open_user_filter",
+        "connz": connz_s66_page_view(&user_filter, false),
+    }));
+    let acc_filter = http_json(monitor_port, "/connz?acc=$G&sort=cid&auth=1").await;
+    events.push(json!({
+        "event": "open_acc_filter",
+        "connz": connz_s66_page_view(&acc_filter, false),
+    }));
+    let acc_unknown = http_json(monitor_port, "/connz?acc=missing&sort=cid&auth=1").await;
+    events.push(json!({
+        "event": "open_acc_unknown",
+        "connz": connz_s66_page_view(&acc_unknown, false),
+    }));
+    events.push(json!({
+        "event": "invalid_sort",
+        "response": connz_s66_error(monitor_port, "/connz?sort=nope").await,
+    }));
+    events.push(json!({
+        "event": "sort_stop_on_open_error",
+        "response": connz_s66_error(monitor_port, "/connz?sort=stop").await,
+    }));
+
+    drop(alice);
+    drop(alice_main);
+    drop(_alice_extra);
+    drop(_alice_queue);
+    wait_connz_names_and_total(
+        monitor_port,
+        "/connz?state=closed&user=alice&auth=1",
+        &["s66-alice"],
+        1,
+    )
+    .await;
+    let bad_auth = async_nats::ConnectOptions::new()
+        .name("s66-bad")
+        .user_and_password("alice".into(), "wrong-password".into())
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await;
+    assert!(bad_auth.is_err(), "wrong credentials must not connect");
+    wait_connz_names_and_total(
+        monitor_port,
+        "/connz?state=closed&user=alice&auth=1",
+        &["s66-alice", "s66-bad"],
+        2,
+    )
+    .await;
+
+    let closed_detail = http_json(
+        monitor_port,
+        "/connz?state=closed&user=alice&subs=detail&sort=cid&auth=1",
+    )
+    .await;
+    events.push(json!({
+        "event": "closed_user_subs_detail",
+        "connz": connz_s66_page_view(&closed_detail, true),
+    }));
+    let closed_reason = http_json(
+        monitor_port,
+        "/connz?state=closed&user=alice&sort=reason&auth=1",
+    )
+    .await;
+    events.push(json!({
+        "event": "closed_sort_reason",
+        "connz": connz_s66_page_view(&closed_reason, false),
+    }));
+    let closed_stop = http_json(
+        monitor_port,
+        "/connz?state=closed&user=alice&sort=stop&auth=1",
+    )
+    .await;
+    events.push(json!({
+        "event": "closed_sort_stop",
+        "connz": connz_s66_page_view(&closed_stop, false),
+    }));
+    let closed_acc = http_json(monitor_port, "/connz?state=closed&acc=$G&auth=1").await;
+    events.push(json!({
+        "event": "closed_acc_filter",
+        "connz": connz_s66_page_view(&closed_acc, false),
+    }));
+
+    drop(bob);
+    drop(carol);
+    events
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn connz_sort_subscriptions_detail_and_filters_match_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("connz-sort-differential-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let directory = root.join("connz_sort");
+    std::fs::create_dir_all(&directory).unwrap();
+
+    let config_template = |tcp_port: u16, monitor_port: u16| {
+        format!(
+            r#"host: "127.0.0.1"
+port: {tcp_port}
+http_port: {monitor_port}
+max_closed_clients: 2
+authorization {{
+  users: [
+    {{ user: "carol", password: "s66pw", permissions: {{ subscribe: {{ deny: ["s66.deny"] }} }} }}
+    {{ user: "bob", password: "s66pw", permissions: {{ subscribe: {{ deny: ["s66.deny"] }} }} }}
+    {{ user: "alice", password: "s66pw", permissions: {{ subscribe: {{ deny: ["s66.deny"] }} }} }}
+  ]
+}}
+"#
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = directory.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port),
+    )
+    .unwrap();
+    let mut candidate_config = ServerConfig::default();
+    candidate_config
+        .load_config_file(&candidate_config_path)
+        .unwrap();
+    let candidate = Server::start(candidate_config)
+        .await
+        .expect("start candidate S66 server");
+    let candidate_events = connz_sort_detail_filter_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = directory.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: directory.clone(),
+        };
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        reference_events =
+            connz_sort_detail_filter_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate connz sort/detail/filter behavior differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping connz sort/detail reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn websocket_http_probe(port: u16, extra: &str) -> Value {
     let (stream, head) = raw_websocket(port, extra).await;
     drop(stream);

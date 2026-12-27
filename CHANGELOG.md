@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.431.0] - 2026-12-28
+
+- **新增 `/connz` 排序、订阅详情与过滤（S66）**：`ConnzSort`/`decode_connz_sort` 实现上游全部排序选项（cid/start 升序、uptime/reason 升序、其余降序；平局按 cid 规则）、`sort=stop|reason` 仅 `state=closed` 校验与 `invalid sorting option: <value>` 400 文本；`ConnzSubsMode`/`decode_connz_subs` 支持 `subs=detail`（大小写不敏感）；`ConnzEntry`/`connz_sort_entries` 统一排序键；`connz_subscription_detail`/`connz_add_subscriptions` 输出 `subject`/`qgroup`/`sid`/`msgs`/`max`/`cid`；`connz_matches_filters` 支持 `user`/`acc` 过滤（开放连接 `$G`、关闭全局账户无 acc、`raw_auth_user`）。`ClosedClientRecord` 保存 `ClientSubscriptionSnapshot`，开放与关闭连接均支持订阅详情。
+- **验证**：`tests/websocket.rs` 31→32 集成：`connz_sort_subscriptions_detail_and_filters_match_reference_nats_server` 使用官方 async-nats 0.53 客户端，三用户 carol/bob/alice 按 cid 顺序创建 1/2/3 个订阅（含队列与 `unsubscribe_after(2)`），经 denied sentinel 屏障后发布 3×5、2×2、1×3 字节消息并收齐。17 个 normalized events 与官方 nats-server v2.15.4 Windows 进程一致：cid/msgs_from/msgs_to/bytes_from/bytes_to/subs/uptime 排序、subs=detail、user/acc/未知 acc、非法 sort 400、open sort=stop 400、关闭 detail/reason/stop/closed acc。库单元保持 65；总 Rust **459 passed / 0 failed**；参考差分 **308 passed / 0 failed，869 normalized events**（raw2 + official async-nats 306，S40–S325、S47–S66）；66 场景 / 330 图。fmt/clippy/release build 通过；全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s459-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.431.0/native-windows/`。
+- **边界**：`pending_bytes` 固定 0、rtt 字段未实现，sort=pending/rtt 仅零值/平局语义；sort=last/idle/start 未单独官方差分；订阅详情数组为候选插入顺序而非 Go map 顺序；`acc` 仅当前单账户，无 mqtt_client/filter_subject、多账户/JWT/SYS 过滤；其余 P0 仍未完成；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.430.0] - 2026-12-28
 
 - **新增关闭连接环形缓冲与 `/connz` state 过滤（S65）**：`ServerConfig.max_closed_clients`（默认 10000，配置 0 回落默认）；`State.closed_clients: VecDeque<ClosedClientRecord>` 固定容量环形快照；`ClosedReason`/`ClosedClientRecord`/`finalize_closed_client`/`push_closed_client` 在正常关闭、认证失败、`max_connections` 拒绝、TCP TLS/pin/早期写失败、协议/载荷错误与 keepalive stale 等路径保存 `stop`、`reason`、当前订阅主题、统计、元数据与 `raw_auth_user` 尝试用户名（token 为 `[REDACTED]`）。`/connz` 支持 `state=closed|any|all`，保持默认 ByCid 排序、`cid > 0` 强制 `limit=1`、过滤后 `total` 再分页；`state=any&cid=` 在开放命中时只返回开放记录；开放/关闭记录的 `subscriptions_list` 仅在列表非空时输出。监控 cid 显示统一加 5，`/connz?cid=` 反查内部 cid，对齐上游首个外部客户端 cid=5。

@@ -3,6 +3,15 @@
 验证日期：2026-12-28（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.431.0（/connz 排序、订阅详情与 user/acc 过滤，S66）
+
+- 代码：`ConnzSort`/`decode_connz_sort` 实现 14 个排序选项、方向与 cid 平局规则；`ConnzSubsMode`/`decode_connz_subs` 支持 `subs=detail`；`ConnzEntry`/`connz_sort_entries` 统一排序键；`connz_subscription_detail`/`connz_add_subscriptions` 输出 `subject`/`qgroup`/`sid`/`msgs`/`max`/`cid`；`connz_matches_filters` 执行 `user`/`acc` 过滤；`ClosedClientRecord` 保存 `ClientSubscriptionSnapshot`；`sort=stop|reason` 仅 `state=closed`，无效 sort 返回上游 400 文本。
+- 测试：`tests/websocket.rs` 新增 `connz_sort_subscriptions_detail_and_filters_match_reference_nats_server`。三用户 carol/bob/alice 按顺序连接（1/2/3 个订阅，含队列订阅与 `unsubscribe_after(2)`），通过 denied sentinel 屏障确认订阅注册，再发布 3×5、2×2、1×3 字节消息并等待收齐。共有 17 个 normalized events：cid/msgs_from/msgs_to/bytes_from/bytes_to/subs/uptime 排序、`subs=detail`、`user`/`acc` 过滤、未知 acc、非法 sort 400、open `sort=stop` 400、关闭连接的 detail/reason/stop/closed acc；与官方 async-nats 0.53 和官方 nats-server v2.15.4 Windows 进程一致。
+- 环境：原生 Windows（rustc/cargo 1.101.0），无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s459-runtime`。
+- 结果：库单元 65、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 32、main 0；总 **459 passed / 0 failed**；参考差分 **308 passed / 0 failed，869 normalized events**（raw2 + official async-nats 306，S40–S325、S47–S66）。fmt/clippy/release build 通过。
+- 证据：`artifacts/verification/v0.431.0/native-windows/`（all-rust-tests、fmt、clippy、release-build、native-environment）。
+- 边界：`pending_bytes` 固定 0、rtt 字段未实现，sort=pending/rtt 仅零值/平局语义；sort=last/idle/start 未单独官方差分；详情数组顺序为候选插入顺序而非 Go map；`acc` 仅当前单账户，无 mqtt_client/filter_subject、多账户/JWT/SYS 过滤；其余 P0 未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.430.0（关闭连接环形缓冲与 /connz state 过滤，S65）
 
 - 代码：`ServerConfig.max_closed_clients`（默认 10000、配置 0 回落默认）；`State.closed_clients: VecDeque<ClosedClientRecord>`；`ClosedReason`/`ClosedClientRecord`/`finalize_closed_client`/`push_closed_client` 保存关闭时间、原因、订阅主题、统计、元数据与 `raw_auth_user` 尝试用户名；`decode_connz_state`/`connz_open_entry`/`connz_closed_entry` 支持 `/connz?state=closed|any|all`，保持 ByCid 排序、`cid>0` 强制 `limit=1`、过滤后 `total` 再分页；开放/关闭 `subscriptions_list` 仅在非空时输出；`display_client_cid`/`internal_client_cid` 使显示 cid 从 5 起并支持 `cid=` 过滤；`max_connections` 拒绝也记录 `Maximum Connections Exceeded`。

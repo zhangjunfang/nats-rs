@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.430.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.431.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -140,7 +140,8 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 | S62 TLS min_version 协议版本下限 | `server/opts.go:parseTLS` 的 `min_version`/`parseTLSVersion`/`tlsVersionFromString`（仅字符串 1.0–1.3，<1.2 拒绝）；`buildTLSConfig` 的 `tc.MinVersion`；未配置 Go 默认下限 TLS1.2 | `src/config.rs:TlsConfig.min_version/TlsMinVersion/parse_tls_block`；`src/tls.rs:build_tls` 的 `with_protocol_versions`（Tls13→`[TLS13]`，其余 `[TLS12,TLS13]`） | `tests/websocket.rs` 28 集成（min13/min12/default × 官方 async-nats 标准连接 + rustls TLS1.2/1.3 探测，9 events 官方进程差分）；config 单元测试 | 9 events 全一致：min13 TLS1.2 失败/TLS1.3 成功；min12 与 default TLS1.2/TLS1.3 均成功；标准客户端三配置均成功 | **部分对齐**：仅 TCP 客户端 `min_version` 1.2/1.3；websocket.tls 复用 builder 未单独差分；无 cipher_suites/curve_preferences/allow_insecure_cipher_suites/TLS1.0/1.1/动态 reload/route/leaf/gateway/MQTT TLS/OCSP/CRL；不是完整 1:1 |
 | S63 bcrypt 密码/Token 认证与 connz token 脱敏 | `server/auth.go` 的 `validBcryptPrefix`/`isBcrypt`/`comparePasswords`（users/token/simple password）；`client.getRawAuthUser` 对 token 返回 `[REDACTED]` | `src/config.rs:is_bcrypt_hash/password_matches`（bcrypt 0.15.1 + constant_time_eq）、`authenticate`/`authorized_user_name` 的 users/token/simple 路径、token 脱敏分支 | `tests/websocket.rs` 29 集成（users `$2b$`、simple `$2a$`、token `$2y$`，正确/错误连接与 connz，9 events 官方进程差分）；config 单元测试 | 9 events 全一致：正确连接 ok、connz 用户名或 `[REDACTED]`、错误凭证 AuthorizationViolation | **部分对齐**：仅 users/simple password/token；无 cluster/gateway/route/leaf 密码/JWT/operator/auth callout/明文密码警告/动态 reload；WebSocket 复用但 S63 官方差分仅 TCP；不是完整 1:1 |
 | S64 WebSocket advertise 配置/启动校验与 /varz 投影 | `server/opts.go:websocket advertise`；`server/websocket.go:wsStart` 的 getConnectURLs；`server/server.go:getConnectURLs/parseHostPort`；`monitor.go:WebsocketOptsVarz.Advertise`；单机 `s.info.WSConnectURLs` 为空 | `src/config.rs:WebsocketConfig.advertise/parse_websocket_block`；`src/server.rs:websocket_connect_urls/websocket_advertise_url/join_host_port` 启动校验、`websocket_varz_json` advertise 投影 | `tests/websocket.rs` 30 集成（advertise host-only/host:port/未配置；WS/TCP INFO connect_urls 空；/varz，9 events 官方进程差分）；WebSocket config 测试 | 9 events 全一致：WS/TCP `connect_urls` 空、`websocket.advertise` 值/省略、顶层 `ws_connect_urls`/`connect_urls` Null；候选非法 advertise 启动返回 InvalidInput | **部分对齐**：仅配置/启动校验/varz + 单机 INFO 行为；无 cluster/route/leaf ws_connect_urls 传播、host 0.0.0.0 非本地 IP 枚举、异步 INFO 更新、lame-duck 清除；不是完整 1:1 |
-| S65 关闭连接环形缓冲与 /connz state 过滤 | `server/opts.go:max_closed_clients`；`server/const.go:DEFAULT_MAX_CLOSED_CLIENTS`；`server/ring.go`；`server/server.go:saveClosedClient`；`server/monitor.go:Connz/decodeState/getRawAuthUser/ClosedState`；cid 内部偏移 | `src/config.rs:max_closed_clients`；`src/server.rs:State.closed_clients`、`ClosedReason`/`ClosedClientRecord`/`finalize_closed_client`/`push_closed_client`、`decode_connz_state`/`connz_open_entry`/`connz_closed_entry`、`raw_auth_user`、`display_client_cid`/`internal_client_cid` | `tests/websocket.rs` 31 集成（max_closed_clients=2 环形/订阅/stat/auth、closed/any/all、cid 过滤/分页、认证失败/尝试用户名、非法 state 400；max_connections=1/max_closed_clients=1 拒绝记录；9 events 官方进程差分）；config 默认/解析/0 归一化 | 9 events 全一致：cid 5 起、关闭记录 reason/stop/subscriptions/auth、any/all 混合、未知 cid 空、limit=1、400 文本；候选 pending_bytes 固定0，无 rtt/name_tag/account 等 | **部分对齐**：只覆盖当前关闭原因路径与内存环形；pending_bytes 固定0，无 rtt/sort/filter/subs=detail/持久化/$SYS断连事件，WebSocket upgrade 前失败不记录；不是完整 1:1 |
+| S65 关闭连接环形缓冲与 /connz state 过滤 | `server/opts.go:max_closed_clients`；`server/const.go:DEFAULT_MAX_CLOSED_CLIENTS`；`server/ring.go`；`server/server.go:saveClosedClient`；`server/monitor.go:Connz/decodeState/getRawAuthUser/ClosedState`；cid 内部偏移 | `src/config.rs:max_closed_clients`；`src/server.rs:State.closed_clients`、`ClosedReason`/`ClosedClientRecord`/`finalize_closed_client`/`push_closed_client`、`decode_connz_state`/`connz_open_entry`/`connz_closed_entry`、`raw_auth_user`、`display_client_cid`/`internal_client_cid` | `tests/websocket.rs` 31 集成（max_closed_clients=2 环形/订阅/stat/auth、closed/any/all、cid 过滤/分页、认证失败/尝试用户名、非法 state 400；max_connections=1/max_closed_clients=1 拒绝记录；9 events 官方进程差分）；config 默认/解析/0 归一化 | 9 events 全一致：cid 5 起、关闭记录 reason/stop/subscriptions/auth、any/all 混合、未知 cid 空、limit=1、400 文本；候选 pending_bytes 固定0，无 rtt/name_tag/account 等 | **部分对齐**：只覆盖当前关闭原因路径与内存环形；pending_bytes 固定0，无 rtt/name_tag/account/持久化/$SYS断连事件，WebSocket upgrade 前失败不记录；sort/filter/subs=detail 由 S66 补齐；不是完整 1:1 |
+| S66 /connz 排序、订阅详情与 user/acc 过滤 | `server/monitor_sort_opts.go` 全部 sort 选项/方向/cid 平局；`server/monitor.go:decodeSubs/SubDetail/Connz(user,acc)`；`ByStop/ByReason` 仅 closed | `ConnzSort`/`decode_connz_sort`、`ConnzSubsMode`/`decode_connz_subs`、`ConnzEntry`、`connz_sort_entries`、`connz_subscription_detail`、`connz_add_subscriptions`、`connz_matches_filters`；`ClosedClientRecord` 的 `ClientSubscriptionSnapshot` | `tests/websocket.rs` 32 集成（三用户/不同订阅与消息字节计数；cid/msgs_from/msgs_to/bytes_from/bytes_to/subs/uptime 排序、subs=detail、user/acc、非法 sort 与 open sort=stop 400、closed detail/reason/stop/closed acc；17 events 官方进程差分） | 17 events 全一致：排序顺序与平局、detail 的 subject/qgroup/sid/msgs/max/cid、user/acc 过滤、400 文本；pending_bytes=0、rtt 未实现 | **部分对齐**：sort=pending/rtt 仅零值语义，sort=last/idle/start 未单独差分；详情数组为候选插入顺序；acc 仅当前单账户；无 mqtt_client/filter_subject；不是完整 1:1 |
 
 ## 逐场景证据索引
 
@@ -883,13 +884,21 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - 托管CI：最终 `main` run 52188370577 与标签 `v0.430.0` run 52188379911 均成功（原生 Windows，无 WSL/Kiri）；本机 release 构建 `nats-rs 0.430.0` 通过（4,204,544 字节）。
 - 明确差异：`pending_bytes` 固定 0；无 rtt/name_tag/account/subs=detail/sort/user/acc/mqtt_client/filter_subject、无关闭记录持久化与 `$SYS` disconnect 事件；WebSocket upgrade 前失败不记录；关闭原因只覆盖已实现路径；cid 偏移只对齐当前单机内部客户端基线；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
 
+### S66
+
+- 上游：`server/monitor_sort_opts.go` 的 14 个 `SortOpt`（cid/start 升序、uptime/reason 升序、其余降序；平局 cid 规则；stop/reason 仅 closed）；`server/monitor.go:decodeSubs` 的 `detail`、`SubDetail` 字段、`Connz` 的 user/acc 过滤；全局账户关闭记录不保存 `acc` 的语义。
+- Rust：`ConnzSort`/`decode_connz_sort`、`ConnzSubsMode`/`decode_connz_subs`、`ConnzEntry`、`connz_sort_entries`、`connz_subscription_detail`、`connz_add_subscriptions`、`connz_matches_filters`；`ClosedClientRecord` 保存 `ClientSubscriptionSnapshot`；开放/关闭连接均支持 `subs=detail`；`user` 使用 `raw_auth_user`。
+- 图与说明：[S66-connz-sort-subscriptions-filters.md](scenarios/S66-connz-sort-subscriptions-filters.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
+- 验证：`tests/websocket.rs` 31→32 集成；`connz_sort_subscriptions_detail_and_filters_match_reference_nats_server` 三用户场景共 17 events，官方 async-nats 与官方 nats-server v2.15.4 进程逐事件一致；库单元保持 65、总 459、参考差分 308/869；原生 Windows 全量通过，使用全新工作区干净 TEMP/TMP，无 WSL/Kiri。
+- 明确差异：`pending_bytes` 固定 0、rtt 字段未实现，sort=pending/rtt 仅零值/平局语义；sort=last/idle/start 未单独官方差分；详情数组顺序为候选插入顺序而非 Go map；acc 仅当前单账户，无 mqtt_client/filter_subject、多账户/JWT/SYS 过滤；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
+
 ## 非场景性的版本追踪
 
 | 要求 | 实现/证据 |
 |---|---|
-| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.430.0`；`VERSION` 文件同步为 `0.430.0` |
+| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.431.0`；`VERSION` 文件同步为 `0.431.0` |
 | 上游目标版本 | `TARGET_NATS_VERSION="2.15.4"`，`INFO.version="2.15.4"` |
-| Git 标签 | `v0.430.0`（v0.1.0 至 v0.429.0 历史标签保留） |
+| Git 标签 | `v0.431.0`（v0.1.0 至 v0.430.0 历史标签保留） |
 | 变更记录 | [CHANGELOG.md](../CHANGELOG.md) |
 | 文档同步检查 | `scripts/check-version.sh` 校验 Cargo/VERSION/CHANGELOG/文档存在同一版本 |
 | 干净环境证据 | [verification.md](verification.md)；`artifacts/verification/v0.54.0/`；旧版本证据保留于各自版本目录 |
@@ -2253,4 +2262,5 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S63 图表补充（v0.428.0 bcrypt 密码/Token 认证）**：新增 [S63 bcrypt 密码/Token 认证](scenarios/S63-bcrypt-password-auth.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 62→63、图 310→315；真实新增 websocket 集成 1。
 - **S64 图表补充（v0.429.0 WebSocket advertise）**：新增 [S64 WebSocket advertise](scenarios/S64-websocket-advertise.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 63→64、图 315→320；真实新增 websocket 集成 1。
 - **S65 图表补充（v0.430.0 关闭连接环形缓冲与 /connz state）**：新增 [S65 关闭连接环形缓冲与 /connz](scenarios/S65-closed-clients-connz.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 64→65、图 320→325；真实新增 websocket 集成 1。
-- **当前验证基线**：`nats-rs 0.430.0`；Rust 总 **458 passed / 0 failed**；参考差分 **307 passed / 0 failed，852 normalized events**（raw2 + official async-nats 305，S40–S325、S47–S65）；65 场景 / 325 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 52188370577 与标签 `v0.430.0` run 52188379911 均成功；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。
+- **S66 图表补充（v0.431.0 /connz 排序、订阅详情与过滤）**：新增 [S66 /connz 排序、订阅详情与过滤](scenarios/S66-connz-sort-subscriptions-filters.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 65→66、图 325→330；真实新增 websocket 集成 1。
+- **当前验证基线**：`nats-rs 0.431.0`；Rust 总 **459 passed / 0 failed**；参考差分 **308 passed / 0 failed，869 normalized events**（raw2 + official async-nats 306，S40–S325、S47–S66）；66 场景 / 330 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI 结果在版本记录后更新；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。

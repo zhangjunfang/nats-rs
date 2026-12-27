@@ -1,6 +1,6 @@
-# 架构与并发模型（v0.430.0）
+# 架构与并发模型（v0.431.0）
 
-> 当前增量为 v0.430.0（S65）：`ServerConfig.max_closed_clients` 与 `State.closed_clients` 环形快照保存关闭连接；`ClosedReason`/`ClosedClientRecord`/`finalize_closed_client` 记录 `stop`、`reason`、订阅列表、统计与 `getRawAuthUser` 语义的尝试用户名。`/connz` 支持 `state=closed`、`state=any`/`all`，默认 `ByCid` 排序、`cid > 0` 强制 `limit=1`、过滤后 `total` 再分页；开放与关闭记录的 `subscriptions_list` 仅在非空时输出。监控 cid 统一加 5 显示，`/connz?cid=` 反查内部 cid。`pending_bytes` 仍固定 0，无 rtt/name_tag/account/sort/filter/subs=detail 与关闭记录持久化。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
+> 当前增量为 v0.431.0（S66）：`/connz` 支持上游全部排序选项的方向与 cid 平局规则、`sort=stop|reason` 仅 `state=closed` 校验、`subs=detail` 订阅详情（`subject`/`qgroup`/`sid`/`msgs`/`max`/`cid`）、`user`/`acc` 过滤和 400 文本错误。`ConnzEntry` 承载排序键，`ConnzSort`/`decode_connz_sort`、`ConnzSubsMode`/`decode_connz_subs`、`connz_sort_entries`、`connz_subscription_detail`、`connz_matches_filters` 实现查询；`ClosedClientRecord` 保存 `ClientSubscriptionSnapshot` 以支持开放/关闭连接详情快照。`pending_bytes` 固定 0、rtt 未实现，`sort=pending`/`rtt` 仅按零值/平局语义；详情数组顺序为候选插入顺序。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
 
 ## 模块
 
@@ -15,7 +15,7 @@
 | `src/subject.rs` | 订阅主题、字面发布主题校验（含 `*`、`>` 的整 token 规则）。 |
 | `src/sublist.rs` | 主题 token trie（`next`/`pwc`/`fwc`/`psubs`/按队列名分组的 `qsubs`）；literal subject front cache、count/inserts/removes/matches/cache_hits/genid、`SublistStats`、单条/批量移除的缓存失效。 |
 | `src/websocket.rs` | RFC 6455 HTTP Upgrade 握手、Sec-WebSocket-Accept、HTTP 错误响应、Nats-No-Masking、Origin 解析与 same_origin/allowed_origins 校验、101 自定义响应头、Cookie 头解析（`Upgraded.cookies`）、permessage-deflate 协商与 flate2 压缩/解压（无上下文接管，压缩上限 `min(max_payload*8,64MiB)`/解压上限 max_payload）、读帧校验/解掩码/分片、Ping/Pong/Close 控制帧、未掩码二进制写帧；入/出站 duplex 泵与 WsIo 启停。 |
-| `src/server.rs` | TCP/WebSocket 监听、连接任务与传输升级；全局 `ServerShared.tls` 与独立 `websocket_tls`；`allow_non_tls` 时 `client_task` 以 peek 首字节分流 TLS/明文，`used_tls` 控制 peer cert/pin/INFO 行为；`handshake_first_fallback` 时 `peek` 等待首包，超时以 `tls_first_override=false` 重建 INFO 后进入 legacy 路径；WS 启动时校验 `advertise`/计算单机 connect URLs（不向单机 INFO 发布）；全局 TCP 路径执行 pinned_certs 校验；CONNECT 时执行 users + TLS map/bcrypt 映射；保留连接类型限制/权限/keepalive/路由/监控；`info_bytes_at` 按 allow_non_tls/tls_first_override 输出 tls_required/tls_available，tls_verify 取全局 TLS；`websocket_varz_json` 输出 `advertise`/`tls_map`/`tls_pinned_certs`；`ClosedReason`/`ClosedClientRecord`/`finalize_closed_client` 与 `State.closed_clients` 环形快照，`connz_json`/`connz_open_entry`/`connz_closed_entry`/`decode_connz_state` 的 `state=closed/any/all`、cid 显示偏移与分页；`accept_client_tls`/`websocket_accept_loop`/`websocket_client_task`/`register_client`/`run_client_session`。 |
+| `src/server.rs` | TCP/WebSocket 监听、连接任务与传输升级；全局 `ServerShared.tls` 与独立 `websocket_tls`；`allow_non_tls` 时 `client_task` 以 peek 首字节分流 TLS/明文，`used_tls` 控制 peer cert/pin/INFO 行为；`handshake_first_fallback` 时 `peek` 等待首包，超时以 `tls_first_override=false` 重建 INFO 后进入 legacy 路径；WS 启动时校验 `advertise`/计算单机 connect URLs（不向单机 INFO 发布）；全局 TCP 路径执行 pinned_certs 校验；CONNECT 时执行 users + TLS map/bcrypt 映射；保留连接类型限制/权限/keepalive/路由/监控；`info_bytes_at` 按 allow_non_tls/tls_first_override 输出 tls_required/tls_available，tls_verify 取全局 TLS；`websocket_varz_json` 输出 `advertise`/`tls_map`/`tls_pinned_certs`；`ClosedReason`/`ClosedClientRecord`/`finalize_closed_client` 与 `State.closed_clients` 环形快照，`ConnzSort`/`ConnzSubsMode`/`ConnzEntry`/`connz_sort_entries`/`connz_subscription_detail`/`connz_matches_filters` 与 `connz_json`/`connz_open_entry`/`connz_closed_entry`/`decode_connz_state` 的 `state=closed/any/all`、全部 sort 方向、`subs=detail`、`user`/`acc` 过滤、cid 显示偏移与分页；`accept_client_tls`/`websocket_accept_loop`/`websocket_client_task`/`register_client`/`run_client_session`。 |
 
 ## 运行时结构
 
@@ -113,7 +113,8 @@ Arc<ServerShared>
 | `client.mperms/checkDenySub` | `PermissionsConfig::denies_delivery_with_queue`，在 `State::deliver` 中传入 `subscription.queue` 检查 |
 | `c.replies` / `responseAllowed` / `deliverMsg` 动态 reply 记录 | `PermissionState.replies`、`track_response_permission`、`allows_publish_or_response`；`is_js_api_request` 排除 `$JS.API` 与 `$JS.<domain>.API` |
 | `opts.Websocket.Advertise` / `getConnectURLs` / `parseHostPort` / `WebsocketOptsVarz.Advertise` | `WebsocketConfig.advertise`、`websocket_connect_urls`/`websocket_advertise_url`/`join_host_port`（启动校验）、`websocket_varz_json` advertise 投影；单机 WS INFO 不发布 `connect_urls` |
-| `opts.MaxClosedClients` / `closedRingBuffer` / `saveClosedClient` / `Connz(state)` / `getRawAuthUser` / cid | `ServerConfig.max_closed_clients`、`State.closed_clients`、`ClosedReason`/`ClosedClientRecord`/`finalize_closed_client`、`connz_json` 的 `state=closed/any/all`、`display_client_cid`/`internal_client_cid`；`pending_bytes` 固定 0 且无 rtt/sort/filter |
+| `opts.MaxClosedClients` / `closedRingBuffer` / `saveClosedClient` / `Connz(state)` / `getRawAuthUser` / cid | `ServerConfig.max_closed_clients`、`State.closed_clients`、`ClosedReason`/`ClosedClientRecord`/`finalize_closed_client`、`connz_json` 的 `state=closed/any/all`、`display_client_cid`/`internal_client_cid`；`pending_bytes` 固定 0 且无 rtt/name_tag/account；sort/filter/subs=detail 由 S66 补齐 |
+| `monitor_sort_opts.go` / `decodeSubs` / `SubDetail` / `Connz(user,acc)` | `ConnzSort`/`decode_connz_sort`、`ConnzSubsMode`/`decode_connz_subs`、`ConnzEntry`、`connz_sort_entries`、`connz_subscription_detail`、`connz_matches_filters`；`ClientSubscriptionSnapshot` |
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `TLSHandshakeFirstFallback` / `tc.MinVersion` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,handshake_first_fallback,min_version,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
@@ -536,11 +537,11 @@ Arc<ServerShared>
 - **监控 HTTP**：只支持明文 HTTP 的 `/healthz`（默认 ok；自 v0.22 支持 7 个布尔查询参数的
   ParseBool 校验、stream/consumer 关系 400 JSON、JS 开启时 default account `$G` 与内存 stream
  的 404 错误投影、details 错误结构）、`/varz` 声明字段子集、`/connz` 默认列表与
-  `subs/offset/limit/cid` 与 `state=open|closed|any|all`（自 v0.26 增加 `auth=1/true` 的 `authorized_user`：users/simple
+  `subs/offset/limit/cid/sort/user/acc` 与 `state=open|closed|any|all`；`subs=detail` 输出订阅详情，`sort` 实现全部选项方向及 `stop`/`reason` 仅 closed 校验；自 v0.26 增加 `auth=1/true` 的 `authorized_user`：users/simple
   用户名匹配、no_auth_user 空凭据回退为配置用户名、token 认证为 `[REDACTED]`；无
   auth/auth=0 省略；非法 auth 400 text/plain Go 文案；S65 增加关闭连接环、尝试用户名、
-  cid=0.. 显示偏移、默认 ByCid 排序与关闭记录分页；pending_bytes 仍固定 0，无 rtt/name_tag/account、
-  subs=detail、sort、user/acc/mqtt_client/filter_subject）；
+  cid=0.. 显示偏移、默认 ByCid 排序与关闭记录分页；pending_bytes 仍固定 0，无 rtt/name_tag/account/mqtt_client/filter_subject；
+  sort=last/idle/start 未单独差分、sort=pending/rtt 仅零值语义、详情顺序为插入顺序）；
   自 v0.24 支持单节点空拓扑 `/routez`（server_id/server_name/now/
   num_routes0/routes[]）、`/gatewayz`（outbound_gateways/inbound_gateways 空 maps，无 server_name）、
   `/leafz`（leafnodes0/leafs[]，无 server_name），空拓扑下查询参数无额外字段；自 v0.25 支持

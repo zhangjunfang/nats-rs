@@ -2,12 +2,19 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.430.0）
+## 已验证基线（v0.431.0）
 
-- Rust 测试 **458** 通过；参考差分 **307** 测试 / **852** normalized events；官方 async-nats harness **305** 个，S40–S325、S47–S65。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
+- Rust 测试 **459** 通过；参考差分 **308** 测试 / **869** normalized events；官方 async-nats harness **306** 个，S40–S325、S47–S66。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
 - 官方 reference 固定 nats-server v2.15.4 Windows 原生 exe，SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`。
-- 原生 Windows 干净证据在 `artifacts/verification/v0.430.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s458-runtime`；无 WSL/Kiri）。
+- 原生 Windows 干净证据在 `artifacts/verification/v0.431.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s459-runtime`；无 WSL/Kiri）。
 - v0.413.1 仅修复 v0.413.0 托管 CI 暴露的既有 background push 持久化测试竞态（ack_wait 250ms→2s，快照轮询上限 10s→15s），生产代码不变；能力边界与 S48 里程碑相同。
+
+### 里程碑（S66，/connz 排序、订阅详情与 user/account 过滤）
+
+- **目标**：实现上游 `/connz` 全部排序选项的方向与 cid 平局规则、`sort=stop|reason` 仅 closed 校验、`subs=detail` 订阅详情、`user`/`acc` 过滤及对应 400 文本；不实现 pending_bytes/RTT 真实排序、多账户/`mqtt_client`/`filter_subject` 过滤或 go map 详情顺序。
+- **实现**：`ConnzSort`/`decode_connz_sort`、`ConnzSubsMode`/`decode_connz_subs`、`ConnzEntry`、`connz_sort_entries`、`connz_subscription_detail`、`connz_add_subscriptions`、`connz_matches_filters`；`ClosedClientRecord` 保存 `ClientSubscriptionSnapshot`；开放/关闭连接均支持 `subs=detail`；user/acc 过滤覆盖开放与关闭记录。
+- **验证**：新增 1 个 websocket 集成（三用户 carol/bob/alice、不同连接顺序/订阅数/收发改写与字节计数；`sort` cid/msgs_from/msgs_to/bytes_from/bytes_to/subs/uptime、`subs=detail`、user/acc 过滤、非法 sort 400、open sort=stop 400、关闭连接 detail/reason/stop/closed acc，共 17 events，与官方 nats-server v2.15.4 进程一致）；库单元保持 65、WebSocket 31→32，总 459、ref 308/869、66 场景/330 图。
+- **边界**：pending_bytes 固定 0、rtt 字段未实现，sort=pending/rtt 仅零值/平局语义；sort=last/idle/start 未单独差分；详情数组为候选插入顺序而非 Go map 顺序；acc 仅当前单账户；不实现 mqtt_client/filter_subject；**1.0 未达到**。
 
 ### 里程碑（S65，关闭连接环形缓冲与 /connz state 过滤）
 

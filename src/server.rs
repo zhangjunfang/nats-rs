@@ -1,3 +1,4 @@
+use std::cmp::Ordering as CmpOrdering;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::fmt;
 use std::io;
@@ -594,6 +595,15 @@ impl ClosedReason {
     }
 }
 
+#[derive(Clone)]
+struct ClientSubscriptionSnapshot {
+    subject: String,
+    queue: Option<String>,
+    sid: String,
+    delivered: u64,
+    max: u64,
+}
+
 /// Snapshot retained by the fixed-size closed-client ring for
 /// `/connz?state=closed` and `/connz?state=any`.
 #[derive(Clone)]
@@ -616,13 +626,13 @@ struct ClosedClientRecord {
     lang: Option<String>,
     version: Option<String>,
     authorized_user: Option<String>,
-    subscriptions_list: Vec<String>,
+    subscriptions: Vec<ClientSubscriptionSnapshot>,
 }
 
 impl ClosedClientRecord {
     fn from_client(
         client: &ClientShared,
-        subscriptions_list: Vec<String>,
+        subscriptions: Vec<ClientSubscriptionSnapshot>,
         reason: ClosedReason,
         stop_wall: SystemTime,
     ) -> Self {
@@ -660,7 +670,7 @@ impl ClosedClientRecord {
             lang: meta.lang.filter(|value| !value.is_empty()),
             version: meta.version.filter(|value| !value.is_empty()),
             authorized_user: client.raw_auth_user(),
-            subscriptions_list,
+            subscriptions,
         }
     }
 }
@@ -1947,7 +1957,7 @@ async fn write_loop<W: AsyncWrite + Send + Unpin + 'static>(
     let _ = writer.shutdown().await;
 }
 
-fn client_subscription_subjects(state: &State, client_id: u64) -> Vec<String> {
+fn client_subscription_snapshots(state: &State, client_id: u64) -> Vec<ClientSubscriptionSnapshot> {
     let Some(record) = state.clients.get(&client_id) else {
         return Vec::new();
     };
@@ -1955,7 +1965,13 @@ fn client_subscription_subjects(state: &State, client_id: u64) -> Vec<String> {
         .sub_order
         .iter()
         .filter_map(|sub_id| state.subs.get(sub_id))
-        .map(|subscription| subscription.subject.clone())
+        .map(|subscription| ClientSubscriptionSnapshot {
+            subject: subscription.subject.clone(),
+            queue: subscription.queue.clone(),
+            sid: subscription.sid.clone(),
+            delivered: subscription.delivered,
+            max: subscription.max,
+        })
         .collect()
 }
 
@@ -1974,9 +1990,8 @@ fn push_closed_client(state: &mut State, record: ClosedClientRecord, max: usize)
 /// the lifecycle paths represented by this subset.
 fn finalize_closed_client(shared: &ServerShared, client: &ClientShared, reason: ClosedReason) {
     let mut state = lock_state(&shared.state);
-    let subscriptions_list = client_subscription_subjects(&state, client.id);
-    let record =
-        ClosedClientRecord::from_client(client, subscriptions_list, reason, SystemTime::now());
+    let subscriptions = client_subscription_snapshots(&state, client.id);
+    let record = ClosedClientRecord::from_client(client, subscriptions, reason, SystemTime::now());
     state.clear_client_subs(client.id);
     state.clients.remove(&client.id);
     push_closed_client(&mut state, record, shared.config.max_closed_clients);
@@ -9651,13 +9666,134 @@ fn decode_connz_state(query: &HashMap<String, String>) -> Result<ConnzStateFilte
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ConnzSubsMode {
+    None,
+    List,
+    Detail,
+}
+
+fn decode_connz_subs(query: &HashMap<String, String>) -> Result<ConnzSubsMode, String> {
+    let raw = query.get("subs").map(String::as_str).unwrap_or("");
+    if raw.eq_ignore_ascii_case("detail") {
+        return Ok(ConnzSubsMode::Detail);
+    }
+    Ok(if decode_query_bool(query, "subs")? {
+        ConnzSubsMode::List
+    } else {
+        ConnzSubsMode::None
+    })
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ConnzSort {
+    Cid,
+    Start,
+    Subs,
+    Pending,
+    MsgsTo,
+    MsgsFrom,
+    BytesTo,
+    BytesFrom,
+    Last,
+    Idle,
+    Uptime,
+    Stop,
+    Reason,
+    Rtt,
+}
+
+fn decode_connz_sort(query: &HashMap<String, String>) -> Result<ConnzSort, String> {
+    let raw = query.get("sort").map(String::as_str).unwrap_or("");
+    match raw {
+        "" | "cid" => Ok(ConnzSort::Cid),
+        "start" => Ok(ConnzSort::Start),
+        "subs" => Ok(ConnzSort::Subs),
+        "pending" => Ok(ConnzSort::Pending),
+        "msgs_to" => Ok(ConnzSort::MsgsTo),
+        "msgs_from" => Ok(ConnzSort::MsgsFrom),
+        "bytes_to" => Ok(ConnzSort::BytesTo),
+        "bytes_from" => Ok(ConnzSort::BytesFrom),
+        "last" => Ok(ConnzSort::Last),
+        "idle" => Ok(ConnzSort::Idle),
+        "uptime" => Ok(ConnzSort::Uptime),
+        "stop" => Ok(ConnzSort::Stop),
+        "reason" => Ok(ConnzSort::Reason),
+        "rtt" => Ok(ConnzSort::Rtt),
+        _ => Err(format!("invalid sorting option: {raw}")),
+    }
+}
+
+struct ConnzEntry {
+    cid: u64,
+    value: Value,
+    user: Option<String>,
+    account: Option<&'static str>,
+    subscriptions: usize,
+    pending_bytes: u64,
+    in_msgs: u64,
+    out_msgs: u64,
+    in_bytes: u64,
+    out_bytes: u64,
+    last_activity: SystemTime,
+    uptime: Duration,
+    idle: Duration,
+    stop: Option<SystemTime>,
+    reason: Option<&'static str>,
+    rtt_nanos: u64,
+}
+
+fn connz_subscription_detail(snapshot: &ClientSubscriptionSnapshot, display_cid: u64) -> Value {
+    let mut detail = serde_json::json!({
+        "subject": snapshot.subject.clone(),
+        "sid": snapshot.sid.clone(),
+        "msgs": snapshot.delivered,
+        "cid": display_cid,
+    });
+    if let Some(queue) = snapshot.queue.as_deref().filter(|value| !value.is_empty()) {
+        detail["qgroup"] = Value::String(queue.to_owned());
+    }
+    if snapshot.max > 0 {
+        detail["max"] = serde_json::json!(snapshot.max);
+    }
+    detail
+}
+
+fn connz_add_subscriptions(
+    info: &mut Value,
+    mode: ConnzSubsMode,
+    display_cid: u64,
+    subscriptions: &[ClientSubscriptionSnapshot],
+) {
+    if mode == ConnzSubsMode::None || subscriptions.is_empty() {
+        return;
+    }
+    match mode {
+        ConnzSubsMode::None => {}
+        ConnzSubsMode::List => {
+            let list: Vec<String> = subscriptions
+                .iter()
+                .map(|subscription| subscription.subject.clone())
+                .collect();
+            info["subscriptions_list"] = serde_json::json!(list);
+        }
+        ConnzSubsMode::Detail => {
+            let list: Vec<Value> = subscriptions
+                .iter()
+                .map(|subscription| connz_subscription_detail(subscription, display_cid))
+                .collect();
+            info["subscriptions_list_detail"] = serde_json::json!(list);
+        }
+    }
+}
+
 fn connz_open_entry(
     state: &State,
     record: &ClientRecord,
     now_instant: tokio::time::Instant,
     authorized_user: bool,
-    subscriptions: bool,
-) -> Value {
+    subscriptions_mode: ConnzSubsMode,
+) -> ConnzEntry {
     let client = &record.shared;
     let cid = display_client_cid(client.id);
     let last_in = *client
@@ -9670,6 +9806,14 @@ fn connz_open_entry(
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .clone();
+    let in_msgs = client.in_msgs.load(Ordering::Relaxed);
+    let out_msgs = client.out_msgs.load(Ordering::Relaxed);
+    let in_bytes = client.in_bytes.load(Ordering::Relaxed);
+    let out_bytes = client.out_bytes.load(Ordering::Relaxed);
+    let subscriptions = client_subscription_snapshots(state, client.id);
+    let user = client.raw_auth_user();
+    let uptime = now_instant.saturating_duration_since(client.start_instant);
+    let idle = now_instant.saturating_duration_since(last_in);
     let mut info = serde_json::json!({
         "cid": cid,
         "kind": "Client",
@@ -9678,14 +9822,14 @@ fn connz_open_entry(
         "port": client.peer.port(),
         "start": format_rfc3339(client.start_wall),
         "last_activity": format_rfc3339(last_wall),
-        "uptime": format_duration_seconds(now_instant.saturating_duration_since(client.start_instant)),
-        "idle": format_duration_seconds(now_instant.saturating_duration_since(last_in)),
+        "uptime": format_duration_seconds(uptime),
+        "idle": format_duration_seconds(idle),
         "pending_bytes": 0,
-        "in_msgs": client.in_msgs.load(Ordering::Relaxed),
-        "out_msgs": client.out_msgs.load(Ordering::Relaxed),
-        "in_bytes": client.in_bytes.load(Ordering::Relaxed),
-        "out_bytes": client.out_bytes.load(Ordering::Relaxed),
-        "subscriptions": record.sids.len(),
+        "in_msgs": in_msgs,
+        "out_msgs": out_msgs,
+        "in_bytes": in_bytes,
+        "out_bytes": out_bytes,
+        "subscriptions": subscriptions.len(),
     });
     if let Some(name) = meta.name.filter(|value| !value.is_empty()) {
         info["name"] = Value::String(name);
@@ -9697,26 +9841,40 @@ fn connz_open_entry(
         info["version"] = Value::String(version);
     }
     if authorized_user {
-        if let Some(user) = client.authorized_user() {
-            info["authorized_user"] = Value::String(user);
+        if let Some(user) = user.as_deref() {
+            info["authorized_user"] = Value::String(user.to_owned());
         }
     }
-    if subscriptions {
-        let list = client_subscription_subjects(state, client.id);
-        if !list.is_empty() {
-            info["subscriptions_list"] = serde_json::json!(list);
-        }
+    connz_add_subscriptions(&mut info, subscriptions_mode, cid, &subscriptions);
+    ConnzEntry {
+        cid: client.id,
+        value: info,
+        user,
+        account: Some("$G"),
+        subscriptions: subscriptions.len(),
+        pending_bytes: 0,
+        in_msgs,
+        out_msgs,
+        in_bytes,
+        out_bytes,
+        last_activity: last_wall,
+        uptime,
+        idle,
+        stop: None,
+        reason: None,
+        rtt_nanos: 0,
     }
-    info
 }
 
 fn connz_closed_entry(
     record: &ClosedClientRecord,
+    now: SystemTime,
     authorized_user: bool,
-    subscriptions: bool,
-) -> Value {
+    subscriptions_mode: ConnzSubsMode,
+) -> ConnzEntry {
+    let cid = display_client_cid(record.cid);
     let mut info = serde_json::json!({
-        "cid": display_client_cid(record.cid),
+        "cid": cid,
         "kind": "Client",
         "type": if record.is_websocket { "websocket" } else { "nats" },
         "ip": record.ip,
@@ -9732,7 +9890,7 @@ fn connz_closed_entry(
         "out_msgs": record.out_msgs,
         "in_bytes": record.in_bytes,
         "out_bytes": record.out_bytes,
-        "subscriptions": record.subscriptions_list.len(),
+        "subscriptions": record.subscriptions.len(),
     });
     if let Some(name) = record.name.as_deref() {
         info["name"] = Value::String(name.to_owned());
@@ -9748,22 +9906,66 @@ fn connz_closed_entry(
             info["authorized_user"] = Value::String(user.to_owned());
         }
     }
-    if subscriptions && !record.subscriptions_list.is_empty() {
-        info["subscriptions_list"] = serde_json::json!(record.subscriptions_list);
+    connz_add_subscriptions(&mut info, subscriptions_mode, cid, &record.subscriptions);
+    ConnzEntry {
+        cid: record.cid,
+        value: info,
+        user: record.authorized_user.clone(),
+        account: None,
+        subscriptions: record.subscriptions.len(),
+        pending_bytes: 0,
+        in_msgs: record.in_msgs,
+        out_msgs: record.out_msgs,
+        in_bytes: record.in_bytes,
+        out_bytes: record.out_bytes,
+        last_activity: record.last_activity_wall,
+        uptime: record.uptime,
+        idle: now
+            .duration_since(record.last_activity_wall)
+            .unwrap_or_default(),
+        stop: Some(record.stop_wall),
+        reason: Some(record.reason),
+        rtt_nanos: 0,
     }
-    info
+}
+
+fn connz_matches_filters(entry: &ConnzEntry, user: &str, account: &str) -> bool {
+    (user.is_empty() || entry.user.as_deref() == Some(user))
+        && (account.is_empty() || entry.account == Some(account))
+}
+
+fn connz_sort_entries(entries: &mut [ConnzEntry], sort: ConnzSort) {
+    entries.sort_by(|a, b| {
+        let primary = match sort {
+            ConnzSort::Cid | ConnzSort::Start => a.cid.cmp(&b.cid),
+            ConnzSort::Subs => b.subscriptions.cmp(&a.subscriptions),
+            ConnzSort::Pending => b.pending_bytes.cmp(&a.pending_bytes),
+            ConnzSort::MsgsTo => b.out_msgs.cmp(&a.out_msgs),
+            ConnzSort::MsgsFrom => b.in_msgs.cmp(&a.in_msgs),
+            ConnzSort::BytesTo => b.out_bytes.cmp(&a.out_bytes),
+            ConnzSort::BytesFrom => b.in_bytes.cmp(&a.in_bytes),
+            ConnzSort::Last => b.last_activity.cmp(&a.last_activity),
+            ConnzSort::Idle => b.idle.cmp(&a.idle),
+            ConnzSort::Uptime => a.uptime.cmp(&b.uptime),
+            ConnzSort::Stop => b.stop.cmp(&a.stop),
+            ConnzSort::Reason => a.reason.cmp(&b.reason),
+            ConnzSort::Rtt => b.rtt_nanos.cmp(&a.rtt_nanos),
+        };
+        if primary != CmpOrdering::Equal {
+            return primary;
+        }
+        match sort {
+            ConnzSort::Cid | ConnzSort::Start | ConnzSort::Uptime | ConnzSort::Reason => {
+                a.cid.cmp(&b.cid)
+            }
+            _ => b.cid.cmp(&a.cid),
+        }
+    });
 }
 
 fn connz_json(shared: &ServerShared, query: &HashMap<String, String>) -> Result<Value, String> {
     let authorized_user = decode_query_bool(query, "auth")?;
-    let subscriptions = if query
-        .get("subs")
-        .is_some_and(|value| value.eq_ignore_ascii_case("detail"))
-    {
-        return Err("subscriptions detail is not supported".to_owned());
-    } else {
-        decode_query_bool(query, "subs")?
-    };
+    let subscriptions = decode_connz_subs(query)?;
     let offset = decode_query_i64(query, "offset")?.max(0) as usize;
     let mut limit = decode_query_i64(query, "limit")?;
     if limit <= 0 {
@@ -9781,32 +9983,42 @@ fn connz_json(shared: &ServerShared, query: &HashMap<String, String>) -> Result<
     };
     let limit = limit as usize;
     let state_filter = decode_connz_state(query)?;
+    let sort = decode_connz_sort(query)?;
+    if sort == ConnzSort::Stop && state_filter != ConnzStateFilter::Closed {
+        return Err("sort by stop only valid on closed connections".to_owned());
+    }
+    if sort == ConnzSort::Reason && state_filter != ConnzStateFilter::Closed {
+        return Err("sort by reason only valid on closed connections".to_owned());
+    }
+    let user_filter = query.get("user").map(String::as_str).unwrap_or("");
+    let account_filter = query.get("acc").map(String::as_str).unwrap_or("");
     let state = lock_state(&shared.state);
     let now = SystemTime::now();
     let now_instant = tokio::time::Instant::now();
-    let mut entries: Vec<(u64, Value)> = Vec::new();
+    let mut entries: Vec<ConnzEntry> = Vec::new();
     if state_filter != ConnzStateFilter::Closed {
         if cid_requested > 0 {
             if let Some(internal) = cid_filter {
                 if let Some(record) = state.clients.get(&internal) {
-                    entries.push((
-                        internal,
-                        connz_open_entry(
-                            &state,
-                            record,
-                            now_instant,
-                            authorized_user,
-                            subscriptions,
-                        ),
-                    ));
+                    let entry = connz_open_entry(
+                        &state,
+                        record,
+                        now_instant,
+                        authorized_user,
+                        subscriptions,
+                    );
+                    if connz_matches_filters(&entry, user_filter, account_filter) {
+                        entries.push(entry);
+                    }
                 }
             }
         } else {
-            for (&cid, record) in &state.clients {
-                entries.push((
-                    cid,
-                    connz_open_entry(&state, record, now_instant, authorized_user, subscriptions),
-                ));
+            for record in state.clients.values() {
+                let entry =
+                    connz_open_entry(&state, record, now_instant, authorized_user, subscriptions);
+                if connz_matches_filters(&entry, user_filter, account_filter) {
+                    entries.push(entry);
+                }
             }
         }
     }
@@ -9820,20 +10032,20 @@ fn connz_json(shared: &ServerShared, query: &HashMap<String, String>) -> Result<
                 {
                     continue;
                 }
-                entries.push((
-                    record.cid,
-                    connz_closed_entry(record, authorized_user, subscriptions),
-                ));
+                let entry = connz_closed_entry(record, now, authorized_user, subscriptions);
+                if connz_matches_filters(&entry, user_filter, account_filter) {
+                    entries.push(entry);
+                }
             }
         }
     }
-    entries.sort_by_key(|(cid, _)| *cid);
+    connz_sort_entries(&mut entries, sort);
     let total = entries.len();
     let values: Vec<Value> = entries
         .into_iter()
         .skip(offset)
         .take(limit)
-        .map(|(_, value)| value)
+        .map(|entry| entry.value)
         .collect();
     Ok(serde_json::json!({
         "server_id": shared.server_id,

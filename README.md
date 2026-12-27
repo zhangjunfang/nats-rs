@@ -1,14 +1,14 @@
 # nats-rs
 
-用 Rust 实现的 NATS 服务器，当前版本 `v0.430.0`，以
+用 Rust 实现的 NATS 服务器，当前版本 `v0.431.0`，以
 [`nats-server v2.15.4`](https://github.com/nats-io/nats-server/releases/tag/v2.15.4)
 （提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）为逐场景行为基线。
 
-> **范围声明**：`v0.430.0` 已实现并差分验证六十五个核心场景：发布订阅与 headers、
+> **范围声明**：`v0.431.0` 已实现并差分验证六十六个核心场景：发布订阅与 headers、
 > 简单/多用户/单账户 NKey 公钥用户认证（每连接 nonce + Ed25519 签名，`no_auth_user` 支持 NKey；JWT/operator/多账户/creds 未实现）、users/simple password/token 的 bcrypt 哈希认证（`$2a$`/`$2b$`/`$2y$`，token connz 为 `[REDACTED]`）、每用户 publish/subscribe allow/deny（含投递期 deny、queue-qualified subscribe allow/deny 与通配队列名、投递期队列 deny）与 `allow_responses` 动态回复权限（max/TTL，普通投递路径）、TCP/WebSocket `allowed_connection_types` 限制、`verify_and_map` 证书 SAN 用户映射、`verify: "optional"` 与 TCP TLS `pinned_certs` SPKI 固定、
 > 服务端 PING/PONG keepalive、最大连接数与每连接最大订阅数、TLS/mTLS、TLS handshake-first（含 `auto`/fallback 等待与显式时长）、TLS `min_version` 协议下限（"1.2"/"1.3"）、`allow_non_tls` 明文/TLS 共用 TCP 监听、
 > WebSocket 客户端传输（ws/wss、专属 `websocket.tls` 证书与 INFO TLS 字段、RFC 6455 握手/掩码/分片/Ping-Pong/Close、Nats-No-Masking、same_origin/allowed_origins Origin 校验与自定义响应头、WS 专属 authorization/no_auth_user、user/pass/token cookie、auth_timeout、permessage-deflate 无上下文接管压缩、专属 ping_interval、`websocket.advertise` 启动校验与 `/varz` 投影；JWT cookie、集群/route 的 `ws_connect_urls`/`connect_urls` 传播、host `0.0.0.0` 的接口 IP 枚举等未实现）、
-> HTTP `/healthz`、`/varz`、`/connz` 运维监控（`/varz` 投影 websocket 配置对象，`/connz` 将 WebSocket 客户端标为 `type:"websocket"`，并支持 `max_closed_clients` 关闭连接环形快照、`/connz?state=closed`、`state=any`/`all`、cid 过滤与分页）、内存 JetStream Stream API 与发布确认、
+> HTTP `/healthz`、`/varz`、`/connz` 运维监控（`/varz` 投影 websocket 配置对象，`/connz` 将 WebSocket 客户端标为 `type:"websocket"`，并支持 `max_closed_clients` 关闭连接环形快照、`/connz?state=closed`、`state=any`/`all`、cid 过滤与分页、`sort` 全部选项、`subs=detail` 订阅详情与 `user`/`acc` 过滤）、内存 JetStream Stream API 与发布确认、
 > 具名 durable pull consumer、fetch 与显式 ACK、NAK/ack_wait 重投递、durable push consumer 与 deliver_subject、
 > Stream 更新/列表/名称与 MSG.DELETE 管理 API、条件 PURGE 与 next_by_subj 查询、DIRECT.GET 直接读取与响应头、
 > JetStream Key/Value 内存 bucket 基础 put/get/delete/purge 与乐观并发、
@@ -23,8 +23,8 @@
 > `/subsz` 的 `$G` 统计与订阅详情（含内部导入投影、查询校验、过滤/分页）、`/jsz` JetStream 关闭投影与查询校验、
 > `/jsz` JetStream 开启的原始空账户投影与 Accounts/分页选项规则、
 > `/accountz` 与 `/subsz` 在 JetStream 开启的 `$G` 动态投影（普通应用主题；JS-on `$SYS` 参考内部统计异步漂移，不声明固定值）。
-> 历史逐版本的实现、修复、验证与边界说明以 [CHANGELOG.md](CHANGELOG.md) 和各版本 `artifacts/verification/v*/` 证据为准；[docs/traceability.md](docs/traceability.md) 提供 S220–S325 增量索引。当前基线为 `nats-rs 0.430.0`：Rust **458 passed / 0 failed**；参考差分 **307 passed / 0 failed，852 normalized events**（raw2 + official async-nats 305，S40–S325、S47–S65）；65 场景 / 325 图（[S45 redelivery 与 max_bytes 预算](docs/scenarios/S45-jetstream-redelivery-budget.md)、[S46 自定义JSON快照失败关闭/后台交付持久化](docs/scenarios/S46-custom-json-snapshot-durability.md)、[S47 WebSocket 传输](docs/scenarios/S47-websocket-transport.md)、[S48 NKey 用户认证](docs/scenarios/S48-nkey-user-authentication.md)、[S49 WebSocket Origin 与响应头](docs/scenarios/S49-websocket-origin-and-headers.md)、[S50 WebSocket 认证覆盖与 Cookie](docs/scenarios/S50-websocket-auth-override-and-cookies.md)、[S51 WebSocket permessage-deflate](docs/scenarios/S51-websocket-permessage-deflate.md)、[S52 WebSocket ping_interval 与监控投影](docs/scenarios/S52-websocket-ping-interval-and-monitoring.md)、[S53 用户/NKey allowed_connection_types](docs/scenarios/S53-allowed-connection-types.md)、[S54 WebSocket 专属 TLS 与 INFO](docs/scenarios/S54-websocket-dedicated-tls-and-info.md)、[S55 TLS verify_and_map 证书用户映射](docs/scenarios/S55-tls-verify-and-map.md)、[S56 TLS verify optional 与 WebSocket INFO](docs/scenarios/S56-tls-optional-verify-and-info.md)、[S57 TLS pinned_certs 证书公钥固定](docs/scenarios/S57-tls-pinned-certs.md)、[S58 TLS allow_non_tls](docs/scenarios/S58-tls-allow-non-tls.md)、[S59 TLS handshake_first auto/fallback](docs/scenarios/S59-tls-handshake-first-fallback.md)、[S60 allow_responses 动态回复权限](docs/scenarios/S60-allow-responses.md)、[S61 queue-qualified 权限](docs/scenarios/S61-queue-qualified-permissions.md)、[S62 TLS min_version](docs/scenarios/S62-tls-min-version.md)、[S63 bcrypt 密码/Token 认证](docs/scenarios/S63-bcrypt-password-auth.md)、[S64 WebSocket advertise](docs/scenarios/S64-websocket-advertise.md)、新增 [S65 关闭连接环形缓冲与 /connz](docs/scenarios/S65-closed-clients-connz.md)）。上述是官方 Rust 客户端定向差分子集，**不是 nats-server v2.15.4 完整 1:1，不是 1.0**。真实 filestore 格式与崩溃恢复、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
-> 它**不是**完整 `nats-server 2.15.4` 的替代品；集群/routes/gateways/leafnodes、JWT/operator/多账户、NKey 其余能力、MQTT、WebSocket JWT cookie/集群 ws_connect_urls、完整 TLSMap/LDAP DN 与高级 TLS、leaf-over-WebSocket、完整配置文件/热重载、完整监控投影（如 `/connz` pending_bytes/rtt/sort/filter）等仍缺失或仅子集。总体 1:1 目标仍在后续轮次推进，当前不会把局部覆盖声称为全量等价。
+> 历史逐版本的实现、修复、验证与边界说明以 [CHANGELOG.md](CHANGELOG.md) 和各版本 `artifacts/verification/v*/` 证据为准；[docs/traceability.md](docs/traceability.md) 提供 S220–S325 增量索引。当前基线为 `nats-rs 0.431.0`：Rust **459 passed / 0 failed**；参考差分 **308 passed / 0 failed，869 normalized events**（raw2 + official async-nats 306，S40–S325、S47–S66）；66 场景 / 330 图（[S45 redelivery 与 max_bytes 预算](docs/scenarios/S45-jetstream-redelivery-budget.md)、[S46 自定义JSON快照失败关闭/后台交付持久化](docs/scenarios/S46-custom-json-snapshot-durability.md)、[S47 WebSocket 传输](docs/scenarios/S47-websocket-transport.md)、[S48 NKey 用户认证](docs/scenarios/S48-nkey-user-authentication.md)、[S49 WebSocket Origin 与响应头](docs/scenarios/S49-websocket-origin-and-headers.md)、[S50 WebSocket 认证覆盖与 Cookie](docs/scenarios/S50-websocket-auth-override-and-cookies.md)、[S51 WebSocket permessage-deflate](docs/scenarios/S51-websocket-permessage-deflate.md)、[S52 WebSocket ping_interval 与监控投影](docs/scenarios/S52-websocket-ping-interval-and-monitoring.md)、[S53 用户/NKey allowed_connection_types](docs/scenarios/S53-allowed-connection-types.md)、[S54 WebSocket 专属 TLS 与 INFO](docs/scenarios/S54-websocket-dedicated-tls-and-info.md)、[S55 TLS verify_and_map 证书用户映射](docs/scenarios/S55-tls-verify-and-map.md)、[S56 TLS verify optional 与 WebSocket INFO](docs/scenarios/S56-tls-optional-verify-and-info.md)、[S57 TLS pinned_certs 证书公钥固定](docs/scenarios/S57-tls-pinned-certs.md)、[S58 TLS allow_non_tls](docs/scenarios/S58-tls-allow-non-tls.md)、[S59 TLS handshake_first auto/fallback](docs/scenarios/S59-tls-handshake-first-fallback.md)、[S60 allow_responses 动态回复权限](docs/scenarios/S60-allow-responses.md)、[S61 queue-qualified 权限](docs/scenarios/S61-queue-qualified-permissions.md)、[S62 TLS min_version](docs/scenarios/S62-tls-min-version.md)、[S63 bcrypt 密码/Token 认证](docs/scenarios/S63-bcrypt-password-auth.md)、[S64 WebSocket advertise](docs/scenarios/S64-websocket-advertise.md)、[S65 关闭连接环形缓冲与 /connz](docs/scenarios/S65-closed-clients-connz.md)、新增 [S66 /connz 排序、订阅详情与过滤](docs/scenarios/S66-connz-sort-subscriptions-filters.md)）。上述是官方 Rust 客户端定向差分子集，**不是 nats-server v2.15.4 完整 1:1，不是 1.0**。真实 filestore 格式与崩溃恢复、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+> 它**不是**完整 `nats-server 2.15.4` 的替代品；集群/routes/gateways/leafnodes、JWT/operator/多账户、NKey 其余能力、MQTT、WebSocket JWT cookie/集群 ws_connect_urls、完整 TLSMap/LDAP DN 与高级 TLS、leaf-over-WebSocket、完整配置文件/热重载、完整监控投影（如 `/connz` pending_bytes/rtt、订阅详情顺序/过滤边界）等仍缺失或仅子集。总体 1:1 目标仍在后续轮次推进，当前不会把局部覆盖声称为全量等价。
 
 ## 已实现场景
 
@@ -95,6 +95,7 @@
 | S63 | bcrypt 认证：users/simple password/token 的 `$2a$`/`$2b$`/`$2y$` 校验、错误凭证拒绝、connz token `[REDACTED]` | [S63](docs/scenarios/S63-bcrypt-password-auth.md) |
 | S64 | WebSocket `advertise`：host[:port] 解析、启动校验、`/varz.websocket.advertise`；单机 WS/TCP INFO 无 `connect_urls` 行为 | [S64](docs/scenarios/S64-websocket-advertise.md) |
 | S65 | 关闭连接环形缓冲：`max_closed_clients`、关闭原因/订阅/认证快照、`/connz?state=closed/any/all`、cid 过滤与分页 | [S65](docs/scenarios/S65-closed-clients-connz.md) |
+| S66 | `/connz` 排序、`subs=detail` 订阅详情与 `user`/`acc` 过滤；关闭连接 reason/stop 排序 | [S66](docs/scenarios/S66-connz-sort-subscriptions-filters.md) |
 
 每个场景文档包含业务流程图、逻辑流程图、数据流程图，以及分别对应 `nats-server` 与
 `nats-rs` 的两张时序图。完整索引、架构和追踪矩阵见 [docs/README.md](docs/README.md)。
@@ -324,11 +325,11 @@ GitHub Actions [`.github/workflows/ci.yml`](.github/workflows/ci.yml) 在 `main`
 
 最近一次验证的命令、计数、报告路径和覆盖边界见
 [docs/verification.md](docs/verification.md)。证据文件保存在
-`artifacts/verification/v0.430.0/`（历史版本的证据仍保留在各自目录）。
+`artifacts/verification/v0.431.0/`（历史版本的证据仍保留在各自目录）。
 
 ## 版本
 
-- Rust 包/标签：`0.430.0` / `v0.430.0`（[CHANGELOG.md](CHANGELOG.md)）
+- Rust 包/标签：`0.431.0` / `v0.431.0`（[CHANGELOG.md](CHANGELOG.md)）
 - 被追踪的 nats-server：`2.15.4`
 - `INFO.version`：`2.15.4`（客户端协议能力目标）；`nats-rs --version` 报告 Rust 产物版本
 - 上游源码提交与参考二进制 SHA-256 见 [docs/upstream-baseline.md](docs/upstream-baseline.md)
@@ -379,7 +380,7 @@ docs/verification.md         干净环境、结果与覆盖边界
 docs/release-1.0-readiness.md 1.0 release 就绪评估、门禁与多语言/重构/A-B后置条件
 scripts/clean-test.sh        干净环境一键验证
 scripts/check-version.sh     版本/文档同步检查
-artifacts/verification/      各版本实测报告与日志（当前 v0.430.0 及历史版本）
+artifacts/verification/      各版本实测报告与日志（当前 v0.431.0 及历史版本）
 docs/kiri-testing.md         Kiri 容器冒烟说明、7检查、清理与边界
 docs/rust-testing.md         Rust测试代码、外部参考差分harness与遗留Python迁移状态
 docs/nats-rs-client-testing.md 官方 async-nats 官方客户端测试、发现的零限制bug与修复
