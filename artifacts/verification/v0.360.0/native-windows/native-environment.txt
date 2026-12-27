@@ -1,0 +1,23 @@
+verification=native Windows physical machine full test and S295 multi-waiter round-robin partial batch fix
+date_local=2026-12-27 Asia/Shanghai
+execution_policy=current physical machine native Windows only; NO WSL, NO Kiri used for this release verification
+host_os=
+Microsoft Windows NT 10.0.19045.0
+rustc=rustc 1.101.0 (4fe83d837 2026-12-22)
+cargo=cargo 1.101.0 (6b5fa4792 2026-12-16)
+reference=nats-server v2.15.4 official native Windows amd64 executable
+reference_archive_sha256=77775b4a249eaceb3c582c3332cd8861ad0588fbdfaef07107cacb8ab601530e
+reference_sha256=11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29
+candidate=target/debug/nats-rs.exe rebuilt from S295 production source
+manifest_note=full native regression ran before manifest-only 0.359.0 -> 0.360.0 bump; source/tests unchanged after rebuild; clippy/fmt ran after bump
+temp_note=C:\Users\Administrator\AppData\Local\Temp rejected reference mkdir; fresh per-run F:\DSH-code\.tmp\native-s295-runtime used for TEMP/TMP; every differential uses isolated unique store dirs and fresh ports; no previous-store/config reuse
+all_tests=365 passed / 0 failed (lib 38, reference differential 258); final full run 56.50s
+reference_differential=258 passed / 0 failed / 664 normalized events
+s270_s279_targeted=10 passed / 0 failed
+s280_s289_targeted=10 passed / 0 failed
+s290_s295_targeted=6 passed / 0 failed
+s295_before_fix=two default-policy durable W1 batch2/expires5s waiters empty queue then publish jobs.one/two: first waiter received both and completed batch2, second got none, num_waiting1
+s295_after_fix=service delivers one message per round when queued>1 and unlimited bytes: first waiter gets jobs.one, second jobs.two; both remain waiting with one remaining. delivered2/2, ackfloor0/0, ackpending2, num_pending0, num_waiting2. 1 normalized event
+production_change=js_service_pull_waiters sets round_robin_step when queued>1 and requested_bytes==0, uses synthetic batch1; after a partial successful delivery requeues unfinished front to back and continues. Single waiter partial path and max_bytes waiters keep prior behavior.
+boundaries=two ordinary durable pull waiters batch2 without max_bytes only; max_bytes limited multi-waiter round robin still unimplemented and keeps old path; overflow/prioritized budgets/sorting, complex expiry/heartbeat, no_wait partial batch combinations, cancellation, pin/423/timer and P0 remain unimplemented
+ci_note=.github/workflows/ci.yml updated artifact path to v0.360.0; hosted final result recorded separately in documentation when known

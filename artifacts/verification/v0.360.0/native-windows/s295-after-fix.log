@@ -1,0 +1,21 @@
+cargo :    Compiling nats-rs v0.359.0 (F:\DSH-code\nats-rs)
+所在位置 行:1 字符: 593
++ ... ts-rs.exe'; cargo test --test reference_differential s295_ -- --nocap ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling na...H-code\nats-rs):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.13s
+     Running tests\reference_differential.rs (target\debug\build\nats-rs/168c930a9a2ccb48\out\reference_differential-16
+8c930a9a2ccb48.exe)
+
+running 1 test
+S295 WorkQueue JOBS Memory default-policy durable pull W1. Queue two raw JSON requests batch2 expires5s while empty. Pu
+blish jobs.one and jobs.two. Upstream pops one message per delivery cycle and requeues a still-pending waiter at the ta
+il while another waiter exists: first waiter gets jobs.one, second gets jobs.two; each has remaining1 and stays waiting
+, no extra delivery. Final delivered2/2, ackfloor0/0, ackpending2, num_pending0, waiting2. Candidate before fix gives b
+oth messages to first waiter, starving second. Reference/candidate match: PASS (1 normalized event)
+test s295_two_partial_batch2_waiters_share_messages_round_robin_official_nats_rs_client_reference_differential ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 257 filtered out; finished in 2.10s
+

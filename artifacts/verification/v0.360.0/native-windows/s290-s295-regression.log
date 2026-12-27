@@ -1,0 +1,48 @@
+cargo :     Finished `test` profile [unoptimized + debuginfo] target(s) in 0.14s
+所在位置 行:1 字符: 473
++ ... 8','s29')){ cargo test --test reference_differential $pat -- --nocapt ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (    Finished `t...get(s) in 0.14s:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+     Running tests\reference_differential.rs (target\debug\build\nats-rs/168c930a9a2ccb48\out\reference_differential-16
+8c930a9a2ccb48.exe)
+
+running 6 tests
+S290 official async-nats typed PullConsumer create with priority_policy=Overflow and priority_groups=[g] returns cached
+ ConsumerInfo whose priority_groups contains one PriorityGroupState for group g with no pin id/ts. This generalizes S28
+9 projection to overflow consumers and keeps the S285 missing-group rejection state; one configured group is still unas
+signed. Reference/candidate match: PASS (1 normalized event)
+test s290_overflow_consumer_info_exposes_configured_priority_group_state_official_nats_rs_client_reference_differential ... ok
+S291 official async-nats typed PullConsumer create on ORDERS with durable P1, priority_policy=Prioritized, priority_gro
+ups=[g], typed priority_timeout default0. Upstream keeps timeout0 for prioritized (only pinned defaults to2m) and Consu
+merInfo projects one unassigned PriorityGroupState for group g. Candidate must normalize only pinned and expose the sam
+e static info group projection. Reference/candidate match: PASS (1 normalized event)
+test s291_prioritized_consumer_info_projects_group_without_default_timeout_official_nats_rs_client_reference_differential ... ok
+S292 WorkQueue JOBS Memory typed Overflow W1 groups[g]. Publish jobs.one/jobs.two, take first via raw plain numeric pul
+l and ACK it, leaving pending1. Send JSON min_pending2 group g batch1: threshold not met so request waits with no early
+ delivery. Publish jobs.three to raise pending count to2, waking the waiter; upstream delivers already-pending jobs.two
+ first (not the newly published jobs.three), ACK removes it and leaves jobs.three pending. Reference/candidate match: P
+ASS (1 normalized event)
+test s292_overflow_min_pending_holds_request_until_more_pending_official_nats_rs_client_reference_differential ... ok
+S293 WorkQueue JOBS Memory typed Overflow W1 groups[g]. Publish jobs.one..four. Raw plain pull batch2 delivers jobs.one
+/two and leaves both unacked (ackpending2). Send JSON group g min_ack_pending3 batch1: reference holds with no early de
+livery despite jobs.three still pending. A second raw plain pull1 delivers jobs.three and leaves it unacked, raising ac
+kpending to3; upstream cycles/serves the waiting request and delivers jobs.four. Final delivered4/4, ackfloor0/0, ackpe
+nding4, num_pending0, waiting0. Reference/candidate match: PASS (1 normalized event)
+test s293_overflow_min_ack_pending_holds_request_until_enough_unacked_official_nats_rs_client_reference_differential ... ok
+S294 WorkQueue JOBS Memory typed Overflow W1 groups[g]. ACK initial jobs.one, queue first waiter min_pending5 then seco
+nd min_pending4 while pending0; both wait. Publish jobs.a..d (pending4): upstream nextWaiting cycles past blocked first
+ (needs5) and serves second with jobs.a; first still blocked. ACK jobs.a, publish jobs.e/f (pending5) then first become
+s eligible and receives jobs.b. Final delivered3/3, ackpending0, num_pending4 (c..f), waiting0. Reference/candidate mat
+ch: PASS (1 normalized event)
+test s294_overflow_blocked_front_waiter_cycles_to_eligible_later_waiter_official_nats_rs_client_reference_differential ... ok
+S295 WorkQueue JOBS Memory default-policy durable pull W1. Queue two raw JSON requests batch2 expires5s while empty. Pu
+blish jobs.one and jobs.two. Upstream pops one message per delivery cycle and requeues a still-pending waiter at the ta
+il while another waiter exists: first waiter gets jobs.one, second gets jobs.two; each has remaining1 and stays waiting
+, no extra delivery. Final delivered2/2, ackfloor0/0, ackpending2, num_pending0, waiting2. Candidate before fix gives b
+oth messages to first waiter, starving second. Reference/candidate match: PASS (1 normalized event)
+test s295_two_partial_batch2_waiters_share_messages_round_robin_official_nats_rs_client_reference_differential ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 252 filtered out; finished in 6.57s
+

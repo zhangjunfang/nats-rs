@@ -1,0 +1,97 @@
+cargo :    Compiling nats-rs v0.359.0 (F:\DSH-code\nats-rs)
+所在位置 行:1 字符: 497
++ ... ts-rs.exe'; cargo test --test reference_differential s295_ -- --nocap ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling na...H-code\nats-rs):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 24.84s
+     Running tests\reference_differential.rs (target\debug\build\nats-rs/168c930a9a2ccb48\out\reference_differential-16
+8c930a9a2ccb48.exe)
+
+running 1 test
+
+thread 's295_two_partial_batch2_waiters_share_messages_round_robin_official_nats_rs_client_reference_differential' (155
+56) panicked at tests\reference_differential.rs:33827:9:
+S295 mismatch: reference=[
+    Object {
+        "consumer": Object {
+            "ack_floor_consumer": Number(0),
+            "ack_floor_stream": Number(0),
+            "ack_wait_ms": Number(30000),
+            "delivered_consumer": Number(2),
+            "delivered_stream": Number(2),
+            "durable_name": String("W1"),
+            "filter_subject": String("jobs.*"),
+            "inactive_threshold_ms": Number(0),
+            "name": String("W1"),
+            "num_ack_pending": Number(2),
+            "num_pending": Number(0),
+            "num_redelivered": Number(0),
+            "num_waiting": Number(2),
+            "push_bound": Bool(false),
+            "stream_name": String("JOBS"),
+        },
+        "empty_first": Null,
+        "empty_second": Null,
+        "first": Object {
+            "has_ack_reply": Bool(true),
+            "payload": String("one"),
+            "subject": String("jobs.one"),
+        },
+        "first_extra": Null,
+        "second": Object {
+            "has_ack_reply": Bool(true),
+            "payload": String("two"),
+            "subject": String("jobs.two"),
+        },
+        "second_extra": Null,
+        "stage": String("two_batch2_waiters_round_robin_partial_delivery"),
+    },
+] candidate=[
+    Object {
+        "consumer": Object {
+            "ack_floor_consumer": Number(0),
+            "ack_floor_stream": Number(0),
+            "ack_wait_ms": Number(30000),
+            "delivered_consumer": Number(2),
+            "delivered_stream": Number(2),
+            "durable_name": String("W1"),
+            "filter_subject": String("jobs.*"),
+            "inactive_threshold_ms": Number(0),
+            "name": String("W1"),
+            "num_ack_pending": Number(2),
+            "num_pending": Number(0),
+            "num_redelivered": Number(0),
+            "num_waiting": Number(1),
+            "push_bound": Bool(false),
+            "stream_name": String("JOBS"),
+        },
+        "empty_first": Null,
+        "empty_second": Null,
+        "first": Object {
+            "has_ack_reply": Bool(true),
+            "payload": String("one"),
+            "subject": String("jobs.one"),
+        },
+        "first_extra": Object {
+            "has_ack_reply": Bool(true),
+            "payload": String("two"),
+            "subject": String("jobs.two"),
+        },
+        "second": Null,
+        "second_extra": Null,
+        "stage": String("two_batch2_waiters_round_robin_partial_delivery"),
+    },
+]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test s295_two_partial_batch2_waiters_share_messages_round_robin_official_nats_rs_client_reference_differential ... FAILED
+
+failures:
+
+failures:
+    s295_two_partial_batch2_waiters_share_messages_round_robin_official_nats_rs_client_reference_differential
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 257 filtered out; finished in 2.78s
+
+error: test failed, to rerun pass `--test reference_differential`

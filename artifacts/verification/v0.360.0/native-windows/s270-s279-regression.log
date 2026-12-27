@@ -1,0 +1,81 @@
+cargo :     Finished `test` profile [unoptimized + debuginfo] target(s) in 0.14s
+所在位置 行:1 字符: 473
++ ... 8','s29')){ cargo test --test reference_differential $pat -- --nocapt ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (    Finished `t...get(s) in 0.14s:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+     Running tests\reference_differential.rs (target\debug\build\nats-rs/168c930a9a2ccb48\out\reference_differential-16
+8c930a9a2ccb48.exe)
+
+running 10 tests
+S270 ORDERS Memory Limits push durable P1 receives hello/world!!; raw official async-nats Client publish_with_reply(fir
+st.reply, inbox, '+NXT'). Upstream applies the ACK (ack_floor1/1, num_ack_pending1) then rejects pull-style next reques
+t on push consumer with 409 reply status on inbox and num_waiting0; stream still messages2/bytes64. Candidate must not 
+queue a pull waiter or deliver via reply inbox on a push consumer; reference/candidate match: PASS (1 normalized event)
+test s270_push_consumer_ack_next_returns_409_after_ack_official_nats_rs_client_reference_differential ... ok
+S271 ORDERS Memory Limits durable push P1 created without delivery-subject interest, two messages queued; raw official 
+async-nats Client publish_with_reply('$JS.API.CONSUMER.MSG.NEXT.ORDERS.P1', inbox, '1'). Upstream nextReq/push check re
+plies status409 Consumer is push based and performs no pull delivery; stream stays messages2/bytes64, consumer delivere
+d0/0/pending2/ackpending0/num_waiting0/push_boundfalse. Candidate must not deliver a message through ordinary MSG.NEXT 
+on a push consumer; reference/candidate match: PASS (1 normalized event)
+test s271_ordinary_pull_request_on_push_consumer_returns_409_official_nats_rs_client_reference_differential ... ok
+S272 WorkQueue JOBS Memory W1 two queued; fetch first then raw official async-nats Client publish_with_reply(first.repl
+y, inbox, '+NXT {'). Upstream ACKs/removes seq1, then JSON-decodes trimmed '{' with EOF and replies status400 Bad Reque
+st - unexpected end of JSON input without delivering jobs.two. Stream leaves messages1/bytes34/first2/last2, consumer d
+elivered1/1/floor1/1/ackpending0/num_pending1. Candidate must not fall back to batch1 and deliver the second message; r
+eference/candidate match: PASS (1 normalized event)
+test s272_ack_next_truncated_json_returns_400_after_ack_official_nats_rs_client_reference_differential ... ok
+S273 WorkQueue JOBS Memory W1 two queued; fetch first then raw official async-nats Client publish_with_reply(first.repl
+y, inbox, '+NXT {"batch":"two"}'). Upstream ACKs/removes seq1, then Go JSON decoding rejects string batch with status40
+0 Bad Request - json: cannot unmarshal string into Go struct field .batch of type int, without delivering jobs.two. Str
+eam leaves messages1/bytes34/first2/last2, consumer delivered1/1/floor1/1/ackpending0/num_pending1. Candidate must not 
+silently default batch to1 when a present field has the wrong JSON type; reference/candidate match: PASS (1 normalized 
+event)
+test s273_ack_next_wrong_json_field_type_returns_400_official_nats_rs_client_reference_differential ... ok
+S274 WorkQueue JOBS Memory W1 two queued; fetch first then raw official async-nats Client publish_with_reply(first.repl
+y, inbox, '+NXT {"no_wait":"yes","batch":"x"}'). Upstream ACKs/removes seq1, then Go reports first type error in JSON i
+nput order: no_wait string/bool precedes batch string/int despite Batch earlier in struct. Reply status400, description
+ starts Bad Request - json: cannot unmarshal string into Go struct field .no_wait of type bool, empty payload/no reply;
+ no jobs.two delivery, messages1/bytes34/first2/last2, delivered1/1/floor1/1/ackpending0/num_pending1; PASS (1 normaliz
+ed event)
+test s274_ack_next_multiple_wrong_fields_reports_first_in_json_order_official_nats_rs_client_reference_differential ... ok
+S275 WorkQueue JOBS Memory W1 two queued; fetch first then raw official async-nats Client publish_with_reply(first.repl
+y, inbox, '+NXT {"batch":1e3}'). Upstream ACKs/removes seq1, then Go reports UnmarshalTypeError.Value using original nu
+meric lexeme 1e3 (not normalized 1000.0): status400, description Bad Request - json: cannot unmarshal number 1e3 into G
+o struct field .batch of type int, empty payload/no reply; no jobs.two delivery, messages1/bytes34/first2/last2, delive
+red1/1/floor1/1/ackpending0/num_pending1; PASS (1 normalized event)
+test s275_ack_next_numeric_type_error_preserves_source_lexeme_official_nats_rs_client_reference_differential ... ok
+S276 WorkQueue JOBS Memory W1 two queued; fetch first then raw official async-nats Client publish_with_reply(first.repl
+y, inbox, '+NXT {"batch":}'). Upstream ACKs/removes seq1, then Go encoding/json reports invalid character '}' looking f
+or beginning of value as status400 description, empty payload/no reply; no jobs.two delivery, messages1/bytes34/first2/
+last2, delivered1/1/floor1/1/ackpending0/num_pending1; PASS (1 normalized event)
+test s276_ack_next_unexpected_value_syntax_error_matches_go_description_official_nats_rs_client_reference_differential ... ok
+S277 WorkQueue JOBS Memory W1 publish first-job only, fetch first, raw official async-nats Client publish_with_reply(fi
+rst.reply, inbox, '+NXT'). Upstream ACKs/removes seq1 then leaves one waiter: no premature reply for 100ms, stream mess
+ages0/bytes0/first2/last1, consumer delivered1/1/floor1/1/ackpending0/num_pending0/num_waiting1. Publish jobs.two=secon
+d-job then inbox receives it with ack reply, no status: messages1/bytes34/first2/last2, delivered2/2, ackpending1, num_
+waiting0. Raw +ACK yields messages0/bytes0/first3/last2, delivered2/2/floor2/2/ackpending0/num_pending0/num_waiting0. R
+eference/candidate match: PASS (3 normalized events)
+test s277_ack_next_waits_for_next_message_then_delivers_and_acks_official_nats_rs_client_reference_differential ... ok
+S278 WorkQueue JOBS Memory W1 publish first-job only, fetch first, raw official async-nats Client publish_with_reply(fi
+rst.reply, inbox, '+NXT 2'). Upstream ACKs/removes seq1 then waits for two: no premature reply for 100ms, messages0/byt
+es0/first2/last1, delivered1/1/floor1/1/ackpending0/num_pending0/num_waiting1. Publish jobs.two=second-job: inbox recei
+ves it with ack reply/no status, messages1/bytes34/first2/last2, delivered2/2, ackpending1, waiter still1. Publish jobs
+.three=third-job: second delivery completes batch, messages2/bytes69/first2/last3, delivered3/3, ackpending2, waiting0.
+ Raw +ACK both yields messages0/bytes0/first4/last3, delivered3/3/floor3/3/ackpending0/num_pending0/waiting0. Reference
+/candidate match: PASS (4 normalized events)
+test s278_ack_next_batch2_keeps_waiter_for_remaining_messages_official_nats_rs_client_reference_differential ... ok
+S279 WorkQueue JOBS Memory W1 publish first-job only, fetch first, raw official async-nats Client publish_with_reply(fi
+rst.reply, inbox, '+NXT {"batch":2,"expires":500000000}'). Upstream ACKs/removes seq1 and waits for two with 500ms expi
+ry: no premature reply for 80ms, messages0/bytes0/first2/last1, delivered1/1/floor1/1/ackpending0/num_pending0/num_wait
+ing1. Publish jobs.two=second-job before expiry: inbox receives it with ack reply/no status but leaves one unacked deli
+very and one waiting slot; messages1/bytes34/first2/last2, delivered2/2, ackpending1, num_waiting1. On expiry inbox get
+s status408/description Request Timeout/empty payload/no reply with Nats-Pending-Messages1/Nats-Pending-Bytes0; waiting
+0 while the unacked seq2 remains messages1/bytes34/ackpending1. Raw +ACK of delivered message clears stream messages0/b
+ytes0/first3/last2, delivered2/2/floor2/2/ackpending0/num_pending0/waiting0. Reference/candidate match: PASS (4 normali
+zed events)
+test s279_ack_next_partial_batch_expires_reports_pending_after_one_delivery_official_nats_rs_client_reference_differential ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 248 filtered out; finished in 9.29s
+
