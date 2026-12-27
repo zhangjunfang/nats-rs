@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.403.0] - 2026-12-27
+
+- **修复限速预留持久化测试对固定sleep的依赖（仅测试，无生产改动）**：v0.402.0托管标签run52097569837失败，失败日志`ci-rust-tests.log`显示rate_limit_reserved_message...断言reserved_kind None vs Some1；推送run52097546480通过。根因是测试收到首条后只sleep200ms就关停，托管runner负载下下一次维护tick可能尚未保存reservation，并非速率值断言或快照损坏。现rate_limit由400→100bps给等待/观测更长窗口；去掉固定sleep，改为≤5s每10ms读取原子替换后的快照，直到R8 rate_reserved_kind==Some1才继续关停；恢复交付timeout由3s→8s适配更低速率。断言rate_bps100，其余reserved seq2/payload b/tokens/wait、真实重启继续交付b/恢复计数、去字段旧v1兼容断言保留。
+- **验证与边界**：本地目标单测连续3次通过（约2.46–2.48s/次）；最终原生全量见本轮日志。仍仅测试稳定化，无新生产能力/计数（库43、总400、ref288/694）；不宣称根除其他时序波动，仍自定义JSON非官方filestore/断电，**1.0未达到**。
+
 ## [0.402.0] - 2026-12-27
 
 - **新增旧版v1快照缺失限速字段的兼容恢复验证（仅测试）**：在`rate_limit_reserved_message_is_persisted_for_restart`完成真实重启/shutdown后，将同次生成快照作为通用JSON，移除R8 consumer的8个rate_*新字段（tokens/refill/bps/wait/reserved kind/seq/deliveries/message），写回并`State::new`加载；断言成功而非当损坏拒绝，rate_tokens/wait/reserved kind/message均None、rate_bps0。验证v0.400新增serde默认字段确实向后兼容v0.399-era version1快照，无新增生产改动。

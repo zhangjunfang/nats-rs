@@ -3,6 +3,11 @@
 验证日期：2026-12-27（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.403.0（仅测试稳定化：托管v0.402标签失败后去除rate测试固定sleep）
+
+- 托管核验v0.402：push run52097546480成功，tag run52097569837失败。通过公开artifact（nightly.link打包zip）读取`native-windows/ci-rust-tests.log`确认`rate_limit_reserved_message_is_persisted_for_restart`在src:10256断言reserved_kind None vs Some1；推送/标签分别成败及同固定sleep显示测试对runner调度敏感。
+- 测试由rate_limit400bps改100bps；收到首条后不再sleep200ms，而每10ms读原子快照最多5s，直到RATE/R8 reserved_kind==Some1才关停；恢复交付timeout3s→8s；rate_bps断言100。仍验证tokens/wait/reserved seq2/payload b、真实重启交付b及恢复info2/2/0、旧v1缺字段兼容。仅测试代码，无生产改动；本地目标连续3次通过约2.46–2.48s。最终新独立runtime全量各目标 **43+0+6+15+8+20+17+288+3=400 passed/0 failed**；参考差分288/288、62.36s、**694 normalized events**；fmt、clippy通过。库43/总400/ref288/694不变；全量早于manifest-only bump。仅原生Windows/官方exe无WSL/Kiri；仍自定义JSON非官方filestore/断电，**1.0未达到**。托管v0.403结果待后续核验，不预称通过。
+
 ## v0.402.0（仅测试：v0.399-era version1快照缺限速字段仍可加载）
 
 - 扩展`rate_limit_reserved_message_is_persisted_for_restart`：真实重启shutdown后将同次生成快照解析Value，对RATE/R8移除rate_tokens/rate_last_refill_unix_ms/rate_bps/rate_wait_until_unix_ms/rate_reserved_kind/seq/deliveries/message，写回并`State::new`，成功加载且rate_tokens/wait/reserved_kind/reserved_message None、rate_bps0；验证v0.400 serde默认字段向后兼容旧v1。初稿补丁误插到pull重启测试，首次全量该测试对JOBS找RATE数组失败且并发下rate测试reservation None；随后全库单测复核定位，把块移至rate测试后lib43/43通过。属测试放置错误，非生产缺陷。最终新独立runtime全量各目标 **43+0+6+15+8+20+17+288+3=400 passed/0 failed**，参考差分288/288、62.41s、**694 normalized events**；fmt/clippy通过。库单元43/总400/ref288/694不变；全量早于manifest-only bump。仅原生Windows/官方exe无WSL/Kiri；仅测缺字段兼容，不代表官方filestore/未来迁移，**1.0未达到**。

@@ -10223,7 +10223,7 @@ mod persistence_failure_tests {
                 deliver_subject: "rate.delivery".into(),
                 ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
                 ack_wait: Duration::from_secs(30),
-                rate_limit: 400,
+                rate_limit: 100,
                 ..Default::default()
             })
             .await
@@ -10236,9 +10236,31 @@ mod persistence_failure_tests {
             .expect("first rate delivery error");
         assert_eq!(first.payload.as_ref(), b"a");
         // Do not wait for the second delivery: it is selected and sleeping on
-        // its rate reservation. Give the maintenance tick time to persist the
-        // delivery that created the reservation, then stop the server.
-        tokio::time::sleep(Duration::from_millis(200)).await;
+        // its rate reservation. Poll the atomically replaced snapshot until
+        // the maintenance tick has persisted that reservation instead of
+        // assuming a fixed sleep is enough on a loaded CI runner.
+        let persist_deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        let mut persisted_reservation = false;
+        while tokio::time::Instant::now() < persist_deadline {
+            if let Ok(bytes) = std::fs::read(&snapshot) {
+                if let Ok(candidate) = serde_json::from_slice::<PersistedFileState>(&bytes) {
+                    if candidate
+                        .streams
+                        .get("RATE")
+                        .and_then(|stream| stream.consumers.iter().find(|c| c.name == "R8"))
+                        .is_some_and(|consumer| consumer.rate_reserved_kind == Some(1))
+                    {
+                        persisted_reservation = true;
+                        break;
+                    }
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert!(
+            persisted_reservation,
+            "rate reservation was not persisted within 5s"
+        );
         drop(deliveries);
         drop(push);
         drop(stream);
@@ -10257,7 +10279,7 @@ mod persistence_failure_tests {
         assert_eq!(saved_consumer.rate_reserved_seq, 2);
         assert!(saved_consumer.rate_wait_until_unix_ms.is_some());
         assert!(saved_consumer.rate_tokens.is_some());
-        assert_eq!(saved_consumer.rate_bps, 400);
+        assert_eq!(saved_consumer.rate_bps, 100);
         let reserved = saved_consumer
             .rate_reserved_message
             .as_ref()
@@ -10284,7 +10306,7 @@ mod persistence_failure_tests {
             .messages()
             .await
             .expect("subscribe recovered rate messages");
-        let recovered = tokio::time::timeout(Duration::from_secs(3), deliveries2.next())
+        let recovered = tokio::time::timeout(Duration::from_secs(8), deliveries2.next())
             .await
             .expect("recovered reserved delivery timed out")
             .expect("recovered rate stream ended")
