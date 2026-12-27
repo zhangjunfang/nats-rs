@@ -1,6 +1,6 @@
-# 架构与并发模型（v0.428.0）
+# 架构与并发模型（v0.429.0）
 
-> 当前增量为 v0.428.0（S63）：users/simple authorization/token 支持上游 bcrypt 认证语义，`is_bcrypt_hash` 等价 `^\$2[abxy]\$\d{2}\$.*`，`password_matches` 对 bcrypt 哈希调用 `bcrypt::verify`（bcrypt 0.15.1，失败关闭），否则常量时间明文比较；`authenticate` 与 `authorized_user_name` 的 users/token/simple password 路径共用该函数。token 认证的 `/connz?auth=1 authorized_user` 修正为上游 `"[REDACTED]"`。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
+> 当前增量为 v0.429.0（S64）：WebSocket 配置支持 `advertise`（host[:port] 字符串）；`Server::start` 在绑定 WS 监听器后以 `websocket_connect_urls`/`websocket_advertise_url`/`join_host_port` 按上游 `getConnectURLs`/`parseHostPort` 语义校验（非法返回 `InvalidInput`），并把配置值投影到 `/varz.websocket.advertise`。上游单机无 route 时 WS INFO 不携带 `connect_urls`，候选保持同样行为；当前无 route/leaf/cluster 的 `ws_connect_urls` 传播。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
 
 ## 模块
 
@@ -8,14 +8,14 @@
 |---|---|
 | `src/main.rs` | 解析 `-a/-p/-n/--max_payload/--max_control_line/--max_connect_line/-c/--user/--pass/--auth`；配置文件作为基础，再应用 CLI 覆盖；等待 Ctrl-C/SIGTERM。 |
 | `src/conf.rs` | 递归下降配置解析器：map/array/引号字符串/数字/布尔、注释，产出 `Value`。 |
-| `src/config.rs` | `ServerConfig` 默认值与归一化；`allow_non_tls`；`authorization { users/default_permissions/timeout }`（users 数组支持 `nkey` 与 `allowed_connection_types`）；用户/NKey 认证与传输限制、`TlsConfig.verify_optional`/`pinned_certs`/`map`/`verify_and_map`/`handshake_first_fallback`、`tls_map_enabled`/`authenticate_tls_map`；WS 配置与认证覆盖；权限 allow/deny；`websocket/ws` 配置子集解析（含专属 `tls` 块）。 |
+| `src/config.rs` | `ServerConfig` 默认值与归一化；`allow_non_tls`；`authorization { users/default_permissions/timeout }`（users 数组支持 `nkey` 与 `allowed_connection_types`）；用户/NKey 认证与传输限制、`TlsConfig.verify_optional`/`pinned_certs`/`map`/`verify_and_map`/`handshake_first_fallback`/`min_version`、`tls_map_enabled`/`authenticate_tls_map`；WS 配置（含 `advertise`）与认证覆盖；权限 allow/deny/`allow_responses`/queue-qualified；`websocket/ws` 配置子集解析（含专属 `tls` 块）。 |
 | `src/nkey.rs` | NKey 辅助：每连接 15 字符无填充 base64url nonce（11 字节随机），U 类型公钥校验（`nkeys 0.4.5`），nonce Ed25519 签名验证（base64url-no-pad 优先、标准 base64 回退）。 |
 | `src/tls.rs` | 用 rustls 从 PEM 证书/私钥与可选客户端 CA 构建 `BuiltTls`；支持 required/optional/none 客户端认证、verify_and_map、pinned_certs SPKI SHA256 匹配（第一张 peer certificate）、`min_version` 的 TLS1.2/1.3 协议版本选择、握手超时与 handshake-first 标志。 |
 | `src/protocol.rs` | 控制行到 `Command` 的纯函数解析；`parse_size` 与上游同样只接受 1..9 位十进制数字。 |
 | `src/subject.rs` | 订阅主题、字面发布主题校验（含 `*`、`>` 的整 token 规则）。 |
 | `src/sublist.rs` | 主题 token trie（`next`/`pwc`/`fwc`/`psubs`/按队列名分组的 `qsubs`）；literal subject front cache、count/inserts/removes/matches/cache_hits/genid、`SublistStats`、单条/批量移除的缓存失效。 |
 | `src/websocket.rs` | RFC 6455 HTTP Upgrade 握手、Sec-WebSocket-Accept、HTTP 错误响应、Nats-No-Masking、Origin 解析与 same_origin/allowed_origins 校验、101 自定义响应头、Cookie 头解析（`Upgraded.cookies`）、permessage-deflate 协商与 flate2 压缩/解压（无上下文接管，压缩上限 `min(max_payload*8,64MiB)`/解压上限 max_payload）、读帧校验/解掩码/分片、Ping/Pong/Close 控制帧、未掩码二进制写帧；入/出站 duplex 泵与 WsIo 启停。 |
-| `src/server.rs` | TCP/WebSocket 监听、连接任务与传输升级；全局 `ServerShared.tls` 与独立 `websocket_tls`；`allow_non_tls` 时 `client_task` 以 peek 首字节分流 TLS/明文，`used_tls` 控制 peer cert/pin/INFO 行为；`handshake_first_fallback` 时 `peek` 等待首包，超时以 `tls_first_override=false` 重建 INFO 后进入 legacy 路径；全局 TCP 路径执行 pinned_certs 校验；CONNECT 时执行 users + TLS map 映射；保留连接类型限制/权限/keepalive/路由/监控；`info_bytes_at` 按 allow_non_tls/tls_first_override 输出 tls_required/tls_available，tls_verify 取全局 TLS；`websocket_varz_json` 输出 `tls_map`/`tls_pinned_certs`；`accept_client_tls`/`websocket_accept_loop`/`websocket_client_task`/`register_client`/`run_client_session`。 |
+| `src/server.rs` | TCP/WebSocket 监听、连接任务与传输升级；全局 `ServerShared.tls` 与独立 `websocket_tls`；`allow_non_tls` 时 `client_task` 以 peek 首字节分流 TLS/明文，`used_tls` 控制 peer cert/pin/INFO 行为；`handshake_first_fallback` 时 `peek` 等待首包，超时以 `tls_first_override=false` 重建 INFO 后进入 legacy 路径；WS 启动时校验 `advertise`/计算单机 connect URLs（不向单机 INFO 发布）；全局 TCP 路径执行 pinned_certs 校验；CONNECT 时执行 users + TLS map/bcrypt 映射；保留连接类型限制/权限/keepalive/路由/监控；`info_bytes_at` 按 allow_non_tls/tls_first_override 输出 tls_required/tls_available，tls_verify 取全局 TLS；`websocket_varz_json` 输出 `advertise`/`tls_map`/`tls_pinned_certs`；`accept_client_tls`/`websocket_accept_loop`/`websocket_client_task`/`register_client`/`run_client_session`。 |
 
 ## 运行时结构
 
@@ -112,6 +112,7 @@ Arc<ServerShared>
 | `client.canSubscribeInternal` / `MatchFilter` / `queueMatches` | `PermissionsConfig::allows_subscribe_with_queue` + `SubjectPermission::allows_subscribe_with_queue` + `filter_covers`/`permission_subject_and_queue`/`queue_pattern_matches` |
 | `client.mperms/checkDenySub` | `PermissionsConfig::denies_delivery_with_queue`，在 `State::deliver` 中传入 `subscription.queue` 检查 |
 | `c.replies` / `responseAllowed` / `deliverMsg` 动态 reply 记录 | `PermissionState.replies`、`track_response_permission`、`allows_publish_or_response`；`is_js_api_request` 排除 `$JS.API` 与 `$JS.<domain>.API` |
+| `opts.Websocket.Advertise` / `getConnectURLs` / `parseHostPort` / `WebsocketOptsVarz.Advertise` | `WebsocketConfig.advertise`、`websocket_connect_urls`/`websocket_advertise_url`/`join_host_port`（启动校验）、`websocket_varz_json` advertise 投影；单机 WS INFO 不发布 `connect_urls` |
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `TLSHandshakeFirstFallback` / `tc.MinVersion` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,handshake_first_fallback,min_version,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 

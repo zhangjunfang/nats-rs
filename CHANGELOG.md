@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.429.0] - 2026-12-28
+
+- **新增 WebSocket advertise（S64）**：`WebsocketConfig.advertise: Option<String>` 与 `parse_websocket_block` 的 `"advertise"` 字符串解析（非字符串拒绝）。`Server::start` 在绑定 WebSocket 监听器后以 `websocket_connect_urls`/`websocket_advertise_url`/`join_host_port` 按上游 `getConnectURLs`/`parseHostPort` 语义校验 advertise：支持 `host`、`host:port`、`[IPv6]`、`[IPv6]:port`，缺省端口/0/-1 使用实际监听端口，非法地址返回 `InvalidInput`；未配置 advertise 时对显式 host 计算 `host:actual_port`（仅校验，单机不发布）；host 为 `0.0.0.0`/`::` 时当前返回空（上游枚举非本地接口 IP，未实现）。`websocket_varz_json` 投影 `advertise`。经官方 nats-server v2.15.4 实测与源码核对，单机无 route 时 WS INFO 不含 `connect_urls`/`ws_connect_urls`；候选保持同样行为，不添加 `connect_urls`。
+- **验证**：`tests/websocket.rs` 29→30 集成：`websocket_advertise_and_varz_match_reference_nats_server` 对 `advertise: "ws.example.test"`、`"ws.example.test:9443"`、未配置三配置分别启动候选/官方 nats-server v2.15.4 Windows 进程；官方 async-nats WS/TCP 客户端 `server_info().connect_urls` 均为空，`/varz.websocket.advertise` 分别为值/值/省略，顶层 `ws_connect_urls`/`connect_urls` 均 Null，9 个 normalized events 全一致；另断言 `advertise: "ws.example.test:notaport"` 使候选启动返回 `InvalidInput`。WebSocket 配置测试扩展覆盖 advertise 解析与类型错误。库单元保持 65；总 Rust **457 passed / 0 failed**；参考差分 **306 passed / 0 failed，843 normalized events**（raw2 + official async-nats 304，S40–S325、S47–S64）；64 场景 / 320 图。fmt/clippy/release build 通过；全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s457-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.429.0/native-windows/`。
+- **边界**：advertise 仅配置/启动校验/`/varz` 与单机 INFO 行为；无 route/leaf/cluster 的 `ws_connect_urls` 传播（不存储/发送）、host `0.0.0.0`/`::` 非本地接口 IP 枚举、异步 INFO 更新、lame-duck 清除、`/routez`/`/leafz` 集群 URL 投影；其余 P0 仍未完成；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.428.0] - 2026-12-28
 
 - **新增 bcrypt 密码/Token 认证（S63）**：新增直接依赖 `bcrypt 0.15.1`；`is_bcrypt_hash` 等价上游 `^\$2[abxy]\$\d{2}\$.*`，`password_matches` 对 bcrypt 哈希调用 `bcrypt::verify`（解析错误/不匹配均拒绝），否则做常量时间明文比较。`authenticate` 的 users 密码、token、simple authorization password 路径与 `authorized_user_name` 的 users/simple 路径改用该函数；malformed bcrypt-like 值失败关闭。token 成功认证且无 username 时 `authorized_user_name` 返回 `[REDACTED]`（username 非空保留 username，users/simple 仍返回用户名），对齐上游 `getRawAuthUser` 的 `/connz?auth=1 authorized_user` 投影。

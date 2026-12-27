@@ -1,8 +1,16 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-28（Asia/Shanghai）
-评估基线：`nats-rs v0.428.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.429.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.429.0 状态更新：WebSocket advertise 配置、启动校验与 /varz 投影（S64）
+
+- **已实现**：`WebsocketConfig.advertise: Option<String>` 与 `parse_websocket_block` 的 `"advertise"` 字符串解析（非字符串拒绝）。`Server::start` 在 WebSocket 监听器绑定后调用 `websocket_connect_urls(websocket, actual_port)`（内部 `websocket_advertise_url`/`join_host_port`）按上游 `getConnectURLs`/`parseHostPort` 语义校验 `advertise`：支持 `host`、`host:port`、`[IPv6]`、`[IPv6]:port`，缺省端口/端口 0/-1 使用实际监听端口，非法地址返回 `InvalidInput` 使启动失败；未配置 advertise 时对显式 host 计算 `host:actual_port`（仅校验，单机不发布）；host 为 `0.0.0.0`/`::` 时当前返回空（上游枚举非本地接口 IP，未实现）。`/varz.websocket.advertise` 输出原始配置值（未配置省略）。
+- **单机 INFO 行为**：经官方 nats-server v2.15.4 实测并核对源码，单机无 route 时 `s.info.WSConnectURLs` 为空，WS 客户端 INFO 无 `connect_urls`/`ws_connect_urls`；候选不向 TCP/WS INFO 添加 `connect_urls`，保持同构。`websocket.advertise` 的集群/route/leaf 传播（`ws_connect_urls`）未实现。
+- **验证**：`tests/websocket.rs` 新增 `websocket_advertise_and_varz_match_reference_nats_server`：`advertise: "ws.example.test"`、`"ws.example.test:9443"`、未配置三配置，各启动候选与官方 nats-server v2.15.4 Windows 进程；官方 async-nats WS/TCP 客户端连接并读取 `server_info().connect_urls`（均为空），`/varz` 查询 `websocket.advertise` 与顶层 `ws_connect_urls`/`connect_urls`（均 Null），9 个 normalized events 全一致。另断言候选对 `advertise: "ws.example.test:notaport"` 启动返回 `InvalidInput`。WebSocket 配置测试扩展覆盖 advertise 字符串保留与类型错误拒绝。
+- **计数**：库单元保持 65；WebSocket 集成 29→30；总 Rust **457 passed / 0 failed**；参考差分 **306 passed / 0 failed，843 normalized events**（raw2 + official async-nats 304）；64 场景 / 320 图。fmt/clippy/release build 通过；全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s457-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.429.0/`。
+- **仍未达到 1.0**：advertise 仅配置/启动校验/`/varz` 投影与单机 INFO 行为；无 route/leaf/cluster 的 `ws_connect_urls` 传播、host `0.0.0.0`/`::` 非本地接口 IP 枚举、异步 INFO 更新、lame-duck 清除、`/routez`/`/leafz` 集群 URL 投影；其余 P0 未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.428.0 状态更新：bcrypt 密码/Token 认证与 connz token 脱敏（S63）
 
@@ -655,7 +663,7 @@
 
 **未达到 1.0 release；不创建 `v1.0.0` 标签或 release，继续 `0.x` 增量版本。**
 
-当前已对齐的是单节点内存子集、受限的 File storage 自定义JSON快照/计费/durable pull+push consumer 恢复子集、v0.412.0 的 WebSocket ws/wss 最小传输子集、v0.414.0 的 Origin 校验与自定义响应头子集、v0.415.0 的 WebSocket 专属认证覆盖/cookie/auth_timeout 子集、v0.416.0 的 permessage-deflate 压缩子集，v0.417.0 的 WebSocket 专属 ping_interval、`/varz` websocket 配置投影与 `/connz` `type:"websocket"` 子集，v0.418.0 的用户/NKey `allowed_connection_types` TCP/WebSocket 连接类型限制，v0.419.0 的 WebSocket 专属 TLS、WSS INFO TLS 字段与 WS host/port 投影，v0.420.0 的 TLS `verify_and_map` 证书 SAN/用户映射，v0.421.0 的 TLS `verify: "optional"` 客户端证书可选校验与 WS INFO tls_verify 全局语义，v0.422.0 的 TLS `pinned_certs` 全局 TCP SPKI SHA256 固定与 WebSocket varz 投影，v0.423.0 的 `allow_non_tls` 明文/TLS 共用 TCP 监听，v0.424.0 的 TLS `handshake_first` auto/fallback 与首包等待，v0.425.0 的 `allow_responses` 动态回复权限，v0.426.0 的 queue-qualified subscribe 权限与投递期队列 deny，v0.427.0 的 TLS `min_version` 协议版本下限，v0.428.0 的 users/simple password/token bcrypt 认证与 token connz `[REDACTED]`，以及 v0.413.0 的单服务器/单账户 NKey 公钥用户认证子集，而不是 `nats-server v2.15.4` 的可替代实现。已通过官方 Rust `async-nats 0.53.0` 客户端的参考差分（S40–S325、S47–S63，303 个官方客户端 harness）证明已实现路径的协议/监控/状态机/WebSocket 传输/NKey 认证子集行为一致；但多个生产核心能力仍缺失，不能把子集零误差外推为全量 1:1。
+当前已对齐的是单节点内存子集、受限的 File storage 自定义JSON快照/计费/durable pull+push consumer 恢复子集、v0.412.0 的 WebSocket ws/wss 最小传输子集、v0.414.0 的 Origin 校验与自定义响应头子集、v0.415.0 的 WebSocket 专属认证覆盖/cookie/auth_timeout 子集、v0.416.0 的 permessage-deflate 压缩子集，v0.417.0 的 WebSocket 专属 ping_interval、`/varz` websocket 配置投影与 `/connz` `type:"websocket"` 子集，v0.418.0 的用户/NKey `allowed_connection_types` TCP/WebSocket 连接类型限制，v0.419.0 的 WebSocket 专属 TLS、WSS INFO TLS 字段与 WS host/port 投影，v0.420.0 的 TLS `verify_and_map` 证书 SAN/用户映射，v0.421.0 的 TLS `verify: "optional"` 客户端证书可选校验与 WS INFO tls_verify 全局语义，v0.422.0 的 TLS `pinned_certs` 全局 TCP SPKI SHA256 固定与 WebSocket varz 投影，v0.423.0 的 `allow_non_tls` 明文/TLS 共用 TCP 监听，v0.424.0 的 TLS `handshake_first` auto/fallback 与首包等待，v0.425.0 的 `allow_responses` 动态回复权限，v0.426.0 的 queue-qualified subscribe 权限与投递期队列 deny，v0.427.0 的 TLS `min_version` 协议版本下限，v0.428.0 的 users/simple password/token bcrypt 认证与 token connz `[REDACTED]`，v0.429.0 的 WebSocket `advertise` 配置/启动校验/`/varz` 投影，以及 v0.413.0 的单服务器/单账户 NKey 公钥用户认证子集，而不是 `nats-server v2.15.4` 的可替代实现。已通过官方 Rust `async-nats 0.53.0` 客户端的参考差分（S40–S325、S47–S64，304 个官方客户端 harness）证明已实现路径的协议/监控/状态机/WebSocket 传输/NKey 认证子集行为一致；但多个生产核心能力仍缺失，不能把子集零误差外推为全量 1:1。
 
 ## 门槛矩阵
 

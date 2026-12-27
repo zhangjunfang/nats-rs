@@ -2,12 +2,19 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.428.0）
+## 已验证基线（v0.429.0）
 
-- Rust 测试 **456** 通过；参考差分 **305** 测试 / **834** normalized events；官方 async-nats harness **303** 个，S40–S325、S47–S63。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
+- Rust 测试 **457** 通过；参考差分 **306** 测试 / **843** normalized events；官方 async-nats harness **304** 个，S40–S325、S47–S64。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
 - 官方 reference 固定 nats-server v2.15.4 Windows 原生 exe，SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`。
-- 原生 Windows 干净证据在 `artifacts/verification/v0.428.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s456-runtime`；无 WSL/Kiri）。
+- 原生 Windows 干净证据在 `artifacts/verification/v0.429.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s457-runtime`；无 WSL/Kiri）。
 - v0.413.1 仅修复 v0.413.0 托管 CI 暴露的既有 background push 持久化测试竞态（ack_wait 250ms→2s，快照轮询上限 10s→15s），生产代码不变；能力边界与 S48 里程碑相同。
+
+### 里程碑（S64，WebSocket advertise 配置、启动校验与 /varz 投影）
+
+- **目标**：实现上游 `websocket.advertise` 字符串解析、启动时 `getConnectURLs`/`parseHostPort` 语义校验与 `/varz.websocket.advertise` 投影；按实测保持单机 WS/TCP INFO 无 `connect_urls`；不实现 route/leaf/cluster 的 `ws_connect_urls` 传播、host `0.0.0.0` 非本地 IP 枚举或异步 INFO 更新。
+- **实现**：`WebsocketConfig.advertise`；`parse_websocket_block` 的 advertise 字符串校验；`Server::start` 的 `websocket_connect_urls`/`websocket_advertise_url`/`join_host_port` 启动校验；`websocket_varz_json` advertise 投影。
+- **验证**：新增 1 个 websocket 集成（advertise host-only、host:port、未配置；WS/TCP `connect_urls` 与 `/varz`，共 9 events，与官方 nats-server v2.15.4 进程一致）并断言非法 advertise 启动失败；WebSocket 配置测试扩展；总 457、ref 306/843、64 场景/320 图。
+- **边界**：advertise 仅配置/启动校验/varz + 单机 INFO 行为；无 cluster/route/leaf 的 ws_connect_urls 传播、host 0.0.0.0 非本地接口 IP 枚举、异步 INFO 更新、lame-duck 清除；**1.0 未达到**。
 
 ### 里程碑（S63，bcrypt 密码/Token 认证与 connz token 脱敏）
 

@@ -3,6 +3,15 @@
 验证日期：2026-12-28（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.429.0（WebSocket advertise 配置、启动校验与 /varz 投影，S64）
+
+- 代码：`src/config.rs` `WebsocketConfig.advertise: Option<String>` 与 `parse_websocket_block` 的 `"advertise"` 字符串解析（非字符串拒绝）；`src/server.rs` `websocket_connect_urls`/`websocket_advertise_url`/`join_host_port` 在 `Server::start` 绑定 WS 监听器后按上游 `getConnectURLs`/`parseHostPort` 语义校验 advertise（host、host:port、`[IPv6]`、缺省端口/0/-1 用实际端口；非法返回 `InvalidInput`）；`websocket_varz_json` 投影 `advertise`。单机无 route 时上游 WS INFO 无 `connect_urls`（官方实测与源码核对），候选不添加该字段。
+- 测试：`tests/websocket.rs` 新增 `websocket_advertise_and_varz_match_reference_nats_server`：`advertise: "ws.example.test"`、`"ws.example.test:9443"`、未配置三配置，各启动候选与官方 nats-server v2.15.4 Windows 进程；官方 async-nats WS/TCP 客户端读取 `server_info().connect_urls`（均为空），`/varz` 查询 `websocket.advertise` 与顶层 `ws_connect_urls`/`connect_urls`（均 Null），9 个 normalized events 全一致；另断言候选对 `advertise: "ws.example.test:notaport"` 启动返回 `InvalidInput`。WebSocket 配置测试扩展覆盖 advertise 字符串保留与类型错误拒绝。
+- 环境：原生 Windows（rustc/cargo 1.101.0），无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s457-runtime`。
+- 结果：库单元 65、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 30、main 0；总 **457 passed / 0 failed**；参考差分 **306 passed / 0 failed，843 normalized events**（raw2 + official async-nats 304，S40–S325、S47–S64）。fmt/clippy/release build 通过。
+- 证据：`artifacts/verification/v0.429.0/native-windows/`（all-rust-tests、fmt、clippy、release-build、native-environment）。
+- 边界：advertise 仅配置/启动校验/`/varz` 与单机 INFO 行为；无 route/leaf/cluster 的 `ws_connect_urls` 传播、host `0.0.0.0`/`::` 非本地接口 IP 枚举、异步 INFO 更新、lame-duck 清除、`/routez`/`/leafz` 集群 URL 投影；其余 P0 未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.428.0（bcrypt 密码/Token 认证与 connz token 脱敏，S63）
 
 - 代码：新增直接依赖 `bcrypt 0.15.1`；`src/config.rs` `is_bcrypt_hash`（等价 `^\$2[abxy]\$\d{2}\$.*`）、`password_matches`（bcrypt::verify 失败关闭或常量时间明文）；`authenticate` 的 users/token/simple password 路径与 `authorized_user_name` 的 users/simple 路径改用该函数；token 成功认证且无 username 时 `authorized_user_name` 返回 `[REDACTED]`，对齐上游 `getRawAuthUser` 的 `/connz?auth=1 authorized_user` 投影。

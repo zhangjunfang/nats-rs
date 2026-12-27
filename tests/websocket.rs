@@ -4819,3 +4819,201 @@ http_port: {monitor_port}
     drop(reference_servers);
     let _ = std::fs::remove_dir_all(&root);
 }
+
+async fn websocket_advertise_scenario(
+    tcp_port: u16,
+    ws_port: u16,
+    monitor_port: u16,
+    case_name: &str,
+) -> Vec<Value> {
+    let ws_client = async_nats::ConnectOptions::new()
+        .connect(format!("ws://127.0.0.1:{ws_port}"))
+        .await
+        .expect("official async-nats websocket client connects");
+    let ws_urls = ws_client.server_info().connect_urls.clone();
+    let tcp_client = async_nats::ConnectOptions::new()
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats TCP client connects");
+    let tcp_urls = tcp_client.server_info().connect_urls.clone();
+    let varz = http_json(monitor_port, "/varz").await;
+    vec![
+        json!({
+            "event": format!("{case_name}_ws_info"),
+            "outcome": "ok",
+            "connect_urls": ws_urls,
+        }),
+        json!({
+            "event": format!("{case_name}_tcp_info"),
+            "outcome": "ok",
+            "connect_urls": tcp_urls,
+        }),
+        json!({
+            "event": format!("{case_name}_varz"),
+            "websocket_advertise": varz["websocket"]["advertise"],
+            "top_ws_connect_urls": varz["ws_connect_urls"],
+            "top_connect_urls": varz["connect_urls"],
+        }),
+    ]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn websocket_advertise_and_varz_match_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("ws-advertise-differential-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+
+    let mut invalid = ServerConfig::default();
+    invalid
+        .apply_config_text(
+            r#"host: "127.0.0.1"
+port: 0
+websocket {
+  host: "127.0.0.1"
+  port: -1
+  no_tls: true
+  advertise: "ws.example.test:notaport"
+}
+"#,
+        )
+        .unwrap();
+    let error = Server::start(invalid)
+        .await
+        .err()
+        .expect("invalid websocket advertise must fail startup");
+    assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+
+    let cases = [
+        ("advertise_host_only", Some("ws.example.test")),
+        ("advertise_host_port", Some("ws.example.test:9443")),
+        ("no_advertise", None),
+    ];
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut candidate_events = Vec::new();
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    for (case_name, advertise) in cases {
+        let directory = root.join(case_name);
+        std::fs::create_dir_all(&directory).unwrap();
+        let config_template = |tcp_port: u16, ws_port: u16, monitor_port: u16| {
+            let advertise_line = advertise
+                .map(|value| format!("  advertise: \"{value}\"\n"))
+                .unwrap_or_default();
+            format!(
+                r#"host: "127.0.0.1"
+port: {tcp_port}
+http_port: {monitor_port}
+websocket {{
+  host: "127.0.0.1"
+  port: {ws_port}
+  no_tls: true
+{advertise_line}}}
+"#
+            )
+        };
+        let candidate_tcp_port = free_port();
+        let candidate_ws_port = free_port();
+        let candidate_monitor_port = free_port();
+        let candidate_config_path = directory.join("candidate.conf");
+        std::fs::write(
+            &candidate_config_path,
+            config_template(
+                candidate_tcp_port,
+                candidate_ws_port,
+                candidate_monitor_port,
+            ),
+        )
+        .unwrap();
+        let mut candidate_config = ServerConfig::default();
+        candidate_config
+            .load_config_file(&candidate_config_path)
+            .unwrap();
+        let candidate = Server::start(candidate_config)
+            .await
+            .expect("start candidate ws advertise server");
+        let events = websocket_advertise_scenario(
+            candidate.addr().port(),
+            candidate.websocket_addr().unwrap().port(),
+            candidate.monitor_addr().unwrap().port(),
+            case_name,
+        )
+        .await;
+        assert_eq!(events[0]["outcome"], "ok", "case {case_name} WS client");
+        assert_eq!(
+            events[0]["connect_urls"],
+            json!(Vec::<String>::new()),
+            "case {case_name} standalone WS INFO connect_urls"
+        );
+        assert_eq!(events[1]["outcome"], "ok", "case {case_name} TCP client");
+        assert_eq!(
+            events[1]["connect_urls"],
+            json!(Vec::<String>::new()),
+            "case {case_name} TCP INFO connect_urls"
+        );
+        assert_eq!(
+            events[2]["websocket_advertise"],
+            json!(advertise),
+            "case {case_name} varz websocket.advertise"
+        );
+        assert_eq!(events[2]["top_ws_connect_urls"], Value::Null);
+        assert_eq!(events[2]["top_connect_urls"], Value::Null);
+        candidate_events.extend(events);
+        candidate.shutdown().await;
+
+        if let Some(reference) = reference.as_ref() {
+            let reference_path = PathBuf::from(reference.as_os_str());
+            assert!(
+                reference_path.is_file(),
+                "missing reference binary {reference_path:?}"
+            );
+            let reference_tcp_port = free_port();
+            let reference_ws_port = free_port();
+            let reference_monitor_port = free_port();
+            let reference_config_path = directory.join("reference.conf");
+            std::fs::write(
+                &reference_config_path,
+                config_template(
+                    reference_tcp_port,
+                    reference_ws_port,
+                    reference_monitor_port,
+                ),
+            )
+            .unwrap();
+            let child = Command::new(&reference_path)
+                .arg("-c")
+                .arg(&reference_config_path)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .expect("spawn reference nats-server");
+            let mut reference_server = ReferenceServer {
+                child,
+                directory: directory.clone(),
+            };
+            wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+            wait_for_port(reference_ws_port, Some(&mut reference_server.child)).await;
+            wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+            let events = websocket_advertise_scenario(
+                reference_tcp_port,
+                reference_ws_port,
+                reference_monitor_port,
+                case_name,
+            )
+            .await;
+            reference_events.extend(events);
+            reference_servers.push(reference_server);
+        }
+    }
+    if reference.is_some() {
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate websocket advertise behavior differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping websocket advertise reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}

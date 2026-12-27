@@ -22,7 +22,7 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{mpsc, watch};
 use tokio::task::{JoinHandle, JoinSet};
 
-use crate::config::{PermissionsConfig, ServerConfig};
+use crate::config::{PermissionsConfig, ServerConfig, WebsocketConfig};
 use crate::nkey;
 use crate::protocol::{Command, ParseCommandError, control_arg_len, parse_command};
 use crate::subject::{
@@ -141,6 +141,10 @@ impl RunningServer {
             Some(listener) => Some(listener.local_addr()?),
             None => None,
         };
+        if let (Some(websocket), Some(addr)) = (config.websocket.as_ref(), websocket_addr) {
+            websocket_connect_urls(websocket, addr.port())
+                .map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))?;
+        }
         let server_id = encode_nkey(13 << 3);
         let server_name = match config.server_name.as_deref() {
             Some(name) if !name.is_empty() => name.to_owned(),
@@ -275,6 +279,87 @@ impl Drop for RunningServer {
             task.abort();
         }
     }
+}
+
+fn join_host_port(host: &str, port: u16) -> String {
+    if host.contains(':') && !host.starts_with('[') {
+        format!("[{host}]:{port}")
+    } else {
+        format!("{host}:{port}")
+    }
+}
+
+fn websocket_advertise_url(advertise: &str, default_port: u16) -> Result<String, String> {
+    let text = advertise.trim();
+    let (host, port_text) = if let Some(rest) = text.strip_prefix('[') {
+        let Some(close) = rest.find(']') else {
+            return Err(format!("invalid websocket.advertise: {advertise:?}"));
+        };
+        let host = &rest[..close];
+        let after = &rest[close + 1..];
+        if after.is_empty() {
+            (host, None)
+        } else if let Some(port) = after.strip_prefix(':') {
+            (host, Some(port))
+        } else {
+            return Err(format!("invalid websocket.advertise: {advertise:?}"));
+        }
+    } else {
+        let colons = text.matches(':').count();
+        if colons == 0 {
+            (text, None)
+        } else if colons == 1 {
+            let (host, port) = text.split_once(':').expect("one colon");
+            (host, Some(port))
+        } else {
+            return Err(format!("invalid websocket.advertise: {advertise:?}"));
+        }
+    };
+    let port = match port_text {
+        None => default_port,
+        Some(port) => {
+            let parsed: i64 = port
+                .trim()
+                .parse()
+                .map_err(|_| format!("invalid websocket.advertise port in {advertise:?}"))?;
+            if !(-1..=65_535).contains(&parsed) {
+                return Err(format!("invalid websocket.advertise port in {advertise:?}"));
+            }
+            if parsed == 0 || parsed == -1 {
+                default_port
+            } else {
+                parsed as u16
+            }
+        }
+    };
+    let host = host.trim();
+    if host.is_empty() {
+        return Err(format!("invalid websocket.advertise host in {advertise:?}"));
+    }
+    Ok(join_host_port(host, port))
+}
+
+fn websocket_connect_urls(
+    websocket: &WebsocketConfig,
+    actual_port: u16,
+) -> Result<Vec<String>, String> {
+    if let Some(advertise) = websocket
+        .advertise
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        return Ok(vec![websocket_advertise_url(advertise, actual_port)?]);
+    }
+    if websocket.host.is_unspecified() {
+        // Upstream enumerates non-local interface IPs when host is 0.0.0.0/::;
+        // this subset currently emits no connect_urls in that case.
+        return Ok(Vec::new());
+    }
+    Ok(vec![join_host_port(
+        &websocket.host.to_string(),
+        actual_port,
+    )])
 }
 
 struct ServerShared {
@@ -9145,6 +9230,13 @@ fn websocket_varz_json(shared: &ServerShared) -> Value {
     };
     if port != 0 {
         value.insert("port".to_owned(), serde_json::json!(port));
+    }
+    if let Some(advertise) = websocket
+        .advertise
+        .as_deref()
+        .filter(|value| !value.is_empty())
+    {
+        value.insert("advertise".to_owned(), Value::String(advertise.to_owned()));
     }
     if let Some(no_auth_user) = websocket
         .no_auth_user

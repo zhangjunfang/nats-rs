@@ -316,6 +316,10 @@ pub struct WebsocketConfig {
     pub password: Option<String>,
     /// WebSocket-only simple token override.
     pub token: Option<String>,
+    /// Upstream `websocket.advertise`: host[:port] used by getConnectURLs for
+    /// WebSocket connect URLs. This subset validates it at startup and
+    /// projects it in `/varz`; standalone WS INFO does not publish connect_urls.
+    pub advertise: Option<String>,
     /// WebSocket-only auth timeout; zero/None keeps the server-wide timeout.
     pub auth_timeout: Option<Duration>,
     /// WebSocket-only no-auth user (must exist in global users/nkeys).
@@ -343,6 +347,7 @@ impl Default for WebsocketConfig {
             username: None,
             password: None,
             token: None,
+            advertise: None,
             auth_timeout: None,
             no_auth_user: None,
             jwt_cookie: None,
@@ -1352,6 +1357,7 @@ fn parse_websocket_block(value: &Value) -> Result<WebsocketConfig, String> {
                 _ => return Err("websocket.no_tls must be a boolean".into()),
             },
             "tls" => websocket.tls = Some(parse_tls_block(value)?),
+            "advertise" => websocket.advertise = Some(expect_string(value, key)?),
             "compress" | "compression" => match value {
                 Value::Bool(flag) => websocket.compression = *flag,
                 _ => return Err("websocket.compression must be a boolean".into()),
@@ -1446,7 +1452,7 @@ fn parse_websocket_block(value: &Value) -> Result<WebsocketConfig, String> {
             "token_cookie" => websocket.token_cookie = Some(expect_string(value, key)?),
             _ => {
                 return Err(format!(
-                    "unsupported websocket key {key:?} (supported subset: host/net, port, no_tls, tls, compression, handshake_timeout, ping_interval, same_origin, allowed_origins, headers, authorization/authentication, no_auth_user, jwt_cookie, user_cookie, pass_cookie, token_cookie)"
+                    "unsupported websocket key {key:?} (supported subset: host/net, port, no_tls, tls, advertise, compression, handshake_timeout, ping_interval, same_origin, allowed_origins, headers, authorization/authentication, no_auth_user, jwt_cookie, user_cookie, pass_cookie, token_cookie)"
                 ));
             }
         }
@@ -2327,6 +2333,7 @@ mod tests {
                     host: "127.0.0.1"
                     port: -1
                     no_tls: true
+                    advertise: "ws.example.test"
                     compression: false
                     handshake_timeout: "750ms"
                     tls {
@@ -2345,6 +2352,7 @@ mod tests {
         assert_eq!(websocket.host.to_string(), "127.0.0.1");
         assert_eq!(websocket.port, -1);
         assert!(websocket.no_tls);
+        assert_eq!(websocket.advertise.as_deref(), Some("ws.example.test"));
         assert!(!websocket.compression);
         assert_eq!(websocket.handshake_timeout, Duration::from_millis(750));
         let tls = websocket.tls.expect("websocket-specific TLS parsed");
@@ -2380,7 +2388,7 @@ mod tests {
 
         assert!(
             invalid
-                .apply_config_text("websocket { port: 8080 advertise: \"ws\" }")
+                .apply_config_text("websocket { port: 8080 advertise: 123 }")
                 .is_err()
         );
         assert!(
