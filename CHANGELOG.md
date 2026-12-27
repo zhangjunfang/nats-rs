@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.430.0] - 2026-12-28
+
+- **新增关闭连接环形缓冲与 `/connz` state 过滤（S65）**：`ServerConfig.max_closed_clients`（默认 10000，配置 0 回落默认）；`State.closed_clients: VecDeque<ClosedClientRecord>` 固定容量环形快照；`ClosedReason`/`ClosedClientRecord`/`finalize_closed_client`/`push_closed_client` 在正常关闭、认证失败、`max_connections` 拒绝、TCP TLS/pin/早期写失败、协议/载荷错误与 keepalive stale 等路径保存 `stop`、`reason`、当前订阅主题、统计、元数据与 `raw_auth_user` 尝试用户名（token 为 `[REDACTED]`）。`/connz` 支持 `state=closed|any|all`，保持默认 ByCid 排序、`cid > 0` 强制 `limit=1`、过滤后 `total` 再分页；`state=any&cid=` 在开放命中时只返回开放记录；开放/关闭记录的 `subscriptions_list` 仅在列表非空时输出。监控 cid 显示统一加 5，`/connz?cid=` 反查内部 cid，对齐上游首个外部客户端 cid=5。
+- **验证**：`tests/websocket.rs` 30→31 集成：`closed_client_ring_and_connz_state_match_reference_nats_server` 使用官方 async-nats 0.53 客户端。配置一 `max_closed_clients: 2` + users 认证，覆盖三连接环形淘汰、订阅/认证/统计快照、`state=closed|any|all`、cid 过滤、未知 cid、分页、认证失败尝试用户名与非法 state 400，共 8 normalized events；配置二 `max_connections: 1`、`max_closed_clients: 1` 覆盖拒绝连接的 `Maximum Connections Exceeded` 记录 1 event；合计 9 events 与官方 nats-server v2.15.4 Windows 进程一致。配置单元测试扩展默认值、解析与 0 归一化。库单元保持 65；总 Rust **458 passed / 0 failed**；参考差分 **307 passed / 0 failed，852 normalized events**（raw2 + official async-nats 305，S40–S325、S47–S65）；65 场景 / 325 图。fmt/clippy/release build 通过；全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s458-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.430.0/native-windows/`。
+- **边界**：`pending_bytes` 固定 0；无 rtt/name_tag/account/subs=detail/sort/user/acc/mqtt_client/filter_subject、无关闭记录持久化与 `$SYS` disconnect 事件；WebSocket upgrade 前失败不生成关闭记录；关闭原因只覆盖已实现路径；cid 偏移只对齐当前单机内部客户端基线；其余 P0 仍未完成；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.429.0] - 2026-12-28
 
 - **新增 WebSocket advertise（S64）**：`WebsocketConfig.advertise: Option<String>` 与 `parse_websocket_block` 的 `"advertise"` 字符串解析（非字符串拒绝）。`Server::start` 在绑定 WebSocket 监听器后以 `websocket_connect_urls`/`websocket_advertise_url`/`join_host_port` 按上游 `getConnectURLs`/`parseHostPort` 语义校验 advertise：支持 `host`、`host:port`、`[IPv6]`、`[IPv6]:port`，缺省端口/0/-1 使用实际监听端口，非法地址返回 `InvalidInput`；未配置 advertise 时对显式 host 计算 `host:actual_port`（仅校验，单机不发布）；host 为 `0.0.0.0`/`::` 时当前返回空（上游枚举非本地接口 IP，未实现）。`websocket_varz_json` 投影 `advertise`。经官方 nats-server v2.15.4 实测与源码核对，单机无 route 时 WS INFO 不含 `connect_urls`/`ws_connect_urls`；候选保持同样行为，不添加 `connect_urls`。

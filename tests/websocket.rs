@@ -2277,6 +2277,483 @@ tls {{
     let _ = std::fs::remove_dir_all(&root);
 }
 
+fn closed_connz_record_view(connection: &Value) -> Value {
+    json!({
+        "cid": connection["cid"],
+        "kind": connection["kind"],
+        "type": connection["type"],
+        "ip": connection["ip"],
+        "name": connection.get("name").cloned().unwrap_or(Value::Null),
+        "lang": connection.get("lang").cloned().unwrap_or(Value::Null),
+        "version": connection.get("version").cloned().unwrap_or(Value::Null),
+        "reason": connection.get("reason").cloned().unwrap_or(Value::Null),
+        "stop_present": connection.get("stop").is_some(),
+        "authorized_user": connection
+            .get("authorized_user")
+            .cloned()
+            .unwrap_or(Value::Null),
+        "subscriptions": connection["subscriptions"],
+        "subscriptions_list": connection
+            .get("subscriptions_list")
+            .cloned()
+            .unwrap_or(Value::Null),
+        "in_msgs": connection["in_msgs"],
+        "out_msgs": connection["out_msgs"],
+        "in_bytes": connection["in_bytes"],
+        "out_bytes": connection["out_bytes"],
+    })
+}
+
+fn closed_connz_view(payload: &Value) -> Value {
+    let connections = payload["connections"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    json!({
+        "num_connections": payload["num_connections"],
+        "total": payload["total"],
+        "offset": payload["offset"],
+        "limit": payload["limit"],
+        "connections": connections
+            .iter()
+            .map(closed_connz_record_view)
+            .collect::<Vec<_>>(),
+    })
+}
+
+async fn wait_closed_connz_total(monitor_port: u16, total: u64) -> Value {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        let value = http_json(monitor_port, "/connz?state=closed&subs=1&auth=1").await;
+        if value["total"].as_u64() == Some(total) {
+            return value;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "closed connz total did not reach {total}: {value}"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+async fn wait_connz_names_and_total(
+    monitor_port: u16,
+    path: &str,
+    required_names: &[&str],
+    total: u64,
+) -> Value {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        let value = http_json(monitor_port, path).await;
+        let names: Vec<&str> = value["connections"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|connection| connection["name"].as_str())
+            .collect();
+        let all_present = required_names.iter().all(|name| names.contains(name));
+        if value["total"].as_u64() == Some(total) && all_present {
+            return value;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "connz {path} did not reach total {total} with {required_names:?}: {value}"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+async fn closed_connz_connect(port: u16, name: &str) -> async_nats::Client {
+    async_nats::ConnectOptions::new()
+        .name(name)
+        .user_and_password("s65".into(), "s65pw".into())
+        .connect(format!("nats://127.0.0.1:{port}"))
+        .await
+        .expect("official async-nats auth client connects")
+}
+
+async fn closed_connz_subscribe_and_receive(
+    client: &async_nats::Client,
+    subject: &str,
+) -> async_nats::Subscriber {
+    let mut subscription = client.subscribe(subject.to_owned()).await.unwrap();
+    client
+        .publish(subject.to_owned(), "warmup".into())
+        .await
+        .unwrap();
+    client.flush().await.unwrap();
+    let message = tokio::time::timeout(Duration::from_secs(3), subscription.next())
+        .await
+        .expect("closed connz warmup timeout")
+        .expect("closed connz warmup message");
+    assert_eq!(message.payload.as_ref(), b"warmup");
+    subscription
+}
+
+async fn closed_connz_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let mut events = Vec::new();
+    // One raw TCP connect/close mirrors the readiness probe the reference
+    // process needs, consuming the same first external cid on both servers.
+    let dummy = loop {
+        match TcpStream::connect((Ipv4Addr::LOCALHOST, tcp_port)).await {
+            Ok(stream) => break stream,
+            Err(_) => tokio::time::sleep(Duration::from_millis(20)).await,
+        }
+    };
+    drop(dummy);
+    wait_closed_connz_total(monitor_port, 1).await;
+
+    let ring1 = closed_connz_connect(tcp_port, "s65-ring-1").await;
+    drop(ring1);
+    wait_connz_names_and_total(
+        monitor_port,
+        "/connz?state=closed&subs=1&auth=1",
+        &["s65-ring-1"],
+        2,
+    )
+    .await;
+
+    let ring2 = closed_connz_connect(tcp_port, "s65-ring-2").await;
+    let ring2_subscription = closed_connz_subscribe_and_receive(&ring2, "s65.ring.two").await;
+    // Drop the client before its Subscription so the server still sees the
+    // active subscription when the connection closes.
+    drop(ring2);
+    drop(ring2_subscription);
+    wait_connz_names_and_total(
+        monitor_port,
+        "/connz?state=closed&subs=1&auth=1",
+        &["s65-ring-1", "s65-ring-2"],
+        2,
+    )
+    .await;
+
+    let ring3 = closed_connz_connect(tcp_port, "s65-ring-3").await;
+    drop(ring3);
+    let closed_ring = wait_connz_names_and_total(
+        monitor_port,
+        "/connz?state=closed&subs=1&auth=1",
+        &["s65-ring-2", "s65-ring-3"],
+        2,
+    )
+    .await;
+    events.push(json!({
+        "event": "closed_ring",
+        "connz": closed_connz_view(&closed_ring),
+    }));
+
+    let ring3_cid = closed_ring["connections"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|connection| connection["name"] == "s65-ring-3")
+        .expect("ring3 record")["cid"]
+        .as_u64()
+        .expect("ring3 cid");
+    let cid_filter = http_json(
+        monitor_port,
+        &format!("/connz?state=closed&cid={ring3_cid}&limit=100&subs=1&auth=1"),
+    )
+    .await;
+    events.push(json!({
+        "event": "closed_cid_filter",
+        "connz": closed_connz_view(&cid_filter),
+    }));
+
+    let unknown_cid = http_json(
+        monitor_port,
+        &format!(
+            "/connz?state=closed&cid={}&limit=100&subs=1&auth=1",
+            ring3_cid + 1000
+        ),
+    )
+    .await;
+    events.push(json!({
+        "event": "closed_unknown_cid",
+        "connz": closed_connz_view(&unknown_cid),
+    }));
+
+    let closed_page = http_json(
+        monitor_port,
+        "/connz?state=closed&offset=1&limit=1&subs=1&auth=1",
+    )
+    .await;
+    events.push(json!({
+        "event": "closed_pagination",
+        "connz": closed_connz_view(&closed_page),
+    }));
+
+    let open = closed_connz_connect(tcp_port, "s65-open").await;
+    let open_subscription = closed_connz_subscribe_and_receive(&open, "s65.open").await;
+    let any_state = wait_connz_names_and_total(
+        monitor_port,
+        "/connz?state=any&subs=1&auth=1",
+        &["s65-ring-2", "s65-ring-3", "s65-open"],
+        3,
+    )
+    .await;
+    events.push(json!({
+        "event": "closed_and_open_any",
+        "connz": closed_connz_view(&any_state),
+    }));
+
+    let bad_auth = async_nats::ConnectOptions::new()
+        .name("s65-bad")
+        .user_and_password("s65".into(), "wrong-password".into())
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await;
+    assert!(bad_auth.is_err(), "wrong credentials must not connect");
+    let auth_failure = wait_connz_names_and_total(
+        monitor_port,
+        "/connz?state=closed&subs=1&auth=1",
+        &["s65-ring-3", "s65-bad"],
+        2,
+    )
+    .await;
+    events.push(json!({
+        "event": "auth_failure_closed",
+        "connz": closed_connz_view(&auth_failure),
+    }));
+
+    let all_alias = wait_connz_names_and_total(
+        monitor_port,
+        "/connz?state=all&subs=1&auth=1",
+        &["s65-ring-3", "s65-open", "s65-bad"],
+        3,
+    )
+    .await;
+    events.push(json!({
+        "event": "state_all_alias",
+        "connz": closed_connz_view(&all_alias),
+    }));
+
+    let response = raw_http(
+        monitor_port,
+        "GET /connz?state=bogus HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+    )
+    .await;
+    let (head, body) = response.split_once("\r\n\r\n").unwrap();
+    let status = head
+        .lines()
+        .next()
+        .and_then(|line| line.split_whitespace().nth(1))
+        .unwrap_or("");
+    let body = if head
+        .to_ascii_lowercase()
+        .contains("\r\ntransfer-encoding: chunked")
+    {
+        String::from_utf8(decode_chunked_body(body.as_bytes())).unwrap()
+    } else {
+        body.to_owned()
+    };
+    events.push(json!({
+        "event": "invalid_state",
+        "status": status,
+        "body": body,
+    }));
+
+    drop(open);
+    drop(open_subscription);
+    events
+}
+
+async fn maxconn_closed_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let mut events = Vec::new();
+    let dummy = loop {
+        match TcpStream::connect((Ipv4Addr::LOCALHOST, tcp_port)).await {
+            Ok(stream) => break stream,
+            Err(_) => tokio::time::sleep(Duration::from_millis(20)).await,
+        }
+    };
+    drop(dummy);
+    wait_closed_connz_total(monitor_port, 1).await;
+
+    let open = closed_connz_connect(tcp_port, "s65-maxconn-open").await;
+    let rejected = async_nats::ConnectOptions::new()
+        .name("s65-maxconn-b")
+        .user_and_password("s65".into(), "s65pw".into())
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await;
+    assert!(
+        rejected.is_err(),
+        "max_connections must reject the second client"
+    );
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    let closed = loop {
+        let value = http_json(monitor_port, "/connz?state=closed&subs=1&auth=1").await;
+        if value["total"].as_u64() == Some(1)
+            && value["connections"][0]["reason"] == "Maximum Connections Exceeded"
+        {
+            break value;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "max_connections rejection was not recorded: {value}"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    };
+    events.push(json!({
+        "event": "max_connections_rejected",
+        "connz": closed_connz_view(&closed),
+    }));
+    drop(open);
+    events
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn closed_client_ring_and_connz_state_match_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("closed-connz-differential-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+
+    let config_template = |tcp_port: u16, monitor_port: u16| {
+        format!(
+            r#"host: "127.0.0.1"
+port: {tcp_port}
+http_port: {monitor_port}
+max_closed_clients: 2
+authorization {{ users: [ {{ user: "s65", password: "s65pw" }} ] }}
+"#
+        )
+    };
+    let maxconn_config_template = |tcp_port: u16, monitor_port: u16| {
+        format!(
+            r#"host: "127.0.0.1"
+port: {tcp_port}
+http_port: {monitor_port}
+max_connections: 1
+max_closed_clients: 1
+authorization {{ users: [ {{ user: "s65", password: "s65pw" }} ] }}
+"#
+        )
+    };
+    let directory = root.join("closed_connz");
+    std::fs::create_dir_all(&directory).unwrap();
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = directory.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port),
+    )
+    .unwrap();
+    let mut candidate_config = ServerConfig::default();
+    candidate_config
+        .load_config_file(&candidate_config_path)
+        .unwrap();
+    let candidate = Server::start(candidate_config)
+        .await
+        .expect("start candidate closed connz server");
+    let mut candidate_events = closed_connz_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    let maxconn_directory = root.join("maxconn");
+    std::fs::create_dir_all(&maxconn_directory).unwrap();
+    let candidate_maxconn_tcp_port = free_port();
+    let candidate_maxconn_monitor_port = free_port();
+    let candidate_maxconn_config_path = maxconn_directory.join("candidate.conf");
+    std::fs::write(
+        &candidate_maxconn_config_path,
+        maxconn_config_template(candidate_maxconn_tcp_port, candidate_maxconn_monitor_port),
+    )
+    .unwrap();
+    let mut candidate_maxconn_config = ServerConfig::default();
+    candidate_maxconn_config
+        .load_config_file(&candidate_maxconn_config_path)
+        .unwrap();
+    let candidate_maxconn = Server::start(candidate_maxconn_config)
+        .await
+        .expect("start candidate maxconn closed connz server");
+    candidate_events.extend(
+        maxconn_closed_scenario(
+            candidate_maxconn.addr().port(),
+            candidate_maxconn.monitor_addr().unwrap().port(),
+        )
+        .await,
+    );
+    candidate_maxconn.shutdown().await;
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = directory.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: directory.clone(),
+        };
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        reference_events
+            .extend(closed_connz_scenario(reference_tcp_port, reference_monitor_port).await);
+        reference_servers.push(reference_server);
+
+        let maxconn_reference_tcp_port = free_port();
+        let maxconn_reference_monitor_port = free_port();
+        let maxconn_reference_config_path = maxconn_directory.join("reference.conf");
+        std::fs::write(
+            &maxconn_reference_config_path,
+            maxconn_config_template(maxconn_reference_tcp_port, maxconn_reference_monitor_port),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&maxconn_reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for max_connections");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: maxconn_directory.clone(),
+        };
+        wait_for_port(
+            maxconn_reference_monitor_port,
+            Some(&mut reference_server.child),
+        )
+        .await;
+        reference_events.extend(
+            maxconn_closed_scenario(maxconn_reference_tcp_port, maxconn_reference_monitor_port)
+                .await,
+        );
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate closed-client connz behavior differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping closed-client connz reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn websocket_http_probe(port: u16, extra: &str) -> Value {
     let (stream, head) = raw_websocket(port, extra).await;
     drop(stream);

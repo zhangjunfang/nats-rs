@@ -3,6 +3,15 @@
 验证日期：2026-12-28（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.430.0（关闭连接环形缓冲与 /connz state 过滤，S65）
+
+- 代码：`ServerConfig.max_closed_clients`（默认 10000、配置 0 回落默认）；`State.closed_clients: VecDeque<ClosedClientRecord>`；`ClosedReason`/`ClosedClientRecord`/`finalize_closed_client`/`push_closed_client` 保存关闭时间、原因、订阅主题、统计、元数据与 `raw_auth_user` 尝试用户名；`decode_connz_state`/`connz_open_entry`/`connz_closed_entry` 支持 `/connz?state=closed|any|all`，保持 ByCid 排序、`cid>0` 强制 `limit=1`、过滤后 `total` 再分页；开放/关闭 `subscriptions_list` 仅在非空时输出；`display_client_cid`/`internal_client_cid` 使显示 cid 从 5 起并支持 `cid=` 过滤；`max_connections` 拒绝也记录 `Maximum Connections Exceeded`。
+- 测试：`tests/websocket.rs` 新增 `closed_client_ring_and_connz_state_match_reference_nats_server`。配置一 `max_closed_clients: 2` + users 认证：官方 async-nats 0.53 客户端建立三连接并关闭，核对环形淘汰、订阅/认证/统计快照、`state=closed|any|all`、cid 过滤、未知 cid、分页、认证失败尝试用户名、非法 state 400，共 8 events；配置二 `max_connections: 1`、`max_closed_clients: 1` 核对拒绝连接的关闭记录，共 1 event；合计 9 个 normalized events 与官方 nats-server v2.15.4 Windows 进程一致。配置单元测试扩展默认值、解析与 0 归一化覆盖。
+- 环境：原生 Windows（rustc/cargo 1.101.0），无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s458-runtime`。
+- 结果：库单元 65、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 31、main 0；总 **458 passed / 0 failed**；参考差分 **307 passed / 0 failed，852 normalized events**（raw2 + official async-nats 305，S40–S325、S47–S65）。fmt/clippy/release build 通过。
+- 证据：`artifacts/verification/v0.430.0/native-windows/`（all-rust-tests、fmt、clippy、release-build、native-environment）。
+- 边界：`pending_bytes` 固定 0；无 rtt/name_tag/account/subs=detail/sort/user/acc/mqtt_client/filter_subject、无关闭记录持久化与 `$SYS` disconnect 事件；WebSocket upgrade 前失败不记录；关闭原因只覆盖已实现路径；其余 P0 未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.429.0（WebSocket advertise 配置、启动校验与 /varz 投影，S64）
 
 - 代码：`src/config.rs` `WebsocketConfig.advertise: Option<String>` 与 `parse_websocket_block` 的 `"advertise"` 字符串解析（非字符串拒绝）；`src/server.rs` `websocket_connect_urls`/`websocket_advertise_url`/`join_host_port` 在 `Server::start` 绑定 WS 监听器后按上游 `getConnectURLs`/`parseHostPort` 语义校验 advertise（host、host:port、`[IPv6]`、缺省端口/0/-1 用实际端口；非法返回 `InvalidInput`）；`websocket_varz_json` 投影 `advertise`。单机无 route 时上游 WS INFO 无 `connect_urls`（官方实测与源码核对），候选不添加该字段。

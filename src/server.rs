@@ -542,9 +542,133 @@ fn lock_state(state: &Mutex<State>) -> MutexGuard<'_, State> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+/// Upstream assigns the first external client cid 5 after four internal
+/// system/account clients. `State.next_cid` starts from zero, so monitoring
+/// surfaces add this display offset (and `/connz?cid=` maps it back).
+const INTERNAL_CLIENT_CID_OFFSET: u64 = 5;
+
+fn display_client_cid(id: u64) -> u64 {
+    id.saturating_add(INTERNAL_CLIENT_CID_OFFSET)
+}
+
+fn internal_client_cid(display: u64) -> Option<u64> {
+    display.checked_sub(INTERNAL_CLIENT_CID_OFFSET)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ClosedReason {
+    ClientClosed,
+    AuthenticationTimeout,
+    AuthenticationFailure,
+    TlsHandshakeFailure,
+    WriteError,
+    ReadError,
+    StaleConnection,
+    ProtocolViolation,
+    BadClientProtocolVersion,
+    MaxConnectionsExceeded,
+    MaxPayloadExceeded,
+    MaxControlLineExceeded,
+    NoRespondersRequiresHeaders,
+    ServerShutdown,
+}
+
+impl ClosedReason {
+    const fn text(self) -> &'static str {
+        match self {
+            Self::ClientClosed => "Client Closed",
+            Self::AuthenticationTimeout => "Authentication Timeout",
+            Self::AuthenticationFailure => "Authentication Failure",
+            Self::TlsHandshakeFailure => "TLS Handshake Failure",
+            Self::WriteError => "Write Error",
+            Self::ReadError => "Read Error",
+            Self::StaleConnection => "Stale Connection",
+            Self::ProtocolViolation => "Protocol Violation",
+            Self::BadClientProtocolVersion => "Bad Client Protocol Version",
+            Self::MaxConnectionsExceeded => "Maximum Connections Exceeded",
+            Self::MaxPayloadExceeded => "Maximum Message Payload Exceeded",
+            Self::MaxControlLineExceeded => "Maximum Control Line Exceeded",
+            Self::NoRespondersRequiresHeaders => "No Responders Requires Headers",
+            Self::ServerShutdown => "Server Shutdown",
+        }
+    }
+}
+
+/// Snapshot retained by the fixed-size closed-client ring for
+/// `/connz?state=closed` and `/connz?state=any`.
+#[derive(Clone)]
+struct ClosedClientRecord {
+    cid: u64,
+    is_websocket: bool,
+    ip: String,
+    port: u16,
+    start_wall: SystemTime,
+    last_activity_wall: SystemTime,
+    stop_wall: SystemTime,
+    reason: &'static str,
+    uptime: Duration,
+    idle: Duration,
+    in_msgs: u64,
+    out_msgs: u64,
+    in_bytes: u64,
+    out_bytes: u64,
+    name: Option<String>,
+    lang: Option<String>,
+    version: Option<String>,
+    authorized_user: Option<String>,
+    subscriptions_list: Vec<String>,
+}
+
+impl ClosedClientRecord {
+    fn from_client(
+        client: &ClientShared,
+        subscriptions_list: Vec<String>,
+        reason: ClosedReason,
+        stop_wall: SystemTime,
+    ) -> Self {
+        let last_in = *client
+            .last_in
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let last_activity_wall =
+            client.start_wall + last_in.saturating_duration_since(client.start_instant);
+        let meta = client
+            .meta
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone();
+        Self {
+            cid: client.id,
+            is_websocket: client.is_websocket,
+            ip: client.peer.ip().to_string(),
+            port: client.peer.port(),
+            start_wall: client.start_wall,
+            last_activity_wall,
+            stop_wall,
+            reason: reason.text(),
+            uptime: stop_wall
+                .duration_since(client.start_wall)
+                .unwrap_or_default(),
+            idle: stop_wall
+                .duration_since(last_activity_wall)
+                .unwrap_or_default(),
+            in_msgs: client.in_msgs.load(Ordering::Relaxed),
+            out_msgs: client.out_msgs.load(Ordering::Relaxed),
+            in_bytes: client.in_bytes.load(Ordering::Relaxed),
+            out_bytes: client.out_bytes.load(Ordering::Relaxed),
+            name: meta.name.filter(|value| !value.is_empty()),
+            lang: meta.lang.filter(|value| !value.is_empty()),
+            version: meta.version.filter(|value| !value.is_empty()),
+            authorized_user: client.raw_auth_user(),
+            subscriptions_list,
+        }
+    }
+}
+
 #[derive(Default)]
 struct State {
     clients: HashMap<u64, ClientRecord>,
+    closed_clients: VecDeque<ClosedClientRecord>,
     subs: HashMap<u64, Subscription>,
     sublist: Sublist,
     next_cid: u64,
@@ -1206,6 +1330,9 @@ struct ClientShared {
     first_pong_sent: AtomicBool,
     ping_out: AtomicUsize,
     rtt_known: AtomicBool,
+    /// Set by the keepalive task immediately before it asks the session to
+    /// close, so `/connz?state=closed` can report `Stale Connection`.
+    stale_connection: AtomicBool,
     start_wall: SystemTime,
     start_instant: tokio::time::Instant,
     last_in: Mutex<tokio::time::Instant>,
@@ -1250,6 +1377,7 @@ impl ClientShared {
             first_pong_sent: AtomicBool::new(false),
             ping_out: AtomicUsize::new(0),
             rtt_known: AtomicBool::new(false),
+            stale_connection: AtomicBool::new(false),
             start_wall: SystemTime::now(),
             start_instant: tokio::time::Instant::now(),
             last_in: Mutex::new(tokio::time::Instant::now()),
@@ -1296,6 +1424,50 @@ impl ClientShared {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .clone()
+    }
+
+    /// Upstream `getRawAuthUser`: `/connz?auth=1` uses the CONNECT credentials
+    /// even when authentication failed. Token credentials remain redacted.
+    fn raw_auth_user(&self) -> Option<String> {
+        {
+            let credentials = self
+                .credentials
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if let Some(nkey) = credentials
+                .nkey
+                .as_deref()
+                .filter(|value| !value.is_empty())
+            {
+                return Some(nkey.to_owned());
+            }
+            if let Some(username) = credentials
+                .username
+                .as_deref()
+                .filter(|value| !value.is_empty())
+            {
+                return Some(username.to_owned());
+            }
+            if credentials
+                .jwt
+                .as_deref()
+                .is_some_and(|value| !value.is_empty())
+            {
+                // Upstream uses the decoded JWT public key here; JWT/operator
+                // authentication is outside this subset.
+                return None;
+            }
+            if credentials
+                .token
+                .as_deref()
+                .is_some_and(|value| !value.is_empty())
+            {
+                return Some("[REDACTED]".to_owned());
+            }
+        }
+        // no_auth_user and TLS map may assign an identity without CONNECT
+        // credentials; upstream reflects that assigned username as well.
+        self.authorized_user()
     }
 
     fn set_peer_certificate(&self, certificate: Vec<u8>) {
@@ -1741,6 +1913,7 @@ async fn websocket_client_task(
             .write_all(b"-ERR 'maximum connections exceeded'\r\n")
             .await;
         let _ = write_half.shutdown().await;
+        finalize_closed_client(&shared, &client, ClosedReason::MaxConnectionsExceeded);
         drop(tx);
         drop(client);
         return;
@@ -1774,9 +1947,39 @@ async fn write_loop<W: AsyncWrite + Send + Unpin + 'static>(
     let _ = writer.shutdown().await;
 }
 
-fn remove_client_record(shared: &ServerShared, client_id: u64) {
+fn client_subscription_subjects(state: &State, client_id: u64) -> Vec<String> {
+    let Some(record) = state.clients.get(&client_id) else {
+        return Vec::new();
+    };
+    record
+        .sub_order
+        .iter()
+        .filter_map(|sub_id| state.subs.get(sub_id))
+        .map(|subscription| subscription.subject.clone())
+        .collect()
+}
+
+fn push_closed_client(state: &mut State, record: ClosedClientRecord, max: usize) {
+    if max == 0 {
+        return;
+    }
+    while state.closed_clients.len() >= max {
+        state.closed_clients.pop_front();
+    }
+    state.closed_clients.push_back(record);
+}
+
+/// Save the closed-client snapshot, then remove the client's subscriptions and
+/// live record. This mirrors upstream `saveClosedClient`/`clearConnection` for
+/// the lifecycle paths represented by this subset.
+fn finalize_closed_client(shared: &ServerShared, client: &ClientShared, reason: ClosedReason) {
     let mut state = lock_state(&shared.state);
-    state.clients.remove(&client_id);
+    let subscriptions_list = client_subscription_subjects(&state, client.id);
+    let record =
+        ClosedClientRecord::from_client(client, subscriptions_list, reason, SystemTime::now());
+    state.clear_client_subs(client.id);
+    state.clients.remove(&client.id);
+    push_closed_client(&mut state, record, shared.config.max_closed_clients);
 }
 
 /// Server-initiated liveness probe. Mirrors the client path of
@@ -1826,6 +2029,7 @@ async fn keepalive_task(
                 let outstanding = client.ping_out.load(Ordering::Relaxed);
                 if outstanding + 1 > max_pings_out {
                     send_error(&client, "Stale Connection");
+                    client.stale_connection.store(true, Ordering::Relaxed);
                     let _ = close_tx.send(true);
                     break;
                 }
@@ -1875,6 +2079,7 @@ async fn client_task(
         let error = "-ERR 'maximum connections exceeded'\r\n";
         let _ = stream.write_all(error.as_bytes()).await;
         let _ = stream.shutdown().await;
+        finalize_closed_client(&shared, &client, ClosedReason::MaxConnectionsExceeded);
         drop(tx);
         drop(client);
         return;
@@ -1916,7 +2121,7 @@ async fn client_task(
         if let Some(tls) = shared.tls.as_ref() {
             if send_info_before_tls {
                 if stream.write_all(&info).await.is_err() {
-                    remove_client_record(&shared, cid);
+                    finalize_closed_client(&shared, &client, ClosedReason::WriteError);
                     drop(tx);
                     drop(client);
                     return;
@@ -1935,7 +2140,7 @@ async fn client_task(
                     (Box::new(read), Box::new(write), false)
                 } else {
                     let Some(tls_stream) = accept_client_tls(tls, stream).await else {
-                        remove_client_record(&shared, cid);
+                        finalize_closed_client(&shared, &client, ClosedReason::TlsHandshakeFailure);
                         drop(tx);
                         drop(client);
                         return;
@@ -1952,7 +2157,7 @@ async fn client_task(
                 }
             } else {
                 let Some(tls_stream) = accept_client_tls(tls, stream).await else {
-                    remove_client_record(&shared, cid);
+                    finalize_closed_client(&shared, &client, ClosedReason::TlsHandshakeFailure);
                     drop(tx);
                     drop(client);
                     return;
@@ -1976,7 +2181,7 @@ async fn client_task(
         && let Some(tls) = shared.tls.as_ref()
         && !pinned_certificate_matches(&tls.pinned_certs, peer_certificate.as_deref())
     {
-        remove_client_record(&shared, cid);
+        finalize_closed_client(&shared, &client, ClosedReason::TlsHandshakeFailure);
         drop(tx);
         drop(client);
         return;
@@ -2059,11 +2264,20 @@ async fn run_client_session(
     let mut auth_deadline = auth_required.then(|| tokio::time::Instant::now() + auth_timeout);
     let mut authorized = !auth_required;
     let mut keepalive: Option<JoinHandle<()>> = None;
+    let mut close_reason = ClosedReason::ClientClosed;
 
     'session: loop {
         let line_result = tokio::select! {
-            _ = shutdown.wait_for(|value| *value) => break,
-            _ = session_close_rx.wait_for(|value| *value) => break,
+            _ = shutdown.wait_for(|value| *value) => {
+                close_reason = ClosedReason::ServerShutdown;
+                break;
+            }
+            _ = session_close_rx.wait_for(|value| *value) => {
+                if client.stale_connection.load(Ordering::Relaxed) {
+                    close_reason = ClosedReason::StaleConnection;
+                }
+                break;
+            }
             _ = async {
                 match auth_deadline {
                     Some(deadline) => tokio::time::sleep_until(deadline).await,
@@ -2071,6 +2285,7 @@ async fn run_client_session(
                 }
             } => {
                 send_error(&client, "Authentication Timeout");
+                close_reason = ClosedReason::AuthenticationTimeout;
                 break;
             }
             result = read_control_line(&mut reader, max_line) => result,
@@ -2080,9 +2295,13 @@ async fn run_client_session(
             Ok(None) => break,
             Err(ReadLineError::TooLong) => {
                 send_error(&client, "maximum control line exceeded");
+                close_reason = ClosedReason::MaxControlLineExceeded;
                 break;
             }
-            Err(ReadLineError::Io) => break,
+            Err(ReadLineError::Io) => {
+                close_reason = ClosedReason::ReadError;
+                break;
+            }
         };
 
         let mut end = line.len();
@@ -2096,6 +2315,7 @@ async fn run_client_session(
             Ok(text) => text,
             Err(_) => {
                 send_error(&client, "Unknown Protocol Operation");
+                close_reason = ClosedReason::ProtocolViolation;
                 break;
             }
         };
@@ -2107,6 +2327,7 @@ async fn run_client_session(
         };
         if argument_len > limit {
             send_error(&client, "maximum control line exceeded");
+            close_reason = ClosedReason::MaxControlLineExceeded;
             break;
         }
 
@@ -2114,13 +2335,18 @@ async fn run_client_session(
             Ok(command) => command,
             Err(ParseCommandError::UnknownProtocol) => {
                 send_error(&client, "Unknown Protocol Operation");
+                close_reason = ClosedReason::ProtocolViolation;
                 break;
             }
-            Err(ParseCommandError::Malformed) => break,
+            Err(ParseCommandError::Malformed) => {
+                close_reason = ClosedReason::ProtocolViolation;
+                break;
+            }
         };
 
         if !authorized && !matches!(&command, Command::Connect(_)) {
             send_error(&client, "Authorization Violation");
+            close_reason = ClosedReason::AuthenticationFailure;
             break;
         }
         if matches!(
@@ -2169,7 +2395,10 @@ async fn run_client_session(
                 let current = load_options(&client);
                 let options = match parse_connect_options(&raw, current) {
                     Ok(options) => options,
-                    Err(()) => break,
+                    Err(()) => {
+                        close_reason = ClosedReason::ProtocolViolation;
+                        break;
+                    }
                 };
                 let was_connected = client.connect_received.load(Ordering::Acquire);
                 if was_connected {
@@ -2219,6 +2448,7 @@ async fn run_client_session(
                 };
                 let Some((authorized_user, permissions)) = auth_result else {
                     send_error(&client, "Authorization Violation");
+                    close_reason = ClosedReason::AuthenticationFailure;
                     break;
                 };
                 client.set_permissions(permissions);
@@ -2228,10 +2458,12 @@ async fn run_client_session(
                 // ClientProtoZero..=ClientProtoInfo in v2.15.4 are 0..=1.
                 if !(0..=1).contains(&options.protocol) {
                     send_error(&client, "invalid client protocol");
+                    close_reason = ClosedReason::BadClientProtocolVersion;
                     break;
                 }
                 if options.no_responders && !options.headers {
                     send_error(&client, "no responders requires headers support");
+                    close_reason = ClosedReason::NoRespondersRequiresHeaders;
                     break;
                 }
                 if options.verbose {
@@ -2366,6 +2598,7 @@ async fn run_client_session(
                 }
                 if size > shared.config.max_payload {
                     send_error(&client, "Maximum Payload Violation");
+                    close_reason = ClosedReason::MaxPayloadExceeded;
                     break;
                 }
                 let payload =
@@ -2373,11 +2606,20 @@ async fn run_client_session(
                         .await
                     {
                         PayloadResult::Data(data) => data,
-                        PayloadResult::Shutdown
-                        | PayloadResult::SessionClosed
-                        | PayloadResult::Eof => break,
+                        PayloadResult::Shutdown => {
+                            close_reason = ClosedReason::ServerShutdown;
+                            break;
+                        }
+                        PayloadResult::SessionClosed => {
+                            if client.stale_connection.load(Ordering::Relaxed) {
+                                close_reason = ClosedReason::StaleConnection;
+                            }
+                            break;
+                        }
+                        PayloadResult::Eof => break,
                         PayloadResult::BadTerminator => {
                             send_error(&client, "Unknown Protocol Operation");
+                            close_reason = ClosedReason::ProtocolViolation;
                             break;
                         }
                     };
@@ -2421,6 +2663,7 @@ async fn run_client_session(
             } => {
                 // `processHeaderPub` rejects before consuming the payload.
                 if !client.headers.load(Ordering::Relaxed) {
+                    close_reason = ClosedReason::ProtocolViolation;
                     break;
                 }
                 if client.pedantic.load(Ordering::Relaxed) && !is_valid_literal_subject(&subject) {
@@ -2428,6 +2671,7 @@ async fn run_client_session(
                 }
                 if total_len > shared.config.max_payload {
                     send_error(&client, "Maximum Payload Violation");
+                    close_reason = ClosedReason::MaxPayloadExceeded;
                     break;
                 }
                 let data = match read_payload(
@@ -2439,11 +2683,22 @@ async fn run_client_session(
                 .await
                 {
                     PayloadResult::Data(data) => data,
-                    PayloadResult::Shutdown | PayloadResult::SessionClosed | PayloadResult::Eof => {
+                    PayloadResult::Shutdown => {
+                        close_reason = ClosedReason::ServerShutdown;
+                        break;
+                    }
+                    PayloadResult::SessionClosed => {
+                        if client.stale_connection.load(Ordering::Relaxed) {
+                            close_reason = ClosedReason::StaleConnection;
+                        }
+                        break;
+                    }
+                    PayloadResult::Eof => {
                         break;
                     }
                     PayloadResult::BadTerminator => {
                         send_error(&client, "Unknown Protocol Operation");
+                        close_reason = ClosedReason::ProtocolViolation;
                         break;
                     }
                 };
@@ -2489,11 +2744,11 @@ async fn run_client_session(
         task.abort();
         let _ = task.await;
     }
+    if close_reason == ClosedReason::ClientClosed && client.stale_connection.load(Ordering::Relaxed)
     {
-        let mut state = lock_state(&shared.state);
-        state.clear_client_subs(client.id);
-        state.clients.remove(&client.id);
+        close_reason = ClosedReason::StaleConnection;
     }
+    finalize_closed_client(&shared, &client, close_reason);
     drop(client);
     // Buffered error/OK/PONG frames are drained by the writer because
     // dropping the final sender closes the channel without discarding it.
@@ -9379,6 +9634,126 @@ fn varz_json(shared: &ServerShared) -> Value {
     value
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ConnzStateFilter {
+    Open,
+    Closed,
+    Any,
+}
+
+fn decode_connz_state(query: &HashMap<String, String>) -> Result<ConnzStateFilter, String> {
+    let raw = query.get("state").map(String::as_str).unwrap_or("");
+    match raw.to_ascii_lowercase().as_str() {
+        "" | "open" => Ok(ConnzStateFilter::Open),
+        "closed" => Ok(ConnzStateFilter::Closed),
+        "any" | "all" => Ok(ConnzStateFilter::Any),
+        _ => Err(format!("Error decoding state for {raw}")),
+    }
+}
+
+fn connz_open_entry(
+    state: &State,
+    record: &ClientRecord,
+    now_instant: tokio::time::Instant,
+    authorized_user: bool,
+    subscriptions: bool,
+) -> Value {
+    let client = &record.shared;
+    let cid = display_client_cid(client.id);
+    let last_in = *client
+        .last_in
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let last_wall = client.start_wall + last_in.saturating_duration_since(client.start_instant);
+    let meta = client
+        .meta
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone();
+    let mut info = serde_json::json!({
+        "cid": cid,
+        "kind": "Client",
+        "type": if client.is_websocket { "websocket" } else { "nats" },
+        "ip": client.peer.ip().to_string(),
+        "port": client.peer.port(),
+        "start": format_rfc3339(client.start_wall),
+        "last_activity": format_rfc3339(last_wall),
+        "uptime": format_duration_seconds(now_instant.saturating_duration_since(client.start_instant)),
+        "idle": format_duration_seconds(now_instant.saturating_duration_since(last_in)),
+        "pending_bytes": 0,
+        "in_msgs": client.in_msgs.load(Ordering::Relaxed),
+        "out_msgs": client.out_msgs.load(Ordering::Relaxed),
+        "in_bytes": client.in_bytes.load(Ordering::Relaxed),
+        "out_bytes": client.out_bytes.load(Ordering::Relaxed),
+        "subscriptions": record.sids.len(),
+    });
+    if let Some(name) = meta.name.filter(|value| !value.is_empty()) {
+        info["name"] = Value::String(name);
+    }
+    if let Some(lang) = meta.lang.filter(|value| !value.is_empty()) {
+        info["lang"] = Value::String(lang);
+    }
+    if let Some(version) = meta.version.filter(|value| !value.is_empty()) {
+        info["version"] = Value::String(version);
+    }
+    if authorized_user {
+        if let Some(user) = client.authorized_user() {
+            info["authorized_user"] = Value::String(user);
+        }
+    }
+    if subscriptions {
+        let list = client_subscription_subjects(state, client.id);
+        if !list.is_empty() {
+            info["subscriptions_list"] = serde_json::json!(list);
+        }
+    }
+    info
+}
+
+fn connz_closed_entry(
+    record: &ClosedClientRecord,
+    authorized_user: bool,
+    subscriptions: bool,
+) -> Value {
+    let mut info = serde_json::json!({
+        "cid": display_client_cid(record.cid),
+        "kind": "Client",
+        "type": if record.is_websocket { "websocket" } else { "nats" },
+        "ip": record.ip,
+        "port": record.port,
+        "start": format_rfc3339(record.start_wall),
+        "last_activity": format_rfc3339(record.last_activity_wall),
+        "stop": format_rfc3339(record.stop_wall),
+        "reason": record.reason,
+        "uptime": format_duration_seconds(record.uptime),
+        "idle": format_duration_seconds(record.idle),
+        "pending_bytes": 0,
+        "in_msgs": record.in_msgs,
+        "out_msgs": record.out_msgs,
+        "in_bytes": record.in_bytes,
+        "out_bytes": record.out_bytes,
+        "subscriptions": record.subscriptions_list.len(),
+    });
+    if let Some(name) = record.name.as_deref() {
+        info["name"] = Value::String(name.to_owned());
+    }
+    if let Some(lang) = record.lang.as_deref() {
+        info["lang"] = Value::String(lang.to_owned());
+    }
+    if let Some(version) = record.version.as_deref() {
+        info["version"] = Value::String(version.to_owned());
+    }
+    if authorized_user {
+        if let Some(user) = record.authorized_user.as_deref() {
+            info["authorized_user"] = Value::String(user.to_owned());
+        }
+    }
+    if subscriptions && !record.subscriptions_list.is_empty() {
+        info["subscriptions_list"] = serde_json::json!(record.subscriptions_list);
+    }
+    info
+}
+
 fn connz_json(shared: &ServerShared, query: &HashMap<String, String>) -> Result<Value, String> {
     let authorized_user = decode_query_bool(query, "auth")?;
     let subscriptions = if query
@@ -9394,79 +9769,72 @@ fn connz_json(shared: &ServerShared, query: &HashMap<String, String>) -> Result<
     if limit <= 0 {
         limit = 1024;
     }
-    let limit = limit as usize;
-    let cid_filter = decode_query_i64(query, "cid")?;
-    if cid_filter < 0 {
+    let cid_requested = decode_query_i64(query, "cid")?;
+    if cid_requested < 0 {
         return Err("cid must be non-negative".to_owned());
     }
-    let cid_filter = cid_filter as u64;
+    let cid_filter = if cid_requested > 0 {
+        limit = 1;
+        internal_client_cid(cid_requested as u64)
+    } else {
+        None
+    };
+    let limit = limit as usize;
+    let state_filter = decode_connz_state(query)?;
     let state = lock_state(&shared.state);
     let now = SystemTime::now();
     let now_instant = tokio::time::Instant::now();
-    let mut ids: Vec<u64> = state
-        .clients
-        .keys()
-        .copied()
-        .filter(|cid| cid_filter == 0 || *cid == cid_filter)
-        .collect();
-    ids.sort_unstable();
-    let total = ids.len();
-    let mut values = Vec::new();
-    for cid in ids.into_iter().skip(offset).take(limit) {
-        let record = &state.clients[&cid];
-        let client = &record.shared;
-        let last_in = *client
-            .last_in
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let last_wall = client.start_wall + last_in.saturating_duration_since(client.start_instant);
-        let meta = client
-            .meta
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .clone();
-        let mut info = serde_json::json!({
-            "cid": cid,
-            "kind": "Client",
-            "type": if client.is_websocket { "websocket" } else { "nats" },
-            "ip": client.peer.ip().to_string(),
-            "port": client.peer.port(),
-            "start": format_rfc3339(client.start_wall),
-            "last_activity": format_rfc3339(last_wall),
-            "uptime": format_duration_seconds(now_instant.saturating_duration_since(client.start_instant)),
-            "idle": format_duration_seconds(now_instant.saturating_duration_since(last_in)),
-            "pending_bytes": 0,
-            "in_msgs": client.in_msgs.load(Ordering::Relaxed),
-            "out_msgs": client.out_msgs.load(Ordering::Relaxed),
-            "in_bytes": client.in_bytes.load(Ordering::Relaxed),
-            "out_bytes": client.out_bytes.load(Ordering::Relaxed),
-            "subscriptions": record.sids.len(),
-        });
-        if let Some(name) = meta.name.filter(|value| !value.is_empty()) {
-            info["name"] = Value::String(name);
-        }
-        if let Some(lang) = meta.lang.filter(|value| !value.is_empty()) {
-            info["lang"] = Value::String(lang);
-        }
-        if let Some(version) = meta.version.filter(|value| !value.is_empty()) {
-            info["version"] = Value::String(version);
-        }
-        if authorized_user {
-            if let Some(user) = client.authorized_user() {
-                info["authorized_user"] = Value::String(user);
+    let mut entries: Vec<(u64, Value)> = Vec::new();
+    if state_filter != ConnzStateFilter::Closed {
+        if cid_requested > 0 {
+            if let Some(internal) = cid_filter {
+                if let Some(record) = state.clients.get(&internal) {
+                    entries.push((
+                        internal,
+                        connz_open_entry(
+                            &state,
+                            record,
+                            now_instant,
+                            authorized_user,
+                            subscriptions,
+                        ),
+                    ));
+                }
+            }
+        } else {
+            for (&cid, record) in &state.clients {
+                entries.push((
+                    cid,
+                    connz_open_entry(&state, record, now_instant, authorized_user, subscriptions),
+                ));
             }
         }
-        if subscriptions {
-            let list: Vec<String> = record
-                .sub_order
-                .iter()
-                .filter_map(|sub_id| state.subs.get(sub_id))
-                .map(|subscription| subscription.subject.clone())
-                .collect();
-            info["subscriptions_list"] = serde_json::json!(list);
-        }
-        values.push(info);
     }
+    if state_filter != ConnzStateFilter::Open {
+        let open_cid_selected =
+            state_filter == ConnzStateFilter::Any && cid_requested > 0 && !entries.is_empty();
+        if !open_cid_selected {
+            for record in &state.closed_clients {
+                if let Some(internal) = cid_filter
+                    && record.cid != internal
+                {
+                    continue;
+                }
+                entries.push((
+                    record.cid,
+                    connz_closed_entry(record, authorized_user, subscriptions),
+                ));
+            }
+        }
+    }
+    entries.sort_by_key(|(cid, _)| *cid);
+    let total = entries.len();
+    let values: Vec<Value> = entries
+        .into_iter()
+        .skip(offset)
+        .take(limit)
+        .map(|(_, value)| value)
+        .collect();
     Ok(serde_json::json!({
         "server_id": shared.server_id,
         "now": format_rfc3339(now),
@@ -9605,7 +9973,7 @@ fn g_subsz_details(state: &State, jetstream: bool) -> Vec<SubszDetail> {
             sid: subscription.sid.clone(),
             msgs: subscription.delivered,
             max: (subscription.max > 0).then_some(subscription.max),
-            cid: client.shared.id.saturating_add(5),
+            cid: display_client_cid(client.shared.id),
         });
     }
     details

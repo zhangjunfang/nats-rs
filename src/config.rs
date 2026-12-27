@@ -373,7 +373,8 @@ impl WebsocketConfig {
 /// Defaults follow `server/const.go` and `server/opts.go` in nats-server
 /// v2.15.4: `0.0.0.0:4222`, 1 MiB payload, 4 KiB control line, 4 KiB CONNECT
 /// line, 64K connections, unlimited subscriptions per connection, a 2 minute
-/// ping interval, at most 2 outstanding pings and a 2 second auth timeout.
+/// ping interval, at most 2 outstanding pings, a 2 second auth timeout and
+/// retention of the last 10,000 closed client records for `/connz`.
 #[derive(Debug, Clone)]
 pub struct ServerConfig {
     pub addr: IpAddr,
@@ -384,6 +385,9 @@ pub struct ServerConfig {
     pub max_connect_line: usize,
     /// Mirrors upstream `MaxConn`: a negative value rejects every client.
     pub max_connections: i64,
+    /// Upstream `max_closed_clients`: number of closed client records kept for
+    /// `/connz?state=closed` (default 10,000; a configured zero uses the default).
+    pub max_closed_clients: usize,
     /// `None` means unlimited, matching upstream `MaxSubs == 0`.
     pub max_subscriptions: Option<usize>,
     pub ping_interval: Duration,
@@ -423,6 +427,7 @@ impl Default for ServerConfig {
             max_control_line: 4096,
             max_connect_line: 4096,
             max_connections: 64 * 1024,
+            max_closed_clients: 10_000,
             max_subscriptions: None,
             ping_interval: Duration::from_secs(120),
             max_pings_out: 2,
@@ -1078,6 +1083,12 @@ impl ServerConfig {
                     let limit = expect_i64(value, key)?;
                     // Upstream parser maps a configured 0 to -1 (reject all).
                     self.max_connections = if limit == 0 { -1 } else { limit };
+                }
+                "max_closed_clients" => {
+                    let limit = expect_non_negative(value, key)?;
+                    // Upstream `setDefaults` replaces a configured zero with
+                    // DEFAULT_MAX_CLOSED_CLIENTS (10,000).
+                    self.max_closed_clients = if limit == 0 { 10_000 } else { limit };
                 }
                 "max_subscriptions" | "max_subs" => {
                     let limit = expect_non_negative(value, key)?;
@@ -1749,6 +1760,7 @@ mod tests {
     fn defaults_match_upstream_governance_values() {
         let config = ServerConfig::default();
         assert_eq!(config.max_connections, 65_536);
+        assert_eq!(config.max_closed_clients, 10_000);
         assert_eq!(config.max_subscriptions, None);
         assert_eq!(config.ping_interval, Duration::from_secs(120));
         assert_eq!(config.max_pings_out, 2);
@@ -1768,6 +1780,7 @@ mod tests {
                 port: 14222 // random test port
                 server_name: "cfg"
                 max_connections: 3
+                max_closed_clients: 2
                 max_subscriptions: 2
                 ping_interval: "120ms"
                 ping_max: 4
@@ -1792,6 +1805,7 @@ mod tests {
         assert_eq!(config.port, 14222);
         assert_eq!(config.server_name.as_deref(), Some("cfg"));
         assert_eq!(config.max_connections, 3);
+        assert_eq!(config.max_closed_clients, 2);
         assert_eq!(config.max_subscriptions, Some(2));
         assert_eq!(config.ping_interval, Duration::from_millis(120));
         assert_eq!(config.max_pings_out, 4);
@@ -1820,10 +1834,11 @@ mod tests {
         let mut config = ServerConfig::default();
         config
             .apply_config_text(
-                "max_connections: 0\nmax_subscriptions: 0\nping_interval: \"0s\"\nping_max: 0\n",
+                "max_connections: 0\nmax_closed_clients: 0\nmax_subscriptions: 0\nping_interval: \"0s\"\nping_max: 0\n",
             )
             .unwrap();
         assert_eq!(config.max_connections, -1);
+        assert_eq!(config.max_closed_clients, 10_000);
         assert_eq!(config.max_subscriptions, None);
         assert_eq!(config.ping_interval, Duration::from_secs(120));
         assert_eq!(config.max_pings_out, 2);

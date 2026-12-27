@@ -2,12 +2,19 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.429.0）
+## 已验证基线（v0.430.0）
 
-- Rust 测试 **457** 通过；参考差分 **306** 测试 / **843** normalized events；官方 async-nats harness **304** 个，S40–S325、S47–S64。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
+- Rust 测试 **458** 通过；参考差分 **307** 测试 / **852** normalized events；官方 async-nats harness **305** 个，S40–S325、S47–S65。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
 - 官方 reference 固定 nats-server v2.15.4 Windows 原生 exe，SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`。
-- 原生 Windows 干净证据在 `artifacts/verification/v0.429.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s457-runtime`；无 WSL/Kiri）。
+- 原生 Windows 干净证据在 `artifacts/verification/v0.430.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s458-runtime`；无 WSL/Kiri）。
 - v0.413.1 仅修复 v0.413.0 托管 CI 暴露的既有 background push 持久化测试竞态（ack_wait 250ms→2s，快照轮询上限 10s→15s），生产代码不变；能力边界与 S48 里程碑相同。
+
+### 里程碑（S65，关闭连接环形缓冲与 /connz state 过滤）
+
+- **目标**：实现上游 `max_closed_clients` 配置、关闭连接固定容量环形快照、`/connz?state=closed|any|all`、默认 ByCid 排序、cid 过滤/分页与 `auth=1` 的尝试用户名；不实现关闭记录持久化、pending_bytes 统计、rtt/name_tag/account、sort/filter、`subs=detail` 或非当前关闭原因来源。
+- **实现**：`ServerConfig.max_closed_clients`（默认 10000、0 回落默认）；`State.closed_clients`；`ClosedReason`/`ClosedClientRecord`/`finalize_closed_client`/`push_closed_client`；`decode_connz_state`、`connz_open_entry`、`connz_closed_entry`；`raw_auth_user`；`display_client_cid`/`internal_client_cid` 的 cid 偏移与 cid 过滤；开放/关闭 `subscriptions_list` 仅在非空时输出；max_connections 拒绝也保存关闭记录。
+- **验证**：新增 1 个 websocket 集成（两配置案例：max_closed_clients=2 的环形淘汰/subscription 快照/cid 过滤/分页/state=any/all/认证失败与尝试用户名/非法 state 400 共 8 events；max_connections=1/max_closed_clients=1 的拒绝记录 1 event；合计 9 events，与官方 nats-server v2.15.4 进程一致）；配置单元测试扩展默认/解析/0 归一化；库单元保持 65、WebSocket 30→31，总 458、ref 307/852、65 场景/325 图。
+- **边界**：pending_bytes 固定 0，无 rtt/name_tag/account/subs=detail/sort/user/acc/mqtt_client/filter_subject、无关闭记录持久化、无 `$SYS` disconnect 事件；WebSocket upgrade 前失败无记录；关闭原因仅覆盖已实现路径；**1.0 未达到**。
 
 ### 里程碑（S64，WebSocket advertise 配置、启动校验与 /varz 投影）
 
