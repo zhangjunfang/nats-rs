@@ -2,6 +2,14 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.414.0] - 2026-12-28
+
+- **新增 WebSocket Origin 校验与自定义响应头（S49）**：`websocket`/`ws` 配置新增 `same_origin`、`allowed_origins` 家族（`allowed_origin`/`allow_origins`/`allow_origin`/`origins`/`origin`，字符串或字符串数组）与 `headers` map（同名键忽略大小写、后值覆盖）。启动前校验：origin 必须是 http/https 绝对 URL、host 必填、port 有效；headers 名称必须为 RFC token、禁止 `Host`/`Content-Length`/`Connection`/`Upgrade`/`Nats-No-Masking` 与 `Sec-WebSocket-` 前缀，value 禁止 CR/LF。非法配置使 `Server::start` 返回 `InvalidInput`。
+- **握手行为**：`wsUpgrade` 等价逻辑在 GET/Host/Upgrade/Connection/Key/Version 校验之后检查 Origin；仅在 `same_origin` 或 allowed list 非空时生效。Origin 优先读取 `Origin`，否则读取 `Sec-Websocket-Origin`；缺失 Origin 按上游直接允许（即使配置了 allowed_origins）。`same_origin` 将 Origin 的 scheme/host/port 与请求 Host（默认端口按 HTTPS/TLS 选 80/443）比较；allowed list 按 scheme/host/port 精确成员判断。失败返回 403 Forbidden + `Sec-Websocket-Version: 13`、Content-Type/X-Content-Type-Options/Content-Length，不输出自定义 headers；通过时 101 响应追加配置的自定义 headers（保留顺序、原名称大小写）。解析支持 host 大小写不敏感、默认端口、IPv6 `[::1]` 方括号。
+- **错误响应细节修正**：`send_http_error` 不再写 `Connection: close`，与参考 nats-server v2.15.4 的 403 响应头一致（参考探测显示该头缺失）；仍会随后关闭连接。
+- **验证**：`tests/websocket.rs` 6→10 个集成测试：新增 same_origin 正向/端口/scheme/host 错配/无 Origin 用例；allowed_origins 默认与显式端口、错误端口/scheme/host、`Sec-Websocket-Origin` 回退、无 Origin；自定义 headers 101/403 与非法 header/Origin 启动失败；与官方 nats-server v2.15.4 Windows 进程 8 个 normalized events 差分（6 个 Origin 变体、legacy `Sec-Websocket-Origin`、官方 async-nats 无 Origin 发布订阅），并保留官方 async-nats 正常 ws/wss 路径。`src/websocket.rs` 新增 3 个单测、config 新增 1 个单测。库单元 52→56；总 Rust **428 passed / 0 failed**；参考差分 **291 passed / 0 failed，715 normalized events**（raw2 + official async-nats 289，S40–S325、S47、S48、S49）；49 场景 / 245 图。fmt/clippy/release build 通过；干净工作区 TEMP/TMP `F:\DSH-code\.tmp\native-s429-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.414.0/native-windows/`。
+- **边界**：WebSocket 专属认证覆盖 `authorization { user/pass/token/timeout }`、`no_auth_user`、user/pass/token cookie（JWT cookie 仍不支持）；`permessage-deflate` 压缩、浏览器分帧/出站合并、WebSocket ping_interval、advertise/connect_urls、监控 WebSocket 投影、MQTT/leaf-over-WS；Origin URL 复杂语义（IDNA/百分号编码/userinfo/路径）未逐字节兼容 Go；wss same-origin 默认 443 未做进程差分；配置错误文案为当前实现的清晰文本。**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.413.1] - 2026-12-27
 
 - **仅测试稳定性修复（无生产代码改动）**：托管 CI v0.413.0 `main` run 52133382427 在既有 `background_push_redelivery_is_persisted_before_shutdown` 失败；本地全量通过，根因是该测试 `ack_wait=250ms` 时从首次后台重投、轮询持久化快照、清理客户端到 graceful shutdown 的窗口内可能发生第二次到期重投，而断言固定为 delivered_consumer_seq=2/pending deliveries=2，属于测试竞态。将该测试 push consumer `ack_wait` 提高到 2s（仍保留一次 ack_wait 到期重投与持久化验证），并把 `wait_for_persisted_consumer_delivery` 轮询上限 10s→15s；生产代码、协议行为、依赖、公开 API 均未变化。

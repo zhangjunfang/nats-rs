@@ -3,6 +3,15 @@
 验证日期：2026-12-27（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.414.0（WebSocket Origin 校验与自定义响应头，S49）
+
+- 代码：`src/config.rs` 的 `WebsocketConfig` 新增 `same_origin: bool`、`allowed_origins: Vec<String>`（别名 allowed_origin/allow_origins/allow_origin/origins/origin，字符串或数组）、`headers: Vec<(String,String)>`（忽略大小写后值覆盖）；`parse_websocket_block` 解析并拒绝类型错误。`src/websocket.rs` 新增 `Origin`、`UpgradeOptions` 的 same_origin/allowed_origins/response_headers/tls 字段、`UpgradeOptions::check_origin`、`parse_authority/parse_origin_url/parse_host_header`、`validate_websocket_options`、`upgrade_options`；握手在基本头校验之后执行 Origin 校验（403 错误，不写自定义 headers），101 响应追加自定义 headers；`send_http_error` 去掉 `Connection: close` 以匹配参考 403 响应头。`src/server.rs` 启动时校验 websocket Origin/headers，每连接构造带 Origin 列表/TLS 标记的 UpgradeOptions。
+- 测试：`tests/websocket.rs` 6→10 个集成：same_origin 正反向/无 Origin；allowed_origins 默认/显式端口、错误端口/scheme/host、`Sec-Websocket-Origin` 回退；自定义 headers 101/403 与非法 header/origin 启动失败；官方 nats-server v2.15.4 Windows 进程 8 个 normalized events 差分（6 Origin 变体、legacy Origin、官方 async-nats 无 Origin 发布订阅）。`src/websocket.rs` 新增 3 单测、`src/config.rs` 新增 1 单测。
+- 环境：原生 Windows（rustc/cargo 1.101.0），无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s429-runtime`。
+- 结果：库单元 56、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 10、main 0；总 **428 passed / 0 failed**；参考差分 **291 passed / 0 failed，715 normalized events**（raw2 + official async-nats 289，S40–S325、S47、S48、S49）。fmt/clippy/release build 通过。
+- 证据：`artifacts/verification/v0.414.0/native-windows/`（all-rust-tests、fmt、clippy、release-build、native-environment）。
+- 边界：WebSocket 专属认证覆盖/authorization/no_auth_user/cookie/auth_timeout、permessage-deflate、浏览器分帧/合并、ping_interval、advertise/connect_urls、监控 WebSocket 投影、MQTT/leaf-over-WS 未实现；Origin URL 复杂语义未逐字节对齐 Go；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.413.1（仅测试稳定性修复：background push 持久化测试竞态）
 
 - 背景：托管 CI v0.413.0 `main` run 52133382427 在既有 `background_push_redelivery_is_persisted_before_shutdown` 失败；本地该版本全量通过。根因是测试 push consumer `ack_wait=250ms` 时，从首次后台重投、轮询快照、清理客户端到 graceful shutdown 的窗口内可能再次到期重投，而断言固定要求 delivered_consumer_seq=2 / pending deliveries=2。

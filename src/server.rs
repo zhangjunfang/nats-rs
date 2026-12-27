@@ -30,7 +30,7 @@ use crate::subject::{
 };
 use crate::sublist::{Sublist, SublistStats};
 use crate::tls::{BuiltTls, build_tls};
-use crate::websocket::{self, BoxedRead, BoxedWrite, UpgradeOptions};
+use crate::websocket::{self, BoxedRead, BoxedWrite};
 
 /// Upstream release whose behavior this implementation is traced against.
 pub const TARGET_NATS_VERSION: &str = "2.15.4";
@@ -118,6 +118,8 @@ impl RunningServer {
                         "websocket compression is not supported by this implementation",
                     ));
                 }
+                websocket::validate_websocket_options(websocket)
+                    .map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))?;
                 if config.tls.is_none() && !websocket.no_tls {
                     return Err(io::Error::new(
                         io::ErrorKind::InvalidInput,
@@ -1423,15 +1425,14 @@ async fn websocket_client_task(
         let (read, write) = tokio::io::split(stream);
         (Box::new(read), Box::new(write))
     };
-    let upgraded = match websocket::upgrade(
-        read_half,
-        write_half,
-        UpgradeOptions {
-            handshake_timeout: websocket.handshake_timeout,
-        },
-    )
-    .await
-    {
+    let options = match websocket::upgrade_options(&websocket, shared.tls.is_some()) {
+        Ok(options) => options,
+        Err(message) => {
+            eprintln!("[ERR] websocket options error: {message}");
+            return;
+        }
+    };
+    let upgraded = match websocket::upgrade(read_half, write_half, options).await {
         Ok(upgraded) => upgraded,
         Err(error) => {
             eprintln!("[ERR] websocket handshake error: {error}");

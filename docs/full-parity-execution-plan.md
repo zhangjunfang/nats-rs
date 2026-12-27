@@ -2,12 +2,19 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.413.1）
+## 已验证基线（v0.414.0）
 
-- Rust 测试 **420** 通过；参考差分 **290** 测试 / **707** normalized events；官方 async-nats harness **288** 个，S40–S325、S47、S48。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
+- Rust 测试 **428** 通过；参考差分 **291** 测试 / **715** normalized events；官方 async-nats harness **289** 个，S40–S325、S47、S48、S49。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
 - 官方 reference 固定 nats-server v2.15.4，SHA256 `4ef06dde54af54896b9ea41baf3a1a72ff45ef7de4f345ea73e7d9f987086e7c`。
-- 原生 Windows 干净证据在 `artifacts/verification/v0.413.1/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s421-runtime`；无 WSL/Kiri）。
+- 原生 Windows 干净证据在 `artifacts/verification/v0.414.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s429-runtime`；无 WSL/Kiri）。
 - v0.413.1 仅修复 v0.413.0 托管 CI 暴露的既有 background push 持久化测试竞态（ack_wait 250ms→2s，快照轮询上限 10s→15s），生产代码不变；能力边界与 S48 里程碑相同。
+
+### 里程碑（S49，WebSocket Origin 校验与自定义响应头）
+
+- **目标**：推进 WebSocket 安全/配置缺口，实现 `same_origin`、`allowed_origins` 家族与 `headers` map，覆盖 101/403 与启动校验；不启动 WebSocket 认证覆盖/cookie/压缩，也不启动多语言/重构/性能后置门禁。
+- **实现**：`src/config.rs` `WebsocketConfig` 新字段与解析；`src/websocket.rs` `Origin`、`UpgradeOptions::check_origin`、URL/host 解析、启动校验、403/101 分支与自定义 header 输出、去掉错误响应多余的 `Connection: close`；`src/server.rs` 启动校验与每连接 options（含 TLS 标记）。
+- **验证**：same_origin/allowed_origins/headers 新增 4 个 websocket 集成测试；与官方 nats-server v2.15.4 进程 8 个 normalized events 一致（6 Origin 变体、legacy Origin、官方 async-nats 无 Origin roundtrip）；新增 3 websocket 单测、1 config 单测；库单元 56、总 428、ref 291/715。
+- **边界**：WebSocket 专属认证覆盖/no_auth_user/cookie/auth_timeout、permessage-deflate、浏览器分帧/合并、ping_interval、advertise/connect_urls、监控 WebSocket 投影、MQTT/leaf-over-WS 未实现；复杂 Origin URL 语义未逐字节对齐 Go；**1.0 未达到**。
 
 ### 里程碑（S48，单服务器/单账户 NKey 用户认证）
 

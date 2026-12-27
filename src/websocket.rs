@@ -3,9 +3,9 @@
 //! The implementation covers the upstream v2.15.4 default WebSocket data
 //! path: the HTTP upgrade handshake (including `Nats-No-Masking`), masked
 //! client frames, fragmented data messages, Ping/Pong/Close control frames
-//! and unmasked binary server frames. `permessage-deflate` and origin/filter
-//! configuration are validated by the server options layer and are not
-//! negotiated here.
+//! and unmasked binary server frames. Origin checks, response headers and
+//! `permessage-deflate` configuration are validated by the server options
+//! layer; compression negotiation itself is not implemented yet.
 
 use std::io;
 use std::pin::Pin;
@@ -18,6 +18,8 @@ use sha1::{Digest, Sha1};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, DuplexStream};
 use tokio::sync::mpsc;
 
+use crate::config::WebsocketConfig;
+
 pub type BoxedRead = Box<dyn AsyncRead + Send + Unpin>;
 pub type BoxedWrite = Box<dyn AsyncWrite + Send + Unpin>;
 
@@ -27,10 +29,176 @@ const MAX_FRAME_PAYLOAD: u64 = 64 * 1024 * 1024;
 const INBOUND_DUPLEX_BUFFER: usize = 64 * 1024;
 const OUTBOUND_DUPLEX_BUFFER: usize = 64 * 1024;
 
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Origin {
+    https: bool,
+    host: String,
+    port: u16,
+}
+
+#[derive(Debug, Clone, Default)]
 pub struct UpgradeOptions {
     /// Zero means no explicit upgrade deadline, matching upstream.
     pub handshake_timeout: Duration,
+    pub same_origin: bool,
+    pub allowed_origins: Vec<Origin>,
+    pub response_headers: Vec<(String, String)>,
+    /// True when the upgrade runs inside TLS (wss); affects the default port
+    /// used for the same-origin Host comparison.
+    pub tls: bool,
+}
+
+impl UpgradeOptions {
+    fn check_origin(&self, headers: &[(String, String)]) -> Result<(), String> {
+        if !self.same_origin && self.allowed_origins.is_empty() {
+            return Ok(());
+        }
+        let header = |name: &str| {
+            headers
+                .iter()
+                .find(|(candidate, _)| candidate == name)
+                .map(|(_, value)| value.as_str())
+                .filter(|value| !value.is_empty())
+        };
+        let Some(raw_origin) = header("origin").or_else(|| header("sec-websocket-origin")) else {
+            return Ok(());
+        };
+        let origin = parse_origin_url(raw_origin)?;
+        if self.same_origin {
+            let host = header("host").unwrap_or_default();
+            let request = parse_host_header(host, self.tls)?;
+            if origin != request {
+                return Err("not same origin".into());
+            }
+        }
+        if !self.allowed_origins.is_empty() && !self.allowed_origins.contains(&origin) {
+            return Err("not in the allowed list".into());
+        }
+        Ok(())
+    }
+}
+
+fn parse_authority(raw: &str, default_port: u16) -> Result<(String, u16), String> {
+    let authority = raw.rsplit_once('@').map_or(raw, |(_, host)| host);
+    if authority.is_empty() {
+        return Err("host is required".into());
+    }
+    let (host, port_text) = if let Some(rest) = authority.strip_prefix('[') {
+        let Some(end) = rest.find(']') else {
+            return Err("missing ']' in host".into());
+        };
+        let after = &rest[end + 1..];
+        let port = if after.is_empty() {
+            None
+        } else if let Some(port) = after.strip_prefix(':') {
+            Some(port)
+        } else {
+            return Err("invalid host".into());
+        };
+        (rest[..end].to_owned(), port)
+    } else if let Some((host, port)) = authority.rsplit_once(':') {
+        if host.contains(':') {
+            return Err("invalid host".into());
+        }
+        (host.to_owned(), Some(port))
+    } else {
+        (authority.to_owned(), None)
+    };
+    if host.is_empty() {
+        return Err("host is required".into());
+    }
+    if host
+        .bytes()
+        .any(|byte| byte.is_ascii_whitespace() || matches!(byte, b'/' | b'?' | b'#'))
+    {
+        return Err("invalid host".into());
+    }
+    let port = match port_text {
+        Some(text) => {
+            let port = text.parse::<u16>().map_err(|_| "invalid port".to_owned())?;
+            if port == 0 {
+                return Err("invalid port".into());
+            }
+            port
+        }
+        None => default_port,
+    };
+    Ok((host.to_ascii_lowercase(), port))
+}
+
+fn parse_origin_url(raw: &str) -> Result<Origin, String> {
+    let Some((scheme, rest)) = raw.split_once("://") else {
+        return Err("allowed origins must be absolute URLs with http or https scheme".into());
+    };
+    let https = match scheme.to_ascii_lowercase().as_str() {
+        "http" => false,
+        "https" => true,
+        _ => return Err("allowed origins must be absolute URLs with http or https scheme".into()),
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    if authority.is_empty() {
+        return Err("host is required".into());
+    }
+    let (host, port) = parse_authority(authority, if https { 443 } else { 80 })?;
+    Ok(Origin { https, host, port })
+}
+
+fn parse_host_header(raw: &str, tls: bool) -> Result<Origin, String> {
+    let default_port = if tls { 443 } else { 80 };
+    let (host, port) = parse_authority(raw, default_port)?;
+    Ok(Origin {
+        https: tls,
+        host,
+        port,
+    })
+}
+
+fn is_token_byte(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&byte)
+}
+
+/// Validate the WebSocket-only configuration subset before binding listeners.
+pub fn validate_websocket_options(websocket: &WebsocketConfig) -> Result<(), String> {
+    for origin in &websocket.allowed_origins {
+        parse_origin_url(origin)
+            .map_err(|error| format!("unable to parse allowed origin {origin:?}: {error}"))?;
+    }
+    for (name, value) in &websocket.headers {
+        if !name.bytes().all(is_token_byte) {
+            return Err(format!("websocket: invalid header name {name:?}"));
+        }
+        let lower = name.to_ascii_lowercase();
+        if matches!(
+            lower.as_str(),
+            "host" | "content-length" | "connection" | "upgrade" | "nats-no-masking"
+        ) {
+            return Err(format!("websocket: invalid header {name:?} not allowed"));
+        }
+        if lower.starts_with("sec-websocket-") {
+            return Err(format!(
+                "websocket: invalid header {name:?}, \"Sec-WebSocket-\" prefix not allowed"
+            ));
+        }
+        if value.contains(['\r', '\n']) {
+            return Err(format!("websocket: invalid header {name:?} value"));
+        }
+    }
+    Ok(())
+}
+
+pub fn upgrade_options(websocket: &WebsocketConfig, tls: bool) -> Result<UpgradeOptions, String> {
+    let allowed_origins = websocket
+        .allowed_origins
+        .iter()
+        .map(|origin| parse_origin_url(origin))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(UpgradeOptions {
+        handshake_timeout: websocket.handshake_timeout,
+        same_origin: websocket.same_origin,
+        allowed_origins,
+        response_headers: websocket.headers.clone(),
+        tls,
+    })
 }
 
 enum ControlFrame {
@@ -92,7 +260,7 @@ pub async fn upgrade(
 ) -> io::Result<Upgraded> {
     let mut read = read;
     let mut write = write;
-    let handshake = handshake(&mut read, &mut write);
+    let handshake = handshake(&mut read, &mut write, &options);
     let (expect_mask, _no_masking) = if options.handshake_timeout.is_zero() {
         handshake.await?
     } else {
@@ -196,7 +364,11 @@ fn ws_accept_key(key: &str) -> String {
     BASE64_STANDARD.encode(hasher.finalize())
 }
 
-async fn handshake(read: &mut BoxedRead, write: &mut BoxedWrite) -> io::Result<(bool, bool)> {
+async fn handshake(
+    read: &mut BoxedRead,
+    write: &mut BoxedWrite,
+    options: &UpgradeOptions,
+) -> io::Result<(bool, bool)> {
     let (head, extra) = read_request_head(read).await?;
     if extra {
         send_http_error(write, 400).await;
@@ -294,6 +466,13 @@ async fn handshake(read: &mut BoxedRead, write: &mut BoxedWrite) -> io::Result<(
             "websocket handshake error: invalid version",
         ));
     }
+    if let Err(reason) = options.check_origin(&headers) {
+        send_http_error(write, 403).await;
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("websocket handshake error: origin not allowed: {reason}"),
+        ));
+    }
 
     // Compression is never negotiated by this implementation. A client offer
     // is valid and simply declined; the server rejects enabling it in config.
@@ -304,6 +483,9 @@ async fn handshake(read: &mut BoxedRead, write: &mut BoxedWrite) -> io::Result<(
     );
     if no_masking {
         response.push_str("Nats-No-Masking: true\r\n");
+    }
+    for (name, value) in &options.response_headers {
+        response.push_str(&format!("{name}: {value}\r\n"));
     }
     response.push_str("\r\n");
     write.write_all(response.as_bytes()).await?;
@@ -360,7 +542,7 @@ async fn send_http_error(write: &mut BoxedWrite, status: u16) {
     };
     let body = format!("{text}\n");
     let response = format!(
-        "HTTP/1.1 {status} {text}\r\nSec-Websocket-Version: 13\r\nContent-Type: text/plain; charset=utf-8\r\nX-Content-Type-Options: nosniff\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        "HTTP/1.1 {status} {text}\r\nSec-Websocket-Version: 13\r\nContent-Type: text/plain; charset=utf-8\r\nX-Content-Type-Options: nosniff\r\nContent-Length: {}\r\n\r\n{body}",
         body.len()
     );
     let _ = write.write_all(response.as_bytes()).await;
@@ -601,5 +783,113 @@ mod tests {
         for code in [0, 999, 1004, 1005, 1006, 1015, 1016, 2999, 5000] {
             assert!(!valid_close_status(code), "{code}");
         }
+    }
+
+    fn headers(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
+        pairs
+            .iter()
+            .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
+            .collect()
+    }
+
+    #[test]
+    fn origin_parsing_and_same_origin_matching_follow_url_rules() {
+        assert_eq!(
+            parse_origin_url("HTTP://Example.COM:80/path?q=1").unwrap(),
+            Origin {
+                https: false,
+                host: "example.com".into(),
+                port: 80
+            }
+        );
+        assert_eq!(
+            parse_origin_url("https://[::1]:8443").unwrap(),
+            Origin {
+                https: true,
+                host: "::1".into(),
+                port: 8443
+            }
+        );
+        assert_eq!(
+            parse_host_header("127.0.0.1:4222", false).unwrap(),
+            Origin {
+                https: false,
+                host: "127.0.0.1".into(),
+                port: 4222
+            }
+        );
+        for invalid in [
+            "ftp://example.com",
+            "example.com",
+            "http://",
+            "http://example.com:0",
+            "http://example.com:not-a-port",
+            "http://[::1",
+        ] {
+            assert!(parse_origin_url(invalid).is_err(), "{invalid}");
+        }
+
+        let options = UpgradeOptions {
+            same_origin: true,
+            ..UpgradeOptions::default()
+        };
+        assert!(
+            options
+                .check_origin(&headers(&[
+                    ("host", "127.0.0.1:4222"),
+                    ("origin", "http://127.0.0.1:4222"),
+                ]))
+                .is_ok()
+        );
+        assert!(
+            options
+                .check_origin(&headers(&[
+                    ("host", "127.0.0.1:4222"),
+                    ("origin", "http://127.0.0.1:4223"),
+                ]))
+                .is_err()
+        );
+        assert!(
+            options
+                .check_origin(&headers(&[("host", "127.0.0.1:4222")]))
+                .is_ok()
+        );
+    }
+
+    #[test]
+    fn allowed_origins_require_scheme_host_and_port_membership() {
+        let options = UpgradeOptions {
+            allowed_origins: vec![parse_origin_url("http://allowed.example").unwrap()],
+            ..UpgradeOptions::default()
+        };
+        let check = |origin: &str| {
+            options.check_origin(&headers(&[("host", "127.0.0.1:4222"), ("origin", origin)]))
+        };
+        assert!(check("http://allowed.example").is_ok());
+        assert!(check("http://ALLOWED.example:80").is_ok());
+        assert!(check("https://allowed.example").is_err());
+        assert!(check("http://allowed.example:8080").is_err());
+        assert!(check("http://evil.example").is_err());
+        assert!(
+            options
+                .check_origin(&headers(&[("host", "127.0.0.1:4222")]))
+                .is_ok()
+        );
+    }
+
+    #[test]
+    fn websocket_header_validation_rejects_reserved_and_injection_headers() {
+        let validate = |name: &str, value: &str| {
+            validate_websocket_options(&WebsocketConfig {
+                headers: vec![(name.to_owned(), value.to_owned())],
+                ..WebsocketConfig::default()
+            })
+        };
+        assert!(validate("X-Custom", "value").is_ok());
+        assert!(validate("Connection", "close").is_err());
+        assert!(validate("Nats-No-Masking", "true").is_err());
+        assert!(validate("Sec-WebSocket-Extensions", "x").is_err());
+        assert!(validate("X-Custom", "bad\r\nvalue").is_err());
+        assert!(validate("Bad Header", "value").is_err());
     }
 }

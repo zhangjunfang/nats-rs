@@ -245,6 +245,7 @@ async fn official_async_nats_nkey_works_over_websocket_transport() {
         no_tls: true,
         compression: false,
         handshake_timeout: Duration::from_secs(2),
+        ..WebsocketConfig::default()
     });
     let server = Server::start(config).await.unwrap();
     let websocket_port = server.websocket_addr().unwrap().port();

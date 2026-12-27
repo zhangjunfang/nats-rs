@@ -1,6 +1,6 @@
-# 架构与并发模型（v0.413.1）
+# 架构与并发模型（v0.414.0）
 
-> 当前增量为 v0.413.1（S48）：v0.413.0 新增单服务器/单账户 NKey 公钥用户认证子集，`ClientShared.nonce` 保存每连接 15 字符 INFO challenge，`src/nkey.rs` 使用 `nkeys 0.4.5` 校验 U 类型公钥与 Ed25519 签名，`config.rs::authenticate_connect` 统一 CONNECT nkey/sig/jwt 与既有 users/token/simple 认证顺序；`/connz?auth=1` 将 NKey 公钥投影为 authorized_user。v0.413.1 仅测试竞态修复（background push 持久化测试 ack_wait/轮询超时），无生产架构变化。JWT/operator/多账户/creds/NKey 其余身份未实现。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
+> 当前增量为 v0.414.0（S49）：在 v0.413.x 的 NKey 单账户用户认证与 v0.412.0 WebSocket 传输基础上，新增 `websocket.same_origin`、`allowed_origins` 家族与自定义 `headers`；启动前校验 Origin URL 与 header 黑名单，握手阶段按请求 Host/TLS 与允许列表决定 403 或 101，并只在 101 响应追加自定义头。客户端 NATS 业务仍复用 `run_client_session`，`src/nkey.rs`/`authenticate_connect` 的 NKey 认证行为不变。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
 
 ## 模块
 
@@ -14,7 +14,7 @@
 | `src/protocol.rs` | 控制行到 `Command` 的纯函数解析；`parse_size` 与上游同样只接受 1..9 位十进制数字。 |
 | `src/subject.rs` | 订阅主题、字面发布主题校验（含 `*`、`>` 的整 token 规则）。 |
 | `src/sublist.rs` | 主题 token trie（`next`/`pwc`/`fwc`/`psubs`/按队列名分组的 `qsubs`）；literal subject front cache、count/inserts/removes/matches/cache_hits/genid、`SublistStats`、单条/批量移除的缓存失效。 |
-| `src/websocket.rs` | RFC 6455 HTTP Upgrade 握手、Sec-WebSocket-Accept、HTTP 错误响应、Nats-No-Masking、读帧校验/解掩码/分片、Ping/Pong/Close 控制帧、未掩码二进制写帧；入/出站 duplex 泵与 WsIo 启停。 |
+| `src/websocket.rs` | RFC 6455 HTTP Upgrade 握手、Sec-WebSocket-Accept、HTTP 错误响应、Nats-No-Masking、Origin 解析与 same_origin/allowed_origins 校验、101 自定义响应头、读帧校验/解掩码/分片、Ping/Pong/Close 控制帧、未掩码二进制写帧；入/出站 duplex 泵与 WsIo 启停。 |
 | `src/server.rs` | TCP/WebSocket 监听、连接任务与 TLS/WS 传输升级、认证门禁与超时、NKey INFO nonce/CONNECT nkey+sig+jwt 合并、权限快照/发布订阅检查/投递期 deny、keepalive 任务、连接/订阅上限、共享状态、发布路由、投递、自动退订、输出帧编码、HTTP monitoring（healthz/varz/connz）；`websocket_accept_loop`/`websocket_client_task`/`register_client`/`run_client_session`。 |
 
 ## 运行时结构

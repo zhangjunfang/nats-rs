@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
@@ -20,6 +21,7 @@ fn websocket_server(no_tls: bool, compression: bool) -> ServerConfig {
             no_tls,
             compression,
             handshake_timeout: Duration::from_secs(2),
+            ..WebsocketConfig::default()
         }),
         ..ServerConfig::default()
     }
@@ -135,9 +137,9 @@ async fn websocket_startup_requires_tls_or_no_tls_and_rejects_compression() {
 
 const RAW_KEY: &str = "dGhlIHNhbXBsZSBub25jZQ==";
 
-fn upgrade_request(extra: &str) -> String {
+fn upgrade_request(port: u16, extra: &str) -> String {
     format!(
-        "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {RAW_KEY}\r\nSec-WebSocket-Version: 13\r\n{extra}\r\n"
+        "GET / HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {RAW_KEY}\r\nSec-WebSocket-Version: 13\r\n{extra}\r\n"
     )
 }
 
@@ -175,7 +177,7 @@ async fn raw_websocket(port: u16, extra: &str) -> (TcpStream, String) {
         .await
         .unwrap();
     stream
-        .write_all(upgrade_request(extra).as_bytes())
+        .write_all(upgrade_request(port, extra).as_bytes())
         .await
         .unwrap();
     let head = read_http_head(&mut stream).await;
@@ -263,11 +265,15 @@ async fn raw_websocket_handshake_rejects_invalid_requests_and_unmasked_frames() 
             400,
         ),
         (
-            upgrade_request("").replace("Sec-WebSocket-Version: 13", "Sec-WebSocket-Version: 12"),
+            upgrade_request(port, "")
+                .replace("Sec-WebSocket-Version: 13", "Sec-WebSocket-Version: 12"),
             400,
         ),
-        (upgrade_request("").replace(RAW_KEY, "not-base64!!"), 400),
-        (upgrade_request("").replacen("GET ", "POST ", 1), 405),
+        (
+            upgrade_request(port, "").replace(RAW_KEY, "not-base64!!"),
+            400,
+        ),
+        (upgrade_request(port, "").replacen("GET ", "POST ", 1), 405),
     ];
     for (request, expected) in cases {
         let response = raw_http(port, &request).await;
@@ -318,6 +324,137 @@ async fn raw_websocket_supports_no_masking_fragmentation_ping_and_close() {
     assert_eq!(payload, close);
 
     server.shutdown().await;
+}
+
+async fn start_websocket_with(mutate: impl FnOnce(&mut WebsocketConfig)) -> (RunningServer, u16) {
+    let mut config = websocket_server(true, false);
+    mutate(config.websocket.as_mut().unwrap());
+    let server = Server::start(config).await.unwrap();
+    let port = server.websocket_addr().unwrap().port();
+    (server, port)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn websocket_same_origin_requires_origin_to_match_request_host() {
+    let (server, port) = start_websocket_with(|websocket| websocket.same_origin = true).await;
+    let (_, head) = raw_websocket(port, &format!("Origin: http://127.0.0.1:{port}\r\n")).await;
+    assert!(head.starts_with("HTTP/1.1 101 Switching Protocols\r\n"));
+
+    for origin in [
+        format!("http://127.0.0.1:{}", port.wrapping_add(1)),
+        format!("https://127.0.0.1:{port}"),
+        format!("http://localhost:{port}"),
+    ] {
+        let (_, head) = raw_websocket(port, &format!("Origin: {origin}\r\n")).await;
+        assert!(
+            head.starts_with("HTTP/1.1 403 Forbidden\r\n"),
+            "origin {origin} was accepted: {head:?}"
+        );
+        assert!(head.contains("Sec-Websocket-Version: 13\r\n"));
+    }
+    let (_, head) = raw_websocket(port, "").await;
+    assert!(
+        head.starts_with("HTTP/1.1 101 Switching Protocols\r\n"),
+        "missing Origin must be accepted by upstream behavior"
+    );
+    server.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn websocket_allowed_origins_match_scheme_host_and_port() {
+    let (server, port) = start_websocket_with(|websocket| {
+        websocket.allowed_origins = vec![
+            "http://allowed.example".to_owned(),
+            "https://secure.example:8443".to_owned(),
+        ];
+    })
+    .await;
+    for origin in [
+        "http://allowed.example",
+        "http://ALLOWED.example:80",
+        "https://secure.example:8443",
+    ] {
+        let (_, head) = raw_websocket(port, &format!("Origin: {origin}\r\n")).await;
+        assert!(
+            head.starts_with("HTTP/1.1 101 Switching Protocols\r\n"),
+            "origin {origin} was rejected: {head:?}"
+        );
+    }
+    for origin in [
+        "http://allowed.example:8080",
+        "https://allowed.example",
+        "http://evil.example",
+        "http://secure.example:8443",
+    ] {
+        let (_, head) = raw_websocket(port, &format!("Origin: {origin}\r\n")).await;
+        assert!(
+            head.starts_with("HTTP/1.1 403 Forbidden\r\n"),
+            "origin {origin} was accepted: {head:?}"
+        );
+    }
+    let (_, head) = raw_websocket(port, "Sec-Websocket-Origin: http://evil.example\r\n").await;
+    assert!(head.starts_with("HTTP/1.1 403 Forbidden\r\n"));
+    let (_, head) = raw_websocket(port, "").await;
+    assert!(head.starts_with("HTTP/1.1 101 Switching Protocols\r\n"));
+    server.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn websocket_custom_headers_are_emitted_and_invalid_config_is_rejected() {
+    let (server, port) = start_websocket_with(|websocket| {
+        websocket.headers = vec![
+            ("X-Custom".to_owned(), "ws-header".to_owned()),
+            ("Server".to_owned(), "nats-rs-ws".to_owned()),
+        ];
+        websocket.allowed_origins = vec!["http://allowed.example".to_owned()];
+    })
+    .await;
+    let (_, head) = raw_websocket(port, "Origin: http://allowed.example\r\n").await;
+    assert!(head.starts_with("HTTP/1.1 101 Switching Protocols\r\n"));
+    assert!(head.contains("X-Custom: ws-header\r\n"));
+    assert!(head.contains("Server: nats-rs-ws\r\n"));
+    let (_, head) = raw_websocket(port, "Origin: http://evil.example\r\n").await;
+    assert!(head.starts_with("HTTP/1.1 403 Forbidden\r\n"));
+    assert!(!head.contains("X-Custom:"));
+    server.shutdown().await;
+
+    let mut forbidden = websocket_server(true, false);
+    forbidden
+        .websocket
+        .as_mut()
+        .unwrap()
+        .headers
+        .push(("Connection".to_owned(), "close".to_owned()));
+    let error = Server::start(forbidden).await.err().unwrap();
+    assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+    assert_eq!(
+        error.to_string(),
+        "websocket: invalid header \"Connection\" not allowed"
+    );
+
+    let mut prefixed = websocket_server(true, false);
+    prefixed
+        .websocket
+        .as_mut()
+        .unwrap()
+        .headers
+        .push(("Sec-WebSocket-Extensions".to_owned(), "x".to_owned()));
+    let error = Server::start(prefixed).await.err().unwrap();
+    assert!(
+        error
+            .to_string()
+            .contains("\"Sec-WebSocket-\" prefix not allowed")
+    );
+
+    let mut bad_origin = websocket_server(true, false);
+    bad_origin
+        .websocket
+        .as_mut()
+        .unwrap()
+        .allowed_origins
+        .push("ftp://bad.example".to_owned());
+    let error = Server::start(bad_origin).await.err().unwrap();
+    assert!(error.to_string().contains("unable to parse allowed origin"));
 }
 
 fn free_port() -> u16 {
@@ -528,6 +665,158 @@ async fn official_async_nats_websocket_client_matches_reference_nats_server() {
     drop(reference_server);
 }
 
+async fn websocket_http_probe(port: u16, extra: &str) -> Value {
+    let (stream, head) = raw_websocket(port, extra).await;
+    drop(stream);
+    let mut lines = head.split("\r\n");
+    let status = lines
+        .next()
+        .and_then(|line| line.split_whitespace().nth(1))
+        .and_then(|status| status.parse::<u16>().ok())
+        .expect("HTTP status line");
+    let mut headers = BTreeMap::new();
+    for line in lines {
+        if let Some((name, value)) = line.split_once(':') {
+            headers.insert(name.trim().to_ascii_lowercase(), value.trim().to_owned());
+        }
+    }
+    json!({
+        "status": status,
+        "x_custom": headers.get("x-custom"),
+        "upgrade": headers.get("upgrade"),
+        "connection": headers.get("connection"),
+        "accept_present": headers.contains_key("sec-websocket-accept"),
+        "version": headers.get("sec-websocket-version"),
+        "content_type": headers.get("content-type"),
+    })
+}
+
+async fn official_websocket_roundtrip(port: u16) -> String {
+    let client = async_nats::ConnectOptions::new()
+        .connect(format!("ws://127.0.0.1:{port}"))
+        .await
+        .expect("official async-nats connects without Origin");
+    let mut subscription = client.subscribe("origin.events").await.unwrap();
+    client.flush().await.unwrap();
+    client.publish("origin.events", "ok".into()).await.unwrap();
+    client.flush().await.unwrap();
+    let message = tokio::time::timeout(Duration::from_secs(3), subscription.next())
+        .await
+        .unwrap()
+        .expect("roundtrip message");
+    let payload = String::from_utf8_lossy(&message.payload).into_owned();
+    client.flush().await.unwrap();
+    drop(client);
+    payload
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn websocket_origin_and_custom_headers_match_reference_nats_server() {
+    let Some(reference) = std::env::var_os("NATS_RS_REFERENCE_BIN") else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping origin/header reference diff");
+        return;
+    };
+    let reference = PathBuf::from(reference);
+    assert!(
+        reference.is_file(),
+        "missing reference binary {reference:?}"
+    );
+
+    let reference_client_port = free_port();
+    let reference_websocket_port = free_port();
+    let candidate_client_port = free_port();
+    let candidate_websocket_port = free_port();
+    let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!(
+            "websocket-origin-differential-{}",
+            std::process::id()
+        ));
+    std::fs::create_dir_all(&directory).unwrap();
+    let config_path = directory.join("reference.conf");
+    std::fs::write(
+        &config_path,
+        format!(
+            "host: \"127.0.0.1\"\nport: {reference_client_port}\nwebsocket {{\n  host: \"127.0.0.1\"\n  port: {reference_websocket_port}\n  no_tls: true\n  allowed_origins: [\"http://allowed.example\"]\n  headers: {{ \"X-Custom\": \"ws-diff\" }}\n}}\n"
+        ),
+    )
+    .unwrap();
+    let candidate_config_path = directory.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        format!(
+            "host: \"127.0.0.1\"\nport: {candidate_client_port}\nwebsocket {{\n  host: \"127.0.0.1\"\n  port: {candidate_websocket_port}\n  no_tls: true\n  allowed_origins: [\"http://allowed.example\"]\n  headers: {{ \"X-Custom\": \"ws-diff\" }}\n}}\n"
+        ),
+    )
+    .unwrap();
+    let mut candidate_config = ServerConfig::default();
+    candidate_config
+        .load_config_file(&candidate_config_path)
+        .unwrap();
+    let child = Command::new(&reference)
+        .arg("-c")
+        .arg(&config_path)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("spawn reference nats-server");
+    let mut reference_server = ReferenceServer { child, directory };
+    wait_for_port(reference_client_port, Some(&mut reference_server.child)).await;
+    wait_for_port(reference_websocket_port, Some(&mut reference_server.child)).await;
+    let candidate = Server::start(candidate_config)
+        .await
+        .expect("start candidate websocket listener");
+    let candidate_websocket_port = candidate.websocket_addr().unwrap().port();
+
+    let mut reference_events = Vec::new();
+    let mut candidate_events = Vec::new();
+    for origin in [
+        None,
+        Some("http://allowed.example"),
+        Some("http://allowed.example:80"),
+        Some("https://allowed.example"),
+        Some("http://evil.example"),
+        Some("http://allowed.example:8080"),
+    ] {
+        let extra = origin
+            .map(|origin| format!("Origin: {origin}\r\n"))
+            .unwrap_or_default();
+        reference_events.push(json!({
+            "origin": origin,
+            "probe": websocket_http_probe(reference_websocket_port, &extra).await,
+        }));
+        candidate_events.push(json!({
+            "origin": origin,
+            "probe": websocket_http_probe(candidate_websocket_port, &extra).await,
+        }));
+    }
+    let legacy_origin = "Sec-Websocket-Origin: http://evil.example\r\n";
+    reference_events.push(json!({
+        "event": "sec_websocket_origin_fallback",
+        "probe": websocket_http_probe(reference_websocket_port, legacy_origin).await,
+    }));
+    candidate_events.push(json!({
+        "event": "sec_websocket_origin_fallback",
+        "probe": websocket_http_probe(candidate_websocket_port, legacy_origin).await,
+    }));
+    reference_events.push(json!({
+        "event": "official_async_nats_roundtrip",
+        "payload": official_websocket_roundtrip(reference_websocket_port).await,
+    }));
+    candidate_events.push(json!({
+        "event": "official_async_nats_roundtrip",
+        "payload": official_websocket_roundtrip(candidate_websocket_port).await,
+    }));
+    assert_eq!(
+        candidate_events, reference_events,
+        "candidate origin/header behavior differs from nats-server v2.15.4"
+    );
+
+    candidate.shutdown().await;
+    drop(reference_server);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn official_async_nats_wss_client_uses_tls_websocket_listener() {
     let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -564,6 +853,7 @@ async fn official_async_nats_wss_client_uses_tls_websocket_listener() {
             no_tls: false,
             compression: false,
             handshake_timeout: Duration::from_secs(2),
+            ..WebsocketConfig::default()
         }),
         ..ServerConfig::default()
     })

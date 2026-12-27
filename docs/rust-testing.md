@@ -2,7 +2,7 @@
 
 用户目标在 v0.41.0 要求“测试代码使用 rust 语言”。本页记录 Rust 原生测试、Rust 外部参考差分 harness 与尚未迁移的旧 Python 辅助校验脚本的准确边界。
 
-> **最新状态（v0.413.1）**：全部 Rust 目标 **420 passed / 0 failed**（库单元52 + 授权6 + core15 + governance8 + TLS3 + JetStream20 + monitoring17 + NKey认证5 + reference differential288 + WebSocket6）；参考差分 **290 passed，707 normalized events**（含 `tests/websocket.rs` 4 events 与 `tests/nkey_auth.rs` 9 events）。仅当前实体机原生Windows与官方 nats-server v2.15.4 Windows exe，**未运行WSL、未使用Kiri**；证据在 `artifacts/verification/v0.413.1/`。v0.413.0新增 NKey 用户认证与 5 个集成/3 个单元测试（含 official async-nats with_nkey 的 TCP/WebSocket 用例）；v0.413.1 仅修复既有 background push 持久化测试竞态，使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s421-runtime` 全量通过。仍非官方filestore/JWT/operator/多账户，不宣称1.0。CI windows-latest、线程2、原生fmt/clippy/build/Rust全量并上传证据；历史仅供追溯。
+> **最新状态（v0.414.0）**：全部 Rust 目标 **428 passed / 0 failed**（库单元56 + 授权6 + core15 + governance8 + TLS3 + JetStream20 + monitoring17 + NKey认证5 + reference differential288 + WebSocket10）；参考差分 **291 passed，715 normalized events**（含 `tests/websocket.rs` 4 events S47 + 8 events S49 与 `tests/nkey_auth.rs` 9 events）。仅当前实体机原生Windows与官方 nats-server v2.15.4 Windows exe，**未运行WSL、未使用Kiri**；证据在 `artifacts/verification/v0.414.0/`。v0.414.0新增 WebSocket Origin/自定义响应头与 4 个集成/4 个单元测试；使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s429-runtime` 全量通过。仍非官方filestore/JWT/operator/多账户，不宣称1.0。CI windows-latest、线程2、原生fmt/clippy/build/Rust全量并上传证据；历史仅供追溯。
 
 ## 1. Rust 原生测试（主要测试代码）
 
@@ -15,7 +15,7 @@
 | `tests/governance.rs` | 8 | 连接限制、ping/pong、认证/权限制约 |
 | `tests/authorization.rs` | 6 | user/pass、权限、no_auth_user 等 |
 | `tests/tls.rs` | 3 | TLS/mTLS 子集 |
-| `tests/websocket.rs`（v0.412.0） | 6 | 官方 async-nats ws/wss、与官方 nats-server 进程参考差分、原始握手/掩码/分片/控制帧 |
+| `tests/websocket.rs`（v0.412.0 起，v0.414.0 扩展） | 10 | 官方 async-nats ws/wss、与官方 nats-server 进程参考差分、原始握手/掩码/分片/控制帧、Origin 校验/自定义响应头/非法配置 |
 | `tests/nkey_auth.rs`（v0.413.0） | 4 | 官方 async-nats with_nkey、no_auth_user NKey、负向签名、与官方 nats-server 进程 9 events 参考差分 |
 | `tests/jetstream.rs` | 20 | stream/consumer 内存 JetStream API、KV、TTL、direct get 等 |
 | `tests/monitoring.rs` | 17 | `/healthz` `/varz` `/connz` `/accountz` `/subsz` `/jsz` 及 S42/S43/S44 动态 consumer_detail |

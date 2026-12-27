@@ -115,6 +115,12 @@ pub struct WebsocketConfig {
     pub compression: bool,
     /// Zero means no explicit upgrade deadline, matching upstream.
     pub handshake_timeout: Duration,
+    /// Require a present Origin header to match the request Host.
+    pub same_origin: bool,
+    /// Absolute `http://` / `https://` origins accepted when Origin is present.
+    pub allowed_origins: Vec<String>,
+    /// Extra HTTP headers written into the 101 Switching Protocols response.
+    pub headers: Vec<(String, String)>,
 }
 
 impl Default for WebsocketConfig {
@@ -125,6 +131,9 @@ impl Default for WebsocketConfig {
             no_tls: false,
             compression: false,
             handshake_timeout: Duration::ZERO,
+            same_origin: false,
+            allowed_origins: Vec::new(),
+            headers: Vec::new(),
         }
     }
 }
@@ -830,9 +839,50 @@ fn parse_websocket_block(value: &Value) -> Result<WebsocketConfig, String> {
                     );
                 }
             },
+            "same_origin" => match value {
+                Value::Bool(flag) => websocket.same_origin = *flag,
+                _ => return Err("websocket.same_origin must be a boolean".into()),
+            },
+            "allowed_origins" | "allowed_origin" | "allow_origins" | "allow_origin" | "origins"
+            | "origin" => {
+                websocket.allowed_origins = match value {
+                    Value::String(origin) => vec![origin.clone()],
+                    Value::Array(values) => values
+                        .iter()
+                        .map(|value| {
+                            value.as_str().map(str::to_owned).ok_or_else(|| {
+                                "websocket.allowed_origins entries must be strings".to_owned()
+                            })
+                        })
+                        .collect::<Result<Vec<_>, _>>()?,
+                    _ => {
+                        return Err(
+                            "websocket.allowed_origins must be a string or array of strings".into(),
+                        );
+                    }
+                };
+            }
+            "headers" => {
+                let entries = value
+                    .as_map()
+                    .ok_or_else(|| "websocket.headers must be a map/object".to_owned())?;
+                let mut headers: Vec<(String, String)> = Vec::new();
+                for (name, value) in entries {
+                    let value = expect_string(value, name)?;
+                    if let Some(existing) = headers
+                        .iter_mut()
+                        .find(|(candidate, _)| candidate.eq_ignore_ascii_case(name))
+                    {
+                        existing.1 = value;
+                    } else {
+                        headers.push((name.clone(), value));
+                    }
+                }
+                websocket.headers = headers;
+            }
             _ => {
                 return Err(format!(
-                    "unsupported websocket key {key:?} (supported subset: host/net, port, no_tls, compression, handshake_timeout)"
+                    "unsupported websocket key {key:?} (supported subset: host/net, port, no_tls, compression, handshake_timeout, same_origin, allowed_origins, headers)"
                 ));
             }
         }
@@ -1262,7 +1312,7 @@ mod tests {
         let mut invalid = ServerConfig::default();
         assert!(
             invalid
-                .apply_config_text("websocket { port: 8080 same_origin: true }")
+                .apply_config_text("websocket { port: 8080 jwt_cookie: \"jwt\" }")
                 .is_err()
         );
         assert!(
@@ -1400,6 +1450,49 @@ mod tests {
                     "authorization {{ users: [ {{ nkey: \"{public_key}\" }} {{ nkey: \"{public_key}\" }} ] }}"
                 ))
                 .is_err()
+        );
+    }
+
+    #[test]
+    fn websocket_origin_and_header_options_parse() {
+        let mut config = ServerConfig::default();
+        config
+            .apply_config_text(
+                r#"
+                websocket {
+                    port: 8080
+                    same_origin: true
+                    allowed_origins: ["http://allowed.example", "https://secure.example:8443"]
+                    headers: {
+                        "X-Custom": "first"
+                        "x-custom": "last"
+                        "Server": "nats-rs-ws"
+                    }
+                }
+                "#,
+            )
+            .unwrap();
+        let websocket = config.websocket.expect("websocket configured");
+        assert!(websocket.same_origin);
+        assert_eq!(
+            websocket.allowed_origins,
+            vec!["http://allowed.example", "https://secure.example:8443"]
+        );
+        assert_eq!(
+            websocket.headers,
+            vec![
+                ("X-Custom".to_owned(), "last".to_owned()),
+                ("Server".to_owned(), "nats-rs-ws".to_owned())
+            ]
+        );
+
+        let mut string_form = ServerConfig::default();
+        string_form
+            .apply_config_text("websocket { port: 8080 allowed_origin: \"http://one.example\" }")
+            .unwrap();
+        assert_eq!(
+            string_form.websocket.unwrap().allowed_origins,
+            vec!["http://one.example"]
         );
     }
 }
