@@ -1,0 +1,38 @@
+cargo :    Compiling nats-rs v0.395.0 (F:\DSH-code\nats-rs)
+所在位置 行:1 字符: 460
++ ... lse));try { cargo test --lib background_redelivery_to_waiting_pull_re ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling na...H-code\nats-rs):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+warning: unused variable: `file_delivery_changed`
+    --> src\server.rs:4976:21
+     |
+4976 |                 let file_delivery_changed =
+     |                     ^^^^^^^^^^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_file_del
+ivery_changed`
+     |
+     = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: `nats-rs` (lib test) generated 1 warning (run `cargo fix --lib -p nats-rs --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.67s
+     Running unittests src\lib.rs (target\debug\build\nats-rs/8157f4c24625c55b\out\nats_rs-8157f4c24625c55b.exe)
+
+running 1 test
+
+thread 'server::persistence_failure_tests::background_redelivery_to_waiting_pull_request_is_persisted_before_shutdown' 
+(7460) panicked at src\server.rs:9947:9:
+assertion `left == right` failed
+  left: 1
+ right: 2
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test server::persistence_failure_tests::background_redelivery_to_waiting_pull_request_is_persisted_before_shutdown ... FAILED
+
+failures:
+
+failures:
+    server::persistence_failure_tests::background_redelivery_to_waiting_pull_request_is_persisted_before_shutdown
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 40 filtered out; finished in 0.36s
+
+error: test failed, to rerun pass `--lib`

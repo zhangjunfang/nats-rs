@@ -3,6 +3,12 @@
 验证日期：2026-12-27（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.396.0（生产修复：后台交付变化触发自定义JSON快照持久化）本轮记录
+
+- **生产修复**：维护tick记录`js_file_delivery_revision`（file streams consumer delivered_consumer_seq总和、pending条目数、pending.deliveries总和）before/after；TTL过期、到期重投、pull waiter服务、heartbeats、rate wake、inactive清理之后若revision改变则`persist_file_streams`，无变化不写。ACK/API/publish直接持久化不变。
+- **新增异步集成测试**：`persistence_failure_tests::background_redelivery_to_waiting_pull_request_is_persisted_before_shutdown`用公开Server::start、file WorkQueue、durable pull W1 ack_wait250ms、发布one、首raw NEXT不ACK、第二等待请求；tick到期redeliver后不发额外API直接shutdown读快照。修复后W1 delivered_consumer_seq2/pending1/pending.deliveries2。初稿误在关停前调用consumer.info()，其API路径会额外持久化掩盖缺陷；去掉后旧条件实得delivered_consumer_seq1（证据`native-windows/s329-prefix-fails.log`），恢复修复后通过。初稿连接地址用unspecified地址失败，改127.0.0.1修正为测试环境问题。
+- **全量**：原生Windows各目标 **41+0+6+15+8+20+17+288+3=398 passed/0 failed**；参考差分288/288、62.29s、**694 normalized events**；fmt、clippy通过。临时目录`F:\DSH-code\.tmp\native-s329-runtime`，独立store/新端口；全量早于manifest-only bump。无新增官方差分，仍非官方filestore/真实断电兼容，**1.0未达到**。
+
 ## v0.395.0（仅CLI帮助与持久化文档事实修正，无运行行为改动）本轮记录
 
 - `src/main.rs` `--store_dir` doc更新：Memory仅内存，File使用自定义JSON快照`jetstream/nats-rs-state-v1.json`，不是官方filestore格式。此前帮助“v0.6仅内存”与v0.393持久化不符，已修正。原生Windows `cargo run --quiet -- --help`实读新文本，exit0；日志`native-s328-help.log`。

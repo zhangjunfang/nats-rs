@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.395.0）
+# 架构与并发模型（v0.396.0）
 
 > 当前增量为 S308：只新增两个waiter `batch9,max_bytes1000`两轮后部分等待差分；各交2/9条，分别保留正余预算与remaining7，delivered4/4、floor0/0、ackpending4、pending0、waiting2。参考/候选一致，**无生产代码或架构改动**。未验证后续补齐/ACK重投/priority预算排序/timers/no_wait/pin。仅当前实体机原生Windows/官方Windows exe，无WSL/Kiri；CI runnerwindows-latest。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
 

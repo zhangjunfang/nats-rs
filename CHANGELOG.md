@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.396.0] - 2026-12-27
+
+- **修复后台到期重投／限速唤醒改变file consumer交付状态却未保存自定义快照（生产修复）**：维护tick新增`js_file_delivery_revision`汇总file streams的consumer delivered consumer seq、pending条目数、pending deliveries总数；tick前捕获，执行TTL过期、到期重投、pull waiter服务、心跳、rate wake、inactive清理后比较；除既有expired/inactive_removed外，delivery revision改变也调用`persist_file_streams`。没变化不写盘，避免每10ms无条件快照。ACK/API/publish仍走原持久化路径。
+- **新增真实集成单测**：`background_redelivery_to_waiting_pull_request_is_persisted_before_shutdown`启动公开`Server::start` file WorkQueue，创建durable pull W1、ack_wait250ms、发布one；首次raw NEXT得one不ACK，第二请求等待，由维护tick到期重投one（新reply）。不发额外ConsumerInfo API（会掩盖是否后台路径保存），直接关停读取自定义快照，断言W1 delivered_consumer_seq=2、pending.len=1、pending.deliveries=2。**先失败后修复**：临时恢复旧条件`expired || inactive_removed`时实得delivered_consumer_seq=1而期望2；恢复修复后通过。初版测试因额外info API掩盖问题且地址形式错误，均纠正为真正后台路径观测。
+- **验证与边界**：仅原生Windows/官方Windows exe，无WSL/Kiri。库单元40→41、Rust总 **398**；参考差分不变288/694。仍只是自定义JSON快照、本实现安全/持久化修复，非官方filestore格式或断电兼容；**1.0未达到**。
+
 ## [0.395.0] - 2026-12-27
 
 - **修正CLI `--store_dir`帮助及就绪评估持久化事实过期**：旧帮助称v0.6仅内存，与v0.393实现不符。现明确Memory streams仍仅内存；File streams使用本实现自定义JSON快照`jetstream/nats-rs-state-v1.json`，**不是nats-server filestore格式**。就绪矩阵持久化由“仅内存占位未实现”更新为自定义v1 JSON原子快照/重启加载/损坏拒绝启动的**部分子集**，JetStream Stream行同步；v0.228历史段保留为历史版本证据。

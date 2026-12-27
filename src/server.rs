@@ -4962,6 +4962,7 @@ async fn js_push_maintenance_loop(shared: Arc<ServerShared>, mut shutdown: watch
             _ = shutdown.wait_for(|value| *value) => break,
             _ = ticker.tick() => {
                 let mut state = lock_state(&shared.state);
+                let file_delivery_before = js_file_delivery_revision(&state);
                 let expired = js_expire_streams_background(&mut state);
                 js_push_redeliver_due(&mut state);
                 js_expire_pull_waiters(&mut state);
@@ -4972,7 +4973,9 @@ async fn js_push_maintenance_loop(shared: Arc<ServerShared>, mut shutdown: watch
                 js_send_pull_waiters_heartbeats(&mut state);
                 js_push_rate_wake(&mut state);
                 let inactive_removed = js_expire_inactive_consumers(&mut state);
-                if expired || inactive_removed {
+                let file_delivery_changed =
+                    js_file_delivery_revision(&state) != file_delivery_before;
+                if expired || inactive_removed || file_delivery_changed {
                     state.persist_file_streams();
                 }
             }
@@ -4990,6 +4993,30 @@ fn js_expire_streams_background(state: &mut State) -> bool {
         }
     }
     expired
+}
+
+/// Background redelivery and rate wakeups can advance persisted consumer
+/// projections without going through an ACK/API/publish request. Summarize
+/// the fields those paths mutate for file streams so the maintenance tick can
+/// persist only when delivery state actually changed instead of rewriting the
+/// snapshot every 10ms.
+fn js_file_delivery_revision(state: &State) -> (u64, u64, u128) {
+    let mut delivered_consumer = 0u64;
+    let mut pending_entries = 0u64;
+    let mut pending_deliveries = 0u128;
+    for stream in state.js_streams.values() {
+        if stream.config.get("storage").and_then(Value::as_str) != Some("file") {
+            continue;
+        }
+        for consumer in stream.consumers.values() {
+            delivered_consumer = delivered_consumer.wrapping_add(consumer.delivered_consumer_seq);
+            pending_entries = pending_entries.wrapping_add(consumer.pending.len() as u64);
+            for pending in consumer.pending.values() {
+                pending_deliveries = pending_deliveries.wrapping_add(pending.deliveries as u128);
+            }
+        }
+    }
+    (delivered_consumer, pending_entries, pending_deliveries)
 }
 
 fn js_push_rate_wake(state: &mut State) {
@@ -9706,6 +9733,7 @@ mod tests {
 #[cfg(test)]
 mod persistence_failure_tests {
     use super::*;
+    use futures_util::StreamExt;
 
     #[test]
     fn corrupt_or_unsupported_file_snapshot_refuses_startup_instead_of_silently_dropping_state() {
@@ -9796,6 +9824,129 @@ mod persistence_failure_tests {
             .await
             .expect("valid empty v1 snapshot must allow startup");
         running.shutdown().await;
+        std::fs::remove_dir_all(base).unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn background_redelivery_to_waiting_pull_request_is_persisted_before_shutdown() {
+        let base = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("target")
+            .join(format!(
+                "nats-rs-background-redelivery-persist-{}-{}",
+                std::process::id(),
+                SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .unwrap()
+                    .as_nanos()
+            ));
+        let snapshot = base.join("jetstream").join("nats-rs-state-v1.json");
+        let config = ServerConfig {
+            port: 0,
+            jetstream: true,
+            store_dir: Some(base.clone()),
+            ..Default::default()
+        };
+        let running = Server::start(config)
+            .await
+            .expect("start file-backed candidate server");
+        let client = async_nats::connect(format!("nats://127.0.0.1:{}", running.addr().port()))
+            .await
+            .expect("connect candidate");
+        let js = async_nats::jetstream::new(client.clone());
+        let stream = js
+            .create_stream(async_nats::jetstream::stream::Config {
+                name: "JOBS".into(),
+                subjects: vec!["jobs.*".into()],
+                storage: async_nats::jetstream::stream::StorageType::File,
+                retention: async_nats::jetstream::stream::RetentionPolicy::WorkQueue,
+                ..Default::default()
+            })
+            .await
+            .expect("create file WorkQueue stream");
+        js.publish("jobs.one", bytes::Bytes::from_static(b"one"))
+            .await
+            .expect("publish request")
+            .await
+            .expect("publish ack");
+        let consumer: async_nats::jetstream::consumer::PullConsumer = stream
+            .create_consumer(async_nats::jetstream::consumer::pull::Config {
+                durable_name: Some("W1".into()),
+                ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+                ack_wait: Duration::from_millis(250),
+                ..Default::default()
+            })
+            .await
+            .expect("create durable pull consumer");
+        let inbox = client.new_inbox();
+        let mut replies = client
+            .subscribe(inbox.clone())
+            .await
+            .expect("subscribe first pull");
+        client.flush().await.expect("flush first inbox");
+        client
+            .publish_with_reply(
+                "$JS.API.CONSUMER.MSG.NEXT.JOBS.W1",
+                inbox,
+                bytes::Bytes::from_static(b"1"),
+            )
+            .await
+            .expect("request first delivery");
+        client.flush().await.expect("flush first request");
+        let first = tokio::time::timeout(Duration::from_secs(3), replies.next())
+            .await
+            .expect("first delivery timed out")
+            .expect("first delivery stream closed");
+        assert_eq!(first.payload.as_ref(), b"one");
+        let first_reply = first.reply.clone().expect("first ack reply");
+        // Leave the first delivery unacked. A second waiting request must be
+        // served by the maintenance tick's time-based redelivery, which is
+        // the background mutation path that needs a durable snapshot update.
+        let waiting_inbox = client.new_inbox();
+        let mut waiting_replies = client
+            .subscribe(waiting_inbox.clone())
+            .await
+            .expect("subscribe waiting pull");
+        client.flush().await.expect("flush waiting inbox");
+        client
+            .publish_with_reply(
+                "$JS.API.CONSUMER.MSG.NEXT.JOBS.W1",
+                waiting_inbox,
+                bytes::Bytes::from_static(b"1"),
+            )
+            .await
+            .expect("request waiting delivery");
+        client.flush().await.expect("flush waiting request");
+        let redelivered = tokio::time::timeout(Duration::from_secs(5), waiting_replies.next())
+            .await
+            .expect("background redelivery timed out")
+            .expect("waiting request stream closed");
+        assert_eq!(redelivered.payload.as_ref(), b"one");
+        assert_ne!(
+            redelivered.reply.expect("redelivery ack reply"),
+            first_reply
+        );
+        // Do not issue another ConsumerInfo API call here: that API path
+        // persists the whole state and would mask whether the background
+        // redelivery itself triggered snapshot persistence.
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        drop(waiting_replies);
+        drop(replies);
+        drop(consumer);
+        drop(stream);
+        drop(js);
+        drop(client);
+        running.shutdown().await;
+        let saved: PersistedFileState =
+            serde_json::from_slice(&std::fs::read(&snapshot).expect("read saved snapshot"))
+                .expect("decode saved snapshot");
+        let saved_consumer = &saved.streams["JOBS"]
+            .consumers
+            .iter()
+            .find(|consumer| consumer.name == "W1")
+            .expect("saved W1");
+        assert_eq!(saved_consumer.delivered_consumer_seq, 2);
+        assert_eq!(saved_consumer.pending.len(), 1);
+        assert_eq!(saved_consumer.pending[0].deliveries, 2);
         std::fs::remove_dir_all(base).unwrap();
     }
 }
