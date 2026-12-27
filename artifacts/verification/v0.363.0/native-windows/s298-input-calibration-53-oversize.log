@@ -1,0 +1,97 @@
+cargo :    Compiling nats-rs v0.362.0 (F:\DSH-code\nats-rs)
+所在位置 行:1 字符: 497
++ ... ts-rs.exe'; cargo test --test reference_differential s298_ -- --nocap ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling na...H-code\nats-rs):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 25.13s
+     Running tests\reference_differential.rs (target\debug\build\nats-rs/9f80e5e8be6df957\out\reference_differential-9f
+80e5e8be6df957.exe)
+
+running 1 test
+
+thread 's298_two_waiters_exact_max_bytes_budget_complete_without_terminal_status_official_nats_rs_client_reference_diff
+erential' (16076) panicked at tests\reference_differential.rs:34126:9:
+S298 mismatch: reference=[
+    Object {
+        "consumer": Object {
+            "ack_floor_consumer": Number(0),
+            "ack_floor_stream": Number(0),
+            "ack_wait_ms": Number(30000),
+            "delivered_consumer": Number(0),
+            "delivered_stream": Number(0),
+            "durable_name": String("W1"),
+            "filter_subject": String("jobs.*"),
+            "inactive_threshold_ms": Number(0),
+            "name": String("W1"),
+            "num_ack_pending": Number(0),
+            "num_pending": Number(2),
+            "num_redelivered": Number(0),
+            "num_waiting": Number(0),
+            "push_bound": Bool(false),
+            "stream_name": String("JOBS"),
+        },
+        "empty_first": Null,
+        "empty_second": Null,
+        "first": Object {
+            "has_ack_reply": Bool(false),
+            "payload": String(""),
+            "subject": String("_INBOX.BtwwyRLHjtBjIIc4ZkeNtO"),
+        },
+        "first_extra": Null,
+        "second": Object {
+            "has_ack_reply": Bool(false),
+            "payload": String(""),
+            "subject": String("_INBOX.uByv5ZfwqXT2yOGYmH7jWd"),
+        },
+        "second_extra": Null,
+        "stage": String("two_batch2_exact_max_bytes_budget_completes_waiters"),
+    },
+] candidate=[
+    Object {
+        "consumer": Object {
+            "ack_floor_consumer": Number(0),
+            "ack_floor_stream": Number(0),
+            "ack_wait_ms": Number(30000),
+            "delivered_consumer": Number(0),
+            "delivered_stream": Number(0),
+            "durable_name": String("W1"),
+            "filter_subject": String("jobs.*"),
+            "inactive_threshold_ms": Number(0),
+            "name": String("W1"),
+            "num_ack_pending": Number(0),
+            "num_pending": Number(2),
+            "num_redelivered": Number(0),
+            "num_waiting": Number(0),
+            "push_bound": Bool(false),
+            "stream_name": String("JOBS"),
+        },
+        "empty_first": Null,
+        "empty_second": Null,
+        "first": Object {
+            "has_ack_reply": Bool(false),
+            "payload": String(""),
+            "subject": String("_INBOX.hY2yCbwSJGMFAuIDk9SeNF"),
+        },
+        "first_extra": Null,
+        "second": Object {
+            "has_ack_reply": Bool(false),
+            "payload": String(""),
+            "subject": String("_INBOX.5JN6H2DnmNpxNDTF5jTMua"),
+        },
+        "second_extra": Null,
+        "stage": String("two_batch2_exact_max_bytes_budget_completes_waiters"),
+    },
+]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test s298_two_waiters_exact_max_bytes_budget_complete_without_terminal_status_official_nats_rs_client_reference_differential ... FAILED
+
+failures:
+
+failures:
+    s298_two_waiters_exact_max_bytes_budget_complete_without_terminal_status_official_nats_rs_client_reference_differential
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 260 filtered out; finished in 2.09s
+
+error: test failed, to rerun pass `--test reference_differential`

@@ -1,0 +1,22 @@
+verification=native Windows physical machine full test and S298 exact max_bytes budget multi-waiter boundary coverage
+date_local=2026-12-27 Asia/Shanghai
+execution_policy=current physical machine native Windows only; NO WSL, NO Kiri used for this release verification
+host_os=
+Microsoft Windows NT 10.0.19045.0
+rustc=rustc 1.101.0 (4fe83d837 2026-12-22)
+cargo=cargo 1.101.0 (6b5fa4792 2026-12-16)
+reference=nats-server v2.15.4 official native Windows amd64 executable
+reference_archive_sha256=77775b4a249eaceb3c582c3332cd8861ad0588fbdfaef07107cacb8ab601530e
+reference_sha256=11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29
+candidate=target/debug/nats-rs.exe built from unchanged v0.362.0 production source; NO src changes this round
+manifest_note=full native regression ran before manifest-only 0.362.0 -> 0.363.0 bump; production source unchanged, only S298 test added; clippy/fmt ran after bump
+temp_note=C:\Users\Administrator\AppData\Local\Temp rejected reference mkdir; fresh per-run F:\DSH-code\.tmp\native-s298-runtime used for TEMP/TMP; each differential isolated unique store dirs and fresh ports
+all_tests=368 passed / 0 failed (lib 38, reference differential261); final full run 56.86s
+reference_differential=261 passed / 0 failed / 667 normalized events
+s298_result=PASS 1 normalized event; no production-code bug found or fixed
+s298_config=Memory WorkQueue JOBS default-policy durable W1, two raw JSON batch2 max_bytes54 expires60s waiters
+s298_flow=publish jobs.one payload one and jobs.two payload two; each message costs54 including subject/generated ack reply/payload; first gets jobs.one second gets jobs.two; budget reaches exactly zero, each completes after that one item with no extra terminal status/message and both removed
+s298_final=delivered stream/consumer2, ackfloor0/0, ackpending2, num_pending0, waiting0
+input_calibration=max_bytes53 both reference/candidate treated message oversize and sent status409 delivered0/pending2/waiting0 (generic snapshot included random inbox in calibration mismatch only); max_bytes56 both delivered each one but positive remainder kept both waiting (waiting2); max_bytes54 both delivered exactly to zero and completed. Final test uses deterministic input54 and passed comparison.
+observation=validates exact zero budget boundary. ACK/redelivery effects, priority budgets/sorting, timers/heartbeat, no_wait and pin remain unimplemented.
+ci_note=.github/workflows/ci.yml targets windows-latest, test threads2, uploads artifacts/verification/v0.363.0; hosted result recorded separately

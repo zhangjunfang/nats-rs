@@ -1,0 +1,21 @@
+cargo :    Compiling nats-rs v0.362.0 (F:\DSH-code\nats-rs)
+所在位置 行:1 字符: 440
++ ... ts-rs.exe'; cargo test --test reference_differential s298_ -- --nocap ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling na...H-code\nats-rs):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 9.12s
+     Running tests\reference_differential.rs (target\debug\build\nats-rs/9f80e5e8be6df957\out\reference_differential-9f
+80e5e8be6df957.exe)
+
+running 1 test
+S298 WorkQueue JOBS Memory default-policy durable pull W1. Two raw JSON waiters batch2 max_bytes54 expires60s wait on e
+mpty queue. Publish jobs.one payload one and jobs.two payload two; each costs exactly54 bytes (subject+generated ack re
+ply+payload). Upstream round-robin gives one message to each waiter, byte budget reaches exactly zero, sets each comple
+ted after that one item, and removes both without an extra terminal status or message. Final delivered2/2, ackfloor0/0,
+ ackpending2, num_pending0, num_waiting0; no extra frames. Reference/candidate match: PASS (1 normalized event)
+test s298_two_waiters_exact_max_bytes_budget_complete_without_terminal_status_official_nats_rs_client_reference_differential ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 260 filtered out; finished in 1.69s
+
