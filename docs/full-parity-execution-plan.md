@@ -2,12 +2,19 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.416.0）
+## 已验证基线（v0.417.0）
 
-- Rust 测试 **436** 通过；参考差分 **293** 测试 / **730** normalized events；官方 async-nats harness **291** 个，S40–S325、S47–S51。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
-- 官方 reference 固定 nats-server v2.15.4，SHA256 `4ef06dde54af54896b9ea41baf3a1a72ff45ef7de4f345ea73e7d9f987086e7c`。
-- 原生 Windows 干净证据在 `artifacts/verification/v0.416.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s436-runtime`；无 WSL/Kiri）。
+- Rust 测试 **439** 通过；参考差分 **294** 测试 / **733** normalized events；官方 async-nats harness **292** 个，S40–S325、S47–S52。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
+- 官方 reference 固定 nats-server v2.15.4 Windows 原生 exe，SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`。
+- 原生 Windows 干净证据在 `artifacts/verification/v0.417.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s439-runtime`；无 WSL/Kiri）。
 - v0.413.1 仅修复 v0.413.0 托管 CI 暴露的既有 background push 持久化测试竞态（ack_wait 250ms→2s，快照轮询上限 10s→15s），生产代码不变；能力边界与 S48 里程碑相同。
+
+### 里程碑（S52，WebSocket ping_interval 与监控投影）
+
+- **目标**：补齐 WebSocket 专属心跳与监控缺口，实现 `websocket.ping_interval` 解析/仅 WS 非零覆盖、`/varz` websocket 配置对象与 `/connz` WebSocket `type`；不实现 advertise/ws_connect_urls、TLSMap/TLS 监控字段、热重载或后置多语言/重构/性能门禁。
+- **实现**：`src/config.rs` 新增 `WebsocketConfig.ping_interval` 及 duration 字符串/整数秒解析；`src/server.rs::run_client_session` 仅在 WS 且值非零时覆盖 keepalive 间隔；`websocket_varz_json` 投影 host/实际 port/no_auth_user/jwt_cookie/handshake_timeout(ns)/auth_timeout(秒)/no_tls/same_origin/allowed_origins/compression，未配置返回 `{}`；`ClientShared.is_websocket` 由 `register_client` 传入并驱动 `/connz` 的 `type:"websocket"`，不添加 ConnInfo 不存在的 websocket 布尔字段。
+- **验证**：新增 2 个 websocket 集成（原始 Rust 心跳/官方 async-nats 多次心跳/varz/connz 类型、官方 nats-server v2.15.4 进程 3 normalized events 差分）与 1 个 config 单测；库单元 59、总 439、ref 294/733、52 场景/260 图。
+- **边界**：`advertise`/`ws_connect_urls`、TLSMap/TLS 固定证书/OCSP 监控字段、leaf WebSocket、配置热重载、JWT cookie/operator、官方 filestore/集群/多账户等未实现；**1.0 未达到**。
 
 ### 里程碑（S51，WebSocket permessage-deflate 压缩）
 

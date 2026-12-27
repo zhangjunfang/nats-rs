@@ -1,8 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
-评估日期：2026-12-27（Asia/Shanghai）
-评估基线：`nats-rs v0.416.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估日期：2026-12-28（Asia/Shanghai）
+评估基线：`nats-rs v0.417.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.417.0 状态更新：WebSocket ping_interval 与监控投影（S52）
+
+- **已实现**：`websocket`/`ws` 配置新增 `ping_interval`，支持 duration 字符串（ns/us/ms/s/m/h、`0`）与整数秒；负数/非法值报错。`run_client_session` 在 WebSocket session 且 WS 值非零时用它覆盖全局 `ping_interval`，否则使用全局值；TCP 连接保持全局值，首次心跳仍沿用候选既有的 `min(interval, 2s)+0..20%` 抖动，后续按有效间隔调度。`/varz` 始终输出 `websocket` 对象（未配置为 `{}`），由 `websocket_varz_json` 投影 host、实际监听 port（`-1` 取绑定端口）、no_auth_user、jwt_cookie、handshake_timeout（纳秒）、auth_timeout（秒，Go 风格数字）、no_tls、same_origin、allowed_origins、compression；上游 `WebsocketOptsVarz` 不含 ping_interval，候选同样不输出。`register_client` 将 transport 标记传入 `ClientShared.is_websocket`，`/connz` 对 WebSocket 客户端输出 `type:"websocket"`（TCP 为 `"nats"`）；未添加 `ConnInfo` 中不存在的 `websocket` 布尔字段（该字段只属于上游 `/leafz` 的 `LeafInfo`）。
+- **验证**：`tests/websocket.rs` 16→18 个集成：`websocket_ping_interval_overrides_only_websocket_and_varz_projects_options` 覆盖 WS 200ms 覆盖、TCP 全局 60s 不提前心跳、官方 async-nats WebSocket 客户端跨越多次缩短心跳后发布订阅、`/varz.websocket` 全字段与实际端口、`/connz` 的 `type:"websocket"` 及无布尔字段；`websocket_ping_interval_and_varz_monitor_match_reference_nats_server` 与官方 nats-server v2.15.4 进程比较 3 个 normalized events。`src/config.rs` 新增 1 个 config 单测；`tests/monitoring.rs` 原健康测试增加无 WS 配置时 `websocket == {}` 断言。
+- **计数**：库单元 58→59；WebSocket 集成 16→18；总 Rust **439 passed / 0 failed**；参考差分 **294 passed / 0 failed，733 normalized events**（raw2 + official async-nats 292）；52 场景 / 260 图。fmt/clippy/release build 通过；全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s439-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.417.0/`。
+- **仍未达到 1.0**：`advertise`/`ws_connect_urls`、TLSMap/TLS 固定证书/OCSP 监控字段、leaf WebSocket、配置热重载、JWT cookie/operator/creds、WebSocket 压缩的参数协商/浏览器分帧/出站 flush 合并、MQTT/leaf-over-WS、官方 filestore、集群/复制、多账户、完整协议/配置/监控仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.416.0 状态更新：WebSocket permessage-deflate 压缩（S51）
 
@@ -558,7 +565,7 @@
 
 **未达到 1.0 release；不创建 `v1.0.0` 标签或 release，继续 `0.x` 增量版本。**
 
-当前已对齐的是单节点内存子集、受限的 File storage 自定义JSON快照/计费/durable pull+push consumer 恢复子集、v0.412.0 的 WebSocket ws/wss 最小传输子集、v0.414.0 的 Origin 校验与自定义响应头子集、v0.415.0 的 WebSocket 专属认证覆盖/cookie/auth_timeout 子集、v0.416.0 的 permessage-deflate 压缩子集，以及 v0.413.0 的单服务器/单账户 NKey 公钥用户认证子集，而不是 `nats-server v2.15.4` 的可替代实现。已通过官方 Rust `async-nats 0.53.0` 客户端的参考差分（S40–S325、S47–S51，291 个官方客户端 harness）证明已实现路径的协议/监控/状态机/WebSocket 传输/NKey 认证子集行为一致；但多个生产核心能力仍缺失，不能把子集零误差外推为全量 1:1。
+当前已对齐的是单节点内存子集、受限的 File storage 自定义JSON快照/计费/durable pull+push consumer 恢复子集、v0.412.0 的 WebSocket ws/wss 最小传输子集、v0.414.0 的 Origin 校验与自定义响应头子集、v0.415.0 的 WebSocket 专属认证覆盖/cookie/auth_timeout 子集、v0.416.0 的 permessage-deflate 压缩子集，v0.417.0 的 WebSocket 专属 ping_interval、`/varz` websocket 配置投影与 `/connz` `type:"websocket"` 子集，以及 v0.413.0 的单服务器/单账户 NKey 公钥用户认证子集，而不是 `nats-server v2.15.4` 的可替代实现。已通过官方 Rust `async-nats 0.53.0` 客户端的参考差分（S40–S325、S47–S52，292 个官方客户端 harness）证明已实现路径的协议/监控/状态机/WebSocket 传输/NKey 认证子集行为一致；但多个生产核心能力仍缺失，不能把子集零误差外推为全量 1:1。
 
 ## 门槛矩阵
 
@@ -571,7 +578,7 @@
 | 持久化 | 自定义version1 JSON原子快照（临时文件写入、sync_all、rename、Unix目录fsync）；包含file stream消息、序列及consumer投影/pending；重启加载；损坏或未知版本拒绝启动 | 官方filestore块/WAL/索引/压缩兼容、真实断电与写失败恢复、配额/加密/平台存储、完整消费者动态状态 | **部分子集，不是官方filestore兼容**；见v0.393.0生产修复及v0.394.0公开启动测试 |
 | 集群/拓扑 | 无 routes、gateways、leafnodes、Raft/meta/placement | 与上游兼容的集群、复制、leader 迁移、脑裂/恢复、拓扑监控 | 监控仅空拓扑骨架 |
 | 多账户/安全 | 单默认账户 + users/no_auth_user/allow-deny 子集；v0.413.0 新增单账户 NKey 公钥用户认证与 nonce 签名、nkey no_auth_user 子集 | JWT/operator/account resolver、creds、NKey 其余身份、bcrypt、auth callout、多账户、导入导出/映射 | 部分实现（S48）；其余未实现 |
-| 传输 | TCP + TLS 客户端端口子集；v0.412.0 ws/wss WebSocket 最小传输；v0.414.0 Origin/自定义响应头；v0.415.0 WS 专属 authorization/no_auth_user/cookie/auth_timeout（jwt_cookie 拒绝）；v0.416.0 permessage-deflate 无上下文接管压缩 | 完整 WebSocket 选项/参数协商/JWT cookie/监控投影、MQTT、route/leaf/gateway TLS、OCSP/CRL/高级 TLS、热重载 | 部分实现（S47、S49、S50、S51）；其余未实现 |
+| 传输 | TCP + TLS 客户端端口子集；v0.412.0 ws/wss WebSocket 最小传输；v0.414.0 Origin/自定义响应头；v0.415.0 WS 专属 authorization/no_auth_user/cookie/auth_timeout（jwt_cookie 拒绝）；v0.416.0 permessage-deflate 无上下文接管压缩；v0.417.0 WS 专属 ping_interval、/varz websocket 对象与 /connz type:"websocket" | 完整 WebSocket 选项/参数协商/JWT cookie/advertise/ws_connect_urls/leaf WebSocket/监控 TLS 字段、MQTT、route/leaf/gateway TLS、OCSP/CRL/高级 TLS、热重载 | 部分实现（S47、S49、S50、S51、S52）；其余未实现 |
 | 监控/运维 | healthz/varz/connz/accountz/subsz/jsz 子集，部分状态显式 501 | 完整投影/端点/系统统计/HTTP 认证/HTTPS、lame duck、信号控制、配置热重载 | [verification](verification.md) |
 | 性能 | 仅零散 smoke/历史基准记录，未建立 1.0 阈值矩阵 | 完成官方多语言客户端兼容后，按场景做 Rust vs Go A/B 阈值、资源/尾延迟/长稳 | 未进入正式 A/B 阶段 |
 | 多语言客户端 | 仅官方 Rust async-nats（+历史 Python/nats-py 辅助子集） | 达到 1.0 后执行 nats-server 生态支持的 Go/Java/.NET/JS/Python 等多语言客户端矩阵 | **按门槛暂不启动**；当前运行不能代表完整客户端兼容 |

@@ -111,11 +111,12 @@ pub struct WebsocketConfig {
     pub port: i64,
     /// Plain `ws://` is allowed only when this is true and no TLS block is set.
     pub no_tls: bool,
-    /// `permessage-deflate` is parsed for configuration compatibility but the
-    /// data path currently rejects enabling it instead of silently ignoring it.
+    /// Negotiate permessage-deflate when the client offers it.
     pub compression: bool,
     /// Zero means no explicit upgrade deadline, matching upstream.
     pub handshake_timeout: Duration,
+    /// Non-zero overrides the server-wide PingInterval for WebSocket clients.
+    pub ping_interval: Duration,
     /// Require a present Origin header to match the request Host.
     pub same_origin: bool,
     /// Absolute `http://` / `https://` origins accepted when Origin is present.
@@ -147,6 +148,7 @@ impl Default for WebsocketConfig {
             no_tls: false,
             compression: false,
             handshake_timeout: Duration::ZERO,
+            ping_interval: Duration::ZERO,
             same_origin: false,
             allowed_origins: Vec::new(),
             headers: Vec::new(),
@@ -974,6 +976,25 @@ fn parse_websocket_block(value: &Value) -> Result<WebsocketConfig, String> {
                     );
                 }
             },
+            "ping_interval" => match value {
+                Value::Int(seconds) => {
+                    let seconds = u64::try_from(*seconds)
+                        .map_err(|_| "websocket.ping_interval must be non-negative".to_owned())?;
+                    websocket.ping_interval = Duration::from_secs(seconds);
+                }
+                Value::String(text) => {
+                    let duration = parse_duration(text).ok_or_else(|| {
+                        "websocket.ping_interval is not a valid duration".to_owned()
+                    })?;
+                    websocket.ping_interval = duration;
+                }
+                _ => {
+                    return Err(
+                        "websocket.ping_interval must be a duration string or integer seconds"
+                            .into(),
+                    );
+                }
+            },
             "same_origin" => match value {
                 Value::Bool(flag) => websocket.same_origin = *flag,
                 _ => return Err("websocket.same_origin must be a boolean".into()),
@@ -1025,7 +1046,7 @@ fn parse_websocket_block(value: &Value) -> Result<WebsocketConfig, String> {
             "token_cookie" => websocket.token_cookie = Some(expect_string(value, key)?),
             _ => {
                 return Err(format!(
-                    "unsupported websocket key {key:?} (supported subset: host/net, port, no_tls, compression, handshake_timeout, same_origin, allowed_origins, headers, authorization/authentication, no_auth_user, jwt_cookie, user_cookie, pass_cookie, token_cookie)"
+                    "unsupported websocket key {key:?} (supported subset: host/net, port, no_tls, compression, handshake_timeout, ping_interval, same_origin, allowed_origins, headers, authorization/authentication, no_auth_user, jwt_cookie, user_cookie, pass_cookie, token_cookie)"
                 ));
             }
         }
@@ -1506,6 +1527,45 @@ mod tests {
         assert!(
             invalid
                 .apply_config_text("websocket { port: 8080 no_tls: \"yes\" }")
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn websocket_ping_interval_parses_duration_and_integer_seconds() {
+        let mut duration_config = ServerConfig::default();
+        duration_config
+            .apply_config_text("websocket { port: 8080 ping_interval: \"250ms\" }")
+            .unwrap();
+        assert_eq!(
+            duration_config.websocket.unwrap().ping_interval,
+            Duration::from_millis(250)
+        );
+
+        let mut seconds_config = ServerConfig::default();
+        seconds_config
+            .apply_config_text("websocket { port: 8080 ping_interval: 7 }")
+            .unwrap();
+        assert_eq!(
+            seconds_config.websocket.unwrap().ping_interval,
+            Duration::from_secs(7)
+        );
+
+        let mut zero_config = ServerConfig::default();
+        zero_config
+            .apply_config_text("websocket { port: 8080 ping_interval: \"0\" }")
+            .unwrap();
+        assert_eq!(zero_config.websocket.unwrap().ping_interval, Duration::ZERO);
+
+        let mut invalid = ServerConfig::default();
+        assert!(
+            invalid
+                .apply_config_text("websocket { port: 8080 ping_interval: \"soon\" }")
+                .is_err()
+        );
+        assert!(
+            invalid
+                .apply_config_text("websocket { port: 8080 ping_interval: -1 }")
                 .is_err()
         );
     }

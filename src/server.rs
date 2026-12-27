@@ -1048,6 +1048,9 @@ struct ClientShared {
     credentials: Mutex<ClientCredentials>,
     /// Per-connection INFO challenge used by NKey CONNECT signatures.
     nonce: Option<String>,
+    /// `/connz` reports `type: "websocket"` for clients accepted by the
+    /// WebSocket listener, matching upstream `clientTypeString`.
+    is_websocket: bool,
     permissions: Mutex<PermissionsConfig>,
     authorized_user: Mutex<Option<String>>,
 }
@@ -1058,6 +1061,7 @@ impl ClientShared {
         peer: SocketAddr,
         tx: mpsc::UnboundedSender<Bytes>,
         nonce: Option<String>,
+        is_websocket: bool,
     ) -> Self {
         // `defaultOpts` in nats-server v2.15.4 is
         // ClientOpts{Verbose:true, Pedantic:true, Echo:true}.
@@ -1085,6 +1089,7 @@ impl ClientShared {
             meta: Mutex::new(ClientMeta::default()),
             credentials: Mutex::new(ClientCredentials::default()),
             nonce,
+            is_websocket,
             permissions: Mutex::new(PermissionsConfig::default()),
             authorized_user: Mutex::new(None),
         }
@@ -1395,13 +1400,14 @@ fn register_client(
     shared: &ServerShared,
     peer: SocketAddr,
     tx: mpsc::UnboundedSender<Bytes>,
+    is_websocket: bool,
 ) -> (u64, Arc<ClientShared>, bool) {
     let mut state = lock_state(&shared.state);
     let cid = state.next_cid;
     state.next_cid = state.next_cid.wrapping_add(1);
     state.total_connections = state.total_connections.saturating_add(1);
     let nonce = shared.config.requires_nonce().then(nkey::generate_nonce);
-    let client = Arc::new(ClientShared::new(cid, peer, tx, nonce));
+    let client = Arc::new(ClientShared::new(cid, peer, tx, nonce, is_websocket));
     let limit = shared.config.max_connections;
     let rejected = limit < 0 || (limit > 0 && state.clients.len() as i64 >= limit);
     if !rejected {
@@ -1459,7 +1465,7 @@ async fn websocket_client_task(
         }
     };
     let (tx, rx) = mpsc::unbounded_channel::<Bytes>();
-    let (cid, client, rejected) = register_client(&shared, peer, tx.clone());
+    let (cid, client, rejected) = register_client(&shared, peer, tx.clone(), true);
     let Some(websocket_addr) = shared.websocket_addr else {
         return;
     };
@@ -1585,7 +1591,7 @@ async fn client_task(
     let peer_ip = peer.ip().to_string();
     let (tx, rx) = mpsc::unbounded_channel::<Bytes>();
 
-    let (cid, client, rejected) = register_client(&shared, peer, tx.clone());
+    let (cid, client, rejected) = register_client(&shared, peer, tx.clone(), false);
     let info = shared.info_bytes(cid, &peer_ip, false, client.nonce.as_deref(), false);
     if rejected {
         // Upstream sends the initial INFO before checking MaxConn, then emits
@@ -1703,6 +1709,20 @@ async fn run_client_session(
             .unwrap_or(shared.config.auth_timeout)
     } else {
         shared.config.auth_timeout
+    };
+    // Upstream `processPingTimer` first copies the server-wide interval and
+    // then replaces it with `Websocket.PingInterval` only for WebSocket
+    // clients when the WebSocket-specific value is non-zero.
+    let ping_interval = if is_websocket {
+        shared
+            .config
+            .websocket
+            .as_ref()
+            .map(|websocket| websocket.ping_interval)
+            .filter(|interval| !interval.is_zero())
+            .unwrap_or(shared.config.ping_interval)
+    } else {
+        shared.config.ping_interval
     };
     let mut auth_deadline = auth_required.then(|| tokio::time::Instant::now() + auth_timeout);
     let mut authorized = !auth_required;
@@ -1874,7 +1894,7 @@ async fn run_client_session(
                 }
                 keepalive = Some(tokio::spawn(keepalive_task(
                     client.clone(),
-                    shared.config.ping_interval,
+                    ping_interval,
                     shared.config.max_pings_out,
                     session_close_tx.clone(),
                     session_close_rx.clone(),
@@ -8837,6 +8857,75 @@ fn format_duration_seconds(duration: Duration) -> String {
     format!("{hours}h{minutes}m{seconds}s")
 }
 
+/// JSON projection of upstream `WebsocketOptsVarz`. Go's `omitempty` leaves
+/// the top-level `websocket` object present even when no listener is
+/// configured, so the projector returns `{}` in that case.
+fn websocket_varz_json(shared: &ServerShared) -> Value {
+    let mut value = serde_json::Map::new();
+    let Some(websocket) = shared.config.websocket.as_ref() else {
+        return Value::Object(value);
+    };
+    value.insert("host".to_owned(), Value::String(websocket.host.to_string()));
+    let port = match websocket.port {
+        -1 => shared
+            .websocket_addr
+            .map(|addr| i64::from(addr.port()))
+            .unwrap_or(0),
+        port => port,
+    };
+    if port != 0 {
+        value.insert("port".to_owned(), serde_json::json!(port));
+    }
+    if let Some(no_auth_user) = websocket
+        .no_auth_user
+        .as_deref()
+        .filter(|user| !user.is_empty())
+    {
+        value.insert(
+            "no_auth_user".to_owned(),
+            Value::String(no_auth_user.to_owned()),
+        );
+    }
+    if let Some(jwt_cookie) = websocket
+        .jwt_cookie
+        .as_deref()
+        .filter(|cookie| !cookie.is_empty())
+    {
+        value.insert(
+            "jwt_cookie".to_owned(),
+            Value::String(jwt_cookie.to_owned()),
+        );
+    }
+    if !websocket.handshake_timeout.is_zero() {
+        value.insert(
+            "handshake_timeout".to_owned(),
+            serde_json::json!(websocket.handshake_timeout.as_nanos() as u64),
+        );
+    }
+    if let Some(auth_timeout) = websocket.auth_timeout.filter(|timeout| !timeout.is_zero()) {
+        value.insert(
+            "auth_timeout".to_owned(),
+            json_number_like_go(auth_timeout.as_secs_f64()),
+        );
+    }
+    if websocket.no_tls {
+        value.insert("no_tls".to_owned(), Value::Bool(true));
+    }
+    if websocket.same_origin {
+        value.insert("same_origin".to_owned(), Value::Bool(true));
+    }
+    if !websocket.allowed_origins.is_empty() {
+        value.insert(
+            "allowed_origins".to_owned(),
+            serde_json::json!(websocket.allowed_origins),
+        );
+    }
+    if websocket.compression {
+        value.insert("compression".to_owned(), Value::Bool(true));
+    }
+    Value::Object(value)
+}
+
 fn varz_json(shared: &ServerShared) -> Value {
     let state = lock_state(&shared.state);
     let config = &shared.config;
@@ -8870,6 +8959,7 @@ fn varz_json(shared: &ServerShared) -> Value {
     value["max_connect_line"] = serde_json::json!(config.max_connect_line);
     value["max_payload"] = serde_json::json!(config.max_payload);
     value["max_pending"] = serde_json::json!(64 * 1024 * 1024u64);
+    value["websocket"] = websocket_varz_json(shared);
     value["tls_timeout"] = serde_json::json!(2.0);
     value["write_deadline"] = serde_json::json!(10_000_000_000u64);
     value["start"] = serde_json::json!(format_rfc3339(shared.start_wall));
@@ -8965,7 +9055,7 @@ fn connz_json(shared: &ServerShared, query: &HashMap<String, String>) -> Result<
         let mut info = serde_json::json!({
             "cid": cid,
             "kind": "Client",
-            "type": "nats",
+            "type": if client.is_websocket { "websocket" } else { "nats" },
             "ip": client.peer.ip().to_string(),
             "port": client.peer.port(),
             "start": format_rfc3339(client.start_wall),

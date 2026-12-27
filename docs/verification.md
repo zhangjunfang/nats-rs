@@ -1,7 +1,16 @@
 # 验证方法与当前版本结果
 
-验证日期：2026-12-27（Asia/Shanghai）。基线：`nats-server v2.15.4`，
+验证日期：2026-12-28（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
+
+## v0.417.0（WebSocket ping_interval 与监控投影，S52）
+
+- 代码：`src/config.rs` 新增 `WebsocketConfig.ping_interval`，`parse_websocket_block` 支持 duration 字符串（ns/us/ms/s/m/h/`0`）和整数秒，负数/非法值报错；`src/server.rs::run_client_session` 在 WebSocket session 且 WS 值非零时覆盖全局心跳，TCP 保持全局值并沿用候选 keepalive 首次 2s 截断+0..20% 抖动。`websocket_varz_json` 始终投影 `websocket` 对象（无配置 `{}`），字段为 host、实际监听 port（`-1` 取 `websocket_addr`）、no_auth_user、jwt_cookie、handshake_timeout(ns)、auth_timeout(秒，Go 风格数字)、no_tls、same_origin、allowed_origins、compression；不输出上游 `WebsocketOptsVarz` 不存在的 ping_interval。`register_client` 将 transport 标记写入 `ClientShared.is_websocket`，`/connz` 对 WS 客户端输出 `type:"websocket"`、TCP 输出 `"nats"`；不添加 `ConnInfo` 不存在的 websocket 布尔字段（该字段属于 `/leafz` 的 `LeafInfo`）。
+- 测试：`tests/websocket.rs` 16→18 集成：`websocket_ping_interval_overrides_only_websocket_and_varz_projects_options` 覆盖 WS 200ms 覆盖/TCP 60s 不提前/官方 async-nats WebSocket 客户端跨越多次心跳后发布订阅/`/varz` 字段与实际端口/`/connz` type 与无布尔字段；`websocket_ping_interval_and_varz_monitor_match_reference_nats_server` 与官方 nats-server v2.15.4 Windows 进程比较 3 个 normalized events。`src/config.rs` 新增 1 个 config 单测；`tests/monitoring.rs` 原健康测试增加无 WS 配置时 `/varz.websocket == {}` 断言。
+- 环境：原生 Windows（rustc/cargo 1.101.0），无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s439-runtime`。
+- 结果：库单元 59、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 18、main 0；总 **439 passed / 0 failed**；参考差分 **294 passed / 0 failed，733 normalized events**（raw2 + official async-nats 292，S40–S325、S47–S52）。fmt/clippy/release build 通过。
+- 证据：`artifacts/verification/v0.417.0/native-windows/`（all-rust-tests、fmt、clippy、release-build、native-environment）。
+- 边界：advertise/ws_connect_urls、TLSMap/TLS 固定证书/OCSP 监控字段、leaf WebSocket、配置热重载、disable_short_first_ping、JWT cookie/JWT/operator、permessage-deflate 参数协商/浏览器分帧/出站 flush 合并、MQTT/leaf-over-WS、官方 filestore/集群/多账户未实现；`/varz` 仅投影已实现字段，`/connz` 不伪造 websocket 布尔字段；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.416.0（WebSocket permessage-deflate 压缩，S51）
 

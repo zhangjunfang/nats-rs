@@ -184,6 +184,7 @@ async fn health_varz_and_connz_track_live_server_and_client_statistics() {
     assert_eq!(varz["out_bytes"], 3);
     assert_eq!(varz["out_client_msgs"], 1);
     assert_eq!(varz["out_client_bytes"], 3);
+    assert_eq!(varz["websocket"], serde_json::json!({}));
     assert_eq!(
         varz["http_req_stats"],
         serde_json::json!({"/healthz": 1, "/varz": 1})

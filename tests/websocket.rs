@@ -174,14 +174,43 @@ async fn raw_http(port: u16, request: &str) -> String {
     String::from_utf8(response).unwrap()
 }
 
+fn decode_chunked_body(mut remaining: &[u8]) -> Vec<u8> {
+    let mut decoded = Vec::new();
+    loop {
+        let line_end = remaining
+            .windows(2)
+            .position(|window| window == b"\r\n")
+            .expect("chunk size line");
+        let size_line = std::str::from_utf8(&remaining[..line_end]).unwrap();
+        let size = usize::from_str_radix(size_line.split(';').next().unwrap().trim(), 16)
+            .expect("hexadecimal chunk size");
+        remaining = &remaining[line_end + 2..];
+        if size == 0 {
+            return decoded;
+        }
+        assert!(remaining.len() >= size + 2, "truncated chunk body");
+        decoded.extend_from_slice(&remaining[..size]);
+        assert_eq!(&remaining[size..size + 2], b"\r\n");
+        remaining = &remaining[size + 2..];
+    }
+}
+
 async fn http_json(port: u16, path: &str) -> Value {
     let response = raw_http(
         port,
         &format!("GET {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"),
     )
     .await;
-    let (_, body) = response.split_once("\r\n\r\n").unwrap();
-    serde_json::from_str(body).unwrap()
+    let (head, body) = response.split_once("\r\n\r\n").unwrap();
+    let body = if head
+        .to_ascii_lowercase()
+        .contains("\r\ntransfer-encoding: chunked")
+    {
+        decode_chunked_body(body.as_bytes())
+    } else {
+        body.as_bytes().to_vec()
+    };
+    serde_json::from_slice(&body).unwrap()
 }
 
 async fn raw_websocket(port: u16, extra: &str) -> (TcpStream, String) {
@@ -352,6 +381,71 @@ async fn read_server_bytes_until_any(stream: &mut TcpStream, needles: &[&[u8]]) 
                 .any(|window| window == *needle)
         }) {
             return received;
+        }
+    }
+}
+
+async fn read_plain_bytes_until(stream: &mut TcpStream, needle: &[u8]) -> Vec<u8> {
+    let mut received = Vec::new();
+    let mut chunk = [0u8; 1024];
+    loop {
+        let count = stream.read(&mut chunk).await.unwrap();
+        assert!(count > 0, "TCP connection closed before expected bytes");
+        received.extend_from_slice(&chunk[..count]);
+        if received
+            .windows(needle.len())
+            .any(|window| window == needle)
+        {
+            return received;
+        }
+    }
+}
+
+async fn raw_tcp_ready(port: u16) -> (TcpStream, String) {
+    let mut stream = TcpStream::connect(SocketAddr::from(([127, 0, 0, 1], port)))
+        .await
+        .unwrap();
+    let info = tokio::time::timeout(
+        Duration::from_secs(3),
+        read_plain_bytes_until(&mut stream, b"\"version\":\"2.15.4\""),
+    )
+    .await
+    .expect("TCP INFO timeout");
+    (stream, String::from_utf8_lossy(&info).into_owned())
+}
+
+async fn count_ws_pings_for_window(stream: &mut TcpStream, window: Duration) -> usize {
+    let deadline = tokio::time::Instant::now() + window;
+    let mut pings = 0;
+    loop {
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            return pings;
+        }
+        match tokio::time::timeout(remaining, read_frame_full(stream)).await {
+            Ok((final_frame, rsv1, opcode, payload)) => {
+                assert!(final_frame);
+                if opcode == 0x8 {
+                    return pings;
+                }
+                if opcode == 0x9 {
+                    send_frame(stream, true, 0xA, None, &payload).await;
+                    continue;
+                }
+                if opcode != 0x2 {
+                    continue;
+                }
+                assert!(!rsv1, "compression was not negotiated for this test");
+                let count = payload
+                    .windows(b"PING\r\n".len())
+                    .filter(|candidate| *candidate == b"PING\r\n")
+                    .count();
+                if count > 0 {
+                    pings += count;
+                    send_frame(stream, true, 0x2, None, b"PONG\r\n").await;
+                }
+            }
+            Err(_) => return pings,
         }
     }
 }
@@ -1792,6 +1886,278 @@ async fn websocket_compression_matches_reference_nats_server() {
     assert_eq!(
         candidate_events, reference_events,
         "candidate compression behavior differs from nats-server v2.15.4"
+    );
+
+    candidate.shutdown().await;
+    drop(reference_server);
+}
+
+async fn websocket_ping_monitor_scenario(
+    tcp_port: u16,
+    websocket_port: u16,
+    monitor_port: u16,
+) -> Vec<Value> {
+    let connect = json!({"verbose": false, "pedantic": false, "protocol": 1, "headers": true});
+    let mut events = Vec::new();
+
+    let (mut websocket, _info) = raw_ws_ready(websocket_port, "").await;
+    send_frame(
+        &mut websocket,
+        true,
+        0x2,
+        None,
+        format!("CONNECT {connect}\r\nPING\r\n").as_bytes(),
+    )
+    .await;
+    let pong = read_server_bytes_until(&mut websocket, b"PONG\r\n").await;
+    let mut pings = pong
+        .windows(b"PING\r\n".len())
+        .filter(|candidate| *candidate == b"PING\r\n")
+        .count();
+    if pings > 0 {
+        send_frame(&mut websocket, true, 0x2, None, b"PONG\r\n").await;
+    }
+    pings += count_ws_pings_for_window(&mut websocket, Duration::from_millis(1000)).await;
+
+    let varz = http_json(monitor_port, "/varz").await;
+    let connz = http_json(monitor_port, "/connz").await;
+    let connections = connz["connections"].as_array().cloned().unwrap_or_default();
+    let websocket_port_matches =
+        varz["websocket"]["port"].as_u64() == Some(u64::from(websocket_port));
+    let mut websocket_varz = varz["websocket"].clone();
+    if let Some(object) = websocket_varz.as_object_mut() {
+        object.insert(
+            "port".to_owned(),
+            Value::String("<bound_websocket_port>".to_owned()),
+        );
+    }
+    events.push(json!({
+        "event": "ws_ping_override",
+        "pong": pong.windows(4).any(|window| window == b"PONG"),
+        "pings_at_least_two": pings >= 2,
+    }));
+    events.push(json!({
+        "event": "monitor_projection",
+        "global_ping_interval": varz["ping_interval"],
+        "websocket": websocket_varz,
+        "websocket_port_matches": websocket_port_matches,
+        "connz_ws_client_visible": connections
+            .iter()
+            .any(|connection| connection["kind"] == "Client"),
+        "connz_ws_type": connections
+            .iter()
+            .find(|connection| connection["kind"] == "Client")
+            .and_then(|connection| connection["type"].as_str()),
+        "connz_websocket_field_present": connections
+            .iter()
+            .any(|connection| connection.get("websocket").is_some()),
+    }));
+    drop(websocket);
+
+    let (mut tcp, _tcp_info) = raw_tcp_ready(tcp_port).await;
+    tcp.write_all(format!("CONNECT {connect}\r\nPING\r\n").as_bytes())
+        .await
+        .unwrap();
+    let tcp_pong = tokio::time::timeout(
+        Duration::from_secs(3),
+        read_plain_bytes_until(&mut tcp, b"PONG\r\n"),
+    )
+    .await
+    .expect("TCP PONG timeout");
+    let tcp_ping = tokio::time::timeout(
+        Duration::from_millis(700),
+        read_plain_bytes_until(&mut tcp, b"PING\r\n"),
+    )
+    .await
+    .is_ok();
+    events.push(json!({
+        "event": "tcp_global_ping",
+        "pong": tcp_pong.windows(4).any(|window| window == b"PONG"),
+        "ping_within_700ms": tcp_ping,
+    }));
+
+    events
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn websocket_ping_interval_overrides_only_websocket_and_varz_projects_options() {
+    let config = ServerConfig {
+        addr: IpAddr::V4(Ipv4Addr::LOCALHOST),
+        port: 0,
+        http_port: -1,
+        ping_interval: Duration::from_secs(60),
+        websocket: Some(WebsocketConfig {
+            host: IpAddr::V4(Ipv4Addr::LOCALHOST),
+            port: -1,
+            no_tls: true,
+            compression: true,
+            handshake_timeout: Duration::from_secs(6),
+            ping_interval: Duration::from_millis(200),
+            same_origin: true,
+            allowed_origins: vec!["http://allowed.example".to_owned()],
+            auth_timeout: Some(Duration::from_secs(3)),
+            ..WebsocketConfig::default()
+        }),
+        ..ServerConfig::default()
+    };
+    let server = Server::start(config)
+        .await
+        .expect("start WebSocket ping/monitor server");
+    let websocket_port = server.websocket_addr().unwrap().port();
+    let monitor = server.monitor_addr().unwrap().port();
+
+    let varz = http_json(monitor, "/varz").await;
+    assert_eq!(varz["ping_interval"], 60_000_000_000u64);
+    assert_eq!(
+        varz["websocket"],
+        json!({
+            "host": "127.0.0.1",
+            "port": websocket_port,
+            "handshake_timeout": 6_000_000_000u64,
+            "auth_timeout": 3,
+            "no_tls": true,
+            "same_origin": true,
+            "allowed_origins": ["http://allowed.example"],
+            "compression": true,
+        })
+    );
+    assert!(varz["websocket"].get("ping_interval").is_none());
+
+    let events =
+        websocket_ping_monitor_scenario(server.addr().port(), websocket_port, monitor).await;
+    assert_eq!(events[0]["pong"], true);
+    assert_eq!(events[0]["pings_at_least_two"], true);
+    assert_eq!(events[1]["connz_ws_client_visible"], true);
+    assert_eq!(events[1]["connz_ws_type"], "websocket");
+    assert_eq!(events[1]["connz_websocket_field_present"], false);
+    assert_eq!(events[2]["pong"], true);
+    assert_eq!(events[2]["ping_within_700ms"], false);
+
+    // The official async-nats WebSocket client must keep responding to the
+    // shortened NATS PING cadence for multiple intervals.
+    let client = async_nats::ConnectOptions::new()
+        .connect(format!("ws://127.0.0.1:{websocket_port}"))
+        .await
+        .expect("official async-nats WebSocket client connects");
+    let mut subscription = client.subscribe("s52.ping").await.unwrap();
+    client.flush().await.unwrap();
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    client.publish("s52.ping", "alive".into()).await.unwrap();
+    client.flush().await.unwrap();
+    let message = tokio::time::timeout(Duration::from_secs(3), subscription.next())
+        .await
+        .unwrap()
+        .expect("message delivered after multiple WebSocket ping intervals");
+    assert_eq!(message.payload.as_ref(), b"alive");
+    client.flush().await.unwrap();
+    drop(client);
+
+    server.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn websocket_ping_interval_and_varz_monitor_match_reference_nats_server() {
+    let Some(reference) = std::env::var_os("NATS_RS_REFERENCE_BIN") else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping WS ping/monitor reference diff");
+        return;
+    };
+    let reference = PathBuf::from(reference);
+    assert!(
+        reference.is_file(),
+        "missing reference binary {reference:?}"
+    );
+
+    let reference_client_port = free_port();
+    let reference_websocket_port = free_port();
+    let reference_monitor_port = free_port();
+    let candidate_client_port = free_port();
+    let candidate_websocket_port = free_port();
+    let candidate_monitor_port = free_port();
+    let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!(
+            "websocket-ping-monitor-differential-{}",
+            std::process::id()
+        ));
+    std::fs::create_dir_all(&directory).unwrap();
+    let config_template = |client_port: u16, websocket_port: u16, monitor_port: u16| {
+        format!(
+            r#"host: "127.0.0.1"
+port: {client_port}
+http_port: {monitor_port}
+ping_interval: "60s"
+websocket {{
+  host: "127.0.0.1"
+  port: {websocket_port}
+  no_tls: true
+  compression: true
+  handshake_timeout: "6s"
+  same_origin: true
+  allowed_origins: ["http://allowed.example"]
+  ping_interval: "200ms"
+  authorization {{
+    timeout: 3
+  }}
+}}
+"#
+        )
+    };
+    let config_path = directory.join("reference.conf");
+    std::fs::write(
+        &config_path,
+        config_template(
+            reference_client_port,
+            reference_websocket_port,
+            reference_monitor_port,
+        ),
+    )
+    .unwrap();
+    let candidate_config_path = directory.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(
+            candidate_client_port,
+            candidate_websocket_port,
+            candidate_monitor_port,
+        ),
+    )
+    .unwrap();
+    let mut candidate_config = ServerConfig::default();
+    candidate_config
+        .load_config_file(&candidate_config_path)
+        .unwrap();
+    let child = Command::new(&reference)
+        .arg("-c")
+        .arg(&config_path)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("spawn reference nats-server");
+    let mut reference_server = ReferenceServer { child, directory };
+    wait_for_port(reference_client_port, Some(&mut reference_server.child)).await;
+    wait_for_port(reference_websocket_port, Some(&mut reference_server.child)).await;
+    wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+    let candidate = Server::start(candidate_config)
+        .await
+        .expect("start candidate ping/monitor server");
+    wait_for_port(candidate_monitor_port, None).await;
+
+    let reference_events = websocket_ping_monitor_scenario(
+        reference_client_port,
+        reference_websocket_port,
+        reference_monitor_port,
+    )
+    .await;
+    let candidate_events = websocket_ping_monitor_scenario(
+        candidate.addr().port(),
+        candidate.websocket_addr().unwrap().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    assert_eq!(
+        candidate_events, reference_events,
+        "candidate WS ping/monitor behavior differs from nats-server v2.15.4"
     );
 
     candidate.shutdown().await;

@@ -2,7 +2,7 @@
 
 用户目标新增“测试客户端使用 https://github.com/nats-io/nats.rs”。本项目使用该仓库发布的官方 Rust 客户端 **`async-nats 0.53.0`**（crates.io `repository=https://github.com/nats-io/nats.rs`，`rust-version=1.89.0`）作为测试客户端，不改写/不复制客户端实现。
 
-> **最新状态（v0.416.0）**：仅当前实体机原生Windows与官方Windows exe，**不运行WSL/Kiri**。官方 async-nats 定向参考差分到 **S325 + S47 + S48 + S49 + S50 + S51 / 291 个官方客户端 harness**，加2个raw Rust差分共 **293 passed / 730 normalized events**；完整Rust目标 **436 passed / 0 failed**（库单元58）。v0.416.0新增 WebSocket permessage-deflate 压缩测试：原始 Rust 压缩客户端（flate2）与官方 nats-server v2.15.4 进程 5 个 normalized events 一致（固定扩展响应头、压缩 INFO、压缩 CONNECT+PING、压缩分片、无 offer、官方 async-nats 无 offer roundtrip）；2 个 websocket 集成与 1 个压缩单测通过。仍非官方filestore/断电，WebSocket JWT cookie/operator/监控投影与 NKey 其余能力未实现。边界见 [release-1.0-readiness.md](release-1.0-readiness.md)、[traceability.md](traceability.md)、[CHANGELOG](../CHANGELOG.md)。下文历史仅供追溯。
+> **最新状态（v0.417.0）**：仅当前实体机原生Windows与官方Windows exe，**不运行WSL/Kiri**。官方 async-nats 定向参考差分到 **S325 + S47 + S48 + S49 + S50 + S51 + S52 / 292 个官方客户端 harness**，加2个raw Rust差分共 **294 passed / 733 normalized events**；完整Rust目标 **439 passed / 0 failed**（库单元59）。v0.417.0新增 WebSocket ping_interval 与监控测试：官方 async-nats WebSocket 客户端跨越多次 200ms 心跳后发布订阅；原始 Rust 客户端与官方 nats-server v2.15.4 进程 3 个 normalized events 一致（WS 心跳覆盖至少两次、/varz websocket 对象与 /connz type=websocket/无布尔字段、TCP 保持全局 60s）；2 个 websocket 集成与 1 个 config 单测通过。仍非官方filestore/断电，WebSocket JWT cookie/operator、advertise/ws_connect_urls、tls_map/高级 TLS/完整监控字段与 NKey 其余能力未实现。边界见 [release-1.0-readiness.md](release-1.0-readiness.md)、[traceability.md](traceability.md)、[CHANGELOG](../CHANGELOG.md)。下文历史仅供追溯。
 
 ## 依赖与范围
 

@@ -2,6 +2,14 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.417.0] - 2026-12-28
+
+- **新增 WebSocket 专属 ping_interval（S52）**：`WebsocketConfig` 新增 `ping_interval: Duration`（默认 0 = 回退全局），`parse_websocket_block` 支持 duration 字符串（ns/us/ms/s/m/h/`0`）与整数秒，负数/非法值报错。上游依据 `opts.go::WebsocketOpts.PingInterval`/`parseWebsocket` 与 `client.go::processPingTimer/setFirstPingTimer/setPingTimer`；`run_client_session` 仅对 WebSocket 客户端且 WS 值非零时用其覆盖全局心跳，TCP 保持全局值。首次心跳沿用现有 2s 截断+0..20% 抖动。
+- **新增 `/varz` websocket 投影**：`websocket_varz_json` 输出 host、实际监听 port（配置 `-1` 时取 `websocket_addr` 实际端口）、no_auth_user、jwt_cookie、handshake_timeout（纳秒）、auth_timeout（秒，Go 风格数字）、no_tls、same_origin、allowed_origins、compression；未配置 WebSocket 时按上游 Go 结构值语义仍输出 `websocket:{}`。上游 `WebsocketOptsVarz` 不含 ping_interval，候选不投影该字段；advertise/tls_map/tls_pinned_certs/tls_ocsp_peer_verify/tls_cert_not_after 未实现故不输出。
+- **修正 `/connz` WebSocket 类型**：`register_client` 传入 transport 标记，`ClientShared.is_websocket` 保存；`/connz` 对 WebSocket 客户端输出 `type:"websocket"`（TCP 为 `"nats"`），与上游 `ConnInfo.fill` 的 `clientTypeString()` 一致。经源审确认上游客户端 `ConnInfo` 没有 `websocket` 布尔字段（`websocket:true` 仅属于 `/leafz` 的 `LeafInfo`），候选不伪造该字段。
+- **验证**：`tests/websocket.rs` 16→18 集成：`websocket_ping_interval_overrides_only_websocket_and_varz_projects_options`（WS 200ms 覆盖、TCP 全局 60s 不提前、官方 async-nats WebSocket 客户端跨越多次心跳后发布订阅、`/varz.websocket` 字段/实际端口、`/connz` type 与无布尔字段）；`websocket_ping_interval_and_varz_monitor_match_reference_nats_server`（与官方 nats-server v2.15.4 Windows 进程 3 normalized events：WS 覆盖心跳至少两次、`/varz` websocket 对象与 `/connz` type、TCP 不提前心跳）。`src/config.rs` 新增 1 个 config 单测；`tests/monitoring.rs` 原健康测试增加无 WS 配置时 `{}` 断言。库单元 58→59；总 Rust **439 passed / 0 failed**；参考差分 **294 passed / 0 failed，733 normalized events**（raw2 + official async-nats 292，S40–S325、S47–S52）；52 场景 / 260 图。fmt/clippy/release build 通过；全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s439-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.417.0/native-windows/`。
+- **边界**：仅单节点 TCP/WebSocket 心跳；advertise/ws_connect_urls、TLSMap/TLS 固定证书/OCSP 监控字段、leaf WebSocket、配置热重载、disable_short_first_ping、JWT cookie/JWT/operator、permessage-deflate 参数协商/浏览器分帧/出站 flush 合并、MQTT/leaf-over-WS、官方 filestore/集群/多账户等 P0 仍未完成；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.416.0] - 2026-12-28
 
 - **新增 WebSocket permessage-deflate 压缩（S51）**：`websocket.compression/compress: true` 不再在启动时拒绝；`UpgradeOptions` 新增 `compression`/`max_payload`，`RunningServer::start` 把全局 `max_payload` 传入 `upgrade_options`。`handshake` 仅在服务端开启且客户端 `Sec-WebSocket-Extensions` 含 `permessage-deflate` 时协商，101 响应固定追加 `Sec-WebSocket-Extensions: permessage-deflate; server_no_context_takeover; client_no_context_takeover`；未配置或客户端未 offer 时保持未压缩（官方 async-nats 默认无 offer 仍兼容）。
