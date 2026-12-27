@@ -35727,6 +35727,80 @@ async fn s320_pull_request_expiry_emits_request_timeout_with_pending_budget_head
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s321_pull_request_expiry_without_max_bytes_reports_zero_pending_bytes_official_nats_rs_client_reference_differential()
+ {
+    let Some((r, c)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s321");
+    let p = four_ports();
+    let payload = br#"{"batch":2,"expires":300000000}"#;
+    let stage = "two_batch2_waiters_no_byte_budget_request_expiry";
+    let a = run_official_workqueue_two_partial_batch_waiters_suite(
+        &r,
+        p[0],
+        p[1],
+        &dir.join("reference"),
+        stage,
+        payload,
+        true,
+        Duration::from_secs(31),
+        false,
+        None,
+        false,
+    )
+    .await;
+    let b = run_official_workqueue_two_partial_batch_waiters_suite(
+        &c,
+        p[2],
+        p[3],
+        &dir.join("candidate"),
+        stage,
+        payload,
+        true,
+        Duration::from_secs(31),
+        false,
+        None,
+        false,
+    )
+    .await;
+    let _ = std::fs::remove_dir_all(dir);
+    assert_eq!(a, b, "S321 mismatch reference={a:#?} candidate={b:#?}");
+    assert_eq!(a[0]["early_redelivery_observation"], false);
+    for (key, subject, payload) in [("first", "jobs.one", "one"), ("second", "jobs.two", "two")] {
+        assert_eq!(a[0][key]["subject"], subject, "{key}");
+        assert_eq!(a[0][key]["payload"], payload, "{key}");
+        assert_eq!(a[0][key]["is_status"], false, "{key}");
+        assert_eq!(a[0][key]["has_ack_reply"], true, "{key}");
+    }
+    for key in ["first_extra", "second_extra"] {
+        let x = &a[0][key];
+        assert_eq!(x["is_status"], true, "{key}");
+        assert_eq!(x["status"], 408, "{key}");
+        assert_eq!(x["subject"], Value::Null, "{key}");
+        assert_eq!(x["payload"], "", "{key}");
+        assert_eq!(x["has_ack_reply"], false, "{key}");
+        assert_eq!(x["description"], "Request Timeout", "{key}");
+        assert_eq!(x["pending_messages"], "1", "{key}");
+        assert_eq!(
+            x["pending_bytes"], "0",
+            "{key} explicit zero without max_bytes"
+        );
+    }
+    assert_eq!(a[0]["consumer"]["delivered_stream"], 2);
+    assert_eq!(a[0]["consumer"]["delivered_consumer"], 2);
+    assert_eq!(a[0]["consumer"]["ack_floor_stream"], 0);
+    assert_eq!(a[0]["consumer"]["ack_floor_consumer"], 0);
+    assert_eq!(a[0]["consumer"]["num_ack_pending"], 2);
+    assert_eq!(a[0]["consumer"]["num_pending"], 0);
+    assert_eq!(a[0]["consumer"]["num_redelivered"], 0);
+    assert_eq!(a[0]["consumer"]["num_waiting"], 0);
+    eprintln!(
+        "S321 WorkQueue JOBS Memory default-policy durable W1 ack_wait31s. Two raw JSON batch2 expires300ms WITHOUT max_bytes. First jobs.one/two delivered and unacked; no new messages published. On expiry both inboxes receive408 Request Timeout empty payload noACK pending messages1 pending bytes0 explicitly (zero without max_bytes), waiters removed; originals remain unacked. delivered stream2/consumer2, floor0/0, ackpending2, pending0, redelivered0, waiting0. Reference/candidate match: PASS (1 normalized event)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn s86_pull_waiting_request_official_nats_rs_client_reference_differential() {
     let Some((reference, candidate)) = reference_and_candidate() else {
         return;

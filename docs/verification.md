@@ -8,6 +8,11 @@
 - 文档提交`d704219`新增S45业务/逻辑/数据/时序四张Mermaid图及判定表，场景计数44→45、图220→224，仅文档不增代码测试覆盖。
 - 托管原生Windows仅push run52076546972已全部成功；未运行WSL/Kiri。原生实体机基线仍为v0.384.0 **387 passed/0 failed、参考差分280/280、686 normalized events**；未另增版本或代码。
 
+## v0.388.0（S321，无max_bytes的pull请求过期仍显式报告pending bytes0，无生产代码改动）本轮记录
+
+- 仅原生Windows/官方Windows exe，无WSL/Kiri；无生产src改动。S321默认policy durable WQ W1 ack_wait31s，两raw JSON `batch2,expires300ms`无max_bytes。首交jobs.one/two不ACK，不发布新消息；到期双方各408 Request Timeout/空payload/无ACK reply/pending messages1/pending bytes0并移除等待请求；delivered stream2/consumer2、floor0/0、ackpending2、num_pending0、redelivered0、waiting0，**1 normalized event PASS**；日志`native-windows/s321-pass.log`。
+- helper输入校准：初稿默认ack_wait30s+completion true会发布jobs.three/four导致正常交付而非过期；改用31s仅抑制helper补发，请求JSON仍expires300ms，参考候选一致。原生全量各目标 **38+0+6+15+8+20+17+284+3=391 passed/0 failed**；参考差分284/284、61.42s、**690 normalized events**；fmt、clippy通过。临时目录`F:\DSH-code\.tmp\native-s321-runtime`，独立store/新端口；全量在manifest-only bump之前。新提交CI未等待；只验证无max_bytes过期408显式零bytes，不覆盖其他无预算/no_wait组合/过期后再次pull/priority/timers/pin；**1.0未达到**。
+
 ## v0.387.0（S320，pull请求过期发出408 Request Timeout及pending预算headers，无生产代码改动）本轮记录
 
 - 仅原生Windows/官方Windows exe，无WSL/Kiri；无生产src改动。S320默认policy durable WQ W1 ack_wait30s，两raw JSON `batch2,max_bytes108,expires300ms`。首交one/two各54 remaining1不ACK；请求到期双方各向inbox发408 Request Timeout/空payload/无ACK reply/pending messages1/bytes54并移除等待请求。delivered stream2/consumer2、ackfloor0/0、ackpending2、num_pending0、redelivered0、waiting0，**1 normalized event PASS**；日志`native-windows/s320-pass.log`。
