@@ -10,7 +10,7 @@
 - **S300 最终参考差分**：默认policy Memory WorkQueue JOBS W1，两raw JSON `batch2,max_bytes112,expires60s`。首轮jobs.one/two（3字节payload）每条计费54，给first one、second two后各余58；次轮jobs.three/four（5字节payload）每条计费58，轮转给first three、second four，各自第二轮后预算恰零并完成batch2，无额外状态/消息。最终delivered4/4、ackfloor0/0、ackpending4、num_pending0、num_waiting0。**1 normalized event PASS**；日志`native-windows/s300-pass.log`。
 - **输入校准**：初稿误估次轮每条56，以max_bytes110探测时参考/候选一致发送超限终止帧，delivered2、ackpending2、num_pending2、waiting0；改112后两边均第二轮恰耗尽完成。该差异仅测试输入/实际计费长度校准，不是生产缺陷。校准日志`native-windows/s300-input-calibration-110-insufficient.log`。
 - **原生 Windows 实体机回归**：rustc/cargo 1.101.0；完整`cargo test --all-targets --locked`各目标 **38+0+6+15+8+20+17+263+3 = 370 passed / 0 failed**，`reference_differential`263/263（57.32s，真实官方Windows v2.15.4 exe与候选debug exe），共**669 normalized events**；fmt、clippy all-targets `-D warnings`原生通过。证据在`artifacts/verification/v0.365.0/native-windows/`；原生全量在manifest-only 0.364.0→0.365.0 bump之前。
-- **CI**：`.github/workflows/ci.yml`继续`windows-latest`原生验证、官方Windows zip/exe双SHA256、并发测试线程2、失败详细annotation并上传`artifacts/verification/v0.365.0`；提交后结果以最终报告为准，不改写历史tag。
+- **CI**：`.github/workflows/ci.yml`继续`windows-latest`原生验证、官方Windows zip/exe双SHA256、并发测试线程2、失败详细annotation并上传`artifacts/verification/v0.365.0`。v0.365.0发布提交推送与标签任务run52059441258、run52059446555均全部成功，未使用WSL/Kiri；不改写历史tag。
 - **边界与门禁**：验证默认policy两waiter、batch2/max_bytes112、第二轮恰好耗尽完成；未验证ACK/重投对预算影响、第二轮余量不足而非耗尽、overflow/prioritized完整预算排序、复杂过期/heartbeat、no_wait部分batch、取消/断连、真实pin/423/timer及P0。**1.0未达到**；多语言矩阵、集中重构、性能A/B后置门禁不启动。
 
 ## v0.364.0（S299，max_bytes两waiter跨两轮保留各自余预算至完成，无生产代码改动）本轮记录
