@@ -1,0 +1,16 @@
+cargo :    Compiling nats-rs v0.382.0 (F:\DSH-code\nats-rs)
+所在位置 行:1 字符: 464
++ ... ats-rs.exe';cargo test --test reference_differential s316_ -- --test- ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling na...H-code\nats-rs):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 28.80s
+     Running tests\reference_differential.rs (target\debug\build\nats-rs/7f2d2e1911d42627\out\reference_differential-7f
+2d2e1911d42627.exe)
+
+running 1 test
+test s316_delayed_nak_redelivery_after_delay_exceeds_remaining_max_bytes_emits_oversize_status_official_nats_rs_client_reference_differential ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 278 filtered out; finished in 2.11s
+
