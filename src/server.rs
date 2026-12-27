@@ -394,6 +394,18 @@ impl ServerShared {
         } else {
             self.tls.as_ref()
         };
+        let tls_required_active = if is_websocket {
+            active_tls.is_some()
+        } else {
+            active_tls.is_some()
+                && (!self.config.allow_non_tls
+                    || self.tls.as_ref().is_some_and(|tls| tls.handshake_first))
+        };
+        let tls_available_active = if is_websocket {
+            active_tls.is_some()
+        } else {
+            active_tls.is_some() && !tls_required_active
+        };
         let info = InfoJson {
             server_id: &self.server_id,
             server_name: &self.server_name,
@@ -403,7 +415,7 @@ impl ServerShared {
             port,
             headers: true,
             auth_required: auth_required.then_some(true),
-            tls_required: active_tls.map(|_| true),
+            tls_required: tls_required_active.then_some(true),
             // Upstream `generateClientInfoJSON` overrides only TLSRequired and
             // TLSAvailable for WebSocket clients; TLSVerify remains the
             // server-wide client TLS verification flag.
@@ -412,7 +424,7 @@ impl ServerShared {
                 .as_ref()
                 .filter(|tls| tls.verify_client)
                 .map(|_| true),
-            tls_available: (is_websocket && active_tls.is_some()).then_some(true),
+            tls_available: tls_available_active.then_some(true),
             max_payload: self.config.max_payload,
             client_id: Some(client_id),
             client_ip: Some(client_ip),
@@ -1684,34 +1696,50 @@ async fn client_task(
     // INFO through the outbound queue; normal TLS sends INFO in cleartext
     // first and then upgrades the same TcpStream.
     let mut peer_certificate = None;
-    let (read_half, write_half, queue_info): (BoxedRead, BoxedWrite, bool) =
-        if let Some(tls) = shared.tls.as_ref() {
-            if tls.handshake_first {
-                let accepted = tokio::time::timeout(tls.timeout, tls.acceptor.accept(stream)).await;
-                let tls_stream = match accepted {
-                    Ok(Ok(stream)) => stream,
-                    _ => {
-                        remove_client_record(&shared, cid);
-                        drop(tx);
-                        drop(client);
-                        return;
-                    }
-                };
-                peer_certificate = tls_stream
-                    .get_ref()
-                    .1
-                    .peer_certificates()
-                    .and_then(|certificates| certificates.first())
-                    .map(|certificate| certificate.as_ref().to_vec());
-                let (read, write) = tokio::io::split(tls_stream);
-                (Box::new(read), Box::new(write), true)
-            } else {
-                if stream.write_all(&info).await.is_err() {
+    let mut used_tls = false;
+    let (read_half, write_half, queue_info): (BoxedRead, BoxedWrite, bool) = if let Some(tls) =
+        shared.tls.as_ref()
+    {
+        if tls.handshake_first {
+            let accepted = tokio::time::timeout(tls.timeout, tls.acceptor.accept(stream)).await;
+            let tls_stream = match accepted {
+                Ok(Ok(stream)) => stream,
+                _ => {
                     remove_client_record(&shared, cid);
                     drop(tx);
                     drop(client);
                     return;
                 }
+            };
+            used_tls = true;
+            peer_certificate = tls_stream
+                .get_ref()
+                .1
+                .peer_certificates()
+                .and_then(|certificates| certificates.first())
+                .map(|certificate| certificate.as_ref().to_vec());
+            let (read, write) = tokio::io::split(tls_stream);
+            (Box::new(read), Box::new(write), true)
+        } else {
+            if stream.write_all(&info).await.is_err() {
+                remove_client_record(&shared, cid);
+                drop(tx);
+                drop(client);
+                return;
+            }
+            let wants_tls = if shared.config.allow_non_tls {
+                let mut first_byte = [0u8; 1];
+                matches!(
+                    tokio::time::timeout(tls.timeout, stream.peek(&mut first_byte)).await,
+                    Ok(Ok(count)) if count > 0 && first_byte[0] == 0x16
+                )
+            } else {
+                true
+            };
+            if !wants_tls {
+                let (read, write) = tokio::io::split(stream);
+                (Box::new(read), Box::new(write), false)
+            } else {
                 let accepted = tokio::time::timeout(tls.timeout, tls.acceptor.accept(stream)).await;
                 let tls_stream = match accepted {
                     Ok(Ok(stream)) => stream,
@@ -1722,6 +1750,7 @@ async fn client_task(
                         return;
                     }
                 };
+                used_tls = true;
                 peer_certificate = tls_stream
                     .get_ref()
                     .1
@@ -1731,18 +1760,20 @@ async fn client_task(
                 let (read, write) = tokio::io::split(tls_stream);
                 (Box::new(read), Box::new(write), false)
             }
-        } else {
-            let (read, write) = tokio::io::split(stream);
-            (Box::new(read), Box::new(write), true)
-        };
-
-    if let Some(tls) = shared.tls.as_ref() {
-        if !pinned_certificate_matches(&tls.pinned_certs, peer_certificate.as_deref()) {
-            remove_client_record(&shared, cid);
-            drop(tx);
-            drop(client);
-            return;
         }
+    } else {
+        let (read, write) = tokio::io::split(stream);
+        (Box::new(read), Box::new(write), true)
+    };
+
+    if used_tls
+        && let Some(tls) = shared.tls.as_ref()
+        && !pinned_certificate_matches(&tls.pinned_certs, peer_certificate.as_deref())
+    {
+        remove_client_record(&shared, cid);
+        drop(tx);
+        drop(client);
+        return;
     }
     if let Some(certificate) = peer_certificate {
         client.set_peer_certificate(certificate);
@@ -9111,11 +9142,11 @@ fn varz_json(shared: &ServerShared) -> Value {
     if config.auth_required() {
         value["auth_required"] = Value::Bool(true);
     }
-    if shared.tls.is_some() {
+    if shared.tls.is_some() && !shared.config.allow_non_tls {
         value["tls_required"] = Value::Bool(true);
-        if shared.tls.as_ref().is_some_and(|tls| tls.verify_client) {
-            value["tls_verify"] = Value::Bool(true);
-        }
+    }
+    if shared.tls.as_ref().is_some_and(|tls| tls.verify_client) {
+        value["tls_verify"] = Value::Bool(true);
     }
     if let Some(limit) = config.max_subscriptions {
         if limit > 0 {

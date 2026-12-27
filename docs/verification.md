@@ -3,6 +3,15 @@
 验证日期：2026-12-28（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.423.0（TLS allow_non_tls 明文/TLS 共用 TCP 监听，S58）
+
+- 代码：`src/config.rs` `ServerConfig.allow_non_tls` 与标量解析；`src/server.rs` `info_bytes_at` 的 TCP 可选 TLS 标记（allow_non_tls 且非 handshake_first 时 tls_required 省略、tls_available=true）、`client_task` 发送 INFO 后 `TcpStream::peek` 首字节 0x16 分流 TLS acceptor/明文 split、`used_tls` 门禁 pin 检查；`handshake_first` 强制 TLS；`varz_json` 在 allow_non_tls 下省略顶层 tls_required。
+- 测试：`tests/websocket.rs` 新增 `allow_non_tls_tcp_listener_matches_reference_nats_server`：同一自签服务器证书与错误 CA，官方 async-nats 运行明文 nats://、正确 root CA tls://、错误 root CA tls://，与官方 nats-server v2.15.4 Windows 进程比较 4 个 normalized events（明文/TLS 成功、错误 CA 失败、/varz tls_required/tls_verify 省略）；config 标量测试增加 allow_non_tls 断言。
+- 环境：原生 Windows（rustc/cargo 1.101.0），无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s446-runtime`。
+- 结果：库单元 60、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 24、main 0；总 **446 passed / 0 failed**；参考差分 **300 passed / 0 failed，785 normalized events**（raw2 + official async-nats 298，S40–S325、S47–S58）。fmt/clippy/release build 通过。
+- 证据：`artifacts/verification/v0.423.0/native-windows/`（all-rust-tests、fmt、clippy、release-build、native-environment）。
+- 边界：仅 TCP 首字节 0x16 分流；PROXY protocol/TLS First fallback/其他 listener/高级 TLS/证书 pin 仅 TLS 路径、WSS 入站 pin 不执行、JWT/operator/证书高级路径、官方 filestore/集群/多账户/热重载未实现；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.422.0（TLS pinned_certs 证书公钥固定，S57）
 
 - 代码：`src/config.rs` `TlsConfig.pinned_certs` 与 `parse_tls_block`（64 hex 小写/去重校验）；`src/tls.rs` `pinned_certificate_matches`（x509-parser + sha2，第一张 peer cert 的 SPKI SHA256）；`src/server.rs` 全局 TCP TLS accept 后检查 pin（失败关闭，不进入会话），`websocket_varz_json` 投影 `websocket.tls.pinned_certs`；WebSocket TLS pin 仅解析/校验/投影，入站 WSS 检查按官方 v2.15.4 实测保持不执行。

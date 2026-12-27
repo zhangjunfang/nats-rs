@@ -2,12 +2,19 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.422.0）
+## 已验证基线（v0.423.0）
 
-- Rust 测试 **445** 通过；参考差分 **299** 测试 / **781** normalized events；官方 async-nats harness **297** 个，S40–S325、S47–S57。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
+- Rust 测试 **446** 通过；参考差分 **300** 测试 / **785** normalized events；官方 async-nats harness **298** 个，S40–S325、S47–S58。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
 - 官方 reference 固定 nats-server v2.15.4 Windows 原生 exe，SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`。
-- 原生 Windows 干净证据在 `artifacts/verification/v0.422.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s445-runtime`；无 WSL/Kiri）。
+- 原生 Windows 干净证据在 `artifacts/verification/v0.423.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s446-runtime`；无 WSL/Kiri）。
 - v0.413.1 仅修复 v0.413.0 托管 CI 暴露的既有 background push 持久化测试竞态（ack_wait 250ms→2s，快照轮询上限 10s→15s），生产代码不变；能力边界与 S48 里程碑相同。
+
+### 里程碑（S58，TLS allow_non_tls 共用 TCP 监听）
+
+- **目标**：实现顶层 `allow_non_tls`，在同一 TCP 端口按首字节区分明文/TLS，并修正 INFO/varz 的 TLS 可选标志；不实现 PROXY protocol/TLS First fallback/其他传输。
+- **实现**：`ServerConfig.allow_non_tls`、info TCP 可选逻辑、`client_task` 的 `TcpStream::peek` 分流与 `used_tls` pin 门禁；`handshake_first` 覆盖；varz `tls_required` 省略。
+- **验证**：新增 1 个 websocket 集成（明文 nats:// 成功、正确 root TLS 成功、错误 root TLS 失败、/varz，共 4 events，官方 async-nats + 官方 nats-server v2.15.4 进程）；总 446、ref 300/785、58 场景/290 图。
+- **边界**：仅 TCP 首字节 0x16 分流；PROXY protocol、handshake-first fallback、WebSocket/MQTT/leaf/gateway listener、高级 TLS/证书 pin 等未实现；**1.0 未达到**。
 
 ### 里程碑（S57，TLS pinned_certs 证书公钥固定）
 

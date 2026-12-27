@@ -270,6 +270,8 @@ pub struct ServerConfig {
     /// Public NKey users from the same `users` array (`{ nkey: "U..." }`).
     pub nkey_users: Vec<NkeyUserConfig>,
     pub tls: Option<TlsConfig>,
+    /// Upstream `allow_non_tls`: plaintext and TLS may share the TCP listener.
+    pub allow_non_tls: bool,
     /// Optional WebSocket listener (`websocket { ... }` / `ws { ... }`).
     pub websocket: Option<WebsocketConfig>,
     /// HTTP monitoring port: 0 disables, -1 asks the OS for an ephemeral port.
@@ -303,6 +305,7 @@ impl Default for ServerConfig {
             users: Vec::new(),
             nkey_users: Vec::new(),
             tls: None,
+            allow_non_tls: false,
             websocket: None,
             http_port: 0,
             jetstream: false,
@@ -951,6 +954,10 @@ impl ServerConfig {
                 }
                 "authorization" => self.apply_authorization(value)?,
                 "no_auth_user" => self.no_auth_user = Some(expect_string(value, key)?),
+                "allow_non_tls" => match value {
+                    Value::Bool(flag) => self.allow_non_tls = *flag,
+                    _ => return Err("allow_non_tls must be a boolean".into()),
+                },
                 "tls" => self.tls = Some(parse_tls_block(value)?),
                 "websocket" | "ws" => self.websocket = Some(parse_websocket_block(value)?),
                 "http_port" | "monitor_port" => {
@@ -1456,6 +1463,7 @@ mod tests {
                 max_payload: 2048
                 max_control_line: 8192
                 max_connect_line: 32768
+                allow_non_tls: true
                 authorization {
                     timeout: "250ms"
                     users: [
@@ -1479,6 +1487,7 @@ mod tests {
         assert_eq!(config.max_payload, 2048);
         assert_eq!(config.max_control_line, 8192);
         assert_eq!(config.max_connect_line, 32768);
+        assert!(config.allow_non_tls);
         assert_eq!(config.auth_timeout, Duration::from_millis(250));
         assert_eq!(config.users.len(), 2);
         assert_eq!(config.users[0].username, "alice");

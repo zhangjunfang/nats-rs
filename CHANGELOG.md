@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.423.0] - 2026-12-28
+
+- **新增 TLS allow_non_tls（S58）**：`ServerConfig.allow_non_tls` 与顶层配置解析；TCP INFO 在 allow_non_tls 且非 handshake_first 时省略 `tls_required`、输出 `tls_available=true`，`tls_verify` 仍取全局 TLS。`client_task` 发送初始明文 INFO 后对 `TcpStream` 执行 `peek` 首字节：0x16 走 TLS acceptor，否则走明文 split；`used_tls` 控制 pin/peer cert 路径，明文不执行 TLS pin。`handshake_first` 仍强制 TLS 并覆盖 allow_non_tls；`/varz.tls_required` 在 allow_non_tls 时省略。WebSocket 继续使用独立 `no_tls`/`websocket.tls` 规则。
+- **验证**：`tests/websocket.rs` 23→24 集成：`allow_non_tls_tcp_listener_matches_reference_nats_server` 用同一自签服务器证书与错误 CA，官方 async-nats 执行明文 `nats://`、正确 root CA `tls://`、错误 root CA `tls://`，与官方 nats-server v2.15.4 Windows 进程比较 4 个 normalized events（明文/TLS 成功且 INFO tls_required=false/tls_available=true、错误 CA 失败、/varz 省略 tls_required/tls_verify）。config 标量测试增加 allow_non_tls。库单元 60；总 Rust **446 passed / 0 failed**；参考差分 **300 passed / 0 failed，785 normalized events**（raw2 + official async-nats 298，S40–S325、S47–S58）；58 场景 / 290 图。fmt/clippy/release build 通过；全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s446-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.423.0/native-windows/`。
+- **边界**：仅 TCP 首字节 0x16 分流；未实现 PROXY protocol、TLS First fallback 延迟、TLS 版本/密码套件策略、其他 listener（WebSocket/MQTT/leaf/gateway）、高级 TLS/证书 pin 的动态 reload；TLS pin 仅对 TLS 路径，WSS 入站 pin 按上游不执行；JWT/operator/creds、auth callout、proxy_required、官方 filestore/集群/多账户等 P0 仍未完成；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.422.0] - 2026-12-28
 
 - **新增 TLS pinned_certs（S57）**：`TlsConfig.pinned_certs` 与 `parse_tls_block` 支持 64 位十六进制 SPKI SHA256 列表（转小写、去重、非法值报错）；新增直接依赖 `sha2 0.10.9`。`tls::pinned_certificate_matches` 使用 x509-parser 解析第一张客户端证书的 DER SubjectPublicKeyInfo 并计算 SHA256；全局 TCP TLS accept 后检查 pin，不命中或缺少证书则关闭连接并不进入 CONNECT 会话。WebSocket `tls.pinned_certs` 仅解析、校验并投影到 `/varz.websocket.tls_pinned_certs`；经官方 nats-server v2.15.4 进程差分实测，上游入站 WSS 不执行 `matchesPinnedCert`，候选保持同构，不擅自扩大安全校验。

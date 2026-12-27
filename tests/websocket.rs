@@ -3404,3 +3404,159 @@ websocket {{
     candidate.shutdown().await;
     drop(reference_server);
 }
+
+async fn allow_non_tls_connect_event(name: &str, url: String, root: Option<&Path>) -> Value {
+    let mut options = async_nats::ConnectOptions::new();
+    if let Some(root) = root {
+        options = options.add_root_certificates(root.to_path_buf());
+    }
+    match options.connect(url).await {
+        Ok(client) => {
+            let info = client.server_info();
+            client.flush().await.expect("allow_non_tls client flush");
+            json!({
+                "event": name,
+                "outcome": "ok",
+                "tls_required": info.tls_required,
+                "tls_available": info.tls_available,
+            })
+        }
+        Err(error) => json!({
+            "event": name,
+            "outcome": format!("{:?}", error.kind()),
+        }),
+    }
+}
+
+async fn allow_non_tls_scenario(
+    tcp_port: u16,
+    monitor_port: u16,
+    server_cert: &Path,
+    wrong_cert: &Path,
+) -> Vec<Value> {
+    let mut events = vec![
+        allow_non_tls_connect_event("plaintext", format!("nats://localhost:{tcp_port}"), None)
+            .await,
+        allow_non_tls_connect_event(
+            "tls_with_server_ca",
+            format!("tls://localhost:{tcp_port}"),
+            Some(server_cert),
+        )
+        .await,
+        allow_non_tls_connect_event(
+            "tls_with_wrong_ca",
+            format!("tls://localhost:{tcp_port}"),
+            Some(wrong_cert),
+        )
+        .await,
+    ];
+    let varz = http_json(monitor_port, "/varz").await;
+    events.push(json!({
+        "event": "monitor_projection",
+        "top_tls_required": varz["tls_required"],
+        "top_tls_verify": varz["tls_verify"],
+    }));
+    events
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn allow_non_tls_tcp_listener_matches_reference_nats_server() {
+    let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("allow-non-tls-differential-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let (server_cert, server_key) = write_self_signed_server_cert(&directory, "server");
+    let (wrong_cert, _wrong_key) = write_self_signed_server_cert(&directory, "wrong");
+    let config_path = |path: &Path| path.to_string_lossy().replace('\\', "/");
+    let server_cert_text = config_path(&server_cert);
+    let server_key_text = config_path(&server_key);
+    let config_template = |client_port: u16, monitor_port: u16| {
+        format!(
+            r#"host: "127.0.0.1"
+port: {client_port}
+http_port: {monitor_port}
+allow_non_tls: true
+tls {{
+  cert_file: "{server_cert_text}"
+  key_file: "{server_key_text}"
+}}
+"#
+        )
+    };
+    let reference_client_port = free_port();
+    let reference_monitor_port = free_port();
+    let candidate_client_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = directory.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_client_port, candidate_monitor_port),
+    )
+    .unwrap();
+    let mut candidate_config = ServerConfig::default();
+    candidate_config
+        .load_config_file(&candidate_config_path)
+        .unwrap();
+    let candidate = Server::start(candidate_config)
+        .await
+        .expect("start candidate allow_non_tls server");
+    let candidate_events = allow_non_tls_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+        &server_cert,
+        &wrong_cert,
+    )
+    .await;
+    assert_eq!(candidate_events[0]["outcome"], "ok");
+    assert_eq!(candidate_events[0]["tls_required"], false);
+    assert_eq!(candidate_events[0]["tls_available"], true);
+    assert_eq!(candidate_events[1]["outcome"], "ok");
+    assert_eq!(candidate_events[1]["tls_required"], false);
+    assert_eq!(candidate_events[1]["tls_available"], true);
+    assert_ne!(candidate_events[2]["outcome"], "ok");
+    assert_eq!(candidate_events[3]["top_tls_required"], Value::Null);
+    assert_eq!(candidate_events[3]["top_tls_verify"], Value::Null);
+
+    let Some(reference) = std::env::var_os("NATS_RS_REFERENCE_BIN") else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping allow_non_tls reference diff");
+        candidate.shutdown().await;
+        let _ = std::fs::remove_dir_all(&directory);
+        return;
+    };
+    let reference = PathBuf::from(reference);
+    assert!(
+        reference.is_file(),
+        "missing reference binary {reference:?}"
+    );
+    let reference_config_path = directory.join("reference.conf");
+    std::fs::write(
+        &reference_config_path,
+        config_template(reference_client_port, reference_monitor_port),
+    )
+    .unwrap();
+    let child = Command::new(&reference)
+        .arg("-c")
+        .arg(&reference_config_path)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("spawn reference nats-server");
+    let mut reference_server = ReferenceServer { child, directory };
+    wait_for_port(reference_client_port, Some(&mut reference_server.child)).await;
+    wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+    let reference_events = allow_non_tls_scenario(
+        reference_client_port,
+        reference_monitor_port,
+        &server_cert,
+        &wrong_cert,
+    )
+    .await;
+    assert_eq!(
+        candidate_events, reference_events,
+        "candidate allow_non_tls behavior differs from nats-server v2.15.4"
+    );
+
+    candidate.shutdown().await;
+    drop(reference_server);
+}
