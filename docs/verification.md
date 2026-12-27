@@ -3,6 +3,10 @@
 验证日期：2026-12-27（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.406.0 托管CI补证：失败快照写pending重试标志增强与全量原生成功
+
+- v0.406.0原生Windows推送run52103570287、标签run52103599742均completed successfully；未使用WSL/Kiri。托管runner通过rename失败返回false后file_persist_pending true、成功persist后false的内部单测，以及其余持久化/恢复/参考差分全量。无代码/计数/版本变化；不追记本次纯文档提交CI。
+
 ## v0.406.0（生产增强：失败快照写保留pending供维护tick重试）
 
 - State新增file_persist_pending；persist_file_streams(&mut self)调inner并置pending=!committed，失败true成功false；maintenance tick条件增加state.file_persist_pending，因此请求路径失败无后续变更也会重试。同步注释更准确（请求路径尝试写、tick保存交付变化、启动加载）。

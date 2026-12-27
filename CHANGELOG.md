@@ -7,6 +7,7 @@
 - **生产增强：失败的快照写入保留pending以便maintenance重试**：State新增`file_persist_pending`；`persist_file_streams`改为`&mut self`封装inner结果并设置`pending = !committed`（成功清除、失败保留）。持久化维护tick除expired/inactive/file_delivery_changed外，若pending为true也尝试persist；因此ACK/API/publish请求路径失败后即使之后没有新交付/revision变化，也会继续重试直到成功。同步修正State字段注释，不再声称每个mutation后都必然已写成功。
 - **测试**：扩展rename失败注入，failure返回false后断言file_persist_pending=true；移除阻碍目录并写旧文件后成功persist，断言返回true且pending=false。仅验证内部标志与后续成功，不冒充真实后台tick写失败端到端测试。仍不向客户端同步传播失败/回滚。
 - **边界**：pending期间每10ms tick可能重试写盘；失败仍打[ERR]日志，客户端ACK/publish/API可能已收到成功；仍是自定义JSON快照非官方filestore/真实断电兼容。库单元44/总401/ref288/694不变；仅原生Windows/官方exe无WSL/Kiri，**1.0未达到**。
+- **托管CI核验**：v0.406.0原生Windows推送run52103570287、标签run52103599742均全部成功；未使用WSL/Kiri。托管runner通过持久化失败pending设置/成功清除单测与全部原生测试。仅记录CI，无新增版本/代码。
 
 ## [0.405.0] - 2026-12-27
 
