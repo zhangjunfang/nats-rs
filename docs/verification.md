@@ -3,6 +3,11 @@
 验证日期：2026-12-27（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.408.0（仅测试：真实维护tick失败快照自动重试端到端）
+
+- 新异步测试`maintenance_retries_failed_file_snapshot_write_until_success`：公开Server::start file RETRY，JS发布retry.one后快照1条。删除快照、用目录占最终路径，发布retry.two：请求路径写temp/sync后rename失败日志ERR但仍返回ACK。删除目录并不再发任何API/publish/delivery，每10ms轮询最多5s等到replacement快照含2条且无tmp，证明后台tick自动恢复写盘。shutdown清理。
+- 先失败后修复负控：临时去掉tick pending条件，测试失败`maintenance did not commit the pending snapshot after obstruction cleared`，5.06s；还原生产条件后测试0.17s通过（有预期rename ERR日志）。仅新增测试，无生产改动；保留原边界：请求写失败仍ACK、未回滚/客户端传播。原生全量各目标 **45+0+6+15+8+20+17+288+3=402 passed/0 failed**；参考差分288/288、62.57s、**694 normalized events**；fmt、clippy通过。临时目录`F:\DSH-code\.tmp\native-s341-runtime`，独立store/新端口；全量早于manifest-only bump。库44→45、总402、ref288/694。仅原生Windows/官方exe无WSL/Kiri，仍非官方filestore/断电，**1.0未达到**。
+
 ## v0.407.0 托管CI补证：写失败后台重试指数退避增强与全量原生成功
 
 - v0.407.0原生Windows推送run52104790512、标签run52104806986均completed successfully；未使用WSL/Kiri。托管runner通过失败后retry_atSome/failures1、成功retryNone/failures0单测及其余五个持久化/真实重启恢复/旧v1兼容与全量参考差分。无代码/计数/版本变化；不追记本次纯文档提交CI。

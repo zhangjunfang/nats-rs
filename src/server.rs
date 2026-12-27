@@ -10466,4 +10466,88 @@ mod persistence_failure_tests {
         assert!(legacy_consumer.rate_reserved_message.is_none());
         std::fs::remove_dir_all(base).unwrap();
     }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn maintenance_retries_failed_file_snapshot_write_until_success() {
+        let base = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("target")
+            .join(format!(
+                "nats-rs-maintenance-persist-retry-{}-{}",
+                std::process::id(),
+                SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .unwrap()
+                    .as_nanos()
+            ));
+        let snapshot = base.join("jetstream").join("nats-rs-state-v1.json");
+        let running = Server::start(ServerConfig {
+            port: 0,
+            jetstream: true,
+            store_dir: Some(base.clone()),
+            ..Default::default()
+        })
+        .await
+        .expect("start file-backed retry candidate");
+        let client = async_nats::connect(format!("nats://127.0.0.1:{}", running.addr().port()))
+            .await
+            .expect("connect retry candidate");
+        let js = async_nats::jetstream::new(client.clone());
+        let stream = js
+            .create_stream(async_nats::jetstream::stream::Config {
+                name: "RETRY".into(),
+                subjects: vec!["retry.*".into()],
+                storage: async_nats::jetstream::stream::StorageType::File,
+                ..Default::default()
+            })
+            .await
+            .expect("create retry stream");
+        js.publish("retry.one", bytes::Bytes::from_static(b"one"))
+            .await
+            .expect("first retry publish request")
+            .await
+            .expect("first retry publish ack");
+        let first_saved: PersistedFileState =
+            serde_json::from_slice(&std::fs::read(&snapshot).expect("first retry snapshot"))
+                .expect("decode first retry snapshot");
+        assert_eq!(first_saved.streams["RETRY"].messages.len(), 1);
+
+        // Make the live server's next request-path write fail after creating
+        // and syncing its temporary file: a directory occupies final path.
+        std::fs::remove_file(&snapshot).expect("remove committed snapshot");
+        std::fs::create_dir(&snapshot).expect("block snapshot path with directory");
+        js.publish("retry.two", bytes::Bytes::from_static(b"two"))
+            .await
+            .expect("second retry publish request")
+            .await
+            .expect("request path still acks on persistence failure");
+        // Clear the transient obstruction. No further API/publish/delivery is
+        // issued: only the maintenance tick can retry the pending snapshot.
+        std::fs::remove_dir(&snapshot).expect("clear snapshot obstruction");
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        let recovered = loop {
+            if let Ok(bytes) = std::fs::read(&snapshot) {
+                if let Ok(saved) = serde_json::from_slice::<PersistedFileState>(&bytes) {
+                    if saved
+                        .streams
+                        .get("RETRY")
+                        .is_some_and(|stream| stream.messages.len() == 2)
+                    {
+                        break saved;
+                    }
+                }
+            }
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "maintenance did not commit the pending snapshot after obstruction cleared"
+            );
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        };
+        assert_eq!(recovered.streams["RETRY"].messages.len(), 2);
+        assert!(!snapshot.with_extension("json.tmp").exists());
+        drop(stream);
+        drop(js);
+        drop(client);
+        running.shutdown().await;
+        std::fs::remove_dir_all(base).unwrap();
+    }
 }

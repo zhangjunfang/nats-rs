@@ -1,0 +1,28 @@
+cargo :    Compiling nats-rs v0.407.0 (F:\DSH-code\nats-rs)
+所在位置 行:15 字符: 160
++ ... lse));try { cargo test --lib maintenance_retries_failed_file_snapshot ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling na...H-code\nats-rs):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.97s
+     Running unittests src\lib.rs (target\debug\build\nats-rs/a754583434f80cd5\out\nats_rs-a754583434f80cd5.exe)
+
+running 1 test
+[ERR] cannot commit stream snapshot F:\DSH-code\nats-rs\target\nats-rs-maintenance-persist-retry-3516-17983732904699739
+00\jetstream\nats-rs-state-v1.json: 拒绝访问。 (os error 5)
+
+thread 'server::persistence_failure_tests::maintenance_retries_failed_file_snapshot_write_until_success' (3012) panicke
+d at src\server.rs:10535:13:
+maintenance did not commit the pending snapshot after obstruction cleared
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test server::persistence_failure_tests::maintenance_retries_failed_file_snapshot_write_until_success ... FAILED
+
+failures:
+
+failures:
+    server::persistence_failure_tests::maintenance_retries_failed_file_snapshot_write_until_success
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 44 filtered out; finished in 5.06s
+
+error: test failed, to rerun pass `--lib`

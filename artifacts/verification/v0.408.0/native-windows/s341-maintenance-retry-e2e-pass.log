@@ -1,0 +1,17 @@
+cargo :    Compiling nats-rs v0.407.0 (F:\DSH-code\nats-rs)
+所在位置 行:1 字符: 145
++ ... o fmt --all;cargo test --lib maintenance_retries_failed_file_snapshot ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling na...H-code\nats-rs):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 9.82s
+     Running unittests src\lib.rs (target\debug\build\nats-rs/a754583434f80cd5\out\nats_rs-a754583434f80cd5.exe)
+
+running 1 test
+[ERR] cannot commit stream snapshot F:\DSH-code\nats-rs\target\nats-rs-maintenance-persist-retry-13860-1798373200991142
+000\jetstream\nats-rs-state-v1.json: 拒绝访问。 (os error 5)
+test server::persistence_failure_tests::maintenance_retries_failed_file_snapshot_write_until_success ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 44 filtered out; finished in 0.17s
+

@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.408.0] - 2026-12-27
+
+- **新增真实后台自动重试端到端测试（仅测试，无新增生产行为）**：`maintenance_retries_failed_file_snapshot_write_until_success`公开Server::start file RETRY stream，async-nats发布retry.one使快照提交含1条；随后删除快照并用目录占据最终路径，再发布retry.two（请求路径sync temp后rename失败，记录ERR且仍ACK）；移除目录阻碍后**不再发任何API/publish/delivery**，轮询最多5s直到维护tick自动提交快照含2条且无临时文件，再shutdown。验证v0.406/v0.407生产pending+退避重试真实有效，不只是内部标志。
+- **先失败后修复**：临时将tick条件恢复为仅expired/inactive/file_delivery_changed（无pending）实失败，`maintenance did not commit the pending snapshot after obstruction cleared`，5.06s；恢复生产条件后通过（测试运行0.17s，有预期rename ERR日志）。日志留存。说明：发布请求在写盘失败时仍得到ACK，这是既有边界，测试不宣称客户端已能得知失败。
+- **验证与边界**：库单元44→45、总 **402**、ref288/694不变；仅原生Windows/官方exe无WSL/Kiri。仍自定义JSON快照，非官方filestore/断电/回滚，**1.0未达到**。
+
 ## [0.407.0] - 2026-12-27
 
 - **生产增强：失败快照写入的后台重试指数退避**：State新增`file_persist_retry_at: Option<Instant>`与`file_persist_failures`；persist失败累计失败数，等待100ms×2^(failures-1)上限5s后维护tick才自动重试；成功清除pending/retry_at并复位failures。显式ACK/API/publish路径或TTL/inactive/revision触发仍可立即尝试，不受后台retry_at限制。避免v0.406失败后每10ms无条件重试造成持续磁盘/日志压力。
