@@ -7,6 +7,7 @@
 - **扩展push后台重投持久化测试为真实重启恢复（仅测试，无新增生产改动）**：在`background_push_redelivery_is_persisted_before_shutdown`直接读取快照断言P1 delivered2/pending1/deliveries2后，用相同store_dir公开`Server::start`重启；async-nats typed恢复EVENTS/P1，断言delivered.consumer_sequence=2、num_ack_pending=1、num_redelivered=1后正常shutdown。把v0.396/v0.398 push路径持久化证据延伸至实际恢复API。无新增生产行为，库单元42/总399/ref288/694不变。
 - **验证与边界**：仅原生Windows/官方Windows exe，无WSL/Kiri。仍为自定义JSON快照，不是官方filestore/WAL/真实断电/跨实现兼容，**1.0未达到**。
 - **托管CI核验**：v0.399.0原生Windows推送run52093643511、标签run52093692551均全部成功；未使用WSL/Kiri。托管runner通过push后台重投后真实重启恢复API计数校验及全量。仅记录CI，无新增版本/代码/测试计数。
+- **S46图表文档**：新增`docs/scenarios/S46-custom-json-snapshot-durability.md`，业务/逻辑/数据/时序四图与证据边界记录v0.393–v0.399自定义JSON快照失败关闭和后台重投revision保存；明确非官方filestore/未差分损坏或断电恢复。文档口径45→46场景、224→228图；无代码/测试/版本变化。
 
 ## [0.398.0] - 2026-12-27
 

@@ -3,6 +3,10 @@
 验证日期：2026-12-27（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## S46 新增自定义JSON快照持久化四图文档
+
+- 新增`docs/scenarios/S46-custom-json-snapshot-durability.md`：业务流程图（启动missing/valid/corrupt分支与后台revision保存）、逻辑流程图（maintenance tick before/after与persist fsync路径）、数据流程图（内存投影→PersistedFileState→tmp→rename→load）、时序图（官方async-nats客户端与候选公开Server::start，pull/push后台重投后直接读快照及真实重启恢复；明确官方filestore未作损坏/断电差分）。文档场景45→46、图224→228；无代码/测试/版本变化，不追记本纯文档提交CI。
+
 ## v0.399.0 托管CI补证：push后台重投快照真实重启恢复测试随全量成功
 
 - v0.399.0推送run52093643511、标签run52093692551均completed successfully；native windows-latest，未使用WSL/Kiri。托管runner通过新增typed push P1后台到期重投后真实重启恢复API计数校验（delivered2/ackpending1/redelivered1）及全量；无代码/计数/版本变化，不追记本次文档提交的CI。
