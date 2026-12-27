@@ -34493,6 +34493,52 @@ async fn s304_two_batch5_max_bytes_waiters_remain_queued_with_three_items_after_
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s305_two_batch6_max_bytes_waiters_remain_queued_with_four_items_after_two_rounds_official_nats_rs_client_reference_differential()
+ {
+    let Some((r, c)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s305");
+    let p = four_ports();
+    let payload = br#"{"batch":6,"max_bytes":1000,"expires":60000000000}"#;
+    let stage = "two_batch6_max_bytes_waiters_four_items_left";
+    let a = run_official_workqueue_two_partial_batch_waiters_suite(
+        &r,
+        p[0],
+        p[1],
+        &dir.join("reference"),
+        stage,
+        payload,
+        true,
+    )
+    .await;
+    let b = run_official_workqueue_two_partial_batch_waiters_suite(
+        &c,
+        p[2],
+        p[3],
+        &dir.join("candidate"),
+        stage,
+        payload,
+        true,
+    )
+    .await;
+    let _ = std::fs::remove_dir_all(dir);
+    assert_eq!(a, b, "S305 mismatch");
+    assert_eq!(a[0]["first"]["payload"], "one");
+    assert_eq!(a[0]["second"]["payload"], "two");
+    assert_eq!(a[0]["first_extra"]["payload"], "three");
+    assert_eq!(a[0]["second_extra"]["payload"], "four");
+    assert_eq!(a[0]["consumer"]["delivered_stream"], 4);
+    assert_eq!(a[0]["consumer"]["delivered_consumer"], 4);
+    assert_eq!(a[0]["consumer"]["num_ack_pending"], 4);
+    assert_eq!(a[0]["consumer"]["num_pending"], 0);
+    assert_eq!(a[0]["consumer"]["num_waiting"], 2);
+    eprintln!(
+        "S305 WorkQueue JOBS Memory default-policy durable pull W1. Two raw JSON batch6 max_bytes1000 expires60s waiters. Two rounds jobs.one..four alternate, each delivered2 of6 with reduced positive budget and waits for four more. delivered4/4 ackfloor0/0 ackpending4 pending0 waiting2. Reference/candidate match: PASS (1 normalized event)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn s86_pull_waiting_request_official_nats_rs_client_reference_differential() {
     let Some((reference, candidate)) = reference_and_candidate() else {
         return;

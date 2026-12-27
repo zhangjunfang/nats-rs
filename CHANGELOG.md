@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.370.0] - 2026-12-27
+
+- **S305 两个batch6/max_bytes waiter两轮后各剩4条与余预算（无生产代码改动）**：默认policy WorkQueue JOBS W1两raw JSON `batch6,max_bytes1000,expires60s`；两轮jobs.one..four轮转后各交2/6条，保留正余预算与remaining4继续等待，无额外帧；delivered4/4、ackfloor0/0、ackpending4、pending0、waiting2。v0.369实现已匹配，**1 normalized event PASS**；只新增测试。
+- **验证与边界**：仅原生Windows/官方Windows exe，无WSL/Kiri。Rust总 **375**（unit38、ref268）、参考差分 **268/674**（raw2 + official async-nats266，S40–S305）。未验证后续补齐/ACK重投/priority预算排序/timers/no_wait/pin及P0，**1.0未达到**。
+
 ## [0.369.0] - 2026-12-27
 
 - **S304 两个batch5/max_bytes waiter经两轮后各剩3条继续等待（无生产代码改动）**：默认policy WorkQueue JOBS W1两raw JSON `batch5,max_bytes1000,expires60s`；jobs.one/two与three/four两轮轮转，各交2/5条，分别保留扣减后的正预算与remaining3继续等待，无额外帧；delivered4/4、ackfloor0/0、ackpending4、num_pending0、num_waiting2。v0.368生产已匹配，**1 normalized event PASS**；只新增测试。
