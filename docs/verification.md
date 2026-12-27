@@ -3,6 +3,10 @@
 验证日期：2026-12-27（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.397.0 托管CI补证：后台持久化生产修复与重启测试双版本原生全绿
+
+- v0.396.0推送run52089021855与标签run52089034269均completed successfully；v0.397.0推送run52089377033与标签run52089391032均completed successfully。四个原生Windows任务均未使用WSL/Kiri。验证含v0.393/394自定义快照失败关闭、后台redelivery持久化修复及重启恢复测试。无代码/计数/版本变化，不追记本次文档提交的CI。
+
 ## v0.397.0（仅测试扩展：后台redelivery持久化快照经真实重启可恢复）本轮记录
 
 - 扩展异步集成测试`background_redelivery_to_waiting_pull_request_is_persisted_before_shutdown`：在直接读自定义快照断言delivered consumer seq2/pending1/deliveries2后，重新用同一store_dir调用公开Server::start；async-nats连接重启候选，typed获取JOBS/W1并读取info，断言delivered.consumer_sequence=2、num_ack_pending=1、num_redelivered=1后shutdown。无新增生产改动，验证v0.396修复状态能被恢复API实际读取。

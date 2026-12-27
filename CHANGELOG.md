@@ -6,12 +6,14 @@
 
 - **扩展后台到期重投持久化测试为真实重启恢复验证（仅测试，无新增生产改动）**：在`background_redelivery_to_waiting_pull_request_is_persisted_before_shutdown`读取快照断言后，再从同一store_dir以公开`Server::start`重启候选，async-nats typed恢复`JOBS/W1`，断言delivered.consumer_sequence=2、num_ack_pending=1、num_redelivered=1；随后正常shutdown。由“文件字节含新状态”进一步验证恢复API实际报告重投后的交付/待ACK/已重投计数。修复前后失败证据保持v0.396.0；本版仅扩展测试。
 - **验证与边界**：仅原生Windows/官方Windows exe，无WSL/Kiri。库单元保持41、总 **398**、ref288/694。验证自定义JSON快照重启恢复，仍非官方filestore块/WAL格式、真实断电恢复或跨实现兼容，**1.0未达到**。
+- **托管CI核验**：v0.396.0和v0.397.0的推送／标签原生Windows任务全部成功：52089021855、52089034269、52089377033、52089391032；未使用WSL/Kiri。仅记录结果，无新版本。
 
 ## [0.396.0] - 2026-12-27
 
 - **修复后台到期重投／限速唤醒改变file consumer交付状态却未保存自定义快照（生产修复）**：维护tick新增`js_file_delivery_revision`汇总file streams的consumer delivered consumer seq、pending条目数、pending deliveries总数；tick前捕获，执行TTL过期、到期重投、pull waiter服务、心跳、rate wake、inactive清理后比较；除既有expired/inactive_removed外，delivery revision改变也调用`persist_file_streams`。没变化不写盘，避免每10ms无条件快照。ACK/API/publish仍走原持久化路径。
 - **新增真实集成单测**：`background_redelivery_to_waiting_pull_request_is_persisted_before_shutdown`启动公开`Server::start` file WorkQueue，创建durable pull W1、ack_wait250ms、发布one；首次raw NEXT得one不ACK，第二请求等待，由维护tick到期重投one（新reply）。不发额外ConsumerInfo API（会掩盖是否后台路径保存），直接关停读取自定义快照，断言W1 delivered_consumer_seq=2、pending.len=1、pending.deliveries=2。**先失败后修复**：临时恢复旧条件`expired || inactive_removed`时实得delivered_consumer_seq=1而期望2；恢复修复后通过。初版测试因额外info API掩盖问题且地址形式错误，均纠正为真正后台路径观测。
 - **验证与边界**：仅原生Windows/官方Windows exe，无WSL/Kiri。库单元40→41、Rust总 **398**；参考差分不变288/694。仍只是自定义JSON快照、本实现安全/持久化修复，非官方filestore格式或断电兼容；**1.0未达到**。
+- **托管CI核验**：v0.396.0和v0.397.0的推送／标签原生Windows任务全部成功：52089021855、52089034269、52089377033、52089391032；未使用WSL/Kiri。仅记录结果，无新版本。
 
 ## [0.395.0] - 2026-12-27
 
