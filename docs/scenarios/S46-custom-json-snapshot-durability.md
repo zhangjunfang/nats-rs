@@ -130,5 +130,5 @@ sequenceDiagram
 - **v0.406.0–v0.407.0 生产增强**：失败保留`file_persist_pending`并增加`file_persist_failures/retry_at`，维护tick只在pending且到期时后台重试；延迟100ms×2^(failures−1)上限5s，成功清pending／期限／失败数。显式请求或其他dirty触发仍可立即尝试。
 - **v0.408.0**：真实file RETRY写请求因目录占据路径而rename失败仍ACK、日志ERR；清除阻碍后不再API／publish／delivery，只由维护tick自动提交含2条消息的替换快照。去掉pending条件时负控失败5.06s，恢复后通过。
 
-**仍未实现**：写失败向ACK／publish／API客户端同步传播、内存回滚、真实磁盘满／断电恢复、官方写失败语义差分；pending／退避仅内存状态不跨重启。  
+**仍未实现**：写失败向ACK／publish／API客户端同步传播、内存回滚、真实磁盘满／断电恢复、官方写失败语义差分；pending／退避仅内存状态不跨重启。
 **不是**官方filestore兼容、块/WAL/index/压缩或真实断电一致性证明；不得据此宣称全量1:1或1.0。
