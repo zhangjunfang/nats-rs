@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.385.0] - 2026-12-27
+
+- **S318 `+WPI`重置ACK超时使redelivery延后，到期仍恰好耗尽max_bytes余预算（无生产代码改动）**：默认policy durable WorkQueue W1，两raw JSON `batch2,max_bytes108,expires60s`。one/two首交各54余54 remaining1不ACK；约300ms后客户端向两原reply发送`+WPI`重置delivery deadline。随后300ms观察窗（覆盖原500ms超时点）双方均未redeliver；刷新后的超时到期各原one/two redelivery带新ACK reply，成本54恰耗尽余额并完成，无额外状态。最终delivered stream2/consumer4、ackfloor0/0、ackpending2、redelivered2、pending0、waiting0；**1 normalized event PASS**；v0.384实现匹配，只扩展helper并新增测试。
+- **测试改动**：generic helper增加`wpi_refresh`，既有调用false；true在首交后300ms发送+WPI，观察后续300ms无提前重投再等正常redelivery。快照新增early_redelivery_observation（同时保留NAK旧字段）。无生产src改动。
+- **验证与边界**：仅原生Windows/官方Windows exe，无WSL/Kiri。Rust总 **388**（unit38、ref281）、参考差分 **281/687**（raw2 + official async-nats279，S40–S318）。未验证WPI多次续期、与NAK delay混合、TERM/ACK/INPROGRESS、priority/timers/no_wait/pin及P0，**1.0未达到**。
+
 ## [0.384.0] - 2026-12-27
 
 - **S317 `-NAK {"delay":0}`按立即redelivery处理并恰好耗尽max_bytes余预算（无生产代码改动）**：默认policy durable WorkQueue W1 ack_wait30s，两raw JSON `batch2,max_bytes108,expires60s`。one/two首交各54余54 remaining1不ACK；客户端向两reply发送`-NAK {"delay":0}`并flush；参考候选均立刻redeliver原one/two（新ACK reply），不等待30s，成本54恰耗尽余额并完成，无额外状态。delivered stream2/consumer4、ackfloor0/0、ackpending2、redelivered2、pending0、waiting0；**1 normalized event PASS**；v0.383生产已匹配，只新增测试并校准helper观察范围。
