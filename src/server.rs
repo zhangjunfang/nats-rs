@@ -460,14 +460,30 @@ impl State {
                             pending,
                             waiting_count: 0,
                             inactive_since: tokio::time::Instant::now(),
-                            rate_tokens: None,
-                            rate_last_refill: tokio::time::Instant::now(),
-                            rate_bps: 0,
-                            rate_wait_until: None,
-                            rate_reserved_kind: None,
-                            rate_reserved_seq: 0,
-                            rate_reserved_deliveries: 0,
-                            rate_reserved_message: None,
+                            rate_tokens: saved.rate_tokens,
+                            rate_last_refill: saved
+                                .rate_last_refill_unix_ms
+                                .map(js_unix_ms_to_instant)
+                                .unwrap_or_else(tokio::time::Instant::now),
+                            rate_bps: saved.rate_bps,
+                            rate_wait_until: saved
+                                .rate_wait_until_unix_ms
+                                .map(js_unix_ms_to_instant),
+                            rate_reserved_kind: saved.rate_reserved_kind,
+                            rate_reserved_seq: saved.rate_reserved_seq,
+                            rate_reserved_deliveries: saved.rate_reserved_deliveries,
+                            rate_reserved_message: saved.rate_reserved_message.map(|message| {
+                                let published_at = js_rfc3339_to_instant(&message.time)
+                                    .unwrap_or_else(tokio::time::Instant::now);
+                                JsMessage {
+                                    subject: message.subject,
+                                    seq: message.seq,
+                                    data: message.data,
+                                    headers: message.headers,
+                                    time: message.time,
+                                    published_at,
+                                }
+                            }),
                             rate_burst,
                         },
                     )
@@ -557,6 +573,27 @@ impl State {
                                             store_pending: pending.store_pending,
                                         })
                                         .collect(),
+                                    rate_tokens: consumer.rate_tokens,
+                                    rate_last_refill_unix_ms: Some(js_instant_to_unix_ms(
+                                        consumer.rate_last_refill,
+                                    )),
+                                    rate_bps: consumer.rate_bps,
+                                    rate_wait_until_unix_ms: consumer
+                                        .rate_wait_until
+                                        .map(js_instant_to_unix_ms),
+                                    rate_reserved_kind: consumer.rate_reserved_kind,
+                                    rate_reserved_seq: consumer.rate_reserved_seq,
+                                    rate_reserved_deliveries: consumer.rate_reserved_deliveries,
+                                    rate_reserved_message: consumer
+                                        .rate_reserved_message
+                                        .as_ref()
+                                        .map(|message| PersistedFileMessage {
+                                            subject: message.subject.clone(),
+                                            seq: message.seq,
+                                            data: message.data.clone(),
+                                            headers: message.headers.clone(),
+                                            time: message.time.clone(),
+                                        }),
                                 })
                                 .collect();
                             consumers.sort_by(|left, right| left.name.cmp(&right.name));
@@ -698,6 +735,22 @@ struct PersistedFileConsumer {
     ack_last_active: Option<String>,
     #[serde(default)]
     pending: Vec<PersistedFilePending>,
+    #[serde(default)]
+    rate_tokens: Option<f64>,
+    #[serde(default)]
+    rate_last_refill_unix_ms: Option<u64>,
+    #[serde(default)]
+    rate_bps: u64,
+    #[serde(default)]
+    rate_wait_until_unix_ms: Option<u64>,
+    #[serde(default)]
+    rate_reserved_kind: Option<u8>,
+    #[serde(default)]
+    rate_reserved_seq: u64,
+    #[serde(default)]
+    rate_reserved_deliveries: u64,
+    #[serde(default)]
+    rate_reserved_message: Option<PersistedFileMessage>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -5000,10 +5053,11 @@ fn js_expire_streams_background(state: &mut State) -> bool {
 /// the fields those paths mutate for file streams so the maintenance tick can
 /// persist only when delivery state actually changed instead of rewriting the
 /// snapshot every 10ms.
-fn js_file_delivery_revision(state: &State) -> (u64, u64, u128) {
+fn js_file_delivery_revision(state: &State) -> (u64, u64, u128, u64) {
     let mut delivered_consumer = 0u64;
     let mut pending_entries = 0u64;
     let mut pending_deliveries = 0u128;
+    let mut rate_state = 0u64;
     for stream in state.js_streams.values() {
         if stream.config.get("storage").and_then(Value::as_str) != Some("file") {
             continue;
@@ -5014,9 +5068,28 @@ fn js_file_delivery_revision(state: &State) -> (u64, u64, u128) {
             for pending in consumer.pending.values() {
                 pending_deliveries = pending_deliveries.wrapping_add(pending.deliveries as u128);
             }
+            // Rate-limited push consumers may select/reserve a message without
+            // delivering it on this tick. Persist that pending selection too:
+            // tokens, configured rate, wait deadline, and reserved identity.
+            let mut register = |value: u64| {
+                rate_state = rate_state.wrapping_mul(0x100000001b3).wrapping_add(value);
+            };
+            register(consumer.rate_tokens.unwrap_or(f64::NAN).to_bits());
+            register(consumer.rate_bps);
+            register(consumer.rate_reserved_kind.map_or(u64::MAX, u64::from));
+            register(consumer.rate_reserved_seq);
+            register(consumer.rate_reserved_deliveries);
+            register(consumer.rate_wait_until.map_or(0, |deadline| {
+                js_instant_to_unix_ms(deadline).saturating_add(1)
+            }));
         }
     }
-    (delivered_consumer, pending_entries, pending_deliveries)
+    (
+        delivered_consumer,
+        pending_entries,
+        pending_deliveries,
+        rate_state,
+    )
 }
 
 fn js_push_rate_wake(state: &mut State) {
@@ -10097,6 +10170,98 @@ mod persistence_failure_tests {
         drop(js2);
         drop(client2);
         restarted.shutdown().await;
+        std::fs::remove_dir_all(base).unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn rate_limit_reserved_message_is_persisted_for_restart() {
+        let base = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("target")
+            .join(format!(
+                "nats-rs-rate-reservation-persist-{}-{}",
+                std::process::id(),
+                SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .unwrap()
+                    .as_nanos()
+            ));
+        let snapshot = base.join("jetstream").join("nats-rs-state-v1.json");
+        let running = Server::start(ServerConfig {
+            port: 0,
+            jetstream: true,
+            store_dir: Some(base.clone()),
+            ..Default::default()
+        })
+        .await
+        .expect("start file-backed rate candidate");
+        let client = async_nats::connect(format!("nats://127.0.0.1:{}", running.addr().port()))
+            .await
+            .expect("connect rate candidate");
+        let js = async_nats::jetstream::new(client.clone());
+        let stream = js
+            .create_stream(async_nats::jetstream::stream::Config {
+                name: "RATE".into(),
+                subjects: vec!["rate.*".into()],
+                storage: async_nats::jetstream::stream::StorageType::File,
+                max_message_size: 70,
+                ..Default::default()
+            })
+            .await
+            .expect("create file rate stream");
+        for (subject, payload) in [("rate.a", b"a"), ("rate.b", b"b")] {
+            js.publish(subject, bytes::Bytes::from_static(payload))
+                .await
+                .expect("publish rate request")
+                .await
+                .expect("publish rate ack");
+        }
+        let push: async_nats::jetstream::consumer::PushConsumer = stream
+            .create_consumer(async_nats::jetstream::consumer::push::Config {
+                durable_name: Some("R8".into()),
+                deliver_subject: "rate.delivery".into(),
+                ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+                ack_wait: Duration::from_secs(30),
+                rate_limit: 400,
+                ..Default::default()
+            })
+            .await
+            .expect("create rate-limited push consumer");
+        let mut deliveries = push.messages().await.expect("subscribe rate messages");
+        let first = tokio::time::timeout(Duration::from_secs(3), deliveries.next())
+            .await
+            .expect("first rate delivery timed out")
+            .expect("rate stream ended")
+            .expect("first rate delivery error");
+        assert_eq!(first.payload.as_ref(), b"a");
+        // Do not wait for the second delivery: it is selected and sleeping on
+        // its rate reservation. Give the maintenance tick time to persist the
+        // delivery that created the reservation, then stop the server.
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        drop(deliveries);
+        drop(push);
+        drop(stream);
+        drop(js);
+        drop(client);
+        running.shutdown().await;
+        let saved: PersistedFileState =
+            serde_json::from_slice(&std::fs::read(&snapshot).expect("read rate snapshot"))
+                .expect("decode rate snapshot");
+        let saved_consumer = &saved.streams["RATE"]
+            .consumers
+            .iter()
+            .find(|consumer| consumer.name == "R8")
+            .expect("saved R8");
+        assert_eq!(saved_consumer.rate_reserved_kind, Some(1));
+        assert_eq!(saved_consumer.rate_reserved_seq, 2);
+        assert!(saved_consumer.rate_wait_until_unix_ms.is_some());
+        assert!(saved_consumer.rate_tokens.is_some());
+        assert_eq!(saved_consumer.rate_bps, 400);
+        let reserved = saved_consumer
+            .rate_reserved_message
+            .as_ref()
+            .expect("saved reserved message");
+        assert_eq!(reserved.seq, 2);
+        assert_eq!(reserved.data.as_slice(), b"b");
         std::fs::remove_dir_all(base).unwrap();
     }
 }

@@ -3,6 +3,12 @@
 验证日期：2026-12-27（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.400.0（生产修复：自定义JSON快照持久化push限速预留状态）本轮记录
+
+- `PersistedFileConsumer`新增serde默认rate_tokens/rate_last_refill_unix_ms/rate_bps/rate_wait_until_unix_ms/rate_reserved_kind/seq/deliveries/message，旧v1缺字段兼容。persist序列化tokens/refill/rate/wait/reserved message本体；load恢复tokens/Instant/wait与JsMessage。dirty摘要新增tokens bits、bps、reservation与wait deadline，防仅设置预留但未交付的tick漏写。
+- 新增异步真实file push测试`rate_limit_reserved_message_is_persisted_for_restart`：公开Server::start File RATE max_message_size70，typed push R8 rate_limit400bps ack_wait30s，发布rate.a/b，收首条a后不等第二条交付，sleep200ms让tick持久化，关停读快照断言rate_reserved_kind Some1、seq2、wait_until/tokens Some、bps400、reserved_message seq2 data b。初版仅加持久化字段、dirty无rate摘要时实得reserved_kind None vs Some1，补dirty摘要后通过；尚未验证重启后交付顺序/时延/ACK或官方限速恢复。
+- 全量：原生Windows各目标 **43+0+6+15+8+20+17+288+3=400 passed/0 failed**；参考差分288/288、62.18s、**694 normalized events**；fmt、clippy通过。临时目录`F:\DSH-code\.tmp\native-s333-runtime`，独立store/新端口；全量早于manifest-only bump。仅原生Windows/官方exe无WSL/Kiri；仍自定义JSON非官方filestore/真实断电，**1.0未达到**。
+
 ## S46 新增自定义JSON快照持久化四图文档
 
 - 新增`docs/scenarios/S46-custom-json-snapshot-durability.md`：业务流程图（启动missing/valid/corrupt分支与后台revision保存）、逻辑流程图（maintenance tick before/after与persist fsync路径）、数据流程图（内存投影→PersistedFileState→tmp→rename→load）、时序图（官方async-nats客户端与候选公开Server::start，pull/push后台重投后直接读快照及真实重启恢复；明确官方filestore未作损坏/断电差分）。文档场景45→46、图224→228；无代码/测试/版本变化，不追记本纯文档提交CI。

@@ -1,8 +1,12 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-27（Asia/Shanghai）
-评估基线：`nats-rs v0.399.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.400.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.400.0 状态更新：自定义快照持久化push限速预留tokens/wait/reserved message（生产修复）
+
+- **生产修复**：PersistedFileConsumer新增rate_tokens/refill/rate_bps/wait_until/reserved kind/seq/deliveries/message可选默认字段；旧v1兼容。dirty revision摘要加入tokens bits/bps/reservation/wait deadline。真实file push R8 rate_limit400bps首交a后第二条b在限速等待中关停，快照实含reserved_kind1/seq2/wait_until/tokens/bps400/reserved_message payload b。首轮仅字段无dirty摘要时实得None，修复后Some。仅证明保存，未证明恢复后交付时序或官方差分；库单元42→43/总400/ref288/694。仍自定义JSON非官方filestore/真实断电，**1.0未达到**。
 
 ## v0.399.0 状态更新：push后台到期重投持久化扩展至真实重启恢复（仅测试）
 
@@ -484,7 +488,7 @@
 
 ## 执行门禁
 
-1. **当前已通过**：按更新约束仅使用当前实体机原生Windows；Rust原生测试 + 官方`async-nats 0.53.0`对官方`nats-server v2.15.4` Windows exe参考差分。本轮未用WSL/Kiri；证据在 `artifacts/verification/v0.399.0/`（历史版本的WSL/Kiri证据仅为历史记录）。
+1. **当前已通过**：按更新约束仅使用当前实体机原生Windows；Rust原生测试 + 官方`async-nats 0.53.0`对官方`nats-server v2.15.4` Windows exe参考差分。本轮未用WSL/Kiri；证据在 `artifacts/verification/v0.400.0/`（历史版本的WSL/Kiri证据仅为历史记录）。
 2. **1.0 前置**：补齐持久化、集群、完整 JetStream、完整账户安全/传输/配置与监控等 P0 能力，并用官方参考差分覆盖核心业务场景；在此之前不得把 `0.x` 或局部通过称为 1.0。
 3. **达到 1.0 后**：执行多语言官方客户端测试并修复暴露的问题；随后集中重构；之后执行性能 A/B 与各场景阈值，全部有干净可复现证据后再发布 `1.0.0`。
 4. 本评估不改变当前每轮的发布流程：保持 `0.x` 版本、代码/文档/标签同步、干净 WSL 验证、推送 GitHub。

@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.400.0] - 2026-12-27
+
+- **生产修复：自定义JSON快照持久化file push consumer限速预留状态**：`PersistedFileConsumer`新增带serde默认的`rate_tokens`、`rate_last_refill_unix_ms`、`rate_bps`、`rate_wait_until_unix_ms`、`rate_reserved_kind/seq/deliveries`、`rate_reserved_message`；旧v1快照缺字段按默认恢复。持久化写当前tokens/refill/rate/wait deadlines与选中消息本体（subject/seq/data/headers/time），恢复时从同格式字段重建`JsMessage`与Instant。解决等待限速预留时只保存delivered/pending、重启丢失选中消息与期限的问题。
+- **dirty检测扩展**：`js_file_delivery_revision`返回第4摘要，混入tokens bits、rate_bps、reserved kind/seq/deliveries、wait deadline，确保仅“选中消息并开始等待但还未交付”的tick也会写快照。
+- **新增真实file push限速测试**：`rate_limit_reserved_message_is_persisted_for_restart`公开Server::start File RATE max_msg_size70，真实async-nats typed push R8 rate_limit400bps、ack_wait30s；发布rate.a/b，收到首条a后不等待第二条交付，给tick时间关停读快照，断言reserved_kind=Some(1)、reserved_seq2、wait_until Some、tokens Some、rate_bps400、reserved_message seq2 payload b。初版只加持久化字段、dirty摘要未含限速时实得reserved_kind None而期望Some(1)，确认需同时修复检测。**本测试只证明等待中状态已保存，尚未证明重启后按期限恢复交付、限速更新/ACK混合或与官方差分**。
+- **验证与边界**：仅原生Windows/官方Windows exe，无WSL/Kiri；库单元42→43、总 **400**、ref288/694。仍是自定义JSON快照，非官方filestore/真实断电，**1.0未达到**。
+
 ## [0.399.0] - 2026-12-27
 
 - **扩展push后台重投持久化测试为真实重启恢复（仅测试，无新增生产改动）**：在`background_push_redelivery_is_persisted_before_shutdown`直接读取快照断言P1 delivered2/pending1/deliveries2后，用相同store_dir公开`Server::start`重启；async-nats typed恢复EVENTS/P1，断言delivered.consumer_sequence=2、num_ack_pending=1、num_redelivered=1后正常shutdown。把v0.396/v0.398 push路径持久化证据延伸至实际恢复API。无新增生产行为，库单元42/总399/ref288/694不变。

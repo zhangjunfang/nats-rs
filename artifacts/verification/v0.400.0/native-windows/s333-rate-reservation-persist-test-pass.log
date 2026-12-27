@@ -1,0 +1,15 @@
+cargo :    Compiling nats-rs v0.399.0 (F:\DSH-code\nats-rs)
+所在位置 行:1 字符: 145
++ ... o fmt --all;cargo test --lib rate_limit_reserved_message_is_persisted ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling na...H-code\nats-rs):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.37s
+     Running unittests src\lib.rs (target\debug\build\nats-rs/ef208c30b77706a9\out\nats_rs-ef208c30b77706a9.exe)
+
+running 1 test
+test server::persistence_failure_tests::rate_limit_reserved_message_is_persisted_for_restart ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 42 filtered out; finished in 0.25s
+
