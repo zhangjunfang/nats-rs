@@ -155,6 +155,7 @@ sequenceDiagram
 
 **明确未实现（不得宣称完整 WebSocket/监控 parity）**
 
+- Go `time.ParseDuration` 的带小数/负号时间字符串及 warning 语义未逐项实现：候选 `parse_duration` 只接受整数单位（ns/us/ms/s/m/h）与 `0`，负数/非法字符串直接报错；上游接受小数和负号，负值因 `> 0` 条件实际不覆盖全局。整数单位秒、`ms` 等已测格式及 `0` 回退已实现。
 - `websocket.advertise`、`advertise`、`ws_connect_urls`、集群拓扑与 leaf WebSocket 路径未实现；因此没有 `/varz.ws_connect_urls` 差分证据。
 - `WebsocketOptsVarz` 中 `advertise`、`tls_map`、`tls_pinned_certs`、`tls_ocsp_peer_verify`、`tls_cert_not_after` 对应配置能力未实现，候选不输出相应字段。
 - 配置热重载、动态调整 `ping_interval`、`disable_short_first_ping`、router/gateway/leaf 的心跳优先级未实现；当前只覆盖单节点 TCP/WebSocket 客户端。

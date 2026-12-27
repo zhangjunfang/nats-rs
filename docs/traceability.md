@@ -758,7 +758,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - Rust：`src/config.rs` `WebsocketConfig.ping_interval` 与 duration/整数秒解析；`src/server.rs` `run_client_session` 有效心跳选择、`websocket_varz_json`、`varz_json`、`ClientShared.is_websocket` 与 `connz_json` 的 `type:"websocket"`。
 - 图与说明：[S52-websocket-ping-interval-and-monitoring.md](scenarios/S52-websocket-ping-interval-and-monitoring.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
 - 验证：`tests/websocket.rs` 16→18 集成（WS 200ms 覆盖/TCP 60s 不提前、官方 async-nats 多次心跳后发布订阅、`/varz` websocket 对象与 `/connz` type/无布尔字段、官方进程 3 events 差分）；config 新增 1 单测；monitoring 原测试增加无 WS 配置时 `{}` 断言；库单元 58→59、总 439、参考差分 294/733；原生 Windows 全量通过，使用全新工作区干净 TEMP/TMP，无 WSL/Kiri。
-- 明确差异：仅单节点 TCP/WebSocket；`advertise`/`ws_connect_urls`、TLSMap/TLS 固定证书/OCSP 监控、leaf WebSocket、配置热重载与 `disable_short_first_ping` 未实现；`/varz` 只投影已实现字段，不伪造不存在字段；`/connz` 不加 websocket 布尔字段。不是完整 nats-server v2.15.4 1:1，1.0 未达到。
+- 明确差异：仅单节点 TCP/WebSocket；Go `parseDuration` 小数/负号时间字符串（候选仅整数单位、负值报错）未逐项实现；`advertise`/`ws_connect_urls`、TLSMap/TLS 固定证书/OCSP 监控、leaf WebSocket、配置热重载与 `disable_short_first_ping` 未实现；`/varz` 只投影已实现字段，不伪造不存在字段；`/connz` 不加 websocket 布尔字段。不是完整 nats-server v2.15.4 1:1，1.0 未达到。
 
 ## 非场景性的版本追踪
 
@@ -2117,4 +2117,4 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S50 图表补充（v0.415.0 WebSocket 认证覆盖与 Cookie）**：新增 [S50 WebSocket 专属认证覆盖、cookie 与 auth_timeout](scenarios/S50-websocket-auth-override-and-cookies.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 49→50、图 245→250；真实新增 config 单测 1 与 websocket 集成 4。
 - **S51 图表补充（v0.416.0 WebSocket permessage-deflate）**：新增 [S51 WebSocket permessage-deflate](scenarios/S51-websocket-permessage-deflate.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 50→51、图 250→255；真实新增 websocket 集成 2 与压缩单测 1。
 - **S52 图表补充（v0.417.0 WebSocket ping_interval 与监控投影）**：新增 [S52 WebSocket ping_interval 与监控投影](scenarios/S52-websocket-ping-interval-and-monitoring.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 51→52、图 255→260；真实新增 websocket 集成 2 与 config 单测 1。
-- **当前验证基线**：`nats-rs 0.417.0`；Rust 总 **439 passed / 0 failed**；参考差分 **294 passed / 0 failed，733 normalized events**（raw2 + official async-nats 292，S40–S325、S47–S52）；52 场景 / 260 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI 结果在版本记录后更新；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。
+- **当前验证基线**：`nats-rs 0.417.0`；Rust 总 **439 passed / 0 failed**；参考差分 **294 passed / 0 failed，733 normalized events**（raw2 + official async-nats 292，S40–S325、S47–S52）；52 场景 / 260 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 52149369400 与标签 `v0.417.0` run 52149375713 均成功；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。

@@ -10,7 +10,8 @@
 - 环境：原生 Windows（rustc/cargo 1.101.0），无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s439-runtime`。
 - 结果：库单元 59、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 18、main 0；总 **439 passed / 0 failed**；参考差分 **294 passed / 0 failed，733 normalized events**（raw2 + official async-nats 292，S40–S325、S47–S52）。fmt/clippy/release build 通过。
 - 证据：`artifacts/verification/v0.417.0/native-windows/`（all-rust-tests、fmt、clippy、release-build、native-environment）。
-- 边界：advertise/ws_connect_urls、TLSMap/TLS 固定证书/OCSP 监控字段、leaf WebSocket、配置热重载、disable_short_first_ping、JWT cookie/JWT/operator、permessage-deflate 参数协商/浏览器分帧/出站 flush 合并、MQTT/leaf-over-WS、官方 filestore/集群/多账户未实现；`/varz` 仅投影已实现字段，`/connz` 不伪造 websocket 布尔字段；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+- 托管CI核验：原生 Windows `main` run 52149369400、标签 `v0.417.0` run 52149375713 均 `completed successfully`（无 WSL/Kiri）；本机 release build 日志通过，`nats-rs 0.417.0` 二进制 3,895,296 字节。
+- 边界：Go `parseDuration` 小数/负号时间字符串（候选仅整数单位，负值报错）未逐项实现；advertise/ws_connect_urls、TLSMap/TLS 固定证书/OCSP 监控字段、leaf WebSocket、配置热重载、disable_short_first_ping、JWT cookie/JWT/operator、permessage-deflate 参数协商/浏览器分帧/出站 flush 合并、MQTT/leaf-over-WS、官方 filestore/集群/多账户未实现；`/varz` 仅投影已实现字段，`/connz` 不伪造 websocket 布尔字段；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.416.0（WebSocket permessage-deflate 压缩，S51）
 
