@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.367.0] - 2026-12-27
+
+- **S302 两个batch3/max_bytes waiter经两轮后仍保留末项与余预算（无生产代码改动）**：Memory WorkQueue JOBS默认policy durable W1，两raw JSON `batch3,max_bytes1000,expires60s`；jobs.one/two首轮first得one、second得two；jobs.three/four次轮first得three、second得four。各交付2/3条，分别保留扣减后的正字节预算和最后1条等待，无额外帧；最终delivered4/4、ackfloor0/0、ackpending4、num_pending0、num_waiting2。v0.366生产已匹配，**1 normalized event PASS**；只新增测试。
+- **验证与边界**：仅当前实体机原生Windows/官方Windows exe，无WSL/Kiri。Rust总 **372**（unit38、ref265）、参考差分 **265/671**（raw2 + official async-nats263，S40–S302）。未验证第三轮补齐/ACK重投、overflow/prioritized预算排序、复杂过期/heartbeat、no_wait、pin/423/timer及P0，**1.0未达到**。
+
 ## [0.366.0] - 2026-12-27
 
 - **S301 两个max_bytes waiter第二轮余预算不足的409状态/计数/移除官方差分（无生产代码改动）**：S300验证第二轮恰达零；本轮验证第二轮余不足。Memory WorkQueue JOBS默认policy durable W1两raw JSON `batch2,max_bytes110,expires60s`。首轮jobs.one/two每条计费54，各交一条后余58且还需1条；次轮jobs.three/four每条计费58，超出各waiter余预算2。参考/候选各自收到status409、description `Message Size Exceeds MaxBytes`、空payload、无ACK reply、Nats-Pending-Messages1、Nats-Pending-Bytes56并从等待队列移除；jobs.three/four保持未交付。最终delivered2/2、ackfloor0/0、ackpending2、num_pending2、num_waiting0，**1 normalized event PASS**；v0.365实现已匹配，本轮只新增测试与泛型helper状态快照字段。

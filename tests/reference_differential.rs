@@ -34345,6 +34345,62 @@ async fn s301_two_max_bytes_waiters_second_round_insufficient_budget_emit_oversi
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s302_two_batch3_max_bytes_waiters_remain_queued_after_two_rounds_official_nats_rs_client_reference_differential()
+ {
+    let Some((r, c)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s302");
+    let p = four_ports();
+    let payload = br#"{"batch":3,"max_bytes":1000,"expires":60000000000}"#;
+    let stage = "two_batch3_max_bytes_waiters_partial_after_two_rounds";
+    let a = run_official_workqueue_two_partial_batch_waiters_suite(
+        &r,
+        p[0],
+        p[1],
+        &dir.join("reference"),
+        stage,
+        payload,
+        true,
+    )
+    .await;
+    let b = run_official_workqueue_two_partial_batch_waiters_suite(
+        &c,
+        p[2],
+        p[3],
+        &dir.join("candidate"),
+        stage,
+        payload,
+        true,
+    )
+    .await;
+    let _ = std::fs::remove_dir_all(dir);
+    if a != b {
+        panic!("S302 mismatch: reference={a:#?} candidate={b:#?}");
+    }
+    assert_eq!(a[0]["first"]["subject"], "jobs.one");
+    assert_eq!(a[0]["first"]["payload"], "one");
+    assert_eq!(a[0]["second"]["subject"], "jobs.two");
+    assert_eq!(a[0]["second"]["payload"], "two");
+    assert_eq!(a[0]["first_extra"]["subject"], "jobs.three");
+    assert_eq!(a[0]["first_extra"]["payload"], "three");
+    assert_eq!(a[0]["first_extra"]["has_ack_reply"], true);
+    assert_eq!(a[0]["second_extra"]["subject"], "jobs.four");
+    assert_eq!(a[0]["second_extra"]["payload"], "four");
+    assert_eq!(a[0]["second_extra"]["has_ack_reply"], true);
+    assert_eq!(a[0]["consumer"]["delivered_stream"], 4);
+    assert_eq!(a[0]["consumer"]["delivered_consumer"], 4);
+    assert_eq!(a[0]["consumer"]["ack_floor_stream"], 0);
+    assert_eq!(a[0]["consumer"]["ack_floor_consumer"], 0);
+    assert_eq!(a[0]["consumer"]["num_ack_pending"], 4);
+    assert_eq!(a[0]["consumer"]["num_pending"], 0);
+    assert_eq!(a[0]["consumer"]["num_waiting"], 2);
+    eprintln!(
+        "S302 WorkQueue JOBS Memory default-policy durable pull W1. Two raw JSON batch3 max_bytes1000 expires60s waiters. jobs.one/two first round give first one and second two; jobs.three/four second round give first three and second four. Each has delivered2 of requested3 with separately reduced positive byte budget remaining1 and stays waiting. No extra frames; delivered4/4, ackfloor0/0, ackpending4, num_pending0, waiting2. Reference/candidate match: PASS (1 normalized event)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn s86_pull_waiting_request_official_nats_rs_client_reference_differential() {
     let Some((reference, candidate)) = reference_and_candidate() else {
         return;

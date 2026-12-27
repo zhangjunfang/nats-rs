@@ -3,6 +3,13 @@
 验证日期：2026-12-27（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.367.0（S302，batch3/max_bytes两waiter两轮后仍保留末项与余预算，无生产代码改动）本轮记录
+
+- **方式与范围**：仅当前实体机原生Windows/官方Windows exe；**未运行WSL、未使用Kiri**。只新增官方async-nats测试，**无生产src改动**；v0.366实现已匹配。
+- **S302参考差分**：默认policy WorkQueue JOBS W1两raw JSON `batch3,max_bytes1000,expires60s`；jobs.one/two首轮first得one、second得two；jobs.three/four次轮first得three、second得four。各交2/3条，分别保留扣减后的正字节预算与remaining1继续等待，无额外帧；最终delivered4/4、ackfloor0/0、ackpending4、num_pending0、waiting2，**1 normalized event PASS**；日志`native-windows/s302-pass.log`。
+- **原生全量**：完整`cargo test --all-targets --locked` **38+0+6+15+8+20+17+265+3 = 372 passed / 0 failed**，参考差分265/265（58.03s，真实官方Windows exe与候选debug exe），共**671 normalized events**；fmt、clippy all-targets `-D warnings`通过。证据`artifacts/verification/v0.367.0/native-windows/`；临时目录新建`F:\DSH-code\.tmp\native-s302-runtime`，独立store/新端口；全量在manifest-only 0.366.0→0.367.0之前。
+- **CI与边界**：CI继续windows-latest原生、线程2、官方Windows zip/exe双SHA256并上传v0.367.0证据；托管结果见最终报告。未验证第三轮补齐/ACK重投、overflow/prioritized完整预算排序、复杂过期/heartbeat、no_wait部分batch、取消断连、真实pin/423/timer及P0。**1.0未达到**；多语言/重构/性能后置门禁不启动。
+
 ## v0.366.0（S301，两个max_bytes waiter第二轮余量不足409/计数/移除，无生产代码改动）本轮记录
 
 - **执行方式与范围**：仅当前实体机原生Windows/官方Windows exe；**未运行WSL、未使用Kiri**。只新增官方async-nats测试并扩展helper状态快照，**无生产src改动**；v0.365实现已匹配。
