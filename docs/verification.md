@@ -5,6 +5,8 @@
 
 ## v0.411.0（生产增强：优雅shutdown退出前最终提交pending快照）
 
+- 托管CI补证：v0.411.0原生Windows推送run52124110091、标签run52124152531均completed successfully；未使用WSL/Kiri。托管runner通过优雅shutdown pending flush真实file SHUT测试与全部持久化/恢复/参考差分。无代码/计数/版本变化，不追记本次纯文档提交CI。
+
 - RunningServer新增shutdown_shared克隆；顶层任务join所有accept/monitor/maintenance任务后，若file_persist_pending为真调用persist_file_streams一次。正常无pending不写。覆盖请求路径写失败处退避中立即graceful shutdown时pending在任务退出后丢失的新缺口。未向客户端传播失败/回滚，不覆盖SIGKILL/断电。
 - 新异步test `graceful_shutdown_flushes_pending_failed_snapshot_write`：公开Server::start file SHUT，publish shut.one写快照；删快照/目录占路径，publish shut.two写失败ERR仍ACK；移除目录立即shutdown，读快照成功含2条无tmp。负控临时禁用flush（if false && pending）失败“read shutdown-flushed snapshot ... NotFound”，恢复生产实现后0.05s通过，有预期rename ERR日志。原生全量各目标 **46+0+6+15+8+20+17+288+3=403 passed/0 failed**；参考差分288/288、63.15s、**694 normalized events**；fmt、clippy通过。临时目录`F:\DSH-code\.tmp\native-s344-runtime`，独立store/新端口；全量早于manifest-only bump。库45→46/总403/ref288/694。仅原生Windows/官方exe无WSL/Kiri，仍自定义JSON非官方filestore/断电，**1.0未达到**。
 
