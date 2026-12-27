@@ -1,6 +1,6 @@
-# 架构与并发模型（v0.352.0）
+# 架构与并发模型（v0.353.0）
 
-> 当前增量为 S287：`js_parse_consumer_config`在解析/默认规范化末尾新增consumer priority配置验证：非none policy拒绝push；要求至少一个group；group非空、ASCII字母数字/-_/=且长度≤16；none policy拒绝非空groups与正`priority_timeout`。返回上游对应400/err_code/description（10178/10159/10161/10162/10196/10197），非法创建不得进入内存消费者表。未知policy枚举的Go反序列化文案、真实pin/423/timer、overflow预算调度仍未实现。S286/S285 typed overflow请求校验、S284–S273修复继续保留；no_wait/max_bytes/取消/多waiter公平、路由、多consumer、真实filestore与集群仍未实现。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
+> 当前增量为 S288：`js_parse_consumer_config`通过S287验证后，对`priority_policy=pinned_client`且`priority_timeout`缺失/0/负值写入上游`JsDefaultPinnedTTL=120_000_000_000ns`；正值保留，overflow等其它policy不写默认。参考/候选typed创建响应配置现已一致，但真实pin分配、Nats-Pin-Id/423、pinned timer及overflow/prioritized调度仍未实现。S287–S273配置/请求校验修复继续保留；no_wait/max_bytes/取消/断连/多waiter公平、路由、多consumer、真实filestore与集群仍未实现。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
 
 ## 模块
 

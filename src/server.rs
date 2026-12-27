@@ -3141,6 +3141,20 @@ fn js_parse_consumer_config(
             ));
         }
     }
+    if priority_policy == "pinned_client"
+        && config
+            .get("priority_timeout")
+            .and_then(Value::as_i64)
+            .unwrap_or(0)
+            <= 0
+    {
+        // normalizeConsumerConfig maps negative PinnedTTL to zero, then the
+        // pinned policy receives JsDefaultPinnedTTL (two minutes).
+        config.insert(
+            "priority_timeout".into(),
+            serde_json::json!(120_000_000_000u64),
+        );
+    }
     Ok((Value::Object(config), consumer_name))
 }
 
@@ -9446,6 +9460,37 @@ mod tests {
                     });
                 }
             }
+        }
+        for (config, expected_timeout) in [
+            (
+                serde_json::json!({"priority_policy":"pinned_client","priority_groups":["g"]}),
+                120_000_000_000u64,
+            ),
+            (
+                serde_json::json!({"priority_policy":"pinned_client","priority_groups":["g"],"priority_timeout":0}),
+                120_000_000_000u64,
+            ),
+            (
+                serde_json::json!({"priority_policy":"pinned_client","priority_groups":["g"],"priority_timeout":-1}),
+                120_000_000_000u64,
+            ),
+            (
+                serde_json::json!({"priority_policy":"pinned_client","priority_groups":["g"],"priority_timeout":1}),
+                1u64,
+            ),
+            (
+                serde_json::json!({"priority_policy":"overflow","priority_groups":["g"]}),
+                0u64,
+            ),
+        ] {
+            let payload = serde_json::json!({"config": config}).to_string();
+            let (parsed, _) =
+                js_parse_consumer_config("C1", None, payload.as_bytes()).expect("valid config");
+            assert_eq!(
+                parsed["priority_timeout"].as_u64().unwrap_or(0),
+                expected_timeout,
+                "Go pinned priority_timeout default for {config}"
+            );
         }
     }
 }

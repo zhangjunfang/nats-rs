@@ -1,8 +1,14 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-27（Asia/Shanghai）
-评估基线：`nats-rs v0.352.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.353.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.353.0 状态更新：修复pinned_client默认PinnedTTL未写入（S288）
+
+- **问题与修复**：上游`normalizeConsumerConfig`先将负PinnedTTL归一0，随后pinned policy且PinnedTTL==0设`JsDefaultPinnedTTL=2m`（JSON `priority_timeout`纳秒）；v0.352候选原样保留0/缺省/负值，创建响应报告0。`js_parse_consumer_config`在验证后对pinned_client且缺失/0/负timeout写`120_000_000_000`ns；正值保留，其它policy不写默认。**未实现**真实pin分配/423/timer，仅配置规范化。
+- **S288 官方 async-nats 参考差分**：Memory ORDERS typed pull durable P1 priority_policy PinnedClient、priority_groups[g]、priority_timeout留0。参考创建成功consumer_count1，返回config policy PinnedClient/groups[g]/priority_timeout120000000000ns；修复前v0.352报告0。修复后参考/候选一致，1 normalized event PASS；S280–S288定向9/9。
+- **验证与边界**：单测新增5个timeout规范化向量（pinned缺失/0/-1→120s、pinned正1ns保留、overflow不写默认），库单元总数保持38。Rust总 **358**（unit38、ref251）、参考差分 **251/657**（raw2 + official async-nats 249，S40–S288）。真实差分仅typed pinned默认0/配置投影；负/正边界仅单测；真实pin/423/timer与overflow调度及P0仍缺，**仍未达到1.0**；多语言/重构/性能后置门禁不变。
 
 ## v0.352.0 状态更新：修复消费者创建缺少priority配置验证（S287）
 
@@ -223,7 +229,7 @@
 
 **未达到 1.0 release；不创建 `v1.0.0` 标签或 release，继续 `0.x` 增量版本。**
 
-当前已对齐的是单节点内存子集和受限的 File storage 自定义JSON快照/计费/durable pull+push consumer 恢复子集，而不是 `nats-server v2.15.4` 的可替代实现。已通过官方 Rust `async-nats 0.53.0` 客户端的参考差分（S40–S287，248 个官方客户端 harness）证明已实现路径的协议/监控/状态机子集行为一致；但多个生产核心能力仍缺失，不能把子集零误差外推为全量 1:1。
+当前已对齐的是单节点内存子集和受限的 File storage 自定义JSON快照/计费/durable pull+push consumer 恢复子集，而不是 `nats-server v2.15.4` 的可替代实现。已通过官方 Rust `async-nats 0.53.0` 客户端的参考差分（S40–S288，249 个官方客户端 harness）证明已实现路径的协议/监控/状态机子集行为一致；但多个生产核心能力仍缺失，不能把子集零误差外推为全量 1:1。
 
 ## 门槛矩阵
 
@@ -244,7 +250,7 @@
 
 ## 执行门禁
 
-1. **当前已通过**：Rust 原生测试 + 官方 `async-nats 0.53.0` 对官方 `nats-server v2.15.4` 的参考差分；干净 WSL 环境每版重跑，证据在 `artifacts/verification/v0.352.0/summary.json`。
+1. **当前已通过**：Rust 原生测试 + 官方 `async-nats 0.53.0` 对官方 `nats-server v2.15.4` 的参考差分；干净 WSL 环境每版重跑，证据在 `artifacts/verification/v0.353.0/summary.json`。
 2. **1.0 前置**：补齐持久化、集群、完整 JetStream、完整账户安全/传输/配置与监控等 P0 能力，并用官方参考差分覆盖核心业务场景；在此之前不得把 `0.x` 或局部通过称为 1.0。
 3. **达到 1.0 后**：执行多语言官方客户端测试并修复暴露的问题；随后集中重构；之后执行性能 A/B 与各场景阈值，全部有干净可复现证据后再发布 `1.0.0`。
 4. 本评估不改变当前每轮的发布流程：保持 `0.x` 版本、代码/文档/标签同步、干净 WSL 验证、推送 GitHub。

@@ -3,6 +3,15 @@
 验证日期：2026-12-27（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.353.0（S288，修复pinned_client默认PinnedTTL未写入）本轮记录
+
+- **范围与代码**：上游`normalizeConsumerConfig`先将负PinnedTTL归一0，随后`if config.PriorityPolicy == PriorityPinnedClient && config.PinnedTTL == 0 { config.PinnedTTL = JsDefaultPinnedTTL }`，默认2m，JSON字段`priority_timeout`为纳秒。v0.352候选通过校验后保留缺失/0/负值，创建响应报告0。`js_parse_consumer_config`末尾现对pinned_client且timeout缺失/0/负写`120_000_000_000`ns；正值保留，其它policy不写默认。**未实现**真实pin分配、Nats-Pin-Id/423、timer/runtime，仅配置规范化值。
+- **S288 先失败后修复**：official `async-nats 0.53.0` Memory stream ORDERS，typed pull durable P1/explicit/instant/filter orders.*/`priority_policy=PinnedClient`/`priority_groups=["g"]`，typed `priority_timeout`保持0。参考创建成功、consumer_count1，返回config policy PinnedClient/groups[g]/priority_timeout `120000000000`ns；修复前v0.352的policy/groups/count一致但报告0。修复后参考/候选一致，**1 normalized event PASS**；S280–S288定向9/9；日志 `native-windows/s288-before-fix.log`、`s288-after-fix.log`。
+- **单测扩展**：现有Go对照单测新增5个timeout规范化向量：pinned缺省/0/-1→120s，pinned正值1ns保留，overflow+group不写超时；库单元总数保持38，日志 `native-windows/s288-pinned-timeout-unit.log`。
+- **原生 Windows 实体机回归**：rustc/cargo 1.101.0；源码经fmt/clippy all-targets `-D warnings` exit0后重建候选bin，完整 `cargo test --all-targets --locked` 各目标 **38+0+6+15+8+20+17+251+3 = 358 passed / 0 failed**，`reference_differential` 251/251（55.49s，真实启动官方Windows v2.15.4 exe与候选debug exe），共 **657 normalized events**。证据在 `artifacts/verification/v0.353.0/native-windows/`，临时运行目录 `F:\DSH-code\.tmp\native-s288-runtime`；原生全量在仅修改manifest版本0.352.0→0.353.0之前。
+- **干净 WSL 全量**：`wsl -d Ubuntu -- bash scripts/clean-rust-test.sh` exit0；独立空 `CARGO_HOME`/`CARGO_TARGET_DIR`/`TMP` 工作根 `/tmp/nats-rs-rust-clean.nw4DWL`，官方Linux参考二进制由缓存 `nats:2.15.4` Kiri官方镜像提取，SHA256 `4ef06dde54af54896b9ea41baf3a1a72ff45ef7de4f345ea73e7d9f987086e7c`，离线复用本地cargo registry。rustc/cargo 1.100.1；fmt、clippy all-targets `-D warnings`、version/docs check、release build、Rust全量 **358 passed / 0 failed**、官方参考差分 **251 passed / 0 failed / 657 normalized events**（S40–S288）通过。`summary.json` 记录 `clean_work_root_removed_on_exit:true`、`cleanup_exit_status:0`、`official_nats_rs_client_s288:pass`、`s288:1`；证据在 `artifacts/verification/v0.353.0/`。
+- **边界与门禁**：真实差分仅typed pinned默认0规范化及config投影；负值/正非零边界仅单测。真实pin分配、423 `Nats-Pin-Id`、timer/runtime、overflow/prioritized调度仍缺；no_wait/max_bytes/取消/断连/多waiter公平、路由、多consumer、File/TTL/流控、断电与集群未覆盖。**1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.352.0（S287，修复消费者创建缺少priority配置验证）本轮记录
 
 - **范围与代码**：上游`checkConsumerConfig`在metadata校验后要求非none `PriorityPolicy`拒绝push DeliverSubject（10178）、要求非空PriorityGroups（10159）、每组非空（10161）且匹配ASCII字母数字/`-_/=`、长度1–16（10162）；none policy拒绝非空groups（10196）与正PinnedTTL/priority_timeout（10197）。v0.351候选未验证：官方typed `priority_policy=overflow`且省略groups的创建被错误接受并实际建立消费者。`src/server.rs`新增`js_valid_priority_group_name`，并在`js_parse_consumer_config`末尾按上游顺序返回上述精确400/err_code/description，非法创建不进入内存消费者表。**仍未实现**未知policy字符串的Go反序列化文案及真实pin/overflow调度，本轮仅对齐配置验证分支。

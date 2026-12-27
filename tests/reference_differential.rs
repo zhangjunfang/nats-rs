@@ -22103,6 +22103,76 @@ async fn run_official_consumer_priority_config_rejection_suite(
     })]
 }
 
+async fn run_official_consumer_pinned_timeout_default_suite(
+    binary: &Path,
+    c: u16,
+    m: u16,
+    d: &Path,
+) -> Vec<Value> {
+    let mut child = Command::new(binary);
+    child
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &c.to_string(),
+            "-m",
+            &m.to_string(),
+            "--name",
+            "officialconsumerpinneddefault",
+            "--jetstream",
+            "--store_dir",
+            &d.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let _g = ChildGuard(
+        child
+            .spawn()
+            .unwrap_or_else(|e| panic!("start {}: {e}", binary.display())),
+    );
+    connect_with_timeout(c);
+    connect_with_timeout(m);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{c}"))
+        .await
+        .expect("connect");
+    let js = async_nats::jetstream::new(client);
+    let mut stream = js
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".into(),
+            subjects: vec!["orders.*".into()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("create stream");
+    let created: async_nats::jetstream::consumer::PullConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("P1".into()),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            filter_subject: "orders.*".into(),
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            priority_policy: async_nats::jetstream::consumer::PriorityPolicy::PinnedClient,
+            priority_groups: vec!["g".into()],
+            // Leave typed priority_timeout at its zero default.
+            ..Default::default()
+        })
+        .await
+        .expect("create pinned consumer");
+    let config = created.cached_info().config.clone();
+    let info = stream
+        .info()
+        .await
+        .expect("stream info after pinned create");
+    vec![json!({
+        "stage": "pinned_consumer_priority_timeout_default",
+        "priority_timeout_ns": config.priority_timeout.as_nanos().to_string(),
+        "priority_groups": config.priority_groups,
+        "priority_policy": format!("{:?}", config.priority_policy),
+        "consumers": info.state.consumer_count
+    })]
+}
+
 async fn run_official_workqueue_max_deliver_exhaust_suite(
     binary: &Path,
     c: u16,
@@ -32800,6 +32870,32 @@ async fn s287_overflow_policy_without_groups_rejected_at_consumer_creation_offic
     assert_eq!(a[0]["consumers"], 0);
     eprintln!(
         "S287 official async-nats typed pull PullConsumer create on stream ORDERS with priority_policy=overflow, priority_groups omitted: upstream validate rejects before consumer creation, so create_consumer is Err and stream consumers stays0. Candidate must return equivalent API error instead of creating a consumer. Reference/candidate match: PASS (1 normalized event)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s288_pinned_consumer_defaults_priority_timeout_to_two_minutes_official_nats_rs_client_reference_differential()
+ {
+    let Some((r, c)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s288");
+    let p = four_ports();
+    let a =
+        run_official_consumer_pinned_timeout_default_suite(&r, p[0], p[1], &dir.join("reference"))
+            .await;
+    let b =
+        run_official_consumer_pinned_timeout_default_suite(&c, p[2], p[3], &dir.join("candidate"))
+            .await;
+    let _ = std::fs::remove_dir_all(dir);
+    if a != b {
+        panic!("S288 mismatch: reference={a:#?} candidate={b:#?}");
+    }
+    assert_eq!(a[0]["priority_timeout_ns"], "120000000000");
+    assert_eq!(a[0]["priority_groups"], json!(["g"]));
+    assert_eq!(a[0]["consumers"], 1);
+    eprintln!(
+        "S288 official async-nats typed PullConsumer create on ORDERS creates durable P1 with priority_policy=PinnedClient, priority_groups=[g], and typed priority_timeout left zero. Upstream sets default pinned TTL to JsDefaultPinnedTTL=2m when pinned policy is used and value is zero, so returned consumer config has priority_timeout=120000000000ns and stream has consumers1. Candidate must normalize the default instead of reporting zero. Reference/candidate match: PASS (1 normalized event)"
     );
 }
 

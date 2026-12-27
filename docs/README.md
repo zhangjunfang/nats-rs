@@ -76,11 +76,11 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 
 ## 当前版本
 
-- Rust 包/标签：`v0.352.0`
+- Rust 包/标签：`v0.353.0`
 - 行为目标：`nats-server v2.15.4`
 - 上游提交：`0045630c9d65e23d6173642b071d4c5d78d0de87`
 - INFO 中 `version` 字段：`2.15.4`，表示该协议兼容目标；Rust 产物版本由 `nats-rs --version` 报告。
-- 当前增量 S287：修复消费者创建/解析缺少priority配置校验。官方typed `priority_policy=overflow`且未设置`priority_groups`时，上游返回 `400/10159 Setting PriorityPolicy requires at least one PriorityGroup to be set`且不创建consumer；修复前候选错误创建consumer_count1。现`js_parse_consumer_config`校验非none策略不得用于push、必须至少一组且组名1–16个字母数字/-_/=；none策略禁止groups和正priority_timeout，返回对应10178/10159/10161/10162/10196/10197错误。**真实pin/423/timer与overflow调度仍未实现**。保留S286未配置组拒绝、S285缺组、S284–S283请求校验、S282 heartbeat、S281 no_wait及S280–S273修复。依据、边界与计数见 [CHANGELOG](../CHANGELOG.md)、[就绪评估](release-1.0-readiness.md) 与 [追踪索引](traceability.md)。
+- 当前增量 S288：修复`pinned_client`消费者未写入上游默认PinnedTTL。typed `priority_policy=PinnedClient`/groups[g]且priority_timeout留0时，参考返回`priority_timeout=120000000000`ns并成功创建consumer1；修复前候选报告0。现解析器将pinned缺失/0/负值规范化为120s，正值保留，非pinned不写入。**真实pin/423/timer与overflow调度仍未实现**，本轮仅对齐配置默认值。保留S287创建/解析校验、S286/S285请求校验、S284–S273修复。依据、边界与计数见 [CHANGELOG](../CHANGELOG.md)、[就绪评估](release-1.0-readiness.md) 与 [追踪索引](traceability.md)。
 - 历史逐版本 File consumer、retention、WorkQueue 与快照改动及边界以 [CHANGELOG](../CHANGELOG.md) 和各版验证证据为准；当前基线见文首版本与 [traceability.md](traceability.md)。
 - v0.1.0 至 v0.51.0 的场景文档与验证证据仍在仓库历史及各自 `artifacts/verification/` 目录中保留。
 - 未实现范围与后续轮次计划见[验证与覆盖边界](verification.md#未实现范围)。

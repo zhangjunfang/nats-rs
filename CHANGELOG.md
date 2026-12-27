@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.353.0] - 2026-12-27
+
+- **修复pinned_client consumer未写入默认PinnedTTL（`src/server.rs`）**：上游`normalizeConsumerConfig`先把负PinnedTTL归一为0，随后`if config.PriorityPolicy == PriorityPinnedClient && config.PinnedTTL == 0 { config.PinnedTTL = JsDefaultPinnedTTL }`（`2m`）。JSON字段是`priority_timeout`（纳秒）。v0.352候选通过配置校验后原样保留0/缺省/负值，导致创建响应/consumer info报告`priority_timeout:0`；上游为`120000000000`ns。`js_parse_consumer_config`末尾现对pinned_client且缺失/0/负的priority_timeout写入120_000_000_000ns；正值保持，overflow等非pinned policy不写默认。**未实现**实际pin/423/timer行为，本轮只对齐配置规范化值。
+- **S288 官方 async-nats 参考差分**：官方typed pull `PullConfig`在Memory stream `ORDERS`创建durable `P1`，`priority_policy=PinnedClient`、`priority_groups=["g"]`，typed `priority_timeout`保留0默认。参考创建成功consumer_count1，返回config `priority_policy=PinnedClient`、groups[g]、`priority_timeout=120000000000`ns；修复前v0.352候选policy/groups/count相同但报告0。修复后参考/候选一致，**1 normalized event PASS**；S280–S288定向9/9。
+- **单测与计数**：现有Go对照单测新增5个priority_timeout规范化断言：pinned缺省/0/-1→120s、pinned正值1ns保留、overflow+group不写超时（保持0）；库单元总数保持38。Rust总 **358**（库单元38、reference differential250→251）、参考差分 **251/657**（raw2 + official async-nats 249，S40–S288）。
+- **边界与门禁**：真实差分仅typed pinned默认0规范化与info配置；负值/正非零默认边界仅单测。真实pin分配、Nats-Pin-Id/423、timer/runtime行为、overflow/prioritized调度仍缺；no_wait/max_bytes/取消/断连/多waiter公平、路由、多consumer、File/TTL/流控与集群未覆盖。**1.0仍未达到**，多语言矩阵、集中重构、性能A/B后置门禁不启动。
+
 ## [0.352.0] - 2026-12-27
 
 - **修复消费者创建/解析缺少priority配置验证（`src/server.rs`）**：上游`checkConsumerConfig`在metadata校验后要求：非none `PriorityPolicy`不能与push `DeliverSubject`共用（`10178 priority groups can not be used with push consumers`），且`PriorityGroups`非空（`10159 Setting PriorityPolicy requires at least one PriorityGroup to be set`）；每组不得为空（`10161 Group name cannot be an empty string`），并须匹配`^[a-zA-Z0-9/_=-]{1,16}$`（`10162 Valid priority group name must match A-Z, a-z, 0-9, -_/=)+ and may not exceed 16 characters`）。none policy下禁止非空`PriorityGroups`（`10196 consumer can not have priority groups when policy is none`）及正`priority_timeout`/PinnedTTL（`10197 PinnedTTL cannot be set when PriorityPolicy is none`）。候选`js_parse_consumer_config`完全缺少这些校验：官方typed `priority_policy=overflow`、未配置groups的创建被接受并实际建立消费者。现在解析器在校验末尾按上游顺序返回上述400/err_code/description错误；新增`js_valid_priority_group_name`（ASCII字母数字/-_/=，长度1–16）。**未实现**未知`priority_policy`字符串的Go反序列化错误文案、真实pin/overflow调度；仅对齐配置接受/拒绝分支。
