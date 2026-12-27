@@ -3,6 +3,11 @@
 验证日期：2026-12-27（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.382.0（S315，延迟-NAK不提前重投、到期redelivery恰耗尽max_bytes余预算，无生产代码改动）本轮记录
+
+- 仅原生Windows/官方Windows exe，无WSL/Kiri；无生产src改动。S315默认policy durable WQ W1 ack_wait30s，两raw JSON `batch2,max_bytes108,expires60s`。jobs.one/two首交各54余54 remaining1不ACK，向两reply发送`-NAK {"delay":300000000}`并flush。前200ms观察窗口无redelivery，快照nak_redelivery_before_delay双方false；到期各one/two redelivery带新ACK reply成本54恰耗尽预算并完成。delivered stream2/consumer4、ackfloor0/0、ackpending2、redelivered2、pending0、waiting0，**1 normalized event PASS**；日志`native-windows/s315-pass.log`。
+- helper新增nak_delay Option<Duration>（既有调用None，Some编码纳秒delay并提前观察），快照新增nak_redelivery_before_delay。原生全量各目标 **38+0+6+15+8+20+17+278+3=385 passed/0 failed**；参考差分278/278、59.83s、**684 normalized events**；fmt、clippy通过。临时目录`F:\DSH-code\.tmp\native-s315-runtime`，独立store/新端口；全量在manifest-only bump之前。新提交CI未等待；仅验证300ms JSON delay到期且恰耗尽，不覆盖到期超预算/delay字符串等、其他控制/priority/timers/no_wait/pin；**1.0未达到**。
+
 ## v0.381.0（S314，显式-NAK redelivery后batch3 waiter仍缺1项继续等待，无生产代码改动）本轮记录
 
 - 仅原生Windows/官方Windows exe，无WSL/Kiri；无生产src改动。S314默认policy durable WorkQueue W1 ack_wait30s，两raw JSON `batch3,max_bytes1000,expires60s`。jobs.one/two首交各一条不ACK；显式`-NAK`两原ACK reply并flush后立即redeliver原消息带新ACK reply，仍不ACK。每waiter已收2/3（原交+重投），保留正余预算与remaining1继续等待；最终delivered stream2/consumer4、ackfloor0/0、ackpending2、redelivered2、pending0、waiting2，**1 normalized event PASS**；日志`native-windows/s314-pass.log`。

@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.382.0] - 2026-12-27
+
+- **S315 延迟`-NAK`在delay期间不提前重投，到期redelivery恰好耗尽max_bytes余预算（无生产代码改动）**：默认policy durable WorkQueue W1 ack_wait30s，两raw JSON `batch2,max_bytes108,expires60s`。jobs.one/two首交各54余54、remaining1不ACK；客户端向两原ACK reply发送`-NAK {"delay":300000000}`并flush。前200ms观察窗口内两边均无redelivery；delay到期后各收到one/two redelivery带新ACK reply，计费54恰耗尽余54并完成，无额外状态。delivered stream2/consumer4、ackfloor0/0、ackpending2、redelivered2、pending0、waiting0。参考候选一致，**1 normalized event PASS**；v0.381生产已匹配，仅测试扩展与新增。
+- **测试改动**：generic helper增加`nak_delay: Option<Duration>`，既有调用None；Some将delay纳秒写入NAK JSON并先观察delay-100ms窗口是否异常提前，再等待redelivery。快照新增`nak_redelivery_before_delay`布尔，参考和候选均false。无生产src改动。
+- **验证与边界**：仅原生Windows/官方Windows exe，无WSL/Kiri。Rust总 **385**（unit38、ref278）、参考差分 **278/684**（raw2 + official async-nats276，S40–S315）。未验证delay到期后仍超余量、Go duration字符串/零/负delay/超大delay、ACK/TERM/INPROGRESS、混合waiter/priority/timers/no_wait/pin及P0，**1.0未达到**。
+
 ## [0.381.0] - 2026-12-27
 
 - **S314 batch3 waiter经显式`-NAK`redelivery后仍保留最后1项等待（无生产代码改动）**：默认policy durable WorkQueue W1 ack_wait30s，两raw JSON `batch3,max_bytes1000,expires60s`。jobs.one/two首交各一条不ACK；客户端向两原ACK reply显式`-NAK`并flush，立即触发各原消息redelivery（one/two，新ACK reply，仍不ACK）。每waiter已收到两次（原交+重投）但batch3仍需最后1条，分别保留扣减后的正字节预算并继续等待。最终delivered stream2/consumer4、ackfloor0/0、ackpending2、redelivered2、pending0、waiting2。参考/候选一致，**1 normalized event PASS**；v0.380生产已匹配，仅新增测试。
