@@ -2,7 +2,7 @@
 
 用户目标新增“测试客户端使用 https://github.com/nats-io/nats.rs”。本项目使用该仓库发布的官方 Rust 客户端 **`async-nats 0.53.0`**（crates.io `repository=https://github.com/nats-io/nats.rs`，`rust-version=1.89.0`）作为测试客户端，不改写/不复制客户端实现。
 
-> **最新状态（v0.357.0）**：官方 async-nats 定向参考差分已到 **S292 / 253 个官方客户端 harness**，加 2 个 raw Rust 差分共 **255 passed / 661 normalized events**；完整 Rust 目标 **362 passed / 0 failed**（库单元38）。S292用官方typed Overflow/groups[g] W1验证min_pending2在剩pending1时等待，发布jobs.three使pending2后交付原jobs.two并ACK；修复前候选提前交付jobs.two，修复后在等待阈值保存/重判后参考一致（1 event）。**本轮有生产代码修复**（Overflow MinPending等待）；仅单waiter长轮询路径，MinAckPending真实差分、多waiter cycle/公平、pin/423/timer仍未实现。修复与边界见 [release-1.0-readiness.md](release-1.0-readiness.md)、[traceability.md](traceability.md)、[CHANGELOG](../CHANGELOG.md)。下文 v0.43.0 起各节是历史增量记录，不是当前基线。
+> **最新状态（v0.358.0）**：官方 async-nats 定向参考差分已到 **S293 / 254 个官方客户端 harness**，加 2 个 raw Rust 差分共 **256 passed / 662 normalized events**；完整 Rust 目标 **363 passed / 0 failed**（库单元38）。S293用官方typed Overflow/groups[g] W1验证MinAckPending：ackpending2时min_ack_pending3等待，第二次plain交付jobs.three未ACK使ackpending3后等待请求交付jobs.four，最终delivered4/4/ackfloor0/0/ackpending4/pending0/waiting0；无生产src改动，真实多waiter cycle/公平、pin/423/timer仍未实现。修复与边界见 [release-1.0-readiness.md](release-1.0-readiness.md)、[traceability.md](traceability.md)、[CHANGELOG](../CHANGELOG.md)。下文 v0.43.0 起各节是历史增量记录，不是当前基线。
 
 ## 依赖与范围
 

@@ -22391,6 +22391,154 @@ async fn run_official_workqueue_overflow_min_pending_wait_suite(
     })]
 }
 
+async fn run_official_workqueue_overflow_min_ack_pending_wait_suite(
+    binary: &Path,
+    c: u16,
+    m: u16,
+    d: &Path,
+) -> Vec<Value> {
+    let mut child = Command::new(binary);
+    child
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &c.to_string(),
+            "-m",
+            &m.to_string(),
+            "--name",
+            "officialworkqueueoverflowackpending",
+            "--jetstream",
+            "--store_dir",
+            &d.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let _g = ChildGuard(
+        child
+            .spawn()
+            .unwrap_or_else(|e| panic!("start {}: {e}", binary.display())),
+    );
+    connect_with_timeout(c);
+    connect_with_timeout(m);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{c}"))
+        .await
+        .expect("connect");
+    let js = async_nats::jetstream::new(client.clone());
+    let stream = js
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "JOBS".into(),
+            subjects: vec!["jobs.*".into()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            retention: async_nats::jetstream::stream::RetentionPolicy::WorkQueue,
+            ..Default::default()
+        })
+        .await
+        .expect("create workqueue");
+    let mut w1: async_nats::jetstream::consumer::PullConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("W1".into()),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            filter_subject: "jobs.*".into(),
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            priority_policy: async_nats::jetstream::consumer::PriorityPolicy::Overflow,
+            priority_groups: vec!["g".into()],
+            ..Default::default()
+        })
+        .await
+        .expect("overflow W1");
+    official_publish(&js, "jobs.one", b"first-job").await;
+    official_publish(&js, "jobs.two", b"second-job").await;
+    official_publish(&js, "jobs.three", b"third-job").await;
+    official_publish(&js, "jobs.four", b"fourth-job").await;
+    let initial_inbox = client.new_inbox();
+    let mut initial_replies = client
+        .subscribe(initial_inbox.clone())
+        .await
+        .expect("subscribe initial plain pull");
+    client
+        .publish_with_reply(
+            "$JS.API.CONSUMER.MSG.NEXT.JOBS.W1",
+            initial_inbox,
+            bytes::Bytes::from_static(b"2"),
+        )
+        .await
+        .expect("publish initial plain pull batch2");
+    for expected in ["jobs.one", "jobs.two"] {
+        let message = tokio::time::timeout(Duration::from_millis(800), initial_replies.next())
+            .await
+            .expect("initial batch message timed out")
+            .expect("initial batch ended early");
+        assert_eq!(message.subject.to_string(), expected);
+    }
+    // Both initial deliveries remain unacked, so ack-pending count is two.
+    let inbox = client.new_inbox();
+    let mut replies = client
+        .subscribe(inbox.clone())
+        .await
+        .expect("subscribe min_ack_pending inbox");
+    client.flush().await.expect("flush min_ack_pending inbox");
+    client
+        .publish_with_reply(
+            "$JS.API.CONSUMER.MSG.NEXT.JOBS.W1",
+            inbox,
+            bytes::Bytes::from_static(br#"{"batch":1,"group":"g","min_ack_pending":3}"#),
+        )
+        .await
+        .expect("publish min_ack_pending request");
+    client.flush().await.expect("flush min_ack_pending request");
+    let snapshot = |message: &async_nats::Message| {
+        json!({
+            "subject": message.subject.to_string(),
+            "payload": String::from_utf8_lossy(&message.payload).into_owned(),
+            "has_ack_reply": message.reply.is_some()
+        })
+    };
+    let early = tokio::time::timeout(Duration::from_millis(250), replies.next())
+        .await
+        .ok()
+        .flatten()
+        .as_ref()
+        .map(snapshot);
+    let late = if early.is_none() {
+        let second_inbox = client.new_inbox();
+        let mut second_replies = client
+            .subscribe(second_inbox.clone())
+            .await
+            .expect("subscribe second plain pull");
+        client
+            .publish_with_reply(
+                "$JS.API.CONSUMER.MSG.NEXT.JOBS.W1",
+                second_inbox,
+                bytes::Bytes::from_static(b"1"),
+            )
+            .await
+            .expect("publish second plain pull");
+        let second = tokio::time::timeout(Duration::from_millis(800), second_replies.next())
+            .await
+            .expect("second plain pull timed out")
+            .expect("second plain pull ended early");
+        assert_eq!(second.subject.to_string(), "jobs.three");
+        // Leave jobs.three unacked too: ack_pending is now three, so the
+        // waiting min_ack_pending=3 request can be served after cycling.
+        tokio::time::timeout(Duration::from_millis(800), replies.next())
+            .await
+            .ok()
+            .flatten()
+            .as_ref()
+            .map(snapshot)
+    } else {
+        None
+    };
+    let info = w1.info().await.expect("overflow W1 info");
+    vec![json!({
+        "stage": "overflow_min_ack_pending_waits_then_wakes_on_more_unacked",
+        "early_delivery": early,
+        "after_second_unacked_delivery": late,
+        "consumer": typed_consumer_snapshot(info)
+    })]
+}
+
 async fn run_official_workqueue_max_deliver_exhaust_suite(
     binary: &Path,
     c: u16,
@@ -33266,6 +33414,54 @@ async fn s292_overflow_min_pending_holds_request_until_more_pending_official_nat
     assert_eq!(a[0]["consumer"]["num_waiting"], 0);
     eprintln!(
         "S292 WorkQueue JOBS Memory typed Overflow W1 groups[g]. Publish jobs.one/jobs.two, take first via raw plain numeric pull and ACK it, leaving pending1. Send JSON min_pending2 group g batch1: threshold not met so request waits with no early delivery. Publish jobs.three to raise pending count to2, waking the waiter; upstream delivers already-pending jobs.two first (not the newly published jobs.three), ACK removes it and leaves jobs.three pending. Reference/candidate match: PASS (1 normalized event)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s293_overflow_min_ack_pending_holds_request_until_enough_unacked_official_nats_rs_client_reference_differential()
+ {
+    let Some((r, c)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s293");
+    let p = four_ports();
+    let a = run_official_workqueue_overflow_min_ack_pending_wait_suite(
+        &r,
+        p[0],
+        p[1],
+        &dir.join("reference"),
+    )
+    .await;
+    let b = run_official_workqueue_overflow_min_ack_pending_wait_suite(
+        &c,
+        p[2],
+        p[3],
+        &dir.join("candidate"),
+    )
+    .await;
+    let _ = std::fs::remove_dir_all(dir);
+    if a != b {
+        panic!("S293 mismatch: reference={a:#?} candidate={b:#?}");
+    }
+    assert_eq!(a[0]["early_delivery"], Value::Null);
+    assert_eq!(
+        a[0]["after_second_unacked_delivery"]["subject"],
+        "jobs.four"
+    );
+    assert_eq!(
+        a[0]["after_second_unacked_delivery"]["payload"],
+        "fourth-job"
+    );
+    assert_eq!(a[0]["after_second_unacked_delivery"]["has_ack_reply"], true);
+    assert_eq!(a[0]["consumer"]["delivered_stream"], 4);
+    assert_eq!(a[0]["consumer"]["delivered_consumer"], 4);
+    assert_eq!(a[0]["consumer"]["ack_floor_stream"], 0);
+    assert_eq!(a[0]["consumer"]["ack_floor_consumer"], 0);
+    assert_eq!(a[0]["consumer"]["num_ack_pending"], 4);
+    assert_eq!(a[0]["consumer"]["num_pending"], 0);
+    assert_eq!(a[0]["consumer"]["num_waiting"], 0);
+    eprintln!(
+        "S293 WorkQueue JOBS Memory typed Overflow W1 groups[g]. Publish jobs.one..four. Raw plain pull batch2 delivers jobs.one/two and leaves both unacked (ackpending2). Send JSON group g min_ack_pending3 batch1: reference holds with no early delivery despite jobs.three still pending. A second raw plain pull1 delivers jobs.three and leaves it unacked, raising ackpending to3; upstream cycles/serves the waiting request and delivers jobs.four. Final delivered4/4, ackfloor0/0, ackpending4, num_pending0, waiting0. Reference/candidate match: PASS (1 normalized event)"
     );
 }
 

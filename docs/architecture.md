@@ -1,6 +1,6 @@
-# 架构与并发模型（v0.357.0）
+# 架构与并发模型（v0.358.0）
 
-> 当前增量为 S292：Overflow pull waiter新增`min_pending/min_ack_pending/overflow_group`状态。`js_consumer_next`在阈值未满足时不投递，按既有等待/超时/heartbeat路径保留请求；消息触发service时用保存的阈值对照`js_consumer_num_pending`与活动ack pending重新判定，满足后交付已有待处理消息。当前仅单waiter长轮询MinPending路径有真实证据；前端被阈值阻塞时不会cycle到后续等待者，公平轮转/预算、MinAckPending真实差分、真实pin/423/timer仍未实现。S291–S273配置/投影/请求校验修复继续保留；no_wait/max_bytes/取消/多consumer/真实filestore/集群仍未实现。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
+> 当前增量为 S293：新增typed Overflow/groups[g]的`MinAckPending`真实参考差分：2条未ACK交付、jobs.three仍待投递时`min_ack_pending:3`等待；另一plain pull交付jobs.three不ACK使ackpending3，后台service重判后交付jobs.four。参考/候选一致，**无生产代码或架构改动**。该测试未让第二个请求进入等待队列，因此仍缺前端waiter阻塞时cycle/公平、阈值下降、no_wait组合、pin/423/timer/预算等；S292的MinPending修复及S291–S273继续保留。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
 
 ## 模块
 

@@ -3,6 +3,14 @@
 验证日期：2026-12-27（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.358.0（S293，Overflow MinAckPending阈值等待参考覆盖，无生产代码改动）本轮记录
+
+- **范围与结论**：本轮只新增官方typed Overflow `MinAckPending`正向阈值参考差分，**没有修改生产Rust源码**。验证v0.357已编码的ack pending阈值大门与未ACK交付增长后的唤醒。
+- **S293 官方 async-nats typed配置**：Memory WorkQueue JOBS typed Overflow W1 groups[g]；发布jobs.one..four；raw plain `"2"`交付jobs.one/two且都不ACK，ackpending2。发送JSON `{"batch":1,"group":"g","min_ack_pending":3}`：虽然jobs.three仍待投递，阈值未满足，250ms内不交付。第二条raw plain `"1"`交付jobs.three且不ACK，使ackpending3；后台service重判后等待请求交付jobs.four。最终delivered stream/consumer4、ack floor0/0、ackpending4、num_pending0、num_waiting0。参考/候选一致，**1 normalized event PASS**；日志 `native-windows/s293-min-ack-pending-regression.log`。
+- **原生 Windows 实体机回归**：rustc/cargo 1.101.0；`cargo test --all-targets --locked` 各目标 **38+0+6+15+8+20+17+256+3 = 363 passed / 0 failed**，`reference_differential` 256/256（55.97s，真实启动官方Windows v2.15.4 exe与候选debug exe），共 **662 normalized events**；fmt、clippy all-targets `-D warnings` exit0。生产源码与v0.357.0相同；原生全量运行在仅修改manifest版本0.357.0→0.358.0之前。证据在 `artifacts/verification/v0.358.0/native-windows/`，临时运行目录 `F:\DSH-code\.tmp\native-s293-runtime`。
+- **干净 WSL 全量**：`wsl -d Ubuntu -- bash scripts/clean-rust-test.sh` exit0；独立空 `CARGO_HOME`/`CARGO_TARGET_DIR`/`TMP` 工作根 `/tmp/nats-rs-rust-clean.Qm2O2U`，官方Linux参考二进制由缓存 `nats:2.15.4` Kiri官方镜像提取，SHA256 `4ef06dde54af54896b9ea41baf3a1a72ff45ef7de4f345ea73e7d9f987086e7c`，离线复用本地cargo registry。rustc/cargo 1.100.1；fmt、clippy all-targets `-D warnings`、version/docs check、release build、Rust全量 **363 passed / 0 failed**、官方参考差分 **256 passed / 0 failed / 662 normalized events**（S40–S293）通过。`summary.json` 记录 `clean_work_root_removed_on_exit:true`、`cleanup_exit_status:0`、`official_nats_rs_client_s293:pass`、`s293:1`；证据在 `artifacts/verification/v0.358.0/`。
+- **边界与门禁**：验证MinAckPending正向长轮询阈值与ackpending增长唤醒；第二请求直接交付，并未覆盖前端waiter阻塞时cycle到后续已入队请求。多waiter公平/预算、阈值下降、no_wait/expires组合、取消/断连、真实pin分配/423/timer、Prioritized轮转、路由、File/TTL/真实filestore、断电与集群未覆盖。**1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.357.0（S292，修复Overflow MinPending阈值等待）本轮记录
 
 - **范围与代码**：上游`nextWaiting`仅在Overflow请求`MinPending <= o.npc+1`（选中前待投递数）或`MinAckPending <= len(o.pending)`时交付，否则cycle保留。v0.356候选忽略阈值立即交付。`src/server.rs`为`JsPullWaiter`加入`min_pending/min_ack_pending/overflow_group`；`js_consumer_next`阈值未满足时不交付，按max_waiting/heartbeat规则入队；后续service将保存阈值带入重判。抽出`js_consumer_num_pending`并与ConsumerInfo计算复用。**仅单waiter长轮询MinPending正向阈值已验证**；MinAckPending已编码未真实差分，前端阻塞不会cycle后续合格waiter，公平轮转/预算、no_wait组合、取消断连、pin/423/timer仍未实现。

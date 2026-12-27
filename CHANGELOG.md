@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.358.0] - 2026-12-27
+
+- **S293 Overflow MinAckPending阈值等待官方参考差分（无生产代码改动）**：S292仅验证MinPending；本轮验证v0.357已编码但未真实差分的`MinAckPending`分支。Memory WorkQueue JOBS typed Overflow W1 groups[g]，发布jobs.one..four；raw plain batch2交付jobs.one/jobs.two且都不ACK，ackpending2。发送JSON `{"batch":1,"group":"g","min_ack_pending":3}`：虽然jobs.three仍待投递，但阈值3>ackpending2，参考250ms不交付。随后第二条raw plain `"1"`交付jobs.three且不ACK，使ackpending3；后台service重判后等待请求交付jobs.four。最终delivered stream/consumer均4、ack floor0/0、ackpending4、num_pending0、num_waiting0。v0.357候选匹配，**1 normalized event PASS**；本轮只加测试，无生产src改动。
+- **验证与计数**：Rust总 **363**（库单元38、reference differential255→256）、参考差分 **256/662**（raw2 + official async-nats 254，S40–S293）。
+- **边界与门禁**：验证`MinAckPending`正向长轮询阈值与ackpending增长后的唤醒；该场景第二请求直接交付，并未验证阻塞前端waiter时cycle到后续已入队请求。多waiter公平/预算、no_wait/expires组合、阈值下降、取消断连、pin分配/423/timer、Prioritized轮转、P0 File/TTL/集群等仍缺；**1.0仍未达到**，多语言矩阵、集中重构、性能A/B后置门禁不启动。
+
 ## [0.357.0] - 2026-12-27
 
 - **修复Overflow消费者忽略MinPending阈值（`src/server.rs`，S292）**：上游`nextWaiting`在Overflow请求携带非零`MinPending`/`MinAckPending`时按反向条件决定是否投递：仅当`MinPending <= o.npc+1`（调用前交付循环已对当前选中新消息执行npc--，即选中前的待投递数量）或`MinAckPending <= len(o.pending)`时才满足；否则cycle并保留等待请求。v0.356候选接受请求后立即交付，即使只有1条待投递而请求`min_pending:2`。现`JsPullWaiter`保存`min_pending/min_ack_pending/overflow_group`；`js_consumer_next`在Overflow阈值未满足时不交付，按既有max_waiting/heartbeat规则入队，并在后续消息触发service时用已保存阈值重新判定。`js_consumer_num_pending`抽出与consumer info相同的待投递计数，避免两处算法漂移。

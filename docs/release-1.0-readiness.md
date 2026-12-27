@@ -1,8 +1,14 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-27（Asia/Shanghai）
-评估基线：`nats-rs v0.357.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.358.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.358.0 状态更新：Overflow MinAckPending阈值等待参考覆盖（S293，无生产代码改动）
+
+- **覆盖目标**：验证S292已编码但未真实差分的`MinAckPending`分支，以及未ACK交付增长后唤醒。
+- **S293 官方 async-nats 参考差分**：typed Overflow W1 groups[g]发布jobs.one..four；raw plain batch2交付jobs.one/two且都不ACK，ackpending2。JSON `min_ack_pending:3,group:"g",batch:1`：虽然jobs.three仍待投递，阈值3>2，250ms内不交付。第二条plain pull `"1"`交付jobs.three且不ACK，ackpending3；后台service后等待请求交付jobs.four。最终delivered4/4、ack floor0/0、ackpending4、num_pending0、num_waiting0。v0.357候选匹配，1 normalized event PASS。
+- **边界**：无生产src改动。Rust总 **363**（unit38、ref256）、参考差分 **256/662**（raw2 + official async-nats 254，S40–S293）。第二个请求直接交付，未覆盖前端阈值waiter阻塞时cycle/公平、阈值下降、no_wait/expires组合、pin/423/timer/预算及P0，**仍未达到1.0**；多语言/重构/性能后置门禁不变。
 
 ## v0.357.0 状态更新：修复Overflow MinPending阈值等待（S292）
 
@@ -253,7 +259,7 @@
 
 **未达到 1.0 release；不创建 `v1.0.0` 标签或 release，继续 `0.x` 增量版本。**
 
-当前已对齐的是单节点内存子集和受限的 File storage 自定义JSON快照/计费/durable pull+push consumer 恢复子集，而不是 `nats-server v2.15.4` 的可替代实现。已通过官方 Rust `async-nats 0.53.0` 客户端的参考差分（S40–S292，253 个官方客户端 harness）证明已实现路径的协议/监控/状态机子集行为一致；但多个生产核心能力仍缺失，不能把子集零误差外推为全量 1:1。
+当前已对齐的是单节点内存子集和受限的 File storage 自定义JSON快照/计费/durable pull+push consumer 恢复子集，而不是 `nats-server v2.15.4` 的可替代实现。已通过官方 Rust `async-nats 0.53.0` 客户端的参考差分（S40–S293，254 个官方客户端 harness）证明已实现路径的协议/监控/状态机子集行为一致；但多个生产核心能力仍缺失，不能把子集零误差外推为全量 1:1。
 
 ## 门槛矩阵
 
@@ -274,7 +280,7 @@
 
 ## 执行门禁
 
-1. **当前已通过**：Rust 原生测试 + 官方 `async-nats 0.53.0` 对官方 `nats-server v2.15.4` 的参考差分；干净 WSL 环境每版重跑，证据在 `artifacts/verification/v0.357.0/summary.json`。
+1. **当前已通过**：Rust 原生测试 + 官方 `async-nats 0.53.0` 对官方 `nats-server v2.15.4` 的参考差分；干净 WSL 环境每版重跑，证据在 `artifacts/verification/v0.358.0/summary.json`。
 2. **1.0 前置**：补齐持久化、集群、完整 JetStream、完整账户安全/传输/配置与监控等 P0 能力，并用官方参考差分覆盖核心业务场景；在此之前不得把 `0.x` 或局部通过称为 1.0。
 3. **达到 1.0 后**：执行多语言官方客户端测试并修复暴露的问题；随后集中重构；之后执行性能 A/B 与各场景阈值，全部有干净可复现证据后再发布 `1.0.0`。
 4. 本评估不改变当前每轮的发布流程：保持 `0.x` 版本、代码/文档/标签同步、干净 WSL 验证、推送 GitHub。
