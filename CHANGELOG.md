@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.404.0] - 2026-12-27
+
+- **继续去除持久化测试的固定sleep/过短观察窗口（仅测试，无生产改动）**：v0.403.0推送run52098836652成功，但标签run52098873350在另一单测`background_push_redelivery_is_persisted_before_shutdown`失败（check-run annotations可确认失败测试；nightly.link取完整artifact时返回500，完整panic文本未取到）。该测试及pull对应仍用固定sleep50ms等tick写完快照，首条/重投timeout3s/5s。新增`wait_for_persisted_consumer_delivery`：每10ms读原子替换自定义快照最多10s，等到JOBS/W1或EVENTS/P1 delivered_consumer_seq≥2才关停，取代sleep50ms；pull/push首交timeout3→8s、重投5→15s；rate快照等待5→10s。断言逻辑不变。
+- **验证与边界**：五个persistence_failure_tests通过2.47s；最终全量见本轮日志。仅测试稳定性改进，不新增生产能力/计数（库43/总400/ref288/694），不能由本地通过推断v0.404托管已通过。仍自定义JSON非官方filestore/断电，**1.0未达到**。
+
 ## [0.403.0] - 2026-12-27
 
 - **修复限速预留持久化测试对固定sleep的依赖（仅测试，无生产改动）**：v0.402.0托管标签run52097569837失败，失败日志`ci-rust-tests.log`显示rate_limit_reserved_message...断言reserved_kind None vs Some1；推送run52097546480通过。根因是测试收到首条后只sleep200ms就关停，托管runner负载下下一次维护tick可能尚未保存reservation，并非速率值断言或快照损坏。现rate_limit由400→100bps给等待/观测更长窗口；去掉固定sleep，改为≤5s每10ms读取原子替换后的快照，直到R8 rate_reserved_kind==Some1才继续关停；恢复交付timeout由3s→8s适配更低速率。断言rate_bps100，其余reserved seq2/payload b/tokens/wait、真实重启继续交付b/恢复计数、去字段旧v1兼容断言保留。

@@ -9808,6 +9808,36 @@ mod persistence_failure_tests {
     use super::*;
     use futures_util::StreamExt;
 
+    async fn wait_for_persisted_consumer_delivery(
+        snapshot: &std::path::Path,
+        stream: &str,
+        consumer: &str,
+        delivered_consumer_seq: u64,
+    ) -> PersistedFileState {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+        loop {
+            if let Ok(bytes) = std::fs::read(snapshot) {
+                if let Ok(saved) = serde_json::from_slice::<PersistedFileState>(&bytes) {
+                    if saved
+                        .streams
+                        .get(stream)
+                        .and_then(|stream| stream.consumers.iter().find(|c| c.name == consumer))
+                        .is_some_and(|consumer| {
+                            consumer.delivered_consumer_seq >= delivered_consumer_seq
+                        })
+                    {
+                        return saved;
+                    }
+                }
+            }
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "persisted {stream}/{consumer} delivery did not reach {delivered_consumer_seq} within 10s"
+            );
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+
     #[test]
     fn corrupt_or_unsupported_file_snapshot_refuses_startup_instead_of_silently_dropping_state() {
         let base = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -9965,7 +9995,7 @@ mod persistence_failure_tests {
             .await
             .expect("request first delivery");
         client.flush().await.expect("flush first request");
-        let first = tokio::time::timeout(Duration::from_secs(3), replies.next())
+        let first = tokio::time::timeout(Duration::from_secs(8), replies.next())
             .await
             .expect("first delivery timed out")
             .expect("first delivery stream closed");
@@ -9989,7 +10019,7 @@ mod persistence_failure_tests {
             .await
             .expect("request waiting delivery");
         client.flush().await.expect("flush waiting request");
-        let redelivered = tokio::time::timeout(Duration::from_secs(5), waiting_replies.next())
+        let redelivered = tokio::time::timeout(Duration::from_secs(15), waiting_replies.next())
             .await
             .expect("background redelivery timed out")
             .expect("waiting request stream closed");
@@ -10001,7 +10031,7 @@ mod persistence_failure_tests {
         // Do not issue another ConsumerInfo API call here: that API path
         // persists the whole state and would mask whether the background
         // redelivery itself triggered snapshot persistence.
-        tokio::time::sleep(Duration::from_millis(50)).await;
+        wait_for_persisted_consumer_delivery(&snapshot, "JOBS", "W1", 2).await;
         drop(waiting_replies);
         drop(replies);
         drop(consumer);
@@ -10102,7 +10132,7 @@ mod persistence_failure_tests {
             .expect("publish push event request")
             .await
             .expect("publish push event ack");
-        let first = tokio::time::timeout(Duration::from_secs(3), deliveries.next())
+        let first = tokio::time::timeout(Duration::from_secs(8), deliveries.next())
             .await
             .expect("first push delivery timed out")
             .expect("push delivery stream closed")
@@ -10112,7 +10142,7 @@ mod persistence_failure_tests {
         // Deliberately leave the first delivery unacked. The maintenance tick
         // must redeliver it and its dirty-state detection must save the new
         // delivered/pending projection for this push consumer too.
-        let redelivered = tokio::time::timeout(Duration::from_secs(5), deliveries.next())
+        let redelivered = tokio::time::timeout(Duration::from_secs(15), deliveries.next())
             .await
             .expect("background push redelivery timed out")
             .expect("push redelivery stream closed")
@@ -10125,7 +10155,7 @@ mod persistence_failure_tests {
                 .expect("push redelivery ack reply"),
             &first_reply
         );
-        tokio::time::sleep(Duration::from_millis(50)).await;
+        wait_for_persisted_consumer_delivery(&snapshot, "EVENTS", "P1", 2).await;
         drop(deliveries);
         drop(push);
         drop(stream);
@@ -10229,7 +10259,7 @@ mod persistence_failure_tests {
             .await
             .expect("create rate-limited push consumer");
         let mut deliveries = push.messages().await.expect("subscribe rate messages");
-        let first = tokio::time::timeout(Duration::from_secs(3), deliveries.next())
+        let first = tokio::time::timeout(Duration::from_secs(8), deliveries.next())
             .await
             .expect("first rate delivery timed out")
             .expect("rate stream ended")
@@ -10239,7 +10269,7 @@ mod persistence_failure_tests {
         // its rate reservation. Poll the atomically replaced snapshot until
         // the maintenance tick has persisted that reservation instead of
         // assuming a fixed sleep is enough on a loaded CI runner.
-        let persist_deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        let persist_deadline = tokio::time::Instant::now() + Duration::from_secs(10);
         let mut persisted_reservation = false;
         while tokio::time::Instant::now() < persist_deadline {
             if let Ok(bytes) = std::fs::read(&snapshot) {
@@ -10259,7 +10289,7 @@ mod persistence_failure_tests {
         }
         assert!(
             persisted_reservation,
-            "rate reservation was not persisted within 5s"
+            "rate reservation was not persisted within 10s"
         );
         drop(deliveries);
         drop(push);

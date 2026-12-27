@@ -3,6 +3,11 @@
 验证日期：2026-12-27（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.404.0（仅测试稳定化：pull/push持久化观测轮询快照，去除剩余固定sleep）
+
+- 托管v0.403：push run52098836652成功，tag run52098873350失败。check-run annotations/161094851698显示`background_push_redelivery_is_persisted_before_shutdown` FAILED；nightly.link artifact17972127374下载多次HTTP500，完整panic文本未获，故只确认失败测试，不把具体断言当已读到事实。
+- 针对该测试与pull对应固定sleep50ms/短timeout：新增test helper `wait_for_persisted_consumer_delivery(&snapshot,stream,consumer,2)`每10ms读快照最多10s直到delivered_consumer_seq≥2，再关停；pull/push首交timeout3→8s、重投5→15s；rate预留等待5→10s。断言不弱化，仅测试代码；五持久化单测本地通过2.47s。最终新独立runtime全量各目标 **43+0+6+15+8+20+17+288+3=400 passed/0 failed**；参考差分288/288、62.12s、**694 normalized events**；fmt、clippy通过。库43/总400/ref288/694不变；全量早于manifest-only bump。仅原生Windows/官方exe无WSL/Kiri；不预称v0.404托管通过，仍非官方filestore/断电，**1.0未达到**。
+
 ## v0.403.0（仅测试稳定化：托管v0.402标签失败后去除rate测试固定sleep）
 
 - 托管核验v0.402：push run52097546480成功，tag run52097569837失败。通过公开artifact（nightly.link打包zip）读取`native-windows/ci-rust-tests.log`确认`rate_limit_reserved_message_is_persisted_for_restart`在src:10256断言reserved_kind None vs Some1；推送/标签分别成败及同固定sleep显示测试对runner调度敏感。
