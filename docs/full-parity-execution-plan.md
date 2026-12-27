@@ -2,11 +2,12 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.413.0）
+## 已验证基线（v0.413.1）
 
 - Rust 测试 **420** 通过；参考差分 **290** 测试 / **707** normalized events；官方 async-nats harness **288** 个，S40–S325、S47、S48。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
 - 官方 reference 固定 nats-server v2.15.4，SHA256 `4ef06dde54af54896b9ea41baf3a1a72ff45ef7de4f345ea73e7d9f987086e7c`。
-- 原生 Windows 干净证据在 `artifacts/verification/v0.413.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s419-runtime`；无 WSL/Kiri）。
+- 原生 Windows 干净证据在 `artifacts/verification/v0.413.1/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s421-runtime`；无 WSL/Kiri）。
+- v0.413.1 仅修复 v0.413.0 托管 CI 暴露的既有 background push 持久化测试竞态（ack_wait 250ms→2s，快照轮询上限 10s→15s），生产代码不变；能力边界与 S48 里程碑相同。
 
 ### 里程碑（S48，单服务器/单账户 NKey 用户认证）
 

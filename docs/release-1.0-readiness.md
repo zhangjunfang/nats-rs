@@ -1,8 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-27（Asia/Shanghai）
-评估基线：`nats-rs v0.413.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.413.1`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.413.1 状态更新：测试竞态修复（无生产代码变化）
+
+- **问题**：托管 CI v0.413.0 `main` run 52133382427 的既有 `background_push_redelivery_is_persisted_before_shutdown` 失败（本地全量通过）。该测试 push consumer `ack_wait=250ms`，在“首次后台重投→轮询快照→清理客户端→graceful shutdown”窗口内可能发生第二次到期重投，测试却固定断言 delivered_consumer_seq=2 / pending.deliveries=2。
+- **修复**：仅测试代码将该测试 `ack_wait` 提高到 2s（仍验证一次 ack_wait 到期重投与持久化），`wait_for_persisted_consumer_delivery` 轮询上限 10s→15s；生产代码/协议/依赖/公开 API 未变化。定向测试连续 8 次通过（每次约 2.06–2.09s）。
+- **验证**：v0.413.1 原生 Windows 全量重新通过：库单元 52、授权 6、核心 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 6，总 **420 passed / 0 failed**；参考差分 **290 passed / 0 failed，707 normalized events**；48 场景 / 240 图。fmt/clippy/release 构建通过；全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s421-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.413.1/`。
+- **仍未达到 1.0**：能力边界与 v0.413.0 完全相同（NKey 单账户子集；JWT/operator/多账户/creds、NKey 其余身份、nonce 窗口、官方 filestore、集群/复制、完整协议/配置/监控等仍缺）；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.413.0 状态更新：单服务器/单账户 NKey 用户认证子集（生产新增 + 测试）
 

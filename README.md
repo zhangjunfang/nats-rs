@@ -1,10 +1,10 @@
 # nats-rs
 
-用 Rust 实现的 NATS 服务器，当前版本 `v0.413.0`，以
+用 Rust 实现的 NATS 服务器，当前版本 `v0.413.1`，以
 [`nats-server v2.15.4`](https://github.com/nats-io/nats-server/releases/tag/v2.15.4)
 （提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）为逐场景行为基线。
 
-> **范围声明**：`v0.413.0` 已实现并差分验证四十八个核心场景：发布订阅与 headers、
+> **范围声明**：`v0.413.1` 已实现并差分验证四十八个核心场景：发布订阅与 headers、
 > 简单/多用户/单账户 NKey 公钥用户认证（每连接 nonce + Ed25519 签名，`no_auth_user` 支持 NKey；JWT/operator/多账户/creds 未实现）、每用户 publish/subscribe allow/deny（含投递期 deny）、
 > 服务端 PING/PONG keepalive、最大连接数与每连接最大订阅数、TLS/mTLS 与 TLS handshake-first、
 > WebSocket 客户端传输（ws/wss、RFC 6455 握手/掩码/分片/Ping-Pong/Close、Nats-No-Masking；compression/origin/cookie 等外围选项未实现）、
@@ -23,7 +23,7 @@
 > `/subsz` 的 `$G` 统计与订阅详情（含内部导入投影、查询校验、过滤/分页）、`/jsz` JetStream 关闭投影与查询校验、
 > `/jsz` JetStream 开启的原始空账户投影与 Accounts/分页选项规则、
 > `/accountz` 与 `/subsz` 在 JetStream 开启的 `$G` 动态投影（普通应用主题；JS-on `$SYS` 参考内部统计异步漂移，不声明固定值）。
-> 历史逐版本的实现、修复、验证与边界说明以 [CHANGELOG.md](CHANGELOG.md) 和各版本 `artifacts/verification/v*/` 证据为准；[docs/traceability.md](docs/traceability.md) 提供 S220–S325 增量索引。当前基线为 `nats-rs 0.413.0`：Rust **420 passed / 0 failed**；参考差分 **290 passed / 0 failed，707 normalized events**（raw2 + official async-nats 288，S40–S325、S47、S48）；48 场景 / 240 图（[S45 redelivery 与 max_bytes 预算](docs/scenarios/S45-jetstream-redelivery-budget.md)、[S46 自定义JSON快照失败关闭/后台交付持久化](docs/scenarios/S46-custom-json-snapshot-durability.md)、[S47 WebSocket 传输](docs/scenarios/S47-websocket-transport.md)、新增 [S48 NKey 用户认证](docs/scenarios/S48-nkey-user-authentication.md)）。上述是官方 Rust 客户端定向差分子集，**不是 nats-server v2.15.4 完整 1:1，不是 1.0**。真实 filestore 格式与崩溃恢复、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+> 历史逐版本的实现、修复、验证与边界说明以 [CHANGELOG.md](CHANGELOG.md) 和各版本 `artifacts/verification/v*/` 证据为准；[docs/traceability.md](docs/traceability.md) 提供 S220–S325 增量索引。当前基线为 `nats-rs 0.413.1`：Rust **420 passed / 0 failed**；参考差分 **290 passed / 0 failed，707 normalized events**（raw2 + official async-nats 288，S40–S325、S47、S48）；48 场景 / 240 图（[S45 redelivery 与 max_bytes 预算](docs/scenarios/S45-jetstream-redelivery-budget.md)、[S46 自定义JSON快照失败关闭/后台交付持久化](docs/scenarios/S46-custom-json-snapshot-durability.md)、[S47 WebSocket 传输](docs/scenarios/S47-websocket-transport.md)、新增 [S48 NKey 用户认证](docs/scenarios/S48-nkey-user-authentication.md)）。上述是官方 Rust 客户端定向差分子集，**不是 nats-server v2.15.4 完整 1:1，不是 1.0**。真实 filestore 格式与崩溃恢复、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 > 它**不是**完整 `nats-server 2.15.4` 的替代品；集群/routes/gateways/leafnodes、JWT/operator/多账户、NKey 其余能力、MQTT、WebSocket 压缩/origin/cookie/专属认证、完整配置文件/热重载、监控投影等仍缺失或仅子集。总体 1:1 目标仍在后续轮次推进，当前不会把局部覆盖声称为全量等价。
 
 ## 已实现场景

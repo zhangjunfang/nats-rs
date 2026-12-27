@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.413.1] - 2026-12-27
+
+- **仅测试稳定性修复（无生产代码改动）**：托管 CI v0.413.0 `main` run 52133382427 在既有 `background_push_redelivery_is_persisted_before_shutdown` 失败；本地全量通过，根因是该测试 `ack_wait=250ms` 时从首次后台重投、轮询持久化快照、清理客户端到 graceful shutdown 的窗口内可能发生第二次到期重投，而断言固定为 delivered_consumer_seq=2/pending deliveries=2，属于测试竞态。将该测试 push consumer `ack_wait` 提高到 2s（仍保留一次 ack_wait 到期重投与持久化验证），并把 `wait_for_persisted_consumer_delivery` 轮询上限 10s→15s；生产代码、协议行为、依赖、公开 API 均未变化。
+- **验证**：定向测试连续 8 次通过（每次约 2.06–2.09s，无失败）；v0.413.1 原生 Windows 全量重新通过：库单元 52、授权 6、核心 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 6、main 0，总 **420 passed / 0 failed**；参考差分 **290 passed / 0 failed，707 normalized events**；48 场景 / 240 图。fmt/clippy/release build 通过；使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s421-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.413.1/native-windows/`。
+- **边界**：与 v0.413.0 相同的 NKey 用户认证子集（JWT/operator/多账户/creds、NKey 其余身份、nonce 窗口等未实现）；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.413.0] - 2026-12-27
 
 - **新增 NKey 用户认证（单服务器/单账户）**：`ServerConfig` 新增 `nkey_users: Vec<NkeyUserConfig>`，`authorization.users` 数组支持 `{ nkey: "U...", permissions... }` 条目；配置解析校验 U 类型公钥+CRC（`nkeys 0.4.5`）、拒绝同条目 `user`/`password`、应用 `default_permissions`、检测重复 NKey、`no_auth_user` 可指向已配置 NKey（原 users 校验兼容）；`auth_required()` 与新增 `requires_nonce()` 覆盖 NKey 配置。

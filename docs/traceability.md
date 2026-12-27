@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.413.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.413.1`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -725,9 +725,9 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 
 | 要求 | 实现/证据 |
 |---|---|
-| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.413.0`；`VERSION` 文件同步为 `0.413.0` |
+| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.413.1`；`VERSION` 文件同步为 `0.413.1` |
 | 上游目标版本 | `TARGET_NATS_VERSION="2.15.4"`，`INFO.version="2.15.4"` |
-| Git 标签 | `v0.413.0`（v0.1.0 至 v0.412.0 历史标签保留） |
+| Git 标签 | `v0.413.1`（v0.1.0 至 v0.413.0 历史标签保留） |
 | 变更记录 | [CHANGELOG.md](../CHANGELOG.md) |
 | 文档同步检查 | `scripts/check-version.sh` 校验 Cargo/VERSION/CHANGELOG/文档存在同一版本 |
 | 干净环境证据 | [verification.md](verification.md)；`artifacts/verification/v0.54.0/`；旧版本证据保留于各自版本目录 |
@@ -2074,4 +2074,4 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S46 图表补充（v0.393–v0.399自定义快照）**：[S46](scenarios/S46-custom-json-snapshot-durability.md) 含业务/逻辑/数据/时序四图，记录损坏快照失败关闭、公开Server::start传播、后台到期重投revision dirty保存，以及pull/push真实重启恢复验证；明确非官方filestore或断电兼容。文档场景45→46、图224→228。
 - **S47 图表补充（v0.412.0 WebSocket 传输）**：新增 [S47 WebSocket 传输](scenarios/S47-websocket-transport.md)，含业务流程图、逻辑流程图、数据流程图、nats-server v2.15.4 时序图与 nats-rs 时序图，及上游→Rust 对应表和已测/未测边界。S45/S46 同步拆分出独立的参考/候选时序图，使 47 个场景均为 5 图；文档场景 46→47、图 228→235。真实新增 `src/websocket.rs`、配置/监听器集成与 6 个集成/3 个单元测试；`scripts/check-version.sh` 场景数更新为 47。
 - **S48 图表补充（v0.413.0 NKey 用户认证）**：新增 [S48 NKey 用户认证](scenarios/S48-nkey-user-authentication.md)，含业务流程图、逻辑流程图、数据流程图、nats-server v2.15.4 时序图与 nats-rs 时序图，及上游→Rust 对应表和已测/未测边界。文档场景 47→48、图 235→240；真实新增 `src/nkey.rs`、`NkeyUserConfig`/`authenticate_connect`、`tests/nkey_auth.rs` 5 集成与 3 单测。
-- **当前验证基线**：`nats-rs 0.413.0`；Rust 总 **420 passed / 0 failed**；参考差分 **290 passed / 0 failed，707 normalized events**（raw2 + official async-nats 288，S40–S325、S47、S48）；48 场景 / 240 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。
+- **当前验证基线**：`nats-rs 0.413.1`；Rust 总 **420 passed / 0 failed**；参考差分 **290 passed / 0 failed，707 normalized events**（raw2 + official async-nats 288，S40–S325、S47、S48）；48 场景 / 240 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。v0.413.1 仅修复 v0.413.0 托管 CI 暴露的既有 background push 持久化测试竞态（ack_wait 2s、轮询上限 15s），生产代码不变；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。

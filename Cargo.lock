@@ -637,7 +637,7 @@ dependencies = [
 
 [[package]]
 name = "nats-rs"
-version = "0.413.0"
+version = "0.413.1"
 dependencies = [
  "async-nats",
  "base64",

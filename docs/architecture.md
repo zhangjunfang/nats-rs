@@ -1,6 +1,6 @@
-# 架构与并发模型（v0.413.0）
+# 架构与并发模型（v0.413.1）
 
-> 当前增量为 v0.413.0（S48）：新增单服务器/单账户 NKey 公钥用户认证子集，`ClientShared.nonce` 保存每连接 15 字符 INFO challenge，`src/nkey.rs` 使用 `nkeys 0.4.5` 校验 U 类型公钥与 Ed25519 签名，`config.rs::authenticate_connect` 统一 CONNECT nkey/sig/jwt 与既有 users/token/simple 认证顺序；`/connz?auth=1` 将 NKey 公钥投影为 authorized_user。JWT/operator/多账户/creds/NKey 其余身份未实现。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
+> 当前增量为 v0.413.1（S48）：v0.413.0 新增单服务器/单账户 NKey 公钥用户认证子集，`ClientShared.nonce` 保存每连接 15 字符 INFO challenge，`src/nkey.rs` 使用 `nkeys 0.4.5` 校验 U 类型公钥与 Ed25519 签名，`config.rs::authenticate_connect` 统一 CONNECT nkey/sig/jwt 与既有 users/token/simple 认证顺序；`/connz?auth=1` 将 NKey 公钥投影为 authorized_user。v0.413.1 仅测试竞态修复（background push 持久化测试 ack_wait/轮询超时），无生产架构变化。JWT/operator/多账户/creds/NKey 其余身份未实现。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
 
 ## 模块
 

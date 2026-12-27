@@ -10131,7 +10131,7 @@ mod persistence_failure_tests {
         consumer: &str,
         delivered_consumer_seq: u64,
     ) -> PersistedFileState {
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
         loop {
             if let Ok(bytes) = std::fs::read(snapshot) {
                 if let Ok(saved) = serde_json::from_slice::<PersistedFileState>(&bytes) {
@@ -10149,7 +10149,7 @@ mod persistence_failure_tests {
             }
             assert!(
                 tokio::time::Instant::now() < deadline,
-                "persisted {stream}/{consumer} delivery did not reach {delivered_consumer_seq} within 10s"
+                "persisted {stream}/{consumer} delivery did not reach {delivered_consumer_seq} within 15s"
             );
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
@@ -10435,7 +10435,11 @@ mod persistence_failure_tests {
                 durable_name: Some("P1".into()),
                 deliver_subject: "deliver.p1".into(),
                 ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
-                ack_wait: Duration::from_millis(250),
+                // Leave a wide window after the first redelivery so cleanup
+                // and graceful shutdown cannot race a second expiry on a
+                // loaded CI runner. The single redelivery still proves the
+                // maintenance-tick persistence path under test.
+                ack_wait: Duration::from_secs(2),
                 ..Default::default()
             })
             .await

@@ -3,6 +3,14 @@
 验证日期：2026-12-27（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.413.1（仅测试稳定性修复：background push 持久化测试竞态）
+
+- 背景：托管 CI v0.413.0 `main` run 52133382427 在既有 `background_push_redelivery_is_persisted_before_shutdown` 失败；本地该版本全量通过。根因是测试 push consumer `ack_wait=250ms` 时，从首次后台重投、轮询快照、清理客户端到 graceful shutdown 的窗口内可能再次到期重投，而断言固定要求 delivered_consumer_seq=2 / pending deliveries=2。
+- 修复（仅测试代码，生产 `src` 除测试模块外无改动）：该测试 `ack_wait` 250ms→2s（仍验证一次 ack_wait 到期重投与持久化），`wait_for_persisted_consumer_delivery` 轮询上限 10s→15s。定向测试连续 8 次通过（每次约 2.06–2.09s）。
+- 验证：v0.413.1 原生 Windows 全量重新通过：库单元 52、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 6、main 0，总 **420 passed / 0 failed**；参考差分 **290 passed / 0 failed，707 normalized events**（raw2 + official async-nats 288，S40–S325、S47、S48）；48 场景 / 240 图。fmt/clippy/release 构建通过；全新工作区干净 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s421-runtime`；无 WSL/Kiri。
+- 证据：`artifacts/verification/v0.413.1/native-windows/`（all-rust-tests、fmt、clippy、release-build、native-environment）。
+- 边界：与 v0.413.0 相同，仅 NKey 单账户用户认证子集；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.413.0（NKey 用户认证子集）
 
 - 代码：新增 `src/nkey.rs`（15 字符 base64url nonce、U 类型公钥校验、Ed25519 验签）；`src/config.rs` 新增 `NkeyUserConfig`、`nkey_users`、`requires_nonce`、`authenticate_connect` 与 `authorization.users[].nkey` 解析/default_permissions/重复 NKey/no_auth_user 校验；`src/server.rs` 在 `register_client` 生成 nonce、初始 INFO 携带 `nonce`（connect_info async INFO 不带）、CONNECT 合并 `nkey`/`sig`/`jwt` 字段、认证改走 `authenticate_connect`、`/connz` 投影 NKey 公钥。生产新增 `nkeys 0.4.5`，dev async-nats 增加 `nkeys` feature。

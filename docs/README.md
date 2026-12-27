@@ -80,11 +80,11 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 
 ## 当前版本
 
-- Rust 包/标签：`v0.413.0`
+- Rust 包/标签：`v0.413.1`
 - 行为目标：`nats-server v2.15.4`
 - 上游提交：`0045630c9d65e23d6173642b071d4c5d78d0de87`
 - INFO 中 `version` 字段：`2.15.4`，表示该协议兼容目标；Rust 产物版本由 `nats-rs --version` 报告。
-- 当前增量 v0.413.0（S48）：新增单服务器/单账户 NKey 公钥用户认证，`authorization.users` 支持 `nkey` 条目、权限/default_permissions、重复键校验与 `no_auth_user` NKey；每连接初始 INFO 下发 15 字符 base64url nonce，CONNECT `nkey`/`sig` 通过 `nkeys 0.4.5` 做 Ed25519 验签，`/connz?auth=1` 投影 NKey 公钥。官方 `async-nats 0.53.0` `with_nkey` 客户端通过，并与官方 nats-server v2.15.4 进程 9 个 normalized events 一致（info、pubsub、request-reply、connz、varz、缺失/错误签名、未知 NKey、错误 user/pass）。库单元 49→52，总 Rust 420，参考差分 290/707，48 场景/240 图。仅原生Windows/官方Windows exe，无WSL/Kiri。JWT/operator/多账户/creds、NKey 账户/服务端身份、nonce 窗口等其余能力未实现；**1.0 未达到**。依据、边界与计数见 [CHANGELOG](../CHANGELOG.md)、[就绪评估](release-1.0-readiness.md) 与 [追踪索引](traceability.md)。
+- 当前增量 v0.413.1（S48）：v0.413.0 新增单服务器/单账户 NKey 公钥用户认证，`authorization.users` 支持 `nkey` 条目、权限/default_permissions、重复键校验与 `no_auth_user` NKey；每连接初始 INFO 下发 15 字符 base64url nonce，CONNECT `nkey`/`sig` 通过 `nkeys 0.4.5` 做 Ed25519 验签，`/connz?auth=1` 投影 NKey 公钥。官方 `async-nats 0.53.0` `with_nkey` 客户端通过（TCP 与 WebSocket），并与官方 nats-server v2.15.4 进程 9 个 normalized events 一致（info、pubsub、request-reply、connz、varz、缺失/错误签名、未知 NKey、错误 user/pass）。v0.413.1 仅修复托管 CI 暴露的既有 background push 持久化测试竞态（ack_wait 2s、轮询上限 15s），生产代码不变。库单元 49→52，总 Rust 420，参考差分 290/707，48 场景/240 图。仅原生Windows/官方Windows exe，无WSL/Kiri。JWT/operator/多账户/creds、NKey 账户/服务端身份、nonce 窗口等其余能力未实现；**1.0 未达到**。依据、边界与计数见 [CHANGELOG](../CHANGELOG.md)、[就绪评估](release-1.0-readiness.md) 与 [追踪索引](traceability.md)。
 - 历史逐版本 File consumer、retention、WorkQueue 与快照改动及边界以 [CHANGELOG](../CHANGELOG.md) 和各版验证证据为准；当前基线见文首版本与 [traceability.md](traceability.md)。
 - v0.1.0 至 v0.51.0 的场景文档与验证证据仍在仓库历史及各自 `artifacts/verification/` 目录中保留。
 - 未实现范围与后续轮次计划见[验证与覆盖边界](verification.md#未实现范围)。
