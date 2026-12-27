@@ -1,0 +1,113 @@
+cargo :    Compiling nats-rs v0.364.0 (F:\DSH-code\nats-rs)
+所在位置 行:1 字符: 497
++ ... ts-rs.exe'; cargo test --test reference_differential s300_ -- --nocap ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling na...H-code\nats-rs):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 25.29s
+     Running tests\reference_differential.rs (target\debug\build\nats-rs/ea5f97566eada289\out\reference_differential-ea
+5f97566eada289.exe)
+
+running 1 test
+
+thread 's300_two_max_bytes_waiters_second_round_exact_budget_completion_official_nats_rs_client_reference_differential'
+ (11464) panicked at tests\reference_differential.rs:34253:9:
+S300 mismatch: reference=[
+    Object {
+        "consumer": Object {
+            "ack_floor_consumer": Number(0),
+            "ack_floor_stream": Number(0),
+            "ack_wait_ms": Number(30000),
+            "delivered_consumer": Number(2),
+            "delivered_stream": Number(2),
+            "durable_name": String("W1"),
+            "filter_subject": String("jobs.*"),
+            "inactive_threshold_ms": Number(0),
+            "name": String("W1"),
+            "num_ack_pending": Number(2),
+            "num_pending": Number(2),
+            "num_redelivered": Number(0),
+            "num_waiting": Number(0),
+            "push_bound": Bool(false),
+            "stream_name": String("JOBS"),
+        },
+        "empty_first": Null,
+        "empty_second": Null,
+        "first": Object {
+            "has_ack_reply": Bool(true),
+            "payload": String("one"),
+            "subject": String("jobs.one"),
+        },
+        "first_extra": Object {
+            "has_ack_reply": Bool(false),
+            "payload": String(""),
+            "subject": String("_INBOX.5UzDp91aCLQoxCQwXcVr1H"),
+        },
+        "second": Object {
+            "has_ack_reply": Bool(true),
+            "payload": String("two"),
+            "subject": String("jobs.two"),
+        },
+        "second_extra": Object {
+            "has_ack_reply": Bool(false),
+            "payload": String(""),
+            "subject": String("_INBOX.r3CCckFHlxF9fdJPMLa1gy"),
+        },
+        "stage": String("two_batch2_max_bytes_waiters_second_round_exact_budget"),
+    },
+] candidate=[
+    Object {
+        "consumer": Object {
+            "ack_floor_consumer": Number(0),
+            "ack_floor_stream": Number(0),
+            "ack_wait_ms": Number(30000),
+            "delivered_consumer": Number(2),
+            "delivered_stream": Number(2),
+            "durable_name": String("W1"),
+            "filter_subject": String("jobs.*"),
+            "inactive_threshold_ms": Number(0),
+            "name": String("W1"),
+            "num_ack_pending": Number(2),
+            "num_pending": Number(2),
+            "num_redelivered": Number(0),
+            "num_waiting": Number(0),
+            "push_bound": Bool(false),
+            "stream_name": String("JOBS"),
+        },
+        "empty_first": Null,
+        "empty_second": Null,
+        "first": Object {
+            "has_ack_reply": Bool(true),
+            "payload": String("one"),
+            "subject": String("jobs.one"),
+        },
+        "first_extra": Object {
+            "has_ack_reply": Bool(false),
+            "payload": String(""),
+            "subject": String("_INBOX.KwaNLM8ZksImFY5x42c2uP"),
+        },
+        "second": Object {
+            "has_ack_reply": Bool(true),
+            "payload": String("two"),
+            "subject": String("jobs.two"),
+        },
+        "second_extra": Object {
+            "has_ack_reply": Bool(false),
+            "payload": String(""),
+            "subject": String("_INBOX.gXqlMniyH2Ucxx1OjDPFyr"),
+        },
+        "stage": String("two_batch2_max_bytes_waiters_second_round_exact_budget"),
+    },
+]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test s300_two_max_bytes_waiters_second_round_exact_budget_completion_official_nats_rs_client_reference_differential ... FAILED
+
+failures:
+
+failures:
+    s300_two_max_bytes_waiters_second_round_exact_budget_completion_official_nats_rs_client_reference_differential
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 262 filtered out; finished in 1.51s
+
+error: test failed, to rerun pass `--test reference_differential`
