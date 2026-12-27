@@ -3,6 +3,11 @@
 验证日期：2026-12-27（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.375.0（S309，ACK超时redelivery消耗max_bytes余预算并完成，无生产代码改动）本轮记录
+
+- 仅原生Windows/官方Windows exe，无WSL/Kiri；无生产src改动。S309默认policy durable WorkQueue W1 ack_wait500ms，两raw JSON `batch2,max_bytes1000,expires60s`。jobs.one/two先各交first/second一条且不ACK，保留remaining1及余预算。约500ms后服务器redelivery各原消息（payload one/two、新ACK reply）给原waiter；计费消耗余预算并满足remaining1，两请求完成无额外终止状态。最终delivered stream2/consumer4、ackfloor0/0、ackpending2、redelivered2、pending0、waiting0，**1 normalized event PASS**。日志`native-windows/s309-pass.log`。
+- 泛型helper新增ack_wait Duration参数：既有S295..S308调用传30s不变；S309传500ms，helper等待服务器产生redelivery而非另发第三/四消息。原生全量各目标 **38+0+6+15+8+20+17+272+3=379 passed/0 failed**；参考差分272/272、59.21s、**678 normalized events**；fmt、clippy all-targets `-D warnings`通过（测试helper增加too_many_arguments局部允许）。证据`artifacts/verification/v0.375.0/native-windows/`，全量在manifest-only bump之前；临时目录`F:\DSH-code\.tmp\native-s309-ack-runtime`，独立store/新端口。新提交CI未等待；仅验证服务器ack_wait超时redelivery到仍等待的budget waiter，不覆盖显式NAK/ACK/TERM、重投超预算、priority/timers/no_wait/pin；**1.0未达到**。
+
 ## v0.374.0（S308，batch9/max_bytes两waiter两轮后各剩7条与余预算，无生产代码改动）本轮记录
 
 - 仅当前实体机原生Windows/官方Windows exe，未运行WSL/Kiri；无生产src改动。S308默认policy WorkQueue JOBS W1两raw JSON `batch9,max_bytes1000,expires60s`；两轮jobs.one..four轮转后各交2/9条，保留正余预算与remaining7继续等待；delivered4/4、ackfloor0/0、ackpending4、pending0、waiting2，**1 normalized event PASS**；日志`native-windows/s308-pass.log`。

@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.375.0] - 2026-12-27
+
+- **S309 两个max_bytes waiter在ACK等待超时后接收原未ACK消息的redelivery，消耗剩余预算并完成（无生产代码改动）**：默认policy durable WorkQueue W1，ack_wait500ms，两raw JSON `batch2,max_bytes1000,expires60s`。jobs.one/two各交first/second一条后均未ACK，分别剩1条及正字节预算；ACK等待超时后各收到自己原消息的redelivery（one/two，有新ACK reply），redelivery计费消耗余预算并满足remaining1，两waiter完成无额外终止状态。最终delivered stream2（不因redelivery推进）/consumer4、ackfloor0/0、ackpending2、num_redelivered2、pending0、waiting0。v0.374生产匹配，**1 normalized event PASS**。
+- **测试改动**：泛型两waiter helper增加ack_wait参数（既有S295..S308调用仍30s，行为不变）；S309用500ms触发服务器redelivery而非helper发布第三/四消息。无生产src改动。
+- **验证与边界**：仅原生Windows/官方Windows exe，无WSL/Kiri。Rust总 **379**（unit38、ref272）、参考差分 **272/678**（raw2 + official async-nats270，S40–S309）。本轮只验证服务器超时redelivery到仍等待的budget waiter与原pending计数；未验证显式NAK/ACK/TERM/WORKITEM等交互、重投超出余预算、priority排序/timers/no_wait/pin及P0，**1.0未达到**。
+
 ## [0.374.0] - 2026-12-27
 
 - **S308 两个batch9/max_bytes waiter两轮后各剩7条与余预算（无生产代码改动）**：默认policy WorkQueue JOBS W1两raw JSON `batch9,max_bytes1000,expires60s`；两轮jobs.one..four轮转后各交2/9条，保留正余预算与remaining7继续等待；delivered4/4、ackfloor0/0、ackpending4、pending0、waiting2。v0.373生产匹配，**1 normalized event PASS**；只新增测试。
