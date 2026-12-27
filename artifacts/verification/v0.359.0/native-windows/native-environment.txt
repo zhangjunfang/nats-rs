@@ -1,0 +1,23 @@
+verification=native Windows physical machine full test and S294 Overflow waiter cycle fix differential
+date_local=2026-12-27 Asia/Shanghai
+execution_policy=current physical machine native Windows only; NO WSL, NO Kiri used for this release verification
+host_os=
+Microsoft Windows NT 10.0.19045.0
+rustc=rustc 1.101.0 (4fe83d837 2026-12-22)
+cargo=cargo 1.101.0 (6b5fa4792 2026-12-16)
+reference=nats-server v2.15.4 official native Windows amd64 executable
+reference_archive_sha256=77775b4a249eaceb3c582c3332cd8861ad0588fbdfaef07107cacb8ab601530e
+reference_sha256=11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29
+candidate=target/debug/nats-rs.exe rebuilt from S294 production source
+manifest_note=native full and clippy ran before manifest-only 0.358.0 -> 0.359.0 bump; source/tests unchanged after fix verification
+temp_note=C:\Users\Administrator\AppData\Local\Temp rejected reference mkdir; fresh per-run F:\DSH-code\.tmp\native-s294-runtime used for TEMP/TMP; each differential starts isolated unique store dirs and fresh ports; no prior-store or config reuse
+all_tests=364 passed / 0 failed (lib 38, reference differential 257); final run 56.15s
+reference_differential=257 passed / 0 failed / 663 normalized events
+s270_s279_targeted=10 passed / 0 failed
+s280_s289_targeted=10 passed / 0 failed
+s290_s294_targeted=5 passed / 0 failed
+s294_before_fix=with two waiters min_pending5 then min_pending4, candidate at pending4 delivers neither; at pending6 serves first with jobs.a, second remains undelivered; ackfloor2/2 ackpending1
+s294_after_fix=at pending4 service cycles past blocked first and delivers jobs.a to second; first still blocked. After ACK a and publish e/f to pending5 first receives jobs.b. Final delivered3/3 ackfloor3/3 ackpending0 num_pending4 waiting0. 1 normalized event
+production_change=js_pull_overflow_waiter_blocked checks same threshold counts; js_service_pull_waiters rotates blocked front to back when queued>1, continues up to one full pass, restores order after full blocked pass, resets rotation count on delivery
+ci_change=.github/workflows/ci.yml now windows-latest, verifies official Windows zip and exe SHA256, runs native fmt/clippy/build/test and uploads this artifact directory
+boundaries=two overflow waiters batch1 complete delivery only; partial-batch overflow requeue fairness/budgets/sort, complex expiry/heartbeat, no_wait threshold combos, cancellation, real pin/423/timer, prioritized scheduling and P0 remain unimplemented
