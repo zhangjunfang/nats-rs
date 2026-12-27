@@ -3,6 +3,11 @@
 验证日期：2026-12-27（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.407.0（生产增强：失败快照写后台重试指数退避）
+
+- State新增file_persist_retry_at/failures；persist失败failures+1，delay100ms×2^(failures-1)上限5s设置retry_at；成功pending false/retry_atNone/failures0。维护tick仅pending且到期才自动重试，避免每10ms hammer；显式请求/tick变更触发仍可立即尝试。扩展rename失败单测断言失败retry_atSome/failures1、成功None/0，通过。未做真实后台tick退避后恢复端到端，不客户端传播/回滚。
+- 原生全量各目标 **44+0+6+15+8+20+17+288+3=401 passed/0 failed**；参考差分288/288、62.39s、**694 normalized events**；fmt、clippy通过。库44/总401/ref288/694；临时目录`F:\DSH-code\.tmp\native-s340-runtime`，独立store/新端口；全量早于manifest-only bump。仅原生Windows/官方exe无WSL/Kiri；仍自定义JSON非官方filestore/断电，**1.0未达到**。
+
 ## v0.406.0 托管CI补证：失败快照写pending重试标志增强与全量原生成功
 
 - v0.406.0原生Windows推送run52103570287、标签run52103599742均completed successfully；未使用WSL/Kiri。托管runner通过rename失败返回false后file_persist_pending true、成功persist后false的内部单测，以及其余持久化/恢复/参考差分全量。无代码/计数/版本变化；不追记本次纯文档提交CI。

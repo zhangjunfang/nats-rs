@@ -321,6 +321,9 @@ struct State {
     /// A failed write stays pending so maintenance retries even when no later
     /// delivery or API mutation changes the revision again.
     file_persist_pending: bool,
+    /// Bound repeated maintenance retries while storage remains unavailable.
+    file_persist_retry_at: Option<tokio::time::Instant>,
+    file_persist_failures: u32,
 }
 
 #[derive(Clone)]
@@ -517,6 +520,17 @@ impl State {
     fn persist_file_streams(&mut self) -> bool {
         let committed = self.persist_file_streams_inner();
         self.file_persist_pending = !committed;
+        if committed {
+            self.file_persist_failures = 0;
+            self.file_persist_retry_at = None;
+        } else {
+            self.file_persist_failures = self.file_persist_failures.saturating_add(1);
+            let exponent = self.file_persist_failures.saturating_sub(1).min(6);
+            let delay = Duration::from_millis(100)
+                .saturating_mul(1u32 << exponent)
+                .min(Duration::from_secs(5));
+            self.file_persist_retry_at = Some(tokio::time::Instant::now() + delay);
+        }
         committed
     }
 
@@ -5049,7 +5063,10 @@ async fn js_push_maintenance_loop(shared: Arc<ServerShared>, mut shutdown: watch
                 if expired
                     || inactive_removed
                     || file_delivery_changed
-                    || state.file_persist_pending
+                    || (state.file_persist_pending
+                        && state
+                            .file_persist_retry_at
+                            .is_none_or(|retry_at| tokio::time::Instant::now() >= retry_at))
                 {
                     state.persist_file_streams();
                 }
@@ -9852,12 +9869,16 @@ mod persistence_failure_tests {
         state.file_store_path = Some(snapshot.clone());
         assert!(!state.persist_file_streams());
         assert!(state.file_persist_pending);
+        assert!(state.file_persist_retry_at.is_some());
+        assert_eq!(state.file_persist_failures, 1);
         assert!(snapshot.is_dir());
         assert!(!snapshot.with_extension("json.tmp").exists());
         std::fs::remove_dir(&snapshot).unwrap();
         std::fs::write(&snapshot, b"old-snapshot").unwrap();
         assert!(state.persist_file_streams());
         assert!(!state.file_persist_pending);
+        assert!(state.file_persist_retry_at.is_none());
+        assert_eq!(state.file_persist_failures, 0);
         std::fs::remove_dir_all(base).unwrap();
     }
 

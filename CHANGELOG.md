@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.407.0] - 2026-12-27
+
+- **生产增强：失败快照写入的后台重试指数退避**：State新增`file_persist_retry_at: Option<Instant>`与`file_persist_failures`；persist失败累计失败数，等待100ms×2^(failures-1)上限5s后维护tick才自动重试；成功清除pending/retry_at并复位failures。显式ACK/API/publish路径或TTL/inactive/revision触发仍可立即尝试，不受后台retry_at限制。避免v0.406失败后每10ms无条件重试造成持续磁盘/日志压力。
+- **测试扩展**：rename失败单测断言失败时pending true、retry_at Some、failures1；随后成功persist断言pending false、retry_at None、failures0。未做真实后台tick等待退避后恢复的端到端测试；仍不向客户端传播错误/回滚。
+- **边界**：退避仅内存调度，持久化仍是自定义JSON，不保证官方filestore/断电；库单元44/总401/ref288/694不变；仅原生Windows/官方exe无WSL/Kiri，**1.0未达到**。
+
 ## [0.406.0] - 2026-12-27
 
 - **生产增强：失败的快照写入保留pending以便maintenance重试**：State新增`file_persist_pending`；`persist_file_streams`改为`&mut self`封装inner结果并设置`pending = !committed`（成功清除、失败保留）。持久化维护tick除expired/inactive/file_delivery_changed外，若pending为true也尝试persist；因此ACK/API/publish请求路径失败后即使之后没有新交付/revision变化，也会继续重试直到成功。同步修正State字段注释，不再声称每个mutation后都必然已写成功。
