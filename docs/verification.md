@@ -10,6 +10,7 @@
 - 环境：原生 Windows（rustc/cargo 1.101.0），无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s434-runtime`。
 - 结果：库单元 57、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 14、main 0；总 **433 passed / 0 failed**；参考差分 **292 passed / 0 failed，725 normalized events**（raw2 + official async-nats 290，S40–S325、S47–S50）。fmt/clippy/release build 通过。
 - 证据：`artifacts/verification/v0.415.0/native-windows/`（all-rust-tests、fmt、clippy、release-build、native-environment）。
+- 托管CI核验：原生 Windows `main` run 52143569666、标签 `v0.415.0` run 52143575774 均 `completed successfully`（无 WSL/Kiri）；本机 release build 日志通过，`nats-rs 0.415.0` 二进制约 3.82MB。
 - 边界：jwt_cookie/JWT/operator/creds 未实现（jwt_cookie 启动拒绝）；完整 RFC6265 cookie 语义、TLSMap/verify_and_map、allowed_connection_types/proxy_required/auth_callout、permessage-deflate、浏览器分帧/合并、ping_interval、advertise/connect_urls、监控 WebSocket 投影、MQTT/leaf-over-WS、官方 filestore/集群/多账户未实现；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.414.0（WebSocket Origin 校验与自定义响应头，S49）
