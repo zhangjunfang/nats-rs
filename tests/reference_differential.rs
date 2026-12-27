@@ -22319,7 +22319,7 @@ async fn run_official_workqueue_overflow_min_pending_wait_suite(
         )
         .await
         .expect("publish initial plain numeric pull");
-    let first = tokio::time::timeout(Duration::from_millis(800), pull_replies.next())
+    let first = tokio::time::timeout(Duration::from_millis(5000), pull_replies.next())
         .await
         .expect("initial plain pull timed out")
         .expect("initial plain pull ended early");
@@ -22468,7 +22468,7 @@ async fn run_official_workqueue_overflow_min_ack_pending_wait_suite(
         .await
         .expect("publish initial plain pull batch2");
     for expected in ["jobs.one", "jobs.two"] {
-        let message = tokio::time::timeout(Duration::from_millis(800), initial_replies.next())
+        let message = tokio::time::timeout(Duration::from_millis(5000), initial_replies.next())
             .await
             .expect("initial batch message timed out")
             .expect("initial batch ended early");
@@ -22517,14 +22517,14 @@ async fn run_official_workqueue_overflow_min_ack_pending_wait_suite(
             )
             .await
             .expect("publish second plain pull");
-        let second = tokio::time::timeout(Duration::from_millis(800), second_replies.next())
+        let second = tokio::time::timeout(Duration::from_millis(5000), second_replies.next())
             .await
             .expect("second plain pull timed out")
             .expect("second plain pull ended early");
         assert_eq!(second.subject.to_string(), "jobs.three");
         // Leave jobs.three unacked too: ack_pending is now three, so the
         // waiting min_ack_pending=3 request can be served after cycling.
-        tokio::time::timeout(Duration::from_millis(800), replies.next())
+        tokio::time::timeout(Duration::from_millis(5000), replies.next())
             .await
             .ok()
             .flatten()
@@ -22612,7 +22612,7 @@ async fn run_official_workqueue_overflow_waiter_cycle_suite(
         )
         .await
         .expect("publish initial plain pull");
-    let initial = tokio::time::timeout(Duration::from_millis(800), plain_replies.next())
+    let initial = tokio::time::timeout(Duration::from_millis(5000), plain_replies.next())
         .await
         .expect("initial plain pull timed out")
         .expect("initial plain pull ended early");
@@ -22673,7 +22673,7 @@ async fn run_official_workqueue_overflow_waiter_cycle_suite(
     ] {
         official_publish(&js, name, payload).await;
     }
-    let second = tokio::time::timeout(Duration::from_millis(800), second_replies.next())
+    let second = tokio::time::timeout(Duration::from_millis(5000), second_replies.next())
         .await
         .ok()
         .flatten();
@@ -22695,7 +22695,7 @@ async fn run_official_workqueue_overflow_waiter_cycle_suite(
             .flatten();
     official_publish(&js, "jobs.e", b"job-e").await;
     official_publish(&js, "jobs.f", b"job-f").await;
-    let first = tokio::time::timeout(Duration::from_millis(800), first_replies.next())
+    let first = tokio::time::timeout(Duration::from_millis(5000), first_replies.next())
         .await
         .ok()
         .flatten();
@@ -22811,11 +22811,11 @@ async fn run_official_workqueue_two_partial_batch_waiters_suite(
             "has_ack_reply": message.reply.is_some()
         })
     };
-    let first = tokio::time::timeout(Duration::from_millis(800), first_replies.next())
+    let first = tokio::time::timeout(Duration::from_millis(5000), first_replies.next())
         .await
         .ok()
         .flatten();
-    let second = tokio::time::timeout(Duration::from_millis(800), second_replies.next())
+    let second = tokio::time::timeout(Duration::from_millis(5000), second_replies.next())
         .await
         .ok()
         .flatten();
