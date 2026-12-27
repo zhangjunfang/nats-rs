@@ -1,0 +1,29 @@
+cargo :    Compiling nats-rs v0.361.0 (F:\DSH-code\nats-rs)
+所在位置 行:1 字符: 497
++ ... ts-rs.exe'; cargo test --test reference_differential s297_ -- --nocap ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling na...H-code\nats-rs):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 12.70s
+     Running tests\reference_differential.rs (target\debug\build\nats-rs/42b423c6e6e746ec\out\reference_differential-42
+b423c6e6e746ec.exe)
+
+running 1 test
+
+thread 's297_two_max_bytes_waiters_exhaust_budget_and_receive_oversize_status_official_nats_rs_client_reference_differe
+ntial' (12820) panicked at tests\reference_differential.rs:34081:9:
+assertion `left == right` failed: first pending bytes
+  left: String("30")
+ right: "18"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test s297_two_max_bytes_waiters_exhaust_budget_and_receive_oversize_status_official_nats_rs_client_reference_differential ... FAILED
+
+failures:
+
+failures:
+    s297_two_max_bytes_waiters_exhaust_budget_and_receive_oversize_status_official_nats_rs_client_reference_differential
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 259 filtered out; finished in 1.21s
+
+error: test failed, to rerun pass `--test reference_differential`

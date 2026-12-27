@@ -1,0 +1,23 @@
+verification=native Windows physical machine full test and S297 max_bytes exhaustion/oversize multi-waiter coverage
+date_local=2026-12-27 Asia/Shanghai
+execution_policy=current physical machine native Windows only; NO WSL, NO Kiri used for this release verification
+host_os=
+Microsoft Windows NT 10.0.19045.0
+rustc=rustc 1.101.0 (4fe83d837 2026-12-22)
+cargo=cargo 1.101.0 (6b5fa4792 2026-12-16)
+reference=nats-server v2.15.4 official native Windows amd64 executable
+reference_archive_sha256=77775b4a249eaceb3c582c3332cd8861ad0588fbdfaef07107cacb8ab601530e
+reference_sha256=11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29
+candidate=target/debug/nats-rs.exe built from unchanged v0.361.0 production source; NO src changes this round
+manifest_note=full native regression ran before manifest-only 0.361.0 -> 0.362.0 bump; production source unchanged, only S297 helper/test added; clippy/fmt ran after bump
+temp_note=C:\Users\Administrator\AppData\Local\Temp rejected reference mkdir; fresh per-run F:\DSH-code\.tmp\native-s297-runtime used for TEMP/TMP; each differential isolated unique store dirs and fresh ports
+all_tests=367 passed / 0 failed (lib 38, reference differential260); final full run 56.82s
+reference_differential=260 passed / 0 failed / 666 normalized events
+s297_result=PASS 1 normalized event; no production-code bug found or fixed
+s297_config=Memory WorkQueue JOBS default-policy durable W1, two raw JSON batch3 max_bytes130 expires60s waiters
+s297_flow=publish jobs.a..e (1-byte payloads): round-robin first gets a,c and second gets b,d; each message costs50, each waiter remains with30 bytes and pending messages1
+s297_oversize=jobs.e exceeds both budgets: each waiter receives status409 Message Size Exceeds MaxBytes empty payload no ACK reply Nats-Pending-Messages1 Nats-Pending-Bytes30 and is removed; jobs.e remains undelivered
+s297_final=delivered stream/consumer4, ackpending4, num_pending1, waiting0
+author_expectation_correction=initial test expected pending bytes18 copied from longer-subject orders.new scenario; probe observed both official reference and candidate30. Only assertion corrected to30; not a production difference.
+observation=validates S296 per-waiter byte accounting and oversize409 removal. Exact byte budget reaching zero without oversize, ACK/redelivery interactions, priority budgets/sorting, timers/heartbeat and pin remain unimplemented.
+ci_note=.github/workflows/ci.yml targets windows-latest, test threads2, uploads artifacts/verification/v0.362.0; hosted result recorded separately
