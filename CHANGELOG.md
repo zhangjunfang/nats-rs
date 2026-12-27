@@ -8,6 +8,7 @@
 - **观察校准**：zero delay无“delay前窗口”语义，初稿helper对Some(0)进入提前观察使参考已就绪消息被标为早投、候选未取到而异；双方实际状态一致。现仅在delay>100ms时启用提前窗口，zero delay正常等待；非生产缺陷。
 - **验证与边界**：仅原生Windows/官方Windows exe，无WSL/Kiri。Rust总 **387**（unit38、ref280）、参考差分 **280/686**（raw2 + official async-nats278，S40–S317）。未验证负/超大delay、Go duration字符串、ACK/TERM/INPROGRESS、混合waiter/priority/timers/no_wait/pin及P0，**1.0未达到**。
 - **托管CI核验**：v0.384.0原生Windows run52075680289、run52075691349均全部成功；未使用WSL/Kiri。本轮仅补CI结果文档，不另增版本或代码改动。
+- **图表文档补充**：新增 `docs/scenarios/S45-jetstream-redelivery-budget.md`，以业务流程图、逻辑流程图、数据流程图、参考 nats-server/候选 nats-rs 时序图和判定表描述 S309–S317 的已测 redelivery 与 max_bytes 预算子集；文档场景计数44→45、图220→224。仅文档同步，不增加测试/生产覆盖，不另增产品版本。
 
 ## [0.383.0] - 2026-12-27
 

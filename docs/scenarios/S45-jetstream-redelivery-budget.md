@@ -1,0 +1,152 @@
+# S45 JetStream durable pull：等待请求的 redelivery 与 `max_bytes` 精确预算
+
+**范围与依据**：S309–S317，官方 `async-nats 0.53.0` 对官方 `nats-server v2.15.4`
+Windows exe 与本仓库候选 exe 的参考差分。Memory WorkQueue `JOBS`，默认 policy，
+durable pull consumer `W1`。S309/S310 由 `ack_wait` 到期触发；S311 是到期后恰好耗尽；
+S312/S313 是显式立即 `-NAK`；S314 是重投后仍未满足 batch；S315/S316 是 JSON
+`delay` 300ms；S317 是 JSON `delay=0` 立即重投。本文描述已被这些差分证明的当前子集，
+不是完整 JetStream 规范或全量生产实现声明。
+
+## 1. 业务流程图
+
+```mermaid
+flowchart LR
+    A["两个已入队 pull waiter<br/>均需 batch 条且各有字节预算"] --> B["服务器发布 jobs.one / jobs.two<br/>每条首次交付计费"]
+    B --> C{"本轮 budget 是否可容纳该消息?"}
+    C -- "否" --> X["409 Message Size Exceeds MaxBytes<br/>带 pending 计数并移除该 waiter"]
+    C -- "是" --> D["交付原 subject/payload + 新 ACK reply<br/>扣费、remaining-1"]
+    D --> E{"remaining=0 或 budget=0?"}
+    E -- "是" --> F["该 waiter 正常完成并移除<br/>不额外发送终止状态"]
+    E -- "否" --> G["保留剩余预算与 remaining<br/>继续等待"]
+    G --> H{"消费者业务决定"}
+    H -- "暂不 ACK，等待超时" --> I["ack_wait 到期标记可重投"]
+    H -- "显式 -NAK" --> J{"delay"}
+    J -- "缺省或0" --> I
+    J -- ">0" --> K["delay 到期前不可重投<br/>到期后标记可重投"]
+    I --> L["下一次服务轮次优先取原未ACK消息<br/>不推进 stream delivered 序号"]
+    L --> M{"重投消息能否放入剩余预算?"}
+    M -- "是" --> N["带新 ACK reply 再次交付<br/>再扣费、remaining-1"]
+    N --> E
+    M -- "否" --> X
+```
+
+## 2. 逻辑流程图
+
+```mermaid
+flowchart TD
+    P["+ACK 回复收到控制载荷"] --> Q{"前缀/内容"}
+    Q -- "-NAK；可选 JSON delay 纳秒" --> R["pending.redeliver_at = now + max(0,delay)<br/>不删除 pending，不推进 ack_floor"]
+    R --> S{"delay == 0?"}
+    S -- "是" --> T["立即标记可重投"]
+    S -- "否" --> U["等待定时器/服务轮次到达到期时刻"]
+    Q -- "空 / +ACK / +OK" --> V["删除 pending；重算存储序列 ack_floor<br/>后续等待请求可继续被服务"]
+    Q -- "其他（本族未验证）" --> W["不在本族断言范围"]
+    T --> W1["服务 pull waiter"]
+    U --> W1
+    W1 --> Y{"队首 waiter 是否满足 batch/字节预算?"}
+    Y -- "否，非阻塞阈值原因" --> Z["本轮停止；随后请求不能越队"]
+    Y -- "是" --> AA["选择到期重投候选（优先于新消息）<br/>bounded by waiter remaining batch 与实际余量"]
+    AA --> AB["按候选完整计费大小计算<br/>subject+ACK reply+headers+payload"]
+    AB --> AC{"大小 > waiter 剩余字节?"}
+    AC -- "是" --> AD["409 状态；Nats-Pending-Messages=remaining<br/>Nats-Pending-Bytes=剩余预算；移除 waiter"]
+    AC -- "否" --> AE["扣减 waiter.remaining_bytes 与 remaining<br/>+1 delivered.consumer_seq；pending.deliveries+1"]
+    AE --> AF{"remaining==0?"}
+    AF -- "是" --> AG["正常完成，无额外状态帧"]
+    AF -- "否" --> AH["若还有未完成 waiter 则轮转保留<br/>否则继续等待；num_waiting 反映保留请求"]
+```
+
+## 3. 数据流程图
+
+```mermaid
+flowchart LR
+    subgraph REF["参考 nats-server v2.15.4（官方 Windows 进程）"]
+      RS["JOBS messages<br/>seq, subject,payload,headers"] --> RP["per-waiter budget<br/>remaining, remaining_bytes"]
+      RP --> RC["full delivery size<br/>= subject + generated ACK reply + headers + payload"]
+      RC --> RD["deliver / consume bytes"]
+      RD --> RM["ConsumerInfo<br/>delivered stream/consumer,<br/>ack_floor, ack_pending, redelivered,<br/>pending, waiting"]
+    end
+    subgraph CAND["候选 nats-rs（独立原生进程）"]
+      CS["JOBS messages<br/>相同字段语义"] --> CP["JsPullWaiter<br/>remaining, remaining_bytes"]
+      CP --> CC["js_consumer_next 计费<br/>含新 ACK reply 长度"]
+      CC --> CD["扣费并更新 pending/deliveries"]
+      CD --> CM["同形 ConsumerInfo 监控字段"]
+    end
+    IN["官方 async-nats 0.53.0<br/>raw JSON NEXT 请求 / -NAK 控制帧"] --> REF
+    IN --> CAND
+    RM --> EQ["规范化快照相等<br/>随机 inbox subject 归一化"]
+    CM --> EQ
+    EQ --> EV["S309–S317 各 1 normalized event PASS"]
+```
+
+数据不变量：原交付与 redelivery 共用同一 stream `seq` 与 pending 项；重投增加
+`delivered.consumer_seq` 与 `pending.deliveries`，不把 `delivered.stream_seq` 推进为新序号。
+`num_redelivered` 是已经重投的 pending 条数。S310/S313/S316 中超预算状态发出后，原消息仍
+`ackpending`，但不再有待交付 stream 消息，因此两边 `num_pending=0`。
+
+## 4. 时序图
+
+```mermaid
+sequenceDiagram
+    participant C as 官方 async-nats 测试客户端
+    participant R as nats-server v2.15.4（参考）
+    participant K as nats-rs（候选）
+    par 参考独立进程
+      C->>R: NEXT JOBS.W1 inbox1 batch B max_bytes M
+      C->>R: NEXT JOBS.W1 inbox2 batch B max_bytes M
+      C->>R: PUB jobs.one / jobs.two
+      R-->>C: one(seq1) → first；two(seq2) → second；各带 ACK reply
+      alt ACK 等待超时 S309/S310/S311
+        C->>R: 不 ACK，等待 ack_wait
+        R-->>C: 到期后各原消息可重投
+      else 立即显式 NAK S312/S313/S314
+        C->>R: 对两首交 reply PUB -NAK
+        R-->>C: 立即重投原 one/two（新 ACK reply）
+      else JSON delay=300ms S315/S316
+        C->>R: 对两首交 reply PUB -NAK {"delay":300000000}
+        Note over R: 前200ms窗口不重投；到期再重投
+        R-->>C: 到期后原 one/two（新 ACK reply）
+        C->>R: flush 后读取 extras，核对未提前
+      else JSON delay=0 S317
+        C->>R: 对两首交 reply PUB -NAK {"delay":0}
+        R-->>C: 立即重投原 one/two（新 ACK reply）
+      end
+      alt 重投可放入余预算 S311/S315/S317 及 S309 宽余量
+        R-->>C: 正常完成；无额外状态帧；delivered stream2/consumer4
+      else 重投超出余预算 S310/S313/S316
+        R-->>C: 409 Message Size Exceeds MaxBytes，pending headers，移除请求
+      else batch3 重投后仍缺1条 S314
+        R-->>C: 保持等待，num_waiting=2，redelivered=2
+      end
+    and 候选独立进程
+      C->>K: 同序、同载荷、同异步请求
+      K-->>C: one(seq1) → first；two(seq2) → second；各带 ACK reply
+      Note over K: 对应超时/NAK/delay分支按相同阶段处理
+      K-->>C: 同序重投原 one/two（新 ACK reply）
+      Note over K: 完成/409/继续等待的边界与参考规范化快照一致
+    end
+    C->>R: GET ConsumerInfo W1
+    C->>K: GET ConsumerInfo W1
+    R-->>C: 规范化状态与事件
+    K-->>C: 规范化状态与事件
+    Note over C,R,K: 比较前已规范化随机 inbox subject；每个S309–S317各记1 normalized event PASS
+```
+
+### 已覆盖的判定表
+
+| 测试 | 触发 | batch / max_bytes | 结果 |
+|---|---|---|---|
+| S309 | ack_wait 500ms | 2 / 1000 | 各重投原 one/two，余量足，正常完成；redelivered2 |
+| S310 | ack_wait 500ms | 2 / 60 | 首交后各余6，重投超限；409 pending1 bytes6，移除等待 |
+| S311 | ack_wait 500ms | 2 / 108 | 首交54余54，重投54恰尽；正常完成（107 双方409） |
+| S312 | 立即显式 -NAK | 2 / 108 | 同恰尽，不需等待；正常完成 |
+| S313 | 立即显式 -NAK | 2 / 60 | 同超余6；409 pending1 bytes6，移除等待 |
+| S314 | 立即显式 -NAK | 3 / 1000 | 原交+重投共2/3仍不满足；pending0 waiting2 redelivered2 |
+| S315 | -NAK delay300ms | 2 / 108 | 前200ms不提前；到期重投恰尽；正常完成 |
+| S316 | -NAK delay300ms | 2 / 60 | 前200ms不提前；到期超余6；409 pending1 bytes6 |
+| S317 | -NAK delay0 | 2 / 108 | 明确立即重投恰尽；正常完成 |
+
+### 限制
+
+上述图仅描述 S309–S317 的实际差分覆盖。未证明所有 redelivery 与新消息混合顺序、
+多 waiter 不同预算、ACK/TERM/INPROGRESS/+WPI、负/超大/Go duration delay、push consumer、
+真实持久盘崩溃恢复、其他 priority policy、路由/集群或通用性能。不得据此宣称全量 1:1 或 1.0。
