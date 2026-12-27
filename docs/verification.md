@@ -6,7 +6,7 @@
 ## v0.384.0（S317，JSON delay0 NAK立即redelivery恰好耗尽max_bytes余预算，无生产代码改动）本轮记录
 
 - 仅原生Windows/官方Windows exe，无WSL/Kiri；无生产src改动。S317默认policy durable WQ W1 ack_wait30s，两raw JSON `batch2,max_bytes108,expires60s`。首交one/two各54余54 remaining1不ACK；`-NAK {"delay":0}`并flush，双方立即redeliver原消息带新ACK reply不等30s，成本54恰耗尽余额并正常完成无额外状态。delivered stream2/consumer4、ackfloor0/0、ackpending2、redelivered2、pending0、waiting0，**1 normalized event PASS**；日志`native-windows/s317-pass.log`。
-- 观察校准：初稿helper对Some(0)进入提前窗口，参考已就绪redelivery被误标true而候选未取到false，实际消息/计数一致；现仅delay>100ms启用提前观察，zero delay正常等待，不属生产差异。原生全量各目标 **38+0+6+15+8+20+17+280+3=387 passed/0 failed**；参考差分280/280、60.10s、**686 normalized events**；fmt、clippy通过。临时目录`F:\DSH-code\.tmp\native-s317-runtime`，独立store/新端口；全量在manifest-only bump之前。新提交CI未等待；仅验证JSON zero delay立即重投恰耗预算，不覆盖负/超大delay/Go duration字符串/其他控制/priority/timers/no_wait/pin；**1.0未达到**。
+- 观察校准：初稿helper对Some(0)进入提前窗口，参考已就绪redelivery被误标true而候选未取到false，实际消息/计数一致；现仅delay>100ms启用提前观察，zero delay正常等待，不属生产差异。原生全量各目标 **38+0+6+15+8+20+17+280+3=387 passed/0 failed**；参考差分280/280、60.10s、**686 normalized events**；fmt、clippy通过。临时目录`F:\DSH-code\.tmp\native-s317-runtime`，独立store/新端口；全量在manifest-only bump之前。v0.384.0托管原生Windows run52075680289、run52075691349均全部成功，未使用WSL/Kiri；本轮仅补CI结果文档。仅验证JSON zero delay立即重投恰耗预算，不覆盖负/超大delay/Go duration字符串/其他控制/priority/timers/no_wait/pin；**1.0未达到**。
 
 ## v0.383.0（S316，延迟-NAK到期redelivery超出max_bytes余预算409/移除，无生产代码改动）本轮记录
 
