@@ -9,6 +9,7 @@
 - **错误响应细节修正**：`send_http_error` 不再写 `Connection: close`，与参考 nats-server v2.15.4 的 403 响应头一致（参考探测显示该头缺失）；仍会随后关闭连接。
 - **验证**：`tests/websocket.rs` 6→10 个集成测试：新增 same_origin 正向/端口/scheme/host 错配/无 Origin 用例；allowed_origins 默认与显式端口、错误端口/scheme/host、`Sec-Websocket-Origin` 回退、无 Origin；自定义 headers 101/403 与非法 header/Origin 启动失败；与官方 nats-server v2.15.4 Windows 进程 8 个 normalized events 差分（6 个 Origin 变体、legacy `Sec-Websocket-Origin`、官方 async-nats 无 Origin 发布订阅），并保留官方 async-nats 正常 ws/wss 路径。`src/websocket.rs` 新增 3 个单测、config 新增 1 个单测。库单元 52→56；总 Rust **428 passed / 0 failed**；参考差分 **291 passed / 0 failed，715 normalized events**（raw2 + official async-nats 289，S40–S325、S47、S48、S49）；49 场景 / 245 图。fmt/clippy/release build 通过；干净工作区 TEMP/TMP `F:\DSH-code\.tmp\native-s429-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.414.0/native-windows/`。
 - **边界**：WebSocket 专属认证覆盖 `authorization { user/pass/token/timeout }`、`no_auth_user`、user/pass/token cookie（JWT cookie 仍不支持）；`permessage-deflate` 压缩、浏览器分帧/出站合并、WebSocket ping_interval、advertise/connect_urls、监控 WebSocket 投影、MQTT/leaf-over-WS；Origin URL 复杂语义（IDNA/百分号编码/userinfo/路径）未逐字节兼容 Go；wss same-origin 默认 443 未做进程差分；配置错误文案为当前实现的清晰文本。**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+- **托管CI核验**：v0.414.0 原生 Windows `main` run 52139073508、标签 `v0.414.0` run 52139081954 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过新增 Origin/header 原始探测与官方 nats-server v2.15.4 进程差分等全部测试。本机 release 构建 `nats-rs 0.414.0` 通过，二进制约 3.80MB。仅记录 CI/构建，无新增版本/代码。
 
 ## [0.413.1] - 2026-12-27
 
