@@ -76,11 +76,11 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 
 ## 当前版本
 
-- Rust 包/标签：`v0.362.0`
+- Rust 包/标签：`v0.363.0`
 - 行为目标：`nats-server v2.15.4`
 - 上游提交：`0045630c9d65e23d6173642b071d4c5d78d0de87`
 - INFO 中 `version` 字段：`2.15.4`，表示该协议兼容目标；Rust 产物版本由 `nats-rs --version` 报告。
-- 当前增量 S297：新增两个`batch3,max_bytes130`waiter的预算耗尽/超限409官方差分。逐条发布jobs.a..e后a/c与b/d分别轮转给两个waiter，每个余30字节且还需1条；jobs.e超出两者预算，各自收到409 Message Size Exceeds MaxBytes、pending messages1/bytes30、无ACK reply并被移除，jobs.e未交付。**本轮无生产代码改动**，验证S296实现；仅当前实体机原生Windows/官方Windows exe，无WSL/Kiri。恰为零预算/ACK重投/优先策略/复杂心跳/过期/no_wait/pin仍未实现。依据、边界与计数见 [CHANGELOG](../CHANGELOG.md)、[就绪评估](release-1.0-readiness.md) 与 [追踪索引](traceability.md)。
+- 当前增量 S298：新增两个waiter `batch2,max_bytes54`恰好耗尽预算的官方边界差分。jobs.one payload one与jobs.two payload two每条计费54，轮转各交一条后预算恰为零、各自完成并移除，无额外终止状态或消息；delivered2/2、ackfloor0/0、ackpending2、pending0、waiting0。**本轮无生产代码改动**，验证S297生产已匹配；探测53为超限、56仍余预算等待、54恰为零，均参考/候选一致。仅当前实体机原生Windows/官方Windows exe，无WSL/Kiri。ACK重投/优先策略/复杂心跳/过期/no_wait/pin仍未实现。依据、边界与计数见 [CHANGELOG](../CHANGELOG.md)、[就绪评估](release-1.0-readiness.md) 与 [追踪索引](traceability.md)。
 - 历史逐版本 File consumer、retention、WorkQueue 与快照改动及边界以 [CHANGELOG](../CHANGELOG.md) 和各版验证证据为准；当前基线见文首版本与 [traceability.md](traceability.md)。
 - v0.1.0 至 v0.51.0 的场景文档与验证证据仍在仓库历史及各自 `artifacts/verification/` 目录中保留。
 - 未实现范围与后续轮次计划见[验证与覆盖边界](verification.md#未实现范围)。

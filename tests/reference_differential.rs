@@ -34094,6 +34094,58 @@ async fn s297_two_max_bytes_waiters_exhaust_budget_and_receive_oversize_status_o
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s298_two_waiters_exact_max_bytes_budget_complete_without_terminal_status_official_nats_rs_client_reference_differential()
+ {
+    let Some((r, c)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s298");
+    let p = four_ports();
+    let payload = br#"{"batch":2,"max_bytes":54,"expires":60000000000}"#;
+    let stage = "two_batch2_exact_max_bytes_budget_completes_waiters";
+    let a = run_official_workqueue_two_partial_batch_waiters_suite(
+        &r,
+        p[0],
+        p[1],
+        &dir.join("reference"),
+        stage,
+        payload,
+    )
+    .await;
+    let b = run_official_workqueue_two_partial_batch_waiters_suite(
+        &c,
+        p[2],
+        p[3],
+        &dir.join("candidate"),
+        stage,
+        payload,
+    )
+    .await;
+    let _ = std::fs::remove_dir_all(dir);
+    if a != b {
+        panic!("S298 mismatch: reference={a:#?} candidate={b:#?}");
+    }
+    assert_eq!(a[0]["first"]["subject"], "jobs.one");
+    assert_eq!(a[0]["first"]["payload"], "one");
+    assert_eq!(a[0]["first"]["has_ack_reply"], true);
+    assert_eq!(a[0]["second"]["subject"], "jobs.two");
+    assert_eq!(a[0]["second"]["payload"], "two");
+    assert_eq!(a[0]["second"]["has_ack_reply"], true);
+    assert_eq!(a[0]["first_extra"], Value::Null);
+    assert_eq!(a[0]["second_extra"], Value::Null);
+    assert_eq!(a[0]["consumer"]["delivered_stream"], 2);
+    assert_eq!(a[0]["consumer"]["delivered_consumer"], 2);
+    assert_eq!(a[0]["consumer"]["ack_floor_stream"], 0);
+    assert_eq!(a[0]["consumer"]["ack_floor_consumer"], 0);
+    assert_eq!(a[0]["consumer"]["num_ack_pending"], 2);
+    assert_eq!(a[0]["consumer"]["num_pending"], 0);
+    assert_eq!(a[0]["consumer"]["num_waiting"], 0);
+    eprintln!(
+        "S298 WorkQueue JOBS Memory default-policy durable pull W1. Two raw JSON waiters batch2 max_bytes54 expires60s wait on empty queue. Publish jobs.one payload one and jobs.two payload two; each costs exactly54 bytes (subject+generated ack reply+payload). Upstream round-robin gives one message to each waiter, byte budget reaches exactly zero, sets each completed after that one item, and removes both without an extra terminal status or message. Final delivered2/2, ackfloor0/0, ackpending2, num_pending0, num_waiting0; no extra frames. Reference/candidate match: PASS (1 normalized event)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn s86_pull_waiting_request_official_nats_rs_client_reference_differential() {
     let Some((reference, candidate)) = reference_and_candidate() else {
         return;

@@ -1,6 +1,6 @@
-# 架构与并发模型（v0.362.0）
+# 架构与并发模型（v0.363.0）
 
-> 当前增量为 S297：只新增两个`batch3,max_bytes130`waiter的预算耗尽参考差分：a/c、b/d按轮转交付，每个waiter余30字节仍需1条；jobs.e超限使两者各收到409 Message Size Exceeds MaxBytes/pending1/bytes30并被移除，jobs.e保持未交付。参考/候选一致，**无生产代码或架构改动**。仍未覆盖预算恰好为零而非超限、ACK/重投、溢出/优先策略预算排序、复杂过期/heartbeat、no_wait部分batch、pin分配/423/timer。仅当前实体机原生Windows/官方Windows exe，无WSL/Kiri；CI runnerwindows-latest。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
+> 当前增量为 S298：只新增两个waiter `batch2,max_bytes54`恰耗尽预算边界差分。jobs.one payload one/jobs.two payload two各计费54字节，轮转各得一条后预算恰为零、请求完成移除，无额外终止帧或消息；delivered2/2、floor0/0、ackpending2、pending0、waiting0。参考/候选一致，**无生产代码或架构改动**；53探测为超限、56仍余预算等待，均参考/候选一致，是测试输入校准。仍未覆盖ACK/重投对预算影响、溢出/优先策略预算排序、复杂过期/heartbeat、no_wait部分batch、pin分配/423/timer。仅当前实体机原生Windows/官方Windows exe，无WSL/Kiri；CI runnerwindows-latest。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
 
 ## 模块
 
