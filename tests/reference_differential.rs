@@ -22767,6 +22767,7 @@ async fn run_official_workqueue_two_partial_batch_waiters_suite(
     nak_first: bool,
     nak_delay: Option<Duration>,
     wpi_refresh: bool,
+    term_first: bool,
 ) -> Vec<Value> {
     let mut child = Command::new(binary);
     child
@@ -22888,6 +22889,22 @@ async fn run_official_workqueue_two_partial_batch_waiters_suite(
                 .expect("publish explicit NAK");
         }
         client.flush().await.expect("flush explicit NAKs");
+    }
+    if term_first {
+        for (name, message) in [("first", &first), ("second", &second)] {
+            let message = message
+                .as_ref()
+                .unwrap_or_else(|| panic!("{name} TERM target missing"));
+            let reply = message
+                .reply
+                .clone()
+                .expect("first-delivery ACK reply for TERM");
+            client
+                .publish(reply, bytes::Bytes::from_static(b"+TERM"))
+                .await
+                .expect("publish explicit TERM");
+        }
+        client.flush().await.expect("flush explicit TERMs");
     }
     let extra_timeout = if completion_round { 10000 } else { 150 };
     // A short ACK wait is used only by the redelivery-budget scenario: wait
@@ -34085,6 +34102,7 @@ async fn s295_two_partial_batch2_waiters_share_messages_round_robin_official_nat
         false,
         None,
         false,
+        false,
     )
     .await;
     let b = run_official_workqueue_two_partial_batch_waiters_suite(
@@ -34098,6 +34116,7 @@ async fn s295_two_partial_batch2_waiters_share_messages_round_robin_official_nat
         Duration::from_secs(30),
         false,
         None,
+        false,
         false,
     )
     .await;
@@ -34149,6 +34168,7 @@ async fn s296_two_partial_batch2_max_bytes_waiters_share_messages_round_robin_of
         false,
         None,
         false,
+        false,
     )
     .await;
     let b = run_official_workqueue_two_partial_batch_waiters_suite(
@@ -34162,6 +34182,7 @@ async fn s296_two_partial_batch2_max_bytes_waiters_share_messages_round_robin_of
         Duration::from_secs(30),
         false,
         None,
+        false,
         false,
     )
     .await;
@@ -34266,6 +34287,7 @@ async fn s298_two_waiters_exact_max_bytes_budget_complete_without_terminal_statu
         false,
         None,
         false,
+        false,
     )
     .await;
     let b = run_official_workqueue_two_partial_batch_waiters_suite(
@@ -34279,6 +34301,7 @@ async fn s298_two_waiters_exact_max_bytes_budget_complete_without_terminal_statu
         Duration::from_secs(30),
         false,
         None,
+        false,
         false,
     )
     .await;
@@ -34328,6 +34351,7 @@ async fn s299_two_max_bytes_waiters_complete_second_round_with_per_waiter_remain
         false,
         None,
         false,
+        false,
     )
     .await;
     let b = run_official_workqueue_two_partial_batch_waiters_suite(
@@ -34341,6 +34365,7 @@ async fn s299_two_max_bytes_waiters_complete_second_round_with_per_waiter_remain
         Duration::from_secs(30),
         false,
         None,
+        false,
         false,
     )
     .await;
@@ -34395,6 +34420,7 @@ async fn s300_two_max_bytes_waiters_second_round_exact_budget_completion_officia
         false,
         None,
         false,
+        false,
     )
     .await;
     let b = run_official_workqueue_two_partial_batch_waiters_suite(
@@ -34408,6 +34434,7 @@ async fn s300_two_max_bytes_waiters_second_round_exact_budget_completion_officia
         Duration::from_secs(30),
         false,
         None,
+        false,
         false,
     )
     .await;
@@ -34457,6 +34484,7 @@ async fn s301_two_max_bytes_waiters_second_round_insufficient_budget_emit_oversi
         false,
         None,
         false,
+        false,
     )
     .await;
     let b = run_official_workqueue_two_partial_batch_waiters_suite(
@@ -34470,6 +34498,7 @@ async fn s301_two_max_bytes_waiters_second_round_insufficient_budget_emit_oversi
         Duration::from_secs(30),
         false,
         None,
+        false,
         false,
     )
     .await;
@@ -34531,6 +34560,7 @@ async fn s302_two_batch3_max_bytes_waiters_remain_queued_after_two_rounds_offici
         false,
         None,
         false,
+        false,
     )
     .await;
     let b = run_official_workqueue_two_partial_batch_waiters_suite(
@@ -34544,6 +34574,7 @@ async fn s302_two_batch3_max_bytes_waiters_remain_queued_after_two_rounds_offici
         Duration::from_secs(30),
         false,
         None,
+        false,
         false,
     )
     .await;
@@ -34595,6 +34626,7 @@ async fn s303_two_batch4_max_bytes_waiters_remain_queued_with_two_items_after_tw
         false,
         None,
         false,
+        false,
     )
     .await;
     let b = run_official_workqueue_two_partial_batch_waiters_suite(
@@ -34608,6 +34640,7 @@ async fn s303_two_batch4_max_bytes_waiters_remain_queued_with_two_items_after_tw
         Duration::from_secs(30),
         false,
         None,
+        false,
         false,
     )
     .await;
@@ -34649,6 +34682,7 @@ async fn s304_two_batch5_max_bytes_waiters_remain_queued_with_three_items_after_
         false,
         None,
         false,
+        false,
     )
     .await;
     let b = run_official_workqueue_two_partial_batch_waiters_suite(
@@ -34662,6 +34696,7 @@ async fn s304_two_batch5_max_bytes_waiters_remain_queued_with_three_items_after_
         Duration::from_secs(30),
         false,
         None,
+        false,
         false,
     )
     .await;
@@ -34703,6 +34738,7 @@ async fn s305_two_batch6_max_bytes_waiters_remain_queued_with_four_items_after_t
         false,
         None,
         false,
+        false,
     )
     .await;
     let b = run_official_workqueue_two_partial_batch_waiters_suite(
@@ -34716,6 +34752,7 @@ async fn s305_two_batch6_max_bytes_waiters_remain_queued_with_four_items_after_t
         Duration::from_secs(30),
         false,
         None,
+        false,
         false,
     )
     .await;
@@ -34757,6 +34794,7 @@ async fn s306_two_batch7_max_bytes_waiters_remain_queued_with_five_items_after_t
         false,
         None,
         false,
+        false,
     )
     .await;
     let b = run_official_workqueue_two_partial_batch_waiters_suite(
@@ -34770,6 +34808,7 @@ async fn s306_two_batch7_max_bytes_waiters_remain_queued_with_five_items_after_t
         Duration::from_secs(30),
         false,
         None,
+        false,
         false,
     )
     .await;
@@ -34811,6 +34850,7 @@ async fn s307_two_batch8_max_bytes_waiters_remain_queued_with_six_items_after_tw
         false,
         None,
         false,
+        false,
     )
     .await;
     let b = run_official_workqueue_two_partial_batch_waiters_suite(
@@ -34824,6 +34864,7 @@ async fn s307_two_batch8_max_bytes_waiters_remain_queued_with_six_items_after_tw
         Duration::from_secs(30),
         false,
         None,
+        false,
         false,
     )
     .await;
@@ -34865,6 +34906,7 @@ async fn s308_two_batch9_max_bytes_waiters_remain_queued_with_seven_items_after_
         false,
         None,
         false,
+        false,
     )
     .await;
     let b = run_official_workqueue_two_partial_batch_waiters_suite(
@@ -34878,6 +34920,7 @@ async fn s308_two_batch9_max_bytes_waiters_remain_queued_with_seven_items_after_
         Duration::from_secs(30),
         false,
         None,
+        false,
         false,
     )
     .await;
@@ -34920,6 +34963,7 @@ async fn s309_two_max_bytes_waiters_accept_redelivery_with_reduced_budget_offici
         false,
         None,
         false,
+        false,
     )
     .await;
     let b = run_official_workqueue_two_partial_batch_waiters_suite(
@@ -34933,6 +34977,7 @@ async fn s309_two_max_bytes_waiters_accept_redelivery_with_reduced_budget_offici
         ack_wait,
         false,
         None,
+        false,
         false,
     )
     .await;
@@ -34987,6 +35032,7 @@ async fn s313_explicit_nak_redelivery_exceeding_remaining_max_bytes_emits_oversi
         true,
         None,
         false,
+        false,
     )
     .await;
     let b = run_official_workqueue_two_partial_batch_waiters_suite(
@@ -35000,6 +35046,7 @@ async fn s313_explicit_nak_redelivery_exceeding_remaining_max_bytes_emits_oversi
         ack_wait,
         true,
         None,
+        false,
         false,
     )
     .await;
@@ -35056,6 +35103,7 @@ async fn s310_two_max_bytes_waiters_redelivery_exceeding_remaining_budget_emit_o
         false,
         None,
         false,
+        false,
     )
     .await;
     let b = run_official_workqueue_two_partial_batch_waiters_suite(
@@ -35069,6 +35117,7 @@ async fn s310_two_max_bytes_waiters_redelivery_exceeding_remaining_budget_emit_o
         ack_wait,
         false,
         None,
+        false,
         false,
     )
     .await;
@@ -35133,6 +35182,7 @@ async fn s311_redelivery_exact_remaining_max_bytes_budget_completes_waiters_offi
         false,
         None,
         false,
+        false,
     )
     .await;
     let b = run_official_workqueue_two_partial_batch_waiters_suite(
@@ -35146,6 +35196,7 @@ async fn s311_redelivery_exact_remaining_max_bytes_budget_completes_waiters_offi
         ack_wait,
         false,
         None,
+        false,
         false,
     )
     .await;
@@ -35200,6 +35251,7 @@ async fn s312_explicit_nak_redelivery_exact_remaining_max_bytes_budget_completes
         true,
         None,
         false,
+        false,
     )
     .await;
     let b = run_official_workqueue_two_partial_batch_waiters_suite(
@@ -35213,6 +35265,7 @@ async fn s312_explicit_nak_redelivery_exact_remaining_max_bytes_budget_completes
         Duration::from_secs(30),
         true,
         None,
+        false,
         false,
     )
     .await;
@@ -35268,6 +35321,7 @@ async fn s314_explicit_nak_redelivery_for_batch3_waiters_leaves_one_item_remaini
         true,
         None,
         false,
+        false,
     )
     .await;
     let b = run_official_workqueue_two_partial_batch_waiters_suite(
@@ -35281,6 +35335,7 @@ async fn s314_explicit_nak_redelivery_for_batch3_waiters_leaves_one_item_remaini
         ack_wait,
         true,
         None,
+        false,
         false,
     )
     .await;
@@ -35334,6 +35389,7 @@ async fn s315_delayed_nak_honors_delay_then_redelivery_exhausts_exact_remaining_
         true,
         delay,
         false,
+        false,
     )
     .await;
     let b = run_official_workqueue_two_partial_batch_waiters_suite(
@@ -35347,6 +35403,7 @@ async fn s315_delayed_nak_honors_delay_then_redelivery_exhausts_exact_remaining_
         ack_wait,
         true,
         delay,
+        false,
         false,
     )
     .await;
@@ -35407,6 +35464,7 @@ async fn s316_delayed_nak_redelivery_after_delay_exceeds_remaining_max_bytes_emi
         true,
         delay,
         false,
+        false,
     )
     .await;
     let b = run_official_workqueue_two_partial_batch_waiters_suite(
@@ -35420,6 +35478,7 @@ async fn s316_delayed_nak_redelivery_after_delay_exceeds_remaining_max_bytes_emi
         ack_wait,
         true,
         delay,
+        false,
         false,
     )
     .await;
@@ -35478,6 +35537,7 @@ async fn s317_json_nak_zero_delay_immediately_redelivers_exact_budget_official_n
         true,
         delay,
         false,
+        false,
     )
     .await;
     let b = run_official_workqueue_two_partial_batch_waiters_suite(
@@ -35491,6 +35551,7 @@ async fn s317_json_nak_zero_delay_immediately_redelivers_exact_budget_official_n
         ack_wait,
         true,
         delay,
+        false,
         false,
     )
     .await;
@@ -35542,6 +35603,7 @@ async fn s318_wpi_postpones_ack_timeout_redelivery_then_exact_budget_completion_
         false,
         None,
         true,
+        false,
     )
     .await;
     let b = run_official_workqueue_two_partial_batch_waiters_suite(
@@ -35556,6 +35618,7 @@ async fn s318_wpi_postpones_ack_timeout_redelivery_then_exact_budget_completion_
         false,
         None,
         true,
+        false,
     )
     .await;
     let _ = std::fs::remove_dir_all(dir);
@@ -35610,6 +35673,7 @@ async fn s319_wpi_extends_ack_deadline_then_redelivery_exceeds_remaining_max_byt
         false,
         None,
         true,
+        false,
     )
     .await;
     let b = run_official_workqueue_two_partial_batch_waiters_suite(
@@ -35624,6 +35688,7 @@ async fn s319_wpi_extends_ack_deadline_then_redelivery_exceeds_remaining_max_byt
         false,
         None,
         true,
+        false,
     )
     .await;
     let _ = std::fs::remove_dir_all(dir);
@@ -35682,6 +35747,7 @@ async fn s320_pull_request_expiry_emits_request_timeout_with_pending_budget_head
         true,
         Some(Duration::from_millis(500)),
         false,
+        false,
     )
     .await;
     let b = run_official_workqueue_two_partial_batch_waiters_suite(
@@ -35695,6 +35761,7 @@ async fn s320_pull_request_expiry_emits_request_timeout_with_pending_budget_head
         Duration::from_secs(30),
         true,
         Some(Duration::from_millis(500)),
+        false,
         false,
     )
     .await;
@@ -35748,6 +35815,7 @@ async fn s321_pull_request_expiry_without_max_bytes_reports_zero_pending_bytes_o
         false,
         None,
         false,
+        false,
     )
     .await;
     let b = run_official_workqueue_two_partial_batch_waiters_suite(
@@ -35761,6 +35829,7 @@ async fn s321_pull_request_expiry_without_max_bytes_reports_zero_pending_bytes_o
         Duration::from_secs(31),
         false,
         None,
+        false,
         false,
     )
     .await;
@@ -35797,6 +35866,69 @@ async fn s321_pull_request_expiry_without_max_bytes_reports_zero_pending_bytes_o
     assert_eq!(a[0]["consumer"]["num_waiting"], 0);
     eprintln!(
         "S321 WorkQueue JOBS Memory default-policy durable W1 ack_wait31s. Two raw JSON batch2 expires300ms WITHOUT max_bytes. First jobs.one/two delivered and unacked; no new messages published. On expiry both inboxes receive408 Request Timeout empty payload noACK pending messages1 pending bytes0 explicitly (zero without max_bytes), waiters removed; originals remain unacked. delivered stream2/consumer2, floor0/0, ackpending2, pending0, redelivered0, waiting0. Reference/candidate match: PASS (1 normalized event)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s322_explicit_term_removes_first_delivery_pending_advances_floor_and_waiters_remain_official_nats_rs_client_reference_differential()
+ {
+    let Some((r, c)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s322");
+    let p = four_ports();
+    let payload = br#"{"batch":2,"max_bytes":108,"expires":60000000000}"#;
+    let stage = "two_batch2_max_bytes_waiters_explicit_term";
+    let a = run_official_workqueue_two_partial_batch_waiters_suite(
+        &r,
+        p[0],
+        p[1],
+        &dir.join("reference"),
+        stage,
+        payload,
+        false,
+        Duration::from_secs(30),
+        false,
+        None,
+        false,
+        true,
+    )
+    .await;
+    let b = run_official_workqueue_two_partial_batch_waiters_suite(
+        &c,
+        p[2],
+        p[3],
+        &dir.join("candidate"),
+        stage,
+        payload,
+        false,
+        Duration::from_secs(30),
+        false,
+        None,
+        false,
+        true,
+    )
+    .await;
+    let _ = std::fs::remove_dir_all(dir);
+    assert_eq!(a, b, "S322 mismatch reference={a:#?} candidate={b:#?}");
+    assert_eq!(a[0]["first"]["subject"], "jobs.one");
+    assert_eq!(a[0]["second"]["subject"], "jobs.two");
+    assert_eq!(a[0]["first"]["payload"], "one");
+    assert_eq!(a[0]["second"]["payload"], "two");
+    assert_eq!(a[0]["first"]["has_ack_reply"], true);
+    assert_eq!(a[0]["second"]["has_ack_reply"], true);
+    assert_eq!(a[0]["first_extra"], Value::Null);
+    assert_eq!(a[0]["second_extra"], Value::Null);
+    assert_eq!(a[0]["consumer"]["delivered_stream"], 2);
+    assert_eq!(a[0]["consumer"]["delivered_consumer"], 2);
+    assert_eq!(a[0]["consumer"]["ack_floor_stream"], 2);
+    assert_eq!(a[0]["consumer"]["ack_floor_consumer"], 2);
+    assert_eq!(a[0]["consumer"]["num_ack_pending"], 0);
+    assert_eq!(a[0]["consumer"]["num_pending"], 0);
+    assert_eq!(a[0]["consumer"]["num_redelivered"], 0);
+    assert_eq!(a[0]["consumer"]["num_waiting"], 2);
+    eprintln!(
+        "S322 WorkQueue JOBS Memory default-policy durable W1 ack_wait30s. Two raw JSON batch2 max_bytes108 expires60s waiters receive jobs.one/two first delivery with fresh ACK replies. Client sends explicit +TERM to both replies and flushes. Both servers remove those pending entries, ack_floor advances to2/2 and ackpending becomes0; no redelivery/extras. Each waiter still requires one more message (batch2 only one delivered) and remains waiting: delivered stream2 consumer2, num_pending0, redelivered0, num_waiting2. max_bytes108 leaves per-waiter reduced budget but no further delivery attempted. Reference/candidate match: PASS (1 normalized event)"
     );
 }
 

@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.389.0] - 2026-12-27
+
+- **S322 显式`+TERM`移除首交pending、推进ack_floor，未满足batch2的waiter继续等待（无生产代码改动）**：默认policy durable WorkQueue W1 ack_wait30s，两raw JSON `batch2,max_bytes108,expires60s`。jobs.one/two首交各带ACK reply；客户端向两reply发送显式`+TERM`并flush。参考/候选均移除对应pending、ackfloor推进到2/2、ackpending归零，不产生redelivery/extras。两waiter各只收到1/2条，仍保留减少后的预算并继续等待：delivered stream2/consumer2、num_pending0、redelivered0、num_waiting2。**1 normalized event PASS**；v0.388生产已匹配，仅扩展helper并新增测试。
+- **测试改动**：generic helper新增`term_first`；既有调用false，S322 true在首交后向两reply发`+TERM`。无生产src改动。
+- **验证与边界**：仅原生Windows/官方Windows exe，无WSL/Kiri。Rust总 **392**（unit38、ref285）、参考差分 **285/691**（raw2 + official async-nats283，S40–S322）。未验证TERM reason/后续新消息交付、预算计费、ACK/INPROGRESS/多次WPI、priority/timers/no_wait/pin及P0，**1.0未达到**。
+
 ## [0.388.0] - 2026-12-27
 
 - **S321 不设max_bytes的过期pull请求仍显式报告`Nats-Pending-Bytes: 0`（无生产代码改动）**：默认policy durable WorkQueue W1 ack_wait31s，两raw JSON `batch2,expires300ms`（无max_bytes）。jobs.one/two首交且不ACK；不发布新消息，300ms到期参考/候选各向inbox发408 Request Timeout/空payload/无ACK reply/pending messages1/pending bytes0（即使未设max_bytes也显式`0`）并移除等待请求。delivered stream2/consumer2、floor0/0、ackpending2、num_pending0、redelivered0、waiting0；**1 normalized event PASS**；v0.387生产已匹配，只新增测试。

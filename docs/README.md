@@ -76,11 +76,11 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 
 ## 当前版本
 
-- Rust 包/标签：`v0.388.0`
+- Rust 包/标签：`v0.389.0`
 - 行为目标：`nats-server v2.15.4`
 - 上游提交：`0045630c9d65e23d6173642b071d4c5d78d0de87`
 - INFO 中 `version` 字段：`2.15.4`，表示该协议兼容目标；Rust 产物版本由 `nats-rs --version` 报告。
-- 当前增量 S321：新增无`max_bytes`的`batch2,expires300ms`waiter请求过期差分；两边各408 Request Timeout/pending messages1/pending bytes0（显式零）/移除等待请求；delivered2/2、ackfloor0/0、ackpending2、pending0、redelivered0、waiting0。**本轮无生产代码改动**，验证v0.387实现匹配。仅原生Windows/官方Windows exe，无WSL/Kiri。其他无预算/no_wait组合/过期后再次pull重投/优先策略/复杂心跳/pin仍未实现。依据、边界与计数见 [CHANGELOG](../CHANGELOG.md)、[就绪评估](release-1.0-readiness.md) 与 [追踪索引](traceability.md)。
+- 当前增量 S322：新增两个`batch2,max_bytes108`waiter首交后显式`+TERM`两reply的差分；双方移除pending、ackfloor推进2/2、ackpending0，无redelivery/extras；两waiter仍缺末项继续等待，delivered stream2/consumer2、num_pending0、redelivered0、waiting2。**本轮无生产代码改动**，验证v0.388实现匹配；helper增term_first。仅原生Windows/官方Windows exe，无WSL/Kiri。TERM reason/后续新消息/ACK/INPROGRESS/多次WPI/优先策略/复杂心跳/pin仍未实现。依据、边界与计数见 [CHANGELOG](../CHANGELOG.md)、[就绪评估](release-1.0-readiness.md) 与 [追踪索引](traceability.md)。
 - 历史逐版本 File consumer、retention、WorkQueue 与快照改动及边界以 [CHANGELOG](../CHANGELOG.md) 和各版验证证据为准；当前基线见文首版本与 [traceability.md](traceability.md)。
 - v0.1.0 至 v0.51.0 的场景文档与验证证据仍在仓库历史及各自 `artifacts/verification/` 目录中保留。
 - 未实现范围与后续轮次计划见[验证与覆盖边界](verification.md#未实现范围)。
