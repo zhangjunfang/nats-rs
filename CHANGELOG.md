@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.401.0] - 2026-12-27
+
+- **扩展限速预留持久化测试至真实重启后继续交付（仅测试，无新增生产改动）**：`rate_limit_reserved_message_is_persisted_for_restart`在快照断言R8 reserved kind1/seq2/payload b/wait/tokens/bps后，同store_dir公开Server::start重启；async-nats typed恢复RATE/R8并`push2.messages()`订阅，3s内收到被保留的第二条payload b且带ACK reply；恢复ConsumerInfo断言delivered.consumer_sequence2、num_ack_pending2（a/b均未ACK）、num_redelivered0，随后shutdown。验证v0.400生产修复保存的限速选中消息和期限能被真实重启继续交付，不只是磁盘字段。
+- **边界**：本测试未严格断言重启后交付墙钟时延等于原定wait_until，也未覆盖限速update/ACK/TERM混合或与官方限速恢复差分；仍自定义JSON快照，非官方filestore/真实断电，**1.0未达到**。库单元43/总400/ref288/694不变；仅原生Windows/官方exe无WSL/Kiri。
+
 ## [0.400.0] - 2026-12-27
 
 - **生产修复：自定义JSON快照持久化file push consumer限速预留状态**：`PersistedFileConsumer`新增带serde默认的`rate_tokens`、`rate_last_refill_unix_ms`、`rate_bps`、`rate_wait_until_unix_ms`、`rate_reserved_kind/seq/deliveries`、`rate_reserved_message`；旧v1快照缺字段按默认恢复。持久化写当前tokens/refill/rate/wait deadlines与选中消息本体（subject/seq/data/headers/time），恢复时从同格式字段重建`JsMessage`与Instant。解决等待限速预留时只保存delivered/pending、重启丢失选中消息与期限的问题。

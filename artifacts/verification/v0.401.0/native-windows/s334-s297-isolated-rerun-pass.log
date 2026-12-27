@@ -1,0 +1,22 @@
+cargo :    Compiling nats-rs v0.401.0 (F:\DSH-code\nats-rs)
+所在位置 行:1 字符: 454
++ ... ats-rs.exe';cargo test --test reference_differential s297_two_max_byt ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling na...H-code\nats-rs):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 25.75s
+     Running tests\reference_differential.rs (target\debug\build\nats-rs/3fa5ba05baf4be27\out\reference_differential-3f
+a5ba05baf4be27.exe)
+
+running 1 test
+S297 WorkQueue JOBS Memory default-policy durable pull W1. Two raw JSON waiters batch3 max_bytes130 expires60s. Publish
+ jobs.a..e small payloads one at a time: round-robin gives first waiter a then c (each message costs50 including subjec
+t/ack reply/data, remaining byte budget30 for one pending message), second gets b then d (also30/1). jobs.e exceeds bot
+h remaining budgets, so each waiter receives409 Message Size Exceeds MaxBytes with pending messages1/pending bytes30, n
+o ACK reply and is removed. jobs.e remains undelivered. Final delivered4/4, ackpending4, num_pending1, waiting0. Refere
+nce/candidate match: PASS (1 normalized event)
+test s297_two_max_bytes_waiters_exhaust_budget_and_receive_oversize_status_official_nats_rs_client_reference_differential ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 287 filtered out; finished in 1.69s
+

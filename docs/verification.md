@@ -3,6 +3,11 @@
 验证日期：2026-12-27（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.401.0（仅测试扩展：限速预留持久化状态经真实重启继续交付）
+
+- 扩展`rate_limit_reserved_message_is_persisted_for_restart`：直接快照断言reserved kind1/seq2/wait/tokens/bps400/message b后，用同store_dir公开Server::start重启，async-nats typed恢复RATE/R8，订阅push messages并在3s内收到被保留的第二条payload b及ACK reply；恢复ConsumerInfo断言delivered.consumer_sequence2、num_ack_pending2、num_redelivered0后shutdown/清理。无新增生产行为、测试计数保持43/400/ref288/694。
+- 首轮全量：新单测43/43通过，但既有S297参考差分失败（287/288）。立即单独重跑S297通过（1.69s，1 normalized event）；再用新独立runtime全量重跑各目标 **43+0+6+15+8+20+17+288+3=400 passed/0 failed**，参考差分288/288、61.91s、**694 normalized events**；fmt、clippy通过。首轮失败作为观察时序疑似flaky如实留档，未改S297生产或测试；该波动不等于已根治。临时目录`F:\DSH-code\.tmp\native-s334-runtime2`，独立store/新端口；全量早于manifest-only bump。仅原生Windows/官方exe无WSL/Kiri；本测试证明恢复后继续交付选中消息，但未严格断言时延与wait_until一致、未测update/ACK混合或官方差分，仍自定义JSON非官方filestore/断电，**1.0未达到**。
+
 ## v0.400.0（生产修复：自定义JSON快照持久化push限速预留状态）本轮记录
 
 - `PersistedFileConsumer`新增serde默认rate_tokens/rate_last_refill_unix_ms/rate_bps/rate_wait_until_unix_ms/rate_reserved_kind/seq/deliveries/message，旧v1缺字段兼容。persist序列化tokens/refill/rate/wait/reserved message本体；load恢复tokens/Instant/wait与JsMessage。dirty摘要新增tokens bits、bps、reservation与wait deadline，防仅设置预留但未交付的tick漏写。

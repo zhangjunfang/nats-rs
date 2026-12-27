@@ -1,8 +1,12 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-27（Asia/Shanghai）
-评估基线：`nats-rs v0.400.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.401.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.401.0 状态更新：限速预留持久化测试扩展至真实重启后继续交付（仅测试）
+
+- 同store_dir公开Server::start重启，typed恢复RATE/R8并订阅messages，3s内收到reserved第二payload b带ACK reply；恢复info delivered.consumer_sequence2/num_ack_pending2/num_redelivered0，shutdown。验证v0.400生产持久化的选中消息与期限可驱动恢复交付；未严格断言恢复交付时延、未测update/ACK混合或官方差分。无新生产改动，库单元43/总400/ref288/694不变。仅原生Windows/官方exe无WSL/Kiri，仍自定义JSON非官方filestore/断电，**1.0未达到**。
 
 ## v0.400.0 状态更新：自定义快照持久化push限速预留tokens/wait/reserved message（生产修复）
 
@@ -488,7 +492,7 @@
 
 ## 执行门禁
 
-1. **当前已通过**：按更新约束仅使用当前实体机原生Windows；Rust原生测试 + 官方`async-nats 0.53.0`对官方`nats-server v2.15.4` Windows exe参考差分。本轮未用WSL/Kiri；证据在 `artifacts/verification/v0.400.0/`（历史版本的WSL/Kiri证据仅为历史记录）。
+1. **当前已通过**：按更新约束仅使用当前实体机原生Windows；Rust原生测试 + 官方`async-nats 0.53.0`对官方`nats-server v2.15.4` Windows exe参考差分。本轮未用WSL/Kiri；证据在 `artifacts/verification/v0.401.0/`（历史版本的WSL/Kiri证据仅为历史记录）。
 2. **1.0 前置**：补齐持久化、集群、完整 JetStream、完整账户安全/传输/配置与监控等 P0 能力，并用官方参考差分覆盖核心业务场景；在此之前不得把 `0.x` 或局部通过称为 1.0。
 3. **达到 1.0 后**：执行多语言官方客户端测试并修复暴露的问题；随后集中重构；之后执行性能 A/B 与各场景阈值，全部有干净可复现证据后再发布 `1.0.0`。
 4. 本评估不改变当前每轮的发布流程：保持 `0.x` 版本、代码/文档/标签同步、干净 WSL 验证、推送 GitHub。

@@ -10262,6 +10262,46 @@ mod persistence_failure_tests {
             .expect("saved reserved message");
         assert_eq!(reserved.seq, 2);
         assert_eq!(reserved.data.as_slice(), b"b");
+
+        let restarted = Server::start(ServerConfig {
+            port: 0,
+            jetstream: true,
+            store_dir: Some(base.clone()),
+            ..Default::default()
+        })
+        .await
+        .expect("restart from rate-reservation snapshot");
+        let client2 = async_nats::connect(format!("nats://127.0.0.1:{}", restarted.addr().port()))
+            .await
+            .expect("connect restarted rate candidate");
+        let js2 = async_nats::jetstream::new(client2.clone());
+        let stream2 = js2.get_stream("RATE").await.expect("get recovered RATE");
+        let mut push2: async_nats::jetstream::consumer::PushConsumer =
+            stream2.get_consumer("R8").await.expect("get recovered R8");
+        let mut deliveries2 = push2
+            .messages()
+            .await
+            .expect("subscribe recovered rate messages");
+        let recovered = tokio::time::timeout(Duration::from_secs(3), deliveries2.next())
+            .await
+            .expect("recovered reserved delivery timed out")
+            .expect("recovered rate stream ended")
+            .expect("recovered rate delivery error");
+        assert_eq!(recovered.payload.as_ref(), b"b");
+        assert!(
+            recovered.reply.is_some(),
+            "recovered reserved delivery ack reply"
+        );
+        let info = push2.info().await.expect("info recovered R8");
+        assert_eq!(info.delivered.consumer_sequence, 2);
+        assert_eq!(info.num_ack_pending, 2);
+        assert_eq!(info.num_redelivered, 0);
+        drop(deliveries2);
+        drop(push2);
+        drop(stream2);
+        drop(js2);
+        drop(client2);
+        restarted.shutdown().await;
         std::fs::remove_dir_all(base).unwrap();
     }
 }
