@@ -7,6 +7,7 @@
 - **S298 两个waiter的max_bytes恰好耗尽边界官方参考差分（无生产代码改动）**：S297验证预算有余后下一条超限；本轮验证预算恰好耗尽而非超限。Memory WorkQueue JOBS默认policy durable W1，两raw JSON请求`batch2,max_bytes54,expires60s`；发布jobs.one payload one、jobs.two payload two。探测确认每条消息计费54（subject+生成的ack reply+payload）；轮转让first得jobs.one、second得jobs.two，各自预算恰为零并在该条后完成，不再发额外终止状态或消息，两个waiter均移除。最终delivered2/2、ackfloor0/0、ackpending2、num_pending0、num_waiting0。v0.362生产实现已匹配，**1 normalized event PASS**；本轮只加测试。
 - **边界探测与纠偏**：初稿按jobs.a长度估算53，探测显示参考/候选均判超限，两waiter收到终止状态、delivered0/pending2/waiting0；改为56后两边均交付两条但各剩正预算，仍waiting2；最终54达到恰好耗尽、waiting0且无额外帧。三次行为均参考/候选一致，属于测试输入校准，不是生产差异。
 - **验证与计数**：仅当前实体机原生Windows/官方Windows exe，无WSL/Kiri。Rust总 **368**（库单元38、reference differential260→261）、参考差分 **261/667**（raw2 + official async-nats 259，S40–S298）。CI继续windows-latest原生、线程2及稳定性设置并上传artifacts/verification/v0.363.0。
+- **托管原生CI**：v0.363.0发布提交推送与标签两个原生Windows任务run52057222694、run52057228243均全部成功；未使用WSL/Kiri。
 - **边界与门禁**：验证默认policy两个waiter、batch2、恰好耗尽预算无终止态；未验证ACK/重投对预算的影响、overflow/prioritized完整预算排序、复杂过期/heartbeat、no_wait部分batch、取消断连、真实pin/423/timer及P0；**1.0仍未达到**，多语言矩阵、集中重构、性能A/B后置门禁不启动。
 
 ## [0.362.0] - 2026-12-27

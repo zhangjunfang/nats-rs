@@ -10,7 +10,7 @@
 - **S298 最终参考差分**：Memory WorkQueue JOBS默认policy W1，两raw JSON `batch2,max_bytes54,expires60s`；发布jobs.one payload `one`与jobs.two payload `two`。每条消息计费54（subject+生成ack reply+payload）；轮转first得jobs.one、second得jobs.two，各预算恰为零并在该条后完成，无额外终止状态或消息，两waiter均移除。最终delivered2/2、ackfloor0/0、ackpending2、num_pending0、num_waiting0。**1 normalized event PASS**；日志`native-windows/s298-pass.log`。
 - **输入校准**：初稿按jobs.a场景估算budget53，探测两边均判超限（参考候选都发送409，delivered0/pending2/waiting0；原始泛型snapshot包含随机inbox导致校准日志文本不同，但状态/计数一致）；budget56两边均交付一条后仍有正余量并继续等待（waiting2）；最终budget54两边恰好耗尽/移除。见`native-windows/s298-input-calibration-53-oversize.log`、`s298-input-calibration-56-positive-remainder.log`；仅测试输入校准，不是生产差异。
 - **原生 Windows 实体机回归**：rustc/cargo 1.101.0；完整`cargo test --all-targets --locked`各目标 **38+0+6+15+8+20+17+261+3 = 368 passed / 0 failed**，`reference_differential`261/261（56.86s，真实官方Windows v2.15.4 exe与候选debug exe），共**667 normalized events**；fmt、clippy all-targets `-D warnings`原生通过。证据在`artifacts/verification/v0.363.0/native-windows/`；全量在manifest-only 0.362.0→0.363.0 bump之前。
-- **CI**：`.github/workflows/ci.yml`继续`windows-latest`原生验证、官方Windows zip/exe双SHA256、并发测试线程2、失败详细annotation并上传`artifacts/verification/v0.363.0`；提交后结果见最终报告，不改写历史tag。
+- **CI**：`.github/workflows/ci.yml`继续`windows-latest`原生验证、官方Windows zip/exe双SHA256、并发测试线程2、失败详细annotation并上传`artifacts/verification/v0.363.0`。v0.363.0发布提交推送与标签原生Windows任务run52057222694、run52057228243均全部成功，未使用WSL/Kiri；不改写历史tag。
 - **边界与门禁**：验证默认policy、两waiter、batch2、预算恰好耗尽无终止态；未验证ACK/重投对预算的影响、overflow/prioritized预算与排序、复杂过期/heartbeat、no_wait部分batch、取消/断连、真实pin/423/timer及P0。**1.0未达到**；多语言矩阵、集中重构、性能A/B后置门禁不启动。
 
 ## v0.362.0（S297，两个max_bytes预算waiter耗尽与超限409官方覆盖，无生产代码改动）本轮记录
