@@ -1,0 +1,20 @@
+cargo :    Compiling nats-rs v0.354.0 (F:\DSH-code\nats-rs)
+所在位置 行:1 字符: 497
++ ... ts-rs.exe'; cargo test --test reference_differential s29 -- --nocaptu ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling na...H-code\nats-rs):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 27.20s
+     Running tests\reference_differential.rs (target\debug\build\nats-rs/e78b6d0f9f71e64e\out\reference_differential-e7
+8b6d0f9f71e64e.exe)
+
+running 1 test
+S290 official async-nats typed PullConsumer create with priority_policy=Overflow and priority_groups=[g] returns cached
+ ConsumerInfo whose priority_groups contains one PriorityGroupState for group g with no pin id/ts. This generalizes S28
+9 projection to overflow consumers and keeps the S285 missing-group rejection state; one configured group is still unas
+signed. Reference/candidate match: PASS (1 normalized event)
+test s290_overflow_consumer_info_exposes_configured_priority_group_state_official_nats_rs_client_reference_differential ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 252 filtered out; finished in 1.26s
+

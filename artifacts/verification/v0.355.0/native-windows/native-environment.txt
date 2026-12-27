@@ -1,0 +1,19 @@
+verification=native Windows x86_64 full test and S290 typed overflow ConsumerInfo projection regression
+date_local=2026-12-27 Asia/Shanghai
+host_os=
+Microsoft Windows NT 10.0.19045.0
+rustc=rustc 1.101.0 (4fe83d837 2026-12-22)
+cargo=cargo 1.101.0 (6b5fa4792 2026-12-16)
+reference=nats-server v2.15.4 official Windows amd64 executable
+reference_sha256=11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29
+candidate=target/debug/nats-rs.exe built from unchanged v0.354.0 production source; no src changes this round
+manifest_note=full native suite ran before manifest-only 0.354.0 -> 0.355.0 bump; production source unchanged, only S290 test and shared-helper snapshot field added
+temp_note=C:\Users\Administrator\AppData\Local\Temp rejected reference mkdir; used F:\DSH-code\.tmp\native-s290-runtime
+all_tests=360 passed / 0 failed (lib 38, reference differential 253)
+reference_differential=253 passed / 0 failed / 659 normalized events
+s290_result=PASS 1 normalized event; no production-code bug found or fixed
+s290_config=official async-nats typed PullConfig priority_policy Overflow and priority_groups [g]
+s290_info=cached_info().priority_groups one PriorityGroupState group g pinned_client_id None pinned_ts None
+s285_s286_helper=shared typed overflow helper now also outputs cached_info_priority_groups so existing S285/S286 checks compare static projection
+state=messages1/bytes34/first2/last2; delivered1/1/floor1/1/ackpending0/num_pending1/num_waiting0 after missing-group rejection
+observation=S289 generic projection also works for overflow consumers; actual threshold scheduling/overflow budget and pin/timer remain unimplemented
