@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.384.0] - 2026-12-27
+
+- **S317 `-NAK {"delay":0}`按立即redelivery处理并恰好耗尽max_bytes余预算（无生产代码改动）**：默认policy durable WorkQueue W1 ack_wait30s，两raw JSON `batch2,max_bytes108,expires60s`。one/two首交各54余54 remaining1不ACK；客户端向两reply发送`-NAK {"delay":0}`并flush；参考候选均立刻redeliver原one/two（新ACK reply），不等待30s，成本54恰耗尽余额并完成，无额外状态。delivered stream2/consumer4、ackfloor0/0、ackpending2、redelivered2、pending0、waiting0；**1 normalized event PASS**；v0.383生产已匹配，只新增测试并校准helper观察范围。
+- **观察校准**：zero delay无“delay前窗口”语义，初稿helper对Some(0)进入提前观察使参考已就绪消息被标为早投、候选未取到而异；双方实际状态一致。现仅在delay>100ms时启用提前窗口，zero delay正常等待；非生产缺陷。
+- **验证与边界**：仅原生Windows/官方Windows exe，无WSL/Kiri。Rust总 **387**（unit38、ref280）、参考差分 **280/686**（raw2 + official async-nats278，S40–S317）。未验证负/超大delay、Go duration字符串、ACK/TERM/INPROGRESS、混合waiter/priority/timers/no_wait/pin及P0，**1.0未达到**。
+
 ## [0.383.0] - 2026-12-27
 
 - **S316 延迟`-NAK`到期redelivery超出剩余max_bytes时发409并移除请求（无生产代码改动）**：默认policy durable WorkQueue W1 ack_wait30s，两raw JSON `batch2,max_bytes60,expires60s`。one/two首交各54余6、remaining1不ACK；客户端向两reply发送`-NAK {"delay":300000000}`并flush。前200ms无提前redelivery（flag false）；到期redelivery原消息超余6，两边各收409 Message Size Exceeds MaxBytes/空payload/无ACK reply/pending messages1/bytes6并移除等待请求，原消息仍待ACK。最终delivered2/2、ackfloor0/0、ackpending2、num_pending0、redelivered0、waiting0；参考候选一致，**1 normalized event PASS**；v0.382生产已匹配，只新增测试。

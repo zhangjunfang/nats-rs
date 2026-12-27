@@ -22898,7 +22898,11 @@ async fn run_official_workqueue_two_partial_batch_waiters_suite(
     let mut early_redelivery = false;
     let mut first_extra = None;
     let mut second_extra = None;
-    if let Some(delay) = nak_delay.filter(|_| nak_first) {
+    // Only a non-trivial delay has a meaningful "before delay" window. A
+    // zero JSON delay is explicitly an immediate redelivery and is awaited
+    // normally below, not classified as an early-delivery violation.
+    if let Some(delay) = nak_delay.filter(|delay| nak_first && *delay > Duration::from_millis(100))
+    {
         let deadline =
             tokio::time::Instant::now() + delay.saturating_sub(Duration::from_millis(100));
         if let Ok(Some(message)) = tokio::time::timeout_at(deadline, first_replies.next()).await {
@@ -35374,6 +35378,70 @@ async fn s316_delayed_nak_redelivery_after_delay_exceeds_remaining_max_bytes_emi
     assert_eq!(a[0]["consumer"]["num_waiting"], 0);
     eprintln!(
         "S316 WorkQueue JOBS Memory default-policy durable W1 ack_wait30s. Two raw JSON batch2 max_bytes60 expires60s waiters first get jobs.one/two cost54 leaving6 remaining1 unacked. -NAK JSON delay300ms both replies; no redelivery first200ms (flagfalse). On delayed redelivery original message exceeds remaining6: both receive409 Message Size Exceeds MaxBytes empty payload noACK pending messages1 bytes6 and waiting requests removed; originals remain unacked. delivered2/2, floor0/0, ackpending2, num_pending0, redelivered0, waiting0. Reference/candidate match: PASS (1 normalized event)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s317_json_nak_zero_delay_immediately_redelivers_exact_budget_official_nats_rs_client_reference_differential()
+ {
+    let Some((r, c)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s317");
+    let p = four_ports();
+    let payload = br#"{"batch":2,"max_bytes":108,"expires":60000000000}"#;
+    let stage = "two_batch2_max_bytes_waiters_json_nak_zero_delay_exact_budget";
+    let ack_wait = Duration::from_secs(30);
+    let delay = Some(Duration::ZERO);
+    let a = run_official_workqueue_two_partial_batch_waiters_suite(
+        &r,
+        p[0],
+        p[1],
+        &dir.join("reference"),
+        stage,
+        payload,
+        true,
+        ack_wait,
+        true,
+        delay,
+    )
+    .await;
+    let b = run_official_workqueue_two_partial_batch_waiters_suite(
+        &c,
+        p[2],
+        p[3],
+        &dir.join("candidate"),
+        stage,
+        payload,
+        true,
+        ack_wait,
+        true,
+        delay,
+    )
+    .await;
+    let _ = std::fs::remove_dir_all(dir);
+    assert_eq!(a, b, "S317 mismatch reference={a:#?} candidate={b:#?}");
+    for (key, expected, subject) in [
+        ("first", "one", "jobs.one"),
+        ("first_extra", "one", "jobs.one"),
+        ("second", "two", "jobs.two"),
+        ("second_extra", "two", "jobs.two"),
+    ] {
+        assert_eq!(a[0][key]["payload"], expected, "{key}");
+        assert_eq!(a[0][key]["subject"], subject, "{key}");
+        assert_eq!(a[0][key]["has_ack_reply"], true, "{key}");
+        assert_eq!(a[0][key]["is_status"], false, "{key}");
+    }
+    assert_eq!(a[0]["consumer"]["delivered_stream"], 2);
+    assert_eq!(a[0]["consumer"]["delivered_consumer"], 4);
+    assert_eq!(a[0]["consumer"]["ack_floor_stream"], 0);
+    assert_eq!(a[0]["consumer"]["ack_floor_consumer"], 0);
+    assert_eq!(a[0]["consumer"]["num_ack_pending"], 2);
+    assert_eq!(a[0]["consumer"]["num_redelivered"], 2);
+    assert_eq!(a[0]["consumer"]["num_pending"], 0);
+    assert_eq!(a[0]["consumer"]["num_waiting"], 0);
+    eprintln!(
+        "S317 WorkQueue JOBS Memory default-policy durable W1 ack_wait30s. Two raw JSON batch2 max_bytes108 expires60s waiters first get one/two cost54 leaving54 remaining1 unacked. Client sends -NAK {{\"delay\":0}} to both replies; zero JSON delay redelivers immediately without waiting30s. Each original message returns with fresh ACK reply costing54 exactly exhausting remaining budget and completing; no terminal status. delivered stream2 consumer4 floor0/0 ackpending2 redelivered2 pending0 waiting0. Reference/candidate match: PASS (1 normalized event)"
     );
 }
 
