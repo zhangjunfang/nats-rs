@@ -138,6 +138,7 @@ sequenceDiagram
 - 单元测试：`websocket_block_parses_supported_subset_and_rejects_unsupported_fields` 增加 WebSocket 内嵌 `tls` 块解析断言（cert/key/ca/verify/timeout）。
 - 计数：库单元 60、WebSocket 集成 19→20、总 Rust **442 passed / 0 failed**；参考差分 **296 passed / 0 failed，751 normalized events**（raw2 + official async-nats 294，S40–S325、S47–S54）；54 场景 / 270 图。
 - `cargo fmt --all --check`、`cargo clippy --all-targets --locked -- -D warnings`、`cargo build --release --locked` 通过；证据 `artifacts/verification/v0.419.0/native-windows/`。
+- 托管CI：原生 Windows `main` run 52153642173、标签 `v0.419.0` run 52153648385 均 completed successfully；本机 release 构建 `nats-rs 0.419.0`（3,901,952 字节）。
 
 **明确未实现（不得宣称完整 WebSocket TLS parity）**
 
