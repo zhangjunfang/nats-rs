@@ -7,6 +7,7 @@
 - **S321 不设max_bytes的过期pull请求仍显式报告`Nats-Pending-Bytes: 0`（无生产代码改动）**：默认policy durable WorkQueue W1 ack_wait31s，两raw JSON `batch2,expires300ms`（无max_bytes）。jobs.one/two首交且不ACK；不发布新消息，300ms到期参考/候选各向inbox发408 Request Timeout/空payload/无ACK reply/pending messages1/pending bytes0（即使未设max_bytes也显式`0`）并移除等待请求。delivered stream2/consumer2、floor0/0、ackpending2、num_pending0、redelivered0、waiting0；**1 normalized event PASS**；v0.387生产已匹配，只新增测试。
 - **测试输入校准**：初稿helper用默认ack_wait30s+completion_round=true会发布jobs.three/four，得到正常交付而非过期，不能验证本目标；改ack_wait31s仅抑制helper补发并保留长等待窗口，不改变请求JSON超时300ms，双方参考行为一致。无生产差异。
 - **验证与边界**：仅原生Windows/官方Windows exe，无WSL/Kiri。Rust总 **391**（unit38、ref284）、参考差分 **284/690**（raw2 + official async-nats282，S40–S321）。未验证其他无预算/no_wait组合、过期后再次pull/重投、多次WPI/混合控制、priority/timers/pin及P0，**1.0未达到**。
+- **托管CI核验**：v0.388.0原生Windows run52080139937、run52080153499均全部成功；未使用WSL/Kiri。本轮仅补CI结果文档，不另增版本或代码改动。
 
 ## [0.387.0] - 2026-12-27
 
