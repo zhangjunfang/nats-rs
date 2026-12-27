@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.410.0] - 2026-12-27
+
+- **继续清理剩余生产错误文案中的过期版本/错误能力描述（仅文本）**：users不支持字段改为this implementation；jetstream布尔错误去掉in v0.6；TLS不支持key改为准确supported subset（cert_file/key_file/ca_file/verify/timeout/handshake_first）；空subjects去掉for v0.6 streams；storage校验错误由错误的“v0.6 supports only memory”更正为“unsupported storage; supported values: \"memory\", \"file\"”，与当前确实接受memory/file的代码一致。测试不依赖这些旧精确文案。
+- **验证与边界**：5条错误字符串及版本同步，无协议行为/测试计数变化（库45/总402/ref288/694）。仅原生Windows/官方exe无WSL/Kiri，仍非官方filestore，**1.0未达到**。
+
 ## [0.409.0] - 2026-12-27
 
 - **修正过期版本字样的生产诊断文案（仅错误文本，无协议行为改动）**：config.rs授权不支持key由“v0.3 supports ...”改为“supported subset: user, password, token, timeout, users, default permissions”；通用配置key由“v0.3.0 subset”改为“not in this implementation's supported subset”；server.rs不支持的JetStream API由“in v0.6”改为“in this implementation”。不再用历史版本号误导当前能力范围。测试未有这些精确文案断言，源码检索无残留旧文案。

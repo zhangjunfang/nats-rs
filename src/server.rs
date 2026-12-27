@@ -2649,7 +2649,7 @@ fn js_parse_create(name: &str, payload: &[u8]) -> Result<(Value, Vec<String>), V
             kind,
             400,
             10003,
-            "subjects must be specified for v0.6 streams",
+            "subjects must be specified for streams",
         ));
     }
     let storage = config
@@ -2662,7 +2662,7 @@ fn js_parse_create(name: &str, payload: &[u8]) -> Result<(Value, Vec<String>), V
             kind,
             400,
             10003,
-            "v0.6 supports only storage: \"memory\"",
+            "unsupported storage; supported values: \"memory\", \"file\"",
         ));
     }
     config.insert("name".into(), Value::String(name.to_owned()));

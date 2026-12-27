@@ -404,7 +404,7 @@ impl ServerConfig {
                     | "nkey"
                     | "proxy_required" => {
                         return Err(format!(
-                            "users[{index}].{key} is not supported by nats-rs v0.3"
+                            "users[{index}].{key} is not supported by this implementation"
                         ));
                     }
                     _ => {
@@ -502,7 +502,7 @@ impl ServerConfig {
                 }
                 "jetstream" => {
                     let Value::Bool(enabled) = value else {
-                        return Err("jetstream must be a boolean in v0.6 (use -js)".into());
+                        return Err("jetstream must be a boolean (use -js)".into());
                     };
                     self.jetstream = *enabled;
                 }
@@ -604,7 +604,7 @@ fn parse_tls_block(value: &Value) -> Result<TlsConfig, String> {
             }
             _ => {
                 return Err(format!(
-                    "unsupported tls key {key:?} (v0.4 supports cert_file/key_file/ca_file/verify/timeout/handshake_first)"
+                    "unsupported tls key {key:?} (supported subset: cert_file, key_file, ca_file, verify, timeout, handshake_first)"
                 ));
             }
         }
