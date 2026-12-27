@@ -6,6 +6,7 @@
 
 - **S313 显式`-NAK`redelivery超出max_bytes余量时发409并移除waiter（无生产代码改动）**：默认policy durable WorkQueue W1 ack_wait30s，两raw JSON `batch2,max_bytes60,expires60s`。jobs.one/two首交各54余6、remaining1不ACK；客户端向两原ACK reply发显式`-NAK`并flush，立即触发redelivery，不等超时。redelivery超过余6，双方各收409 Message Size Exceeds MaxBytes/空payload/无ACK reply/pending messages1/bytes6并移除等待请求；原消息仍待ACK。delivered2/2、ackfloor0/0、ackpending2、num_pending0、num_redelivered0、waiting0；参考候选一致，**1 normalized event PASS**；v0.379实现匹配，只新增测试。
 - **验证与边界**：仅原生Windows/官方Windows exe，无WSL/Kiri。Rust总 **383**（unit38、ref276）、参考差分 **276/682**（raw2 + official async-nats274，S40–S313）。未验证NAK delay/超余预算其他选项、ACK/TERM/INPROGRESS交互、混合waiter/priority/timers/no_wait/pin及P0，**1.0未达到**。
+- **托管CI核验**：v0.380.0原生Windows run52072113828、run52072123428均全部成功；未使用WSL/Kiri。本轮仅补CI结果文档，不另增版本或代码改动。
 
 ## [0.379.0] - 2026-12-27
 
