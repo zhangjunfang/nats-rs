@@ -9,6 +9,7 @@
 - **已实现**：`TlsConfig.pinned_certs` 与 `parse_tls_block` 支持 64 位十六进制 SPKI SHA256 列表（转小写、去重、非法值报错）；`build_tls` 保存 pin 列表。`tls::pinned_certificate_matches` 对第一张客户端证书 DER SubjectPublicKeyInfo 做 SHA256 并匹配；全局 TCP TLS accept 后执行 pin 检查，未命中或缺少证书关闭连接（在连接进入 CONNECT 会话前）。WebSocket `tls.pinned_certs` 仅解析/校验并在 `/varz.websocket.tls_pinned_certs` 投影；经官方 nats-server v2.15.4 进程差分实测，上游对入站 WSS 不执行 `matchesPinnedCert`，候选保持同构（不擅自扩大安全校验）。
 - **验证**：`tests/websocket.rs` 新增 `tls_pinned_certificates_match_reference_nats_server`：CA/服务器/alice+bob 客户端证书，计算 SPKI pin；全局 pin=alice、WebSocket pin=bob，官方 async-nats 连接并与官方 nats-server v2.15.4 进程比较 7 个 normalized events（TCP alice 成功、TCP bob pin 失败、TCP 无证书失败、WSS alice/bob 成功、WSS 无证书失败、/varz tls_pinned_certs=[bob_pin] 与顶层 tls_verify=true）。config 解析测试增加 pin 归一与非法 pin 拒绝。
 - **计数**：库单元 60；WebSocket 集成 22→23；总 Rust **445 passed / 0 failed**；参考差分 **299 passed / 0 failed，781 normalized events**（raw2 + official async-nats 297）；57 场景 / 285 图。fmt/clippy/release build 通过；全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s445-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.422.0/`。
+- **托管CI**：`main` run 52160348682、标签 run 52160356861 均 completed successfully（原生 Windows runner，无 WSL/Kiri）；本机 release 构建 `nats-rs 0.422.0` 通过（4,137,984 字节）。
 - **仍未达到 1.0**：仅第一张 peer certificate 的 SPKI 固定，未实现中间证书/多证书固定、CRL/OCSP、`verify_cert_and_check_known_urls`、动态 reload、JWT/operator 证书身份、MQTT/leaf pin 路径；WSS 入站 pin 配置按上游实测不执行；其余 TLS/认证、官方 filestore/集群/多账户等 P0 未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.421.0 状态更新：TLS verify optional 与 WebSocket INFO tls_verify（S56）

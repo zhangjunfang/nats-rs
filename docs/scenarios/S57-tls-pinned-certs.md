@@ -150,6 +150,7 @@ sequenceDiagram
 - 单元测试/解析：`tls_block_parses_supported_subset_and_rejects_unsupported_fields` 增加大写 pin 归一断言与非法 pin 拒绝。
 - 计数：库单元 60、WebSocket 集成 22→23、总 Rust **445 passed / 0 failed**；参考差分 **299 passed / 0 failed，781 normalized events**（raw2 + official async-nats 297，S40–S325、S47–S57）；57 场景 / 285 图。
 - `cargo fmt --all --check`、`cargo clippy --all-targets --locked -- -D warnings`、`cargo build --release --locked` 通过；证据 `artifacts/verification/v0.422.0/native-windows/`。
+- 托管CI：原生 Windows `main` run 52160348682、标签 `v0.422.0` run 52160356861 均 completed successfully；本机 release 构建 `nats-rs 0.422.0`（4,137,984 字节）。
 
 **明确未实现（不得宣称完整 TLS 固定证书 parity）**
 
