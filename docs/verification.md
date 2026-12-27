@@ -3,6 +3,11 @@
 验证日期：2026-12-27（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.397.0（仅测试扩展：后台redelivery持久化快照经真实重启可恢复）本轮记录
+
+- 扩展异步集成测试`background_redelivery_to_waiting_pull_request_is_persisted_before_shutdown`：在直接读自定义快照断言delivered consumer seq2/pending1/deliveries2后，重新用同一store_dir调用公开Server::start；async-nats连接重启候选，typed获取JOBS/W1并读取info，断言delivered.consumer_sequence=2、num_ack_pending=1、num_redelivered=1后shutdown。无新增生产改动，验证v0.396修复状态能被恢复API实际读取。
+- 原生全量各目标 **41+0+6+15+8+20+17+288+3=398 passed/0 failed**；参考差分288/288、62.31s、**694 normalized events**；fmt、clippy通过。临时目录`F:\DSH-code\.tmp\native-s330-runtime`，独立store/新端口；全量早于manifest-only bump。库单元41/总398/ref288/694不变。仅原生Windows/官方Windows exe，无WSL/Kiri；仍为自定义JSON快照，非官方filestore/真实断电/跨实现恢复兼容，**1.0未达到**。
+
 ## v0.396.0（生产修复：后台交付变化触发自定义JSON快照持久化）本轮记录
 
 - **生产修复**：维护tick记录`js_file_delivery_revision`（file streams consumer delivered_consumer_seq总和、pending条目数、pending.deliveries总和）before/after；TTL过期、到期重投、pull waiter服务、heartbeats、rate wake、inactive清理之后若revision改变则`persist_file_streams`，无变化不写。ACK/API/publish直接持久化不变。

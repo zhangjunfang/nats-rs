@@ -9947,6 +9947,31 @@ mod persistence_failure_tests {
         assert_eq!(saved_consumer.delivered_consumer_seq, 2);
         assert_eq!(saved_consumer.pending.len(), 1);
         assert_eq!(saved_consumer.pending[0].deliveries, 2);
+
+        let restarted = Server::start(ServerConfig {
+            port: 0,
+            jetstream: true,
+            store_dir: Some(base.clone()),
+            ..Default::default()
+        })
+        .await
+        .expect("restart from background-redelivery snapshot");
+        let client2 = async_nats::connect(format!("nats://127.0.0.1:{}", restarted.addr().port()))
+            .await
+            .expect("connect restarted candidate");
+        let js2 = async_nats::jetstream::new(client2.clone());
+        let stream2 = js2.get_stream("JOBS").await.expect("get recovered JOBS");
+        let mut consumer2: async_nats::jetstream::consumer::PullConsumer =
+            stream2.get_consumer("W1").await.expect("get recovered W1");
+        let recovered = consumer2.info().await.expect("info recovered W1");
+        assert_eq!(recovered.delivered.consumer_sequence, 2);
+        assert_eq!(recovered.num_ack_pending, 1);
+        assert_eq!(recovered.num_redelivered, 1);
+        drop(consumer2);
+        drop(stream2);
+        drop(js2);
+        drop(client2);
+        restarted.shutdown().await;
         std::fs::remove_dir_all(base).unwrap();
     }
 }

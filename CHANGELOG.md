@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.397.0] - 2026-12-27
+
+- **扩展后台到期重投持久化测试为真实重启恢复验证（仅测试，无新增生产改动）**：在`background_redelivery_to_waiting_pull_request_is_persisted_before_shutdown`读取快照断言后，再从同一store_dir以公开`Server::start`重启候选，async-nats typed恢复`JOBS/W1`，断言delivered.consumer_sequence=2、num_ack_pending=1、num_redelivered=1；随后正常shutdown。由“文件字节含新状态”进一步验证恢复API实际报告重投后的交付/待ACK/已重投计数。修复前后失败证据保持v0.396.0；本版仅扩展测试。
+- **验证与边界**：仅原生Windows/官方Windows exe，无WSL/Kiri。库单元保持41、总 **398**、ref288/694。验证自定义JSON快照重启恢复，仍非官方filestore块/WAL格式、真实断电恢复或跨实现兼容，**1.0未达到**。
+
 ## [0.396.0] - 2026-12-27
 
 - **修复后台到期重投／限速唤醒改变file consumer交付状态却未保存自定义快照（生产修复）**：维护tick新增`js_file_delivery_revision`汇总file streams的consumer delivered consumer seq、pending条目数、pending deliveries总数；tick前捕获，执行TTL过期、到期重投、pull waiter服务、心跳、rate wake、inactive清理后比较；除既有expired/inactive_removed外，delivery revision改变也调用`persist_file_streams`。没变化不写盘，避免每10ms无条件快照。ACK/API/publish仍走原持久化路径。
