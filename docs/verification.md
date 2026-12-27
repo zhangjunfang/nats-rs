@@ -3,6 +3,13 @@
 验证日期：2026-12-27（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.368.0（S303，batch4/max_bytes两waiter两轮后各剩2条与余预算，无生产代码改动）本轮记录
+
+- 仅当前实体机原生Windows/官方Windows exe；**未运行WSL、未使用Kiri**。无生产src改动。
+- S303：默认policy WorkQueue JOBS W1两raw JSON `batch4,max_bytes1000,expires60s`；jobs.one/two首轮、three/four次轮轮转后first/second各交2/4条，保留正余预算与remaining2继续等待，无额外帧；delivered4/4、ackfloor0/0、ackpending4、num_pending0、waiting2，**1 normalized event PASS**。日志`native-windows/s303-pass.log`。
+- 原生全量：完整`cargo test --all-targets --locked`各目标38+0+6+15+8+20+17+266+3=**373 passed / 0 failed**；参考差分266/266、58.39s、**672 normalized events**；fmt/clippy通过。证据`artifacts/verification/v0.368.0/native-windows/`；全量在manifest-only bump之前；临时目录`F:\DSH-code\.tmp\native-s303-runtime`，独立store/新端口。
+- CI继续windows-latest原生、线程2、官方Windows zip/exe双SHA256并上传v0.368.0；托管结果见最终报告。仍缺后续轮次补齐/ACK重投、priority预算/排序、复杂过期/heartbeat、no_wait、pin/423/timer及P0；**1.0未达到**，后置门禁不启动。
+
 ## v0.367.0（S302，batch3/max_bytes两waiter两轮后仍保留末项与余预算，无生产代码改动）本轮记录
 
 - **方式与范围**：仅当前实体机原生Windows/官方Windows exe；**未运行WSL、未使用Kiri**。只新增官方async-nats测试，**无生产src改动**；v0.366实现已匹配。
