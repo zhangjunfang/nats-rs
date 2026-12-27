@@ -8,6 +8,7 @@
 - **验证**：`tests/websocket.rs` 27→28 集成：`tls_min_version_matches_reference_nats_server` 对 `min_version: "1.3"`、`"1.2"`、未配置三种配置分别启动候选/官方 nats-server v2.15.4 Windows 进程；官方 async-nats 标准连接成功，直接 rustls TLS1.2-only/TLS1.3-only 探测与官方进程比较 9 个 normalized events 全一致（min13 TLS1.2 失败/TLS1.3 成功；min12/default 均成功）。config 单元测试 `tls_min_version_parses_supported_versions_and_rejects_older` 覆盖版本字符串与非法值。库单元 63→64；总 Rust **454 passed / 0 failed**；参考差分 **304 passed / 0 failed，825 normalized events**（raw2 + official async-nats 302，S40–S325、S47–S62）；62 场景 / 310 图。fmt/clippy/release build 通过；全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s454-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.427.0/native-windows/`。
 - **测试说明**：async-nats 0.53 官方连接器无公开 min/max TLS 版本选项，其 `tls_client_config()` 路径预加载平台根证书并在本机账户因 Windows 当前用户证书存储拒绝访问（os error 5）失败；因此版本探测使用直接 rustls `TlsConnector`，NATS 连接仍由官方 async-nats 完成。
 - **边界**：仅 TCP 客户端端口 `min_version` 的 `"1.2"`/`"1.3"` 下限；`websocket.tls` 复用同一 builder 未单独官方差分；未实现 `cipher_suites`/`curve_preferences`/`allow_insecure_cipher_suites`/TLS1.0/1.1、`min_version` 动态 reload、route/leaf/gateway/MQTT TLS、OCSP/CRL/`verify_cert_and_check_known_urls`；其余 P0 仍未完成；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+- **托管CI核验**：v0.427.0 原生 Windows `main` run 52175884081、标签 `v0.427.0` run 52175891069 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 `min_version` 的官方 async-nats/官方 nats-server 9 events 差分等全部测试。本机 release 构建 `nats-rs 0.427.0` 通过，二进制 4,164,096 字节（约 4.16MB）。仅记录 CI/构建，无新增版本/代码。
 
 ## [0.426.0] - 2026-12-28
 
