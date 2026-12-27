@@ -3,6 +3,10 @@
 验证日期：2026-12-27（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.398.0 托管CI补证：push后台重投持久化测试与全量原生任务成功
+
+- v0.398.0推送run52092188071、标签run52092228922均completed successfully；native windows-latest，未使用WSL/Kiri。新增push P1 file durable ack_wait到期tick重投后自定义快照持久化测试在托管运行也通过，整包全量成功。无代码/测试计数/版本变化；不追记本次文档提交的CI。
+
 ## v0.398.0（仅测试：后台push到期重投的自定义JSON快照持久化）本轮记录
 
 - 新增`persistence_failure_tests::background_push_redelivery_is_persisted_before_shutdown`：公开Server::start file EVENTS，async-nats typed durable push P1、deliver.p1、explicit ack、ack_wait250ms；使用push.messages()先订阅再publish events.one，首交不ACK，后台tick到期重投同payload新reply；不发额外info API，关停后直接读快照，断言P1 delivered_consumer_seq2、pending.len1、pending.deliveries2。临时恢复旧条件实得delivered seq1期望2（prefix-fails日志），恢复修复后通过。初稿raw订阅/发布顺序和typed Message reply所有权为测试代码问题，改typed订阅并先订阅后发布。

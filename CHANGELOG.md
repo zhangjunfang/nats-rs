@@ -7,6 +7,7 @@
 - **新增file push consumer后台到期重投的自定义快照持久化测试（仅测试，无新增生产改动）**：`persistence_failure_tests::background_push_redelivery_is_persisted_before_shutdown`公开Server::start file EVENTS，真实async-nats typed durable push P1、deliver.p1、ack_wait250ms；先建立`push.messages()`订阅再发布events.one，首交不ACK由维护tick到期重投同payload新reply；不调用额外info API，关停后直接读快照断言delivered_consumer_seq2、pending.len1、pending.deliveries2。验证v0.396 dirty revision持久化覆盖push路径。
 - **先失败后修复**：临时恢复旧条件`expired || inactive_removed`，push测试实得delivered_consumer_seq1期望2失败；恢复修复通过。初稿raw subscriber未使用typed messages及发布顺序导致超时，改typed并先订阅后发布；另修正typed Message.reply所有权，均测试代码问题，无生产改动。
 - **验证与边界**：仅原生Windows/官方Windows exe，无WSL/Kiri。库单元41→42、总 **399**、ref288/694不变。仍自定义JSON快照、非官方filestore/真实断电，**1.0未达到**。
+- **托管CI核验**：v0.398.0原生Windows推送run52092188071、标签run52092228922均全部成功；未使用WSL/Kiri。证明托管runner也通过新增push后台重投持久化测试及其余原生全量。仅记录CI，不新增版本/代码。
 
 ## [0.397.0] - 2026-12-27
 
