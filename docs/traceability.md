@@ -860,6 +860,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - Rust：直接依赖 `bcrypt 0.15.1`；`src/config.rs::is_bcrypt_hash`、`password_matches`（bcrypt::verify 失败关闭或常量时间明文）；`authenticate` 与 `authorized_user_name` 的 users/token/simple 路径；token 成功认证且无 username 时返回 `[REDACTED]`。
 - 图与说明：[S63-bcrypt-password-auth.md](scenarios/S63-bcrypt-password-auth.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
 - 验证：`tests/websocket.rs` 28→29 集成（users `$2b$`、simple `$2a$`、token `$2y$` 三配置，官方 async-nats 正确连接/错误凭证与 `/connz?auth=1`，与官方 nats-server v2.15.4 进程比较 9 个 normalized events 全一致）；config 单元测试 `bcrypt_passwords_and_tokens_match_upstream_auth_semantics` 覆盖正确/错误、`$2a$`/`$2y$` 前缀变体、malformed hash、connz 身份与明文路径；库单元 64→65、总 456、参考差分 305/834；原生 Windows 全量通过，使用全新工作区干净 TEMP/TMP，无 WSL/Kiri。
+- 托管CI：最终 `main` run 52179438127 与标签 `v0.428.0` run 52179444978 均成功（原生 Windows，无 WSL/Kiri）；本机 release 构建 `nats-rs 0.428.0` 通过（4,180,480 字节）。
 - 明确差异：仅 users/simple password/token 的 bcrypt；未实现 cluster/gateway/route/leaf 密码、JWT/operator/auth callout、明文密码警告日志、`$2x$` 独立官方差分（候选正则/crate 支持 2x，官方差分覆盖 2a/2b/2y）、成本约束/重哈希/密码动态重载；WebSocket authorization 复用同一比较函数但 S63 官方差分仅 TCP；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
 
 ## 非场景性的版本追踪
@@ -2230,4 +2231,4 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S61 图表补充（v0.426.0 queue-qualified subscribe 权限）**：新增 [S61 queue-qualified 权限](scenarios/S61-queue-qualified-permissions.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 60→61、图 300→305；真实新增 websocket 集成 1。
 - **S62 图表补充（v0.427.0 TLS min_version）**：新增 [S62 TLS min_version](scenarios/S62-tls-min-version.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 61→62、图 305→310；真实新增 websocket 集成 1。
 - **S63 图表补充（v0.428.0 bcrypt 密码/Token 认证）**：新增 [S63 bcrypt 密码/Token 认证](scenarios/S63-bcrypt-password-auth.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 62→63、图 310→315；真实新增 websocket 集成 1。
-- **当前验证基线**：`nats-rs 0.428.0`；Rust 总 **456 passed / 0 failed**；参考差分 **305 passed / 0 failed，834 normalized events**（raw2 + official async-nats 303，S40–S325、S47–S63）；63 场景 / 315 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI 结果在版本记录后更新；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。
+- **当前验证基线**：`nats-rs 0.428.0`；Rust 总 **456 passed / 0 failed**；参考差分 **305 passed / 0 failed，834 normalized events**（raw2 + official async-nats 303，S40–S325、S47–S63）；63 场景 / 315 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 52179438127 与标签 `v0.428.0` run 52179444978 均成功；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。

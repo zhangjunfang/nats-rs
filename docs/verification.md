@@ -10,6 +10,7 @@
 - 环境：原生 Windows（rustc/cargo 1.101.0），无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s456-runtime`。
 - 结果：库单元 65、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 29、main 0；总 **456 passed / 0 failed**；参考差分 **305 passed / 0 failed，834 normalized events**（raw2 + official async-nats 303，S40–S325、S47–S63）。fmt/clippy/release build 通过。
 - 证据：`artifacts/verification/v0.428.0/native-windows/`（all-rust-tests、fmt、clippy、release-build、native-environment）。
+- 托管CI核验：原生 Windows `main` run 52179438127、标签 `v0.428.0` run 52179444978 均 `completed successfully`（无 WSL/Kiri）；本机 release build 日志通过，`nats-rs 0.428.0` 二进制 4,180,480 字节。
 - 边界：仅 users/simple password/token 的 bcrypt；未实现 cluster/gateway/route/leaf 密码、JWT/operator/auth callout、明文密码警告日志、`$2x$` 独立官方差分（候选支持 2x 前缀，官方差分覆盖 2a/2b/2y）、成本约束/重哈希/密码动态重载；WebSocket authorization 复用同一比较函数但 S63 官方差分只覆盖 TCP；其余 P0 未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.427.0（TLS min_version 协议版本下限，S62）
