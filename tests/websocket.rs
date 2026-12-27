@@ -172,6 +172,16 @@ async fn raw_http(port: u16, request: &str) -> String {
     String::from_utf8(response).unwrap()
 }
 
+async fn http_json(port: u16, path: &str) -> Value {
+    let response = raw_http(
+        port,
+        &format!("GET {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"),
+    )
+    .await;
+    let (_, body) = response.split_once("\r\n\r\n").unwrap();
+    serde_json::from_str(body).unwrap()
+}
+
 async fn raw_websocket(port: u16, extra: &str) -> (TcpStream, String) {
     let mut stream = TcpStream::connect(SocketAddr::from(([127, 0, 0, 1], port)))
         .await
@@ -254,6 +264,70 @@ async fn read_server_bytes_until(stream: &mut TcpStream, needle: &[u8]) -> Vec<u
     }
 }
 
+async fn read_server_bytes_until_any(stream: &mut TcpStream, needles: &[&[u8]]) -> Vec<u8> {
+    let mut received = Vec::new();
+    loop {
+        let (final_frame, opcode, payload) = read_frame(stream).await;
+        assert!(final_frame);
+        assert_eq!(opcode, 0x2, "expected binary server frame");
+        received.extend_from_slice(&payload);
+        if needles.iter().any(|needle| {
+            received
+                .windows(needle.len())
+                .any(|window| window == *needle)
+        }) {
+            return received;
+        }
+    }
+}
+
+async fn raw_ws_ready(port: u16, handshake_extra: &str) -> (TcpStream, String) {
+    let extra = format!("Nats-No-Masking: true\r\n{handshake_extra}");
+    let (mut stream, head) = raw_websocket(port, &extra).await;
+    assert!(
+        head.starts_with("HTTP/1.1 101 Switching Protocols\r\n"),
+        "upgrade failed: {head:?}"
+    );
+    let info = read_server_bytes_until(&mut stream, b"\"version\":\"2.15.4\"").await;
+    (stream, String::from_utf8_lossy(&info).into_owned())
+}
+
+async fn raw_ws_connect_outcome(
+    port: u16,
+    handshake_extra: &str,
+    connect: &Value,
+) -> (String, String) {
+    let (mut stream, info) = raw_ws_ready(port, handshake_extra).await;
+    send_frame(
+        &mut stream,
+        true,
+        0x2,
+        None,
+        format!("CONNECT {connect}\r\nPING\r\n").as_bytes(),
+    )
+    .await;
+    let received = read_server_bytes_until_any(
+        &mut stream,
+        &[
+            b"PONG\r\n",
+            b"Authorization Violation",
+            b"Authentication Timeout",
+        ],
+    )
+    .await;
+    let outcome = if received.windows(4).any(|window| window == b"PONG") {
+        "PONG"
+    } else if received
+        .windows(b"Authentication Timeout".len())
+        .any(|window| window == b"Authentication Timeout")
+    {
+        "Authentication Timeout"
+    } else {
+        "Authorization Violation"
+    };
+    (outcome.to_owned(), info)
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn raw_websocket_handshake_rejects_invalid_requests_and_unmasked_frames() {
     let (server, port) = start_websocket_server().await;
@@ -328,6 +402,7 @@ async fn raw_websocket_supports_no_masking_fragmentation_ping_and_close() {
 
 async fn start_websocket_with(mutate: impl FnOnce(&mut WebsocketConfig)) -> (RunningServer, u16) {
     let mut config = websocket_server(true, false);
+    config.http_port = -1;
     mutate(config.websocket.as_mut().unwrap());
     let server = Server::start(config).await.unwrap();
     let port = server.websocket_addr().unwrap().port();
@@ -455,6 +530,315 @@ async fn websocket_custom_headers_are_emitted_and_invalid_config_is_rejected() {
         .push("ftp://bad.example".to_owned());
     let error = Server::start(bad_origin).await.err().unwrap();
     assert!(error.to_string().contains("unable to parse allowed origin"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn websocket_auth_override_requires_ws_credentials_without_affecting_tcp() {
+    let mut config = websocket_server(true, false);
+    config.http_port = -1;
+    config.username = Some("global".to_owned());
+    config.password = Some("globalpw".to_owned());
+    {
+        let websocket = config.websocket.as_mut().unwrap();
+        websocket.username = Some("wsuser".to_owned());
+        websocket.password = Some("wspw".to_owned());
+    }
+    let server = Server::start(config).await.unwrap();
+    let port = server.websocket_addr().unwrap().port();
+    let tcp = async_nats::ConnectOptions::new()
+        .user_and_password("global".into(), "globalpw".into())
+        .connect(format!("nats://127.0.0.1:{}", server.addr().port()))
+        .await
+        .expect("TCP uses global simple credentials");
+    drop(tcp);
+    let tcp_missing = async_nats::ConnectOptions::new()
+        .connect(format!("nats://127.0.0.1:{}", server.addr().port()))
+        .await
+        .expect_err("TCP still requires global credentials");
+    assert_eq!(
+        format!("{:?}", tcp_missing.kind()),
+        "AuthorizationViolation"
+    );
+    let error = async_nats::ConnectOptions::new()
+        .user_and_password("wsuser".into(), "wspw".into())
+        .connect(format!("nats://127.0.0.1:{}", server.addr().port()))
+        .await
+        .expect_err("WS-only credentials must not authenticate TCP");
+    assert_eq!(format!("{:?}", error.kind()), "AuthorizationViolation");
+    let global_on_ws = async_nats::ConnectOptions::new()
+        .user_and_password("global".into(), "globalpw".into())
+        .connect(format!("ws://127.0.0.1:{port}"))
+        .await
+        .expect_err("WS override replaces the global simple credentials");
+    assert_eq!(
+        format!("{:?}", global_on_ws.kind()),
+        "AuthorizationViolation"
+    );
+
+    let missing = async_nats::ConnectOptions::new()
+        .connect(format!("ws://127.0.0.1:{port}"))
+        .await
+        .expect_err("WS requires the override credentials");
+    assert_eq!(format!("{:?}", missing.kind()), "AuthorizationViolation");
+    let wrong = async_nats::ConnectOptions::new()
+        .user_and_password("wsuser".into(), "wrong".into())
+        .connect(format!("ws://127.0.0.1:{port}"))
+        .await
+        .expect_err("wrong WS password is rejected");
+    assert_eq!(format!("{:?}", wrong.kind()), "AuthorizationViolation");
+    let client = async_nats::ConnectOptions::new()
+        .user_and_password("wsuser".into(), "wspw".into())
+        .connect(format!("ws://127.0.0.1:{port}"))
+        .await
+        .expect("WS override credentials authenticate");
+    let mut subscription = client.subscribe("ws.auth").await.unwrap();
+    client.flush().await.unwrap();
+    client.publish("ws.auth", "ok".into()).await.unwrap();
+    client.flush().await.unwrap();
+    let message = tokio::time::timeout(Duration::from_secs(3), subscription.next())
+        .await
+        .unwrap()
+        .expect("WS message");
+    assert_eq!(message.payload.as_ref(), b"ok");
+    let connz = http_json(server.monitor_addr().unwrap().port(), "/connz?auth=1").await;
+    assert_eq!(
+        connz["connections"][0]["authorized_user"].as_str(),
+        Some("wsuser")
+    );
+    client.flush().await.unwrap();
+    drop(client);
+    server.shutdown().await;
+
+    let (token_server, token_port) = start_websocket_with(|websocket| {
+        websocket.token = Some("wstoken".to_owned());
+    })
+    .await;
+    let missing = async_nats::ConnectOptions::new()
+        .connect(format!("ws://127.0.0.1:{token_port}"))
+        .await
+        .expect_err("WS token override requires the token");
+    assert_eq!(format!("{:?}", missing.kind()), "AuthorizationViolation");
+    let wrong = async_nats::ConnectOptions::new()
+        .token("wrong".into())
+        .connect(format!("ws://127.0.0.1:{token_port}"))
+        .await
+        .expect_err("wrong WS token is rejected");
+    assert_eq!(format!("{:?}", wrong.kind()), "AuthorizationViolation");
+    let token_client = async_nats::ConnectOptions::new()
+        .token("wstoken".into())
+        .connect(format!("ws://127.0.0.1:{token_port}"))
+        .await
+        .expect("WS token override authenticates");
+    token_client.flush().await.unwrap();
+    drop(token_client);
+    let connz = http_json(token_server.monitor_addr().unwrap().port(), "/connz?auth=1").await;
+    assert!(connz["connections"][0]["authorized_user"].is_null());
+    token_server.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn websocket_cookie_credentials_fill_missing_connect_fields_only() {
+    let mut config = ServerConfig {
+        addr: IpAddr::V4(Ipv4Addr::LOCALHOST),
+        port: 0,
+        http_port: -1,
+        ..ServerConfig::default()
+    };
+    config
+        .apply_config_text(
+            r#"
+            authorization { users: [ { user: "alice", password: "secret" } ] }
+            websocket {
+                host: "127.0.0.1"
+                port: -1
+                no_tls: true
+                user_cookie: "nats_user"
+                pass_cookie: "nats_pass"
+            }
+            "#,
+        )
+        .unwrap();
+    let server = Server::start(config).await.unwrap();
+    let port = server.websocket_addr().unwrap().port();
+    let connect = json!({"verbose": false, "pedantic": false, "protocol": 1, "headers": true});
+    let (mut cookie_stream, info) =
+        raw_ws_ready(port, "Cookie: nats_user=alice; nats_pass=secret\r\n").await;
+    assert!(info.contains("\"auth_required\":true"));
+    send_frame(
+        &mut cookie_stream,
+        true,
+        0x2,
+        None,
+        format!("CONNECT {connect}\r\nPING\r\n").as_bytes(),
+    )
+    .await;
+    let received = read_server_bytes_until(&mut cookie_stream, b"PONG\r\n").await;
+    assert!(received.windows(4).any(|window| window == b"PONG"));
+    let connz = http_json(server.monitor_addr().unwrap().port(), "/connz?auth=1").await;
+    assert_eq!(
+        connz["connections"][0]["authorized_user"].as_str(),
+        Some("alice")
+    );
+    drop(cookie_stream);
+    let (outcome, _) = raw_ws_connect_outcome(
+        port,
+        "Cookie: nats_user=alice; nats_pass=wrong\r\n",
+        &connect,
+    )
+    .await;
+    assert_eq!(outcome, "Authorization Violation");
+    let explicit = json!({
+        "verbose": false, "pedantic": false, "protocol": 1, "headers": true,
+        "user": "alice", "pass": "secret"
+    });
+    let (outcome, _) = raw_ws_connect_outcome(
+        port,
+        "Cookie: nats_user=evil; nats_pass=wrong\r\n",
+        &explicit,
+    )
+    .await;
+    assert_eq!(outcome, "PONG");
+    let (outcome, _) = raw_ws_connect_outcome(port, "", &connect).await;
+    assert_eq!(outcome, "Authorization Violation");
+    server.shutdown().await;
+
+    let mut token_config = ServerConfig {
+        addr: IpAddr::V4(Ipv4Addr::LOCALHOST),
+        port: 0,
+        ..ServerConfig::default()
+    };
+    token_config
+        .apply_config_text(
+            r#"
+            authorization { token: "tok123" }
+            websocket {
+                host: "127.0.0.1"
+                port: -1
+                no_tls: true
+                token_cookie: "nats_token"
+            }
+            "#,
+        )
+        .unwrap();
+    let token_server = Server::start(token_config).await.unwrap();
+    let token_port = token_server.websocket_addr().unwrap().port();
+    let (outcome, _) =
+        raw_ws_connect_outcome(token_port, "Cookie: nats_token=tok123\r\n", &connect).await;
+    assert_eq!(outcome, "PONG");
+    let (outcome, _) =
+        raw_ws_connect_outcome(token_port, "Cookie: nats_token=wrong\r\n", &connect).await;
+    assert_eq!(outcome, "Authorization Violation");
+    token_server.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn websocket_no_auth_user_timeout_and_auth_validation() {
+    let mut config = ServerConfig {
+        addr: IpAddr::V4(Ipv4Addr::LOCALHOST),
+        port: 0,
+        http_port: -1,
+        ..ServerConfig::default()
+    };
+    config
+        .apply_config_text(
+            r#"
+            authorization { users: [ { user: "alice", password: "secret" } ] }
+            websocket {
+                host: "127.0.0.1"
+                port: -1
+                no_tls: true
+                no_auth_user: "alice"
+            }
+            "#,
+        )
+        .unwrap();
+    let server = Server::start(config).await.unwrap();
+    let ws_port = server.websocket_addr().unwrap().port();
+    let tcp_error = async_nats::ConnectOptions::new()
+        .connect(format!("nats://127.0.0.1:{}", server.addr().port()))
+        .await
+        .expect_err("WS no_auth_user override must not affect TCP");
+    assert_eq!(format!("{:?}", tcp_error.kind()), "AuthorizationViolation");
+    let ws_client = async_nats::ConnectOptions::new()
+        .connect(format!("ws://127.0.0.1:{ws_port}"))
+        .await
+        .expect("WS no_auth_user authenticates without credentials");
+    let connz = http_json(server.monitor_addr().unwrap().port(), "/connz?auth=1").await;
+    assert_eq!(
+        connz["connections"][0]["authorized_user"].as_str(),
+        Some("alice")
+    );
+    ws_client.flush().await.unwrap();
+    drop(ws_client);
+    server.shutdown().await;
+
+    let mut timeout_config = websocket_server(true, false);
+    {
+        let websocket = timeout_config.websocket.as_mut().unwrap();
+        websocket.username = Some("wsuser".to_owned());
+        websocket.password = Some("wspw".to_owned());
+        websocket.auth_timeout = Some(Duration::from_millis(50));
+    }
+    let timeout_server = Server::start(timeout_config).await.unwrap();
+    let timeout_port = timeout_server.websocket_addr().unwrap().port();
+    let (mut stream, info) = raw_ws_ready(timeout_port, "").await;
+    assert!(info.contains("\"auth_required\":true"));
+    let error = tokio::time::timeout(
+        Duration::from_secs(2),
+        read_server_bytes_until(&mut stream, b"Authentication Timeout"),
+    )
+    .await
+    .expect("WS auth timeout fires promptly");
+    assert!(
+        error
+            .windows(b"Authentication Timeout".len())
+            .any(|window| window == b"Authentication Timeout")
+    );
+    drop(stream);
+    timeout_server.shutdown().await;
+
+    let mut with_user = websocket_server(true, false);
+    with_user
+        .apply_config_text("authorization { users: [ { user: \"alice\", password: \"secret\" } ] }")
+        .unwrap();
+    with_user.websocket.as_mut().unwrap().username = Some("wsuser".into());
+    let error = Server::start(with_user).await.err().unwrap();
+    assert_eq!(
+        error.to_string(),
+        "websocket authentication username not compatible with presence of users/nkeys"
+    );
+
+    let mut with_token = websocket_server(true, false);
+    with_token
+        .apply_config_text("authorization { users: [ { user: \"alice\", password: \"secret\" } ] }")
+        .unwrap();
+    with_token.websocket.as_mut().unwrap().token = Some("wstoken".into());
+    let error = Server::start(with_token).await.err().unwrap();
+    assert_eq!(
+        error.to_string(),
+        "websocket authentication token not compatible with presence of users/nkeys"
+    );
+
+    let mut ghost = websocket_server(true, false);
+    ghost
+        .apply_config_text("authorization { users: [ { user: \"alice\", password: \"secret\" } ] }")
+        .unwrap();
+    ghost.websocket.as_mut().unwrap().no_auth_user = Some("ghost".into());
+    let error = Server::start(ghost).await.err().unwrap();
+    assert!(
+        error
+            .to_string()
+            .contains("no_auth_user: \"ghost\" not present as user or nkey")
+    );
+
+    let mut jwt_cookie = websocket_server(true, false);
+    jwt_cookie.websocket.as_mut().unwrap().jwt_cookie = Some("nats_jwt".into());
+    let error = Server::start(jwt_cookie).await.err().unwrap();
+    assert!(
+        error
+            .to_string()
+            .contains("trusted operators or trusted keys configuration is required")
+    );
 }
 
 fn free_port() -> u16 {
@@ -880,4 +1264,281 @@ async fn official_async_nats_wss_client_uses_tls_websocket_listener() {
     drop(client);
     server.shutdown().await;
     let _ = std::fs::remove_dir_all(&directory);
+}
+
+async fn websocket_auth_scenario(
+    client_port: u16,
+    websocket_port: u16,
+    monitor_port: u16,
+) -> Vec<Value> {
+    let mut events = Vec::new();
+    let connect = json!({"verbose": false, "pedantic": false, "protocol": 1, "headers": true});
+
+    let tcp = async_nats::ConnectOptions::new()
+        .user_and_password("global".into(), "globalpw".into())
+        .connect(format!("nats://127.0.0.1:{client_port}"))
+        .await
+        .expect("TCP global credentials");
+    let mut tcp_sub = tcp.subscribe("auth.tcp").await.unwrap();
+    tcp.flush().await.unwrap();
+    tcp.publish("auth.tcp", "tcp-ok".into()).await.unwrap();
+    tcp.flush().await.unwrap();
+    let message = tokio::time::timeout(Duration::from_secs(3), tcp_sub.next())
+        .await
+        .unwrap()
+        .expect("tcp auth message");
+    let connz = http_json(monitor_port, "/connz?auth=1").await;
+    let tcp_auth = connz["connections"]
+        .as_array()
+        .and_then(|connections| {
+            connections
+                .iter()
+                .find_map(|connection| connection["authorized_user"].as_str())
+        })
+        .map(str::to_owned);
+    events.push(json!({
+        "event": "tcp_global",
+        "payload": String::from_utf8_lossy(&message.payload),
+        "authorized_user": tcp_auth,
+    }));
+    tcp.flush().await.unwrap();
+    drop(tcp);
+
+    let error = async_nats::ConnectOptions::new()
+        .user_and_password("wsuser".into(), "wspw".into())
+        .connect(format!("nats://127.0.0.1:{client_port}"))
+        .await
+        .expect_err("WS-only user must not authenticate TCP");
+    events.push(json!({
+        "event": "tcp_with_ws_credentials",
+        "error": format!("{:?}", error.kind()),
+    }));
+
+    for (label, options) in [
+        ("ws_missing_credentials", async_nats::ConnectOptions::new()),
+        (
+            "ws_global_credentials",
+            async_nats::ConnectOptions::new().user_and_password("global".into(), "globalpw".into()),
+        ),
+    ] {
+        let error = options
+            .connect(format!("ws://127.0.0.1:{websocket_port}"))
+            .await
+            .expect_err("WS override rejects missing/global credentials");
+        events.push(json!({
+            "event": label,
+            "error": format!("{:?}", error.kind()),
+        }));
+    }
+
+    let ws_client = async_nats::ConnectOptions::new()
+        .user_and_password("wsuser".into(), "wspw".into())
+        .connect(format!("ws://127.0.0.1:{websocket_port}"))
+        .await
+        .expect("WS override credentials");
+    let mut ws_sub = ws_client.subscribe("auth.ws").await.unwrap();
+    ws_client.flush().await.unwrap();
+    ws_client.publish("auth.ws", "ws-ok".into()).await.unwrap();
+    ws_client.flush().await.unwrap();
+    let message = tokio::time::timeout(Duration::from_secs(3), ws_sub.next())
+        .await
+        .unwrap()
+        .expect("ws auth message");
+    let connz = http_json(monitor_port, "/connz?auth=1").await;
+    let ws_auth = connz["connections"]
+        .as_array()
+        .and_then(|connections| {
+            connections
+                .iter()
+                .find_map(|connection| connection["authorized_user"].as_str())
+        })
+        .map(str::to_owned);
+    events.push(json!({
+        "event": "ws_override_credentials",
+        "payload": String::from_utf8_lossy(&message.payload),
+        "authorized_user": ws_auth,
+    }));
+    ws_client.flush().await.unwrap();
+    drop(ws_client);
+
+    let (mut cookie_stream, cookie_info) = raw_ws_ready(
+        websocket_port,
+        "Cookie: nats_user=wsuser; nats_pass=wspw\r\n",
+    )
+    .await;
+    send_frame(
+        &mut cookie_stream,
+        true,
+        0x2,
+        None,
+        format!("CONNECT {connect}\r\nPING\r\n").as_bytes(),
+    )
+    .await;
+    let cookie_received = read_server_bytes_until(&mut cookie_stream, b"PONG\r\n").await;
+    let connz = http_json(monitor_port, "/connz?auth=1").await;
+    let cookie_auth = connz["connections"]
+        .as_array()
+        .and_then(|connections| {
+            connections
+                .iter()
+                .find_map(|connection| connection["authorized_user"].as_str())
+        })
+        .map(str::to_owned);
+    events.push(json!({
+        "event": "cookie_credentials",
+        "pong": cookie_received.windows(4).any(|window| window == b"PONG"),
+        "authorized_user": cookie_auth,
+        "info_auth_required": cookie_info.contains("\"auth_required\":true"),
+    }));
+    drop(cookie_stream);
+
+    let (outcome, _) = raw_ws_connect_outcome(
+        websocket_port,
+        "Cookie: nats_user=wsuser; nats_pass=wrong\r\n",
+        &connect,
+    )
+    .await;
+    events.push(json!({"event": "wrong_cookie", "outcome": outcome}));
+    let explicit = json!({
+        "verbose": false, "pedantic": false, "protocol": 1, "headers": true,
+        "user": "wsuser", "pass": "wspw"
+    });
+    let (outcome, _) = raw_ws_connect_outcome(
+        websocket_port,
+        "Cookie: nats_user=evil; nats_pass=wrong\r\n",
+        &explicit,
+    )
+    .await;
+    events.push(json!({"event": "explicit_credentials_override_cookie", "outcome": outcome}));
+    let explicit_wrong = json!({
+        "verbose": false, "pedantic": false, "protocol": 1, "headers": true,
+        "user": "wrong", "pass": "wrong"
+    });
+    let (outcome, _) = raw_ws_connect_outcome(
+        websocket_port,
+        "Cookie: nats_user=wsuser; nats_pass=wspw\r\n",
+        &explicit_wrong,
+    )
+    .await;
+    events.push(json!({"event": "explicit_wrong_credentials_override_cookie", "outcome": outcome}));
+    let (outcome, _) = raw_ws_connect_outcome(websocket_port, "", &connect).await;
+    events.push(json!({"event": "no_cookie_no_credentials", "outcome": outcome}));
+
+    events
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn websocket_auth_override_and_cookies_match_reference_nats_server() {
+    let Some(reference) = std::env::var_os("NATS_RS_REFERENCE_BIN") else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping WS auth reference diff");
+        return;
+    };
+    let reference = PathBuf::from(reference);
+    assert!(
+        reference.is_file(),
+        "missing reference binary {reference:?}"
+    );
+
+    let reference_client_port = free_port();
+    let reference_websocket_port = free_port();
+    let reference_monitor_port = free_port();
+    let candidate_client_port = free_port();
+    let candidate_websocket_port = free_port();
+    let candidate_monitor_port = free_port();
+    let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!(
+            "websocket-auth-differential-{}",
+            std::process::id()
+        ));
+    std::fs::create_dir_all(&directory).unwrap();
+    let config_path = directory.join("reference.conf");
+    let reference_config = format!(
+        r#"host: "127.0.0.1"
+port: {reference_client_port}
+http_port: {reference_monitor_port}
+authorization {{
+  user: "global"
+  password: "globalpw"
+}}
+websocket {{
+  host: "127.0.0.1"
+  port: {reference_websocket_port}
+  no_tls: true
+  authorization {{
+    user: "wsuser"
+    password: "wspw"
+  }}
+  user_cookie: "nats_user"
+  pass_cookie: "nats_pass"
+}}
+"#
+    );
+    std::fs::write(&config_path, &reference_config).unwrap();
+    let candidate_config_path = directory.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        format!(
+            r#"host: "127.0.0.1"
+port: {candidate_client_port}
+http_port: {candidate_monitor_port}
+authorization {{
+  user: "global"
+  password: "globalpw"
+}}
+websocket {{
+  host: "127.0.0.1"
+  port: {candidate_websocket_port}
+  no_tls: true
+  authorization {{
+    user: "wsuser"
+    password: "wspw"
+  }}
+  user_cookie: "nats_user"
+  pass_cookie: "nats_pass"
+}}
+"#
+        ),
+    )
+    .unwrap();
+    let mut candidate_config = ServerConfig::default();
+    candidate_config
+        .load_config_file(&candidate_config_path)
+        .unwrap();
+    let child = Command::new(&reference)
+        .arg("-c")
+        .arg(&config_path)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("spawn reference nats-server");
+    let mut reference_server = ReferenceServer { child, directory };
+    wait_for_port(reference_client_port, Some(&mut reference_server.child)).await;
+    wait_for_port(reference_websocket_port, Some(&mut reference_server.child)).await;
+    wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+    let candidate = Server::start(candidate_config)
+        .await
+        .expect("start candidate");
+    wait_for_port(candidate_monitor_port, None).await;
+
+    let reference_events = websocket_auth_scenario(
+        reference_client_port,
+        reference_websocket_port,
+        reference_monitor_port,
+    )
+    .await;
+    let candidate_events = websocket_auth_scenario(
+        candidate.addr().port(),
+        candidate.websocket_addr().unwrap().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    assert_eq!(
+        candidate_events, reference_events,
+        "candidate WS auth override/cookie behavior differs from nats-server v2.15.4"
+    );
+
+    candidate.shutdown().await;
+    drop(reference_server);
 }

@@ -1,6 +1,6 @@
-# 架构与并发模型（v0.414.0）
+# 架构与并发模型（v0.415.0）
 
-> 当前增量为 v0.414.0（S49）：在 v0.413.x 的 NKey 单账户用户认证与 v0.412.0 WebSocket 传输基础上，新增 `websocket.same_origin`、`allowed_origins` 家族与自定义 `headers`；启动前校验 Origin URL 与 header 黑名单，握手阶段按请求 Host/TLS 与允许列表决定 403 或 101，并只在 101 响应追加自定义头。客户端 NATS 业务仍复用 `run_client_session`，`src/nkey.rs`/`authenticate_connect` 的 NKey 认证行为不变。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
+> 当前增量为 v0.415.0（S50）：在 WebSocket 传输/Origin/NKey 基础上，新增 WS 专属 `authorization`/`no_auth_user` 简单认证覆盖、`user_cookie`/`pass_cookie`/`token_cookie` 回填、WS `auth_timeout` 与 WS INFO auth_required 规则；`run_client_session` 携带 Cookie map 和 WS 上下文，`authenticate_websocket` 通过克隆有效 `ServerConfig` 复用既有 `authenticate_connect`，TCP 全局认证保持不变；`jwt_cookie` 在启动时明确拒绝。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
 
 ## 模块
 
@@ -8,13 +8,13 @@
 |---|---|
 | `src/main.rs` | 解析 `-a/-p/-n/--max_payload/--max_control_line/--max_connect_line/-c/--user/--pass/--auth`；配置文件作为基础，再应用 CLI 覆盖；等待 Ctrl-C/SIGTERM。 |
 | `src/conf.rs` | 递归下降配置解析器：map/array/引号字符串/数字/布尔、注释，产出 `Value`。 |
-| `src/config.rs` | `ServerConfig` 默认值与归一化；`authorization { users/default_permissions/timeout }`（users 数组支持 `nkey` 条目）；`NkeyUserConfig`、`requires_nonce`、`authenticate_connect`；用户认证、权限 allow/deny 与过滤器覆盖判断；`websocket/ws { host/net, port, no_tls, compression, handshake_timeout }` 子集解析。 |
+| `src/config.rs` | `ServerConfig` 默认值与归一化；`authorization { users/default_permissions/timeout }`（users 数组支持 `nkey` 条目）；`NkeyUserConfig`、`requires_nonce`、`authenticate_connect`；WS `authorization`/no_auth_user/cookie/auth_timeout 字段、`auth_override`、`validate_websocket_auth`、`websocket_auth_required`、`authenticate_websocket`；用户认证、权限 allow/deny 与过滤器覆盖判断；`websocket/ws` 配置子集解析。 |
 | `src/nkey.rs` | NKey 辅助：每连接 15 字符无填充 base64url nonce（11 字节随机），U 类型公钥校验（`nkeys 0.4.5`），nonce Ed25519 签名验证（base64url-no-pad 优先、标准 base64 回退）。 |
 | `src/tls.rs` | 用 rustls 从 PEM 证书/私钥与可选客户端 CA 构建 `BuiltTls`；支持 mTLS 校验、握手超时与 handshake-first 标志。 |
 | `src/protocol.rs` | 控制行到 `Command` 的纯函数解析；`parse_size` 与上游同样只接受 1..9 位十进制数字。 |
 | `src/subject.rs` | 订阅主题、字面发布主题校验（含 `*`、`>` 的整 token 规则）。 |
 | `src/sublist.rs` | 主题 token trie（`next`/`pwc`/`fwc`/`psubs`/按队列名分组的 `qsubs`）；literal subject front cache、count/inserts/removes/matches/cache_hits/genid、`SublistStats`、单条/批量移除的缓存失效。 |
-| `src/websocket.rs` | RFC 6455 HTTP Upgrade 握手、Sec-WebSocket-Accept、HTTP 错误响应、Nats-No-Masking、Origin 解析与 same_origin/allowed_origins 校验、101 自定义响应头、读帧校验/解掩码/分片、Ping/Pong/Close 控制帧、未掩码二进制写帧；入/出站 duplex 泵与 WsIo 启停。 |
+| `src/websocket.rs` | RFC 6455 HTTP Upgrade 握手、Sec-WebSocket-Accept、HTTP 错误响应、Nats-No-Masking、Origin 解析与 same_origin/allowed_origins 校验、101 自定义响应头、Cookie 头解析（`Upgraded.cookies`）、读帧校验/解掩码/分片、Ping/Pong/Close 控制帧、未掩码二进制写帧；入/出站 duplex 泵与 WsIo 启停。 |
 | `src/server.rs` | TCP/WebSocket 监听、连接任务与 TLS/WS 传输升级、认证门禁与超时、NKey INFO nonce/CONNECT nkey+sig+jwt 合并、权限快照/发布订阅检查/投递期 deny、keepalive 任务、连接/订阅上限、共享状态、发布路由、投递、自动退订、输出帧编码、HTTP monitoring（healthz/varz/connz）；`websocket_accept_loop`/`websocket_client_task`/`register_client`/`run_client_session`。 |
 
 ## 运行时结构

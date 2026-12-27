@@ -1,8 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-27（Asia/Shanghai）
-评估基线：`nats-rs v0.414.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.415.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.415.0 状态更新：WebSocket 专属认证覆盖、cookie 与 auth_timeout（S50）
+
+- **已实现**：`WebsocketConfig` 新增 `username`/`password`/`token`/`auth_timeout`、`no_auth_user`、`jwt_cookie`/`user_cookie`/`pass_cookie`/`token_cookie`；`parse_websocket_block` 支持 `authorization`/`authentication` 简单认证块与字段解析。`auth_override()` 仅在 WS username/token/no_auth_user 非空时生效；`validate_websocket_auth` 拒绝非空 jwt_cookie、global users/nkeys 与 WS username/token 互斥、校验 WS no_auth_user 在全局 users/nkeys 存在。WS 初始 INFO auth_required = global_required || ws.auth_override（不按 no_auth_user 隐藏），WS connect_info INFO 仅 global_required；WS `auth_timeout` 非零覆盖全局。`parse_cookies` 将 Cookie 头解析为 HashMap（多 Cookie 头/分号/简单引号，同名后值覆盖）；`authenticate_websocket` 仅在 CONNECT 字段缺失/为空时回填 user/pass/token/jwt cookie，克隆有效配置并在 authOverride 时替换全局简单认证（username/password/token/no_auth_user），复用 `authenticate_connect`。TCP 路径保持原全局认证；`/connz?auth=1` 对 WS 用户名/全局用户名/NKey 投影保持原逻辑。
+- **验证**：`tests/websocket.rs` 10→14 个集成：新增 WS 认证覆盖（全局 simple auth 下 TCP/WS 双向隔离、WS 缺失/错误/正确 user_pass、token 覆盖正反）、cookie 填充（user/pass cookie、错误 cookie、显式凭据覆盖、无凭据拒绝、token cookie）、WS no_auth_user 仅 WS 生效 + 50ms auth_timeout 覆盖 + 非法组合启动错误、与官方 nats-server v2.15.4 进程 10 个 normalized events 差分（TCP global、TCP WS 凭据拒绝、WS missing/global 凭据拒绝、WS override pubsub、cookie 填充/错误/显式覆盖/无凭据拒绝）。config 新增 1 个解析单测。
+- **计数**：库单元 56→57；WebSocket 集成 10→14；总 Rust **433 passed / 0 failed**；参考差分 **292 passed / 0 failed，725 normalized events**（raw2 + official async-nats 290）；50 场景 / 250 图。fmt/clippy/release build 通过；全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s434-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.415.0/`。
+- **仍未达到 1.0**：jwt_cookie/JWT/operator/creds 未实现（jwt_cookie 启动拒绝）；完整 RFC6265 cookie 语义、WS TLSMap/verify_and_map、allowed_connection_types/proxy_required/auth_callout 未支持；permessage-deflate、浏览器分帧/合并、ping_interval、advertise/connect_urls、监控 WebSocket 投影、MQTT/leaf-over-WS、官方 filestore、集群/复制、多账户、完整协议/配置/热重载/监控仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.414.0 状态更新：WebSocket Origin 校验与自定义响应头（S49）
 
@@ -542,7 +549,7 @@
 
 **未达到 1.0 release；不创建 `v1.0.0` 标签或 release，继续 `0.x` 增量版本。**
 
-当前已对齐的是单节点内存子集、受限的 File storage 自定义JSON快照/计费/durable pull+push consumer 恢复子集、v0.412.0 的 WebSocket ws/wss 最小传输子集、v0.414.0 的 Origin 校验与自定义响应头子集，以及 v0.413.0 的单服务器/单账户 NKey 公钥用户认证子集，而不是 `nats-server v2.15.4` 的可替代实现。已通过官方 Rust `async-nats 0.53.0` 客户端的参考差分（S40–S325、S47、S48、S49，289 个官方客户端 harness）证明已实现路径的协议/监控/状态机/WebSocket 传输/NKey 认证子集行为一致；但多个生产核心能力仍缺失，不能把子集零误差外推为全量 1:1。
+当前已对齐的是单节点内存子集、受限的 File storage 自定义JSON快照/计费/durable pull+push consumer 恢复子集、v0.412.0 的 WebSocket ws/wss 最小传输子集、v0.414.0 的 Origin 校验与自定义响应头子集、v0.415.0 的 WebSocket 专属认证覆盖/cookie/auth_timeout 子集，以及 v0.413.0 的单服务器/单账户 NKey 公钥用户认证子集，而不是 `nats-server v2.15.4` 的可替代实现。已通过官方 Rust `async-nats 0.53.0` 客户端的参考差分（S40–S325、S47、S48、S49、S50，290 个官方客户端 harness）证明已实现路径的协议/监控/状态机/WebSocket 传输/NKey 认证子集行为一致；但多个生产核心能力仍缺失，不能把子集零误差外推为全量 1:1。
 
 ## 门槛矩阵
 
@@ -555,7 +562,7 @@
 | 持久化 | 自定义version1 JSON原子快照（临时文件写入、sync_all、rename、Unix目录fsync）；包含file stream消息、序列及consumer投影/pending；重启加载；损坏或未知版本拒绝启动 | 官方filestore块/WAL/索引/压缩兼容、真实断电与写失败恢复、配额/加密/平台存储、完整消费者动态状态 | **部分子集，不是官方filestore兼容**；见v0.393.0生产修复及v0.394.0公开启动测试 |
 | 集群/拓扑 | 无 routes、gateways、leafnodes、Raft/meta/placement | 与上游兼容的集群、复制、leader 迁移、脑裂/恢复、拓扑监控 | 监控仅空拓扑骨架 |
 | 多账户/安全 | 单默认账户 + users/no_auth_user/allow-deny 子集；v0.413.0 新增单账户 NKey 公钥用户认证与 nonce 签名、nkey no_auth_user 子集 | JWT/operator/account resolver、creds、NKey 其余身份、bcrypt、auth callout、多账户、导入导出/映射 | 部分实现（S48）；其余未实现 |
-| 传输 | TCP + TLS 客户端端口子集；v0.412.0 ws/wss 客户端 WebSocket 最小传输子集（握手/掩码/分片/控制帧）；v0.414.0 新增 same_origin/allowed_origins Origin 校验与自定义响应头 | 完整 WebSocket 选项/压缩/cookie/专属认证/监控投影、MQTT、route/leaf/gateway TLS、OCSP/CRL/高级 TLS、热重载 | 部分实现（S47、S49）；其余未实现 |
+| 传输 | TCP + TLS 客户端端口子集；v0.412.0 ws/wss 客户端 WebSocket 最小传输子集；v0.414.0 Origin 校验与自定义响应头；v0.415.0 WS 专属 authorization/no_auth_user、user/pass/token cookie、auth_timeout（jwt_cookie 拒绝） | 完整 WebSocket 选项/压缩/JWT cookie/监控投影、MQTT、route/leaf/gateway TLS、OCSP/CRL/高级 TLS、热重载 | 部分实现（S47、S49、S50）；其余未实现 |
 | 监控/运维 | healthz/varz/connz/accountz/subsz/jsz 子集，部分状态显式 501 | 完整投影/端点/系统统计/HTTP 认证/HTTPS、lame duck、信号控制、配置热重载 | [verification](verification.md) |
 | 性能 | 仅零散 smoke/历史基准记录，未建立 1.0 阈值矩阵 | 完成官方多语言客户端兼容后，按场景做 Rust vs Go A/B 阈值、资源/尾延迟/长稳 | 未进入正式 A/B 阶段 |
 | 多语言客户端 | 仅官方 Rust async-nats（+历史 Python/nats-py 辅助子集） | 达到 1.0 后执行 nats-server 生态支持的 Go/Java/.NET/JS/Python 等多语言客户端矩阵 | **按门槛暂不启动**；当前运行不能代表完整客户端兼容 |

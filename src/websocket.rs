@@ -7,6 +7,7 @@
 //! `permessage-deflate` configuration are validated by the server options
 //! layer; compression negotiation itself is not implemented yet.
 
+use std::collections::HashMap;
 use std::io;
 use std::pin::Pin;
 use std::task::{Context, Poll};
@@ -246,6 +247,9 @@ impl AsyncWrite for WebSocketIo {
 
 pub struct Upgraded {
     pub io: WebSocketIo,
+    /// Parsed Cookie header values; later duplicate names overwrite earlier
+    /// values, matching upstream `r.Cookies()` loop assignment.
+    pub cookies: HashMap<String, String>,
 }
 
 /// Perform the WebSocket HTTP upgrade and start the frame pumps.
@@ -261,7 +265,7 @@ pub async fn upgrade(
     let mut read = read;
     let mut write = write;
     let handshake = handshake(&mut read, &mut write, &options);
-    let (expect_mask, _no_masking) = if options.handshake_timeout.is_zero() {
+    let (expect_mask, _no_masking, cookies) = if options.handshake_timeout.is_zero() {
         handshake.await?
     } else {
         match tokio::time::timeout(options.handshake_timeout, handshake).await {
@@ -354,6 +358,7 @@ pub async fn upgrade(
             write: outbound_writer,
             _stop_reader: stop_tx,
         },
+        cookies,
     })
 }
 
@@ -368,7 +373,7 @@ async fn handshake(
     read: &mut BoxedRead,
     write: &mut BoxedWrite,
     options: &UpgradeOptions,
-) -> io::Result<(bool, bool)> {
+) -> io::Result<(bool, bool, HashMap<String, String>)> {
     let (head, extra) = read_request_head(read).await?;
     if extra {
         send_http_error(write, 400).await;
@@ -477,6 +482,7 @@ async fn handshake(
     // Compression is never negotiated by this implementation. A client offer
     // is valid and simply declined; the server rejects enabling it in config.
     let no_masking = header("nats-no-masking") == Some("true");
+    let cookies = parse_cookies(&headers);
     let accept = ws_accept_key(key);
     let mut response = format!(
         "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\n"
@@ -490,7 +496,29 @@ async fn handshake(
     response.push_str("\r\n");
     write.write_all(response.as_bytes()).await?;
     write.flush().await?;
-    Ok((!no_masking, no_masking))
+    Ok((!no_masking, no_masking, cookies))
+}
+
+fn parse_cookies(headers: &[(String, String)]) -> HashMap<String, String> {
+    let mut cookies = HashMap::new();
+    for (_, value) in headers.iter().filter(|(name, _)| name == "cookie") {
+        for pair in value.split(';') {
+            let Some((name, value)) = pair.split_once('=') else {
+                continue;
+            };
+            let name = name.trim();
+            let value = value.trim();
+            if name.is_empty() {
+                continue;
+            }
+            let value = value
+                .strip_prefix('"')
+                .and_then(|value| value.strip_suffix('"'))
+                .unwrap_or(value);
+            cookies.insert(name.to_owned(), value.to_owned());
+        }
+    }
+    cookies
 }
 
 async fn read_request_head(read: &mut BoxedRead) -> io::Result<(String, bool)> {

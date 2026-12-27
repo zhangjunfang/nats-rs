@@ -66,6 +66,7 @@
 | S47 | WebSocket 客户端传输（ws/wss）：HTTP Upgrade、Sec-WebSocket-Accept、Nats-No-Masking、掩码/分片/Ping-Pong/Close、复用 NATS 会话与 INFO host/port | [S47](scenarios/S47-websocket-transport.md) | v0.412.0 首个 WebSocket 子集；官方 async-nats ws/wss 与参考差分核心事件通过；compression/origin/cookie/专属认证/监控投影/MQTT/leaf 未实现 |
 | S48 | NKey 用户认证：`authorization.users[].nkey`、15 字符 INFO nonce、CONNECT nkey/sig Ed25519 验签、权限/default_permissions、`no_auth_user` NKey、/connz authorized_user | [S48](scenarios/S48-nkey-user-authentication.md) | v0.413.0 单服务器/单账户公钥用户 NKey 子集；官方 async-nats with_nkey 与 nats-server v2.15.4 进程 9 events 差分通过；JWT/operator/多账户/creds/NKey 其余能力未实现 |
 | S49 | WebSocket Origin 校验与自定义响应头：`same_origin`、`allowed_origins` 家族、`headers` map；403/101 与官方参考一致 | [S49](scenarios/S49-websocket-origin-and-headers.md) | v0.414.0 WebSocket 安全/配置子集；官方 async-nats 正常连接 + 原始 Origin/header 探测与 nats-server v2.15.4 进程 8 events 差分通过；认证覆盖/cookie/压缩/监控未实现 |
+| S50 | WebSocket 专属认证覆盖、cookie 凭据与 auth_timeout：`authorization`/`no_auth_user`/user/pass/token cookie、仅 WS 生效、cookie 仅填空字段、WS INFO auth_required | [S50](scenarios/S50-websocket-auth-override-and-cookies.md) | v0.415.0 单账户 WS 认证子集；官方 async-nats user/pass/token 与 nats-server v2.15.4 进程 10 events 差分通过；JWT cookie/operator、压缩/监控未实现 |
 
 ## 每份场景文档的图
 
@@ -81,11 +82,11 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 
 ## 当前版本
 
-- Rust 包/标签：`v0.414.0`
+- Rust 包/标签：`v0.415.0`
 - 行为目标：`nats-server v2.15.4`
 - 上游提交：`0045630c9d65e23d6173642b071d4c5d78d0de87`
 - INFO 中 `version` 字段：`2.15.4`，表示该协议兼容目标；Rust 产物版本由 `nats-rs --version` 报告。
-- 当前增量 v0.414.0（S49）：WebSocket 配置新增 `same_origin`、`allowed_origins` 家族、`headers`；启动前校验 origin 为 http/https 绝对 URL 与 headers 黑名单（Host/Connection/Upgrade/Content-Length/Nats-No-Masking/Sec-WebSocket-*）；握手在基本头校验后检查 Origin（缺省直接放行、支持 `Sec-Websocket-Origin`、same-origin 的 TLS/端口规则与 allowed list 的 scheme/host/port 匹配），失败 403 + `Sec-Websocket-Version: 13` 且不带自定义头，通过时 101 追加自定义 headers。`send_http_error` 去掉 `Connection: close` 以对齐参考响应头。官方 async-nats 0.53.0 无 Origin 连接继续通过；与官方 nats-server v2.15.4 进程 8 个 normalized events 一致。库单元 52→56，WebSocket 集成 6→10，总 Rust 428，参考差分 291/715，49 场景/245 图。仅原生Windows/官方Windows exe，无WSL/Kiri。WebSocket 认证覆盖/cookie、压缩、监控投影与其余 P0 未实现；**1.0 未达到**。依据、边界与计数见 [CHANGELOG](../CHANGELOG.md)、[就绪评估](release-1.0-readiness.md) 与 [追踪索引](traceability.md)。
+- 当前增量 v0.415.0（S50）：WebSocket 配置新增 `authorization`/`authentication`（user/pass/token/timeout）、`no_auth_user`、`jwt_cookie`/`user_cookie`/`pass_cookie`/`token_cookie`；启动校验 jwt_cookie 拒绝、global users/nkeys 与 WS username/token 互斥、WS no_auth_user 必须存在于全局 users/nkeys。WS authOverride 仅由 username/token/no_auth_user 激活；CONNECT 仅在字段缺失/为空时回填 user/pass/token cookie；WS session/初始 INFO 的 auth_required = global || ws.override，WS auth_timeout 非零覆盖全局；clone 有效 ServerConfig 后复用 authenticate_connect，TCP 全局认证不受影响。官方 async-nats 0.53.0 user/pass/token 与原始 cookie 测试通过；与官方 nats-server v2.15.4 进程 10 个 normalized events 一致。库单元 56→57，WebSocket 集成 10→14，总 Rust 433，参考差分 292/725，50 场景/250 图。仅原生Windows/官方Windows exe，无WSL/Kiri。JWT cookie/operator、复杂 cookie 语义、压缩、监控投影与其余 P0 未实现；**1.0 未达到**。依据、边界与计数见 [CHANGELOG](../CHANGELOG.md)、[就绪评估](release-1.0-readiness.md) 与 [追踪索引](traceability.md)。
 - 历史逐版本 File consumer、retention、WorkQueue 与快照改动及边界以 [CHANGELOG](../CHANGELOG.md) 和各版验证证据为准；当前基线见文首版本与 [traceability.md](traceability.md)。
 - v0.1.0 至 v0.51.0 的场景文档与验证证据仍在仓库历史及各自 `artifacts/verification/` 目录中保留。
 - 未实现范围与后续轮次计划见[验证与覆盖边界](verification.md#未实现范围)。

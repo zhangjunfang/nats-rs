@@ -2,12 +2,19 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.414.0）
+## 已验证基线（v0.415.0）
 
-- Rust 测试 **428** 通过；参考差分 **291** 测试 / **715** normalized events；官方 async-nats harness **289** 个，S40–S325、S47、S48、S49。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
+- Rust 测试 **433** 通过；参考差分 **292** 测试 / **725** normalized events；官方 async-nats harness **290** 个，S40–S325、S47–S50。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
 - 官方 reference 固定 nats-server v2.15.4，SHA256 `4ef06dde54af54896b9ea41baf3a1a72ff45ef7de4f345ea73e7d9f987086e7c`。
-- 原生 Windows 干净证据在 `artifacts/verification/v0.414.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s429-runtime`；无 WSL/Kiri）。
+- 原生 Windows 干净证据在 `artifacts/verification/v0.415.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s434-runtime`；无 WSL/Kiri）。
 - v0.413.1 仅修复 v0.413.0 托管 CI 暴露的既有 background push 持久化测试竞态（ack_wait 250ms→2s，快照轮询上限 10s→15s），生产代码不变；能力边界与 S48 里程碑相同。
+
+### 里程碑（S50，WebSocket 专属认证覆盖、cookie 与 auth_timeout）
+
+- **目标**：推进 WebSocket 安全缺口，实现 WS `authorization`/no_auth_user 简单认证覆盖、user/pass/token cookie 回填、auth_timeout 覆盖与启动校验；不启动 JWT cookie/operator、压缩或后置多语言/重构/性能门禁。
+- **实现**：`src/config.rs` WS 认证/cookie/auth_timeout 字段与解析、`auth_override`/`validate_websocket_auth`/`websocket_auth_required`/`authenticate_websocket`；`src/websocket.rs::parse_cookies` 与 `Upgraded.cookies`；`src/server.rs` WS INFO auth_required/session auth_timeout/`authenticate_websocket` 调用。
+- **验证**：新增 4 个 websocket 集成测试（认证覆盖与 TCP 隔离/token、cookie 填充与显式覆盖/token、WS no_auth_user/timeout/非法组合、官方 nats-server v2.15.4 进程 10 normalized events 差分）与 1 个 config 单测；库单元 57、总 433、ref 292/725。
+- **边界**：jwt_cookie/JWT/operator/creds 未实现（jwt_cookie 启动拒绝）；复杂 RFC6265 cookie、TLSMap/verify_and_map、allowed_connection_types/proxy_required/auth_callout、permessage-deflate、浏览器分帧、ping_interval、advertise/connect_urls、监控 WebSocket 投影、MQTT/leaf-over-WS 未实现；**1.0 未达到**。
 
 ### 里程碑（S49，WebSocket Origin 校验与自定义响应头）
 

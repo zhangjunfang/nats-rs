@@ -2,7 +2,7 @@
 
 用户目标新增“测试客户端使用 https://github.com/nats-io/nats.rs”。本项目使用该仓库发布的官方 Rust 客户端 **`async-nats 0.53.0`**（crates.io `repository=https://github.com/nats-io/nats.rs`，`rust-version=1.89.0`）作为测试客户端，不改写/不复制客户端实现。
 
-> **最新状态（v0.414.0）**：仅当前实体机原生Windows与官方Windows exe，**不运行WSL/Kiri**。官方 async-nats 定向参考差分到 **S325 + S47 + S48 + S49 / 289 个官方客户端 harness**，加2个raw Rust差分共 **291 passed / 715 normalized events**；完整Rust目标 **428 passed / 0 failed**（库单元56）。v0.414.0新增 WebSocket Origin 校验与自定义响应头测试：官方 async-nats 在启用 Origin 配置下无 Origin 连接发布订阅，Rust 原始 WebSocket 客户端探测 6 个 Origin 变体/legacy Origin，与官方 nats-server v2.15.4 进程 8 个 normalized events 一致；同源/允许列表/自定义 header/非法配置的 4 个 websocket 集成测试与 4 个单测通过。仍非官方filestore/断电，WebSocket 认证覆盖/cookie/压缩/监控投影与 NKey 其余能力未实现。边界见 [release-1.0-readiness.md](release-1.0-readiness.md)、[traceability.md](traceability.md)、[CHANGELOG](../CHANGELOG.md)。下文历史仅供追溯。
+> **最新状态（v0.415.0）**：仅当前实体机原生Windows与官方Windows exe，**不运行WSL/Kiri**。官方 async-nats 定向参考差分到 **S325 + S47 + S48 + S49 + S50 / 290 个官方客户端 harness**，加2个raw Rust差分共 **292 passed / 725 normalized events**；完整Rust目标 **433 passed / 0 failed**（库单元57）。v0.415.0新增 WebSocket 专属认证覆盖、cookie 与 auth_timeout 测试：官方 async-nats user/pass/token 在 WS 覆盖与全局 simple auth 下分别验证，原始 Cookie/显式 CONNECT 探测，与官方 nats-server v2.15.4 进程 10 个 normalized events 一致；4 个 websocket 集成测试与 1 个 config 单测通过。仍非官方filestore/断电，WebSocket JWT cookie/operator/压缩/监控投影与 NKey 其余能力未实现。边界见 [release-1.0-readiness.md](release-1.0-readiness.md)、[traceability.md](traceability.md)、[CHANGELOG](../CHANGELOG.md)。下文历史仅供追溯。
 
 ## 依赖与范围
 

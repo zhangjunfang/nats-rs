@@ -46,7 +46,7 @@ jobs:
       - name: Run native Windows Rust and official-reference verification
         shell: pwsh
         run: |
-          $log = 'artifacts/verification/v0.414.0/native-windows/ci-rust-tests.log'
+          $log = 'artifacts/verification/v0.415.0/native-windows/ci-rust-tests.log'
           cargo test --all-targets --locked -- --test-threads=2 *> $log
           $code = $LASTEXITCODE
           Get-Content $log -Tail 350
@@ -70,5 +70,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: nats-rs-verification-${{ github.sha }}
-          path: artifacts/verification/v0.414.0
+          path: artifacts/verification/v0.415.0
           if-no-files-found: error

@@ -120,6 +120,9 @@ impl RunningServer {
                 }
                 websocket::validate_websocket_options(websocket)
                     .map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))?;
+                config
+                    .validate_websocket_auth()
+                    .map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))?;
                 if config.tls.is_none() && !websocket.no_tls {
                     return Err(io::Error::new(
                         io::ErrorKind::InvalidInput,
@@ -314,6 +317,7 @@ impl ServerShared {
         client_ip: &str,
         connect_info: bool,
         nonce: Option<&str>,
+        is_websocket: bool,
     ) -> Bytes {
         self.info_bytes_at(
             client_id,
@@ -322,9 +326,11 @@ impl ServerShared {
             &self.host,
             self.port,
             nonce,
+            is_websocket,
         )
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn info_bytes_at(
         &self,
         client_id: u64,
@@ -333,7 +339,28 @@ impl ServerShared {
         host: &str,
         port: u16,
         nonce: Option<&str>,
+        is_websocket: bool,
     ) -> Bytes {
+        let global_auth_required = self.config.auth_required();
+        let websocket_override = self
+            .config
+            .websocket
+            .as_ref()
+            .is_some_and(|websocket| websocket.auth_override());
+        let auth_required = if is_websocket {
+            if connect_info {
+                global_auth_required
+            } else {
+                global_auth_required || websocket_override
+            }
+        } else {
+            global_auth_required
+                && self
+                    .config
+                    .no_auth_user
+                    .as_deref()
+                    .is_none_or(str::is_empty)
+        };
         let info = InfoJson {
             server_id: &self.server_id,
             server_name: &self.server_name,
@@ -342,13 +369,7 @@ impl ServerShared {
             host,
             port,
             headers: true,
-            auth_required: (self.config.auth_required()
-                && self
-                    .config
-                    .no_auth_user
-                    .as_deref()
-                    .is_none_or(str::is_empty))
-            .then_some(true),
+            auth_required: auth_required.then_some(true),
             tls_required: self.tls.as_ref().map(|_| true),
             tls_verify: self
                 .tls
@@ -1451,9 +1472,12 @@ async fn websocket_client_task(
         &websocket.host.to_string(),
         websocket_addr.port(),
         client.nonce.as_deref(),
+        true,
     );
+    let cookies = upgraded.cookies;
+    let io = upgraded.io;
     if rejected {
-        let (_, mut write_half) = tokio::io::split(upgraded.io);
+        let (_, mut write_half) = tokio::io::split(io);
         let _ = write_half.write_all(&info).await;
         let _ = write_half
             .write_all(b"-ERR 'maximum connections exceeded'\r\n")
@@ -1463,7 +1487,7 @@ async fn websocket_client_task(
         drop(client);
         return;
     }
-    let (read_half, write_half) = tokio::io::split(upgraded.io);
+    let (read_half, write_half) = tokio::io::split(io);
     drop(tx);
     run_client_session(
         Box::new(read_half),
@@ -1475,6 +1499,7 @@ async fn websocket_client_task(
         shutdown,
         rx,
         Some(info),
+        Some(cookies),
     )
     .await;
 }
@@ -1563,7 +1588,7 @@ async fn client_task(
     let (tx, rx) = mpsc::unbounded_channel::<Bytes>();
 
     let (cid, client, rejected) = register_client(&shared, peer, tx.clone());
-    let info = shared.info_bytes(cid, &peer_ip, false, client.nonce.as_deref());
+    let info = shared.info_bytes(cid, &peer_ip, false, client.nonce.as_deref(), false);
     if rejected {
         // Upstream sends the initial INFO before checking MaxConn, then emits
         // `-ERR 'maximum connections exceeded'` and closes without adding the
@@ -1635,6 +1660,7 @@ async fn client_task(
         shutdown,
         rx,
         pending_info,
+        None,
     )
     .await;
 }
@@ -1650,6 +1676,7 @@ async fn run_client_session(
     mut shutdown: watch::Receiver<bool>,
     rx: mpsc::UnboundedReceiver<Bytes>,
     pending_info: Option<Bytes>,
+    websocket_session: Option<HashMap<String, String>>,
 ) {
     if let Some(info) = pending_info {
         let _ = client.tx.send(info);
@@ -1658,11 +1685,29 @@ async fn run_client_session(
     let mut reader = BufReader::with_capacity(8 * 1024, read_half);
     let max_line = shared.max_line_bytes();
     let (session_close_tx, mut session_close_rx) = watch::channel(false);
-    let mut auth_deadline = shared
-        .config
-        .auth_required()
-        .then(|| tokio::time::Instant::now() + shared.config.auth_timeout);
-    let mut authorized = !shared.config.auth_required();
+    let is_websocket = websocket_session.is_some();
+    let auth_required = if is_websocket {
+        shared
+            .config
+            .websocket
+            .as_ref()
+            .is_some_and(|websocket| shared.config.websocket_auth_required(websocket))
+    } else {
+        shared.config.auth_required()
+    };
+    let auth_timeout = if is_websocket {
+        shared
+            .config
+            .websocket
+            .as_ref()
+            .and_then(|websocket| websocket.auth_timeout)
+            .filter(|timeout| !timeout.is_zero())
+            .unwrap_or(shared.config.auth_timeout)
+    } else {
+        shared.config.auth_timeout
+    };
+    let mut auth_deadline = auth_required.then(|| tokio::time::Instant::now() + auth_timeout);
+    let mut authorized = !auth_required;
     let mut keepalive: Option<JoinHandle<()>> = None;
 
     'session: loop {
@@ -1753,7 +1798,10 @@ async fn run_client_session(
                 };
                 let _ = client.tx.send(Bytes::from_static(PONG));
                 if send_connect_info {
-                    let _ = client.tx.send(shared.info_bytes(cid, &peer_ip, true, None));
+                    let _ =
+                        client
+                            .tx
+                            .send(shared.info_bytes(cid, &peer_ip, true, None, is_websocket));
                 }
             }
             Command::Pong => {
@@ -1777,15 +1825,32 @@ async fn run_client_session(
                 store_options(&client, &options);
                 client.connect_received.store(true, Ordering::Release);
 
-                let Some((authorized_user, permissions)) = shared.config.authenticate_connect(
-                    options.username.as_deref(),
-                    options.password.as_deref(),
-                    options.token.as_deref(),
-                    options.nkey.as_deref(),
-                    options.signature.as_deref(),
-                    options.jwt.as_deref(),
-                    client.nonce.as_deref(),
-                ) else {
+                let auth_result = if let (Some(cookies), Some(websocket)) =
+                    (websocket_session.as_ref(), shared.config.websocket.as_ref())
+                {
+                    shared.config.authenticate_websocket(
+                        websocket,
+                        cookies,
+                        options.username.as_deref(),
+                        options.password.as_deref(),
+                        options.token.as_deref(),
+                        options.nkey.as_deref(),
+                        options.signature.as_deref(),
+                        options.jwt.as_deref(),
+                        client.nonce.as_deref(),
+                    )
+                } else {
+                    shared.config.authenticate_connect(
+                        options.username.as_deref(),
+                        options.password.as_deref(),
+                        options.token.as_deref(),
+                        options.nkey.as_deref(),
+                        options.signature.as_deref(),
+                        options.jwt.as_deref(),
+                        client.nonce.as_deref(),
+                    )
+                };
+                let Some((authorized_user, permissions)) = auth_result else {
                     send_error(&client, "Authorization Violation");
                     break;
                 };

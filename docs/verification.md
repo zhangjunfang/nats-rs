@@ -3,6 +3,15 @@
 验证日期：2026-12-27（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.415.0（WebSocket 专属认证覆盖、cookie 与 auth_timeout，S50）
+
+- 代码：`src/config.rs` 的 `WebsocketConfig` 新增 WS 简单认证覆盖字段（username/password/token/auth_timeout）、no_auth_user、jwt_cookie/user_cookie/pass_cookie/token_cookie，`parse_websocket_block` 支持 `authorization`/`authentication` 简单认证子块；新增 `auth_override()`、`validate_websocket_auth`（jwt_cookie 拒绝、global users/nkeys 与 WS username/token 互斥、WS no_auth_user 必须在全局 users/nkeys 存在）、`websocket_auth_required`、`authenticate_websocket`（cookie 仅填空字段，clone 有效配置后按 authOverride 替换全局简单认证并复用 `authenticate_connect`）。`src/websocket.rs` 新增 `parse_cookies` 并把 `Upgraded.cookies` 传入 session。`src/server.rs` 增加 WS INFO auth_required 规则、WS session auth_required/auth_timeout、CONNECT 调用 `authenticate_websocket`；TCP 路径保持全局认证不变。
+- 测试：`tests/websocket.rs` 10→14 集成：认证覆盖与 TCP 隔离（user/pass 与 token 正反）、user/pass cookie 填充/错误/显式覆盖/token cookie、WS no_auth_user 仅 WS 生效 + 50ms auth_timeout 覆盖 + 非法组合启动错误、官方 nats-server v2.15.4 Windows 进程 10 normalized events 差分（TCP global/wrong credentials、WS missing/global credentials、WS override、cookie 填充/错误/显式覆盖/无凭据拒绝）。config 新增 1 个单测。
+- 环境：原生 Windows（rustc/cargo 1.101.0），无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s434-runtime`。
+- 结果：库单元 57、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 14、main 0；总 **433 passed / 0 failed**；参考差分 **292 passed / 0 failed，725 normalized events**（raw2 + official async-nats 290，S40–S325、S47–S50）。fmt/clippy/release build 通过。
+- 证据：`artifacts/verification/v0.415.0/native-windows/`（all-rust-tests、fmt、clippy、release-build、native-environment）。
+- 边界：jwt_cookie/JWT/operator/creds 未实现（jwt_cookie 启动拒绝）；完整 RFC6265 cookie 语义、TLSMap/verify_and_map、allowed_connection_types/proxy_required/auth_callout、permessage-deflate、浏览器分帧/合并、ping_interval、advertise/connect_urls、监控 WebSocket 投影、MQTT/leaf-over-WS、官方 filestore/集群/多账户未实现；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.414.0（WebSocket Origin 校验与自定义响应头，S49）
 
 - 代码：`src/config.rs` 的 `WebsocketConfig` 新增 `same_origin: bool`、`allowed_origins: Vec<String>`（别名 allowed_origin/allow_origins/allow_origin/origins/origin，字符串或数组）、`headers: Vec<(String,String)>`（忽略大小写后值覆盖）；`parse_websocket_block` 解析并拒绝类型错误。`src/websocket.rs` 新增 `Origin`、`UpgradeOptions` 的 same_origin/allowed_origins/response_headers/tls 字段、`UpgradeOptions::check_origin`、`parse_authority/parse_origin_url/parse_host_header`、`validate_websocket_options`、`upgrade_options`；握手在基本头校验之后执行 Origin 校验（403 错误，不写自定义 headers），101 响应追加自定义 headers；`send_http_error` 去掉 `Connection: close` 以匹配参考 403 响应头。`src/server.rs` 启动时校验 websocket Origin/headers，每连接构造带 Origin 列表/TLS 标记的 UpgradeOptions。

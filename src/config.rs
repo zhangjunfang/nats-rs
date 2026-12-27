@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::net::{IpAddr, Ipv4Addr};
@@ -121,6 +122,21 @@ pub struct WebsocketConfig {
     pub allowed_origins: Vec<String>,
     /// Extra HTTP headers written into the 101 Switching Protocols response.
     pub headers: Vec<(String, String)>,
+    /// WebSocket-only simple username override (`websocket.authorization.user`).
+    pub username: Option<String>,
+    /// WebSocket-only simple password override.
+    pub password: Option<String>,
+    /// WebSocket-only simple token override.
+    pub token: Option<String>,
+    /// WebSocket-only auth timeout; zero/None keeps the server-wide timeout.
+    pub auth_timeout: Option<Duration>,
+    /// WebSocket-only no-auth user (must exist in global users/nkeys).
+    pub no_auth_user: Option<String>,
+    /// Cookie names mapped to CONNECT JWT/user/pass/token when fields are empty.
+    pub jwt_cookie: Option<String>,
+    pub user_cookie: Option<String>,
+    pub pass_cookie: Option<String>,
+    pub token_cookie: Option<String>,
 }
 
 impl Default for WebsocketConfig {
@@ -134,7 +150,26 @@ impl Default for WebsocketConfig {
             same_origin: false,
             allowed_origins: Vec::new(),
             headers: Vec::new(),
+            username: None,
+            password: None,
+            token: None,
+            auth_timeout: None,
+            no_auth_user: None,
+            jwt_cookie: None,
+            user_cookie: None,
+            pass_cookie: None,
+            token_cookie: None,
         }
+    }
+}
+
+impl WebsocketConfig {
+    /// Upstream `wsConfigAuth`: username, token, or no_auth_user activates the
+    /// WebSocket-specific authentication override.
+    pub fn auth_override(&self) -> bool {
+        [&self.username, &self.token, &self.no_auth_user]
+            .into_iter()
+            .any(|value| value.as_deref().is_some_and(|text| !text.is_empty()))
     }
 }
 
@@ -405,6 +440,106 @@ impl ServerConfig {
         token: Option<&str>,
     ) -> bool {
         self.authenticate(username, password, token).is_some()
+    }
+
+    /// Validate WebSocket-specific authentication options at listener start.
+    pub fn validate_websocket_auth(&self) -> Result<(), String> {
+        let Some(websocket) = self.websocket.as_ref() else {
+            return Ok(());
+        };
+        if let Some(cookie) = nonempty(&websocket.jwt_cookie) {
+            return Err(format!(
+                "trusted operators or trusted keys configuration is required for JWT authentication via cookie {cookie:?}"
+            ));
+        }
+        if !self.users.is_empty() || !self.nkey_users.is_empty() {
+            if nonempty(&websocket.username).is_some() {
+                return Err(
+                    "websocket authentication username not compatible with presence of users/nkeys"
+                        .into(),
+                );
+            }
+            if nonempty(&websocket.token).is_some() {
+                return Err(
+                    "websocket authentication token not compatible with presence of users/nkeys"
+                        .into(),
+                );
+            }
+        }
+        if let Some(name) = nonempty(&websocket.no_auth_user) {
+            if self.users.is_empty() && self.nkey_users.is_empty() {
+                return Err(format!(
+                    "no_auth_user: \"{name}\" present, but users/nkeys are not defined"
+                ));
+            }
+            if !self.users.iter().any(|user| user.username == name)
+                && !self.nkey_users.iter().any(|user| user.nkey == name)
+            {
+                return Err(format!(
+                    "no_auth_user: \"{name}\" not present as user or nkey in authorization block or account configuration"
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    pub fn websocket_auth_required(&self, websocket: &WebsocketConfig) -> bool {
+        self.auth_required() || websocket.auth_override()
+    }
+
+    /// Authenticate a WebSocket CONNECT after cookie fallback and the optional
+    /// WebSocket-specific override of server-wide simple authentication.
+    #[allow(clippy::too_many_arguments)]
+    pub fn authenticate_websocket(
+        &self,
+        websocket: &WebsocketConfig,
+        cookies: &HashMap<String, String>,
+        username: Option<&str>,
+        password: Option<&str>,
+        token: Option<&str>,
+        nkey_value: Option<&str>,
+        signature: Option<&str>,
+        jwt: Option<&str>,
+        nonce: Option<&str>,
+    ) -> Option<(Option<String>, PermissionsConfig)> {
+        let cookie = |name: Option<&str>| {
+            name.and_then(|name| cookies.get(name))
+                .filter(|value| !value.is_empty())
+                .cloned()
+        };
+        let username = username
+            .filter(|value| !value.is_empty())
+            .map(str::to_owned)
+            .or_else(|| cookie(websocket.user_cookie.as_deref()));
+        let password = password
+            .filter(|value| !value.is_empty())
+            .map(str::to_owned)
+            .or_else(|| cookie(websocket.pass_cookie.as_deref()));
+        let token = token
+            .filter(|value| !value.is_empty())
+            .map(str::to_owned)
+            .or_else(|| cookie(websocket.token_cookie.as_deref()));
+        let jwt = jwt
+            .filter(|value| !value.is_empty())
+            .map(str::to_owned)
+            .or_else(|| cookie(websocket.jwt_cookie.as_deref()));
+
+        let mut effective = self.clone();
+        if websocket.auth_override() {
+            effective.username = nonempty(&websocket.username).map(str::to_owned);
+            effective.password = websocket.password.clone();
+            effective.auth_token = nonempty(&websocket.token).map(str::to_owned);
+            effective.no_auth_user = nonempty(&websocket.no_auth_user).map(str::to_owned);
+        }
+        effective.authenticate_connect(
+            username.as_deref(),
+            password.as_deref(),
+            token.as_deref(),
+            nkey_value,
+            signature,
+            jwt.as_deref(),
+            nonce,
+        )
     }
 
     /// Username exposed by `/connz?auth=1` for the authenticated connection.
@@ -880,14 +1015,62 @@ fn parse_websocket_block(value: &Value) -> Result<WebsocketConfig, String> {
                 }
                 websocket.headers = headers;
             }
+            "authorization" | "authentication" => {
+                parse_websocket_auth(value, &mut websocket)?;
+            }
+            "no_auth_user" => websocket.no_auth_user = Some(expect_string(value, key)?),
+            "jwt_cookie" => websocket.jwt_cookie = Some(expect_string(value, key)?),
+            "user_cookie" => websocket.user_cookie = Some(expect_string(value, key)?),
+            "pass_cookie" => websocket.pass_cookie = Some(expect_string(value, key)?),
+            "token_cookie" => websocket.token_cookie = Some(expect_string(value, key)?),
             _ => {
                 return Err(format!(
-                    "unsupported websocket key {key:?} (supported subset: host/net, port, no_tls, compression, handshake_timeout, same_origin, allowed_origins, headers)"
+                    "unsupported websocket key {key:?} (supported subset: host/net, port, no_tls, compression, handshake_timeout, same_origin, allowed_origins, headers, authorization/authentication, no_auth_user, jwt_cookie, user_cookie, pass_cookie, token_cookie)"
                 ));
             }
         }
     }
     Ok(websocket)
+}
+
+fn parse_websocket_auth(value: &Value, websocket: &mut WebsocketConfig) -> Result<(), String> {
+    let entries = value
+        .as_map()
+        .ok_or_else(|| "websocket.authorization must be a map/block".to_owned())?;
+    for (key, value) in entries {
+        match key.to_ascii_lowercase().as_str() {
+            "user" | "username" => websocket.username = Some(expect_string(value, key)?),
+            "pass" | "password" => websocket.password = Some(expect_string(value, key)?),
+            "token" => websocket.token = Some(expect_string(value, key)?),
+            "timeout" => {
+                let duration = match value {
+                    Value::Int(seconds) => u64::try_from(*seconds)
+                        .map(Duration::from_secs)
+                        .map_err(|_| {
+                            "websocket.authorization.timeout must be non-negative".to_owned()
+                        })?,
+                    Value::Float(seconds) => {
+                        if !seconds.is_finite() || *seconds < 0.0 {
+                            return Err(
+                                "websocket.authorization.timeout must be non-negative".into()
+                            );
+                        }
+                        Duration::try_from_secs_f64(*seconds).map_err(|_| {
+                            "websocket.authorization.timeout is out of range".to_owned()
+                        })?
+                    }
+                    // Upstream parseSimpleAuth leaves its default 1 second for
+                    // non-numeric timeout values.
+                    _ => Duration::from_secs(1),
+                };
+                websocket.auth_timeout = Some(duration);
+            }
+            _ => {
+                return Err(format!("unknown field {key:?} in websocket authorization"));
+            }
+        }
+    }
+    Ok(())
 }
 
 fn parse_permissions(value: &Value) -> Result<PermissionsConfig, String> {
@@ -1312,7 +1495,7 @@ mod tests {
         let mut invalid = ServerConfig::default();
         assert!(
             invalid
-                .apply_config_text("websocket { port: 8080 jwt_cookie: \"jwt\" }")
+                .apply_config_text("websocket { port: 8080 advertise: \"ws\" }")
                 .is_err()
         );
         assert!(
@@ -1494,5 +1677,46 @@ mod tests {
             string_form.websocket.unwrap().allowed_origins,
             vec!["http://one.example"]
         );
+    }
+
+    #[test]
+    fn websocket_authorization_and_cookie_options_parse() {
+        let mut config = ServerConfig::default();
+        config
+            .apply_config_text(
+                r#"
+                websocket {
+                    port: 8080
+                    no_tls: true
+                    authorization {
+                        user: "wsuser"
+                        pass: "wspw"
+                        timeout: 0.5
+                    }
+                    no_auth_user: "alice"
+                    user_cookie: "nats_user"
+                    pass_cookie: "nats_pass"
+                    token_cookie: "nats_token"
+                    jwt_cookie: "nats_jwt"
+                }
+                "#,
+            )
+            .unwrap();
+        let websocket = config.websocket.expect("websocket configured");
+        assert_eq!(websocket.username.as_deref(), Some("wsuser"));
+        assert_eq!(websocket.password.as_deref(), Some("wspw"));
+        assert_eq!(websocket.auth_timeout, Some(Duration::from_millis(500)));
+        assert_eq!(websocket.no_auth_user.as_deref(), Some("alice"));
+        assert_eq!(websocket.user_cookie.as_deref(), Some("nats_user"));
+        assert_eq!(websocket.pass_cookie.as_deref(), Some("nats_pass"));
+        assert_eq!(websocket.token_cookie.as_deref(), Some("nats_token"));
+        assert_eq!(websocket.jwt_cookie.as_deref(), Some("nats_jwt"));
+        assert!(websocket.auth_override());
+
+        let mut password_only = ServerConfig::default();
+        password_only
+            .apply_config_text("websocket { port: 8080 authorization { password: \"ignored\" } }")
+            .unwrap();
+        assert!(!password_only.websocket.unwrap().auth_override());
     }
 }
