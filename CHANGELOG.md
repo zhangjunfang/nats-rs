@@ -6,6 +6,7 @@
 
 - **修复S292最终快照同类ACK处理竞态（仅测试，无生产代码改动）**：v0.377.0托管失败run52069792427的annotation显示reference/candidate投递jobs.two及delivered2/2一致，仅reference最终ack_floor1/1、ackpending1而candidate2/2、0：发送`+ACK`并flush不等价于参考server已应用ACK。S292 helper在最终info前最多100次×20ms轮询，等待ack_floor.stream_sequence>=2再取快照。S294同类已修复（v0.373.0），本轮补齐S292；无生产src改动。
 - **验证与计数**：本轮无新增业务测试，Rust总 **381**、参考差分 **274/680**（S40–S311）不变。全量及clippy见本轮采集；仍缺显式NAK/重投混合/priority/timers/no_wait/pin及P0，**1.0未达到**。
+- **托管CI核验**：v0.378.0原生Windows run52070808007、run52070820928均全部成功；S292 ACK-floor轮询稳定化后托管原生任务全绿，未使用WSL/Kiri。本轮仅补CI结果文档，不另增版本或代码改动。
 
 ## [0.377.0] - 2026-12-27
 
