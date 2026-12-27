@@ -3,6 +3,10 @@
 验证日期：2026-12-27（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.404.0 托管CI补证：pull/push快照轮询稳定化后推送与标签原生全绿
+
+- v0.404.0原生Windows推送run52100600997、标签run52100629294均completed successfully；未使用WSL/Kiri。此前v0.403推送通过标签因push固定sleep失败，本轮pull/push改轮询自定义快照至delivered≥2并延长观察窗口后，托管双任务通过五个持久化单测与全量原生参考差分。无代码/计数/版本变化；不追记本次纯文档提交CI。
+
 ## v0.404.0（仅测试稳定化：pull/push持久化观测轮询快照，去除剩余固定sleep）
 
 - 托管v0.403：push run52098836652成功，tag run52098873350失败。check-run annotations/161094851698显示`background_push_redelivery_is_persisted_before_shutdown` FAILED；nightly.link artifact17972127374下载多次HTTP500，完整panic文本未获，故只确认失败测试，不把具体断言当已读到事实。

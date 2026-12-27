@@ -6,6 +6,7 @@
 
 - **继续去除持久化测试的固定sleep/过短观察窗口（仅测试，无生产改动）**：v0.403.0推送run52098836652成功，但标签run52098873350在另一单测`background_push_redelivery_is_persisted_before_shutdown`失败（check-run annotations可确认失败测试；nightly.link取完整artifact时返回500，完整panic文本未取到）。该测试及pull对应仍用固定sleep50ms等tick写完快照，首条/重投timeout3s/5s。新增`wait_for_persisted_consumer_delivery`：每10ms读原子替换自定义快照最多10s，等到JOBS/W1或EVENTS/P1 delivered_consumer_seq≥2才关停，取代sleep50ms；pull/push首交timeout3→8s、重投5→15s；rate快照等待5→10s。断言逻辑不变。
 - **验证与边界**：五个persistence_failure_tests通过2.47s；最终全量见本轮日志。仅测试稳定性改进，不新增生产能力/计数（库43/总400/ref288/694），不能由本地通过推断v0.404托管已通过。仍自定义JSON非官方filestore/断电，**1.0未达到**。
+- **托管CI核验**：v0.404.0原生Windows推送run52100600997、标签run52100629294均全部成功；未使用WSL/Kiri。托管runner通过pull/push轮询已持久化交付状态、限速预留等待后恢复交付与去字段旧v1兼容等测试及全量。仅记录CI，无新增版本/代码。
 
 ## [0.403.0] - 2026-12-27
 
