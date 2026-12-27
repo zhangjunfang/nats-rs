@@ -10,6 +10,7 @@
 - 环境：当前实体机原生 Windows（rustc/cargo 1.101.0），无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；`TEMP/TMP` 指向新建干净工作区目录 `F:\DSH-code\.tmp\native-s347-runtime`（首次用默认 TEMP 时既有 TLS 测试创建目录 PermissionDenied，改用工作区干净 TEMP 后全量通过，不是代码失败）。
 - 结果：库单元 49、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、参考差分 288、TLS 3、WebSocket 6、main 0；总 **412 passed / 0 failed**；参考差分 **289 passed / 0 failed，698 normalized events**（raw2 + official async-nats 287，S40–S325 与 S47）。`cargo fmt --all --check`、`cargo clippy --all-targets --locked -- -D warnings` 通过。
 - 证据：`artifacts/verification/v0.412.0/native-windows/all-rust-tests-native-windows.log`、`cargo-fmt-native-windows.log`、`cargo-clippy-native-windows.log`、`native-environment.txt`。
+- 托管CI核验：原生 Windows `main` 推送 run 52129797062、标签 `v0.412.0` run 52129827233 均 `completed successfully`（未使用 WSL/Kiri）；本机 `cargo build --release --locked` 通过，日志 `cargo-build-release-native-windows.log`，release 二进制约 3.65MB。
 - 边界：compression/permessage-deflate、origin/headers/cookies/专属认证、advertise/connect_urls、ping_interval、监控 WebSocket 投影、MQTT/leaf-over-WS 未实现；HTTP 错误正文简化；单帧 64MiB 上限。**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.411.0（生产增强：优雅shutdown退出前最终提交pending快照）

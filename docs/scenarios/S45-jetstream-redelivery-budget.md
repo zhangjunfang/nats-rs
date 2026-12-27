@@ -157,7 +157,7 @@ sequenceDiagram
     Note over C,R: 比较前已规范化随机 inbox subject；每个S309–S325各记1 normalized event PASS
 ```
 
-## 5. nats-rs v0.391.0 时序图
+## 5. nats-rs v0.392.0 时序图
 
 ```mermaid
 sequenceDiagram
