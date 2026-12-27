@@ -6,6 +6,7 @@
 
 - **继续清理剩余生产错误文案中的过期版本/错误能力描述（仅文本）**：users不支持字段改为this implementation；jetstream布尔错误去掉in v0.6；TLS不支持key改为准确supported subset（cert_file/key_file/ca_file/verify/timeout/handshake_first）；空subjects去掉for v0.6 streams；storage校验错误由错误的“v0.6 supports only memory”更正为“unsupported storage; supported values: \"memory\", \"file\"”，与当前确实接受memory/file的代码一致。测试不依赖这些旧精确文案。
 - **验证与边界**：5条错误字符串及版本同步，无协议行为/测试计数变化（库45/总402/ref288/694）。仅原生Windows/官方exe无WSL/Kiri，仍非官方filestore，**1.0未达到**。
+- **托管CI核验**：v0.410.0原生Windows推送run52109380832、标签run52109393101均全部成功；未使用WSL/Kiri。托管runner编译通过5条更新后的诊断字符串并通过全部原生参考差分。仅记录CI，无新增版本/代码。
 
 ## [0.409.0] - 2026-12-27
 

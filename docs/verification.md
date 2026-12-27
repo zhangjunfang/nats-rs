@@ -3,6 +3,10 @@
 验证日期：2026-12-27（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.410.0 托管CI补证：剩余生产诊断文案修正与全量原生成功
+
+- v0.410.0原生Windows推送run52109380832、标签run52109393101均completed successfully；未使用WSL/Kiri。托管runner编译通过users/jetstream/TLS/空subjects/不支持storage五条更新后的诊断文本并通过全部持久化/恢复/原生参考差分。无协议行为/计数/版本变化；不追记本次纯文档提交CI。
+
 ## v0.410.0（仅生产诊断文案：清理剩余历史版本与storage支持错误描述）
 
 - `config.rs` users不支持字段→not supported by this implementation；jetstream必须布尔去掉in v0.6；TLS不支持key改为supported subset列cert_file/key_file/ca_file/verify/timeout/handshake_first。`server.rs`空subjects去掉for v0.6 streams；不支持storage文案由“v0.6 supports only memory”改为“unsupported storage; supported values: \"memory\", \"file\"”，与代码storage校验允许两值一致。初稿format!动态String不符js_error要求&str，改静态准确文案后编译。源码/测试检索这些旧精确文案无断言依赖；仅文本无行为/计数变化45/402/ref288/694。原生全量各目标 **45+0+6+15+8+20+17+288+3=402 passed/0 failed**；参考差分288/288、62.94s、**694 normalized events**；fmt、clippy通过。临时目录`F:\DSH-code\.tmp\native-s343-runtime`，独立store/新端口；全量早于manifest-only bump。仅原生Windows/官方exe无WSL/Kiri，仍非官方filestore，**1.0未达到**。
