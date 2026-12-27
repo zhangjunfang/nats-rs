@@ -3,6 +3,10 @@
 验证日期：2026-12-27（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.401.0 托管CI补证：限速预留快照真实重启继续交付测试及原生全量成功
+
+- v0.401.0原生Windows推送run52096203293、标签run52096219797均completed successfully；未使用WSL/Kiri。托管runner通过file push R8 rate400bps等待reserved第二条时关停、真实重启同store后恢复订阅交付b及恢复投影校验，并且全量无本地首轮S297波动。无代码/计数/版本变化；不追记本次纯文档提交CI。
+
 ## v0.401.0（仅测试扩展：限速预留持久化状态经真实重启继续交付）
 
 - 扩展`rate_limit_reserved_message_is_persisted_for_restart`：直接快照断言reserved kind1/seq2/wait/tokens/bps400/message b后，用同store_dir公开Server::start重启，async-nats typed恢复RATE/R8，订阅push messages并在3s内收到被保留的第二条payload b及ACK reply；恢复ConsumerInfo断言delivered.consumer_sequence2、num_ack_pending2、num_redelivered0后shutdown/清理。无新增生产行为、测试计数保持43/400/ref288/694。

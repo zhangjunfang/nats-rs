@@ -6,6 +6,7 @@
 
 - **扩展限速预留持久化测试至真实重启后继续交付（仅测试，无新增生产改动）**：`rate_limit_reserved_message_is_persisted_for_restart`在快照断言R8 reserved kind1/seq2/payload b/wait/tokens/bps后，同store_dir公开Server::start重启；async-nats typed恢复RATE/R8并`push2.messages()`订阅，3s内收到被保留的第二条payload b且带ACK reply；恢复ConsumerInfo断言delivered.consumer_sequence2、num_ack_pending2（a/b均未ACK）、num_redelivered0，随后shutdown。验证v0.400生产修复保存的限速选中消息和期限能被真实重启继续交付，不只是磁盘字段。
 - **边界**：本测试未严格断言重启后交付墙钟时延等于原定wait_until，也未覆盖限速update/ACK/TERM混合或与官方限速恢复差分；仍自定义JSON快照，非官方filestore/真实断电，**1.0未达到**。库单元43/总400/ref288/694不变；仅原生Windows/官方exe无WSL/Kiri。
+- **托管CI核验**：v0.401.0原生Windows推送run52096203293、标签run52096219797均全部成功；托管runner通过rate受限file push在reserved等待中关停/真实重启继续交付b的测试及全量。未使用WSL/Kiri；仅记录CI，不新增版本/代码。
 
 ## [0.400.0] - 2026-12-27
 
