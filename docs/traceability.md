@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.405.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.406.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -2052,4 +2052,4 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S304**：默认policy两waiter batch5/max_bytes1000两轮后各2/5条，保留正余预算与remaining3等待；delivered4/4/floor0/0/ackpending4/pending0/waiting2一致，1 event PASS；无src改动。
 - **S45 图表补充（S309–S325 族）**：新增 [JetStream redelivery 与 max_bytes 精确预算](scenarios/S45-jetstream-redelivery-budget.md)，含业务流程图、逻辑流程图、数据流程图、参考/候选时序图及判定表；现已纳入S318/S319一次+WPI续期、S320/S321带/不带max_bytes的expires408，以及S322–S325显式+TERM后pending移除/floor推进与保留waiter预算接收新消息的结果。只描述已测默认 policy 两个 pull waiter 子集，不增加其覆盖声明。文档场景计数44→45、图220→224；不另增代码测试计数。
 - **S46 图表补充（v0.393–v0.399自定义快照）**：[S46](scenarios/S46-custom-json-snapshot-durability.md) 含业务/逻辑/数据/时序四图，记录损坏快照失败关闭、公开Server::start传播、后台到期重投revision dirty保存，以及pull/push真实重启恢复验证；明确非官方filestore或断电兼容。文档场景45→46、图224→228。
-- **当前验证基线**：`nats-rs 0.405.0`；Rust 总 **401 passed / 0 failed**；参考差分 **288 passed / 0 failed，694 normalized events**（raw2 + official async-nats 286，S40–S325）；46 场景 / 228 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。
+- **当前验证基线**：`nats-rs 0.406.0`；Rust 总 **401 passed / 0 failed**；参考差分 **288 passed / 0 failed，694 normalized events**（raw2 + official async-nats 286，S40–S325）；46 场景 / 228 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。

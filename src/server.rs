@@ -314,9 +314,13 @@ struct State {
     js_api_metrics_exact: bool,
     js_pull_waiters: HashMap<(String, String), VecDeque<JsPullWaiter>>,
     /// Durable snapshot for the currently implemented single-node file-storage
-    /// subset. It is written atomically after every JetStream API/store
-    /// mutation and reloaded before accepting clients.
+    /// subset. Request paths attempt an atomic write after accepted changes,
+    /// the maintenance tick saves delivery-state changes, and startup reloads
+    /// before accepting clients.
     file_store_path: Option<PathBuf>,
+    /// A failed write stays pending so maintenance retries even when no later
+    /// delivery or API mutation changes the revision again.
+    file_persist_pending: bool,
 }
 
 #[derive(Clone)]
@@ -509,9 +513,16 @@ impl State {
         Ok(())
     }
 
+    /// Retry a failed custom snapshot write on subsequent maintenance ticks.
+    fn persist_file_streams(&mut self) -> bool {
+        let committed = self.persist_file_streams_inner();
+        self.file_persist_pending = !committed;
+        committed
+    }
+
     /// Returns whether the custom snapshot was durably committed. A missing
     /// store path or an untouched memory-only store is a successful no-op.
-    fn persist_file_streams(&self) -> bool {
+    fn persist_file_streams_inner(&self) -> bool {
         let Some(path) = self.file_store_path.as_ref() else {
             return true;
         };
@@ -5035,7 +5046,11 @@ async fn js_push_maintenance_loop(shared: Arc<ServerShared>, mut shutdown: watch
                 let inactive_removed = js_expire_inactive_consumers(&mut state);
                 let file_delivery_changed =
                     js_file_delivery_revision(&state) != file_delivery_before;
-                if expired || inactive_removed || file_delivery_changed {
+                if expired
+                    || inactive_removed
+                    || file_delivery_changed
+                    || state.file_persist_pending
+                {
                     state.persist_file_streams();
                 }
             }
@@ -9836,8 +9851,13 @@ mod persistence_failure_tests {
         let mut state = State::new(4, None).unwrap();
         state.file_store_path = Some(snapshot.clone());
         assert!(!state.persist_file_streams());
+        assert!(state.file_persist_pending);
         assert!(snapshot.is_dir());
         assert!(!snapshot.with_extension("json.tmp").exists());
+        std::fs::remove_dir(&snapshot).unwrap();
+        std::fs::write(&snapshot, b"old-snapshot").unwrap();
+        assert!(state.persist_file_streams());
+        assert!(!state.file_persist_pending);
         std::fs::remove_dir_all(base).unwrap();
     }
 

@@ -3,6 +3,11 @@
 验证日期：2026-12-27（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.406.0（生产增强：失败快照写保留pending供维护tick重试）
+
+- State新增file_persist_pending；persist_file_streams(&mut self)调inner并置pending=!committed，失败true成功false；maintenance tick条件增加state.file_persist_pending，因此请求路径失败无后续变更也会重试。同步注释更准确（请求路径尝试写、tick保存交付变化、启动加载）。
+- rename失败注入扩展：persist false后pending true；删除阻碍dir并写旧文件，persist成功true且pending false。仅内部标志/后续成功验证，未做真实tick自动重试端到端；仍不客户端传播/回滚。原生全量各目标 **44+0+6+15+8+20+17+288+3=401 passed/0 failed**；参考差分288/288、62.24s、**694 normalized events**；fmt、clippy通过。库44/总401/ref288/694不变；临时目录`F:\DSH-code\.tmp\native-s339-runtime`，独立store/新端口；全量早于manifest-only bump。仅原生Windows/官方exe无WSL/Kiri，仍非官方filestore/断电，**1.0未达到**。
+
 ## v0.405.0 托管CI补证：持久化结果返回/rename临时清理与全量原生访问成功
 
 - v0.405.0原生Windows推送run52102256387、标签run52102279523均completed successfully；未使用WSL/Kiri。托管runner通过目录占据目标路径的rename失败注入（persist false、temp清除）以及五个持久化/旧v1兼容/限速恢复单测和其余全量原生参考差分。无代码/计数/版本变化；不追记本次纯文档提交CI。

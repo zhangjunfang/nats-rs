@@ -2,7 +2,7 @@
 
 用户目标新增“测试客户端使用 https://github.com/nats-io/nats.rs”。本项目使用该仓库发布的官方 Rust 客户端 **`async-nats 0.53.0`**（crates.io `repository=https://github.com/nats-io/nats.rs`，`rust-version=1.89.0`）作为测试客户端，不改写/不复制客户端实现。
 
-> **最新状态（v0.405.0）**：仅当前实体机原生Windows与官方Windows exe，**不运行WSL/Kiri**。官方 async-nats 定向参考差分到 **S325 / 286 个官方客户端 harness**，加2个raw Rust差分共 **288 passed / 694 normalized events**；完整Rust目标 **401 passed / 0 failed**（库单元44）。v0.405.0生产修复：自定义快照persist返回bool，rename失败清理临时文件返回false；新增失败注入单测。仅内部结果与清理，ACK/API/publish写失败向客户端传播仍未实现，非官方filestore。边界见 [release-1.0-readiness.md](release-1.0-readiness.md)、[traceability.md](traceability.md)、[CHANGELOG](../CHANGELOG.md)。下文历史仅供追溯。
+> **最新状态（v0.406.0）**：仅当前实体机原生Windows与官方Windows exe，**不运行WSL/Kiri**。官方 async-nats 定向参考差分到 **S325 / 286 个官方客户端 harness**，加2个raw Rust差分共 **288 passed / 694 normalized events**；完整Rust目标 **401 passed / 0 failed**（库单元44）。v0.406.0生产增强：自定义快照失败写入保留pending，maintenance tick后续重试直到成功；扩展失败注入单测验证标志。仍未向ACK/publish/API客户端同步传播失败或回滚，非官方filestore。边界见 [release-1.0-readiness.md](release-1.0-readiness.md)、[traceability.md](traceability.md)、[CHANGELOG](../CHANGELOG.md)。下文历史仅供追溯。
 
 ## 依赖与范围
 
