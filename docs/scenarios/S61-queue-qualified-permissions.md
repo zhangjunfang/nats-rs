@@ -170,6 +170,12 @@ sequenceDiagram
 - `cargo fmt --all --check`、`cargo clippy --all-targets --locked -- -D warnings`、
   `cargo build --release --locked` 通过；证据
   `artifacts/verification/v0.426.0/native-windows/`。
+- 托管CI与测试同步：初始标签运行 52169751463 暴露 S61 测试中 reference plain
+  订阅尚未被服务端处理即发布（reference `qdeny_plain_delivery=false`、候选 true；
+  生产语义一致）；commit `ddec6fa` 增加被拒绝哨兵订阅屏障（不进入 16 events）并将
+  标签 `v0.426.0` 更新至 `ddec6fa`。最终原生 Windows `main` run 52172594049、
+  标签 run 52172601247 均 completed successfully；本机 release 构建
+  `nats-rs 0.426.0`（4,158,976 字节）。
 
 **明确未实现（不得宣称完整权限 parity）**
 

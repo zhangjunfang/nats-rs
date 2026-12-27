@@ -10,6 +10,8 @@
 - 环境：原生 Windows（rustc/cargo 1.101.0），无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s452-runtime`。
 - 结果：库单元 63、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 27、main 0；总 **452 passed / 0 failed**；参考差分 **303 passed / 0 failed，816 normalized events**（raw2 + official async-nats 301，S40–S325、S47–S61）。fmt/clippy/release build 通过。
 - 证据：`artifacts/verification/v0.426.0/native-windows/`（all-rust-tests、fmt、clippy、release-build、native-environment）。
+- 测试同步：初始标签运行 52169751463 暴露 S61 测试的订阅处理竞态（reference plain 订阅尚未被服务端处理即发布，reference 事件 delivered=false 而候选 true；生产语义一致）。commit `ddec6fa` 在 S60/S61 测试中加入被拒绝哨兵订阅屏障（不进入 16/11 个归一化事件），并将标签 `v0.426.0` 从 `7e210de` 更新至 `ddec6fa`。
+- 托管CI核验：最终原生 Windows `main` run 52172594049、标签 `v0.426.0` run 52172601247 均 `completed successfully`（无 WSL/Kiri）；本机 release build 日志通过，`nats-rs 0.426.0` 二进制 4,158,976 字节。
 - 边界：仅 subscribe 队列语义与普通客户端投递路径；publish 按上游拒绝队列限定条目；未实现 `loadMsgDenyFilter`/`mperms` 懒加载缓存优化、权限模板、bcrypt、nkey/JWT/operator/多账户/跨 route/leaf/gateway 权限传播、动态重载与权限监控投影；其余 P0 未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.425.0（用户权限 allow_responses 动态回复权限，S60）
