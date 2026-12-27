@@ -1,6 +1,7 @@
 # S46 自定义 File Stream JSON 快照：失败关闭与后台交付持久化
 
-**范围**：v0.393.0–v0.399.0 的候选实现安全与持久化修复及测试。对象为
+**范围**：v0.393.0–v0.408.0 的候选实现安全与持久化修复及测试；前四图聚焦
+v0.393.0–v0.399.0，写失败退出／重试补充见文末。对象为
 `store_dir/jetstream/nats-rs-state-v1.json`，不是官方 `nats-server` filestore。
 本文描述本实现已有行为，并明确没有与官方进程对损坏／断电恢复做黑盒差分。
 
@@ -119,4 +120,15 @@ sequenceDiagram
 - v0.398.0：push consumer后台到期重投同样证明旧条件1、修复后2。
 - v0.399.0：push投影经真实重启恢复API验证。
 
-**不是**官方filestore兼容、块/WAL/index/压缩、磁盘写失败恢复或真实断电一致性证明；不得据此宣称全量1:1或1.0。
+### v0.400.0–v0.408.0补充：限速预留与写失败结果
+
+- **v0.400.0 生产修复**：`PersistedFileConsumer`可选默认字段保存限速tokens／refill／bps／wait deadline／reserved kind、seq、deliveries与选中消息本体；dirty摘要纳入限速状态，保证仅选中并等待、尚未交付的tick也持久化。
+- **v0.401.0**：真实重启后typed恢复`RATE/R8`并收到保留下来的第二条`b`，恢复投影delivered2／ackpending2／redelivered0。只证明继续交付，不断言墙钟时延严格等于原wait_until。
+- **v0.402.0**：移除新rate字段的旧version1快照仍可加载并取默认值；不覆盖未知或未来版本迁移。
+- **v0.403.0–v0.404.0**：持久化测试去除固定sleep，轮询原子替换快照直到交付／reserved状态实际落盘；仅测试稳定化，无生产能力改动。
+- **v0.405.0 生产修复**：`persist_file_streams -> bool`；编码／目录／创建／写入／sync失败false，rename失败删除`.json.tmp`并false，Unix父目录sync失败false，成功true；未配置store或Memory-only no-op为true。
+- **v0.406.0–v0.407.0 生产增强**：失败保留`file_persist_pending`并增加`file_persist_failures/retry_at`，维护tick只在pending且到期时后台重试；延迟100ms×2^(failures−1)上限5s，成功清pending／期限／失败数。显式请求或其他dirty触发仍可立即尝试。
+- **v0.408.0**：真实file RETRY写请求因目录占据路径而rename失败仍ACK、日志ERR；清除阻碍后不再API／publish／delivery，只由维护tick自动提交含2条消息的替换快照。去掉pending条件时负控失败5.06s，恢复后通过。
+
+**仍未实现**：写失败向ACK／publish／API客户端同步传播、内存回滚、真实磁盘满／断电恢复、官方写失败语义差分；pending／退避仅内存状态不跨重启。  
+**不是**官方filestore兼容、块/WAL/index/压缩或真实断电一致性证明；不得据此宣称全量1:1或1.0。

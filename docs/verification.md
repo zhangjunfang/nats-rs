@@ -3,6 +3,10 @@
 验证日期：2026-12-27（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## S46 文档补充：v0.400–v0.408限速预留与写失败重试说明
+
+- 更新`docs/scenarios/S46-custom-json-snapshot-durability.md`范围至v0.408，保留原四图并补充v400限速字段/tick dirty、v401真实重启继续交付、v402旧v1缺字段、v403–404轮询稳定化、v405 persist返回bool/cleanup、v406–407 pending退避、v408真实tick自动重试端到端与负控。明确未实现客户端同步错误/回滚/磁盘满断电。文档仅补充，无新图/代码/计数/版本变化；不追记本次纯文档CI。
+
 ## v0.408.0 托管CI补证：真实维护tick失败快照自动重试端到端测试与全量原生成功
 
 - v0.408.0原生Windows推送run52106528459、标签run52106573968均completed successfully；未使用WSL/Kiri。托管runner通过file RETRY写失败仍ACK后清除阻碍、不再API/publish/delivery由后台维护tick自动提交2条快照的端到端测试，以及全部持久化/重启恢复/原差分全量。无代码/计数/版本变化；不追记本次纯文档提交CI。
