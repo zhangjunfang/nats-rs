@@ -3,6 +3,11 @@
 验证日期：2026-12-27（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.405.0（生产修复：persist返回bool，rename失败清临时文件）
+
+- `State::persist_file_streams -> bool`：no store/Memory no-op true，error paths false，rename Err remove `.json.tmp`并false，Unix目录fsync错误false，成功true。调用点暂忽略结果，**不宣称解除ACK/publish/API写失败静默**。新单测`failed_snapshot_rename_reports_false_and_removes_temporary_file`目录占据目标路径制造rename失败，State::new(4,None)后设置store path（初稿直接加载目录Windows PermissionDenied属测试构造），断言false、目标仍dir、temp不存在，通过。
+- 原生全量各目标 **44+0+6+15+8+20+17+288+3=401 passed/0 failed**；参考差分288/288、62.19s、**694 normalized events**；fmt、clippy通过。库单元43→44、总401、ref288/694。临时目录`F:\DSH-code\.tmp\native-s338-runtime`，独立store/新端口；全量早于manifest-only bump。仅原生Windows/官方exe无WSL/Kiri；仍自定义JSON非官方filestore/断电，**1.0未达到**。
+
 ## v0.404.0 托管CI补证：pull/push快照轮询稳定化后推送与标签原生全绿
 
 - v0.404.0原生Windows推送run52100600997、标签run52100629294均completed successfully；未使用WSL/Kiri。此前v0.403推送通过标签因push固定sleep失败，本轮pull/push改轮询自定义快照至delivered≥2并延长观察窗口后，托管双任务通过五个持久化单测与全量原生参考差分。无代码/计数/版本变化；不追记本次纯文档提交CI。

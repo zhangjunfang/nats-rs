@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.405.0] - 2026-12-27
+
+- **生产修复：自定义快照持久化报告结果并清理rename失败临时文件**：`State::persist_file_streams`由`()`改返回`bool`；未配置store或Memory-only无需写盘返回true，编码/建目录/创建/写入/sync失败返回false，rename失败清理`.json.tmp`并返回false，Unix父目录sync失败返回false，成功提交true。此前rename失败只记录错误且留临时文件，调用方无从知道失败；本版先修复结果与残留，不改变调用方当前忽略bool的客户端语义。
+- **新增失败注入单测**：`failed_snapshot_rename_reports_false_and_removes_temporary_file`在最终快照路径创建目录，使临时文件create/write/sync后rename失败；通过State无store构造再指定path绕过Windows把目录当快照读，断言persist返回false、目标仍为目录、`.json.tmp`已删除。初稿直接State::new读目录在Windows得到PermissionDenied是测试构造问题，改正后通过。
+- **边界**：写失败尚未向ACK/publish/API客户端传播，也未回滚或后台重试；仍自定义JSON快照，非官方filestore/真实断电。库单元43→44、总 **401**、ref288/694；仅原生Windows/官方exe无WSL/Kiri，**1.0未达到**。
+
 ## [0.404.0] - 2026-12-27
 
 - **继续去除持久化测试的固定sleep/过短观察窗口（仅测试，无生产改动）**：v0.403.0推送run52098836652成功，但标签run52098873350在另一单测`background_push_redelivery_is_persisted_before_shutdown`失败（check-run annotations可确认失败测试；nightly.link取完整artifact时返回500，完整panic文本未取到）。该测试及pull对应仍用固定sleep50ms等tick写完快照，首条/重投timeout3s/5s。新增`wait_for_persisted_consumer_delivery`：每10ms读原子替换自定义快照最多10s，等到JOBS/W1或EVENTS/P1 delivered_consumer_seq≥2才关停，取代sleep50ms；pull/push首交timeout3→8s、重投5→15s；rate快照等待5→10s。断言逻辑不变。

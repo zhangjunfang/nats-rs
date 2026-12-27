@@ -509,9 +509,11 @@ impl State {
         Ok(())
     }
 
-    fn persist_file_streams(&self) {
+    /// Returns whether the custom snapshot was durably committed. A missing
+    /// store path or an untouched memory-only store is a successful no-op.
+    fn persist_file_streams(&self) -> bool {
         let Some(path) = self.file_store_path.as_ref() else {
-            return;
+            return true;
         };
         let streams = self
             .js_streams
@@ -616,13 +618,13 @@ impl State {
         // nats-server's filestore. Do not create an empty snapshot merely
         // because a Memory-only stream performed an API operation.
         if snapshot.streams.is_empty() && !path.exists() {
-            return;
+            return true;
         }
         let encoded = match serde_json::to_vec(&snapshot) {
             Ok(encoded) => encoded,
             Err(error) => {
                 eprintln!("[ERR] cannot encode file stream snapshot: {error}");
-                return;
+                return false;
             }
         };
         if let Some(parent) = path.parent() {
@@ -631,7 +633,7 @@ impl State {
                     "[ERR] cannot create stream snapshot directory {}: {error}",
                     parent.display()
                 );
-                return;
+                return false;
             }
         }
         let temp = path.with_extension("json.tmp");
@@ -642,7 +644,7 @@ impl State {
                     "[ERR] cannot create stream snapshot {}: {error}",
                     temp.display()
                 );
-                return;
+                return false;
             }
         };
         if let Err(error) = std::io::Write::write_all(&mut file, &encoded) {
@@ -652,7 +654,7 @@ impl State {
             );
             drop(file);
             let _ = std::fs::remove_file(&temp);
-            return;
+            return false;
         }
         // A successful rename alone does not make the new file contents
         // durable. Flush the temporary file before publishing it with rename.
@@ -663,7 +665,7 @@ impl State {
             );
             drop(file);
             let _ = std::fs::remove_file(&temp);
-            return;
+            return false;
         }
         drop(file);
         if let Err(error) = std::fs::rename(&temp, path) {
@@ -671,6 +673,8 @@ impl State {
                 "[ERR] cannot commit stream snapshot {}: {error}",
                 path.display()
             );
+            let _ = std::fs::remove_file(&temp);
+            return false;
         } else {
             #[cfg(unix)]
             if let Some(parent) = path.parent() {
@@ -681,6 +685,7 @@ impl State {
                                 "[ERR] cannot sync stream snapshot directory {}: {error}",
                                 parent.display()
                             );
+                            return false;
                         }
                     }
                     Err(error) => {
@@ -688,10 +693,12 @@ impl State {
                             "[ERR] cannot open stream snapshot directory {} for sync: {error}",
                             parent.display()
                         );
+                        return false;
                     }
                 }
             }
         }
+        true
     }
 }
 
@@ -9807,6 +9814,32 @@ mod tests {
 mod persistence_failure_tests {
     use super::*;
     use futures_util::StreamExt;
+
+    #[test]
+    fn failed_snapshot_rename_reports_false_and_removes_temporary_file() {
+        let base = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("target")
+            .join(format!(
+                "nats-rs-snapshot-rename-failure-{}-{}",
+                std::process::id(),
+                SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .unwrap()
+                    .as_nanos()
+            ));
+        let snapshot = base.join("jetstream").join("nats-rs-state-v1.json");
+        // A directory at the final file path makes rename fail after the
+        // temporary file has been written and synced.
+        std::fs::create_dir_all(&snapshot).unwrap();
+        // Start without a store so Windows does not try to read the directory
+        // as a snapshot file during construction, then point persistence at it.
+        let mut state = State::new(4, None).unwrap();
+        state.file_store_path = Some(snapshot.clone());
+        assert!(!state.persist_file_streams());
+        assert!(snapshot.is_dir());
+        assert!(!snapshot.with_extension("json.tmp").exists());
+        std::fs::remove_dir_all(base).unwrap();
+    }
 
     async fn wait_for_persisted_consumer_delivery(
         snapshot: &std::path::Path,

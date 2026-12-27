@@ -1,0 +1,17 @@
+cargo :    Compiling nats-rs v0.404.0 (F:\DSH-code\nats-rs)
+所在位置 行:1 字符: 145
++ ... o fmt --all;cargo test --lib failed_snapshot_rename_reports_false_and ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling na...H-code\nats-rs):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.79s
+     Running unittests src\lib.rs (target\debug\build\nats-rs/8bf2b7c42aa646cd\out\nats_rs-8bf2b7c42aa646cd.exe)
+
+running 1 test
+[ERR] cannot commit stream snapshot F:\DSH-code\nats-rs\target\nats-rs-snapshot-rename-failure-16200-179837101574393650
+0\jetstream\nats-rs-state-v1.json: 拒绝访问。 (os error 5)
+test server::persistence_failure_tests::failed_snapshot_rename_reports_false_and_removes_temporary_file ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 43 filtered out; finished in 0.01s
+
