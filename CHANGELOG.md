@@ -6,6 +6,7 @@
 
 - **S314 batch3 waiter经显式`-NAK`redelivery后仍保留最后1项等待（无生产代码改动）**：默认policy durable WorkQueue W1 ack_wait30s，两raw JSON `batch3,max_bytes1000,expires60s`。jobs.one/two首交各一条不ACK；客户端向两原ACK reply显式`-NAK`并flush，立即触发各原消息redelivery（one/two，新ACK reply，仍不ACK）。每waiter已收到两次（原交+重投）但batch3仍需最后1条，分别保留扣减后的正字节预算并继续等待。最终delivered stream2/consumer4、ackfloor0/0、ackpending2、redelivered2、pending0、waiting2。参考/候选一致，**1 normalized event PASS**；v0.380生产已匹配，仅新增测试。
 - **验证与边界**：仅原生Windows/官方Windows exe，无WSL/Kiri。Rust总 **384**（unit38、ref277）、参考差分 **277/683**（raw2 + official async-nats275，S40–S314）。未验证NAK delay、ACK/TERM/INPROGRESS、重投后新消息补齐/混合余量、priority/timers/no_wait/pin及P0，**1.0未达到**。
+- **托管CI核验**：v0.381.0原生Windows run52073181245、run52073193468均全部成功；未使用WSL/Kiri。本轮仅补CI结果文档，不另增版本或代码改动。
 
 ## [0.380.0] - 2026-12-27
 

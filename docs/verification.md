@@ -6,7 +6,7 @@
 ## v0.381.0（S314，显式-NAK redelivery后batch3 waiter仍缺1项继续等待，无生产代码改动）本轮记录
 
 - 仅原生Windows/官方Windows exe，无WSL/Kiri；无生产src改动。S314默认policy durable WorkQueue W1 ack_wait30s，两raw JSON `batch3,max_bytes1000,expires60s`。jobs.one/two首交各一条不ACK；显式`-NAK`两原ACK reply并flush后立即redeliver原消息带新ACK reply，仍不ACK。每waiter已收2/3（原交+重投），保留正余预算与remaining1继续等待；最终delivered stream2/consumer4、ackfloor0/0、ackpending2、redelivered2、pending0、waiting2，**1 normalized event PASS**；日志`native-windows/s314-pass.log`。
-- 原生全量各目标 **38+0+6+15+8+20+17+277+3=384 passed/0 failed**；参考差分277/277、59.66s、**683 normalized events**；fmt、clippy通过。临时目录`F:\DSH-code\.tmp\native-s314-runtime`，独立store/新端口；全量在manifest-only bump之前。新提交CI未等待；边界NAK delay/其他控制/重投后补齐/优先策略/过期/heartbeat/no_wait/pin及P0未覆盖，**1.0未达到**。
+- 原生全量各目标 **38+0+6+15+8+20+17+277+3=384 passed/0 failed**；参考差分277/277、59.66s、**683 normalized events**；fmt、clippy通过。临时目录`F:\DSH-code\.tmp\native-s314-runtime`，独立store/新端口；全量在manifest-only bump之前。v0.381.0托管原生Windows run52073181245、run52073193468均全部成功，未使用WSL/Kiri；本轮仅补CI结果文档。边界NAK delay/其他控制/重投后补齐/优先策略/过期/heartbeat/no_wait/pin及P0未覆盖，**1.0未达到**。
 
 ## v0.380.0（S313，显式-NAK redelivery超max_bytes余预算409/移除，无生产代码改动）本轮记录
 
