@@ -4637,6 +4637,38 @@ fn js_consumer_next(
     (None, delivered_count, delivered_bytes, false)
 }
 
+fn js_pull_overflow_waiter_blocked(
+    state: &State,
+    stream_name: &str,
+    consumer_name: &str,
+    min_pending: i64,
+    min_ack_pending: i64,
+) -> bool {
+    if min_pending <= 0 && min_ack_pending <= 0 {
+        return false;
+    }
+    let Some(stream) = state.js_streams.get(stream_name) else {
+        return false;
+    };
+    let Some(consumer) = stream.consumers.get(consumer_name) else {
+        return false;
+    };
+    let overflow = consumer
+        .config
+        .get("priority_policy")
+        .and_then(Value::as_str)
+        == Some("overflow");
+    let pending_count = js_consumer_num_pending(stream, consumer) as i64;
+    let ack_pending_count = consumer
+        .pending
+        .values()
+        .filter(|pending| !pending.exhausted)
+        .count() as i64;
+    overflow
+        && !((min_pending > 0 && min_pending <= pending_count)
+            || (min_ack_pending > 0 && min_ack_pending <= ack_pending_count))
+}
+
 fn js_service_pull_waiters_for_stream(state: &mut State, stream_name: &str) {
     let consumers: Vec<String> = state
         .js_pull_waiters
@@ -4651,6 +4683,7 @@ fn js_service_pull_waiters_for_stream(state: &mut State, stream_name: &str) {
 
 fn js_service_pull_waiters(state: &mut State, stream_name: &str, consumer_name: &str) {
     let key = (stream_name.to_owned(), consumer_name.to_owned());
+    let mut blocked_rotations = 0usize;
     while let Some((
         reply,
         requested,
@@ -4673,6 +4706,7 @@ fn js_service_pull_waiters(state: &mut State, stream_name: &str, consumer_name: 
             )
         })
     {
+        let queued = state.js_pull_waiters.get(&key).map_or(0, VecDeque::len);
         let mut synthetic = serde_json::json!({
             "batch": requested,
             "max_bytes": requested_bytes
@@ -4692,8 +4726,31 @@ fn js_service_pull_waiters(state: &mut State, stream_name: &str, consumer_name: 
             false,
         );
         if delivered == 0 && !oversized {
+            if queued > 1
+                && js_pull_overflow_waiter_blocked(
+                    state,
+                    stream_name,
+                    consumer_name,
+                    min_pending,
+                    min_ack_pending,
+                )
+            {
+                // Upstream nextWaiting cycles a blocked Overflow request to
+                // the tail, continuing through later waiters up to one full
+                // queue pass before returning without delivery.
+                if let Some(queue) = state.js_pull_waiters.get_mut(&key) {
+                    if let Some(front) = queue.pop_front() {
+                        queue.push_back(front);
+                    }
+                }
+                blocked_rotations = blocked_rotations.saturating_add(1);
+                if blocked_rotations < queued {
+                    continue;
+                }
+            }
             break;
         }
+        blocked_rotations = 0;
         let mut completed = false;
         let mut terminate_no_wait = false;
         if let Some(queue) = state.js_pull_waiters.get_mut(&key) {

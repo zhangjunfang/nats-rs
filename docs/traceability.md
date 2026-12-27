@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.358.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.359.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -2002,9 +2002,9 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **修复**：js_parse_create对allow_msg_counter==true依次实现四条拒绝；仅discard=new本轮官方验证，其余三条未单独验证，counter真实业务未实现。
 - **当前基线v0.215.0**：Rust总**272**、参考差分**167/542**（raw2+official async-nats165，S40–S204）；版本v0.215.0、44场景/220图；**不是1.0**，真实File storage仍为首要P0。
 
-## v0.358.0 增量追踪索引（S220–S293）
+## v0.359.0 增量追踪索引（S220–S294）
 
-本文件较早的逐场景正文止于 S219；其后实现的逐版本依据、先失败后修复证据、命令结果与边界记录在 [CHANGELOG](../CHANGELOG.md) 及 `artifacts/verification/v*/`。本节是 S220–S293 的索引，不把定向测试子集描述为完整功能。
+本文件较早的逐场景正文止于 S219；其后实现的逐版本依据、先失败后修复证据、命令结果与边界记录在 [CHANGELOG](../CHANGELOG.md) 及 `artifacts/verification/v*/`。本节是 S220–S294 的索引，不把定向测试子集描述为完整功能。v0.359起按用户约束只记录当前实体机原生Windows验证，不再使用WSL/Kiri。
 
 - **S220–S231 File consumer 子集**：durable pull/push 状态恢复、延后 NAK 与 ack_wait 重投、max_age 到期、dedup 重建、ephemeral pull/push inactive 清理与持久化。快照为本实现自定义 JSON，不是上游 filestore；等待/心跳/速率运行态、完整 TTL/rollup/schedules 仍缺。
 - **S232–S238 Interest retention 子集**：无匹配 interest 的 publish 推进序列但跳过存储；Nats-Msg-Id skip dedup 在 Memory 生效、File 重启不恢复的记录按官方参考对齐。多 consumer 完整 ackfloor/backoff/exhausted/TERM 与 File+TTL 等仍缺。
@@ -2039,4 +2039,5 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S291**：typed Prioritized/groups[g]消费者验证timeout保持0且cached info静态group投影一致，1 event PASS；无src改动，真实prioritized轮转调度未实现。
 - **S292**：修复Overflow忽略MinPending：typed groups[g] W1剩pending1，min_pending2请求参考等待，发布第三条使pending2后交付原jobs.two；修复前提前交付jobs.two，修复后delivered2/2/ackfloor2/2/ackpending0/pending1/waiting0一致，1 event PASS；单waiter长轮询正向阈值，MinAckPending未真实差分、cycle/公平未实现。
 - **S293**：typed Overflow/groups[g]验证MinAckPending：ackpending2时min_ack_pending3即使仍有jobs.three也不交付；第二plain交付jobs.three未ACK使ackpending3后交付jobs.four，最终delivered4/4/floor0/0/ackpending4/pending0/waiting0一致，1 event PASS；无src改动，未覆盖cycle/公平。
-- **当前验证基线**：`nats-rs 0.358.0`；Rust 总 **363 passed / 0 failed**；参考差分 **256 passed / 0 failed，662 normalized events**（raw2 + official async-nats 254，S40–S293）；44 场景 / 220 图。结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。
+- **S294**：修复Overflow阈值阻塞front waiter阻止后续合格waiter：service执行一轮front→back cycle。两waiter min_pending5/4：pending4时参考服务第二得jobs.a，第一仍等待；pending5后第一得jobs.b。修复前第二饥饿、pending6时第一先取jobs.a、ackpending1；修复后delivered3/3/floor3/3/ackpending0/pending4/waiting0一致，1 event PASS；仅原生Windows验证，不使用WSL/Kiri。
+- **当前验证基线**：`nats-rs 0.359.0`；Rust 总 **364 passed / 0 failed**；参考差分 **257 passed / 0 failed，663 normalized events**（raw2 + official async-nats 255，S40–S294）；44 场景 / 220 图。本轮仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。

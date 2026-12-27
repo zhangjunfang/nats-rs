@@ -3,6 +3,16 @@
 验证日期：2026-12-27（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.359.0（S294，修复Overflow阻塞waiter轮转；仅当前实体机原生Windows验证）本轮记录
+
+- **执行方式（用户本轮更新）**：只使用当前实体机原生Windows、官方Windows `nats-server.exe v2.15.4`与Rust测试；**本轮未运行WSL、未使用Kiri**。历史版本的WSL/Kiri产物只是历史记录，不代表本轮复验。CI改为`windows-latest`原生任务并SHA-256校验官方Windows zip及exe。
+- **范围与代码**：上游nextWaiting遇阈值未满足的Overflow front waiter会cycle到队尾继续。v0.358的service在第一个未交付处break。`src/server.rs`新增`js_pull_overflow_waiter_blocked`（共享待投递/活动ackpending阈值）；`js_service_pull_waiters`对阻塞front且队列>1执行front→back轮转，继续检查最多一轮，整轮全阻塞后恢复原序返回，任一成功交付后重置计数。
+- **S294 先失败后修复**：official `async-nats 0.53.0` Memory WorkQueue JOBS typed Overflow W1 groups[g]；plain取jobs.one并ACK使pending0；先入队req1 `min_pending5`、再req2 `min_pending4`（都group g/batch1/expires5s），初始100ms均不交付。发布jobs.a..d pending4：参考跳过阻塞req1，req2获jobs.a，req1仍无交付。ACK jobs.a后再发布jobs.e/f使pending5，req1获jobs.b。最终delivered3/3、ackfloor3/3、ackpending0、num_pending4（jobs.c..f）、waiting0。修复前v0.358在pending4 req2无交付，pending6时req1先取jobs.a、req2未获交付，ackfloor2/2、ackpending1。修复后参考/候选一致，**1 normalized event PASS**；日志 `native-windows/s294-before-fix.log`、`s294-after-fix.log`。
+- **定向回归**：S270–S294共25/25（s270–279为10、s280–289为10、s290–294为5），日志分别在 `native-windows/`。库单元总数保持38。
+- **原生 Windows 实体机回归**：rustc/cargo 1.101.0；源码重建候选bin；`cargo fmt --all --check` exit0，`cargo clippy --all-targets --locked -- -D warnings` exit0；完整`cargo test --all-targets --locked`各目标 **38+0+6+15+8+20+17+257+3 = 364 passed / 0 failed**，`reference_differential` 257/257（56.15s，真实启动官方Windows v2.15.4 exe与候选debug exe），共 **663 normalized events**。证据在 `artifacts/verification/v0.359.0/native-windows/`。临时运行目录为每轮新建`F:\DSH-code\.tmp\native-s294-runtime`，各差分使用独立store目录与全新端口，不重放上一轮store/配置；原生全量在manifest-only 0.358.0→0.359.0 bump之前。
+- **GitHub Actions**：`.github/workflows/ci.yml`改为`windows-latest`，下载官方Windows zip并校验zip SHA256 `77775b4a...`及exe SHA256 `11285f3f...`，原生运行fmt/clippy/build/Rust全量并上传`artifacts/verification/v0.359.0`。本轮无WSL/Kiri步骤；提交后以Actions结果为准。
+- **边界与门禁**：仅两个Overflow阈值等待者、batch1的阻塞轮转与后续交付；交付部分batch后的overflow requeue公平、优先级预算/排序、更多waiter复杂过期/heartbeat、no_wait阈值组合、取消/断连、真实pin/423/timer、Prioritized轮转、路由、File/TTL/真实filestore、断电与集群仍未实现。**1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.358.0（S293，Overflow MinAckPending阈值等待参考覆盖，无生产代码改动）本轮记录
 
 - **范围与结论**：本轮只新增官方typed Overflow `MinAckPending`正向阈值参考差分，**没有修改生产Rust源码**。验证v0.357已编码的ack pending阈值大门与未ACK交付增长后的唤醒。

@@ -2,7 +2,7 @@
 
 用户目标新增“测试客户端使用 https://github.com/nats-io/nats.rs”。本项目使用该仓库发布的官方 Rust 客户端 **`async-nats 0.53.0`**（crates.io `repository=https://github.com/nats-io/nats.rs`，`rust-version=1.89.0`）作为测试客户端，不改写/不复制客户端实现。
 
-> **最新状态（v0.358.0）**：官方 async-nats 定向参考差分已到 **S293 / 254 个官方客户端 harness**，加 2 个 raw Rust 差分共 **256 passed / 662 normalized events**；完整 Rust 目标 **363 passed / 0 failed**（库单元38）。S293用官方typed Overflow/groups[g] W1验证MinAckPending：ackpending2时min_ack_pending3等待，第二次plain交付jobs.three未ACK使ackpending3后等待请求交付jobs.four，最终delivered4/4/ackfloor0/0/ackpending4/pending0/waiting0；无生产src改动，真实多waiter cycle/公平、pin/423/timer仍未实现。修复与边界见 [release-1.0-readiness.md](release-1.0-readiness.md)、[traceability.md](traceability.md)、[CHANGELOG](../CHANGELOG.md)。下文 v0.43.0 起各节是历史增量记录，不是当前基线。
+> **最新状态（v0.359.0）**：按用户本轮更新约束，只使用**当前实体机原生Windows**与官方Windows exe，**不运行WSL/Kiri**。官方 async-nats 定向参考差分已到 **S294 / 255 个官方客户端 harness**，加 2 个 raw Rust 差分共 **257 passed / 663 normalized events**；完整 Rust 目标 **364 passed / 0 failed**（库单元38）。S294验证Overflow阈值阻塞front waiter时service会跳到后续合格waiter：两waiter min_pending5/4，pending4第二得jobs.a，pending5第一得jobs.b；修复前第二饥饿且后续归属错误（1 event）。**本轮有生产代码修复**（service阻塞waiter轮转）；新增/更新边界见 [release-1.0-readiness.md](release-1.0-readiness.md)、[traceability.md](traceability.md)、[CHANGELOG](../CHANGELOG.md)。下文 v0.43.0 起各节是历史增量记录，不是当前基线。
 
 ## 依赖与范围
 

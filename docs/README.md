@@ -76,11 +76,11 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 
 ## 当前版本
 
-- Rust 包/标签：`v0.358.0`
+- Rust 包/标签：`v0.359.0`
 - 行为目标：`nats-server v2.15.4`
 - 上游提交：`0045630c9d65e23d6173642b071d4c5d78d0de87`
 - INFO 中 `version` 字段：`2.15.4`，表示该协议兼容目标；Rust 产物版本由 `nats-rs --version` 报告。
-- 当前增量 S293：新增Overflow `min_ack_pending`阈值参考差分。W1已有2条未ACK交付时请求`min_ack_pending:3`，即使仍有jobs.three待投递也等待；另一plain pull交付jobs.three不ACK使ackpending3后，等待请求交付jobs.four。**本轮无生产代码改动**，验证S292已编码分支；最终delivered4/4、ackfloor0/0、ackpending4、pending0、waiting0。多waiter cycle/公平、阈值下降、no_wait组合、pin/423/timer/预算仍未实现。保留S292–S273修复。依据、边界与计数见 [CHANGELOG](../CHANGELOG.md)、[就绪评估](release-1.0-readiness.md) 与 [追踪索引](traceability.md)。
+- 当前增量 S294：修复Overflow前端waiter因阈值阻塞时后续合格waiter不被服务。typed Overflow/groups[g] W1先后入队`min_pending5`、`min_pending4`；发布4条后参考跳过阻塞首位把jobs.a交第二个请求，继续发布使pending5后首位获jobs.b。修复前候选不轮转，第二个请求饥饿且后续交付归属错误。现service在阈值阻塞时按上游cycle移front到back并继续一轮。**按本轮更新目标，仅当前实体机原生Windows/官方Windows exe验证，未用WSL/Kiri；CI改为windows-latest。** 仅两waiter完整batch轮转已验证；部分batch overflow requeue公平、优先级预算、复杂过期/heartbeat、no_wait组合与pin/423/timer仍未实现。依据、边界与计数见 [CHANGELOG](../CHANGELOG.md)、[就绪评估](release-1.0-readiness.md) 与 [追踪索引](traceability.md)。
 - 历史逐版本 File consumer、retention、WorkQueue 与快照改动及边界以 [CHANGELOG](../CHANGELOG.md) 和各版验证证据为准；当前基线见文首版本与 [traceability.md](traceability.md)。
 - v0.1.0 至 v0.51.0 的场景文档与验证证据仍在仓库历史及各自 `artifacts/verification/` 目录中保留。
 - 未实现范围与后续轮次计划见[验证与覆盖边界](verification.md#未实现范围)。

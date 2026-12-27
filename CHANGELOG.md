@@ -2,6 +2,14 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.359.0] - 2026-12-27
+
+- **修复Overflow阻塞前端waiter阻止后续合格waiter被服务（`src/server.rs`，S294）**：上游`nextWaiting`遇到Overflow阈值未满足的前端请求时`cycle()`将其移到队尾，继续检查后续waiter，最多一轮队列长度；v0.358的service在第一个未交付请求处直接break，导致后面的合格请求饥饿。现`js_pull_overflow_waiter_blocked`按同一待投递/ackpending阈值判断阻塞；`js_service_pull_waiters`遇到阻塞且队列>1时把front移到back并继续，一轮全部阻塞后保留原队序返回；任一请求成功交付后重置轮转计数。
+- **S294 官方 async-nats 参考差分**：Memory WorkQueue JOBS typed Overflow W1 groups[g]，plain取首条jobs.one并ACK，pending0。先入队request1 `min_pending5`、再入队request2 `min_pending4`（都group g/batch1/expires5s），100ms内均不交付。发布jobs.a..d使pending4：参考跨过阻塞request1，服务request2交付**jobs.a**；request1仍无交付。ACK jobs.a后再发布jobs.e/f使pending5，request1获交付**jobs.b**。最终delivered stream/consumer3、ack floor3/3、ackpending0、num_pending4（jobs.c..f）、waiting0。修复前v0.358：pending4时request2无交付；到pending6时首位request1先拿jobs.a，request2最终未获交付，ack floor2/2、ackpending1。修复后参考/候选一致，**1 normalized event PASS**；S270–S294定向25/25。
+- **测试执行方式调整**：按用户本轮更新的目标，验证只使用**当前实体机原生 Windows**、本地官方`nats-server v2.15.4` Windows exe与Rust测试客户端；v0.359本轮**未运行WSL、未使用Kiri**。`.github/workflows/ci.yml`改为`windows-latest`，下载并双SHA256校验官方Windows zip与exe，原生运行fmt/clippy/build/Rust全量并上传证据。历史版本的WSL/Kiri记录仅保留为历史证据，不代表本轮复验。
+- **验证与计数**：Rust总 **364**（库单元38不变、reference differential256→257）、参考差分 **257/663**（raw2 + official async-nats 255，S40–S294）。原生Windows `cargo test --all-targets --locked` 全量通过、fmt/clippy通过、GitHub Actions原生Windows任务成功。
+- **边界与门禁**：仅验证两个Overflow阈值等待者的阻塞轮转/后续交付；交付部分batch后的overflow requeue公平、优先级预算/排序、更多waiter复杂过期/心跳、no_wait阈值组合、取消断连、pin分配/423/timer、Prioritized轮转、P0 File/TTL/集群等仍缺；**1.0仍未达到**，多语言矩阵、集中重构、性能A/B后置门禁不启动。
+
 ## [0.358.0] - 2026-12-27
 
 - **S293 Overflow MinAckPending阈值等待官方参考差分（无生产代码改动）**：S292仅验证MinPending；本轮验证v0.357已编码但未真实差分的`MinAckPending`分支。Memory WorkQueue JOBS typed Overflow W1 groups[g]，发布jobs.one..four；raw plain batch2交付jobs.one/jobs.two且都不ACK，ackpending2。发送JSON `{"batch":1,"group":"g","min_ack_pending":3}`：虽然jobs.three仍待投递，但阈值3>ackpending2，参考250ms不交付。随后第二条raw plain `"1"`交付jobs.three且不ACK，使ackpending3；后台service重判后等待请求交付jobs.four。最终delivered stream/consumer均4、ack floor0/0、ackpending4、num_pending0、num_waiting0。v0.357候选匹配，**1 normalized event PASS**；本轮只加测试，无生产src改动。

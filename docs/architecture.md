@@ -1,6 +1,6 @@
-# 架构与并发模型（v0.358.0）
+# 架构与并发模型（v0.359.0）
 
-> 当前增量为 S293：新增typed Overflow/groups[g]的`MinAckPending`真实参考差分：2条未ACK交付、jobs.three仍待投递时`min_ack_pending:3`等待；另一plain pull交付jobs.three不ACK使ackpending3，后台service重判后交付jobs.four。参考/候选一致，**无生产代码或架构改动**。该测试未让第二个请求进入等待队列，因此仍缺前端waiter阻塞时cycle/公平、阈值下降、no_wait组合、pin/423/timer/预算等；S292的MinPending修复及S291–S273继续保留。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
+> 当前增量为 S294：`js_service_pull_waiters`对Overflow阈值阻塞的front waiter执行cycle：`js_pull_overflow_waiter_blocked`用共享待投递/活动ack pending计数判断；队列>1时将front移到back并继续，最多一轮全阻塞后返回，成功交付后重置轮转。只有两个waiter、batch1的轮转与后续交付有真实证据；部分batch交付后的overflow requeue、优先级排序/预算、更多waiter过期/heartbeat、no_wait组合、真实pin/423/timer仍未实现。按更新目标，本轮验证仅用当前实体机原生Windows与官方Windows exe，不运行WSL/Kiri；CI runner为windows-latest。S293–S273配置/投影/校验修复继续保留。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
 
 ## 模块
 
