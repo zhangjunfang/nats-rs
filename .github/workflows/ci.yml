@@ -47,11 +47,19 @@ jobs:
         shell: pwsh
         run: |
           $log = 'artifacts/verification/v0.361.0/native-windows/ci-rust-tests.log'
-          cargo test --all-targets --locked *> $log
+          cargo test --all-targets --locked -- --test-threads=2 *> $log
           $code = $LASTEXITCODE
           Get-Content $log -Tail 350
           if ($code -ne 0) {
-            $failure = Select-String -Path $log -Pattern '^test .* FAILED$|^failures:$|panicked at|S\d+ mismatch|assertion.*failed|^  left:|^ right:' | Select-Object -Last 40 | ForEach-Object { $_.Line.Trim() }
+            $content = Get-Content $log
+            $mismatch = Select-String -Path $log -Pattern '^S\d+ mismatch:' | Select-Object -First 1
+            if ($mismatch) {
+              $from = $mismatch.LineNumber - 1
+              $to = [Math]::Min($content.Length - 1, $from + 180)
+              $failure = $content[$from..$to]
+            } else {
+              $failure = $content | Select-Object -Last 100
+            }
             $annotation = (($failure -join "`n") -replace '%', '%25' -replace "`r", '' -replace "`n", '%0A')
             if ($annotation.Length -gt 60000) { $annotation = $annotation.Substring($annotation.Length - 60000) }
             Write-Output "::error title=Native Windows test failure::$annotation"
