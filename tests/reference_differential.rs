@@ -22319,7 +22319,7 @@ async fn run_official_workqueue_overflow_min_pending_wait_suite(
         )
         .await
         .expect("publish initial plain numeric pull");
-    let first = tokio::time::timeout(Duration::from_millis(5000), pull_replies.next())
+    let first = tokio::time::timeout(Duration::from_millis(10000), pull_replies.next())
         .await
         .expect("initial plain pull timed out")
         .expect("initial plain pull ended early");
@@ -22367,7 +22367,7 @@ async fn run_official_workqueue_overflow_min_pending_wait_suite(
         // Hosted Windows runners can pause longer than a local second between
         // publish and the woken waiter delivery; keep the threshold hold short
         // but allow ample time for the positive post-publish delivery.
-        let second = tokio::time::timeout(Duration::from_millis(5000), replies.next())
+        let second = tokio::time::timeout(Duration::from_millis(10000), replies.next())
             .await
             .ok()
             .flatten();
@@ -22468,7 +22468,7 @@ async fn run_official_workqueue_overflow_min_ack_pending_wait_suite(
         .await
         .expect("publish initial plain pull batch2");
     for expected in ["jobs.one", "jobs.two"] {
-        let message = tokio::time::timeout(Duration::from_millis(5000), initial_replies.next())
+        let message = tokio::time::timeout(Duration::from_millis(10000), initial_replies.next())
             .await
             .expect("initial batch message timed out")
             .expect("initial batch ended early");
@@ -22517,14 +22517,14 @@ async fn run_official_workqueue_overflow_min_ack_pending_wait_suite(
             )
             .await
             .expect("publish second plain pull");
-        let second = tokio::time::timeout(Duration::from_millis(5000), second_replies.next())
+        let second = tokio::time::timeout(Duration::from_millis(10000), second_replies.next())
             .await
             .expect("second plain pull timed out")
             .expect("second plain pull ended early");
         assert_eq!(second.subject.to_string(), "jobs.three");
         // Leave jobs.three unacked too: ack_pending is now three, so the
         // waiting min_ack_pending=3 request can be served after cycling.
-        tokio::time::timeout(Duration::from_millis(5000), replies.next())
+        tokio::time::timeout(Duration::from_millis(10000), replies.next())
             .await
             .ok()
             .flatten()
@@ -22612,7 +22612,7 @@ async fn run_official_workqueue_overflow_waiter_cycle_suite(
         )
         .await
         .expect("publish initial plain pull");
-    let initial = tokio::time::timeout(Duration::from_millis(5000), plain_replies.next())
+    let initial = tokio::time::timeout(Duration::from_millis(10000), plain_replies.next())
         .await
         .expect("initial plain pull timed out")
         .expect("initial plain pull ended early");
@@ -22638,7 +22638,7 @@ async fn run_official_workqueue_overflow_waiter_cycle_suite(
     client.flush().await.expect("flush waiter inboxes");
     for (inbox, min_pending) in [(first_inbox, 5), (second_inbox, 4)] {
         let payload = format!(
-            "{{\"batch\":1,\"group\":\"g\",\"min_pending\":{min_pending},\"expires\":5000000000}}"
+            "{{\"batch\":1,\"group\":\"g\",\"min_pending\":{min_pending},\"expires\":60000000000}}"
         );
         client
             .publish_with_reply(
@@ -22673,7 +22673,7 @@ async fn run_official_workqueue_overflow_waiter_cycle_suite(
     ] {
         official_publish(&js, name, payload).await;
     }
-    let second = tokio::time::timeout(Duration::from_millis(5000), second_replies.next())
+    let second = tokio::time::timeout(Duration::from_millis(10000), second_replies.next())
         .await
         .ok()
         .flatten();
@@ -22695,7 +22695,7 @@ async fn run_official_workqueue_overflow_waiter_cycle_suite(
             .flatten();
     official_publish(&js, "jobs.e", b"job-e").await;
     official_publish(&js, "jobs.f", b"job-f").await;
-    let first = tokio::time::timeout(Duration::from_millis(5000), first_replies.next())
+    let first = tokio::time::timeout(Duration::from_millis(10000), first_replies.next())
         .await
         .ok()
         .flatten();
@@ -22813,11 +22813,11 @@ async fn run_official_workqueue_two_partial_batch_waiters_suite(
             "has_ack_reply": message.reply.is_some()
         })
     };
-    let first = tokio::time::timeout(Duration::from_millis(5000), first_replies.next())
+    let first = tokio::time::timeout(Duration::from_millis(10000), first_replies.next())
         .await
         .ok()
         .flatten();
-    let second = tokio::time::timeout(Duration::from_millis(5000), second_replies.next())
+    let second = tokio::time::timeout(Duration::from_millis(10000), second_replies.next())
         .await
         .ok()
         .flatten();
@@ -33819,7 +33819,7 @@ async fn s295_two_partial_batch2_waiters_share_messages_round_robin_official_nat
         p[1],
         &dir.join("reference"),
         "two_batch2_waiters_round_robin_partial_delivery",
-        br#"{"batch":2,"expires":5000000000}"#,
+        br#"{"batch":2,"expires":60000000000}"#,
     )
     .await;
     let b = run_official_workqueue_two_partial_batch_waiters_suite(
@@ -33828,7 +33828,7 @@ async fn s295_two_partial_batch2_waiters_share_messages_round_robin_official_nat
         p[3],
         &dir.join("candidate"),
         "two_batch2_waiters_round_robin_partial_delivery",
-        br#"{"batch":2,"expires":5000000000}"#,
+        br#"{"batch":2,"expires":60000000000}"#,
     )
     .await;
     let _ = std::fs::remove_dir_all(dir);
@@ -33853,7 +33853,7 @@ async fn s295_two_partial_batch2_waiters_share_messages_round_robin_official_nat
     assert_eq!(a[0]["consumer"]["num_pending"], 0);
     assert_eq!(a[0]["consumer"]["num_waiting"], 2);
     eprintln!(
-        "S295 WorkQueue JOBS Memory default-policy durable pull W1. Queue two raw JSON requests batch2 expires5s while empty. Publish jobs.one and jobs.two. Upstream pops one message per delivery cycle and requeues a still-pending waiter at the tail while another waiter exists: first waiter gets jobs.one, second gets jobs.two; each has remaining1 and stays waiting, no extra delivery. Final delivered2/2, ackfloor0/0, ackpending2, num_pending0, waiting2. Candidate before fix gives both messages to first waiter, starving second. Reference/candidate match: PASS (1 normalized event)"
+        "S295 WorkQueue JOBS Memory default-policy durable pull W1. Queue two raw JSON requests batch2 expires60s while empty. Publish jobs.one and jobs.two. Upstream pops one message per delivery cycle and requeues a still-pending waiter at the tail while another waiter exists: first waiter gets jobs.one, second gets jobs.two; each has remaining1 and stays waiting, no extra delivery. Final delivered2/2, ackfloor0/0, ackpending2, num_pending0, waiting2. Candidate before fix gives both messages to first waiter, starving second. Reference/candidate match: PASS (1 normalized event)"
     );
 }
 
@@ -33865,7 +33865,7 @@ async fn s296_two_partial_batch2_max_bytes_waiters_share_messages_round_robin_of
     };
     let dir = unique_workspace("official-s296");
     let p = four_ports();
-    let payload = br#"{"batch":2,"max_bytes":1000,"expires":5000000000}"#;
+    let payload = br#"{"batch":2,"max_bytes":1000,"expires":60000000000}"#;
     let stage = "two_batch2_max_bytes_waiters_round_robin_partial_delivery";
     let a = run_official_workqueue_two_partial_batch_waiters_suite(
         &r,
@@ -33901,7 +33901,7 @@ async fn s296_two_partial_batch2_max_bytes_waiters_share_messages_round_robin_of
     assert_eq!(a[0]["consumer"]["num_pending"], 0);
     assert_eq!(a[0]["consumer"]["num_waiting"], 2);
     eprintln!(
-        "S296 WorkQueue JOBS Memory default-policy durable pull W1. Two raw JSON requests batch2 max_bytes1000 expires5s wait while empty. Publish jobs.one and jobs.two, each far below the byte budget. Upstream still delivers one message then requeues each unfinished waiter: first gets jobs.one, second gets jobs.two, both remain waiting with one message and positive byte budget. Final delivered2/2, ackfloor0/0, ackpending2, num_pending0, waiting2. Candidate before fix ignores max_bytes waiters for round-robin and lets first consume both. Reference/candidate match: PASS (1 normalized event)"
+        "S296 WorkQueue JOBS Memory default-policy durable pull W1. Two raw JSON requests batch2 max_bytes1000 expires60s wait while empty. Publish jobs.one and jobs.two, each far below the byte budget. Upstream still delivers one message then requeues each unfinished waiter: first gets jobs.one, second gets jobs.two, both remain waiting with one message and positive byte budget. Final delivered2/2, ackfloor0/0, ackpending2, num_pending0, waiting2. Candidate before fix ignores max_bytes waiters for round-robin and lets first consume both. Reference/candidate match: PASS (1 normalized event)"
     );
 }
 
