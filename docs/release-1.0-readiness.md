@@ -1,8 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-28（Asia/Shanghai）
-评估基线：`nats-rs v0.427.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.428.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.428.0 状态更新：bcrypt 密码/Token 认证与 connz token 脱敏（S63）
+
+- **已实现**：新增直接依赖 `bcrypt 0.15.1`；`is_bcrypt_hash` 等价上游 `^\$2[abxy]\$\d{2}\$.*`，`password_matches` 对 bcrypt 哈希调用 `bcrypt::verify`（返回错误/不匹配均拒绝），否则用常量时间明文比较。`authenticate` 的 users 密码、token、simple authorization password 路径与 `authorized_user_name` 的 users/simple 路径改用该函数；malformed bcrypt-like 值失败关闭。`authorized_user_name` 对成功的 token 认证返回 `Some("[REDACTED]")`（username 为空时；与上游 `getRawAuthUser` 一致），修复 `/connz?auth=1` 的 token 用户投影；users/simple 仍返回配置用户名，`no_auth_user` 行为保持。
+- **验证**：`tests/websocket.rs` 新增 `bcrypt_password_and_token_auth_match_reference_nats_server`：users 密码 `$2b$`、simple authorization 密码 `$2a$`、token `$2y$`（cost 4）三配置，各启动候选与官方 nats-server v2.15.4 Windows 进程；官方 async-nats 执行正确凭证连接、`/connz?auth=1` 查询与错误凭证连接，与官方进程比较 9 个 normalized events 全部一致（正确连接 ok、connz 用户名/`[REDACTED]`、错误凭证 `AuthorizationViolation`）。配置单元测试 `bcrypt_passwords_and_tokens_match_upstream_auth_semantics` 覆盖 users/simple/token、`$2a$`/`$2y$` 前缀变体、malformed hash、connz 身份与明文密码不回归。
+- **计数**：库单元 64→65；WebSocket 集成 28→29；总 Rust **456 passed / 0 failed**；参考差分 **305 passed / 0 failed，834 normalized events**（raw2 + official async-nats 303）；63 场景 / 315 图。fmt/clippy/release build 通过；全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s456-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.428.0/`。
+- **仍未达到 1.0**：仅 users/simple password/token 的 bcrypt；未实现 cluster/gateway/route/leaf 密码、JWT/operator/auth callout、明文密码警告日志、bcrypt `$2x$` 独立官方差分（候选支持 2x 前缀，官方差分覆盖 2a/2b/2y）、成本约束/重哈希/密码动态重载；WebSocket authorization 复用同一比较函数但 S63 官方差分只覆盖 TCP；其余 P0 未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.427.0 状态更新：TLS min_version 协议版本下限（S62）
 
@@ -647,7 +654,7 @@
 
 **未达到 1.0 release；不创建 `v1.0.0` 标签或 release，继续 `0.x` 增量版本。**
 
-当前已对齐的是单节点内存子集、受限的 File storage 自定义JSON快照/计费/durable pull+push consumer 恢复子集、v0.412.0 的 WebSocket ws/wss 最小传输子集、v0.414.0 的 Origin 校验与自定义响应头子集、v0.415.0 的 WebSocket 专属认证覆盖/cookie/auth_timeout 子集、v0.416.0 的 permessage-deflate 压缩子集，v0.417.0 的 WebSocket 专属 ping_interval、`/varz` websocket 配置投影与 `/connz` `type:"websocket"` 子集，v0.418.0 的用户/NKey `allowed_connection_types` TCP/WebSocket 连接类型限制，v0.419.0 的 WebSocket 专属 TLS、WSS INFO TLS 字段与 WS host/port 投影，v0.420.0 的 TLS `verify_and_map` 证书 SAN/用户映射，v0.421.0 的 TLS `verify: "optional"` 客户端证书可选校验与 WS INFO tls_verify 全局语义，v0.422.0 的 TLS `pinned_certs` 全局 TCP SPKI SHA256 固定与 WebSocket varz 投影，v0.423.0 的 `allow_non_tls` 明文/TLS 共用 TCP 监听，v0.424.0 的 TLS `handshake_first` auto/fallback 与首包等待，v0.425.0 的 `allow_responses` 动态回复权限，v0.426.0 的 queue-qualified subscribe 权限与投递期队列 deny，v0.427.0 的 TLS `min_version` 协议版本下限，以及 v0.413.0 的单服务器/单账户 NKey 公钥用户认证子集，而不是 `nats-server v2.15.4` 的可替代实现。已通过官方 Rust `async-nats 0.53.0` 客户端的参考差分（S40–S325、S47–S62，302 个官方客户端 harness）证明已实现路径的协议/监控/状态机/WebSocket 传输/NKey 认证子集行为一致；但多个生产核心能力仍缺失，不能把子集零误差外推为全量 1:1。
+当前已对齐的是单节点内存子集、受限的 File storage 自定义JSON快照/计费/durable pull+push consumer 恢复子集、v0.412.0 的 WebSocket ws/wss 最小传输子集、v0.414.0 的 Origin 校验与自定义响应头子集、v0.415.0 的 WebSocket 专属认证覆盖/cookie/auth_timeout 子集、v0.416.0 的 permessage-deflate 压缩子集，v0.417.0 的 WebSocket 专属 ping_interval、`/varz` websocket 配置投影与 `/connz` `type:"websocket"` 子集，v0.418.0 的用户/NKey `allowed_connection_types` TCP/WebSocket 连接类型限制，v0.419.0 的 WebSocket 专属 TLS、WSS INFO TLS 字段与 WS host/port 投影，v0.420.0 的 TLS `verify_and_map` 证书 SAN/用户映射，v0.421.0 的 TLS `verify: "optional"` 客户端证书可选校验与 WS INFO tls_verify 全局语义，v0.422.0 的 TLS `pinned_certs` 全局 TCP SPKI SHA256 固定与 WebSocket varz 投影，v0.423.0 的 `allow_non_tls` 明文/TLS 共用 TCP 监听，v0.424.0 的 TLS `handshake_first` auto/fallback 与首包等待，v0.425.0 的 `allow_responses` 动态回复权限，v0.426.0 的 queue-qualified subscribe 权限与投递期队列 deny，v0.427.0 的 TLS `min_version` 协议版本下限，v0.428.0 的 users/simple password/token bcrypt 认证与 token connz `[REDACTED]`，以及 v0.413.0 的单服务器/单账户 NKey 公钥用户认证子集，而不是 `nats-server v2.15.4` 的可替代实现。已通过官方 Rust `async-nats 0.53.0` 客户端的参考差分（S40–S325、S47–S63，303 个官方客户端 harness）证明已实现路径的协议/监控/状态机/WebSocket 传输/NKey 认证子集行为一致；但多个生产核心能力仍缺失，不能把子集零误差外推为全量 1:1。
 
 ## 门槛矩阵
 

@@ -1,6 +1,6 @@
 [package]
 name = "nats-rs"
-version = "0.427.0"
+version = "0.428.0"
 edition = "2024"
 rust-version = "1.85"
 description = "A Rust implementation targeting NATS server 2.15.4 wire and business semantics"
@@ -19,6 +19,7 @@ path = "src/main.rs"
 [dependencies]
 bytes = "1"
 base64 = "0.22"
+bcrypt = "0.15"
 clap = { version = "4", features = ["derive"] }
 fastrand = "2"
 flate2 = "1"

@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.427.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.428.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -138,6 +138,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 | S60 用户权限 allow_responses 动态回复权限 | `server/opts.go:parsePermissions` 的 `allow_responses`/`publish_allow_responses`、`DEFAULT_ALLOW_RESPONSE_MAX_MSGS=1`、`DEFAULT_ALLOW_RESPONSE_EXPIRATION=2m`；`server/client.go:setPermissions` 的 replies、`deliverMsg` 动态记录、`pubAllowedWithResp`/`responseAllowed`、`isJSAPIRequest` | `src/config.rs:SubjectPermission.allow_specified`、`PermissionsConfig.allow_responses`、`ResponsePermissionConfig`、`parse_allow_responses`；`src/server.rs:PermissionState/replies`、`allows_publish_or_response`、`track_response_permission`、`is_js_api_request`、`State::deliver` | `tests/websocket.rs` 26 集成（5 用户：默认 allow_responses 一次、max=2、TTL 300ms、显式 publish allow，11 events 官方进程差分）；config 单元测试 | 11 events 全一致：默认一次成功/二次拒绝、普通发布拒绝、max=2 前两次成功/三次拒绝、TTL 过期拒绝、请求失败、显式 allow 发布成功、denied 拒绝、combo 请求应答成功 | **部分对齐**：仅普通客户端投递路径；无 JS push/ack、leaf/gateway/route/system、周期 prune、queue-qualified 权限、模板、bcrypt、nkey/JWT、多账户/动态重载；不是完整 1:1 |
 | S61 权限 queue-qualified subscribe allow/deny 与投递期队列 deny | `server/opts.go:parseVariablePermissions/checkPermSubjectArray` 的 allowQueue（publish false/subscribe true）、`strings.Fields` 两项与 IsValidSubject 校验；`server/client.go:canSubscribeInternal` psubs/qsubs 覆盖、`queueMatches`（字面量/通配队列名）、`loadMsgDenyFilterIfNeeded`、`checkDenySub(subject, queue)` | `src/config.rs:parse_subject_permission/parse_subjects/validate_permission_subjects` 的 `allow_queue`、`permission_subject_and_queue`、`queue_pattern_matches`、`SubjectPermission::{allows_subscribe_with_queue, denies_delivery_with_queue}`、`PermissionsConfig` 对应方法；`src/server.rs:SUB` 传 queue、`State::deliver` 传 `subscription.queue` | `tests/websocket.rs` 27 集成（4 用户、workers 队列 allow、qdeny 通配队列 deny/字面 allow、delivery 队列 deny 三订阅矩阵，16 events 官方进程差分）；config 单元测试 | 16 events 全一致：队列 other 拒绝文本、无队列拒绝文本、workers.eu 投递、拒绝无投递、bad.eu 拒绝文本、good/bad/plain 投递、bad.eu 无投递、public 三投递、secret workers.eu 拒绝投递、secret other/plain 投递 | **部分对齐**：仅 subscribe 队列语义与普通客户端投递路径；无 loadMsgDenyFilter/mperms 缓存、权限模板、bcrypt、nkey/JWT、多账户/跨 route、动态重载；不是完整 1:1 |
 | S62 TLS min_version 协议版本下限 | `server/opts.go:parseTLS` 的 `min_version`/`parseTLSVersion`/`tlsVersionFromString`（仅字符串 1.0–1.3，<1.2 拒绝）；`buildTLSConfig` 的 `tc.MinVersion`；未配置 Go 默认下限 TLS1.2 | `src/config.rs:TlsConfig.min_version/TlsMinVersion/parse_tls_block`；`src/tls.rs:build_tls` 的 `with_protocol_versions`（Tls13→`[TLS13]`，其余 `[TLS12,TLS13]`） | `tests/websocket.rs` 28 集成（min13/min12/default × 官方 async-nats 标准连接 + rustls TLS1.2/1.3 探测，9 events 官方进程差分）；config 单元测试 | 9 events 全一致：min13 TLS1.2 失败/TLS1.3 成功；min12 与 default TLS1.2/TLS1.3 均成功；标准客户端三配置均成功 | **部分对齐**：仅 TCP 客户端 `min_version` 1.2/1.3；websocket.tls 复用 builder 未单独差分；无 cipher_suites/curve_preferences/allow_insecure_cipher_suites/TLS1.0/1.1/动态 reload/route/leaf/gateway/MQTT TLS/OCSP/CRL；不是完整 1:1 |
+| S63 bcrypt 密码/Token 认证与 connz token 脱敏 | `server/auth.go` 的 `validBcryptPrefix`/`isBcrypt`/`comparePasswords`（users/token/simple password）；`client.getRawAuthUser` 对 token 返回 `[REDACTED]` | `src/config.rs:is_bcrypt_hash/password_matches`（bcrypt 0.15.1 + constant_time_eq）、`authenticate`/`authorized_user_name` 的 users/token/simple 路径、token 脱敏分支 | `tests/websocket.rs` 29 集成（users `$2b$`、simple `$2a$`、token `$2y$`，正确/错误连接与 connz，9 events 官方进程差分）；config 单元测试 | 9 events 全一致：正确连接 ok、connz 用户名或 `[REDACTED]`、错误凭证 AuthorizationViolation | **部分对齐**：仅 users/simple password/token；无 cluster/gateway/route/leaf 密码/JWT/operator/auth callout/明文密码警告/动态 reload；WebSocket 复用但 S63 官方差分仅 TCP；不是完整 1:1 |
 
 ## 逐场景证据索引
 
@@ -853,13 +854,21 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - 托管CI：最终 `main` run 52175884081 与标签 `v0.427.0` run 52175891069 均成功（原生 Windows，无 WSL/Kiri）；本机 release 构建 `nats-rs 0.427.0` 通过（4,164,096 字节）。
 - 明确差异：仅 TCP 客户端端口 `min_version` 的 `"1.2"`/`"1.3"` 下限；`websocket.tls` 复用同一 builder 未单独官方差分；未实现 `cipher_suites`/`curve_preferences`/`allow_insecure_cipher_suites`/TLS1.0/1.1、`min_version` 动态 reload、route/leaf/gateway/MQTT TLS、OCSP/CRL/`verify_cert_and_check_known_urls`；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
 
+### S63
+
+- 上游：`server/auth.go` 的 `validBcryptPrefix`（`^\$2[abxy]\$\d{2}\$.*`）/`isBcrypt`/`comparePasswords`（bcrypt.CompareHashAndPassword 或 subtle.ConstantTimeCompare）；用于 users 密码、simple authorization password、token；`client.getRawAuthUser` 对 token 返回 `[REDACTED]`，作为 `/connz?auth=1 authorized_user`。
+- Rust：直接依赖 `bcrypt 0.15.1`；`src/config.rs::is_bcrypt_hash`、`password_matches`（bcrypt::verify 失败关闭或常量时间明文）；`authenticate` 与 `authorized_user_name` 的 users/token/simple 路径；token 成功认证且无 username 时返回 `[REDACTED]`。
+- 图与说明：[S63-bcrypt-password-auth.md](scenarios/S63-bcrypt-password-auth.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
+- 验证：`tests/websocket.rs` 28→29 集成（users `$2b$`、simple `$2a$`、token `$2y$` 三配置，官方 async-nats 正确连接/错误凭证与 `/connz?auth=1`，与官方 nats-server v2.15.4 进程比较 9 个 normalized events 全一致）；config 单元测试 `bcrypt_passwords_and_tokens_match_upstream_auth_semantics` 覆盖正确/错误、`$2a$`/`$2y$` 前缀变体、malformed hash、connz 身份与明文路径；库单元 64→65、总 456、参考差分 305/834；原生 Windows 全量通过，使用全新工作区干净 TEMP/TMP，无 WSL/Kiri。
+- 明确差异：仅 users/simple password/token 的 bcrypt；未实现 cluster/gateway/route/leaf 密码、JWT/operator/auth callout、明文密码警告日志、`$2x$` 独立官方差分（候选正则/crate 支持 2x，官方差分覆盖 2a/2b/2y）、成本约束/重哈希/密码动态重载；WebSocket authorization 复用同一比较函数但 S63 官方差分仅 TCP；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
+
 ## 非场景性的版本追踪
 
 | 要求 | 实现/证据 |
 |---|---|
-| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.427.0`；`VERSION` 文件同步为 `0.427.0` |
+| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.428.0`；`VERSION` 文件同步为 `0.428.0` |
 | 上游目标版本 | `TARGET_NATS_VERSION="2.15.4"`，`INFO.version="2.15.4"` |
-| Git 标签 | `v0.427.0`（v0.1.0 至 v0.426.0 历史标签保留） |
+| Git 标签 | `v0.428.0`（v0.1.0 至 v0.427.0 历史标签保留） |
 | 变更记录 | [CHANGELOG.md](../CHANGELOG.md) |
 | 文档同步检查 | `scripts/check-version.sh` 校验 Cargo/VERSION/CHANGELOG/文档存在同一版本 |
 | 干净环境证据 | [verification.md](verification.md)；`artifacts/verification/v0.54.0/`；旧版本证据保留于各自版本目录 |
@@ -2220,4 +2229,5 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S60 图表补充（v0.425.0 allow_responses 动态回复权限）**：新增 [S60 allow_responses 动态回复权限](scenarios/S60-allow-responses.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 59→60、图 295→300；真实新增 websocket 集成 1。
 - **S61 图表补充（v0.426.0 queue-qualified subscribe 权限）**：新增 [S61 queue-qualified 权限](scenarios/S61-queue-qualified-permissions.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 60→61、图 300→305；真实新增 websocket 集成 1。
 - **S62 图表补充（v0.427.0 TLS min_version）**：新增 [S62 TLS min_version](scenarios/S62-tls-min-version.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 61→62、图 305→310；真实新增 websocket 集成 1。
-- **当前验证基线**：`nats-rs 0.427.0`；Rust 总 **454 passed / 0 failed**；参考差分 **304 passed / 0 failed，825 normalized events**（raw2 + official async-nats 302，S40–S325、S47–S62）；62 场景 / 310 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 52175884081 与标签 `v0.427.0` run 52175891069 均成功；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。
+- **S63 图表补充（v0.428.0 bcrypt 密码/Token 认证）**：新增 [S63 bcrypt 密码/Token 认证](scenarios/S63-bcrypt-password-auth.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 62→63、图 310→315；真实新增 websocket 集成 1。
+- **当前验证基线**：`nats-rs 0.428.0`；Rust 总 **456 passed / 0 failed**；参考差分 **305 passed / 0 failed，834 normalized events**（raw2 + official async-nats 303，S40–S325、S47–S63）；63 场景 / 315 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI 结果在版本记录后更新；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。

@@ -3,6 +3,15 @@
 验证日期：2026-12-28（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.428.0（bcrypt 密码/Token 认证与 connz token 脱敏，S63）
+
+- 代码：新增直接依赖 `bcrypt 0.15.1`；`src/config.rs` `is_bcrypt_hash`（等价 `^\$2[abxy]\$\d{2}\$.*`）、`password_matches`（bcrypt::verify 失败关闭或常量时间明文）；`authenticate` 的 users/token/simple password 路径与 `authorized_user_name` 的 users/simple 路径改用该函数；token 成功认证且无 username 时 `authorized_user_name` 返回 `[REDACTED]`，对齐上游 `getRawAuthUser` 的 `/connz?auth=1 authorized_user` 投影。
+- 测试：`tests/websocket.rs` 新增 `bcrypt_password_and_token_auth_match_reference_nats_server`：users 密码 `$2b$`、simple authorization 密码 `$2a$`、token `$2y$`（cost 4）三配置，各启动候选与官方 nats-server v2.15.4 Windows 进程；官方 async-nats 执行正确凭证连接、`/connz?auth=1` 查询与错误凭证连接，比较 9 个 normalized events 全一致（正确连接 ok、connz 用户名/`[REDACTED]`、错误凭证 AuthorizationViolation）。config 单元测试 `bcrypt_passwords_and_tokens_match_upstream_auth_semantics` 覆盖 users/simple/token、`$2a$`/`$2y$` 前缀变体、malformed hash、connz 身份与明文密码不回归。
+- 环境：原生 Windows（rustc/cargo 1.101.0），无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s456-runtime`。
+- 结果：库单元 65、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 29、main 0；总 **456 passed / 0 failed**；参考差分 **305 passed / 0 failed，834 normalized events**（raw2 + official async-nats 303，S40–S325、S47–S63）。fmt/clippy/release build 通过。
+- 证据：`artifacts/verification/v0.428.0/native-windows/`（all-rust-tests、fmt、clippy、release-build、native-environment）。
+- 边界：仅 users/simple password/token 的 bcrypt；未实现 cluster/gateway/route/leaf 密码、JWT/operator/auth callout、明文密码警告日志、`$2x$` 独立官方差分（候选支持 2x 前缀，官方差分覆盖 2a/2b/2y）、成本约束/重哈希/密码动态重载；WebSocket authorization 复用同一比较函数但 S63 官方差分只覆盖 TCP；其余 P0 未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.427.0（TLS min_version 协议版本下限，S62）
 
 - 代码：`src/config.rs` `TlsConfig.min_version: Option<TlsMinVersion>`、`parse_tls_block` 的 `"min_version"` 解析（仅字符串 `"1.2"`/`"1.3"`，`"1.0"`/`"1.1"` 报 unsupported TLS version，未知/非字符串报错）；`src/tls.rs` `build_tls` 用 `with_protocol_versions`（`Tls13` 仅 `[TLS13]`，`Tls12`/未配置 `[TLS12,TLS13]`）。

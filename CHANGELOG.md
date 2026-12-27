@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.428.0] - 2026-12-28
+
+- **新增 bcrypt 密码/Token 认证（S63）**：新增直接依赖 `bcrypt 0.15.1`；`is_bcrypt_hash` 等价上游 `^\$2[abxy]\$\d{2}\$.*`，`password_matches` 对 bcrypt 哈希调用 `bcrypt::verify`（解析错误/不匹配均拒绝），否则做常量时间明文比较。`authenticate` 的 users 密码、token、simple authorization password 路径与 `authorized_user_name` 的 users/simple 路径改用该函数；malformed bcrypt-like 值失败关闭。token 成功认证且无 username 时 `authorized_user_name` 返回 `[REDACTED]`（username 非空保留 username，users/simple 仍返回用户名），对齐上游 `getRawAuthUser` 的 `/connz?auth=1 authorized_user` 投影。
+- **验证**：`tests/websocket.rs` 28→29 集成：`bcrypt_password_and_token_auth_match_reference_nats_server` 使用 users `$2b$`、simple password `$2a$`、token `$2y$`（cost 4）三配置，各启动候选/官方 nats-server v2.15.4 Windows 进程；官方 async-nats 执行正确凭证连接、`/connz?auth=1` 查询与错误凭证连接，与官方进程比较 9 个 normalized events 全一致（正确连接 ok、connz 用户名/`[REDACTED]`、错误凭证 `AuthorizationViolation`）。config 单元测试 `bcrypt_passwords_and_tokens_match_upstream_auth_semantics` 覆盖 users/simple/token、`$2a$`/`$2y$` 前缀变体、malformed hash、connz 身份与明文路径。库单元 64→65；总 Rust **456 passed / 0 failed**；参考差分 **305 passed / 0 failed，834 normalized events**（raw2 + official async-nats 303，S40–S325、S47–S63）；63 场景 / 315 图。fmt/clippy/release build 通过；全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s456-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.428.0/native-windows/`。
+- **边界**：仅 users/simple password/token 的 bcrypt；未实现 cluster/gateway/route/leaf 密码、JWT/operator/auth callout、明文密码警告日志、`$2x$` 独立官方差分（候选正则/crate 支持 2x，官方差分覆盖 2a/2b/2y）、成本约束/重哈希/密码动态重载；WebSocket authorization 复用同一比较函数但 S63 官方差分只覆盖 TCP；其余 P0 仍未完成；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.427.0] - 2026-12-28
 
 - **新增 TLS min_version（S62）**：`TlsConfig.min_version: Option<TlsMinVersion>`；`parse_tls_block` 只接受字符串 `"1.2"`/`"1.3"`，对应上游 `parseTLSVersion`/`tlsVersionFromString`；`"1.0"`/`"1.1"` 报 unsupported TLS version，未知字符串/非字符串报错。`build_tls` 改用 `with_protocol_versions`：`Tls13` 仅 `[TLS13]`，`Tls12`/未配置为 `[TLS12,TLS13]`（Go/rustls 默认下限 TLS1.2）。

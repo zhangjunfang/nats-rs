@@ -453,6 +453,29 @@ fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
     difference == 0
 }
 
+/// Upstream `isBcrypt`: `^\$2[abxy]\$\d{2}\$.*`. A matching stored password
+/// or token is verified with bcrypt; all other values use the constant-time
+/// plaintext comparison.
+fn is_bcrypt_hash(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    bytes.len() >= 7
+        && bytes[0] == b'$'
+        && bytes[1] == b'2'
+        && matches!(bytes[2], b'a' | b'b' | b'x' | b'y')
+        && bytes[3] == b'$'
+        && bytes[4].is_ascii_digit()
+        && bytes[5].is_ascii_digit()
+        && bytes[6] == b'$'
+}
+
+fn password_matches(stored: &str, supplied: &str) -> bool {
+    if is_bcrypt_hash(stored) {
+        bcrypt::verify(supplied, stored).unwrap_or(false)
+    } else {
+        constant_time_eq(stored.as_bytes(), supplied.as_bytes())
+    }
+}
+
 fn expect_string(value: &Value, key: &str) -> Result<String, String> {
     value
         .as_str()
@@ -527,26 +550,20 @@ impl ServerConfig {
                     username.unwrap_or("").as_bytes(),
                 )
             }) {
-                return constant_time_eq(
-                    user.password.as_bytes(),
-                    password.unwrap_or("").as_bytes(),
-                )
-                .then(|| user.permissions.clone());
+                return password_matches(&user.password, password.unwrap_or(""))
+                    .then(|| user.permissions.clone());
             }
         }
 
         if let Some(expected) = nonempty(&self.auth_token) {
-            return constant_time_eq(expected.as_bytes(), token.unwrap_or("").as_bytes())
+            return password_matches(expected, token.unwrap_or(""))
                 .then(PermissionsConfig::default);
         }
         if let Some(expected_user) = nonempty(&self.username) {
             let user_ok =
                 constant_time_eq(expected_user.as_bytes(), username.unwrap_or("").as_bytes());
             let expected_password = self.password.as_deref().unwrap_or("");
-            let password_ok = constant_time_eq(
-                expected_password.as_bytes(),
-                password.unwrap_or("").as_bytes(),
-            );
+            let password_ok = password_matches(expected_password, password.unwrap_or(""));
             return (user_ok & password_ok).then(PermissionsConfig::default);
         }
         if self.users.is_empty() && nonempty(&self.auth_token).is_none() {
@@ -851,17 +868,27 @@ impl ServerConfig {
                     username.unwrap_or("").as_bytes(),
                 )
             }) {
-                if constant_time_eq(user.password.as_bytes(), password.unwrap_or("").as_bytes()) {
+                if password_matches(&user.password, password.unwrap_or("")) {
                     return Some(user.username.clone());
                 }
+            }
+        }
+        if let Some(expected) = nonempty(&self.auth_token) {
+            if !token.unwrap_or("").is_empty() && password_matches(expected, token.unwrap_or("")) {
+                return Some(if username.unwrap_or("").is_empty() {
+                    // Upstream getRawAuthUser redacts token credentials.
+                    "[REDACTED]".to_owned()
+                } else {
+                    username.unwrap_or("").to_owned()
+                });
             }
         }
         if let Some(expected_user) = nonempty(&self.username) {
             let user_ok =
                 constant_time_eq(expected_user.as_bytes(), username.unwrap_or("").as_bytes());
-            let password_ok = constant_time_eq(
-                self.password.as_deref().unwrap_or("").as_bytes(),
-                password.unwrap_or("").as_bytes(),
+            let password_ok = password_matches(
+                self.password.as_deref().unwrap_or(""),
+                password.unwrap_or(""),
             );
             if user_ok && password_ok {
                 return Some(expected_user.to_owned());
@@ -2183,6 +2210,111 @@ mod tests {
                 .apply_config_text("tls { cert_file: \"a\" key_file: \"b\" min_version: 1.3 }")
                 .is_err()
         );
+    }
+
+    #[test]
+    fn bcrypt_passwords_and_tokens_match_upstream_auth_semantics() {
+        let user_hash = bcrypt::hash("userpw", 4).unwrap();
+        let simple_hash = bcrypt::hash("simplepw", 4).unwrap();
+        let token_hash = bcrypt::hash("tokenpw", 4).unwrap();
+
+        let mut users = ServerConfig::default();
+        users
+            .apply_config_text(&format!(
+                "authorization {{ users: [ {{ user: \"bcryptuser\", password: \"{user_hash}\" }} ] }}"
+            ))
+            .unwrap();
+        assert!(
+            users
+                .authenticate(Some("bcryptuser"), Some("userpw"), None)
+                .is_some()
+        );
+        assert!(
+            users
+                .authenticate(Some("bcryptuser"), Some("wrong"), None)
+                .is_none()
+        );
+        assert_eq!(
+            users.authorized_user_name(Some("bcryptuser"), Some("userpw"), None),
+            Some("bcryptuser".to_owned())
+        );
+
+        let mut malformed = ServerConfig::default();
+        malformed
+            .apply_config_text(
+                "authorization { users: [ { user: \"u\", password: \"$2b$04$short\" } ] }",
+            )
+            .unwrap();
+        assert!(
+            malformed
+                .authenticate(Some("u"), Some("anything"), None)
+                .is_none()
+        );
+
+        let mut simple = ServerConfig::default();
+        simple
+            .apply_config_text(&format!(
+                "authorization {{ user: \"simpleuser\", password: \"{simple_hash}\" }}"
+            ))
+            .unwrap();
+        assert!(
+            simple
+                .authenticate(Some("simpleuser"), Some("simplepw"), None)
+                .is_some()
+        );
+        assert!(
+            simple
+                .authenticate(Some("simpleuser"), Some("wrong"), None)
+                .is_none()
+        );
+        assert_eq!(
+            simple.authorized_user_name(Some("simpleuser"), Some("simplepw"), None),
+            Some("simpleuser".to_owned())
+        );
+
+        let mut token = ServerConfig::default();
+        token
+            .apply_config_text(&format!("authorization {{ token: \"{token_hash}\" }}"))
+            .unwrap();
+        assert!(token.authenticate(None, None, Some("tokenpw")).is_some());
+        assert!(token.authenticate(None, None, Some("wrong")).is_none());
+        assert_eq!(
+            token.authorized_user_name(None, None, Some("tokenpw")),
+            Some("[REDACTED]".to_owned())
+        );
+
+        let mut plain = ServerConfig::default();
+        plain
+            .apply_config_text(
+                "authorization { users: [ { user: \"plain\", password: \"plainpw\" } ] }",
+            )
+            .unwrap();
+        assert!(
+            plain
+                .authenticate(Some("plain"), Some("plainpw"), None)
+                .is_some()
+        );
+        assert!(
+            plain
+                .authenticate(Some("plain"), Some("wrong"), None)
+                .is_none()
+        );
+
+        for prefix in ["$2a$", "$2y$"] {
+            let variant = format!("{prefix}{}", &user_hash[4..]);
+            let mut variant_config = ServerConfig::default();
+            variant_config
+                .apply_config_text(&format!(
+                    "authorization {{ users: [ {{ user: \"u\", password: \"{variant}\" }} ] }}"
+                ))
+                .unwrap();
+            assert!(
+                variant_config
+                    .authenticate(Some("u"), Some("userpw"), None)
+                    .is_some(),
+                "bcrypt prefix {prefix}"
+            );
+        }
     }
 
     #[test]

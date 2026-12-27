@@ -4597,3 +4597,225 @@ tls {{
     candidate.shutdown().await;
     drop(reference_server);
 }
+
+fn bcrypt_hash_with_prefix(password: &str, prefix: &str) -> String {
+    let hash = bcrypt::hash(password, 4).expect("bcrypt hash");
+    format!("{prefix}{}", &hash[4..])
+}
+
+async fn bcrypt_auth_scenario(
+    port: u16,
+    monitor_port: u16,
+    case_name: &str,
+    username: Option<&str>,
+    correct_password: Option<&str>,
+    token: Option<&str>,
+) -> Vec<Value> {
+    let url = format!("nats://127.0.0.1:{port}");
+    let mut events = Vec::new();
+    let correct = match (username, token) {
+        (Some(username), None) => {
+            async_nats::ConnectOptions::new()
+                .user_and_password(
+                    username.to_owned(),
+                    correct_password.unwrap_or("").to_owned(),
+                )
+                .connect(url.clone())
+                .await
+        }
+        (None, Some(token)) => {
+            async_nats::ConnectOptions::new()
+                .token(token.to_owned())
+                .connect(url.clone())
+                .await
+        }
+        _ => unreachable!(),
+    };
+    match correct {
+        Ok(client) => {
+            events.push(json!({
+                "event": format!("{case_name}_correct"),
+                "outcome": "ok",
+            }));
+            let connz = http_json(monitor_port, "/connz?auth=1").await;
+            events.push(json!({
+                "event": format!("{case_name}_connz"),
+                "authorized_user": connz["connections"][0]["authorized_user"],
+            }));
+            drop(client);
+        }
+        Err(error) => events.push(json!({
+            "event": format!("{case_name}_correct"),
+            "outcome": format!("{:?}", error.kind()),
+        })),
+    }
+    let wrong = match (username, token) {
+        (Some(username), None) => {
+            async_nats::ConnectOptions::new()
+                .user_and_password(username.to_owned(), "wrong-password".to_owned())
+                .connect(url.clone())
+                .await
+        }
+        (None, Some(_)) => {
+            async_nats::ConnectOptions::new()
+                .token("wrong-token".to_owned())
+                .connect(url)
+                .await
+        }
+        _ => unreachable!(),
+    };
+    events.push(json!({
+        "event": format!("{case_name}_wrong"),
+        "outcome": match wrong {
+            Ok(_) => "ok".to_owned(),
+            Err(error) => format!("{:?}", error.kind()),
+        },
+    }));
+    events
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn bcrypt_password_and_token_auth_match_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("bcrypt-auth-differential-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let user_hash = bcrypt_hash_with_prefix("bcryptpw", "$2b$");
+    let simple_hash = bcrypt_hash_with_prefix("simplepw", "$2a$");
+    let token_hash = bcrypt_hash_with_prefix("tokenpw", "$2y$");
+    let cases = [
+        (
+            "users_bcrypt",
+            format!(
+                "\nauthorization {{\n  users: [ {{ user: \"bcryptuser\", password: \"{user_hash}\" }} ]\n}}\n"
+            ),
+            Some("bcryptuser"),
+            Some("bcryptpw"),
+            None,
+            Some("bcryptuser"),
+        ),
+        (
+            "simple_bcrypt",
+            format!("\nauthorization {{ user: \"simpleuser\", password: \"{simple_hash}\" }}\n"),
+            Some("simpleuser"),
+            Some("simplepw"),
+            None,
+            Some("simpleuser"),
+        ),
+        (
+            "token_bcrypt",
+            format!("\nauthorization {{ token: \"{token_hash}\" }}\n"),
+            None,
+            None,
+            Some("tokenpw"),
+            None,
+        ),
+    ];
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut candidate_events = Vec::new();
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    for (case_name, auth_block, username, password, token, expected_user) in cases {
+        let directory = root.join(case_name);
+        std::fs::create_dir_all(&directory).unwrap();
+        let config_template = |client_port: u16, monitor_port: u16| {
+            format!(
+                r#"host: "127.0.0.1"
+port: {client_port}
+http_port: {monitor_port}
+{auth_block}"#
+            )
+        };
+        let candidate_port = free_port();
+        let candidate_monitor_port = free_port();
+        let candidate_config_path = directory.join("candidate.conf");
+        std::fs::write(
+            &candidate_config_path,
+            config_template(candidate_port, candidate_monitor_port),
+        )
+        .unwrap();
+        let mut candidate_config = ServerConfig::default();
+        candidate_config
+            .load_config_file(&candidate_config_path)
+            .unwrap();
+        let candidate = Server::start(candidate_config)
+            .await
+            .expect("start candidate bcrypt server");
+        let events = bcrypt_auth_scenario(
+            candidate.addr().port(),
+            candidate.monitor_addr().unwrap().port(),
+            case_name,
+            username,
+            password,
+            token,
+        )
+        .await;
+        assert_eq!(
+            events[0]["outcome"], "ok",
+            "case {case_name} correct credentials"
+        );
+        if let Some(expected_user) = expected_user {
+            assert_eq!(
+                events[1]["authorized_user"], expected_user,
+                "case {case_name} authorized_user"
+            );
+        }
+        assert_ne!(
+            events[2]["outcome"], "ok",
+            "case {case_name} wrong credentials"
+        );
+        candidate_events.extend(events);
+        candidate.shutdown().await;
+
+        if let Some(reference) = reference.as_ref() {
+            let reference_path = PathBuf::from(reference.as_os_str());
+            assert!(
+                reference_path.is_file(),
+                "missing reference binary {reference_path:?}"
+            );
+            let reference_port = free_port();
+            let reference_monitor_port = free_port();
+            let reference_config_path = directory.join("reference.conf");
+            std::fs::write(
+                &reference_config_path,
+                config_template(reference_port, reference_monitor_port),
+            )
+            .unwrap();
+            let child = Command::new(&reference_path)
+                .arg("-c")
+                .arg(&reference_config_path)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .expect("spawn reference nats-server");
+            let mut reference_server = ReferenceServer {
+                child,
+                directory: directory.clone(),
+            };
+            wait_for_port(reference_port, Some(&mut reference_server.child)).await;
+            wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+            let events = bcrypt_auth_scenario(
+                reference_port,
+                reference_monitor_port,
+                case_name,
+                username,
+                password,
+                token,
+            )
+            .await;
+            reference_events.extend(events);
+            reference_servers.push(reference_server);
+        }
+    }
+    if reference.is_some() {
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate bcrypt auth behavior differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping bcrypt auth reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}

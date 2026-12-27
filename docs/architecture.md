@@ -1,6 +1,6 @@
-# 架构与并发模型（v0.427.0）
+# 架构与并发模型（v0.428.0）
 
-> 当前增量为 v0.427.0（S62）：`tls.min_version` 支持字符串 `"1.2"`/`"1.3"`（`"1.0"`/`"1.1"`/未知/非字符串按上游拒绝）；`TlsConfig.min_version: Option<TlsMinVersion>` 驱动 `build_tls` 的 `with_protocol_versions`，`Tls13` 仅 `[TLS13]`，`Tls12` 或未配置为 `[TLS12, TLS13]`（Go/rustls 默认下限 TLS1.2）。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
+> 当前增量为 v0.428.0（S63）：users/simple authorization/token 支持上游 bcrypt 认证语义，`is_bcrypt_hash` 等价 `^\$2[abxy]\$\d{2}\$.*`，`password_matches` 对 bcrypt 哈希调用 `bcrypt::verify`（bcrypt 0.15.1，失败关闭），否则常量时间明文比较；`authenticate` 与 `authorized_user_name` 的 users/token/simple password 路径共用该函数。token 认证的 `/connz?auth=1 authorized_user` 修正为上游 `"[REDACTED]"`。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
 
 ## 模块
 
@@ -63,7 +63,9 @@ Arc<ServerShared>
   handshake-first 先 `accept`，成功后再把 INFO 放入出站队列。握手成功后把 TLS 流 `split` 成
   `Box<dyn AsyncRead/AsyncWrite>`，后续读写循环、认证/keepalive/路由代码不感知传输类型。
   握手失败或超时要移除已分配的临时 client 记录；认证计时器只在 TLS 握手完成后才创建。
-- 成功 CONNECT 后，`ServerConfig::authenticate` 返回该用户的 `PermissionsConfig` 快照，写入
+- 成功 CONNECT 后，`ServerConfig::authenticate` 对 users/token/simple password 使用
+  `is_bcrypt_hash` + `password_matches`（bcrypt 哈希经 `bcrypt::verify`，其余常量时间明文比较），
+  返回该用户的 `PermissionsConfig` 快照，写入
   `ClientShared.permissions`（`PermissionState.permissions`）。SUB 在拿 `State` 锁之前按 queue
   限定条目检查订阅权限（`allows_subscribe_with_queue`，实现上游 `canSubscribeInternal` 的
   psubs/qsubs 覆盖语义）；
@@ -104,6 +106,8 @@ Arc<ServerShared>
 | `client.ping.{out,tmr}` / `processPingTimer` | `ClientShared.ping_out` + `keepalive_task` |
 | `opts.MaxConn` / `opts.MaxSubs` | `ServerConfig.{max_connections,max_subscriptions}`，由 `State.clients`/`ClientRecord.sids` 执行 |
 | `opts.Users` / `User.Permissions` | `ServerConfig.users: Vec<UserConfig>` + `PermissionsConfig` |
+| `auth.go comparePasswords` / `isBcrypt` | `is_bcrypt_hash` + `password_matches`（`bcrypt::verify` 0.15.1 或 `constant_time_eq`），users/token/simple password 共用 |
+| `client.getRawAuthUser`（username / NKey / token `[REDACTED]`） | `authorized_user_name`：users/simple 用户名、token `[REDACTED]`；`/connz?auth=1` |
 | `client.perms.pub.allow/deny` / `pubAllowedWithResp` | `SubjectPermission::allows_publish`（`allow_specified` 区分 nil/显式空 allow）+ `allows_publish_or_response` + `subject_matches_filter` |
 | `client.canSubscribeInternal` / `MatchFilter` / `queueMatches` | `PermissionsConfig::allows_subscribe_with_queue` + `SubjectPermission::allows_subscribe_with_queue` + `filter_covers`/`permission_subject_and_queue`/`queue_pattern_matches` |
 | `client.mperms/checkDenySub` | `PermissionsConfig::denies_delivery_with_queue`，在 `State::deliver` 中传入 `subscription.queue` 检查 |
@@ -510,7 +514,9 @@ Arc<ServerShared>
   `default_permissions`、`authorization.timeout`、`allow_responses`（bool/map，默认 1 次/2m，
   普通客户端投递路径的 reply 记录、max/TTL 与权限错误）、subscribe 权限的 queue-qualified
   `"subject queue"` allow/deny（通配队列名、psubs/qsubs 覆盖语义）与投递期队列 deny；publish
-  权限按上游拒绝队列限定条目。不支持权限模板、bcrypt、nkey/JWT、多账户/权限跨 route 传播、
+  权限按上游拒绝队列限定条目；支持 users/simple password/token 的 bcrypt 哈希验证
+  （`$2a$`/`$2b$`/`$2y$`，token `/connz` 为 `[REDACTED]`）。不支持权限模板、nkey/JWT、
+  多账户/权限跨 route 传播、
   周期 prune、JetStream push/ack 与 leaf/route/system 投递路径的 reply 记录及
   `loadMsgDenyFilter`/`mperms` 懒加载缓存优化。权限在 CONNECT 成功时绑定，第二次 CONNECT 会
   重新认证并替换权限快照，旧订阅已按上游顺序清除，动态 reply 映射清空。
@@ -527,8 +533,9 @@ Arc<ServerShared>
 - **监控 HTTP**：只支持明文 HTTP 的 `/healthz`（默认 ok；自 v0.22 支持 7 个布尔查询参数的
   ParseBool 校验、stream/consumer 关系 400 JSON、JS 开启时 default account `$G` 与内存 stream
  的 404 错误投影、details 错误结构）、`/varz` 声明字段子集、`/connz` 默认列表与
-  `subs/offset/limit/cid`（自 v0.26 增加 `auth=1/true` 的 `authorized_user`：users 匹配与
-  no_auth_user 空凭据回退为配置用户名；无 auth/auth=0 省略；非法 auth 400 text/plain Go 文案）；
+  `subs/offset/limit/cid`（自 v0.26 增加 `auth=1/true` 的 `authorized_user`：users/simple
+  用户名匹配、no_auth_user 空凭据回退为配置用户名、token 认证为 `[REDACTED]`；无
+  auth/auth=0 省略；非法 auth 400 text/plain Go 文案）；
   自 v0.24 支持单节点空拓扑 `/routez`（server_id/server_name/now/
   num_routes0/routes[]）、`/gatewayz`（outbound_gateways/inbound_gateways 空 maps，无 server_name）、
   `/leafz`（leafnodes0/leafs[]，无 server_name），空拓扑下查询参数无额外字段；自 v0.25 支持

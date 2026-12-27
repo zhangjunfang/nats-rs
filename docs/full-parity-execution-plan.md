@@ -2,12 +2,19 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.427.0）
+## 已验证基线（v0.428.0）
 
-- Rust 测试 **454** 通过；参考差分 **304** 测试 / **825** normalized events；官方 async-nats harness **302** 个，S40–S325、S47–S62。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
+- Rust 测试 **456** 通过；参考差分 **305** 测试 / **834** normalized events；官方 async-nats harness **303** 个，S40–S325、S47–S63。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
 - 官方 reference 固定 nats-server v2.15.4 Windows 原生 exe，SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`。
-- 原生 Windows 干净证据在 `artifacts/verification/v0.427.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s454-runtime`；无 WSL/Kiri）。
+- 原生 Windows 干净证据在 `artifacts/verification/v0.428.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s456-runtime`；无 WSL/Kiri）。
 - v0.413.1 仅修复 v0.413.0 托管 CI 暴露的既有 background push 持久化测试竞态（ack_wait 250ms→2s，快照轮询上限 10s→15s），生产代码不变；能力边界与 S48 里程碑相同。
+
+### 里程碑（S63，bcrypt 密码/Token 认证与 connz token 脱敏）
+
+- **目标**：实现上游 users/simple password/token 的 bcrypt 哈希识别与验证、常量时间明文回退，以及 token 认证的 `/connz?auth=1 authorized_user="[REDACTED]"`；不实现 cluster/gateway/route/leaf 密码、JWT/operator、auth callout 或动态 reload。
+- **实现**：新增直接依赖 `bcrypt 0.15.1`；`is_bcrypt_hash`/`password_matches`；`authenticate` 与 `authorized_user_name` 的 users/token/simple password 路径；token 身份脱敏分支。
+- **验证**：新增 1 个 websocket 集成（users `$2b$`、simple `$2a$`、token `$2y$` 各正确连接/connz/错误凭证，共 9 events，官方 async-nats + 官方 nats-server v2.15.4 进程）；配置单元测试覆盖哈希前缀/明文/malformed/connz 身份；总 456、ref 305/834、63 场景/315 图。
+- **边界**：仅 users/simple password/token 的 bcrypt；无 cluster/gateway/route/leaf 密码、JWT/operator/auth callout、明文密码警告日志、动态 reload；WebSocket 复用认证函数但 S63 官方差分仅 TCP；**1.0 未达到**。
 
 ### 里程碑（S62，TLS min_version 协议版本下限）
 
