@@ -1,0 +1,47 @@
+cargo :    Compiling nats-rs v0.352.0 (F:\DSH-code\nats-rs)
+所在位置 行:1 字符: 497
++ ... ts-rs.exe'; cargo test --test reference_differential s288_ -- --nocap ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling na...H-code\nats-rs):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 26.14s
+     Running tests\reference_differential.rs (target\debug\build\nats-rs/5e5cdd786a80329a\out\reference_differential-5e
+5cdd786a80329a.exe)
+
+running 1 test
+
+thread 's288_pinned_consumer_defaults_priority_timeout_to_two_minutes_official_nats_rs_client_reference_differential' (
+8340) panicked at tests\reference_differential.rs:32892:9:
+S288 mismatch: reference=[
+    Object {
+        "consumers": Number(1),
+        "priority_groups": Array [
+            String("g"),
+        ],
+        "priority_policy": String("PinnedClient"),
+        "priority_timeout_ns": String("120000000000"),
+        "stage": String("pinned_consumer_priority_timeout_default"),
+    },
+] candidate=[
+    Object {
+        "consumers": Number(1),
+        "priority_groups": Array [
+            String("g"),
+        ],
+        "priority_policy": String("PinnedClient"),
+        "priority_timeout_ns": String("0"),
+        "stage": String("pinned_consumer_priority_timeout_default"),
+    },
+]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test s288_pinned_consumer_defaults_priority_timeout_to_two_minutes_official_nats_rs_client_reference_differential ... FAILED
+
+failures:
+
+failures:
+    s288_pinned_consumer_defaults_priority_timeout_to_two_minutes_official_nats_rs_client_reference_differential
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 250 filtered out; finished in 1.09s
+
+error: test failed, to rerun pass `--test reference_differential`
