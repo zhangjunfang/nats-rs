@@ -1,0 +1,17 @@
+verification=native Windows physical-machine S302 batch3/max_bytes1000 two-round partial waiter coverage
+date_local=2026-12-27 Asia/Shanghai
+execution_policy=native Windows only; NO WSL, NO Kiri
+rustc=rustc 1.101.0 (4fe83d837 2026-12-22)
+cargo=cargo 1.101.0 (6b5fa4792 2026-12-16)
+reference=official nats-server v2.15.4 Windows exe; exe SHA25611285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29; archive SHA25677775b4a249eaceb3c582c3332cd8861ad0588fbdfaef07107cacb8ab601530e
+candidate=target/debug/nats-rs.exe from unchanged v0.366.0 production source; no src changes
+manifest_note=full native regression before manifest-only0.366.0->0.367.0 bump; production unchanged only S302 test added; fmt/clippy after bump
+temp_note=fresh F:\DSH-code\.tmp\native-s302-runtime; isolated unique store dirs and fresh ports per differential
+all_tests=372 passed/0 failed (lib38,reference differential265); final full58.03s
+reference_differential=265 passed/0 failed/671 normalized events
+s302_result=PASS 1 normalized event; no production bug found/fixed
+s302_config=default-policy durable WorkQueue W1 two raw JSON batch3 max_bytes1000 expires60s
+s302_flow=jobs.one/two first round first gets one second two; jobs.three/four second round first gets three second four. Each delivered2 of3, separately reduced positive byte budget, remaining1 and stays waiting. No extra frames.
+s302_final=delivered4/4 ackfloor0/0 ackpending4 num_pending0 num_waiting2
+boundaries=third-round completion/ACK-redelivery budget interactions,overflow/prioritized budgets and sorting,complex expiry/heartbeat,no_wait,pin/423/timer and P0 remain unimplemented
+ci_note=windows-latest native workflow,test threads2,uploads artifacts/verification/v0.367.0
