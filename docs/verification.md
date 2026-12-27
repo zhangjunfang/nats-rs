@@ -3,6 +3,10 @@
 验证日期：2026-12-27（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.407.0 托管CI补证：写失败后台重试指数退避增强与全量原生成功
+
+- v0.407.0原生Windows推送run52104790512、标签run52104806986均completed successfully；未使用WSL/Kiri。托管runner通过失败后retry_atSome/failures1、成功retryNone/failures0单测及其余五个持久化/真实重启恢复/旧v1兼容与全量参考差分。无代码/计数/版本变化；不追记本次纯文档提交CI。
+
 ## v0.407.0（生产增强：失败快照写后台重试指数退避）
 
 - State新增file_persist_retry_at/failures；persist失败failures+1，delay100ms×2^(failures-1)上限5s设置retry_at；成功pending false/retry_atNone/failures0。维护tick仅pending且到期才自动重试，避免每10ms hammer；显式请求/tick变更触发仍可立即尝试。扩展rename失败单测断言失败retry_atSome/failures1、成功None/0，通过。未做真实后台tick退避后恢复端到端，不客户端传播/回滚。

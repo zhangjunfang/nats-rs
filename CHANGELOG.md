@@ -7,6 +7,7 @@
 - **生产增强：失败快照写入的后台重试指数退避**：State新增`file_persist_retry_at: Option<Instant>`与`file_persist_failures`；persist失败累计失败数，等待100ms×2^(failures-1)上限5s后维护tick才自动重试；成功清除pending/retry_at并复位failures。显式ACK/API/publish路径或TTL/inactive/revision触发仍可立即尝试，不受后台retry_at限制。避免v0.406失败后每10ms无条件重试造成持续磁盘/日志压力。
 - **测试扩展**：rename失败单测断言失败时pending true、retry_at Some、failures1；随后成功persist断言pending false、retry_at None、failures0。未做真实后台tick等待退避后恢复的端到端测试；仍不向客户端传播错误/回滚。
 - **边界**：退避仅内存调度，持久化仍是自定义JSON，不保证官方filestore/断电；库单元44/总401/ref288/694不变；仅原生Windows/官方exe无WSL/Kiri，**1.0未达到**。
+- **托管CI核验**：v0.407.0原生Windows推送run52104790512、标签run52104806986均全部成功；未使用WSL/Kiri。托管runner通过失败重试退避/成功清除单测及全部持久化/恢复/原生全量。仅记录CI，无新增版本/代码。
 
 ## [0.406.0] - 2026-12-27
 
