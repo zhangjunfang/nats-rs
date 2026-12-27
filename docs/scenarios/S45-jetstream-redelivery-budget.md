@@ -1,12 +1,14 @@
 # S45 JetStream durable pull：等待请求的 redelivery 与 `max_bytes` 精确预算
 
-**范围与依据**：S309–S321，官方 `async-nats 0.53.0` 对官方 `nats-server v2.15.4`
+**范围与依据**：S309–S325，官方 `async-nats 0.53.0` 对官方 `nats-server v2.15.4`
 Windows exe 与本仓库候选 exe 的参考差分。Memory WorkQueue `JOBS`，默认 policy，
 durable pull consumer `W1`。S309/S310 由 `ack_wait` 到期触发；S311 是到期后恰好耗尽；
 S312/S313 是显式立即 `-NAK`；S314 是重投后仍未满足 batch；S315/S316 是 JSON
 `delay` 300ms；S317 是 JSON `delay=0` 立即重投；S318/S319 是首交后约300ms
 发送一次 `+WPI` 续期，随后分别验证余预算恰耗尽与超预算；S320/S321 是带／不带
-`max_bytes` 的 pull 请求在 `expires=300ms` 到期时发 408 与 pending headers。
+`max_bytes` 的 pull 请求在 `expires=300ms` 到期时发 408 与 pending headers；
+S322–S325 对首交 pending 发送显式 `+TERM`，验证移除 pending／推进 floor 后未满
+waiter 保留余额继续等待，随后新消息分别超出余额、在余额内完成、恰好耗尽余额完成。
 本文描述已被这些差分证明的当前子集，
 不是完整 JetStream 规范或全量生产实现声明。
 
@@ -27,6 +29,11 @@ flowchart LR
     H -- "显式 -NAK" --> J{"delay"}
     J -- "缺省或0" --> I
     J -- ">0" --> K["delay 到期前不可重投<br/>到期后标记可重投"]
+    H -- "不再投递 +TERM" --> TERM["删除 pending并推进ack_floor<br/>waiter仍保留剩余预算与remaining"]
+    TERM --> NEW{"后续新消息成本 vs 剩余预算"}
+    NEW -- "成本 ≤ 余额" --> N2["新消息交付；扣费并减少remaining"]
+    N2 --> E
+    NEW -- "成本 > 余额" --> X
     I --> L["下一次服务轮次优先取原未ACK消息<br/>不推进 stream delivered 序号"]
     L --> M{"重投消息能否放入剩余预算?"}
     M -- "是" --> N["带新 ACK reply 再次交付<br/>再扣费、remaining-1"]
@@ -44,6 +51,7 @@ flowchart TD
     S -- "是" --> T["立即标记可重投"]
     S -- "否" --> U["等待定时器/服务轮次到达到期时刻"]
     Q -- "空 / +ACK / +OK" --> V["删除 pending；重算存储序列 ack_floor<br/>后续等待请求可继续被服务"]
+    Q -- "+TERM" --> V
     Q -- "+WPI" --> WPI["pending.delivered_at=now；清除redeliver_at<br/>刷新后ack_wait到期才可重投"]
     Q -- "其他（本族未验证）" --> W["不在本族断言范围"]
     T --> W1["服务 pull waiter"]
@@ -82,7 +90,7 @@ flowchart LR
     IN --> CAND
     RM --> EQ["规范化快照相等<br/>随机 inbox subject 归一化"]
     CM --> EQ
-    EQ --> EV["S309–S321 各 1 normalized event PASS"]
+    EQ --> EV["S309–S325 各 1 normalized event PASS"]
 ```
 
 数据不变量：原交付与 redelivery 共用同一 stream `seq` 与 pending 项；重投增加
@@ -92,6 +100,9 @@ flowchart LR
 刷新原交付期限，观察至原到期点之后仍无 redelivery；刷新到期后重投仍按原预算计费。
 S320/S321 是另一条数据出口：等待请求到期，输出 `408 Request Timeout`、remaining条数与
 预算余量（字节预算未设时显式 `0`）并移除等待请求；原消息继续 pending ACK。
+S322–S325 中 `+TERM` 删除原 pending 并推进 floor，但不删除仍未满足 batch 的 waiter：
+其剩余预算保留给后续新消息；新消息成本高于余额则409并移除，低于或恰好等于余额则
+交付、扣费、满足 remaining 后正常完成（S324/S325）。
 
 ## 4. 时序图
 
@@ -126,6 +137,15 @@ sequenceDiagram
       else 请求 expires=300ms S320/S321
         C->>R: 不强求 ACK；观察请求inbox到期响应
         R-->>C: 408 Request Timeout；pending messages1；pending bytes54或显式0；移除等待请求
+      else 显式 +TERM S322/S323/S324/S325
+        C->>R: 首交后向两reply PUB +TERM 并flush
+        R-->>C: 移除原pending，floor2/2，ackpending0；未满waiter保留余额继续等待
+        C->>R: 发布新jobs.three/four
+        alt 新消息成本超余额 S323
+          R-->>C: 409 Message Size Exceeds MaxBytes pending messages1 bytes54；移除waiters
+        else 新消息成本≤余额 S324/S325
+          R-->>C: 各正常交付一条带新ACK reply；remaining1满足后完成（S325余额恰尽）
+        end
       end
       alt 重投可放入余预算 S311/S315/S317/S318 及 S309 宽余量
         R-->>C: 正常完成；无额外状态帧；delivered stream2/consumer4
@@ -139,13 +159,13 @@ sequenceDiagram
       K-->>C: one(seq1) → first；two(seq2) → second；各带 ACK reply
       Note over K: 对应超时/NAK/delay分支按相同阶段处理
       K-->>C: 同序重投原 one/two（新 ACK reply）
-      Note over K: 完成/409/继续等待/续期后投递/请求过期408的边界与参考规范化快照一致
+      Note over K: 完成/409/继续等待/续期后投递/请求过期408/TERM移除pending与保留预算的边界与参考规范化快照一致
     end
     C->>R: GET ConsumerInfo W1
     C->>K: GET ConsumerInfo W1
     R-->>C: 规范化状态与事件
     K-->>C: 规范化状态与事件
-    Note over C,R,K: 比较前已规范化随机 inbox subject；每个S309–S321各记1 normalized event PASS
+    Note over C,R,K: 比较前已规范化随机 inbox subject；每个S309–S325各记1 normalized event PASS
 ```
 
 ### 已覆盖的判定表
@@ -165,10 +185,14 @@ sequenceDiagram
 | S319 | 首交后一次 +WPI，ack_wait500ms | 2 / 60 | 原期限后观察仍无重投；刷新后到期超余6；409 pending1 bytes6 |
 | S320 | 请求 expires300ms | 2 / 108 | 到期408 Request Timeout；pending messages1 bytes54；移除等待 |
 | S321 | 请求 expires300ms，无 max_bytes | 2 / 未设 | 到期408；pending messages1 **bytes0显式**；移除等待 |
+| S322 | 显式 +TERM | 2 / 108 | pending移除、floor2/2、ackpending0；无redelivery；waiter仍各1/2，保留余额54，waiting2 |
+| S323 | +TERM后新消息 | 2 / 108 | 首交后余54；新消息成本58超余量；409 pending1 bytes54；移除；新消息未交付 |
+| S324 | +TERM后新消息 | 2 / 200 | 首交后余146；新消息成本58≤146；各交付一条，remaining归零，正常完成；delivered stream4/consumer4、ackpending2、num_pending0 |
+| S325 | +TERM后新消息 | 2 / 112 | 首交后余58；新消息成本58恰好耗尽余额并满足remaining1；正常完成无额外状态 |
 
 ### 限制
 
-上述图仅描述 S309–S321 的实际差分覆盖。未证明所有 redelivery 与新消息混合顺序、
-多 waiter 不同预算、ACK/TERM/INPROGRESS、多次+WPI或与NAK delay混合、
+上述图仅描述 S309–S325 的实际差分覆盖。未证明所有 redelivery 与新消息混合顺序、
+多 waiter 不同预算、ACK/INPROGRESS、TERM reason、多次+WPI或与NAK delay混合、
 负/超大/Go duration delay、请求过期后再次pull、push consumer、
 真实持久盘崩溃恢复、其他 priority policy、路由/集群或通用性能。不得据此宣称全量 1:1 或 1.0。
