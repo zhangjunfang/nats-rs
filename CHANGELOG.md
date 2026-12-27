@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.378.0] - 2026-12-27
+
+- **修复S292最终快照同类ACK处理竞态（仅测试，无生产代码改动）**：v0.377.0托管失败run52069792427的annotation显示reference/candidate投递jobs.two及delivered2/2一致，仅reference最终ack_floor1/1、ackpending1而candidate2/2、0：发送`+ACK`并flush不等价于参考server已应用ACK。S292 helper在最终info前最多100次×20ms轮询，等待ack_floor.stream_sequence>=2再取快照。S294同类已修复（v0.373.0），本轮补齐S292；无生产src改动。
+- **验证与计数**：本轮无新增业务测试，Rust总 **381**、参考差分 **274/680**（S40–S311）不变。全量及clippy见本轮采集；仍缺显式NAK/重投混合/priority/timers/no_wait/pin及P0，**1.0未达到**。
+
 ## [0.377.0] - 2026-12-27
 
 - **S311 max_bytes waiter在ACK超时后redelivery恰好耗尽余预算并完成（无生产代码改动）**：默认policy durable WorkQueue W1 ack_wait500ms，两raw JSON `batch2,max_bytes108,expires60s`。jobs.one/two首交各54字节，各余恰54字节且remaining1不ACK；超时redelivery各自原消息带新ACK reply，每条redelivery计费54恰耗尽余额并满足remaining1，两waiter正常完成，无额外状态/消息。最终delivered stream2/consumer4、ackfloor0/0、ackpending2、redelivered2、pending0、waiting0。参考与候选一致，**1 normalized event PASS**；v0.376实现已匹配，只新增测试。

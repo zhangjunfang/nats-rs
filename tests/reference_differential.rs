@@ -22385,6 +22385,23 @@ async fn run_official_workqueue_overflow_min_pending_wait_suite(
     } else {
         None
     };
+    // As in S294, client flush confirms the ACK bytes were sent, not that the
+    // reference server finished applying ACK before the diagnostic read.
+    // Wait for the expected floor (two original jobs acknowledged) with a
+    // bounded poll so hosted-runner scheduling cannot expose a partial state.
+    for _ in 0..100 {
+        if w1
+            .info()
+            .await
+            .expect("poll overflow W1 ack floor")
+            .ack_floor
+            .stream_sequence
+            >= 2
+        {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
     let info = w1.info().await.expect("overflow W1 info");
     vec![json!({
         "stage": "overflow_min_pending_waits_for_threshold",

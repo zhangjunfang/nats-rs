@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.377.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.378.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -2050,4 +2050,4 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S302**：默认policy两waiter batch3/max_bytes1000两轮后各交2/3条，仍保留正余预算与remaining1等待，delivered4/4/floor0/0/ackpending4/pending0/waiting2一致，1 event PASS；无src改动，第三轮补齐/ACK重投未覆盖。
 - **S303**：默认policy两waiter batch4/max_bytes1000两轮后各交2/4条，仍保留正预算与remaining2等待，delivered4/4/floor0/0/ackpending4/pending0/waiting2一致，1 event PASS；无src改动。
 - **S304**：默认policy两waiter batch5/max_bytes1000两轮后各2/5条，保留正余预算与remaining3等待；delivered4/4/floor0/0/ackpending4/pending0/waiting2一致，1 event PASS；无src改动。
-- **当前验证基线**：`nats-rs 0.377.0`；Rust 总 **381 passed / 0 failed**；参考差分 **274 passed / 0 failed，680 normalized events**（raw2 + official async-nats 272，S40–S311）；44 场景 / 220 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。
+- **当前验证基线**：`nats-rs 0.378.0`；Rust 总 **381 passed / 0 failed**；参考差分 **274 passed / 0 failed，680 normalized events**（raw2 + official async-nats 272，S40–S311）；44 场景 / 220 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。

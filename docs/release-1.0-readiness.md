@@ -1,8 +1,12 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-27（Asia/Shanghai）
-评估基线：`nats-rs v0.377.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.378.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.378.0 状态更新：S292 ACK-floor观察轮询稳定化（仅测试，无生产代码改动）
+
+- **托管失败归因**：v0.377.0 run52069792427 annotation显示S292 reference/candidate投递和delivered2/2一致，reference最终floor1/1 ackpending1而candidate2/2/0，仍是ACK处理未完成的观察竞态。helper最终info前有界轮询ack_floor.stream_sequence>=2（最多100×20ms）；S294同类稳定化已在前版验证。无生产src改动，无新增业务测试，计数 **381/274/680**不变。
 
 ## v0.377.0 状态更新：ACK超时redelivery恰好耗尽max_bytes余预算并完成（S311，无生产代码改动）
 
@@ -380,7 +384,7 @@
 
 ## 执行门禁
 
-1. **当前已通过**：按更新约束仅使用当前实体机原生Windows；Rust原生测试 + 官方`async-nats 0.53.0`对官方`nats-server v2.15.4` Windows exe参考差分。本轮未用WSL/Kiri；证据在 `artifacts/verification/v0.377.0/`（历史版本的WSL/Kiri证据仅为历史记录）。
+1. **当前已通过**：按更新约束仅使用当前实体机原生Windows；Rust原生测试 + 官方`async-nats 0.53.0`对官方`nats-server v2.15.4` Windows exe参考差分。本轮未用WSL/Kiri；证据在 `artifacts/verification/v0.378.0/`（历史版本的WSL/Kiri证据仅为历史记录）。
 2. **1.0 前置**：补齐持久化、集群、完整 JetStream、完整账户安全/传输/配置与监控等 P0 能力，并用官方参考差分覆盖核心业务场景；在此之前不得把 `0.x` 或局部通过称为 1.0。
 3. **达到 1.0 后**：执行多语言官方客户端测试并修复暴露的问题；随后集中重构；之后执行性能 A/B 与各场景阈值，全部有干净可复现证据后再发布 `1.0.0`。
 4. 本评估不改变当前每轮的发布流程：保持 `0.x` 版本、代码/文档/标签同步、干净 WSL 验证、推送 GitHub。
