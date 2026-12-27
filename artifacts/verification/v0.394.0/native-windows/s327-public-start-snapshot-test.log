@@ -1,0 +1,16 @@
+cargo :    Compiling nats-rs v0.393.0 (F:\DSH-code\nats-rs)
+所在位置 行:1 字符: 146
++ ...  fmt --all; cargo test --lib persistence_failure_tests --locked -- -- ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling na...H-code\nats-rs):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 7.59s
+     Running unittests src\lib.rs (target\debug\build\nats-rs/284c805bb2b71155\out\nats_rs-284c805bb2b71155.exe)
+
+running 2 tests
+test server::persistence_failure_tests::corrupt_or_unsupported_file_snapshot_refuses_startup_instead_of_silently_dropping_state ... ok
+test server::persistence_failure_tests::public_server_start_propagates_corrupt_snapshot_error_and_accepts_valid_snapshot ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 38 filtered out; finished in 0.01s
+

@@ -9757,4 +9757,45 @@ mod persistence_failure_tests {
 
         std::fs::remove_dir_all(base).unwrap();
     }
+
+    #[tokio::test]
+    async fn public_server_start_propagates_corrupt_snapshot_error_and_accepts_valid_snapshot() {
+        let base = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("target")
+            .join(format!(
+                "nats-rs-start-snapshot-fail-closed-{}-{}",
+                std::process::id(),
+                SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .unwrap()
+                    .as_nanos()
+            ));
+        let snapshot = base.join("jetstream").join("nats-rs-state-v1.json");
+        std::fs::create_dir_all(snapshot.parent().unwrap()).unwrap();
+
+        std::fs::write(&snapshot, b"{not-json").unwrap();
+        let config = ServerConfig {
+            port: 0,
+            jetstream: true,
+            store_dir: Some(base.clone()),
+            ..Default::default()
+        };
+        let error = match Server::start(config.clone()).await {
+            Ok(_) => panic!("public startup must fail on corrupt file snapshot"),
+            Err(error) => error,
+        };
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        assert!(
+            error
+                .to_string()
+                .contains("cannot decode file stream snapshot")
+        );
+
+        std::fs::write(&snapshot, br#"{"version":1,"streams":{}}"#).unwrap();
+        let running = Server::start(config)
+            .await
+            .expect("valid empty v1 snapshot must allow startup");
+        running.shutdown().await;
+        std::fs::remove_dir_all(base).unwrap();
+    }
 }

@@ -2,7 +2,7 @@
 
 用户目标在 v0.41.0 要求“测试代码使用 rust 语言”。本页记录 Rust 原生测试、Rust 外部参考差分 harness 与尚未迁移的旧 Python 辅助校验脚本的准确边界。
 
-> **最新状态（v0.393.0）**：全部 Rust 目标 **396 passed / 0 failed**（库单元39 + 授权6 + core15 + governance8 + TLS3 + JetStream20 + monitoring17 + reference differential288）；参考差分 **288 passed，694 normalized events**（2 raw Rust + 286 官方 async-nats harness，S40–S325）。参考与候选均为真实独立进程；仅当前实体机原生Windows与官方 nats-server v2.15.4 Windows exe，**未运行WSL、未使用Kiri**；证据在 `artifacts/verification/v0.393.0/`。本版生产修复损坏／未知版本自定义JSON快照不再静默空启动，新增库单测覆盖；仍非官方filestore格式兼容。CI为`windows-latest`，SHA-256校验官方Windows zip/exe，并发测试线程2，原生fmt/clippy/build/Rust全量并上传证据。历史版本内容仅供历史追溯；下文从 v0.41.0 起为历史记录。
+> **最新状态（v0.394.0）**：全部 Rust 目标 **397 passed / 0 failed**（库单元40 + 授权6 + core15 + governance8 + TLS3 + JetStream20 + monitoring17 + reference differential288）；参考差分 **288 passed，694 normalized events**（2 raw Rust + 286 官方 async-nats harness，S40–S325）。仅当前实体机原生Windows与官方 nats-server v2.15.4 Windows exe，**未运行WSL、未使用Kiri**；证据在 `artifacts/verification/v0.394.0/`。v0.394.0新增公开`Server::start`对损坏自定义JSON快照传播InvalidData且有效v1快照可启动的异步单测，验证v0.393生产修复；仍非官方filestore格式。CI为windows-latest、线程2、原生fmt/clippy/build/Rust全量并上传证据；历史版本内容仅供追溯。
 
 ## 1. Rust 原生测试（主要测试代码）
 

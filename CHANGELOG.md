@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.394.0] - 2026-12-27
+
+- **新增公开Server::start验证损坏快照错误传播及合法快照可启动（仅测试，无新增生产改动）**：在`persistence_failure_tests`新增异步单测`public_server_start_propagates_corrupt_snapshot_error_and_accepts_valid_snapshot`，用真实`Server::start(ServerConfig{jetstream:true,port:0,store_dir})`入口：自定义快照损坏时返回InvalidData含decode错误、不会得到运行中服务器；替换为有效空version1快照后可启动并正常shutdown。验证v0.393生产修复从State加载到公开启动API的传播链，而非仅内部函数。
+- **验证与计数**：仅当前原生Windows/官方Windows exe，无WSL/Kiri。库单元39→40、Rust总 **397**；参考差分不变 **288/694**。仍为自定义JSON快照非官方filestore兼容，**1.0未达到**。
+
 ## [0.393.0] - 2026-12-27
 
 - **修复损坏／不支持版本的文件stream快照被静默忽略并空状态启动（生产改动）**：`State::new`改为返回`io::Result<Self>`，`load_file_streams`返回`io::Result<()>`。首次启动快照不存在（NotFound）仍允许空初始化；有效version1空快照仍接受。快照不可读的非NotFound错误、JSON解码失败、未知版本均返回错误且不构造运行中`RunningServer`，避免损坏状态被静默当成空库继续写入。错误信息保留`cannot read/ decode file stream snapshot`及`unsupported file stream snapshot version N`。
