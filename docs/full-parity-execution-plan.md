@@ -2,12 +2,19 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.415.0）
+## 已验证基线（v0.416.0）
 
-- Rust 测试 **433** 通过；参考差分 **292** 测试 / **725** normalized events；官方 async-nats harness **290** 个，S40–S325、S47–S50。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
+- Rust 测试 **436** 通过；参考差分 **293** 测试 / **730** normalized events；官方 async-nats harness **291** 个，S40–S325、S47–S51。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
 - 官方 reference 固定 nats-server v2.15.4，SHA256 `4ef06dde54af54896b9ea41baf3a1a72ff45ef7de4f345ea73e7d9f987086e7c`。
-- 原生 Windows 干净证据在 `artifacts/verification/v0.415.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s434-runtime`；无 WSL/Kiri）。
+- 原生 Windows 干净证据在 `artifacts/verification/v0.416.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s436-runtime`；无 WSL/Kiri）。
 - v0.413.1 仅修复 v0.413.0 托管 CI 暴露的既有 background push 持久化测试竞态（ack_wait 250ms→2s，快照轮询上限 10s→15s），生产代码不变；能力边界与 S48 里程碑相同。
+
+### 里程碑（S51，WebSocket permessage-deflate 压缩）
+
+- **目标**：补齐 WebSocket 传输压缩缺口，实现 compression 协商固定 no-context-takeover、入站压缩/分片解压、出站 >64 字节压缩与未协商 RSV1 拒绝；不实现浏览器分帧/参数协商/压缩监控，也不启动更广泛 P0 或多语言/重构/性能门禁。
+- **实现**：`src/websocket.rs` `UpgradeOptions.compression/max_payload`、`offers_permessage_deflate`、`deflate_message`/`inflate_message`、`read_frames` 压缩分支、`write_data_frame` 压缩输出；`src/server.rs` 移除 compression 启动拒绝并传入 max_payload；新增 `flate2` 生产依赖。
+- **验证**：新增 2 个 websocket 集成（compression 启动/协商/压缩 INFO/压缩 CONNECT+PING/压缩分片/无 offer/disabled RSV1 Close 1002、官方 nats-server v2.15.4 进程 5 normalized events 差分）与 1 个压缩单测；库单元 58、总 436、ref 293/730。
+- **边界**：无上下文接管压缩子集；permessage-deflate 窗口/参数协商、出站 flush 批次合并（候选按 16KiB duplex 块独立压缩）、浏览器 4096 分帧、压缩监控、WSS 压缩/压缩极限错误帧差分未实现；**1.0 未达到**。
 
 ### 里程碑（S50，WebSocket 专属认证覆盖、cookie 与 auth_timeout）
 

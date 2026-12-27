@@ -2,6 +2,14 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.416.0] - 2026-12-28
+
+- **新增 WebSocket permessage-deflate 压缩（S51）**：`websocket.compression/compress: true` 不再在启动时拒绝；`UpgradeOptions` 新增 `compression`/`max_payload`，`RunningServer::start` 把全局 `max_payload` 传入 `upgrade_options`。`handshake` 仅在服务端开启且客户端 `Sec-WebSocket-Extensions` 含 `permessage-deflate` 时协商，101 响应固定追加 `Sec-WebSocket-Extensions: permessage-deflate; server_no_context_takeover; client_no_context_takeover`；未配置或客户端未 offer 时保持未压缩（官方 async-nats 默认无 offer 仍兼容）。
+- **入站解压**：`read_frames` 支持首数据帧 RSV1=1 的压缩消息、续帧仅 RSV1=0、控制帧不得压缩；累积 masked payload（上限 `min(max_payload*8, 64MiB)`），追加 `compressLastBlock`（`00 00 ff ff 01 00 00 ff ff`），用 `flate2::read::DeflateDecoder` 以 `max_payload` 限制解压字节，写入现有 inbound duplex；超限/未协商 RSV1 返回协议错误（未协商时 Close 1002）。支持压缩分片跨连续帧。
+- **出站压缩**：`write_data_frame` 在协商且块长 >64 字节时用 `flate2::write::DeflateEncoder(Compression::fast)` 写入并 flush，剥去尾部 `00 00 ff ff`，以 RSV1=1、FIN=1、未掩码二进制帧发送；≤64 字节保持未压缩；每块使用新 encoder，双方 `no_context_takeover`。新增生产依赖 `flate2 = "1"`（解析为 1.1.11，Cargo.lock 同步）。
+- **验证**：`tests/websocket.rs` 14→16 个集成测试：`websocket_startup_requires_tls_or_no_tls_and_allows_compression`（compression=true 可启动）；`websocket_compression_negotiates_only_when_offered_and_supported`（offer 协商固定响应头、压缩 INFO 帧 RSV1 解压可读、压缩 CONNECT+PING→PONG、压缩分片 PING→PONG、无 offer 不压缩且官方 async-nats 正常、compression=false 时 RSV1 Close 1002）；`websocket_compression_matches_reference_nats_server`（与官方 nats-server v2.15.4 进程 compression=true 的 5 个 normalized events：negotiated INFO 扩展头/帧、压缩 CONNECT+PING、压缩分片、no offer、official async-nats 无 offer roundtrip）。`src/websocket.rs` 新增 1 个压缩单测。库单元 57→58；总 Rust **436 passed / 0 failed**；参考差分 **293 passed / 0 failed，730 normalized events**（raw2 + official async-nats 291，S40–S325、S47–S51）；51 场景 / 255 图。fmt/clippy/release build 通过；全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s436-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.416.0/native-windows/`。
+- **边界**：permessage-deflate 参数协商分支（窗口位数/上下文参数）、出站按上游 flush 批次的合并压缩（候选按 16KiB duplex 块分别压缩，NATS 字节流等价但帧边界不同）、浏览器 4096 分帧、压缩器复用/监控字段未实现；WSS 压缩、压缩极限错误帧官方差分未覆盖；jwt_cookie/JWT/operator/creds、WebSocket ping_interval、advertise/connect_urls、监控投影、MQTT/leaf-over-WS、官方 filestore/集群/多账户等 P0 仍未完成；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.415.0] - 2026-12-28
 
 - **新增 WebSocket 专属认证覆盖、cookie 凭据与 auth_timeout（S50）**：`WebsocketConfig` 新增 `username`/`password`/`token`/`auth_timeout`、`no_auth_user`、`jwt_cookie`/`user_cookie`/`pass_cookie`/`token_cookie`；`parse_websocket_block` 支持 `authorization`/`authentication` 简单认证子块（user/username、pass/password、token、timeout；非数字 timeout 沿用上游默认 1s）及上述字段。`auth_override()` 仅当 WS username/token/no_auth_user 非空时生效（password-only 不生效）。

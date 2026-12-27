@@ -1,6 +1,6 @@
-# 架构与并发模型（v0.415.0）
+# 架构与并发模型（v0.416.0）
 
-> 当前增量为 v0.415.0（S50）：在 WebSocket 传输/Origin/NKey 基础上，新增 WS 专属 `authorization`/`no_auth_user` 简单认证覆盖、`user_cookie`/`pass_cookie`/`token_cookie` 回填、WS `auth_timeout` 与 WS INFO auth_required 规则；`run_client_session` 携带 Cookie map 和 WS 上下文，`authenticate_websocket` 通过克隆有效 `ServerConfig` 复用既有 `authenticate_connect`，TCP 全局认证保持不变；`jwt_cookie` 在启动时明确拒绝。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
+> 当前增量为 v0.416.0（S51）：在 WebSocket 传输/Origin/认证覆盖基础上，新增 permessage-deflate 无上下文接管压缩；`UpgradeOptions` 携带 compression/max_payload，读泵支持 RSV1 压缩分片累积与 flate2 解压（max_payload 限制），写泵对 >64 字节块压缩并以 RSV1 输出；未协商 RSV1 以协议错误关闭；未 offer 的官方 async-nats 仍按未压缩路径兼容。新增生产依赖 `flate2`。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
 
 ## 模块
 
@@ -14,7 +14,7 @@
 | `src/protocol.rs` | 控制行到 `Command` 的纯函数解析；`parse_size` 与上游同样只接受 1..9 位十进制数字。 |
 | `src/subject.rs` | 订阅主题、字面发布主题校验（含 `*`、`>` 的整 token 规则）。 |
 | `src/sublist.rs` | 主题 token trie（`next`/`pwc`/`fwc`/`psubs`/按队列名分组的 `qsubs`）；literal subject front cache、count/inserts/removes/matches/cache_hits/genid、`SublistStats`、单条/批量移除的缓存失效。 |
-| `src/websocket.rs` | RFC 6455 HTTP Upgrade 握手、Sec-WebSocket-Accept、HTTP 错误响应、Nats-No-Masking、Origin 解析与 same_origin/allowed_origins 校验、101 自定义响应头、Cookie 头解析（`Upgraded.cookies`）、读帧校验/解掩码/分片、Ping/Pong/Close 控制帧、未掩码二进制写帧；入/出站 duplex 泵与 WsIo 启停。 |
+| `src/websocket.rs` | RFC 6455 HTTP Upgrade 握手、Sec-WebSocket-Accept、HTTP 错误响应、Nats-No-Masking、Origin 解析与 same_origin/allowed_origins 校验、101 自定义响应头、Cookie 头解析（`Upgraded.cookies`）、permessage-deflate 协商与 flate2 压缩/解压（无上下文接管，压缩上限 `min(max_payload*8,64MiB)`/解压上限 max_payload）、读帧校验/解掩码/分片、Ping/Pong/Close 控制帧、未掩码二进制写帧；入/出站 duplex 泵与 WsIo 启停。 |
 | `src/server.rs` | TCP/WebSocket 监听、连接任务与 TLS/WS 传输升级、认证门禁与超时、NKey INFO nonce/CONNECT nkey+sig+jwt 合并、权限快照/发布订阅检查/投递期 deny、keepalive 任务、连接/订阅上限、共享状态、发布路由、投递、自动退订、输出帧编码、HTTP monitoring（healthz/varz/connz）；`websocket_accept_loop`/`websocket_client_task`/`register_client`/`run_client_session`。 |
 
 ## 运行时结构

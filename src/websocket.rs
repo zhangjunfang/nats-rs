@@ -9,12 +9,16 @@
 
 use std::collections::HashMap;
 use std::io;
+use std::io::{Read as _, Write as _};
 use std::pin::Pin;
 use std::task::{Context, Poll};
 use std::time::Duration;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
+use flate2::Compression as FlateCompression;
+use flate2::read::DeflateDecoder;
+use flate2::write::DeflateEncoder;
 use sha1::{Digest, Sha1};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, DuplexStream};
 use tokio::sync::mpsc;
@@ -29,6 +33,8 @@ const MAX_HANDSHAKE_BYTES: usize = 64 * 1024;
 const MAX_FRAME_PAYLOAD: u64 = 64 * 1024 * 1024;
 const INBOUND_DUPLEX_BUFFER: usize = 64 * 1024;
 const OUTBOUND_DUPLEX_BUFFER: usize = 64 * 1024;
+const WS_COMPRESS_THRESHOLD: usize = 64;
+const COMPRESS_LAST_BLOCK: [u8; 9] = [0x00, 0x00, 0xff, 0xff, 0x01, 0x00, 0x00, 0xff, 0xff];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Origin {
@@ -37,7 +43,7 @@ pub struct Origin {
     port: u16,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct UpgradeOptions {
     /// Zero means no explicit upgrade deadline, matching upstream.
     pub handshake_timeout: Duration,
@@ -47,6 +53,24 @@ pub struct UpgradeOptions {
     /// True when the upgrade runs inside TLS (wss); affects the default port
     /// used for the same-origin Host comparison.
     pub tls: bool,
+    /// Negotiate permessage-deflate when the client offers it.
+    pub compression: bool,
+    /// Maximum decompressed NATS payload per WebSocket message.
+    pub max_payload: usize,
+}
+
+impl Default for UpgradeOptions {
+    fn default() -> Self {
+        Self {
+            handshake_timeout: Duration::ZERO,
+            same_origin: false,
+            allowed_origins: Vec::new(),
+            response_headers: Vec::new(),
+            tls: false,
+            compression: false,
+            max_payload: 1024 * 1024,
+        }
+    }
 }
 
 impl UpgradeOptions {
@@ -187,7 +211,11 @@ pub fn validate_websocket_options(websocket: &WebsocketConfig) -> Result<(), Str
     Ok(())
 }
 
-pub fn upgrade_options(websocket: &WebsocketConfig, tls: bool) -> Result<UpgradeOptions, String> {
+pub fn upgrade_options(
+    websocket: &WebsocketConfig,
+    tls: bool,
+    max_payload: usize,
+) -> Result<UpgradeOptions, String> {
     let allowed_origins = websocket
         .allowed_origins
         .iter()
@@ -199,6 +227,8 @@ pub fn upgrade_options(websocket: &WebsocketConfig, tls: bool) -> Result<Upgrade
         allowed_origins,
         response_headers: websocket.headers.clone(),
         tls,
+        compression: websocket.compression,
+        max_payload,
     })
 }
 
@@ -265,7 +295,7 @@ pub async fn upgrade(
     let mut read = read;
     let mut write = write;
     let handshake = handshake(&mut read, &mut write, &options);
-    let (expect_mask, _no_masking, cookies) = if options.handshake_timeout.is_zero() {
+    let (expect_mask, _no_masking, cookies, compress) = if options.handshake_timeout.is_zero() {
         handshake.await?
     } else {
         match tokio::time::timeout(options.handshake_timeout, handshake).await {
@@ -283,12 +313,20 @@ pub async fn upgrade(
     let (mut outbound_reader, outbound_writer) = tokio::io::duplex(OUTBOUND_DUPLEX_BUFFER);
     let (control_tx, mut control_rx) = mpsc::unbounded_channel::<ControlFrame>();
     let (stop_tx, mut stop_rx) = mpsc::channel::<()>(1);
+    let max_payload = options.max_payload;
 
     tokio::spawn(async move {
         let result = tokio::select! {
             biased;
             _ = stop_rx.recv() => None,
-            result = read_frames(&mut read, &mut inbound_writer, &control_tx, expect_mask) => Some(result),
+            result = read_frames(
+                &mut read,
+                &mut inbound_writer,
+                &control_tx,
+                expect_mask,
+                compress,
+                max_payload,
+            ) => Some(result),
         };
         if let Some(Err(error)) = result {
             if error.kind() == io::ErrorKind::InvalidData {
@@ -339,7 +377,7 @@ pub async fn upgrade(
                             break;
                         }
                         Ok(n) => {
-                            if write_data_frame(&mut write, &buffer[..n]).await.is_err() {
+                            if write_data_frame(&mut write, &buffer[..n], compress).await.is_err() {
                                 break;
                             }
                         }
@@ -373,7 +411,7 @@ async fn handshake(
     read: &mut BoxedRead,
     write: &mut BoxedWrite,
     options: &UpgradeOptions,
-) -> io::Result<(bool, bool, HashMap<String, String>)> {
+) -> io::Result<(bool, bool, HashMap<String, String>, bool)> {
     let (head, extra) = read_request_head(read).await?;
     if extra {
         send_http_error(write, 400).await;
@@ -479,14 +517,18 @@ async fn handshake(
         ));
     }
 
-    // Compression is never negotiated by this implementation. A client offer
-    // is valid and simply declined; the server rejects enabling it in config.
     let no_masking = header("nats-no-masking") == Some("true");
+    let compress = options.compression && offers_permessage_deflate(&headers);
     let cookies = parse_cookies(&headers);
     let accept = ws_accept_key(key);
     let mut response = format!(
         "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\n"
     );
+    if compress {
+        response.push_str(
+            "Sec-WebSocket-Extensions: permessage-deflate; server_no_context_takeover; client_no_context_takeover\r\n",
+        );
+    }
     if no_masking {
         response.push_str("Nats-No-Masking: true\r\n");
     }
@@ -496,7 +538,20 @@ async fn handshake(
     response.push_str("\r\n");
     write.write_all(response.as_bytes()).await?;
     write.flush().await?;
-    Ok((!no_masking, no_masking, cookies))
+    Ok((!no_masking, no_masking, cookies, compress))
+}
+
+fn offers_permessage_deflate(headers: &[(String, String)]) -> bool {
+    headers
+        .iter()
+        .filter(|(name, _)| name == "sec-websocket-extensions")
+        .flat_map(|(_, value)| value.split(','))
+        .any(|extension| {
+            extension
+                .split(';')
+                .next()
+                .is_some_and(|name| name.trim().eq_ignore_ascii_case("permessage-deflate"))
+        })
 }
 
 fn parse_cookies(headers: &[(String, String)]) -> HashMap<String, String> {
@@ -592,8 +647,16 @@ async fn read_frames(
     inbound: &mut DuplexStream,
     control: &mpsc::UnboundedSender<ControlFrame>,
     expect_mask: bool,
+    compress: bool,
+    max_payload: usize,
 ) -> io::Result<()> {
     let mut fragmented = false;
+    let mut compressed_message = false;
+    let mut compressed_buffer = Vec::new();
+    let compressed_limit = max_payload
+        .saturating_mul(8)
+        .min(MAX_FRAME_PAYLOAD as usize)
+        .max(1);
     loop {
         let mut header = [0u8; 2];
         read.read_exact(&mut header).await?;
@@ -603,7 +666,8 @@ async fn read_frames(
         if rsv & 0x30 != 0 {
             return Err(protocol_error("RSV2 and RSV3 must be clear"));
         }
-        if rsv & 0x40 != 0 {
+        let rsv1 = rsv & 0x40 != 0;
+        if rsv1 && !compress {
             return Err(protocol_error(
                 "compressed frame received without negotiated permessage-deflate",
             ));
@@ -615,6 +679,9 @@ async fn read_frames(
         let length_code = header[1] & 0x7F;
         let is_control = matches!(opcode, 0x8..=0xA);
         if is_control {
+            if rsv1 {
+                return Err(protocol_error("control frame must not be compressed"));
+            }
             if !final_frame {
                 return Err(protocol_error("control frame does not have final bit set"));
             }
@@ -659,6 +726,9 @@ async fn read_frames(
                 if !fragmented {
                     return Err(protocol_error("invalid continuation frame"));
                 }
+                if rsv1 {
+                    return Err(protocol_error("invalid continuation frame"));
+                }
                 if final_frame {
                     fragmented = false;
                 }
@@ -672,6 +742,8 @@ async fn read_frames(
                 if !final_frame {
                     fragmented = true;
                 }
+                compressed_message = rsv1;
+                compressed_buffer.clear();
             }
             0x8..=0xA => {}
             other => return Err(protocol_error(format!("unknown opcode {other}"))),
@@ -721,19 +793,73 @@ async fn read_frames(
         let mut remaining = length;
         let mut mask_offset = 0usize;
         let mut chunk = [0u8; 16 * 1024];
-        while remaining > 0 {
-            let wanted = usize::try_from(remaining.min(chunk.len() as u64)).unwrap_or(chunk.len());
-            read.read_exact(&mut chunk[..wanted]).await?;
-            if masked && expect_mask {
-                unmask(&mut chunk[..wanted], &mask_key, mask_offset);
-                mask_offset = (mask_offset + wanted) % 4;
+        if compressed_message {
+            while remaining > 0 {
+                let wanted =
+                    usize::try_from(remaining.min(chunk.len() as u64)).unwrap_or(chunk.len());
+                read.read_exact(&mut chunk[..wanted]).await?;
+                if masked && expect_mask {
+                    unmask(&mut chunk[..wanted], &mask_key, mask_offset);
+                    mask_offset = (mask_offset + wanted) % 4;
+                }
+                if compressed_buffer.len().saturating_add(wanted) > compressed_limit {
+                    return Err(protocol_error("compressed websocket message too large"));
+                }
+                compressed_buffer.extend_from_slice(&chunk[..wanted]);
+                remaining -= wanted as u64;
             }
-            if inbound.write_all(&chunk[..wanted]).await.is_err() {
-                return Ok(());
+            if final_frame {
+                let decompressed = inflate_message(&compressed_buffer, max_payload)?;
+                if inbound.write_all(&decompressed).await.is_err() {
+                    return Ok(());
+                }
+                compressed_buffer.clear();
+                compressed_message = false;
             }
-            remaining -= wanted as u64;
+        } else {
+            while remaining > 0 {
+                let wanted =
+                    usize::try_from(remaining.min(chunk.len() as u64)).unwrap_or(chunk.len());
+                read.read_exact(&mut chunk[..wanted]).await?;
+                if masked && expect_mask {
+                    unmask(&mut chunk[..wanted], &mask_key, mask_offset);
+                    mask_offset = (mask_offset + wanted) % 4;
+                }
+                if inbound.write_all(&chunk[..wanted]).await.is_err() {
+                    return Ok(());
+                }
+                remaining -= wanted as u64;
+            }
         }
     }
+}
+
+fn deflate_message(payload: &[u8]) -> io::Result<Vec<u8>> {
+    let mut encoder = DeflateEncoder::new(Vec::new(), FlateCompression::fast());
+    encoder.write_all(payload)?;
+    encoder.flush()?;
+    let mut output = encoder.get_ref().clone();
+    drop(encoder);
+    if output.len() >= 4 && output[output.len() - 4..] == [0x00, 0x00, 0xff, 0xff] {
+        output.truncate(output.len() - 4);
+    }
+    Ok(output)
+}
+
+fn inflate_message(compressed: &[u8], limit: usize) -> io::Result<Vec<u8>> {
+    let mut data = Vec::with_capacity(compressed.len() + COMPRESS_LAST_BLOCK.len());
+    data.extend_from_slice(compressed);
+    data.extend_from_slice(&COMPRESS_LAST_BLOCK);
+    let decoder = DeflateDecoder::new(data.as_slice());
+    let mut output = Vec::new();
+    let mut limited = decoder.take(limit.saturating_add(1) as u64);
+    limited.read_to_end(&mut output)?;
+    if output.len() > limit {
+        return Err(protocol_error(
+            "decompressed websocket message exceeds max payload",
+        ));
+    }
+    Ok(output)
 }
 
 fn unmask(buffer: &mut [u8], key: &[u8; 4], offset: usize) {
@@ -742,9 +868,19 @@ fn unmask(buffer: &mut [u8], key: &[u8; 4], offset: usize) {
     }
 }
 
-async fn write_data_frame(write: &mut BoxedWrite, payload: &[u8]) -> io::Result<()> {
-    write_frame_header(write, 0x2, payload.len() as u64).await?;
-    write.write_all(payload).await?;
+async fn write_data_frame(
+    write: &mut BoxedWrite,
+    payload: &[u8],
+    compress: bool,
+) -> io::Result<()> {
+    if compress && payload.len() > WS_COMPRESS_THRESHOLD {
+        let compressed = deflate_message(payload)?;
+        write_frame_header(write, 0x40 | 0x2, compressed.len() as u64).await?;
+        write.write_all(&compressed).await?;
+    } else {
+        write_frame_header(write, 0x2, payload.len() as u64).await?;
+        write.write_all(payload).await?;
+    }
     Ok(())
 }
 
@@ -919,5 +1055,30 @@ mod tests {
         assert!(validate("Sec-WebSocket-Extensions", "x").is_err());
         assert!(validate("X-Custom", "bad\r\nvalue").is_err());
         assert!(validate("Bad Header", "value").is_err());
+    }
+
+    #[test]
+    fn permessage_deflate_offer_detection_and_roundtrip() {
+        assert!(offers_permessage_deflate(&headers(&[(
+            "sec-websocket-extensions",
+            "x-custom, permessage-deflate; client_max_window_bits"
+        )])));
+        assert!(!offers_permessage_deflate(&headers(&[(
+            "sec-websocket-extensions",
+            "x-custom"
+        )])));
+        assert!(!offers_permessage_deflate(&headers(&[(
+            "sec-websocket-extensions",
+            "x-permessage-deflate"
+        )])));
+
+        let payload = vec![0x5Au8; 4096];
+        let compressed = deflate_message(&payload).unwrap();
+        assert!(compressed.len() < payload.len());
+        assert_eq!(
+            inflate_message(&compressed, payload.len()).unwrap(),
+            payload
+        );
+        assert!(inflate_message(&compressed, payload.len() - 1).is_err());
     }
 }

@@ -3,6 +3,15 @@
 验证日期：2026-12-27（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.416.0（WebSocket permessage-deflate 压缩，S51）
+
+- 代码：`src/websocket.rs` 新增 `offers_permessage_deflate`、`deflate_message`（DeflateEncoder fast + flush 剥同步尾）、`inflate_message`（追加 compressLastBlock + DeflateDecoder + max_payload 限制）；`UpgradeOptions` 新增 `compression`/`max_payload`，握手按客户端扩展 offer 协商并写入固定 `Sec-WebSocket-Extensions: permessage-deflate; server_no_context_takeover; client_no_context_takeover`；`read_frames` 支持首帧 RSV1 压缩、续帧/控制帧 RSV1 校验、压缩分片累积上限 `min(max_payload*8,64MiB)` 与解压输出上限 max_payload；`write_data_frame` 对 >64 字节出站块压缩并以 RSV1 发送，≤64 字节不压缩。`src/server.rs` 移除 compression 启动拒绝并传入全局 max_payload。新增生产依赖 `flate2 1.1.11`。
+- 测试：`tests/websocket.rs` 14→16 集成：compression=true 可启动；协商固定响应头、压缩 INFO 帧 RSV1/解压读取、压缩 CONNECT+PING→PONG、压缩分片 PING→PONG、无 offer 不协商且官方 async-nats 正常、compression=false 时 RSV1 Close 1002；与官方 nats-server v2.15.4 Windows 进程 compression=true 的 5 normalized events 差分（协商 INFO 扩展头/帧、压缩 CONNECT+PING、压缩分片、no offer、官方 async-nats no-offer roundtrip）。`src/websocket.rs` 新增 1 个压缩单测。
+- 环境：原生 Windows（rustc/cargo 1.101.0），无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s436-runtime`。
+- 结果：库单元 58、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 16、main 0；总 **436 passed / 0 failed**；参考差分 **293 passed / 0 failed，730 normalized events**（raw2 + official async-nats 291，S40–S325、S47–S51）。fmt/clippy/release build 通过。
+- 证据：`artifacts/verification/v0.416.0/native-windows/`（all-rust-tests、fmt、clippy、release-build、native-environment）。
+- 边界：permessage-deflate 参数协商/窗口位、出站按上游 flush 批次合并（候选按 16KiB duplex 块独立压缩，NATS 字节流等价但帧边界/压缩效率可能不同）、浏览器 4096 分帧、压缩监控字段、WSS 压缩/压缩极限错误帧官方差分未实现；jwt_cookie/JWT/operator、ping_interval、advertise/connect_urls、监控投影、MQTT/leaf-over-WS、官方 filestore/集群/多账户未实现；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.415.0（WebSocket 专属认证覆盖、cookie 与 auth_timeout，S50）
 
 - 代码：`src/config.rs` 的 `WebsocketConfig` 新增 WS 简单认证覆盖字段（username/password/token/auth_timeout）、no_auth_user、jwt_cookie/user_cookie/pass_cookie/token_cookie，`parse_websocket_block` 支持 `authorization`/`authentication` 简单认证子块；新增 `auth_override()`、`validate_websocket_auth`（jwt_cookie 拒绝、global users/nkeys 与 WS username/token 互斥、WS no_auth_user 必须在全局 users/nkeys 存在）、`websocket_auth_required`、`authenticate_websocket`（cookie 仅填空字段，clone 有效配置后按 authOverride 替换全局简单认证并复用 `authenticate_connect`）。`src/websocket.rs` 新增 `parse_cookies` 并把 `Upgraded.cookies` 传入 session。`src/server.rs` 增加 WS INFO auth_required 规则、WS session auth_required/auth_timeout、CONNECT 调用 `authenticate_websocket`；TCP 路径保持全局认证不变。

@@ -1,9 +1,13 @@
 use std::collections::BTreeMap;
+use std::io::{Read as _, Write as _};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
+use flate2::Compression as FlateCompression;
+use flate2::read::DeflateDecoder;
+use flate2::write::DeflateEncoder;
 use futures_util::StreamExt;
 use nats_rs::{RunningServer, Server, ServerConfig, TlsConfig, WebsocketConfig};
 use rcgen::{CertificateParams, DnType, ExtendedKeyUsagePurpose, KeyPair};
@@ -119,7 +123,7 @@ async fn official_async_nats_websocket_pubsub_request_reply_and_large_payload() 
 }
 
 #[tokio::test]
-async fn websocket_startup_requires_tls_or_no_tls_and_rejects_compression() {
+async fn websocket_startup_requires_tls_or_no_tls_and_allows_compression() {
     let error = Server::start(websocket_server(false, false))
         .await
         .err()
@@ -127,12 +131,10 @@ async fn websocket_startup_requires_tls_or_no_tls_and_rejects_compression() {
     assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
     assert_eq!(error.to_string(), "websocket requires TLS configuration");
 
-    let error = Server::start(websocket_server(true, true))
+    let server = Server::start(websocket_server(true, true))
         .await
-        .err()
-        .expect("compression must be rejected rather than silently ignored");
-    assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
-    assert!(error.to_string().contains("compression"));
+        .expect("compression-enabled WebSocket server starts");
+    server.shutdown().await;
 }
 
 const RAW_KEY: &str = "dGhlIHNhbXBsZSBub25jZQ==";
@@ -194,13 +196,14 @@ async fn raw_websocket(port: u16, extra: &str) -> (TcpStream, String) {
     (stream, head)
 }
 
-async fn read_frame(stream: &mut TcpStream) -> (bool, u8, Vec<u8>) {
+async fn read_frame_full(stream: &mut TcpStream) -> (bool, bool, u8, Vec<u8>) {
     let mut header = [0u8; 2];
     tokio::time::timeout(Duration::from_secs(3), stream.read_exact(&mut header))
         .await
         .expect("frame header timeout")
         .unwrap();
     let final_frame = header[0] & 0x80 != 0;
+    let rsv1 = header[0] & 0x40 != 0;
     let opcode = header[0] & 0x0F;
     let masked = header[1] & 0x80 != 0;
     assert!(!masked, "server frames must not be masked");
@@ -216,7 +219,68 @@ async fn read_frame(stream: &mut TcpStream) -> (bool, u8, Vec<u8>) {
     }
     let mut payload = vec![0u8; length as usize];
     stream.read_exact(&mut payload).await.unwrap();
+    (final_frame, rsv1, opcode, payload)
+}
+
+async fn read_frame(stream: &mut TcpStream) -> (bool, u8, Vec<u8>) {
+    let (final_frame, _rsv1, opcode, payload) = read_frame_full(stream).await;
     (final_frame, opcode, payload)
+}
+
+const TEST_COMPRESS_LAST_BLOCK: [u8; 9] = [0x00, 0x00, 0xff, 0xff, 0x01, 0x00, 0x00, 0xff, 0xff];
+
+fn test_deflate(payload: &[u8]) -> Vec<u8> {
+    let mut encoder = DeflateEncoder::new(Vec::new(), FlateCompression::fast());
+    encoder.write_all(payload).unwrap();
+    encoder.flush().unwrap();
+    let mut output = encoder.get_ref().clone();
+    drop(encoder);
+    if output.len() >= 4 && output[output.len() - 4..] == [0x00, 0x00, 0xff, 0xff] {
+        output.truncate(output.len() - 4);
+    }
+    output
+}
+
+fn test_inflate(compressed: &[u8]) -> Vec<u8> {
+    let mut data = compressed.to_vec();
+    data.extend_from_slice(&TEST_COMPRESS_LAST_BLOCK);
+    let mut decoder = DeflateDecoder::new(data.as_slice());
+    let mut output = Vec::new();
+    decoder.read_to_end(&mut output).unwrap();
+    output
+}
+
+async fn read_decoded_server_until(stream: &mut TcpStream, needle: &[u8]) -> (Vec<u8>, Vec<bool>) {
+    let mut received = Vec::new();
+    let mut compressed_frames = Vec::new();
+    loop {
+        let (final_frame, rsv1, opcode, payload) = read_frame_full(stream).await;
+        assert!(final_frame);
+        assert_eq!(opcode, 0x2);
+        compressed_frames.push(rsv1);
+        if rsv1 {
+            received.extend_from_slice(&test_inflate(&payload));
+        } else {
+            received.extend_from_slice(&payload);
+        }
+        if received
+            .windows(needle.len())
+            .any(|window| window == needle)
+        {
+            return (received, compressed_frames);
+        }
+    }
+}
+
+async fn send_compressed_message(stream: &mut TcpStream, payload: &[u8], fragmented: bool) {
+    let compressed = test_deflate(payload);
+    if fragmented {
+        let split = compressed.len() / 2;
+        send_frame_rsv1(stream, false, true, 0x2, None, &compressed[..split]).await;
+        send_frame_rsv1(stream, true, false, 0x0, None, &compressed[split..]).await;
+    } else {
+        send_frame_rsv1(stream, true, true, 0x2, None, &compressed).await;
+    }
 }
 
 async fn send_frame(
@@ -226,7 +290,18 @@ async fn send_frame(
     mask: Option<[u8; 4]>,
     payload: &[u8],
 ) {
-    let mut frame = vec![(u8::from(final_frame) << 7) | opcode];
+    send_frame_rsv1(stream, final_frame, false, opcode, mask, payload).await;
+}
+
+async fn send_frame_rsv1(
+    stream: &mut TcpStream,
+    final_frame: bool,
+    rsv1: bool,
+    opcode: u8,
+    mask: Option<[u8; 4]>,
+    payload: &[u8],
+) {
+    let mut frame = vec![(u8::from(final_frame) << 7) | (u8::from(rsv1) << 6) | opcode];
     let mask_bit = if mask.is_some() { 0x80 } else { 0 };
     if payload.len() < 126 {
         frame.push(mask_bit | payload.len() as u8);
@@ -1537,6 +1612,186 @@ websocket {{
     assert_eq!(
         candidate_events, reference_events,
         "candidate WS auth override/cookie behavior differs from nats-server v2.15.4"
+    );
+
+    candidate.shutdown().await;
+    drop(reference_server);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn websocket_compression_negotiates_only_when_offered_and_supported() {
+    let (server, port) = start_websocket_with(|websocket| websocket.compression = true).await;
+    let offer = "Sec-WebSocket-Extensions: permessage-deflate; client_no_context_takeover\r\nNats-No-Masking: true\r\n";
+    let (mut stream, head) = raw_websocket(port, offer).await;
+    assert!(head.starts_with("HTTP/1.1 101 Switching Protocols\r\n"));
+    assert!(head.contains(
+        "Sec-WebSocket-Extensions: permessage-deflate; server_no_context_takeover; client_no_context_takeover\r\n"
+    ));
+    let (info, info_frames) =
+        read_decoded_server_until(&mut stream, b"\"version\":\"2.15.4\"").await;
+    assert!(
+        info.windows(b"\"version\":\"2.15.4\"".len())
+            .any(|window| window == b"\"version\":\"2.15.4\"")
+    );
+    assert!(info_frames.iter().any(|compressed| *compressed));
+
+    let connect = json!({"verbose": false, "pedantic": false, "protocol": 1, "headers": true});
+    send_compressed_message(
+        &mut stream,
+        format!("CONNECT {connect}\r\nPING\r\n").as_bytes(),
+        false,
+    )
+    .await;
+    let (pong, _pong_frames) = read_decoded_server_until(&mut stream, b"PONG\r\n").await;
+    assert!(pong.windows(4).any(|window| window == b"PONG"));
+    send_compressed_message(&mut stream, b"PING\r\n", true).await;
+    let (pong, pong_frames) = read_decoded_server_until(&mut stream, b"PONG\r\n").await;
+    assert!(pong.windows(4).any(|window| window == b"PONG"));
+    assert_eq!(pong_frames.last(), Some(&false));
+    drop(stream);
+
+    let (mut stream, head) = raw_websocket(port, "Nats-No-Masking: true\r\n").await;
+    assert!(!head.contains("Sec-WebSocket-Extensions:"));
+    let (_, frames) = read_decoded_server_until(&mut stream, b"\"version\":\"2.15.4\"").await;
+    assert!(frames.iter().all(|compressed| !*compressed));
+    drop(stream);
+    assert_eq!(official_websocket_roundtrip(port).await, "ok");
+    server.shutdown().await;
+
+    let (server, port) = start_websocket_with(|websocket| websocket.compression = false).await;
+    let (mut stream, head) = raw_websocket(port, offer).await;
+    assert!(head.starts_with("HTTP/1.1 101 Switching Protocols\r\n"));
+    assert!(!head.contains("Sec-WebSocket-Extensions:"));
+    let (_, frames) = read_decoded_server_until(&mut stream, b"\"version\":\"2.15.4\"").await;
+    assert!(frames.iter().all(|compressed| !*compressed));
+    send_compressed_message(&mut stream, b"PING\r\n", false).await;
+    let (_, rsv1, opcode, payload) = read_frame_full(&mut stream).await;
+    assert!(!rsv1);
+    assert_eq!(opcode, 0x8);
+    assert_eq!(&payload[..2], &1002u16.to_be_bytes());
+    drop(stream);
+    server.shutdown().await;
+}
+
+fn response_extension(head: &str) -> Option<String> {
+    head.split("\r\n").find_map(|line| {
+        let (name, value) = line.split_once(':')?;
+        name.eq_ignore_ascii_case("sec-websocket-extensions")
+            .then(|| value.trim().to_owned())
+    })
+}
+
+async fn websocket_compression_scenario(port: u16) -> Vec<Value> {
+    let mut events = Vec::new();
+    let offer = "Sec-WebSocket-Extensions: permessage-deflate\r\nNats-No-Masking: true\r\n";
+    let (mut stream, head) = raw_websocket(port, offer).await;
+    let (info, info_frames) =
+        read_decoded_server_until(&mut stream, b"\"version\":\"2.15.4\"").await;
+    events.push(json!({
+        "event": "negotiated_info",
+        "extension": response_extension(&head),
+        "info_has_version": info.windows(b"\"version\":\"2.15.4\"".len())
+            .any(|window| window == b"\"version\":\"2.15.4\""),
+        "info_frames": info_frames,
+    }));
+    let connect = json!({"verbose": false, "pedantic": false, "protocol": 1, "headers": true});
+    send_compressed_message(
+        &mut stream,
+        format!("CONNECT {connect}\r\nPING\r\n").as_bytes(),
+        false,
+    )
+    .await;
+    let (pong, pong_frames) = read_decoded_server_until(&mut stream, b"PONG\r\n").await;
+    events.push(json!({
+        "event": "compressed_connect_and_ping",
+        "pong": pong.windows(4).any(|window| window == b"PONG"),
+        "frames": pong_frames,
+    }));
+    send_compressed_message(&mut stream, b"PING\r\n", true).await;
+    let (pong, pong_frames) = read_decoded_server_until(&mut stream, b"PONG\r\n").await;
+    events.push(json!({
+        "event": "fragmented_compressed_ping",
+        "pong": pong.windows(4).any(|window| window == b"PONG"),
+        "frames": pong_frames,
+    }));
+    drop(stream);
+
+    let (mut plain, plain_head) = raw_websocket(port, "Nats-No-Masking: true\r\n").await;
+    let (_, plain_frames) = read_decoded_server_until(&mut plain, b"\"version\":\"2.15.4\"").await;
+    events.push(json!({
+        "event": "no_offer",
+        "extension": response_extension(&plain_head),
+        "frames": plain_frames,
+    }));
+    drop(plain);
+    events.push(json!({
+        "event": "official_async_nats_no_offer_roundtrip",
+        "payload": official_websocket_roundtrip(port).await,
+    }));
+    events
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn websocket_compression_matches_reference_nats_server() {
+    let Some(reference) = std::env::var_os("NATS_RS_REFERENCE_BIN") else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping compression reference diff");
+        return;
+    };
+    let reference = PathBuf::from(reference);
+    assert!(
+        reference.is_file(),
+        "missing reference binary {reference:?}"
+    );
+
+    let reference_client_port = free_port();
+    let reference_websocket_port = free_port();
+    let candidate_client_port = free_port();
+    let candidate_websocket_port = free_port();
+    let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("websocket-compression-diff-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let config_path = directory.join("reference.conf");
+    std::fs::write(
+        &config_path,
+        format!(
+            "host: \"127.0.0.1\"\nport: {reference_client_port}\nwebsocket {{\n  host: \"127.0.0.1\"\n  port: {reference_websocket_port}\n  no_tls: true\n  compression: true\n}}\n"
+        ),
+    )
+    .unwrap();
+    let candidate_config_path = directory.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        format!(
+            "host: \"127.0.0.1\"\nport: {candidate_client_port}\nwebsocket {{\n  host: \"127.0.0.1\"\n  port: {candidate_websocket_port}\n  no_tls: true\n  compression: true\n}}\n"
+        ),
+    )
+    .unwrap();
+    let mut candidate_config = ServerConfig::default();
+    candidate_config
+        .load_config_file(&candidate_config_path)
+        .unwrap();
+    let child = Command::new(&reference)
+        .arg("-c")
+        .arg(&config_path)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("spawn reference nats-server");
+    let mut reference_server = ReferenceServer { child, directory };
+    wait_for_port(reference_client_port, Some(&mut reference_server.child)).await;
+    wait_for_port(reference_websocket_port, Some(&mut reference_server.child)).await;
+    let candidate = Server::start(candidate_config)
+        .await
+        .expect("start candidate compression server");
+    let candidate_websocket_port = candidate.websocket_addr().unwrap().port();
+
+    let reference_events = websocket_compression_scenario(reference_websocket_port).await;
+    let candidate_events = websocket_compression_scenario(candidate_websocket_port).await;
+    assert_eq!(
+        candidate_events, reference_events,
+        "candidate compression behavior differs from nats-server v2.15.4"
     );
 
     candidate.shutdown().await;

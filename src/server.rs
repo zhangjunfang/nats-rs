@@ -112,12 +112,6 @@ impl RunningServer {
         };
         let websocket_listener = match config.websocket.as_ref() {
             Some(websocket) if websocket.port != 0 => {
-                if websocket.compression {
-                    return Err(io::Error::new(
-                        io::ErrorKind::InvalidInput,
-                        "websocket compression is not supported by this implementation",
-                    ));
-                }
                 websocket::validate_websocket_options(websocket)
                     .map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))?;
                 config
@@ -1446,7 +1440,11 @@ async fn websocket_client_task(
         let (read, write) = tokio::io::split(stream);
         (Box::new(read), Box::new(write))
     };
-    let options = match websocket::upgrade_options(&websocket, shared.tls.is_some()) {
+    let options = match websocket::upgrade_options(
+        &websocket,
+        shared.tls.is_some(),
+        shared.config.max_payload,
+    ) {
         Ok(options) => options,
         Err(message) => {
             eprintln!("[ERR] websocket options error: {message}");

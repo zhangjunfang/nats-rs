@@ -67,6 +67,7 @@
 | S48 | NKey 用户认证：`authorization.users[].nkey`、15 字符 INFO nonce、CONNECT nkey/sig Ed25519 验签、权限/default_permissions、`no_auth_user` NKey、/connz authorized_user | [S48](scenarios/S48-nkey-user-authentication.md) | v0.413.0 单服务器/单账户公钥用户 NKey 子集；官方 async-nats with_nkey 与 nats-server v2.15.4 进程 9 events 差分通过；JWT/operator/多账户/creds/NKey 其余能力未实现 |
 | S49 | WebSocket Origin 校验与自定义响应头：`same_origin`、`allowed_origins` 家族、`headers` map；403/101 与官方参考一致 | [S49](scenarios/S49-websocket-origin-and-headers.md) | v0.414.0 WebSocket 安全/配置子集；官方 async-nats 正常连接 + 原始 Origin/header 探测与 nats-server v2.15.4 进程 8 events 差分通过；认证覆盖/cookie/压缩/监控未实现 |
 | S50 | WebSocket 专属认证覆盖、cookie 凭据与 auth_timeout：`authorization`/`no_auth_user`/user/pass/token cookie、仅 WS 生效、cookie 仅填空字段、WS INFO auth_required | [S50](scenarios/S50-websocket-auth-override-and-cookies.md) | v0.415.0 单账户 WS 认证子集；官方 async-nats user/pass/token 与 nats-server v2.15.4 进程 10 events 差分通过；JWT cookie/operator、压缩/监控未实现 |
+| S51 | WebSocket permessage-deflate：compression 协商固定 no-context-takeover、入站压缩/分片解压、出站压缩、未协商 RSV1 Close 1002 | [S51](scenarios/S51-websocket-permessage-deflate.md) | v0.416.0 压缩子集；原始 Rust 压缩客户端与官方 nats-server v2.15.4 进程 5 events 差分通过；官方 async-nats 无 offer 兼容；浏览器分帧/参数协商/监控未实现 |
 
 ## 每份场景文档的图
 
@@ -82,11 +83,11 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 
 ## 当前版本
 
-- Rust 包/标签：`v0.415.0`
+- Rust 包/标签：`v0.416.0`
 - 行为目标：`nats-server v2.15.4`
 - 上游提交：`0045630c9d65e23d6173642b071d4c5d78d0de87`
 - INFO 中 `version` 字段：`2.15.4`，表示该协议兼容目标；Rust 产物版本由 `nats-rs --version` 报告。
-- 当前增量 v0.415.0（S50）：WebSocket 配置新增 `authorization`/`authentication`（user/pass/token/timeout）、`no_auth_user`、`jwt_cookie`/`user_cookie`/`pass_cookie`/`token_cookie`；启动校验 jwt_cookie 拒绝、global users/nkeys 与 WS username/token 互斥、WS no_auth_user 必须存在于全局 users/nkeys。WS authOverride 仅由 username/token/no_auth_user 激活；CONNECT 仅在字段缺失/为空时回填 user/pass/token cookie；WS session/初始 INFO 的 auth_required = global || ws.override，WS auth_timeout 非零覆盖全局；clone 有效 ServerConfig 后复用 authenticate_connect，TCP 全局认证不受影响。官方 async-nats 0.53.0 user/pass/token 与原始 cookie 测试通过；与官方 nats-server v2.15.4 进程 10 个 normalized events 一致。库单元 56→57，WebSocket 集成 10→14，总 Rust 433，参考差分 292/725，50 场景/250 图。仅原生Windows/官方Windows exe，无WSL/Kiri。JWT cookie/operator、复杂 cookie 语义、压缩、监控投影与其余 P0 未实现；**1.0 未达到**。依据、边界与计数见 [CHANGELOG](../CHANGELOG.md)、[就绪评估](release-1.0-readiness.md) 与 [追踪索引](traceability.md)。
+- 当前增量 v0.416.0（S51）：WebSocket `compression/compress: true` 可启动并协商 permessage-deflate；`handshake` 仅在客户端提供扩展时追加 `Sec-WebSocket-Extensions: permessage-deflate; server_no_context_takeover; client_no_context_takeover`。`read_frames` 支持首帧 RSV1 压缩、续帧/控制帧 RSV1 校验、压缩分片累积（上限 min(max_payload*8,64MiB)）、追加 compressLastBlock 用 flate2 DeflateDecoder 解压并限制 max_payload；`write_data_frame` 对 >64 字节块用 DeflateEncoder fast 压缩并剥 4 字节同步尾，RSV1=1 输出；未协商 RSV1 返回 Close 1002。新增生产依赖 flate2 1.1.11。测试新增 2 个 websocket 集成（含官方 nats-server v2.15.4 进程 5 events 差分）与 1 个压缩单测；库单元 57→58，WebSocket 14→16，总 Rust 436，参考差分 293/730，51 场景/255 图。仅原生Windows/官方Windows exe，无WSL/Kiri。浏览器分帧/参数协商/出站 flush 合并、监控投影、JWT cookie/operator、官方 filestore/集群/多账户等 P0 未实现；**1.0 未达到**。依据、边界与计数见 [CHANGELOG](../CHANGELOG.md)、[就绪评估](release-1.0-readiness.md) 与 [追踪索引](traceability.md)。
 - 历史逐版本 File consumer、retention、WorkQueue 与快照改动及边界以 [CHANGELOG](../CHANGELOG.md) 和各版验证证据为准；当前基线见文首版本与 [traceability.md](traceability.md)。
 - v0.1.0 至 v0.51.0 的场景文档与验证证据仍在仓库历史及各自 `artifacts/verification/` 目录中保留。
 - 未实现范围与后续轮次计划见[验证与覆盖边界](verification.md#未实现范围)。
