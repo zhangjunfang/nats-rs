@@ -1,0 +1,10 @@
+verification=native Windows only, no WSL/Kiri; S303 batch4 max_bytes1000 two-round partial waiter coverage
+rustc/cargo=1.101.0 native Windows
+reference=official nats-server v2.15.4 Windows exe; exe SHA25611285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29
+candidate=unchanged v0.367.0 production source; no src change
+all_tests=373 passed/0 failed (lib38, ref266); final full58.39s
+reference_differential=266 passed/0 failed/672 normalized events
+s303=two default-policy W1 waiters batch4 max_bytes1000 expires60s; jobs.one/two first round, jobs.three/four second round; each delivered2/4 with positive remaining budget, waiting2; delivered4/4 ackpending4 pending0 floor0/0. 1 event PASS.
+manifest_note=full ran before manifest-only bump; fmt/clippy after bump
+temp=fresh F:\DSH-code\.tmp\native-s303-runtime, isolated stores/ports
+boundaries=further rounds/ACK redelivery/priority budgets/timers/no_wait/pin/P0 remain unimplemented
