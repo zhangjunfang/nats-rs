@@ -2,12 +2,19 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.426.0）
+## 已验证基线（v0.427.0）
 
-- Rust 测试 **452** 通过；参考差分 **303** 测试 / **816** normalized events；官方 async-nats harness **301** 个，S40–S325、S47–S61。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
+- Rust 测试 **454** 通过；参考差分 **304** 测试 / **825** normalized events；官方 async-nats harness **302** 个，S40–S325、S47–S62。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
 - 官方 reference 固定 nats-server v2.15.4 Windows 原生 exe，SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`。
-- 原生 Windows 干净证据在 `artifacts/verification/v0.426.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s452-runtime`；无 WSL/Kiri）。
+- 原生 Windows 干净证据在 `artifacts/verification/v0.427.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s454-runtime`；无 WSL/Kiri）。
 - v0.413.1 仅修复 v0.413.0 托管 CI 暴露的既有 background push 持久化测试竞态（ack_wait 250ms→2s，快照轮询上限 10s→15s），生产代码不变；能力边界与 S48 里程碑相同。
+
+### 里程碑（S62，TLS min_version 协议版本下限）
+
+- **目标**：实现上游 `tls.min_version`（仅字符串 `"1.2"`/`"1.3"`，`<1.2` 拒绝）与 rustls 协议版本选择；不实现 cipher/curve/allow_insecure_cipher_suites、TLS1.0/1.1、动态 reload 或其他传输 TLS。
+- **实现**：`TlsConfig.min_version: Option<TlsMinVersion>`、`parse_tls_block` 的 `min_version` 校验、`build_tls` 的 `with_protocol_versions`（`Tls13`→`[TLS13]`，否则 `[TLS12,TLS13]`）。
+- **验证**：新增 1 个 websocket 集成（min13/min12/default 三配置各 3 events：官方 async-nats 标准连接成功、rustls TLS1.2/TLS1.3 探测，共 9 events，与官方 nats-server v2.15.4 进程一致）；配置单元测试覆盖版本字符串与非法值；总 454、ref 304/825、62 场景/310 图。
+- **边界**：仅 TCP 客户端端口官方差分；`websocket.tls` 复用 builder 未单独差分；无 cipher/curve/OCSP/CRL/动态 reload/route/leaf/gateway/MQTT TLS；**1.0 未达到**。
 
 ### 里程碑（S61，queue-qualified subscribe 权限与投递期队列 deny）
 

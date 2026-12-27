@@ -9,7 +9,7 @@ use rustls::{RootCertStore, ServerConfig as RustlsServerConfig};
 use sha2::{Digest, Sha256};
 use tokio_rustls::TlsAcceptor;
 
-use crate::config::TlsConfig;
+use crate::config::{TlsConfig, TlsMinVersion};
 
 #[derive(Clone)]
 pub struct BuiltTls {
@@ -87,8 +87,12 @@ pub fn build_tls(config: &TlsConfig) -> io::Result<BuiltTls> {
     let private_key = load_private_key(&config.key_file)?;
     #[allow(deprecated)]
     let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let versions: &[&rustls::SupportedProtocolVersion] = match config.min_version {
+        Some(TlsMinVersion::Tls13) => &[&rustls::version::TLS13],
+        _ => &[&rustls::version::TLS12, &rustls::version::TLS13],
+    };
     let builder = RustlsServerConfig::builder_with_provider(provider.clone())
-        .with_safe_default_protocol_versions()
+        .with_protocol_versions(versions)
         .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
 
     let client_verifier = if verify_client || config.verify_optional {

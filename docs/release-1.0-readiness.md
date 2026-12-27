@@ -1,8 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-28（Asia/Shanghai）
-评估基线：`nats-rs v0.426.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.427.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.427.0 状态更新：TLS min_version 协议版本下限（S62）
+
+- **已实现**：`TlsConfig.min_version: Option<TlsMinVersion>`；`parse_tls_block` 只接受字符串 `"1.2"`/`"1.3"`，对 `"1.0"`/`"1.1"` 报 unsupported TLS version、未知字符串/非字符串报错（对齐上游 `parseTLSVersion`/`tlsVersionFromString` 与 `'min_version' wrong type`）。`build_tls` 改用 `RustlsServerConfig::builder_with_provider(...).with_protocol_versions(...)`：`min_version=Tls13` 仅 `[TLS13]`；`Tls12` 或未配置为 `[TLS12, TLS13]`（Go/rustls 默认下限 TLS1.2）。
+- **验证**：`tests/websocket.rs` 新增 `tls_min_version_matches_reference_nats_server`：`min_version: "1.3"`、`"1.2"`、未配置三种配置，各自启动候选与官方 nats-server v2.15.4 Windows 进程；官方 async-nats 标准客户端在三种配置下均成功（INFO tls_required=true）；直接 rustls `TlsConnector` 做 TLS1.2-only 与 TLS1.3-only 探测，9 个 normalized events 与官方完全一致（min13：TLS1.2 失败/TLS1.3 成功；min12 与 default：TLS1.2、TLS1.3 均成功）。说明：async-nats 0.53 官方连接器无公开 min/max 协议版本选项，其 `tls_client_config()` 路径还会预加载平台根证书并在本机账户因 Windows 用户证书存储拒绝访问（os error 5）失败，故版本探测使用直接 rustls；NATS 连接仍由官方 async-nats 完成。
+- **计数**：库单元 63→64；WebSocket 集成 27→28；总 Rust **454 passed / 0 failed**；参考差分 **304 passed / 0 failed，825 normalized events**（raw2 + official async-nats 302）；62 场景 / 310 图。fmt/clippy/release build 通过；全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s454-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.427.0/`。
+- **仍未达到 1.0**：仅 `min_version` 的 `"1.2"`/`"1.3"` 下限；未实现 `cipher_suites`、`curve_preferences`、`allow_insecure_cipher_suites`、TLS1.0/1.1、动态 reload；官方差分仅 TCP 客户端端口，`websocket.tls` 复用 builder 未单独差分；route/leaf/gateway/MQTT TLS、OCSP/CRL、`verify_cert_and_check_known_urls` 未实现；其余 P0 未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.426.0 状态更新：queue-qualified subscribe 权限与投递期队列 deny（S61）
 
@@ -639,7 +646,7 @@
 
 **未达到 1.0 release；不创建 `v1.0.0` 标签或 release，继续 `0.x` 增量版本。**
 
-当前已对齐的是单节点内存子集、受限的 File storage 自定义JSON快照/计费/durable pull+push consumer 恢复子集、v0.412.0 的 WebSocket ws/wss 最小传输子集、v0.414.0 的 Origin 校验与自定义响应头子集、v0.415.0 的 WebSocket 专属认证覆盖/cookie/auth_timeout 子集、v0.416.0 的 permessage-deflate 压缩子集，v0.417.0 的 WebSocket 专属 ping_interval、`/varz` websocket 配置投影与 `/connz` `type:"websocket"` 子集，v0.418.0 的用户/NKey `allowed_connection_types` TCP/WebSocket 连接类型限制，v0.419.0 的 WebSocket 专属 TLS、WSS INFO TLS 字段与 WS host/port 投影，v0.420.0 的 TLS `verify_and_map` 证书 SAN/用户映射，v0.421.0 的 TLS `verify: "optional"` 客户端证书可选校验与 WS INFO tls_verify 全局语义，v0.422.0 的 TLS `pinned_certs` 全局 TCP SPKI SHA256 固定与 WebSocket varz 投影，v0.423.0 的 `allow_non_tls` 明文/TLS 共用 TCP 监听，v0.424.0 的 TLS `handshake_first` auto/fallback 与首包等待，v0.425.0 的 `allow_responses` 动态回复权限，v0.426.0 的 queue-qualified subscribe 权限与投递期队列 deny，以及 v0.413.0 的单服务器/单账户 NKey 公钥用户认证子集，而不是 `nats-server v2.15.4` 的可替代实现。已通过官方 Rust `async-nats 0.53.0` 客户端的参考差分（S40–S325、S47–S61，301 个官方客户端 harness）证明已实现路径的协议/监控/状态机/WebSocket 传输/NKey 认证子集行为一致；但多个生产核心能力仍缺失，不能把子集零误差外推为全量 1:1。
+当前已对齐的是单节点内存子集、受限的 File storage 自定义JSON快照/计费/durable pull+push consumer 恢复子集、v0.412.0 的 WebSocket ws/wss 最小传输子集、v0.414.0 的 Origin 校验与自定义响应头子集、v0.415.0 的 WebSocket 专属认证覆盖/cookie/auth_timeout 子集、v0.416.0 的 permessage-deflate 压缩子集，v0.417.0 的 WebSocket 专属 ping_interval、`/varz` websocket 配置投影与 `/connz` `type:"websocket"` 子集，v0.418.0 的用户/NKey `allowed_connection_types` TCP/WebSocket 连接类型限制，v0.419.0 的 WebSocket 专属 TLS、WSS INFO TLS 字段与 WS host/port 投影，v0.420.0 的 TLS `verify_and_map` 证书 SAN/用户映射，v0.421.0 的 TLS `verify: "optional"` 客户端证书可选校验与 WS INFO tls_verify 全局语义，v0.422.0 的 TLS `pinned_certs` 全局 TCP SPKI SHA256 固定与 WebSocket varz 投影，v0.423.0 的 `allow_non_tls` 明文/TLS 共用 TCP 监听，v0.424.0 的 TLS `handshake_first` auto/fallback 与首包等待，v0.425.0 的 `allow_responses` 动态回复权限，v0.426.0 的 queue-qualified subscribe 权限与投递期队列 deny，v0.427.0 的 TLS `min_version` 协议版本下限，以及 v0.413.0 的单服务器/单账户 NKey 公钥用户认证子集，而不是 `nats-server v2.15.4` 的可替代实现。已通过官方 Rust `async-nats 0.53.0` 客户端的参考差分（S40–S325、S47–S62，302 个官方客户端 harness）证明已实现路径的协议/监控/状态机/WebSocket 传输/NKey 认证子集行为一致；但多个生产核心能力仍缺失，不能把子集零误差外推为全量 1:1。
 
 ## 门槛矩阵
 

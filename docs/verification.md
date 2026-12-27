@@ -3,6 +3,16 @@
 验证日期：2026-12-28（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.427.0（TLS min_version 协议版本下限，S62）
+
+- 代码：`src/config.rs` `TlsConfig.min_version: Option<TlsMinVersion>`、`parse_tls_block` 的 `"min_version"` 解析（仅字符串 `"1.2"`/`"1.3"`，`"1.0"`/`"1.1"` 报 unsupported TLS version，未知/非字符串报错）；`src/tls.rs` `build_tls` 用 `with_protocol_versions`（`Tls13` 仅 `[TLS13]`，`Tls12`/未配置 `[TLS12,TLS13]`）。
+- 测试：`tests/websocket.rs` 新增 `tls_min_version_matches_reference_nats_server`：`min_version: "1.3"`、`"1.2"`、未配置三种配置，各启动候选与官方 nats-server v2.15.4 Windows 进程；官方 async-nats 标准客户端在三种配置下均成功，直接 rustls TLS1.2-only/TLS1.3-only 探测与官方进程比较 9 个 normalized events 全一致（min13 TLS1.2 失败/TLS1.3 成功；min12/default 均成功）。config 单元测试 `tls_min_version_parses_supported_versions_and_rejects_older` 覆盖版本字符串与非法值。
+- 测试说明：async-nats 0.53 官方连接器无公开 min/max TLS 版本选项，其 `tls_client_config()` 路径预加载平台根证书并在本机账户因 Windows 当前用户证书存储拒绝访问（os error 5）失败；因此版本探测使用直接 rustls `TlsConnector`，NATS 连接仍由官方 async-nats 完成。
+- 环境：原生 Windows（rustc/cargo 1.101.0），无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s454-runtime`。
+- 结果：库单元 64、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 28、main 0；总 **454 passed / 0 failed**；参考差分 **304 passed / 0 failed，825 normalized events**（raw2 + official async-nats 302，S40–S325、S47–S62）。fmt/clippy/release build 通过。
+- 证据：`artifacts/verification/v0.427.0/native-windows/`（all-rust-tests、fmt、clippy、release-build、native-environment）。
+- 边界：仅 TCP 客户端端口 `min_version` 的 `"1.2"`/`"1.3"` 下限；`websocket.tls` 复用同一 builder 未单独官方差分；未实现 `cipher_suites`/`curve_preferences`/`allow_insecure_cipher_suites`/TLS1.0/1.1、`min_version` 动态 reload、route/leaf/gateway/MQTT TLS、OCSP/CRL/`verify_cert_and_check_known_urls`；其余 P0 未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.426.0（queue-qualified subscribe 权限与投递期队列 deny，S61）
 
 - 代码：`src/config.rs` `parse_subject_permission`/`parse_subjects`/`validate_permission_subjects` 的 `allow_queue`（publish=false、subscribe=true）、`permission_subject_and_queue`、`queue_pattern_matches`、`SubjectPermission::{allows_subscribe_with_queue, denies_delivery_with_queue}`、`PermissionsConfig` 对应方法；`src/server.rs` SUB 检查传入 `queue`、`State::deliver` 传入 `subscription.queue`。

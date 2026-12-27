@@ -148,6 +148,7 @@ async fn websocket_startup_requires_tls_or_no_tls_and_allows_compression() {
         map: false,
         handshake_first: false,
         handshake_first_fallback: Duration::ZERO,
+        min_version: None,
         timeout: Duration::from_secs(2),
     });
     let error = Server::start(global_tls_only)
@@ -2079,6 +2080,203 @@ authorization {{
     drop(reference_server);
 }
 
+fn tls_client_config_with_versions(
+    root: &Path,
+    versions: &[&'static rustls::SupportedProtocolVersion],
+) -> rustls::ClientConfig {
+    let mut roots = rustls::RootCertStore::empty();
+    let mut reader = std::io::BufReader::new(std::fs::File::open(root).unwrap());
+    for certificate in rustls_pemfile::certs(&mut reader) {
+        roots.add(certificate.unwrap()).unwrap();
+    }
+    #[allow(deprecated)]
+    let provider = std::sync::Arc::new(rustls::crypto::ring::default_provider());
+    rustls::ClientConfig::builder_with_provider(provider)
+        .with_protocol_versions(versions)
+        .expect("client protocol versions")
+        .with_root_certificates(roots)
+        .with_no_client_auth()
+}
+
+async fn tls_min_version_event(name: &str, url: String, root: &Path) -> Value {
+    let options = async_nats::ConnectOptions::new().add_root_certificates(root.to_path_buf());
+    match options.connect(url).await {
+        Ok(client) => {
+            let info = client.server_info();
+            client.flush().await.expect("tls min_version client flush");
+            json!({
+                "event": name,
+                "outcome": "ok",
+                "tls_required": info.tls_required,
+            })
+        }
+        Err(error) => json!({
+            "event": name,
+            "outcome": format!("{:?}", error.kind()),
+        }),
+    }
+}
+
+/// Direct rustls probe limited to one TLS protocol version. async-nats 0.53
+/// has no public min/max version option for its own connector; its
+/// `tls_client_config` path also eagerly loads platform roots, which is not
+/// usable in every native Windows account. The official client still performs
+/// the NATS connection event while this probe isolates the TLS version.
+async fn tls_version_probe(
+    port: u16,
+    root: &Path,
+    versions: &[&'static rustls::SupportedProtocolVersion],
+) -> bool {
+    let config = std::sync::Arc::new(tls_client_config_with_versions(root, versions));
+    let probe = async {
+        let mut stream = tokio::net::TcpStream::connect(("localhost", port))
+            .await
+            .ok()?;
+        // NATS sends its plaintext INFO before the TLS upgrade on this path.
+        let mut info = Vec::new();
+        loop {
+            let mut byte = [0u8; 1];
+            if stream.read(&mut byte).await.ok()? == 0 {
+                return None;
+            }
+            info.push(byte[0]);
+            if info.ends_with(b"\r\n") {
+                break;
+            }
+            if info.len() > 65_536 {
+                return None;
+            }
+        }
+        let server_name = rustls::pki_types::ServerName::try_from("localhost")
+            .ok()?
+            .to_owned();
+        let connector = tokio_rustls::TlsConnector::from(config);
+        connector.connect(server_name, stream).await.ok()?;
+        Some(())
+    };
+    matches!(
+        tokio::time::timeout(Duration::from_secs(3), probe).await,
+        Ok(Some(()))
+    )
+}
+
+async fn tls_min_version_scenario(port: u16, server_cert: &Path, case_name: &str) -> Vec<Value> {
+    let url = format!("tls://localhost:{port}");
+    vec![
+        tls_min_version_event(&format!("{case_name}_nats_client"), url, server_cert).await,
+        json!({
+            "event": format!("{case_name}_tls12_probe"),
+            "handshake_ok": tls_version_probe(port, server_cert, &[&rustls::version::TLS12]).await,
+        }),
+        json!({
+            "event": format!("{case_name}_tls13_probe"),
+            "handshake_ok": tls_version_probe(port, server_cert, &[&rustls::version::TLS13]).await,
+        }),
+    ]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn tls_min_version_matches_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!(
+            "tls-min-version-differential-{}",
+            std::process::id()
+        ));
+    std::fs::create_dir_all(&root).unwrap();
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let cases = [
+        ("min13", "  min_version: \"1.3\"\n", false),
+        ("min12", "  min_version: \"1.2\"\n", true),
+        ("default_versions", "", true),
+    ];
+    let mut candidate_events = Vec::new();
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    for (case_name, min_version_line, tls12_allowed) in cases {
+        let directory = root.join(case_name);
+        std::fs::create_dir_all(&directory).unwrap();
+        let (server_cert, server_key) = write_self_signed_server_cert(&directory, "server");
+        let config_path = |path: &Path| path.to_string_lossy().replace('\\', "/");
+        let server_cert_text = config_path(&server_cert);
+        let server_key_text = config_path(&server_key);
+        let config_template = |port: u16| {
+            format!(
+                r#"host: "127.0.0.1"
+port: {port}
+tls {{
+  cert_file: "{server_cert_text}"
+  key_file: "{server_key_text}"
+{min_version_line}}}
+"#
+            )
+        };
+        let candidate_port = free_port();
+        let reference_port = free_port();
+        let candidate_config_path = directory.join("candidate.conf");
+        std::fs::write(&candidate_config_path, config_template(candidate_port)).unwrap();
+        let mut candidate_config = ServerConfig::default();
+        candidate_config
+            .load_config_file(&candidate_config_path)
+            .unwrap();
+        let candidate = Server::start(candidate_config)
+            .await
+            .expect("start candidate min_version server");
+        let events =
+            tls_min_version_scenario(candidate.addr().port(), &server_cert, case_name).await;
+        assert_eq!(
+            events[0]["outcome"], "ok",
+            "case {case_name} official async-nats client"
+        );
+        assert_eq!(
+            events[1]["handshake_ok"], tls12_allowed,
+            "case {case_name} TLS 1.2 probe"
+        );
+        assert_eq!(
+            events[2]["handshake_ok"], true,
+            "case {case_name} TLS 1.3 probe"
+        );
+        candidate_events.extend(events);
+        candidate.shutdown().await;
+
+        if let Some(reference) = reference.as_ref() {
+            let reference_path = PathBuf::from(reference.as_os_str());
+            assert!(
+                reference_path.is_file(),
+                "missing reference binary {reference_path:?}"
+            );
+            let reference_config_path = directory.join("reference.conf");
+            std::fs::write(&reference_config_path, config_template(reference_port)).unwrap();
+            let child = Command::new(&reference_path)
+                .arg("-c")
+                .arg(&reference_config_path)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .expect("spawn reference nats-server");
+            let mut reference_server = ReferenceServer {
+                child,
+                directory: directory.clone(),
+            };
+            wait_for_port(reference_port, Some(&mut reference_server.child)).await;
+            let events = tls_min_version_scenario(reference_port, &server_cert, case_name).await;
+            reference_events.extend(events);
+            reference_servers.push(reference_server);
+        }
+    }
+    if reference.is_some() {
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate tls.min_version behavior differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping tls.min_version reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn websocket_http_probe(port: u16, extra: &str) -> Value {
     let (stream, head) = raw_websocket(port, extra).await;
     drop(stream);
@@ -2269,6 +2467,7 @@ async fn official_async_nats_wss_client_uses_tls_websocket_listener() {
                 map: false,
                 handshake_first: false,
                 handshake_first_fallback: Duration::ZERO,
+                min_version: None,
                 timeout: Duration::from_secs(2),
             }),
             ..WebsocketConfig::default()

@@ -275,7 +275,16 @@ pub struct TlsConfig {
     /// handshake before falling back to sending INFO first. Zero means the
     /// handshake is required before INFO.
     pub handshake_first_fallback: Duration,
+    /// Upstream `tls.min_version`: None uses the TLS 1.2 floor (Go and rustls
+    /// defaults); Some(Tls13) restricts the listener to TLS 1.3.
+    pub min_version: Option<TlsMinVersion>,
     pub timeout: Duration,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TlsMinVersion {
+    Tls12,
+    Tls13,
 }
 
 /// WebSocket listener options for the supported upstream `websocket {}` subset.
@@ -1134,6 +1143,7 @@ fn parse_tls_block(value: &Value) -> Result<TlsConfig, String> {
     let mut map = false;
     let mut handshake_first = false;
     let mut handshake_first_fallback = Duration::ZERO;
+    let mut min_version = None;
     let mut timeout = Duration::from_secs(2);
     for (key, value) in entries {
         match key.to_ascii_lowercase().as_str() {
@@ -1247,9 +1257,22 @@ fn parse_tls_block(value: &Value) -> Result<TlsConfig, String> {
                     }
                 }
             }
+            "min_version" => {
+                let Value::String(text) = value else {
+                    return Err(format!("tls.min_version must be a string, got {value:?}"));
+                };
+                min_version = match text.as_str() {
+                    "1.2" => Some(TlsMinVersion::Tls12),
+                    "1.3" => Some(TlsMinVersion::Tls13),
+                    "1.0" | "1.1" => {
+                        return Err(format!("tls.min_version unsupported TLS version: {text}"));
+                    }
+                    _ => return Err(format!("tls.min_version unknown version: {text}")),
+                };
+            }
             _ => {
                 return Err(format!(
-                    "unsupported tls key {key:?} (supported subset: cert_file, key_file, ca_file, verify, verify_and_map, pinned_certs, timeout, handshake_first)"
+                    "unsupported tls key {key:?} (supported subset: cert_file, key_file, ca_file, verify, verify_and_map, pinned_certs, timeout, handshake_first, min_version)"
                 ));
             }
         }
@@ -1272,6 +1295,7 @@ fn parse_tls_block(value: &Value) -> Result<TlsConfig, String> {
         map,
         handshake_first,
         handshake_first_fallback,
+        min_version,
         timeout,
     })
 }
@@ -2125,6 +2149,38 @@ mod tests {
                 .apply_config_text(
                     "authorization { users: [ { user: \"q\", permissions: { subscribe: { allow: [\"svc two queues\"] } } } ] }"
                 )
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn tls_min_version_parses_supported_versions_and_rejects_older() {
+        for (text, expected) in [("1.2", TlsMinVersion::Tls12), ("1.3", TlsMinVersion::Tls13)] {
+            let mut config = ServerConfig::default();
+            config
+                .apply_config_text(&format!(
+                    "tls {{ cert_file: \"a\" key_file: \"b\" min_version: \"{text}\" }}"
+                ))
+                .unwrap();
+            assert_eq!(
+                config.tls.expect("tls configured").min_version,
+                Some(expected)
+            );
+        }
+        let mut invalid = ServerConfig::default();
+        for text in ["1.0", "1.1", "1.4", "TLS1.2", ""] {
+            assert!(
+                invalid
+                    .apply_config_text(&format!(
+                        "tls {{ cert_file: \"a\" key_file: \"b\" min_version: \"{text}\" }}"
+                    ))
+                    .is_err(),
+                "min_version {text:?}"
+            );
+        }
+        assert!(
+            invalid
+                .apply_config_text("tls { cert_file: \"a\" key_file: \"b\" min_version: 1.3 }")
                 .is_err()
         );
     }

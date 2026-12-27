@@ -139,6 +139,7 @@ fn tls_config(pki: &TestPki, verify_client: bool, handshake_first: bool) -> Serv
             map: false,
             handshake_first,
             handshake_first_fallback: Duration::ZERO,
+            min_version: None,
             timeout: Duration::from_secs(2),
         }),
         ..local_config()

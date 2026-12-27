@@ -1,6 +1,6 @@
-# 架构与并发模型（v0.426.0）
+# 架构与并发模型（v0.427.0）
 
-> 当前增量为 v0.426.0（S61）：subscribe 权限支持 queue-qualified `"subject queue"` allow/deny，publish 仍按上游拒绝队列限定条目；`SubjectPermission` 保留原始条目并在匹配时用 `permission_subject_and_queue` 拆分，`allows_subscribe_with_queue` 实现 psubs/qsubs 覆盖语义与通配队列名匹配（`queue_pattern_matches`），`denies_delivery_with_queue` 实现上游 `checkDenySub` 的投递期队列 deny；SUB 处理传入 queue，`State::deliver` 传入 `subscription.queue`。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
+> 当前增量为 v0.427.0（S62）：`tls.min_version` 支持字符串 `"1.2"`/`"1.3"`（`"1.0"`/`"1.1"`/未知/非字符串按上游拒绝）；`TlsConfig.min_version: Option<TlsMinVersion>` 驱动 `build_tls` 的 `with_protocol_versions`，`Tls13` 仅 `[TLS13]`，`Tls12` 或未配置为 `[TLS12, TLS13]`（Go/rustls 默认下限 TLS1.2）。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
 
 ## 模块
 
@@ -10,7 +10,7 @@
 | `src/conf.rs` | 递归下降配置解析器：map/array/引号字符串/数字/布尔、注释，产出 `Value`。 |
 | `src/config.rs` | `ServerConfig` 默认值与归一化；`allow_non_tls`；`authorization { users/default_permissions/timeout }`（users 数组支持 `nkey` 与 `allowed_connection_types`）；用户/NKey 认证与传输限制、`TlsConfig.verify_optional`/`pinned_certs`/`map`/`verify_and_map`/`handshake_first_fallback`、`tls_map_enabled`/`authenticate_tls_map`；WS 配置与认证覆盖；权限 allow/deny；`websocket/ws` 配置子集解析（含专属 `tls` 块）。 |
 | `src/nkey.rs` | NKey 辅助：每连接 15 字符无填充 base64url nonce（11 字节随机），U 类型公钥校验（`nkeys 0.4.5`），nonce Ed25519 签名验证（base64url-no-pad 优先、标准 base64 回退）。 |
-| `src/tls.rs` | 用 rustls 从 PEM 证书/私钥与可选客户端 CA 构建 `BuiltTls`；支持 required/optional/none 客户端认证、verify_and_map、pinned_certs SPKI SHA256 匹配（第一张 peer certificate）、握手超时与 handshake-first 标志。 |
+| `src/tls.rs` | 用 rustls 从 PEM 证书/私钥与可选客户端 CA 构建 `BuiltTls`；支持 required/optional/none 客户端认证、verify_and_map、pinned_certs SPKI SHA256 匹配（第一张 peer certificate）、`min_version` 的 TLS1.2/1.3 协议版本选择、握手超时与 handshake-first 标志。 |
 | `src/protocol.rs` | 控制行到 `Command` 的纯函数解析；`parse_size` 与上游同样只接受 1..9 位十进制数字。 |
 | `src/subject.rs` | 订阅主题、字面发布主题校验（含 `*`、`>` 的整 token 规则）。 |
 | `src/sublist.rs` | 主题 token trie（`next`/`pwc`/`fwc`/`psubs`/按队列名分组的 `qsubs`）；literal subject front cache、count/inserts/removes/matches/cache_hits/genid、`SublistStats`、单条/批量移除的缓存失效。 |
@@ -108,7 +108,7 @@ Arc<ServerShared>
 | `client.canSubscribeInternal` / `MatchFilter` / `queueMatches` | `PermissionsConfig::allows_subscribe_with_queue` + `SubjectPermission::allows_subscribe_with_queue` + `filter_covers`/`permission_subject_and_queue`/`queue_pattern_matches` |
 | `client.mperms/checkDenySub` | `PermissionsConfig::denies_delivery_with_queue`，在 `State::deliver` 中传入 `subscription.queue` 检查 |
 | `c.replies` / `responseAllowed` / `deliverMsg` 动态 reply 记录 | `PermissionState.replies`、`track_response_permission`、`allows_publish_or_response`；`is_js_api_request` 排除 `$JS.API` 与 `$JS.<domain>.API` |
-| `opts.TLSConfig` / `TLSHandshakeFirst` / `TLSHandshakeFirstFallback` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,handshake_first_fallback,timeout}` |
+| `opts.TLSConfig` / `TLSHandshakeFirst` / `TLSHandshakeFirstFallback` / `tc.MinVersion` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,handshake_first_fallback,min_version,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
 ## active ephemeral push 与 inactive 删除（S230）
@@ -516,10 +516,12 @@ Arc<ServerShared>
   重新认证并替换权限快照，旧订阅已按上游顺序清除，动态 reply 映射清空。
 - **配置语法**：`conf.rs` 支持嵌套 map/array、单双引号、注释、整数/浮点数/布尔；
   不支持变量、include、env 插值、继承、reload。
-- **TLS**：支持客户端端口 TLS（默认顺序与 handshake-first，含 `auto`/fallback 与显式时长）、
+- **TLS**：支持客户端端口 TLS（默认顺序与 handshake-first，含 `auto`/fallback 与显式时长，
+  `min_version` 的 `"1.2"`/`"1.3"` 下限）、
   mTLS CA 校验、握手超时与失败关闭、`allow_non_tls` 明文/TLS 共用监听、`verify: optional`、
   `verify_and_map`（email/DNS/URI SAN）、`pinned_certs`（第一张 peer cert SPKI SHA256）；
-  不支持 PROXY protocol、自定义 cipher/curve、OCSP/CRL、`verify_cert_and_check_known_urls`、
+  不支持 PROXY protocol、自定义 cipher/curve、`allow_insecure_cipher_suites`、TLS1.0/1.1、
+  OCSP/CRL、`verify_cert_and_check_known_urls`、`min_version` 动态 reload、
   route/leaf/gateway TLS、WebSocket 专属 TLS 高级选项与 WSS 入站 pin、证书热重载。TLS 协议栈
   使用 rustls，不保证与 Go crypto/tls 协商完全相同的 cipher suite 或握手字节。
 - **监控 HTTP**：只支持明文 HTTP 的 `/healthz`（默认 ok；自 v0.22 支持 7 个布尔查询参数的
