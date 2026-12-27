@@ -1,0 +1,7 @@
+native Windows only, no WSL/Kiri; rustc/cargo1.101.0 native
+reference official nats-server v2.15.4 Windows exe SHA25611285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29
+candidate unchanged v0.368.0 production source, no src change
+full=374 passed/0 failed, ref differential267/267,673 normalized events,58.66s
+S304=two default-policy W1 batch5 max_bytes1000 expires60s waiters, two rounds delivered2/5 each, positive budget/remaining3 continues, delivered4/4 ackfloor0/0 ackpending4 pending0 waiting2. PASS1 event.
+fresh F:\DSH-code\.tmp\native-s304-runtime, isolated stores/ports; full ran before manifest-only bump; fmt/clippy pass.
+boundaries=further rounds/ACK redelivery/priority budgets/timers/no_wait/pin/P0 unimplemented
