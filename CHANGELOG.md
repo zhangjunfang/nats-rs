@@ -6,6 +6,7 @@
 
 - **S307 两个batch8/max_bytes waiter两轮后各剩6条与余预算（无生产代码改动）**：默认policy WorkQueue JOBS W1两raw JSON `batch8,max_bytes1000,expires60s`；两轮jobs.one..four轮转后各交2/8条，保留正余预算与remaining6继续等待；delivered4/4、ackfloor0/0、ackpending4、pending0、waiting2。v0.371生产匹配，**1 normalized event PASS**；只新增测试。
 - **验证与边界**：仅原生Windows/官方Windows exe，无WSL/Kiri。Rust总 **377**（unit38、ref270）、参考差分 **270/676**（raw2 + official async-nats268，S40–S307）。未验证后续补齐/ACK重投/priority预算排序/timers/no_wait/pin及P0，**1.0未达到**。
+- **托管CI核验**：v0.372.0原生Windows任务run52066481735成功、run52066476069失败；未取得失败测试归因，保留透明记录，不宣称托管全绿。此为本轮CI证据跟进，无生产或测试逻辑改动。
 
 ## [0.371.0] - 2026-12-27
 
