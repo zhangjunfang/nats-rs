@@ -10,7 +10,7 @@
 - **S299 官方 async-nats参考差分**：Memory WorkQueue JOBS默认policy W1，两raw JSON `batch2,max_bytes1000,expires60s`。发布jobs.one/two(payload one/two)：first得one、second得two，各自remaining1并保留扣减后的独立字节预算；发布jobs.three/four(payload three/four)：first再得three、second再得four，继续扣各自预算并完成batch2，无额外帧。最终delivered4/4、ackfloor0/0、ackpending4、num_pending0、waiting0。**1 normalized event PASS**；日志`native-windows/s299-pass.log`。
 - **helper扩展**：generic two partial-batch helper新增`completion_round: bool`；S295/S296/S298既有调用为false保留原行为，S299为true在首轮后发布three/four并等待第二轮。仅测试复用整理，无生产影响。
 - **原生 Windows 实体机回归**：rustc/cargo 1.101.0；完整`cargo test --all-targets --locked`各目标 **38+0+6+15+8+20+17+262+3 = 369 passed / 0 failed**，`reference_differential`262/262（57.18s，真实官方Windows v2.15.4 exe与候选debug exe），共**668 normalized events**；S290–S299定向10/10；fmt、clippy all-targets `-D warnings`原生通过。证据在`artifacts/verification/v0.364.0/native-windows/`；原生全量在manifest-only 0.363.0→0.364.0 bump之前。
-- **CI**：`.github/workflows/ci.yml`继续`windows-latest`原生验证、官方Windows zip/exe双SHA256、并发测试线程2、失败详细annotation并上传`artifacts/verification/v0.364.0`；提交后结果见最终报告，不改写历史tag。
+- **CI**：`.github/workflows/ci.yml`继续`windows-latest`原生验证、官方Windows zip/exe双SHA256、并发测试线程2、失败详细annotation并上传`artifacts/verification/v0.364.0`。v0.364.0发布提交推送与标签任务run52058373552、run52058378643均全部成功，未使用WSL/Kiri；不改写历史tag。
 - **边界与门禁**：验证默认policy、两waiter、batch2、余量充足时跨两轮轮转与各自预算扣减；未验证ACK/重投对余预算影响、第二轮余量过小或恰零边界、overflow/prioritized完整预算排序、复杂过期/heartbeat、no_wait部分batch、取消/断连、真实pin/423/timer及P0。**1.0未达到**；多语言矩阵、集中重构、性能A/B后置门禁不启动。
 
 ## v0.363.0（S298，两个waiter的max_bytes恰耗尽预算边界官方覆盖，无生产代码改动）本轮记录

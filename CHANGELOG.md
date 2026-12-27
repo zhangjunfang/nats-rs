@@ -6,6 +6,7 @@
 
 - **S299 两个max_bytes waiter跨两轮继续使用各自剩余预算并完成batch2（无生产代码改动）**：S296验证第一轮各得一条后继续等待/余预算，S297/S298验证剩余过小超限及恰零完成；本轮验证余预算充足时第二轮继续轮转并最终完成。Memory WorkQueue JOBS默认policy durable W1，两raw JSON `batch2,max_bytes1000,expires60s`。发布jobs.one/two：first得one、second得two，各剩1条且各自预算已扣一条；再发布jobs.three/four：按轮转first得three、second得four，继续扣减各自预算并完成batch2。无额外帧，最终delivered4/4、ackfloor0/0、ackpending4、num_pending0、num_waiting0。v0.363生产实现已匹配，**1 normalized event PASS**；本轮只扩展helper completion_round复用与增加测试，无src改动。
 - **验证与计数**：仅当前实体机原生Windows/官方Windows exe，无WSL/Kiri。Rust总 **369**（库单元38、reference differential261→262）、参考差分 **262/668**（raw2 + official async-nats 260，S40–S299）；S290–S299原生定向10/10。CI继续windows-latest原生、线程2及稳定性设置并上传artifacts/verification/v0.364.0。
+- **托管原生CI**：v0.364.0发布提交推送与标签任务run52058373552、run52058378643均全部成功；未使用WSL/Kiri。
 - **边界与门禁**：验证两个普通durable waiter/batch2/max_bytes1000余量充足的两轮轮转与完成；ACK/重投交互、余量过小或恰零的第二轮边界、overflow/prioritized完整预算排序、复杂过期/heartbeat、no_wait部分batch、取消断连、真实pin/423/timer及P0仍缺；**1.0仍未达到**，多语言矩阵、集中重构、性能A/B后置门禁不启动。
 
 ## [0.363.0] - 2026-12-27
