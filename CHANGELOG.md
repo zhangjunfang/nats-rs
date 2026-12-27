@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.419.0] - 2026-12-28
+
+- **新增 WebSocket 专属 TLS（S54）**：`WebsocketConfig` 新增 `tls: Option<TlsConfig>` 并解析 `websocket { tls { cert_file/key_file/ca_file/verify/timeout/handshake_first } }`；启动校验只接受 `websocket.tls` 或 `no_tls=true`，全局 `tls` 不再隐式启用 WSS。`ServerShared` 新增独立 `websocket_tls: Option<BuiltTls>`，`websocket_client_task` 使用该 acceptor，`upgrade_options` 的 TLS 标志也取自 WebSocket TLS；TCP `accept_loop/client_task` 继续使用全局 `ServerShared.tls`。
+- **INFO TLS 与地址修正**：`info_bytes` 对所有 WebSocket INFO（初始 INFO 与首次 PONG 后的异步 connect_info）使用 WebSocket host 与实际监听端口；`info_bytes_at` 按 WS/TCP 选择 active TLS，WS TLS 存在时输出 `tls_required:true` 和 `tls_available:true`、tls_verify 依据 WS TLS；TCP 继续按全局 TLS 输出既有字段（required TLS 时 `tls_available` 仍不输出，对齐上游基础 Info 语义）。`/varz` websocket 对象行为不变，`no_tls` 仅反映配置标志。
+- **验证**：`tests/websocket.rs` 新增 `websocket_dedicated_tls_and_info_fields_match_reference_nats_server`：两套独立自签证书 A（全局 TCP）和 B（WebSocket），用官方 async-nats 连接并与官方 nats-server v2.15.4 Windows 进程比较 4 个 normalized events（TCP+A 成功且 INFO 报告 TCP host/port、tls_required=true、tls_available=false；TCP+B 失败；WSS+B 成功且报告 WS host/port、tls_required/tls_available=true；WSS+A 失败）。既有 `official_async_nats_wss_client_uses_tls_websocket_listener` 改用 websocket.tls 并断言 `server_info()`；启动测试新增全局 TLS 不足以启用 WSS；config 解析测试增加 websocket TLS 块字段。WebSocket 集成 19→20；总 Rust **442 passed / 0 failed**；参考差分 **296 passed / 0 failed，751 normalized events**（raw2 + official async-nats 294，S40–S325、S47–S54）；54 场景 / 270 图。fmt/clippy/release build 通过；全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s442-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.419.0/native-windows/`。
+- **边界**：`websocket.tls.map`/客户端证书 subject/email 映射、固定证书 pin、OCSP/CRL、`insecure`、`allow_non_tls` 未实现；握手仍按 TLS-first（WSS）；TLS-Version/密码套件策略未实现；advertise/ws_connect_urls、TLSMap、JWT/operator/creds、auth callout、proxy_required、MQTT/leaf、配置热重载、官方 filestore/集群/多账户等 P0 仍未完成；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.418.0] - 2026-12-28
 
 - **新增用户/NKey allowed_connection_types（S53）**：`UserConfig`/`NkeyUserConfig` 新增 `allowed_connection_types: Vec<String>`；`parse_users` 接受 `allowed_connection_types`/`connection_types`/`clients`，值可为字符串或字符串数组，统一转大写去重并按上游 7 类（STANDARD、WEBSOCKET、LEAFNODE、LEAFNODE_WS、MQTT、MQTT_WS、IN_PROCESS）校验，未知值报 `invalid connection types`。`proxy_required` 仍明确不支持。

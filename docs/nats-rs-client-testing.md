@@ -2,7 +2,7 @@
 
 用户目标新增“测试客户端使用 https://github.com/nats-io/nats.rs”。本项目使用该仓库发布的官方 Rust 客户端 **`async-nats 0.53.0`**（crates.io `repository=https://github.com/nats-io/nats.rs`，`rust-version=1.89.0`）作为测试客户端，不改写/不复制客户端实现。
 
-> **最新状态（v0.418.0）**：仅当前实体机原生Windows与官方Windows exe，**不运行WSL/Kiri**。官方 async-nats 定向参考差分到 **S325 + S47 + S48 + S49 + S50 + S51 + S52 + S53 / 293 个官方客户端 harness**，加2个raw Rust差分共 **295 passed / 747 normalized events**；完整Rust目标 **441 passed / 0 failed**（库单元60）。v0.418.0新增用户/NKey allowed_connection_types 测试：官方 async-nats 客户端对 both/ws/tcp/mqtt/mixed 五个普通用户、NKey 用户与全局 no_auth_user 分别发起 TCP/WebSocket 连接，与官方 nats-server v2.15.4 进程 14 个 normalized events 一致；1 个 websocket 集成与 1 个 config 单测通过。仍非官方filestore/断电，WebSocket JWT cookie/operator、advertise/ws_connect_urls、tls_map/高级 TLS/完整监控字段、JWT/operator/TLSMap/auth callout/proxy_required 与 NKey 其余能力未实现。边界见 [release-1.0-readiness.md](release-1.0-readiness.md)、[traceability.md](traceability.md)、[CHANGELOG](../CHANGELOG.md)。下文历史仅供追溯。
+> **最新状态（v0.419.0）**：仅当前实体机原生Windows与官方Windows exe，**不运行WSL/Kiri**。官方 async-nats 定向参考差分到 **S325 + S47 + S48 + S49 + S50 + S51 + S52 + S53 + S54 / 294 个官方客户端 harness**，加2个raw Rust差分共 **296 passed / 751 normalized events**；完整Rust目标 **442 passed / 0 failed**（库单元60）。v0.419.0新增 WebSocket 专属 TLS 测试：两套独立自签证书（全局 TCP A、WebSocket B），官方 async-nats 与官方 nats-server v2.15.4 进程 4 个 normalized events 一致（TCP+A 成功/INFO 字段、TCP+B 证书拒绝、WSS+B 成功/INFO tls_required+tls_available、WSS+A 证书拒绝）；原有 WSS 测试改为 websocket.tls 并更新启动校验。仍非官方filestore/断电，WebSocket TLS map/证书映射/OCSP/allow_non_tls、advertise/ws_connect_urls、JWT/operator/TLSMap/auth callout/proxy_required 与 NKey 其余能力未实现。边界见 [release-1.0-readiness.md](release-1.0-readiness.md)、[traceability.md](traceability.md)、[CHANGELOG](../CHANGELOG.md)。下文历史仅供追溯。
 
 ## 依赖与范围
 

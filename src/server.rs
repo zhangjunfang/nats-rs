@@ -117,7 +117,7 @@ impl RunningServer {
                 config
                     .validate_websocket_auth()
                     .map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))?;
-                if config.tls.is_none() && !websocket.no_tls {
+                if websocket.tls.is_none() && !websocket.no_tls {
                     return Err(io::Error::new(
                         io::ErrorKind::InvalidInput,
                         "websocket requires TLS configuration",
@@ -151,6 +151,20 @@ impl RunningServer {
             Some(tls_config) => Some(build_tls(tls_config)?),
             None => None,
         };
+        // Upstream `WebsocketOpts.TLSConfig` is independent from the global
+        // client TLS configuration and is only built when the listener exists.
+        let websocket_tls = if websocket_listener.is_some() {
+            match config
+                .websocket
+                .as_ref()
+                .and_then(|websocket| websocket.tls.as_ref())
+            {
+                Some(tls_config) => Some(build_tls(tls_config)?),
+                None => None,
+            }
+        } else {
+            None
+        };
         // JetStream installs one additional `$JS.API.>` service-import
         // subscription on the default account before any client connects.
         let g_sublist_seed = if config.jetstream { 5 } else { 4 };
@@ -169,6 +183,7 @@ impl RunningServer {
             host,
             port: addr.port(),
             tls,
+            websocket_tls,
             state: Mutex::new(State::new(g_sublist_seed, file_store_path)?),
             start_wall: SystemTime::now(),
             monitor_addr,
@@ -269,6 +284,7 @@ struct ServerShared {
     host: String,
     port: u16,
     tls: Option<BuiltTls>,
+    websocket_tls: Option<BuiltTls>,
     state: Mutex<State>,
     start_wall: SystemTime,
     monitor_addr: Option<SocketAddr>,
@@ -291,6 +307,8 @@ struct InfoJson<'a> {
     tls_required: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     tls_verify: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tls_available: Option<bool>,
     max_payload: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
     client_id: Option<u64>,
@@ -313,6 +331,22 @@ impl ServerShared {
         nonce: Option<&str>,
         is_websocket: bool,
     ) -> Bytes {
+        if is_websocket {
+            if let (Some(websocket), Some(addr)) =
+                (self.config.websocket.as_ref(), self.websocket_addr)
+            {
+                let host = websocket.host.to_string();
+                return self.info_bytes_at(
+                    client_id,
+                    client_ip,
+                    connect_info,
+                    &host,
+                    addr.port(),
+                    nonce,
+                    true,
+                );
+            }
+        }
         self.info_bytes_at(
             client_id,
             client_ip,
@@ -355,6 +389,11 @@ impl ServerShared {
                     .as_deref()
                     .is_none_or(str::is_empty)
         };
+        let active_tls = if is_websocket {
+            self.websocket_tls.as_ref()
+        } else {
+            self.tls.as_ref()
+        };
         let info = InfoJson {
             server_id: &self.server_id,
             server_name: &self.server_name,
@@ -364,12 +403,9 @@ impl ServerShared {
             port,
             headers: true,
             auth_required: auth_required.then_some(true),
-            tls_required: self.tls.as_ref().map(|_| true),
-            tls_verify: self
-                .tls
-                .as_ref()
-                .filter(|tls| tls.verify_client)
-                .map(|_| true),
+            tls_required: active_tls.map(|_| true),
+            tls_verify: active_tls.filter(|tls| tls.verify_client).map(|_| true),
+            tls_available: (is_websocket && active_tls.is_some()).then_some(true),
             max_payload: self.config.max_payload,
             client_id: Some(client_id),
             client_ip: Some(client_ip),
@@ -1435,20 +1471,21 @@ async fn websocket_client_task(
     let Some(websocket) = shared.config.websocket.clone() else {
         return;
     };
-    let (read_half, write_half): (BoxedRead, BoxedWrite) = if let Some(tls) = shared.tls.as_ref() {
-        let accepted = tokio::time::timeout(tls.timeout, tls.acceptor.accept(stream)).await;
-        let Ok(Ok(tls_stream)) = accepted else {
-            return;
+    let (read_half, write_half): (BoxedRead, BoxedWrite) =
+        if let Some(tls) = shared.websocket_tls.as_ref() {
+            let accepted = tokio::time::timeout(tls.timeout, tls.acceptor.accept(stream)).await;
+            let Ok(Ok(tls_stream)) = accepted else {
+                return;
+            };
+            let (read, write) = tokio::io::split(tls_stream);
+            (Box::new(read), Box::new(write))
+        } else {
+            let (read, write) = tokio::io::split(stream);
+            (Box::new(read), Box::new(write))
         };
-        let (read, write) = tokio::io::split(tls_stream);
-        (Box::new(read), Box::new(write))
-    } else {
-        let (read, write) = tokio::io::split(stream);
-        (Box::new(read), Box::new(write))
-    };
     let options = match websocket::upgrade_options(
         &websocket,
-        shared.tls.is_some(),
+        shared.websocket_tls.is_some(),
         shared.config.max_payload,
     ) {
         Ok(options) => options,

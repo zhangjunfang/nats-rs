@@ -164,6 +164,8 @@ pub struct WebsocketConfig {
     pub port: i64,
     /// Plain `ws://` is allowed only when this is true and no TLS block is set.
     pub no_tls: bool,
+    /// WebSocket listener-specific TLS configuration (`websocket { tls {} }`).
+    pub tls: Option<TlsConfig>,
     /// Negotiate permessage-deflate when the client offers it.
     pub compression: bool,
     /// Zero means no explicit upgrade deadline, matching upstream.
@@ -199,6 +201,7 @@ impl Default for WebsocketConfig {
             host: IpAddr::V4(Ipv4Addr::UNSPECIFIED),
             port: 0,
             no_tls: false,
+            tls: None,
             compression: false,
             handshake_timeout: Duration::ZERO,
             ping_interval: Duration::ZERO,
@@ -1038,6 +1041,7 @@ fn parse_websocket_block(value: &Value) -> Result<WebsocketConfig, String> {
                 Value::Bool(flag) => websocket.no_tls = *flag,
                 _ => return Err("websocket.no_tls must be a boolean".into()),
             },
+            "tls" => websocket.tls = Some(parse_tls_block(value)?),
             "compress" | "compression" => match value {
                 Value::Bool(flag) => websocket.compression = *flag,
                 _ => return Err("websocket.compression must be a boolean".into()),
@@ -1132,7 +1136,7 @@ fn parse_websocket_block(value: &Value) -> Result<WebsocketConfig, String> {
             "token_cookie" => websocket.token_cookie = Some(expect_string(value, key)?),
             _ => {
                 return Err(format!(
-                    "unsupported websocket key {key:?} (supported subset: host/net, port, no_tls, compression, handshake_timeout, ping_interval, same_origin, allowed_origins, headers, authorization/authentication, no_auth_user, jwt_cookie, user_cookie, pass_cookie, token_cookie)"
+                    "unsupported websocket key {key:?} (supported subset: host/net, port, no_tls, tls, compression, handshake_timeout, ping_interval, same_origin, allowed_origins, headers, authorization/authentication, no_auth_user, jwt_cookie, user_cookie, pass_cookie, token_cookie)"
                 ));
             }
         }
@@ -1588,6 +1592,13 @@ mod tests {
                     no_tls: true
                     compression: false
                     handshake_timeout: "750ms"
+                    tls {
+                        cert_file: "/tmp/ws-cert.pem"
+                        key_file: "/tmp/ws-key.pem"
+                        ca_file: "/tmp/ws-ca.pem"
+                        verify: true
+                        timeout: "3s"
+                    }
                 }
                 "#,
             )
@@ -1598,6 +1609,12 @@ mod tests {
         assert!(websocket.no_tls);
         assert!(!websocket.compression);
         assert_eq!(websocket.handshake_timeout, Duration::from_millis(750));
+        let tls = websocket.tls.expect("websocket-specific TLS parsed");
+        assert_eq!(tls.cert_file, PathBuf::from("/tmp/ws-cert.pem"));
+        assert_eq!(tls.key_file, PathBuf::from("/tmp/ws-key.pem"));
+        assert_eq!(tls.ca_file, Some(PathBuf::from("/tmp/ws-ca.pem")));
+        assert!(tls.verify_client);
+        assert_eq!(tls.timeout, Duration::from_secs(3));
 
         let mut invalid = ServerConfig::default();
         assert!(

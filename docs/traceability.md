@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.418.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.419.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -129,6 +129,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 | S51 WebSocket permessage-deflate 压缩 | `server/websocket.go:wsUpgrade/wsPMCExtensionSupport/wsDecompressAndParse/wsMaxMessageSize/wsCollapsePtoNB` | `src/websocket.rs:UpgradeOptions.compression/max_payload/offers_permessage_deflate/deflate_message/inflate_message/read_frames/write_data_frame`；`src/server.rs` compression/start/max_payload | `tests/websocket.rs` 16 集成（compression 启动/协商/压缩 INFO/压缩 CONNECT+PING/压缩分片/无 offer/disabled RSV1 Close 1002/官方进程 5 events 差分）；websocket +1 压缩单测 | 5 events 全一致：扩展响应头/INFO 帧、压缩 CONNECT+PING、压缩分片、无 offer、官方 async-nats 无 offer roundtrip | **部分对齐**：无上下文接管压缩子集；参数协商/窗口位、出站 flush 批次合并、浏览器 4096 分帧、压缩监控、WSS 压缩、压缩极限错误帧差分未实现 |
 | S52 WebSocket ping_interval 与监控投影 | `server/opts.go:WebsocketOpts.PingInterval/parseWebsocket`；`server/client.go:processPingTimer/setFirstPingTimer/setPingTimer`；`server/monitor.go:Varz/WebsocketOptsVarz/ConnInfo.fill/clientTypeString/LeafInfo.Websocket` | `src/config.rs:WebsocketConfig.ping_interval/parse_websocket_block`；`src/server.rs:run_client_session keepalive 覆盖/websocket_varz_json/varz_json/ClientShared.is_websocket/connz_json type` | `tests/websocket.rs` 18 集成（WS 心跳覆盖/TCP 不提前/官方 async-nats 多次心跳/`/varz` websocket 对象/connz type/官方进程 3 events 差分）；config +1 单测；monitoring 健康测试增加 `{}` 断言 | 3 events 全一致：WS 覆盖心跳至少两次、`/varz` websocket 对象与 `/connz` type=websocket/无 websocket 布尔字段、TCP 全局 60s；实际端口归一化 | **部分对齐**：ping_interval 仅 WS 非零覆盖、/varz websocket 对象（无配置 `{}`）、/connz type；advertise/ws_connect_urls、TLSMap/TLS 固定证书/OCSP 监控、leaf WebSocket、热重载未实现；上游 ConnInfo 本身无 websocket 布尔字段 |
 | S53 用户/NKey allowed_connection_types | `server/opts.go:parseUsers/parseAllowedConnectionTypes`；`server/client.go:convertAllowedConnectionTypes/connectionTypeAllowed`；`server/auth.go:isClientAuthorized` 的 nkey/user/no_auth_user 检查 | `src/config.rs:UserConfig/NkeyUserConfig.allowed_connection_types/parse_allowed_connection_types/connection_type_allowed/authenticate_connect_for_transport/authenticate_websocket`；`src/server.rs` WS/TCP 认证调用 | `tests/websocket.rs` 19 集成（新增 7 组 TCP/WS/NKey/no_auth_user 共 14 events 官方进程差分）；config +1 单测 | 14 events 全一致：both TCP/WS、ws-only TCP 拒绝/WS 接受、tcp-only TCP 接受/WS 拒绝、mqtt-only 双拒绝、mixed TCP 拒绝/WS 接受、NKey WEBSOCKET TCP 拒绝/WS 接受、全局 no_auth_user tcp 匿名 TCP 接受/WS 拒绝 | **部分对齐**：仅单账户普通用户/NKey 的 STANDARD/WEBSOCKET；7 类名称可解析但 MQTT/leaf/in-process 传输未实现；TLSMap/证书映射、JWT/operator/creds、bcrypt、auth callout、proxy_required 未实现 |
+| S54 WebSocket 专属 TLS 与 INFO 投影 | `server/opts.go:parseWebsocket tls`；`server/websocket.go:validateWebsocketOptions/startWebsocketServer`；`server/client.go:generateClientInfoJSON` 的 WS Host/Port/TLSRequired/TLSAvailable | `src/config.rs:WebsocketConfig.tls/parse_tls_block`；`src/server.rs:ServerShared.websocket_tls/websocket_client_task/upgrade_options/info_bytes/info_bytes_at` | `tests/websocket.rs` 20 集成（两套独立证书、4 events 官方进程差分；既有 WSS/启动测试更新；config 解析测试扩展） | 4 events 全一致：TCP+A 成功且 INFO host/port/tls 字段正确、TCP+B 失败、WSS+B 成功且 WS host/port/tls_required+tls_available、WSS+A 失败 | **部分对齐**：独立 websocket.tls cert/key/ca/verify/timeout 与 WS INFO；map/固定证书/OCSP/allow_non_tls 未实现；全局 TLS 不再隐式启用 WSS |
 
 ## 逐场景证据索引
 
@@ -769,13 +770,21 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - 验证：`tests/websocket.rs` 18→19 集成（官方 async-nats 对 both/ws/tcp/mqtt/mixed、NKey、no_auth_user 发起 TCP/WS 共 14 events，与官方 nats-server v2.15.4 进程一致）；config 新增 1 单测；库单元 59→60、总 441、参考差分 295/747；原生 Windows 全量通过，使用全新工作区干净 TEMP/TMP，无 WSL/Kiri。
 - 明确差异：只覆盖单账户普通用户/NKey 与当前存在的 TCP/WebSocket 传输；MQTT/leaf/in-process 等名称可解析但不意味着传输实现；TLSMap/证书映射、JWT/operator/creds、bcrypt、auth callout、proxy_required、配置热重载未实现。不是完整 nats-server v2.15.4 1:1，1.0 未达到。
 
+### S54
+
+- 上游：`server/opts.go::parseWebsocket` 的 `tls` 分支与 `TLSConfig` 独立性；`server/websocket.go::validateWebsocketOptions/startWebsocketServer`；`server/client.go::generateClientInfoJSON` 对 WebSocket 的 Host/Port/TLSRequired/TLSAvailable 覆盖。
+- Rust：`src/config.rs::WebsocketConfig.tls` + `parse_tls_block`；`src/server.rs::ServerShared.websocket_tls`、`websocket_client_task`、`upgrade_options`、`info_bytes/info_bytes_at` 的 active TLS 选择。
+- 图与说明：[S54-websocket-dedicated-tls-and-info.md](scenarios/S54-websocket-dedicated-tls-and-info.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
+- 验证：`tests/websocket.rs` 19→20 集成（两套独立证书 A/B，官方 async-nats 与官方 nats-server v2.15.4 进程 4 个 normalized events：TCP+A、TCP+B 拒绝、WSS+B、WSS+A 拒绝）；既有 WSS/启动校验测试更新；config 测试扩展；库单元 60、总 442、参考差分 296/751；原生 Windows 全量通过，使用全新工作区干净 TEMP/TMP，无 WSL/Kiri。
+- 明确差异：WebSocket TLS 的 map/证书映射、固定证书 pin、OCSP/CRL、insecure、allow_non_tls 未实现；全局 TLS 不再隐式启用 WSS（对齐上游 validateWebsocketOptions）；JWT/operator/其他传输/官方 filestore/集群未完成。不是完整 nats-server v2.15.4 1:1，1.0 未达到。
+
 ## 非场景性的版本追踪
 
 | 要求 | 实现/证据 |
 |---|---|
-| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.418.0`；`VERSION` 文件同步为 `0.418.0` |
+| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.419.0`；`VERSION` 文件同步为 `0.419.0` |
 | 上游目标版本 | `TARGET_NATS_VERSION="2.15.4"`，`INFO.version="2.15.4"` |
-| Git 标签 | `v0.418.0`（v0.1.0 至 v0.417.0 历史标签保留） |
+| Git 标签 | `v0.419.0`（v0.1.0 至 v0.418.0 历史标签保留） |
 | 变更记录 | [CHANGELOG.md](../CHANGELOG.md) |
 | 文档同步检查 | `scripts/check-version.sh` 校验 Cargo/VERSION/CHANGELOG/文档存在同一版本 |
 | 干净环境证据 | [verification.md](verification.md)；`artifacts/verification/v0.54.0/`；旧版本证据保留于各自版本目录 |
@@ -2127,4 +2136,5 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S51 图表补充（v0.416.0 WebSocket permessage-deflate）**：新增 [S51 WebSocket permessage-deflate](scenarios/S51-websocket-permessage-deflate.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 50→51、图 250→255；真实新增 websocket 集成 2 与压缩单测 1。
 - **S52 图表补充（v0.417.0 WebSocket ping_interval 与监控投影）**：新增 [S52 WebSocket ping_interval 与监控投影](scenarios/S52-websocket-ping-interval-and-monitoring.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 51→52、图 255→260；真实新增 websocket 集成 2 与 config 单测 1。
 - **S53 图表补充（v0.418.0 用户/NKey allowed_connection_types）**：新增 [S53 用户/NKey allowed_connection_types](scenarios/S53-allowed-connection-types.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 52→53、图 260→265；真实新增 websocket 集成 1 与 config 单测 1。
-- **当前验证基线**：`nats-rs 0.418.0`；Rust 总 **441 passed / 0 failed**；参考差分 **295 passed / 0 failed，747 normalized events**（raw2 + official async-nats 293，S40–S325、S47–S53）；53 场景 / 265 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 52151623990 与标签 `v0.418.0` run 52151629880 均成功；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。
+- **S54 图表补充（v0.419.0 WebSocket 专属 TLS 与 INFO）**：新增 [S54 WebSocket 专属 TLS 与 INFO](scenarios/S54-websocket-dedicated-tls-and-info.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 53→54、图 265→270；真实新增 websocket 集成 1。
+- **当前验证基线**：`nats-rs 0.419.0`；Rust 总 **442 passed / 0 failed**；参考差分 **296 passed / 0 failed，751 normalized events**（raw2 + official async-nats 294，S40–S325、S47–S54）；54 场景 / 270 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI 结果在版本记录后更新；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。

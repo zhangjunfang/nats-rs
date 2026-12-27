@@ -2,12 +2,19 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.418.0）
+## 已验证基线（v0.419.0）
 
-- Rust 测试 **441** 通过；参考差分 **295** 测试 / **747** normalized events；官方 async-nats harness **293** 个，S40–S325、S47–S53。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
+- Rust 测试 **442** 通过；参考差分 **296** 测试 / **751** normalized events；官方 async-nats harness **294** 个，S40–S325、S47–S54。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
 - 官方 reference 固定 nats-server v2.15.4 Windows 原生 exe，SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`。
-- 原生 Windows 干净证据在 `artifacts/verification/v0.418.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s441-runtime`；无 WSL/Kiri）。
+- 原生 Windows 干净证据在 `artifacts/verification/v0.419.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s442-runtime`；无 WSL/Kiri）。
 - v0.413.1 仅修复 v0.413.0 托管 CI 暴露的既有 background push 持久化测试竞态（ack_wait 250ms→2s，快照轮询上限 10s→15s），生产代码不变；能力边界与 S48 里程碑相同。
+
+### 里程碑（S54，WebSocket 专属 TLS 与 INFO TLS/地址投影）
+
+- **目标**：修正 WebSocket 误用全局 TLS 的差异，实现 `websocket.tls` 独立证书/监听器和 WSS INFO TLS 字段、host/port；不实现 websocket TLS map/pin/OCSP/allow_non_tls 或后置门禁。
+- **实现**：`WebsocketConfig.tls` 复用 TLS 配置解析；`ServerShared.websocket_tls` 独立构建；启动校验只接受 websocket.tls 或 no_tls；WS 任务/Origin 使用 WS TLS；`info_bytes` 对 WS 使用 WS host/port；`info_bytes_at` 按 WS/TCP 选择 active TLS 并输出 WS `tls_available`。
+- **验证**：新增 1 个 websocket 集成（两套独立证书，官方 async-nats 与官方 nats-server v2.15.4 进程 4 events：TCP+A、TCP+B 拒绝、WSS+B、WSS+A 拒绝）；修改既有 WSS 与启动校验测试；config 解析测试扩展；总 442、ref 296/751、54 场景/270 图。
+- **边界**：仅 websocket.tls 的 cert/key/ca/verify/timeout 子集；map/固定证书/OCSP/allow_non_tls 未实现；JWT/operator/其他传输/官方 filestore/集群未实现；**1.0 未达到**。
 
 ### 里程碑（S53，用户/NKey allowed_connection_types）
 

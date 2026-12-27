@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::io::{Read as _, Write as _};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
@@ -129,6 +129,22 @@ async fn websocket_startup_requires_tls_or_no_tls_and_allows_compression() {
         .await
         .err()
         .expect("plaintext websocket without no_tls must fail");
+    assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+    assert_eq!(error.to_string(), "websocket requires TLS configuration");
+
+    let mut global_tls_only = websocket_server(false, false);
+    global_tls_only.tls = Some(TlsConfig {
+        cert_file: PathBuf::from("unused-cert.pem"),
+        key_file: PathBuf::from("unused-key.pem"),
+        ca_file: None,
+        verify_client: false,
+        handshake_first: false,
+        timeout: Duration::from_secs(2),
+    });
+    let error = Server::start(global_tls_only)
+        .await
+        .err()
+        .expect("global TLS must not satisfy the WebSocket TLS requirement");
     assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
     assert_eq!(error.to_string(), "websocket requires TLS configuration");
 
@@ -1393,20 +1409,20 @@ async fn official_async_nats_wss_client_uses_tls_websocket_listener() {
     let server = Server::start(ServerConfig {
         addr: IpAddr::V4(Ipv4Addr::LOCALHOST),
         port: 0,
-        tls: Some(TlsConfig {
-            cert_file: cert_path.clone(),
-            key_file: key_path,
-            ca_file: None,
-            verify_client: false,
-            handshake_first: false,
-            timeout: Duration::from_secs(2),
-        }),
         websocket: Some(WebsocketConfig {
             host: IpAddr::V4(Ipv4Addr::LOCALHOST),
             port: -1,
             no_tls: false,
             compression: false,
             handshake_timeout: Duration::from_secs(2),
+            tls: Some(TlsConfig {
+                cert_file: cert_path.clone(),
+                key_file: key_path,
+                ca_file: None,
+                verify_client: false,
+                handshake_first: false,
+                timeout: Duration::from_secs(2),
+            }),
             ..WebsocketConfig::default()
         }),
         ..ServerConfig::default()
@@ -1420,6 +1436,11 @@ async fn official_async_nats_wss_client_uses_tls_websocket_listener() {
         .connect(format!("wss://localhost:{port}"))
         .await
         .expect("official async-nats wss client connects");
+    let info = client.server_info();
+    assert_eq!(info.host, "127.0.0.1");
+    assert_eq!(info.port, port);
+    assert!(info.tls_required);
+    assert!(info.tls_available);
     let mut subscription = client.subscribe("wss.events").await.unwrap();
     client.flush().await.unwrap();
     client.publish("wss.events", "secure".into()).await.unwrap();
@@ -2354,6 +2375,228 @@ authorization {{
     assert_eq!(
         candidate_events, reference_events,
         "candidate allowed_connection_types behavior differs from nats-server v2.15.4"
+    );
+
+    candidate.shutdown().await;
+    drop(reference_server);
+}
+
+fn write_self_signed_server_cert(directory: &Path, prefix: &str) -> (PathBuf, PathBuf) {
+    let cert_path = directory.join(format!("{prefix}.pem"));
+    let key_path = directory.join(format!("{prefix}.key"));
+    let key = KeyPair::generate().unwrap();
+    let mut params =
+        CertificateParams::new(vec!["localhost".to_owned(), "127.0.0.1".to_owned()]).unwrap();
+    params
+        .distinguished_name
+        .push(DnType::CommonName, "localhost");
+    params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
+    let cert = params.self_signed(&key).unwrap();
+    std::fs::write(&cert_path, cert.pem()).unwrap();
+    std::fs::write(&key_path, key.serialize_pem()).unwrap();
+    (cert_path, key_path)
+}
+
+async fn websocket_tls_connect_event(
+    name: &str,
+    url: String,
+    root: PathBuf,
+    tcp_port: u16,
+    websocket_port: u16,
+) -> Value {
+    match async_nats::ConnectOptions::new()
+        .add_root_certificates(root)
+        .connect(url)
+        .await
+    {
+        Ok(client) => {
+            let info = client.server_info();
+            client.flush().await.expect("TLS client flush");
+            let expected_port = if name.starts_with("tcp") {
+                tcp_port
+            } else {
+                websocket_port
+            };
+            let reported_port = if info.port == tcp_port {
+                "tcp"
+            } else if info.port == websocket_port {
+                "websocket"
+            } else {
+                "unexpected"
+            };
+            json!({
+                "event": name,
+                "outcome": "ok",
+                "host": info.host,
+                "reported_port": reported_port,
+                "port_matches": info.port == expected_port,
+                "tls_required": info.tls_required,
+                "tls_available": info.tls_available,
+            })
+        }
+        Err(error) => json!({
+            "event": name,
+            "outcome": format!("{:?}", error.kind()),
+        }),
+    }
+}
+
+async fn websocket_tls_scenario(
+    tcp_port: u16,
+    websocket_port: u16,
+    global_cert: &Path,
+    websocket_cert: &Path,
+) -> Vec<Value> {
+    vec![
+        websocket_tls_connect_event(
+            "tcp_global_certificate",
+            format!("nats://localhost:{tcp_port}"),
+            global_cert.to_path_buf(),
+            tcp_port,
+            websocket_port,
+        )
+        .await,
+        websocket_tls_connect_event(
+            "tcp_websocket_certificate",
+            format!("nats://localhost:{tcp_port}"),
+            websocket_cert.to_path_buf(),
+            tcp_port,
+            websocket_port,
+        )
+        .await,
+        websocket_tls_connect_event(
+            "wss_websocket_certificate",
+            format!("wss://localhost:{websocket_port}"),
+            websocket_cert.to_path_buf(),
+            tcp_port,
+            websocket_port,
+        )
+        .await,
+        websocket_tls_connect_event(
+            "wss_global_certificate",
+            format!("wss://localhost:{websocket_port}"),
+            global_cert.to_path_buf(),
+            tcp_port,
+            websocket_port,
+        )
+        .await,
+    ]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn websocket_dedicated_tls_and_info_fields_match_reference_nats_server() {
+    let reference_client_port = free_port();
+    let reference_websocket_port = free_port();
+    let candidate_client_port = free_port();
+    let candidate_websocket_port = free_port();
+    let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!(
+            "websocket-dedicated-tls-differential-{}",
+            std::process::id()
+        ));
+    std::fs::create_dir_all(&directory).unwrap();
+    let (global_cert, global_key) = write_self_signed_server_cert(&directory, "global");
+    let (websocket_cert, websocket_key) = write_self_signed_server_cert(&directory, "websocket");
+    let config_path = |path: &PathBuf| path.to_string_lossy().replace('\\', "/");
+    let global_cert_text = config_path(&global_cert);
+    let global_key_text = config_path(&global_key);
+    let websocket_cert_text = config_path(&websocket_cert);
+    let websocket_key_text = config_path(&websocket_key);
+    let config_template = |client_port: u16, websocket_port: u16| {
+        format!(
+            r#"host: "127.0.0.1"
+port: {client_port}
+tls {{
+  cert_file: "{global_cert_text}"
+  key_file: "{global_key_text}"
+}}
+websocket {{
+  host: "127.0.0.1"
+  port: {websocket_port}
+  tls {{
+    cert_file: "{websocket_cert_text}"
+    key_file: "{websocket_key_text}"
+  }}
+}}
+"#
+        )
+    };
+    let candidate_config_path = directory.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_client_port, candidate_websocket_port),
+    )
+    .unwrap();
+    let mut candidate_config = ServerConfig::default();
+    candidate_config
+        .load_config_file(&candidate_config_path)
+        .unwrap();
+    let candidate = Server::start(candidate_config)
+        .await
+        .expect("start candidate dedicated WebSocket TLS server");
+    let candidate_events = websocket_tls_scenario(
+        candidate.addr().port(),
+        candidate.websocket_addr().unwrap().port(),
+        &global_cert,
+        &websocket_cert,
+    )
+    .await;
+    assert_eq!(candidate_events[0]["outcome"], "ok");
+    assert_eq!(candidate_events[0]["host"], "127.0.0.1");
+    assert_eq!(candidate_events[0]["reported_port"], "tcp");
+    assert_eq!(candidate_events[0]["port_matches"], true);
+    assert_eq!(candidate_events[0]["tls_required"], true);
+    assert_eq!(candidate_events[0]["tls_available"], false);
+    assert_ne!(candidate_events[1]["outcome"], "ok");
+    assert_eq!(candidate_events[2]["outcome"], "ok");
+    assert_eq!(candidate_events[2]["host"], "127.0.0.1");
+    assert_eq!(candidate_events[2]["reported_port"], "websocket");
+    assert_eq!(candidate_events[2]["port_matches"], true);
+    assert_eq!(candidate_events[2]["tls_required"], true);
+    assert_eq!(candidate_events[2]["tls_available"], true);
+    assert_ne!(candidate_events[3]["outcome"], "ok");
+
+    let Some(reference) = std::env::var_os("NATS_RS_REFERENCE_BIN") else {
+        eprintln!(
+            "NATS_RS_REFERENCE_BIN is not set; skipping dedicated WebSocket TLS reference diff"
+        );
+        candidate.shutdown().await;
+        let _ = std::fs::remove_dir_all(&directory);
+        return;
+    };
+    let reference = PathBuf::from(reference);
+    assert!(
+        reference.is_file(),
+        "missing reference binary {reference:?}"
+    );
+    let reference_config_path = directory.join("reference.conf");
+    std::fs::write(
+        &reference_config_path,
+        config_template(reference_client_port, reference_websocket_port),
+    )
+    .unwrap();
+    let child = Command::new(&reference)
+        .arg("-c")
+        .arg(&reference_config_path)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("spawn reference nats-server");
+    let mut reference_server = ReferenceServer { child, directory };
+    wait_for_port(reference_client_port, Some(&mut reference_server.child)).await;
+    wait_for_port(reference_websocket_port, Some(&mut reference_server.child)).await;
+    let reference_events = websocket_tls_scenario(
+        reference_client_port,
+        reference_websocket_port,
+        &global_cert,
+        &websocket_cert,
+    )
+    .await;
+    assert_eq!(
+        candidate_events, reference_events,
+        "candidate dedicated WebSocket TLS/INFO behavior differs from nats-server v2.15.4"
     );
 
     candidate.shutdown().await;
