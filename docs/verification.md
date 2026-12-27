@@ -6,7 +6,7 @@
 ## v0.371.0（S306，batch7/max_bytes两waiter两轮后各剩5条与余预算，无生产代码改动）本轮记录
 
 - 仅当前实体机原生Windows/官方Windows exe，未运行WSL/Kiri；无生产src改动。S306默认policy WorkQueue JOBS W1两raw JSON `batch7,max_bytes1000,expires60s`；两轮jobs.one..four轮转后各交2/7条，保留正余预算与remaining5继续等待；delivered4/4、ackfloor0/0、ackpending4、pending0、waiting2，**1 normalized event PASS**；日志`native-windows/s306-pass.log`。
-- 原生全量各目标 **38+0+6+15+8+20+17+269+3 = 376 passed / 0 failed**；参考差分269/269、58.09s、**675 normalized events**；fmt/clippy通过。证据`artifacts/verification/v0.371.0/native-windows/`；临时目录`F:\DSH-code\.tmp\native-s306-runtime`，独立store/新端口；全量在manifest-only bump之前。CI新提交未等待；仍缺后续补齐/ACK重投、priority排序、复杂过期/heartbeat、no_wait、pin/423/timer及P0，**1.0未达到**。
+- 原生全量各目标 **38+0+6+15+8+20+17+269+3 = 376 passed / 0 failed**；参考差分269/269、58.09s、**675 normalized events**；fmt/clippy通过。证据`artifacts/verification/v0.371.0/native-windows/`；临时目录`F:\DSH-code\.tmp\native-s306-runtime`，独立store/新端口；全量在manifest-only bump之前。托管原生Windows run52065458193、run52065463937均已全部成功，未使用WSL/Kiri。仍缺后续补齐/ACK重投、priority排序、复杂过期/heartbeat、no_wait、pin/423/timer及P0，**1.0未达到**。
 
 ## v0.370.0（S305，batch6/max_bytes两waiter两轮后各剩4条与余预算，无生产代码改动）本轮记录
 
