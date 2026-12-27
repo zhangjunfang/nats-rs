@@ -71,6 +71,7 @@
 | S52 | WebSocket ping_interval：仅 WS 非零覆盖全局心跳；/varz websocket 配置对象（含空对象/实际端口）；/connz type=websocket（无 websocket 布尔字段） | [S52](scenarios/S52-websocket-ping-interval-and-monitoring.md) | v0.417.0 监控/心跳子集；原始 Rust 客户端与官方 nats-server v2.15.4 进程 3 events 差分通过；官方 async-nats 多次缩短心跳后通信；advertise/ws_connect_urls/TLSMap/热重载未实现 |
 | S53 | 用户/NKey allowed_connection_types：字符串/数组/别名解析、大写校验；STANDARD=TCP、WEBSOCKET=WS；NKey/no_auth_user 限制 | [S53](scenarios/S53-allowed-connection-types.md) | v0.418.0 单账户认证子集；官方 async-nats 的 TCP/WS/NKey/no_auth_user 7 组 14 events 与官方 nats-server v2.15.4 一致；TLSMap/JWT/operator/MQTT/leaf/in-process/proxy_required 未实现 |
 | S54 | WebSocket 专属 tls：独立证书路径、全局 TLS 仅 TCP、WS INFO tls_required/tls_available 与 host/port、异步 INFO 修正 | [S54](scenarios/S54-websocket-dedicated-tls-and-info.md) | v0.419.0 TLS 子集；官方 async-nats 与官方 nats-server v2.15.4 进程 4 events 证书隔离差分通过；websocket.tls.map/证书映射/OCSP、全局 TLS 不启用 WSS；其余 P0 未实现 |
+| S55 | TLS verify_and_map：email/DNS/URI SAN 映射 users、与 allowed_connection_types 组合、NKey 优先、/varz.websocket.tls_map | [S55](scenarios/S55-tls-verify-and-map.md) | v0.420.0 mTLS 映射子集；官方 async-nats 与官方 nats-server v2.15.4 进程 9 events 差分通过；LDAP DN 重排/完整 subject、TLSMap 高级选项、JWT/operator 未实现 |
 
 ## 每份场景文档的图
 
@@ -86,11 +87,11 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 
 ## 当前版本
 
-- Rust 包/标签：`v0.419.0`
+- Rust 包/标签：`v0.420.0`
 - 行为目标：`nats-server v2.15.4`
 - 上游提交：`0045630c9d65e23d6173642b071d4c5d78d0de87`
 - INFO 中 `version` 字段：`2.15.4`，表示该协议兼容目标；Rust 产物版本由 `nats-rs --version` 报告。
-- 当前增量 v0.419.0（S54）：`websocket` 新增专属 `tls` 块（复用 cert_file/key_file/ca_file/verify/timeout 解析），独立构建 `ServerShared.websocket_tls`；WebSocket 监听不再继承全局 TLS，全局 TLS 只服务 TCP。缺少 `websocket.tls` 且 `no_tls=false` 时启动失败；服务端 WS 连接、Origin 默认端口和 INFO 都使用 WebSocket TLS。WS INFO（初始与首次 PONG 后的异步 `connect_info`）使用 WebSocket host/实际端口，并在 WS TLS 存在时输出 `tls_required:true`/`tls_available:true`；TCP INFO 的全局 TLS 字段保持不变。官方 async-nats 与官方 nats-server v2.15.4 进程 4 events 证书隔离差分通过（TCP+A 成功、TCP+B 失败、WSS+B 成功、WSS+A 失败）。测试新增 1 个 websocket 集成；WebSocket 19→20，总 Rust 442，参考差分 296/751，54 场景/270 图。仅原生Windows/官方Windows exe，无WSL/Kiri。websocket.tls.map/证书映射/固定证书/OCSP、JWT/operator/creds、TLSMap、auth callout、proxy_required、MQTT/leaf/in-process、官方 filestore/集群/多账户等 P0 未实现；**1.0 未达到**。依据、边界与计数见 [CHANGELOG](../CHANGELOG.md)、[就绪评估](release-1.0-readiness.md) 与 [追踪索引](traceability.md)。
+- 当前增量 v0.420.0（S55）：`TlsConfig.map` 与 `parse_tls_block` 支持 `verify_and_map`（同时强制客户端证书验证）。TCP 与 WebSocket TLS accept 后保存第一张 peer certificate；CONNECT 时若 users 非空且当前传输 TLS map 启用（且非有效 NKey 分支），调用 `authenticate_tls_map`：按 email SAN、DNS SAN、URI SAN、subject RFC2253 精确匹配 users，并继续检查 `allowed_connection_types`；映射失败不回退到 CONNECT user/pass。`/varz.websocket` 输出 `tls_map:true`。官方 async-nats 与官方 nats-server v2.15.4 进程 9 events 差分通过（TCP/WSS alice/bob/charlie、无客户端证书、/varz 投影）。WebSocket 20→21，总 Rust 443，参考差分 297/760，55 场景/275 图。仅原生Windows/官方Windows exe，无WSL/Kiri。LDAP DN 重排/完整 subject 形式、TLS pin/OCSP/allow_non_tls、JWT/operator/creds、TLSMap 高级选项、auth callout、proxy_required、MQTT/leaf/in-process、官方 filestore/集群/多账户等 P0 未实现；**1.0 未达到**。依据、边界与计数见 [CHANGELOG](../CHANGELOG.md)、[就绪评估](release-1.0-readiness.md) 与 [追踪索引](traceability.md)。
 - 历史逐版本 File consumer、retention、WorkQueue 与快照改动及边界以 [CHANGELOG](../CHANGELOG.md) 和各版验证证据为准；当前基线见文首版本与 [traceability.md](traceability.md)。
 - v0.1.0 至 v0.51.0 的场景文档与验证证据仍在仓库历史及各自 `artifacts/verification/` 目录中保留。
 - 未实现范围与后续轮次计划见[验证与覆盖边界](verification.md#未实现范围)。

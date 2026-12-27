@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.420.0] - 2026-12-28
+
+- **新增 TLS verify_and_map 证书用户映射（S55）**：`TlsConfig` 新增 `map`，`parse_tls_block` 支持 `verify_and_map`（为 true 时同时强制 `verify_client`），`build_tls` 强制客户端证书验证；新增生产依赖 `x509-parser 0.16.0`。TCP/WebSocket TLS accept 后捕获第一张 peer certificate DER 存入 `ClientShared`；CONNECT 时若 users 非空且当前传输 map 启用（TCP 用全局 `tls.map`，WS 用 `websocket.tls.map`），且不属于有效 NKey 分支，则只接受证书映射，不回退到 CONNECT user/pass。`authenticate_tls_map` 按 email SAN、DNS SAN、URI SAN、subject RFC2253 精确匹配 users（后定义重复用户优先），并执行 `allowed_connection_types` 检查；映射成功写权限与 authorized_user。`/varz.websocket` 新增 `tls_map:true` 投影。
+- **验证**：`tests/websocket.rs` 20→21 集成：`tls_verify_and_map_and_allowed_connection_types_match_reference_nats_server` 生成 CA、服务器证书和 email SAN 为 alice/bob/charlie@example.com 的客户端证书，users 分别允许 STANDARD+WEBSOCKET、仅 WEBSOCKET、仅 STANDARD；官方 async-nats 对 TCP/WSS 连接，与官方 nats-server v2.15.4 Windows 进程比较 9 个 normalized events（三个用户 × TCP/WSS、无客户端证书 TCP/WSS TLS 失败、`/varz` websocket.tls_map=true、无 no_tls、顶层 tls_verify=true）。config 解析测试增加 verify_and_map。库单元 60；总 Rust **443 passed / 0 failed**；参考差分 **297 passed / 0 failed，760 normalized events**（raw2 + official async-nats 295，S40–S325、S47–S55）；55 场景 / 275 图。fmt/clippy/release build 通过；全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s443-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.420.0/native-windows/`。
+- **边界**：仅 email/DNS/URI SAN 精确匹配与 subject RFC2253 字符串精确匹配；go-ldap DN Equal/RDN 重排、完整 subject 多形式未实现；`verify` 的 optional、`verify_cert_and_check_known_urls`、固定证书 pin、OCSP/CRL、allow_non_tls、JWT/operator/creds、TLSMap 的 JWT/MQTT/leaf 路径、auth callout、proxy_required、配置热重载、官方 filestore/集群/多账户等 P0 仍未完成；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.419.0] - 2026-12-28
 
 - **新增 WebSocket 专属 TLS（S54）**：`WebsocketConfig` 新增 `tls: Option<TlsConfig>` 并解析 `websocket { tls { cert_file/key_file/ca_file/verify/timeout/handshake_first } }`；启动校验只接受 `websocket.tls` 或 `no_tls=true`，全局 `tls` 不再隐式启用 WSS。`ServerShared` 新增独立 `websocket_tls: Option<BuiltTls>`，`websocket_client_task` 使用该 acceptor，`upgrade_options` 的 TLS 标志也取自 WebSocket TLS；TCP `accept_loop/client_task` 继续使用全局 `ServerShared.tls`。

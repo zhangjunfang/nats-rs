@@ -1087,6 +1087,8 @@ struct ClientShared {
     /// `/connz` reports `type: "websocket"` for clients accepted by the
     /// WebSocket listener, matching upstream `clientTypeString`.
     is_websocket: bool,
+    /// Verified TLS peer certificate DER, used by `verify_and_map`.
+    peer_certificate: Mutex<Option<Vec<u8>>>,
     permissions: Mutex<PermissionsConfig>,
     authorized_user: Mutex<Option<String>>,
 }
@@ -1126,6 +1128,7 @@ impl ClientShared {
             credentials: Mutex::new(ClientCredentials::default()),
             nonce,
             is_websocket,
+            peer_certificate: Mutex::new(None),
             permissions: Mutex::new(PermissionsConfig::default()),
             authorized_user: Mutex::new(None),
         }
@@ -1155,6 +1158,20 @@ impl ClientShared {
 
     fn authorized_user(&self) -> Option<String> {
         self.authorized_user
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+
+    fn set_peer_certificate(&self, certificate: Vec<u8>) {
+        *self
+            .peer_certificate
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(certificate);
+    }
+
+    fn peer_certificate(&self) -> Option<Vec<u8>> {
+        self.peer_certificate
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .clone()
@@ -1471,12 +1488,19 @@ async fn websocket_client_task(
     let Some(websocket) = shared.config.websocket.clone() else {
         return;
     };
+    let mut peer_certificate = None;
     let (read_half, write_half): (BoxedRead, BoxedWrite) =
         if let Some(tls) = shared.websocket_tls.as_ref() {
             let accepted = tokio::time::timeout(tls.timeout, tls.acceptor.accept(stream)).await;
             let Ok(Ok(tls_stream)) = accepted else {
                 return;
             };
+            peer_certificate = tls_stream
+                .get_ref()
+                .1
+                .peer_certificates()
+                .and_then(|certificates| certificates.first())
+                .map(|certificate| certificate.as_ref().to_vec());
             let (read, write) = tokio::io::split(tls_stream);
             (Box::new(read), Box::new(write))
         } else {
@@ -1503,6 +1527,9 @@ async fn websocket_client_task(
     };
     let (tx, rx) = mpsc::unbounded_channel::<Bytes>();
     let (cid, client, rejected) = register_client(&shared, peer, tx.clone(), true);
+    if let Some(certificate) = peer_certificate {
+        client.set_peer_certificate(certificate);
+    }
     let Some(websocket_addr) = shared.websocket_addr else {
         return;
     };
@@ -1649,6 +1676,7 @@ async fn client_task(
     // Transport setup: plaintext clients and TLS-handshake-first clients get
     // INFO through the outbound queue; normal TLS sends INFO in cleartext
     // first and then upgrades the same TcpStream.
+    let mut peer_certificate = None;
     let (read_half, write_half, queue_info): (BoxedRead, BoxedWrite, bool) =
         if let Some(tls) = shared.tls.as_ref() {
             if tls.handshake_first {
@@ -1662,6 +1690,12 @@ async fn client_task(
                         return;
                     }
                 };
+                peer_certificate = tls_stream
+                    .get_ref()
+                    .1
+                    .peer_certificates()
+                    .and_then(|certificates| certificates.first())
+                    .map(|certificate| certificate.as_ref().to_vec());
                 let (read, write) = tokio::io::split(tls_stream);
                 (Box::new(read), Box::new(write), true)
             } else {
@@ -1681,6 +1715,12 @@ async fn client_task(
                         return;
                     }
                 };
+                peer_certificate = tls_stream
+                    .get_ref()
+                    .1
+                    .peer_certificates()
+                    .and_then(|certificates| certificates.first())
+                    .map(|certificate| certificate.as_ref().to_vec());
                 let (read, write) = tokio::io::split(tls_stream);
                 (Box::new(read), Box::new(write), false)
             }
@@ -1689,6 +1729,9 @@ async fn client_task(
             (Box::new(read), Box::new(write), true)
         };
 
+    if let Some(certificate) = peer_certificate {
+        client.set_peer_certificate(certificate);
+    }
     let pending_info = queue_info.then_some(info);
     drop(tx);
     run_client_session(
@@ -1880,7 +1923,20 @@ async fn run_client_session(
                 store_options(&client, &options);
                 client.connect_received.store(true, Ordering::Release);
 
-                let auth_result = if let (Some(cookies), Some(websocket)) =
+                let tls_map_required =
+                    !shared.config.users.is_empty() && shared.config.tls_map_enabled(is_websocket);
+                let nkey_auth_supplied = options
+                    .nkey
+                    .as_deref()
+                    .is_some_and(|value| !value.is_empty())
+                    && !shared.config.nkey_users.is_empty();
+                let auth_result = if tls_map_required && !nkey_auth_supplied {
+                    client.peer_certificate().and_then(|certificate| {
+                        shared
+                            .config
+                            .authenticate_tls_map(&certificate, is_websocket)
+                    })
+                } else if let (Some(cookies), Some(websocket)) =
                     (websocket_session.as_ref(), shared.config.websocket.as_ref())
                 {
                     shared.config.authenticate_websocket(
@@ -8947,6 +9003,9 @@ fn websocket_varz_json(shared: &ServerShared) -> Value {
     }
     if websocket.no_tls {
         value.insert("no_tls".to_owned(), Value::Bool(true));
+    }
+    if websocket.tls.as_ref().is_some_and(|tls| tls.map) {
+        value.insert("tls_map".to_owned(), Value::Bool(true));
     }
     if websocket.same_origin {
         value.insert("same_origin".to_owned(), Value::Bool(true));

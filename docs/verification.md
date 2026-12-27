@@ -3,6 +3,15 @@
 验证日期：2026-12-28（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.420.0（TLS verify_and_map 证书用户映射，S55）
+
+- 代码：`src/config.rs` `TlsConfig.map` 与 `parse_tls_block` 的 `verify_and_map`；`src/tls.rs` 对 map 强制客户端证书验证；`src/server.rs` 在 TCP/WebSocket TLS accept 后捕获第一张 peer certificate DER 到 `ClientShared`；CONNECT 时 users 非空且当前传输 map 启用（且非有效 NKey 分支）时调用 `authenticate_tls_map`，否则走既有认证；`x509-parser` 按 email/DNS/URI SAN、subject RFC2253 精确匹配 users，并检查 `allowed_connection_types`，映射失败不回退；`/varz.websocket` 输出 `tls_map`。
+- 测试：`tests/websocket.rs` 新增 `tls_verify_and_map_and_allowed_connection_types_match_reference_nats_server`：CA+服务器证书+alice/bob/charlie email SAN 客户端证书，官方 async-nats 对 TCP/WSS 连接，与官方 nats-server v2.15.4 Windows 进程比较 9 个 normalized events（alice/bob/charlie × TCP/WSS、无客户端证书 TCP/WSS TLS 失败、/varz tls_map/tls_verify 投影）；config 解析测试增加 verify_and_map。
+- 环境：原生 Windows（rustc/cargo 1.101.0），无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s443-runtime`。
+- 结果：库单元 60、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 21、main 0；总 **443 passed / 0 failed**；参考差分 **297 passed / 0 failed，760 normalized events**（raw2 + official async-nats 295，S40–S325、S47–S55）。fmt/clippy/release build 通过。
+- 证据：`artifacts/verification/v0.420.0/native-windows/`（all-rust-tests、fmt、clippy、release-build、native-environment）。
+- 边界：仅 email/DNS/URI SAN 与 subject RFC2253 精确匹配；未实现 go-ldap DN Equal/重排、完整 subject 多形式、optional verify、verify_cert_and_check_known_urls、TLS pinned cert/OCSP/allow_non_tls、JWT/operator/creds、TLSMap 高级/其他传输、auth callout、proxy_required、官方 filestore/集群/多账户；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.419.0（WebSocket 专属 TLS 与 INFO TLS/地址投影，S54）
 
 - 代码：`src/config.rs` `WebsocketConfig.tls` 解析 `tls { cert_file/key_file/ca_file/verify/timeout/handshake_first }`；`src/server.rs` 新增 `ServerShared.websocket_tls` 独立构建 acceptor，`websocket_client_task`/`upgrade_options` 使用 WS TLS，全局 `tls` 仅供 TCP；启动校验只在 `websocket.tls` 或 `no_tls=true` 时允许 WS 监听；`info_bytes` 对所有 WS INFO 使用 WS host/实际端口，`info_bytes_at` 按 WS/TCP 选择 active TLS，WS TLS 时输出 `tls_required` 与 `tls_available`，TCP TLS 字段保持原有全局语义。

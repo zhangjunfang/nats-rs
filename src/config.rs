@@ -4,6 +4,7 @@ use std::io;
 use std::net::{IpAddr, Ipv4Addr};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+use x509_parser::extensions::GeneralName;
 
 use crate::conf::{self, Value};
 use crate::nkey;
@@ -151,6 +152,9 @@ pub struct TlsConfig {
     pub key_file: PathBuf,
     pub ca_file: Option<PathBuf>,
     pub verify_client: bool,
+    /// `verify_and_map` enables certificate identity mapping from
+    /// email/DNS/URI SANs to a configured user.
+    pub map: bool,
     pub handshake_first: bool,
     pub timeout: Duration,
 }
@@ -631,6 +635,64 @@ impl ServerConfig {
         )
     }
 
+    pub fn tls_map_enabled(&self, is_websocket: bool) -> bool {
+        if is_websocket {
+            self.websocket
+                .as_ref()
+                .and_then(|websocket| websocket.tls.as_ref())
+                .is_some_and(|tls| tls.map)
+        } else {
+            self.tls.as_ref().is_some_and(|tls| tls.map)
+        }
+    }
+
+    /// Map a verified client certificate to a configured user using the
+    /// upstream order: email SAN, DNS SAN, URI SAN, then the subject string.
+    /// LDAP DN equality/reordering is not implemented; exact SAN identities
+    /// and the RFC2253 subject string are supported.
+    pub fn authenticate_tls_map(
+        &self,
+        certificate_der: &[u8],
+        is_websocket: bool,
+    ) -> Option<(Option<String>, PermissionsConfig)> {
+        if self.users.is_empty() {
+            return None;
+        }
+        let (_, certificate) = x509_parser::parse_x509_certificate(certificate_der).ok()?;
+        let mut emails = Vec::new();
+        let mut dns_names = Vec::new();
+        let mut uris = Vec::new();
+        if let Ok(Some(san)) = certificate.subject_alternative_name() {
+            for name in &san.value.general_names {
+                match name {
+                    GeneralName::RFC822Name(email) => emails.push(*email),
+                    GeneralName::DNSName(dns) => dns_names.push(*dns),
+                    GeneralName::URI(uri) => uris.push(*uri),
+                    _ => {}
+                }
+            }
+        }
+        let subject = certificate.subject().to_string();
+        for identity in emails
+            .into_iter()
+            .chain(dns_names)
+            .chain(uris)
+            .chain(std::iter::once(subject.as_str()))
+        {
+            if let Some(user) = self
+                .users
+                .iter()
+                .rev()
+                .find(|user| user.username == identity)
+            {
+                if connection_type_allowed(&user.allowed_connection_types, is_websocket) {
+                    return Some((Some(user.username.clone()), user.permissions.clone()));
+                }
+            }
+        }
+        None
+    }
+
     /// Username exposed by `/connz?auth=1` for the authenticated connection.
     /// Only users-list/simple username matches produce a value; token auth and
     /// unauthenticated connections have no authorized username.
@@ -941,6 +1003,7 @@ fn parse_tls_block(value: &Value) -> Result<TlsConfig, String> {
     let mut key_file: Option<PathBuf> = None;
     let mut ca_file: Option<PathBuf> = None;
     let mut verify_client = false;
+    let mut map = false;
     let mut handshake_first = false;
     let mut timeout = Duration::from_secs(2);
     for (key, value) in entries {
@@ -955,6 +1018,15 @@ fn parse_tls_block(value: &Value) -> Result<TlsConfig, String> {
                     );
                 };
                 verify_client = *flag;
+            }
+            "verify_and_map" => {
+                let Value::Bool(flag) = value else {
+                    return Err("tls.verify_and_map must be a boolean".into());
+                };
+                map = *flag;
+                if *flag {
+                    verify_client = true;
+                }
             }
             "timeout" => {
                 let duration = match value {
@@ -1002,16 +1074,20 @@ fn parse_tls_block(value: &Value) -> Result<TlsConfig, String> {
             }
             _ => {
                 return Err(format!(
-                    "unsupported tls key {key:?} (supported subset: cert_file, key_file, ca_file, verify, timeout, handshake_first)"
+                    "unsupported tls key {key:?} (supported subset: cert_file, key_file, ca_file, verify, verify_and_map, timeout, handshake_first)"
                 ));
             }
         }
+    }
+    if map {
+        verify_client = true;
     }
     Ok(TlsConfig {
         cert_file: cert_file.ok_or_else(|| "tls block requires cert_file".to_owned())?,
         key_file: key_file.ok_or_else(|| "tls block requires key_file".to_owned())?,
         ca_file,
         verify_client,
+        map,
         handshake_first,
         timeout,
     })
@@ -1597,6 +1673,7 @@ mod tests {
                         key_file: "/tmp/ws-key.pem"
                         ca_file: "/tmp/ws-ca.pem"
                         verify: true
+                        verify_and_map: true
                         timeout: "3s"
                     }
                 }
@@ -1614,6 +1691,7 @@ mod tests {
         assert_eq!(tls.key_file, PathBuf::from("/tmp/ws-key.pem"));
         assert_eq!(tls.ca_file, Some(PathBuf::from("/tmp/ws-ca.pem")));
         assert!(tls.verify_client);
+        assert!(tls.map);
         assert_eq!(tls.timeout, Duration::from_secs(3));
 
         let mut invalid = ServerConfig::default();

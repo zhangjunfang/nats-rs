@@ -49,10 +49,12 @@ fn load_private_key(path: &Path) -> io::Result<PrivateKeyDer<'static>> {
 /// Build a rustls server configuration from the v0.4 TLS subset.
 ///
 /// Supports server certificates, optional required client-certificate
-/// verification against a CA file, handshake timeout and TLS-handshake-first.
-/// Cipher suites, curves, pinned certs, OCSP, verify_and_map and deny lists
-/// are intentionally out of scope.
+/// verification against a CA file (including verify_and_map's mandatory
+/// client-certificate check), handshake timeout and TLS-handshake-first.
+/// Cipher suites, curves, pinned certs, OCSP and deny lists are intentionally
+/// out of scope.
 pub fn build_tls(config: &TlsConfig) -> io::Result<BuiltTls> {
+    let verify_client = config.verify_client || config.map;
     let certificates = load_certs(&config.cert_file)?;
     let private_key = load_private_key(&config.key_file)?;
     #[allow(deprecated)]
@@ -61,7 +63,7 @@ pub fn build_tls(config: &TlsConfig) -> io::Result<BuiltTls> {
         .with_safe_default_protocol_versions()
         .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
 
-    let server_config = if config.verify_client {
+    let server_config = if verify_client {
         let ca_path = config.ca_file.as_deref().ok_or_else(|| {
             io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -101,6 +103,6 @@ pub fn build_tls(config: &TlsConfig) -> io::Result<BuiltTls> {
         acceptor: TlsAcceptor::from(Arc::new(server_config)),
         handshake_first: config.handshake_first,
         timeout: config.timeout,
-        verify_client: config.verify_client,
+        verify_client,
     })
 }

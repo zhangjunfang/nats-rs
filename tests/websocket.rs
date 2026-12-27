@@ -11,7 +11,10 @@ use flate2::write::DeflateEncoder;
 use futures_util::StreamExt;
 use nats_rs::{RunningServer, Server, ServerConfig, TlsConfig, WebsocketConfig};
 use nkeys::KeyPair as NkeyKeyPair;
-use rcgen::{CertificateParams, DnType, ExtendedKeyUsagePurpose, KeyPair};
+use rcgen::{
+    BasicConstraints, CertificateParams, DnType, ExtendedKeyUsagePurpose, IsCa, KeyPair,
+    KeyUsagePurpose, SanType,
+};
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
@@ -138,6 +141,7 @@ async fn websocket_startup_requires_tls_or_no_tls_and_allows_compression() {
         key_file: PathBuf::from("unused-key.pem"),
         ca_file: None,
         verify_client: false,
+        map: false,
         handshake_first: false,
         timeout: Duration::from_secs(2),
     });
@@ -1420,6 +1424,7 @@ async fn official_async_nats_wss_client_uses_tls_websocket_listener() {
                 key_file: key_path,
                 ca_file: None,
                 verify_client: false,
+                map: false,
                 handshake_first: false,
                 timeout: Duration::from_secs(2),
             }),
@@ -2597,6 +2602,330 @@ websocket {{
     assert_eq!(
         candidate_events, reference_events,
         "candidate dedicated WebSocket TLS/INFO behavior differs from nats-server v2.15.4"
+    );
+
+    candidate.shutdown().await;
+    drop(reference_server);
+}
+
+struct TlsMapPki {
+    ca: PathBuf,
+    server_cert: PathBuf,
+    server_key: PathBuf,
+    alice_cert: PathBuf,
+    alice_key: PathBuf,
+    bob_cert: PathBuf,
+    bob_key: PathBuf,
+    charlie_cert: PathBuf,
+    charlie_key: PathBuf,
+}
+
+fn write_tls_map_pki(directory: &Path) -> TlsMapPki {
+    let ca_path = directory.join("ca.pem");
+    let ca_key = KeyPair::generate().unwrap();
+    let mut ca_params = CertificateParams::new(Vec::<String>::new()).unwrap();
+    ca_params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+    ca_params
+        .distinguished_name
+        .push(DnType::CommonName, "NATS Map Test CA");
+    ca_params.key_usages = vec![
+        KeyUsagePurpose::KeyCertSign,
+        KeyUsagePurpose::CrlSign,
+        KeyUsagePurpose::DigitalSignature,
+    ];
+    let ca_cert = ca_params.self_signed(&ca_key).unwrap();
+    std::fs::write(&ca_path, ca_cert.pem()).unwrap();
+
+    let server_cert = directory.join("server.pem");
+    let server_key_path = directory.join("server.key");
+    let server_key = KeyPair::generate().unwrap();
+    let mut server_params =
+        CertificateParams::new(vec!["localhost".to_owned(), "127.0.0.1".to_owned()]).unwrap();
+    server_params
+        .distinguished_name
+        .push(DnType::CommonName, "localhost");
+    server_params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
+    let server = server_params
+        .signed_by(&server_key, &ca_cert, &ca_key)
+        .unwrap();
+    std::fs::write(&server_cert, server.pem()).unwrap();
+    std::fs::write(&server_key_path, server_key.serialize_pem()).unwrap();
+
+    let write_client = |name: &str, email: &str| -> (PathBuf, PathBuf) {
+        let cert_path = directory.join(format!("{name}.pem"));
+        let key_path = directory.join(format!("{name}.key"));
+        let key = KeyPair::generate().unwrap();
+        let mut params = CertificateParams::new(Vec::<String>::new()).unwrap();
+        params.distinguished_name.push(DnType::CommonName, name);
+        params.subject_alt_names = vec![SanType::Rfc822Name(email.try_into().unwrap())];
+        params.key_usages = vec![KeyUsagePurpose::DigitalSignature];
+        params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ClientAuth];
+        let cert = params.signed_by(&key, &ca_cert, &ca_key).unwrap();
+        std::fs::write(&cert_path, cert.pem()).unwrap();
+        std::fs::write(&key_path, key.serialize_pem()).unwrap();
+        (cert_path, key_path)
+    };
+    let (alice_cert, alice_key) = write_client("alice", "alice@example.com");
+    let (bob_cert, bob_key) = write_client("bob", "bob@example.com");
+    let (charlie_cert, charlie_key) = write_client("charlie", "charlie@example.com");
+    TlsMapPki {
+        ca: ca_path,
+        server_cert,
+        server_key: server_key_path,
+        alice_cert,
+        alice_key,
+        bob_cert,
+        bob_key,
+        charlie_cert,
+        charlie_key,
+    }
+}
+
+async fn tls_map_connect_event(
+    name: &str,
+    url: String,
+    ca: &Path,
+    client_certificate: Option<(&Path, &Path)>,
+) -> Value {
+    let mut options = async_nats::ConnectOptions::new().add_root_certificates(ca.to_path_buf());
+    if let Some((certificate, key)) = client_certificate {
+        options = options.add_client_certificate(certificate.to_path_buf(), key.to_path_buf());
+    }
+    match options.connect(url).await {
+        Ok(client) => {
+            let info = client.server_info();
+            client.flush().await.expect("TLS mapped client flush");
+            json!({
+                "event": name,
+                "outcome": "ok",
+                "auth_required": info.auth_required,
+                "tls_required": info.tls_required,
+            })
+        }
+        Err(error) => json!({
+            "event": name,
+            "outcome": format!("{:?}", error.kind()),
+        }),
+    }
+}
+
+async fn tls_map_scenario(
+    tcp_port: u16,
+    websocket_port: u16,
+    monitor_port: u16,
+    pki: &TlsMapPki,
+) -> Vec<Value> {
+    let mut events = vec![
+        tls_map_connect_event(
+            "tcp_alice",
+            format!("tls://localhost:{tcp_port}"),
+            &pki.ca,
+            Some((&pki.alice_cert, &pki.alice_key)),
+        )
+        .await,
+        tls_map_connect_event(
+            "tcp_bob",
+            format!("tls://localhost:{tcp_port}"),
+            &pki.ca,
+            Some((&pki.bob_cert, &pki.bob_key)),
+        )
+        .await,
+        tls_map_connect_event(
+            "tcp_charlie",
+            format!("tls://localhost:{tcp_port}"),
+            &pki.ca,
+            Some((&pki.charlie_cert, &pki.charlie_key)),
+        )
+        .await,
+        tls_map_connect_event(
+            "wss_alice",
+            format!("wss://localhost:{websocket_port}"),
+            &pki.ca,
+            Some((&pki.alice_cert, &pki.alice_key)),
+        )
+        .await,
+        tls_map_connect_event(
+            "wss_bob",
+            format!("wss://localhost:{websocket_port}"),
+            &pki.ca,
+            Some((&pki.bob_cert, &pki.bob_key)),
+        )
+        .await,
+        tls_map_connect_event(
+            "wss_charlie",
+            format!("wss://localhost:{websocket_port}"),
+            &pki.ca,
+            Some((&pki.charlie_cert, &pki.charlie_key)),
+        )
+        .await,
+        tls_map_connect_event(
+            "tcp_no_client_certificate",
+            format!("tls://localhost:{tcp_port}"),
+            &pki.ca,
+            None,
+        )
+        .await,
+        tls_map_connect_event(
+            "wss_no_client_certificate",
+            format!("wss://localhost:{websocket_port}"),
+            &pki.ca,
+            None,
+        )
+        .await,
+    ];
+    let varz = http_json(monitor_port, "/varz").await;
+    events.push(json!({
+        "event": "monitor_projection",
+        "websocket_tls_map": varz["websocket"]["tls_map"],
+        "websocket_no_tls_present": varz["websocket"].get("no_tls").is_some(),
+        "top_tls_verify": varz["tls_verify"],
+    }));
+    events
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn tls_verify_and_map_and_allowed_connection_types_match_reference_nats_server() {
+    let reference_client_port = free_port();
+    let reference_websocket_port = free_port();
+    let reference_monitor_port = free_port();
+    let candidate_client_port = free_port();
+    let candidate_websocket_port = free_port();
+    let candidate_monitor_port = free_port();
+    let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("tls-map-differential-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let pki = write_tls_map_pki(&directory);
+    let config_path = |path: &Path| path.to_string_lossy().replace('\\', "/");
+    let ca_text = config_path(&pki.ca);
+    let server_cert_text = config_path(&pki.server_cert);
+    let server_key_text = config_path(&pki.server_key);
+    let config_template = |client_port: u16, websocket_port: u16, monitor_port: u16| {
+        format!(
+            r#"host: "127.0.0.1"
+port: {client_port}
+http_port: {monitor_port}
+tls {{
+  cert_file: "{server_cert_text}"
+  key_file: "{server_key_text}"
+  ca_file: "{ca_text}"
+  verify_and_map: true
+}}
+websocket {{
+  host: "127.0.0.1"
+  port: {websocket_port}
+  tls {{
+    cert_file: "{server_cert_text}"
+    key_file: "{server_key_text}"
+    ca_file: "{ca_text}"
+    verify_and_map: true
+  }}
+}}
+authorization {{
+  users: [
+    {{ user: "alice@example.com", allowed_connection_types: ["STANDARD", "WEBSOCKET"] }}
+    {{ user: "bob@example.com", allowed_connection_types: ["WEBSOCKET"] }}
+    {{ user: "charlie@example.com", allowed_connection_types: ["STANDARD"] }}
+  ]
+}}
+"#
+        )
+    };
+    let candidate_config_path = directory.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(
+            candidate_client_port,
+            candidate_websocket_port,
+            candidate_monitor_port,
+        ),
+    )
+    .unwrap();
+    let mut candidate_config = ServerConfig::default();
+    candidate_config
+        .load_config_file(&candidate_config_path)
+        .unwrap();
+    let candidate = Server::start(candidate_config)
+        .await
+        .expect("start candidate TLS map server");
+    let candidate_events = tls_map_scenario(
+        candidate.addr().port(),
+        candidate.websocket_addr().unwrap().port(),
+        candidate.monitor_addr().unwrap().port(),
+        &pki,
+    )
+    .await;
+    for (index, expected) in [
+        ("tcp_alice", true),
+        ("tcp_bob", false),
+        ("tcp_charlie", true),
+        ("wss_alice", true),
+        ("wss_bob", true),
+        ("wss_charlie", false),
+        ("tcp_no_client_certificate", false),
+        ("wss_no_client_certificate", false),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert_eq!(
+            candidate_events[index]["event"], expected.0,
+            "unexpected event order"
+        );
+        assert_eq!(
+            candidate_events[index]["outcome"] == "ok",
+            expected.1,
+            "unexpected TLS map outcome: {}",
+            candidate_events[index]
+        );
+    }
+    assert_eq!(candidate_events[8]["websocket_tls_map"], true);
+    assert_eq!(candidate_events[8]["websocket_no_tls_present"], false);
+    assert_eq!(candidate_events[8]["top_tls_verify"], true);
+
+    let Some(reference) = std::env::var_os("NATS_RS_REFERENCE_BIN") else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping TLS map reference diff");
+        candidate.shutdown().await;
+        let _ = std::fs::remove_dir_all(&directory);
+        return;
+    };
+    let reference = PathBuf::from(reference);
+    assert!(
+        reference.is_file(),
+        "missing reference binary {reference:?}"
+    );
+    let reference_config_path = directory.join("reference.conf");
+    std::fs::write(
+        &reference_config_path,
+        config_template(
+            reference_client_port,
+            reference_websocket_port,
+            reference_monitor_port,
+        ),
+    )
+    .unwrap();
+    let child = Command::new(&reference)
+        .arg("-c")
+        .arg(&reference_config_path)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("spawn reference nats-server");
+    let mut reference_server = ReferenceServer { child, directory };
+    wait_for_port(reference_client_port, Some(&mut reference_server.child)).await;
+    wait_for_port(reference_websocket_port, Some(&mut reference_server.child)).await;
+    wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+    let reference_events = tls_map_scenario(
+        reference_client_port,
+        reference_websocket_port,
+        reference_monitor_port,
+        &pki,
+    )
+    .await;
+    assert_eq!(
+        candidate_events, reference_events,
+        "candidate TLS verify_and_map behavior differs from nats-server v2.15.4"
     );
 
     candidate.shutdown().await;

@@ -177,6 +177,7 @@ fn config_from_cli(cli: Cli) -> io::Result<ServerConfig> {
             key_file,
             ca_file,
             verify_client: cli.tlsverify || previous.as_ref().is_some_and(|tls| tls.verify_client),
+            map: previous.as_ref().is_some_and(|tls| tls.map),
             handshake_first: previous.as_ref().is_some_and(|tls| tls.handshake_first),
             timeout: previous
                 .map(|tls| tls.timeout)

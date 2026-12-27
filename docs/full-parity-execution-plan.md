@@ -2,12 +2,19 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.419.0）
+## 已验证基线（v0.420.0）
 
-- Rust 测试 **442** 通过；参考差分 **296** 测试 / **751** normalized events；官方 async-nats harness **294** 个，S40–S325、S47–S54。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
+- Rust 测试 **443** 通过；参考差分 **297** 测试 / **760** normalized events；官方 async-nats harness **295** 个，S40–S325、S47–S55。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
 - 官方 reference 固定 nats-server v2.15.4 Windows 原生 exe，SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`。
-- 原生 Windows 干净证据在 `artifacts/verification/v0.419.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s442-runtime`；无 WSL/Kiri）。
+- 原生 Windows 干净证据在 `artifacts/verification/v0.420.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s443-runtime`；无 WSL/Kiri）。
 - v0.413.1 仅修复 v0.413.0 托管 CI 暴露的既有 background push 持久化测试竞态（ack_wait 250ms→2s，快照轮询上限 10s→15s），生产代码不变；能力边界与 S48 里程碑相同。
+
+### 里程碑（S55，TLS verify_and_map 证书用户映射）
+
+- **目标**：实现客户端证书到 users 的 `verify_and_map` 基础子集，支持 TCP/WSS、allowed_connection_types 组合与 /varz tls_map；不实现完整 LDAP DN/高级 TLS。
+- **实现**：`TlsConfig.map` + `parse_tls_block` 的 verify_and_map；rustls peer cert 捕获到 `ClientShared`；`authenticate_tls_map` 使用 x509-parser 按 email/DNS/URI SAN、subject RFC2253 匹配 users；NKey 优先、失败无回退；websocket varz tls_map。
+- **验证**：新增 1 个 websocket 集成（CA+三张客户端证书，官方 async-nats 与官方 nats-server v2.15.4 进程 9 events：TCP/WSS alice/bob/charlie、无证书、varz）；总 443、ref 297/760、55 场景/275 图。
+- **边界**：仅 SAN 与 RFC2253 subject 精确匹配；LDAP DN Equal/重排、optional verify、pinned cert/OCSP/allow_non_tls、JWT/operator/其他传输/官方 filestore/集群未实现；**1.0 未达到**。
 
 ### 里程碑（S54，WebSocket 专属 TLS 与 INFO TLS/地址投影）
 
