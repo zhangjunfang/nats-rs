@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.423.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.424.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -134,6 +134,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 | S56 TLS verify optional 与 INFO tls_verify | `server/opts.go:parseTLS verify optional`；`server/opts.go:GenTLSConfig VerifyClientCertIfGiven`；`server/client.go:generateClientInfoJSON` 不覆盖 TLSVerify；`server/monitor.go:Varz.TLSVerify` | `src/config.rs:TlsConfig.verify_optional/parse_tls_block`；`src/tls.rs:build_tls allow_unauthenticated`；`src/server.rs:info_bytes_at` 全局 tls_verify | `tests/websocket.rs` 22 集成（两模式 TCP/WSS 无证书/有效/rogue + /varz，共 14 events 官方进程差分）；config 解析测试扩展 | 14 events 全一致：global optional/WS required 与 global required/WS optional 两模式下 TCP/WSS 证书矩阵、INFO 的 tls_required/tls_available、/varz tls_verify | **部分对齐**：optional 仅 TLS 链校验不映射用户；verify_cert_and_check_known_urls/pin/OCSP/allow_non_tls、optional+required 冲突校验、JWT/operator/高级 TLS 未实现 |
 | S57 TLS pinned_certs 证书公钥固定 | `server/opts.go:parseTLS pinned_certs`；`server/server.go:validatePinnedCerts`；`server/auth.go:matchesPinnedCert`；`server/client.go:doTLSHandshake`；`server/monitor.go:WebsocketOptsVarz.TLSPinnedCerts` | `src/config.rs:TlsConfig.pinned_certs/parse_tls_block`；`src/tls.rs:pinned_certificate_matches`；`src/server.rs:client_task` TCP pin 检查、`websocket_varz_json` tls_pinned_certs | `tests/websocket.rs` 23 集成（alice/bob SPKI pin、全局 pin=alice/WS pin=bob、7 events 官方进程差分）；config 解析测试扩展 | 7 events 全一致：TCP alice 命中/bob pin 不命中/无证书失败、WSS alice/bob 成功/无证书失败、/varz tls_pinned_certs 与 tls_verify | **部分对齐**：仅第一张证书 SPKI SHA256；无动态 reload/OCSP/verify_cert_and_check_known_urls/中间证书 pin；WSS 入站 pin 按上游实测不执行；JWT/operator/其他传输未实现 |
 | S58 TLS allow_non_tls 共用 TCP 监听 | `server/opts.go:allow_non_tls`；`server/server.go:createClient` 首字节 0x16 嗅探、Info TLSRequired/TLSAvailable、handshake_first 覆盖；`monitor.go:Varz.TLSRequired` | `src/config.rs:ServerConfig.allow_non_tls`；`src/server.rs:info_bytes_at` TCP TLS 可选标志、`client_task` `TcpStream::peek` 分流/used_tls、`varz_json` | `tests/websocket.rs` 24 集成（allow_non_tls=true 明文/TLS/错误 CA + /varz，4 events 官方进程差分）；config 标量测试增加 allow_non_tls | 4 events 全一致：明文 nats:// 成功且 INFO tls_required=false/tls_available=true、正确 root TLS 成功、错误 root TLS 失败、/varz tls_required/tls_verify 省略 | **部分对齐**：仅 TCP 首字节 0x16 分流；未实现 PROXY protocol/TLS First fallback/其他 listener/高级 TLS；TLS pin 仅 TLS 路径；handshake_first 强制 TLS；JWT/operator/其他传输未实现 |
+| S59 TLS handshake_first auto/fallback 与首包等待 | `server/opts.go:parseTLS` 的 `handshake_first`/`first`/`immediate` 取值；`server/const.go` `DEFAULT_TLS_HANDSHAKE_FIRST_FALLBACK_DELAY=50ms`；`server/server.go:createClient` 的 tlsFirst、TLSHandshakeFirstFallback 首包等待、INFO 重建；`Info.TLSAvailable` 保留 | `src/config.rs:parse_tls_block/parse_duration/TlsConfig.handshake_first_fallback`；`src/tls.rs:BuiltTls.handshake_first_fallback`；`src/server.rs:info_bytes_at tls_first_override`、`client_task` fallback peek/INFO 重建、`accept_client_tls` | `tests/websocket.rs` 25 集成（allow_non_tls=true + handshake_first auto：TLS-first、fallback 后 legacy TLS、fallback 后明文、错误 CA，4 events 官方进程差分）；config 单元测试覆盖取值/时长/小数 | 4 events 全一致：TLS-first 成功且 INFO tls_required=true/tls_available=true；fallback 后 legacy TLS 成功且 false/true；fallback 后明文成功且 false/true；错误 CA TLS-first 失败 | **部分对齐**：仅 TCP 客户端 listener；无 PROXY protocol、leaf/其他 listener 的 TLS-first fallback、高级 TLS；pin 仅全局 TCP；不是完整 1:1 |
 
 ## 逐场景证据索引
 
@@ -814,13 +815,21 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - 验证：`tests/websocket.rs` 23→24 集成（allow_non_tls=true：明文、正确 root CA TLS、错误 root CA TLS、/varz，共 4 normalized events 与官方 nats-server v2.15.4 进程一致）；config 标量测试增加 allow_non_tls；库单元 60、总 446、参考差分 300/785；原生 Windows 全量通过，使用全新工作区干净 TEMP/TMP，无 WSL/Kiri。
 - 明确差异：仅 TCP 首字节 0x16 分流；未实现 PROXY protocol、handshake-first fallback 延迟、TLS 版本/密码套件、其他 listener/高级 TLS、JWT/operator/证书高级路径；pin 仅在 TLS 路径；handshake_first 强制 TLS；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
 
+### S59
+
+- 上游：`server/opts.go:parseTLS` 接受 bool/`on`/`off`/`auto`/`auto_fallback`/duration；`DEFAULT_TLS_HANDSHAKE_FIRST_FALLBACK_DELAY=50ms`；`server/server.go:createClient` 的 `tlsFirst`、`TLSHandshakeFirstFallback` 首包等待、超时恢复 `orgInfoTLSReq`/重建 INFO、`allow_non_tls` 嗅探；`Info.TLSAvailable` 在 `tls && !TLSRequired` 初始化后不被 TLS-first 覆盖。
+- Rust：`src/config.rs::TlsConfig.handshake_first_fallback` 与 `parse_tls_block`/`parse_duration`；`src/tls.rs::BuiltTls.handshake_first_fallback`；`src/server.rs::info_bytes_at` 的 `tls_first_override`、`info_bytes` 的异步 connect-info 非覆盖语义、`client_task` 的 fallback `peek` 等待与 INFO 重建、`accept_client_tls`。
+- 图与说明：[S59-tls-handshake-first-fallback.md](scenarios/S59-tls-handshake-first-fallback.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
+- 验证：`tests/websocket.rs` 24→25 集成（`allow_non_tls: true` + `handshake_first: auto`：TLS-first、fallback 后 legacy TLS、fallback 后明文、错误 CA，共 4 normalized events 与官方 nats-server v2.15.4 进程一致）；config 单元测试覆盖 bool/on/off/auto/auto_fallback/显式时长/符号/非法值，`parse_duration` 支持小数单位；库单元 60→61、总 448、参考差分 301/789；原生 Windows 全量通过，使用全新工作区干净 TEMP/TMP，无 WSL/Kiri。
+- 明确差异：仅 TCP 客户端 listener 的 handshake-first fallback；未实现 PROXY protocol、WebSocket/MQTT/leaf/gateway 的 TLS-first/fallback、TLS 版本/密码套件、其他 listener/高级 TLS、JWT/operator/证书高级路径；pin 仅在 TLS 路径；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
+
 ## 非场景性的版本追踪
 
 | 要求 | 实现/证据 |
 |---|---|
-| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.423.0`；`VERSION` 文件同步为 `0.423.0` |
+| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.424.0`；`VERSION` 文件同步为 `0.424.0` |
 | 上游目标版本 | `TARGET_NATS_VERSION="2.15.4"`，`INFO.version="2.15.4"` |
-| Git 标签 | `v0.423.0`（v0.1.0 至 v0.422.0 历史标签保留） |
+| Git 标签 | `v0.424.0`（v0.1.0 至 v0.423.0 历史标签保留） |
 | 变更记录 | [CHANGELOG.md](../CHANGELOG.md) |
 | 文档同步检查 | `scripts/check-version.sh` 校验 Cargo/VERSION/CHANGELOG/文档存在同一版本 |
 | 干净环境证据 | [verification.md](verification.md)；`artifacts/verification/v0.54.0/`；旧版本证据保留于各自版本目录 |
@@ -2177,4 +2186,5 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S56 图表补充（v0.421.0 TLS verify optional 与 INFO）**：新增 [S56 TLS verify optional 与 WebSocket INFO](scenarios/S56-tls-optional-verify-and-info.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 55→56、图 275→280；真实新增 websocket 集成 1。
 - **S57 图表补充（v0.422.0 TLS pinned_certs）**：新增 [S57 TLS pinned_certs 证书公钥固定](scenarios/S57-tls-pinned-certs.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 56→57、图 280→285；真实新增 websocket 集成 1。
 - **S58 图表补充（v0.423.0 TLS allow_non_tls）**：新增 [S58 TLS allow_non_tls](scenarios/S58-tls-allow-non-tls.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 57→58、图 285→290；真实新增 websocket 集成 1。
-- **当前验证基线**：`nats-rs 0.423.0`；Rust 总 **446 passed / 0 failed**；参考差分 **300 passed / 0 failed，785 normalized events**（raw2 + official async-nats 298，S40–S325、S47–S58）；58 场景 / 290 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 52162558734 与标签 `v0.423.0` run 52162565244 均成功；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。
+- **S59 图表补充（v0.424.0 TLS handshake_first auto/fallback）**：新增 [S59 TLS handshake_first auto/fallback](scenarios/S59-tls-handshake-first-fallback.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 58→59、图 290→295；真实新增 websocket 集成 1。
+- **当前验证基线**：`nats-rs 0.424.0`；Rust 总 **448 passed / 0 failed**；参考差分 **301 passed / 0 failed，789 normalized events**（raw2 + official async-nats 299，S40–S325、S47–S59）；59 场景 / 295 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI 结果在版本记录后更新；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。

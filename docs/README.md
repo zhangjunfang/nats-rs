@@ -75,6 +75,7 @@
 | S56 | TLS verify: "optional"：客户端证书可选校验、required/optional 冲突校验、TCP/WSS 矩阵、WS INFO tls_verify 全局语义、/varz tls_verify | [S56](scenarios/S56-tls-optional-verify-and-info.md) | v0.421.0 TLS 子集；官方 async-nats 与官方 nats-server v2.15.4 进程 14 events（两模式）差分通过；optional 不自动映射用户、高级 TLS/证书 pin/OCSP 未实现 |
 | S57 | TLS pinned_certs：64 hex SPKI SHA256 配置、全局 TCP pin 校验、WebSocket tls_pinned_certs /varz 投影；WSS pin 按上游不执行 | [S57](scenarios/S57-tls-pinned-certs.md) | v0.422.0 TLS 子集；官方 async-nats 与官方 nats-server v2.15.4 进程 7 events 差分通过；仅第一张证书 SPKI、无动态 reload/OCSP/其他传输 |
 | S58 | TLS allow_non_tls：明文/TLS 共用 TCP 端口、首字节 0x16 分流、INFO tls_required/tls_available、/varz 省略 tls_required；handshake_first 覆盖 | [S58](scenarios/S58-tls-allow-non-tls.md) | v0.423.0 TLS 子集；官方 async-nats 与官方 nats-server v2.15.4 进程 4 events 差分通过；仅 TCP 首字节分流、无 PROXY protocol/fallback/高级 TLS |
+| S59 | TLS handshake_first：auto/auto_fallback/显式时长与 50ms 默认 fallback；TLS-first 与 legacy TLS/明文共存；allow_non_tls 组合 INFO 标记 | [S59](scenarios/S59-tls-handshake-first-fallback.md) | v0.424.0 TLS 子集；官方 async-nats 与官方 nats-server v2.15.4 进程 4 events 差分通过；仅 TCP、无 PROXY protocol/其他 listener/高级 TLS |
 
 ## 每份场景文档的图
 
@@ -90,11 +91,11 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 
 ## 当前版本
 
-- Rust 包/标签：`v0.423.0`
+- Rust 包/标签：`v0.424.0`
 - 行为目标：`nats-server v2.15.4`
 - 上游提交：`0045630c9d65e23d6173642b071d4c5d78d0de87`
 - INFO 中 `version` 字段：`2.15.4`，表示该协议兼容目标；Rust 产物版本由 `nats-rs --version` 报告。
-- 当前增量 v0.423.0（S58）：`ServerConfig.allow_non_tls` 与配置解析；TCP INFO 在 allow_non_tls 且非 handshake_first 时 `tls_required` 省略、`tls_available=true`，`tls_verify` 仍取全局 TLS；`client_task` 发送初始 INFO 后通过 `TcpStream::peek` 窥探首字节，0x16 走 TLS acceptor，否则走明文 split；`used_tls` 控制 pin 检查（明文不执行 TLS pin）；`handshake_first` 仍强制 TLS 并在 INFO 输出 required。`/varz.tls_required` 在 allow_non_tls=true 时省略。官方 async-nats 与官方 nats-server v2.15.4 进程 4 events 差分通过（明文成功、正确根 CA TLS 成功、错误 CA TLS 失败、/varz）。WebSocket 23→24，总 Rust 446，参考差分 300/785，58 场景/290 图。仅原生Windows/官方Windows exe，无WSL/Kiri。仅 TCP 首字节识别；PROXY protocol/TLS First fallback/高级 TLS/证书 pin 仅全局 TCP、WebSocket 入站 pin 不执行、JWT/operator/其他传输、官方 filestore/集群/多账户等 P0 未实现；**1.0 未达到**。依据、边界与计数见 [CHANGELOG](../CHANGELOG.md)、[就绪评估](release-1.0-readiness.md) 与 [追踪索引](traceability.md)。
+- 当前增量 v0.424.0（S59）：`tls.handshake_first` 支持 bool、`on`/`off`、`auto`/`auto_fallback`（50ms 默认）和显式 Go duration；`parse_duration` 支持小数单位。`client_task` 在 fallback 延迟内 `peek` 等待客户端数据：收到数据走 TLS-first 并在 TLS 后队列发送 INFO；超时则用 `tls_first_override=false` 重建 INFO、发送明文 INFO 并继续 `allow_non_tls` 首字节嗅探。`allow_non_tls` 下 TLS-first 成功 INFO 同时输出 `tls_required=true` 与 `tls_available=true`（上游只覆盖 TLSRequired，不清除 TLSAvailable）；异步 connect-info INFO 使用原始 TLS 标记。官方 async-nats 与官方 nats-server v2.15.4 进程 4 events 差分通过（TLS-first、fallback 后 legacy TLS、fallback 后明文、错误 CA）。库单元 60→61、WebSocket 24→25，总 Rust 448，参考差分 301/789，59 场景/295 图。仅原生Windows/官方Windows exe，无WSL/Kiri。仅 TCP 客户端 listener；PROXY protocol、WebSocket/MQTT/leaf/gateway TLS-first、高级 TLS/证书 pin 仅全局 TCP、WebSocket 入站 pin 不执行、JWT/operator/其他传输、官方 filestore/集群/多账户等 P0 未实现；**1.0 未达到**。依据、边界与计数见 [CHANGELOG](../CHANGELOG.md)、[就绪评估](release-1.0-readiness.md) 与 [追踪索引](traceability.md)。
 - 历史逐版本 File consumer、retention、WorkQueue 与快照改动及边界以 [CHANGELOG](../CHANGELOG.md) 和各版验证证据为准；当前基线见文首版本与 [traceability.md](traceability.md)。
 - v0.1.0 至 v0.51.0 的场景文档与验证证据仍在仓库历史及各自 `artifacts/verification/` 目录中保留。
 - 未实现范围与后续轮次计划见[验证与覆盖边界](verification.md#未实现范围)。

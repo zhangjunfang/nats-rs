@@ -3,6 +3,15 @@
 验证日期：2026-12-28（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.424.0（TLS handshake_first auto/fallback 与首包等待，S59）
+
+- 代码：`src/config.rs` `TlsConfig.handshake_first_fallback`、`parse_tls_block` 的 bool/`on`/`off`/`auto`/`auto_fallback`/duration 解析、`parse_duration` 支持 Go 风格小数单位；`src/tls.rs` `BuiltTls.handshake_first_fallback`；`src/server.rs` `info_bytes`/`info_bytes_at` 的 `tls_first_override`（初始 TLS-first INFO 覆盖 TLSRequired，异步 connect-info 与 fallback 超时 INFO 不覆盖）、`client_task` 的 fallback `peek` 首包等待与超时 INFO 重建、`accept_client_tls` 辅助函数。
+- 测试：`tests/websocket.rs` 新增 `handshake_first_fallback_matches_reference_nats_server`：配置 `allow_non_tls: true` + `handshake_first: auto`，官方 async-nats 以 `tls_first()` 连接、默认 `tls://` 等待 fallback 后升级、`nats://` 明文连接与错误根 CA 的 TLS-first 连接，与官方 nats-server v2.15.4 Windows 进程比较 4 个 normalized events（TLS-first 成功且 INFO tls_required=true/tls_available=true、fallback 后 legacy TLS 成功且 false/true、fallback 后明文成功且 false/true、错误 CA 失败）；config 单元测试 `tls_handshake_first_parses_auto_fallback_and_durations` 覆盖 bool/on/off/auto/auto_fallback/`300ms`/`1.5s`/`+250ms`/`-250ms`/非法字符串。
+- 环境：原生 Windows（rustc/cargo 1.101.0），无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s448-runtime`。
+- 结果：库单元 61、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 25、main 0；总 **448 passed / 0 failed**；参考差分 **301 passed / 0 failed，789 normalized events**（raw2 + official async-nats 299，S40–S325、S47–S59）。fmt/clippy/release build 通过。
+- 证据：`artifacts/verification/v0.424.0/native-windows/`（all-rust-tests、fmt、clippy、release-build、native-environment）。
+- 边界：仅 TCP 客户端 listener 的 handshake-first fallback；PROXY protocol、WebSocket/MQTT/leaf/gateway 的 TLS-first/fallback、TLS 版本/密码套件策略、其他 listener/高级 TLS、证书 pin 仅全局 TCP、WSS 入站 pin 不执行、JWT/operator/证书高级路径、官方 filestore/集群/多账户/热重载未实现；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.423.0（TLS allow_non_tls 明文/TLS 共用 TCP 监听，S58）
 
 - 代码：`src/config.rs` `ServerConfig.allow_non_tls` 与标量解析；`src/server.rs` `info_bytes_at` 的 TCP 可选 TLS 标记（allow_non_tls 且非 handshake_first 时 tls_required 省略、tls_available=true）、`client_task` 发送 INFO 后 `TcpStream::peek` 首字节 0x16 分流 TLS acceptor/明文 split、`used_tls` 门禁 pin 检查；`handshake_first` 强制 TLS；`varz_json` 在 allow_non_tls 下省略顶层 tls_required。

@@ -1,6 +1,6 @@
-# 架构与并发模型（v0.423.0）
+# 架构与并发模型（v0.424.0）
 
-> 当前增量为 v0.423.0（S58）：顶层 `allow_non_tls` 让 TCP 监听器同时接受明文与 TLS；连接发送初始 INFO 后通过 `TcpStream::peek` 窥探首字节，`0x16` 进入 TLS acceptor，否则明文 split。TCP INFO 在 allow_non_tls 且非 handshake_first 时 `tls_required` 省略、`tls_available=true`；`tls_verify` 仍取全局 TLS；`used_tls` 控制 pin 检查，明文不执行 TLS pin。`handshake_first` 仍强制 TLS；`/varz.tls_required` 在 allow_non_tls 下省略。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
+> 当前增量为 v0.424.0（S59）：`tls.handshake_first` 支持 bool、`on`/`off`、`auto`/`auto_fallback`（50ms 默认）和显式 Go duration；`client_task` 在 fallback 延迟内以 `peek` 等待客户端数据，收到数据走 TLS-first 并在 TLS 后发送 INFO，超时则用 `tls_first_override=false` 重建 INFO、发送明文 INFO 并继续 `allow_non_tls` 首字节嗅探。`allow_non_tls` 下 TLS-first 成功 INFO 同时输出 `tls_required=true` 与 `tls_available=true`（上游只覆盖 TLSRequired，不清除 TLSAvailable）；异步 connect-info INFO 使用原始 TLS 标记。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
 
 ## 模块
 
@@ -8,14 +8,14 @@
 |---|---|
 | `src/main.rs` | 解析 `-a/-p/-n/--max_payload/--max_control_line/--max_connect_line/-c/--user/--pass/--auth`；配置文件作为基础，再应用 CLI 覆盖；等待 Ctrl-C/SIGTERM。 |
 | `src/conf.rs` | 递归下降配置解析器：map/array/引号字符串/数字/布尔、注释，产出 `Value`。 |
-| `src/config.rs` | `ServerConfig` 默认值与归一化；`allow_non_tls`；`authorization { users/default_permissions/timeout }`（users 数组支持 `nkey` 与 `allowed_connection_types`）；用户/NKey 认证与传输限制、`TlsConfig.verify_optional`/`pinned_certs`/`map`/`verify_and_map`、`tls_map_enabled`/`authenticate_tls_map`；WS 配置与认证覆盖；权限 allow/deny；`websocket/ws` 配置子集解析（含专属 `tls` 块）。 |
+| `src/config.rs` | `ServerConfig` 默认值与归一化；`allow_non_tls`；`authorization { users/default_permissions/timeout }`（users 数组支持 `nkey` 与 `allowed_connection_types`）；用户/NKey 认证与传输限制、`TlsConfig.verify_optional`/`pinned_certs`/`map`/`verify_and_map`/`handshake_first_fallback`、`tls_map_enabled`/`authenticate_tls_map`；WS 配置与认证覆盖；权限 allow/deny；`websocket/ws` 配置子集解析（含专属 `tls` 块）。 |
 | `src/nkey.rs` | NKey 辅助：每连接 15 字符无填充 base64url nonce（11 字节随机），U 类型公钥校验（`nkeys 0.4.5`），nonce Ed25519 签名验证（base64url-no-pad 优先、标准 base64 回退）。 |
 | `src/tls.rs` | 用 rustls 从 PEM 证书/私钥与可选客户端 CA 构建 `BuiltTls`；支持 required/optional/none 客户端认证、verify_and_map、pinned_certs SPKI SHA256 匹配（第一张 peer certificate）、握手超时与 handshake-first 标志。 |
 | `src/protocol.rs` | 控制行到 `Command` 的纯函数解析；`parse_size` 与上游同样只接受 1..9 位十进制数字。 |
 | `src/subject.rs` | 订阅主题、字面发布主题校验（含 `*`、`>` 的整 token 规则）。 |
 | `src/sublist.rs` | 主题 token trie（`next`/`pwc`/`fwc`/`psubs`/按队列名分组的 `qsubs`）；literal subject front cache、count/inserts/removes/matches/cache_hits/genid、`SublistStats`、单条/批量移除的缓存失效。 |
 | `src/websocket.rs` | RFC 6455 HTTP Upgrade 握手、Sec-WebSocket-Accept、HTTP 错误响应、Nats-No-Masking、Origin 解析与 same_origin/allowed_origins 校验、101 自定义响应头、Cookie 头解析（`Upgraded.cookies`）、permessage-deflate 协商与 flate2 压缩/解压（无上下文接管，压缩上限 `min(max_payload*8,64MiB)`/解压上限 max_payload）、读帧校验/解掩码/分片、Ping/Pong/Close 控制帧、未掩码二进制写帧；入/出站 duplex 泵与 WsIo 启停。 |
-| `src/server.rs` | TCP/WebSocket 监听、连接任务与传输升级；全局 `ServerShared.tls` 与独立 `websocket_tls`；`allow_non_tls` 时 `client_task` 以 peek 首字节分流 TLS/明文，`used_tls` 控制 peer cert/pin/INFO 行为；全局 TCP 路径执行 pinned_certs 校验；CONNECT 时执行 users + TLS map 映射；保留连接类型限制/权限/keepalive/路由/监控；`info_bytes_at` 按 allow_non_tls 输出 tls_required/tls_available，tls_verify 取全局 TLS；`websocket_varz_json` 输出 `tls_map`/`tls_pinned_certs`；`websocket_accept_loop`/`websocket_client_task`/`register_client`/`run_client_session`。 |
+| `src/server.rs` | TCP/WebSocket 监听、连接任务与传输升级；全局 `ServerShared.tls` 与独立 `websocket_tls`；`allow_non_tls` 时 `client_task` 以 peek 首字节分流 TLS/明文，`used_tls` 控制 peer cert/pin/INFO 行为；`handshake_first_fallback` 时 `peek` 等待首包，超时以 `tls_first_override=false` 重建 INFO 后进入 legacy 路径；全局 TCP 路径执行 pinned_certs 校验；CONNECT 时执行 users + TLS map 映射；保留连接类型限制/权限/keepalive/路由/监控；`info_bytes_at` 按 allow_non_tls/tls_first_override 输出 tls_required/tls_available，tls_verify 取全局 TLS；`websocket_varz_json` 输出 `tls_map`/`tls_pinned_certs`；`accept_client_tls`/`websocket_accept_loop`/`websocket_client_task`/`register_client`/`run_client_session`。 |
 
 ## 运行时结构
 
@@ -101,7 +101,7 @@ Arc<ServerShared>
 | `client.perms.pub.allow/deny` / `pubAllowedWithResp` | `SubjectPermission::allows_publish` + `subject_matches_filter` |
 | `client.canSubscribeInternal` / `MatchFilter` | `PermissionsConfig::allows_subscribe` + `filter_covers` |
 | `client.mperms/checkDenySub` | `PermissionsConfig::denies_delivery`，在 `State::deliver` 中检查 |
-| `opts.TLSConfig` / `TLSHandshakeFirst` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,timeout}` |
+| `opts.TLSConfig` / `TLSHandshakeFirst` / `TLSHandshakeFirstFallback` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,handshake_first_fallback,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
 ## active ephemeral push 与 inactive 删除（S230）
@@ -505,10 +505,12 @@ Arc<ServerShared>
   会重新认证并替换权限快照，旧订阅已按上游顺序清除。
 - **配置语法**：`conf.rs` 支持嵌套 map/array、单双引号、注释、整数/浮点数/布尔；
   不支持变量、include、env 插值、继承、reload。
-- **TLS**：支持客户端端口 TLS（默认顺序与 handshake-first）、mTLS CA 校验、握手超时与失败关闭；
-  不支持 `allow_non_tls`/`tls_available`、`verify: optional`、`verify_and_map`、自定义 cipher/curve、
-  pinned certs、OCSP/CRL、route/leaf/gateway/websocket TLS、证书热重载。TLS 协议栈使用 rustls，
-  不保证与 Go crypto/tls 协商完全相同的 cipher suite 或握手字节。
+- **TLS**：支持客户端端口 TLS（默认顺序与 handshake-first，含 `auto`/fallback 与显式时长）、
+  mTLS CA 校验、握手超时与失败关闭、`allow_non_tls` 明文/TLS 共用监听、`verify: optional`、
+  `verify_and_map`（email/DNS/URI SAN）、`pinned_certs`（第一张 peer cert SPKI SHA256）；
+  不支持 PROXY protocol、自定义 cipher/curve、OCSP/CRL、`verify_cert_and_check_known_urls`、
+  route/leaf/gateway TLS、WebSocket 专属 TLS 高级选项与 WSS 入站 pin、证书热重载。TLS 协议栈
+  使用 rustls，不保证与 Go crypto/tls 协商完全相同的 cipher suite 或握手字节。
 - **监控 HTTP**：只支持明文 HTTP 的 `/healthz`（默认 ok；自 v0.22 支持 7 个布尔查询参数的
   ParseBool 校验、stream/consumer 关系 400 JSON、JS 开启时 default account `$G` 与内存 stream
  的 404 错误投影、details 错误结构）、`/varz` 声明字段子集、`/connz` 默认列表与

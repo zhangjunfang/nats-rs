@@ -2,12 +2,19 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.423.0）
+## 已验证基线（v0.424.0）
 
-- Rust 测试 **446** 通过；参考差分 **300** 测试 / **785** normalized events；官方 async-nats harness **298** 个，S40–S325、S47–S58。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
+- Rust 测试 **448** 通过；参考差分 **301** 测试 / **789** normalized events；官方 async-nats harness **299** 个，S40–S325、S47–S59。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
 - 官方 reference 固定 nats-server v2.15.4 Windows 原生 exe，SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`。
-- 原生 Windows 干净证据在 `artifacts/verification/v0.423.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s446-runtime`；无 WSL/Kiri）。
+- 原生 Windows 干净证据在 `artifacts/verification/v0.424.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s448-runtime`；无 WSL/Kiri）。
 - v0.413.1 仅修复 v0.413.0 托管 CI 暴露的既有 background push 持久化测试竞态（ack_wait 250ms→2s，快照轮询上限 10s→15s），生产代码不变；能力边界与 S48 里程碑相同。
+
+### 里程碑（S59，TLS handshake_first auto/fallback 与首包等待）
+
+- **目标**：实现上游 `handshake_first` 的 bool/字符串（on/off/auto/auto_fallback/显式 duration）解析与 `TLSHandshakeFirstFallback` 行为，修正 `allow_non_tls` + TLS-first 的 INFO 标记，并保持异步 connect-info INFO 与上游一致；不实现 PROXY protocol、其他 listener 或高级 TLS。
+- **实现**：`TlsConfig.handshake_first_fallback`、`parse_duration` 小数单位、`BuiltTls` 透传；`info_bytes`/`info_bytes_at` 的 `tls_first_override` 参数；`client_task` 的 fallback `peek` 等待、超时后 INFO 重建与 legacy/allow_non_tls 路径；`accept_client_tls` 辅助函数。
+- **验证**：新增 1 个 websocket 集成（`allow_non_tls: true` + `handshake_first: auto`：TLS-first、fallback 后 legacy TLS、fallback 后明文、错误 CA，共 4 events，官方 async-nats + 官方 nats-server v2.15.4 进程）；配置单元测试覆盖 auto/auto_fallback/duration/on/off/符号/非法值；总 448、ref 301/789、59 场景/295 图。
+- **边界**：仅 TCP 客户端 listener；PROXY protocol、WebSocket/MQTT/leaf/gateway TLS-first、高级 TLS/证书 pin 仅全局 TCP、WebSocket 入站 pin 不执行、JWT/operator/官方 filestore/集群/多账户等未实现；**1.0 未达到**。
 
 ### 里程碑（S58，TLS allow_non_tls 共用 TCP 监听）
 

@@ -15,6 +15,8 @@ use crate::config::TlsConfig;
 pub struct BuiltTls {
     pub acceptor: TlsAcceptor,
     pub handshake_first: bool,
+    /// Upstream `TLSHandshakeFirstFallback`; zero requires TLS before INFO.
+    pub handshake_first_fallback: std::time::Duration,
     pub timeout: std::time::Duration,
     pub verify_client: bool,
     pub pinned_certs: Vec<String>,
@@ -136,6 +138,7 @@ pub fn build_tls(config: &TlsConfig) -> io::Result<BuiltTls> {
     Ok(BuiltTls {
         acceptor: TlsAcceptor::from(Arc::new(server_config)),
         handshake_first: config.handshake_first,
+        handshake_first_fallback: config.handshake_first_fallback,
         timeout: config.timeout,
         verify_client,
         pinned_certs: config.pinned_certs.clone(),

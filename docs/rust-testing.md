@@ -2,7 +2,7 @@
 
 用户目标在 v0.41.0 要求“测试代码使用 rust 语言”。本页记录 Rust 原生测试、Rust 外部参考差分 harness 与尚未迁移的旧 Python 辅助校验脚本的准确边界。
 
-> **最新状态（v0.423.0）**：全部 Rust 目标 **446 passed / 0 failed**（库单元60 + 授权6 + core15 + governance8 + TLS3 + JetStream20 + monitoring17 + NKey认证5 + reference differential288 + WebSocket24）；参考差分 **300 passed，785 normalized events**（含 `tests/websocket.rs` 4 events S47 + 8 events S49 + 10 events S50 + 5 events S51 + 3 events S52 + 14 events S53 + 4 events S54 + 9 events S55 + 14 events S56 + 7 events S57 + 4 events S58 与 `tests/nkey_auth.rs` 9 events）。仅当前实体机原生Windows与官方 nats-server v2.15.4 Windows exe，**未运行WSL、未使用Kiri**；证据在 `artifacts/verification/v0.423.0/`。v0.423.0新增 allow_non_tls 1 个 websocket 集成；使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s446-runtime` 全量通过。仍非官方filestore/JWT/operator/多账户/TLSMap 高级选项/auth callout/proxy_required/MQTT/leaf，不宣称1.0。CI windows-latest、线程2、原生fmt/clippy/build/Rust全量并上传证据；历史仅供追溯。
+> **最新状态（v0.424.0）**：全部 Rust 目标 **448 passed / 0 failed**（库单元61 + 授权6 + core15 + governance8 + TLS3 + JetStream20 + monitoring17 + NKey认证5 + reference differential288 + WebSocket25）；参考差分 **301 passed，789 normalized events**（含 `tests/websocket.rs` 4 events S47 + 8 events S49 + 10 events S50 + 5 events S51 + 3 events S52 + 14 events S53 + 4 events S54 + 9 events S55 + 14 events S56 + 7 events S57 + 4 events S58 + 4 events S59 与 `tests/nkey_auth.rs` 9 events）。仅当前实体机原生Windows与官方 nats-server v2.15.4 Windows exe，**未运行WSL、未使用Kiri**；证据在 `artifacts/verification/v0.424.0/`。v0.424.0新增 handshake_first fallback 1 个 websocket 集成；使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s448-runtime` 全量通过。仍非官方filestore/JWT/operator/多账户/TLSMap 高级选项/auth callout/proxy_required/MQTT/leaf、PROXY protocol 与其他 listener 的 TLS-first fallback，不宣称1.0。CI windows-latest、线程2、原生fmt/clippy/build/Rust全量并上传证据；历史仅供追溯。
 
 ## 1. Rust 原生测试（主要测试代码）
 
@@ -15,7 +15,7 @@
 | `tests/governance.rs` | 8 | 连接限制、ping/pong、认证/权限制约 |
 | `tests/authorization.rs` | 6 | user/pass、权限、no_auth_user 等 |
 | `tests/tls.rs` | 3 | TLS/mTLS 子集 |
-| `tests/websocket.rs`（v0.412.0 起，v0.414.0/v0.415.0/v0.416.0/v0.417.0/v0.418.0/v0.419.0/v0.420.0/v0.421.0/v0.422.0/v0.423.0 扩展） | 24 | 官方 async-nats ws/wss、专属 websocket.tls/INFO TLS 字段/WS host-port、TLS verify_and_map 证书 SAN 用户映射、verify optional、pinned_certs SPKI 固定、allow_non_tls 明文/TLS 共用 TCP、与官方 nats-server 进程参考差分、原始握手/掩码/分片/控制帧、Origin 校验/自定义响应头、WS 认证覆盖/cookie/auth_timeout、permessage-deflate、ping_interval/varz/connz、allowed_connection_types |
+| `tests/websocket.rs`（v0.412.0 起，v0.414.0/v0.415.0/v0.416.0/v0.417.0/v0.418.0/v0.419.0/v0.420.0/v0.421.0/v0.422.0/v0.423.0/v0.424.0 扩展） | 25 | 官方 async-nats ws/wss、专属 websocket.tls/INFO TLS 字段/WS host-port、TLS verify_and_map 证书 SAN 用户映射、verify optional、pinned_certs SPKI 固定、allow_non_tls 明文/TLS 共用 TCP、handshake_first auto/fallback 与首包等待、与官方 nats-server 进程参考差分、原始握手/掩码/分片/控制帧、Origin 校验/自定义响应头、WS 认证覆盖/cookie/auth_timeout、permessage-deflate、ping_interval/varz/connz、allowed_connection_types |
 | `tests/nkey_auth.rs`（v0.413.0） | 4 | 官方 async-nats with_nkey、no_auth_user NKey、负向签名、与官方 nats-server 进程 9 events 参考差分 |
 | `tests/jetstream.rs` | 20 | stream/consumer 内存 JetStream API、KV、TTL、direct get 等 |
 | `tests/monitoring.rs` | 17 | `/healthz` `/varz` `/connz` `/accountz` `/subsz` `/jsz` 及 S42/S43/S44 动态 consumer_detail |

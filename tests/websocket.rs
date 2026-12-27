@@ -146,6 +146,7 @@ async fn websocket_startup_requires_tls_or_no_tls_and_allows_compression() {
         pinned_certs: Vec::new(),
         map: false,
         handshake_first: false,
+        handshake_first_fallback: Duration::ZERO,
         timeout: Duration::from_secs(2),
     });
     let error = Server::start(global_tls_only)
@@ -1242,6 +1243,167 @@ async fn official_async_nats_websocket_client_matches_reference_nats_server() {
     drop(reference_server);
 }
 
+async fn handshake_first_connect_event(
+    name: &str,
+    url: String,
+    root: Option<&Path>,
+    tls_first: bool,
+) -> Value {
+    let mut options = async_nats::ConnectOptions::new();
+    if let Some(root) = root {
+        options = options.add_root_certificates(root.to_path_buf());
+    }
+    if tls_first {
+        options = options.tls_first();
+    }
+    match options.connect(url).await {
+        Ok(client) => {
+            let info = client.server_info();
+            client.flush().await.expect("handshake_first client flush");
+            json!({
+                "event": name,
+                "outcome": "ok",
+                "tls_required": info.tls_required,
+                "tls_available": info.tls_available,
+            })
+        }
+        Err(error) => json!({
+            "event": name,
+            "outcome": format!("{:?}", error.kind()),
+        }),
+    }
+}
+
+async fn handshake_first_fallback_scenario(
+    tcp_port: u16,
+    server_cert: &Path,
+    wrong_cert: &Path,
+) -> Vec<Value> {
+    vec![
+        handshake_first_connect_event(
+            "tls_first",
+            format!("tls://localhost:{tcp_port}"),
+            Some(server_cert),
+            true,
+        )
+        .await,
+        handshake_first_connect_event(
+            "legacy_tls_after_fallback",
+            format!("tls://localhost:{tcp_port}"),
+            Some(server_cert),
+            false,
+        )
+        .await,
+        handshake_first_connect_event(
+            "plaintext_after_fallback",
+            format!("nats://localhost:{tcp_port}"),
+            None,
+            false,
+        )
+        .await,
+        handshake_first_connect_event(
+            "tls_first_wrong_ca",
+            format!("tls://localhost:{tcp_port}"),
+            Some(wrong_cert),
+            true,
+        )
+        .await,
+    ]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn handshake_first_fallback_matches_reference_nats_server() {
+    let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!(
+            "handshake-first-differential-{}",
+            std::process::id()
+        ));
+    std::fs::create_dir_all(&directory).unwrap();
+    let (server_cert, server_key) = write_self_signed_server_cert(&directory, "server");
+    let (wrong_cert, _wrong_key) = write_self_signed_server_cert(&directory, "wrong");
+    let config_path = |path: &Path| path.to_string_lossy().replace('\\', "/");
+    let server_cert_text = config_path(&server_cert);
+    let server_key_text = config_path(&server_key);
+    let config_template = |client_port: u16| {
+        format!(
+            r#"host: "127.0.0.1"
+port: {client_port}
+allow_non_tls: true
+tls {{
+  cert_file: "{server_cert_text}"
+  key_file: "{server_key_text}"
+  handshake_first: auto
+}}
+"#
+        )
+    };
+    let reference_client_port = free_port();
+    let candidate_client_port = free_port();
+    let candidate_config_path = directory.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_client_port),
+    )
+    .unwrap();
+    let mut candidate_config = ServerConfig::default();
+    candidate_config
+        .load_config_file(&candidate_config_path)
+        .unwrap();
+    let candidate = Server::start(candidate_config)
+        .await
+        .expect("start candidate handshake_first server");
+    let candidate_events =
+        handshake_first_fallback_scenario(candidate.addr().port(), &server_cert, &wrong_cert).await;
+    assert_eq!(candidate_events[0]["outcome"], "ok");
+    assert_eq!(candidate_events[0]["tls_required"], true);
+    assert_eq!(candidate_events[0]["tls_available"], true);
+    assert_eq!(candidate_events[1]["outcome"], "ok");
+    assert_eq!(candidate_events[1]["tls_required"], false);
+    assert_eq!(candidate_events[1]["tls_available"], true);
+    assert_eq!(candidate_events[2]["outcome"], "ok");
+    assert_eq!(candidate_events[2]["tls_required"], false);
+    assert_eq!(candidate_events[2]["tls_available"], true);
+    assert_ne!(candidate_events[3]["outcome"], "ok");
+
+    let Some(reference) = std::env::var_os("NATS_RS_REFERENCE_BIN") else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping handshake_first reference diff");
+        candidate.shutdown().await;
+        let _ = std::fs::remove_dir_all(&directory);
+        return;
+    };
+    let reference = PathBuf::from(reference);
+    assert!(
+        reference.is_file(),
+        "missing reference binary {reference:?}"
+    );
+    let reference_config_path = directory.join("reference.conf");
+    std::fs::write(
+        &reference_config_path,
+        config_template(reference_client_port),
+    )
+    .unwrap();
+    let child = Command::new(&reference)
+        .arg("-c")
+        .arg(&reference_config_path)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("spawn reference nats-server");
+    let mut reference_server = ReferenceServer { child, directory };
+    wait_for_port(reference_client_port, Some(&mut reference_server.child)).await;
+    let reference_events =
+        handshake_first_fallback_scenario(reference_client_port, &server_cert, &wrong_cert).await;
+    assert_eq!(
+        candidate_events, reference_events,
+        "candidate handshake_first fallback behavior differs from nats-server v2.15.4"
+    );
+
+    candidate.shutdown().await;
+    drop(reference_server);
+}
+
 async fn websocket_http_probe(port: u16, extra: &str) -> Value {
     let (stream, head) = raw_websocket(port, extra).await;
     drop(stream);
@@ -1431,6 +1593,7 @@ async fn official_async_nats_wss_client_uses_tls_websocket_listener() {
                 pinned_certs: Vec::new(),
                 map: false,
                 handshake_first: false,
+                handshake_first_fallback: Duration::ZERO,
                 timeout: Duration::from_secs(2),
             }),
             ..WebsocketConfig::default()

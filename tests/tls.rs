@@ -138,6 +138,7 @@ fn tls_config(pki: &TestPki, verify_client: bool, handshake_first: bool) -> Serv
             pinned_certs: Vec::new(),
             map: false,
             handshake_first,
+            handshake_first_fallback: Duration::ZERO,
             timeout: Duration::from_secs(2),
         }),
         ..local_config()

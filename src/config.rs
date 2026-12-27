@@ -160,6 +160,10 @@ pub struct TlsConfig {
     /// email/DNS/URI SANs to a configured user.
     pub map: bool,
     pub handshake_first: bool,
+    /// Upstream `TLSHandshakeFirstFallback`: how long to wait for the TLS
+    /// handshake before falling back to sending INFO first. Zero means the
+    /// handshake is required before INFO.
+    pub handshake_first_fallback: Duration,
     pub timeout: Duration,
 }
 
@@ -1018,6 +1022,7 @@ fn parse_tls_block(value: &Value) -> Result<TlsConfig, String> {
     let mut pinned_certs = Vec::new();
     let mut map = false;
     let mut handshake_first = false;
+    let mut handshake_first_fallback = Duration::ZERO;
     let mut timeout = Duration::from_secs(2);
     for (key, value) in entries {
         match key.to_ascii_lowercase().as_str() {
@@ -1092,24 +1097,44 @@ fn parse_tls_block(value: &Value) -> Result<TlsConfig, String> {
                 };
             }
             "handshake_first" | "first" | "immediate" => {
-                handshake_first = match value {
-                    Value::Bool(flag) => *flag,
-                    Value::String(text)
-                        if text.eq_ignore_ascii_case("true") || text.eq_ignore_ascii_case("on") =>
-                    {
-                        true
+                handshake_first_fallback = Duration::ZERO;
+                match value {
+                    Value::Bool(flag) => handshake_first = *flag,
+                    Value::String(text) => {
+                        let lowered = text.to_ascii_lowercase();
+                        match lowered.as_str() {
+                            "true" | "on" => handshake_first = true,
+                            "false" | "off" => handshake_first = false,
+                            "auto" | "auto_fallback" => {
+                                handshake_first = true;
+                                handshake_first_fallback = Duration::from_millis(50);
+                            }
+                            _ => {
+                                let (negative, unsigned) = match lowered.strip_prefix('-') {
+                                    Some(rest) => (true, rest),
+                                    None => (false, lowered.strip_prefix('+').unwrap_or(&lowered)),
+                                };
+                                match parse_duration(unsigned) {
+                                    Some(duration) => {
+                                        handshake_first = true;
+                                        // Upstream stores the duration as-is and
+                                        // only applies a fallback when it is > 0.
+                                        handshake_first_fallback =
+                                            if negative { Duration::ZERO } else { duration };
+                                    }
+                                    None => {
+                                        return Err(format!(
+                                            "tls.handshake_first value {text:?} is invalid"
+                                        ));
+                                    }
+                                }
+                            }
+                        }
                     }
-                    Value::String(text)
-                        if text.eq_ignore_ascii_case("false")
-                            || text.eq_ignore_ascii_case("off") =>
-                    {
-                        false
+                    _ => {
+                        return Err("tls.handshake_first should be a boolean or a string".into());
                     }
-                    _ => return Err(
-                        "tls.handshake_first must be a boolean (auto/fallback is not supported)"
-                            .into(),
-                    ),
-                };
+                }
             }
             _ => {
                 return Err(format!(
@@ -1135,6 +1160,7 @@ fn parse_tls_block(value: &Value) -> Result<TlsConfig, String> {
         pinned_certs,
         map,
         handshake_first,
+        handshake_first_fallback,
         timeout,
     })
 }
@@ -1389,7 +1415,11 @@ fn validate_permission_subjects(subjects: Vec<String>) -> Result<Vec<String>, St
     Ok(subjects)
 }
 
-/// Parse integer-unit Go duration syntax (for example `"120ms"` or `"1h2m"`).
+/// Parse Go duration syntax (for example `"120ms"`, `"1h2m"` or `"1.5s"`).
+///
+/// Fractional units are accepted like `time.ParseDuration`; sub-nanosecond
+/// digits are truncated because `Duration` cannot represent them. Signs are
+/// handled by callers where an upstream option permits them.
 fn parse_duration(value: &str) -> Option<Duration> {
     if value.is_empty() {
         return None;
@@ -1401,16 +1431,34 @@ fn parse_duration(value: &str) -> Option<Duration> {
     let mut index = 0;
     let mut total_nanos: u128 = 0;
     while index < bytes.len() {
-        let number_start = index;
+        let integer_start = index;
         while index < bytes.len() && bytes[index].is_ascii_digit() {
             index += 1;
         }
-        if number_start == index {
+        let integer_digits = &value[integer_start..index];
+        let mut fraction_value: u128 = 0;
+        let mut fraction_scale: u128 = 1;
+        let mut has_fraction = false;
+        if index < bytes.len() && bytes[index] == b'.' {
+            index += 1;
+            let fraction_start = index;
+            while index < bytes.len() && bytes[index].is_ascii_digit() {
+                index += 1;
+            }
+            let fraction_digits = &value[fraction_start..index];
+            if integer_digits.is_empty() && fraction_digits.is_empty() {
+                return None;
+            }
+            has_fraction = true;
+            for digit in fraction_digits.bytes().take(9) {
+                fraction_value = fraction_value * 10 + u128::from(digit - b'0');
+                fraction_scale *= 10;
+            }
+        } else if integer_digits.is_empty() {
             return None;
         }
-        let number: u128 = value[number_start..index].parse().ok()?;
         let unit_start = index;
-        while index < bytes.len() && !bytes[index].is_ascii_digit() {
+        while index < bytes.len() && !bytes[index].is_ascii_digit() && bytes[index] != b'.' {
             index += 1;
         }
         let unit = &value[unit_start..index];
@@ -1423,7 +1471,16 @@ fn parse_duration(value: &str) -> Option<Duration> {
             "h" => 60 * 60 * 1_000_000_000,
             _ => return None,
         };
-        total_nanos = total_nanos.checked_add(number.checked_mul(multiplier)?)?;
+        let integer: u128 = if integer_digits.is_empty() {
+            0
+        } else {
+            integer_digits.parse().ok()?
+        };
+        let mut nanos = integer.checked_mul(multiplier)?;
+        if has_fraction {
+            nanos = nanos.checked_add(fraction_value.checked_mul(multiplier)? / fraction_scale)?;
+        }
+        total_nanos = total_nanos.checked_add(nanos)?;
     }
     let seconds = u64::try_from(total_nanos / 1_000_000_000).ok()?;
     let nanos = u32::try_from(total_nanos % 1_000_000_000).ok()?;
@@ -1723,6 +1780,41 @@ mod tests {
         assert!(
             invalid
                 .apply_config_text("tls { cert_file: \"a\" }")
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn tls_handshake_first_parses_auto_fallback_and_durations() {
+        let cases = [
+            ("true", true, Duration::ZERO),
+            ("false", false, Duration::ZERO),
+            ("\"on\"", true, Duration::ZERO),
+            ("\"off\"", false, Duration::ZERO),
+            ("auto", true, Duration::from_millis(50)),
+            ("\"auto_fallback\"", true, Duration::from_millis(50)),
+            ("\"300ms\"", true, Duration::from_millis(300)),
+            ("\"1.5s\"", true, Duration::from_millis(1500)),
+            ("\"+250ms\"", true, Duration::from_millis(250)),
+            ("\"-250ms\"", true, Duration::ZERO),
+        ];
+        for (value, first, fallback) in cases {
+            let mut config = ServerConfig::default();
+            config
+                .apply_config_text(&format!(
+                    "tls {{ cert_file: \"a\" key_file: \"b\" handshake_first: {value} }}"
+                ))
+                .unwrap();
+            let tls = config.tls.expect("tls configured");
+            assert_eq!(tls.handshake_first, first, "value {value}");
+            assert_eq!(tls.handshake_first_fallback, fallback, "value {value}");
+        }
+        let mut invalid = ServerConfig::default();
+        assert!(
+            invalid
+                .apply_config_text(
+                    "tls { cert_file: \"a\" key_file: \"b\" handshake_first: \"bogus\" }"
+                )
                 .is_err()
         );
     }

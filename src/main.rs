@@ -185,6 +185,10 @@ fn config_from_cli(cli: Cli) -> io::Result<ServerConfig> {
                 .unwrap_or_default(),
             map: previous.as_ref().is_some_and(|tls| tls.map),
             handshake_first: previous.as_ref().is_some_and(|tls| tls.handshake_first),
+            handshake_first_fallback: previous
+                .as_ref()
+                .map(|tls| tls.handshake_first_fallback)
+                .unwrap_or_default(),
             timeout: previous
                 .map(|tls| tls.timeout)
                 .unwrap_or(std::time::Duration::from_secs(2)),
