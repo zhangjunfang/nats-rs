@@ -22709,6 +22709,22 @@ async fn run_official_workqueue_overflow_waiter_cycle_suite(
             .expect("ACK jobs.b");
         client.flush().await.expect("flush jobs.b ACK");
     }
+    // ACK processing is asynchronous on the server. Wait until the workqueue
+    // ACK floor observes jobs.b before taking the final diagnostic snapshot;
+    // a bare client.flush can race hosted-runner ACK processing.
+    for _ in 0..100 {
+        if w1
+            .info()
+            .await
+            .expect("poll W1 ack floor")
+            .ack_floor
+            .stream_sequence
+            >= 3
+        {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
     let info = w1.info().await.expect("overflow W1 info after cycling");
     vec![json!({
         "stage": "blocked_front_waiter_cycles_to_eligible_second",

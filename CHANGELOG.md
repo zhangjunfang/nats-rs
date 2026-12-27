@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.373.0] - 2026-12-27
+
+- **修复S294测试最终快照的ACK处理竞态（仅测试，无生产代码改动）**：从v0.372.0托管失败run52066476069的公开annotation取得完整差异：reference与candidate投递的jobs.a/jobs.b及delivered3/3一致，但reference的最终ack_floor2/2、ackpending1，candidate为3/3、0。原因是helper发送jobs.b的+ACK并flush后立即读取info，hosted runner上参考server尚未处理ACK；这不是调度生产差异。S294 helper在最终info前最多轮询100次（20ms间隔）直到ack_floor.stream_sequence>=3，再取诊断快照。原生定向S294与全量通过。
+- **验证与计数**：本轮未新增场景，Rust总 **377**、参考差分 **270/676**（S40–S307）不变；仅测试等待稳定化。仍缺后续轮次补齐/ACK重投/priority排序/timers/no_wait/pin及P0，**1.0未达到**。
+
 ## [0.372.0] - 2026-12-27
 
 - **S307 两个batch8/max_bytes waiter两轮后各剩6条与余预算（无生产代码改动）**：默认policy WorkQueue JOBS W1两raw JSON `batch8,max_bytes1000,expires60s`；两轮jobs.one..four轮转后各交2/8条，保留正余预算与remaining6继续等待；delivered4/4、ackfloor0/0、ackpending4、pending0、waiting2。v0.371生产匹配，**1 normalized event PASS**；只新增测试。
