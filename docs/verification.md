@@ -3,6 +3,11 @@
 验证日期：2026-12-27（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.393.0（生产修复：损坏/不支持版本自定义JSON快照拒绝启动）本轮记录
+
+- 生产修改`src/server.rs`：`State::new`与`load_file_streams`返回`io::Result`，启动传播非NotFound读取、JSON解码、未知版本错误。NotFound首次启动仍允许；有效version1接受。`RunningServer::start`通过`?`传播构造错误，避免静默空库。为自定义JSON快照fail-closed安全改进，不宣称上游filestore格式兼容。
+- 新增单元测试`persistence_failure_tests::corrupt_or_unsupported_file_snapshot_refuses_startup_instead_of_silently_dropping_state`覆盖missing/valid/corrupt/version2。初稿用系统TEMP在本机PermissionDenied，改manifest/target唯一目录后通过；仅测试环境修正。原生全量各目标 **39+0+6+15+8+20+17+288+3=396 passed/0 failed**；参考差分288/288、62.26s、**694 normalized events**；fmt、clippy通过。无新增官方参考差分；Rust单元38→39。临时目录`F:\DSH-code\.tmp\native-s326-runtime`，独立store/新端口；全量早于manifest-only bump，clippy随后通过。仅原生Windows/官方Windows exe，无WSL/Kiri；仍缺真实filestore格式/WAL/断电恢复，**1.0未达到**。
+
 ## S45 redelivery/max_bytes四图文档提交的CI核验（2026-12-27）
 
 - 文档提交`d704219`新增S45业务/逻辑/数据/时序四张Mermaid图及判定表，场景计数44→45、图220→224，仅文档不增代码测试覆盖。

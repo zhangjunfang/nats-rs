@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.393.0] - 2026-12-27
+
+- **修复损坏／不支持版本的文件stream快照被静默忽略并空状态启动（生产改动）**：`State::new`改为返回`io::Result<Self>`，`load_file_streams`返回`io::Result<()>`。首次启动快照不存在（NotFound）仍允许空初始化；有效version1空快照仍接受。快照不可读的非NotFound错误、JSON解码失败、未知版本均返回错误且不构造运行中`RunningServer`，避免损坏状态被静默当成空库继续写入。错误信息保留`cannot read/ decode file stream snapshot`及`unsupported file stream snapshot version N`。
+- **新增单元测试**：`persistence_failure_tests::corrupt_or_unsupported_file_snapshot_refuses_startup_instead_of_silently_dropping_state`覆盖missing允许、valid v1允许、损坏JSON拒绝且kind InvalidData、version2拒绝并含版本消息。使用manifest/target唯一目录，避免本机系统TEMP不可写。此测试验证本实现自定义JSON快照fail-closed安全行为，**不宣称上游filestore格式兼容**。
+- **验证与边界**：仅当前原生Windows/官方Windows exe，无WSL/Kiri；本次无新增官方参考差分事件，ref保持288/694。Rust单元38→39，全量 **396**。仍未实现官方filestore布局/块/WAL/断电恢复；损坏快照拒绝行为尚未与官方参考进程做黑盒差分，**1.0未达到**。
+
 ## [0.392.0] - 2026-12-27
 
 - **S325 `+TERM`保留的waiter预算被后续新消息恰好耗尽并完成batch2（无生产代码改动）**：默认policy durable WorkQueue W1 ack_wait30s，两raw JSON `batch2,max_bytes112,expires60s`。首交jobs.one/two各54余58 remaining1后发+TERM：pending移除、floor2/2、ackpending0，waiter保留58预算缺1。helper发布jobs.three/four每条成本58：轮转各交一条新消息带新ACK reply，恰好耗尽余额并满足最后1条，两请求正常完成，无额外状态。最终delivered stream4/consumer4、ackfloor2/2、ackpending2、num_pending0、redelivered0、waiting0；**1 normalized event PASS**；v0.391生产已匹配，只新增测试。

@@ -135,7 +135,7 @@ impl RunningServer {
             host,
             port: addr.port(),
             tls,
-            state: Mutex::new(State::new(g_sublist_seed, file_store_path)),
+            state: Mutex::new(State::new(g_sublist_seed, file_store_path)?),
             start_wall: SystemTime::now(),
             monitor_addr,
             http_req_stats: Mutex::new(HashMap::new()),
@@ -334,7 +334,7 @@ struct JsPullWaiter {
 }
 
 impl State {
-    fn new(g_sublist_seed: u32, file_store_path: Option<PathBuf>) -> Self {
+    fn new(g_sublist_seed: u32, file_store_path: Option<PathBuf>) -> io::Result<Self> {
         let mut state = Self::default();
         // Default `$G` owns four service-import subscriptions from `$SYS`
         // (five with JetStream's `$JS.API.>` import) before any client
@@ -344,33 +344,44 @@ impl State {
         state.sublist.seed_virtual_subscriptions(g_sublist_seed);
         state.js_api_metrics_exact = true;
         state.file_store_path = file_store_path;
-        state.load_file_streams();
-        state
+        state.load_file_streams()?;
+        Ok(state)
     }
 
-    fn load_file_streams(&mut self) {
+    fn load_file_streams(&mut self) -> io::Result<()> {
         let Some(path) = self.file_store_path.as_ref() else {
-            return;
+            return Ok(());
         };
-        let Ok(bytes) = std::fs::read(path) else {
-            return;
+        let bytes = match std::fs::read(path) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(error) => {
+                let message = format!(
+                    "cannot read file stream snapshot {}: {error}",
+                    path.display()
+                );
+                eprintln!("[ERR] {message}");
+                return Err(io::Error::new(error.kind(), message));
+            }
         };
         let snapshot: PersistedFileState = match serde_json::from_slice(&bytes) {
             Ok(snapshot) => snapshot,
             Err(error) => {
-                eprintln!(
-                    "[ERR] cannot decode file stream snapshot {}: {error}",
+                let message = format!(
+                    "cannot decode file stream snapshot {}: {error}",
                     path.display()
                 );
-                return;
+                eprintln!("[ERR] {message}");
+                return Err(io::Error::new(io::ErrorKind::InvalidData, message));
             }
         };
         if snapshot.version != 1 {
-            eprintln!(
-                "[ERR] unsupported file stream snapshot version {}",
+            let message = format!(
+                "unsupported file stream snapshot version {}",
                 snapshot.version
             );
-            return;
+            eprintln!("[ERR] {message}");
+            return Err(io::Error::new(io::ErrorKind::InvalidData, message));
         }
         for (name, saved) in snapshot.streams {
             if saved.config.get("storage").and_then(Value::as_str) != Some("file") {
@@ -479,6 +490,7 @@ impl State {
                 },
             );
         }
+        Ok(())
     }
 
     fn persist_file_streams(&self) {
@@ -9688,5 +9700,61 @@ mod tests {
                 "Go pinned priority_timeout default for {config}"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod persistence_failure_tests {
+    use super::*;
+
+    #[test]
+    fn corrupt_or_unsupported_file_snapshot_refuses_startup_instead_of_silently_dropping_state() {
+        let base = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("target")
+            .join(format!(
+                "nats-rs-snapshot-fail-closed-{}-{}",
+                std::process::id(),
+                SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .unwrap()
+                    .as_nanos()
+            ));
+        std::fs::create_dir_all(&base).unwrap();
+
+        // First startup has no snapshot and is allowed to initialize empty.
+        let missing = base.join("missing.json");
+        assert!(State::new(4, Some(missing)).is_ok());
+        // A valid empty version-1 snapshot is also accepted.
+        let valid = base.join("valid.json");
+        std::fs::write(&valid, br#"{"version":1,"streams":{}}"#).unwrap();
+        assert!(State::new(4, Some(valid)).is_ok());
+
+        let corrupt = base.join("corrupt.json");
+        std::fs::write(&corrupt, b"{not-json").unwrap();
+        let error = match State::new(4, Some(corrupt)) {
+            Ok(_) => panic!("corrupt snapshot must not fall back to an empty server"),
+            Err(error) => error,
+        };
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        assert!(
+            error
+                .to_string()
+                .contains("cannot decode file stream snapshot")
+        );
+
+        let unsupported = base.join("unsupported.json");
+        std::fs::write(&unsupported, br#"{"version":2,"streams":{}}"#).unwrap();
+        let error = match State::new(4, Some(unsupported)) {
+            Ok(_) => panic!("unknown snapshot version must not be silently discarded"),
+            Err(error) => error,
+        };
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        assert!(
+            error
+                .to_string()
+                .contains("unsupported file stream snapshot version 2")
+        );
+
+        std::fs::remove_dir_all(base).unwrap();
     }
 }
