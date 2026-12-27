@@ -76,6 +76,7 @@
 | S57 | TLS pinned_certs：64 hex SPKI SHA256 配置、全局 TCP pin 校验、WebSocket tls_pinned_certs /varz 投影；WSS pin 按上游不执行 | [S57](scenarios/S57-tls-pinned-certs.md) | v0.422.0 TLS 子集；官方 async-nats 与官方 nats-server v2.15.4 进程 7 events 差分通过；仅第一张证书 SPKI、无动态 reload/OCSP/其他传输 |
 | S58 | TLS allow_non_tls：明文/TLS 共用 TCP 端口、首字节 0x16 分流、INFO tls_required/tls_available、/varz 省略 tls_required；handshake_first 覆盖 | [S58](scenarios/S58-tls-allow-non-tls.md) | v0.423.0 TLS 子集；官方 async-nats 与官方 nats-server v2.15.4 进程 4 events 差分通过；仅 TCP 首字节分流、无 PROXY protocol/fallback/高级 TLS |
 | S59 | TLS handshake_first：auto/auto_fallback/显式时长与 50ms 默认 fallback；TLS-first 与 legacy TLS/明文共存；allow_non_tls 组合 INFO 标记 | [S59](scenarios/S59-tls-handshake-first-fallback.md) | v0.424.0 TLS 子集；官方 async-nats 与官方 nats-server v2.15.4 进程 4 events 差分通过；仅 TCP、无 PROXY protocol/其他 listener/高级 TLS |
+| S60 | 权限 allow_responses：默认 1 次/2m、max 与 TTL、显式 publish allow 保留、普通投递路径动态 reply 记录与权限错误 | [S60](scenarios/S60-allow-responses.md) | v0.425.0 权限子集；官方 async-nats 与官方 nats-server v2.15.4 进程 11 events 差分通过；仅普通客户端投递路径，无 JS push/ack、模板/JWT/多账户 |
 
 ## 每份场景文档的图
 
@@ -91,11 +92,12 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 
 ## 当前版本
 
-- Rust 包/标签：`v0.424.0`
+- Rust 包/标签：`v0.425.0`
 - 行为目标：`nats-server v2.15.4`
 - 上游提交：`0045630c9d65e23d6173642b071d4c5d78d0de87`
 - INFO 中 `version` 字段：`2.15.4`，表示该协议兼容目标；Rust 产物版本由 `nats-rs --version` 报告。
-- 当前增量 v0.424.0（S59）：`tls.handshake_first` 支持 bool、`on`/`off`、`auto`/`auto_fallback`（50ms 默认）和显式 Go duration；`parse_duration` 支持小数单位。`client_task` 在 fallback 延迟内 `peek` 等待客户端数据：收到数据走 TLS-first 并在 TLS 后队列发送 INFO；超时则用 `tls_first_override=false` 重建 INFO、发送明文 INFO 并继续 `allow_non_tls` 首字节嗅探。`allow_non_tls` 下 TLS-first 成功 INFO 同时输出 `tls_required=true` 与 `tls_available=true`（上游只覆盖 TLSRequired，不清除 TLSAvailable）；异步 connect-info INFO 使用原始 TLS 标记。官方 async-nats 与官方 nats-server v2.15.4 进程 4 events 差分通过（TLS-first、fallback 后 legacy TLS、fallback 后明文、错误 CA）。库单元 60→61、WebSocket 24→25，总 Rust 448，参考差分 301/789，59 场景/295 图。仅原生Windows/官方Windows exe，无WSL/Kiri。仅 TCP 客户端 listener；PROXY protocol、WebSocket/MQTT/leaf/gateway TLS-first、高级 TLS/证书 pin 仅全局 TCP、WebSocket 入站 pin 不执行、JWT/operator/其他传输、官方 filestore/集群/多账户等 P0 未实现；**1.0 未达到**。依据、边界与计数见 [CHANGELOG](../CHANGELOG.md)、[就绪评估](release-1.0-readiness.md) 与 [追踪索引](traceability.md)。
+- 当前增量 v0.425.0（S60）：权限 `allow_responses`（及 `publish_allow_responses`）支持 bool 与 map（max/max_msgs/max_messages/max_responses、expires/expiration/ttl），默认 max=1、expires=2m；新增 `SubjectPermission.allow_specified` 区分 nil 与显式空 publish allow；启用 allow_responses 且未显式配置 publish allow 时改为拒绝普通发布。`ClientShared` 使用 `PermissionState { permissions, replies }`，`State::deliver` 投递带 reply 消息成功后记录动态回复主题；PUB/HPUB 经 `allows_publish_or_response` 检查计数、max 与 TTL。官方 async-nats 与官方 nats-server v2.15.4 进程 11 events 差分通过（默认单次回复/二次拒绝、max=2 两次允许/三次拒绝、TTL 过期拒绝、普通发布拒绝、显式 allow 保留、请求响应）；库单元 61→62、WebSocket 25→26，总 Rust 450，参考差分 302/800，60 场景/300 图。仅原生Windows/官方Windows exe，无WSL/Kiri。仅普通客户端投递路径；JS push/ack、leaf/gateway/route、周期 prune、queue-qualified 权限、权限模板、bcrypt、nkey/JWT、多账户与动态重载等未实现；**1.0 未达到**。依据、边界与计数见 [CHANGELOG](../CHANGELOG.md)、[就绪评估](release-1.0-readiness.md) 与 [追踪索引](traceability.md)。
+- 上一增量 v0.424.0（S59）：`tls.handshake_first` 支持 bool、`on`/`off`、`auto`/`auto_fallback`（50ms 默认）和显式 Go duration；`parse_duration` 支持小数单位。`client_task` 在 fallback 延迟内 `peek` 等待客户端数据：收到数据走 TLS-first 并在 TLS 后队列发送 INFO；超时则用 `tls_first_override=false` 重建 INFO、发送明文 INFO 并继续 `allow_non_tls` 首字节嗅探。`allow_non_tls` 下 TLS-first 成功 INFO 同时输出 `tls_required=true` 与 `tls_available=true`（上游只覆盖 TLSRequired，不清除 TLSAvailable）；异步 connect-info INFO 使用原始 TLS 标记。官方 async-nats 与官方 nats-server v2.15.4 进程 4 events 差分通过（TLS-first、fallback 后 legacy TLS、fallback 后明文、错误 CA）。库单元 60→61、WebSocket 24→25，总 Rust 448，参考差分 301/789，59 场景/295 图。仅原生Windows/官方Windows exe，无WSL/Kiri。仅 TCP 客户端 listener；PROXY protocol、WebSocket/MQTT/leaf/gateway TLS-first、高级 TLS/证书 pin 仅全局 TCP、WebSocket 入站 pin 不执行、JWT/operator/其他传输、官方 filestore/集群/多账户等 P0 未实现；**1.0 未达到**。依据、边界与计数见 [CHANGELOG](../CHANGELOG.md)、[就绪评估](release-1.0-readiness.md) 与 [追踪索引](traceability.md)。
 - 历史逐版本 File consumer、retention、WorkQueue 与快照改动及边界以 [CHANGELOG](../CHANGELOG.md) 和各版验证证据为准；当前基线见文首版本与 [traceability.md](traceability.md)。
 - v0.1.0 至 v0.51.0 的场景文档与验证证据仍在仓库历史及各自 `artifacts/verification/` 目录中保留。
 - 未实现范围与后续轮次计划见[验证与覆盖边界](verification.md#未实现范围)。

@@ -19,6 +19,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
+use tokio::sync::mpsc;
 
 fn websocket_server(no_tls: bool, compression: bool) -> ServerConfig {
     ServerConfig {
@@ -1398,6 +1399,341 @@ tls {{
     assert_eq!(
         candidate_events, reference_events,
         "candidate handshake_first fallback behavior differs from nats-server v2.15.4"
+    );
+
+    candidate.shutdown().await;
+    drop(reference_server);
+}
+
+async fn allow_responses_service(
+    port: u16,
+    user: &str,
+    password: &str,
+    subject: &'static str,
+) -> (
+    async_nats::Client,
+    mpsc::UnboundedReceiver<async_nats::Event>,
+    async_nats::Subscriber,
+) {
+    let (event_tx, event_rx) = mpsc::unbounded_channel();
+    let options = async_nats::ConnectOptions::new()
+        .user_and_password(user.to_owned(), password.to_owned())
+        .event_callback(move |event| {
+            let event_tx = event_tx.clone();
+            async move {
+                let _ = event_tx.send(event);
+            }
+        });
+    let client = options
+        .connect(format!("nats://127.0.0.1:{port}"))
+        .await
+        .expect("official async-nats service connects");
+    let subscription = client.subscribe(subject).await.expect("service SUB");
+    client.flush().await.expect("service flush");
+    (client, event_rx, subscription)
+}
+
+async fn next_publish_permission_violation(
+    events: &mut mpsc::UnboundedReceiver<async_nats::Event>,
+    wait: Duration,
+) -> bool {
+    let deadline = tokio::time::Instant::now() + wait;
+    loop {
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            return false;
+        }
+        match tokio::time::timeout(remaining, events.recv()).await {
+            Ok(Some(async_nats::Event::ServerError(error))) => {
+                if error
+                    .to_string()
+                    .contains("Permissions Violation for Publish to")
+                {
+                    return true;
+                }
+            }
+            Ok(Some(_)) => {}
+            Ok(None) | Err(_) => return false,
+        }
+    }
+}
+
+async fn allow_responses_scenario(port: u16) -> Vec<Value> {
+    let mut events = Vec::new();
+    let requester = async_nats::ConnectOptions::new()
+        .user_and_password("client".into(), "clientpw".into())
+        .request_timeout(Some(Duration::from_millis(700)))
+        .connect(format!("nats://127.0.0.1:{port}"))
+        .await
+        .expect("official async-nats requester connects");
+    let mut allowed_subscription = requester
+        .subscribe("allowed")
+        .await
+        .expect("requester SUB allowed");
+    requester.flush().await.expect("requester flush");
+
+    let (svc, mut svc_events, mut svc_sub) =
+        allow_responses_service(port, "svc", "svcpw", "svc").await;
+    {
+        let requester_clone = requester.clone();
+        let request =
+            tokio::spawn(async move { requester_clone.request("svc", "ping".into()).await });
+        let message = tokio::time::timeout(Duration::from_secs(3), svc_sub.next())
+            .await
+            .expect("svc receives request")
+            .expect("svc subscription");
+        let reply = message.reply.clone().expect("request reply subject");
+        svc.publish(reply.clone(), "first".into()).await.unwrap();
+        svc.flush().await.unwrap();
+        let response = request.await.unwrap().expect("first response allowed");
+        events.push(json!({
+            "event": "default_first_response",
+            "payload": String::from_utf8_lossy(&response.payload),
+        }));
+        svc.publish(reply, "second".into()).await.unwrap();
+        svc.flush().await.unwrap();
+        events.push(json!({
+            "event": "default_second_response",
+            "permission_violation": next_publish_permission_violation(
+                &mut svc_events,
+                Duration::from_secs(2)
+            )
+            .await,
+        }));
+        svc.publish("forbidden", "no".into()).await.unwrap();
+        svc.flush().await.unwrap();
+        events.push(json!({
+            "event": "default_ordinary_publish",
+            "permission_violation": next_publish_permission_violation(
+                &mut svc_events,
+                Duration::from_secs(2)
+            )
+            .await,
+        }));
+    }
+
+    let (limited, mut limited_events, mut limited_sub) =
+        allow_responses_service(port, "limited", "limitedpw", "svc3").await;
+    {
+        let requester_clone = requester.clone();
+        let request =
+            tokio::spawn(async move { requester_clone.request("svc3", "ping".into()).await });
+        let message = tokio::time::timeout(Duration::from_secs(3), limited_sub.next())
+            .await
+            .expect("limited receives request")
+            .expect("limited subscription");
+        let reply = message.reply.clone().expect("request reply subject");
+        limited
+            .publish(reply.clone(), "first".into())
+            .await
+            .unwrap();
+        limited.flush().await.unwrap();
+        let response = request.await.unwrap().expect("first response allowed");
+        events.push(json!({
+            "event": "max_two_first_response",
+            "payload": String::from_utf8_lossy(&response.payload),
+        }));
+        let mut observe = requester
+            .subscribe(reply.clone())
+            .await
+            .expect("requester SUB reply");
+        requester.flush().await.expect("requester flush");
+        limited
+            .publish(reply.clone(), "second".into())
+            .await
+            .unwrap();
+        limited.flush().await.unwrap();
+        let second = tokio::time::timeout(Duration::from_millis(800), observe.next()).await;
+        events.push(json!({
+            "event": "max_two_second_response",
+            "delivered": second.is_ok(),
+            "payload": second.ok().flatten().map(|message| String::from_utf8_lossy(&message.payload).to_string()),
+        }));
+        limited.publish(reply, "third".into()).await.unwrap();
+        limited.flush().await.unwrap();
+        events.push(json!({
+            "event": "max_two_third_response",
+            "permission_violation": next_publish_permission_violation(
+                &mut limited_events,
+                Duration::from_secs(2)
+            )
+            .await,
+        }));
+    }
+
+    let (expiring, mut expiring_events, mut expiring_sub) =
+        allow_responses_service(port, "expiring", "expiringpw", "svc2").await;
+    {
+        let requester_clone = requester.clone();
+        let request =
+            tokio::spawn(async move { requester_clone.request("svc2", "ping".into()).await });
+        let message = tokio::time::timeout(Duration::from_secs(3), expiring_sub.next())
+            .await
+            .expect("expiring receives request")
+            .expect("expiring subscription");
+        let reply = message.reply.clone().expect("request reply subject");
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        expiring.publish(reply, "late".into()).await.unwrap();
+        expiring.flush().await.unwrap();
+        events.push(json!({
+            "event": "ttl_expired_response",
+            "permission_violation": next_publish_permission_violation(
+                &mut expiring_events,
+                Duration::from_secs(2)
+            )
+            .await,
+        }));
+        let outcome = request.await.unwrap();
+        events.push(json!({
+            "event": "ttl_expired_request",
+            "outcome": if outcome.is_ok() { "ok" } else { "error" },
+        }));
+    }
+
+    let (combo, mut combo_events, mut combo_sub) =
+        allow_responses_service(port, "combo", "combopw", "svc4").await;
+    {
+        combo.publish("allowed", "ok".into()).await.unwrap();
+        combo.flush().await.unwrap();
+        let allowed =
+            tokio::time::timeout(Duration::from_secs(2), allowed_subscription.next()).await;
+        events.push(json!({
+            "event": "combo_explicit_publish_allowed",
+            "delivered": allowed.is_ok(),
+            "payload": allowed.ok().flatten().map(|message| String::from_utf8_lossy(&message.payload).to_string()),
+        }));
+        combo.publish("denied.topic", "no".into()).await.unwrap();
+        combo.flush().await.unwrap();
+        events.push(json!({
+            "event": "combo_explicit_publish_denied",
+            "permission_violation": next_publish_permission_violation(
+                &mut combo_events,
+                Duration::from_secs(2)
+            )
+            .await,
+        }));
+        let requester_clone = requester.clone();
+        let request =
+            tokio::spawn(async move { requester_clone.request("svc4", "ping".into()).await });
+        let message = tokio::time::timeout(Duration::from_secs(3), combo_sub.next())
+            .await
+            .expect("combo receives request")
+            .expect("combo subscription");
+        let reply = message.reply.clone().expect("request reply subject");
+        combo.publish(reply, "pong".into()).await.unwrap();
+        combo.flush().await.unwrap();
+        let response = request.await.unwrap().expect("combo response allowed");
+        events.push(json!({
+            "event": "combo_response",
+            "payload": String::from_utf8_lossy(&response.payload),
+        }));
+    }
+    events
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn allow_responses_permissions_match_reference_nats_server() {
+    let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!(
+            "allow-responses-differential-{}",
+            std::process::id()
+        ));
+    std::fs::create_dir_all(&directory).unwrap();
+    let config_template = |client_port: u16| {
+        format!(
+            r#"host: "127.0.0.1"
+port: {client_port}
+
+authorization {{
+  users: [
+    {{ user: "client", password: "clientpw" }}
+    {{ user: "svc", password: "svcpw", permissions: {{
+        publish: {{ deny: ">" }}
+        subscribe: {{ allow: ["svc"] }}
+        allow_responses: true
+    }} }}
+    {{ user: "limited", password: "limitedpw", permissions: {{
+        publish: {{ deny: ">" }}
+        subscribe: {{ allow: ["svc3"] }}
+        allow_responses: {{ max: 2, expires: "30s" }}
+    }} }}
+    {{ user: "expiring", password: "expiringpw", permissions: {{
+        publish: {{ deny: ">" }}
+        subscribe: {{ allow: ["svc2"] }}
+        allow_responses: {{ max: 5, expires: "300ms" }}
+    }} }}
+    {{ user: "combo", password: "combopw", permissions: {{
+        publish: {{ allow: ["allowed"] }}
+        subscribe: {{ allow: ["svc4"] }}
+        allow_responses: {{ max: 1, expires: "30s" }}
+    }} }}
+  ]
+}}
+"#
+        )
+    };
+    let reference_client_port = free_port();
+    let candidate_client_port = free_port();
+    let candidate_config_path = directory.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_client_port),
+    )
+    .unwrap();
+    let mut candidate_config = ServerConfig::default();
+    candidate_config
+        .load_config_file(&candidate_config_path)
+        .unwrap();
+    let candidate = Server::start(candidate_config)
+        .await
+        .expect("start candidate allow_responses server");
+    let candidate_events = allow_responses_scenario(candidate.addr().port()).await;
+    assert_eq!(candidate_events[0]["payload"], "first");
+    assert_eq!(candidate_events[1]["permission_violation"], true);
+    assert_eq!(candidate_events[2]["permission_violation"], true);
+    assert_eq!(candidate_events[3]["payload"], "first");
+    assert_eq!(candidate_events[4]["delivered"], true);
+    assert_eq!(candidate_events[4]["payload"], "second");
+    assert_eq!(candidate_events[5]["permission_violation"], true);
+    assert_eq!(candidate_events[6]["permission_violation"], true);
+    assert_eq!(candidate_events[7]["outcome"], "error");
+    assert_eq!(candidate_events[8]["delivered"], true);
+    assert_eq!(candidate_events[8]["payload"], "ok");
+    assert_eq!(candidate_events[9]["permission_violation"], true);
+    assert_eq!(candidate_events[10]["payload"], "pong");
+
+    let Some(reference) = std::env::var_os("NATS_RS_REFERENCE_BIN") else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping allow_responses reference diff");
+        candidate.shutdown().await;
+        let _ = std::fs::remove_dir_all(&directory);
+        return;
+    };
+    let reference = PathBuf::from(reference);
+    assert!(
+        reference.is_file(),
+        "missing reference binary {reference:?}"
+    );
+    let reference_config_path = directory.join("reference.conf");
+    std::fs::write(
+        &reference_config_path,
+        config_template(reference_client_port),
+    )
+    .unwrap();
+    let child = Command::new(&reference)
+        .arg("-c")
+        .arg(&reference_config_path)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("spawn reference nats-server");
+    let mut reference_server = ReferenceServer { child, directory };
+    wait_for_port(reference_client_port, Some(&mut reference_server.child)).await;
+    let reference_events = allow_responses_scenario(reference_client_port).await;
+    assert_eq!(
+        candidate_events, reference_events,
+        "candidate allow_responses behavior differs from nats-server v2.15.4"
     );
 
     candidate.shutdown().await;

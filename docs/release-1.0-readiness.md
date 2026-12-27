@@ -1,8 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-28（Asia/Shanghai）
-评估基线：`nats-rs v0.424.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.425.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.425.0 状态更新：用户权限 allow_responses 动态回复权限（S60）
+
+- **已实现**：`SubjectPermission.allow_specified` 区分上游 nil Allow（默认允许）与显式空列表（拒绝），修复发布权限的 nil/空语义；`PermissionsConfig.allow_responses` 与 `ResponsePermissionConfig` 支持 `allow_responses`/`publish_allow_responses` 的 bool 或 map（`max`/`max_msgs`/`max_messages`/`max_responses`、`expires`/`expiration`/`ttl`），默认 max=1、expires=2m；启用时未显式配置 publish allow 则转为显式空 allow（拒绝普通发布）。`ClientShared` 使用 `PermissionState { permissions, replies }`；`State::deliver` 对普通客户端投递带 reply 的消息成功后，在启用 allow_responses、reply 非空、非 JetStream API、普通发布权限不允许时记录 reply（时间与计数 0）；PUB/HPUB 经 `allows_publish_or_response` 在普通 allow/deny 失败后计数并执行 max/TTL，超限或过期删除并返回权限错误。`set_permissions` 替换权限并清空动态 reply 映射。
+- **验证**：`tests/websocket.rs` 新增 `allow_responses_permissions_match_reference_nats_server`：5 个用户（无限制 requester、默认 allow_responses 的 svc、max=2 的 limited、TTL 300ms 的 expiring、显式 publish.allow 的 combo），官方 async-nats 真实 request/reply 并捕获服务端权限错误事件，与官方 nats-server v2.15.4 Windows 进程比较 11 个 normalized events（默认一次成功/二次拒绝、普通发布拒绝、max=2 前两次成功/第三次拒绝、300ms TTL 过期拒绝、请求失败、显式 allow 发布成功、denied 主题拒绝、combo 请求应答成功）。配置单元测试覆盖 bool/map/别名/默认/负数 max 与 ttl/显式 allow 保留。
+- **计数**：库单元 61→62；WebSocket 集成 25→26；总 Rust **450 passed / 0 failed**；参考差分 **302 passed / 0 failed，800 normalized events**（raw2 + official async-nats 300）；60 场景 / 300 图。fmt/clippy/release build 通过；全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s450-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.425.0/`。
+- **仍未达到 1.0**：allow_responses 仅普通客户端投递路径；JetStream push/ack、leaf/gateway/route/system 与内部客户端投递未覆盖；未实现上游周期 prune（候选懒清理）、queue-qualified 权限、权限模板、bcrypt、nkey/JWT/operator/多账户/跨 route 权限传播、动态重载与日志/监控投影；其余 P0 未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.424.0 状态更新：TLS handshake_first auto/fallback 与首包等待（S59）
 
@@ -622,7 +629,7 @@
 
 **未达到 1.0 release；不创建 `v1.0.0` 标签或 release，继续 `0.x` 增量版本。**
 
-当前已对齐的是单节点内存子集、受限的 File storage 自定义JSON快照/计费/durable pull+push consumer 恢复子集、v0.412.0 的 WebSocket ws/wss 最小传输子集、v0.414.0 的 Origin 校验与自定义响应头子集、v0.415.0 的 WebSocket 专属认证覆盖/cookie/auth_timeout 子集、v0.416.0 的 permessage-deflate 压缩子集，v0.417.0 的 WebSocket 专属 ping_interval、`/varz` websocket 配置投影与 `/connz` `type:"websocket"` 子集，v0.418.0 的用户/NKey `allowed_connection_types` TCP/WebSocket 连接类型限制，v0.419.0 的 WebSocket 专属 TLS、WSS INFO TLS 字段与 WS host/port 投影，v0.420.0 的 TLS `verify_and_map` 证书 SAN/用户映射，v0.421.0 的 TLS `verify: "optional"` 客户端证书可选校验与 WS INFO tls_verify 全局语义，v0.422.0 的 TLS `pinned_certs` 全局 TCP SPKI SHA256 固定与 WebSocket varz 投影，v0.423.0 的 `allow_non_tls` 明文/TLS 共用 TCP 监听，v0.424.0 的 TLS `handshake_first` auto/fallback 与首包等待，以及 v0.413.0 的单服务器/单账户 NKey 公钥用户认证子集，而不是 `nats-server v2.15.4` 的可替代实现。已通过官方 Rust `async-nats 0.53.0` 客户端的参考差分（S40–S325、S47–S59，299 个官方客户端 harness）证明已实现路径的协议/监控/状态机/WebSocket 传输/NKey 认证子集行为一致；但多个生产核心能力仍缺失，不能把子集零误差外推为全量 1:1。
+当前已对齐的是单节点内存子集、受限的 File storage 自定义JSON快照/计费/durable pull+push consumer 恢复子集、v0.412.0 的 WebSocket ws/wss 最小传输子集、v0.414.0 的 Origin 校验与自定义响应头子集、v0.415.0 的 WebSocket 专属认证覆盖/cookie/auth_timeout 子集、v0.416.0 的 permessage-deflate 压缩子集，v0.417.0 的 WebSocket 专属 ping_interval、`/varz` websocket 配置投影与 `/connz` `type:"websocket"` 子集，v0.418.0 的用户/NKey `allowed_connection_types` TCP/WebSocket 连接类型限制，v0.419.0 的 WebSocket 专属 TLS、WSS INFO TLS 字段与 WS host/port 投影，v0.420.0 的 TLS `verify_and_map` 证书 SAN/用户映射，v0.421.0 的 TLS `verify: "optional"` 客户端证书可选校验与 WS INFO tls_verify 全局语义，v0.422.0 的 TLS `pinned_certs` 全局 TCP SPKI SHA256 固定与 WebSocket varz 投影，v0.423.0 的 `allow_non_tls` 明文/TLS 共用 TCP 监听，v0.424.0 的 TLS `handshake_first` auto/fallback 与首包等待，v0.425.0 的 `allow_responses` 动态回复权限，以及 v0.413.0 的单服务器/单账户 NKey 公钥用户认证子集，而不是 `nats-server v2.15.4` 的可替代实现。已通过官方 Rust `async-nats 0.53.0` 客户端的参考差分（S40–S325、S47–S60，300 个官方客户端 harness）证明已实现路径的协议/监控/状态机/WebSocket 传输/NKey 认证子集行为一致；但多个生产核心能力仍缺失，不能把子集零误差外推为全量 1:1。
 
 ## 门槛矩阵
 

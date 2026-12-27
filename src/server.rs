@@ -1083,6 +1083,30 @@ struct JsPending {
 
 type JsDelivery = (String, Option<Vec<u8>>, String, Vec<u8>);
 
+/// One dynamically granted reply subject, mirroring upstream `resp`.
+#[derive(Clone)]
+struct ReplyPermission {
+    created: tokio::time::Instant,
+    count: u64,
+}
+
+#[derive(Default)]
+struct PermissionState {
+    permissions: PermissionsConfig,
+    replies: HashMap<String, ReplyPermission>,
+}
+
+fn is_js_api_request(subject: &str) -> bool {
+    if !subject.starts_with("$JS.") {
+        return false;
+    }
+    let mut tokens = subject.split('.');
+    let _root = tokens.next();
+    let second = tokens.next();
+    let third = tokens.next();
+    second == Some("API") || third == Some("API")
+}
+
 struct ClientShared {
     id: u64,
     peer: SocketAddr,
@@ -1113,7 +1137,7 @@ struct ClientShared {
     is_websocket: bool,
     /// Verified TLS peer certificate DER, used by `verify_and_map`.
     peer_certificate: Mutex<Option<Vec<u8>>>,
-    permissions: Mutex<PermissionsConfig>,
+    permissions: Mutex<PermissionState>,
     authorized_user: Mutex<Option<String>>,
 }
 
@@ -1153,7 +1177,7 @@ impl ClientShared {
             nonce,
             is_websocket,
             peer_certificate: Mutex::new(None),
-            permissions: Mutex::new(PermissionsConfig::default()),
+            permissions: Mutex::new(PermissionState::default()),
             authorized_user: Mutex::new(None),
         }
     }
@@ -1167,10 +1191,12 @@ impl ClientShared {
     }
 
     fn set_permissions(&self, permissions: PermissionsConfig) {
-        *self
+        let mut state = self
             .permissions
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = permissions;
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        state.permissions = permissions;
+        state.replies.clear();
     }
 
     fn set_authorized_user(&self, user: Option<String>) {
@@ -1205,7 +1231,61 @@ impl ClientShared {
         self.permissions
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .permissions
             .clone()
+    }
+
+    /// Upstream `pubAllowedWithResp`: ordinary publish permissions first, then
+    /// a tracked dynamic reply subject with max-message/TTL enforcement.
+    fn allows_publish_or_response(&self, subject: &str) -> bool {
+        let mut state = self
+            .permissions
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if state.permissions.allows_publish(subject) {
+            return true;
+        }
+        let Some(response) = state.permissions.allow_responses.clone() else {
+            return false;
+        };
+        let Some(entry) = state.replies.get_mut(subject) else {
+            return false;
+        };
+        entry.count = entry.count.saturating_add(1);
+        let max_exceeded = response.max_msgs > 0 && entry.count as i64 > response.max_msgs;
+        let expired =
+            response.expires > Duration::ZERO && entry.created.elapsed() > response.expires;
+        if max_exceeded || expired {
+            state.replies.remove(subject);
+            return false;
+        }
+        true
+    }
+
+    /// Upstream `deliverMsg`: remember a reply subject for a client that has
+    /// allow_responses, unless ordinary publish permissions already allow it
+    /// or the reply is a JetStream API subject.
+    fn track_response_permission(&self, reply: &str) {
+        if reply.is_empty() || is_js_api_request(reply) {
+            return;
+        }
+        let mut state = self
+            .permissions
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if state.permissions.allow_responses.is_none() {
+            return;
+        }
+        if state.permissions.allows_publish(reply) {
+            return;
+        }
+        state.replies.insert(
+            reply.to_owned(),
+            ReplyPermission {
+                created: tokio::time::Instant::now(),
+                count: 0,
+            },
+        );
     }
 }
 
@@ -2226,7 +2306,7 @@ async fn run_client_session(
                     client.in_msgs.fetch_add(1, Ordering::Relaxed);
                     client.in_bytes.fetch_add(size as u64, Ordering::Relaxed);
                 }
-                if !client.permissions_snapshot().allows_publish(&subject) {
+                if !client.allows_publish_or_response(&subject) {
                     send_error(
                         &client,
                         &format!("Permissions Violation for Publish to \"{subject}\""),
@@ -2295,7 +2375,7 @@ async fn run_client_session(
                         .in_bytes
                         .fetch_add(total_len as u64, Ordering::Relaxed);
                 }
-                if !client.permissions_snapshot().allows_publish(&subject) {
+                if !client.allows_publish_or_response(&subject) {
                     send_error(
                         &client,
                         &format!("Permissions Violation for Publish to \"{subject}\""),
@@ -2566,6 +2646,9 @@ impl State {
         let delivered_bytes = headers.map_or(0, |value| value.len() as u64) + payload.len() as u64;
         if target.tx.send(frame).is_err() {
             return false;
+        }
+        if let Some(reply) = reply {
+            target.track_response_permission(reply);
         }
         self.stats.out_msgs = self.stats.out_msgs.saturating_add(1);
         self.stats.out_bytes = self.stats.out_bytes.saturating_add(delivered_bytes);

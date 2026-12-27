@@ -3,6 +3,15 @@
 验证日期：2026-12-28（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.425.0（用户权限 allow_responses 动态回复权限，S60）
+
+- 代码：`src/config.rs` `SubjectPermission.allow_specified`、`PermissionsConfig.allow_responses`/`ResponsePermissionConfig`、`parse_permissions`/`parse_allow_responses`；`src/server.rs` `PermissionState { permissions, replies }`、`allows_publish_or_response`、`track_response_permission`、`is_js_api_request`、`State::deliver` 投递成功后记录 reply、PUB/HPUB 使用动态检查。
+- 测试：`tests/websocket.rs` 新增 `allow_responses_permissions_match_reference_nats_server`：5 个用户（无限制 requester、默认 `allow_responses: true` 的 svc、`max: 2` 的 limited、TTL `300ms` 的 expiring、显式 `publish.allow: ["allowed"]` 的 combo），官方 async-nats 真实 request/reply 并捕获服务端权限错误事件，与官方 nats-server v2.15.4 Windows 进程比较 11 个 normalized events（默认一次成功/二次拒绝、普通发布拒绝、max=2 前两次成功/第三次拒绝、TTL 过期拒绝、请求失败、显式 allow 发布成功、denied 主题拒绝、combo 请求应答成功）；config 单元测试 `allow_responses_parses_defaults_limits_and_publish_restriction` 覆盖 bool/map/别名/默认/负数 max 与 ttl/显式 allow 保留。
+- 环境：原生 Windows（rustc/cargo 1.101.0），无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s450-runtime`。
+- 结果：库单元 62、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 26、main 0；总 **450 passed / 0 failed**；参考差分 **302 passed / 0 failed，800 normalized events**（raw2 + official async-nats 300，S40–S325、S47–S60）。fmt/clippy/release build 通过。
+- 证据：`artifacts/verification/v0.425.0/native-windows/`（all-rust-tests、fmt、clippy、release-build、native-environment）。
+- 边界：allow_responses 仅普通客户端投递路径；JS push/ack、leaf/gateway/route/system 与内部客户端投递未覆盖；未实现周期 prune（候选懒清理）、queue-qualified 权限、权限模板、bcrypt、nkey/JWT/operator/多账户/跨 route 权限传播、动态重载；其余 P0 未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.424.0（TLS handshake_first auto/fallback 与首包等待，S59）
 
 - 代码：`src/config.rs` `TlsConfig.handshake_first_fallback`、`parse_tls_block` 的 bool/`on`/`off`/`auto`/`auto_fallback`/duration 解析、`parse_duration` 支持 Go 风格小数单位；`src/tls.rs` `BuiltTls.handshake_first_fallback`；`src/server.rs` `info_bytes`/`info_bytes_at` 的 `tls_first_override`（初始 TLS-first INFO 覆盖 TLSRequired，异步 connect-info 与 fallback 超时 INFO 不覆盖）、`client_task` 的 fallback `peek` 首包等待与超时 INFO 重建、`accept_client_tls` 辅助函数。

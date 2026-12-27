@@ -1,6 +1,6 @@
-# 架构与并发模型（v0.424.0）
+# 架构与并发模型（v0.425.0）
 
-> 当前增量为 v0.424.0（S59）：`tls.handshake_first` 支持 bool、`on`/`off`、`auto`/`auto_fallback`（50ms 默认）和显式 Go duration；`client_task` 在 fallback 延迟内以 `peek` 等待客户端数据，收到数据走 TLS-first 并在 TLS 后发送 INFO，超时则用 `tls_first_override=false` 重建 INFO、发送明文 INFO 并继续 `allow_non_tls` 首字节嗅探。`allow_non_tls` 下 TLS-first 成功 INFO 同时输出 `tls_required=true` 与 `tls_available=true`（上游只覆盖 TLSRequired，不清除 TLSAvailable）；异步 connect-info INFO 使用原始 TLS 标记。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
+> 当前增量为 v0.425.0（S60）：用户权限新增 `allow_responses`（bool/map，默认 max=1、expires=2m）。`SubjectPermission.allow_specified` 区分 nil 与显式空 publish allow；启用 `allow_responses` 且未显式配置 publish allow 时普通发布被拒。`ClientShared` 的 `PermissionState` 同时保存权限与动态 reply 映射；`State::deliver` 在普通客户端投递带 reply 的消息成功后记录 reply；PUB/HPUB 通过 `allows_publish_or_response` 对动态 reply 计数并执行 max/TTL。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
 
 ## 模块
 
@@ -64,9 +64,12 @@ Arc<ServerShared>
   `Box<dyn AsyncRead/AsyncWrite>`，后续读写循环、认证/keepalive/路由代码不感知传输类型。
   握手失败或超时要移除已分配的临时 client 记录；认证计时器只在 TLS 握手完成后才创建。
 - 成功 CONNECT 后，`ServerConfig::authenticate` 返回该用户的 `PermissionsConfig` 快照，写入
-  `ClientShared.permissions`。SUB 在拿 `State` 锁之前检查订阅权限；PUB/HPUB 在载荷读取后、
-  ack/路由前检查发布权限，均不持有 `State` 锁。投递时在 `State::deliver` 内读取目标权限快照，
-  检查投递期 subscribe-deny；不存在反向获取 `State` 锁的路径。
+  `ClientShared.permissions`（`PermissionState.permissions`）。SUB 在拿 `State` 锁之前检查订阅权限；
+  PUB/HPUB 在载荷读取后、ack/路由前经 `allows_publish_or_response` 检查发布权限（普通 allow/deny
+  失败后检查动态 reply 的 max/TTL），均不持有 `State` 锁。投递时在 `State::deliver` 内读取目标
+  权限快照，检查投递期 subscribe-deny；投递成功后对启用 allow_responses 的带 reply 消息调用
+  `track_response_permission` 记录动态 reply（仅普通客户端投递路径）。不存在反向获取 `State`
+  锁的路径。
 - `ClientShared` 中只读选项（verbose、pedantic、echo、headers、no_responders、protocol）用原子变量保存，
   供其他连接的投递任务读取；`ping_out`、`rtt_known` 也由 keepalive 与读循环共享。
 - 每次成功 CONNECT 启动（或重启）一个 `keepalive_task`。它只发送 PING/Stale 错误并通过
@@ -98,9 +101,10 @@ Arc<ServerShared>
 | `client.ping.{out,tmr}` / `processPingTimer` | `ClientShared.ping_out` + `keepalive_task` |
 | `opts.MaxConn` / `opts.MaxSubs` | `ServerConfig.{max_connections,max_subscriptions}`，由 `State.clients`/`ClientRecord.sids` 执行 |
 | `opts.Users` / `User.Permissions` | `ServerConfig.users: Vec<UserConfig>` + `PermissionsConfig` |
-| `client.perms.pub.allow/deny` / `pubAllowedWithResp` | `SubjectPermission::allows_publish` + `subject_matches_filter` |
+| `client.perms.pub.allow/deny` / `pubAllowedWithResp` | `SubjectPermission::allows_publish`（`allow_specified` 区分 nil/显式空 allow）+ `allows_publish_or_response` + `subject_matches_filter` |
 | `client.canSubscribeInternal` / `MatchFilter` | `PermissionsConfig::allows_subscribe` + `filter_covers` |
 | `client.mperms/checkDenySub` | `PermissionsConfig::denies_delivery`，在 `State::deliver` 中检查 |
+| `c.replies` / `responseAllowed` / `deliverMsg` 动态 reply 记录 | `PermissionState.replies`、`track_response_permission`、`allows_publish_or_response`；`is_js_api_request` 排除 `$JS.API` 与 `$JS.<domain>.API` |
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `TLSHandshakeFirstFallback` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,handshake_first_fallback,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
@@ -500,9 +504,11 @@ Arc<ServerShared>
   `max_subscriptions`（配置 0 → 无限制）在 SUB 的重复 SID 检查前检查，退订/自动退订/断连释放名额。
 - **配置子集**：仅接受已列出的顶层标量键与 `authorization` 块；其他顶层块/未知键明确失败，不静默忽略。
 - **多用户与权限**：支持 `authorization.users`、每用户 publish/subscribe allow/deny、旧式字符串/数组、
-  `default_permissions`、`authorization.timeout`；不支持 queue-qualified 权限、`allow_responses`、
-  权限模板、nkey/JWT、多账户/权限跨 route 传播。权限在 CONNECT 成功时绑定，第二次 CONNECT
-  会重新认证并替换权限快照，旧订阅已按上游顺序清除。
+  `default_permissions`、`authorization.timeout`、`allow_responses`（bool/map，默认 1 次/2m，
+  普通客户端投递路径的 reply 记录、max/TTL 与权限错误）；不支持 queue-qualified 权限、权限模板、
+  bcrypt、nkey/JWT、多账户/权限跨 route 传播、周期 prune、JetStream push/ack 与 leaf/route/system
+  投递路径的 reply 记录。权限在 CONNECT 成功时绑定，第二次 CONNECT 会重新认证并替换权限快照，
+  旧订阅已按上游顺序清除，动态 reply 映射清空。
 - **配置语法**：`conf.rs` 支持嵌套 map/array、单双引号、注释、整数/浮点数/布尔；
   不支持变量、include、env 插值、继承、reload。
 - **TLS**：支持客户端端口 TLS（默认顺序与 handshake-first，含 `auto`/fallback 与显式时长）、

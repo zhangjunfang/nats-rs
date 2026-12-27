@@ -14,12 +14,16 @@ use crate::subject::{filter_covers, is_valid_subject, subject_matches_filter};
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct SubjectPermission {
     pub allow: Vec<String>,
+    /// Upstream distinguishes a nil `Allow` slice (blanket allow) from an
+    /// explicit empty list (deny all) for publish permissions. Subscribe
+    /// permissions treat an empty allow list as no restriction in both cases.
+    pub allow_specified: bool,
     pub deny: Vec<String>,
 }
 
 impl SubjectPermission {
     pub fn allows_publish(&self, subject: &str) -> bool {
-        let mut allowed = self.allow.is_empty()
+        let mut allowed = !self.allow_specified
             || self
                 .allow
                 .iter()
@@ -57,6 +61,25 @@ impl SubjectPermission {
 pub struct PermissionsConfig {
     pub publish: SubjectPermission,
     pub subscribe: SubjectPermission,
+    /// Upstream `allow_responses`: dynamic reply-subject publish permission.
+    pub allow_responses: Option<ResponsePermissionConfig>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResponsePermissionConfig {
+    /// Negative values mean unlimited, matching upstream `ResponsePermission`.
+    pub max_msgs: i64,
+    /// Zero means unlimited (used for upstream negative expirations).
+    pub expires: Duration,
+}
+
+impl Default for ResponsePermissionConfig {
+    fn default() -> Self {
+        Self {
+            max_msgs: 1,
+            expires: Duration::from_secs(120),
+        }
+    }
 }
 
 impl PermissionsConfig {
@@ -1345,31 +1368,102 @@ fn parse_permissions(value: &Value) -> Result<PermissionsConfig, String> {
             "sub" | "subscribe" | "export" => {
                 permissions.subscribe = parse_subject_permission(value)?;
             }
+            "publish_allow_responses" | "allow_responses" => {
+                permissions.allow_responses = parse_allow_responses(value)?;
+            }
             _ => {
                 return Err(format!(
-                    "unsupported permission key {key:?} (only publish/subscribe allow/deny are supported)"
+                    "unsupported permission key {key:?} (only publish/subscribe allow/deny and allow_responses are supported)"
                 ));
             }
         }
     }
+    if permissions.allow_responses.is_some() && !permissions.publish.allow_specified {
+        // Upstream turns a nil publish allow list into an explicit empty list
+        // when allow_responses is enabled, denying ordinary publishes while
+        // still granting dynamic replies.
+        permissions.publish.allow_specified = true;
+        permissions.publish.allow.clear();
+    }
     Ok(permissions)
+}
+
+fn parse_allow_responses(value: &Value) -> Result<Option<ResponsePermissionConfig>, String> {
+    match value {
+        Value::Bool(flag) => Ok(flag.then(ResponsePermissionConfig::default)),
+        Value::Map(entries) => {
+            let mut response = ResponsePermissionConfig::default();
+            for (key, value) in entries {
+                match key.to_ascii_lowercase().as_str() {
+                    "max" | "max_msgs" | "max_messages" | "max_responses" => match value {
+                        Value::Int(max) => {
+                            if *max != 0 {
+                                response.max_msgs = *max;
+                            }
+                        }
+                        _ => {
+                            return Err(
+                                "allow_responses.max must be an integer (max/max_msgs/max_messages/max_responses)"
+                                    .into(),
+                            );
+                        }
+                    },
+                    "expires" | "expiration" | "ttl" => {
+                        let Value::String(text) = value else {
+                            return Err(
+                                "allow_responses.expires must be a duration string (expires/expiration/ttl)"
+                                    .into(),
+                            );
+                        };
+                        let (negative, unsigned) = match text.strip_prefix('-') {
+                            Some(rest) => (true, rest),
+                            None => (false, text.strip_prefix('+').unwrap_or(text)),
+                        };
+                        let Some(duration) = parse_duration(unsigned) else {
+                            return Err(format!(
+                                "allow_responses.expires is not a valid duration: {text:?}"
+                            ));
+                        };
+                        if !duration.is_zero() {
+                            // Upstream stores a negative duration and its
+                            // response check ignores non-positive TTLs, which
+                            // makes them unlimited. Zero keeps the default.
+                            response.expires = if negative { Duration::ZERO } else { duration };
+                        }
+                    }
+                    _ => {
+                        return Err(format!(
+                            "unknown allow_responses field {key:?} (only max/expires are supported)"
+                        ));
+                    }
+                }
+            }
+            Ok(Some(response))
+        }
+        _ => Err("allow_responses must be a boolean or a map".into()),
+    }
 }
 
 fn parse_subject_permission(value: &Value) -> Result<SubjectPermission, String> {
     match value {
         Value::String(subject) => Ok(SubjectPermission {
             allow: validate_permission_subjects(vec![subject.clone()])?,
+            allow_specified: true,
             deny: Vec::new(),
         }),
         Value::Array(_) => Ok(SubjectPermission {
             allow: parse_subjects(value)?,
+            allow_specified: true,
             deny: Vec::new(),
         }),
         Value::Map(entries) => {
             let mut permission = SubjectPermission::default();
             for (key, value) in entries {
                 match key.to_ascii_lowercase().as_str() {
-                    "allow" => permission.allow = parse_subjects(value)?,
+                    "allow" => {
+                        permission.allow = parse_subjects(value)?;
+                        permission.allow_specified = true;
+                    }
                     "deny" => permission.deny = parse_subjects(value)?,
                     _ => {
                         return Err(format!(
@@ -1606,7 +1700,7 @@ mod tests {
         assert!(
             config
                 .apply_config_text(
-                    "authorization { users: [ { user: a, permissions: { allow_responses: true } } ] }"
+                    "authorization { users: [ { user: a, permissions: { allow_responses: \"yes\" } } ] }"
                 )
                 .is_err()
         );
@@ -1817,6 +1911,50 @@ mod tests {
                 )
                 .is_err()
         );
+    }
+
+    #[test]
+    fn allow_responses_parses_defaults_limits_and_publish_restriction() {
+        let mut config = ServerConfig::default();
+        config
+            .apply_config_text(
+                r#"
+                authorization {
+                    users: [
+                        { user: "svc", password: "p", permissions: { subscribe: ["svc"], allow_responses: true } }
+                        { user: "limited", password: "p", permissions: { subscribe: ["svc"], allow_responses: { max_responses: 2, expiration: "300ms" } } }
+                        { user: "unlimited", password: "p", permissions: { publish: { allow: ["ok"] }, subscribe: ["svc"], allow_responses: { max: -1, ttl: "1.5s" } } }
+                        { user: "defaults", password: "p", permissions: { allow_responses: { max: 0, ttl: "0s" } } }
+                    ]
+                }
+                "#,
+            )
+            .unwrap();
+        let svc = &config.users[0].permissions;
+        let svc_response = svc.allow_responses.as_ref().expect("allow_responses");
+        assert_eq!(svc_response.max_msgs, 1);
+        assert_eq!(svc_response.expires, Duration::from_secs(120));
+        assert!(svc.publish.allow_specified);
+        assert!(svc.publish.allow.is_empty());
+        assert!(!svc.allows_publish("svc"));
+
+        let limited = &config.users[1].permissions;
+        let limited_response = limited.allow_responses.as_ref().expect("allow_responses");
+        assert_eq!(limited_response.max_msgs, 2);
+        assert_eq!(limited_response.expires, Duration::from_millis(300));
+
+        let unlimited = &config.users[2].permissions;
+        let unlimited_response = unlimited.allow_responses.as_ref().expect("allow_responses");
+        assert_eq!(unlimited_response.max_msgs, -1);
+        assert_eq!(unlimited_response.expires, Duration::from_millis(1500));
+        assert_eq!(unlimited.publish.allow, vec!["ok"]);
+        assert!(unlimited.allows_publish("ok"));
+        assert!(!unlimited.allows_publish("other"));
+
+        let defaults = &config.users[3].permissions;
+        let defaults_response = defaults.allow_responses.as_ref().expect("allow_responses");
+        assert_eq!(defaults_response.max_msgs, 1);
+        assert_eq!(defaults_response.expires, Duration::from_secs(120));
     }
 
     #[test]

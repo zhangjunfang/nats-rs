@@ -2,12 +2,19 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.424.0）
+## 已验证基线（v0.425.0）
 
-- Rust 测试 **448** 通过；参考差分 **301** 测试 / **789** normalized events；官方 async-nats harness **299** 个，S40–S325、S47–S59。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
+- Rust 测试 **450** 通过；参考差分 **302** 测试 / **800** normalized events；官方 async-nats harness **300** 个，S40–S325、S47–S60。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
 - 官方 reference 固定 nats-server v2.15.4 Windows 原生 exe，SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`。
-- 原生 Windows 干净证据在 `artifacts/verification/v0.424.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s448-runtime`；无 WSL/Kiri）。
+- 原生 Windows 干净证据在 `artifacts/verification/v0.425.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s450-runtime`；无 WSL/Kiri）。
 - v0.413.1 仅修复 v0.413.0 托管 CI 暴露的既有 background push 持久化测试竞态（ack_wait 250ms→2s，快照轮询上限 10s→15s），生产代码不变；能力边界与 S48 里程碑相同。
+
+### 里程碑（S60，用户权限 allow_responses 动态回复权限）
+
+- **目标**：实现上游 `allow_responses`/`publish_allow_responses` 的 bool/map 解析、默认 max=1/expires=2m、显式 publish allow 区分、投递时动态 reply 记录、发布时 max/TTL 检查与权限错误；仅普通客户端投递路径，不实现 JS push/ack、leaf/route/system、周期 prune 与权限模板。
+- **实现**：`SubjectPermission.allow_specified`；`PermissionsConfig.allow_responses` 与 `ResponsePermissionConfig`；`ClientShared` 的 `PermissionState { permissions, replies }`；`allows_publish_or_response`、`track_response_permission`、`is_js_api_request`；`State::deliver` 记录 reply；PUB/HPUB 使用动态检查。
+- **验证**：新增 1 个 websocket 集成（5 个用户、默认 allow_responses、max=2、TTL 300ms、显式 publish allow，共 11 events，官方 async-nats + 官方 nats-server v2.15.4 进程）；配置单元测试覆盖 bool/map/别名/默认/负数/显式 allow；总 450、ref 302/800、60 场景/300 图。
+- **边界**：仅普通客户端投递路径；JS push/ack、leaf/gateway/route/system、周期 prune、queue-qualified 权限、模板、bcrypt、nkey/JWT、多账户与动态重载未实现；**1.0 未达到**。
 
 ### 里程碑（S59，TLS handshake_first auto/fallback 与首包等待）
 
