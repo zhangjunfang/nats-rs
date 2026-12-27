@@ -2,7 +2,7 @@
 
 用户目标在 v0.41.0 要求“测试代码使用 rust 语言”。本页记录 Rust 原生测试、Rust 外部参考差分 harness 与尚未迁移的旧 Python 辅助校验脚本的准确边界。
 
-> **最新状态（v0.397.0）**：全部 Rust 目标 **398 passed / 0 failed**（库单元41 + 授权6 + core15 + governance8 + TLS3 + JetStream20 + monitoring17 + reference differential288）；参考差分 **288 passed，694 normalized events**。仅当前实体机原生Windows与官方 nats-server v2.15.4 Windows exe，**未运行WSL、未使用Kiri**；证据在 `artifacts/verification/v0.397.0/`。v0.397.0生产修复：后台redelivery/限速唤醒改变file consumer交付状态时保存自定义JSON快照；新增真实file stream到期重投后读取快照的异步测试，修复前delivered_consumer_seq为1、修复后2。仍非官方filestore格式。CI为windows-latest、线程2、原生fmt/clippy/build/Rust全量并上传证据；下文历史记录仅供追溯。
+> **最新状态（v0.398.0）**：全部 Rust 目标 **399 passed / 0 failed**（库单元42 + 授权6 + core15 + governance8 + TLS3 + JetStream20 + monitoring17 + reference differential288）；参考差分 **288 passed，694 normalized events**。仅当前实体机原生Windows与官方 nats-server v2.15.4 Windows exe，**未运行WSL、未使用Kiri**；证据在 `artifacts/verification/v0.398.0/`。v0.398.0新增file push durable P1 ack_wait250ms到期后台重投的持久化测试，先失败后证明v0.396 dirty检测覆盖push路径，并验证自定义JSON快照；仍非官方filestore格式。CI为windows-latest、线程2、原生fmt/clippy/build/Rust全量并上传证据；历史仅供追溯。
 
 ## 1. Rust 原生测试（主要测试代码）
 

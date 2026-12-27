@@ -3,6 +3,11 @@
 验证日期：2026-12-27（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.398.0（仅测试：后台push到期重投的自定义JSON快照持久化）本轮记录
+
+- 新增`persistence_failure_tests::background_push_redelivery_is_persisted_before_shutdown`：公开Server::start file EVENTS，async-nats typed durable push P1、deliver.p1、explicit ack、ack_wait250ms；使用push.messages()先订阅再publish events.one，首交不ACK，后台tick到期重投同payload新reply；不发额外info API，关停后直接读快照，断言P1 delivered_consumer_seq2、pending.len1、pending.deliveries2。临时恢复旧条件实得delivered seq1期望2（prefix-fails日志），恢复修复后通过。初稿raw订阅/发布顺序和typed Message reply所有权为测试代码问题，改typed订阅并先订阅后发布。
+- 原生全量各目标 **42+0+6+15+8+20+17+288+3=399 passed/0 failed**；参考差分288/288、62.15s、**694 normalized events**；fmt、clippy通过。临时目录`F:\DSH-code\.tmp\native-s331-runtime`，独立store/新端口；全量早于manifest-only bump。库单元41→42、总399、ref288/694不变。仅原生Windows/官方Windows exe无WSL/Kiri；仍非官方filestore/真实断电，**1.0未达到**。
+
 ## v0.397.0 托管CI补证：后台持久化生产修复与重启测试双版本原生全绿
 
 - v0.396.0推送run52089021855与标签run52089034269均completed successfully；v0.397.0推送run52089377033与标签run52089391032均completed successfully。四个原生Windows任务均未使用WSL/Kiri。验证含v0.393/394自定义快照失败关闭、后台redelivery持久化修复及重启恢复测试。无代码/计数/版本变化，不追记本次文档提交的CI。

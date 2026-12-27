@@ -9974,4 +9974,101 @@ mod persistence_failure_tests {
         restarted.shutdown().await;
         std::fs::remove_dir_all(base).unwrap();
     }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn background_push_redelivery_is_persisted_before_shutdown() {
+        let base = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("target")
+            .join(format!(
+                "nats-rs-background-push-redelivery-persist-{}-{}",
+                std::process::id(),
+                SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .unwrap()
+                    .as_nanos()
+            ));
+        let snapshot = base.join("jetstream").join("nats-rs-state-v1.json");
+        let running = Server::start(ServerConfig {
+            port: 0,
+            jetstream: true,
+            store_dir: Some(base.clone()),
+            ..Default::default()
+        })
+        .await
+        .expect("start file-backed push candidate");
+        let client = async_nats::connect(format!("nats://127.0.0.1:{}", running.addr().port()))
+            .await
+            .expect("connect push candidate");
+        let js = async_nats::jetstream::new(client.clone());
+        let stream = js
+            .create_stream(async_nats::jetstream::stream::Config {
+                name: "EVENTS".into(),
+                subjects: vec!["events.*".into()],
+                storage: async_nats::jetstream::stream::StorageType::File,
+                ..Default::default()
+            })
+            .await
+            .expect("create file events stream");
+        let push: async_nats::jetstream::consumer::PushConsumer = stream
+            .create_consumer(async_nats::jetstream::consumer::push::Config {
+                durable_name: Some("P1".into()),
+                deliver_subject: "deliver.p1".into(),
+                ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+                ack_wait: Duration::from_millis(250),
+                ..Default::default()
+            })
+            .await
+            .expect("create durable push consumer");
+        let mut deliveries = push
+            .messages()
+            .await
+            .expect("subscribe typed push delivery subject");
+        js.publish("events.one", bytes::Bytes::from_static(b"one"))
+            .await
+            .expect("publish push event request")
+            .await
+            .expect("publish push event ack");
+        let first = tokio::time::timeout(Duration::from_secs(3), deliveries.next())
+            .await
+            .expect("first push delivery timed out")
+            .expect("push delivery stream closed")
+            .expect("first push delivery error");
+        assert_eq!(first.payload.as_ref(), b"one");
+        let first_reply = first.reply.clone().expect("first push ack reply");
+        // Deliberately leave the first delivery unacked. The maintenance tick
+        // must redeliver it and its dirty-state detection must save the new
+        // delivered/pending projection for this push consumer too.
+        let redelivered = tokio::time::timeout(Duration::from_secs(5), deliveries.next())
+            .await
+            .expect("background push redelivery timed out")
+            .expect("push redelivery stream closed")
+            .expect("push redelivery error");
+        assert_eq!(redelivered.payload.as_ref(), b"one");
+        assert_ne!(
+            redelivered
+                .reply
+                .as_ref()
+                .expect("push redelivery ack reply"),
+            &first_reply
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        drop(deliveries);
+        drop(push);
+        drop(stream);
+        drop(js);
+        drop(client);
+        running.shutdown().await;
+        let saved: PersistedFileState =
+            serde_json::from_slice(&std::fs::read(&snapshot).expect("read push snapshot"))
+                .expect("decode push snapshot");
+        let saved_consumer = &saved.streams["EVENTS"]
+            .consumers
+            .iter()
+            .find(|consumer| consumer.name == "P1")
+            .expect("saved P1");
+        assert_eq!(saved_consumer.delivered_consumer_seq, 2);
+        assert_eq!(saved_consumer.pending.len(), 1);
+        assert_eq!(saved_consumer.pending[0].deliveries, 2);
+        std::fs::remove_dir_all(base).unwrap();
+    }
 }
