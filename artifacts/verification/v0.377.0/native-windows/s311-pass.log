@@ -1,0 +1,22 @@
+cargo :    Compiling nats-rs v0.376.0 (F:\DSH-code\nats-rs)
+所在位置 行:1 字符: 416
++ ... ats-rs.exe';cargo test --test reference_differential s311_ -- --nocap ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling na...H-code\nats-rs):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 10.77s
+     Running tests\reference_differential.rs (target\debug\build\nats-rs/a81120e4de3d2605\out\reference_differential-a8
+1120e4de3d2605.exe)
+
+running 1 test
+S311 WorkQueue JOBS Memory default-policy durable W1 ack_wait500ms. Two raw JSON batch2 max_bytes108 expires60s waiters
+. First jobs.one/two deliveries each cost54 leaving exactly54 bytes and remaining1 unacked. At timeout server redeliver
+s each original message with fresh ACK reply; redelivery cost54 exactly exhausts each remaining byte budget and satisfi
+es remaining1. Both complete as normal payload one/two deliveries, no status/message beyond. delivered stream2/consumer
+4, ackfloor0/0, ackpending2, redelivered2, pending0, waiting0. Calibration max_bytes107 (remaining53) both servers emit
+409;108 exact complete. Reference/candidate match: PASS (1 normalized event)
+test s311_redelivery_exact_remaining_max_bytes_budget_completes_waiters_official_nats_rs_client_reference_differential ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 273 filtered out; finished in 2.05s
+

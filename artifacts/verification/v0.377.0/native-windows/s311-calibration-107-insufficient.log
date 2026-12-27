@@ -1,0 +1,80 @@
+cargo :    Compiling nats-rs v0.376.0 (F:\DSH-code\nats-rs)
+所在位置 行:1 字符: 889
++ ... tion$v.log";cargo test --test reference_differential s311_ -- --nocap ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling na...H-code\nats-rs):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 9.01s
+     Running tests\reference_differential.rs (target\debug\build\nats-rs/a81120e4de3d2605\out\reference_differential-a8
+1120e4de3d2605.exe)
+
+running 1 test
+S311 observed=[
+    Object {
+        "consumer": Object {
+            "ack_floor_consumer": Number(0),
+            "ack_floor_stream": Number(0),
+            "ack_wait_ms": Number(500),
+            "delivered_consumer": Number(2),
+            "delivered_stream": Number(2),
+            "durable_name": String("W1"),
+            "filter_subject": String("jobs.*"),
+            "inactive_threshold_ms": Number(0),
+            "name": String("W1"),
+            "num_ack_pending": Number(2),
+            "num_pending": Number(0),
+            "num_redelivered": Number(0),
+            "num_waiting": Number(0),
+            "push_bound": Bool(false),
+            "stream_name": String("JOBS"),
+        },
+        "empty_first": Null,
+        "empty_second": Null,
+        "first": Object {
+            "description": Null,
+            "has_ack_reply": Bool(true),
+            "is_status": Bool(false),
+            "payload": String("one"),
+            "pending_bytes": Null,
+            "pending_messages": Null,
+            "status": Null,
+            "subject": String("jobs.one"),
+        },
+        "first_extra": Object {
+            "description": String("Message Size Exceeds MaxBytes"),
+            "has_ack_reply": Bool(false),
+            "is_status": Bool(true),
+            "payload": String(""),
+            "pending_bytes": String("53"),
+            "pending_messages": String("1"),
+            "status": Number(409),
+            "subject": Null,
+        },
+        "second": Object {
+            "description": Null,
+            "has_ack_reply": Bool(true),
+            "is_status": Bool(false),
+            "payload": String("two"),
+            "pending_bytes": Null,
+            "pending_messages": Null,
+            "status": Null,
+            "subject": String("jobs.two"),
+        },
+        "second_extra": Object {
+            "description": String("Message Size Exceeds MaxBytes"),
+            "has_ack_reply": Bool(false),
+            "is_status": Bool(true),
+            "payload": String(""),
+            "pending_bytes": String("53"),
+            "pending_messages": String("1"),
+            "status": Number(409),
+            "subject": Null,
+        },
+        "stage": String("two_batch2_max_bytes_waiters_redelivery_below_budget_calibration"),
+    },
+]
+test s311_redelivery_exact_remaining_max_bytes_budget_probe_official_nats_rs_client_reference_differential ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 273 filtered out; finished in 2.03s
+
