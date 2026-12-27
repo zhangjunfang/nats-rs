@@ -3,6 +3,11 @@
 验证日期：2026-12-27（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.383.0（S316，延迟-NAK到期redelivery超出max_bytes余预算409/移除，无生产代码改动）本轮记录
+
+- 仅原生Windows/官方Windows exe，无WSL/Kiri；无生产src改动。S316默认policy durable WQ W1 ack_wait30s，两raw JSON `batch2,max_bytes60,expires60s`。jobs.one/two首交各54余6 remaining1不ACK，两reply发送`-NAK {"delay":300000000}`并flush；前200ms无提前redelivery（flagfalse），到期原消息redelivery超余6：两边各409 Message Size Exceeds MaxBytes/空payload/无ACK reply/pending messages1/bytes6并移除等待请求，原消息仍待ACK。delivered2/2、ackfloor0/0、ackpending2、num_pending0、redelivered0、waiting0，**1 normalized event PASS**；日志`native-windows/s316-pass.log`。
+- 原生全量各目标 **38+0+6+15+8+20+17+279+3=386 passed/0 failed**；参考差分279/279、60.50s、**685 normalized events**；fmt、clippy通过。临时目录`F:\DSH-code\.tmp\native-s316-runtime`，独立store/新端口；全量在manifest-only bump之前。新提交CI未等待；仅验证300ms JSON delay到期redelivery超余量，不覆盖其他delay格式/到期预算刚好、ACK/TERM/INPROGRESS、priority/timers/no_wait/pin；**1.0未达到**。
+
 ## v0.382.0（S315，延迟-NAK不提前重投、到期redelivery恰耗尽max_bytes余预算，无生产代码改动）本轮记录
 
 - 仅原生Windows/官方Windows exe，无WSL/Kiri；无生产src改动。S315默认policy durable WQ W1 ack_wait30s，两raw JSON `batch2,max_bytes108,expires60s`。jobs.one/two首交各54余54 remaining1不ACK，向两reply发送`-NAK {"delay":300000000}`并flush。前200ms观察窗口无redelivery，快照nak_redelivery_before_delay双方false；到期各one/two redelivery带新ACK reply成本54恰耗尽预算并完成。delivered stream2/consumer4、ackfloor0/0、ackpending2、redelivered2、pending0、waiting0，**1 normalized event PASS**；日志`native-windows/s315-pass.log`。

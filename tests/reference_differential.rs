@@ -35309,6 +35309,75 @@ async fn s315_delayed_nak_honors_delay_then_redelivery_exhausts_exact_remaining_
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s316_delayed_nak_redelivery_after_delay_exceeds_remaining_max_bytes_emits_oversize_status_official_nats_rs_client_reference_differential()
+ {
+    let Some((r, c)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s316");
+    let p = four_ports();
+    let payload = br#"{"batch":2,"max_bytes":60,"expires":60000000000}"#;
+    let stage = "two_batch2_max_bytes_waiters_delayed_nak_redelivery_oversize";
+    let ack_wait = Duration::from_secs(30);
+    let delay = Some(Duration::from_millis(300));
+    let a = run_official_workqueue_two_partial_batch_waiters_suite(
+        &r,
+        p[0],
+        p[1],
+        &dir.join("reference"),
+        stage,
+        payload,
+        true,
+        ack_wait,
+        true,
+        delay,
+    )
+    .await;
+    let b = run_official_workqueue_two_partial_batch_waiters_suite(
+        &c,
+        p[2],
+        p[3],
+        &dir.join("candidate"),
+        stage,
+        payload,
+        true,
+        ack_wait,
+        true,
+        delay,
+    )
+    .await;
+    let _ = std::fs::remove_dir_all(dir);
+    assert_eq!(a, b, "S316 mismatch reference={a:#?} candidate={b:#?}");
+    assert_eq!(a[0]["nak_redelivery_before_delay"], false);
+    assert_eq!(a[0]["first"]["subject"], "jobs.one");
+    assert_eq!(a[0]["second"]["subject"], "jobs.two");
+    assert_eq!(a[0]["first"]["is_status"], false);
+    assert_eq!(a[0]["second"]["is_status"], false);
+    for key in ["first_extra", "second_extra"] {
+        let x = &a[0][key];
+        assert_eq!(x["is_status"], true, "{key}");
+        assert_eq!(x["status"], 409, "{key}");
+        assert_eq!(x["subject"], Value::Null, "{key}");
+        assert_eq!(x["payload"], "", "{key}");
+        assert_eq!(x["has_ack_reply"], false, "{key}");
+        assert_eq!(x["description"], "Message Size Exceeds MaxBytes", "{key}");
+        assert_eq!(x["pending_messages"], "1", "{key}");
+        assert_eq!(x["pending_bytes"], "6", "{key}");
+    }
+    assert_eq!(a[0]["consumer"]["delivered_stream"], 2);
+    assert_eq!(a[0]["consumer"]["delivered_consumer"], 2);
+    assert_eq!(a[0]["consumer"]["ack_floor_stream"], 0);
+    assert_eq!(a[0]["consumer"]["ack_floor_consumer"], 0);
+    assert_eq!(a[0]["consumer"]["num_ack_pending"], 2);
+    assert_eq!(a[0]["consumer"]["num_pending"], 0);
+    assert_eq!(a[0]["consumer"]["num_redelivered"], 0);
+    assert_eq!(a[0]["consumer"]["num_waiting"], 0);
+    eprintln!(
+        "S316 WorkQueue JOBS Memory default-policy durable W1 ack_wait30s. Two raw JSON batch2 max_bytes60 expires60s waiters first get jobs.one/two cost54 leaving6 remaining1 unacked. -NAK JSON delay300ms both replies; no redelivery first200ms (flagfalse). On delayed redelivery original message exceeds remaining6: both receive409 Message Size Exceeds MaxBytes empty payload noACK pending messages1 bytes6 and waiting requests removed; originals remain unacked. delivered2/2, floor0/0, ackpending2, num_pending0, redelivered0, waiting0. Reference/candidate match: PASS (1 normalized event)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn s86_pull_waiting_request_official_nats_rs_client_reference_differential() {
     let Some((reference, candidate)) = reference_and_candidate() else {
         return;
