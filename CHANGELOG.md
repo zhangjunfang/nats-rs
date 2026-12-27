@@ -6,6 +6,7 @@
 
 - **修正过期版本字样的生产诊断文案（仅错误文本，无协议行为改动）**：config.rs授权不支持key由“v0.3 supports ...”改为“supported subset: user, password, token, timeout, users, default permissions”；通用配置key由“v0.3.0 subset”改为“not in this implementation's supported subset”；server.rs不支持的JetStream API由“in v0.6”改为“in this implementation”。不再用历史版本号误导当前能力范围。测试未有这些精确文案断言，源码检索无残留旧文案。
 - **验证与边界**：仅3条错误字符串及版本同步；无功能新增/测试计数变化，库单元45/总402/ref288/694。仅原生Windows/官方exe无WSL/Kiri，仍非官方filestore，**1.0未达到**。
+- **托管CI核验**：v0.409.0原生Windows推送run52108104787、标签run52108120045均全部成功；未使用WSL/Kiri。托管runner通过更新后错误诊断文本编译及全部原生参考差分。仅记录CI，无新增版本/代码。
 
 ## [0.408.0] - 2026-12-27
 

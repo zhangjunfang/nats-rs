@@ -3,6 +3,10 @@
 验证日期：2026-12-27（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.409.0 托管CI补证：生产错误诊断文案准确性修改与全量原生成功
+
+- v0.409.0原生Windows推送run52108104787、标签run52108120045均completed successfully；未使用WSL/Kiri。托管runner编译通过三条更新后的生产诊断字符串，并通过全部持久化/恢复/参考差分原生全量。无协议行为/计数/版本变化；不追记本次纯文档提交CI。
+
 ## v0.409.0（仅生产诊断文案准确性，无协议行为变化）
 
 - 清理`config.rs`授权不支持key的“v0.3 supports ...”为当前实际supported subset（user/password/token/timeout/users/default permissions）；通用配置key“v0.3.0 subset”为not in supported subset；`server.rs`不支持JetStream API subject“in v0.6”为in this implementation。源码检索三条仅出现在生产实现，无测试依赖精确旧文案；无功能/测试数变化45/402/ref288/694。原生全量各目标 **45+0+6+15+8+20+17+288+3=402 passed/0 failed**；参考差分288/288、62.42s、**694 normalized events**；fmt、clippy通过。临时目录`F:\DSH-code\.tmp\native-s342-runtime`，独立store/新端口；全量早于manifest-only bump。仅原生Windows/官方exe无WSL/Kiri，仍非官方filestore，**1.0未达到**。
