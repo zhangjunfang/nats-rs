@@ -1,0 +1,16 @@
+cargo :    Compiling nats-rs v0.371.0 (F:\DSH-code\nats-rs)
+所在位置 行:1 字符: 464
++ ... ats-rs.exe';cargo test --test reference_differential s307_ -- --test- ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling na...H-code\nats-rs):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 26.69s
+     Running tests\reference_differential.rs (target\debug\build\nats-rs/91ef2e0da72f0822\out\reference_differential-91
+ef2e0da72f0822.exe)
+
+running 1 test
+test s307_two_batch8_max_bytes_waiters_remain_queued_with_six_items_after_two_rounds_official_nats_rs_client_reference_differential ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 269 filtered out; finished in 1.48s
+
