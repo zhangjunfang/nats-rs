@@ -35933,6 +35933,78 @@ async fn s322_explicit_term_removes_first_delivery_pending_advances_floor_and_wa
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s323_term_retains_waiter_budget_then_new_messages_exceed_it_with_oversize_status_official_nats_rs_client_reference_differential()
+ {
+    let Some((r, c)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s323");
+    let p = four_ports();
+    let payload = br#"{"batch":2,"max_bytes":108,"expires":60000000000}"#;
+    let stage = "two_batch2_max_bytes_waiters_term_then_new_messages_oversize";
+    let a = run_official_workqueue_two_partial_batch_waiters_suite(
+        &r,
+        p[0],
+        p[1],
+        &dir.join("reference"),
+        stage,
+        payload,
+        true,
+        Duration::from_secs(30),
+        false,
+        None,
+        false,
+        true,
+    )
+    .await;
+    let b = run_official_workqueue_two_partial_batch_waiters_suite(
+        &c,
+        p[2],
+        p[3],
+        &dir.join("candidate"),
+        stage,
+        payload,
+        true,
+        Duration::from_secs(30),
+        false,
+        None,
+        false,
+        true,
+    )
+    .await;
+    let _ = std::fs::remove_dir_all(dir);
+    assert_eq!(a, b, "S323 mismatch reference={a:#?} candidate={b:#?}");
+    for (key, subject, payload) in [("first", "jobs.one", "one"), ("second", "jobs.two", "two")] {
+        assert_eq!(a[0][key]["subject"], subject, "{key}");
+        assert_eq!(a[0][key]["payload"], payload, "{key}");
+        assert_eq!(a[0][key]["is_status"], false, "{key}");
+        assert_eq!(a[0][key]["has_ack_reply"], true, "{key}");
+    }
+    for key in ["first_extra", "second_extra"] {
+        let x = &a[0][key];
+        assert_eq!(x["is_status"], true, "{key}");
+        assert_eq!(x["status"], 409, "{key}");
+        assert_eq!(x["subject"], Value::Null, "{key}");
+        assert_eq!(x["payload"], "", "{key}");
+        assert_eq!(x["has_ack_reply"], false, "{key}");
+        assert_eq!(x["description"], "Message Size Exceeds MaxBytes", "{key}");
+        assert_eq!(x["pending_messages"], "1", "{key}");
+        assert_eq!(x["pending_bytes"], "54", "{key}");
+    }
+    assert_eq!(a[0]["consumer"]["delivered_stream"], 2);
+    assert_eq!(a[0]["consumer"]["delivered_consumer"], 2);
+    assert_eq!(a[0]["consumer"]["ack_floor_stream"], 2);
+    assert_eq!(a[0]["consumer"]["ack_floor_consumer"], 2);
+    assert_eq!(a[0]["consumer"]["num_ack_pending"], 0);
+    assert_eq!(a[0]["consumer"]["num_pending"], 2);
+    assert_eq!(a[0]["consumer"]["num_redelivered"], 0);
+    assert_eq!(a[0]["consumer"]["num_waiting"], 0);
+    eprintln!(
+        "S323 WorkQueue JOBS Memory default-policy durable W1 ack_wait30s. Two raw JSON batch2 max_bytes108 expires60s waiters first get jobs.one/two cost54 each remaining1, then explicit +TERM removes pending and advances floor2/2 ackpending0. Waiters remain with one item outstanding and retained budget54 each. Helper publishes jobs.three/four payload three/four; each costs58 exceeding54. Both waiters get409 Message Size Exceeds MaxBytes empty payload noACK pending messages1 pending bytes54 and are removed; new messages remain undelivered. delivered stream2/consumer2, floor2/2, ackpending0, num_pending2, redelivered0, waiting0. Reference/candidate match: PASS (1 normalized event)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn s86_pull_waiting_request_official_nats_rs_client_reference_differential() {
     let Some((reference, candidate)) = reference_and_candidate() else {
         return;

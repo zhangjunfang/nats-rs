@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.390.0] - 2026-12-27
+
+- **S323 `+TERM`保留未满waiter的剩余预算，新消息超出预算时409并移除（无生产代码改动）**：默认policy durable WorkQueue W1 ack_wait30s，两raw JSON `batch2,max_bytes108,expires60s`。首交jobs.one/two各54、余54 remaining1后发送+TERM；两边移除pending、floor推进2/2、ackpending0，waiter保留余额54仍等待。随后发布jobs.three/four（payload three/four），每条计费超过54；参考/候选均各收409 Message Size Exceeds MaxBytes/空payload/无ACK reply/pending messages1/bytes54并被移除，新消息保持未交付。最终delivered stream2/consumer2、ackfloor2/2、ackpending0、num_pending2、redelivered0、waiting0；**1 normalized event PASS**；v0.389生产已匹配，只新增测试。
+- **验证与边界**：仅原生Windows/官方Windows exe，无WSL/Kiri。Rust总 **393**（unit38、ref286）、参考差分 **286/692**（raw2 + official async-nats284，S40–S323）。未验证TERM后新消息能放入余额并正常完成、TERM reason、ACK/INPROGRESS/多次WPI、混合waiter/priority/timers/no_wait/pin及P0，**1.0未达到**。
+
 ## [0.389.0] - 2026-12-27
 
 - **S322 显式`+TERM`移除首交pending、推进ack_floor，未满足batch2的waiter继续等待（无生产代码改动）**：默认policy durable WorkQueue W1 ack_wait30s，两raw JSON `batch2,max_bytes108,expires60s`。jobs.one/two首交各带ACK reply；客户端向两reply发送显式`+TERM`并flush。参考/候选均移除对应pending、ackfloor推进到2/2、ackpending归零，不产生redelivery/extras。两waiter各只收到1/2条，仍保留减少后的预算并继续等待：delivered stream2/consumer2、num_pending0、redelivered0、num_waiting2。**1 normalized event PASS**；v0.388生产已匹配，仅扩展helper并新增测试。
