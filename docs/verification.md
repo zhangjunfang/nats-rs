@@ -3,6 +3,11 @@
 验证日期：2026-12-27（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.380.0（S313，显式-NAK redelivery超max_bytes余预算409/移除，无生产代码改动）本轮记录
+
+- 仅原生Windows/官方Windows exe，无WSL/Kiri；无生产src改动。S313默认policy durable WorkQueue W1 ack_wait30s，两raw JSON `batch2,max_bytes60,expires60s`。jobs.one/two首交各54余6、remaining1不ACK；客户端向两原ACK reply显式`-NAK`并flush立即触发redelivery，超余6：各409 Message Size Exceeds MaxBytes/空payload/无ACK reply/pending messages1/bytes6并移除等待请求，原消息仍待ACK。最终delivered2/2、ackfloor0/0、ackpending2、num_pending0、num_redelivered0、waiting0，**1 normalized event PASS**；日志`native-windows/s313-pass.log`。
+- 原生全量各目标 **38+0+6+15+8+20+17+276+3=383 passed/0 failed**；参考差分276/276、60.15s、**682 normalized events**；fmt、clippy通过。临时目录`F:\DSH-code\.tmp\native-s313-runtime`，独立store/新端口；全量在manifest-only bump之前。新提交CI未等待；只验证显式NAK立即redelivery超余量，不覆盖NAK delay/ACK/TERM/INPROGRESS、混合waiter/priority/timers/no_wait/pin；**1.0未达到**。
+
 ## v0.379.0（S312，显式-NAK redelivery恰好耗尽max_bytes余预算，无生产代码改动）本轮记录
 
 - 仅原生Windows/官方Windows exe，无WSL/Kiri；无生产src改动。S312默认policy durable WorkQueue W1 ack_wait30s，两raw JSON `batch2,max_bytes108,expires60s`。jobs.one/two首交各54余54 remaining1不ACK；客户端向两原ACK reply发送显式`-NAK`并flush，无需等待ack_wait。服务器立即redeliver原消息带新ACK reply，计费54恰耗尽余额并满足remaining1，两请求正常完成无额外状态。最终delivered stream2/consumer4、ackfloor0/0、ackpending2、redelivered2、pending0、waiting0，**1 normalized event PASS**；日志`native-windows/s312-pass.log`。

@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.380.0] - 2026-12-27
+
+- **S313 显式`-NAK`redelivery超出max_bytes余量时发409并移除waiter（无生产代码改动）**：默认policy durable WorkQueue W1 ack_wait30s，两raw JSON `batch2,max_bytes60,expires60s`。jobs.one/two首交各54余6、remaining1不ACK；客户端向两原ACK reply发显式`-NAK`并flush，立即触发redelivery，不等超时。redelivery超过余6，双方各收409 Message Size Exceeds MaxBytes/空payload/无ACK reply/pending messages1/bytes6并移除等待请求；原消息仍待ACK。delivered2/2、ackfloor0/0、ackpending2、num_pending0、num_redelivered0、waiting0；参考候选一致，**1 normalized event PASS**；v0.379实现匹配，只新增测试。
+- **验证与边界**：仅原生Windows/官方Windows exe，无WSL/Kiri。Rust总 **383**（unit38、ref276）、参考差分 **276/682**（raw2 + official async-nats274，S40–S313）。未验证NAK delay/超余预算其他选项、ACK/TERM/INPROGRESS交互、混合waiter/priority/timers/no_wait/pin及P0，**1.0未达到**。
+
 ## [0.379.0] - 2026-12-27
 
 - **S312 显式`-NAK`触发redelivery并恰好耗尽max_bytes余预算（无生产代码改动）**：默认policy durable WorkQueue W1 ack_wait30s，两raw JSON `batch2,max_bytes108,expires60s`。jobs.one/two首交各54余54、remaining1，均不ACK；客户端向两原ACK reply发送显式`-NAK`并flush，不等ack_wait。服务器立即各redeliver原消息（one/two、带新ACK reply），每条计费54恰好耗尽余额并满足remaining1，两请求正常完成无额外状态。最终delivered stream2/consumer4、ackfloor0/0、ackpending2、num_redelivered2、pending0、waiting0，参考候选一致，**1 normalized event PASS**；v0.378实现已匹配，仅新增测试。
