@@ -10,6 +10,7 @@
 - 环境：原生 Windows（rustc/cargo 1.101.0），无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s457-runtime`。
 - 结果：库单元 65、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 30、main 0；总 **457 passed / 0 failed**；参考差分 **306 passed / 0 failed，843 normalized events**（raw2 + official async-nats 304，S40–S325、S47–S64）。fmt/clippy/release build 通过。
 - 证据：`artifacts/verification/v0.429.0/native-windows/`（all-rust-tests、fmt、clippy、release-build、native-environment）。
+- 托管CI核验：原生 Windows `main` run 52184638146、标签 `v0.429.0` run 52184644159 均 `completed successfully`（无 WSL/Kiri）；本机 release build 日志通过，`nats-rs 0.429.0` 二进制 4,184,576 字节。
 - 边界：advertise 仅配置/启动校验/`/varz` 与单机 INFO 行为；无 route/leaf/cluster 的 `ws_connect_urls` 传播、host `0.0.0.0`/`::` 非本地接口 IP 枚举、异步 INFO 更新、lame-duck 清除、`/routez`/`/leafz` 集群 URL 投影；其余 P0 未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.428.0（bcrypt 密码/Token 认证与 connz token 脱敏，S63）

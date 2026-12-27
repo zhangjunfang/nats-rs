@@ -10,6 +10,7 @@
 - **单机 INFO 行为**：经官方 nats-server v2.15.4 实测并核对源码，单机无 route 时 `s.info.WSConnectURLs` 为空，WS 客户端 INFO 无 `connect_urls`/`ws_connect_urls`；候选不向 TCP/WS INFO 添加 `connect_urls`，保持同构。`websocket.advertise` 的集群/route/leaf 传播（`ws_connect_urls`）未实现。
 - **验证**：`tests/websocket.rs` 新增 `websocket_advertise_and_varz_match_reference_nats_server`：`advertise: "ws.example.test"`、`"ws.example.test:9443"`、未配置三配置，各启动候选与官方 nats-server v2.15.4 Windows 进程；官方 async-nats WS/TCP 客户端连接并读取 `server_info().connect_urls`（均为空），`/varz` 查询 `websocket.advertise` 与顶层 `ws_connect_urls`/`connect_urls`（均 Null），9 个 normalized events 全一致。另断言候选对 `advertise: "ws.example.test:notaport"` 启动返回 `InvalidInput`。WebSocket 配置测试扩展覆盖 advertise 字符串保留与类型错误拒绝。
 - **计数**：库单元保持 65；WebSocket 集成 29→30；总 Rust **457 passed / 0 failed**；参考差分 **306 passed / 0 failed，843 normalized events**（raw2 + official async-nats 304）；64 场景 / 320 图。fmt/clippy/release build 通过；全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s457-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.429.0/`。
+- **托管CI**：`main` run 52184638146、标签 `v0.429.0` run 52184644159 均 completed successfully（原生 Windows runner，无 WSL/Kiri）；本机 release 构建 `nats-rs 0.429.0` 通过（4,184,576 字节）。
 - **仍未达到 1.0**：advertise 仅配置/启动校验/`/varz` 投影与单机 INFO 行为；无 route/leaf/cluster 的 `ws_connect_urls` 传播、host `0.0.0.0`/`::` 非本地接口 IP 枚举、异步 INFO 更新、lame-duck 清除、`/routez`/`/leafz` 集群 URL 投影；其余 P0 未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.428.0 状态更新：bcrypt 密码/Token 认证与 connz token 脱敏（S63）

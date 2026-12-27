@@ -870,6 +870,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - Rust：`src/config.rs::WebsocketConfig.advertise`、`parse_websocket_block` 的 `"advertise"` 字符串校验；`src/server.rs::websocket_connect_urls`/`websocket_advertise_url`/`join_host_port` 启动校验（非法 InvalidInput）；`websocket_varz_json` 投影 advertise；候选 InfoJson 不添加 connect_urls（与单机官方实测一致）。
 - 图与说明：[S64-websocket-advertise.md](scenarios/S64-websocket-advertise.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
 - 验证：`tests/websocket.rs` 29→30 集成（advertise host-only、host:port、未配置三配置，官方 async-nats WS/TCP `server_info().connect_urls` 均为空，`/varz` 查询 websocket.advertise 与顶层 ws_connect_urls/connect_urls，与官方 nats-server v2.15.4 进程比较 9 个 normalized events 全一致）；WebSocket 配置测试扩展覆盖 advertise 解析与类型错误；库单元保持 65、总 457、参考差分 306/843；原生 Windows 全量通过，使用全新工作区干净 TEMP/TMP，无 WSL/Kiri。
+- 托管CI：最终 `main` run 52184638146 与标签 `v0.429.0` run 52184644159 均成功（原生 Windows，无 WSL/Kiri）；本机 release 构建 `nats-rs 0.429.0` 通过（4,184,576 字节）。
 - 明确差异：advertise 仅配置/启动校验/varz 与单机 INFO 行为；无 route/leaf/cluster 的 ws_connect_urls 传播（不存储/发送）、host 0.0.0.0/:: 非本地接口 IP 枚举、异步 INFO 更新、lame-duck 清除、/routez /leafz 集群 URL 投影；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
 
 ## 非场景性的版本追踪
@@ -2241,4 +2242,4 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S62 图表补充（v0.427.0 TLS min_version）**：新增 [S62 TLS min_version](scenarios/S62-tls-min-version.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 61→62、图 305→310；真实新增 websocket 集成 1。
 - **S63 图表补充（v0.428.0 bcrypt 密码/Token 认证）**：新增 [S63 bcrypt 密码/Token 认证](scenarios/S63-bcrypt-password-auth.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 62→63、图 310→315；真实新增 websocket 集成 1。
 - **S64 图表补充（v0.429.0 WebSocket advertise）**：新增 [S64 WebSocket advertise](scenarios/S64-websocket-advertise.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 63→64、图 315→320；真实新增 websocket 集成 1。
-- **当前验证基线**：`nats-rs 0.429.0`；Rust 总 **457 passed / 0 failed**；参考差分 **306 passed / 0 failed，843 normalized events**（raw2 + official async-nats 304，S40–S325、S47–S64）；64 场景 / 320 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI 结果在版本记录后更新；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。
+- **当前验证基线**：`nats-rs 0.429.0`；Rust 总 **457 passed / 0 failed**；参考差分 **306 passed / 0 failed，843 normalized events**（raw2 + official async-nats 304，S40–S325、S47–S64）；64 场景 / 320 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 52184638146 与标签 `v0.429.0` run 52184644159 均成功；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。

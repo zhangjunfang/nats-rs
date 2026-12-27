@@ -147,6 +147,9 @@ sequenceDiagram
 - `cargo fmt --all --check`、`cargo clippy --all-targets --locked -- -D warnings`、
   `cargo build --release --locked` 通过；证据
   `artifacts/verification/v0.429.0/native-windows/`。
+- 托管CI：原生 Windows `main` run 52184638146、标签 `v0.429.0` run
+  52184644159 均 completed successfully；本机 release 构建 `nats-rs 0.429.0`
+  （4,184,576 字节）。
 
 **明确未实现（不得宣称完整 WebSocket advertise/集群 parity）**
 
