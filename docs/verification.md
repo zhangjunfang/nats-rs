@@ -10,6 +10,7 @@
 - 环境：原生 Windows（rustc/cargo 1.101.0），无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s450-runtime`。
 - 结果：库单元 62、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 26、main 0；总 **450 passed / 0 failed**；参考差分 **302 passed / 0 failed，800 normalized events**（raw2 + official async-nats 300，S40–S325、S47–S60）。fmt/clippy/release build 通过。
 - 证据：`artifacts/verification/v0.425.0/native-windows/`（all-rust-tests、fmt、clippy、release-build、native-environment）。
+- 托管CI核验：原生 Windows `main` run 52167461486、标签 `v0.425.0` run 52167468321 均 `completed successfully`（无 WSL/Kiri）；本机 release build 日志通过，`nats-rs 0.425.0` 二进制 4,153,856 字节。
 - 边界：allow_responses 仅普通客户端投递路径；JS push/ack、leaf/gateway/route/system 与内部客户端投递未覆盖；未实现周期 prune（候选懒清理）、queue-qualified 权限、权限模板、bcrypt、nkey/JWT/operator/多账户/跨 route 权限传播、动态重载；其余 P0 未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.424.0（TLS handshake_first auto/fallback 与首包等待，S59）
