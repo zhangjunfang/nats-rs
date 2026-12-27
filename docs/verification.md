@@ -3,6 +3,16 @@
 验证日期：2026-12-27（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.365.0（S300，两个waiter第二轮恰耗尽max_bytes余预算并完成，无生产代码改动）本轮记录
+
+- **执行方式**：只使用当前实体机原生Windows、官方Windows `nats-server.exe v2.15.4`与Rust测试；**本轮未运行WSL、未使用Kiri**。每轮新建`F:\DSH-code\.tmp\native-s300-runtime`作TEMP/TMP，各差分独立store目录和全新端口。
+- **范围与结论**：本轮只新增官方async-nats参考差分，**没有修改生产Rust源码**。验证S296/S299余预算跨轮保留并最终在第二轮恰耗尽完成；v0.364实现已匹配。
+- **S300 最终参考差分**：默认policy Memory WorkQueue JOBS W1，两raw JSON `batch2,max_bytes112,expires60s`。首轮jobs.one/two（3字节payload）每条计费54，给first one、second two后各余58；次轮jobs.three/four（5字节payload）每条计费58，轮转给first three、second four，各自第二轮后预算恰零并完成batch2，无额外状态/消息。最终delivered4/4、ackfloor0/0、ackpending4、num_pending0、num_waiting0。**1 normalized event PASS**；日志`native-windows/s300-pass.log`。
+- **输入校准**：初稿误估次轮每条56，以max_bytes110探测时参考/候选一致发送超限终止帧，delivered2、ackpending2、num_pending2、waiting0；改112后两边均第二轮恰耗尽完成。该差异仅测试输入/实际计费长度校准，不是生产缺陷。校准日志`native-windows/s300-input-calibration-110-insufficient.log`。
+- **原生 Windows 实体机回归**：rustc/cargo 1.101.0；完整`cargo test --all-targets --locked`各目标 **38+0+6+15+8+20+17+263+3 = 370 passed / 0 failed**，`reference_differential`263/263（57.32s，真实官方Windows v2.15.4 exe与候选debug exe），共**669 normalized events**；fmt、clippy all-targets `-D warnings`原生通过。证据在`artifacts/verification/v0.365.0/native-windows/`；原生全量在manifest-only 0.364.0→0.365.0 bump之前。
+- **CI**：`.github/workflows/ci.yml`继续`windows-latest`原生验证、官方Windows zip/exe双SHA256、并发测试线程2、失败详细annotation并上传`artifacts/verification/v0.365.0`；提交后结果以最终报告为准，不改写历史tag。
+- **边界与门禁**：验证默认policy两waiter、batch2/max_bytes112、第二轮恰好耗尽完成；未验证ACK/重投对预算影响、第二轮余量不足而非耗尽、overflow/prioritized完整预算排序、复杂过期/heartbeat、no_wait部分batch、取消/断连、真实pin/423/timer及P0。**1.0未达到**；多语言矩阵、集中重构、性能A/B后置门禁不启动。
+
 ## v0.364.0（S299，max_bytes两waiter跨两轮保留各自余预算至完成，无生产代码改动）本轮记录
 
 - **执行方式**：只使用当前实体机原生Windows、官方Windows `nats-server.exe v2.15.4`与Rust测试；**本轮未运行WSL、未使用Kiri**。每轮新建`F:\DSH-code\.tmp\native-s299-runtime`作TEMP/TMP，各差分使用独立store目录与全新端口。

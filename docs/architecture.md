@@ -1,6 +1,6 @@
-# 架构与并发模型（v0.364.0）
+# 架构与并发模型（v0.365.0）
 
-> 当前增量为 S299：只新增两个waiter `batch2,max_bytes1000`跨两轮预算保留差分。首轮one/two分别给first/second并各剩1条/已扣预算；再发布three/four，first/second各得一条并继续扣各自预算后完成batch2。无额外帧，delivered4/4、ackfloor0/0、ackpending4、pending0、waiting0。参考/候选一致，**无生产代码或架构改动**；仅测试helper增加completion_round复用。仍未覆盖ACK/重投、次轮余量过小/恰零边界、overflow/prioritized预算排序、复杂过期/heartbeat、no_wait、pin/423/timer。仅当前实体机原生Windows/官方Windows exe，无WSL/Kiri；CI runnerwindows-latest。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
+> 当前增量为 S300：只新增两个waiter `batch2,max_bytes112`第二轮恰好耗尽并完成差分。首轮one/two各计费54，各余58；次轮three/four各计费58，轮转first得three、second得four后各自归零并完成，无额外状态/消息；delivered4/4、floor0/0、ackpending4、pending0、waiting0。参考/候选一致，**无生产代码或架构改动**；初稿按次轮56估算budget110，双方一致超限409，改112后通过，仅测试输入校准。仍未覆盖ACK/重投、次轮余量不足、overflow/prioritized预算排序、复杂过期/heartbeat、no_wait、pin/423/timer。仅当前实体机原生Windows/官方Windows exe，无WSL/Kiri；CI runnerwindows-latest。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
 
 ## 模块
 
