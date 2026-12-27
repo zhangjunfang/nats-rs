@@ -168,6 +168,7 @@ sequenceDiagram
 - 单元测试：`src/config.rs` 新增 `allowed_connection_types_parse_and_gate_users_and_nkeys`，覆盖字符串/数组及三个别名、大小写归一、NKey 字段、TCP/WS 判定、NKey `no_auth_user` 与非法类型拒绝。
 - 计数：库单元 59→60；WebSocket 集成 18→19；总 Rust **441 passed / 0 failed**；参考差分 **295 passed / 0 failed，747 normalized events**（raw2 + official async-nats 293，S40–S325、S47–S53）；53 场景 / 265 图。
 - `cargo fmt --all --check`、`cargo clippy --all-targets --locked -- -D warnings`、`cargo build --release --locked` 通过；证据 `artifacts/verification/v0.418.0/native-windows/`。
+- 托管CI：原生 Windows `main` run 52151623990、标签 `v0.418.0` run 52151629880 均 completed successfully；本机 release 构建 `nats-rs 0.418.0`（3,899,392 字节）。
 
 **明确未实现（不得宣称完整认证 parity）**
 

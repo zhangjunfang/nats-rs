@@ -10,6 +10,7 @@
 - 环境：原生 Windows（rustc/cargo 1.101.0），无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s441-runtime`。
 - 结果：库单元 60、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 19、main 0；总 **441 passed / 0 failed**；参考差分 **295 passed / 0 failed，747 normalized events**（raw2 + official async-nats 293，S40–S325、S47–S53）。fmt/clippy/release build 通过。
 - 证据：`artifacts/verification/v0.418.0/native-windows/`（all-rust-tests、fmt、clippy、release-build、native-environment）。
+- 托管CI核验：原生 Windows `main` run 52151623990、标签 `v0.418.0` run 52151629880 均 `completed successfully`（无 WSL/Kiri）；本机 release build 日志通过，`nats-rs 0.418.0` 二进制 3,899,392 字节。
 - 边界：只覆盖单账户普通用户/NKey 与当前存在的 TCP/WebSocket 传输；MQTT/leaf/in-process 等 7 类名称可解析但不代表对应传输已实现；JWT/operator/creds、account resolver、TLSMap/证书映射、bcrypt、auth callout、proxy_required、配置热重载、官方 filestore/集群/多账户未实现；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.417.0（WebSocket ping_interval 与监控投影，S52）
