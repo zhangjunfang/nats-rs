@@ -11,7 +11,7 @@
 ## v0.386.0（S319，+WPI续期后redelivery超max_bytes余预算409/移除，无生产代码改动）本轮记录
 
 - 仅原生Windows/官方Windows exe，无WSL/Kiri；无生产src改动。S319默认policy durable WQ W1 ack_wait500ms，两raw JSON `batch2,max_bytes60,expires60s`。首交one/two各54余6 remaining1不ACK；约300ms后两reply发送`+WPI`，后续300ms观察窗覆盖原500ms期限无提前redelivery（early_redelivery_observation=false）。刷新期限到期redelivery原消息超余6：双方各409 Message Size Exceeds MaxBytes/空payload/无ACK reply/pending messages1/bytes6并移除等待请求，原消息仍待ACK。delivered2/2、ackfloor0/0、ackpending2、num_pending0、redelivered0、waiting0，**1 normalized event PASS**；日志`native-windows/s319-pass.log`。
-- 原生全量各目标 **38+0+6+15+8+20+17+282+3=389 passed/0 failed**；参考差分282/282、61.15s、**688 normalized events**；fmt、clippy通过。临时目录`F:\DSH-code\.tmp\native-s319-runtime`，独立store/新端口；全量在manifest-only bump之前。新提交CI未等待；仅验证一次+WPI续期后到期超余量，不覆盖多次续期/NAK混合/其他控制/priority/timers/no_wait/pin；**1.0未达到**。
+- 原生全量各目标 **38+0+6+15+8+20+17+282+3=389 passed/0 failed**；参考差分282/282、61.15s、**688 normalized events**；fmt、clippy通过。临时目录`F:\DSH-code\.tmp\native-s319-runtime`，独立store/新端口；全量在manifest-only bump之前。v0.386.0托管原生Windows run52078638684、run52078650648均全部成功，未使用WSL/Kiri；本轮仅补CI结果文档。仅验证一次+WPI续期后到期超余量，不覆盖多次续期/NAK混合/其他控制/priority/timers/no_wait/pin；**1.0未达到**。
 
 ## v0.385.0（S318，+WPI续期ACK超时后redelivery恰耗尽max_bytes余预算，无生产代码改动）本轮记录
 

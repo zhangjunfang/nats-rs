@@ -6,6 +6,7 @@
 
 - **S319 `+WPI`续期后redelivery超出剩余max_bytes预算，409并移除等待请求（无生产代码改动）**：默认policy durable WorkQueue W1，两raw JSON `batch2,max_bytes60,expires60s`。jobs.one/two首交各54余6 remaining1不ACK；约300ms后向两reply发送`+WPI`，之后300ms观察窗覆盖原500ms超时点但双方均无提前redelivery（early_redelivery_observation=false）。刷新后期限到期redelivery原消息超余6：双方各409 Message Size Exceeds MaxBytes/空payload/无ACK reply/pending messages1/bytes6并移除等待请求，原消息仍待ACK。最终delivered2/2、ackfloor0/0、ackpending2、num_pending0、redelivered0、waiting0；**1 normalized event PASS**；v0.385生产已匹配，只新增测试。
 - **验证与边界**：仅原生Windows/官方Windows exe，无WSL/Kiri。Rust总 **389**（unit38、ref282）、参考差分 **282/688**（raw2 + official async-nats280，S40–S319）。未验证多次WPI续期、与NAK delay混合、TERM/ACK/INPROGRESS、priority/timers/no_wait/pin及P0，**1.0未达到**。
+- **托管CI核验**：v0.386.0原生Windows run52078638684、run52078650648均全部成功；未使用WSL/Kiri。本轮仅补CI结果文档，不另增版本或代码改动。
 
 ## [0.385.0] - 2026-12-27
 
