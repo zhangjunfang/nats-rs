@@ -7,6 +7,7 @@
 - **新增真实后台自动重试端到端测试（仅测试，无新增生产行为）**：`maintenance_retries_failed_file_snapshot_write_until_success`公开Server::start file RETRY stream，async-nats发布retry.one使快照提交含1条；随后删除快照并用目录占据最终路径，再发布retry.two（请求路径sync temp后rename失败，记录ERR且仍ACK）；移除目录阻碍后**不再发任何API/publish/delivery**，轮询最多5s直到维护tick自动提交快照含2条且无临时文件，再shutdown。验证v0.406/v0.407生产pending+退避重试真实有效，不只是内部标志。
 - **先失败后修复**：临时将tick条件恢复为仅expired/inactive/file_delivery_changed（无pending）实失败，`maintenance did not commit the pending snapshot after obstruction cleared`，5.06s；恢复生产条件后通过（测试运行0.17s，有预期rename ERR日志）。日志留存。说明：发布请求在写盘失败时仍得到ACK，这是既有边界，测试不宣称客户端已能得知失败。
 - **验证与边界**：库单元44→45、总 **402**、ref288/694不变；仅原生Windows/官方exe无WSL/Kiri。仍自定义JSON快照，非官方filestore/断电/回滚，**1.0未达到**。
+- **托管CI核验**：v0.408.0原生Windows推送run52106528459、标签run52106573968均全部成功；未使用WSL/Kiri。托管runner通过真实file RETRY快照写失败后仅后台维护tick自动重试成功的端到端测试及其他持久化/恢复/原差分全量。仅记录CI，无新增版本/代码。
 
 ## [0.407.0] - 2026-12-27
 

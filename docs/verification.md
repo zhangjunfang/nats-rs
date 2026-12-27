@@ -3,6 +3,10 @@
 验证日期：2026-12-27（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.408.0 托管CI补证：真实维护tick失败快照自动重试端到端测试与全量原生成功
+
+- v0.408.0原生Windows推送run52106528459、标签run52106573968均completed successfully；未使用WSL/Kiri。托管runner通过file RETRY写失败仍ACK后清除阻碍、不再API/publish/delivery由后台维护tick自动提交2条快照的端到端测试，以及全部持久化/重启恢复/原差分全量。无代码/计数/版本变化；不追记本次纯文档提交CI。
+
 ## v0.408.0（仅测试：真实维护tick失败快照自动重试端到端）
 
 - 新异步测试`maintenance_retries_failed_file_snapshot_write_until_success`：公开Server::start file RETRY，JS发布retry.one后快照1条。删除快照、用目录占最终路径，发布retry.two：请求路径写temp/sync后rename失败日志ERR但仍返回ACK。删除目录并不再发任何API/publish/delivery，每10ms轮询最多5s等到replacement快照含2条且无tmp，证明后台tick自动恢复写盘。shutdown清理。
