@@ -1,0 +1,20 @@
+cargo :    Compiling nats-rs v0.355.0 (F:\DSH-code\nats-rs)
+所在位置 行:1 字符: 497
++ ... ts-rs.exe'; cargo test --test reference_differential s291_ -- --nocap ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling na...H-code\nats-rs):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 26.63s
+     Running tests\reference_differential.rs (target\debug\build\nats-rs/9b6b6b56ddbc3658\out\reference_differential-9b
+6b6b56ddbc3658.exe)
+
+running 1 test
+S291 official async-nats typed PullConsumer create on ORDERS with durable P1, priority_policy=Prioritized, priority_gro
+ups=[g], typed priority_timeout default0. Upstream keeps timeout0 for prioritized (only pinned defaults to2m) and Consu
+merInfo projects one unassigned PriorityGroupState for group g. Candidate must normalize only pinned and expose the sam
+e static info group projection. Reference/candidate match: PASS (1 normalized event)
+test s291_prioritized_consumer_info_projects_group_without_default_timeout_official_nats_rs_client_reference_differential ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 253 filtered out; finished in 1.05s
+
