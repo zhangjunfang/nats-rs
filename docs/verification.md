@@ -3,6 +3,15 @@
 验证日期：2026-12-28（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.426.0（queue-qualified subscribe 权限与投递期队列 deny，S61）
+
+- 代码：`src/config.rs` `parse_subject_permission`/`parse_subjects`/`validate_permission_subjects` 的 `allow_queue`（publish=false、subscribe=true）、`permission_subject_and_queue`、`queue_pattern_matches`、`SubjectPermission::{allows_subscribe_with_queue, denies_delivery_with_queue}`、`PermissionsConfig` 对应方法；`src/server.rs` SUB 检查传入 `queue`、`State::deliver` 传入 `subscription.queue`。
+- 测试：`tests/websocket.rs` 新增 `queue_qualified_permissions_match_reference_nats_server`：4 个用户（无限制 requester、allow `["svc workers.*"]` 的 workers、allow `[">"]`/deny `["svc bad.*"]` 的 qdeny、allow `["svc.>"]`/deny `["svc.secret workers.*"]` 的 delivery），官方 async-nats 以 `queue_subscribe`/`subscribe` 执行真实订阅与发布并捕获订阅权限错误文本，与官方 nats-server v2.15.4 Windows 进程比较 16 个 normalized events（队列 allow、队列/无队列拒绝、通配队列 deny 与字面队列 allow、投递期队列 deny 三订阅矩阵、payload 校验）；config 单元测试 `queue_qualified_subscribe_permissions_follow_upstream_matching` 覆盖队列通配符、覆盖语义、投递期队列 deny、publish 队列条目拒绝、非法字段。
+- 环境：原生 Windows（rustc/cargo 1.101.0），无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s452-runtime`。
+- 结果：库单元 63、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 27、main 0；总 **452 passed / 0 failed**；参考差分 **303 passed / 0 failed，816 normalized events**（raw2 + official async-nats 301，S40–S325、S47–S61）。fmt/clippy/release build 通过。
+- 证据：`artifacts/verification/v0.426.0/native-windows/`（all-rust-tests、fmt、clippy、release-build、native-environment）。
+- 边界：仅 subscribe 队列语义与普通客户端投递路径；publish 按上游拒绝队列限定条目；未实现 `loadMsgDenyFilter`/`mperms` 懒加载缓存优化、权限模板、bcrypt、nkey/JWT/operator/多账户/跨 route/leaf/gateway 权限传播、动态重载与权限监控投影；其余 P0 未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.425.0（用户权限 allow_responses 动态回复权限，S60）
 
 - 代码：`src/config.rs` `SubjectPermission.allow_specified`、`PermissionsConfig.allow_responses`/`ResponsePermissionConfig`、`parse_permissions`/`parse_allow_responses`；`src/server.rs` `PermissionState { permissions, replies }`、`allows_publish_or_response`、`track_response_permission`、`is_js_api_request`、`State::deliver` 投递成功后记录 reply、PUB/HPUB 使用动态检查。

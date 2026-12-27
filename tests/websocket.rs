@@ -1740,6 +1740,320 @@ authorization {{
     drop(reference_server);
 }
 
+async fn connect_capture_events(
+    port: u16,
+    user: &str,
+    password: &str,
+) -> (
+    async_nats::Client,
+    mpsc::UnboundedReceiver<async_nats::Event>,
+) {
+    let (event_tx, event_rx) = mpsc::unbounded_channel();
+    let options = async_nats::ConnectOptions::new()
+        .user_and_password(user.to_owned(), password.to_owned())
+        .event_callback(move |event| {
+            let event_tx = event_tx.clone();
+            async move {
+                let _ = event_tx.send(event);
+            }
+        });
+    let client = options
+        .connect(format!("nats://127.0.0.1:{port}"))
+        .await
+        .expect("official async-nats client connects");
+    (client, event_rx)
+}
+
+async fn next_subscription_violation(
+    events: &mut mpsc::UnboundedReceiver<async_nats::Event>,
+    wait: Duration,
+) -> Option<String> {
+    let deadline = tokio::time::Instant::now() + wait;
+    loop {
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            return None;
+        }
+        match tokio::time::timeout(remaining, events.recv()).await {
+            Ok(Some(async_nats::Event::ServerError(error))) => {
+                let message = error.to_string();
+                if message.contains("Permissions Violation for Subscription to") {
+                    return Some(message);
+                }
+            }
+            Ok(Some(_)) => {}
+            Ok(None) | Err(_) => return None,
+        }
+    }
+}
+
+async fn queue_permission_scenario(port: u16) -> Vec<Value> {
+    let mut events = Vec::new();
+    let requester = async_nats::ConnectOptions::new()
+        .user_and_password("requester".into(), "requesterpw".into())
+        .connect(format!("nats://127.0.0.1:{port}"))
+        .await
+        .expect("official async-nats requester connects");
+
+    let (workers, mut workers_events) = connect_capture_events(port, "workers", "workerspw").await;
+    let mut workers_eu = workers
+        .queue_subscribe("svc", "workers.eu".to_owned())
+        .await
+        .expect("workers queue SUB");
+    workers.flush().await.expect("workers flush");
+    let mut workers_other = workers
+        .queue_subscribe("svc", "other".to_owned())
+        .await
+        .expect("workers other queue SUB");
+    let mut workers_plain = workers.subscribe("svc").await.expect("workers plain SUB");
+    workers.flush().await.expect("workers flush");
+    events.push(json!({
+        "event": "workers_other_violation",
+        "violation": next_subscription_violation(&mut workers_events, Duration::from_secs(2)).await,
+    }));
+    events.push(json!({
+        "event": "workers_plain_violation",
+        "violation": next_subscription_violation(&mut workers_events, Duration::from_secs(2)).await,
+    }));
+    requester.publish("svc", "hello".into()).await.unwrap();
+    requester.flush().await.unwrap();
+    let workers_eu_delivery = tokio::time::timeout(Duration::from_secs(2), workers_eu.next()).await;
+    events.push(json!({
+        "event": "workers_eu_delivery",
+        "delivered": workers_eu_delivery.is_ok(),
+        "payload": workers_eu_delivery.ok().flatten().map(|message| String::from_utf8_lossy(&message.payload).to_string()),
+    }));
+    let workers_other_delivery =
+        tokio::time::timeout(Duration::from_millis(200), workers_other.next()).await;
+    events.push(json!({
+        "event": "workers_other_delivery",
+        "delivered": workers_other_delivery.is_ok(),
+    }));
+    let workers_plain_delivery =
+        tokio::time::timeout(Duration::from_millis(200), workers_plain.next()).await;
+    events.push(json!({
+        "event": "workers_plain_delivery",
+        "delivered": workers_plain_delivery.is_ok(),
+    }));
+
+    let (qdeny, mut qdeny_events) = connect_capture_events(port, "qdeny", "qdenypw").await;
+    let mut qdeny_good = qdeny
+        .queue_subscribe("svc", "good".to_owned())
+        .await
+        .expect("qdeny good queue SUB");
+    let mut qdeny_bad = qdeny
+        .queue_subscribe("svc", "bad".to_owned())
+        .await
+        .expect("qdeny bad literal queue SUB");
+    let mut qdeny_bad_eu = qdeny
+        .queue_subscribe("svc", "bad.eu".to_owned())
+        .await
+        .expect("qdeny bad.eu queue SUB");
+    let mut qdeny_plain = qdeny.subscribe("svc").await.expect("qdeny plain SUB");
+    qdeny.flush().await.expect("qdeny flush");
+    events.push(json!({
+        "event": "qdeny_bad_eu_violation",
+        "violation": next_subscription_violation(&mut qdeny_events, Duration::from_secs(2)).await,
+    }));
+    requester.publish("svc", "hello".into()).await.unwrap();
+    requester.flush().await.unwrap();
+    let qdeny_good_delivery = tokio::time::timeout(Duration::from_secs(2), qdeny_good.next()).await;
+    events.push(json!({
+        "event": "qdeny_good_delivery",
+        "delivered": qdeny_good_delivery.is_ok(),
+    }));
+    let qdeny_bad_delivery = tokio::time::timeout(Duration::from_secs(2), qdeny_bad.next()).await;
+    events.push(json!({
+        "event": "qdeny_bad_literal_delivery",
+        "delivered": qdeny_bad_delivery.is_ok(),
+    }));
+    let qdeny_plain_delivery =
+        tokio::time::timeout(Duration::from_secs(2), qdeny_plain.next()).await;
+    events.push(json!({
+        "event": "qdeny_plain_delivery",
+        "delivered": qdeny_plain_delivery.is_ok(),
+    }));
+    let qdeny_bad_eu_delivery =
+        tokio::time::timeout(Duration::from_millis(200), qdeny_bad_eu.next()).await;
+    events.push(json!({
+        "event": "qdeny_bad_eu_delivery",
+        "delivered": qdeny_bad_eu_delivery.is_ok(),
+    }));
+
+    let (delivery, _delivery_events) = connect_capture_events(port, "delivery", "deliverypw").await;
+    let mut delivery_workers = delivery
+        .queue_subscribe("svc.>", "workers.eu".to_owned())
+        .await
+        .expect("delivery workers queue SUB");
+    let mut delivery_other = delivery
+        .queue_subscribe("svc.>", "other".to_owned())
+        .await
+        .expect("delivery other queue SUB");
+    let mut delivery_plain = delivery
+        .subscribe("svc.>")
+        .await
+        .expect("delivery plain SUB");
+    delivery.flush().await.expect("delivery flush");
+    requester
+        .publish("svc.public", "public".into())
+        .await
+        .unwrap();
+    requester.flush().await.unwrap();
+    let public_workers =
+        tokio::time::timeout(Duration::from_secs(2), delivery_workers.next()).await;
+    events.push(json!({
+        "event": "delivery_public_workers",
+        "delivered": public_workers.is_ok(),
+        "payload": public_workers.ok().flatten().map(|message| String::from_utf8_lossy(&message.payload).to_string()),
+    }));
+    let public_other = tokio::time::timeout(Duration::from_secs(2), delivery_other.next()).await;
+    events.push(json!({
+        "event": "delivery_public_other",
+        "delivered": public_other.is_ok(),
+        "payload": public_other.ok().flatten().map(|message| String::from_utf8_lossy(&message.payload).to_string()),
+    }));
+    let public_plain = tokio::time::timeout(Duration::from_secs(2), delivery_plain.next()).await;
+    events.push(json!({
+        "event": "delivery_public_plain",
+        "delivered": public_plain.is_ok(),
+        "payload": public_plain.ok().flatten().map(|message| String::from_utf8_lossy(&message.payload).to_string()),
+    }));
+    requester
+        .publish("svc.secret", "secret".into())
+        .await
+        .unwrap();
+    requester.flush().await.unwrap();
+    let secret_workers =
+        tokio::time::timeout(Duration::from_millis(300), delivery_workers.next()).await;
+    events.push(json!({
+        "event": "delivery_secret_workers",
+        "delivered": secret_workers.is_ok(),
+    }));
+    let secret_other = tokio::time::timeout(Duration::from_secs(2), delivery_other.next()).await;
+    events.push(json!({
+        "event": "delivery_secret_other",
+        "delivered": secret_other.is_ok(),
+        "payload": secret_other.ok().flatten().map(|message| String::from_utf8_lossy(&message.payload).to_string()),
+    }));
+    let secret_plain = tokio::time::timeout(Duration::from_secs(2), delivery_plain.next()).await;
+    events.push(json!({
+        "event": "delivery_secret_plain",
+        "delivered": secret_plain.is_ok(),
+        "payload": secret_plain.ok().flatten().map(|message| String::from_utf8_lossy(&message.payload).to_string()),
+    }));
+    events
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn queue_qualified_permissions_match_reference_nats_server() {
+    let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!(
+            "queue-permissions-differential-{}",
+            std::process::id()
+        ));
+    std::fs::create_dir_all(&directory).unwrap();
+    let config_template = |client_port: u16| {
+        format!(
+            r#"host: "127.0.0.1"
+port: {client_port}
+
+authorization {{
+  users: [
+    {{ user: "requester", password: "requesterpw" }}
+    {{ user: "workers", password: "workerspw", permissions: {{ subscribe: {{ allow: ["svc workers.*"] }} }} }}
+    {{ user: "qdeny", password: "qdenypw", permissions: {{ subscribe: {{ allow: [">"], deny: ["svc bad.*"] }} }} }}
+    {{ user: "delivery", password: "deliverypw", permissions: {{ subscribe: {{ allow: ["svc.>"], deny: ["svc.secret workers.*"] }} }} }}
+  ]
+}}
+"#
+        )
+    };
+    let reference_client_port = free_port();
+    let candidate_client_port = free_port();
+    let candidate_config_path = directory.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_client_port),
+    )
+    .unwrap();
+    let mut candidate_config = ServerConfig::default();
+    candidate_config
+        .load_config_file(&candidate_config_path)
+        .unwrap();
+    let candidate = Server::start(candidate_config)
+        .await
+        .expect("start candidate queue permission server");
+    let candidate_events = queue_permission_scenario(candidate.addr().port()).await;
+    assert_eq!(
+        candidate_events[0]["violation"],
+        "nats: Permissions Violation for Subscription to \"svc\" using queue \"other\""
+    );
+    assert_eq!(
+        candidate_events[1]["violation"],
+        "nats: Permissions Violation for Subscription to \"svc\""
+    );
+    assert_eq!(candidate_events[2]["delivered"], true);
+    assert_eq!(candidate_events[2]["payload"], "hello");
+    assert_eq!(candidate_events[3]["delivered"], false);
+    assert_eq!(candidate_events[4]["delivered"], false);
+    assert_eq!(
+        candidate_events[5]["violation"],
+        "nats: Permissions Violation for Subscription to \"svc\" using queue \"bad.eu\""
+    );
+    assert_eq!(candidate_events[6]["delivered"], true);
+    assert_eq!(candidate_events[7]["delivered"], true);
+    assert_eq!(candidate_events[8]["delivered"], true);
+    assert_eq!(candidate_events[9]["delivered"], false);
+    assert_eq!(candidate_events[10]["delivered"], true);
+    assert_eq!(candidate_events[10]["payload"], "public");
+    assert_eq!(candidate_events[11]["delivered"], true);
+    assert_eq!(candidate_events[11]["payload"], "public");
+    assert_eq!(candidate_events[12]["delivered"], true);
+    assert_eq!(candidate_events[12]["payload"], "public");
+    assert_eq!(candidate_events[13]["delivered"], false);
+    assert_eq!(candidate_events[14]["delivered"], true);
+    assert_eq!(candidate_events[14]["payload"], "secret");
+    assert_eq!(candidate_events[15]["delivered"], true);
+    assert_eq!(candidate_events[15]["payload"], "secret");
+
+    let Some(reference) = std::env::var_os("NATS_RS_REFERENCE_BIN") else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping queue permissions reference diff");
+        candidate.shutdown().await;
+        let _ = std::fs::remove_dir_all(&directory);
+        return;
+    };
+    let reference = PathBuf::from(reference);
+    assert!(
+        reference.is_file(),
+        "missing reference binary {reference:?}"
+    );
+    let reference_config_path = directory.join("reference.conf");
+    std::fs::write(
+        &reference_config_path,
+        config_template(reference_client_port),
+    )
+    .unwrap();
+    let child = Command::new(&reference)
+        .arg("-c")
+        .arg(&reference_config_path)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("spawn reference nats-server");
+    let mut reference_server = ReferenceServer { child, directory };
+    wait_for_port(reference_client_port, Some(&mut reference_server.child)).await;
+    let reference_events = queue_permission_scenario(reference_client_port).await;
+    assert_eq!(
+        candidate_events, reference_events,
+        "candidate queue-qualified permissions differ from nats-server v2.15.4"
+    );
+
+    candidate.shutdown().await;
+    drop(reference_server);
+}
+
 async fn websocket_http_probe(port: u16, extra: &str) -> Value {
     let (stream, head) = raw_websocket(port, extra).await;
     drop(stream);

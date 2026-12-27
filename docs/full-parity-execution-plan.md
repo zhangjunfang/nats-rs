@@ -2,12 +2,19 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.425.0）
+## 已验证基线（v0.426.0）
 
-- Rust 测试 **450** 通过；参考差分 **302** 测试 / **800** normalized events；官方 async-nats harness **300** 个，S40–S325、S47–S60。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
+- Rust 测试 **452** 通过；参考差分 **303** 测试 / **816** normalized events；官方 async-nats harness **301** 个，S40–S325、S47–S61。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
 - 官方 reference 固定 nats-server v2.15.4 Windows 原生 exe，SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`。
-- 原生 Windows 干净证据在 `artifacts/verification/v0.425.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s450-runtime`；无 WSL/Kiri）。
+- 原生 Windows 干净证据在 `artifacts/verification/v0.426.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s452-runtime`；无 WSL/Kiri）。
 - v0.413.1 仅修复 v0.413.0 托管 CI 暴露的既有 background push 持久化测试竞态（ack_wait 250ms→2s，快照轮询上限 10s→15s），生产代码不变；能力边界与 S48 里程碑相同。
+
+### 里程碑（S61，queue-qualified subscribe 权限与投递期队列 deny）
+
+- **目标**：实现上游 subscribe allow/deny 的 queue-qualified `"subject queue"` 解析与匹配（publish 仍拒绝）、通配队列名、订阅检查的 psubs/qsubs 覆盖语义与投递期队列 deny；不实现 `loadMsgDenyFilter`/`mperms` 缓存优化、权限模板/JWT/多账户。
+- **实现**：`parse_subject_permission`/`parse_subjects`/`validate_permission_subjects` 的 `allow_queue` 参数；`permission_subject_and_queue`/`queue_pattern_matches`；`SubjectPermission::{allows_subscribe_with_queue, denies_delivery_with_queue}` 与 `PermissionsConfig` 对应方法；SUB 传 `queue`、`State::deliver` 传 `subscription.queue`。
+- **验证**：新增 1 个 websocket 集成（workers 队列 allow、qdeny 通配队列 deny、delivery 队列 deny 三订阅矩阵，共 16 events，官方 async-nats + 官方 nats-server v2.15.4 进程）；配置单元测试覆盖队列通配符、覆盖语义、投递期队列 deny、publish 队列条目拒绝；总 452、ref 303/816、61 场景/305 图。
+- **边界**：仅 subscribe 队列语义与普通客户端投递路径；无 `loadMsgDenyFilter`/`mperms` 缓存、权限模板、bcrypt、nkey/JWT、多账户/跨 route、动态重载；**1.0 未达到**。
 
 ### 里程碑（S60，用户权限 allow_responses 动态回复权限）
 

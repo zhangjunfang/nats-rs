@@ -40,21 +40,104 @@ impl SubjectPermission {
     }
 
     pub fn allows_subscribe(&self, filter: &str) -> bool {
-        let mut allowed = self.allow.is_empty()
-            || self
-                .allow
-                .iter()
-                .any(|permission| filter_covers(permission, filter));
-        if allowed
-            && self
-                .deny
-                .iter()
-                .any(|permission| filter_covers(permission, filter))
-        {
-            allowed = false;
+        self.allows_subscribe_with_queue(filter, None)
+    }
+
+    /// Upstream `canSubscribeInternal`: subscribe allow/deny entries may be
+    /// queue-qualified (`"subject queue"`). A matching queue entry overrides
+    /// the unqualified result when the subscription has a queue name.
+    pub fn allows_subscribe_with_queue(&self, filter: &str, queue: Option<&str>) -> bool {
+        let mut allowed = true;
+        if !self.allow.is_empty() {
+            let mut plain_match = false;
+            let mut queue_patterns = Vec::new();
+            for entry in &self.allow {
+                let (subject, entry_queue) = permission_subject_and_queue(entry);
+                if !filter_covers(subject, filter) {
+                    continue;
+                }
+                if let Some(pattern) = entry_queue {
+                    queue_patterns.push(pattern);
+                } else {
+                    plain_match = true;
+                }
+            }
+            allowed = plain_match;
+            if let Some(queue) = queue
+                && !queue_patterns.is_empty()
+            {
+                allowed = queue_patterns
+                    .iter()
+                    .any(|pattern| queue_pattern_matches(pattern, queue));
+            }
+        }
+        if allowed && !self.deny.is_empty() {
+            let mut plain_match = false;
+            let mut queue_patterns = Vec::new();
+            for entry in &self.deny {
+                let (subject, entry_queue) = permission_subject_and_queue(entry);
+                if !filter_covers(subject, filter) {
+                    continue;
+                }
+                if let Some(pattern) = entry_queue {
+                    queue_patterns.push(pattern);
+                } else {
+                    plain_match = true;
+                }
+            }
+            allowed = !plain_match;
+            if allowed
+                && let Some(queue) = queue
+                && !queue_patterns.is_empty()
+            {
+                allowed = !queue_patterns
+                    .iter()
+                    .any(|pattern| queue_pattern_matches(pattern, queue));
+            }
         }
         allowed
     }
+
+    /// Delivery-time queue-aware deny (upstream `checkDenySub`): unqualified
+    /// deny entries reject every delivery; queue-qualified entries only reject
+    /// deliveries to matching queue subscriptions.
+    pub fn denies_delivery_with_queue(&self, subject: &str, queue: Option<&str>) -> bool {
+        let mut plain_match = false;
+        let mut queue_patterns = Vec::new();
+        for entry in &self.deny {
+            let (pattern, entry_queue) = permission_subject_and_queue(entry);
+            if !subject_matches_filter(subject, pattern) {
+                continue;
+            }
+            if let Some(queue_pattern) = entry_queue {
+                queue_patterns.push(queue_pattern);
+            } else {
+                plain_match = true;
+            }
+        }
+        if plain_match {
+            return true;
+        }
+        match queue {
+            Some(queue) => queue_patterns
+                .iter()
+                .any(|pattern| queue_pattern_matches(pattern, queue)),
+            None => false,
+        }
+    }
+}
+
+fn permission_subject_and_queue(entry: &str) -> (&str, Option<&str>) {
+    let mut fields = entry.split_whitespace();
+    match (fields.next(), fields.next()) {
+        (Some(subject), Some(queue)) => (subject, Some(queue)),
+        (Some(subject), None) => (subject, None),
+        _ => (entry, None),
+    }
+}
+
+fn queue_pattern_matches(pattern: &str, queue: &str) -> bool {
+    pattern == queue || subject_matches_filter(queue, pattern)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -91,14 +174,19 @@ impl PermissionsConfig {
         self.subscribe.allows_subscribe(filter)
     }
 
+    pub fn allows_subscribe_with_queue(&self, filter: &str, queue: Option<&str>) -> bool {
+        self.subscribe.allows_subscribe_with_queue(filter, queue)
+    }
+
     /// Delivery-time deny filter (upstream `checkDenySub`). An allowed
     /// wildcard subscription can still be denied when the concrete published
     /// subject matches a subscribe-deny permission.
     pub fn denies_delivery(&self, subject: &str) -> bool {
-        self.subscribe
-            .deny
-            .iter()
-            .any(|permission| subject_matches_filter(subject, permission))
+        self.subscribe.denies_delivery_with_queue(subject, None)
+    }
+
+    pub fn denies_delivery_with_queue(&self, subject: &str, queue: Option<&str>) -> bool {
+        self.subscribe.denies_delivery_with_queue(subject, queue)
     }
 }
 
@@ -1363,10 +1451,10 @@ fn parse_permissions(value: &Value) -> Result<PermissionsConfig, String> {
     for (key, value) in entries {
         match key.to_ascii_lowercase().as_str() {
             "pub" | "publish" | "import" => {
-                permissions.publish = parse_subject_permission(value)?;
+                permissions.publish = parse_subject_permission(value, false)?;
             }
             "sub" | "subscribe" | "export" => {
-                permissions.subscribe = parse_subject_permission(value)?;
+                permissions.subscribe = parse_subject_permission(value, true)?;
             }
             "publish_allow_responses" | "allow_responses" => {
                 permissions.allow_responses = parse_allow_responses(value)?;
@@ -1444,15 +1532,15 @@ fn parse_allow_responses(value: &Value) -> Result<Option<ResponsePermissionConfi
     }
 }
 
-fn parse_subject_permission(value: &Value) -> Result<SubjectPermission, String> {
+fn parse_subject_permission(value: &Value, allow_queue: bool) -> Result<SubjectPermission, String> {
     match value {
         Value::String(subject) => Ok(SubjectPermission {
-            allow: validate_permission_subjects(vec![subject.clone()])?,
+            allow: validate_permission_subjects(vec![subject.clone()], allow_queue)?,
             allow_specified: true,
             deny: Vec::new(),
         }),
         Value::Array(_) => Ok(SubjectPermission {
-            allow: parse_subjects(value)?,
+            allow: parse_subjects(value, allow_queue)?,
             allow_specified: true,
             deny: Vec::new(),
         }),
@@ -1461,10 +1549,10 @@ fn parse_subject_permission(value: &Value) -> Result<SubjectPermission, String> 
             for (key, value) in entries {
                 match key.to_ascii_lowercase().as_str() {
                     "allow" => {
-                        permission.allow = parse_subjects(value)?;
+                        permission.allow = parse_subjects(value, allow_queue)?;
                         permission.allow_specified = true;
                     }
-                    "deny" => permission.deny = parse_subjects(value)?,
+                    "deny" => permission.deny = parse_subjects(value, allow_queue)?,
                     _ => {
                         return Err(format!(
                             "unknown subject permission field {key:?}; only allow/deny are supported"
@@ -1478,9 +1566,9 @@ fn parse_subject_permission(value: &Value) -> Result<SubjectPermission, String> 
     }
 }
 
-fn parse_subjects(value: &Value) -> Result<Vec<String>, String> {
+fn parse_subjects(value: &Value, allow_queue: bool) -> Result<Vec<String>, String> {
     match value {
-        Value::String(subject) => validate_permission_subjects(vec![subject.clone()]),
+        Value::String(subject) => validate_permission_subjects(vec![subject.clone()], allow_queue),
         Value::Array(items) => {
             let mut subjects = Vec::with_capacity(items.len());
             for item in items {
@@ -1492,19 +1580,34 @@ fn parse_subjects(value: &Value) -> Result<Vec<String>, String> {
                         .to_owned(),
                 );
             }
-            validate_permission_subjects(subjects)
+            validate_permission_subjects(subjects, allow_queue)
         }
         _ => Err("permission subjects must be a string or array of strings".into()),
     }
 }
 
-fn validate_permission_subjects(subjects: Vec<String>) -> Result<Vec<String>, String> {
+fn validate_permission_subjects(
+    subjects: Vec<String>,
+    allow_queue: bool,
+) -> Result<Vec<String>, String> {
     for subject in &subjects {
-        if !is_valid_subject(subject) {
-            return Err(format!(
-                "permission subject {subject:?} is not a valid subject (queue-qualified permissions are not supported)"
-            ));
+        if is_valid_subject(subject) {
+            continue;
         }
+        if allow_queue {
+            let fields: Vec<&str> = subject.split_whitespace().collect();
+            if fields.len() == 2 && is_valid_subject(fields[0]) && is_valid_subject(fields[1]) {
+                continue;
+            }
+            if fields.len() != 2 {
+                return Err(format!("subject {subject:?} is not a valid subject"));
+            }
+            if !is_valid_subject(fields[0]) {
+                return Err(format!("subject {:?} is not a valid subject", fields[0]));
+            }
+            return Err(format!("queue {:?} is not a valid queue", fields[1]));
+        }
+        return Err(format!("subject {subject:?} is not a valid subject"));
     }
     Ok(subjects)
 }
@@ -1955,6 +2058,75 @@ mod tests {
         let defaults_response = defaults.allow_responses.as_ref().expect("allow_responses");
         assert_eq!(defaults_response.max_msgs, 1);
         assert_eq!(defaults_response.expires, Duration::from_secs(120));
+    }
+
+    #[test]
+    fn queue_qualified_subscribe_permissions_follow_upstream_matching() {
+        let mut config = ServerConfig::default();
+        config
+            .apply_config_text(
+                r#"
+                authorization {
+                    users: [
+                        { user: "workers", password: "p", permissions: { subscribe: { allow: ["svc workers.*"] } } }
+                        { user: "denyq", password: "p", permissions: { subscribe: { allow: [">"], deny: ["svc bad.*"] } } }
+                        { user: "delivery", password: "p", permissions: { subscribe: { allow: ["svc.>"], deny: ["svc.secret workers.*"] } } }
+                        { user: "both", password: "p", permissions: { subscribe: { allow: ["svc", "svc other"] } } }
+                    ]
+                }
+                "#,
+            )
+            .unwrap();
+        let workers = &config.users[0].permissions;
+        assert_eq!(workers.subscribe.allow, vec!["svc workers.*"]);
+        assert!(workers.allows_subscribe_with_queue("svc", Some("workers.eu")));
+        assert!(!workers.allows_subscribe_with_queue("svc", Some("workers")));
+        assert!(!workers.allows_subscribe_with_queue("svc", Some("other")));
+        assert!(!workers.allows_subscribe("svc"));
+
+        let denyq = &config.users[1].permissions;
+        assert!(denyq.allows_subscribe("svc"));
+        assert!(denyq.allows_subscribe_with_queue("svc", Some("good")));
+        assert!(denyq.allows_subscribe_with_queue("svc", Some("bad")));
+        assert!(!denyq.allows_subscribe_with_queue("svc", Some("bad.eu")));
+
+        let delivery = &config.users[2].permissions;
+        assert!(delivery.allows_subscribe("svc.>"));
+        assert!(delivery.allows_subscribe_with_queue("svc.>", Some("workers.eu")));
+        assert!(delivery.denies_delivery_with_queue("svc.secret", Some("workers.eu")));
+        assert!(!delivery.denies_delivery_with_queue("svc.secret", Some("other")));
+        assert!(!delivery.denies_delivery("svc.secret"));
+        assert!(!delivery.denies_delivery_with_queue("svc.public", Some("workers.eu")));
+
+        let both = &config.users[3].permissions;
+        assert!(both.allows_subscribe("svc"));
+        assert!(both.allows_subscribe_with_queue("svc", Some("other")));
+        // Upstream allows the queue-specific entries to override the
+        // unqualified psubs result when a queue name is supplied.
+        assert!(!both.allows_subscribe_with_queue("svc", Some("good")));
+
+        let mut invalid = ServerConfig::default();
+        assert!(
+            invalid
+                .apply_config_text(
+                    "authorization { users: [ { user: \"q\", permissions: { publish: { allow: [\"svc workers\"] } } } ] }"
+                )
+                .is_err()
+        );
+        assert!(
+            invalid
+                .apply_config_text(
+                    "authorization { users: [ { user: \"q\", permissions: { subscribe: { allow: [\"svc bad..queue\"] } } } ] }"
+                )
+                .is_err()
+        );
+        assert!(
+            invalid
+                .apply_config_text(
+                    "authorization { users: [ { user: \"q\", permissions: { subscribe: { allow: [\"svc two queues\"] } } } ] }"
+                )
+                .is_err()
+        );
     }
 
     #[test]

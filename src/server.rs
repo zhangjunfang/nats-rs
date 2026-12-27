@@ -2171,7 +2171,7 @@ async fn run_client_session(
                 sid,
             } => {
                 let permissions = client.permissions_snapshot();
-                if !permissions.allows_subscribe(&subject) {
+                if !permissions.allows_subscribe_with_queue(&subject, queue.as_deref()) {
                     let message = match queue.as_deref() {
                         Some(queue) => format!(
                             "Permissions Violation for Subscription to \"{subject}\" using queue \"{queue}\""
@@ -2632,7 +2632,10 @@ impl State {
         else {
             return false;
         };
-        if target.permissions_snapshot().denies_delivery(subject) {
+        if target
+            .permissions_snapshot()
+            .denies_delivery_with_queue(subject, subscription.queue.as_deref())
+        {
             return false;
         }
         let frame = build_frame(
