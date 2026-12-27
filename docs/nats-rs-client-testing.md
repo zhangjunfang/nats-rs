@@ -2,7 +2,7 @@
 
 用户目标新增“测试客户端使用 https://github.com/nats-io/nats.rs”。本项目使用该仓库发布的官方 Rust 客户端 **`async-nats 0.53.0`**（crates.io `repository=https://github.com/nats-io/nats.rs`，`rust-version=1.89.0`）作为测试客户端，不改写/不复制客户端实现。
 
-> **最新状态（v0.355.0）**：官方 async-nats 定向参考差分已到 **S290 / 251 个官方客户端 harness**，加 2 个 raw Rust 差分共 **253 passed / 659 normalized events**；完整 Rust 目标 **360 passed / 0 failed**（库单元38含pull JSON/priority/consumer config对照）。S290用官方typed Overflow/groups[g]消费者验证cached_info().priority_groups同样投影一项group g/pin id None/ts None，并让S285/S286共用helper比较该字段；无生产src改动，真实overflow阈值调度仍未实现。修复与边界见 [release-1.0-readiness.md](release-1.0-readiness.md)、[traceability.md](traceability.md)、[CHANGELOG](../CHANGELOG.md)。下文 v0.43.0 起各节是历史增量记录，不是当前基线。
+> **最新状态（v0.356.0）**：官方 async-nats 定向参考差分已到 **S291 / 252 个官方客户端 harness**，加 2 个 raw Rust 差分共 **254 passed / 660 normalized events**；完整 Rust 目标 **361 passed / 0 failed**（库单元38含pull JSON/priority/consumer config对照）。S291用官方typed Prioritized/groups[g]消费者验证priority_timeout保持0且cached_info().priority_groups静态投影一项group g/pin None；无生产src改动，真实prioritized轮转调度仍未实现。修复与边界见 [release-1.0-readiness.md](release-1.0-readiness.md)、[traceability.md](traceability.md)、[CHANGELOG](../CHANGELOG.md)。下文 v0.43.0 起各节是历史增量记录，不是当前基线。
 
 ## 依赖与范围
 

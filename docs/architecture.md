@@ -1,6 +1,6 @@
-# 架构与并发模型（v0.355.0）
+# 架构与并发模型（v0.356.0）
 
-> 当前增量为 S290：仅扩展typed Overflow消费者差分，读取`cached_info().priority_groups`确认S289的未分配group状态投影对overflow配置同样生效，并让S285/S286共用helper比较该字段；参考/候选一致，**无生产代码或架构改动**。真实overflow阈值/调度/预算、pin分配/423/timer仍未实现。S289投影、S288默认PinnedTTL、S287–S273修复继续保留；no_wait/max_bytes/取消/多waiter公平、路由、多consumer、真实filestore与集群仍未实现。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
+> 当前增量为 S291：仅新增typed Prioritized/groups[g]消费者差分，读取配置与cached_info().priority_groups确认：只有pinned写默认timeout2m，prioritized保持0；未分配组静态投影仍为group g/pin None。参考/候选一致，**无生产代码或架构改动**。真实Prioritized轮转调度、overflow阈值/预算、pin分配/423/timer仍未实现。S290–S273投影与校验修复继续保留；no_wait/max_bytes/取消/多waiter公平、路由、多consumer、真实filestore与集群仍未实现。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
 
 ## 模块
 

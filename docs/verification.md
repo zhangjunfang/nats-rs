@@ -3,6 +3,14 @@
 验证日期：2026-12-27（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.356.0（S291，typed prioritized配置与info静态投影验证，无生产代码改动）本轮记录
+
+- **范围与结论**：本轮只新增官方typed prioritized消费者参考差分，**没有修改生产Rust源码**。S288的默认timeout只对pinned生效，S289通用静态group投影对prioritized同样生效；v0.355候选已匹配。
+- **S291 官方 async-nats typed配置**：typed ORDERS durable P1 `priority_policy=Prioritized`、`priority_groups=["g"]`、typed `priority_timeout`默认0。参考创建成功consumer_count1，返回config policy Prioritized/groups[g]/priority_timeout `0`ns，cached_info().priority_groups为`[PriorityGroupState { group:"g", pinned_client_id:None, pinned_ts:None }]`。参考/候选一致，**1 normalized event PASS**；日志 `native-windows/s291-prioritized-info-projection-regression.log`。
+- **原生 Windows 实体机回归**：rustc/cargo 1.101.0；`cargo test --all-targets --locked` 各目标 **38+0+6+15+8+20+17+254+3 = 361 passed / 0 failed**，`reference_differential` 254/254（55.69s，真实启动官方Windows v2.15.4 exe与候选debug exe），共 **660 normalized events**；fmt、clippy all-targets `-D warnings` exit0。生产源码与v0.355.0相同；原生全量运行在仅修改manifest版本0.355.0→0.356.0之前。证据在 `artifacts/verification/v0.356.0/native-windows/`，临时运行目录 `F:\DSH-code\.tmp\native-s291-runtime`。
+- **干净 WSL 全量**：`wsl -d Ubuntu -- bash scripts/clean-rust-test.sh` exit0；独立空 `CARGO_HOME`/`CARGO_TARGET_DIR`/`TMP` 工作根 `/tmp/nats-rs-rust-clean.ZtbCk1`，官方Linux参考二进制由缓存 `nats:2.15.4` Kiri官方镜像提取，SHA256 `4ef06dde54af54896b9ea41baf3a1a72ff45ef7de4f345ea73e7d9f987086e7c`，离线复用本地cargo registry。rustc/cargo 1.100.1；fmt、clippy all-targets `-D warnings`、version/docs check、release build、Rust全量 **361 passed / 0 failed**、官方参考差分 **254 passed / 0 failed / 660 normalized events**（S40–S291）通过。`summary.json` 记录 `clean_work_root_removed_on_exit:true`、`cleanup_exit_status:0`、`official_nats_rs_client_s291:pass`、`s291:1`；证据在 `artifacts/verification/v0.356.0/`。
+- **边界与门禁**：仅验证prioritized配置接受、只pinned写默认timeout及未分配group静态投影；真实prioritized轮转/预算/调度、overflow阈值、pin分配/423/timer未实现。no_wait/max_bytes/取消/断连/多waiter公平、路由、多consumer、File/TTL/流控、断电与集群未覆盖。**1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.355.0（S290，typed overflow ConsumerInfo priority_groups静态投影验证，无生产代码改动）本轮记录
 
 - **范围与结论**：本轮只扩展官方客户端参考验证，**没有修改生产Rust源码**。S289的通用`js_consumer_json`投影对typed Overflow消费者同样生效：`cached_info().priority_groups`包含配置首group且未分配pin。S290另让S285/S286共用helper比较该字段。

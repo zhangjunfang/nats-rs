@@ -22176,6 +22176,77 @@ async fn run_official_consumer_pinned_timeout_default_suite(
     })]
 }
 
+async fn run_official_consumer_prioritized_info_suite(
+    binary: &Path,
+    c: u16,
+    m: u16,
+    d: &Path,
+) -> Vec<Value> {
+    let mut child = Command::new(binary);
+    child
+        .args([
+            "-a",
+            "127.0.0.1",
+            "-p",
+            &c.to_string(),
+            "-m",
+            &m.to_string(),
+            "--name",
+            "officialconsumerprioritized",
+            "--jetstream",
+            "--store_dir",
+            &d.to_string_lossy(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let _g = ChildGuard(
+        child
+            .spawn()
+            .unwrap_or_else(|e| panic!("start {}: {e}", binary.display())),
+    );
+    connect_with_timeout(c);
+    connect_with_timeout(m);
+    let client = async_nats::connect(format!("nats://127.0.0.1:{c}"))
+        .await
+        .expect("connect");
+    let js = async_nats::jetstream::new(client);
+    let mut stream = js
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ORDERS".into(),
+            subjects: vec!["orders.*".into()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("create stream");
+    let created: async_nats::jetstream::consumer::PullConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("P1".into()),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            filter_subject: "orders.*".into(),
+            replay_policy: async_nats::jetstream::consumer::ReplayPolicy::Instant,
+            priority_policy: async_nats::jetstream::consumer::PriorityPolicy::Prioritized,
+            priority_groups: vec!["g".into()],
+            ..Default::default()
+        })
+        .await
+        .expect("create prioritized consumer");
+    let config = created.cached_info().config.clone();
+    let info_priority_groups = format!("{:?}", created.cached_info().priority_groups);
+    let info = stream
+        .info()
+        .await
+        .expect("stream info after prioritized create");
+    vec![json!({
+        "stage": "prioritized_consumer_static_group_state",
+        "priority_groups": config.priority_groups,
+        "priority_policy": format!("{:?}", config.priority_policy),
+        "priority_timeout_ns": config.priority_timeout.as_nanos().to_string(),
+        "info_priority_groups": info_priority_groups,
+        "consumers": info.state.consumer_count
+    })]
+}
+
 async fn run_official_workqueue_max_deliver_exhaust_suite(
     binary: &Path,
     c: u16,
@@ -32973,6 +33044,35 @@ async fn s290_overflow_consumer_info_exposes_configured_priority_group_state_off
     assert_eq!(a[0]["consumer"]["num_waiting"], 0);
     eprintln!(
         "S290 official async-nats typed PullConsumer create with priority_policy=Overflow and priority_groups=[g] returns cached ConsumerInfo whose priority_groups contains one PriorityGroupState for group g with no pin id/ts. This generalizes S289 projection to overflow consumers and keeps the S285 missing-group rejection state; one configured group is still unassigned. Reference/candidate match: PASS (1 normalized event)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s291_prioritized_consumer_info_projects_group_without_default_timeout_official_nats_rs_client_reference_differential()
+ {
+    let Some((r, c)) = reference_and_candidate() else {
+        return;
+    };
+    let dir = unique_workspace("official-s291");
+    let p = four_ports();
+    let a =
+        run_official_consumer_prioritized_info_suite(&r, p[0], p[1], &dir.join("reference")).await;
+    let b =
+        run_official_consumer_prioritized_info_suite(&c, p[2], p[3], &dir.join("candidate")).await;
+    let _ = std::fs::remove_dir_all(dir);
+    if a != b {
+        panic!("S291 mismatch: reference={a:#?} candidate={b:#?}");
+    }
+    assert_eq!(a[0]["consumers"], 1);
+    assert_eq!(a[0]["priority_policy"], "Prioritized");
+    assert_eq!(a[0]["priority_groups"], json!(["g"]));
+    assert_eq!(a[0]["priority_timeout_ns"], "0");
+    assert_eq!(
+        a[0]["info_priority_groups"],
+        "[PriorityGroupState { group: \"g\", pinned_client_id: None, pinned_ts: None }]"
+    );
+    eprintln!(
+        "S291 official async-nats typed PullConsumer create on ORDERS with durable P1, priority_policy=Prioritized, priority_groups=[g], typed priority_timeout default0. Upstream keeps timeout0 for prioritized (only pinned defaults to2m) and ConsumerInfo projects one unassigned PriorityGroupState for group g. Candidate must normalize only pinned and expose the same static info group projection. Reference/candidate match: PASS (1 normalized event)"
     );
 }
 

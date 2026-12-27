@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.356.0] - 2026-12-27
+
+- **S291 官方 async-nats typed prioritized消费者配置与info静态投影验证（无生产代码改动）**：新增官方typed `PullConfig` ORDERS durable P1，`priority_policy=Prioritized`、`priority_groups=["g"]`、typed `priority_timeout`默认0。参考创建成功consumer_count1，返回config policy Prioritized/groups[g]/priority_timeout0ns（只有pinned policy写2m默认）；`cached_info().priority_groups`投影一项`{group:"g", pinned_client_id:None, pinned_ts:None}`。v0.355候选两处投影/规范化均已匹配，**1 normalized event PASS**；本轮无生产src改动，也没有新差异修复可宣称。
+- **验证与计数**：Rust总 **361**（库单元38、reference differential253→254）、参考差分 **254/660**（raw2 + official async-nats 252，S40–S291）。本轮验证仅覆盖prioritized配置接受、默认timeout不写入与未分配group静态info；真实Prioritized优先级轮转、预算、pin/423/timer等均未实现。
+- **边界与门禁**：无overflow阈值调度、no_wait/max_bytes/取消/断连/多waiter公平、路由、多consumer、File/TTL/流控、真实filestore、故障注入、复制集群；**1.0仍未达到**，多语言矩阵、集中重构、性能A/B后置门禁不启动。
+
 ## [0.355.0] - 2026-12-27
 
 - **S290 官方 async-nats typed overflow消费者ConsumerInfo priority_groups投影验证（无生产代码改动）**：S289验证PinnedClient的静态group状态；本轮验证S289通用投影对`priority_policy=Overflow`消费者同样生效。官方typed PullConfig在ORDERS创建P1，`priority_policy=Overflow`、`priority_groups=["g"]`，无pin分配；读取`cached_info().priority_groups`得到`[PriorityGroupState { group:"g", pinned_client_id:None, pinned_ts:None }]`。同时沿用S285的plain `"1"`取first-job及`+NXT {"batch":1,"min_pending":1}`缺group拒绝，确认消息/consumer状态仍为messages1/bytes34/first2/last2、delivered1/1、floor1/1、ackpending0、num_pending1、num_waiting0。**1 normalized event PASS**；v0.354投影实现已匹配，本轮无生产src改动。

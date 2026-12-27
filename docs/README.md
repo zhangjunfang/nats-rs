@@ -76,11 +76,11 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 
 ## 当前版本
 
-- Rust 包/标签：`v0.355.0`
+- Rust 包/标签：`v0.356.0`
 - 行为目标：`nats-server v2.15.4`
 - 上游提交：`0045630c9d65e23d6173642b071d4c5d78d0de87`
 - INFO 中 `version` 字段：`2.15.4`，表示该协议兼容目标；Rust 产物版本由 `nats-rs --version` 报告。
-- 当前增量 S290：新增typed `priority_policy=Overflow`/groups[g]消费者参考差分，直接读取`cached_info().priority_groups`验证S289的未分配group状态投影对overflow配置同样生效（group g、pinned id/ts None），并保留缺group拒绝状态。**本轮无生产代码改动**，仅扩展测试helper快照；真实overflow阈值调度与pin/423/timer仍未实现。保留S289投影、S288默认timeout、S287–S273修复。依据、边界与计数见 [CHANGELOG](../CHANGELOG.md)、[就绪评估](release-1.0-readiness.md) 与 [追踪索引](traceability.md)。
+- 当前增量 S291：新增typed `priority_policy=Prioritized`/groups[g]消费者差分，验证配置成功、default priority_timeout保持0（不写pinned的2m默认）、`cached_info().priority_groups`投影一项未分配group g。**本轮无生产代码改动**，v0.355通用投影/规范化已匹配；真实Prioritized优先级轮转/调度、overflow阈值及pin/423/timer仍未实现。保留S290/S289静态投影、S288默认timeout、S287–S273修复。依据、边界与计数见 [CHANGELOG](../CHANGELOG.md)、[就绪评估](release-1.0-readiness.md) 与 [追踪索引](traceability.md)。
 - 历史逐版本 File consumer、retention、WorkQueue 与快照改动及边界以 [CHANGELOG](../CHANGELOG.md) 和各版验证证据为准；当前基线见文首版本与 [traceability.md](traceability.md)。
 - v0.1.0 至 v0.51.0 的场景文档与验证证据仍在仓库历史及各自 `artifacts/verification/` 目录中保留。
 - 未实现范围与后续轮次计划见[验证与覆盖边界](verification.md#未实现范围)。
