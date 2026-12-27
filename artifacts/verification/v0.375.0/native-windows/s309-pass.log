@@ -1,0 +1,22 @@
+cargo :    Compiling nats-rs v0.374.0 (F:\DSH-code\nats-rs)
+所在位置 行:1 字符: 420
++ ... ats-rs.exe';cargo test --test reference_differential s309_ -- --nocap ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling na...H-code\nats-rs):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 10.75s
+     Running tests\reference_differential.rs (target\debug\build\nats-rs/17e41c1a3222867c\out\reference_differential-17
+e41c1a3222867c.exe)
+
+running 1 test
+S309 WorkQueue JOBS Memory default-policy durable W1 ack_wait500ms. Publish jobs.one/two payloads one/two. Two raw JSON
+ batch2 max_bytes1000 expires60s waiters each receive one, keep remaining1 and reduced positive bytes budget, leave una
+cked. After ack_wait expiry each receives its original unacked job as redelivery (payload one/two, ack replies present)
+; redelivery consumes remaining budget/remaining1 and completes both waiters with no extra terminal status. delivered s
+tream2 consumer4, ackfloor0/0, ackpending2, redelivered2, pending0, waiting0. Reference/candidate match: PASS (1 normal
+ized event)
+test s309_two_max_bytes_waiters_accept_redelivery_with_reduced_budget_official_nats_rs_client_reference_differential ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 271 filtered out; finished in 2.03s
+
