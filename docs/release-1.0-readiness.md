@@ -9,6 +9,7 @@
 - **已实现**：`TlsCipherSuite` 9 个 rustls AEAD 名称枚举（3 个 TLS1.3、6 个 TLS1.2）；`TlsConfig.cipher_suites` 与 `allow_insecure_cipher_suites`；`parse_tls_block` 解析精确名称、空列表/未知/非字符串/CBC/insecure 校验；`build_tls` 将 provider 的 TLS1.3 与支持的 TLS1.2 AEAD 按 Go AES-GCM 偏好排序，配置时只过滤 TLS1.2、保持全部 TLS1.3 默认套件，并设置 `ignore_client_order=true`；`websocket.tls` 复用同一 builder。
 - **验证**：新增 `tests/websocket.rs` `tls_cipher_suites_match_reference_nats_server`，4 个配置共 15 个 normalized events：ECDSA AES128/AES256/CHACHA 单套件 TLS1.2 成功与不匹配失败、TLS1.3 成功、仅 TLS1.3 名称时 TLS1.2 失败；官方 async-nats 0.53 连接 + 直接 rustls TLS1.2/TLS1.3 探测与官方 nats-server v2.15.4 Windows 进程一致（包括 TLS1.3 协商 AES128）。新增 lib 单测 `tls_cipher_suites_parse_supported_aead_suites_and_reject_unsupported` 覆盖默认、去重/顺序、空列表、未知、CBC、insecure 未/已 allow、非布尔 allow 与非数组。
 - **计数**：库单元 65→66；WebSocket 集成 32→33；总 Rust **461 passed / 0 failed**；参考差分 **309 passed / 0 failed，884 normalized events**（raw2 + official async-nats 307）；67 场景 / 335 图。原生 Windows 使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s461-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.432.0/`。
+- **托管CI**：`main` run 52194237377、标签 `v0.432.0` run 52194245485 均 completed successfully（原生 Windows runner，无 WSL/Kiri）；本机 release 构建 `nats-rs 0.432.0` 通过（4,231,680 字节）。
 - **仍未达到 1.0**：Go 的 4 个 CBC secure 与 12 个 insecure 名称被拒绝，默认不含 CBC，`allow_insecure_cipher_suites` 仅在未配置 insecure 套件时有效；套件偏好固定为 Go AES-GCM 硬件路径，不动态适配无 AES 硬件/FIPS；RSA 套件未差分、仅 TCP 客户端；无 curve_preferences/OCSP/CRL/动态 reload/其他 listener TLS；其余 P0 未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.431.0 状态更新：/connz 排序、订阅详情与 user/acc 过滤（S66）

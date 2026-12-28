@@ -10,6 +10,7 @@
 - 环境：原生 Windows（rustc/cargo 1.101.0），无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s461-runtime`。
 - 结果：库单元 66、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 33、main 0；总 **461 passed / 0 failed**；参考差分 **309 passed / 0 failed，884 normalized events**（raw2 + official async-nats 307，S40–S325、S47–S67）。fmt/clippy/release build 通过。
 - 证据：`artifacts/verification/v0.432.0/native-windows/`（all-rust-tests、fmt、clippy、release-build、native-environment）。
+- 托管CI核验：原生 Windows `main` run 52194237377、标签 `v0.432.0` run 52194245485 均 `completed successfully`（无 WSL/Kiri）；本机 release build 日志通过，`nats-rs 0.432.0` 二进制 4,231,680 字节。
 - 边界：Go 4 个 CBC secure 与 12 个 insecure 套件被 rustls 后端拒绝，默认不含 CBC；`allow_insecure_cipher_suites` 仅在未配置 insecure 套件时有效；TLS1.2/1.3 偏好固定 Go AES-GCM 路径，不动态适配无 AES 硬件/FIPS；RSA 套件未差分、仅 TCP 客户端；无 curve_preferences/OCSP/CRL/动态 reload/其他 listener TLS；其余 P0 未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.431.0（/connz 排序、订阅详情与 user/acc 过滤，S66）
