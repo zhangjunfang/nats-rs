@@ -10,6 +10,7 @@
 - 环境：原生 Windows（rustc/cargo 1.101.0），无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s475-runtime`。
 - 结果：库单元 71、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 42、main 0；总 **475 passed / 0 failed**；参考差分 **318 passed / 0 failed，923 normalized events**（raw2 + official async-nats 316，S40–S325、S47–S76）。fmt/clippy/release build 通过。
 - 证据：`artifacts/verification/v0.441.0/native-windows/`（all-rust-tests、fmt、clippy、release-build、native-environment）；本机 release 二进制 `nats-rs 0.441.0`（4,198,400 字节）。
+- 托管CI核验：原生 Windows `main` run 52247744215、标签 `v0.441.0` run 52247754266 均 `completed successfully`（无 WSL/Kiri）。
 - 边界：丢弃路径覆盖 `publish_with_responders` 的 CLIENT 普通/JetStream 原始发布（含 psubs/qsubs）；默认等待模式仍只预检 plain psubs；内部 `publish_internal_reply`/`deliver_js_message`、system/route/leaf/gateway 不应用丢弃；官方差分只比较零/非零、pending 阈值与关闭记录，不比较具体交付字节/计时；其余慢消费者 P0 与 Connz 剩余字段未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.440.1（CI 测试稳定性，无生产代码变化）

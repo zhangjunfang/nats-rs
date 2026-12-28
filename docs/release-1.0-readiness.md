@@ -10,6 +10,7 @@
 - **验证**：新增 `tests/websocket.rs` `no_fast_producer_stall_matches_reference_nats_server`：复用 S75 慢客户端场景（max_payload=65536、max_pending=67108864、write_deadline=60s、socket2 接收缓冲 128、880×64KiB），额外配置 `no_fast_producer_stall: true`；3 个 normalized events（初始 varz、发布后 varz+open connz、关闭慢消费者后 closed connz）与官方 nats-server v2.15.4 Windows 进程一致：`stalled_clients=0`、慢消费者 `stalls` 零/缺失、`slow_consumers=0`、pending 超 75%，关闭记录无 stalls。新增 lib 单测验证默认/true/false/非布尔报错。
 - **计数**：库单元 70→71；WebSocket 集成 41→42；总 Rust **475 passed / 0 failed**；参考差分 **318 passed / 0 failed，923 normalized events**（raw2 + official async-nats 316）；76 场景 / 380 图。原生 Windows 使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s475-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.441.0/`。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.441.0`（4,198,400 字节）。
+- **托管CI**：`main` run 52247744215、标签 `v0.441.0` run 52247754266 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
 - **仍未达到 1.0**：丢弃路径覆盖 `publish_with_responders` 的 CLIENT 普通/JetStream 原始发布（含 psubs/qsubs），默认等待模式仍只预检 plain psubs；内部 `publish_internal_reply`/`deliver_js_message` 与 system/route/leaf/gateway 投递不应用丢弃；官方差分只比较零/非零、pending 阈值与关闭记录，不比较具体交付字节/计时；其余慢消费者 P0（account slow stats、其他 listener、日志恢复）及 Connz 剩余字段未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.440.1 状态更新：CI 测试稳定性（无生产代码变化）
