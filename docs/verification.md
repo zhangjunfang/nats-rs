@@ -10,6 +10,7 @@
 - 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s93-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
 - 结果：库单元 75、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 58、main 0；总 **495 passed / 0 failed**；参考差分 **334 passed / 0 failed，972 normalized events**（official async-nats 331 + raw3，S40–S325、S47–S92）。
 - 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.457.0`（4,254,720 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 托管CI核验：原生 Windows `main` run 52386922643、标签 `v0.457.0` run 52386932469 均 `completed successfully`（无 WSL/Kiri）。
 - 边界：仅默认/stream 消费者限额；账户级 limits、direct/sourcing 排除、集群 inflight、动态降低限额后的恢复未实现；其他 limits 仍投影；`/varz.cpu` 仍 0；其余缺口未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.456.0（`/jsz.config` 的 max 与运行时配置官方差分，S91）

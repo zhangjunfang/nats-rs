@@ -14,4 +14,4 @@ S92 max consumers enforcement: handle_js_api consumer create takes stream max_co
 S92 test: jetstream_default_max_consumers_limit_matches_reference_nats_server with default_max_consumers=1 (S92 C1 success, C2 10026, C1 recreate success) and stream S92B max_consumers=2 (B1/B2 success, B3 10026), 1 normalized event with limits/booleans/errors, candidate load_config_file vs official config file
 release boundary: only default/stream max consumers; account-level limits, direct/sourcing exclusions, clustered inflight assignments and dynamic limit-lowering recovery not implemented; other limits remain config/projection only; /varz.cpu remains 0; not complete nats-server v2.15.4 1:1 and not 1.0
 local release build: cargo build --release --locked passed; nats-rs.exe --version = nats-rs 0.457.0; size = 4,254,720 bytes
-hosted CI: pending
+hosted CI: main run 52386922643 and tag v0.457.0 run 52386932469 both success; native Windows runner, no WSL/Kiri

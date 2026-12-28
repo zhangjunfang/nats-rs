@@ -9,6 +9,7 @@
 - **已实现**：`handle_js_api` 的 CONSUMER.CREATE / CONSUMER.DURABLE.CREATE 新消费者插入路径检查有效上限：stream `max_consumers>0` 优先，否则 `default_max_consumers>0`，否则不限；达到上限返回 code=400、err_code=10026、description="maximum consumers limit reached"；已有同名消费者提前走幂等/更新路径。
 - **验证**：新增 websocket 官方差分 `jetstream_default_max_consumers_limit_matches_reference_nats_server`（default_max_consumers=1：C1 成功、C2 10026、C1 幂等重建成功；S92B stream max_consumers=2：B1/B2 成功、B3 10026；1 个 normalized event 含 limits/布尔/错误字符串，与官方一致）；lib 保持 75、WebSocket 57→58、总 495、ref 334/972（official 331 + raw3）、92 场景/460 图。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.457.0`（4,254,720 字节）。
+- **托管CI**：`main` run 52386922643、标签 `v0.457.0` run 52386932469 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
 - **仍未达到 1.0**：仅默认/stream 消费者限额；账户级 limits、direct/sourcing 排除、集群 inflight、动态降低限额后的恢复未实现；其他 limits 仍仅配置/投影；`/varz.cpu` 仍 0；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.456.0 状态更新：`/jsz.config` 的 max_memory/max_storage 与运行时配置官方差分（S91）
