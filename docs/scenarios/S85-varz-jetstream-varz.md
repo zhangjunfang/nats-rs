@@ -154,6 +154,9 @@ sequenceDiagram
   `artifacts/verification/v0.450.0/native-windows/`。
 - 本机 fmt/clippy/release 构建通过；release 二进制 `nats-rs 0.450.0`
   （4,243,968 字节）。
+- 托管 CI 原生 Windows `main` run 52331386132（attempt 2 重跑成功；首轮
+  为既有 S65 closed-client 时序抖动）、标签 `v0.450.0` run 52331396223
+  均 `completed successfully`（无 WSL/Kiri）。
 
 ## 7. 边界
 
