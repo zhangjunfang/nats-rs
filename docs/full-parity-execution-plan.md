@@ -2,24 +2,31 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.452.0）
+## 已验证基线（v0.453.0）
 
-- Rust 测试 **489** 通过；参考差分 **329** 测试 / **961** normalized events；官方 async-nats harness **326** 个，S40–S325、S47–S87（另含 3 个 raw/进程 harness）。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
+- Rust 测试 **491** 通过；参考差分 **330** 测试 / **965** normalized events；官方 async-nats harness **327** 个，S40–S325、S47–S88（另含 3 个 raw/进程 harness）。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
 - v0.446.1 仅修正 S81 官方差分测试对运行时 `/varz.cpu` 的精确比较，改为 `cpu_is_number` 类型比较；生产代码、事件内容与计数不变。
 - 官方 reference 固定 nats-server v2.15.4 Windows 原生 exe，SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`。
-- 原生 Windows 干净证据在 `artifacts/verification/v0.452.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s87-runtime`；无 WSL/Kiri）。
+- 原生 Windows 干净证据在 `artifacts/verification/v0.453.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s88-runtime`；无 WSL/Kiri）。
 - v0.448.1 仅修复 S60 allow_responses max_two 差分的固定 inbox 订阅时序（生产代码、事件数量与计数不变）。
 - v0.440.1 仅扩大 S65/monitor 差分等待窗口（10s→30s）并改进 CI 失败注解提取，生产代码、测试事件与计数不变；用于修复托管 Windows runner 上 S65 既有测试偶发超时。
 - v0.413.1 仅修复 v0.413.0 托管 CI 暴露的既有 background push 持久化测试竞态（ack_wait 250ms→2s，快照轮询上限 10s→15s），生产代码不变；能力边界与 S48 里程碑相同。
 
 - v0.435.1 仅扩大既有 `allow_responses_permissions_match_reference_nats_server` 差分的 request_timeout、订阅/发布违规事件和观察等待窗口，事件内容与生产代码不变，用于消除托管 runner 时序抖动；能力边界与 S70 相同。
 
+### 里程碑（S88，JetStream `limits` 全字段与 batch 配置投影）
+
+- **目标**：实现 JSLimitOpts 全部字段（max_request_batch、max_ack_pending、max_ha_assets、duplicate_window、default_max_consumers、batch inflight/size/timeout）的配置解析与 varz/jsz limits 投影，按上游重置、默认与 omitempty 规则输出。
+- **实现**：`ServerConfig` 八个 limits 字段；`apply_jetstream_limits`/`apply_jetstream_batch_limits` 解析与重置；`parse_limit_duration` 仅接受 duration 字符串；`jetstream_limits_json` 共用于 `/varz.jetstream.limits` 与 `/jsz.limits`（零值省略、duration 纳秒）。
+- **验证**：新增 lib 单测 `jetstream_limits_batch_and_duration_fields_parse`；新增 websocket 官方差分 `jetstream_limits_fields_match_reference_nats_server`（all_limits/zero_limits 2 变体 × 2 events 含 async-nats，共 4 events）；lib 74→75、WebSocket 53→54、总 491、ref 330/965、88 场景/440 图。
+- **边界**：仅配置与监控投影，不实现任何限额在 Stream/Consumer/API/batch 中的实际执行；`/jsz` override 未单独官方差分且 max 仍 0；domain/strict/compress_ok 仍仅投影；`/varz.cpu` 仍 0；**1.0 未达到**。
+
 ### 里程碑（S87，JetStream `strict`/`sync`/max/`domain`/`limits` 运行时配置）
 
 - **目标**：补齐 JetStream map 的 strict、sync/sync_interval（always/duration/整数秒）、max memory/file 大小别名、domain、limits.default_max_consumers；按上游 omitempty 与动态配置条件投影 `/varz.jetstream`，并在 `/jsz.config` 反映新字段（max 仍 0）。
 - **实现**：`ServerConfig` 增加 7 个运行时字段；`parse_storage_size` 解析 int64/K-M-G-T 字符串；`apply_jetstream_config` 补全字段与 limits；`/varz`/`/jsz` 投影 strict/sync/always/domain/compress_ok 及 default_max_consumers，max 非负覆盖、负值回退。
 - **验证**：新增 lib 单测 `jetstream_runtime_fields_and_limits_parse`；新增 websocket 官方差分 `jetstream_runtime_config_fields_match_reference_nats_server`（3 变体 all_overrides/sync_always/zero_overrides，每变体 2 events 含 async-nats，共 6 events）；lib 73→74、WebSocket 52→53、总 489、ref 329/961、87 场景/435 图。
-- **边界**：只支持 limits.default_max_consumers；其他 limits 与 key/加密/TPM/unique_tag 等字段未实现；domain/strict/compress_ok 仅投影，不实现路由/严格解析/压缩语义；无 include/变量/热重载；`/jsz` max 仍 0；`/varz.cpu` 仍 0；**1.0 未达到**。
+- **边界**：S87 时只支持 limits.default_max_consumers（其余 JSLimitOpts 后续由 S88 补齐）；key/加密/TPM/unique_tag 等字段未实现；domain/strict/compress_ok 仅投影，不实现路由/严格解析/压缩语义；无 include/变量/热重载；`/jsz` max 仍 0；`/varz.cpu` 仍 0；**1.0 未达到**。
 
 ### 里程碑（S86，JetStream 配置启用与 `store_dir` 解析）
 

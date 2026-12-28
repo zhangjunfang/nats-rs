@@ -2,11 +2,17 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.453.0] - 2026-12-28
+
+- **新增 JetStream `limits` 全字段与 batch 配置投影（S88）**：`ServerConfig` 新增 `jetstream_max_request_batch`、`jetstream_max_ack_pending`、`jetstream_max_ha_assets`、`jetstream_max_duplicate_window`、`jetstream_max_batch_inflight_per_stream`、`jetstream_max_batch_inflight_total`、`jetstream_max_batch_size`、`jetstream_max_batch_timeout`；`apply_jetstream_limits` 每次解析重置并读取整数/duration/batch，`apply_jetstream_batch_limits` 解析 batch，`parse_limit_duration` 只接受 duration 字符串，default_max_consumers=0 归一化 1000；`jetstream_limits_json` 统一生成 `/varz.jetstream.limits` 与 `/jsz.limits`（零值省略、duration 纳秒）。
+- **验证**：新增 lib 单测 `jetstream_limits_batch_and_duration_fields_parse`；新增 websocket `jetstream_limits_fields_match_reference_nats_server`（候选 `load_config_file`、官方配置文件；all_limits/zero_limits 2 变体各 2 个 normalized events 含 async-nats 客户端，共 4 events，store_dir 归一化后全一致）。lib 74→75、WebSocket 53→54、总 Rust **491 passed / 0 failed**；参考差分 **330 passed / 0 failed，965 normalized events**（official async-nats 327 + raw3，S40–S325、S47–S88）；88 场景 / 440 图。fmt/clippy/release 构建通过；本机 release 二进制 `nats-rs 0.453.0`（4,257,792 字节）。证据 `artifacts/verification/v0.453.0/native-windows/`。
+- **边界**：仅配置解析与监控投影，不实现任何限额在 Stream/Consumer/API/batch 执行路径的强制；`/jsz` 新 limits override 未单独官方差分且 max 仍为 0；domain/strict/compress_ok 仍仅投影，不实现路由/严格解析/压缩语义；无 include/变量/热重载；`/varz.cpu` 仍固定 0；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.452.0] - 2026-12-28
 
 - **新增 JetStream `strict`/`sync`/max/`domain`/`limits` 运行时配置与投影（S87）**：`ServerConfig` 新增 `jetstream_strict`、`jetstream_sync_interval`、`jetstream_sync_always`、`jetstream_domain`、`jetstream_max_memory`/`jetstream_max_storage: Option<i64>`、`jetstream_default_max_consumers`；`apply_jetstream_config` 解析 strict、sync/sync_interval（always/Go duration/整数秒）、max_memory_store/max_mem_store/max_mem、max_file_store/max_file（int64 或 K/M/G/T 字符串）、domain、limits.default_max_consumers（0→1000）；新增 `parse_storage_size`。`/varz.jetstream.config` 按上游 omitempty 与两个 max 均显式正值时的 compress_ok 条件投影，非负 max 覆盖默认、负值回退；`/jsz.config` 同步投影 strict/sync/always/domain/compress_ok/limits（max 仍为 0 子集）。
 - **验证**：新增 lib 单测 `jetstream_runtime_fields_and_limits_parse`；新增 websocket `jetstream_runtime_config_fields_match_reference_nats_server`（候选 `load_config_file`、官方配置文件；3 变体 all_overrides/sync_always/zero_overrides，每变体 2 个 normalized events 含 async-nats 客户端，共 6 events，store_dir 归一化后全一致）。lib 73→74、WebSocket 52→53、总 Rust **489 passed / 0 failed**；参考差分 **329 passed / 0 failed，961 normalized events**（official async-nats 326 + raw3，S40–S325、S47–S87）；87 场景 / 435 图。fmt/clippy/release 构建通过；本机 release 二进制 `nats-rs 0.452.0`（4,252,672 字节）。证据 `artifacts/verification/v0.452.0/native-windows/`。
-- **边界**：只支持 `limits.default_max_consumers`；其他 limits 与 key/加密/TPM/unique_tag/extension_hint 等 map 字段未实现；`domain`/`strict`/`compress_ok` 仅配置与监控投影，不实现 domain 路由、严格解析或压缩语义；无 include/变量/热重载；`/jsz` max 仍为 0；`/varz.cpu` 仍固定 0；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+- **边界**：S87 时只支持 `limits.default_max_consumers`（其余 JSLimitOpts 后续由 S88 补齐）；key/加密/TPM/unique_tag/extension_hint 等 map 字段未实现；`domain`/`strict`/`compress_ok` 仅配置与监控投影，不实现 domain 路由、严格解析或压缩语义；无 include/变量/热重载；`/jsz` max 仍为 0；`/varz.cpu` 仍固定 0；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 - **托管CI核验**：v0.452.0 原生 Windows `main` run 52346746823、标签 `v0.452.0` run 52346757995 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S87 三变体 6 events 官方差分及全部 489 项测试。
 
 ## [0.451.0] - 2026-12-28

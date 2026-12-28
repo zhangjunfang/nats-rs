@@ -3,6 +3,15 @@
 验证日期：2026-12-28（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.453.0（JetStream `limits` 全字段与 batch 配置投影，S88）
+
+- 代码：`ServerConfig` 新增 limits 全字段；`apply_jetstream_limits`（解析前重置、整数/duration/batch、default=0→1000）、`apply_jetstream_batch_limits`、`parse_limit_duration`；`jetstream_limits_json` 共用于 `/varz.jetstream.limits` 与 `/jsz.limits`，零值省略、duration 纳秒。仅配置与投影，不执行限额。
+- 测试：新增 lib 单测 `jetstream_limits_batch_and_duration_fields_parse`；新增 websocket 官方差分 `jetstream_limits_fields_match_reference_nats_server`（all_limits/zero_limits 2 变体 × 2 events 含 async-nats，共 4 events）。
+- 环境：原生 Windows（rustc/cargo 1.101.0），无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s88-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
+- 结果：库单元 75、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 54、main 0；总 **491 passed / 0 failed**；参考差分 **330 passed / 0 failed，965 normalized events**（official async-nats 327 + raw3，S40–S325、S47–S88）。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.453.0`（4,257,792 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 边界：仅配置与监控投影，不实现限额在 Stream/Consumer/API/batch 中的实际执行；`/jsz` 新 limits override 未单独官方差分且 max 仍 0；domain/strict/compress_ok 仍仅投影；`/varz.cpu` 仍固定 0；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.452.0（JetStream `strict`/`sync`/max/`domain`/`limits` 运行时配置，S87）
 
 - 代码：`ServerConfig` 新增 `jetstream_strict`、`jetstream_sync_interval`、`jetstream_sync_always`、`jetstream_domain`、`jetstream_max_memory`/`jetstream_max_storage: Option<i64>`、`jetstream_default_max_consumers`；`apply_jetstream_config` 补齐 strict/sync/max/domain/limits 解析与 `parse_storage_size`；`/varz.jetstream.config` 按 omitempty 与两个 max 均显式正值时的 compress_ok 条件投影，`/jsz.config` 同步 strict/sync/always/domain/compress_ok/limits（max 仍 0）。
@@ -11,7 +20,7 @@
 - 结果：库单元 74、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 53、main 0；总 **489 passed / 0 failed**；参考差分 **329 passed / 0 failed，961 normalized events**（official async-nats 326 + raw3，S40–S325、S47–S87）。
 - 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.452.0`（4,252,672 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
 - 托管CI核验：原生 Windows `main` run 52346746823、标签 `v0.452.0` run 52346757995 均 `completed successfully`（无 WSL/Kiri）。
-- 边界：只支持 limits.default_max_consumers；其他 limits 与 key/加密/TPM/unique_tag 等未实现；domain/strict/compress_ok 仅投影，不实现路由/严格解析/压缩语义；无 include/变量/热重载；`/jsz` max 仍为 0；`/varz.cpu` 仍固定 0；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+- 边界：S87 时只支持 limits.default_max_consumers（其他 JSLimitOpts 后续由 S88 补齐）；key/加密/TPM/unique_tag 等未实现；domain/strict/compress_ok 仅投影，不实现路由/严格解析/压缩语义；无 include/变量/热重载；`/jsz` max 仍为 0；`/varz.cpu` 仍固定 0；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.451.0（JetStream 配置启用与 `store_dir` 解析，S86）
 

@@ -165,8 +165,9 @@ sequenceDiagram
 
 ## 7. 边界
 
-- 只支持 `limits.default_max_consumers`；`max_ack_pending`、`max_ha_assets`、
-  `max_request_batch`、`duplicate_window`、`batch` 等 limits 字段未实现并显式报错。
+- S87 时只支持 `limits.default_max_consumers`；`max_ack_pending`、`max_ha_assets`、
+  `max_request_batch`、`duplicate_window`、`batch` 等 limits 字段未实现并显式报错
+  （后续由 S88 补齐其余 JSLimitOpts）。
 - 仍不支持 `key`/加密、`prev_key`、`cipher`、`tpm`、`unique_tag`、`extension_hint`、
   `max_outstanding_catchup`、`max_buffered_size` 等其他 map 字段。
 - `domain` 仅配置与监控投影，不是 domain 路由；`strict` 仅投影，不改变候选

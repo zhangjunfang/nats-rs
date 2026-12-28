@@ -10331,6 +10331,47 @@ fn default_jetstream_max_memory() -> u64 {
     }
 }
 
+fn jetstream_limits_json(config: &ServerConfig) -> Value {
+    let default_max_consumers = if config.jetstream_default_max_consumers == 0 {
+        1000
+    } else {
+        config.jetstream_default_max_consumers
+    };
+    let mut limits = serde_json::json!({});
+    if default_max_consumers != 0 {
+        limits["default_max_consumers"] = serde_json::json!(default_max_consumers);
+    }
+    if config.jetstream_max_request_batch != 0 {
+        limits["max_request_batch"] = serde_json::json!(config.jetstream_max_request_batch);
+    }
+    if config.jetstream_max_ack_pending != 0 {
+        limits["max_ack_pending"] = serde_json::json!(config.jetstream_max_ack_pending);
+    }
+    if config.jetstream_max_ha_assets != 0 {
+        limits["max_ha_assets"] = serde_json::json!(config.jetstream_max_ha_assets);
+    }
+    if !config.jetstream_max_duplicate_window.is_zero() {
+        limits["max_duplicate_window"] =
+            serde_json::json!(config.jetstream_max_duplicate_window.as_nanos() as u64);
+    }
+    if config.jetstream_max_batch_inflight_per_stream != 0 {
+        limits["max_batch_inflight_per_stream"] =
+            serde_json::json!(config.jetstream_max_batch_inflight_per_stream);
+    }
+    if config.jetstream_max_batch_inflight_total != 0 {
+        limits["max_batch_inflight_total"] =
+            serde_json::json!(config.jetstream_max_batch_inflight_total);
+    }
+    if config.jetstream_max_batch_size != 0 {
+        limits["max_batch_size"] = serde_json::json!(config.jetstream_max_batch_size);
+    }
+    if !config.jetstream_max_batch_timeout.is_zero() {
+        limits["max_batch_timeout"] =
+            serde_json::json!(config.jetstream_max_batch_timeout.as_nanos() as u64);
+    }
+    limits
+}
+
 /// `/varz.jetstream` projection for an enabled, standalone, in-memory subset.
 ///
 /// Upstream `HandleVarz` calls `updateJszVarz` on every request; `Config` is
@@ -10375,11 +10416,6 @@ fn jetstream_varz_json(config: &ServerConfig, state: &State) -> Value {
     if config.jetstream_strict {
         jetstream_config["strict"] = Value::Bool(true);
     }
-    let default_max_consumers = if config.jetstream_default_max_consumers == 0 {
-        1000
-    } else {
-        config.jetstream_default_max_consumers
-    };
     let total_bytes: u64 = state
         .js_streams
         .values()
@@ -10419,7 +10455,7 @@ fn jetstream_varz_json(config: &ServerConfig, state: &State) -> Value {
                 "errors": state.js_api_errors,
             },
         },
-        "limits": {"default_max_consumers": default_max_consumers},
+        "limits": jetstream_limits_json(config),
     })
 }
 
@@ -11492,11 +11528,6 @@ fn jsz_json(
     if shared.config.jetstream_strict {
         jsz_config["strict"] = Value::Bool(true);
     }
-    let default_max_consumers = if shared.config.jetstream_default_max_consumers == 0 {
-        1000
-    } else {
-        shared.config.jetstream_default_max_consumers
-    };
     let mut output = serde_json::json!({
         "server_id": shared.server_id,
         "now": format_rfc3339(SystemTime::now()),
@@ -11508,7 +11539,7 @@ fn jsz_json(
         "ha_assets": 0,
         "api": {"total": api_total, "errors": api_errors, "level": 5},
         "config": jsz_config,
-        "limits": {"default_max_consumers": default_max_consumers},
+        "limits": jetstream_limits_json(&shared.config),
         "streams": stream_count,
         "consumers": consumer_count,
         "messages": message_count,

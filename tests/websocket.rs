@@ -10012,6 +10012,234 @@ async fn jetstream_runtime_config_fields_match_reference_nats_server() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+#[derive(Clone, Copy)]
+enum S88JetstreamLimitsVariant {
+    AllLimits,
+    ZeroLimits,
+}
+
+impl S88JetstreamLimitsVariant {
+    const ALL: [Self; 2] = [Self::AllLimits, Self::ZeroLimits];
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::AllLimits => "all_limits",
+            Self::ZeroLimits => "zero_limits",
+        }
+    }
+
+    fn config_text(self, tcp_port: u16, monitor_port: u16, store_dir: &Path) -> String {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        let prefix = format!("host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\n");
+        let limits = match self {
+            Self::AllLimits => {
+                r#"limits {
+    max_request_batch: 32
+    max_ack_pending: 64
+    max_ha_assets: 5
+    duplicate_window: "30s"
+    default_max_consumers: 17
+    batch {
+      max_inflight_per_stream: 7
+      max_inflight_total: 9
+      max_msgs: 128
+      timeout: "250ms"
+    }
+  }
+"#
+            }
+            Self::ZeroLimits => {
+                r#"limits {
+    max_request_batch: 0
+    max_ack_pending: 0
+    max_ha_assets: 0
+    duplicate_window: "0"
+    default_max_consumers: 0
+    batch {
+      max_inflight_per_stream: 0
+      max_inflight_total: 0
+      max_msgs: 0
+      timeout: "0"
+    }
+  }
+"#
+            }
+        };
+        format!("{prefix}jetstream {{\n  store_dir: \"{store_dir}\"\n  {limits}}}\n")
+    }
+}
+
+async fn s88_jetstream_limits_scenario(
+    tcp_port: u16,
+    monitor_port: u16,
+    variant: S88JetstreamLimitsVariant,
+) -> Vec<Value> {
+    let initial = http_json(monitor_port, "/varz").await;
+    let mut events = vec![json!({
+        "event": "jetstream_limits_initial",
+        "variant": variant.name(),
+        "connections": initial["connections"],
+        "js": s86_jetstream_varz_view(&initial["jetstream"]),
+    })];
+    let client = async_nats::ConnectOptions::new()
+        .name(format!("s88-{}", variant.name()))
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S88 client connects");
+    let after = s81_wait_one_connection(monitor_port).await;
+    events.push(json!({
+        "event": "jetstream_limits_with_client",
+        "variant": variant.name(),
+        "connections": after["connections"],
+        "js": s86_jetstream_varz_view(&after["jetstream"]),
+    }));
+    drop(client);
+    events
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn jetstream_limits_fields_match_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!(
+            "jetstream-limits-differential-{}",
+            std::process::id()
+        ));
+    std::fs::create_dir_all(&root).unwrap();
+
+    let mut candidate_events = Vec::new();
+    for variant in S88JetstreamLimitsVariant::ALL {
+        let directory = root.join(variant.name());
+        let candidate_store = directory.join("candidate-store");
+        let reference_store = directory.join("reference-store");
+        std::fs::create_dir_all(&candidate_store).unwrap();
+        std::fs::create_dir_all(&reference_store).unwrap();
+        let candidate_tcp_port = free_port();
+        let candidate_monitor_port = free_port();
+        let candidate_config_path = directory.join("candidate.conf");
+        std::fs::write(
+            &candidate_config_path,
+            variant.config_text(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+        )
+        .unwrap();
+        let mut config = ServerConfig::default();
+        config.load_config_file(&candidate_config_path).unwrap();
+        if matches!(variant, S88JetstreamLimitsVariant::AllLimits) {
+            assert_eq!(config.jetstream_max_request_batch, 32);
+            assert_eq!(config.jetstream_max_ack_pending, 64);
+            assert_eq!(config.jetstream_max_ha_assets, 5);
+            assert_eq!(
+                config.jetstream_max_duplicate_window,
+                Duration::from_secs(30)
+            );
+            assert_eq!(config.jetstream_default_max_consumers, 17);
+            assert_eq!(config.jetstream_max_batch_inflight_per_stream, 7);
+            assert_eq!(config.jetstream_max_batch_inflight_total, 9);
+            assert_eq!(config.jetstream_max_batch_size, 128);
+            assert_eq!(
+                config.jetstream_max_batch_timeout,
+                Duration::from_millis(250)
+            );
+        } else {
+            assert_eq!(config.jetstream_max_request_batch, 0);
+            assert_eq!(config.jetstream_max_ack_pending, 0);
+            assert_eq!(config.jetstream_max_ha_assets, 0);
+            assert_eq!(config.jetstream_max_duplicate_window, Duration::ZERO);
+            assert_eq!(config.jetstream_default_max_consumers, 1000);
+            assert_eq!(config.jetstream_max_batch_inflight_per_stream, 0);
+            assert_eq!(config.jetstream_max_batch_inflight_total, 0);
+            assert_eq!(config.jetstream_max_batch_size, 0);
+            assert_eq!(config.jetstream_max_batch_timeout, Duration::ZERO);
+        }
+        let candidate = Server::start(config)
+            .await
+            .expect("start candidate S88 JetStream limits server");
+        let events = s88_jetstream_limits_scenario(
+            candidate.addr().port(),
+            candidate.monitor_addr().unwrap().port(),
+            variant,
+        )
+        .await;
+        candidate.shutdown().await;
+        assert_eq!(events[0]["connections"], json!(0));
+        assert_eq!(events[1]["connections"], json!(1));
+        assert_eq!(events[0]["js"], events[1]["js"]);
+        let expected_limits = if matches!(variant, S88JetstreamLimitsVariant::AllLimits) {
+            json!({
+                "default_max_consumers": 17,
+                "max_request_batch": 32,
+                "max_ack_pending": 64,
+                "max_ha_assets": 5,
+                "max_duplicate_window": 30_000_000_000u64,
+                "max_batch_inflight_per_stream": 7,
+                "max_batch_inflight_total": 9,
+                "max_batch_size": 128,
+                "max_batch_timeout": 250_000_000u64,
+            })
+        } else {
+            json!({"default_max_consumers": 1000})
+        };
+        assert_eq!(
+            events[0]["js"]["jetstream"]["limits"], expected_limits,
+            "candidate limits projection mismatch"
+        );
+        candidate_events.extend(events);
+    }
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        for variant in S88JetstreamLimitsVariant::ALL {
+            let directory = root.join(variant.name());
+            let reference_store = directory.join("reference-store");
+            let reference_tcp_port = free_port();
+            let reference_monitor_port = free_port();
+            let reference_config_path = directory.join("reference.conf");
+            std::fs::write(
+                &reference_config_path,
+                variant.config_text(reference_tcp_port, reference_monitor_port, &reference_store),
+            )
+            .unwrap();
+            let child = Command::new(&reference_path)
+                .arg("-c")
+                .arg(&reference_config_path)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .expect("spawn reference nats-server for S88");
+            let mut reference_server = ReferenceServer {
+                child,
+                directory: directory.clone(),
+            };
+            wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+            wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+            let _ = s86_wait_zero_connections(reference_monitor_port).await;
+            reference_events.extend(
+                s88_jetstream_limits_scenario(reference_tcp_port, reference_monitor_port, variant)
+                    .await,
+            );
+            reference_servers.push(reference_server);
+        }
+    }
+    if reference.is_some() {
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate JetStream limits differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping JetStream limits reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s80_slow_consumer_log_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let mut events = Vec::new();
     let slow_stream = s68_slow_client(tcp_port, "s80-slow").await;

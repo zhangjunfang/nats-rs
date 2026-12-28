@@ -501,6 +501,15 @@ pub struct ServerConfig {
     pub jetstream_max_storage: Option<i64>,
     /// Upstream `JetStreamLimits.DefaultMaxConsumers` (default 1000).
     pub jetstream_default_max_consumers: i64,
+    /// Upstream `JetStreamLimits` non-default fields (zero means omitted).
+    pub jetstream_max_request_batch: i64,
+    pub jetstream_max_ack_pending: i64,
+    pub jetstream_max_ha_assets: i64,
+    pub jetstream_max_duplicate_window: Duration,
+    pub jetstream_max_batch_inflight_per_stream: i64,
+    pub jetstream_max_batch_inflight_total: i64,
+    pub jetstream_max_batch_size: i64,
+    pub jetstream_max_batch_timeout: Duration,
 }
 
 impl Default for ServerConfig {
@@ -543,6 +552,14 @@ impl Default for ServerConfig {
             jetstream_max_memory: None,
             jetstream_max_storage: None,
             jetstream_default_max_consumers: 1000,
+            jetstream_max_request_batch: 0,
+            jetstream_max_ack_pending: 0,
+            jetstream_max_ha_assets: 0,
+            jetstream_max_duplicate_window: Duration::ZERO,
+            jetstream_max_batch_inflight_per_stream: 0,
+            jetstream_max_batch_inflight_total: 0,
+            jetstream_max_batch_size: 0,
+            jetstream_max_batch_timeout: Duration::ZERO,
         }
     }
 }
@@ -1422,32 +1439,7 @@ impl ServerConfig {
                             self.jetstream_domain = expect_string(value, key)?;
                         }
                         "limits" => {
-                            let Value::Map(entries) = value else {
-                                return Err(format!(
-                                    "Expected a map to define JetStreamLimits, got {}",
-                                    go_config_type(value)
-                                ));
-                            };
-                            let mut default_max_consumers = 1000;
-                            for (limit_key, limit_value) in entries {
-                                match limit_key.to_ascii_lowercase().as_str() {
-                                    "default_max_consumers" => {
-                                        let Value::Int(limit) = limit_value else {
-                                            return Err(
-                                                "default_max_consumers must be an integer".into()
-                                            );
-                                        };
-                                        default_max_consumers =
-                                            if *limit == 0 { 1000 } else { *limit };
-                                    }
-                                    _ => {
-                                        return Err(format!(
-                                            "unsupported jetstream limits configuration key {limit_key:?} (not in this implementation's supported subset)"
-                                        ));
-                                    }
-                                }
-                            }
-                            self.jetstream_default_max_consumers = default_max_consumers;
+                            self.apply_jetstream_limits(value)?;
                         }
                         _ => {
                             return Err(format!(
@@ -1463,6 +1455,84 @@ impl ServerConfig {
                     "Expected map, bool or string to define JetStream, got {}",
                     go_config_type(value)
                 ));
+            }
+        }
+        Ok(())
+    }
+
+    fn apply_jetstream_limits(&mut self, value: &Value) -> Result<(), String> {
+        let Value::Map(entries) = value else {
+            return Err(format!(
+                "Expected a map to define JetStreamLimits, got {}",
+                go_config_type(value)
+            ));
+        };
+        // Upstream parseJetStreamLimits resets JSLimitOpts before applying the
+        // map; setDefaults then restores the default consumer limit.
+        self.jetstream_max_request_batch = 0;
+        self.jetstream_max_ack_pending = 0;
+        self.jetstream_max_ha_assets = 0;
+        self.jetstream_max_duplicate_window = Duration::ZERO;
+        self.jetstream_max_batch_inflight_per_stream = 0;
+        self.jetstream_max_batch_inflight_total = 0;
+        self.jetstream_max_batch_size = 0;
+        self.jetstream_max_batch_timeout = Duration::ZERO;
+        self.jetstream_default_max_consumers = 1000;
+        for (key, value) in entries {
+            match key.to_ascii_lowercase().as_str() {
+                "max_request_batch" => {
+                    self.jetstream_max_request_batch = expect_i64(value, key)?;
+                }
+                "max_ack_pending" => {
+                    self.jetstream_max_ack_pending = expect_i64(value, key)?;
+                }
+                "max_ha_assets" => {
+                    self.jetstream_max_ha_assets = expect_i64(value, key)?;
+                }
+                "duplicate_window" => {
+                    self.jetstream_max_duplicate_window = parse_limit_duration(value, key)?;
+                }
+                "default_max_consumers" => {
+                    let limit = expect_i64(value, key)?;
+                    self.jetstream_default_max_consumers = if limit == 0 { 1000 } else { limit };
+                }
+                "batch" => self.apply_jetstream_batch_limits(value)?,
+                _ => {
+                    return Err(format!(
+                        "unsupported jetstream limits configuration key {key:?} (not in this implementation's supported subset)"
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn apply_jetstream_batch_limits(&mut self, value: &Value) -> Result<(), String> {
+        let Value::Map(entries) = value else {
+            return Err(format!(
+                "Expected a map to define batch limits, got {}",
+                go_config_type(value)
+            ));
+        };
+        for (key, value) in entries {
+            match key.to_ascii_lowercase().as_str() {
+                "max_inflight_per_stream" => {
+                    self.jetstream_max_batch_inflight_per_stream = expect_i64(value, key)?;
+                }
+                "max_inflight_total" => {
+                    self.jetstream_max_batch_inflight_total = expect_i64(value, key)?;
+                }
+                "max_msgs" => {
+                    self.jetstream_max_batch_size = expect_i64(value, key)?;
+                }
+                "timeout" => {
+                    self.jetstream_max_batch_timeout = parse_limit_duration(value, key)?;
+                }
+                _ => {
+                    return Err(format!(
+                        "unsupported jetstream batch limits configuration key {key:?} (not in this implementation's supported subset)"
+                    ));
+                }
             }
         }
         Ok(())
@@ -1611,6 +1681,13 @@ fn parse_storage_size(value: &Value, field: &str) -> Result<i64, String> {
         _ => return Err(format!("{field} must be int64 or string")),
     };
     Ok(size)
+}
+
+fn parse_limit_duration(value: &Value, field: &str) -> Result<Duration, String> {
+    let Value::String(text) = value else {
+        return Err(format!("error parsing {field}: expected duration string"));
+    };
+    parse_duration(text).ok_or_else(|| format!("error parsing {field}: invalid duration {text:?}"))
 }
 
 fn parse_tls_block(value: &Value) -> Result<TlsConfig, String> {
@@ -2693,10 +2770,10 @@ mod tests {
 
         let mut unsupported_limit = ServerConfig::default();
         let error = unsupported_limit
-            .apply_config_text("jetstream { limits { max_ack_pending: 1 } }\n")
+            .apply_config_text("jetstream { limits { unknown_limit: 1 } }\n")
             .unwrap_err();
         assert!(
-            error.starts_with("unsupported jetstream limits configuration key \"max_ack_pending\""),
+            error.starts_with("unsupported jetstream limits configuration key \"unknown_limit\""),
             "unexpected error: {error}"
         );
 
@@ -2706,6 +2783,110 @@ mod tests {
                 .apply_config_text("jetstream { strict: \"no\" }\n")
                 .unwrap_err(),
             "Expected 'true' or 'false' for bool value, got 'no'"
+        );
+    }
+
+    #[test]
+    fn jetstream_limits_batch_and_duration_fields_parse() {
+        let mut limits = ServerConfig::default();
+        limits
+            .apply_config_text(
+                r#"jetstream {
+                    limits {
+                        max_request_batch: 32
+                        max_ack_pending: 64
+                        max_ha_assets: 5
+                        duplicate_window: "30s"
+                        default_max_consumers: 17
+                        batch {
+                            max_inflight_per_stream: 7
+                            max_inflight_total: 9
+                            max_msgs: 128
+                            timeout: "250ms"
+                        }
+                    }
+                }
+"#,
+            )
+            .unwrap();
+        assert_eq!(limits.jetstream_max_request_batch, 32);
+        assert_eq!(limits.jetstream_max_ack_pending, 64);
+        assert_eq!(limits.jetstream_max_ha_assets, 5);
+        assert_eq!(
+            limits.jetstream_max_duplicate_window,
+            Duration::from_secs(30)
+        );
+        assert_eq!(limits.jetstream_default_max_consumers, 17);
+        assert_eq!(limits.jetstream_max_batch_inflight_per_stream, 7);
+        assert_eq!(limits.jetstream_max_batch_inflight_total, 9);
+        assert_eq!(limits.jetstream_max_batch_size, 128);
+        assert_eq!(
+            limits.jetstream_max_batch_timeout,
+            Duration::from_millis(250)
+        );
+
+        limits
+            .apply_config_text(
+                r#"jetstream {
+                    limits {
+                        max_ack_pending: 0
+                        duplicate_window: "0"
+                        default_max_consumers: 0
+                        batch {
+                            max_msgs: 0
+                            timeout: "0"
+                        }
+                    }
+                }
+"#,
+            )
+            .unwrap();
+        assert_eq!(limits.jetstream_max_request_batch, 0);
+        assert_eq!(limits.jetstream_max_ack_pending, 0);
+        assert_eq!(limits.jetstream_max_duplicate_window, Duration::ZERO);
+        assert_eq!(limits.jetstream_default_max_consumers, 1000);
+        assert_eq!(limits.jetstream_max_batch_size, 0);
+        assert_eq!(limits.jetstream_max_batch_timeout, Duration::ZERO);
+
+        let mut bad_duration = ServerConfig::default();
+        assert_eq!(
+            bad_duration
+                .apply_config_text("jetstream { limits { duplicate_window: \"5x\" } }\n")
+                .unwrap_err(),
+            "error parsing duplicate_window: invalid duration \"5x\""
+        );
+
+        let mut bad_duration_type = ServerConfig::default();
+        assert_eq!(
+            bad_duration_type
+                .apply_config_text("jetstream { limits { duplicate_window: 30 } }\n")
+                .unwrap_err(),
+            "error parsing duplicate_window: expected duration string"
+        );
+
+        let mut bad_batch = ServerConfig::default();
+        assert_eq!(
+            bad_batch
+                .apply_config_text("jetstream { limits { batch: \"bad\" } }\n")
+                .unwrap_err(),
+            "Expected a map to define batch limits, got string"
+        );
+
+        let mut unsupported_batch = ServerConfig::default();
+        let error = unsupported_batch
+            .apply_config_text("jetstream { limits { batch { unknown: 1 } } }\n")
+            .unwrap_err();
+        assert!(
+            error.starts_with("unsupported jetstream batch limits configuration key \"unknown\""),
+            "unexpected error: {error}"
+        );
+
+        let mut non_integer = ServerConfig::default();
+        assert_eq!(
+            non_integer
+                .apply_config_text("jetstream { limits { max_ack_pending: \"x\" } }\n")
+                .unwrap_err(),
+            "max_ack_pending must be an integer"
         );
     }
 
