@@ -278,6 +278,12 @@ pub struct TlsConfig {
     /// Upstream `tls.min_version`: None uses the TLS 1.2 floor (Go and rustls
     /// defaults); Some(Tls13) restricts the listener to TLS 1.3.
     pub min_version: Option<TlsMinVersion>,
+    /// Upstream `tls.cipher_suites`: configured TLS 1.2 AEAD suites. Go ignores
+    /// this list for TLS 1.3; the builder keeps rustls' TLS 1.3 suites fixed.
+    pub cipher_suites: Option<Vec<TlsCipherSuite>>,
+    /// Upstream `tls.allow_insecure_cipher_suites`. Parsed and validated; this
+    /// subset's rustls backend accepts only the AEAD suites above.
+    pub allow_insecure_cipher_suites: bool,
     pub timeout: Duration,
 }
 
@@ -285,6 +291,19 @@ pub struct TlsConfig {
 pub enum TlsMinVersion {
     Tls12,
     Tls13,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TlsCipherSuite {
+    Tls13Aes128GcmSha256,
+    Tls13Aes256GcmSha384,
+    Tls13Chacha20Poly1305Sha256,
+    EcdheEcdsaAes128GcmSha256,
+    EcdheEcdsaAes256GcmSha384,
+    EcdheEcdsaChacha20Poly1305Sha256,
+    EcdheRsaAes128GcmSha256,
+    EcdheRsaAes256GcmSha384,
+    EcdheRsaChacha20Poly1305Sha256,
 }
 
 /// WebSocket listener options for the supported upstream `websocket {}` subset.
@@ -1187,6 +1206,10 @@ fn parse_tls_block(value: &Value) -> Result<TlsConfig, String> {
     let mut handshake_first = false;
     let mut handshake_first_fallback = Duration::ZERO;
     let mut min_version = None;
+    let mut cipher_suites = None;
+    let mut allow_insecure_cipher_suites = false;
+    let mut insecure_ciphers = Vec::new();
+    let mut unsupported_secure_ciphers = Vec::new();
     let mut timeout = Duration::from_secs(2);
     for (key, value) in entries {
         match key.to_ascii_lowercase().as_str() {
@@ -1313,9 +1336,45 @@ fn parse_tls_block(value: &Value) -> Result<TlsConfig, String> {
                     _ => return Err(format!("tls.min_version unknown version: {text}")),
                 };
             }
+            "allow_insecure_cipher_suites" => {
+                let Value::Bool(flag) = value else {
+                    return Err(
+                        "error parsing tls config, expected 'allow_insecure_cipher_suites' to be a boolean"
+                            .into(),
+                    );
+                };
+                allow_insecure_cipher_suites = *flag;
+            }
+            "cipher_suites" => {
+                let Value::Array(values) = value else {
+                    return Err("error parsing tls config, 'cipher_suites' must be a list".into());
+                };
+                if values.is_empty() {
+                    return Err("error parsing tls config, 'cipher_suites' cannot be empty".into());
+                }
+                let mut suites = Vec::new();
+                for entry in values {
+                    let name = entry.as_str().ok_or_else(|| {
+                        "error parsing tls config, 'cipher_suites' entries must be strings"
+                            .to_owned()
+                    })?;
+                    if let Some(suite) = tls_cipher_suite_from_name(name) {
+                        if !suites.contains(&suite) {
+                            suites.push(suite);
+                        }
+                    } else if is_known_insecure_cipher(name) {
+                        insecure_ciphers.push(name.to_owned());
+                    } else if is_known_unsupported_secure_cipher(name) {
+                        unsupported_secure_ciphers.push(name.to_owned());
+                    } else {
+                        return Err(format!("unrecognized cipher {name}"));
+                    }
+                }
+                cipher_suites = Some(suites);
+            }
             _ => {
                 return Err(format!(
-                    "unsupported tls key {key:?} (supported subset: cert_file, key_file, ca_file, verify, verify_and_map, pinned_certs, timeout, handshake_first, min_version)"
+                    "unsupported tls key {key:?} (supported subset: cert_file, key_file, ca_file, verify, verify_and_map, pinned_certs, timeout, handshake_first, min_version, cipher_suites, allow_insecure_cipher_suites)"
                 ));
             }
         }
@@ -1328,6 +1387,20 @@ fn parse_tls_block(value: &Value) -> Result<TlsConfig, String> {
             "cannot enable both required and optional client certificate verification".into(),
         );
     }
+    if !allow_insecure_cipher_suites && !insecure_ciphers.is_empty() {
+        return Err(format!(
+            "insecure cipher suites configured without 'allow_insecure_cipher_suites' option set: {}",
+            insecure_ciphers.join(", ")
+        ));
+    }
+    if !unsupported_secure_ciphers.is_empty() || !insecure_ciphers.is_empty() {
+        let mut names = unsupported_secure_ciphers;
+        names.extend(insecure_ciphers);
+        return Err(format!(
+            "tls.cipher_suites entries are not supported by the rustls backend in this subset: {}",
+            names.join(", ")
+        ));
+    }
     Ok(TlsConfig {
         cert_file: cert_file.ok_or_else(|| "tls block requires cert_file".to_owned())?,
         key_file: key_file.ok_or_else(|| "tls block requires key_file".to_owned())?,
@@ -1339,8 +1412,57 @@ fn parse_tls_block(value: &Value) -> Result<TlsConfig, String> {
         handshake_first,
         handshake_first_fallback,
         min_version,
+        cipher_suites,
+        allow_insecure_cipher_suites,
         timeout,
     })
+}
+
+fn tls_cipher_suite_from_name(name: &str) -> Option<TlsCipherSuite> {
+    Some(match name {
+        "TLS_AES_128_GCM_SHA256" => TlsCipherSuite::Tls13Aes128GcmSha256,
+        "TLS_AES_256_GCM_SHA384" => TlsCipherSuite::Tls13Aes256GcmSha384,
+        "TLS_CHACHA20_POLY1305_SHA256" => TlsCipherSuite::Tls13Chacha20Poly1305Sha256,
+        "TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256" => TlsCipherSuite::EcdheEcdsaAes128GcmSha256,
+        "TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384" => TlsCipherSuite::EcdheEcdsaAes256GcmSha384,
+        "TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256" => {
+            TlsCipherSuite::EcdheEcdsaChacha20Poly1305Sha256
+        }
+        "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256" => TlsCipherSuite::EcdheRsaAes128GcmSha256,
+        "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384" => TlsCipherSuite::EcdheRsaAes256GcmSha384,
+        "TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256" => {
+            TlsCipherSuite::EcdheRsaChacha20Poly1305Sha256
+        }
+        _ => return None,
+    })
+}
+
+fn is_known_unsupported_secure_cipher(name: &str) -> bool {
+    matches!(
+        name,
+        "TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA"
+            | "TLS_ECDHE_ECDSA_WITH_AES_256_CBC_SHA"
+            | "TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA"
+            | "TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA"
+    )
+}
+
+fn is_known_insecure_cipher(name: &str) -> bool {
+    matches!(
+        name,
+        "TLS_RSA_WITH_RC4_128_SHA"
+            | "TLS_RSA_WITH_3DES_EDE_CBC_SHA"
+            | "TLS_RSA_WITH_AES_128_CBC_SHA"
+            | "TLS_RSA_WITH_AES_256_CBC_SHA"
+            | "TLS_RSA_WITH_AES_128_CBC_SHA256"
+            | "TLS_RSA_WITH_AES_128_GCM_SHA256"
+            | "TLS_RSA_WITH_AES_256_GCM_SHA384"
+            | "TLS_ECDHE_ECDSA_WITH_RC4_128_SHA"
+            | "TLS_ECDHE_RSA_WITH_RC4_128_SHA"
+            | "TLS_ECDHE_RSA_WITH_3DES_EDE_CBC_SHA"
+            | "TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA256"
+            | "TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA256"
+    )
 }
 
 fn parse_websocket_block(value: &Value) -> Result<WebsocketConfig, String> {
@@ -2230,6 +2352,91 @@ mod tests {
             invalid
                 .apply_config_text("tls { cert_file: \"a\" key_file: \"b\" min_version: 1.3 }")
                 .is_err()
+        );
+    }
+
+    #[test]
+    fn tls_cipher_suites_parse_supported_aead_suites_and_reject_unsupported() {
+        let parse = |text: &str| -> Result<Option<TlsConfig>, String> {
+            let mut config = ServerConfig::default();
+            config.apply_config_text(text)?;
+            Ok(config.tls)
+        };
+
+        let default_tls = parse("tls { cert_file: \"a\" key_file: \"b\" }")
+            .unwrap()
+            .expect("tls configured");
+        assert_eq!(default_tls.cipher_suites, None);
+        assert!(!default_tls.allow_insecure_cipher_suites);
+
+        let tls = parse(
+            r#"tls {
+                cert_file: "a"
+                key_file: "b"
+                cipher_suites: [
+                    "TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256",
+                    "TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384",
+                    "TLS_AES_128_GCM_SHA256",
+                    "TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256"
+                ]
+                allow_insecure_cipher_suites: true
+            }"#,
+        )
+        .unwrap()
+        .expect("tls configured");
+        assert_eq!(
+            tls.cipher_suites,
+            Some(vec![
+                TlsCipherSuite::EcdheEcdsaAes128GcmSha256,
+                TlsCipherSuite::EcdheEcdsaAes256GcmSha384,
+                TlsCipherSuite::Tls13Aes128GcmSha256,
+            ])
+        );
+        assert!(tls.allow_insecure_cipher_suites);
+
+        let empty = parse("tls { cert_file: \"a\" key_file: \"b\" cipher_suites: [] }")
+            .expect_err("empty cipher_suites must fail");
+        assert_eq!(
+            empty,
+            "error parsing tls config, 'cipher_suites' cannot be empty"
+        );
+        let unknown =
+            parse("tls { cert_file: \"a\" key_file: \"b\" cipher_suites: [\"TLS_FAKE\"] }")
+                .expect_err("unknown cipher must fail");
+        assert_eq!(unknown, "unrecognized cipher TLS_FAKE");
+
+        let cbc = parse(
+            "tls { cert_file: \"a\" key_file: \"b\" cipher_suites: [\"TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA\"] }",
+        )
+        .expect_err("CBC cipher must be rejected by the rustls subset");
+        assert!(cbc.contains("not supported by the rustls backend in this subset"));
+
+        let insecure = parse(
+            "tls { cert_file: \"a\" key_file: \"b\" cipher_suites: [\"TLS_RSA_WITH_AES_128_GCM_SHA256\"] }",
+        )
+        .expect_err("insecure cipher without allow flag must fail");
+        assert_eq!(
+            insecure,
+            "insecure cipher suites configured without 'allow_insecure_cipher_suites' option set: TLS_RSA_WITH_AES_128_GCM_SHA256"
+        );
+        let insecure_allowed = parse(
+            "tls { cert_file: \"a\" key_file: \"b\" cipher_suites: [\"TLS_RSA_WITH_AES_128_GCM_SHA256\"] allow_insecure_cipher_suites: true }",
+        )
+        .expect_err("insecure cipher is still unsupported at runtime");
+        assert!(insecure_allowed.contains("not supported by the rustls backend in this subset"));
+
+        let flag_type =
+            parse("tls { cert_file: \"a\" key_file: \"b\" allow_insecure_cipher_suites: \"yes\" }")
+                .expect_err("allow_insecure_cipher_suites must be boolean");
+        assert_eq!(
+            flag_type,
+            "error parsing tls config, expected 'allow_insecure_cipher_suites' to be a boolean"
+        );
+        assert!(
+            parse(
+                "tls { cert_file: \"a\" key_file: \"b\" cipher_suites: \"TLS_AES_128_GCM_SHA256\" }"
+            )
+            .is_err()
         );
     }
 

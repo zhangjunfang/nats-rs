@@ -190,6 +190,10 @@ fn config_from_cli(cli: Cli) -> io::Result<ServerConfig> {
                 .map(|tls| tls.handshake_first_fallback)
                 .unwrap_or_default(),
             min_version: previous.as_ref().and_then(|tls| tls.min_version),
+            cipher_suites: previous.as_ref().and_then(|tls| tls.cipher_suites.clone()),
+            allow_insecure_cipher_suites: previous
+                .as_ref()
+                .is_some_and(|tls| tls.allow_insecure_cipher_suites),
             timeout: previous
                 .map(|tls| tls.timeout)
                 .unwrap_or(std::time::Duration::from_secs(2)),

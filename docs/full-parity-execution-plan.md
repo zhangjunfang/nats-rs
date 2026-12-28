@@ -2,12 +2,19 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.431.0）
+## 已验证基线（v0.432.0）
 
-- Rust 测试 **459** 通过；参考差分 **308** 测试 / **869** normalized events；官方 async-nats harness **306** 个，S40–S325、S47–S66。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
+- Rust 测试 **461** 通过；参考差分 **309** 测试 / **884** normalized events；官方 async-nats harness **307** 个，S40–S325、S47–S67。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
 - 官方 reference 固定 nats-server v2.15.4 Windows 原生 exe，SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`。
-- 原生 Windows 干净证据在 `artifacts/verification/v0.431.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s459-runtime`；无 WSL/Kiri）。
+- 原生 Windows 干净证据在 `artifacts/verification/v0.432.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s461-runtime`；无 WSL/Kiri）。
 - v0.413.1 仅修复 v0.413.0 托管 CI 暴露的既有 background push 持久化测试竞态（ack_wait 250ms→2s，快照轮询上限 10s→15s），生产代码不变；能力边界与 S48 里程碑相同。
+
+### 里程碑（S67，TLS cipher_suites 配置与协商）
+
+- **目标**：实现 Go `tls.cipher_suites` 的 9 个 rustls AEAD 名称解析、空列表/未知/CBC/insecure 校验、`allow_insecure_cipher_suites` 布尔解析、TLS1.2 套件过滤与 Go AES-GCM 偏好排序、TLS1.3 不受配置影响、`ignore_client_order`；不实现 Go CBC/insecure 套件的实际协商、`curve_preferences`、无 AES 硬件/FIPS 偏好或 RSA 套件差分。
+- **实现**：`TlsCipherSuite`（9 个 AEAD 枚举）、`TlsConfig.cipher_suites`/`allow_insecure_cipher_suites`、`parse_tls_block` 名称校验、`go_ordered_ring_cipher_suites`、provider TLS1.2 过滤、`ServerConfig.ignore_client_order=true`；`websocket.tls` 复用 builder。
+- **验证**：新增 1 个 websocket 集成（4 配置/15 events：ECDSA AES128/AES256/CHACHA 单套件 TLS1.2 成功与不匹配失败、TLS1.3 成功、仅 TLS1.3 名称时 TLS1.2 失败；官方 async-nats + 直接 rustls 探测对比官方 nats-server v2.15.4 进程）；新增 lib 单测覆盖支持套件去重/顺序、空列表、未知、CBC、insecure 未/已 allow、非布尔 allow、非数组；lib 65→66、WebSocket 32→33，总 461、ref 309/884、67 场景/335 图。
+- **边界**：4 个 Go CBC secure 与 12 个 insecure 名称被明确拒绝，默认不含 CBC；TLS1.2/1.3 偏好固定为 Go AES-GCM 路径，不动态适配无 AES 硬件/FIPS；RSA 套件未差分、仅 TCP 客户端；无 curve_preferences/OCSP/CRL/动态 reload；**1.0 未达到**。
 
 ### 里程碑（S66，/connz 排序、订阅详情与 user/account 过滤）
 

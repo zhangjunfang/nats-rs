@@ -3,6 +3,15 @@
 验证日期：2026-12-28（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.432.0（TLS cipher_suites 配置与协商，S67）
+
+- 代码：`TlsCipherSuite` 9 个 rustls AEAD 枚举；`TlsConfig.cipher_suites`/`allow_insecure_cipher_suites`；`parse_tls_block` 名称精确解析、空列表/未知/非字符串/CBC/insecure 校验；`go_ordered_ring_cipher_suites` 与 provider TLS1.2 过滤；`ServerConfig.ignore_client_order=true`；`websocket.tls` 复用 builder。
+- 测试：`tests/websocket.rs` 新增 `tls_cipher_suites_match_reference_nats_server`，4 个配置/15 events：ECDSA AES128/AES256/CHACHA 单套件 TLS1.2 匹配成功与不匹配失败、TLS1.3 成功、仅 TLS1.3 名称时 TLS1.2 失败；官方 async-nats 0.53 连接 + 直接 rustls 探测与官方 nats-server v2.15.4 Windows 进程一致。新增 lib 单测 `tls_cipher_suites_parse_supported_aead_suites_and_reject_unsupported`，覆盖默认、去重/顺序、空列表、未知名称、CBC、insecure 未/已 allow、非布尔 allow、非数组。
+- 环境：原生 Windows（rustc/cargo 1.101.0），无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s461-runtime`。
+- 结果：库单元 66、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 33、main 0；总 **461 passed / 0 failed**；参考差分 **309 passed / 0 failed，884 normalized events**（raw2 + official async-nats 307，S40–S325、S47–S67）。fmt/clippy/release build 通过。
+- 证据：`artifacts/verification/v0.432.0/native-windows/`（all-rust-tests、fmt、clippy、release-build、native-environment）。
+- 边界：Go 4 个 CBC secure 与 12 个 insecure 套件被 rustls 后端拒绝，默认不含 CBC；`allow_insecure_cipher_suites` 仅在未配置 insecure 套件时有效；TLS1.2/1.3 偏好固定 Go AES-GCM 路径，不动态适配无 AES 硬件/FIPS；RSA 套件未差分、仅 TCP 客户端；无 curve_preferences/OCSP/CRL/动态 reload/其他 listener TLS；其余 P0 未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.431.0（/connz 排序、订阅详情与 user/acc 过滤，S66）
 
 - 代码：`ConnzSort`/`decode_connz_sort` 实现 14 个排序选项、方向与 cid 平局规则；`ConnzSubsMode`/`decode_connz_subs` 支持 `subs=detail`；`ConnzEntry`/`connz_sort_entries` 统一排序键；`connz_subscription_detail`/`connz_add_subscriptions` 输出 `subject`/`qgroup`/`sid`/`msgs`/`max`/`cid`；`connz_matches_filters` 执行 `user`/`acc` 过滤；`ClosedClientRecord` 保存 `ClientSubscriptionSnapshot`；`sort=stop|reason` 仅 `state=closed`，无效 sort 返回上游 400 文本。

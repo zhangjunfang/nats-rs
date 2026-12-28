@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.432.0] - 2026-12-28
+
+- **新增 TLS cipher_suites 配置与协商（S67）**：新增 `TlsCipherSuite` 9 个 rustls AEAD 枚举（3 个 TLS1.3、6 个 TLS1.2 AEAD）与 `TlsConfig.cipher_suites`/`allow_insecure_cipher_suites`；`parse_tls_block` 精确匹配上游名称，空列表/未知/非字符串/CBC/insecure 校验；`go_ordered_ring_cipher_suites` 将 TLS1.3 与支持的 TLS1.2 AEAD 按 Go AES-GCM 偏好排序，配置时只过滤 TLS1.2、保留全部 TLS1.3 默认套件；`ServerConfig.ignore_client_order=true` 对齐 Go 服务端忽略客户端 cipher 顺序的行为；`websocket.tls` 复用同一 builder。
+- **验证**：`tests/websocket.rs` 32→33 集成：`tls_cipher_suites_match_reference_nats_server` 使用 4 配置/15 normalized events（ECDSA AES128/AES256/CHACHA 单套件 TLS1.2 匹配成功与不匹配失败、TLS1.3 成功、仅 TLS1.3 名称时 TLS1.2 失败；官方 async-nats 0.53 连接 + 直接 rustls TLS1.2/TLS1.3 探测）与官方 nats-server v2.15.4 Windows 进程一致，包括 TLS1.3 协商 AES128。新增 lib 单测 `tls_cipher_suites_parse_supported_aead_suites_and_reject_unsupported`，覆盖默认、去重/顺序、空列表、未知、CBC、insecure 未/已 allow、非布尔 allow、非数组。库单元 65→66；总 Rust **461 passed / 0 failed**；参考差分 **309 passed / 0 failed，884 normalized events**（raw2 + official async-nats 307，S40–S325、S47–S67）；67 场景 / 335 图。fmt/clippy/release build 通过；全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s461-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.432.0/native-windows/`。
+- **边界**：Go 的 4 个 CBC secure 与 12 个 insecure 名称被候选 rustls 后端明确拒绝，默认不含 CBC；`allow_insecure_cipher_suites` 仅在未配置 insecure 套件时有效；TLS1.2/1.3 偏好固定为 Go AES-GCM 硬件路径，不动态适配无 AES 硬件/FIPS；RSA 套件未差分、仅 TCP 客户端；未实现 curve_preferences/OCSP/CRL/动态 reload/route/leaf/gateway/MQTT TLS；其余 P0 仍未完成；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.431.0] - 2026-12-28
 
 - **新增 `/connz` 排序、订阅详情与过滤（S66）**：`ConnzSort`/`decode_connz_sort` 实现上游全部排序选项（cid/start 升序、uptime/reason 升序、其余降序；平局按 cid 规则）、`sort=stop|reason` 仅 `state=closed` 校验与 `invalid sorting option: <value>` 400 文本；`ConnzSubsMode`/`decode_connz_subs` 支持 `subs=detail`（大小写不敏感）；`ConnzEntry`/`connz_sort_entries` 统一排序键；`connz_subscription_detail`/`connz_add_subscriptions` 输出 `subject`/`qgroup`/`sid`/`msgs`/`max`/`cid`；`connz_matches_filters` 支持 `user`/`acc` 过滤（开放连接 `$G`、关闭全局账户无 acc、`raw_auth_user`）。`ClosedClientRecord` 保存 `ClientSubscriptionSnapshot`，开放与关闭连接均支持订阅详情。

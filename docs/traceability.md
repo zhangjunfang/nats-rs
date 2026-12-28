@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.431.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.432.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -142,6 +142,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 | S64 WebSocket advertise 配置/启动校验与 /varz 投影 | `server/opts.go:websocket advertise`；`server/websocket.go:wsStart` 的 getConnectURLs；`server/server.go:getConnectURLs/parseHostPort`；`monitor.go:WebsocketOptsVarz.Advertise`；单机 `s.info.WSConnectURLs` 为空 | `src/config.rs:WebsocketConfig.advertise/parse_websocket_block`；`src/server.rs:websocket_connect_urls/websocket_advertise_url/join_host_port` 启动校验、`websocket_varz_json` advertise 投影 | `tests/websocket.rs` 30 集成（advertise host-only/host:port/未配置；WS/TCP INFO connect_urls 空；/varz，9 events 官方进程差分）；WebSocket config 测试 | 9 events 全一致：WS/TCP `connect_urls` 空、`websocket.advertise` 值/省略、顶层 `ws_connect_urls`/`connect_urls` Null；候选非法 advertise 启动返回 InvalidInput | **部分对齐**：仅配置/启动校验/varz + 单机 INFO 行为；无 cluster/route/leaf ws_connect_urls 传播、host 0.0.0.0 非本地 IP 枚举、异步 INFO 更新、lame-duck 清除；不是完整 1:1 |
 | S65 关闭连接环形缓冲与 /connz state 过滤 | `server/opts.go:max_closed_clients`；`server/const.go:DEFAULT_MAX_CLOSED_CLIENTS`；`server/ring.go`；`server/server.go:saveClosedClient`；`server/monitor.go:Connz/decodeState/getRawAuthUser/ClosedState`；cid 内部偏移 | `src/config.rs:max_closed_clients`；`src/server.rs:State.closed_clients`、`ClosedReason`/`ClosedClientRecord`/`finalize_closed_client`/`push_closed_client`、`decode_connz_state`/`connz_open_entry`/`connz_closed_entry`、`raw_auth_user`、`display_client_cid`/`internal_client_cid` | `tests/websocket.rs` 31 集成（max_closed_clients=2 环形/订阅/stat/auth、closed/any/all、cid 过滤/分页、认证失败/尝试用户名、非法 state 400；max_connections=1/max_closed_clients=1 拒绝记录；9 events 官方进程差分）；config 默认/解析/0 归一化 | 9 events 全一致：cid 5 起、关闭记录 reason/stop/subscriptions/auth、any/all 混合、未知 cid 空、limit=1、400 文本；候选 pending_bytes 固定0，无 rtt/name_tag/account 等 | **部分对齐**：只覆盖当前关闭原因路径与内存环形；pending_bytes 固定0，无 rtt/name_tag/account/持久化/$SYS断连事件，WebSocket upgrade 前失败不记录；sort/filter/subs=detail 由 S66 补齐；不是完整 1:1 |
 | S66 /connz 排序、订阅详情与 user/acc 过滤 | `server/monitor_sort_opts.go` 全部 sort 选项/方向/cid 平局；`server/monitor.go:decodeSubs/SubDetail/Connz(user,acc)`；`ByStop/ByReason` 仅 closed | `ConnzSort`/`decode_connz_sort`、`ConnzSubsMode`/`decode_connz_subs`、`ConnzEntry`、`connz_sort_entries`、`connz_subscription_detail`、`connz_add_subscriptions`、`connz_matches_filters`；`ClosedClientRecord` 的 `ClientSubscriptionSnapshot` | `tests/websocket.rs` 32 集成（三用户/不同订阅与消息字节计数；cid/msgs_from/msgs_to/bytes_from/bytes_to/subs/uptime 排序、subs=detail、user/acc、非法 sort 与 open sort=stop 400、closed detail/reason/stop/closed acc；17 events 官方进程差分） | 17 events 全一致：排序顺序与平局、detail 的 subject/qgroup/sid/msgs/max/cid、user/acc 过滤、400 文本；pending_bytes=0、rtt 未实现 | **部分对齐**：sort=pending/rtt 仅零值语义，sort=last/idle/start 未单独差分；详情数组为候选插入顺序；acc 仅当前单账户；无 mqtt_client/filter_subject；不是完整 1:1 |
+| S67 TLS cipher_suites 配置与协商 | `server/opts.go` 的 `tls.cipher_suites`/`allow_insecure_cipher_suites`、`parseCipher`、`validateTLSConfig`；Go `crypto/tls` 的 `CipherSuites` 只影响 TLS1.2、TLS1.3 固定偏好、服务端忽略客户端顺序 | `TlsCipherSuite`、`TlsConfig.cipher_suites`/`allow_insecure_cipher_suites`、`parse_tls_block`、`go_ordered_ring_cipher_suites`、provider TLS1.2 过滤、`ServerConfig.ignore_client_order` | `tests/websocket.rs` 33 集成（4 配置/15 events：ECDSA AES128/AES256/CHACHA 单套件 TLS1.2 匹配成功/不匹配失败、TLS1.3 成功、仅 TLS1.3 名称时 TLS1.2 失败；官方 async-nats + 直接 rustls 探测）；lib 配置单测 | 15 events 全一致：TLS1.2 协商套件/失败、TLS1.3 协商 AES128、async-nats 连接；候选支持 9 个 AEAD、Go 顺序 provider | **部分对齐**：Go 4 个 CBC secure 与 12 个 insecure 名称拒绝，默认不含 CBC；偏好固定 Go AES-GCM 路径，不动态适配无 AES/FIPS；RSA 套件未差分、仅 TCP；不是完整 1:1 |
 
 ## 逐场景证据索引
 
@@ -893,13 +894,21 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - 托管CI：最终 `main` run 52190860674 与标签 `v0.431.0` run 52190865314 均成功（原生 Windows，无 WSL/Kiri）；本机 release 构建 `nats-rs 0.431.0` 通过（4,216,320 字节）。
 - 明确差异：`pending_bytes` 固定 0、rtt 字段未实现，sort=pending/rtt 仅零值/平局语义；sort=last/idle/start 未单独官方差分；详情数组顺序为候选插入顺序而非 Go map；acc 仅当前单账户，无 mqtt_client/filter_subject、多账户/JWT/SYS 过滤；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
 
+### S67
+
+- 上游：`server/opts.go` 的 `tls.cipher_suites` 空/未知/CBC/insecure 校验、`allow_insecure_cipher_suites` 布尔校验、Go `crypto/tls.CipherSuites()`/`InsecureCipherSuites()` 名称；Go `tls.Config.CipherSuites` 只影响 TLS1.2，TLS1.3 使用固定 `defaultCipherSuitesTLS13`，服务端忽略客户端 cipher 顺序。
+- Rust：`TlsCipherSuite`、`TlsConfig.cipher_suites`/`allow_insecure_cipher_suites`、`parse_tls_block`、`go_ordered_ring_cipher_suites`、provider TLS1.2 过滤、`ignore_client_order=true`；`websocket.tls` 复用 builder。
+- 图与说明：[S67-tls-cipher-suites.md](scenarios/S67-tls-cipher-suites.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
+- 验证：`tests/websocket.rs` 新增 `tls_cipher_suites_match_reference_nats_server`（4 配置/15 events，ECDSA AES128/AES256/CHACHA 单套件 TLS1.2 匹配成功与不匹配失败、TLS1.3 成功、仅 TLS1.3 名称时 TLS1.2 失败；官方 async-nats + 直接 rustls 探测对比官方 nats-server v2.15.4 进程）；新增 lib 单测覆盖配置解析/校验；lib 65→66、WebSocket 32→33，总 461、ref 309/884；原生 Windows 全量通过，使用全新干净 TEMP/TMP，无 WSL/Kiri。
+- 明确差异：Go 的 4 个 CBC secure 与 12 个 insecure 套件被候选 rustls 后端拒绝，默认不含 CBC；`allow_insecure_cipher_suites` 仅在未列出 insecure 套件时有效；TLS1.2/1.3 偏好固定 Go AES-GCM 路径，不动态适配无 AES 硬件/FIPS；RSA 套件未差分、仅 TCP 客户端；无 curve_preferences/OCSP/CRL/动态 reload；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
+
 ## 非场景性的版本追踪
 
 | 要求 | 实现/证据 |
 |---|---|
-| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.431.0`；`VERSION` 文件同步为 `0.431.0` |
+| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.432.0`；`VERSION` 文件同步为 `0.432.0` |
 | 上游目标版本 | `TARGET_NATS_VERSION="2.15.4"`，`INFO.version="2.15.4"` |
-| Git 标签 | `v0.431.0`（v0.1.0 至 v0.430.0 历史标签保留） |
+| Git 标签 | `v0.432.0`（v0.1.0 至 v0.431.0 历史标签保留） |
 | 变更记录 | [CHANGELOG.md](../CHANGELOG.md) |
 | 文档同步检查 | `scripts/check-version.sh` 校验 Cargo/VERSION/CHANGELOG/文档存在同一版本 |
 | 干净环境证据 | [verification.md](verification.md)；`artifacts/verification/v0.54.0/`；旧版本证据保留于各自版本目录 |
@@ -2264,4 +2273,5 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S64 图表补充（v0.429.0 WebSocket advertise）**：新增 [S64 WebSocket advertise](scenarios/S64-websocket-advertise.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 63→64、图 315→320；真实新增 websocket 集成 1。
 - **S65 图表补充（v0.430.0 关闭连接环形缓冲与 /connz state）**：新增 [S65 关闭连接环形缓冲与 /connz](scenarios/S65-closed-clients-connz.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 64→65、图 320→325；真实新增 websocket 集成 1。
 - **S66 图表补充（v0.431.0 /connz 排序、订阅详情与过滤）**：新增 [S66 /connz 排序、订阅详情与过滤](scenarios/S66-connz-sort-subscriptions-filters.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 65→66、图 325→330；真实新增 websocket 集成 1。
-- **当前验证基线**：`nats-rs 0.431.0`；Rust 总 **459 passed / 0 failed**；参考差分 **308 passed / 0 failed，869 normalized events**（raw2 + official async-nats 306，S40–S325、S47–S66）；66 场景 / 330 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 52190860674 与标签 `v0.431.0` run 52190865314 均成功；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。
+- **S67 图表补充（v0.432.0 TLS cipher_suites）**：新增 [S67 TLS cipher_suites](scenarios/S67-tls-cipher-suites.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 66→67、图 330→335；真实新增 websocket 集成 1、lib 单测 1。
+- **当前验证基线**：`nats-rs 0.432.0`；Rust 总 **461 passed / 0 failed**；参考差分 **309 passed / 0 failed，884 normalized events**（raw2 + official async-nats 307，S40–S325、S47–S67）；67 场景 / 335 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI 结果在版本记录后更新；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。

@@ -1,6 +1,6 @@
-# 架构与并发模型（v0.431.0）
+# 架构与并发模型（v0.432.0）
 
-> 当前增量为 v0.431.0（S66）：`/connz` 支持上游全部排序选项的方向与 cid 平局规则、`sort=stop|reason` 仅 `state=closed` 校验、`subs=detail` 订阅详情（`subject`/`qgroup`/`sid`/`msgs`/`max`/`cid`）、`user`/`acc` 过滤和 400 文本错误。`ConnzEntry` 承载排序键，`ConnzSort`/`decode_connz_sort`、`ConnzSubsMode`/`decode_connz_subs`、`connz_sort_entries`、`connz_subscription_detail`、`connz_matches_filters` 实现查询；`ClosedClientRecord` 保存 `ClientSubscriptionSnapshot` 以支持开放/关闭连接详情快照。`pending_bytes` 固定 0、rtt 未实现，`sort=pending`/`rtt` 仅按零值/平局语义；详情数组顺序为候选插入顺序。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
+> 当前增量为 v0.432.0（S67）：`TlsCipherSuite` 支持 9 个 rustls AEAD 名称，`TlsConfig` 保存 `cipher_suites` 与 `allow_insecure_cipher_suites`；`parse_tls_block` 精确校验空列表/未知/CBC/insecure；`build_tls` 将 TLS1.3 与支持的 6 个 TLS1.2 AEAD 按 Go AES-GCM 偏好排序，配置时只过滤 TLS1.2，并设置 `ignore_client_order=true`。4 个 Go CBC 与 12 个 insecure 套件被明确拒绝，默认不含 CBC；TLS1.2/1.3 偏好固定为 Go AES-GCM 路径，不动态适配无 AES 硬件/FIPS。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
 
 ## 模块
 
@@ -8,9 +8,9 @@
 |---|---|
 | `src/main.rs` | 解析 `-a/-p/-n/--max_payload/--max_control_line/--max_connect_line/-c/--user/--pass/--auth`；配置文件作为基础，再应用 CLI 覆盖；等待 Ctrl-C/SIGTERM。 |
 | `src/conf.rs` | 递归下降配置解析器：map/array/引号字符串/数字/布尔、注释，产出 `Value`。 |
-| `src/config.rs` | `ServerConfig` 默认值与归一化（含 `max_closed_clients`，默认 10000、配置 0 回落默认）；`allow_non_tls`；`authorization { users/default_permissions/timeout }`（users 数组支持 `nkey` 与 `allowed_connection_types`）；用户/NKey 认证与传输限制、`TlsConfig.verify_optional`/`pinned_certs`/`map`/`verify_and_map`/`handshake_first_fallback`/`min_version`、`tls_map_enabled`/`authenticate_tls_map`；WS 配置（含 `advertise`）与认证覆盖；权限 allow/deny/`allow_responses`/queue-qualified；`websocket/ws` 配置子集解析（含专属 `tls` 块）。 |
+| `src/config.rs` | `ServerConfig` 默认值与归一化（含 `max_closed_clients`，默认 10000、配置 0 回落默认）；`allow_non_tls`；`authorization { users/default_permissions/timeout }`（users 数组支持 `nkey` 与 `allowed_connection_types`）；用户/NKey 认证与传输限制、`TlsConfig.verify_optional`/`pinned_certs`/`map`/`verify_and_map`/`handshake_first_fallback`/`min_version`/`cipher_suites`/`allow_insecure_cipher_suites`、`TlsCipherSuite`、`tls_map_enabled`/`authenticate_tls_map`；WS 配置（含 `advertise`）与认证覆盖；权限 allow/deny/`allow_responses`/queue-qualified；`websocket/ws` 配置子集解析（含专属 `tls` 块）。 |
 | `src/nkey.rs` | NKey 辅助：每连接 15 字符无填充 base64url nonce（11 字节随机），U 类型公钥校验（`nkeys 0.4.5`），nonce Ed25519 签名验证（base64url-no-pad 优先、标准 base64 回退）。 |
-| `src/tls.rs` | 用 rustls 从 PEM 证书/私钥与可选客户端 CA 构建 `BuiltTls`；支持 required/optional/none 客户端认证、verify_and_map、pinned_certs SPKI SHA256 匹配（第一张 peer certificate）、`min_version` 的 TLS1.2/1.3 协议版本选择、握手超时与 handshake-first 标志。 |
+| `src/tls.rs` | 用 rustls 从 PEM 证书/私钥与可选客户端 CA 构建 `BuiltTls`；支持 required/optional/none 客户端认证、verify_and_map、pinned_certs SPKI SHA256 匹配（第一张 peer certificate）、`min_version` 的 TLS1.2/1.3 协议版本选择、`cipher_suites` 的 TLS1.2 AEAD 过滤、Go 顺序 TLS1.3/TLS1.2 provider 与 `ignore_client_order`、握手超时与 handshake-first 标志。 |
 | `src/protocol.rs` | 控制行到 `Command` 的纯函数解析；`parse_size` 与上游同样只接受 1..9 位十进制数字。 |
 | `src/subject.rs` | 订阅主题、字面发布主题校验（含 `*`、`>` 的整 token 规则）。 |
 | `src/sublist.rs` | 主题 token trie（`next`/`pwc`/`fwc`/`psubs`/按队列名分组的 `qsubs`）；literal subject front cache、count/inserts/removes/matches/cache_hits/genid、`SublistStats`、单条/批量移除的缓存失效。 |
@@ -115,6 +115,7 @@ Arc<ServerShared>
 | `opts.Websocket.Advertise` / `getConnectURLs` / `parseHostPort` / `WebsocketOptsVarz.Advertise` | `WebsocketConfig.advertise`、`websocket_connect_urls`/`websocket_advertise_url`/`join_host_port`（启动校验）、`websocket_varz_json` advertise 投影；单机 WS INFO 不发布 `connect_urls` |
 | `opts.MaxClosedClients` / `closedRingBuffer` / `saveClosedClient` / `Connz(state)` / `getRawAuthUser` / cid | `ServerConfig.max_closed_clients`、`State.closed_clients`、`ClosedReason`/`ClosedClientRecord`/`finalize_closed_client`、`connz_json` 的 `state=closed/any/all`、`display_client_cid`/`internal_client_cid`；`pending_bytes` 固定 0 且无 rtt/name_tag/account；sort/filter/subs=detail 由 S66 补齐 |
 | `monitor_sort_opts.go` / `decodeSubs` / `SubDetail` / `Connz(user,acc)` | `ConnzSort`/`decode_connz_sort`、`ConnzSubsMode`/`decode_connz_subs`、`ConnzEntry`、`connz_sort_entries`、`connz_subscription_detail`、`connz_matches_filters`；`ClientSubscriptionSnapshot` |
+| `tls.Config.CipherSuites` / `gateTLSConfig` / Go cipher preference | `TlsCipherSuite`、`parse_tls_block`、`go_ordered_ring_cipher_suites`、provider TLS1.2 过滤、`ServerConfig.ignore_client_order` |
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `TLSHandshakeFirstFallback` / `tc.MinVersion` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,handshake_first_fallback,min_version,timeout}` |
 | `Info.TLSRequired` / `Info.TLSVerify` | `InfoJson.{tls_required,tls_verify}` |
 
@@ -527,13 +528,16 @@ Arc<ServerShared>
 - **配置语法**：`conf.rs` 支持嵌套 map/array、单双引号、注释、整数/浮点数/布尔；
   不支持变量、include、env 插值、继承、reload。
 - **TLS**：支持客户端端口 TLS（默认顺序与 handshake-first，含 `auto`/fallback 与显式时长，
-  `min_version` 的 `"1.2"`/`"1.3"` 下限）、
+  `min_version` 的 `"1.2"`/`"1.3"` 下限、9 个 rustls AEAD `cipher_suites` 名称与
+  `allow_insecure_cipher_suites` 校验、按 Go AES-GCM 偏好排序的 TLS1.3/TLS1.2 套件和
+  `ignore_client_order`）、
   mTLS CA 校验、握手超时与失败关闭、`allow_non_tls` 明文/TLS 共用监听、`verify: optional`、
   `verify_and_map`（email/DNS/URI SAN）、`pinned_certs`（第一张 peer cert SPKI SHA256）；
-  不支持 PROXY protocol、自定义 cipher/curve、`allow_insecure_cipher_suites`、TLS1.0/1.1、
+  不支持 PROXY protocol、Go 的 CBC/insecure 套件（候选后端拒绝）、curve_preferences、TLS1.0/1.1、
   OCSP/CRL、`verify_cert_and_check_known_urls`、`min_version` 动态 reload、
   route/leaf/gateway TLS、WebSocket 专属 TLS 高级选项与 WSS 入站 pin、证书热重载。TLS 协议栈
-  使用 rustls，不保证与 Go crypto/tls 协商完全相同的 cipher suite 或握手字节。
+  使用 rustls；支持的 AEAD 套件按 Go 当前 AES-GCM 硬件偏好排序，但不动态适配无 AES 硬件/FIPS，
+  也不保证与 Go crypto/tls 协商完全相同的握手字节。
 - **监控 HTTP**：只支持明文 HTTP 的 `/healthz`（默认 ok；自 v0.22 支持 7 个布尔查询参数的
   ParseBool 校验、stream/consumer 关系 400 JSON、JS 开启时 default account `$G` 与内存 stream
  的 404 错误投影、details 错误结构）、`/varz` 声明字段子集、`/connz` 默认列表与

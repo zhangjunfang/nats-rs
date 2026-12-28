@@ -149,6 +149,8 @@ async fn websocket_startup_requires_tls_or_no_tls_and_allows_compression() {
         handshake_first: false,
         handshake_first_fallback: Duration::ZERO,
         min_version: None,
+        cipher_suites: None,
+        allow_insecure_cipher_suites: false,
         timeout: Duration::from_secs(2),
     });
     let error = Server::start(global_tls_only)
@@ -3355,6 +3357,8 @@ async fn official_async_nats_wss_client_uses_tls_websocket_listener() {
                 handshake_first: false,
                 handshake_first_fallback: Duration::ZERO,
                 min_version: None,
+                cipher_suites: None,
+                allow_insecure_cipher_suites: false,
                 timeout: Duration::from_secs(2),
             }),
             ..WebsocketConfig::default()
@@ -5900,6 +5904,290 @@ websocket {{
         );
     } else {
         eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping websocket advertise reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+fn tls_client_config_with_versions_and_tls12_suites(
+    root: &Path,
+    versions: &[&'static rustls::SupportedProtocolVersion],
+    tls12_suites: &[rustls::CipherSuite],
+) -> rustls::ClientConfig {
+    let mut roots = rustls::RootCertStore::empty();
+    let mut reader = std::io::BufReader::new(std::fs::File::open(root).unwrap());
+    for certificate in rustls_pemfile::certs(&mut reader) {
+        roots.add(certificate.unwrap()).unwrap();
+    }
+    #[allow(deprecated)]
+    let mut provider = rustls::crypto::ring::default_provider();
+    provider.cipher_suites.retain(|suite| {
+        matches!(suite, rustls::SupportedCipherSuite::Tls13(_))
+            || tls12_suites.contains(&suite.suite())
+    });
+    rustls::ClientConfig::builder_with_provider(std::sync::Arc::new(provider))
+        .with_protocol_versions(versions)
+        .expect("client protocol versions")
+        .with_root_certificates(roots)
+        .with_no_client_auth()
+}
+
+async fn tls_cipher_probe(
+    port: u16,
+    root: &Path,
+    versions: &[&'static rustls::SupportedProtocolVersion],
+    tls12_suites: &[rustls::CipherSuite],
+) -> Value {
+    let config = std::sync::Arc::new(tls_client_config_with_versions_and_tls12_suites(
+        root,
+        versions,
+        tls12_suites,
+    ));
+    let probe = async {
+        let mut stream = tokio::net::TcpStream::connect(("localhost", port))
+            .await
+            .ok()?;
+        // NATS sends its plaintext INFO before the TLS upgrade on this path.
+        let mut info = Vec::new();
+        loop {
+            let mut byte = [0u8; 1];
+            if stream.read(&mut byte).await.ok()? == 0 {
+                return None;
+            }
+            info.push(byte[0]);
+            if info.ends_with(b"\r\n") {
+                break;
+            }
+            if info.len() > 65_536 {
+                return None;
+            }
+        }
+        let server_name = rustls::pki_types::ServerName::try_from("localhost")
+            .ok()?
+            .to_owned();
+        let connector = tokio_rustls::TlsConnector::from(config);
+        match connector.connect(server_name, stream).await {
+            Ok(stream) => {
+                let cipher = stream
+                    .get_ref()
+                    .1
+                    .negotiated_cipher_suite()
+                    .map(|suite| format!("{:?}", suite.suite()));
+                Some(json!({
+                    "handshake_ok": true,
+                    "cipher": cipher,
+                }))
+            }
+            Err(_) => Some(json!({
+                "handshake_ok": false,
+                "cipher": Value::Null,
+            })),
+        }
+    };
+    match tokio::time::timeout(Duration::from_secs(3), probe).await {
+        Ok(Some(value)) => value,
+        _ => json!({
+            "handshake_ok": false,
+            "cipher": Value::Null,
+        }),
+    }
+}
+
+async fn tls_cipher_suite_scenario(
+    port: u16,
+    root: &Path,
+    case_name: &str,
+    matched_suite: Option<rustls::CipherSuite>,
+    mismatch_suite: Option<rustls::CipherSuite>,
+) -> Vec<Value> {
+    let url = format!("tls://localhost:{port}");
+    let mut events =
+        vec![tls_min_version_event(&format!("{case_name}_nats_client"), url, root).await];
+    if let Some(suite) = matched_suite {
+        events.push(json!({
+            "event": format!("{case_name}_tls12_match"),
+            "probe": tls_cipher_probe(port, root, &[&rustls::version::TLS12], &[suite]).await,
+        }));
+    }
+    if let Some(suite) = mismatch_suite {
+        events.push(json!({
+            "event": format!("{case_name}_tls12_mismatch"),
+            "probe": tls_cipher_probe(port, root, &[&rustls::version::TLS12], &[suite]).await,
+        }));
+    }
+    if matched_suite.is_none() {
+        events.push(json!({
+            "event": format!("{case_name}_tls12_denied"),
+            "probe": tls_cipher_probe(
+                port,
+                root,
+                &[&rustls::version::TLS12],
+                &[rustls::CipherSuite::TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256],
+            )
+            .await,
+        }));
+    }
+    events.push(json!({
+        "event": format!("{case_name}_tls13"),
+        "probe": tls_cipher_probe(port, root, &[&rustls::version::TLS13], &[]).await,
+    }));
+    events
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn tls_cipher_suites_match_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("tls-cipher-differential-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let cases: [(
+        &str,
+        &str,
+        Option<rustls::CipherSuite>,
+        Option<rustls::CipherSuite>,
+    ); 4] = [
+        (
+            "cipher_ecdsa_aes128",
+            "TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256",
+            Some(rustls::CipherSuite::TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256),
+            Some(rustls::CipherSuite::TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384),
+        ),
+        (
+            "cipher_ecdsa_aes256",
+            "TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384",
+            Some(rustls::CipherSuite::TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384),
+            Some(rustls::CipherSuite::TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256),
+        ),
+        (
+            "cipher_ecdsa_chacha",
+            "TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256",
+            Some(rustls::CipherSuite::TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256),
+            Some(rustls::CipherSuite::TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256),
+        ),
+        (
+            "cipher_tls13_name_only",
+            "TLS_AES_128_GCM_SHA256",
+            None,
+            None,
+        ),
+    ];
+    let mut candidate_events = Vec::new();
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    for (case_name, suite_name, matched_suite, mismatch_suite) in cases {
+        let directory = root.join(case_name);
+        std::fs::create_dir_all(&directory).unwrap();
+        let (server_cert, server_key) = write_self_signed_server_cert(&directory, "server");
+        let config_path = |path: &Path| path.to_string_lossy().replace('\\', "/");
+        let server_cert_text = config_path(&server_cert);
+        let server_key_text = config_path(&server_key);
+        let config_template = |port: u16| {
+            format!(
+                r#"host: "127.0.0.1"
+port: {port}
+tls {{
+  cert_file: "{server_cert_text}"
+  key_file: "{server_key_text}"
+  cipher_suites: ["{suite_name}"]
+}}
+"#
+            )
+        };
+        let candidate_port = free_port();
+        let candidate_config_path = directory.join("candidate.conf");
+        std::fs::write(&candidate_config_path, config_template(candidate_port)).unwrap();
+        let mut candidate_config = ServerConfig::default();
+        candidate_config
+            .load_config_file(&candidate_config_path)
+            .unwrap();
+        let candidate = Server::start(candidate_config)
+            .await
+            .expect("start candidate cipher suite server");
+        let events = tls_cipher_suite_scenario(
+            candidate.addr().port(),
+            &server_cert,
+            case_name,
+            matched_suite,
+            mismatch_suite,
+        )
+        .await;
+        assert_eq!(
+            events[0]["outcome"], "ok",
+            "case {case_name} official async-nats client"
+        );
+        if let Some(suite) = matched_suite {
+            assert_eq!(
+                events[1]["probe"]["handshake_ok"], true,
+                "case {case_name} matched TLS1.2 suite"
+            );
+            assert_eq!(
+                events[1]["probe"]["cipher"],
+                json!(format!("{:?}", suite)),
+                "case {case_name} negotiated TLS1.2 suite"
+            );
+            assert_eq!(
+                events[2]["probe"]["handshake_ok"], false,
+                "case {case_name} mismatched TLS1.2 suite must fail"
+            );
+            assert_eq!(
+                events[3]["probe"]["handshake_ok"], true,
+                "case {case_name} TLS1.3 remains enabled"
+            );
+        } else {
+            assert_eq!(
+                events[1]["probe"]["handshake_ok"], false,
+                "case {case_name} TLS1.2 must be disabled by TLS1.3-only names"
+            );
+            assert_eq!(
+                events[2]["probe"]["handshake_ok"], true,
+                "case {case_name} TLS1.3 probe"
+            );
+        }
+        candidate_events.extend(events);
+        candidate.shutdown().await;
+
+        if let Some(reference) = reference.as_ref() {
+            let reference_path = PathBuf::from(reference.as_os_str());
+            assert!(
+                reference_path.is_file(),
+                "missing reference binary {reference_path:?}"
+            );
+            let reference_port = free_port();
+            let reference_config_path = directory.join("reference.conf");
+            std::fs::write(&reference_config_path, config_template(reference_port)).unwrap();
+            let child = Command::new(&reference_path)
+                .arg("-c")
+                .arg(&reference_config_path)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .expect("spawn reference nats-server");
+            let mut reference_server = ReferenceServer {
+                child,
+                directory: directory.clone(),
+            };
+            wait_for_port(reference_port, Some(&mut reference_server.child)).await;
+            let events = tls_cipher_suite_scenario(
+                reference_port,
+                &server_cert,
+                case_name,
+                matched_suite,
+                mismatch_suite,
+            )
+            .await;
+            reference_events.extend(events);
+            reference_servers.push(reference_server);
+        }
+    }
+    if reference.is_some() {
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate TLS cipher-suite behavior differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping TLS cipher-suite reference diff");
     }
     drop(reference_servers);
     let _ = std::fs::remove_dir_all(&root);

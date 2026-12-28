@@ -9,7 +9,7 @@ use rustls::{RootCertStore, ServerConfig as RustlsServerConfig};
 use sha2::{Digest, Sha256};
 use tokio_rustls::TlsAcceptor;
 
-use crate::config::{TlsConfig, TlsMinVersion};
+use crate::config::{TlsCipherSuite, TlsConfig, TlsMinVersion};
 
 #[derive(Clone)]
 pub struct BuiltTls {
@@ -68,13 +68,53 @@ fn load_private_key(path: &Path) -> io::Result<PrivateKeyDer<'static>> {
         })
 }
 
+fn rustls_cipher_suite_id(suite: TlsCipherSuite) -> rustls::CipherSuite {
+    use rustls::CipherSuite as Cipher;
+    match suite {
+        TlsCipherSuite::Tls13Aes128GcmSha256 => Cipher::TLS13_AES_128_GCM_SHA256,
+        TlsCipherSuite::Tls13Aes256GcmSha384 => Cipher::TLS13_AES_256_GCM_SHA384,
+        TlsCipherSuite::Tls13Chacha20Poly1305Sha256 => Cipher::TLS13_CHACHA20_POLY1305_SHA256,
+        TlsCipherSuite::EcdheEcdsaAes128GcmSha256 => {
+            Cipher::TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256
+        }
+        TlsCipherSuite::EcdheEcdsaAes256GcmSha384 => {
+            Cipher::TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384
+        }
+        TlsCipherSuite::EcdheEcdsaChacha20Poly1305Sha256 => {
+            Cipher::TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256
+        }
+        TlsCipherSuite::EcdheRsaAes128GcmSha256 => Cipher::TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
+        TlsCipherSuite::EcdheRsaAes256GcmSha384 => Cipher::TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,
+        TlsCipherSuite::EcdheRsaChacha20Poly1305Sha256 => {
+            Cipher::TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256
+        }
+    }
+}
+
+fn go_ordered_ring_cipher_suites() -> Vec<rustls::SupportedCipherSuite> {
+    use rustls::crypto::ring::cipher_suite as suites;
+    vec![
+        suites::TLS13_AES_128_GCM_SHA256,
+        suites::TLS13_AES_256_GCM_SHA384,
+        suites::TLS13_CHACHA20_POLY1305_SHA256,
+        // Go's AES-GCM-preferred TLS 1.2 preference order for the AEAD suites
+        // that rustls ring supports.
+        suites::TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
+        suites::TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
+        suites::TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,
+        suites::TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,
+        suites::TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,
+        suites::TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256,
+    ]
+}
+
 /// Build a rustls server configuration from the v0.4 TLS subset.
 ///
 /// Supports server certificates, required or optional client-certificate
 /// verification against a CA file (including verify_and_map's mandatory
-/// client-certificate check), handshake timeout and TLS-handshake-first.
-/// Cipher suites, curves, pinned certs, OCSP and deny lists are intentionally
-/// out of scope.
+/// client-certificate check), handshake timeout, TLS-handshake-first and the
+/// upstream AEAD TLS 1.2 cipher-suite names supported by rustls ring. CBC and
+/// insecure suites, curves, OCSP and deny lists are intentionally out of scope.
 pub fn build_tls(config: &TlsConfig) -> io::Result<BuiltTls> {
     let verify_client = config.verify_client || config.map;
     if verify_client && config.verify_optional {
@@ -86,7 +126,23 @@ pub fn build_tls(config: &TlsConfig) -> io::Result<BuiltTls> {
     let certificates = load_certs(&config.cert_file)?;
     let private_key = load_private_key(&config.key_file)?;
     #[allow(deprecated)]
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let mut provider = rustls::crypto::ring::default_provider();
+    provider.cipher_suites = go_ordered_ring_cipher_suites();
+    if let Some(selected) = config.cipher_suites.as_ref() {
+        let selected_ids: Vec<rustls::CipherSuite> = selected
+            .iter()
+            .copied()
+            .map(rustls_cipher_suite_id)
+            .collect();
+        // Go's tls.Config.CipherSuites only controls TLS 1.2; TLS 1.3 suites
+        // stay at the implementation defaults. Keep every rustls TLS 1.3 suite
+        // and filter only the configured TLS 1.2 suites.
+        provider.cipher_suites.retain(|suite| {
+            matches!(suite, rustls::SupportedCipherSuite::Tls13(_))
+                || selected_ids.contains(&suite.suite())
+        });
+    }
+    let provider = Arc::new(provider);
     let versions: &[&rustls::SupportedProtocolVersion] = match config.min_version {
         Some(TlsMinVersion::Tls13) => &[&rustls::version::TLS13],
         _ => &[&rustls::version::TLS12, &rustls::version::TLS13],
@@ -127,7 +183,7 @@ pub fn build_tls(config: &TlsConfig) -> io::Result<BuiltTls> {
     } else {
         None
     };
-    let server_config = if let Some(verifier) = client_verifier {
+    let mut server_config = if let Some(verifier) = client_verifier {
         builder
             .with_client_cert_verifier(verifier)
             .with_single_cert(certificates, private_key)
@@ -138,6 +194,9 @@ pub fn build_tls(config: &TlsConfig) -> io::Result<BuiltTls> {
             .with_single_cert(certificates, private_key)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?
     };
+    // Go's crypto/tls ignores client cipher-suite order and selects from its
+    // own preference list. Match that behavior with the Go-ordered provider.
+    server_config.ignore_client_order = true;
 
     Ok(BuiltTls {
         acceptor: TlsAcceptor::from(Arc::new(server_config)),
