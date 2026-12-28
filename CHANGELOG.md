@@ -7,6 +7,7 @@
 - **CI 测试时序稳定化（无生产代码变化）**：v0.435.0 的 `main` run 52207160912 成功，但标签 run 52207168613 在既有 `allow_responses_permissions_match_reference_nats_server` 上失败；同条件本地连续 5 次通过，判定为托管 Windows runner 时序抖动。将 requester `request_timeout` 700ms→2s、`max_two_second_response` 观察 800ms→3s、订阅/发布权限违规与接收等待 2s/3s→5s；归一化事件、业务断言和生产代码不变。稳定化后该测试本地连续 3 次通过。
 - **验证**：重新运行全部 Rust 目标与官方 nats-server v2.15.4 Windows 差分；库单元 67、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 36、main 0；总 **465 passed / 0 failed**；参考差分 **312 passed / 0 failed，902 normalized events**（raw2 + official async-nats 310，S40–S325、S47–S70）；70 场景 / 350 图。fmt/clippy/release build 通过；本机 release 二进制 `nats-rs 0.435.1`（4,234,240 字节）；证据 `artifacts/verification/v0.435.1/native-windows/`。
 - **边界**：与 v0.435.0/S70 相同；只实现 CLIENT write_timeout 策略，route/leaf/gateway 默认 retry、`isSlowConsumer` 恢复日志、stall gate、account slow stats、其他 listener 写超时仍未实现；**1.0 未达到**。
+- **托管CI核验**：v0.435.1 原生 Windows `main` run 52209650615、标签 `v0.435.1` run 52209658016 均 completed successfully（未使用 WSL/Kiri），验证测试等待窗口稳定化后全量通过。本机 release 二进制 `nats-rs 0.435.1`（4,234,240 字节）。仅记录 CI/构建，无生产代码变化。
 
 ## [0.435.0] - 2026-12-28
 

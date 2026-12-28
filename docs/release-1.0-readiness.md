@@ -9,6 +9,7 @@
 - **变更**：仅扩大 `allow_responses_permissions_match_reference_nats_server` 差分等待窗口（request_timeout 700ms→2s、观察 800ms→3s、违规/接收等待 2s/3s→5s）；事件内容、断言与生产代码不变。
 - **验证**：该测试本地连续 3 次通过；重新运行全部 Rust 目标与官方 nats-server v2.15.4 Windows 差分，总 Rust **465 passed / 0 failed**、参考差分 **312 passed / 0 failed，902 normalized events**、70 场景 / 350 图。证据 `artifacts/verification/v0.435.1/`。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.435.1`（4,234,240 字节）。
+- **托管CI**：`main` run 52209650615、标签 `v0.435.1` run 52209658016 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
 - **边界**：与 v0.435.0/S70 相同，未改变 1.0 判定；**仍未达到 1.0**，后置门禁不启动。
 
 ## v0.435.0 状态更新：write_timeout 策略与批次写超时（S70）
