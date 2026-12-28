@@ -944,6 +944,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - 图与说明：[S80-slow-consumer-notice-recovery.md](scenarios/S80-slow-consumer-notice-recovery.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
 - 验证：`tests/websocket.rs` 新增 `slow_consumer_pending_notice_matches_reference_nats_server`（官方/候选进程 stderr 日志、varz、closed record；3 events 与官方 nats-server v2.15.4 一致）；既有确定性 retry 单测断言状态置位/清除及 MaxPending/Detected/State/Recovered 正文；lib 保持 71、WebSocket 45→46、总 479、ref 322/940；原生 Windows 全量通过（参考与候选二进制同时设置），全新干净 TEMP/TMP，无 WSL/Kiri。
 - 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.445.0`（4,209,152 字节）；证据 `artifacts/verification/v0.445.0/native-windows/`。
+- 托管CI：原生 Windows `main` run 52276405555、标签 `v0.445.0` run 52276385311 均 completed successfully（无 WSL/Kiri）。
 - 明确差异：官方进程逐行日志差分只覆盖 MaxPending Detected；WriteDeadline/Recovered 仅确定性单测，不比较具体耗时/chunks/attempted 或 pid/时间戳前缀；account slow stats、routes/gateways/leafs、TLS 握手超时短路、route/leaf/gateway 默认 retry、其他 listener 未实现；关闭记录 `pending_bytes` 既有差异未修复；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
 
 ### S79
@@ -2429,4 +2430,4 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S76 图表补充（v0.441.0 no_fast_producer_stall）**：新增 [S76 no_fast_producer_stall](scenarios/S76-no-fast-producer-stall.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 75→76、图 375→380；真实新增 websocket 集成 1、lib 单测 1。
 - **S77 图表补充（v0.442.0 Stale Connection 统计）**：新增 [S77 Stale Connection 统计](scenarios/S77-stale-connection-stats.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 76→77、图 380→385；真实新增 websocket 集成 1。
 - **S78 图表补充（v0.443.0 默认等待模式的队列组 stall）**：新增 [S78 默认等待模式的队列组 stall 规划](scenarios/S78-queue-group-stall-planning.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 77→78、图 385→390；真实新增 websocket 集成 1。
-- **当前验证基线**：`nats-rs 0.445.0`；Rust 总 **479 passed / 0 failed**；参考差分 **322 passed / 0 failed，940 normalized events**（raw2 + official async-nats 320，S40–S325、S47–S80）；80 场景 / 400 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI 记录在版本结果后补录；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。
+- **当前验证基线**：`nats-rs 0.445.0`；Rust 总 **479 passed / 0 failed**；参考差分 **322 passed / 0 failed，940 normalized events**（raw2 + official async-nats 320，S40–S325、S47–S80）；80 场景 / 400 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 52276405555 与标签 `v0.445.0` run 52276385311 均成功；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。

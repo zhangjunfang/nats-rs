@@ -10,6 +10,7 @@
 - **验证**：新增 `tests/websocket.rs` `slow_consumer_pending_notice_matches_reference_nats_server`。分别启动官方 nats-server v2.15.4 与 nats-rs 候选进程，配置 `max_payload=max_pending=65536`、用户 slow/pub，官方 async-nats 发布者发送 256×64KiB，socket2 慢客户端接收缓冲 128 并停止读取；**3 个 normalized events** 一致：`slow_consumer_varz`（slow_consumers=1、stats.clients=1/routes/gateways/leafs=0）、`closed_slow_record`（name=s80-slow、reason=Slow Consumer (Pending Bytes)、subscriptions=1）、`slow_consumer_notices`（双方从 `Slow Consumer` 起归一化后均为 `Slow Consumer Detected: MaxPending of 65536 Exceeded`）。既有确定性重试 lib 单测断言 `slow_consumer_retrying` 在 retry 后置位、放行完成后清除，并直接断言 Detected/State/Recovered/MaxPending 四种消息正文。lib 保持 71、WebSocket 45→46、总 **479**、ref **322/940**、80 场景/400 图。
 - **计数**：库单元保持 71；WebSocket 集成 45→46；总 Rust **479 passed / 0 failed**；参考差分 **322 passed / 0 failed，940 normalized events**（raw2 + official async-nats 320）；80 场景 / 400 图。原生 Windows 使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s80-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.445.0/`。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.445.0`（4,209,152 字节）。
+- **托管CI**：`main` run 52276405555、标签 `v0.445.0` run 52276385311 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
 - **仍未达到 1.0**：官方进程逐行日志差分只覆盖 MaxPending Detected；WriteDeadline Detected/State 与 Recovered 仅确定性单测，不比较具体耗时/chunks/attempted 或 pid/时间戳前缀；account slow stats、routes/gateways/leafs、TLS 握手超时短路、route/leaf/gateway 默认 retry、其他 listener 未实现；其余 Connz/TLS 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.444.0 状态更新：Connz 认证元数据与 MQTT 客户端过滤（S79）
