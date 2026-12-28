@@ -9359,6 +9359,175 @@ feature_flags {{
     let _ = std::fs::remove_dir_all(&root);
 }
 
+fn s85_jetstream_varz_view(jetstream: &Value) -> Value {
+    let mut normalized = jetstream.clone();
+    let config = normalized
+        .get_mut("config")
+        .and_then(Value::as_object_mut)
+        .expect("S85 /varz.jetstream.config object");
+    let store_dir = config
+        .get("store_dir")
+        .and_then(Value::as_str)
+        .expect("S85 /varz.jetstream.config.store_dir string")
+        .to_owned();
+    let store_dir_ok = store_dir.ends_with("\\jetstream") || store_dir.ends_with("/jetstream");
+    config.insert("store_dir".to_owned(), json!("<store_dir>"));
+    json!({
+        "store_dir_ok": store_dir_ok,
+        "jetstream": normalized,
+    })
+}
+
+async fn s85_jetstream_varz_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let initial = http_json(monitor_port, "/varz").await;
+    let mut events = vec![json!({
+        "event": "jetstream_varz_initial",
+        "connections": initial["connections"],
+        "view": s85_jetstream_varz_view(&initial["jetstream"]),
+    })];
+    let client = async_nats::ConnectOptions::new()
+        .name("s85-jetstream-varz")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S85 client connects");
+    let after = s81_wait_one_connection(monitor_port).await;
+    events.push(json!({
+        "event": "jetstream_varz_with_client",
+        "connections": after["connections"],
+        "view": s85_jetstream_varz_view(&after["jetstream"]),
+    }));
+    drop(client);
+    events
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn varz_jetstream_projection_matches_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!(
+            "varz-jetstream-differential-{}",
+            std::process::id()
+        ));
+    std::fs::create_dir_all(&root).unwrap();
+    let directory = root.join("varz_jetstream");
+    let candidate_store = directory.join("candidate-store");
+    let reference_store = directory.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            r#"host: "127.0.0.1"
+port: {tcp_port}
+http_port: {monitor_port}
+jetstream {{
+  store_dir: "{store_dir}"
+}}
+"#
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    // nats-rs currently accepts JetStream enablement/store_dir through the
+    // library/CLI rather than the `jetstream { ... }` file-map subset. The
+    // official process below loads the equivalent map from a config file.
+    let candidate_config = ServerConfig {
+        addr: IpAddr::V4(Ipv4Addr::LOCALHOST),
+        port: candidate_tcp_port,
+        http_port: i64::from(candidate_monitor_port),
+        jetstream: true,
+        store_dir: Some(candidate_store.clone()),
+        ..ServerConfig::default()
+    };
+    let candidate = Server::start(candidate_config)
+        .await
+        .expect("start candidate S85 JetStream varz server");
+    let candidate_events = s85_jetstream_varz_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+    let initial_view = &candidate_events[0]["view"];
+    assert_eq!(initial_view["store_dir_ok"], json!(true));
+    let jetstream = &initial_view["jetstream"];
+    assert_eq!(
+        jetstream["config"]["max_storage"],
+        json!(1_099_511_627_776u64)
+    );
+    assert_eq!(
+        jetstream["config"]["sync_interval"],
+        json!(120_000_000_000u64)
+    );
+    assert_eq!(jetstream["config"]["strict"], json!(true));
+    assert!(
+        jetstream["config"]["max_memory"]
+            .as_u64()
+            .is_some_and(|bytes| bytes > 0),
+        "candidate max_memory must be a positive byte count: {jetstream}"
+    );
+    assert_eq!(
+        jetstream["stats"],
+        json!({
+            "memory": 0,
+            "storage": 0,
+            "reserved_memory": 0,
+            "reserved_storage": 0,
+            "accounts": 1,
+            "ha_assets": 0,
+            "api": {"level": 5, "total": 0, "errors": 0},
+        })
+    );
+    assert_eq!(jetstream["limits"], json!({"default_max_consumers": 1000}));
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = directory.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: directory.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        reference_events =
+            s85_jetstream_varz_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate /varz.jetstream differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping JetStream varz reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s80_slow_consumer_log_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let mut events = Vec::new();
     let slow_stream = s68_slow_client(tcp_port, "s80-slow").await;

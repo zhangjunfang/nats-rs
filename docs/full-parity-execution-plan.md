@@ -2,17 +2,24 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.449.0）
+## 已验证基线（v0.450.0）
 
-- Rust 测试 **484** 通过；参考差分 **326** 测试 / **947** normalized events；官方 async-nats harness **323** 个，S40–S325、S47–S84（另含 3 个 raw/进程 harness）。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
+- Rust 测试 **485** 通过；参考差分 **327** 测试 / **949** normalized events；官方 async-nats harness **324** 个，S40–S325、S47–S85（另含 3 个 raw/进程 harness）。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
 - v0.446.1 仅修正 S81 官方差分测试对运行时 `/varz.cpu` 的精确比较，改为 `cpu_is_number` 类型比较；生产代码、事件内容与计数不变。
 - 官方 reference 固定 nats-server v2.15.4 Windows 原生 exe，SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`。
-- 原生 Windows 干净证据在 `artifacts/verification/v0.449.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s84-runtime`；无 WSL/Kiri）。
+- 原生 Windows 干净证据在 `artifacts/verification/v0.450.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s85-runtime`；无 WSL/Kiri）。
 - v0.448.1 仅修复 S60 allow_responses max_two 差分的固定 inbox 订阅时序（生产代码、事件数量与计数不变）。
 - v0.440.1 仅扩大 S65/monitor 差分等待窗口（10s→30s）并改进 CI 失败注解提取，生产代码、测试事件与计数不变；用于修复托管 Windows runner 上 S65 既有测试偶发超时。
 - v0.413.1 仅修复 v0.413.0 托管 CI 暴露的既有 background push 持久化测试竞态（ack_wait 250ms→2s，快照轮询上限 10s→15s），生产代码不变；能力边界与 S48 里程碑相同。
 
 - v0.435.1 仅扩大既有 `allow_responses_permissions_match_reference_nats_server` 差分的 request_timeout、订阅/发布违规事件和观察等待窗口，事件内容与生产代码不变，用于消除托管 runner 时序抖动；能力边界与 S70 相同。
+
+### 里程碑（S85，启用 JetStream 时的 `/varz.jetstream` 投影）
+
+- **目标**：启用 JetStream 时补齐官方 `JetStreamVarz` 的 config/stats/limits；关闭时仍为 `{}`；默认 max_memory 按当前机器物理内存的 `/4*3`，Windows 默认 max_storage=1TiB，store_dir/sync/strict、保留与 API 统计、limits 与官方一致。
+- **实现**：`src/server.rs` 新增 `total_physical_memory_bytes`（Windows `GlobalMemoryStatusEx`，非 Windows 回退 0）、`default_jetstream_max_memory`（未知回退 256MiB）与 `jetstream_varz_json`；`varz_json` 仅在 `config.jetstream` 时调用。store_dir 为配置值或 `<temp>/nats` 追加 `jetstream`；stats 复用 `js_storage_record_size`/`js_reserved_bytes`/`js_api_total/errors`，limits 输出 `default_max_consumers=1000`。
+- **验证**：新增 websocket 官方差分 `varz_jetstream_projection_matches_reference_nats_server`（候选进程内 `jetstream=true`+显式 store_dir，官方配置文件等价映射；独立 store；store_dir 归一化并记录结尾；2 events：initial 与官方 async-nats 客户端连接后，config/stats/limits 全一致，同机 max_memory 相等）；lib 保持 72、WebSocket 50→51、总 485、ref 327/949、85 场景/425 图。
+- **边界**：仅启用、单机、无 stream/API 活动默认投影；不解析 `max_memory_store`/`max_file_store` 覆盖、GOMEMLIMIT、reload、集群 meta、真实 filestore 统计；候选当前不解析 `jetstream { ... }` 文件映射/顶层 store_dir（差分候选程序化开启）；默认 store_dir 路径与非 Windows 内存探测未差分；`/jsz` max 仍 0；`/varz.cpu` 仍固定 0；**1.0 未达到**。
 
 ### 里程碑（S84，`feature_flags` 启动日志 `printFeatureFlags`）
 
@@ -26,7 +33,7 @@
 - **目标**：解析上游 `feature_flags` 配置映射（值为严格 bool、键小写化），保存受支持与未知标志；`/varz.feature_flags` 以默认四项为基线，只应用受支持配置覆盖。
 - **实现**：`ServerConfig.feature_flags: HashMap<String,bool>`；`apply_config_text` 的 Map/bool 校验与 `go_config_type` 类型名；`varz_json` 默认四项 + 受支持键覆盖、未知键忽略。
 - **验证**：新增 websocket 官方差分 `varz_feature_flags_config_override_matches_reference_nats_server`（配置覆盖 js_ack_fc_v2/js_api_reply_v2=true、js_raft_delete_range=false、js_snapshot_sources=true、unknown_flag=true；2 events：initial 与 async-nats 客户端连接后 flags 不变且未知键不出现）；lib 保持 72、WebSocket 48→49、总 483、ref 325/946、83 场景/415 图。
-- **边界**：只实现配置解析与 `/varz` 合并；四个 flag 的实际业务语义、启动 printFeatureFlags 日志/unsupported 输出、非法类型错误文本逐字官方差分未实现；`/varz.cpu` 仍固定 0；**1.0 未达到**。
+- **边界**：只实现配置解析与 `/varz` 合并；四个 flag 的实际业务语义、启动 printFeatureFlags 日志/unsupported 输出（后续由 S84 补齐）、非法类型错误文本逐字官方差分未实现；`/varz.cpu` 仍固定 0；**1.0 未达到**。
 
 ### 里程碑（S82，`/varz.config_digest` 配置规范 JSON 哈希）
 
@@ -40,7 +47,7 @@
 - **目标**：补齐官方默认 `/varz` 中缺失的构建元数据、禁用子系统空对象、默认 feature flags、key algorithms、system account、零值 disk I/O 统计，并对齐 `auth_timeout`/`tls_timeout`/`cpu` 的 Go 数值格式。
 - **实现**：`TARGET_NATS_GIT_COMMIT`/`TARGET_NATS_GO_VERSION`；`varz_json` 输出 git_commit/go、cluster/gateway/leaf/mqtt/jetstream 空对象、feature_flags 默认四项、key_algorithms=["ed25519"]、system_account="$SYS"、disk_io_wait_stats 零值；auth_timeout/tls_timeout/cpu 使用 `json_number_like_go`。
 - **验证**：新增 1 个 websocket 官方差分 `varz_static_metadata_and_disabled_subsystems_match_reference_nats_server`（最小配置，2 events：initial_static_varz 与 async-nats 客户端连接后的 static_varz_with_client，静态 18 项一致且 connections=1）；lib 保持 71、WebSocket 46→47、总 480、ref 323/942、81 场景/405 图。
-- **边界**：git_commit/go 是目标构建固定元数据；feature_flags 仅默认四项且不解析用户覆盖；cluster/gateway/leaf/mqtt 恒为空对象；JetStream 开启时未输出官方 JetStreamVarz；operator key algorithms/system account 自定义/真实 disk I/O/config_digest 未实现；**1.0 未达到**。
+- **边界**：git_commit/go 是目标构建固定元数据；feature_flags 仅默认四项且不解析用户覆盖（后续由 S83 补齐）；cluster/gateway/leaf/mqtt 恒为空对象；JetStream 开启时未输出官方 JetStreamVarz（后续由 S85 补齐）；operator key algorithms/system account 自定义/真实 disk I/O/config_digest（后续由 S82 补齐）未实现；**1.0 未达到**。
 
 ### 里程碑（S80，慢消费者通知与重试恢复日志）
 

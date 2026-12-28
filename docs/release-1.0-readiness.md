@@ -1,8 +1,16 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-28（Asia/Shanghai）
-评估基线：`nats-rs v0.449.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.450.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.450.0 状态更新：启用 JetStream 时的 `/varz.jetstream` 投影（S85）
+
+- **已实现**：`src/server.rs` 新增 `total_physical_memory_bytes`（Windows `GlobalMemoryStatusEx` 总物理内存，非 Windows 返回 0）、`default_jetstream_max_memory`（总物理内存 `/4*3`，未知回退 256MiB）与 `jetstream_varz_json`。`varz_json` 仅在 `config.jetstream=true` 时输出 `/varz.jetstream` 的 `config`/`stats`/`limits`，关闭时仍为 `{}`。默认 `max_storage=1TiB`、`store_dir` 为显式配置或 `<temp>/nats` 追加 `jetstream`、`strict=true`、`sync_interval=120_000_000_000`；stats 复用 `js_storage_record_size`/`js_reserved_bytes` 与 `js_api_total/errors`，accounts=1、ha_assets=0、api.level=5，limits 输出 `default_max_consumers=1000`。
+- **验证**：新增 `tests/websocket.rs` `varz_jetstream_projection_matches_reference_nats_server`（候选进程内 `jetstream=true`+显式 store_dir，官方以配置文件加载等价 `jetstream { store_dir }`，双方独立 store；比较前将 `config.store_dir` 归一化为 `<store_dir>` 并记录 `store_dir_ok`；**2 个 normalized events**：`jetstream_varz_initial` 与官方 async-nats 客户端连接后的 `jetstream_varz_with_client`，完整 `config/stats/limits` 一致，同机 `max_memory` 数值相等）。候选同时直接断言 max_memory 正字节数、max_storage=1TiB、sync_interval、strict、stats 零值与 limits。
+- **计数**：库单元 72；WebSocket 集成 51；总 Rust **485 passed / 0 failed**；参考差分 **327 passed / 0 failed，949 normalized events**（official async-nats 324 + raw/进程 3）；85 场景 / 425 图。原生 Windows 使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s85-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.450.0/`。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.450.0`（4,243,968 字节）。
+- **仍未达到 1.0**：仅启用、单机、无 stream/API 活动的默认投影；`max_memory_store`/`max_file_store` 覆盖、GOMEMLIMIT、热重载、集群 meta 与真实 filestore 统计未实现；候选当前不解析 `jetstream { ... }` 文件映射/顶层 store_dir；默认 store_dir 与非 Windows 内存探测未差分；`/jsz` max 仍为 0；`/varz.cpu` 仍固定 0；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.449.0 状态更新：`feature_flags` 启动日志 `printFeatureFlags`（S84）
 
@@ -54,7 +62,7 @@
 - **验证**：新增 `tests/websocket.rs` `varz_static_metadata_and_disabled_subsystems_match_reference_nats_server`（最小配置，候选进程内/reference 官方 Windows 进程；**2 个 normalized events**：initial_static_varz 比较 version/proto/git_commit/go/cluster/gateway/leaf/mqtt/jetstream/feature_flags/key_algorithms/system_account/disk_io_wait_stats/auth_timeout/tls_timeout/cpu_is_number/max_payload/max_control_line；官方 async-nats 客户端连接后 connections=1 且静态字段保持，全部一致）。lib 保持 71、WebSocket 46→47、总 **480**、ref **323/942**、81 场景/405 图。
 - **计数**：库单元保持 71；WebSocket 集成 46→47；总 Rust **480 passed / 0 failed**；参考差分 **323 passed / 0 failed，942 normalized events**（raw2 + official async-nats 321）；81 场景 / 405 图。原生 Windows 使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s81-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.446.0/`。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.446.0`（4,212,224 字节）。
-- **仍未达到 1.0**：`git_commit`/`go` 是固定目标构建元数据而非 nats-rs 实际 Rust 构建；`feature_flags` 只输出默认四项且不解析用户覆盖（后续由 S83 补齐）、不实现对应语义；`cluster`/`gateway`/`leaf`/`mqtt` 因为子系统未实现而恒为空对象；JetStream 开启时未输出官方 `JetStreamVarz`；operator key algorithms、system account 自定义、真实磁盘 I/O 统计、`config_digest`（后续由 S82 补齐）与其余 auth/tls varz 字段未实现；其余 P0/Connz/TLS/慢消费者缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+- **仍未达到 1.0**：`git_commit`/`go` 是固定目标构建元数据而非 nats-rs 实际 Rust 构建；`feature_flags` 只输出默认四项且不解析用户覆盖（后续由 S83 补齐）、不实现对应语义；`cluster`/`gateway`/`leaf`/`mqtt` 因为子系统未实现而恒为空对象；JetStream 开启时未输出官方 `JetStreamVarz`（后续由 S85 补齐）；operator key algorithms、system account 自定义、真实磁盘 I/O 统计、`config_digest`（后续由 S82 补齐）与其余 auth/tls varz 字段未实现；其余 P0/Connz/TLS/慢消费者缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.445.0 状态更新：慢消费者通知与重试恢复日志（S80）
 

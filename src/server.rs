@@ -10281,6 +10281,118 @@ fn websocket_varz_json(shared: &ServerShared) -> Value {
     Value::Object(value)
 }
 
+#[cfg(windows)]
+fn total_physical_memory_bytes() -> u64 {
+    #[repr(C)]
+    struct MemoryStatusEx {
+        length: u32,
+        memory_load: u32,
+        total_phys: u64,
+        avail_phys: u64,
+        total_page_file: u64,
+        avail_page_file: u64,
+        total_virtual: u64,
+        avail_virtual: u64,
+        avail_extended_virtual: u64,
+    }
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        #[link_name = "GlobalMemoryStatusEx"]
+        fn global_memory_status_ex(buffer: *mut MemoryStatusEx) -> i32;
+    }
+    let mut status = MemoryStatusEx {
+        length: std::mem::size_of::<MemoryStatusEx>() as u32,
+        memory_load: 0,
+        total_phys: 0,
+        avail_phys: 0,
+        total_page_file: 0,
+        avail_page_file: 0,
+        total_virtual: 0,
+        avail_virtual: 0,
+        avail_extended_virtual: 0,
+    };
+    // SAFETY: status is a valid, correctly sized MEMORYSTATUSEX buffer.
+    let ok = unsafe { global_memory_status_ex(&mut status) };
+    if ok != 0 { status.total_phys } else { 0 }
+}
+
+#[cfg(not(windows))]
+fn total_physical_memory_bytes() -> u64 {
+    0
+}
+
+fn default_jetstream_max_memory() -> u64 {
+    let physical = total_physical_memory_bytes();
+    if physical > 0 {
+        physical / 4 * 3
+    } else {
+        // Upstream `JetStreamMaxMemDefault` when system memory is unknown.
+        256 * 1024 * 1024
+    }
+}
+
+/// `/varz.jetstream` projection for an enabled, standalone, in-memory subset.
+///
+/// Upstream `HandleVarz` calls `updateJszVarz` on every request; `Config` is
+/// copied only when the cached varz object is created (the first `/varz`).
+/// `Stats` and `Limits` are refreshed each time. This candidate has no cached
+/// varz object, and configuration reload is not modeled, so the config fields
+/// project the startup values.
+fn jetstream_varz_json(config: &ServerConfig, state: &State) -> Value {
+    let store_dir = config
+        .store_dir
+        .clone()
+        .unwrap_or_else(|| std::env::temp_dir().join("nats"));
+    let store_path = store_dir.join("jetstream").to_string_lossy().into_owned();
+    let total_bytes: u64 = state
+        .js_streams
+        .values()
+        .map(|stream| {
+            let storage = stream
+                .config
+                .get("storage")
+                .and_then(Value::as_str)
+                .unwrap_or("memory");
+            stream
+                .messages
+                .values()
+                .map(|message| {
+                    js_storage_record_size(
+                        storage,
+                        &message.subject,
+                        message.headers.as_deref(),
+                        &message.data,
+                    )
+                })
+                .sum::<u64>()
+        })
+        .sum();
+    let (reserved_memory, reserved_storage) = js_reserved_bytes(&state.js_streams);
+    serde_json::json!({
+        "config": {
+            "max_memory": default_jetstream_max_memory(),
+            "max_storage": 1_099_511_627_776u64,
+            "store_dir": store_path,
+            "sync_interval": 120_000_000_000u64,
+            "strict": true,
+        },
+        "stats": {
+            "memory": total_bytes,
+            "storage": 0,
+            "reserved_memory": reserved_memory,
+            "reserved_storage": reserved_storage,
+            "accounts": 1,
+            "ha_assets": 0,
+            "api": {
+                "level": 5,
+                "total": state.js_api_total,
+                "errors": state.js_api_errors,
+            },
+        },
+        "limits": {"default_max_consumers": 1000},
+    })
+}
+
 fn varz_json(shared: &ServerShared) -> Value {
     let state = lock_state(&shared.state);
     let config = &shared.config;
@@ -10321,7 +10433,11 @@ fn varz_json(shared: &ServerShared) -> Value {
     value["gateway"] = serde_json::json!({});
     value["leaf"] = serde_json::json!({});
     value["mqtt"] = serde_json::json!({});
-    value["jetstream"] = serde_json::json!({});
+    value["jetstream"] = if config.jetstream {
+        jetstream_varz_json(config, &state)
+    } else {
+        serde_json::json!({})
+    };
     value["tls_timeout"] = json_number_like_go(2.0);
     value["write_deadline"] = serde_json::json!(config.write_deadline.as_nanos() as u64);
     if let Some(policy) = config.write_timeout.varz_name() {

@@ -141,7 +141,7 @@ sequenceDiagram
 - `feature_flags` 仅输出上游默认四项；未解析用户 `feature_flags` 配置覆盖（后续由 S83 补齐），
   不实现 `js_ack_fc_v2`/`js_api_reply_v2` 的实际语义。
 - `cluster`/`gateway`/`leaf`/`mqtt` 恒为 `{}`，因为这些子系统尚未实现；
-  JetStream 关闭时为 `{}`，开启时也未输出官方 `JetStreamVarz` 的 config/stats/meta。
+  JetStream 关闭时为 `{}`；S81 时开启也未输出官方 `JetStreamVarz` 的 config/stats/meta（后续由 S85 补齐 `/varz.jetstream`）。
 - `key_algorithms` 只覆盖无 operator 的 `ed25519`；JWT 操作员密钥算法、system account
   自定义、磁盘 I/O 信号量真实统计、`config_digest` 哈希（后续由 S82 补齐）与完整 auth/tls 投影未实现。
 - 其余 Connz/TLS、JWT/operator/多账户、routes/gateway/leaf/MQTT 与慢消费者剩余 P0

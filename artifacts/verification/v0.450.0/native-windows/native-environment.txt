@@ -1,0 +1,17 @@
+native Windows only; no WSL/Kiri
+date: 2026-12-28 Asia/Shanghai
+rustc: 
+rustc 1.101.0 (4fe83d837 2026-12-22)
+cargo: 
+cargo 1.101.0 (6b5fa4792 2026-12-16)
+official reference: nats-server v2.15.4 Windows exe SHA256 11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29
+candidate: nats-rs v0.450.0 (protocol target 2.15.4)
+clean runtime TEMP/TMP: F:\DSH-code\.tmp\native-s85-runtime
+test command: NATS_RS_REFERENCE_BIN=... NATS_RS_CANDIDATE_BIN=F:\DSH-code\nats-rs\target\debug\nats-rs.exe cargo test --all-targets --locked -- --test-threads=2
+reference differential: tests/reference_differential.rs 288 + tests/websocket.rs 38 + tests/nkey_auth.rs 1 = 327, 949 normalized events
+Rust total: 485 passed / 0 failed (lib72 auth6 core15 governance8 jetstream20 monitoring17 nkey5 ref288 tls3 websocket51 main0)
+S85 /varz.jetstream: server.rs jetstream_varz_json for config.jetstream=true; varz.jetstream remains {} when disabled; Windows GlobalMemoryStatusEx total physical memory /4*3 default max_memory with 256MiB fallback; Windows default max_storage 1TiB; store_dir under configured store_dir or temp_dir()/nats plus jetstream; strict=true; sync_interval=120000000000ns; stats aggregated from js_streams and js_api_total/errors with accounts=1, ha_assets=0, level=5; limits.default_max_consumers=1000; in-memory subset storage stat remains 0
+official differential test: tests/websocket.rs varz_jetstream_projection_matches_reference_nats_server (candidate programmatic Server::start jetstream=true + store_dir; official nats-server v2.15.4 config file jetstream { store_dir }; independent stores; normalizes config.store_dir to <store_dir> and records store_dir_ok; 2 normalized events initial and after official async-nats client connection; full config/stats/limits compared)
+hosted CI: pending
+release boundary: only enabled standalone pristine /varz.jetstream defaults; no max_memory_store/max_file_store parsing, GOMEMLIMIT, config reload, cluster meta, real filestore stats, or non-Windows system memory probe; /jsz max_memory/max_storage remain 0; /varz.cpu remains 0; JetStream config-file map and top-level store_dir not parsed by current nats-rs; not complete nats-server v2.15.4 1:1 and not 1.0
+local release build: cargo build --release --locked passed; nats-rs.exe --version = nats-rs 0.450.0; size = 4,243,968 bytes
