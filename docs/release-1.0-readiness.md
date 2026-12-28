@@ -10,6 +10,7 @@
 - **背景**：v0.446.0 main 托管 run 52288872477 因该断言失败；同提交标签 run 52288881809 成功。本补丁重新运行本地与托管验证。
 - **计数**：Rust 总 **480 passed / 0 failed**；参考差分 **323 passed / 0 failed，942 normalized events**；81 场景 / 405 图；lib 71、WebSocket 47。原生 Windows 使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s81-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.446.1/`。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.446.1`（4,212,224 字节）。
+- **托管CI**：`main` run 52293076194、标签 `v0.446.1` run 52293085735 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
 - **仍未达到 1.0**：继承 v0.446.0/S81 边界；`cpu` 官方实际运行时值与候选固定 0 不相等，仅类型一致；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.446.0 状态更新：`/varz` 静态构建元数据与默认子系统投影（S81）

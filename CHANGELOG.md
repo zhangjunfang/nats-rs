@@ -6,6 +6,7 @@
 
 - **CI 测试稳定性补丁（无生产代码变化）**：S81 `varz_static_metadata_and_disabled_subsystems_match_reference_nats_server` 不再精确比较官方运行时 `cpu` 数值（托管 Windows runner 上为 584.8336265299248，候选 `/varz.cpu` 固定输出 0），改为 `cpu_is_number` 只比较 JSON number 类型；生产 `/varz` 投影与既有事件内容不变。v0.446.0 的 main run 52288872477 因该测试断言失败，标签 run 52288881809 成功；本补丁修复测试后重新发布。
 - **验证**：本地原生 Windows 干净运行时全量 **480 passed / 0 failed**（lib 71、WebSocket 47、参考差分 323/942）；fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.446.1`（4,212,224 字节）；证据 `artifacts/verification/v0.446.1/native-windows/`。
+- **托管CI核验**：v0.446.1 原生 Windows `main` run 52293076194、标签 `v0.446.1` run 52293085735 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过修正后的 S81 2 events 官方差分及全部 480 项测试。
 
 ## [0.446.0] - 2026-12-28
 
