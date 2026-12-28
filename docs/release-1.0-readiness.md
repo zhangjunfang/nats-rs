@@ -10,6 +10,7 @@
 - **验证**：新增 `tests/websocket.rs` `connz_rtt_and_scalar_sort_match_reference_nats_server`。配置 `ping_interval=200ms`；两个原生 TCP 客户端以 `s72-fast`/`s72-slow` 连接并分别立即/延迟 120ms 回应服务端 PING；4 个 normalized events 与官方 nats-server v2.15.4 Windows 进程一致（初始连接为空、open `sort=rtt` 为 slow/fast 且 RTT 非零、open `sort=cid` 为 fast/slow、closed `sort=rtt` 保留 RTT）；lib 单测覆盖 ns/µs/ms/s/m/h 格式。
 - **计数**：库单元 67→68；WebSocket 集成 37→38；总 Rust **468 passed / 0 failed**；参考差分 **314 passed / 0 failed，912 normalized events**（raw2 + official async-nats 312）；72 场景 / 360 图。原生 Windows 使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s468-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.437.0/`。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.437.0`（4,239,872 字节）。
+- **托管CI**：`main` run 52217925710、标签 `v0.437.0` run 52217935289 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
 - **仍未达到 1.0**：RTT 仅覆盖 TCP/WebSocket 客户端，初始值采用连接接受至 CONNECT 的耗时；未实现 getRTT 在零值/lang 非空时补发 PING、1 小时精确重测、name_tag/account/mqtt_client/filter_subject 等其余 Connz 字段；其余 P0 未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.436.0 状态更新：slow_consumer_stats 分类型统计（S71）
