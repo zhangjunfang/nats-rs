@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.440.1] - 2026-12-28
+
+- **CI 测试稳定性补丁**：仅扩大既有 S65/monitor 差分等待窗口：`wait_closed_connz_total`、`wait_connz_names_and_total` 和 `maxconn_closed_scenario` 的 10s deadline 改为 30s；CI 失败时的 annotation 逻辑新增优先提取 `panicked at`/`assertion ... failed`/`test result: FAILED` 上下文，避免长日志只截取末尾测试列表。生产源码、测试事件内容、差分断言与计数均不变。S65 定向测试在本地连续 8 次通过。
+- **验证**：Rust 全量保持 **473 passed / 0 failed**；参考差分 **317 passed / 0 failed，920 normalized events**；75 场景 / 375 图。fmt/clippy/release build 通过；本机 release 二进制 `nats-rs 0.440.1`（4,196,864 字节）；证据 `artifacts/verification/v0.440.1/native-windows/`。本补丁只解决托管 Windows runner 上 S65 既有测试偶发超时和失败定位问题，不改变 S75 能力边界；**1.0 未达到**。
+
 ## [0.440.0] - 2026-12-28
 
 - **新增 Fast producer stall gate（S75）**：`ClientShared` 新增 `stalls: AtomicU64`、`stalled_clients: Arc<AtomicU64>` 与 `StallGate`（watch channel）；`send` 成功入队且 pending 严格超过 `max_pending/4*3` 时建立 gate，`write_loop` 在 pending 回落到 75% 以下、写循环结束或慢消费者/写截止关闭路径释放 gate。CLIENT `PUB`/`HPUB` 在释放状态锁后对匹配的 plain subscription 目标执行 `stall_fast_producer`：2ms/5ms，单 readLoop buffer 最多 10ms，给慢消费者 `stalls` 与服务端 `stalled_clients` 各加 1；`/connz` 开放/关闭记录在非零时输出 `stalls`，`/varz.stalled_clients` 真实化，`ClosedClientRecord.stalls` 在 finalize 时快照。

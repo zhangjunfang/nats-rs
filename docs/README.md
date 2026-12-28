@@ -107,10 +107,11 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 
 ## 当前版本
 
-- Rust 包/标签：`v0.440.0`
+- Rust 包/标签：`v0.440.1`
 - 行为目标：`nats-server v2.15.4`
 - 上游提交：`0045630c9d65e23d6173642b071d4c5d78d0de87`
 - INFO 中 `version` 字段：`2.15.4`，表示该协议兼容目标；Rust 产物版本由 `nats-rs --version` 报告。
+- 最新补丁 v0.440.1（CI 测试稳定性）：仅将 S65/monitor 差分的 `wait_closed_connz_total`、`wait_connz_names_and_total` 与 `maxconn_closed_scenario` 等待窗口从 10s 扩大到 30s，并改进 CI 失败注解以优先提取 panic/assertion/测试结果；生产代码、事件内容与计数不变。
 - 历史补丁 v0.435.1（CI 测试稳定化）：仅扩大既有 `allow_responses_permissions_match_reference_nats_server` 差分的请求/订阅/违规事件/观察等待窗口（request_timeout 700ms→2s，800ms→3s，2s/3s→5s），事件内容与生产代码不变；用于消除托管 Windows runner 上的时序抖动。
 - 当前增量 v0.440.0（S75）：`ClientShared` 新增 `stalls` 计数、服务端共享的 `stalled_clients` 与 75% 阈值 `StallGate`；`send` 在 pending 严格超过 `max_pending/4*3` 时建立 gate，`write_loop` 在回落到 75% 以下或结束时关闭；CLIENT `PUB`/`HPUB` 对 plain subscription 目标预检 gate，释放状态锁后按 2ms/5ms 等待、单 readLoop buffer 最多 10ms，并给慢消费者 `stalls` 与 `/varz.stalled_clients` 加计数；`/connz` 开放/关闭记录在非零时输出 `stalls`。新增 websocket 官方差分 `fast_producer_stall_gate_matches_reference_nats_server`（max_pending=64MiB、write_deadline=60s；socket2 慢客户端停止读取；发布 880×64KiB；3 events：初始 varz、发布后 varz+open connz、关闭慢客户端后 closed connz，stalls/stalled_clients 零与非零、pending 超 75%、slow_consumers=0 与官方一致）及 lib 阈值单测。lib 69→70、WebSocket 40→41、总 Rust 473，参考差分 317/920，75 场景/375 图。仅原生Windows/官方Windows exe，无WSL/Kiri。默认仅 CLIENT plain psub；未实现 no_fast_producer_stall、queue group/JS/内部投递、精确停滞次数/计时比对、account slow stats 与其他 listener；**1.0 未达到**。依据、边界与计数见 [CHANGELOG](../CHANGELOG.md)、[就绪评估](release-1.0-readiness.md) 与 [追踪索引](traceability.md)。
 - 上一增量 v0.439.0（S74）：`tls::go_name_string` 按 Go `pkix.Name` 规则归并 RDN 标准字段、固定顺序输出并执行 RFC2253 转义；`go_subject_string` 用于 Connz `tls_peer_certs[].subject` 并追加未知字符串属性，`go_rdn_sequence_string` 用于 `verify_and_map` 用户名候选并排除未知属性；配套 lib 单测断言两种 Go 输出。新增 websocket 官方差分 `connz_tls_peer_subject_matches_reference_nats_server`（verify_and_map；complex 证书含全部标准 RDN/特殊字符/尾随空格/两个未知 OID，alice 走 email SAN；2 events：auth=0、auth=1，complex 的 Connz subject 与 TLS map authorized_user 不同表示均与官方一致）。WebSocket 39→40，总 Rust 471，参考差分 316/917，74 场景/370 图。仅原生Windows/官方Windows exe，无WSL/Kiri。仅字符串 RDN；非字符串未知 OID、LDAP DN Equal/重排、DC 后缀、WebSocket 复杂 subject 差分未覆盖，其余 P0 未完成；**1.0 未达到**。依据、边界与计数见 [CHANGELOG](../CHANGELOG.md)、[就绪评估](release-1.0-readiness.md) 与 [追踪索引](traceability.md)。

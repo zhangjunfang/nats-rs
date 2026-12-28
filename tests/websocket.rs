@@ -2325,7 +2325,7 @@ fn closed_connz_view(payload: &Value) -> Value {
 }
 
 async fn wait_closed_connz_total(monitor_port: u16, total: u64) -> Value {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
     loop {
         let value = http_json(monitor_port, "/connz?state=closed&subs=1&auth=1").await;
         if value["total"].as_u64() == Some(total) {
@@ -2345,7 +2345,7 @@ async fn wait_connz_names_and_total(
     required_names: &[&str],
     total: u64,
 ) -> Value {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
     loop {
         let value = http_json(monitor_port, path).await;
         let names: Vec<&str> = value["connections"]
@@ -2580,7 +2580,7 @@ async fn maxconn_closed_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value>
         rejected.is_err(),
         "max_connections must reject the second client"
     );
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
     let closed = loop {
         let value = http_json(monitor_port, "/connz?state=closed&subs=1&auth=1").await;
         if value["total"].as_u64() == Some(1)

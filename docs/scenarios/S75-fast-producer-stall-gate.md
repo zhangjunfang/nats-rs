@@ -170,6 +170,8 @@ sequenceDiagram
   （4,193,792 字节）。
 - 托管 CI 原生 Windows `main` run 52238180626、标签 `v0.440.0` run
   52238187978 均 `completed successfully`（无 WSL/Kiri）。
+- v0.440.1 为 CI 测试稳定性补丁，仅扩大 S65/monitor 差分等待窗口并改进失败注解，
+  S75 事件内容与生产代码不变；本机构建 `nats-rs 0.440.1`（4,196,864 字节）。
 
 ## 7. 边界
 

@@ -1,8 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-28（Asia/Shanghai）
-评估基线：`nats-rs v0.440.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.440.1`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.440.1 状态更新：CI 测试稳定性（无生产代码变化）
+
+- **变更**：仅扩大既有 S65/monitor 差分等待窗口：`wait_closed_connz_total`、`wait_connz_names_and_total` 和 `maxconn_closed_scenario` 的 deadline 10s→30s；CI 失败 annotation 逻辑新增优先提取 `panicked at`/`assertion ... failed`/`test result: FAILED` 上下文，便于定位长日志中的真实失败原因。生产源码、测试事件内容与断言不变。S65 定向测试本地连续 8 次通过。
+- **验证**：Rust 全量保持 **473 passed / 0 failed**；参考差分 **317 passed / 0 failed，920 normalized events**；75 场景 / 375 图。原生 Windows 使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s473-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.440.1/`。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.440.1`（4,196,864 字节）。
+- **边界**：本补丁只解决托管 Windows runner 上 S65 既有测试偶发超时与失败定位问题，不改变 S75 能力边界；**1.0 未达到**，多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.440.0 状态更新：Fast producer stall gate（S75）
 
