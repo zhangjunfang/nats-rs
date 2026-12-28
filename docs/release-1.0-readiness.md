@@ -10,6 +10,7 @@
 - **验证**：新增 `tests/websocket.rs` `stale_connection_stats_match_reference_nats_server`（ping_interval=100ms、ping_max=2；原始 TCP 客户端读取 INFO、发送 CONNECT 后不回应 PING；2 events：初始 varz stale 全 0；第三次到期关闭后 `/varz` 为 stale_connections=1/stats.clients=1/其他 0，`/connz?state=closed&user=s77&auth=1` 记录 name=s77-stale、reason=Stale Connection，与官方 nats-server v2.15.4 Windows 进程一致）；既有 governance keepalive 8 项回归通过。
 - **计数**：库单元保持 71；WebSocket 集成 42→43；总 Rust **476 passed / 0 failed**；参考差分 **319 passed / 0 failed，925 normalized events**（raw2 + official async-nats 317）；77 场景 / 385 图。原生 Windows 使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s476-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.442.0/`。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.442.0`（4,199,424 字节）。
+- **托管CI**：`main` run 52252290107、标签 `v0.442.0` run 52252299127 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
 - **仍未达到 1.0**：仅已 CONNECT 的 CLIENT keepalive stale 路径；routes/gateways/leafs 固定 0；认证超时、读写错误、慢消费者不增加 stale；未实现 Go `NumStaleConnections*` API 或 `/events` 统计消息；差分只比较关闭原因与最终计数，不比较随机抖动下精确关闭时刻；其余慢消费者 P0（默认 queue-group 等待、account slow stats、日志恢复、其他 listener）及 Connz 剩余字段未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.441.0 状态更新：no_fast_producer_stall（S76）
