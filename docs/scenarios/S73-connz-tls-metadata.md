@@ -186,8 +186,9 @@ sequenceDiagram
   连接不输出空的 `tls_peer_certs` 数组。
 - 协议版本只覆盖 rustls 可协商的 TLS 1.2/1.3；套件名称映射当前 9 个受支持
   AEAD 套件，其他值使用 `0xXXXX` 后备表示；不支持 Go CBC/insecure 套件、TLS1.0/1.1。
-  `subject` 差分只验证 `CN=alice`/`CN=bob`；SPKI 与证书 DER 的 SHA-256 为完整
-  小写 hex。多属性/未知 OID 的 Go `pkix.Name.String()` 顺序与转义尚未单独差分。
+  S73 当时 `subject` 差分只验证 `CN=alice`/`CN=bob`；SPKI 与证书 DER 的 SHA-256
+  为完整小写 hex。多属性/未知 OID 的 Go `pkix.Name.String()` 顺序与转义后续由 S74
+  补齐。
 - 未实现 `name_tag`、`account`、`mqtt_client`、`filter_subject`、`jwt` 等其余
   Connz 字段；未实现 `$SYS` 事件、PROXY protocol、TLS 1.0/1.1、OCSP/CRL、
   curve_preferences、TLS 动态 reload 或 route/leaf/gateway/MQTT TLS。

@@ -8,9 +8,11 @@ URI SAN、subject/RDN/LDAP DN 匹配顺序。候选实现：
 certificate、`ServerConfig::authenticate_tls_map`、`tls_map_enabled`，以及与
 `allowed_connection_types` 的组合检查和 `/varz.websocket.tls_map`。
 
-本场景实现 **email/DNS/URI SAN 精确匹配、RFC2253 subject 字符串精确匹配** 的
-`verify_and_map` 子集；完整 LDAP DN 相等/属性重排与 `verify_cert_and_check_known_urls`
-等高级选项未实现。
+本场景实现 **email/DNS/URI SAN 精确匹配、Go
+`Subject.ToRDNSequence().String()` subject 字符串精确匹配** 的 `verify_and_map`
+子集；S74 后续补齐标准 RDN 的固定顺序/RFC2253 转义，并确认非标准属性不参与
+`ToRDNSequence().String()`。完整 LDAP DN 相等/属性重排与
+`verify_cert_and_check_known_urls` 等高级选项未实现。
 
 ## 1. 业务流程图
 
@@ -40,7 +42,7 @@ flowchart TD
     F -- "是" --> G["走原 NKey 分支"]
     F -- "否" --> H["authenticate_tls_map(certificate_der, is_websocket)"]
     H --> I["x509-parser 解析第一张证书"]
-    I --> J["按顺序收集 email SAN → DNS SAN → URI SAN → subject RFC2253"]
+    I --> J["按顺序收集 email SAN → DNS SAN → URI SAN → Go RDN subject 字符串"]
     J --> K["逐个精确查找 users（后定义重复用户优先）"]
     K --> L{"connection_type_allowed(list, is_websocket)?"}
     L -- "是" --> M["返回 (username, permissions)"]
@@ -118,7 +120,7 @@ sequenceDiagram
     S->>S: tls_map_required = users 非空 && tls_map_enabled
     alt users + TLS map，非 NKey 分支
       S->>M: certificate_der, is_websocket
-      M->>M: x509-parser → email/DNS/URI SAN → subject RFC2253
+      M->>M: x509-parser → email/DNS/URI SAN → Go RDN subject 字符串
       M->>M: users 精确匹配 + allowed_connection_types
       M-->>S: Option<(username, permissions)>
       alt 成功
@@ -138,7 +140,7 @@ sequenceDiagram
 |---|---|---|
 | `opts.go::parseTLS` 的 `verify_and_map` | `TlsConfig.map` + `parse_tls_block` | `verify_and_map:true` 同时设置 `verify_client` 与 `map`；`verify:false` 不会关闭 map 的强制验证 |
 | `auth.go::isClientAuthorized` 的 `hasUsers && nkey==nil && tlsMap` | `server.rs` CONNECT 分支 + `config.rs::tls_map_enabled` | users 非空且当前传输 TLS map 启用时，除有效 NKey 分支外只接受证书映射；映射失败不回退到 user/pass。WS 使用 `websocket.tls.map`，TCP 使用全局 `tls.map` |
-| `auth.go::checkClientTLSCertSubject` 的 email/DNS/URI SAN 精确查找 | `authenticate_tls_map` + `x509-parser` | 保存并解析第一张 peer cert；按 email SAN、DNS SAN、URI SAN、subject RFC2253 顺序匹配；每个候选身份都重新检查 `allowed_connection_types` |
+| `auth.go::checkClientTLSCertSubject` 的 email/DNS/URI SAN 精确查找 | `authenticate_tls_map` + `x509-parser` | 保存并解析第一张 peer cert；按 email SAN、DNS SAN、URI SAN、Go `Subject.ToRDNSequence().String()` 顺序匹配（S74 补齐 RDN 顺序/转义与未知属性排除）；每个候选身份都重新检查 `allowed_connection_types` |
 | subject DN 的 LDAP DN Equal/重排与多形式 | 仅 exact subject 字符串 | 未实现 go-ldap DN 语义；证书只读第一张 peer cert（与上游一致） |
 | `monitor.go::WebsocketOptsVarz.TLSMap` | `websocket_varz_json` 的 `tls_map` | `websocket.tls.map=true` 时输出；`no_tls` 仅按配置标志输出 |
 
@@ -164,7 +166,7 @@ sequenceDiagram
 
 **明确未实现（不得宣称完整 TLS map parity）**
 
-- 仅 email/DNS/URI SAN 精确匹配和 subject RFC2253 字符串精确匹配；go-ldap 的 DN Equal/RDN 重排、raw Subject 的多种字符串表示、重复 RDN 语义未实现。
+- 仅 email/DNS/URI SAN 精确匹配和 Go `Subject.ToRDNSequence().String()` 字符串精确匹配；S74 已补齐标准 RDN 顺序/转义与非标准属性排除；go-ldap 的 DN Equal/RDN 重排、domainComponent 后缀、raw Subject 的多种字符串表示、重复 RDN 语义未实现。
 - `verify` 的 `"optional"`、`verify_cert_and_check_known_urls`、TLS map 与 JWT/operator/多账户、TLSMap 的 MQTT/leaf 路径未实现。
 - TLS 固定证书 pin、OCSP/CRL、TLS 版本/密码套件、`insecure`、`allow_non_tls`、NKey 证书映射未实现。
 - NKey 分支按上游优先于 users TLS map；无 users 或未启用 map 时不进行证书映射；候选不会在映射失败后回退到 CONNECT user/pass。

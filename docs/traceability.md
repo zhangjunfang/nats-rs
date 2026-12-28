@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.438.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.439.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -148,7 +148,8 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 | S70 write_timeout 策略（default/close/retry） | `server/opts.go:write_timeout`；`client.go:WriteTimeoutPolicy/flushOutbound/handleWriteTimeout/isSlowConsumer`；`monitor.go:Varz.WriteTimeout` | `WriteTimeoutPolicy`、`ServerConfig.write_timeout`、`for_client()`/`varz_name()`、`/varz.write_timeout`、`write_loop` 最多 1024 条消息批次、`ClientShared::handle_write_timeout`、retry 进展扣减 | `tests/websocket.rs` 36 集成（write_timeout=retry、write_deadline=100ms、max_pending=64MiB；256×64KiB；socket2 慢读接收缓冲 128；6 events 官方进程差分）；lib 单测 `write_timeout_retry_keeps_client_open_after_batch_progress`；config default/close/retry/非法值 | 6 events 全一致：初始 varz write_timeout=retry、publisher flush、slow_consumers 正计数、关闭记录 Write Deadline/订阅、开放连接、重连；lib 单测 retry 有进展保持连接并完成 127 字节余量 | **部分对齐**：仅 CLIENT；无 route/leaf/gateway 默认 retry、isSlowConsumer 恢复日志、TLS 握手短路、account slow stats、stall gate、其他 listener 写超时；批次边界近似；不是完整 1:1 |
 | S71 slow_consumer_stats 分类型统计 | `server/server.go:scStats/NumSlowConsumers*`；`client.go:queueOutbound/handleWriteTimeout` 的 total 与 clients 递增；`monitor.go:Varz.SlowConsumersStats` | `ServerShared.slow_consumer_clients`、`ClientShared` 同步递增、`/varz.slow_consumer_stats`（clients/routes/gateways/leafs） | `tests/websocket.rs` 37 集成（两个慢客户端、max_payload=max_pending=65536；6 events 官方进程差分） | 6 events 全一致：初始全 0、publisher flush、slow_consumers=2 且 clients=2/其他 0、两个关闭记录、开放 publisher、重连 | **部分对齐**：仅 CLIENT 真实计数，routes/gateways/leafs 固定 0；无 account slow stats/stall gate/其他 listener；不是完整 1:1 |
 | S72 Connz RTT 与 sort=rtt | `monitor.go:getRTT/ConnInfo.RTT`；`client.go:processConnect/sendPing/processPong`；`monitor_sort_opts.go:ByRTT` | `ClientShared.rtt_nanos`/`rtt_start`、`mark_connect_rtt`/`mark_rtt_ping`/`record_rtt_pong`、`connz_open_entry`/`connz_closed_entry` 的 `rtt`、`ClosedClientRecord.rtt_nanos`、`format_go_duration`、`ConnzSort::Rtt` | `tests/websocket.rs` 38 集成（ping_interval=200ms；fast/slow 延迟 0/120ms；4 events 官方进程差分）；lib 单测 Go duration 格式 | 4 events 全一致：open sort=rtt slow/fast、open sort=cid fast/slow、closed sort=rtt 保留 RTT；rtt 非零 | **部分对齐**：仅 TCP/WebSocket 客户端 RTT；无 getRTT 零值补 ping/1 小时重测/name_tag/account；不是完整 1:1 |
-| S73 Connz TLS 元数据与 peer 证书 | `monitor.go:ConnInfo.TLSVersion/TLSCipher/TLSPeerCerts/TLSFirst`、`fill(handshakeComplete && *tls.Conn)`、`makePeerCerts`、`tlsVersion`、`saveClosedClient` 的 `fill(..., false)` | `TlsConnInfo`、`capture_tls_info`、`go_cipher_suite_name`、`tls_peer_cert_info`、`ClientShared::set_tls_info`/`tls_info`/`peer_certificate`、`connz_add_tls_fields`、关闭快照清除证书链 | `tests/websocket.rs` 39 集成（allow_non_tls、verify optional、handshake_first auto；普通 TLS alice、TLS-first bob、明文；3 events 官方进程差分） | 3 events 全一致：auth=0 无 peer certs；auth=1 的版本/套件/alice+bob 摘要与官方一致，仅 TLS-first 输出 tls_first，明文无 TLS 字段；关闭记录无 tls_peer_certs | **部分对齐**：仅 rustls TLS1.2/1.3 与 9 套件；WebSocket TLS 字段未单独差分且 tls_first=false；subject 仅 CN 差分；无 name_tag/account/mqtt_client/filter_subject；不是完整 1:1 |
+| S73 Connz TLS 元数据与 peer 证书 | `monitor.go:ConnInfo.TLSVersion/TLSCipher/TLSPeerCerts/TLSFirst`、`fill(handshakeComplete && *tls.Conn)`、`makePeerCerts`、`tlsVersion`、`saveClosedClient` 的 `fill(..., false)` | `TlsConnInfo`、`capture_tls_info`、`go_cipher_suite_name`、`tls_peer_cert_info`、`ClientShared::set_tls_info`/`tls_info`/`peer_certificate`、`connz_add_tls_fields`、关闭快照清除证书链 | `tests/websocket.rs` 39 集成（allow_non_tls、verify optional、handshake_first auto；普通 TLS alice、TLS-first bob、明文；3 events 官方进程差分） | 3 events 全一致：auth=0 无 peer certs；auth=1 的版本/套件/alice+bob 摘要与官方一致，仅 TLS-first 输出 tls_first，明文无 TLS 字段；关闭记录无 tls_peer_certs | **部分对齐**：仅 rustls TLS1.2/1.3 与 9 套件；WebSocket TLS 字段未单独差分且 tls_first=false；S73 当时 subject 仅 CN 差分（S74 已补齐字符串 RDN）；无 name_tag/account/mqtt_client/filter_subject；不是完整 1:1 |
+| S74 Go RDN subject 字符串 | `monitor.go:makePeerCerts` 的 `Subject.String()`；`auth.go:checkClientTLSCertSubject` 的 `Subject.ToRDNSequence().String()`；Go `pkix.Name.String`/`RDNSequence.String` 的固定顺序与转义 | `tls::go_name_string`、`go_escape_rdn_value`、`go_subject_string`、`go_rdn_sequence_string`、`tls_peer_cert_info`、`authenticate_tls_map` | `tests/websocket.rs` 40 集成（verify_and_map；complex 证书含九类标准 RDN/特殊字符/两个未知 OID，alice 走 email SAN；2 events 官方进程差分）；lib 单测断言两种 Go 输出 | 2 events 全一致：Connz 标准 RDN + 末尾未知字符串属性；TLS map 仅标准 RDN 并设置 authorized_user；SPKI/cert SHA-256 一致 | **部分对齐**：仅字符串 RDN；不覆盖非字符串未知 OID、畸形值、LDAP DN Equal/重排、DC 后缀、WSS 复杂 subject 差分；不是完整 1:1 |
 
 ## 逐场景证据索引
 
@@ -930,6 +931,15 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 
 
 | 要求 | 实现/证据 |
+### S74
+
+- 上游：`server/monitor.go:makePeerCerts` 的 `x509.Certificate.Subject.String()`；`server/auth.go:checkClientTLSCertSubject` 的 `cert.Subject.ToRDNSequence().String()`；Go 1.27.5 `pkix.Name.String` 的固定字段顺序、`CN`/`SERIALNUMBER` 末值、多值 `+`、RFC2253 转义以及 `Names` 中未知字符串属性仅在 `Subject.String()` 出现的语义。
+- Rust：`tls::go_name_string`（include_unknown 区分两种 Go 输出）、`go_escape_rdn_value`、`go_subject_string`、`go_rdn_sequence_string`；`tls_peer_cert_info` 使用 `go_subject_string`，`config::authenticate_tls_map` 使用 `go_rdn_sequence_string`；支持 C/ST/L/STREET/POSTALCODE/O/OU/CN/SERIALNUMBER 与字符串类型 RDN。
+- 图与说明：[S74-go-rdn-subject-formatting.md](scenarios/S74-go-rdn-subject-formatting.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
+- 验证：`tests/websocket.rs` 新增 `connz_tls_peer_subject_matches_reference_nats_server`（verify_and_map；complex 证书含全部标准 RDN/特殊字符/尾随空格/两个未知 OID，alice 走 email SAN；2 events 与官方 nats-server v2.15.4 进程一致）；lib 单测 `tls::tests::go_subject_string_orders_escapes_and_renders_unknown_rdns`；lib 68→69、WebSocket 39→40、总 471、ref 316/917；原生 Windows 全量通过，使用全新干净 TEMP/TMP，无 WSL/Kiri。
+- 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.439.0`（4,183,040 字节）。
+- 明确差异：仅字符串 RDN；未知 OID 非字符串 ASN.1 值与畸形值拒绝路径未覆盖；复杂 subject 只做 TCP TLS 差分；TLS map 仍无 LDAP DN Equal/属性重排、DC 后缀；其余 P0 未完成；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
+
 ### S73
 
 - 上游：`server/monitor.go` 的 `ConnInfo` TLS 字段与 `fill`；仅 `handshakeComplete` 且底层连接为 `*tls.Conn` 时读取 `ConnectionState()`；`tlsVersion`/`tls.CipherSuiteName`；`auth && len(cs.PeerCertificates)>0` 才调用 `makePeerCerts`（SPKI 与完整 DER 的 SHA-256 小写 hex、`Subject.String()`）；`TLSFirst` 来自 `didTLSFirst`。`saveClosedClient` 以 `fill(..., false)` 建立关闭快照，故关闭记录无 peer 证书链。
@@ -938,7 +948,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - 验证：`tests/websocket.rs` 新增 `connz_tls_fields_match_reference_nats_server`（allow_non_tls、verify optional、handshake_first auto；普通 TLS alice、TLS-first bob、明文；3 events 与官方 nats-server v2.15.4 进程一致，关闭记录不输出证书链）；WebSocket 38→39、总 469、ref 315/915；原生 Windows 全量通过，使用全新干净 TEMP/TMP，无 WSL/Kiri。
 - 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.438.0`（4,247,552 字节）。
 - 托管CI：最终 `main` run 52222574616 与标签 `v0.438.0` run 52222580288 均成功（原生 Windows，无 WSL/Kiri）。
-- 明确差异：只覆盖 rustls TLS1.2/1.3 与 9 个受限套件；WebSocket TLS 字段未单独差分且 `tls_first` 固定 false；`subject` 仅 CN 差分，多 RDN/未知 OID 的 Go `pkix.Name.String()` 顺序与转义未对齐；无 name_tag/account/mqtt_client/filter_subject/jwt；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
+- 明确差异：只覆盖 rustls TLS1.2/1.3 与 9 个受限套件；WebSocket TLS 字段未单独差分且 `tls_first` 固定 false；S73 当时 `subject` 仅 CN 差分，多 RDN/未知 OID 的 Go `pkix.Name.String()` 顺序与转义后续由 S74 补齐；无 name_tag/account/mqtt_client/filter_subject/jwt；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
 
 ### S72
 
@@ -970,9 +980,9 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - 明确差异：只实现 CLIENT 策略；无 route/leaf/gateway 默认 retry、`isSlowConsumer` 恢复日志、TLS 握手写超时短路、account slow stats、stall gate、其他 listener 写超时；真实 socket 差分验证 retry 最终零进展关闭，有进展保持连接由确定性单测覆盖；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
 
 |---|---|
-| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.438.0`；`VERSION` 文件同步为 `0.438.0` |
+| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.439.0`；`VERSION` 文件同步为 `0.439.0` |
 | 上游目标版本 | `TARGET_NATS_VERSION="2.15.4"`，`INFO.version="2.15.4"` |
-| Git 标签 | `v0.438.0`（v0.1.0 至 v0.437.0 历史标签保留） |
+| Git 标签 | `v0.439.0`（v0.1.0 至 v0.438.0 历史标签保留） |
 | 变更记录 | [CHANGELOG.md](../CHANGELOG.md) |
 | 文档同步检查 | `scripts/check-version.sh` 校验 Cargo/VERSION/CHANGELOG/文档存在同一版本 |
 | 干净环境证据 | [verification.md](verification.md)；`artifacts/verification/v0.54.0/`；旧版本证据保留于各自版本目录 |
@@ -2347,4 +2357,5 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S71 图表补充（v0.436.0 slow_consumer_stats）**：新增 [S71 slow_consumer_stats 分类型统计](scenarios/S71-slow-consumer-stats.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 70→71、图 350→355；真实新增 websocket 集成 1。
 - **S72 图表补充（v0.437.0 Connz RTT/sort=rtt）**：新增 [S72 Connz RTT 与 sort=rtt](scenarios/S72-connz-rtt.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 71→72、图 355→360；真实新增 websocket 集成 1、lib 单测 1。
 - **S73 图表补充（v0.438.0 Connz TLS 元数据）**：新增 [S73 Connz TLS 元数据与 peer 证书](scenarios/S73-connz-tls-metadata.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 72→73、图 360→365；真实新增 websocket 集成 1。
-- **当前验证基线**：`nats-rs 0.438.0`；Rust 总 **469 passed / 0 failed**；参考差分 **315 passed / 0 failed，915 normalized events**（raw2 + official async-nats 313，S40–S325、S47–S73）；73 场景 / 365 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 52222574616 与标签 `v0.438.0` run 52222580288 均成功；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。
+- **S74 图表补充（v0.439.0 Go RDN subject 字符串）**：新增 [S74 Go RDN subject 字符串](scenarios/S74-go-rdn-subject-formatting.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 73→74、图 365→370；真实新增 websocket 集成 1、lib 单测 1。
+- **当前验证基线**：`nats-rs 0.439.0`；Rust 总 **471 passed / 0 failed**；参考差分 **316 passed / 0 failed，917 normalized events**（raw2 + official async-nats 314，S40–S325、S47–S74）；74 场景 / 370 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI 记录在版本结果后补录；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。

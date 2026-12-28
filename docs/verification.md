@@ -3,6 +3,15 @@
 验证日期：2026-12-28（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.439.0（Go RDN subject 字符串对齐，S74）
+
+- 代码：`tls::go_name_string` 按 Go `pkix.Name` 规则归并和排序 RDN，`go_escape_rdn_value` 执行 RFC2253 转义，`go_subject_string` 用于 `/connz` 的 `tls_peer_certs[].subject`（保留未知字符串属性），`go_rdn_sequence_string` 用于 `authenticate_tls_map` 用户名候选（按 `Subject.ToRDNSequence().String()` 排除未知属性）；覆盖 C/ST/L/STREET/POSTALCODE/O/OU/CN/SERIALNUMBER、多值 `+`、CN/SERIALNUMBER 末值及 UTF8/Printable/IA5/Numeric/T61/BMPString 值。
+- 测试：`tests/websocket.rs` 新增 `connz_tls_peer_subject_matches_reference_nats_server`（verify_and_map；complex 证书乱序含九类标准 RDN、特殊字符/尾随空格、两个未知 OID；alice 走 email SAN；2 events：auth=0、auth=1 与官方 nats-server v2.15.4 进程一致）；新增 lib 单测 `tls::tests::go_subject_string_orders_escapes_and_renders_unknown_rdns` 同时断言两种 Go 输出。
+- 环境：原生 Windows（rustc/cargo 1.101.0），无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；官方二进制由 Go 1.27.5 构建；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s471-runtime`。
+- 结果：库单元 69、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 40、main 0；总 **471 passed / 0 failed**；参考差分 **316 passed / 0 failed，917 normalized events**（raw2 + official async-nats 314，S40–S325、S47–S74）。fmt/clippy/release build 通过。
+- 证据：`artifacts/verification/v0.439.0/native-windows/`（all-rust-tests、fmt、clippy、release-build、native-environment）；本机 release 二进制 `nats-rs 0.439.0`（4,183,040 字节）。
+- 边界：仅字符串 RDN 值，未知 OID 的非字符串 ASN.1 值与畸形字符串拒绝路径未覆盖；复杂 subject 只在 TCP TLS 差分，WSS 复用同一解析函数但未单独差分；TLS map 仍无 LDAP DN Equal/属性重排与 domainComponent 后缀；未实现 name_tag/account/mqtt_client/filter_subject/jwt 等其余 Connz 字段；其余 P0 未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.438.0（Connz TLS 元数据与 peer 证书，S73）
 
 - 代码：`ClientShared` 以 `TlsConnInfo` 保存 rustls 协议版本、协商套件、完整 peer 证书链和 TLS-first；`capture_tls_info` 在 TLS accept 后读取 `ConnectionState`，普通 TLS、TLS-first 与 WebSocket TLS 入站路径均捕获；`go_cipher_suite_name` 映射 9 个受支持 AEAD 套件，`tls_peer_cert_info` 生成 subject、SPKI SHA-256 与证书 DER SHA-256 小写 hex；`connz_add_tls_fields` 在开放记录按 `auth` 与证书链条件投影，关闭记录保留版本/套件/TLS-first 但清除并不输出证书链；第一张证书继续供 `verify_and_map`/`pinned_certs` 使用。
@@ -11,7 +20,7 @@
 - 结果：库单元 68、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 39、main 0；总 **469 passed / 0 failed**；参考差分 **315 passed / 0 failed，915 normalized events**（raw2 + official async-nats 313，S40–S325、S47–S73）。fmt/clippy/release build 通过。
 - 证据：`artifacts/verification/v0.438.0/native-windows/`（all-rust-tests、fmt、clippy、release-build、native-environment）；本机 release 二进制 `nats-rs 0.438.0`（4,247,552 字节）。
 - 托管CI核验：原生 Windows `main` run 52222574616、标签 `v0.438.0` run 52222580288 均 `completed successfully`（无 WSL/Kiri）。
-- 边界：TLS 元数据实现覆盖 rustls TLS1.2/1.3 与 9 个受限套件；官方差分只使用 TCP 普通 TLS、TCP TLS-first 与明文，WebSocket TLS 字段未单独差分且其 `tls_first` 固定 false；`tls_peer_certs` 仅在开放且 `auth=1` 并有客户端证书时输出，关闭记录与官方一致不保留证书链；`subject` 仅 CN 差分，多 RDN/未知 OID 的 Go `pkix.Name.String()` 顺序与转义未对齐；未实现 name_tag/account/mqtt_client/filter_subject/jwt 等其余 Connz 字段；其余 P0 未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+- 边界：TLS 元数据实现覆盖 rustls TLS1.2/1.3 与 9 个受限套件；官方差分只使用 TCP 普通 TLS、TCP TLS-first 与明文，WebSocket TLS 字段未单独差分且其 `tls_first` 固定 false；`tls_peer_certs` 仅在开放且 `auth=1` 并有客户端证书时输出，关闭记录与官方一致不保留证书链；S73 当时 `subject` 仅 CN 差分，多 RDN/未知 OID 的 Go `pkix.Name.String()` 顺序与转义后续由 S74 补齐；未实现 name_tag/account/mqtt_client/filter_subject/jwt 等其余 Connz 字段；其余 P0 未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.437.0（Connz RTT 与 sort=rtt，S72）
 

@@ -4552,6 +4552,8 @@ struct TlsMapPki {
     bob_key: PathBuf,
     charlie_cert: PathBuf,
     charlie_key: PathBuf,
+    complex_cert: PathBuf,
+    complex_key: PathBuf,
 }
 
 fn write_tls_map_pki(directory: &Path) -> TlsMapPki {
@@ -4602,6 +4604,52 @@ fn write_tls_map_pki(directory: &Path) -> TlsMapPki {
     let (alice_cert, alice_key) = write_client("alice", "alice@example.com");
     let (bob_cert, bob_key) = write_client("bob", "bob@example.com");
     let (charlie_cert, charlie_key) = write_client("charlie", "charlie@example.com");
+
+    let complex_cert = directory.join("complex.pem");
+    let complex_key_path = directory.join("complex.key");
+    let complex_key = KeyPair::generate().unwrap();
+    let mut complex_params = CertificateParams::new(Vec::<String>::new()).unwrap();
+    complex_params
+        .distinguished_name
+        .push(DnType::CommonName, "alice-complex");
+    complex_params
+        .distinguished_name
+        .push(DnType::CountryName, "US");
+    complex_params
+        .distinguished_name
+        .push(DnType::CustomDnType(vec![1, 2, 3, 4, 5]), "custom-one");
+    complex_params
+        .distinguished_name
+        .push(DnType::OrganizationName, "NATS, \"Org\" + A\\B <x> ; #tag ");
+    complex_params
+        .distinguished_name
+        .push(DnType::CustomDnType(vec![2, 5, 4, 5]), "SN-123");
+    complex_params
+        .distinguished_name
+        .push(DnType::StateOrProvinceName, "State");
+    complex_params
+        .distinguished_name
+        .push(DnType::LocalityName, "City");
+    complex_params
+        .distinguished_name
+        .push(DnType::CustomDnType(vec![2, 5, 4, 9]), "Main Street");
+    complex_params
+        .distinguished_name
+        .push(DnType::CustomDnType(vec![2, 5, 4, 17]), "12345");
+    complex_params
+        .distinguished_name
+        .push(DnType::OrganizationalUnitName, "Unit");
+    complex_params
+        .distinguished_name
+        .push(DnType::CustomDnType(vec![1, 2, 3, 4, 6]), "custom-two");
+    complex_params.key_usages = vec![KeyUsagePurpose::DigitalSignature];
+    complex_params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ClientAuth];
+    let complex = complex_params
+        .signed_by(&complex_key, &ca_cert, &ca_key)
+        .unwrap();
+    std::fs::write(&complex_cert, complex.pem()).unwrap();
+    std::fs::write(&complex_key_path, complex_key.serialize_pem()).unwrap();
+
     TlsMapPki {
         ca: ca_path,
         server_cert,
@@ -4612,6 +4660,8 @@ fn write_tls_map_pki(directory: &Path) -> TlsMapPki {
         bob_key,
         charlie_cert,
         charlie_key,
+        complex_cert,
+        complex_key: complex_key_path,
     }
 }
 
@@ -7596,6 +7646,228 @@ tls {{
         );
     } else {
         eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping Connz TLS reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Upstream TLS-map auth uses `cert.Subject.ToRDNSequence().String()`, which
+/// excludes non-standard attributes, while `/connz` peer certs use
+/// `Subject.String()` and include them after the standard fields.
+const S74_COMPLEX_MAP_SUBJECT: &str = "SERIALNUMBER=SN-123,CN=alice-complex,OU=Unit,O=NATS\\, \\\"Org\\\" \\+ A\\\\B \\<x\\> \\; #tag\\ ,POSTALCODE=12345,STREET=Main Street,L=City,ST=State,C=US";
+
+async fn s74_tls_client(
+    port: u16,
+    name: &str,
+    root: &Path,
+    certificate: Option<(&Path, &Path)>,
+) -> async_nats::Client {
+    let mut options = async_nats::ConnectOptions::new()
+        .name(name)
+        .add_root_certificates(root.to_path_buf());
+    if let Some((certificate, key)) = certificate {
+        options = options.add_client_certificate(certificate.to_path_buf(), key.to_path_buf());
+    }
+    options
+        .connect(format!("tls://localhost:{port}"))
+        .await
+        .unwrap_or_else(|error| panic!("S74 TLS client {name} connects: {error}"))
+}
+
+fn s74_connz_view(payload: &Value) -> Vec<Value> {
+    let mut connections: Vec<&Value> = payload["connections"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|connection| {
+            connection["name"]
+                .as_str()
+                .is_some_and(|name| name.starts_with("s74-"))
+        })
+        .collect();
+    connections.sort_by(|left, right| {
+        left["name"]
+            .as_str()
+            .unwrap_or_default()
+            .cmp(right["name"].as_str().unwrap_or_default())
+    });
+    connections
+        .into_iter()
+        .map(|connection| {
+            json!({
+                "name": connection["name"],
+                "tls_version": connection.get("tls_version").cloned().unwrap_or(Value::Null),
+                "tls_cipher_suite": connection
+                    .get("tls_cipher_suite")
+                    .cloned()
+                    .unwrap_or(Value::Null),
+                "tls_peer_certs": connection
+                    .get("tls_peer_certs")
+                    .cloned()
+                    .unwrap_or(Value::Null),
+                "authorized_user": connection
+                    .get("authorized_user")
+                    .cloned()
+                    .unwrap_or(Value::Null),
+            })
+        })
+        .collect()
+}
+
+async fn s74_subject_scenario(tcp_port: u16, monitor_port: u16, pki: &TlsMapPki) -> Vec<Value> {
+    let complex = s74_tls_client(
+        tcp_port,
+        "s74-complex",
+        &pki.ca,
+        Some((&pki.complex_cert, &pki.complex_key)),
+    )
+    .await;
+    let alice = s74_tls_client(
+        tcp_port,
+        "s74-alice",
+        &pki.ca,
+        Some((&pki.alice_cert, &pki.alice_key)),
+    )
+    .await;
+    complex.flush().await.unwrap();
+    alice.flush().await.unwrap();
+
+    let _ = wait_connz_names_and_total(
+        monitor_port,
+        "/connz?auth=0&sort=cid",
+        &["s74-alice", "s74-complex"],
+        2,
+    )
+    .await;
+    let no_auth = http_json(monitor_port, "/connz?auth=0&sort=cid").await;
+    let auth = http_json(monitor_port, "/connz?auth=1&sort=cid").await;
+    vec![
+        json!({
+            "event": "connz_auth_0",
+            "connections": s74_connz_view(&no_auth),
+        }),
+        json!({
+            "event": "connz_auth_1",
+            "connections": s74_connz_view(&auth),
+        }),
+    ]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn connz_tls_peer_subject_matches_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!(
+            "connz-tls-subject-differential-{}",
+            std::process::id()
+        ));
+    std::fs::create_dir_all(&root).unwrap();
+    let directory = root.join("connz_tls_subject");
+    std::fs::create_dir_all(&directory).unwrap();
+    let pki = write_tls_map_pki(&directory);
+    let config_path = |path: &Path| path.to_string_lossy().replace('\\', "/");
+    let ca_text = config_path(&pki.ca);
+    let server_cert_text = config_path(&pki.server_cert);
+    let server_key_text = config_path(&pki.server_key);
+    let complex_user = serde_json::to_string(S74_COMPLEX_MAP_SUBJECT).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16| {
+        format!(
+            r#"host: "127.0.0.1"
+port: {tcp_port}
+http_port: {monitor_port}
+tls {{
+  cert_file: "{server_cert_text}"
+  key_file: "{server_key_text}"
+  ca_file: "{ca_text}"
+  verify_and_map: true
+}}
+authorization {{
+  users: [
+    {{ user: {complex_user}, allowed_connection_types: ["STANDARD"] }}
+    {{ user: "alice@example.com", allowed_connection_types: ["STANDARD"] }}
+  ]
+}}
+"#
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = directory.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port),
+    )
+    .unwrap();
+    let mut candidate_config = ServerConfig::default();
+    candidate_config
+        .load_config_file(&candidate_config_path)
+        .unwrap();
+    assert!(
+        candidate_config
+            .users
+            .iter()
+            .any(|user| user.username == S74_COMPLEX_MAP_SUBJECT),
+        "S74 complex subject user was not parsed intact: {:?}",
+        candidate_config
+            .users
+            .iter()
+            .map(|user| &user.username)
+            .collect::<Vec<_>>()
+    );
+    let candidate = Server::start(candidate_config)
+        .await
+        .expect("start candidate S74 server");
+    let candidate_events = s74_subject_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+        &pki,
+    )
+    .await;
+    candidate.shutdown().await;
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = directory.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: directory.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        reference_events =
+            s74_subject_scenario(reference_tcp_port, reference_monitor_port, &pki).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate Connz TLS peer subject differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping Connz TLS subject diff");
     }
     drop(reference_servers);
     let _ = std::fs::remove_dir_all(&root);

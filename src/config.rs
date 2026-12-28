@@ -9,6 +9,7 @@ use x509_parser::extensions::GeneralName;
 use crate::conf::{self, Value};
 use crate::nkey;
 use crate::subject::{filter_covers, is_valid_subject, subject_matches_filter};
+use crate::tls::go_rdn_sequence_string;
 
 /// Publish or subscribe permission lists for one user.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -890,7 +891,7 @@ impl ServerConfig {
                 }
             }
         }
-        let subject = certificate.subject().to_string();
+        let subject = go_rdn_sequence_string(certificate.subject());
         for identity in emails
             .into_iter()
             .chain(dns_names)

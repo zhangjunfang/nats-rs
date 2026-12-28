@@ -1,8 +1,16 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-28（Asia/Shanghai）
-评估基线：`nats-rs v0.438.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.439.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.439.0 状态更新：Go RDN subject 字符串对齐（S74）
+
+- **已实现**：`tls::go_name_string` 按 Go `pkix.Name` 规则将证书 RDN 归类为 C/ST/L/STREET/POSTALCODE/O/OU/CN/SERIALNUMBER，按 Go 固定顺序和 `+` 多值规则输出，并实现特殊字符、首尾空格与首字符 `#` 的 RFC2253 转义；`go_subject_string` 保留未知字符串属性供 `/connz` 的 `tls_peer_certs[].subject`，`go_rdn_sequence_string` 按 `Subject.ToRDNSequence().String()` 排除未知属性供 `verify_and_map` 用户名候选。标准属性支持 UTF8/Printable/IA5/Numeric/T61（Latin-1）与 BMPString 值；修复 TLS map 对多 RDN 标准字段的顺序/转义以及在 Connz 中未知字符串属性的 Go 表示。
+- **验证**：新增 `tests/websocket.rs` `connz_tls_peer_subject_matches_reference_nats_server`，配置 `verify_and_map` 与包含复杂证书 `ToRDNSequence` 用户名的 users；complex 证书以乱序包含全部九类标准 RDN、特殊字符/尾随空格、两个未知 OID，alice 使用 email SAN。官方 async-nats complex/alice 与官方 nats-server v2.15.4 进程 2 个 normalized events 一致：Connz subject 含末尾 `1.2.3.4.6=custom-two,1.2.3.4.5=custom-one`，而 TLS map `authorized_user` 为不含未知属性的标准 RDN 字符串；SPKI/证书摘要一致。新增 lib 单测同时断言 `pkix.Name.String` 与 `ToRDNSequence().String`。
+- **计数**：库单元 68→69；WebSocket 集成 39→40；总 Rust **471 passed / 0 failed**；参考差分 **316 passed / 0 failed，917 normalized events**（raw2 + official async-nats 314）；74 场景 / 370 图。原生 Windows 使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s471-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.439.0/`。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.439.0`（4,183,040 字节）。
+- **仍未达到 1.0**：仅字符串 RDN 值；未知 OID 的非字符串 ASN.1 值、畸形字符串拒绝路径未覆盖；Connz/TLS map 复杂 subject 仅 TCP TLS 差分，WSS 复用但未单独差分；TLS map 仍未实现 LDAP DN Equal/属性重排与 domainComponent 后缀；其余 Connz 字段（name_tag/account/mqtt_client/filter_subject/jwt）、TLS 1.0/1.1、CBC/insecure 套件、OCSP/CRL、曲线偏好、TLS 动态 reload、route/leaf/gateway/MQTT TLS 未完成；其余 P0 未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.438.0 状态更新：Connz TLS 元数据与 peer 证书（S73）
 
@@ -11,7 +19,7 @@
 - **计数**：库单元保持 68；WebSocket 集成 38→39；总 Rust **469 passed / 0 failed**；参考差分 **315 passed / 0 failed，915 normalized events**（raw2 + official async-nats 313）；73 场景 / 365 图。原生 Windows 使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s469-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.438.0/`。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.438.0`（4,247,552 字节）。
 - **托管CI**：`main` run 52222574616、标签 `v0.438.0` run 52222580288 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
-- **仍未达到 1.0**：TLS 元数据只覆盖 rustls TLS1.2/1.3 与 9 个受限套件；WebSocket TLS 字段未单独差分且其 `tls_first` 固定 false；`subject` 仅 CN 差分，多 RDN/未知 OID 的 Go `pkix.Name.String()` 顺序与转义未对齐；其余 Connz 字段（name_tag/account/mqtt_client/filter_subject/jwt）、TLS 1.0/1.1、CBC/insecure 套件、TLS 动态 reload、route/leaf/gateway/MQTT TLS 未完成；其余 P0 未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+- **仍未达到 1.0**：TLS 元数据只覆盖 rustls TLS1.2/1.3 与 9 个受限套件；WebSocket TLS 字段未单独差分且其 `tls_first` 固定 false；S73 当时 `subject` 仅 CN 差分，多 RDN/未知 OID 的 Go `pkix.Name.String()` 顺序与转义后续由 S74 补齐；其余 Connz 字段（name_tag/account/mqtt_client/filter_subject/jwt）、TLS 1.0/1.1、CBC/insecure 套件、TLS 动态 reload、route/leaf/gateway/MQTT TLS 未完成；其余 P0 未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.437.0 状态更新：Connz RTT 与 sort=rtt（S72）
 
