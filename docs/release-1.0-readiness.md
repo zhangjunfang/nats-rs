@@ -1,8 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-29（Asia/Shanghai）
-评估基线：`nats-rs v0.459.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.460.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.460.0 状态更新：JetStream `Nats-Expected-Stream` 与 `Nats-Expected-Last-Sequence`（S95）
+
+- **已实现**：`publish_client_message` 的 stream 预检查在 `publish_config` 中加入 `stream.last_seq`，使用 S94 过滤后的 `js_headers` 读取 `Nats-Expected-Stream` 与 `Nats-Expected-Last-Sequence`：前者非空且 != stream 名返回 400/10060/"expected stream does not match"；否则后者非空十进制解析值（失败回退 u64::MAX）与 `last_seq` 不等返回 400/10071/"wrong last sequence: {last_seq}"；`expected_rejection` 位于 rollup 后、discard-new 前，拒绝时回复 error 并直接 return，不存储、不推进序列。
+- **验证**：新增 websocket 官方差分 `jetstream_expected_stream_and_last_sequence_match_reference_nats_server`（S95 memory stream：普通发布 seq1；`expected_stream("S95")` 接受 seq2、`expected_stream("OTHER")` 10060；`expected_last_sequence(2)` 接受 seq3、再次 `expected_last_sequence(2)` 返回 10071 "wrong last sequence: 3"；最终 messages3/first1/last3；1 event 与官方一致）；lib 保持 75、WebSocket 60→61、总 498、ref 337/976（official 334 + raw3）、95 场景/475 图。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.460.0`（4,257,280 字节）。
+- **仍未达到 1.0**：仅单账户普通带 reply 发布的 `Nats-Expected-Stream` 与十进制 `Nats-Expected-Last-Sequence`；未实现 `Nats-Expected-Last-Msg-Id`、subject 扩展、incompatible-header 组合；旧 `Nats-Expected-Last-Subject-Sequence` 无 reply 语义仍未对齐；其余 limits 与其他 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.459.0 状态更新：JetStream 入站移除 `Nats-Request-Info` header（S94）
 

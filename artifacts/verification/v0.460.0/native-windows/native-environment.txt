@@ -1,0 +1,17 @@
+native Windows only; no WSL/Kiri
+date: 2026-12-29 Asia/Shanghai
+rustc: 
+rustc 1.101.0 (4fe83d837 2026-12-22)
+cargo: 
+cargo 1.101.0 (6b5fa4792 2026-12-16)
+official reference: nats-server v2.15.4 Windows exe SHA256 11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29
+candidate: nats-rs v0.460.0 (protocol target 2.15.4)
+clean runtime TEMP/TMP: F:\DSH-code\.tmp\native-s97-runtime
+test command: NATS_RS_REFERENCE_BIN=... NATS_RS_CANDIDATE_BIN=F:\DSH-code\nats-rs\target\debug\nats-rs.exe cargo test --all-targets --locked -- --test-threads=2
+reference differential: tests/reference_differential.rs 288 + tests/websocket.rs 48 + tests/nkey_auth.rs 1 = 337, 976 normalized events
+Rust total: 498 passed / 0 failed (lib75 auth6 core15 governance8 jetstream20 monitoring17 nkey5 ref288 tls3 websocket61 main0)
+S95 expected headers: publish_config tuple now carries stream.last_seq; publish_client_message reads filtered js_headers. Nats-Expected-Stream nonempty mismatch returns 400/10060/expected stream does not match; otherwise js_expected_u64_header parses Nats-Expected-Last-Sequence (empty absent, parse fallback u64::MAX) and mismatch with last_seq returns 400/10071/wrong last sequence: {last_seq}. expected_rejection sits after rollup validation and before discard-new; error replies return before js_store_message, so no store and no sequence advance.
+S95 test: websocket jetstream_expected_stream_and_last_sequence_match_reference_nats_server uses official async-nats PublishMessage::build().expected_stream/expected_last_sequence/send_publish on S95 memory stream. Normal publish seq1; expected_stream(S95) accepted seq2; expected_stream(OTHER) error 10060; expected_last_sequence(2) accepted seq3; expected_last_sequence(2) again with actual last_seq3 returns 10071 wrong last sequence: 3; final messages3 first_seq1 last_seq3. 1 normalized event equal to official.
+Boundaries: only single-account ordinary client publish with reply for Nats-Expected-Stream and decimal Nats-Expected-Last-Sequence on memory stream; no Nats-Expected-Last-Msg-Id, subject extension, incompatible-header combinations, sourced/mirror, cross-account, cluster proposals, atomic batch, file restart or trace; prior Nats-Expected-Last-Subject-Sequence no-reply mismatch semantics still not aligned; other limits and JetStream/P0/Connz/TLS/JWT/operator/multi-account/slow-consumer gaps remain; /varz.cpu remains 0; not complete nats-server v2.15.4 1:1 and not 1.0
+local release build: cargo build --release --locked passed; nats-rs.exe --version = nats-rs 0.460.0; size = 4,257,280 bytes
+hosted CI: pending

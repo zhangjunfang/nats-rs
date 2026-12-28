@@ -2,12 +2,12 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.459.0）
+## 已验证基线（v0.460.0）
 
-- Rust 测试 **497** 通过；参考差分 **336** 测试 / **975** normalized events；官方 async-nats harness **333** 个，S40–S325、S47–S94（另含 3 个 raw/进程 harness）。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
+- Rust 测试 **498** 通过；参考差分 **337** 测试 / **976** normalized events；官方 async-nats harness **334** 个，S40–S325、S47–S95（另含 3 个 raw/进程 harness）。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
 - v0.446.1 仅修正 S81 官方差分测试对运行时 `/varz.cpu` 的精确比较，改为 `cpu_is_number` 类型比较；生产代码、事件内容与计数不变。
 - 官方 reference 固定 nats-server v2.15.4 Windows 原生 exe，SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`。
-- 原生 Windows 干净证据在 `artifacts/verification/v0.459.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s96-runtime`；无 WSL/Kiri）。
+- 原生 Windows 干净证据在 `artifacts/verification/v0.460.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s97-runtime`；无 WSL/Kiri）。
 - **v0.458.1 测试稳定性补丁（S65）**：`closed_connz_raw_ring2` 读取 PONG 后 `shutdown()` 写半部发送 FIN、读取至服务端 EOF 后再 drop，避免 Windows 在未读接收数据时产生 RST 造成的关闭原因抖动；生产代码/事件/计数不变，S65 定向官方差分连续 10 次通过。
 - **v0.454.1 测试稳定性补丁（S65）**：ring-2 改用原始 TCP 客户端显式 CONNECT/SUB/PUB/PING、读取 MSG/PONG 后直接关闭且不发送 UNSUB，消除 async-nats `Subscriber::drop` 的 UNSUB/关闭竞争；生产代码、事件与计数不变（492/331/967、89 场景/445 图）。
 - v0.448.1 仅修复 S60 allow_responses max_two 差分的固定 inbox 订阅时序（生产代码、事件数量与计数不变）。
@@ -15,6 +15,13 @@
 - v0.413.1 仅修复 v0.413.0 托管 CI 暴露的既有 background push 持久化测试竞态（ack_wait 250ms→2s，快照轮询上限 10s→15s），生产代码不变；能力边界与 S48 里程碑相同。
 
 - v0.435.1 仅扩大既有 `allow_responses_permissions_match_reference_nats_server` 差分的 request_timeout、订阅/发布违规事件和观察等待窗口，事件内容与生产代码不变，用于消除托管 runner 时序抖动；能力边界与 S70 相同。
+
+### 里程碑（S95，JetStream 发布期望 header）
+
+- **目标**：补齐 `Nats-Expected-Stream` 与 `Nats-Expected-Last-Sequence` 校验，在失败时返回官方 10060/10071 错误且不存储。
+- **实现**：`publish_config` 增加 `stream.last_seq`；使用 S94 过滤后的 `js_headers`；`Nats-Expected-Stream` 非空且 != stream 名 → 400/10060/"expected stream does not match"；否则 `Nats-Expected-Last-Sequence` 非空十进制（`js_expected_u64_header`，解析失败回退 u64::MAX）与 last_seq 不等 → 400/10071/"wrong last sequence: {last_seq}"；`expected_rejection` 位于 rollup 后、discard-new 前。
+- **验证**：新增 websocket `jetstream_expected_stream_and_last_sequence_match_reference_nats_server`（S95 普通 seq1、expected_stream S95 接受 seq2、OTHER 10060、expected_last_sequence 2 接受 seq3、再次 expected_last_sequence 2 返回 10071 "wrong last sequence: 3"、状态 messages3/first1/last3；1 event）；lib 保持 75、WebSocket 60→61、总 498、ref 337/976（official 334 + raw3）、95 场景/475 图。
+- **边界**：仅单账户普通带 reply 发布的 `Nats-Expected-Stream` 与十进制 `Nats-Expected-Last-Sequence`；未实现 `Nats-Expected-Last-Msg-Id`、subject 扩展、incompatible-header 组合；旧 `Nats-Expected-Last-Subject-Sequence` 无 reply 语义仍未对齐；其余 limits/功能缺口未完成；`/varz.cpu` 仍 0；**1.0 未达到**。
 
 ### 里程碑（S94，JetStream 入站移除 `Nats-Request-Info` header）
 

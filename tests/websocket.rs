@@ -11438,6 +11438,202 @@ async fn jetstream_request_info_header_stripped_matches_reference_nats_server() 
     let _ = std::fs::remove_dir_all(&root);
 }
 
+async fn js_expected_publish_outcome(
+    jetstream: &async_nats::jetstream::Context,
+    subject: &str,
+    publish: async_nats::jetstream::message::PublishMessage,
+) -> Value {
+    match jetstream.send_publish(subject.to_owned(), publish).await {
+        Ok(ack) => match ack.await {
+            Ok(ack) => json!({"ok": true, "seq": ack.sequence, "error": ""}),
+            Err(error) => json!({"ok": false, "seq": 0, "error": error.to_string()}),
+        },
+        Err(error) => json!({"ok": false, "seq": 0, "error": format!("publish: {error}")}),
+    }
+}
+
+async fn s95_expected_headers_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let _ = monitor_port;
+    let client = async_nats::ConnectOptions::new()
+        .name("s95-expect")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S95 client connects");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let mut stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "S95".to_owned(),
+            subjects: vec!["s95.>".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S95 create stream");
+    let initial = js_publish_outcome(&jetstream, "s95.a", None, b"one").await;
+    let expected_stream_ok = js_expected_publish_outcome(
+        &jetstream,
+        "s95.a",
+        async_nats::jetstream::message::PublishMessage::build()
+            .expected_stream("S95")
+            .payload(Bytes::from_static(b"two")),
+    )
+    .await;
+    let expected_stream_wrong = js_expected_publish_outcome(
+        &jetstream,
+        "s95.a",
+        async_nats::jetstream::message::PublishMessage::build()
+            .expected_stream("OTHER")
+            .payload(Bytes::from_static(b"bad")),
+    )
+    .await;
+    let expected_last_seq_ok = js_expected_publish_outcome(
+        &jetstream,
+        "s95.a",
+        async_nats::jetstream::message::PublishMessage::build()
+            .expected_last_sequence(2)
+            .payload(Bytes::from_static(b"three")),
+    )
+    .await;
+    let expected_last_seq_wrong = js_expected_publish_outcome(
+        &jetstream,
+        "s95.a",
+        async_nats::jetstream::message::PublishMessage::build()
+            .expected_last_sequence(2)
+            .payload(Bytes::from_static(b"bad2")),
+    )
+    .await;
+    let info = stream
+        .info()
+        .await
+        .expect("official async-nats S95 stream info");
+    vec![json!({
+        "event": "expected_stream_and_last_sequence",
+        "initial": initial,
+        "expected_stream_ok": expected_stream_ok,
+        "expected_stream_wrong": expected_stream_wrong,
+        "expected_last_seq_ok": expected_last_seq_ok,
+        "expected_last_seq_wrong": expected_last_seq_wrong,
+        "state": {
+            "messages": info.state.messages,
+            "first_seq": info.state.first_sequence,
+            "last_seq": info.state.last_sequence,
+        },
+    })]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn jetstream_expected_stream_and_last_sequence_match_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-expected-headers-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S95 expected headers server");
+    let candidate_events = s95_expected_headers_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+    assert_eq!(candidate_events[0]["initial"]["seq"], json!(1));
+    assert_eq!(candidate_events[0]["expected_stream_ok"]["seq"], json!(2));
+    assert_eq!(
+        candidate_events[0]["expected_stream_wrong"]["ok"],
+        json!(false)
+    );
+    let stream_error = candidate_events[0]["expected_stream_wrong"]["error"]
+        .as_str()
+        .unwrap();
+    assert!(
+        stream_error.contains("expected stream does not match") && stream_error.contains("10060"),
+        "unexpected S95 expected_stream error: {stream_error}"
+    );
+    assert_eq!(candidate_events[0]["expected_last_seq_ok"]["seq"], json!(3));
+    assert_eq!(
+        candidate_events[0]["expected_last_seq_wrong"]["ok"],
+        json!(false)
+    );
+    let sequence_error = candidate_events[0]["expected_last_seq_wrong"]["error"]
+        .as_str()
+        .unwrap();
+    assert!(
+        sequence_error.contains("wrong last sequence: 3") && sequence_error.contains("10071"),
+        "unexpected S95 expected_last_sequence error: {sequence_error}"
+    );
+    assert_eq!(
+        candidate_events[0]["state"],
+        json!({"messages": 3, "first_seq": 1, "last_seq": 3})
+    );
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S95");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s95_expected_headers_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate expected-stream/last-sequence checks differ from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping expected-header reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s80_slow_consumer_log_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let mut events = Vec::new();
     let slow_stream = s68_slow_client(tcp_port, "s80-slow").await;

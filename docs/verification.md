@@ -3,6 +3,15 @@
 验证日期：2026-12-29（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.460.0（JetStream `Nats-Expected-Stream` 与 `Nats-Expected-Last-Sequence`，S95）
+
+- 代码：`publish_config` 元组新增 `stream.last_seq`；stream 预检查使用过滤后的 `js_headers`，`Nats-Expected-Stream` 非空且不等于 stream 名返回 400/10060/"expected stream does not match"；否则 `js_expected_u64_header` 读取 `Nats-Expected-Last-Sequence`（空值未设置，解析失败回退 u64::MAX），与 `last_seq` 不等返回 400/10071/"wrong last sequence: {last_seq}"；`expected_rejection` 在 rollup 后、discard-new 前拒绝且不存储、不推进序列。
+- 测试：新增 websocket 官方差分 `jetstream_expected_stream_and_last_sequence_match_reference_nats_server`（S95 普通发布 seq1；`expected_stream("S95")` 接受 seq2、`expected_stream("OTHER")` 10060；`expected_last_sequence(2)` 接受 seq3、再次 `expected_last_sequence(2)` 10071 "wrong last sequence: 3"；最终 messages3/first1/last3；1 event）。
+- 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s97-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
+- 结果：库单元 75、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 61、main 0；总 **498 passed / 0 failed**；参考差分 **337 passed / 0 failed，976 normalized events**（official async-nats 334 + raw3，S40–S325、S47–S95）。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.460.0`（4,257,280 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 边界：仅单账户普通带 reply 发布的 `Nats-Expected-Stream` 与十进制 `Nats-Expected-Last-Sequence`；未实现 `Nats-Expected-Last-Msg-Id`、subject 扩展、incompatible-header 组合；旧 `Nats-Expected-Last-Subject-Sequence` 无 reply 语义仍未对齐；其余缺口未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.459.0（JetStream 入站移除 `Nats-Request-Info` header，S94）
 
 - 代码：`publish_client_message` 的 JetStream 分支新增 `header_key_index` 与 `js_headers_without_request_info`（与 Go `getHeaderKeyIndex`/`removeHeaderIfPresent` 等价：精确 key、CRLF 前导、`:`、循环删行含 CRLF、剩余仅空 header line 返回 None、无匹配 `Cow::Borrowed`）；过滤后的 headers 用于 expected-last-subject-seq、rollup、`max_msg_size`（含 64KiB header 上限）、discard-new max_bytes、`Nats-Msg-Id` 去重与 `js_store_message`；核心 `publish_with_responders` 使用原始 headers。

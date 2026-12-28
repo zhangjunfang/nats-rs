@@ -9218,6 +9218,14 @@ fn js_header_value<'a>(headers: Option<&'a [u8]>, name: &str) -> Option<&'a str>
     None
 }
 
+fn js_expected_u64_header(headers: Option<&[u8]>, name: &str) -> Option<u64> {
+    let value = js_header_value(headers, name)?;
+    if value.is_empty() {
+        return None;
+    }
+    Some(value.parse::<u64>().unwrap_or(u64::MAX))
+}
+
 /// Mirrors upstream `getHeaderKeyIndex`: find an exact key line preceded by
 /// CRLF and followed by `:`. The relative-offset `< 2` check is intentionally
 /// preserved to match the Go implementation byte-for-byte.
@@ -9468,6 +9476,7 @@ fn publish_client_message(
                                     &message.data,
                                 )
                             }),
+                        stream.last_seq,
                     )
                 })
         });
@@ -9487,6 +9496,7 @@ fn publish_client_message(
             messages_bytes,
             subject_message_count,
             oldest_subject_record_size,
+            last_seq,
         )) = publish_config
         {
             let subject_at_limit =
@@ -9510,6 +9520,26 @@ fn publish_client_message(
                         }
                     }
                 };
+            let expected_rejection: Option<(i64, i64, String)> = if let Some(expected_stream) =
+                js_header_value(js_headers.as_deref(), "Nats-Expected-Stream")
+                    .filter(|value| !value.is_empty())
+            {
+                if expected_stream != stream_name {
+                    Some((400, 10060, "expected stream does not match".to_owned()))
+                } else {
+                    None
+                }
+            } else if let Some(expected_last) =
+                js_expected_u64_header(js_headers.as_deref(), "Nats-Expected-Last-Sequence")
+            {
+                if expected_last != last_seq {
+                    Some((400, 10071, format!("wrong last sequence: {last_seq}")))
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
             let header_len = js_headers.as_deref().map_or(0usize, <[u8]>::len);
             let rejection: Option<(i64, i64, String)> = if max_msg_size >= 0
                 && (header_len as u64 > max_msg_size as u64
@@ -9527,6 +9557,8 @@ fn publish_client_message(
                     "header size exceeds maximum allowed of 64k".to_owned(),
                 ))
             } else if let Some(rejection) = rollup_rejection {
+                Some(rejection)
+            } else if let Some(rejection) = expected_rejection {
                 Some(rejection)
             } else if discard == "new"
                 && discard_new_per_subject
