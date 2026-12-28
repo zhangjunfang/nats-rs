@@ -14,4 +14,4 @@ patch v0.458.1 S65 stability: tests/websocket.rs closed_connz_raw_ring2 reads PO
 S65 targeted run: closed_client_ring_and_connz_state_match_reference_nats_server passed 10 consecutive times before the full run.
 Boundaries: same as v0.458.0 (S93) and prior increments; only test stability patch; not complete nats-server v2.15.4 1:1 and not 1.0
 local release build: cargo build --release --locked passed; nats-rs.exe --version = nats-rs 0.458.1; size = 4,254,208 bytes
-hosted CI: pending
+hosted CI: main run 52400943877 and tag v0.458.1 run 52400951992 both success; native Windows runner, no WSL/Kiri

@@ -166,7 +166,8 @@ sequenceDiagram
   `shutdown()` 对写半部发送干净 FIN，并读取直到服务端关闭（EOF）后再 drop，
   避免 Windows 在仍有未读接收数据时 drop 产生 RST，导致关闭原因在
   `Read Error` 与 `Client Closed` 间抖动；生产代码、事件内容与计数不变，
-  S65 定向官方差分连续 10 次通过。
+  S65 定向官方差分连续 10 次通过；托管 CI `main` run 52400943877 与标签
+  `v0.458.1` run 52400951992 均成功。
 - 原生 Windows 全量测试使用全新工作区干净 TEMP/TMP
   `F:\DSH-code\.tmp\native-s458-runtime`，无 WSL/Kiri；结果：Rust
   **458 passed / 0 failed**，参考差分 **307 passed / 0 failed，852 normalized
