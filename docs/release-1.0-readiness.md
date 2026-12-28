@@ -10,6 +10,7 @@
 - **验证**：新增 `tests/websocket.rs` `slow_consumer_stats_by_type_match_reference_nats_server`。配置 `max_payload=max_pending=65536`；两个 `socket2` 慢读客户端接收缓冲 128 字节、读取 INFO/CONNECT/SUB slow/PING 的 PONG 后停止读取；官方 async-nats 0.53 发布者发送 256×64KiB；官方 nats-server v2.15.4 Windows 进程 6 个 normalized events 一致（初始四项全 0、publisher flush、slow_consumers=2 且 clients=2/其他 0、两个按 name 排序的关闭记录、慢客户端关闭后开放连接仅 publisher、重连成功）。
 - **计数**：库单元保持 67；WebSocket 集成 36→37；总 Rust **466 passed / 0 failed**；参考差分 **313 passed / 0 failed，908 normalized events**（raw2 + official async-nats 311）；71 场景 / 355 图。原生 Windows 使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s466-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.436.0/`。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.436.0`（4,235,264 字节）。
+- **托管CI**：`main` run 52213441434、标签 `v0.436.0` run 52213448786 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
 - **仍未达到 1.0**：只实现 CLIENT 的 clients 计数；routes/gateways/leafs 固定 0，未实现 route/gateway/leaf 连接类型、account slow stats、stall gate、其他 listener 慢消费者；其余 P0 未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.435.1 状态更新：CI 测试时序稳定化（无生产代码变化）

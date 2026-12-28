@@ -10,6 +10,7 @@
 - 环境：原生 Windows（rustc/cargo 1.101.0），无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s466-runtime`。
 - 结果：库单元 67、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 37、main 0；总 **466 passed / 0 failed**；参考差分 **313 passed / 0 failed，908 normalized events**（raw2 + official async-nats 311，S40–S325、S47–S71）。fmt/clippy/release build 通过。
 - 证据：`artifacts/verification/v0.436.0/native-windows/`（all-rust-tests、fmt、clippy、release-build、native-environment）；本机 release 二进制 `nats-rs 0.436.0`（4,235,264 字节）。
+- 托管CI核验：原生 Windows `main` run 52213441434、标签 `v0.436.0` run 52213448786 均 `completed successfully`（无 WSL/Kiri）。
 - 边界：只实现 CLIENT 真实计数，routes/gateways/leafs 固定 0；无 account slow stats、stall gate、其他 listener 慢消费者；其余 P0 未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.435.1（CI 测试时序稳定化，无生产代码变化）

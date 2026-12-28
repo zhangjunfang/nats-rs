@@ -935,6 +935,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - 图与说明：[S71-slow-consumer-stats.md](scenarios/S71-slow-consumer-stats.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
 - 验证：`tests/websocket.rs` 新增 `slow_consumer_stats_by_type_match_reference_nats_server`（max_payload=max_pending=65536；两个 socket2 慢读客户端接收缓冲 128；官方 async-nats 发送 256×64KiB；6 events：初始全 0、publisher flush、slow_consumers=2 且 clients=2/其他 0、两个按 name 排序的关闭记录、开放连接、重连；与官方 nats-server v2.15.4 进程一致）；WebSocket 36→37、总 466、ref 313/908；原生 Windows 全量通过，使用全新干净 TEMP/TMP，无 WSL/Kiri。
 - 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.436.0`（4,235,264 字节）。
+- 托管CI：最终 `main` run 52213441434 与标签 `v0.436.0` run 52213448786 均成功（原生 Windows，无 WSL/Kiri）。
 - 明确差异：仅 CLIENT 真实计数，routes/gateways/leafs 固定 0；无 account slow stats、stall gate、其他 listener 慢消费者；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
 
 ### S70
@@ -2322,4 +2323,4 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.435.1`（4,234,240 字节）；全量证据 `artifacts/verification/v0.435.1/`。
 - 托管CI：最终 `main` run 52209650615 与标签 `v0.435.1` run 52209658016 均成功（原生 Windows，无 WSL/Kiri）。
 - **S71 图表补充（v0.436.0 slow_consumer_stats）**：新增 [S71 slow_consumer_stats 分类型统计](scenarios/S71-slow-consumer-stats.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 70→71、图 350→355；真实新增 websocket 集成 1。
-- **当前验证基线**：`nats-rs 0.436.0`；Rust 总 **466 passed / 0 failed**；参考差分 **313 passed / 0 failed，908 normalized events**（raw2 + official async-nats 311，S40–S325、S47–S71）；71 场景 / 355 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI 结果在版本记录后补录；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。
+- **当前验证基线**：`nats-rs 0.436.0`；Rust 总 **466 passed / 0 failed**；参考差分 **313 passed / 0 failed，908 normalized events**（raw2 + official async-nats 311，S40–S325、S47–S71）；71 场景 / 355 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 52213441434 与标签 `v0.436.0` run 52213448786 均成功；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。
