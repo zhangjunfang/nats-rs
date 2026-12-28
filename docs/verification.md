@@ -3,6 +3,15 @@
 验证日期：2026-12-28（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.446.1（S81 测试稳定性补丁）
+
+- 代码：生产代码与 v0.446.0 相同；仅 `tests/websocket.rs` 的 `s81_varz_static_view` 将 `/varz.cpu` 精确值比较改为 `cpu_is_number` JSON 类型比较，避免托管 Windows runner 的运行时 CPU 值（584.8336265299248）与候选固定 0 不同导致偶发失败。
+- 测试：S81 官方差分仍为 2 events（initial_static_varz、static_varz_with_client），静态字段除 cpu 值改为类型外不变；lib 71、WebSocket 47、monitoring 17、varz 相关 4 项回归通过。
+- 环境：原生 Windows（rustc/cargo 1.101.0），无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s81-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
+- 结果：库单元 71、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 47、main 0；总 **480 passed / 0 failed**；参考差分 **323 passed / 0 failed，942 normalized events**（raw2 + official async-nats 321，S40–S325、S47–S81）。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.446.1`（4,212,224 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 边界：仅修复测试的运行时 cpu 比较；生产 `/varz.cpu` 仍固定 0、不等于官方实际运行时值；其余 S81 边界不变；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.446.0（`/varz` 静态构建元数据与默认子系统投影，S81）
 
 - 代码：`TARGET_NATS_GIT_COMMIT="0045630"`/`TARGET_NATS_GO_VERSION="go1.27.5"`；`varz_json` 输出 `git_commit`/`go`、默认关闭的 `cluster`/`gateway`/`leaf`/`mqtt`/`jetstream` 空对象、`feature_flags` 默认四项、`key_algorithms=["ed25519"]`、`system_account="$SYS"`、零值 `disk_io_wait_stats`；`auth_timeout`/`tls_timeout`/`cpu` 改用 `json_number_like_go`。

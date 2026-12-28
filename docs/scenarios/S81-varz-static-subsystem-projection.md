@@ -1,6 +1,6 @@
 # S81 `/varz` 静态构建元数据与默认子系统投影
 
-**范围**：v0.446.0。上游依据：`server/monitor.go:Varz()` 从 `ServerInfo` 复制
+**范围**：v0.446.1（v0.446.0 引入，v0.446.1 仅修正测试对运行时 `cpu` 的比较方式）。上游依据：`server/monitor.go:Varz()` 从 `ServerInfo` 复制
 `GitCommit` 与 `GoVersion`；`ClusterOptsVarz`、`GatewayOptsVarz`、
 `LeafNodeOptsVarz`、`MQTTOptsVarz`、`JetStreamVarz` 为非指针结构体，即使未配置也
 以 `{}` 出现在 JSON 中；`FeatureFlags` 来自 `opts.getMergedFeatureFlags()`，默认
@@ -121,15 +121,15 @@ sequenceDiagram
   1. `initial_static_varz`：比较 `version`/`proto`/`git_commit`/`go`/
      `cluster`/`gateway`/`leaf`/`mqtt`/`jetstream`/`feature_flags`/
      `key_algorithms`/`system_account`/`disk_io_wait_stats`/`auth_timeout`/
-     `tls_timeout`/`cpu`/`max_payload`/`max_control_line`；
+     `tls_timeout`/`cpu_is_number`/`max_payload`/`max_control_line`；`cpu` 只比较 JSON number 类型，不精确比较运行时值（官方为实际 CPU 时间、候选固定 0）；
   2. `static_varz_with_client`：官方 async-nats 客户端 `s81-varz` 连接后
      `connections=1`，上述静态字段保持不变。
 - 原生 Windows 全量测试使用全新工作区干净 TEMP/TMP
   `F:\DSH-code\.tmp\native-s81-runtime`，无 WSL/Kiri；结果：Rust
   **480 passed / 0 failed**，lib **71**，WebSocket **47**，参考差分
   **323 passed / 0 failed，942 normalized events**，81 场景 / 405 图。证据在
-  `artifacts/verification/v0.446.0/native-windows/`。
-- 本机 fmt/clippy/release 构建通过；release 二进制 `nats-rs 0.446.0`
+  `artifacts/verification/v0.446.1/native-windows/`。
+- 本机 fmt/clippy/release 构建通过；release 二进制 `nats-rs 0.446.1`
   （4,212,224 字节）。
 
 ## 7. 边界

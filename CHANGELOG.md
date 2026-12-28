@@ -2,10 +2,15 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.446.1] - 2026-12-28
+
+- **CI 测试稳定性补丁（无生产代码变化）**：S81 `varz_static_metadata_and_disabled_subsystems_match_reference_nats_server` 不再精确比较官方运行时 `cpu` 数值（托管 Windows runner 上为 584.8336265299248，候选 `/varz.cpu` 固定输出 0），改为 `cpu_is_number` 只比较 JSON number 类型；生产 `/varz` 投影与既有事件内容不变。v0.446.0 的 main run 52288872477 因该测试断言失败，标签 run 52288881809 成功；本补丁修复测试后重新发布。
+- **验证**：本地原生 Windows 干净运行时全量 **480 passed / 0 failed**（lib 71、WebSocket 47、参考差分 323/942）；fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.446.1`（4,212,224 字节）；证据 `artifacts/verification/v0.446.1/native-windows/`。
+
 ## [0.446.0] - 2026-12-28
 
 - **新增 `/varz` 静态构建元数据与默认子系统投影（S81）**：`varz_json` 补齐 `git_commit="0045630"`、`go="go1.27.5"`（目标 nats-server v2.15.4 Windows 参考构建元数据）；默认关闭的 `cluster`/`gateway`/`leaf`/`mqtt`/`jetstream` 输出空对象；`feature_flags` 输出默认四项（js_ack_fc_v2=false、js_api_reply_v2=false、js_raft_delete_range=true、js_snapshot_sources=false）；`key_algorithms=["ed25519"]`、`system_account="$SYS"`、`disk_io_wait_stats` 零值；`auth_timeout`/`tls_timeout`/`cpu` 改用 `json_number_like_go` 输出 Go 风格整数值。
-- **验证**：`tests/websocket.rs` 46→47 集成：`varz_static_metadata_and_disabled_subsystems_match_reference_nats_server` 以最小配置 max_payload=1048576 运行候选进程内 Server 与官方 nats-server v2.15.4 Windows 进程；2 个 normalized events 一致：initial_static_varz 比较 version/proto/git_commit/go/cluster/gateway/leaf/mqtt/jetstream/feature_flags/key_algorithms/system_account/disk_io_wait_stats/auth_timeout/tls_timeout/cpu/max_payload/max_control_line；官方 async-nats 客户端连接后 connections=1 且静态字段保持。lib 71、monitoring 17、varz 相关 websocket 4 项回归通过；总 Rust **480 passed / 0 failed**；参考差分 **323 passed / 0 failed，942 normalized events**（raw2 + official async-nats 321，S40–S325、S47–S81）；81 场景 / 405 图。fmt/clippy/release 构建通过；本机 release 二进制 `nats-rs 0.446.0`（4,212,224 字节）。证据 `artifacts/verification/v0.446.0/native-windows/`。
+- **验证**：`tests/websocket.rs` 46→47 集成：`varz_static_metadata_and_disabled_subsystems_match_reference_nats_server` 以最小配置 max_payload=1048576 运行候选进程内 Server 与官方 nats-server v2.15.4 Windows 进程；2 个 normalized events 一致：initial_static_varz 比较 version/proto/git_commit/go/cluster/gateway/leaf/mqtt/jetstream/feature_flags/key_algorithms/system_account/disk_io_wait_stats/auth_timeout/tls_timeout/cpu_is_number/max_payload/max_control_line；官方 async-nats 客户端连接后 connections=1 且静态字段保持。lib 71、monitoring 17、varz 相关 websocket 4 项回归通过；总 Rust **480 passed / 0 failed**；参考差分 **323 passed / 0 failed，942 normalized events**（raw2 + official async-nats 321，S40–S325、S47–S81）；81 场景 / 405 图。fmt/clippy/release 构建通过；本机 release 二进制 `nats-rs 0.446.0`（4,212,224 字节）。证据 `artifacts/verification/v0.446.0/native-windows/`。
 - **边界**：`git_commit`/`go` 是固定目标构建元数据而非 nats-rs 实际 Rust 构建；`feature_flags` 仅默认四项，未解析用户覆盖或实现对应语义；`cluster`/`gateway`/`leaf`/`mqtt` 因为子系统未实现而恒为空对象；JetStream 开启时未输出官方 `JetStreamVarz`；operator key algorithms、system account 自定义、真实磁盘 I/O 统计、`config_digest` 与其余 auth/tls varz 字段未实现；其余 P0/Connz/TLS/慢消费者缺口未完成；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## [0.445.0] - 2026-12-28

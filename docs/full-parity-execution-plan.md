@@ -2,9 +2,10 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.446.0）
+## 已验证基线（v0.446.1）
 
 - Rust 测试 **480** 通过；参考差分 **323** 测试 / **942** normalized events；官方 async-nats harness **321** 个，S40–S325、S47–S81。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
+- v0.446.1 仅修正 S81 官方差分测试对运行时 `/varz.cpu` 的精确比较，改为 `cpu_is_number` 类型比较；生产代码、事件内容与计数不变。
 - 官方 reference 固定 nats-server v2.15.4 Windows 原生 exe，SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`。
 - 原生 Windows 干净证据在 `artifacts/verification/v0.446.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s81-runtime`；无 WSL/Kiri）。
 - v0.440.1 仅扩大 S65/monitor 差分等待窗口（10s→30s）并改进 CI 失败注解提取，生产代码、测试事件与计数不变；用于修复托管 Windows runner 上 S65 既有测试偶发超时。

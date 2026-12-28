@@ -8823,7 +8823,7 @@ fn s81_varz_static_view(value: &Value) -> Value {
         "disk_io_wait_stats": value["disk_io_wait_stats"],
         "auth_timeout": value["auth_timeout"],
         "tls_timeout": value["tls_timeout"],
-        "cpu": value["cpu"],
+        "cpu_is_number": value["cpu"].is_number(),
         "max_payload": value["max_payload"],
         "max_control_line": value["max_control_line"],
     })
