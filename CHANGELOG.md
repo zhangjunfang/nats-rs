@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.433.0] - 2026-12-28
+
+- **新增 max_pending 与 slow consumer 检测（S68）**：`ServerConfig.max_pending`（默认 64MiB，配置 0 回落默认）与 `Server::start` 的 `max_payload > max_pending` 校验；`ClientShared` 新增 `pending_bytes`/`max_pending`/`session_close`/`slow_consumer` 与共享 `slow_consumers`；`ClientShared::send` 在 outbound 发送路径累计待写字节，超限回退当前块、标记 slow consumer、关闭会话并返回 false；`write_loop` 成功写入后递减；新增 `ClosedReason::SlowConsumerPendingBytes`。`/varz.max_pending` 投影配置、`/varz.slow_consumers` 投影检测计数，开放/关闭 `/connz.pending_bytes` 改为真实计数。新增 `socket2` test dev-dependency 用于受控慢读客户端。
+- **验证**：`tests/websocket.rs` 33→34 集成：`max_pending_and_slow_consumer_match_reference_nats_server` 使用 `max_payload=max_pending=65536`；socket2 慢读客户端接收缓冲 128 字节，读取 INFO/CONNECT/SUB slow/PING 的 PONG 后停止读取；官方 async-nats 0.53 发布者发送 256×64KiB；与官方 nats-server v2.15.4 Windows 进程 6 个 normalized events 一致（初始 varz、publisher flush、slow_consumers=1、关闭记录 Slow Consumer (Pending Bytes)/订阅、慢客户端关闭后开放连接仅 publisher、重连成功）。另断言 `max_payload > max_pending` 时启动返回 `InvalidInput` 与上游文案。库单元保持 66；总 Rust **462 passed / 0 failed**；参考差分 **310 passed / 0 failed，890 normalized events**（raw2 + official async-nats 308，S40–S325、S47–S68）；68 场景 / 340 图。fmt/clippy/release build 通过；全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s462-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.433.0/native-windows/`。
+- **边界**：只实现 `Slow Consumer (Pending Bytes)`；未实现 write_deadline/SlowConsumerWriteDeadline、stall gate、account slow stats、`/varz.slow_consumer_stats`、route/leaf/gateway/MQTT 慢消费者；`pending_bytes` 为 outbound channel 近似时序；其余 P0 仍未完成；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.432.0] - 2026-12-28
 
 - **新增 TLS cipher_suites 配置与协商（S67）**：新增 `TlsCipherSuite` 9 个 rustls AEAD 枚举（3 个 TLS1.3、6 个 TLS1.2 AEAD）与 `TlsConfig.cipher_suites`/`allow_insecure_cipher_suites`；`parse_tls_block` 精确匹配上游名称，空列表/未知/非字符串/CBC/insecure 校验；`go_ordered_ring_cipher_suites` 将 TLS1.3 与支持的 TLS1.2 AEAD 按 Go AES-GCM 偏好排序，配置时只过滤 TLS1.2、保留全部 TLS1.3 默认套件；`ServerConfig.ignore_client_order=true` 对齐 Go 服务端忽略客户端 cipher 顺序的行为；`websocket.tls` 复用同一 builder。

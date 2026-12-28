@@ -3,6 +3,15 @@
 验证日期：2026-12-28（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.433.0（max_pending 与 slow consumer 检测，S68）
+
+- 代码：`ServerConfig.max_pending`（默认 64MiB、配置 0 回落默认）；`Server::start` 的 `max_payload > max_pending` 校验；`ClientShared` 的 `pending_bytes`/`max_pending`/`session_close`/`slow_consumer`/`slow_consumers`；`ClientShared::send` 与 `write_loop` 的 outbound 计数；`ClosedReason::SlowConsumerPendingBytes`；`/varz.max_pending`/`slow_consumers` 与真实 `/connz.pending_bytes`；`socket2` test dev-dependency。
+- 测试：`tests/websocket.rs` 新增 `max_pending_and_slow_consumer_match_reference_nats_server`。`max_payload=max_pending=65536`，socket2 慢读客户端接收缓冲 128 字节，读取 INFO/CONNECT/SUB slow/PING 的 PONG 后停止读取；官方 async-nats 0.53 发布者发送 256×64KiB；官方 nats-server v2.15.4 Windows 进程 6 个 normalized events 一致（初始 varz、publisher flush、slow_consumers=1、关闭记录 Slow Consumer (Pending Bytes)/订阅、慢客户端关闭后开放连接、重连成功）；另断言 `max_payload > max_pending` 启动返回 InvalidInput。
+- 环境：原生 Windows（rustc/cargo 1.101.0），无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s462-runtime`。
+- 结果：库单元 66、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 34、main 0；总 **462 passed / 0 failed**；参考差分 **310 passed / 0 failed，890 normalized events**（raw2 + official async-nats 308，S40–S325、S47–S68）。fmt/clippy/release build 通过。
+- 证据：`artifacts/verification/v0.433.0/native-windows/`（all-rust-tests、fmt、clippy、release-build、native-environment）。
+- 边界：只实现 Pending Bytes 路径；无 write_deadline/SlowConsumerWriteDeadline、stall gate、account slow stats、route/leaf/gateway/MQTT 慢消费者；pending_bytes 为 outbound channel 近似时序；其余 P0 未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.432.0（TLS cipher_suites 配置与协商，S67）
 
 - 代码：`TlsCipherSuite` 9 个 rustls AEAD 枚举；`TlsConfig.cipher_suites`/`allow_insecure_cipher_suites`；`parse_tls_block` 名称精确解析、空列表/未知/非字符串/CBC/insecure 校验；`go_ordered_ring_cipher_suites` 与 provider TLS1.2 过滤；`ServerConfig.ignore_client_order=true`；`websocket.tls` 复用 builder。

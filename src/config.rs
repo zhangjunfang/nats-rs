@@ -400,6 +400,9 @@ pub struct ServerConfig {
     pub port: u16,
     pub server_name: Option<String>,
     pub max_payload: usize,
+    /// Upstream `max_pending`: maximum pending outbound bytes per client
+    /// (default 64 MiB; configured zero uses the default).
+    pub max_pending: i64,
     pub max_control_line: usize,
     pub max_connect_line: usize,
     /// Mirrors upstream `MaxConn`: a negative value rejects every client.
@@ -443,6 +446,7 @@ impl Default for ServerConfig {
             port: 4222,
             server_name: None,
             max_payload: 1024 * 1024,
+            max_pending: 64 * 1024 * 1024,
             max_control_line: 4096,
             max_connect_line: 4096,
             max_connections: 64 * 1024,
@@ -1094,6 +1098,10 @@ impl ServerConfig {
                 }
                 "server_name" => self.server_name = Some(expect_string(value, key)?),
                 "max_payload" => self.max_payload = expect_non_negative(value, key)?,
+                "max_pending" => {
+                    let limit = expect_i64(value, key)?;
+                    self.max_pending = if limit == 0 { 64 * 1024 * 1024 } else { limit };
+                }
                 "max_control_line" => {
                     self.max_control_line = expect_non_negative(value, key)?;
                 }
@@ -1881,6 +1889,7 @@ mod tests {
     #[test]
     fn defaults_match_upstream_governance_values() {
         let config = ServerConfig::default();
+        assert_eq!(config.max_pending, 64 * 1024 * 1024);
         assert_eq!(config.max_connections, 65_536);
         assert_eq!(config.max_closed_clients, 10_000);
         assert_eq!(config.max_subscriptions, None);
@@ -1907,6 +1916,7 @@ mod tests {
                 ping_interval: "120ms"
                 ping_max: 4
                 max_payload: 2048
+                max_pending: 4096
                 max_control_line: 8192
                 max_connect_line: 32768
                 allow_non_tls: true
@@ -1932,6 +1942,7 @@ mod tests {
         assert_eq!(config.ping_interval, Duration::from_millis(120));
         assert_eq!(config.max_pings_out, 4);
         assert_eq!(config.max_payload, 2048);
+        assert_eq!(config.max_pending, 4096);
         assert_eq!(config.max_control_line, 8192);
         assert_eq!(config.max_connect_line, 32768);
         assert!(config.allow_non_tls);
@@ -1956,11 +1967,12 @@ mod tests {
         let mut config = ServerConfig::default();
         config
             .apply_config_text(
-                "max_connections: 0\nmax_closed_clients: 0\nmax_subscriptions: 0\nping_interval: \"0s\"\nping_max: 0\n",
+                "max_connections: 0\nmax_closed_clients: 0\nmax_pending: 0\nmax_subscriptions: 0\nping_interval: \"0s\"\nping_max: 0\n",
             )
             .unwrap();
         assert_eq!(config.max_connections, -1);
         assert_eq!(config.max_closed_clients, 10_000);
+        assert_eq!(config.max_pending, 64 * 1024 * 1024);
         assert_eq!(config.max_subscriptions, None);
         assert_eq!(config.ping_interval, Duration::from_secs(120));
         assert_eq!(config.max_pings_out, 2);

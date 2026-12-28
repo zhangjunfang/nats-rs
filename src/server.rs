@@ -76,6 +76,18 @@ impl RunningServer {
         if config.max_connections == 0 {
             config.max_connections = 64 * 1024;
         }
+        if config.max_pending == 0 {
+            config.max_pending = 64 * 1024 * 1024;
+        }
+        if config.max_payload as i64 > config.max_pending {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!(
+                    "max_payload ({}) cannot be higher than max_pending ({})",
+                    config.max_payload, config.max_pending
+                ),
+            ));
+        }
         if let Some(name) = config.server_name.as_deref() {
             if name.chars().any(char::is_whitespace) {
                 return Err(io::Error::new(
@@ -193,6 +205,7 @@ impl RunningServer {
             start_wall: SystemTime::now(),
             monitor_addr,
             websocket_addr,
+            slow_consumers: Arc::new(AtomicU64::new(0)),
             http_req_stats: Mutex::new(HashMap::new()),
         });
         let (shutdown_tx, shutdown_rx) = watch::channel(false);
@@ -375,6 +388,7 @@ struct ServerShared {
     start_wall: SystemTime,
     monitor_addr: Option<SocketAddr>,
     websocket_addr: Option<SocketAddr>,
+    slow_consumers: Arc<AtomicU64>,
     http_req_stats: Mutex<HashMap<String, u64>>,
 }
 
@@ -565,6 +579,7 @@ enum ClosedReason {
     WriteError,
     ReadError,
     StaleConnection,
+    SlowConsumerPendingBytes,
     ProtocolViolation,
     BadClientProtocolVersion,
     MaxConnectionsExceeded,
@@ -584,6 +599,7 @@ impl ClosedReason {
             Self::WriteError => "Write Error",
             Self::ReadError => "Read Error",
             Self::StaleConnection => "Stale Connection",
+            Self::SlowConsumerPendingBytes => "Slow Consumer (Pending Bytes)",
             Self::ProtocolViolation => "Protocol Violation",
             Self::BadClientProtocolVersion => "Bad Client Protocol Version",
             Self::MaxConnectionsExceeded => "Maximum Connections Exceeded",
@@ -627,6 +643,7 @@ struct ClosedClientRecord {
     version: Option<String>,
     authorized_user: Option<String>,
     subscriptions: Vec<ClientSubscriptionSnapshot>,
+    pending_bytes: u64,
 }
 
 impl ClosedClientRecord {
@@ -671,6 +688,7 @@ impl ClosedClientRecord {
             version: meta.version.filter(|value| !value.is_empty()),
             authorized_user: client.raw_auth_user(),
             subscriptions,
+            pending_bytes: client.pending_bytes.load(Ordering::Relaxed),
         }
     }
 }
@@ -1330,6 +1348,11 @@ struct ClientShared {
     id: u64,
     peer: SocketAddr,
     tx: mpsc::UnboundedSender<Bytes>,
+    pending_bytes: Arc<AtomicU64>,
+    max_pending: i64,
+    session_close: watch::Sender<bool>,
+    slow_consumer: AtomicBool,
+    slow_consumers: Arc<AtomicU64>,
     verbose: AtomicBool,
     pedantic: AtomicBool,
     echo: AtomicBool,
@@ -1370,13 +1393,21 @@ impl ClientShared {
         tx: mpsc::UnboundedSender<Bytes>,
         nonce: Option<String>,
         is_websocket: bool,
+        max_pending: i64,
+        slow_consumers: Arc<AtomicU64>,
     ) -> Self {
         // `defaultOpts` in nats-server v2.15.4 is
         // ClientOpts{Verbose:true, Pedantic:true, Echo:true}.
+        let (session_close, _) = watch::channel(false);
         Self {
             id,
             peer,
             tx,
+            pending_bytes: Arc::new(AtomicU64::new(0)),
+            max_pending,
+            session_close,
+            slow_consumer: AtomicBool::new(false),
+            slow_consumers,
             verbose: AtomicBool::new(true),
             pedantic: AtomicBool::new(true),
             echo: AtomicBool::new(true),
@@ -1402,6 +1433,33 @@ impl ClientShared {
             peer_certificate: Mutex::new(None),
             permissions: Mutex::new(PermissionState::default()),
             authorized_user: Mutex::new(None),
+        }
+    }
+
+    fn send(&self, data: Bytes) -> bool {
+        if self.slow_consumer.load(Ordering::Relaxed) {
+            return false;
+        }
+        let size = data.len() as u64;
+        let pending = self.pending_bytes.fetch_add(size, Ordering::Relaxed) + size;
+        if self.max_pending <= 0 || pending > self.max_pending as u64 {
+            // Upstream subtracts the rejected chunk before closing, so pending
+            // bytes do not include the message that tripped MaxPending.
+            self.pending_bytes.fetch_sub(size, Ordering::Relaxed);
+            self.mark_slow_consumer();
+            return false;
+        }
+        if self.tx.send(data).is_err() {
+            self.pending_bytes.fetch_sub(size, Ordering::Relaxed);
+            return false;
+        }
+        true
+    }
+
+    fn mark_slow_consumer(&self) {
+        if !self.slow_consumer.swap(true, Ordering::AcqRel) {
+            self.slow_consumers.fetch_add(1, Ordering::Relaxed);
+            let _ = self.session_close.send(true);
         }
     }
 
@@ -1831,7 +1889,15 @@ fn register_client(
     state.next_cid = state.next_cid.wrapping_add(1);
     state.total_connections = state.total_connections.saturating_add(1);
     let nonce = shared.config.requires_nonce().then(nkey::generate_nonce);
-    let client = Arc::new(ClientShared::new(cid, peer, tx, nonce, is_websocket));
+    let client = Arc::new(ClientShared::new(
+        cid,
+        peer,
+        tx,
+        nonce,
+        is_websocket,
+        shared.config.max_pending,
+        shared.slow_consumers.clone(),
+    ));
     let limit = shared.config.max_connections;
     let rejected = limit < 0 || (limit > 0 && state.clients.len() as i64 >= limit);
     if !rejected {
@@ -1946,13 +2012,16 @@ async fn websocket_client_task(
 }
 
 async fn write_loop<W: AsyncWrite + Send + Unpin + 'static>(
+    pending_bytes: Arc<AtomicU64>,
     mut writer: W,
     mut rx: mpsc::UnboundedReceiver<Bytes>,
 ) {
     while let Some(data) = rx.recv().await {
+        let size = data.len() as u64;
         if writer.write_all(&data).await.is_err() {
             break;
         }
+        pending_bytes.fetch_sub(size, Ordering::Relaxed);
     }
     let _ = writer.shutdown().await;
 }
@@ -2049,7 +2118,7 @@ async fn keepalive_task(
                     break;
                 }
                 client.ping_out.store(outstanding + 1, Ordering::Relaxed);
-                let _ = client.tx.send(Bytes::from_static(PING));
+                let _ = client.send(Bytes::from_static(PING));
             }
         }
     }
@@ -2234,13 +2303,13 @@ async fn run_client_session(
     pending_info: Option<Bytes>,
     websocket_session: Option<HashMap<String, String>>,
 ) {
+    let mut session_close_rx = client.session_close.subscribe();
     if let Some(info) = pending_info {
-        let _ = client.tx.send(info);
+        let _ = client.send(info);
     }
-    let mut writer = tokio::spawn(write_loop(write_half, rx));
+    let mut writer = tokio::spawn(write_loop(client.pending_bytes.clone(), write_half, rx));
     let mut reader = BufReader::with_capacity(8 * 1024, read_half);
     let max_line = shared.max_line_bytes();
-    let (session_close_tx, mut session_close_rx) = watch::channel(false);
     let is_websocket = websocket_session.is_some();
     let auth_required = if is_websocket {
         shared
@@ -2288,7 +2357,9 @@ async fn run_client_session(
                 break;
             }
             _ = session_close_rx.wait_for(|value| *value) => {
-                if client.stale_connection.load(Ordering::Relaxed) {
+                if client.slow_consumer.load(Ordering::Relaxed) {
+                    close_reason = ClosedReason::SlowConsumerPendingBytes;
+                } else if client.stale_connection.load(Ordering::Relaxed) {
                     close_reason = ClosedReason::StaleConnection;
                 }
                 break;
@@ -2387,9 +2458,9 @@ async fn run_client_session(
                 } else {
                     false
                 };
-                let _ = client.tx.send(Bytes::from_static(PONG));
+                let _ = client.send(Bytes::from_static(PONG));
                 if send_connect_info {
-                    let _ = client.tx.send(shared.info_bytes(
+                    let _ = client.send(shared.info_bytes(
                         cid,
                         &peer_ip,
                         true,
@@ -2482,7 +2553,7 @@ async fn run_client_session(
                     break;
                 }
                 if options.verbose {
-                    let _ = client.tx.send(Bytes::from_static(OK));
+                    let _ = client.send(Bytes::from_static(OK));
                 }
                 if let Some(previous) = keepalive.take() {
                     previous.abort();
@@ -2492,7 +2563,7 @@ async fn run_client_session(
                     client.clone(),
                     ping_interval,
                     shared.config.max_pings_out,
-                    session_close_tx.clone(),
+                    client.session_close.clone(),
                     session_close_rx.clone(),
                     shutdown.clone(),
                 )));
@@ -2534,7 +2605,7 @@ async fn run_client_session(
                 if duplicate {
                     drop(state);
                     if client.verbose.load(Ordering::Relaxed) {
-                        let _ = client.tx.send(Bytes::from_static(OK));
+                        let _ = client.send(Bytes::from_static(OK));
                     }
                     continue 'session;
                 }
@@ -2574,7 +2645,7 @@ async fn run_client_session(
                 js_trigger_push_for_subject(&mut state, &push_subject);
                 drop(state);
                 if client.verbose.load(Ordering::Relaxed) {
-                    let _ = client.tx.send(Bytes::from_static(OK));
+                    let _ = client.send(Bytes::from_static(OK));
                 }
             }
             Command::Unsub { sid, max } => {
@@ -2597,7 +2668,7 @@ async fn run_client_session(
                 }
                 let verbose = client.verbose.load(Ordering::Relaxed);
                 if verbose {
-                    let _ = client.tx.send(Bytes::from_static(OK));
+                    let _ = client.send(Bytes::from_static(OK));
                 }
                 if let Some(sub_id) = remove_id {
                     state.remove_sub(sub_id);
@@ -2626,7 +2697,9 @@ async fn run_client_session(
                             break;
                         }
                         PayloadResult::SessionClosed => {
-                            if client.stale_connection.load(Ordering::Relaxed) {
+                            if client.slow_consumer.load(Ordering::Relaxed) {
+                                close_reason = ClosedReason::SlowConsumerPendingBytes;
+                            } else if client.stale_connection.load(Ordering::Relaxed) {
                                 close_reason = ClosedReason::StaleConnection;
                             }
                             break;
@@ -2658,7 +2731,7 @@ async fn run_client_session(
                 let verbose = client.verbose.load(Ordering::Relaxed);
                 let mut state = lock_state(&shared.state);
                 if verbose {
-                    let _ = client.tx.send(Bytes::from_static(OK));
+                    let _ = client.send(Bytes::from_static(OK));
                 }
                 publish_client_message(
                     &shared,
@@ -2703,7 +2776,9 @@ async fn run_client_session(
                         break;
                     }
                     PayloadResult::SessionClosed => {
-                        if client.stale_connection.load(Ordering::Relaxed) {
+                        if client.slow_consumer.load(Ordering::Relaxed) {
+                            close_reason = ClosedReason::SlowConsumerPendingBytes;
+                        } else if client.stale_connection.load(Ordering::Relaxed) {
                             close_reason = ClosedReason::StaleConnection;
                         }
                         break;
@@ -2740,7 +2815,7 @@ async fn run_client_session(
                 let verbose = client.verbose.load(Ordering::Relaxed);
                 let mut state = lock_state(&shared.state);
                 if verbose {
-                    let _ = client.tx.send(Bytes::from_static(OK));
+                    let _ = client.send(Bytes::from_static(OK));
                 }
                 publish_client_message(
                     &shared,
@@ -2759,7 +2834,10 @@ async fn run_client_session(
         task.abort();
         let _ = task.await;
     }
-    if close_reason == ClosedReason::ClientClosed && client.stale_connection.load(Ordering::Relaxed)
+    if client.slow_consumer.load(Ordering::Relaxed) {
+        close_reason = ClosedReason::SlowConsumerPendingBytes;
+    } else if close_reason == ClosedReason::ClientClosed
+        && client.stale_connection.load(Ordering::Relaxed)
     {
         close_reason = ClosedReason::StaleConnection;
     }
@@ -2852,7 +2930,7 @@ async fn read_payload<R: AsyncRead + Unpin>(
 }
 
 fn send_error(client: &ClientShared, message: &str) {
-    let _ = client.tx.send(Bytes::from(format!("-ERR '{message}'\r\n")));
+    let _ = client.send(Bytes::from(format!("-ERR '{message}'\r\n")));
 }
 
 impl State {
@@ -3002,7 +3080,7 @@ impl State {
             payload,
         );
         let delivered_bytes = headers.map_or(0, |value| value.len() as u64) + payload.len() as u64;
-        if target.tx.send(frame).is_err() {
+        if !target.send(frame) {
             return false;
         }
         if let Some(reply) = reply {
@@ -3123,7 +3201,7 @@ impl State {
             ) {
                 if let Some(sid) = self.reply_sid(sender.id, reply) {
                     let frame = build_no_responders_frame(reply, &sid, subject);
-                    let _ = sender.tx.send(frame);
+                    let _ = sender.send(frame);
                 }
             }
         }
@@ -9601,7 +9679,7 @@ fn varz_json(shared: &ServerShared) -> Value {
     value["max_control_line"] = serde_json::json!(config.max_control_line);
     value["max_connect_line"] = serde_json::json!(config.max_connect_line);
     value["max_payload"] = serde_json::json!(config.max_payload);
-    value["max_pending"] = serde_json::json!(64 * 1024 * 1024u64);
+    value["max_pending"] = serde_json::json!(config.max_pending);
     value["websocket"] = websocket_varz_json(shared);
     value["tls_timeout"] = serde_json::json!(2.0);
     value["write_deadline"] = serde_json::json!(10_000_000_000u64);
@@ -9625,7 +9703,7 @@ fn varz_json(shared: &ServerShared) -> Value {
     value["out_bytes"] = serde_json::json!(state.stats.out_bytes);
     value["out_client_msgs"] = serde_json::json!(state.stats.out_client_msgs);
     value["out_client_bytes"] = serde_json::json!(state.stats.out_client_bytes);
-    value["slow_consumers"] = serde_json::json!(0);
+    value["slow_consumers"] = serde_json::json!(shared.slow_consumers.load(Ordering::Relaxed));
     value["stale_connections"] = serde_json::json!(0);
     value["stalled_clients"] = serde_json::json!(0);
     value["subscriptions"] = serde_json::json!(state.subs.len());
@@ -9810,6 +9888,7 @@ fn connz_open_entry(
     let out_msgs = client.out_msgs.load(Ordering::Relaxed);
     let in_bytes = client.in_bytes.load(Ordering::Relaxed);
     let out_bytes = client.out_bytes.load(Ordering::Relaxed);
+    let pending_bytes = client.pending_bytes.load(Ordering::Relaxed);
     let subscriptions = client_subscription_snapshots(state, client.id);
     let user = client.raw_auth_user();
     let uptime = now_instant.saturating_duration_since(client.start_instant);
@@ -9824,7 +9903,7 @@ fn connz_open_entry(
         "last_activity": format_rfc3339(last_wall),
         "uptime": format_duration_seconds(uptime),
         "idle": format_duration_seconds(idle),
-        "pending_bytes": 0,
+        "pending_bytes": pending_bytes,
         "in_msgs": in_msgs,
         "out_msgs": out_msgs,
         "in_bytes": in_bytes,
@@ -9852,7 +9931,7 @@ fn connz_open_entry(
         user,
         account: Some("$G"),
         subscriptions: subscriptions.len(),
-        pending_bytes: 0,
+        pending_bytes,
         in_msgs,
         out_msgs,
         in_bytes,
@@ -9885,7 +9964,7 @@ fn connz_closed_entry(
         "reason": record.reason,
         "uptime": format_duration_seconds(record.uptime),
         "idle": format_duration_seconds(record.idle),
-        "pending_bytes": 0,
+        "pending_bytes": record.pending_bytes,
         "in_msgs": record.in_msgs,
         "out_msgs": record.out_msgs,
         "in_bytes": record.in_bytes,
@@ -9913,7 +9992,7 @@ fn connz_closed_entry(
         user: record.authorized_user.clone(),
         account: None,
         subscriptions: record.subscriptions.len(),
-        pending_bytes: 0,
+        pending_bytes: record.pending_bytes,
         in_msgs: record.in_msgs,
         out_msgs: record.out_msgs,
         in_bytes: record.in_bytes,

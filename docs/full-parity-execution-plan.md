@@ -2,12 +2,19 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.432.0）
+## 已验证基线（v0.433.0）
 
-- Rust 测试 **461** 通过；参考差分 **309** 测试 / **884** normalized events；官方 async-nats harness **307** 个，S40–S325、S47–S67。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
+- Rust 测试 **462** 通过；参考差分 **310** 测试 / **890** normalized events；官方 async-nats harness **308** 个，S40–S325、S47–S68。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
 - 官方 reference 固定 nats-server v2.15.4 Windows 原生 exe，SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`。
-- 原生 Windows 干净证据在 `artifacts/verification/v0.432.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s461-runtime`；无 WSL/Kiri）。
+- 原生 Windows 干净证据在 `artifacts/verification/v0.433.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s462-runtime`；无 WSL/Kiri）。
 - v0.413.1 仅修复 v0.413.0 托管 CI 暴露的既有 background push 持久化测试竞态（ack_wait 250ms→2s，快照轮询上限 10s→15s），生产代码不变；能力边界与 S48 里程碑相同。
+
+### 里程碑（S68，max_pending 与 slow consumer 检测）
+
+- **目标**：实现 `max_pending` 默认/解析/启动校验（`max_payload <= max_pending`）、每客户端 outbound 待写字节计数、`Slow Consumer (Pending Bytes)` 关闭路径、`/varz` 计数与真实 `/connz.pending_bytes`；不实现 write_deadline、stall gate、account slow stats、route/leaf/gateway/MQTT 慢消费者。
+- **实现**：`ServerConfig.max_pending`；`ClientShared::{pending_bytes,max_pending,session_close,slow_consumer,slow_consumers}`；`ClientShared::send` 与 `write_loop` 递减；`ClosedReason::SlowConsumerPendingBytes`；`/varz.max_pending`/`slow_consumers`；开放/关闭 connz pending_bytes；`socket2` test dev-dependency。
+- **验证**：新增 1 个 websocket 集成（`max_payload=max_pending=65536`；官方 async-nats 发布者发送 256×64KiB，`socket2` 慢读客户端接收缓冲 128 字节；6 events：初始 varz、publisher flush、slow_consumers=1、关闭记录 reason/subscriptions、慢客户端关闭后开放连接、重连；与官方 nats-server v2.15.4 进程一致）；修复 `max_payload > max_pending` InvalidInput 断言；WebSocket 33→34，总 462、ref 310/890、68 场景/340 图。
+- **边界**：只实现 Pending Bytes 路径；无 write_deadline/SlowConsumerWriteDeadline、account slow stats、stall gate、route/leaf/gateway/MQTT 慢消费者；pending_bytes 为 outbound channel 近似时序；**1.0 未达到**。
 
 ### 里程碑（S67，TLS cipher_suites 配置与协商）
 
