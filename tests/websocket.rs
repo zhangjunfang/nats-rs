@@ -8223,3 +8223,175 @@ authorization {{
     drop(reference_servers);
     let _ = std::fs::remove_dir_all(&root);
 }
+
+async fn s77_stale_client(port: u16, name: &str) -> TcpStream {
+    let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, port))
+        .await
+        .expect("S77 raw TCP client connects");
+    let mut info = Vec::new();
+    loop {
+        let mut byte = [0u8; 1];
+        tokio::time::timeout(Duration::from_secs(3), stream.read_exact(&mut byte))
+            .await
+            .expect("S77 INFO timeout")
+            .expect("S77 INFO read");
+        info.push(byte[0]);
+        if info.ends_with(b"\r\n") {
+            break;
+        }
+    }
+    let connect = format!(
+        "CONNECT {{\"verbose\":false,\"pedantic\":false,\"user\":\"s77\",\"pass\":\"s77pw\",\"name\":\"{name}\"}}\r\n"
+    );
+    stream.write_all(connect.as_bytes()).await.unwrap();
+    // Never answer server PINGs; max_pings_out=2 must close this connection
+    // as Stale Connection after the third due ping.
+    stream
+}
+
+fn s77_closed_view(payload: &Value) -> Vec<Value> {
+    let mut connections: Vec<&Value> = payload["connections"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|connection| {
+            connection["name"]
+                .as_str()
+                .is_some_and(|name| name.starts_with("s77-"))
+        })
+        .collect();
+    connections.sort_by(|left, right| {
+        left["name"]
+            .as_str()
+            .unwrap_or_default()
+            .cmp(right["name"].as_str().unwrap_or_default())
+    });
+    connections
+        .into_iter()
+        .map(|connection| {
+            json!({
+                "name": connection["name"],
+                "reason": connection.get("reason").cloned().unwrap_or(Value::Null),
+            })
+        })
+        .collect()
+}
+
+async fn s77_stale_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let mut events = Vec::new();
+    let initial = http_json(monitor_port, "/varz").await;
+    events.push(json!({
+        "event": "initial_varz",
+        "stale_connections": initial["stale_connections"],
+        "stale_connection_stats": initial["stale_connection_stats"],
+    }));
+
+    let stale = s77_stale_client(tcp_port, "s77-stale").await;
+    let closed = wait_connz_names_and_total(
+        monitor_port,
+        "/connz?state=closed&user=s77&auth=1",
+        &["s77-stale"],
+        1,
+    )
+    .await;
+    let after = http_json(monitor_port, "/varz").await;
+    events.push(json!({
+        "event": "stale_closed",
+        "stale_connections": after["stale_connections"],
+        "stale_connection_stats": after["stale_connection_stats"],
+        "connections": s77_closed_view(&closed),
+    }));
+    drop(stale);
+    events
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stale_connection_stats_match_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!(
+            "stale-connection-stats-differential-{}",
+            std::process::id()
+        ));
+    std::fs::create_dir_all(&root).unwrap();
+    let directory = root.join("stale_stats");
+    std::fs::create_dir_all(&directory).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16| {
+        format!(
+            r#"host: "127.0.0.1"
+port: {tcp_port}
+http_port: {monitor_port}
+ping_interval: "100ms"
+ping_max: 2
+authorization {{ users: [ {{ user: "s77", password: "s77pw" }} ] }}
+"#
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = directory.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port),
+    )
+    .unwrap();
+    let mut candidate_config = ServerConfig::default();
+    candidate_config
+        .load_config_file(&candidate_config_path)
+        .unwrap();
+    let candidate = Server::start(candidate_config)
+        .await
+        .expect("start candidate S77 server");
+    let candidate_events = s77_stale_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = directory.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: directory.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        reference_events = s77_stale_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate stale-connection statistics differ from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping stale-connection reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}

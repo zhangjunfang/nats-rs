@@ -3,6 +3,15 @@
 验证日期：2026-12-28（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.442.0（Stale Connection 统计，S77）
+
+- 代码：`ServerShared.stale_connections`/`stale_connection_clients` 原子计数；`finalize_closed_client` 在 reason 为 `ClosedReason::StaleConnection` 时各加 1；`/varz` 输出真实 `stale_connections` 与 `stale_connection_stats {clients: 真实值, routes: 0, gateways: 0, leafs: 0}`。既有 keepalive 在 `ping_out + 1 > max_pings_out` 时发送 Stale Connection 并关闭。
+- 测试：`tests/websocket.rs` 新增 `stale_connection_stats_match_reference_nats_server`（ping_interval=100ms、ping_max=2；原始 TCP 客户端读 INFO、发送 CONNECT 后不回应 PING；2 events 与官方 nats-server v2.15.4 进程一致：初始 varz stale 全 0；第三次到期后 stale_connections=1、stats.clients=1/其他 0，关闭记录 reason=Stale Connection）；`cargo test --test governance` 的既有 keepalive 8 项回归通过。
+- 环境：原生 Windows（rustc/cargo 1.101.0），无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s476-runtime`。
+- 结果：库单元 71、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 43、main 0；总 **476 passed / 0 failed**；参考差分 **319 passed / 0 failed，925 normalized events**（raw2 + official async-nats 317，S40–S325、S47–S77）。fmt/clippy/release build 通过。
+- 证据：`artifacts/verification/v0.442.0/native-windows/`（all-rust-tests、fmt、clippy、release-build、native-environment）；本机 release 二进制 `nats-rs 0.442.0`（4,199,424 字节）。
+- 边界：仅已 CONNECT 的 CLIENT keepalive stale 路径；routes/gateways/leafs 固定 0；认证超时、读写错误、慢消费者不增加 stale；未提供 Go `NumStaleConnections*` API 或 `/events` 统计消息；差分只比较关闭原因与最终计数，不比较随机抖动下精确关闭时刻；其余慢消费者 P0 与 Connz 剩余字段未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.441.0（no_fast_producer_stall，S76）
 
 - 代码：`ServerConfig.no_fast_producer_stall` 默认 false，顶层严格布尔解析；`publish_with_responders`/`publish` 将配置作为 `drop_if_stalled` 传入 `State::deliver`，目标 `stall_snapshot()` 存在时在权限检查后返回 false，不构造/入队 frame、不增加 out 统计或 `stalls`/`stalled_clients`；队列组候选失败后继续下一成员。默认 false 路径保持 S75 的 plain psub 预检等待，true 路径跳过等待；`publish_internal_reply`/`deliver_js_message` 保持 false。

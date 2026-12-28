@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.441.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.442.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -152,6 +152,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 | S74 Go RDN subject 字符串 | `monitor.go:makePeerCerts` 的 `Subject.String()`；`auth.go:checkClientTLSCertSubject` 的 `Subject.ToRDNSequence().String()`；Go `pkix.Name.String`/`RDNSequence.String` 的固定顺序与转义 | `tls::go_name_string`、`go_escape_rdn_value`、`go_subject_string`、`go_rdn_sequence_string`、`tls_peer_cert_info`、`authenticate_tls_map` | `tests/websocket.rs` 40 集成（verify_and_map；complex 证书含九类标准 RDN/特殊字符/两个未知 OID，alice 走 email SAN；2 events 官方进程差分）；lib 单测断言两种 Go 输出 | 2 events 全一致：Connz 标准 RDN + 末尾未知字符串属性；TLS map 仅标准 RDN 并设置 authorized_user；SPKI/cert SHA-256 一致 | **部分对齐**：仅字符串 RDN；不覆盖非字符串未知 OID、畸形值、LDAP DN Equal/重排、DC 后缀、WSS 复杂 subject 差分；不是完整 1:1 |
 | S75 Fast producer stall gate | `client.go:stallClientMinDuration/stallClientMaxDuration/stallTotalAllowed`；`queueOutbound` 75% gate；`deliverMsg`/`stalledWait`；`flushOutbound` gate 关闭；`monitor.go` 的 `ConnInfo.Stalls`/`Varz.StalledClients`；`saveClosedClient` 快照 | `StallGate`（watch）、`ClientShared::{stalls,stalled_clients,maybe_open_stall_gate,maybe_close_stall_gate,close_stall_gate,stall_snapshot}`、`write_loop` gate 关闭、`State::psub_stall_targets`、`stall_fast_producer`、`connz`/`varz` 投影、`ClosedClientRecord.stalls` | `tests/websocket.rs` 41 集成（max_pending=64MiB、write_deadline=60s、socket2 慢客户端停止读取、880×64KiB；3 events 官方进程差分）；lib 阈值单测 | 3 events 全一致：初始 stalled_clients=0；发布后 slow_consumers=0、stalled_clients>0、慢消费者 stalls>0 且 pending>75%、发布者无；关闭慢消费者记录 stalls>0 | **部分对齐**：默认 CLIENT plain psub；no_fast_producer_stall 丢弃路径由 S76 补齐；队列组默认等待/JS 内部/system/route/leaf/gateway stall 未覆盖；等待在状态锁外、实际 publish 前，特定次数/计时/关闭竞态为近似；不是完整 1:1 |
 | S76 no_fast_producer_stall | `opts.go` 顶层 `NoFastProducerStall`；`client.go:deliverMsg` 对停滞目标返回 false、不 `stalledWait`；qsubs 下一候选 | `ServerConfig.no_fast_producer_stall`（默认 false/严格布尔）、`publish_with_responders`/`publish` 的 `drop_if_stalled`、`State::deliver` 的 `stall_snapshot()` 检查、CLIENT 普通/JetStream 原始发布传入、true 时跳过 session 预检等待 | `tests/websocket.rs` 42 集成（复用 S75 慢客户端场景、no_fast_producer_stall=true；3 events 官方进程差分）；lib 配置解析单测 | 3 events 全一致：初始 stalled_clients=0；发布后 stalled_clients=0、慢消费者 stalls 缺失/零、pending>75%、slow_consumers=0；关闭记录 stalls 缺失/零 | **部分对齐**：丢弃路径覆盖 CLIENT 普通/JetStream 原始发布（含 psubs/qsubs）；默认等待仍只 plain psubs；内部 `publish_internal_reply`/`deliver_js_message`、system/route/leaf/gateway 不丢弃；不比较具体交付字节/计时；不是完整 1:1 |
+| S77 Stale Connection 统计 | `client.go:markConnAsClosed(StaleConnection)` 的 `staleConnections`/`staleStats`；`processPingTimer` 超过 `MaxPingsOut`；`monitor.go:Varz.StaleConnections/StaleConnectionStats` | `ServerShared.stale_connections`/`stale_connection_clients`、`finalize_closed_client` reason 检查、`/varz` 的 `stale_connections` 与 `stale_connection_stats {clients,routes,gateways,leafs}`；既有 keepalive 关闭路径 | `tests/websocket.rs` 43 集成（ping_interval=100ms、ping_max=2、失联原始 TCP、2 events 官方进程差分）；既有 governance 8 项 keepalive 回归 | 2 events 全一致：初始 stale 统计全 0；第三次到期后 stale_connections=1、stats.clients=1/其他 0，关闭记录 reason=Stale Connection | **部分对齐**：仅已 CONNECT CLIENT keepalive stale；route/gateway/leaf 固定 0；认证超时/读写错误/慢消费者不计数；无 Go API/`/events` 统计；不比较 jitter 下精确时刻；不是完整 1:1 |
 
 ## 逐场景证据索引
 
@@ -933,6 +934,15 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 
 
 | 要求 | 实现/证据 |
+### S77
+
+- 上游：`server/client.go:markConnAsClosed(StaleConnection)` 对 `s.staleConnections` 与 `staleStats` 按连接 kind 的原子递增；`processPingTimer` 超过 `MaxPingsOut` 发出 Stale Connection；`server/monitor.go:Varz` 的 `stale_connections` 与 `stale_connection_stats`；`NumStaleConnections*` 读取接口。
+- Rust：`ServerShared.stale_connections`/`stale_connection_clients`、`finalize_closed_client` 对 `ClosedReason::StaleConnection` 的计数、`/varz` 的 `stale_connections` 与 `stale_connection_stats {clients,routes,gateways,leafs}`（仅 clients 真实）；既有 keepalive `ping_out + 1 > max_pings_out` 关闭路径。
+- 图与说明：[S77-stale-connection-stats.md](scenarios/S77-stale-connection-stats.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
+- 验证：`tests/websocket.rs` 新增 `stale_connection_stats_match_reference_nats_server`（ping_interval=100ms、ping_max=2；原始 TCP 客户端不回应 PING；2 events 与官方 nats-server v2.15.4 进程一致）；既有 governance keepalive 8 项回归通过；lib 保持 71、WebSocket 42→43、总 476、ref 319/925；原生 Windows 全量通过，使用全新干净 TEMP/TMP，无 WSL/Kiri。
+- 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.442.0`（4,199,424 字节）。
+- 明确差异：仅已 CONNECT CLIENT keepalive stale 路径；routes/gateways/leafs 固定 0；认证超时、读写错误、慢消费者不增加 stale；未提供 Go `NumStaleConnections*` API 或 `/events` 统计消息；不比较随机 jitter 下精确关闭时刻；其余慢消费者 P0 未完成；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
+
 ### S76
 
 - 上游：`server/opts.go` 的顶层 `NoFastProducerStall`；`server/client.go:deliverMsg` 在目标 `out.stc != nil` 且该选项为 true 时不进入 `stalledWait`、不入队并返回 false；队列组投递循环在 false 后尝试下一候选；无 stalls/stalled_clients 递增。
@@ -1003,9 +1013,9 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - 明确差异：只实现 CLIENT 策略；无 route/leaf/gateway 默认 retry、`isSlowConsumer` 恢复日志、TLS 握手写超时短路、account slow stats、stall gate（default CLIENT plain psub 后续由 S75 补齐）、其他 listener 写超时；真实 socket 差分验证 retry 最终零进展关闭，有进展保持连接由确定性单测覆盖；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
 
 |---|---|
-| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.441.0`；`VERSION` 文件同步为 `0.441.0` |
+| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.442.0`；`VERSION` 文件同步为 `0.442.0` |
 | 上游目标版本 | `TARGET_NATS_VERSION="2.15.4"`，`INFO.version="2.15.4"` |
-| Git 标签 | `v0.441.0`（v0.1.0 至 v0.440.1 历史标签保留） |
+| Git 标签 | `v0.442.0`（v0.1.0 至 v0.441.0 历史标签保留） |
 | 变更记录 | [CHANGELOG.md](../CHANGELOG.md) |
 | 文档同步检查 | `scripts/check-version.sh` 校验 Cargo/VERSION/CHANGELOG/文档存在同一版本 |
 | 干净环境证据 | [verification.md](verification.md)；`artifacts/verification/v0.54.0/`；旧版本证据保留于各自版本目录 |
@@ -2384,4 +2394,5 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S75 图表补充（v0.440.0 Fast producer stall gate）**：新增 [S75 Fast producer stall gate 与 stalls 监控](scenarios/S75-fast-producer-stall-gate.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 74→75、图 370→375；真实新增 websocket 集成 1、lib 单测 1。
 - **v0.440.1 CI 测试稳定性**：仅将 S65/monitor 差分的 `wait_closed_connz_total`、`wait_connz_names_and_total` 与 `maxconn_closed_scenario` deadline 10s→30s，并让 CI 失败注解优先提取 panic/assertion/测试结果；生产代码、事件内容与计数不变。S65 定向测试本地连续 8 次通过；fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.440.1`（4,196,864 字节）；托管CI `main` run 52243242624 与标签 `v0.440.1` run 52243249938 均成功；证据 `artifacts/verification/v0.440.1/native-windows/`。
 - **S76 图表补充（v0.441.0 no_fast_producer_stall）**：新增 [S76 no_fast_producer_stall](scenarios/S76-no-fast-producer-stall.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 75→76、图 375→380；真实新增 websocket 集成 1、lib 单测 1。
-- **当前验证基线**：`nats-rs 0.441.0`；Rust 总 **475 passed / 0 failed**；参考差分 **318 passed / 0 failed，923 normalized events**（raw2 + official async-nats 316，S40–S325、S47–S76）；76 场景 / 380 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 52247744215 与标签 `v0.441.0` run 52247754266 均成功；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。
+- **S77 图表补充（v0.442.0 Stale Connection 统计）**：新增 [S77 Stale Connection 统计](scenarios/S77-stale-connection-stats.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 76→77、图 380→385；真实新增 websocket 集成 1。
+- **当前验证基线**：`nats-rs 0.442.0`；Rust 总 **476 passed / 0 failed**；参考差分 **319 passed / 0 failed，925 normalized events**（raw2 + official async-nats 317，S40–S325、S47–S77）；77 场景 / 385 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI 记录在版本结果后补录；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。

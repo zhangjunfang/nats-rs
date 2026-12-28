@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.442.0] - 2026-12-28
+
+- **新增 Stale Connection 统计（S77）**：`ServerShared` 新增 `stale_connections` 与 `stale_connection_clients` 原子计数；`finalize_closed_client` 在最终 reason 为 `ClosedReason::StaleConnection` 时各加 1；`/varz.stale_connections` 输出真实总数，`/varz.stale_connection_stats` 始终输出 `{clients: 真实值, routes: 0, gateways: 0, leafs: 0}`。既有 keepalive 在 `ping_out + 1 > max_pings_out` 时发送 Stale Connection 并关闭，关闭记录保留 reason；认证超时、读写错误和慢消费者不增加 stale 计数。
+- **验证**：`tests/websocket.rs` 42→43 集成：`stale_connection_stats_match_reference_nats_server` 配置 `ping_interval: "100ms"`、`ping_max: 2` 与 s77 用户；原始 TCP 客户端读 INFO、发送 CONNECT 后不回应 PING；2 个 normalized events 与官方 nats-server v2.15.4 Windows 进程一致：初始 `/varz` 的 `stale_connections=0`、`stale_connection_stats` 四项全 0；第三次到期后 `/varz.stale_connections=1`、`stale_connection_stats.clients=1` 且其他类型 0，`/connz?state=closed&user=s77&auth=1` 记录 `name=s77-stale`、`reason=Stale Connection`。既有 governance 8 项 keepalive 回归通过；库单元保持 71、总 Rust **476 passed / 0 failed**；参考差分 **319 passed / 0 failed，925 normalized events**（raw2 + official async-nats 317，S40–S325、S47–S77）；77 场景 / 385 图。fmt/clippy/release build 通过；本机 release 二进制 `nats-rs 0.442.0`（4,199,424 字节）；证据 `artifacts/verification/v0.442.0/native-windows/`。
+- **边界**：仅已 CONNECT 的 CLIENT keepalive stale 路径；routes/gateways/leafs 固定 0；认证超时、读写错误、慢消费者不增加 stale；未提供 Go `NumStaleConnections*` API 或 `/events` 统计消息；差分只比较关闭原因与最终计数，不比较随机抖动下精确关闭时刻；其余慢消费者 P0（默认 queue-group 等待、account slow stats、日志恢复、其他 listener）及 Connz 剩余字段未完成；其余 P0 未完成；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.441.0] - 2026-12-28
 
 - **新增 no_fast_producer_stall（S76）**：`ServerConfig` 新增顶层 `no_fast_producer_stall: bool`（默认 false，严格布尔解析）；`publish_with_responders`/`publish` 将配置作为 `drop_if_stalled` 传入 `State::deliver`，目标 `stall_snapshot()` 存在时在权限检查后返回 false，不构造/入队 frame、不增加 out 统计、订阅 delivered、慢消费者 `stalls` 或服务端 `stalled_clients`；队列组丢弃后继续尝试下一候选。默认 false 保持 S75 的 plain psub 预检等待；true 时 session 跳过 `psub_stall_targets`/`stall_fast_producer`；CLIENT 普通与 JetStream 原始消息发布均传入该配置，内部 `publish_internal_reply`/`deliver_js_message` 保持 false。

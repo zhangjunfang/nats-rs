@@ -213,6 +213,8 @@ impl RunningServer {
             slow_consumers: Arc::new(AtomicU64::new(0)),
             slow_consumer_clients: Arc::new(AtomicU64::new(0)),
             stalled_clients: Arc::new(AtomicU64::new(0)),
+            stale_connections: Arc::new(AtomicU64::new(0)),
+            stale_connection_clients: Arc::new(AtomicU64::new(0)),
             http_req_stats: Mutex::new(HashMap::new()),
         });
         let (shutdown_tx, shutdown_rx) = watch::channel(false);
@@ -398,6 +400,8 @@ struct ServerShared {
     slow_consumers: Arc<AtomicU64>,
     slow_consumer_clients: Arc<AtomicU64>,
     stalled_clients: Arc<AtomicU64>,
+    stale_connections: Arc<AtomicU64>,
+    stale_connection_clients: Arc<AtomicU64>,
     http_req_stats: Mutex<HashMap<String, u64>>,
 }
 
@@ -2365,6 +2369,12 @@ fn push_closed_client(state: &mut State, record: ClosedClientRecord, max: usize)
 /// live record. This mirrors upstream `saveClosedClient`/`clearConnection` for
 /// the lifecycle paths represented by this subset.
 fn finalize_closed_client(shared: &ServerShared, client: &ClientShared, reason: ClosedReason) {
+    if reason == ClosedReason::StaleConnection {
+        shared.stale_connections.fetch_add(1, Ordering::Relaxed);
+        shared
+            .stale_connection_clients
+            .fetch_add(1, Ordering::Relaxed);
+    }
     let mut state = lock_state(&shared.state);
     let subscriptions = client_subscription_snapshots(&state, client.id);
     let record = ClosedClientRecord::from_client(client, subscriptions, reason, SystemTime::now());
@@ -10194,7 +10204,14 @@ fn varz_json(shared: &ServerShared) -> Value {
         "gateways": 0,
         "leafs": 0,
     });
-    value["stale_connections"] = serde_json::json!(0);
+    value["stale_connections"] =
+        serde_json::json!(shared.stale_connections.load(Ordering::Relaxed));
+    value["stale_connection_stats"] = serde_json::json!({
+        "clients": shared.stale_connection_clients.load(Ordering::Relaxed),
+        "routes": 0,
+        "gateways": 0,
+        "leafs": 0,
+    });
     value["stalled_clients"] = serde_json::json!(shared.stalled_clients.load(Ordering::Relaxed));
     value["subscriptions"] = serde_json::json!(state.subs.len());
     value["http_req_stats"] = serde_json::json!(req_stats);

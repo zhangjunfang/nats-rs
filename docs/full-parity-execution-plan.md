@@ -2,15 +2,22 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.441.0）
+## 已验证基线（v0.442.0）
 
-- Rust 测试 **475** 通过；参考差分 **318** 测试 / **923** normalized events；官方 async-nats harness **316** 个，S40–S325、S47–S76。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
+- Rust 测试 **476** 通过；参考差分 **319** 测试 / **925** normalized events；官方 async-nats harness **317** 个，S40–S325、S47–S77。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
 - 官方 reference 固定 nats-server v2.15.4 Windows 原生 exe，SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`。
-- 原生 Windows 干净证据在 `artifacts/verification/v0.441.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s475-runtime`；无 WSL/Kiri）。
+- 原生 Windows 干净证据在 `artifacts/verification/v0.442.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s476-runtime`；无 WSL/Kiri）。
 - v0.440.1 仅扩大 S65/monitor 差分等待窗口（10s→30s）并改进 CI 失败注解提取，生产代码、测试事件与计数不变；用于修复托管 Windows runner 上 S65 既有测试偶发超时。
 - v0.413.1 仅修复 v0.413.0 托管 CI 暴露的既有 background push 持久化测试竞态（ack_wait 250ms→2s，快照轮询上限 10s→15s），生产代码不变；能力边界与 S48 里程碑相同。
 
 - v0.435.1 仅扩大既有 `allow_responses_permissions_match_reference_nats_server` 差分的 request_timeout、订阅/发布违规事件和观察等待窗口，事件内容与生产代码不变，用于消除托管 runner 时序抖动；能力边界与 S70 相同。
+
+### 里程碑（S77，Stale Connection 统计）
+
+- **目标**：实现 `/varz.stale_connections` 总数与 `stale_connection_stats {clients,routes,gateways,leafs}` 投影；在 keepalive 以 `Stale Connection` 关闭已 CONNECT CLIENT 时累计客户端计数，其他连接类型固定 0。
+- **实现**：`ServerShared.stale_connections`/`stale_connection_clients` 原子计数；`finalize_closed_client` 在 reason 为 `ClosedReason::StaleConnection` 时各加 1；`/varz` 输出真实 `stale_connections` 与 `stale_connection_stats` 对象；既有 `keepalive_task` 的 `ping_out + 1 > max_pings_out` 关闭路径保持。
+- **验证**：新增 1 个 websocket 集成（ping_interval=100ms、ping_max=2；原始 TCP 客户端读 INFO、发送 CONNECT 后不回应 PING；2 events 与官方 nats-server v2.15.4 进程一致：初始 varz stale 全 0；第三次到期 stale 关闭后 stale_connections=1、stale_connection_stats.clients=1/其他 0，关闭记录 reason=Stale Connection）；lib 保持 71、WebSocket 42→43、总 476、ref 319/925、77 场景/385 图。
+- **边界**：仅已 CONNECT 的 CLIENT keepalive stale 路径；routes/gateways/leafs 固定 0；认证超时、读写错误、慢消费者不增加 stale；未实现 Go `NumStaleConnections*` API 或 `/events` 统计消息；差分只比较关闭原因与最终计数，不比较随机 jitter 下的精确关闭时刻；**1.0 未达到**。
 
 ### 里程碑（S76，no_fast_producer_stall）
 
