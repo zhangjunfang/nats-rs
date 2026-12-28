@@ -3,6 +3,15 @@
 验证日期：2026-12-28（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.437.0（Connz RTT 与 sort=rtt，S72）
+
+- 代码：`ClientShared` 新增 `rtt_nanos`/`rtt_start`；CONNECT 成功记录初始 RTT，keepalive 发送 PING 前标记起点，PONG 时更新；开放/关闭 `/connz` 输出 Go duration 风格 `rtt`，`sort=rtt` 使用真实值降序并使关闭记录在 finalize 时快照 RTT；新增 `format_go_duration` 与 lib 单测。
+- 测试：`tests/websocket.rs` 新增 `connz_rtt_and_scalar_sort_match_reference_nats_server`（ping_interval=200ms；原生 TCP fast/slow 客户端分别延迟 0/120ms 回应服务端 PING；4 events：初始 connz、open sort=rtt slow/fast、open sort=cid fast/slow、closed sort=rtt 保留 RTT；与官方 nats-server v2.15.4 进程一致）；`server::tests::go_duration_formatting_matches_rtt_units` 覆盖 ns/µs/ms/s/m/h。
+- 环境：原生 Windows（rustc/cargo 1.101.0），无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s468-runtime`。
+- 结果：库单元 68、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 38、main 0；总 **468 passed / 0 failed**；参考差分 **314 passed / 0 failed，912 normalized events**（raw2 + official async-nats 312，S40–S325、S47–S72）。fmt/clippy/release build 通过。
+- 证据：`artifacts/verification/v0.437.0/native-windows/`（all-rust-tests、fmt、clippy、release-build、native-environment）；本机 release 二进制 `nats-rs 0.437.0`（4,239,872 字节）。
+- 边界：仅 TCP/WebSocket 客户端 RTT；初始值采用连接接受至 CONNECT 耗时；无 getRTT 零值/lang 补 ping、1 小时精确重测、name_tag/account/mqtt_client/filter_subject；其余 P0 未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.436.0（slow_consumer_stats 分类型统计，S71）
 
 - 代码：`ServerShared.slow_consumer_clients: Arc<AtomicU64>` 独立 clients 计数；`ClientShared` 在 Pending Bytes、写截止关闭、write_timeout retry 三条递增路径同步更新 `slow_consumers` 与 clients；`/varz.slow_consumer_stats` 投影 `{clients,routes,gateways,leafs}`，routes/gateways/leafs 当前固定 0。
@@ -69,7 +78,7 @@
 - 结果：库单元 65、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 32、main 0；总 **459 passed / 0 failed**；参考差分 **308 passed / 0 failed，869 normalized events**（raw2 + official async-nats 306，S40–S325、S47–S66）。fmt/clippy/release build 通过。
 - 证据：`artifacts/verification/v0.431.0/native-windows/`（all-rust-tests、fmt、clippy、release-build、native-environment）。
 - 托管CI核验：原生 Windows `main` run 52190860674、标签 `v0.431.0` run 52190865314 均 `completed successfully`（无 WSL/Kiri）；本机 release build 日志通过，`nats-rs 0.431.0` 二进制 4,216,320 字节。
-- 边界：`pending_bytes` 固定 0、rtt 字段未实现，sort=pending/rtt 仅零值/平局语义；sort=last/idle/start 未单独官方差分；详情数组顺序为候选插入顺序而非 Go map；`acc` 仅当前单账户，无 mqtt_client/filter_subject、多账户/JWT/SYS 过滤；其余 P0 未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+- 边界：`pending_bytes`/rtt 后续由 S68/S72 补齐，S66 当时 sort=pending/rtt 仅零值/平局语义；sort=last/idle/start 未单独官方差分；详情数组顺序为候选插入顺序而非 Go map；`acc` 仅当前单账户，无 mqtt_client/filter_subject、多账户/JWT/SYS 过滤；其余 P0 未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.430.0（关闭连接环形缓冲与 /connz state 过滤，S65）
 
@@ -79,7 +88,7 @@
 - 结果：库单元 65、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 31、main 0；总 **458 passed / 0 failed**；参考差分 **307 passed / 0 failed，852 normalized events**（raw2 + official async-nats 305，S40–S325、S47–S65）。fmt/clippy/release build 通过。
 - 证据：`artifacts/verification/v0.430.0/native-windows/`（all-rust-tests、fmt、clippy、release-build、native-environment）。
 - 托管CI核验：原生 Windows `main` run 52188370577、标签 `v0.430.0` run 52188379911 均 `completed successfully`（无 WSL/Kiri）；本机 release build 日志通过，`nats-rs 0.430.0` 二进制 4,204,544 字节。
-- 边界：`pending_bytes` 固定 0；无 rtt/name_tag/account/subs=detail/sort/user/acc/mqtt_client/filter_subject、无关闭记录持久化与 `$SYS` disconnect 事件；WebSocket upgrade 前失败不记录；关闭原因只覆盖已实现路径；其余 P0 未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+- 边界：`pending_bytes` 后续由 S68 补齐；rtt 由 S72 补齐；其余无 name_tag/account/subs=detail/sort/user/acc/mqtt_client/filter_subject、无关闭记录持久化与 `$SYS` disconnect 事件；WebSocket upgrade 前失败不记录；关闭原因只覆盖已实现路径；其余 P0 未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.429.0（WebSocket advertise 配置、启动校验与 /varz 投影，S64）
 

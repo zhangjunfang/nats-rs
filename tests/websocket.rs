@@ -7147,3 +7147,218 @@ authorization {{
     drop(reference_servers);
     let _ = std::fs::remove_dir_all(&root);
 }
+
+async fn s72_spawn_rtt_client(
+    port: u16,
+    name: &str,
+    pong_delay: Duration,
+) -> tokio::task::JoinHandle<()> {
+    let (mut stream, _) = raw_tcp_ready(port).await;
+    let connect = format!(
+        "CONNECT {{\"verbose\":false,\"pedantic\":false,\"name\":\"{name}\",\"protocol\":1}}\r\n"
+    );
+    stream.write_all(connect.as_bytes()).await.unwrap();
+    tokio::spawn(async move {
+        loop {
+            let received = read_plain_bytes_until(&mut stream, b"PING\r\n").await;
+            if !received.windows(4).any(|window| window == b"PING") {
+                break;
+            }
+            if !pong_delay.is_zero() {
+                tokio::time::sleep(pong_delay).await;
+            }
+            if stream.write_all(b"PONG\r\n").await.is_err() {
+                break;
+            }
+        }
+    })
+}
+
+fn s72_rtt_flags(payload: &Value) -> Vec<Value> {
+    payload["connections"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|connection| {
+            connection["name"]
+                .as_str()
+                .is_some_and(|name| name.starts_with("s72-"))
+        })
+        .map(|connection| {
+            json!({
+                "name": connection["name"],
+                "rtt_present": connection.get("rtt").is_some(),
+                "rtt_nonzero": connection["rtt"]
+                    .as_str()
+                    .is_some_and(|rtt| rtt != "0s"),
+            })
+        })
+        .collect()
+}
+
+async fn s72_wait_rtt_order(monitor_port: u16, path: &str, expected_names: &[&str]) -> Value {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(8);
+    loop {
+        let value = http_json(monitor_port, path).await;
+        let names: Vec<&str> = value["connections"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|connection| connection["name"].as_str())
+            .filter(|name| name.starts_with("s72-"))
+            .collect();
+        let rtt_measured = value["connections"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|connection| {
+                connection["name"]
+                    .as_str()
+                    .is_some_and(|name| name.starts_with("s72-"))
+            })
+            .all(|connection| connection["rtt"].as_str().is_some_and(|rtt| rtt != "0s"));
+        if names == expected_names && rtt_measured {
+            return value;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "connz {path} did not reach RTT order {expected_names:?}: {value}"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+async fn s72_rtt_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let mut events = Vec::new();
+    let initial = http_json(monitor_port, "/connz?auth=1").await;
+    events.push(json!({
+        "event": "initial_connz",
+        "connections": s72_rtt_flags(&initial),
+    }));
+
+    let fast = s72_spawn_rtt_client(tcp_port, "s72-fast", Duration::ZERO).await;
+    let slow = s72_spawn_rtt_client(tcp_port, "s72-slow", Duration::from_millis(120)).await;
+    // First server PING is 200-240ms after CONNECT; the slow PONG adds 120ms.
+    // Wait for at least two PING/PONG rounds so the initial connect RTT has
+    // been replaced by the measured slow RTT.
+    tokio::time::sleep(Duration::from_millis(800)).await;
+    let sorted = s72_wait_rtt_order(
+        monitor_port,
+        "/connz?auth=1&sort=rtt",
+        &["s72-slow", "s72-fast"],
+    )
+    .await;
+    events.push(json!({
+        "event": "rtt_sorted_open",
+        "connections": s72_rtt_flags(&sorted),
+    }));
+
+    let cid_order = http_json(monitor_port, "/connz?auth=1&sort=cid").await;
+    events.push(json!({
+        "event": "cid_order_open",
+        "connections": s72_rtt_flags(&cid_order),
+    }));
+
+    fast.abort();
+    slow.abort();
+    let _ = fast.await;
+    let _ = slow.await;
+    let closed = s72_wait_rtt_order(
+        monitor_port,
+        "/connz?state=closed&auth=1&sort=rtt",
+        &["s72-slow", "s72-fast"],
+    )
+    .await;
+    events.push(json!({
+        "event": "closed_rtt_sorted",
+        "connections": s72_rtt_flags(&closed),
+    }));
+    events
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn connz_rtt_and_scalar_sort_match_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("connz-rtt-differential-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let directory = root.join("connz_rtt");
+    std::fs::create_dir_all(&directory).unwrap();
+
+    let config_template = |tcp_port: u16, monitor_port: u16| {
+        format!(
+            r#"host: "127.0.0.1"
+port: {tcp_port}
+http_port: {monitor_port}
+ping_interval: "200ms"
+"#
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = directory.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port),
+    )
+    .unwrap();
+    let mut candidate_config = ServerConfig::default();
+    candidate_config
+        .load_config_file(&candidate_config_path)
+        .unwrap();
+    let candidate = Server::start(candidate_config)
+        .await
+        .expect("start candidate S72 server");
+    let candidate_events = s72_rtt_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = directory.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: directory.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        reference_events = s72_rtt_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate Connz RTT behavior differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping Connz RTT reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}

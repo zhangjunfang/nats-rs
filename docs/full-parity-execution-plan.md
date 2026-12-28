@@ -2,21 +2,28 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.436.0）
+## 已验证基线（v0.437.0）
 
-- Rust 测试 **466** 通过；参考差分 **313** 测试 / **908** normalized events；官方 async-nats harness **311** 个，S40–S325、S47–S71。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
+- Rust 测试 **468** 通过；参考差分 **314** 测试 / **912** normalized events；官方 async-nats harness **312** 个，S40–S325、S47–S72。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
 - 官方 reference 固定 nats-server v2.15.4 Windows 原生 exe，SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`。
-- 原生 Windows 干净证据在 `artifacts/verification/v0.436.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s466-runtime`；无 WSL/Kiri）。
+- 原生 Windows 干净证据在 `artifacts/verification/v0.437.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s468-runtime`；无 WSL/Kiri）。
 - v0.413.1 仅修复 v0.413.0 托管 CI 暴露的既有 background push 持久化测试竞态（ack_wait 250ms→2s，快照轮询上限 10s→15s），生产代码不变；能力边界与 S48 里程碑相同。
 
 - v0.435.1 仅扩大既有 `allow_responses_permissions_match_reference_nats_server` 差分的 request_timeout、订阅/发布违规事件和观察等待窗口，事件内容与生产代码不变，用于消除托管 runner 时序抖动；能力边界与 S70 相同。
+
+### 里程碑（S72，Connz RTT 与 sort=rtt）
+
+- **目标**：实现 `ClientShared` RTT 状态（CONNECT 初始值、PING 起点、PONG 更新）、开放/关闭 `/connz` 的 `rtt`、Go `time.Duration` 格式以及 `sort=rtt` 真实值降序；不实现 getRTT 零值补 ping、1 小时周期精确重测和其他 Connz 字段。
+- **实现**：`rtt_nanos`/`rtt_start`、`mark_connect_rtt`/`mark_rtt_ping`/`record_rtt_pong`、`ClosedClientRecord.rtt_nanos`、`connz_open_entry`/`connz_closed_entry` 的 `rtt`、`format_go_duration`。
+- **验证**：新增 1 个 websocket 集成（ping_interval=200ms；fast 立即 PONG、slow 延迟 120ms；4 events 与官方 nats-server v2.15.4 进程一致：初始空、open sort=rtt slow/fast、open sort=cid fast/slow、closed sort=rtt 保留 RTT）和 1 个 lib 单测（Go duration 格式）；lib 67→68、WebSocket 37→38、总 468、ref 314/912、72 场景/360 图。
+- **边界**：仅 TCP/WebSocket 客户端 RTT 与字段/排序；无 getRTT 零值补 ping、1 小时精确重测、name_tag/account/mqtt_client/filter_subject；**1.0 未达到**。
 
 ### 里程碑（S71，slow_consumer_stats 分类型统计）
 
 - **目标**：实现 `/varz.slow_consumer_stats` 的 `clients`/`routes`/`gateways`/`leafs` 四项对象与独立 clients 计数，保持 Pending Bytes、写截止关闭和 retry 路径的总数/clients 同步；当前只支持 CLIENT，其他三类固定 0。
 - **实现**：`ServerShared.slow_consumer_clients`、`ClientShared` 持有其克隆并在三条计数路径同步递增、`/varz.slow_consumer_stats` 投影；`slow_consumers` 总数保持不变。
 - **验证**：新增 1 个 websocket 集成（max_payload=max_pending=65536；两个 socket2 慢读客户端接收缓冲 128；官方 async-nats 发送 256×64KiB；6 events：初始全 0、publisher flush、slow_consumers=2 且 clients=2/其他 0、两个按 name 排序的关闭记录、开放连接、重连；与官方 nats-server v2.15.4 进程一致）；WebSocket 36→37，总 466、ref 313/908、71 场景/355 图。
-- **边界**：routes/gateways/leafs 固定 0，未实现对应连接类型；account slow stats、stall gate、其他 listener 慢消费者仍未实现；**1.0 未达到**。
+- **边界**：routes/gateways/leafs 固定 0，未实现对应连接类型；account slow stats、stall gate、其他 listener 慢消费者仍未实现；`/connz` RTT 由 S72 补齐；**1.0 未达到**。
 
 ### 里程碑（S70，write_timeout 策略与批次写超时）
 
@@ -51,14 +58,14 @@
 - **目标**：实现上游 `/connz` 全部排序选项的方向与 cid 平局规则、`sort=stop|reason` 仅 closed 校验、`subs=detail` 订阅详情、`user`/`acc` 过滤及对应 400 文本；不实现 pending_bytes/RTT 真实排序、多账户/`mqtt_client`/`filter_subject` 过滤或 go map 详情顺序。
 - **实现**：`ConnzSort`/`decode_connz_sort`、`ConnzSubsMode`/`decode_connz_subs`、`ConnzEntry`、`connz_sort_entries`、`connz_subscription_detail`、`connz_add_subscriptions`、`connz_matches_filters`；`ClosedClientRecord` 保存 `ClientSubscriptionSnapshot`；开放/关闭连接均支持 `subs=detail`；user/acc 过滤覆盖开放与关闭记录。
 - **验证**：新增 1 个 websocket 集成（三用户 carol/bob/alice、不同连接顺序/订阅数/收发改写与字节计数；`sort` cid/msgs_from/msgs_to/bytes_from/bytes_to/subs/uptime、`subs=detail`、user/acc 过滤、非法 sort 400、open sort=stop 400、关闭连接 detail/reason/stop/closed acc，共 17 events，与官方 nats-server v2.15.4 进程一致）；库单元保持 65、WebSocket 31→32，总 459、ref 308/869、66 场景/330 图。
-- **边界**：pending_bytes 固定 0、rtt 字段未实现，sort=pending/rtt 仅零值/平局语义；sort=last/idle/start 未单独差分；详情数组为候选插入顺序而非 Go map 顺序；acc 仅当前单账户；不实现 mqtt_client/filter_subject；**1.0 未达到**。
+- **边界**：pending_bytes/rtt 后续由 S68/S72 补齐；S66 当时 sort=pending/rtt 仅零值/平局语义；sort=last/idle/start 未单独差分；详情数组为候选插入顺序而非 Go map 顺序；acc 仅当前单账户；不实现 mqtt_client/filter_subject；**1.0 未达到**。
 
 ### 里程碑（S65，关闭连接环形缓冲与 /connz state 过滤）
 
 - **目标**：实现上游 `max_closed_clients` 配置、关闭连接固定容量环形快照、`/connz?state=closed|any|all`、默认 ByCid 排序、cid 过滤/分页与 `auth=1` 的尝试用户名；不实现关闭记录持久化、pending_bytes 统计、rtt/name_tag/account、sort/filter、`subs=detail` 或非当前关闭原因来源。
 - **实现**：`ServerConfig.max_closed_clients`（默认 10000、0 回落默认）；`State.closed_clients`；`ClosedReason`/`ClosedClientRecord`/`finalize_closed_client`/`push_closed_client`；`decode_connz_state`、`connz_open_entry`、`connz_closed_entry`；`raw_auth_user`；`display_client_cid`/`internal_client_cid` 的 cid 偏移与 cid 过滤；开放/关闭 `subscriptions_list` 仅在非空时输出；max_connections 拒绝也保存关闭记录。
 - **验证**：新增 1 个 websocket 集成（两配置案例：max_closed_clients=2 的环形淘汰/subscription 快照/cid 过滤/分页/state=any/all/认证失败与尝试用户名/非法 state 400 共 8 events；max_connections=1/max_closed_clients=1 的拒绝记录 1 event；合计 9 events，与官方 nats-server v2.15.4 进程一致）；配置单元测试扩展默认/解析/0 归一化；库单元保持 65、WebSocket 30→31，总 458、ref 307/852、65 场景/325 图。
-- **边界**：pending_bytes 固定 0，无 rtt/name_tag/account/subs=detail/sort/user/acc/mqtt_client/filter_subject、无关闭记录持久化、无 `$SYS` disconnect 事件；WebSocket upgrade 前失败无记录；关闭原因仅覆盖已实现路径；**1.0 未达到**。
+- **边界**：pending_bytes 后续由 S68 补齐、rtt 由 S72 补齐；其余无 name_tag/account/subs=detail/sort/user/acc/mqtt_client/filter_subject、无关闭记录持久化、无 `$SYS` disconnect 事件；WebSocket upgrade 前失败无记录；关闭原因仅覆盖已实现路径；**1.0 未达到**。
 
 ### 里程碑（S64，WebSocket advertise 配置、启动校验与 /varz 投影）
 

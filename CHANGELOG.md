@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.437.0] - 2026-12-28
+
+- **新增 Connz RTT 测量与 sort=rtt（S72）**：`ClientShared` 新增 `rtt_nanos: AtomicU64` 与 `rtt_start`；CONNECT 成功时用连接接受至 CONNECT 的耗时写入初始 RTT，keepalive 发送 PING 前记录起点，PONG 时按经过时间更新；开放与关闭 `/connz` 输出 Go duration 风格 `rtt`，`sort=rtt` 使用真实值降序；`ClosedClientRecord` 在 finalize 时快照 RTT。新增 `format_go_duration` 并覆盖 ns/µs/ms/s/m/h。
+- **验证**：`tests/websocket.rs` 37→38 集成：`connz_rtt_and_scalar_sort_match_reference_nats_server` 使用 `ping_interval=200ms`，两个原生 TCP 客户端以 `s72-fast`/`s72-slow` 连接并分别立即/延迟 120ms 回应服务端 PING；与官方 nats-server v2.15.4 Windows 进程 4 个 normalized events 一致（初始 connz 无本轮连接、open `sort=rtt` 为 slow/fast 且 RTT 非零、open `sort=cid` 为 fast/slow、closed `sort=rtt` 保留 RTT）；新增 lib 单测 `go_duration_formatting_matches_rtt_units`。库单元 67→68；总 Rust **468 passed / 0 failed**；参考差分 **314 passed / 0 failed，912 normalized events**（raw2 + official async-nats 312，S40–S325、S47–S72）；72 场景 / 360 图。fmt/clippy/release build 通过；本机 release 二进制 `nats-rs 0.437.0`（4,239,872 字节）；证据 `artifacts/verification/v0.437.0/native-windows/`。
+- **边界**：仅 TCP/WebSocket 客户端 RTT，初始值为连接接受至 CONNECT 耗时；未实现 getRTT 零值/lang 补 ping、1 小时精确重测、`name_tag`/`account`/`mqtt_client`/`filter_subject` 等其余 Connz 字段；其余 P0 仍未完成；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.436.0] - 2026-12-28
 
 - **新增 slow_consumer_stats 分类型统计（S71）**：`ServerShared` 新增独立 `slow_consumer_clients: Arc<AtomicU64>`；`ClientShared` 在 Pending Bytes、写截止时间关闭和 write_timeout retry 三条递增路径同步更新 `slow_consumers` 与 clients 计数；`/varz.slow_consumer_stats` 始终输出 `{clients,routes,gateways,leafs}`，当前仅 CLIENT 连接故 routes/gateways/leafs 固定为 0。

@@ -1,8 +1,16 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-28（Asia/Shanghai）
-评估基线：`nats-rs v0.436.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.437.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.437.0 状态更新：Connz RTT 与 sort=rtt（S72）
+
+- **已实现**：`ClientShared` 新增 `rtt_nanos`/`rtt_start`；CONNECT 成功时用连接 start 到 CONNECT 的耗时写入初始 RTT，keepalive 发送 PING 前记录起点，PONG 时按经过时间更新；开放与关闭 `/connz` 通过 Go duration 风格 `rtt` 字符串投影，`sort=rtt` 使用真实值降序，关闭记录在 finalize 时快照 RTT；新增 Go duration 格式函数及单测。
+- **验证**：新增 `tests/websocket.rs` `connz_rtt_and_scalar_sort_match_reference_nats_server`。配置 `ping_interval=200ms`；两个原生 TCP 客户端以 `s72-fast`/`s72-slow` 连接并分别立即/延迟 120ms 回应服务端 PING；4 个 normalized events 与官方 nats-server v2.15.4 Windows 进程一致（初始连接为空、open `sort=rtt` 为 slow/fast 且 RTT 非零、open `sort=cid` 为 fast/slow、closed `sort=rtt` 保留 RTT）；lib 单测覆盖 ns/µs/ms/s/m/h 格式。
+- **计数**：库单元 67→68；WebSocket 集成 37→38；总 Rust **468 passed / 0 failed**；参考差分 **314 passed / 0 failed，912 normalized events**（raw2 + official async-nats 312）；72 场景 / 360 图。原生 Windows 使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s468-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.437.0/`。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.437.0`（4,239,872 字节）。
+- **仍未达到 1.0**：RTT 仅覆盖 TCP/WebSocket 客户端，初始值采用连接接受至 CONNECT 的耗时；未实现 getRTT 在零值/lang 非空时补发 PING、1 小时精确重测、name_tag/account/mqtt_client/filter_subject 等其余 Connz 字段；其余 P0 未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.436.0 状态更新：slow_consumer_stats 分类型统计（S71）
 
@@ -11,7 +19,7 @@
 - **计数**：库单元保持 67；WebSocket 集成 36→37；总 Rust **466 passed / 0 failed**；参考差分 **313 passed / 0 failed，908 normalized events**（raw2 + official async-nats 311）；71 场景 / 355 图。原生 Windows 使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s466-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.436.0/`。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.436.0`（4,235,264 字节）。
 - **托管CI**：`main` run 52213441434、标签 `v0.436.0` run 52213448786 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
-- **仍未达到 1.0**：只实现 CLIENT 的 clients 计数；routes/gateways/leafs 固定 0，未实现 route/gateway/leaf 连接类型、account slow stats、stall gate、其他 listener 慢消费者；其余 P0 未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+- **仍未达到 1.0**：只实现 CLIENT 的 clients 计数；routes/gateways/leafs 固定 0，未实现 route/gateway/leaf 连接类型、account slow stats、stall gate、其他 listener 慢消费者；`/connz` RTT 由 S72 补齐；其余 P0 未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.435.1 状态更新：CI 测试时序稳定化（无生产代码变化）
 
@@ -60,7 +68,7 @@
 - **验证**：`tests/websocket.rs` 新增 `connz_sort_subscriptions_detail_and_filters_match_reference_nats_server`。三用户 carol/bob/alice 按 carol→bob→alice 连接，分别创建 1/2/3 个订阅（alice 含队列订阅、bob 一个订阅带 `unsubscribe_after(2)`），alice→bob 发布 3 条 5 字节消息、bob→carol 2 条 2 字节、carol→alice 1 条 3 字节；通过 denied sentinel 屏障确保 SUB 已注册并等待每条主订阅收齐。官方 async-nats 与官方 nats-server v2.15.4 进程比较 17 个 normalized events：cid/msgs_from/msgs_to/bytes_from/bytes_to/subs/uptime 排序、subs=detail、user/acc 过滤、非法 sort 400、open sort=stop 400、关闭 detail/reason/stop/closed acc，全部一致。
 - **计数**：库单元保持 65；WebSocket 集成 31→32；总 Rust **459 passed / 0 failed**；参考差分 **308 passed / 0 failed，869 normalized events**（raw2 + official async-nats 306）；66 场景 / 330 图。原生 Windows 使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s459-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.431.0/`。
 - **托管CI**：`main` run 52190860674、标签 `v0.431.0` run 52190865314 均 completed successfully（原生 Windows runner，无 WSL/Kiri）；本机 release 构建 `nats-rs 0.431.0` 通过（4,216,320 字节）。
-- **仍未达到 1.0**：`pending_bytes` 固定 0、rtt 字段未实现，`sort=pending`/`rtt` 仅零值/平局语义；`sort=last`/`idle`/`start` 未单独官方差分；详情数组顺序为候选插入顺序而非 Go map；`acc` 仅当前单账户，无 `mqtt_client`/`filter_subject`、多账户/JWT/SYS 过滤；其余 P0 未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+- **仍未达到 1.0**：`pending_bytes`/rtt 后续由 S68/S72 补齐；S66 当时 `sort=pending`/`rtt` 仅零值/平局语义；`sort=last`/`idle`/`start` 未单独官方差分；详情数组顺序为候选插入顺序而非 Go map；`acc` 仅当前单账户，无 `mqtt_client`/`filter_subject`、多账户/JWT/SYS 过滤；其余 P0 未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.430.0 状态更新：关闭连接环形缓冲与 /connz state 过滤（S65）
 
@@ -68,7 +76,7 @@
 - **验证**：`tests/websocket.rs` 新增 `closed_client_ring_and_connz_state_match_reference_nats_server`：配置一 `max_closed_clients: 2`，官方 async-nats 0.53 客户端建立三连接并关闭，覆盖环形淘汰、`max_closed_clients`、订阅/认证/统计快照、`state=closed`/`any`/`all`、cid 过滤、未知 cid、分页、认证失败尝试用户名与非法 state 400；配置二 `max_connections: 1`、`max_closed_clients: 1` 覆盖拒绝连接的 `Maximum Connections Exceeded` 关闭记录；合计 9 个 normalized events，与官方 nats-server v2.15.4 Windows 进程一致。
 - **计数**：库单元保持 65；WebSocket 集成 30→31；总 Rust **458 passed / 0 failed**；参考差分 **307 passed / 0 failed，852 normalized events**（raw2 + official async-nats 305）；65 场景 / 325 图。原生 Windows 使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s458-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.430.0/`。
 - **托管CI**：`main` run 52188370577、标签 `v0.430.0` run 52188379911 均 completed successfully（原生 Windows runner，无 WSL/Kiri）；本机 release 构建 `nats-rs 0.430.0` 通过（4,204,544 字节）。
-- **仍未达到 1.0**：`/connz` 关闭记录的 `pending_bytes` 固定 0，无 rtt/name_tag/account/subs=detail/sort/user/acc/mqtt_client/filter_subject、无关闭记录持久化与 `$SYS` disconnect 事件；WebSocket upgrade 前失败不生成关闭记录；关闭原因只覆盖已实现路径；其余 P0 未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+- **仍未达到 1.0**：`/connz` 关闭记录的 `pending_bytes` 后续由 S68 补齐；rtt 由 S72 补齐；其余无 name_tag/account/subs=detail/sort/user/acc/mqtt_client/filter_subject、无关闭记录持久化与 `$SYS` disconnect 事件；WebSocket upgrade 前失败不生成关闭记录；关闭原因只覆盖已实现路径；其余 P0 未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.429.0 状态更新：WebSocket advertise 配置、启动校验与 /varz 投影（S64）
 
@@ -730,7 +738,7 @@
 
 **未达到 1.0 release；不创建 `v1.0.0` 标签或 release，继续 `0.x` 增量版本。**
 
-当前已对齐的是单节点内存子集、受限的 File storage 自定义JSON快照/计费/durable pull+push consumer 恢复子集、v0.412.0 的 WebSocket ws/wss 最小传输子集、v0.414.0 的 Origin 校验与自定义响应头子集、v0.415.0 的 WebSocket 专属认证覆盖/cookie/auth_timeout 子集、v0.416.0 的 permessage-deflate 压缩子集，v0.417.0 的 WebSocket 专属 ping_interval、`/varz` websocket 配置投影与 `/connz` `type:"websocket"` 子集，v0.418.0 的用户/NKey `allowed_connection_types` TCP/WebSocket 连接类型限制，v0.419.0 的 WebSocket 专属 TLS、WSS INFO TLS 字段与 WS host/port 投影，v0.420.0 的 TLS `verify_and_map` 证书 SAN/用户映射，v0.421.0 的 TLS `verify: "optional"` 客户端证书可选校验与 WS INFO tls_verify 全局语义，v0.422.0 的 TLS `pinned_certs` 全局 TCP SPKI SHA256 固定与 WebSocket varz 投影，v0.423.0 的 `allow_non_tls` 明文/TLS 共用 TCP 监听，v0.424.0 的 TLS `handshake_first` auto/fallback 与首包等待，v0.425.0 的 `allow_responses` 动态回复权限，v0.426.0 的 queue-qualified subscribe 权限与投递期队列 deny，v0.427.0 的 TLS `min_version` 协议版本下限，v0.428.0 的 users/simple password/token bcrypt 认证与 token connz `[REDACTED]`，v0.429.0 的 WebSocket `advertise` 配置/启动校验/`/varz` 投影，v0.430.0 的 `max_closed_clients` 关闭连接环形缓冲与 `/connz?state=closed|any|all` 监控子集，v0.431.0 的 `/connz` 排序、`subs=detail` 订阅详情与 user/acc 过滤子集，v0.432.0 的 TLS `cipher_suites` 9 个 AEAD 套件与 Go 偏好排序子集，v0.433.0 的 `max_pending`/slow consumer 检测与真实 `pending_bytes` 子集，v0.434.0 的 `write_deadline`/`Slow Consumer (Write Deadline)` 与 `/varz.write_deadline` 子集，v0.435.0 的 `write_timeout` default/close/retry、批次写超时与 `/varz.write_timeout` 子集（v0.435.1 仅做 allow_responses CI 测试等待窗口稳定化，无生产变化），v0.436.0 的 `/varz.slow_consumer_stats` 分类型统计子集，以及 v0.413.0 的单服务器/单账户 NKey 公钥用户认证子集，而不是 `nats-server v2.15.4` 的可替代实现。已通过官方 Rust `async-nats 0.53.0` 客户端的参考差分（S40–S325、S47–S71，311 个官方客户端 harness）证明已实现路径的协议/监控/状态机/WebSocket 传输/NKey 认证子集行为一致；但多个生产核心能力仍缺失，不能把子集零误差外推为全量 1:1。
+当前已对齐的是单节点内存子集、受限的 File storage 自定义JSON快照/计费/durable pull+push consumer 恢复子集、v0.412.0 的 WebSocket ws/wss 最小传输子集、v0.414.0 的 Origin 校验与自定义响应头子集、v0.415.0 的 WebSocket 专属认证覆盖/cookie/auth_timeout 子集、v0.416.0 的 permessage-deflate 压缩子集，v0.417.0 的 WebSocket 专属 ping_interval、`/varz` websocket 配置投影与 `/connz` `type:"websocket"` 子集，v0.418.0 的用户/NKey `allowed_connection_types` TCP/WebSocket 连接类型限制，v0.419.0 的 WebSocket 专属 TLS、WSS INFO TLS 字段与 WS host/port 投影，v0.420.0 的 TLS `verify_and_map` 证书 SAN/用户映射，v0.421.0 的 TLS `verify: "optional"` 客户端证书可选校验与 WS INFO tls_verify 全局语义，v0.422.0 的 TLS `pinned_certs` 全局 TCP SPKI SHA256 固定与 WebSocket varz 投影，v0.423.0 的 `allow_non_tls` 明文/TLS 共用 TCP 监听，v0.424.0 的 TLS `handshake_first` auto/fallback 与首包等待，v0.425.0 的 `allow_responses` 动态回复权限，v0.426.0 的 queue-qualified subscribe 权限与投递期队列 deny，v0.427.0 的 TLS `min_version` 协议版本下限，v0.428.0 的 users/simple password/token bcrypt 认证与 token connz `[REDACTED]`，v0.429.0 的 WebSocket `advertise` 配置/启动校验/`/varz` 投影，v0.430.0 的 `max_closed_clients` 关闭连接环形缓冲与 `/connz?state=closed|any|all` 监控子集，v0.431.0 的 `/connz` 排序、`subs=detail` 订阅详情与 user/acc 过滤子集，v0.432.0 的 TLS `cipher_suites` 9 个 AEAD 套件与 Go 偏好排序子集，v0.433.0 的 `max_pending`/slow consumer 检测与真实 `pending_bytes` 子集，v0.434.0 的 `write_deadline`/`Slow Consumer (Write Deadline)` 与 `/varz.write_deadline` 子集，v0.435.0 的 `write_timeout` default/close/retry、批次写超时与 `/varz.write_timeout` 子集（v0.435.1 仅做 allow_responses CI 测试等待窗口稳定化，无生产变化），v0.436.0 的 `/varz.slow_consumer_stats` 分类型统计子集，v0.437.0 的 Connz RTT 与 `sort=rtt` 真实值子集，以及 v0.413.0 的单服务器/单账户 NKey 公钥用户认证子集，而不是 `nats-server v2.15.4` 的可替代实现。已通过官方 Rust `async-nats 0.53.0` 客户端的参考差分（S40–S325、S47–S72，312 个官方客户端 harness）证明已实现路径的协议/监控/状态机/WebSocket 传输/NKey 认证子集行为一致；但多个生产核心能力仍缺失，不能把子集零误差外推为全量 1:1。
 
 ## 门槛矩阵
 

@@ -179,9 +179,9 @@ sequenceDiagram
 - WebSocket 在 HTTP Upgrade/TLS 完成前失败、以及 WebSocket 路径的 TLS 握手失败，
   当前不会生成关闭记录；TCP TLS 握手失败、pin 失败、早期 INFO 写失败和
   `max_connections` 拒绝会生成。
-- `/connz` 的 `pending_bytes` 仍固定为 0（开放与关闭记录均不统计待写字节），
-  `rtt`、`name_tag`、`account`、`jwt`、TLS peer 字段、`subs=detail`、`sort`、
-  `user`/`acc`/`mqtt_client`/`filter_subject` 过滤未实现；`/connz` 默认
+- S65 时 `/connz` 的 `pending_bytes` 固定为 0（S68 补齐），`rtt` 未实现
+  （S72 补齐）；其余 `name_tag`、`account`、`jwt`、TLS peer 字段、`subs=detail`、
+  `sort`、`user`/`acc`/`mqtt_client`/`filter_subject` 过滤仍未实现；`/connz` 默认
   `ByCid` 排序已对齐。
 - 关闭记录只保存在内存，不跨重启持久化；没有 `accountDisconnectEvent` 的
   `$SYS` 断连事件投影；`max_closed_clients` 静态生效，不支持动态 reload。

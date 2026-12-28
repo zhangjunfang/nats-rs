@@ -651,6 +651,7 @@ struct ClosedClientRecord {
     authorized_user: Option<String>,
     subscriptions: Vec<ClientSubscriptionSnapshot>,
     pending_bytes: u64,
+    rtt_nanos: u64,
 }
 
 impl ClosedClientRecord {
@@ -696,6 +697,7 @@ impl ClosedClientRecord {
             authorized_user: client.raw_auth_user(),
             subscriptions,
             pending_bytes: client.pending_bytes.load(Ordering::Relaxed),
+            rtt_nanos: client.rtt_nanos.load(Ordering::Relaxed),
         }
     }
 }
@@ -1372,6 +1374,8 @@ struct ClientShared {
     first_pong_sent: AtomicBool,
     ping_out: AtomicUsize,
     rtt_known: AtomicBool,
+    rtt_nanos: AtomicU64,
+    rtt_start: Mutex<Option<tokio::time::Instant>>,
     /// Set by the keepalive task immediately before it asks the session to
     /// close, so `/connz?state=closed` can report `Stale Connection`.
     stale_connection: AtomicBool,
@@ -1431,6 +1435,8 @@ impl ClientShared {
             first_pong_sent: AtomicBool::new(false),
             ping_out: AtomicUsize::new(0),
             rtt_known: AtomicBool::new(false),
+            rtt_nanos: AtomicU64::new(0),
+            rtt_start: Mutex::new(None),
             stale_connection: AtomicBool::new(false),
             start_wall: SystemTime::now(),
             start_instant: tokio::time::Instant::now(),
@@ -1531,6 +1537,31 @@ impl ClientShared {
             Some(ClosedReason::SlowConsumerPendingBytes)
         } else {
             None
+        }
+    }
+
+    fn mark_connect_rtt(&self) {
+        let nanos = self.start_instant.elapsed().as_nanos();
+        self.rtt_nanos
+            .store(nanos.min(u128::from(u64::MAX)) as u64, Ordering::Relaxed);
+    }
+
+    fn mark_rtt_ping(&self) {
+        *self
+            .rtt_start
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(tokio::time::Instant::now());
+    }
+
+    fn record_rtt_pong(&self) {
+        let start = *self
+            .rtt_start
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(start) = start {
+            let nanos = start.elapsed().as_nanos();
+            self.rtt_nanos
+                .store(nanos.min(u128::from(u64::MAX)) as u64, Ordering::Relaxed);
         }
     }
 
@@ -2258,6 +2289,7 @@ async fn keepalive_task(
                     let _ = close_tx.send(true);
                     break;
                 }
+                client.mark_rtt_ping();
                 client.ping_out.store(outstanding + 1, Ordering::Relaxed);
                 let _ = client.send(Bytes::from_static(PING));
             }
@@ -2621,6 +2653,7 @@ async fn run_client_session(
             Command::Pong => {
                 client.ping_out.store(0, Ordering::Relaxed);
                 client.rtt_known.store(true, Ordering::Relaxed);
+                client.record_rtt_pong();
             }
             Command::Connect(raw) => {
                 // Upstream clears the auth timer before JSON unmarshalling
@@ -2703,6 +2736,7 @@ async fn run_client_session(
                 if options.verbose {
                     let _ = client.send(Bytes::from_static(OK));
                 }
+                client.mark_connect_rtt();
                 if let Some(previous) = keepalive.take() {
                     previous.abort();
                     let _ = previous.await;
@@ -9708,6 +9742,57 @@ fn format_duration_seconds(duration: Duration) -> String {
     format!("{hours}h{minutes}m{seconds}s")
 }
 
+fn format_go_decimal(nanos: u64, unit_nanos: u64, digits: usize, unit: &str) -> String {
+    let whole = nanos / unit_nanos;
+    let remainder = nanos % unit_nanos;
+    if remainder == 0 {
+        return format!("{whole}{unit}");
+    }
+    let fraction = format!("{remainder:0digits$}");
+    format!("{whole}.{}{unit}", fraction.trim_end_matches('0'))
+}
+
+/// Go `time.Duration.String` formatting for Connz RTT strings.
+fn format_go_duration(nanos: u64) -> String {
+    if nanos == 0 {
+        return "0s".to_owned();
+    }
+    if nanos < 1_000 {
+        return format!("{nanos}ns");
+    }
+    if nanos < 1_000_000 {
+        return format_go_decimal(nanos, 1_000, 3, "µs");
+    }
+    if nanos < 1_000_000_000 {
+        return format_go_decimal(nanos, 1_000_000, 6, "ms");
+    }
+    let total_seconds = nanos / 1_000_000_000;
+    let fraction = nanos % 1_000_000_000;
+    let fraction_text = format!("{fraction:09}");
+    let fraction_text = fraction_text.trim_end_matches('0');
+    let seconds_with_fraction = if fraction == 0 {
+        total_seconds.to_string()
+    } else {
+        format!("{total_seconds}.{fraction_text}")
+    };
+    if total_seconds < 60 {
+        return format!("{seconds_with_fraction}s");
+    }
+    let total_minutes = total_seconds / 60;
+    let seconds = total_seconds % 60;
+    let seconds_text = if fraction == 0 {
+        seconds.to_string()
+    } else {
+        format!("{seconds}.{fraction_text}")
+    };
+    if total_minutes < 60 {
+        return format!("{total_minutes}m{seconds_text}s");
+    }
+    let hours = total_minutes / 60;
+    let minutes = total_minutes % 60;
+    format!("{hours}h{minutes}m{seconds_text}s")
+}
+
 /// JSON projection of upstream `WebsocketOptsVarz`. Go's `omitempty` leaves
 /// the top-level `websocket` object present even when no listener is
 /// configured, so the projector returns `{}` in that case.
@@ -10046,6 +10131,7 @@ fn connz_open_entry(
     let in_bytes = client.in_bytes.load(Ordering::Relaxed);
     let out_bytes = client.out_bytes.load(Ordering::Relaxed);
     let pending_bytes = client.pending_bytes.load(Ordering::Relaxed);
+    let rtt_nanos = client.rtt_nanos.load(Ordering::Relaxed);
     let subscriptions = client_subscription_snapshots(state, client.id);
     let user = client.raw_auth_user();
     let uptime = now_instant.saturating_duration_since(client.start_instant);
@@ -10057,6 +10143,7 @@ fn connz_open_entry(
         "ip": client.peer.ip().to_string(),
         "port": client.peer.port(),
         "start": format_rfc3339(client.start_wall),
+        "rtt": format_go_duration(rtt_nanos),
         "last_activity": format_rfc3339(last_wall),
         "uptime": format_duration_seconds(uptime),
         "idle": format_duration_seconds(idle),
@@ -10098,7 +10185,7 @@ fn connz_open_entry(
         idle,
         stop: None,
         reason: None,
-        rtt_nanos: 0,
+        rtt_nanos,
     }
 }
 
@@ -10127,6 +10214,7 @@ fn connz_closed_entry(
         "in_bytes": record.in_bytes,
         "out_bytes": record.out_bytes,
         "subscriptions": record.subscriptions.len(),
+        "rtt": format_go_duration(record.rtt_nanos),
     });
     if let Some(name) = record.name.as_deref() {
         info["name"] = Value::String(name.to_owned());
@@ -10161,7 +10249,7 @@ fn connz_closed_entry(
             .unwrap_or_default(),
         stop: Some(record.stop_wall),
         reason: Some(record.reason),
-        rtt_nanos: 0,
+        rtt_nanos: record.rtt_nanos,
     }
 }
 
@@ -10915,6 +11003,21 @@ mod tests {
             .await
             .expect("write loop exits")
             .expect("write loop task joins");
+    }
+
+    #[test]
+    fn go_duration_formatting_matches_rtt_units() {
+        assert_eq!(format_go_duration(0), "0s");
+        assert_eq!(format_go_duration(999), "999ns");
+        assert_eq!(format_go_duration(1_000), "1µs");
+        assert_eq!(format_go_duration(123_456), "123.456µs");
+        assert_eq!(format_go_duration(1_000_000), "1ms");
+        assert_eq!(format_go_duration(1_234_567), "1.234567ms");
+        assert_eq!(format_go_duration(1_000_000_000), "1s");
+        assert_eq!(format_go_duration(1_500_000_000), "1.5s");
+        assert_eq!(format_go_duration(1_234_567_890), "1.23456789s");
+        assert_eq!(format_go_duration(60_000_000_000), "1m0s");
+        assert_eq!(format_go_duration(3_723_000_000_000), "1h2m3s");
     }
 
     #[test]

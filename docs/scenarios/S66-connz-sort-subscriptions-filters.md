@@ -165,8 +165,9 @@ sequenceDiagram
 
 ## 7. 边界
 
-- `pending_bytes` 仍固定 0、`rtt` 字段未实现，因此 `sort=pending`/`sort=rtt`
-  只按 0 值及 cid 平局规则工作，未与官方真实待写字节/RTT 排序差分。
+- S66 时 `pending_bytes` 固定 0、`rtt` 字段未实现；后续 `pending_bytes` 由 S68
+  补齐、`rtt` 由 S72 补齐。当时 `sort=pending`/`sort=rtt` 只按 0 值及 cid
+  平局规则工作，未与官方真实待写字节/RTT 排序差分。
 - `sort=last`、`sort=idle`、`sort=start` 已实现但本轮未与官方进程单独差分；
   `sort=idle` 按查询时刻的 `now-last_activity` 排序，关闭记录的展示 `idle`
   仍是关闭时冻结值。
