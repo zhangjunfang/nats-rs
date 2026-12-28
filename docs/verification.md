@@ -3,6 +3,15 @@
 验证日期：2026-12-28（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.443.0（默认等待模式的队列组 stall，S78）
+
+- 代码：`Sublist::preview_match` 纯预览，不修改 matches/cache_hits/cache/genid；`State::stall_plan` 对 psubs 收集 gate 目标，对每个 qsub group 只抽取一次 `fastrand` 起点并跳过缺失/echo 禁止/权限拒绝候选，按选中成员 gate 生成等待；`QueueChoice{group,start}` 传入 `publish_with_responders` 并在实际投递按 group 复用；默认等待扩展到队列组，`no_fast_producer_stall` 与内部投递边界不变。
+- 测试：`tests/websocket.rs` 新增 `queue_group_stall_gate_matches_reference_nats_server`（S75 慢客户端场景，`SUB slow workers 1` 单成员队列组，880×64KiB；3 events 与官方 nats-server v2.15.4 进程一致：初始 stall 全 0；发布后 stalled_clients/stalls 非零、pending 超 75%、slow_consumers=0；关闭记录 stalls 非零）；`core_protocol` 15 项队列/协议回归通过。
+- 环境：原生 Windows（rustc/cargo 1.101.0），无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s477-runtime`。
+- 结果：库单元 71、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 44、main 0；总 **477 passed / 0 failed**；参考差分 **320 passed / 0 failed，928 normalized events**（raw2 + official async-nats 318，S40–S325、S47–S78）。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.443.0`（4,206,592 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 边界：队列组官方差分只覆盖单成员；多成员组保存一次随机起点并复用，但计划与实际发布之间订阅/权限/发送队列变化时可回退随机或目标不同；preview 不预知 `tx.send` 失败；内部 `publish_internal_reply`/`deliver_js_message`、system/route/leaf/gateway 仍不等待；no_fast 内部丢弃未覆盖；其余慢消费者 P0 与 Connz 剩余字段未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.442.0（Stale Connection 统计，S77）
 
 - 代码：`ServerShared.stale_connections`/`stale_connection_clients` 原子计数；`finalize_closed_client` 在 reason 为 `ClosedReason::StaleConnection` 时各加 1；`/varz` 输出真实 `stale_connections` 与 `stale_connection_stats {clients: 真实值, routes: 0, gateways: 0, leafs: 0}`。既有 keepalive 在 `ping_out + 1 > max_pings_out` 时发送 Stale Connection 并关闭。
@@ -21,7 +30,7 @@
 - 结果：库单元 71、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 42、main 0；总 **475 passed / 0 failed**；参考差分 **318 passed / 0 failed，923 normalized events**（raw2 + official async-nats 316，S40–S325、S47–S76）。fmt/clippy/release build 通过。
 - 证据：`artifacts/verification/v0.441.0/native-windows/`（all-rust-tests、fmt、clippy、release-build、native-environment）；本机 release 二进制 `nats-rs 0.441.0`（4,198,400 字节）。
 - 托管CI核验：原生 Windows `main` run 52247744215、标签 `v0.441.0` run 52247754266 均 `completed successfully`（无 WSL/Kiri）。
-- 边界：丢弃路径覆盖 `publish_with_responders` 的 CLIENT 普通/JetStream 原始发布（含 psubs/qsubs）；默认等待模式仍只预检 plain psubs；内部 `publish_internal_reply`/`deliver_js_message`、system/route/leaf/gateway 不应用丢弃；官方差分只比较零/非零、pending 阈值与关闭记录，不比较具体交付字节/计时；其余慢消费者 P0 与 Connz 剩余字段未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+- 边界：丢弃路径覆盖 `publish_with_responders` 的 CLIENT 普通/JetStream 原始发布（含 psubs/qsubs）；S76 当时默认等待模式仍只预检 plain psubs（队列组等待后续由 S78 补齐）；内部 `publish_internal_reply`/`deliver_js_message`、system/route/leaf/gateway 不应用丢弃；官方差分只比较零/非零、pending 阈值与关闭记录，不比较具体交付字节/计时；其余慢消费者 P0 与 Connz 剩余字段未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.440.1（CI 测试稳定性，无生产代码变化）
 

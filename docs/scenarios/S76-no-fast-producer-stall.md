@@ -11,7 +11,7 @@ trace 事件并 **直接返回 false，不进入 `stalledWait`，也不把消息
 `drop_if_stalled` 传给 `State::deliver`；当目标 `stall_snapshot()` 存在且
 `drop_if_stalled=true` 时，在权限检查后返回 false，不构造/入队 frame、不增加
 out 统计与订阅 delivered。`publish_client_message` 的普通与 JetStream 原始消息
-发布路径都传递该配置；默认等待模式下 session 预检仍只处理 plain psub，启用
+发布路径都传递该配置；S76 时默认等待模式下 session 预检仍只处理 plain psub（S78 补齐队列组），启用
 `no_fast_producer_stall` 时跳过预检和等待，由 `deliver` 完成丢弃。队列组在丢弃后
 继续尝试下一候选；`publish_internal_reply` 与 `deliver_js_message` 的内部投递不
 应用该丢弃。
@@ -156,7 +156,7 @@ sequenceDiagram
 
 - `no_fast_producer_stall=true` 的丢弃路径覆盖 `publish_with_responders` 的 CLIENT
   普通/JetStream 原始发布投递（含 psubs 与 qsubs 候选）；Queue group 丢弃后会继续
-  下一候选。默认等待模式的 stall 预检仍只针对 plain psub，queue group 的默认等待
+  下一候选。S76 时默认等待模式的 stall 预检仍只针对 plain psub，queue group 的默认等待（后续由 S78 补齐）
   仍未实现。
 - 内部 `publish_internal_reply`、`deliver_js_message` 及 system/route/leaf/gateway
   投递不应用该丢弃；`no_fast_producer_stall` 也不改变 gate 建立/释放阈值或写路径。

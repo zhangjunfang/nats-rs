@@ -647,6 +647,12 @@ struct StallWait {
 }
 
 #[derive(Clone)]
+struct QueueChoice {
+    group: Vec<u64>,
+    start: usize,
+}
+
+#[derive(Clone)]
 struct ClientSubscriptionSnapshot {
     subject: String,
     queue: Option<String>,
@@ -3083,13 +3089,13 @@ async fn run_client_session(
                     );
                     continue 'session;
                 }
-                if !shared.config.no_fast_producer_stall {
-                    let stall_targets = {
-                        let state = lock_state(&shared.state);
-                        state.psub_stall_targets(&client, &subject)
-                    };
-                    stall_fast_producer(stall_targets, &mut stall_elapsed).await;
-                }
+                let (stall_targets, qsub_choices) = if !shared.config.no_fast_producer_stall {
+                    let state = lock_state(&shared.state);
+                    state.stall_plan(&client, &subject)
+                } else {
+                    (Vec::new(), Vec::new())
+                };
+                stall_fast_producer(stall_targets, &mut stall_elapsed).await;
                 let verbose = client.verbose.load(Ordering::Relaxed);
                 let mut state = lock_state(&shared.state);
                 if verbose {
@@ -3103,6 +3109,7 @@ async fn run_client_session(
                     reply.as_deref(),
                     None,
                     payload.as_slice(),
+                    &qsub_choices,
                 );
             }
             Command::Hpub {
@@ -3174,13 +3181,13 @@ async fn run_client_session(
                     );
                     continue 'session;
                 }
-                if !shared.config.no_fast_producer_stall {
-                    let stall_targets = {
-                        let state = lock_state(&shared.state);
-                        state.psub_stall_targets(&client, &subject)
-                    };
-                    stall_fast_producer(stall_targets, &mut stall_elapsed).await;
-                }
+                let (stall_targets, qsub_choices) = if !shared.config.no_fast_producer_stall {
+                    let state = lock_state(&shared.state);
+                    state.stall_plan(&client, &subject)
+                } else {
+                    (Vec::new(), Vec::new())
+                };
+                stall_fast_producer(stall_targets, &mut stall_elapsed).await;
                 let verbose = client.verbose.load(Ordering::Relaxed);
                 let mut state = lock_state(&shared.state);
                 if verbose {
@@ -3194,6 +3201,7 @@ async fn run_client_session(
                     reply.as_deref(),
                     Some(headers),
                     payload,
+                    &qsub_choices,
                 );
             }
         }
@@ -3416,45 +3424,98 @@ impl State {
         }
     }
 
-    /// Plain-subscription targets whose outbound queue currently has a stall
-    /// gate. Upstream checks this in `deliverMsg` after matching and before
-    /// enqueueing the frame; queue-group selection remains path-dependent and
-    /// is not pre-flighted here.
-    fn psub_stall_targets(&self, producer: &ClientShared, subject: &str) -> Vec<StallWait> {
+    fn stall_wait_for_target(
+        &self,
+        target: &Arc<ClientShared>,
+        subject: &str,
+        queue: Option<&str>,
+    ) -> Option<StallWait> {
+        if target
+            .permissions_snapshot()
+            .denies_delivery_with_queue(subject, queue)
+        {
+            return None;
+        }
+        if target.max_pending <= 0 {
+            return None;
+        }
+        let (gate, pending) = target.stall_snapshot()?;
+        Some(StallWait {
+            target: target.clone(),
+            gate,
+            pending,
+            max_pending: target.max_pending as u64,
+        })
+    }
+
+    /// Match without touching sublist counters/cache, choose each queue group's
+    /// start index once, and collect the gated targets that would be stalled.
+    /// The chosen starts are passed to the real publish so the selected queue
+    /// candidate does not change between planning and delivery.
+    fn stall_plan(
+        &self,
+        producer: &ClientShared,
+        subject: &str,
+    ) -> (Vec<StallWait>, Vec<QueueChoice>) {
+        let result = self.sublist.preview_match(subject);
         let mut targets = Vec::new();
-        for subscription in self.subs.values() {
-            if subscription.queue.is_some()
-                || !subject_matches_filter(subject, &subscription.subject)
-            {
+        for sub_id in result.psubs {
+            let Some(subscription) = self.subs.get(&sub_id) else {
                 continue;
-            }
+            };
             if subscription.client_id == producer.id && !producer.echo.load(Ordering::Relaxed) {
                 continue;
             }
             let Some(record) = self.clients.get(&subscription.client_id) else {
                 continue;
             };
-            let target = &record.shared;
-            if target
-                .permissions_snapshot()
-                .denies_delivery_with_queue(subject, None)
+            if let Some(wait) =
+                self.stall_wait_for_target(&record.shared, subject, subscription.queue.as_deref())
             {
-                continue;
+                targets.push(wait);
             }
-            let Some((gate, pending)) = target.stall_snapshot() else {
-                continue;
-            };
-            if target.max_pending <= 0 {
-                continue;
-            }
-            targets.push(StallWait {
-                target: target.clone(),
-                gate,
-                pending,
-                max_pending: target.max_pending as u64,
-            });
         }
-        targets
+
+        let mut choices = Vec::new();
+        for group in result.qsubs {
+            if group.is_empty() {
+                continue;
+            }
+            let start = fastrand::usize(..group.len());
+            choices.push(QueueChoice {
+                group: group.clone(),
+                start,
+            });
+            for offset in 0..group.len() {
+                let sub_id = group[(start + offset) % group.len()];
+                let Some(subscription) = self.subs.get(&sub_id) else {
+                    continue;
+                };
+                if subscription.client_id == producer.id && !producer.echo.load(Ordering::Relaxed) {
+                    continue;
+                }
+                let Some(record) = self.clients.get(&subscription.client_id) else {
+                    continue;
+                };
+                let target = &record.shared;
+                if target
+                    .permissions_snapshot()
+                    .denies_delivery_with_queue(subject, subscription.queue.as_deref())
+                {
+                    continue;
+                }
+                if let Some((gate, pending)) = target.stall_snapshot() {
+                    targets.push(StallWait {
+                        target: target.clone(),
+                        gate,
+                        pending,
+                        max_pending: target.max_pending as u64,
+                    });
+                }
+                break;
+            }
+        }
+        (targets, choices)
     }
 
     fn deliver(
@@ -3522,6 +3583,7 @@ impl State {
         true
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn publish(
         &mut self,
         sender: &Arc<ClientShared>,
@@ -3530,6 +3592,7 @@ impl State {
         headers: Option<&[u8]>,
         payload: &[u8],
         drop_if_stalled: bool,
+        qsub_choices: &[QueueChoice],
     ) -> bool {
         self.publish_with_responders(
             sender,
@@ -3539,6 +3602,7 @@ impl State {
             payload,
             true,
             drop_if_stalled,
+            qsub_choices,
         )
     }
 
@@ -3552,6 +3616,7 @@ impl State {
         payload: &[u8],
         allow_no_responders: bool,
         drop_if_stalled: bool,
+        qsub_choices: &[QueueChoice],
     ) -> bool {
         // Upstream `processInboundClientMsg` first consults the per-client L1
         // map `c.in.results`, keyed by literal subject and guarded by the
@@ -3603,7 +3668,11 @@ impl State {
             if group.is_empty() {
                 continue;
             }
-            let start = fastrand::usize(..group.len());
+            let start = qsub_choices
+                .iter()
+                .find(|choice| choice.group == group)
+                .map(|choice| choice.start % group.len())
+                .unwrap_or_else(|| fastrand::usize(..group.len()));
             for offset in 0..group.len() {
                 let sub_id = group[(start + offset) % group.len()];
                 let Some(subscription) = self.subs.get(&sub_id) else {
@@ -9115,6 +9184,7 @@ fn js_rebuild_file_dedup(
     dedup
 }
 
+#[allow(clippy::too_many_arguments)]
 fn publish_client_message(
     shared: &ServerShared,
     state: &mut State,
@@ -9123,6 +9193,7 @@ fn publish_client_message(
     reply: Option<&str>,
     headers: Option<&[u8]>,
     payload: &[u8],
+    qsub_choices: &[QueueChoice],
 ) {
     if shared.config.jetstream && subject.starts_with("$JS.ACK.") {
         js_ack(state, subject, payload, reply);
@@ -9398,6 +9469,7 @@ fn publish_client_message(
                 payload,
                 false,
                 shared.config.no_fast_producer_stall,
+                qsub_choices,
             );
             js_push_new_messages(state, &stream, subject);
             js_service_pull_waiters_for_stream(state, &stream);
@@ -9416,6 +9488,7 @@ fn publish_client_message(
         headers,
         payload,
         shared.config.no_fast_producer_stall,
+        qsub_choices,
     );
 }
 

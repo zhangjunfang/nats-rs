@@ -348,6 +348,13 @@ impl Sublist {
         self.cache.get(subject).cloned()
     }
 
+    /// Pure trie preview used for stall planning. It does not change match,
+    /// cache-hit, genid or cache state and mirrors the result that
+    /// `match_subject` would compute for the same trie.
+    pub fn preview_match(&self, subject: &str) -> MatchResult {
+        self.compute_match(subject).unwrap_or_default()
+    }
+
     /// Upstream `Sublist.Stats`: counters plus cache fanout statistics
     /// computed over the currently cached result sets.
     pub fn stats(&self) -> SublistStats {
@@ -508,6 +515,12 @@ mod tests {
         assert_eq!(seeded.num_matches, 0);
 
         sl.insert(1, "foo", None).unwrap();
+        let before_preview = sl.stats();
+        let generation_before = sl.generation();
+        assert_eq!(sl.preview_match("foo").psubs, vec![1]);
+        assert_eq!(sl.stats(), before_preview);
+        assert_eq!(sl.generation(), generation_before);
+        assert!(sl.cached_result("foo").is_none());
         sl.match_subject("foo");
         let first = sl.stats();
         assert_eq!((first.num_subscriptions, first.num_inserts), (5, 5));

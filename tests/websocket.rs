@@ -7959,10 +7959,55 @@ async fn s75_wait_stalls(monitor_port: u16) -> Value {
     }
 }
 
+async fn s78_slow_queue_client(port: u16, name: &str) -> TcpStream {
+    let socket = socket2::Socket::new(
+        socket2::Domain::IPV4,
+        socket2::Type::STREAM,
+        Some(socket2::Protocol::TCP),
+    )
+    .unwrap();
+    socket.set_recv_buffer_size(128).unwrap();
+    let address = socket2::SockAddr::from(SocketAddr::from(([127, 0, 0, 1], port)));
+    socket.connect(&address).unwrap();
+    socket.set_nonblocking(true).unwrap();
+    let std_stream: std::net::TcpStream = socket.into();
+    let mut stream = TcpStream::from_std(std_stream).unwrap();
+    let mut info = Vec::new();
+    loop {
+        let mut byte = [0u8; 1];
+        tokio::time::timeout(Duration::from_secs(3), stream.read_exact(&mut byte))
+            .await
+            .expect("S78 slow client INFO timeout")
+            .expect("S78 slow client INFO read");
+        info.push(byte[0]);
+        if info.ends_with(b"\r\n") {
+            break;
+        }
+    }
+    let connect = format!(
+        "CONNECT {{\"verbose\":false,\"pedantic\":false,\"user\":\"slow\",\"pass\":\"slowpw\",\"name\":\"{name}\",\"protocol\":1,\"headers\":true}}\r\nSUB slow workers 1\r\nPING\r\n"
+    );
+    stream.write_all(connect.as_bytes()).await.unwrap();
+    let mut response = Vec::new();
+    loop {
+        let mut byte = [0u8; 1];
+        tokio::time::timeout(Duration::from_secs(3), stream.read_exact(&mut byte))
+            .await
+            .expect("S78 slow client PONG timeout")
+            .expect("S78 slow client PONG read");
+        response.push(byte[0]);
+        if response.ends_with(b"PONG\r\n") {
+            break;
+        }
+    }
+    stream
+}
+
 async fn s75_stall_gate_scenario(
     tcp_port: u16,
     monitor_port: u16,
     expect_stalls: bool,
+    queue_group: bool,
 ) -> Vec<Value> {
     const MAX_PENDING: u64 = 67_108_864;
     let mut events = Vec::new();
@@ -7977,7 +8022,11 @@ async fn s75_stall_gate_scenario(
         "slow_consumers": initial["slow_consumers"],
     }));
 
-    let slow = s68_slow_client(tcp_port, "s75-slow").await;
+    let slow = if queue_group {
+        s78_slow_queue_client(tcp_port, "s75-slow").await
+    } else {
+        s68_slow_client(tcp_port, "s75-slow").await
+    };
     let publisher = s68_connect(tcp_port, "s75-pub").await;
     let payload = Bytes::from(vec![b'x'; 65_536]);
     for _ in 0..880 {
@@ -8072,6 +8121,7 @@ authorization {{
         candidate.addr().port(),
         candidate.monitor_addr().unwrap().port(),
         true,
+        false,
     )
     .await;
     candidate.shutdown().await;
@@ -8108,7 +8158,7 @@ authorization {{
         wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
         wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
         reference_events =
-            s75_stall_gate_scenario(reference_tcp_port, reference_monitor_port, true).await;
+            s75_stall_gate_scenario(reference_tcp_port, reference_monitor_port, true, false).await;
         reference_servers.push(reference_server);
     }
     if reference.is_some() {
@@ -8173,6 +8223,7 @@ authorization {{
         candidate.addr().port(),
         candidate.monitor_addr().unwrap().port(),
         false,
+        false,
     )
     .await;
     candidate.shutdown().await;
@@ -8209,7 +8260,7 @@ authorization {{
         wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
         wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
         reference_events =
-            s75_stall_gate_scenario(reference_tcp_port, reference_monitor_port, false).await;
+            s75_stall_gate_scenario(reference_tcp_port, reference_monitor_port, false, false).await;
         reference_servers.push(reference_server);
     }
     if reference.is_some() {
@@ -8391,6 +8442,106 @@ authorization {{ users: [ {{ user: "s77", password: "s77pw" }} ] }}
         );
     } else {
         eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping stale-connection reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn queue_group_stall_gate_matches_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!(
+            "queue-stall-gate-differential-{}",
+            std::process::id()
+        ));
+    std::fs::create_dir_all(&root).unwrap();
+    let directory = root.join("queue_stall");
+    std::fs::create_dir_all(&directory).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16| {
+        format!(
+            r#"host: "127.0.0.1"
+port: {tcp_port}
+http_port: {monitor_port}
+max_payload: 65536
+max_pending: 67108864
+write_deadline: "60s"
+authorization {{
+  users: [
+    {{ user: "slow", password: "slowpw" }}
+    {{ user: "pub", password: "pubpw" }}
+  ]
+}}
+"#
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = directory.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port),
+    )
+    .unwrap();
+    let mut candidate_config = ServerConfig::default();
+    candidate_config
+        .load_config_file(&candidate_config_path)
+        .unwrap();
+    let candidate = Server::start(candidate_config)
+        .await
+        .expect("start candidate S78 server");
+    let candidate_events = s75_stall_gate_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+        true,
+        true,
+    )
+    .await;
+    candidate.shutdown().await;
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = directory.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: directory.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        reference_events =
+            s75_stall_gate_scenario(reference_tcp_port, reference_monitor_port, true, true).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate queue-group stall gate differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping queue-group stall reference diff");
     }
     drop(reference_servers);
     let _ = std::fs::remove_dir_all(&root);
