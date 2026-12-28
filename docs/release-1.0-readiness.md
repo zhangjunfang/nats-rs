@@ -1,8 +1,16 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-28（Asia/Shanghai）
-评估基线：`nats-rs v0.450.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.451.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.451.0 状态更新：JetStream 配置启用与 `store_dir` 解析（S86）
+
+- **已实现**：`src/config.rs` 新增 `apply_jetstream_config`；`jetstream` 接受 bool、`enabled`/`enable`/`disabled`/`disable` 字符串（大小写不敏感）与 map（默认启用、`enabled`/`enable` 严格布尔覆盖）；map 的 `store`/`store_dir`/`storedir` 与顶层 `store_dir`/`storedir` 设置 `ServerConfig.store_dir`；已有非空 store_dir 时返回 `Duplicate 'store_dir' configuration`，空字符串归一化为未设置。map 其他字段显式报不支持。
+- **验证**：新增 lib 单测 `jetstream_enablement_and_store_dir_forms_parse`；新增 websocket 官方差分 `jetstream_config_file_enablement_and_store_dir_match_reference_nats_server`（候选以 `load_config_file` 加载配置，官方进程以配置文件加载等价映射；3 变体：map store_dir、顶层 store_dir+字符串 enabled、map enabled=false；每个变体 2 个 normalized events，含官方 async-nats 客户端连接；store_dir 归一化，共 6 events 全一致）。S85/S86 官方进程测试在 TCP readiness 探测后等待 `/varz.connections=0`。
+- **计数**：库单元 73；WebSocket 集成 52；总 Rust **487 passed / 0 failed**；参考差分 **328 passed / 0 failed，955 normalized events**（official async-nats 325 + raw/进程 3）；86 场景 / 430 图。原生 Windows 使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s86-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.451.0/`。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.451.0`（4,247,040 字节）。
+- **仍未达到 1.0**：仅实现启用语义与 store_dir；map 的 strict/sync/max_memory_store/max_file_store/domain/limits/加密/TPM/unique_tag 等未实现；无 include/变量/热重载；默认临时 store_dir 未做官方差分；`/jsz` max 仍为 0；`/varz.cpu` 仍固定 0；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.450.0 状态更新：启用 JetStream 时的 `/varz.jetstream` 投影（S85）
 
@@ -11,7 +19,7 @@
 - **计数**：库单元 72；WebSocket 集成 51；总 Rust **485 passed / 0 failed**；参考差分 **327 passed / 0 failed，949 normalized events**（official async-nats 324 + raw/进程 3）；85 场景 / 425 图。原生 Windows 使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s85-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.450.0/`。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.450.0`（4,243,968 字节）。
 - **托管CI**：`main` run 52331386132（attempt 2 重跑成功；首轮为既有 S65 时序抖动）、标签 `v0.450.0` run 52331396223 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
-- **仍未达到 1.0**：仅启用、单机、无 stream/API 活动的默认投影；`max_memory_store`/`max_file_store` 覆盖、GOMEMLIMIT、热重载、集群 meta 与真实 filestore 统计未实现；候选当前不解析 `jetstream { ... }` 文件映射/顶层 store_dir；默认 store_dir 与非 Windows 内存探测未差分；`/jsz` max 仍为 0；`/varz.cpu` 仍固定 0；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+- **仍未达到 1.0**：仅启用、单机、无 stream/API 活动的默认投影；`max_memory_store`/`max_file_store` 覆盖、GOMEMLIMIT、热重载、集群 meta 与真实 filestore 统计未实现；候选当前不解析 `jetstream { ... }` 文件映射/顶层 store_dir（后续由 S86 补齐）；默认 store_dir 与非 Windows 内存探测未差分；`/jsz` max 仍为 0；`/varz.cpu` 仍固定 0；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.449.0 状态更新：`feature_flags` 启动日志 `printFeatureFlags`（S84）
 

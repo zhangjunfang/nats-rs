@@ -480,9 +480,10 @@ pub struct ServerConfig {
     /// encoding of the parsed configuration map. Empty when no config file
     /// was loaded.
     pub config_digest: String,
-    /// CLI `--store_dir` / `-sd` compatibility value. The subset store remains
-    /// in memory; the configured directory is reflected by monitoring
-    /// (`/jsz` config.store_dir) as `<dir>/jetstream`, matching nats-server.
+    /// Store directory from `--store_dir`, top-level `store_dir`/`storedir`,
+    /// or the JetStream `store`/`store_dir`/`storedir` map fields. The subset
+    /// store remains in memory/custom JSON; monitoring reflects `<dir>/jetstream`
+    /// (or the default temporary path), matching nats-server.
     pub store_dir: Option<PathBuf>,
 }
 
@@ -1268,11 +1269,15 @@ impl ServerConfig {
                     }
                     self.http_port = *port;
                 }
+                "store_dir" | "storedir" => {
+                    let text = expect_string(value, key)?;
+                    if self.store_dir.is_some() {
+                        return Err("Duplicate 'store_dir' configuration".into());
+                    }
+                    self.store_dir = (!text.is_empty()).then(|| PathBuf::from(text));
+                }
                 "jetstream" => {
-                    let Value::Bool(enabled) = value else {
-                        return Err("jetstream must be a boolean (use -js)".into());
-                    };
-                    self.jetstream = *enabled;
+                    self.apply_jetstream_config(value)?;
                 }
                 "feature_flags" => {
                     let Value::Map(entries) = value else {
@@ -1310,6 +1315,61 @@ impl ServerConfig {
             {
                 return Err(format!(
                     "no_auth_user: \"{name}\" not present as user or nkey in authorization block or account configuration"
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    fn apply_jetstream_config(&mut self, value: &Value) -> Result<(), String> {
+        match value {
+            Value::Bool(enabled) => {
+                self.jetstream = *enabled;
+            }
+            Value::String(text) => {
+                self.jetstream = match text.to_ascii_lowercase().as_str() {
+                    "enabled" | "enable" => true,
+                    "disabled" | "disable" => false,
+                    _ => {
+                        return Err(format!(
+                            "Expected 'enabled' or 'disabled' for string value, got '{text}'"
+                        ));
+                    }
+                };
+            }
+            Value::Map(entries) => {
+                let mut enabled = true;
+                for (key, value) in entries {
+                    match key.to_ascii_lowercase().as_str() {
+                        "store" | "store_dir" | "storedir" => {
+                            let text = expect_string(value, key)?;
+                            if self.store_dir.is_some() {
+                                return Err("Duplicate 'store_dir' configuration".into());
+                            }
+                            self.store_dir = (!text.is_empty()).then(|| PathBuf::from(text));
+                        }
+                        "enable" | "enabled" => {
+                            let Value::Bool(flag) = value else {
+                                return Err(format!(
+                                    "Expected 'true' or 'false' for bool value, got '{}'",
+                                    config_value_text(value)
+                                ));
+                            };
+                            enabled = *flag;
+                        }
+                        _ => {
+                            return Err(format!(
+                                "unsupported jetstream configuration key {key:?} (not in this implementation's supported subset)"
+                            ));
+                        }
+                    }
+                }
+                self.jetstream = enabled;
+            }
+            _ => {
+                return Err(format!(
+                    "Expected map, bool or string to define JetStream, got {}",
+                    go_config_type(value)
                 ));
             }
         }
@@ -1418,6 +1478,16 @@ fn go_config_type(value: &Value) -> &'static str {
         Value::Bool(_) => "bool",
         Value::Array(_) => "[]interface {}",
         Value::Map(_) => "map[string]interface {}",
+    }
+}
+
+fn config_value_text(value: &Value) -> String {
+    match value {
+        Value::String(value) => value.clone(),
+        Value::Int(value) => value.to_string(),
+        Value::Float(value) => value.to_string(),
+        Value::Bool(value) => value.to_string(),
+        Value::Array(_) | Value::Map(_) => go_config_type(value).to_owned(),
     }
 }
 
@@ -2234,11 +2304,6 @@ mod tests {
     fn unsupported_features_and_invalid_permissions_fail_loudly() {
         let mut config = ServerConfig::default();
         assert!(config.apply_config_text("websocket: true\n").is_err());
-        assert!(
-            config
-                .apply_config_text("jetstream { store_dir: \"/tmp\" }\n")
-                .is_err()
-        );
         let mut jetstream = ServerConfig::default();
         jetstream.apply_config_text("jetstream: true\n").unwrap();
         assert!(jetstream.jetstream);
@@ -2295,6 +2360,120 @@ mod tests {
             config
                 .apply_config_text("authorization { users: [ { password: \"x\" } ] }")
                 .is_err()
+        );
+    }
+
+    #[test]
+    fn jetstream_enablement_and_store_dir_forms_parse() {
+        let mut map = ServerConfig::default();
+        map.apply_config_text("jetstream { store_dir: \"/tmp/js-map\" }\n")
+            .unwrap();
+        assert!(map.jetstream);
+        assert_eq!(map.store_dir.as_deref(), Some(Path::new("/tmp/js-map")));
+
+        let mut alias = ServerConfig::default();
+        alias
+            .apply_config_text("jetstream {\n  enabled: true\n  store: \"/tmp/js-alias\"\n}\n")
+            .unwrap();
+        assert!(alias.jetstream);
+        assert_eq!(alias.store_dir.as_deref(), Some(Path::new("/tmp/js-alias")));
+
+        let mut top_level = ServerConfig::default();
+        top_level
+            .apply_config_text("store_dir: \"/tmp/js-top\"\njetstream: true\n")
+            .unwrap();
+        assert!(top_level.jetstream);
+        assert_eq!(
+            top_level.store_dir.as_deref(),
+            Some(Path::new("/tmp/js-top"))
+        );
+
+        let mut string_on = ServerConfig::default();
+        string_on
+            .apply_config_text("storedir: \"/tmp/js-string\"\njetstream: \"enabled\"\n")
+            .unwrap();
+        assert!(string_on.jetstream);
+        assert_eq!(
+            string_on.store_dir.as_deref(),
+            Some(Path::new("/tmp/js-string"))
+        );
+
+        let mut string_aliases = ServerConfig::default();
+        string_aliases
+            .apply_config_text("jetstream: \"enable\"\n")
+            .unwrap();
+        assert!(string_aliases.jetstream);
+        string_aliases
+            .apply_config_text("jetstream: \"disable\"\n")
+            .unwrap();
+        assert!(!string_aliases.jetstream);
+
+        let mut disabled = ServerConfig::default();
+        disabled
+            .apply_config_text("store_dir: \"/tmp/js-off\"\njetstream { enabled: false }\n")
+            .unwrap();
+        assert!(!disabled.jetstream);
+        assert_eq!(
+            disabled.store_dir.as_deref(),
+            Some(Path::new("/tmp/js-off"))
+        );
+
+        let mut string_off = ServerConfig::default();
+        string_off
+            .apply_config_text("jetstream: \"disabled\"\n")
+            .unwrap();
+        assert!(!string_off.jetstream);
+
+        let mut empty_store = ServerConfig::default();
+        empty_store
+            .apply_config_text(
+                "store_dir: \"\"\njetstream { store_dir: \"/tmp/js-after-empty\" }\n",
+            )
+            .unwrap();
+        assert_eq!(
+            empty_store.store_dir.as_deref(),
+            Some(Path::new("/tmp/js-after-empty"))
+        );
+
+        let mut duplicate = ServerConfig::default();
+        assert_eq!(
+            duplicate
+                .apply_config_text(
+                    "store_dir: \"/tmp/js-first\"\njetstream { store_dir: \"/tmp/js-second\" }\n",
+                )
+                .unwrap_err(),
+            "Duplicate 'store_dir' configuration"
+        );
+
+        let mut bad_string = ServerConfig::default();
+        assert_eq!(
+            bad_string
+                .apply_config_text("jetstream: \"maybe\"\n")
+                .unwrap_err(),
+            "Expected 'enabled' or 'disabled' for string value, got 'maybe'"
+        );
+
+        let mut bad_type = ServerConfig::default();
+        assert_eq!(
+            bad_type.apply_config_text("jetstream: 1\n").unwrap_err(),
+            "Expected map, bool or string to define JetStream, got int64"
+        );
+
+        let mut bad_bool = ServerConfig::default();
+        assert_eq!(
+            bad_bool
+                .apply_config_text("jetstream { enabled: \"yes\" }\n")
+                .unwrap_err(),
+            "Expected 'true' or 'false' for bool value, got 'yes'"
+        );
+
+        let mut unsupported = ServerConfig::default();
+        let error = unsupported
+            .apply_config_text("jetstream { strict: false }\n")
+            .unwrap_err();
+        assert!(
+            error.starts_with("unsupported jetstream configuration key \"strict\""),
+            "unexpected error: {error}"
         );
     }
 

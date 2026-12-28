@@ -163,10 +163,10 @@ sequenceDiagram
 - 只覆盖启用 JetStream、单机、无 stream、无 API 活动的 `/varz.jetstream` 投影；
   `config` 中 `max_memory`/`max_storage` 仅默认值，不解析 JetStream 配置的
   `max_memory_store`/`max_file_store` 覆盖，也不模拟 `GOMEMLIMIT`。
-- 候选当前未解析 `jetstream { ... }` 文件映射与顶层 `store_dir`；差分中候选通过
-  库配置开启并设置 store_dir，官方通过配置文件加载等价映射。`/jsz` 的
-  `max_memory`/`max_storage` 仍为 0，历史 S83/S81 文档中的 JetStream 投影缺口
-  由本场景补齐 `/varz` 侧，不代表 `/jsz` 或配置解析已完整。
+- S85 时候选未解析 `jetstream { ... }` 文件映射与顶层 `store_dir`（后续由 S86
+  补齐）；S85 差分中候选通过库配置开启并设置 store_dir，官方通过配置文件加载
+  等价映射。`/jsz` 的 `max_memory`/`max_storage` 仍为 0，历史 S83/S81 文档中的
+  JetStream 投影缺口由本场景补齐 `/varz` 侧，不代表 `/jsz` 或配置解析已完整。
 - `store_dir` 在比较时做占位符归一化；只断言以 `jetstream` 结尾，候选与官方路径
   的输入分隔符/大小写规范化差异未逐字差分。默认（未显式 store_dir）路径未做
   进程差分；非 Windows 平台使用 256 MiB 回退值而非系统内存探测。

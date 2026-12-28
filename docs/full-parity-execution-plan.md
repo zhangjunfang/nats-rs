@@ -2,24 +2,31 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.450.0）
+## 已验证基线（v0.451.0）
 
-- Rust 测试 **485** 通过；参考差分 **327** 测试 / **949** normalized events；官方 async-nats harness **324** 个，S40–S325、S47–S85（另含 3 个 raw/进程 harness）。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
+- Rust 测试 **487** 通过；参考差分 **328** 测试 / **955** normalized events；官方 async-nats harness **325** 个，S40–S325、S47–S86（另含 3 个 raw/进程 harness）。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
 - v0.446.1 仅修正 S81 官方差分测试对运行时 `/varz.cpu` 的精确比较，改为 `cpu_is_number` 类型比较；生产代码、事件内容与计数不变。
 - 官方 reference 固定 nats-server v2.15.4 Windows 原生 exe，SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`。
-- 原生 Windows 干净证据在 `artifacts/verification/v0.450.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s85-runtime`；无 WSL/Kiri）。
+- 原生 Windows 干净证据在 `artifacts/verification/v0.451.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s86-runtime`；无 WSL/Kiri）。
 - v0.448.1 仅修复 S60 allow_responses max_two 差分的固定 inbox 订阅时序（生产代码、事件数量与计数不变）。
 - v0.440.1 仅扩大 S65/monitor 差分等待窗口（10s→30s）并改进 CI 失败注解提取，生产代码、测试事件与计数不变；用于修复托管 Windows runner 上 S65 既有测试偶发超时。
 - v0.413.1 仅修复 v0.413.0 托管 CI 暴露的既有 background push 持久化测试竞态（ack_wait 250ms→2s，快照轮询上限 10s→15s），生产代码不变；能力边界与 S48 里程碑相同。
 
 - v0.435.1 仅扩大既有 `allow_responses_permissions_match_reference_nats_server` 差分的 request_timeout、订阅/发布违规事件和观察等待窗口，事件内容与生产代码不变，用于消除托管 runner 时序抖动；能力边界与 S70 相同。
 
+### 里程碑（S86，JetStream 配置启用与 `store_dir` 解析）
+
+- **目标**：从配置文件解析 `jetstream` 的 bool/字符串/map 启用形式，以及顶层和 map 内的 store_dir 别名；重复非空 store_dir 与官方同错；空 store_dir 归一化为未设置。
+- **实现**：`src/config.rs` 新增 `apply_jetstream_config`；支持 `Value::Bool`、`enabled`/`enable`/`disabled`/`disable` 字符串、map 默认启用和 `enabled`/`enable` 严格布尔；map `store`/`store_dir`/`storedir` 与顶层 `store_dir`/`storedir` 设置 `ServerConfig.store_dir`；重复返回 `Duplicate 'store_dir' configuration`；map 其他键显式不支持。
+- **验证**：新增 lib 单测 `jetstream_enablement_and_store_dir_forms_parse`（各配置形态、重复、空值、错误类型/字符串/布尔/未支持键）；新增 websocket 官方差分 `jetstream_config_file_enablement_and_store_dir_match_reference_nats_server`（候选 load_config_file，官方配置文件；3 变体 × 2 events，含 async-nats 连接；store_dir 归一化；共 6 events），并在 S85/S86 官方进程测试启动后等待 readiness 探测连接归零。lib 72→73、WebSocket 51→52、总 487、ref 328/955、86 场景/430 图。
+- **边界**：仅启用语义与 store_dir；map 的 strict/sync/max_memory_store/max_file_store/domain/limits/加密/TPM/unique_tag 等未实现并显式报错；无 include/变量/热重载；默认临时路径未做官方差分；`/jsz` max 仍 0；`/varz.cpu` 仍固定 0；**1.0 未达到**。
+
 ### 里程碑（S85，启用 JetStream 时的 `/varz.jetstream` 投影）
 
 - **目标**：启用 JetStream 时补齐官方 `JetStreamVarz` 的 config/stats/limits；关闭时仍为 `{}`；默认 max_memory 按当前机器物理内存的 `/4*3`，Windows 默认 max_storage=1TiB，store_dir/sync/strict、保留与 API 统计、limits 与官方一致。
 - **实现**：`src/server.rs` 新增 `total_physical_memory_bytes`（Windows `GlobalMemoryStatusEx`，非 Windows 回退 0）、`default_jetstream_max_memory`（未知回退 256MiB）与 `jetstream_varz_json`；`varz_json` 仅在 `config.jetstream` 时调用。store_dir 为配置值或 `<temp>/nats` 追加 `jetstream`；stats 复用 `js_storage_record_size`/`js_reserved_bytes`/`js_api_total/errors`，limits 输出 `default_max_consumers=1000`。
 - **验证**：新增 websocket 官方差分 `varz_jetstream_projection_matches_reference_nats_server`（候选进程内 `jetstream=true`+显式 store_dir，官方配置文件等价映射；独立 store；store_dir 归一化并记录结尾；2 events：initial 与官方 async-nats 客户端连接后，config/stats/limits 全一致，同机 max_memory 相等）；lib 保持 72、WebSocket 50→51、总 485、ref 327/949、85 场景/425 图。
-- **边界**：仅启用、单机、无 stream/API 活动默认投影；不解析 `max_memory_store`/`max_file_store` 覆盖、GOMEMLIMIT、reload、集群 meta、真实 filestore 统计；候选当前不解析 `jetstream { ... }` 文件映射/顶层 store_dir（差分候选程序化开启）；默认 store_dir 路径与非 Windows 内存探测未差分；`/jsz` max 仍 0；`/varz.cpu` 仍固定 0；**1.0 未达到**。
+- **边界**：仅启用、单机、无 stream/API 活动默认投影；不解析 `max_memory_store`/`max_file_store` 覆盖、GOMEMLIMIT、reload、集群 meta、真实 filestore 统计；候选当前不解析 `jetstream { ... }` 文件映射/顶层 store_dir（后续由 S86 补齐）；默认 store_dir 路径与非 Windows 内存探测未差分；`/jsz` max 仍 0；`/varz.cpu` 仍固定 0；**1.0 未达到**。
 
 ### 里程碑（S84，`feature_flags` 启动日志 `printFeatureFlags`）
 

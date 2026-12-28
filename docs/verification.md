@@ -3,6 +3,15 @@
 验证日期：2026-12-28（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.451.0（JetStream 配置启用与 `store_dir` 解析，S86）
+
+- 代码：`src/config.rs` 新增 `apply_jetstream_config`；`jetstream` 支持 bool、`enabled`/`enable`/`disabled`/`disable` 字符串与 map（默认启用，`enabled`/`enable` 严格布尔）；map `store`/`store_dir`/`storedir` 与顶层 `store_dir`/`storedir` 设置 `ServerConfig.store_dir`；非空重复返回 `Duplicate 'store_dir' configuration`；空字符串归一化为未设置；map 其他键显式报不支持。
+- 测试：新增 lib 单测 `jetstream_enablement_and_store_dir_forms_parse`；新增 websocket 官方差分 `jetstream_config_file_enablement_and_store_dir_match_reference_nats_server`（候选加载配置文件、官方进程加载等价配置；3 变体 × 2 events，含 async-nats 连接，store_dir 归一化，共 6 events）；S85/S86 官方进程测试等待 readiness 探测连接数归零。
+- 环境：原生 Windows（rustc/cargo 1.101.0），无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s86-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
+- 结果：库单元 73、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 52、main 0；总 **487 passed / 0 failed**；参考差分 **328 passed / 0 failed，955 normalized events**（official async-nats 325 + raw3，S40–S325、S47–S86）。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.451.0`（4,247,040 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 边界：仅启用语义与 store_dir；map 的 strict/sync/max_memory_store/max_file_store/domain/limits/加密/TPM/unique_tag 等未实现；无 include/变量/热重载；默认临时路径未做官方差分；`/jsz` max 仍为 0；`/varz.cpu` 仍固定 0；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.450.0（启用 JetStream 时的 `/varz.jetstream` 投影，S85）
 
 - 代码：`src/server.rs` 新增 `total_physical_memory_bytes`（Windows `GlobalMemoryStatusEx` 总物理内存，非 Windows 返回 0）、`default_jetstream_max_memory`（`/4*3`，未知回退 256MiB）与 `jetstream_varz_json`；`varz_json` 仅在 `config.jetstream=true` 时输出 `config/stats/limits`，关闭仍为 `{}`。`max_storage=1TiB`、`store_dir` 为显式配置或 `<temp>/nats` 追加 `jetstream`、`strict=true`、`sync_interval=120_000_000_000`；stats 复用 `js_storage_record_size`/`js_reserved_bytes`/`js_api_total/errors`，accounts=1、ha_assets=0、api.level=5；limits 输出 `default_max_consumers=1000`。
@@ -11,7 +20,7 @@
 - 结果：库单元 72、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 51、main 0；总 **485 passed / 0 failed**；参考差分 **327 passed / 0 failed，949 normalized events**（official async-nats 324 + raw3，S40–S325、S47–S85）。
 - 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.450.0`（4,243,968 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
 - 托管CI核验：原生 Windows `main` run 52331386132（attempt 2 重跑成功；首轮为既有 S65 时序抖动）、标签 `v0.450.0` run 52331396223 均 `completed successfully`（无 WSL/Kiri）。
-- 边界：仅启用、单机、无 stream/API 活动的默认投影；不解析 `max_memory_store`/`max_file_store`、GOMEMLIMIT、reload、集群 meta、真实 filestore 统计；候选当前不解析 `jetstream { ... }` 文件映射/顶层 store_dir；默认 store_dir 与非 Windows 内存探测未差分；`/jsz` max 仍为 0；`/varz.cpu` 仍固定 0；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+- 边界：仅启用、单机、无 stream/API 活动的默认投影；不解析 `max_memory_store`/`max_file_store`、GOMEMLIMIT、reload、集群 meta、真实 filestore 统计；候选当前不解析 `jetstream { ... }` 文件映射/顶层 store_dir（后续由 S86 补齐）；默认 store_dir 与非 Windows 内存探测未差分；`/jsz` max 仍为 0；`/varz.cpu` 仍固定 0；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.449.0（`feature_flags` 启动日志 `printFeatureFlags`，S84）
 

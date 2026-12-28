@@ -9512,6 +9512,7 @@ jetstream {{
         };
         wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
         wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
         reference_events =
             s85_jetstream_varz_scenario(reference_tcp_port, reference_monitor_port).await;
         reference_servers.push(reference_server);
@@ -9523,6 +9524,242 @@ jetstream {{
         );
     } else {
         eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping JetStream varz reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[derive(Clone, Copy)]
+enum S86JetstreamConfigVariant {
+    MapStoreDir,
+    TopLevelStringEnable,
+    MapDisabled,
+}
+
+impl S86JetstreamConfigVariant {
+    const ALL: [Self; 3] = [
+        Self::MapStoreDir,
+        Self::TopLevelStringEnable,
+        Self::MapDisabled,
+    ];
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::MapStoreDir => "map_store_dir",
+            Self::TopLevelStringEnable => "top_level_string_enable",
+            Self::MapDisabled => "map_disabled",
+        }
+    }
+
+    fn enabled(self) -> bool {
+        !matches!(self, Self::MapDisabled)
+    }
+
+    fn config_text(self, tcp_port: u16, monitor_port: u16, store_dir: &Path) -> String {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        let prefix = format!("host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\n");
+        let jetstream = match self {
+            Self::MapStoreDir => format!("jetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"),
+            Self::TopLevelStringEnable => {
+                format!("store_dir: \"{store_dir}\"\njetstream: \"enabled\"\n")
+            }
+            Self::MapDisabled => {
+                format!("jetstream {{\n  enabled: false\n  store_dir: \"{store_dir}\"\n}}\n")
+            }
+        };
+        format!("{prefix}{jetstream}")
+    }
+}
+
+fn s86_jetstream_varz_view(jetstream: &Value) -> Value {
+    if jetstream.as_object().is_some_and(serde_json::Map::is_empty) {
+        return json!({
+            "disabled": true,
+            "jetstream": jetstream,
+        });
+    }
+    let mut normalized = jetstream.clone();
+    let config = normalized
+        .get_mut("config")
+        .and_then(Value::as_object_mut)
+        .expect("S86 /varz.jetstream.config object");
+    let store_dir = config
+        .get("store_dir")
+        .and_then(Value::as_str)
+        .expect("S86 /varz.jetstream.config.store_dir string")
+        .to_owned();
+    let store_dir_ok = store_dir.ends_with("\\jetstream") || store_dir.ends_with("/jetstream");
+    config.insert("store_dir".to_owned(), json!("<store_dir>"));
+    json!({
+        "disabled": false,
+        "store_dir_ok": store_dir_ok,
+        "jetstream": normalized,
+    })
+}
+
+async fn s86_wait_zero_connections(monitor_port: u16) -> Value {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        let varz = http_json(monitor_port, "/varz").await;
+        if varz["connections"].as_u64() == Some(0) {
+            return varz;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "S86 readiness connection did not close: {varz}"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+async fn s86_jetstream_config_scenario(
+    tcp_port: u16,
+    monitor_port: u16,
+    variant: S86JetstreamConfigVariant,
+) -> Vec<Value> {
+    let initial = http_json(monitor_port, "/varz").await;
+    let mut events = vec![json!({
+        "event": "jetstream_config_initial",
+        "variant": variant.name(),
+        "connections": initial["connections"],
+        "js": s86_jetstream_varz_view(&initial["jetstream"]),
+    })];
+    let client = async_nats::ConnectOptions::new()
+        .name(format!("s86-{}", variant.name()))
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S86 client connects");
+    let after = s81_wait_one_connection(monitor_port).await;
+    events.push(json!({
+        "event": "jetstream_config_with_client",
+        "variant": variant.name(),
+        "connections": after["connections"],
+        "js": s86_jetstream_varz_view(&after["jetstream"]),
+    }));
+    drop(client);
+    events
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn jetstream_config_file_enablement_and_store_dir_match_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!(
+            "jetstream-config-differential-{}",
+            std::process::id()
+        ));
+    std::fs::create_dir_all(&root).unwrap();
+
+    let mut candidate_events = Vec::new();
+    for variant in S86JetstreamConfigVariant::ALL {
+        let directory = root.join(variant.name());
+        let candidate_store = directory.join("candidate-store");
+        let reference_store = directory.join("reference-store");
+        std::fs::create_dir_all(&candidate_store).unwrap();
+        std::fs::create_dir_all(&reference_store).unwrap();
+        let candidate_tcp_port = free_port();
+        let candidate_monitor_port = free_port();
+        let candidate_config_path = directory.join("candidate.conf");
+        std::fs::write(
+            &candidate_config_path,
+            variant.config_text(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+        )
+        .unwrap();
+        let mut config = ServerConfig::default();
+        config.load_config_file(&candidate_config_path).unwrap();
+        assert_eq!(config.jetstream, variant.enabled());
+        assert_eq!(
+            config
+                .store_dir
+                .as_ref()
+                .map(|path| path.to_string_lossy().replace('\\', "/")),
+            Some(candidate_store.to_string_lossy().replace('\\', "/"))
+        );
+        let candidate = Server::start(config)
+            .await
+            .expect("start candidate S86 JetStream config server");
+        let events = s86_jetstream_config_scenario(
+            candidate.addr().port(),
+            candidate.monitor_addr().unwrap().port(),
+            variant,
+        )
+        .await;
+        candidate.shutdown().await;
+        assert_eq!(events[0]["connections"], json!(0));
+        assert_eq!(events[1]["connections"], json!(1));
+        assert_eq!(events[0]["js"], events[1]["js"]);
+        assert_eq!(events[0]["js"]["disabled"], json!(!variant.enabled()));
+        if variant.enabled() {
+            assert_eq!(events[0]["js"]["store_dir_ok"], json!(true));
+            assert_eq!(
+                events[0]["js"]["jetstream"]["config"]["max_storage"],
+                json!(1_099_511_627_776u64)
+            );
+            assert!(
+                events[0]["js"]["jetstream"]["config"]["max_memory"]
+                    .as_u64()
+                    .is_some_and(|bytes| bytes > 0),
+                "S86 enabled variant must project positive max_memory: {}",
+                events[0]
+            );
+            assert_eq!(events[0]["js"]["jetstream"]["stats"]["accounts"], json!(1));
+        } else {
+            assert_eq!(events[0]["js"]["jetstream"], json!({}));
+        }
+        candidate_events.extend(events);
+    }
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        for variant in S86JetstreamConfigVariant::ALL {
+            let directory = root.join(variant.name());
+            let reference_store = directory.join("reference-store");
+            let reference_tcp_port = free_port();
+            let reference_monitor_port = free_port();
+            let reference_config_path = directory.join("reference.conf");
+            std::fs::write(
+                &reference_config_path,
+                variant.config_text(reference_tcp_port, reference_monitor_port, &reference_store),
+            )
+            .unwrap();
+            let child = Command::new(&reference_path)
+                .arg("-c")
+                .arg(&reference_config_path)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .expect("spawn reference nats-server for S86");
+            let mut reference_server = ReferenceServer {
+                child,
+                directory: directory.clone(),
+            };
+            wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+            wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+            let _ = s86_wait_zero_connections(reference_monitor_port).await;
+            reference_events.extend(
+                s86_jetstream_config_scenario(reference_tcp_port, reference_monitor_port, variant)
+                    .await,
+            );
+            reference_servers.push(reference_server);
+        }
+    }
+    if reference.is_some() {
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate JetStream config-file enablement/store_dir differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!(
+            "NATS_RS_REFERENCE_BIN is not set; skipping JetStream config-file reference diff"
+        );
     }
     drop(reference_servers);
     let _ = std::fs::remove_dir_all(&root);
