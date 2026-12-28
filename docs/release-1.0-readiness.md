@@ -10,6 +10,7 @@
 - **验证**：新增 `tests/websocket.rs` `write_deadline_and_slow_consumer_write_deadline_match_reference_nats_server`。配置 `max_payload=65536`、`max_pending=67108864`、`write_deadline="100ms"`；`socket2` 受控慢读客户端接收缓冲 128 字节、读取 INFO/CONNECT/SUB slow/PING 的 PONG 后停止读取；官方 async-nats 0.53 发布者发送 256×64KiB，排队 16MiB，确保由写截止时间触发；官方 nats-server v2.15.4 Windows 进程 6 个 normalized events 一致（初始 varz、publisher flush、slow_consumers=1、关闭记录 reason/subscriptions、慢客户端关闭后开放连接仅 publisher、重连成功）。另验证程序化 `write_deadline=0` 的 `/varz.write_deadline=10000000000`，以及配置默认/整数秒/零值和非法字符串、负数、错误类型。
 - **计数**：库单元保持 66；WebSocket 集成 34→35；总 Rust **463 passed / 0 failed**；参考差分 **311 passed / 0 failed，896 normalized events**（raw2 + official async-nats 309）；69 场景 / 345 图。原生 Windows 使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s463-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.434.0/`。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.434.0`（4,229,632 字节）。
+- **托管CI**：`main` run 52200661650、标签 `v0.434.0` run 52200669915 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
 - **仍未达到 1.0**：只实现默认 CLIENT 关闭策略；未实现 `write_timeout` retry/策略、按 vector 分批/部分写恢复、TLS 握手写超时短路、stall gate、`/varz.slow_consumer_stats`、account slow stats、route/leaf/gateway/MQTT 写超时；`pending_bytes`/写截止时间是候选实现近似时序；其余 P0 未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.433.0 状态更新：max_pending 与 slow consumer 检测（S68）
