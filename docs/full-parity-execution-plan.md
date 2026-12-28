@@ -2,15 +2,22 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.445.0）
+## 已验证基线（v0.446.0）
 
-- Rust 测试 **479** 通过；参考差分 **322** 测试 / **940** normalized events；官方 async-nats harness **320** 个，S40–S325、S47–S80。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
+- Rust 测试 **480** 通过；参考差分 **323** 测试 / **942** normalized events；官方 async-nats harness **321** 个，S40–S325、S47–S81。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
 - 官方 reference 固定 nats-server v2.15.4 Windows 原生 exe，SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`。
-- 原生 Windows 干净证据在 `artifacts/verification/v0.445.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s80-runtime`；无 WSL/Kiri）。
+- 原生 Windows 干净证据在 `artifacts/verification/v0.446.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s81-runtime`；无 WSL/Kiri）。
 - v0.440.1 仅扩大 S65/monitor 差分等待窗口（10s→30s）并改进 CI 失败注解提取，生产代码、测试事件与计数不变；用于修复托管 Windows runner 上 S65 既有测试偶发超时。
 - v0.413.1 仅修复 v0.413.0 托管 CI 暴露的既有 background push 持久化测试竞态（ack_wait 250ms→2s，快照轮询上限 10s→15s），生产代码不变；能力边界与 S48 里程碑相同。
 
 - v0.435.1 仅扩大既有 `allow_responses_permissions_match_reference_nats_server` 差分的 request_timeout、订阅/发布违规事件和观察等待窗口，事件内容与生产代码不变，用于消除托管 runner 时序抖动；能力边界与 S70 相同。
+
+### 里程碑（S81，`/varz` 静态构建元数据与默认子系统投影）
+
+- **目标**：补齐官方默认 `/varz` 中缺失的构建元数据、禁用子系统空对象、默认 feature flags、key algorithms、system account、零值 disk I/O 统计，并对齐 `auth_timeout`/`tls_timeout`/`cpu` 的 Go 数值格式。
+- **实现**：`TARGET_NATS_GIT_COMMIT`/`TARGET_NATS_GO_VERSION`；`varz_json` 输出 git_commit/go、cluster/gateway/leaf/mqtt/jetstream 空对象、feature_flags 默认四项、key_algorithms=["ed25519"]、system_account="$SYS"、disk_io_wait_stats 零值；auth_timeout/tls_timeout/cpu 使用 `json_number_like_go`。
+- **验证**：新增 1 个 websocket 官方差分 `varz_static_metadata_and_disabled_subsystems_match_reference_nats_server`（最小配置，2 events：initial_static_varz 与 async-nats 客户端连接后的 static_varz_with_client，静态 18 项一致且 connections=1）；lib 保持 71、WebSocket 46→47、总 480、ref 323/942、81 场景/405 图。
+- **边界**：git_commit/go 是目标构建固定元数据；feature_flags 仅默认四项且不解析用户覆盖；cluster/gateway/leaf/mqtt 恒为空对象；JetStream 开启时未输出官方 JetStreamVarz；operator key algorithms/system account 自定义/真实 disk I/O/config_digest 未实现；**1.0 未达到**。
 
 ### 里程碑（S80，慢消费者通知与重试恢复日志）
 

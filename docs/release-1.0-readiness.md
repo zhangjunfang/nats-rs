@@ -1,8 +1,16 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-28（Asia/Shanghai）
-评估基线：`nats-rs v0.445.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.446.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.446.0 状态更新：`/varz` 静态构建元数据与默认子系统投影（S81）
+
+- **已实现**：`varz_json` 补齐 `git_commit="0045630"`、`go="go1.27.5"`（固定为目标 nats-server v2.15.4 Windows 参考构建元数据）；默认关闭的 `cluster`/`gateway`/`leaf`/`mqtt`/`jetstream` 输出 `{}`；`feature_flags` 输出默认四项（`js_ack_fc_v2=false`、`js_api_reply_v2=false`、`js_raft_delete_range=true`、`js_snapshot_sources=false`）；`key_algorithms=["ed25519"]`、`system_account="$SYS"`、`disk_io_wait_stats` 四零值；`auth_timeout`/`tls_timeout`/`cpu` 经 `json_number_like_go` 输出 Go 风格整数值。
+- **验证**：新增 `tests/websocket.rs` `varz_static_metadata_and_disabled_subsystems_match_reference_nats_server`（最小配置，候选进程内/reference 官方 Windows 进程；**2 个 normalized events**：initial_static_varz 比较 version/proto/git_commit/go/cluster/gateway/leaf/mqtt/jetstream/feature_flags/key_algorithms/system_account/disk_io_wait_stats/auth_timeout/tls_timeout/cpu/max_payload/max_control_line；官方 async-nats 客户端连接后 connections=1 且静态字段保持，全部一致）。lib 保持 71、WebSocket 46→47、总 **480**、ref **323/942**、81 场景/405 图。
+- **计数**：库单元保持 71；WebSocket 集成 46→47；总 Rust **480 passed / 0 failed**；参考差分 **323 passed / 0 failed，942 normalized events**（raw2 + official async-nats 321）；81 场景 / 405 图。原生 Windows 使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s81-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.446.0/`。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.446.0`（4,212,224 字节）。
+- **仍未达到 1.0**：`git_commit`/`go` 是固定目标构建元数据而非 nats-rs 实际 Rust 构建；`feature_flags` 只输出默认四项且不解析用户覆盖、不实现对应语义；`cluster`/`gateway`/`leaf`/`mqtt` 因为子系统未实现而恒为空对象；JetStream 开启时未输出官方 `JetStreamVarz`；operator key algorithms、system account 自定义、真实磁盘 I/O 统计、`config_digest` 与其余 auth/tls varz 字段未实现；其余 P0/Connz/TLS/慢消费者缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.445.0 状态更新：慢消费者通知与重试恢复日志（S80）
 

@@ -37,6 +37,9 @@ use crate::websocket::{self, BoxedRead, BoxedWrite};
 
 /// Upstream release whose behavior this implementation is traced against.
 pub const TARGET_NATS_VERSION: &str = "2.15.4";
+/// Build metadata reported by the fixed upstream Windows reference binary.
+const TARGET_NATS_GIT_COMMIT: &str = "0045630";
+const TARGET_NATS_GO_VERSION: &str = "go1.27.5";
 /// Version of this Rust implementation.
 pub const NATS_RS_VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -10295,6 +10298,8 @@ fn varz_json(shared: &ServerShared) -> Value {
     value["server_id"] = serde_json::json!(shared.server_id);
     value["server_name"] = serde_json::json!(shared.server_name);
     value["version"] = serde_json::json!(TARGET_NATS_VERSION);
+    value["git_commit"] = serde_json::json!(TARGET_NATS_GIT_COMMIT);
+    value["go"] = serde_json::json!(TARGET_NATS_GO_VERSION);
     value["proto"] = serde_json::json!(1);
     value["host"] = serde_json::json!(shared.host);
     value["port"] = serde_json::json!(shared.port);
@@ -10306,13 +10311,18 @@ fn varz_json(shared: &ServerShared) -> Value {
         serde_json::json!(shared.monitor_addr.map(|addr| addr.port()).unwrap_or(0));
     value["http_base_path"] = serde_json::json!("");
     value["https_port"] = serde_json::json!(0);
-    value["auth_timeout"] = serde_json::json!(config.auth_timeout.as_secs_f64());
+    value["auth_timeout"] = json_number_like_go(config.auth_timeout.as_secs_f64());
     value["max_control_line"] = serde_json::json!(config.max_control_line);
     value["max_connect_line"] = serde_json::json!(config.max_connect_line);
     value["max_payload"] = serde_json::json!(config.max_payload);
     value["max_pending"] = serde_json::json!(config.max_pending);
     value["websocket"] = websocket_varz_json(shared);
-    value["tls_timeout"] = serde_json::json!(2.0);
+    value["cluster"] = serde_json::json!({});
+    value["gateway"] = serde_json::json!({});
+    value["leaf"] = serde_json::json!({});
+    value["mqtt"] = serde_json::json!({});
+    value["jetstream"] = serde_json::json!({});
+    value["tls_timeout"] = json_number_like_go(2.0);
     value["write_deadline"] = serde_json::json!(config.write_deadline.as_nanos() as u64);
     if let Some(policy) = config.write_timeout.varz_name() {
         value["write_timeout"] = serde_json::json!(policy);
@@ -10323,7 +10333,7 @@ fn varz_json(shared: &ServerShared) -> Value {
     value["mem"] = serde_json::json!(0);
     value["cores"] = serde_json::json!(parallel);
     value["gomaxprocs"] = serde_json::json!(parallel);
-    value["cpu"] = serde_json::json!(0.0);
+    value["cpu"] = json_number_like_go(0.0);
     value["connections"] = serde_json::json!(state.clients.len());
     value["total_connections"] = serde_json::json!(state.total_connections);
     value["routes"] = serde_json::json!(0);
@@ -10357,6 +10367,20 @@ fn varz_json(shared: &ServerShared) -> Value {
     value["http_req_stats"] = serde_json::json!(req_stats);
     value["config_load_time"] = serde_json::json!(format_rfc3339(shared.start_wall));
     value["config_digest"] = serde_json::json!("");
+    value["feature_flags"] = serde_json::json!({
+        "js_ack_fc_v2": false,
+        "js_api_reply_v2": false,
+        "js_raft_delete_range": true,
+        "js_snapshot_sources": false,
+    });
+    value["key_algorithms"] = serde_json::json!(["ed25519"]);
+    value["system_account"] = serde_json::json!("$SYS");
+    value["disk_io_wait_stats"] = serde_json::json!({
+        "waiters": 0,
+        "waits": 0,
+        "wait_time": 0,
+        "max_wait_time": 0,
+    });
     if config.auth_required() {
         value["auth_required"] = Value::Bool(true);
     }

@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.445.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.446.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -156,6 +156,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 | S78 默认等待模式的队列组 stall | `client.go:deliverMsg` 对选中 qsub 目标执行 `stalledWait`、失败换下一候选；`acc.sl.Match` 的统计/缓存副作用 | `Sublist::preview_match` 纯预览、`State::stall_plan` 每 group 一次随机起点与首个可投递成员检查、`QueueChoice` 传入 `publish_with_responders` 并复用；S76 no_fast 丢弃保持不变 | `tests/websocket.rs` 44 集成（S75 慢客户端场景，`SUB slow workers 1` 单成员队列组、880×64KiB；3 events 官方进程差分）；core_protocol 15 回归 | 3 events 全一致：初始 stall 全 0；发布后 stalled_clients/stalls 非零、pending>75%、slow_consumers=0；关闭记录 stalls 非零 | **部分对齐**：官方只覆盖单成员队列组；多成员/订阅权限发送竞态下计划与实际可能不同；内部发布不等待；不是完整 1:1 |
 | S79 Connz 认证元数据与 MQTT 过滤 | `monitor.go:ConnInfo.fill` 的 `MQTTClient`；`HandleConnz` 解析 `mqtt_client`；`Connz` 开放/关闭过滤；`auth=1` 的 `NameTag=account.getNameTag()`、默认 `$G`；HTTP 不解析 `filter_subject` | `ConnzEntry.mqtt_client=None`、`connz_json` 解析 `mqtt_client`、`connz_matches_filters` user/acc/mqtt_client、`connz_open_entry` 写 `name_tag="$G"`、closed 不写；http 处理器不读取 `filter_subject` | `tests/websocket.rs` 45 集成（s79a/s79b + 官方 async-nats；9 events 官方进程差分） | 9 events 全一致：open auth=1 的 authorized_user/name_tag 与省略字段、mqtt 非空/空、auth=0、acc=$G、user 过滤、filter_subject 被忽略、closed auth 省略 name_tag、closed mqtt 过滤 0 | **部分对齐**：仅默认 `$G` 开放 name_tag 与无 MQTT 的过滤空结果；多账户/JWT、真实 MQTT、Go filter_subject、jwt/issuer_key/tags 非空未实现；不是完整 1:1 |
 | S80 慢消费者通知与重试恢复日志 | `handleWriteTimeout` 的 `isSlowConsumer`、Detected/State、`Noticef`；`flushOutbound` Recovered 与清除；`queueOutbound` MaxPending `Noticef`；预认证不计数不打印 | `ClientShared.slow_consumer_retrying`、`handle_write_timeout(policy, wrote_any, write_deadline, chunks, attempted)`、`mark_slow_consumer`、`write_loop` flush_start/完整批次恢复清除、三种 `slow_consumer_*_notice` | `tests/websocket.rs` 46 集成（官方/候选进程 stderr 日志、varz、closed record；3 events 官方差分）；既有确定性 retry 单测断言状态与 MaxPending/Detected/State/Recovered 正文 | 3 events 全一致：slow_consumers=1/stats.clients=1、closed record s80-slow/reason/subscriptions、notices 均为 Slow Consumer Detected: MaxPending of 65536 Exceeded | **部分对齐**：官方逐行日志仅覆盖 MaxPending Detected；WriteDeadline/Recovered 仅单测，不比较耗时/chunks/attempted/前缀；account stats/其他连接类型/其他 listener 未实现；不是完整 1:1 |
+| S81 `/varz` 静态构建元数据与默认子系统投影 | `Varz()` 的 `GitCommit`/`GoVersion`；非指针 Cluster/Gateway/Leaf/MQTT/JetStream 默认 `{}`；`getMergedFeatureFlags()`；`keyAlgorithmsLocked()`；system account `$SYS`；`diskIOWaitStats` 零值；Go float64 整数输出 | `TARGET_NATS_GIT_COMMIT`/`TARGET_NATS_GO_VERSION`、`varz_json` 的 git_commit/go、cluster/gateway/leaf/mqtt/jetstream 空对象、feature_flags 默认四项、key_algorithms、system_account、零值 disk_io_wait_stats、`json_number_like_go` auth_timeout/tls_timeout/cpu | `tests/websocket.rs` 47 集成（最小配置；2 events：initial_static_varz 与连接后 static_varz_with_client；官方 Windows 进程差分）；lib/monitoring/varz 回归 | 2 events 全一致：version/proto/git_commit/go/五个子系统对象/feature_flags/key_algorithms/system_account/disk_io_wait_stats/auth_timeout/tls_timeout/cpu/max_payload/max_control_line，连接后 connections=1 静态字段保持 | **部分对齐**：仅默认关闭子系统与默认 flags；git_commit/go 固定目标元数据；feature_flags 用户覆盖/语义、JetStream 开启 JetStreamVarz、operator key algorithms、system account 自定义、真实 disk I/O、config_digest 未实现；不是完整 1:1 |
 
 ## 逐场景证据索引
 
@@ -937,6 +938,15 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 
 
 | 要求 | 实现/证据 |
+### S81
+
+- 上游：`server/monitor.go:Varz()` 复制 `ServerInfo.GitCommit`/`GoVersion`；非指针 `ClusterOptsVarz`/`GatewayOptsVarz`/`LeafNodeOptsVarz`/`MQTTOptsVarz`/`JetStreamVarz` 默认输出 `{}`；`getMergedFeatureFlags()` 默认四项；无 operator 的 `keyAlgorithmsLocked()`；自动系统账户 `$SYS`；`diskIOWaitStats` 零值；Go `encoding/json` float64 整数值输出。
+- Rust：`TARGET_NATS_GIT_COMMIT`/`TARGET_NATS_GO_VERSION`；`varz_json` 输出 git_commit/go、cluster/gateway/leaf/mqtt/jetstream 空对象、feature_flags 默认四项、key_algorithms=["ed25519"]、system_account="$SYS"、零值 disk_io_wait_stats；auth_timeout/tls_timeout/cpu 使用 `json_number_like_go`。
+- 图与说明：[S81-varz-static-subsystem-projection.md](scenarios/S81-varz-static-subsystem-projection.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
+- 验证：`tests/websocket.rs` 新增 `varz_static_metadata_and_disabled_subsystems_match_reference_nats_server`（最小配置；候选进程内/官方 Windows 进程；2 events：initial_static_varz 与客户端连接后 static_varz_with_client；18 项静态字段一致且 connections=1）；lib 71、monitoring 17、varz 相关 websocket 4 项回归通过；WebSocket 46→47、总 480、ref 323/942；原生 Windows 全量通过（参考与候选二进制同时设置），全新干净 TEMP/TMP，无 WSL/Kiri。
+- 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.446.0`（4,212,224 字节）；证据 `artifacts/verification/v0.446.0/native-windows/`。
+- 明确差异：git_commit/go 是固定目标构建元数据；feature_flags 仅默认四项、不解析用户覆盖或实现语义；cluster/gateway/leaf/mqtt 恒为空对象；JetStream 开启时未输出官方 JetStreamVarz；operator key algorithms/system account 自定义/真实 disk I/O/config_digest/其余 auth-tls varz 未实现；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
+
 ### S80
 
 - 上游：`server/client.go:handleWriteTimeout` 的 `isSlowConsumer`、Detected/State 通知、retry 且有进展置位、close/零进展关闭；`flushOutbound` 在未超时 flush 完成后打印 `Slow Consumer Recovered` 并清除状态；`queueOutbound` 超 `out.mp` 打印 `Slow Consumer Detected: MaxPending`；预认证/TLS 握手超时不计数不打印。
@@ -1047,9 +1057,9 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - 明确差异：只实现 CLIENT 策略；无 route/leaf/gateway 默认 retry、S70 时 `isSlowConsumer` 恢复日志（后续由 S80 补齐）、TLS 握手写超时短路、account slow stats、stall gate（default CLIENT plain psub 后续由 S75 补齐）、其他 listener 写超时；真实 socket 差分验证 retry 最终零进展关闭，有进展保持连接由确定性单测覆盖；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
 
 |---|---|
-| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.445.0`；`VERSION` 文件同步为 `0.445.0` |
+| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.446.0`；`VERSION` 文件同步为 `0.446.0` |
 | 上游目标版本 | `TARGET_NATS_VERSION="2.15.4"`，`INFO.version="2.15.4"` |
-| Git 标签 | `v0.445.0`（v0.1.0 至 v0.444.0 历史标签保留） |
+| Git 标签 | `v0.446.0`（v0.1.0 至 v0.445.0 历史标签保留） |
 | 变更记录 | [CHANGELOG.md](../CHANGELOG.md) |
 | 文档同步检查 | `scripts/check-version.sh` 校验 Cargo/VERSION/CHANGELOG/文档存在同一版本 |
 | 干净环境证据 | [verification.md](verification.md)；`artifacts/verification/v0.54.0/`；旧版本证据保留于各自版本目录 |
@@ -2430,4 +2440,4 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S76 图表补充（v0.441.0 no_fast_producer_stall）**：新增 [S76 no_fast_producer_stall](scenarios/S76-no-fast-producer-stall.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 75→76、图 375→380；真实新增 websocket 集成 1、lib 单测 1。
 - **S77 图表补充（v0.442.0 Stale Connection 统计）**：新增 [S77 Stale Connection 统计](scenarios/S77-stale-connection-stats.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 76→77、图 380→385；真实新增 websocket 集成 1。
 - **S78 图表补充（v0.443.0 默认等待模式的队列组 stall）**：新增 [S78 默认等待模式的队列组 stall 规划](scenarios/S78-queue-group-stall-planning.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 77→78、图 385→390；真实新增 websocket 集成 1。
-- **当前验证基线**：`nats-rs 0.445.0`；Rust 总 **479 passed / 0 failed**；参考差分 **322 passed / 0 failed，940 normalized events**（raw2 + official async-nats 320，S40–S325、S47–S80）；80 场景 / 400 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 52276405555 与标签 `v0.445.0` run 52276385311 均成功；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。
+- **当前验证基线**：`nats-rs 0.446.0`；Rust 总 **480 passed / 0 failed**；参考差分 **323 passed / 0 failed，942 normalized events**（raw2 + official async-nats 321，S40–S325、S47–S81）；81 场景 / 405 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI 记录在版本结果后补录；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。

@@ -8806,6 +8806,152 @@ authorization {{
     let _ = std::fs::remove_dir_all(&root);
 }
 
+fn s81_varz_static_view(value: &Value) -> Value {
+    json!({
+        "version": value["version"],
+        "proto": value["proto"],
+        "git_commit": value["git_commit"],
+        "go": value["go"],
+        "cluster": value["cluster"],
+        "gateway": value["gateway"],
+        "leaf": value["leaf"],
+        "mqtt": value["mqtt"],
+        "jetstream": value["jetstream"],
+        "feature_flags": value["feature_flags"],
+        "key_algorithms": value["key_algorithms"],
+        "system_account": value["system_account"],
+        "disk_io_wait_stats": value["disk_io_wait_stats"],
+        "auth_timeout": value["auth_timeout"],
+        "tls_timeout": value["tls_timeout"],
+        "cpu": value["cpu"],
+        "max_payload": value["max_payload"],
+        "max_control_line": value["max_control_line"],
+    })
+}
+
+async fn s81_wait_one_connection(monitor_port: u16) -> Value {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        let varz = http_json(monitor_port, "/varz").await;
+        if varz["connections"].as_u64() == Some(1) {
+            return varz;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "S81 varz did not report one connection: {varz}"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+async fn s81_varz_static_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let initial = http_json(monitor_port, "/varz").await;
+    let mut events = vec![json!({
+        "event": "initial_static_varz",
+        "varz": s81_varz_static_view(&initial),
+    })];
+    let client = async_nats::ConnectOptions::new()
+        .name("s81-varz")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S81 client connects");
+    let after = s81_wait_one_connection(monitor_port).await;
+    events.push(json!({
+        "event": "static_varz_with_client",
+        "connections": after["connections"],
+        "varz": s81_varz_static_view(&after),
+    }));
+    drop(client);
+    events
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn varz_static_metadata_and_disabled_subsystems_match_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("varz-static-differential-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let directory = root.join("varz_static");
+    std::fs::create_dir_all(&directory).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16| {
+        format!(
+            r#"host: "127.0.0.1"
+port: {tcp_port}
+http_port: {monitor_port}
+max_payload: 1048576
+"#
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = directory.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port),
+    )
+    .unwrap();
+    let mut candidate_config = ServerConfig::default();
+    candidate_config
+        .load_config_file(&candidate_config_path)
+        .unwrap();
+    let candidate = Server::start(candidate_config)
+        .await
+        .expect("start candidate S81 varz server");
+    let candidate_events = s81_varz_static_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = directory.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: directory.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        reference_events =
+            s81_varz_static_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate static varz projection differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping static varz reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s80_slow_consumer_log_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let mut events = Vec::new();
     let slow_stream = s68_slow_client(tcp_port, "s80-slow").await;
