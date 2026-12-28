@@ -16,4 +16,4 @@ S88 tests: lib jetstream_limits_batch_and_duration_fields_parse; websocket jetst
 S85/S86/S87/S88 official process tests wait for /varz.connections==0 after TCP readiness probing
 release boundary: limits are config/monitoring projections only and are not enforced in Stream/Consumer/API/batch paths; /jsz override projection not separately officially diffed and max_memory/max_storage remain 0; domain/strict/compress_ok are projections only; no include/variables/reload; /varz.cpu remains 0; not complete nats-server v2.15.4 1:1 and not 1.0
 local release build: cargo build --release --locked passed; nats-rs.exe --version = nats-rs 0.453.0; size = 4,257,792 bytes
-hosted CI: pending
+hosted CI: main run 52352394344 and tag v0.453.0 run 52352404150 both success; native Windows runner, no WSL/Kiri

@@ -9,6 +9,7 @@
 - **已实现**：`ServerConfig` 新增 `jetstream_max_request_batch`、`jetstream_max_ack_pending`、`jetstream_max_ha_assets`、`jetstream_max_duplicate_window`、`jetstream_max_batch_inflight_per_stream`、`jetstream_max_batch_inflight_total`、`jetstream_max_batch_size`、`jetstream_max_batch_timeout`；`apply_jetstream_limits` 每次解析重置并按上游键名读取整数/duration/batch，`apply_jetstream_batch_limits` 解析 batch，`parse_limit_duration` 只接受 duration 字符串，default_max_consumers=0 归一化 1000；`jetstream_limits_json` 统一生成 `/varz.jetstream.limits` 与 `/jsz.limits`（零值省略、duration 纳秒）。
 - **验证**：新增 lib 单测 `jetstream_limits_batch_and_duration_fields_parse`；新增 websocket 官方差分 `jetstream_limits_fields_match_reference_nats_server`（候选 `load_config_file`、官方配置文件；2 变体 all_limits/zero_limits，每个 2 个 normalized events 含 async-nats 连接，共 4 events，store_dir 归一化）；lib 74→75、WebSocket 53→54、总 491、ref 330/965（official async-nats 327 + raw3）、88 场景/440 图。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.453.0`（4,257,792 字节）。
+- **托管CI**：`main` run 52352394344、标签 `v0.453.0` run 52352404150 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
 - **仍未达到 1.0**：仅配置解析与监控投影，不实现任何限额在 Stream/Consumer/API/batch 执行路径的强制；`/jsz` 新 limits override 未单独官方差分且 max 仍 0；domain/strict/compress_ok 仍仅投影，不实现路由/严格解析/压缩语义；无 include/变量/热重载；`/varz.cpu` 仍固定 0；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.452.0 状态更新：JetStream `strict`/`sync`/max/`domain`/`limits` 运行时配置（S87）
