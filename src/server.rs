@@ -10344,6 +10344,42 @@ fn jetstream_varz_json(config: &ServerConfig, state: &State) -> Value {
         .clone()
         .unwrap_or_else(|| std::env::temp_dir().join("nats"));
     let store_path = store_dir.join("jetstream").to_string_lossy().into_owned();
+    let max_memory = match config.jetstream_max_memory {
+        Some(value) if value >= 0 => value as u64,
+        _ => default_jetstream_max_memory(),
+    };
+    let max_storage = match config.jetstream_max_storage {
+        Some(value) if value >= 0 => value as u64,
+        _ => 1_099_511_627_776u64,
+    };
+    let mut jetstream_config = serde_json::json!({
+        "max_memory": max_memory,
+        "max_storage": max_storage,
+        "store_dir": store_path,
+    });
+    if !config.jetstream_sync_interval.is_zero() {
+        jetstream_config["sync_interval"] =
+            serde_json::json!(config.jetstream_sync_interval.as_nanos() as u64);
+    }
+    if config.jetstream_sync_always {
+        jetstream_config["sync_always"] = Value::Bool(true);
+    }
+    if matches!(config.jetstream_max_memory, Some(value) if value > 0)
+        && matches!(config.jetstream_max_storage, Some(value) if value > 0)
+    {
+        jetstream_config["compress_ok"] = Value::Bool(true);
+    }
+    if !config.jetstream_domain.is_empty() {
+        jetstream_config["domain"] = serde_json::json!(config.jetstream_domain);
+    }
+    if config.jetstream_strict {
+        jetstream_config["strict"] = Value::Bool(true);
+    }
+    let default_max_consumers = if config.jetstream_default_max_consumers == 0 {
+        1000
+    } else {
+        config.jetstream_default_max_consumers
+    };
     let total_bytes: u64 = state
         .js_streams
         .values()
@@ -10369,13 +10405,7 @@ fn jetstream_varz_json(config: &ServerConfig, state: &State) -> Value {
         .sum();
     let (reserved_memory, reserved_storage) = js_reserved_bytes(&state.js_streams);
     serde_json::json!({
-        "config": {
-            "max_memory": default_jetstream_max_memory(),
-            "max_storage": 1_099_511_627_776u64,
-            "store_dir": store_path,
-            "sync_interval": 120_000_000_000u64,
-            "strict": true,
-        },
+        "config": jetstream_config,
         "stats": {
             "memory": total_bytes,
             "storage": 0,
@@ -10389,7 +10419,7 @@ fn jetstream_varz_json(config: &ServerConfig, state: &State) -> Value {
                 "errors": state.js_api_errors,
             },
         },
-        "limits": {"default_max_consumers": 1000},
+        "limits": {"default_max_consumers": default_max_consumers},
     })
 }
 
@@ -11439,6 +11469,34 @@ fn jsz_json(
     };
     let store_path = store_dir.join("jetstream");
     let store_path = store_path.to_string_lossy().into_owned();
+    let mut jsz_config = serde_json::json!({
+        "max_memory": 0,
+        "max_storage": 0,
+        "store_dir": store_path,
+    });
+    if !shared.config.jetstream_sync_interval.is_zero() {
+        jsz_config["sync_interval"] =
+            serde_json::json!(shared.config.jetstream_sync_interval.as_nanos() as u64);
+    }
+    if shared.config.jetstream_sync_always {
+        jsz_config["sync_always"] = Value::Bool(true);
+    }
+    if matches!(shared.config.jetstream_max_memory, Some(value) if value > 0)
+        && matches!(shared.config.jetstream_max_storage, Some(value) if value > 0)
+    {
+        jsz_config["compress_ok"] = Value::Bool(true);
+    }
+    if !shared.config.jetstream_domain.is_empty() {
+        jsz_config["domain"] = serde_json::json!(shared.config.jetstream_domain);
+    }
+    if shared.config.jetstream_strict {
+        jsz_config["strict"] = Value::Bool(true);
+    }
+    let default_max_consumers = if shared.config.jetstream_default_max_consumers == 0 {
+        1000
+    } else {
+        shared.config.jetstream_default_max_consumers
+    };
     let mut output = serde_json::json!({
         "server_id": shared.server_id,
         "now": format_rfc3339(SystemTime::now()),
@@ -11449,14 +11507,8 @@ fn jsz_json(
         "accounts": 1,
         "ha_assets": 0,
         "api": {"total": api_total, "errors": api_errors, "level": 5},
-        "config": {
-            "max_memory": 0,
-            "max_storage": 0,
-            "store_dir": store_path,
-            "strict": true,
-            "sync_interval": 120_000_000_000u64,
-        },
-        "limits": {"default_max_consumers": 1000},
+        "config": jsz_config,
+        "limits": {"default_max_consumers": default_max_consumers},
         "streams": stream_count,
         "consumers": consumer_count,
         "messages": message_count,

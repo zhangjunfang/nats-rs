@@ -485,6 +485,22 @@ pub struct ServerConfig {
     /// store remains in memory/custom JSON; monitoring reflects `<dir>/jetstream`
     /// (or the default temporary path), matching nats-server.
     pub store_dir: Option<PathBuf>,
+    /// Upstream `Options.NoJetStreamStrict` inverted (`strict`, default true).
+    pub jetstream_strict: bool,
+    /// Upstream `Options.SyncInterval` (default 2 minutes; `sync: always` keeps
+    /// the default interval and sets `sync_always`).
+    pub jetstream_sync_interval: Duration,
+    /// Upstream `Options.SyncAlways`.
+    pub jetstream_sync_always: bool,
+    /// Upstream `Options.JetStreamDomain`.
+    pub jetstream_domain: String,
+    /// Upstream `Options.JetStreamMaxMemory` (`max_memory_store`); `None` keeps
+    /// the dynamic default, `Some(0)` is an explicit zero limit.
+    pub jetstream_max_memory: Option<i64>,
+    /// Upstream `Options.JetStreamMaxStore` (`max_file_store`).
+    pub jetstream_max_storage: Option<i64>,
+    /// Upstream `JetStreamLimits.DefaultMaxConsumers` (default 1000).
+    pub jetstream_default_max_consumers: i64,
 }
 
 impl Default for ServerConfig {
@@ -520,6 +536,13 @@ impl Default for ServerConfig {
             feature_flags: HashMap::new(),
             config_digest: String::new(),
             store_dir: None,
+            jetstream_strict: true,
+            jetstream_sync_interval: Duration::from_secs(120),
+            jetstream_sync_always: false,
+            jetstream_domain: String::new(),
+            jetstream_max_memory: None,
+            jetstream_max_storage: None,
+            jetstream_default_max_consumers: 1000,
         }
     }
 }
@@ -1357,6 +1380,75 @@ impl ServerConfig {
                             };
                             enabled = *flag;
                         }
+                        "strict" => {
+                            let Value::Bool(flag) = value else {
+                                return Err(format!(
+                                    "Expected 'true' or 'false' for bool value, got '{}'",
+                                    config_value_text(value)
+                                ));
+                            };
+                            self.jetstream_strict = *flag;
+                        }
+                        "sync" | "sync_interval" => match value {
+                            Value::String(text) if text.eq_ignore_ascii_case("always") => {
+                                self.jetstream_sync_interval = Duration::from_secs(120);
+                                self.jetstream_sync_always = true;
+                            }
+                            Value::String(text) => {
+                                self.jetstream_sync_interval =
+                                    parse_duration(text).ok_or_else(|| {
+                                        format!("error parsing {key}: invalid duration {text:?}")
+                                    })?;
+                            }
+                            Value::Int(seconds) => {
+                                let seconds = u64::try_from(*seconds).map_err(|_| {
+                                    format!("{key} must be a non-negative duration")
+                                })?;
+                                self.jetstream_sync_interval = Duration::from_secs(seconds);
+                            }
+                            _ => {
+                                return Err(format!(
+                                    "{key} must be a duration string or integer seconds"
+                                ));
+                            }
+                        },
+                        "max_memory_store" | "max_mem_store" | "max_mem" => {
+                            self.jetstream_max_memory = Some(parse_storage_size(value, key)?);
+                        }
+                        "max_file_store" | "max_file" => {
+                            self.jetstream_max_storage = Some(parse_storage_size(value, key)?);
+                        }
+                        "domain" => {
+                            self.jetstream_domain = expect_string(value, key)?;
+                        }
+                        "limits" => {
+                            let Value::Map(entries) = value else {
+                                return Err(format!(
+                                    "Expected a map to define JetStreamLimits, got {}",
+                                    go_config_type(value)
+                                ));
+                            };
+                            let mut default_max_consumers = 1000;
+                            for (limit_key, limit_value) in entries {
+                                match limit_key.to_ascii_lowercase().as_str() {
+                                    "default_max_consumers" => {
+                                        let Value::Int(limit) = limit_value else {
+                                            return Err(
+                                                "default_max_consumers must be an integer".into()
+                                            );
+                                        };
+                                        default_max_consumers =
+                                            if *limit == 0 { 1000 } else { *limit };
+                                    }
+                                    _ => {
+                                        return Err(format!(
+                                            "unsupported jetstream limits configuration key {limit_key:?} (not in this implementation's supported subset)"
+                                        ));
+                                    }
+                                }
+                            }
+                            self.jetstream_default_max_consumers = default_max_consumers;
+                        }
                         _ => {
                             return Err(format!(
                                 "unsupported jetstream configuration key {key:?} (not in this implementation's supported subset)"
@@ -1489,6 +1581,36 @@ fn config_value_text(value: &Value) -> String {
         Value::Bool(value) => value.to_string(),
         Value::Array(_) | Value::Map(_) => go_config_type(value).to_owned(),
     }
+}
+
+fn parse_storage_size(value: &Value, field: &str) -> Result<i64, String> {
+    let size = match value {
+        Value::Int(size) => *size,
+        Value::String(text) if text.is_empty() => 0,
+        Value::String(text) => {
+            let suffix = text.chars().last().expect("non-empty storage size string");
+            let prefix = &text[..text.len() - suffix.len_utf8()];
+            let shift = match suffix {
+                'K' => 10,
+                'M' => 20,
+                'G' => 30,
+                'T' => 40,
+                _ => {
+                    return Err(format!(
+                        "{field} sizes defined as strings must end in K, M, G, T"
+                    ));
+                }
+            };
+            let number: i64 = prefix
+                .parse()
+                .map_err(|_| format!("{field} must be a parseable size"))?;
+            1i64.checked_shl(shift)
+                .and_then(|multiplier| number.checked_mul(multiplier))
+                .ok_or_else(|| format!("{field} size overflows int64"))?
+        }
+        _ => return Err(format!("{field} must be int64 or string")),
+    };
+    Ok(size)
 }
 
 fn parse_tls_block(value: &Value) -> Result<TlsConfig, String> {
@@ -2469,11 +2591,121 @@ mod tests {
 
         let mut unsupported = ServerConfig::default();
         let error = unsupported
-            .apply_config_text("jetstream { strict: false }\n")
+            .apply_config_text("jetstream { unique_tag: \"x\" }\n")
             .unwrap_err();
         assert!(
-            error.starts_with("unsupported jetstream configuration key \"strict\""),
+            error.starts_with("unsupported jetstream configuration key \"unique_tag\""),
             "unexpected error: {error}"
+        );
+    }
+
+    #[test]
+    fn jetstream_runtime_fields_and_limits_parse() {
+        let mut overrides = ServerConfig::default();
+        overrides
+            .apply_config_text(
+                r#"jetstream {
+                    store_dir: "/tmp/js-s87"
+                    strict: false
+                    sync_interval: "5s"
+                    max_memory_store: "1G"
+                    max_file_store: "2G"
+                    domain: "S87DOMAIN"
+                    limits { default_max_consumers: 17 }
+                }
+"#,
+            )
+            .unwrap();
+        assert!(!overrides.jetstream_strict);
+        assert_eq!(overrides.jetstream_sync_interval, Duration::from_secs(5));
+        assert!(!overrides.jetstream_sync_always);
+        assert_eq!(overrides.jetstream_max_memory, Some(1 << 30));
+        assert_eq!(overrides.jetstream_max_storage, Some(2 << 30));
+        assert_eq!(overrides.jetstream_domain, "S87DOMAIN");
+        assert_eq!(overrides.jetstream_default_max_consumers, 17);
+
+        let mut aliases = ServerConfig::default();
+        aliases
+            .apply_config_text(
+                r#"jetstream {
+                    max_mem: 1024
+                    max_file: "1T"
+                    sync: "always"
+                    limits { default_max_consumers: 0 }
+                }
+"#,
+            )
+            .unwrap();
+        assert_eq!(aliases.jetstream_max_memory, Some(1024));
+        assert_eq!(aliases.jetstream_max_storage, Some(1 << 40));
+        assert!(aliases.jetstream_sync_always);
+        assert_eq!(aliases.jetstream_sync_interval, Duration::from_secs(120));
+        assert_eq!(aliases.jetstream_default_max_consumers, 1000);
+
+        let mut zeroes = ServerConfig::default();
+        zeroes
+            .apply_config_text(
+                r#"jetstream {
+                    sync: 7
+                    max_memory_store: 0
+                    max_file_store: 0
+                    limits { default_max_consumers: -1 }
+                }
+"#,
+            )
+            .unwrap();
+        assert_eq!(zeroes.jetstream_sync_interval, Duration::from_secs(7));
+        assert_eq!(zeroes.jetstream_max_memory, Some(0));
+        assert_eq!(zeroes.jetstream_max_storage, Some(0));
+        assert_eq!(zeroes.jetstream_default_max_consumers, -1);
+
+        let mut bad_duration = ServerConfig::default();
+        assert_eq!(
+            bad_duration
+                .apply_config_text("jetstream { sync: \"5x\" }\n")
+                .unwrap_err(),
+            "error parsing sync: invalid duration \"5x\""
+        );
+
+        let mut bad_size = ServerConfig::default();
+        assert_eq!(
+            bad_size
+                .apply_config_text("jetstream { max_memory_store: \"1GB\" }\n")
+                .unwrap_err(),
+            "max_memory_store sizes defined as strings must end in K, M, G, T"
+        );
+
+        let mut bad_limits = ServerConfig::default();
+        assert_eq!(
+            bad_limits
+                .apply_config_text("jetstream { limits: \"bad\" }\n")
+                .unwrap_err(),
+            "Expected a map to define JetStreamLimits, got string"
+        );
+
+        let mut bad_consumer_limit = ServerConfig::default();
+        assert_eq!(
+            bad_consumer_limit
+                .apply_config_text("jetstream { limits { default_max_consumers: \"x\" } }\n")
+                .unwrap_err(),
+            "default_max_consumers must be an integer"
+        );
+
+        let mut unsupported_limit = ServerConfig::default();
+        let error = unsupported_limit
+            .apply_config_text("jetstream { limits { max_ack_pending: 1 } }\n")
+            .unwrap_err();
+        assert!(
+            error.starts_with("unsupported jetstream limits configuration key \"max_ack_pending\""),
+            "unexpected error: {error}"
+        );
+
+        let mut bad_strict = ServerConfig::default();
+        assert_eq!(
+            bad_strict
+                .apply_config_text("jetstream { strict: \"no\" }\n")
+                .unwrap_err(),
+            "Expected 'true' or 'false' for bool value, got 'no'"
         );
     }
 

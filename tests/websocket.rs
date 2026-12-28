@@ -9765,6 +9765,253 @@ async fn jetstream_config_file_enablement_and_store_dir_match_reference_nats_ser
     let _ = std::fs::remove_dir_all(&root);
 }
 
+#[derive(Clone, Copy)]
+enum S87JetstreamRuntimeVariant {
+    AllOverrides,
+    SyncAlways,
+    ZeroOverrides,
+}
+
+impl S87JetstreamRuntimeVariant {
+    const ALL: [Self; 3] = [Self::AllOverrides, Self::SyncAlways, Self::ZeroOverrides];
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::AllOverrides => "all_overrides",
+            Self::SyncAlways => "sync_always",
+            Self::ZeroOverrides => "zero_overrides",
+        }
+    }
+
+    fn config_text(self, tcp_port: u16, monitor_port: u16, store_dir: &Path) -> String {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        let prefix = format!("host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\n");
+        let jetstream = match self {
+            Self::AllOverrides => format!(
+                r#"jetstream {{
+  store_dir: "{store_dir}"
+  strict: false
+  sync_interval: "5s"
+  max_memory_store: "1G"
+  max_file_store: "2G"
+  domain: "S87DOMAIN"
+  limits {{ default_max_consumers: 17 }}
+}}
+"#
+            ),
+            Self::SyncAlways => {
+                format!("jetstream {{\n  store_dir: \"{store_dir}\"\n  sync: \"always\"\n}}\n")
+            }
+            Self::ZeroOverrides => format!(
+                r#"jetstream {{
+  store_dir: "{store_dir}"
+  sync_interval: "0"
+  max_memory_store: 0
+  max_file_store: 0
+  limits {{ default_max_consumers: 0 }}
+}}
+"#
+            ),
+        };
+        format!("{prefix}{jetstream}")
+    }
+}
+
+async fn s87_jetstream_runtime_scenario(
+    tcp_port: u16,
+    monitor_port: u16,
+    variant: S87JetstreamRuntimeVariant,
+) -> Vec<Value> {
+    let initial = http_json(monitor_port, "/varz").await;
+    let mut events = vec![json!({
+        "event": "jetstream_runtime_initial",
+        "variant": variant.name(),
+        "connections": initial["connections"],
+        "js": s86_jetstream_varz_view(&initial["jetstream"]),
+    })];
+    let client = async_nats::ConnectOptions::new()
+        .name(format!("s87-{}", variant.name()))
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S87 client connects");
+    let after = s81_wait_one_connection(monitor_port).await;
+    events.push(json!({
+        "event": "jetstream_runtime_with_client",
+        "variant": variant.name(),
+        "connections": after["connections"],
+        "js": s86_jetstream_varz_view(&after["jetstream"]),
+    }));
+    drop(client);
+    events
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn jetstream_runtime_config_fields_match_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!(
+            "jetstream-runtime-differential-{}",
+            std::process::id()
+        ));
+    std::fs::create_dir_all(&root).unwrap();
+
+    let mut candidate_events = Vec::new();
+    for variant in S87JetstreamRuntimeVariant::ALL {
+        let directory = root.join(variant.name());
+        let candidate_store = directory.join("candidate-store");
+        let reference_store = directory.join("reference-store");
+        std::fs::create_dir_all(&candidate_store).unwrap();
+        std::fs::create_dir_all(&reference_store).unwrap();
+        let candidate_tcp_port = free_port();
+        let candidate_monitor_port = free_port();
+        let candidate_config_path = directory.join("candidate.conf");
+        std::fs::write(
+            &candidate_config_path,
+            variant.config_text(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+        )
+        .unwrap();
+        let mut config = ServerConfig::default();
+        config.load_config_file(&candidate_config_path).unwrap();
+        match variant {
+            S87JetstreamRuntimeVariant::AllOverrides => {
+                assert!(!config.jetstream_strict);
+                assert_eq!(config.jetstream_sync_interval, Duration::from_secs(5));
+                assert!(!config.jetstream_sync_always);
+                assert_eq!(config.jetstream_max_memory, Some(1 << 30));
+                assert_eq!(config.jetstream_max_storage, Some(2 << 30));
+                assert_eq!(config.jetstream_domain, "S87DOMAIN");
+                assert_eq!(config.jetstream_default_max_consumers, 17);
+            }
+            S87JetstreamRuntimeVariant::SyncAlways => {
+                assert!(config.jetstream_strict);
+                assert_eq!(config.jetstream_sync_interval, Duration::from_secs(120));
+                assert!(config.jetstream_sync_always);
+                assert_eq!(config.jetstream_max_memory, None);
+                assert_eq!(config.jetstream_max_storage, None);
+                assert!(config.jetstream_domain.is_empty());
+                assert_eq!(config.jetstream_default_max_consumers, 1000);
+            }
+            S87JetstreamRuntimeVariant::ZeroOverrides => {
+                assert_eq!(config.jetstream_sync_interval, Duration::ZERO);
+                assert!(!config.jetstream_sync_always);
+                assert_eq!(config.jetstream_max_memory, Some(0));
+                assert_eq!(config.jetstream_max_storage, Some(0));
+                assert_eq!(config.jetstream_default_max_consumers, 1000);
+            }
+        }
+        let candidate = Server::start(config)
+            .await
+            .expect("start candidate S87 JetStream runtime config server");
+        let events = s87_jetstream_runtime_scenario(
+            candidate.addr().port(),
+            candidate.monitor_addr().unwrap().port(),
+            variant,
+        )
+        .await;
+        candidate.shutdown().await;
+        assert_eq!(events[0]["connections"], json!(0));
+        assert_eq!(events[1]["connections"], json!(1));
+        assert_eq!(events[0]["js"], events[1]["js"]);
+        let config_view = &events[0]["js"]["jetstream"]["config"];
+        match variant {
+            S87JetstreamRuntimeVariant::AllOverrides => {
+                assert!(config_view.get("strict").is_none());
+                assert_eq!(config_view["max_memory"], json!(1 << 30));
+                assert_eq!(config_view["max_storage"], json!(2_i64 << 30));
+                assert_eq!(config_view["sync_interval"], json!(5_000_000_000u64));
+                assert_eq!(config_view["domain"], json!("S87DOMAIN"));
+                assert_eq!(
+                    events[0]["js"]["jetstream"]["limits"],
+                    json!({"default_max_consumers": 17})
+                );
+            }
+            S87JetstreamRuntimeVariant::SyncAlways => {
+                assert_eq!(config_view["strict"], json!(true));
+                assert_eq!(config_view["sync_interval"], json!(120_000_000_000u64));
+                assert_eq!(config_view["sync_always"], json!(true));
+                assert!(config_view.get("domain").is_none());
+                assert!(
+                    config_view["max_memory"]
+                        .as_u64()
+                        .is_some_and(|bytes| bytes > 0)
+                );
+                assert_eq!(
+                    events[0]["js"]["jetstream"]["limits"],
+                    json!({"default_max_consumers": 1000})
+                );
+            }
+            S87JetstreamRuntimeVariant::ZeroOverrides => {
+                assert_eq!(config_view["max_memory"], json!(0));
+                assert_eq!(config_view["max_storage"], json!(0));
+                assert!(config_view.get("sync_interval").is_none());
+                assert!(config_view.get("sync_always").is_none());
+                assert!(config_view.get("domain").is_none());
+                assert_eq!(config_view["strict"], json!(true));
+                assert_eq!(
+                    events[0]["js"]["jetstream"]["limits"],
+                    json!({"default_max_consumers": 1000})
+                );
+            }
+        }
+        candidate_events.extend(events);
+    }
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        for variant in S87JetstreamRuntimeVariant::ALL {
+            let directory = root.join(variant.name());
+            let reference_store = directory.join("reference-store");
+            let reference_tcp_port = free_port();
+            let reference_monitor_port = free_port();
+            let reference_config_path = directory.join("reference.conf");
+            std::fs::write(
+                &reference_config_path,
+                variant.config_text(reference_tcp_port, reference_monitor_port, &reference_store),
+            )
+            .unwrap();
+            let child = Command::new(&reference_path)
+                .arg("-c")
+                .arg(&reference_config_path)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .expect("spawn reference nats-server for S87");
+            let mut reference_server = ReferenceServer {
+                child,
+                directory: directory.clone(),
+            };
+            wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+            wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+            let _ = s86_wait_zero_connections(reference_monitor_port).await;
+            reference_events.extend(
+                s87_jetstream_runtime_scenario(reference_tcp_port, reference_monitor_port, variant)
+                    .await,
+            );
+            reference_servers.push(reference_server);
+        }
+    }
+    if reference.is_some() {
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate JetStream runtime config differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!(
+            "NATS_RS_REFERENCE_BIN is not set; skipping JetStream runtime config reference diff"
+        );
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s80_slow_consumer_log_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let mut events = Vec::new();
     let slow_stream = s68_slow_client(tcp_port, "s80-slow").await;

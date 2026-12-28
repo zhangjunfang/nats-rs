@@ -109,7 +109,7 @@ sequenceDiagram
     S->>O: 读取 JetStream 与 StoreDir
     S->>S: dynJetStreamConfig 规范化路径
     S-->>V: JetStreamVarz.config.store_dir
-    Note over P,C: map 还支持 strict/sync/max/domain/limits 等（本增量未对齐）
+    Note over P,C: map 还支持 strict/sync/max/domain/limits 等（S86 未对齐；后续由 S87 补齐 strict/sync/max/domain/limits.default_max_consumers）
 ```
 
 ## 5. 时序图：nats-rs
@@ -168,7 +168,7 @@ sequenceDiagram
 
 - 只实现 JetStream 的启用语义与 store_dir 解析；map 中的 `strict`、
   `sync`/`sync_interval`、`max_memory_store`/`max_file_store`、`domain`、
-  `limits`、加密/TPM/unique_tag 等字段尚未支持，遇到时会显式报不支持。
+  `limits`、加密/TPM/unique_tag 等字段在 S86 时尚未支持，遇到时会显式报不支持（后续由 S87 补齐 strict/sync/max/domain/limits.default_max_consumers；其余仍未支持）。
 - 顶层只支持 `store_dir`/`storedir`；不实现配置变量、include、环境插值、
   热重载或其他顶层 JetStream 选项。
 - 官方字符串/布尔/重复错误文本用于候选单测，但不做逐字进程差分；官方 map
