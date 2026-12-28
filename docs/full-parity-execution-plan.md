@@ -2,12 +2,13 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.458.0）
+## 已验证基线（v0.458.1）
 
 - Rust 测试 **496** 通过；参考差分 **335** 测试 / **974** normalized events；官方 async-nats harness **332** 个，S40–S325、S47–S93（另含 3 个 raw/进程 harness）。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
 - v0.446.1 仅修正 S81 官方差分测试对运行时 `/varz.cpu` 的精确比较，改为 `cpu_is_number` 类型比较；生产代码、事件内容与计数不变。
 - 官方 reference 固定 nats-server v2.15.4 Windows 原生 exe，SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`。
-- 原生 Windows 干净证据在 `artifacts/verification/v0.458.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s94-runtime`；无 WSL/Kiri）。
+- 原生 Windows 干净证据在 `artifacts/verification/v0.458.1/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s95-runtime`；无 WSL/Kiri）。
+- **v0.458.1 测试稳定性补丁（S65）**：`closed_connz_raw_ring2` 读取 PONG 后 `shutdown()` 写半部发送 FIN、读取至服务端 EOF 后再 drop，避免 Windows 在未读接收数据时产生 RST 造成的关闭原因抖动；生产代码/事件/计数不变，S65 定向官方差分连续 10 次通过。
 - **v0.454.1 测试稳定性补丁（S65）**：ring-2 改用原始 TCP 客户端显式 CONNECT/SUB/PUB/PING、读取 MSG/PONG 后直接关闭且不发送 UNSUB，消除 async-nats `Subscriber::drop` 的 UNSUB/关闭竞争；生产代码、事件与计数不变（492/331/967、89 场景/445 图）。
 - v0.448.1 仅修复 S60 allow_responses max_two 差分的固定 inbox 订阅时序（生产代码、事件数量与计数不变）。
 - v0.440.1 仅扩大 S65/monitor 差分等待窗口（10s→30s）并改进 CI 失败注解提取，生产代码、测试事件与计数不变；用于修复托管 Windows runner 上 S65 既有测试偶发超时。

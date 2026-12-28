@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.458.1] - 2026-12-29
+
+- **S65 closed-client 测试稳定性补丁**：`tests/websocket.rs` 的 `closed_connz_raw_ring2` 在读取 `PONG` 后调用 `shutdown()` 对写半部发送干净 FIN，并读取直到服务端关闭（EOF）后再 drop，避免 Windows 在仍有未读接收数据时 drop 产生 RST，使关闭原因在 `Read Error` 与 `Client Closed` 间抖动；生产代码未改动，normalized events 与计数不变。
+- **验证**：S65 定向官方差分连续 10 次通过；全量 Rust **496 passed / 0 failed**（lib 75、WebSocket 59）；参考差分 **335 passed / 0 failed，974 normalized events**（official async-nats 332 + raw3）；93 场景 / 465 图；证据 `artifacts/verification/v0.458.1/native-windows/`。本机 fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.458.1`（4,254,208 字节）。
+- **边界**：仅测试稳定性补丁，不改变 S93 及此前能力边界；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.458.0] - 2026-12-29
 
 - **补齐 JetStream stream `max_msg_size` 包含 headers 与 64KiB header 上限（S93）**：`publish_client_message` 的 stream 预检查取 HPUB `header_len = headers.len()`；`max_msg_size >= 0` 时按上游逻辑检查 `len(hdr) > max` 或 `len(msg) > max - len(hdr)`，返回 400/10054/"message size exceeds maximum allowed"；`header_len > u16::MAX`（65535）返回 400/10097/"header size exceeds maximum allowed of 64k"；错误回复后不存储、不推进 stream seq。

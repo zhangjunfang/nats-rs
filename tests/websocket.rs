@@ -2417,6 +2417,21 @@ async fn closed_connz_raw_ring2(port: u16, subject: &str) -> TcpStream {
             .any(|window| window == b"MSG s65.ring.two 1 6\r\nwarmup\r\n"),
         "S65 raw client did not receive its warmup message: {received:?}"
     );
+    // Half-close the write side (clean FIN), then read until the server closes
+    // its half. This avoids Windows turning a drop with pending receive data
+    // into RST, which would make the recorded reason nondeterministically
+    // "Read Error" instead of the client-initiated "Client Closed".
+    stream.shutdown().await.expect("S65 raw client half-close");
+    loop {
+        let mut drained = [0u8; 64];
+        let read = tokio::time::timeout(Duration::from_secs(3), stream.read(&mut drained))
+            .await
+            .expect("S65 raw client EOF timeout")
+            .expect("S65 raw client read after half-close");
+        if read == 0 {
+            break;
+        }
+    }
     stream
 }
 

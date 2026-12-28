@@ -3,6 +3,15 @@
 验证日期：2026-12-29（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.458.1（S65 closed-client 测试稳定性补丁）
+
+- 代码：无生产代码改动；`tests/websocket.rs` 的 `closed_connz_raw_ring2` 在读取 `PONG` 后调用 `shutdown()` 对写半部发送干净 FIN，并读取直到服务端关闭（EOF）后再 drop，避免 Windows 在仍有未读接收数据时 drop 产生 RST，使候选关闭原因在 `Read Error` 与 `Client Closed` 间抖动。
+- 测试：S65 定向官方差分 `closed_client_ring_and_connz_state_match_reference_nats_server` 连续 10 次通过；事件内容与计数不变。
+- 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s95-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
+- 结果：库单元 75、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 59、main 0；总 **496 passed / 0 failed**；参考差分 **335 passed / 0 failed，974 normalized events**（official async-nats 332 + raw3，S40–S325、S47–S93）。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.458.1`（4,254,208 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 边界：同 v0.458.0（S93）及此前能力边界；仅测试稳定性补丁；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.458.0（JetStream `max_msg_size` 包含 headers 与 64KiB header 上限，S93）
 
 - 代码：`publish_client_message` 的 stream 预检查取 `header_len = headers.len()`；`max_msg_size >= 0` 时按 `header_len > max` 或 `payload_len > max - header_len` 判断，错误 400/10054/"message size exceeds maximum allowed"；`header_len > u16::MAX` 错误 400/10097/"header size exceeds maximum allowed of 64k"；错误回复后不存储、不推进 seq。

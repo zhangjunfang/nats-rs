@@ -1,8 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-29（Asia/Shanghai）
-评估基线：`nats-rs v0.458.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.458.1`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.458.1 补丁：S65 closed-client 测试稳定性
+
+- **变更**：`tests/websocket.rs` 的 `closed_connz_raw_ring2` 在读取 `PONG` 后对写半部调用 `shutdown()` 发送干净 FIN，并读取直到服务端关闭（EOF）后再 drop；避免 Windows 在仍有未读接收数据时 drop 产生 RST，使关闭原因在 `Read Error` 与 `Client Closed` 间抖动。生产代码未改动。
+- **验证**：S65 定向官方差分 `closed_client_ring_and_connz_state_match_reference_nats_server` 连续 10 次通过；全量 Rust 496 passed / 0 failed（lib 75、WebSocket 59），参考差分 335/974（official async-nats 332 + raw3），93 场景/465 图；事件内容与计数不变。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.458.1`（4,254,208 字节）。
+- **仍未达到 1.0**：仅测试稳定性补丁，不改变 S93 及此前能力边界；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.458.0 状态更新：JetStream `max_msg_size` 包含 headers 与 64KiB header 上限（S93）
 

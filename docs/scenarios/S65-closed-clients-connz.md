@@ -162,6 +162,11 @@ sequenceDiagram
   UNSUB，避免 `Subscriber::drop` 先入队 UNSUB 导致的订阅快照竞态；事件内容与
   计数不变，定向连续运行通过；托管 CI `main` run 52368097728 与标签
   `v0.454.1` run 52368107145 均成功。
+- **测试稳定性（v0.458.1）**：`closed_connz_raw_ring2` 在读取 `PONG` 后调用
+  `shutdown()` 对写半部发送干净 FIN，并读取直到服务端关闭（EOF）后再 drop，
+  避免 Windows 在仍有未读接收数据时 drop 产生 RST，导致关闭原因在
+  `Read Error` 与 `Client Closed` 间抖动；生产代码、事件内容与计数不变，
+  S65 定向官方差分连续 10 次通过。
 - 原生 Windows 全量测试使用全新工作区干净 TEMP/TMP
   `F:\DSH-code\.tmp\native-s458-runtime`，无 WSL/Kiri；结果：Rust
   **458 passed / 0 failed**，参考差分 **307 passed / 0 failed，852 normalized
