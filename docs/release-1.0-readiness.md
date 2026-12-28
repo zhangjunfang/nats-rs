@@ -8,6 +8,7 @@
 
 - **验证**：新增 websocket 官方差分 `varz_jetstream_stats_with_stream_and_api_match_reference_nats_server`（候选加载配置、官方进程；官方 async-nats typed JetStream 创建 S89 memory stream、pull consumer C1、两次 PubAck 发布；2 个 normalized events：initial stats 全零、after 完整 stats 一致；候选直接断言 memory>0、storage=0、accounts=1、ha_assets=0、api level5/total2/errors0）。生产代码未改，复用 S85 聚合与 S42/S43 动态路径；lib 保持 75、WebSocket 54→55、总 492、ref 331/967（official 328 + raw3）、89 场景/445 图。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.454.0`（4,257,792 字节）。
+- **托管CI**：`main` run 52358473302（attempt 2 重跑成功；首轮为既有 S65 时序抖动）、标签 `v0.454.0` run 52358482695 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
 - **仍未达到 1.0**：仅单机单账户 memory stream、无 max_bytes/API 错误；file stream storage 统计、预留、交付/ACK/删除/TTL、多 stream/多账户/集群 HA 未覆盖；`/varz.cpu` 仍 0；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.453.0 状态更新：JetStream `limits` 全字段与 batch 配置投影（S88）

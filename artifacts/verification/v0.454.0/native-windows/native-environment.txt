@@ -15,4 +15,4 @@ S89 test: tests/websocket.rs varz_jetstream_stats_with_stream_and_api_match_refe
 S85/S86/S87/S88/S89 official process tests wait for /varz.connections==0 after TCP readiness probing
 release boundary: only standalone single-account memory stream without max_bytes or API errors; file stream storage stats, reservations, delivery/ACK/delete/TTL, multi-stream/accounts/cluster HA not covered; /varz.cpu remains 0; not complete nats-server v2.15.4 1:1 and not 1.0
 local release build: cargo build --release --locked passed; nats-rs.exe --version = nats-rs 0.454.0; size = 4,257,792 bytes
-hosted CI: pending
+hosted CI: main run 52358473302 attempt 2 success (attempt 1 failed in existing S65 closed-client timing); tag v0.454.0 run 52358482695 success; native Windows runner, no WSL/Kiri
