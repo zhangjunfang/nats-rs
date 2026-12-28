@@ -3,6 +3,15 @@
 验证日期：2026-12-28（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.457.0（JetStream default/stream max consumers 限额执行，S92）
+
+- 代码：`handle_js_api` 新消费者插入路径执行有效上限（stream max_consumers 优先，否则 default_max_consumers，否则不限）；达到上限返回 400/err_code10026/"maximum consumers limit reached"；已有消费者幂等/更新提前返回。
+- 测试：新增 websocket 官方差分 `jetstream_default_max_consumers_limit_matches_reference_nats_server`（default=1 的 C1/C2/C1；stream max=2 的 B1/B2/B3；1 event）。
+- 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s93-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
+- 结果：库单元 75、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 58、main 0；总 **495 passed / 0 failed**；参考差分 **334 passed / 0 failed，972 normalized events**（official async-nats 331 + raw3，S40–S325、S47–S92）。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.457.0`（4,254,720 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 边界：仅默认/stream 消费者限额；账户级 limits、direct/sourcing 排除、集群 inflight、动态降低限额后的恢复未实现；其他 limits 仍投影；`/varz.cpu` 仍 0；其余缺口未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.456.0（`/jsz.config` 的 max 与运行时配置官方差分，S91）
 
 - 代码：`jsz_json` 的 config 使用显式非负 `jetstream_max_memory`/`jetstream_max_storage` 覆盖，否则动态物理内存默认/1TiB；复用 S87 strict/sync/always/domain/compress_ok 与 S88 limits 投影；更新 monitoring jsz pristine 测试使用显式 max 123456789/987654321 并期望 compress_ok=true。
@@ -11,7 +20,7 @@
 - 结果：库单元 75、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 57、main 0；总 **494 passed / 0 failed**；参考差分 **333 passed / 0 failed，971 normalized events**（official async-nats 330 + raw3，S40–S325、S47–S91）。
 - 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.456.0`（4,254,208 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
 - 托管CI核验：原生 Windows `main` run 52381031531、标签 `v0.456.0` run 52381041943 均 `completed successfully`（无 WSL/Kiri）。
-- 边界：仅 `/jsz.config` 与 limits 投影；domain/strict/compress_ok 不执行；limits 不强制；文件仍为自定义 JSON；`/varz.cpu` 仍固定 0；其余缺口未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+- 边界：仅 `/jsz.config` 与 limits 投影；domain/strict/compress_ok 不执行；limits 不强制（default_max_consumers 后续由 S92 执行）；文件仍为自定义 JSON；`/varz.cpu` 仍固定 0；其余缺口未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.455.0（File storage JetStream memory/storage 统计与投影，S90）
 

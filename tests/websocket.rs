@@ -10785,6 +10785,192 @@ async fn jsz_config_limits_match_reference_nats_server() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+async fn s92_consumer_limit_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let client = async_nats::ConnectOptions::new()
+        .name("s92-limit")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S92 client connects");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "S92".to_owned(),
+            subjects: vec!["s92.>".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S92 create stream");
+    let consumer1 = async_nats::jetstream::consumer::pull::Config {
+        durable_name: Some("C1".to_owned()),
+        ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+        ..Default::default()
+    };
+    let first = stream.create_consumer(consumer1.clone()).await;
+    let second = stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("C2".to_owned()),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            ..Default::default()
+        })
+        .await;
+    let second_error = match second {
+        Ok(_) => "unexpected success".to_owned(),
+        Err(error) => error.to_string(),
+    };
+    let recreated = stream.create_consumer(consumer1).await.is_ok();
+    let stream_with_two = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "S92B".to_owned(),
+            subjects: vec!["s92b.>".to_owned()],
+            max_consumers: 2,
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S92 create stream with max_consumers=2");
+    let mut two_created = true;
+    for name in ["B1", "B2"] {
+        two_created &= stream_with_two
+            .create_consumer(async_nats::jetstream::consumer::pull::Config {
+                durable_name: Some(name.to_owned()),
+                ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+                ..Default::default()
+            })
+            .await
+            .is_ok();
+    }
+    let third = stream_with_two
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("B3".to_owned()),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            ..Default::default()
+        })
+        .await;
+    let third_error = match third {
+        Ok(_) => "unexpected success".to_owned(),
+        Err(error) => error.to_string(),
+    };
+    let varz = http_json(monitor_port, "/varz").await;
+    let events = vec![json!({
+        "event": "consumer_limit",
+        "connections": varz["connections"],
+        "limits": varz["jetstream"]["limits"],
+        "first_created": first.is_ok(),
+        "second_error": second_error,
+        "first_recreated": recreated,
+        "stream_limit_two_created": two_created,
+        "stream_limit_third_error": third_error,
+    })];
+    drop(stream);
+    drop(client);
+    events
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn jetstream_default_max_consumers_limit_matches_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-consumer-limit-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n  limits {{ default_max_consumers: 1 }}\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S92 consumer limit server");
+    let candidate_events = s92_consumer_limit_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+    assert_eq!(candidate_events[0]["connections"], json!(1));
+    assert_eq!(
+        candidate_events[0]["limits"],
+        json!({"default_max_consumers": 1})
+    );
+    assert_eq!(candidate_events[0]["first_created"], json!(true));
+    assert_eq!(candidate_events[0]["first_recreated"], json!(true));
+    let error = candidate_events[0]["second_error"].as_str().unwrap();
+    assert!(
+        error.contains("maximum consumers limit reached") && error.contains("10026"),
+        "unexpected S92 consumer limit error: {error}"
+    );
+    assert_eq!(candidate_events[0]["stream_limit_two_created"], json!(true));
+    let stream_error = candidate_events[0]["stream_limit_third_error"]
+        .as_str()
+        .unwrap();
+    assert!(
+        stream_error.contains("maximum consumers limit reached") && stream_error.contains("10026"),
+        "unexpected S92 stream max_consumers error: {stream_error}"
+    );
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S92");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s92_consumer_limit_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate default max consumers enforcement differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping consumer limit reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s80_slow_consumer_log_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let mut events = Vec::new();
     let slow_stream = s68_slow_client(tcp_port, "s80-slow").await;

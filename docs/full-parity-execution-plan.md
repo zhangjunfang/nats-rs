@@ -2,12 +2,12 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.456.0）
+## 已验证基线（v0.457.0）
 
-- Rust 测试 **494** 通过；参考差分 **333** 测试 / **971** normalized events；官方 async-nats harness **330** 个，S40–S325、S47–S91（另含 3 个 raw/进程 harness）。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
+- Rust 测试 **495** 通过；参考差分 **334** 测试 / **972** normalized events；官方 async-nats harness **331** 个，S40–S325、S47–S92（另含 3 个 raw/进程 harness）。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
 - v0.446.1 仅修正 S81 官方差分测试对运行时 `/varz.cpu` 的精确比较，改为 `cpu_is_number` 类型比较；生产代码、事件内容与计数不变。
 - 官方 reference 固定 nats-server v2.15.4 Windows 原生 exe，SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`。
-- 原生 Windows 干净证据在 `artifacts/verification/v0.456.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s92-runtime`；无 WSL/Kiri）。
+- 原生 Windows 干净证据在 `artifacts/verification/v0.457.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s93-runtime`；无 WSL/Kiri）。
 - **v0.454.1 测试稳定性补丁（S65）**：ring-2 改用原始 TCP 客户端显式 CONNECT/SUB/PUB/PING、读取 MSG/PONG 后直接关闭且不发送 UNSUB，消除 async-nats `Subscriber::drop` 的 UNSUB/关闭竞争；生产代码、事件与计数不变（492/331/967、89 场景/445 图）。
 - v0.448.1 仅修复 S60 allow_responses max_two 差分的固定 inbox 订阅时序（生产代码、事件数量与计数不变）。
 - v0.440.1 仅扩大 S65/monitor 差分等待窗口（10s→30s）并改进 CI 失败注解提取，生产代码、测试事件与计数不变；用于修复托管 Windows runner 上 S65 既有测试偶发超时。
@@ -15,12 +15,19 @@
 
 - v0.435.1 仅扩大既有 `allow_responses_permissions_match_reference_nats_server` 差分的 request_timeout、订阅/发布违规事件和观察等待窗口，事件内容与生产代码不变，用于消除托管 runner 时序抖动；能力边界与 S70 相同。
 
+### 里程碑（S92，JetStream `default_max_consumers` / stream `max_consumers` 限额执行）
+
+- **目标**：执行服务器默认与 stream 消费者数量上限，在新增消费者达到上限时返回官方 10026 错误，同时保持已有消费者幂等重建。
+- **实现**：`handle_js_api` 新消费者插入路径取有效上限（stream `max_consumers>0` 优先，否则 `default_max_consumers>0`，否则不限）；`consumers.len() >= limit` 返回 400/10026/maximum consumers limit reached；已有同名消费者提前返回。
+- **验证**：新增 websocket 官方差分 `jetstream_default_max_consumers_limit_matches_reference_nats_server`（default=1：C1 成功/C2 10026/C1 重建成功；stream max=2：B1/B2 成功/B3 10026；1 event）；lib 保持 75、WebSocket 57→58、总 495、ref 334/972（official 331 + raw3）、92 场景/460 图。
+- **边界**：仅默认/stream 限额；账户级 limits、direct/sourcing 排除、集群 inflight、动态降低限额后的恢复未实现；其他 limits 仍仅投影；`/varz.cpu` 仍 0；**1.0 未达到**。
+
 ### 里程碑（S91，`/jsz.config` 的 max 与运行时配置官方差分）
 
 - **目标**：修正 `/jsz.config` 的 `max_memory`/`max_storage` 固定为 0，并与 `/varz.jetstream.config` 共用 S87/S88 运行时配置与 limits 投影。
 - **实现**：`jsz_json` 按显式非负 max 覆盖或动态默认/1TiB 解析；复用 strict/sync/always/domain/compress_ok 条件与 jetstream_limits_json；更新 monitoring jsz pristine 测试使用显式 max 123456789/987654321 并期望 compress_ok。
 - **验证**：新增 websocket 官方差分 `jsz_config_limits_match_reference_nats_server`（overrides/defaults 2 变体各 1 event 含 async-nats；store_dir 归一化；config/limits 全一致）；lib 保持 75、WebSocket 56→57、总 494、ref 333/971（official 330 + raw3）、91 场景/455 图。
-- **边界**：仅 `/jsz.config` 与 limits 投影；domain/strict/compress_ok 不执行，limits 不强制，文件仍为自定义 JSON；`/varz.cpu` 仍 0；**1.0 未达到**。
+- **边界**：仅 `/jsz.config` 与 limits 投影；domain/strict/compress_ok 不执行，limits 不强制（default_max_consumers 后续由 S92 执行），文件仍为自定义 JSON；`/varz.cpu` 仍 0；**1.0 未达到**。
 
 ### 里程碑（S90，File storage JetStream memory/storage 统计与投影）
 

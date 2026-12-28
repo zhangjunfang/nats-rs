@@ -1,0 +1,17 @@
+native Windows only; no WSL/Kiri
+date: 2026-12-28 Asia/Shanghai
+rustc: 
+rustc 1.101.0 (4fe83d837 2026-12-22)
+cargo: 
+cargo 1.101.0 (6b5fa4792 2026-12-16)
+official reference: nats-server v2.15.4 Windows exe SHA256 11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29
+candidate: nats-rs v0.457.0 (protocol target 2.15.4)
+clean runtime TEMP/TMP: F:\DSH-code\.tmp\native-s93-runtime
+test command: NATS_RS_REFERENCE_BIN=... NATS_RS_CANDIDATE_BIN=F:\DSH-code\nats-rs\target\debug\nats-rs.exe cargo test --all-targets --locked -- --test-threads=2
+reference differential: tests/reference_differential.rs 288 + tests/websocket.rs 45 + tests/nkey_auth.rs 1 = 334, 972 normalized events
+Rust total: 495 passed / 0 failed (lib75 auth6 core15 governance8 jetstream20 monitoring17 nkey5 ref288 tls3 websocket58 main0)
+S92 max consumers enforcement: handle_js_api consumer create takes stream max_consumers if positive else ServerConfig.jetstream_default_max_consumers if positive else unlimited; rejects new consumers at limit with consumer_create_response error code400/err_code10026/description maximum consumers limit reached; existing same-name consumer returns idempotent/update path first
+S92 test: jetstream_default_max_consumers_limit_matches_reference_nats_server with default_max_consumers=1 (S92 C1 success, C2 10026, C1 recreate success) and stream S92B max_consumers=2 (B1/B2 success, B3 10026), 1 normalized event with limits/booleans/errors, candidate load_config_file vs official config file
+release boundary: only default/stream max consumers; account-level limits, direct/sourcing exclusions, clustered inflight assignments and dynamic limit-lowering recovery not implemented; other limits remain config/projection only; /varz.cpu remains 0; not complete nats-server v2.15.4 1:1 and not 1.0
+local release build: cargo build --release --locked passed; nats-rs.exe --version = nats-rs 0.457.0; size = 4,254,720 bytes
+hosted CI: pending

@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.456.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.457.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -166,7 +166,8 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 | S88 JetStream `limits` 全字段与 `batch` 配置投影 | `parseJetStreamLimits`/`parseJetStreamLimitsBatch` 的 JSLimitOpts 字段、重置、duration 字符串、default 0→1000、omitempty JSON 名与纳秒 | `ServerConfig` 八 limits 字段、`apply_jetstream_limits`/`apply_jetstream_batch_limits`/`parse_limit_duration`、`jetstream_limits_json` 共用 varz/jsz；仅配置与投影 | `tests/websocket.rs` 54 集成（all_limits/zero_limits 2 变体 × 2 events 官方差分，含 async-nats）；lib 单测 `jetstream_limits_batch_and_duration_fields_parse` | 4 events 全一致：9 个 limits JSON 字段与纳秒时长；零值仅输出 default_max_consumers=1000 | **部分对齐**：仅配置/投影，不实现限额在 Stream/Consumer/API/batch 的实际执行；`/jsz` override 未单独官方差分且 max 仍 0；domain/strict/compress_ok 仍仅投影；/varz.cpu 仍未对齐；不是完整 1:1 |
 | S89 `/varz.jetstream.stats` 真实 stream/consumer/API | `usageStats()` 的 memory/store/reserved/accounts/ha_assets/API；STREAM.CREATE/CONSUMER.CREATE 计入 API total；PubAck 写入 memory stream | 无生产代码变更；复用 S85 `jetstream_varz_json`/`js_storage_record_size`/`js_reserved_bytes`/`js_api_total/errors` | `tests/websocket.rs` 55 集成（官方 async-nats typed stream/consumer/两次 PubAck；2 events 官方差分）；候选 memory>0、storage=0、api total2/errors0 断言 | 2 events 全一致：initial stats 全零；after memory>0、reserved0、accounts1、ha_assets0、api level5/total2/errors0 | **部分对齐**：仅单机单账户 memory stream、无 max_bytes/API 错误；file stream storage（后续由 S90 补齐）/预留/交付ACK/删除TTL/多 stream/账户/集群未覆盖；/varz.cpu 仍 0；不是完整 1:1 |
 | S90 File storage JetStream memory/storage 统计与投影 | `usageStats()` 的 memUsed/storeUsed；`/jsz` 顶层与 account_details、`/varz` stats、ACCOUNT.INFO 的 memory/storage 分类；file record size | `js_storage_bytes` 按 storage 分类累计；varz/jsz/ACCOUNT.INFO 使用拆分，bytes=memory+storage；`js_storage_record_size` file framing | `tests/websocket.rs` 56 集成（File stream S90、两条 PubAck、typed query_account；varz stats/jsz/account 2 events 官方差分） | 2 events 全一致：initial 全零；after varz memory=0/storage>0、jsz memory=0/storage=bytes>0、account memory=0/storage=stats、api total2/errors0 | **部分对齐**：仅单机单账户 File stream、无 max_bytes/consumer/TTL/API错误；文件仍为自定义 JSON 快照非官方 filestore；预留非零未差分；/jsz max（后续由 S91 补齐）与 /varz.cpu 仍未对齐；不是完整 1:1 |
-| S91 `/jsz.config` max 与运行时配置 | `JetStreamConfig` 显式/动态 max、store_dir/sync/strict/domain/compress_ok；`JSLimitOpts`；`jsz` 与 `varz` 同源配置快照 | `jsz_json` 使用显式非负 max 覆盖或默认物理内存/1TiB；复用 S87 可选字段与 S88 limits；monitoring 测试显式 max 并期望 compress_ok | `tests/websocket.rs` 57 集成（overrides/defaults 2 变体 × 1 event 含 async-nats；官方 `/jsz.config`+limits 差分）；monitoring jsz pristine 断言 | 2 events 全一致：overrides max1G/2G、sync5s、strict省略、domain、compress_ok、limits17；defaults 动态 max/1TiB、strict、sync120s、limits1000 | **部分对齐**：仅 `/jsz.config` 与 limits 投影；domain/strict/compress_ok 不执行、limits 不强制；文件仍为自定义 JSON；/varz.cpu 仍 0；不是完整 1:1 |
+| S91 `/jsz.config` max 与运行时配置 | `JetStreamConfig` 显式/动态 max、store_dir/sync/strict/domain/compress_ok；`JSLimitOpts`；`jsz` 与 `varz` 同源配置快照 | `jsz_json` 使用显式非负 max 覆盖或默认物理内存/1TiB；复用 S87 可选字段与 S88 limits；monitoring 测试显式 max 并期望 compress_ok | `tests/websocket.rs` 57 集成（overrides/defaults 2 变体 × 1 event 含 async-nats；官方 `/jsz.config`+limits 差分）；monitoring jsz pristine 断言 | 2 events 全一致：overrides max1G/2G、sync5s、strict省略、domain、compress_ok、limits17；defaults 动态 max/1TiB、strict、sync120s、limits1000 | **部分对齐**：仅 `/jsz.config` 与 limits 投影；domain/strict/compress_ok 不执行、limits 不强制（default_max_consumers 后续由 S92 执行）；文件仍为自定义 JSON；/varz.cpu 仍 0；不是完整 1:1 |
+| S92 JetStream default/stream max consumers 限额执行 | `addConsumerWithAssignment` 的 stream max_consumers/DefaultMaxConsumers 取更严格值、默认上限、达到限额 10026、同名消费者不新增 | `handle_js_api` 新消费者插入前取有效上限（stream 优先，否则 default）；达到限额返回 400/10026；已有消费者提前返回；未实现账户 limits/direct/sourcing/集群 | `tests/websocket.rs` 58 集成（default=1 C1/C2/C1 与 stream max=2 B1/B2/B3；1 event 官方 async-nats 差分） | 1 event 全一致：limits default=1、C1 创建/幂等成功、C2 错误 10026、stream max=2 前两个成功第三个 10026 | **部分对齐**：仅单账户 stream/default 限额；账户级 limits、direct/sourcing 排除、集群 inflight、动态限额恢复未实现；其他 limits 仍投影；/varz.cpu 仍 0；不是完整 1:1 |
 
 ## 逐场景证据索引
 
@@ -949,6 +950,15 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 
 
 | 要求 | 实现/证据 |
+### S92
+
+- 上游：`server/consumer.go:addConsumerWithAssignment` 对 standalone 非恢复路径检查消费者数量；stream `max_consumers` 与账户 limits 取更严格值，未设置则用 `srvLim.DefaultMaxConsumers`；达到限额返回 `NewJSMaximumConsumersLimitError`（code400/err_code10026/maximum consumers limit reached）；同名消费者幂等/更新不新增。
+- Rust：`handle_js_api` 新消费者插入路径取有效上限（stream `max_consumers>0` 优先，否则 `default_max_consumers>0`，否则不限）；`stream.consumers.len() >= effective` 返回 400/10026 同描述；已有消费者提前返回；未实现账户 limits/direct/sourcing 排除/集群 inflight。
+- 图与说明：[S92-jetstream-default-max-consumers-enforcement.md](scenarios/S92-jetstream-default-max-consumers-enforcement.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
+- 验证：新增 websocket `jetstream_default_max_consumers_limit_matches_reference_nats_server`（default=1：C1 成功/C2 10026/C1 重建成功；stream max=2：B1/B2 成功/B3 10026；1 event 官方差分）；lib 保持 75、WebSocket 57→58、总 495、ref 334/972（official 331 + raw3）、92 场景/460 图。
+- 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.457.0`（4,254,720 字节）；证据 `artifacts/verification/v0.457.0/native-windows/`。
+- 明确差异：仅默认/stream 消费者限额；账户级 limits、direct/sourcing 排除、集群 inflight、动态降低限额后的恢复未实现；其他 limits 仍仅投影；`/varz.cpu` 仍 0；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
+
 ### S91
 
 - 上游：`JetStreamConfig` 的 max_memory/max_storage/store_dir/sync/strict/domain/compress_ok 配置在 Start/EnableJetStream 的显式或动态解析；`JetStreamLimits` limits；`jsz` 输出同一配置快照与 limits。
@@ -957,7 +967,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - 验证：新增 websocket `jsz_config_limits_match_reference_nats_server`（overrides/defaults 2 变体各 1 event 含 async-nats，store_dir 归一化，config/limits 全一致）；lib 保持 75、WebSocket 56→57、总 494、ref 333/971（official 330 + raw3）、91 场景/455 图。
 - 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.456.0`（4,254,208 字节）；证据 `artifacts/verification/v0.456.0/native-windows/`。
 - 托管CI：原生 Windows `main` run 52381031531、标签 `v0.456.0` run 52381041943 均 completed successfully（无 WSL/Kiri）。
-- 明确差异：仅 `/jsz.config` 与 limits 投影；domain/strict/compress_ok 不执行、limits 不强制；文件仍为自定义 JSON；`/varz.cpu` 仍 0；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
+- 明确差异：仅 `/jsz.config` 与 limits 投影；domain/strict/compress_ok 不执行、limits 不强制（default_max_consumers 后续由 S92 执行）；文件仍为自定义 JSON；`/varz.cpu` 仍 0；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
 
 ### S90
 
@@ -1173,9 +1183,9 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - 明确差异：只实现 CLIENT 策略；无 route/leaf/gateway 默认 retry、S70 时 `isSlowConsumer` 恢复日志（后续由 S80 补齐）、TLS 握手写超时短路、account slow stats、stall gate（default CLIENT plain psub 后续由 S75 补齐）、其他 listener 写超时；真实 socket 差分验证 retry 最终零进展关闭，有进展保持连接由确定性单测覆盖；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
 
 |---|---|
-| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.456.0`；`VERSION` 文件同步为 `0.456.0` |
+| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.457.0`；`VERSION` 文件同步为 `0.457.0` |
 | 上游目标版本 | `TARGET_NATS_VERSION="2.15.4"`，`INFO.version="2.15.4"` |
-| Git 标签 | `v0.456.0`（v0.1.0 至 v0.455.0 历史标签保留） |
+| Git 标签 | `v0.457.0`（v0.1.0 至 v0.456.0 历史标签保留） |
 | 变更记录 | [CHANGELOG.md](../CHANGELOG.md) |
 | 文档同步检查 | `scripts/check-version.sh` 校验 Cargo/VERSION/CHANGELOG/文档存在同一版本 |
 | 干净环境证据 | [verification.md](verification.md)；`artifacts/verification/v0.54.0/`；旧版本证据保留于各自版本目录 |
@@ -2556,4 +2566,4 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S76 图表补充（v0.441.0 no_fast_producer_stall）**：新增 [S76 no_fast_producer_stall](scenarios/S76-no-fast-producer-stall.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 75→76、图 375→380；真实新增 websocket 集成 1、lib 单测 1。
 - **S77 图表补充（v0.442.0 Stale Connection 统计）**：新增 [S77 Stale Connection 统计](scenarios/S77-stale-connection-stats.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 76→77、图 380→385；真实新增 websocket 集成 1。
 - **S78 图表补充（v0.443.0 默认等待模式的队列组 stall）**：新增 [S78 默认等待模式的队列组 stall 规划](scenarios/S78-queue-group-stall-planning.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 77→78、图 385→390；真实新增 websocket 集成 1。
-- **当前验证基线**：`nats-rs 0.456.0`；Rust 总 **494 passed / 0 failed**；参考差分 **333 passed / 0 failed，971 normalized events**（raw3 + official async-nats 330，S40–S325、S47–S91）；91 场景 / 455 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 52381031531 与标签 `v0.456.0` run 52381041943 均成功；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。
+- **当前验证基线**：`nats-rs 0.457.0`；Rust 总 **495 passed / 0 failed**；参考差分 **334 passed / 0 failed，972 normalized events**（raw3 + official async-nats 331，S40–S325、S47–S92）；92 场景 / 460 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI 记录在版本结果后补录；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。

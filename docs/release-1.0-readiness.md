@@ -1,8 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-28（Asia/Shanghai）
-评估基线：`nats-rs v0.456.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.457.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.457.0 状态更新：JetStream `default_max_consumers` / stream `max_consumers` 限额执行（S92）
+
+- **已实现**：`handle_js_api` 的 CONSUMER.CREATE / CONSUMER.DURABLE.CREATE 新消费者插入路径检查有效上限：stream `max_consumers>0` 优先，否则 `default_max_consumers>0`，否则不限；达到上限返回 code=400、err_code=10026、description="maximum consumers limit reached"；已有同名消费者提前走幂等/更新路径。
+- **验证**：新增 websocket 官方差分 `jetstream_default_max_consumers_limit_matches_reference_nats_server`（default_max_consumers=1：C1 成功、C2 10026、C1 幂等重建成功；S92B stream max_consumers=2：B1/B2 成功、B3 10026；1 个 normalized event 含 limits/布尔/错误字符串，与官方一致）；lib 保持 75、WebSocket 57→58、总 495、ref 334/972（official 331 + raw3）、92 场景/460 图。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.457.0`（4,254,720 字节）。
+- **仍未达到 1.0**：仅默认/stream 消费者限额；账户级 limits、direct/sourcing 排除、集群 inflight、动态降低限额后的恢复未实现；其他 limits 仍仅配置/投影；`/varz.cpu` 仍 0；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.456.0 状态更新：`/jsz.config` 的 max_memory/max_storage 与运行时配置官方差分（S91）
 
@@ -10,7 +17,7 @@
 - **验证**：新增 websocket 官方差分 `jsz_config_limits_match_reference_nats_server`（候选加载配置、官方进程；overrides 与 defaults 两变体各 1 个 normalized event 含 async-nats 连接，store_dir 归一化，`/jsz.config` 与 limits 全一致）；更新 monitoring jsz pristine 测试为显式 max 123456789/987654321 并期望 compress_ok=true；lib 保持 75、WebSocket 56→57、总 494、ref 333/971（official 330 + raw3）、91 场景/455 图。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.456.0`（4,254,208 字节）。
 - **托管CI**：`main` run 52381031531、标签 `v0.456.0` run 52381041943 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
-- **仍未达到 1.0**：仅 `/jsz.config` 与 limits 投影；domain/strict/compress_ok 仅投影，不执行；limits 不强制；文件仍为自定义 JSON 快照；`/varz.cpu` 仍 0；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+- **仍未达到 1.0**：仅 `/jsz.config` 与 limits 投影；domain/strict/compress_ok 仅投影，不执行；limits 不强制（default_max_consumers 后续由 S92 执行）；文件仍为自定义 JSON 快照；`/varz.cpu` 仍 0；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.455.0 状态更新：File storage JetStream memory/storage 统计与投影（S90）
 

@@ -8757,6 +8757,26 @@ fn handle_js_api(
                     .into_bytes(),
             );
         }
+        let stream_max_consumers = stream
+            .config
+            .get("max_consumers")
+            .and_then(Value::as_i64)
+            .unwrap_or(-1);
+        let effective_max_consumers = if stream_max_consumers > 0 {
+            stream_max_consumers
+        } else if shared.config.jetstream_default_max_consumers > 0 {
+            shared.config.jetstream_default_max_consumers
+        } else {
+            -1
+        };
+        if effective_max_consumers > 0 && stream.consumers.len() as i64 >= effective_max_consumers {
+            return Some(js_error(
+                "consumer_create_response",
+                400,
+                10026,
+                "maximum consumers limit reached",
+            ));
+        }
         if stream.config.get("retention").and_then(Value::as_str) == Some("workqueue") {
             let new_filters = js_consumer_filter_subjects(&config);
             let overlaps_existing = stream.consumers.values().any(|existing| {
