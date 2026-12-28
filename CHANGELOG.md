@@ -6,6 +6,7 @@
 
 - **CI 测试稳定性补丁**：仅扩大既有 S65/monitor 差分等待窗口：`wait_closed_connz_total`、`wait_connz_names_and_total` 和 `maxconn_closed_scenario` 的 10s deadline 改为 30s；CI 失败时的 annotation 逻辑新增优先提取 `panicked at`/`assertion ... failed`/`test result: FAILED` 上下文，避免长日志只截取末尾测试列表。生产源码、测试事件内容、差分断言与计数均不变。S65 定向测试在本地连续 8 次通过。
 - **验证**：Rust 全量保持 **473 passed / 0 failed**；参考差分 **317 passed / 0 failed，920 normalized events**；75 场景 / 375 图。fmt/clippy/release build 通过；本机 release 二进制 `nats-rs 0.440.1`（4,196,864 字节）；证据 `artifacts/verification/v0.440.1/native-windows/`。本补丁只解决托管 Windows runner 上 S65 既有测试偶发超时和失败定位问题，不改变 S75 能力边界；**1.0 未达到**。
+- **托管CI核验**：v0.440.1 原生 Windows `main` run 52243242624、标签 `v0.440.1` run 52243249938 均 completed successfully（未使用 WSL/Kiri）；S65 扩展等待窗口在托管 runner 上通过。
 
 ## [0.440.0] - 2026-12-28
 

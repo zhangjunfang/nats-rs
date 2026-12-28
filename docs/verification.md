@@ -8,6 +8,7 @@
 - 变更：`tests/websocket.rs` 的 `wait_closed_connz_total`、`wait_connz_names_and_total` 与 `maxconn_closed_scenario` deadline 10s→30s，仅扩大既有 S65/monitor 官方差分的等待窗口；`.github/workflows/ci.yml` 的失败 annotation 优先提取 `panicked at`/`assertion ... failed`/`test result: FAILED` 上下文。生产源码、事件内容与断言不变。S65 定向测试本地连续 8 次通过。
 - 环境：原生 Windows（rustc/cargo 1.101.0），无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s473-runtime`。
 - 结果：Rust 全量 **473 passed / 0 failed**；参考差分 **317 passed / 0 failed，920 normalized events**；75 场景 / 375 图。fmt/clippy/release build 通过。证据 `artifacts/verification/v0.440.1/native-windows/`；本机 release 二进制 `nats-rs 0.440.1`（4,196,864 字节）。
+- 托管CI核验：原生 Windows `main` run 52243242624、标签 `v0.440.1` run 52243249938 均 `completed successfully`（无 WSL/Kiri）。
 - 边界：仅测试等待窗口与 CI 日志注解增强，S75 的默认 CLIENT plain psub stall gate 能力边界不变；**不是完整 1:1，1.0 未达到**；后置门禁不启动。
 
 ## v0.440.0（Fast producer stall gate，S75）
