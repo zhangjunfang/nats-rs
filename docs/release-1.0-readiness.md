@@ -1,8 +1,16 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-28（Asia/Shanghai）
-评估基线：`nats-rs v0.439.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.440.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.440.0 状态更新：Fast producer stall gate（S75）
+
+- **已实现**：`ClientShared` 新增 `stalls: AtomicU64`、`stalled_clients: Arc<AtomicU64>` 与 `StallGate`（watch channel）；`send` 在成功入队且 pending 严格超过 `max_pending/4*3` 时建立 gate，`write_loop` 在 pending 低于 75% 或退出、慢消费者/写截止关闭路径释放 gate。CLIENT `PUB`/`HPUB` 在状态锁外预检匹配的 plain subscription 目标，`stall_fast_producer` 按 2ms/5ms、单 readLoop buffer 最多 10ms 等待，给慢消费者 `stalls` 与服务端 `stalled_clients` 各加 1；`/connz` 开放/关闭记录在非零时输出 `stalls`，`/varz.stalled_clients` 真实化，关闭快照保存 `stalls`。
+- **验证**：新增 `tests/websocket.rs` `fast_producer_stall_gate_matches_reference_nats_server`。配置 max_payload=65536、max_pending=67108864、write_deadline=60s、slow/pub 用户；socket2 慢客户端接收缓冲 128 字节，读完 PONG 后停止读取；官方 async-nats 发送 880×64KiB 后 flush；3 个 normalized events（初始 varz、发布后 varz+open connz、关闭慢客户端后 closed connz）与官方 nats-server v2.15.4 Windows 进程一致：发布后 `slow_consumers=0`、`stalled_clients>0`、慢消费者 `stalls>0` 且 pending 超 75%，发布者无 stalls；关闭记录 `stalls>0`。新增 lib 单测验证 gate 阈值与关闭。
+- **计数**：库单元 69→70；WebSocket 集成 40→41；总 Rust **473 passed / 0 failed**；参考差分 **317 passed / 0 failed，920 normalized events**（raw2 + official async-nats 315）；75 场景 / 375 图。原生 Windows 使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s473-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.440.0/`。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.440.0`（4,193,792 字节）。
+- **仍未达到 1.0**：仅默认 stall 的 CLIENT plain psub 路径；未实现 `no_fast_producer_stall`、队列组随机目标、JetStream 内部/ACK、system/route/leaf/gateway 投递 stall；等待在释放全局状态锁后、实际 publish 前执行，极端关闭竞态及分批 gate 释放时机可能与 Go 锁内等待不同；官方差分只比较计数零/非零、pending 超 75% 与 slow_consumers=0，不比较具体停滞次数或计时精度；其余慢消费者 P0（account slow stats、其他 listener、日志恢复）及 Connz 其余字段未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.439.0 状态更新：Go RDN subject 字符串对齐（S74）
 
@@ -38,7 +46,7 @@
 - **计数**：库单元保持 67；WebSocket 集成 36→37；总 Rust **466 passed / 0 failed**；参考差分 **313 passed / 0 failed，908 normalized events**（raw2 + official async-nats 311）；71 场景 / 355 图。原生 Windows 使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s466-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.436.0/`。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.436.0`（4,235,264 字节）。
 - **托管CI**：`main` run 52213441434、标签 `v0.436.0` run 52213448786 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
-- **仍未达到 1.0**：只实现 CLIENT 的 clients 计数；routes/gateways/leafs 固定 0，未实现 route/gateway/leaf 连接类型、account slow stats、stall gate、其他 listener 慢消费者；`/connz` RTT 由 S72 补齐；其余 P0 未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+- **仍未达到 1.0**：只实现 CLIENT 的 clients 计数；routes/gateways/leafs 固定 0，未实现 route/gateway/leaf 连接类型、account slow stats、stall gate（default CLIENT plain psub 后续由 S75 补齐）、其他 listener 慢消费者；`/connz` RTT 由 S72 补齐；其余 P0 未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.435.1 状态更新：CI 测试时序稳定化（无生产代码变化）
 
@@ -54,7 +62,7 @@
 - **验证**：新增 `tests/websocket.rs` `write_timeout_retry_matches_reference_nats_server`。配置 `max_payload=65536`、`max_pending=67108864`、`write_deadline="100ms"`、`write_timeout="retry"`；`socket2` 慢读客户端接收缓冲 128 字节、读取 INFO/CONNECT/SUB slow/PING 的 PONG 后停止读取；官方 async-nats 0.53 发布者发送 256×64KiB；官方 nats-server v2.15.4 Windows 进程 6 个 normalized events 一致（初始 varz write_timeout=retry、publisher flush、slow_consumers 正计数、关闭记录 Slow Consumer (Write Deadline)/订阅、慢客户端关闭后开放连接仅 publisher、重连成功）。新增确定性 lib 单测 `server::tests::write_timeout_retry_keeps_client_open_after_batch_progress`：自定义 AsyncWrite 写 1 字节后阻塞，retry 递增计数但不关闭，放行后写完剩余 127 字节并将 pending 清零。配置单测覆盖 default/close/retry 与非法值。
 - **计数**：库单元 66→67；WebSocket 集成 35→36；总 Rust **465 passed / 0 failed**；参考差分 **312 passed / 0 failed，902 normalized events**（raw2 + official async-nats 310）；70 场景 / 350 图。原生 Windows 使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s465-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.435.0/`。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.435.0`（4,234,240 字节）。
-- **仍未达到 1.0**：只实现 CLIENT 策略；未实现 route/leaf/gateway 默认 retry、`isSlowConsumer` 恢复日志、TLS 握手写超时短路、stall gate、account slow stats（`/varz.slow_consumer_stats` 分类型由 S71 补齐）、其他 listener 写超时；真实 socket 差分验证 retry 最终零进展关闭，有进展保持连接由确定性单测覆盖；其余 P0 未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+- **仍未达到 1.0**：只实现 CLIENT 策略；未实现 route/leaf/gateway 默认 retry、`isSlowConsumer` 恢复日志、TLS 握手写超时短路、stall gate（default CLIENT plain psub 后续由 S75 补齐）、account slow stats（`/varz.slow_consumer_stats` 分类型由 S71 补齐）、其他 listener 写超时；真实 socket 差分验证 retry 最终零进展关闭，有进展保持连接由确定性单测覆盖；其余 P0 未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.434.0 状态更新：write_deadline 与 Slow Consumer (Write Deadline)（S69）
 
@@ -63,7 +71,7 @@
 - **计数**：库单元保持 66；WebSocket 集成 34→35；总 Rust **463 passed / 0 failed**；参考差分 **311 passed / 0 failed，896 normalized events**（raw2 + official async-nats 309）；69 场景 / 345 图。原生 Windows 使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s463-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.434.0/`。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.434.0`（4,229,632 字节）。
 - **托管CI**：`main` run 52200661650、标签 `v0.434.0` run 52200669915 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
-- **仍未达到 1.0**：S69 当时只实现默认 CLIENT 关闭策略；`write_timeout` retry/策略与最多 1024 条消息的批次写超时随后由 S70 补齐；TLS 握手写超时短路、stall gate、account slow stats（`/varz.slow_consumer_stats` 分类型由 S71 补齐）、route/leaf/gateway/MQTT 写超时仍未实现；`pending_bytes`/写截止时间是候选实现近似时序；其余 P0 未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+- **仍未达到 1.0**：S69 当时只实现默认 CLIENT 关闭策略；`write_timeout` retry/策略与最多 1024 条消息的批次写超时随后由 S70 补齐；TLS 握手写超时短路、stall gate（default CLIENT plain psub 后续由 S75 补齐）、account slow stats（`/varz.slow_consumer_stats` 分类型由 S71 补齐）、route/leaf/gateway/MQTT 写超时仍未实现；`pending_bytes`/写截止时间是候选实现近似时序；其余 P0 未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.433.0 状态更新：max_pending 与 slow consumer 检测（S68）
 
@@ -71,7 +79,7 @@
 - **验证**：新增 `tests/websocket.rs` `max_pending_and_slow_consumer_match_reference_nats_server`。配置 `max_payload=max_pending=65536`；`socket2` 受控慢读客户端接收缓冲 128 字节、读取 INFO/CONNECT/SUB slow/PING 的 PONG 后停止读取；官方 async-nats 0.53 发布者发送 256×64KiB；官方 nats-server v2.15.4 Windows 进程 6 个 normalized events 一致（初始 varz、publisher flush、slow_consumers=1、关闭记录 reason/subscriptions、慢客户端关闭后开放连接仅 publisher、重连成功）。另断言 `max_payload > max_pending` 时 `Server::start` 返回 `InvalidInput` 与上游文案。
 - **计数**：库单元保持 66；WebSocket 集成 33→34；总 Rust **462 passed / 0 failed**；参考差分 **310 passed / 0 failed，890 normalized events**（raw2 + official async-nats 308）；68 场景 / 340 图。原生 Windows 使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s462-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.433.0/`。
 - **托管CI**：`main` run 52197833288、标签 `v0.433.0` run 52197842067 均 completed successfully（原生 Windows runner，无 WSL/Kiri）；本机 release 构建 `nats-rs 0.433.0` 通过（4,226,560 字节）。
-- **仍未达到 1.0**：S68 当时只实现 `Slow Consumer (Pending Bytes)` 路径；write_deadline/SlowConsumerWriteDeadline 随后由 S69 补齐；stall gate、account slow stats（`/varz.slow_consumer_stats` 分类型由 S71 补齐）、route/leaf/gateway/MQTT 慢消费者仍未实现；`pending_bytes` 是候选 outbound channel 的近似时序；其余 P0 未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+- **仍未达到 1.0**：S68 当时只实现 `Slow Consumer (Pending Bytes)` 路径；write_deadline/SlowConsumerWriteDeadline 随后由 S69 补齐；stall gate（default CLIENT plain psub 后续由 S75 补齐）、account slow stats（`/varz.slow_consumer_stats` 分类型由 S71 补齐）、route/leaf/gateway/MQTT 慢消费者仍未实现；`pending_bytes` 是候选 outbound channel 的近似时序；其余 P0 未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.432.0 状态更新：TLS cipher_suites 配置与协商（S67）
 

@@ -3,6 +3,15 @@
 验证日期：2026-12-28（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.440.0（Fast producer stall gate，S75）
+
+- 代码：`ClientShared` 新增 `stalls`、`stalled_clients` 与 `StallGate` watch channel；`send` 在 pending 严格超过 `max_pending/4*3` 时建立 gate，`write_loop` 在 pending `<75%`/退出与慢消费者关闭路径释放；`State::psub_stall_targets` 对 CLIENT plain subscription 目标预检；`stall_fast_producer` 在状态锁外按 2ms/5ms 等待、单 readLoop buffer 最多 10ms，并给目标 `stalls` 与服务端 `stalled_clients` 加计数；`/connz` 开放/关闭记录非零时输出 `stalls`，`/varz.stalled_clients` 真实化。
+- 测试：`tests/websocket.rs` 新增 `fast_producer_stall_gate_matches_reference_nats_server`（max_payload=65536、max_pending=67108864、write_deadline=60s；socket2 慢客户端接收缓冲 128、读完 PONG 后停止读取；官方 async-nats 发送 880×64KiB；3 events：初始 varz、发布后 varz+open connz、关闭慢客户端后 closed connz 与官方 nats-server v2.15.4 进程一致）；新增 lib 单测 `server::tests::stall_gate_opens_above_three_quarters_and_closes_below`。
+- 环境：原生 Windows（rustc/cargo 1.101.0），无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s473-runtime`。
+- 结果：库单元 70、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 41、main 0；总 **473 passed / 0 failed**；参考差分 **317 passed / 0 failed，920 normalized events**（raw2 + official async-nats 315，S40–S325、S47–S75）。fmt/clippy/release build 通过。
+- 证据：`artifacts/verification/v0.440.0/native-windows/`（all-rust-tests、fmt、clippy、release-build、native-environment）；本机 release 二进制 `nats-rs 0.440.0`（4,193,792 字节）。
+- 边界：仅默认 CLIENT plain psub；未实现 `no_fast_producer_stall`、queue group 随机目标、JetStream 内部/ACK 或 system/route/leaf/gateway 投递 stall；等待在释放全局状态锁后、实际 publish 前执行，极端关闭竞态及分批 gate 释放时机可能与 Go 锁内等待不同；差分只比较计数零/非零、pending 超 75% 与 slow_consumers=0，不比较具体停滞次数或计时精度；其余慢消费者 P0 与 Connz 其余字段未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.439.0（Go RDN subject 字符串对齐，S74）
 
 - 代码：`tls::go_name_string` 按 Go `pkix.Name` 规则归并和排序 RDN，`go_escape_rdn_value` 执行 RFC2253 转义，`go_subject_string` 用于 `/connz` 的 `tls_peer_certs[].subject`（保留未知字符串属性），`go_rdn_sequence_string` 用于 `authenticate_tls_map` 用户名候选（按 `Subject.ToRDNSequence().String()` 排除未知属性）；覆盖 C/ST/L/STREET/POSTALCODE/O/OU/CN/SERIALNUMBER、多值 `+`、CN/SERIALNUMBER 末值及 UTF8/Printable/IA5/Numeric/T61/BMPString 值。
@@ -41,7 +50,7 @@
 - 结果：库单元 67、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 37、main 0；总 **466 passed / 0 failed**；参考差分 **313 passed / 0 failed，908 normalized events**（raw2 + official async-nats 311，S40–S325、S47–S71）。fmt/clippy/release build 通过。
 - 证据：`artifacts/verification/v0.436.0/native-windows/`（all-rust-tests、fmt、clippy、release-build、native-environment）；本机 release 二进制 `nats-rs 0.436.0`（4,235,264 字节）。
 - 托管CI核验：原生 Windows `main` run 52213441434、标签 `v0.436.0` run 52213448786 均 `completed successfully`（无 WSL/Kiri）。
-- 边界：只实现 CLIENT 真实计数，routes/gateways/leafs 固定 0；无 account slow stats、stall gate、其他 listener 慢消费者；其余 P0 未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+- 边界：只实现 CLIENT 真实计数，routes/gateways/leafs 固定 0；无 account slow stats、stall gate（default CLIENT plain psub 后续由 S75 补齐）、其他 listener 慢消费者；其余 P0 未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.435.1（CI 测试时序稳定化，无生产代码变化）
 
@@ -50,7 +59,7 @@
 - 环境：原生 Windows（rustc/cargo 1.101.0），无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s465-runtime`。
 - 证据：`artifacts/verification/v0.435.1/native-windows/`（all-rust-tests、fmt、clippy、release-build、native-environment）；本机 release 二进制 `nats-rs 0.435.1`（4,234,240 字节）。
 - 托管CI核验：原生 Windows `main` run 52209650615、标签 `v0.435.1` run 52209658016 均 `completed successfully`（无 WSL/Kiri）。
-- 边界：与 v0.435.0/S70 相同；只实现 CLIENT write_timeout 策略，route/leaf/gateway 默认 retry、`isSlowConsumer` 恢复日志、stall gate、account slow stats、其他 listener 写超时仍未实现；**不是完整 1:1，1.0 未达到**。
+- 边界：与 v0.435.0/S70 相同；只实现 CLIENT write_timeout 策略，route/leaf/gateway 默认 retry、`isSlowConsumer` 恢复日志、stall gate（default CLIENT plain psub 后续由 S75 补齐）、account slow stats、其他 listener 写超时仍未实现；**不是完整 1:1，1.0 未达到**。
 
 ## v0.435.0（write_timeout 策略与批次写超时，S70）
 
@@ -59,7 +68,7 @@
 - 环境：原生 Windows（rustc/cargo 1.101.0），无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s465-runtime`。
 - 结果：库单元 67、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 36、main 0；总 **465 passed / 0 failed**；参考差分 **312 passed / 0 failed，902 normalized events**（raw2 + official async-nats 310，S40–S325、S47–S70）。fmt/clippy/release build 通过。
 - 证据：`artifacts/verification/v0.435.0/native-windows/`（all-rust-tests、fmt、clippy、release-build、native-environment）；本机 release 二进制 `nats-rs 0.435.0`（4,234,240 字节）。
-- 边界：只实现 CLIENT 策略；无 route/leaf/gateway 默认 retry、`isSlowConsumer` 恢复日志、TLS 握手写超时短路、stall gate、account slow stats、其他 listener 写超时；真实 socket 差分验证 retry 最终零进展关闭，有进展保持连接由确定性单测覆盖；批次边界近似；其余 P0 未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+- 边界：只实现 CLIENT 策略；无 route/leaf/gateway 默认 retry、`isSlowConsumer` 恢复日志、TLS 握手写超时短路、stall gate（default CLIENT plain psub 后续由 S75 补齐）、account slow stats、其他 listener 写超时；真实 socket 差分验证 retry 最终零进展关闭，有进展保持连接由确定性单测覆盖；批次边界近似；其余 P0 未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.434.0（write_deadline 与 Slow Consumer (Write Deadline)，S69）
 
@@ -69,7 +78,7 @@
 - 结果：库单元 66、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 35、main 0；总 **463 passed / 0 failed**；参考差分 **311 passed / 0 failed，896 normalized events**（raw2 + official async-nats 309，S40–S325、S47–S69）。fmt/clippy/release build 通过。
 - 证据：`artifacts/verification/v0.434.0/native-windows/`（all-rust-tests、fmt、clippy、release-build、native-environment）；本机 release 二进制 `nats-rs 0.434.0`（4,229,632 字节）。
 - 托管CI核验：原生 Windows `main` run 52200661650、标签 `v0.434.0` run 52200669915 均 `completed successfully`（无 WSL/Kiri）。
-- 边界：只实现默认 CLIENT 关闭策略；`write_timeout` retry/策略与最多 1024 条消息的批次写超时随后由 S70 补齐；仍无 TLS 握手写超时短路、stall gate、account slow stats、route/leaf/gateway/MQTT 写超时；写截止时间为候选近似时序；其余 P0 未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+- 边界：只实现默认 CLIENT 关闭策略；`write_timeout` retry/策略与最多 1024 条消息的批次写超时随后由 S70 补齐；仍无 TLS 握手写超时短路、stall gate（default CLIENT plain psub 后续由 S75 补齐）、account slow stats、route/leaf/gateway/MQTT 写超时；写截止时间为候选近似时序；其余 P0 未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.433.0（max_pending 与 slow consumer 检测，S68）
 
@@ -79,7 +88,7 @@
 - 结果：库单元 66、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 34、main 0；总 **462 passed / 0 failed**；参考差分 **310 passed / 0 failed，890 normalized events**（raw2 + official async-nats 308，S40–S325、S47–S68）。fmt/clippy/release build 通过。
 - 证据：`artifacts/verification/v0.433.0/native-windows/`（all-rust-tests、fmt、clippy、release-build、native-environment）。
 - 托管CI核验：原生 Windows `main` run 52197833288、标签 `v0.433.0` run 52197842067 均 `completed successfully`（无 WSL/Kiri）；本机 release build 日志通过，`nats-rs 0.433.0` 二进制 4,226,560 字节。
-- 边界：只实现 Pending Bytes 路径；write_deadline/SlowConsumerWriteDeadline 随后由 S69 补齐；无 stall gate、account slow stats、route/leaf/gateway/MQTT 慢消费者；pending_bytes 为 outbound channel 近似时序；其余 P0 未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+- 边界：只实现 Pending Bytes 路径；write_deadline/SlowConsumerWriteDeadline 随后由 S69 补齐；无 stall gate（default CLIENT plain psub 后续由 S75 补齐）、account slow stats、route/leaf/gateway/MQTT 慢消费者；pending_bytes 为 outbound channel 近似时序；其余 P0 未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.432.0（TLS cipher_suites 配置与协商，S67）
 

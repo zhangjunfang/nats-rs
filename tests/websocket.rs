@@ -7872,3 +7872,244 @@ authorization {{
     drop(reference_servers);
     let _ = std::fs::remove_dir_all(&root);
 }
+
+fn s75_open_view(payload: &Value, max_pending: u64) -> Value {
+    let mut connections: Vec<&Value> = payload["connections"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|connection| {
+            connection["name"]
+                .as_str()
+                .is_some_and(|name| name.starts_with("s75-"))
+        })
+        .collect();
+    connections.sort_by(|left, right| {
+        left["name"]
+            .as_str()
+            .unwrap_or_default()
+            .cmp(right["name"].as_str().unwrap_or_default())
+    });
+    json!({
+        "connections": connections
+            .into_iter()
+            .map(|connection| {
+                let stalls = connection
+                    .get("stalls")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0);
+                let pending = connection
+                    .get("pending_bytes")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0);
+                json!({
+                    "name": connection["name"],
+                    "stalls_positive": stalls > 0,
+                    "pending_above_75_percent": pending > max_pending / 4 * 3,
+                })
+            })
+            .collect::<Vec<_>>(),
+    })
+}
+
+fn s75_closed_view(payload: &Value) -> Vec<Value> {
+    let mut connections: Vec<&Value> = payload["connections"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|connection| {
+            connection["name"]
+                .as_str()
+                .is_some_and(|name| name.starts_with("s75-"))
+        })
+        .collect();
+    connections.sort_by(|left, right| {
+        left["name"]
+            .as_str()
+            .unwrap_or_default()
+            .cmp(right["name"].as_str().unwrap_or_default())
+    });
+    connections
+        .into_iter()
+        .map(|connection| {
+            json!({
+                "name": connection["name"],
+                "stalls_positive": connection
+                    .get("stalls")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0)
+                    > 0,
+            })
+        })
+        .collect()
+}
+
+async fn s75_wait_stalls(monitor_port: u16) -> Value {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
+    loop {
+        let value = http_json(monitor_port, "/varz").await;
+        if value["stalled_clients"].as_u64().unwrap_or(0) > 0 {
+            return value;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "stalled_clients did not become positive: {value}"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+async fn s75_stall_gate_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    const MAX_PENDING: u64 = 67_108_864;
+    let mut events = Vec::new();
+    let initial = http_json(monitor_port, "/varz").await;
+    events.push(json!({
+        "event": "initial_varz",
+        "stalled_clients_positive": initial
+            .get("stalled_clients")
+            .and_then(Value::as_u64)
+            .unwrap_or(0)
+            > 0,
+        "slow_consumers": initial["slow_consumers"],
+    }));
+
+    let slow = s68_slow_client(tcp_port, "s75-slow").await;
+    let publisher = s68_connect(tcp_port, "s75-pub").await;
+    let payload = Bytes::from(vec![b'x'; 65_536]);
+    for _ in 0..880 {
+        publisher
+            .publish("slow", payload.clone())
+            .await
+            .expect("S75 publisher publish");
+    }
+    let flush_ok = publisher.flush().await.is_ok();
+    let varz = s75_wait_stalls(monitor_port).await;
+    let open = wait_connz_names_and_total(
+        monitor_port,
+        "/connz?auth=1&sort=cid",
+        &["s75-pub", "s75-slow"],
+        2,
+    )
+    .await;
+    events.push(json!({
+        "event": "after_publish",
+        "flush_ok": flush_ok,
+        "stalled_clients_positive": varz
+            .get("stalled_clients")
+            .and_then(Value::as_u64)
+            .unwrap_or(0)
+            > 0,
+        "slow_consumers": varz["slow_consumers"],
+        "open_connz": s75_open_view(&open, MAX_PENDING),
+    }));
+
+    drop(slow);
+    let closed = wait_connz_names_and_total(
+        monitor_port,
+        "/connz?state=closed&user=slow&auth=1",
+        &["s75-slow"],
+        1,
+    )
+    .await;
+    events.push(json!({
+        "event": "closed_slow",
+        "connections": s75_closed_view(&closed),
+    }));
+    drop(publisher);
+    events
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn fast_producer_stall_gate_matches_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("stall-gate-differential-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let directory = root.join("stall_gate");
+    std::fs::create_dir_all(&directory).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16| {
+        format!(
+            r#"host: "127.0.0.1"
+port: {tcp_port}
+http_port: {monitor_port}
+max_payload: 65536
+max_pending: 67108864
+write_deadline: "60s"
+authorization {{
+  users: [
+    {{ user: "slow", password: "slowpw" }}
+    {{ user: "pub", password: "pubpw" }}
+  ]
+}}
+"#
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = directory.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port),
+    )
+    .unwrap();
+    let mut candidate_config = ServerConfig::default();
+    candidate_config
+        .load_config_file(&candidate_config_path)
+        .unwrap();
+    let candidate = Server::start(candidate_config)
+        .await
+        .expect("start candidate S75 server");
+    let candidate_events = s75_stall_gate_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = directory.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: directory.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        reference_events =
+            s75_stall_gate_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate fast-producer stall gate differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping stall-gate reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}

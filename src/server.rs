@@ -212,6 +212,7 @@ impl RunningServer {
             websocket_addr,
             slow_consumers: Arc::new(AtomicU64::new(0)),
             slow_consumer_clients: Arc::new(AtomicU64::new(0)),
+            stalled_clients: Arc::new(AtomicU64::new(0)),
             http_req_stats: Mutex::new(HashMap::new()),
         });
         let (shutdown_tx, shutdown_rx) = watch::channel(false);
@@ -396,6 +397,7 @@ struct ServerShared {
     websocket_addr: Option<SocketAddr>,
     slow_consumers: Arc<AtomicU64>,
     slow_consumer_clients: Arc<AtomicU64>,
+    stalled_clients: Arc<AtomicU64>,
     http_req_stats: Mutex<HashMap<String, u64>>,
 }
 
@@ -629,6 +631,18 @@ struct TlsConnInfo {
 }
 
 #[derive(Clone)]
+struct StallGate {
+    closed: watch::Sender<bool>,
+}
+
+struct StallWait {
+    target: Arc<ClientShared>,
+    gate: Arc<StallGate>,
+    pending: u64,
+    max_pending: u64,
+}
+
+#[derive(Clone)]
 struct ClientSubscriptionSnapshot {
     subject: String,
     queue: Option<String>,
@@ -662,6 +676,7 @@ struct ClosedClientRecord {
     subscriptions: Vec<ClientSubscriptionSnapshot>,
     pending_bytes: u64,
     rtt_nanos: u64,
+    stalls: u64,
     tls_info: Option<TlsConnInfo>,
 }
 
@@ -709,6 +724,7 @@ impl ClosedClientRecord {
             subscriptions,
             pending_bytes: client.pending_bytes.load(Ordering::Relaxed),
             rtt_nanos: client.rtt_nanos.load(Ordering::Relaxed),
+            stalls: client.stalls.load(Ordering::Relaxed),
             // Upstream `saveClosedClient` fills ConnInfo with `auth=false`,
             // so closed records retain TLS version/cipher/TLS-first but never
             // the peer certificate chain.
@@ -1382,6 +1398,9 @@ struct ClientShared {
     slow_write_deadline: AtomicBool,
     slow_consumers: Arc<AtomicU64>,
     slow_consumer_clients: Arc<AtomicU64>,
+    stalled_clients: Arc<AtomicU64>,
+    stalls: AtomicU64,
+    stall_gate: Mutex<Option<Arc<StallGate>>>,
     verbose: AtomicBool,
     pedantic: AtomicBool,
     echo: AtomicBool,
@@ -1428,6 +1447,7 @@ impl ClientShared {
         max_pending: i64,
         slow_consumers: Arc<AtomicU64>,
         slow_consumer_clients: Arc<AtomicU64>,
+        stalled_clients: Arc<AtomicU64>,
     ) -> Self {
         // `defaultOpts` in nats-server v2.15.4 is
         // ClientOpts{Verbose:true, Pedantic:true, Echo:true}.
@@ -1443,6 +1463,9 @@ impl ClientShared {
             slow_write_deadline: AtomicBool::new(false),
             slow_consumers,
             slow_consumer_clients,
+            stalled_clients,
+            stalls: AtomicU64::new(0),
+            stall_gate: Mutex::new(None),
             verbose: AtomicBool::new(true),
             pedantic: AtomicBool::new(true),
             echo: AtomicBool::new(true),
@@ -1492,13 +1515,70 @@ impl ClientShared {
             self.pending_bytes.fetch_sub(size, Ordering::Relaxed);
             return false;
         }
+        self.maybe_open_stall_gate(pending);
         true
+    }
+
+    fn stall_threshold(&self) -> Option<u64> {
+        (self.max_pending > 0).then(|| (self.max_pending as u64 / 4) * 3)
+    }
+
+    fn maybe_open_stall_gate(&self, pending: u64) {
+        let Some(threshold) = self.stall_threshold() else {
+            return;
+        };
+        if pending <= threshold {
+            return;
+        }
+        let mut gate = self
+            .stall_gate
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if gate.is_none() {
+            let (closed, _) = watch::channel(false);
+            *gate = Some(Arc::new(StallGate { closed }));
+        }
+    }
+
+    fn maybe_close_stall_gate(&self, pending: u64) {
+        let Some(threshold) = self.stall_threshold() else {
+            return;
+        };
+        if pending < threshold {
+            self.close_stall_gate();
+        }
+    }
+
+    fn close_stall_gate(&self) {
+        let gate = self
+            .stall_gate
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .take();
+        if let Some(gate) = gate {
+            gate.closed.send_replace(true);
+        }
+    }
+
+    fn stall_snapshot(&self) -> Option<(Arc<StallGate>, u64)> {
+        if self.slow_consumer.load(Ordering::Relaxed)
+            || self.slow_write_deadline.load(Ordering::Relaxed)
+        {
+            return None;
+        }
+        let gate = self
+            .stall_gate
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()?;
+        Some((gate, self.pending_bytes.load(Ordering::Relaxed)))
     }
 
     fn mark_slow_consumer(&self) {
         if !self.slow_consumer.swap(true, Ordering::AcqRel) {
             self.slow_consumers.fetch_add(1, Ordering::Relaxed);
             self.slow_consumer_clients.fetch_add(1, Ordering::Relaxed);
+            self.close_stall_gate();
             let _ = self.session_close.send(true);
         }
     }
@@ -1522,6 +1602,7 @@ impl ClientShared {
             self.slow_consumers.fetch_add(1, Ordering::Relaxed);
             self.slow_consumer_clients.fetch_add(1, Ordering::Relaxed);
         }
+        self.close_stall_gate();
         let _ = self.session_close.send(true);
     }
 
@@ -2023,6 +2104,7 @@ fn register_client(
         shared.config.max_pending,
         shared.slow_consumers.clone(),
         shared.slow_consumer_clients.clone(),
+        shared.stalled_clients.clone(),
     ));
     let limit = shared.config.max_connections;
     let rejected = limit < 0 || (limit > 0 && state.clients.len() as i64 >= limit);
@@ -2200,7 +2282,8 @@ async fn write_loop<W: AsyncWrite + Send + Unpin + 'static>(
                     let progress = (batch_offset - attempt_start) as u64;
                     let deduct = progress.min(batch_total as u64 - accounted);
                     if deduct > 0 {
-                        pending_bytes.fetch_sub(deduct, Ordering::Relaxed);
+                        let previous = pending_bytes.fetch_sub(deduct, Ordering::Relaxed);
+                        client.maybe_close_stall_gate(previous - deduct);
                         accounted += deduct;
                     }
                 }
@@ -2210,10 +2293,44 @@ async fn write_loop<W: AsyncWrite + Send + Unpin + 'static>(
             break;
         }
         if batch_offset == batch_total && accounted < batch_total as u64 {
-            pending_bytes.fetch_sub(batch_total as u64 - accounted, Ordering::Relaxed);
+            let deduct = batch_total as u64 - accounted;
+            let previous = pending_bytes.fetch_sub(deduct, Ordering::Relaxed);
+            if let Some(client) = client.upgrade() {
+                client.maybe_close_stall_gate(previous - deduct);
+            }
         }
     }
+    if let Some(client) = client.upgrade() {
+        client.close_stall_gate();
+    }
     let _ = writer.shutdown().await;
+}
+
+async fn stall_fast_producer(targets: Vec<StallWait>, elapsed: &mut Duration) {
+    const STALL_MIN_DURATION: Duration = Duration::from_millis(2);
+    const STALL_MAX_DURATION: Duration = Duration::from_millis(5);
+    const STALL_TOTAL_ALLOWED: Duration = Duration::from_millis(10);
+    for wait in targets {
+        if *elapsed > STALL_TOTAL_ALLOWED {
+            break;
+        }
+        let mut ttl = if wait.pending >= wait.max_pending {
+            STALL_MAX_DURATION
+        } else {
+            STALL_MIN_DURATION
+        };
+        if *elapsed + ttl > STALL_TOTAL_ALLOWED {
+            ttl = STALL_TOTAL_ALLOWED.saturating_sub(*elapsed);
+        }
+        // Upstream attributes each stall to the slow consumer, not the
+        // producer that was made to wait.
+        wait.target.stalls.fetch_add(1, Ordering::Relaxed);
+        wait.target.stalled_clients.fetch_add(1, Ordering::Relaxed);
+        let mut closed = wait.gate.closed.subscribe();
+        let start = tokio::time::Instant::now();
+        let _ = tokio::time::timeout(ttl, closed.wait_for(|value| *value)).await;
+        *elapsed += start.elapsed();
+    }
 }
 
 fn client_subscription_snapshots(state: &State, client_id: u64) -> Vec<ClientSubscriptionSnapshot> {
@@ -2571,8 +2688,12 @@ async fn run_client_session(
     let mut authorized = !auth_required;
     let mut keepalive: Option<JoinHandle<()>> = None;
     let mut close_reason = ClosedReason::ClientClosed;
+    let mut stall_elapsed = Duration::ZERO;
 
     'session: loop {
+        if reader.buffer().is_empty() {
+            stall_elapsed = Duration::ZERO;
+        }
         let line_result = tokio::select! {
             _ = shutdown.wait_for(|value| *value) => {
                 close_reason = ClosedReason::ServerShutdown;
@@ -2952,6 +3073,11 @@ async fn run_client_session(
                     );
                     continue 'session;
                 }
+                let stall_targets = {
+                    let state = lock_state(&shared.state);
+                    state.psub_stall_targets(&client, &subject)
+                };
+                stall_fast_producer(stall_targets, &mut stall_elapsed).await;
                 let verbose = client.verbose.load(Ordering::Relaxed);
                 let mut state = lock_state(&shared.state);
                 if verbose {
@@ -3036,6 +3162,11 @@ async fn run_client_session(
                     );
                     continue 'session;
                 }
+                let stall_targets = {
+                    let state = lock_state(&shared.state);
+                    state.psub_stall_targets(&client, &subject)
+                };
+                stall_fast_producer(stall_targets, &mut stall_elapsed).await;
                 let verbose = client.verbose.load(Ordering::Relaxed);
                 let mut state = lock_state(&shared.state);
                 if verbose {
@@ -3269,6 +3400,47 @@ impl State {
                 consumer.push_bound = bound;
             }
         }
+    }
+
+    /// Plain-subscription targets whose outbound queue currently has a stall
+    /// gate. Upstream checks this in `deliverMsg` after matching and before
+    /// enqueueing the frame; queue-group selection remains path-dependent and
+    /// is not pre-flighted here.
+    fn psub_stall_targets(&self, producer: &ClientShared, subject: &str) -> Vec<StallWait> {
+        let mut targets = Vec::new();
+        for subscription in self.subs.values() {
+            if subscription.queue.is_some()
+                || !subject_matches_filter(subject, &subscription.subject)
+            {
+                continue;
+            }
+            if subscription.client_id == producer.id && !producer.echo.load(Ordering::Relaxed) {
+                continue;
+            }
+            let Some(record) = self.clients.get(&subscription.client_id) else {
+                continue;
+            };
+            let target = &record.shared;
+            if target
+                .permissions_snapshot()
+                .denies_delivery_with_queue(subject, None)
+            {
+                continue;
+            }
+            let Some((gate, pending)) = target.stall_snapshot() else {
+                continue;
+            };
+            if target.max_pending <= 0 {
+                continue;
+            }
+            targets.push(StallWait {
+                target: target.clone(),
+                gate,
+                pending,
+                max_pending: target.max_pending as u64,
+            });
+        }
+        targets
     }
 
     fn deliver(
@@ -9989,7 +10161,7 @@ fn varz_json(shared: &ServerShared) -> Value {
         "leafs": 0,
     });
     value["stale_connections"] = serde_json::json!(0);
-    value["stalled_clients"] = serde_json::json!(0);
+    value["stalled_clients"] = serde_json::json!(shared.stalled_clients.load(Ordering::Relaxed));
     value["subscriptions"] = serde_json::json!(state.subs.len());
     value["http_req_stats"] = serde_json::json!(req_stats);
     value["config_load_time"] = serde_json::json!(format_rfc3339(shared.start_wall));
@@ -10204,6 +10376,7 @@ fn connz_open_entry(
     let out_bytes = client.out_bytes.load(Ordering::Relaxed);
     let pending_bytes = client.pending_bytes.load(Ordering::Relaxed);
     let rtt_nanos = client.rtt_nanos.load(Ordering::Relaxed);
+    let stalls = client.stalls.load(Ordering::Relaxed);
     let subscriptions = client_subscription_snapshots(state, client.id);
     let user = client.raw_auth_user();
     let tls_info = client.tls_info();
@@ -10235,6 +10408,9 @@ fn connz_open_entry(
     }
     if let Some(version) = meta.version.filter(|value| !value.is_empty()) {
         info["version"] = Value::String(version);
+    }
+    if stalls > 0 {
+        info["stalls"] = serde_json::json!(stalls);
     }
     if authorized_user {
         if let Some(user) = user.as_deref() {
@@ -10298,6 +10474,9 @@ fn connz_closed_entry(
     }
     if let Some(version) = record.version.as_deref() {
         info["version"] = Value::String(version.to_owned());
+    }
+    if record.stalls > 0 {
+        info["stalls"] = serde_json::json!(record.stalls);
     }
     if authorized_user {
         if let Some(user) = record.authorized_user.as_deref() {
@@ -11021,6 +11200,7 @@ mod tests {
             4096,
             slow_consumers.clone(),
             slow_consumer_clients.clone(),
+            Arc::new(AtomicU64::new(0)),
         ));
         client.connect_received.store(true, Ordering::Release);
         let allow = Arc::new(AtomicBool::new(false));
@@ -11720,6 +11900,36 @@ mod tests {
                 "Go pinned priority_timeout default for {config}"
             );
         }
+    }
+
+    #[test]
+    fn stall_gate_opens_above_three_quarters_and_closes_below() {
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let client = ClientShared::new(
+            1,
+            "127.0.0.1:4000".parse().unwrap(),
+            tx,
+            None,
+            false,
+            4096,
+            Arc::new(AtomicU64::new(0)),
+            Arc::new(AtomicU64::new(0)),
+            Arc::new(AtomicU64::new(0)),
+        );
+        assert!(client.send(Bytes::from(vec![b'a'; 3072])));
+        assert!(client.stall_snapshot().is_none());
+        assert!(client.send(Bytes::from(vec![b'b'; 1])));
+        let (gate, pending) = client.stall_snapshot().expect("gate above 75%");
+        assert_eq!(pending, 3073);
+        assert!(!*gate.closed.borrow());
+        client.maybe_close_stall_gate(3072);
+        assert!(
+            client.stall_snapshot().is_some(),
+            "gate remains at exactly 75%"
+        );
+        client.maybe_close_stall_gate(3071);
+        assert!(client.stall_snapshot().is_none());
+        assert!(*gate.closed.borrow());
     }
 }
 

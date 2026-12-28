@@ -148,5 +148,6 @@ sequenceDiagram
   `filter_subject`、`$SYS` 事件等其余 Connz 字段；TLS peer cert 详情后续由 S73 补齐。
 - 关闭快照只保存最后一次 RTT；未对 RTT 字符串在不同平台/时钟下的精确数值做
   字节级比较，官方差分只比较字段存在、非零与排序。
-- 未实现 slow consumer stall gate、account slow stats 等其他 P0；**1.0 未达到，
-  多语言矩阵、集中重构、性能 A/B 后置门禁不启动**。
+- S72 时未实现 slow consumer stall gate、account slow stats 等其他 P0；默认 CLIENT
+  plain psub stall gate 后续由 S75 补齐，account slow stats 等其余 P0 仍未完成；
+  **1.0 未达到，多语言矩阵、集中重构、性能 A/B 后置门禁不启动**。

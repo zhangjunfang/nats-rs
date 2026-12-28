@@ -137,8 +137,10 @@ sequenceDiagram
 - `slow_consumer_stats.clients` 与 `slow_consumers` 有独立 AtomicU64 计数，
   但每个现有递增路径保持同步；未实现 account 级 `stats.slowConsumers` 内部
   计数、`/varz` 之外的 `$SYS` 分类型事件统计或 ROUTER 只计一次的规则。
-- 未实现 `/varz.stalled_clients` 的真实 stall gate 统计、`NoFastProducerStall`、
-  其他 listener 的慢消费者、account slow stats 或 `/accountz` 慢消费者字段。
+- S71 时未实现 `/varz.stalled_clients` 的真实 stall gate 统计、`NoFastProducerStall`、
+  其他 listener 的慢消费者、account slow stats 或 `/accountz` 慢消费者字段；默认
+  `/connz.stalls` 与 `/varz.stalled_clients` 统计后续由 S75 补齐，
+  `NoFastProducerStall`、队列组/内部投递与其他 listener 仍未实现。
 - 官方差分仅使用 Pending Bytes 路径产生两个 CLIENT 慢消费者；写截止时间路径的
   clients 计数由 S69/S70 测试与 lib 单测间接覆盖，未新增独立跨类型差分。
 - 其余 P0（官方 filestore、集群/复制、JWT/operator/多账户、完整协议/配置/

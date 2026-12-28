@@ -170,7 +170,8 @@ sequenceDiagram
 - 写超时关闭后未写完消息仍保留在 `pending_bytes` 中作为关闭快照；候选按单条
   消息设置超时，而上游按每个最多 1024 个 vector 的批次设置超时，因此多消息
   批处理、部分写和统计时序存在已知差异。
-- 未实现 stall gate、`NoFastProducerStall`、订阅队列 stall/过期处理，也未对
+- S69 时未实现 stall gate、`NoFastProducerStall`、订阅队列 stall/过期处理；默认
+  CLIENT plain psub stall gate 后续由 S75 补齐，也未对
   WebSocket/route/leaf/gateway/MQTT 的写超时路径做官方差分。
 - 其余 P0（官方 filestore、集群/复制、JWT/operator/多账户、完整协议/配置/
   热重载等）仍未完成；**1.0 未达到，多语言矩阵、集中重构、性能 A/B 后置门禁

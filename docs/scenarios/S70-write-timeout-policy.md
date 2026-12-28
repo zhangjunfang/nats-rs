@@ -174,8 +174,9 @@ sequenceDiagram
   每次非关闭超时会扣除本批已写进展，关闭后余量保留为关闭快照，与上游
   `out.pb` 的扣除时点仍可能有细微时序差。
 - 预认证、TLS 握手未完成、account slow stats、stall gate、`NoFastProducerStall`、
-  订阅队列 stall/过期、WebSocket/route/leaf/
-  gateway/MQTT 写超时仍未实现或未差分。
+  订阅队列 stall/过期、WebSocket/route/leaf/gateway/MQTT 写超时仍未实现或未差分；
+  其中默认 CLIENT plain psub stall gate 后续由 S75 补齐，`NoFastProducerStall`、
+  队列组/内部投递等仍未实现。
 - 官方差分使用 retry 配置验证 `/varz.write_timeout`、慢消费者计数与最终零进展
   关闭原因；“有进展保持连接”的路径由确定性 lib 单测覆盖，未宣称真实 socket
   上所有调度时序与 Go 完全一致。

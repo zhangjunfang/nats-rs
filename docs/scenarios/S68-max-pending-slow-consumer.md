@@ -158,8 +158,10 @@ sequenceDiagram
 - `slow_consumers` 只投影为 server 总数；未实现 account 级 slow consumer 统计、
   `/accountz` 的 slow_consumers；`/varz.slow_consumer_stats` 分类型统计随后由
   [S71](S71-slow-consumer-stats.md) 补齐。
-- 未实现 upstream 的 stall gate（>75% max pending）、`NoFastProducerStall`、
-  route/leaf/gateway 的慢消费者计数、订阅队列 stall/过期处理。
+- S68 时未实现 upstream 的 stall gate（>75% max pending）、`NoFastProducerStall`、
+  route/leaf/gateway 的慢消费者计数、订阅队列 stall/过期处理；默认 CLIENT plain
+  psub stall gate 后续由 S75 补齐，`NoFastProducerStall`、队列组/内部投递与
+  route/leaf/gateway 计数仍未实现。
 - `pending_bytes` 按候选 outbound channel 中尚未写完成的字节计数；关闭快照在
   finalize 时读取，可能与 Go 的 `out.pb` 在内核缓冲/分片写入时存在时序差异。
 - 本轮只对普通客户端做官方差分；WebSocket/route/leaf/gateway/MQTT 的慢消费者
