@@ -943,6 +943,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - 图与说明：[S79-connz-auth-metadata-mqtt-filter.md](scenarios/S79-connz-auth-metadata-mqtt-filter.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
 - 验证：`tests/websocket.rs` 新增 `connz_auth_metadata_and_mqtt_filter_match_reference_nats_server`（s79a/s79b 用户 + 官方 async-nats 订阅；9 events 与官方 nats-server v2.15.4 进程一致）；lib 保持 71、WebSocket 44→45、总 478、ref 321/937；原生 Windows 全量通过（本地同时设置参考与候选二进制环境变量），全新干净 TEMP/TMP，无 WSL/Kiri。
 - 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.444.0`（4,207,616 字节）；证据 `artifacts/verification/v0.444.0/native-windows/`。
+- 托管CI：原生 Windows `main` run 52270531997、标签 `v0.444.0` run 52270539870 均 completed successfully（无 WSL/Kiri）。
 - 明确差异：仅默认 `$G` 账户开放连接 `name_tag` 与无 MQTT 客户端的过滤空结果；多账户/JWT 账户 `name_tag/account`、真实 MQTT 连接与字段、Go 程序化 `filter_subject`/`SubjectsCollide`、`jwt`/`issuer_key`/`tags` 非空投影未实现；其余慢消费者 P0 未完成；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
 
 ### S78
@@ -2418,4 +2419,4 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S76 图表补充（v0.441.0 no_fast_producer_stall）**：新增 [S76 no_fast_producer_stall](scenarios/S76-no-fast-producer-stall.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 75→76、图 375→380；真实新增 websocket 集成 1、lib 单测 1。
 - **S77 图表补充（v0.442.0 Stale Connection 统计）**：新增 [S77 Stale Connection 统计](scenarios/S77-stale-connection-stats.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 76→77、图 380→385；真实新增 websocket 集成 1。
 - **S78 图表补充（v0.443.0 默认等待模式的队列组 stall）**：新增 [S78 默认等待模式的队列组 stall 规划](scenarios/S78-queue-group-stall-planning.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 77→78、图 385→390；真实新增 websocket 集成 1。
-- **当前验证基线**：`nats-rs 0.444.0`；Rust 总 **478 passed / 0 failed**；参考差分 **321 passed / 0 failed，937 normalized events**（raw2 + official async-nats 319，S40–S325、S47–S79）；79 场景 / 395 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI 记录在版本结果后补录；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。
+- **当前验证基线**：`nats-rs 0.444.0`；Rust 总 **478 passed / 0 failed**；参考差分 **321 passed / 0 failed，937 normalized events**（raw2 + official async-nats 319，S40–S325、S47–S79）；79 场景 / 395 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 52270531997 与标签 `v0.444.0` run 52270539870 均成功；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。

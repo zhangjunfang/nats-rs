@@ -10,6 +10,7 @@
 - **验证**：新增 `tests/websocket.rs` `connz_auth_metadata_and_mqtt_filter_match_reference_nats_server`。配置 `s79a`/`s79b` 两个用户，官方 async-nats 客户端以 s79-a/s79-b 连接并订阅；**9 个 normalized events** 与官方 nats-server v2.15.4 Windows 进程一致：open_auth（authorized_user、name_tag=$G、省略 account/issuer_key/tags/jwt/mqtt_client）、open_mqtt_missing（0 条）、open_mqtt_empty（2 条）、open_no_auth（省略认证字段）、open_account_filter（acc=$G 2 条且不输出 account）、open_user_filter（user=s79b 1 条）、open_filter_subject_ignored（仍 2 条）、closed_auth（authorized_user 输出、默认账户不输出 name_tag）、closed_mqtt_missing（0 条）。lib 保持 71、WebSocket 44→45、总 **478**、ref **321/937**、79 场景/395 图。
 - **计数**：库单元保持 71；WebSocket 集成 44→45；总 Rust **478 passed / 0 failed**；参考差分 **321 passed / 0 failed，937 normalized events**（raw2 + official async-nats 319）；79 场景 / 395 图。原生 Windows 使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s79-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.444.0/`。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.444.0`（4,207,616 字节）。
+- **托管CI**：`main` run 52270531997、标签 `v0.444.0` run 52270539870 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
 - **仍未达到 1.0**：仅默认 `$G` 账户开放连接 `name_tag` 与无 MQTT 客户端的过滤空结果；多账户/JWT 账户 `name_tag/account`、真实 MQTT 连接与字段、Go 程序化 `filter_subject`/`SubjectsCollide`、`jwt`/`issuer_key`/`tags` 非空投影未实现；其余慢消费者 P0（account slow stats、日志恢复、其他 listener）与其余 Connz/TLS 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.443.0 状态更新：默认等待模式的队列组 stall（S78）
