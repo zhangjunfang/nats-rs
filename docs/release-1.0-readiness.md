@@ -10,6 +10,7 @@
 - **验证**：新增 `tests/websocket.rs` `connz_tls_fields_match_reference_nats_server`。候选与官方 nats-server v2.15.4 Windows 进程使用相同配置（allow_non_tls、verify optional、handshake_first auto、同一测试 PKI）；官方 async-nats 客户端以普通 TLS alice、TLS-first bob、明文三类连接接入；3 个 normalized events（auth=0、auth=1、关闭后 auth=1）一致：普通 TLS 与 TLS-first 的版本/套件与 peer 证书摘要完全相同，仅 TLS-first 有 `tls_first=true`，明文无 TLS 字段，关闭记录无 `tls_peer_certs`。
 - **计数**：库单元保持 68；WebSocket 集成 38→39；总 Rust **469 passed / 0 failed**；参考差分 **315 passed / 0 failed，915 normalized events**（raw2 + official async-nats 313）；73 场景 / 365 图。原生 Windows 使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s469-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.438.0/`。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.438.0`（4,247,552 字节）。
+- **托管CI**：`main` run 52222574616、标签 `v0.438.0` run 52222580288 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
 - **仍未达到 1.0**：TLS 元数据只覆盖 rustls TLS1.2/1.3 与 9 个受限套件；WebSocket TLS 字段未单独差分且其 `tls_first` 固定 false；`subject` 仅 CN 差分，多 RDN/未知 OID 的 Go `pkix.Name.String()` 顺序与转义未对齐；其余 Connz 字段（name_tag/account/mqtt_client/filter_subject/jwt）、TLS 1.0/1.1、CBC/insecure 套件、TLS 动态 reload、route/leaf/gateway/MQTT TLS 未完成；其余 P0 未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.437.0 状态更新：Connz RTT 与 sort=rtt（S72）

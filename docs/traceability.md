@@ -937,6 +937,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - 图与说明：[S73-connz-tls-metadata.md](scenarios/S73-connz-tls-metadata.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
 - 验证：`tests/websocket.rs` 新增 `connz_tls_fields_match_reference_nats_server`（allow_non_tls、verify optional、handshake_first auto；普通 TLS alice、TLS-first bob、明文；3 events 与官方 nats-server v2.15.4 进程一致，关闭记录不输出证书链）；WebSocket 38→39、总 469、ref 315/915；原生 Windows 全量通过，使用全新干净 TEMP/TMP，无 WSL/Kiri。
 - 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.438.0`（4,247,552 字节）。
+- 托管CI：最终 `main` run 52222574616 与标签 `v0.438.0` run 52222580288 均成功（原生 Windows，无 WSL/Kiri）。
 - 明确差异：只覆盖 rustls TLS1.2/1.3 与 9 个受限套件；WebSocket TLS 字段未单独差分且 `tls_first` 固定 false；`subject` 仅 CN 差分，多 RDN/未知 OID 的 Go `pkix.Name.String()` 顺序与转义未对齐；无 name_tag/account/mqtt_client/filter_subject/jwt；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
 
 ### S72

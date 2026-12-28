@@ -10,6 +10,7 @@
 - 环境：原生 Windows（rustc/cargo 1.101.0），无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s469-runtime`。
 - 结果：库单元 68、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 39、main 0；总 **469 passed / 0 failed**；参考差分 **315 passed / 0 failed，915 normalized events**（raw2 + official async-nats 313，S40–S325、S47–S73）。fmt/clippy/release build 通过。
 - 证据：`artifacts/verification/v0.438.0/native-windows/`（all-rust-tests、fmt、clippy、release-build、native-environment）；本机 release 二进制 `nats-rs 0.438.0`（4,247,552 字节）。
+- 托管CI核验：原生 Windows `main` run 52222574616、标签 `v0.438.0` run 52222580288 均 `completed successfully`（无 WSL/Kiri）。
 - 边界：TLS 元数据实现覆盖 rustls TLS1.2/1.3 与 9 个受限套件；官方差分只使用 TCP 普通 TLS、TCP TLS-first 与明文，WebSocket TLS 字段未单独差分且其 `tls_first` 固定 false；`tls_peer_certs` 仅在开放且 `auth=1` 并有客户端证书时输出，关闭记录与官方一致不保留证书链；`subject` 仅 CN 差分，多 RDN/未知 OID 的 Go `pkix.Name.String()` 顺序与转义未对齐；未实现 name_tag/account/mqtt_client/filter_subject/jwt 等其余 Connz 字段；其余 P0 未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.437.0（Connz RTT 与 sort=rtt，S72）
