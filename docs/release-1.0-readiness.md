@@ -9,6 +9,7 @@
 - **已实现**：`ServerConfig` 新增 `jetstream_strict`、`jetstream_sync_interval`、`jetstream_sync_always`、`jetstream_domain`、`jetstream_max_memory`/`jetstream_max_storage: Option<i64>`、`jetstream_default_max_consumers`；`apply_jetstream_config` 解析 map 的 strict、sync/sync_interval（always/Go duration/整数秒）、max_memory_store/max_mem_store/max_mem、max_file_store/max_file、domain、limits.default_max_consumers（0→1000）；`parse_storage_size` 解析 int64/K/M/G/T 字符串。`/varz.jetstream.config` 按上游 omitempty 与两个 max 均显式正值时的 `compress_ok` 条件投影，非负 max 覆盖默认、负值回退；`/jsz.config` 同步这些字段但 max_memory/max_storage 仍为 0。
 - **验证**：新增 lib 单测 `jetstream_runtime_fields_and_limits_parse`；新增 websocket 官方差分 `jetstream_runtime_config_fields_match_reference_nats_server`（候选 `load_config_file`、官方配置文件；3 变体 all_overrides/sync_always/zero_overrides，每个 2 个 normalized events 含 async-nats 连接，共 6 events，store_dir 归一化）；lib 73→74、WebSocket 52→53、总 489、ref 329/961（official async-nats 326 + raw3）、87 场景/435 图。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.452.0`（4,252,672 字节）。
+- **托管CI**：`main` run 52346746823、标签 `v0.452.0` run 52346757995 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
 - **仍未达到 1.0**：只支持 `limits.default_max_consumers`；其他 limits 与 key/加密/TPM/unique_tag/extension_hint 等 map 字段未实现；`domain`、`strict`、`compress_ok` 仅配置/监控投影，不实现 domain 路由、严格 JSON 解析或压缩语义；无 include/变量/热重载；`/jsz` max 仍 0；默认临时 store_dir 与非 Windows 内存探测未差分；`/varz.cpu` 仍固定 0；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.451.0 状态更新：JetStream 配置启用与 `store_dir` 解析（S86）

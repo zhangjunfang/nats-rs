@@ -160,6 +160,8 @@ sequenceDiagram
   `artifacts/verification/v0.452.0/native-windows/`。
 - 本机 fmt/clippy/release 构建通过；release 二进制 `nats-rs 0.452.0`
   （4,252,672 字节）。
+- 托管 CI 原生 Windows `main` run 52346746823、标签 `v0.452.0` run
+  52346757995 均 `completed successfully`（无 WSL/Kiri）。
 
 ## 7. 边界
 
@@ -172,6 +174,9 @@ sequenceDiagram
   压缩实现。
 - `/jsz` 的 `max_memory`/`max_storage` 仍固定 0；默认 `store_dir` 临时路径、
   非 Windows 物理内存探测、配置 include/变量/热重载、真实 filestore stats 未完成。
+- 官方差分只比较 `/varz.jetstream`；`/jsz.config` 的 strict/sync/always/domain/
+  compress_ok/limits 新字段由代码投影且默认配置回归通过，但未做 override 的
+  官方进程差分（其 max_memory/max_storage 仍保持 0 子集）。
 - `/varz.cpu` 仍固定 0；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/
   JetStream 业务缺口未完成；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；
   多语言矩阵、集中重构、性能 A/B 后置门禁不启动。

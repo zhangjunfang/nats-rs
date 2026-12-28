@@ -16,4 +16,4 @@ S87 tests: lib jetstream_runtime_fields_and_limits_parse; websocket jetstream_ru
 S85/S86/S87 official process tests wait for /varz.connections==0 after TCP readiness probing
 release boundary: only default_max_consumers within limits; key/encryption/TPM/unique_tag/extension_hint etc unsupported; domain/strict/compress_ok are projections only (no domain routing/strict parser/compression semantics); no include/variables/reload; /jsz max remain 0; /varz.cpu remains 0; not complete nats-server v2.15.4 1:1 and not 1.0
 local release build: cargo build --release --locked passed; nats-rs.exe --version = nats-rs 0.452.0; size = 4,252,672 bytes
-hosted CI: pending
+hosted CI: main run 52346746823 and tag v0.452.0 run 52346757995 both success; native Windows runner, no WSL/Kiri
