@@ -40,6 +40,52 @@ pub fn pinned_certificate_matches(pinned: &[String], certificate_der: Option<&[u
     pinned.iter().any(|candidate| candidate == &key_id)
 }
 
+pub fn go_cipher_suite_name(suite: rustls::CipherSuite) -> Option<&'static str> {
+    Some(match suite {
+        rustls::CipherSuite::TLS13_AES_128_GCM_SHA256 => "TLS_AES_128_GCM_SHA256",
+        rustls::CipherSuite::TLS13_AES_256_GCM_SHA384 => "TLS_AES_256_GCM_SHA384",
+        rustls::CipherSuite::TLS13_CHACHA20_POLY1305_SHA256 => "TLS_CHACHA20_POLY1305_SHA256",
+        rustls::CipherSuite::TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256 => {
+            "TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256"
+        }
+        rustls::CipherSuite::TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384 => {
+            "TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384"
+        }
+        rustls::CipherSuite::TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256 => {
+            "TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256"
+        }
+        rustls::CipherSuite::TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 => {
+            "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256"
+        }
+        rustls::CipherSuite::TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384 => {
+            "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384"
+        }
+        rustls::CipherSuite::TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256 => {
+            "TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256"
+        }
+        _ => return None,
+    })
+}
+
+pub struct TlsPeerCertInfo {
+    pub subject: String,
+    pub spki_sha256: String,
+    pub cert_sha256: String,
+}
+
+/// Mirrors upstream `makePeerCerts`: Go pkix.Name.String subject plus
+/// lowercase SHA256 hex for SPKI and full DER certificate.
+pub fn tls_peer_cert_info(certificate_der: &[u8]) -> Option<TlsPeerCertInfo> {
+    let (_, certificate) = x509_parser::parse_x509_certificate(certificate_der).ok()?;
+    let spki = Sha256::digest(certificate.tbs_certificate.subject_pki.raw);
+    let cert = Sha256::digest(certificate_der);
+    Some(TlsPeerCertInfo {
+        subject: certificate.subject().to_string(),
+        spki_sha256: spki.iter().map(|byte| format!("{byte:02x}")).collect(),
+        cert_sha256: cert.iter().map(|byte| format!("{byte:02x}")).collect(),
+    })
+}
+
 fn load_certs(path: &Path) -> io::Result<Vec<CertificateDer<'static>>> {
     let file = File::open(path)?;
     let mut reader = BufReader::new(file);

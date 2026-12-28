@@ -30,7 +30,9 @@ use crate::subject::{
     filter_covers, is_valid_literal_subject, is_valid_subject, subject_matches_filter,
 };
 use crate::sublist::{Sublist, SublistStats};
-use crate::tls::{BuiltTls, build_tls, pinned_certificate_matches};
+use crate::tls::{
+    BuiltTls, build_tls, go_cipher_suite_name, pinned_certificate_matches, tls_peer_cert_info,
+};
 use crate::websocket::{self, BoxedRead, BoxedWrite};
 
 /// Upstream release whose behavior this implementation is traced against.
@@ -619,6 +621,14 @@ impl ClosedReason {
 }
 
 #[derive(Clone)]
+struct TlsConnInfo {
+    version: String,
+    cipher: String,
+    peer_certificates: Vec<Vec<u8>>,
+    tls_first: bool,
+}
+
+#[derive(Clone)]
 struct ClientSubscriptionSnapshot {
     subject: String,
     queue: Option<String>,
@@ -652,6 +662,7 @@ struct ClosedClientRecord {
     subscriptions: Vec<ClientSubscriptionSnapshot>,
     pending_bytes: u64,
     rtt_nanos: u64,
+    tls_info: Option<TlsConnInfo>,
 }
 
 impl ClosedClientRecord {
@@ -698,6 +709,13 @@ impl ClosedClientRecord {
             subscriptions,
             pending_bytes: client.pending_bytes.load(Ordering::Relaxed),
             rtt_nanos: client.rtt_nanos.load(Ordering::Relaxed),
+            // Upstream `saveClosedClient` fills ConnInfo with `auth=false`,
+            // so closed records retain TLS version/cipher/TLS-first but never
+            // the peer certificate chain.
+            tls_info: client.tls_info().map(|mut info| {
+                info.peer_certificates.clear();
+                info
+            }),
         }
     }
 }
@@ -1393,8 +1411,8 @@ struct ClientShared {
     /// `/connz` reports `type: "websocket"` for clients accepted by the
     /// WebSocket listener, matching upstream `clientTypeString`.
     is_websocket: bool,
-    /// Verified TLS peer certificate DER, used by `verify_and_map`.
-    peer_certificate: Mutex<Option<Vec<u8>>>,
+    /// Verified TLS connection metadata and peer certificate DER chain.
+    tls_info: Mutex<Option<TlsConnInfo>>,
     permissions: Mutex<PermissionState>,
     authorized_user: Mutex<Option<String>>,
 }
@@ -1449,7 +1467,7 @@ impl ClientShared {
             credentials: Mutex::new(ClientCredentials::default()),
             nonce,
             is_websocket,
-            peer_certificate: Mutex::new(None),
+            tls_info: Mutex::new(None),
             permissions: Mutex::new(PermissionState::default()),
             authorized_user: Mutex::new(None),
         }
@@ -1640,18 +1658,23 @@ impl ClientShared {
         self.authorized_user()
     }
 
-    fn set_peer_certificate(&self, certificate: Vec<u8>) {
+    fn set_tls_info(&self, info: TlsConnInfo) {
         *self
-            .peer_certificate
+            .tls_info
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(certificate);
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(info);
     }
 
-    fn peer_certificate(&self) -> Option<Vec<u8>> {
-        self.peer_certificate
+    fn tls_info(&self) -> Option<TlsConnInfo> {
+        self.tls_info
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .clone()
+    }
+
+    fn peer_certificate(&self) -> Option<Vec<u8>> {
+        self.tls_info()
+            .and_then(|info| info.peer_certificates.into_iter().next())
     }
 
     fn permissions_snapshot(&self) -> PermissionsConfig {
@@ -2028,19 +2051,14 @@ async fn websocket_client_task(
     let Some(websocket) = shared.config.websocket.clone() else {
         return;
     };
-    let mut peer_certificate = None;
+    let mut tls_info: Option<TlsConnInfo> = None;
     let (read_half, write_half): (BoxedRead, BoxedWrite) =
         if let Some(tls) = shared.websocket_tls.as_ref() {
             let accepted = tokio::time::timeout(tls.timeout, tls.acceptor.accept(stream)).await;
             let Ok(Ok(tls_stream)) = accepted else {
                 return;
             };
-            peer_certificate = tls_stream
-                .get_ref()
-                .1
-                .peer_certificates()
-                .and_then(|certificates| certificates.first())
-                .map(|certificate| certificate.as_ref().to_vec());
+            tls_info = capture_tls_info(&tls_stream);
             let (read, write) = tokio::io::split(tls_stream);
             (Box::new(read), Box::new(write))
         } else {
@@ -2067,8 +2085,8 @@ async fn websocket_client_task(
     };
     let (tx, rx) = mpsc::unbounded_channel::<Bytes>();
     let (cid, client, rejected) = register_client(&shared, peer, tx.clone(), true);
-    if let Some(certificate) = peer_certificate {
-        client.set_peer_certificate(certificate);
+    if let Some(info) = tls_info {
+        client.set_tls_info(info);
     }
     let Some(websocket_addr) = shared.websocket_addr else {
         return;
@@ -2307,6 +2325,35 @@ async fn accept_client_tls(
     }
 }
 
+fn capture_tls_info(stream: &tokio_rustls::server::TlsStream<TcpStream>) -> Option<TlsConnInfo> {
+    let connection = stream.get_ref().1;
+    let protocol = connection.protocol_version()?;
+    let version = match protocol {
+        rustls::ProtocolVersion::TLSv1_2 => "1.2".to_owned(),
+        rustls::ProtocolVersion::TLSv1_3 => "1.3".to_owned(),
+        _ => format!("Unknown [0x{:x}]", u16::from(protocol)),
+    };
+    let suite = connection.negotiated_cipher_suite()?.suite();
+    let cipher = go_cipher_suite_name(suite)
+        .map(str::to_owned)
+        .unwrap_or_else(|| format!("0x{:04X}", u16::from(suite)));
+    let peer_certificates = connection
+        .peer_certificates()
+        .map(|certificates| {
+            certificates
+                .iter()
+                .map(|certificate| certificate.as_ref().to_vec())
+                .collect()
+        })
+        .unwrap_or_default();
+    Some(TlsConnInfo {
+        version,
+        cipher,
+        peer_certificates,
+        tls_first: false,
+    })
+}
+
 async fn client_task(
     mut stream: TcpStream,
     peer: SocketAddr,
@@ -2347,7 +2394,7 @@ async fn client_task(
     // first and then upgrades the same TcpStream. With an upstream
     // `handshake_first` fallback delay, wait for the client to start the TLS
     // handshake and only send INFO first when nothing arrives in time.
-    let mut peer_certificate = None;
+    let mut tls_info: Option<TlsConnInfo> = None;
     let mut used_tls = false;
     let mut send_info_before_tls = shared.tls.is_none();
     if let Some(tls) = shared.tls.as_ref() {
@@ -2403,12 +2450,7 @@ async fn client_task(
                         return;
                     };
                     used_tls = true;
-                    peer_certificate = tls_stream
-                        .get_ref()
-                        .1
-                        .peer_certificates()
-                        .and_then(|certificates| certificates.first())
-                        .map(|certificate| certificate.as_ref().to_vec());
+                    tls_info = capture_tls_info(&tls_stream);
                     let (read, write) = tokio::io::split(tls_stream);
                     (Box::new(read), Box::new(write), false)
                 }
@@ -2420,12 +2462,7 @@ async fn client_task(
                     return;
                 };
                 used_tls = true;
-                peer_certificate = tls_stream
-                    .get_ref()
-                    .1
-                    .peer_certificates()
-                    .and_then(|certificates| certificates.first())
-                    .map(|certificate| certificate.as_ref().to_vec());
+                tls_info = capture_tls_info(&tls_stream);
                 let (read, write) = tokio::io::split(tls_stream);
                 (Box::new(read), Box::new(write), true)
             }
@@ -2434,17 +2471,22 @@ async fn client_task(
             (Box::new(read), Box::new(write), true)
         };
 
+    let peer_certificate = tls_info
+        .as_ref()
+        .and_then(|info| info.peer_certificates.first())
+        .map(Vec::as_slice);
     if used_tls
         && let Some(tls) = shared.tls.as_ref()
-        && !pinned_certificate_matches(&tls.pinned_certs, peer_certificate.as_deref())
+        && !pinned_certificate_matches(&tls.pinned_certs, peer_certificate)
     {
         finalize_closed_client(&shared, &client, ClosedReason::TlsHandshakeFailure);
         drop(tx);
         drop(client);
         return;
     }
-    if let Some(certificate) = peer_certificate {
-        client.set_peer_certificate(certificate);
+    if let Some(mut info) = tls_info {
+        info.tls_first = used_tls && !send_info_before_tls;
+        client.set_tls_info(info);
     }
     let pending_info = queue_info.then_some(info);
     drop(tx);
@@ -10107,6 +10149,36 @@ fn connz_add_subscriptions(
     }
 }
 
+fn connz_add_tls_fields(info: &mut Value, tls: Option<&TlsConnInfo>, auth: bool) {
+    let Some(tls) = tls else {
+        return;
+    };
+    info["tls_version"] = Value::String(tls.version.clone());
+    info["tls_cipher_suite"] = Value::String(tls.cipher.clone());
+    if tls.tls_first {
+        info["tls_first"] = Value::Bool(true);
+    }
+    if !auth || tls.peer_certificates.is_empty() {
+        return;
+    }
+    let certificates: Vec<Value> = tls
+        .peer_certificates
+        .iter()
+        .filter_map(|certificate| {
+            tls_peer_cert_info(certificate).map(|info| {
+                serde_json::json!({
+                    "subject": info.subject,
+                    "spki_sha256": info.spki_sha256,
+                    "cert_sha256": info.cert_sha256,
+                })
+            })
+        })
+        .collect();
+    if !certificates.is_empty() {
+        info["tls_peer_certs"] = Value::Array(certificates);
+    }
+}
+
 fn connz_open_entry(
     state: &State,
     record: &ClientRecord,
@@ -10134,6 +10206,7 @@ fn connz_open_entry(
     let rtt_nanos = client.rtt_nanos.load(Ordering::Relaxed);
     let subscriptions = client_subscription_snapshots(state, client.id);
     let user = client.raw_auth_user();
+    let tls_info = client.tls_info();
     let uptime = now_instant.saturating_duration_since(client.start_instant);
     let idle = now_instant.saturating_duration_since(last_in);
     let mut info = serde_json::json!({
@@ -10169,6 +10242,7 @@ fn connz_open_entry(
         }
     }
     connz_add_subscriptions(&mut info, subscriptions_mode, cid, &subscriptions);
+    connz_add_tls_fields(&mut info, tls_info.as_ref(), authorized_user);
     ConnzEntry {
         cid: client.id,
         value: info,
@@ -10231,6 +10305,7 @@ fn connz_closed_entry(
         }
     }
     connz_add_subscriptions(&mut info, subscriptions_mode, cid, &record.subscriptions);
+    connz_add_tls_fields(&mut info, record.tls_info.as_ref(), false);
     ConnzEntry {
         cid: record.cid,
         value: info,

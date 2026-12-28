@@ -1,8 +1,16 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-28（Asia/Shanghai）
-评估基线：`nats-rs v0.437.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.438.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.438.0 状态更新：Connz TLS 元数据与 peer 证书（S73）
+
+- **已实现**：`ClientShared` 保存 `TlsConnInfo`（协议版本、协商套件、完整 peer 证书链、TLS-first）；`capture_tls_info` 在 TLS accept 后读取 rustls `ConnectionState`，`client_task` 普通 TLS/TLS-first 与 WebSocket TLS 入站路径均快照；`tls_first` 仅对 INFO 延迟到 TLS 握手后的 TCP TLS-first 连接为 true。`connz_add_tls_fields` 对开放记录始终输出 `tls_version`/`tls_cipher_suite`，仅 `auth=1` 且证书链非空时输出 `tls_peer_certs`（`subject`、SPKI SHA-256、证书 DER SHA-256 小写 hex），仅 TLS-first 输出 `tls_first`。关闭快照清除证书链并按上游 `fill(..., false)` 投影，仅保留版本/套件/TLS-first。
+- **验证**：新增 `tests/websocket.rs` `connz_tls_fields_match_reference_nats_server`。候选与官方 nats-server v2.15.4 Windows 进程使用相同配置（allow_non_tls、verify optional、handshake_first auto、同一测试 PKI）；官方 async-nats 客户端以普通 TLS alice、TLS-first bob、明文三类连接接入；3 个 normalized events（auth=0、auth=1、关闭后 auth=1）一致：普通 TLS 与 TLS-first 的版本/套件与 peer 证书摘要完全相同，仅 TLS-first 有 `tls_first=true`，明文无 TLS 字段，关闭记录无 `tls_peer_certs`。
+- **计数**：库单元保持 68；WebSocket 集成 38→39；总 Rust **469 passed / 0 failed**；参考差分 **315 passed / 0 failed，915 normalized events**（raw2 + official async-nats 313）；73 场景 / 365 图。原生 Windows 使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s469-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.438.0/`。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.438.0`（4,247,552 字节）。
+- **仍未达到 1.0**：TLS 元数据只覆盖 rustls TLS1.2/1.3 与 9 个受限套件；WebSocket TLS 字段未单独差分且其 `tls_first` 固定 false；`subject` 仅 CN 差分，多 RDN/未知 OID 的 Go `pkix.Name.String()` 顺序与转义未对齐；其余 Connz 字段（name_tag/account/mqtt_client/filter_subject/jwt）、TLS 1.0/1.1、CBC/insecure 套件、TLS 动态 reload、route/leaf/gateway/MQTT TLS 未完成；其余 P0 未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.437.0 状态更新：Connz RTT 与 sort=rtt（S72）
 

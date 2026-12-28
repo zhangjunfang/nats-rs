@@ -159,7 +159,8 @@ sequenceDiagram
 - `websocket.advertise`、`advertise`、`ws_connect_urls`、集群拓扑与 leaf WebSocket 路径未实现；因此没有 `/varz.ws_connect_urls` 差分证据。
 - `WebsocketOptsVarz` 中 `advertise`、`tls_map`、`tls_pinned_certs`、`tls_ocsp_peer_verify`、`tls_cert_not_after` 对应配置能力未实现，候选不输出相应字段。
 - 配置热重载、动态调整 `ping_interval`、`disable_short_first_ping`、router/gateway/leaf 的心跳优先级未实现；当前只覆盖单节点 TCP/WebSocket 客户端。
-- `/connz` 的订阅列表 detail、TLS peer certs、压缩/代理/MQTT 字段以及 `/leafz` WebSocket 连接标记未实现。
+- S52 时 `/connz` 的订阅列表 detail、TLS peer certs、压缩/代理/MQTT 字段以及
+  `/leafz` WebSocket 连接标记未实现；TLS peer certs 后续由 S73 补齐。
 - 官方 async-nats 客户端只验证 WebSocket 正常连接和缩短心跳下的发布订阅；心跳间隔的细粒度计时由原始 Rust 客户端和官方 nats-server 进程差分验证。
 
 **结论**：`websocket.ping_interval` 的解析/仅 WS 生效覆盖、`/varz` 的 websocket 配置对象（含空对象、实际端口与字段省略）以及 `/connz` 的 WebSocket `type` 已成为真实可用子集，并通过官方 nats-server v2.15.4 Windows 进程 3 个事件差分；其余 WebSocket 监控/拓扑、压缩边界和更大 P0（官方 filestore、集群/复制、JWT/operator/多账户、完整协议/配置/热重载/监控）仍未完成，**1.0 未达到，多语言矩阵、集中重构、性能 A/B 后置门禁不启动**。

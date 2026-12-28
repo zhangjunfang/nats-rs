@@ -7362,3 +7362,241 @@ ping_interval: "200ms"
     drop(reference_servers);
     let _ = std::fs::remove_dir_all(&root);
 }
+
+async fn s73_tls_client(
+    port: u16,
+    name: &str,
+    root: &Path,
+    certificate: &Path,
+    key: &Path,
+    tls_first: bool,
+) -> async_nats::Client {
+    let mut options = async_nats::ConnectOptions::new()
+        .name(name)
+        .add_root_certificates(root.to_path_buf())
+        .add_client_certificate(certificate.to_path_buf(), key.to_path_buf());
+    if tls_first {
+        options = options.tls_first();
+    }
+    options
+        .connect(format!("tls://localhost:{port}"))
+        .await
+        .unwrap_or_else(|error| panic!("S73 TLS client {name} connects: {error}"))
+}
+
+fn s73_connz_view(payload: &Value) -> Vec<Value> {
+    let mut connections: Vec<&Value> = payload["connections"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|connection| {
+            connection["name"]
+                .as_str()
+                .is_some_and(|name| name.starts_with("s73-"))
+        })
+        .collect();
+    connections.sort_by(|left, right| {
+        left["name"]
+            .as_str()
+            .unwrap_or_default()
+            .cmp(right["name"].as_str().unwrap_or_default())
+    });
+    connections
+        .into_iter()
+        .map(|connection| {
+            json!({
+                "name": connection["name"],
+                "tls_version": connection.get("tls_version").cloned().unwrap_or(Value::Null),
+                "tls_cipher_suite": connection
+                    .get("tls_cipher_suite")
+                    .cloned()
+                    .unwrap_or(Value::Null),
+                "tls_first": connection
+                    .get("tls_first")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
+                "tls_peer_certs": connection
+                    .get("tls_peer_certs")
+                    .cloned()
+                    .unwrap_or(Value::Null),
+            })
+        })
+        .collect()
+}
+
+async fn s73_wait_closed_connz(monitor_port: u16) -> Value {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        let value = http_json(monitor_port, "/connz?state=closed&auth=1&sort=cid").await;
+        let names = s73_connz_view(&value);
+        if names.len() == 3 {
+            return value;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "S73 closed connz did not contain three clients: {value}"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+async fn s73_tls_connz_scenario(tcp_port: u16, monitor_port: u16, pki: &TlsMapPki) -> Vec<Value> {
+    let normal = s73_tls_client(
+        tcp_port,
+        "s73-normal",
+        &pki.ca,
+        &pki.alice_cert,
+        &pki.alice_key,
+        false,
+    )
+    .await;
+    let tls_first = s73_tls_client(
+        tcp_port,
+        "s73-first",
+        &pki.ca,
+        &pki.bob_cert,
+        &pki.bob_key,
+        true,
+    )
+    .await;
+    let plain = async_nats::ConnectOptions::new()
+        .name("s73-plain")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("S73 plaintext client connects after handshake_first fallback");
+    normal.flush().await.unwrap();
+    tls_first.flush().await.unwrap();
+    plain.flush().await.unwrap();
+
+    let _ = wait_connz_names_and_total(
+        monitor_port,
+        "/connz?auth=0&sort=cid",
+        &["s73-normal", "s73-first", "s73-plain"],
+        3,
+    )
+    .await;
+    let mut events = Vec::new();
+    let no_auth = http_json(monitor_port, "/connz?auth=0&sort=cid").await;
+    events.push(json!({
+        "event": "connz_no_auth",
+        "connections": s73_connz_view(&no_auth),
+    }));
+    let auth = http_json(monitor_port, "/connz?auth=1&sort=cid").await;
+    events.push(json!({
+        "event": "connz_auth",
+        "connections": s73_connz_view(&auth),
+    }));
+
+    drop(normal);
+    drop(tls_first);
+    drop(plain);
+    let closed = s73_wait_closed_connz(monitor_port).await;
+    events.push(json!({
+        "event": "closed_connz_auth",
+        "connections": s73_connz_view(&closed),
+    }));
+    events
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn connz_tls_fields_match_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!(
+            "connz-tls-fields-differential-{}",
+            std::process::id()
+        ));
+    std::fs::create_dir_all(&root).unwrap();
+    let directory = root.join("connz_tls");
+    std::fs::create_dir_all(&directory).unwrap();
+    let pki = write_tls_map_pki(&directory);
+    let config_path = |path: &Path| path.to_string_lossy().replace('\\', "/");
+    let ca_text = config_path(&pki.ca);
+    let server_cert_text = config_path(&pki.server_cert);
+    let server_key_text = config_path(&pki.server_key);
+    let config_template = |tcp_port: u16, monitor_port: u16| {
+        format!(
+            r#"host: "127.0.0.1"
+port: {tcp_port}
+http_port: {monitor_port}
+allow_non_tls: true
+tls {{
+  cert_file: "{server_cert_text}"
+  key_file: "{server_key_text}"
+  ca_file: "{ca_text}"
+  verify: "optional"
+  handshake_first: auto
+}}
+"#
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = directory.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port),
+    )
+    .unwrap();
+    let mut candidate_config = ServerConfig::default();
+    candidate_config
+        .load_config_file(&candidate_config_path)
+        .unwrap();
+    let candidate = Server::start(candidate_config)
+        .await
+        .expect("start candidate S73 server");
+    let candidate_events = s73_tls_connz_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+        &pki,
+    )
+    .await;
+    candidate.shutdown().await;
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = directory.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: directory.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        reference_events =
+            s73_tls_connz_scenario(reference_tcp_port, reference_monitor_port, &pki).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate Connz TLS metadata differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping Connz TLS reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}

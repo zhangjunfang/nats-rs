@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.438.0] - 2026-12-28
+
+- **新增 Connz TLS 元数据与 peer 证书（S73）**：`ClientShared` 原单一 `peer_certificate` 改为 `TlsConnInfo`（`version`、`cipher`、完整 `peer_certificates` DER 链、`tls_first`）；新增 `capture_tls_info` 在 rustls accept 后读取协议版本/协商套件/证书链，普通 TLS 与 TLS-first 两个 `client_task` 分支及 `websocket_client_task` 均快照；`tls_first` 对客户端路径按 `used_tls && !send_info_before_tls` 写入。新增 `go_cipher_suite_name` 映射 9 个受支持 AEAD 套件的 Go 名称、`tls_peer_cert_info` 生成 `subject` 与 SPKI/证书 DER 的 SHA-256 小写 hex、`connz_add_tls_fields` 始终输出 `tls_version`/`tls_cipher_suite`、仅 TLS-first 输出 `tls_first`、仅 `auth=1` 且证书链非空时输出 `tls_peer_certs`。`verify_and_map`/`pinned_certs` 继续使用第一张证书；关闭快照清除证书链并按上游 `saveClosedClient` 的 `fill(..., false)` 仅保留版本/套件/TLS-first。
+- **验证**：`tests/websocket.rs` 38→39 集成：`connz_tls_fields_match_reference_nats_server` 使用 `allow_non_tls: true`、`tls.verify: "optional"`、`tls.handshake_first: auto` 与同一测试 PKI；官方 async-nats 0.53.0 的 `s73-normal` 普通 TLS（alice）、`s73-first` TLS-first（bob）、`s73-plain` 明文三类连接，3 normalized events 与官方 nats-server v2.15.4 Windows 进程一致：`auth=0` 均无 `tls_peer_certs`；`auth=1` 普通 TLS/TLS-first 的 `tls_version="1.3"`、`tls_cipher_suite="TLS_AES_128_GCM_SHA256"` 与 alice/bob 的 subject/SPKI/cert SHA-256 完全一致，仅 TLS-first 的 `tls_first=true`，明文无 TLS 字段；关闭后 `auth=1` 记录保留版本/套件/TLS-first 但不输出 `tls_peer_certs`。库单元保持 68；总 Rust **469 passed / 0 failed**；参考差分 **315 passed / 0 failed，915 normalized events**（raw2 + official async-nats 313，S40–S325、S47–S73）；73 场景 / 365 图。fmt/clippy/release build 通过；本机 release 二进制 `nats-rs 0.438.0`（4,247,552 字节）；证据 `artifacts/verification/v0.438.0/native-windows/`。
+- **边界**：TLS 元数据实现覆盖 rustls 的 TLS1.2/1.3 与 9 个受支持 AEAD 套件；官方差分只用 TCP 普通 TLS、TCP TLS-first 与明文，WebSocket TLS 字段未单独差分且 `tls_first` 当前固定 false；`tls_peer_certs` 仅开放且 `auth=1` 并有客户端证书时输出，关闭记录与官方一致不保留证书链；`subject` 仅验证 `CN=alice`/`CN=bob`，多属性/未知 OID 的 Go `pkix.Name.String()` 顺序与转义尚未对齐；未实现 Go CBC/insecure 套件、TLS1.0/1.1、OCSP/CRL、curve_preferences、TLS 动态 reload、route/leaf/gateway/MQTT TLS；未实现 name_tag/account/mqtt_client/filter_subject/jwt 等其余 Connz 字段；其余 P0 未完成；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.437.0] - 2026-12-28
 
 - **新增 Connz RTT 测量与 sort=rtt（S72）**：`ClientShared` 新增 `rtt_nanos: AtomicU64` 与 `rtt_start`；CONNECT 成功时用连接接受至 CONNECT 的耗时写入初始 RTT，keepalive 发送 PING 前记录起点，PONG 时按经过时间更新；开放与关闭 `/connz` 输出 Go duration 风格 `rtt`，`sort=rtt` 使用真实值降序；`ClosedClientRecord` 在 finalize 时快照 RTT。新增 `format_go_duration` 并覆盖 ns/µs/ms/s/m/h。

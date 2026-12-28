@@ -3,6 +3,15 @@
 验证日期：2026-12-28（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.438.0（Connz TLS 元数据与 peer 证书，S73）
+
+- 代码：`ClientShared` 以 `TlsConnInfo` 保存 rustls 协议版本、协商套件、完整 peer 证书链和 TLS-first；`capture_tls_info` 在 TLS accept 后读取 `ConnectionState`，普通 TLS、TLS-first 与 WebSocket TLS 入站路径均捕获；`go_cipher_suite_name` 映射 9 个受支持 AEAD 套件，`tls_peer_cert_info` 生成 subject、SPKI SHA-256 与证书 DER SHA-256 小写 hex；`connz_add_tls_fields` 在开放记录按 `auth` 与证书链条件投影，关闭记录保留版本/套件/TLS-first 但清除并不输出证书链；第一张证书继续供 `verify_and_map`/`pinned_certs` 使用。
+- 测试：`tests/websocket.rs` 新增 `connz_tls_fields_match_reference_nats_server`（allow_non_tls、verify optional、handshake_first auto；官方 async-nats 普通 TLS alice、TLS-first bob、明文三类连接；3 events：auth=0、auth=1、关闭后 auth=1 与官方 nats-server v2.15.4 进程一致）。`/connz?auth=0` 无 `tls_peer_certs`；`auth=1` 下普通 TLS/TLS-first 输出与官方一致的 `tls_version="1.3"`、`tls_cipher_suite="TLS_AES_128_GCM_SHA256"` 及 alice/bob 证书摘要，仅 TLS-first 的 `tls_first=true`，明文无 TLS 字段；关闭记录无 `tls_peer_certs`。
+- 环境：原生 Windows（rustc/cargo 1.101.0），无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s469-runtime`。
+- 结果：库单元 68、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 39、main 0；总 **469 passed / 0 failed**；参考差分 **315 passed / 0 failed，915 normalized events**（raw2 + official async-nats 313，S40–S325、S47–S73）。fmt/clippy/release build 通过。
+- 证据：`artifacts/verification/v0.438.0/native-windows/`（all-rust-tests、fmt、clippy、release-build、native-environment）；本机 release 二进制 `nats-rs 0.438.0`（4,247,552 字节）。
+- 边界：TLS 元数据实现覆盖 rustls TLS1.2/1.3 与 9 个受限套件；官方差分只使用 TCP 普通 TLS、TCP TLS-first 与明文，WebSocket TLS 字段未单独差分且其 `tls_first` 固定 false；`tls_peer_certs` 仅在开放且 `auth=1` 并有客户端证书时输出，关闭记录与官方一致不保留证书链；`subject` 仅 CN 差分，多 RDN/未知 OID 的 Go `pkix.Name.String()` 顺序与转义未对齐；未实现 name_tag/account/mqtt_client/filter_subject/jwt 等其余 Connz 字段；其余 P0 未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.437.0（Connz RTT 与 sort=rtt，S72）
 
 - 代码：`ClientShared` 新增 `rtt_nanos`/`rtt_start`；CONNECT 成功记录初始 RTT，keepalive 发送 PING 前标记起点，PONG 时更新；开放/关闭 `/connz` 输出 Go duration 风格 `rtt`，`sort=rtt` 使用真实值降序并使关闭记录在 finalize 时快照 RTT；新增 `format_go_duration` 与 lib 单测。

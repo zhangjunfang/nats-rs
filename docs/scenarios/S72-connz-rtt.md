@@ -145,7 +145,7 @@ sequenceDiagram
   `getRTT` 在 `rtt == 0` 且 `lang` 非空时按需补发 PING；也未实现
   `DEFAULT_RTT_MEASUREMENT_INTERVAL` 的 1 小时精确重测条件。
 - 只实现 RTT 字段和 `sort=rtt`；未实现 `name_tag`、`account`、`mqtt_client`、
-  `filter_subject`、TLS peer cert 详情、`$SYS` 事件等其余 Connz 字段。
+  `filter_subject`、`$SYS` 事件等其余 Connz 字段；TLS peer cert 详情后续由 S73 补齐。
 - 关闭快照只保存最后一次 RTT；未对 RTT 字符串在不同平台/时钟下的精确数值做
   字节级比较，官方差分只比较字段存在、非零与排序。
 - 未实现 slow consumer stall gate、account slow stats 等其他 P0；**1.0 未达到，

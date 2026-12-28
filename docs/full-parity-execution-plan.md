@@ -2,14 +2,21 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.437.0）
+## 已验证基线（v0.438.0）
 
-- Rust 测试 **468** 通过；参考差分 **314** 测试 / **912** normalized events；官方 async-nats harness **312** 个，S40–S325、S47–S72。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
+- Rust 测试 **469** 通过；参考差分 **315** 测试 / **915** normalized events；官方 async-nats harness **313** 个，S40–S325、S47–S73。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
 - 官方 reference 固定 nats-server v2.15.4 Windows 原生 exe，SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`。
-- 原生 Windows 干净证据在 `artifacts/verification/v0.437.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s468-runtime`；无 WSL/Kiri）。
+- 原生 Windows 干净证据在 `artifacts/verification/v0.438.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s469-runtime`；无 WSL/Kiri）。
 - v0.413.1 仅修复 v0.413.0 托管 CI 暴露的既有 background push 持久化测试竞态（ack_wait 250ms→2s，快照轮询上限 10s→15s），生产代码不变；能力边界与 S48 里程碑相同。
 
 - v0.435.1 仅扩大既有 `allow_responses_permissions_match_reference_nats_server` 差分的 request_timeout、订阅/发布违规事件和观察等待窗口，事件内容与生产代码不变，用于消除托管 runner 时序抖动；能力边界与 S70 相同。
+
+### 里程碑（S73，Connz TLS 元数据与 peer 证书）
+
+- **目标**：实现 rustls 连接的 `/connz` `tls_version`、`tls_cipher_suite`、`auth=1` 条件性 `tls_peer_certs`（subject/SPKI SHA-256/证书 SHA-256）与 `tls_first`；关闭记录按上游 `fill(..., false)` 保留版本/套件/TLS-first 但不保留证书链。
+- **实现**：`TlsConnInfo`、`capture_tls_info`、`go_cipher_suite_name`、`tls_peer_cert_info`；`ClientShared` 保存完整证书链并保持第一张证书供 `verify_and_map`/`pinned_certs` 使用；CLIENT 普通 TLS 与 TLS-first 分支、WebSocket TLS 入站均捕获信息；`connz_add_tls_fields` 在开放/关闭记录按条件投影；关闭快照清除证书链。
+- **验证**：新增 1 个 websocket 集成（allow_non_tls、verify optional、handshake_first auto；官方 async-nats 普通 TLS alice、TLS-first bob、明文三类连接；3 events：auth=0、auth=1、关闭后 auth=1 与官方 nats-server v2.15.4 进程一致，关闭记录不输出 peer certs）；WebSocket 38→39、总 469、ref 315/915、73 场景/365 图。
+- **边界**：仅 rustls TLS1.2/1.3 与 9 个受限套件；WebSocket TLS 字段未单独差分且 `tls_first` 固定 false；subject 仅 CN 差分，多 RDN/未知 OID 转义未对齐；无 name_tag/account/mqtt_client/filter_subject；**1.0 未达到**。
 
 ### 里程碑（S72，Connz RTT 与 sort=rtt）
 
