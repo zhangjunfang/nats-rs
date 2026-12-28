@@ -2,11 +2,18 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.435.1] - 2026-12-28
+
+- **CI 测试时序稳定化（无生产代码变化）**：v0.435.0 的 `main` run 52207160912 成功，但标签 run 52207168613 在既有 `allow_responses_permissions_match_reference_nats_server` 上失败；同条件本地连续 5 次通过，判定为托管 Windows runner 时序抖动。将 requester `request_timeout` 700ms→2s、`max_two_second_response` 观察 800ms→3s、订阅/发布权限违规与接收等待 2s/3s→5s；归一化事件、业务断言和生产代码不变。稳定化后该测试本地连续 3 次通过。
+- **验证**：重新运行全部 Rust 目标与官方 nats-server v2.15.4 Windows 差分；库单元 67、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 36、main 0；总 **465 passed / 0 failed**；参考差分 **312 passed / 0 failed，902 normalized events**（raw2 + official async-nats 310，S40–S325、S47–S70）；70 场景 / 350 图。fmt/clippy/release build 通过；本机 release 二进制 `nats-rs 0.435.1`（4,234,240 字节）；证据 `artifacts/verification/v0.435.1/native-windows/`。
+- **边界**：与 v0.435.0/S70 相同；只实现 CLIENT write_timeout 策略，route/leaf/gateway 默认 retry、`isSlowConsumer` 恢复日志、stall gate、account slow stats、其他 listener 写超时仍未实现；**1.0 未达到**。
+
 ## [0.435.0] - 2026-12-28
 
 - **新增 write_timeout 策略与批次写超时（S70）**：新增 `WriteTimeoutPolicy::{Default,Close,Retry}` 与 `ServerConfig.write_timeout`（默认 Default；只接受 `default`/`close`/`retry`，非法字符串或非字符串返回 `write_timeout must be 'default', 'close' or 'retry'`）；`for_client()` 将 CLIENT 的 default 解析为 close；`varz_name()` 使 `/varz.write_timeout` 仅在 close/retry 时投影。`write_loop` 改为一次最多收集 1024 条 outbound 消息组成批次并对整批应用 `write_deadline`；`ClientShared::handle_write_timeout` 在 retry、已 CONNECT 且批次有写入进展时每次超时递增 `slow_consumers` 并保持连接，按本批已写进展扣减 `pending_bytes`；close 或零进展进入 `Slow Consumer (Write Deadline)` 关闭。
 - **验证**：`tests/websocket.rs` 35→36 集成：`write_timeout_retry_matches_reference_nats_server` 使用 `write_timeout="retry"`、`write_deadline="100ms"`、`max_pending=67108864`、`max_payload=65536`；socket2 慢读客户端接收缓冲 128 字节，官方 async-nats 0.53 发布者发送 256×64KiB；与官方 nats-server v2.15.4 Windows 进程 6 个 normalized events 一致（初始 `/varz.write_timeout=retry`、publisher flush、slow_consumers 正计数、关闭记录 Slow Consumer (Write Deadline)/订阅、开放连接、重连成功）。新增 lib 单测 `write_timeout_retry_keeps_client_open_after_batch_progress`，用自定义 AsyncWrite 写 1 字节后阻塞，验证 retry 不关闭、继续完成剩余 127 字节并清零 pending；配置单测覆盖 default/close/retry 与非法值。库单元 66→67；总 Rust **465 passed / 0 failed**；参考差分 **312 passed / 0 failed，902 normalized events**（raw2 + official async-nats 310，S40–S325、S47–S70）；70 场景 / 350 图。fmt/clippy/release build 通过；本机 release 二进制 `nats-rs 0.435.0`（4,234,240 字节）；全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s465-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.435.0/native-windows/`。
 - **边界**：只实现 CLIENT 策略；未实现 route/leaf/gateway 默认 retry、`isSlowConsumer` 恢复日志、TLS 握手写超时短路、stall gate、account slow stats、`/varz.slow_consumer_stats`、其他 listener 写超时；真实 socket 差分验证 retry 最终零进展关闭，有进展保持连接由确定性 lib 单测覆盖；批次边界为近似；其余 P0 仍未完成；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+- **托管CI核验**：v0.435.0 `main` run 52207160912 completed successfully；标签 `v0.435.0` run 52207168613 因既有 `allow_responses_permissions_match_reference_nats_server` 测试在托管 Windows runner 上时序抖动失败。该测试本地连续 5 次通过；仅在 v0.435.1 扩大等待窗口，v0.435.0 生产代码与 S70 行为不变。
 
 ## [0.434.0] - 2026-12-28
 

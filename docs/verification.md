@@ -3,6 +3,14 @@
 验证日期：2026-12-28（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.435.1（CI 测试时序稳定化，无生产代码变化）
+
+- 变更：仅扩大既有 `allow_responses_permissions_match_reference_nats_server` 差分的等待窗口：requester `request_timeout` 700ms→2s、`max_two_second_response` 观察 800ms→3s、订阅/发布权限违规与接收等待 2s/3s→5s。归一化事件内容、候选/参考业务断言和生产代码不变。
+- 验证：该测试本地连续 3 次通过（约 4.7s）；重新运行全部 Rust 目标与官方 nats-server v2.15.4 Windows 差分，库单元 67、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 36、main 0；总 **465 passed / 0 failed**；参考差分 **312 passed / 0 failed，902 normalized events**（raw2 + official async-nats 310，S40–S325、S47–S70）。70 场景 / 350 图。
+- 环境：原生 Windows（rustc/cargo 1.101.0），无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s465-runtime`。
+- 证据：`artifacts/verification/v0.435.1/native-windows/`（all-rust-tests、fmt、clippy、release-build、native-environment）；本机 release 二进制 `nats-rs 0.435.1`（4,234,240 字节）。
+- 边界：与 v0.435.0/S70 相同；只实现 CLIENT write_timeout 策略，route/leaf/gateway 默认 retry、`isSlowConsumer` 恢复日志、stall gate、account slow stats、其他 listener 写超时仍未实现；**不是完整 1:1，1.0 未达到**。
+
 ## v0.435.0（write_timeout 策略与批次写超时，S70）
 
 - 代码：`WriteTimeoutPolicy::{Default,Close,Retry}`、`ServerConfig.write_timeout`、`for_client()`/`varz_name()`、`/varz.write_timeout`；`write_loop` 最多 1024 条 outbound 消息的批次写截止时间；`ClientShared::handle_write_timeout` 的 retry 有进展保持连接、每次超时计数、retry 进展扣减 `pending_bytes` 与 close/零进展关闭。

@@ -1,6 +1,7 @@
-# 架构与并发模型（v0.435.0）
+# 架构与并发模型（v0.435.1）
 
 > 当前增量为 v0.435.0（S70）：新增 `WriteTimeoutPolicy::{Default,Close,Retry}` 与 `ServerConfig.write_timeout`；CLIENT 通过 `for_client()` 将 default 解析为 close；`write_loop` 一次最多收集 1024 条 outbound 消息组成批次，对整批应用 `write_deadline`，retry 且有进展时经 `ClientShared::handle_write_timeout` 每次超时递增 `slow_consumers` 并继续，close 或零进展进入 `Slow Consumer (Write Deadline)` 关闭；retry 按已写进展扣减 `pending_bytes`；`/varz.write_timeout` 仅投影 close/retry；新增确定性 lib 单测验证有进展时保持连接。未实现 route/leaf/gateway 默认 retry、`isSlowConsumer` 恢复日志、account slow stats、stall gate 与其他 listener 写超时。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
+> v0.435.1 仅扩大 allow_responses 差分测试的请求/事件/观察等待窗口，生产代码与 S70 行为不变。
 
 ## 模块
 

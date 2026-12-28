@@ -1470,7 +1470,7 @@ async fn allow_responses_scenario(port: u16) -> Vec<Value> {
     let mut events = Vec::new();
     let requester = async_nats::ConnectOptions::new()
         .user_and_password("client".into(), "clientpw".into())
-        .request_timeout(Some(Duration::from_millis(700)))
+        .request_timeout(Some(Duration::from_millis(2_000)))
         .connect(format!("nats://127.0.0.1:{port}"))
         .await
         .expect("official async-nats requester connects");
@@ -1484,12 +1484,12 @@ async fn allow_responses_scenario(port: u16) -> Vec<Value> {
         allow_responses_service(port, "svc", "svcpw", "svc").await;
     // The denied sentinel SUB is sent after the service SUB; consuming its
     // violation proves the service subscription is registered.
-    let _ = next_subscription_violation(&mut svc_events, Duration::from_secs(2)).await;
+    let _ = next_subscription_violation(&mut svc_events, Duration::from_secs(5)).await;
     {
         let requester_clone = requester.clone();
         let request =
             tokio::spawn(async move { requester_clone.request("svc", "ping".into()).await });
-        let message = tokio::time::timeout(Duration::from_secs(3), svc_sub.next())
+        let message = tokio::time::timeout(Duration::from_secs(5), svc_sub.next())
             .await
             .expect("svc receives request")
             .expect("svc subscription");
@@ -1507,7 +1507,7 @@ async fn allow_responses_scenario(port: u16) -> Vec<Value> {
             "event": "default_second_response",
             "permission_violation": next_publish_permission_violation(
                 &mut svc_events,
-                Duration::from_secs(2)
+                Duration::from_secs(5)
             )
             .await,
         }));
@@ -1517,7 +1517,7 @@ async fn allow_responses_scenario(port: u16) -> Vec<Value> {
             "event": "default_ordinary_publish",
             "permission_violation": next_publish_permission_violation(
                 &mut svc_events,
-                Duration::from_secs(2)
+                Duration::from_secs(5)
             )
             .await,
         }));
@@ -1525,12 +1525,12 @@ async fn allow_responses_scenario(port: u16) -> Vec<Value> {
 
     let (limited, mut limited_events, mut limited_sub) =
         allow_responses_service(port, "limited", "limitedpw", "svc3").await;
-    let _ = next_subscription_violation(&mut limited_events, Duration::from_secs(2)).await;
+    let _ = next_subscription_violation(&mut limited_events, Duration::from_secs(5)).await;
     {
         let requester_clone = requester.clone();
         let request =
             tokio::spawn(async move { requester_clone.request("svc3", "ping".into()).await });
-        let message = tokio::time::timeout(Duration::from_secs(3), limited_sub.next())
+        let message = tokio::time::timeout(Duration::from_secs(5), limited_sub.next())
             .await
             .expect("limited receives request")
             .expect("limited subscription");
@@ -1555,7 +1555,7 @@ async fn allow_responses_scenario(port: u16) -> Vec<Value> {
             .await
             .unwrap();
         limited.flush().await.unwrap();
-        let second = tokio::time::timeout(Duration::from_millis(800), observe.next()).await;
+        let second = tokio::time::timeout(Duration::from_secs(5), observe.next()).await;
         events.push(json!({
             "event": "max_two_second_response",
             "delivered": second.is_ok(),
@@ -1567,7 +1567,7 @@ async fn allow_responses_scenario(port: u16) -> Vec<Value> {
             "event": "max_two_third_response",
             "permission_violation": next_publish_permission_violation(
                 &mut limited_events,
-                Duration::from_secs(2)
+                Duration::from_secs(5)
             )
             .await,
         }));
@@ -1575,12 +1575,12 @@ async fn allow_responses_scenario(port: u16) -> Vec<Value> {
 
     let (expiring, mut expiring_events, mut expiring_sub) =
         allow_responses_service(port, "expiring", "expiringpw", "svc2").await;
-    let _ = next_subscription_violation(&mut expiring_events, Duration::from_secs(2)).await;
+    let _ = next_subscription_violation(&mut expiring_events, Duration::from_secs(5)).await;
     {
         let requester_clone = requester.clone();
         let request =
             tokio::spawn(async move { requester_clone.request("svc2", "ping".into()).await });
-        let message = tokio::time::timeout(Duration::from_secs(3), expiring_sub.next())
+        let message = tokio::time::timeout(Duration::from_secs(5), expiring_sub.next())
             .await
             .expect("expiring receives request")
             .expect("expiring subscription");
@@ -1592,7 +1592,7 @@ async fn allow_responses_scenario(port: u16) -> Vec<Value> {
             "event": "ttl_expired_response",
             "permission_violation": next_publish_permission_violation(
                 &mut expiring_events,
-                Duration::from_secs(2)
+                Duration::from_secs(5)
             )
             .await,
         }));
@@ -1605,12 +1605,12 @@ async fn allow_responses_scenario(port: u16) -> Vec<Value> {
 
     let (combo, mut combo_events, mut combo_sub) =
         allow_responses_service(port, "combo", "combopw", "svc4").await;
-    let _ = next_subscription_violation(&mut combo_events, Duration::from_secs(2)).await;
+    let _ = next_subscription_violation(&mut combo_events, Duration::from_secs(5)).await;
     {
         combo.publish("allowed", "ok".into()).await.unwrap();
         combo.flush().await.unwrap();
         let allowed =
-            tokio::time::timeout(Duration::from_secs(2), allowed_subscription.next()).await;
+            tokio::time::timeout(Duration::from_secs(5), allowed_subscription.next()).await;
         events.push(json!({
             "event": "combo_explicit_publish_allowed",
             "delivered": allowed.is_ok(),
@@ -1622,14 +1622,14 @@ async fn allow_responses_scenario(port: u16) -> Vec<Value> {
             "event": "combo_explicit_publish_denied",
             "permission_violation": next_publish_permission_violation(
                 &mut combo_events,
-                Duration::from_secs(2)
+                Duration::from_secs(5)
             )
             .await,
         }));
         let requester_clone = requester.clone();
         let request =
             tokio::spawn(async move { requester_clone.request("svc4", "ping".into()).await });
-        let message = tokio::time::timeout(Duration::from_secs(3), combo_sub.next())
+        let message = tokio::time::timeout(Duration::from_secs(5), combo_sub.next())
             .await
             .expect("combo receives request")
             .expect("combo subscription");

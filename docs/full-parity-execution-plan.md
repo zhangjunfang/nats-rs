@@ -2,12 +2,14 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.435.0）
+## 已验证基线（v0.435.1）
 
 - Rust 测试 **465** 通过；参考差分 **312** 测试 / **902** normalized events；官方 async-nats harness **310** 个，S40–S325、S47–S70。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
 - 官方 reference 固定 nats-server v2.15.4 Windows 原生 exe，SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`。
-- 原生 Windows 干净证据在 `artifacts/verification/v0.435.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s465-runtime`；无 WSL/Kiri）。
+- 原生 Windows 干净证据在 `artifacts/verification/v0.435.1/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s465-runtime`；无 WSL/Kiri）。
 - v0.413.1 仅修复 v0.413.0 托管 CI 暴露的既有 background push 持久化测试竞态（ack_wait 250ms→2s，快照轮询上限 10s→15s），生产代码不变；能力边界与 S48 里程碑相同。
+
+- v0.435.1 仅扩大既有 `allow_responses_permissions_match_reference_nats_server` 差分的 request_timeout、订阅/发布违规事件和观察等待窗口，事件内容与生产代码不变，用于消除托管 runner 时序抖动；能力边界与 S70 相同。
 
 ### 里程碑（S70，write_timeout 策略与批次写超时）
 
