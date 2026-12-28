@@ -8952,6 +8952,116 @@ max_payload: 1048576
     let _ = std::fs::remove_dir_all(&root);
 }
 
+async fn s82_config_digest_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let initial = http_json(monitor_port, "/varz").await;
+    let mut events = vec![json!({
+        "event": "config_digest_initial",
+        "config_digest": initial["config_digest"],
+    })];
+    let client = async_nats::ConnectOptions::new()
+        .name("s82-digest")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S82 client connects");
+    let after = s81_wait_one_connection(monitor_port).await;
+    events.push(json!({
+        "event": "config_digest_with_client",
+        "connections": after["connections"],
+        "config_digest": after["config_digest"],
+    }));
+    drop(client);
+    events
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn varz_config_digest_matches_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!(
+            "varz-config-digest-differential-{}",
+            std::process::id()
+        ));
+    std::fs::create_dir_all(&root).unwrap();
+    let directory = root.join("varz_config_digest");
+    std::fs::create_dir_all(&directory).unwrap();
+    let config_template = || {
+        r#"# S82 config digest canonical JSON test
+Host: "127.0.0.1"
+max_payload: 1048576
+server_name: "s82-<&>"
+write_deadline: "10s"
+"#
+        .to_owned()
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = directory.join("candidate.conf");
+    std::fs::write(&candidate_config_path, config_template()).unwrap();
+    let mut candidate_config = ServerConfig::default();
+    candidate_config
+        .load_config_file(&candidate_config_path)
+        .unwrap();
+    candidate_config.port = candidate_tcp_port;
+    candidate_config.http_port = i64::from(candidate_monitor_port);
+    assert!(candidate_config.config_digest.starts_with("sha256:"));
+    let candidate = Server::start(candidate_config)
+        .await
+        .expect("start candidate S82 digest server");
+    let candidate_events = s82_config_digest_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = directory.join("reference.conf");
+        std::fs::write(&reference_config_path, config_template()).unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .arg("-p")
+            .arg(reference_tcp_port.to_string())
+            .arg("-m")
+            .arg(reference_monitor_port.to_string())
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: directory.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        reference_events =
+            s82_config_digest_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate config_digest differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping config_digest reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s80_slow_consumer_log_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let mut events = Vec::new();
     let slow_stream = s68_slow_client(tcp_port, "s80-slow").await;

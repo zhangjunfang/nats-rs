@@ -10366,7 +10366,7 @@ fn varz_json(shared: &ServerShared) -> Value {
     value["subscriptions"] = serde_json::json!(state.subs.len());
     value["http_req_stats"] = serde_json::json!(req_stats);
     value["config_load_time"] = serde_json::json!(format_rfc3339(shared.start_wall));
-    value["config_digest"] = serde_json::json!("");
+    value["config_digest"] = serde_json::json!(config.config_digest);
     value["feature_flags"] = serde_json::json!({
         "js_ack_fc_v2": false,
         "js_api_reply_v2": false,

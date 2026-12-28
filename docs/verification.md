@@ -3,6 +3,15 @@
 验证日期：2026-12-28（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.447.0（`/varz.config_digest` 配置规范 JSON 哈希，S82）
+
+- 代码：`ServerConfig.config_digest`；`load_config_file` 解析后调用 `config_digest_for_value`；`append_go_canonical_json`/`go_json_escape` 按 Go `encoding/json` 规则保留原始键大小写、排序、HTML 转义、U+2028/U+2029/控制字符、整数/浮点/数组与末尾换行；SHA-256 输出 `sha256:<hex>`；`varz_json` 输出真实 digest；程序化 `apply_config_text` 不设置。
+- 测试：`tests/websocket.rs` 新增 `varz_config_digest_matches_reference_nats_server`（注释、原始大写 Host、server_name="s82-<&>"、write_deadline="10s"；端口由候选程序化覆盖、官方 `-p/-m` CLI 覆盖；2 events：config_digest_initial 与 official async-nats 客户端连接后 config_digest_with_client，均与官方 nats-server v2.15.4 Windows 进程一致）；新增 lib 单测 `config_digest_matches_go_canonical_json`（官方已知 digest `sha256:33fcc532...`、HTML 转义与浮点规范 JSON）。
+- 环境：原生 Windows（rustc/cargo 1.101.0），无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s82-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
+- 结果：库单元 72、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 48、main 0；总 **482 passed / 0 failed**；参考差分 **324 passed / 0 failed，944 normalized events**（raw2 + official async-nats 322，S40–S325、S47–S82）。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.447.0`（4,222,464 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 边界：仅 nats-rs 已支持配置子集；variables/include/环境变量/完整 HOCON、极端浮点、重复键边界未逐一官方差分；程序化 `apply_config_text` 不设置 digest；`/varz.cpu` 仍固定 0（官方为真实 PDH 进程 CPU 百分比）；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.446.1（S81 测试稳定性补丁）
 
 - 代码：生产代码与 v0.446.0 相同；仅 `tests/websocket.rs` 的 `s81_varz_static_view` 将 `/varz.cpu` 精确值比较改为 `cpu_is_number` JSON 类型比较，避免托管 Windows runner 的运行时 CPU 值（584.8336265299248）与候选固定 0 不同导致偶发失败。
@@ -20,7 +29,7 @@
 - 环境：原生 Windows（rustc/cargo 1.101.0），无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s81-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
 - 结果：库单元 71、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 47、main 0；总 **480 passed / 0 failed**；参考差分 **323 passed / 0 failed，942 normalized events**（raw2 + official async-nats 321，S40–S325、S47–S81）。
 - 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.446.0`（4,212,224 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
-- 边界：git_commit/go 为固定目标构建元数据而非 Rust 构建信息；feature_flags 仅默认四项，不解析用户覆盖或实现标志语义；cluster/gateway/leaf/mqtt 恒为空对象（子系统未实现）；JetStream 开启时未输出官方 JetStreamVarz；operator key algorithms/system account 自定义/真实磁盘 I/O/config_digest/其余 auth-tls varz 未实现；其余 P0/Connz/TLS/慢消费者缺口未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+- 边界：git_commit/go 为固定目标构建元数据而非 Rust 构建信息；feature_flags 仅默认四项，不解析用户覆盖或实现标志语义；cluster/gateway/leaf/mqtt 恒为空对象（子系统未实现）；JetStream 开启时未输出官方 JetStreamVarz；operator key algorithms/system account 自定义/真实磁盘 I/O/config_digest（后续由 S82 补齐）/其余 auth-tls varz 未实现；其余 P0/Connz/TLS/慢消费者缺口未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.445.0（慢消费者通知与重试恢复日志，S80）
 

@@ -143,7 +143,7 @@ sequenceDiagram
 - `cluster`/`gateway`/`leaf`/`mqtt` 恒为 `{}`，因为这些子系统尚未实现；
   JetStream 关闭时为 `{}`，开启时也未输出官方 `JetStreamVarz` 的 config/stats/meta。
 - `key_algorithms` 只覆盖无 operator 的 `ed25519`；JWT 操作员密钥算法、system account
-  自定义、磁盘 I/O 信号量真实统计、`config_digest` 哈希与完整 auth/tls 投影未实现。
+  自定义、磁盘 I/O 信号量真实统计、`config_digest` 哈希（后续由 S82 补齐）与完整 auth/tls 投影未实现。
 - 其余 Connz/TLS、JWT/operator/多账户、routes/gateway/leaf/MQTT 与慢消费者剩余 P0
   未完成；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、
   性能 A/B 后置门禁不启动。

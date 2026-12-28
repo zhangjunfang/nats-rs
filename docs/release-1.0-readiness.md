@@ -1,8 +1,16 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-28（Asia/Shanghai）
-评估基线：`nats-rs v0.446.1`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.447.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.447.0 状态更新：`/varz.config_digest` 配置规范 JSON 哈希（S82）
+
+- **已实现**：`ServerConfig.config_digest: String`；`load_config_file` 成功应用配置后再解析得到 `conf::Value`，`append_go_canonical_json` 按 Go `encoding/json` 规则生成规范 JSON：保留解析后原始键大小写（后续选项处理才小写化）、BTreeMap 排序、HTML 转义 `<`/`>`/`&` 为 `\u003c`/`\u003e`/`\u0026`、U+2028/U+2029 与控制字符转义、整数/浮点/数组/Bool 格式、末尾换行；`config_digest_for_value` 计算 SHA-256 并生成 `sha256:<hex>`。`varz_json` 输出真实 digest；程序化 `apply_config_text` 不设置（延续上游 `ProcessConfigString` 不改写 digest 的行为）。
+- **验证**：新增 `tests/websocket.rs` `varz_config_digest_matches_reference_nats_server`（注释、原始大写 `Host`、`server_name="s82-<&>"`、`write_deadline="10s"`；端口通过候选程序化覆盖与官方 `-p/-m` CLI 覆盖，不进入配置映射；**2 个 normalized events**：initial 与 official async-nats 客户端连接后 connections=1、digest 保持且一致）。新增 lib 单测 `config_digest_matches_go_canonical_json`：小写配置 digest 精确等于官方已知 `sha256:33fcc532262294d21dfddc7996328f1bd3bfb440f9bf0137bfaa6e466d58240c`，并断言 `<&>` HTML 转义、键排序与 `write_deadline: 1.5` 规范 JSON。lib 71→72、WebSocket 47→48、总 **482**、ref **324/944**、82 场景/410 图。
+- **计数**：库单元 72；WebSocket 集成 48；总 Rust **482 passed / 0 failed**；参考差分 **324 passed / 0 failed，944 normalized events**（raw2 + official async-nats 322）；82 场景 / 410 图。原生 Windows 使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s82-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.447.0/`。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.447.0`（4,222,464 字节）。
+- **仍未达到 1.0**：仅 nats-rs 已支持配置子集；variables/include/环境变量/完整 HOCON、极端浮点、重复键边界未逐一官方差分；程序化 `apply_config_text` 不设置 digest；`/varz.cpu` 仍固定 0（官方为真实 PDH 进程 CPU 百分比）；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.446.1 测试稳定性补丁（S81）
 
@@ -19,7 +27,7 @@
 - **验证**：新增 `tests/websocket.rs` `varz_static_metadata_and_disabled_subsystems_match_reference_nats_server`（最小配置，候选进程内/reference 官方 Windows 进程；**2 个 normalized events**：initial_static_varz 比较 version/proto/git_commit/go/cluster/gateway/leaf/mqtt/jetstream/feature_flags/key_algorithms/system_account/disk_io_wait_stats/auth_timeout/tls_timeout/cpu_is_number/max_payload/max_control_line；官方 async-nats 客户端连接后 connections=1 且静态字段保持，全部一致）。lib 保持 71、WebSocket 46→47、总 **480**、ref **323/942**、81 场景/405 图。
 - **计数**：库单元保持 71；WebSocket 集成 46→47；总 Rust **480 passed / 0 failed**；参考差分 **323 passed / 0 failed，942 normalized events**（raw2 + official async-nats 321）；81 场景 / 405 图。原生 Windows 使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s81-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.446.0/`。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.446.0`（4,212,224 字节）。
-- **仍未达到 1.0**：`git_commit`/`go` 是固定目标构建元数据而非 nats-rs 实际 Rust 构建；`feature_flags` 只输出默认四项且不解析用户覆盖、不实现对应语义；`cluster`/`gateway`/`leaf`/`mqtt` 因为子系统未实现而恒为空对象；JetStream 开启时未输出官方 `JetStreamVarz`；operator key algorithms、system account 自定义、真实磁盘 I/O 统计、`config_digest` 与其余 auth/tls varz 字段未实现；其余 P0/Connz/TLS/慢消费者缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+- **仍未达到 1.0**：`git_commit`/`go` 是固定目标构建元数据而非 nats-rs 实际 Rust 构建；`feature_flags` 只输出默认四项且不解析用户覆盖、不实现对应语义；`cluster`/`gateway`/`leaf`/`mqtt` 因为子系统未实现而恒为空对象；JetStream 开启时未输出官方 `JetStreamVarz`；operator key algorithms、system account 自定义、真实磁盘 I/O 统计、`config_digest`（后续由 S82 补齐）与其余 auth/tls varz 字段未实现；其余 P0/Connz/TLS/慢消费者缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.445.0 状态更新：慢消费者通知与重试恢复日志（S80）
 

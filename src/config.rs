@@ -1,3 +1,4 @@
+use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::fs;
 use std::io;
@@ -472,6 +473,10 @@ pub struct ServerConfig {
     pub http_port: i64,
     /// In-memory JetStream Stream API and message store (v0.6 subset).
     pub jetstream: bool,
+    /// Upstream `Options.configDigest`: SHA-256 of the Go `encoding/json`
+    /// encoding of the parsed configuration map. Empty when no config file
+    /// was loaded.
+    pub config_digest: String,
     /// CLI `--store_dir` / `-sd` compatibility value. The subset store remains
     /// in memory; the configured directory is reflected by monitoring
     /// (`/jsz` config.store_dir) as `<dir>/jetstream`, matching nats-server.
@@ -508,6 +513,7 @@ impl Default for ServerConfig {
             websocket: None,
             http_port: 0,
             jetstream: false,
+            config_digest: String::new(),
             store_dir: None,
         }
     }
@@ -1291,8 +1297,95 @@ impl ServerConfig {
     pub fn load_config_file(&mut self, path: &Path) -> io::Result<()> {
         let text = fs::read_to_string(path)?;
         self.apply_config_text(&text)
-            .map_err(|message| io::Error::new(io::ErrorKind::InvalidData, message))
+            .map_err(|message| io::Error::new(io::ErrorKind::InvalidData, message))?;
+        let root = conf::parse(&text)
+            .map_err(|message| io::Error::new(io::ErrorKind::InvalidData, message))?;
+        self.config_digest = config_digest_for_value(&root);
+        Ok(())
     }
+}
+
+fn go_json_escape(value: &str, output: &mut String) {
+    for character in value.chars() {
+        match character {
+            '"' => output.push_str("\\\""),
+            '\\' => output.push_str("\\\\"),
+            '\n' => output.push_str("\\n"),
+            '\r' => output.push_str("\\r"),
+            '\t' => output.push_str("\\t"),
+            '<' => output.push_str("\\u003c"),
+            '>' => output.push_str("\\u003e"),
+            '&' => output.push_str("\\u0026"),
+            '\u{2028}' => output.push_str("\\u2028"),
+            '\u{2029}' => output.push_str("\\u2029"),
+            character if (character as u32) < 0x20 => {
+                output.push_str(&format!("\\u{:04x}", character as u32));
+            }
+            character => output.push(character),
+        }
+    }
+}
+
+fn append_go_canonical_json(value: &Value, output: &mut String) {
+    match value {
+        Value::String(value) => {
+            output.push('"');
+            go_json_escape(value, output);
+            output.push('"');
+        }
+        Value::Int(value) => output.push_str(&value.to_string()),
+        Value::Float(value) => {
+            if !value.is_finite() {
+                output.push_str("null");
+            } else if *value == 0.0 {
+                output.push('0');
+            } else if value.fract() == 0.0 && value.abs() < 1e21 {
+                output.push_str(&format!("{value:.0}"));
+            } else {
+                output.push_str(&serde_json::to_string(value).unwrap_or_else(|_| "null".into()));
+            }
+        }
+        Value::Bool(value) => output.push_str(if *value { "true" } else { "false" }),
+        Value::Array(values) => {
+            output.push('[');
+            for (index, value) in values.iter().enumerate() {
+                if index > 0 {
+                    output.push(',');
+                }
+                append_go_canonical_json(value, output);
+            }
+            output.push(']');
+        }
+        Value::Map(entries) => {
+            let mut values = std::collections::BTreeMap::new();
+            for (key, value) in entries {
+                values.insert(key.clone(), value);
+            }
+            output.push('{');
+            for (index, (key, value)) in values.iter().enumerate() {
+                if index > 0 {
+                    output.push(',');
+                }
+                output.push('"');
+                go_json_escape(key, output);
+                output.push_str("\":");
+                append_go_canonical_json(value, output);
+            }
+            output.push('}');
+        }
+    }
+}
+
+/// Mirrors `conf.configDigest` in nats-server v2.15.4: the parsed config map
+/// keeps the keys' original case, is marshaled with Go's `encoding/json` map
+/// ordering and HTML escaping, followed by the encoder's trailing newline,
+/// then SHA-256. `Options.processConfigFile` lowercases keys only afterwards.
+fn config_digest_for_value(value: &Value) -> String {
+    let mut output = String::new();
+    append_go_canonical_json(value, &mut output);
+    output.push('\n');
+    let digest = Sha256::digest(output.as_bytes());
+    format!("sha256:{digest:x}")
 }
 
 fn parse_tls_block(value: &Value) -> Result<TlsConfig, String> {
@@ -3146,6 +3239,26 @@ mod tests {
                 .apply_config_text("no_fast_producer_stall: 1\n")
                 .unwrap_err(),
             "no_fast_producer_stall must be a boolean"
+        );
+    }
+
+    #[test]
+    fn config_digest_matches_go_canonical_json() {
+        let parsed = conf::parse(
+            "host: \"127.0.0.1\"\nport: 14301\nhttp_port: 18301\nmax_payload: 1048576\n",
+        )
+        .unwrap();
+        assert_eq!(
+            config_digest_for_value(&parsed),
+            "sha256:33fcc532262294d21dfddc7996328f1bd3bfb440f9bf0137bfaa6e466d58240c"
+        );
+
+        let parsed = conf::parse("server_name: \"a<&>b\"\nwrite_deadline: 1.5\n").unwrap();
+        let mut canonical = String::new();
+        append_go_canonical_json(&parsed, &mut canonical);
+        assert_eq!(
+            canonical,
+            r#"{"server_name":"a\u003c\u0026\u003eb","write_deadline":1.5}"#
         );
     }
 }

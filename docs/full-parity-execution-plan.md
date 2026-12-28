@@ -2,16 +2,23 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.446.1）
+## 已验证基线（v0.447.0）
 
-- Rust 测试 **480** 通过；参考差分 **323** 测试 / **942** normalized events；官方 async-nats harness **321** 个，S40–S325、S47–S81。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
+- Rust 测试 **482** 通过；参考差分 **324** 测试 / **944** normalized events；官方 async-nats harness **322** 个，S40–S325、S47–S82。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
 - v0.446.1 仅修正 S81 官方差分测试对运行时 `/varz.cpu` 的精确比较，改为 `cpu_is_number` 类型比较；生产代码、事件内容与计数不变。
 - 官方 reference 固定 nats-server v2.15.4 Windows 原生 exe，SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`。
-- 原生 Windows 干净证据在 `artifacts/verification/v0.446.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s81-runtime`；无 WSL/Kiri）。
+- 原生 Windows 干净证据在 `artifacts/verification/v0.447.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s82-runtime`；无 WSL/Kiri）。
 - v0.440.1 仅扩大 S65/monitor 差分等待窗口（10s→30s）并改进 CI 失败注解提取，生产代码、测试事件与计数不变；用于修复托管 Windows runner 上 S65 既有测试偶发超时。
 - v0.413.1 仅修复 v0.413.0 托管 CI 暴露的既有 background push 持久化测试竞态（ack_wait 250ms→2s，快照轮询上限 10s→15s），生产代码不变；能力边界与 S48 里程碑相同。
 
 - v0.435.1 仅扩大既有 `allow_responses_permissions_match_reference_nats_server` 差分的 request_timeout、订阅/发布违规事件和观察等待窗口，事件内容与生产代码不变，用于消除托管 runner 时序抖动；能力边界与 S70 相同。
+
+### 里程碑（S82，`/varz.config_digest` 配置规范 JSON 哈希）
+
+- **目标**：对齐上游 `conf.ParseFileWithChecksDigest` 的配置 digest：解析映射保留原始键大小写，按 Go `encoding/json` 的键排序、HTML 转义、数值/字符串格式与末尾换行编码，再 SHA-256 输出 `sha256:<hex>`；只在配置文件加载时设置。
+- **实现**：`ServerConfig.config_digest`；`load_config_file` 应用配置后再次 `conf::parse`；`append_go_canonical_json`/`go_json_escape`/`config_digest_for_value`（BTreeMap 原键排序、`<>&`→`\u003c/\u003e/\u0026`、U+2028/U+2029/控制字符、整数/浮点/数组与换行）；`varz_json` 输出真实 digest；程序化 `apply_config_text` 保持空。
+- **验证**：新增 websocket 官方差分 `varz_config_digest_matches_reference_nats_server`（注释、原始大写 Host、server_name="s82-<&>"、write_deadline="10s"；端口经候选程序化与官方 -p/-m 覆盖；2 events 初始/客户端连接后 digest 一致且 connections=1）；新增 lib 单测 `config_digest_matches_go_canonical_json`（官方已知 digest sha256:33fcc…、HTML 转义与浮点规范 JSON）；lib 71→72、WebSocket 47→48、总 482、ref 324/944、82 场景/410 图。
+- **边界**：仅 nats-rs 已支持的配置子集；variables/include/环境变量/完整 HOCON、极端浮点、重复键边界未逐一官方差分；程序化 `apply_config_text` 不设置 digest；`/varz.cpu` 仍固定 0；**1.0 未达到**。
 
 ### 里程碑（S81，`/varz` 静态构建元数据与默认子系统投影）
 
