@@ -10,6 +10,7 @@
 - **验证**：新增 `tests/websocket.rs` `feature_flags_startup_log_matches_reference_nats_server`（配置 js_ack_fc_v2=true、js_api_reply_v2=true、js_raft_delete_range=false、js_snapshot_sources=true、unknown_flag=true；分别启动官方 nats-server v2.15.4 与 nats-rs 候选二进制，捕获 stderr；**1 个 normalized event** 从 `Feature flags:`/`Configured:`/`Unsupported:` 起的三行正文完全一致，并直接断言候选期望行）。lib 保持 72、WebSocket 49→50、总 **484**、ref **326/947**、84 场景/420 图。
 - **计数**：库单元 72；WebSocket 集成 50；总 Rust **484 passed / 0 failed**；参考差分 **326 passed / 0 failed，947 normalized events**（raw3 + official async-nats 323）；84 场景 / 420 图。原生 Windows 使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s84-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.449.0/`。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.449.0`（4,235,776 字节）。
+- **托管CI**：`main` run 52323380047、标签 `v0.449.0` run 52323392219 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
 - **仍未达到 1.0**：仅 CLI 启动期日志，库 Server::start 不自动输出、无热重载日志；`[INF]` 与官方 pid/日期前缀不逐字比较；只差分一组非空配置；feature flag 实际业务语义仍未实现；`/varz.cpu` 仍固定 0；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.448.1 测试稳定性补丁（S83）

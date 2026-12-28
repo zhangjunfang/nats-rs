@@ -7,6 +7,7 @@
 - **新增 `feature_flags` 启动日志 `printFeatureFlags`（S84）**：`src/main.rs` 新增 `feature_flag_log_lines`；`main()` 克隆 `config.feature_flags`，在 `Server::start` 后、`Server is ready` 前对非空 map 以 `[INF]` 前缀输出 `Feature flags:`、`Configured:    ...`、可选 `Unsupported:   ...`。键按字典序排序；受支持四项按默认值分类 enabled/opt-out/opt-in/disabled；未知键进入 Unsupported 并排序；无受支持项时 Configured=`none`。库 `Server::start` 不写启动日志。
 - **验证**：新增 `tests/websocket.rs` `feature_flags_startup_log_matches_reference_nats_server`（配置 js_ack_fc_v2=true、js_api_reply_v2=true、js_raft_delete_range=false、js_snapshot_sources=true、unknown_flag=true；分别启动官方 nats-server v2.15.4 与 nats-rs 候选二进制并捕获 stderr；1 个 normalized event 从 Feature flags:/Configured:/Unsupported: 起的三行正文完全一致，并直接断言候选期望三行）。lib 保持 72、WebSocket 49→50、总 Rust **484 passed / 0 failed**；参考差分 **326 passed / 0 failed，947 normalized events**（raw3 + official async-nats 323，S40–S325、S47–S84）；84 场景 / 420 图。fmt/clippy/release 构建通过；本机 release 二进制 `nats-rs 0.449.0`（4,235,776 字节）。证据 `artifacts/verification/v0.449.0/native-windows/`。
 - **边界**：仅 CLI 启动期日志；库 `Server::start` 不自动输出，无热重载日志；`[INF]` 与官方 pid/日期前缀不逐字比较；只差分一组非空配置（空配置不输出、仅未知项时 Configured=none 等由同一格式化函数逻辑覆盖但未另做进程差分）；feature flag 实际业务语义仍未实现；`/varz.cpu` 仍固定 0；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+- **托管CI核验**：v0.449.0 原生 Windows `main` run 52323380047、标签 `v0.449.0` run 52323392219 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S84 的 1 event 官方 stderr 日志差分及全部 484 项测试。
 
 ## [0.448.1] - 2026-12-28
 
