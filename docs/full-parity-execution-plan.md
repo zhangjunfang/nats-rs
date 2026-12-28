@@ -2,17 +2,24 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.448.1）
+## 已验证基线（v0.449.0）
 
-- Rust 测试 **483** 通过；参考差分 **325** 测试 / **946** normalized events；官方 async-nats harness **323** 个，S40–S325、S47–S83。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
+- Rust 测试 **484** 通过；参考差分 **326** 测试 / **947** normalized events；官方 async-nats harness **323** 个，S40–S325、S47–S84（另含 3 个 raw/进程 harness）。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
 - v0.446.1 仅修正 S81 官方差分测试对运行时 `/varz.cpu` 的精确比较，改为 `cpu_is_number` 类型比较；生产代码、事件内容与计数不变。
 - 官方 reference 固定 nats-server v2.15.4 Windows 原生 exe，SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`。
-- 原生 Windows 干净证据在 `artifacts/verification/v0.448.1/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s83-runtime`；无 WSL/Kiri）。
+- 原生 Windows 干净证据在 `artifacts/verification/v0.449.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s84-runtime`；无 WSL/Kiri）。
 - v0.448.1 仅修复 S60 allow_responses max_two 差分的固定 inbox 订阅时序（生产代码、事件数量与计数不变）。
 - v0.440.1 仅扩大 S65/monitor 差分等待窗口（10s→30s）并改进 CI 失败注解提取，生产代码、测试事件与计数不变；用于修复托管 Windows runner 上 S65 既有测试偶发超时。
 - v0.413.1 仅修复 v0.413.0 托管 CI 暴露的既有 background push 持久化测试竞态（ack_wait 250ms→2s，快照轮询上限 10s→15s），生产代码不变；能力边界与 S48 里程碑相同。
 
 - v0.435.1 仅扩大既有 `allow_responses_permissions_match_reference_nats_server` 差分的 request_timeout、订阅/发布违规事件和观察等待窗口，事件内容与生产代码不变，用于消除托管 runner 时序抖动；能力边界与 S70 相同。
+
+### 里程碑（S84，`feature_flags` 启动日志 `printFeatureFlags`）
+
+- **目标**：在 CLI 启动期复现上游 `printFeatureFlags`：仅非空配置时输出 Feature flags/Configured/Unsupported；键排序、受支持标志按默认值分类为 enabled/opt-out/opt-in/disabled、未知键进 Unsupported、无受支持项 Configured=none。
+- **实现**：`src/main.rs` 新增 `feature_flag_log_lines`；`main()` 克隆 `config.feature_flags`，在 `Server::start` 后、`Server is ready` 前对非空 map 以 `[INF]` 前缀输出；库 `Server::start` 不写启动日志。
+- **验证**：新增 websocket 进程 stderr 日志差分 `feature_flags_startup_log_matches_reference_nats_server`（四个已知覆盖 + unknown_flag=true；1 个 normalized event 的三行正文与官方一致，并直接断言候选期望三行）；lib 保持 72、WebSocket 49→50、总 484、ref 326/947、84 场景/420 图。
+- **边界**：仅 CLI 启动期，无 reload 日志；`[INF]` 与官方 pid/日期前缀不逐字比较；只差分一组非空配置；`/varz.cpu` 仍固定 0；**1.0 未达到**。
 
 ### 里程碑（S83，`feature_flags` 配置覆盖与 `/varz` 合并）
 

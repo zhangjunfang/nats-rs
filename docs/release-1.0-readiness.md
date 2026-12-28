@@ -1,8 +1,16 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-28（Asia/Shanghai）
-评估基线：`nats-rs v0.448.1`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.449.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.449.0 状态更新：`feature_flags` 启动日志 `printFeatureFlags`（S84）
+
+- **已实现**：`src/main.rs` 新增 `feature_flag_log_lines`：对非空 `ServerConfig.feature_flags` 按字典序排序，受支持四项按默认值分类为 enabled/opt-out/opt-in/disabled，未知键进入 Unsupported 并排序；无受支持项时 Configured=`none`。`main()` 在 `Server::start` 后、`Server is ready` 前以 `[INF]` 前缀输出 `Feature flags:`、`Configured:    ...`、可选 `Unsupported:   ...`；库 `Server::start` 不写启动日志。
+- **验证**：新增 `tests/websocket.rs` `feature_flags_startup_log_matches_reference_nats_server`（配置 js_ack_fc_v2=true、js_api_reply_v2=true、js_raft_delete_range=false、js_snapshot_sources=true、unknown_flag=true；分别启动官方 nats-server v2.15.4 与 nats-rs 候选二进制，捕获 stderr；**1 个 normalized event** 从 `Feature flags:`/`Configured:`/`Unsupported:` 起的三行正文完全一致，并直接断言候选期望行）。lib 保持 72、WebSocket 49→50、总 **484**、ref **326/947**、84 场景/420 图。
+- **计数**：库单元 72；WebSocket 集成 50；总 Rust **484 passed / 0 failed**；参考差分 **326 passed / 0 failed，947 normalized events**（raw3 + official async-nats 323）；84 场景 / 420 图。原生 Windows 使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s84-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.449.0/`。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.449.0`（4,235,776 字节）。
+- **仍未达到 1.0**：仅 CLI 启动期日志，库 Server::start 不自动输出、无热重载日志；`[INF]` 与官方 pid/日期前缀不逐字比较；只差分一组非空配置；feature flag 实际业务语义仍未实现；`/varz.cpu` 仍固定 0；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.448.1 测试稳定性补丁（S83）
 
@@ -19,7 +27,7 @@
 - **验证**：新增 `tests/websocket.rs` `varz_feature_flags_config_override_matches_reference_nats_server`（配置 `js_ack_fc_v2:true`、`js_api_reply_v2:true`、`js_raft_delete_range:false`、`js_snapshot_sources:true`、`unknown_flag:true`；**2 个 normalized events**：feature_flags_initial 与 official async-nats 客户端连接后 feature_flags_with_client，受支持标志合并一致、未知键不出现、connections=1）；lib 保持 72、WebSocket 48→49、总 **483**、ref **325/946**、83 场景/415 图。
 - **计数**：库单元 72；WebSocket 集成 49；总 Rust **483 passed / 0 failed**；参考差分 **325 passed / 0 failed，946 normalized events**（raw2 + official async-nats 323）；83 场景 / 415 图。原生 Windows 使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s83-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.448.0/`。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.448.0`（4,226,048 字节）。
-- **仍未达到 1.0**：只实现配置解析与 `/varz` 合并；四个 feature flag 的实际业务语义、上游启动 `printFeatureFlags` 日志/unsupported 输出、非法类型错误文本逐字官方差分未实现；`/varz.cpu` 仍固定 0；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+- **仍未达到 1.0**：只实现配置解析与 `/varz` 合并；四个 feature flag 的实际业务语义、上游启动 `printFeatureFlags` 日志/unsupported 输出（后续由 S84 补齐）、非法类型错误文本逐字官方差分未实现；`/varz.cpu` 仍固定 0；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.447.0 状态更新：`/varz.config_digest` 配置规范 JSON 哈希（S82）
 

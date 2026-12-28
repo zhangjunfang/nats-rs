@@ -3,6 +3,15 @@
 验证日期：2026-12-28（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.449.0（`feature_flags` 启动日志 `printFeatureFlags`，S84）
+
+- 代码：`src/main.rs` 新增 `feature_flag_log_lines`；`main()` 克隆 `config.feature_flags`，在 `Server::start` 后、`Server is ready` 前对非空 map 以 `[INF]` 前缀输出 `Feature flags:`、`Configured:    ...`（enabled/opt-out/opt-in/disabled 分类、键排序、无受支持项时 none）、可选 `Unsupported:   ...`（未知键排序）；库 `Server::start` 不写启动日志。
+- 测试：`tests/websocket.rs` 新增 `feature_flags_startup_log_matches_reference_nats_server`（四个已知覆盖 + unknown_flag=true；官方与候选进程 stderr 截取三行正文；1 个 normalized event 一致，另直接断言候选期望三行）。
+- 环境：原生 Windows（rustc/cargo 1.101.0），无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s84-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
+- 结果：库单元 72、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 50、main 0；总 **484 passed / 0 failed**；参考差分 **326 passed / 0 failed，947 normalized events**（raw3 + official async-nats 323，S40–S325、S47–S84）。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.449.0`（4,235,776 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 边界：仅 CLI 启动期日志，库 Server::start 不自动输出、无热重载日志；`[INF]` 与官方 pid/日期前缀不逐字比较；只差分一组非空配置；feature flag 实际业务语义仍未实现；`/varz.cpu` 仍固定 0；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.448.1（S83 测试稳定性补丁）
 
 - 代码：生产代码与 v0.448.0 相同；仅 `tests/websocket.rs` 的 `allow_responses_scenario` max_two 块改为固定 `_INBOX.s60.max_two`：请求前订阅并 flush，使用 `publish_with_reply` 发请求，第一/第二响应在同一既有订阅上以 5s 等待接收，消除首次响应后才订阅 reply inbox 的竞态。
@@ -20,7 +29,7 @@
 - 环境：原生 Windows（rustc/cargo 1.101.0），无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s83-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
 - 结果：库单元 72、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 49、main 0；总 **483 passed / 0 failed**；参考差分 **325 passed / 0 failed，946 normalized events**（raw2 + official async-nats 323，S40–S325、S47–S83）。
 - 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.448.0`（4,226,048 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
-- 边界：只实现配置解析与 `/varz.feature_flags` 合并；四个 flag 的业务语义、启动 printFeatureFlags 日志/unsupported 输出、非法类型错误文本逐字官方差分未实现；未知键保存但忽略；`/varz.cpu` 仍固定 0；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+- 边界：只实现配置解析与 `/varz.feature_flags` 合并；四个 flag 的业务语义、启动 printFeatureFlags 日志/unsupported 输出（后续由 S84 补齐）、非法类型错误文本逐字官方差分未实现；未知键保存但忽略；`/varz.cpu` 仍固定 0；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.447.0（`/varz.config_digest` 配置规范 JSON 哈希，S82）
 

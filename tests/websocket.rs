@@ -9207,6 +9207,158 @@ feature_flags {{
     let _ = std::fs::remove_dir_all(&root);
 }
 
+struct S84ChildGuard {
+    child: Child,
+}
+
+impl Drop for S84ChildGuard {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+fn s84_feature_flag_log_lines(stderr: &str) -> Vec<String> {
+    stderr
+        .lines()
+        .filter_map(|line| {
+            ["Feature flags:", "Configured:", "Unsupported:"]
+                .iter()
+                .find_map(|marker| line.find(marker).map(|start| line[start..].to_owned()))
+        })
+        .collect()
+}
+
+async fn s84_run_log_server(
+    binary: &Path,
+    config_path: &Path,
+    stderr_path: &Path,
+    tcp_port: u16,
+    monitor_port: u16,
+) -> Vec<String> {
+    let stderr = std::fs::File::create(stderr_path).unwrap();
+    let child = Command::new(binary)
+        .arg("-c")
+        .arg(config_path)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::from(stderr))
+        .spawn()
+        .unwrap_or_else(|error| panic!("spawn {}: {error}", binary.display()));
+    let mut guard = S84ChildGuard { child };
+    wait_for_port(tcp_port, Some(&mut guard.child)).await;
+    wait_for_port(monitor_port, Some(&mut guard.child)).await;
+    let _ = guard.child.kill();
+    let _ = guard.child.wait();
+    let log = std::fs::read_to_string(stderr_path).unwrap_or_default();
+    s84_feature_flag_log_lines(&log)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn feature_flags_startup_log_matches_reference_nats_server() {
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let candidate = std::env::var_os("NATS_RS_CANDIDATE_BIN");
+    let (Some(reference), Some(candidate)) = (reference, candidate) else {
+        eprintln!(
+            "NATS_RS_REFERENCE_BIN/NATS_RS_CANDIDATE_BIN is not set; skipping feature flags startup log differential"
+        );
+        return;
+    };
+    let reference = PathBuf::from(reference);
+    let candidate = PathBuf::from(candidate);
+    assert!(
+        reference.is_file(),
+        "missing reference binary {reference:?}"
+    );
+    assert!(
+        candidate.is_file(),
+        "missing candidate binary {candidate:?}"
+    );
+
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!(
+            "feature-flags-startup-log-differential-{}",
+            std::process::id()
+        ));
+    std::fs::create_dir_all(&root).unwrap();
+    let directory = root.join("feature_flags_startup");
+    std::fs::create_dir_all(&directory).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16| {
+        format!(
+            r#"host: "127.0.0.1"
+port: {tcp_port}
+http_port: {monitor_port}
+feature_flags {{
+  js_ack_fc_v2: true
+  js_api_reply_v2: true
+  js_raft_delete_range: false
+  js_snapshot_sources: true
+  unknown_flag: true
+}}
+"#
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = directory.join("candidate.conf");
+    let candidate_stderr_path = directory.join("candidate.err");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port),
+    )
+    .unwrap();
+    let candidate_lines = s84_run_log_server(
+        &candidate,
+        &candidate_config_path,
+        &candidate_stderr_path,
+        candidate_tcp_port,
+        candidate_monitor_port,
+    )
+    .await;
+    let expected = vec![
+        "Feature flags:",
+        "Configured:    js_ack_fc_v2 (opt-in), js_api_reply_v2 (opt-in), js_raft_delete_range (opt-out), js_snapshot_sources (opt-in)",
+        "Unsupported:   unknown_flag",
+    ];
+    assert_eq!(
+        candidate_lines, expected,
+        "candidate feature flags startup log mismatch"
+    );
+    let candidate_events = vec![json!({
+        "event": "feature_flag_startup_log",
+        "lines": candidate_lines,
+    })];
+
+    let reference_tcp_port = free_port();
+    let reference_monitor_port = free_port();
+    let reference_config_path = directory.join("reference.conf");
+    let reference_stderr_path = directory.join("reference.err");
+    std::fs::write(
+        &reference_config_path,
+        config_template(reference_tcp_port, reference_monitor_port),
+    )
+    .unwrap();
+    let reference_lines = s84_run_log_server(
+        &reference,
+        &reference_config_path,
+        &reference_stderr_path,
+        reference_tcp_port,
+        reference_monitor_port,
+    )
+    .await;
+    let reference_events = vec![json!({
+        "event": "feature_flag_startup_log",
+        "lines": reference_lines,
+    })];
+    assert_eq!(
+        candidate_events, reference_events,
+        "candidate feature flags startup log differs from nats-server v2.15.4"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s80_slow_consumer_log_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let mut events = Vec::new();
     let slow_stream = s68_slow_client(tcp_port, "s80-slow").await;

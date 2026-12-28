@@ -218,6 +218,49 @@ async fn termination_signal() {
     }
 }
 
+fn feature_flag_log_lines(flags: &std::collections::HashMap<String, bool>) -> Vec<String> {
+    if flags.is_empty() {
+        return Vec::new();
+    }
+    const DEFAULTS: [(&str, bool); 4] = [
+        ("js_ack_fc_v2", false),
+        ("js_api_reply_v2", false),
+        ("js_raft_delete_range", true),
+        ("js_snapshot_sources", false),
+    ];
+    let mut keys = flags.keys().collect::<Vec<_>>();
+    keys.sort();
+    let mut configured = Vec::new();
+    let mut unsupported = Vec::new();
+    for key in keys {
+        let enabled = flags[key];
+        let Some((_, default)) = DEFAULTS.iter().find(|(name, _)| *name == key.as_str()) else {
+            unsupported.push(key.clone());
+            continue;
+        };
+        let state = match (*default, enabled) {
+            (true, true) => "enabled",
+            (true, false) => "opt-out",
+            (false, true) => "opt-in",
+            (false, false) => "disabled",
+        };
+        configured.push(format!("{key} ({state})"));
+    }
+    let configured_text = if configured.is_empty() {
+        "none".to_owned()
+    } else {
+        configured.join(", ")
+    };
+    let mut lines = vec![
+        "  Feature flags:".to_owned(),
+        format!("    Configured:    {configured_text}"),
+    ];
+    if !unsupported.is_empty() {
+        lines.push(format!("    Unsupported:   {}", unsupported.join(", ")));
+    }
+    lines
+}
+
 #[tokio::main]
 async fn main() {
     let cli = Cli::parse();
@@ -228,6 +271,7 @@ async fn main() {
             std::process::exit(2);
         }
     };
+    let feature_flags = config.feature_flags.clone();
     let server = match Server::start(config).await {
         Ok(server) => server,
         Err(error) => {
@@ -242,6 +286,9 @@ async fn main() {
         "[INF] Listening for client connections on {}",
         server.local_addr()
     );
+    for line in feature_flag_log_lines(&feature_flags) {
+        eprintln!("[INF]{line}");
+    }
     eprintln!("[INF] Server is ready");
     termination_signal().await;
     eprintln!("[INF] Initiating shutdown");

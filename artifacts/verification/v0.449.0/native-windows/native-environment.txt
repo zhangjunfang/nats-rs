@@ -1,0 +1,16 @@
+native Windows only; no WSL/Kiri
+date: 2026-12-28 Asia/Shanghai
+rustc: 
+rustc 1.101.0 (4fe83d837 2026-12-22)
+cargo: 
+cargo 1.101.0 (6b5fa4792 2026-12-16)
+official reference: nats-server v2.15.4 Windows exe SHA256 11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29
+candidate: nats-rs v0.449.0 (protocol target 2.15.4)
+clean runtime TEMP/TMP: F:\DSH-code\.tmp\native-s84-runtime
+test command: NATS_RS_REFERENCE_BIN=... NATS_RS_CANDIDATE_BIN=F:\DSH-code\nats-rs\target\debug\nats-rs.exe cargo test --all-targets --locked -- --test-threads=2
+reference differential: tests/reference_differential.rs 288 + tests/websocket.rs 37 + tests/nkey_auth.rs 1 = 326, 947 normalized events
+Rust total: 484 passed / 0 failed (lib72 auth6 core15 governance8 jetstream20 monitoring17 nkey5 ref288 tls3 websocket50 main0)
+S84 feature flags startup log: src/main.rs feature_flag_log_lines; main() clones config.feature_flags and after Server::start before Server is ready prints [INF] Feature flags:, Configured with enabled/opt-out/opt-in/disabled classification, optional Unsupported; keys and unknown flags sorted; none when no supported configured keys; library Server::start does not log
+official differential test: tests/websocket.rs feature_flags_startup_log_matches_reference_nats_server (spawns official and candidate binaries, captures stderr, config four supported overrides plus unknown_flag=true; 1 normalized event with the three body lines matches; candidate expected lines asserted directly; test does not use async-nats client)
+S84 boundaries: CLI startup only (library Server::start does not write startup log), no reload logging; [INF] prefix vs official pid/date prefix not compared literally; only one non-empty configuration officially diffed; feature flag business semantics still not implemented; /varz.cpu still fixed 0; remaining P0/Connz/TLS/JWT/operator/multi-account/slow-consumer/JetStream gaps not implemented; not complete 1:1 and not 1.0
+local release build: cargo build --release --locked passed; nats-rs.exe --version = nats-rs 0.449.0; size = 4,235,776 bytes

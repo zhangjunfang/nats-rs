@@ -13,7 +13,7 @@ nats-rs 在 `ServerConfig` 增加 `feature_flags: HashMap<String, bool>`：配�
 `feature_flags` 映射，要求每个值为 `bool`（错误文本使用 Go 风格类型名），标志名
 小写化；未知标志保存在配置中但 `varz_json` 只覆盖四个已知默认键。`varz_json`
 先构造默认映射，再用 `config.feature_flags` 中受支持的键替换对应布尔值，未知键
-不输出。启动时上游的 `printFeatureFlags` 日志尚未实现。
+不输出。启动时上游的 `printFeatureFlags` 日志尚未实现（后续由 S84 补齐）。
 
 | 上游 | nats-rs |
 |---|---|
@@ -21,7 +21,7 @@ nats-rs 在 `ServerConfig` 增加 `feature_flags: HashMap<String, bool>`：配�
 | 值类型错误文本 `error parsing feature flag ... expected bool, got ...` | `go_config_type` 提供 string/int64/float64/bool/array/map 的 Go 风格类型名 |
 | `getMergedFeatureFlags()` 默认四项 + 受支持配置覆盖，未知忽略 | `varz_json` 默认 JSON 映射，按 `config.feature_flags` 中已存在键覆盖 |
 | `Varz.FeatureFlags` 输出合并映射 | `/varz.feature_flags` 输出四项布尔 |
-| `printFeatureFlags` 启动日志（含 unsupported 记录） | 未实现启动日志，仅配置解析与 `/varz` 投影 |
+| `printFeatureFlags` 启动日志（含 unsupported 记录） | S83 时未实现启动日志（后续由 S84 补齐），仅配置解析与 `/varz` 投影 |
 
 ## 1. 业务流程图
 
