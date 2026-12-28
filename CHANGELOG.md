@@ -6,6 +6,7 @@
 
 - **测试稳定性补丁（S65 closed-client，无生产代码变化）**：`tests/websocket.rs` 的 `closed_connz_scenario` ring-2 改为原始 TCP 客户端 `closed_connz_raw_ring2`：发送等价 CONNECT（`name=s65-ring-2`、`lang=rust`、`version=0.53.0`、user/pass、protocol=1、echo/headers/no_responders）、`SUB s65.ring.two 1`、`PUB` 6 字节 warmup 与 `PING`，读取 MSG/PONG 后直接关闭 TCP、不发送 UNSUB。避免 async-nats `Subscriber::drop` 先入队 UNSUB 再关闭连接造成的 closed-ring 订阅快照竞态（v0.450.0/v0.454.0 main CI 首轮曾因此失败，tag 运行通过）。
 - **验证**：定向 S65 连续 5 次通过；全量 **492 passed / 0 failed**（lib 75、WebSocket 55）；参考差分 **331/967**；89 场景/445 图；生产逻辑、事件内容与能力边界不变；fmt/clippy/release 构建通过，本机 release 二进制 `nats-rs 0.454.1`（4,257,792 字节）；证据 `artifacts/verification/v0.454.1/native-windows/`。
+- **托管CI核验**：v0.454.1 原生 Windows `main` run 52368097728、标签 `v0.454.1` run 52368107145 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S65 固定关闭时序及全部 492 项测试。
 
 ## [0.454.0] - 2026-12-28
 

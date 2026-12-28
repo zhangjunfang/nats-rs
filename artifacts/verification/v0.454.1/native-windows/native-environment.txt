@@ -14,4 +14,4 @@ v0.454.1 S65 test stability: ring-2 uses raw TCP closed_connz_raw_ring2 with equ
 targeted S65 differential repeated five times successfully; full suite passed on final source; fmt/clippy clean
 release boundary: test-only timing patch; all S89 and prior capability boundaries remain; not complete nats-server v2.15.4 1:1 and not 1.0
 local release build: cargo build --release --locked passed; nats-rs.exe --version = nats-rs 0.454.1; size = 4,257,792 bytes
-hosted CI: pending
+hosted CI: main run 52368097728 and tag v0.454.1 run 52368107145 both success; native Windows runner, no WSL/Kiri

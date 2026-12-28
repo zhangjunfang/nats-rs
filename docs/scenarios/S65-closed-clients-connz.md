@@ -160,7 +160,8 @@ sequenceDiagram
 - **测试稳定性（v0.454.1）**：ring-2 由 async-nats 改为原始 TCP
   `closed_connz_raw_ring2`，显式 CONNECT/SUB/PUB/PING 后直接关闭、不发送
   UNSUB，避免 `Subscriber::drop` 先入队 UNSUB 导致的订阅快照竞态；事件内容与
-  计数不变，定向连续运行通过。
+  计数不变，定向连续运行通过；托管 CI `main` run 52368097728 与标签
+  `v0.454.1` run 52368107145 均成功。
 - 原生 Windows 全量测试使用全新工作区干净 TEMP/TMP
   `F:\DSH-code\.tmp\native-s458-runtime`，无 WSL/Kiri；结果：Rust
   **458 passed / 0 failed**，参考差分 **307 passed / 0 failed，852 normalized

@@ -9,6 +9,7 @@
 - 背景：避免 async-nats `Subscriber::drop` 先入队 UNSUB 再关闭连接导致的 closed-ring 订阅快照竞态（v0.450.0/v0.454.0 main CI 首轮失败，tag 运行通过）。
 - 验证：S65 定向连续 5 次通过；全量 **492 passed / 0 failed**（lib 75、WebSocket 55）；参考差分 **331/967**；89 场景/445 图；证据 `artifacts/verification/v0.454.1/native-windows/`。
 - 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.454.1`（4,257,792 字节）。
+- 托管CI核验：原生 Windows `main` run 52368097728、标签 `v0.454.1` run 52368107145 均 `completed successfully`（无 WSL/Kiri）。
 - 边界：仅测试时序修复；生产逻辑、事件与能力边界不变；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.454.0（真实 stream/consumer/API 下的 `/varz.jetstream.stats` 官方差分，S89）

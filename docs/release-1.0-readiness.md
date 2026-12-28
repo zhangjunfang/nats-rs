@@ -10,6 +10,7 @@
 - **背景**：async-nats `Subscriber::drop` 会先把 UNSUB 入队再关闭连接；在托管 Windows runner 上，候选/官方可能收到不同顺序，导致 `closed_ring` 的订阅快照出现 `subscriptions=1` 与 `0` 的竞态。v0.450.0/v0.454.0 的 main CI 曾因此首轮失败（tag 运行通过），重跑成功。
 - **验证**：定向 S65 连续 5 次通过；全量 **492 passed / 0 failed**（lib 75、WebSocket 55）；参考差分 **331/967**；89 场景/445 图。原生 Windows 干净运行时 `F:\DSH-code\.tmp\native-s90-runtime`；证据 `artifacts/verification/v0.454.1/`。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.454.1`（4,257,792 字节）。
+- **托管CI**：`main` run 52368097728、标签 `v0.454.1` run 52368107145 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
 - **仍未达到 1.0**：本补丁仅修复测试时序；所有 S89 边界与其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口不变；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.454.0 状态更新：真实 stream/consumer/API 下的 `/varz.jetstream.stats` 官方差分（S89）
