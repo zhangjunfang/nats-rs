@@ -10,6 +10,7 @@
 - **验证**：新增 `tests/websocket.rs` `queue_group_stall_gate_matches_reference_nats_server`：复用 S75 慢客户端场景，慢客户端发送 `SUB slow workers 1`（单成员队列组）、发布 880×64KiB；3 个 normalized events 与官方 nats-server v2.15.4 Windows 进程一致：初始 stale/stall 计数 0；发布后 `stalled_clients>0`、慢消费者 `stalls>0`、pending 超 75%、`slow_consumers=0`；关闭后关闭记录 `stalls>0`。lib 保持 71、WebSocket 43→44、总 477、ref 320/928、78 场景/390 图。
 - **计数**：库单元保持 71；WebSocket 集成 43→44；总 Rust **477 passed / 0 failed**；参考差分 **320 passed / 0 failed，928 normalized events**（raw2 + official async-nats 318）；78 场景 / 390 图。原生 Windows 使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s477-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.443.0/`。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.443.0`（4,206,592 字节）。
+- **托管CI**：`main` run 52261441543、标签 `v0.443.0` run 52261449684 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
 - **仍未达到 1.0**：队列组官方差分只覆盖单成员；多成员组保存一次起点并复用，但计划与实际发布之间订阅/权限/发送队列变化时会回退随机或选择不同目标；preview 不预知 `tx.send` 失败；内部 `publish_internal_reply`/`deliver_js_message`、system/route/leaf/gateway 仍不执行等待；no_fast 内部丢弃未覆盖；其余慢消费者 P0（account slow stats、日志恢复、其他 listener）及 Connz 剩余字段未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.442.0 状态更新：Stale Connection 统计（S77）
