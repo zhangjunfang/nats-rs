@@ -168,6 +168,8 @@ sequenceDiagram
   `artifacts/verification/v0.440.0/native-windows/`。
 - 本机 fmt/clippy/release 构建通过；release 二进制 `nats-rs 0.440.0`
   （4,193,792 字节）。
+- 托管 CI 原生 Windows `main` run 52238180626、标签 `v0.440.0` run
+  52238187978 均 `completed successfully`（无 WSL/Kiri）。
 
 ## 7. 边界
 
@@ -179,7 +181,7 @@ sequenceDiagram
   attempted 全部写完”时也会关闭 gate，候选主要由 pending 回落到 `<75%` 或写循环
   结束时关闭，极端分批/内核缓冲差异下释放时机可能不同。
 - stall 等待在释放全局状态锁后、实际 `publish_client_message` 前执行，避免阻塞其他
-  客户端；这是候选并发架构下的等价子集，不保证与 Go 锁内等待在连接关闭竞态上逐
+  客户端；这是候选并发架构下的等价子集，不保证与 Go 锁内等待在连接关闭/退订竞态上逐
   指令相同。每次 2ms/5ms 与单 readLoop buffer 10ms 预算采用 tokio 计时。
 - 官方差分只比较 `stalls`/`stalled_clients` 是否非零、pending 是否超过 75% 与
   `slow_consumers=0`，不比较计时精度或具体停滞次数；未覆盖无任何 stall 时

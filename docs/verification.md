@@ -10,7 +10,8 @@
 - 环境：原生 Windows（rustc/cargo 1.101.0），无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s473-runtime`。
 - 结果：库单元 70、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 41、main 0；总 **473 passed / 0 failed**；参考差分 **317 passed / 0 failed，920 normalized events**（raw2 + official async-nats 315，S40–S325、S47–S75）。fmt/clippy/release build 通过。
 - 证据：`artifacts/verification/v0.440.0/native-windows/`（all-rust-tests、fmt、clippy、release-build、native-environment）；本机 release 二进制 `nats-rs 0.440.0`（4,193,792 字节）。
-- 边界：仅默认 CLIENT plain psub；未实现 `no_fast_producer_stall`、queue group 随机目标、JetStream 内部/ACK 或 system/route/leaf/gateway 投递 stall；等待在释放全局状态锁后、实际 publish 前执行，极端关闭竞态及分批 gate 释放时机可能与 Go 锁内等待不同；差分只比较计数零/非零、pending 超 75% 与 slow_consumers=0，不比较具体停滞次数或计时精度；其余慢消费者 P0 与 Connz 其余字段未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+- 托管CI核验：原生 Windows `main` run 52238180626、标签 `v0.440.0` run 52238187978 均 `completed successfully`（无 WSL/Kiri）。
+- 边界：仅默认 CLIENT plain psub；未实现 `no_fast_producer_stall`、queue group 随机目标、JetStream 内部/ACK 或 system/route/leaf/gateway 投递 stall；等待在释放全局状态锁后、实际 publish 前执行，关闭/退订竞态及分批 gate 释放时机可能与 Go 锁内等待不同；差分只比较计数零/非零、pending 超 75% 与 slow_consumers=0，不比较具体停滞次数或计时精度；其余慢消费者 P0 与 Connz 其余字段未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.439.0（Go RDN subject 字符串对齐，S74）
 

@@ -16,7 +16,7 @@
 - **目标**：实现默认 fast-producer stall 的 CLIENT plain psub 路径：75% outbound pending 阈值建立/释放 gate，producer 在投递前等待 2ms/5ms 且单 readLoop buffer 最多 10ms；慢消费者 `stalls` 与 `/varz.stalled_clients` 真实计数，`/connz` 开放/关闭记录投影非零 `stalls`。
 - **实现**：`ClientShared` 的 `stalls`/`stalled_clients`/`StallGate`（watch channel）；`send` 入队后建立 gate，`write_loop`/慢消费者关闭路径释放；`State::psub_stall_targets` 与 `stall_fast_producer` 在状态锁外等待；`ClosedClientRecord.stalls` 快照。
 - **验证**：新增 1 个 websocket 集成（max_pending=64MiB、max_payload=64KiB、write_deadline=60s；socket2 慢客户端停止读取；官方 async-nats 发送 880×64KiB；3 events：初始 varz、发布后 varz+open connz、关闭慢消费者后 closed connz，`stalls`/`stalled_clients` 零与非零、pending 超 75%、`slow_consumers=0` 与官方一致）和 1 个 lib 阈值单测；lib 69→70、WebSocket 40→41、总 473、ref 317/920、75 场景/375 图。
-- **边界**：仅默认 CLIENT plain psub；未实现 `no_fast_producer_stall`、队列组随机目标、JetStream 内部/ACK 或 system/route/leaf/gateway 投递的 stall；等待在释放全局状态锁后执行，极端关闭竞态与分批 gate 释放时机可能与 Go 锁内实现不同；差分只比较计数零/非零与阈值，不比较具体次数/计时精度；**1.0 未达到**。
+- **边界**：仅默认 CLIENT plain psub；未实现 `no_fast_producer_stall`、队列组随机目标、JetStream 内部/ACK 或 system/route/leaf/gateway 投递的 stall；等待在释放全局状态锁后执行，关闭/退订竞态与分批 gate 释放时机可能与 Go 锁内实现不同；差分只比较计数零/非零与阈值，不比较具体次数/计时精度；**1.0 未达到**。
 
 ### 里程碑（S74，Go RDN subject 字符串）
 
