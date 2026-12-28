@@ -3,6 +3,15 @@
 验证日期：2026-12-28（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.441.0（no_fast_producer_stall，S76）
+
+- 代码：`ServerConfig.no_fast_producer_stall` 默认 false，顶层严格布尔解析；`publish_with_responders`/`publish` 将配置作为 `drop_if_stalled` 传入 `State::deliver`，目标 `stall_snapshot()` 存在时在权限检查后返回 false，不构造/入队 frame、不增加 out 统计或 `stalls`/`stalled_clients`；队列组候选失败后继续下一成员。默认 false 路径保持 S75 的 plain psub 预检等待，true 路径跳过等待；`publish_internal_reply`/`deliver_js_message` 保持 false。
+- 测试：`tests/websocket.rs` 新增 `no_fast_producer_stall_matches_reference_nats_server`（复用 S75 慢客户端场景，额外 `no_fast_producer_stall: true`；3 events：初始 varz、发布后 varz+open connz、关闭慢消费者后 closed connz，与官方 nats-server v2.15.4 进程一致）；新增 lib 单测 `config::tests::no_fast_producer_stall_defaults_false_and_parses_boolean`。
+- 环境：原生 Windows（rustc/cargo 1.101.0），无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s475-runtime`。
+- 结果：库单元 71、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 42、main 0；总 **475 passed / 0 failed**；参考差分 **318 passed / 0 failed，923 normalized events**（raw2 + official async-nats 316，S40–S325、S47–S76）。fmt/clippy/release build 通过。
+- 证据：`artifacts/verification/v0.441.0/native-windows/`（all-rust-tests、fmt、clippy、release-build、native-environment）；本机 release 二进制 `nats-rs 0.441.0`（4,198,400 字节）。
+- 边界：丢弃路径覆盖 `publish_with_responders` 的 CLIENT 普通/JetStream 原始发布（含 psubs/qsubs）；默认等待模式仍只预检 plain psubs；内部 `publish_internal_reply`/`deliver_js_message`、system/route/leaf/gateway 不应用丢弃；官方差分只比较零/非零、pending 阈值与关闭记录，不比较具体交付字节/计时；其余慢消费者 P0 与 Connz 剩余字段未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.440.1（CI 测试稳定性，无生产代码变化）
 
 - 变更：`tests/websocket.rs` 的 `wait_closed_connz_total`、`wait_connz_names_and_total` 与 `maxconn_closed_scenario` deadline 10s→30s，仅扩大既有 S65/monitor 官方差分的等待窗口；`.github/workflows/ci.yml` 的失败 annotation 优先提取 `panicked at`/`assertion ... failed`/`test result: FAILED` 上下文。生产源码、事件内容与断言不变。S65 定向测试本地连续 8 次通过。
@@ -19,7 +28,7 @@
 - 结果：库单元 70、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 41、main 0；总 **473 passed / 0 failed**；参考差分 **317 passed / 0 failed，920 normalized events**（raw2 + official async-nats 315，S40–S325、S47–S75）。fmt/clippy/release build 通过。
 - 证据：`artifacts/verification/v0.440.0/native-windows/`（all-rust-tests、fmt、clippy、release-build、native-environment）；本机 release 二进制 `nats-rs 0.440.0`（4,193,792 字节）。
 - 托管CI核验：原生 Windows `main` run 52238180626、标签 `v0.440.0` run 52238187978 均 `completed successfully`（无 WSL/Kiri）。
-- 边界：仅默认 CLIENT plain psub；未实现 `no_fast_producer_stall`、queue group 随机目标、JetStream 内部/ACK 或 system/route/leaf/gateway 投递 stall；等待在释放全局状态锁后、实际 publish 前执行，关闭/退订竞态及分批 gate 释放时机可能与 Go 锁内等待不同；差分只比较计数零/非零、pending 超 75% 与 slow_consumers=0，不比较具体停滞次数或计时精度；其余慢消费者 P0 与 Connz 其余字段未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+- 边界：仅默认 CLIENT plain psub；S75 当时未实现 `no_fast_producer_stall`（后续由 S76 补齐）、queue group 随机目标、JetStream 内部/ACK 或 system/route/leaf/gateway 投递 stall；等待在释放全局状态锁后、实际 publish 前执行，关闭/退订竞态及分批 gate 释放时机可能与 Go 锁内等待不同；差分只比较计数零/非零、pending 超 75% 与 slow_consumers=0，不比较具体停滞次数或计时精度；其余慢消费者 P0 与 Connz 其余字段未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.439.0（Go RDN subject 字符串对齐，S74）
 

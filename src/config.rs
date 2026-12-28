@@ -439,6 +439,9 @@ pub struct ServerConfig {
     pub write_deadline: Duration,
     /// Upstream `write_timeout`: `default`, `close` or `retry`.
     pub write_timeout: WriteTimeoutPolicy,
+    /// Upstream `no_fast_producer_stall`: drop delivery to a stalled target
+    /// instead of blocking the producer.
+    pub no_fast_producer_stall: bool,
     pub max_control_line: usize,
     pub max_connect_line: usize,
     /// Mirrors upstream `MaxConn`: a negative value rejects every client.
@@ -485,6 +488,7 @@ impl Default for ServerConfig {
             max_pending: 64 * 1024 * 1024,
             write_deadline: Duration::from_secs(10),
             write_timeout: WriteTimeoutPolicy::Default,
+            no_fast_producer_stall: false,
             max_control_line: 4096,
             max_connect_line: 4096,
             max_connections: 64 * 1024,
@@ -1189,6 +1193,10 @@ impl ServerConfig {
                     };
                     self.write_timeout = policy;
                 }
+                "no_fast_producer_stall" => match value {
+                    Value::Bool(flag) => self.no_fast_producer_stall = *flag,
+                    _ => return Err("no_fast_producer_stall must be a boolean".into()),
+                },
                 "max_control_line" => {
                     self.max_control_line = expect_non_negative(value, key)?;
                 }
@@ -3119,5 +3127,25 @@ mod tests {
             .apply_config_text("websocket { port: 8080 authorization { password: \"ignored\" } }")
             .unwrap();
         assert!(!password_only.websocket.unwrap().auth_override());
+    }
+
+    #[test]
+    fn no_fast_producer_stall_defaults_false_and_parses_boolean() {
+        let mut config = ServerConfig::default();
+        assert!(!config.no_fast_producer_stall);
+        config
+            .apply_config_text("no_fast_producer_stall: true\n")
+            .unwrap();
+        assert!(config.no_fast_producer_stall);
+        config
+            .apply_config_text("no_fast_producer_stall: false\n")
+            .unwrap();
+        assert!(!config.no_fast_producer_stall);
+        assert_eq!(
+            config
+                .apply_config_text("no_fast_producer_stall: 1\n")
+                .unwrap_err(),
+            "no_fast_producer_stall must be a boolean"
+        );
     }
 }

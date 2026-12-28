@@ -1,0 +1,15 @@
+native Windows only; no WSL/Kiri
+date: 2026-12-28 Asia/Shanghai
+rustc: 
+rustc 1.101.0 (4fe83d837 2026-12-22)
+cargo: 
+cargo 1.101.0 (6b5fa4792 2026-12-16)
+official reference: nats-server v2.15.4 Windows exe SHA256 11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29
+candidate: nats-rs v0.441.0 (protocol target 2.15.4)
+clean runtime TEMP/TMP: F:\DSH-code\.tmp\native-s475-runtime
+test command: cargo test --all-targets --locked -- --test-threads=2
+reference differential: tests/reference_differential.rs 288 + tests/websocket.rs 29 + tests/nkey_auth.rs 1 = 318, 923 normalized events
+Rust total: 475 passed / 0 failed (lib71 auth6 core15 governance8 jetstream20 monitoring17 nkey5 ref288 tls3 websocket42 main0)
+S76 no_fast_producer_stall: ServerConfig.no_fast_producer_stall default false strict bool; publish_with_responders/publish pass drop_if_stalled to State::deliver; target stall_snapshot present returns false after permission check without frame/out stats/stalls; qsubs retry next candidate; true skips session psub precheck/stall wait; internal publish_internal_reply/deliver_js_message keep false
+S76 official differential: reuse S75 slow-client scenario with no_fast_producer_stall=true, max_payload=65536 max_pending=67108864 write_deadline=60s, socket2 slow client, 880x64KiB; 3 events (initial varz, after publish varz+open connz, closed slow connz) match official nats-server v2.15.4 Windows process: stalled_clients=0, slow consumer stalls absent/zero, slow_consumers=0, pending>75%, closed record stalls absent/zero
+scope: default S75 wait mode still only plain psub preflight; no_fast drop applies to publish_with_responders CLIENT normal/JetStream raw publishes including psubs/qsubs; internal publish_internal_reply/deliver_js_message and system/route/leaf/gateway not dropped; exact delivered bytes/timing normalized to zero/nonzero and pending threshold; other slow-consumer P0 and remaining Connz fields not implemented; not complete nats-server 1:1 and not 1.0

@@ -178,7 +178,7 @@ sequenceDiagram
 
 - 仅实现默认 stall：CLIENT producer 的普通 `PUB`/`HPUB` 对 plain subscription
   目标预检 gate；队列组目标的随机选择、JetStream 内部/ACK 投递、system/route/
-  leaf/gateway 触发的投递未纳入 stall 等待。`no_fast_producer_stall` 选项尚未解析，
+  leaf/gateway 触发的投递未纳入 stall 等待。S75 时 `no_fast_producer_stall` 选项尚未解析（后续由 S76 补齐），
   上游启用时“对停滞目标直接不交付”的行为未实现。
 - gate 打开/关闭按 75% 阈值与 pending 回落实现；上游 `flushOutbound` 在“本次
   attempted 全部写完”时也会关闭 gate，候选主要由 pending 回落到 `<75%` 或写循环

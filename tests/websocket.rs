@@ -7959,7 +7959,11 @@ async fn s75_wait_stalls(monitor_port: u16) -> Value {
     }
 }
 
-async fn s75_stall_gate_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+async fn s75_stall_gate_scenario(
+    tcp_port: u16,
+    monitor_port: u16,
+    expect_stalls: bool,
+) -> Vec<Value> {
     const MAX_PENDING: u64 = 67_108_864;
     let mut events = Vec::new();
     let initial = http_json(monitor_port, "/varz").await;
@@ -7983,7 +7987,11 @@ async fn s75_stall_gate_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value>
             .expect("S75 publisher publish");
     }
     let flush_ok = publisher.flush().await.is_ok();
-    let varz = s75_wait_stalls(monitor_port).await;
+    let varz = if expect_stalls {
+        s75_wait_stalls(monitor_port).await
+    } else {
+        http_json(monitor_port, "/varz").await
+    };
     let open = wait_connz_names_and_total(
         monitor_port,
         "/connz?auth=1&sort=cid",
@@ -8063,6 +8071,7 @@ authorization {{
     let candidate_events = s75_stall_gate_scenario(
         candidate.addr().port(),
         candidate.monitor_addr().unwrap().port(),
+        true,
     )
     .await;
     candidate.shutdown().await;
@@ -8099,7 +8108,7 @@ authorization {{
         wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
         wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
         reference_events =
-            s75_stall_gate_scenario(reference_tcp_port, reference_monitor_port).await;
+            s75_stall_gate_scenario(reference_tcp_port, reference_monitor_port, true).await;
         reference_servers.push(reference_server);
     }
     if reference.is_some() {
@@ -8109,6 +8118,107 @@ authorization {{
         );
     } else {
         eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping stall-gate reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn no_fast_producer_stall_matches_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!(
+            "no-fast-producer-stall-differential-{}",
+            std::process::id()
+        ));
+    std::fs::create_dir_all(&root).unwrap();
+    let directory = root.join("no_fast_stall");
+    std::fs::create_dir_all(&directory).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16| {
+        format!(
+            r#"host: "127.0.0.1"
+port: {tcp_port}
+http_port: {monitor_port}
+max_payload: 65536
+max_pending: 67108864
+write_deadline: "60s"
+no_fast_producer_stall: true
+authorization {{
+  users: [
+    {{ user: "slow", password: "slowpw" }}
+    {{ user: "pub", password: "pubpw" }}
+  ]
+}}
+"#
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = directory.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port),
+    )
+    .unwrap();
+    let mut candidate_config = ServerConfig::default();
+    candidate_config
+        .load_config_file(&candidate_config_path)
+        .unwrap();
+    assert!(candidate_config.no_fast_producer_stall);
+    let candidate = Server::start(candidate_config)
+        .await
+        .expect("start candidate S76 server");
+    let candidate_events = s75_stall_gate_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+        false,
+    )
+    .await;
+    candidate.shutdown().await;
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = directory.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: directory.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        reference_events =
+            s75_stall_gate_scenario(reference_tcp_port, reference_monitor_port, false).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate no_fast_producer_stall behavior differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping no_fast_producer_stall diff");
     }
     drop(reference_servers);
     let _ = std::fs::remove_dir_all(&root);

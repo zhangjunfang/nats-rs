@@ -1,8 +1,16 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-28（Asia/Shanghai）
-评估基线：`nats-rs v0.440.1`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.441.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.441.0 状态更新：no_fast_producer_stall（S76）
+
+- **已实现**：`ServerConfig.no_fast_producer_stall` 默认 false 并严格解析顶层布尔值；`publish_with_responders` 将配置作为 `drop_if_stalled` 传给 `State::deliver`，目标 `stall_snapshot()` 存在时在权限检查后返回 false，不构造/入队 frame、不增加 out 统计、订阅 delivered、慢消费者 `stalls` 或服务端 `stalled_clients`；队列组丢弃后继续尝试下一候选。默认 false 仍执行 S75 plain psub 预检等待，true 时跳过等待；`publish_internal_reply`/`deliver_js_message` 等内部投递不应用丢弃。
+- **验证**：新增 `tests/websocket.rs` `no_fast_producer_stall_matches_reference_nats_server`：复用 S75 慢客户端场景（max_payload=65536、max_pending=67108864、write_deadline=60s、socket2 接收缓冲 128、880×64KiB），额外配置 `no_fast_producer_stall: true`；3 个 normalized events（初始 varz、发布后 varz+open connz、关闭慢消费者后 closed connz）与官方 nats-server v2.15.4 Windows 进程一致：`stalled_clients=0`、慢消费者 `stalls` 零/缺失、`slow_consumers=0`、pending 超 75%，关闭记录无 stalls。新增 lib 单测验证默认/true/false/非布尔报错。
+- **计数**：库单元 70→71；WebSocket 集成 41→42；总 Rust **475 passed / 0 failed**；参考差分 **318 passed / 0 failed，923 normalized events**（raw2 + official async-nats 316）；76 场景 / 380 图。原生 Windows 使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s475-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.441.0/`。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.441.0`（4,198,400 字节）。
+- **仍未达到 1.0**：丢弃路径覆盖 `publish_with_responders` 的 CLIENT 普通/JetStream 原始发布（含 psubs/qsubs），默认等待模式仍只预检 plain psubs；内部 `publish_internal_reply`/`deliver_js_message` 与 system/route/leaf/gateway 投递不应用丢弃；官方差分只比较零/非零、pending 阈值与关闭记录，不比较具体交付字节/计时；其余慢消费者 P0（account slow stats、其他 listener、日志恢复）及 Connz 剩余字段未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.440.1 状态更新：CI 测试稳定性（无生产代码变化）
 
@@ -19,7 +27,7 @@
 - **计数**：库单元 69→70；WebSocket 集成 40→41；总 Rust **473 passed / 0 failed**；参考差分 **317 passed / 0 failed，920 normalized events**（raw2 + official async-nats 315）；75 场景 / 375 图。原生 Windows 使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s473-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.440.0/`。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.440.0`（4,193,792 字节）。
 - **托管CI**：`main` run 52238180626、标签 `v0.440.0` run 52238187978 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
-- **仍未达到 1.0**：仅默认 stall 的 CLIENT plain psub 路径；未实现 `no_fast_producer_stall`、队列组随机目标、JetStream 内部/ACK、system/route/leaf/gateway 投递 stall；等待在释放全局状态锁后、实际 publish 前执行，关闭/退订竞态及分批 gate 释放时机可能与 Go 锁内等待不同；官方差分只比较计数零/非零、pending 超 75% 与 slow_consumers=0，不比较具体停滞次数或计时精度；其余慢消费者 P0（account slow stats、其他 listener、日志恢复）及 Connz 其余字段未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+- **仍未达到 1.0**：仅默认 stall 的 CLIENT plain psub 路径；S75 当时未实现 `no_fast_producer_stall`（后续由 S76 补齐）、队列组随机目标、JetStream 内部/ACK、system/route/leaf/gateway 投递 stall；等待在释放全局状态锁后、实际 publish 前执行，关闭/退订竞态及分批 gate 释放时机可能与 Go 锁内等待不同；官方差分只比较计数零/非零、pending 超 75% 与 slow_consumers=0，不比较具体停滞次数或计时精度；其余慢消费者 P0（account slow stats、其他 listener、日志恢复）及 Connz 其余字段未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.439.0 状态更新：Go RDN subject 字符串对齐（S74）
 

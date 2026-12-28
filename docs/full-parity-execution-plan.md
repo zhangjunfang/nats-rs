@@ -2,22 +2,29 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.440.1）
+## 已验证基线（v0.441.0）
 
-- Rust 测试 **473** 通过；参考差分 **317** 测试 / **920** normalized events；官方 async-nats harness **315** 个，S40–S325、S47–S75。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
+- Rust 测试 **475** 通过；参考差分 **318** 测试 / **923** normalized events；官方 async-nats harness **316** 个，S40–S325、S47–S76。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
 - 官方 reference 固定 nats-server v2.15.4 Windows 原生 exe，SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`。
-- 原生 Windows 干净证据在 `artifacts/verification/v0.440.1/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s473-runtime`；无 WSL/Kiri）。
+- 原生 Windows 干净证据在 `artifacts/verification/v0.441.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s475-runtime`；无 WSL/Kiri）。
 - v0.440.1 仅扩大 S65/monitor 差分等待窗口（10s→30s）并改进 CI 失败注解提取，生产代码、测试事件与计数不变；用于修复托管 Windows runner 上 S65 既有测试偶发超时。
 - v0.413.1 仅修复 v0.413.0 托管 CI 暴露的既有 background push 持久化测试竞态（ack_wait 250ms→2s，快照轮询上限 10s→15s），生产代码不变；能力边界与 S48 里程碑相同。
 
 - v0.435.1 仅扩大既有 `allow_responses_permissions_match_reference_nats_server` 差分的 request_timeout、订阅/发布违规事件和观察等待窗口，事件内容与生产代码不变，用于消除托管 runner 时序抖动；能力边界与 S70 相同。
+
+### 里程碑（S76，no_fast_producer_stall）
+
+- **目标**：实现上游顶层 `no_fast_producer_stall` 布尔选项。启用时对已有 stall gate 的目标不等待、不入队并返回 false，不增加慢消费者 `stalls`/服务端 `stalled_clients`；队列组继续尝试下一候选。默认 false 保持 S75 等待逻辑。
+- **实现**：`ServerConfig.no_fast_producer_stall`（默认 false，严格布尔解析）；`publish_with_responders` 的 `drop_if_stalled` 参数；`State::deliver` 在权限检查后检查 `target.stall_snapshot()` 并提前返回；CLIENT 普通/JetStream 原始消息发布传入配置；true 时 session 跳过 `psub_stall_targets`/`stall_fast_producer`；内部投递保持 false。
+- **验证**：新增 1 个 websocket 集成（复用 S75 慢客户端场景，额外配置 no_fast_producer_stall=true；3 events 与官方 nats-server v2.15.4 进程一致：stalled_clients/stalls 保持零、pending 超 75%、slow_consumers=0、关闭记录无 stalls）和 1 个 lib 配置解析单测；lib 70→71、WebSocket 41→42、总 475、ref 318/923、76 场景/380 图。
+- **边界**：丢弃路径覆盖 `publish_with_responders` 的 CLIENT 普通/JetStream 原始发布（含 psubs/qsubs）；默认等待模式仍只预检 plain psubs；内部 `publish_internal_reply`/`deliver_js_message`、system/route/leaf/gateway 不应用丢弃；官方差分只比较零/非零、pending 阈值与关闭记录，不比较具体交付字节/计时；**1.0 未达到**。
 
 ### 里程碑（S75，Fast producer stall gate）
 
 - **目标**：实现默认 fast-producer stall 的 CLIENT plain psub 路径：75% outbound pending 阈值建立/释放 gate，producer 在投递前等待 2ms/5ms 且单 readLoop buffer 最多 10ms；慢消费者 `stalls` 与 `/varz.stalled_clients` 真实计数，`/connz` 开放/关闭记录投影非零 `stalls`。
 - **实现**：`ClientShared` 的 `stalls`/`stalled_clients`/`StallGate`（watch channel）；`send` 入队后建立 gate，`write_loop`/慢消费者关闭路径释放；`State::psub_stall_targets` 与 `stall_fast_producer` 在状态锁外等待；`ClosedClientRecord.stalls` 快照。
 - **验证**：新增 1 个 websocket 集成（max_pending=64MiB、max_payload=64KiB、write_deadline=60s；socket2 慢客户端停止读取；官方 async-nats 发送 880×64KiB；3 events：初始 varz、发布后 varz+open connz、关闭慢消费者后 closed connz，`stalls`/`stalled_clients` 零与非零、pending 超 75%、`slow_consumers=0` 与官方一致）和 1 个 lib 阈值单测；lib 69→70、WebSocket 40→41、总 473、ref 317/920、75 场景/375 图。
-- **边界**：仅默认 CLIENT plain psub；未实现 `no_fast_producer_stall`、队列组随机目标、JetStream 内部/ACK 或 system/route/leaf/gateway 投递的 stall；等待在释放全局状态锁后执行，关闭/退订竞态与分批 gate 释放时机可能与 Go 锁内实现不同；差分只比较计数零/非零与阈值，不比较具体次数/计时精度；**1.0 未达到**。
+- **边界**：仅默认 CLIENT plain psub；S75 当时未实现 `no_fast_producer_stall`（后续由 S76 补齐）、队列组随机目标、JetStream 内部/ACK 或 system/route/leaf/gateway 投递的 stall；等待在释放全局状态锁后执行，关闭/退订竞态与分批 gate 释放时机可能与 Go 锁内实现不同；差分只比较计数零/非零与阈值，不比较具体次数/计时精度；**1.0 未达到**。
 
 ### 里程碑（S74，Go RDN subject 字符串）
 

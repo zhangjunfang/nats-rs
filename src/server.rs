@@ -3073,11 +3073,13 @@ async fn run_client_session(
                     );
                     continue 'session;
                 }
-                let stall_targets = {
-                    let state = lock_state(&shared.state);
-                    state.psub_stall_targets(&client, &subject)
-                };
-                stall_fast_producer(stall_targets, &mut stall_elapsed).await;
+                if !shared.config.no_fast_producer_stall {
+                    let stall_targets = {
+                        let state = lock_state(&shared.state);
+                        state.psub_stall_targets(&client, &subject)
+                    };
+                    stall_fast_producer(stall_targets, &mut stall_elapsed).await;
+                }
                 let verbose = client.verbose.load(Ordering::Relaxed);
                 let mut state = lock_state(&shared.state);
                 if verbose {
@@ -3162,11 +3164,13 @@ async fn run_client_session(
                     );
                     continue 'session;
                 }
-                let stall_targets = {
-                    let state = lock_state(&shared.state);
-                    state.psub_stall_targets(&client, &subject)
-                };
-                stall_fast_producer(stall_targets, &mut stall_elapsed).await;
+                if !shared.config.no_fast_producer_stall {
+                    let stall_targets = {
+                        let state = lock_state(&shared.state);
+                        state.psub_stall_targets(&client, &subject)
+                    };
+                    stall_fast_producer(stall_targets, &mut stall_elapsed).await;
+                }
                 let verbose = client.verbose.load(Ordering::Relaxed);
                 let mut state = lock_state(&shared.state);
                 if verbose {
@@ -3450,6 +3454,7 @@ impl State {
         reply: Option<&str>,
         headers: Option<&[u8]>,
         payload: &[u8],
+        drop_if_stalled: bool,
     ) -> bool {
         let Some(subscription) = self.subs.get(&sub_id).cloned() else {
             return false;
@@ -3465,6 +3470,9 @@ impl State {
             .permissions_snapshot()
             .denies_delivery_with_queue(subject, subscription.queue.as_deref())
         {
+            return false;
+        }
+        if drop_if_stalled && target.stall_snapshot().is_some() {
             return false;
         }
         let frame = build_frame(
@@ -3511,10 +3519,20 @@ impl State {
         reply: Option<&str>,
         headers: Option<&[u8]>,
         payload: &[u8],
+        drop_if_stalled: bool,
     ) -> bool {
-        self.publish_with_responders(sender, subject, reply, headers, payload, true)
+        self.publish_with_responders(
+            sender,
+            subject,
+            reply,
+            headers,
+            payload,
+            true,
+            drop_if_stalled,
+        )
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn publish_with_responders(
         &mut self,
         sender: &Arc<ClientShared>,
@@ -3523,6 +3541,7 @@ impl State {
         headers: Option<&[u8]>,
         payload: &[u8],
         allow_no_responders: bool,
+        drop_if_stalled: bool,
     ) -> bool {
         // Upstream `processInboundClientMsg` first consults the per-client L1
         // map `c.in.results`, keyed by literal subject and guarded by the
@@ -3562,7 +3581,7 @@ impl State {
             if subscription.client_id == sender.id && !sender.echo.load(Ordering::Relaxed) {
                 continue;
             }
-            if self.deliver(sub_id, subject, reply, headers, payload) {
+            if self.deliver(sub_id, subject, reply, headers, payload, drop_if_stalled) {
                 did_deliver = true;
             }
         }
@@ -3583,7 +3602,7 @@ impl State {
                 if subscription.client_id == sender.id && !sender.echo.load(Ordering::Relaxed) {
                     continue;
                 }
-                if self.deliver(sub_id, subject, reply, headers, payload) {
+                if self.deliver(sub_id, subject, reply, headers, payload, drop_if_stalled) {
                     did_deliver = true;
                     break;
                 }
@@ -3618,13 +3637,13 @@ impl State {
         let result = self.sublist.match_subject(subject);
         let mut delivered = false;
         for sub_id in result.psubs {
-            if self.deliver(sub_id, subject, reply, headers, payload) {
+            if self.deliver(sub_id, subject, reply, headers, payload, false) {
                 delivered = true;
             }
         }
         for group in result.qsubs {
             if let Some(sub_id) = group.first().copied() {
-                if self.deliver(sub_id, subject, reply, headers, payload) {
+                if self.deliver(sub_id, subject, reply, headers, payload, false) {
                     delivered = true;
                 }
             }
@@ -3643,7 +3662,7 @@ impl State {
         let result = self.sublist.match_subject(inbox);
         let mut delivered = false;
         for sub_id in result.psubs {
-            if self.deliver(sub_id, subject, Some(reply), headers, payload) {
+            if self.deliver(sub_id, subject, Some(reply), headers, payload, false) {
                 delivered = true;
             }
         }
@@ -3659,7 +3678,7 @@ impl State {
             let start = fastrand::usize(..group.len());
             for offset in 0..group.len() {
                 let sub_id = group[(start + offset) % group.len()];
-                if self.deliver(sub_id, subject, Some(reply), headers, payload) {
+                if self.deliver(sub_id, subject, Some(reply), headers, payload, false) {
                     delivered = true;
                     break;
                 }
@@ -9361,7 +9380,15 @@ fn publish_client_message(
             }
         }
         if let Some((stream, seq)) = state.js_store_message(subject, headers, payload) {
-            state.publish_with_responders(client, subject, reply, headers, payload, false);
+            state.publish_with_responders(
+                client,
+                subject,
+                reply,
+                headers,
+                payload,
+                false,
+                shared.config.no_fast_producer_stall,
+            );
             js_push_new_messages(state, &stream, subject);
             js_service_pull_waiters_for_stream(state, &stream);
             if let Some(reply) = reply.filter(|value| !value.is_empty()) {
@@ -9372,7 +9399,14 @@ fn publish_client_message(
             return;
         }
     }
-    state.publish(client, subject, reply, headers, payload);
+    state.publish(
+        client,
+        subject,
+        reply,
+        headers,
+        payload,
+        shared.config.no_fast_producer_stall,
+    );
 }
 
 async fn monitor_loop(
