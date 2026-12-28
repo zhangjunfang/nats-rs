@@ -10,6 +10,7 @@
 - **验证**：新增 lib 单测 `jetstream_enablement_and_store_dir_forms_parse`；新增 websocket 官方差分 `jetstream_config_file_enablement_and_store_dir_match_reference_nats_server`（候选以 `load_config_file` 加载配置，官方进程以配置文件加载等价映射；3 变体：map store_dir、顶层 store_dir+字符串 enabled、map enabled=false；每个变体 2 个 normalized events，含官方 async-nats 客户端连接；store_dir 归一化，共 6 events 全一致）。S85/S86 官方进程测试在 TCP readiness 探测后等待 `/varz.connections=0`。
 - **计数**：库单元 73；WebSocket 集成 52；总 Rust **487 passed / 0 failed**；参考差分 **328 passed / 0 failed，955 normalized events**（official async-nats 325 + raw/进程 3）；86 场景 / 430 图。原生 Windows 使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s86-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.451.0/`。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.451.0`（4,247,040 字节）。
+- **托管CI**：`main` run 52340159593、标签 `v0.451.0` run 52340171718 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
 - **仍未达到 1.0**：仅实现启用语义与 store_dir；map 的 strict/sync/max_memory_store/max_file_store/domain/limits/加密/TPM/unique_tag 等未实现；无 include/变量/热重载；默认临时 store_dir 未做官方差分；`/jsz` max 仍为 0；`/varz.cpu` 仍固定 0；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.450.0 状态更新：启用 JetStream 时的 `/varz.jetstream` 投影（S85）

@@ -15,4 +15,4 @@ S86 tests: lib jetstream_enablement_and_store_dir_forms_parse; websocket jetstre
 S85/S86 official process tests wait for /varz.connections==0 after TCP readiness probing to stabilize initial events
 release boundary: only enablement/store_dir; map strict/sync/max_memory_store/max_file_store/domain/limits/encryption/TPM/unique_tag unsupported; no include/variables/reload; default temporary store_dir not differentially tested; /jsz max_memory/max_storage remain 0; /varz.cpu remains 0; not complete nats-server v2.15.4 1:1 and not 1.0
 local release build: cargo build --release --locked passed; nats-rs.exe --version = nats-rs 0.451.0; size = 4,247,040 bytes
-hosted CI: pending
+hosted CI: main run 52340159593 and tag v0.451.0 run 52340171718 both success; native Windows runner, no WSL/Kiri
