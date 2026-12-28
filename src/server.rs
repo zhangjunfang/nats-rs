@@ -9445,45 +9445,54 @@ fn publish_client_message(
                         }
                     }
                 };
-            let rejection: Option<(i64, i64, String)> =
-                if max_msg_size >= 0 && payload.len() as i64 > max_msg_size {
-                    Some((
-                        400,
-                        10054,
-                        "message size exceeds maximum allowed".to_owned(),
-                    ))
-                } else if let Some(rejection) = rollup_rejection {
-                    Some(rejection)
-                } else if discard == "new"
-                    && discard_new_per_subject
-                    && subject_at_limit
-                    && js_header_value(headers, "Nats-Rollup").is_none_or(str::is_empty)
-                {
-                    Some((
-                        503,
-                        10077,
-                        "maximum messages per subject exceeded".to_owned(),
-                    ))
-                } else if discard == "new"
-                    && max_msgs >= 0
-                    && message_count >= max_msgs
-                    && !subject_at_limit
-                {
-                    Some((503, 10077, "maximum messages exceeded".to_owned()))
-                } else if discard == "new"
-                    && max_bytes >= 0
-                    && messages_bytes
-                        .saturating_add(js_storage_record_size(&storage, subject, headers, payload))
-                        > max_bytes as u64
-                    && (!subject_at_limit
-                        || oldest_subject_record_size.is_none_or(|old_size| {
-                            old_size < js_storage_record_size(&storage, subject, headers, payload)
-                        }))
-                {
-                    Some((503, 10077, "maximum bytes exceeded".to_owned()))
-                } else {
-                    None
-                };
+            let header_len = headers.map_or(0usize, <[u8]>::len);
+            let rejection: Option<(i64, i64, String)> = if max_msg_size >= 0
+                && (header_len as u64 > max_msg_size as u64
+                    || payload.len() as u64 > max_msg_size as u64 - header_len as u64)
+            {
+                Some((
+                    400,
+                    10054,
+                    "message size exceeds maximum allowed".to_owned(),
+                ))
+            } else if header_len > usize::from(u16::MAX) {
+                Some((
+                    400,
+                    10097,
+                    "header size exceeds maximum allowed of 64k".to_owned(),
+                ))
+            } else if let Some(rejection) = rollup_rejection {
+                Some(rejection)
+            } else if discard == "new"
+                && discard_new_per_subject
+                && subject_at_limit
+                && js_header_value(headers, "Nats-Rollup").is_none_or(str::is_empty)
+            {
+                Some((
+                    503,
+                    10077,
+                    "maximum messages per subject exceeded".to_owned(),
+                ))
+            } else if discard == "new"
+                && max_msgs >= 0
+                && message_count >= max_msgs
+                && !subject_at_limit
+            {
+                Some((503, 10077, "maximum messages exceeded".to_owned()))
+            } else if discard == "new"
+                && max_bytes >= 0
+                && messages_bytes
+                    .saturating_add(js_storage_record_size(&storage, subject, headers, payload))
+                    > max_bytes as u64
+                && (!subject_at_limit
+                    || oldest_subject_record_size.is_none_or(|old_size| {
+                        old_size < js_storage_record_size(&storage, subject, headers, payload)
+                    }))
+            {
+                Some((503, 10077, "maximum bytes exceeded".to_owned()))
+            } else {
+                None
+            };
             if let Some((code, err_code, description)) = rejection {
                 if let Some(reply) = reply.filter(|value| !value.is_empty()) {
                     let ack = serde_json::json!({

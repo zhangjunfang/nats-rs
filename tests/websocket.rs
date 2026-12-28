@@ -10971,6 +10971,243 @@ async fn jetstream_default_max_consumers_limit_matches_reference_nats_server() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+async fn s93_publish_outcome(
+    jetstream: &async_nats::jetstream::Context,
+    subject: &str,
+    headers: Option<async_nats::HeaderMap>,
+    payload: &[u8],
+) -> Value {
+    let bytes = Bytes::copy_from_slice(payload);
+    let pending = match headers {
+        Some(headers) => {
+            jetstream
+                .publish_with_headers(subject.to_owned(), headers, bytes)
+                .await
+        }
+        None => jetstream.publish(subject.to_owned(), bytes).await,
+    };
+    match pending {
+        Ok(ack) => match ack.await {
+            Ok(ack) => json!({"ok": true, "seq": ack.sequence, "error": ""}),
+            Err(error) => json!({"ok": false, "seq": 0, "error": error.to_string()}),
+        },
+        Err(error) => json!({"ok": false, "seq": 0, "error": format!("publish: {error}")}),
+    }
+}
+
+async fn s93_stream_message_size_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let _ = monitor_port;
+    let client = async_nats::ConnectOptions::new()
+        .name("s93-size")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S93 client connects");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let mut stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "S93".to_owned(),
+            subjects: vec!["s93.>".to_owned()],
+            max_message_size: 20,
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S93 create stream with max_message_size=20");
+    let mut short_headers = async_nats::HeaderMap::new();
+    short_headers.insert("X-K", "v");
+    let mut long_headers = async_nats::HeaderMap::new();
+    long_headers.insert("X-Long", "1234567890");
+    let plain_at_limit = s93_publish_outcome(&jetstream, "s93.plain", None, &[b'x'; 20]).await;
+    let plain_over_limit = s93_publish_outcome(&jetstream, "s93.plain", None, &[b'x'; 21]).await;
+    let header_empty_at_limit =
+        s93_publish_outcome(&jetstream, "s93.header", Some(short_headers.clone()), &[]).await;
+    let header_payload_over_limit =
+        s93_publish_outcome(&jetstream, "s93.header", Some(short_headers), b"x").await;
+    let header_only_over_limit =
+        s93_publish_outcome(&jetstream, "s93.header", Some(long_headers), &[]).await;
+    let info = stream
+        .info()
+        .await
+        .expect("official async-nats S93 stream info");
+    let mut events = vec![json!({
+        "event": "max_message_size_with_headers",
+        "max_message_size": 20,
+        "plain_at_limit": plain_at_limit,
+        "plain_over_limit": plain_over_limit,
+        "header_empty_at_limit": header_empty_at_limit,
+        "header_payload_over_limit": header_payload_over_limit,
+        "header_only_over_limit": header_only_over_limit,
+        "state": {
+            "messages": info.state.messages,
+            "first_seq": info.state.first_sequence,
+            "last_seq": info.state.last_sequence,
+        },
+    })];
+
+    let mut header_stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "S93H".to_owned(),
+            subjects: vec!["s93h.>".to_owned()],
+            max_message_size: -1,
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S93 create header limit stream");
+    let mut at_limit_headers = async_nats::HeaderMap::new();
+    at_limit_headers.insert("X", "a".repeat(65_518));
+    let mut over_limit_headers = async_nats::HeaderMap::new();
+    over_limit_headers.insert("X", "a".repeat(65_519));
+    let header_at_limit =
+        s93_publish_outcome(&jetstream, "s93h.at", Some(at_limit_headers), &[]).await;
+    let header_over_limit =
+        s93_publish_outcome(&jetstream, "s93h.over", Some(over_limit_headers), &[]).await;
+    let info = header_stream
+        .info()
+        .await
+        .expect("official async-nats S93 header stream info");
+    events.push(json!({
+        "event": "max_header_size",
+        "header_at_limit": header_at_limit,
+        "header_over_limit": header_over_limit,
+        "state": {
+            "messages": info.state.messages,
+            "first_seq": info.state.first_sequence,
+            "last_seq": info.state.last_sequence,
+        },
+    }));
+    drop(stream);
+    drop(header_stream);
+    drop(client);
+    events
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn jetstream_stream_message_and_header_size_limits_match_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-stream-size-limit-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S93 message size limit server");
+    let candidate_events = s93_stream_message_size_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+    assert_eq!(candidate_events[0]["plain_at_limit"]["seq"], json!(1));
+    assert_eq!(candidate_events[0]["plain_over_limit"]["ok"], json!(false));
+    assert!(
+        candidate_events[0]["plain_over_limit"]["error"]
+            .as_str()
+            .unwrap()
+            .contains("message size exceeds maximum allowed")
+    );
+    assert_eq!(
+        candidate_events[0]["header_empty_at_limit"]["seq"],
+        json!(2)
+    );
+    assert_eq!(
+        candidate_events[0]["header_payload_over_limit"]["ok"],
+        json!(false)
+    );
+    assert!(
+        candidate_events[0]["header_payload_over_limit"]["error"]
+            .as_str()
+            .unwrap()
+            .contains("10054")
+    );
+    assert_eq!(
+        candidate_events[0]["header_only_over_limit"]["ok"],
+        json!(false)
+    );
+    assert_eq!(
+        candidate_events[0]["state"],
+        json!({"messages": 2, "first_seq": 1, "last_seq": 2})
+    );
+    assert_eq!(candidate_events[1]["header_at_limit"]["seq"], json!(1));
+    assert_eq!(candidate_events[1]["header_over_limit"]["ok"], json!(false));
+    assert!(
+        candidate_events[1]["header_over_limit"]["error"]
+            .as_str()
+            .unwrap()
+            .contains("header size exceeds maximum allowed of 64k")
+    );
+    assert_eq!(
+        candidate_events[1]["state"],
+        json!({"messages": 1, "first_seq": 1, "last_seq": 1})
+    );
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S93");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s93_stream_message_size_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate stream message/header size limits differ from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping stream size limit reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s80_slow_consumer_log_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let mut events = Vec::new();
     let slow_stream = s68_slow_client(tcp_port, "s80-slow").await;

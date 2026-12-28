@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.458.0] - 2026-12-29
+
+- **补齐 JetStream stream `max_msg_size` 包含 headers 与 64KiB header 上限（S93）**：`publish_client_message` 的 stream 预检查取 HPUB `header_len = headers.len()`；`max_msg_size >= 0` 时按上游逻辑检查 `len(hdr) > max` 或 `len(msg) > max - len(hdr)`，返回 400/10054/"message size exceeds maximum allowed"；`header_len > u16::MAX`（65535）返回 400/10097/"header size exceeds maximum allowed of 64k"；错误回复后不存储、不推进 stream seq。
+- **验证**：新增 websocket 官方差分 `jetstream_stream_message_and_header_size_limits_match_reference_nats_server`（S93 max_msg_size=20：纯 payload 20B 接受/21B 10054、`X-K: v` 20B header 空 payload 接受/加 1B payload 合计 21B 10054、`X-Long: 1234567890` header-only 10054、状态 messages2/first1/last2；S93H 默认 max_msg_size=-1：header 65535B 接受/65536B 10097、状态 messages1；2 events 与官方一致）。lib 保持 75、WebSocket 58→59、总 Rust **496 passed / 0 failed**；参考差分 **335 passed / 0 failed，974 normalized events**（official async-nats 332 + raw3，S40–S325、S47–S93）；93 场景 / 465 图。证据 `artifacts/verification/v0.458.0/native-windows/`。本机 fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.458.0`（4,254,208 字节）。
+- **边界**：仅单账户普通客户端 PUB/HPUB 预检查；未覆盖 sourced/mirror、集群提议、atomic batch、Nats-Request-Info 剥离、headers 状态行规范化或其他 limits；其他 JetStream 业务、`/varz.cpu`（仍固定 0）及 P0/Connz/TLS/JWT/operator/多账户/慢消费者缺口未完成；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.457.0] - 2026-12-28
 
 - **新增 JetStream `default_max_consumers` / stream `max_consumers` 限额执行（S92）**：`handle_js_api` 的 CONSUMER.CREATE / CONSUMER.DURABLE.CREATE 新消费者插入路径检查有效上限：stream `max_consumers>0` 优先，否则 `default_max_consumers>0`，否则 -1 不限；达到上限返回 consumer_create_response error code=400、err_code=10026、description="maximum consumers limit reached"；已有同名消费者继续走既有幂等/更新返回路径。
