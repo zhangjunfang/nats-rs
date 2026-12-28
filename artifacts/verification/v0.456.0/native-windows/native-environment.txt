@@ -14,4 +14,4 @@ S91 jsz config: jsz_json resolves max_memory from explicit non-negative jetstrea
 S91 tests: websocket jsz_config_limits_match_reference_nats_server uses candidate load_config_file and official config file with overrides/defaults variants, one event each after official async-nats connection, normalizes store_dir and compares full /jsz.config plus limits; monitoring jsz pristine test now sets max 123456789/987654321 and expects compress_ok true
 release boundary: only /jsz.config and limits projection; domain/strict/compress_ok are projections only, limits not enforced; file content remains custom JSON snapshot; /varz.cpu remains 0; not complete nats-server v2.15.4 1:1 and not 1.0
 local release build: cargo build --release --locked passed; nats-rs.exe --version = nats-rs 0.456.0; size = 4,254,208 bytes
-hosted CI: pending
+hosted CI: main run 52381031531 and tag v0.456.0 run 52381041943 both success; native Windows runner, no WSL/Kiri

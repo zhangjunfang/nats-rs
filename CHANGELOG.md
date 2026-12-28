@@ -7,6 +7,7 @@
 - **新增 `/jsz.config` 的 max_memory/max_storage 与运行时配置官方差分（S91）**：`jsz_json` 的 config 改用与 `/varz.jetstream.config` 相同的解析：`max_memory` 显式非负覆盖或动态物理内存默认，`max_storage` 显式非负覆盖或 1TiB；复用 S87 strict/sync/always/domain/compress_ok 与 S88 limits 投影；`/jsz` 不再把 max_memory/max_storage 固定为 0。更新 monitoring jsz pristine 测试为显式 max 123456789/987654321 并期望 compress_ok=true。
 - **验证**：新增 websocket 官方差分 `jsz_config_limits_match_reference_nats_server`（候选加载配置、官方进程；overrides/defaults 2 变体各 1 个 normalized event 含 async-nats，store_dir 归一化，`/jsz.config` 与 limits 全一致）。lib 保持 75、WebSocket 56→57、总 Rust **494 passed / 0 failed**；参考差分 **333 passed / 0 failed，971 normalized events**（official async-nats 330 + raw3，S40–S325、S47–S91）；91 场景 / 455 图。fmt/clippy/release 构建通过；本机 release 二进制 `nats-rs 0.456.0`（4,254,208 字节）。证据 `artifacts/verification/v0.456.0/native-windows/`。
 - **边界**：仅 `/jsz.config` 与 limits 投影；domain/strict/compress_ok 仅投影、limits 不执行；文件仍为自定义 JSON 快照；`/varz.cpu` 仍固定 0；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+- **托管CI核验**：v0.456.0 原生 Windows `main` run 52381031531、标签 `v0.456.0` run 52381041943 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S91 两变体 2 events 官方差分及全部 494 项测试。
 
 ## [0.455.0] - 2026-12-28
 
