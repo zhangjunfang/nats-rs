@@ -9,6 +9,7 @@
 - **已实现**：`publish_client_message` 的 stream 预检查取 HPUB header 长度 `header_len`；`max_msg_size >= 0` 时按上游 `len(hdr) > max || len(msg) > max - len(hdr)` 判断并返回 400/10054/"message size exceeds maximum allowed"；`header_len > u16::MAX`（65535）返回 400/10097/"header size exceeds maximum allowed of 64k"；错误回复后不存储、不推进 stream 序列号。
 - **验证**：新增 websocket 官方差分 `jetstream_stream_message_and_header_size_limits_match_reference_nats_server`（S93 max_msg_size=20：纯 payload 20B 接受/21B 10054、`X-K: v` 20B header 空 payload 接受/加 1B payload 10054、`X-Long` header-only 10054、状态 messages2/first1/last2；S93H 默认 max_msg_size=-1：header 65535B 接受/65536B 10097、状态 messages1；2 个 normalized events 与官方一致）；lib 保持 75、WebSocket 58→59、总 496、ref 335/974（official 332 + raw3）、93 场景/465 图。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.458.0`（4,254,208 字节）。
+- **托管CI**：`main` run 52393754019、标签 `v0.458.0` run 52393764813 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
 - **仍未达到 1.0**：仅覆盖单账户普通客户端 PUB/HPUB 预检查；未覆盖 sourced/mirror、集群提议、atomic batch、Nats-Request-Info 剥离、headers 状态行规范化或其他 limits；`/varz.cpu` 仍 0；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.457.0 状态更新：JetStream `default_max_consumers` / stream `max_consumers` 限额执行（S92）
