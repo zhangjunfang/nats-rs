@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.444.0] - 2026-12-28
+
+- **新增 Connz 认证元数据与 MQTT 客户端过滤（S79）**：`ConnzEntry` 增加 `mqtt_client: Option<String>`（当前 CLIENT 恒为 `None`）；`connz_json` 解析 `mqtt_client` 查询，`connz_matches_filters` 对开放/关闭记录统一检查 user/acc/mqtt_client，非空 ID 匹配 0 条、空值不过滤；`connz_open_entry` 在 `auth=1` 时输出默认全局 `$G` 账户的 `name_tag="$G"`，`auth=0` 与已关闭默认账户记录保持省略；普通用户认证下 `account`/`issuer_key`/`tags`/`jwt`/`mqtt_client` 继续省略；HTTP `/connz` 不解析 `filter_subject`，与官方 `HandleConnz` 一致。
+- **验证**：`tests/websocket.rs` 44→45 集成：`connz_auth_metadata_and_mqtt_filter_match_reference_nats_server` 配置 `s79a`/`s79b` 两用户，官方 async-nats 客户端连接并订阅；9 个 normalized events 与官方 nats-server v2.15.4 Windows 进程一致：open_auth 含 authorized_user/name_tag=$G 且省略 account/issuer_key/tags/jwt/mqtt_client；非空 mqtt_client 0 条、空值 2 条；auth=0 省略认证字段；acc=$G 返回 2 条；user=s79b 返回 1 条；HTTP filter_subject 被忽略仍 2 条；closing auth 输出 authorized_user、默认账户不输出 name_tag；closed mqtt_client 过滤 0 条。lib 保持 71、总 Rust **478 passed / 0 failed**；参考差分 **321 passed / 0 failed，937 normalized events**（raw2 + official async-nats 319，S40–S325、S47–S79）；79 场景 / 395 图。fmt/clippy/release 构建通过；本机 release 二进制 `nats-rs 0.444.0`（4,207,616 字节）。证据 `artifacts/verification/v0.444.0/native-windows/`。
+- **边界**：仅默认 `$G` 账户开放连接 `name_tag` 与无 MQTT 客户端的过滤空结果语义；多账户/JWT 账户 `name_tag/account`、真实 MQTT 连接与字段、Go 程序化 `ConnzOptions.FilterSubject`/`SubjectsCollide`、`jwt`/`issuer_key`/`tags` 非空投影未实现；其余慢消费者 P0（account slow stats、日志恢复、其他 listener）与其余 Connz/TLS 缺口未完成；其余 P0 未完成；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.443.0] - 2026-12-28
 
 - **新增默认等待模式的队列组 stall 规划（S78）**：`Sublist::preview_match` 提供不改变 matches/cache_hits/cache/genid 的纯预览；`State::stall_plan` 对 psubs 收集 gate 目标，对每个 qsub group 只抽取一次 `fastrand` 起点，按实际投递顺序跳过缺失订阅、echo 禁止的发送者自身与权限拒绝候选；选中首个可投递成员时若其 `stall_snapshot()` 存在则加入等待。`QueueChoice{group,start}` 传入 `publish_with_responders`，实际投递按 group 复用同一选择，避免等待前后重新随机选到其他成员；默认 stall 等待从 plain psub 扩展到队列组。`no_fast_producer_stall=true` 的 qsub 丢弃保持 S76；`publish_internal_reply`/`deliver_js_message` 等内部投递仍不等待。

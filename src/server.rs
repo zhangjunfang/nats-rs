@@ -10387,6 +10387,10 @@ struct ConnzEntry {
     value: Value,
     user: Option<String>,
     account: Option<&'static str>,
+    /// MQTT client id. No MQTT listener is implemented yet, so current
+    /// CLIENT records are always `None`; the `/connz` filter still follows
+    /// upstream by treating a non-empty id as matching no connection.
+    mqtt_client: Option<String>,
     subscriptions: usize,
     pending_bytes: u64,
     in_msgs: u64,
@@ -10540,6 +10544,10 @@ fn connz_open_entry(
         if let Some(user) = user.as_deref() {
             info["authorized_user"] = Value::String(user.to_owned());
         }
+        // Upstream fills `NameTag` from the account's name tag, falling back
+        // to its name. All current nats-rs clients are in the global `$G`
+        // account, whose name tag is the account name.
+        info["name_tag"] = Value::String("$G".to_owned());
     }
     connz_add_subscriptions(&mut info, subscriptions_mode, cid, &subscriptions);
     connz_add_tls_fields(&mut info, tls_info.as_ref(), authorized_user);
@@ -10548,6 +10556,7 @@ fn connz_open_entry(
         value: info,
         user,
         account: Some("$G"),
+        mqtt_client: None,
         subscriptions: subscriptions.len(),
         pending_bytes,
         in_msgs,
@@ -10614,6 +10623,7 @@ fn connz_closed_entry(
         value: info,
         user: record.authorized_user.clone(),
         account: None,
+        mqtt_client: None,
         subscriptions: record.subscriptions.len(),
         pending_bytes: record.pending_bytes,
         in_msgs: record.in_msgs,
@@ -10631,9 +10641,10 @@ fn connz_closed_entry(
     }
 }
 
-fn connz_matches_filters(entry: &ConnzEntry, user: &str, account: &str) -> bool {
+fn connz_matches_filters(entry: &ConnzEntry, user: &str, account: &str, mqtt_client: &str) -> bool {
     (user.is_empty() || entry.user.as_deref() == Some(user))
         && (account.is_empty() || entry.account == Some(account))
+        && (mqtt_client.is_empty() || entry.mqtt_client.as_deref() == Some(mqtt_client))
 }
 
 fn connz_sort_entries(entries: &mut [ConnzEntry], sort: ConnzSort) {
@@ -10694,6 +10705,7 @@ fn connz_json(shared: &ServerShared, query: &HashMap<String, String>) -> Result<
     }
     let user_filter = query.get("user").map(String::as_str).unwrap_or("");
     let account_filter = query.get("acc").map(String::as_str).unwrap_or("");
+    let mqtt_filter = query.get("mqtt_client").map(String::as_str).unwrap_or("");
     let state = lock_state(&shared.state);
     let now = SystemTime::now();
     let now_instant = tokio::time::Instant::now();
@@ -10709,7 +10721,7 @@ fn connz_json(shared: &ServerShared, query: &HashMap<String, String>) -> Result<
                         authorized_user,
                         subscriptions,
                     );
-                    if connz_matches_filters(&entry, user_filter, account_filter) {
+                    if connz_matches_filters(&entry, user_filter, account_filter, mqtt_filter) {
                         entries.push(entry);
                     }
                 }
@@ -10718,7 +10730,7 @@ fn connz_json(shared: &ServerShared, query: &HashMap<String, String>) -> Result<
             for record in state.clients.values() {
                 let entry =
                     connz_open_entry(&state, record, now_instant, authorized_user, subscriptions);
-                if connz_matches_filters(&entry, user_filter, account_filter) {
+                if connz_matches_filters(&entry, user_filter, account_filter, mqtt_filter) {
                     entries.push(entry);
                 }
             }
@@ -10735,7 +10747,7 @@ fn connz_json(shared: &ServerShared, query: &HashMap<String, String>) -> Result<
                     continue;
                 }
                 let entry = connz_closed_entry(record, now, authorized_user, subscriptions);
-                if connz_matches_filters(&entry, user_filter, account_filter) {
+                if connz_matches_filters(&entry, user_filter, account_filter, mqtt_filter) {
                     entries.push(entry);
                 }
             }

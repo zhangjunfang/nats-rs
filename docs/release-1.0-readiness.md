@@ -1,8 +1,16 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-28（Asia/Shanghai）
-评估基线：`nats-rs v0.443.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.444.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.444.0 状态更新：Connz 认证元数据与 MQTT 客户端过滤（S79）
+
+- **已实现**：`ConnzEntry` 增加 `mqtt_client: Option<String>`，当前 CLIENT 恒为 `None`；`connz_json` 解析 `mqtt_client` 查询，`connz_matches_filters` 对开放/关闭记录统一检查，非空 ID 匹配 0 条、空值不过滤；`connz_open_entry` 在 `auth=1` 时写入默认全局 `$G` 账户的 `name_tag="$G"`，`auth=0` 与已关闭默认账户记录保持省略；普通用户认证下 `account`/`issuer_key`/`tags`/`jwt`/`mqtt_client` 继续省略；HTTP `/connz` 不读取 `filter_subject`（与官方 `HandleConnz` 一致；程序化 `ConnzOptions` API 未暴露）。
+- **验证**：新增 `tests/websocket.rs` `connz_auth_metadata_and_mqtt_filter_match_reference_nats_server`。配置 `s79a`/`s79b` 两个用户，官方 async-nats 客户端以 s79-a/s79-b 连接并订阅；**9 个 normalized events** 与官方 nats-server v2.15.4 Windows 进程一致：open_auth（authorized_user、name_tag=$G、省略 account/issuer_key/tags/jwt/mqtt_client）、open_mqtt_missing（0 条）、open_mqtt_empty（2 条）、open_no_auth（省略认证字段）、open_account_filter（acc=$G 2 条且不输出 account）、open_user_filter（user=s79b 1 条）、open_filter_subject_ignored（仍 2 条）、closed_auth（authorized_user 输出、默认账户不输出 name_tag）、closed_mqtt_missing（0 条）。lib 保持 71、WebSocket 44→45、总 **478**、ref **321/937**、79 场景/395 图。
+- **计数**：库单元保持 71；WebSocket 集成 44→45；总 Rust **478 passed / 0 failed**；参考差分 **321 passed / 0 failed，937 normalized events**（raw2 + official async-nats 319）；79 场景 / 395 图。原生 Windows 使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s79-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.444.0/`。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.444.0`（4,207,616 字节）。
+- **仍未达到 1.0**：仅默认 `$G` 账户开放连接 `name_tag` 与无 MQTT 客户端的过滤空结果；多账户/JWT 账户 `name_tag/account`、真实 MQTT 连接与字段、Go 程序化 `filter_subject`/`SubjectsCollide`、`jwt`/`issuer_key`/`tags` 非空投影未实现；其余慢消费者 P0（account slow stats、日志恢复、其他 listener）与其余 Connz/TLS 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.443.0 状态更新：默认等待模式的队列组 stall（S78）
 
@@ -11,7 +19,7 @@
 - **计数**：库单元保持 71；WebSocket 集成 43→44；总 Rust **477 passed / 0 failed**；参考差分 **320 passed / 0 failed，928 normalized events**（raw2 + official async-nats 318）；78 场景 / 390 图。原生 Windows 使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s477-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.443.0/`。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.443.0`（4,206,592 字节）。
 - **托管CI**：`main` run 52261441543、标签 `v0.443.0` run 52261449684 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
-- **仍未达到 1.0**：队列组官方差分只覆盖单成员；多成员组保存一次起点并复用，但计划与实际发布之间订阅/权限/发送队列变化时会回退随机或选择不同目标；preview 不预知 `tx.send` 失败；内部 `publish_internal_reply`/`deliver_js_message`、system/route/leaf/gateway 仍不执行等待；no_fast 内部丢弃未覆盖；其余慢消费者 P0（account slow stats、日志恢复、其他 listener）及 Connz 剩余字段未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+- **仍未达到 1.0**：队列组官方差分只覆盖单成员；多成员组保存一次起点并复用，但计划与实际发布之间订阅/权限/发送队列变化时会回退随机或选择不同目标；preview 不预知 `tx.send` 失败；内部 `publish_internal_reply`/`deliver_js_message`、system/route/leaf/gateway 仍不执行等待；no_fast 内部丢弃未覆盖；其余慢消费者 P0（account slow stats、日志恢复、其他 listener）及 Connz 剩余字段未完成（默认账户 name_tag 与 mqtt_client 过滤后续由 S79 补齐）；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.442.0 状态更新：Stale Connection 统计（S77）
 
@@ -20,7 +28,7 @@
 - **计数**：库单元保持 71；WebSocket 集成 42→43；总 Rust **476 passed / 0 failed**；参考差分 **319 passed / 0 failed，925 normalized events**（raw2 + official async-nats 317）；77 场景 / 385 图。原生 Windows 使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s476-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.442.0/`。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.442.0`（4,199,424 字节）。
 - **托管CI**：`main` run 52252290107、标签 `v0.442.0` run 52252299127 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
-- **仍未达到 1.0**：仅已 CONNECT 的 CLIENT keepalive stale 路径；routes/gateways/leafs 固定 0；认证超时、读写错误、慢消费者不增加 stale；未实现 Go `NumStaleConnections*` API 或 `/events` 统计消息；差分只比较关闭原因与最终计数，不比较随机抖动下精确关闭时刻；其余慢消费者 P0（默认 queue-group 等待、account slow stats、日志恢复、其他 listener）及 Connz 剩余字段未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+- **仍未达到 1.0**：仅已 CONNECT 的 CLIENT keepalive stale 路径；routes/gateways/leafs 固定 0；认证超时、读写错误、慢消费者不增加 stale；未实现 Go `NumStaleConnections*` API 或 `/events` 统计消息；差分只比较关闭原因与最终计数，不比较随机抖动下精确关闭时刻；其余慢消费者 P0（默认 queue-group 等待、account slow stats、日志恢复、其他 listener）及 Connz 剩余字段未完成（默认账户 name_tag 与 mqtt_client 过滤后续由 S79 补齐）；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.441.0 状态更新：no_fast_producer_stall（S76）
 
@@ -29,7 +37,7 @@
 - **计数**：库单元 70→71；WebSocket 集成 41→42；总 Rust **475 passed / 0 failed**；参考差分 **318 passed / 0 failed，923 normalized events**（raw2 + official async-nats 316）；76 场景 / 380 图。原生 Windows 使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s475-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.441.0/`。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.441.0`（4,198,400 字节）。
 - **托管CI**：`main` run 52247744215、标签 `v0.441.0` run 52247754266 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
-- **仍未达到 1.0**：丢弃路径覆盖 `publish_with_responders` 的 CLIENT 普通/JetStream 原始发布（含 psubs/qsubs），S76 当时默认等待模式仍只预检 plain psubs（队列组等待后续由 S78 补齐）；内部 `publish_internal_reply`/`deliver_js_message` 与 system/route/leaf/gateway 投递不应用丢弃；官方差分只比较零/非零、pending 阈值与关闭记录，不比较具体交付字节/计时；其余慢消费者 P0（account slow stats、其他 listener、日志恢复）及 Connz 剩余字段未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+- **仍未达到 1.0**：丢弃路径覆盖 `publish_with_responders` 的 CLIENT 普通/JetStream 原始发布（含 psubs/qsubs），S76 当时默认等待模式仍只预检 plain psubs（队列组等待后续由 S78 补齐）；内部 `publish_internal_reply`/`deliver_js_message` 与 system/route/leaf/gateway 投递不应用丢弃；官方差分只比较零/非零、pending 阈值与关闭记录，不比较具体交付字节/计时；其余慢消费者 P0（account slow stats、其他 listener、日志恢复）及 Connz 剩余字段未完成（默认账户 name_tag 与 mqtt_client 过滤后续由 S79 补齐）；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.440.1 状态更新：CI 测试稳定性（无生产代码变化）
 
@@ -55,7 +63,7 @@
 - **计数**：库单元 68→69；WebSocket 集成 39→40；总 Rust **471 passed / 0 failed**；参考差分 **316 passed / 0 failed，917 normalized events**（raw2 + official async-nats 314）；74 场景 / 370 图。原生 Windows 使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s471-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.439.0/`。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.439.0`（4,183,040 字节）。
 - **托管CI**：`main` run 52230027707、标签 `v0.439.0` run 52230034668 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
-- **仍未达到 1.0**：仅字符串 RDN 值；未知 OID 的非字符串 ASN.1 值、畸形字符串拒绝路径未覆盖；Connz/TLS map 复杂 subject 仅 TCP TLS 差分，WSS 复用但未单独差分；TLS map 仍未实现 LDAP DN Equal/属性重排与 domainComponent 后缀；其余 Connz 字段（name_tag/account/mqtt_client/filter_subject/jwt）、TLS 1.0/1.1、CBC/insecure 套件、OCSP/CRL、曲线偏好、TLS 动态 reload、route/leaf/gateway/MQTT TLS 未完成；其余 P0 未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+- **仍未达到 1.0**：仅字符串 RDN 值；未知 OID 的非字符串 ASN.1 值、畸形字符串拒绝路径未覆盖；Connz/TLS map 复杂 subject 仅 TCP TLS 差分，WSS 复用但未单独差分；TLS map 仍未实现 LDAP DN Equal/属性重排与 domainComponent 后缀；其余 Connz 字段（name_tag/account/mqtt_client/filter_subject/jwt；默认账户 name_tag 与 mqtt_client 过滤后续由 S79 补齐）、TLS 1.0/1.1、CBC/insecure 套件、OCSP/CRL、曲线偏好、TLS 动态 reload、route/leaf/gateway/MQTT TLS 未完成；其余 P0 未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.438.0 状态更新：Connz TLS 元数据与 peer 证书（S73）
 
@@ -64,7 +72,7 @@
 - **计数**：库单元保持 68；WebSocket 集成 38→39；总 Rust **469 passed / 0 failed**；参考差分 **315 passed / 0 failed，915 normalized events**（raw2 + official async-nats 313）；73 场景 / 365 图。原生 Windows 使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s469-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.438.0/`。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.438.0`（4,247,552 字节）。
 - **托管CI**：`main` run 52222574616、标签 `v0.438.0` run 52222580288 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
-- **仍未达到 1.0**：TLS 元数据只覆盖 rustls TLS1.2/1.3 与 9 个受限套件；WebSocket TLS 字段未单独差分且其 `tls_first` 固定 false；S73 当时 `subject` 仅 CN 差分，多 RDN/未知 OID 的 Go `pkix.Name.String()` 顺序与转义后续由 S74 补齐；其余 Connz 字段（name_tag/account/mqtt_client/filter_subject/jwt）、TLS 1.0/1.1、CBC/insecure 套件、TLS 动态 reload、route/leaf/gateway/MQTT TLS 未完成；其余 P0 未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+- **仍未达到 1.0**：TLS 元数据只覆盖 rustls TLS1.2/1.3 与 9 个受限套件；WebSocket TLS 字段未单独差分且其 `tls_first` 固定 false；S73 当时 `subject` 仅 CN 差分，多 RDN/未知 OID 的 Go `pkix.Name.String()` 顺序与转义后续由 S74 补齐；其余 Connz 字段（name_tag/account/mqtt_client/filter_subject/jwt；默认账户 name_tag 与 mqtt_client 过滤后续由 S79 补齐）、TLS 1.0/1.1、CBC/insecure 套件、TLS 动态 reload、route/leaf/gateway/MQTT TLS 未完成；其余 P0 未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.437.0 状态更新：Connz RTT 与 sort=rtt（S72）
 
@@ -73,7 +81,7 @@
 - **计数**：库单元 67→68；WebSocket 集成 37→38；总 Rust **468 passed / 0 failed**；参考差分 **314 passed / 0 failed，912 normalized events**（raw2 + official async-nats 312）；72 场景 / 360 图。原生 Windows 使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s468-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.437.0/`。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.437.0`（4,239,872 字节）。
 - **托管CI**：`main` run 52217925710、标签 `v0.437.0` run 52217935289 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
-- **仍未达到 1.0**：RTT 仅覆盖 TCP/WebSocket 客户端，初始值采用连接接受至 CONNECT 的耗时；未实现 getRTT 在零值/lang 非空时补发 PING、1 小时精确重测、name_tag/account/mqtt_client/filter_subject 等其余 Connz 字段；其余 P0 未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+- **仍未达到 1.0**：RTT 仅覆盖 TCP/WebSocket 客户端，初始值采用连接接受至 CONNECT 的耗时；未实现 getRTT 在零值/lang 非空时补发 PING、1 小时精确重测、name_tag/account/mqtt_client/filter_subject 等其余 Connz 字段（name_tag 默认账户与 mqtt_client 过滤后续由 S79 补齐）；其余 P0 未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.436.0 状态更新：slow_consumer_stats 分类型统计（S71）
 
@@ -139,7 +147,7 @@
 - **验证**：`tests/websocket.rs` 新增 `closed_client_ring_and_connz_state_match_reference_nats_server`：配置一 `max_closed_clients: 2`，官方 async-nats 0.53 客户端建立三连接并关闭，覆盖环形淘汰、`max_closed_clients`、订阅/认证/统计快照、`state=closed`/`any`/`all`、cid 过滤、未知 cid、分页、认证失败尝试用户名与非法 state 400；配置二 `max_connections: 1`、`max_closed_clients: 1` 覆盖拒绝连接的 `Maximum Connections Exceeded` 关闭记录；合计 9 个 normalized events，与官方 nats-server v2.15.4 Windows 进程一致。
 - **计数**：库单元保持 65；WebSocket 集成 30→31；总 Rust **458 passed / 0 failed**；参考差分 **307 passed / 0 failed，852 normalized events**（raw2 + official async-nats 305）；65 场景 / 325 图。原生 Windows 使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s458-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.430.0/`。
 - **托管CI**：`main` run 52188370577、标签 `v0.430.0` run 52188379911 均 completed successfully（原生 Windows runner，无 WSL/Kiri）；本机 release 构建 `nats-rs 0.430.0` 通过（4,204,544 字节）。
-- **仍未达到 1.0**：`/connz` 关闭记录的 `pending_bytes` 后续由 S68 补齐；rtt 由 S72 补齐；其余无 name_tag/account/subs=detail/sort/user/acc/mqtt_client/filter_subject、无关闭记录持久化与 `$SYS` disconnect 事件；WebSocket upgrade 前失败不生成关闭记录；关闭原因只覆盖已实现路径；其余 P0 未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+- **仍未达到 1.0**：`/connz` 关闭记录的 `pending_bytes` 后续由 S68 补齐；rtt 由 S72 补齐；S65 时无 name_tag/account/subs=detail/sort/user/acc/mqtt_client/filter_subject（默认账户 name_tag 与 mqtt_client 过滤后续由 S79 补齐）、无关闭记录持久化与 `$SYS` disconnect 事件；WebSocket upgrade 前失败不生成关闭记录；关闭原因只覆盖已实现路径；其余 P0 未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.429.0 状态更新：WebSocket advertise 配置、启动校验与 /varz 投影（S64）
 

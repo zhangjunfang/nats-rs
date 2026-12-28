@@ -3,6 +3,15 @@
 验证日期：2026-12-28（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.444.0（Connz 认证元数据与 MQTT 客户端过滤，S79）
+
+- 代码：`ConnzEntry` 增加 `mqtt_client: Option<String>`（当前 CLIENT 恒为 `None`）；`connz_json` 解析 `mqtt_client` 查询，`connz_matches_filters` 对开放/关闭记录统一过滤；`connz_open_entry` 在 `auth=1` 时输出默认 `$G` 账户的 `name_tag="$G"`，`auth=0` 与关闭默认账户记录不输出；普通用户下继续省略 `account`/`issuer_key`/`tags`/`jwt`/`mqtt_client`；HTTP `/connz` 不解析 `filter_subject`。
+- 测试：`tests/websocket.rs` 新增 `connz_auth_metadata_and_mqtt_filter_match_reference_nats_server`（s79a/s79b 用户 + 官方 async-nats 客户端订阅；9 events：open_auth、open_mqtt_missing、open_mqtt_empty、open_no_auth、open_account_filter、open_user_filter、open_filter_subject_ignored、closed_auth、closed_mqtt_missing；与官方 nats-server v2.15.4 进程一致）。
+- 环境：原生 Windows（rustc/cargo 1.101.0），无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s79-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`，使进程级参考差分实际执行。
+- 结果：库单元 71、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 45、main 0；总 **478 passed / 0 failed**；参考差分 **321 passed / 0 failed，937 normalized events**（raw2 + official async-nats 319，S40–S325、S47–S79）。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.444.0`（4,207,616 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 边界：仅默认 `$G` 账户开放连接 `name_tag` 与无 MQTT 客户端的过滤空结果；多账户/JWT 账户 `name_tag/account`、真实 MQTT 连接与字段、Go 程序化 `filter_subject`/`SubjectsCollide`、`jwt`/`issuer_key`/`tags` 非空投影未实现；其余慢消费者 P0 与其余 Connz/TLS 缺口未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.443.0（默认等待模式的队列组 stall，S78）
 
 - 代码：`Sublist::preview_match` 纯预览，不修改 matches/cache_hits/cache/genid；`State::stall_plan` 对 psubs 收集 gate 目标，对每个 qsub group 只抽取一次 `fastrand` 起点并跳过缺失/echo 禁止/权限拒绝候选，按选中成员 gate 生成等待；`QueueChoice{group,start}` 传入 `publish_with_responders` 并在实际投递按 group 复用；默认等待扩展到队列组，`no_fast_producer_stall` 与内部投递边界不变。
@@ -43,7 +52,7 @@
 
 ## v0.440.0（Fast producer stall gate，S75）
 
-- 代码：`ClientShared` 新增 `stalls`、`stalled_clients` 与 `StallGate` watch channel；`send` 在 pending 严格超过 `max_pending/4*3` 时建立 gate，`write_loop` 在 pending `<75%`/退出与慢消费者关闭路径释放；`State::psub_stall_targets` 对 CLIENT plain subscription 目标预检；`stall_fast_producer` 在状态锁外按 2ms/5ms 等待、单 readLoop buffer 最多 10ms，并给目标 `stalls` 与服务端 `stalled_clients` 加计数；`/connz` 开放/关闭记录非零时输出 `stalls`，`/varz.stalled_clients` 真实化。
+- 代码：`ClientShared` 新增 `stalls`、`stalled_clients` 与 `StallGate` watch channel；`send` 在 pending 严格超过 `max_pending/4*3` 时建立 gate，`write_loop` 在 pending `<75%`/退出与慢消费者关闭路径释放；`State::psub_stall_targets（S78 起为 stall_plan）` 对 CLIENT plain subscription 目标预检；`stall_fast_producer` 在状态锁外按 2ms/5ms 等待、单 readLoop buffer 最多 10ms，并给目标 `stalls` 与服务端 `stalled_clients` 加计数；`/connz` 开放/关闭记录非零时输出 `stalls`，`/varz.stalled_clients` 真实化。
 - 测试：`tests/websocket.rs` 新增 `fast_producer_stall_gate_matches_reference_nats_server`（max_payload=65536、max_pending=67108864、write_deadline=60s；socket2 慢客户端接收缓冲 128、读完 PONG 后停止读取；官方 async-nats 发送 880×64KiB；3 events：初始 varz、发布后 varz+open connz、关闭慢客户端后 closed connz 与官方 nats-server v2.15.4 进程一致）；新增 lib 单测 `server::tests::stall_gate_opens_above_three_quarters_and_closes_below`。
 - 环境：原生 Windows（rustc/cargo 1.101.0），无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s473-runtime`。
 - 结果：库单元 70、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 41、main 0；总 **473 passed / 0 failed**；参考差分 **317 passed / 0 failed，920 normalized events**（raw2 + official async-nats 315，S40–S325、S47–S75）。fmt/clippy/release build 通过。

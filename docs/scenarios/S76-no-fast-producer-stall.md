@@ -1,5 +1,9 @@
 # S76 no_fast_producer_stall 丢弃停滞目标
 
+> 历史说明：S76 时默认等待仅处理 plain psub；S78 补齐队列组等待并重构为
+> `State::stall_plan`/`QueueChoice`，S76 的 no_fast 丢弃路径保持。文中的
+> `psub_stall_targets` 为当时名称，其余行为边界按当时版本理解。
+
 **范围**：v0.441.0。上游依据：`server/opts.go` 的顶层布尔选项
 `no_fast_producer_stall`（默认 false）；`server/client.go` 的 `deliverMsg` 在
 producer 为 CLIENT、目标已有 `out.stc` stall gate 时，若该选项为 true，先记录

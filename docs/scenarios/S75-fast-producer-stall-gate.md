@@ -1,5 +1,9 @@
 # S75 Fast producer stall gate 与 stalls 监控
 
+> 历史说明：本文记录 v0.440.0 当时实现；S78 将默认等待的目标规划重构为
+> `State::stall_plan` 与 `QueueChoice`，S76 的 no_fast 丢弃路径保持。文中的
+> `psub_stall_targets` 为当时名称，其余行为边界按当时版本理解。
+
 **范围**：v0.440.0。上游依据：`server/client.go` 的
 `stallClientMinDuration=2ms`、`stallClientMaxDuration=5ms`、
 `stallTotalAllowed=10ms`；`queueOutbound` 在 `c.out.pb > c.out.mp/4*3` 且

@@ -2,15 +2,22 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.443.0）
+## 已验证基线（v0.444.0）
 
-- Rust 测试 **477** 通过；参考差分 **320** 测试 / **928** normalized events；官方 async-nats harness **318** 个，S40–S325、S47–S78。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
+- Rust 测试 **478** 通过；参考差分 **321** 测试 / **937** normalized events；官方 async-nats harness **319** 个，S40–S325、S47–S79。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
 - 官方 reference 固定 nats-server v2.15.4 Windows 原生 exe，SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`。
-- 原生 Windows 干净证据在 `artifacts/verification/v0.443.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s477-runtime`；无 WSL/Kiri）。
+- 原生 Windows 干净证据在 `artifacts/verification/v0.444.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s79-runtime`；无 WSL/Kiri）。
 - v0.440.1 仅扩大 S65/monitor 差分等待窗口（10s→30s）并改进 CI 失败注解提取，生产代码、测试事件与计数不变；用于修复托管 Windows runner 上 S65 既有测试偶发超时。
 - v0.413.1 仅修复 v0.413.0 托管 CI 暴露的既有 background push 持久化测试竞态（ack_wait 250ms→2s，快照轮询上限 10s→15s），生产代码不变；能力边界与 S48 里程碑相同。
 
 - v0.435.1 仅扩大既有 `allow_responses_permissions_match_reference_nats_server` 差分的 request_timeout、订阅/发布违规事件和观察等待窗口，事件内容与生产代码不变，用于消除托管 runner 时序抖动；能力边界与 S70 相同。
+
+### 里程碑（S79，Connz 认证元数据与 MQTT 客户端过滤）
+
+- **目标**：对齐 `/connz` 的认证字段与 MQTT 过滤：保持默认 `$G` 开放连接在 `auth=1` 时输出 `name_tag="$G"`、`auth=0` 与关闭记录不输出默认账户 `name_tag`；实现 `mqtt_client` 查询对开放/关闭连接过滤；确认 HTTP `/connz` 不解析 `filter_subject`（与官方 HandleConnz 一致）。
+- **实现**：`ConnzEntry` 增加 `mqtt_client: Option<String>`（当前 CLIENT 恒为 `None`）；`connz_json` 解析 `mqtt_client`，`connz_matches_filters` 对开放/关闭记录统一检查；`connz_open_entry` 的 `auth=1` 分支写入 `"name_tag": "$G"`；`account`/`issuer_key`/`tags`/`jwt`/`mqtt_client` 普通用户下继续省略；HTTP 处理器不读取 `filter_subject`。
+- **验证**：新增 1 个 websocket 官方差分 `connz_auth_metadata_and_mqtt_filter_match_reference_nats_server`（s79a/s79b 用户 + 官方 async-nats 订阅；9 events：open_auth、open_mqtt_missing、open_mqtt_empty、open_no_auth、open_account_filter、open_user_filter、open_filter_subject_ignored、closed_auth、closed_mqtt_missing）；lib 保持 71、WebSocket 44→45、总 **478**、ref **321/937**、79 场景/395 图。
+- **边界**：仅默认 `$G` 账户开放连接的 `name_tag` 与无 MQTT 客户端的过滤空结果；多账户/JWT 账户 `name_tag/account`、真实 MQTT 连接与字段、Go 程序化 `ConnzOptions.FilterSubject`/`SubjectsCollide`、`jwt`/`issuer_key`/`tags` 非空投影未实现；**1.0 未达到**。
 
 ### 里程碑（S78，默认等待模式的队列组 stall 规划）
 
@@ -29,14 +36,14 @@
 ### 里程碑（S76，no_fast_producer_stall）
 
 - **目标**：实现上游顶层 `no_fast_producer_stall` 布尔选项。启用时对已有 stall gate 的目标不等待、不入队并返回 false，不增加慢消费者 `stalls`/服务端 `stalled_clients`；队列组继续尝试下一候选。默认 false 保持 S75 等待逻辑。
-- **实现**：`ServerConfig.no_fast_producer_stall`（默认 false，严格布尔解析）；`publish_with_responders` 的 `drop_if_stalled` 参数；`State::deliver` 在权限检查后检查 `target.stall_snapshot()` 并提前返回；CLIENT 普通/JetStream 原始消息发布传入配置；true 时 session 跳过 `psub_stall_targets`/`stall_fast_producer`；内部投递保持 false。
+- **实现**：`ServerConfig.no_fast_producer_stall`（默认 false，严格布尔解析）；`publish_with_responders` 的 `drop_if_stalled` 参数；`State::deliver` 在权限检查后检查 `target.stall_snapshot()` 并提前返回；CLIENT 普通/JetStream 原始消息发布传入配置；true 时 session 跳过 S75 的 `psub_stall_targets`（S78 起为 `stall_plan`）/`stall_fast_producer`；内部投递保持 false。
 - **验证**：新增 1 个 websocket 集成（复用 S75 慢客户端场景，额外配置 no_fast_producer_stall=true；3 events 与官方 nats-server v2.15.4 进程一致：stalled_clients/stalls 保持零、pending 超 75%、slow_consumers=0、关闭记录无 stalls）和 1 个 lib 配置解析单测；lib 70→71、WebSocket 41→42、总 475、ref 318/923、76 场景/380 图。
 - **边界**：丢弃路径覆盖 `publish_with_responders` 的 CLIENT 普通/JetStream 原始发布（含 psubs/qsubs）；S76 当时默认等待模式仍只预检 plain psubs（队列组等待后续由 S78 补齐）；内部 `publish_internal_reply`/`deliver_js_message`、system/route/leaf/gateway 不应用丢弃；官方差分只比较零/非零、pending 阈值与关闭记录，不比较具体交付字节/计时；**1.0 未达到**。
 
 ### 里程碑（S75，Fast producer stall gate）
 
 - **目标**：实现默认 fast-producer stall 的 CLIENT plain psub 路径：75% outbound pending 阈值建立/释放 gate，producer 在投递前等待 2ms/5ms 且单 readLoop buffer 最多 10ms；慢消费者 `stalls` 与 `/varz.stalled_clients` 真实计数，`/connz` 开放/关闭记录投影非零 `stalls`。
-- **实现**：`ClientShared` 的 `stalls`/`stalled_clients`/`StallGate`（watch channel）；`send` 入队后建立 gate，`write_loop`/慢消费者关闭路径释放；`State::psub_stall_targets` 与 `stall_fast_producer` 在状态锁外等待；`ClosedClientRecord.stalls` 快照。
+- **实现**：`ClientShared` 的 `stalls`/`stalled_clients`/`StallGate`（watch channel）；`send` 入队后建立 gate，`write_loop`/慢消费者关闭路径释放；`State::psub_stall_targets`（S78 起为 `stall_plan`）与 `stall_fast_producer` 在状态锁外等待；`ClosedClientRecord.stalls` 快照。
 - **验证**：新增 1 个 websocket 集成（max_pending=64MiB、max_payload=64KiB、write_deadline=60s；socket2 慢客户端停止读取；官方 async-nats 发送 880×64KiB；3 events：初始 varz、发布后 varz+open connz、关闭慢消费者后 closed connz，`stalls`/`stalled_clients` 零与非零、pending 超 75%、`slow_consumers=0` 与官方一致）和 1 个 lib 阈值单测；lib 69→70、WebSocket 40→41、总 473、ref 317/920、75 场景/375 图。
 - **边界**：仅默认 CLIENT plain psub；S75 当时未实现 `no_fast_producer_stall`（后续由 S76 补齐）、队列组随机目标（后续由 S78 补齐）、JetStream 内部/ACK 或 system/route/leaf/gateway 投递的 stall；等待在释放全局状态锁后执行，关闭/退订竞态与分批 gate 释放时机可能与 Go 锁内实现不同；差分只比较计数零/非零与阈值，不比较具体次数/计时精度；**1.0 未达到**。
 
@@ -52,7 +59,7 @@
 - **目标**：实现 rustls 连接的 `/connz` `tls_version`、`tls_cipher_suite`、`auth=1` 条件性 `tls_peer_certs`（subject/SPKI SHA-256/证书 SHA-256）与 `tls_first`；关闭记录按上游 `fill(..., false)` 保留版本/套件/TLS-first 但不保留证书链。
 - **实现**：`TlsConnInfo`、`capture_tls_info`、`go_cipher_suite_name`、`tls_peer_cert_info`；`ClientShared` 保存完整证书链并保持第一张证书供 `verify_and_map`/`pinned_certs` 使用；CLIENT 普通 TLS 与 TLS-first 分支、WebSocket TLS 入站均捕获信息；`connz_add_tls_fields` 在开放/关闭记录按条件投影；关闭快照清除证书链。
 - **验证**：新增 1 个 websocket 集成（allow_non_tls、verify optional、handshake_first auto；官方 async-nats 普通 TLS alice、TLS-first bob、明文三类连接；3 events：auth=0、auth=1、关闭后 auth=1 与官方 nats-server v2.15.4 进程一致，关闭记录不输出 peer certs）；WebSocket 38→39、总 469、ref 315/915、73 场景/365 图。
-- **边界**：仅 rustls TLS1.2/1.3 与 9 个受限套件；WebSocket TLS 字段未单独差分且 `tls_first` 固定 false；S73 当时 subject 仅 CN 差分，多 RDN/未知 OID 转义后续由 S74 补齐；无 name_tag/account/mqtt_client/filter_subject；**1.0 未达到**。
+- **边界**：仅 rustls TLS1.2/1.3 与 9 个受限套件；WebSocket TLS 字段未单独差分且 `tls_first` 固定 false；S73 当时 subject 仅 CN 差分，多 RDN/未知 OID 转义后续由 S74 补齐；S73 时无 name_tag/account/mqtt_client/filter_subject（默认账户 name_tag 与 mqtt_client 过滤后续由 S79 补齐）；**1.0 未达到**。
 
 ### 里程碑（S72，Connz RTT 与 sort=rtt）
 

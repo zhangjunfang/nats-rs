@@ -8546,3 +8546,262 @@ authorization {{
     drop(reference_servers);
     let _ = std::fs::remove_dir_all(&root);
 }
+
+async fn s79_connect(port: u16, name: &str, user: &str, password: &str) -> async_nats::Client {
+    async_nats::ConnectOptions::new()
+        .name(name)
+        .user_and_password(user.into(), password.into())
+        .connect(format!("nats://127.0.0.1:{port}"))
+        .await
+        .expect("official async-nats S79 client connects")
+}
+
+fn s79_connz_page_view(payload: &Value) -> Value {
+    let mut connections = payload["connections"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    connections.sort_by(|left, right| {
+        left["name"]
+            .as_str()
+            .unwrap_or_default()
+            .cmp(right["name"].as_str().unwrap_or_default())
+    });
+    json!({
+        "num_connections": payload["num_connections"],
+        "total": payload["total"],
+        "connections": connections
+            .iter()
+            .map(|connection| {
+                json!({
+                    "name": connection["name"],
+                    "kind": connection["kind"],
+                    "type": connection["type"],
+                    "authorized_user": connection.get("authorized_user").cloned().unwrap_or(Value::Null),
+                    "authorized_user_present": connection.get("authorized_user").is_some(),
+                    "account": connection.get("account").cloned().unwrap_or(Value::Null),
+                    "account_present": connection.get("account").is_some(),
+                    "name_tag": connection.get("name_tag").cloned().unwrap_or(Value::Null),
+                    "name_tag_present": connection.get("name_tag").is_some(),
+                    "issuer_key": connection.get("issuer_key").cloned().unwrap_or(Value::Null),
+                    "issuer_key_present": connection.get("issuer_key").is_some(),
+                    "tags": connection.get("tags").cloned().unwrap_or(Value::Null),
+                    "tags_present": connection.get("tags").is_some(),
+                    "jwt": connection.get("jwt").cloned().unwrap_or(Value::Null),
+                    "jwt_present": connection.get("jwt").is_some(),
+                    "mqtt_client": connection.get("mqtt_client").cloned().unwrap_or(Value::Null),
+                    "mqtt_client_present": connection.get("mqtt_client").is_some(),
+                    "subscriptions": connection["subscriptions"],
+                    "subscriptions_list": connection.get("subscriptions_list").cloned().unwrap_or(Value::Null),
+                })
+            })
+            .collect::<Vec<_>>(),
+    })
+}
+
+async fn s79_wait_open_connz(monitor_port: u16) -> Value {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        let payload = http_json(monitor_port, "/connz?auth=1&subs=1&sort=cid").await;
+        let connections = payload["connections"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        let complete = connections.len() == 2
+            && connections.iter().all(|connection| {
+                connection["subscriptions_list"]
+                    .as_array()
+                    .is_some_and(|subscriptions| !subscriptions.is_empty())
+            });
+        if complete {
+            return payload;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "S79 open connz did not reach two subscribed clients: {payload}"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+async fn s79_connz_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let mut events = Vec::new();
+    let client_a = s79_connect(tcp_port, "s79-a", "s79a", "s79apw").await;
+    let client_b = s79_connect(tcp_port, "s79-b", "s79b", "s79bpw").await;
+    let _sub_a = client_a.subscribe("s79.>").await.unwrap();
+    let mut sub_b = Some(client_b.subscribe("s79.b").await.unwrap());
+    client_a.flush().await.unwrap();
+    client_b.flush().await.unwrap();
+    let open = s79_wait_open_connz(monitor_port).await;
+    events.push(json!({
+        "event": "open_auth",
+        "connz": s79_connz_page_view(&open),
+    }));
+
+    let mqtt_missing = http_json(
+        monitor_port,
+        "/connz?auth=1&subs=1&sort=cid&mqtt_client=s79-no-such",
+    )
+    .await;
+    events.push(json!({
+        "event": "open_mqtt_missing",
+        "connz": s79_connz_page_view(&mqtt_missing),
+    }));
+    let mqtt_empty = http_json(monitor_port, "/connz?auth=1&subs=1&sort=cid&mqtt_client=").await;
+    events.push(json!({
+        "event": "open_mqtt_empty",
+        "connz": s79_connz_page_view(&mqtt_empty),
+    }));
+    let no_auth = http_json(monitor_port, "/connz?subs=1&sort=cid").await;
+    events.push(json!({
+        "event": "open_no_auth",
+        "connz": s79_connz_page_view(&no_auth),
+    }));
+    let account = http_json(monitor_port, "/connz?auth=1&subs=1&sort=cid&acc=$G").await;
+    events.push(json!({
+        "event": "open_account_filter",
+        "connz": s79_connz_page_view(&account),
+    }));
+    let user = http_json(monitor_port, "/connz?auth=1&subs=1&sort=cid&user=s79b").await;
+    events.push(json!({
+        "event": "open_user_filter",
+        "connz": s79_connz_page_view(&user),
+    }));
+    // Upstream HandleConnz does not parse `filter_subject`; it is only a
+    // programmatic ConnzOptions field. The HTTP query must not filter here.
+    let filter_subject_ignored = http_json(
+        monitor_port,
+        "/connz?auth=1&subs=1&sort=cid&acc=$G&filter_subject=s79.no.match",
+    )
+    .await;
+    events.push(json!({
+        "event": "open_filter_subject_ignored",
+        "connz": s79_connz_page_view(&filter_subject_ignored),
+    }));
+
+    drop(sub_b.take());
+    drop(client_b);
+    wait_connz_names_and_total(
+        monitor_port,
+        "/connz?state=closed&user=s79b&auth=1",
+        &["s79-b"],
+        1,
+    )
+    .await;
+    let closed_auth = http_json(
+        monitor_port,
+        "/connz?state=closed&user=s79b&auth=1&subs=1&sort=cid",
+    )
+    .await;
+    events.push(json!({
+        "event": "closed_auth",
+        "connz": s79_connz_page_view(&closed_auth),
+    }));
+    let closed_mqtt_missing = http_json(
+        monitor_port,
+        "/connz?state=closed&user=s79b&auth=1&mqtt_client=s79-no-such",
+    )
+    .await;
+    events.push(json!({
+        "event": "closed_mqtt_missing",
+        "connz": s79_connz_page_view(&closed_mqtt_missing),
+    }));
+
+    drop(_sub_a);
+    drop(client_a);
+    events
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn connz_auth_metadata_and_mqtt_filter_match_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!(
+            "connz-auth-metadata-differential-{}",
+            std::process::id()
+        ));
+    std::fs::create_dir_all(&root).unwrap();
+    let directory = root.join("connz_auth");
+    std::fs::create_dir_all(&directory).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16| {
+        format!(
+            r#"host: "127.0.0.1"
+port: {tcp_port}
+http_port: {monitor_port}
+authorization {{
+  users: [
+    {{ user: "s79a", password: "s79apw" }}
+    {{ user: "s79b", password: "s79bpw" }}
+  ]
+}}
+"#
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = directory.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port),
+    )
+    .unwrap();
+    let mut candidate_config = ServerConfig::default();
+    candidate_config
+        .load_config_file(&candidate_config_path)
+        .unwrap();
+    let candidate = Server::start(candidate_config)
+        .await
+        .expect("start candidate S79 server");
+    let candidate_events = s79_connz_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = directory.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: directory.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        reference_events = s79_connz_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate connz auth metadata/mqtt filter differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping connz auth metadata reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
