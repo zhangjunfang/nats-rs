@@ -10,6 +10,7 @@
 - **验证**：新增 `tests/websocket.rs` `varz_config_digest_matches_reference_nats_server`（注释、原始大写 `Host`、`server_name="s82-<&>"`、`write_deadline="10s"`；端口通过候选程序化覆盖与官方 `-p/-m` CLI 覆盖，不进入配置映射；**2 个 normalized events**：initial 与 official async-nats 客户端连接后 connections=1、digest 保持且一致）。新增 lib 单测 `config_digest_matches_go_canonical_json`：小写配置 digest 精确等于官方已知 `sha256:33fcc532262294d21dfddc7996328f1bd3bfb440f9bf0137bfaa6e466d58240c`，并断言 `<&>` HTML 转义、键排序与 `write_deadline: 1.5` 规范 JSON。lib 71→72、WebSocket 47→48、总 **482**、ref **324/944**、82 场景/410 图。
 - **计数**：库单元 72；WebSocket 集成 48；总 Rust **482 passed / 0 failed**；参考差分 **324 passed / 0 failed，944 normalized events**（raw2 + official async-nats 322）；82 场景 / 410 图。原生 Windows 使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s82-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.447.0/`。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.447.0`（4,222,464 字节）。
+- **托管CI**：`main` run 52301905657、标签 `v0.447.0` run 52301916287 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
 - **仍未达到 1.0**：仅 nats-rs 已支持配置子集；variables/include/环境变量/完整 HOCON、极端浮点、重复键边界未逐一官方差分；程序化 `apply_config_text` 不设置 digest；`/varz.cpu` 仍固定 0（官方为真实 PDH 进程 CPU 百分比）；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.446.1 测试稳定性补丁（S81）
