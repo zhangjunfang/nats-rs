@@ -160,7 +160,7 @@ sequenceDiagram
   官方差分。
 - 只修正 memory/storage 分类统计与 `/varz`、`/jsz`、`ACCOUNT.INFO` 投影；
   文件内容仍使用候选自定义 JSON 快照而非官方 filestore 格式，真实磁盘文件
-  格式/索引/恢复/断电一致性未完成；`/jsz` 的 max_memory/max_storage 仍固定 0。
+  格式/索引/恢复/断电一致性未完成；`/jsz` 的 max_memory/max_storage 仍固定 0（后续由 S91 补齐）。
 - `domain`/`strict`/`compress_ok` 与 limits 仍仅配置/监控投影；limits 不执行；
   无 include/变量/热重载；`/varz.cpu` 仍固定 0；其余 P0/Connz/TLS/JWT/operator/
   多账户/慢消费者/JetStream 业务缺口未完成；**不是完整 nats-server v2.15.4

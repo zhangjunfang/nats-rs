@@ -1,8 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-28（Asia/Shanghai）
-评估基线：`nats-rs v0.455.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.456.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.456.0 状态更新：`/jsz.config` 的 max_memory/max_storage 与运行时配置官方差分（S91）
+
+- **已实现**：`jsz_json` 的 config 改为使用与 `/varz.jetstream.config` 相同的解析：`max_memory` 显式非负覆盖或动态物理内存默认，`max_storage` 显式非负覆盖或 1TiB；复用 S87 strict/sync/always/domain/compress_ok 与 S88 limits 投影；`/jsz` 不再把 max_memory/max_storage 固定为 0。
+- **验证**：新增 websocket 官方差分 `jsz_config_limits_match_reference_nats_server`（候选加载配置、官方进程；overrides 与 defaults 两变体各 1 个 normalized event 含 async-nats 连接，store_dir 归一化，`/jsz.config` 与 limits 全一致）；更新 monitoring jsz pristine 测试为显式 max 123456789/987654321 并期望 compress_ok=true；lib 保持 75、WebSocket 56→57、总 494、ref 333/971（official 330 + raw3）、91 场景/455 图。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.456.0`（4,254,208 字节）。
+- **仍未达到 1.0**：仅 `/jsz.config` 与 limits 投影；domain/strict/compress_ok 仅投影，不执行；limits 不强制；文件仍为自定义 JSON 快照；`/varz.cpu` 仍 0；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.455.0 状态更新：File storage JetStream memory/storage 统计与投影（S90）
 
@@ -10,7 +17,7 @@
 - **验证**：新增 websocket 官方差分 `varz_and_jsz_file_storage_stats_match_reference_nats_server`（候选加载配置、官方进程；官方 async-nats typed 创建 S90 File stream、两条 PubAck、typed query_account；2 events：initial 全零与 after varz stats/jsz/account 全一致；候选断言 memory=0、storage=jsz.bytes、account storage 一致、api total2/errors0）。lib 保持 75、WebSocket 55→56、总 493、ref 332/969（official 329 + raw3）、90 场景/450 图。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.455.0`（4,254,208 字节）。
 - **托管CI**：`main` run 52375124234、标签 `v0.455.0` run 52375135205 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
-- **仍未达到 1.0**：仅单机单账户 File stream、无 max_bytes/consumer/TTL/API 错误；文件仍为自定义 JSON 快照而非官方 filestore，预留非零 max_bytes 未做官方差分；`/jsz` max 仍 0；`/varz.cpu` 仍 0；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+- **仍未达到 1.0**：仅单机单账户 File stream、无 max_bytes/consumer/TTL/API 错误；文件仍为自定义 JSON 快照而非官方 filestore，预留非零 max_bytes 未做官方差分；`/jsz` max 仍 0（后续由 S91 补齐）；`/varz.cpu` 仍 0；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.454.1 测试稳定性补丁（S65）
 
@@ -42,7 +49,7 @@
 - **验证**：新增 lib 单测 `jetstream_runtime_fields_and_limits_parse`；新增 websocket 官方差分 `jetstream_runtime_config_fields_match_reference_nats_server`（候选 `load_config_file`、官方配置文件；3 变体 all_overrides/sync_always/zero_overrides，每个 2 个 normalized events 含 async-nats 连接，共 6 events，store_dir 归一化）；lib 73→74、WebSocket 52→53、总 489、ref 329/961（official async-nats 326 + raw3）、87 场景/435 图。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.452.0`（4,252,672 字节）。
 - **托管CI**：`main` run 52346746823、标签 `v0.452.0` run 52346757995 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
-- **仍未达到 1.0**：S87 时只支持 `limits.default_max_consumers`（其余 JSLimitOpts 后续由 S88 补齐）；key/加密/TPM/unique_tag/extension_hint 等 map 字段未实现；`domain`、`strict`、`compress_ok` 仅配置/监控投影，不实现 domain 路由、严格 JSON 解析或压缩语义；无 include/变量/热重载；`/jsz` max 仍 0；默认临时 store_dir 与非 Windows 内存探测未差分；`/varz.cpu` 仍固定 0；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+- **仍未达到 1.0**：S87 时只支持 `limits.default_max_consumers`（其余 JSLimitOpts 后续由 S88 补齐）；key/加密/TPM/unique_tag/extension_hint 等 map 字段未实现；`domain`、`strict`、`compress_ok` 仅配置/监控投影，不实现 domain 路由、严格 JSON 解析或压缩语义；无 include/变量/热重载；`/jsz` max 仍 0（后续由 S91 补齐）；默认临时 store_dir 与非 Windows 内存探测未差分；`/varz.cpu` 仍固定 0；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.451.0 状态更新：JetStream 配置启用与 `store_dir` 解析（S86）
 
@@ -51,7 +58,7 @@
 - **计数**：库单元 73；WebSocket 集成 52；总 Rust **487 passed / 0 failed**；参考差分 **328 passed / 0 failed，955 normalized events**（official async-nats 325 + raw/进程 3）；86 场景 / 430 图。原生 Windows 使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s86-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.451.0/`。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.451.0`（4,247,040 字节）。
 - **托管CI**：`main` run 52340159593、标签 `v0.451.0` run 52340171718 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
-- **仍未达到 1.0**：仅实现启用语义与 store_dir；S86 时 map 的 strict/sync/max_memory_store/max_file_store/domain/limits 未实现（后续由 S87 补齐），加密/TPM/unique_tag 等仍未实现；无 include/变量/热重载；默认临时 store_dir 未做官方差分；`/jsz` max 仍为 0；`/varz.cpu` 仍固定 0；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+- **仍未达到 1.0**：仅实现启用语义与 store_dir；S86 时 map 的 strict/sync/max_memory_store/max_file_store/domain/limits 未实现（后续由 S87 补齐），加密/TPM/unique_tag 等仍未实现；无 include/变量/热重载；默认临时 store_dir 未做官方差分；`/jsz` max 仍为 0（后续由 S91 补齐）；`/varz.cpu` 仍固定 0；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.450.0 状态更新：启用 JetStream 时的 `/varz.jetstream` 投影（S85）
 
@@ -60,7 +67,7 @@
 - **计数**：库单元 72；WebSocket 集成 51；总 Rust **485 passed / 0 failed**；参考差分 **327 passed / 0 failed，949 normalized events**（official async-nats 324 + raw/进程 3）；85 场景 / 425 图。原生 Windows 使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s85-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.450.0/`。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.450.0`（4,243,968 字节）。
 - **托管CI**：`main` run 52331386132（attempt 2 重跑成功；首轮为既有 S65 时序抖动）、标签 `v0.450.0` run 52331396223 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
-- **仍未达到 1.0**：仅启用、单机、无 stream/API 活动的默认投影；`max_memory_store`/`max_file_store` 覆盖、GOMEMLIMIT、热重载、集群 meta 与真实 filestore 统计未实现；候选当前不解析 `jetstream { ... }` 文件映射/顶层 store_dir（后续由 S86 补齐）；默认 store_dir 与非 Windows 内存探测未差分；`/jsz` max 仍为 0；`/varz.cpu` 仍固定 0；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+- **仍未达到 1.0**：仅启用、单机、无 stream/API 活动的默认投影；`max_memory_store`/`max_file_store` 覆盖、GOMEMLIMIT、热重载、集群 meta 与真实 filestore 统计未实现；候选当前不解析 `jetstream { ... }` 文件映射/顶层 store_dir（后续由 S86 补齐）；默认 store_dir 与非 Windows 内存探测未差分；`/jsz` max 仍为 0（后续由 S91 补齐）；`/varz.cpu` 仍固定 0；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.449.0 状态更新：`feature_flags` 启动日志 `printFeatureFlags`（S84）
 

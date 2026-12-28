@@ -11490,9 +11490,17 @@ fn jsz_json(
     };
     let store_path = store_dir.join("jetstream");
     let store_path = store_path.to_string_lossy().into_owned();
+    let max_memory = match shared.config.jetstream_max_memory {
+        Some(value) if value >= 0 => value as u64,
+        _ => default_jetstream_max_memory(),
+    };
+    let max_storage = match shared.config.jetstream_max_storage {
+        Some(value) if value >= 0 => value as u64,
+        _ => 1_099_511_627_776u64,
+    };
     let mut jsz_config = serde_json::json!({
-        "max_memory": 0,
-        "max_storage": 0,
+        "max_memory": max_memory,
+        "max_storage": max_storage,
         "store_dir": store_path,
     });
     if !shared.config.jetstream_sync_interval.is_zero() {

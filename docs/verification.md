@@ -3,6 +3,15 @@
 验证日期：2026-12-28（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.456.0（`/jsz.config` 的 max 与运行时配置官方差分，S91）
+
+- 代码：`jsz_json` 的 config 使用显式非负 `jetstream_max_memory`/`jetstream_max_storage` 覆盖，否则动态物理内存默认/1TiB；复用 S87 strict/sync/always/domain/compress_ok 与 S88 limits 投影；更新 monitoring jsz pristine 测试使用显式 max 123456789/987654321 并期望 compress_ok=true。
+- 测试：新增 websocket 官方差分 `jsz_config_limits_match_reference_nats_server`（overrides/defaults 2 变体各 1 event 含 async-nats，store_dir 归一化，config/limits 全一致）。
+- 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s92-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
+- 结果：库单元 75、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 57、main 0；总 **494 passed / 0 failed**；参考差分 **333 passed / 0 failed，971 normalized events**（official async-nats 330 + raw3，S40–S325、S47–S91）。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.456.0`（4,254,208 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 边界：仅 `/jsz.config` 与 limits 投影；domain/strict/compress_ok 不执行；limits 不强制；文件仍为自定义 JSON；`/varz.cpu` 仍固定 0；其余缺口未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.455.0（File storage JetStream memory/storage 统计与投影，S90）
 
 - 代码：新增 `js_storage_bytes` 按 stream storage 分类累计 file/memory record size；`jetstream_varz_json` stats、`/jsz` 顶层/account_details、`$JS.API.INFO` ACCOUNT.INFO 使用拆分；`/jsz` bytes=memory+storage；memory stream 行为不变。
@@ -11,7 +20,7 @@
 - 结果：库单元 75、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 56、main 0；总 **493 passed / 0 failed**；参考差分 **332 passed / 0 failed，969 normalized events**（official async-nats 329 + raw3，S40–S325、S47–S90）。
 - 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.455.0`（4,254,208 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
 - 托管CI核验：原生 Windows `main` run 52375124234、标签 `v0.455.0` run 52375135205 均 `completed successfully`（无 WSL/Kiri）。
-- 边界：仅单机单账户 File stream、无 max_bytes/consumer/TTL/API 错误；文件仍为自定义 JSON 快照而非官方 filestore，非零 max_bytes 预留未做官方差分；`/jsz` max 仍 0；`/varz.cpu` 仍固定 0；其余缺口未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+- 边界：仅单机单账户 File stream、无 max_bytes/consumer/TTL/API 错误；文件仍为自定义 JSON 快照而非官方 filestore，非零 max_bytes 预留未做官方差分；`/jsz` max 仍 0（后续由 S91 补齐）；`/varz.cpu` 仍固定 0；其余缺口未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.454.1（S65 测试稳定性补丁）
 
@@ -50,7 +59,7 @@
 - 结果：库单元 74、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 53、main 0；总 **489 passed / 0 failed**；参考差分 **329 passed / 0 failed，961 normalized events**（official async-nats 326 + raw3，S40–S325、S47–S87）。
 - 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.452.0`（4,252,672 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
 - 托管CI核验：原生 Windows `main` run 52346746823、标签 `v0.452.0` run 52346757995 均 `completed successfully`（无 WSL/Kiri）。
-- 边界：S87 时只支持 limits.default_max_consumers（其他 JSLimitOpts 后续由 S88 补齐）；key/加密/TPM/unique_tag 等未实现；domain/strict/compress_ok 仅投影，不实现路由/严格解析/压缩语义；无 include/变量/热重载；`/jsz` max 仍为 0；`/varz.cpu` 仍固定 0；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+- 边界：S87 时只支持 limits.default_max_consumers（其他 JSLimitOpts 后续由 S88 补齐）；key/加密/TPM/unique_tag 等未实现；domain/strict/compress_ok 仅投影，不实现路由/严格解析/压缩语义；无 include/变量/热重载；`/jsz` max 仍为 0（后续由 S91 补齐）；`/varz.cpu` 仍固定 0；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.451.0（JetStream 配置启用与 `store_dir` 解析，S86）
 
@@ -60,7 +69,7 @@
 - 结果：库单元 73、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 52、main 0；总 **487 passed / 0 failed**；参考差分 **328 passed / 0 failed，955 normalized events**（official async-nats 325 + raw3，S40–S325、S47–S86）。
 - 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.451.0`（4,247,040 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
 - 托管CI核验：原生 Windows `main` run 52340159593、标签 `v0.451.0` run 52340171718 均 `completed successfully`（无 WSL/Kiri）。
-- 边界：仅启用语义与 store_dir；S86 时 map 的 strict/sync/max_memory_store/max_file_store/domain/limits 未实现（后续由 S87 补齐），加密/TPM/unique_tag 等仍未实现；无 include/变量/热重载；默认临时路径未做官方差分；`/jsz` max 仍为 0；`/varz.cpu` 仍固定 0；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+- 边界：仅启用语义与 store_dir；S86 时 map 的 strict/sync/max_memory_store/max_file_store/domain/limits 未实现（后续由 S87 补齐），加密/TPM/unique_tag 等仍未实现；无 include/变量/热重载；默认临时路径未做官方差分；`/jsz` max 仍为 0（后续由 S91 补齐）；`/varz.cpu` 仍固定 0；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.450.0（启用 JetStream 时的 `/varz.jetstream` 投影，S85）
 
@@ -70,7 +79,7 @@
 - 结果：库单元 72、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 51、main 0；总 **485 passed / 0 failed**；参考差分 **327 passed / 0 failed，949 normalized events**（official async-nats 324 + raw3，S40–S325、S47–S85）。
 - 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.450.0`（4,243,968 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
 - 托管CI核验：原生 Windows `main` run 52331386132（attempt 2 重跑成功；首轮为既有 S65 时序抖动）、标签 `v0.450.0` run 52331396223 均 `completed successfully`（无 WSL/Kiri）。
-- 边界：仅启用、单机、无 stream/API 活动的默认投影；不解析 `max_memory_store`/`max_file_store`、GOMEMLIMIT、reload、集群 meta、真实 filestore 统计；候选当前不解析 `jetstream { ... }` 文件映射/顶层 store_dir（后续由 S86 补齐）；默认 store_dir 与非 Windows 内存探测未差分；`/jsz` max 仍为 0；`/varz.cpu` 仍固定 0；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+- 边界：仅启用、单机、无 stream/API 活动的默认投影；不解析 `max_memory_store`/`max_file_store`、GOMEMLIMIT、reload、集群 meta、真实 filestore 统计；候选当前不解析 `jetstream { ... }` 文件映射/顶层 store_dir（后续由 S86 补齐）；默认 store_dir 与非 Windows 内存探测未差分；`/jsz` max 仍为 0（后续由 S91 补齐）；`/varz.cpu` 仍固定 0；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.449.0（`feature_flags` 启动日志 `printFeatureFlags`，S84）
 

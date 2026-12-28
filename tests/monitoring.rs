@@ -1160,6 +1160,8 @@ async fn jsz_enabled_pristine_projection_option_rules_and_unsupported_states() {
     let mut config = local_config();
     config.jetstream = true;
     config.store_dir = Some(std::env::temp_dir().join("nats-rs-monitor-store"));
+    config.jetstream_max_memory = Some(123_456_789);
+    config.jetstream_max_storage = Some(987_654_321);
     let expected_store_dir = config
         .store_dir
         .as_ref()
@@ -1180,9 +1182,10 @@ async fn jsz_enabled_pristine_projection_option_rules_and_unsupported_states() {
         "ha_assets": 0,
         "api": {"total": 0, "errors": 0, "level": 5},
         "config": {
-            "max_memory": 0,
-            "max_storage": 0,
+            "max_memory": 123_456_789,
+            "max_storage": 987_654_321,
             "store_dir": expected_store_dir,
+            "compress_ok": true,
             "strict": true,
             "sync_interval": 120_000_000_000u64,
         },

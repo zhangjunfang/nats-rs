@@ -2,12 +2,12 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.455.0）
+## 已验证基线（v0.456.0）
 
-- Rust 测试 **493** 通过；参考差分 **332** 测试 / **969** normalized events；官方 async-nats harness **329** 个，S40–S325、S47–S90（另含 3 个 raw/进程 harness）。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
+- Rust 测试 **494** 通过；参考差分 **333** 测试 / **971** normalized events；官方 async-nats harness **330** 个，S40–S325、S47–S91（另含 3 个 raw/进程 harness）。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
 - v0.446.1 仅修正 S81 官方差分测试对运行时 `/varz.cpu` 的精确比较，改为 `cpu_is_number` 类型比较；生产代码、事件内容与计数不变。
 - 官方 reference 固定 nats-server v2.15.4 Windows 原生 exe，SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`。
-- 原生 Windows 干净证据在 `artifacts/verification/v0.455.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s91-runtime`；无 WSL/Kiri）。
+- 原生 Windows 干净证据在 `artifacts/verification/v0.456.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s92-runtime`；无 WSL/Kiri）。
 - **v0.454.1 测试稳定性补丁（S65）**：ring-2 改用原始 TCP 客户端显式 CONNECT/SUB/PUB/PING、读取 MSG/PONG 后直接关闭且不发送 UNSUB，消除 async-nats `Subscriber::drop` 的 UNSUB/关闭竞争；生产代码、事件与计数不变（492/331/967、89 场景/445 图）。
 - v0.448.1 仅修复 S60 allow_responses max_two 差分的固定 inbox 订阅时序（生产代码、事件数量与计数不变）。
 - v0.440.1 仅扩大 S65/monitor 差分等待窗口（10s→30s）并改进 CI 失败注解提取，生产代码、测试事件与计数不变；用于修复托管 Windows runner 上 S65 既有测试偶发超时。
@@ -15,12 +15,19 @@
 
 - v0.435.1 仅扩大既有 `allow_responses_permissions_match_reference_nats_server` 差分的 request_timeout、订阅/发布违规事件和观察等待窗口，事件内容与生产代码不变，用于消除托管 runner 时序抖动；能力边界与 S70 相同。
 
+### 里程碑（S91，`/jsz.config` 的 max 与运行时配置官方差分）
+
+- **目标**：修正 `/jsz.config` 的 `max_memory`/`max_storage` 固定为 0，并与 `/varz.jetstream.config` 共用 S87/S88 运行时配置与 limits 投影。
+- **实现**：`jsz_json` 按显式非负 max 覆盖或动态默认/1TiB 解析；复用 strict/sync/always/domain/compress_ok 条件与 jetstream_limits_json；更新 monitoring jsz pristine 测试使用显式 max 123456789/987654321 并期望 compress_ok。
+- **验证**：新增 websocket 官方差分 `jsz_config_limits_match_reference_nats_server`（overrides/defaults 2 变体各 1 event 含 async-nats；store_dir 归一化；config/limits 全一致）；lib 保持 75、WebSocket 56→57、总 494、ref 333/971（official 330 + raw3）、91 场景/455 图。
+- **边界**：仅 `/jsz.config` 与 limits 投影；domain/strict/compress_ok 不执行，limits 不强制，文件仍为自定义 JSON；`/varz.cpu` 仍 0；**1.0 未达到**。
+
 ### 里程碑（S90，File storage JetStream memory/storage 统计与投影）
 
 - **目标**：按 stream storage 类型区分 memory/file 使用量，修正 `/varz.jetstream.stats`、`/jsz`、`$JS.API.INFO` 中 storage 固定 0、全部计入 memory 的缺口。
 - **实现**：新增 `js_storage_bytes`，按 `config.storage` 累计 file/memory record size；varz stats、jsz 顶层/account_details、ACCOUNT.INFO 使用拆分；`bytes=memory+storage`。
 - **验证**：新增 websocket 官方差分 `varz_and_jsz_file_storage_stats_match_reference_nats_server`（File stream S90、两条 PubAck、typed query_account；2 events；varz/jsz/account 全一致）；lib 保持 75、WebSocket 55→56、总 493、ref 332/969（official 329 + raw3）、90 场景/450 图。
-- **边界**：仅单机单账户 File stream、无 max_bytes/consumer/TTL/API 错误；文件仍为自定义 JSON 快照而非官方 filestore；预留公式 nonzero max_bytes 未做官方差分；`/jsz` max 仍 0；`/varz.cpu` 仍 0；**1.0 未达到**。
+- **边界**：仅单机单账户 File stream、无 max_bytes/consumer/TTL/API 错误；文件仍为自定义 JSON 快照而非官方 filestore；预留公式 nonzero max_bytes 未做官方差分；`/jsz` max 仍 0（后续由 S91 补齐）；`/varz.cpu` 仍 0；**1.0 未达到**。
 
 ### 里程碑（S89，真实 stream/consumer/API 下的 `/varz.jetstream.stats` 官方差分）
 
@@ -41,21 +48,21 @@
 - **目标**：补齐 JetStream map 的 strict、sync/sync_interval（always/duration/整数秒）、max memory/file 大小别名、domain、limits.default_max_consumers；按上游 omitempty 与动态配置条件投影 `/varz.jetstream`，并在 `/jsz.config` 反映新字段（max 仍 0）。
 - **实现**：`ServerConfig` 增加 7 个运行时字段；`parse_storage_size` 解析 int64/K-M-G-T 字符串；`apply_jetstream_config` 补全字段与 limits；`/varz`/`/jsz` 投影 strict/sync/always/domain/compress_ok 及 default_max_consumers，max 非负覆盖、负值回退。
 - **验证**：新增 lib 单测 `jetstream_runtime_fields_and_limits_parse`；新增 websocket 官方差分 `jetstream_runtime_config_fields_match_reference_nats_server`（3 变体 all_overrides/sync_always/zero_overrides，每变体 2 events 含 async-nats，共 6 events）；lib 73→74、WebSocket 52→53、总 489、ref 329/961、87 场景/435 图。
-- **边界**：S87 时只支持 limits.default_max_consumers（其余 JSLimitOpts 后续由 S88 补齐）；key/加密/TPM/unique_tag 等字段未实现；domain/strict/compress_ok 仅投影，不实现路由/严格解析/压缩语义；无 include/变量/热重载；`/jsz` max 仍 0；`/varz.cpu` 仍 0；**1.0 未达到**。
+- **边界**：S87 时只支持 limits.default_max_consumers（其余 JSLimitOpts 后续由 S88 补齐）；key/加密/TPM/unique_tag 等字段未实现；domain/strict/compress_ok 仅投影，不实现路由/严格解析/压缩语义；无 include/变量/热重载；`/jsz` max 仍 0（后续由 S91 补齐）；`/varz.cpu` 仍 0；**1.0 未达到**。
 
 ### 里程碑（S86，JetStream 配置启用与 `store_dir` 解析）
 
 - **目标**：从配置文件解析 `jetstream` 的 bool/字符串/map 启用形式，以及顶层和 map 内的 store_dir 别名；重复非空 store_dir 与官方同错；空 store_dir 归一化为未设置。
 - **实现**：`src/config.rs` 新增 `apply_jetstream_config`；支持 `Value::Bool`、`enabled`/`enable`/`disabled`/`disable` 字符串、map 默认启用和 `enabled`/`enable` 严格布尔；map `store`/`store_dir`/`storedir` 与顶层 `store_dir`/`storedir` 设置 `ServerConfig.store_dir`；重复返回 `Duplicate 'store_dir' configuration`；map 其他键显式不支持。
 - **验证**：新增 lib 单测 `jetstream_enablement_and_store_dir_forms_parse`（各配置形态、重复、空值、错误类型/字符串/布尔/未支持键）；新增 websocket 官方差分 `jetstream_config_file_enablement_and_store_dir_match_reference_nats_server`（候选 load_config_file，官方配置文件；3 变体 × 2 events，含 async-nats 连接；store_dir 归一化；共 6 events），并在 S85/S86 官方进程测试启动后等待 readiness 探测连接归零。lib 72→73、WebSocket 51→52、总 487、ref 328/955、86 场景/430 图。
-- **边界**：仅启用语义与 store_dir；S86 时 map 的 strict/sync/max_memory_store/max_file_store/domain/limits 未实现（后续由 S87 补齐），加密/TPM/unique_tag 等仍未实现；无 include/变量/热重载；默认临时路径未做官方差分；`/jsz` max 仍 0；`/varz.cpu` 仍固定 0；**1.0 未达到**。
+- **边界**：仅启用语义与 store_dir；S86 时 map 的 strict/sync/max_memory_store/max_file_store/domain/limits 未实现（后续由 S87 补齐），加密/TPM/unique_tag 等仍未实现；无 include/变量/热重载；默认临时路径未做官方差分；`/jsz` max 仍 0（后续由 S91 补齐）；`/varz.cpu` 仍固定 0；**1.0 未达到**。
 
 ### 里程碑（S85，启用 JetStream 时的 `/varz.jetstream` 投影）
 
 - **目标**：启用 JetStream 时补齐官方 `JetStreamVarz` 的 config/stats/limits；关闭时仍为 `{}`；默认 max_memory 按当前机器物理内存的 `/4*3`，Windows 默认 max_storage=1TiB，store_dir/sync/strict、保留与 API 统计、limits 与官方一致。
 - **实现**：`src/server.rs` 新增 `total_physical_memory_bytes`（Windows `GlobalMemoryStatusEx`，非 Windows 回退 0）、`default_jetstream_max_memory`（未知回退 256MiB）与 `jetstream_varz_json`；`varz_json` 仅在 `config.jetstream` 时调用。store_dir 为配置值或 `<temp>/nats` 追加 `jetstream`；stats 复用 `js_storage_record_size`/`js_reserved_bytes`/`js_api_total/errors`，limits 输出 `default_max_consumers=1000`。
 - **验证**：新增 websocket 官方差分 `varz_jetstream_projection_matches_reference_nats_server`（候选进程内 `jetstream=true`+显式 store_dir，官方配置文件等价映射；独立 store；store_dir 归一化并记录结尾；2 events：initial 与官方 async-nats 客户端连接后，config/stats/limits 全一致，同机 max_memory 相等）；lib 保持 72、WebSocket 50→51、总 485、ref 327/949、85 场景/425 图。
-- **边界**：仅启用、单机、无 stream/API 活动默认投影；不解析 `max_memory_store`/`max_file_store` 覆盖（后续由 S87 补齐）、GOMEMLIMIT、reload、集群 meta、真实 filestore 统计；候选当前不解析 `jetstream { ... }` 文件映射/顶层 store_dir（后续由 S86 补齐）；默认 store_dir 路径与非 Windows 内存探测未差分；`/jsz` max 仍 0；`/varz.cpu` 仍固定 0；**1.0 未达到**。
+- **边界**：仅启用、单机、无 stream/API 活动默认投影；不解析 `max_memory_store`/`max_file_store` 覆盖（后续由 S87 补齐）、GOMEMLIMIT、reload、集群 meta、真实 filestore 统计；候选当前不解析 `jetstream { ... }` 文件映射/顶层 store_dir（后续由 S86 补齐）；默认 store_dir 路径与非 Windows 内存探测未差分；`/jsz` max 仍 0（后续由 S91 补齐）；`/varz.cpu` 仍固定 0；**1.0 未达到**。
 
 ### 里程碑（S84，`feature_flags` 启动日志 `printFeatureFlags`）
 

@@ -10587,6 +10587,204 @@ async fn varz_and_jsz_file_storage_stats_match_reference_nats_server() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+#[derive(Clone, Copy)]
+enum S91JszConfigVariant {
+    Overrides,
+    Defaults,
+}
+
+impl S91JszConfigVariant {
+    const ALL: [Self; 2] = [Self::Overrides, Self::Defaults];
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Overrides => "overrides",
+            Self::Defaults => "defaults",
+        }
+    }
+
+    fn config_text(self, tcp_port: u16, monitor_port: u16, store_dir: &Path) -> String {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        let prefix = format!("host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\n");
+        let jetstream = match self {
+            Self::Overrides => format!(
+                r#"jetstream {{
+  store_dir: "{store_dir}"
+  strict: false
+  sync_interval: "5s"
+  max_memory_store: "1G"
+  max_file_store: "2G"
+  domain: "S91DOMAIN"
+  limits {{ default_max_consumers: 17 }}
+}}
+"#
+            ),
+            Self::Defaults => {
+                format!("jetstream {{\n  store_dir: \"{store_dir}\"\n}}\n")
+            }
+        };
+        format!("{prefix}{jetstream}")
+    }
+}
+
+fn s91_jsz_config_view(jsz: &Value) -> Value {
+    let mut config = jsz["config"].clone();
+    let store_dir = config["store_dir"]
+        .as_str()
+        .expect("S91 /jsz.config.store_dir string")
+        .to_owned();
+    let store_dir_ok = store_dir.ends_with("\\jetstream") || store_dir.ends_with("/jetstream");
+    config["store_dir"] = json!("<store_dir>");
+    json!({
+        "store_dir_ok": store_dir_ok,
+        "config": config,
+        "limits": jsz["limits"],
+    })
+}
+
+async fn s91_jsz_config_scenario(
+    tcp_port: u16,
+    monitor_port: u16,
+    variant: S91JszConfigVariant,
+) -> Vec<Value> {
+    let client = async_nats::ConnectOptions::new()
+        .name(format!("s91-{}", variant.name()))
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S91 client connects");
+    let after = s81_wait_one_connection(monitor_port).await;
+    let jsz = http_json(monitor_port, "/jsz").await;
+    let events = vec![json!({
+        "event": "jsz_config",
+        "variant": variant.name(),
+        "connections": after["connections"],
+        "jsz": s91_jsz_config_view(&jsz),
+    })];
+    drop(client);
+    events
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn jsz_config_limits_match_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("jsz-config-differential-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let mut candidate_events = Vec::new();
+    for variant in S91JszConfigVariant::ALL {
+        let directory = root.join(variant.name());
+        let candidate_store = directory.join("candidate-store");
+        let reference_store = directory.join("reference-store");
+        std::fs::create_dir_all(&candidate_store).unwrap();
+        std::fs::create_dir_all(&reference_store).unwrap();
+        let candidate_tcp_port = free_port();
+        let candidate_monitor_port = free_port();
+        let candidate_config_path = directory.join("candidate.conf");
+        std::fs::write(
+            &candidate_config_path,
+            variant.config_text(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+        )
+        .unwrap();
+        let mut config = ServerConfig::default();
+        config.load_config_file(&candidate_config_path).unwrap();
+        if matches!(variant, S91JszConfigVariant::Overrides) {
+            assert!(!config.jetstream_strict);
+            assert_eq!(config.jetstream_sync_interval, Duration::from_secs(5));
+            assert_eq!(config.jetstream_max_memory, Some(1 << 30));
+            assert_eq!(config.jetstream_max_storage, Some(2_i64 << 30));
+            assert_eq!(config.jetstream_domain, "S91DOMAIN");
+            assert_eq!(config.jetstream_default_max_consumers, 17);
+        }
+        let candidate = Server::start(config)
+            .await
+            .expect("start candidate S91 jsz config server");
+        let events = s91_jsz_config_scenario(
+            candidate.addr().port(),
+            candidate.monitor_addr().unwrap().port(),
+            variant,
+        )
+        .await;
+        candidate.shutdown().await;
+        assert_eq!(events[0]["connections"], json!(1));
+        let view = &events[0]["jsz"];
+        assert_eq!(view["store_dir_ok"], json!(true));
+        if matches!(variant, S91JszConfigVariant::Overrides) {
+            assert_eq!(view["config"]["max_memory"], json!(1 << 30));
+            assert_eq!(view["config"]["max_storage"], json!(2_i64 << 30));
+            assert_eq!(view["config"]["sync_interval"], json!(5_000_000_000u64));
+            assert_eq!(view["config"]["compress_ok"], json!(true));
+            assert_eq!(view["config"]["domain"], json!("S91DOMAIN"));
+            assert!(view["config"].get("strict").is_none());
+            assert_eq!(view["limits"], json!({"default_max_consumers": 17}));
+        } else {
+            assert_eq!(view["config"]["max_storage"], json!(1_099_511_627_776u64));
+            assert_eq!(view["config"]["sync_interval"], json!(120_000_000_000u64));
+            assert_eq!(view["config"]["strict"], json!(true));
+            assert!(
+                view["config"]["max_memory"]
+                    .as_u64()
+                    .is_some_and(|bytes| bytes > 0)
+            );
+            assert!(view["config"].get("compress_ok").is_none());
+            assert!(view["config"].get("domain").is_none());
+            assert_eq!(view["limits"], json!({"default_max_consumers": 1000}));
+        }
+        candidate_events.extend(events);
+    }
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        for variant in S91JszConfigVariant::ALL {
+            let directory = root.join(variant.name());
+            let reference_store = directory.join("reference-store");
+            let reference_tcp_port = free_port();
+            let reference_monitor_port = free_port();
+            let reference_config_path = directory.join("reference.conf");
+            std::fs::write(
+                &reference_config_path,
+                variant.config_text(reference_tcp_port, reference_monitor_port, &reference_store),
+            )
+            .unwrap();
+            let child = Command::new(&reference_path)
+                .arg("-c")
+                .arg(&reference_config_path)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .expect("spawn reference nats-server for S91");
+            let mut reference_server = ReferenceServer {
+                child,
+                directory: directory.clone(),
+            };
+            wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+            wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+            let _ = s86_wait_zero_connections(reference_monitor_port).await;
+            reference_events.extend(
+                s91_jsz_config_scenario(reference_tcp_port, reference_monitor_port, variant).await,
+            );
+            reference_servers.push(reference_server);
+        }
+    }
+    if reference.is_some() {
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate /jsz.config differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping /jsz config reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s80_slow_consumer_log_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let mut events = Vec::new();
     let slow_stream = s68_slow_client(tcp_port, "s80-slow").await;
