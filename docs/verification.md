@@ -3,6 +3,15 @@
 验证日期：2026-12-28（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.455.0（File storage JetStream memory/storage 统计与投影，S90）
+
+- 代码：新增 `js_storage_bytes` 按 stream storage 分类累计 file/memory record size；`jetstream_varz_json` stats、`/jsz` 顶层/account_details、`$JS.API.INFO` ACCOUNT.INFO 使用拆分；`/jsz` bytes=memory+storage；memory stream 行为不变。
+- 测试：新增 websocket 官方差分 `varz_and_jsz_file_storage_stats_match_reference_nats_server`（File stream S90、两条 PubAck、typed query_account；2 events 比较 varz/jsz/account）。
+- 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s91-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
+- 结果：库单元 75、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 56、main 0；总 **493 passed / 0 failed**；参考差分 **332 passed / 0 failed，969 normalized events**（official async-nats 329 + raw3，S40–S325、S47–S90）。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.455.0`（4,254,208 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 边界：仅单机单账户 File stream、无 max_bytes/consumer/TTL/API 错误；文件仍为自定义 JSON 快照而非官方 filestore，非零 max_bytes 预留未做官方差分；`/jsz` max 仍 0；`/varz.cpu` 仍固定 0；其余缺口未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.454.1（S65 测试稳定性补丁）
 
 - 代码：生产代码与 v0.454.0 相同；仅 `tests/websocket.rs` S65 `closed_connz_scenario` 的 ring-2 改为原始 TCP 客户端 `closed_connz_raw_ring2`，显式 CONNECT/SUB/PUB/PING 后直接关闭、不发送 UNSUB，等待 MSG/PONG 保证订阅与 warmup 已生效。
@@ -20,7 +29,7 @@
 - 结果：库单元 75、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 55、main 0；总 **492 passed / 0 failed**；参考差分 **331 passed / 0 failed，967 normalized events**（official async-nats 328 + raw3，S40–S325、S47–S89）。
 - 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.454.0`（4,257,792 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
 - 托管CI核验：原生 Windows `main` run 52358473302（attempt 2 重跑成功；首轮为既有 S65 时序抖动）、标签 `v0.454.0` run 52358482695 均 `completed successfully`（无 WSL/Kiri）。
-- 边界：仅单机单账户 memory stream、无 max_bytes/API 错误；file stream storage 统计、预留、交付/ACK/删除/TTL、多 stream/多账户/集群 HA 未覆盖；`/varz.cpu` 仍固定 0；其余缺口未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+- 边界：仅单机单账户 memory stream、无 max_bytes/API 错误；file stream storage 统计（后续由 S90 补齐）、预留、交付/ACK/删除/TTL、多 stream/多账户/集群 HA 未覆盖；`/varz.cpu` 仍固定 0；其余缺口未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.453.0（JetStream `limits` 全字段与 batch 配置投影，S88）
 

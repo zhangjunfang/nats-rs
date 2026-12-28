@@ -7630,16 +7630,12 @@ fn handle_js_api(
         return None;
     }
     if rest == "INFO" {
-        let memory: u64 = state
-            .js_streams
-            .values()
-            .map(|stream| js_state(stream)["bytes"].as_u64().unwrap_or(0))
-            .sum();
+        let (memory, storage) = js_storage_bytes(&state.js_streams);
         let (reserved_memory, reserved_storage) = js_reserved_bytes(&state.js_streams);
         let response = serde_json::json!({
             "type": "io.nats.jetstream.api.v1.account_info_response",
             "memory": memory,
-            "storage": 0,
+            "storage": storage,
             "reserved_memory": reserved_memory,
             "reserved_storage": reserved_storage,
             "streams": state.js_streams.len(),
@@ -10372,6 +10368,36 @@ fn jetstream_limits_json(config: &ServerConfig) -> Value {
     limits
 }
 
+fn js_storage_bytes(streams: &HashMap<String, JsStream>) -> (u64, u64) {
+    let mut memory = 0u64;
+    let mut storage = 0u64;
+    for stream in streams.values() {
+        let storage_type = stream
+            .config
+            .get("storage")
+            .and_then(Value::as_str)
+            .unwrap_or("memory");
+        let bytes: u64 = stream
+            .messages
+            .values()
+            .map(|message| {
+                js_storage_record_size(
+                    storage_type,
+                    &message.subject,
+                    message.headers.as_deref(),
+                    &message.data,
+                )
+            })
+            .sum();
+        if storage_type == "file" {
+            storage = storage.saturating_add(bytes);
+        } else {
+            memory = memory.saturating_add(bytes);
+        }
+    }
+    (memory, storage)
+}
+
 /// `/varz.jetstream` projection for an enabled, standalone, in-memory subset.
 ///
 /// Upstream `HandleVarz` calls `updateJszVarz` on every request; `Config` is
@@ -10416,35 +10442,13 @@ fn jetstream_varz_json(config: &ServerConfig, state: &State) -> Value {
     if config.jetstream_strict {
         jetstream_config["strict"] = Value::Bool(true);
     }
-    let total_bytes: u64 = state
-        .js_streams
-        .values()
-        .map(|stream| {
-            let storage = stream
-                .config
-                .get("storage")
-                .and_then(Value::as_str)
-                .unwrap_or("memory");
-            stream
-                .messages
-                .values()
-                .map(|message| {
-                    js_storage_record_size(
-                        storage,
-                        &message.subject,
-                        message.headers.as_deref(),
-                        &message.data,
-                    )
-                })
-                .sum::<u64>()
-        })
-        .sum();
+    let (memory_bytes, storage_bytes) = js_storage_bytes(&state.js_streams);
     let (reserved_memory, reserved_storage) = js_reserved_bytes(&state.js_streams);
     serde_json::json!({
         "config": jetstream_config,
         "stats": {
-            "memory": total_bytes,
-            "storage": 0,
+            "memory": memory_bytes,
+            "storage": storage_bytes,
             "reserved_memory": reserved_memory,
             "reserved_storage": reserved_storage,
             "accounts": 1,
@@ -11376,7 +11380,8 @@ fn jsz_json(
         stream_count,
         consumer_count,
         message_count,
-        total_bytes,
+        memory_bytes,
+        storage_bytes,
         reserved_memory,
         reserved_storage,
         stream_details,
@@ -11399,29 +11404,7 @@ fn jsz_json(
             .values()
             .map(|stream| stream.messages.len())
             .sum();
-        let total_bytes: u64 = state
-            .js_streams
-            .values()
-            .map(|stream| {
-                let storage = stream
-                    .config
-                    .get("storage")
-                    .and_then(Value::as_str)
-                    .unwrap_or("memory");
-                stream
-                    .messages
-                    .values()
-                    .map(|message| {
-                        js_storage_record_size(
-                            storage,
-                            &message.subject,
-                            message.headers.as_deref(),
-                            &message.data,
-                        )
-                    })
-                    .sum::<u64>()
-            })
-            .sum();
+        let (memory_bytes, storage_bytes) = js_storage_bytes(&state.js_streams);
         let (reserved_memory, reserved_storage) = js_reserved_bytes(&state.js_streams);
         let mut stream_details = Vec::new();
         if (streams_option || consumers_option) && !pristine {
@@ -11469,12 +11452,14 @@ fn jsz_json(
             stream_count,
             consumer_count,
             message_count,
-            total_bytes,
+            memory_bytes,
+            storage_bytes,
             reserved_memory,
             reserved_storage,
             stream_details,
         )
     };
+    let total_bytes = memory_bytes.saturating_add(storage_bytes);
     let Some(store_dir) = shared.config.store_dir.as_ref() else {
         return Err((
             501,
@@ -11531,8 +11516,8 @@ fn jsz_json(
     let mut output = serde_json::json!({
         "server_id": shared.server_id,
         "now": format_rfc3339(SystemTime::now()),
-        "memory": total_bytes,
-        "storage": 0,
+        "memory": memory_bytes,
+        "storage": storage_bytes,
         "reserved_memory": reserved_memory,
         "reserved_storage": reserved_storage,
         "accounts": 1,
@@ -11556,8 +11541,8 @@ fn jsz_json(
         let mut detail = serde_json::json!({
             "name": "$G",
             "id": "$G",
-            "memory": total_bytes,
-            "storage": 0,
+            "memory": memory_bytes,
+            "storage": storage_bytes,
             "reserved_memory": u64::MAX,
             "reserved_storage": u64::MAX,
             "accounts": 0,

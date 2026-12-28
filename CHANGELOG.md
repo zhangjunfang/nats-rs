@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.455.0] - 2026-12-28
+
+- **新增 File storage JetStream memory/storage 统计与投影（S90）**：`src/server.rs` 新增 `js_storage_bytes`，按 stream `config.storage`（file/其他）累计 `js_storage_record_size`；`/varz.jetstream.stats` 的 memory/storage、`/jsz` 顶层与 account_details 的 memory/storage、`$JS.API.INFO` ACCOUNT.INFO 的 memory/storage 均使用拆分；`/jsz` 的 `bytes` 保持 memory+storage。此前 file stream 字节被全部计入 memory、storage 固定 0；Memory stream 行为不变。
+- **验证**：新增 websocket 官方差分 `varz_and_jsz_file_storage_stats_match_reference_nats_server`（候选加载配置、官方进程；官方 async-nats typed 创建 S90 File stream、两条 PubAck、typed query_account；2 个 normalized events：initial 全零与 after varz stats/jsz/account 全一致；候选断言 memory=0、storage=jsz.bytes、account storage/stats 一致、accounts=1、ha_assets=0、api level5/total2/errors0）。lib 保持 75、WebSocket 55→56、总 Rust **493 passed / 0 failed**；参考差分 **332 passed / 0 failed，969 normalized events**（official async-nats 329 + raw3，S40–S325、S47–S90）；90 场景 / 450 图。fmt/clippy/release 构建通过；本机 release 二进制 `nats-rs 0.455.0`（4,254,208 字节）。证据 `artifacts/verification/v0.455.0/native-windows/`。
+- **边界**：仅单机单账户 File stream、无 max_bytes/consumer/TTL/API 错误；文件内容仍为候选自定义 JSON 快照而非官方 filestore，预留非零 max_bytes 未做官方差分；`/jsz` max 仍为 0；`/varz.cpu` 仍固定 0；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.454.1] - 2026-12-28
 
 - **测试稳定性补丁（S65 closed-client，无生产代码变化）**：`tests/websocket.rs` 的 `closed_connz_scenario` ring-2 改为原始 TCP 客户端 `closed_connz_raw_ring2`：发送等价 CONNECT（`name=s65-ring-2`、`lang=rust`、`version=0.53.0`、user/pass、protocol=1、echo/headers/no_responders）、`SUB s65.ring.two 1`、`PUB` 6 字节 warmup 与 `PING`，读取 MSG/PONG 后直接关闭 TCP、不发送 UNSUB。避免 async-nats `Subscriber::drop` 先入队 UNSUB 再关闭连接造成的 closed-ring 订阅快照竞态（v0.450.0/v0.454.0 main CI 首轮曾因此失败，tag 运行通过）。
@@ -12,7 +18,7 @@
 
 - **验证真实 stream/consumer/API 下的 `/varz.jetstream.stats`（S89）**：生产代码无变更，复用 S85 的 `jetstream_varz_json`、`js_storage_record_size`、`js_reserved_bytes`、`js_api_total/js_api_errors` 聚合。新增 `tests/websocket.rs` `varz_jetstream_stats_with_stream_and_api_match_reference_nats_server`：官方 async-nats typed JetStream 创建 `S89` memory stream（subjects `s89.>`）、pull consumer `C1`（explicit ACK/filter `s89.>`）、两次 typed publish 并等待 PubAck；2 个 normalized events（initial stats 全零、after 完整 stats 一致）。候选直接断言 after `memory>0`、`storage=0`、`accounts=1`、`ha_assets=0`、`api={level:5,total:2,errors:0}`。
 - **计数/证据**：lib 保持 75、WebSocket 54→55、总 Rust **492 passed / 0 failed**；参考差分 **331 passed / 0 failed，967 normalized events**（official async-nats 328 + raw3，S40–S325、S47–S89）；89 场景 / 445 图。fmt/clippy/release 构建通过；本机 release 二进制 `nats-rs 0.454.0`（4,257,792 字节）；证据 `artifacts/verification/v0.454.0/native-windows/`。
-- **边界**：仅单机单账户 memory stream、无 max_bytes 预留、无 API 错误；不覆盖 file stream storage 统计、预留、交付/ACK/删除/TTL、多 stream/多账户/集群 HA；`/varz.cpu` 仍固定 0；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+- **边界**：仅单机单账户 memory stream、无 max_bytes 预留、无 API 错误；不覆盖 file stream storage 统计（后续由 S90 补齐）、预留、交付/ACK/删除/TTL、多 stream/多账户/集群 HA；`/varz.cpu` 仍固定 0；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 - **托管CI核验**：v0.454.0 原生 Windows `main` run 52358473302（首轮失败于既有 S65 closed-client Subscriber UNSUB/关闭时序，重跑 attempt 2 成功）、标签 `v0.454.0` run 52358482695 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S89 的 2 events 官方差分及全部 492 项测试。
 
 ## [0.453.0] - 2026-12-28

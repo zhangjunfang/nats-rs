@@ -2,12 +2,12 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.454.1）
+## 已验证基线（v0.455.0）
 
-- Rust 测试 **492** 通过；参考差分 **331** 测试 / **967** normalized events；官方 async-nats harness **328** 个，S40–S325、S47–S89（另含 3 个 raw/进程 harness）。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
+- Rust 测试 **493** 通过；参考差分 **332** 测试 / **969** normalized events；官方 async-nats harness **329** 个，S40–S325、S47–S90（另含 3 个 raw/进程 harness）。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
 - v0.446.1 仅修正 S81 官方差分测试对运行时 `/varz.cpu` 的精确比较，改为 `cpu_is_number` 类型比较；生产代码、事件内容与计数不变。
 - 官方 reference 固定 nats-server v2.15.4 Windows 原生 exe，SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`。
-- 原生 Windows 干净证据在 `artifacts/verification/v0.454.1/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s90-runtime`；无 WSL/Kiri）。
+- 原生 Windows 干净证据在 `artifacts/verification/v0.455.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s91-runtime`；无 WSL/Kiri）。
 - **v0.454.1 测试稳定性补丁（S65）**：ring-2 改用原始 TCP 客户端显式 CONNECT/SUB/PUB/PING、读取 MSG/PONG 后直接关闭且不发送 UNSUB，消除 async-nats `Subscriber::drop` 的 UNSUB/关闭竞争；生产代码、事件与计数不变（492/331/967、89 场景/445 图）。
 - v0.448.1 仅修复 S60 allow_responses max_two 差分的固定 inbox 订阅时序（生产代码、事件数量与计数不变）。
 - v0.440.1 仅扩大 S65/monitor 差分等待窗口（10s→30s）并改进 CI 失败注解提取，生产代码、测试事件与计数不变；用于修复托管 Windows runner 上 S65 既有测试偶发超时。
@@ -15,12 +15,19 @@
 
 - v0.435.1 仅扩大既有 `allow_responses_permissions_match_reference_nats_server` 差分的 request_timeout、订阅/发布违规事件和观察等待窗口，事件内容与生产代码不变，用于消除托管 runner 时序抖动；能力边界与 S70 相同。
 
+### 里程碑（S90，File storage JetStream memory/storage 统计与投影）
+
+- **目标**：按 stream storage 类型区分 memory/file 使用量，修正 `/varz.jetstream.stats`、`/jsz`、`$JS.API.INFO` 中 storage 固定 0、全部计入 memory 的缺口。
+- **实现**：新增 `js_storage_bytes`，按 `config.storage` 累计 file/memory record size；varz stats、jsz 顶层/account_details、ACCOUNT.INFO 使用拆分；`bytes=memory+storage`。
+- **验证**：新增 websocket 官方差分 `varz_and_jsz_file_storage_stats_match_reference_nats_server`（File stream S90、两条 PubAck、typed query_account；2 events；varz/jsz/account 全一致）；lib 保持 75、WebSocket 55→56、总 493、ref 332/969（official 329 + raw3）、90 场景/450 图。
+- **边界**：仅单机单账户 File stream、无 max_bytes/consumer/TTL/API 错误；文件仍为自定义 JSON 快照而非官方 filestore；预留公式 nonzero max_bytes 未做官方差分；`/jsz` max 仍 0；`/varz.cpu` 仍 0；**1.0 未达到**。
+
 ### 里程碑（S89，真实 stream/consumer/API 下的 `/varz.jetstream.stats` 官方差分）
 
 - **目标**：验证已有 `/varz.jetstream.stats` 聚合在真实 memory stream、pull consumer、两次 PubAck 与 API 活动下与官方一致。
 - **实现**：无生产代码变更；复用 S85 的 `jetstream_varz_json`/`js_storage_record_size`/`js_reserved_bytes`/`js_api_total/errors`。
 - **验证**：新增 websocket 官方差分 `varz_jetstream_stats_with_stream_and_api_match_reference_nats_server`（官方 async-nats typed create stream/consumer/publish；2 events：initial stats 全零、after 完整 stats；候选断言 memory>0、storage=0、accounts=1、ha_assets=0、api level5/total2/errors0）；lib 75、WebSocket 54→55、总 492、ref 331/967（official 328 + raw3）、89 场景/445 图。
-- **边界**：仅单机单账户 memory stream、无 max_bytes/API 错误；file stream storage 统计、预留、交付/ACK/删除/TTL、多 stream/多账户/集群 HA 未覆盖；`/varz.cpu` 仍 0；**1.0 未达到**。
+- **边界**：仅单机单账户 memory stream、无 max_bytes/API 错误；file stream storage 统计（后续由 S90 补齐）、预留、交付/ACK/删除/TTL、多 stream/多账户/集群 HA 未覆盖；`/varz.cpu` 仍 0；**1.0 未达到**。
 
 ### 里程碑（S88，JetStream `limits` 全字段与 batch 配置投影）
 

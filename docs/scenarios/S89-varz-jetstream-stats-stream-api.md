@@ -141,7 +141,8 @@ sequenceDiagram
 ## 7. 边界
 
 - 只验证单机、单 `$G` 账户、memory stream、无 max_bytes 预留、无 API 错误的
-  初始与一次 stream/consumer/publish 场景；未覆盖 file stream 的 `stats.storage`、
+  初始与一次 stream/consumer/publish 场景；未覆盖 file stream 的 `stats.storage`
+  （后续由 S90 补齐）、
   预留（max_bytes>0）、consumer 交付/ACK 后的 API 计数、错误 API、删除/清除/
   更新、TTL、多 stream/consumer、多账户与集群 `ha_assets`。
 - 候选 `stats.storage` 仍固定 0，文件存储真实统计未实现；`reserved_*` 仅沿用
