@@ -7,6 +7,7 @@
 - **新增 File storage JetStream memory/storage 统计与投影（S90）**：`src/server.rs` 新增 `js_storage_bytes`，按 stream `config.storage`（file/其他）累计 `js_storage_record_size`；`/varz.jetstream.stats` 的 memory/storage、`/jsz` 顶层与 account_details 的 memory/storage、`$JS.API.INFO` ACCOUNT.INFO 的 memory/storage 均使用拆分；`/jsz` 的 `bytes` 保持 memory+storage。此前 file stream 字节被全部计入 memory、storage 固定 0；Memory stream 行为不变。
 - **验证**：新增 websocket 官方差分 `varz_and_jsz_file_storage_stats_match_reference_nats_server`（候选加载配置、官方进程；官方 async-nats typed 创建 S90 File stream、两条 PubAck、typed query_account；2 个 normalized events：initial 全零与 after varz stats/jsz/account 全一致；候选断言 memory=0、storage=jsz.bytes、account storage/stats 一致、accounts=1、ha_assets=0、api level5/total2/errors0）。lib 保持 75、WebSocket 55→56、总 Rust **493 passed / 0 failed**；参考差分 **332 passed / 0 failed，969 normalized events**（official async-nats 329 + raw3，S40–S325、S47–S90）；90 场景 / 450 图。fmt/clippy/release 构建通过；本机 release 二进制 `nats-rs 0.455.0`（4,254,208 字节）。证据 `artifacts/verification/v0.455.0/native-windows/`。
 - **边界**：仅单机单账户 File stream、无 max_bytes/consumer/TTL/API 错误；文件内容仍为候选自定义 JSON 快照而非官方 filestore，预留非零 max_bytes 未做官方差分；`/jsz` max 仍为 0；`/varz.cpu` 仍固定 0；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+- **托管CI核验**：v0.455.0 原生 Windows `main` run 52375124234、标签 `v0.455.0` run 52375135205 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S90 的 2 events 官方差分及全部 493 项测试。
 
 ## [0.454.1] - 2026-12-28
 

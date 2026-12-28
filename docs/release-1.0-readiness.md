@@ -9,6 +9,7 @@
 - **已实现**：新增 `js_storage_bytes`，按 stream `config.storage`（file/其他）分类累计 `js_storage_record_size`；`/varz.jetstream.stats` 的 memory/storage、`/jsz` 顶层与 `account_details` 的 memory/storage、`$JS.API.INFO` 的 ACCOUNT.INFO memory/storage 均使用拆分；`/jsz` 的 `bytes` 保持 memory+storage。Memory stream 行为不变，File stream storage 不再固定 0。
 - **验证**：新增 websocket 官方差分 `varz_and_jsz_file_storage_stats_match_reference_nats_server`（候选加载配置、官方进程；官方 async-nats typed 创建 S90 File stream、两条 PubAck、typed query_account；2 events：initial 全零与 after varz stats/jsz/account 全一致；候选断言 memory=0、storage=jsz.bytes、account storage 一致、api total2/errors0）。lib 保持 75、WebSocket 55→56、总 493、ref 332/969（official 329 + raw3）、90 场景/450 图。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.455.0`（4,254,208 字节）。
+- **托管CI**：`main` run 52375124234、标签 `v0.455.0` run 52375135205 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
 - **仍未达到 1.0**：仅单机单账户 File stream、无 max_bytes/consumer/TTL/API 错误；文件仍为自定义 JSON 快照而非官方 filestore，预留非零 max_bytes 未做官方差分；`/jsz` max 仍 0；`/varz.cpu` 仍 0；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.454.1 测试稳定性补丁（S65）

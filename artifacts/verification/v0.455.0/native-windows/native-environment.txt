@@ -15,4 +15,4 @@ S90 test: varz_and_jsz_file_storage_stats_match_reference_nats_server uses candi
 S85/S86/S87/S88/S89/S90 official process tests wait for /varz.connections==0 after TCP readiness probing
 release boundary: only standalone single-account File stream, no max_bytes consumer TTL or API errors; file contents remain custom JSON snapshot, not upstream filestore; nonzero max_bytes reservations not officially diffed; /jsz max remains 0; /varz.cpu remains 0; not complete nats-server v2.15.4 1:1 and not 1.0
 local release build: cargo build --release --locked passed; nats-rs.exe --version = nats-rs 0.455.0; size = 4,254,208 bytes
-hosted CI: pending
+hosted CI: main run 52375124234 and tag v0.455.0 run 52375135205 both success; native Windows runner, no WSL/Kiri
