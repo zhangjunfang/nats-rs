@@ -23,7 +23,7 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{mpsc, watch};
 use tokio::task::{JoinHandle, JoinSet};
 
-use crate::config::{PermissionsConfig, ServerConfig, WebsocketConfig};
+use crate::config::{PermissionsConfig, ServerConfig, WebsocketConfig, WriteTimeoutPolicy};
 use crate::nkey;
 use crate::protocol::{Command, ParseCommandError, control_arg_len, parse_command};
 use crate::subject::{
@@ -1493,6 +1493,28 @@ impl ClientShared {
         let _ = self.session_close.send(true);
     }
 
+    /// Returns true when the retry policy keeps the client open.
+    fn handle_write_timeout(&self, policy: WriteTimeoutPolicy, wrote_any: bool) -> bool {
+        if self.slow_consumer.load(Ordering::Relaxed)
+            || self.slow_write_deadline.load(Ordering::Relaxed)
+        {
+            return false;
+        }
+        // Upstream resolves CLIENT's default policy to close before this path,
+        // and only retries when this flush wrote at least one byte.
+        if policy == WriteTimeoutPolicy::Retry
+            && self.connect_received.load(Ordering::Acquire)
+            && wrote_any
+        {
+            // For CLIENT connections upstream increments slowConsumers on
+            // every write timeout, including timeouts while already marked.
+            self.slow_consumers.fetch_add(1, Ordering::Relaxed);
+            return true;
+        }
+        self.mark_slow_write_deadline();
+        false
+    }
+
     fn slow_consumer_close_reason(&self) -> Option<ClosedReason> {
         if self.slow_write_deadline.load(Ordering::Relaxed) {
             Some(ClosedReason::SlowConsumerWriteDeadline)
@@ -2055,22 +2077,81 @@ async fn write_loop<W: AsyncWrite + Send + Unpin + 'static>(
     pending_bytes: Arc<AtomicU64>,
     client: Weak<ClientShared>,
     write_deadline: Duration,
+    write_timeout: WriteTimeoutPolicy,
     mut writer: W,
     mut rx: mpsc::UnboundedReceiver<Bytes>,
 ) {
-    while let Some(data) = rx.recv().await {
-        let size = data.len() as u64;
-        match tokio::time::timeout(write_deadline, writer.write_all(&data)).await {
-            Ok(Ok(())) => {
-                pending_bytes.fetch_sub(size, Ordering::Relaxed);
+    // Upstream `flushOutbound` writes at most `nbMaxVectorSize` queued buffers
+    // per batch and applies the write deadline to that batch. Keep the same
+    // unit here so retry decisions and pending-byte accounting are batch-based.
+    const MAX_BATCH_MESSAGES: usize = 1024;
+    while let Some(first) = rx.recv().await {
+        let mut batch = vec![first];
+        while batch.len() < MAX_BATCH_MESSAGES {
+            match rx.try_recv() {
+                Ok(data) => batch.push(data),
+                Err(_) => break,
             }
-            Ok(Err(_)) => break,
-            Err(_) => {
-                if let Some(client) = client.upgrade() {
-                    client.mark_slow_write_deadline();
+        }
+        let batch_total = batch.iter().map(Bytes::len).sum::<usize>();
+        let mut message_index = 0usize;
+        let mut message_offset = 0usize;
+        let mut batch_offset = 0usize;
+        let mut accounted = 0u64;
+        let mut closed = false;
+        while message_index < batch.len() {
+            let attempt_start = batch_offset;
+            let result = tokio::time::timeout(write_deadline, async {
+                while message_index < batch.len() {
+                    let data = &batch[message_index];
+                    match writer.write(&data[message_offset..]).await {
+                        Ok(0) => return Err(()),
+                        Ok(written) => {
+                            message_offset += written;
+                            batch_offset += written;
+                            if message_offset == data.len() {
+                                message_index += 1;
+                                message_offset = 0;
+                            }
+                        }
+                        Err(_) => return Err(()),
+                    }
                 }
-                break;
+                Ok(())
+            })
+            .await;
+            match result {
+                Ok(Ok(())) => {}
+                Ok(Err(())) => {
+                    closed = true;
+                    break;
+                }
+                Err(_) => {
+                    let wrote_any = batch_offset > attempt_start;
+                    let Some(client) = client.upgrade() else {
+                        closed = true;
+                        break;
+                    };
+                    if !client.handle_write_timeout(write_timeout, wrote_any) {
+                        closed = true;
+                        break;
+                    }
+                    // Retry keeps the connection open. Upstream subtracts the
+                    // bytes written by the non-closing flush from out.pb.
+                    let progress = (batch_offset - attempt_start) as u64;
+                    let deduct = progress.min(batch_total as u64 - accounted);
+                    if deduct > 0 {
+                        pending_bytes.fetch_sub(deduct, Ordering::Relaxed);
+                        accounted += deduct;
+                    }
+                }
             }
+        }
+        if closed {
+            break;
+        }
+        if batch_offset == batch_total && accounted < batch_total as u64 {
+            pending_bytes.fetch_sub(batch_total as u64 - accounted, Ordering::Relaxed);
         }
     }
     let _ = writer.shutdown().await;
@@ -2361,6 +2442,7 @@ async fn run_client_session(
         client.pending_bytes.clone(),
         Arc::downgrade(&client),
         shared.config.write_deadline,
+        shared.config.write_timeout.for_client(),
         write_half,
         rx,
     ));
@@ -9739,6 +9821,9 @@ fn varz_json(shared: &ServerShared) -> Value {
     value["websocket"] = websocket_varz_json(shared);
     value["tls_timeout"] = serde_json::json!(2.0);
     value["write_deadline"] = serde_json::json!(config.write_deadline.as_nanos() as u64);
+    if let Some(policy) = config.write_timeout.varz_name() {
+        value["write_timeout"] = serde_json::json!(policy);
+    }
     value["start"] = serde_json::json!(format_rfc3339(shared.start_wall));
     value["now"] = serde_json::json!(format_rfc3339(now));
     value["uptime"] = serde_json::json!(format_duration_seconds(uptime));
@@ -10698,6 +10783,117 @@ fn jsz_json(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn write_timeout_retry_keeps_client_open_after_batch_progress() {
+        struct RetryWriter {
+            written: Arc<Mutex<Vec<u8>>>,
+            first: bool,
+            allow: Arc<AtomicBool>,
+            waker: Arc<Mutex<Option<std::task::Waker>>>,
+        }
+
+        impl AsyncWrite for RetryWriter {
+            fn poll_write(
+                mut self: std::pin::Pin<&mut Self>,
+                cx: &mut std::task::Context<'_>,
+                buf: &[u8],
+            ) -> std::task::Poll<io::Result<usize>> {
+                if buf.is_empty() {
+                    return std::task::Poll::Ready(Ok(0));
+                }
+                if self.first {
+                    self.first = false;
+                    self.written.lock().unwrap().push(buf[0]);
+                    return std::task::Poll::Ready(Ok(1));
+                }
+                if self.allow.load(Ordering::Acquire) {
+                    self.written.lock().unwrap().extend_from_slice(buf);
+                    return std::task::Poll::Ready(Ok(buf.len()));
+                }
+                *self.waker.lock().unwrap() = Some(cx.waker().clone());
+                std::task::Poll::Pending
+            }
+
+            fn poll_flush(
+                self: std::pin::Pin<&mut Self>,
+                _cx: &mut std::task::Context<'_>,
+            ) -> std::task::Poll<io::Result<()>> {
+                std::task::Poll::Ready(Ok(()))
+            }
+
+            fn poll_shutdown(
+                self: std::pin::Pin<&mut Self>,
+                _cx: &mut std::task::Context<'_>,
+            ) -> std::task::Poll<io::Result<()>> {
+                std::task::Poll::Ready(Ok(()))
+            }
+        }
+
+        let (tx, rx) = mpsc::unbounded_channel();
+        let slow_consumers = Arc::new(AtomicU64::new(0));
+        let client = Arc::new(ClientShared::new(
+            1,
+            "127.0.0.1:4000".parse().unwrap(),
+            tx,
+            None,
+            false,
+            4096,
+            slow_consumers.clone(),
+        ));
+        client.connect_received.store(true, Ordering::Release);
+        let allow = Arc::new(AtomicBool::new(false));
+        let waker = Arc::new(Mutex::new(None));
+        let written = Arc::new(Mutex::new(Vec::new()));
+        let writer = RetryWriter {
+            written: written.clone(),
+            first: true,
+            allow: allow.clone(),
+            waker: waker.clone(),
+        };
+        let pending = client.pending_bytes.clone();
+        let writer_task = tokio::spawn(write_loop(
+            pending.clone(),
+            Arc::downgrade(&client),
+            Duration::from_millis(20),
+            WriteTimeoutPolicy::Retry,
+            writer,
+            rx,
+        ));
+        assert!(client.send(Bytes::from(vec![b'x'; 128])));
+
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+        while slow_consumers.load(Ordering::Acquire) == 0 {
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "write timeout retry did not report progress"
+            );
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        assert!(!client.slow_consumer.load(Ordering::Relaxed));
+        assert!(!client.slow_write_deadline.load(Ordering::Relaxed));
+
+        allow.store(true, Ordering::Release);
+        if let Some(waker) = waker.lock().unwrap().take() {
+            waker.wake();
+        }
+        while written.lock().unwrap().len() < 128 {
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "write timeout retry did not finish the batch"
+            );
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        assert_eq!(written.lock().unwrap().len(), 128);
+        assert_eq!(pending.load(Ordering::Relaxed), 0);
+        assert_eq!(client.pending_bytes.load(Ordering::Relaxed), 0);
+
+        drop(client);
+        tokio::time::timeout(Duration::from_secs(1), writer_task)
+            .await
+            .expect("write loop exits")
+            .expect("write loop task joins");
+    }
 
     #[test]
     fn options_use_upstream_defaults_and_partial_updates() {

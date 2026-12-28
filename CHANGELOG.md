@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.435.0] - 2026-12-28
+
+- **新增 write_timeout 策略与批次写超时（S70）**：新增 `WriteTimeoutPolicy::{Default,Close,Retry}` 与 `ServerConfig.write_timeout`（默认 Default；只接受 `default`/`close`/`retry`，非法字符串或非字符串返回 `write_timeout must be 'default', 'close' or 'retry'`）；`for_client()` 将 CLIENT 的 default 解析为 close；`varz_name()` 使 `/varz.write_timeout` 仅在 close/retry 时投影。`write_loop` 改为一次最多收集 1024 条 outbound 消息组成批次并对整批应用 `write_deadline`；`ClientShared::handle_write_timeout` 在 retry、已 CONNECT 且批次有写入进展时每次超时递增 `slow_consumers` 并保持连接，按本批已写进展扣减 `pending_bytes`；close 或零进展进入 `Slow Consumer (Write Deadline)` 关闭。
+- **验证**：`tests/websocket.rs` 35→36 集成：`write_timeout_retry_matches_reference_nats_server` 使用 `write_timeout="retry"`、`write_deadline="100ms"`、`max_pending=67108864`、`max_payload=65536`；socket2 慢读客户端接收缓冲 128 字节，官方 async-nats 0.53 发布者发送 256×64KiB；与官方 nats-server v2.15.4 Windows 进程 6 个 normalized events 一致（初始 `/varz.write_timeout=retry`、publisher flush、slow_consumers 正计数、关闭记录 Slow Consumer (Write Deadline)/订阅、开放连接、重连成功）。新增 lib 单测 `write_timeout_retry_keeps_client_open_after_batch_progress`，用自定义 AsyncWrite 写 1 字节后阻塞，验证 retry 不关闭、继续完成剩余 127 字节并清零 pending；配置单测覆盖 default/close/retry 与非法值。库单元 66→67；总 Rust **465 passed / 0 failed**；参考差分 **312 passed / 0 failed，902 normalized events**（raw2 + official async-nats 310，S40–S325、S47–S70）；70 场景 / 350 图。fmt/clippy/release build 通过；本机 release 二进制 `nats-rs 0.435.0`（4,234,240 字节）；全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s465-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.435.0/native-windows/`。
+- **边界**：只实现 CLIENT 策略；未实现 route/leaf/gateway 默认 retry、`isSlowConsumer` 恢复日志、TLS 握手写超时短路、stall gate、account slow stats、`/varz.slow_consumer_stats`、其他 listener 写超时；真实 socket 差分验证 retry 最终零进展关闭，有进展保持连接由确定性 lib 单测覆盖；批次边界为近似；其余 P0 仍未完成；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.434.0] - 2026-12-28
 
 - **新增 write_deadline 与 Slow Consumer (Write Deadline)（S69）**：`ServerConfig.write_deadline`（默认 10s；字符串持续时间、整数秒与非负浮点秒解析，负数/错误类型拒绝，配置 0 回落默认），`Server::start` 将程序化 0 归一化为 10s；`ClientShared` 新增 `slow_write_deadline`、`mark_slow_write_deadline` 与 `slow_consumer_close_reason`（已 CONNECT 且尚未标记慢消费者时递增共享 `slow_consumers`，预认证不计数）；`write_loop` 对每条 outbound 消息执行 `tokio::time::timeout(write_deadline, write_all)`，超时经 `Weak<ClientShared>` 标记以避免引用环，写超时消息不扣减 `pending_bytes`；新增 `ClosedReason::SlowConsumerWriteDeadline`，`/varz.write_deadline` 投影配置纳秒值。

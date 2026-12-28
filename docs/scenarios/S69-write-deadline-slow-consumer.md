@@ -20,8 +20,8 @@ outbound 消息执行 `tokio::time::timeout(write_deadline, write_all)`，超时
 `Weak<ClientShared>` 标记，不形成强引用环，并且不把未写完的消息从
 `pending_bytes` 中扣除。`ClosedReason::SlowConsumerWriteDeadline` 映射到上游
 原因文本，`/varz.write_deadline` 投影配置的纳秒值。该实现只覆盖 CLIENT 默认的
-关闭策略，不实现 `write_timeout` 配置、按 vector 分批/部分写恢复或预认证 TLS
-握手失败的特殊短路。
+关闭策略；`write_timeout` 策略与最多 1024 条消息的批次写超时随后由
+[S70](S70-write-timeout-policy.md) 补齐。S69 仍不实现预认证 TLS 握手失败的特殊短路。
 
 ## 1. 业务流程图
 
@@ -157,9 +157,10 @@ sequenceDiagram
 
 ## 7. 边界
 
-- 只实现默认 CLIENT 写超时关闭路径；未实现 `write_timeout: "retry"`、
-  route/leaf/gateway 的连接类型策略、`isSlowConsumer` 重试语义、按 vector 批次
-  与部分写后继续、写超时时的压缩/统计日志或 writable deadline 恢复。
+- 只实现默认 CLIENT 写超时关闭路径；`write_timeout` 的 close/retry、批次写超时
+  与 retry 有进展保持连接随后由 [S70](S70-write-timeout-policy.md) 补齐；S69 的
+  官方差分仍只覆盖默认 close。route/leaf/gateway 的连接类型策略、
+  `isSlowConsumer` 恢复日志、压缩/统计日志或 writable deadline 恢复仍未实现。
 - 预认证写超时已设置专用关闭原因且不增加 `slow_consumers`，但 TLS 握手未完成先
   于写截止时间时仍沿用候选现有 TLS 超时/握手路径，不宣称已实现 upstream 的
   `handleWriteTimeout` TLS 短路或对应日志。

@@ -3,6 +3,15 @@
 验证日期：2026-12-28（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.435.0（write_timeout 策略与批次写超时，S70）
+
+- 代码：`WriteTimeoutPolicy::{Default,Close,Retry}`、`ServerConfig.write_timeout`、`for_client()`/`varz_name()`、`/varz.write_timeout`；`write_loop` 最多 1024 条 outbound 消息的批次写截止时间；`ClientShared::handle_write_timeout` 的 retry 有进展保持连接、每次超时计数、retry 进展扣减 `pending_bytes` 与 close/零进展关闭。
+- 测试：`tests/websocket.rs` 新增 `write_timeout_retry_matches_reference_nats_server`（write_timeout=retry、write_deadline=100ms、max_pending=64MiB、max_payload=65536；socket2 慢读客户端接收缓冲 128 字节；官方 async-nats 0.53 发布 256×64KiB；官方 nats-server v2.15.4 Windows 进程 6 events 一致）。新增 lib 单测 `server::tests::write_timeout_retry_keeps_client_open_after_batch_progress`：自定义 AsyncWrite 写 1 字节后阻塞，retry 不关闭并继续完成剩余 127 字节；配置单测覆盖 default/close/retry 与非法值。
+- 环境：原生 Windows（rustc/cargo 1.101.0），无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s465-runtime`。
+- 结果：库单元 67、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 36、main 0；总 **465 passed / 0 failed**；参考差分 **312 passed / 0 failed，902 normalized events**（raw2 + official async-nats 310，S40–S325、S47–S70）。fmt/clippy/release build 通过。
+- 证据：`artifacts/verification/v0.435.0/native-windows/`（all-rust-tests、fmt、clippy、release-build、native-environment）；本机 release 二进制 `nats-rs 0.435.0`（4,234,240 字节）。
+- 边界：只实现 CLIENT 策略；无 route/leaf/gateway 默认 retry、`isSlowConsumer` 恢复日志、TLS 握手写超时短路、stall gate、account slow stats、其他 listener 写超时；真实 socket 差分验证 retry 最终零进展关闭，有进展保持连接由确定性单测覆盖；批次边界近似；其余 P0 未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.434.0（write_deadline 与 Slow Consumer (Write Deadline)，S69）
 
 - 代码：`ServerConfig.write_deadline`（默认 10s，字符串/整数秒/非负浮点秒解析、非法值校验、配置 0 回落默认）；`Server::start` 程序化 0 归一化；`ClientShared.slow_write_deadline`/`mark_slow_write_deadline`/`slow_consumer_close_reason`；`write_loop` 每条消息 `tokio::time::timeout(write_deadline, write_all)` 并经 `Weak<ClientShared>` 标记；`ClosedReason::SlowConsumerWriteDeadline`；`/varz.write_deadline` 配置纳秒投影。
@@ -11,7 +20,7 @@
 - 结果：库单元 66、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 35、main 0；总 **463 passed / 0 failed**；参考差分 **311 passed / 0 failed，896 normalized events**（raw2 + official async-nats 309，S40–S325、S47–S69）。fmt/clippy/release build 通过。
 - 证据：`artifacts/verification/v0.434.0/native-windows/`（all-rust-tests、fmt、clippy、release-build、native-environment）；本机 release 二进制 `nats-rs 0.434.0`（4,229,632 字节）。
 - 托管CI核验：原生 Windows `main` run 52200661650、标签 `v0.434.0` run 52200669915 均 `completed successfully`（无 WSL/Kiri）。
-- 边界：只实现默认 CLIENT 关闭策略；无 `write_timeout` retry/策略、按 vector 分批/部分写恢复、TLS 握手写超时短路、stall gate、account slow stats、route/leaf/gateway/MQTT 写超时；写截止时间为候选近似时序；其余 P0 未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+- 边界：只实现默认 CLIENT 关闭策略；`write_timeout` retry/策略与最多 1024 条消息的批次写超时随后由 S70 补齐；仍无 TLS 握手写超时短路、stall gate、account slow stats、route/leaf/gateway/MQTT 写超时；写截止时间为候选近似时序；其余 P0 未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.433.0（max_pending 与 slow consumer 检测，S68）
 

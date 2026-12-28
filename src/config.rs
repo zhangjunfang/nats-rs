@@ -306,6 +306,36 @@ pub enum TlsCipherSuite {
     EcdheRsaChacha20Poly1305Sha256,
 }
 
+/// Upstream `write_timeout` policy for write-deadline handling.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum WriteTimeoutPolicy {
+    #[default]
+    Default,
+    Close,
+    Retry,
+}
+
+impl WriteTimeoutPolicy {
+    /// Upstream `WriteTimeoutPolicy.String`: empty for the default policy,
+    /// which `Varz.WriteTimeout` omits via `omitempty`.
+    pub const fn varz_name(self) -> Option<&'static str> {
+        match self {
+            Self::Default => None,
+            Self::Close => Some("close"),
+            Self::Retry => Some("retry"),
+        }
+    }
+
+    /// CLIENT connections map the default policy to close when upstream
+    /// snapshots the client's outbound write-timeout policy.
+    pub const fn for_client(self) -> Self {
+        match self {
+            Self::Default => Self::Close,
+            policy => policy,
+        }
+    }
+}
+
 /// WebSocket listener options for the supported upstream `websocket {}` subset.
 #[derive(Debug, Clone)]
 pub struct WebsocketConfig {
@@ -406,6 +436,8 @@ pub struct ServerConfig {
     /// Upstream `write_deadline`: maximum time for each outbound socket write
     /// (default 10s; configured zero uses the default).
     pub write_deadline: Duration,
+    /// Upstream `write_timeout`: `default`, `close` or `retry`.
+    pub write_timeout: WriteTimeoutPolicy,
     pub max_control_line: usize,
     pub max_connect_line: usize,
     /// Mirrors upstream `MaxConn`: a negative value rejects every client.
@@ -451,6 +483,7 @@ impl Default for ServerConfig {
             max_payload: 1024 * 1024,
             max_pending: 64 * 1024 * 1024,
             write_deadline: Duration::from_secs(10),
+            write_timeout: WriteTimeoutPolicy::Default,
             max_control_line: 4096,
             max_connect_line: 4096,
             max_connections: 64 * 1024,
@@ -1134,6 +1167,26 @@ impl ServerConfig {
                     } else {
                         duration
                     };
+                }
+                "write_timeout" => {
+                    let policy = match value {
+                        Value::String(text) => match text.as_str() {
+                            "default" => WriteTimeoutPolicy::Default,
+                            "close" => WriteTimeoutPolicy::Close,
+                            "retry" => WriteTimeoutPolicy::Retry,
+                            _ => {
+                                return Err(
+                                    "write_timeout must be 'default', 'close' or 'retry'".into()
+                                );
+                            }
+                        },
+                        _ => {
+                            return Err(
+                                "write_timeout must be 'default', 'close' or 'retry'".into()
+                            );
+                        }
+                    };
+                    self.write_timeout = policy;
                 }
                 "max_control_line" => {
                     self.max_control_line = expect_non_negative(value, key)?;
@@ -1924,6 +1977,14 @@ mod tests {
         let config = ServerConfig::default();
         assert_eq!(config.max_pending, 64 * 1024 * 1024);
         assert_eq!(config.write_deadline, Duration::from_secs(10));
+        assert_eq!(config.write_timeout, WriteTimeoutPolicy::Default);
+        assert_eq!(WriteTimeoutPolicy::Default.varz_name(), None);
+        assert_eq!(WriteTimeoutPolicy::Close.varz_name(), Some("close"));
+        assert_eq!(WriteTimeoutPolicy::Retry.varz_name(), Some("retry"));
+        assert_eq!(
+            WriteTimeoutPolicy::Default.for_client(),
+            WriteTimeoutPolicy::Close
+        );
         assert_eq!(config.max_connections, 65_536);
         assert_eq!(config.max_closed_clients, 10_000);
         assert_eq!(config.max_subscriptions, None);
@@ -1952,6 +2013,7 @@ mod tests {
                 max_payload: 2048
                 max_pending: 4096
                 write_deadline: "250ms"
+                write_timeout: "retry"
                 max_control_line: 8192
                 max_connect_line: 32768
                 allow_non_tls: true
@@ -1979,6 +2041,7 @@ mod tests {
         assert_eq!(config.max_payload, 2048);
         assert_eq!(config.max_pending, 4096);
         assert_eq!(config.write_deadline, Duration::from_millis(250));
+        assert_eq!(config.write_timeout, WriteTimeoutPolicy::Retry);
         assert_eq!(config.max_control_line, 8192);
         assert_eq!(config.max_connect_line, 32768);
         assert!(config.allow_non_tls);
@@ -2020,6 +2083,16 @@ mod tests {
             .unwrap();
         assert_eq!(seconds.ping_interval, Duration::from_secs(3));
         assert_eq!(seconds.write_deadline, Duration::from_secs(3));
+
+        let mut close = ServerConfig::default();
+        close
+            .apply_config_text("write_timeout: \"close\"\n")
+            .unwrap();
+        assert_eq!(close.write_timeout, WriteTimeoutPolicy::Close);
+        close
+            .apply_config_text("write_timeout: \"default\"\n")
+            .unwrap();
+        assert_eq!(close.write_timeout, WriteTimeoutPolicy::Default);
     }
 
     #[test]
@@ -2056,6 +2129,18 @@ mod tests {
                 .apply_config_text("write_deadline: []\n")
                 .unwrap_err(),
             "write_deadline must be a duration string or integer seconds"
+        );
+        assert_eq!(
+            config
+                .apply_config_text("write_timeout: \"bogus\"\n")
+                .unwrap_err(),
+            "write_timeout must be 'default', 'close' or 'retry'"
+        );
+        assert_eq!(
+            config
+                .apply_config_text("write_timeout: true\n")
+                .unwrap_err(),
+            "write_timeout must be 'default', 'close' or 'retry'"
         );
         assert!(
             config

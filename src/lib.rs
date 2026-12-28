@@ -12,7 +12,7 @@ mod websocket;
 
 pub use config::{
     NkeyUserConfig, PermissionsConfig, ServerConfig, SubjectPermission, TlsConfig, UserConfig,
-    WebsocketConfig,
+    WebsocketConfig, WriteTimeoutPolicy,
 };
 pub use server::{NATS_RS_VERSION, RunningServer, Server, TARGET_NATS_VERSION};
 pub use subject::{is_valid_literal_subject, is_valid_publish_subject, is_valid_subject};

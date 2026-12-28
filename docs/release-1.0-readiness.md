@@ -1,8 +1,16 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-28（Asia/Shanghai）
-评估基线：`nats-rs v0.434.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.435.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.435.0 状态更新：write_timeout 策略与批次写超时（S70）
+
+- **已实现**：`WriteTimeoutPolicy::{Default,Close,Retry}` 与 `ServerConfig.write_timeout`（默认 Default；配置严格解析 `default`/`close`/`retry`，非法值报上游相同错误）；CLIENT 通过 `for_client()` 将 default 解析为 close；`/varz.write_timeout` 仅在 close/retry 时输出。`write_loop` 一次最多收集 1024 条 outbound 消息组成批次，对整批应用 `write_deadline`；`ClientShared::handle_write_timeout` 在 retry、已 CONNECT 且批次有写入进展时每次超时递增 `slow_consumers` 并继续，按已写进展扣减 `pending_bytes`；close 或零进展进入 `Slow Consumer (Write Deadline)` 关闭。
+- **验证**：新增 `tests/websocket.rs` `write_timeout_retry_matches_reference_nats_server`。配置 `max_payload=65536`、`max_pending=67108864`、`write_deadline="100ms"`、`write_timeout="retry"`；`socket2` 慢读客户端接收缓冲 128 字节、读取 INFO/CONNECT/SUB slow/PING 的 PONG 后停止读取；官方 async-nats 0.53 发布者发送 256×64KiB；官方 nats-server v2.15.4 Windows 进程 6 个 normalized events 一致（初始 varz write_timeout=retry、publisher flush、slow_consumers 正计数、关闭记录 Slow Consumer (Write Deadline)/订阅、慢客户端关闭后开放连接仅 publisher、重连成功）。新增确定性 lib 单测 `server::tests::write_timeout_retry_keeps_client_open_after_batch_progress`：自定义 AsyncWrite 写 1 字节后阻塞，retry 递增计数但不关闭，放行后写完剩余 127 字节并将 pending 清零。配置单测覆盖 default/close/retry 与非法值。
+- **计数**：库单元 66→67；WebSocket 集成 35→36；总 Rust **465 passed / 0 failed**；参考差分 **312 passed / 0 failed，902 normalized events**（raw2 + official async-nats 310）；70 场景 / 350 图。原生 Windows 使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s465-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.435.0/`。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.435.0`（4,234,240 字节）。
+- **仍未达到 1.0**：只实现 CLIENT 策略；未实现 route/leaf/gateway 默认 retry、`isSlowConsumer` 恢复日志、TLS 握手写超时短路、stall gate、`/varz.slow_consumer_stats`、account slow stats、其他 listener 写超时；真实 socket 差分验证 retry 最终零进展关闭，有进展保持连接由确定性单测覆盖；其余 P0 未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.434.0 状态更新：write_deadline 与 Slow Consumer (Write Deadline)（S69）
 
@@ -11,7 +19,7 @@
 - **计数**：库单元保持 66；WebSocket 集成 34→35；总 Rust **463 passed / 0 failed**；参考差分 **311 passed / 0 failed，896 normalized events**（raw2 + official async-nats 309）；69 场景 / 345 图。原生 Windows 使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s463-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.434.0/`。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.434.0`（4,229,632 字节）。
 - **托管CI**：`main` run 52200661650、标签 `v0.434.0` run 52200669915 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
-- **仍未达到 1.0**：只实现默认 CLIENT 关闭策略；未实现 `write_timeout` retry/策略、按 vector 分批/部分写恢复、TLS 握手写超时短路、stall gate、`/varz.slow_consumer_stats`、account slow stats、route/leaf/gateway/MQTT 写超时；`pending_bytes`/写截止时间是候选实现近似时序；其余 P0 未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+- **仍未达到 1.0**：S69 当时只实现默认 CLIENT 关闭策略；`write_timeout` retry/策略与最多 1024 条消息的批次写超时随后由 S70 补齐；TLS 握手写超时短路、stall gate、`/varz.slow_consumer_stats`、account slow stats、route/leaf/gateway/MQTT 写超时仍未实现；`pending_bytes`/写截止时间是候选实现近似时序；其余 P0 未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.433.0 状态更新：max_pending 与 slow consumer 检测（S68）
 
@@ -705,7 +713,7 @@
 
 **未达到 1.0 release；不创建 `v1.0.0` 标签或 release，继续 `0.x` 增量版本。**
 
-当前已对齐的是单节点内存子集、受限的 File storage 自定义JSON快照/计费/durable pull+push consumer 恢复子集、v0.412.0 的 WebSocket ws/wss 最小传输子集、v0.414.0 的 Origin 校验与自定义响应头子集、v0.415.0 的 WebSocket 专属认证覆盖/cookie/auth_timeout 子集、v0.416.0 的 permessage-deflate 压缩子集，v0.417.0 的 WebSocket 专属 ping_interval、`/varz` websocket 配置投影与 `/connz` `type:"websocket"` 子集，v0.418.0 的用户/NKey `allowed_connection_types` TCP/WebSocket 连接类型限制，v0.419.0 的 WebSocket 专属 TLS、WSS INFO TLS 字段与 WS host/port 投影，v0.420.0 的 TLS `verify_and_map` 证书 SAN/用户映射，v0.421.0 的 TLS `verify: "optional"` 客户端证书可选校验与 WS INFO tls_verify 全局语义，v0.422.0 的 TLS `pinned_certs` 全局 TCP SPKI SHA256 固定与 WebSocket varz 投影，v0.423.0 的 `allow_non_tls` 明文/TLS 共用 TCP 监听，v0.424.0 的 TLS `handshake_first` auto/fallback 与首包等待，v0.425.0 的 `allow_responses` 动态回复权限，v0.426.0 的 queue-qualified subscribe 权限与投递期队列 deny，v0.427.0 的 TLS `min_version` 协议版本下限，v0.428.0 的 users/simple password/token bcrypt 认证与 token connz `[REDACTED]`，v0.429.0 的 WebSocket `advertise` 配置/启动校验/`/varz` 投影，v0.430.0 的 `max_closed_clients` 关闭连接环形缓冲与 `/connz?state=closed|any|all` 监控子集，v0.431.0 的 `/connz` 排序、`subs=detail` 订阅详情与 user/acc 过滤子集，v0.432.0 的 TLS `cipher_suites` 9 个 AEAD 套件与 Go 偏好排序子集，v0.433.0 的 `max_pending`/slow consumer 检测与真实 `pending_bytes` 子集，v0.434.0 的 `write_deadline`/`Slow Consumer (Write Deadline)` 与 `/varz.write_deadline` 子集，以及 v0.413.0 的单服务器/单账户 NKey 公钥用户认证子集，而不是 `nats-server v2.15.4` 的可替代实现。已通过官方 Rust `async-nats 0.53.0` 客户端的参考差分（S40–S325、S47–S69，309 个官方客户端 harness）证明已实现路径的协议/监控/状态机/WebSocket 传输/NKey 认证子集行为一致；但多个生产核心能力仍缺失，不能把子集零误差外推为全量 1:1。
+当前已对齐的是单节点内存子集、受限的 File storage 自定义JSON快照/计费/durable pull+push consumer 恢复子集、v0.412.0 的 WebSocket ws/wss 最小传输子集、v0.414.0 的 Origin 校验与自定义响应头子集、v0.415.0 的 WebSocket 专属认证覆盖/cookie/auth_timeout 子集、v0.416.0 的 permessage-deflate 压缩子集，v0.417.0 的 WebSocket 专属 ping_interval、`/varz` websocket 配置投影与 `/connz` `type:"websocket"` 子集，v0.418.0 的用户/NKey `allowed_connection_types` TCP/WebSocket 连接类型限制，v0.419.0 的 WebSocket 专属 TLS、WSS INFO TLS 字段与 WS host/port 投影，v0.420.0 的 TLS `verify_and_map` 证书 SAN/用户映射，v0.421.0 的 TLS `verify: "optional"` 客户端证书可选校验与 WS INFO tls_verify 全局语义，v0.422.0 的 TLS `pinned_certs` 全局 TCP SPKI SHA256 固定与 WebSocket varz 投影，v0.423.0 的 `allow_non_tls` 明文/TLS 共用 TCP 监听，v0.424.0 的 TLS `handshake_first` auto/fallback 与首包等待，v0.425.0 的 `allow_responses` 动态回复权限，v0.426.0 的 queue-qualified subscribe 权限与投递期队列 deny，v0.427.0 的 TLS `min_version` 协议版本下限，v0.428.0 的 users/simple password/token bcrypt 认证与 token connz `[REDACTED]`，v0.429.0 的 WebSocket `advertise` 配置/启动校验/`/varz` 投影，v0.430.0 的 `max_closed_clients` 关闭连接环形缓冲与 `/connz?state=closed|any|all` 监控子集，v0.431.0 的 `/connz` 排序、`subs=detail` 订阅详情与 user/acc 过滤子集，v0.432.0 的 TLS `cipher_suites` 9 个 AEAD 套件与 Go 偏好排序子集，v0.433.0 的 `max_pending`/slow consumer 检测与真实 `pending_bytes` 子集，v0.434.0 的 `write_deadline`/`Slow Consumer (Write Deadline)` 与 `/varz.write_deadline` 子集，v0.435.0 的 `write_timeout` default/close/retry、批次写超时与 `/varz.write_timeout` 子集，以及 v0.413.0 的单服务器/单账户 NKey 公钥用户认证子集，而不是 `nats-server v2.15.4` 的可替代实现。已通过官方 Rust `async-nats 0.53.0` 客户端的参考差分（S40–S325、S47–S70，310 个官方客户端 harness）证明已实现路径的协议/监控/状态机/WebSocket 传输/NKey 认证子集行为一致；但多个生产核心能力仍缺失，不能把子集零误差外推为全量 1:1。
 
 ## 门槛矩阵
 
