@@ -9,7 +9,9 @@
 `SlowConsumerPendingBytes` 关闭连接；`saveClosedClient` 保存关闭原因
 `Slow Consumer (Pending Bytes)`；`monitor.go` 投影 `/varz.max_pending`、
 `/varz.slow_consumers` 与 `/connz.pending_bytes`。`write_deadline` 是另一条
-`SlowConsumerWriteDeadline` 路径，本场景不实现。
+`SlowConsumerWriteDeadline` 路径，本场景不实现，随后由 S69 的
+[write_deadline 与 Slow Consumer (Write Deadline)](S69-write-deadline-slow-consumer.md)
+补齐。
 
 候选实现：`ServerConfig.max_pending: i64`（默认 64 MiB，配置 0 回落默认，
 非法 `max_payload > max_pending` 在 `Server::start` 返回 `InvalidInput`）；
@@ -147,9 +149,12 @@ sequenceDiagram
 
 ## 7. 边界
 
-- 只实现 `max_pending` 的 `Slow Consumer (Pending Bytes)` 路径；未实现
+- 只实现 `max_pending` 的 `Slow Consumer (Pending Bytes)` 路径；当时未实现
   `write_deadline` 配置、write timeout 触发的
-  `Slow Consumer (Write Deadline)`、write-loop 恢复日志或 writable deadline。
+  `Slow Consumer (Write Deadline)`、write-loop 恢复日志或 writable deadline；
+  write_deadline 路径随后由
+  [S69](S69-write-deadline-slow-consumer.md) 补齐，本轮 S68 差分仍只覆盖
+  Pending Bytes。
 - `slow_consumers` 只投影为 server 总数；未实现 account 级 slow consumer 统计、
   `/accountz` 的 slow_consumers 或 `/varz.slow_consumer_stats` 分类型统计。
 - 未实现 upstream 的 stall gate（>75% max pending）、`NoFastProducerStall`、

@@ -5,7 +5,7 @@ use std::io;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use base64::Engine as _;
@@ -78,6 +78,9 @@ impl RunningServer {
         }
         if config.max_pending == 0 {
             config.max_pending = 64 * 1024 * 1024;
+        }
+        if config.write_deadline.is_zero() {
+            config.write_deadline = Duration::from_secs(10);
         }
         if config.max_payload as i64 > config.max_pending {
             return Err(io::Error::new(
@@ -580,6 +583,7 @@ enum ClosedReason {
     ReadError,
     StaleConnection,
     SlowConsumerPendingBytes,
+    SlowConsumerWriteDeadline,
     ProtocolViolation,
     BadClientProtocolVersion,
     MaxConnectionsExceeded,
@@ -600,6 +604,7 @@ impl ClosedReason {
             Self::ReadError => "Read Error",
             Self::StaleConnection => "Stale Connection",
             Self::SlowConsumerPendingBytes => "Slow Consumer (Pending Bytes)",
+            Self::SlowConsumerWriteDeadline => "Slow Consumer (Write Deadline)",
             Self::ProtocolViolation => "Protocol Violation",
             Self::BadClientProtocolVersion => "Bad Client Protocol Version",
             Self::MaxConnectionsExceeded => "Maximum Connections Exceeded",
@@ -1352,6 +1357,7 @@ struct ClientShared {
     max_pending: i64,
     session_close: watch::Sender<bool>,
     slow_consumer: AtomicBool,
+    slow_write_deadline: AtomicBool,
     slow_consumers: Arc<AtomicU64>,
     verbose: AtomicBool,
     pedantic: AtomicBool,
@@ -1407,6 +1413,7 @@ impl ClientShared {
             max_pending,
             session_close,
             slow_consumer: AtomicBool::new(false),
+            slow_write_deadline: AtomicBool::new(false),
             slow_consumers,
             verbose: AtomicBool::new(true),
             pedantic: AtomicBool::new(true),
@@ -1437,7 +1444,9 @@ impl ClientShared {
     }
 
     fn send(&self, data: Bytes) -> bool {
-        if self.slow_consumer.load(Ordering::Relaxed) {
+        if self.slow_consumer.load(Ordering::Relaxed)
+            || self.slow_write_deadline.load(Ordering::Relaxed)
+        {
             return false;
         }
         let size = data.len() as u64;
@@ -1460,6 +1469,37 @@ impl ClientShared {
         if !self.slow_consumer.swap(true, Ordering::AcqRel) {
             self.slow_consumers.fetch_add(1, Ordering::Relaxed);
             let _ = self.session_close.send(true);
+        }
+    }
+
+    fn mark_slow_write_deadline(&self) {
+        // Preserve an earlier Pending Bytes close reason. Upstream closes the
+        // connection once from the first slow-consumer path that fires.
+        if self.slow_consumer.load(Ordering::Acquire)
+            && !self.slow_write_deadline.load(Ordering::Acquire)
+        {
+            return;
+        }
+        if self.slow_write_deadline.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        // Upstream `handleWriteTimeout` records the reason but does not
+        // increment the slow-consumer counter before CONNECT is received.
+        if self.connect_received.load(Ordering::Acquire)
+            && !self.slow_consumer.swap(true, Ordering::AcqRel)
+        {
+            self.slow_consumers.fetch_add(1, Ordering::Relaxed);
+        }
+        let _ = self.session_close.send(true);
+    }
+
+    fn slow_consumer_close_reason(&self) -> Option<ClosedReason> {
+        if self.slow_write_deadline.load(Ordering::Relaxed) {
+            Some(ClosedReason::SlowConsumerWriteDeadline)
+        } else if self.slow_consumer.load(Ordering::Relaxed) {
+            Some(ClosedReason::SlowConsumerPendingBytes)
+        } else {
+            None
         }
     }
 
@@ -2013,15 +2053,25 @@ async fn websocket_client_task(
 
 async fn write_loop<W: AsyncWrite + Send + Unpin + 'static>(
     pending_bytes: Arc<AtomicU64>,
+    client: Weak<ClientShared>,
+    write_deadline: Duration,
     mut writer: W,
     mut rx: mpsc::UnboundedReceiver<Bytes>,
 ) {
     while let Some(data) = rx.recv().await {
         let size = data.len() as u64;
-        if writer.write_all(&data).await.is_err() {
-            break;
+        match tokio::time::timeout(write_deadline, writer.write_all(&data)).await {
+            Ok(Ok(())) => {
+                pending_bytes.fetch_sub(size, Ordering::Relaxed);
+            }
+            Ok(Err(_)) => break,
+            Err(_) => {
+                if let Some(client) = client.upgrade() {
+                    client.mark_slow_write_deadline();
+                }
+                break;
+            }
         }
-        pending_bytes.fetch_sub(size, Ordering::Relaxed);
     }
     let _ = writer.shutdown().await;
 }
@@ -2307,7 +2357,13 @@ async fn run_client_session(
     if let Some(info) = pending_info {
         let _ = client.send(info);
     }
-    let mut writer = tokio::spawn(write_loop(client.pending_bytes.clone(), write_half, rx));
+    let mut writer = tokio::spawn(write_loop(
+        client.pending_bytes.clone(),
+        Arc::downgrade(&client),
+        shared.config.write_deadline,
+        write_half,
+        rx,
+    ));
     let mut reader = BufReader::with_capacity(8 * 1024, read_half);
     let max_line = shared.max_line_bytes();
     let is_websocket = websocket_session.is_some();
@@ -2357,8 +2413,8 @@ async fn run_client_session(
                 break;
             }
             _ = session_close_rx.wait_for(|value| *value) => {
-                if client.slow_consumer.load(Ordering::Relaxed) {
-                    close_reason = ClosedReason::SlowConsumerPendingBytes;
+                if let Some(reason) = client.slow_consumer_close_reason() {
+                    close_reason = reason;
                 } else if client.stale_connection.load(Ordering::Relaxed) {
                     close_reason = ClosedReason::StaleConnection;
                 }
@@ -2697,8 +2753,8 @@ async fn run_client_session(
                             break;
                         }
                         PayloadResult::SessionClosed => {
-                            if client.slow_consumer.load(Ordering::Relaxed) {
-                                close_reason = ClosedReason::SlowConsumerPendingBytes;
+                            if let Some(reason) = client.slow_consumer_close_reason() {
+                                close_reason = reason;
                             } else if client.stale_connection.load(Ordering::Relaxed) {
                                 close_reason = ClosedReason::StaleConnection;
                             }
@@ -2776,8 +2832,8 @@ async fn run_client_session(
                         break;
                     }
                     PayloadResult::SessionClosed => {
-                        if client.slow_consumer.load(Ordering::Relaxed) {
-                            close_reason = ClosedReason::SlowConsumerPendingBytes;
+                        if let Some(reason) = client.slow_consumer_close_reason() {
+                            close_reason = reason;
                         } else if client.stale_connection.load(Ordering::Relaxed) {
                             close_reason = ClosedReason::StaleConnection;
                         }
@@ -2834,8 +2890,8 @@ async fn run_client_session(
         task.abort();
         let _ = task.await;
     }
-    if client.slow_consumer.load(Ordering::Relaxed) {
-        close_reason = ClosedReason::SlowConsumerPendingBytes;
+    if let Some(reason) = client.slow_consumer_close_reason() {
+        close_reason = reason;
     } else if close_reason == ClosedReason::ClientClosed
         && client.stale_connection.load(Ordering::Relaxed)
     {
@@ -9682,7 +9738,7 @@ fn varz_json(shared: &ServerShared) -> Value {
     value["max_pending"] = serde_json::json!(config.max_pending);
     value["websocket"] = websocket_varz_json(shared);
     value["tls_timeout"] = serde_json::json!(2.0);
-    value["write_deadline"] = serde_json::json!(10_000_000_000u64);
+    value["write_deadline"] = serde_json::json!(config.write_deadline.as_nanos() as u64);
     value["start"] = serde_json::json!(format_rfc3339(shared.start_wall));
     value["now"] = serde_json::json!(format_rfc3339(now));
     value["uptime"] = serde_json::json!(format_duration_seconds(uptime));

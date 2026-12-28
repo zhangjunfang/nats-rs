@@ -403,6 +403,9 @@ pub struct ServerConfig {
     /// Upstream `max_pending`: maximum pending outbound bytes per client
     /// (default 64 MiB; configured zero uses the default).
     pub max_pending: i64,
+    /// Upstream `write_deadline`: maximum time for each outbound socket write
+    /// (default 10s; configured zero uses the default).
+    pub write_deadline: Duration,
     pub max_control_line: usize,
     pub max_connect_line: usize,
     /// Mirrors upstream `MaxConn`: a negative value rejects every client.
@@ -447,6 +450,7 @@ impl Default for ServerConfig {
             server_name: None,
             max_payload: 1024 * 1024,
             max_pending: 64 * 1024 * 1024,
+            write_deadline: Duration::from_secs(10),
             max_control_line: 4096,
             max_connect_line: 4096,
             max_connections: 64 * 1024,
@@ -1101,6 +1105,35 @@ impl ServerConfig {
                 "max_pending" => {
                     let limit = expect_i64(value, key)?;
                     self.max_pending = if limit == 0 { 64 * 1024 * 1024 } else { limit };
+                }
+                "write_deadline" => {
+                    let duration = match value {
+                        Value::String(text) => parse_duration(text)
+                            .ok_or_else(|| "write_deadline is not a valid duration".to_owned())?,
+                        Value::Int(seconds) => {
+                            let seconds = u64::try_from(*seconds)
+                                .map_err(|_| "write_deadline must be non-negative".to_owned())?;
+                            Duration::from_secs(seconds)
+                        }
+                        Value::Float(seconds) => {
+                            if !seconds.is_finite() || *seconds < 0.0 {
+                                return Err("write_deadline must be non-negative".into());
+                            }
+                            Duration::try_from_secs_f64(*seconds)
+                                .map_err(|_| "write_deadline is out of range".to_owned())?
+                        }
+                        _ => {
+                            return Err(
+                                "write_deadline must be a duration string or integer seconds"
+                                    .into(),
+                            );
+                        }
+                    };
+                    self.write_deadline = if duration.is_zero() {
+                        Duration::from_secs(10)
+                    } else {
+                        duration
+                    };
                 }
                 "max_control_line" => {
                     self.max_control_line = expect_non_negative(value, key)?;
@@ -1890,6 +1923,7 @@ mod tests {
     fn defaults_match_upstream_governance_values() {
         let config = ServerConfig::default();
         assert_eq!(config.max_pending, 64 * 1024 * 1024);
+        assert_eq!(config.write_deadline, Duration::from_secs(10));
         assert_eq!(config.max_connections, 65_536);
         assert_eq!(config.max_closed_clients, 10_000);
         assert_eq!(config.max_subscriptions, None);
@@ -1917,6 +1951,7 @@ mod tests {
                 ping_max: 4
                 max_payload: 2048
                 max_pending: 4096
+                write_deadline: "250ms"
                 max_control_line: 8192
                 max_connect_line: 32768
                 allow_non_tls: true
@@ -1943,6 +1978,7 @@ mod tests {
         assert_eq!(config.max_pings_out, 4);
         assert_eq!(config.max_payload, 2048);
         assert_eq!(config.max_pending, 4096);
+        assert_eq!(config.write_deadline, Duration::from_millis(250));
         assert_eq!(config.max_control_line, 8192);
         assert_eq!(config.max_connect_line, 32768);
         assert!(config.allow_non_tls);
@@ -1967,19 +2003,23 @@ mod tests {
         let mut config = ServerConfig::default();
         config
             .apply_config_text(
-                "max_connections: 0\nmax_closed_clients: 0\nmax_pending: 0\nmax_subscriptions: 0\nping_interval: \"0s\"\nping_max: 0\n",
+                "max_connections: 0\nmax_closed_clients: 0\nmax_pending: 0\nwrite_deadline: \"0s\"\nmax_subscriptions: 0\nping_interval: \"0s\"\nping_max: 0\n",
             )
             .unwrap();
         assert_eq!(config.max_connections, -1);
         assert_eq!(config.max_closed_clients, 10_000);
         assert_eq!(config.max_pending, 64 * 1024 * 1024);
+        assert_eq!(config.write_deadline, Duration::from_secs(10));
         assert_eq!(config.max_subscriptions, None);
         assert_eq!(config.ping_interval, Duration::from_secs(120));
         assert_eq!(config.max_pings_out, 2);
 
         let mut seconds = ServerConfig::default();
-        seconds.apply_config_text("ping_interval: 3\n").unwrap();
+        seconds
+            .apply_config_text("ping_interval: 3\nwrite_deadline: 3\n")
+            .unwrap();
         assert_eq!(seconds.ping_interval, Duration::from_secs(3));
+        assert_eq!(seconds.write_deadline, Duration::from_secs(3));
     }
 
     #[test]
@@ -1998,6 +2038,24 @@ mod tests {
             config
                 .apply_config_text("ping_interval: \"bad\"\n")
                 .is_err()
+        );
+        assert_eq!(
+            config
+                .apply_config_text("write_deadline: \"bad\"\n")
+                .unwrap_err(),
+            "write_deadline is not a valid duration"
+        );
+        assert_eq!(
+            config
+                .apply_config_text("write_deadline: -1\n")
+                .unwrap_err(),
+            "write_deadline must be non-negative"
+        );
+        assert_eq!(
+            config
+                .apply_config_text("write_deadline: []\n")
+                .unwrap_err(),
+            "write_deadline must be a duration string or integer seconds"
         );
         assert!(
             config

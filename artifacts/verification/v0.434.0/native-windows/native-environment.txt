@@ -1,0 +1,16 @@
+native Windows only; no WSL/Kiri
+date: 2026-12-28 Asia/Shanghai
+rustc: 
+rustc 1.101.0 (4fe83d837 2026-12-22)
+cargo: 
+cargo 1.101.0 (6b5fa4792 2026-12-16)
+official reference: nats-server v2.15.4 Windows exe SHA256 11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29
+candidate: nats-rs v0.434.0 (protocol target 2.15.4)
+clean runtime TEMP/TMP: F:\DSH-code\.tmp\native-s463-runtime
+test command: cargo test --all-targets --locked -- --test-threads=2
+reference differential: tests/reference_differential.rs 288 + tests/websocket.rs 22 + tests/nkey_auth.rs 1 = 311, 896 normalized events
+Rust total: 463 passed / 0 failed (lib66 auth6 core15 governance8 jetstream20 monitoring17 nkey5 ref288 tls3 websocket35 main0)
+tests/websocket.rs differentials: S47 4 + S49 8 + S50 10 + S51 5 + S52 3 + S53 14 + S54 4 + S55 9 + S56 14 + S57 7 + S58 4 + S59 4 + S60 11 + S61 16 + S62 9 + S63 9 + S64 9 + S65 9 + S66 17 + S67 15 + S68 6 + S69 6 events
+S69 write_deadline: default 10s (config zero and programmatic zero normalize to 10s); config string/integer/nonnegative float; ClientShared.slow_write_deadline/mark_slow_write_deadline/slow_consumer_close_reason; write_loop tokio::time::timeout + Weak; ClosedReason::SlowConsumerWriteDeadline; /varz.write_deadline nanosecond projection
+S69 official differential: write_deadline=100ms, max_pending=67108864, max_payload=65536; official async-nats publisher 256x64KiB; socket2 slow reader recv buffer 128; 6 events match official nats-server v2.15.4 Windows process
+scope: only default CLIENT close policy; no write_timeout retry/policy, per-vector batch/partial-write recovery, TLS handshake write-timeout short-circuit, stall gate, account slow stats, /varz.slow_consumer_stats, route/leaf/gateway/MQTT write timeouts; not complete nats-server 1:1 and not 1.0

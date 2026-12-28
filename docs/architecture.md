@@ -1,6 +1,6 @@
-# 架构与并发模型（v0.433.0）
+# 架构与并发模型（v0.434.0）
 
-> 当前增量为 v0.433.0（S68）：新增 `ServerConfig.max_pending`（默认 64MiB、配置 0 回落默认）与 `max_payload > max_pending` 启动校验；`ClientShared` 增加 `pending_bytes`、`max_pending`、`session_close`、`slow_consumer` 与共享 `slow_consumers`；`ClientShared::send` 在 outbound 发送路径计数并在超限时标记 slow consumer、关闭会话，`write_loop` 成功写入后递减；`ClosedReason::SlowConsumerPendingBytes`、`/varz.max_pending`/`slow_consumers` 与开放/关闭 `/connz.pending_bytes` 使用真实值。未实现 write_deadline/SlowConsumerWriteDeadline、stall gate、account slow stats、route/leaf/gateway/MQTT 慢消费者。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
+> 当前增量为 v0.434.0（S69）：新增 `ServerConfig.write_deadline`（默认 10s；字符串/整数秒/非负浮点秒解析、配置与 `Server::start` 的 0 都归一化为 10s）及 `ClientShared.slow_write_deadline`；`mark_slow_write_deadline` 在已 CONNECT 且未标记慢消费者时递增共享 `slow_consumers` 并通过 `session_close` 关闭连接，预认证不计数；`write_loop` 对每条消息执行 `tokio::time::timeout(write_deadline, write_all)`，超时经 `Weak<ClientShared>` 标记以避免引用环；`ClosedReason::SlowConsumerWriteDeadline` 与 `/varz.write_deadline` 已投影。未实现 `write_timeout` retry/策略、按 vector 分批/部分写恢复、TLS 握手写超时短路、account slow stats、stall gate、route/leaf/gateway/MQTT 写超时。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
 
 ## 模块
 
@@ -8,14 +8,14 @@
 |---|---|
 | `src/main.rs` | 解析 `-a/-p/-n/--max_payload/--max_control_line/--max_connect_line/-c/--user/--pass/--auth`；配置文件作为基础，再应用 CLI 覆盖；等待 Ctrl-C/SIGTERM。 |
 | `src/conf.rs` | 递归下降配置解析器：map/array/引号字符串/数字/布尔、注释，产出 `Value`。 |
-| `src/config.rs` | `ServerConfig` 默认值与归一化（含 `max_closed_clients`，默认 10000；`max_pending`，默认 64MiB、配置 0 回落默认）；`allow_non_tls`；`authorization { users/default_permissions/timeout }`（users 数组支持 `nkey` 与 `allowed_connection_types`）；用户/NKey 认证与传输限制、`TlsConfig.verify_optional`/`pinned_certs`/`map`/`verify_and_map`/`handshake_first_fallback`/`min_version`/`cipher_suites`/`allow_insecure_cipher_suites`、`TlsCipherSuite`、`tls_map_enabled`/`authenticate_tls_map`；WS 配置（含 `advertise`）与认证覆盖；权限 allow/deny/`allow_responses`/queue-qualified；`websocket/ws` 配置子集解析（含专属 `tls` 块）。 |
+| `src/config.rs` | `ServerConfig` 默认值与归一化（含 `max_closed_clients`，默认 10000；`max_pending`，默认 64MiB、配置 0 回落默认；`write_deadline`，默认 10s、配置 0 回落默认）；`allow_non_tls`；`authorization { users/default_permissions/timeout }`（users 数组支持 `nkey` 与 `allowed_connection_types`）；用户/NKey 认证与传输限制、`TlsConfig.verify_optional`/`pinned_certs`/`map`/`verify_and_map`/`handshake_first_fallback`/`min_version`/`cipher_suites`/`allow_insecure_cipher_suites`、`TlsCipherSuite`、`tls_map_enabled`/`authenticate_tls_map`；WS 配置（含 `advertise`）与认证覆盖；权限 allow/deny/`allow_responses`/queue-qualified；`websocket/ws` 配置子集解析（含专属 `tls` 块）。 |
 | `src/nkey.rs` | NKey 辅助：每连接 15 字符无填充 base64url nonce（11 字节随机），U 类型公钥校验（`nkeys 0.4.5`），nonce Ed25519 签名验证（base64url-no-pad 优先、标准 base64 回退）。 |
 | `src/tls.rs` | 用 rustls 从 PEM 证书/私钥与可选客户端 CA 构建 `BuiltTls`；支持 required/optional/none 客户端认证、verify_and_map、pinned_certs SPKI SHA256 匹配（第一张 peer certificate）、`min_version` 的 TLS1.2/1.3 协议版本选择、`cipher_suites` 的 TLS1.2 AEAD 过滤、Go 顺序 TLS1.3/TLS1.2 provider 与 `ignore_client_order`、握手超时与 handshake-first 标志。 |
 | `src/protocol.rs` | 控制行到 `Command` 的纯函数解析；`parse_size` 与上游同样只接受 1..9 位十进制数字。 |
 | `src/subject.rs` | 订阅主题、字面发布主题校验（含 `*`、`>` 的整 token 规则）。 |
 | `src/sublist.rs` | 主题 token trie（`next`/`pwc`/`fwc`/`psubs`/按队列名分组的 `qsubs`）；literal subject front cache、count/inserts/removes/matches/cache_hits/genid、`SublistStats`、单条/批量移除的缓存失效。 |
 | `src/websocket.rs` | RFC 6455 HTTP Upgrade 握手、Sec-WebSocket-Accept、HTTP 错误响应、Nats-No-Masking、Origin 解析与 same_origin/allowed_origins 校验、101 自定义响应头、Cookie 头解析（`Upgraded.cookies`）、permessage-deflate 协商与 flate2 压缩/解压（无上下文接管，压缩上限 `min(max_payload*8,64MiB)`/解压上限 max_payload）、读帧校验/解掩码/分片、Ping/Pong/Close 控制帧、未掩码二进制写帧；入/出站 duplex 泵与 WsIo 启停。 |
-| `src/server.rs` | TCP/WebSocket 监听、连接任务与传输升级；全局 `ServerShared.tls` 与独立 `websocket_tls`；`allow_non_tls` 时 `client_task` 以 peek 首字节分流 TLS/明文，`used_tls` 控制 peer cert/pin/INFO 行为；`handshake_first_fallback` 时 `peek` 等待首包，超时以 `tls_first_override=false` 重建 INFO 后进入 legacy 路径；WS 启动时校验 `advertise`/计算单机 connect URLs（不向单机 INFO 发布）；全局 TCP 路径执行 pinned_certs 校验；CONNECT 时执行 users + TLS map/bcrypt 映射；保留连接类型限制/权限/keepalive/路由/监控；`info_bytes_at` 按 allow_non_tls/tls_first_override 输出 tls_required/tls_available，tls_verify 取全局 TLS；`websocket_varz_json` 输出 `advertise`/`tls_map`/`tls_pinned_certs`；`ClosedReason`/`ClosedClientRecord`/`finalize_closed_client` 与 `State.closed_clients` 环形快照，`ConnzSort`/`ConnzSubsMode`/`ConnzEntry`/`connz_sort_entries`/`connz_subscription_detail`/`connz_matches_filters` 与 `connz_json`/`connz_open_entry`/`connz_closed_entry`/`decode_connz_state` 的 `state=closed/any/all`、全部 sort 方向、`subs=detail`、`user`/`acc` 过滤、cid 显示偏移与分页；`ClientShared::send` 的 outbound pending 计数/超限 slow consumer、`write_loop` 写入完成递减、`session_close` 共享 watch 与 `/varz.slow_consumers` 计数；`accept_client_tls`/`websocket_accept_loop`/`websocket_client_task`/`register_client`/`run_client_session`。 |
+| `src/server.rs` | TCP/WebSocket 监听、连接任务与传输升级；全局 `ServerShared.tls` 与独立 `websocket_tls`；`allow_non_tls` 时 `client_task` 以 peek 首字节分流 TLS/明文，`used_tls` 控制 peer cert/pin/INFO 行为；`handshake_first_fallback` 时 `peek` 等待首包，超时以 `tls_first_override=false` 重建 INFO 后进入 legacy 路径；WS 启动时校验 `advertise`/计算单机 connect URLs（不向单机 INFO 发布）；全局 TCP 路径执行 pinned_certs 校验；CONNECT 时执行 users + TLS map/bcrypt 映射；保留连接类型限制/权限/keepalive/路由/监控；`info_bytes_at` 按 allow_non_tls/tls_first_override 输出 tls_required/tls_available，tls_verify 取全局 TLS；`websocket_varz_json` 输出 `advertise`/`tls_map`/`tls_pinned_certs`；`ClosedReason`/`ClosedClientRecord`/`finalize_closed_client` 与 `State.closed_clients` 环形快照，`ConnzSort`/`ConnzSubsMode`/`ConnzEntry`/`connz_sort_entries`/`connz_subscription_detail`/`connz_matches_filters` 与 `connz_json`/`connz_open_entry`/`connz_closed_entry`/`decode_connz_state` 的 `state=closed/any/all`、全部 sort 方向、`subs=detail`、`user`/`acc` 过滤、cid 显示偏移与分页；`ClientShared::send` 的 outbound pending 计数/超限 slow consumer、`write_loop` 写入完成递减与 `write_deadline` 超时、`session_close` 共享 watch 与 `/varz.slow_consumers` 计数、`slow_write_deadline` 原因优先判断；`accept_client_tls`/`websocket_accept_loop`/`websocket_client_task`/`register_client`/`run_client_session`。 |
 
 ## 运行时结构
 
@@ -115,6 +115,7 @@ Arc<ServerShared>
 | `opts.Websocket.Advertise` / `getConnectURLs` / `parseHostPort` / `WebsocketOptsVarz.Advertise` | `WebsocketConfig.advertise`、`websocket_connect_urls`/`websocket_advertise_url`/`join_host_port`（启动校验）、`websocket_varz_json` advertise 投影；单机 WS INFO 不发布 `connect_urls` |
 | `opts.MaxClosedClients` / `closedRingBuffer` / `saveClosedClient` / `Connz(state)` / `getRawAuthUser` / cid | `ServerConfig.max_closed_clients`、`State.closed_clients`、`ClosedReason`/`ClosedClientRecord`/`finalize_closed_client`、`connz_json` 的 `state=closed/any/all`、`display_client_cid`/`internal_client_cid`；无 rtt/name_tag/account；sort/filter/subs=detail 由 S66 补齐，真实 `pending_bytes` 由 S68 补齐 |
 | `opts.MaxPending` / `client.out.pb` / `SlowConsumerPendingBytes` / `Varz.{MaxPending,SlowConsumers}` | `ServerConfig.max_pending`、`ClientShared.{pending_bytes,max_pending,session_close,slow_consumer}`、`ClientShared::send`、`write_loop` 递减、`ClosedReason::SlowConsumerPendingBytes`、`/varz.max_pending`/`slow_consumers`、真实 `/connz.pending_bytes` |
+| `opts.WriteDeadline` / `DEFAULT_FLUSH_DEADLINE` / `handleWriteTimeout` / `SlowConsumerWriteDeadline` / `Varz.WriteDeadline` | `ServerConfig.write_deadline`、`Server::start` 0 归一化、`ClientShared.slow_write_deadline`/`mark_slow_write_deadline`/`slow_consumer_close_reason`、`write_loop` 的 `tokio::time::timeout` + `Weak`、`ClosedReason::SlowConsumerWriteDeadline`、`/varz.write_deadline`；未实现 `write_timeout` 策略与其他连接类型 |
 | `monitor_sort_opts.go` / `decodeSubs` / `SubDetail` / `Connz(user,acc)` | `ConnzSort`/`decode_connz_sort`、`ConnzSubsMode`/`decode_connz_subs`、`ConnzEntry`、`connz_sort_entries`、`connz_subscription_detail`、`connz_matches_filters`；`ClientSubscriptionSnapshot` |
 | `tls.Config.CipherSuites` / `gateTLSConfig` / Go cipher preference | `TlsCipherSuite`、`parse_tls_block`、`go_ordered_ring_cipher_suites`、provider TLS1.2 过滤、`ServerConfig.ignore_client_order` |
 | `opts.TLSConfig` / `TLSHandshakeFirst` / `TLSHandshakeFirstFallback` / `tc.MinVersion` / `doTLSServerHandshake` | `BuiltTls` / `TlsAcceptor::accept` / `TlsConfig.{verify_client,handshake_first,handshake_first_fallback,min_version,timeout}` |
@@ -517,7 +518,7 @@ Arc<ServerShared>
   `max_closed_clients`（默认 10000，配置 0 回落默认）限制 `/connz` 关闭连接环形快照，溢出时淘汰最旧记录；
   `max_pending`（默认 64MiB，配置 0 回落默认）限制每客户端 outbound 待写字节，启动校验
   `max_payload <= max_pending`，超限标记 `Slow Consumer (Pending Bytes)` 并关闭连接、累加
-  `/varz.slow_consumers`。
+  `/varz.slow_consumers`；`write_deadline`（默认 10s，配置 0 回落默认）限制每条 outbound 消息的 socket 写入，超时标记 `Slow Consumer (Write Deadline)`，已 CONNECT 时累加 `/varz.slow_consumers`，预认证只记录原因、不计数。
 - **配置子集**：仅接受已列出的顶层标量键与 `authorization` 块；其他顶层块/未知键明确失败，不静默忽略。
 - **多用户与权限**：支持 `authorization.users`、每用户 publish/subscribe allow/deny、旧式字符串/数组、
   `default_permissions`、`authorization.timeout`、`allow_responses`（bool/map，默认 1 次/2m，
@@ -549,7 +550,7 @@ Arc<ServerShared>
   用户名匹配、no_auth_user 空凭据回退为配置用户名、token 认证为 `[REDACTED]`；无
   auth/auth=0 省略；非法 auth 400 text/plain Go 文案；S65 增加关闭连接环、尝试用户名、
   cid=0.. 显示偏移、默认 ByCid 排序与关闭记录分页；S68 增加真实 `pending_bytes`（开放/关闭）、
-  `/varz.max_pending` 配置投影与 `slow_consumers` 计数；无 rtt/name_tag/account/mqtt_client/filter_subject；
+  `/varz.max_pending` 配置投影与 `slow_consumers` 计数；S69 增加 `/varz.write_deadline` 纳秒投影与 `Slow Consumer (Write Deadline)` 关闭原因；无 rtt/name_tag/account/mqtt_client/filter_subject；
   sort=last/idle/start 未单独差分、sort=rtt 仍仅零值语义、详情顺序为插入顺序）；
   自 v0.24 支持单节点空拓扑 `/routez`（server_id/server_name/now/
   num_routes0/routes[]）、`/gatewayz`（outbound_gateways/inbound_gateways 空 maps，无 server_name）、
