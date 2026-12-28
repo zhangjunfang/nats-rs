@@ -10,6 +10,7 @@
 - 环境：原生 Windows（rustc/cargo 1.101.0），无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s459-runtime`。
 - 结果：库单元 65、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 32、main 0；总 **459 passed / 0 failed**；参考差分 **308 passed / 0 failed，869 normalized events**（raw2 + official async-nats 306，S40–S325、S47–S66）。fmt/clippy/release build 通过。
 - 证据：`artifacts/verification/v0.431.0/native-windows/`（all-rust-tests、fmt、clippy、release-build、native-environment）。
+- 托管CI核验：原生 Windows `main` run 52190860674、标签 `v0.431.0` run 52190865314 均 `completed successfully`（无 WSL/Kiri）；本机 release build 日志通过，`nats-rs 0.431.0` 二进制 4,216,320 字节。
 - 边界：`pending_bytes` 固定 0、rtt 字段未实现，sort=pending/rtt 仅零值/平局语义；sort=last/idle/start 未单独官方差分；详情数组顺序为候选插入顺序而非 Go map；`acc` 仅当前单账户，无 mqtt_client/filter_subject、多账户/JWT/SYS 过滤；其余 P0 未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.430.0（关闭连接环形缓冲与 /connz state 过滤，S65）

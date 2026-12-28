@@ -159,6 +159,9 @@ sequenceDiagram
   **459 passed / 0 failed**，参考差分 **308 passed / 0 failed，869 normalized
   events**，66 场景 / 330 图。证据在
   `artifacts/verification/v0.431.0/native-windows/`。
+- 托管CI：原生 Windows `main` run 52190860674、标签 `v0.431.0` run
+  52190865314 均 completed successfully；本机 release 构建 `nats-rs 0.431.0`
+  （4,216,320 字节）。
 
 ## 7. 边界
 

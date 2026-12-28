@@ -890,6 +890,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - Rust：`ConnzSort`/`decode_connz_sort`、`ConnzSubsMode`/`decode_connz_subs`、`ConnzEntry`、`connz_sort_entries`、`connz_subscription_detail`、`connz_add_subscriptions`、`connz_matches_filters`；`ClosedClientRecord` 保存 `ClientSubscriptionSnapshot`；开放/关闭连接均支持 `subs=detail`；`user` 使用 `raw_auth_user`。
 - 图与说明：[S66-connz-sort-subscriptions-filters.md](scenarios/S66-connz-sort-subscriptions-filters.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
 - 验证：`tests/websocket.rs` 31→32 集成；`connz_sort_subscriptions_detail_and_filters_match_reference_nats_server` 三用户场景共 17 events，官方 async-nats 与官方 nats-server v2.15.4 进程逐事件一致；库单元保持 65、总 459、参考差分 308/869；原生 Windows 全量通过，使用全新工作区干净 TEMP/TMP，无 WSL/Kiri。
+- 托管CI：最终 `main` run 52190860674 与标签 `v0.431.0` run 52190865314 均成功（原生 Windows，无 WSL/Kiri）；本机 release 构建 `nats-rs 0.431.0` 通过（4,216,320 字节）。
 - 明确差异：`pending_bytes` 固定 0、rtt 字段未实现，sort=pending/rtt 仅零值/平局语义；sort=last/idle/start 未单独官方差分；详情数组顺序为候选插入顺序而非 Go map；acc 仅当前单账户，无 mqtt_client/filter_subject、多账户/JWT/SYS 过滤；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
 
 ## 非场景性的版本追踪
@@ -2263,4 +2264,4 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S64 图表补充（v0.429.0 WebSocket advertise）**：新增 [S64 WebSocket advertise](scenarios/S64-websocket-advertise.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 63→64、图 315→320；真实新增 websocket 集成 1。
 - **S65 图表补充（v0.430.0 关闭连接环形缓冲与 /connz state）**：新增 [S65 关闭连接环形缓冲与 /connz](scenarios/S65-closed-clients-connz.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 64→65、图 320→325；真实新增 websocket 集成 1。
 - **S66 图表补充（v0.431.0 /connz 排序、订阅详情与过滤）**：新增 [S66 /connz 排序、订阅详情与过滤](scenarios/S66-connz-sort-subscriptions-filters.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 65→66、图 325→330；真实新增 websocket 集成 1。
-- **当前验证基线**：`nats-rs 0.431.0`；Rust 总 **459 passed / 0 failed**；参考差分 **308 passed / 0 failed，869 normalized events**（raw2 + official async-nats 306，S40–S325、S47–S66）；66 场景 / 330 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI 结果在版本记录后更新；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。
+- **当前验证基线**：`nats-rs 0.431.0`；Rust 总 **459 passed / 0 failed**；参考差分 **308 passed / 0 failed，869 normalized events**（raw2 + official async-nats 306，S40–S325、S47–S66）；66 场景 / 330 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 52190860674 与标签 `v0.431.0` run 52190865314 均成功；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。
