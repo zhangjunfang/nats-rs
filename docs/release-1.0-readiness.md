@@ -10,6 +10,7 @@
 - **背景**：v0.448.0 标签 run 52309498988 因 allow_responses 第二次响应未在 15s 内观察失败，main run 52309485711 成功；本补丁重新运行本地与托管验证。
 - **计数**：Rust 总 **483 passed / 0 failed**；参考差分 **325 passed / 0 failed，946 normalized events**；83 场景 / 415 图；lib 72、WebSocket 49。原生 Windows 使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s83-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.448.1/`。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.448.1`（4,226,048 字节）。
+- **托管CI**：`main` run 52315032530、标签 `v0.448.1` run 52315041924 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
 - **仍未达到 1.0**：继承 v0.448.0/S83 边界；`test` 时序修复不改变生产能力；`/varz.cpu` 仍固定 0；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.448.0 状态更新：`feature_flags` 配置覆盖与 `/varz` 合并（S83）

@@ -6,6 +6,7 @@
 
 - **测试稳定性补丁（无生产代码变化）**：`allow_responses_permissions_match_reference_nats_server` 的 max_two 场景改为在请求前预先订阅固定 `_INBOX.s60.max_two`，用 `publish_with_reply` 发请求，并在同一既有订阅上接收 first/second 响应（5s 等待），移除“首次响应完成后才订阅 reply inbox”的竞态。v0.448.0 的 15s 延长等待仍无法消除该竞态（标签 run 52309498988 失败，main run 52309485711 成功）。S76/allow_responses 的确定性断言、事件数量、生产逻辑均不变。
 - **验证**：本地原生 Windows 干净运行时全量 **483 passed / 0 failed**（lib 72、WebSocket 49、参考差分 325/946）；fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.448.1`（4,226,048 字节）；证据 `artifacts/verification/v0.448.1/native-windows/`。
+- **托管CI核验**：v0.448.1 原生 Windows `main` run 52315032530、标签 `v0.448.1` run 52315041924 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过固定 inbox allow_responses 差分及全部 483 项测试。
 
 ## [0.448.0] - 2026-12-28
 
