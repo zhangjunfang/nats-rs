@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.448.0] - 2026-12-28
+
+- **新增 `feature_flags` 配置覆盖与 `/varz` 合并（S83）**：`ServerConfig.feature_flags: HashMap<String,bool>`；`apply_config_text` 的 `feature_flags` 分支要求 Map 且每个值为 bool（`go_config_type` 构造 Go 风格类型名），键小写化，未知标志保存但不拒绝；`varz_json` 默认四项（js_ack_fc_v2=false、js_api_reply_v2=false、js_raft_delete_range=true、js_snapshot_sources=false）仅应用受支持键的覆盖，未知键不输出。
+- **验证**：新增 `tests/websocket.rs` `varz_feature_flags_config_override_matches_reference_nats_server`（配置 js_ack_fc_v2=true、js_api_reply_v2=true、js_raft_delete_range=false、js_snapshot_sources=true、unknown_flag=true；2 个 normalized events：feature_flags_initial 与 official async-nats 客户端连接后 feature_flags_with_client，connections=1、受支持四项合并一致、未知键不出现）；lib 保持 72、WebSocket 48→49、总 Rust **483 passed / 0 failed**；参考差分 **325 passed / 0 failed，946 normalized events**（raw2 + official async-nats 323，S40–S325、S47–S83）；83 场景 / 415 图。fmt/clippy/release 构建通过；本机 release 二进制 `nats-rs 0.448.0`（4,226,048 字节）。证据 `artifacts/verification/v0.448.0/native-windows/`。
+- **边界**：只实现配置解析与 `/varz.feature_flags` 合并；四个 feature flag 的实际业务语义、上游启动 `printFeatureFlags` 日志/unsupported 输出、非法类型错误文本逐字官方差分未实现；未知键保存但忽略；`/varz.cpu` 仍固定 0；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+- **测试稳定性**：`no_fast_producer_stall_matches_reference_nats_server` 中 no_fast 的 outbound pending 会在 75% gate 阈值附近振荡，瞬时 `pending_above_75_percent` 布尔值改为 `null` 归一化，不再精确比较；确定性 stalled_clients/stalls 零值断言保留。`allow_responses_permissions_match_reference_nats_server` 的 max_two 第二次响应等待从 5s 增加到 15s。生产逻辑与测试数量不变，详见 [S76 场景文档](docs/scenarios/S76-no-fast-producer-stall.md)。
+
 ## [0.447.0] - 2026-12-28
 
 - **新增 `/varz.config_digest` 配置规范 JSON 哈希（S82）**：`ServerConfig.config_digest`；`load_config_file` 成功应用配置后再次 `conf::parse`，`append_go_canonical_json` 按 Go `encoding/json` 规则编码解析映射：保留原始键大小写（`Options.processConfigFile` 之后才小写键）、BTreeMap 键排序、`go_json_escape` 将 `<`/`>`/`&` 转为 `\u003c`/`\u003e`/`\u0026`、U+2028/U+2029 与控制字符转义、整数/浮点/数组/Bool 格式、末尾换行；`config_digest_for_value` 计算 SHA-256 并输出 `sha256:<hex>`；`varz_json` 输出真实文件 digest；程序化 `apply_config_text` 不设置。
@@ -19,7 +26,7 @@
 
 - **新增 `/varz` 静态构建元数据与默认子系统投影（S81）**：`varz_json` 补齐 `git_commit="0045630"`、`go="go1.27.5"`（目标 nats-server v2.15.4 Windows 参考构建元数据）；默认关闭的 `cluster`/`gateway`/`leaf`/`mqtt`/`jetstream` 输出空对象；`feature_flags` 输出默认四项（js_ack_fc_v2=false、js_api_reply_v2=false、js_raft_delete_range=true、js_snapshot_sources=false）；`key_algorithms=["ed25519"]`、`system_account="$SYS"`、`disk_io_wait_stats` 零值；`auth_timeout`/`tls_timeout`/`cpu` 改用 `json_number_like_go` 输出 Go 风格整数值。
 - **验证**：`tests/websocket.rs` 46→47 集成：`varz_static_metadata_and_disabled_subsystems_match_reference_nats_server` 以最小配置 max_payload=1048576 运行候选进程内 Server 与官方 nats-server v2.15.4 Windows 进程；2 个 normalized events 一致：initial_static_varz 比较 version/proto/git_commit/go/cluster/gateway/leaf/mqtt/jetstream/feature_flags/key_algorithms/system_account/disk_io_wait_stats/auth_timeout/tls_timeout/cpu_is_number/max_payload/max_control_line；官方 async-nats 客户端连接后 connections=1 且静态字段保持。lib 71、monitoring 17、varz 相关 websocket 4 项回归通过；总 Rust **480 passed / 0 failed**；参考差分 **323 passed / 0 failed，942 normalized events**（raw2 + official async-nats 321，S40–S325、S47–S81）；81 场景 / 405 图。fmt/clippy/release 构建通过；本机 release 二进制 `nats-rs 0.446.0`（4,212,224 字节）。证据 `artifacts/verification/v0.446.0/native-windows/`。
-- **边界**：`git_commit`/`go` 是固定目标构建元数据而非 nats-rs 实际 Rust 构建；`feature_flags` 仅默认四项，未解析用户覆盖或实现对应语义；`cluster`/`gateway`/`leaf`/`mqtt` 因为子系统未实现而恒为空对象；JetStream 开启时未输出官方 `JetStreamVarz`；operator key algorithms、system account 自定义、真实磁盘 I/O 统计、`config_digest`（后续由 S82 补齐）与其余 auth/tls varz 字段未实现；其余 P0/Connz/TLS/慢消费者缺口未完成；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+- **边界**：`git_commit`/`go` 是固定目标构建元数据而非 nats-rs 实际 Rust 构建；`feature_flags` 仅默认四项，未解析用户覆盖（后续由 S83 补齐）或实现对应语义；`cluster`/`gateway`/`leaf`/`mqtt` 因为子系统未实现而恒为空对象；JetStream 开启时未输出官方 `JetStreamVarz`；operator key algorithms、system account 自定义、真实磁盘 I/O 统计、`config_digest`（后续由 S82 补齐）与其余 auth/tls varz 字段未实现；其余 P0/Connz/TLS/慢消费者缺口未完成；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## [0.445.0] - 2026-12-28
 

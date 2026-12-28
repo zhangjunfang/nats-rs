@@ -1,8 +1,16 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-28（Asia/Shanghai）
-评估基线：`nats-rs v0.447.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.448.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.448.0 状态更新：`feature_flags` 配置覆盖与 `/varz` 合并（S83）
+
+- **已实现**：`ServerConfig.feature_flags: HashMap<String,bool>`；`apply_config_text` 解析 `feature_flags` 映射，要求每个值为 bool（`go_config_type` 给出 Go 风格类型名），标志名小写化，未知标志保存但不拒绝；`varz_json` 以默认四项 `js_ack_fc_v2=false`/`js_api_reply_v2=false`/`js_raft_delete_range=true`/`js_snapshot_sources=false` 为基线，只应用 `config.feature_flags` 中受支持键的覆盖，未知键不输出。
+- **验证**：新增 `tests/websocket.rs` `varz_feature_flags_config_override_matches_reference_nats_server`（配置 `js_ack_fc_v2:true`、`js_api_reply_v2:true`、`js_raft_delete_range:false`、`js_snapshot_sources:true`、`unknown_flag:true`；**2 个 normalized events**：feature_flags_initial 与 official async-nats 客户端连接后 feature_flags_with_client，受支持标志合并一致、未知键不出现、connections=1）；lib 保持 72、WebSocket 48→49、总 **483**、ref **325/946**、83 场景/415 图。
+- **计数**：库单元 72；WebSocket 集成 49；总 Rust **483 passed / 0 failed**；参考差分 **325 passed / 0 failed，946 normalized events**（raw2 + official async-nats 323）；83 场景 / 415 图。原生 Windows 使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s83-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.448.0/`。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.448.0`（4,226,048 字节）。
+- **仍未达到 1.0**：只实现配置解析与 `/varz` 合并；四个 feature flag 的实际业务语义、上游启动 `printFeatureFlags` 日志/unsupported 输出、非法类型错误文本逐字官方差分未实现；`/varz.cpu` 仍固定 0；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.447.0 状态更新：`/varz.config_digest` 配置规范 JSON 哈希（S82）
 
@@ -28,7 +36,7 @@
 - **验证**：新增 `tests/websocket.rs` `varz_static_metadata_and_disabled_subsystems_match_reference_nats_server`（最小配置，候选进程内/reference 官方 Windows 进程；**2 个 normalized events**：initial_static_varz 比较 version/proto/git_commit/go/cluster/gateway/leaf/mqtt/jetstream/feature_flags/key_algorithms/system_account/disk_io_wait_stats/auth_timeout/tls_timeout/cpu_is_number/max_payload/max_control_line；官方 async-nats 客户端连接后 connections=1 且静态字段保持，全部一致）。lib 保持 71、WebSocket 46→47、总 **480**、ref **323/942**、81 场景/405 图。
 - **计数**：库单元保持 71；WebSocket 集成 46→47；总 Rust **480 passed / 0 failed**；参考差分 **323 passed / 0 failed，942 normalized events**（raw2 + official async-nats 321）；81 场景 / 405 图。原生 Windows 使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s81-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.446.0/`。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.446.0`（4,212,224 字节）。
-- **仍未达到 1.0**：`git_commit`/`go` 是固定目标构建元数据而非 nats-rs 实际 Rust 构建；`feature_flags` 只输出默认四项且不解析用户覆盖、不实现对应语义；`cluster`/`gateway`/`leaf`/`mqtt` 因为子系统未实现而恒为空对象；JetStream 开启时未输出官方 `JetStreamVarz`；operator key algorithms、system account 自定义、真实磁盘 I/O 统计、`config_digest`（后续由 S82 补齐）与其余 auth/tls varz 字段未实现；其余 P0/Connz/TLS/慢消费者缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+- **仍未达到 1.0**：`git_commit`/`go` 是固定目标构建元数据而非 nats-rs 实际 Rust 构建；`feature_flags` 只输出默认四项且不解析用户覆盖（后续由 S83 补齐）、不实现对应语义；`cluster`/`gateway`/`leaf`/`mqtt` 因为子系统未实现而恒为空对象；JetStream 开启时未输出官方 `JetStreamVarz`；operator key algorithms、system account 自定义、真实磁盘 I/O 统计、`config_digest`（后续由 S82 补齐）与其余 auth/tls varz 字段未实现；其余 P0/Connz/TLS/慢消费者缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.445.0 状态更新：慢消费者通知与重试恢复日志（S80）
 

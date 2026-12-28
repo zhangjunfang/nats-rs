@@ -2,16 +2,23 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.447.0）
+## 已验证基线（v0.448.0）
 
-- Rust 测试 **482** 通过；参考差分 **324** 测试 / **944** normalized events；官方 async-nats harness **322** 个，S40–S325、S47–S82。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
+- Rust 测试 **483** 通过；参考差分 **325** 测试 / **946** normalized events；官方 async-nats harness **323** 个，S40–S325、S47–S83。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
 - v0.446.1 仅修正 S81 官方差分测试对运行时 `/varz.cpu` 的精确比较，改为 `cpu_is_number` 类型比较；生产代码、事件内容与计数不变。
 - 官方 reference 固定 nats-server v2.15.4 Windows 原生 exe，SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`。
-- 原生 Windows 干净证据在 `artifacts/verification/v0.447.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s82-runtime`；无 WSL/Kiri）。
+- 原生 Windows 干净证据在 `artifacts/verification/v0.448.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s83-runtime`；无 WSL/Kiri）。
 - v0.440.1 仅扩大 S65/monitor 差分等待窗口（10s→30s）并改进 CI 失败注解提取，生产代码、测试事件与计数不变；用于修复托管 Windows runner 上 S65 既有测试偶发超时。
 - v0.413.1 仅修复 v0.413.0 托管 CI 暴露的既有 background push 持久化测试竞态（ack_wait 250ms→2s，快照轮询上限 10s→15s），生产代码不变；能力边界与 S48 里程碑相同。
 
 - v0.435.1 仅扩大既有 `allow_responses_permissions_match_reference_nats_server` 差分的 request_timeout、订阅/发布违规事件和观察等待窗口，事件内容与生产代码不变，用于消除托管 runner 时序抖动；能力边界与 S70 相同。
+
+### 里程碑（S83，`feature_flags` 配置覆盖与 `/varz` 合并）
+
+- **目标**：解析上游 `feature_flags` 配置映射（值为严格 bool、键小写化），保存受支持与未知标志；`/varz.feature_flags` 以默认四项为基线，只应用受支持配置覆盖。
+- **实现**：`ServerConfig.feature_flags: HashMap<String,bool>`；`apply_config_text` 的 Map/bool 校验与 `go_config_type` 类型名；`varz_json` 默认四项 + 受支持键覆盖、未知键忽略。
+- **验证**：新增 websocket 官方差分 `varz_feature_flags_config_override_matches_reference_nats_server`（配置覆盖 js_ack_fc_v2/js_api_reply_v2=true、js_raft_delete_range=false、js_snapshot_sources=true、unknown_flag=true；2 events：initial 与 async-nats 客户端连接后 flags 不变且未知键不出现）；lib 保持 72、WebSocket 48→49、总 483、ref 325/946、83 场景/415 图。
+- **边界**：只实现配置解析与 `/varz` 合并；四个 flag 的实际业务语义、启动 printFeatureFlags 日志/unsupported 输出、非法类型错误文本逐字官方差分未实现；`/varz.cpu` 仍固定 0；**1.0 未达到**。
 
 ### 里程碑（S82，`/varz.config_digest` 配置规范 JSON 哈希）
 

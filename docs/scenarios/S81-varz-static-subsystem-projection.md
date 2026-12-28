@@ -138,7 +138,7 @@ sequenceDiagram
 
 - `git_commit`/`go` 是固定目标构建元数据（nats-server v2.15.4 Windows
   `0045630`/`go1.27.5`），不代表 nats-rs 的实际 Rust 编译器或提交号。
-- `feature_flags` 仅输出上游默认四项；未解析用户 `feature_flags` 配置覆盖，
+- `feature_flags` 仅输出上游默认四项；未解析用户 `feature_flags` 配置覆盖（后续由 S83 补齐），
   不实现 `js_ack_fc_v2`/`js_api_reply_v2` 的实际语义。
 - `cluster`/`gateway`/`leaf`/`mqtt` 恒为 `{}`，因为这些子系统尚未实现；
   JetStream 关闭时为 `{}`，开启时也未输出官方 `JetStreamVarz` 的 config/stats/meta。

@@ -473,6 +473,9 @@ pub struct ServerConfig {
     pub http_port: i64,
     /// In-memory JetStream Stream API and message store (v0.6 subset).
     pub jetstream: bool,
+    /// Upstream `Options.FeatureFlags`: configured opt-in/opt-out values.
+    /// Unknown flags are retained for parsing parity but ignored by `/varz`.
+    pub feature_flags: HashMap<String, bool>,
     /// Upstream `Options.configDigest`: SHA-256 of the Go `encoding/json`
     /// encoding of the parsed configuration map. Empty when no config file
     /// was loaded.
@@ -513,6 +516,7 @@ impl Default for ServerConfig {
             websocket: None,
             http_port: 0,
             jetstream: false,
+            feature_flags: HashMap::new(),
             config_digest: String::new(),
             store_dir: None,
         }
@@ -1270,6 +1274,24 @@ impl ServerConfig {
                     };
                     self.jetstream = *enabled;
                 }
+                "feature_flags" => {
+                    let Value::Map(entries) = value else {
+                        return Err(format!(
+                            "error parsing feature flags: unsupported type {}",
+                            go_config_type(value)
+                        ));
+                    };
+                    for (flag, value) in entries {
+                        let Value::Bool(enabled) = value else {
+                            return Err(format!(
+                                "error parsing feature flag {flag:?}: expected bool, got {}",
+                                go_config_type(value)
+                            ));
+                        };
+                        self.feature_flags
+                            .insert(flag.to_ascii_lowercase(), *enabled);
+                    }
+                }
                 _ => {
                     return Err(format!(
                         "unsupported configuration key {key:?} (not in this implementation's supported subset)"
@@ -1386,6 +1408,17 @@ fn config_digest_for_value(value: &Value) -> String {
     output.push('\n');
     let digest = Sha256::digest(output.as_bytes());
     format!("sha256:{digest:x}")
+}
+
+fn go_config_type(value: &Value) -> &'static str {
+    match value {
+        Value::String(_) => "string",
+        Value::Int(_) => "int64",
+        Value::Float(_) => "float64",
+        Value::Bool(_) => "bool",
+        Value::Array(_) => "[]interface {}",
+        Value::Map(_) => "map[string]interface {}",
+    }
 }
 
 fn parse_tls_block(value: &Value) -> Result<TlsConfig, String> {

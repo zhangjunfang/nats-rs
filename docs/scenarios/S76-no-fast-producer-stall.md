@@ -141,8 +141,11 @@ sequenceDiagram
 - 3 个 normalized events 与官方 nats-server v2.15.4 Windows 进程一致：初始
   `/varz`（`stalled_clients=0`、`slow_consumers=0`）；发布后 `/varz` 为
   `stalled_clients=0`、`slow_consumers=0`，`/connz?auth=1` 中慢消费者
-  `stalls` 缺失/零、pending 超过 75%，发布者无 stalls；关闭慢消费者后的关闭记录
-  `stalls` 缺失/零。即启用该选项后不再出现 S75 默认路径的停滞计数。
+  `stalls` 缺失/零、发布者无 stalls；关闭慢消费者后的关闭记录 `stalls` 缺失/零。
+  即启用该选项后不再出现 S75 默认路径的停滞计数。no_fast 下 outbound pending 会
+  围绕 75% gate 阈值振荡（入队→gate 打开→丢弃→写循环回落到 75% 以下→gate 关闭），
+  v0.448.0 起测试把该瞬时 `pending_above_75_percent` 布尔值归一化为 `null` 不参与
+  比较，保留确定性的 stalled_clients/stalls 零值断言。
 - 新增 lib 单测
   `config::tests::no_fast_producer_stall_defaults_false_and_parses_boolean`，覆盖默认
   false、`true`/`false` 解析及非布尔报错。
@@ -166,7 +169,8 @@ sequenceDiagram
   投递不应用该丢弃；`no_fast_producer_stall` 也不改变 gate 建立/释放阈值或写路径。
 - 丢弃发生时返回 false，不增加 out_msgs/out_bytes、订阅 delivered、慢消费者
   `stalls` 或服务端 `stalled_clients`；与 S75 默认等待路径的具体停滞次数/计时一样，
-  官方差分只比较零/非零与 pending 阈值，不比较内核缓冲/调度决定的具体交付字节数。
+  S76 当时官方差分比较零/非零与 pending 阈值；v0.448.0 起 no_fast 的瞬时 pending
+  阈值归一化为 `null`，只比较零/非零计数，不比较内核缓冲/调度决定的具体交付字节数。
 - 其余慢消费者 P0（account slow stats、其他 listener、日志恢复（S80 补齐））与 Connz 剩余字段
   未完成；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、
   性能 A/B 后置门禁不启动。

@@ -10367,12 +10367,20 @@ fn varz_json(shared: &ServerShared) -> Value {
     value["http_req_stats"] = serde_json::json!(req_stats);
     value["config_load_time"] = serde_json::json!(format_rfc3339(shared.start_wall));
     value["config_digest"] = serde_json::json!(config.config_digest);
-    value["feature_flags"] = serde_json::json!({
+    let mut feature_flags = serde_json::json!({
         "js_ack_fc_v2": false,
         "js_api_reply_v2": false,
         "js_raft_delete_range": true,
         "js_snapshot_sources": false,
     });
+    if let Some(flags) = feature_flags.as_object_mut() {
+        for (name, enabled) in &config.feature_flags {
+            if let Some(value) = flags.get_mut(name) {
+                *value = Value::Bool(*enabled);
+            }
+        }
+    }
+    value["feature_flags"] = feature_flags;
     value["key_algorithms"] = serde_json::json!(["ed25519"]);
     value["system_account"] = serde_json::json!("$SYS");
     value["disk_io_wait_stats"] = serde_json::json!({

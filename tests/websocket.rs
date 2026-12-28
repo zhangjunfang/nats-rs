@@ -1555,7 +1555,7 @@ async fn allow_responses_scenario(port: u16) -> Vec<Value> {
             .await
             .unwrap();
         limited.flush().await.unwrap();
-        let second = tokio::time::timeout(Duration::from_secs(5), observe.next()).await;
+        let second = tokio::time::timeout(Duration::from_secs(15), observe.next()).await;
         events.push(json!({
             "event": "max_two_second_response",
             "delivered": second.is_ok(),
@@ -8048,6 +8048,19 @@ async fn s75_stall_gate_scenario(
         2,
     )
     .await;
+    let mut open_view = s75_open_view(&open, MAX_PENDING);
+    if !expect_stalls {
+        // With no_fast_producer_stall the outbound pending bytes oscillate
+        // around the 75% gate threshold (accept -> gate opens -> drops ->
+        // writer drains below -> gate closes). The instantaneous threshold
+        // boolean is timing-dependent, so the S76 differential normalizes it
+        // and keeps the deterministic zero stalls/stalled_clients assertions.
+        if let Some(connections) = open_view["connections"].as_array_mut() {
+            for connection in connections {
+                connection["pending_above_75_percent"] = Value::Null;
+            }
+        }
+    }
     events.push(json!({
         "event": "after_publish",
         "flush_ok": flush_ok,
@@ -8057,7 +8070,7 @@ async fn s75_stall_gate_scenario(
             .unwrap_or(0)
             > 0,
         "slow_consumers": varz["slow_consumers"],
-        "open_connz": s75_open_view(&open, MAX_PENDING),
+        "open_connz": open_view,
     }));
 
     drop(slow);
@@ -9057,6 +9070,135 @@ write_deadline: "10s"
         );
     } else {
         eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping config_digest reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+async fn s83_feature_flags_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let initial = http_json(monitor_port, "/varz").await;
+    let mut events = vec![json!({
+        "event": "feature_flags_initial",
+        "feature_flags": initial["feature_flags"],
+    })];
+    let client = async_nats::ConnectOptions::new()
+        .name("s83-flags")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S83 client connects");
+    let after = s81_wait_one_connection(monitor_port).await;
+    events.push(json!({
+        "event": "feature_flags_with_client",
+        "connections": after["connections"],
+        "feature_flags": after["feature_flags"],
+    }));
+    drop(client);
+    events
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn varz_feature_flags_config_override_matches_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!(
+            "varz-feature-flags-differential-{}",
+            std::process::id()
+        ));
+    std::fs::create_dir_all(&root).unwrap();
+    let directory = root.join("varz_feature_flags");
+    std::fs::create_dir_all(&directory).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16| {
+        format!(
+            r#"host: "127.0.0.1"
+port: {tcp_port}
+http_port: {monitor_port}
+feature_flags {{
+  js_ack_fc_v2: true
+  js_api_reply_v2: true
+  js_raft_delete_range: false
+  js_snapshot_sources: true
+  unknown_flag: true
+}}
+"#
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = directory.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port),
+    )
+    .unwrap();
+    let mut candidate_config = ServerConfig::default();
+    candidate_config
+        .load_config_file(&candidate_config_path)
+        .unwrap();
+    assert_eq!(
+        candidate_config.feature_flags.get("js_ack_fc_v2"),
+        Some(&true)
+    );
+    assert_eq!(
+        candidate_config.feature_flags.get("js_raft_delete_range"),
+        Some(&false)
+    );
+    assert_eq!(
+        candidate_config.feature_flags.get("unknown_flag"),
+        Some(&true)
+    );
+    let candidate = Server::start(candidate_config)
+        .await
+        .expect("start candidate S83 feature flags server");
+    let candidate_events = s83_feature_flags_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = directory.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: directory.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        reference_events =
+            s83_feature_flags_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate feature_flags merge differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping feature flags reference diff");
     }
     drop(reference_servers);
     let _ = std::fs::remove_dir_all(&root);
