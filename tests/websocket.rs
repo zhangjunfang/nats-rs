@@ -2396,6 +2396,30 @@ async fn closed_connz_subscribe_and_receive(
     subscription
 }
 
+async fn closed_connz_raw_ring2(port: u16, subject: &str) -> TcpStream {
+    let (mut stream, _) = raw_tcp_ready(port).await;
+    let connect = "CONNECT {\"verbose\":false,\"pedantic\":false,\"name\":\"s65-ring-2\",\"lang\":\"rust\",\"version\":\"0.53.0\",\"protocol\":1,\"echo\":true,\"headers\":true,\"no_responders\":true,\"user\":\"s65\",\"pass\":\"s65pw\"}\r\n";
+    stream
+        .write_all(
+            format!("{connect}SUB {subject} 1\r\nPUB {subject} 6\r\nwarmup\r\nPING\r\n").as_bytes(),
+        )
+        .await
+        .unwrap();
+    let received = tokio::time::timeout(
+        Duration::from_secs(3),
+        read_plain_bytes_until(&mut stream, b"PONG\r\n"),
+    )
+    .await
+    .expect("S65 raw warmup timeout");
+    assert!(
+        received
+            .windows(b"MSG s65.ring.two 1 6\r\nwarmup\r\n".len())
+            .any(|window| window == b"MSG s65.ring.two 1 6\r\nwarmup\r\n"),
+        "S65 raw client did not receive its warmup message: {received:?}"
+    );
+    stream
+}
+
 async fn closed_connz_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let mut events = Vec::new();
     // One raw TCP connect/close mirrors the readiness probe the reference
@@ -2419,12 +2443,11 @@ async fn closed_connz_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     )
     .await;
 
-    let ring2 = closed_connz_connect(tcp_port, "s65-ring-2").await;
-    let ring2_subscription = closed_connz_subscribe_and_receive(&ring2, "s65.ring.two").await;
-    // Drop the client before its Subscription so the server still sees the
-    // active subscription when the connection closes.
+    // A raw connection avoids async-nats Subscriber::drop enqueueing UNSUB
+    // before the connection closes. Closing this TCP stream without UNSUB
+    // deterministically preserves the active subscription in the closed record.
+    let ring2 = closed_connz_raw_ring2(tcp_port, "s65.ring.two").await;
     drop(ring2);
-    drop(ring2_subscription);
     wait_connz_names_and_total(
         monitor_port,
         "/connz?state=closed&subs=1&auth=1",

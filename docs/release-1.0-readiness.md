@@ -1,8 +1,16 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-28（Asia/Shanghai）
-评估基线：`nats-rs v0.454.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.454.1`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.454.1 测试稳定性补丁（S65）
+
+- **变更**：仅修改 `tests/websocket.rs` 的 S65 `closed_connz_scenario`：ring-2 从 async-nats 改为原始 TCP 客户端 `closed_connz_raw_ring2`，显式发送与 async-nats 等价的 CONNECT/SUB/PUB/PING，等待 MSG/PONG 后直接关闭 TCP、不发送 UNSUB。生产代码、事件内容与数量不变。
+- **背景**：async-nats `Subscriber::drop` 会先把 UNSUB 入队再关闭连接；在托管 Windows runner 上，候选/官方可能收到不同顺序，导致 `closed_ring` 的订阅快照出现 `subscriptions=1` 与 `0` 的竞态。v0.450.0/v0.454.0 的 main CI 曾因此首轮失败（tag 运行通过），重跑成功。
+- **验证**：定向 S65 连续 5 次通过；全量 **492 passed / 0 failed**（lib 75、WebSocket 55）；参考差分 **331/967**；89 场景/445 图。原生 Windows 干净运行时 `F:\DSH-code\.tmp\native-s90-runtime`；证据 `artifacts/verification/v0.454.1/`。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.454.1`（4,257,792 字节）。
+- **仍未达到 1.0**：本补丁仅修复测试时序；所有 S89 边界与其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口不变；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.454.0 状态更新：真实 stream/consumer/API 下的 `/varz.jetstream.stats` 官方差分（S89）
 

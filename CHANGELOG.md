@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.454.1] - 2026-12-28
+
+- **测试稳定性补丁（S65 closed-client，无生产代码变化）**：`tests/websocket.rs` 的 `closed_connz_scenario` ring-2 改为原始 TCP 客户端 `closed_connz_raw_ring2`：发送等价 CONNECT（`name=s65-ring-2`、`lang=rust`、`version=0.53.0`、user/pass、protocol=1、echo/headers/no_responders）、`SUB s65.ring.two 1`、`PUB` 6 字节 warmup 与 `PING`，读取 MSG/PONG 后直接关闭 TCP、不发送 UNSUB。避免 async-nats `Subscriber::drop` 先入队 UNSUB 再关闭连接造成的 closed-ring 订阅快照竞态（v0.450.0/v0.454.0 main CI 首轮曾因此失败，tag 运行通过）。
+- **验证**：定向 S65 连续 5 次通过；全量 **492 passed / 0 failed**（lib 75、WebSocket 55）；参考差分 **331/967**；89 场景/445 图；生产逻辑、事件内容与能力边界不变；fmt/clippy/release 构建通过，本机 release 二进制 `nats-rs 0.454.1`（4,257,792 字节）；证据 `artifacts/verification/v0.454.1/native-windows/`。
+
 ## [0.454.0] - 2026-12-28
 
 - **验证真实 stream/consumer/API 下的 `/varz.jetstream.stats`（S89）**：生产代码无变更，复用 S85 的 `jetstream_varz_json`、`js_storage_record_size`、`js_reserved_bytes`、`js_api_total/js_api_errors` 聚合。新增 `tests/websocket.rs` `varz_jetstream_stats_with_stream_and_api_match_reference_nats_server`：官方 async-nats typed JetStream 创建 `S89` memory stream（subjects `s89.>`）、pull consumer `C1`（explicit ACK/filter `s89.>`）、两次 typed publish 并等待 PubAck；2 个 normalized events（initial stats 全零、after 完整 stats 一致）。候选直接断言 after `memory>0`、`storage=0`、`accounts=1`、`ha_assets=0`、`api={level:5,total:2,errors:0}`。

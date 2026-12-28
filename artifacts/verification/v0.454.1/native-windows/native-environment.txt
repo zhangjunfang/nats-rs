@@ -1,0 +1,17 @@
+native Windows only; no WSL/Kiri
+date: 2026-12-28 Asia/Shanghai
+rustc: 
+rustc 1.101.0 (4fe83d837 2026-12-22)
+cargo: 
+cargo 1.101.0 (6b5fa4792 2026-12-16)
+official reference: nats-server v2.15.4 Windows exe SHA256 11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29
+candidate: nats-rs v0.454.1 (protocol target 2.15.4)
+clean runtime TEMP/TMP: F:\DSH-code\.tmp\native-s90-runtime
+test command: NATS_RS_REFERENCE_BIN=... NATS_RS_CANDIDATE_BIN=F:\DSH-code\nats-rs\target\debug\nats-rs.exe cargo test --all-targets --locked -- --test-threads=2
+reference differential: tests/reference_differential.rs 288 + tests/websocket.rs 42 + tests/nkey_auth.rs 1 = 331, 967 normalized events
+Rust total: 492 passed / 0 failed (lib75 auth6 core15 governance8 jetstream20 monitoring17 nkey5 ref288 tls3 websocket55 main0)
+v0.454.1 S65 test stability: ring-2 uses raw TCP closed_connz_raw_ring2 with equivalent CONNECT/SUB/PUB/PING, waits for MSG/PONG then closes TCP without UNSUB, eliminating async-nats Subscriber::drop UNSUB/close race; production code/events/counts unchanged
+targeted S65 differential repeated five times successfully; full suite passed on final source; fmt/clippy clean
+release boundary: test-only timing patch; all S89 and prior capability boundaries remain; not complete nats-server v2.15.4 1:1 and not 1.0
+local release build: cargo build --release --locked passed; nats-rs.exe --version = nats-rs 0.454.1; size = 4,257,792 bytes
+hosted CI: pending
