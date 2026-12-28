@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.454.0] - 2026-12-28
+
+- **验证真实 stream/consumer/API 下的 `/varz.jetstream.stats`（S89）**：生产代码无变更，复用 S85 的 `jetstream_varz_json`、`js_storage_record_size`、`js_reserved_bytes`、`js_api_total/js_api_errors` 聚合。新增 `tests/websocket.rs` `varz_jetstream_stats_with_stream_and_api_match_reference_nats_server`：官方 async-nats typed JetStream 创建 `S89` memory stream（subjects `s89.>`）、pull consumer `C1`（explicit ACK/filter `s89.>`）、两次 typed publish 并等待 PubAck；2 个 normalized events（initial stats 全零、after 完整 stats 一致）。候选直接断言 after `memory>0`、`storage=0`、`accounts=1`、`ha_assets=0`、`api={level:5,total:2,errors:0}`。
+- **计数/证据**：lib 保持 75、WebSocket 54→55、总 Rust **492 passed / 0 failed**；参考差分 **331 passed / 0 failed，967 normalized events**（official async-nats 328 + raw3，S40–S325、S47–S89）；89 场景 / 445 图。fmt/clippy/release 构建通过；本机 release 二进制 `nats-rs 0.454.0`（4,257,792 字节）；证据 `artifacts/verification/v0.454.0/native-windows/`。
+- **边界**：仅单机单账户 memory stream、无 max_bytes 预留、无 API 错误；不覆盖 file stream storage 统计、预留、交付/ACK/删除/TTL、多 stream/多账户/集群 HA；`/varz.cpu` 仍固定 0；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.453.0] - 2026-12-28
 
 - **新增 JetStream `limits` 全字段与 batch 配置投影（S88）**：`ServerConfig` 新增 `jetstream_max_request_batch`、`jetstream_max_ack_pending`、`jetstream_max_ha_assets`、`jetstream_max_duplicate_window`、`jetstream_max_batch_inflight_per_stream`、`jetstream_max_batch_inflight_total`、`jetstream_max_batch_size`、`jetstream_max_batch_timeout`；`apply_jetstream_limits` 每次解析重置并读取整数/duration/batch，`apply_jetstream_batch_limits` 解析 batch，`parse_limit_duration` 只接受 duration 字符串，default_max_consumers=0 归一化 1000；`jetstream_limits_json` 统一生成 `/varz.jetstream.limits` 与 `/jsz.limits`（零值省略、duration 纳秒）。

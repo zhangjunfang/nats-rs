@@ -10240,6 +10240,153 @@ async fn jetstream_limits_fields_match_reference_nats_server() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+async fn s89_jetstream_stats_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let initial = http_json(monitor_port, "/varz").await;
+    let mut events = vec![json!({
+        "event": "jetstream_stats_initial",
+        "connections": initial["connections"],
+        "stats": initial["jetstream"]["stats"],
+    })];
+    let client = async_nats::ConnectOptions::new()
+        .name("s89-varz")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S89 client connects");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "S89".to_owned(),
+            subjects: vec!["s89.>".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S89 create stream");
+    let _consumer = stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("C1".to_owned()),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            filter_subject: "s89.>".to_owned(),
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S89 create consumer");
+    for payload in [b"one".as_slice(), b"two".as_slice()] {
+        jetstream
+            .publish("s89.a", payload.to_vec().into())
+            .await
+            .expect("S89 JetStream publish request")
+            .await
+            .expect("S89 JetStream publish ack");
+    }
+    let after = http_json(monitor_port, "/varz").await;
+    events.push(json!({
+        "event": "jetstream_stats_after_stream_and_api",
+        "connections": after["connections"],
+        "stats": after["jetstream"]["stats"],
+    }));
+    drop(_consumer);
+    drop(stream);
+    drop(client);
+    events
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn varz_jetstream_stats_with_stream_and_api_match_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("varz-jetstream-stats-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S89 JetStream stats server");
+    let candidate_events = s89_jetstream_stats_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+    assert_eq!(candidate_events[0]["connections"], json!(0));
+    assert_eq!(candidate_events[0]["stats"]["memory"], json!(0));
+    assert_eq!(candidate_events[0]["stats"]["api"]["total"], json!(0));
+    let after = &candidate_events[1]["stats"];
+    assert_eq!(after["storage"], json!(0));
+    assert_eq!(after["accounts"], json!(1));
+    assert_eq!(after["ha_assets"], json!(0));
+    assert_eq!(after["api"], json!({"level": 5, "total": 2, "errors": 0}));
+    assert!(
+        after["memory"].as_u64().is_some_and(|bytes| bytes > 0),
+        "S89 stream memory must be positive: {after}"
+    );
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S89");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s89_jetstream_stats_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate /varz.jetstream.stats differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping JetStream stats reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s80_slow_consumer_log_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let mut events = Vec::new();
     let slow_stream = s68_slow_client(tcp_port, "s80-slow").await;

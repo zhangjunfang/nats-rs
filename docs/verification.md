@@ -3,6 +3,15 @@
 验证日期：2026-12-28（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.454.0（真实 stream/consumer/API 下的 `/varz.jetstream.stats` 官方差分，S89）
+
+- 代码：无生产代码变更；复用 S85 `jetstream_varz_json`/`js_storage_record_size`/`js_reserved_bytes`/`js_api_total/errors`。
+- 测试：新增 websocket 官方差分 `varz_jetstream_stats_with_stream_and_api_match_reference_nats_server`（官方 async-nats typed 创建 memory stream、pull consumer、两次 PubAck 发布；2 events：initial 全零与 after 完整 stats）。
+- 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s89-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
+- 结果：库单元 75、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 55、main 0；总 **492 passed / 0 failed**；参考差分 **331 passed / 0 failed，967 normalized events**（official async-nats 328 + raw3，S40–S325、S47–S89）。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.454.0`（4,257,792 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 边界：仅单机单账户 memory stream、无 max_bytes/API 错误；file stream storage 统计、预留、交付/ACK/删除/TTL、多 stream/多账户/集群 HA 未覆盖；`/varz.cpu` 仍固定 0；其余缺口未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.453.0（JetStream `limits` 全字段与 batch 配置投影，S88）
 
 - 代码：`ServerConfig` 新增 limits 全字段；`apply_jetstream_limits`（解析前重置、整数/duration/batch、default=0→1000）、`apply_jetstream_batch_limits`、`parse_limit_duration`；`jetstream_limits_json` 共用于 `/varz.jetstream.limits` 与 `/jsz.limits`，零值省略、duration 纳秒。仅配置与投影，不执行限额。
