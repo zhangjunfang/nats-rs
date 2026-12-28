@@ -10986,7 +10986,7 @@ async fn jetstream_default_max_consumers_limit_matches_reference_nats_server() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-async fn s93_publish_outcome(
+async fn js_publish_outcome(
     jetstream: &async_nats::jetstream::Context,
     subject: &str,
     headers: Option<async_nats::HeaderMap>,
@@ -11032,14 +11032,14 @@ async fn s93_stream_message_size_scenario(tcp_port: u16, monitor_port: u16) -> V
     short_headers.insert("X-K", "v");
     let mut long_headers = async_nats::HeaderMap::new();
     long_headers.insert("X-Long", "1234567890");
-    let plain_at_limit = s93_publish_outcome(&jetstream, "s93.plain", None, &[b'x'; 20]).await;
-    let plain_over_limit = s93_publish_outcome(&jetstream, "s93.plain", None, &[b'x'; 21]).await;
+    let plain_at_limit = js_publish_outcome(&jetstream, "s93.plain", None, &[b'x'; 20]).await;
+    let plain_over_limit = js_publish_outcome(&jetstream, "s93.plain", None, &[b'x'; 21]).await;
     let header_empty_at_limit =
-        s93_publish_outcome(&jetstream, "s93.header", Some(short_headers.clone()), &[]).await;
+        js_publish_outcome(&jetstream, "s93.header", Some(short_headers.clone()), &[]).await;
     let header_payload_over_limit =
-        s93_publish_outcome(&jetstream, "s93.header", Some(short_headers), b"x").await;
+        js_publish_outcome(&jetstream, "s93.header", Some(short_headers), b"x").await;
     let header_only_over_limit =
-        s93_publish_outcome(&jetstream, "s93.header", Some(long_headers), &[]).await;
+        js_publish_outcome(&jetstream, "s93.header", Some(long_headers), &[]).await;
     let info = stream
         .info()
         .await
@@ -11074,9 +11074,9 @@ async fn s93_stream_message_size_scenario(tcp_port: u16, monitor_port: u16) -> V
     let mut over_limit_headers = async_nats::HeaderMap::new();
     over_limit_headers.insert("X", "a".repeat(65_519));
     let header_at_limit =
-        s93_publish_outcome(&jetstream, "s93h.at", Some(at_limit_headers), &[]).await;
+        js_publish_outcome(&jetstream, "s93h.at", Some(at_limit_headers), &[]).await;
     let header_over_limit =
-        s93_publish_outcome(&jetstream, "s93h.over", Some(over_limit_headers), &[]).await;
+        js_publish_outcome(&jetstream, "s93h.over", Some(over_limit_headers), &[]).await;
     let info = header_stream
         .info()
         .await
@@ -11218,6 +11218,221 @@ async fn jetstream_stream_message_and_header_size_limits_match_reference_nats_se
         );
     } else {
         eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping stream size limit reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+async fn s94_request_info_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let _ = monitor_port;
+    let client = async_nats::ConnectOptions::new()
+        .name("s94-request-info")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S94 client connects");
+    let mut core = client
+        .subscribe("s94.>")
+        .await
+        .expect("official async-nats S94 core subscription");
+    client.flush().await.expect("S94 flush subscription");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let mut stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "S94".to_owned(),
+            subjects: vec!["s94.>".to_owned()],
+            max_message_size: 30,
+            allow_direct: true,
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S94 create stream");
+    let request_info = "a".repeat(60);
+    let mut first_headers = async_nats::HeaderMap::new();
+    first_headers.insert("Nats-Request-Info", request_info.clone());
+    first_headers.insert("X-Keep", "v");
+    let first = js_publish_outcome(&jetstream, "s94.header", Some(first_headers), &[]).await;
+    let core_first = tokio::time::timeout(Duration::from_secs(3), core.next())
+        .await
+        .expect("S94 first core message timeout")
+        .expect("S94 first core message");
+    let core_first_request_info = core_first
+        .headers
+        .as_ref()
+        .and_then(|headers| headers.get("Nats-Request-Info"))
+        .map(|value| value.as_str().to_owned());
+    let core_first_keep = core_first
+        .headers
+        .as_ref()
+        .and_then(|headers| headers.get("X-Keep"))
+        .map(|value| value.as_str().to_owned());
+    let first_seq = first["seq"].as_u64().unwrap_or(0);
+    let stored_first = stream
+        .direct_get(first_seq)
+        .await
+        .expect("official async-nats S94 direct get first");
+    let stored_first_request_info = stored_first
+        .headers
+        .get("Nats-Request-Info")
+        .map(|value| value.as_str().to_owned());
+    let stored_first_keep = stored_first
+        .headers
+        .get("X-Keep")
+        .map(|value| value.as_str().to_owned());
+
+    let mut second_headers = async_nats::HeaderMap::new();
+    second_headers.insert("Nats-Request-Info", request_info.clone());
+    let second = js_publish_outcome(&jetstream, "s94.only", Some(second_headers), &[]).await;
+    let core_second = tokio::time::timeout(Duration::from_secs(3), core.next())
+        .await
+        .expect("S94 second core message timeout")
+        .expect("S94 second core message");
+    let core_second_request_info = core_second
+        .headers
+        .as_ref()
+        .and_then(|headers| headers.get("Nats-Request-Info"))
+        .map(|value| value.as_str().to_owned());
+    let second_seq = second["seq"].as_u64().unwrap_or(0);
+    let stored_second = stream
+        .direct_get(second_seq)
+        .await
+        .expect("official async-nats S94 direct get second");
+    let stored_second_request_info = stored_second
+        .headers
+        .get("Nats-Request-Info")
+        .map(|value| value.as_str().to_owned());
+    let info = stream
+        .info()
+        .await
+        .expect("official async-nats S94 stream info");
+    let events = vec![json!({
+        "event": "request_info_header",
+        "request_info": request_info,
+        "first": first,
+        "core_first_request_info": core_first_request_info,
+        "core_first_keep": core_first_keep,
+        "stored_first_request_info": stored_first_request_info,
+        "stored_first_keep": stored_first_keep,
+        "second": second,
+        "core_second_request_info": core_second_request_info,
+        "stored_second_request_info": stored_second_request_info,
+        "state": {
+            "messages": info.state.messages,
+            "first_seq": info.state.first_sequence,
+            "last_seq": info.state.last_sequence,
+        },
+    })];
+    drop(stream);
+    drop(client);
+    events
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn jetstream_request_info_header_stripped_matches_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-request-info-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S94 request-info server");
+    let candidate_events = s94_request_info_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+    let request_info = "a".repeat(60);
+    assert_eq!(candidate_events[0]["first"]["ok"], json!(true));
+    assert_eq!(candidate_events[0]["first"]["seq"], json!(1));
+    assert_eq!(
+        candidate_events[0]["core_first_request_info"],
+        json!(request_info)
+    );
+    assert_eq!(candidate_events[0]["core_first_keep"], json!("v"));
+    assert_eq!(
+        candidate_events[0]["stored_first_request_info"],
+        Value::Null
+    );
+    assert_eq!(candidate_events[0]["stored_first_keep"], json!("v"));
+    assert_eq!(candidate_events[0]["second"]["ok"], json!(true));
+    assert_eq!(candidate_events[0]["second"]["seq"], json!(2));
+    assert_eq!(
+        candidate_events[0]["core_second_request_info"],
+        json!(request_info)
+    );
+    assert_eq!(
+        candidate_events[0]["stored_second_request_info"],
+        Value::Null
+    );
+    assert_eq!(
+        candidate_events[0]["state"],
+        json!({"messages": 2, "first_seq": 1, "last_seq": 2})
+    );
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S94");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s94_request_info_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate Nats-Request-Info stripping differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping request-info reference diff");
     }
     drop(reference_servers);
     let _ = std::fs::remove_dir_all(&root);

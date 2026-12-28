@@ -3,6 +3,15 @@
 验证日期：2026-12-29（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.459.0（JetStream 入站移除 `Nats-Request-Info` header，S94）
+
+- 代码：`publish_client_message` 的 JetStream 分支新增 `header_key_index` 与 `js_headers_without_request_info`（与 Go `getHeaderKeyIndex`/`removeHeaderIfPresent` 等价：精确 key、CRLF 前导、`:`、循环删行含 CRLF、剩余仅空 header line 返回 None、无匹配 `Cow::Borrowed`）；过滤后的 headers 用于 expected-last-subject-seq、rollup、`max_msg_size`（含 64KiB header 上限）、discard-new max_bytes、`Nats-Msg-Id` 去重与 `js_store_message`；核心 `publish_with_responders` 使用原始 headers。
+- 测试：新增 websocket 官方差分 `jetstream_request_info_header_stripped_matches_reference_nats_server`（S94 `max_message_size=30`、`allow_direct=true`；第一条 Nats-Request-Info 60B+X-Keep:v 原始 104B 剥离后 23B 接受 seq1，核心订阅保留两个 header，DIRECT.GET 存储仅 X-Keep:v；第二条仅 Nats-Request-Info 剥离为空接受 seq2，核心订阅保留、存储不含；状态 messages2/first1/last2；1 event）。
+- 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s96-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
+- 结果：库单元 75、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 60、main 0；总 **497 passed / 0 failed**；参考差分 **336 passed / 0 failed，975 normalized events**（official async-nats 333 + raw3，S40–S325、S47–S94）。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.459.0`（4,256,768 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 边界：仅精确大小写该 header 的单账户普通 PUB/HPUB 入站路径；未覆盖 sourced/mirror/跨账户/集群/atomic batch/file 重启/其他保留 header，且不比较 DIRECT.GET 全部系统 header；其余缺口未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.458.1（S65 closed-client 测试稳定性补丁）
 
 - 代码：无生产代码改动；`tests/websocket.rs` 的 `closed_connz_raw_ring2` 在读取 `PONG` 后调用 `shutdown()` 对写半部发送干净 FIN，并读取直到服务端关闭（EOF）后再 drop，避免 Windows 在仍有未读接收数据时 drop 产生 RST，使候选关闭原因在 `Read Error` 与 `Client Closed` 间抖动。

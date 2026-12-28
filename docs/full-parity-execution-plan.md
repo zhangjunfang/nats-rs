@@ -2,12 +2,12 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.458.1）
+## 已验证基线（v0.459.0）
 
-- Rust 测试 **496** 通过；参考差分 **335** 测试 / **974** normalized events；官方 async-nats harness **332** 个，S40–S325、S47–S93（另含 3 个 raw/进程 harness）。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
+- Rust 测试 **497** 通过；参考差分 **336** 测试 / **975** normalized events；官方 async-nats harness **333** 个，S40–S325、S47–S94（另含 3 个 raw/进程 harness）。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
 - v0.446.1 仅修正 S81 官方差分测试对运行时 `/varz.cpu` 的精确比较，改为 `cpu_is_number` 类型比较；生产代码、事件内容与计数不变。
 - 官方 reference 固定 nats-server v2.15.4 Windows 原生 exe，SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`。
-- 原生 Windows 干净证据在 `artifacts/verification/v0.458.1/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s95-runtime`；无 WSL/Kiri）。
+- 原生 Windows 干净证据在 `artifacts/verification/v0.459.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s96-runtime`；无 WSL/Kiri）。
 - **v0.458.1 测试稳定性补丁（S65）**：`closed_connz_raw_ring2` 读取 PONG 后 `shutdown()` 写半部发送 FIN、读取至服务端 EOF 后再 drop，避免 Windows 在未读接收数据时产生 RST 造成的关闭原因抖动；生产代码/事件/计数不变，S65 定向官方差分连续 10 次通过。
 - **v0.454.1 测试稳定性补丁（S65）**：ring-2 改用原始 TCP 客户端显式 CONNECT/SUB/PUB/PING、读取 MSG/PONG 后直接关闭且不发送 UNSUB，消除 async-nats `Subscriber::drop` 的 UNSUB/关闭竞争；生产代码、事件与计数不变（492/331/967、89 场景/445 图）。
 - v0.448.1 仅修复 S60 allow_responses max_two 差分的固定 inbox 订阅时序（生产代码、事件数量与计数不变）。
@@ -15,6 +15,13 @@
 - v0.413.1 仅修复 v0.413.0 托管 CI 暴露的既有 background push 持久化测试竞态（ack_wait 250ms→2s，快照轮询上限 10s→15s），生产代码不变；能力边界与 S48 里程碑相同。
 
 - v0.435.1 仅扩大既有 `allow_responses_permissions_match_reference_nats_server` 差分的 request_timeout、订阅/发布违规事件和观察等待窗口，事件内容与生产代码不变，用于消除托管 runner 时序抖动；能力边界与 S70 相同。
+
+### 里程碑（S94，JetStream 入站移除 `Nats-Request-Info` header）
+
+- **目标**：对齐上游 `processJetStreamMsgWithBatch` 在大小检查前执行 `removeHeaderIfPresent(hdr, "Nats-Request-Info")`，使该 header 不计入 `max_msg_size`、不存入 stream，同时核心订阅保留原始 header。
+- **实现**：新增 `header_key_index`（与 Go `getHeaderKeyIndex` 等价，含相对偏移 `<2` 语义）与 `js_headers_without_request_info`（精确 key、CRLF 前导、循环删行含 CRLF、剩余仅空 header line 返回 None、无匹配借用原始字节）；JetStream 分支用过滤后的 `js_headers` 进行 expected-last-subject-seq/rollup/max_msg_size/64KiB/discard-new max_bytes/Nats-Msg-Id/`js_store_message`，核心 `publish_with_responders` 仍传原始 headers。
+- **验证**：新增 websocket 官方差分 `jetstream_request_info_header_stripped_matches_reference_nats_server`（S94 `max_message_size=30`、`allow_direct=true`；首条 Nats-Request-Info 60B+X-Keep:v 原始 104B 剥离后 23B 接受 seq1，核心订阅保留、DIRECT.GET 仅 X-Keep；第二条仅 Nats-Request-Info 剥离为空接受 seq2，核心保留、存储不含；状态 messages2/first1/last2；1 event）；lib 保持 75、WebSocket 59→60、总 497、ref 336/975（official 333 + raw3）、94 场景/470 图。
+- **边界**：仅精确大小写该 header 的单账户普通 PUB/HPUB 入站路径；未覆盖 sourced/mirror/跨账户/集群/atomic batch/file 重启/其他保留 header；不比较 DIRECT.GET 全部系统 header；其余 limits 与其他缺口未完成；`/varz.cpu` 仍 0；**1.0 未达到**。
 
 ### 里程碑（S93，JetStream `max_msg_size` 包含 headers 与 64KiB header 上限）
 

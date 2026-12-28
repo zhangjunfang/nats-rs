@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::cmp::Ordering as CmpOrdering;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::fmt;
@@ -9217,6 +9218,66 @@ fn js_header_value<'a>(headers: Option<&'a [u8]>, name: &str) -> Option<&'a str>
     None
 }
 
+/// Mirrors upstream `getHeaderKeyIndex`: find an exact key line preceded by
+/// CRLF and followed by `:`. The relative-offset `< 2` check is intentionally
+/// preserved to match the Go implementation byte-for-byte.
+fn header_key_index(hdr: &[u8], key: &[u8]) -> Option<usize> {
+    if hdr.is_empty() || key.is_empty() {
+        return None;
+    }
+    let mut offset = 0usize;
+    loop {
+        let relative = hdr
+            .get(offset..)?
+            .windows(key.len())
+            .position(|window| window == key)?;
+        if relative < 2 {
+            return None;
+        }
+        let index = offset + relative;
+        if index >= hdr.len() - 1 || hdr[index - 1] != b'\n' || hdr[index - 2] != b'\r' {
+            offset = index + key.len();
+            continue;
+        }
+        if index + key.len() >= hdr.len() {
+            return None;
+        }
+        if hdr[index + key.len()] != b':' {
+            offset = index + key.len();
+            continue;
+        }
+        return Some(index);
+    }
+}
+
+/// Upstream `removeHeaderIfPresent(hdr, ClientInfoHdr)` strips every
+/// `Nats-Request-Info` line from the inbound JetStream header before the
+/// max message size check and storage. Return `None` when only the empty
+/// `NATS/1.0\r\n\r\n` header block remains, matching Go's nil result.
+fn js_headers_without_request_info<'a>(headers: Option<&'a [u8]>) -> Option<Cow<'a, [u8]>> {
+    let hdr = headers?;
+    let key = b"Nats-Request-Info";
+    if header_key_index(hdr, key).is_none() {
+        return Some(Cow::Borrowed(hdr));
+    }
+    let mut filtered = hdr.to_vec();
+    loop {
+        let Some(start) = header_key_index(&filtered, key) else {
+            return Some(Cow::Owned(filtered));
+        };
+        let Some(end) = filtered[start..]
+            .windows(2)
+            .position(|window| window == b"\r\n")
+        else {
+            return Some(Cow::Owned(filtered));
+        };
+        filtered.drain(start..start + end + 2);
+        if filtered.len() <= b"NATS/1.0\r\n\r\n".len() {
+            return None;
+        }
+    }
+}
+
 fn js_rebuild_file_dedup(
     config: &Value,
     messages: &BTreeMap<u64, JsMessage>,
@@ -9285,8 +9346,10 @@ fn publish_client_message(
     }
     if shared.config.jetstream {
         state.js_expire_for_subject(subject);
-        if let Some(expected) = js_header_value(headers, "Nats-Expected-Last-Subject-Sequence")
-            .and_then(|value| value.parse::<u64>().ok())
+        let js_headers = js_headers_without_request_info(headers);
+        if let Some(expected) =
+            js_header_value(js_headers.as_deref(), "Nats-Expected-Last-Subject-Sequence")
+                .and_then(|value| value.parse::<u64>().ok())
         {
             if let Some((stream_name, actual)) = state.js_last_subject_sequence(subject) {
                 if expected != actual && reply.is_some_and(|value| !value.is_empty()) {
@@ -9429,7 +9492,9 @@ fn publish_client_message(
             let subject_at_limit =
                 max_msgs_per_subject > 0 && subject_message_count >= max_msgs_per_subject;
             let rollup_rejection: Option<(i64, i64, String)> =
-                match js_header_value(headers, "Nats-Rollup").filter(|value| !value.is_empty()) {
+                match js_header_value(js_headers.as_deref(), "Nats-Rollup")
+                    .filter(|value| !value.is_empty())
+                {
                     None => None,
                     Some(rollup_value) => {
                         if !allow_rollup || deny_purge {
@@ -9445,7 +9510,7 @@ fn publish_client_message(
                         }
                     }
                 };
-            let header_len = headers.map_or(0usize, <[u8]>::len);
+            let header_len = js_headers.as_deref().map_or(0usize, <[u8]>::len);
             let rejection: Option<(i64, i64, String)> = if max_msg_size >= 0
                 && (header_len as u64 > max_msg_size as u64
                     || payload.len() as u64 > max_msg_size as u64 - header_len as u64)
@@ -9466,7 +9531,7 @@ fn publish_client_message(
             } else if discard == "new"
                 && discard_new_per_subject
                 && subject_at_limit
-                && js_header_value(headers, "Nats-Rollup").is_none_or(str::is_empty)
+                && js_header_value(js_headers.as_deref(), "Nats-Rollup").is_none_or(str::is_empty)
             {
                 Some((
                     503,
@@ -9481,12 +9546,21 @@ fn publish_client_message(
                 Some((503, 10077, "maximum messages exceeded".to_owned()))
             } else if discard == "new"
                 && max_bytes >= 0
-                && messages_bytes
-                    .saturating_add(js_storage_record_size(&storage, subject, headers, payload))
-                    > max_bytes as u64
+                && messages_bytes.saturating_add(js_storage_record_size(
+                    &storage,
+                    subject,
+                    js_headers.as_deref(),
+                    payload,
+                )) > max_bytes as u64
                 && (!subject_at_limit
                     || oldest_subject_record_size.is_none_or(|old_size| {
-                        old_size < js_storage_record_size(&storage, subject, headers, payload)
+                        old_size
+                            < js_storage_record_size(
+                                &storage,
+                                subject,
+                                js_headers.as_deref(),
+                                payload,
+                            )
                     }))
             {
                 Some((503, 10077, "maximum bytes exceeded".to_owned()))
@@ -9509,7 +9583,7 @@ fn publish_client_message(
                 }
                 return;
             }
-            if let Some(msg_id) = js_header_value(headers, "Nats-Msg-Id") {
+            if let Some(msg_id) = js_header_value(js_headers.as_deref(), "Nats-Msg-Id") {
                 let duplicate = state.js_streams.get(&stream_name).and_then(|stream| {
                     stream
                         .dedup
@@ -9531,7 +9605,8 @@ fn publish_client_message(
                 }
             }
         }
-        if let Some((stream, seq)) = state.js_store_message(subject, headers, payload) {
+        if let Some((stream, seq)) = state.js_store_message(subject, js_headers.as_deref(), payload)
+        {
             state.publish_with_responders(
                 client,
                 subject,

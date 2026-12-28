@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.459.0] - 2026-12-29
+
+- **JetStream 入站移除 `Nats-Request-Info` header（S94）**：`publish_client_message` 的 JetStream 分支按上游 `removeHeaderIfPresent(hdr, ClientInfoHdr)` 语义移除精确大小写 `Nats-Request-Info` 行（CRLF 前导、紧跟 `:`、循环删行含 CRLF、剩余仅 `NATS/1.0\r\n\r\n` 返回 None、无匹配时 `Cow::Borrowed` 零拷贝）；过滤后的 headers 用于 expected-last-subject-seq、rollup、`max_msg_size`、64KiB header、discard-new max_bytes、`Nats-Msg-Id` 去重并传入 `js_store_message`；核心 `publish_with_responders` 仍使用原始 headers。
+- **验证**：新增 websocket 官方差分 `jetstream_request_info_header_stripped_matches_reference_nats_server`（S94 `max_message_size=30`、`allow_direct=true`：首条 Nats-Request-Info 60B+X-Keep:v 原始 header 104B 剥离后 23B 接受 seq1，核心订阅保留两个原始 header，DIRECT.GET 存储仅 X-Keep:v；第二条仅 Nats-Request-Info 剥离为空接受 seq2，核心订阅保留、存储不含；状态 messages2/first1/last2；1 event 与官方一致）。lib 保持 75、WebSocket 59→60、总 Rust **497 passed / 0 failed**；参考差分 **336 passed / 0 failed，975 normalized events**（official async-nats 333 + raw3，S40–S325、S47–S94）；94 场景 / 470 图。证据 `artifacts/verification/v0.459.0/native-windows/`。本机 fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.459.0`（4,256,768 字节）。
+- **边界**：仅精确大小写该 header 的单账户普通客户端 PUB/HPUB 入站路径；未覆盖 sourced/mirror/跨账户/集群/atomic batch/file 重启/trace/其他保留 header，且不比较 DIRECT.GET 全部系统 header；其余 limits 与其他 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.458.1] - 2026-12-29
 
 - **S65 closed-client 测试稳定性补丁**：`tests/websocket.rs` 的 `closed_connz_raw_ring2` 在读取 `PONG` 后调用 `shutdown()` 对写半部发送干净 FIN，并读取直到服务端关闭（EOF）后再 drop，避免 Windows 在仍有未读接收数据时 drop 产生 RST，使关闭原因在 `Read Error` 与 `Client Closed` 间抖动；生产代码未改动，normalized events 与计数不变。

@@ -1,8 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-29（Asia/Shanghai）
-评估基线：`nats-rs v0.458.1`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.459.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.459.0 状态更新：JetStream 入站移除 `Nats-Request-Info` header（S94）
+
+- **已实现**：`publish_client_message` 的 JetStream 分支按上游语义移除精确大小写的 `Nats-Request-Info` 行（CRLF 前导、`:` 紧跟、循环删除行含 CRLF、剩余仅 `NATS/1.0\r\n\r\n` 返回 None、无匹配时零拷贝借用）；过滤后的 headers 用于 expected-last-subject-seq、rollup、`max_msg_size`、64KiB header、discard-new max_bytes 与 `Nats-Msg-Id` 去重并传入 `js_store_message`；核心 `publish_with_responders` 仍使用原始 headers。
+- **验证**：新增 websocket 官方差分 `jetstream_request_info_header_stripped_matches_reference_nats_server`（S94 `max_message_size=30`、`allow_direct=true`：首条 Nats-Request-Info 60B+X-Keep:v 原始 header 104B 剥离后 23B 接受 seq1，核心订阅保留两个原始 header，DIRECT.GET 存储消息仅 X-Keep:v；第二条仅 Nats-Request-Info 剥离为空接受 seq2，核心订阅仍保留、存储不含；状态 messages2/first1/last2；1 event 与官方一致）；lib 保持 75、WebSocket 59→60、总 497、ref 336/975（official 333 + raw3）、94 场景/470 图。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.459.0`（4,256,768 字节）。
+- **仍未达到 1.0**：仅精确大小写该 header 的单账户普通 PUB/HPUB 入站路径；未覆盖 sourced/mirror/跨账户/集群/atomic batch/file 重启/其他保留 header，且不比较 DIRECT.GET 全部系统 header；其余 limits 与其他 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.458.1 补丁：S65 closed-client 测试稳定性
 

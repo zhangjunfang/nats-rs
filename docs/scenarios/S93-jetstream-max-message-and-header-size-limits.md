@@ -33,7 +33,7 @@ nats-rs 在 `publish_client_message` 的 stream 预检查中补齐：
 | 超过 `max_msg_size` 返回 10054 | `publish_client_message` 返回同一 400/10054/描述 |
 | `len(hdr) > 65535` 返回 10097 | `header_len > usize::from(u16::MAX)` 返回同一 400/10097/描述 |
 | 拒绝时不存储/不推进序列 | 预检查在 `js_store_message` 之前，直接 return |
-| 账户导入产生的 `Nats-Request-Info` 在长度检查前被剥离 | 候选仅单账户，未实现该剥离路径 |
+| 账户导入产生的 `Nats-Request-Info` 在长度检查前被剥离 | 候选仅单账户，未实现该剥离路径（后续由 S94 补齐普通入站路径） |
 
 ## 1. 业务流程图
 
@@ -161,7 +161,7 @@ sequenceDiagram
 ## 7. 边界
 
 - 仅覆盖单账户、无 sourced/mirror 的普通客户端 PUB/HPUB 发布预检查；
-  `Nats-Request-Info` 剥离、跨账户导入、集群提议路径、atomic batch、mirror/
+  `Nats-Request-Info` 剥离（后续由 S94 补齐）、跨账户导入、集群提议路径、atomic batch、mirror/
   sourcing、headers 状态行规范化等未覆盖。
 - 只验证 memory stream 与默认 discard；未覆盖 max_msg_size 在 file stream、
   重启恢复、消息 trace、direct get 等其他路径中的表现。

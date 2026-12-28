@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.458.1`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.459.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -168,7 +168,8 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 | S90 File storage JetStream memory/storage 统计与投影 | `usageStats()` 的 memUsed/storeUsed；`/jsz` 顶层与 account_details、`/varz` stats、ACCOUNT.INFO 的 memory/storage 分类；file record size | `js_storage_bytes` 按 storage 分类累计；varz/jsz/ACCOUNT.INFO 使用拆分，bytes=memory+storage；`js_storage_record_size` file framing | `tests/websocket.rs` 56 集成（File stream S90、两条 PubAck、typed query_account；varz stats/jsz/account 2 events 官方差分） | 2 events 全一致：initial 全零；after varz memory=0/storage>0、jsz memory=0/storage=bytes>0、account memory=0/storage=stats、api total2/errors0 | **部分对齐**：仅单机单账户 File stream、无 max_bytes/consumer/TTL/API错误；文件仍为自定义 JSON 快照非官方 filestore；预留非零未差分；/jsz max（后续由 S91 补齐）与 /varz.cpu 仍未对齐；不是完整 1:1 |
 | S91 `/jsz.config` max 与运行时配置 | `JetStreamConfig` 显式/动态 max、store_dir/sync/strict/domain/compress_ok；`JSLimitOpts`；`jsz` 与 `varz` 同源配置快照 | `jsz_json` 使用显式非负 max 覆盖或默认物理内存/1TiB；复用 S87 可选字段与 S88 limits；monitoring 测试显式 max 并期望 compress_ok | `tests/websocket.rs` 57 集成（overrides/defaults 2 变体 × 1 event 含 async-nats；官方 `/jsz.config`+limits 差分）；monitoring jsz pristine 断言 | 2 events 全一致：overrides max1G/2G、sync5s、strict省略、domain、compress_ok、limits17；defaults 动态 max/1TiB、strict、sync120s、limits1000 | **部分对齐**：仅 `/jsz.config` 与 limits 投影；domain/strict/compress_ok 不执行、limits 不强制（default_max_consumers 后续由 S92 执行）；文件仍为自定义 JSON；/varz.cpu 仍 0；不是完整 1:1 |
 | S92 JetStream default/stream max consumers 限额执行 | `addConsumerWithAssignment` 的 stream max_consumers/DefaultMaxConsumers 取更严格值、默认上限、达到限额 10026、同名消费者不新增 | `handle_js_api` 新消费者插入前取有效上限（stream 优先，否则 default）；达到限额返回 400/10026；已有消费者提前返回；未实现账户 limits/direct/sourcing/集群 | `tests/websocket.rs` 58 集成（default=1 C1/C2/C1 与 stream max=2 B1/B2/B3；1 event 官方 async-nats 差分） | 1 event 全一致：limits default=1、C1 创建/幂等成功、C2 错误 10026、stream max=2 前两个成功第三个 10026 | **部分对齐**：仅单账户 stream/default 限额；账户级 limits、direct/sourcing 排除、集群 inflight、动态限额恢复未实现；其他 limits 仍投影；/varz.cpu 仍 0；不是完整 1:1 |
-| S93 JetStream max_msg_size 包含 headers 与 64KiB header 上限 | `msgParts` 的 `hdr` 原样；`processJetStreamMsgWithBatch` 的 `len(hdr)+len(msg)` 与 `len(hdr)>MaxUint16` 检查；10054/10097；拒绝不存储 | `publish_client_message` 预检查 `header_len` 计入 `max_msg_size`（减法防溢出），`header_len>65535` 返回 10097；错误回复后不存储、不推进 seq；未实现跨账户/集群/batch | `tests/websocket.rs` 59 集成（S93 max_msg_size=20 纯/带 header 边界，S93H header 65535/65536；2 events 官方 async-nats 差分） | 2 events 全一致：S93 messages2/first1/last2、S93H messages1/first1/last1；错误字符串 10054/10097 一致 | **部分对齐**：仅单账户普通 PUB/HPUB；未覆盖 sourced/mirror、集群提议、atomic batch、Nats-Request-Info 剥离、headers 状态行规范化与其他 limits；/varz.cpu 仍 0；不是完整 1:1 |
+| S93 JetStream max_msg_size 包含 headers 与 64KiB header 上限 | `msgParts` 的 `hdr` 原样；`processJetStreamMsgWithBatch` 的 `len(hdr)+len(msg)` 与 `len(hdr)>MaxUint16` 检查；10054/10097；拒绝不存储 | `publish_client_message` 预检查 `header_len` 计入 `max_msg_size`（减法防溢出），`header_len>65535` 返回 10097；错误回复后不存储、不推进 seq；未实现跨账户/集群/batch | `tests/websocket.rs` 59 集成（S93 max_msg_size=20 纯/带 header 边界，S93H header 65535/65536；2 events 官方 async-nats 差分） | 2 events 全一致：S93 messages2/first1/last2、S93H messages1/first1/last1；错误字符串 10054/10097 一致 | **部分对齐**：仅单账户普通 PUB/HPUB；未覆盖 sourced/mirror、集群提议、atomic batch、Nats-Request-Info 剥离（后续由 S94 补齐）、headers 状态行规范化与其他 limits；/varz.cpu 仍 0；不是完整 1:1 |
+| S94 JetStream 入站移除 Nats-Request-Info header | `accounts.go ClientInfoHdr`；`processJetStreamMsgWithBatch` 在 maxMsgSize 前 `removeHeaderIfPresent(hdr, "Nats-Request-Info")`；CRLF 前导/`:`/循环删行/空 block 返回 nil；核心订阅保留原始 header | JetStream 分支 `js_headers_without_request_info`（Cow 借用/复制/None），过滤后 headers 用于 expected-seq/rollup/max_msg_size/64KiB/discard max_bytes/Nats-Msg-Id/`js_store_message`；核心 `publish_with_responders` 原始 headers | `tests/websocket.rs` 60 集成（S94 max_message_size=30，Nats-Request-Info 60B+X-Keep:v→23B 接受 seq1、核心保留、DIRECT.GET 仅 X-Keep；仅 Nats-Request-Info→空接受 seq2、核心保留、存储不含；1 event 官方 async-nats 差分） | 1 event 全一致：first/second ok seq1/seq2、核心 Nats-Request-Info/X-Keep 保留、存储 Nats-Request-Info 为 null/X-Keep=v、state messages2/first1/last2 | **部分对齐**：仅精确大小写该 header 的单账户普通 PUB/HPUB；不含 sourced/mirror/跨账户/集群/batch/file 重启/其他保留 header，不比较 DIRECT.GET 全部系统 header；其余 limits 未实现；/varz.cpu 仍 0；不是完整 1:1 |
 
 ## 逐场景证据索引
 
@@ -951,6 +952,15 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 
 
 | 要求 | 实现/证据 |
+### S94
+
+- 上游：`server/accounts.go` 定义 `ClientInfoHdr = "Nats-Request-Info"`；`server/stream.go:processJetStreamMsgWithBatch` 在序列检查后、`maxMsgSize` 检查前执行 `removeHeaderIfPresent(hdr, ClientInfoHdr)`；`removeHeaderIfPresent` 循环精确 key（CRLF 前导、紧跟 `:`、删除整行含 CRLF、剩余长度 <= `NATS/1.0\r\n\r\n` 返回 nil）；只处理 JetStream 入站副本，核心订阅保留原始 header。
+- Rust：`publish_client_message` 的 JetStream 分支新增 `header_key_index`（保留 Go 相对偏移 `<2` 语义）与 `js_headers_without_request_info`（无匹配 `Cow::Borrowed`，有匹配 `Cow::Owned`，删空返回 None）；过滤后的 `js_headers` 用于 expected-last-subject-seq、rollup、`max_msg_size`、64KiB header、discard-new max_bytes、`Nats-Msg-Id` 去重与 `js_store_message`；核心 `publish_with_responders` 仍使用原始 `headers`。
+- 图与说明：[S94-jetstream-request-info-header-stripping.md](scenarios/S94-jetstream-request-info-header-stripping.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
+- 验证：新增 websocket `jetstream_request_info_header_stripped_matches_reference_nats_server`（S94 `max_message_size=30`、`allow_direct=true`；第一条 Nats-Request-Info 60B+X-Keep:v 原始 104B 剥离后 23B 接受 seq1、核心订阅保留两个原始 header、DIRECT.GET 存储仅 X-Keep:v；第二条仅 Nats-Request-Info 剥离为空接受 seq2、核心订阅保留、存储不含；状态 messages2/first1/last2；1 event 官方 async-nats 差分）；lib 保持 75、WebSocket 59→60、总 497、ref 336/975（official 333 + raw3）、94 场景/470 图。
+- 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.459.0`（4,256,768 字节）；证据 `artifacts/verification/v0.459.0/native-windows/`。
+- 明确差异：仅精确大小写该 header 的单账户普通客户端 PUB/HPUB 入站路径；未覆盖 sourced/mirror/跨账户/集群/atomic batch/file 重启/trace/其他保留 header，且不比较 DIRECT.GET 全部系统 header；其余 limits 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；`/varz.cpu` 仍 0；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
+
 ### v0.458.1（S65 closed-client 测试稳定性补丁）
 
 - 变更：`tests/websocket.rs` 的 `closed_connz_raw_ring2` 在读取 `PONG` 后调用 `shutdown()` 对写半部发送干净 FIN，并读取直到服务端关闭（EOF）后再 drop，避免 Windows 在仍有未读接收数据时 drop 产生 RST，使候选关闭原因在 `Read Error` 与 `Client Closed` 间抖动；生产代码未改动。
@@ -1204,9 +1214,9 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - 明确差异：只实现 CLIENT 策略；无 route/leaf/gateway 默认 retry、S70 时 `isSlowConsumer` 恢复日志（后续由 S80 补齐）、TLS 握手写超时短路、account slow stats、stall gate（default CLIENT plain psub 后续由 S75 补齐）、其他 listener 写超时；真实 socket 差分验证 retry 最终零进展关闭，有进展保持连接由确定性单测覆盖；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
 
 |---|---|
-| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.458.1`；`VERSION` 文件同步为 `0.458.1` |
+| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.459.0`；`VERSION` 文件同步为 `0.459.0` |
 | 上游目标版本 | `TARGET_NATS_VERSION="2.15.4"`，`INFO.version="2.15.4"` |
-| Git 标签 | `v0.458.1`（v0.1.0 至 v0.458.0 历史标签保留） |
+| Git 标签 | `v0.459.0`（v0.1.0 至 v0.458.1 历史标签保留） |
 | 变更记录 | [CHANGELOG.md](../CHANGELOG.md) |
 | 文档同步检查 | `scripts/check-version.sh` 校验 Cargo/VERSION/CHANGELOG/文档存在同一版本 |
 | 干净环境证据 | [verification.md](verification.md)；`artifacts/verification/v0.54.0/`；旧版本证据保留于各自版本目录 |
