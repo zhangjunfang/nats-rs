@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.435.1`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.436.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -146,6 +146,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 | S68 max_pending 与 slow consumer | `server/opts.go:max_pending`/`MAX_PENDING_SIZE`；`server/server.go` 的 `max_payload > max_pending`；`client.go:queueOutbound/SlowConsumerPendingBytes`；`monitor.go:Varz.{MaxPending,SlowConsumers}` | `ServerConfig.max_pending`、`Server::start` 校验、`ClientShared.{pending_bytes,max_pending,session_close,slow_consumer,slow_consumers}`、`ClientShared::send`/`write_loop`、`ClosedReason::SlowConsumerPendingBytes`、`/varz.max_pending`/`slow_consumers`、真实 `/connz.pending_bytes` | `tests/websocket.rs` 34 集成（max_payload=max_pending=65536；256×64KiB；socket2 慢读客户端接收缓冲 128；6 events 官方进程差分）；config/启动校验测试 | 6 events 全一致：初始 varz、publisher flush、slow_consumers=1、关闭记录 reason/subscriptions、慢客户端关闭后开放连接、重连；max_payload>max_pending InvalidInput | **部分对齐**：只实现 Pending Bytes 路径；write_deadline/SlowConsumerWriteDeadline 由 S69 补齐、stall gate、account slow stats、route/leaf/gateway/MQTT 慢消费者；pending_bytes 为 outbound channel 近似时序；不是完整 1:1 |
 | S69 write_deadline 与 Slow Consumer (Write Deadline) | `server/opts.go:write_deadline`（parseDuration/整数秒、setDefaults 0→10s）；`client.go:out.wdl/flushOutbound/handleWriteTimeout/SlowConsumerWriteDeadline`；`monitor.go:Varz.WriteDeadline/ClosedState.String` | `ServerConfig.write_deadline`、`Server::start` 0 归一化、`ClientShared.{slow_write_deadline,mark_slow_write_deadline,slow_consumer_close_reason}`、`write_loop` 的 `tokio::time::timeout` + `Weak`、`ClosedReason::SlowConsumerWriteDeadline`、`/varz.write_deadline` | `tests/websocket.rs` 35 集成（write_deadline=100ms、max_pending=64MiB、max_payload=65536；256×64KiB；socket2 慢读客户端接收缓冲 128；6 events 官方进程差分；程序化 0 归一化）；config 默认/字符串/整数/0/非法值测试 | 6 events 全一致：初始 varz、publisher flush、slow_consumers=1、关闭记录 reason/subscriptions、慢客户端关闭后开放连接、重连；程序化 0→10s | **部分对齐**：仅默认 CLIENT 关闭路径；write_timeout 策略与最多 1024 条消息的批次写超时由 S70 补齐、TLS 握手写超时短路、account slow stats、stall gate、route/leaf/gateway/MQTT 写超时；不是完整 1:1 |
 | S70 write_timeout 策略（default/close/retry） | `server/opts.go:write_timeout`；`client.go:WriteTimeoutPolicy/flushOutbound/handleWriteTimeout/isSlowConsumer`；`monitor.go:Varz.WriteTimeout` | `WriteTimeoutPolicy`、`ServerConfig.write_timeout`、`for_client()`/`varz_name()`、`/varz.write_timeout`、`write_loop` 最多 1024 条消息批次、`ClientShared::handle_write_timeout`、retry 进展扣减 | `tests/websocket.rs` 36 集成（write_timeout=retry、write_deadline=100ms、max_pending=64MiB；256×64KiB；socket2 慢读接收缓冲 128；6 events 官方进程差分）；lib 单测 `write_timeout_retry_keeps_client_open_after_batch_progress`；config default/close/retry/非法值 | 6 events 全一致：初始 varz write_timeout=retry、publisher flush、slow_consumers 正计数、关闭记录 Write Deadline/订阅、开放连接、重连；lib 单测 retry 有进展保持连接并完成 127 字节余量 | **部分对齐**：仅 CLIENT；无 route/leaf/gateway 默认 retry、isSlowConsumer 恢复日志、TLS 握手短路、account slow stats、stall gate、其他 listener 写超时；批次边界近似；不是完整 1:1 |
+| S71 slow_consumer_stats 分类型统计 | `server/server.go:scStats/NumSlowConsumers*`；`client.go:queueOutbound/handleWriteTimeout` 的 total 与 clients 递增；`monitor.go:Varz.SlowConsumersStats` | `ServerShared.slow_consumer_clients`、`ClientShared` 同步递增、`/varz.slow_consumer_stats`（clients/routes/gateways/leafs） | `tests/websocket.rs` 37 集成（两个慢客户端、max_payload=max_pending=65536；6 events 官方进程差分） | 6 events 全一致：初始全 0、publisher flush、slow_consumers=2 且 clients=2/其他 0、两个关闭记录、开放 publisher、重连 | **部分对齐**：仅 CLIENT 真实计数，routes/gateways/leafs 固定 0；无 account slow stats/stall gate/其他 listener；不是完整 1:1 |
 
 ## 逐场景证据索引
 
@@ -913,7 +914,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - 图与说明：[S68-max-pending-slow-consumer.md](scenarios/S68-max-pending-slow-consumer.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
 - 验证：`tests/websocket.rs` 新增 `max_pending_and_slow_consumer_match_reference_nats_server`（max_payload=max_pending=65536；官方 async-nats 发布 256×64KiB；socket2 慢读客户端接收缓冲 128 字节；6 events 与官方 nats-server v2.15.4 进程一致）；断言 max_payload > max_pending 启动失败；WebSocket 33→34、总 462、ref 310/890；原生 Windows 全量通过，使用全新干净 TEMP/TMP，无 WSL/Kiri。
 - 托管CI：最终 `main` run 52197833288 与标签 `v0.433.0` run 52197842067 均成功（原生 Windows，无 WSL/Kiri）；本机 release 构建 `nats-rs 0.433.0` 通过（4,226,560 字节）。
-- 明确差异：只实现 Pending Bytes 路径；write_deadline/SlowConsumerWriteDeadline 由 S69 补齐、stall gate、account slow stats、`/varz.slow_consumer_stats`、route/leaf/gateway/MQTT 慢消费者；pending_bytes 为 outbound channel 近似时序；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
+- 明确差异：只实现 Pending Bytes 路径；write_deadline/SlowConsumerWriteDeadline 由 S69 补齐、stall gate、account slow stats（`/varz.slow_consumer_stats` 分类型由 S71 补齐）、route/leaf/gateway/MQTT 慢消费者；pending_bytes 为 outbound channel 近似时序；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
 
 ## 非场景性的版本追踪
 ### S69
@@ -927,6 +928,15 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 
 
 | 要求 | 实现/证据 |
+### S71
+
+- 上游：`server/server.go` 的 `scStats`/`NumSlowConsumers*`；`server/client.go` 的 `queueOutbound`、`handleWriteTimeout` 对 total 与 clients/按连接类型统计的递增；`server/monitor.go` 的 `Varz.SlowConsumersStats`（clients/routes/gateways/leafs）与 `slow_consumers` 总数。
+- Rust：`ServerShared.slow_consumer_clients`、`ClientShared` 持其克隆并在 Pending Bytes/写截止关闭/retry 三条递增路径同步更新、`/varz.slow_consumer_stats {clients,routes,gateways,leafs}`；只有 CLIENT 真实计数，其余固定 0。
+- 图与说明：[S71-slow-consumer-stats.md](scenarios/S71-slow-consumer-stats.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
+- 验证：`tests/websocket.rs` 新增 `slow_consumer_stats_by_type_match_reference_nats_server`（max_payload=max_pending=65536；两个 socket2 慢读客户端接收缓冲 128；官方 async-nats 发送 256×64KiB；6 events：初始全 0、publisher flush、slow_consumers=2 且 clients=2/其他 0、两个按 name 排序的关闭记录、开放连接、重连；与官方 nats-server v2.15.4 进程一致）；WebSocket 36→37、总 466、ref 313/908；原生 Windows 全量通过，使用全新干净 TEMP/TMP，无 WSL/Kiri。
+- 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.436.0`（4,235,264 字节）。
+- 明确差异：仅 CLIENT 真实计数，routes/gateways/leafs 固定 0；无 account slow stats、stall gate、其他 listener 慢消费者；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
+
 ### S70
 
 - 上游：`server/opts.go` 的 `write_timeout`（default/close/retry 与错误文本）；`server/client.go` 的 `WriteTimeoutPolicy`、CLIENT default→close、`flushOutbound` 最多 1024 个 vector 的批次、`handleWriteTimeout` 的 close/retry/零进展关闭与 `isSlowConsumer`；`monitor.go` 的 `Varz.WriteTimeout`。
@@ -937,9 +947,9 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - 明确差异：只实现 CLIENT 策略；无 route/leaf/gateway 默认 retry、`isSlowConsumer` 恢复日志、TLS 握手写超时短路、account slow stats、stall gate、其他 listener 写超时；真实 socket 差分验证 retry 最终零进展关闭，有进展保持连接由确定性单测覆盖；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
 
 |---|---|
-| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.435.1`；`VERSION` 文件同步为 `0.435.1` |
+| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.436.0`；`VERSION` 文件同步为 `0.436.0` |
 | 上游目标版本 | `TARGET_NATS_VERSION="2.15.4"`，`INFO.version="2.15.4"` |
-| Git 标签 | `v0.435.1`（v0.1.0 至 v0.435.0 历史标签保留） |
+| Git 标签 | `v0.436.0`（v0.1.0 至 v0.435.1 历史标签保留） |
 | 变更记录 | [CHANGELOG.md](../CHANGELOG.md) |
 | 文档同步检查 | `scripts/check-version.sh` 校验 Cargo/VERSION/CHANGELOG/文档存在同一版本 |
 | 干净环境证据 | [verification.md](verification.md)；`artifacts/verification/v0.54.0/`；旧版本证据保留于各自版本目录 |
@@ -2311,4 +2321,5 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **v0.435.1 CI 测试稳定化**：仅扩大既有 `allow_responses_permissions_match_reference_nats_server` 差分的 request_timeout 700ms→2s、800ms→3s 与订阅/发布违规/接收等待 2s/3s→5s；事件内容与生产代码不变，用于消除托管 runner 时序抖动。
 - 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.435.1`（4,234,240 字节）；全量证据 `artifacts/verification/v0.435.1/`。
 - 托管CI：最终 `main` run 52209650615 与标签 `v0.435.1` run 52209658016 均成功（原生 Windows，无 WSL/Kiri）。
-- **当前验证基线**：`nats-rs 0.435.1`；Rust 总 **465 passed / 0 failed**；参考差分 **312 passed / 0 failed，902 normalized events**（raw2 + official async-nats 310，S40–S325、S47–S70）；70 场景 / 350 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 52209650615 与标签 `v0.435.1` run 52209658016 均成功；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。
+- **S71 图表补充（v0.436.0 slow_consumer_stats）**：新增 [S71 slow_consumer_stats 分类型统计](scenarios/S71-slow-consumer-stats.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 70→71、图 350→355；真实新增 websocket 集成 1。
+- **当前验证基线**：`nats-rs 0.436.0`；Rust 总 **466 passed / 0 failed**；参考差分 **313 passed / 0 failed，908 normalized events**（raw2 + official async-nats 311，S40–S325、S47–S71）；71 场景 / 355 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI 结果在版本记录后补录；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。

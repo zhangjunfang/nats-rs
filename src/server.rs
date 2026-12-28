@@ -209,6 +209,7 @@ impl RunningServer {
             monitor_addr,
             websocket_addr,
             slow_consumers: Arc::new(AtomicU64::new(0)),
+            slow_consumer_clients: Arc::new(AtomicU64::new(0)),
             http_req_stats: Mutex::new(HashMap::new()),
         });
         let (shutdown_tx, shutdown_rx) = watch::channel(false);
@@ -392,6 +393,7 @@ struct ServerShared {
     monitor_addr: Option<SocketAddr>,
     websocket_addr: Option<SocketAddr>,
     slow_consumers: Arc<AtomicU64>,
+    slow_consumer_clients: Arc<AtomicU64>,
     http_req_stats: Mutex<HashMap<String, u64>>,
 }
 
@@ -1359,6 +1361,7 @@ struct ClientShared {
     slow_consumer: AtomicBool,
     slow_write_deadline: AtomicBool,
     slow_consumers: Arc<AtomicU64>,
+    slow_consumer_clients: Arc<AtomicU64>,
     verbose: AtomicBool,
     pedantic: AtomicBool,
     echo: AtomicBool,
@@ -1393,6 +1396,7 @@ struct ClientShared {
 }
 
 impl ClientShared {
+    #[allow(clippy::too_many_arguments)]
     fn new(
         id: u64,
         peer: SocketAddr,
@@ -1401,6 +1405,7 @@ impl ClientShared {
         is_websocket: bool,
         max_pending: i64,
         slow_consumers: Arc<AtomicU64>,
+        slow_consumer_clients: Arc<AtomicU64>,
     ) -> Self {
         // `defaultOpts` in nats-server v2.15.4 is
         // ClientOpts{Verbose:true, Pedantic:true, Echo:true}.
@@ -1415,6 +1420,7 @@ impl ClientShared {
             slow_consumer: AtomicBool::new(false),
             slow_write_deadline: AtomicBool::new(false),
             slow_consumers,
+            slow_consumer_clients,
             verbose: AtomicBool::new(true),
             pedantic: AtomicBool::new(true),
             echo: AtomicBool::new(true),
@@ -1468,6 +1474,7 @@ impl ClientShared {
     fn mark_slow_consumer(&self) {
         if !self.slow_consumer.swap(true, Ordering::AcqRel) {
             self.slow_consumers.fetch_add(1, Ordering::Relaxed);
+            self.slow_consumer_clients.fetch_add(1, Ordering::Relaxed);
             let _ = self.session_close.send(true);
         }
     }
@@ -1489,6 +1496,7 @@ impl ClientShared {
             && !self.slow_consumer.swap(true, Ordering::AcqRel)
         {
             self.slow_consumers.fetch_add(1, Ordering::Relaxed);
+            self.slow_consumer_clients.fetch_add(1, Ordering::Relaxed);
         }
         let _ = self.session_close.send(true);
     }
@@ -1509,6 +1517,7 @@ impl ClientShared {
             // For CLIENT connections upstream increments slowConsumers on
             // every write timeout, including timeouts while already marked.
             self.slow_consumers.fetch_add(1, Ordering::Relaxed);
+            self.slow_consumer_clients.fetch_add(1, Ordering::Relaxed);
             return true;
         }
         self.mark_slow_write_deadline();
@@ -1959,6 +1968,7 @@ fn register_client(
         is_websocket,
         shared.config.max_pending,
         shared.slow_consumers.clone(),
+        shared.slow_consumer_clients.clone(),
     ));
     let limit = shared.config.max_connections;
     let rejected = limit < 0 || (limit > 0 && state.clients.len() as i64 >= limit);
@@ -9845,6 +9855,12 @@ fn varz_json(shared: &ServerShared) -> Value {
     value["out_client_msgs"] = serde_json::json!(state.stats.out_client_msgs);
     value["out_client_bytes"] = serde_json::json!(state.stats.out_client_bytes);
     value["slow_consumers"] = serde_json::json!(shared.slow_consumers.load(Ordering::Relaxed));
+    value["slow_consumer_stats"] = serde_json::json!({
+        "clients": shared.slow_consumer_clients.load(Ordering::Relaxed),
+        "routes": 0,
+        "gateways": 0,
+        "leafs": 0,
+    });
     value["stale_connections"] = serde_json::json!(0);
     value["stalled_clients"] = serde_json::json!(0);
     value["subscriptions"] = serde_json::json!(state.subs.len());
@@ -10832,6 +10848,7 @@ mod tests {
 
         let (tx, rx) = mpsc::unbounded_channel();
         let slow_consumers = Arc::new(AtomicU64::new(0));
+        let slow_consumer_clients = Arc::new(AtomicU64::new(0));
         let client = Arc::new(ClientShared::new(
             1,
             "127.0.0.1:4000".parse().unwrap(),
@@ -10840,6 +10857,7 @@ mod tests {
             false,
             4096,
             slow_consumers.clone(),
+            slow_consumer_clients.clone(),
         ));
         client.connect_received.store(true, Ordering::Release);
         let allow = Arc::new(AtomicBool::new(false));
@@ -10887,6 +10905,10 @@ mod tests {
         assert_eq!(written.lock().unwrap().len(), 128);
         assert_eq!(pending.load(Ordering::Relaxed), 0);
         assert_eq!(client.pending_bytes.load(Ordering::Relaxed), 0);
+        assert_eq!(
+            slow_consumer_clients.load(Ordering::Relaxed),
+            slow_consumers.load(Ordering::Relaxed)
+        );
 
         drop(client);
         tokio::time::timeout(Duration::from_secs(1), writer_task)

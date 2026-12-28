@@ -6194,7 +6194,7 @@ tls {{
     let _ = std::fs::remove_dir_all(&root);
 }
 
-async fn s68_slow_client(port: u16) -> TcpStream {
+async fn s68_slow_client(port: u16, name: &str) -> TcpStream {
     let socket = socket2::Socket::new(
         socket2::Domain::IPV4,
         socket2::Type::STREAM,
@@ -6220,12 +6220,10 @@ async fn s68_slow_client(port: u16) -> TcpStream {
             break;
         }
     }
-    stream
-        .write_all(
-            b"CONNECT {\"verbose\":false,\"pedantic\":false,\"user\":\"slow\",\"pass\":\"slowpw\",\"name\":\"s68-slow\",\"protocol\":1,\"headers\":true}\r\nSUB slow 1\r\nPING\r\n",
-        )
-        .await
-        .unwrap();
+    let connect = format!(
+        "CONNECT {{\"verbose\":false,\"pedantic\":false,\"user\":\"slow\",\"pass\":\"slowpw\",\"name\":\"{name}\",\"protocol\":1,\"headers\":true}}\r\nSUB slow 1\r\nPING\r\n"
+    );
+    stream.write_all(connect.as_bytes()).await.unwrap();
     let mut response = Vec::new();
     loop {
         let mut byte = [0u8; 1];
@@ -6310,7 +6308,7 @@ async fn s68_slow_consumer_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Val
         "slow_consumers": initial_varz["slow_consumers"],
     }));
 
-    let slow_stream = s68_slow_client(tcp_port).await;
+    let slow_stream = s68_slow_client(tcp_port, "s68-slow").await;
     let publisher = s68_connect(tcp_port, "s68-pub").await;
     let payload = Bytes::from(vec![b'x'; 65_536]);
     for _ in 0..256 {
@@ -6946,6 +6944,205 @@ authorization {{
         );
     } else {
         eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping write_timeout reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+async fn s71_wait_slow_consumers(monitor_port: u16, target: u64) -> Value {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
+    loop {
+        let value = http_json(monitor_port, "/varz").await;
+        if value["slow_consumers"].as_u64() == Some(target) {
+            return value;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "slow_consumers did not reach {target}: {value}"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+fn s71_closed_page_view(payload: &Value) -> Value {
+    let mut connections = payload["connections"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    connections.sort_by(|left, right| {
+        left["name"]
+            .as_str()
+            .unwrap_or_default()
+            .cmp(right["name"].as_str().unwrap_or_default())
+    });
+    json!({
+        "num_connections": payload["num_connections"],
+        "total": payload["total"],
+        "connections": connections
+            .iter()
+            .map(connz_s68_record_view)
+            .collect::<Vec<_>>(),
+    })
+}
+
+async fn s71_slow_consumer_stats_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let mut events = Vec::new();
+    let initial_varz = http_json(monitor_port, "/varz").await;
+    events.push(json!({
+        "event": "initial_varz",
+        "slow_consumers": initial_varz["slow_consumers"],
+        "slow_consumer_stats": initial_varz["slow_consumer_stats"],
+    }));
+
+    let slow_a = s68_slow_client(tcp_port, "s71-slow-a").await;
+    let slow_b = s68_slow_client(tcp_port, "s71-slow-b").await;
+    let publisher = s68_connect(tcp_port, "s71-pub").await;
+    let payload = Bytes::from(vec![b'x'; 65_536]);
+    for _ in 0..256 {
+        publisher
+            .publish("slow", payload.clone())
+            .await
+            .expect("publisher publish");
+    }
+    let flush_ok = publisher.flush().await.is_ok();
+    events.push(json!({
+        "event": "publisher_flush_ok",
+        "flush_ok": flush_ok,
+    }));
+
+    let slow_varz = s71_wait_slow_consumers(monitor_port, 2).await;
+    events.push(json!({
+        "event": "slow_consumer_varz",
+        "slow_consumers": slow_varz["slow_consumers"],
+        "slow_consumer_stats": slow_varz["slow_consumer_stats"],
+    }));
+
+    let closed = wait_connz_names_and_total(
+        monitor_port,
+        "/connz?state=closed&user=slow&subs=1&auth=1",
+        &["s71-slow-a", "s71-slow-b"],
+        2,
+    )
+    .await;
+    events.push(json!({
+        "event": "closed_slow_page",
+        "connz": s71_closed_page_view(&closed),
+    }));
+
+    let open_after_slow =
+        wait_connz_names_and_total(monitor_port, "/connz?auth=1", &["s71-pub"], 1).await;
+    events.push(json!({
+        "event": "open_after_slow",
+        "connz": connz_s68_page_view(&open_after_slow),
+    }));
+
+    let after = s68_connect(tcp_port, "s71-after").await;
+    let after_ok = after.flush().await.is_ok();
+    events.push(json!({
+        "event": "after_slow_connect",
+        "outcome": if after_ok { "ok" } else { "flush_error" },
+    }));
+
+    drop(publisher);
+    drop(after);
+    drop(slow_a);
+    drop(slow_b);
+    events
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn slow_consumer_stats_by_type_match_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!(
+            "slow-consumer-stats-differential-{}",
+            std::process::id()
+        ));
+    std::fs::create_dir_all(&root).unwrap();
+    let directory = root.join("slow_consumer_stats");
+    std::fs::create_dir_all(&directory).unwrap();
+
+    let config_template = |tcp_port: u16, monitor_port: u16| {
+        format!(
+            r#"host: "127.0.0.1"
+port: {tcp_port}
+http_port: {monitor_port}
+max_payload: 65536
+max_pending: 65536
+authorization {{
+  users: [
+    {{ user: "slow", password: "slowpw" }}
+    {{ user: "pub", password: "pubpw" }}
+  ]
+}}
+"#
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = directory.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port),
+    )
+    .unwrap();
+    let mut candidate_config = ServerConfig::default();
+    candidate_config
+        .load_config_file(&candidate_config_path)
+        .unwrap();
+    let candidate = Server::start(candidate_config)
+        .await
+        .expect("start candidate S71 server");
+    let candidate_events = s71_slow_consumer_stats_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = directory.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: directory.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        reference_events =
+            s71_slow_consumer_stats_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate slow_consumer_stats behavior differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping slow_consumer_stats reference diff");
     }
     drop(reference_servers);
     let _ = std::fs::remove_dir_all(&root);

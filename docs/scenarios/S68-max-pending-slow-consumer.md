@@ -156,7 +156,8 @@ sequenceDiagram
   [S69](S69-write-deadline-slow-consumer.md) 补齐，本轮 S68 差分仍只覆盖
   Pending Bytes。
 - `slow_consumers` 只投影为 server 总数；未实现 account 级 slow consumer 统计、
-  `/accountz` 的 slow_consumers 或 `/varz.slow_consumer_stats` 分类型统计。
+  `/accountz` 的 slow_consumers；`/varz.slow_consumer_stats` 分类型统计随后由
+  [S71](S71-slow-consumer-stats.md) 补齐。
 - 未实现 upstream 的 stall gate（>75% max pending）、`NoFastProducerStall`、
   route/leaf/gateway 的慢消费者计数、订阅队列 stall/过期处理。
 - `pending_bytes` 按候选 outbound channel 中尚未写完成的字节计数；关闭快照在

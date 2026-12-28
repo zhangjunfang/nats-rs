@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.436.0] - 2026-12-28
+
+- **新增 slow_consumer_stats 分类型统计（S71）**：`ServerShared` 新增独立 `slow_consumer_clients: Arc<AtomicU64>`；`ClientShared` 在 Pending Bytes、写截止时间关闭和 write_timeout retry 三条递增路径同步更新 `slow_consumers` 与 clients 计数；`/varz.slow_consumer_stats` 始终输出 `{clients,routes,gateways,leafs}`，当前仅 CLIENT 连接故 routes/gateways/leafs 固定为 0。
+- **验证**：`tests/websocket.rs` 36→37 集成：`slow_consumer_stats_by_type_match_reference_nats_server` 使用 `max_payload=max_pending=65536`，两个 socket2 慢读客户端接收缓冲 128 字节，官方 async-nats 0.53 发布者发送 256×64KiB；与官方 nats-server v2.15.4 Windows 进程 6 个 normalized events 一致（初始四项全 0、publisher flush、slow_consumers=2 且 clients=2/其他 0、两个按 name 排序的关闭记录、开放连接仅 publisher、重连成功）。库单元保持 67；总 Rust **466 passed / 0 failed**；参考差分 **313 passed / 0 failed，908 normalized events**（raw2 + official async-nats 311，S40–S325、S47–S71）；71 场景 / 355 图。fmt/clippy/release build 通过；本机 release 二进制 `nats-rs 0.436.0`（4,235,264 字节）；证据 `artifacts/verification/v0.436.0/native-windows/`。
+- **边界**：仅 CLIENT 真实计数，routes/gateways/leafs 固定 0；无 account slow stats、stall gate、其他 listener 慢消费者；其余 P0 仍未完成；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.435.1] - 2026-12-28
 
 - **CI 测试时序稳定化（无生产代码变化）**：v0.435.0 的 `main` run 52207160912 成功，但标签 run 52207168613 在既有 `allow_responses_permissions_match_reference_nats_server` 上失败；同条件本地连续 5 次通过，判定为托管 Windows runner 时序抖动。将 requester `request_timeout` 700ms→2s、`max_two_second_response` 观察 800ms→3s、订阅/发布权限违规与接收等待 2s/3s→5s；归一化事件、业务断言和生产代码不变。稳定化后该测试本地连续 3 次通过。

@@ -3,6 +3,15 @@
 验证日期：2026-12-28（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.436.0（slow_consumer_stats 分类型统计，S71）
+
+- 代码：`ServerShared.slow_consumer_clients: Arc<AtomicU64>` 独立 clients 计数；`ClientShared` 在 Pending Bytes、写截止关闭、write_timeout retry 三条递增路径同步更新 `slow_consumers` 与 clients；`/varz.slow_consumer_stats` 投影 `{clients,routes,gateways,leafs}`，routes/gateways/leafs 当前固定 0。
+- 测试：`tests/websocket.rs` 新增 `slow_consumer_stats_by_type_match_reference_nats_server`（max_payload=max_pending=65536；两个 socket2 慢读客户端接收缓冲 128 字节；官方 async-nats 0.53 发送 256×64KiB；官方 nats-server v2.15.4 Windows 进程 6 events 一致：初始全 0、publisher flush、slow_consumers=2 且 clients=2/其他 0、两个按 name 排序的关闭记录、开放连接、重连）。
+- 环境：原生 Windows（rustc/cargo 1.101.0），无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s466-runtime`。
+- 结果：库单元 67、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 37、main 0；总 **466 passed / 0 failed**；参考差分 **313 passed / 0 failed，908 normalized events**（raw2 + official async-nats 311，S40–S325、S47–S71）。fmt/clippy/release build 通过。
+- 证据：`artifacts/verification/v0.436.0/native-windows/`（all-rust-tests、fmt、clippy、release-build、native-environment）；本机 release 二进制 `nats-rs 0.436.0`（4,235,264 字节）。
+- 边界：只实现 CLIENT 真实计数，routes/gateways/leafs 固定 0；无 account slow stats、stall gate、其他 listener 慢消费者；其余 P0 未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.435.1（CI 测试时序稳定化，无生产代码变化）
 
 - 变更：仅扩大既有 `allow_responses_permissions_match_reference_nats_server` 差分的等待窗口：requester `request_timeout` 700ms→2s、`max_two_second_response` 观察 800ms→3s、订阅/发布权限违规与接收等待 2s/3s→5s。归一化事件内容、候选/参考业务断言和生产代码不变。

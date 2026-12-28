@@ -165,7 +165,8 @@ sequenceDiagram
   于写截止时间时仍沿用候选现有 TLS 超时/握手路径，不宣称已实现 upstream 的
   `handleWriteTimeout` TLS 短路或对应日志。
 - `slow_consumers` 只投影为 server 总数；未实现 account slow stats、
-  `/accountz.slow_consumers`、`/varz.slow_consumer_stats` 或分类型计数。
+  `/accountz.slow_consumers`；`/varz.slow_consumer_stats` 分类型计数由
+  [S71](S71-slow-consumer-stats.md) 补齐。
 - 写超时关闭后未写完消息仍保留在 `pending_bytes` 中作为关闭快照；候选按单条
   消息设置超时，而上游按每个最多 1024 个 vector 的批次设置超时，因此多消息
   批处理、部分写和统计时序存在已知差异。
