@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.448.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.448.1`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -946,7 +946,9 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - Rust：`ServerConfig.feature_flags: HashMap<String,bool>`；`apply_config_text` 的 Map/bool 校验、`go_config_type` 类型名、键小写化；`varz_json` 默认四项 + 受支持键覆盖、未知键忽略；未实现 flag 语义与启动日志。
 - 图与说明：[S83-feature-flags-config-merge.md](scenarios/S83-feature-flags-config-merge.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
 - 验证：`tests/websocket.rs` 新增 `varz_feature_flags_config_override_matches_reference_nats_server`（覆盖四个已知 flag 与 unknown_flag=true；2 events：initial 与客户端连接后 flags 保持且未知键不出现）；lib 保持 72、WebSocket 48→49、总 483、ref 325/946；原生 Windows 全量通过（参考与候选二进制同时设置），全新干净 TEMP/TMP，无 WSL/Kiri。
+- v0.448.1 测试稳定性补丁：allow_responses max_two 改为请求前订阅固定 `_INBOX.s60.max_two` 并用 `publish_with_reply`，生产代码/事件数量不变。
 - 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.448.0`（4,226,048 字节）；证据 `artifacts/verification/v0.448.0/native-windows/`。
+- 本机构建（v0.448.1）：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.448.1`（4,226,048 字节）；证据 `artifacts/verification/v0.448.1/native-windows/`。
 - 明确差异：只实现配置解析与 `/varz` 合并；四个 flag 的实际业务语义、启动 printFeatureFlags/unsupported 日志、非法类型错误文本逐字官方差分未实现；未知键保存但忽略；`/varz.cpu` 仍固定 0；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
 
 ### S82
@@ -1081,9 +1083,9 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - 明确差异：只实现 CLIENT 策略；无 route/leaf/gateway 默认 retry、S70 时 `isSlowConsumer` 恢复日志（后续由 S80 补齐）、TLS 握手写超时短路、account slow stats、stall gate（default CLIENT plain psub 后续由 S75 补齐）、其他 listener 写超时；真实 socket 差分验证 retry 最终零进展关闭，有进展保持连接由确定性单测覆盖；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
 
 |---|---|
-| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.448.0`；`VERSION` 文件同步为 `0.448.0` |
+| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.448.1`；`VERSION` 文件同步为 `0.448.1` |
 | 上游目标版本 | `TARGET_NATS_VERSION="2.15.4"`，`INFO.version="2.15.4"` |
-| Git 标签 | `v0.448.0`（v0.1.0 至 v0.447.0 历史标签保留） |
+| Git 标签 | `v0.448.1`（v0.1.0 至 v0.448.0 历史标签保留） |
 | 变更记录 | [CHANGELOG.md](../CHANGELOG.md) |
 | 文档同步检查 | `scripts/check-version.sh` 校验 Cargo/VERSION/CHANGELOG/文档存在同一版本 |
 | 干净环境证据 | [verification.md](verification.md)；`artifacts/verification/v0.54.0/`；旧版本证据保留于各自版本目录 |
@@ -2464,4 +2466,4 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S76 图表补充（v0.441.0 no_fast_producer_stall）**：新增 [S76 no_fast_producer_stall](scenarios/S76-no-fast-producer-stall.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 75→76、图 375→380；真实新增 websocket 集成 1、lib 单测 1。
 - **S77 图表补充（v0.442.0 Stale Connection 统计）**：新增 [S77 Stale Connection 统计](scenarios/S77-stale-connection-stats.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 76→77、图 380→385；真实新增 websocket 集成 1。
 - **S78 图表补充（v0.443.0 默认等待模式的队列组 stall）**：新增 [S78 默认等待模式的队列组 stall 规划](scenarios/S78-queue-group-stall-planning.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 77→78、图 385→390；真实新增 websocket 集成 1。
-- **当前验证基线**：`nats-rs 0.448.0`；Rust 总 **483 passed / 0 failed**；参考差分 **325 passed / 0 failed，946 normalized events**（raw2 + official async-nats 323，S40–S325、S47–S83）；83 场景 / 415 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI 记录在版本结果后补录；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。
+- **当前验证基线**：`nats-rs 0.448.1`；Rust 总 **483 passed / 0 failed**；参考差分 **325 passed / 0 failed，946 normalized events**（raw2 + official async-nats 323，S40–S325、S47–S83）；83 场景 / 415 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI 记录在版本结果后补录；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。

@@ -1,6 +1,6 @@
 # S83 `feature_flags` 配置覆盖与 `/varz` 合并
 
-**范围**：v0.448.0。上游依据：`server/opts.go` 的配置分支 `"feature_flags"` 要求
+**范围**：v0.448.1（v0.448.0 引入，v0.448.1 仅测试稳定性补丁）。上游依据：`server/opts.go` 的配置分支 `"feature_flags"` 要求
 值是 `map[string]any`，每个标志值必须是 `bool`，否则返回
 `error parsing feature flag "<name>": expected bool, got <type>`；配置解析器把键
 小写化后存入 `Options.FeatureFlags`（未知标志也允许存储）。
@@ -117,8 +117,8 @@ sequenceDiagram
   `F:\DSH-code\.tmp\native-s83-runtime`，无 WSL/Kiri；结果：Rust
   **483 passed / 0 failed**，lib **72**，WebSocket **49**，参考差分
   **325 passed / 0 failed，946 normalized events**，83 场景 / 415 图。证据在
-  `artifacts/verification/v0.448.0/native-windows/`。
-- 本机 fmt/clippy/release 构建通过；release 二进制 `nats-rs 0.448.0`
+  `artifacts/verification/v0.448.1/native-windows/`。
+- 本机 fmt/clippy/release 构建通过；release 二进制 `nats-rs 0.448.1`
   （4,226,048 字节）。
 
 ## 7. 边界

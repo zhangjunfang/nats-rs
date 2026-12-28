@@ -1,8 +1,16 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-28（Asia/Shanghai）
-评估基线：`nats-rs v0.448.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.448.1`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.448.1 测试稳定性补丁（S83）
+
+- **变更**：仅修改 `tests/websocket.rs` 的 `allow_responses_scenario` max_two 块：请求前预先订阅固定 `_INBOX.s60.max_two`，用 `publish_with_reply` 发请求，第一/第二响应在同一既有订阅上接收（5s 等待），移除首次响应完成后才订阅 reply inbox 的竞态。S76 `no_fast` 的瞬时 pending 阈值归一化为 null 已包含在 v0.448.0 中。
+- **背景**：v0.448.0 标签 run 52309498988 因 allow_responses 第二次响应未在 15s 内观察失败，main run 52309485711 成功；本补丁重新运行本地与托管验证。
+- **计数**：Rust 总 **483 passed / 0 failed**；参考差分 **325 passed / 0 failed，946 normalized events**；83 场景 / 415 图；lib 72、WebSocket 49。原生 Windows 使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s83-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.448.1/`。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.448.1`（4,226,048 字节）。
+- **仍未达到 1.0**：继承 v0.448.0/S83 边界；`test` 时序修复不改变生产能力；`/varz.cpu` 仍固定 0；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.448.0 状态更新：`feature_flags` 配置覆盖与 `/varz` 合并（S83）
 

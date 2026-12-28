@@ -2,12 +2,17 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.448.1] - 2026-12-28
+
+- **测试稳定性补丁（无生产代码变化）**：`allow_responses_permissions_match_reference_nats_server` 的 max_two 场景改为在请求前预先订阅固定 `_INBOX.s60.max_two`，用 `publish_with_reply` 发请求，并在同一既有订阅上接收 first/second 响应（5s 等待），移除“首次响应完成后才订阅 reply inbox”的竞态。v0.448.0 的 15s 延长等待仍无法消除该竞态（标签 run 52309498988 失败，main run 52309485711 成功）。S76/allow_responses 的确定性断言、事件数量、生产逻辑均不变。
+- **验证**：本地原生 Windows 干净运行时全量 **483 passed / 0 failed**（lib 72、WebSocket 49、参考差分 325/946）；fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.448.1`（4,226,048 字节）；证据 `artifacts/verification/v0.448.1/native-windows/`。
+
 ## [0.448.0] - 2026-12-28
 
 - **新增 `feature_flags` 配置覆盖与 `/varz` 合并（S83）**：`ServerConfig.feature_flags: HashMap<String,bool>`；`apply_config_text` 的 `feature_flags` 分支要求 Map 且每个值为 bool（`go_config_type` 构造 Go 风格类型名），键小写化，未知标志保存但不拒绝；`varz_json` 默认四项（js_ack_fc_v2=false、js_api_reply_v2=false、js_raft_delete_range=true、js_snapshot_sources=false）仅应用受支持键的覆盖，未知键不输出。
 - **验证**：新增 `tests/websocket.rs` `varz_feature_flags_config_override_matches_reference_nats_server`（配置 js_ack_fc_v2=true、js_api_reply_v2=true、js_raft_delete_range=false、js_snapshot_sources=true、unknown_flag=true；2 个 normalized events：feature_flags_initial 与 official async-nats 客户端连接后 feature_flags_with_client，connections=1、受支持四项合并一致、未知键不出现）；lib 保持 72、WebSocket 48→49、总 Rust **483 passed / 0 failed**；参考差分 **325 passed / 0 failed，946 normalized events**（raw2 + official async-nats 323，S40–S325、S47–S83）；83 场景 / 415 图。fmt/clippy/release 构建通过；本机 release 二进制 `nats-rs 0.448.0`（4,226,048 字节）。证据 `artifacts/verification/v0.448.0/native-windows/`。
 - **边界**：只实现配置解析与 `/varz.feature_flags` 合并；四个 feature flag 的实际业务语义、上游启动 `printFeatureFlags` 日志/unsupported 输出、非法类型错误文本逐字官方差分未实现；未知键保存但忽略；`/varz.cpu` 仍固定 0；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
-- **测试稳定性**：`no_fast_producer_stall_matches_reference_nats_server` 中 no_fast 的 outbound pending 会在 75% gate 阈值附近振荡，瞬时 `pending_above_75_percent` 布尔值改为 `null` 归一化，不再精确比较；确定性 stalled_clients/stalls 零值断言保留。`allow_responses_permissions_match_reference_nats_server` 的 max_two 第二次响应等待从 5s 增加到 15s。生产逻辑与测试数量不变，详见 [S76 场景文档](docs/scenarios/S76-no-fast-producer-stall.md)。
+- **测试稳定性**：`no_fast_producer_stall_matches_reference_nats_server` 中 no_fast 的 outbound pending 会在 75% gate 阈值附近振荡，瞬时 `pending_above_75_percent` 布尔值改为 `null` 归一化，不再精确比较；确定性 stalled_clients/stalls 零值断言保留。`allow_responses_permissions_match_reference_nats_server` 的 max_two 场景改为在请求前预先订阅固定 `_INBOX.s60.max_two` 并用 `publish_with_reply` 发请求，第一、第二响应共用同一既有订阅（5s 等待），消除首次响应后才订阅 reply inbox 的竞态。生产逻辑与测试数量不变，详见 [S76 场景文档](docs/scenarios/S76-no-fast-producer-stall.md)。
 
 ## [0.447.0] - 2026-12-28
 

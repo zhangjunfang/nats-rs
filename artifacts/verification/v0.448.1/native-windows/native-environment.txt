@@ -1,0 +1,18 @@
+native Windows only; no WSL/Kiri
+date: 2026-12-28 Asia/Shanghai
+rustc: 
+rustc 1.101.0 (4fe83d837 2026-12-22)
+cargo: 
+cargo 1.101.0 (6b5fa4792 2026-12-16)
+official reference: nats-server v2.15.4 Windows exe SHA256 11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29
+candidate: nats-rs v0.448.1 (protocol target 2.15.4; S83 plus test-stability patch)
+clean runtime TEMP/TMP: F:\DSH-code\.tmp\native-s83-runtime
+test command: NATS_RS_REFERENCE_BIN=... NATS_RS_CANDIDATE_BIN=F:\DSH-code\nats-rs\target\debug\nats-rs.exe cargo test --all-targets --locked -- --test-threads=2
+reference differential: tests/reference_differential.rs 288 + tests/websocket.rs 36 + tests/nkey_auth.rs 1 = 325, 946 normalized events
+Rust total: 483 passed / 0 failed (lib72 auth6 core15 governance8 jetstream20 monitoring17 nkey5 ref288 tls3 websocket49 main0)
+v0.448.1 patch: only tests/websocket.rs allow_responses max_two changed to subscribe to fixed _INBOX.s60.max_two before the request and use publish_with_reply, receiving first/second responses on the same pre-existing subscription (5s wait); production code, event count and deterministic assertions unchanged; v0.448.0 main run 52309485711 passed but tag run 52309498988 failed because the post-first-response reply-inbox subscription raced the second response even with a 15s wait
+S76 test stability (in v0.448.0 and retained): no_fast pending_above_75_percent normalized to null because outbound pending oscillates around the 75% gate; deterministic stalled_clients/stalls zero assertions retained
+S83 feature_flags: ServerConfig.feature_flags HashMap<String,bool>; apply_config_text requires feature_flags Map and bool values (go_config_type Go-style type names), lowercases flag keys, keeps unknown flags; varz_json starts with four defaults and applies only supported configured keys; unknown keys omitted
+official differential test: tests/websocket.rs varz_feature_flags_config_override_matches_reference_nats_server (js_ack_fc_v2=true, js_api_reply_v2=true, js_raft_delete_range=false, js_snapshot_sources=true, unknown_flag=true; 2 normalized events initial and after official async-nats connection with connections=1 and flags unchanged)
+S83 boundaries: only config parsing and /varz merge; flag business semantics, printFeatureFlags startup/unsupported logs and exact invalid-type error text not officially diffed; unknown flags stored but ignored; /varz.cpu still fixed 0; remaining P0/Connz/TLS/JWT/operator/multi-account/slow-consumer/JetStream gaps not implemented; not complete 1:1 and not 1.0
+local release build: cargo build --release --locked passed; nats-rs.exe --version = nats-rs 0.448.1; size = 4,226,048 bytes

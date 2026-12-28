@@ -1,10 +1,10 @@
 # nats-rs
 
-用 Rust 实现的 NATS 服务器，当前版本 `v0.448.0`，以
+用 Rust 实现的 NATS 服务器，当前版本 `v0.448.1`，以
 [`nats-server v2.15.4`](https://github.com/nats-io/nats-server/releases/tag/v2.15.4)
 （提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）为逐场景行为基线。
 
-> **范围声明**：`v0.448.0` 已实现并差分验证八十三个核心场景：发布订阅与 headers、
+> **范围声明**：`v0.448.1` 已实现并差分验证八十三个核心场景：发布订阅与 headers、
 > 简单/多用户/单账户 NKey 公钥用户认证（每连接 nonce + Ed25519 签名，`no_auth_user` 支持 NKey；JWT/operator/多账户/creds 未实现）、users/simple password/token 的 bcrypt 哈希认证（`$2a$`/`$2b$`/`$2y$`，token connz 为 `[REDACTED]`）、每用户 publish/subscribe allow/deny（含投递期 deny、queue-qualified subscribe allow/deny 与通配队列名、投递期队列 deny）与 `allow_responses` 动态回复权限（max/TTL，普通投递路径）、TCP/WebSocket `allowed_connection_types` 限制、`verify_and_map` 证书 SAN 用户映射、`verify: "optional"` 与 TCP TLS `pinned_certs` SPKI 固定、
 > 服务端 PING/PONG keepalive、最大连接数与每连接最大订阅数、`max_pending` 每客户端 outbound 待写字节上限与 slow consumer 检测（`/varz.max_pending`/`slow_consumers`、真实 `/connz.pending_bytes`）、`write_deadline` 每客户端写截止时间与 `Slow Consumer (Write Deadline)`（`/varz.write_deadline`、预认证不计数边界）、`write_timeout` 策略（default/close/retry、CLIENT 默认 close、最多 1024 条消息的批次写超时与 `/varz.write_timeout`）、`/varz.slow_consumer_stats` 按类型（clients/routes/gateways/leafs）统计、`/connz` RTT 测量与 `sort=rtt`、`/connz` TLS 元数据（`tls_version`/`tls_cipher_suite`、`auth=1` 的 `tls_peer_certs` subject/SPKI/证书 SHA-256、`tls_first`）、TLS peer subject 与 TLS map 的 Go RDN 顺序/转义对齐（S74）、fast-producer stall gate 与 `/connz.stalls`/`/varz.stalled_clients` 真实计数（S75）、`no_fast_producer_stall` 停滞目标丢弃与队列组下一候选（S76）、`/varz.stale_connections` 与 `stale_connection_stats` 真实计数（S77）、默认等待模式的队列组 stall 预选与复用（S78）、Connz 默认 `$G` 账户 `name_tag` 与 `mqtt_client` 过滤（S79）、慢消费者 Detected/State/Recovered 通知与 `isSlowConsumer` 重试恢复（S80）、`/varz` 静态构建元数据、默认 feature flags 与禁用子系统空投影（S81）、`/varz.config_digest` 的 Go 规范 JSON SHA-256（S82）、`feature_flags` 配置覆盖与 `/varz` 合并（S83）、TLS/mTLS、TLS handshake-first（含 `auto`/fallback 等待与显式时长）、TLS `min_version` 协议下限（"1.2"/"1.3"）、TLS `cipher_suites` 的 9 个 rustls AEAD 名称/Go 偏好排序/TLS1.3 不受影响、`allow_non_tls` 明文/TLS 共用 TCP 监听、
 > WebSocket 客户端传输（ws/wss、专属 `websocket.tls` 证书与 INFO TLS 字段、RFC 6455 握手/掩码/分片/Ping-Pong/Close、Nats-No-Masking、same_origin/allowed_origins Origin 校验与自定义响应头、WS 专属 authorization/no_auth_user、user/pass/token cookie、auth_timeout、permessage-deflate 无上下文接管压缩、专属 ping_interval、`websocket.advertise` 启动校验与 `/varz` 投影；JWT cookie、集群/route 的 `ws_connect_urls`/`connect_urls` 传播、host `0.0.0.0` 的接口 IP 枚举等未实现）、
@@ -342,11 +342,11 @@ GitHub Actions [`.github/workflows/ci.yml`](.github/workflows/ci.yml) 在 `main`
 
 最近一次验证的命令、计数、报告路径和覆盖边界见
 [docs/verification.md](docs/verification.md)。证据文件保存在
-`artifacts/verification/v0.448.0/`（历史版本的证据仍保留在各自目录）。
+`artifacts/verification/v0.448.1/`（历史版本的证据仍保留在各自目录）。
 
 ## 版本
 
-- Rust 包/标签：`0.448.0` / `v0.448.0`（[CHANGELOG.md](CHANGELOG.md)）
+- Rust 包/标签：`0.448.1` / `v0.448.1`（[CHANGELOG.md](CHANGELOG.md)）
 - 被追踪的 nats-server：`2.15.4`
 - `INFO.version`：`2.15.4`（客户端协议能力目标）；`nats-rs --version` 报告 Rust 产物版本
 - 上游源码提交与参考二进制 SHA-256 见 [docs/upstream-baseline.md](docs/upstream-baseline.md)
@@ -397,7 +397,7 @@ docs/verification.md         干净环境、结果与覆盖边界
 docs/release-1.0-readiness.md 1.0 release 就绪评估、门禁与多语言/重构/A-B后置条件
 scripts/clean-test.sh        干净环境一键验证
 scripts/check-version.sh     版本/文档同步检查
-artifacts/verification/      各版本实测报告与日志（当前 v0.448.0 及历史版本）
+artifacts/verification/      各版本实测报告与日志（当前 v0.448.1 及历史版本）
 docs/kiri-testing.md         Kiri 容器冒烟说明、7检查、清理与边界
 docs/rust-testing.md         Rust测试代码、外部参考差分harness与遗留Python迁移状态
 docs/nats-rs-client-testing.md 官方 async-nats 官方客户端测试、发现的零限制bug与修复

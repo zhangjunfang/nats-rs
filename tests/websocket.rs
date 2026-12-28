@@ -1527,35 +1527,38 @@ async fn allow_responses_scenario(port: u16) -> Vec<Value> {
         allow_responses_service(port, "limited", "limitedpw", "svc3").await;
     let _ = next_subscription_violation(&mut limited_events, Duration::from_secs(5)).await;
     {
-        let requester_clone = requester.clone();
-        let request =
-            tokio::spawn(async move { requester_clone.request("svc3", "ping".into()).await });
+        // Subscribe to a fixed reply inbox before issuing the request. Using
+        // async-nats' one-shot request inbox and subscribing after the first
+        // response raced the second response under loaded CI runners.
+        let reply = "_INBOX.s60.max_two";
+        let mut observe = requester
+            .subscribe(reply)
+            .await
+            .expect("requester SUB fixed reply inbox");
+        requester.flush().await.expect("requester flush");
+        requester
+            .publish_with_reply("svc3", reply, "ping".into())
+            .await
+            .unwrap();
+        requester.flush().await.unwrap();
         let message = tokio::time::timeout(Duration::from_secs(5), limited_sub.next())
             .await
             .expect("limited receives request")
             .expect("limited subscription");
-        let reply = message.reply.clone().expect("request reply subject");
-        limited
-            .publish(reply.clone(), "first".into())
-            .await
-            .unwrap();
+        assert_eq!(message.reply.as_deref(), Some(reply));
+        limited.publish(reply, "first".into()).await.unwrap();
         limited.flush().await.unwrap();
-        let response = request.await.unwrap().expect("first response allowed");
+        let response = tokio::time::timeout(Duration::from_secs(5), observe.next())
+            .await
+            .expect("max_two first response timeout")
+            .expect("max_two first response delivered");
         events.push(json!({
             "event": "max_two_first_response",
             "payload": String::from_utf8_lossy(&response.payload),
         }));
-        let mut observe = requester
-            .subscribe(reply.clone())
-            .await
-            .expect("requester SUB reply");
-        requester.flush().await.expect("requester flush");
-        limited
-            .publish(reply.clone(), "second".into())
-            .await
-            .unwrap();
+        limited.publish(reply, "second".into()).await.unwrap();
         limited.flush().await.unwrap();
-        let second = tokio::time::timeout(Duration::from_secs(15), observe.next()).await;
+        let second = tokio::time::timeout(Duration::from_secs(5), observe.next()).await;
         events.push(json!({
             "event": "max_two_second_response",
             "delivered": second.is_ok(),
