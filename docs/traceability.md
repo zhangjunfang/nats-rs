@@ -938,6 +938,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - 图与说明：[S74-go-rdn-subject-formatting.md](scenarios/S74-go-rdn-subject-formatting.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
 - 验证：`tests/websocket.rs` 新增 `connz_tls_peer_subject_matches_reference_nats_server`（verify_and_map；complex 证书含全部标准 RDN/特殊字符/尾随空格/两个未知 OID，alice 走 email SAN；2 events 与官方 nats-server v2.15.4 进程一致）；lib 单测 `tls::tests::go_subject_string_orders_escapes_and_renders_unknown_rdns`；lib 68→69、WebSocket 39→40、总 471、ref 316/917；原生 Windows 全量通过，使用全新干净 TEMP/TMP，无 WSL/Kiri。
 - 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.439.0`（4,183,040 字节）。
+- 托管CI：最终 `main` run 52230027707 与标签 `v0.439.0` run 52230034668 均成功（原生 Windows，无 WSL/Kiri）。
 - 明确差异：仅字符串 RDN；未知 OID 非字符串 ASN.1 值与畸形值拒绝路径未覆盖；复杂 subject 只做 TCP TLS 差分；TLS map 仍无 LDAP DN Equal/属性重排、DC 后缀；其余 P0 未完成；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
 
 ### S73
@@ -2358,4 +2359,4 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S72 图表补充（v0.437.0 Connz RTT/sort=rtt）**：新增 [S72 Connz RTT 与 sort=rtt](scenarios/S72-connz-rtt.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 71→72、图 355→360；真实新增 websocket 集成 1、lib 单测 1。
 - **S73 图表补充（v0.438.0 Connz TLS 元数据）**：新增 [S73 Connz TLS 元数据与 peer 证书](scenarios/S73-connz-tls-metadata.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 72→73、图 360→365；真实新增 websocket 集成 1。
 - **S74 图表补充（v0.439.0 Go RDN subject 字符串）**：新增 [S74 Go RDN subject 字符串](scenarios/S74-go-rdn-subject-formatting.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 73→74、图 365→370；真实新增 websocket 集成 1、lib 单测 1。
-- **当前验证基线**：`nats-rs 0.439.0`；Rust 总 **471 passed / 0 failed**；参考差分 **316 passed / 0 failed，917 normalized events**（raw2 + official async-nats 314，S40–S325、S47–S74）；74 场景 / 370 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI 记录在版本结果后补录；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。
+- **当前验证基线**：`nats-rs 0.439.0`；Rust 总 **471 passed / 0 failed**；参考差分 **316 passed / 0 failed，917 normalized events**（raw2 + official async-nats 314，S40–S325、S47–S74）；74 场景 / 370 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 52230027707 与标签 `v0.439.0` run 52230034668 均成功；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。

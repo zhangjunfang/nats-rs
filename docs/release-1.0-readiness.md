@@ -10,6 +10,7 @@
 - **验证**：新增 `tests/websocket.rs` `connz_tls_peer_subject_matches_reference_nats_server`，配置 `verify_and_map` 与包含复杂证书 `ToRDNSequence` 用户名的 users；complex 证书以乱序包含全部九类标准 RDN、特殊字符/尾随空格、两个未知 OID，alice 使用 email SAN。官方 async-nats complex/alice 与官方 nats-server v2.15.4 进程 2 个 normalized events 一致：Connz subject 含末尾 `1.2.3.4.6=custom-two,1.2.3.4.5=custom-one`，而 TLS map `authorized_user` 为不含未知属性的标准 RDN 字符串；SPKI/证书摘要一致。新增 lib 单测同时断言 `pkix.Name.String` 与 `ToRDNSequence().String`。
 - **计数**：库单元 68→69；WebSocket 集成 39→40；总 Rust **471 passed / 0 failed**；参考差分 **316 passed / 0 failed，917 normalized events**（raw2 + official async-nats 314）；74 场景 / 370 图。原生 Windows 使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s471-runtime`，无 WSL/Kiri；证据 `artifacts/verification/v0.439.0/`。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.439.0`（4,183,040 字节）。
+- **托管CI**：`main` run 52230027707、标签 `v0.439.0` run 52230034668 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
 - **仍未达到 1.0**：仅字符串 RDN 值；未知 OID 的非字符串 ASN.1 值、畸形字符串拒绝路径未覆盖；Connz/TLS map 复杂 subject 仅 TCP TLS 差分，WSS 复用但未单独差分；TLS map 仍未实现 LDAP DN Equal/属性重排与 domainComponent 后缀；其余 Connz 字段（name_tag/account/mqtt_client/filter_subject/jwt）、TLS 1.0/1.1、CBC/insecure 套件、OCSP/CRL、曲线偏好、TLS 动态 reload、route/leaf/gateway/MQTT TLS 未完成；其余 P0 未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.438.0 状态更新：Connz TLS 元数据与 peer 证书（S73）

@@ -10,6 +10,7 @@
 - 环境：原生 Windows（rustc/cargo 1.101.0），无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；官方二进制由 Go 1.27.5 构建；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s471-runtime`。
 - 结果：库单元 69、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 40、main 0；总 **471 passed / 0 failed**；参考差分 **316 passed / 0 failed，917 normalized events**（raw2 + official async-nats 314，S40–S325、S47–S74）。fmt/clippy/release build 通过。
 - 证据：`artifacts/verification/v0.439.0/native-windows/`（all-rust-tests、fmt、clippy、release-build、native-environment）；本机 release 二进制 `nats-rs 0.439.0`（4,183,040 字节）。
+- 托管CI核验：原生 Windows `main` run 52230027707、标签 `v0.439.0` run 52230034668 均 `completed successfully`（无 WSL/Kiri）。
 - 边界：仅字符串 RDN 值，未知 OID 的非字符串 ASN.1 值与畸形字符串拒绝路径未覆盖；复杂 subject 只在 TCP TLS 差分，WSS 复用同一解析函数但未单独差分；TLS map 仍无 LDAP DN Equal/属性重排与 domainComponent 后缀；未实现 name_tag/account/mqtt_client/filter_subject/jwt 等其余 Connz 字段；其余 P0 未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.438.0（Connz TLS 元数据与 peer 证书，S73）
