@@ -1406,6 +1406,10 @@ struct ClientShared {
     session_close: watch::Sender<bool>,
     slow_consumer: AtomicBool,
     slow_write_deadline: AtomicBool,
+    /// Upstream `isSlowConsumer`: set by a retrying write timeout that made
+    /// progress and cleared after the following successful flush. It changes
+    /// the notice from "Detected" to "State" and triggers the recovery notice.
+    slow_consumer_retrying: AtomicBool,
     slow_consumers: Arc<AtomicU64>,
     slow_consumer_clients: Arc<AtomicU64>,
     stalled_clients: Arc<AtomicU64>,
@@ -1471,6 +1475,7 @@ impl ClientShared {
             session_close,
             slow_consumer: AtomicBool::new(false),
             slow_write_deadline: AtomicBool::new(false),
+            slow_consumer_retrying: AtomicBool::new(false),
             slow_consumers,
             slow_consumer_clients,
             stalled_clients,
@@ -1588,12 +1593,20 @@ impl ClientShared {
         if !self.slow_consumer.swap(true, Ordering::AcqRel) {
             self.slow_consumers.fetch_add(1, Ordering::Relaxed);
             self.slow_consumer_clients.fetch_add(1, Ordering::Relaxed);
+            let notice = slow_consumer_max_pending_notice(self.max_pending);
+            eprintln!("[INF] {notice}");
             self.close_stall_gate();
             let _ = self.session_close.send(true);
         }
     }
 
-    fn mark_slow_write_deadline(&self) {
+    fn mark_slow_write_deadline(
+        &self,
+        already_slow: bool,
+        write_deadline: Duration,
+        chunks: usize,
+        attempted: usize,
+    ) {
         // Preserve an earlier Pending Bytes close reason. Upstream closes the
         // connection once from the first slow-consumer path that fires.
         if self.slow_consumer.load(Ordering::Acquire)
@@ -1606,18 +1619,29 @@ impl ClientShared {
         }
         // Upstream `handleWriteTimeout` records the reason but does not
         // increment the slow-consumer counter before CONNECT is received.
-        if self.connect_received.load(Ordering::Acquire)
-            && !self.slow_consumer.swap(true, Ordering::AcqRel)
-        {
+        let connect_received = self.connect_received.load(Ordering::Acquire);
+        if connect_received && !self.slow_consumer.swap(true, Ordering::AcqRel) {
             self.slow_consumers.fetch_add(1, Ordering::Relaxed);
             self.slow_consumer_clients.fetch_add(1, Ordering::Relaxed);
+        }
+        if connect_received {
+            let notice =
+                slow_consumer_timeout_notice(already_slow, write_deadline, chunks, attempted);
+            eprintln!("[INF] {notice}");
         }
         self.close_stall_gate();
         let _ = self.session_close.send(true);
     }
 
     /// Returns true when the retry policy keeps the client open.
-    fn handle_write_timeout(&self, policy: WriteTimeoutPolicy, wrote_any: bool) -> bool {
+    fn handle_write_timeout(
+        &self,
+        policy: WriteTimeoutPolicy,
+        wrote_any: bool,
+        write_deadline: Duration,
+        chunks: usize,
+        attempted: usize,
+    ) -> bool {
         if self.slow_consumer.load(Ordering::Relaxed)
             || self.slow_write_deadline.load(Ordering::Relaxed)
         {
@@ -1631,11 +1655,16 @@ impl ClientShared {
         {
             // For CLIENT connections upstream increments slowConsumers on
             // every write timeout, including timeouts while already marked.
+            let already_slow = self.slow_consumer_retrying.swap(true, Ordering::AcqRel);
             self.slow_consumers.fetch_add(1, Ordering::Relaxed);
             self.slow_consumer_clients.fetch_add(1, Ordering::Relaxed);
+            let notice =
+                slow_consumer_timeout_notice(already_slow, write_deadline, chunks, attempted);
+            eprintln!("[INF] {notice}");
             return true;
         }
-        self.mark_slow_write_deadline();
+        let already_slow = self.slow_consumer_retrying.load(Ordering::Acquire);
+        self.mark_slow_write_deadline(already_slow, write_deadline, chunks, attempted);
         false
     }
 
@@ -2237,6 +2266,7 @@ async fn write_loop<W: AsyncWrite + Send + Unpin + 'static>(
     // unit here so retry decisions and pending-byte accounting are batch-based.
     const MAX_BATCH_MESSAGES: usize = 1024;
     while let Some(first) = rx.recv().await {
+        let flush_start = tokio::time::Instant::now();
         let mut batch = vec![first];
         while batch.len() < MAX_BATCH_MESSAGES {
             match rx.try_recv() {
@@ -2283,7 +2313,13 @@ async fn write_loop<W: AsyncWrite + Send + Unpin + 'static>(
                         closed = true;
                         break;
                     };
-                    if !client.handle_write_timeout(write_timeout, wrote_any) {
+                    if !client.handle_write_timeout(
+                        write_timeout,
+                        wrote_any,
+                        write_deadline,
+                        batch.len(),
+                        batch_total,
+                    ) {
                         closed = true;
                         break;
                     }
@@ -2308,6 +2344,13 @@ async fn write_loop<W: AsyncWrite + Send + Unpin + 'static>(
             if let Some(client) = client.upgrade() {
                 client.maybe_close_stall_gate(previous - deduct);
             }
+        }
+        if let Some(client) = client.upgrade()
+            && client.slow_consumer_retrying.swap(false, Ordering::AcqRel)
+        {
+            let notice =
+                slow_consumer_recovered_notice(flush_start.elapsed(), batch.len(), batch_total);
+            eprintln!("[INF] {notice}");
         }
     }
     if let Some(client) = client.upgrade() {
@@ -10124,6 +10167,30 @@ fn format_go_duration(nanos: u64) -> String {
     format!("{hours}h{minutes}m{seconds_text}s")
 }
 
+fn slow_consumer_max_pending_notice(max_pending: i64) -> String {
+    format!("Slow Consumer Detected: MaxPending of {max_pending} Exceeded")
+}
+
+fn slow_consumer_timeout_notice(
+    already_slow: bool,
+    write_deadline: Duration,
+    chunks: usize,
+    attempted: usize,
+) -> String {
+    let state = if already_slow { "State" } else { "Detected" };
+    let deadline = format_go_duration(write_deadline.as_nanos().min(u128::from(u64::MAX)) as u64);
+    format!(
+        "Slow Consumer {state}: WriteDeadline of {deadline} exceeded with {chunks} chunks of {attempted} total bytes."
+    )
+}
+
+fn slow_consumer_recovered_notice(elapsed: Duration, chunks: usize, attempted: usize) -> String {
+    format!(
+        "Slow Consumer Recovered: Flush took {:.3}s with {chunks} chunks of {attempted} total bytes.",
+        elapsed.as_secs_f64()
+    )
+}
+
 /// JSON projection of upstream `WebsocketOptsVarz`. Go's `omitempty` leaves
 /// the top-level `websocket` object present even when no listener is
 /// configured, so the projector returns `{}` in that case.
@@ -11369,6 +11436,7 @@ mod tests {
         }
         assert!(!client.slow_consumer.load(Ordering::Relaxed));
         assert!(!client.slow_write_deadline.load(Ordering::Relaxed));
+        assert!(client.slow_consumer_retrying.load(Ordering::Acquire));
 
         allow.store(true, Ordering::Release);
         if let Some(waker) = waker.lock().unwrap().take() {
@@ -11384,9 +11452,32 @@ mod tests {
         assert_eq!(written.lock().unwrap().len(), 128);
         assert_eq!(pending.load(Ordering::Relaxed), 0);
         assert_eq!(client.pending_bytes.load(Ordering::Relaxed), 0);
+        while client.slow_consumer_retrying.load(Ordering::Acquire) {
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "slow consumer retry state did not clear after recovery"
+            );
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
         assert_eq!(
             slow_consumer_clients.load(Ordering::Relaxed),
             slow_consumers.load(Ordering::Relaxed)
+        );
+        assert_eq!(
+            slow_consumer_max_pending_notice(65_536),
+            "Slow Consumer Detected: MaxPending of 65536 Exceeded"
+        );
+        assert_eq!(
+            slow_consumer_timeout_notice(false, Duration::from_millis(100), 1024, 67_108_864),
+            "Slow Consumer Detected: WriteDeadline of 100ms exceeded with 1024 chunks of 67108864 total bytes."
+        );
+        assert_eq!(
+            slow_consumer_timeout_notice(true, Duration::from_millis(100), 1024, 67_108_864),
+            "Slow Consumer State: WriteDeadline of 100ms exceeded with 1024 chunks of 67108864 total bytes."
+        );
+        assert_eq!(
+            slow_consumer_recovered_notice(Duration::from_millis(1234), 1024, 67_108_864),
+            "Slow Consumer Recovered: Flush took 1.234s with 1024 chunks of 67108864 total bytes."
         );
 
         drop(client);

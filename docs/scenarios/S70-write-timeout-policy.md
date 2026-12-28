@@ -169,7 +169,7 @@ sequenceDiagram
 - 候选批次为 `write_loop` 启动时最多收集 1024 条已入队消息；上游
   `flushOutbound` 会在写线程运行期间把新到缓冲追加到下一批，批次边界和超时
   触发时机仍为近似。`handle_write_timeout` 已按批次进展决定 retry，但没有
-  upstream 的 `isSlowConsumer` 恢复日志/状态清理或 ROUTER 只计一次的规则。
+  S70 时 upstream 的 `isSlowConsumer` 恢复日志/状态清理（S80 补齐）或 ROUTER 只计一次的规则。
 - 关闭策略下本批已写但未完成写入的字节不从 `pending_bytes` 扣除；retry 策略下
   每次非关闭超时会扣除本批已写进展，关闭后余量保留为关闭快照，与上游
   `out.pb` 的扣除时点仍可能有细微时序差。

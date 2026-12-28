@@ -162,6 +162,6 @@ sequenceDiagram
   但不发送 frame，因此无法预知 `tx.send` 失败等写侧竞态。
 - 内部 `publish_internal_reply`、`deliver_js_message`、system/route/leaf/gateway
   投递仍不执行默认 stall 等待；no_fast_producer_stall 的 qsub 丢弃路径保持 S76。
-- 其余慢消费者 P0（account slow stats、日志恢复、其他 listener）与 Connz 剩余
+- 其余慢消费者 P0（account slow stats、日志恢复（S80 补齐）、其他 listener）与 Connz 剩余
   字段未完成；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、
   集中重构、性能 A/B 后置门禁不启动。

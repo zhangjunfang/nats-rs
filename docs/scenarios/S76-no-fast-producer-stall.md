@@ -167,6 +167,6 @@ sequenceDiagram
 - 丢弃发生时返回 false，不增加 out_msgs/out_bytes、订阅 delivered、慢消费者
   `stalls` 或服务端 `stalled_clients`；与 S75 默认等待路径的具体停滞次数/计时一样，
   官方差分只比较零/非零与 pending 阈值，不比较内核缓冲/调度决定的具体交付字节数。
-- 其余慢消费者 P0（account slow stats、其他 listener、日志恢复）与 Connz 剩余字段
+- 其余慢消费者 P0（account slow stats、其他 listener、日志恢复（S80 补齐））与 Connz 剩余字段
   未完成；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、
   性能 A/B 后置门禁不启动。

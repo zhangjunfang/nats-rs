@@ -3,6 +3,15 @@
 验证日期：2026-12-28（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.445.0（慢消费者通知与重试恢复日志，S80）
+
+- 代码：`ClientShared.slow_consumer_retrying` 原子状态；`handle_write_timeout` 接收 `write_deadline`/`chunks`/`attempted`，retry 且已 CONNECT 且有进展时置位、计数，按 `already_slow` 打印 `Slow Consumer Detected|State: WriteDeadline ...`；`mark_slow_consumer` 打印 `Detected: MaxPending ... Exceeded`；`write_loop` 记录 `flush_start`，完整批次写入后 `swap(false)` 并打印 `Slow Consumer Recovered: Flush took ...s with ...`；预认证写超时不计数不打印；通知正文由三个 `slow_consumer_*_notice` 函数生成。
+- 测试：`tests/websocket.rs` 新增 `slow_consumer_pending_notice_matches_reference_nats_server`（分别启动官方 nats-server v2.15.4 与 nats-rs 候选进程，max_payload=max_pending=65536、256×64KiB、socket2 慢客户端停止读取；3 events：varz、closed record、stderr 从 `Slow Consumer` 起归一化的 notices，均一致）；既有 `write_timeout_retry_keeps_client_open_after_batch_progress` 单测断言 retry 置位、恢复清除，以及 MaxPending/Detected/State/Recovered 四种消息正文。
+- 环境：原生 Windows（rustc/cargo 1.101.0），无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s80-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
+- 结果：库单元 71、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 46、main 0；总 **479 passed / 0 failed**；参考差分 **322 passed / 0 failed，940 normalized events**（raw2 + official async-nats 320，S40–S325、S47–S80）。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.445.0`（4,209,152 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 边界：官方进程逐行日志差分只覆盖 MaxPending Detected；WriteDeadline Detected/State 与 Recovered 仅确定性单测，不比较具体耗时/chunks/attempted 或 pid/时间戳前缀；account slow stats、routes/gateways/leafs、TLS 握手超时短路、route/leaf/gateway 默认 retry、其他 listener 未完成；关闭记录 `pending_bytes` 既有差异未修复；其余 Connz/TLS 缺口未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.444.0（Connz 认证元数据与 MQTT 客户端过滤，S79）
 
 - 代码：`ConnzEntry` 增加 `mqtt_client: Option<String>`（当前 CLIENT 恒为 `None`）；`connz_json` 解析 `mqtt_client` 查询，`connz_matches_filters` 对开放/关闭记录统一过滤；`connz_open_entry` 在 `auth=1` 时输出默认 `$G` 账户的 `name_tag="$G"`，`auth=0` 与关闭默认账户记录不输出；普通用户下继续省略 `account`/`issuer_key`/`tags`/`jwt`/`mqtt_client`；HTTP `/connz` 不解析 `filter_subject`。
@@ -108,7 +117,7 @@
 - 环境：原生 Windows（rustc/cargo 1.101.0），无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s465-runtime`。
 - 证据：`artifacts/verification/v0.435.1/native-windows/`（all-rust-tests、fmt、clippy、release-build、native-environment）；本机 release 二进制 `nats-rs 0.435.1`（4,234,240 字节）。
 - 托管CI核验：原生 Windows `main` run 52209650615、标签 `v0.435.1` run 52209658016 均 `completed successfully`（无 WSL/Kiri）。
-- 边界：与 v0.435.0/S70 相同；只实现 CLIENT write_timeout 策略，route/leaf/gateway 默认 retry、`isSlowConsumer` 恢复日志、stall gate（default CLIENT plain psub 后续由 S75 补齐）、account slow stats、其他 listener 写超时仍未实现；**不是完整 1:1，1.0 未达到**。
+- 边界：与 v0.435.0/S70 相同；只实现 CLIENT write_timeout 策略，route/leaf/gateway 默认 retry、S70 时 `isSlowConsumer` 恢复日志（后续由 S80 补齐）、stall gate（default CLIENT plain psub 后续由 S75 补齐）、account slow stats、其他 listener 写超时仍未实现；**不是完整 1:1，1.0 未达到**。
 
 ## v0.435.0（write_timeout 策略与批次写超时，S70）
 
@@ -117,7 +126,7 @@
 - 环境：原生 Windows（rustc/cargo 1.101.0），无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s465-runtime`。
 - 结果：库单元 67、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 36、main 0；总 **465 passed / 0 failed**；参考差分 **312 passed / 0 failed，902 normalized events**（raw2 + official async-nats 310，S40–S325、S47–S70）。fmt/clippy/release build 通过。
 - 证据：`artifacts/verification/v0.435.0/native-windows/`（all-rust-tests、fmt、clippy、release-build、native-environment）；本机 release 二进制 `nats-rs 0.435.0`（4,234,240 字节）。
-- 边界：只实现 CLIENT 策略；无 route/leaf/gateway 默认 retry、`isSlowConsumer` 恢复日志、TLS 握手写超时短路、stall gate（default CLIENT plain psub 后续由 S75 补齐）、account slow stats、其他 listener 写超时；真实 socket 差分验证 retry 最终零进展关闭，有进展保持连接由确定性单测覆盖；批次边界近似；其余 P0 未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+- 边界：只实现 CLIENT 策略；无 route/leaf/gateway 默认 retry、S70 时 `isSlowConsumer` 恢复日志（后续由 S80 补齐）、TLS 握手写超时短路、stall gate（default CLIENT plain psub 后续由 S75 补齐）、account slow stats、其他 listener 写超时；真实 socket 差分验证 retry 最终零进展关闭，有进展保持连接由确定性单测覆盖；批次边界近似；其余 P0 未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.434.0（write_deadline 与 Slow Consumer (Write Deadline)，S69）
 

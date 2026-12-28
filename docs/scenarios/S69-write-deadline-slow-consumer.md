@@ -160,7 +160,7 @@ sequenceDiagram
 - 只实现默认 CLIENT 写超时关闭路径；`write_timeout` 的 close/retry、批次写超时
   与 retry 有进展保持连接随后由 [S70](S70-write-timeout-policy.md) 补齐；S69 的
   官方差分仍只覆盖默认 close。route/leaf/gateway 的连接类型策略、
-  `isSlowConsumer` 恢复日志、压缩/统计日志或 writable deadline 恢复仍未实现。
+  S69 时 `isSlowConsumer` 恢复日志（S80 补齐）、压缩/统计日志或 writable deadline 恢复仍未实现。
 - 预认证写超时已设置专用关闭原因且不增加 `slow_consumers`，但 TLS 握手未完成先
   于写截止时间时仍沿用候选现有 TLS 超时/握手路径，不宣称已实现 upstream 的
   `handleWriteTimeout` TLS 短路或对应日志。

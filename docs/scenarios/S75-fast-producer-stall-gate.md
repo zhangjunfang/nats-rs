@@ -194,6 +194,6 @@ sequenceDiagram
   `slow_consumers=0`，不比较计时精度或具体停滞次数；未覆盖无任何 stall 时
   `stalls` 字段省略之外的详细 JSON 顺序。
 - 未实现 `/connz` name_tag/account/mqtt_client/filter_subject/jwt 等其余字段；
-  其余慢消费者 P0（account slow stats、其他 listener 类型、stdout/日志恢复等）未完成；
+  其余慢消费者 P0（account slow stats、其他 listener 类型、S75 时 stdout/日志恢复等（S80 补齐慢消费者通知与重试恢复））未完成；
   **不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、
   性能 A/B 后置门禁不启动。

@@ -144,6 +144,6 @@ sequenceDiagram
 - `/varz` 只在 HTTP 投影上验证；没有实现 Go `NumStaleConnections*` API 或
   `/events` 统计消息。`ping_interval` 首包随机抖动与后台调度使精确关闭时刻不是
   字节级比较范围，差分只验证关闭原因与最终计数。
-- 其余慢消费者 P0（默认 queue-group 等待、account slow stats、日志恢复、其他
+- 其余慢消费者 P0（默认 queue-group 等待、account slow stats、日志恢复（S80 补齐）、其他
   listener）与 Connz 剩余字段未完成；**不是完整 nats-server v2.15.4 1:1，1.0
   未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。

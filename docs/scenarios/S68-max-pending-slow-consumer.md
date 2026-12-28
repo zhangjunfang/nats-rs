@@ -151,7 +151,7 @@ sequenceDiagram
 
 - 只实现 `max_pending` 的 `Slow Consumer (Pending Bytes)` 路径；当时未实现
   `write_deadline` 配置、write timeout 触发的
-  `Slow Consumer (Write Deadline)`、write-loop 恢复日志或 writable deadline；
+  `Slow Consumer (Write Deadline)`、S68 时 write-loop 恢复日志未实现（S80 补齐）或 writable deadline；
   write_deadline 路径随后由
   [S69](S69-write-deadline-slow-consumer.md) 补齐，本轮 S68 差分仍只覆盖
   Pending Bytes。

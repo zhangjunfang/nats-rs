@@ -8805,3 +8805,168 @@ authorization {{
     drop(reference_servers);
     let _ = std::fs::remove_dir_all(&root);
 }
+
+async fn s80_slow_consumer_log_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let mut events = Vec::new();
+    let slow_stream = s68_slow_client(tcp_port, "s80-slow").await;
+    let publisher = s68_connect(tcp_port, "s80-pub").await;
+    let payload = Bytes::from(vec![b'x'; 65_536]);
+    for _ in 0..256 {
+        publisher
+            .publish("slow", payload.clone())
+            .await
+            .expect("S80 publisher publish");
+    }
+    let _flush_ok = publisher.flush().await.is_ok();
+    let closed = wait_connz_names_and_total(
+        monitor_port,
+        "/connz?state=closed&user=slow&auth=1&subs=1",
+        &["s80-slow"],
+        1,
+    )
+    .await;
+    let varz = http_json(monitor_port, "/varz").await;
+    events.push(json!({
+        "event": "slow_consumer_varz",
+        "slow_consumers": varz["slow_consumers"],
+        "slow_consumer_stats": varz["slow_consumer_stats"],
+    }));
+    events.push(json!({
+        "event": "closed_slow_record",
+        "name": closed["connections"][0]["name"],
+        "reason": closed["connections"][0]["reason"],
+        "subscriptions": closed["connections"][0]["subscriptions"],
+    }));
+    drop(publisher);
+    drop(slow_stream);
+    events
+}
+
+async fn s80_run_log_server(
+    binary: &Path,
+    config_path: &Path,
+    stderr_path: &Path,
+    tcp_port: u16,
+    monitor_port: u16,
+) -> (Vec<Value>, Vec<String>) {
+    let stderr = std::fs::File::create(stderr_path).unwrap();
+    let mut child = Command::new(binary)
+        .arg("-c")
+        .arg(config_path)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::from(stderr))
+        .spawn()
+        .unwrap_or_else(|error| panic!("spawn {}: {error}", binary.display()));
+    wait_for_port(tcp_port, Some(&mut child)).await;
+    wait_for_port(monitor_port, Some(&mut child)).await;
+    let events = s80_slow_consumer_log_scenario(tcp_port, monitor_port).await;
+    let _ = child.kill();
+    let _ = child.wait();
+    let log = std::fs::read_to_string(stderr_path).unwrap_or_default();
+    let notices = log
+        .lines()
+        .filter_map(|line| {
+            line.find("Slow Consumer")
+                .map(|start| line[start..].trim().to_owned())
+        })
+        .collect::<Vec<_>>();
+    (events, notices)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn slow_consumer_pending_notice_matches_reference_nats_server() {
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let candidate = std::env::var_os("NATS_RS_CANDIDATE_BIN");
+    let (Some(reference), Some(candidate)) = (reference, candidate) else {
+        eprintln!(
+            "NATS_RS_REFERENCE_BIN/NATS_RS_CANDIDATE_BIN is not set; skipping slow-consumer notice log differential"
+        );
+        return;
+    };
+    let reference = PathBuf::from(reference);
+    let candidate = PathBuf::from(candidate);
+    assert!(
+        reference.is_file(),
+        "missing reference binary {reference:?}"
+    );
+    assert!(
+        candidate.is_file(),
+        "missing candidate binary {candidate:?}"
+    );
+
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!(
+            "slow-consumer-notice-differential-{}",
+            std::process::id()
+        ));
+    std::fs::create_dir_all(&root).unwrap();
+    let directory = root.join("slow_consumer_notice");
+    std::fs::create_dir_all(&directory).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16| {
+        format!(
+            r#"host: "127.0.0.1"
+port: {tcp_port}
+http_port: {monitor_port}
+max_payload: 65536
+max_pending: 65536
+authorization {{
+  users: [
+    {{ user: "slow", password: "slowpw" }}
+    {{ user: "pub", password: "pubpw" }}
+  ]
+}}
+"#
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = directory.join("candidate.conf");
+    let candidate_stderr_path = directory.join("candidate.err");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port),
+    )
+    .unwrap();
+    let (mut candidate_events, candidate_notices) = s80_run_log_server(
+        &candidate,
+        &candidate_config_path,
+        &candidate_stderr_path,
+        candidate_tcp_port,
+        candidate_monitor_port,
+    )
+    .await;
+
+    let reference_tcp_port = free_port();
+    let reference_monitor_port = free_port();
+    let reference_config_path = directory.join("reference.conf");
+    let reference_stderr_path = directory.join("reference.err");
+    std::fs::write(
+        &reference_config_path,
+        config_template(reference_tcp_port, reference_monitor_port),
+    )
+    .unwrap();
+    let (mut reference_events, reference_notices) = s80_run_log_server(
+        &reference,
+        &reference_config_path,
+        &reference_stderr_path,
+        reference_tcp_port,
+        reference_monitor_port,
+    )
+    .await;
+    candidate_events.push(json!({
+        "event": "slow_consumer_notices",
+        "notices": candidate_notices,
+    }));
+    reference_events.push(json!({
+        "event": "slow_consumer_notices",
+        "notices": reference_notices,
+    }));
+    assert_eq!(
+        candidate_events, reference_events,
+        "candidate slow consumer notice differs from nats-server v2.15.4"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}

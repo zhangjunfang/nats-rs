@@ -2,15 +2,22 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.444.0）
+## 已验证基线（v0.445.0）
 
-- Rust 测试 **478** 通过；参考差分 **321** 测试 / **937** normalized events；官方 async-nats harness **319** 个，S40–S325、S47–S79。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
+- Rust 测试 **479** 通过；参考差分 **322** 测试 / **940** normalized events；官方 async-nats harness **320** 个，S40–S325、S47–S80。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
 - 官方 reference 固定 nats-server v2.15.4 Windows 原生 exe，SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`。
-- 原生 Windows 干净证据在 `artifacts/verification/v0.444.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s79-runtime`；无 WSL/Kiri）。
+- 原生 Windows 干净证据在 `artifacts/verification/v0.445.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s80-runtime`；无 WSL/Kiri）。
 - v0.440.1 仅扩大 S65/monitor 差分等待窗口（10s→30s）并改进 CI 失败注解提取，生产代码、测试事件与计数不变；用于修复托管 Windows runner 上 S65 既有测试偶发超时。
 - v0.413.1 仅修复 v0.413.0 托管 CI 暴露的既有 background push 持久化测试竞态（ack_wait 250ms→2s，快照轮询上限 10s→15s），生产代码不变；能力边界与 S48 里程碑相同。
 
 - v0.435.1 仅扩大既有 `allow_responses_permissions_match_reference_nats_server` 差分的 request_timeout、订阅/发布违规事件和观察等待窗口，事件内容与生产代码不变，用于消除托管 runner 时序抖动；能力边界与 S70 相同。
+
+### 里程碑（S80，慢消费者通知与重试恢复日志）
+
+- **目标**：对齐上游 `handleWriteTimeout` 的 Detected/State 通知、`flushOutbound` 的 Recovered 通知与 `isSlowConsumer` 清除、`queueOutbound` 的 MaxPending Detected 通知；预认证写超时不计数不打印。
+- **实现**：`ClientShared.slow_consumer_retrying`；`handle_write_timeout(policy, wrote_any, write_deadline, chunks, attempted)` 按 Retry/有进展/connect_received 选择保持连接或关闭，按 already_slow 打印 Detected/State；`mark_slow_consumer` 打印 MaxPending 通知；`write_loop` 记录 `flush_start`，完整批次后 `swap(false)` 并打印 Recovered；`slow_consumer_max_pending_notice`/`slow_consumer_timeout_notice`/`slow_consumer_recovered_notice` 统一消息正文。
+- **验证**：新增 1 个 websocket 官方进程日志差分 `slow_consumer_pending_notice_matches_reference_nats_server`（max_payload=max_pending=65536、256×64KiB、socket2 慢客户端；3 events：varz、closed record、stderr 从 `Slow Consumer` 起归一化的 notices）；WriteDeadline Detected/State 与 Recovered 由既有重试 lib 单测断言格式与状态清除；lib 保持 71、WebSocket 45→46、总 479、ref 322/940、80 场景/400 图。
+- **边界**：官方进程逐行日志差分只覆盖 MaxPending Detected；WriteDeadline/Recovered 仅确定性单测，不比较具体耗时、chunks、attempted、pid/时间戳前缀；account slow stats、routes/gateways/leafs、TLS 握手超时短路、其他 listener 未完成；**1.0 未达到**。
 
 ### 里程碑（S79，Connz 认证元数据与 MQTT 客户端过滤）
 
@@ -77,17 +84,17 @@
 
 ### 里程碑（S70，write_timeout 策略与批次写超时）
 
-- **目标**：实现 `write_timeout` 的 default/close/retry 解析与 CLIENT 默认 close、`/varz.write_timeout` 投影、最多 1024 条消息的批次写截止时间、retry 在有进展时保持连接并按已写进展扣减 pending、close/零进展进入 `Slow Consumer (Write Deadline)`；不实现 route/leaf/gateway 默认 retry、`isSlowConsumer` 恢复日志、account slow stats、stall gate（default CLIENT plain psub 后续由 S75 补齐） 或其他 listener 写超时。
+- **目标**：实现 `write_timeout` 的 default/close/retry 解析与 CLIENT 默认 close、`/varz.write_timeout` 投影、最多 1024 条消息的批次写截止时间、retry 在有进展时保持连接并按已写进展扣减 pending、close/零进展进入 `Slow Consumer (Write Deadline)`；S70 时未实现 route/leaf/gateway 默认 retry、`isSlowConsumer` 恢复日志（后续由 S80 补齐）、account slow stats、stall gate（default CLIENT plain psub 后续由 S75 补齐） 或其他 listener 写超时。
 - **实现**：`WriteTimeoutPolicy`、`ServerConfig.write_timeout`、`for_client()`/`varz_name()`、`/varz.write_timeout`；`write_loop` 批次收集与整批超时；`ClientShared::handle_write_timeout`；新增确定性 lib 单测 `write_timeout_retry_keeps_client_open_after_batch_progress`。
 - **验证**：新增 1 个 websocket 集成（`write_timeout="retry"`、`write_deadline="100ms"`、`max_pending=64MiB`、256×64KiB、socket2 慢读接收缓冲 128；6 events 与官方 nats-server v2.15.4 进程一致）和 1 个 lib 单测；配置单测覆盖 default/close/retry/非法值；lib 66→67、WebSocket 35→36，总 465、ref 312/902、70 场景/350 图。
-- **边界**：仅 CLIENT 策略；真实 socket 差分验证 retry 最终零进展关闭，确定性单测验证有进展保持连接；`/varz.slow_consumer_stats` 分类型统计由 S71 补齐；批次边界、`isSlowConsumer` 恢复日志、account slow stats 与其他连接类型仍未达到 1:1；**1.0 未达到**。
+- **边界**：仅 CLIENT 策略；真实 socket 差分验证 retry 最终零进展关闭，确定性单测验证有进展保持连接；`/varz.slow_consumer_stats` 分类型统计由 S71 补齐；S70 时批次边界、`isSlowConsumer` 恢复日志（后续由 S80 补齐）、account slow stats 与其他连接类型仍未达到 1:1；**1.0 未达到**。
 
 ### 里程碑（S69，write_deadline 与 Slow Consumer (Write Deadline)）
 
 - **目标**：实现 `write_deadline` 默认/解析/零值归一化、每客户端写入 socket 的截止时间、`Slow Consumer (Write Deadline)` 关闭路径、已 CONNECT 时 `/varz.slow_consumers` 计数与 `/varz.write_deadline` 投影；不实现 `write_timeout` 策略、按 vector 分批/部分写恢复、TLS 握手短路、account slow stats、stall gate（default CLIENT plain psub 后续由 S75 补齐） 或 route/leaf/gateway/MQTT 写超时。
 - **实现**：`ServerConfig.write_deadline`；`Server::start` 0 归一化；`ClientShared.slow_write_deadline`/`mark_slow_write_deadline`/`slow_consumer_close_reason`；`write_loop` 每条消息 `tokio::time::timeout(write_deadline, write_all)` 并经 `Weak<ClientShared>` 标记（不形成引用环）；`ClosedReason::SlowConsumerWriteDeadline`；`/varz.write_deadline` 纳秒投影。
 - **验证**：新增 1 个 websocket 集成（`write_deadline="100ms"`、`max_pending=67108864`、`max_payload=65536`；官方 async-nats 发布者发送 256×64KiB，`socket2` 慢读客户端接收缓冲 128 字节；6 events：初始 varz、publisher flush、slow_consumers=1、关闭记录 reason/subscriptions、慢客户端关闭后开放连接、重连；与官方 nats-server v2.15.4 进程一致）；另验证程序化 `Duration::ZERO` 启动归一化；WebSocket 34→35，总 463、ref 311/896、69 场景/345 图。
-- **边界**：只实现 CLIENT 默认关闭策略；`write_timeout` 策略与最多 1024 条消息的批次写超时随后由 S70 补齐；仍无 `isSlowConsumer` 恢复日志、TLS 握手写超时短路、account slow stats、stall gate（default CLIENT plain psub 后续由 S75 补齐）、route/leaf/gateway/MQTT 写超时；**1.0 未达到**。
+- **边界**：只实现 CLIENT 默认关闭策略；`write_timeout` 策略与最多 1024 条消息的批次写超时随后由 S70 补齐；S69 时无 `isSlowConsumer` 恢复日志（后续由 S80 补齐）、TLS 握手写超时短路、account slow stats、stall gate（default CLIENT plain psub 后续由 S75 补齐）、route/leaf/gateway/MQTT 写超时；**1.0 未达到**。
 
 ### 里程碑（S68，max_pending 与 slow consumer 检测）
 
