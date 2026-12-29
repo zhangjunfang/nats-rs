@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.460.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.461.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -170,7 +170,8 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 | S92 JetStream default/stream max consumers 限额执行 | `addConsumerWithAssignment` 的 stream max_consumers/DefaultMaxConsumers 取更严格值、默认上限、达到限额 10026、同名消费者不新增 | `handle_js_api` 新消费者插入前取有效上限（stream 优先，否则 default）；达到限额返回 400/10026；已有消费者提前返回；未实现账户 limits/direct/sourcing/集群 | `tests/websocket.rs` 58 集成（default=1 C1/C2/C1 与 stream max=2 B1/B2/B3；1 event 官方 async-nats 差分） | 1 event 全一致：limits default=1、C1 创建/幂等成功、C2 错误 10026、stream max=2 前两个成功第三个 10026 | **部分对齐**：仅单账户 stream/default 限额；账户级 limits、direct/sourcing 排除、集群 inflight、动态限额恢复未实现；其他 limits 仍投影；/varz.cpu 仍 0；不是完整 1:1 |
 | S93 JetStream max_msg_size 包含 headers 与 64KiB header 上限 | `msgParts` 的 `hdr` 原样；`processJetStreamMsgWithBatch` 的 `len(hdr)+len(msg)` 与 `len(hdr)>MaxUint16` 检查；10054/10097；拒绝不存储 | `publish_client_message` 预检查 `header_len` 计入 `max_msg_size`（减法防溢出），`header_len>65535` 返回 10097；错误回复后不存储、不推进 seq；未实现跨账户/集群/batch | `tests/websocket.rs` 59 集成（S93 max_msg_size=20 纯/带 header 边界，S93H header 65535/65536；2 events 官方 async-nats 差分） | 2 events 全一致：S93 messages2/first1/last2、S93H messages1/first1/last1；错误字符串 10054/10097 一致 | **部分对齐**：仅单账户普通 PUB/HPUB；未覆盖 sourced/mirror、集群提议、atomic batch、Nats-Request-Info 剥离（后续由 S94 补齐）、headers 状态行规范化与其他 limits；/varz.cpu 仍 0；不是完整 1:1 |
 | S94 JetStream 入站移除 Nats-Request-Info header | `accounts.go ClientInfoHdr`；`processJetStreamMsgWithBatch` 在 maxMsgSize 前 `removeHeaderIfPresent(hdr, "Nats-Request-Info")`；CRLF 前导/`:`/循环删行/空 block 返回 nil；核心订阅保留原始 header | JetStream 分支 `js_headers_without_request_info`（Cow 借用/复制/None），过滤后 headers 用于 expected-seq/rollup/max_msg_size/64KiB/discard max_bytes/Nats-Msg-Id/`js_store_message`；核心 `publish_with_responders` 原始 headers | `tests/websocket.rs` 60 集成（S94 max_message_size=30，Nats-Request-Info 60B+X-Keep:v→23B 接受 seq1、核心保留、DIRECT.GET 仅 X-Keep；仅 Nats-Request-Info→空接受 seq2、核心保留、存储不含；1 event 官方 async-nats 差分） | 1 event 全一致：first/second ok seq1/seq2、核心 Nats-Request-Info/X-Keep 保留、存储 Nats-Request-Info 为 null/X-Keep=v、state messages2/first1/last2 | **部分对齐**：仅精确大小写该 header 的单账户普通 PUB/HPUB；不含 sourced/mirror/跨账户/集群/batch/file 重启/其他保留 header，不比较 DIRECT.GET 全部系统 header；其余 limits 未实现；/varz.cpu 仍 0；不是完整 1:1 |
-| S95 JetStream 期望 Nats-Expected-Stream / Nats-Expected-Last-Sequence | `stream.go getExpectedStream` 非空且不匹配 10060；`getExpectedLastSeq` 非空与 `mset.lseq` 不等 10071；失败不存储、不推进 | `publish_config` 加 `last_seq`；`js_headers` 读 expected_stream / `js_expected_u64_header`；`expected_rejection` 在 rollup 后 discard-new 前；拒绝直接 return | `tests/websocket.rs` 61 集成（S95 普通 seq1、expected_stream S95 接受 seq2、OTHER 10060、expected_last_sequence 2 接受 seq3、再次 2 返回 10071 "wrong last sequence: 3"、state messages3/first1/last3；1 event 官方 async-nats PublishMessage 差分） | 1 event 全一致：ok/error 10060/10071、seq1/2/3、最终 messages3/first1/last3 | **部分对齐**：仅单账户普通带 reply 发布的 expected_stream 与十进制 expected_last_sequence；未实现 expected_last_msg_id/subject 扩展/incompatible-header 组合；旧 expected_last_subject_sequence 无 reply 语义未对齐；其余 limits 未实现；/varz.cpu 仍 0；不是完整 1:1 |
+| S95 JetStream 期望 Nats-Expected-Stream / Nats-Expected-Last-Sequence | `stream.go getExpectedStream` 非空且不匹配 10060；`getExpectedLastSeq` 非空与 `mset.lseq` 不等 10071；失败不存储、不推进 | `publish_config` 加 `last_seq`；`js_headers` 读 expected_stream / `js_expected_u64_header`；`expected_rejection` 在 rollup 后 discard-new 前；拒绝直接 return | `tests/websocket.rs` 61 集成（S95 普通 seq1、expected_stream S95 接受 seq2、OTHER 10060、expected_last_sequence 2 接受 seq3、再次 2 返回 10071 "wrong last sequence: 3"、state messages3/first1/last3；1 event 官方 async-nats PublishMessage 差分） | 1 event 全一致：ok/error 10060/10071、seq1/2/3、最终 messages3/first1/last3 | **部分对齐**：仅单账户普通带 reply 发布的 expected_stream 与十进制 expected_last_sequence；未实现 expected_last_msg_id（后续由 S96 补齐）/subject 扩展/incompatible-header 组合；旧 expected_last_subject_sequence 无 reply 语义未对齐（后续由 S96 补齐）；其余 limits 未实现；/varz.cpu 仍 0；不是完整 1:1 |
+| S96 JetStream Nats-Expected-Last-Msg-Id 与无 reply Nats-Expected-Last-Subject-Sequence | `stream.go` lmsgId 随存储/跳过更新可空、启动从末条恢复；getExpectedLastMsgId 非空不等 10070 含实际 ID；expected-last-subject-sequence 无 reply 也拒绝 | `JsStream.last_msg_id` 创建/存储/跳过/file 快照持久化；`publish_config` 加 `last_msg_id`；`expected_rejection` 增加 10070；expected-last-subject-seq 用 `js_expected_u64_header` 且无 reply 也 return、仅 reply 非空发 10071 | `tests/websocket.rs` 62 集成（S96 id-1 seq1、expected id-1+id-2 seq2、错误 expected id-1 → 10070 id-2、expected id-2 无新 id seq3、再次错误 → 10070 空；无 reply expected-subject-seq 0（实际3）静默拒绝状态3/1/3、无 reply 期望3 接受 seq4，最终4/1/4；1 event 官方 async-nats typed + 无 reply 核心发布差分） | 1 event 全一致：ok/error 10070（id-2 与空 ID）、seq1/2/3/4、三阶段 state 3/3/4 | **部分对齐**：仅单账户 memory stream 普通带/无 reply 发布的 last-msg-id 与无 reply last-subject-sequence；未单独差分 purge/删除/file 重启/集群/sourced/mirror/atomic batch/trace、组合错误优先级、subject 扩展、incompatible-header 或畸形 header；其余 limits 未实现；/varz.cpu 仍 0；不是完整 1:1 |
 
 ## 逐场景证据索引
 
@@ -953,6 +954,15 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 
 
 | 要求 | 实现/证据 |
+### S96
+
+- 上游：`mset.lmsgId` 在每次成功存储/Interest 无兴趣跳过时更新为当前 `Nats-Msg-Id`（可空），启动从最后存储消息恢复；`getExpectedLastMsgId` 非空与 `mset.lmsgId` 不等 → `NewJSStreamWrongLastMsgIDError(last)`（400/10070/wrong last msg ID: {actual}），失败不存储不推进；`Nats-Expected-Last-Subject-Sequence` mismatch 无 reply 也拒绝、仅 canRespond 时发送 10071。
+- Rust：`JsStream.last_msg_id: String`；创建初始为空、`js_store_message` 正常与 Interest 跳过路径按当前 `Nats-Msg-Id` 更新；`PersistedFileStream.last_msg_id: Option<String>`（serde default，新快照写入，旧快照缺失从末条消息 ID 回退）；`publish_config` 加 `last_msg_id`；`expected_rejection` 在 expected stream/last sequence 后比较 `Nats-Expected-Last-Msg-Id` 非空值，不等 → 400/10070/"wrong last msg ID: {last_msg_id}"; `Nats-Expected-Last-Subject-Sequence` 改用 `js_expected_u64_header`，mismatch 无 reply 也 return，仅 reply 非空才发送 10071。
+- 图与说明：[S96-jetstream-expected-last-msg-id-and-no-reply-subject-sequence.md](scenarios/S96-jetstream-expected-last-msg-id-and-no-reply-subject-sequence.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
+- 验证：新增 websocket `jetstream_expected_last_msg_id_and_no_reply_subject_sequence_match_reference_nats_server`（S96 memory stream：id-1 seq1、expected id-1+message_id id-2 seq2、错误 expected id-1 → 10070 "wrong last msg ID: id-2"、expected id-2 无新 id seq3、再次错误 expected id-2 → 10070 "wrong last msg ID: "；无 reply expected-last-subject-seq 0（实际3）静默拒绝状态3/1/3、无 reply 期望3 接受 seq4，最终4/1/4；1 event 官方 async-nats typed + 无 reply 核心发布差分）；lib 保持 75、WebSocket 61→62、总 499、ref 338/977（official 335 + raw3）、96 场景/480 图。
+- 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.461.0`（4,259,328 字节）；证据 `artifacts/verification/v0.461.0/native-windows/`。
+- 明确差异：仅单账户 memory stream 普通带/无 reply 发布的 last-msg-id 与无 reply last-subject-sequence；未单独差分 purge/删除/file 重启/集群/sourced/mirror/atomic batch/trace、组合错误优先级、subject 扩展、incompatible-header 或畸形 header；其余 limits 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；`/varz.cpu` 仍 0；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
+
 ### S95
 
 - 上游：`server/stream.go:processJetStreamMsgWithBatch` 的期望 header 校验；`getExpectedStream(hdr)` 非空且 != stream name → `NewJSStreamNotMatchError()`（400/10060/expected stream does not match）；`getExpectedLastSeq(hdr)` 存在且非空，parseInt64 转 uint64 后与 `mset.lseq` 不等 → `NewJSStreamWrongLastSequenceError(mlseq)`（400/10071/wrong last sequence: {actual}）；失败不存储、不推进序列。
@@ -1226,9 +1236,9 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - 明确差异：只实现 CLIENT 策略；无 route/leaf/gateway 默认 retry、S70 时 `isSlowConsumer` 恢复日志（后续由 S80 补齐）、TLS 握手写超时短路、account slow stats、stall gate（default CLIENT plain psub 后续由 S75 补齐）、其他 listener 写超时；真实 socket 差分验证 retry 最终零进展关闭，有进展保持连接由确定性单测覆盖；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
 
 |---|---|
-| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.460.0`；`VERSION` 文件同步为 `0.460.0` |
+| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.461.0`；`VERSION` 文件同步为 `0.461.0` |
 | 上游目标版本 | `TARGET_NATS_VERSION="2.15.4"`，`INFO.version="2.15.4"` |
-| Git 标签 | `v0.460.0`（v0.1.0 至 v0.459.0 历史标签保留） |
+| Git 标签 | `v0.461.0`（v0.1.0 至 v0.460.0 历史标签保留） |
 | 变更记录 | [CHANGELOG.md](../CHANGELOG.md) |
 | 文档同步检查 | `scripts/check-version.sh` 校验 Cargo/VERSION/CHANGELOG/文档存在同一版本 |
 | 干净环境证据 | [verification.md](verification.md)；`artifacts/verification/v0.54.0/`；旧版本证据保留于各自版本目录 |
@@ -2609,4 +2619,4 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S76 图表补充（v0.441.0 no_fast_producer_stall）**：新增 [S76 no_fast_producer_stall](scenarios/S76-no-fast-producer-stall.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 75→76、图 375→380；真实新增 websocket 集成 1、lib 单测 1。
 - **S77 图表补充（v0.442.0 Stale Connection 统计）**：新增 [S77 Stale Connection 统计](scenarios/S77-stale-connection-stats.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 76→77、图 380→385；真实新增 websocket 集成 1。
 - **S78 图表补充（v0.443.0 默认等待模式的队列组 stall）**：新增 [S78 默认等待模式的队列组 stall 规划](scenarios/S78-queue-group-stall-planning.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 77→78、图 385→390；真实新增 websocket 集成 1。
-- **当前验证基线**：`nats-rs 0.460.0`；Rust 总 **498 passed / 0 failed**；参考差分 **337 passed / 0 failed，976 normalized events**（raw3 + official async-nats 334，S40–S325、S47–S95）；95 场景 / 475 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 52412152463 与标签 `v0.460.0` run 52412161049 均成功；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。
+- **当前验证基线**：`nats-rs 0.461.0`；Rust 总 **499 passed / 0 failed**；参考差分 **338 passed / 0 failed，977 normalized events**（raw3 + official async-nats 335，S40–S325、S47–S96）；96 场景 / 480 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI 记录在版本结果后补录；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。

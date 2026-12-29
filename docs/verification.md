@@ -3,6 +3,15 @@
 验证日期：2026-12-29（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.461.0（JetStream `Nats-Expected-Last-Msg-Id` 与无 reply `Nats-Expected-Last-Subject-Sequence`，S96）
+
+- 代码：`JsStream` 新增 `last_msg_id`（创建为空；正常存储与 Interest 无兴趣跳过路径更新为当前消息 `Nats-Msg-Id` 或空；自定义 file snapshot 写入并在旧快照缺失时从末条消息回退）；`publish_config` 增加 `last_msg_id`；`expected_rejection` 增加非空 `Nats-Expected-Last-Msg-Id` 与 `last_msg_id` 不等 → 400/10070/"wrong last msg ID: {last_msg_id}"；`Nats-Expected-Last-Subject-Sequence` 改用 `js_expected_u64_header` 且 mismatch 无 reply 也拒绝、仅发送 ack 受 reply 控制。
+- 测试：新增 websocket 官方差分 `jetstream_expected_last_msg_id_and_no_reply_subject_sequence_match_reference_nats_server`（S96 memory stream：id-1 seq1、expected id-1+message_id id-2 seq2、错误 expected id-1 → 10070 "wrong last msg ID: id-2"、expected id-2 无新 id seq3、再次错误 expected id-2 → 10070 "wrong last msg ID: "；无 reply expected-last-subject-seq 0（实际3）静默拒绝状态3/1/3、无 reply 期望3 接受 seq4，最终4/1/4；1 event）。
+- 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s98-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
+- 结果：库单元 75、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 62、main 0；总 **499 passed / 0 failed**；参考差分 **338 passed / 0 failed，977 normalized events**（official async-nats 335 + raw3，S40–S325、S47–S96）。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.461.0`（4,259,328 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 边界：仅单账户 memory stream 普通带/无 reply 发布的 last-msg-id 与无 reply last-subject-sequence；未单独差分 purge/删除/file 重启/集群/sourced/mirror/atomic batch/trace、组合错误优先级、subject 扩展、incompatible-header 或畸形 header；其余缺口未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.460.0（JetStream `Nats-Expected-Stream` 与 `Nats-Expected-Last-Sequence`，S95）
 
 - 代码：`publish_config` 元组新增 `stream.last_seq`；stream 预检查使用过滤后的 `js_headers`，`Nats-Expected-Stream` 非空且不等于 stream 名返回 400/10060/"expected stream does not match"；否则 `js_expected_u64_header` 读取 `Nats-Expected-Last-Sequence`（空值未设置，解析失败回退 u64::MAX），与 `last_seq` 不等返回 400/10071/"wrong last sequence: {last_seq}"；`expected_rejection` 在 rollup 后、discard-new 前拒绝且不存储、不推进序列。

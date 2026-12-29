@@ -2,11 +2,17 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.461.0] - 2026-12-29
+
+- **补齐 `Nats-Expected-Last-Msg-Id` 与无 reply `Nats-Expected-Last-Subject-Sequence`（S96）**：`JsStream` 新增 `last_msg_id`（创建为空；正常存储与 Interest 无兴趣跳过路径更新为当前消息 `Nats-Msg-Id` 或空；自定义 file snapshot `PersistedFileStream.last_msg_id: Option<String>` 写入并在旧快照缺失时从末条消息 header 回退）；`publish_config` 增加 `last_msg_id`，`expected_rejection` 在期望 stream/last sequence 后对非空 `Nats-Expected-Last-Msg-Id` 与 `last_msg_id` 不等返回 400/10070/"wrong last msg ID: {last_msg_id}"（实际可为空）；`Nats-Expected-Last-Subject-Sequence` 改用 `js_expected_u64_header`，mismatch 无论是否有 reply 都拒绝，仅 reply 非空时发送 10071。
+- **验证**：新增 websocket 官方差分 `jetstream_expected_last_msg_id_and_no_reply_subject_sequence_match_reference_nats_server`（S96 memory stream：`message_id("id-1")` seq1、`expected_last_message_id("id-1")+message_id("id-2")` seq2、错误 expected id-1 → 10070 "wrong last msg ID: id-2"、expected id-2 无新 id seq3、再次错误 expected id-2 → 10070 "wrong last msg ID: "；无 reply expected-last-subject-seq 0（实际3）静默拒绝状态3/1/3、无 reply 期望3 接受 seq4，最终4/1/4；1 event 与官方一致）。lib 保持 75、WebSocket 61→62、总 Rust **499 passed / 0 failed**；参考差分 **338 passed / 0 failed，977 normalized events**（official async-nats 335 + raw3，S40–S325、S47–S96）；96 场景 / 480 图。证据 `artifacts/verification/v0.461.0/native-windows/`。本机 fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.461.0`（4,259,328 字节）。
+- **边界**：仅单账户 memory stream 普通带/无 reply 发布的 last-msg-id 与无 reply last-subject-sequence；未单独差分 purge/删除/file 重启/集群/sourced/mirror/atomic batch/trace、组合错误优先级、subject 扩展、incompatible-header 或畸形 header；其余 limits 与其他 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.460.0] - 2026-12-29
 
 - **补齐 JetStream 发布期望 header `Nats-Expected-Stream` 与 `Nats-Expected-Last-Sequence`（S95）**：`publish_config` 增加 `stream.last_seq`；使用过滤后的 `js_headers`，`Nats-Expected-Stream` 非空且 != 当前 stream 名返回 400/10060/"expected stream does not match"；否则 `Nats-Expected-Last-Sequence` 经 `js_expected_u64_header`（空值未设置，解析失败回退 u64::MAX）与 `last_seq` 比较，不等返回 400/10071/"wrong last sequence: {last_seq}"；`expected_rejection` 在 rollup 后、discard-new 前拒绝，回复 error 后直接 return，不存储、不推进序列。
 - **验证**：新增 websocket 官方差分 `jetstream_expected_stream_and_last_sequence_match_reference_nats_server`（S95 普通发布 seq1；`expected_stream("S95")` 接受 seq2、`expected_stream("OTHER")` 10060；`expected_last_sequence(2)` 接受 seq3、再次 `expected_last_sequence(2)` 返回 10071 "wrong last sequence: 3"；最终 messages3/first1/last3；1 event 与官方一致）。lib 保持 75、WebSocket 60→61、总 Rust **498 passed / 0 failed**；参考差分 **337 passed / 0 failed，976 normalized events**（official async-nats 334 + raw3，S40–S325、S47–S95）；95 场景 / 475 图。证据 `artifacts/verification/v0.460.0/native-windows/`。本机 fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.460.0`（4,257,280 字节）。
-- **边界**：仅单账户普通带 reply 发布的 `Nats-Expected-Stream` 与十进制 `Nats-Expected-Last-Sequence`；未实现 `Nats-Expected-Last-Msg-Id`、subject 扩展、incompatible-header 组合；旧 `Nats-Expected-Last-Subject-Sequence` 无 reply 语义仍未对齐；其余 limits 与其他 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+- **边界**：仅单账户普通带 reply 发布的 `Nats-Expected-Stream` 与十进制 `Nats-Expected-Last-Sequence`；未实现 `Nats-Expected-Last-Msg-Id`（后续由 S96 补齐）、subject 扩展、incompatible-header 组合；旧 `Nats-Expected-Last-Subject-Sequence` 无 reply 语义仍未对齐（后续由 S96 补齐）；其余 limits 与其他 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 - **托管CI核验**：v0.460.0 原生 Windows `main` run 52412152463、标签 `v0.460.0` run 52412161049 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S95 官方差分及全部 498 项测试。
 
 ## [0.459.0] - 2026-12-29

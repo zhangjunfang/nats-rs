@@ -879,6 +879,14 @@ impl State {
                 })
                 .collect();
             let dedup = js_rebuild_file_dedup(&saved.config, &messages);
+            let last_msg_id = saved.last_msg_id.unwrap_or_else(|| {
+                messages
+                    .values()
+                    .next_back()
+                    .and_then(|message| js_header_value(message.headers.as_deref(), "Nats-Msg-Id"))
+                    .unwrap_or("")
+                    .to_owned()
+            });
             let consumers = saved
                 .consumers
                 .into_iter()
@@ -968,6 +976,7 @@ impl State {
                     last_ts: saved.last_ts,
                     consumers,
                     dedup,
+                    last_msg_id,
                 },
             );
         }
@@ -1089,6 +1098,7 @@ impl State {
                         last_seq: stream.last_seq,
                         first_ts: stream.first_ts.clone(),
                         last_ts: stream.last_ts.clone(),
+                        last_msg_id: Some(stream.last_msg_id.clone()),
                     },
                 )
             })
@@ -1204,6 +1214,8 @@ struct PersistedFileStream {
     last_seq: u64,
     first_ts: Option<String>,
     last_ts: Option<String>,
+    #[serde(default)]
+    last_msg_id: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -1321,6 +1333,7 @@ struct JsStream {
     last_ts: Option<String>,
     consumers: HashMap<String, JsConsumer>,
     dedup: HashMap<String, (u64, tokio::time::Instant)>,
+    last_msg_id: String,
 }
 
 #[derive(Clone)]
@@ -7689,6 +7702,7 @@ fn handle_js_api(
             last_ts: None,
             consumers: HashMap::new(),
             dedup: HashMap::new(),
+            last_msg_id: String::new(),
         };
         let response = js_stream_info(shared, &stream, false);
         state.js_streams.insert(name.to_owned(), stream);
@@ -9061,9 +9075,9 @@ impl State {
                 stream.first_seq = seq.saturating_add(1);
                 stream.first_ts = None;
             }
-            if let Some(msg_id) =
-                js_header_value(headers, "Nats-Msg-Id").filter(|id| !id.is_empty())
-            {
+            let msg_id = js_header_value(headers, "Nats-Msg-Id");
+            stream.last_msg_id = msg_id.unwrap_or_default().to_owned();
+            if let Some(msg_id) = msg_id.filter(|id| !id.is_empty()) {
                 // Upstream SkipMsgNoInterest still records the dedup entry for
                 // a skipped message so retrying the same ID is recognized.
                 stream
@@ -9129,6 +9143,9 @@ impl State {
             published_at: tokio::time::Instant::now(),
         };
         stream.messages.insert(seq, message);
+        stream.last_msg_id = js_header_value(headers, "Nats-Msg-Id")
+            .unwrap_or_default()
+            .to_owned();
         let max_msgs = stream
             .config
             .get("max_msgs")
@@ -9356,23 +9373,23 @@ fn publish_client_message(
         state.js_expire_for_subject(subject);
         let js_headers = js_headers_without_request_info(headers);
         if let Some(expected) =
-            js_header_value(js_headers.as_deref(), "Nats-Expected-Last-Subject-Sequence")
-                .and_then(|value| value.parse::<u64>().ok())
+            js_expected_u64_header(js_headers.as_deref(), "Nats-Expected-Last-Subject-Sequence")
         {
             if let Some((stream_name, actual)) = state.js_last_subject_sequence(subject) {
-                if expected != actual && reply.is_some_and(|value| !value.is_empty()) {
-                    let reply = reply.unwrap();
-                    let ack = serde_json::json!({
-                        "error": {
-                            "code": 400,
-                            "err_code": 10071,
-                            "description": format!("wrong last sequence: {actual}"),
-                        },
-                        "stream": stream_name,
-                        "seq": 0,
-                    })
-                    .to_string();
-                    state.publish_internal(reply, None, ack.as_bytes());
+                if expected != actual {
+                    if let Some(reply) = reply.filter(|value| !value.is_empty()) {
+                        let ack = serde_json::json!({
+                            "error": {
+                                "code": 400,
+                                "err_code": 10071,
+                                "description": format!("wrong last sequence: {actual}"),
+                            },
+                            "stream": stream_name,
+                            "seq": 0,
+                        })
+                        .to_string();
+                        state.publish_internal(reply, None, ack.as_bytes());
+                    }
                     return;
                 }
             }
@@ -9477,6 +9494,7 @@ fn publish_client_message(
                                 )
                             }),
                         stream.last_seq,
+                        stream.last_msg_id.clone(),
                     )
                 })
         });
@@ -9497,6 +9515,7 @@ fn publish_client_message(
             subject_message_count,
             oldest_subject_record_size,
             last_seq,
+            last_msg_id,
         )) = publish_config
         {
             let subject_at_limit =
@@ -9529,16 +9548,32 @@ fn publish_client_message(
                 } else {
                     None
                 }
-            } else if let Some(expected_last) =
-                js_expected_u64_header(js_headers.as_deref(), "Nats-Expected-Last-Sequence")
-            {
-                if expected_last != last_seq {
-                    Some((400, 10071, format!("wrong last sequence: {last_seq}")))
+            } else {
+                let sequence_rejection = if let Some(expected_last) =
+                    js_expected_u64_header(js_headers.as_deref(), "Nats-Expected-Last-Sequence")
+                {
+                    if expected_last != last_seq {
+                        Some((400, 10071, format!("wrong last sequence: {last_seq}")))
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                };
+                if sequence_rejection.is_some() {
+                    sequence_rejection
+                } else if let Some(expected_msg_id) =
+                    js_header_value(js_headers.as_deref(), "Nats-Expected-Last-Msg-Id")
+                        .filter(|value| !value.is_empty())
+                {
+                    if expected_msg_id != last_msg_id {
+                        Some((400, 10070, format!("wrong last msg ID: {last_msg_id}")))
+                    } else {
+                        None
+                    }
                 } else {
                     None
                 }
-            } else {
-                None
             };
             let header_len = js_headers.as_deref().map_or(0usize, <[u8]>::len);
             let rejection: Option<(i64, i64, String)> = if max_msg_size >= 0

@@ -33,7 +33,7 @@
 | `getExpectedLastSeq` 存在且非空；!= `mset.lseq` → 10071，描述含实际 seq | `js_expected_u64_header`；!= 新增元组 `last_seq` → 400/10071/"wrong last sequence: {last_seq}" |
 | 失败不存储、不推进序列 | rejection 链在 `js_store_message` 之前 return |
 | 错误经 reply 发送 `JSPubAckResponse.error` | 复用统一 ack error 生成，stream 名与 seq=0 |
-| 期望 last msg ID / last subject sequence 扩展 / 不兼容 header 组合 | 本增量未改动；旧 last-subject-sequence 无 reply 语义仍未对齐 |
+| 期望 last msg ID / last subject sequence 扩展 / 不兼容 header 组合 | 本增量未改动；last msg ID 与旧 last-subject-sequence 无 reply 语义后续由 S96 补齐 |
 
 ## 1. 业务流程图
 
@@ -164,9 +164,10 @@ sequenceDiagram
   stream 的 `Nats-Expected-Stream` 与 `Nats-Expected-Last-Sequence` 校验。
 - `Nats-Expected-Last-Sequence` 仅验证官方 typed 客户端的十进制 u64 值；非数字、
   空值、溢出或带多余空白等畸形 header 未做官方差分。
-- 未实现 `Nats-Expected-Last-Msg-Id`、`Nats-Expected-Last-Subject-Sequence-Subj`
-  覆盖、incompatible-header（rollup/expected/increment）组合校验；既有
-  `Nats-Expected-Last-Subject-Sequence` 无 reply 的 mismatch 语义仍未对齐。
+- `Nats-Expected-Last-Msg-Id` 与既有 `Nats-Expected-Last-Subject-Sequence` 无
+  reply 的 mismatch 语义后续由 S96 补齐；未实现
+  `Nats-Expected-Last-Subject-Sequence-Subj` 覆盖、incompatible-header
+  （rollup/expected/increment）组合校验。
 - 未覆盖 sourced/mirror/跨账户/集群提议/atomic batch/file stream 重启/trace；
   其他 limits 执行、JetStream 业务与 P0/Connz/TLS/JWT/operator/多账户/慢消费者
   缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；

@@ -11634,6 +11634,262 @@ async fn jetstream_expected_stream_and_last_sequence_match_reference_nats_server
     let _ = std::fs::remove_dir_all(&root);
 }
 
+async fn s96_expected_msg_id_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let _ = monitor_port;
+    let client = async_nats::ConnectOptions::new()
+        .name("s96-expect-id")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S96 client connects");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let mut stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "S96".to_owned(),
+            subjects: vec!["s96.>".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S96 create stream");
+    let initial = js_expected_publish_outcome(
+        &jetstream,
+        "s96.a",
+        async_nats::jetstream::message::PublishMessage::build()
+            .message_id("id-1")
+            .payload(Bytes::from_static(b"one")),
+    )
+    .await;
+    let msg_id_ok = js_expected_publish_outcome(
+        &jetstream,
+        "s96.a",
+        async_nats::jetstream::message::PublishMessage::build()
+            .expected_last_message_id("id-1")
+            .message_id("id-2")
+            .payload(Bytes::from_static(b"two")),
+    )
+    .await;
+    let msg_id_wrong = js_expected_publish_outcome(
+        &jetstream,
+        "s96.a",
+        async_nats::jetstream::message::PublishMessage::build()
+            .expected_last_message_id("id-1")
+            .payload(Bytes::from_static(b"bad")),
+    )
+    .await;
+    let msg_id_ok_after_wrong = js_expected_publish_outcome(
+        &jetstream,
+        "s96.a",
+        async_nats::jetstream::message::PublishMessage::build()
+            .expected_last_message_id("id-2")
+            .payload(Bytes::from_static(b"three")),
+    )
+    .await;
+    let msg_id_wrong_empty = js_expected_publish_outcome(
+        &jetstream,
+        "s96.a",
+        async_nats::jetstream::message::PublishMessage::build()
+            .expected_last_message_id("id-2")
+            .payload(Bytes::from_static(b"bad2")),
+    )
+    .await;
+    let state_after_msg_ids = {
+        let info = stream
+            .info()
+            .await
+            .expect("official async-nats S96 stream info after msg id tests");
+        json!({
+            "messages": info.state.messages,
+            "first_seq": info.state.first_sequence,
+            "last_seq": info.state.last_sequence,
+        })
+    };
+
+    let mut mismatch_headers = async_nats::HeaderMap::new();
+    mismatch_headers.insert("Nats-Expected-Last-Subject-Sequence", "0");
+    client
+        .publish_with_headers(
+            "s96.a".to_owned(),
+            mismatch_headers,
+            Bytes::from_static(b"no-reply-bad"),
+        )
+        .await
+        .expect("official async-nats S96 no-reply mismatch publish");
+    client
+        .flush()
+        .await
+        .expect("official async-nats S96 flush mismatch");
+    let state_after_no_reply_mismatch = {
+        let info = stream
+            .info()
+            .await
+            .expect("official async-nats S96 stream info after no-reply mismatch");
+        json!({
+            "messages": info.state.messages,
+            "first_seq": info.state.first_sequence,
+            "last_seq": info.state.last_sequence,
+        })
+    };
+
+    let mut match_headers = async_nats::HeaderMap::new();
+    match_headers.insert("Nats-Expected-Last-Subject-Sequence", "3");
+    client
+        .publish_with_headers(
+            "s96.a".to_owned(),
+            match_headers,
+            Bytes::from_static(b"four"),
+        )
+        .await
+        .expect("official async-nats S96 no-reply match publish");
+    client
+        .flush()
+        .await
+        .expect("official async-nats S96 flush match");
+    let state_final = {
+        let info = stream
+            .info()
+            .await
+            .expect("official async-nats S96 stream info final");
+        json!({
+            "messages": info.state.messages,
+            "first_seq": info.state.first_sequence,
+            "last_seq": info.state.last_sequence,
+        })
+    };
+    vec![json!({
+        "event": "expected_last_msg_id_and_no_reply_subject_sequence",
+        "initial": initial,
+        "msg_id_ok": msg_id_ok,
+        "msg_id_wrong": msg_id_wrong,
+        "msg_id_ok_after_wrong": msg_id_ok_after_wrong,
+        "msg_id_wrong_empty": msg_id_wrong_empty,
+        "state_after_msg_ids": state_after_msg_ids,
+        "state_after_no_reply_mismatch": state_after_no_reply_mismatch,
+        "state_final": state_final,
+    })]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn jetstream_expected_last_msg_id_and_no_reply_subject_sequence_match_reference_nats_server()
+{
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-expected-msg-id-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S96 expected msg id server");
+    let candidate_events = s96_expected_msg_id_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+    assert_eq!(candidate_events[0]["initial"]["seq"], json!(1));
+    assert_eq!(candidate_events[0]["msg_id_ok"]["seq"], json!(2));
+    assert_eq!(candidate_events[0]["msg_id_wrong"]["ok"], json!(false));
+    let id_error = candidate_events[0]["msg_id_wrong"]["error"]
+        .as_str()
+        .unwrap();
+    assert!(
+        id_error.contains("wrong last msg ID: id-2") && id_error.contains("10070"),
+        "unexpected S96 expected_last_msg_id error: {id_error}"
+    );
+    assert_eq!(
+        candidate_events[0]["msg_id_ok_after_wrong"]["seq"],
+        json!(3)
+    );
+    assert_eq!(
+        candidate_events[0]["msg_id_wrong_empty"]["ok"],
+        json!(false)
+    );
+    let empty_id_error = candidate_events[0]["msg_id_wrong_empty"]["error"]
+        .as_str()
+        .unwrap();
+    assert!(
+        empty_id_error.contains("wrong last msg ID:") && empty_id_error.contains("10070"),
+        "unexpected S96 empty-last-id error: {empty_id_error}"
+    );
+    assert_eq!(
+        candidate_events[0]["state_after_msg_ids"],
+        json!({"messages": 3, "first_seq": 1, "last_seq": 3})
+    );
+    assert_eq!(
+        candidate_events[0]["state_after_no_reply_mismatch"],
+        json!({"messages": 3, "first_seq": 1, "last_seq": 3})
+    );
+    assert_eq!(
+        candidate_events[0]["state_final"],
+        json!({"messages": 4, "first_seq": 1, "last_seq": 4})
+    );
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S96");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s96_expected_msg_id_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate expected last msg id / no-reply subject sequence checks differ from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S96 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s80_slow_consumer_log_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let mut events = Vec::new();
     let slow_stream = s68_slow_client(tcp_port, "s80-slow").await;
