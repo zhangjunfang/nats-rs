@@ -11551,6 +11551,48 @@ async fn s103_stream_state(stream: &mut async_nats::jetstream::stream::Stream) -
     })
 }
 
+async fn s104_message_outcome<F, E>(future: F) -> Value
+where
+    F: std::future::Future<Output = Result<async_nats::jetstream::message::StreamMessage, E>>,
+    E: std::fmt::Display,
+{
+    match future.await {
+        Ok(message) => json!({
+            "ok": true,
+            "seq": message.sequence,
+            "subject": message.subject.as_str(),
+            "payload": String::from_utf8_lossy(&message.payload),
+            "keep": message.headers.get("X-Keep").map(|value| value.as_str().to_owned()),
+        }),
+        Err(error) => json!({"ok": false, "error": error.to_string()}),
+    }
+}
+
+async fn s104_get_request_outcome(client: &async_nats::Client, payload: &[u8]) -> Value {
+    match client
+        .request(
+            "$JS.API.STREAM.MSG.GET.S104".to_owned(),
+            Bytes::copy_from_slice(payload),
+        )
+        .await
+    {
+        Ok(response) => {
+            let mut value: Value =
+                serde_json::from_slice(&response.payload).unwrap_or_else(|error| {
+                    json!({
+                        "decode_error": error.to_string(),
+                        "raw": String::from_utf8_lossy(&response.payload),
+                    })
+                });
+            if let Some(message) = value.get_mut("message").and_then(Value::as_object_mut) {
+                message.remove("time");
+            }
+            value
+        }
+        Err(error) => json!({"transport_error": error.to_string()}),
+    }
+}
+
 async fn s95_expected_headers_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let _ = monitor_port;
     let client = async_nats::ConnectOptions::new()
@@ -13752,6 +13794,114 @@ async fn s103_msg_delete_errors_scenario(tcp_port: u16, monitor_port: u16) -> Ve
     })]
 }
 
+async fn s104_msg_get_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let _ = monitor_port;
+    let client = async_nats::ConnectOptions::new()
+        .name("s104-msg-get")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S104 client connects");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "S104".to_owned(),
+            subjects: vec!["s104.>".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S104 create stream");
+    let mut headers_one = async_nats::HeaderMap::new();
+    headers_one.insert("X-Keep", "v");
+    let mut headers_three = async_nats::HeaderMap::new();
+    headers_three.insert("X-Keep", "v3");
+    let publish_one = js_publish_outcome(&jetstream, "s104.a", Some(headers_one), b"one").await;
+    let publish_two = js_publish_outcome(&jetstream, "s104.b", None, b"two").await;
+    let publish_three =
+        js_publish_outcome(&jetstream, "s104.a", Some(headers_three), b"three").await;
+    let typed_seq_one = s104_message_outcome(stream.get_raw_message(1)).await;
+    let typed_missing = s104_message_outcome(stream.get_raw_message(99)).await;
+    let typed_first_from_one =
+        s104_message_outcome(stream.get_first_raw_message_by_subject("s104.a", 1)).await;
+    let typed_first_from_two =
+        s104_message_outcome(stream.get_first_raw_message_by_subject("s104.a", 2)).await;
+    let typed_next = s104_message_outcome(stream.get_next_raw_message_by_subject("s104.a")).await;
+    let typed_last = s104_message_outcome(stream.get_last_raw_message_by_subject("s104.a")).await;
+    let time_response = client
+        .request(
+            "$JS.API.STREAM.MSG.GET.S104".to_owned(),
+            Bytes::from_static(br#"{"seq":1}"#),
+        )
+        .await
+        .expect("S104 raw seq1 time response");
+    let time_json: Value =
+        serde_json::from_slice(&time_response.payload).expect("S104 raw seq1 time JSON");
+    let time_one = time_json["message"]["time"]
+        .as_str()
+        .expect("S104 seq1 response time")
+        .to_owned();
+    let raw_seq_one = s104_get_request_outcome(&client, br#"{"seq":1}"#).await;
+    let raw_no_hdr = s104_get_request_outcome(&client, br#"{"seq":1,"no_hdr":true}"#).await;
+    let start_one_payload = format!(r#"{{"start_time":"{time_one}"}}"#);
+    let raw_start_one = s104_get_request_outcome(&client, start_one_payload.as_bytes()).await;
+    let raw_start_after =
+        s104_get_request_outcome(&client, br#"{"start_time":"2099-01-01T00:00:00Z"}"#).await;
+    let empty_request = s104_get_request_outcome(&client, b"").await;
+    let empty_object = s104_get_request_outcome(&client, b"{}").await;
+    let empty_whitespace = s104_get_request_outcome(&client, b" { } ").await;
+    let unknown_field = s104_get_request_outcome(&client, br#"{"seq":1,"extra":true}"#).await;
+    let batch_request = s104_get_request_outcome(&client, br#"{"seq":1,"batch":1}"#).await;
+    let max_bytes_request = s104_get_request_outcome(&client, br#"{"seq":1,"max_bytes":1}"#).await;
+    let seq_and_last =
+        s104_get_request_outcome(&client, br#"{"seq":1,"last_by_subj":"s104.a"}"#).await;
+    let seq_and_start_payload = format!(r#"{{"seq":1,"start_time":"{time_one}"}}"#);
+    let seq_and_start = s104_get_request_outcome(&client, seq_and_start_payload.as_bytes()).await;
+    let start_and_last_payload =
+        format!(r#"{{"start_time":"{time_one}","last_by_subj":"s104.a"}}"#);
+    let start_and_last = s104_get_request_outcome(&client, start_and_last_payload.as_bytes()).await;
+    let last_and_next = s104_get_request_outcome(
+        &client,
+        br#"{"last_by_subj":"s104.a","next_by_subj":"s104.a"}"#,
+    )
+    .await;
+    let empty_last = s104_get_request_outcome(&client, br#"{"last_by_subj":""}"#).await;
+    let seq_string = s104_get_request_outcome(&client, br#"{"seq":"1"}"#).await;
+    let no_hdr_string = s104_get_request_outcome(&client, br#"{"seq":1,"no_hdr":"yes"}"#).await;
+    let start_number = s104_get_request_outcome(&client, br#"{"start_time":1}"#).await;
+    let truncated_json = s104_get_request_outcome(&client, b"{").await;
+    vec![json!({
+        "event": "stream_msg_get_validation",
+        "publish_one": publish_one,
+        "publish_two": publish_two,
+        "publish_three": publish_three,
+        "typed_seq_one": typed_seq_one,
+        "typed_missing": typed_missing,
+        "typed_first_from_one": typed_first_from_one,
+        "typed_first_from_two": typed_first_from_two,
+        "typed_next": typed_next,
+        "typed_last": typed_last,
+        "raw_seq_one": raw_seq_one,
+        "raw_no_hdr": raw_no_hdr,
+        "raw_start_one": raw_start_one,
+        "raw_start_after": raw_start_after,
+        "empty_request": empty_request,
+        "empty_object": empty_object,
+        "empty_whitespace": empty_whitespace,
+        "unknown_field": unknown_field,
+        "batch_request": batch_request,
+        "max_bytes_request": max_bytes_request,
+        "seq_and_last": seq_and_last,
+        "seq_and_start": seq_and_start,
+        "start_and_last": start_and_last,
+        "last_and_next": last_and_next,
+        "empty_last": empty_last,
+        "seq_string": seq_string,
+        "no_hdr_string": no_hdr_string,
+        "start_number": start_number,
+        "truncated_json": truncated_json,
+    })]
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn jetstream_message_ttl_matches_reference_nats_server() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -14080,6 +14230,174 @@ async fn jetstream_msg_delete_errors_match_reference_nats_server() {
         );
     } else {
         eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S103 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn jetstream_msg_get_validation_matches_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-msg-get-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S104 MSG.GET server");
+    let candidate_events = s104_msg_get_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    let event = &candidate_events[0];
+    assert_eq!(event["publish_one"]["seq"], json!(1));
+    assert_eq!(event["publish_two"]["seq"], json!(2));
+    assert_eq!(event["publish_three"]["seq"], json!(3));
+    assert_eq!(
+        event["typed_seq_one"],
+        json!({"ok": true, "seq": 1, "subject": "s104.a", "payload": "one", "keep": "v"})
+    );
+    let missing_error = event["typed_missing"]["error"]
+        .as_str()
+        .unwrap_or_else(|| panic!("missing S104 typed get error"));
+    assert!(
+        missing_error.contains("no message found"),
+        "unexpected S104 typed get error: {missing_error}"
+    );
+    assert_eq!(event["typed_first_from_one"]["seq"], json!(1));
+    assert_eq!(event["typed_first_from_two"]["seq"], json!(3));
+    assert_eq!(event["typed_next"]["seq"], json!(1));
+    assert_eq!(event["typed_last"]["seq"], json!(3));
+    assert_eq!(event["raw_seq_one"]["message"]["seq"], json!(1));
+    assert!(
+        event["raw_seq_one"]["message"]["hdrs"].as_str().is_some(),
+        "S104 raw seq1 should include hdrs"
+    );
+    assert_eq!(event["raw_no_hdr"]["message"]["seq"], json!(1));
+    assert!(
+        event["raw_no_hdr"]["message"].get("hdrs").is_none(),
+        "S104 no_hdr must omit hdrs"
+    );
+    assert_eq!(event["raw_start_one"]["message"]["seq"], json!(1));
+    assert_eq!(event["raw_start_after"]["error"]["code"], json!(404));
+    assert_eq!(event["raw_start_after"]["error"]["err_code"], json!(10037));
+    for field in [
+        "empty_request",
+        "empty_object",
+        "empty_whitespace",
+        "batch_request",
+        "max_bytes_request",
+        "seq_and_last",
+        "seq_and_start",
+        "start_and_last",
+        "last_and_next",
+        "empty_last",
+    ] {
+        assert_eq!(event[field]["error"]["code"], json!(400), "S104 {field}");
+        assert_eq!(
+            event[field]["error"]["err_code"],
+            json!(10003),
+            "S104 {field}"
+        );
+        assert_eq!(
+            event[field]["error"]["description"],
+            json!("bad request"),
+            "S104 {field}"
+        );
+    }
+    assert_eq!(
+        event["unknown_field"]["error"]["description"],
+        json!("invalid JSON: json: unknown field \"extra\"")
+    );
+    for (field, description) in [
+        (
+            "seq_string",
+            "invalid JSON: json: cannot unmarshal string into Go struct field JSApiMsgGetRequest.seq of type uint64",
+        ),
+        (
+            "no_hdr_string",
+            "invalid JSON: json: cannot unmarshal string into Go struct field JSApiMsgGetRequest.no_hdr of type bool",
+        ),
+        (
+            "start_number",
+            "invalid JSON: json: cannot unmarshal number into Go struct field JSApiMsgGetRequest.start_time of type time.Time",
+        ),
+    ] {
+        assert_eq!(
+            event[field]["error"]["description"],
+            json!(description),
+            "S104 {field}"
+        );
+    }
+    assert_eq!(
+        event["truncated_json"]["error"]["description"],
+        json!("invalid JSON: unexpected EOF")
+    );
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S104");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events = s104_msg_get_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate STREAM.MSG.GET validation differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S104 reference diff");
     }
     drop(reference_servers);
     let _ = std::fs::remove_dir_all(&root);

@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.468.0] - 2026-12-29
+
+- **JetStream `STREAM.MSG.GET` 请求校验、`no_hdr` 与 `start_time`（S104）**：新增 `JsMsgGetRequest`、`js_parse_msg_get_request(payload, strict)` 与字段类型 helper：空体/`{}`/空对象 → 400/10003/"bad request"；strict 截断 JSON → 10025/"invalid JSON: unexpected EOF"；未知字段按顺序 → 10025/"invalid JSON: json: unknown field \"字段\""；已知字段按 Go 名大小写不敏感匹配并校验 seq/up_to_seq uint64、batch/max_bytes int、字符串、no_hdr bool、start_time/up_to_time time.Time、multi_last；batch/max_bytes >0 与五种选择器冲突 → 10003。解析与冲突检查先于 stream 查找；新增 `js_msg_get_start_sequence` 按消息 RFC3339 时间选首条不早于起点的序列；`no_hdr=true` 省略响应 `hdrs`；移除无调用的旧 `js_get_message`。
+- **验证**：新增 websocket 官方差分 `jetstream_msg_get_validation_matches_reference_nats_server`（发布 seq1 `s104.a` 带 X-Keep:v、seq2 `s104.b`、seq3 `s104.a` 带 X-Keep:v3；typed get_raw_message(1)/缺失99、first from1/from2、next、last；raw seq1 含 hdrs、no_hdr=true 省略；start_time 返回 seq1、2099 后 404/10037；空请求/冲突/batch/max_bytes 10003；未知字段与 seq/no_hdr/start_time 类型错误 10025；截断 `{` unexpected EOF；1 event 与官方一致，仅归一化响应 time）。lib 保持 76、WebSocket 69→70、总 Rust **508 passed / 0 failed**；参考差分 **346 passed / 0 failed，985 normalized events**（official async-nats 343 + raw3，S40–S325、S47–S104）；104 场景 / 520 图。证据 `artifacts/verification/v0.468.0/native-windows/`。本机 fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.468.0`（4,309,504 字节）。
+- **边界**：仅单账户 memory stream MSG.GET；未覆盖 file store、集群复制、跨账户、trace/atomic/batch、真实索引式时间查找、删除区间/同时间多消息、batch 批量实现、`multi_last`/`up_to_*` 语义、invalid RFC3339 精确文案、strict=false 官方差分、`last_by_subj` 通配符、DIRECT.GET 对照与集群 proposal；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.467.1] - 2026-12-29
 
 - **JetStream `STREAM.MSG.DELETE` 请求与错误语义（S103）**：新增 `js_parse_msg_delete_request(payload, strict)`，对齐上游 `isEmptyRequest`/`s.unmarshalRequest`/`JSApiMsgDeleteRequest`：空体、`{}`、空白空对象返回 400/10003/"bad request"；strict 下截断 JSON 返回 10025/"invalid JSON: unexpected EOF"，未知字段按顺序返回 10025/"invalid JSON: json: unknown field \"字段\""，字段名大小写不敏感匹配 `seq`/`no_erase`；`seq` 校验 uint64、`no_erase` 校验 bool 并生成 `JSApiMsgDeleteRequest.<field>` 类型错误；`seq` 缺省/`null` 为 0、`no_erase` 缺省/`null` 为 false。处理顺序改为先解析请求、再查 stream、再 sealed/deny_delete；不存在或零序列由 404/10037 改为 400/10043/"sequence {seq} not found"；成功删除、first_seq 推进与 pending 终止逻辑保持。

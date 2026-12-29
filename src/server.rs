@@ -4537,11 +4537,6 @@ fn js_stream_info(shared: &ServerShared, stream: &JsStream, include_created: boo
     value
 }
 
-fn js_get_message<'a>(stream: &'a JsStream, payload: &[u8]) -> Option<&'a JsMessage> {
-    let request: Value = serde_json::from_slice(payload).ok()?;
-    js_find_message(stream, &request)
-}
-
 fn js_find_message<'a>(stream: &'a JsStream, request: &Value) -> Option<&'a JsMessage> {
     if let Some(next_subject) = request.get("next_by_subj").and_then(Value::as_str) {
         let start = request.get("seq").and_then(Value::as_u64).unwrap_or(0);
@@ -7999,6 +7994,47 @@ fn handle_js_api(
         );
     }
     if let Some(name) = rest.strip_prefix("STREAM.MSG.GET.") {
+        let request = match js_parse_msg_get_request(payload, shared.config.jetstream_strict) {
+            Ok(request) => request,
+            Err((code, err_code, description)) => {
+                return Some(js_error(
+                    "stream_msg_get_response",
+                    code,
+                    err_code,
+                    &description,
+                ));
+            }
+        };
+        if request.batch > 0 || request.max_bytes > 0 {
+            return Some(js_error(
+                "stream_msg_get_response",
+                400,
+                10003,
+                "bad request",
+            ));
+        }
+        let has_last = request
+            .last_by_subj
+            .as_deref()
+            .is_some_and(|value| !value.is_empty());
+        let has_next = request
+            .next_by_subj
+            .as_deref()
+            .is_some_and(|value| !value.is_empty());
+        let has_start = request.start_time.is_some();
+        if (request.seq > 0 && has_last)
+            || (request.seq == 0 && !has_last && !has_next && !has_start)
+            || (request.seq > 0 && has_start)
+            || (has_start && has_last)
+            || (has_last && has_next)
+        {
+            return Some(js_error(
+                "stream_msg_get_response",
+                400,
+                10003,
+                "bad request",
+            ));
+        }
         let Some(stream) = state.js_streams.get(name) else {
             return Some(js_error(
                 "stream_msg_get_response",
@@ -8007,7 +8043,35 @@ fn handle_js_api(
                 "stream not found",
             ));
         };
-        let Some(message) = js_get_message(stream, payload) else {
+        let seq = request
+            .start_time
+            .as_deref()
+            .map(|start| js_msg_get_start_sequence(stream, start))
+            .unwrap_or(request.seq);
+        let message = if seq > 0 && !has_next {
+            stream.messages.get(&seq)
+        } else if let Some(next) = request
+            .next_by_subj
+            .as_deref()
+            .filter(|value| !value.is_empty())
+        {
+            stream.messages.values().find(|message| {
+                message.seq >= seq && subject_matches_filter(&message.subject, next)
+            })
+        } else if let Some(last) = request
+            .last_by_subj
+            .as_deref()
+            .filter(|value| !value.is_empty())
+        {
+            stream
+                .messages
+                .values()
+                .rev()
+                .find(|message| message.subject == last)
+        } else {
+            None
+        };
+        let Some(message) = message else {
             return Some(js_error(
                 "stream_msg_get_response",
                 404,
@@ -8021,8 +8085,10 @@ fn handle_js_api(
             "data": BASE64_STANDARD.encode(&message.data),
             "time": message.time,
         });
-        if let Some(headers) = &message.headers {
-            body["hdrs"] = Value::String(BASE64_STANDARD.encode(headers));
+        if !request.no_header {
+            if let Some(headers) = &message.headers {
+                body["hdrs"] = Value::String(BASE64_STANDARD.encode(headers));
+            }
         }
         return Some(
             serde_json::json!({
@@ -9619,6 +9685,255 @@ fn js_parse_msg_delete_request(
         }
     };
     Ok((seq, no_erase))
+}
+
+struct JsMsgGetRequest {
+    seq: u64,
+    last_by_subj: Option<String>,
+    next_by_subj: Option<String>,
+    batch: i64,
+    max_bytes: i64,
+    start_time: Option<String>,
+    no_header: bool,
+}
+
+fn js_msg_get_field<'a>(map: &'a serde_json::Map<String, Value>, name: &str) -> Option<&'a Value> {
+    map.iter()
+        .find(|(key, _)| key.eq_ignore_ascii_case(name))
+        .map(|(_, value)| value)
+}
+
+fn js_msg_get_number_error(
+    number: &serde_json::Number,
+    field: &str,
+    go_type: &str,
+) -> (i64, i64, String) {
+    (
+        400,
+        10025,
+        format!(
+            "invalid JSON: json: cannot unmarshal number {number} into Go struct field JSApiMsgGetRequest.{field} of type {go_type}"
+        ),
+    )
+}
+
+fn js_msg_get_type_error(value: &Value, field: &str, go_type: &str) -> (i64, i64, String) {
+    (
+        400,
+        10025,
+        format!(
+            "invalid JSON: json: cannot unmarshal {} into Go struct field JSApiMsgGetRequest.{field} of type {go_type}",
+            js_json_go_kind(value)
+        ),
+    )
+}
+
+fn js_msg_get_u64_field(
+    map: &serde_json::Map<String, Value>,
+    field: &str,
+) -> Result<u64, (i64, i64, String)> {
+    match js_msg_get_field(map, field) {
+        None | Some(Value::Null) => Ok(0),
+        Some(Value::Number(number)) => number
+            .as_u64()
+            .ok_or_else(|| js_msg_get_number_error(number, field, "uint64")),
+        Some(other) => Err(js_msg_get_type_error(other, field, "uint64")),
+    }
+}
+
+fn js_msg_get_i64_field(
+    map: &serde_json::Map<String, Value>,
+    field: &str,
+) -> Result<i64, (i64, i64, String)> {
+    match js_msg_get_field(map, field) {
+        None | Some(Value::Null) => Ok(0),
+        Some(Value::Number(number)) => number
+            .as_i64()
+            .ok_or_else(|| js_msg_get_number_error(number, field, "int")),
+        Some(other) => Err(js_msg_get_type_error(other, field, "int")),
+    }
+}
+
+fn js_msg_get_string_field(
+    map: &serde_json::Map<String, Value>,
+    field: &str,
+) -> Result<Option<String>, (i64, i64, String)> {
+    match js_msg_get_field(map, field) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(value)) => Ok(Some(value.clone())),
+        Some(other) => Err(js_msg_get_type_error(other, field, "string")),
+    }
+}
+
+fn js_msg_get_bool_field(
+    map: &serde_json::Map<String, Value>,
+    field: &str,
+) -> Result<bool, (i64, i64, String)> {
+    match js_msg_get_field(map, field) {
+        None | Some(Value::Null) => Ok(false),
+        Some(Value::Bool(value)) => Ok(*value),
+        Some(other) => Err(js_msg_get_type_error(other, field, "bool")),
+    }
+}
+
+fn js_msg_get_time_field(
+    map: &serde_json::Map<String, Value>,
+    field: &str,
+) -> Result<Option<String>, (i64, i64, String)> {
+    let value = match js_msg_get_field(map, field) {
+        None | Some(Value::Null) => return Ok(None),
+        Some(Value::String(value)) => value.clone(),
+        Some(other) => return Err(js_msg_get_type_error(other, field, "time.Time")),
+    };
+    if time::OffsetDateTime::parse(&value, &time::format_description::well_known::Rfc3339).is_err()
+    {
+        return Err((
+            400,
+            10025,
+            format!("invalid JSON: parsing time \"{value}\""),
+        ));
+    }
+    Ok(Some(value))
+}
+
+fn js_parse_msg_get_request(
+    payload: &[u8],
+    strict: bool,
+) -> Result<JsMsgGetRequest, (i64, i64, String)> {
+    if payload.is_empty() || payload == b"{}" {
+        return Err((400, 10003, "bad request".to_owned()));
+    }
+    let value: Value = match serde_json::from_slice(payload) {
+        Ok(value) => value,
+        Err(error) => {
+            let detail = if strict && error.is_eof() {
+                "unexpected EOF".to_owned()
+            } else {
+                js_go_json_syntax_error_detail(payload, &error)
+                    .unwrap_or_else(|| "invalid JSON".to_owned())
+            };
+            return Err((400, 10025, format!("invalid JSON: {detail}")));
+        }
+    };
+    if strict {
+        if let Ok(ordered) = serde_json::from_slice::<JsOrderedJsonObject>(payload) {
+            for (key, _) in ordered.0 {
+                if ![
+                    "seq",
+                    "last_by_subj",
+                    "next_by_subj",
+                    "batch",
+                    "max_bytes",
+                    "start_time",
+                    "multi_last",
+                    "up_to_seq",
+                    "up_to_time",
+                    "no_hdr",
+                ]
+                .iter()
+                .any(|known| key.eq_ignore_ascii_case(known))
+                {
+                    return Err((
+                        400,
+                        10025,
+                        format!("invalid JSON: json: unknown field \"{key}\""),
+                    ));
+                }
+            }
+        }
+    }
+    let map = match &value {
+        Value::Null => {
+            return Ok(JsMsgGetRequest {
+                seq: 0,
+                last_by_subj: None,
+                next_by_subj: None,
+                batch: 0,
+                max_bytes: 0,
+                start_time: None,
+                no_header: false,
+            });
+        }
+        Value::Object(map) if map.is_empty() => {
+            return Err((400, 10003, "bad request".to_owned()));
+        }
+        Value::Object(map) => map,
+        other => {
+            return Err((
+                400,
+                10025,
+                format!(
+                    "invalid JSON: json: cannot unmarshal {} into Go value of type server.JSApiMsgGetRequest",
+                    js_json_go_kind(other)
+                ),
+            ));
+        }
+    };
+    let seq = js_msg_get_u64_field(map, "seq")?;
+    let last_by_subj = js_msg_get_string_field(map, "last_by_subj")?;
+    let next_by_subj = js_msg_get_string_field(map, "next_by_subj")?;
+    let batch = js_msg_get_i64_field(map, "batch")?;
+    let max_bytes = js_msg_get_i64_field(map, "max_bytes")?;
+    let start_time = js_msg_get_time_field(map, "start_time")?;
+    let no_header = js_msg_get_bool_field(map, "no_hdr")?;
+    let _ = js_msg_get_u64_field(map, "up_to_seq")?;
+    let _ = js_msg_get_time_field(map, "up_to_time")?;
+    if let Some(Value::Array(subjects)) = js_msg_get_field(map, "multi_last") {
+        if subjects
+            .iter()
+            .any(|value| !matches!(value, Value::Null | Value::String(_)))
+        {
+            return Err((
+                400,
+                10025,
+                "invalid JSON: json: cannot unmarshal into Go struct field JSApiMsgGetRequest.multi_last of type string"
+                    .to_owned(),
+            ));
+        }
+    } else if let Some(other) = js_msg_get_field(map, "multi_last") {
+        if !other.is_null() {
+            return Err(js_msg_get_type_error(other, "multi_last", "[]string"));
+        }
+    }
+    Ok(JsMsgGetRequest {
+        seq,
+        last_by_subj,
+        next_by_subj,
+        batch,
+        max_bytes,
+        start_time,
+        no_header,
+    })
+}
+
+fn js_msg_get_start_sequence(stream: &JsStream, start: &str) -> u64 {
+    let Ok(start) =
+        time::OffsetDateTime::parse(start, &time::format_description::well_known::Rfc3339)
+    else {
+        return stream.last_seq.saturating_add(1);
+    };
+    let Some(first) = stream.messages.values().next() else {
+        return stream.last_seq.saturating_add(1);
+    };
+    if let Ok(first_time) =
+        time::OffsetDateTime::parse(&first.time, &time::format_description::well_known::Rfc3339)
+    {
+        if start <= first_time {
+            return first.seq;
+        }
+    }
+    stream
+        .messages
+        .values()
+        .find(|message| {
+            time::OffsetDateTime::parse(
+                &message.time,
+                &time::format_description::well_known::Rfc3339,
+            )
+            .is_ok_and(|message_time| message_time >= start)
+        })
+        .map(|message| message.seq)
+        .unwrap_or_else(|| stream.last_seq.saturating_add(1))
 }
 
 /// Mirrors upstream `removeHeaderStatusIfPresent`: a non-empty status/description

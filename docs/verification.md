@@ -3,6 +3,15 @@
 验证日期：2026-12-29（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.468.0（JetStream `STREAM.MSG.GET` 请求校验、`no_hdr` 与 `start_time`，S104）
+
+- 代码：新增 `JsMsgGetRequest`/`js_parse_msg_get_request(payload, strict)` 与字段类型 helper：空请求 10003、strict 截断/未知字段/类型 10025、batch/max_bytes 与五种选择器冲突 10003；先解析请求再查 stream；`js_msg_get_start_sequence` 按 RFC3339 时间选首条；`no_hdr` 省略响应 hdrs；移除无调用的 `js_get_message`。
+- 测试：新增 websocket 官方差分 `jetstream_msg_get_validation_matches_reference_nats_server`（typed seq/首条/下一条/末条与缺失 10037；raw seq1/no_hdr/start_time/2099；空/冲突/batch/max_bytes 10003；未知字段/类型/截断 10025；1 event，仅归一化响应 time）。
+- 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s107-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
+- 结果：库单元 76、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 70、main 0；总 **508 passed / 0 failed**；参考差分 **346 passed / 0 failed，985 normalized events**（official async-nats 343 + raw3，S40–S325、S47–S104）。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.468.0`（4,309,504 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 边界：仅单账户 memory stream MSG.GET；未覆盖 file store、集群复制、跨账户、trace/atomic/batch、真实索引式时间查找、删除区间/同时间多消息、batch 批量实现、multi_last/up_to_* 语义、invalid RFC3339 精确文案、strict=false 官方差分、last_by_subj 通配符、DIRECT.GET 对照与集群 proposal；其余缺口未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.467.1（JetStream `STREAM.MSG.DELETE` 请求与错误语义，S103）
 
 - 代码：新增 `js_parse_msg_delete_request(payload, strict)`，对齐上游 `isEmptyRequest`/`s.unmarshalRequest`/`JSApiMsgDeleteRequest`：空体/`{}`/空对象 10003；strict 截断 JSON `unexpected EOF`、未知字段 10025、字段类型 Go 文案；`seq` 缺省 0、`no_erase` 缺省 false；处理顺序改为先解析请求再查 stream；缺失/零序列 400/10043 `sequence {seq} not found`；`no_erase` 类型校验、成功响应与 first_seq/pending 语义保持。

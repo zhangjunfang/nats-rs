@@ -1,8 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-29（Asia/Shanghai）
-评估基线：`nats-rs v0.467.1`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.468.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.468.0 状态更新：JetStream `STREAM.MSG.GET` 请求校验、`no_hdr` 与 `start_time`（S104）
+
+- **已实现**：新增 `JsMsgGetRequest`/`js_parse_msg_get_request(payload, strict)` 及字段类型 helper：空请求/空对象 10003；strict 截断 `unexpected EOF`、未知字段 10025、所有已知字段大小写不敏感匹配并校验 uint64/int/string/bool/time.Time/multi_last 类型；batch/max_bytes >0 与五种选择器冲突 10003；解析与冲突检查先于 stream 查找；`js_msg_get_start_sequence` 按消息 RFC3339 时间选择首条不早于起点的序列；`no_hdr=true` 省略响应 `hdrs`；移除无调用的旧 `js_get_message`。
+- **验证**：新增 websocket 官方差分 `jetstream_msg_get_validation_matches_reference_nats_server`（typed get_raw_message(1)/缺失99、first from1/from2、next、last；raw seq1 含 hdrs、no_hdr 省略；start_time 返回 seq1、2099 后 404/10037；空请求/冲突/batch/max_bytes 10003；未知字段/seq/no_hdr/start_time 类型错误 10025；截断 `{` unexpected EOF；1 event 与官方一致，仅归一化响应 time）；lib 76、WebSocket 69→70、总 508、ref 346/985（official async-nats 343 + raw3）、104 场景/520 图。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.468.0`（4,309,504 字节）。
+- **仍未达到 1.0**：仅单账户 memory stream MSG.GET；未覆盖 file store、集群复制、跨账户、trace/atomic/batch、真实索引式时间查找、删除区间/同时间多消息、batch 批量实现、`multi_last`/`up_to_*` 语义、invalid RFC3339 精确文案、strict=false 官方差分、`last_by_subj` 通配符、DIRECT.GET 对照与集群 proposal；其余 limits 与其他 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.467.1 状态更新：JetStream `STREAM.MSG.DELETE` 请求与错误语义（S103）
 
