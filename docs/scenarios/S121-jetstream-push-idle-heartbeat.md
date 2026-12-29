@@ -133,6 +133,7 @@ sequenceDiagram
   heartbeat：payload 空、`has_reply=false`、Last-Consumer=1、
   Last-Stream=1；
 - **1 个 normalized event** 与官方 nats-server v2.15.4 全部一致。
+- **托管CI核验**：原生 Windows `main` run 52589130329、标签 `v0.484.0` run 52589140960 均 `completed successfully`（无 WSL/Kiri）。
 
 ## 7. 边界
 

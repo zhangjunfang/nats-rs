@@ -986,6 +986,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - 图与说明：[S121-jetstream-push-idle-heartbeat.md](scenarios/S121-jetstream-push-idle-heartbeat.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
 - 验证：新增 websocket `push_idle_heartbeat_matches_reference_nats_server`（官方 async-nats 0.53.0 push `idle_heartbeat=250ms`；初始 0/0 心跳、publish/ACK 后 1/1 心跳；1 event 与官方一致）；lib 76、WebSocket 86→87、总 525、ref 363/1009（official 360 + raw3）、121 场景/605 图。
 - 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.484.0`（4,397,056 字节）；证据 `artifacts/verification/v0.484.0/native-windows/`。
+- 托管CI：原生 Windows `main` run 52589130329、标签 `v0.484.0` run 52589140960 均 completed successfully（无 WSL/Kiri）。
 - 明确差异：仅 push 基础 idle heartbeat；未实现 flow control（`$JS.FC.*`、`Nats-Consumer-Stalled`、FC 窗口/ACK、FC v2 flag 半边）；未覆盖 pull idle_heartbeat 更多交互、missed heartbeat、重连、暂停/priority/rate limit、多消息、删除/reset 定时器细节；仅单账户 memory 单个 push consumer；未覆盖 file store/集群/leaf/gateway/API 412/多账户/tier/mirror/source/域切换/动态重载/并发；其他 limits 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；`/varz.cpu` 仍 0；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
 
 ### v0.483.1（S120/S110 测试稳定性补丁）
