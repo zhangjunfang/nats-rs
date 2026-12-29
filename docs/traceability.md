@@ -982,6 +982,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - 图与说明：[S117-jetstream-account-info-domain.md](scenarios/S117-jetstream-account-info-domain.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
 - 验证：新增 websocket `domain_account_info_and_default_api_match_reference_nats_server`（默认 typed create + 默认/域 typed `query_account` + 原始 INFO；1 event 与官方一致）；lib 76、WebSocket 82→83、总 521、ref 359/998（official 356 + raw3）、117 场景/585 图。
 - 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.480.0`（4,380,160 字节）；证据 `artifacts/verification/v0.480.0/native-windows/`。
+- 托管CI：原生 Windows `main` run 52554980660、标签 `v0.480.0` run 52554993703 均 completed successfully（无 WSL/Kiri）。
 - 明确差异：仅验证 `$JS.API.INFO`/`$JS.<domain>.API.INFO` 的 `JetStreamAccountStats.domain` 投影与默认/domain API 可用性；未覆盖 `/jsz` 顶层 domain、`/accountz` 或其他 monitoring stats；未覆盖账户限制/多账户、tier、advisories、域限定 ACK/deliver/priority、跨域导入导出、mirror/source alternates、域切换/无效 domain 配置、动态重载、consumer/DIRECT.GET/KV/Object Store 端点经 domain、file store/集群/leaf/gateway/API 412/并发；其他 limits 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；`/varz.cpu` 仍 0；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
 
 ### S116

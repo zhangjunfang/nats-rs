@@ -132,6 +132,7 @@ sequenceDiagram
 - 归一化 event 比较 `default_typed`、`domain_typed`、`raw_default`、
   `raw_domain`；
 - **1 个 normalized event** 与官方 nats-server v2.15.4 全部一致。
+- **托管CI核验**：原生 Windows `main` run 52554980660、标签 `v0.480.0` run 52554993703 均 `completed successfully`（无 WSL/Kiri）。
 
 ## 7. 边界
 
