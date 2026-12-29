@@ -9,6 +9,7 @@
 - **已实现**：`JsCounterNumber` 以字符串十进制镜像 `big.Int.SetString(...,10)` 与任意精度有符号加法；`js_counter_headers_incompatible` 覆盖 `Nats-Rollup`、`Nats-Expected-Stream`、`Nats-Expected-Last-Sequence`、`Nats-Expected-Last-Msg-Id`、`Nats-Expected-Last-Subject-Sequence` 及其 `-Subject`；发布路径返回 10171/10168/10170，计数流缺失在期望/rollup 检查后返回 10169；去重命中仍返回无 `val` 的 duplicate ack；未命中时 `js_counter_next_total` 读取同 subject 最新消息并累计，生成 `{"val":"..."}`、保留原始 `Nats-Incr` header、重查 `max_msg_size`（10054）后存储；成功 ack 带 `val`，损坏前值返回 10172。
 - **验证**：新增 websocket 官方差分 `jetstream_message_counter_matches_reference_nats_server`（`S101D` 未启用计数器普通发布 seq1，增量与带 payload 增量均 10168；`S101` 计数流缺失空/带 payload 10169、`bogus` 10171、增量+payload 10170、六类互斥 header 各 10171 且拒绝不存储；`+1→1`、`+2→3`、`-3→0`、`+1→1`、`-1→0`；`Nats-Msg-Id` 首存 seq6 val=1、重发 duplicate=true/seq6/无 val、随后 +1 seq7 val=2；大整数 ...892 再 +1→...893；DIRECT.GET 校验 seq1/seq9 payload 与原始 header；最终 messages=9/first=1/last=9；1 event 与官方一致）；lib 保持 75、WebSocket 66→67、总 504、ref 343/982（official async-nats 340 + raw3）、101 场景/505 图。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.466.0`（4,284,928 字节）。
+- **托管CI**：`main` run 52451555339、标签 `v0.466.0` run 52451563176 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
 - **仍未达到 1.0**：仅单账户 memory stream typed `PublishMessage` ASCII 十进制增量；未覆盖 sourced、`Nats-Counter-Sources`、跨账户/集群/副本、file 重启、trace、atomic/batch、存储损坏 10172 官方差分、淘汰后累计恢复、rollup 后重算及 TTL/调度组合；其余 limits 与其他 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.465.0 状态更新：JetStream 保留 header 值解析（S100）
