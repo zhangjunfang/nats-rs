@@ -10,6 +10,7 @@
 - 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s134-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
 - 结果：库单元 76、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 95、main 0；总 **533 passed / 0 failed**；参考差分 **371 passed / 0 failed，1017 normalized events**（official async-nats 368 + raw3，S40–S325、S47–S129）。
 - 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.492.0`（4,426,240 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 托管CI核验：原生 Windows `main` run 52638125527、标签 `v0.492.0` run 52638134775 均 `completed successfully`（无 WSL/Kiri）。
 - 边界：仅两个无过滤 flow_control 消费者、Interest retention、memory、账户 `$G`、2 条小消息、heartbeat=1s、max_ack_pending=10 的 FC AckAll 消息移除；未验证不同/重叠过滤、多主题、queue 订阅、超过 2 个消费者、file store、集群；未覆盖 pause/inactive/missed heartbeat/重连/priority/rate limit/动态更新与重载/删除 reset 定时器/fcsz 精细扩展/批量预选精确窗口截断/集群/leaf/gateway/API 412/多账户/tier/mirror/source/域切换/并发；其余缺口未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.491.0（JetStream ack_policy=flow_control WorkQueue retention 下的 FC AckAll 消息移除，S128）

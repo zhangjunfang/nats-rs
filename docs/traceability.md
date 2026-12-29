@@ -994,6 +994,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - 图与说明：[S129-jetstream-interest-flow-control-ack.md](scenarios/S129-jetstream-interest-flow-control-ack.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
 - 验证：1 event 与官方一致；lib 76、WebSocket 94→95、总 533、ref 371/1017（official 368 + raw3）、129 场景/645 图。
 - 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.492.0`（4,426,240 字节）；证据 `artifacts/verification/v0.492.0/native-windows/`。
+- 托管CI：原生 Windows `main` run 52638125527、标签 `v0.492.0` run 52638134775 均 completed successfully（无 WSL/Kiri）。
 - 明确差异：仅两个无过滤 flow_control 消费者、Interest retention、memory、`$G`、2 条小消息、heartbeat=1s、max_ack_pending=10 的 FC AckAll 消息移除；未验证不同/重叠过滤、多主题、queue 订阅、超过 2 个消费者、file store、集群；未覆盖 pause/inactive/missed heartbeat/重连/priority/rate limit/动态更新与重载/删除 reset 定时器/fcsz 精细扩展/批量预选精确窗口截断/集群/leaf/gateway/API 412/多账户/tier/mirror/source/域切换/并发；其他 limits 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；`/varz.cpu` 仍 0；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
 
 ### S128

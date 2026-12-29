@@ -135,6 +135,7 @@ sequenceDiagram
   delivered 2/2、ack_floor 2/2、num_pending=0、num_ack_pending=0、
   num_redelivered=0。
 - **1 个 normalized event** 与官方 nats-server v2.15.4 全部一致。
+- **托管CI核验**：原生 Windows `main` run 52638125527、标签 `v0.492.0` run 52638134775 均 `completed successfully`（无 WSL/Kiri）。
 
 ## 7. 边界
 
