@@ -7846,6 +7846,51 @@ fn handle_js_api(
                 return None;
             }
         };
+        if !request.multi_last.is_empty() {
+            let (messages, mut num_pending, up_to_seq) =
+                match js_direct_get_multi_selection(stream, &request) {
+                    Ok(selection) => selection,
+                    Err(status) => {
+                        state.publish_internal_reply(reply, None, Some(status), b"");
+                        return None;
+                    }
+                };
+            let max_bytes = if request.max_bytes == 0 {
+                shared.config.max_pending
+            } else {
+                request.max_bytes
+            };
+            let mut sent_bytes = 0i64;
+            let mut last_sequence = 0u64;
+            let mut sent = 0usize;
+            for message in messages {
+                num_pending = num_pending.saturating_sub(1);
+                let headers = js_direct_get_message_headers(
+                    stream_name,
+                    &message,
+                    Some((num_pending, last_sequence)),
+                );
+                state.publish_internal_reply(reply, None, Some(&headers), &message.data);
+                last_sequence = message.seq;
+                sent_bytes = sent_bytes
+                    .saturating_add(message.subject.len() as i64)
+                    .saturating_add(message.headers.as_ref().map_or(0, Vec::len) as i64)
+                    .saturating_add(message.data.len() as i64);
+                if sent_bytes >= max_bytes {
+                    break;
+                }
+                sent += 1;
+                if request.batch > 0 && sent >= usize::try_from(request.batch).unwrap_or(usize::MAX)
+                {
+                    break;
+                }
+            }
+            let eob = format!(
+                "NATS/1.0 204 EOB\r\nNats-Num-Pending: {num_pending}\r\nNats-Last-Sequence: {last_sequence}\r\nNats-UpTo-Sequence: {up_to_seq}\r\n\r\n"
+            );
+            state.publish_internal_reply(reply, None, Some(eob.as_bytes()), b"");
+            return None;
+        }
         if request.batch != 0 && request.multi_last.is_empty() {
             let (messages, initial_pending) = js_direct_get_batch_selection(stream, &request);
             if request.batch > 0 && messages.is_empty() {
@@ -10490,6 +10535,8 @@ const JS_DIRECT_GET_NOT_FOUND: &[u8] = b"NATS/1.0 404 Message Not Found\r\n\r\n"
 const JS_DIRECT_GET_EMPTY_REQUEST: &[u8] = b"NATS/1.0 408 Empty Request\r\n\r\n";
 const JS_DIRECT_GET_MALFORMED_REQUEST: &[u8] = b"NATS/1.0 408 Malformed Request\r\n\r\n";
 const JS_DIRECT_GET_BAD_REQUEST: &[u8] = b"NATS/1.0 408 Bad Request\r\n\r\n";
+const JS_DIRECT_GET_NO_RESULTS: &[u8] = b"NATS/1.0 404 No Results\r\n\r\n";
+const JS_DIRECT_GET_TOO_MANY_RESULTS: &[u8] = b"NATS/1.0 413 Too Many Results\r\n\r\n";
 
 #[derive(Default)]
 struct JsDirectGetRequest {
@@ -10673,6 +10720,53 @@ fn js_direct_get_message_headers(
     }
     headers.push_str("\r\n");
     headers.into_bytes()
+}
+
+fn js_direct_get_multi_selection(
+    stream: &JsStream,
+    request: &JsDirectGetRequest,
+) -> Result<(Vec<JsMessage>, u64, u64), &'static [u8]> {
+    let mut up_to_seq = request.up_to_seq;
+    if let Some(up_to_time) = request.up_to_time.as_deref() {
+        up_to_seq = js_msg_get_start_sequence(stream, up_to_time);
+        if up_to_seq <= stream.first_seq {
+            return Err(JS_DIRECT_GET_NO_RESULTS);
+        }
+        up_to_seq -= 1;
+    }
+    if up_to_seq == 0 {
+        up_to_seq = stream.last_seq;
+    }
+    let mut sequences = Vec::new();
+    let mut seen = HashSet::new();
+    for filter in &request.multi_last {
+        let mut last_by_subject: BTreeMap<&str, u64> = BTreeMap::new();
+        for message in stream.messages.values() {
+            if message.seq <= up_to_seq && subject_matches_filter(&message.subject, filter) {
+                last_by_subject.insert(message.subject.as_str(), message.seq);
+            }
+        }
+        for seq in last_by_subject.values() {
+            if seen.insert(*seq) {
+                sequences.push(*seq);
+            }
+        }
+        if sequences.len() > 1024 {
+            return Err(JS_DIRECT_GET_TOO_MANY_RESULTS);
+        }
+    }
+    if sequences.is_empty() {
+        return Err(JS_DIRECT_GET_NO_RESULTS);
+    }
+    sequences.sort_unstable();
+    let total = sequences.len() as u64;
+    let skipped = sequences.iter().filter(|seq| **seq < request.seq).count() as u64;
+    let messages = sequences
+        .into_iter()
+        .filter(|seq| *seq >= request.seq)
+        .filter_map(|seq| stream.messages.get(&seq).cloned())
+        .collect();
+    Ok((messages, total.saturating_sub(skipped), up_to_seq))
 }
 
 /// Mirrors upstream `removeHeaderStatusIfPresent`: a non-empty status/description

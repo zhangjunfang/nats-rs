@@ -11862,6 +11862,7 @@ async fn s111_direct_get_frames(
             "nats_sequence": header("Nats-Sequence"),
             "nats_num_pending": header("Nats-Num-Pending"),
             "nats_last_sequence": header("Nats-Last-Sequence"),
+            "nats_up_to_sequence": header("Nats-UpTo-Sequence"),
             "x_s111": header("X-S111"),
         }));
         if terminal {
@@ -17107,6 +17108,320 @@ async fn direct_get_start_time_matches_reference_nats_server() {
         );
     } else {
         eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S112 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+async fn s113_direct_get_multi_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let _ = monitor_port;
+    let client = async_nats::ConnectOptions::new()
+        .name("s113-direct-multi")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S113 client connects");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    for (name, subject) in [("S113", "s113.>"), ("S113B", "s113b.>")] {
+        jetstream
+            .create_stream(async_nats::jetstream::stream::Config {
+                name: name.to_owned(),
+                subjects: vec![subject.to_owned()],
+                allow_direct: true,
+                storage: async_nats::jetstream::stream::StorageType::Memory,
+                ..Default::default()
+            })
+            .await
+            .expect("official async-nats S113 create stream");
+    }
+    for (subject, payload) in [
+        ("s113.a", "a1"),
+        ("s113.b", "b1"),
+        ("s113.a", "a2"),
+        ("s113.c", "c1"),
+        ("s113.b", "b2"),
+        ("s113.c", "c2"),
+        ("s113.d.one", "d1"),
+        ("s113.d.two", "d2"),
+    ] {
+        client
+            .publish(subject, Bytes::copy_from_slice(payload.as_bytes()))
+            .await
+            .expect("official async-nats S113 publish");
+        client
+            .flush()
+            .await
+            .expect("official async-nats S113 flush publish");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    client
+        .flush()
+        .await
+        .expect("official async-nats S113 flush");
+    let t5 = s112_message_time(&client, "S113", 5).await;
+    for index in 0..1025 {
+        client
+            .publish(format!("s113b.s{index}"), Bytes::from_static(b"x"))
+            .await
+            .expect("official async-nats S113B publish");
+    }
+    client
+        .flush()
+        .await
+        .expect("official async-nats S113B flush");
+
+    let subject = "$JS.API.DIRECT.GET.S113";
+    let cases = [
+        ("all", r#"{"multi_last":["s113.>"]}"#.to_owned()),
+        ("star", r#"{"multi_last":["s113.*"]}"#.to_owned()),
+        (
+            "explicit_dup",
+            r#"{"multi_last":["s113.a","s113.>"]}"#.to_owned(),
+        ),
+        ("min_seq", r#"{"multi_last":["s113.>"],"seq":6}"#.to_owned()),
+        (
+            "min_seq_skip_all",
+            r#"{"multi_last":["s113.a"],"seq":99}"#.to_owned(),
+        ),
+        (
+            "batch_one",
+            r#"{"multi_last":["s113.>"],"batch":1}"#.to_owned(),
+        ),
+        (
+            "batch_two",
+            r#"{"multi_last":["s113.>"],"batch":2}"#.to_owned(),
+        ),
+        (
+            "max_bytes_one",
+            r#"{"multi_last":["s113.>"],"max_bytes":8}"#.to_owned(),
+        ),
+        (
+            "no_hdr_ignored",
+            r#"{"multi_last":["s113.>"],"no_hdr":true}"#.to_owned(),
+        ),
+        (
+            "start_time_ignored",
+            json!({"multi_last": ["s113.a"], "start_time": t5}).to_string(),
+        ),
+        (
+            "up_to_seq_a",
+            r#"{"multi_last":["s113.a"],"up_to_seq":2}"#.to_owned(),
+        ),
+        (
+            "up_to_seq_all",
+            r#"{"multi_last":["s113.>"],"up_to_seq":4}"#.to_owned(),
+        ),
+        (
+            "up_to_time",
+            json!({"multi_last": ["s113.>"], "up_to_time": t5}).to_string(),
+        ),
+        (
+            "up_to_time_before",
+            r#"{"multi_last":["s113.>"],"up_to_time":"2000-01-01T00:00:00Z"}"#.to_owned(),
+        ),
+        ("no_results", r#"{"multi_last":["s113.none"]}"#.to_owned()),
+    ];
+    let mut outcomes = serde_json::Map::new();
+    for (name, payload) in cases {
+        outcomes.insert(
+            name.to_owned(),
+            Value::Array(s111_direct_get_frames(&client, subject, &payload).await),
+        );
+    }
+    outcomes.insert(
+        "too_many_results".to_owned(),
+        Value::Array(
+            s111_direct_get_frames(
+                &client,
+                "$JS.API.DIRECT.GET.S113B",
+                r#"{"multi_last":["s113b.>"]}"#,
+            )
+            .await,
+        ),
+    );
+    vec![Value::Object(outcomes)]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn direct_get_multi_last_matches_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-direct-multi-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S113 direct multi server");
+    let candidate_events = s113_direct_get_multi_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    let event = &candidate_events[0];
+    let frames = |field: &str| event[field].as_array().expect("S113 frames");
+    let payloads = |field: &str| {
+        frames(field)
+            .iter()
+            .filter(|frame| frame["status"].is_null())
+            .map(|frame| frame["payload"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(payloads("all"), vec!["a2", "b2", "c2", "d1", "d2"]);
+    assert_eq!(frames("all").len(), 6);
+    assert_eq!(frames("all")[0]["nats_sequence"], json!("3"));
+    assert_eq!(frames("all")[0]["nats_num_pending"], json!("4"));
+    assert_eq!(frames("all")[0]["nats_last_sequence"], json!("0"));
+    assert_eq!(frames("all")[4]["nats_sequence"], json!("8"));
+    assert_eq!(frames("all")[5]["status"], json!("204"));
+    assert_eq!(frames("all")[5]["nats_num_pending"], json!("0"));
+    assert_eq!(frames("all")[5]["nats_last_sequence"], json!("8"));
+    assert_eq!(frames("all")[5]["nats_up_to_sequence"], json!("8"));
+
+    assert_eq!(payloads("star"), vec!["a2", "b2", "c2"]);
+    assert_eq!(frames("star").len(), 4);
+    assert_eq!(frames("star")[3]["nats_last_sequence"], json!("6"));
+    assert_eq!(frames("star")[3]["nats_up_to_sequence"], json!("8"));
+    assert_eq!(payloads("explicit_dup"), payloads("all"));
+    assert_eq!(frames("explicit_dup").len(), 6);
+
+    assert_eq!(payloads("min_seq"), vec!["c2", "d1", "d2"]);
+    assert_eq!(frames("min_seq").len(), 4);
+    assert_eq!(frames("min_seq")[0]["nats_sequence"], json!("6"));
+    assert_eq!(frames("min_seq")[0]["nats_num_pending"], json!("2"));
+    assert_eq!(frames("min_seq")[3]["nats_num_pending"], json!("0"));
+    assert_eq!(frames("min_seq")[3]["nats_last_sequence"], json!("8"));
+
+    assert_eq!(frames("min_seq_skip_all").len(), 1);
+    assert_eq!(frames("min_seq_skip_all")[0]["status"], json!("204"));
+    assert_eq!(
+        frames("min_seq_skip_all")[0]["nats_num_pending"],
+        json!("0")
+    );
+    assert_eq!(
+        frames("min_seq_skip_all")[0]["nats_last_sequence"],
+        json!("0")
+    );
+    assert_eq!(
+        frames("min_seq_skip_all")[0]["nats_up_to_sequence"],
+        json!("8")
+    );
+
+    assert_eq!(payloads("batch_one"), vec!["a2"]);
+    assert_eq!(frames("batch_one").len(), 2);
+    assert_eq!(frames("batch_one")[1]["nats_num_pending"], json!("4"));
+    assert_eq!(frames("batch_one")[1]["nats_last_sequence"], json!("3"));
+    assert_eq!(payloads("batch_two"), vec!["a2", "b2"]);
+    assert_eq!(frames("batch_two").len(), 3);
+    assert_eq!(frames("batch_two")[2]["nats_num_pending"], json!("3"));
+    assert_eq!(frames("batch_two")[2]["nats_last_sequence"], json!("5"));
+
+    assert_eq!(payloads("max_bytes_one"), vec!["a2"]);
+    assert_eq!(frames("max_bytes_one").len(), 2);
+    assert_eq!(frames("max_bytes_one")[1]["nats_num_pending"], json!("4"));
+    assert_eq!(frames("max_bytes_one")[1]["nats_last_sequence"], json!("3"));
+
+    assert_eq!(payloads("no_hdr_ignored"), payloads("all"));
+    assert!(
+        frames("no_hdr_ignored")[..5]
+            .iter()
+            .all(|frame| frame["has_headers"] == json!(true))
+    );
+    assert_eq!(payloads("start_time_ignored"), vec!["a2"]);
+    assert_eq!(frames("start_time_ignored").len(), 2);
+    assert_eq!(frames("start_time_ignored")[0]["nats_sequence"], json!("3"));
+
+    assert_eq!(payloads("up_to_seq_a"), vec!["a1"]);
+    assert_eq!(frames("up_to_seq_a").len(), 2);
+    assert_eq!(frames("up_to_seq_a")[1]["nats_up_to_sequence"], json!("2"));
+    assert_eq!(payloads("up_to_seq_all"), vec!["b1", "a2", "c1"]);
+    assert_eq!(frames("up_to_seq_all").len(), 4);
+    assert_eq!(
+        frames("up_to_seq_all")[3]["nats_up_to_sequence"],
+        json!("4")
+    );
+    assert_eq!(frames("up_to_seq_all")[3]["nats_last_sequence"], json!("4"));
+    assert_eq!(payloads("up_to_time"), vec!["b1", "a2", "c1"]);
+    assert_eq!(frames("up_to_time").len(), 4);
+    assert_eq!(frames("up_to_time")[3]["nats_up_to_sequence"], json!("4"));
+    for field in ["up_to_time_before", "no_results"] {
+        assert_eq!(frames(field).len(), 1, "S113 {field}");
+        assert_eq!(frames(field)[0]["status"], json!("404"), "S113 {field}");
+        assert_eq!(
+            frames(field)[0]["description"],
+            json!("No Results"),
+            "S113 {field}"
+        );
+    }
+    assert_eq!(frames("too_many_results").len(), 1);
+    assert_eq!(frames("too_many_results")[0]["status"], json!("413"));
+    assert_eq!(
+        frames("too_many_results")[0]["description"],
+        json!("Too Many Results")
+    );
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S113");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s113_direct_get_multi_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate direct get multi_last differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S113 reference diff");
     }
     drop(reference_servers);
     let _ = std::fs::remove_dir_all(&root);

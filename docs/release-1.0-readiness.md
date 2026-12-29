@@ -1,8 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-29（Asia/Shanghai）
-评估基线：`nats-rs v0.475.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.476.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.476.0 状态更新：JetStream `DIRECT.GET` `multi_last` 多消息响应（S113）
+
+- **已实现**：新增 `js_direct_get_multi_selection`，按 filter 匹配 concrete subjects 并取每 subject 末条、seq 去重/升序、处理 `up_to_time` 退一与 `up_to_seq`/last、每 filter 后 >1024 → 413、空结果 404 No Results；multi handler 逐条先递减 pending、dgb（忽略 no_hdr）、`batch>0` 限制、按 stored subject+headers+payload 累计 max_bytes，发送带 `Nats-UpTo-Sequence` 的 204 EOB。
+- **验证**：新增 websocket 官方差分 `direct_get_multi_last_matches_reference_nats_server`（16 请求；S113B 1025 subjects → 413；1 event 与官方一致）；S109–S112 回归通过；lib 76、WebSocket 78→79、总 517、ref 355/994（official 352 + raw3）、113 场景/565 图。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.476.0`（4,363,264 字节）。
+- **仍未达到 1.0**：仅单账户 memory stream；未覆盖 file store、集群/leaf/gateway、镜像、marker、并发写删、TTL/删除/过期、1024 恰界、同时间戳、max_bytes 与 batch 同时命中、默认 MaxPending 精确边界、负 max_bytes/负 batch、加载失败、API 412、required api level；其余 limits 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.475.0 状态更新：JetStream `DIRECT.GET` `start_time` 单消息与 batch 时间起点（S112）
 
