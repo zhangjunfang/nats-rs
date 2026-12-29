@@ -9030,6 +9030,21 @@ impl State {
         Some((name, last))
     }
 
+    fn js_last_sequence_for_subject_in_stream(&self, stream_name: &str, subject: &str) -> u64 {
+        self.js_streams
+            .get(stream_name)
+            .map(|stream| {
+                stream
+                    .messages
+                    .values()
+                    .filter(|message| message.subject == subject)
+                    .map(|message| message.seq)
+                    .max()
+                    .unwrap_or(0)
+            })
+            .unwrap_or(0)
+    }
+
     fn js_store_message(
         &mut self,
         subject: &str,
@@ -9372,17 +9387,42 @@ fn publish_client_message(
     if shared.config.jetstream {
         state.js_expire_for_subject(subject);
         let js_headers = js_headers_without_request_info(headers);
-        if let Some(expected) =
-            js_expected_u64_header(js_headers.as_deref(), "Nats-Expected-Last-Subject-Sequence")
-        {
-            if let Some((stream_name, actual)) = state.js_last_subject_sequence(subject) {
-                if expected != actual {
+        let expected_subject_sequence =
+            js_expected_u64_header(js_headers.as_deref(), "Nats-Expected-Last-Subject-Sequence");
+        let sequence_subject_override = js_header_value(
+            js_headers.as_deref(),
+            "Nats-Expected-Last-Subject-Sequence-Subject",
+        )
+        .filter(|value| !value.is_empty());
+        if expected_subject_sequence.is_some() || sequence_subject_override.is_some() {
+            if let Some((stream_name, _)) = state.js_last_subject_sequence(subject) {
+                if let Some(expected) = expected_subject_sequence {
+                    let sequence_subject = sequence_subject_override.unwrap_or(subject);
+                    let actual = state
+                        .js_last_sequence_for_subject_in_stream(&stream_name, sequence_subject);
+                    if expected != actual {
+                        if let Some(reply) = reply.filter(|value| !value.is_empty()) {
+                            let ack = serde_json::json!({
+                                "error": {
+                                    "code": 400,
+                                    "err_code": 10071,
+                                    "description": format!("wrong last sequence: {actual}"),
+                                },
+                                "stream": stream_name,
+                                "seq": 0,
+                            })
+                            .to_string();
+                            state.publish_internal(reply, None, ack.as_bytes());
+                        }
+                        return;
+                    }
+                } else {
                     if let Some(reply) = reply.filter(|value| !value.is_empty()) {
                         let ack = serde_json::json!({
                             "error": {
                                 "code": 400,
-                                "err_code": 10071,
-                                "description": format!("wrong last sequence: {actual}"),
+                                "err_code": 10193,
+                                "description": "missing sequence for expected last sequence per subject",
                             },
                             "stream": stream_name,
                             "seq": 0,

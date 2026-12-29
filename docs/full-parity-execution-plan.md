@@ -2,12 +2,12 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.461.0）
+## 已验证基线（v0.462.0）
 
-- Rust 测试 **499** 通过；参考差分 **338** 测试 / **977** normalized events；官方 async-nats harness **335** 个，S40–S325、S47–S96（另含 3 个 raw/进程 harness）。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
+- Rust 测试 **500** 通过；参考差分 **339** 测试 / **978** normalized events；官方 async-nats harness **336** 个，S40–S325、S47–S97（另含 3 个 raw/进程 harness）。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
 - v0.446.1 仅修正 S81 官方差分测试对运行时 `/varz.cpu` 的精确比较，改为 `cpu_is_number` 类型比较；生产代码、事件内容与计数不变。
 - 官方 reference 固定 nats-server v2.15.4 Windows 原生 exe，SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`。
-- 原生 Windows 干净证据在 `artifacts/verification/v0.461.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s98-runtime`；无 WSL/Kiri）。
+- 原生 Windows 干净证据在 `artifacts/verification/v0.462.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s99-runtime`；无 WSL/Kiri）。
 - **v0.458.1 测试稳定性补丁（S65）**：`closed_connz_raw_ring2` 读取 PONG 后 `shutdown()` 写半部发送 FIN、读取至服务端 EOF 后再 drop，避免 Windows 在未读接收数据时产生 RST 造成的关闭原因抖动；生产代码/事件/计数不变，S65 定向官方差分连续 10 次通过。
 - **v0.454.1 测试稳定性补丁（S65）**：ring-2 改用原始 TCP 客户端显式 CONNECT/SUB/PUB/PING、读取 MSG/PONG 后直接关闭且不发送 UNSUB，消除 async-nats `Subscriber::drop` 的 UNSUB/关闭竞争；生产代码、事件与计数不变（492/331/967、89 场景/445 图）。
 - v0.448.1 仅修复 S60 allow_responses max_two 差分的固定 inbox 订阅时序（生产代码、事件数量与计数不变）。
@@ -16,12 +16,19 @@
 
 - v0.435.1 仅扩大既有 `allow_responses_permissions_match_reference_nats_server` 差分的 request_timeout、订阅/发布违规事件和观察等待窗口，事件内容与生产代码不变，用于消除托管 runner 时序抖动；能力边界与 S70 相同。
 
+### 里程碑（S97，JetStream `Nats-Expected-Last-Subject-Sequence-Subject` 覆盖）
+
+- **目标**：实现上游 subject 覆盖 header 与缺失 sequence 的 10193 错误，并确保覆盖值在当前匹配 stream 内计算最后 subject seq（缺失 0）。
+- **实现**：新增 `State.js_last_sequence_for_subject_in_stream(stream_name, subject)`；解析 `Nats-Expected-Last-Subject-Sequence` 与 `Nats-Expected-Last-Subject-Sequence-Subject`（空值过滤）；sequence 存在时 `seqSubj=override 或原始 subject`，actual 不等 → 400/10071/"wrong last sequence: {actual}"；仅 override 无 sequence → 400/10193/"missing sequence for expected last sequence per subject"；在 `js_store_message` 之前 return，仅 reply 非空发错误 ack。
+- **验证**：新增 websocket `jetstream_expected_subject_sequence_override_matches_reference_nats_server`（S97 a1 seq1、b1 seq2、a2 seq3；s97.a expected3+override s97.b → 10071 "wrong last sequence: 2"；expected2+override s97.b 接受 seq4；仅 override s97.a → 10193；expected1+override s97.c → 10071 "wrong last sequence: 0"；最终 messages4/first1/last4；1 event）；lib 保持 75、WebSocket 62→63、总 500、ref 339/978（official 336 + raw3）、97 场景/485 图。
+- **边界**：仅单账户 memory stream 普通带 reply 发布的覆盖与 10193；未覆盖 sourced/mirror/跨账户/集群/batch/file 重启/trace、无 reply 覆盖组合、畸形 header、incompatible-header 组合或其他 limits；`/varz.cpu` 仍 0；**1.0 未达到**。
+
 ### 里程碑（S96，JetStream `Nats-Expected-Last-Msg-Id` 与无 reply subject sequence）
 
 - **目标**：跟踪 stream 最后消息 ID，补齐 `Nats-Expected-Last-Msg-Id` 10070 校验；修正 `Nats-Expected-Last-Subject-Sequence` 无 reply 时未拒绝的差异。
 - **实现**：`JsStream.last_msg_id` 创建为空、正常存储与 Interest 无兴趣跳过路径更新为当前 `Nats-Msg-Id` 或空；自定义 file snapshot 新增 `PersistedFileStream.last_msg_id: Option<String>`（写入/旧快照按末条消息 ID 回退）；`publish_config` 加 `last_msg_id`，`expected_rejection` 在 expected stream/last sequence 后比较 `Nats-Expected-Last-Msg-Id`（非空且不等 → 400/10070/"wrong last msg ID: {last_msg_id}"）；expected-last-subject-sequence 改用 `js_expected_u64_header`，mismatch 无 reply 也直接 return，仅 reply 非空才发送 10071。
 - **验证**：新增 websocket `jetstream_expected_last_msg_id_and_no_reply_subject_sequence_match_reference_nats_server`（S96 memory stream：id-1 seq1、expected id-1+message_id id-2 seq2、错误 expected id-1 → 10070 "wrong last msg ID: id-2"、expected id-2 无新 id seq3、再次错误 expected id-2 → 10070 "wrong last msg ID: "；无 reply expected-last-subject-seq 0（实际3）静默拒绝状态3/1/3、无 reply 期望3 接受 seq4，最终4/1/4；1 event）；lib 保持 75、WebSocket 61→62、总 499、ref 338/977（official 335 + raw3）、96 场景/480 图。
-- **边界**：仅单账户 memory stream 普通带/无 reply 发布的 last-msg-id 与无 reply last-subject-sequence；未单独差分 purge/删除/file 重启/集群/sourced/mirror/atomic batch/trace、组合错误优先级、subject 扩展、incompatible-header 或畸形 header；其余 limits/功能缺口未完成；`/varz.cpu` 仍 0；**1.0 未达到**。
+- **边界**：仅单账户 memory stream 普通带/无 reply 发布的 last-msg-id 与无 reply last-subject-sequence；未单独差分 purge/删除/file 重启/集群/sourced/mirror/atomic batch/trace、组合错误优先级、subject 扩展（后续由 S97 补齐）、incompatible-header 或畸形 header；其余 limits/功能缺口未完成；`/varz.cpu` 仍 0；**1.0 未达到**。
 
 ### 里程碑（S95，JetStream 发布期望 header）
 

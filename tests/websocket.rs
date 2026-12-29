@@ -11890,6 +11890,214 @@ async fn jetstream_expected_last_msg_id_and_no_reply_subject_sequence_match_refe
     let _ = std::fs::remove_dir_all(&root);
 }
 
+async fn s97_expected_subject_override_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let _ = monitor_port;
+    let client = async_nats::ConnectOptions::new()
+        .name("s97-expect-subject")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S97 client connects");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let mut stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "S97".to_owned(),
+            subjects: vec!["s97.>".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S97 create stream");
+    let a1 = js_expected_publish_outcome(
+        &jetstream,
+        "s97.a",
+        async_nats::jetstream::message::PublishMessage::build().payload(Bytes::from_static(b"a1")),
+    )
+    .await;
+    let b1 = js_expected_publish_outcome(
+        &jetstream,
+        "s97.b",
+        async_nats::jetstream::message::PublishMessage::build().payload(Bytes::from_static(b"b1")),
+    )
+    .await;
+    let a2 = js_expected_publish_outcome(
+        &jetstream,
+        "s97.a",
+        async_nats::jetstream::message::PublishMessage::build().payload(Bytes::from_static(b"a2")),
+    )
+    .await;
+    let override_wrong = js_expected_publish_outcome(
+        &jetstream,
+        "s97.a",
+        async_nats::jetstream::message::PublishMessage::build()
+            .expected_last_subject_sequence(3)
+            .header("Nats-Expected-Last-Subject-Sequence-Subject", "s97.b")
+            .payload(Bytes::from_static(b"override-bad")),
+    )
+    .await;
+    let override_ok = js_expected_publish_outcome(
+        &jetstream,
+        "s97.a",
+        async_nats::jetstream::message::PublishMessage::build()
+            .expected_last_subject_sequence(2)
+            .header("Nats-Expected-Last-Subject-Sequence-Subject", "s97.b")
+            .payload(Bytes::from_static(b"override-ok")),
+    )
+    .await;
+    let subj_only = js_expected_publish_outcome(
+        &jetstream,
+        "s97.b",
+        async_nats::jetstream::message::PublishMessage::build()
+            .header("Nats-Expected-Last-Subject-Sequence-Subject", "s97.a")
+            .payload(Bytes::from_static(b"missing-seq")),
+    )
+    .await;
+    let missing_subject = js_expected_publish_outcome(
+        &jetstream,
+        "s97.b",
+        async_nats::jetstream::message::PublishMessage::build()
+            .expected_last_subject_sequence(1)
+            .header("Nats-Expected-Last-Subject-Sequence-Subject", "s97.c")
+            .payload(Bytes::from_static(b"missing-subject")),
+    )
+    .await;
+    let info = stream
+        .info()
+        .await
+        .expect("official async-nats S97 stream info");
+    vec![json!({
+        "event": "expected_subject_sequence_override",
+        "a1": a1,
+        "b1": b1,
+        "a2": a2,
+        "override_wrong": override_wrong,
+        "override_ok": override_ok,
+        "subj_only": subj_only,
+        "missing_subject": missing_subject,
+        "state": {
+            "messages": info.state.messages,
+            "first_seq": info.state.first_sequence,
+            "last_seq": info.state.last_sequence,
+        },
+    })]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn jetstream_expected_subject_sequence_override_matches_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-expected-subject-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S97 expected subject override server");
+    let candidate_events = s97_expected_subject_override_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+    assert_eq!(candidate_events[0]["a1"]["seq"], json!(1));
+    assert_eq!(candidate_events[0]["b1"]["seq"], json!(2));
+    assert_eq!(candidate_events[0]["a2"]["seq"], json!(3));
+    assert_eq!(candidate_events[0]["override_wrong"]["ok"], json!(false));
+    let override_error = candidate_events[0]["override_wrong"]["error"]
+        .as_str()
+        .unwrap();
+    assert!(
+        override_error.contains("wrong last sequence: 2") && override_error.contains("10071"),
+        "unexpected S97 override error: {override_error}"
+    );
+    assert_eq!(candidate_events[0]["override_ok"]["seq"], json!(4));
+    assert_eq!(candidate_events[0]["subj_only"]["ok"], json!(false));
+    let subj_only_error = candidate_events[0]["subj_only"]["error"].as_str().unwrap();
+    assert!(
+        subj_only_error.contains("missing sequence for expected last sequence per subject")
+            && subj_only_error.contains("10193"),
+        "unexpected S97 subj-only error: {subj_only_error}"
+    );
+    assert_eq!(candidate_events[0]["missing_subject"]["ok"], json!(false));
+    let missing_subject_error = candidate_events[0]["missing_subject"]["error"]
+        .as_str()
+        .unwrap();
+    assert!(
+        missing_subject_error.contains("wrong last sequence: 0")
+            && missing_subject_error.contains("10071"),
+        "unexpected S97 missing subject error: {missing_subject_error}"
+    );
+    assert_eq!(
+        candidate_events[0]["state"],
+        json!({"messages": 4, "first_seq": 1, "last_seq": 4})
+    );
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S97");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s97_expected_subject_override_scenario(reference_tcp_port, reference_monitor_port)
+                .await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate expected last subject sequence override differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S97 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s80_slow_consumer_log_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let mut events = Vec::new();
     let slow_stream = s68_slow_client(tcp_port, "s80-slow").await;

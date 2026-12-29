@@ -1,8 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-29（Asia/Shanghai）
-评估基线：`nats-rs v0.461.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.462.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.462.0 状态更新：`Nats-Expected-Last-Subject-Sequence-Subject` 覆盖与 10193（S97）
+
+- **已实现**：新增 `State.js_last_sequence_for_subject_in_stream(stream_name, subject)` 在当前匹配 stream 内按精确 subject 取最后 seq（缺失 0）；`publish_client_message` 解析 `Nats-Expected-Last-Subject-Sequence` 与 `Nats-Expected-Last-Subject-Sequence-Subject`（空值过滤）；sequence 存在时 `sequence_subject = override.unwrap_or(subject)`，与实际不等 → 400/10071/"wrong last sequence: {actual}"；仅 override 无 sequence → 400/10193/"missing sequence for expected last sequence per subject"；无论 reply 是否存在都 return，仅 reply 非空时发送错误 ack。
+- **验证**：新增 websocket 官方差分 `jetstream_expected_subject_sequence_override_matches_reference_nats_server`（S97 memory stream：s97.a seq1、s97.b seq2、s97.a seq3；s97.a expected=3+override s97.b → 10071 "wrong last sequence: 2"；expected=2+override s97.b 接受 seq4；s97.b 仅 override s97.a → 10193；s97.b expected=1+override s97.c → 10071 "wrong last sequence: 0"；最终 messages4/first1/last4；1 event 与官方一致）；lib 保持 75、WebSocket 62→63、总 500、ref 339/978（official 336 + raw3）、97 场景/485 图。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.462.0`（4,262,912 字节）。
+- **仍未达到 1.0**：仅单账户 memory stream 普通带 reply 发布的覆盖与 10193；未覆盖 sourced/mirror/跨账户/集群/batch/file 重启/trace、无 reply 覆盖组合、畸形 header、incompatible-header 组合或其他 limits；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.461.0 状态更新：`Nats-Expected-Last-Msg-Id` 与无 reply `Nats-Expected-Last-Subject-Sequence`（S96）
 

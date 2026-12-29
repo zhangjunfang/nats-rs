@@ -3,6 +3,15 @@
 验证日期：2026-12-29（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.462.0（JetStream `Nats-Expected-Last-Subject-Sequence-Subject` 覆盖，S97）
+
+- 代码：新增 `State.js_last_sequence_for_subject_in_stream(stream_name, subject)` 在当前匹配 stream 内按精确 subject 取最后 seq（缺失 0）；`publish_client_message` 解析 `Nats-Expected-Last-Subject-Sequence` 与 `Nats-Expected-Last-Subject-Sequence-Subject`（空值过滤）；sequence 存在时 `sequence_subject = override.unwrap_or(subject)`，不等 → 400/10071/"wrong last sequence: {actual}"；仅 override 无 sequence → 400/10193/"missing sequence for expected last sequence per subject"；在存储前 return，仅 reply 非空发错误 ack。
+- 测试：新增 websocket 官方差分 `jetstream_expected_subject_sequence_override_matches_reference_nats_server`（S97 a1 seq1、b1 seq2、a2 seq3；s97.a expected=3+override s97.b → 10071 "wrong last sequence: 2"；expected=2+override s97.b 接受 seq4；仅 override s97.a → 10193；expected=1+override s97.c → 10071 "wrong last sequence: 0"；最终 messages4/first1/last4；1 event）。
+- 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s99-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
+- 结果：库单元 75、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 63、main 0；总 **500 passed / 0 failed**；参考差分 **339 passed / 0 failed，978 normalized events**（official async-nats 336 + raw3，S40–S325、S47–S97）。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.462.0`（4,262,912 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 边界：仅单账户 memory stream 普通带 reply 发布的覆盖与 10193；未覆盖 sourced/mirror/跨账户/集群/batch/file 重启/trace、无 reply 覆盖组合、畸形 header、incompatible-header 组合或其他 limits；其余缺口未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.461.0（JetStream `Nats-Expected-Last-Msg-Id` 与无 reply `Nats-Expected-Last-Subject-Sequence`，S96）
 
 - 代码：`JsStream` 新增 `last_msg_id`（创建为空；正常存储与 Interest 无兴趣跳过路径更新为当前消息 `Nats-Msg-Id` 或空；自定义 file snapshot 写入并在旧快照缺失时从末条消息回退）；`publish_config` 增加 `last_msg_id`；`expected_rejection` 增加非空 `Nats-Expected-Last-Msg-Id` 与 `last_msg_id` 不等 → 400/10070/"wrong last msg ID: {last_msg_id}"；`Nats-Expected-Last-Subject-Sequence` 改用 `js_expected_u64_header` 且 mismatch 无 reply 也拒绝、仅发送 ack 受 reply 控制。

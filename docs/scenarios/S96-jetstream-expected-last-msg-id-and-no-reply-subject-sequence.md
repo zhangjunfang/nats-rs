@@ -178,8 +178,9 @@ sequenceDiagram
   stream 重启恢复的 `lmsgId` 语义。
 - `Nats-Expected-Last-Msg-Id` 的检查顺序在本增量中紧随 expected stream/
   last sequence；上游位于 dedup/rollup 之后的组合错误优先级未逐项对比。
-- 未实现 `Nats-Expected-Last-Subject-Sequence-Subj` 覆盖、incompatible-header
-  组合校验；未验证非数字/空白/超限 numeric header 的畸形输入。
+- `Nats-Expected-Last-Subject-Sequence-Subject` 覆盖（后续由 S97 补齐）、
+  incompatible-header 组合校验未实现；未验证非数字/空白/超限 numeric header 的
+  畸形输入。
 - 其余 limits、JetStream 业务与 P0/Connz/TLS/JWT/operator/多账户/慢消费者缺口
   未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；
   多语言矩阵、集中重构、性能 A/B 后置门禁不启动。

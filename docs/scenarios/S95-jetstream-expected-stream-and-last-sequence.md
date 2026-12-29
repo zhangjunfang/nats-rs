@@ -166,8 +166,8 @@ sequenceDiagram
   空值、溢出或带多余空白等畸形 header 未做官方差分。
 - `Nats-Expected-Last-Msg-Id` 与既有 `Nats-Expected-Last-Subject-Sequence` 无
   reply 的 mismatch 语义后续由 S96 补齐；未实现
-  `Nats-Expected-Last-Subject-Sequence-Subj` 覆盖、incompatible-header
-  （rollup/expected/increment）组合校验。
+  `Nats-Expected-Last-Subject-Sequence-Subject` 覆盖（后续由 S97 补齐）、
+  incompatible-header（rollup/expected/increment）组合校验。
 - 未覆盖 sourced/mirror/跨账户/集群提议/atomic batch/file stream 重启/trace；
   其他 limits 执行、JetStream 业务与 P0/Connz/TLS/JWT/operator/多账户/慢消费者
   缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；
