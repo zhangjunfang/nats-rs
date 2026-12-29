@@ -974,6 +974,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - 图与说明：[S109-jetstream-direct-get-validation.md](scenarios/S109-jetstream-direct-get-validation.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
 - 验证：新增 websocket `direct_get_request_validation_matches_reference_nats_server`（54 请求覆盖 408 Empty/Malformed/Bad、无后缀 seq/unknown/next/last/no_hdr、后缀允许/禁用字段、header/no_hdr、缺失与禁用 stream no responders；1 event 与官方一致）；lib 76、WebSocket 74→75、总 513、ref 351/990（official 348 + raw3）、109 场景/545 图。
 - 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.472.0`（4,324,352 字节）；证据 `artifacts/verification/v0.472.0/native-windows/`。
+- 托管CI：原生 Windows `main` run 52496035141、标签 `v0.472.0` run 52496044727 均 completed successfully（无 WSL/Kiri）。
 - 明确差异：仅单账户 memory stream 单消息 DIRECT.GET；未实现 batch/multi_last/start_time/up_to_seq/up_to_time/max_bytes/EOB 多消息语义；未覆盖 file store、集群/leaf/gateway 直读、镜像、412 Required Api Level、TTL/计数器交互、并发竞态；其余 limits 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；`/varz.cpu` 仍 0；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
 
 ### S108

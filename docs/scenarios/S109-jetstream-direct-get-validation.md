@@ -203,6 +203,7 @@ sequenceDiagram
 - 归一化消息仅保留 status、description、payload、has_headers、Nats-Stream、
   Nats-Subject、Nats-Sequence、X-S109，排除运行时 `Nats-Time-Stamp`；
 - **1 个 normalized event** 与官方 nats-server v2.15.4 全部一致。
+- **托管CI核验**：原生 Windows `main` run 52496035141、标签 `v0.472.0` run 52496044727 均 `completed successfully`（无 WSL/Kiri）。
 
 ## 7. 边界
 

@@ -16,4 +16,4 @@ local tests: cargo test --all-targets --locked -- --test-threads=2 passed (log a
 local lint: cargo fmt --all --check passed; cargo clippy --all-targets --locked -- -D warnings passed (logs cargo-fmt-native-windows.log / cargo-clippy-native-windows.log)
 local release build: cargo build --release --locked passed; nats-rs.exe --version = nats-rs 0.472.0; size = 4,324,352 bytes
 scope: single-account memory-stream single-message DIRECT.GET only. Batch, multi_last, start_time, up_to_seq, up_to_time, max_bytes/EOB multi-message semantics, file store, clustering/leaf/gateway, mirrors, Required Api Level 412, TTL/counter interactions, concurrency races, and remaining P0/Connz/TLS/JWT/operator/multi-account/slow-consumer/JetStream gaps are not complete. Not full nats-server v2.15.4 1:1; 1.0 not reached.
-hosted CI: pending
+hosted CI: main run 52496035141 and tag v0.472.0 run 52496044727 both success; native Windows runner, no WSL/Kiri

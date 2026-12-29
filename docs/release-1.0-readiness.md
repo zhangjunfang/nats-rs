@@ -9,6 +9,7 @@
 - **已实现**：新增 `JsDirectGetRequest`/`js_parse_direct_get_payload`/`js_parse_direct_get_request`，对齐上游 `processDirectGetRequest`、`processDirectGetLastBySubjectRequest` 与 `getDirectRequest`：无后缀空体/无选择器 408 Empty Request、坏 JSON/字段类型错误 408 Malformed Request、选择器冲突 408 Bad Request；按 subject 后缀空体/{}/null 有效且携带 seq/batch/start_time/multi_last/up_to_* 等返回 408 Bad Request；未知字段忽略；`no_hdr` 省略全部 headers；缺失 stream 由 404 改为 503 No Responders；`js_find_message` 忽略显式 seq 0 与空 next_by_subj，修复 last_by_subj。
 - **验证**：新增 websocket 官方差分 `direct_get_request_validation_matches_reference_nats_server`（S109/S109ND；发布 a/b/a/header/disabled；54 个请求覆盖 Empty/Malformed/Bad/成功/`no_hdr`/缺失与禁用 stream；1 event 与官方一致）；lib 76、WebSocket 74→75、总 513、ref 351/990（official async-nats 348 + raw3）、109 场景/545 图。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.472.0`（4,324,352 字节）。
+- **托管CI**：`main` run 52496035141、标签 `v0.472.0` run 52496044727 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
 - **仍未达到 1.0**：仅单账户 memory stream 单消息 DIRECT.GET；未实现 batch、multi_last、start_time、up_to_seq、up_to_time、max_bytes/EOB 多消息语义，未覆盖 file store、集群/leaf/gateway 直读、镜像、412 Required Api Level、TTL/计数器交互、并发竞态；其余 limits 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.471.1 状态更新：JetStream `STREAM.DELETE`/`CONSUMER.INFO`/`CONSUMER.DELETE` 空请求校验（S108）
