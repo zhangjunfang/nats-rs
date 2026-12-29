@@ -3,6 +3,15 @@
 验证日期：2026-12-29（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.478.0（JetStream `CONSUMER.PAUSE` 交付抑制与到期恢复，S115）
+
+- 代码：`JsConsumer.pause_woken`、`js_consumer_is_paused`；push deliver guard、pull selection gate；ticker `js_wake_unpaused_consumers`；pause API 更新重置 wake 状态；到期恢复 push/pull。
+- 测试：新增 websocket 官方差分 `consumer_pause_suppresses_then_resumes_delivery_matches_reference_nats_server`（push P1 独立 deliver subject、pull C1；near-future pause；150ms 内无交付；到期后 push-one/pull-one 均恢复并保留 ack reply；1 event 与官方一致）；S114 回归通过。
+- 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s118-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
+- 结果：库单元 76、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 81、main 0；总 **519 passed / 0 failed**；参考差分 **357 passed / 0 failed，996 normalized events**（official async-nats 354 + raw3，S40–S325、S47–S115）。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.478.0`（4,379,648 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 边界：仅单账户 memory stream、每类一个 consumer、近未来暂停到期恢复；未单独覆盖显式 resume 立即唤醒、长 pause、多消息/批量、ack_wait/heartbeat/flow control/rate limit/max_ack_pending 完整交互、no_wait/expires 竞争、断连/重订阅、update/delete/pause 并发、advisory/events、file store/集群/镜像/marker/API 412；其余缺口未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.477.0（JetStream `CONSUMER.PAUSE` 请求、配置与 ConsumerInfo 投影，S114）
 
 - 代码：新增 `js_time_utc_string`/`js_consumer_pause_deadline`/`js_parse_consumer_pause_request`/`js_consumer_pause_error`；仅 `{`/`[` 解析，strict 10025 先于 lookup；零值清除/非零保存 UTC pause_until；响应与 Info paused/pause_remaining；未实现交付抑制。

@@ -913,6 +913,8 @@ impl State {
                             )
                         })
                         .collect();
+                    let pause_woken = !js_pause_deadline(&saved.config)
+                        .is_some_and(|deadline| time::OffsetDateTime::now_utc() < deadline);
                     (
                         saved.name.clone(),
                         JsConsumer {
@@ -932,6 +934,7 @@ impl State {
                             ack_last_active: saved.ack_last_active,
                             pending,
                             waiting_count: 0,
+                            pause_woken,
                             inactive_since: tokio::time::Instant::now(),
                             rate_tokens: saved.rate_tokens,
                             rate_last_refill: saved
@@ -1355,6 +1358,7 @@ struct JsConsumer {
     ack_last_active: Option<String>,
     pending: BTreeMap<u64, JsPending>,
     waiting_count: usize,
+    pause_woken: bool,
     inactive_since: tokio::time::Instant,
     rate_tokens: Option<f64>,
     rate_last_refill: tokio::time::Instant,
@@ -6230,24 +6234,29 @@ fn js_consumer_next(
     } else {
         Vec::new()
     };
+    let paused = js_consumer_is_paused(&consumer_snapshot);
     let mut exhausted = Vec::new();
-    let mut redelivery_keys: Vec<(u64, u64)> = consumer_snapshot
-        .pending
-        .iter()
-        .filter(|(stream_seq, pending)| {
-            let due = match pending.redeliver_at {
-                Some(redeliver_at) => now >= redeliver_at,
-                None => now.saturating_duration_since(pending.delivered_at) >= ack_wait,
-            };
-            if due && max_deliver >= 0 && pending.deliveries >= max_deliver as u64 {
-                exhausted.push(**stream_seq);
-                false
-            } else {
-                due
-            }
-        })
-        .map(|(stream_seq, pending)| (pending.consumer_seq, *stream_seq))
-        .collect();
+    let mut redelivery_keys: Vec<(u64, u64)> = if paused {
+        Vec::new()
+    } else {
+        consumer_snapshot
+            .pending
+            .iter()
+            .filter(|(stream_seq, pending)| {
+                let due = match pending.redeliver_at {
+                    Some(redeliver_at) => now >= redeliver_at,
+                    None => now.saturating_duration_since(pending.delivered_at) >= ack_wait,
+                };
+                if due && max_deliver >= 0 && pending.deliveries >= max_deliver as u64 {
+                    exhausted.push(**stream_seq);
+                    false
+                } else {
+                    due
+                }
+            })
+            .map(|(stream_seq, pending)| (pending.consumer_seq, *stream_seq))
+            .collect()
+    };
     if !exhausted.is_empty() {
         if let Some(consumer) = stream.consumers.get_mut(consumer_name) {
             for stream_seq in exhausted {
@@ -6334,7 +6343,7 @@ fn js_consumer_next(
         .saturating_sub(redelivery_messages.len())
         .min(available_ack_slots);
     let filters = &consumer_snapshot.filter_subjects;
-    let new_messages: Vec<JsMessage> = if remaining == 0 {
+    let new_messages: Vec<JsMessage> = if paused || remaining == 0 {
         Vec::new()
     } else if last_per_subject && !effective_skip_list.is_empty() {
         let mut candidates = Vec::new();
@@ -6879,6 +6888,7 @@ async fn js_push_maintenance_loop(shared: Arc<ServerShared>, mut shutdown: watch
                 let file_delivery_before = js_file_delivery_revision(&state);
                 let expired = js_expire_streams_background(&mut state);
                 js_push_redeliver_due(&mut state);
+                js_wake_unpaused_consumers(&mut state);
                 js_expire_pull_waiters(&mut state);
                 let stream_names: Vec<String> = state.js_streams.keys().cloned().collect();
                 for stream_name in stream_names {
@@ -7052,6 +7062,33 @@ fn js_expire_inactive_consumers(state: &mut State) -> bool {
     removed
 }
 
+fn js_wake_unpaused_consumers(state: &mut State) {
+    let now = time::OffsetDateTime::now_utc();
+    let mut targets = Vec::new();
+    for (stream_name, stream) in &mut state.js_streams {
+        for (consumer_name, consumer) in &mut stream.consumers {
+            if consumer.pause_woken {
+                continue;
+            }
+            if js_consumer_pause_deadline(consumer).is_some_and(|deadline| now < deadline) {
+                continue;
+            }
+            consumer.pause_woken = true;
+            if consumer
+                .config
+                .get("deliver_subject")
+                .and_then(Value::as_str)
+                .is_some()
+            {
+                targets.push((stream_name.clone(), consumer_name.clone()));
+            }
+        }
+    }
+    for (stream_name, consumer_name) in targets {
+        js_push_deliver(state, &stream_name, &consumer_name);
+    }
+}
+
 fn js_push_redeliver_due(state: &mut State) {
     let now = tokio::time::Instant::now();
     let mut targets = Vec::new();
@@ -7101,6 +7138,9 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
     else {
         return;
     };
+    if js_consumer_is_paused(&snapshot) {
+        return;
+    }
     // Upstream only delivers/redelivers a push consumer while it has local
     // interest in `deliver_subject` (`o.active`). Without this guard a timer
     // tick after the subscriber disconnected would advance delivered state
@@ -8003,6 +8043,7 @@ fn handle_js_api(
                 }
             }
         }
+        consumer.pause_woken = false;
         let now = time::OffsetDateTime::now_utc();
         let (paused, pause_remaining) = pause_until
             .map(|deadline| {
@@ -9257,6 +9298,8 @@ fn handle_js_api(
             .filter(|size| *size > 0)
             .map(|size| size as f64)
             .unwrap_or(1_048_576.0);
+        let pause_woken = !js_pause_deadline(&config)
+            .is_some_and(|deadline| time::OffsetDateTime::now_utc() < deadline);
         let consumer = JsConsumer {
             name: consumer_name.clone(),
             config,
@@ -9274,6 +9317,7 @@ fn handle_js_api(
             ack_last_active: None,
             pending: BTreeMap::new(),
             waiting_count: 0,
+            pause_woken,
             inactive_since: tokio::time::Instant::now(),
             rate_tokens: None,
             rate_last_refill: tokio::time::Instant::now(),
@@ -10593,14 +10637,22 @@ fn js_time_utc_string(value: time::OffsetDateTime) -> Option<String> {
         .ok()
 }
 
-fn js_consumer_pause_deadline(consumer: &JsConsumer) -> Option<time::OffsetDateTime> {
-    consumer
-        .config
+fn js_pause_deadline(config: &Value) -> Option<time::OffsetDateTime> {
+    config
         .get("pause_until")
         .and_then(Value::as_str)
         .and_then(|value| {
             time::OffsetDateTime::parse(value, &time::format_description::well_known::Rfc3339).ok()
         })
+}
+
+fn js_consumer_pause_deadline(consumer: &JsConsumer) -> Option<time::OffsetDateTime> {
+    js_pause_deadline(&consumer.config)
+}
+
+fn js_consumer_is_paused(consumer: &JsConsumer) -> bool {
+    js_consumer_pause_deadline(consumer)
+        .is_some_and(|deadline| time::OffsetDateTime::now_utc() < deadline)
 }
 
 fn js_parse_consumer_pause_request(

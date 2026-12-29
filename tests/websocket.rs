@@ -16615,17 +16615,24 @@ async fn s111_direct_get_batch_scenario(tcp_port: u16, monitor_port: u16) -> Vec
         ("s111.b", "four"),
         ("s111.a", "five"),
     ] {
-        client
-            .publish(subject, Bytes::copy_from_slice(payload.as_bytes()))
+        jetstream
+            .publish(
+                subject.to_owned(),
+                Bytes::copy_from_slice(payload.as_bytes()),
+            )
             .await
-            .expect("official async-nats S111 publish");
+            .expect("official async-nats S111 publish")
+            .await
+            .expect("official async-nats S111 publish ack");
     }
     let mut headers = async_nats::HeaderMap::new();
     headers.insert("X-S111", "keep");
-    client
-        .publish_with_headers("s111.b", headers, Bytes::from_static(b"six"))
+    jetstream
+        .publish_with_headers("s111.b".to_owned(), headers, Bytes::from_static(b"six"))
         .await
-        .expect("official async-nats S111 publish with headers");
+        .expect("official async-nats S111 publish with headers")
+        .await
+        .expect("official async-nats S111 publish with headers ack");
     client
         .flush()
         .await
@@ -16920,14 +16927,15 @@ async fn s112_direct_get_start_time_scenario(tcp_port: u16, monitor_port: u16) -
         ("s112.b", "four"),
         ("s112.a", "five"),
     ] {
-        client
-            .publish(subject, Bytes::copy_from_slice(payload.as_bytes()))
+        jetstream
+            .publish(
+                subject.to_owned(),
+                Bytes::copy_from_slice(payload.as_bytes()),
+            )
             .await
-            .expect("official async-nats S112 publish");
-        client
-            .flush()
+            .expect("official async-nats S112 publish")
             .await
-            .expect("official async-nats S112 flush publish");
+            .expect("official async-nats S112 publish ack");
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
     client
@@ -17188,14 +17196,15 @@ async fn s113_direct_get_multi_scenario(tcp_port: u16, monitor_port: u16) -> Vec
         ("s113.d.one", "d1"),
         ("s113.d.two", "d2"),
     ] {
-        client
-            .publish(subject, Bytes::copy_from_slice(payload.as_bytes()))
+        jetstream
+            .publish(
+                subject.to_owned(),
+                Bytes::copy_from_slice(payload.as_bytes()),
+            )
             .await
-            .expect("official async-nats S113 publish");
-        client
-            .flush()
+            .expect("official async-nats S113 publish")
             .await
-            .expect("official async-nats S113 flush publish");
+            .expect("official async-nats S113 publish ack");
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
     client
@@ -17812,6 +17821,234 @@ async fn consumer_pause_request_and_info_match_reference_nats_server() {
         );
     } else {
         eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S114 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+fn s115_message_summary(message: &async_nats::Message) -> Value {
+    json!({
+        "subject": message.subject.as_str(),
+        "payload": String::from_utf8_lossy(&message.payload),
+        "has_reply": message.reply.is_some(),
+        "status": message.status.as_ref().map(|status| status.to_string()),
+    })
+}
+
+async fn s115_pause_delivery_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let _ = monitor_port;
+    let client = async_nats::ConnectOptions::new()
+        .name("s115-pause-delivery")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S115 client connects");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "S115".to_owned(),
+            subjects: vec!["s115.in.>".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S115 create stream");
+    let mut push_sub = client
+        .subscribe("s115.deliver")
+        .await
+        .expect("official async-nats S115 push subscriber");
+    client
+        .flush()
+        .await
+        .expect("official async-nats S115 flush");
+    stream
+        .create_consumer(async_nats::jetstream::consumer::push::Config {
+            durable_name: Some("P1".to_owned()),
+            deliver_subject: "s115.deliver".to_owned(),
+            filter_subject: "s115.in.push".to_owned(),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S115 create push consumer");
+    stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("C1".to_owned()),
+            filter_subject: "s115.in.pull".to_owned(),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S115 create pull consumer");
+
+    let pause_until = (time::OffsetDateTime::now_utc() + time::Duration::milliseconds(1200))
+        .format(&time::format_description::well_known::Rfc3339)
+        .expect("S115 pause_until format");
+    let pause_payload = json!({"pause_until": pause_until}).to_string();
+    let push_pause = s114_pause_outcome(&client, "S115", "P1", &pause_payload).await;
+    let pull_pause = s114_pause_outcome(&client, "S115", "C1", &pause_payload).await;
+
+    client
+        .publish("s115.in.push", Bytes::from_static(b"push-one"))
+        .await
+        .expect("official async-nats S115 publish push");
+    client
+        .publish("s115.in.pull", Bytes::from_static(b"pull-one"))
+        .await
+        .expect("official async-nats S115 publish pull");
+    client
+        .flush()
+        .await
+        .expect("official async-nats S115 flush");
+
+    let inbox = client.new_inbox();
+    let mut pull_sub = client
+        .subscribe(inbox.clone())
+        .await
+        .expect("official async-nats S115 pull reply subscriber");
+    client
+        .flush()
+        .await
+        .expect("official async-nats S115 flush");
+    client
+        .publish_with_reply(
+            "$JS.API.CONSUMER.MSG.NEXT.S115.C1",
+            inbox,
+            Bytes::from_static(br#"{"batch":1,"expires":3000000000}"#),
+        )
+        .await
+        .expect("official async-nats S115 pull request");
+    client
+        .flush()
+        .await
+        .expect("official async-nats S115 flush");
+
+    let push_early = tokio::time::timeout(Duration::from_millis(150), push_sub.next())
+        .await
+        .is_ok_and(|message| message.is_some());
+    let pull_early = tokio::time::timeout(Duration::from_millis(150), pull_sub.next())
+        .await
+        .is_ok_and(|message| message.is_some());
+    let push_later = if push_early {
+        Value::Null
+    } else {
+        tokio::time::timeout(Duration::from_secs(4), push_sub.next())
+            .await
+            .ok()
+            .flatten()
+            .map(|message| s115_message_summary(&message))
+            .unwrap_or(Value::Null)
+    };
+    let pull_later = if pull_early {
+        Value::Null
+    } else {
+        tokio::time::timeout(Duration::from_secs(4), pull_sub.next())
+            .await
+            .ok()
+            .flatten()
+            .map(|message| s115_message_summary(&message))
+            .unwrap_or(Value::Null)
+    };
+    vec![json!({
+        "push_paused": push_pause["paused"],
+        "pull_paused": pull_pause["paused"],
+        "push_early_received": push_early,
+        "pull_early_received": pull_early,
+        "push_later": push_later,
+        "pull_later": pull_later,
+    })]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn consumer_pause_suppresses_then_resumes_delivery_matches_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-pause-delivery-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S115 pause delivery server");
+    let candidate_events = s115_pause_delivery_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    let event = &candidate_events[0];
+    assert_eq!(event["push_paused"], json!(true));
+    assert_eq!(event["pull_paused"], json!(true));
+    assert_eq!(event["push_early_received"], json!(false));
+    assert_eq!(event["pull_early_received"], json!(false));
+    assert_eq!(event["push_later"]["subject"], json!("s115.in.push"));
+    assert_eq!(event["push_later"]["payload"], json!("push-one"));
+    assert_eq!(event["push_later"]["has_reply"], json!(true));
+    assert_eq!(event["pull_later"]["subject"], json!("s115.in.pull"));
+    assert_eq!(event["pull_later"]["payload"], json!("pull-one"));
+    assert_eq!(event["pull_later"]["has_reply"], json!(true));
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S115");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s115_pause_delivery_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate paused delivery suppression/resume differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S115 reference diff");
     }
     drop(reference_servers);
     let _ = std::fs::remove_dir_all(&root);

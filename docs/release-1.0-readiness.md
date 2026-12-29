@@ -1,8 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-29（Asia/Shanghai）
-评估基线：`nats-rs v0.477.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.478.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.478.0 状态更新：JetStream `CONSUMER.PAUSE` 交付抑制与到期恢复（S115）
+
+- **已实现**：`JsConsumer.pause_woken` + `js_consumer_is_paused`；push `js_push_deliver` 暂停直接返回；pull `js_consumer_next` 暂停时跳过 redelivery/new selection 并保留/注册 waiter；ticker `js_wake_unpaused_consumers` 在到期/恢复时唤醒 push，pull waiter 由周期服务恢复；pause API 更新后重置 wake 状态。
+- **验证**：新增 websocket 官方差分 `consumer_pause_suppresses_then_resumes_delivery_matches_reference_nats_server`（push P1 独立 deliver subject、pull C1；near-future pause；150ms 内两边无消息；到期后 push-one/pull-one 均恢复并保留 ack reply；1 event 与官方一致）；S114 回归通过；lib 76、WebSocket 80→81、总 519、ref 357/996（official 354 + raw3）、115 场景/575 图。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.478.0`（4,379,648 字节）。
+- **仍未达到 1.0**：仅单账户 memory stream、每类一个 consumer、近未来暂停到期恢复；未单独覆盖显式 resume 立即唤醒、长 pause、多消息/批量、ack_wait/heartbeat/flow control/rate limit/max_ack_pending 完整交互、no_wait/expires 竞争、断连/重订阅、update/delete/pause 并发、advisory/events、file store/集群/镜像/marker/API 412；其余 limits 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.477.0 状态更新：JetStream `CONSUMER.PAUSE` 请求、配置与 ConsumerInfo 投影（S114）
 

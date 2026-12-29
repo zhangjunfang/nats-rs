@@ -4,6 +4,10 @@
 `jsConsumerPauseRequest`、`JSApiConsumerPauseRequest`/`Response`，以及
 `server/consumer.go` 的 `initialInfo` paused 字段与 `updatePauseState`。
 
+> **后续状态**：v0.478.0 的 S115 已补齐暂停期间 push/pull 交付抑制与到期唤醒；
+> 本页第 7 节中"未实现交付抑制"是 v0.477.0 当时的历史边界，当前行为见
+> [S115-jetstream-consumer-pause-delivery.md](S115-jetstream-consumer-pause-delivery.md)。
+
 ## 上游行为
 
 - 仅在 `isJSONObjectOrArray(msg)` 时解析请求；空体、纯文本、`null` 等
@@ -29,8 +33,8 @@
   - 当 `now < pause_until` 时顶层 `paused:true` 与
     `pause_remaining`（duration 纳秒）；否则两者省略（omitempty）。
 - 上游交付循环在 paused 且未到期时停止发送（push/pull），到期后恢复并
-  signal waiter；**本 S114 只实现 API、配置更新与 Info 投影，未实现候选
-  交付抑制/定时恢复**，因此 paused 的候选 consumer 仍可继续交付。
+  signal waiter；S114（v0.477.0）只实现 API、配置更新与 Info 投影，当时未实现候选
+  交付抑制/定时恢复；该缺口已由 v0.478.0 S115 补齐。
 
 | 上游 | nats-rs |
 |---|---|
@@ -127,7 +131,7 @@ sequenceDiagram
             H-->>C: paused=now<deadline；pause_until；remaining（若 paused）
         end
     end
-    Note over C,O: 上游交付循环在暂停期间停止 push/pull；S114 未实现该部分
+    Note over C,O: 上游交付循环在暂停期间停止 push/pull；S114 当时未实现，S115 已补齐
 ```
 
 ## 5. 时序图：nats-rs
@@ -154,7 +158,7 @@ sequenceDiagram
         end
     end
     H-->>C: consumer_pause_response JSON
-    Note over C,O: 候选交付路径尚未检查 pause_until；S114 仅 API/Info 子集
+    Note over C,O: S114 时交付路径尚未检查 pause_until；S115 已补齐
 ```
 
 ## 6. 官方差分与结果
@@ -183,10 +187,10 @@ sequenceDiagram
 
 ## 7. 边界
 
-- **关键缺口**：未实现暂停期间 push/pull 交付抑制与到期自动唤醒；
-  paused 的候选 consumer 仍会交付。`notify`/pause advisory 事件、
+- **v0.477.0 当时关键缺口（v0.478.0 S115 已补齐交付抑制/到期唤醒）**：
+  S114 当时 paused 的候选 consumer 仍会交付；`notify`/pause advisory 事件、
   updatePauseState 定时器/恢复后 signal waiter、暂停与 ack_wait 重投递/
-  heartbeat/flow control 的交互均未实现。
+  heartbeat/flow control 的交互当时均未实现。当前交付行为见 S115。
 - 未覆盖 direct/pull/push 各类型在暂停状态下的实际 fetch/push 差分；
   本轮只验证 PAUSE 请求/响应与 ConsumerInfo 投影，不能视为完整暂停语义。
 - 未覆盖带时区/小数秒 pause_until 的精确格式、非法 time string 的完整 Go
