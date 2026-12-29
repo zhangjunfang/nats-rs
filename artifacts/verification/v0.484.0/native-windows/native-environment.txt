@@ -1,0 +1,18 @@
+native Windows; no WSL/Kiri
+date: 2026-12-30 Asia/Shanghai
+rustc: 
+rustc 1.101.0 (4fe83d837 2026-12-22)
+cargo: 
+cargo 1.101.0 (6b5fa4792 2026-12-16)
+official reference: nats-server v2.15.4 Windows exe SHA256 11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29
+candidate: nats-rs v0.484.0 (protocol target 2.15.4)
+official async-nats client: 0.53.0 with server_2_14 feature enabled for typed consumer.reset
+clean runtime TEMP/TMP: F:\DSH-code\.tmp\native-s126-runtime
+test command: NATS_RS_REFERENCE_BIN=... NATS_RS_CANDIDATE_BIN=F:\DSH-code\nats-rs\target\debug\nats-rs.exe cargo test --all-targets --locked -- --test-threads=2
+Rust total: 525 passed / 0 failed (lib76 auth6 core15 governance8 jetstream20 monitoring17 nkey5 ref288 tls3 websocket87 main0)
+reference differential: 363 passed / 0 failed, 1009 normalized events (official async-nats 360 + raw3)
+S121 push idle heartbeat: candidate and reference started JetStream memory servers. Official async-nats 0.53.0 created stream S121 (subjects s121.>), subscribed to the core deliver subject s121deliver, and created push consumer P1 with filter s121.in, explicit ACK and idle_heartbeat=250ms. The first heartbeat had status 100, empty payload, has_reply=false, Nats-Last-Consumer=0 and Nats-Last-Stream=0. Publishing one produced a delivery with payload one, stream seq1 and ACK reply; after ACK consumer info showed ack floor stream/consumer=1/1. The next heartbeat had status 100, empty payload, has_reply=false, Nats-Last-Consumer=1 and Nats-Last-Stream=1. One normalized event matched nats-server v2.15.4.
+S121 implementation: JsConsumer.next_push_heartbeat is initialized for push consumers with non-zero idle_heartbeat at creation. js_push_heartbeats runs from the 10ms maintenance ticker, resets the deadline, checks deliver-subject interest, and publishes NATS/1.0 100 Idle Heartbeat with Nats-Last-Consumer and Nats-Last-Stream headers, empty payload and no reply. js_push_deliver resets the deadline after any actual delivery.
+S121 boundary: only push consumer configured idle_heartbeat base behavior. Flow control is not implemented or covered ($JS.FC.*, Nats-Consumer-Stalled header, flow-control windows/acks, FC v2 half of js_ack_fc_v2). Not covered: further pull idle_heartbeat interactions, missed heartbeat/reconnect, pause/priority/rate limit interactions, multi-message heartbeat cadence details, heartbeat timer behavior after consumer delete/reset. Only single-account memory stream with one push consumer. Not covered: file storage, clusters/leaf/gateway, API 412, multi-account/tier, mirror/source, domain switching, dynamic reload, concurrency. Other JetStream limits, P0/Connz/TLS/JWT/operator/multi-account/slow-consumer gaps remain. Not full nats-server v2.15.4 1:1; 1.0 not reached.
+local build: cargo fmt --all --check passed; cargo clippy --all-targets --locked -- -D warnings passed; cargo build --release --locked passed; release binary nats-rs 0.484.0 size 4397056 bytes
+hosted CI: pending

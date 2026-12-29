@@ -3,6 +3,15 @@
 验证日期：2026-12-30（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.484.0（JetStream push consumer idle heartbeat，S121）
+
+- 代码：`JsConsumer.next_push_heartbeat`；创建时按 `idle_heartbeat` 初始化；维护 ticker 的 `js_push_heartbeats` 到期且 deliver subject 有订阅兴趣时发送 `NATS/1.0 100 Idle Heartbeat` + `Nats-Last-Consumer`/`Nats-Last-Stream`（空 payload、无 reply）；`js_push_deliver` 实际投递后重置定时器。
+- 测试：新增 websocket 官方差分 `push_idle_heartbeat_matches_reference_nats_server`（官方 async-nats 0.53.0 push `idle_heartbeat=250ms`，初始 0/0 心跳、publish/ACK 后 1/1 心跳；1 event 与官方一致）。
+- 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s126-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
+- 结果：库单元 76、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 87、main 0；总 **525 passed / 0 failed**；参考差分 **363 passed / 0 failed，1009 normalized events**（official async-nats 360 + raw3，S40–S325、S47–S121）。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.484.0`（4,397,056 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 边界：仅 push 基础 idle heartbeat；未实现 flow control（`$JS.FC.*`、`Nats-Consumer-Stalled`、FC 窗口/ACK、FC v2 flag 半边）；未覆盖 pull idle_heartbeat 更多交互、missed heartbeat、重连、暂停/priority/rate limit、多消息、删除/reset 定时器细节；仅单账户 memory 单个 push consumer；未覆盖 file store/集群/leaf/gateway/API 412/多账户/tier/mirror/source/域切换/动态重载/并发；其余缺口未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.483.1（S120/S110 测试稳定性补丁）
 
 - 代码：生产代码不变；测试稳定性修复：S120 初始消息发布间隔 100ms 保证时间戳递增；S110 `stream_info_subject_filter_deleted_details_matches_reference_nats_server` 等待官方 JetStream publish ack 后再删除 seq2。

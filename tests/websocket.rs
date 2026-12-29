@@ -19735,6 +19735,237 @@ async fn consumer_reset_boundaries_and_push_match_reference_nats_server() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+fn s121_message_summary(message: &async_nats::Message) -> Value {
+    let header = |name: &str| {
+        message
+            .headers
+            .as_ref()
+            .and_then(|headers| headers.get(name))
+            .map(|value| value.as_str().to_owned())
+    };
+    let stream_seq = message
+        .reply
+        .as_ref()
+        .and_then(|reply| reply.as_str().split('.').nth(5))
+        .and_then(|token| token.parse::<u64>().ok());
+    json!({
+        "subject": message.subject.as_str(),
+        "payload": String::from_utf8_lossy(&message.payload),
+        "has_reply": message.reply.is_some(),
+        "stream_seq": stream_seq,
+        "status": message.status.as_ref().map(|status| status.to_string()),
+        "description": message.description,
+        "last_consumer": header("Nats-Last-Consumer"),
+        "last_stream": header("Nats-Last-Stream"),
+    })
+}
+
+async fn s121_next_message(subscriber: &mut async_nats::Subscriber) -> async_nats::Message {
+    tokio::time::timeout(Duration::from_secs(3), subscriber.next())
+        .await
+        .expect("official async-nats S121 message timed out")
+        .expect("official async-nats S121 subscriber ended")
+}
+
+async fn s121_push_heartbeat_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let _ = monitor_port;
+    let client = async_nats::ConnectOptions::new()
+        .name("s121-push-heartbeat")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S121 client connects");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "S121".to_owned(),
+            subjects: vec!["s121.>".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S121 create stream");
+    let mut heartbeat_sub = client
+        .subscribe("s121deliver")
+        .await
+        .expect("official async-nats S121 heartbeat subscriber");
+    client
+        .flush()
+        .await
+        .expect("official async-nats S121 flush");
+    let _p1 = stream
+        .create_consumer(async_nats::jetstream::consumer::push::Config {
+            durable_name: Some("P1".to_owned()),
+            deliver_subject: "s121deliver".to_owned(),
+            filter_subject: "s121.in".to_owned(),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            idle_heartbeat: Duration::from_millis(250),
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S121 create push consumer");
+    let first_heartbeat = s121_next_message(&mut heartbeat_sub).await;
+    let first_heartbeat_summary = s121_message_summary(&first_heartbeat);
+    let initial_info = s119_consumer_info(&client, "S121", "P1").await;
+
+    jetstream
+        .publish("s121.in", Bytes::from_static(b"one"))
+        .await
+        .expect("official async-nats S121 publish request")
+        .await
+        .expect("official async-nats S121 publish ack");
+    let mut delivery = None;
+    for _ in 0..8 {
+        let message = s121_next_message(&mut heartbeat_sub).await;
+        if message.payload.as_ref() == b"one" {
+            delivery = Some(message);
+            break;
+        }
+    }
+    let delivery = delivery.expect("official async-nats S121 delivery");
+    let delivery_summary = s121_message_summary(&delivery);
+    let reply = delivery
+        .reply
+        .expect("official async-nats S121 delivery ACK reply");
+    client
+        .publish(reply, Bytes::new())
+        .await
+        .expect("official async-nats S121 ACK publish");
+    client
+        .flush()
+        .await
+        .expect("official async-nats S121 ACK flush");
+    let info_after_ack = s119_wait_ack_floor(&client, "S121", "P1", 1).await;
+    let mut heartbeat_after_ack = None;
+    for _ in 0..8 {
+        let message = s121_next_message(&mut heartbeat_sub).await;
+        let is_heartbeat = message
+            .status
+            .as_ref()
+            .is_some_and(|status| *status == 100u16);
+        let last_stream = message
+            .headers
+            .as_ref()
+            .and_then(|headers| headers.get("Nats-Last-Stream"))
+            .is_some_and(|value| value.as_str() == "1");
+        if is_heartbeat && last_stream {
+            heartbeat_after_ack = Some(s121_message_summary(&message));
+            break;
+        }
+    }
+    let heartbeat_after_ack =
+        heartbeat_after_ack.expect("official async-nats S121 heartbeat after ack");
+    vec![json!({
+        "case": "push_idle_heartbeat",
+        "first_heartbeat": first_heartbeat_summary,
+        "initial_info": initial_info,
+        "delivery": delivery_summary,
+        "info_after_ack": info_after_ack,
+        "heartbeat_after_ack": heartbeat_after_ack,
+    })]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn push_idle_heartbeat_matches_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-push-heartbeat-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S121 push heartbeat server");
+    let candidate_events = s121_push_heartbeat_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    assert_eq!(candidate_events.len(), 1, "S121 event count");
+    let event = &candidate_events[0];
+    assert_eq!(event["first_heartbeat"]["subject"], json!("s121deliver"));
+    assert_eq!(event["first_heartbeat"]["payload"], json!(""));
+    assert_eq!(event["first_heartbeat"]["has_reply"], json!(false));
+    assert_eq!(event["first_heartbeat"]["last_consumer"], json!("0"));
+    assert_eq!(event["first_heartbeat"]["last_stream"], json!("0"));
+    assert_eq!(event["initial_info"]["num_pending"], json!(0));
+    assert_eq!(event["delivery"]["payload"], json!("one"));
+    assert_eq!(event["delivery"]["stream_seq"], json!(1));
+    assert_eq!(event["delivery"]["has_reply"], json!(true));
+    assert_eq!(event["info_after_ack"]["ack_floor_stream_seq"], json!(1));
+    assert_eq!(event["info_after_ack"]["ack_floor_consumer_seq"], json!(1));
+    assert_eq!(event["heartbeat_after_ack"]["payload"], json!(""));
+    assert_eq!(event["heartbeat_after_ack"]["has_reply"], json!(false));
+    assert_eq!(event["heartbeat_after_ack"]["last_consumer"], json!("1"));
+    assert_eq!(event["heartbeat_after_ack"]["last_stream"], json!("1"));
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S121");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s121_push_heartbeat_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate push heartbeat behavior differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S121 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s80_slow_consumer_log_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let mut events = Vec::new();
     let slow_stream = s68_slow_client(tcp_port, "s80-slow").await;

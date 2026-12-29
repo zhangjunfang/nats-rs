@@ -949,6 +949,7 @@ impl State {
                             pending,
                             waiting_count: 0,
                             pause_woken,
+                            next_push_heartbeat: None,
                             inactive_since: tokio::time::Instant::now(),
                             rate_tokens: saved.rate_tokens,
                             rate_last_refill: saved
@@ -1373,6 +1374,8 @@ struct JsConsumer {
     pending: BTreeMap<u64, JsPending>,
     waiting_count: usize,
     pause_woken: bool,
+    /// Next push consumer idle heartbeat deadline for `idle_heartbeat`.
+    next_push_heartbeat: Option<tokio::time::Instant>,
     inactive_since: tokio::time::Instant,
     rate_tokens: Option<f64>,
     rate_last_refill: tokio::time::Instant,
@@ -6856,6 +6859,54 @@ fn js_send_pull_waiters_heartbeats(state: &mut State) {
     }
 }
 
+fn js_consumer_idle_heartbeat(config: &Value) -> Duration {
+    Duration::from_nanos(
+        config
+            .get("idle_heartbeat")
+            .and_then(Value::as_u64)
+            .unwrap_or(0),
+    )
+}
+
+fn js_push_heartbeats(state: &mut State) {
+    let now = tokio::time::Instant::now();
+    let mut due = Vec::new();
+    for stream in state.js_streams.values_mut() {
+        for consumer in stream.consumers.values_mut() {
+            let Some(deliver_subject) = consumer
+                .config
+                .get("deliver_subject")
+                .and_then(Value::as_str)
+            else {
+                continue;
+            };
+            let heartbeat = js_consumer_idle_heartbeat(&consumer.config);
+            if heartbeat.is_zero() {
+                continue;
+            }
+            let deliver_subject = deliver_subject.to_owned();
+            let next = *consumer.next_push_heartbeat.get_or_insert(now + heartbeat);
+            if now >= next {
+                due.push((
+                    deliver_subject,
+                    consumer.delivered_consumer_seq,
+                    consumer.delivered_stream_seq,
+                ));
+                consumer.next_push_heartbeat = Some(now + heartbeat);
+            }
+        }
+    }
+    for (deliver_subject, last_consumer, last_stream) in due {
+        if !js_has_delivery_interest(state, &deliver_subject) {
+            continue;
+        }
+        let header = format!(
+            "NATS/1.0 100 Idle Heartbeat\r\nNats-Last-Consumer: {last_consumer}\r\nNats-Last-Stream: {last_stream}\r\n\r\n"
+        );
+        state.publish_internal_reply(&deliver_subject, None, Some(header.as_bytes()), b"");
+    }
+}
+
 fn js_delivery_parts(message: &JsMessage, headers_only: bool) -> (Option<Vec<u8>>, Vec<u8>) {
     if !headers_only {
         return (message.headers.clone(), message.data.clone());
@@ -6916,6 +6967,7 @@ async fn js_push_maintenance_loop(shared: Arc<ServerShared>, mut shutdown: watch
                     js_service_pull_waiters_for_stream(&mut state, &stream_name);
                 }
                 js_send_pull_waiters_heartbeats(&mut state);
+                js_push_heartbeats(&mut state);
                 js_push_rate_wake(&mut state);
                 let inactive_removed = js_expire_inactive_consumers(&mut state);
                 let file_delivery_changed =
@@ -7582,6 +7634,7 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
         let (headers, data) = js_delivery_parts(&message, headers_only);
         deliveries.push((message.subject, headers, ack_subject, data));
     }
+    let delivered_any = !deliveries.is_empty();
     for (original_subject, headers, ack_subject, data) in deliveries {
         state.deliver_js_message(
             &deliver_subject,
@@ -7590,6 +7643,17 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
             headers.as_deref(),
             &data,
         );
+    }
+    if delivered_any
+        && let Some(consumer) = state
+            .js_streams
+            .get_mut(stream_name)
+            .and_then(|stream| stream.consumers.get_mut(consumer_name))
+    {
+        let heartbeat = js_consumer_idle_heartbeat(&consumer.config);
+        if !heartbeat.is_zero() {
+            consumer.next_push_heartbeat = Some(tokio::time::Instant::now() + heartbeat);
+        }
     }
 }
 
@@ -9358,6 +9422,10 @@ fn handle_js_api(
             .unwrap_or(1_048_576.0);
         let pause_woken = !js_pause_deadline(&config)
             .is_some_and(|deadline| time::OffsetDateTime::now_utc() < deadline);
+        let idle_heartbeat = js_consumer_idle_heartbeat(&config);
+        let next_push_heartbeat = (config.get("deliver_subject").is_some()
+            && !idle_heartbeat.is_zero())
+        .then(|| tokio::time::Instant::now() + idle_heartbeat);
         let consumer = JsConsumer {
             name: consumer_name.clone(),
             config,
@@ -9376,6 +9444,7 @@ fn handle_js_api(
             pending: BTreeMap::new(),
             waiting_count: 0,
             pause_woken,
+            next_push_heartbeat,
             inactive_since: tokio::time::Instant::now(),
             rate_tokens: None,
             rate_last_refill: tokio::time::Instant::now(),
