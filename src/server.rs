@@ -9391,6 +9391,91 @@ fn handle_js_api(
         stream.consumers.insert(consumer_name, consumer);
         return Some(response.to_string().into_bytes());
     }
+    if let Some(consumer_rest) = rest.strip_prefix("CONSUMER.RESET.") {
+        let (stream_name, consumer_name) = consumer_rest.split_once('.')?;
+        let exists = state
+            .js_streams
+            .get(stream_name)
+            .is_some_and(|stream| stream.consumers.contains_key(consumer_name));
+        if !exists {
+            return None;
+        }
+        let requested = match js_parse_consumer_reset_request(payload) {
+            Ok(seq) => seq,
+            Err((code, err_code, description)) => {
+                return Some(js_consumer_reset_error(code, err_code, &description));
+            }
+        };
+        let reset_seq = {
+            let stream = state.js_streams.get(stream_name)?;
+            let consumer = stream.consumers.get(consumer_name)?;
+            match js_consumer_reset_sequence(stream, consumer, requested) {
+                Ok(seq) => seq,
+                Err(reason) => {
+                    return Some(js_consumer_reset_error(
+                        400,
+                        10204,
+                        &format!("invalid reset: {reason}"),
+                    ));
+                }
+            }
+        };
+        let (last_per_subject, reset_skip_list) = {
+            let stream = state.js_streams.get(stream_name)?;
+            let consumer = stream.consumers.get(consumer_name)?;
+            let last_per_subject = consumer
+                .config
+                .get("deliver_policy")
+                .and_then(Value::as_str)
+                == Some("last_per_subject");
+            let seqs = if last_per_subject {
+                let mut latest_per_subject: BTreeMap<&str, u64> = BTreeMap::new();
+                for message in stream.messages.values() {
+                    if js_subject_matches_filters(&message.subject, &consumer.filter_subjects) {
+                        latest_per_subject.insert(message.subject.as_str(), message.seq);
+                    }
+                }
+                let mut seqs: Vec<u64> = latest_per_subject
+                    .into_values()
+                    .filter(|seq| *seq >= reset_seq)
+                    .collect();
+                seqs.sort_unstable();
+                seqs
+            } else {
+                Vec::new()
+            };
+            (last_per_subject, seqs)
+        };
+        {
+            let stream = state.js_streams.get_mut(stream_name)?;
+            let consumer = stream.consumers.get_mut(consumer_name)?;
+            consumer.pending.clear();
+            consumer.next_seq = reset_seq;
+            consumer.delivered_stream_seq = reset_seq.saturating_sub(1);
+            consumer.delivered_consumer_seq = 0;
+            consumer.ack_floor_stream_seq = reset_seq.saturating_sub(1);
+            consumer.ack_floor_consumer_seq = 0;
+            consumer.last_active = None;
+            consumer.ack_last_active = None;
+            consumer.skip_list.clear();
+            consumer.skip_resume = 0;
+            if last_per_subject {
+                consumer.skip_resume = reset_skip_list.last().copied().unwrap_or(0);
+                consumer.skip_list = reset_skip_list;
+            }
+        }
+        let response = {
+            let stream = state.js_streams.get(stream_name)?;
+            let consumer = stream.consumers.get(consumer_name)?;
+            let mut response =
+                js_consumer_json(stream, stream_name, consumer, "consumer_reset_response");
+            response["reset_seq"] = serde_json::json!(reset_seq);
+            response
+        };
+        js_push_deliver(state, stream_name, consumer_name);
+        js_service_pull_waiters_for_stream(state, stream_name);
+        return Some(response.to_string().into_bytes());
+    }
     if let Some(consumer_rest) = rest.strip_prefix("CONSUMER.INFO.") {
         if !js_is_empty_request(payload) {
             return Some(js_error(
@@ -10796,6 +10881,114 @@ fn js_consumer_pause_error(code: i64, err_code: i64, description: &str) -> Vec<u
     })
     .to_string()
     .into_bytes()
+}
+
+fn js_parse_consumer_reset_request(payload: &[u8]) -> Result<u64, (i64, i64, String)> {
+    if payload.is_empty() {
+        return Ok(0);
+    }
+    let value: Value = match serde_json::from_slice(payload) {
+        Ok(value) => value,
+        Err(error) => {
+            let detail = js_go_json_syntax_error_detail(payload, &error)
+                .unwrap_or_else(|| "invalid JSON".to_owned());
+            return Err((400, 10025, format!("invalid JSON: {detail}")));
+        }
+    };
+    match value {
+        Value::Null => Ok(0),
+        Value::Object(map) => match map.get("seq") {
+            None | Some(Value::Null) => Ok(0),
+            Some(Value::Number(number)) => number.as_u64().ok_or_else(|| {
+                (
+                    400,
+                    10025,
+                    format!(
+                        "invalid JSON: json: cannot unmarshal number {number} into Go struct field JSApiConsumerResetRequest.seq of type uint64"
+                    ),
+                )
+            }),
+            Some(other) => Err((
+                400,
+                10025,
+                format!(
+                    "invalid JSON: json: cannot unmarshal {} into Go struct field JSApiConsumerResetRequest.seq of type uint64",
+                    js_json_go_kind(other)
+                ),
+            )),
+        },
+        other => Err((
+            400,
+            10025,
+            format!(
+                "invalid JSON: json: cannot unmarshal {} into Go value of type server.JSApiConsumerResetRequest",
+                js_json_go_kind(&other)
+            ),
+        )),
+    }
+}
+
+fn js_consumer_reset_error(code: i64, err_code: i64, description: &str) -> Vec<u8> {
+    serde_json::json!({
+        "type": "io.nats.jetstream.api.v1.consumer_reset_response",
+        "error": {
+            "code": code,
+            "err_code": err_code,
+            "description": description,
+        },
+        "reset_seq": 0,
+    })
+    .to_string()
+    .into_bytes()
+}
+
+fn js_consumer_reset_sequence(
+    stream: &JsStream,
+    consumer: &JsConsumer,
+    requested: u64,
+) -> Result<u64, &'static str> {
+    let mut seq = if requested == 0 {
+        consumer.ack_floor_stream_seq.saturating_add(1)
+    } else {
+        let policy = consumer
+            .config
+            .get("deliver_policy")
+            .and_then(Value::as_str)
+            .unwrap_or("all");
+        match policy {
+            "all" => requested,
+            "by_start_sequence" => {
+                let opt_start_seq = consumer
+                    .config
+                    .get("opt_start_seq")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0);
+                if requested < opt_start_seq {
+                    return Err("below start seq");
+                }
+                requested
+            }
+            "by_start_time" => {
+                let Some(opt_start_time) = consumer
+                    .config
+                    .get("opt_start_time")
+                    .and_then(Value::as_str)
+                else {
+                    return Err("not allowed");
+                };
+                let nseq = js_msg_get_start_sequence(stream, opt_start_time);
+                if requested < nseq {
+                    return Err("below start time");
+                }
+                requested
+            }
+            _ => return Err("not allowed"),
+        }
+    };
+    if seq == 0 {
+        seq = 1;
+    }
+    Ok(seq)
 }
 
 fn js_is_empty_request(payload: &[u8]) -> bool {

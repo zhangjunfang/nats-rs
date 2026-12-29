@@ -18821,6 +18821,534 @@ async fn ack_v2_subject_and_ack_processing_match_reference_nats_server() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+async fn s119_consumer_info(client: &async_nats::Client, stream: &str, consumer: &str) -> Value {
+    let response = client
+        .request(
+            format!("$JS.API.CONSUMER.INFO.{stream}.{consumer}"),
+            Bytes::new(),
+        )
+        .await
+        .expect("official async-nats S119 consumer info");
+    let value: Value = serde_json::from_slice(&response.payload)
+        .expect("official async-nats S119 consumer info JSON");
+    json!({
+        "type": value["type"],
+        "name": value["name"],
+        "delivered_stream_seq": value["delivered"]["stream_seq"],
+        "delivered_consumer_seq": value["delivered"]["consumer_seq"],
+        "ack_floor_stream_seq": value["ack_floor"]["stream_seq"],
+        "ack_floor_consumer_seq": value["ack_floor"]["consumer_seq"],
+        "num_pending": value["num_pending"],
+        "num_ack_pending": value["num_ack_pending"],
+        "num_waiting": value["num_waiting"],
+    })
+}
+
+async fn s119_wait_ack_floor(
+    client: &async_nats::Client,
+    stream: &str,
+    consumer: &str,
+    expected: u64,
+) -> Value {
+    let mut info = s119_consumer_info(client, stream, consumer).await;
+    for _ in 0..80 {
+        if info["ack_floor_stream_seq"] == json!(expected) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+        info = s119_consumer_info(client, stream, consumer).await;
+    }
+    info
+}
+
+async fn s119_pull_one(client: &async_nats::Client, stream: &str, consumer: &str) -> Value {
+    let inbox = client.new_inbox();
+    let mut reply_sub = client
+        .subscribe(inbox.clone())
+        .await
+        .expect("official async-nats S119 pull reply subscriber");
+    client
+        .flush()
+        .await
+        .expect("official async-nats S119 pull flush");
+    client
+        .publish_with_reply(
+            format!("$JS.API.CONSUMER.MSG.NEXT.{stream}.{consumer}"),
+            inbox,
+            Bytes::from_static(br#"{"batch":1,"expires":3000000000}"#),
+        )
+        .await
+        .expect("official async-nats S119 pull request");
+    client
+        .flush()
+        .await
+        .expect("official async-nats S119 pull request flush");
+    let message = tokio::time::timeout(Duration::from_secs(3), reply_sub.next())
+        .await
+        .expect("official async-nats S119 pull delivery timed out")
+        .expect("official async-nats S119 pull subscriber ended");
+    let reply = message
+        .reply
+        .expect("official async-nats S119 pull ACK reply");
+    let tokens: Vec<&str> = reply.as_str().split('.').collect();
+    let stream_seq = tokens.get(5).and_then(|token| token.parse::<u64>().ok());
+    let payload = String::from_utf8_lossy(&message.payload).to_string();
+    client
+        .publish(reply, Bytes::new())
+        .await
+        .expect("official async-nats S119 pull ACK publish");
+    client
+        .flush()
+        .await
+        .expect("official async-nats S119 pull ACK flush");
+    json!({"payload": payload, "stream_seq": stream_seq})
+}
+
+async fn s119_reset_raw(
+    client: &async_nats::Client,
+    stream: &str,
+    consumer: &str,
+    payload: &str,
+) -> Value {
+    let response = client
+        .request(
+            format!("$JS.API.CONSUMER.RESET.{stream}.{consumer}"),
+            Bytes::copy_from_slice(payload.as_bytes()),
+        )
+        .await
+        .expect("official async-nats S119 raw reset request");
+    let value: Value =
+        serde_json::from_slice(&response.payload).expect("official async-nats S119 reset JSON");
+    json!({
+        "type": value["type"],
+        "error": value["error"],
+        "error_present": value.get("error").is_some(),
+        "reset_seq": value["reset_seq"],
+        "delivered_stream_seq": value["delivered"]["stream_seq"],
+        "delivered_consumer_seq": value["delivered"]["consumer_seq"],
+        "ack_floor_stream_seq": value["ack_floor"]["stream_seq"],
+        "ack_floor_consumer_seq": value["ack_floor"]["consumer_seq"],
+        "num_pending": value["num_pending"],
+        "num_ack_pending": value["num_ack_pending"],
+    })
+}
+
+async fn s119_reset_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let _ = monitor_port;
+    let client = async_nats::ConnectOptions::new()
+        .name("s119-consumer-reset")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S119 client connects");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "S119".to_owned(),
+            subjects: vec!["s119.>".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S119 create stream");
+    for payload in [b"one".as_slice(), b"two".as_slice(), b"three".as_slice()] {
+        jetstream
+            .publish("s119.in", payload.to_vec().into())
+            .await
+            .expect("official async-nats S119 publish request")
+            .await
+            .expect("official async-nats S119 publish ack");
+    }
+    let mut c1 = stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("C1".to_owned()),
+            filter_subject: "s119.in".to_owned(),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S119 create C1");
+    let first_pull = s119_pull_one(&client, "S119", "C1").await;
+    let info_after_first_ack = s119_wait_ack_floor(&client, "S119", "C1", 1).await;
+    let reset_two = c1
+        .reset(Some(2))
+        .await
+        .expect("official async-nats S119 typed reset seq 2");
+    let info_after_reset_two = s119_consumer_info(&client, "S119", "C1").await;
+    let second_pull = s119_pull_one(&client, "S119", "C1").await;
+    let info_after_second_ack = s119_wait_ack_floor(&client, "S119", "C1", 2).await;
+    let reset_floor = c1
+        .reset(None)
+        .await
+        .expect("official async-nats S119 typed reset to ack floor");
+    let info_after_reset_floor = s119_consumer_info(&client, "S119", "C1").await;
+    let third_pull = s119_pull_one(&client, "S119", "C1").await;
+    let info_after_third_ack = s119_wait_ack_floor(&client, "S119", "C1", 3).await;
+    let reset_flow = json!({
+        "case": "reset_flow",
+        "first_pull": first_pull,
+        "info_after_first_ack": info_after_first_ack,
+        "typed_reset_two_seq": reset_two.reset_seq,
+        "info_after_reset_two": info_after_reset_two,
+        "second_pull": second_pull,
+        "info_after_second_ack": info_after_second_ack,
+        "typed_reset_floor_seq": reset_floor.reset_seq,
+        "info_after_reset_floor": info_after_reset_floor,
+        "third_pull": third_pull,
+        "info_after_third_ack": info_after_third_ack,
+    });
+
+    let _c2 = stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("C2".to_owned()),
+            filter_subject: "s119.in".to_owned(),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            deliver_policy: async_nats::jetstream::consumer::DeliverPolicy::ByStartSequence {
+                start_sequence: 2,
+            },
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S119 create C2");
+    let below_start = s119_reset_raw(&client, "S119", "C2", r#"{"seq":1}"#).await;
+    let exact_start = s119_reset_raw(&client, "S119", "C2", r#"{"seq":2}"#).await;
+    let _c3 = stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("C3".to_owned()),
+            filter_subject: "s119.in".to_owned(),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            deliver_policy: async_nats::jetstream::consumer::DeliverPolicy::New,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S119 create C3");
+    let not_allowed = s119_reset_raw(&client, "S119", "C3", r#"{"seq":2}"#).await;
+    let policy_errors = json!({
+        "case": "policy_errors",
+        "below_start_seq": below_start,
+        "exact_start_seq": exact_start,
+        "new_policy_not_allowed": not_allowed,
+    });
+
+    for (subject, payload) in [
+        ("s119.per.a", b"a1".as_slice()),
+        ("s119.per.b", b"b1".as_slice()),
+        ("s119.per.a", b"a2".as_slice()),
+        ("s119.per.b", b"b2".as_slice()),
+    ] {
+        jetstream
+            .publish(subject, payload.to_vec().into())
+            .await
+            .expect("official async-nats S119 last-per-subject publish request")
+            .await
+            .expect("official async-nats S119 last-per-subject publish ack");
+    }
+    let mut l1 = stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("L1".to_owned()),
+            filter_subject: "s119.per.>".to_owned(),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            deliver_policy: async_nats::jetstream::consumer::DeliverPolicy::LastPerSubject,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S119 create L1");
+    let initial_info = s119_consumer_info(&client, "S119", "L1").await;
+    let first_pull = s119_pull_one(&client, "S119", "L1").await;
+    let info_after_first_ack = s119_wait_ack_floor(&client, "S119", "L1", 6).await;
+    let l1_not_allowed = s119_reset_raw(&client, "S119", "L1", r#"{"seq":1}"#).await;
+    let reset_floor_one = l1
+        .reset(None)
+        .await
+        .expect("official async-nats S119 typed L1 reset to ack floor");
+    let info_after_reset_floor_one = s119_consumer_info(&client, "S119", "L1").await;
+    let second_pull = s119_pull_one(&client, "S119", "L1").await;
+    let info_after_second_ack = s119_wait_ack_floor(&client, "S119", "L1", 7).await;
+    let reset_floor_two = l1
+        .reset(None)
+        .await
+        .expect("official async-nats S119 typed L1 second floor reset");
+    let info_after_reset_floor_two = s119_consumer_info(&client, "S119", "L1").await;
+    let last_per_subject = json!({
+        "case": "last_per_subject",
+        "initial_info": initial_info,
+        "first_pull": first_pull,
+        "info_after_first_ack": info_after_first_ack,
+        "raw_reset_one_not_allowed": l1_not_allowed,
+        "reset_floor_one_seq": reset_floor_one.reset_seq,
+        "info_after_reset_floor_one": info_after_reset_floor_one,
+        "second_pull": second_pull,
+        "info_after_second_ack": info_after_second_ack,
+        "reset_floor_two_seq": reset_floor_two.reset_seq,
+        "info_after_reset_floor_two": info_after_reset_floor_two,
+    });
+    vec![reset_flow, policy_errors, last_per_subject]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn consumer_reset_and_delivery_state_match_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-consumer-reset-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S119 consumer reset server");
+    let candidate_events = s119_reset_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    assert_eq!(candidate_events.len(), 3, "S119 event count");
+    let reset_flow = &candidate_events[0];
+    assert_eq!(
+        reset_flow["first_pull"],
+        json!({"payload": "one", "stream_seq": 1})
+    );
+    assert_eq!(
+        reset_flow["info_after_first_ack"]["ack_floor_stream_seq"],
+        json!(1)
+    );
+    assert_eq!(
+        reset_flow["info_after_first_ack"]["ack_floor_consumer_seq"],
+        json!(1)
+    );
+    assert_eq!(reset_flow["typed_reset_two_seq"], json!(2));
+    assert_eq!(
+        reset_flow["info_after_reset_two"]["delivered_stream_seq"],
+        json!(1)
+    );
+    assert_eq!(
+        reset_flow["info_after_reset_two"]["delivered_consumer_seq"],
+        json!(0)
+    );
+    assert_eq!(
+        reset_flow["info_after_reset_two"]["ack_floor_stream_seq"],
+        json!(1)
+    );
+    assert_eq!(
+        reset_flow["info_after_reset_two"]["ack_floor_consumer_seq"],
+        json!(0)
+    );
+    assert_eq!(reset_flow["info_after_reset_two"]["num_pending"], json!(2));
+    assert_eq!(
+        reset_flow["second_pull"],
+        json!({"payload": "two", "stream_seq": 2})
+    );
+    assert_eq!(
+        reset_flow["info_after_second_ack"]["ack_floor_stream_seq"],
+        json!(2)
+    );
+    assert_eq!(
+        reset_flow["info_after_second_ack"]["ack_floor_consumer_seq"],
+        json!(1)
+    );
+    assert_eq!(reset_flow["typed_reset_floor_seq"], json!(3));
+    assert_eq!(
+        reset_flow["info_after_reset_floor"]["delivered_stream_seq"],
+        json!(2)
+    );
+    assert_eq!(
+        reset_flow["info_after_reset_floor"]["delivered_consumer_seq"],
+        json!(0)
+    );
+    assert_eq!(
+        reset_flow["info_after_reset_floor"]["ack_floor_stream_seq"],
+        json!(2)
+    );
+    assert_eq!(
+        reset_flow["info_after_reset_floor"]["num_pending"],
+        json!(1)
+    );
+    assert_eq!(
+        reset_flow["third_pull"],
+        json!({"payload": "three", "stream_seq": 3})
+    );
+    assert_eq!(
+        reset_flow["info_after_third_ack"]["ack_floor_stream_seq"],
+        json!(3)
+    );
+    assert_eq!(reset_flow["info_after_third_ack"]["num_pending"], json!(0));
+
+    let policy_errors = &candidate_events[1];
+    for field in ["below_start_seq", "new_policy_not_allowed"] {
+        assert_eq!(
+            policy_errors[field]["type"],
+            json!("io.nats.jetstream.api.v1.consumer_reset_response"),
+            "S119 {field}"
+        );
+        assert_eq!(policy_errors[field]["error_present"], json!(true));
+        assert_eq!(policy_errors[field]["error"]["code"], json!(400));
+        assert_eq!(policy_errors[field]["error"]["err_code"], json!(10204));
+        assert_eq!(policy_errors[field]["reset_seq"], json!(0));
+    }
+    assert_eq!(
+        policy_errors["below_start_seq"]["error"]["description"],
+        json!("invalid reset: below start seq")
+    );
+    assert_eq!(
+        policy_errors["new_policy_not_allowed"]["error"]["description"],
+        json!("invalid reset: not allowed")
+    );
+    assert_eq!(
+        policy_errors["exact_start_seq"]["error_present"],
+        json!(false)
+    );
+    assert_eq!(policy_errors["exact_start_seq"]["reset_seq"], json!(2));
+
+    let last_per_subject = &candidate_events[2];
+    assert_eq!(last_per_subject["initial_info"]["num_pending"], json!(2));
+    assert_eq!(
+        last_per_subject["first_pull"],
+        json!({"payload": "a2", "stream_seq": 6})
+    );
+    assert_eq!(
+        last_per_subject["raw_reset_one_not_allowed"]["type"],
+        json!("io.nats.jetstream.api.v1.consumer_reset_response")
+    );
+    assert_eq!(
+        last_per_subject["raw_reset_one_not_allowed"]["error_present"],
+        json!(true)
+    );
+    assert_eq!(
+        last_per_subject["raw_reset_one_not_allowed"]["error"]["err_code"],
+        json!(10204)
+    );
+    assert_eq!(
+        last_per_subject["raw_reset_one_not_allowed"]["error"]["description"],
+        json!("invalid reset: not allowed")
+    );
+    assert_eq!(
+        last_per_subject["raw_reset_one_not_allowed"]["reset_seq"],
+        json!(0)
+    );
+    assert_eq!(last_per_subject["reset_floor_one_seq"], json!(7));
+    assert_eq!(
+        last_per_subject["info_after_reset_floor_one"]["delivered_stream_seq"],
+        json!(6)
+    );
+    assert_eq!(
+        last_per_subject["info_after_reset_floor_one"]["delivered_consumer_seq"],
+        json!(0)
+    );
+    assert_eq!(
+        last_per_subject["info_after_reset_floor_one"]["ack_floor_stream_seq"],
+        json!(6)
+    );
+    assert_eq!(
+        last_per_subject["info_after_reset_floor_one"]["ack_floor_consumer_seq"],
+        json!(0)
+    );
+    assert_eq!(
+        last_per_subject["info_after_reset_floor_one"]["num_pending"],
+        json!(1)
+    );
+    assert_eq!(
+        last_per_subject["second_pull"],
+        json!({"payload": "b2", "stream_seq": 7})
+    );
+    assert_eq!(
+        last_per_subject["info_after_second_ack"]["ack_floor_stream_seq"],
+        json!(7)
+    );
+    assert_eq!(
+        last_per_subject["info_after_second_ack"]["ack_floor_consumer_seq"],
+        json!(1)
+    );
+    assert_eq!(
+        last_per_subject["info_after_second_ack"]["num_pending"],
+        json!(0)
+    );
+    assert_eq!(last_per_subject["reset_floor_two_seq"], json!(8));
+    assert_eq!(
+        last_per_subject["info_after_reset_floor_two"]["delivered_stream_seq"],
+        json!(7)
+    );
+    assert_eq!(
+        last_per_subject["info_after_reset_floor_two"]["delivered_consumer_seq"],
+        json!(0)
+    );
+    assert_eq!(
+        last_per_subject["info_after_reset_floor_two"]["ack_floor_stream_seq"],
+        json!(7)
+    );
+    assert_eq!(
+        last_per_subject["info_after_reset_floor_two"]["ack_floor_consumer_seq"],
+        json!(0)
+    );
+    assert_eq!(
+        last_per_subject["info_after_reset_floor_two"]["num_pending"],
+        json!(0)
+    );
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S119");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events = s119_reset_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate consumer reset behavior differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S119 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s80_slow_consumer_log_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let mut events = Vec::new();
     let slow_stream = s68_slow_client(tcp_port, "s80-slow").await;

@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.482.0] - 2026-12-30
+
+- **JetStream `CONSUMER.RESET` 重置交付状态（S119）**：`handle_js_api` 新增 `CONSUMER.RESET.<stream>.<consumer>` 分支；`js_parse_consumer_reset_request` 解析空体/`null`/`{}`/`{"seq":n}`（JSON/字段类型错误 400/10025）；`js_consumer_reset_sequence` 实现 seq 0→`ack_floor.stream_seq+1`、`deliver_policy=all` 总是允许、`by_start_sequence` 不得低于 `opt_start_seq`（否则 400/10204 `invalid reset: below start seq`）、`by_start_time` 不得低于 GetSeqFromTime（`below start time`）、其余策略 `not allowed`，最小 1。重置时清空 pending、next_seq=reset_seq、delivered/ack floor 按上游设置、清空 last_active；`last_per_subject` 重建“每 subject 最后一条”skip list 并只保留 >= reset_seq 项；返回 `consumer_reset_response` + ConsumerInfo + `reset_seq` 并唤醒 push/pull 投递。
+- **验证**：官方 async-nats 0.53.0 启用 `server_2_14`，使用 typed `consumer.reset(Some(2))`/`reset(None)`；新增 websocket 官方差分 `consumer_reset_and_delivery_state_match_reference_nats_server`，3 个聚合 events（reset_flow、policy_errors、last_per_subject）与官方 v2.15.4 全部一致。lib 保持 76、WebSocket 84→85、总 Rust **523 passed / 0 failed**；参考差分 **361 passed / 0 failed，1005 normalized events**（official async-nats 358 + raw3，S40–S325、S47–S119）；119 场景 / 595 图。证据 `artifacts/verification/v0.482.0/native-windows/`。本机 fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.482.0`（4,392,448 字节）。
+- **边界**：仅单账户 memory stream、pull consumer；未单独验证 push reset；未差分 by_start_time below start time、无效 JSON/类型错误、缺失 consumer 超时、null/{}/seq0 等价、扩展 JSON/负数/超大 seq/stream identity 响应头；未覆盖 pending redelivery/ack_wait/NAK、pause/priority/rate limit 交互、多 batch/并发 waiters、file store/集群/leaf/gateway/API 412/多账户/tier/mirror/source/域切换/动态重载/并发；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.481.0] - 2026-12-30
 
 - **JetStream ACK v2 回复主题与 v1/v2 ACK 解析（S118）**：`State` 在启动时缓存 `feature_flags.js_ack_fc_v2` 与 `jetstream_domain`；`ack_reply_subject` 在 flag 开启时生成 `$JS.ACK.<domain>.<accountHash>.<stream>.<consumer>.<delivered>.<streamSeq>.<consumerSeq>.<ts>.<pending>`（domain 空用 `_`；`js_account_hash` 实现上游 `getHashSize(account, 8)`：SHA-256 前 8 字节按 62 字符表取模，`$G` 为 `szMpdrwD`），默认 flag 保持 v1 9-token 主题；`js_ack_fields`/`js_ack`/`js_ack_inner` 按 `ackReplyInfo` 兼容解析恰好 9 token 的 v1 或 >=11 token 的 v2 主题，并把 stream/consumer/streamSeq 用于 pending、ack floor 与 workqueue 消息移除。

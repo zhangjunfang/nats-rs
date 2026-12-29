@@ -1,6 +1,6 @@
 [package]
 name = "nats-rs"
-version = "0.481.0"
+version = "0.482.0"
 edition = "2024"
 rust-version = "1.85"
 description = "A Rust implementation targeting NATS server 2.15.4 wire and business semantics"
@@ -37,7 +37,7 @@ time = { version = "0.3", features = ["formatting", "parsing"] }
 x509-parser = "0.16"
 
 [dev-dependencies]
-async-nats = { version = "0.53.0", default-features = false, features = ["ring", "jetstream", "nkeys", "server_2_10", "server_2_11", "server_2_12", "websockets"] }
+async-nats = { version = "0.53.0", default-features = false, features = ["ring", "jetstream", "nkeys", "server_2_10", "server_2_11", "server_2_12", "server_2_14", "websockets"] }
 futures-util = "0.3"
 rcgen = { version = "0.13", default-features = false, features = ["crypto", "pem", "ring"] }
 socket2 = "0.6"
