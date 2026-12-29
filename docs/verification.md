@@ -3,6 +3,15 @@
 验证日期：2026-12-30（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.486.0（JetStream flow control v2 subject，S123）
+
+- 代码：`js_push_flow_control_subject` 增加 ack_v2/domain（flag 开启时 `$JS.FC.<domain>.<accountHash>.<stream>.<consumer>.<4位base62>`，空 domain `_`；v1 保持）；`js_push_flow_deliver_account` 读取 State 的 flag/domain；`js_flow_control` 兼容 v1/v2 FC 解析。
+- 测试：新增 websocket 官方差分 `push_flow_control_v2_subject_matches_reference_nats_server`（flag+domain s123-domain、4×450,000 字节消息；FC v2 reply 前缀与 v2 ACK 前缀、FC 响应后 4 条交付/ACK floor 4/4；1 event 与官方一致）。
+- 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s128-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
+- 结果：库单元 76、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 89、main 0；总 **527 passed / 0 failed**；参考差分 **365 passed / 0 failed，1011 normalized events**（official async-nats 362 + raw3，S40–S325、S47–S123）。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.486.0`（4,403,712 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 边界：仅 flag 开启 + domain 非空 + 账户 `$G` 的 FC v2 与 v2 ACK 组合；未覆盖空 domain、其他账户哈希、ack_policy=flow_control、FC 响应 ACK/EOS、批量预选多消息精确窗口截断/多 FC 并发/window ramp、v1/v2 混合客户端、动态 flag 重载、missed heartbeat/重连/pause/priority/rate limit/多消费者/删除 reset 定时器/file store/集群/leaf/gateway/API 412/多账户/tier/mirror/source/域切换/并发；其余缺口未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.485.0（JetStream push flow control 与配置校验，S122）
 
 - 代码：`js_parse_consumer_config` 增加 heartbeat/flow-control 校验（10083/10088/10089/10108）；`JsConsumer` 新增 flow_control/flow_limit_bytes/flow_window_bytes/flow_pending_bytes/flow_fc_bytes/flow_fc_id；`js_push_flow_deliver_account` 按 deliver subject+ACK reply+headers+payload 累计并发送 FlowControl Request；`js_push_deliver` pbytes>maxpb 门控；`js_flow_control` 处理 `$JS.FC.` 响应并恢复；`js_push_heartbeats` 附加 Nats-Consumer-Stalled。

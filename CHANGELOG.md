@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.486.0] - 2026-12-30
+
+- **JetStream flow control v2 subject（S123）**：`js_push_flow_control_subject` 增加 `ack_v2`/`domain` 参数；`State.js_ack_format_v2` 开启时生成 `$JS.FC.<domain>.<accountHash>.<stream>.<consumer>.<4位base62>`（domain 空 `_`；`$G` 哈希 `szMpdrwD`），否则保持 v1 `$JS.FC.<stream>.<consumer>.<4位base62>`；`js_push_flow_deliver_account` 从 State 读取 flag/domain；`js_flow_control` 兼容 5-token v1 与 7-token v2 FC subject 解析；与既有 v2 ACK 共用同一 flag/domain。
+- **验证**：新增 websocket 官方差分 `push_flow_control_v2_subject_matches_reference_nats_server`：配置 `feature_flags.js_ack_fc_v2=true` + `jetstream.domain=s123-domain`；官方 async-nats push `P1`（flow_control=true、idle_heartbeat=250ms、explicit ACK）发布 4×450,000 字节消息；FC 请求 reply 前缀 `$JS.FC.s123-domain.szMpdrwD.S123.P1`、4 位 base62；第一条 delivery 的 ACK 为 v2 前缀 `$JS ACK s123-domain szMpdrwD S123 P1 1 1 1`；FC 响应后 4 条交付，ACK floor 4/4、num_pending=0、num_ack_pending=0；**1 个 normalized event** 与官方一致。lib 保持 76、WebSocket 88→89、总 Rust **527 passed / 0 failed**；参考差分 **365 passed / 0 failed，1011 normalized events**（official async-nats 362 + raw3，S40–S325、S47–S123）；123 场景 / 615 图。证据 `artifacts/verification/v0.486.0/native-windows/`。本机 fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.486.0`（4,403,712 字节）。
+- **边界**：仅验证 `js_ack_fc_v2=true` + domain 非空 + 账户 `$G` 下的 FC v2 reply 与 v2 ACK 组合；未覆盖 domain 为空（`_`）、其他账户哈希、ack_policy=flow_control（FC v2 响应 ACK/EOS）、批量预选多消息精确窗口截断/多 FC 并发/window ramp 到 32MB、v1/v2 混合客户端、动态 feature flag 重载、missed heartbeat/重连/pause/priority/rate limit/多消费者/删除 reset 定时器/file store/集群/leaf/gateway/API 412/多账户/tier/mirror/source/域切换/并发；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.485.0] - 2026-12-30
 
 - **JetStream push flow control 与配置校验（S122）**：`js_parse_consumer_config` 增加 push heartbeat >=100ms（400/10083）、flow control 需 heartbeat（400/10108）、pull heartbeat（400/10088）、pull flow control（400/10089）校验；`JsConsumer` 新增 `flow_control`、`flow_limit_bytes=32MB`、`flow_window_bytes=2MB`、`flow_pending_bytes`、`flow_fc_bytes`、`flow_fc_id`；`js_push_deliver` 按 deliver subject+ACK reply+headers+payload 累计 pbytes；`js_push_flow_deliver_account` 在 `pbytes > maxpb/2` 且无 fcid 时生成 `$JS.FC.<stream>.<consumer>.<4 位 base62>` 的 `NATS/1.0 100 FlowControl Request`，`pbytes > maxpb` 时停止投递；`js_flow_control` 拦截 `$JS.FC.` 响应：匹配 fcid、`pbytes -= fcsz`、`maxpb` 翻倍夹到 pblimit、清空并恢复投递；`js_push_heartbeats` 在 fcid 存在时附加 `Nats-Consumer-Stalled: <fcid>`。

@@ -80,8 +80,8 @@ for doc in docs/scenarios/S*.md; do
     exit 1
   }
 done
-[[ "$scenario_count" -eq 122 ]] || {
-  echo "expected 122 scenario documents, found $scenario_count" >&2
+[[ "$scenario_count" -eq 123 ]] || {
+  echo "expected 123 scenario documents, found $scenario_count" >&2
   exit 1
 }
 

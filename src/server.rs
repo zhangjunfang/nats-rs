@@ -6979,7 +6979,12 @@ fn js_push_heartbeats(state: &mut State) {
     }
 }
 
-fn js_push_flow_control_subject(stream_name: &str, consumer_name: &str) -> String {
+fn js_push_flow_control_subject(
+    ack_v2: bool,
+    domain: &str,
+    stream_name: &str,
+    consumer_name: &str,
+) -> String {
     const DIGITS: &[u8; 62] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
     let mut value = rand::thread_rng().next_u64();
     let mut suffix = String::new();
@@ -6987,7 +6992,13 @@ fn js_push_flow_control_subject(stream_name: &str, consumer_name: &str) -> Strin
         suffix.push(DIGITS[usize::try_from(value % 62).unwrap_or(0)] as char);
         value /= 62;
     }
-    format!("$JS.FC.{stream_name}.{consumer_name}.{suffix}")
+    if ack_v2 {
+        let domain = if domain.is_empty() { "_" } else { domain };
+        let account_hash = js_account_hash("$G");
+        format!("$JS.FC.{domain}.{account_hash}.{stream_name}.{consumer_name}.{suffix}")
+    } else {
+        format!("$JS.FC.{stream_name}.{consumer_name}.{suffix}")
+    }
 }
 
 fn js_push_flow_deliver_account(
@@ -6997,6 +7008,8 @@ fn js_push_flow_deliver_account(
     deliver_subject: &str,
     message_size: i64,
 ) {
+    let ack_v2 = state.js_ack_format_v2;
+    let domain = state.jetstream_domain.clone();
     let flow_fc_subject = {
         let Some(consumer) = state
             .js_streams
@@ -7019,7 +7032,7 @@ fn js_push_flow_deliver_account(
             }
             None
         } else if consumer.flow_pending_bytes > consumer.flow_window_bytes / 2 {
-            let subject = js_push_flow_control_subject(stream_name, consumer_name);
+            let subject = js_push_flow_control_subject(ack_v2, &domain, stream_name, consumer_name);
             consumer.flow_fc_id = Some(subject.clone());
             consumer.flow_fc_bytes = consumer.flow_pending_bytes;
             Some(subject)

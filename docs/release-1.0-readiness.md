@@ -1,8 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-30（Asia/Shanghai）
-评估基线：`nats-rs v0.485.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.486.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.486.0 状态更新：JetStream flow control v2 subject（S123）
+
+- **已实现**：`js_push_flow_control_subject` 增加 `ack_v2`/`domain`：`State.js_ack_format_v2` 开启时生成 `$JS.FC.<domain>.<accountHash>.<stream>.<consumer>.<4位base62>`（domain 空 `_`、`$G` 哈希 `szMpdrwD`），否则保持 v1；`js_push_flow_deliver_account` 从 State 读取 flag/domain；`js_flow_control` 兼容 5-token v1 与 7-token v2 FC 解析。
+- **验证**：新增 websocket 官方差分 `push_flow_control_v2_subject_matches_reference_nats_server`（flag+domain s123-domain、P1 flow_control=true/idle_heartbeat=250ms/explicit、4×450,000 字节；FC 请求 reply 前缀 `$JS.FC.s123-domain.szMpdrwD.S123.P1`、4 位 base62；第一条 ACK v2 前缀 `$JS ACK s123-domain szMpdrwD S123 P1 1 1 1`；响应 FC 后 4 条交付、ACK floor 4/4、num_pending=0、num_ack_pending=0；1 event 与官方一致）；lib 76、WebSocket 88→89、总 527、ref 365/1011（official 362 + raw3）、123 场景/615 图。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.486.0`（4,403,712 字节）。
+- **仍未达到 1.0**：仅 flag 开启 + domain 非空 + 账户 `$G` 的 FC v2 与 v2 ACK 组合；未覆盖空 domain、其他账户哈希、ack_policy=flow_control、FC 响应 ACK/EOS、批量预选多消息精确窗口截断/多 FC 并发/window ramp、v1/v2 混合客户端、动态 flag 重载、missed heartbeat/重连/pause/priority/rate limit/多消费者/删除 reset 定时器/file store/集群/leaf/gateway/API 412/多账户/tier/mirror/source/域切换/并发；其余 limits 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.485.0 状态更新：JetStream push flow control 与配置校验（S122）
 
