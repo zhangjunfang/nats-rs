@@ -966,6 +966,7 @@ impl State {
                             flow_pending_bytes: 0,
                             flow_fc_bytes: 0,
                             flow_fc_id: None,
+                            flow_eos_deadline: None,
                             inactive_since: tokio::time::Instant::now(),
                             rate_tokens: saved.rate_tokens,
                             rate_last_refill: saved
@@ -1399,6 +1400,9 @@ struct JsConsumer {
     flow_pending_bytes: i64,
     flow_fc_bytes: i64,
     flow_fc_id: Option<String>,
+    /// End-of-burst flow-control deadline for `ack_policy=flow_control`
+    /// consumers whose `idle_heartbeat` is longer than `ackFlowControlEOSDelay`.
+    flow_eos_deadline: Option<tokio::time::Instant>,
     inactive_since: tokio::time::Instant,
     rate_tokens: Option<f64>,
     rate_last_refill: tokio::time::Instant,
@@ -7024,6 +7028,85 @@ fn js_consumer_idle_heartbeat(config: &Value) -> Duration {
     )
 }
 
+// Upstream delivery loop creates an `ackFlowControlEOSDelay` (1s) timer for
+// AckFlowControl consumers whose idle heartbeat is longer than that delay. Each
+// delivery resets it; when it fires for an active consumer with pending
+// messages and no outstanding flow-control request, a FlowControl Request is
+// sent and the idle heartbeat is reset to a full interval.
+fn js_push_flow_control_eos(state: &mut State) {
+    let now = tokio::time::Instant::now();
+    let mut due = Vec::new();
+    for (stream_name, stream) in state.js_streams.iter_mut() {
+        for (consumer_name, consumer) in stream.consumers.iter_mut() {
+            let Some(deadline) = consumer.flow_eos_deadline else {
+                continue;
+            };
+            if now < deadline {
+                continue;
+            }
+            consumer.flow_eos_deadline = None;
+            let deliver_subject = consumer
+                .config
+                .get("deliver_subject")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            if consumer.config.get("ack_policy").and_then(Value::as_str) != Some("flow_control")
+                || consumer.pending.is_empty()
+                || consumer.flow_fc_id.is_some()
+            {
+                continue;
+            }
+            let Some(deliver_subject) = deliver_subject else {
+                continue;
+            };
+            due.push((stream_name.clone(), consumer_name.clone(), deliver_subject));
+        }
+    }
+    for (stream_name, consumer_name, deliver_subject) in due {
+        if !js_has_delivery_interest(state, &deliver_subject) {
+            continue;
+        }
+        let ack_v2 = state.js_ack_format_v2;
+        let domain = state.jetstream_domain.clone();
+        let fc_subject = {
+            let Some(consumer) = state
+                .js_streams
+                .get_mut(&stream_name)
+                .and_then(|stream| stream.consumers.get_mut(&consumer_name))
+            else {
+                continue;
+            };
+            if consumer.flow_fc_id.is_some() || consumer.pending.is_empty() {
+                None
+            } else {
+                let subject =
+                    js_push_flow_control_subject(ack_v2, &domain, &stream_name, &consumer_name);
+                consumer.flow_fc_id = Some(subject.clone());
+                consumer.flow_fc_bytes = consumer.flow_pending_bytes;
+                Some(subject)
+            }
+        };
+        if let Some(fc_subject) = fc_subject {
+            state.publish_internal_reply(
+                &deliver_subject,
+                Some(&fc_subject),
+                Some(b"NATS/1.0 100 FlowControl Request\r\n\r\n"),
+                b"",
+            );
+            if let Some(consumer) = state
+                .js_streams
+                .get_mut(&stream_name)
+                .and_then(|stream| stream.consumers.get_mut(&consumer_name))
+            {
+                let heartbeat = js_consumer_idle_heartbeat(&consumer.config);
+                if !heartbeat.is_zero() {
+                    consumer.next_push_heartbeat = Some(tokio::time::Instant::now() + heartbeat);
+                }
+            }
+        }
+    }
+}
+
 fn js_push_heartbeats(state: &mut State) {
     let now = tokio::time::Instant::now();
     let mut due = Vec::new();
@@ -7373,6 +7456,7 @@ async fn js_push_maintenance_loop(shared: Arc<ServerShared>, mut shutdown: watch
                     js_service_pull_waiters_for_stream(&mut state, &stream_name);
                 }
                 js_send_pull_waiters_heartbeats(&mut state);
+                js_push_flow_control_eos(&mut state);
                 js_push_heartbeats(&mut state);
                 js_push_rate_wake(&mut state);
                 let inactive_removed = js_expire_inactive_consumers(&mut state);
@@ -8080,6 +8164,11 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
         let heartbeat = js_consumer_idle_heartbeat(&consumer.config);
         if !heartbeat.is_zero() {
             consumer.next_push_heartbeat = Some(tokio::time::Instant::now() + heartbeat);
+        }
+        if consumer.config.get("ack_policy").and_then(Value::as_str) == Some("flow_control")
+            && heartbeat > Duration::from_secs(1)
+        {
+            consumer.flow_eos_deadline = Some(tokio::time::Instant::now() + Duration::from_secs(1));
         }
     }
 }
@@ -9898,6 +9987,7 @@ fn handle_js_api(
             flow_pending_bytes: 0,
             flow_fc_bytes: 0,
             flow_fc_id: None,
+            flow_eos_deadline: None,
             inactive_since: tokio::time::Instant::now(),
             rate_tokens: None,
             rate_last_refill: tokio::time::Instant::now(),

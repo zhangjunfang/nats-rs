@@ -3,6 +3,16 @@
 验证日期：2026-12-30（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.490.0（JetStream ack_policy=flow_control EOS FlowControl 定时器，S127）
+
+- 代码：`JsConsumer.flow_eos_deadline`；`js_push_deliver` 在交付批次结束后对 `ack_policy=flow_control && idle_heartbeat>1s` 设为 `now+1s`；维护循环 `js_push_flow_control_eos` 在 `js_push_heartbeats` 前到期清除 deadline，仅当 AckFlowControl、pending 非空、fcid 为空且交付主题有兴趣时生成 FC subject、设置 fcid/fcsz 并发送 `100 FlowControl Request`，随后把 `next_push_heartbeat` 重置为 `now+heartbeat`；pending 为空或 fcid 已存在时不发送 FC 也不重置心跳。
+- 测试：新增 websocket 官方差分 `ack_flow_control_eos_flow_control_matches_reference_nats_server`（typed async-nats EOSFC：ack_policy=FlowControl、flow_control=true、idle_heartbeat=3s、max_ack_pending=10；3 条小消息；deliveries=[1,2,3]、FC 在交付 3 条后出现、first FC 前心跳数 0；FC 响应头 3/3 → floor 3/3、num_pending=0、num_ack_pending=0、num_redelivered=0；ACK 后无新 FC、下一控制帧为 Idle Heartbeat；1 event 与官方一致）。
+- 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s132-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
+- 结果：库单元 76、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 93、main 0；总 **531 passed / 0 failed**；参考差分 **369 passed / 0 failed，1015 normalized events**（official async-nats 366 + raw3，S40–S325、S47–S127）。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.490.0`（4,426,240 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 测试稳定性（S96）：`state_final` 在 no-reply 匹配发布后轮询 `stream.info()` 直到 messages>=4 或 5s 超时，消除参考服务端 JetStream 异步 ingest 与紧随其后的 STREAM.INFO 之间的竞态（全量负载下曾出现参考 3/3、候选 4/4）；生产代码与事件内容不变。
+- 边界：仅验证 heartbeat>1s 时 1s EOS 定时器与单批发布的到期/发送/心跳重置；未验证连续延迟发布下 `fct.Reset` 间隔行为、fcsz 精细扩展/窗口半满+pending 组合、批量预选精确窗口截断、Interest/WorkQueue retention 下 FC AckAll 消息移除、pause/inactive、missed heartbeat/重连、priority/rate limit、动态更新与重载、删除 reset 定时器、file store、集群/leaf/gateway/API 412/多账户/tier/mirror/source/域切换/并发；其余缺口未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.489.0（JetStream ack_policy=flow_control FC 响应头 AckAll 与 pending 触发 FC，S126）
 
 - 代码：`publish_client_message` 将 headers 传入 `js_flow_control`；解析 `Nats-Last-Consumer`/`Nats-Last-Stream`；`js_flow_control_ack_all` 对齐 AckAll（floor=(pending[sseq].consumer_seq 或 ldseq, sseq)，删除 pending<=sseq，pending 空回落 delivered，对 lsseq 与删除序号执行 retention ack）；`js_push_flow_deliver_account(..., pending_after)` 以 `pending.len()-pending_after` 逐条对齐 `len(pending)>=max_ack_pending` 触发；`js_push_heartbeats` 在 Idle Heartbeat 后对 AckFlowControl、pending 非空、fcid 为空的消费者发送 FC 并设置 fcid/fcsz。
