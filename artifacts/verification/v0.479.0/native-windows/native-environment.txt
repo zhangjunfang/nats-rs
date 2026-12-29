@@ -16,4 +16,4 @@ local tests: cargo test --all-targets --locked -- --test-threads=2 passed (log a
 local lint: cargo fmt --all --check passed; cargo clippy --all-targets --locked -- -D warnings passed (logs cargo-fmt-native-windows.log / cargo-clippy-native-windows.log)
 local release build: cargo build --release --locked passed; nats-rs.exe --version = nats-rs 0.479.0; size = 4,380,160 bytes
 scope: STREAM CREATE/INFO/UPDATE/LIST and typed create only. Default API concurrent availability was not separately verified. Domain-qualified ACK/deliver/priority, advisories/events, cross-domain import/export, mirror/source alternates, domain switching/reload, consumer/DIRECT.GET/KV/Object Store endpoint-by-endpoint diffs, file store, clustering/leaf/gateway, multi-account, API 412, concurrency, and remaining P0/Connz/TLS/JWT/operator/multi-account/slow-consumer/JetStream gaps are not complete. Not full nats-server v2.15.4 1:1; 1.0 not reached.
-hosted CI: pending
+hosted CI: main run 52548823354 and tag v0.479.0 run 52548835059 both success; native Windows runner, no WSL/Kiri

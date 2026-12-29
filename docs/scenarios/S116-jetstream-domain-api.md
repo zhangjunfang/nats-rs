@@ -131,6 +131,7 @@ sequenceDiagram
   info type/name/domain/domain_present/messages、update type/name/domain/
   domain_present/max_msgs、list type/total/names/domains；
 - **1 个 normalized event** 与官方 nats-server v2.15.4 全部一致。
+- **托管CI核验**：原生 Windows `main` run 52548823354、标签 `v0.479.0` run 52548835059 均 `completed successfully`（无 WSL/Kiri）。
 
 ## 7. 边界
 

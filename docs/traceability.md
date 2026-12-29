@@ -981,6 +981,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - 图与说明：[S116-jetstream-domain-api.md](scenarios/S116-jetstream-domain-api.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
 - 验证：新增 websocket `domain_api_routing_and_stream_info_domain_match_reference_nats_server`（with_domain typed create + 原始 CREATE/INFO/UPDATE/LIST；1 event 与官方一致）；lib 76、WebSocket 81→82、总 520、ref 358/997（official 355 + raw3）、116 场景/580 图。
 - 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.479.0`（4,380,160 字节）；证据 `artifacts/verification/v0.479.0/native-windows/`。
+- 托管CI：原生 Windows `main` run 52548823354、标签 `v0.479.0` run 52548835059 均 completed successfully（无 WSL/Kiri）。
 - 明确差异：仅 STREAM 四端点与 typed 创建；未验证默认 `$JS.API` 在 domain 配置下并发可用性；未覆盖域限定 ACK/deliver/priority、advisories/events、跨域导入导出、mirror/source alternates、域切换/动态重载、consumer/DIRECT.GET/KV/Object Store 端点逐项差分、file store/集群/leaf/gateway/多账户/API 412/并发；其余 limits 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；`/varz.cpu` 仍 0；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
 
 ### S115

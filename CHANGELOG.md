@@ -7,6 +7,7 @@
 - **JetStream `$JS.<domain>.API` 路由与 StreamInfo domain 投影（S116）**：`publish_client_message` 在配置 `jetstream.domain` 时识别 `$JS.<domain>.API.*` 并规范化为 `$JS.API.*`，默认 `$JS.API.*` 分支保留；归一化后的 api_subject 用于 JS API metrics 与 DIRECT.GET 精确 metrics。`js_stream_info` 仅在 include_created=true 且 domain 非空时加入 `domain`：INFO/UPDATE/LIST 含 domain，CREATE 响应不含（匹配上游）。
 - **验证**：新增 websocket 官方差分 `domain_api_routing_and_stream_info_domain_match_reference_nats_server`（域配置 `s116-domain`；官方 async-nats `with_domain` typed 创建 S116；原始 domain API CREATE S116B（无 domain）、INFO/UPDATE S116（domain，update max_msgs=10）、LIST（total2、names S116/S116B、domains 均 s116-domain）；1 event 与官方一致）。lib 保持 76、WebSocket 81→82、总 Rust **520 passed / 0 failed**；参考差分 **358 passed / 0 failed，997 normalized events**（official async-nats 355 + raw3，S40–S325、S47–S116）；116 场景 / 580 图。证据 `artifacts/verification/v0.479.0/native-windows/`。本机 fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.479.0`（4,380,160 字节）。
 - **边界**：仅验证 STREAM 四端点与 typed 创建；未验证默认 `$JS.API` 在 domain 配置下并发可用性；未覆盖域限定 ACK/deliver/priority、advisories/events、跨域导入导出、mirror/source alternates、域切换/动态重载、consumer/DIRECT.GET/KV/Object Store 端点逐项差分、file store/集群/leaf/gateway/多账户/API 412/并发；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+- **托管CI核验**：v0.479.0 原生 Windows `main` run 52548823354、标签 `v0.479.0` run 52548835059 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S116 官方差分及全部 520 项测试。
 
 ## [0.478.0] - 2026-12-29
 
