@@ -8,6 +8,7 @@
 - **验证**：S120 与 S110 定向官方差分均通过；全量 Rust **524 passed / 0 failed**；参考差分 **362 passed / 0 failed，1008 normalized events**（official async-nats 359 + raw3），120 场景 / 600 图；证据 `artifacts/verification/v0.483.1/native-windows/`。本机 fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.483.1`（4,392,448 字节）。
 - **边界**：仅测试稳定性补丁，不改变 S120/S119 及此前能力边界；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 - **根因记录**：v0.483.0 `main` run 52578409648 通过，标签 `v0.483.0` run 52578418331 失败于上述 S120/S110 测试时序，已由本补丁修复。
+- **托管CI核验**：v0.483.1 原生 Windows `main` run 52582344642、标签 `v0.483.1` run 52582354722 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S120/S110 及全部 524 项测试。
 
 ## [0.483.0] - 2026-12-30
 

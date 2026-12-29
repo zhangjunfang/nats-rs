@@ -982,6 +982,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - 变更：S120 初始消息发布间增加 100ms 间隔（Windows 时间戳严格递增）；S110 stream_info 测试等待官方 JetStream publish ack 后再 delete seq2；生产代码与计数不变。
 - 根因：v0.483.0 tag CI 失败于 S120 `by_start_time` 同时间戳抖动与 S110 发布/删除竞态；main run 52578409648 通过、tag run 52578418331 失败。
 - 验证：S120/S110 定向官方差分通过；全量 Rust 524 passed、参考差分 362/1008、120 场景/600 图；本机构建 fmt/clippy/release 通过，release 二进制 `nats-rs 0.483.1`（4,392,448 字节）；证据 `artifacts/verification/v0.483.1/native-windows/`。
+- 托管CI：原生 Windows `main` run 52582344642、标签 `v0.483.1` run 52582354722 均 completed successfully（无 WSL/Kiri）。
 - 边界：仅测试稳定性补丁，不改变 S120/S119 及此前能力边界；其余缺口未完成；不是完整 1:1，1.0 未达到。
 
 ### S120
