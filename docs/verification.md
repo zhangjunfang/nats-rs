@@ -3,6 +3,15 @@
 验证日期：2026-12-30（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.487.0（JetStream flow control v2 空 domain 与错误 fcid，S124）
+
+- 代码：生产代码沿用 v0.486.0；验证空 domain `_` 的 v2 FC/ACK 主题与错误 fcid 响应被忽略。
+- 测试：新增 websocket 官方差分 `push_flow_control_v2_empty_domain_and_wrong_fcid_match_reference_nats_server`（flag+无 domain、6×450,000 字节；FC v2 前缀 `$JS.FC._.szMpdrwD.S124.P1`；v2 ACK 前缀 `$JS ACK _ szMpdrwD S124 P1 1 1 1`；5 条停滞、错误 fcid 400ms 无恢复、正确响应后 6 条交付/ACK floor 6/6；1 event 与官方一致）。
+- 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s129-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
+- 结果：库单元 76、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 90、main 0；总 **528 passed / 0 failed**；参考差分 **366 passed / 0 failed，1012 normalized events**（official async-nats 363 + raw3，S40–S325、S47–S124）。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.487.0`（4,403,712 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 边界：仅空 domain + 账户 `$G` + push flow_control=true/ack_policy=explicit；未覆盖其他账户哈希、v1 客户端收到 v2 FC、domain 切换/动态重载、ack_policy=flow_control（FC ACK/EOS/心跳范围校验）、批量预选精确窗口截断/多 FC 并发/window ramp、missed heartbeat/重连/pause/priority/rate limit/多消费者/删除 reset 定时器/file store/集群/leaf/gateway/API 412/多账户/tier/mirror/source/并发；其余缺口未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.486.0（JetStream flow control v2 subject，S123）
 
 - 代码：`js_push_flow_control_subject` 增加 ack_v2/domain（flag 开启时 `$JS.FC.<domain>.<accountHash>.<stream>.<consumer>.<4位base62>`，空 domain `_`；v1 保持）；`js_push_flow_deliver_account` 读取 State 的 flag/domain；`js_flow_control` 兼容 v1/v2 FC 解析。

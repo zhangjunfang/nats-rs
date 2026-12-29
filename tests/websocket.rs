@@ -20691,6 +20691,335 @@ async fn push_flow_control_v2_subject_matches_reference_nats_server() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+async fn s124_flow_control_v2_empty_domain_scenario(
+    tcp_port: u16,
+    monitor_port: u16,
+) -> Vec<Value> {
+    let _ = monitor_port;
+    let client = async_nats::ConnectOptions::new()
+        .name("s124-flow-control-v2-empty")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S124 client connects");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "S124".to_owned(),
+            subjects: vec!["s124.>".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S124 create stream");
+    let mut subscriber = client
+        .subscribe("s124deliver")
+        .await
+        .expect("official async-nats S124 deliver subscriber");
+    client
+        .flush()
+        .await
+        .expect("official async-nats S124 flush");
+    let _p1 = stream
+        .create_consumer(async_nats::jetstream::consumer::push::Config {
+            durable_name: Some("P1".to_owned()),
+            deliver_subject: "s124deliver".to_owned(),
+            filter_subject: "s124.in".to_owned(),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            flow_control: true,
+            idle_heartbeat: Duration::from_millis(250),
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S124 create flow-controlled push consumer");
+    let payload = vec![b'x'; 450_000];
+    for _ in 0..6 {
+        jetstream
+            .publish("s124.in", payload.clone().into())
+            .await
+            .expect("official async-nats S124 publish request")
+            .await
+            .expect("official async-nats S124 publish ack");
+    }
+    let mut fc_reply = None;
+    let mut fc_request_summary = Value::Null;
+    let mut ack_format = Value::Null;
+    let mut first_ack_prefix = Value::Null;
+    let mut deliveries = 0u64;
+    let mut last_delivery = Value::Null;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(8);
+    while tokio::time::Instant::now() < deadline
+        && !(deliveries >= 5 && !fc_request_summary.is_null())
+    {
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        let message =
+            match tokio::time::timeout(remaining.min(Duration::from_secs(3)), subscriber.next())
+                .await
+            {
+                Err(_) | Ok(None) => break,
+                Ok(Some(message)) => message,
+            };
+        let status_100 = message
+            .status
+            .as_ref()
+            .is_some_and(|status| *status == 100u16);
+        if status_100 {
+            if message.reply.is_some()
+                && message.description.as_deref() == Some("FlowControl Request")
+                && fc_request_summary.is_null()
+            {
+                fc_request_summary = s122_control_summary(&message);
+                fc_reply = message.reply.clone();
+            }
+            continue;
+        }
+        let reply = message
+            .reply
+            .clone()
+            .expect("official async-nats S124 delivery ACK reply");
+        if first_ack_prefix.is_null() {
+            let ack = s118_ack_reply_summary(reply.as_str());
+            ack_format = ack["format"].clone();
+            let tokens = ack["tokens"]
+                .as_array()
+                .expect("official async-nats S124 ACK tokens");
+            first_ack_prefix = json!(tokens[..9].to_vec());
+        }
+        last_delivery = s122_delivery_summary(&message);
+        client
+            .publish(reply, Bytes::new())
+            .await
+            .expect("official async-nats S124 delivery ACK");
+        client
+            .flush()
+            .await
+            .expect("official async-nats S124 delivery ACK flush");
+        deliveries += 1;
+    }
+    let fc_reply = fc_reply.expect("official async-nats S124 flow control request");
+    let fc_request_summary = if fc_request_summary.is_null() {
+        panic!("official async-nats S124 flow control request not observed");
+    } else {
+        fc_request_summary
+    };
+    let fc_parts: Vec<&str> = fc_reply.as_str().split('.').collect();
+    assert_eq!(fc_parts.len(), 7, "S124 v2 FC reply tokens");
+    let actual_suffix = fc_parts[6];
+    let wrong_suffix = if actual_suffix == "0000" {
+        "1111"
+    } else {
+        "0000"
+    };
+    let wrong_fc_reply = format!("{}.{wrong_suffix}", fc_parts[..6].join("."));
+    let deliveries_at_stall = deliveries;
+    client
+        .publish(wrong_fc_reply, Bytes::new())
+        .await
+        .expect("official async-nats S124 wrong FC response");
+    client
+        .flush()
+        .await
+        .expect("official async-nats S124 wrong FC response flush");
+    let wrong_deadline = tokio::time::Instant::now() + Duration::from_millis(400);
+    loop {
+        let remaining = wrong_deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            break;
+        }
+        let message = match tokio::time::timeout(remaining, subscriber.next()).await {
+            Err(_) | Ok(None) => break,
+            Ok(Some(message)) => message,
+        };
+        let status_100 = message
+            .status
+            .as_ref()
+            .is_some_and(|status| *status == 100u16);
+        if status_100 {
+            continue;
+        }
+        let reply = message
+            .reply
+            .clone()
+            .expect("official async-nats S124 wrong-response ACK reply");
+        last_delivery = s122_delivery_summary(&message);
+        client
+            .publish(reply, Bytes::new())
+            .await
+            .expect("official async-nats S124 wrong-response delivery ACK");
+        client
+            .flush()
+            .await
+            .expect("official async-nats S124 wrong-response delivery ACK flush");
+        deliveries += 1;
+    }
+    let deliveries_after_wrong_response = deliveries;
+    client
+        .publish(fc_reply, Bytes::new())
+        .await
+        .expect("official async-nats S124 correct FC response");
+    client
+        .flush()
+        .await
+        .expect("official async-nats S124 correct FC response flush");
+    let release_deadline = tokio::time::Instant::now() + Duration::from_secs(4);
+    while deliveries < 6 && tokio::time::Instant::now() < release_deadline {
+        let remaining = release_deadline.saturating_duration_since(tokio::time::Instant::now());
+        let message =
+            match tokio::time::timeout(remaining.min(Duration::from_secs(3)), subscriber.next())
+                .await
+            {
+                Err(_) | Ok(None) => break,
+                Ok(Some(message)) => message,
+            };
+        let status_100 = message
+            .status
+            .as_ref()
+            .is_some_and(|status| *status == 100u16);
+        if status_100 {
+            continue;
+        }
+        let reply = message
+            .reply
+            .clone()
+            .expect("official async-nats S124 post-release ACK reply");
+        last_delivery = s122_delivery_summary(&message);
+        client
+            .publish(reply, Bytes::new())
+            .await
+            .expect("official async-nats S124 post-release ACK");
+        client
+            .flush()
+            .await
+            .expect("official async-nats S124 post-release ACK flush");
+        deliveries += 1;
+    }
+    let info_after_all_ack = s119_wait_ack_floor(&client, "S124", "P1", 6).await;
+    vec![json!({
+        "case": "flow_control_v2_empty_domain_wrong_fcid",
+        "fc_request": fc_request_summary,
+        "ack_format": ack_format,
+        "first_ack_prefix": first_ack_prefix,
+        "deliveries_at_stall": deliveries_at_stall,
+        "deliveries_after_wrong_response": deliveries_after_wrong_response,
+        "deliveries_after_correct_response": deliveries,
+        "last_delivery": last_delivery,
+        "info_after_all_ack": info_after_all_ack,
+    })]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn push_flow_control_v2_empty_domain_and_wrong_fcid_match_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-push-flow-v2-empty-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\nfeature_flags {{\n  js_ack_fc_v2: true\n}}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S124 flow control v2 empty domain server");
+    let candidate_events = s124_flow_control_v2_empty_domain_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    assert_eq!(candidate_events.len(), 1, "S124 event count");
+    let event = &candidate_events[0];
+    assert_eq!(
+        event["fc_request"]["fc_reply_prefix"],
+        json!("$JS.FC._.szMpdrwD.S124.P1")
+    );
+    assert_eq!(event["fc_request"]["fc_reply_suffix_len"], json!(4));
+    assert_eq!(event["fc_request"]["fc_reply_suffix_base62"], json!(true));
+    assert_eq!(event["ack_format"], json!("v2"));
+    assert_eq!(
+        event["first_ack_prefix"],
+        json!(["$JS", "ACK", "_", "szMpdrwD", "S124", "P1", "1", "1", "1"])
+    );
+    assert_eq!(event["deliveries_at_stall"], json!(5));
+    assert_eq!(event["deliveries_after_wrong_response"], json!(5));
+    assert_eq!(event["deliveries_after_correct_response"], json!(6));
+    assert_eq!(event["last_delivery"]["payload_len"], json!(450000));
+    assert_eq!(event["last_delivery"]["stream_seq"], json!(6));
+    assert_eq!(
+        event["info_after_all_ack"]["ack_floor_stream_seq"],
+        json!(6)
+    );
+    assert_eq!(
+        event["info_after_all_ack"]["ack_floor_consumer_seq"],
+        json!(6)
+    );
+    assert_eq!(event["info_after_all_ack"]["num_pending"], json!(0));
+    assert_eq!(event["info_after_all_ack"]["num_ack_pending"], json!(0));
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S124");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s124_flow_control_v2_empty_domain_scenario(reference_tcp_port, reference_monitor_port)
+                .await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate push flow control v2 empty-domain/wrong-fcid behavior differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S124 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s80_slow_consumer_log_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let mut events = Vec::new();
     let slow_stream = s68_slow_client(tcp_port, "s80-slow").await;

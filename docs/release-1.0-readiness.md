@@ -1,8 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-30（Asia/Shanghai）
-评估基线：`nats-rs v0.486.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.487.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.487.0 状态更新：JetStream flow control v2 空 domain 与错误 fcid（S124）
+
+- **实现**：生产代码沿用 v0.486.0；补齐空 domain `_` 的 v2 FC/ACK 主题与错误 fcid 响应行为验证。
+- **验证**：新增 websocket 官方差分 `push_flow_control_v2_empty_domain_and_wrong_fcid_match_reference_nats_server`（flag+无 domain；6×450,000 字节；FC reply 前缀 `$JS.FC._.szMpdrwD.S124.P1`；v2 ACK 前缀 `$JS ACK _ szMpdrwD S124 P1 1 1 1`；交付 5 条后停滞，错误 fcid 响应 400ms 内仍 5 条，正确响应后 6 条交付、ACK floor 6/6；1 event 与官方一致）；lib 76、WebSocket 89→90、总 528、ref 366/1012（official 363 + raw3）、124 场景/620 图。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.487.0`（4,403,712 字节）。
+- **仍未达到 1.0**：仅空 domain + 账户 `$G` + push flow_control=true/ack_policy=explicit；未覆盖其他账户哈希、v1 客户端收到 v2 FC、domain 切换/动态重载、ack_policy=flow_control（FC ACK/EOS/心跳范围校验）、批量预选精确窗口截断/多 FC 并发/window ramp、missed heartbeat/重连/pause/priority/rate limit/多消费者/删除 reset 定时器/file store/集群/leaf/gateway/API 412/多账户/tier/mirror/source/并发；其余 limits 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.486.0 状态更新：JetStream flow control v2 subject（S123）
 
