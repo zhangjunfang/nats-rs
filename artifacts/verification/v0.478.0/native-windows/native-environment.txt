@@ -17,4 +17,4 @@ local tests: cargo test --all-targets --locked -- --test-threads=2 passed on fin
 local lint: cargo fmt --all --check passed; cargo clippy --all-targets --locked -- -D warnings passed (logs cargo-fmt-native-windows.log / cargo-clippy-native-windows.log)
 local release build: cargo build --release --locked passed; nats-rs.exe --version = nats-rs 0.478.0; size = 4,379,648 bytes
 scope: single-account memory-stream CONSUMER.PAUSE delivery suppression and expiry resume only. Explicit resume while waiting, long pauses, multiple consumers/messages/batches, full ack_wait/heartbeat/flow-control/rate-limit/max_ack_pending interactions, no_wait/expires races, disconnect/resubscribe, update/delete/pause concurrency, advisory/events, file store, clustering/leaf/gateway, mirrors, markers, API 412, and remaining P0/Connz/TLS/JWT/operator/multi-account/slow-consumer/JetStream gaps are not complete. Not full nats-server v2.15.4 1:1; 1.0 not reached.
-hosted CI: pending
+hosted CI: main run 52541734861 and tag v0.478.0 run 52541745845 both success; native Windows runner, no WSL/Kiri

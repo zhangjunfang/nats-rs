@@ -980,6 +980,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - 图与说明：[S115-jetstream-consumer-pause-delivery.md](scenarios/S115-jetstream-consumer-pause-delivery.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
 - 验证：新增 websocket `consumer_pause_suppresses_then_resumes_delivery_matches_reference_nats_server`（S115 push P1 独立 deliver subject、pull C1；near-future pause；150ms 无交付；到期后两条恢复并保留 ack reply；1 event 与官方一致）；S114 回归通过；lib 76、WebSocket 80→81、总 519、ref 357/996（official 354 + raw3）、115 场景/575 图。
 - 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.478.0`（4,379,648 字节）；证据 `artifacts/verification/v0.478.0/native-windows/`。
+- 托管CI：原生 Windows `main` run 52541734861、标签 `v0.478.0` run 52541745845 均 completed successfully（无 WSL/Kiri）。
 - 明确差异：仅单账户 memory stream、每类一个 consumer、近未来暂停到期恢复；未单独覆盖显式 resume 立即唤醒、长 pause、多消息/批量、ack_wait heartbeat flow control rate limit max_ack_pending 完整交互、no_wait/expires 竞争、断连/重订阅、update/delete/pause 并发、advisory/events、file store/集群/镜像/marker/API 412；其余 limits 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；`/varz.cpu` 仍 0；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
 
 ### S114

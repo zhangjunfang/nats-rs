@@ -136,6 +136,7 @@ sequenceDiagram
   payload/has_reply/status，不比较时间值；
 - **1 个 normalized event** 与官方 nats-server v2.15.4 全部一致；
   S114 pause API/Info 回归通过。
+- **托管CI核验**：原生 Windows `main` run 52541734861、标签 `v0.478.0` run 52541745845 均 `completed successfully`（无 WSL/Kiri）。
 
 ## 7. 边界
 
