@@ -9239,15 +9239,20 @@ impl State {
 }
 
 fn js_header_value<'a>(headers: Option<&'a [u8]>, name: &str) -> Option<&'a str> {
-    let text = std::str::from_utf8(headers?).ok()?;
-    for line in text.lines().skip(1) {
-        if let Some((key, value)) = line.split_once(':') {
-            if key.trim().eq_ignore_ascii_case(name) {
-                return Some(value.trim());
-            }
-        }
+    let hdr = headers?;
+    let key = name.as_bytes();
+    let mut index = header_key_index(hdr, key)? + key.len() + 1;
+    while index < hdr.len() && hdr[index] == b' ' {
+        index += 1;
     }
-    None
+    let start = index;
+    while index < hdr.len() {
+        if hdr[index] == b'\r' && index + 1 < hdr.len() && hdr[index + 1] == b'\n' {
+            break;
+        }
+        index += 1;
+    }
+    std::str::from_utf8(&hdr[start..index]).ok()
 }
 
 fn js_rollup_value(headers: Option<&[u8]>) -> Option<String> {

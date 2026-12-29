@@ -12550,6 +12550,255 @@ async fn jetstream_rollup_header_case_normalization_matches_reference_nats_serve
     let _ = std::fs::remove_dir_all(&root);
 }
 
+async fn s100_reserved_header_parsing_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let _ = monitor_port;
+    let client = async_nats::ConnectOptions::new()
+        .name("s100-header-parse")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S100 client connects");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let mut stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "S100".to_owned(),
+            subjects: vec!["s100.>".to_owned()],
+            allow_rollup: true,
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S100 create stream");
+    let lowercase_expected_stream = js_expected_publish_outcome(
+        &jetstream,
+        "s100.a",
+        async_nats::jetstream::message::PublishMessage::build()
+            .header("nats-expected-stream", "OTHER")
+            .payload(Bytes::from_static(b"a")),
+    )
+    .await;
+    let state_after_lowercase = {
+        let info = stream
+            .info()
+            .await
+            .expect("official async-nats S100 info after lowercase key");
+        json!({
+            "messages": info.state.messages,
+            "first_seq": info.state.first_sequence,
+            "last_seq": info.state.last_sequence,
+        })
+    };
+    let trailing_space_expected_stream = js_expected_publish_outcome(
+        &jetstream,
+        "s100.a",
+        async_nats::jetstream::message::PublishMessage::build()
+            .header("Nats-Expected-Stream", "S100 ")
+            .payload(Bytes::from_static(b"b")),
+    )
+    .await;
+    let trailing_space_expected_last_seq = js_expected_publish_outcome(
+        &jetstream,
+        "s100.a",
+        async_nats::jetstream::message::PublishMessage::build()
+            .header("Nats-Expected-Last-Sequence", "1 ")
+            .payload(Bytes::from_static(b"c")),
+    )
+    .await;
+    let state_after_trailing = {
+        let info = stream
+            .info()
+            .await
+            .expect("official async-nats S100 info after trailing spaces");
+        json!({
+            "messages": info.state.messages,
+            "first_seq": info.state.first_sequence,
+            "last_seq": info.state.last_sequence,
+        })
+    };
+    let canonical_expected_stream = js_expected_publish_outcome(
+        &jetstream,
+        "s100.a",
+        async_nats::jetstream::message::PublishMessage::build()
+            .header("Nats-Expected-Stream", "S100")
+            .payload(Bytes::from_static(b"ok")),
+    )
+    .await;
+    let state_after_canonical = {
+        let info = stream
+            .info()
+            .await
+            .expect("official async-nats S100 info after canonical header");
+        json!({
+            "messages": info.state.messages,
+            "first_seq": info.state.first_sequence,
+            "last_seq": info.state.last_sequence,
+        })
+    };
+    let lowercase_rollup = js_expected_publish_outcome(
+        &jetstream,
+        "s100.b",
+        async_nats::jetstream::message::PublishMessage::build()
+            .header("nats-rollup", "ALL")
+            .payload(Bytes::from_static(b"no-rollup")),
+    )
+    .await;
+    let state_final = {
+        let info = stream
+            .info()
+            .await
+            .expect("official async-nats S100 info final");
+        json!({
+            "messages": info.state.messages,
+            "first_seq": info.state.first_sequence,
+            "last_seq": info.state.last_sequence,
+        })
+    };
+    vec![json!({
+        "event": "reserved_header_value_parsing",
+        "lowercase_expected_stream": lowercase_expected_stream,
+        "state_after_lowercase": state_after_lowercase,
+        "trailing_space_expected_stream": trailing_space_expected_stream,
+        "trailing_space_expected_last_seq": trailing_space_expected_last_seq,
+        "state_after_trailing": state_after_trailing,
+        "canonical_expected_stream": canonical_expected_stream,
+        "state_after_canonical": state_after_canonical,
+        "lowercase_rollup": lowercase_rollup,
+        "state_final": state_final,
+    })]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn jetstream_reserved_header_value_parsing_matches_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-header-parsing-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S100 header parsing server");
+    let candidate_events = s100_reserved_header_parsing_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+    assert_eq!(
+        candidate_events[0]["lowercase_expected_stream"]["seq"],
+        json!(1)
+    );
+    assert_eq!(
+        candidate_events[0]["state_after_lowercase"],
+        json!({"messages": 1, "first_seq": 1, "last_seq": 1})
+    );
+    assert_eq!(
+        candidate_events[0]["trailing_space_expected_stream"]["ok"],
+        json!(false)
+    );
+    let trailing_stream_error = candidate_events[0]["trailing_space_expected_stream"]["error"]
+        .as_str()
+        .unwrap();
+    assert!(
+        trailing_stream_error.contains("expected stream does not match")
+            && trailing_stream_error.contains("10060"),
+        "unexpected S100 trailing-space stream error: {trailing_stream_error}"
+    );
+    assert_eq!(
+        candidate_events[0]["trailing_space_expected_last_seq"]["ok"],
+        json!(false)
+    );
+    let trailing_seq_error = candidate_events[0]["trailing_space_expected_last_seq"]["error"]
+        .as_str()
+        .unwrap();
+    assert!(
+        trailing_seq_error.contains("wrong last sequence: 1")
+            && trailing_seq_error.contains("10071"),
+        "unexpected S100 trailing-space sequence error: {trailing_seq_error}"
+    );
+    assert_eq!(
+        candidate_events[0]["state_after_trailing"],
+        json!({"messages": 1, "first_seq": 1, "last_seq": 1})
+    );
+    assert_eq!(
+        candidate_events[0]["canonical_expected_stream"]["seq"],
+        json!(2)
+    );
+    assert_eq!(
+        candidate_events[0]["state_after_canonical"],
+        json!({"messages": 2, "first_seq": 1, "last_seq": 2})
+    );
+    assert_eq!(candidate_events[0]["lowercase_rollup"]["seq"], json!(3));
+    assert_eq!(
+        candidate_events[0]["state_final"],
+        json!({"messages": 3, "first_seq": 1, "last_seq": 3})
+    );
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S100");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s100_reserved_header_parsing_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate reserved header parsing differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S100 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s80_slow_consumer_log_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let mut events = Vec::new();
     let slow_stream = s68_slow_client(tcp_port, "s80-slow").await;

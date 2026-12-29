@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.465.0] - 2026-12-29
+
+- **JetStream 保留 header 值解析对齐 `getHeader`/`sliceHeader`（S100）**：重写 `js_header_value`，复用 `header_key_index` 的精确大小写 key（CRLF 前导、紧跟冒号、相对偏移 `<2` 语义），仅跳过 key 后前导 `' '`，值收集到 CRLF 并保留尾随空格；不再大小写不敏感或 `trim()`。期望 header、rollup、`Nats-Msg-Id`、file dedup 等全部调用方共用该解析。
+- **验证**：新增 websocket 官方差分 `jetstream_reserved_header_value_parsing_matches_reference_nats_server`（S100 allow_rollup memory：小写 `nats-expected-stream: OTHER` 被忽略接受 seq1；`Nats-Expected-Stream: "S100 "` 400/10060；`Nats-Expected-Last-Sequence: "1 "` 400/10071 "wrong last sequence: 1"；中间状态1/1/1；规范 expected stream 接受 seq2、状态2/1/2；小写 `nats-rollup: ALL` 不 rollup 接受 seq3、最终3/1/3；1 event 与官方一致）。lib 保持 75、WebSocket 65→66、总 Rust **503 passed / 0 failed**；参考差分 **342 passed / 0 failed，981 normalized events**（official async-nats 339 + raw3，S40–S325、S47–S100）；100 场景 / 500 图。证据 `artifacts/verification/v0.465.0/native-windows/`。本机 fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.465.0`（4,273,152 字节）。
+- **边界**：仅 typed `PublishMessage` ASCII 小写保留 key 与尾随空格/规范值；未覆盖前导 tab/多空格/无 CRLF/重复 header/Unicode/非 UTF-8/畸形 header，未逐项官方差分其他共用调用方，未覆盖 sourced/mirror/跨账户/集群/batch/file 重启/trace；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.464.0] - 2026-12-29
 
 - **JetStream `Nats-Rollup` 大小写规范化（S99）**：新增 `js_rollup_value`（过滤空值并 `to_lowercase`）；发布预检查 `rollup_rejection` 与 `js_store_message` 共用该 helper，`SUB`/`ALL` 正确执行按 subject/全 stream 清除后存储；非法值返回 500/10111/"rollup value invalid: \"小写值\""；`discard_new_per_subject` 的非空判断保持原样。

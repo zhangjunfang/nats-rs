@@ -1,0 +1,17 @@
+native Windows only; no WSL/Kiri
+date: 2026-12-29 Asia/Shanghai
+rustc: 
+rustc 1.101.0 (4fe83d837 2026-12-22)
+cargo: 
+cargo 1.101.0 (6b5fa4792 2026-12-16)
+official reference: nats-server v2.15.4 Windows exe SHA256 11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29
+candidate: nats-rs v0.465.0 (protocol target 2.15.4)
+clean runtime TEMP/TMP: F:\DSH-code\.tmp\native-s103-runtime
+test command: NATS_RS_REFERENCE_BIN=... NATS_RS_CANDIDATE_BIN=F:\DSH-code\nats-rs\target\debug\nats-rs.exe cargo test --all-targets --locked -- --test-threads=2
+reference differential: tests/reference_differential.rs 288 + tests/websocket.rs 53 + tests/nkey_auth.rs 1 = 342, 981 normalized events
+Rust total: 503 passed / 0 failed (lib75 auth6 core15 governance8 jetstream20 monitoring17 nkey5 ref288 tls3 websocket66 main0)
+S100 reserved header parsing: rewrote js_header_value to mirror Go getHeader/sliceHeader: header_key_index finds exact-case key preceded by CRLF and followed by colon; only spaces immediately after colon are skipped; the value is collected until CRLF with trailing spaces preserved; no trim or case-insensitive matching. Expected headers, rollup, Nats-Msg-Id and file dedup callers share it; js_rollup_value lowercases afterwards.
+S100 test: websocket jetstream_reserved_header_value_parsing_matches_reference_nats_server on S100 allow_rollup memory stream. lowercase nats-expected-stream: OTHER is ignored and accepted seq1 (state 1/1/1); Nats-Expected-Stream: "S100 " returns 400/10060; Nats-Expected-Last-Sequence: "1 " returns 400/10071 wrong last sequence: 1; state stays 1/1/1; canonical Nats-Expected-Stream: S100 accepts seq2 (2/1/2); lowercase nats-rollup: ALL is ignored, no rollup, accepts seq3, final 3/1/3. 1 normalized event equal to official.
+Boundaries: only typed PublishMessage ASCII lowercase reserved keys and trailing-space/canonical values; no leading tab/multiple spaces/no CRLF/duplicate headers/Unicode/non-UTF-8/malformed headers, no per-caller official differential beyond these five publishes, no sourced/mirror/cross-account/cluster/atomic batch/file restart/trace; remaining limits and JetStream/P0/Connz/TLS/JWT/operator/multi-account/slow-consumer gaps remain; /varz.cpu remains 0; not complete nats-server v2.15.4 1:1 and not 1.0
+local release build: cargo build --release --locked passed; nats-rs.exe --version = nats-rs 0.465.0; size = 4,273,152 bytes
+hosted CI: pending
