@@ -147,6 +147,7 @@ sequenceDiagram
   num_ack_pending=0、num_redelivered=0；最终 STREAM.INFO 为 messages=0、
   first_seq=6、last_seq=5。
 - **1 个 normalized event** 与官方 nats-server v2.15.4 全部一致。
+- **托管CI核验**：原生 Windows `main` run 52632754179、标签 `v0.491.0` run 52632763765 均 `completed successfully`（无 WSL/Kiri）。
 
 ## 7. 边界
 

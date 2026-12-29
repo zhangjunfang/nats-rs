@@ -9,6 +9,7 @@
 - **实现**：生产代码沿用 v0.490.0；新增 WorkQueue retention 的 FC AckAll 差分验证。FC 响应头 AckAll 经 `js_flow_control_ack_all` 返回被删除 pending 序号与 `lsseq`，再由 `js_remove_interest_message_if_acked` 的 workqueue 分支从 `stream.messages` 移除并推进 `first_seq`。
 - **验证**：新增 websocket 官方差分 `workqueue_flow_control_ack_all_removes_messages_match_reference_nats_server`（WorkQueue stream S128 + WQFC：ack_policy=FlowControl、flow_control=true、idle_heartbeat=1s、max_ack_pending=2；5 条小消息；FC 响应头 2/2、4/4、5/5 → floor 2/4/5；stream messages 3/1/0、first_seq 3/5/6、last_seq 5/5/5；最终消费者 delivered 5/5、floor 5/5、num_pending=0、num_ack_pending=0、num_redelivered=0；最终 stream 0/6/5；1 event 与官方一致）；lib 76、WebSocket 93→94、总 532、ref 370/1016（official 367 + raw3）、128 场景/640 图。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.491.0`（4,426,240 字节）。
+- **托管CI**：`main` run 52632754179、标签 `v0.491.0` run 52632763765 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
 - **仍未达到 1.0**：仅 WorkQueue retention、单消费者、memory、账户 `$G`、小消息、max_ack_pending=2、heartbeat=1s 的 FC AckAll 消息移除；未验证 Interest retention、多消费者/多过滤、file store、集群；未覆盖 pause/inactive、missed heartbeat/重连、priority/rate limit、动态更新与重载、删除 reset 定时器、fcsz 精细扩展/窗口半满+pending 组合、批量预选精确窗口截断、集群/leaf/gateway/API 412/多账户/tier/mirror/source/域切换/并发；其余 limits 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.490.0 状态更新：JetStream ack_policy=flow_control EOS FlowControl 定时器（S127）
