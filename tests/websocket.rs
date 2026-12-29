@@ -11656,6 +11656,56 @@ fn s106_list_summary(value: Value) -> Value {
     })
 }
 
+async fn s107_consumer_request_outcome(
+    client: &async_nats::Client,
+    endpoint: &str,
+    payload: &[u8],
+) -> Value {
+    match client
+        .request(
+            format!("$JS.API.{endpoint}"),
+            Bytes::copy_from_slice(payload),
+        )
+        .await
+    {
+        Ok(response) => serde_json::from_slice(&response.payload).unwrap_or_else(|error| {
+            json!({
+                "decode_error": error.to_string(),
+                "raw": String::from_utf8_lossy(&response.payload),
+            })
+        }),
+        Err(error) => json!({"transport_error": error.to_string()}),
+    }
+}
+
+fn s107_consumer_list_summary(value: Value) -> Value {
+    if value.get("error").is_some() {
+        return value;
+    }
+    let names: Vec<Value> = value
+        .get("consumers")
+        .and_then(Value::as_array)
+        .map(|consumers| {
+            consumers
+                .iter()
+                .filter_map(|consumer| {
+                    consumer["config"]["durable_name"]
+                        .as_str()
+                        .or_else(|| consumer["name"].as_str())
+                        .map(Value::from)
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    json!({
+        "type": value["type"],
+        "total": value["total"],
+        "offset": value["offset"],
+        "limit": value["limit"],
+        "names": names,
+    })
+}
+
 async fn s95_expected_headers_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let _ = monitor_port;
     let client = async_nats::ConnectOptions::new()
@@ -14136,6 +14186,93 @@ async fn s106_stream_page_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Valu
     })]
 }
 
+async fn s107_consumer_page_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let _ = monitor_port;
+    let client = async_nats::ConnectOptions::new()
+        .name("s107-consumer-page")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S107 client connects");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "S107".to_owned(),
+            subjects: vec!["s107.>".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S107 create stream");
+    for name in ["C1", "C2", "C3"] {
+        stream
+            .create_consumer(async_nats::jetstream::consumer::pull::Config {
+                durable_name: Some(name.to_owned()),
+                ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+                ..Default::default()
+            })
+            .await
+            .expect("official async-nats S107 create consumer");
+    }
+    let typed_names = match stream.consumer_names().try_collect::<Vec<String>>().await {
+        Ok(mut names) => {
+            names.sort();
+            json!({"ok": true, "names": names})
+        }
+        Err(error) => json!({"ok": false, "error": error.to_string()}),
+    };
+    let names_offset_one =
+        s107_consumer_request_outcome(&client, "CONSUMER.NAMES.S107", br#"{"offset":1}"#).await;
+    let names_offset_large =
+        s107_consumer_request_outcome(&client, "CONSUMER.NAMES.S107", br#"{"offset":10}"#).await;
+    let names_negative_offset =
+        s107_consumer_request_outcome(&client, "CONSUMER.NAMES.S107", br#"{"offset":-1}"#).await;
+    let names_non_json =
+        s107_consumer_request_outcome(&client, "CONSUMER.NAMES.S107", b"not-json").await;
+    let list_offset_one = s107_consumer_list_summary(
+        s107_consumer_request_outcome(&client, "CONSUMER.LIST.S107", br#"{"offset":1}"#).await,
+    );
+    let list_offset_large = s107_consumer_list_summary(
+        s107_consumer_request_outcome(&client, "CONSUMER.LIST.S107", br#"{"offset":10}"#).await,
+    );
+    let list_non_json = s107_consumer_list_summary(
+        s107_consumer_request_outcome(&client, "CONSUMER.LIST.S107", b"not-json").await,
+    );
+    let names_unknown =
+        s107_consumer_request_outcome(&client, "CONSUMER.NAMES.S107", br#"{"offset":0,"extra":1}"#)
+            .await;
+    let names_offset_string =
+        s107_consumer_request_outcome(&client, "CONSUMER.NAMES.S107", br#"{"offset":"1"}"#).await;
+    let names_array =
+        s107_consumer_request_outcome(&client, "CONSUMER.NAMES.S107", br#"[1]"#).await;
+    let names_truncated = s107_consumer_request_outcome(&client, "CONSUMER.NAMES.S107", b"{").await;
+    let list_offset_float =
+        s107_consumer_request_outcome(&client, "CONSUMER.LIST.S107", br#"{"offset":1.5}"#).await;
+    let list_array = s107_consumer_request_outcome(&client, "CONSUMER.LIST.S107", br#"[1]"#).await;
+    let missing_bad_json =
+        s107_consumer_request_outcome(&client, "CONSUMER.NAMES.MISSING", b"{").await;
+    let missing_valid =
+        s107_consumer_request_outcome(&client, "CONSUMER.NAMES.MISSING", b"{}").await;
+    vec![json!({
+        "event": "consumer_page_validation",
+        "typed_names": typed_names,
+        "names_offset_one": names_offset_one,
+        "names_offset_large": names_offset_large,
+        "names_negative_offset": names_negative_offset,
+        "names_non_json": names_non_json,
+        "list_offset_one": list_offset_one,
+        "list_offset_large": list_offset_large,
+        "list_non_json": list_non_json,
+        "names_unknown": names_unknown,
+        "names_offset_string": names_offset_string,
+        "names_array": names_array,
+        "names_truncated": names_truncated,
+        "list_offset_float": list_offset_float,
+        "list_array": list_array,
+        "missing_bad_json": missing_bad_json,
+        "missing_valid": missing_valid,
+    })]
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn jetstream_message_ttl_matches_reference_nats_server() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -14959,6 +15096,164 @@ async fn stream_names_list_validation_matches_reference_nats_server() {
         );
     } else {
         eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S106 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn consumer_names_list_validation_matches_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-consumer-page-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S107 consumer page server");
+    let candidate_events = s107_consumer_page_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    let event = &candidate_events[0];
+    assert_eq!(
+        event["typed_names"],
+        json!({"ok": true, "names": ["C1", "C2", "C3"]})
+    );
+    assert_eq!(event["names_offset_one"]["total"], json!(3));
+    assert_eq!(event["names_offset_one"]["offset"], json!(1));
+    assert_eq!(event["names_offset_one"]["limit"], json!(1024));
+    assert_eq!(event["names_offset_one"]["consumers"], json!(["C2", "C3"]));
+    assert_eq!(event["names_offset_large"]["offset"], json!(3));
+    assert_eq!(event["names_offset_large"]["consumers"], json!([]));
+    assert_eq!(event["names_negative_offset"]["offset"], json!(0));
+    assert_eq!(
+        event["names_negative_offset"]["consumers"],
+        json!(["C1", "C2", "C3"])
+    );
+    assert_eq!(
+        event["names_non_json"]["consumers"],
+        json!(["C1", "C2", "C3"])
+    );
+    assert_eq!(event["list_offset_one"]["total"], json!(3));
+    assert_eq!(event["list_offset_one"]["offset"], json!(1));
+    assert_eq!(event["list_offset_one"]["limit"], json!(256));
+    assert_eq!(event["list_offset_one"]["names"], json!(["C2", "C3"]));
+    assert_eq!(event["list_offset_large"]["offset"], json!(3));
+    assert_eq!(event["list_offset_large"]["names"], json!([]));
+    assert_eq!(event["list_non_json"]["names"], json!(["C1", "C2", "C3"]));
+    assert_eq!(
+        event["names_unknown"]["error"]["description"],
+        json!("invalid JSON: json: unknown field \"extra\"")
+    );
+    assert_eq!(event["names_unknown"]["consumers"], json!([]));
+    for (field, description) in [
+        (
+            "names_offset_string",
+            "invalid JSON: json: cannot unmarshal string into Go struct field JSApiConsumersRequest.offset of type int",
+        ),
+        (
+            "names_array",
+            "invalid JSON: json: cannot unmarshal array into Go value of type server.JSApiConsumersRequest",
+        ),
+        ("names_truncated", "invalid JSON: unexpected EOF"),
+        (
+            "list_offset_float",
+            "invalid JSON: json: cannot unmarshal number 1.5 into Go struct field JSApiConsumersRequest.offset of type int",
+        ),
+        (
+            "list_array",
+            "invalid JSON: json: cannot unmarshal array into Go value of type server.JSApiConsumersRequest",
+        ),
+        ("missing_bad_json", "invalid JSON: unexpected EOF"),
+    ] {
+        assert_eq!(
+            event[field]["error"]["description"],
+            json!(description),
+            "S107 {field}"
+        );
+    }
+    assert_eq!(
+        event["list_array"]["type"],
+        json!("io.nats.jetstream.api.v1.consumer_list_response")
+    );
+    assert_eq!(
+        event["missing_bad_json"]["type"],
+        json!("io.nats.jetstream.api.v1.consumer_names_response")
+    );
+    assert_eq!(event["missing_valid"]["error"]["code"], json!(404));
+    assert_eq!(event["missing_valid"]["error"]["err_code"], json!(10059));
+    assert_eq!(
+        event["missing_valid"]["error"]["description"],
+        json!("stream not found")
+    );
+    assert_eq!(event["missing_valid"]["consumers"], json!([]));
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S107");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s107_consumer_page_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate CONSUMER.NAMES/LIST validation differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S107 reference diff");
     }
     drop(reference_servers);
     let _ = std::fs::remove_dir_all(&root);

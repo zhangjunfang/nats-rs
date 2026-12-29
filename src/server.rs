@@ -8577,52 +8577,31 @@ fn handle_js_api(
         } else {
             "consumer_names_response"
         };
+        let request = match js_parse_consumer_page_request(payload, shared.config.jetstream_strict)
+        {
+            Ok(request) => request,
+            Err((code, err_code, description)) => {
+                return Some(js_consumer_page_error(
+                    is_list,
+                    code,
+                    err_code,
+                    &description,
+                ));
+            }
+        };
         let stream_name = rest
             .strip_prefix("CONSUMER.LIST.")
             .or_else(|| rest.strip_prefix("CONSUMER.NAMES."))
             .unwrap_or("");
         let Some(stream) = state.js_streams.get(stream_name) else {
-            return Some(
-                serde_json::json!({
-                    "type": format!("io.nats.jetstream.api.v1.{kind}"),
-                    "error": {
-                        "code": 404,
-                        "err_code": 10059,
-                        "description": "stream not found",
-                    },
-                    "total": 0,
-                    "offset": 0,
-                    "limit": 0,
-                    "consumers": [],
-                })
-                .to_string()
-                .into_bytes(),
-            );
+            return Some(js_consumer_page_error(
+                is_list,
+                404,
+                10059,
+                "stream not found",
+            ));
         };
-        let request: Value =
-            serde_json::from_slice(payload).unwrap_or_else(|_| serde_json::json!({}));
-        if let Some(unknown) = request
-            .as_object()
-            .and_then(|object| object.keys().find(|key| key.as_str() != "offset"))
-        {
-            return Some(
-                serde_json::json!({
-                    "type": format!("io.nats.jetstream.api.v1.{kind}"),
-                    "error": {
-                        "code": 400,
-                        "err_code": 10025,
-                        "description": format!("invalid JSON: json: unknown field \"{unknown}\""),
-                    },
-                    "total": 0,
-                    "offset": 0,
-                    "limit": 0,
-                    "consumers": [],
-                })
-                .to_string()
-                .into_bytes(),
-            );
-        }
-        let requested_offset = request.get("offset").and_then(Value::as_u64).unwrap_or(0) as usize;
+        let requested_offset = request.offset.max(0) as usize;
         let mut names: Vec<String> = stream.consumers.keys().cloned().collect();
         names.sort();
         let total = names.len();
@@ -10155,6 +10134,103 @@ fn js_stream_page_error(is_names: bool, code: i64, err_code: i64, description: &
         "offset": 0,
         "limit": 0,
         "streams": if is_names { Value::Null } else { serde_json::json!([]) },
+    })
+    .to_string()
+    .into_bytes()
+}
+
+struct JsConsumerPageRequest {
+    offset: i64,
+}
+
+fn js_parse_consumer_page_request(
+    payload: &[u8],
+    strict: bool,
+) -> Result<JsConsumerPageRequest, (i64, i64, String)> {
+    if !js_is_json_object_or_array(payload) {
+        return Ok(JsConsumerPageRequest { offset: 0 });
+    }
+    let value: Value = match serde_json::from_slice(payload) {
+        Ok(value) => value,
+        Err(error) => {
+            let detail = if strict && error.is_eof() {
+                "unexpected EOF".to_owned()
+            } else {
+                js_go_json_syntax_error_detail(payload, &error)
+                    .unwrap_or_else(|| "invalid JSON".to_owned())
+            };
+            return Err((400, 10025, format!("invalid JSON: {detail}")));
+        }
+    };
+    if strict {
+        if let Ok(ordered) = serde_json::from_slice::<JsOrderedJsonObject>(payload) {
+            for (key, _) in ordered.0 {
+                if !key.eq_ignore_ascii_case("offset") {
+                    return Err((
+                        400,
+                        10025,
+                        format!("invalid JSON: json: unknown field \"{key}\""),
+                    ));
+                }
+            }
+        }
+    }
+    let Value::Object(map) = &value else {
+        return Err((
+            400,
+            10025,
+            format!(
+                "invalid JSON: json: cannot unmarshal {} into Go value of type server.JSApiConsumersRequest",
+                js_json_go_kind(&value)
+            ),
+        ));
+    };
+    let offset = match map
+        .iter()
+        .find(|(key, _)| key.eq_ignore_ascii_case("offset"))
+        .map(|(_, value)| value)
+    {
+        None | Some(Value::Null) => 0,
+        Some(Value::Number(number)) => number.as_i64().ok_or_else(|| {
+            (
+                400,
+                10025,
+                format!(
+                    "invalid JSON: json: cannot unmarshal number {number} into Go struct field JSApiConsumersRequest.offset of type int"
+                ),
+            )
+        })?,
+        Some(other) => {
+            return Err((
+                400,
+                10025,
+                format!(
+                    "invalid JSON: json: cannot unmarshal {} into Go struct field JSApiConsumersRequest.offset of type int",
+                    js_json_go_kind(other)
+                ),
+            ));
+        }
+    };
+    Ok(JsConsumerPageRequest { offset })
+}
+
+fn js_consumer_page_error(is_list: bool, code: i64, err_code: i64, description: &str) -> Vec<u8> {
+    let kind = if is_list {
+        "consumer_list_response"
+    } else {
+        "consumer_names_response"
+    };
+    serde_json::json!({
+        "type": format!("io.nats.jetstream.api.v1.{kind}"),
+        "error": {
+            "code": code,
+            "err_code": err_code,
+            "description": description,
+        },
+        "total": 0,
+        "offset": 0,
+        "limit": 0,
+        "consumers": [],
     })
     .to_string()
     .into_bytes()

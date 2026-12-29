@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.471.0] - 2026-12-29
+
+- **JetStream `CONSUMER.NAMES`/`CONSUMER.LIST` 严格分页与解析顺序（S107）**：新增 `JsConsumerPageRequest`、`js_parse_consumer_page_request(payload, strict)`、`js_consumer_page_error`：请求解析前移到 stream 查找之前，修复坏 JSON + 缺失 stream 被 404 掩盖；非 JSON/空体默认 offset0；strict 未知字段/EOF/offset int/数组 10025；offset 负数归零并夹到 total；stream not found 与解析错误统一 type/error/total0/offset0/limit0/consumers[]；保持名称排序、1024/256 上限与 consumer 列表内容。
+- **验证**：新增 websocket 官方差分 `consumer_names_list_validation_matches_reference_nats_server`（创建 S107 与 C1/C2/C3；typed consumer_names；NAMES/LIST offset1/10/-1/not-json；strict unknown/offset 字符串/数组/offset float；missing stream 坏 JSON 10025 与 `{}` 404/10059；1 event 与官方一致）。lib 保持 76、WebSocket 72→73、总 Rust **511 passed / 0 failed**；参考差分 **349 passed / 0 failed，988 normalized events**（official async-nats 346 + raw3，S40–S325、S47–S107）；107 场景 / 535 图。证据 `artifacts/verification/v0.471.0/native-windows/`。本机 fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.471.0`（4,319,232 字节）。
+- **边界**：仅单账户 memory stream CONSUMER.NAMES/LIST；未覆盖 file store、集群复制、跨账户、trace/atomic/batch、真实 scatter/gather/offline/missing、strict=false 官方差分、超过 1024/256 大分页、完整 ConsumerInfo 字段与 ts、ephemeral/内部 consumer 可见性、LIST offline/missing、consumer 并发/排序竞态；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.470.0] - 2026-12-29
 
 - **JetStream `STREAM.NAMES`/`STREAM.LIST` 严格分页与 subject filter（S106）**：新增 `JsStreamPageRequest`、`js_parse_stream_page_request(payload, strict, is_names)`、`js_stream_page_error`：仅 `{`/`[` 开头请求解析，非 JSON/空体默认 offset0 无 filter；strict 未知字段/EOF/offset int/subject string/JSON 数组按 API 结构体返回 10025；offset 负数归零、超过 total 夹取；两 API 均支持 subject filter 并以 `js_filters_overlap` 实现 SubjectsCollide；修复 LIST 原先不接受 `subject`、不夹取 offset，以及名称 filter 无法处理 filter 侧通配符的问题；错误响应保留 total/offset/limit0 与 streams null/[]。
