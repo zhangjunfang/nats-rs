@@ -7795,41 +7795,41 @@ fn handle_js_api(
         );
     }
     if let Some(name) = rest.strip_prefix("STREAM.PURGE.") {
+        let request = match js_parse_stream_purge_request(payload, shared.config.jetstream_strict) {
+            Ok(request) => request,
+            Err((code, err_code, description)) => {
+                return Some(js_stream_purge_error(code, err_code, &description));
+            }
+        };
         let Some(stream) = state.js_streams.get_mut(name) else {
-            return Some(js_error(
-                "stream_purge_response",
-                404,
-                10059,
-                "stream not found",
-            ));
+            return Some(js_stream_purge_error(404, 10059, "stream not found"));
         };
         if stream.config.get("sealed").and_then(Value::as_bool) == Some(true) {
-            return Some(js_error(
-                "stream_purge_response",
+            return Some(js_stream_purge_error(
                 400,
                 10109,
                 "invalid operation on sealed stream",
             ));
         }
         if stream.config.get("deny_purge").and_then(Value::as_bool) == Some(true) {
-            return Some(js_error(
-                "stream_purge_response",
+            return Some(js_stream_purge_error(
                 500,
                 10110,
                 "stream purge not permitted",
             ));
         }
-        let request: Value =
-            serde_json::from_slice(payload).unwrap_or_else(|_| serde_json::json!({}));
-        let seq_limit = request.get("seq").and_then(Value::as_u64);
-        let filter = request.get("filter").and_then(Value::as_str);
-        let keep = request.get("keep").and_then(Value::as_u64);
+        let (seq_limit, filter, keep) = match request {
+            Some(request) => (request.seq, request.filter, request.keep),
+            None => (None, None, None),
+        };
         let full_purge = filter.is_none() && seq_limit.is_none() && keep.is_none();
         let mut eligible: Vec<u64> = stream
             .messages
             .values()
             .filter(|message| {
-                filter.is_none_or(|pattern| subject_matches_filter(&message.subject, pattern))
+                filter
+                    .as_deref()
+                    .is_none_or(|pattern| subject_matches_filter(&message.subject, pattern))
             })
             .filter(|message| seq_limit.is_none_or(|limit| message.seq < limit))
             .map(|message| message.seq)
@@ -7882,7 +7882,7 @@ fn handle_js_api(
             // sequence passed to the consumer (0 for a filtered state with no
             // remaining matching message; consumer.purge then uses lseq+1
             // when the consumer is not wider).
-            let purge_subject = filter.unwrap_or("");
+            let purge_subject = filter.as_deref().unwrap_or("");
             let filtered_first = if purge_subject.is_empty() {
                 stream.first_seq
             } else {
@@ -9934,6 +9934,131 @@ fn js_msg_get_start_sequence(stream: &JsStream, start: &str) -> u64 {
         })
         .map(|message| message.seq)
         .unwrap_or_else(|| stream.last_seq.saturating_add(1))
+}
+
+struct JsStreamPurgeRequest {
+    seq: Option<u64>,
+    filter: Option<String>,
+    keep: Option<u64>,
+}
+
+fn js_is_json_object_or_array(payload: &[u8]) -> bool {
+    payload
+        .iter()
+        .find(|byte| !matches!(byte, b' ' | b'\t' | b'\n' | b'\r'))
+        .is_some_and(|byte| matches!(byte, b'{' | b'['))
+}
+
+fn js_stream_purge_number_error(number: &serde_json::Number, field: &str) -> (i64, i64, String) {
+    (
+        400,
+        10025,
+        format!(
+            "invalid JSON: json: cannot unmarshal number {number} into Go struct field JSApiStreamPurgeRequest.{field} of type uint64"
+        ),
+    )
+}
+
+fn js_stream_purge_type_error(value: &Value, field: &str, go_type: &str) -> (i64, i64, String) {
+    (
+        400,
+        10025,
+        format!(
+            "invalid JSON: json: cannot unmarshal {} into Go struct field JSApiStreamPurgeRequest.{field} of type {go_type}",
+            js_json_go_kind(value)
+        ),
+    )
+}
+
+fn js_parse_stream_purge_request(
+    payload: &[u8],
+    strict: bool,
+) -> Result<Option<JsStreamPurgeRequest>, (i64, i64, String)> {
+    if !js_is_json_object_or_array(payload) {
+        return Ok(None);
+    }
+    let value: Value = match serde_json::from_slice(payload) {
+        Ok(value) => value,
+        Err(error) => {
+            let detail = if strict && error.is_eof() {
+                "unexpected EOF".to_owned()
+            } else {
+                js_go_json_syntax_error_detail(payload, &error)
+                    .unwrap_or_else(|| "invalid JSON".to_owned())
+            };
+            return Err((400, 10025, format!("invalid JSON: {detail}")));
+        }
+    };
+    if strict {
+        if let Ok(ordered) = serde_json::from_slice::<JsOrderedJsonObject>(payload) {
+            for (key, _) in ordered.0 {
+                if !["seq", "filter", "keep"]
+                    .iter()
+                    .any(|known| key.eq_ignore_ascii_case(known))
+                {
+                    return Err((
+                        400,
+                        10025,
+                        format!("invalid JSON: json: unknown field \"{key}\""),
+                    ));
+                }
+            }
+        }
+    }
+    let Value::Object(map) = &value else {
+        return Err((
+            400,
+            10025,
+            format!(
+                "invalid JSON: json: cannot unmarshal {} into Go value of type server.JSApiStreamPurgeRequest",
+                js_json_go_kind(&value)
+            ),
+        ));
+    };
+    let field = |name: &str| {
+        map.iter()
+            .find(|(key, _)| key.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value)
+    };
+    let seq = match field("seq") {
+        None | Some(Value::Null) => None,
+        Some(Value::Number(number)) => match number.as_u64() {
+            Some(value) => (value > 0).then_some(value),
+            None => return Err(js_stream_purge_number_error(number, "seq")),
+        },
+        Some(other) => return Err(js_stream_purge_type_error(other, "seq", "uint64")),
+    };
+    let filter = match field("filter") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(value)) => (!value.is_empty()).then(|| value.clone()),
+        Some(other) => return Err(js_stream_purge_type_error(other, "filter", "string")),
+    };
+    let keep = match field("keep") {
+        None | Some(Value::Null) => None,
+        Some(Value::Number(number)) => match number.as_u64() {
+            Some(value) => (value > 0).then_some(value),
+            None => return Err(js_stream_purge_number_error(number, "keep")),
+        },
+        Some(other) => return Err(js_stream_purge_type_error(other, "keep", "uint64")),
+    };
+    if seq.is_some() && keep.is_some() {
+        return Err((400, 10003, "bad request".to_owned()));
+    }
+    Ok(Some(JsStreamPurgeRequest { seq, filter, keep }))
+}
+
+fn js_stream_purge_error(code: i64, err_code: i64, description: &str) -> Vec<u8> {
+    serde_json::json!({
+        "type": "io.nats.jetstream.api.v1.stream_purge_response",
+        "error": {
+            "code": code,
+            "err_code": err_code,
+            "description": description,
+        },
+        "purged": 0,
+    })
+    .to_string()
+    .into_bytes()
 }
 
 /// Mirrors upstream `removeHeaderStatusIfPresent`: a non-empty status/description

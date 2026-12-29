@@ -2,12 +2,12 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.468.0）
+## 已验证基线（v0.469.0）
 
-- Rust 测试 **508** 通过；参考差分 **346** 测试 / **985** normalized events；官方 async-nats harness **343** 个，S40–S325、S47–S104（另含 3 个 raw/进程 harness）。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
+- Rust 测试 **509** 通过；参考差分 **347** 测试 / **986** normalized events；官方 async-nats harness **344** 个，S40–S325、S47–S105（另含 3 个 raw/进程 harness）。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
 - v0.446.1 仅修正 S81 官方差分测试对运行时 `/varz.cpu` 的精确比较，改为 `cpu_is_number` 类型比较；生产代码、事件内容与计数不变。
 - 官方 reference 固定 nats-server v2.15.4 Windows 原生 exe，SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`。
-- 原生 Windows 干净证据在 `artifacts/verification/v0.468.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s107-runtime`；无 WSL/Kiri）。
+- 原生 Windows 干净证据在 `artifacts/verification/v0.469.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s108-runtime`；无 WSL/Kiri）。
 - **v0.462.1 测试稳定性补丁（S43）**：`run_s43_suite` 在两次 `raw.ack` 后调用 `wait_s43_ack_state` 轮询 `/jsz?consumers=1`，等待 `ack_floor` 1/1 与 2/2、`num_ack_pending=0`、`num_pending` 1/0 后再记录正式 observed event，消除 ACK 处理与 `/jsz` 快照竞态；生产代码/事件/计数不变，S43 定向官方差分连续 10 次通过。
 - **v0.458.1 测试稳定性补丁（S65）**：`closed_connz_raw_ring2` 读取 PONG 后 `shutdown()` 写半部发送 FIN、读取至服务端 EOF 后再 drop，避免 Windows 在未读接收数据时产生 RST 造成的关闭原因抖动；生产代码/事件/计数不变，S65 定向官方差分连续 10 次通过。
 - **v0.454.1 测试稳定性补丁（S65）**：ring-2 改用原始 TCP 客户端显式 CONNECT/SUB/PUB/PING、读取 MSG/PONG 后直接关闭且不发送 UNSUB，消除 async-nats `Subscriber::drop` 的 UNSUB/关闭竞争；生产代码、事件与计数不变（492/331/967、89 场景/445 图）。
@@ -16,6 +16,13 @@
 - v0.413.1 仅修复 v0.413.0 托管 CI 暴露的既有 background push 持久化测试竞态（ack_wait 250ms→2s，快照轮询上限 10s→15s），生产代码不变；能力边界与 S48 里程碑相同。
 
 - v0.435.1 仅扩大既有 `allow_responses_permissions_match_reference_nats_server` 差分的 request_timeout、订阅/发布违规事件和观察等待窗口，事件内容与生产代码不变，用于消除托管 runner 时序抖动；能力边界与 S70 相同。
+
+### 里程碑（S105，JetStream `STREAM.PURGE` 严格请求校验与零值归一化）
+
+- **目标**：修复 PURGE 请求 strict 解码、seq+keep 冲突、零值语义与错误响应 `purged:0`，保持非 JSON 全量 purge。
+- **实现**：新增 `JsStreamPurgeRequest`/`js_parse_stream_purge_request`/`js_is_json_object_or_array`；非 JSON/空体返回 None；strict 未知字段/类型/数组/截断 10025；seq+keep 10003；seq=0/keep=0/空 filter 归一化 None；解析先于 stream/sealed/deny；`js_stream_purge_error` 统一错误响应含 purged:0。
+- **验证**：新增 websocket `jetstream_purge_validation_matches_reference_nats_server`（seq+keep 10003、unknown/类型/数组/截断 10025、状态保持 5/1/5；seq:0 全量 5；keep:0 全量 2；空 filter 全量 5；非 JSON 全量 5；typed sequence20 purged2 状态 3/20/22；1 event）；lib 76、WebSocket 70→71、总 509、ref 347/986（official 344 + raw3）、105 场景/525 图。
+- **边界**：仅单账户 memory stream STREAM.PURGE；未覆盖 file/集群/跨账户/trace/atomic/batch、真实 file 索引/冷热分区、strict=false 官方差分、filter 通配符/无效 subject 错误、seq 超过 last_seq 的 compact 边界、consumer filter/pending 全字段、rate reservation、subject delete marker、部分失败与错误 purged 非零；其余 limits/功能缺口未完成；`/varz.cpu` 仍 0；**1.0 未达到**。
 
 ### 里程碑（S104，JetStream `STREAM.MSG.GET` 请求校验、`no_hdr` 与 `start_time`）
 

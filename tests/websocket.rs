@@ -11593,6 +11593,24 @@ async fn s104_get_request_outcome(client: &async_nats::Client, payload: &[u8]) -
     }
 }
 
+async fn s105_purge_request_outcome(client: &async_nats::Client, payload: &[u8]) -> Value {
+    match client
+        .request(
+            "$JS.API.STREAM.PURGE.S105".to_owned(),
+            Bytes::copy_from_slice(payload),
+        )
+        .await
+    {
+        Ok(response) => serde_json::from_slice(&response.payload).unwrap_or_else(|error| {
+            json!({
+                "decode_error": error.to_string(),
+                "raw": String::from_utf8_lossy(&response.payload),
+            })
+        }),
+        Err(error) => json!({"transport_error": error.to_string()}),
+    }
+}
+
 async fn s95_expected_headers_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let _ = monitor_port;
     let client = async_nats::ConnectOptions::new()
@@ -13902,6 +13920,93 @@ async fn s104_msg_get_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     })]
 }
 
+async fn s105_purge_validation_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let _ = monitor_port;
+    let client = async_nats::ConnectOptions::new()
+        .name("s105-purge")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S105 client connects");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let mut stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "S105".to_owned(),
+            subjects: vec!["s105.>".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S105 create stream");
+    for index in 0..5 {
+        let _ =
+            js_publish_outcome(&jetstream, "s105.a", None, format!("m{index}").as_bytes()).await;
+    }
+    let state_initial = s103_stream_state(&mut stream).await;
+    let seq_and_keep = s105_purge_request_outcome(&client, br#"{"seq":3,"keep":2}"#).await;
+    let unknown_field = s105_purge_request_outcome(&client, br#"{"seq":2,"extra":true}"#).await;
+    let seq_string = s105_purge_request_outcome(&client, br#"{"seq":"2"}"#).await;
+    let keep_string = s105_purge_request_outcome(&client, br#"{"keep":"2"}"#).await;
+    let filter_number = s105_purge_request_outcome(&client, br#"{"filter":2}"#).await;
+    let array_request = s105_purge_request_outcome(&client, br#"[1,2]"#).await;
+    let truncated_json = s105_purge_request_outcome(&client, b"{").await;
+    let state_after_invalid = s103_stream_state(&mut stream).await;
+    let zero_seq = s105_purge_request_outcome(&client, br#"{"seq":0}"#).await;
+    let state_after_zero_seq = s103_stream_state(&mut stream).await;
+    for index in 0..2 {
+        let _ =
+            js_publish_outcome(&jetstream, "s105.a", None, format!("n{index}").as_bytes()).await;
+    }
+    let zero_keep = s105_purge_request_outcome(&client, br#"{"keep":0}"#).await;
+    let state_after_zero_keep = s103_stream_state(&mut stream).await;
+    for index in 0..5 {
+        let _ =
+            js_publish_outcome(&jetstream, "s105.a", None, format!("e{index}").as_bytes()).await;
+    }
+    let empty_filter = s105_purge_request_outcome(&client, br#"{"filter":""}"#).await;
+    let state_after_empty_filter = s103_stream_state(&mut stream).await;
+    for index in 0..5 {
+        let _ =
+            js_publish_outcome(&jetstream, "s105.a", None, format!("j{index}").as_bytes()).await;
+    }
+    let non_json = s105_purge_request_outcome(&client, b"not-json").await;
+    let state_after_non_json = s103_stream_state(&mut stream).await;
+    for index in 0..5 {
+        let _ =
+            js_publish_outcome(&jetstream, "s105.a", None, format!("t{index}").as_bytes()).await;
+    }
+    let typed_purge = match stream.purge().sequence(20).await {
+        Ok(response) => json!({
+            "ok": true,
+            "success": response.success,
+            "purged": response.purged,
+        }),
+        Err(error) => json!({"ok": false, "error": error.to_string()}),
+    };
+    let state_after_typed = s103_stream_state(&mut stream).await;
+    vec![json!({
+        "event": "stream_purge_validation",
+        "state_initial": state_initial,
+        "seq_and_keep": seq_and_keep,
+        "unknown_field": unknown_field,
+        "seq_string": seq_string,
+        "keep_string": keep_string,
+        "filter_number": filter_number,
+        "array_request": array_request,
+        "truncated_json": truncated_json,
+        "state_after_invalid": state_after_invalid,
+        "zero_seq": zero_seq,
+        "state_after_zero_seq": state_after_zero_seq,
+        "zero_keep": zero_keep,
+        "state_after_zero_keep": state_after_zero_keep,
+        "empty_filter": empty_filter,
+        "state_after_empty_filter": state_after_empty_filter,
+        "non_json": non_json,
+        "state_after_non_json": state_after_non_json,
+        "typed_purge": typed_purge,
+        "state_after_typed": state_after_typed,
+    })]
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn jetstream_message_ttl_matches_reference_nats_server() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -14398,6 +14503,172 @@ async fn jetstream_msg_get_validation_matches_reference_nats_server() {
         );
     } else {
         eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S104 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn jetstream_purge_validation_matches_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-purge-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S105 purge server");
+    let candidate_events = s105_purge_validation_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    let event = &candidate_events[0];
+    assert_eq!(
+        event["state_initial"],
+        json!({"messages": 5, "first_seq": 1, "last_seq": 5})
+    );
+    assert_eq!(event["seq_and_keep"]["error"]["code"], json!(400));
+    assert_eq!(event["seq_and_keep"]["error"]["err_code"], json!(10003));
+    assert_eq!(
+        event["seq_and_keep"]["error"]["description"],
+        json!("bad request")
+    );
+    assert_eq!(
+        event["unknown_field"]["error"]["description"],
+        json!("invalid JSON: json: unknown field \"extra\"")
+    );
+    for (field, description) in [
+        (
+            "seq_string",
+            "invalid JSON: json: cannot unmarshal string into Go struct field JSApiStreamPurgeRequest.seq of type uint64",
+        ),
+        (
+            "keep_string",
+            "invalid JSON: json: cannot unmarshal string into Go struct field JSApiStreamPurgeRequest.keep of type uint64",
+        ),
+        (
+            "filter_number",
+            "invalid JSON: json: cannot unmarshal number into Go struct field JSApiStreamPurgeRequest.filter of type string",
+        ),
+        (
+            "array_request",
+            "invalid JSON: json: cannot unmarshal array into Go value of type server.JSApiStreamPurgeRequest",
+        ),
+        ("truncated_json", "invalid JSON: unexpected EOF"),
+    ] {
+        assert_eq!(
+            event[field]["error"]["description"],
+            json!(description),
+            "S105 {field}"
+        );
+    }
+    assert_eq!(
+        event["state_after_invalid"],
+        json!({"messages": 5, "first_seq": 1, "last_seq": 5})
+    );
+    for (field, state_field, purged, state) in [
+        (
+            "zero_seq",
+            "state_after_zero_seq",
+            5,
+            json!({"messages": 0, "first_seq": 6, "last_seq": 5}),
+        ),
+        (
+            "zero_keep",
+            "state_after_zero_keep",
+            2,
+            json!({"messages": 0, "first_seq": 8, "last_seq": 7}),
+        ),
+        (
+            "empty_filter",
+            "state_after_empty_filter",
+            5,
+            json!({"messages": 0, "first_seq": 13, "last_seq": 12}),
+        ),
+        (
+            "non_json",
+            "state_after_non_json",
+            5,
+            json!({"messages": 0, "first_seq": 18, "last_seq": 17}),
+        ),
+    ] {
+        assert_eq!(event[field]["success"], json!(true), "S105 {field}");
+        assert_eq!(event[field]["purged"], json!(purged), "S105 {field}");
+        assert_eq!(event[state_field], state, "S105 {field}");
+    }
+    assert_eq!(event["typed_purge"]["ok"], json!(true));
+    assert_eq!(event["typed_purge"]["success"], json!(true));
+    assert_eq!(event["typed_purge"]["purged"], json!(2));
+    assert_eq!(
+        event["state_after_typed"],
+        json!({"messages": 3, "first_seq": 20, "last_seq": 22})
+    );
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S105");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s105_purge_validation_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate STREAM.PURGE validation differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S105 reference diff");
     }
     drop(reference_servers);
     let _ = std::fs::remove_dir_all(&root);

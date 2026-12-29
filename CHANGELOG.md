@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.469.0] - 2026-12-29
+
+- **JetStream `STREAM.PURGE` 严格请求校验与零值归一化（S105）**：新增 `JsStreamPurgeRequest`、`js_parse_stream_purge_request(payload, strict)`、`js_is_json_object_or_array` 与 `js_stream_purge_error`：仅首个非空白字节为 `{`/`[` 时解析 JSON，空体/非 JSON 保持上游全量 purge；strict 未知字段、截断 `unexpected EOF`、字段类型与 JSON 数组返回 10025（Go 文案）；`seq>0 && keep>0` 返回 10003；`seq=0`、`keep=0`、空 `filter` 归一化为未设置，修正原先错误清理 0 条/错误 consumer 分支的问题；解析与冲突校验先于 stream 查找及 sealed/deny 检查；所有 PURGE 错误响应包含 `"purged": 0`。
+- **验证**：新增 websocket 官方差分 `jetstream_purge_validation_matches_reference_nats_server`（发布 5 条；seq+keep 10003；unknown/seq/keep/filter 类型/数组/截断 10025；错误后状态 5/1/5；seq:0 全量 purged5；keep:0 purged2；空 filter purged5；非 JSON purged5；typed purge sequence20 purged2 后状态 3/20/22；1 event 与官方一致）。lib 保持 76、WebSocket 70→71、总 Rust **509 passed / 0 failed**；参考差分 **347 passed / 0 failed，986 normalized events**（official async-nats 344 + raw3，S40–S325、S47–S105）；105 场景 / 525 图。证据 `artifacts/verification/v0.469.0/native-windows/`。本机 fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.469.0`（4,316,160 字节）。
+- **边界**：仅单账户 memory stream STREAM.PURGE；未覆盖 file store、集群复制、跨账户、trace/atomic/batch、真实 file 索引/冷热分区、strict=false 官方差分、filter 通配符/无效 subject 错误、seq 超过 last_seq 的 compact 边界、consumer filter/pending 全字段、rate reservation、subject delete marker、部分失败与错误 `purged` 非零；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.468.0] - 2026-12-29
 
 - **JetStream `STREAM.MSG.GET` 请求校验、`no_hdr` 与 `start_time`（S104）**：新增 `JsMsgGetRequest`、`js_parse_msg_get_request(payload, strict)` 与字段类型 helper：空体/`{}`/空对象 → 400/10003/"bad request"；strict 截断 JSON → 10025/"invalid JSON: unexpected EOF"；未知字段按顺序 → 10025/"invalid JSON: json: unknown field \"字段\""；已知字段按 Go 名大小写不敏感匹配并校验 seq/up_to_seq uint64、batch/max_bytes int、字符串、no_hdr bool、start_time/up_to_time time.Time、multi_last；batch/max_bytes >0 与五种选择器冲突 → 10003。解析与冲突检查先于 stream 查找；新增 `js_msg_get_start_sequence` 按消息 RFC3339 时间选首条不早于起点的序列；`no_hdr=true` 省略响应 `hdrs`；移除无调用的旧 `js_get_message`。

@@ -1,0 +1,23 @@
+native Windows only; no WSL/Kiri
+date: 2026-12-29 Asia/Shanghai
+rustc: 
+rustc 1.101.0 (4fe83d837 2026-12-22)
+cargo: 
+cargo 1.101.0 (6b5fa4792 2026-12-16)
+official reference: nats-server v2.15.4 Windows exe SHA256 11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29
+candidate: nats-rs v0.469.0 (protocol target 2.15.4)
+clean runtime TEMP/TMP: F:\DSH-code\.tmp\native-s108-runtime
+test command: NATS_RS_REFERENCE_BIN=... NATS_RS_CANDIDATE_BIN=F:\DSH-code\nats-rs\target\debug\nats-rs.exe cargo test --all-targets --locked -- --test-threads=2
+reference differential: tests/reference_differential.rs 288 + tests/websocket.rs 58 + tests/nkey_auth.rs 1 = 347, 986 normalized events
+Rust total: 509 passed / 0 failed (lib76 auth6 core15 governance8 jetstream20 monitoring17 nkey5 ref288 tls3 websocket71 main0)
+S105 STREAM.PURGE request/zero-value semantics: added JsStreamPurgeRequest, js_parse_stream_purge_request(payload, strict), js_is_json_object_or_array and js_stream_purge_error. Only payloads whose first non-whitespace byte is { or [ are decoded as JSON requests; empty/non-JSON payloads keep upstream full-purge behavior. Strict unknown fields, truncated EOF, field type errors and JSON arrays return 10025 with Go text; seq>0 and keep>0 return 10003. seq=0, keep=0 and empty filter normalize to unset, fixing prior zero-purge / wrong consumer branch behavior. Parsing and conflict checks precede stream lookup and sealed/deny checks. All PURGE errors include purged:0.
+S105 test: websocket jetstream_purge_validation_matches_reference_nats_server uses official async-nats typed purge and Client::request. Five publishes; seq+keep 10003; unknown field and seq/keep/filter type errors, array and truncated JSON 10025; state remains 5/1/5. seq:0 full purge 5 (0/6/5); keep:0 purges 2 (0/8/7); empty filter purges 5 (0/13/12); non-JSON not-json purges 5 (0/18/17); typed purge sequence20 purges 2 and leaves 3/20/22. Error responses include purged:0. One normalized event matches official nats-server v2.15.4.
+s105 official differential: 1 event, all response types/error codes/descriptions/purged counts and stream states match nats-server v2.15.4
+scenario docs: 105 scenarios / 525 Mermaid diagrams (5 per scenario, 2 sequenceDiagram each)
+local fmt: cargo fmt --all --check passed
+local clippy: cargo clippy --all-targets --locked -- -D warnings passed
+local tests: cargo test --all-targets --locked -- --test-threads=2 passed; evidence log all-rust-tests-native-windows.log
+scope: single-account memory stream STREAM.PURGE only; not complete nats-server v2.15.4 1:1 and not 1.0
+not covered: file store, clustering/replication, cross-account, trace, atomic/batch, real file index/hot-cold purge, strict=false official differential, filter wildcard/invalid subject errors, seq>last_seq compact boundary, full consumer filter/pending fields, rate reservation, subject delete markers, partial failure and non-zero purged errors; other limits/P0/Connz/TLS/JWT/operator/multi-account/slow-consumer gaps remain
+local release build: cargo build --release --locked passed; nats-rs.exe --version = nats-rs 0.469.0; size = 4,316,160 bytes
+hosted CI: pending
