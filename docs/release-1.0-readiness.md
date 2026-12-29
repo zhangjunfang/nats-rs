@@ -9,6 +9,7 @@
 - **已实现**：新增 `JsStreamInfoRequest`/`js_parse_stream_info_request`，仅 `{`/`[` 开头解析；strict 未知字段、数组、截断、`offset`/`deleted_details`/`subjects_filter` 类型错误返回 400/10025 且解析先于 stream lookup；`js_stream_info_with_request` 实现 subject 聚合/通配过滤、total/offset=max(offset,0)/limit=100000、按字典序切页、offset 超界保留请求值并省略 subjects、`deleted_details` 扫描 first..last 缺失序列。
 - **验证**：新增 websocket 官方差分 `stream_info_subject_filter_deleted_details_matches_reference_nats_server`（typed `info_with_subjects` + 34 个原始请求；1 event 与官方一致）；既有 JetStream 20 项回归通过；lib 76、WebSocket 75→76、总 514、ref 352/991（official async-nats 349 + raw3）、110 场景/550 图。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.473.0`（4,350,976 字节）。
+- **托管CI**：`main` run 52501869697、标签 `v0.473.0` run 52501880828 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
 - **仍未达到 1.0**：仅单账户 memory stream；未覆盖 file store、集群/复制/leader/offline、镜像/source、跨账户、subject delete markers、真实 file 索引/恢复、TTL/删除/清理竞态、超过 100000 subjects 多页、strict=false 官方差分、API level 412、完整 StreamInfo mirror/sources/alternates；其余 limits 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.472.0 状态更新：JetStream `DIRECT.GET` 请求校验、`no_hdr` 与状态优先级（S109）

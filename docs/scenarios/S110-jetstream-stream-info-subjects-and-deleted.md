@@ -199,6 +199,7 @@ sequenceDiagram
   last_seq/num_subjects/num_deleted/subjects/deleted，不比较 config/created/ts
   等运行时字段；
 - **1 个 normalized event** 与官方 nats-server v2.15.4 全部一致。
+- **托管CI核验**：原生 Windows `main` run 52501869697、标签 `v0.473.0` run 52501880828 均 `completed successfully`（无 WSL/Kiri）。
 
 ## 7. 边界
 

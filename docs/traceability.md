@@ -975,6 +975,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - 图与说明：[S110-jetstream-stream-info-subjects-and-deleted.md](scenarios/S110-jetstream-stream-info-subjects-and-deleted.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
 - 验证：新增 websocket `stream_info_subject_filter_deleted_details_matches_reference_nats_server`（typed + 34 原始请求；1 event 与官方一致）；既有 JetStream 20 项回归通过；lib 76、WebSocket 75→76、总 514、ref 352/991（official 349 + raw3）、110 场景/550 图。
 - 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.473.0`（4,350,976 字节）；证据 `artifacts/verification/v0.473.0/native-windows/`。
+- 托管CI：原生 Windows `main` run 52501869697、标签 `v0.473.0` run 52501880828 均 completed successfully（无 WSL/Kiri）。
 - 明确差异：仅单账户 memory stream；未覆盖 file store、集群/复制/leader/offline、镜像/source、跨账户、subject delete markers、真实 file 索引/恢复、TTL/删除/清理竞态、超过 100000 subjects 多页、strict=false 官方差分、API level 412、完整 StreamInfo mirror/sources/alternates；其余 limits 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；`/varz.cpu` 仍 0；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
 
 ### S109
