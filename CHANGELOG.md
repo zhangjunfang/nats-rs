@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.480.0] - 2026-12-29
+
+- **JetStream `ACCOUNT.INFO` domain 投影与默认 API 可用性（S117）**：`$JS.API.INFO` handler 在 `jetstream_domain` 非空时向响应加入 `domain` 字符串（对应上游 `JetStreamAccountStats.Domain`，omitempty）；默认 `$JS.API.INFO` 与 `$JS.<domain>.API.INFO` 共用该 INFO 分支。
+- **验证**：新增 websocket 官方差分 `domain_account_info_and_default_api_match_reference_nats_server`（域配置 `s117-domain`；官方 async-nats 默认 `jetstream::new` typed 创建 S117 memory stream 验证默认 `$JS.API` 在 domain 配置下可用；默认与 `with_domain` typed `query_account()` 均 domain=s117-domain、streams=1；原始 `$JS.API.INFO` 与 `$JS.s117-domain.API.INFO` 比较 type/domain/domain_present/streams/consumers/api_total；1 event 与官方一致）。lib 保持 76、WebSocket 82→83、总 Rust **521 passed / 0 failed**；参考差分 **359 passed / 0 failed，998 normalized events**（official async-nats 356 + raw3，S40–S325、S47–S117）；117 场景 / 585 图。证据 `artifacts/verification/v0.480.0/native-windows/`。本机 fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.480.0`（4,380,160 字节）。
+- **边界**：仅验证 `$JS.API.INFO`/`$JS.<domain>.API.INFO` 的 `JetStreamAccountStats.domain` 投影与默认/domain API 可用性；未覆盖 `/jsz` 顶层 domain、`/accountz` 或其他 monitoring stats 的 domain 投影；未覆盖账户限制/多账户、tier、advisories、域限定 ACK subject/deliver/priority、跨域导入导出、mirror/source alternates、域切换/无效 domain 配置、动态重载、consumer/DIRECT.GET/KV/Object Store 端点经 domain、file store/集群/leaf/gateway/API 412/并发；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.479.0] - 2026-12-29
 
 - **JetStream `$JS.<domain>.API` 路由与 StreamInfo domain 投影（S116）**：`publish_client_message` 在配置 `jetstream.domain` 时识别 `$JS.<domain>.API.*` 并规范化为 `$JS.API.*`，默认 `$JS.API.*` 分支保留；归一化后的 api_subject 用于 JS API metrics 与 DIRECT.GET 精确 metrics。`js_stream_info` 仅在 include_created=true 且 domain 非空时加入 `domain`：INFO/UPDATE/LIST 含 domain，CREATE 响应不含（匹配上游）。

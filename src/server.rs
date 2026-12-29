@@ -8070,7 +8070,7 @@ fn handle_js_api(
     if rest == "INFO" {
         let (memory, storage) = js_storage_bytes(&state.js_streams);
         let (reserved_memory, reserved_storage) = js_reserved_bytes(&state.js_streams);
-        let response = serde_json::json!({
+        let mut response = serde_json::json!({
             "type": "io.nats.jetstream.api.v1.account_info_response",
             "memory": memory,
             "storage": storage,
@@ -8098,6 +8098,9 @@ fn handle_js_api(
                 "errors": state.js_api_errors,
             },
         });
+        if !shared.config.jetstream_domain.is_empty() {
+            response["domain"] = Value::String(shared.config.jetstream_domain.clone());
+        }
         return Some(response.to_string().into_bytes());
     }
     if let Some(name) = rest.strip_prefix("STREAM.CREATE.") {

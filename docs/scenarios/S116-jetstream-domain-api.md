@@ -135,8 +135,8 @@ sequenceDiagram
 
 ## 7. 边界
 
-- 仅验证 domain 路由与 StreamInfo domain 投影；未验证默认 `$JS.API`
-  在配置 domain 时的并发可用性，虽实现保留默认前缀。
+- 仅验证 domain 路由与 StreamInfo domain 投影；默认 `$JS.API` 在配置
+  domain 时的并发可用性已由后续 S117 补齐验证。
 - 未覆盖 `$JS.<domain>.ACK`/域限定 ACK subject、域限定的 consumer
   deliver/priority、域相关 advisories/events、跨域导入导出、mirror/source
   alternates、域切换/无效 domain 配置、动态重载。

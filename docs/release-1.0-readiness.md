@@ -1,8 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-29（Asia/Shanghai）
-评估基线：`nats-rs v0.479.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.480.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.480.0 状态更新：JetStream `ACCOUNT.INFO` domain 投影与默认 API 可用性（S117）
+
+- **已实现**：`$JS.API.INFO` handler 在 `jetstream_domain` 非空时向响应加入 `domain` 字符串（对应上游 `JetStreamAccountStats.Domain`，omitempty）；默认 `$JS.API.INFO` 与 `$JS.<domain>.API.INFO` 共用 INFO 分支。
+- **验证**：新增 websocket 官方差分 `domain_account_info_and_default_api_match_reference_nats_server`（默认 typed create + 默认/域 typed `query_account` + 原始 INFO；1 event 与官方一致）；lib 76、WebSocket 82→83、总 521、ref 359/998（official 356 + raw3）、117 场景/585 图。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.480.0`（4,380,160 字节）。
+- **仍未达到 1.0**：仅验证 `$JS.API.INFO`/`$JS.<domain>.API.INFO` 的 `JetStreamAccountStats.domain` 投影与默认/domain API 可用性；未覆盖 `/jsz` 顶层 domain、`/accountz` 或其他 monitoring stats 的 domain 投影；未覆盖账户限制/多账户、tier、advisories、域限定 ACK subject/deliver/priority、跨域导入导出、mirror/source alternates、域切换/无效 domain 配置、动态重载、consumer/DIRECT.GET/KV/Object Store 端点经 domain、file store/集群/leaf/gateway/API 412/并发；其余 limits 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.479.0 状态更新：JetStream `$JS.<domain>.API` 路由与 StreamInfo domain 投影（S116）
 
@@ -10,7 +17,7 @@
 - **验证**：新增 websocket 官方差分 `domain_api_routing_and_stream_info_domain_match_reference_nats_server`（with_domain typed create + 原始 CREATE/INFO/UPDATE/LIST；1 event 与官方一致）；lib 76、WebSocket 81→82、总 520、ref 358/997（official 355 + raw3）、116 场景/580 图。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.479.0`（4,380,160 字节）。
 - **托管CI**：`main` run 52548823354、标签 `v0.479.0` run 52548835059 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
-- **仍未达到 1.0**：仅验证 STREAM 四端点与 typed 创建；未验证默认 API 在 domain 配置下并发可用性；未覆盖域限定 ACK/deliver/priority、advisories/events、跨域导入导出、mirror/source alternates、域切换/动态重载、consumer/DIRECT.GET/KV/Object Store 端点逐项差分、file store/集群/leaf/gateway/多账户/API 412/并发；其余 limits 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+- **仍未达到 1.0**：仅验证 STREAM 四端点与 typed 创建；默认 API 在 domain 配置下的并发可用性由 S117 补齐；未覆盖域限定 ACK/deliver/priority、advisories/events、跨域导入导出、mirror/source alternates、域切换/动态重载、consumer/DIRECT.GET/KV/Object Store 端点逐项差分、file store/集群/leaf/gateway/多账户/API 412/并发；其余 limits 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.478.0 状态更新：JetStream `CONSUMER.PAUSE` 交付抑制与到期恢复（S115）
 

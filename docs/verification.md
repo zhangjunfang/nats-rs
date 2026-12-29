@@ -3,6 +3,15 @@
 验证日期：2026-12-29（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.480.0（JetStream `ACCOUNT.INFO` domain 投影与默认 API 可用性，S117）
+
+- 代码：`$JS.API.INFO` handler 在 `jetstream_domain` 非空时向响应加入 `domain` 字符串（对应上游 `JetStreamAccountStats.Domain`，omitempty）；默认与域 API 共用 INFO 分支。
+- 测试：新增 websocket 官方差分 `domain_account_info_and_default_api_match_reference_nats_server`（默认 typed create + 默认/域 typed `query_account` + 原始 INFO；1 event 与官方一致）。
+- 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s121-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
+- 结果：库单元 76、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 83、main 0；总 **521 passed / 0 failed**；参考差分 **359 passed / 0 failed，998 normalized events**（official async-nats 356 + raw3，S40–S325、S47–S117）。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.480.0`（4,380,160 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 边界：仅验证 `$JS.API.INFO`/`$JS.<domain>.API.INFO` 的 `JetStreamAccountStats.domain` 投影与默认/domain API 可用性；未覆盖 `/jsz` 顶层 domain、`/accountz` 或其他 monitoring stats 的 domain 投影；未覆盖账户限制/多账户、tier、advisories、域限定 ACK subject/deliver/priority、跨域导入导出、mirror/source alternates、域切换/无效 domain 配置、动态重载、consumer/DIRECT.GET/KV/Object Store 端点经 domain、file store/集群/leaf/gateway/API 412/并发；其余缺口未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.479.0（JetStream `$JS.<domain>.API` 路由与 StreamInfo domain 投影，S116）
 
 - 代码：`publish_client_message` 域前缀规范化到 `$JS.API.*`，保留默认前缀；`js_stream_info` 仅 include_created 且 domain 非空时加入 domain；CREATE 不加入、INFO/UPDATE/LIST 加入。
@@ -11,7 +20,7 @@
 - 结果：库单元 76、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 82、main 0；总 **520 passed / 0 failed**；参考差分 **358 passed / 0 failed，997 normalized events**（official async-nats 355 + raw3，S40–S325、S47–S116）。
 - 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.479.0`（4,380,160 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
 - 托管CI核验：原生 Windows `main` run 52548823354、标签 `v0.479.0` run 52548835059 均 `completed successfully`（无 WSL/Kiri）。
-- 边界：仅 STREAM 四端点与 typed 创建；未验证默认 `$JS.API` 在 domain 配置下并发可用性；未覆盖域限定 ACK/deliver/priority、advisories/events、跨域导入导出、mirror/source alternates、域切换/动态重载、consumer/DIRECT.GET/KV/Object Store 端点逐项差分、file store/集群/leaf/gateway/多账户/API 412/并发；其余缺口未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+- 边界：仅 STREAM 四端点与 typed 创建；默认 `$JS.API` 在 domain 配置下并发可用性由后续 S117 补齐；未覆盖域限定 ACK/deliver/priority、advisories/events、跨域导入导出、mirror/source alternates、域切换/动态重载、consumer/DIRECT.GET/KV/Object Store 端点逐项差分、file store/集群/leaf/gateway/多账户/API 412/并发；其余缺口未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.478.0（JetStream `CONSUMER.PAUSE` 交付抑制与到期恢复，S115）
 
