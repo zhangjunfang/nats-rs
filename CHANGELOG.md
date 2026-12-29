@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.464.0] - 2026-12-29
+
+- **JetStream `Nats-Rollup` 大小写规范化（S99）**：新增 `js_rollup_value`（过滤空值并 `to_lowercase`）；发布预检查 `rollup_rejection` 与 `js_store_message` 共用该 helper，`SUB`/`ALL` 正确执行按 subject/全 stream 清除后存储；非法值返回 500/10111/"rollup value invalid: \"小写值\""；`discard_new_per_subject` 的非空判断保持原样。
+- **验证**：新增 websocket 官方差分 `jetstream_rollup_header_case_normalization_matches_reference_nats_server`（S99 memory stream `allow_rollup/allow_direct`；a1 seq1/b1 seq2/a2 seq3；s99.a + Nats-Rollup SUB + a3 → seq4，状态 messages2/first2/last4；s99.b + ALL + b2 → seq5，状态 1/5/5；s99.a + BOGUS → 500/10111/"rollup value invalid: \"bogus\"" 不存储，最终 1/5/5；1 event 与官方一致）。lib 保持 75、WebSocket 64→65、总 Rust **502 passed / 0 failed**；参考差分 **341 passed / 0 failed，980 normalized events**（official async-nats 338 + raw3，S40–S325、S47–S99）；99 场景 / 495 图。证据 `artifacts/verification/v0.464.0/native-windows/`。本机 fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.464.0`（4,273,664 字节）。
+- **边界**：仅单账户 memory stream typed `PublishMessage` 的 `SUB`/`ALL`/`BOGUS` ASCII 值；未覆盖混合/Unicode/空白/rollup not permitted 专项、其他 header 组合、sourced/mirror/跨账户/集群/batch/file 重启/trace 或每条清除消息/consumer pending 的完整效果；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.463.0] - 2026-12-29
 
 - **JetStream 入站状态行规范化（S98）**：新增 `js_headers_without_status`（对齐上游 `removeHeaderStatusIfPresent`：仅 `NATS/1.0` 前缀且首个 CR 位于 prefix 之后时删除状态文本，规范化后等于 `NATS/1.0\r\n\r\n` 返回 None，否则 `Cow`）；JetStream 分支先规范化状态行，再应用 S94 的 `js_headers_without_request_info`；过滤结果用于期望 header、rollup、`max_msg_size`/64KiB、discard、去重与 `js_store_message`；核心 `publish_with_responders` 保留原始状态行。

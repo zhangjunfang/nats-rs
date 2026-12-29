@@ -1,8 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-29（Asia/Shanghai）
-评估基线：`nats-rs v0.463.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.464.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.464.0 状态更新：JetStream `Nats-Rollup` 大小写规范化（S99）
+
+- **已实现**：新增 `js_rollup_value`（过滤空值并 `to_lowercase`）；`rollup_rejection` 与 `js_store_message` 共用该 helper，`SUB`/`ALL` 正确执行按 subject/全 stream 清除后存储；非法值返回 500/10111/"rollup value invalid: \"小写值\""；`discard_new_per_subject` 非空判断保持原样。
+- **验证**：新增 websocket 官方差分 `jetstream_rollup_header_case_normalization_matches_reference_nats_server`（S99 memory stream allow_rollup/allow_direct；a1 seq1/b1 seq2/a2 seq3；s99.a + Nats-Rollup SUB + a3 → seq4，状态 messages2/first2/last4；s99.b + ALL + b2 → seq5，状态 1/5/5；s99.a + BOGUS → 500/10111/"rollup value invalid: \"bogus\"" 不存储，最终 1/5/5；1 event 与官方一致）；lib 保持 75、WebSocket 64→65、总 502、ref 341/980（official 338 + raw3）、99 场景/495 图。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.464.0`（4,273,664 字节）。
+- **仍未达到 1.0**：仅单账户 memory stream typed `PublishMessage` 的 `SUB`/`ALL`/`BOGUS` ASCII 值；未覆盖混合/Unicode/空白/rollup not permitted 专项、其他 header 组合、sourced/mirror/跨账户/集群/batch/file 重启/trace 或每条清除消息/consumer pending 的完整效果；其余 limits 与其他 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.463.0 状态更新：JetStream 入站状态行规范化（S98）
 

@@ -3,6 +3,15 @@
 验证日期：2026-12-29（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.464.0（JetStream `Nats-Rollup` 大小写规范化，S99）
+
+- 代码：新增 `js_rollup_value`（`Nats-Rollup` 非空值 `to_lowercase`，空值过滤）；`rollup_rejection` 与 `js_store_message` 共用，`sub` 清除同 subject 旧消息、`all` 清空 stream 后存储新消息；非法值 500/10111/"rollup value invalid: \"小写值\""；`discard_new_per_subject` 的非空判断保持原样。
+- 测试：新增 websocket 官方差分 `jetstream_rollup_header_case_normalization_matches_reference_nats_server`（S99 memory stream allow_rollup/allow_direct；a1 seq1/b1 seq2/a2 seq3；s99.a + SUB + a3 → seq4，状态 2/2/4；s99.b + ALL + b2 → seq5，状态 1/5/5；s99.a + BOGUS → 500/10111/"rollup value invalid: \"bogus\"" 不存储，最终 1/5/5；1 event）。
+- 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s102-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
+- 结果：库单元 75、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 65、main 0；总 **502 passed / 0 failed**；参考差分 **341 passed / 0 failed，980 normalized events**（official async-nats 338 + raw3，S40–S325、S47–S99）。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.464.0`（4,273,664 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 边界：仅单账户 memory stream typed `PublishMessage` 的 `SUB`/`ALL`/`BOGUS` ASCII 值；未覆盖混合/Unicode/空白/rollup not permitted 专项、其他 header 组合、sourced/mirror/跨账户/集群/batch/file 重启/trace 或每条清除消息/consumer pending 的完整效果；其余缺口未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.463.0（JetStream 入站状态行规范化，S98）
 
 - 代码：新增 `js_headers_without_status`（对齐上游 `removeHeaderStatusIfPresent`：`NATS/1.0` 前缀且首个 CR 在 prefix 后时删除状态文本，规范化后 len=12 返回 None，否则 `Cow`）；JetStream 分支先规范化状态行，再应用 S94 的 `js_headers_without_request_info`；过滤结果用于期望/rollup/大小/dedup/存储；核心投递保留原始 headers。

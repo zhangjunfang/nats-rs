@@ -9102,8 +9102,8 @@ impl State {
             return Some((name.clone(), seq));
         }
         if allow_rollup {
-            let rollup = js_header_value(headers, "Nats-Rollup");
-            if rollup == Some("sub") {
+            let rollup = js_rollup_value(headers);
+            if rollup.as_deref() == Some("sub") {
                 let rolled_up: Vec<(u64, String)> = stream
                     .messages
                     .iter()
@@ -9114,7 +9114,7 @@ impl State {
                     stream.messages.remove(&seq);
                     js_terminate_pending_for_removed_message(stream, seq, &subject);
                 }
-            } else if rollup == Some("all") {
+            } else if rollup.as_deref() == Some("all") {
                 // Upstream `processJetStreamMsgWithRollup` for rollup "all"
                 // calls stream.purgeLocked(Keep:0, no subject) before storing
                 // the new message, then runs consumer.purge on every consumer.
@@ -9248,6 +9248,12 @@ fn js_header_value<'a>(headers: Option<&'a [u8]>, name: &str) -> Option<&'a str>
         }
     }
     None
+}
+
+fn js_rollup_value(headers: Option<&[u8]>) -> Option<String> {
+    js_header_value(headers, "Nats-Rollup")
+        .filter(|value| !value.is_empty())
+        .map(str::to_lowercase)
 }
 
 /// Mirrors upstream `removeHeaderStatusIfPresent`: a non-empty status/description
@@ -9583,9 +9589,7 @@ fn publish_client_message(
             let subject_at_limit =
                 max_msgs_per_subject > 0 && subject_message_count >= max_msgs_per_subject;
             let rollup_rejection: Option<(i64, i64, String)> =
-                match js_header_value(js_headers.as_deref(), "Nats-Rollup")
-                    .filter(|value| !value.is_empty())
-                {
+                match js_rollup_value(js_headers.as_deref()) {
                     None => None,
                     Some(rollup_value) => {
                         if !allow_rollup || deny_purge {
