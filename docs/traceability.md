@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.465.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.466.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -176,6 +176,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 | S98 JetStream 入站状态行规范化 | `processInboundJetStreamMsg` 的 `removeHeaderStatusIfPresent`；prefix=`NATS/1.0` 且首个 CR>8 时删除状态文本；规范化后 len=12 返回 nil；在 ClientInfoHdr 与 maxMsgSize 前 | `js_headers_without_status`（Cow 借用/复制/None）先于 S94 `js_headers_without_request_info`；过滤链用于期望/rollup/max_msg_size/64KiB/discard/去重/`js_store_message`；核心 `publish_with_responders` 原始 headers | `tests/websocket.rs` 64 集成（S98 max_msg_size=24 allow_direct；raw HPUB `NATS/1.0 200 OK`+X-Keep 30B→23B 接受 seq1、核心 200/OK/X-Keep、DIRECT.GET X-Keep；仅状态行 header 规范化 nil 接受 seq2、核心 200/OK、存储无 X-Keep；state 2/1/2；1 event 官方 async-nats + raw HPUB 差分） | 1 event 全一致：first/second seq1/2、核心 status/description/X-Keep、存储 X-Keep/无 X-Keep、state 2/1/2 | **部分对齐**：仅单账户 memory stream raw HPUB `200 OK` 状态行、空 payload；未覆盖其他状态码/描述、畸形状态行、与 Nats-Request-Info 同时出现、sourced/mirror/跨账户/集群/batch/file 重启/trace 或完整系统 header 比较；其他 limits 未实现；/varz.cpu 仍 0；不是完整 1:1 |
 | S99 JetStream Nats-Rollup 大小写规范化 | `getRollup` 非空 `strings.ToLower`；!allowRollupPurge → 10111 rollup not permitted；sub/all 设置 rollupSub/rollupAll；其他值 10111 rollup value invalid: 小写值；sub 清同 subject、all 清全 stream 后存储 | `js_rollup_value`（非空小写）；预检查 `rollup_rejection` 与 `js_store_message` 共用；`SUB`/`ALL` 正确执行清除后存储；`BOGUS` 错误描述小写；`discard_new_per_subject` 非空判断原样 | `tests/websocket.rs` 65 集成（S99 memory stream allow_rollup/allow_direct；a1 seq1/b1 seq2/a2 seq3；s99.a+SUB+a3 → seq4、状态2/2/4；s99.b+ALL+b2 → seq5、状态1/5/5；s99.a+BOGUS → 10111 "rollup value invalid: \"bogus\"" 不存储、最终1/5/5；1 event 官方 async-nats typed 差分） | 1 event 全一致：SUB/ALL seq4/5、state 2/2/4 与 1/5/5、BOGUS 10111 小写错误描述、最终 1/5/5 | **部分对齐**：仅单账户 memory stream typed PublishMessage 的 SUB/ALL/BOGUS ASCII 值；未覆盖混合/Unicode/空白/rollup not permitted 专项、其他 header 组合、sourced/mirror/跨账户/集群/batch/file 重启/trace 或每条清除消息/consumer pending 完整效果；其他 limits 未实现；/varz.cpu 仍 0；不是完整 1:1 |
 | S100 JetStream 保留 header 值解析 | `getHeader`/`sliceHeader`：`getHeaderKeyIndex` 精确大小写 key、CRLF 前导、紧跟冒号；仅跳前导空格；值到 CRLF 保留尾随空格；未找到 nil | 重写 `js_header_value` 复用 `header_key_index` 同语义，不大小写不敏感/不 trim；expected/rollup/Msg-Id/dedup 全部调用方共用 | `tests/websocket.rs` 66 集成（S100 allow_rollup memory：小写 nats-expected-stream: OTHER 忽略接受 seq1；Nats-Expected-Stream: "S100 " → 10060；Nats-Expected-Last-Sequence: "1 " → 10071 actual1；状态1/1/1；规范 expected stream 接受 seq2、状态2/1/2；小写 nats-rollup: ALL 不 rollup 接受 seq3、最终3/1/3；1 event 官方 async-nats typed 差分） | 1 event 全一致：lowercase key 忽略 seq1、trailing 空格 10060/10071、规范 seq2、lowercase rollup seq3、最终 state 3/1/3 | **部分对齐**：仅 typed PublishMessage ASCII 小写保留 key 与尾随空格/规范值；未覆盖前导 tab/多空格/无 CRLF/重复 header/Unicode/非UTF-8/畸形 header，未逐项差分其他共用调用方，未覆盖 sourced/mirror/跨账户/集群/batch/file 重启/trace；其他 limits 未实现；/varz.cpu 仍 0；不是完整 1:1 |
+| S101 JetStream 消息计数器 `Nats-Incr` | `allow_msg_counter`、`getMessageIncr`（`big.Int.SetString(...,10)`）、10168/10169/10170/10171/10172、互斥 header、同 subject 最新 `CounterValue` 累计、PubAck `val`、去重优先且无 `val` | `JsCounterNumber` 任意精度有符号十进制；提前检查 10168/10170/10171，缺失在期望/rollup 后 10169；去重优先；`js_counter_next_total` 累计并生成 `{"val":"..."}`，保留原始 header、重查 10054；成功 ack `val`；损坏 10172 | `tests/websocket.rs` 67 集成（`S101D` 普通 seq1、增量/带 payload 10168；`S101` 缺失 10169、bogus 10171、增量+payload 10170、六类互斥 10171 不存储；+1/+2/-3/+1/-1 得 1/3/0/1/0；Nats-Msg-Id 首存 seq6 val1、重发 duplicate 无 val、再 +1 seq7 val2；大整数 ...892→...893；DIRECT.GET payload/header；最终 9/1/9；1 event 官方 async-nats typed 差分） | 1 event 全一致：错误码/描述、成功 seq/val、duplicate 无 val、大整数、DIRECT.GET payload 与 Nats-Incr、最终 9/1/9 | **部分对齐**：仅单账户 memory stream typed PublishMessage ASCII 十进制增量；未覆盖 sourced/`Nats-Counter-Sources`/跨账户/集群/副本/file 重启/trace/atomic/batch、10172 官方差分、淘汰后累计恢复、rollup 后重算及 TTL/调度组合；其他 limits 未实现；/varz.cpu 仍 0；不是完整 1:1 |
 
 ## 逐场景证据索引
 
@@ -958,6 +959,15 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 
 
 | 要求 | 实现/证据 |
+### S101
+
+- 上游：`stream.go` 的 `allow_msg_counter`、`getMessageIncr`（`big.Int.SetString(value,10)`）、计数累计与 `PubAck.Value`；缺失/非法/禁用/payload/互斥 header 对应 10169/10171/10168/10170/10171；同 subject 最新 `CounterValue` payload 作为初始值，损坏返回 10172；去重检查先于累计并返回无 `val` 的 duplicate ack。
+- Rust：`JsCounterNumber` 字符串十进制任意精度有符号解析/比较/加法；`js_counter_headers_incompatible` 检查六个互斥 header；`publish_client_message` 提前返回 10168/10170/10171、计数流缺失在期望/rollup 后返回 10169；去重命中仍无 `val`；`js_counter_next_total` 读取同 subject 最新 `{"val":"..."}` 并累计，生成规范 payload、保留原始 `Nats-Incr` header、重查 `max_msg_size`（10054）后存储；成功 ack 带 `val`；前值损坏 10172。
+- 图与说明：[S101-jetstream-message-counter.md](scenarios/S101-jetstream-message-counter.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
+- 验证：新增 websocket `jetstream_message_counter_matches_reference_nats_server`（`S101D` 普通发布 seq1、增量/带 payload 增量 10168；`S101` 缺失 10169、bogus 10171、增量+payload 10170、六类互斥 header 10171 且不存储；+1→1、+2→3、-3→0、+1→1、-1→0；Nats-Msg-Id 首存 seq6 val=1、重发 duplicate/无 val、再 +1 seq7 val=2；大整数 ...892→...893；DIRECT.GET 校验 seq1/seq9 payload 与原始 header；最终 9/1/9；1 event 官方 async-nats typed 差分）；lib 保持 75、WebSocket 66→67、总 504、ref 343/982（official 340 + raw3）、101 场景/505 图。
+- 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.466.0`（4,284,928 字节）；证据 `artifacts/verification/v0.466.0/native-windows/`。
+- 明确差异：仅单账户 memory stream typed PublishMessage ASCII 十进制增量；未覆盖 sourced、`Nats-Counter-Sources`、跨账户/集群/副本、file 重启、trace、atomic/batch、存储损坏 10172 官方差分、淘汰后累计恢复、rollup 后重算及 TTL/调度组合；其余 limits 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；`/varz.cpu` 仍 0；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
+
 ### S100
 
 - 上游：`client.go:getHeader` 调用 `sliceHeader`：`getHeaderKeyIndex` 精确大小写 key、CRLF 前导、紧跟冒号；仅跳过前导 `' '`；值收集到 CRLF 保留尾随空格；未找到 nil、空值空切片。所有 JetStream 保留 header（期望/rollup/Msg-Id/dedup）依赖该解析。
@@ -1290,9 +1300,9 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - 明确差异：只实现 CLIENT 策略；无 route/leaf/gateway 默认 retry、S70 时 `isSlowConsumer` 恢复日志（后续由 S80 补齐）、TLS 握手写超时短路、account slow stats、stall gate（default CLIENT plain psub 后续由 S75 补齐）、其他 listener 写超时；真实 socket 差分验证 retry 最终零进展关闭，有进展保持连接由确定性单测覆盖；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
 
 |---|---|
-| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.465.0`；`VERSION` 文件同步为 `0.465.0` |
+| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.466.0`；`VERSION` 文件同步为 `0.466.0` |
 | 上游目标版本 | `TARGET_NATS_VERSION="2.15.4"`，`INFO.version="2.15.4"` |
-| Git 标签 | `v0.465.0`（v0.1.0 至 v0.464.0 历史标签保留） |
+| Git 标签 | `v0.466.0`（v0.1.0 至 v0.465.0 历史标签保留） |
 | 变更记录 | [CHANGELOG.md](../CHANGELOG.md) |
 | 文档同步检查 | `scripts/check-version.sh` 校验 Cargo/VERSION/CHANGELOG/文档存在同一版本 |
 | 干净环境证据 | [verification.md](verification.md)；`artifacts/verification/v0.54.0/`；旧版本证据保留于各自版本目录 |
@@ -2673,4 +2683,4 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S76 图表补充（v0.441.0 no_fast_producer_stall）**：新增 [S76 no_fast_producer_stall](scenarios/S76-no-fast-producer-stall.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 75→76、图 375→380；真实新增 websocket 集成 1、lib 单测 1。
 - **S77 图表补充（v0.442.0 Stale Connection 统计）**：新增 [S77 Stale Connection 统计](scenarios/S77-stale-connection-stats.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 76→77、图 380→385；真实新增 websocket 集成 1。
 - **S78 图表补充（v0.443.0 默认等待模式的队列组 stall）**：新增 [S78 默认等待模式的队列组 stall 规划](scenarios/S78-queue-group-stall-planning.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 77→78、图 385→390；真实新增 websocket 集成 1。
-- **当前验证基线**：`nats-rs 0.465.0`；Rust 总 **503 passed / 0 failed**；参考差分 **342 passed / 0 failed，981 normalized events**（raw3 + official async-nats 339，S40–S325、S47–S100）；100 场景 / 500 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 52447013968 与标签 `v0.465.0` run 52447021828 均成功；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。
+- **当前验证基线**：`nats-rs 0.466.0`；Rust 总 **504 passed / 0 failed**；参考差分 **343 passed / 0 failed，982 normalized events**（raw3 + official async-nats 340，S40–S325、S47–S101）；101 场景 / 505 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI 记录在版本结果后补录；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。

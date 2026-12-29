@@ -11452,6 +11452,38 @@ async fn js_expected_publish_outcome(
     }
 }
 
+async fn js_counter_publish_outcome(
+    jetstream: &async_nats::jetstream::Context,
+    subject: &str,
+    publish: async_nats::jetstream::message::PublishMessage,
+) -> Value {
+    match jetstream.send_publish(subject.to_owned(), publish).await {
+        Ok(ack) => match ack.await {
+            Ok(ack) => json!({
+                "ok": true,
+                "seq": ack.sequence,
+                "value": ack.value,
+                "duplicate": ack.duplicate,
+                "error": "",
+            }),
+            Err(error) => json!({
+                "ok": false,
+                "seq": 0,
+                "value": null,
+                "duplicate": false,
+                "error": error.to_string(),
+            }),
+        },
+        Err(error) => json!({
+            "ok": false,
+            "seq": 0,
+            "value": null,
+            "duplicate": false,
+            "error": format!("publish: {error}"),
+        }),
+    }
+}
+
 async fn s95_expected_headers_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let _ = monitor_port;
     let client = async_nats::ConnectOptions::new()
@@ -12666,6 +12698,283 @@ async fn s100_reserved_header_parsing_scenario(tcp_port: u16, monitor_port: u16)
     })]
 }
 
+async fn s101_message_counter_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let _ = monitor_port;
+    let client = async_nats::ConnectOptions::new()
+        .name("s101-counter")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S101 client connects");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let mut disabled_stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "S101D".to_owned(),
+            subjects: vec!["s101d.>".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S101 create disabled counter stream");
+    let disabled_normal = js_counter_publish_outcome(
+        &jetstream,
+        "s101d.a",
+        async_nats::jetstream::message::PublishMessage::build(),
+    )
+    .await;
+    let disabled_increment = js_counter_publish_outcome(
+        &jetstream,
+        "s101d.a",
+        async_nats::jetstream::message::PublishMessage::build().header("Nats-Incr", "1"),
+    )
+    .await;
+    let disabled_increment_payload = js_counter_publish_outcome(
+        &jetstream,
+        "s101d.a",
+        async_nats::jetstream::message::PublishMessage::build()
+            .header("Nats-Incr", "1")
+            .payload(Bytes::from_static(b"data")),
+    )
+    .await;
+    let disabled_state = {
+        let info = disabled_stream
+            .info()
+            .await
+            .expect("official async-nats S101 disabled stream info");
+        json!({
+            "messages": info.state.messages,
+            "last_seq": info.state.last_sequence,
+        })
+    };
+
+    let mut stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "S101".to_owned(),
+            subjects: vec!["s101.>".to_owned()],
+            allow_message_counter: true,
+            allow_direct: true,
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S101 create counter stream");
+    let missing = js_counter_publish_outcome(
+        &jetstream,
+        "s101.a",
+        async_nats::jetstream::message::PublishMessage::build(),
+    )
+    .await;
+    let missing_with_payload = js_counter_publish_outcome(
+        &jetstream,
+        "s101.a",
+        async_nats::jetstream::message::PublishMessage::build()
+            .payload(Bytes::from_static(b"data")),
+    )
+    .await;
+    let invalid_increment = js_counter_publish_outcome(
+        &jetstream,
+        "s101.a",
+        async_nats::jetstream::message::PublishMessage::build().header("Nats-Incr", "bogus"),
+    )
+    .await;
+    let increment_payload = js_counter_publish_outcome(
+        &jetstream,
+        "s101.a",
+        async_nats::jetstream::message::PublishMessage::build()
+            .header("Nats-Incr", "1")
+            .payload(Bytes::from_static(b"data")),
+    )
+    .await;
+    let incompatible_expected_stream = js_counter_publish_outcome(
+        &jetstream,
+        "s101.a",
+        async_nats::jetstream::message::PublishMessage::build()
+            .header("Nats-Incr", "1")
+            .header("Nats-Expected-Stream", "S101"),
+    )
+    .await;
+    let incompatible_expected_last_sequence = js_counter_publish_outcome(
+        &jetstream,
+        "s101.a",
+        async_nats::jetstream::message::PublishMessage::build()
+            .header("Nats-Incr", "1")
+            .header("Nats-Expected-Last-Sequence", "0"),
+    )
+    .await;
+    let incompatible_expected_last_msg_id = js_counter_publish_outcome(
+        &jetstream,
+        "s101.a",
+        async_nats::jetstream::message::PublishMessage::build()
+            .header("Nats-Incr", "1")
+            .header("Nats-Expected-Last-Msg-Id", "x"),
+    )
+    .await;
+    let incompatible_expected_subject_sequence = js_counter_publish_outcome(
+        &jetstream,
+        "s101.a",
+        async_nats::jetstream::message::PublishMessage::build()
+            .header("Nats-Incr", "1")
+            .header("Nats-Expected-Last-Subject-Sequence", "0"),
+    )
+    .await;
+    let incompatible_expected_subject_override = js_counter_publish_outcome(
+        &jetstream,
+        "s101.a",
+        async_nats::jetstream::message::PublishMessage::build()
+            .header("Nats-Incr", "1")
+            .header("Nats-Expected-Last-Subject-Sequence-Subject", "s101.a"),
+    )
+    .await;
+    let incompatible_rollup = js_counter_publish_outcome(
+        &jetstream,
+        "s101.a",
+        async_nats::jetstream::message::PublishMessage::build()
+            .header("Nats-Incr", "1")
+            .header("Nats-Rollup", "SUB"),
+    )
+    .await;
+    let state_after_errors = {
+        let info = stream
+            .info()
+            .await
+            .expect("official async-nats S101 info after rejected counters");
+        json!({
+            "messages": info.state.messages,
+            "last_seq": info.state.last_sequence,
+        })
+    };
+    let first = js_counter_publish_outcome(
+        &jetstream,
+        "s101.a",
+        async_nats::jetstream::message::PublishMessage::build().header("Nats-Incr", "1"),
+    )
+    .await;
+    let second = js_counter_publish_outcome(
+        &jetstream,
+        "s101.a",
+        async_nats::jetstream::message::PublishMessage::build().header("Nats-Incr", "2"),
+    )
+    .await;
+    let negative = js_counter_publish_outcome(
+        &jetstream,
+        "s101.a",
+        async_nats::jetstream::message::PublishMessage::build().header("Nats-Incr", "-3"),
+    )
+    .await;
+    let reset = js_counter_publish_outcome(
+        &jetstream,
+        "s101.a",
+        async_nats::jetstream::message::PublishMessage::build().header("Nats-Incr", "1"),
+    )
+    .await;
+    let zero = js_counter_publish_outcome(
+        &jetstream,
+        "s101.a",
+        async_nats::jetstream::message::PublishMessage::build().header("Nats-Incr", "-1"),
+    )
+    .await;
+    let dedup_first = js_counter_publish_outcome(
+        &jetstream,
+        "s101.a",
+        async_nats::jetstream::message::PublishMessage::build()
+            .header("Nats-Incr", "1")
+            .header("Nats-Msg-Id", "s101-dedup"),
+    )
+    .await;
+    let dedup_again = js_counter_publish_outcome(
+        &jetstream,
+        "s101.a",
+        async_nats::jetstream::message::PublishMessage::build()
+            .header("Nats-Incr", "1")
+            .header("Nats-Msg-Id", "s101-dedup"),
+    )
+    .await;
+    let after_duplicate = js_counter_publish_outcome(
+        &jetstream,
+        "s101.a",
+        async_nats::jetstream::message::PublishMessage::build().header("Nats-Incr", "1"),
+    )
+    .await;
+    let large_added = js_counter_publish_outcome(
+        &jetstream,
+        "s101.a",
+        async_nats::jetstream::message::PublishMessage::build()
+            .header("Nats-Incr", "123456789012345678901234567890"),
+    )
+    .await;
+    let large_incremented = js_counter_publish_outcome(
+        &jetstream,
+        "s101.a",
+        async_nats::jetstream::message::PublishMessage::build().header("Nats-Incr", "1"),
+    )
+    .await;
+    let stored_first = {
+        let message = stream
+            .direct_get(1)
+            .await
+            .expect("official async-nats S101 direct get first");
+        json!({
+            "seq": message.sequence,
+            "subject": message.subject.as_str(),
+            "payload": String::from_utf8_lossy(&message.payload),
+            "incr": message.headers.get("Nats-Incr").map(|value| value.as_str().to_owned()),
+        })
+    };
+    let stored_latest = {
+        let message = stream
+            .direct_get(9)
+            .await
+            .expect("official async-nats S101 direct get latest");
+        json!({
+            "seq": message.sequence,
+            "subject": message.subject.as_str(),
+            "payload": String::from_utf8_lossy(&message.payload),
+            "incr": message.headers.get("Nats-Incr").map(|value| value.as_str().to_owned()),
+        })
+    };
+    let state_final = {
+        let info = stream
+            .info()
+            .await
+            .expect("official async-nats S101 final stream info");
+        json!({
+            "messages": info.state.messages,
+            "first_seq": info.state.first_sequence,
+            "last_seq": info.state.last_sequence,
+        })
+    };
+    vec![json!({
+        "event": "message_counter",
+        "disabled_normal": disabled_normal,
+        "disabled_increment": disabled_increment,
+        "disabled_increment_payload": disabled_increment_payload,
+        "disabled_state": disabled_state,
+        "missing": missing,
+        "missing_with_payload": missing_with_payload,
+        "invalid_increment": invalid_increment,
+        "increment_payload": increment_payload,
+        "incompatible_expected_stream": incompatible_expected_stream,
+        "incompatible_expected_last_sequence": incompatible_expected_last_sequence,
+        "incompatible_expected_last_msg_id": incompatible_expected_last_msg_id,
+        "incompatible_expected_subject_sequence": incompatible_expected_subject_sequence,
+        "incompatible_expected_subject_override": incompatible_expected_subject_override,
+        "incompatible_rollup": incompatible_rollup,
+        "state_after_errors": state_after_errors,
+        "first": first,
+        "second": second,
+        "negative": negative,
+        "reset": reset,
+        "zero": zero,
+        "dedup_first": dedup_first,
+        "dedup_again": dedup_again,
+        "after_duplicate": after_duplicate,
+        "large_added": large_added,
+        "large_incremented": large_incremented,
+        "stored_first": stored_first,
+        "stored_latest": stored_latest,
+        "state_final": state_final,
+    })]
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn jetstream_reserved_header_value_parsing_matches_reference_nats_server() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -12794,6 +13103,212 @@ async fn jetstream_reserved_header_value_parsing_matches_reference_nats_server()
         );
     } else {
         eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S100 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn jetstream_message_counter_matches_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-message-counter-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S101 counter server");
+    let candidate_events = s101_message_counter_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    let event = &candidate_events[0];
+    assert_eq!(event["disabled_normal"]["ok"], json!(true));
+    assert_eq!(event["disabled_normal"]["seq"], json!(1));
+    for (field, code, description) in [
+        (
+            "disabled_increment",
+            "10168",
+            "message counters is disabled",
+        ),
+        (
+            "disabled_increment_payload",
+            "10168",
+            "message counters is disabled",
+        ),
+        ("missing", "10169", "message counter increment is missing"),
+        (
+            "missing_with_payload",
+            "10169",
+            "message counter increment is missing",
+        ),
+        (
+            "invalid_increment",
+            "10171",
+            "message counter increment is invalid",
+        ),
+        ("increment_payload", "10170", "message counter has payload"),
+        (
+            "incompatible_expected_stream",
+            "10171",
+            "message counter increment is invalid",
+        ),
+        (
+            "incompatible_expected_last_sequence",
+            "10171",
+            "message counter increment is invalid",
+        ),
+        (
+            "incompatible_expected_last_msg_id",
+            "10171",
+            "message counter increment is invalid",
+        ),
+        (
+            "incompatible_expected_subject_sequence",
+            "10171",
+            "message counter increment is invalid",
+        ),
+        (
+            "incompatible_expected_subject_override",
+            "10171",
+            "message counter increment is invalid",
+        ),
+        (
+            "incompatible_rollup",
+            "10171",
+            "message counter increment is invalid",
+        ),
+    ] {
+        let error = event[field]["error"]
+            .as_str()
+            .unwrap_or_else(|| panic!("missing S101 error for {field}"));
+        assert!(
+            error.contains(code) && error.contains(description),
+            "unexpected S101 {field} error: {error}"
+        );
+    }
+    assert_eq!(
+        event["disabled_state"],
+        json!({"messages": 1, "last_seq": 1})
+    );
+    assert_eq!(
+        event["state_after_errors"],
+        json!({"messages": 0, "last_seq": 0})
+    );
+    assert_eq!(event["first"]["seq"], json!(1));
+    assert_eq!(event["first"]["value"], json!("1"));
+    assert_eq!(event["second"]["seq"], json!(2));
+    assert_eq!(event["second"]["value"], json!("3"));
+    assert_eq!(event["negative"]["seq"], json!(3));
+    assert_eq!(event["negative"]["value"], json!("0"));
+    assert_eq!(event["reset"]["value"], json!("1"));
+    assert_eq!(event["zero"]["value"], json!("0"));
+    assert_eq!(event["dedup_first"]["seq"], json!(6));
+    assert_eq!(event["dedup_first"]["value"], json!("1"));
+    assert_eq!(event["dedup_first"]["duplicate"], json!(false));
+    assert_eq!(event["dedup_again"]["seq"], json!(6));
+    assert_eq!(event["dedup_again"]["value"], Value::Null);
+    assert_eq!(event["dedup_again"]["duplicate"], json!(true));
+    assert_eq!(event["after_duplicate"]["seq"], json!(7));
+    assert_eq!(event["after_duplicate"]["value"], json!("2"));
+    assert_eq!(event["large_added"]["seq"], json!(8));
+    assert_eq!(
+        event["large_added"]["value"],
+        json!("123456789012345678901234567892")
+    );
+    assert_eq!(event["large_incremented"]["seq"], json!(9));
+    assert_eq!(
+        event["large_incremented"]["value"],
+        json!("123456789012345678901234567893")
+    );
+    assert_eq!(
+        event["stored_first"],
+        json!({
+            "seq": 1,
+            "subject": "s101.a",
+            "payload": "{\"val\":\"1\"}",
+            "incr": "1",
+        })
+    );
+    assert_eq!(
+        event["stored_latest"],
+        json!({
+            "seq": 9,
+            "subject": "s101.a",
+            "payload": "{\"val\":\"123456789012345678901234567893\"}",
+            "incr": "1",
+        })
+    );
+    assert_eq!(
+        event["state_final"],
+        json!({"messages": 9, "first_seq": 1, "last_seq": 9})
+    );
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S101");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s101_message_counter_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate message counter differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S101 reference diff");
     }
     drop(reference_servers);
     let _ = std::fs::remove_dir_all(&root);

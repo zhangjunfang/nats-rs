@@ -3,6 +3,15 @@
 验证日期：2026-12-29（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.466.0（JetStream 消息计数器，S101）
+
+- 代码：`JsCounterNumber` 任意精度有符号十进制解析/比较/加法；`publish_client_message` 在期望/per-subject 检查前返回 10171（非法或互斥）、10168（计数器关闭）、10170（增量带 payload），计数流缺失在期望/rollup 后返回 10169；去重命中仍返回无 `val` duplicate ack；未命中时 `js_counter_next_total` 读取同 subject 最新 `{"val":"..."}` 并累计，生成规范 JSON payload、保留原始 `Nats-Incr` header、重查 `max_msg_size`（10054）后存储；成功 ack 带 `val`；损坏前值 10172。
+- 测试：新增 websocket 官方差分 `jetstream_message_counter_matches_reference_nats_server`（`S101D` 普通发布 seq1、增量/带 payload 增量 10168；`S101` 缺失 10169、bogus 10171、增量+payload 10170、六类互斥 header 10171 且不存储；+1→1、+2→3、-3→0、+1→1、-1→0；Nats-Msg-Id 首存 seq6 val=1、重发 duplicate/无 val、再 +1 seq7 val=2；大整数 ...892→...893；DIRECT.GET 校验 seq1/seq9 payload 与原始 header；最终 messages=9/first=1/last=9；1 event）。
+- 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s104-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
+- 结果：库单元 75、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 67、main 0；总 **504 passed / 0 failed**；参考差分 **343 passed / 0 failed，982 normalized events**（official async-nats 340 + raw3，S40–S325、S47–S101）。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.466.0`（4,284,928 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 边界：仅单账户 memory stream typed PublishMessage ASCII 十进制增量；未覆盖 sourced、`Nats-Counter-Sources`、跨账户/集群/副本、file 重启、trace、atomic/batch、存储损坏 10172 官方差分、淘汰后累计恢复、rollup 后重算及 TTL/调度组合；其余缺口未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.465.0（JetStream 保留 header 值解析，S100）
 
 - 代码：重写 `js_header_value` 复用 `header_key_index`（精确大小写 key、CRLF 前导、紧跟冒号、相对偏移 `<2` 语义），仅跳过 key 后前导 `' '`，值收集到 CRLF 并保留尾随空格；不再对 key/value 做大小写不敏感或 `trim()`；所有保留 header 调用方共用。

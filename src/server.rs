@@ -9261,6 +9261,204 @@ fn js_rollup_value(headers: Option<&[u8]>) -> Option<String> {
         .map(str::to_lowercase)
 }
 
+/// Signed arbitrary-precision decimal used by JetStream message counters.
+/// Upstream uses `math/big.Int` and stores the canonical decimal string.
+#[derive(Clone)]
+struct JsCounterNumber {
+    negative: bool,
+    digits: String,
+}
+
+impl JsCounterNumber {
+    fn zero() -> Self {
+        Self {
+            negative: false,
+            digits: "0".to_owned(),
+        }
+    }
+
+    /// Mirrors `big.Int.SetString(value, 10)`: optional sign, ASCII decimal
+    /// digits, no whitespace or separators. Leading zeros are normalized.
+    fn parse(text: &str) -> Option<Self> {
+        let (negative, digits) = match text.as_bytes().first() {
+            Some(b'+') => (false, &text[1..]),
+            Some(b'-') => (true, &text[1..]),
+            _ => (false, text),
+        };
+        if digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+            return None;
+        }
+        let digits = digits.trim_start_matches('0');
+        if digits.is_empty() {
+            return Some(Self::zero());
+        }
+        Some(Self {
+            negative,
+            digits: digits.to_owned(),
+        })
+    }
+
+    fn text(&self) -> String {
+        if self.negative {
+            format!("-{}", self.digits)
+        } else {
+            self.digits.clone()
+        }
+    }
+
+    fn add(&self, other: &Self) -> Self {
+        if self.negative == other.negative {
+            let digits = js_decimal_add(&self.digits, &other.digits);
+            let negative = self.negative && digits != "0";
+            return Self { negative, digits };
+        }
+        match js_decimal_compare(&self.digits, &other.digits) {
+            std::cmp::Ordering::Equal => Self::zero(),
+            std::cmp::Ordering::Greater => {
+                let digits = js_decimal_subtract(&self.digits, &other.digits);
+                Self {
+                    negative: self.negative && digits != "0",
+                    digits,
+                }
+            }
+            std::cmp::Ordering::Less => {
+                let digits = js_decimal_subtract(&other.digits, &self.digits);
+                Self {
+                    negative: other.negative && digits != "0",
+                    digits,
+                }
+            }
+        }
+    }
+}
+
+fn js_decimal_compare(left: &str, right: &str) -> std::cmp::Ordering {
+    left.len().cmp(&right.len()).then_with(|| left.cmp(right))
+}
+
+fn js_decimal_add(left: &str, right: &str) -> String {
+    let left = left.as_bytes();
+    let right = right.as_bytes();
+    let (mut i, mut j) = (left.len(), right.len());
+    let (mut carry, mut output) = (0u8, Vec::with_capacity(left.len().max(right.len()) + 1));
+    while i > 0 || j > 0 || carry > 0 {
+        let mut sum = carry;
+        if i > 0 {
+            i -= 1;
+            sum += left[i] - b'0';
+        }
+        if j > 0 {
+            j -= 1;
+            sum += right[j] - b'0';
+        }
+        output.push(b'0' + sum % 10);
+        carry = sum / 10;
+    }
+    output.reverse();
+    String::from_utf8(output).expect("decimal addition emits ASCII digits")
+}
+
+fn js_decimal_subtract(left: &str, right: &str) -> String {
+    let left = left.as_bytes();
+    let right = right.as_bytes();
+    let (mut i, mut j) = (left.len(), right.len());
+    let mut borrow = 0i16;
+    let mut output = Vec::with_capacity(left.len());
+    while i > 0 {
+        i -= 1;
+        let subtrahend = if j > 0 {
+            j -= 1;
+            right[j] - b'0'
+        } else {
+            0
+        };
+        let mut digit = i16::from(left[i] - b'0') - i16::from(subtrahend) - borrow;
+        if digit < 0 {
+            digit += 10;
+            borrow = 1;
+        } else {
+            borrow = 0;
+        }
+        output.push(b'0' + digit as u8);
+    }
+    while output.len() > 1 && output.last() == Some(&b'0') {
+        output.pop();
+    }
+    output.reverse();
+    String::from_utf8(output).expect("decimal subtraction emits ASCII digits")
+}
+
+/// Upstream unmarshals the previous counter payload into `CounterValue`.
+/// JSON `null`, a missing field, an empty value, or a non-decimal value leave
+/// the starting total at zero; other malformed shapes return counter broken.
+fn js_counter_total_from_payload(payload: &[u8]) -> Result<JsCounterNumber, ()> {
+    let value: Value = serde_json::from_slice(payload).map_err(|_| ())?;
+    let previous = match value {
+        Value::Null => String::new(),
+        Value::Object(object) => match object.get("val") {
+            None | Some(Value::Null) => String::new(),
+            Some(Value::String(text)) => text.clone(),
+            Some(_) => return Err(()),
+        },
+        _ => return Err(()),
+    };
+    Ok(JsCounterNumber::parse(&previous).unwrap_or_else(JsCounterNumber::zero))
+}
+
+fn js_counter_next_total(
+    stream: &JsStream,
+    subject: &str,
+    increment: &JsCounterNumber,
+) -> Result<String, ()> {
+    let previous = match stream
+        .messages
+        .values()
+        .filter(|message| message.subject == subject)
+        .max_by_key(|message| message.seq)
+    {
+        Some(message) => js_counter_total_from_payload(&message.data)?,
+        None => JsCounterNumber::zero(),
+    };
+    Ok(previous.add(increment).text())
+}
+
+fn js_counter_headers_incompatible(headers: Option<&[u8]>) -> bool {
+    const INCOMPATIBLE: [&str; 6] = [
+        "Nats-Rollup",
+        "Nats-Expected-Stream",
+        "Nats-Expected-Last-Msg-Id",
+        "Nats-Expected-Last-Subject-Sequence",
+        "Nats-Expected-Last-Subject-Sequence-Subject",
+        "Nats-Expected-Last-Sequence",
+    ];
+    INCOMPATIBLE
+        .iter()
+        .any(|name| js_header_value(headers, name).is_some_and(|value| !value.is_empty()))
+}
+
+fn js_send_publish_error(
+    state: &mut State,
+    reply: Option<&str>,
+    stream_name: &str,
+    code: i64,
+    err_code: i64,
+    description: &str,
+) {
+    if let Some(reply) = reply.filter(|value| !value.is_empty()) {
+        let ack = serde_json::json!({
+            "error": {
+                "code": code,
+                "err_code": err_code,
+                "description": description,
+            },
+            "stream": stream_name,
+            "seq": 0,
+        })
+        .to_string();
+        state.publish_internal(reply, None, ack.as_bytes());
+    }
+}
+
 /// Mirrors upstream `removeHeaderStatusIfPresent`: a non-empty status/description
 /// after `NATS/1.0` is removed from the JetStream inbound header copy. A header
 /// that becomes exactly the empty `NATS/1.0\r\n\r\n` line maps to `None`.
@@ -9420,6 +9618,78 @@ fn publish_client_message(
         state.js_expire_for_subject(subject);
         let status_headers = js_headers_without_status(headers);
         let js_headers = js_headers_without_request_info(status_headers.as_deref());
+        let counter_target = state.js_streams.iter().find_map(|(name, stream)| {
+            stream
+                .subjects
+                .iter()
+                .any(|pattern| subject_matches_filter(subject, pattern))
+                .then(|| {
+                    (
+                        name.clone(),
+                        stream
+                            .config
+                            .get("allow_msg_counter")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false),
+                    )
+                })
+        });
+        let mut counter_stream_name = None;
+        let mut allow_counter_stream = false;
+        let mut counter_increment = None;
+        if let Some((stream_name, allow_counter)) = counter_target {
+            counter_stream_name = Some(stream_name.clone());
+            allow_counter_stream = allow_counter;
+            if let Some(raw_increment) = js_header_value(js_headers.as_deref(), "Nats-Incr")
+                .filter(|value| !value.is_empty())
+            {
+                let Some(increment) = JsCounterNumber::parse(raw_increment) else {
+                    js_send_publish_error(
+                        state,
+                        reply,
+                        &stream_name,
+                        400,
+                        10171,
+                        "message counter increment is invalid",
+                    );
+                    return;
+                };
+                if !allow_counter {
+                    js_send_publish_error(
+                        state,
+                        reply,
+                        &stream_name,
+                        400,
+                        10168,
+                        "message counters is disabled",
+                    );
+                    return;
+                }
+                if !payload.is_empty() {
+                    js_send_publish_error(
+                        state,
+                        reply,
+                        &stream_name,
+                        400,
+                        10170,
+                        "message counter has payload",
+                    );
+                    return;
+                }
+                if js_counter_headers_incompatible(js_headers.as_deref()) {
+                    js_send_publish_error(
+                        state,
+                        reply,
+                        &stream_name,
+                        400,
+                        10171,
+                        "message counter increment is invalid",
+                    );
+                    return;
+                }
+                counter_increment = Some(increment);
+            }
+        }
         let expected_subject_sequence =
             js_expected_u64_header(js_headers.as_deref(), "Nats-Expected-Last-Subject-Sequence");
         let sequence_subject_override = js_header_value(
@@ -9571,6 +9841,8 @@ fn publish_client_message(
                     )
                 })
         });
+        let mut counter_ack_total: Option<String> = None;
+        let mut counter_payload: Option<Vec<u8>> = None;
         if let Some((
             stream_name,
             max_msg_size,
@@ -9666,6 +9938,12 @@ fn publish_client_message(
                 Some(rejection)
             } else if let Some(rejection) = expected_rejection {
                 Some(rejection)
+            } else if allow_counter_stream && counter_increment.is_none() {
+                Some((
+                    400,
+                    10169,
+                    "message counter increment is missing".to_owned(),
+                ))
             } else if discard == "new"
                 && discard_new_per_subject
                 && subject_at_limit
@@ -9742,9 +10020,53 @@ fn publish_client_message(
                     return;
                 }
             }
+            if let (true, Some(stream_name), Some(increment)) = (
+                allow_counter_stream,
+                counter_stream_name.as_deref(),
+                counter_increment.as_ref(),
+            ) {
+                let total = match state
+                    .js_streams
+                    .get(stream_name)
+                    .map(|stream| js_counter_next_total(stream, subject, increment))
+                {
+                    Some(Ok(total)) => total,
+                    _ => {
+                        js_send_publish_error(
+                            state,
+                            reply,
+                            stream_name,
+                            400,
+                            10172,
+                            "message counter is broken",
+                        );
+                        return;
+                    }
+                };
+                let generated = format!("{{\"val\":\"{total}\"}}").into_bytes();
+                if max_msg_size >= 0
+                    && (header_len as u64 > max_msg_size as u64
+                        || generated.len() as u64 > max_msg_size as u64 - header_len as u64)
+                {
+                    js_send_publish_error(
+                        state,
+                        reply,
+                        stream_name,
+                        400,
+                        10054,
+                        "message size exceeds maximum allowed",
+                    );
+                    return;
+                }
+                counter_ack_total = Some(total);
+                counter_payload = Some(generated);
+            }
         }
-        if let Some((stream, seq)) = state.js_store_message(subject, js_headers.as_deref(), payload)
-        {
+        if let Some((stream, seq)) = state.js_store_message(
+            subject,
+            js_headers.as_deref(),
+            counter_payload.as_deref().unwrap_or(payload),
+        ) {
             state.publish_with_responders(
                 client,
                 subject,
@@ -9758,7 +10080,11 @@ fn publish_client_message(
             js_push_new_messages(state, &stream, subject);
             js_service_pull_waiters_for_stream(state, &stream);
             if let Some(reply) = reply.filter(|value| !value.is_empty()) {
-                let ack = serde_json::json!({"stream": stream, "seq": seq}).to_string();
+                let ack = if let Some(total) = counter_ack_total.as_deref() {
+                    serde_json::json!({"stream": stream, "seq": seq, "val": total}).to_string()
+                } else {
+                    serde_json::json!({"stream": stream, "seq": seq}).to_string()
+                };
                 state.publish_internal(reply, None, ack.as_bytes());
             }
             state.persist_file_streams();
