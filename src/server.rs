@@ -5313,6 +5313,13 @@ fn js_consumer_json(
     if consumer.push_bound {
         info["push_bound"] = Value::Bool(true);
     }
+    if let Some(pause_until) = js_consumer_pause_deadline(consumer) {
+        let now = time::OffsetDateTime::now_utc();
+        if now < pause_until {
+            info["paused"] = Value::Bool(true);
+            info["pause_remaining"] = serde_json::json!((pause_until - now).whole_nanoseconds());
+        }
+    }
     info
 }
 
@@ -7957,6 +7964,65 @@ fn handle_js_api(
         }
         return None;
     }
+    if let Some(consumer_rest) = rest.strip_prefix("CONSUMER.PAUSE.") {
+        let pause_until =
+            match js_parse_consumer_pause_request(payload, shared.config.jetstream_strict) {
+                Ok(pause_until) => pause_until,
+                Err((code, err_code, description)) => {
+                    return Some(js_consumer_pause_error(code, err_code, &description));
+                }
+            };
+        let Some((stream_name, consumer_name)) = consumer_rest.split_once('.') else {
+            return Some(js_consumer_pause_error(
+                400,
+                10003,
+                "consumer pause requires stream and consumer names",
+            ));
+        };
+        let Some(consumer) = state
+            .js_streams
+            .get_mut(stream_name)
+            .and_then(|stream| stream.consumers.get_mut(consumer_name))
+        else {
+            let (code, err_code, description) = if state.js_streams.contains_key(stream_name) {
+                (404, 10014, "consumer not found")
+            } else {
+                (404, 10059, "stream not found")
+            };
+            return Some(js_consumer_pause_error(code, err_code, description));
+        };
+        let canonical = pause_until.and_then(js_time_utc_string);
+        let zero = "0001-01-01T00:00:00Z";
+        if let Some(config) = consumer.config.as_object_mut() {
+            match canonical.as_deref() {
+                Some(value) if value != zero => {
+                    config.insert("pause_until".to_owned(), Value::String(value.to_owned()));
+                }
+                _ => {
+                    config.remove("pause_until");
+                }
+            }
+        }
+        let now = time::OffsetDateTime::now_utc();
+        let (paused, pause_remaining) = pause_until
+            .map(|deadline| {
+                if now < deadline {
+                    (true, Some((deadline - now).whole_nanoseconds()))
+                } else {
+                    (false, None)
+                }
+            })
+            .unwrap_or((false, None));
+        let mut response = serde_json::json!({
+            "type": "io.nats.jetstream.api.v1.consumer_pause_response",
+            "paused": paused,
+            "pause_until": canonical.unwrap_or_else(|| zero.to_owned()),
+        });
+        if let Some(remaining) = pause_remaining {
+            response["pause_remaining"] = serde_json::json!(remaining);
+        }
+        return Some(response.to_string().into_bytes());
+    }
     if rest == "INFO" {
         let (memory, storage) = js_storage_bytes(&state.js_streams);
         let (reserved_memory, reserved_storage) = js_reserved_bytes(&state.js_streams);
@@ -10515,6 +10581,108 @@ fn js_consumer_page_error(is_list: bool, code: i64, err_code: i64, description: 
         "offset": 0,
         "limit": 0,
         "consumers": [],
+    })
+    .to_string()
+    .into_bytes()
+}
+
+fn js_time_utc_string(value: time::OffsetDateTime) -> Option<String> {
+    value
+        .to_offset(time::UtcOffset::UTC)
+        .format(&time::format_description::well_known::Rfc3339)
+        .ok()
+}
+
+fn js_consumer_pause_deadline(consumer: &JsConsumer) -> Option<time::OffsetDateTime> {
+    consumer
+        .config
+        .get("pause_until")
+        .and_then(Value::as_str)
+        .and_then(|value| {
+            time::OffsetDateTime::parse(value, &time::format_description::well_known::Rfc3339).ok()
+        })
+}
+
+fn js_parse_consumer_pause_request(
+    payload: &[u8],
+    strict: bool,
+) -> Result<Option<time::OffsetDateTime>, (i64, i64, String)> {
+    if !js_is_json_object_or_array(payload) {
+        return Ok(None);
+    }
+    let value: Value = match serde_json::from_slice(payload) {
+        Ok(value) => value,
+        Err(error) => {
+            let detail = if strict && error.is_eof() {
+                "unexpected EOF".to_owned()
+            } else {
+                js_go_json_syntax_error_detail(payload, &error)
+                    .unwrap_or_else(|| "invalid JSON".to_owned())
+            };
+            return Err((400, 10025, format!("invalid JSON: {detail}")));
+        }
+    };
+    if strict {
+        if let Ok(ordered) = serde_json::from_slice::<JsOrderedJsonObject>(payload) {
+            for (key, _) in ordered.0 {
+                if !key.eq_ignore_ascii_case("pause_until") {
+                    return Err((
+                        400,
+                        10025,
+                        format!("invalid JSON: json: unknown field \"{key}\""),
+                    ));
+                }
+            }
+        }
+    }
+    let Value::Object(map) = &value else {
+        return Err((
+            400,
+            10025,
+            format!(
+                "invalid JSON: json: cannot unmarshal {} into Go value of type server.JSApiConsumerPauseRequest",
+                js_json_go_kind(&value)
+            ),
+        ));
+    };
+    let pause_until = map
+        .iter()
+        .find(|(key, _)| key.eq_ignore_ascii_case("pause_until"))
+        .map(|(_, value)| value);
+    match pause_until {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(value)) => {
+            time::OffsetDateTime::parse(value, &time::format_description::well_known::Rfc3339)
+                .map(Some)
+                .map_err(|_| {
+                    (
+                        400,
+                        10025,
+                        format!("invalid JSON: parsing time \"{value}\""),
+                    )
+                })
+        }
+        Some(other) => Err((
+            400,
+            10025,
+            format!(
+                "invalid JSON: json: cannot unmarshal {} into Go struct field JSApiConsumerPauseRequest.pause_until of type time.Time",
+                js_json_go_kind(other)
+            ),
+        )),
+    }
+}
+
+fn js_consumer_pause_error(code: i64, err_code: i64, description: &str) -> Vec<u8> {
+    serde_json::json!({
+        "type": "io.nats.jetstream.api.v1.consumer_pause_response",
+        "error": {
+            "code": code,
+            "err_code": err_code,
+            "description": description,
+        },
+        "paused": false,
+        "pause_until": "0001-01-01T00:00:00Z",
     })
     .to_string()
     .into_bytes()

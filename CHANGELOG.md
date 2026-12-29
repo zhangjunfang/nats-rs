@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.477.0] - 2026-12-29
+
+- **JetStream `CONSUMER.PAUSE` 请求、配置与 ConsumerInfo 投影（S114，部分实现）**：新增 `js_parse_consumer_pause_request`/`js_consumer_pause_error`：仅 `{`/`[` 解析，空体/非 JSON 零值恢复；strict 未知字段、数组、截断、`pause_until` time.Time 类型错误返回 400/10025；错误响应固定含 paused false/零时间；解析先于 lookup；零值清除、非零（含过去时间）以 canonical UTC 保存 config.pause_until；响应 paused=now<deadline、pause_until 始终、pause_remaining 仅 paused；`js_consumer_json` 投影 config.pause_until 与 paused/pause_remaining。
+- **验证**：新增 websocket 官方差分 `consumer_pause_request_and_info_match_reference_nats_server`（S114 durable pull C1；25 个归一化结果、17 PAUSE + 8 INFO；未来 2099/过去 2000、空体/{}/零时间/非 JSON 恢复、unknown/类型/数组/截断 10025 且状态不变、缺失 stream/consumer 404、缺失 stream+坏 JSON 解析优先；1 event 与官方一致，归一化不比较 pause_remaining 数值）；lib 保持 76、WebSocket 79→80、总 Rust **518 passed / 0 failed**；参考差分 **356 passed / 0 failed，995 normalized events**（official async-nats 353 + raw3，S40–S325、S47–S114）；114 场景 / 570 图。证据 `artifacts/verification/v0.477.0/native-windows/`。本机 fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.477.0`（4,376,576 字节）。
+- **关键缺口/边界**：**未实现暂停期间 push/pull 交付抑制、到期定时恢复、pause advisory/events、signal waiter、与 ack_wait/heartbeat/flow control 交互**；仅 API/配置/Info 子集。仅单账户 memory stream；未覆盖时区/小数秒/非法 time string 完整文案、新 consumer create pause_until、update/pause/delete 并发、clustering/file store/API 412；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.476.0] - 2026-12-29
 
 - **JetStream `DIRECT.GET` `multi_last` 多消息响应（S113）**：新增 `js_direct_get_multi_selection`：每个 filter 匹配 concrete subjects 并取序列不超过 upToSeq 的末条、seq 去重/升序；`up_to_time` 通过 `js_msg_get_start_sequence`，结果 <=first → 404 No Results，否则退一；`up_to_seq=0` 使用 last_seq；每 filter 后 >1024 → 413 Too Many Results；空结果 404 No Results。multi handler 逐条先递减 pending、以 dgb/user headers 发送（忽略 no_hdr）、`batch>0` 限制、按 stored subject+headers+payload 累计 max_bytes，最后发送带 Num-Pending/Last-Sequence/UpTo-Sequence 的 204 EOB；seq 下限跳过仍发送 EOB。

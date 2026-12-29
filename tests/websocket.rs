@@ -11887,6 +11887,51 @@ async fn s112_message_time(client: &async_nats::Client, stream_name: &str, seq: 
         .to_owned()
 }
 
+async fn s114_pause_outcome(
+    client: &async_nats::Client,
+    stream: &str,
+    consumer: &str,
+    payload: &str,
+) -> Value {
+    let subject = format!("$JS.API.CONSUMER.PAUSE.{stream}.{consumer}");
+    let response = client
+        .request(subject, Bytes::copy_from_slice(payload.as_bytes()))
+        .await
+        .expect("official async-nats S114 pause request");
+    let value: Value =
+        serde_json::from_slice(&response.payload).expect("official async-nats S114 pause JSON");
+    json!({
+        "type": value["type"],
+        "error": value["error"],
+        "paused": value["paused"],
+        "pause_until": value["pause_until"],
+        "pause_remaining_present": value.get("pause_remaining").is_some(),
+    })
+}
+
+async fn s114_consumer_info_outcome(
+    client: &async_nats::Client,
+    stream: &str,
+    consumer: &str,
+) -> Value {
+    let subject = format!("$JS.API.CONSUMER.INFO.{stream}.{consumer}");
+    let response = client
+        .request(subject, Bytes::new())
+        .await
+        .expect("official async-nats S114 consumer info");
+    let value: Value =
+        serde_json::from_slice(&response.payload).expect("official async-nats S114 info JSON");
+    json!({
+        "type": value["type"],
+        "name": value["name"],
+        "stream_name": value["stream_name"],
+        "config_pause_until": value["config"]["pause_until"],
+        "paused": value["paused"],
+        "paused_present": value.get("paused").is_some(),
+        "pause_remaining_present": value.get("pause_remaining").is_some(),
+    })
+}
+
 async fn s95_expected_headers_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let _ = monitor_port;
     let client = async_nats::ConnectOptions::new()
@@ -17422,6 +17467,351 @@ async fn direct_get_multi_last_matches_reference_nats_server() {
         );
     } else {
         eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S113 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+async fn s114_consumer_pause_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let _ = monitor_port;
+    let client = async_nats::ConnectOptions::new()
+        .name("s114-consumer-pause")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S114 client connects");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "S114".to_owned(),
+            subjects: vec!["s114.>".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S114 create stream");
+    stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("C1".to_owned()),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S114 create consumer");
+
+    let future = r#"{"pause_until":"2099-01-01T00:00:00Z"}"#;
+    let past = r#"{"pause_until":"2000-01-01T00:00:00Z"}"#;
+    let mut outcomes = serde_json::Map::new();
+    outcomes.insert(
+        "pause_future".to_owned(),
+        s114_pause_outcome(&client, "S114", "C1", future).await,
+    );
+    outcomes.insert(
+        "info_paused".to_owned(),
+        s114_consumer_info_outcome(&client, "S114", "C1").await,
+    );
+    outcomes.insert(
+        "pause_past".to_owned(),
+        s114_pause_outcome(&client, "S114", "C1", past).await,
+    );
+    outcomes.insert(
+        "info_past".to_owned(),
+        s114_consumer_info_outcome(&client, "S114", "C1").await,
+    );
+    outcomes.insert(
+        "pause_future_again".to_owned(),
+        s114_pause_outcome(&client, "S114", "C1", future).await,
+    );
+    outcomes.insert(
+        "resume_empty".to_owned(),
+        s114_pause_outcome(&client, "S114", "C1", "").await,
+    );
+    outcomes.insert(
+        "info_resumed_empty".to_owned(),
+        s114_consumer_info_outcome(&client, "S114", "C1").await,
+    );
+    outcomes.insert(
+        "pause_future_again2".to_owned(),
+        s114_pause_outcome(&client, "S114", "C1", future).await,
+    );
+    outcomes.insert(
+        "resume_empty_object".to_owned(),
+        s114_pause_outcome(&client, "S114", "C1", "{}").await,
+    );
+    outcomes.insert(
+        "info_resumed_object".to_owned(),
+        s114_consumer_info_outcome(&client, "S114", "C1").await,
+    );
+    outcomes.insert(
+        "pause_future_again3".to_owned(),
+        s114_pause_outcome(&client, "S114", "C1", future).await,
+    );
+    outcomes.insert(
+        "resume_zero".to_owned(),
+        s114_pause_outcome(
+            &client,
+            "S114",
+            "C1",
+            r#"{"pause_until":"0001-01-01T00:00:00Z"}"#,
+        )
+        .await,
+    );
+    outcomes.insert(
+        "info_resumed_zero".to_owned(),
+        s114_consumer_info_outcome(&client, "S114", "C1").await,
+    );
+    outcomes.insert(
+        "pause_future_again4".to_owned(),
+        s114_pause_outcome(&client, "S114", "C1", future).await,
+    );
+    outcomes.insert(
+        "unknown_field".to_owned(),
+        s114_pause_outcome(
+            &client,
+            "S114",
+            "C1",
+            r#"{"pause_until":"2099-01-01T00:00:00Z","unknown":true}"#,
+        )
+        .await,
+    );
+    outcomes.insert(
+        "info_after_unknown".to_owned(),
+        s114_consumer_info_outcome(&client, "S114", "C1").await,
+    );
+    outcomes.insert(
+        "wrong_type".to_owned(),
+        s114_pause_outcome(&client, "S114", "C1", r#"{"pause_until":1}"#).await,
+    );
+    outcomes.insert(
+        "array".to_owned(),
+        s114_pause_outcome(&client, "S114", "C1", "[]").await,
+    );
+    outcomes.insert(
+        "truncated".to_owned(),
+        s114_pause_outcome(&client, "S114", "C1", "{").await,
+    );
+    outcomes.insert(
+        "info_after_errors".to_owned(),
+        s114_consumer_info_outcome(&client, "S114", "C1").await,
+    );
+    outcomes.insert(
+        "resume_non_json".to_owned(),
+        s114_pause_outcome(&client, "S114", "C1", "not-json").await,
+    );
+    outcomes.insert(
+        "info_after_non_json".to_owned(),
+        s114_consumer_info_outcome(&client, "S114", "C1").await,
+    );
+    outcomes.insert(
+        "missing_stream".to_owned(),
+        s114_pause_outcome(&client, "S114MISSING", "C1", "{}").await,
+    );
+    outcomes.insert(
+        "missing_consumer".to_owned(),
+        s114_pause_outcome(&client, "S114", "NOPE", "{}").await,
+    );
+    outcomes.insert(
+        "missing_invalid_json".to_owned(),
+        s114_pause_outcome(&client, "S114MISSING", "C1", "{").await,
+    );
+    vec![Value::Object(outcomes)]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn consumer_pause_request_and_info_match_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-consumer-pause-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S114 consumer pause server");
+    let candidate_events = s114_consumer_pause_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    let event = &candidate_events[0];
+    assert_eq!(event["pause_future"]["paused"], json!(true));
+    assert_eq!(
+        event["pause_future"]["pause_until"],
+        json!("2099-01-01T00:00:00Z")
+    );
+    assert_eq!(
+        event["pause_future"]["pause_remaining_present"],
+        json!(true)
+    );
+    assert_eq!(
+        event["info_paused"]["type"],
+        json!("io.nats.jetstream.api.v1.consumer_info_response")
+    );
+    assert_eq!(event["info_paused"]["name"], json!("C1"));
+    assert_eq!(event["info_paused"]["stream_name"], json!("S114"));
+    assert_eq!(
+        event["info_paused"]["config_pause_until"],
+        json!("2099-01-01T00:00:00Z")
+    );
+    assert_eq!(event["info_paused"]["paused"], json!(true));
+    assert_eq!(event["info_paused"]["paused_present"], json!(true));
+    assert_eq!(event["info_paused"]["pause_remaining_present"], json!(true));
+
+    assert_eq!(event["pause_past"]["paused"], json!(false));
+    assert_eq!(
+        event["pause_past"]["pause_until"],
+        json!("2000-01-01T00:00:00Z")
+    );
+    assert_eq!(event["pause_past"]["pause_remaining_present"], json!(false));
+    assert_eq!(
+        event["info_past"]["config_pause_until"],
+        json!("2000-01-01T00:00:00Z")
+    );
+    assert_eq!(event["info_past"]["paused_present"], json!(false));
+    assert_eq!(event["info_past"]["pause_remaining_present"], json!(false));
+    for (resume, info) in [
+        ("resume_empty", "info_resumed_empty"),
+        ("resume_empty_object", "info_resumed_object"),
+        ("resume_zero", "info_resumed_zero"),
+        ("resume_non_json", "info_after_non_json"),
+    ] {
+        assert_eq!(event[resume]["paused"], json!(false), "S114 {resume}");
+        assert_eq!(
+            event[resume]["pause_until"],
+            json!("0001-01-01T00:00:00Z"),
+            "S114 {resume}"
+        );
+        assert_eq!(
+            event[resume]["pause_remaining_present"],
+            json!(false),
+            "S114 {resume}"
+        );
+        assert!(event[info]["config_pause_until"].is_null(), "S114 {info}");
+        assert_eq!(event[info]["paused_present"], json!(false), "S114 {info}");
+        assert_eq!(
+            event[info]["pause_remaining_present"],
+            json!(false),
+            "S114 {info}"
+        );
+    }
+    for info in ["info_after_unknown", "info_after_errors"] {
+        assert_eq!(
+            event[info]["config_pause_until"],
+            json!("2099-01-01T00:00:00Z"),
+            "S114 {info}"
+        );
+        assert_eq!(event[info]["paused"], json!(true), "S114 {info}");
+    }
+    for (field, description) in [
+        (
+            "unknown_field",
+            "invalid JSON: json: unknown field \"unknown\"",
+        ),
+        (
+            "wrong_type",
+            "invalid JSON: json: cannot unmarshal number into Go struct field JSApiConsumerPauseRequest.pause_until of type time.Time",
+        ),
+        (
+            "array",
+            "invalid JSON: json: cannot unmarshal array into Go value of type server.JSApiConsumerPauseRequest",
+        ),
+        ("truncated", "invalid JSON: unexpected EOF"),
+        ("missing_invalid_json", "invalid JSON: unexpected EOF"),
+    ] {
+        assert_eq!(
+            event[field]["type"],
+            json!("io.nats.jetstream.api.v1.consumer_pause_response"),
+            "S114 {field}"
+        );
+        assert_eq!(event[field]["error"]["code"], json!(400), "S114 {field}");
+        assert_eq!(
+            event[field]["error"]["err_code"],
+            json!(10025),
+            "S114 {field}"
+        );
+        assert_eq!(
+            event[field]["error"]["description"],
+            json!(description),
+            "S114 {field}"
+        );
+        assert_eq!(event[field]["paused"], json!(false), "S114 {field}");
+        assert_eq!(
+            event[field]["pause_until"],
+            json!("0001-01-01T00:00:00Z"),
+            "S114 {field}"
+        );
+    }
+    assert_eq!(
+        event["missing_stream"]["error"],
+        json!({"code": 404, "err_code": 10059, "description": "stream not found"})
+    );
+    assert_eq!(
+        event["missing_consumer"]["error"],
+        json!({"code": 404, "err_code": 10014, "description": "consumer not found"})
+    );
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S114");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s114_consumer_pause_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate consumer pause differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S114 reference diff");
     }
     drop(reference_servers);
     let _ = std::fs::remove_dir_all(&root);
