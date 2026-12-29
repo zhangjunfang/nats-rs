@@ -10,6 +10,7 @@
 - 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s103-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
 - 结果：库单元 75、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 66、main 0；总 **503 passed / 0 failed**；参考差分 **342 passed / 0 failed，981 normalized events**（official async-nats 339 + raw3，S40–S325、S47–S100）。
 - 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.465.0`（4,273,152 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 托管CI核验：原生 Windows `main` run 52447013968、标签 `v0.465.0` run 52447021828 均 `completed successfully`（无 WSL/Kiri）。
 - 边界：仅 typed `PublishMessage` ASCII 小写保留 key 与尾随空格/规范值；未覆盖前导 tab/多空格/无 CRLF/重复 header/Unicode/非UTF-8/畸形 header，未逐项官方差分其他共用调用方，未覆盖 sourced/mirror/跨账户/集群/batch/file 重启/trace；其余缺口未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.464.0（JetStream `Nats-Rollup` 大小写规范化，S99）

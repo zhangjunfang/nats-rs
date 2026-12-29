@@ -9,6 +9,7 @@
 - **已实现**：重写 `js_header_value` 对齐 Go `getHeader`/`sliceHeader`：复用 `header_key_index` 精确大小写 key（CRLF 前导、紧跟冒号、相对偏移 `<2` 语义），仅跳过 key 后前导 `' '`，值收集到 CRLF 并保留尾随空格；不再对 key/value 做大小写不敏感或 `trim()`。所有保留 header 调用方共用该解析。
 - **验证**：新增 websocket 官方差分 `jetstream_reserved_header_value_parsing_matches_reference_nats_server`（S100 allow_rollup memory：小写 `nats-expected-stream: OTHER` 被忽略接受 seq1；`Nats-Expected-Stream: "S100 "` 返回 400/10060；`Nats-Expected-Last-Sequence: "1 "` 返回 400/10071 "wrong last sequence: 1"；状态保持1/1/1；规范 `Nats-Expected-Stream: S100` 接受 seq2、状态2/1/2；小写 `nats-rollup: ALL` 不触发 rollup 接受 seq3、最终3/1/3；1 event 与官方一致）；lib 保持 75、WebSocket 65→66、总 503、ref 342/981（official 339 + raw3）、100 场景/500 图。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.465.0`（4,273,152 字节）。
+- **托管CI**：`main` run 52447013968、标签 `v0.465.0` run 52447021828 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
 - **仍未达到 1.0**：仅 typed `PublishMessage` ASCII 小写保留 key 与尾随空格/规范值；未覆盖前导 tab/多空格/无 CRLF/重复 header/Unicode/非UTF-8/畸形 header，未逐项官方差分其他共用调用方，未覆盖 sourced/mirror/跨账户/集群/batch/file 重启/trace；其余 limits 与其他 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.464.0 状态更新：JetStream `Nats-Rollup` 大小写规范化（S99）
