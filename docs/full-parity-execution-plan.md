@@ -2,12 +2,12 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.490.0）
+## 已验证基线（v0.491.0）
 
-- Rust 测试 **531** 通过；参考差分 **369** 测试 / **1015** normalized events；官方 async-nats harness **366** 个，S40–S325、S47–S127（另含 3 个 raw/进程 harness）。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
+- Rust 测试 **532** 通过；参考差分 **370** 测试 / **1016** normalized events；官方 async-nats harness **367** 个，S40–S325、S47–S128（另含 3 个 raw/进程 harness）。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
 - v0.446.1 仅修正 S81 官方差分测试对运行时 `/varz.cpu` 的精确比较，改为 `cpu_is_number` 类型比较；生产代码、事件内容与计数不变。
 - 官方 reference 固定 nats-server v2.15.4 Windows 原生 exe，SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`。
-- 原生 Windows 干净证据在 `artifacts/verification/v0.490.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s132-runtime`；无 WSL/Kiri）。
+- 原生 Windows 干净证据在 `artifacts/verification/v0.491.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s133-runtime`；无 WSL/Kiri）。
 - **v0.483.1 测试稳定性补丁（S120/S110）**：S120 初始消息发布间增加 100ms 间隔，保证 Windows 时间戳严格递增；S110 stream_info 测试等待官方 JetStream publish ack 后再 delete seq2；生产代码、事件内容与计数不变；v0.483.0 tag CI 失败原因即这两处托管 runner 时序。
 - **v0.462.1 测试稳定性补丁（S43）**：`run_s43_suite` 在两次 `raw.ack` 后调用 `wait_s43_ack_state` 轮询 `/jsz?consumers=1`，等待 `ack_floor` 1/1 与 2/2、`num_ack_pending=0`、`num_pending` 1/0 后再记录正式 observed event，消除 ACK 处理与 `/jsz` 快照竞态；生产代码/事件/计数不变，S43 定向官方差分连续 10 次通过。
 - **v0.458.1 测试稳定性补丁（S65）**：`closed_connz_raw_ring2` 读取 PONG 后 `shutdown()` 写半部发送 FIN、读取至服务端 EOF 后再 drop，避免 Windows 在未读接收数据时产生 RST 造成的关闭原因抖动；生产代码/事件/计数不变，S65 定向官方差分连续 10 次通过。
@@ -17,6 +17,13 @@
 - v0.413.1 仅修复 v0.413.0 托管 CI 暴露的既有 background push 持久化测试竞态（ack_wait 250ms→2s，快照轮询上限 10s→15s），生产代码不变；能力边界与 S48 里程碑相同。
 
 - v0.435.1 仅扩大既有 `allow_responses_permissions_match_reference_nats_server` 差分的 request_timeout、订阅/发布违规事件和观察等待窗口，事件内容与生产代码不变，用于消除托管 runner 时序抖动；能力边界与 S70 相同。
+
+### 里程碑（S128，JetStream ack_policy=flow_control WorkQueue retention 下的 FC AckAll 消息移除）
+
+- **目标**：验证上游 `processFlowControl` AckAll 在 WorkQueue retention 的 `ackInPlace` 下对 `sseq` 与被删除 pending 序号调用 `mset.ackMsg`，从流存储删除已确认消息。
+- **实现**：生产代码沿用 v0.490.0（`js_flow_control_ack_all` + `js_remove_interest_message_if_acked` 的 workqueue 分支）；新增 websocket 官方差分与候选显式断言。
+- **验证**：新增 websocket `workqueue_flow_control_ack_all_removes_messages_match_reference_nats_server`（WorkQueue stream S128 + WQFC：ack_policy=FlowControl、flow_control=true、heartbeat=1s、max_ack_pending=2；5 条小消息；FC 响应头 2/2、4/4、5/5 → floor 2/4/5；stream messages 3/1/0、first_seq 3/5/6、last_seq 5/5/5；最终消费者 delivered 5/5、floor 5/5、num_pending/num_ack_pending/num_redelivered=0；最终 stream 0/6/5；1 event 与官方一致）；lib 76、WebSocket 93→94、总 532、ref 370/1016（official 367 + raw3）、128 场景/640 图。
+- **边界**：仅 WorkQueue retention、单消费者、memory、账户 `$G`、小消息、max_ack_pending=2、heartbeat=1s 的 FC AckAll 消息移除；未验证 Interest retention、多消费者/多过滤、file store、集群；未覆盖 pause/inactive/missed heartbeat/重连/priority/rate limit/动态更新与重载/删除 reset 定时器/fcsz 精细扩展/批量预选精确窗口截断/集群/leaf/gateway/API 412/多账户/tier/mirror/source/域切换/并发；其余 JetStream 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者缺口未完成；`/varz.cpu` 仍 0；**1.0 未达到**。
 
 ### 里程碑（S127，JetStream ack_policy=flow_control EOS FlowControl 定时器）
 

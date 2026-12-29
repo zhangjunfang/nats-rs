@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.491.0] - 2026-12-30
+
+- **JetStream ack_policy=flow_control WorkQueue retention 下的 FC AckAll 消息移除（S128）**：生产代码沿用 v0.490.0；新增 WorkQueue retention 的 FC AckAll 差分验证。上游 `processFlowControl` 的 AckAll 响应头经 `processAckMsg` 在 `ackInPlace` 下对 `sseq` 与被删除 pending 序号调用 `mset.ackMsg`；`checkConsumerCfg` 的 WorkQueue 规则允许 `AckFlowControl`；WorkQueue 存储随即删除已确认消息、未确认尾消息保留。
+- **验证**：新增 websocket 官方差分 `workqueue_flow_control_ack_all_removes_messages_match_reference_nats_server`：官方 async-nats 创建 WorkQueue stream `S128`（memory）与 push 消费者 `WQFC`（ack_policy=FlowControl、flow_control=true、idle_heartbeat=1s、max_ack_pending=2、deliver_subject=s128deliver），发布 5 条小消息；客户端对每个 FC 请求以已交付的 `Nats-Last-Consumer`/`Nats-Last-Stream` 头回复 2/2、4/4、5/5；交付 [1,2,3,4,5]，FC 请求出现在交付 2/4/5 条后，响应后 floor 2/4/5；stream messages 依次 3/1/0、first_seq 3/5/6、last_seq 5/5/5；最终 CONSUMER.INFO delivered 5/5、ack_floor 5/5、num_pending=0、num_ack_pending=0、num_redelivered=0；最终 STREAM.INFO messages=0、first_seq=6、last_seq=5；**1 个 normalized event** 与官方一致。lib 保持 76、WebSocket 93→94、总 Rust **532 passed / 0 failed**；参考差分 **370 passed / 0 failed，1016 normalized events**（official async-nats 367 + raw3，S40–S325、S47–S128）；128 场景 / 640 图。证据 `artifacts/verification/v0.491.0/native-windows/`。本机 fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.491.0`（4,426,240 字节）。
+- **边界**：仅 WorkQueue retention、单消费者、memory、默认账户 `$G`、小消息、max_ack_pending=2、idle_heartbeat=1s 的 FC AckAll 消息移除；未验证 Interest retention、多消费者/多过滤、file store、集群；未覆盖 pause/inactive、missed heartbeat/重连、priority/rate limit、动态更新与重载、删除 reset 定时器、fcsz 精细扩展/窗口半满+pending 组合、批量预选精确窗口截断、集群/leaf/gateway/API 412/多账户/tier/mirror/source/域切换/并发；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.490.0] - 2026-12-30
 
 - **JetStream ack_policy=flow_control EOS FlowControl 定时器（S127）**：`JsConsumer` 新增 `flow_eos_deadline`；`js_push_deliver` 在交付批次结束后，若 `ack_policy=flow_control` 且 `idle_heartbeat>1s`，将 deadline 设为 `now+1s`（每次交付重置，对应上游 `fct.Reset(ackFlowControlEOSDelay)`）；维护循环在 `js_push_heartbeats` 之前调用 `js_push_flow_control_eos`：到期先清除 deadline，仅当 AckFlowControl、pending 非空、fcid 为空且交付主题仍有兴趣时生成 FC subject、设置 `flow_fc_id`/`flow_fc_bytes` 并发送 `100 FlowControl Request`，随后把 `next_push_heartbeat` 设为 `now+heartbeat`；pending 为空或 fcid 已存在时不发送 FC 也不重置心跳，对齐上游 `hb.Reset(hbd)`。

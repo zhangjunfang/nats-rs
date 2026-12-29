@@ -3,6 +3,15 @@
 验证日期：2026-12-30（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.491.0（JetStream ack_policy=flow_control WorkQueue retention 下的 FC AckAll 消息移除，S128）
+
+- 代码：生产代码沿用 v0.490.0；验证 FC 响应头 AckAll 后 `js_remove_interest_message_if_acked` 的 workqueue 分支从 `stream.messages` 移除已确认消息并推进 `first_seq`。
+- 测试：新增 websocket 官方差分 `workqueue_flow_control_ack_all_removes_messages_match_reference_nats_server`（WorkQueue stream S128 + WQFC：ack_policy=FlowControl、flow_control=true、idle_heartbeat=1s、max_ack_pending=2；5 条小消息；FC 响应头 2/2、4/4、5/5 → floor 2/4/5；stream messages 3/1/0、first_seq 3/5/6、last_seq 5/5/5；最终消费者 delivered 5/5、floor 5/5、num_pending=0、num_ack_pending=0、num_redelivered=0；最终 stream 0/6/5；1 event 与官方一致）。
+- 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s133-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
+- 结果：库单元 76、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 94、main 0；总 **532 passed / 0 failed**；参考差分 **370 passed / 0 failed，1016 normalized events**（official async-nats 367 + raw3，S40–S325、S47–S128）。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.491.0`（4,426,240 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 边界：仅 WorkQueue retention、单消费者、memory、账户 `$G`、小消息、max_ack_pending=2、heartbeat=1s 的 FC AckAll 消息移除；未验证 Interest retention、多消费者/多过滤、file store、集群；未覆盖 pause/inactive/missed heartbeat/重连/priority/rate limit/动态更新与重载/删除 reset 定时器/fcsz 精细扩展/批量预选精确窗口截断/集群/leaf/gateway/API 412/多账户/tier/mirror/source/域切换/并发；其余缺口未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.490.0（JetStream ack_policy=flow_control EOS FlowControl 定时器，S127）
 
 - 代码：`JsConsumer.flow_eos_deadline`；`js_push_deliver` 在交付批次结束后对 `ack_policy=flow_control && idle_heartbeat>1s` 设为 `now+1s`；维护循环 `js_push_flow_control_eos` 在 `js_push_heartbeats` 前到期清除 deadline，仅当 AckFlowControl、pending 非空、fcid 为空且交付主题有兴趣时生成 FC subject、设置 fcid/fcsz 并发送 `100 FlowControl Request`，随后把 `next_push_heartbeat` 重置为 `now+heartbeat`；pending 为空或 fcid 已存在时不发送 FC 也不重置心跳。
