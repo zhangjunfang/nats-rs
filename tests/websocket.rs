@@ -16201,15 +16201,13 @@ async fn s110_stream_info_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Valu
         ("s110.a", "a-three"),
         ("s110.c", "c-one"),
     ] {
-        client
+        jetstream
             .publish(subject, Bytes::copy_from_slice(payload.as_bytes()))
             .await
-            .expect("official async-nats S110 publish");
+            .expect("official async-nats S110 publish")
+            .await
+            .expect("official async-nats S110 publish ack");
     }
-    client
-        .flush()
-        .await
-        .expect("official async-nats S110 flush");
     stream
         .delete_message(2)
         .await
@@ -19414,6 +19412,9 @@ async fn s120_reset_boundary_scenario(tcp_port: u16, monitor_port: u16) -> Vec<V
             .expect("official async-nats S120 publish request")
             .await
             .expect("official async-nats S120 publish ack");
+        // Keep message timestamps strictly increasing on Windows hosts whose
+        // wall clock granularity can make adjacent publishes share a time.
+        tokio::time::sleep(Duration::from_millis(100)).await;
     }
     let _c1 = stream
         .create_consumer(async_nats::jetstream::consumer::pull::Config {

@@ -1,8 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-30（Asia/Shanghai）
-评估基线：`nats-rs v0.483.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.483.1`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.483.1 补丁：S120/S110 测试稳定性
+
+- **变更**：S120 初始消息 one/two/three 发布之间增加 100ms 间隔，保证 Windows 服务器时间戳严格递增，消除 `by_start_time` 边界在托管 runner 上因消息 1/2 同时间戳导致参考允许 reset seq1 的抖动；S110 `stream_info_subject_filter_deleted_details_matches_reference_nats_server` 改为等待官方 async-nats JetStream publish ack 后再 `delete_message(2)`，消除发布/删除竞态。生产代码、事件内容与计数不变。
+- **验证**：S120 与 S110 定向官方差分均通过；全量 Rust **524 passed / 0 failed**、参考差分 **362 passed / 1008 normalized events**（official async-nats 359 + raw3）、120 场景/600 图不变；证据 `artifacts/verification/v0.483.1/native-windows/`。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.483.1`（4,392,448 字节）。
+- **仍未达到 1.0**：仅测试稳定性补丁，不改变 S120/S119 及此前能力边界；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.483.0 状态更新：JetStream `CONSUMER.RESET` 边界与 push 重投（S120）
 

@@ -1,5 +1,6 @@
-# 架构与并发模型（v0.483.0）
+# 架构与并发模型（v0.483.1）
 
+> 当前补丁为 v0.483.1（S120/S110 测试稳定性）：S120 消息发布间隔 100ms 确保 Windows 时间戳递增；S110 等待 JetStream publish ack 后再删除消息。仅测试稳定性，生产代码与计数不变。
 > 当前增量为 v0.483.0（S120）：补齐 JetStream `CONSUMER.RESET` 边界与 push 重投验证。生产代码沿用 v0.482.0；差分覆盖零值请求（空体/`{}`/`null`/`seq:0`/`seq:null`）、无效 JSON/字段类型 400/10025 与 Go 错误原文、`by_start_time` below start time、缺失 consumer/stream 超时、push consumer reset 后重新投递。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
 > 上一增量为 v0.482.0（S119）：补齐 JetStream `CONSUMER.RESET` 单机交付状态重置。`$JS.API.CONSUMER.RESET.<stream>.<consumer>` 解析 seq，按 deliver policy 校验并计算 reset_seq（seq 0 → ack floor+1），重置 pending、next_seq、delivered/ack floor、last active，重建 last_per_subject skip list，返回 consumer_reset_response + reset_seq 并唤醒 push/pull 投递。仅验证 pull consumer 的 reset flow/policy errors/last_per_subject。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。
 > 上一增量为 v0.481.0（S118）：补齐 JetStream `js_ack_fc_v2` 下的 ACK v2 回复主题与 v1/v2 ACK 解析。`State.js_ack_format_v2` 缓存 feature flag；`ack_reply_subject` 在开启时生成 `$JS.ACK.<domain>.<hash($G)>.<stream>.<consumer>...`（空 domain 用 `_`），默认 flag 保持 v1；`js_ack_fields`/`js_ack`/`js_ack_inner` 兼容解析 9-token v1 与 >=11-token v2 主题。仅验证 ACK 主题与纯 ACK；`$JS.FC.*` 的 v2/flow control 未实现。完整最新依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准；下文保留历史架构与并发演进记录。

@@ -181,7 +181,8 @@ sequenceDiagram
 
 - 创建 `S110` memory stream（subject `s110.>`），发布
   `s110.a=a-one`、`s110.a=a-two`、`s110.b=b-one`、`s110.a=a-three`、
-  `s110.c=c-one`，并删除 seq2；
+  `s110.c=c-one`（v0.483.1 起每条等待官方 JetStream publish ack），并删除
+  seq2；
 - typed `info_with_subjects("s110.>")` 消耗全部分页，得到
   `{"s110.a":2,"s110.b":1,"s110.c":1}`；
 - 34 个原始 `STREAM.INFO` 请求覆盖：

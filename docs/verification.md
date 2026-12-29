@@ -3,6 +3,15 @@
 验证日期：2026-12-30（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.483.1（S120/S110 测试稳定性补丁）
+
+- 代码：生产代码不变；测试稳定性修复：S120 初始消息发布间隔 100ms 保证时间戳递增；S110 `stream_info_subject_filter_deleted_details_matches_reference_nats_server` 等待官方 JetStream publish ack 后再删除 seq2。
+- 测试：S120 定向官方差分、S110 定向官方差分均通过；全量 Rust **524 passed / 0 failed**；参考差分 **362 passed / 0 failed，1008 normalized events**（official async-nats 359 + raw3），120 场景/600 图不变。
+- 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s125-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
+- 结果：库单元 76、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 86、main 0；总 **524 passed / 0 failed**。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.483.1`（4,392,448 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 边界：仅测试稳定性补丁，不改变 S120/S119 及此前能力边界；其余缺口未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.483.0（JetStream `CONSUMER.RESET` 边界与 push 重投，S120）
 
 - 代码：生产代码沿用 v0.482.0 的 `CONSUMER.RESET` 实现；本轮新增官方差分测试与候选显式断言。

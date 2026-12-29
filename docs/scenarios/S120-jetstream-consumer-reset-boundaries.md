@@ -139,7 +139,8 @@ sequenceDiagram
 `consumer_reset_boundaries_and_push_match_reference_nats_server`：
 
 - **event 1（zero_and_errors）**：
-  - `S120` memory stream（subjects `s120.>`）发布 `one/two/three`；
+  - `S120` memory stream（subjects `s120.>`）发布 `one/two/three`（v0.483.1
+  起相邻发布间隔 100ms，确保 Windows 时间戳严格递增）；
   - `C1` pull consumer（deliver all、explicit）拉取 `one`（seq 1）并
     ACK，ack floor 1/1；
   - 原始 reset 空体、`{}`、`null`、`{"seq":0}`、`{"seq":null}` 全部

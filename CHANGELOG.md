@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.483.1] - 2026-12-30
+
+- **S120/S110 测试稳定性补丁**：S120 初始消息 `one/two/three` 发布之间增加 100ms 间隔，保证 Windows 服务器消息时间戳严格递增，消除 `by_start_time` reset 边界在托管 runner 上因相邻消息同时间戳产生的抖动。S110 `stream_info_subject_filter_deleted_details_matches_reference_nats_server` 改为每条消息等待官方 async-nats JetStream publish ack 后再 `delete_message(2)`，消除发布/删除竞态。生产代码、normalized events 与计数不变。
+- **验证**：S120 与 S110 定向官方差分均通过；全量 Rust **524 passed / 0 failed**；参考差分 **362 passed / 0 failed，1008 normalized events**（official async-nats 359 + raw3），120 场景 / 600 图；证据 `artifacts/verification/v0.483.1/native-windows/`。本机 fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.483.1`（4,392,448 字节）。
+- **边界**：仅测试稳定性补丁，不改变 S120/S119 及此前能力边界；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+- **根因记录**：v0.483.0 `main` run 52578409648 通过，标签 `v0.483.0` run 52578418331 失败于上述 S120/S110 测试时序，已由本补丁修复。
+
 ## [0.483.0] - 2026-12-30
 
 - **JetStream `CONSUMER.RESET` 边界与 push 重投验证（S120）**：生产代码沿用 v0.482.0 的 `CONSUMER.RESET` 实现；新增 websocket 官方差分 `consumer_reset_boundaries_and_push_match_reference_nats_server`，在候选端显式断言并通过官方 nats-server v2.15.4 对照：
@@ -12,6 +19,7 @@
   - push consumer P1：发布 `four`（seq4）并 ACK 后 typed `reset(Some(4))`，push 再次重投 `four`/seq4，ACK 后 floor 4/1。
 - **验证与计数**：3 个聚合 events 与官方一致；lib 保持 76、WebSocket 85→86、总 Rust **524 passed / 0 failed**；参考差分 **362 passed / 0 failed，1008 normalized events**（official async-nats 359 + raw3，S40–S325、S47–S120）；120 场景 / 600 图。证据 `artifacts/verification/v0.483.0/native-windows/`。本机 fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.483.0`（4,392,448 字节）。
 - **边界**：本轮不新增其他 JetStream 能力；仅单账户 memory stream、pull/push 各一个消费者；未覆盖 pending redelivery/ack_wait/NAK、pause/priority/rate limit、多 batch/并发 waiters、stream identity 响应头、额外未知 JSON 字段、非 500ms 精度超时、file store/集群/leaf/gateway/API 412/多账户/tier/mirror/source/域切换/动态重载/并发；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+- **托管CI核验**：v0.483.0 原生 Windows `main` run 52578409648 completed successfully；标签 `v0.483.0` run 52578418331 failure（S120 `by_start_time` 时间戳粒度与 S110 发布/删除竞态），由后续 v0.483.1 修复。
 
 ## [0.482.0] - 2026-12-30
 
