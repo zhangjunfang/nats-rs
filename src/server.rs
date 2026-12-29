@@ -7846,6 +7846,47 @@ fn handle_js_api(
                 return None;
             }
         };
+        if request.batch != 0 && request.multi_last.is_empty() {
+            let (messages, initial_pending) = js_direct_get_batch_selection(stream, &request);
+            if request.batch > 0 && messages.is_empty() {
+                state.publish_internal_reply(reply, None, Some(JS_DIRECT_GET_NOT_FOUND), b"");
+                return None;
+            }
+            let mut num_pending = initial_pending;
+            let mut last_sequence = 0u64;
+            let max_bytes = if request.max_bytes == 0 {
+                shared.config.max_pending
+            } else {
+                request.max_bytes
+            };
+            let mut sent_bytes = 0i64;
+            for message in messages {
+                if request.no_header {
+                    state.publish_internal_reply(reply, None, None, &message.data);
+                } else {
+                    num_pending = num_pending.saturating_sub(1);
+                    let headers = js_direct_get_message_headers(
+                        stream_name,
+                        &message,
+                        Some((num_pending, last_sequence)),
+                    );
+                    state.publish_internal_reply(reply, None, Some(&headers), &message.data);
+                }
+                last_sequence = message.seq;
+                sent_bytes = sent_bytes
+                    .saturating_add(message.subject.len() as i64)
+                    .saturating_add(message.headers.as_ref().map_or(0, Vec::len) as i64)
+                    .saturating_add(message.data.len() as i64);
+                if sent_bytes >= max_bytes {
+                    break;
+                }
+            }
+            let eob = format!(
+                "NATS/1.0 204 EOB\r\nNats-Num-Pending: {num_pending}\r\nNats-Last-Sequence: {last_sequence}\r\n\r\n"
+            );
+            state.publish_internal_reply(reply, None, Some(eob.as_bytes()), b"");
+            return None;
+        }
         let lookup = serde_json::json!({
             "seq": request.seq,
             "last_by_subj": request.last_by_subj,
@@ -7855,22 +7896,8 @@ fn handle_js_api(
             if request.no_header {
                 state.publish_internal_reply(reply, None, None, &message.data);
             } else {
-                let mut headers = String::from("NATS/1.0\r\n");
-                if let Some(original) = &message.headers {
-                    if let Ok(text) = std::str::from_utf8(original) {
-                        for line in text.lines().skip(1) {
-                            if !line.trim().is_empty() {
-                                headers.push_str(line);
-                                headers.push_str("\r\n");
-                            }
-                        }
-                    }
-                }
-                headers.push_str(&format!(
-                    "Nats-Stream: {stream_name}\r\nNats-Subject: {}\r\nNats-Sequence: {}\r\nNats-Time-Stamp: {}\r\n\r\n",
-                    message.subject, message.seq, message.time
-                ));
-                state.publish_internal_reply(reply, None, Some(headers.as_bytes()), &message.data);
+                let headers = js_direct_get_message_headers(stream_name, &message, None);
+                state.publish_internal_reply(reply, None, Some(&headers), &message.data);
             }
         } else {
             state.publish_internal_reply(reply, None, Some(JS_DIRECT_GET_NOT_FOUND), b"");
@@ -10462,6 +10489,7 @@ struct JsDirectGetRequest {
     last_by_subj: Option<String>,
     next_by_subj: Option<String>,
     batch: i64,
+    max_bytes: i64,
     start_time: Option<String>,
     multi_last: Vec<String>,
     up_to_seq: u64,
@@ -10483,7 +10511,8 @@ fn js_parse_direct_get_payload(payload: &[u8]) -> Result<JsDirectGetRequest, &'s
     let next_by_subj = js_msg_get_string_field(&map, "next_by_subj")
         .map_err(|_| JS_DIRECT_GET_MALFORMED_REQUEST)?;
     let batch = js_msg_get_i64_field(&map, "batch").map_err(|_| JS_DIRECT_GET_MALFORMED_REQUEST)?;
-    let _ = js_msg_get_i64_field(&map, "max_bytes").map_err(|_| JS_DIRECT_GET_MALFORMED_REQUEST)?;
+    let max_bytes =
+        js_msg_get_i64_field(&map, "max_bytes").map_err(|_| JS_DIRECT_GET_MALFORMED_REQUEST)?;
     let start_time =
         js_msg_get_time_field(&map, "start_time").map_err(|_| JS_DIRECT_GET_MALFORMED_REQUEST)?;
     let up_to_seq =
@@ -10512,6 +10541,7 @@ fn js_parse_direct_get_payload(payload: &[u8]) -> Result<JsDirectGetRequest, &'s
         last_by_subj,
         next_by_subj,
         batch,
+        max_bytes,
         start_time,
         multi_last,
         up_to_seq,
@@ -10572,6 +10602,69 @@ fn js_parse_direct_get_request(
         return Err(JS_DIRECT_GET_BAD_REQUEST);
     }
     Ok(request)
+}
+
+fn js_direct_get_batch_selection(
+    stream: &JsStream,
+    request: &JsDirectGetRequest,
+) -> (Vec<JsMessage>, u64) {
+    let start = match request.start_time.as_deref() {
+        Some(start) => js_msg_get_start_sequence(stream, start),
+        None => request.seq,
+    };
+    let filter = request
+        .next_by_subj
+        .as_deref()
+        .filter(|subject| !subject.is_empty());
+    let limit = if request.batch > 0 {
+        usize::try_from(request.batch).unwrap_or(usize::MAX)
+    } else {
+        0
+    };
+    let mut pending = 0u64;
+    let mut selected = Vec::new();
+    for message in stream.messages.values() {
+        if message.seq < start {
+            continue;
+        }
+        if filter.is_some_and(|filter| !subject_matches_filter(&message.subject, filter)) {
+            continue;
+        }
+        pending += 1;
+        if selected.len() < limit {
+            selected.push(message.clone());
+        }
+    }
+    (selected, pending)
+}
+
+fn js_direct_get_message_headers(
+    stream_name: &str,
+    message: &JsMessage,
+    batch: Option<(u64, u64)>,
+) -> Vec<u8> {
+    let mut headers = String::from("NATS/1.0\r\n");
+    if let Some(original) = &message.headers {
+        if let Ok(text) = std::str::from_utf8(original) {
+            for line in text.lines().skip(1) {
+                if !line.trim().is_empty() {
+                    headers.push_str(line);
+                    headers.push_str("\r\n");
+                }
+            }
+        }
+    }
+    headers.push_str(&format!(
+        "Nats-Stream: {stream_name}\r\nNats-Subject: {}\r\nNats-Sequence: {}\r\nNats-Time-Stamp: {}\r\n",
+        message.subject, message.seq, message.time
+    ));
+    if let Some((num_pending, last_sequence)) = batch {
+        headers.push_str(&format!(
+            "Nats-Num-Pending: {num_pending}\r\nNats-Last-Sequence: {last_sequence}\r\n"
+        ));
+    }
+    headers.push_str("\r\n");
+    headers.into_bytes()
 }
 
 /// Mirrors upstream `removeHeaderStatusIfPresent`: a non-empty status/description

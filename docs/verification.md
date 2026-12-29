@@ -3,6 +3,15 @@
 验证日期：2026-12-29（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.474.0（JetStream `DIRECT.GET` batch、pending/last headers 与 EOB，S111）
+
+- 代码：`JsDirectGetRequest` 保存 max_bytes；新增 `js_direct_get_batch_selection`/`js_direct_get_message_headers`；batch!=0 发送 dgb/无头消息，按 stored subject+headers+payload 累计 max_bytes、非 no_hdr 路径递减 pending、每帧更新 last，发送 204 EOB；batch>0 首条 404 无 EOB，batch<0 仅 EOB，batch=0 单消息。
+- 测试：新增 websocket 官方差分 `direct_get_batch_and_eob_match_reference_nats_server`（13 个 batch 请求、官方 async-nats 多帧订阅；1 event 与官方一致，排除 Nats-Time-Stamp）；S109 与既有 direct get 单测回归通过。
+- 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s114-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
+- 结果：库单元 76、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 77、main 0；总 **515 passed / 0 failed**；参考差分 **353 passed / 0 failed，992 normalized events**（official async-nats 350 + raw3，S40–S325、S47–S111）。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.474.0`（4,355,072 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 边界：仅单账户 memory stream；未实现/未覆盖 multi_last、up_to_seq/up_to_time multi、单消息 start_time、batch 中途错误细节、极大 batch/流、并发写删过期、max_bytes 默认 MaxPending 精确边界、负 max_bytes、file store、集群/leaf/gateway、镜像、subject delete markers、API 412、required api level；其余缺口未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.473.0（JetStream `STREAM.INFO` subjects_filter 分页与 deleted_details，S110）
 
 - 代码：新增 `JsStreamInfoRequest`/`js_parse_stream_info_request`；仅 `{`/`[` 解析，strict 10025 先于 lookup；`js_stream_info_with_request` 实现 subjects_filter 计数/100000 分页、offset 负数归零/超界保留，以及 deleted_details 缺失序列。

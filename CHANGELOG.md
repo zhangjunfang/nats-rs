@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.474.0] - 2026-12-29
+
+- **JetStream `DIRECT.GET` batch、pending/last headers 与 EOB（S111）**：`JsDirectGetRequest` 保存 `max_bytes`；新增 `js_direct_get_batch_selection`/`js_direct_get_message_headers`。batch!=0 时按 start_time/seq、next_by_subj 过滤、删除跳过选择消息，发送 dgb（或 `no_hdr` 无头消息）；非 no_hdr 路径递减 `Nats-Num-Pending`、每帧更新 `Nats-Last-Sequence`；按 stored subject+headers+payload 累计 max_bytes 并在达到后中止；随后发送 `NATS/1.0 204 EOB`。batch>0 首条无匹配发送 404 且无 EOB；batch<0 仅 EOB；batch=0 保持单消息 dg。
+- **验证**：新增 websocket 官方差分 `direct_get_batch_and_eob_match_reference_nats_server`（S111 allow_direct memory stream 发布 a/b/a/b/a/b，含 X-S111 用户 header，删除 seq2；13 个 batch 请求覆盖 batch2/all、next、seq+next、max_bytes8/100、batch1、用户 header、两种 no_hdr、seq999/无匹配 next 404、batch-1；官方 async-nats new_inbox/subscribe/publish_with_reply 多帧收集；1 event 与官方一致，排除 Nats-Time-Stamp）；S109 与既有 direct get 单测回归通过。lib 保持 76、WebSocket 76→77、总 Rust **515 passed / 0 failed**；参考差分 **353 passed / 0 failed，992 normalized events**（official async-nats 350 + raw3，S40–S325、S47–S111）；111 场景 / 555 图。证据 `artifacts/verification/v0.474.0/native-windows/`。本机 fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.474.0`（4,355,072 字节）。
+- **边界**：仅单账户 memory stream；未实现/未覆盖 multi_last、up_to_seq/up_to_time multi、单消息 start_time、batch 中途错误细节、极大 batch/流、并发写删过期、max_bytes 默认 MaxPending 精确边界、负 max_bytes、file store、集群/leaf/gateway、镜像、subject delete markers、API 412、required api level；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.473.0] - 2026-12-29
 
 - **JetStream `STREAM.INFO` subjects_filter 分页与 deleted_details（S110）**：新增 `JsStreamInfoRequest`/`js_parse_stream_info_request`：仅 `{`/`[` 开头解析，空体/纯文本/null 默认；strict 未知字段、数组、截断、`offset` int/`deleted_details` bool/`subjects_filter` string 类型错误返回 400/10025，且解析先于 stream lookup。`js_stream_info_with_request` 对当前内存消息按 subject 聚合/过滤，设置 total、offset=max(offset,0)、limit=100000，按字典序切页；offset 超过 total 时响应保留请求值并省略 subjects；无匹配保持 total/offset/limit=0；`deleted_details=true` 扫描 first..last 缺失序列写入 `state.deleted`。

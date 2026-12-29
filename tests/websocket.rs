@@ -11806,6 +11806,71 @@ async fn s110_stream_info_outcome(
     }
 }
 
+async fn s111_direct_get_frames(
+    client: &async_nats::Client,
+    subject: &'static str,
+    payload: &str,
+) -> Vec<Value> {
+    let inbox = client.new_inbox();
+    let mut replies = client
+        .subscribe(inbox.clone())
+        .await
+        .expect("official async-nats S111 subscribe inbox");
+    client
+        .flush()
+        .await
+        .expect("official async-nats S111 flush inbox");
+    client
+        .publish_with_reply(subject, inbox, Bytes::copy_from_slice(payload.as_bytes()))
+        .await
+        .expect("official async-nats S111 publish direct get batch");
+    client
+        .flush()
+        .await
+        .expect("official async-nats S111 flush request");
+
+    let mut frames = Vec::new();
+    for _ in 0..32 {
+        let message = match tokio::time::timeout(Duration::from_secs(2), replies.next()).await {
+            Err(_) => {
+                frames.push(json!({"timeout": true}));
+                break;
+            }
+            Ok(None) => break,
+            Ok(Some(message)) => message,
+        };
+        let status = message.status.as_ref().map(|status| status.to_string());
+        let description = message.description.clone();
+        let has_headers = message.headers.is_some();
+        let header = |name: &str| {
+            message
+                .headers
+                .as_ref()
+                .and_then(|headers| headers.get(name))
+                .map(|value| value.as_str().to_owned())
+        };
+        let terminal = status.as_deref().is_some_and(|status| {
+            status == "204" || status.starts_with('4') || status.starts_with('5')
+        });
+        frames.push(json!({
+            "status": status,
+            "description": description,
+            "payload": String::from_utf8_lossy(&message.payload),
+            "has_headers": has_headers,
+            "nats_stream": header("Nats-Stream"),
+            "nats_subject": header("Nats-Subject"),
+            "nats_sequence": header("Nats-Sequence"),
+            "nats_num_pending": header("Nats-Num-Pending"),
+            "nats_last_sequence": header("Nats-Last-Sequence"),
+            "x_s111": header("X-S111"),
+        }));
+        if terminal {
+            break;
+        }
+    }
+    frames
+}
+
 async fn s95_expected_headers_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let _ = monitor_port;
     let client = async_nats::ConnectOptions::new()
@@ -16459,6 +16524,311 @@ async fn stream_info_subject_filter_deleted_details_matches_reference_nats_serve
         );
     } else {
         eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S110 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+async fn s111_direct_get_batch_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let _ = monitor_port;
+    let client = async_nats::ConnectOptions::new()
+        .name("s111-direct-batch")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S111 client connects");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "S111".to_owned(),
+            subjects: vec!["s111.>".to_owned()],
+            allow_direct: true,
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S111 create stream");
+    for (subject, payload) in [
+        ("s111.a", "one"),
+        ("s111.b", "two"),
+        ("s111.a", "three"),
+        ("s111.b", "four"),
+        ("s111.a", "five"),
+    ] {
+        client
+            .publish(subject, Bytes::copy_from_slice(payload.as_bytes()))
+            .await
+            .expect("official async-nats S111 publish");
+    }
+    let mut headers = async_nats::HeaderMap::new();
+    headers.insert("X-S111", "keep");
+    client
+        .publish_with_headers("s111.b", headers, Bytes::from_static(b"six"))
+        .await
+        .expect("official async-nats S111 publish with headers");
+    client
+        .flush()
+        .await
+        .expect("official async-nats S111 flush");
+    stream
+        .delete_message(2)
+        .await
+        .expect("official async-nats S111 delete seq2");
+
+    let subject = "$JS.API.DIRECT.GET.S111";
+    let cases = [
+        ("batch_two", r#"{"seq":1,"batch":2}"#),
+        ("batch_all", r#"{"seq":1,"batch":10}"#),
+        ("next_subject", r#"{"next_by_subj":"s111.a","batch":10}"#),
+        ("seq_next", r#"{"seq":3,"next_by_subj":"s111.a","batch":2}"#),
+        ("max_bytes_one", r#"{"seq":1,"batch":2,"max_bytes":8}"#),
+        ("max_bytes_three", r#"{"seq":1,"batch":3,"max_bytes":100}"#),
+        ("batch_one", r#"{"seq":1,"batch":1}"#),
+        ("batch_headers", r#"{"seq":4,"batch":3}"#),
+        ("batch_no_hdr", r#"{"seq":1,"batch":2,"no_hdr":true}"#),
+        ("batch_no_hdr_all", r#"{"seq":1,"batch":10,"no_hdr":true}"#),
+        ("batch_missing", r#"{"seq":999,"batch":2}"#),
+        ("next_missing", r#"{"next_by_subj":"s111.zzz","batch":2}"#),
+        ("batch_negative", r#"{"seq":1,"batch":-1}"#),
+    ];
+    let mut outcomes = serde_json::Map::new();
+    for (name, payload) in cases {
+        outcomes.insert(
+            name.to_owned(),
+            Value::Array(s111_direct_get_frames(&client, subject, payload).await),
+        );
+    }
+    vec![Value::Object(outcomes)]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn direct_get_batch_and_eob_match_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-direct-batch-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S111 direct batch server");
+    let candidate_events = s111_direct_get_batch_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    let event = &candidate_events[0];
+    let frames = |field: &str| event[field].as_array().expect("S111 frame array");
+    let message_payloads = |field: &str| {
+        frames(field)
+            .iter()
+            .filter(|frame| frame["status"].is_null())
+            .map(|frame| frame["payload"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    for field in [
+        "batch_two",
+        "batch_all",
+        "next_subject",
+        "seq_next",
+        "max_bytes_one",
+        "max_bytes_three",
+        "batch_one",
+        "batch_headers",
+        "batch_no_hdr",
+        "batch_no_hdr_all",
+        "batch_missing",
+        "next_missing",
+        "batch_negative",
+    ] {
+        assert!(
+            frames(field)
+                .iter()
+                .all(|frame| frame.get("timeout").is_none()),
+            "S111 {field} timed out"
+        );
+    }
+
+    let batch_two = frames("batch_two");
+    assert_eq!(batch_two.len(), 3);
+    assert_eq!(batch_two[0]["payload"], json!("one"));
+    assert_eq!(batch_two[0]["nats_sequence"], json!("1"));
+    assert_eq!(batch_two[0]["nats_num_pending"], json!("4"));
+    assert_eq!(batch_two[0]["nats_last_sequence"], json!("0"));
+    assert_eq!(batch_two[1]["payload"], json!("three"));
+    assert_eq!(batch_two[1]["nats_sequence"], json!("3"));
+    assert_eq!(batch_two[1]["nats_num_pending"], json!("3"));
+    assert_eq!(batch_two[1]["nats_last_sequence"], json!("1"));
+    assert_eq!(batch_two[2]["status"], json!("204"));
+    assert_eq!(batch_two[2]["description"], json!("EOB"));
+    assert_eq!(batch_two[2]["nats_num_pending"], json!("3"));
+    assert_eq!(batch_two[2]["nats_last_sequence"], json!("3"));
+
+    assert_eq!(
+        message_payloads("batch_all"),
+        vec!["one", "three", "four", "five", "six"]
+    );
+    let batch_all = frames("batch_all");
+    assert_eq!(batch_all.len(), 6);
+    assert_eq!(batch_all[4]["nats_sequence"], json!("6"));
+    assert_eq!(batch_all[4]["x_s111"], json!("keep"));
+    assert_eq!(batch_all[5]["status"], json!("204"));
+    assert_eq!(batch_all[5]["nats_num_pending"], json!("0"));
+    assert_eq!(batch_all[5]["nats_last_sequence"], json!("6"));
+
+    let next_subject = frames("next_subject");
+    assert_eq!(
+        message_payloads("next_subject"),
+        vec!["one", "three", "five"]
+    );
+    assert_eq!(next_subject.len(), 4);
+    assert_eq!(next_subject[0]["nats_num_pending"], json!("2"));
+    assert_eq!(next_subject[1]["nats_num_pending"], json!("1"));
+    assert_eq!(next_subject[2]["nats_num_pending"], json!("0"));
+    assert_eq!(next_subject[3]["status"], json!("204"));
+    assert_eq!(next_subject[3]["nats_last_sequence"], json!("5"));
+
+    assert_eq!(message_payloads("seq_next"), vec!["three", "five"]);
+    let seq_next = frames("seq_next");
+    assert_eq!(seq_next.len(), 3);
+    assert_eq!(seq_next[0]["nats_num_pending"], json!("1"));
+    assert_eq!(seq_next[1]["nats_num_pending"], json!("0"));
+    assert_eq!(seq_next[2]["nats_num_pending"], json!("0"));
+    assert_eq!(seq_next[2]["nats_last_sequence"], json!("5"));
+
+    assert_eq!(message_payloads("max_bytes_one"), vec!["one"]);
+    assert_eq!(frames("max_bytes_one").len(), 2);
+    assert_eq!(frames("max_bytes_one")[1]["nats_num_pending"], json!("4"));
+    assert_eq!(frames("max_bytes_one")[1]["nats_last_sequence"], json!("1"));
+    assert_eq!(
+        message_payloads("max_bytes_three"),
+        vec!["one", "three", "four"]
+    );
+    assert_eq!(frames("max_bytes_three").len(), 4);
+    assert_eq!(frames("max_bytes_three")[3]["nats_num_pending"], json!("2"));
+    assert_eq!(
+        frames("max_bytes_three")[3]["nats_last_sequence"],
+        json!("4")
+    );
+
+    assert_eq!(message_payloads("batch_one"), vec!["one"]);
+    assert_eq!(frames("batch_one").len(), 2);
+    assert_eq!(frames("batch_one")[1]["status"], json!("204"));
+    assert_eq!(frames("batch_one")[1]["nats_last_sequence"], json!("1"));
+
+    assert_eq!(
+        message_payloads("batch_headers"),
+        vec!["four", "five", "six"]
+    );
+    let batch_headers = frames("batch_headers");
+    assert_eq!(batch_headers.len(), 4);
+    assert!(batch_headers[0]["x_s111"].is_null());
+    assert!(batch_headers[1]["x_s111"].is_null());
+    assert_eq!(batch_headers[2]["x_s111"], json!("keep"));
+    assert_eq!(batch_headers[3]["nats_last_sequence"], json!("6"));
+
+    let batch_no_hdr = frames("batch_no_hdr");
+    assert_eq!(message_payloads("batch_no_hdr"), vec!["one", "three"]);
+    assert_eq!(batch_no_hdr.len(), 3);
+    for frame in &batch_no_hdr[..2] {
+        assert!(frame["status"].is_null());
+        assert_eq!(frame["has_headers"], json!(false));
+        assert!(frame["nats_stream"].is_null());
+    }
+    assert_eq!(batch_no_hdr[2]["status"], json!("204"));
+    assert_eq!(batch_no_hdr[2]["has_headers"], json!(true));
+    assert_eq!(batch_no_hdr[2]["nats_num_pending"], json!("5"));
+
+    let batch_no_hdr_all = frames("batch_no_hdr_all");
+    assert_eq!(
+        message_payloads("batch_no_hdr_all"),
+        vec!["one", "three", "four", "five", "six"]
+    );
+    assert_eq!(batch_no_hdr_all.len(), 6);
+    assert!(
+        batch_no_hdr_all[..5]
+            .iter()
+            .all(|frame| frame["has_headers"] == json!(false))
+    );
+    assert_eq!(batch_no_hdr_all[5]["status"], json!("204"));
+
+    for field in ["batch_missing", "next_missing"] {
+        assert_eq!(frames(field).len(), 1, "S111 {field}");
+        assert_eq!(frames(field)[0]["status"], json!("404"), "S111 {field}");
+        assert_eq!(
+            frames(field)[0]["description"],
+            json!("Message Not Found"),
+            "S111 {field}"
+        );
+    }
+    let batch_negative = frames("batch_negative");
+    assert_eq!(batch_negative.len(), 1);
+    assert_eq!(batch_negative[0]["status"], json!("204"));
+    assert_eq!(batch_negative[0]["nats_num_pending"], json!("5"));
+    assert_eq!(batch_negative[0]["nats_last_sequence"], json!("0"));
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S111");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s111_direct_get_batch_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate direct get batch/EOB differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S111 reference diff");
     }
     drop(reference_servers);
     let _ = std::fs::remove_dir_all(&root);
