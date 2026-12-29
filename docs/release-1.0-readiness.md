@@ -9,6 +9,7 @@
 - **已实现**：`js_message_ttl` 对齐上游 `getMessageTTL`/`parseMessageTTL`：exact-case `Nats-TTL`，缺失/空为 0，大小写不敏感 `never` 为 -1，Go duration ≥1s 取整秒，duration 失败回退 `parseInt64` 数字回绕；`js_parse_int64_decimal_wrapping` 镜像上游。发布入口对合法非零 TTL 且流未启用按 expected-stream 优先级返回 10166，无效 TTL 在期望/rollup/去重/计数器检查后、存储前返回 10165。`js_expire_stream` 逐消息从保留 header 解析 TTL：`never` 绕过 `max_age`，启用 TTL 且正数到期即删，否则按 `max_age` 删除并终止 pending、更新 seq。
 - **验证**：新增 lib 单测 `message_ttl_parser_matches_upstream_examples`（duration/整数秒/`never` 大小写/前导零/前导空格/尾随空格/短 duration/负数/缺省空值/小写 key）；新增 websocket 官方差分 `jetstream_message_ttl_matches_reference_nats_server`（`S102D` 普通 seq1、`1s`/`NEVER`/`1`→10166、`500ms`/`something`/`0`/尾随空格→10165、`00` 接受 seq2；`S102` 错误不存储、普通/1s/1/1.5s/3s 到期阶段、DIRECT.GET header；`S102N` never/普通/5s 在 max_age=1s 下最终仅 never；1 event 与官方一致）；lib 75→76、WebSocket 67→68、总 506、ref 344/983（official async-nats 341 + raw3）、102 场景/510 图。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.467.0`（4,286,976 字节）。
+- **托管CI**：`main` run 52456006652、标签 `v0.467.0` run 52456015101 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
 - **仍未达到 1.0**：仅单账户 memory stream typed `PublishMessage`；未覆盖 sourced/mirror、跨账户/集群/file 重启/trace/atomic/batch、subject delete marker、调度、TTL 对 push/pull pending/重投递完整影响、与 limits/rollup/cleanup 的复杂交互及其他 header 优先级组合；其余 limits 与其他 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.466.0 状态更新：JetStream 消息计数器（S101）

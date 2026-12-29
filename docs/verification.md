@@ -10,6 +10,7 @@
 - 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s105-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
 - 结果：库单元 76、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 68、main 0；总 **506 passed / 0 failed**；参考差分 **344 passed / 0 failed，983 normalized events**（official async-nats 341 + raw3，S40–S325、S47–S102）。
 - 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.467.0`（4,286,976 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 托管CI核验：原生 Windows `main` run 52456006652、标签 `v0.467.0` run 52456015101 均 `completed successfully`（无 WSL/Kiri）。
 - 边界：仅单账户 memory stream typed PublishMessage 的 TTL；未覆盖 sourced/mirror、跨账户/集群/file 重启/trace/atomic/batch、subject delete marker、调度、TTL 对 push/pull pending/重投递完整影响、与 limits/rollup/cleanup 的复杂交互及其他 header 优先级组合；其余缺口未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.466.0（JetStream 消息计数器，S101）
