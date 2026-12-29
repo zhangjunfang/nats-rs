@@ -3,6 +3,15 @@
 验证日期：2026-12-29（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.471.1（JetStream `STREAM.DELETE`/`CONSUMER.INFO`/`CONSUMER.DELETE` 空请求校验，S108）
+
+- 代码：新增 `js_is_empty_request` 对齐 `isEmptyRequest`；三 API lookup/删除前检查，非空返回 400/10038/`expected an empty request payload`。
+- 测试：新增 websocket 官方差分 `stream_consumer_empty_request_validation_matches_reference_nats_server`（三 API 对 x/非空对象/数组/null/空格均 10038；空体/{}/空白空对象成功；资源未被误删并随后成功删除；1 event）。
+- 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s111-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
+- 结果：库单元 76、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 74、main 0；总 **512 passed / 0 failed**；参考差分 **350 passed / 0 failed，989 normalized events**（official async-nats 347 + raw3，S40–S325、S47–S108）。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.471.1`（4,319,744 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 边界：仅单账户 memory stream 三 API；未覆盖 file store、集群复制、跨账户、trace/atomic/batch、真实 scatter/gather、集群 proposal、consumer 类型/过滤差异、consumer info 全字段、其他潜在空请求 endpoint、极大 JSON/无效 UTF-8/深层嵌套；其余缺口未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.471.0（JetStream `CONSUMER.NAMES`/`CONSUMER.LIST` 严格分页与解析顺序，S107）
 
 - 代码：新增 `JsConsumerPageRequest`/`js_parse_consumer_page_request`/`js_consumer_page_error`；先解析后查 stream；非 JSON 默认 offset0；strict 未知字段/类型/数组/截断 10025；offset 负数归零并夹到 total；错误统一 shape、consumers[]。

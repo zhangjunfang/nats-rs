@@ -7777,6 +7777,14 @@ fn handle_js_api(
         });
     }
     if let Some(name) = rest.strip_prefix("STREAM.DELETE.") {
+        if !js_is_empty_request(payload) {
+            return Some(js_error(
+                "stream_delete_response",
+                400,
+                10038,
+                "expected an empty request payload",
+            ));
+        }
         if state.js_streams.remove(name).is_none() {
             return Some(js_error(
                 "stream_delete_response",
@@ -8956,6 +8964,14 @@ fn handle_js_api(
         return Some(response.to_string().into_bytes());
     }
     if let Some(consumer_rest) = rest.strip_prefix("CONSUMER.INFO.") {
+        if !js_is_empty_request(payload) {
+            return Some(js_error(
+                "consumer_info_response",
+                400,
+                10038,
+                "expected an empty request payload",
+            ));
+        }
         let Some((stream_name, consumer_name)) = consumer_rest.split_once('.') else {
             return Some(js_error(
                 "consumer_info_response",
@@ -8987,6 +9003,14 @@ fn handle_js_api(
         );
     }
     if let Some(consumer_rest) = rest.strip_prefix("CONSUMER.DELETE.") {
+        if !js_is_empty_request(payload) {
+            return Some(js_error(
+                "consumer_delete_response",
+                400,
+                10038,
+                "expected an empty request payload",
+            ));
+        }
         let Some((stream_name, consumer_name)) = consumer_rest.split_once('.') else {
             return Some(js_error(
                 "consumer_delete_response",
@@ -10234,6 +10258,16 @@ fn js_consumer_page_error(is_list: bool, code: i64, err_code: i64, description: 
     })
     .to_string()
     .into_bytes()
+}
+
+fn js_is_empty_request(payload: &[u8]) -> bool {
+    if payload.is_empty() || payload == b"{}" {
+        return true;
+    }
+    matches!(
+        serde_json::from_slice::<Value>(payload),
+        Ok(Value::Object(map)) if map.is_empty()
+    )
 }
 
 /// Mirrors upstream `removeHeaderStatusIfPresent`: a non-empty status/description

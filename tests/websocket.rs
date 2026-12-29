@@ -11706,6 +11706,18 @@ fn s107_consumer_list_summary(value: Value) -> Value {
     })
 }
 
+fn s108_consumer_info_summary(value: Value) -> Value {
+    if value.get("error").is_some() {
+        return value;
+    }
+    json!({
+        "type": value["type"],
+        "name": value["name"],
+        "stream_name": value["stream_name"],
+        "durable": value["config"]["durable_name"],
+    })
+}
+
 async fn s95_expected_headers_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let _ = monitor_port;
     let client = async_nats::ConnectOptions::new()
@@ -14273,6 +14285,125 @@ async fn s107_consumer_page_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Va
     })]
 }
 
+async fn s108_empty_request_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let _ = monitor_port;
+    let client = async_nats::ConnectOptions::new()
+        .name("s108-empty-request")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S108 client connects");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "S108".to_owned(),
+            subjects: vec!["s108.>".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S108 create stream");
+    for name in ["C1", "C2", "C3"] {
+        stream
+            .create_consumer(async_nats::jetstream::consumer::pull::Config {
+                durable_name: Some(name.to_owned()),
+                ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+                ..Default::default()
+            })
+            .await
+            .expect("official async-nats S108 create consumer");
+    }
+    for name in ["S108B", "S108C"] {
+        jetstream
+            .create_stream(async_nats::jetstream::stream::Config {
+                name: name.to_owned(),
+                subjects: vec![format!("{}.>", name.to_ascii_lowercase())],
+                storage: async_nats::jetstream::stream::StorageType::Memory,
+                ..Default::default()
+            })
+            .await
+            .expect("official async-nats S108 create auxiliary stream");
+    }
+    let info_invalid_json =
+        s107_consumer_request_outcome(&client, "CONSUMER.INFO.S108.C1", b"x").await;
+    let info_object =
+        s107_consumer_request_outcome(&client, "CONSUMER.INFO.S108.C1", br#"{"x":1}"#).await;
+    let info_array =
+        s107_consumer_request_outcome(&client, "CONSUMER.INFO.S108.C1", br#"[1]"#).await;
+    let info_null = s107_consumer_request_outcome(&client, "CONSUMER.INFO.S108.C1", b"null").await;
+    let info_space = s107_consumer_request_outcome(&client, "CONSUMER.INFO.S108.C1", b" ").await;
+    let info_empty = s108_consumer_info_summary(
+        s107_consumer_request_outcome(&client, "CONSUMER.INFO.S108.C1", b"").await,
+    );
+    let info_empty_object = s108_consumer_info_summary(
+        s107_consumer_request_outcome(&client, "CONSUMER.INFO.S108.C1", br#"{}"#).await,
+    );
+    let info_whitespace_object = s108_consumer_info_summary(
+        s107_consumer_request_outcome(&client, "CONSUMER.INFO.S108.C1", b" { } ").await,
+    );
+    let delete_invalid_json =
+        s107_consumer_request_outcome(&client, "CONSUMER.DELETE.S108.C1", b"x").await;
+    let delete_object =
+        s107_consumer_request_outcome(&client, "CONSUMER.DELETE.S108.C1", br#"{"x":1}"#).await;
+    let delete_array =
+        s107_consumer_request_outcome(&client, "CONSUMER.DELETE.S108.C1", br#"[1]"#).await;
+    let delete_null =
+        s107_consumer_request_outcome(&client, "CONSUMER.DELETE.S108.C1", b"null").await;
+    let delete_space =
+        s107_consumer_request_outcome(&client, "CONSUMER.DELETE.S108.C1", b" ").await;
+    let info_still_present = s108_consumer_info_summary(
+        s107_consumer_request_outcome(&client, "CONSUMER.INFO.S108.C1", b"").await,
+    );
+    let delete_empty = s107_consumer_request_outcome(&client, "CONSUMER.DELETE.S108.C1", b"").await;
+    let delete_empty_object =
+        s107_consumer_request_outcome(&client, "CONSUMER.DELETE.S108.C2", br#"{}"#).await;
+    let delete_whitespace_object =
+        s107_consumer_request_outcome(&client, "CONSUMER.DELETE.S108.C3", b" { } ").await;
+    let names_after_delete =
+        s107_consumer_request_outcome(&client, "CONSUMER.NAMES.S108", br#"{}"#).await;
+    let stream_delete_invalid_json =
+        s107_consumer_request_outcome(&client, "STREAM.DELETE.S108", b"x").await;
+    let stream_delete_object =
+        s107_consumer_request_outcome(&client, "STREAM.DELETE.S108", br#"{"x":1}"#).await;
+    let stream_delete_array =
+        s107_consumer_request_outcome(&client, "STREAM.DELETE.S108", br#"[1]"#).await;
+    let stream_delete_null =
+        s107_consumer_request_outcome(&client, "STREAM.DELETE.S108", b"null").await;
+    let stream_delete_empty =
+        s107_consumer_request_outcome(&client, "STREAM.DELETE.S108B", b"").await;
+    let stream_delete_empty_object =
+        s107_consumer_request_outcome(&client, "STREAM.DELETE.S108C", br#"{}"#).await;
+    let stream_delete_whitespace_object =
+        s107_consumer_request_outcome(&client, "STREAM.DELETE.S108", b" { } ").await;
+    vec![json!({
+        "event": "empty_request_validation",
+        "info_invalid_json": info_invalid_json,
+        "info_object": info_object,
+        "info_array": info_array,
+        "info_null": info_null,
+        "info_space": info_space,
+        "info_empty": info_empty,
+        "info_empty_object": info_empty_object,
+        "info_whitespace_object": info_whitespace_object,
+        "delete_invalid_json": delete_invalid_json,
+        "delete_object": delete_object,
+        "delete_array": delete_array,
+        "delete_null": delete_null,
+        "delete_space": delete_space,
+        "info_still_present": info_still_present,
+        "delete_empty": delete_empty,
+        "delete_empty_object": delete_empty_object,
+        "delete_whitespace_object": delete_whitespace_object,
+        "names_after_delete": names_after_delete,
+        "stream_delete_invalid_json": stream_delete_invalid_json,
+        "stream_delete_object": stream_delete_object,
+        "stream_delete_array": stream_delete_array,
+        "stream_delete_null": stream_delete_null,
+        "stream_delete_empty": stream_delete_empty,
+        "stream_delete_empty_object": stream_delete_empty_object,
+        "stream_delete_whitespace_object": stream_delete_whitespace_object,
+    })]
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn jetstream_message_ttl_matches_reference_nats_server() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -15254,6 +15385,187 @@ async fn consumer_names_list_validation_matches_reference_nats_server() {
         );
     } else {
         eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S107 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stream_consumer_empty_request_validation_matches_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-empty-request-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S108 empty request server");
+    let candidate_events = s108_empty_request_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    let event = &candidate_events[0];
+    for (field, response_type) in [
+        (
+            "info_invalid_json",
+            "io.nats.jetstream.api.v1.consumer_info_response",
+        ),
+        (
+            "info_object",
+            "io.nats.jetstream.api.v1.consumer_info_response",
+        ),
+        (
+            "info_array",
+            "io.nats.jetstream.api.v1.consumer_info_response",
+        ),
+        (
+            "info_null",
+            "io.nats.jetstream.api.v1.consumer_info_response",
+        ),
+        (
+            "info_space",
+            "io.nats.jetstream.api.v1.consumer_info_response",
+        ),
+        (
+            "delete_invalid_json",
+            "io.nats.jetstream.api.v1.consumer_delete_response",
+        ),
+        (
+            "delete_object",
+            "io.nats.jetstream.api.v1.consumer_delete_response",
+        ),
+        (
+            "delete_array",
+            "io.nats.jetstream.api.v1.consumer_delete_response",
+        ),
+        (
+            "delete_null",
+            "io.nats.jetstream.api.v1.consumer_delete_response",
+        ),
+        (
+            "delete_space",
+            "io.nats.jetstream.api.v1.consumer_delete_response",
+        ),
+        (
+            "stream_delete_invalid_json",
+            "io.nats.jetstream.api.v1.stream_delete_response",
+        ),
+        (
+            "stream_delete_object",
+            "io.nats.jetstream.api.v1.stream_delete_response",
+        ),
+        (
+            "stream_delete_array",
+            "io.nats.jetstream.api.v1.stream_delete_response",
+        ),
+        (
+            "stream_delete_null",
+            "io.nats.jetstream.api.v1.stream_delete_response",
+        ),
+    ] {
+        assert_eq!(event[field]["type"], json!(response_type), "S108 {field}");
+        assert_eq!(event[field]["error"]["code"], json!(400), "S108 {field}");
+        assert_eq!(
+            event[field]["error"]["err_code"],
+            json!(10038),
+            "S108 {field}"
+        );
+        assert_eq!(
+            event[field]["error"]["description"],
+            json!("expected an empty request payload"),
+            "S108 {field}"
+        );
+    }
+    for field in ["info_empty", "info_empty_object", "info_whitespace_object"] {
+        assert_eq!(
+            event[field],
+            json!({
+                "type": "io.nats.jetstream.api.v1.consumer_info_response",
+                "name": "C1",
+                "stream_name": "S108",
+                "durable": "C1",
+            }),
+            "S108 {field}"
+        );
+    }
+    assert_eq!(event["info_still_present"], event["info_empty"]);
+    for field in [
+        "delete_empty",
+        "delete_empty_object",
+        "delete_whitespace_object",
+        "stream_delete_empty",
+        "stream_delete_empty_object",
+        "stream_delete_whitespace_object",
+    ] {
+        assert_eq!(event[field]["success"], json!(true), "S108 {field}");
+    }
+    assert_eq!(event["names_after_delete"]["consumers"], json!([]));
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S108");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s108_empty_request_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate empty-request validation differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S108 reference diff");
     }
     drop(reference_servers);
     let _ = std::fs::remove_dir_all(&root);

@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.471.1] - 2026-12-29
+
+- **JetStream `STREAM.DELETE`/`CONSUMER.INFO`/`CONSUMER.DELETE` 空请求校验（S108）**：新增 `js_is_empty_request(payload)` 对齐上游 `isEmptyRequest`（空体、精确 `{}`、解析后空对象为空；无效 JSON、非空对象、数组、`null`、字符串、仅空白均为非空）；三个 handler 在查找/删除资源前检查，非空返回 400/10038/"expected an empty request payload"，并分别使用 stream_delete/consumer_info/consumer_delete response type。修复原先携带任意 payload 仍成功查询或删除资源的问题。
+- **验证**：新增 websocket 官方差分 `stream_consumer_empty_request_validation_matches_reference_nats_server`（S108 与 C1/C2/C3、辅助 S108B/S108C；三 API 对 x/非空对象/数组/null/空格均 10038；空体/{}/空白空对象成功；CONSUMER.INFO 摘要一致，DELETE 非空请求不误删且随后 C1/C2/C3 成功删除、CONSUMER.NAMES 为 consumers[]；STREAM.DELETE 非空请求不误删，S108B 空体/S108C {}/S108 空白空对象删除成功；1 event 与官方一致）。lib 保持 76、WebSocket 73→74、总 Rust **512 passed / 0 failed**；参考差分 **350 passed / 0 failed，989 normalized events**（official async-nats 347 + raw3，S40–S325、S47–S108）；108 场景 / 540 图。证据 `artifacts/verification/v0.471.1/native-windows/`。本机 fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.471.1`（4,319,744 字节）。
+- **边界**：仅单账户 memory stream 三 API；未覆盖 file store、集群复制、跨账户、trace/atomic/batch、真实 scatter/gather、集群 proposal、consumer 类型/过滤差异、consumer info 全字段、其他潜在空请求 endpoint、极大 JSON/无效 UTF-8/深层嵌套；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.471.0] - 2026-12-29
 
 - **JetStream `CONSUMER.NAMES`/`CONSUMER.LIST` 严格分页与解析顺序（S107）**：新增 `JsConsumerPageRequest`、`js_parse_consumer_page_request(payload, strict)`、`js_consumer_page_error`：请求解析前移到 stream 查找之前，修复坏 JSON + 缺失 stream 被 404 掩盖；非 JSON/空体默认 offset0；strict 未知字段/EOF/offset int/数组 10025；offset 负数归零并夹到 total；stream not found 与解析错误统一 type/error/total0/offset0/limit0/consumers[]；保持名称排序、1024/256 上限与 consumer 列表内容。

@@ -1,0 +1,23 @@
+native Windows only; no WSL/Kiri
+date: 2026-12-29 Asia/Shanghai
+rustc: 
+rustc 1.101.0 (4fe83d837 2026-12-22)
+cargo: 
+cargo 1.101.0 (6b5fa4792 2026-12-16)
+official reference: nats-server v2.15.4 Windows exe SHA256 11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29
+candidate: nats-rs v0.471.1 (protocol target 2.15.4)
+clean runtime TEMP/TMP: F:\DSH-code\.tmp\native-s111-runtime
+test command: NATS_RS_REFERENCE_BIN=... NATS_RS_CANDIDATE_BIN=F:\DSH-code\nats-rs\target\debug\nats-rs.exe cargo test --all-targets --locked -- --test-threads=2
+reference differential: tests/reference_differential.rs 288 + tests/websocket.rs 61 + tests/nkey_auth.rs 1 = 350, 989 normalized events
+Rust total: 512 passed / 0 failed (lib76 auth6 core15 governance8 jetstream20 monitoring17 nkey5 ref288 tls3 websocket74 main0)
+S108 empty-request validation: added js_is_empty_request mirroring Go isEmptyRequest: empty body, exact {}, and parsed empty object are empty; malformed JSON, non-empty object, array, null, string and whitespace-only are non-empty. STREAM.DELETE, CONSUMER.INFO and CONSUMER.DELETE now check before resource lookup/deletion and return 400/10038 expected an empty request payload with their respective response types. Previously arbitrary payloads were ignored and could still query/delete resources.
+S108 test: websocket stream_consumer_empty_request_validation_matches_reference_nats_server creates S108 with C1/C2/C3 plus S108B/S108C. Three APIs reject x, non-empty object, array, null and whitespace with 10038 and correct response types. Consumer info accepts empty/{}/whitespace-empty-object (summary type/name/stream_name/durable matches). Consumer delete non-empty requests do not delete C1; empty body, {}, whitespace empty object delete C1/C2/C3 and CONSUMER.NAMES returns consumers[]. Stream delete non-empty requests do not delete S108; S108B empty, S108C {}, S108 whitespace object delete successfully. One normalized event matches official nats-server v2.15.4.
+s108 official differential: 1 event, error codes/descriptions/response types, empty-request acceptance, preserved resources and subsequent deletes all match nats-server v2.15.4
+scenario docs: 108 scenarios / 540 Mermaid diagrams (5 per scenario, 2 sequenceDiagram each)
+local fmt: cargo fmt --all --check passed
+local clippy: cargo clippy --all-targets --locked -- -D warnings passed
+local tests: cargo test --all-targets --locked -- --test-threads=2 passed; evidence log all-rust-tests-native-windows.log
+scope: single-account memory stream three APIs only; not complete nats-server v2.15.4 1:1 and not 1.0
+not covered: file store, clustering/replication, cross-account, trace, atomic/batch, real scatter/gather, cluster proposal, consumer type/filter differences, full consumer info fields, other potential empty-request endpoints, huge JSON/invalid UTF-8/deep nesting; other limits/P0/Connz/TLS/JWT/operator/multi-account/slow-consumer gaps remain
+local release build: cargo build --release --locked passed; nats-rs.exe --version = nats-rs 0.471.1; size = 4,319,744 bytes
+hosted CI: pending

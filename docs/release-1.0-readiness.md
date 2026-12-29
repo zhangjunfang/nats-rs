@@ -1,8 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-29（Asia/Shanghai）
-评估基线：`nats-rs v0.471.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.471.1`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.471.1 状态更新：JetStream `STREAM.DELETE`/`CONSUMER.INFO`/`CONSUMER.DELETE` 空请求校验（S108）
+
+- **已实现**：新增 `js_is_empty_request` 对齐 `isEmptyRequest`（空体/精确 `{}`/解析后空对象为空；无效 JSON、非空对象、数组、`null`、字符串、仅空白为非空），并在三 API lookup/删除前检查，非空返回 400/10038/`expected an empty request payload` 及对应 response type。
+- **验证**：新增 websocket 官方差分 `stream_consumer_empty_request_validation_matches_reference_nats_server`（三 API 对 x/非空对象/数组/null/空格均 10038；空体/{}/空白空对象成功；info/delete/stream delete 资源未被误删并随后成功删除；1 event 与官方一致）；lib 76、WebSocket 73→74、总 512、ref 350/989（official async-nats 347 + raw3）、108 场景/540 图。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.471.1`（4,319,744 字节）。
+- **仍未达到 1.0**：仅单账户 memory stream 三 API；未覆盖 file store、集群复制、跨账户、trace/atomic/batch、真实 scatter/gather、集群 proposal、consumer 类型/过滤差异、consumer info 全字段、其他潜在空请求 endpoint、极大 JSON/无效 UTF-8/深层嵌套；其余 limits 与其他 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.471.0 状态更新：JetStream `CONSUMER.NAMES`/`CONSUMER.LIST` 严格分页与解析顺序（S107）
 
