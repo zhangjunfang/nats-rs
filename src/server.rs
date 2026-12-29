@@ -4062,14 +4062,28 @@ fn js_expire_stream(stream: &mut JsStream) {
         .get("max_age")
         .and_then(Value::as_u64)
         .unwrap_or(0);
-    if max_age == 0 {
-        return;
-    }
-    let max_age = Duration::from_nanos(max_age);
+    let max_age = (max_age > 0).then(|| Duration::from_nanos(max_age));
+    let allow_msg_ttl = stream
+        .config
+        .get("allow_msg_ttl")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     let expired: Vec<u64> = stream
         .messages
         .values()
-        .filter(|message| message.published_at.elapsed() >= max_age)
+        .filter(|message| {
+            let ttl = js_message_ttl(message.headers.as_deref()).unwrap_or(0);
+            if ttl < 0 {
+                // Upstream `expireMsgs` treats a valid negative TTL as
+                // "never expire", including bypassing the stream MaxAge.
+                return false;
+            }
+            let elapsed = message.published_at.elapsed();
+            if allow_msg_ttl && ttl > 0 && elapsed >= Duration::from_secs(ttl as u64) {
+                return true;
+            }
+            max_age.is_some_and(|max_age| elapsed >= max_age)
+        })
         .map(|message| message.seq)
         .collect();
     if expired.is_empty() {
@@ -5433,6 +5447,49 @@ fn js_parse_go_duration(input: &str) -> Option<i64> {
     } else {
         Some(duration as i64)
     }
+}
+
+/// Mirrors upstream `getMessageTTL`/`parseMessageTTL`:
+/// - absent/empty: `Ok(0)`;
+/// - case-insensitive `never`: `Ok(-1)`;
+/// - Go duration >= 1s: positive whole seconds (fractions truncated);
+/// - otherwise a digits-only decimal integer of seconds (upstream
+///   `parseInt64`, including wraparound) when non-negative;
+/// - any other value or a duration below one second: `Err(())`.
+fn js_message_ttl(headers: Option<&[u8]>) -> Result<i64, ()> {
+    let Some(value) = js_header_value(headers, "Nats-TTL").filter(|value| !value.is_empty()) else {
+        return Ok(0);
+    };
+    if value.eq_ignore_ascii_case("never") {
+        return Ok(-1);
+    }
+    if let Some(duration) = js_parse_go_duration(value) {
+        if duration < 1_000_000_000 {
+            return Err(());
+        }
+        return Ok(duration / 1_000_000_000);
+    }
+    let ttl = js_parse_int64_decimal_wrapping(value.as_bytes());
+    if ttl < 0 {
+        return Err(());
+    }
+    Ok(ttl)
+}
+
+/// Upstream `parseInt64` accepts only ASCII digits and deliberately performs
+/// wrapping `int64` arithmetic. Failure is reported as `-1`.
+fn js_parse_int64_decimal_wrapping(bytes: &[u8]) -> i64 {
+    if bytes.is_empty() {
+        return -1;
+    }
+    let mut value = 0i64;
+    for byte in bytes {
+        if !byte.is_ascii_digit() {
+            return -1;
+        }
+        value = value.wrapping_mul(10).wrapping_add(i64::from(*byte - b'0'));
+    }
+    value
 }
 
 fn js_go_leading_int(s: &str) -> Option<(u64, &str)> {
@@ -9618,7 +9675,7 @@ fn publish_client_message(
         state.js_expire_for_subject(subject);
         let status_headers = js_headers_without_status(headers);
         let js_headers = js_headers_without_request_info(status_headers.as_deref());
-        let counter_target = state.js_streams.iter().find_map(|(name, stream)| {
+        let stream_target = state.js_streams.iter().find_map(|(name, stream)| {
             stream
                 .subjects
                 .iter()
@@ -9631,13 +9688,19 @@ fn publish_client_message(
                             .get("allow_msg_counter")
                             .and_then(Value::as_bool)
                             .unwrap_or(false),
+                        stream
+                            .config
+                            .get("allow_msg_ttl")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false),
                     )
                 })
         });
         let mut counter_stream_name = None;
         let mut allow_counter_stream = false;
         let mut counter_increment = None;
-        if let Some((stream_name, allow_counter)) = counter_target {
+        let mut ttl_invalid = false;
+        if let Some((stream_name, allow_counter, allow_ttl)) = stream_target {
             counter_stream_name = Some(stream_name.clone());
             allow_counter_stream = allow_counter;
             if let Some(raw_increment) = js_header_value(js_headers.as_deref(), "Nats-Incr")
@@ -9688,6 +9751,37 @@ fn publish_client_message(
                     return;
                 }
                 counter_increment = Some(increment);
+            }
+            match js_message_ttl(js_headers.as_deref()) {
+                Ok(ttl) if ttl != 0 && !allow_ttl => {
+                    if let Some(expected_stream) =
+                        js_header_value(js_headers.as_deref(), "Nats-Expected-Stream")
+                            .filter(|value| !value.is_empty())
+                    {
+                        if expected_stream != stream_name {
+                            js_send_publish_error(
+                                state,
+                                reply,
+                                &stream_name,
+                                400,
+                                10060,
+                                "expected stream does not match",
+                            );
+                            return;
+                        }
+                    }
+                    js_send_publish_error(
+                        state,
+                        reply,
+                        &stream_name,
+                        400,
+                        10166,
+                        "per-message TTL is disabled",
+                    );
+                    return;
+                }
+                Err(()) => ttl_invalid = true,
+                _ => {}
             }
         }
         let expected_subject_sequence =
@@ -10060,6 +10154,17 @@ fn publish_client_message(
                 }
                 counter_ack_total = Some(total);
                 counter_payload = Some(generated);
+            }
+            if ttl_invalid {
+                js_send_publish_error(
+                    state,
+                    reply,
+                    &stream_name,
+                    400,
+                    10165,
+                    "invalid per-message TTL",
+                );
+                return;
             }
         }
         if let Some((stream, seq)) = state.js_store_message(
@@ -12522,6 +12627,49 @@ mod tests {
                 "invalid Go duration {invalid:?}"
             );
         }
+    }
+
+    #[test]
+    fn message_ttl_parser_matches_upstream_examples() {
+        let parsed = |value: &str| {
+            let header = format!("NATS/1.0\r\nNats-TTL: {value}\r\n\r\n");
+            js_message_ttl(Some(header.as_bytes()))
+        };
+        for (input, expected) in [
+            ("1s", 1),
+            ("1.5s", 1),
+            ("1500ms", 1),
+            ("2s", 2),
+            ("1m", 60),
+            ("1", 1),
+            ("00", 0),
+            (" 1s", 1),
+            ("never", -1),
+            ("NEVER", -1),
+            ("Never", -1),
+        ] {
+            assert_eq!(
+                parsed(input),
+                Ok(expected),
+                "valid per-message TTL {input:?}"
+            );
+        }
+        for invalid in ["500ms", "0", "something", "-1", "-1s", "1s ", "1d", "1.0"] {
+            assert_eq!(
+                parsed(invalid),
+                Err(()),
+                "invalid per-message TTL {invalid:?}"
+            );
+        }
+        assert_eq!(js_message_ttl(None), Ok(0));
+        assert_eq!(
+            js_message_ttl(Some(b"NATS/1.0\r\nNats-TTL:\r\n\r\n")),
+            Ok(0)
+        );
+        assert_eq!(
+            js_message_ttl(Some(b"NATS/1.0\r\nnats-ttl: 1s\r\n\r\n")),
+            Ok(0)
+        );
     }
 
     #[test]

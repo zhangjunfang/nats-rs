@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.467.0] - 2026-12-29
+
+- **JetStream 消息级 TTL `Nats-TTL`（S102）**：新增 `js_message_ttl` 与 `js_parse_int64_decimal_wrapping`，对齐上游 `getMessageTTL`/`parseMessageTTL`：缺失/空为 0；大小写不敏感 `never` 为 -1；Go duration ≥1s 取整秒；duration 失败回退数字回绕的 `parseInt64`；短 duration、负数、无效值返回 Err。发布入口对合法非零 TTL 且流未启用按 expected-stream 优先级返回 10166，无效 TTL 在期望/rollup/去重/计数器检查后、存储前返回 10165。`js_expire_stream` 不再在 `max_age==0` 直接返回，而是逐消息从保留 header 解析 TTL：`never` 绕过 `max_age`；启用 TTL 且正数到期即删；否则按 `max_age` 删除；删除时终止 pending 并更新 first/last seq。
+- **验证**：新增 lib 单测 `message_ttl_parser_matches_upstream_examples`（duration/整数秒/`never` 大小写/前导零/前导空格/尾随空格/短 duration/负数/缺省空值/小写 key）；新增 websocket 官方差分 `jetstream_message_ttl_matches_reference_nats_server`（`S102D` 未启用流普通 seq1、`1s`/`NEVER`/`1`→10166、`500ms`/`something`/`0`/尾随空格→10165、`00` 接受 seq2；`S102` 启用流多种错误不存储、普通/1s/1/1.5s/3s 到期阶段、DIRECT.GET header 保留；`S102N` allow TTL+max_age=1s 的 never/普通/5s 最终仅 never；1 event 与官方一致）。lib 75→76、WebSocket 67→68、总 Rust **506 passed / 0 failed**；参考差分 **344 passed / 0 failed，983 normalized events**（official async-nats 341 + raw3，S40–S325、S47–S102）；102 场景 / 510 图。证据 `artifacts/verification/v0.467.0/native-windows/`。本机 fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.467.0`（4,286,976 字节）。
+- **边界**：仅单账户 memory stream typed `PublishMessage`；未覆盖 sourced/mirror、跨账户/集群/file 重启/trace/atomic/batch、subject delete marker、调度、TTL 对 push/pull pending/重投递完整影响、与 limits/rollup/cleanup 的复杂交互及其他 header 优先级组合；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.466.0] - 2026-12-29
 
 - **JetStream 消息计数器 `Nats-Incr`（S101）**：新增 `JsCounterNumber` 与 `js_decimal_add`/`js_decimal_subtract`/`js_decimal_compare`，以字符串十进制镜像上游 `big.Int.SetString(...,10)` 的任意精度有符号解析与加法；新增 `js_counter_headers_incompatible` 检查 `Nats-Rollup`、`Nats-Expected-Stream`、`Nats-Expected-Last-Sequence`、`Nats-Expected-Last-Msg-Id`、`Nats-Expected-Last-Subject-Sequence` 及其 `-Subject` 六个互斥 header；发布入口提前返回 10171（非法/互斥）、10168（计数器关闭）、10170（合法增量带 payload），计数流缺失增量在期望/rollup 检查后返回 10169。去重命中仍先返回无 `val` 的 duplicate ack；未命中时 `js_counter_next_total` 读取同 subject 最新 `{"val":"..."}` 并累计，生成规范 JSON payload、保留原始 `Nats-Incr` header、重查流 `max_msg_size`（10054）后存储；成功 ack 增加 `val`，前值损坏返回 10172。

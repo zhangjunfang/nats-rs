@@ -11484,6 +11484,33 @@ async fn js_counter_publish_outcome(
     }
 }
 
+async fn s102_wait_messages(
+    stream: &mut async_nats::jetstream::stream::Stream,
+    expected: u64,
+    timeout: Duration,
+) -> Value {
+    let deadline = tokio::time::Instant::now() + timeout;
+    loop {
+        let info = stream
+            .info()
+            .await
+            .expect("official async-nats S102 stream info");
+        if info.state.messages == expected {
+            return json!({
+                "messages": info.state.messages,
+                "first_seq": info.state.first_sequence,
+                "last_seq": info.state.last_sequence,
+            });
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "S102 timed out waiting for messages={expected}, got {}",
+            info.state.messages
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
 async fn s95_expected_headers_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let _ = monitor_port;
     let client = async_nats::ConnectOptions::new()
@@ -13108,6 +13135,306 @@ async fn jetstream_reserved_header_value_parsing_matches_reference_nats_server()
     let _ = std::fs::remove_dir_all(&root);
 }
 
+async fn s102_message_ttl_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let _ = monitor_port;
+    let client = async_nats::ConnectOptions::new()
+        .name("s102-ttl")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S102 client connects");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let mut disabled_stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "S102D".to_owned(),
+            subjects: vec!["s102d.>".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S102 create TTL-disabled stream");
+    let disabled_normal = js_expected_publish_outcome(
+        &jetstream,
+        "s102d.a",
+        async_nats::jetstream::message::PublishMessage::build().payload(Bytes::from_static(b"d0")),
+    )
+    .await;
+    let disabled_duration = js_expected_publish_outcome(
+        &jetstream,
+        "s102d.a",
+        async_nats::jetstream::message::PublishMessage::build().header("Nats-TTL", "1s"),
+    )
+    .await;
+    let disabled_never = js_expected_publish_outcome(
+        &jetstream,
+        "s102d.a",
+        async_nats::jetstream::message::PublishMessage::build().header("Nats-TTL", "NEVER"),
+    )
+    .await;
+    let disabled_integer = js_expected_publish_outcome(
+        &jetstream,
+        "s102d.a",
+        async_nats::jetstream::message::PublishMessage::build().header("Nats-TTL", "1"),
+    )
+    .await;
+    let disabled_short = js_expected_publish_outcome(
+        &jetstream,
+        "s102d.a",
+        async_nats::jetstream::message::PublishMessage::build().header("Nats-TTL", "500ms"),
+    )
+    .await;
+    let disabled_invalid = js_expected_publish_outcome(
+        &jetstream,
+        "s102d.a",
+        async_nats::jetstream::message::PublishMessage::build().header("Nats-TTL", "something"),
+    )
+    .await;
+    let disabled_zero = js_expected_publish_outcome(
+        &jetstream,
+        "s102d.a",
+        async_nats::jetstream::message::PublishMessage::build().header("Nats-TTL", "0"),
+    )
+    .await;
+    let disabled_trailing_space = js_expected_publish_outcome(
+        &jetstream,
+        "s102d.a",
+        async_nats::jetstream::message::PublishMessage::build().header("Nats-TTL", "1s "),
+    )
+    .await;
+    let disabled_zeroes = js_expected_publish_outcome(
+        &jetstream,
+        "s102d.a",
+        async_nats::jetstream::message::PublishMessage::build()
+            .header("Nats-TTL", "00")
+            .payload(Bytes::from_static(b"d-zeroes")),
+    )
+    .await;
+    let disabled_state = {
+        let info = disabled_stream
+            .info()
+            .await
+            .expect("official async-nats S102 disabled stream info");
+        json!({
+            "messages": info.state.messages,
+            "first_seq": info.state.first_sequence,
+            "last_seq": info.state.last_sequence,
+        })
+    };
+
+    let mut stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "S102".to_owned(),
+            subjects: vec!["s102.>".to_owned()],
+            allow_message_ttl: true,
+            allow_direct: true,
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S102 create TTL-enabled stream");
+    let short_ttl = js_expected_publish_outcome(
+        &jetstream,
+        "s102.a",
+        async_nats::jetstream::message::PublishMessage::build().header("Nats-TTL", "500ms"),
+    )
+    .await;
+    let invalid_ttl = js_expected_publish_outcome(
+        &jetstream,
+        "s102.a",
+        async_nats::jetstream::message::PublishMessage::build().header("Nats-TTL", "something"),
+    )
+    .await;
+    let zero_ttl = js_expected_publish_outcome(
+        &jetstream,
+        "s102.a",
+        async_nats::jetstream::message::PublishMessage::build().header("Nats-TTL", "0"),
+    )
+    .await;
+    let negative_integer_ttl = js_expected_publish_outcome(
+        &jetstream,
+        "s102.a",
+        async_nats::jetstream::message::PublishMessage::build().header("Nats-TTL", "-1"),
+    )
+    .await;
+    let negative_duration_ttl = js_expected_publish_outcome(
+        &jetstream,
+        "s102.a",
+        async_nats::jetstream::message::PublishMessage::build().header("Nats-TTL", "-1s"),
+    )
+    .await;
+    let state_after_errors = {
+        let info = stream
+            .info()
+            .await
+            .expect("official async-nats S102 info after rejected TTLs");
+        json!({
+            "messages": info.state.messages,
+            "last_seq": info.state.last_sequence,
+        })
+    };
+    let normal = js_expected_publish_outcome(
+        &jetstream,
+        "s102.a",
+        async_nats::jetstream::message::PublishMessage::build()
+            .payload(Bytes::from_static(b"normal")),
+    )
+    .await;
+    let ttl_duration = js_expected_publish_outcome(
+        &jetstream,
+        "s102.a",
+        async_nats::jetstream::message::PublishMessage::build()
+            .header("Nats-TTL", "1s")
+            .payload(Bytes::from_static(b"ttl-one")),
+    )
+    .await;
+    let ttl_integer = js_expected_publish_outcome(
+        &jetstream,
+        "s102.a",
+        async_nats::jetstream::message::PublishMessage::build()
+            .header("Nats-TTL", "1")
+            .payload(Bytes::from_static(b"ttl-one-int")),
+    )
+    .await;
+    let ttl_fraction = js_expected_publish_outcome(
+        &jetstream,
+        "s102.a",
+        async_nats::jetstream::message::PublishMessage::build()
+            .header("Nats-TTL", "1.5s")
+            .payload(Bytes::from_static(b"ttl-fraction")),
+    )
+    .await;
+    let ttl_long = js_expected_publish_outcome(
+        &jetstream,
+        "s102.a",
+        async_nats::jetstream::message::PublishMessage::build()
+            .header("Nats-TTL", "3s")
+            .payload(Bytes::from_static(b"ttl-long")),
+    )
+    .await;
+    let state_immediate = {
+        let info = stream
+            .info()
+            .await
+            .expect("official async-nats S102 immediate stream info");
+        json!({
+            "messages": info.state.messages,
+            "first_seq": info.state.first_sequence,
+            "last_seq": info.state.last_sequence,
+        })
+    };
+    let stored_ttl = {
+        let message = stream
+            .direct_get(2)
+            .await
+            .expect("official async-nats S102 direct get TTL message");
+        json!({
+            "seq": message.sequence,
+            "payload": String::from_utf8_lossy(&message.payload),
+            "ttl": message.headers.get("Nats-TTL").map(|value| value.as_str().to_owned()),
+        })
+    };
+    let early_state = s102_wait_messages(&mut stream, 2, Duration::from_millis(2500)).await;
+    let early_presence = json!({
+        "seq2": stream.direct_get(2).await.is_ok(),
+        "seq3": stream.direct_get(3).await.is_ok(),
+        "seq4": stream.direct_get(4).await.is_ok(),
+        "seq5": stream.direct_get(5).await.is_ok(),
+    });
+    let final_state = s102_wait_messages(&mut stream, 1, Duration::from_secs(5)).await;
+    let final_presence = json!({
+        "seq1": stream.direct_get(1).await.is_ok(),
+        "seq5": stream.direct_get(5).await.is_ok(),
+    });
+
+    let mut never_stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "S102N".to_owned(),
+            subjects: vec!["s102n.>".to_owned()],
+            allow_message_ttl: true,
+            allow_direct: true,
+            max_age: Duration::from_secs(1),
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S102 create max-age TTL stream");
+    let never = js_expected_publish_outcome(
+        &jetstream,
+        "s102n.a",
+        async_nats::jetstream::message::PublishMessage::build()
+            .header("Nats-TTL", "never")
+            .payload(Bytes::from_static(b"never")),
+    )
+    .await;
+    let plain = js_expected_publish_outcome(
+        &jetstream,
+        "s102n.a",
+        async_nats::jetstream::message::PublishMessage::build()
+            .payload(Bytes::from_static(b"plain")),
+    )
+    .await;
+    let ttl_five = js_expected_publish_outcome(
+        &jetstream,
+        "s102n.a",
+        async_nats::jetstream::message::PublishMessage::build()
+            .header("Nats-TTL", "5s")
+            .payload(Bytes::from_static(b"ttl-five")),
+    )
+    .await;
+    let never_immediate = {
+        let info = never_stream
+            .info()
+            .await
+            .expect("official async-nats S102 immediate max-age info");
+        json!({
+            "messages": info.state.messages,
+            "first_seq": info.state.first_sequence,
+            "last_seq": info.state.last_sequence,
+        })
+    };
+    let never_final = s102_wait_messages(&mut never_stream, 1, Duration::from_secs(5)).await;
+    let never_presence = json!({
+        "seq1": never_stream.direct_get(1).await.is_ok(),
+        "seq2": never_stream.direct_get(2).await.is_ok(),
+        "seq3": never_stream.direct_get(3).await.is_ok(),
+    });
+    vec![json!({
+        "event": "message_ttl",
+        "disabled_normal": disabled_normal,
+        "disabled_duration": disabled_duration,
+        "disabled_never": disabled_never,
+        "disabled_integer": disabled_integer,
+        "disabled_short": disabled_short,
+        "disabled_invalid": disabled_invalid,
+        "disabled_zero": disabled_zero,
+        "disabled_trailing_space": disabled_trailing_space,
+        "disabled_zeroes": disabled_zeroes,
+        "disabled_state": disabled_state,
+        "short_ttl": short_ttl,
+        "invalid_ttl": invalid_ttl,
+        "zero_ttl": zero_ttl,
+        "negative_integer_ttl": negative_integer_ttl,
+        "negative_duration_ttl": negative_duration_ttl,
+        "state_after_errors": state_after_errors,
+        "normal": normal,
+        "ttl_duration": ttl_duration,
+        "ttl_integer": ttl_integer,
+        "ttl_fraction": ttl_fraction,
+        "ttl_long": ttl_long,
+        "state_immediate": state_immediate,
+        "stored_ttl": stored_ttl,
+        "early_state": early_state,
+        "early_presence": early_presence,
+        "final_state": final_state,
+        "final_presence": final_presence,
+        "never": never,
+        "plain": plain,
+        "ttl_five": ttl_five,
+        "never_immediate": never_immediate,
+        "never_final": never_final,
+        "never_presence": never_presence,
+    })]
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn jetstream_message_counter_matches_reference_nats_server() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -13309,6 +13636,173 @@ async fn jetstream_message_counter_matches_reference_nats_server() {
         );
     } else {
         eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S101 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn jetstream_message_ttl_matches_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-message-ttl-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S102 TTL server");
+    let candidate_events = s102_message_ttl_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    let event = &candidate_events[0];
+    assert_eq!(event["disabled_normal"]["seq"], json!(1));
+    for (field, code, description) in [
+        ("disabled_duration", "10166", "per-message TTL is disabled"),
+        ("disabled_never", "10166", "per-message TTL is disabled"),
+        ("disabled_integer", "10166", "per-message TTL is disabled"),
+        ("disabled_short", "10165", "invalid per-message TTL"),
+        ("disabled_invalid", "10165", "invalid per-message TTL"),
+        ("disabled_zero", "10165", "invalid per-message TTL"),
+        (
+            "disabled_trailing_space",
+            "10165",
+            "invalid per-message TTL",
+        ),
+        ("short_ttl", "10165", "invalid per-message TTL"),
+        ("invalid_ttl", "10165", "invalid per-message TTL"),
+        ("zero_ttl", "10165", "invalid per-message TTL"),
+        ("negative_integer_ttl", "10165", "invalid per-message TTL"),
+        ("negative_duration_ttl", "10165", "invalid per-message TTL"),
+    ] {
+        let error = event[field]["error"]
+            .as_str()
+            .unwrap_or_else(|| panic!("missing S102 error for {field}"));
+        assert!(
+            error.contains(code) && error.contains(description),
+            "unexpected S102 {field} error: {error}"
+        );
+    }
+    assert_eq!(event["disabled_zeroes"]["ok"], json!(true));
+    assert_eq!(event["disabled_zeroes"]["seq"], json!(2));
+    assert_eq!(
+        event["disabled_state"],
+        json!({"messages": 2, "first_seq": 1, "last_seq": 2})
+    );
+    assert_eq!(
+        event["state_after_errors"],
+        json!({"messages": 0, "last_seq": 0})
+    );
+    assert_eq!(event["normal"]["seq"], json!(1));
+    assert_eq!(event["ttl_duration"]["seq"], json!(2));
+    assert_eq!(event["ttl_integer"]["seq"], json!(3));
+    assert_eq!(event["ttl_fraction"]["seq"], json!(4));
+    assert_eq!(event["ttl_long"]["seq"], json!(5));
+    assert_eq!(
+        event["state_immediate"],
+        json!({"messages": 5, "first_seq": 1, "last_seq": 5})
+    );
+    assert_eq!(
+        event["stored_ttl"],
+        json!({"seq": 2, "payload": "ttl-one", "ttl": "1s"})
+    );
+    assert_eq!(
+        event["early_state"],
+        json!({"messages": 2, "first_seq": 1, "last_seq": 5})
+    );
+    assert_eq!(
+        event["early_presence"],
+        json!({"seq2": false, "seq3": false, "seq4": false, "seq5": true})
+    );
+    assert_eq!(
+        event["final_state"],
+        json!({"messages": 1, "first_seq": 1, "last_seq": 5})
+    );
+    assert_eq!(
+        event["final_presence"],
+        json!({"seq1": true, "seq5": false})
+    );
+    assert_eq!(event["never"]["seq"], json!(1));
+    assert_eq!(event["plain"]["seq"], json!(2));
+    assert_eq!(event["ttl_five"]["seq"], json!(3));
+    assert_eq!(
+        event["never_immediate"],
+        json!({"messages": 3, "first_seq": 1, "last_seq": 3})
+    );
+    assert_eq!(
+        event["never_final"],
+        json!({"messages": 1, "first_seq": 1, "last_seq": 3})
+    );
+    assert_eq!(
+        event["never_presence"],
+        json!({"seq1": true, "seq2": false, "seq3": false})
+    );
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S102");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s102_message_ttl_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate message TTL differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S102 reference diff");
     }
     drop(reference_servers);
     let _ = std::fs::remove_dir_all(&root);

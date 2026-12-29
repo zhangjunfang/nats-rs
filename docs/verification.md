@@ -3,6 +3,15 @@
 验证日期：2026-12-29（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.467.0（JetStream 消息级 TTL，S102）
+
+- 代码：`js_message_ttl`/`js_parse_int64_decimal_wrapping` 对齐上游 `parseMessageTTL`（Go duration ≥1s 取整秒、`never`=-1、数字回绕、无效 Err）；发布入口合法非零且禁用 10166、无效在期望/rollup/去重/计数器后 10165；`js_expire_stream` 从保留 header 解析消息 TTL，正 TTL 与 `max_age` 任一到期即删、`never` 绕过 `max_age`，并终止 pending、更新 seq；新增 lib 单测 `message_ttl_parser_matches_upstream_examples`。
+- 测试：新增 websocket 官方差分 `jetstream_message_ttl_matches_reference_nats_server`（`S102D` 禁用流普通 seq1、`1s`/`NEVER`/`1`→10166、`500ms`/`something`/`0`/尾随空格→10165、`00` 接受 seq2；`S102` 启用流多种错误、普通/1s/1/1.5s/3s 到期阶段、DIRECT.GET header 保留；`S102N` allow TTL+max_age=1s 的 never/普通/5s 最终仅 never；1 event）。
+- 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s105-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
+- 结果：库单元 76、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 68、main 0；总 **506 passed / 0 failed**；参考差分 **344 passed / 0 failed，983 normalized events**（official async-nats 341 + raw3，S40–S325、S47–S102）。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.467.0`（4,286,976 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 边界：仅单账户 memory stream typed PublishMessage 的 TTL；未覆盖 sourced/mirror、跨账户/集群/file 重启/trace/atomic/batch、subject delete marker、调度、TTL 对 push/pull pending/重投递完整影响、与 limits/rollup/cleanup 的复杂交互及其他 header 优先级组合；其余缺口未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.466.0（JetStream 消息计数器，S101）
 
 - 代码：`JsCounterNumber` 任意精度有符号十进制解析/比较/加法；`publish_client_message` 在期望/per-subject 检查前返回 10171（非法或互斥）、10168（计数器关闭）、10170（增量带 payload），计数流缺失在期望/rollup 后返回 10169；去重命中仍返回无 `val` duplicate ack；未命中时 `js_counter_next_total` 读取同 subject 最新 `{"val":"..."}` 并累计，生成规范 JSON payload、保留原始 `Nats-Incr` header、重查 `max_msg_size`（10054）后存储；成功 ack 带 `val`；损坏前值 10172。

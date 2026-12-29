@@ -2,12 +2,12 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.466.0）
+## 已验证基线（v0.467.0）
 
-- Rust 测试 **504** 通过；参考差分 **343** 测试 / **982** normalized events；官方 async-nats harness **340** 个，S40–S325、S47–S101（另含 3 个 raw/进程 harness）。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
+- Rust 测试 **506** 通过；参考差分 **344** 测试 / **983** normalized events；官方 async-nats harness **341** 个，S40–S325、S47–S102（另含 3 个 raw/进程 harness）。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
 - v0.446.1 仅修正 S81 官方差分测试对运行时 `/varz.cpu` 的精确比较，改为 `cpu_is_number` 类型比较；生产代码、事件内容与计数不变。
 - 官方 reference 固定 nats-server v2.15.4 Windows 原生 exe，SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`。
-- 原生 Windows 干净证据在 `artifacts/verification/v0.466.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s104-runtime`；无 WSL/Kiri）。
+- 原生 Windows 干净证据在 `artifacts/verification/v0.467.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s105-runtime`；无 WSL/Kiri）。
 - **v0.462.1 测试稳定性补丁（S43）**：`run_s43_suite` 在两次 `raw.ack` 后调用 `wait_s43_ack_state` 轮询 `/jsz?consumers=1`，等待 `ack_floor` 1/1 与 2/2、`num_ack_pending=0`、`num_pending` 1/0 后再记录正式 observed event，消除 ACK 处理与 `/jsz` 快照竞态；生产代码/事件/计数不变，S43 定向官方差分连续 10 次通过。
 - **v0.458.1 测试稳定性补丁（S65）**：`closed_connz_raw_ring2` 读取 PONG 后 `shutdown()` 写半部发送 FIN、读取至服务端 EOF 后再 drop，避免 Windows 在未读接收数据时产生 RST 造成的关闭原因抖动；生产代码/事件/计数不变，S65 定向官方差分连续 10 次通过。
 - **v0.454.1 测试稳定性补丁（S65）**：ring-2 改用原始 TCP 客户端显式 CONNECT/SUB/PUB/PING、读取 MSG/PONG 后直接关闭且不发送 UNSUB，消除 async-nats `Subscriber::drop` 的 UNSUB/关闭竞争；生产代码、事件与计数不变（492/331/967、89 场景/445 图）。
@@ -16,6 +16,13 @@
 - v0.413.1 仅修复 v0.413.0 托管 CI 暴露的既有 background push 持久化测试竞态（ack_wait 250ms→2s，快照轮询上限 10s→15s），生产代码不变；能力边界与 S48 里程碑相同。
 
 - v0.435.1 仅扩大既有 `allow_responses_permissions_match_reference_nats_server` 差分的 request_timeout、订阅/发布违规事件和观察等待窗口，事件内容与生产代码不变，用于消除托管 runner 时序抖动；能力边界与 S70 相同。
+
+### 里程碑（S102，JetStream 消息级 TTL `Nats-TTL`）
+
+- **目标**：补齐消息 TTL 解析、错误语义、到期删除与 `never`/`max_age` 交互。
+- **实现**：`js_message_ttl` 对齐 `parseMessageTTL`（Go duration ≥1s 取整秒、大小写不敏感 `never`=-1、数值回退上游 `parseInt64`、无效 Err）；发布入口合法非零且禁用返回 10166、无效在期望/rollup/去重/计数器后返回 10165；`js_expire_stream` 从保留 header 解析，正 TTL 与 `max_age` 任一到期即删、`never` 绕过 `max_age`，并终止 pending；新增 lib 单测 `message_ttl_parser_matches_upstream_examples`。
+- **验证**：新增 websocket `jetstream_message_ttl_matches_reference_nats_server`（`S102D` 禁用流普通 seq1、`1s`/`NEVER`/`1`→10166、短/非法/`0`/尾随空格→10165、`00` 接受 seq2；`S102` 启用流多种错误、普通/1s/1/1.5s/3s 的到期阶段与 DIRECT.GET header；`S102N` allow TTL+max_age=1s 的 never/普通/5s 最终仅 never；1 event）；lib 75→76、WebSocket 67→68、总 506、ref 344/983（official 341 + raw3）、102 场景/510 图。
+- **边界**：仅单账户 memory stream typed PublishMessage；未覆盖 sourced/mirror/跨账户/集群/file 重启/trace/atomic/batch、subject delete marker、调度、TTL 对 push/pull pending/重投递完整影响、与 limits/rollup/cleanup 的复杂交互及其他 header 优先级组合；其余 limits/功能缺口未完成；`/varz.cpu` 仍 0；**1.0 未达到**。
 
 ### 里程碑（S101，JetStream 消息计数器 `Nats-Incr`）
 
