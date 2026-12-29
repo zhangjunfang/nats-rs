@@ -1,8 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-29（Asia/Shanghai）
-评估基线：`nats-rs v0.474.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.475.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.475.0 状态更新：JetStream `DIRECT.GET` `start_time` 单消息与 batch 时间起点（S112）
+
+- **已实现**：单消息 batch=0 且 multi_last 为空时，用 `js_msg_get_start_sequence` 将 `start_time` 转为 lookup seq，再复用 seq/next 查找；batch 路径复用 S111 `js_direct_get_batch_selection` 的 start_time 起点；时间后无消息 404、坏时间 408。
+- **验证**：新增 websocket 官方差分 `direct_get_start_time_matches_reference_nats_server`（通过 `STREAM.MSG.GET` 读取消息时间；9 个单消息 + 5 个 batch 请求；1 event 与官方一致）；S109/S111 回归通过；lib 76、WebSocket 77→78、总 516、ref 354/993（official 351 + raw3）、112 场景/560 图。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.475.0`（4,355,072 字节）。
+- **仍未达到 1.0**：仅单账户 memory stream；未实现 multi_last/up_to multi/单消息 start_time+multi_last；未覆盖同时间戳多消息、纳秒/时区/leap second、删除/过期/TTL 空洞复杂边界、并发写删、极大 batch、max_bytes 默认精确边界、负 max_bytes、file store、集群/leaf/gateway、镜像、marker、API 412、required api level；其余 limits 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.474.0 状态更新：JetStream `DIRECT.GET` batch、pending/last headers 与 EOB（S111）
 

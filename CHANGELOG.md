@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.475.0] - 2026-12-29
+
+- **JetStream `DIRECT.GET` `start_time` 单消息与 batch 时间起点（S112）**：单消息 batch=0 且 multi_last 为空时，用 `js_msg_get_start_sequence` 将 `start_time` 转为 lookup seq，再复用既有 seq/next 查找；batch 路径复用 S111 `js_direct_get_batch_selection` 的 start_time 起点；时间后无消息 404、坏时间 408。
+- **验证**：新增 websocket 官方差分 `direct_get_start_time_matches_reference_nats_server`（S112 allow_direct memory stream 发布 a/b/a/b/a，每条 flush+5ms；官方 STREAM.MSG.GET 读取 `message.time`；9 个单消息请求覆盖 t1/t2/t3/t5 精确选择、next、no_hdr、2099 后 404、not-time 408；5 个 batch 请求覆盖 start_time+batch2/no_hdr/2099；1 event 与官方一致，排除 Nats-Time-Stamp）；S109/S111 回归通过。lib 保持 76、WebSocket 77→78、总 Rust **516 passed / 0 failed**；参考差分 **354 passed / 0 failed，993 normalized events**（official async-nats 351 + raw3，S40–S325、S47–S112）；112 场景 / 560 图。证据 `artifacts/verification/v0.475.0/native-windows/`。本机 fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.475.0`（4,355,072 字节）。
+- **边界**：仅单账户 memory stream；未实现 multi_last/up_to multi/单消息 start_time+multi_last；未覆盖同时间戳多消息、纳秒/时区/leap second、删除/过期/TTL 空洞复杂边界、并发写删、极大 batch、max_bytes 默认精确边界、负 max_bytes、file store、集群/leaf/gateway、镜像、marker、API 412、required api level；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.474.0] - 2026-12-29
 
 - **JetStream `DIRECT.GET` batch、pending/last headers 与 EOB（S111）**：`JsDirectGetRequest` 保存 `max_bytes`；新增 `js_direct_get_batch_selection`/`js_direct_get_message_headers`。batch!=0 时按 start_time/seq、next_by_subj 过滤、删除跳过选择消息，发送 dgb（或 `no_hdr` 无头消息）；非 no_hdr 路径递减 `Nats-Num-Pending`、每帧更新 `Nats-Last-Sequence`；按 stored subject+headers+payload 累计 max_bytes 并在达到后中止；随后发送 `NATS/1.0 204 EOB`。batch>0 首条无匹配发送 404 且无 EOB；batch<0 仅 EOB；batch=0 保持单消息 dg。

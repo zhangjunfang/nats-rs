@@ -11871,6 +11871,21 @@ async fn s111_direct_get_frames(
     frames
 }
 
+async fn s112_message_time(client: &async_nats::Client, stream_name: &str, seq: u64) -> String {
+    let subject = format!("$JS.API.STREAM.MSG.GET.{stream_name}");
+    let payload = json!({"seq": seq}).to_string();
+    let response = client
+        .request(subject, Bytes::copy_from_slice(payload.as_bytes()))
+        .await
+        .expect("official async-nats S112 message get");
+    let value: Value = serde_json::from_slice(&response.payload)
+        .expect("official async-nats S112 message get JSON");
+    value["message"]["time"]
+        .as_str()
+        .expect("official async-nats S112 message time")
+        .to_owned()
+}
+
 async fn s95_expected_headers_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let _ = monitor_port;
     let client = async_nats::ConnectOptions::new()
@@ -16829,6 +16844,269 @@ async fn direct_get_batch_and_eob_match_reference_nats_server() {
         );
     } else {
         eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S111 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+async fn s112_direct_get_start_time_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let _ = monitor_port;
+    let client = async_nats::ConnectOptions::new()
+        .name("s112-direct-start-time")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S112 client connects");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "S112".to_owned(),
+            subjects: vec!["s112.>".to_owned()],
+            allow_direct: true,
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S112 create stream");
+    for (subject, payload) in [
+        ("s112.a", "one"),
+        ("s112.b", "two"),
+        ("s112.a", "three"),
+        ("s112.b", "four"),
+        ("s112.a", "five"),
+    ] {
+        client
+            .publish(subject, Bytes::copy_from_slice(payload.as_bytes()))
+            .await
+            .expect("official async-nats S112 publish");
+        client
+            .flush()
+            .await
+            .expect("official async-nats S112 flush publish");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    client
+        .flush()
+        .await
+        .expect("official async-nats S112 flush");
+
+    let t1 = s112_message_time(&client, "S112", 1).await;
+    let t2 = s112_message_time(&client, "S112", 2).await;
+    let t3 = s112_message_time(&client, "S112", 3).await;
+    let t4 = s112_message_time(&client, "S112", 4).await;
+    let t5 = s112_message_time(&client, "S112", 5).await;
+    let subject = "$JS.API.DIRECT.GET.S112";
+    let single_cases = [
+        ("start_t1", json!({"start_time": t1}).to_string()),
+        ("start_t2", json!({"start_time": t2}).to_string()),
+        ("start_t3", json!({"start_time": t3}).to_string()),
+        ("start_t5", json!({"start_time": t5}).to_string()),
+        (
+            "start_t2_next_a",
+            json!({"start_time": t2, "next_by_subj": "s112.a"}).to_string(),
+        ),
+        (
+            "start_t3_next_b",
+            json!({"start_time": t3, "next_by_subj": "s112.b"}).to_string(),
+        ),
+        (
+            "start_t3_no_hdr",
+            json!({"start_time": t3, "no_hdr": true}).to_string(),
+        ),
+        (
+            "start_future",
+            json!({"start_time": "2099-01-01T00:00:00Z"}).to_string(),
+        ),
+        (
+            "start_invalid",
+            json!({"start_time": "not-time"}).to_string(),
+        ),
+    ];
+    let mut single = serde_json::Map::new();
+    for (name, payload) in single_cases {
+        single.insert(
+            name.to_owned(),
+            s109_direct_get_outcome(&client, subject, &payload).await,
+        );
+    }
+    let batch_cases = [
+        (
+            "batch_from_t1",
+            json!({"start_time": t1, "batch": 2}).to_string(),
+        ),
+        (
+            "batch_from_t4",
+            json!({"start_time": t4, "batch": 2}).to_string(),
+        ),
+        (
+            "batch_from_t5",
+            json!({"start_time": t5, "batch": 2}).to_string(),
+        ),
+        (
+            "batch_from_t3_no_hdr",
+            json!({"start_time": t3, "batch": 2, "no_hdr": true}).to_string(),
+        ),
+        (
+            "batch_future",
+            json!({"start_time": "2099-01-01T00:00:00Z", "batch": 2}).to_string(),
+        ),
+    ];
+    let mut batch = serde_json::Map::new();
+    for (name, payload) in batch_cases {
+        batch.insert(
+            name.to_owned(),
+            Value::Array(s111_direct_get_frames(&client, subject, &payload).await),
+        );
+    }
+    vec![json!({
+        "single": Value::Object(single),
+        "batch": Value::Object(batch),
+    })]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn direct_get_start_time_matches_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-direct-start-time-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S112 direct start time server");
+    let candidate_events = s112_direct_get_start_time_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    let event = &candidate_events[0];
+    let single = &event["single"];
+    for (field, payload, sequence) in [
+        ("start_t1", "one", "1"),
+        ("start_t2", "two", "2"),
+        ("start_t3", "three", "3"),
+        ("start_t5", "five", "5"),
+        ("start_t2_next_a", "three", "3"),
+        ("start_t3_next_b", "four", "4"),
+    ] {
+        assert_eq!(single[field]["payload"], json!(payload), "S112 {field}");
+        assert_eq!(
+            single[field]["nats_sequence"],
+            json!(sequence),
+            "S112 {field}"
+        );
+        assert!(single[field]["status"].is_null(), "S112 {field}");
+    }
+    assert_eq!(single["start_t3_no_hdr"]["payload"], json!("three"));
+    assert_eq!(single["start_t3_no_hdr"]["has_headers"], json!(false));
+    assert!(single["start_t3_no_hdr"]["nats_sequence"].is_null());
+    assert_eq!(single["start_future"]["status"], json!("404"));
+    assert_eq!(
+        single["start_future"]["description"],
+        json!("Message Not Found")
+    );
+    assert_eq!(single["start_invalid"]["status"], json!("408"));
+    assert_eq!(
+        single["start_invalid"]["description"],
+        json!("Malformed Request")
+    );
+
+    let batch = &event["batch"];
+    let frames = |field: &str| batch[field].as_array().expect("S112 batch frames");
+    let batch_from_t1 = frames("batch_from_t1");
+    assert_eq!(batch_from_t1.len(), 3);
+    assert_eq!(batch_from_t1[0]["payload"], json!("one"));
+    assert_eq!(batch_from_t1[1]["payload"], json!("two"));
+    assert_eq!(batch_from_t1[2]["status"], json!("204"));
+    assert_eq!(batch_from_t1[2]["nats_num_pending"], json!("3"));
+    assert_eq!(batch_from_t1[2]["nats_last_sequence"], json!("2"));
+    let batch_from_t4 = frames("batch_from_t4");
+    assert_eq!(batch_from_t4.len(), 3);
+    assert_eq!(batch_from_t4[0]["payload"], json!("four"));
+    assert_eq!(batch_from_t4[1]["payload"], json!("five"));
+    assert_eq!(batch_from_t4[2]["nats_num_pending"], json!("0"));
+    assert_eq!(batch_from_t4[2]["nats_last_sequence"], json!("5"));
+    let batch_from_t5 = frames("batch_from_t5");
+    assert_eq!(batch_from_t5.len(), 2);
+    assert_eq!(batch_from_t5[0]["payload"], json!("five"));
+    assert_eq!(batch_from_t5[0]["nats_num_pending"], json!("0"));
+    assert_eq!(batch_from_t5[1]["nats_num_pending"], json!("0"));
+    assert_eq!(batch_from_t5[1]["nats_last_sequence"], json!("5"));
+    let batch_no_hdr = frames("batch_from_t3_no_hdr");
+    assert_eq!(batch_no_hdr.len(), 3);
+    assert_eq!(batch_no_hdr[0]["payload"], json!("three"));
+    assert_eq!(batch_no_hdr[1]["payload"], json!("four"));
+    assert_eq!(batch_no_hdr[0]["has_headers"], json!(false));
+    assert_eq!(batch_no_hdr[1]["has_headers"], json!(false));
+    assert_eq!(batch_no_hdr[2]["status"], json!("204"));
+    assert_eq!(batch_no_hdr[2]["nats_num_pending"], json!("3"));
+    assert_eq!(batch_no_hdr[2]["nats_last_sequence"], json!("4"));
+    assert_eq!(frames("batch_future").len(), 1);
+    assert_eq!(frames("batch_future")[0]["status"], json!("404"));
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S112");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s112_direct_get_start_time_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate direct get start_time differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S112 reference diff");
     }
     drop(reference_servers);
     let _ = std::fs::remove_dir_all(&root);

@@ -7887,8 +7887,16 @@ fn handle_js_api(
             state.publish_internal_reply(reply, None, Some(eob.as_bytes()), b"");
             return None;
         }
+        let start_seq = if request.batch == 0 && request.multi_last.is_empty() {
+            request
+                .start_time
+                .as_deref()
+                .map(|start| js_msg_get_start_sequence(stream, start))
+        } else {
+            None
+        };
         let lookup = serde_json::json!({
-            "seq": request.seq,
+            "seq": start_seq.unwrap_or(request.seq),
             "last_by_subj": request.last_by_subj,
             "next_by_subj": request.next_by_subj,
         });
