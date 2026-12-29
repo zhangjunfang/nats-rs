@@ -20,4 +20,4 @@ local tests: cargo test --all-targets --locked -- --test-threads=2 passed; evide
 scope: single-account memory stream three APIs only; not complete nats-server v2.15.4 1:1 and not 1.0
 not covered: file store, clustering/replication, cross-account, trace, atomic/batch, real scatter/gather, cluster proposal, consumer type/filter differences, full consumer info fields, other potential empty-request endpoints, huge JSON/invalid UTF-8/deep nesting; other limits/P0/Connz/TLS/JWT/operator/multi-account/slow-consumer gaps remain
 local release build: cargo build --release --locked passed; nats-rs.exe --version = nats-rs 0.471.1; size = 4,319,744 bytes
-hosted CI: pending
+hosted CI: main run 52490221870 and tag v0.471.1 run 52490232910 both success; native Windows runner, no WSL/Kiri
