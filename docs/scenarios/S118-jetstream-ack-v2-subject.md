@@ -156,6 +156,7 @@ sequenceDiagram
     num_pending=0；workqueue `messages=0`、`first_seq=2`、`last_seq=1`。
 - 共 **4 个 normalized events**（v2 limits、v2 workqueue、v1 limits、
   v1 workqueue）与官方 nats-server v2.15.4 全部一致。
+- **托管CI核验**：原生 Windows `main` run 52563884541、标签 `v0.481.0` run 52563893978 均 `completed successfully`（无 WSL/Kiri）。
 
 ## 7. 边界
 

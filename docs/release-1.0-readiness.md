@@ -9,6 +9,7 @@
 - **已实现**：`State.js_ack_format_v2` 缓存 `feature_flags.js_ack_fc_v2`，`jetstream_domain` 缓存 domain；`ack_reply_subject` 在 flag 开启时生成 `$JS.ACK.<domain>.<accountHash>.<stream>.<consumer>.<delivered>.<streamSeq>.<consumerSeq>.<ts>.<pending>`（domain 空用 `_`；`js_account_hash("$G")` 实现 SHA-256 前 8 字节 %62 = `szMpdrwD`），默认 flag 保持 v1 9-token 主题；`js_ack_fields` 按上游 `ackReplyInfo` 接受 9-token v1 或 >=11-token v2 主题，`js_ack`/`js_ack_inner` 使用解析出的 stream/consumer/streamSeq，保证 ACK 更新 ack floor 与 workqueue 移除消息。
 - **验证**：新增 websocket 官方差分 `ack_v2_subject_and_ack_processing_match_reference_nats_server`（v2+domain 与 v1 默认两组配置；官方 async-nats 读取 push delivery `message.reply`、发布空 ACK、轮询 consumer info ack floor，以及 workqueue ACK 后 stream messages=0；4 events 与官方一致）；lib 76、WebSocket 83→84、总 522、ref 360/1002（official 357 + raw3）、118 场景/590 图。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.481.0`（4,384,768 字节）。
+- **托管CI**：`main` run 52563884541、标签 `v0.481.0` run 52563893978 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
 - **仍未达到 1.0**：仅验证 ACK 主题 v2 生成、v1/v2 纯 ACK 解析、ack floor 与 workqueue 移除；`$JS.FC.*` flow control 的 v2 半边未实现/未覆盖；未覆盖 +NXT/NAK/TERM/WPI/ack_wait 重投/@deliver 后缀/扩展主题/动态 flag 重载；仅单账户 `$G` memory stream（limits/workqueue 各一个 push consumer）；未覆盖多账户/tier/mirror/source/域切换/file store/集群/leaf/gateway/API 412/并发；其余 limits 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.480.0 状态更新：JetStream `ACCOUNT.INFO` domain 投影与默认 API 可用性（S117）

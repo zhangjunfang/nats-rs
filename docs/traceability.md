@@ -983,6 +983,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - 图与说明：[S118-jetstream-ack-v2-subject.md](scenarios/S118-jetstream-ack-v2-subject.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
 - 验证：新增 websocket `ack_v2_subject_and_ack_processing_match_reference_nats_server`（v2+domain 与 v1 默认两组配置；push limits/workqueue；官方 async-nats 读取 `message.reply`、发布空 ACK、轮询 ack floor 与 workqueue messages=0；4 events 与官方一致）；lib 76、WebSocket 83→84、总 522、ref 360/1002（official 357 + raw3）、118 场景/590 图。
 - 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.481.0`（4,384,768 字节）；证据 `artifacts/verification/v0.481.0/native-windows/`。
+- 托管CI：原生 Windows `main` run 52563884541、标签 `v0.481.0` run 52563893978 均 completed successfully（无 WSL/Kiri）。
 - 明确差异：仅验证 ACK 主题 v2 生成、v1/v2 纯 ACK 解析、ack floor 与 workqueue 移除；`$JS.FC.*` flow control 的 v2 半边未实现/未覆盖；未覆盖 +NXT/NAK/TERM/WPI/ack_wait 重投/@deliver 后缀/扩展主题/动态 flag 重载；仅单账户 `$G` memory stream（limits/workqueue 各一个 push consumer）；未覆盖多账户/tier/mirror/source/域切换/file store/集群/leaf/gateway/API 412/并发；其他 limits 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；`/varz.cpu` 仍 0；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
 
 ### S117
