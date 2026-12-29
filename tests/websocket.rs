@@ -18054,6 +18054,230 @@ async fn consumer_pause_suppresses_then_resumes_delivery_matches_reference_nats_
     let _ = std::fs::remove_dir_all(&root);
 }
 
+async fn s116_domain_response(client: &async_nats::Client, subject: &str, payload: &str) -> Value {
+    let response = client
+        .request(
+            subject.to_owned(),
+            Bytes::copy_from_slice(payload.as_bytes()),
+        )
+        .await
+        .expect("official async-nats S116 domain API request");
+    serde_json::from_slice(&response.payload).expect("official async-nats S116 domain API JSON")
+}
+
+async fn s116_domain_api_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let _ = monitor_port;
+    let client = async_nats::ConnectOptions::new()
+        .name("s116-domain-api")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S116 client connects");
+    let domain_js = async_nats::jetstream::with_domain(client.clone(), "s116-domain");
+    let mut stream = domain_js
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "S116".to_owned(),
+            subjects: vec!["s116.>".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S116 typed domain create stream");
+    let typed_name = stream
+        .info()
+        .await
+        .expect("official async-nats S116 typed domain stream info")
+        .config
+        .name
+        .clone();
+
+    let create = s116_domain_response(
+        &client,
+        "$JS.s116-domain.API.STREAM.CREATE.S116B",
+        r#"{"name":"S116B","subjects":["s116b.>"],"storage":"memory"}"#,
+    )
+    .await;
+    let info = s116_domain_response(&client, "$JS.s116-domain.API.STREAM.INFO.S116", "").await;
+    let mut config = stream
+        .info()
+        .await
+        .expect("official async-nats S116 stream info before update")
+        .config
+        .clone();
+    config.max_messages = 10;
+    let update_payload = serde_json::to_string(&config).expect("S116 update config JSON");
+    let update = s116_domain_response(
+        &client,
+        "$JS.s116-domain.API.STREAM.UPDATE.S116",
+        &update_payload,
+    )
+    .await;
+    let list = s116_domain_response(&client, "$JS.s116-domain.API.STREAM.LIST", "{}").await;
+
+    let names = list["streams"]
+        .as_array()
+        .map(|streams| {
+            streams
+                .iter()
+                .map(|stream| stream["config"]["name"].clone())
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    let domains = list["streams"]
+        .as_array()
+        .map(|streams| {
+            streams
+                .iter()
+                .map(|stream| stream["domain"].clone())
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    vec![json!({
+        "typed_name": typed_name,
+        "create": {
+            "type": create["type"],
+            "did_create": create["did_create"],
+            "name": create["config"]["name"],
+            "domain_present": create.get("domain").is_some(),
+        },
+        "info": {
+            "type": info["type"],
+            "name": info["config"]["name"],
+            "domain": info["domain"],
+            "domain_present": info.get("domain").is_some(),
+            "messages": info["state"]["messages"],
+        },
+        "update": {
+            "type": update["type"],
+            "name": update["config"]["name"],
+            "domain": update["domain"],
+            "domain_present": update.get("domain").is_some(),
+            "max_msgs": update["config"]["max_msgs"],
+        },
+        "list": {
+            "type": list["type"],
+            "total": list["total"],
+            "names": names,
+            "domains": domains,
+        },
+    })]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn domain_api_routing_and_stream_info_domain_match_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-domain-api-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n  domain: \"s116-domain\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S116 domain API server");
+    let candidate_events = s116_domain_api_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    let event = &candidate_events[0];
+    assert_eq!(event["typed_name"], json!("S116"));
+    assert_eq!(
+        event["create"]["type"],
+        json!("io.nats.jetstream.api.v1.stream_create_response")
+    );
+    assert_eq!(event["create"]["did_create"], json!(true));
+    assert_eq!(event["create"]["domain_present"], json!(false));
+    assert_eq!(
+        event["info"]["type"],
+        json!("io.nats.jetstream.api.v1.stream_info_response")
+    );
+    assert_eq!(event["info"]["domain"], json!("s116-domain"));
+    assert_eq!(event["info"]["domain_present"], json!(true));
+    assert_eq!(
+        event["update"]["type"],
+        json!("io.nats.jetstream.api.v1.stream_update_response")
+    );
+    assert_eq!(event["update"]["domain"], json!("s116-domain"));
+    assert_eq!(event["update"]["domain_present"], json!(true));
+    assert_eq!(event["update"]["max_msgs"], json!(10));
+    assert_eq!(
+        event["list"]["type"],
+        json!("io.nats.jetstream.api.v1.stream_list_response")
+    );
+    assert_eq!(event["list"]["total"], json!(2));
+    assert_eq!(event["list"]["names"], json!(["S116", "S116B"]));
+    assert_eq!(
+        event["list"]["domains"],
+        json!(["s116-domain", "s116-domain"])
+    );
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S116");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s116_domain_api_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate domain API/StreamInfo domain differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S116 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s80_slow_consumer_log_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let mut events = Vec::new();
     let slow_stream = s68_slow_client(tcp_port, "s80-slow").await;

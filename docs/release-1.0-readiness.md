@@ -1,8 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-29（Asia/Shanghai）
-评估基线：`nats-rs v0.478.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.479.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.479.0 状态更新：JetStream `$JS.<domain>.API` 路由与 StreamInfo domain 投影（S116）
+
+- **已实现**：`publish_client_message` 识别 `$JS.<domain>.API.*` 并规范化为 `$JS.API.*`，默认 `$JS.API.*` 分支保留；`js_stream_info` 仅 include_created 且 domain 非空时加入 domain，所以 INFO/UPDATE/LIST 有 domain、CREATE 无 domain。
+- **验证**：新增 websocket 官方差分 `domain_api_routing_and_stream_info_domain_match_reference_nats_server`（with_domain typed create + 原始 CREATE/INFO/UPDATE/LIST；1 event 与官方一致）；lib 76、WebSocket 81→82、总 520、ref 358/997（official 355 + raw3）、116 场景/580 图。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.479.0`（4,380,160 字节）。
+- **仍未达到 1.0**：仅验证 STREAM 四端点与 typed 创建；未验证默认 API 在 domain 配置下并发可用性；未覆盖域限定 ACK/deliver/priority、advisories/events、跨域导入导出、mirror/source alternates、域切换/动态重载、consumer/DIRECT.GET/KV/Object Store 端点逐项差分、file store/集群/leaf/gateway/多账户/API 412/并发；其余 limits 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.478.0 状态更新：JetStream `CONSUMER.PAUSE` 交付抑制与到期恢复（S115）
 

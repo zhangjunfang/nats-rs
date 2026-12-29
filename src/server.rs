@@ -4530,6 +4530,9 @@ fn js_stream_info(shared: &ServerShared, stream: &JsStream, include_created: boo
         "cluster": {"leader": shared.server_name},
         "ts": js_now(),
     });
+    if include_created && !shared.config.jetstream_domain.is_empty() {
+        value["domain"] = Value::String(shared.config.jetstream_domain.clone());
+    }
     if !include_created {
         value["type"] = Value::String("io.nats.jetstream.api.v1.stream_create_response".into());
         value["did_create"] = Value::Bool(true);
@@ -11123,11 +11126,21 @@ fn publish_client_message(
         state.persist_file_streams();
         return;
     }
-    if shared.config.jetstream && subject.starts_with("$JS.API.") {
+    let api_subject = if shared.config.jetstream && subject.starts_with("$JS.API.") {
+        Some(subject.to_owned())
+    } else if shared.config.jetstream && !shared.config.jetstream_domain.is_empty() {
+        let prefix = format!("$JS.{}.API.", shared.config.jetstream_domain);
+        subject
+            .strip_prefix(&prefix)
+            .map(|rest| format!("$JS.API.{rest}"))
+    } else {
+        None
+    };
+    if let Some(api_subject) = api_subject {
         if let Some(reply) = reply.filter(|value| !value.is_empty()) {
-            let response = handle_js_api(shared, state, subject, payload, Some(reply));
+            let response = handle_js_api(shared, state, &api_subject, payload, Some(reply));
             state.persist_file_streams();
-            if response.is_none() && subject.starts_with("$JS.API.DIRECT.GET.") {
+            if response.is_none() && api_subject.starts_with("$JS.API.DIRECT.GET.") {
                 state.js_api_metrics_exact = false;
             }
             if let Some(response) = response {
