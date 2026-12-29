@@ -3,6 +3,15 @@
 验证日期：2026-12-29（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.463.0（JetStream 入站状态行规范化，S98）
+
+- 代码：新增 `js_headers_without_status`（对齐上游 `removeHeaderStatusIfPresent`：`NATS/1.0` 前缀且首个 CR 在 prefix 后时删除状态文本，规范化后 len=12 返回 None，否则 `Cow`）；JetStream 分支先规范化状态行，再应用 S94 的 `js_headers_without_request_info`；过滤结果用于期望/rollup/大小/dedup/存储；核心投递保留原始 headers。
+- 测试：新增 websocket 官方差分 `jetstream_status_header_normalization_matches_reference_nats_server`（S98 memory stream max_msg_size=24 allow_direct；raw HPUB `NATS/1.0 200 OK`+X-Keep:v 30B→23B 接受 seq1，核心订阅 200/OK/X-Keep，DIRECT.GET X-Keep；仅状态行 header 规范化 nil 接受 seq2，核心 200/OK，存储无 X-Keep；最终 messages2/first1/last2；1 event；raw HPUB 由测试助手发送，官方 async-nats 用于 stream/DIRECT.GET/核心订阅）。
+- 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s101-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
+- 结果：库单元 75、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 64、main 0；总 **501 passed / 0 failed**；参考差分 **340 passed / 0 failed，979 normalized events**（official async-nats 337 + raw3，S40–S325、S47–S98）。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.463.0`（4,263,936 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 边界：仅单账户 memory stream raw HPUB `200 OK` 状态行、空 payload；未覆盖其他状态码/描述、畸形状态行、与 Nats-Request-Info 同时出现、sourced/mirror/跨账户/集群/batch/file 重启/trace 或完整系统 header 比较；其余缺口未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.462.1（S43 动态统计测试稳定性补丁）
 
 - 代码：无生产代码改动；`tests/reference_differential.rs` 的 `run_s43_suite` 在两次 `raw.ack` 后调用 `wait_s43_ack_state` 轮询 `/jsz?consumers=1`，等待 `ack_floor`（consumer_seq/stream_seq 1/1、2/2）、`num_ack_pending=0`、`num_pending`（1、0）达到期望后再记录正式 observed event，避免官方异步处理 ACK 时事件 6/9 出现 ACK 前后快照竞态。

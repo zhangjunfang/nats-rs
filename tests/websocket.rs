@@ -12098,6 +12098,240 @@ async fn jetstream_expected_subject_sequence_override_matches_reference_nats_ser
     let _ = std::fs::remove_dir_all(&root);
 }
 
+async fn raw_hpub_js_ack(port: u16, subject: &str, header_block: &[u8], payload: &[u8]) -> Value {
+    let (mut stream, _info) = raw_tcp_ready(port).await;
+    let reply = "_INBOX.s98.ack";
+    let connect = "CONNECT {\"verbose\":false,\"pedantic\":false,\"name\":\"s98-hpub\",\"lang\":\"rust\",\"version\":\"0.53.0\",\"protocol\":1,\"echo\":true,\"headers\":true,\"no_responders\":true}\r\n";
+    stream
+        .write_all(format!("{connect}SUB {reply} 1\r\n").as_bytes())
+        .await
+        .unwrap();
+    let total = header_block.len() + payload.len();
+    stream
+        .write_all(format!("HPUB {subject} {reply} {} {total}\r\n", header_block.len()).as_bytes())
+        .await
+        .unwrap();
+    stream.write_all(header_block).await.unwrap();
+    stream.write_all(payload).await.unwrap();
+    stream.write_all(b"\r\n").await.unwrap();
+    stream.flush().await.unwrap();
+    tokio::time::timeout(Duration::from_secs(3), async {
+        let mut line = Vec::new();
+        loop {
+            let byte = stream.read_u8().await.unwrap();
+            line.push(byte);
+            if line.ends_with(b"\r\n") {
+                break;
+            }
+        }
+        let line = String::from_utf8_lossy(&line).into_owned();
+        assert!(line.starts_with("MSG "), "unexpected S98 ack line: {line}");
+        let size: usize = line
+            .split_whitespace()
+            .last()
+            .unwrap()
+            .parse()
+            .expect("S98 ack size");
+        let mut body = vec![0u8; size + 2];
+        stream.read_exact(&mut body).await.unwrap();
+        serde_json::from_slice(&body[..size]).expect("S98 PubAck JSON")
+    })
+    .await
+    .expect("S98 HPUB ack timeout")
+}
+
+async fn s98_status_header_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let _ = monitor_port;
+    let client = async_nats::ConnectOptions::new()
+        .name("s98-status")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S98 client connects");
+    let mut core = client
+        .subscribe("s98.>")
+        .await
+        .expect("official async-nats S98 core subscription");
+    client.flush().await.expect("S98 flush subscription");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let mut stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "S98".to_owned(),
+            subjects: vec!["s98.>".to_owned()],
+            max_message_size: 24,
+            allow_direct: true,
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S98 create stream");
+    let status_headers = b"NATS/1.0 200 OK\r\nX-Keep: v\r\n\r\n";
+    let first_ack = raw_hpub_js_ack(tcp_port, "s98.status", status_headers, &[]).await;
+    let core_first = tokio::time::timeout(Duration::from_secs(3), core.next())
+        .await
+        .expect("S98 first core message timeout")
+        .expect("S98 first core message");
+    let core_first_status = core_first.status.map(|status| status.to_string());
+    let core_first_description = core_first.description.clone();
+    let core_first_keep = core_first
+        .headers
+        .as_ref()
+        .and_then(|headers| headers.get("X-Keep"))
+        .map(|value| value.as_str().to_owned());
+    let first_seq = first_ack["seq"].as_u64().unwrap_or(0);
+    let stored_first = stream
+        .direct_get(first_seq)
+        .await
+        .expect("official async-nats S98 direct get first");
+    let stored_first_keep = stored_first
+        .headers
+        .get("X-Keep")
+        .map(|value| value.as_str().to_owned());
+
+    let status_only = b"NATS/1.0 200 OK\r\n\r\n";
+    let second_ack = raw_hpub_js_ack(tcp_port, "s98.only", status_only, &[]).await;
+    let core_second = tokio::time::timeout(Duration::from_secs(3), core.next())
+        .await
+        .expect("S98 second core message timeout")
+        .expect("S98 second core message");
+    let core_second_status = core_second.status.map(|status| status.to_string());
+    let core_second_description = core_second.description.clone();
+    let core_second_keep = core_second
+        .headers
+        .as_ref()
+        .and_then(|headers| headers.get("X-Keep"))
+        .map(|value| value.as_str().to_owned());
+    let second_seq = second_ack["seq"].as_u64().unwrap_or(0);
+    let stored_second = stream
+        .direct_get(second_seq)
+        .await
+        .expect("official async-nats S98 direct get second");
+    let stored_second_keep = stored_second
+        .headers
+        .get("X-Keep")
+        .map(|value| value.as_str().to_owned());
+    let info = stream
+        .info()
+        .await
+        .expect("official async-nats S98 stream info");
+    vec![json!({
+        "event": "status_header_normalized",
+        "max_msg_size": 24,
+        "first_ack": first_ack,
+        "core_first_status": core_first_status,
+        "core_first_description": core_first_description,
+        "core_first_keep": core_first_keep,
+        "stored_first_keep": stored_first_keep,
+        "second_ack": second_ack,
+        "core_second_status": core_second_status,
+        "core_second_description": core_second_description,
+        "core_second_keep": core_second_keep,
+        "stored_second_keep": stored_second_keep,
+        "state": {
+            "messages": info.state.messages,
+            "first_seq": info.state.first_sequence,
+            "last_seq": info.state.last_sequence,
+        },
+    })]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn jetstream_status_header_normalization_matches_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-status-header-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S98 status header server");
+    let candidate_events = s98_status_header_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+    assert_eq!(candidate_events[0]["first_ack"]["seq"], json!(1));
+    assert_eq!(candidate_events[0]["core_first_status"], json!("200"));
+    assert_eq!(candidate_events[0]["core_first_description"], json!("OK"));
+    assert_eq!(candidate_events[0]["core_first_keep"], json!("v"));
+    assert_eq!(candidate_events[0]["stored_first_keep"], json!("v"));
+    assert_eq!(candidate_events[0]["second_ack"]["seq"], json!(2));
+    assert_eq!(candidate_events[0]["core_second_status"], json!("200"));
+    assert_eq!(candidate_events[0]["core_second_description"], json!("OK"));
+    assert_eq!(candidate_events[0]["core_second_keep"], Value::Null);
+    assert_eq!(candidate_events[0]["stored_second_keep"], Value::Null);
+    assert_eq!(
+        candidate_events[0]["state"],
+        json!({"messages": 2, "first_seq": 1, "last_seq": 2})
+    );
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S98");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s98_status_header_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate JetStream status header normalization differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S98 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s80_slow_consumer_log_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let mut events = Vec::new();
     let slow_stream = s68_slow_client(tcp_port, "s80-slow").await;

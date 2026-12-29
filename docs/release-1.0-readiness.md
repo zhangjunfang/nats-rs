@@ -1,8 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-29（Asia/Shanghai）
-评估基线：`nats-rs v0.462.1`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.463.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.463.0 状态更新：JetStream 入站状态行规范化（S98）
+
+- **已实现**：新增 `js_headers_without_status`（对齐上游 `removeHeaderStatusIfPresent`：只处理 `NATS/1.0` 前缀且首个 CR 位于 prefix 之后，删除 prefix 至 CR 的状态文本，规范化后 len=12 返回 None，否则 `Cow`）；JetStream 分支先调用它，再调用 S94 `js_headers_without_request_info`；过滤链结果用于全部期望 header、rollup、`max_msg_size`/64KiB、discard、去重与 `js_store_message`；核心 `publish_with_responders` 仍使用原始 headers。
+- **验证**：新增 websocket 官方差分 `jetstream_status_header_normalization_matches_reference_nats_server`（S98 memory stream max_msg_size=24 allow_direct；raw HPUB `NATS/1.0 200 OK`+X-Keep:v 30B→23B 接受 seq1，核心订阅 status=200/description=OK/X-Keep=v，DIRECT.GET 有 X-Keep；仅状态行 header 规范化为 nil 接受 seq2，核心 200/OK，存储无 X-Keep；最终 messages2/first1/last2；1 event 与官方一致）；lib 保持 75、WebSocket 63→64、总 501、ref 340/979（official 337 + raw3）、98 场景/490 图。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.463.0`（4,263,936 字节）。
+- **仍未达到 1.0**：仅单账户 memory stream raw HPUB `200 OK` 状态行、空 payload；未覆盖其他状态码/描述、畸形状态行、与 Nats-Request-Info 同时出现、sourced/mirror/跨账户/集群/batch/file 重启/trace 或完整系统 header 比较；其余 limits 与其他 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.462.1 补丁：S43 动态统计测试稳定性
 

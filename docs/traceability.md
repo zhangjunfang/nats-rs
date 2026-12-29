@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.462.1`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.463.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -173,6 +173,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 | S95 JetStream 期望 Nats-Expected-Stream / Nats-Expected-Last-Sequence | `stream.go getExpectedStream` 非空且不匹配 10060；`getExpectedLastSeq` 非空与 `mset.lseq` 不等 10071；失败不存储、不推进 | `publish_config` 加 `last_seq`；`js_headers` 读 expected_stream / `js_expected_u64_header`；`expected_rejection` 在 rollup 后 discard-new 前；拒绝直接 return | `tests/websocket.rs` 61 集成（S95 普通 seq1、expected_stream S95 接受 seq2、OTHER 10060、expected_last_sequence 2 接受 seq3、再次 2 返回 10071 "wrong last sequence: 3"、state messages3/first1/last3；1 event 官方 async-nats PublishMessage 差分） | 1 event 全一致：ok/error 10060/10071、seq1/2/3、最终 messages3/first1/last3 | **部分对齐**：仅单账户普通带 reply 发布的 expected_stream 与十进制 expected_last_sequence；未实现 expected_last_msg_id（后续由 S96 补齐）/subject 扩展/incompatible-header 组合；旧 expected_last_subject_sequence 无 reply 语义未对齐（后续由 S96 补齐）；其余 limits 未实现；/varz.cpu 仍 0；不是完整 1:1 |
 | S96 JetStream Nats-Expected-Last-Msg-Id 与无 reply Nats-Expected-Last-Subject-Sequence | `stream.go` lmsgId 随存储/跳过更新可空、启动从末条恢复；getExpectedLastMsgId 非空不等 10070 含实际 ID；expected-last-subject-sequence 无 reply 也拒绝 | `JsStream.last_msg_id` 创建/存储/跳过/file 快照持久化；`publish_config` 加 `last_msg_id`；`expected_rejection` 增加 10070；expected-last-subject-seq 用 `js_expected_u64_header` 且无 reply 也 return、仅 reply 非空发 10071 | `tests/websocket.rs` 62 集成（S96 id-1 seq1、expected id-1+id-2 seq2、错误 expected id-1 → 10070 id-2、expected id-2 无新 id seq3、再次错误 → 10070 空；无 reply expected-subject-seq 0（实际3）静默拒绝状态3/1/3、无 reply 期望3 接受 seq4，最终4/1/4；1 event 官方 async-nats typed + 无 reply 核心发布差分） | 1 event 全一致：ok/error 10070（id-2 与空 ID）、seq1/2/3/4、三阶段 state 3/3/4 | **部分对齐**：仅单账户 memory stream 普通带/无 reply 发布的 last-msg-id 与无 reply last-subject-sequence；未单独差分 purge/删除/file 重启/集群/sourced/mirror/atomic batch/trace、组合错误优先级、subject 扩展（后续由 S97 补齐）、incompatible-header 或畸形 header；其余 limits 未实现；/varz.cpu 仍 0；不是完整 1:1 |
 | S97 JetStream Nats-Expected-Last-Subject-Sequence-Subject 覆盖与 10193 | `stream.go JSExpectedLastSubjSeqSubj`；默认 subject、override 非空替换；`LoadLastSeq(seqSubj)` 未找到且 seq=0→fseq=0；mismatch 10071 实际 fseq；仅 override 无 sequence → 10193 | `State.js_last_sequence_for_subject_in_stream` 在当前 stream 内取精确 subject 最后 seq（缺失 0）；解析 expected 与 override；sequence 存在不等 → 10071 实际值；仅 override → 10193；无 reply 也拒绝、仅 reply 非空发 ack | `tests/websocket.rs` 63 集成（S97 a1 seq1、b1 seq2、a2 seq3；s97.a expected3+override s97.b → 10071 "wrong last sequence: 2"；expected2+override s97.b 接受 seq4；仅 override s97.a → 10193；expected1+override s97.c → 10071 "wrong last sequence: 0"；最终 messages4/first1/last4；1 event 官方 async-nats typed 差分） | 1 event 全一致：override 后实际 seq2/0 错误、覆盖匹配 seq4、10193 缺失 sequence 描述、state 4/1/4 | **部分对齐**：仅单账户 memory stream 普通带 reply 发布的覆盖与 10193；未覆盖 sourced/mirror/跨账户/集群/batch/file 重启/trace、无 reply 覆盖组合、畸形 header、incompatible-header 组合或其他 limits；/varz.cpu 仍 0；不是完整 1:1 |
+| S98 JetStream 入站状态行规范化 | `processInboundJetStreamMsg` 的 `removeHeaderStatusIfPresent`；prefix=`NATS/1.0` 且首个 CR>8 时删除状态文本；规范化后 len=12 返回 nil；在 ClientInfoHdr 与 maxMsgSize 前 | `js_headers_without_status`（Cow 借用/复制/None）先于 S94 `js_headers_without_request_info`；过滤链用于期望/rollup/max_msg_size/64KiB/discard/去重/`js_store_message`；核心 `publish_with_responders` 原始 headers | `tests/websocket.rs` 64 集成（S98 max_msg_size=24 allow_direct；raw HPUB `NATS/1.0 200 OK`+X-Keep 30B→23B 接受 seq1、核心 200/OK/X-Keep、DIRECT.GET X-Keep；仅状态行 header 规范化 nil 接受 seq2、核心 200/OK、存储无 X-Keep；state 2/1/2；1 event 官方 async-nats + raw HPUB 差分） | 1 event 全一致：first/second seq1/2、核心 status/description/X-Keep、存储 X-Keep/无 X-Keep、state 2/1/2 | **部分对齐**：仅单账户 memory stream raw HPUB `200 OK` 状态行、空 payload；未覆盖其他状态码/描述、畸形状态行、与 Nats-Request-Info 同时出现、sourced/mirror/跨账户/集群/batch/file 重启/trace 或完整系统 header 比较；其他 limits 未实现；/varz.cpu 仍 0；不是完整 1:1 |
 
 ## 逐场景证据索引
 
@@ -955,6 +956,15 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 
 
 | 要求 | 实现/证据 |
+### S98
+
+- 上游：`server/stream.go:processInboundJetStreamMsg` 在 `msgParts` 后调用 `removeHeaderStatusIfPresent(hdr)`；`server/client.go` 仅处理 `NATS/1.0` 前缀且首个 CR>8 的 header，删除 prefix 后至 CR 的状态文本，规范化后 len=12 返回 nil；核心订阅保留原始状态行；之后才做 ClientInfoHdr 去除与 maxMsgSize。
+- Rust：新增 `js_headers_without_status`（`Cow` 借用/复制/None，按同一前缀/CR 语义）；JetStream 分支先 `js_headers_without_status` 再 `js_headers_without_request_info`，过滤链结果用于期望/rollup/max_msg_size/64KiB/discard/去重/`js_store_message`；核心 `publish_with_responders` 仍用原始 headers。
+- 图与说明：[S98-jetstream-status-header-normalization.md](scenarios/S98-jetstream-status-header-normalization.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
+- 验证：新增 websocket `jetstream_status_header_normalization_matches_reference_nats_server`（S98 memory stream max_msg_size=24 allow_direct；raw HPUB `NATS/1.0 200 OK`+X-Keep 30B→23B 接受 seq1，核心 200/OK/X-Keep，DIRECT.GET X-Keep；仅状态行 header 规范化 nil 接受 seq2，核心 200/OK，存储无 X-Keep；最终 messages2/first1/last2；1 event 官方 async-nats DIRECT.GET/核心订阅差分）；lib 保持 75、WebSocket 63→64、总 501、ref 340/979（official 337 + raw3）、98 场景/490 图。
+- 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.463.0`（4,263,936 字节）；证据 `artifacts/verification/v0.463.0/native-windows/`。
+- 明确差异：仅单账户 memory stream raw HPUB `200 OK` 状态行、空 payload；未覆盖其他状态码/描述、畸形状态行、与 Nats-Request-Info 同时出现、sourced/mirror/跨账户/集群/batch/file 重启/trace 或完整系统 header 比较；其余 limits 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；`/varz.cpu` 仍 0；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
+
 ### v0.462.1（S43 动态统计测试稳定性补丁）
 
 - 变更：`tests/reference_differential.rs` 的 `run_s43_suite` 在两次 `raw.ack` 后调用 `wait_s43_ack_state` 轮询 `/jsz?consumers=1`，等待 `ack_floor` 达到期望（1/1、2/2）、`num_ack_pending=0`、`num_pending`（1、0）后再记录正式 observed event，消除官方异步 ACK 处理与 `/jsz` 快照竞态；生产代码未改动。
@@ -1257,9 +1267,9 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - 明确差异：只实现 CLIENT 策略；无 route/leaf/gateway 默认 retry、S70 时 `isSlowConsumer` 恢复日志（后续由 S80 补齐）、TLS 握手写超时短路、account slow stats、stall gate（default CLIENT plain psub 后续由 S75 补齐）、其他 listener 写超时；真实 socket 差分验证 retry 最终零进展关闭，有进展保持连接由确定性单测覆盖；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
 
 |---|---|
-| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.462.1`；`VERSION` 文件同步为 `0.462.1` |
+| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.463.0`；`VERSION` 文件同步为 `0.463.0` |
 | 上游目标版本 | `TARGET_NATS_VERSION="2.15.4"`，`INFO.version="2.15.4"` |
-| Git 标签 | `v0.462.1`（v0.1.0 至 v0.462.0 历史标签保留） |
+| Git 标签 | `v0.463.0`（v0.1.0 至 v0.462.1 历史标签保留） |
 | 变更记录 | [CHANGELOG.md](../CHANGELOG.md) |
 | 文档同步检查 | `scripts/check-version.sh` 校验 Cargo/VERSION/CHANGELOG/文档存在同一版本 |
 | 干净环境证据 | [verification.md](verification.md)；`artifacts/verification/v0.54.0/`；旧版本证据保留于各自版本目录 |
@@ -2640,4 +2650,4 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S76 图表补充（v0.441.0 no_fast_producer_stall）**：新增 [S76 no_fast_producer_stall](scenarios/S76-no-fast-producer-stall.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 75→76、图 375→380；真实新增 websocket 集成 1、lib 单测 1。
 - **S77 图表补充（v0.442.0 Stale Connection 统计）**：新增 [S77 Stale Connection 统计](scenarios/S77-stale-connection-stats.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 76→77、图 380→385；真实新增 websocket 集成 1。
 - **S78 图表补充（v0.443.0 默认等待模式的队列组 stall）**：新增 [S78 默认等待模式的队列组 stall 规划](scenarios/S78-queue-group-stall-planning.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 77→78、图 385→390；真实新增 websocket 集成 1。
-- **当前验证基线**：`nats-rs 0.462.1`；Rust 总 **500 passed / 0 failed**；参考差分 **339 passed / 0 failed，978 normalized events**（raw3 + official async-nats 336，S40–S325、S47–S97）；97 场景 / 485 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 52427725882 与标签 `v0.462.1` run 52427732816 均成功；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。
+- **当前验证基线**：`nats-rs 0.463.0`；Rust 总 **501 passed / 0 failed**；参考差分 **340 passed / 0 failed，979 normalized events**（raw3 + official async-nats 337，S40–S325、S47–S98）；98 场景 / 490 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI 记录在版本结果后补录；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。

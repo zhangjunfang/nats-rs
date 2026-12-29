@@ -9250,6 +9250,27 @@ fn js_header_value<'a>(headers: Option<&'a [u8]>, name: &str) -> Option<&'a str>
     None
 }
 
+/// Mirrors upstream `removeHeaderStatusIfPresent`: a non-empty status/description
+/// after `NATS/1.0` is removed from the JetStream inbound header copy. A header
+/// that becomes exactly the empty `NATS/1.0\r\n\r\n` line maps to `None`.
+fn js_headers_without_status<'a>(headers: Option<&'a [u8]>) -> Option<Cow<'a, [u8]>> {
+    let hdr = headers?;
+    let prefix = b"NATS/1.0";
+    let Some(cr) = hdr.iter().position(|byte| *byte == b'\r') else {
+        return Some(Cow::Borrowed(hdr));
+    };
+    if !hdr.starts_with(prefix) || cr <= prefix.len() {
+        return Some(Cow::Borrowed(hdr));
+    }
+    let mut normalized = Vec::with_capacity(hdr.len() - (cr - prefix.len()));
+    normalized.extend_from_slice(&hdr[..prefix.len()]);
+    normalized.extend_from_slice(&hdr[cr..]);
+    if normalized.len() == b"NATS/1.0\r\n\r\n".len() {
+        return None;
+    }
+    Some(Cow::Owned(normalized))
+}
+
 fn js_expected_u64_header(headers: Option<&[u8]>, name: &str) -> Option<u64> {
     let value = js_header_value(headers, name)?;
     if value.is_empty() {
@@ -9386,7 +9407,8 @@ fn publish_client_message(
     }
     if shared.config.jetstream {
         state.js_expire_for_subject(subject);
-        let js_headers = js_headers_without_request_info(headers);
+        let status_headers = js_headers_without_status(headers);
+        let js_headers = js_headers_without_request_info(status_headers.as_deref());
         let expected_subject_sequence =
             js_expected_u64_header(js_headers.as_deref(), "Nats-Expected-Last-Subject-Sequence");
         let sequence_subject_override = js_header_value(
