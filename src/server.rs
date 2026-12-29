@@ -4537,6 +4537,184 @@ fn js_stream_info(shared: &ServerShared, stream: &JsStream, include_created: boo
     value
 }
 
+fn js_stream_info_with_request(
+    shared: &ServerShared,
+    stream: &JsStream,
+    request: &JsStreamInfoRequest,
+) -> Value {
+    let mut value = js_stream_info(shared, stream, true);
+    if request.deleted_details {
+        let mut deleted = Vec::new();
+        if stream.first_seq > 0 && stream.last_seq >= stream.first_seq {
+            for seq in stream.first_seq..=stream.last_seq {
+                if !stream.messages.contains_key(&seq) {
+                    deleted.push(seq);
+                }
+            }
+        }
+        if !deleted.is_empty() {
+            value["state"]["deleted"] = serde_json::json!(deleted);
+        }
+    }
+    if let Some(filter) = request.subjects_filter.as_deref() {
+        let mut counts: BTreeMap<String, u64> = BTreeMap::new();
+        for message in stream.messages.values() {
+            if subject_matches_filter(&message.subject, filter) {
+                *counts.entry(message.subject.clone()).or_insert(0) += 1;
+            }
+        }
+        if !counts.is_empty() {
+            let total = counts.len();
+            let requested_offset = usize::try_from(request.offset.max(0)).unwrap_or(usize::MAX);
+            value["total"] = serde_json::json!(total);
+            value["offset"] = serde_json::json!(requested_offset);
+            value["limit"] = serde_json::json!(100_000usize);
+            let start = requested_offset.min(total);
+            let end = start.saturating_add(100_000).min(total);
+            if end > start {
+                let page: BTreeMap<&str, u64> = counts
+                    .iter()
+                    .skip(start)
+                    .take(end - start)
+                    .map(|(subject, count)| (subject.as_str(), *count))
+                    .collect();
+                value["state"]["subjects"] = serde_json::json!(page);
+            }
+        }
+    }
+    value
+}
+
+fn js_stream_info_error(code: i64, err_code: i64, description: &str) -> Vec<u8> {
+    serde_json::json!({
+        "type": "io.nats.jetstream.api.v1.stream_info_response",
+        "error": {
+            "code": code,
+            "err_code": err_code,
+            "description": description,
+        },
+        "total": 0,
+        "offset": 0,
+        "limit": 0,
+    })
+    .to_string()
+    .into_bytes()
+}
+
+#[derive(Default)]
+struct JsStreamInfoRequest {
+    offset: i64,
+    deleted_details: bool,
+    subjects_filter: Option<String>,
+}
+
+fn js_parse_stream_info_request(
+    payload: &[u8],
+    strict: bool,
+) -> Result<JsStreamInfoRequest, (i64, i64, String)> {
+    if !js_is_json_object_or_array(payload) {
+        return Ok(JsStreamInfoRequest::default());
+    }
+    let value: Value = match serde_json::from_slice(payload) {
+        Ok(value) => value,
+        Err(error) => {
+            let detail = if strict && error.is_eof() {
+                "unexpected EOF".to_owned()
+            } else {
+                js_go_json_syntax_error_detail(payload, &error)
+                    .unwrap_or_else(|| "invalid JSON".to_owned())
+            };
+            return Err((400, 10025, format!("invalid JSON: {detail}")));
+        }
+    };
+    if strict {
+        if let Ok(ordered) = serde_json::from_slice::<JsOrderedJsonObject>(payload) {
+            for (key, _) in ordered.0 {
+                if !["offset", "deleted_details", "subjects_filter"]
+                    .iter()
+                    .any(|known| key.eq_ignore_ascii_case(known))
+                {
+                    return Err((
+                        400,
+                        10025,
+                        format!("invalid JSON: json: unknown field \"{key}\""),
+                    ));
+                }
+            }
+        }
+    }
+    let Value::Object(map) = &value else {
+        return Err((
+            400,
+            10025,
+            format!(
+                "invalid JSON: json: cannot unmarshal {} into Go value of type server.JSApiStreamInfoRequest",
+                js_json_go_kind(&value)
+            ),
+        ));
+    };
+    let field = |name: &str| {
+        map.iter()
+            .find(|(key, _)| key.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value)
+    };
+    let offset = match field("offset") {
+        None | Some(Value::Null) => 0,
+        Some(Value::Number(number)) => number.as_i64().ok_or_else(|| {
+            (
+                400,
+                10025,
+                format!(
+                    "invalid JSON: json: cannot unmarshal number {number} into Go struct field JSApiStreamInfoRequest.offset of type int"
+                ),
+            )
+        })?,
+        Some(other) => {
+            return Err((
+                400,
+                10025,
+                format!(
+                    "invalid JSON: json: cannot unmarshal {} into Go struct field JSApiStreamInfoRequest.offset of type int",
+                    js_json_go_kind(other)
+                ),
+            ));
+        }
+    };
+    let deleted_details = match field("deleted_details") {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(value)) => *value,
+        Some(other) => {
+            return Err((
+                400,
+                10025,
+                format!(
+                    "invalid JSON: json: cannot unmarshal {} into Go struct field JSApiStreamInfoRequest.deleted_details of type bool",
+                    js_json_go_kind(other)
+                ),
+            ));
+        }
+    };
+    let subjects_filter = match field("subjects_filter") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(value)) => (!value.is_empty()).then(|| value.clone()),
+        Some(other) => {
+            return Err((
+                400,
+                10025,
+                format!(
+                    "invalid JSON: json: cannot unmarshal {} into Go struct field JSApiStreamInfoRequest.subjects_filter of type string",
+                    js_json_go_kind(other)
+                ),
+            ));
+        }
+    };
+    Ok(JsStreamInfoRequest {
+        offset,
+        deleted_details,
+        subjects_filter,
+    })
+}
+
 fn js_find_message<'a>(stream: &'a JsStream, request: &Value) -> Option<&'a JsMessage> {
     if let Some(next_subject) = request
         .get("next_by_subj")
@@ -7765,19 +7943,17 @@ fn handle_js_api(
         return Some(response.to_string().into_bytes());
     }
     if let Some(name) = rest.strip_prefix("STREAM.INFO.") {
+        let request = match js_parse_stream_info_request(payload, shared.config.jetstream_strict) {
+            Ok(request) => request,
+            Err((code, err_code, description)) => {
+                return Some(js_stream_info_error(code, err_code, &description));
+            }
+        };
         return Some(match state.js_streams.get(name) {
-            Some(stream) => js_stream_info(shared, stream, true)
+            Some(stream) => js_stream_info_with_request(shared, stream, &request)
                 .to_string()
                 .into_bytes(),
-            None => serde_json::json!({
-                "type": "io.nats.jetstream.api.v1.stream_info_response",
-                "error": {"code": 404, "err_code": 10059, "description": "stream not found"},
-                "total": 0,
-                "offset": 0,
-                "limit": 0,
-            })
-            .to_string()
-            .into_bytes(),
+            None => js_stream_info_error(404, 10059, "stream not found"),
         });
     }
     if let Some(name) = rest.strip_prefix("STREAM.DELETE.") {

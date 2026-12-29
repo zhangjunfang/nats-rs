@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.473.0] - 2026-12-29
+
+- **JetStream `STREAM.INFO` subjects_filter 分页与 deleted_details（S110）**：新增 `JsStreamInfoRequest`/`js_parse_stream_info_request`：仅 `{`/`[` 开头解析，空体/纯文本/null 默认；strict 未知字段、数组、截断、`offset` int/`deleted_details` bool/`subjects_filter` string 类型错误返回 400/10025，且解析先于 stream lookup。`js_stream_info_with_request` 对当前内存消息按 subject 聚合/过滤，设置 total、offset=max(offset,0)、limit=100000，按字典序切页；offset 超过 total 时响应保留请求值并省略 subjects；无匹配保持 total/offset/limit=0；`deleted_details=true` 扫描 first..last 缺失序列写入 `state.deleted`。
+- **验证**：新增 websocket 官方差分 `stream_info_subject_filter_deleted_details_matches_reference_nats_server`（S110 memory stream 发布 a/a/b/a/c、删除 seq2；typed `info_with_subjects` 得到 a2/b1/c1；34 个原始请求覆盖默认/filter/offset/deleted/错误/缺失 stream；1 event 与官方一致，不比较 config/created/ts）；既有 JetStream 20 项回归通过。lib 保持 76、WebSocket 75→76、总 Rust **514 passed / 0 failed**；参考差分 **352 passed / 0 failed，991 normalized events**（official async-nats 349 + raw3，S40–S325、S47–S110）；110 场景 / 550 图。证据 `artifacts/verification/v0.473.0/native-windows/`。本机 fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.473.0`（4,350,976 字节）。
+- **边界**：仅单账户 memory stream；未覆盖 file store、集群/复制/leader/offline、镜像/source、跨账户、subject delete markers、真实 file 索引/恢复、TTL/删除/清理竞态、超过 100000 subjects 多页、strict=false 官方差分、API level 412、完整 StreamInfo mirror/sources/alternates；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.472.0] - 2026-12-29
 
 - **JetStream `DIRECT.GET` 请求校验、`no_hdr` 与状态优先级（S109）**：新增 `JsDirectGetRequest`/`js_parse_direct_get_payload`/`js_parse_direct_get_request`，对齐上游 `processDirectGetRequest`、`processDirectGetLastBySubjectRequest` 与 `getDirectRequest`：无后缀空体/无选择器返回 `408 Empty Request`，坏 JSON/字段类型错误返回 `408 Malformed Request`，选择器冲突返回 `408 Bad Request`；按 subject 后缀的空体/{}/null 有效，携带 last_by_subj/next_by_subj/seq/batch/start_time/multi_last/up_to_seq/up_to_time 等返回 `408 Bad Request`；未知字段忽略；`no_hdr=true` 省略全部 headers 与原消息 headers。缺失 stream 由 404 改为 503 No Responders；`js_find_message` 忽略显式 seq 0 与空 next_by_subj，修复 `last_by_subj` 被误判 404。

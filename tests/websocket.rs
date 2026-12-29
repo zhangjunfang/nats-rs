@@ -11759,6 +11759,53 @@ async fn s109_direct_get_outcome(
     }
 }
 
+async fn s110_stream_info_outcome(
+    client: &async_nats::Client,
+    subject: &str,
+    payload: &str,
+) -> Value {
+    match tokio::time::timeout(
+        Duration::from_secs(3),
+        client.request(
+            subject.to_owned(),
+            Bytes::copy_from_slice(payload.as_bytes()),
+        ),
+    )
+    .await
+    {
+        Err(_) => json!({"timeout": true}),
+        Ok(Err(error)) => json!({"request_error": error.kind().to_string()}),
+        Ok(Ok(message)) => {
+            let value: Value = serde_json::from_slice(&message.payload).unwrap_or(Value::Null);
+            if value.get("error").is_some() {
+                json!({
+                    "type": value["type"],
+                    "error": value["error"],
+                    "total": value["total"],
+                    "offset": value["offset"],
+                    "limit": value["limit"],
+                })
+            } else {
+                json!({
+                    "type": value["type"],
+                    "total": value["total"],
+                    "offset": value["offset"],
+                    "limit": value["limit"],
+                    "state": {
+                        "messages": value["state"]["messages"],
+                        "first_seq": value["state"]["first_seq"],
+                        "last_seq": value["state"]["last_seq"],
+                        "num_subjects": value["state"]["num_subjects"],
+                        "num_deleted": value["state"]["num_deleted"],
+                        "subjects": value["state"]["subjects"],
+                        "deleted": value["state"]["deleted"],
+                    },
+                })
+            }
+        }
+    }
+}
+
 async fn s95_expected_headers_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let _ = monitor_port;
     let client = async_nats::ConnectOptions::new()
@@ -15999,6 +16046,419 @@ async fn direct_get_request_validation_matches_reference_nats_server() {
         );
     } else {
         eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S109 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+async fn s110_stream_info_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let _ = monitor_port;
+    let client = async_nats::ConnectOptions::new()
+        .name("s110-stream-info")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S110 client connects");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "S110".to_owned(),
+            subjects: vec!["s110.>".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S110 create stream");
+    for (subject, payload) in [
+        ("s110.a", "a-one"),
+        ("s110.a", "a-two"),
+        ("s110.b", "b-one"),
+        ("s110.a", "a-three"),
+        ("s110.c", "c-one"),
+    ] {
+        client
+            .publish(subject, Bytes::copy_from_slice(payload.as_bytes()))
+            .await
+            .expect("official async-nats S110 publish");
+    }
+    client
+        .flush()
+        .await
+        .expect("official async-nats S110 flush");
+    stream
+        .delete_message(2)
+        .await
+        .expect("official async-nats S110 delete seq2");
+
+    let mut typed_subjects = BTreeMap::new();
+    let mut subjects = stream
+        .info_with_subjects("s110.>")
+        .await
+        .expect("official async-nats S110 info_with_subjects");
+    while let Some((subject, count)) = subjects
+        .try_next()
+        .await
+        .expect("official async-nats S110 typed subjects page")
+    {
+        typed_subjects.insert(subject, count);
+    }
+
+    let info = "$JS.API.STREAM.INFO.S110";
+    let missing = "$JS.API.STREAM.INFO.S110MISSING";
+    let cases = [
+        ("default_empty", info, ""),
+        ("default_empty_object", info, "{}"),
+        ("default_non_json", info, "not-json"),
+        ("default_offset_only", info, r#"{"offset":1}"#),
+        ("filter_a", info, r#"{"subjects_filter":"s110.a"}"#),
+        ("filter_all", info, r#"{"subjects_filter":"s110.>"}"#),
+        ("filter_star", info, r#"{"subjects_filter":"s110.*"}"#),
+        ("filter_none", info, r#"{"subjects_filter":"s110.nope"}"#),
+        (
+            "filter_wildcard_no_match",
+            info,
+            r#"{"subjects_filter":"s110.a.>"}"#,
+        ),
+        (
+            "filter_a_offset1",
+            info,
+            r#"{"subjects_filter":"s110.a","offset":1}"#,
+        ),
+        (
+            "filter_all_offset1",
+            info,
+            r#"{"subjects_filter":"s110.>","offset":1}"#,
+        ),
+        (
+            "filter_all_offset2",
+            info,
+            r#"{"subjects_filter":"s110.>","offset":2}"#,
+        ),
+        (
+            "filter_all_offset10",
+            info,
+            r#"{"subjects_filter":"s110.>","offset":10}"#,
+        ),
+        (
+            "filter_all_offset_negative",
+            info,
+            r#"{"subjects_filter":"s110.>","offset":-1}"#,
+        ),
+        ("filter_empty", info, r#"{"subjects_filter":""}"#),
+        ("filter_null", info, r#"{"subjects_filter":null}"#),
+        (
+            "filter_empty_offset1",
+            info,
+            r#"{"subjects_filter":"","offset":1}"#,
+        ),
+        ("deleted_true", info, r#"{"deleted_details":true}"#),
+        ("deleted_false", info, r#"{"deleted_details":false}"#),
+        (
+            "deleted_filter_offset1",
+            info,
+            r#"{"deleted_details":true,"subjects_filter":"s110.>","offset":1}"#,
+        ),
+        (
+            "deleted_filter_a",
+            info,
+            r#"{"deleted_details":true,"subjects_filter":"s110.a"}"#,
+        ),
+        ("mixed_case_filter", info, r#"{"Subjects_Filter":"s110.a"}"#),
+        (
+            "unknown_strict",
+            info,
+            r#"{"subjects_filter":"s110.a","unknown":true}"#,
+        ),
+        ("offset_string", info, r#"{"offset":"1"}"#),
+        ("offset_fraction", info, r#"{"offset":1.5}"#),
+        ("offset_overflow", info, r#"{"offset":9223372036854775808}"#),
+        ("deleted_string", info, r#"{"deleted_details":"true"}"#),
+        ("filter_number", info, r#"{"subjects_filter":1}"#),
+        ("array", info, "[]"),
+        ("truncated", info, "{"),
+        ("missing_bad_json", missing, "{"),
+        ("missing_unknown", missing, r#"{"unknown":true}"#),
+        ("missing_type", missing, r#"{"offset":"1"}"#),
+        ("missing_empty_object", missing, "{}"),
+    ];
+    let mut outcomes = serde_json::Map::new();
+    for (name, subject, payload) in cases {
+        outcomes.insert(
+            name.to_owned(),
+            s110_stream_info_outcome(&client, subject, payload).await,
+        );
+    }
+    vec![json!({
+        "typed_subjects": typed_subjects,
+        "requests": Value::Object(outcomes),
+    })]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stream_info_subject_filter_deleted_details_matches_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-stream-info-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S110 stream info server");
+    let candidate_events = s110_stream_info_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    let event = &candidate_events[0];
+    let requests = &event["requests"];
+    assert_eq!(
+        event["typed_subjects"],
+        json!({"s110.a": 2, "s110.b": 1, "s110.c": 1})
+    );
+    for field in [
+        "default_empty",
+        "default_empty_object",
+        "default_non_json",
+        "default_offset_only",
+    ] {
+        assert_eq!(requests[field]["total"], json!(0), "S110 {field}");
+        assert_eq!(requests[field]["offset"], json!(0), "S110 {field}");
+        assert_eq!(requests[field]["limit"], json!(0), "S110 {field}");
+        assert_eq!(
+            requests[field]["state"]["messages"],
+            json!(4),
+            "S110 {field}"
+        );
+        assert_eq!(
+            requests[field]["state"]["first_seq"],
+            json!(1),
+            "S110 {field}"
+        );
+        assert_eq!(
+            requests[field]["state"]["last_seq"],
+            json!(5),
+            "S110 {field}"
+        );
+        assert!(
+            requests[field]["state"]["subjects"].is_null(),
+            "S110 {field}"
+        );
+        assert!(
+            requests[field]["state"]["deleted"].is_null(),
+            "S110 {field}"
+        );
+    }
+    let all_subjects = json!({"s110.a": 2, "s110.b": 1, "s110.c": 1});
+    for field in ["filter_all", "filter_star"] {
+        assert_eq!(requests[field]["total"], json!(3), "S110 {field}");
+        assert_eq!(requests[field]["offset"], json!(0), "S110 {field}");
+        assert_eq!(requests[field]["limit"], json!(100000), "S110 {field}");
+        assert_eq!(
+            requests[field]["state"]["subjects"], all_subjects,
+            "S110 {field}"
+        );
+        assert!(
+            requests[field]["state"]["deleted"].is_null(),
+            "S110 {field}"
+        );
+    }
+    for field in ["filter_none", "filter_wildcard_no_match"] {
+        assert_eq!(requests[field]["total"], json!(0), "S110 {field}");
+        assert_eq!(requests[field]["limit"], json!(0), "S110 {field}");
+        assert!(
+            requests[field]["state"]["subjects"].is_null(),
+            "S110 {field}"
+        );
+    }
+    for field in ["filter_a", "mixed_case_filter"] {
+        assert_eq!(requests[field]["total"], json!(1), "S110 {field}");
+        assert_eq!(requests[field]["offset"], json!(0), "S110 {field}");
+        assert_eq!(requests[field]["limit"], json!(100000), "S110 {field}");
+        assert_eq!(
+            requests[field]["state"]["subjects"],
+            json!({"s110.a": 2}),
+            "S110 {field}"
+        );
+    }
+    assert!(requests["filter_a_offset1"]["state"]["subjects"].is_null());
+    assert_eq!(requests["filter_a_offset1"]["offset"], json!(1));
+    assert_eq!(
+        requests["filter_all_offset1"]["state"]["subjects"],
+        json!({"s110.b": 1, "s110.c": 1})
+    );
+    assert_eq!(requests["filter_all_offset1"]["offset"], json!(1));
+    assert_eq!(
+        requests["filter_all_offset2"]["state"]["subjects"],
+        json!({"s110.c": 1})
+    );
+    assert_eq!(requests["filter_all_offset10"]["total"], json!(3));
+    assert_eq!(requests["filter_all_offset10"]["offset"], json!(10));
+    assert_eq!(requests["filter_all_offset10"]["limit"], json!(100000));
+    assert!(requests["filter_all_offset10"]["state"]["subjects"].is_null());
+    assert_eq!(requests["filter_all_offset_negative"]["offset"], json!(0));
+    assert_eq!(
+        requests["filter_all_offset_negative"]["state"]["subjects"],
+        all_subjects
+    );
+    for field in ["filter_empty", "filter_null", "filter_empty_offset1"] {
+        assert_eq!(requests[field]["total"], json!(0), "S110 {field}");
+        assert_eq!(requests[field]["offset"], json!(0), "S110 {field}");
+        assert_eq!(requests[field]["limit"], json!(0), "S110 {field}");
+        assert!(
+            requests[field]["state"]["subjects"].is_null(),
+            "S110 {field}"
+        );
+    }
+    assert_eq!(
+        requests["deleted_true"]["state"]["deleted"],
+        json!([2]),
+        "S110 deleted_true"
+    );
+    assert_eq!(requests["deleted_true"]["total"], json!(0));
+    assert!(requests["deleted_true"]["state"]["subjects"].is_null());
+    assert!(requests["deleted_false"]["state"]["deleted"].is_null());
+    assert_eq!(
+        requests["deleted_filter_offset1"]["state"]["deleted"],
+        json!([2])
+    );
+    assert_eq!(
+        requests["deleted_filter_offset1"]["state"]["subjects"],
+        json!({"s110.b": 1, "s110.c": 1})
+    );
+    assert_eq!(requests["deleted_filter_offset1"]["offset"], json!(1));
+    assert_eq!(requests["deleted_filter_a"]["state"]["deleted"], json!([2]));
+    assert_eq!(
+        requests["deleted_filter_a"]["state"]["subjects"],
+        json!({"s110.a": 2})
+    );
+    for (field, description) in [
+        (
+            "unknown_strict",
+            "invalid JSON: json: unknown field \"unknown\"",
+        ),
+        (
+            "offset_string",
+            "invalid JSON: json: cannot unmarshal string into Go struct field JSApiStreamInfoRequest.offset of type int",
+        ),
+        (
+            "offset_fraction",
+            "invalid JSON: json: cannot unmarshal number 1.5 into Go struct field JSApiStreamInfoRequest.offset of type int",
+        ),
+        (
+            "offset_overflow",
+            "invalid JSON: json: cannot unmarshal number 9223372036854775808 into Go struct field JSApiStreamInfoRequest.offset of type int",
+        ),
+        (
+            "deleted_string",
+            "invalid JSON: json: cannot unmarshal string into Go struct field JSApiStreamInfoRequest.deleted_details of type bool",
+        ),
+        (
+            "filter_number",
+            "invalid JSON: json: cannot unmarshal number into Go struct field JSApiStreamInfoRequest.subjects_filter of type string",
+        ),
+        (
+            "array",
+            "invalid JSON: json: cannot unmarshal array into Go value of type server.JSApiStreamInfoRequest",
+        ),
+        ("truncated", "invalid JSON: unexpected EOF"),
+        ("missing_bad_json", "invalid JSON: unexpected EOF"),
+        (
+            "missing_unknown",
+            "invalid JSON: json: unknown field \"unknown\"",
+        ),
+        (
+            "missing_type",
+            "invalid JSON: json: cannot unmarshal string into Go struct field JSApiStreamInfoRequest.offset of type int",
+        ),
+    ] {
+        assert_eq!(
+            requests[field]["type"],
+            json!("io.nats.jetstream.api.v1.stream_info_response"),
+            "S110 {field}"
+        );
+        assert_eq!(requests[field]["error"]["code"], json!(400), "S110 {field}");
+        assert_eq!(
+            requests[field]["error"]["err_code"],
+            json!(10025),
+            "S110 {field}"
+        );
+        assert_eq!(
+            requests[field]["error"]["description"],
+            json!(description),
+            "S110 {field}"
+        );
+        assert_eq!(requests[field]["total"], json!(0), "S110 {field}");
+        assert_eq!(requests[field]["offset"], json!(0), "S110 {field}");
+        assert_eq!(requests[field]["limit"], json!(0), "S110 {field}");
+    }
+    assert_eq!(
+        requests["missing_empty_object"]["error"],
+        json!({"code": 404, "err_code": 10059, "description": "stream not found"})
+    );
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S110");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s110_stream_info_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate STREAM.INFO subjects/deleted details differ from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S110 reference diff");
     }
     drop(reference_servers);
     let _ = std::fs::remove_dir_all(&root);

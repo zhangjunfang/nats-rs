@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.472.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.473.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -183,6 +183,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 | S105 JetStream `STREAM.PURGE` 请求/零值 | `jsStreamPurgeRequest`、isJSONObjectOrArray、strict 解码、seq+keep 10003、seq/keep/filter 零值等价未设置、非 JSON 全量 purge、错误响应 purged:0 | `JsStreamPurgeRequest` + `js_parse_stream_purge_request`/`js_is_json_object_or_array`；非 JSON None；strict 未知字段/类型/数组/截断；冲突；零值归一化；先解析后 stream/sealed/deny；`js_stream_purge_error` 含 purged:0 | `tests/websocket.rs` 71 集成（seq+keep 10003；unknown/类型/数组/截断 10025；状态 5/1/5；seq:0/keep:0/空 filter/非 JSON 清理；typed sequence20；1 event） | 1 event 全一致：错误码/描述/purged:0、清理数量、first/last seq | **部分对齐**：仅单账户 memory stream PURGE；未覆盖 file/集群/跨账户/trace/atomic/batch、真实 file 索引/冷热分区、strict=false 官方差分、filter 通配符/无效 subject、seq 超 last_seq compact 边界、consumer filter/pending 全字段、rate reservation、subject marker、部分失败与错误 purged 非零；其他 limits 未实现；/varz.cpu 仍 0；不是完整 1:1 |
 | S106 JetStream `STREAM.NAMES`/`STREAM.LIST` 分页与过滤 | `jsStreamNamesRequest`/`jsStreamListRequest`、strict 解码、offset int/subject string、负数归零与超界夹取、SubjectsCollide、1024/256 上限、错误响应分页字段 | `JsStreamPageRequest` + `js_parse_stream_page_request`/`js_stream_page_error`；非 JSON 默认分页；strict 未知字段/类型/数组/截断；两 API subject filter + `js_filters_overlap`；offset 夹取；streams null/[] 形状 | `tests/websocket.rs` 72 集成（创建 A/B/C；typed stream_names；NAMES/LIST exact/wildcard filter、offset1/10/-1、not-json、strict 错误；1 event） | 1 event 全一致：typed 名称、过滤/分页/limit、offset 夹取、错误码/描述/响应形状 | **部分对齐**：仅单账户 memory Streams NAMES/LIST；未覆盖 file/集群/跨账户/trace/atomic/batch、真实 scatter/gather/offline/missing、strict=false 官方差分、超过 1024/256 大分页、真实 StreamInfo 全字段与 ts、无 subjects 名称回退碰撞、LIST offline/missing、STREAM.INFO deleted_details/subjects_filter/分页；其他 limits 未实现；/varz.cpu 仍 0；不是完整 1:1 |
 | S107 JetStream `CONSUMER.NAMES`/`CONSUMER.LIST` 分页/顺序 | `jsConsumerNamesRequest`/`jsConsumerListRequest`、JSApiConsumersRequest{Offset int}、strict 解码、解析先于 lookup、负数归零/超界夹取、1024/256、错误 consumers[] | `JsConsumerPageRequest` + `js_parse_consumer_page_request`/`js_consumer_page_error`；先解析后查 stream；非 JSON 默认分页；strict 未知字段/类型/数组/截断；offset 夹取；错误统一 shape | `tests/websocket.rs` 73 集成（S107 与 C1/C2/C3；typed consumer_names；NAMES/LIST offset1/10/-1/not-json；strict 错误；missing stream 坏 JSON 10025 与 {} 404；1 event） | 1 event 全一致：typed 名称、分页/limit、offset 夹取、解析顺序、错误码/描述/响应形状 | **部分对齐**：仅单账户 memory stream CONSUMER.NAMES/LIST；未覆盖 file/集群/跨账户/trace/atomic/batch、真实 scatter/gather/offline/missing、strict=false 官方差分、超过 1024/256 大分页、完整 ConsumerInfo 字段与 ts、ephemeral/内部 consumer 可见性、LIST offline/missing、consumer 并发/排序竞态；其他 limits 未实现；/varz.cpu 仍 0；不是完整 1:1 |
+| S110 JetStream `STREAM.INFO` subjects_filter/deleted_details | `jsStreamInfoRequest`、`JSApiStreamInfoRequest`、`isJSONObjectOrArray`、strict unmarshal、parse-before-lookup；`deleted_details` 缺失序列；`subjects_filter` SubjectsTotals/过滤/offset=max(0)/limit100000/字典序分页、超界保留 offset、无匹配保持零 | `JsStreamInfoRequest`/`js_parse_stream_info_request`；`js_stream_info_with_request`；BTreeMap 计数/过滤/分页；`state.deleted` 推导；新增 websocket 差分与 typed `info_with_subjects` | `tests/websocket.rs` 76 集成（S110 a/a/b/a/c、删除 seq2；typed a2/b1/c1；34 原始请求覆盖默认/filter/offset/deleted 与错误；1 event） | 1 event 全一致：type/total/offset/limit/state 子集、subjects/deleted、10025 与 404 | **部分对齐**：仅单账户 memory stream；未覆盖 file/集群/镜像/source/跨账户/subject marker/真实 file 索引恢复/TTL 删除清理竞态/超过 100000 多页/strict=false/412/完整 StreamInfo 字段；其他 limits 未实现；/varz.cpu 仍 0；不是完整 1:1 |
 | S109 JetStream `DIRECT.GET` 请求校验/no_hdr/状态优先级 | `processDirectGetRequest`/`processDirectGetLastBySubjectRequest`/`getDirectRequest`、`JSApiMsgGetRequest`：无后缀空体/无选择器 408 Empty、坏 JSON/类型 408 Malformed、选择器冲突 408 Bad；后缀空体有效且禁止 seq/batch/start_time/multi_last/up_to_* 等；未知字段忽略；`no_hdr` 仅 payload；stream 缺失/禁用 503 | `JsDirectGetRequest`/`js_parse_direct_get_payload`/`js_parse_direct_get_request`；缺失 stream 404→503；单消息 no_hdr 省略 headers；`js_find_message` 忽略 seq0/空 next；新增 websocket 差分与既有单测回归 | `tests/websocket.rs` 75 集成（S109/S109ND；a/b/a/header/disabled；54 请求覆盖 Empty/Malformed/Bad/成功/no_hdr/缺失禁用；1 event，排除 Nats-Time-Stamp） | 1 event 全一致：54 请求 status/description/payload/headers、no_hdr、missing/disabled no responders | **部分对齐**：仅单账户 memory stream 单消息 DIRECT.GET；未实现 batch/multi_last/start_time/up_to_seq/up_to_time/max_bytes EOB 多消息；未覆盖 file/集群/leaf/gateway/镜像/412/TTL/计数器/并发；其他 limits 未实现；/varz.cpu 仍 0；不是完整 1:1 |
 | S108 JetStream 三 API 空请求校验 | `isEmptyRequest`：空体/精确 `{}`/空对象；无效 JSON/非空对象/数组/null/字符串/空白非空；STREAM.DELETE、CONSUMER.INFO/DELETE 在 lookup 前返回 400/10038 及对应 response type | `js_is_empty_request` 同判定；三 handler 在查找/删除前检查；错误 type 对应 stream_delete/consumer_info/consumer_delete；空请求路径保持原成功语义 | `tests/websocket.rs` 74 集成（三 API 对 x/非空对象/数组/null/空格 10038；空体/{}/空白空对象成功；资源未误删并随后成功删除；1 event） | 1 event 全一致：10038/描述/response type、info 成功摘要、delete/stream delete success、DELETE 后 consumers[] | **部分对齐**：仅单账户 memory stream 三 API；未覆盖 file/集群/跨账户/trace/atomic/batch、真实 scatter/gather、集群 proposal、consumer 类型/过滤差异、consumer info 全字段、其他潜在空请求 endpoint、极大 JSON/无效 UTF-8/深层嵌套；其他 limits 未实现；/varz.cpu 仍 0；不是完整 1:1 |
 
@@ -967,6 +968,15 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 
 
 | 要求 | 实现/证据 |
+### S110
+
+- 上游：`jsStreamInfoRequest`/`JSApiStreamInfoRequest`/`isJSONObjectOrArray`/`s.unmarshalRequest`：仅 `{`/`[` 开头解析，空体/纯文本/null 默认；strict 10025 先于 lookup；`deleted_details` 在 first..last 缺失序列写入 `state.deleted`；`subjects_filter` 聚合当前消息、过滤、total/offset=max(offset,0)/limit=100000、字典序切页、超界保留请求 offset、无匹配保持零。
+- Rust：新增 `JsStreamInfoRequest`/`js_parse_stream_info_request`；`js_stream_info_with_request`；BTreeMap 计数与分页；`state.deleted` 扫描；新增 websocket 差分与 typed `info_with_subjects`。
+- 图与说明：[S110-jetstream-stream-info-subjects-and-deleted.md](scenarios/S110-jetstream-stream-info-subjects-and-deleted.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
+- 验证：新增 websocket `stream_info_subject_filter_deleted_details_matches_reference_nats_server`（typed + 34 原始请求；1 event 与官方一致）；既有 JetStream 20 项回归通过；lib 76、WebSocket 75→76、总 514、ref 352/991（official 349 + raw3）、110 场景/550 图。
+- 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.473.0`（4,350,976 字节）；证据 `artifacts/verification/v0.473.0/native-windows/`。
+- 明确差异：仅单账户 memory stream；未覆盖 file store、集群/复制/leader/offline、镜像/source、跨账户、subject delete markers、真实 file 索引/恢复、TTL/删除/清理竞态、超过 100000 subjects 多页、strict=false 官方差分、API level 412、完整 StreamInfo mirror/sources/alternates；其余 limits 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；`/varz.cpu` 仍 0；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
+
 ### S109
 
 - 上游：`stream.go` 的 `subscribeToDirect`/`processDirectGetRequest`/`processDirectGetLastBySubjectRequest`/`getDirectRequest`、`jetstream_api.go` 的 `JSApiMsgGetRequest`：仅 allow_direct stream 注册订阅，缺失/禁用核心 503；无后缀空体/无选择器 408 Empty Request、坏 JSON/字段类型 408 Malformed Request、选择器冲突 408 Bad Request；后缀空体有效且 last_by_subj/next_by_subj/seq/batch/start_time/multi_last/up_to_seq/up_to_time 禁用；未知字段忽略；no_hdr 仅 payload。
@@ -1389,9 +1399,9 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - 明确差异：只实现 CLIENT 策略；无 route/leaf/gateway 默认 retry、S70 时 `isSlowConsumer` 恢复日志（后续由 S80 补齐）、TLS 握手写超时短路、account slow stats、stall gate（default CLIENT plain psub 后续由 S75 补齐）、其他 listener 写超时；真实 socket 差分验证 retry 最终零进展关闭，有进展保持连接由确定性单测覆盖；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
 
 |---|---|
-| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.472.0`；`VERSION` 文件同步为 `0.472.0` |
+| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.473.0`；`VERSION` 文件同步为 `0.473.0` |
 | 上游目标版本 | `TARGET_NATS_VERSION="2.15.4"`，`INFO.version="2.15.4"` |
-| Git 标签 | `v0.472.0`（v0.1.0 至 v0.471.1 历史标签保留） |
+| Git 标签 | `v0.473.0`（v0.1.0 至 v0.472.0 历史标签保留） |
 | 变更记录 | [CHANGELOG.md](../CHANGELOG.md) |
 | 文档同步检查 | `scripts/check-version.sh` 校验 Cargo/VERSION/CHANGELOG/文档存在同一版本 |
 | 干净环境证据 | [verification.md](verification.md)；`artifacts/verification/v0.54.0/`；旧版本证据保留于各自版本目录 |
@@ -2772,4 +2782,4 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S76 图表补充（v0.441.0 no_fast_producer_stall）**：新增 [S76 no_fast_producer_stall](scenarios/S76-no-fast-producer-stall.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 75→76、图 375→380；真实新增 websocket 集成 1、lib 单测 1。
 - **S77 图表补充（v0.442.0 Stale Connection 统计）**：新增 [S77 Stale Connection 统计](scenarios/S77-stale-connection-stats.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 76→77、图 380→385；真实新增 websocket 集成 1。
 - **S78 图表补充（v0.443.0 默认等待模式的队列组 stall）**：新增 [S78 默认等待模式的队列组 stall 规划](scenarios/S78-queue-group-stall-planning.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 77→78、图 385→390；真实新增 websocket 集成 1。
-- **当前验证基线**：`nats-rs 0.472.0`；Rust 总 **513 passed / 0 failed**；参考差分 **351 passed / 0 failed，990 normalized events**（raw3 + official async-nats 348，S40–S325、S47–S109）；109 场景 / 545 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 52490221870 与标签 `v0.471.1` run 52490232910 均成功；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。
+- **当前验证基线**：`nats-rs 0.473.0`；Rust 总 **514 passed / 0 failed**；参考差分 **352 passed / 0 failed，991 normalized events**（raw3 + official async-nats 349，S40–S325、S47–S110）；110 场景 / 550 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 52490221870 与标签 `v0.471.1` run 52490232910 均成功；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。
