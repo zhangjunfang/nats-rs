@@ -9,6 +9,7 @@
 - **已实现**：新增 `JsStreamPageRequest`、`js_parse_stream_page_request(payload, strict, is_names)`、`js_stream_page_error`：仅 `{`/`[` 开头请求解析；非 JSON/空体默认 offset0 无 filter；strict 未知字段/EOF/offset int/subject string/数组 10025（按 API 结构体文案）；offset 负数归零，两 API 夹到 total；两 API 均支持 subject filter 并用 `js_filters_overlap` 判断 SubjectsCollide；错误响应保留 total/offset/limit0 与 streams null/[]。
 - **验证**：新增 websocket 官方差分 `stream_names_list_validation_matches_reference_nats_server`（创建 A/B/C；typed stream_names；NAMES/LIST exact/wildcard filter、offset1/10/-1、not-json、strict 错误；1 event 与官方一致）；lib 76、WebSocket 71→72、总 510、ref 348/987（official async-nats 345 + raw3）、106 场景/530 图。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.470.0`（4,319,744 字节）。
+- **托管CI**：`main` run 52477958212、标签 `v0.470.0` run 52477967638 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
 - **仍未达到 1.0**：仅单账户 memory Streams NAMES/LIST；未覆盖 file store、集群复制、跨账户、trace/atomic/batch、真实 scatter/gather/offline/missing、strict=false 官方差分、超过 1024/256 大分页、真实 StreamInfo 全字段与 ts、无 subjects 的名称回退碰撞、LIST offline/missing、STREAM.INFO deleted_details/subjects_filter/分页；其余 limits 与其他 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.469.0 状态更新：JetStream `STREAM.PURGE` 严格请求校验与零值归一化（S105）
