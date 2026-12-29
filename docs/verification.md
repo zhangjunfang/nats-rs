@@ -10,6 +10,7 @@
 - 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s130-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
 - 结果：库单元 76、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 91、main 0；总 **529 passed / 0 failed**；参考差分 **367 passed / 0 failed，1013 normalized events**（official async-nats 364 + raw3，S40–S325、S47–S125）。
 - 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.488.0`（4,412,416 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 托管CI核验：原生 Windows `main` run 52614708090、标签 `v0.488.0` run 52614719248 均 `completed successfully`（无 WSL/Kiri）。
 - 边界：仅 flow_control 配置默认值/校验/ACK 主题抑制/AckWait=0 无重投递；FC 响应头 `Nats-Last-Consumer`/`Nats-Last-Stream` 驱动 AckAll、pending 达 max_ack_pending 触发 FC、EOS/心跳触发 FC 与工作队列保留语义未实现；pedantic 仅作用于 flow_control 默认值；未覆盖 backoff 正常运行、动态更新/重载、删除 reset 定时器、多消费者、file store、集群/leaf/gateway/API 412、多账户/tier、mirror/source、并发；其余缺口未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.487.0（JetStream flow control v2 空 domain 与错误 fcid，S124）

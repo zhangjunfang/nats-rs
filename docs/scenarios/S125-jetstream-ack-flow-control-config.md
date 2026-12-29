@@ -164,6 +164,7 @@ sequenceDiagram
   `delivered=2`、`num_redelivered=0`；再等待 300ms 无额外 delivery，
   信息不变。
 - **1 个 normalized event** 与官方 nats-server v2.15.4 全部一致。
+- **托管CI核验**：原生 Windows `main` run 52614708090、标签 `v0.488.0` run 52614719248 均 `completed successfully`（无 WSL/Kiri）。
 
 ## 7. 边界
 

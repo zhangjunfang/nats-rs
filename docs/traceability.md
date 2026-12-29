@@ -990,6 +990,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - 图与说明：[S125-jetstream-ack-flow-control-config.md](scenarios/S125-jetstream-ack-flow-control-config.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
 - 验证：1 event 与官方一致；lib 76、WebSocket 90→91、总 529、ref 367/1013（official 364 + raw3）、125 场景/625 图。
 - 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.488.0`（4,412,416 字节）；证据 `artifacts/verification/v0.488.0/native-windows/`。
+- 托管CI：原生 Windows `main` run 52614708090、标签 `v0.488.0` run 52614719248 均 completed successfully（无 WSL/Kiri）。
 - 明确差异：仅 flow_control 配置默认值/校验/ACK 主题抑制/AckWait=0 无重投递；FC 响应头 `Nats-Last-Consumer`/`Nats-Last-Stream` 驱动 AckAll、pending 达 max_ack_pending 触发 FC、EOS/心跳触发 FC 与工作队列保留语义未实现；pedantic 仅作用于 flow_control 默认值；未覆盖 backoff 正常运行、动态更新/重载、删除 reset 定时器、多消费者、file store、集群/leaf/gateway/API 412、多账户/tier、mirror/source、并发；其他 limits 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；`/varz.cpu` 仍 0；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
 
 ### S124
