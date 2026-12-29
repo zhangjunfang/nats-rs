@@ -1,8 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-30（Asia/Shanghai）
-评估基线：`nats-rs v0.488.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.489.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.489.0 状态更新：JetStream ack_policy=flow_control FC 响应头 AckAll 与 pending 触发 FC（S126）
+
+- **实现**：`publish_client_message` 将 headers 传入 `js_flow_control(state, subject, headers)`；解析 `Nats-Last-Consumer`/`Nats-Last-Stream`，fcid 匹配时先更新窗口；`js_flow_control_ack_all` 对齐上游 AckAll（floor=(pending[sseq].consumer_seq 或 ldseq, sseq)，删除 pending<=sseq，pending 空回落 delivered，对 lsseq 与删除序号执行 retention ack）；`js_push_flow_deliver_account(..., pending_after)` 以 `pending.len()-pending_after` 逐条对齐 `len(pending)>=max_ack_pending` 触发；`js_push_heartbeats` 在 Idle Heartbeat 后对 AckFlowControl、pending 非空、fcid 为空的消费者发送 FC 并设置 fcid/fcsz。
+- **验证**：新增 websocket 官方差分 `ack_flow_control_response_headers_ack_all_match_reference_nats_server`（typed async-nats ACKFC：ack_policy=FlowControl、flow_control=true、heartbeat=1s、max_ack_pending=2；5 条小消息；客户端以已交付的 Last-Consumer/Last-Stream 头回复 FC Request：交付 [1,2,3,4,5]，FC 请求出现在交付 2/4/5 条后，响应后 floor 2/4/5，最终 delivered 5/5、ack_floor 5/5、num_pending=0、num_ack_pending=0、num_redelivered=0；1 event 与官方一致）；lib 76、WebSocket 91→92、总 530、ref 368/1014（official 365 + raw3）、126 场景/630 图。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.489.0`（4,419,584 字节）。
+- **仍未达到 1.0**：未实现心跳大于 1s 时 1s 的 EOS 定时器（`ackFlowControlEOSDelay`）、fcsz 扩展/窗口半满与 pending 同时满足的精细组合、批量预选多消息精确窗口截断；仅验证单消费者、memory、账户 `$G`、小消息、Limits retention；未验证 Interest/WorkQueue retention 下 FC AckAll 消息移除；未覆盖 missed heartbeat/重连/pause/priority/rate limit/动态更新与重载/删除 reset 定时器/file store/集群/leaf/gateway/API 412/多账户/tier/mirror/source/域切换/并发；其余 limits 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.488.0 状态更新：JetStream ack_policy=flow_control 配置与 ACK 主题抑制（S125）
 

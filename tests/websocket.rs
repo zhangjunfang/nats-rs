@@ -21620,6 +21620,235 @@ async fn ack_flow_control_config_and_ack_subject_match_reference_nats_server() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+async fn s126_flow_control_ack_headers_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let _ = monitor_port;
+    let client = async_nats::ConnectOptions::new()
+        .name("s126-flow-control-ack-headers")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S126 client connects");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "S126".to_owned(),
+            subjects: vec!["s126.>".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S126 create stream");
+    let mut subscriber = client
+        .subscribe("s126deliver")
+        .await
+        .expect("official async-nats S126 deliver subscriber");
+    client
+        .flush()
+        .await
+        .expect("official async-nats S126 flush");
+    let _consumer = stream
+        .create_consumer(async_nats::jetstream::consumer::push::Config {
+            durable_name: Some("ACKFC".to_owned()),
+            deliver_subject: "s126deliver".to_owned(),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::FlowControl,
+            flow_control: true,
+            idle_heartbeat: Duration::from_secs(1),
+            max_ack_pending: 2,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S126 create flow-control ack consumer");
+    for index in 1..=5u64 {
+        jetstream
+            .publish("s126.in", format!("m{index}").into())
+            .await
+            .expect("official async-nats S126 publish request")
+            .await
+            .expect("official async-nats S126 publish ack");
+    }
+
+    let mut deliveries: Vec<u64> = Vec::new();
+    let mut last_consumer = 0u64;
+    let mut last_stream = 0u64;
+    let mut fc_after_deliveries: Vec<usize> = Vec::new();
+    let mut floor_after_response: Vec<u64> = Vec::new();
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(12);
+    while tokio::time::Instant::now() < deadline {
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        let message =
+            match tokio::time::timeout(remaining.min(Duration::from_secs(3)), subscriber.next())
+                .await
+            {
+                Err(_) | Ok(None) => break,
+                Ok(Some(message)) => message,
+            };
+        if message
+            .status
+            .as_ref()
+            .is_some_and(|status| *status == 100u16)
+        {
+            let Some(reply) = message.reply.clone() else {
+                continue;
+            };
+            fc_after_deliveries.push(deliveries.len());
+            let mut headers = async_nats::HeaderMap::new();
+            headers.insert("Nats-Last-Consumer", last_consumer.to_string());
+            headers.insert("Nats-Last-Stream", last_stream.to_string());
+            client
+                .publish_with_headers(reply, headers, Bytes::new())
+                .await
+                .expect("official async-nats S126 publish flow-control response");
+            client
+                .flush()
+                .await
+                .expect("official async-nats S126 flow-control response flush");
+            let poll_deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+            let floor = loop {
+                let info = s125_consumer_state_summary(&client, "S126", "ACKFC").await;
+                let floor = info["ack_floor_stream_seq"].as_u64().unwrap_or(0);
+                if floor == last_stream || tokio::time::Instant::now() >= poll_deadline {
+                    break floor;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            };
+            floor_after_response.push(floor);
+            if last_stream == 5 && floor == 5 {
+                break;
+            }
+            continue;
+        }
+        if message.status.is_some() {
+            continue;
+        }
+        if let Some(reply) = message.reply.as_deref() {
+            let tokens: Vec<&str> = reply.split('.').collect();
+            let stream_seq = tokens
+                .get(5)
+                .and_then(|value| value.parse::<u64>().ok())
+                .unwrap_or(0);
+            let consumer_seq = tokens
+                .get(6)
+                .and_then(|value| value.parse::<u64>().ok())
+                .unwrap_or(0);
+            deliveries.push(stream_seq);
+            last_stream = stream_seq;
+            last_consumer = consumer_seq;
+        }
+    }
+    let final_info = s125_consumer_state_summary(&client, "S126", "ACKFC").await;
+    vec![json!({
+        "deliveries": deliveries,
+        "fc_after_deliveries": fc_after_deliveries,
+        "floor_after_response": floor_after_response,
+        "final_info": final_info,
+    })]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ack_flow_control_response_headers_ack_all_match_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!(
+            "js-flow-control-ack-headers-{}",
+            std::process::id()
+        ));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S126 flow-control ack headers server");
+    let candidate_events = s126_flow_control_ack_headers_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    assert_eq!(candidate_events.len(), 1, "S126 event count");
+    let event = &candidate_events[0];
+    assert_eq!(event["deliveries"], json!([1, 2, 3, 4, 5]));
+    assert_eq!(event["fc_after_deliveries"], json!([2, 4, 5]));
+    assert_eq!(event["floor_after_response"], json!([2, 4, 5]));
+    assert_eq!(
+        event["final_info"],
+        json!({
+            "delivered_stream_seq": 5,
+            "delivered_consumer_seq": 5,
+            "ack_floor_stream_seq": 5,
+            "ack_floor_consumer_seq": 5,
+            "num_pending": 0,
+            "num_ack_pending": 0,
+            "num_redelivered": 0,
+        })
+    );
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S126");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s126_flow_control_ack_headers_scenario(reference_tcp_port, reference_monitor_port)
+                .await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate ack_policy=flow_control response header AckAll behavior differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S126 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s80_slow_consumer_log_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let mut events = Vec::new();
     let slow_stream = s68_slow_client(tcp_port, "s80-slow").await;

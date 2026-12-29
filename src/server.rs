@@ -7027,8 +7027,8 @@ fn js_consumer_idle_heartbeat(config: &Value) -> Duration {
 fn js_push_heartbeats(state: &mut State) {
     let now = tokio::time::Instant::now();
     let mut due = Vec::new();
-    for stream in state.js_streams.values_mut() {
-        for consumer in stream.consumers.values_mut() {
+    for (stream_name, stream) in state.js_streams.iter_mut() {
+        for (consumer_name, consumer) in stream.consumers.iter_mut() {
             let Some(deliver_subject) = consumer
                 .config
                 .get("deliver_subject")
@@ -7043,28 +7043,81 @@ fn js_push_heartbeats(state: &mut State) {
             let deliver_subject = deliver_subject.to_owned();
             let next = *consumer.next_push_heartbeat.get_or_insert(now + heartbeat);
             if now >= next {
+                let ack_flow_control_pending =
+                    consumer.config.get("ack_policy").and_then(Value::as_str)
+                        == Some("flow_control")
+                        && !consumer.pending.is_empty();
                 due.push((
+                    stream_name.clone(),
+                    consumer_name.clone(),
                     deliver_subject,
                     consumer.delivered_consumer_seq,
                     consumer.delivered_stream_seq,
                     consumer.flow_fc_id.clone(),
+                    ack_flow_control_pending,
                 ));
                 consumer.next_push_heartbeat = Some(now + heartbeat);
             }
         }
     }
-    for (deliver_subject, last_consumer, last_stream, flow_fc_id) in due {
+    for (
+        stream_name,
+        consumer_name,
+        deliver_subject,
+        last_consumer,
+        last_stream,
+        flow_fc_id,
+        ack_flow_control_pending,
+    ) in due
+    {
         if !js_has_delivery_interest(state, &deliver_subject) {
             continue;
         }
         let mut header = format!(
             "NATS/1.0 100 Idle Heartbeat\r\nNats-Last-Consumer: {last_consumer}\r\nNats-Last-Stream: {last_stream}\r\n"
         );
-        if let Some(fc_id) = flow_fc_id {
+        if let Some(fc_id) = flow_fc_id.as_deref() {
             header.push_str(&format!("Nats-Consumer-Stalled: {fc_id}\r\n"));
         }
         header.push_str("\r\n");
         state.publish_internal_reply(&deliver_subject, None, Some(header.as_bytes()), b"");
+        // Upstream sends flow control on each idle heartbeat while an
+        // AckFlowControl consumer still has pending deliveries and no
+        // outstanding flow-control request.
+        if !ack_flow_control_pending || flow_fc_id.is_some() {
+            continue;
+        }
+        let ack_v2 = state.js_ack_format_v2;
+        let domain = state.jetstream_domain.clone();
+        let fc_subject = {
+            let Some(consumer) = state
+                .js_streams
+                .get_mut(&stream_name)
+                .and_then(|stream| stream.consumers.get_mut(&consumer_name))
+            else {
+                continue;
+            };
+            if consumer.flow_fc_id.is_some()
+                || consumer.pending.is_empty()
+                || consumer.config.get("ack_policy").and_then(Value::as_str) != Some("flow_control")
+            {
+                None
+            } else {
+                let subject =
+                    js_push_flow_control_subject(ack_v2, &domain, &stream_name, &consumer_name);
+                consumer.flow_fc_id = Some(subject.clone());
+                consumer.flow_fc_bytes = consumer.flow_pending_bytes;
+                Some(subject)
+            }
+        };
+        if let Some(fc_subject) = fc_subject {
+            state.publish_internal_reply(
+                &deliver_subject,
+                Some(&fc_subject),
+                Some(b"NATS/1.0 100 FlowControl Request\r\n\r\n"),
+                b"",
+            );
+        }
     }
 }
 
@@ -7096,6 +7149,7 @@ fn js_push_flow_deliver_account(
     consumer_name: &str,
     deliver_subject: &str,
     message_size: i64,
+    pending_after: usize,
 ) {
     let ack_v2 = state.js_ack_format_v2;
     let domain = state.jetstream_domain.clone();
@@ -7110,6 +7164,16 @@ fn js_push_flow_deliver_account(
         if !consumer.flow_control || consumer.flow_limit_bytes <= 0 {
             return;
         }
+        let ack_flow_control =
+            consumer.config.get("ack_policy").and_then(Value::as_str) == Some("flow_control");
+        let max_ack_pending = consumer
+            .config
+            .get("max_ack_pending")
+            .and_then(Value::as_i64)
+            .unwrap_or(1000);
+        let pending_full = ack_flow_control
+            && max_ack_pending > 0
+            && consumer.pending.len().saturating_sub(pending_after) >= max_ack_pending as usize;
         consumer.flow_pending_bytes = consumer.flow_pending_bytes.saturating_add(message_size);
         if consumer.flow_fc_id.is_some() {
             if consumer
@@ -7120,7 +7184,7 @@ fn js_push_flow_deliver_account(
                 consumer.flow_fc_bytes = consumer.flow_fc_bytes.saturating_add(message_size);
             }
             None
-        } else if consumer.flow_pending_bytes > consumer.flow_window_bytes / 2 {
+        } else if consumer.flow_pending_bytes > consumer.flow_window_bytes / 2 || pending_full {
             let subject = js_push_flow_control_subject(ack_v2, &domain, stream_name, consumer_name);
             consumer.flow_fc_id = Some(subject.clone());
             consumer.flow_fc_bytes = consumer.flow_pending_bytes;
@@ -7139,13 +7203,57 @@ fn js_push_flow_deliver_account(
     }
 }
 
-fn js_flow_control(state: &mut State, subject: &str) {
+// Upstream `processFlowControl` calls `processAckMsg(lsseq, ldseq, 1, "", false)`
+// for AckFlowControl consumers. That path is AckAll: it advances the floors to
+// the response headers, drops every pending entry at or below Last-Stream and
+// falls back to the delivered position when nothing remains pending.
+fn js_flow_control_ack_all(
+    consumer: &mut JsConsumer,
+    stream_seq: u64,
+    consumer_seq: u64,
+) -> Option<Vec<u64>> {
+    if consumer_seq <= consumer.ack_floor_consumer_seq
+        || stream_seq <= consumer.ack_floor_stream_seq
+    {
+        return None;
+    }
+    let effective_consumer_seq = consumer
+        .pending
+        .get(&stream_seq)
+        .map_or(consumer_seq, |pending| pending.consumer_seq);
+    consumer.ack_floor_consumer_seq = effective_consumer_seq;
+    consumer.ack_floor_stream_seq = stream_seq;
+    let removed: Vec<u64> = consumer
+        .pending
+        .keys()
+        .copied()
+        .filter(|seq| *seq <= stream_seq)
+        .collect();
+    for seq in &removed {
+        consumer.pending.remove(seq);
+    }
+    if consumer.pending.is_empty() {
+        consumer.ack_floor_consumer_seq = consumer.delivered_consumer_seq;
+        consumer.ack_floor_stream_seq = consumer.delivered_stream_seq;
+    }
+    consumer.ack_last_active = Some(js_now());
+    Some(removed)
+}
+
+fn js_flow_control(state: &mut State, subject: &str, headers: Option<&[u8]>) {
     let tokens: Vec<&str> = subject.split('.').collect();
     let (stream_name, consumer_name) = match tokens.as_slice() {
         ["$JS", "FC", stream, consumer, _] => (*stream, *consumer),
         ["$JS", "FC", _domain, _account, stream, consumer, _] => (*stream, *consumer),
         _ => return,
     };
+    let last_consumer = js_header_value(headers, "Nats-Last-Consumer")
+        .and_then(|value| value.trim().parse::<i64>().ok())
+        .unwrap_or(0);
+    let last_stream = js_header_value(headers, "Nats-Last-Stream")
+        .and_then(|value| value.trim().parse::<i64>().ok())
+        .unwrap_or(0);
+    let mut retention_acked = Vec::new();
     let matched = {
         let Some(consumer) = state
             .js_streams
@@ -7169,9 +7277,27 @@ fn js_flow_control(state: &mut State, subject: &str) {
                 .saturating_mul(2)
                 .min(consumer.flow_limit_bytes);
         }
+        if consumer.config.get("ack_policy").and_then(Value::as_str) == Some("flow_control")
+            && last_stream > 0
+        {
+            let consumer_seq = if last_consumer <= 0 {
+                0
+            } else {
+                last_consumer as u64
+            };
+            if let Some(removed) =
+                js_flow_control_ack_all(consumer, last_stream as u64, consumer_seq)
+            {
+                retention_acked = removed;
+                retention_acked.push(last_stream as u64);
+            }
+        }
         true
     };
     if matched {
+        for seq in retention_acked {
+            js_remove_interest_message_if_acked(state, stream_name, seq);
+        }
         js_push_deliver(state, stream_name, consumer_name);
     }
 }
@@ -7921,7 +8047,10 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
         deliveries.push((message.subject, headers, ack_subject, data));
     }
     let delivered_any = !deliveries.is_empty();
-    for (original_subject, headers, ack_subject, data) in deliveries {
+    let delivery_count = deliveries.len();
+    for (index, (original_subject, headers, ack_subject, data)) in
+        deliveries.into_iter().enumerate()
+    {
         let message_size = (deliver_subject.len()
             + ack_subject.len()
             + headers.as_ref().map_or(0, Vec::len)
@@ -7939,6 +8068,7 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
             consumer_name,
             &deliver_subject,
             message_size,
+            delivery_count.saturating_sub(index + 1),
         );
     }
     if delivered_any
@@ -11762,7 +11892,7 @@ fn publish_client_message(
     qsub_choices: &[QueueChoice],
 ) {
     if shared.config.jetstream && subject.starts_with("$JS.FC.") {
-        js_flow_control(state, subject);
+        js_flow_control(state, subject, headers);
         state.persist_file_streams();
         return;
     }
