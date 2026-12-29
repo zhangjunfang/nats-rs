@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.488.0] - 2026-12-30
+
+- **JetStream ack_policy=flow_control 配置与 ACK 主题抑制（S125）**：`js_parse_consumer_config` 解析顶层 `pedantic`；非 pedantic 时为 `ack_policy=flow_control` 写入 `flow_control=true`、`idle_heartbeat=1s`；AckWait 零值默认只给 explicit/all（30s），none/flow_control 移除该字段；按上游顺序校验并返回 10218（需 push）、10219（需 flow_control）、10052/HTTP 500（心跳 1s..1m）、10220（max_ack_pending>0）、10221（无 ack_wait/backoff）、10222（max_deliver<=0）；`js_ack` 对 flow_control 消费者直接返回（含 `+NXT`）；`js_ack_wait_duration` 对 none/flow_control 返回 0，`js_pending_due` 在 0 时返回 false，实现上游 `checkPending` 零 AckWait 停止定时器语义。
+- **验证**：新增 websocket 官方差分 `ack_flow_control_config_and_ack_subject_match_reference_nats_server`：typed async-nats 仅提供 deliver_subject 与 AckPolicy::FlowControl，CONSUMER.INFO 返回 `flow_control=true`、`idle_heartbeat=1s`、`max_ack_pending=1000`、`max_deliver=-1`、`ack_wait` 未设置；原始 API 校验无 push→10218、pedantic+flow_control=false→10219、心跳 0/500ms/61s→10052(HTTP 500)、max_ack_pending=-1→10220、ack_wait=1s 与 backoff→10221、max_deliver=1→10222；pedantic 显式全量配置与 max_deliver=0 归一 -1 创建成功；ACK reply 为 9-token v1，发布 `+ACK` 与空负载后 ack_floor 仍 0/0、num_ack_pending=2、delivered=2、300ms 无额外 delivery；**1 个 normalized event** 与官方一致。lib 保持 76、WebSocket 90→91、总 Rust **529 passed / 0 failed**；参考差分 **367 passed / 0 failed，1013 normalized events**（official async-nats 364 + raw3，S40–S325、S47–S125）；125 场景 / 625 图。证据 `artifacts/verification/v0.488.0/native-windows/`。本机 fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.488.0`（4,412,416 字节）。
+- **边界**：仅 flow_control 配置默认值/校验/ACK 主题抑制/AckWait=0 无重投递；FC 响应头 `Nats-Last-Consumer`/`Nats-Last-Stream` 驱动 AckAll、pending 达 max_ack_pending 触发 FC、EOS/心跳触发 FC 与工作队列保留语义未实现；pedantic 仅作用于 flow_control 默认值；未覆盖 backoff 正常运行、动态更新/重载、删除 reset 定时器、多消费者、file store、集群/leaf/gateway/API 412/多账户/tier/mirror/source/并发；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.487.0] - 2026-12-30
 
 - **JetStream flow control v2 空 domain 与错误 fcid（S124）**：生产代码沿用 v0.486.0；补齐 `js_ack_fc_v2=true` 且未配置 `jetstream.domain` 时的边界验证：FC reply 为 `$JS.FC._.<accountHash>.<stream>.<consumer>.<4位base62>`，ACK reply 为 v2 `$JS.ACK._.<accountHash>...`；`js_flow_control` 只处理 subject 等于当前 fcid 的响应，错误 fcid 被忽略且 pbytes/maxpb/fcid 不变、投递保持停滞。

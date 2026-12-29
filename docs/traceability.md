@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.487.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.488.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -184,6 +184,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 | S106 JetStream `STREAM.NAMES`/`STREAM.LIST` 分页与过滤 | `jsStreamNamesRequest`/`jsStreamListRequest`、strict 解码、offset int/subject string、负数归零与超界夹取、SubjectsCollide、1024/256 上限、错误响应分页字段 | `JsStreamPageRequest` + `js_parse_stream_page_request`/`js_stream_page_error`；非 JSON 默认分页；strict 未知字段/类型/数组/截断；两 API subject filter + `js_filters_overlap`；offset 夹取；streams null/[] 形状 | `tests/websocket.rs` 72 集成（创建 A/B/C；typed stream_names；NAMES/LIST exact/wildcard filter、offset1/10/-1、not-json、strict 错误；1 event） | 1 event 全一致：typed 名称、过滤/分页/limit、offset 夹取、错误码/描述/响应形状 | **部分对齐**：仅单账户 memory Streams NAMES/LIST；未覆盖 file/集群/跨账户/trace/atomic/batch、真实 scatter/gather/offline/missing、strict=false 官方差分、超过 1024/256 大分页、真实 StreamInfo 全字段与 ts、无 subjects 名称回退碰撞、LIST offline/missing、STREAM.INFO deleted_details/subjects_filter/分页；其他 limits 未实现；/varz.cpu 仍 0；不是完整 1:1 |
 | S107 JetStream `CONSUMER.NAMES`/`CONSUMER.LIST` 分页/顺序 | `jsConsumerNamesRequest`/`jsConsumerListRequest`、JSApiConsumersRequest{Offset int}、strict 解码、解析先于 lookup、负数归零/超界夹取、1024/256、错误 consumers[] | `JsConsumerPageRequest` + `js_parse_consumer_page_request`/`js_consumer_page_error`；先解析后查 stream；非 JSON 默认分页；strict 未知字段/类型/数组/截断；offset 夹取；错误统一 shape | `tests/websocket.rs` 73 集成（S107 与 C1/C2/C3；typed consumer_names；NAMES/LIST offset1/10/-1/not-json；strict 错误；missing stream 坏 JSON 10025 与 {} 404；1 event） | 1 event 全一致：typed 名称、分页/limit、offset 夹取、解析顺序、错误码/描述/响应形状 | **部分对齐**：仅单账户 memory stream CONSUMER.NAMES/LIST；未覆盖 file/集群/跨账户/trace/atomic/batch、真实 scatter/gather/offline/missing、strict=false 官方差分、超过 1024/256 大分页、完整 ConsumerInfo 字段与 ts、ephemeral/内部 consumer 可见性、LIST offline/missing、consumer 并发/排序竞态；其他 limits 未实现；/varz.cpu 仍 0；不是完整 1:1 |
 | S116 JetStream domain API/StreamInfo domain | 配置 jetstream.domain 后 `$JS.<domain>.API.*` 路由；StreamInfo Domain 在 INFO/UPDATE/LIST 输出、CREATE 不输出 | `publish_client_message` 域前缀规范化到 `$JS.API.*`；`js_stream_info` include_created 且 domain 非空时加 domain；LIST 复用；新增 websocket 差分 | `tests/websocket.rs` 82 集成（with_domain typed create + 原始 CREATE/INFO/UPDATE/LIST；1 event） | 1 event 全一致：typed name、create 无 domain、info/update/list domain、update max_msgs、list names/domains | **部分对齐**：仅 STREAM 四端点与 typed 创建；未验证默认 API 并发；未覆盖域限定 ACK/deliver/priority/advisory/events/跨域导入导出/mirror alternates/域切换动态重载/consumer DIRECT.GET KV Object Store 端点/file/集群/多账户/API 412/并发；其他 limits 未实现；/varz.cpu 仍 0；不是完整 1:1 |
+| S125 ack_policy=flow_control 配置与 ACK 主题抑制 | `ack_policy=flow_control` 非 pedantic 默认 `flow_control=true`/`idle_heartbeat=1s`，AckWait 默认只给 explicit/all；校验 10218/10219/10052(HTTP 500)/10220/10221/10222；ACK 主题不订阅；AckWait=0 无重投递 | `js_parse_consumer_config` 解析顶层 `pedantic`、默认值、校验；`js_ack` 对 flow_control 返回；`js_ack_wait_duration`/`js_pending_due` 零 AckWait 语义 | `tests/websocket.rs` 91 集成（1 event） | 1 event 全一致：typed 默认值、9 类错误/成功、ACK reply 9-token、发布 +ACK/空负载后 ack_floor 0/0、num_ack_pending 2、300ms 无额外 delivery | **部分对齐**：仅配置/校验/ACK 抑制/无重投递；FC 响应头 AckAll、pending 触发 FC、EOS/心跳触发 FC、工作队列保留语义未实现；pedantic 仅 flow_control；其他 limits/监控/JetStream 缺口未完成；/varz.cpu 仍 0；不是完整 1:1 |
 | S124 JetStream flow control v2 空 domain/错误 fcid | `js_ack_fc_v2` + domain 空：FC reply `$JS.FC._.szMpdrwD.<stream>.<consumer>.<4 base62>`，v2 ACK 前缀 `$JS ACK _ szMpdrwD...`；错误 fcid 被忽略，正确响应才恢复 | 生产代码沿用 v0.486.0；新增差分与显式断言（`_` token、5 条停滞、错误 fcid 400ms 无恢复、正确响应 6 条） | `tests/websocket.rs` 90 集成（1 event） | 1 event 全一致：FC 前缀/后缀、ACK 前缀、deliveries_at_stall5、after_wrong5、after_correct6、last seq6/450000、floor6/6 | **部分对齐**：仅空 domain+`$G`+flow_control=true/ack_policy=explicit；未覆盖其他账户哈希、v1 客户端收到 v2 FC、domain 切换/重载、ack_policy=flow_control、批量预选/多 FC/window ramp、missed heartbeat/重连/pause/priority/rate limit/多消费者/删除 reset 定时器/file/集群/API 412/多账户/tier/mirror/source/并发；其他 limits 未实现；/varz.cpu 仍 0；不是完整 1:1 |
 | S123 JetStream flow control v2 subject | `js_ack_fc_v2` 开启时 FC reply 为 `$JS.FC.<domain>.<accHash>.<stream>.<consumer>.<4 base62>`（domain 空 `_`）；v2 ACK 11-token；FC 响应匹配后恢复 | `js_push_flow_control_subject(ack_v2,domain,...)`；`js_push_flow_deliver_account` 读取 State flag/domain；`js_flow_control` 兼容 v1/v2 | `tests/websocket.rs` 89 集成（flag+domain s123-domain、4×450,000 字节；1 event） | 1 event 全一致：FC v2 前缀 `$JS.FC.s123-domain.szMpdrwD.S123.P1`/4 位 base62；v2 ACK 前缀 `$JS ACK s123-domain szMpdrwD S123 P1 1 1 1`；4 条交付/ACK floor 4/4/num_pending0 | **部分对齐**：仅 flag+domain 非空+`$G`；未覆盖空 domain、其他账户哈希、ack_policy=flow_control、FC ACK/EOS、批量预选/多 FC/window ramp、v1/v2 混合、动态 flag、missed heartbeat/重连/pause/priority/rate limit/多消费者/删除 reset 定时器/file/集群/API 412/多账户/tier/mirror/source/域切换/动态重载/并发；其他 limits 未实现；/varz.cpu 仍 0；不是完整 1:1 |
 | S122 JetStream push flow control 与配置校验 | flow control pblimit=32MB、初始 maxpb=2MB；pbytes 累计每条 deliver subject+ACK reply+headers+payload；过半窗口发送 100 FlowControl Request（reply `$JS.FC.<stream>.<consumer>.<4 base62>`）；pbytes>maxpb 停止投递；FC 响应扣减/翻倍/恢复；心跳附加 Nats-Consumer-Stalled；校验 10083/10088/10089/10108 | `JsConsumer.flow_*`；`js_push_flow_deliver_account`；`js_flow_control`；`js_push_deliver` 门控；`js_push_heartbeats` stalled；`js_parse_consumer_config` 校验 | `tests/websocket.rs` 88 集成（4 种非法配置 + 7×450,000 字节 FC 停滞/心跳/恢复 2 聚合 events） | 2 events 全一致：错误码/描述；FC 请求前缀与 4 位 base62；交付 5 条停滞；stalled heartbeat Last 5/5/前缀；FC 响应后 7 条；ACK floor 7/7 | **部分对齐**：仅 push flow_control=true + ack_policy=explicit 单窗口单 FC；未覆盖 ack_policy=flow_control、FC v2、ACK/EOS、批量预选精确 pmsg.size 截断/多 FC 并发/window ramp 到 32MB、配置校验其他组合、missed heartbeat/重连/pause/priority/rate limit/多消费者/删除 reset 定时器/file/集群/API 412/多账户/tier/mirror/source/域切换/动态重载/并发；其他 limits 未实现；/varz.cpu 仍 0；不是完整 1:1 |
@@ -982,6 +983,15 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 
 
 | 要求 | 实现/证据 |
+### S125
+
+- 上游：`setConsumerConfigDefaults` 在 AckFlowControl 且非 pedantic 时设置 FlowControl=true、Heartbeat=1s；AckWait 默认只给 explicit/all；`checkConsumerCfg` 校验 10218/10219/10052(HTTP 500)/10220/10221/10222；AckFlowControl 不订阅 ACK 主题；`checkPending` 在 AckWait=0 时停止定时器。
+- Rust：`js_parse_consumer_config` 解析顶层 `pedantic`、默认值与校验；`js_ack` 对 flow_control 消费者直接返回（含 +NXT）；`js_ack_wait_duration` 对 none/flow_control 返回 0，`js_pending_due` 在 0 时返回 false。
+- 图与说明：[S125-jetstream-ack-flow-control-config.md](scenarios/S125-jetstream-ack-flow-control-config.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
+- 验证：1 event 与官方一致；lib 76、WebSocket 90→91、总 529、ref 367/1013（official 364 + raw3）、125 场景/625 图。
+- 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.488.0`（4,412,416 字节）；证据 `artifacts/verification/v0.488.0/native-windows/`。
+- 明确差异：仅 flow_control 配置默认值/校验/ACK 主题抑制/AckWait=0 无重投递；FC 响应头 `Nats-Last-Consumer`/`Nats-Last-Stream` 驱动 AckAll、pending 达 max_ack_pending 触发 FC、EOS/心跳触发 FC 与工作队列保留语义未实现；pedantic 仅作用于 flow_control 默认值；未覆盖 backoff 正常运行、动态更新/重载、删除 reset 定时器、多消费者、file store、集群/leaf/gateway/API 412、多账户/tier、mirror/source、并发；其他 limits 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；`/varz.cpu` 仍 0；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
+
 ### S124
 
 - 上游：v2 flag 下 domain 为空时 FC/ACK 使用 `_` token；`processFlowControl` 仅接受 subject == 当前 fcid 的响应，错误 fcid 被忽略且投递保持停滞。
@@ -1561,9 +1571,9 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - 明确差异：只实现 CLIENT 策略；无 route/leaf/gateway 默认 retry、S70 时 `isSlowConsumer` 恢复日志（后续由 S80 补齐）、TLS 握手写超时短路、account slow stats、stall gate（default CLIENT plain psub 后续由 S75 补齐）、其他 listener 写超时；真实 socket 差分验证 retry 最终零进展关闭，有进展保持连接由确定性单测覆盖；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
 
 |---|---|
-| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.487.0`；`VERSION` 文件同步为 `0.487.0` |
+| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.488.0`；`VERSION` 文件同步为 `0.488.0` |
 | 上游目标版本 | `TARGET_NATS_VERSION="2.15.4"`，`INFO.version="2.15.4"` |
-| Git 标签 | `v0.487.0`（v0.1.0 至 v0.486.0 历史标签保留） |
+| Git 标签 | `v0.488.0`（v0.1.0 至 v0.487.0 历史标签保留） |
 | 变更记录 | [CHANGELOG.md](../CHANGELOG.md) |
 | 文档同步检查 | `scripts/check-version.sh` 校验 Cargo/VERSION/CHANGELOG/文档存在同一版本 |
 | 干净环境证据 | [verification.md](verification.md)；`artifacts/verification/v0.54.0/`；旧版本证据保留于各自版本目录 |
@@ -2944,4 +2954,4 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S76 图表补充（v0.441.0 no_fast_producer_stall）**：新增 [S76 no_fast_producer_stall](scenarios/S76-no-fast-producer-stall.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 75→76、图 375→380；真实新增 websocket 集成 1、lib 单测 1。
 - **S77 图表补充（v0.442.0 Stale Connection 统计）**：新增 [S77 Stale Connection 统计](scenarios/S77-stale-connection-stats.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 76→77、图 380→385；真实新增 websocket 集成 1。
 - **S78 图表补充（v0.443.0 默认等待模式的队列组 stall）**：新增 [S78 默认等待模式的队列组 stall 规划](scenarios/S78-queue-group-stall-planning.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 77→78、图 385→390；真实新增 websocket 集成 1。
-- **当前验证基线**：`nats-rs 0.487.0`；Rust 总 **528 passed / 0 failed**；参考差分 **366 passed / 0 failed，1012 normalized events**（raw3 + official async-nats 363，S40–S325、S47–S124）；124 场景 / 620 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 52490221870 与标签 `v0.471.1` run 52490232910 均成功；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。
+- **当前验证基线**：`nats-rs 0.488.0`；Rust 总 **529 passed / 0 failed**；参考差分 **367 passed / 0 failed，1013 normalized events**（raw3 + official async-nats 364，S40–S325、S47–S125）；125 场景 / 625 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 52490221870 与标签 `v0.471.1` run 52490232910 均成功；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。

@@ -3,6 +3,15 @@
 验证日期：2026-12-30（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.488.0（JetStream ack_policy=flow_control 配置与 ACK 主题抑制，S125）
+
+- 代码：`js_parse_consumer_config` 解析顶层 `pedantic`；非 pedantic 为 flow_control 写 `flow_control=true`、`idle_heartbeat=1s`，AckWait 默认只给 explicit/all；校验 10218/10219/10052(HTTP 500)/10220/10221/10222；`js_ack` 对 flow_control 消费者直接返回；`js_ack_wait_duration` 对 none/flow_control 返回 0，`js_pending_due` 在 0 时返回 false。
+- 测试：新增 websocket 官方差分 `ack_flow_control_config_and_ack_subject_match_reference_nats_server`（typed 默认值、无 push/缺 flow_control/心跳 0、500ms、61s/max_ack_pending=-1/ack_wait=1s/backoff/max_deliver=1 等错误矩阵与 pedantic 成功、max_deliver=0 归一成功；ACK reply 9-token 上发布 `+ACK`、空负载后 ack_floor 仍 0/0、num_ack_pending=2、300ms 无额外 delivery；1 event 与官方一致）。
+- 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s130-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
+- 结果：库单元 76、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 91、main 0；总 **529 passed / 0 failed**；参考差分 **367 passed / 0 failed，1013 normalized events**（official async-nats 364 + raw3，S40–S325、S47–S125）。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.488.0`（4,412,416 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 边界：仅 flow_control 配置默认值/校验/ACK 主题抑制/AckWait=0 无重投递；FC 响应头 `Nats-Last-Consumer`/`Nats-Last-Stream` 驱动 AckAll、pending 达 max_ack_pending 触发 FC、EOS/心跳触发 FC 与工作队列保留语义未实现；pedantic 仅作用于 flow_control 默认值；未覆盖 backoff 正常运行、动态更新/重载、删除 reset 定时器、多消费者、file store、集群/leaf/gateway/API 412、多账户/tier、mirror/source、并发；其余缺口未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.487.0（JetStream flow control v2 空 domain 与错误 fcid，S124）
 
 - 代码：生产代码沿用 v0.486.0；验证空 domain `_` 的 v2 FC/ACK 主题与错误 fcid 响应被忽略。

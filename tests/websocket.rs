@@ -21020,6 +21020,606 @@ async fn push_flow_control_v2_empty_domain_and_wrong_fcid_match_reference_nats_s
     let _ = std::fs::remove_dir_all(&root);
 }
 
+fn s125_config_summary(config: &Value) -> Value {
+    json!({
+        "ack_policy": config["ack_policy"],
+        "flow_control": config["flow_control"],
+        "idle_heartbeat": config["idle_heartbeat"],
+        "ack_wait_present": config.get("ack_wait").is_some(),
+        "max_ack_pending": config["max_ack_pending"],
+        "max_deliver": config["max_deliver"],
+    })
+}
+
+async fn s125_consumer_config_summary(
+    client: &async_nats::Client,
+    stream: &str,
+    consumer: &str,
+) -> Value {
+    let response = client
+        .request(
+            format!("$JS.API.CONSUMER.INFO.{stream}.{consumer}"),
+            Bytes::new(),
+        )
+        .await
+        .expect("official async-nats S125 consumer info");
+    let value: Value = serde_json::from_slice(&response.payload)
+        .expect("official async-nats S125 consumer info JSON");
+    s125_config_summary(&value["config"])
+}
+
+async fn s125_consumer_state_summary(
+    client: &async_nats::Client,
+    stream: &str,
+    consumer: &str,
+) -> Value {
+    let response = client
+        .request(
+            format!("$JS.API.CONSUMER.INFO.{stream}.{consumer}"),
+            Bytes::new(),
+        )
+        .await
+        .expect("official async-nats S125 consumer state info");
+    let value: Value = serde_json::from_slice(&response.payload)
+        .expect("official async-nats S125 consumer state JSON");
+    json!({
+        "delivered_stream_seq": value["delivered"]["stream_seq"],
+        "delivered_consumer_seq": value["delivered"]["consumer_seq"],
+        "ack_floor_stream_seq": value["ack_floor"]["stream_seq"],
+        "ack_floor_consumer_seq": value["ack_floor"]["consumer_seq"],
+        "num_pending": value["num_pending"],
+        "num_ack_pending": value["num_ack_pending"],
+        "num_redelivered": value["num_redelivered"],
+    })
+}
+
+async fn s125_raw_consumer_create(
+    client: &async_nats::Client,
+    stream: &str,
+    name: &str,
+    config: Value,
+    pedantic: bool,
+) -> Value {
+    let payload =
+        json!({"stream_name": stream, "config": config, "pedantic": pedantic}).to_string();
+    let response = client
+        .request(
+            format!("$JS.API.CONSUMER.CREATE.{stream}.{name}"),
+            Bytes::from(payload),
+        )
+        .await
+        .expect("official async-nats S125 raw consumer create");
+    let value: Value = serde_json::from_slice(&response.payload)
+        .expect("official async-nats S125 raw consumer create JSON");
+    json!({
+        "type": value["type"],
+        "error": value["error"],
+        "error_present": value.get("error").is_some(),
+    })
+}
+
+async fn s125_ack_flow_control_config_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let _ = monitor_port;
+    let client = async_nats::ConnectOptions::new()
+        .name("s125-ack-flow-control")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S125 client connects");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "S125".to_owned(),
+            subjects: vec!["s125.>".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S125 create stream");
+
+    // Only the deliver subject and ack policy are required; the server fills
+    // flow_control=true, idle_heartbeat=1s, max_ack_pending=1000, max_deliver=-1
+    // and leaves ack_wait unset for AckFlowControl.
+    let _default = stream
+        .create_consumer(async_nats::jetstream::consumer::push::Config {
+            durable_name: Some("DEFAULT".to_owned()),
+            deliver_subject: "s125default".to_owned(),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::FlowControl,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S125 typed flow-control consumer");
+    let typed_defaults = s125_consumer_config_summary(&client, "S125", "DEFAULT").await;
+
+    let err_no_push = s125_raw_consumer_create(
+        &client,
+        "S125",
+        "ERR_PUSH",
+        json!({"durable_name": "ERR_PUSH", "ack_policy": "flow_control"}),
+        false,
+    )
+    .await;
+    let err_requires_fc = s125_raw_consumer_create(
+        &client,
+        "S125",
+        "ERR_FC",
+        json!({
+            "durable_name": "ERR_FC",
+            "deliver_subject": "s125err",
+            "ack_policy": "flow_control",
+            "flow_control": false,
+            "idle_heartbeat": 1_000_000_000u64,
+            "max_ack_pending": 1000,
+        }),
+        true,
+    )
+    .await;
+    let err_heartbeat_zero = s125_raw_consumer_create(
+        &client,
+        "S125",
+        "ERR_HB0",
+        json!({
+            "durable_name": "ERR_HB0",
+            "deliver_subject": "s125err",
+            "ack_policy": "flow_control",
+            "flow_control": true,
+            "max_ack_pending": 1000,
+        }),
+        true,
+    )
+    .await;
+    let err_heartbeat_short = s125_raw_consumer_create(
+        &client,
+        "S125",
+        "ERR_HBS",
+        json!({
+            "durable_name": "ERR_HBS",
+            "deliver_subject": "s125err",
+            "ack_policy": "flow_control",
+            "flow_control": true,
+            "idle_heartbeat": 500_000_000u64,
+            "max_ack_pending": 1000,
+        }),
+        false,
+    )
+    .await;
+    let err_heartbeat_long = s125_raw_consumer_create(
+        &client,
+        "S125",
+        "ERR_HBL",
+        json!({
+            "durable_name": "ERR_HBL",
+            "deliver_subject": "s125err",
+            "ack_policy": "flow_control",
+            "flow_control": true,
+            "idle_heartbeat": 61_000_000_000u64,
+            "max_ack_pending": 1000,
+        }),
+        false,
+    )
+    .await;
+    let err_no_max_ack = s125_raw_consumer_create(
+        &client,
+        "S125",
+        "ERR_MAXACK",
+        json!({
+            "durable_name": "ERR_MAXACK",
+            "deliver_subject": "s125err",
+            "ack_policy": "flow_control",
+            "flow_control": true,
+            "idle_heartbeat": 1_000_000_000u64,
+            "max_ack_pending": -1,
+        }),
+        false,
+    )
+    .await;
+    let err_ack_wait = s125_raw_consumer_create(
+        &client,
+        "S125",
+        "ERR_ACKWAIT",
+        json!({
+            "durable_name": "ERR_ACKWAIT",
+            "deliver_subject": "s125err",
+            "ack_policy": "flow_control",
+            "flow_control": true,
+            "idle_heartbeat": 1_000_000_000u64,
+            "max_ack_pending": 1000,
+            "ack_wait": 1_000_000_000u64,
+        }),
+        false,
+    )
+    .await;
+    let err_backoff = s125_raw_consumer_create(
+        &client,
+        "S125",
+        "ERR_BACKOFF",
+        json!({
+            "durable_name": "ERR_BACKOFF",
+            "deliver_subject": "s125err",
+            "ack_policy": "flow_control",
+            "flow_control": true,
+            "idle_heartbeat": 1_000_000_000u64,
+            "max_ack_pending": 1000,
+            "backoff": [1_000_000_000u64, 2_000_000_000u64],
+        }),
+        false,
+    )
+    .await;
+    let err_max_deliver = s125_raw_consumer_create(
+        &client,
+        "S125",
+        "ERR_MAXDELIVER",
+        json!({
+            "durable_name": "ERR_MAXDELIVER",
+            "deliver_subject": "s125err",
+            "ack_policy": "flow_control",
+            "flow_control": true,
+            "idle_heartbeat": 1_000_000_000u64,
+            "max_ack_pending": 1000,
+            "max_deliver": 1,
+        }),
+        false,
+    )
+    .await;
+
+    let pedantic_created = s125_raw_consumer_create(
+        &client,
+        "S125",
+        "PEDANTIC",
+        json!({
+            "durable_name": "PEDANTIC",
+            "deliver_subject": "s125pedantic",
+            "ack_policy": "flow_control",
+            "flow_control": true,
+            "idle_heartbeat": 1_000_000_000u64,
+            "max_ack_pending": 1000,
+        }),
+        true,
+    )
+    .await;
+    let pedantic_config = s125_consumer_config_summary(&client, "S125", "PEDANTIC").await;
+    let zero_deliver_created = s125_raw_consumer_create(
+        &client,
+        "S125",
+        "ZERO",
+        json!({
+            "durable_name": "ZERO",
+            "deliver_subject": "s125zero",
+            "ack_policy": "flow_control",
+            "max_deliver": 0,
+        }),
+        false,
+    )
+    .await;
+    let zero_deliver_config = s125_consumer_config_summary(&client, "S125", "ZERO").await;
+
+    // Upstream does not subscribe the ACK reply subjects for AckFlowControl.
+    // Publishing +ACK or an empty ACK must not advance the ack floor, and the
+    // zero AckWait must not schedule pending redelivery.
+    let mut subscriber = client
+        .subscribe("s125acks")
+        .await
+        .expect("official async-nats S125 ack subscriber");
+    client
+        .flush()
+        .await
+        .expect("official async-nats S125 flush");
+    let acks_created = s125_raw_consumer_create(
+        &client,
+        "S125",
+        "ACKS",
+        json!({
+            "durable_name": "ACKS",
+            "deliver_subject": "s125acks",
+            "ack_policy": "flow_control",
+            "flow_control": true,
+            "idle_heartbeat": 1_000_000_000u64,
+            "max_ack_pending": 1000,
+        }),
+        false,
+    )
+    .await;
+    client
+        .publish("s125.ack.one", Bytes::from_static(b"one"))
+        .await
+        .expect("official async-nats S125 publish one");
+    client
+        .publish("s125.ack.two", Bytes::from_static(b"two"))
+        .await
+        .expect("official async-nats S125 publish two");
+    client
+        .flush()
+        .await
+        .expect("official async-nats S125 publish flush");
+    let mut ack_subjects: Vec<String> = Vec::new();
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    while ack_subjects.len() < 2 {
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        let message =
+            match tokio::time::timeout(remaining.min(Duration::from_secs(2)), subscriber.next())
+                .await
+            {
+                Err(_) | Ok(None) => break,
+                Ok(Some(message)) => message,
+            };
+        if message.status.is_some() {
+            continue;
+        }
+        if let Some(reply) = message.reply {
+            ack_subjects.push(reply.to_string());
+        }
+    }
+    assert_eq!(
+        ack_subjects.len(),
+        2,
+        "S125 expects two flow-control deliveries"
+    );
+    let ack_subject_tokens = ack_subjects[0].split('.').count();
+    let ack_subject_prefix = ack_subjects[0]
+        .split('.')
+        .take(4)
+        .collect::<Vec<_>>()
+        .join(".");
+    client
+        .publish(ack_subjects[0].clone(), Bytes::from_static(b"+ACK"))
+        .await
+        .expect("official async-nats S125 publish +ACK");
+    client
+        .publish(ack_subjects[1].clone(), Bytes::new())
+        .await
+        .expect("official async-nats S125 publish empty ACK");
+    client
+        .flush()
+        .await
+        .expect("official async-nats S125 ACK publish flush");
+    let info_after_ack_publish = s125_consumer_state_summary(&client, "S125", "ACKS").await;
+    let wait_deadline = tokio::time::Instant::now() + Duration::from_millis(300);
+    let mut extra_deliveries = 0u64;
+    while let Ok(Some(message)) = tokio::time::timeout_at(wait_deadline, subscriber.next()).await {
+        if message.status.is_none() {
+            extra_deliveries += 1;
+        }
+    }
+    let info_after_wait = s125_consumer_state_summary(&client, "S125", "ACKS").await;
+
+    vec![json!({
+        "typed_defaults": typed_defaults,
+        "err_no_push": err_no_push,
+        "err_requires_fc": err_requires_fc,
+        "err_heartbeat_zero": err_heartbeat_zero,
+        "err_heartbeat_short": err_heartbeat_short,
+        "err_heartbeat_long": err_heartbeat_long,
+        "err_no_max_ack": err_no_max_ack,
+        "err_ack_wait": err_ack_wait,
+        "err_backoff": err_backoff,
+        "err_max_deliver": err_max_deliver,
+        "pedantic_created": pedantic_created,
+        "pedantic_config": pedantic_config,
+        "zero_deliver_created": zero_deliver_created,
+        "zero_deliver_config": zero_deliver_config,
+        "acks_created": acks_created,
+        "ack_subject_tokens": ack_subject_tokens,
+        "ack_subject_prefix": ack_subject_prefix,
+        "info_after_ack_publish": info_after_ack_publish,
+        "extra_deliveries_during_wait": extra_deliveries,
+        "info_after_wait": info_after_wait,
+    })]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ack_flow_control_config_and_ack_subject_match_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-ack-flow-control-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S125 ack flow control server");
+    let candidate_events = s125_ack_flow_control_config_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    assert_eq!(candidate_events.len(), 1, "S125 event count");
+    let event = &candidate_events[0];
+    assert_eq!(
+        event["typed_defaults"],
+        json!({
+            "ack_policy": "flow_control",
+            "flow_control": true,
+            "idle_heartbeat": 1_000_000_000u64,
+            "ack_wait_present": false,
+            "max_ack_pending": 1000,
+            "max_deliver": -1,
+        })
+    );
+    for (field, err_code, description) in [
+        (
+            "err_no_push",
+            10218,
+            "flow control ack policy requires a push based consumer",
+        ),
+        (
+            "err_requires_fc",
+            10219,
+            "flow control ack policy requires flow control",
+        ),
+        (
+            "err_heartbeat_zero",
+            10052,
+            "flow control ack policy heartbeat needs to be between 1s and 1m0s",
+        ),
+        (
+            "err_heartbeat_short",
+            10052,
+            "flow control ack policy heartbeat needs to be between 1s and 1m0s",
+        ),
+        (
+            "err_heartbeat_long",
+            10052,
+            "flow control ack policy heartbeat needs to be between 1s and 1m0s",
+        ),
+        (
+            "err_no_max_ack",
+            10220,
+            "flow control ack policy requires max ack pending",
+        ),
+        (
+            "err_ack_wait",
+            10221,
+            "flow control ack policy requires unset ack wait",
+        ),
+        (
+            "err_backoff",
+            10221,
+            "flow control ack policy requires unset ack wait",
+        ),
+        (
+            "err_max_deliver",
+            10222,
+            "flow control ack policy requires unset max deliver",
+        ),
+    ] {
+        assert_eq!(
+            event[field]["error"]["code"],
+            json!(if field.starts_with("err_heartbeat") {
+                500
+            } else {
+                400
+            }),
+            "S125 {field} error code"
+        );
+        assert_eq!(
+            event[field]["error"]["err_code"],
+            json!(err_code),
+            "S125 {field} err_code"
+        );
+        assert_eq!(
+            event[field]["error"]["description"],
+            json!(description),
+            "S125 {field} description"
+        );
+        assert_eq!(event[field]["error_present"], json!(true), "S125 {field}");
+        assert_eq!(
+            event[field]["type"],
+            json!("io.nats.jetstream.api.v1.consumer_create_response"),
+            "S125 {field} type"
+        );
+    }
+    assert_eq!(event["pedantic_created"]["error_present"], json!(false));
+    assert_eq!(
+        event["pedantic_config"],
+        json!({
+            "ack_policy": "flow_control",
+            "flow_control": true,
+            "idle_heartbeat": 1_000_000_000u64,
+            "ack_wait_present": false,
+            "max_ack_pending": 1000,
+            "max_deliver": -1,
+        })
+    );
+    assert_eq!(event["zero_deliver_created"]["error_present"], json!(false));
+    assert_eq!(
+        event["zero_deliver_config"],
+        json!({
+            "ack_policy": "flow_control",
+            "flow_control": true,
+            "idle_heartbeat": 1_000_000_000u64,
+            "ack_wait_present": false,
+            "max_ack_pending": 1000,
+            "max_deliver": -1,
+        })
+    );
+    assert_eq!(event["acks_created"]["error_present"], json!(false));
+    assert_eq!(event["ack_subject_tokens"], json!(9));
+    assert_eq!(event["ack_subject_prefix"], json!("$JS.ACK.S125.ACKS"));
+    assert_eq!(
+        event["info_after_ack_publish"],
+        json!({
+            "delivered_stream_seq": 2,
+            "delivered_consumer_seq": 2,
+            "ack_floor_stream_seq": 0,
+            "ack_floor_consumer_seq": 0,
+            "num_pending": 0,
+            "num_ack_pending": 2,
+            "num_redelivered": 0,
+        })
+    );
+    assert_eq!(event["extra_deliveries_during_wait"], json!(0));
+    assert_eq!(
+        event["info_after_wait"], event["info_after_ack_publish"],
+        "S125 zero AckWait must not redeliver pending flow-control messages"
+    );
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S125");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s125_ack_flow_control_config_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate ack_policy=flow_control config behavior differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S125 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s80_slow_consumer_log_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let mut events = Vec::new();
     let slow_stream = s68_slow_client(tcp_port, "s80-slow").await;

@@ -4843,6 +4843,10 @@ fn js_parse_consumer_config(
             "consumer config must be an object",
         ));
     };
+    let pedantic = request
+        .get("pedantic")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     let has_multiple_filters = config
         .get("filter_subjects")
         .and_then(Value::as_array)
@@ -4898,6 +4902,11 @@ fn js_parse_consumer_config(
     for (key, value) in defaults {
         config.entry(key.to_owned()).or_insert(value);
     }
+    let ack_policy = config
+        .get("ack_policy")
+        .and_then(Value::as_str)
+        .unwrap_or("explicit")
+        .to_owned();
     let is_durable = config
         .get("durable_name")
         .and_then(Value::as_str)
@@ -4968,8 +4977,10 @@ fn js_parse_consumer_config(
         .get("ack_wait")
         .and_then(Value::as_u64)
         .is_none_or(|value| value == 0);
-    if ack_wait_zero {
+    if ack_wait_zero && matches!(ack_policy.as_str(), "explicit" | "all") {
         config.insert("ack_wait".into(), serde_json::json!(30_000_000_000u64));
+    } else if ack_wait_zero {
+        config.remove("ack_wait");
     }
     for key in [
         "idle_heartbeat",
@@ -4984,6 +4995,20 @@ fn js_parse_consumer_config(
             value.is_null() || value.as_u64() == Some(0) || value == &Value::Bool(false)
         }) {
             config.remove(key);
+        }
+    }
+    // Upstream setConsumerConfigDefaults: flow-control ack policy implies
+    // flow_control=true and an idle heartbeat of sourceHealthHB (1s) unless
+    // the request explicitly asks for pedantic behavior.
+    if ack_policy == "flow_control" && !pedantic {
+        config.insert("flow_control".into(), Value::Bool(true));
+        if config
+            .get("idle_heartbeat")
+            .and_then(Value::as_u64)
+            .unwrap_or(0)
+            == 0
+        {
+            config.insert("idle_heartbeat".into(), serde_json::json!(1_000_000_000u64));
         }
     }
     let metadata = config
@@ -5090,6 +5115,70 @@ fn js_parse_consumer_config(
         .and_then(Value::as_u64)
         .unwrap_or(0);
     let flow_control = config.get("flow_control").and_then(Value::as_bool) == Some(true);
+    if ack_policy == "flow_control" {
+        if !is_push {
+            return Err(js_error(
+                kind,
+                400,
+                10218,
+                "flow control ack policy requires a push based consumer",
+            ));
+        }
+        if !flow_control {
+            return Err(js_error(
+                kind,
+                400,
+                10219,
+                "flow control ack policy requires flow control",
+            ));
+        }
+        if !(1_000_000_000..=60_000_000_000).contains(&heartbeat) {
+            return Err(js_error(
+                kind,
+                500,
+                10052,
+                "flow control ack policy heartbeat needs to be between 1s and 1m0s",
+            ));
+        }
+        if config
+            .get("max_ack_pending")
+            .and_then(Value::as_i64)
+            .unwrap_or(0)
+            <= 0
+        {
+            return Err(js_error(
+                kind,
+                400,
+                10220,
+                "flow control ack policy requires max ack pending",
+            ));
+        }
+        let has_backoff = config
+            .get("backoff")
+            .and_then(Value::as_array)
+            .is_some_and(|values| !values.is_empty());
+        if config.get("ack_wait").and_then(Value::as_u64).unwrap_or(0) != 0 || has_backoff {
+            return Err(js_error(
+                kind,
+                400,
+                10221,
+                "flow control ack policy requires unset ack wait",
+            ));
+        }
+        if config
+            .get("max_deliver")
+            .and_then(Value::as_i64)
+            .unwrap_or(-1)
+            > 0
+        {
+            return Err(js_error(
+                kind,
+                400,
+                10222,
+                "flow control ack policy requires unset max deliver",
+            ));
+        }
+    }
     if !is_push {
         if heartbeat > 0 {
             return Err(js_error(
@@ -7103,6 +7192,12 @@ fn js_delivery_parts(message: &JsMessage, headers_only: bool) -> (Option<Vec<u8>
 }
 
 fn js_ack_wait_duration(config: &Value) -> Duration {
+    if matches!(
+        config.get("ack_policy").and_then(Value::as_str),
+        Some("none" | "flow_control")
+    ) {
+        return Duration::ZERO;
+    }
     Duration::from_nanos(
         config
             .get("ack_wait")
@@ -7112,6 +7207,11 @@ fn js_ack_wait_duration(config: &Value) -> Duration {
 }
 
 fn js_pending_due(pending: &JsPending, now: tokio::time::Instant, ack_wait: Duration) -> bool {
+    // Upstream checkPending returns without scheduling when AckWait is zero,
+    // which is always the case for AckFlowControl consumers.
+    if ack_wait.is_zero() {
+        return false;
+    }
     match pending.redeliver_at {
         Some(redeliver_at) => now >= redeliver_at,
         None => now.saturating_duration_since(pending.delivered_at) >= ack_wait,
@@ -7969,9 +8069,22 @@ fn js_ack_fields(subject: &str) -> Option<(&str, &str, u64)> {
 }
 
 fn js_ack(state: &mut State, subject: &str, payload: &[u8], reply: Option<&str>) {
+    // Upstream does not subscribe to the ACK subjects for AckFlowControl
+    // consumers; acknowledgements are driven only by flow-control responses.
+    let ack_fields = js_ack_fields(subject);
+    if let Some((stream_name, consumer_name, _)) = &ack_fields
+        && state
+            .js_streams
+            .get(*stream_name)
+            .and_then(|stream| stream.consumers.get(*consumer_name))
+            .is_some_and(|consumer| {
+                consumer.config.get("ack_policy").and_then(Value::as_str) == Some("flow_control")
+            })
+    {
+        return;
+    }
     let ack_next = payload.starts_with(b"+NXT");
     let accepted_for_retention = js_ack_inner(state, subject, payload);
-    let ack_fields = js_ack_fields(subject);
     if accepted_for_retention && let Some((stream_name, _, stream_seq)) = ack_fields {
         js_remove_interest_message_if_acked(state, stream_name, stream_seq);
     }
