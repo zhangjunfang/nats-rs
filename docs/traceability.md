@@ -976,6 +976,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - 图与说明：[S111-jetstream-direct-get-batch-eob.md](scenarios/S111-jetstream-direct-get-batch-eob.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
 - 验证：新增 websocket `direct_get_batch_and_eob_match_reference_nats_server`（13 batch 请求、官方 async-nats 多帧；1 event 与官方一致）；S109 与既有 direct get 单测回归通过；lib 76、WebSocket 76→77、总 515、ref 353/992（official 350 + raw3）、111 场景/555 图。
 - 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.474.0`（4,355,072 字节）；证据 `artifacts/verification/v0.474.0/native-windows/`。
+- 托管CI：原生 Windows `main` run 52508627257、标签 `v0.474.0` run 52508634683 均 completed successfully（无 WSL/Kiri）。
 - 明确差异：仅单账户 memory stream；未实现/未覆盖 multi_last、up_to_seq/up_to_time multi、单消息 start_time、batch 中途错误细节、极大 batch/流、并发写删过期、max_bytes 默认 MaxPending 精确边界、负 max_bytes、file store、集群/leaf/gateway、镜像、subject delete markers、API 412、required api level；其余 limits 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；`/varz.cpu` 仍 0；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
 
 ### S110

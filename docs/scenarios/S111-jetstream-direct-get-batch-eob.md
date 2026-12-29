@@ -172,6 +172,7 @@ sequenceDiagram
 - 归一化逐帧比较 status/description/payload/has_headers/Nats-Stream/Subject/
   Sequence/Num-Pending/Last-Sequence/X-S111，排除运行时 `Nats-Time-Stamp`；
 - **1 个 normalized event** 与官方 nats-server v2.15.4 全部一致。
+- **托管CI核验**：原生 Windows `main` run 52508627257、标签 `v0.474.0` run 52508634683 均 `completed successfully`（无 WSL/Kiri）。
 
 ## 7. 边界
 

@@ -9,6 +9,7 @@
 - **已实现**：`JsDirectGetRequest` 保存 `max_bytes`；新增 `js_direct_get_batch_selection`/`js_direct_get_message_headers`；batch!=0 发送 dgb（或 no_hdr 无头消息），按 stored subject+headers+payload 累计 max_bytes、非 no_hdr 路径递减 pending、每帧更新 last sequence，并发送 `204 EOB`；batch>0 首条缺失 404 无 EOB，batch<0 仅 EOB，batch=0 保持单消息 dg。
 - **验证**：新增 websocket 官方差分 `direct_get_batch_and_eob_match_reference_nats_server`（13 个 batch 请求、官方 async-nats 多帧订阅；1 event 与官方一致）；S109 与既有 direct get 单测回归通过；lib 76、WebSocket 76→77、总 515、ref 353/992（official 350 + raw3）、111 场景/555 图。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.474.0`（4,355,072 字节）。
+- **托管CI**：`main` run 52508627257、标签 `v0.474.0` run 52508634683 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
 - **仍未达到 1.0**：仅单账户 memory stream；未实现/未覆盖 multi_last、up_to_seq/up_to_time multi、单消息 start_time、batch 中途错误细节、极大 batch/流、并发写删过期、max_bytes 默认 MaxPending 精确边界、负 max_bytes、file store、集群/leaf/gateway 直读、镜像、subject delete markers、API 412、required api level；其余 limits 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.473.0 状态更新：JetStream `STREAM.INFO` subjects_filter 分页与 deleted_details（S110）
