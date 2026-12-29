@@ -8432,55 +8432,29 @@ fn handle_js_api(
     }
     if rest == "STREAM.LIST" || rest == "STREAM.NAMES" {
         let is_names = rest == "STREAM.NAMES";
-        let kind = if !is_names {
-            "stream_list_response"
-        } else {
-            "stream_names_response"
-        };
-        let request: Value =
-            serde_json::from_slice(payload).unwrap_or_else(|_| serde_json::json!({}));
-        let offset = request.get("offset").and_then(Value::as_u64).unwrap_or(0) as usize;
-        if let Some(object) = request.as_object() {
-            if let Some(unknown) = object
-                .keys()
-                .find(|key| key.as_str() != "offset" && !(is_names && key.as_str() == "subject"))
-            {
-                let empty_streams = if is_names {
-                    Value::Null
-                } else {
-                    serde_json::json!([])
-                };
-                let error = serde_json::json!({
-                    "type": format!("io.nats.jetstream.api.v1.{kind}"),
-                    "error": {
-                        "code": 400,
-                        "err_code": 10025,
-                        "description": format!("invalid JSON: json: unknown field \"{unknown}\""),
-                    },
-                    "total": 0,
-                    "offset": 0,
-                    "limit": 0,
-                    "streams": empty_streams,
-                });
-                return Some(error.to_string().into_bytes());
-            }
-        }
+        let request =
+            match js_parse_stream_page_request(payload, shared.config.jetstream_strict, is_names) {
+                Ok(request) => request,
+                Err((code, err_code, description)) => {
+                    return Some(js_stream_page_error(is_names, code, err_code, &description));
+                }
+            };
+        let offset = request.offset.max(0) as usize;
+        let filter = request.subject.as_deref().unwrap_or("");
         let mut names: Vec<String> = state.js_streams.keys().cloned().collect();
         names.sort();
-        if is_names {
-            if let Some(subject) = request.get("subject").and_then(Value::as_str) {
-                names.retain(|name| {
-                    state.js_streams.get(name).is_some_and(|stream| {
-                        stream
-                            .subjects
-                            .iter()
-                            .any(|pattern| subject_matches_filter(subject, pattern))
-                    })
-                });
-            }
+        if !filter.is_empty() {
+            names.retain(|name| {
+                state.js_streams.get(name).is_some_and(|stream| {
+                    stream
+                        .subjects
+                        .iter()
+                        .any(|pattern| js_filters_overlap(filter, pattern))
+                })
+            });
         }
         let total = names.len();
-        let offset = if is_names { offset.min(total) } else { offset };
+        let offset = offset.min(total);
         if !is_names {
             let streams: Vec<Value> = names
                 .into_iter()
@@ -10056,6 +10030,131 @@ fn js_stream_purge_error(code: i64, err_code: i64, description: &str) -> Vec<u8>
             "description": description,
         },
         "purged": 0,
+    })
+    .to_string()
+    .into_bytes()
+}
+
+struct JsStreamPageRequest {
+    offset: i64,
+    subject: Option<String>,
+}
+
+fn js_parse_stream_page_request(
+    payload: &[u8],
+    strict: bool,
+    is_names: bool,
+) -> Result<JsStreamPageRequest, (i64, i64, String)> {
+    if !js_is_json_object_or_array(payload) {
+        return Ok(JsStreamPageRequest {
+            offset: 0,
+            subject: None,
+        });
+    }
+    let struct_name = if is_names {
+        "JSApiStreamNamesRequest"
+    } else {
+        "JSApiStreamListRequest"
+    };
+    let value: Value = match serde_json::from_slice(payload) {
+        Ok(value) => value,
+        Err(error) => {
+            let detail = if strict && error.is_eof() {
+                "unexpected EOF".to_owned()
+            } else {
+                js_go_json_syntax_error_detail(payload, &error)
+                    .unwrap_or_else(|| "invalid JSON".to_owned())
+            };
+            return Err((400, 10025, format!("invalid JSON: {detail}")));
+        }
+    };
+    if strict {
+        if let Ok(ordered) = serde_json::from_slice::<JsOrderedJsonObject>(payload) {
+            for (key, _) in ordered.0 {
+                if !["offset", "subject"]
+                    .iter()
+                    .any(|known| key.eq_ignore_ascii_case(known))
+                {
+                    return Err((
+                        400,
+                        10025,
+                        format!("invalid JSON: json: unknown field \"{key}\""),
+                    ));
+                }
+            }
+        }
+    }
+    let Value::Object(map) = &value else {
+        return Err((
+            400,
+            10025,
+            format!(
+                "invalid JSON: json: cannot unmarshal {} into Go value of type server.{struct_name}",
+                js_json_go_kind(&value)
+            ),
+        ));
+    };
+    let field = |name: &str| {
+        map.iter()
+            .find(|(key, _)| key.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value)
+    };
+    let offset = match field("offset") {
+        None | Some(Value::Null) => 0,
+        Some(Value::Number(number)) => number.as_i64().ok_or_else(|| {
+            (
+                400,
+                10025,
+                format!(
+                    "invalid JSON: json: cannot unmarshal number {number} into Go struct field {struct_name}.offset of type int"
+                ),
+            )
+        })?,
+        Some(other) => {
+            return Err((
+                400,
+                10025,
+                format!(
+                    "invalid JSON: json: cannot unmarshal {} into Go struct field {struct_name}.offset of type int",
+                    js_json_go_kind(other)
+                ),
+            ));
+        }
+    };
+    let subject = match field("subject") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(value)) => (!value.is_empty()).then(|| value.clone()),
+        Some(other) => {
+            return Err((
+                400,
+                10025,
+                format!(
+                    "invalid JSON: json: cannot unmarshal {} into Go struct field {struct_name}.subject of type string",
+                    js_json_go_kind(other)
+                ),
+            ));
+        }
+    };
+    Ok(JsStreamPageRequest { offset, subject })
+}
+
+fn js_stream_page_error(is_names: bool, code: i64, err_code: i64, description: &str) -> Vec<u8> {
+    let kind = if is_names {
+        "stream_names_response"
+    } else {
+        "stream_list_response"
+    };
+    serde_json::json!({
+        "type": format!("io.nats.jetstream.api.v1.{kind}"),
+        "error": {
+            "code": code,
+            "err_code": err_code,
+            "description": description,
+        },
+        "total": 0,
+        "offset": 0,
+        "limit": 0,
+        "streams": if is_names { Value::Null } else { serde_json::json!([]) },
     })
     .to_string()
     .into_bytes()
