@@ -987,6 +987,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - 图与说明：[S122-jetstream-push-flow-control.md](scenarios/S122-jetstream-push-flow-control.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
 - 验证：新增 websocket `push_flow_control_and_validation_match_reference_nats_server`（4 种配置错误 + 7×450,000 字节 FC 停滞/心跳/恢复；2 聚合 events 与官方一致）；lib 76、WebSocket 87→88、总 526、ref 364/1010（official 361 + raw3）、122 场景/610 图。
 - 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.485.0`（4,403,200 字节）；证据 `artifacts/verification/v0.485.0/native-windows/`。
+- 托管CI：原生 Windows `main` run 52595817117、标签 `v0.485.0` run 52595829320 均 completed successfully（无 WSL/Kiri）。
 - 明确差异：仅 push flow_control=true + ack_policy=explicit 的单窗口单 FC 请求；未覆盖 ack_policy=flow_control、FC v2 flag、FC 响应 ACK/EOS、批量预选多消息精确 pmsg.size 截断/多 FC 并发/window ramp 到 32MB、配置校验其他组合、missed heartbeat/重连/pause/priority/rate limit/多消费者/删除 reset 定时器/file store/集群/leaf/gateway/API 412/多账户/tier/mirror/source/域切换/动态重载/并发；其他 limits 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；`/varz.cpu` 仍 0；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
 
 ### S121
