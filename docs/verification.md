@@ -3,6 +3,15 @@
 验证日期：2026-12-29（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.467.1（JetStream `STREAM.MSG.DELETE` 请求与错误语义，S103）
+
+- 代码：新增 `js_parse_msg_delete_request(payload, strict)`，对齐上游 `isEmptyRequest`/`s.unmarshalRequest`/`JSApiMsgDeleteRequest`：空体/`{}`/空对象 10003；strict 截断 JSON `unexpected EOF`、未知字段 10025、字段类型 Go 文案；`seq` 缺省 0、`no_erase` 缺省 false；处理顺序改为先解析请求再查 stream；缺失/零序列 400/10043 `sequence {seq} not found`；`no_erase` 类型校验、成功响应与 first_seq/pending 语义保持。
+- 测试：新增 websocket 官方差分 `jetstream_msg_delete_errors_match_reference_nats_server`（发布 seq1/2/3；typed 删除 seq2 成功、重复 10043；空体/`{}`/空白空对象 10003；`seq:0` 10043；未知字段/多余字段 10025；seq 字符串/负数、no_erase 字符串类型错误；截断 JSON `unexpected EOF`；no_erase 删除 seq1；未知字段请求不删除；typed 删除 seq3 最终 0/4/3；1 event）。
+- 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s106-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
+- 结果：库单元 76、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 69、main 0；总 **507 passed / 0 failed**；参考差分 **345 passed / 0 failed，984 normalized events**（official async-nats 342 + raw3，S40–S325、S47–S103）。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.467.1`（4,293,632 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 边界：仅单账户 memory stream typed delete/Client request；未覆盖 file store、集群复制、跨账户、trace/atomic/batch、真实 erased 数据布局、`no_erase` 文件擦除差异、strict=false 官方差分、rate reservation 竞态、push 重投递、subject delete marker、consumer 全字段与集群 proposal；其余缺口未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.467.0（JetStream 消息级 TTL，S102）
 
 - 代码：`js_message_ttl`/`js_parse_int64_decimal_wrapping` 对齐上游 `parseMessageTTL`（Go duration ≥1s 取整秒、`never`=-1、数字回绕、无效 Err）；发布入口合法非零且禁用 10166、无效在期望/rollup/去重/计数器后 10165；`js_expire_stream` 从保留 header 解析消息 TTL，正 TTL 与 `max_age` 任一到期即删、`never` 绕过 `max_age`，并终止 pending、更新 seq；新增 lib 单测 `message_ttl_parser_matches_upstream_examples`。

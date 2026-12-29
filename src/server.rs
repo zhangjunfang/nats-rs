@@ -8454,6 +8454,18 @@ fn handle_js_api(
         );
     }
     if let Some(name) = rest.strip_prefix("STREAM.MSG.DELETE.") {
+        let (seq, _no_erase) =
+            match js_parse_msg_delete_request(payload, shared.config.jetstream_strict) {
+                Ok(request) => request,
+                Err((code, err_code, description)) => {
+                    return Some(js_error(
+                        "stream_msg_delete_response",
+                        code,
+                        err_code,
+                        &description,
+                    ));
+                }
+            };
         let Some(stream) = state.js_streams.get_mut(name) else {
             return Some(js_error(
                 "stream_msg_delete_response",
@@ -8478,23 +8490,13 @@ fn handle_js_api(
                 "message delete not permitted",
             ));
         }
-        let request: Value =
-            serde_json::from_slice(payload).unwrap_or_else(|_| serde_json::json!({}));
-        let Some(seq) = request.get("seq").and_then(Value::as_u64) else {
-            return Some(js_error(
-                "stream_msg_delete_response",
-                400,
-                10003,
-                "sequence number is required",
-            ));
-        };
         let first_removed = stream.first_seq == seq;
         if stream.messages.remove(&seq).is_none() {
             return Some(js_error(
                 "stream_msg_delete_response",
-                404,
-                10037,
-                "no message found",
+                400,
+                10043,
+                &format!("sequence {seq} not found"),
             ));
         }
         if first_removed {
@@ -9514,6 +9516,109 @@ fn js_send_publish_error(
         .to_string();
         state.publish_internal(reply, None, ack.as_bytes());
     }
+}
+
+/// Parses the `JSApiMsgDeleteRequest` subset used by STREAM.MSG.DELETE:
+/// empty or `{}` requests are bad requests; syntactically valid requests
+/// default missing `seq` to zero (upstream then reports sequence 0 not found);
+/// invalid JSON and field type errors use the upstream 10025 description.
+fn js_parse_msg_delete_request(
+    payload: &[u8],
+    strict: bool,
+) -> Result<(u64, bool), (i64, i64, String)> {
+    if payload.is_empty() || payload == b"{}" {
+        return Err((400, 10003, "bad request".to_owned()));
+    }
+    let request: Value = match serde_json::from_slice(payload) {
+        Ok(request) => request,
+        Err(error) => {
+            let detail = if strict && error.is_eof() {
+                "unexpected EOF".to_owned()
+            } else {
+                js_go_json_syntax_error_detail(payload, &error)
+                    .unwrap_or_else(|| "invalid JSON".to_owned())
+            };
+            return Err((400, 10025, format!("invalid JSON: {detail}")));
+        }
+    };
+    if strict {
+        if let Ok(ordered) = serde_json::from_slice::<JsOrderedJsonObject>(payload) {
+            for (key, _) in ordered.0 {
+                if !key.eq_ignore_ascii_case("seq") && !key.eq_ignore_ascii_case("no_erase") {
+                    return Err((
+                        400,
+                        10025,
+                        format!("invalid JSON: json: unknown field \"{key}\""),
+                    ));
+                }
+            }
+        }
+    }
+    let map = match &request {
+        Value::Null => return Ok((0, false)),
+        Value::Object(map) if map.is_empty() => {
+            return Err((400, 10003, "bad request".to_owned()));
+        }
+        Value::Object(map) => map,
+        other => {
+            return Err((
+                400,
+                10025,
+                format!(
+                    "invalid JSON: json: cannot unmarshal {} into Go value of type server.JSApiMsgDeleteRequest",
+                    js_json_go_kind(other)
+                ),
+            ));
+        }
+    };
+    let seq = match map
+        .iter()
+        .find(|(key, _)| key.eq_ignore_ascii_case("seq"))
+        .map(|(_, value)| value)
+    {
+        None | Some(Value::Null) => 0,
+        Some(Value::Number(number)) => match number.as_u64() {
+            Some(seq) => seq,
+            None => {
+                return Err((
+                    400,
+                    10025,
+                    format!(
+                        "invalid JSON: json: cannot unmarshal number {number} into Go struct field JSApiMsgDeleteRequest.seq of type uint64"
+                    ),
+                ));
+            }
+        },
+        Some(other) => {
+            return Err((
+                400,
+                10025,
+                format!(
+                    "invalid JSON: json: cannot unmarshal {} into Go struct field JSApiMsgDeleteRequest.seq of type uint64",
+                    js_json_go_kind(other)
+                ),
+            ));
+        }
+    };
+    let no_erase = match map
+        .iter()
+        .find(|(key, _)| key.eq_ignore_ascii_case("no_erase"))
+        .map(|(_, value)| value)
+    {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(value)) => *value,
+        Some(other) => {
+            return Err((
+                400,
+                10025,
+                format!(
+                    "invalid JSON: json: cannot unmarshal {} into Go struct field JSApiMsgDeleteRequest.no_erase of type bool",
+                    js_json_go_kind(other)
+                ),
+            ));
+        }
+    };
+    Ok((seq, no_erase))
 }
 
 /// Mirrors upstream `removeHeaderStatusIfPresent`: a non-empty status/description

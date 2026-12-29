@@ -1,8 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-29（Asia/Shanghai）
-评估基线：`nats-rs v0.467.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.467.1`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.467.1 状态更新：JetStream `STREAM.MSG.DELETE` 请求与错误语义（S103）
+
+- **已实现**：新增 `js_parse_msg_delete_request(payload, strict)` 对齐上游 `isEmptyRequest`/`s.unmarshalRequest`/`JSApiMsgDeleteRequest`：空体/`{}`/空对象返回 10003 `bad request`；strict 下截断 JSON 返回 10025 `unexpected EOF`，未知字段按顺序返回 10025 `json: unknown field "字段"`，字段名大小写不敏感匹配 `seq`/`no_erase`；校验 uint64/bool 类型并生成 Go 字段错误文案；`seq` 缺省/`null` 为 0、`no_erase` 缺省/`null` 为 false；处理顺序改为先解析请求、再查 stream、再 sealed/deny_delete；缺失或零序列由 404/10037 改为 400/10043 `sequence {seq} not found`。
+- **验证**：新增 websocket 官方差分 `jetstream_msg_delete_errors_match_reference_nats_server`（typed 删除 seq2 成功、重复 10043；空请求/空对象 10003；未知字段/多余字段 10025；seq 字符串/负数、no_erase 字符串类型错误；截断 JSON unexpected EOF；no_erase 删除 seq1；未知字段请求不删除；typed 删除 seq3 最终 0/4/3；1 event 与官方一致）；lib 76、WebSocket 68→69、总 507、ref 345/984（official async-nats 342 + raw3）、103 场景/515 图。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.467.1`（4,293,632 字节）。
+- **仍未达到 1.0**：仅单账户 memory stream typed `delete_message`/`Client::request`；未覆盖 file store、集群复制、跨账户、trace/atomic/batch、真实 erased 数据布局、`no_erase` 文件擦除差异、strict=false 官方差分、rate reservation 竞态、push 重投递、subject delete marker、consumer 全字段与集群 proposal；其余 limits 与其他 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.467.0 状态更新：JetStream 消息级 TTL（S102）
 

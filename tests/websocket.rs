@@ -11511,6 +11511,46 @@ async fn s102_wait_messages(
     }
 }
 
+async fn s103_typed_delete_outcome(
+    stream: &mut async_nats::jetstream::stream::Stream,
+    sequence: u64,
+) -> Value {
+    match stream.delete_message(sequence).await {
+        Ok(deleted) => json!({"ok": true, "deleted": deleted}),
+        Err(error) => json!({"ok": false, "error": error.to_string()}),
+    }
+}
+
+async fn s103_delete_request_outcome(client: &async_nats::Client, payload: &[u8]) -> Value {
+    match client
+        .request(
+            "$JS.API.STREAM.MSG.DELETE.S103".to_owned(),
+            Bytes::copy_from_slice(payload),
+        )
+        .await
+    {
+        Ok(response) => serde_json::from_slice(&response.payload).unwrap_or_else(|error| {
+            json!({
+                "decode_error": error.to_string(),
+                "raw": String::from_utf8_lossy(&response.payload),
+            })
+        }),
+        Err(error) => json!({"transport_error": error.to_string()}),
+    }
+}
+
+async fn s103_stream_state(stream: &mut async_nats::jetstream::stream::Stream) -> Value {
+    let info = stream
+        .info()
+        .await
+        .expect("official async-nats S103 stream info");
+    json!({
+        "messages": info.state.messages,
+        "first_seq": info.state.first_sequence,
+        "last_seq": info.state.last_sequence,
+    })
+}
+
 async fn s95_expected_headers_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let _ = monitor_port;
     let client = async_nats::ConnectOptions::new()
@@ -13641,6 +13681,77 @@ async fn jetstream_message_counter_matches_reference_nats_server() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+async fn s103_msg_delete_errors_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let _ = monitor_port;
+    let client = async_nats::ConnectOptions::new()
+        .name("s103-delete")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S103 client connects");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let mut stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "S103".to_owned(),
+            subjects: vec!["s103.>".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S103 create stream");
+    let publish_one = js_publish_outcome(&jetstream, "s103.a", None, b"one").await;
+    let publish_two = js_publish_outcome(&jetstream, "s103.a", None, b"two").await;
+    let publish_three = js_publish_outcome(&jetstream, "s103.a", None, b"three").await;
+    let typed_delete = s103_typed_delete_outcome(&mut stream, 2).await;
+    let state_after_typed_delete = s103_stream_state(&mut stream).await;
+    let typed_delete_missing = s103_typed_delete_outcome(&mut stream, 2).await;
+    let state_after_missing = s103_stream_state(&mut stream).await;
+    let empty_request = s103_delete_request_outcome(&client, b"").await;
+    let empty_object = s103_delete_request_outcome(&client, b"{}").await;
+    let whitespace_object = s103_delete_request_outcome(&client, b" { } ").await;
+    let sequence_zero = s103_delete_request_outcome(&client, br#"{"seq":0}"#).await;
+    let unknown_only = s103_delete_request_outcome(&client, br#"{"unknown":true}"#).await;
+    let truncated_json = s103_delete_request_outcome(&client, b"{").await;
+    let sequence_string = s103_delete_request_outcome(&client, br#"{"seq":"2"}"#).await;
+    let sequence_negative = s103_delete_request_outcome(&client, br#"{"seq":-1}"#).await;
+    let no_erase_string =
+        s103_delete_request_outcome(&client, br#"{"seq":2,"no_erase":"no"}"#).await;
+    let state_after_errors = s103_stream_state(&mut stream).await;
+    let no_erase_delete =
+        s103_delete_request_outcome(&client, br#"{"seq":1,"no_erase":true}"#).await;
+    let state_after_no_erase = s103_stream_state(&mut stream).await;
+    let unknown_extra_delete =
+        s103_delete_request_outcome(&client, br#"{"seq":3,"extra":true}"#).await;
+    let final_state = s103_stream_state(&mut stream).await;
+    let typed_delete_after_empty = s103_typed_delete_outcome(&mut stream, 3).await;
+    let final_state_after_missing = s103_stream_state(&mut stream).await;
+    vec![json!({
+        "event": "stream_msg_delete_errors",
+        "publish_one": publish_one,
+        "publish_two": publish_two,
+        "publish_three": publish_three,
+        "typed_delete": typed_delete,
+        "state_after_typed_delete": state_after_typed_delete,
+        "typed_delete_missing": typed_delete_missing,
+        "state_after_missing": state_after_missing,
+        "empty_request": empty_request,
+        "empty_object": empty_object,
+        "whitespace_object": whitespace_object,
+        "sequence_zero": sequence_zero,
+        "unknown_only": unknown_only,
+        "truncated_json": truncated_json,
+        "sequence_string": sequence_string,
+        "sequence_negative": sequence_negative,
+        "no_erase_string": no_erase_string,
+        "state_after_errors": state_after_errors,
+        "no_erase_delete": no_erase_delete,
+        "state_after_no_erase": state_after_no_erase,
+        "unknown_extra_delete": unknown_extra_delete,
+        "final_state": final_state,
+        "typed_delete_after_empty": typed_delete_after_empty,
+        "final_state_after_missing": final_state_after_missing,
+    })]
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn jetstream_message_ttl_matches_reference_nats_server() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -13803,6 +13914,172 @@ async fn jetstream_message_ttl_matches_reference_nats_server() {
         );
     } else {
         eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S102 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn jetstream_msg_delete_errors_match_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-msg-delete-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S103 delete server");
+    let candidate_events = s103_msg_delete_errors_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    let event = &candidate_events[0];
+    assert_eq!(event["publish_one"]["seq"], json!(1));
+    assert_eq!(event["publish_two"]["seq"], json!(2));
+    assert_eq!(event["publish_three"]["seq"], json!(3));
+    assert_eq!(event["typed_delete"]["ok"], json!(true));
+    assert_eq!(event["typed_delete"]["deleted"], json!(true));
+    assert_eq!(
+        event["state_after_typed_delete"],
+        json!({"messages": 2, "first_seq": 1, "last_seq": 3})
+    );
+    let missing_error = event["typed_delete_missing"]["error"]
+        .as_str()
+        .unwrap_or_else(|| panic!("missing S103 typed delete error"));
+    assert!(
+        missing_error.contains("10043") && missing_error.contains("sequence 2 not found"),
+        "unexpected S103 typed delete error: {missing_error}"
+    );
+    assert_eq!(event["typed_delete_after_empty"]["ok"], json!(true));
+    assert_eq!(event["typed_delete_after_empty"]["deleted"], json!(true));
+    for field in ["empty_request", "empty_object", "whitespace_object"] {
+        assert_eq!(event[field]["error"]["code"], json!(400));
+        assert_eq!(event[field]["error"]["err_code"], json!(10003));
+        assert_eq!(event[field]["error"]["description"], json!("bad request"));
+    }
+    for (field, description) in [
+        ("sequence_zero", "sequence 0 not found"),
+        (
+            "unknown_only",
+            "invalid JSON: json: unknown field \"unknown\"",
+        ),
+        (
+            "sequence_string",
+            "invalid JSON: json: cannot unmarshal string into Go struct field JSApiMsgDeleteRequest.seq of type uint64",
+        ),
+        (
+            "sequence_negative",
+            "invalid JSON: json: cannot unmarshal number -1 into Go struct field JSApiMsgDeleteRequest.seq of type uint64",
+        ),
+        (
+            "no_erase_string",
+            "invalid JSON: json: cannot unmarshal string into Go struct field JSApiMsgDeleteRequest.no_erase of type bool",
+        ),
+    ] {
+        assert_eq!(
+            event[field]["error"]["description"],
+            json!(description),
+            "unexpected S103 {field} description"
+        );
+    }
+    assert_eq!(event["sequence_zero"]["error"]["code"], json!(400));
+    assert_eq!(event["sequence_zero"]["error"]["err_code"], json!(10043));
+    assert_eq!(event["truncated_json"]["error"]["err_code"], json!(10025));
+    assert_eq!(
+        event["truncated_json"]["error"]["description"],
+        json!("invalid JSON: unexpected EOF")
+    );
+    assert_eq!(
+        event["state_after_errors"],
+        json!({"messages": 2, "first_seq": 1, "last_seq": 3})
+    );
+    assert_eq!(event["no_erase_delete"]["success"], json!(true));
+    assert_eq!(
+        event["state_after_no_erase"],
+        json!({"messages": 1, "first_seq": 3, "last_seq": 3})
+    );
+    assert_eq!(
+        event["unknown_extra_delete"]["error"]["description"],
+        json!("invalid JSON: json: unknown field \"extra\"")
+    );
+    assert_eq!(
+        event["unknown_extra_delete"]["error"]["err_code"],
+        json!(10025)
+    );
+    assert_eq!(
+        event["final_state"],
+        json!({"messages": 1, "first_seq": 3, "last_seq": 3})
+    );
+    assert_eq!(
+        event["final_state_after_missing"],
+        json!({"messages": 0, "first_seq": 4, "last_seq": 3})
+    );
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S103");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s103_msg_delete_errors_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate STREAM.MSG.DELETE errors differ from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S103 reference diff");
     }
     drop(reference_servers);
     let _ = std::fs::remove_dir_all(&root);
