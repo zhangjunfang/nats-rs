@@ -129,6 +129,7 @@ sequenceDiagram
 - 响应 FC reply 后总计交付 4 条，最后一条 450,000 字节、stream seq=4；
   ACK floor 4/4、num_pending=0、num_ack_pending=0；
 - **1 个 normalized event** 与官方 nats-server v2.15.4 全部一致。
+- **托管CI核验**：原生 Windows `main` run 52601893548、标签 `v0.486.0` run 52601905169 均 `completed successfully`（无 WSL/Kiri）。
 
 ## 7. 边界
 

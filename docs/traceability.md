@@ -988,6 +988,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - 图与说明：[S123-jetstream-flow-control-v2-subject.md](scenarios/S123-jetstream-flow-control-v2-subject.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
 - 验证：新增 websocket `push_flow_control_v2_subject_matches_reference_nats_server`（flag+domain s123-domain、4×450,000 字节；FC v2 reply 前缀 `$JS.FC.s123-domain.szMpdrwD.S123.P1` + 4 位 base62；v2 ACK 前缀 `$JS ACK s123-domain szMpdrwD S123 P1 1 1 1`；响应后 4 条交付、ACK floor 4/4；1 event 与官方一致）；lib 76、WebSocket 88→89、总 527、ref 365/1011（official 362 + raw3）、123 场景/615 图。
 - 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.486.0`（4,403,712 字节）；证据 `artifacts/verification/v0.486.0/native-windows/`。
+- 托管CI：原生 Windows `main` run 52601893548、标签 `v0.486.0` run 52601905169 均 completed successfully（无 WSL/Kiri）。
 - 明确差异：仅 flag 开启 + domain 非空 + 账户 `$G` 的 FC v2 与 v2 ACK 组合；未覆盖空 domain、其他账户哈希、ack_policy=flow_control、FC 响应 ACK/EOS、批量预选多消息精确窗口截断/多 FC 并发/window ramp、v1/v2 混合客户端、动态 flag 重载、missed heartbeat/重连/pause/priority/rate limit/多消费者/删除 reset 定时器/file store/集群/leaf/gateway/API 412/多账户/tier/mirror/source/域切换/并发；其他 limits 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；`/varz.cpu` 仍 0；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
 
 ### S122
