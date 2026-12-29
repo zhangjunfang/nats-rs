@@ -978,6 +978,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - 图与说明：[S113-jetstream-direct-get-multi-last.md](scenarios/S113-jetstream-direct-get-multi-last.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
 - 验证：新增 websocket `direct_get_multi_last_matches_reference_nats_server`（16 请求，S113B 1025 subjects 413；1 event 与官方一致）；S109–S112 回归通过；lib 76、WebSocket 78→79、总 517、ref 355/994（official 352 + raw3）、113 场景/565 图。
 - 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.476.0`（4,363,264 字节）；证据 `artifacts/verification/v0.476.0/native-windows/`。
+- 托管CI：原生 Windows `main` run 52522684357、标签 `v0.476.0` run 52522695131 均 completed successfully（无 WSL/Kiri）。
 - 明确差异：仅单账户 memory stream；未覆盖 file store、集群/leaf/gateway、镜像、marker、并发写删、TTL/删除/过期、1024 恰界、同时间戳、max_bytes 与 batch 同时命中、默认 MaxPending 精确边界、负 max_bytes/负 batch、加载失败、API 412、required api level；其余 limits 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；`/varz.cpu` 仍 0；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
 
 ### S112

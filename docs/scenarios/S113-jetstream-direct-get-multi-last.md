@@ -177,6 +177,7 @@ sequenceDiagram
   Sequence/Num-Pending/Last-Sequence/UpTo/X-S111，排除运行时
   `Nats-Time-Stamp`；
 - **1 个 normalized event** 与官方 nats-server v2.15.4 全部一致。
+- **托管CI核验**：原生 Windows `main` run 52522684357、标签 `v0.476.0` run 52522695131 均 `completed successfully`（无 WSL/Kiri）。
 
 ## 7. 边界
 
