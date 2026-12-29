@@ -10,6 +10,7 @@
 - 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s108-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
 - 结果：库单元 76、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 71、main 0；总 **509 passed / 0 failed**；参考差分 **347 passed / 0 failed，986 normalized events**（official async-nats 344 + raw3，S40–S325、S47–S105）。
 - 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.469.0`（4,316,160 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 托管CI核验：原生 Windows `main` run 52471880397、标签 `v0.469.0` run 52471890835 均 `completed successfully`（无 WSL/Kiri）。
 - 边界：仅单账户 memory stream STREAM.PURGE；未覆盖 file store、集群复制、跨账户、trace/atomic/batch、真实 file 索引/冷热分区、strict=false 官方差分、filter 通配符/无效 subject 错误、seq 超过 last_seq 的 compact 边界、consumer filter/pending 全字段、rate reservation、subject delete marker、部分失败与错误 purged 非零；其余缺口未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.468.0（JetStream `STREAM.MSG.GET` 请求校验、`no_hdr` 与 `start_time`，S104）

@@ -9,6 +9,7 @@
 - **已实现**：新增 `JsStreamPurgeRequest`/`js_parse_stream_purge_request(payload, strict)`/`js_is_json_object_or_array`/`js_stream_purge_error`：仅首个非空白字节为 `{`/`[` 时解析 JSON，空体/非 JSON 保持全量 purge；strict 未知字段 10025、截断 `unexpected EOF`、字段类型 Go 文案、JSON 数组 10025 `server.JSApiStreamPurgeRequest`；`seq>0 && keep>0` 10003；`seq=0`/`keep=0`/空 `filter` 归一化为未设置；解析/冲突先于 stream 查找与 sealed/deny；所有 PURGE 错误响应包含 `purged:0`。
 - **验证**：新增 websocket 官方差分 `jetstream_purge_validation_matches_reference_nats_server`（seq+keep 10003、unknown/类型/数组/截断 10025、状态保持 5/1/5；seq:0 全量 purged5、keep:0 purged2、空 filter purged5、非 JSON purged5；typed sequence20 purged2 状态 3/20/22；1 event 与官方一致）；lib 76、WebSocket 70→71、总 509、ref 347/986（official async-nats 344 + raw3）、105 场景/525 图。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.469.0`（4,316,160 字节）。
+- **托管CI**：`main` run 52471880397、标签 `v0.469.0` run 52471890835 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
 - **仍未达到 1.0**：仅单账户 memory stream STREAM.PURGE；未覆盖 file store、集群复制、跨账户、trace/atomic/batch、真实 file 索引/冷热分区、strict=false 官方差分、filter 通配符/无效 subject 错误、seq 超过 last_seq 的 compact 边界、consumer filter/pending 全字段、rate reservation、subject delete marker、部分失败与错误 `purged` 非零；其余 limits 与其他 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.468.0 状态更新：JetStream `STREAM.MSG.GET` 请求校验、`no_hdr` 与 `start_time`（S104）

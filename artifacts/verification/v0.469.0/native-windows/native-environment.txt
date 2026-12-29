@@ -20,4 +20,4 @@ local tests: cargo test --all-targets --locked -- --test-threads=2 passed; evide
 scope: single-account memory stream STREAM.PURGE only; not complete nats-server v2.15.4 1:1 and not 1.0
 not covered: file store, clustering/replication, cross-account, trace, atomic/batch, real file index/hot-cold purge, strict=false official differential, filter wildcard/invalid subject errors, seq>last_seq compact boundary, full consumer filter/pending fields, rate reservation, subject delete markers, partial failure and non-zero purged errors; other limits/P0/Connz/TLS/JWT/operator/multi-account/slow-consumer gaps remain
 local release build: cargo build --release --locked passed; nats-rs.exe --version = nats-rs 0.469.0; size = 4,316,160 bytes
-hosted CI: pending
+hosted CI: main run 52471880397 and tag v0.469.0 run 52471890835 both success; native Windows runner, no WSL/Kiri
