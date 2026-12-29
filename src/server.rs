@@ -17,6 +17,7 @@ use serde::de::{MapAccess, Visitor};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use serde_json::value::RawValue;
+use sha2::{Digest, Sha256};
 use tokio::io::{
     AsyncBufRead, AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader,
 };
@@ -202,6 +203,13 @@ impl RunningServer {
         } else {
             None
         };
+        let mut state = State::new(g_sublist_seed, file_store_path)?;
+        state.js_ack_format_v2 = config
+            .feature_flags
+            .get("js_ack_fc_v2")
+            .copied()
+            .unwrap_or(false);
+        state.jetstream_domain = config.jetstream_domain.clone();
         let shared = Arc::new(ServerShared {
             config,
             server_id,
@@ -210,7 +218,7 @@ impl RunningServer {
             port: addr.port(),
             tls,
             websocket_tls,
-            state: Mutex::new(State::new(g_sublist_seed, file_store_path)?),
+            state: Mutex::new(state),
             start_wall: SystemTime::now(),
             monitor_addr,
             websocket_addr,
@@ -770,6 +778,12 @@ struct State {
     js_api_total: u64,
     js_api_errors: u64,
     js_api_metrics_exact: bool,
+    /// Cached `feature_flags.js_ack_fc_v2`: when enabled, generated ACK reply
+    /// subjects use the upstream v2 domain/account format. Parsing accepts
+    /// both v1 and v2 regardless of this flag, matching upstream.
+    js_ack_format_v2: bool,
+    /// JetStream domain used as the v2 ACK domain token ("_" when empty).
+    jetstream_domain: String,
     js_pull_waiters: HashMap<(String, String), VecDeque<JsPullWaiter>>,
     /// Durable snapshot for the currently implemented single-node file-storage
     /// subset. Request paths attempt an atomic write after accepted changes,
@@ -6019,6 +6033,8 @@ fn js_consumer_next(
     let Some(reply) = reply.filter(|value| !value.is_empty()) else {
         return (None, 0, 0, false);
     };
+    let ack_v2 = state.js_ack_format_v2;
+    let ack_domain = state.jetstream_domain.clone();
     let is_push = state
         .js_streams
         .get(stream_name)
@@ -6398,6 +6414,7 @@ fn js_consumer_next(
         };
         let preview_delivery_count = preview_pending.deliveries.saturating_add(1);
         let preview_ack_subject = ack_reply_subject(
+            ack_v2.then_some(ack_domain.as_str()),
             stream_name,
             consumer_name,
             preview_delivery_count,
@@ -6441,6 +6458,7 @@ fn js_consumer_next(
             .count()
             .saturating_add(1);
         let ack_subject = ack_reply_subject(
+            ack_v2.then_some(ack_domain.as_str()),
             stream_name,
             consumer_name,
             1,
@@ -7126,6 +7144,8 @@ fn js_push_redeliver_due(state: &mut State) {
 }
 
 fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
+    let ack_v2 = state.js_ack_format_v2;
+    let ack_domain = state.jetstream_domain.clone();
     let Some(stream) = state.js_streams.get_mut(stream_name) else {
         return;
     };
@@ -7374,6 +7394,7 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
                 .map(|pending| pending.deliveries.saturating_add(1))
                 .unwrap_or(1);
             let preview_ack_subject = ack_reply_subject(
+                ack_v2.then_some(ack_domain.as_str()),
                 stream_name,
                 consumer_name,
                 deliveries,
@@ -7416,6 +7437,7 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
                 let (headers, data) = js_delivery_parts(message, headers_only);
                 let delivery_index = due_redeliveries.len() + index;
                 let preview_ack_subject = ack_reply_subject(
+                    ack_v2.then_some(ack_domain.as_str()),
                     stream_name,
                     consumer_name,
                     1,
@@ -7501,6 +7523,7 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
         pending.redeliver_at = None;
         let pending_token = total_messages.saturating_sub(index + 1);
         let ack_subject = ack_reply_subject(
+            ack_v2.then_some(ack_domain.as_str()),
             stream_name,
             consumer_name,
             pending.deliveries,
@@ -7548,6 +7571,7 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
         }
         let pending_token = total_messages.saturating_sub(index + 1);
         let ack_subject = ack_reply_subject(
+            ack_v2.then_some(ack_domain.as_str()),
             stream_name,
             consumer_name,
             1,
@@ -7628,6 +7652,7 @@ fn js_trigger_push_for_subject(state: &mut State, subject: &str) {
 }
 
 fn ack_reply_subject(
+    ack_domain: Option<&str>,
     stream_name: &str,
     consumer_name: &str,
     deliveries: u64,
@@ -7639,34 +7664,67 @@ fn ack_reply_subject(
         .duration_since(SystemTime::UNIX_EPOCH)
         .map(|duration| duration.as_nanos())
         .unwrap_or(0);
-    format!(
-        "$JS.ACK.{stream_name}.{consumer_name}.{deliveries}.{stream_seq}.{consumer_seq}.{timestamp}.{pending}"
-    )
+    if let Some(domain) = ack_domain {
+        let domain = if domain.is_empty() { "_" } else { domain };
+        let account_hash = js_account_hash("$G");
+        format!(
+            "$JS.ACK.{domain}.{account_hash}.{stream_name}.{consumer_name}.{deliveries}.{stream_seq}.{consumer_seq}.{timestamp}.{pending}"
+        )
+    } else {
+        format!(
+            "$JS.ACK.{stream_name}.{consumer_name}.{deliveries}.{stream_seq}.{consumer_seq}.{timestamp}.{pending}"
+        )
+    }
+}
+
+/// Upstream `getHashSize(accountName, 8)`: each of the first eight SHA-256
+/// bytes indexes the 62-character digit alphabet (`byte % 62`).
+fn js_account_hash(account: &str) -> String {
+    const DIGITS: &[u8; 62] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+    let digest = Sha256::digest(account.as_bytes());
+    digest[..8]
+        .iter()
+        .map(|byte| DIGITS[usize::from(*byte % 62)] as char)
+        .collect()
+}
+
+/// Parses the stream name, consumer name, and stream sequence from a v1
+/// (9-token) or v2 (11+ token) JetStream ACK subject. Upstream `ackReplyInfo`
+/// accepts both formats regardless of the feature flag that controls which
+/// format the server generates.
+fn js_ack_fields(subject: &str) -> Option<(&str, &str, u64)> {
+    let tokens: Vec<&str> = subject.split('.').collect();
+    if (tokens.len() != 9 && tokens.len() < 11)
+        || tokens.first() != Some(&"$JS")
+        || tokens.get(1) != Some(&"ACK")
+    {
+        return None;
+    }
+    let offset = if tokens.len() >= 11 { 4 } else { 2 };
+    let stream_name = tokens[offset];
+    let consumer_name = tokens[offset + 1];
+    let stream_seq = tokens[offset + 3].parse::<u64>().ok()?;
+    Some((stream_name, consumer_name, stream_seq))
 }
 
 fn js_ack(state: &mut State, subject: &str, payload: &[u8], reply: Option<&str>) {
     let ack_next = payload.starts_with(b"+NXT");
     let accepted_for_retention = js_ack_inner(state, subject, payload);
-    let tokens: Vec<&str> = subject.split('.').collect();
-    if accepted_for_retention
-        && tokens.len() >= 9
-        && tokens[0] == "$JS"
-        && tokens[1] == "ACK"
-        && let Ok(seq) = tokens[5].parse::<u64>()
-    {
-        js_remove_interest_message_if_acked(state, tokens[2], seq);
+    let ack_fields = js_ack_fields(subject);
+    if accepted_for_retention && let Some((stream_name, _, stream_seq)) = ack_fields {
+        js_remove_interest_message_if_acked(state, stream_name, stream_seq);
     }
     if ack_next {
         if let Some(reply) = reply.filter(|value| !value.is_empty())
-            && tokens.len() >= 9
+            && let Some((stream_name, consumer_name, _)) = ack_fields
         {
             // Upstream processAck handles +NXT by ACKing the pending
             // delivery and then feeding the remaining bytes into a new pull
             // request whose reply destination is the ACK publish's reply.
             let _ = js_consumer_next(
                 state,
-                tokens[2],
-                tokens[3],
+                stream_name,
+                consumer_name,
                 Some(reply),
                 payload.get(4..).unwrap_or_default(),
                 true,
@@ -7761,13 +7819,7 @@ fn js_recompute_ack_floor(consumer: &mut JsConsumer) {
 /// the consumer's next delivery sequence before calling `mset.ackMsg`, so an
 /// ACK/TERM for an undelivered message must not remove it from a WorkQueue.
 fn js_ack_inner(state: &mut State, subject: &str, payload: &[u8]) -> bool {
-    let tokens: Vec<&str> = subject.split('.').collect();
-    if tokens.len() < 9 || tokens[0] != "$JS" || tokens[1] != "ACK" {
-        return false;
-    }
-    let stream_name = tokens[2];
-    let consumer_name = tokens[3];
-    let Ok(stream_seq) = tokens[5].parse::<u64>() else {
+    let Some((stream_name, consumer_name, stream_seq)) = js_ack_fields(subject) else {
         return false;
     };
     let Some(stream) = state.js_streams.get_mut(stream_name) else {

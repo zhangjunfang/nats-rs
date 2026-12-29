@@ -18439,6 +18439,388 @@ async fn domain_account_info_and_default_api_match_reference_nats_server() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+fn s118_ack_reply_summary(reply: &str) -> Value {
+    let tokens: Vec<&str> = reply.split('.').collect();
+    let format = match tokens.len() {
+        9 => "v1",
+        11 => "v2",
+        _ => "other",
+    };
+    let timestamp_index = match tokens.len() {
+        9 => 7,
+        11 => 9,
+        _ => usize::MAX,
+    };
+    let timestamp_numeric = tokens
+        .get(timestamp_index)
+        .is_some_and(|token| token.parse::<u64>().is_ok());
+    let normalized: Vec<String> = tokens
+        .iter()
+        .enumerate()
+        .map(|(index, token)| {
+            if index == timestamp_index {
+                "<ts>".to_owned()
+            } else {
+                (*token).to_owned()
+            }
+        })
+        .collect();
+    json!({
+        "format": format,
+        "tokens": normalized,
+        "timestamp_numeric": timestamp_numeric,
+    })
+}
+
+async fn s118_receive_ack_reply(subscriber: &mut async_nats::Subscriber) -> async_nats::Subject {
+    let message = tokio::time::timeout(Duration::from_secs(2), subscriber.next())
+        .await
+        .expect("official async-nats S118 delivery timed out")
+        .expect("official async-nats S118 subscriber ended");
+    message.reply.expect("official async-nats S118 ACK reply")
+}
+
+async fn s118_consumer_info(client: &async_nats::Client, stream: &str, consumer: &str) -> Value {
+    let response = client
+        .request(
+            format!("$JS.API.CONSUMER.INFO.{stream}.{consumer}"),
+            Bytes::new(),
+        )
+        .await
+        .expect("official async-nats S118 consumer info");
+    let value: Value = serde_json::from_slice(&response.payload)
+        .expect("official async-nats S118 consumer info JSON");
+    json!({
+        "type": value["type"],
+        "delivered_stream_seq": value["delivered"]["stream_seq"],
+        "delivered_consumer_seq": value["delivered"]["consumer_seq"],
+        "ack_floor_stream_seq": value["ack_floor"]["stream_seq"],
+        "ack_floor_consumer_seq": value["ack_floor"]["consumer_seq"],
+        "num_ack_pending": value["num_ack_pending"],
+        "num_pending": value["num_pending"],
+    })
+}
+
+async fn s118_wait_ack_floor(client: &async_nats::Client, stream: &str, consumer: &str) -> Value {
+    let mut info = s118_consumer_info(client, stream, consumer).await;
+    for _ in 0..80 {
+        if info["ack_floor_stream_seq"] == json!(1) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+        info = s118_consumer_info(client, stream, consumer).await;
+    }
+    info
+}
+
+async fn s118_wait_stream_empty(client: &async_nats::Client, stream: &str) -> Value {
+    let mut summary = Value::Null;
+    for _ in 0..80 {
+        let response = client
+            .request(format!("$JS.API.STREAM.INFO.{stream}"), Bytes::new())
+            .await
+            .expect("official async-nats S118 stream info");
+        let value: Value = serde_json::from_slice(&response.payload)
+            .expect("official async-nats S118 stream info JSON");
+        summary = json!({
+            "type": value["type"],
+            "messages": value["state"]["messages"],
+            "first_seq": value["state"]["first_seq"],
+            "last_seq": value["state"]["last_seq"],
+        });
+        if summary["messages"] == json!(0) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    summary
+}
+
+async fn s118_ack_subject_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let _ = monitor_port;
+    let client = async_nats::ConnectOptions::new()
+        .name("s118-ack-subject")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S118 client connects");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "S118".to_owned(),
+            subjects: vec!["s118.>".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S118 create stream");
+    let mut push_sub = client
+        .subscribe("s118deliver")
+        .await
+        .expect("official async-nats S118 push subscriber");
+    client
+        .flush()
+        .await
+        .expect("official async-nats S118 flush");
+    stream
+        .create_consumer(async_nats::jetstream::consumer::push::Config {
+            durable_name: Some("C1".to_owned()),
+            deliver_subject: "s118deliver".to_owned(),
+            filter_subject: "s118.in".to_owned(),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S118 create push consumer");
+    client
+        .publish("s118.in", Bytes::from_static(b"ack-v2"))
+        .await
+        .expect("official async-nats S118 publish");
+    client
+        .flush()
+        .await
+        .expect("official async-nats S118 publish flush");
+    let reply = s118_receive_ack_reply(&mut push_sub).await;
+    let reply_summary = s118_ack_reply_summary(reply.as_str());
+    client
+        .publish(reply, Bytes::new())
+        .await
+        .expect("official async-nats S118 ACK publish");
+    client
+        .flush()
+        .await
+        .expect("official async-nats S118 ACK flush");
+    let info = s118_wait_ack_floor(&client, "S118", "C1").await;
+    let mut events = vec![json!({
+        "case": "limits",
+        "reply": reply_summary,
+        "info": info,
+    })];
+
+    let workqueue = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "S118WQ".to_owned(),
+            subjects: vec!["w118.>".to_owned()],
+            retention: async_nats::jetstream::stream::RetentionPolicy::WorkQueue,
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S118 create workqueue stream");
+    let mut workqueue_sub = client
+        .subscribe("s118wqdeliver")
+        .await
+        .expect("official async-nats S118 workqueue subscriber");
+    client
+        .flush()
+        .await
+        .expect("official async-nats S118 workqueue flush");
+    workqueue
+        .create_consumer(async_nats::jetstream::consumer::push::Config {
+            durable_name: Some("W1".to_owned()),
+            deliver_subject: "s118wqdeliver".to_owned(),
+            filter_subject: "w118.in".to_owned(),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S118 create workqueue consumer");
+    client
+        .publish("w118.in", Bytes::from_static(b"ack-v2-workqueue"))
+        .await
+        .expect("official async-nats S118 workqueue publish");
+    client
+        .flush()
+        .await
+        .expect("official async-nats S118 workqueue publish flush");
+    let workqueue_reply = s118_receive_ack_reply(&mut workqueue_sub).await;
+    let workqueue_reply_summary = s118_ack_reply_summary(workqueue_reply.as_str());
+    client
+        .publish(workqueue_reply, Bytes::new())
+        .await
+        .expect("official async-nats S118 workqueue ACK publish");
+    client
+        .flush()
+        .await
+        .expect("official async-nats S118 workqueue ACK flush");
+    let workqueue_state = s118_wait_stream_empty(&client, "S118WQ").await;
+    events.push(json!({
+        "case": "workqueue",
+        "reply": workqueue_reply_summary,
+        "stream": workqueue_state,
+    }));
+    events
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ack_v2_subject_and_ack_processing_match_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-ack-v2-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let cases = [
+        (
+            "v2-domain",
+            "feature_flags {\n  js_ack_fc_v2: true\n}\njetstream {\n  store_dir: \"{store}\"\n  domain: \"s118-domain\"\n}\n",
+        ),
+        ("v1-default", "jetstream {\n  store_dir: \"{store}\"\n}\n"),
+    ];
+
+    let mut candidate_events = Vec::new();
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    for (case_name, case_config) in cases {
+        let candidate_case_store = candidate_store.join(case_name);
+        std::fs::create_dir_all(&candidate_case_store).unwrap();
+        let candidate_store_text = candidate_case_store.to_string_lossy().replace('\\', "/");
+        let candidate_tcp_port = free_port();
+        let candidate_monitor_port = free_port();
+        let candidate_config_path = root.join(format!("candidate-{case_name}.conf"));
+        std::fs::write(
+            &candidate_config_path,
+            format!(
+                "host: \"127.0.0.1\"\nport: {candidate_tcp_port}\nhttp_port: {candidate_monitor_port}\n{}",
+                case_config.replace("{store}", &candidate_store_text)
+            ),
+        )
+        .unwrap();
+        let mut config = ServerConfig::default();
+        config.load_config_file(&candidate_config_path).unwrap();
+        let candidate = Server::start(config)
+            .await
+            .expect("start candidate S118 ACK subject server");
+        let events = s118_ack_subject_scenario(
+            candidate.addr().port(),
+            candidate.monitor_addr().unwrap().port(),
+        )
+        .await;
+        candidate.shutdown().await;
+
+        if case_name == "v2-domain" {
+            assert_eq!(events.len(), 2, "S118 v2 event count");
+            assert_eq!(events[0]["reply"]["format"], json!("v2"));
+            assert_eq!(
+                events[0]["reply"]["tokens"],
+                json!([
+                    "$JS",
+                    "ACK",
+                    "s118-domain",
+                    "szMpdrwD",
+                    "S118",
+                    "C1",
+                    "1",
+                    "1",
+                    "1",
+                    "<ts>",
+                    "0"
+                ])
+            );
+            assert_eq!(events[0]["reply"]["timestamp_numeric"], json!(true));
+            assert_eq!(events[0]["info"]["ack_floor_stream_seq"], json!(1));
+            assert_eq!(events[0]["info"]["ack_floor_consumer_seq"], json!(1));
+            assert_eq!(events[0]["info"]["delivered_stream_seq"], json!(1));
+            assert_eq!(events[0]["info"]["delivered_consumer_seq"], json!(1));
+            assert_eq!(events[0]["info"]["num_ack_pending"], json!(0));
+            assert_eq!(events[0]["info"]["num_pending"], json!(0));
+            assert_eq!(events[1]["reply"]["format"], json!("v2"));
+            assert_eq!(
+                events[1]["reply"]["tokens"],
+                json!([
+                    "$JS",
+                    "ACK",
+                    "s118-domain",
+                    "szMpdrwD",
+                    "S118WQ",
+                    "W1",
+                    "1",
+                    "1",
+                    "1",
+                    "<ts>",
+                    "0"
+                ])
+            );
+            assert_eq!(events[1]["stream"]["messages"], json!(0));
+            assert_eq!(events[1]["stream"]["first_seq"], json!(2));
+            assert_eq!(events[1]["stream"]["last_seq"], json!(1));
+        } else {
+            assert_eq!(events.len(), 2, "S118 v1 event count");
+            assert_eq!(events[0]["reply"]["format"], json!("v1"));
+            assert_eq!(
+                events[0]["reply"]["tokens"],
+                json!(["$JS", "ACK", "S118", "C1", "1", "1", "1", "<ts>", "0"])
+            );
+            assert_eq!(events[0]["reply"]["timestamp_numeric"], json!(true));
+            assert_eq!(events[0]["info"]["ack_floor_stream_seq"], json!(1));
+            assert_eq!(events[0]["info"]["ack_floor_consumer_seq"], json!(1));
+            assert_eq!(events[0]["info"]["num_ack_pending"], json!(0));
+            assert_eq!(events[0]["info"]["num_pending"], json!(0));
+            assert_eq!(events[1]["reply"]["format"], json!("v1"));
+            assert_eq!(
+                events[1]["reply"]["tokens"],
+                json!(["$JS", "ACK", "S118WQ", "W1", "1", "1", "1", "<ts>", "0"])
+            );
+            assert_eq!(events[1]["stream"]["messages"], json!(0));
+            assert_eq!(events[1]["stream"]["first_seq"], json!(2));
+            assert_eq!(events[1]["stream"]["last_seq"], json!(1));
+        }
+        candidate_events.extend(events);
+
+        let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+        if let Some(reference) = reference.as_ref() {
+            let reference_path = PathBuf::from(reference.as_os_str());
+            assert!(
+                reference_path.is_file(),
+                "missing reference binary {reference_path:?}"
+            );
+            let reference_case_store = reference_store.join(case_name);
+            std::fs::create_dir_all(&reference_case_store).unwrap();
+            let reference_store_text = reference_case_store.to_string_lossy().replace('\\', "/");
+            let reference_tcp_port = free_port();
+            let reference_monitor_port = free_port();
+            let reference_config_path = root.join(format!("reference-{case_name}.conf"));
+            std::fs::write(
+                &reference_config_path,
+                format!(
+                    "host: \"127.0.0.1\"\nport: {reference_tcp_port}\nhttp_port: {reference_monitor_port}\n{}",
+                    case_config.replace("{store}", &reference_store_text)
+                ),
+            )
+            .unwrap();
+            let child = Command::new(&reference_path)
+                .arg("-c")
+                .arg(&reference_config_path)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .expect("spawn reference nats-server for S118");
+            let mut reference_server = ReferenceServer {
+                child,
+                directory: root.clone(),
+            };
+            wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+            wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+            let _ = s86_wait_zero_connections(reference_monitor_port).await;
+            let events =
+                s118_ack_subject_scenario(reference_tcp_port, reference_monitor_port).await;
+            reference_events.extend(events);
+            reference_servers.push(reference_server);
+        }
+    }
+    if std::env::var_os("NATS_RS_REFERENCE_BIN").is_some() {
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate ACK v2 subject/processing differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S118 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s80_slow_consumer_log_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let mut events = Vec::new();
     let slow_stream = s68_slow_client(tcp_port, "s80-slow").await;

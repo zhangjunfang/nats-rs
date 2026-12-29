@@ -1,0 +1,17 @@
+native Windows; no WSL/Kiri
+date: 2026-12-30 Asia/Shanghai
+rustc: 
+rustc 1.101.0 (4fe83d837 2026-12-22)
+cargo: 
+cargo 1.101.0 (6b5fa4792 2026-12-16)
+official reference: nats-server v2.15.4 Windows exe SHA256 11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29
+candidate: nats-rs v0.481.0 (protocol target 2.15.4)
+clean runtime TEMP/TMP: F:\DSH-code\.tmp\native-s122-runtime
+test command: NATS_RS_REFERENCE_BIN=... NATS_RS_CANDIDATE_BIN=F:\DSH-code\nats-rs\target\debug\nats-rs.exe cargo test --all-targets --locked -- --test-threads=2
+Rust total: 522 passed / 0 failed (lib76 auth6 core15 governance8 jetstream20 monitoring17 nkey5 ref288 tls3 websocket84 main0)
+reference differential: 360 passed / 0 failed, 1002 normalized events (official async-nats 357 + raw3)
+S118 ACK v2: candidate and reference ran two configurations: feature_flags.js_ack_fc_v2=true with jetstream.domain=s118-domain; and defaults with no feature flag and no domain (v1). Official async-nats 0.53.0 created S118 limits memory stream + durable push consumer C1 and S118WQ workqueue memory stream + push consumer W1, subscribed to deliver subjects, published messages, and read message.reply. For v2, reply tokens were $JS ACK s118-domain szMpdrwD S118 C1 1 1 1 <ts> 0; workqueue used S118WQ W1. For v1 (flag off), reply tokens were $JS ACK S118 C1 1 1 1 <ts> 0; workqueue S118WQ W1. Only the numeric timestamp token was normalized. After publishing an empty ACK to the reply subject, consumer info ack_floor stream/consumer=1/1, delivered=1/1, num_ack_pending=0, num_pending=0. Workqueue stream state after ACK: messages=0, first_seq=2, last_seq=1. All 4 normalized events matched nats-server v2.15.4.
+S118 implementation: State caches feature_flags.js_ack_fc_v2 and jetstream_domain. ack_reply_subject generates v2 only when the flag is enabled: $JS.ACK.<domain>.<accountHash>.<stream>.<consumer>.<delivered>.<streamSeq>.<consumerSeq>.<ts>.<pending>; empty domain uses _; js_account_hash implements upstream getHashSize(account,8) using SHA-256 first 8 bytes mod 62 over 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz, so $G hashes to szMpdrwD. Default flag keeps v1 9-token subjects. js_ack_fields accepts exactly 9 tokens (v1 offset 2) or >=11 tokens (v2 offset 4), rejecting 10 tokens; js_ack/js_ack_inner use the parsed stream/consumer/streamSeq for pending, ack floor, and workqueue removal.
+S118 boundary: only ACK subject v2 generation, v1/v2 plain ACK parsing, ack floor and workqueue removal. The $JS.FC.* v2/flow-control half of the flag is not implemented/covered. Not covered: +NXT/NAK/TERM/WPI, ack_wait redelivery, @deliver suffix, extended ACK subjects, dynamic feature flag reload, multi-account/account hash variants, tiers, mirror/source, domain switching, file storage, clusters/leaf/gateway, API 412, concurrency. Other JetStream limits, P0/Connz/TLS/JWT/operator/multi-account/slow-consumer gaps remain. Not full nats-server v2.15.4 1:1; 1.0 not reached.
+local build: cargo fmt --all --check passed; cargo clippy --all-targets --locked -- -D warnings passed; cargo build --release --locked passed; release binary nats-rs 0.481.0 size 4384768 bytes
+hosted CI: pending

@@ -1,7 +1,16 @@
 # 验证方法与当前版本结果
 
-验证日期：2026-12-29（Asia/Shanghai）。基线：`nats-server v2.15.4`，
+验证日期：2026-12-30（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
+
+## v0.481.0（JetStream ACK v2 回复主题与 v1/v2 ACK 解析，S118）
+
+- 代码：`State.js_ack_format_v2` 缓存 `feature_flags.js_ack_fc_v2`，`jetstream_domain` 缓存 domain；`ack_reply_subject` 生成 v2（domain 空 `_`；`$G` 哈希 `szMpdrwD`）或默认 v1；`js_ack_fields`/`js_ack`/`js_ack_inner` 兼容 9-token v1 与 >=11-token v2 解析，并用于 ack floor 与 workqueue 移除。
+- 测试：新增 websocket 官方差分 `ack_v2_subject_and_ack_processing_match_reference_nats_server`（v2+domain 与 v1 默认两组配置；官方 async-nats 读取 push delivery `message.reply`、发布空 ACK、轮询 consumer info ack floor、workqueue ACK 后 stream messages=0；4 events 与官方一致）。
+- 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s122-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
+- 结果：库单元 76、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 84、main 0；总 **522 passed / 0 failed**；参考差分 **360 passed / 0 failed，1002 normalized events**（official async-nats 357 + raw3，S40–S325、S47–S118）。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.481.0`（4,384,768 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 边界：仅验证 ACK 主题 v2 生成、v1/v2 纯 ACK 解析、ack floor 与 workqueue 移除；`$JS.FC.*` flow control 的 v2 半边未实现/未覆盖；未覆盖 +NXT/NAK/TERM/WPI/ack_wait 重投/@deliver 后缀/扩展主题/动态 flag 重载；仅单账户 `$G` memory stream（limits/workqueue 各一个 push consumer）；未覆盖多账户/tier/mirror/source/域切换/file store/集群/leaf/gateway/API 412/并发；其余缺口未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.480.0（JetStream `ACCOUNT.INFO` domain 投影与默认 API 可用性，S117）
 
