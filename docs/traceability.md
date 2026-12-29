@@ -968,6 +968,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - 图与说明：[S103-jetstream-msg-delete-request-errors.md](scenarios/S103-jetstream-msg-delete-request-errors.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
 - 验证：新增 websocket `jetstream_msg_delete_errors_match_reference_nats_server`（发布 seq1/2/3；typed 删除 seq2 成功、重复 10043；空体/`{}`/空白空对象 10003；`seq:0` 10043；未知字段/多余字段 10025；seq 字符串/负数、no_erase 字符串类型错误；截断 JSON unexpected EOF；no_erase 删除 seq1；未知字段不删除；typed 删除 seq3 最终 0/4/3；1 event 官方 async-nats 差分）；lib 76、WebSocket 68→69、总 507、ref 345/984（official 342 + raw3）、103 场景/515 图。
 - 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.467.1`（4,293,632 字节）；证据 `artifacts/verification/v0.467.1/native-windows/`。
+- 托管CI：原生 Windows `main` run 52460548459、标签 `v0.467.1` run 52460556834 均 completed successfully（无 WSL/Kiri）。
 - 明确差异：仅单账户 memory stream typed delete/Client request；未覆盖 file store、集群复制、跨账户、trace/atomic/batch、真实 erased 数据布局、no_erase 文件擦除差异、strict=false 官方差分、rate reservation 竞态、push 重投递、subject delete marker、consumer 全字段与集群 proposal；其余 limits 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；`/varz.cpu` 仍 0；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
 
 ### S102
@@ -2705,4 +2706,4 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S76 图表补充（v0.441.0 no_fast_producer_stall）**：新增 [S76 no_fast_producer_stall](scenarios/S76-no-fast-producer-stall.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 75→76、图 375→380；真实新增 websocket 集成 1、lib 单测 1。
 - **S77 图表补充（v0.442.0 Stale Connection 统计）**：新增 [S77 Stale Connection 统计](scenarios/S77-stale-connection-stats.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 76→77、图 380→385；真实新增 websocket 集成 1。
 - **S78 图表补充（v0.443.0 默认等待模式的队列组 stall）**：新增 [S78 默认等待模式的队列组 stall 规划](scenarios/S78-queue-group-stall-planning.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 77→78、图 385→390；真实新增 websocket 集成 1。
-- **当前验证基线**：`nats-rs 0.467.1`；Rust 总 **507 passed / 0 failed**；参考差分 **345 passed / 0 failed，984 normalized events**（raw3 + official async-nats 342，S40–S325、S47–S103）；103 场景 / 515 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI 记录在版本结果后补录；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。
+- **当前验证基线**：`nats-rs 0.467.1`；Rust 总 **507 passed / 0 failed**；参考差分 **345 passed / 0 failed，984 normalized events**（raw3 + official async-nats 342，S40–S325、S47–S103）；103 场景 / 515 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 52460548459 与标签 `v0.467.1` run 52460556834 均成功；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。

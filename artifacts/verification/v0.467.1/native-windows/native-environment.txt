@@ -20,4 +20,4 @@ local tests: cargo test --all-targets --locked -- --test-threads=2 passed; evide
 scope: single-account memory stream typed async-nats delete_message/Client::request only; not complete nats-server v2.15.4 1:1 and not 1.0
 not covered: file store, clustering/replication, cross-account, trace, atomic/batch, real erased data layout, no_erase file erase behavior, strict=false official differential, rate-reservation race, push redelivery, subject delete markers, full consumer ack_floor/num_pending fields, cluster proposal; other limits/P0/Connz/TLS/JWT/operator/multi-account/slow-consumer gaps remain
 local release build: cargo build --release --locked passed; nats-rs.exe --version = nats-rs 0.467.1; size = 4,293,632 bytes
-hosted CI: pending
+hosted CI: main run 52460548459 and tag v0.467.1 run 52460556834 both success; native Windows runner, no WSL/Kiri
