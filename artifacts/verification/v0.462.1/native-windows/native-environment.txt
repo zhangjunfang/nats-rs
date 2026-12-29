@@ -14,4 +14,4 @@ patch v0.462.1 S43 stability: run_s43_suite in tests/reference_differential.rs c
 S43 targeted run: s43_consumer_detail_reference_differential_in_rust passed 10 consecutive times before the full run.
 Boundaries: same as v0.462.0 (S97) and prior increments; only test stability patch; not complete nats-server v2.15.4 1:1 and not 1.0
 local release build: cargo build --release --locked passed; nats-rs.exe --version = nats-rs 0.462.1; size = 4,262,912 bytes
-hosted CI: pending
+hosted CI: main run 52427725882 and tag v0.462.1 run 52427732816 both success; native Windows runner, no WSL/Kiri

@@ -961,6 +961,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - 验证：S43 定向官方差分连续 10 次通过；全量 Rust 500 passed / 0 failed（WebSocket 63）、参考差分 339/978（official 336 + raw3）、97 场景/485 图；normalized events 与计数不变。
 - 理由：v0.462.0 最终文档提交 `main` run 52423700641 首次出现既有 S43 抖动（候选事件 6 `ack_floor=1/ack_pending=0`、官方 `ack_floor=0/ack_pending=1`），attempt 2 重跑成功；本补丁在事件 6/9 前等待 ACK 状态落定。
 - 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.462.1`（4,262,912 字节）；证据 `artifacts/verification/v0.462.1/native-windows/`。
+- 托管CI：原生 Windows `main` run 52427725882、标签 `v0.462.1` run 52427732816 均 completed successfully（无 WSL/Kiri）。
 - 边界：仅测试稳定性补丁，不改变 S97 及此前能力边界；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
 
 ### S97
@@ -2639,4 +2640,4 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S76 图表补充（v0.441.0 no_fast_producer_stall）**：新增 [S76 no_fast_producer_stall](scenarios/S76-no-fast-producer-stall.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 75→76、图 375→380；真实新增 websocket 集成 1、lib 单测 1。
 - **S77 图表补充（v0.442.0 Stale Connection 统计）**：新增 [S77 Stale Connection 统计](scenarios/S77-stale-connection-stats.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 76→77、图 380→385；真实新增 websocket 集成 1。
 - **S78 图表补充（v0.443.0 默认等待模式的队列组 stall）**：新增 [S78 默认等待模式的队列组 stall 规划](scenarios/S78-queue-group-stall-planning.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 77→78、图 385→390；真实新增 websocket 集成 1。
-- **当前验证基线**：`nats-rs 0.462.1`；Rust 总 **500 passed / 0 failed**；参考差分 **339 passed / 0 failed，978 normalized events**（raw3 + official async-nats 336，S40–S325、S47–S97）；97 场景 / 485 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI 记录在版本结果后补录；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。
+- **当前验证基线**：`nats-rs 0.462.1`；Rust 总 **500 passed / 0 failed**；参考差分 **339 passed / 0 failed，978 normalized events**（raw3 + official async-nats 336，S40–S325、S47–S97）；97 场景 / 485 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 52427725882 与标签 `v0.462.1` run 52427732816 均成功；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。
