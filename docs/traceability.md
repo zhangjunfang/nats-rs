@@ -977,6 +977,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - 图与说明：[S112-jetstream-direct-get-start-time.md](scenarios/S112-jetstream-direct-get-start-time.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
 - 验证：新增 websocket `direct_get_start_time_matches_reference_nats_server`（STREAM.MSG.GET 读取时间；9 单消息+5 batch；1 event 与官方一致）；S109/S111 回归通过；lib 76、WebSocket 77→78、总 516、ref 354/993（official 351 + raw3）、112 场景/560 图。
 - 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.475.0`（4,355,072 字节）；证据 `artifacts/verification/v0.475.0/native-windows/`。
+- 托管CI：原生 Windows `main` run 52516739814、标签 `v0.475.0` run 52516752563 均 completed successfully（无 WSL/Kiri）。
 - 明确差异：仅单账户 memory stream；未实现 multi_last/up_to multi/单消息 start_time+multi_last；未覆盖同时间戳多消息、纳秒/时区/leap second、删除/过期/TTL 空洞复杂边界、并发写删、极大 batch、max_bytes 默认精确边界、负 max_bytes、file store、集群/leaf/gateway、镜像、marker、API 412、required api level；其余 limits 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；`/varz.cpu` 仍 0；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
 
 ### S111

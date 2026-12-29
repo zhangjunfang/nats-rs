@@ -172,6 +172,7 @@ sequenceDiagram
 - 归一化单帧/多帧仅比较 status/description/payload/has_headers/Nats-*，
   排除运行时 `Nats-Time-Stamp`；
 - **1 个 normalized event** 与官方 nats-server v2.15.4 全部一致。
+- **托管CI核验**：原生 Windows `main` run 52516739814、标签 `v0.475.0` run 52516752563 均 `completed successfully`（无 WSL/Kiri）。
 
 ## 7. 边界
 
