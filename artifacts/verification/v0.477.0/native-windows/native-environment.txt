@@ -17,4 +17,4 @@ local tests: cargo test --all-targets --locked -- --test-threads=2 passed (log a
 local lint: cargo fmt --all --check passed; cargo clippy --all-targets --locked -- -D warnings passed (logs cargo-fmt-native-windows.log / cargo-clippy-native-windows.log)
 local release build: cargo build --release --locked passed; nats-rs.exe --version = nats-rs 0.477.0; size = 4,376,576 bytes
 scope: single-account memory-stream CONSUMER.PAUSE API/config/Info only. Timezone/fractional/invalid-time full text, new consumer create pause_until official diff, update/pause/delete races, clustering, file store, API 412, and remaining P0/Connz/TLS/JWT/operator/multi-account/slow-consumer/JetStream gaps are not complete. Not full nats-server v2.15.4 1:1; 1.0 not reached.
-hosted CI: pending
+hosted CI: main run 52529141661 and tag v0.477.0 run 52529149784 both success; native Windows runner, no WSL/Kiri

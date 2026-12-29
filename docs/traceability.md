@@ -979,6 +979,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - 图与说明：[S114-jetstream-consumer-pause-api.md](scenarios/S114-jetstream-consumer-pause-api.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
 - 验证：新增 websocket `consumer_pause_request_and_info_match_reference_nats_server`（25 个归一化结果、17 PAUSE + 8 INFO；1 event 与官方一致）；lib 76、WebSocket 79→80、总 518、ref 356/995（official 353 + raw3）、114 场景/570 图。
 - 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.477.0`（4,376,576 字节）；证据 `artifacts/verification/v0.477.0/native-windows/`。
+- 托管CI：原生 Windows `main` run 52529141661、标签 `v0.477.0` run 52529149784 均 completed successfully（无 WSL/Kiri）。
 - 关键缺口：未实现暂停期间 push/pull 交付抑制与到期自动唤醒、pause advisory/events、signal waiter、与 ack_wait/heartbeat/flow control 交互；未覆盖时区/小数秒/非法时间完整文案、新 consumer create pause_until、update/pause/delete 并发、clustering/file store/API 412；其余 limits 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；`/varz.cpu` 仍 0；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
 
 ### S113

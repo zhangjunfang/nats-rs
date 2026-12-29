@@ -9,6 +9,7 @@
 - **已实现**：新增 pause 请求解析（仅 `{`/`[`、strict、未知字段/数组/截断/类型错误）、UTC 规范化、零值清除/非零（含过去时间）保存、错误响应固定 paused false/零时间、`paused=now<deadline` 与 pause_remaining、ConsumerInfo 的 config.pause_until/paused/pause_remaining 投影；解析先于 lookup。
 - **验证**：新增 websocket 官方差分 `consumer_pause_request_and_info_match_reference_nats_server`（25 个归一化结果、17 PAUSE + 8 INFO；1 event 与官方一致）；lib 76、WebSocket 79→80、总 518、ref 356/995（official 353 + raw3）、114 场景/570 图。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.477.0`（4,376,576 字节）。
+- **托管CI**：`main` run 52529141661、标签 `v0.477.0` run 52529149784 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
 - **关键缺口/仍未达到 1.0**：**未实现暂停期间 push/pull 交付抑制、到期定时恢复、pause advisory/events、signal waiter、与 ack_wait/heartbeat/flow control 交互**；仅单账户 memory stream；未覆盖时区/小数秒/非法 time string 完整文案、新 consumer create pause_until、update/pause/delete 并发、clustering/file store/API 412；其余 limits 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.476.0 状态更新：JetStream `DIRECT.GET` `multi_last` 多消息响应（S113）

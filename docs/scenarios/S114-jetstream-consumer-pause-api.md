@@ -179,6 +179,7 @@ sequenceDiagram
   config.pause_until/paused/paused_present/pause_remaining_present；
   不比较数值型 pause_remaining；
 - **1 个 normalized event** 与官方 nats-server v2.15.4 全部一致。
+- **托管CI核验**：原生 Windows `main` run 52529141661、标签 `v0.477.0` run 52529149784 均 `completed successfully`（无 WSL/Kiri）。
 
 ## 7. 边界
 
