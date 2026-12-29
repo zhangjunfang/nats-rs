@@ -134,6 +134,7 @@ sequenceDiagram
   num_ack_pending=0、num_redelivered=0；ACK 之后 `fc_after_ack=0`，首个控制帧为
   `idle_heartbeat`。
 - **1 个 normalized event** 与官方 nats-server v2.15.4 全部一致。
+- **托管CI核验**：原生 Windows `main` run 52627510024、标签 `v0.490.0` run 52627519496 均 `completed successfully`（无 WSL/Kiri）。
 
 ## 7. 边界
 

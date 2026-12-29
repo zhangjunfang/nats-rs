@@ -992,6 +992,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - 图与说明：[S127-jetstream-ack-flow-control-eos-timer.md](scenarios/S127-jetstream-ack-flow-control-eos-timer.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
 - 验证：1 event 与官方一致；lib 76、WebSocket 92→93、总 531、ref 369/1015（official 366 + raw3）、127 场景/635 图。
 - 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.490.0`（4,426,240 字节）；证据 `artifacts/verification/v0.490.0/native-windows/`。
+- 托管CI：原生 Windows `main` run 52627510024、标签 `v0.490.0` run 52627519496 均 completed successfully（无 WSL/Kiri）。
 - 明确差异：仅验证 heartbeat>1s 时 1s EOS 定时器与单批发布的到期/发送/心跳重置；未验证连续延迟发布下 fct.Reset 间隔行为、fcsz 精细扩展/窗口半满+pending 组合、批量预选精确窗口截断、Interest/WorkQueue retention 下 FC AckAll 消息移除、pause/inactive、missed heartbeat/重连、priority/rate limit、动态更新与重载、删除 reset 定时器、file store、集群/leaf/gateway/API 412/多账户/tier/mirror/source/域切换/并发；其他 limits 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；`/varz.cpu` 仍 0；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
 
 ### S126

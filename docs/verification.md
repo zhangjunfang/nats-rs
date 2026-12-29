@@ -10,6 +10,7 @@
 - 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s132-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
 - 结果：库单元 76、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 93、main 0；总 **531 passed / 0 failed**；参考差分 **369 passed / 0 failed，1015 normalized events**（official async-nats 366 + raw3，S40–S325、S47–S127）。
 - 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.490.0`（4,426,240 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 托管CI核验：原生 Windows `main` run 52627510024、标签 `v0.490.0` run 52627519496 均 `completed successfully`（无 WSL/Kiri）。
 - 测试稳定性（S96）：`state_final` 在 no-reply 匹配发布后轮询 `stream.info()` 直到 messages>=4 或 5s 超时，消除参考服务端 JetStream 异步 ingest 与紧随其后的 STREAM.INFO 之间的竞态（全量负载下曾出现参考 3/3、候选 4/4）；生产代码与事件内容不变。
 - 边界：仅验证 heartbeat>1s 时 1s EOS 定时器与单批发布的到期/发送/心跳重置；未验证连续延迟发布下 `fct.Reset` 间隔行为、fcsz 精细扩展/窗口半满+pending 组合、批量预选精确窗口截断、Interest/WorkQueue retention 下 FC AckAll 消息移除、pause/inactive、missed heartbeat/重连、priority/rate limit、动态更新与重载、删除 reset 定时器、file store、集群/leaf/gateway/API 412/多账户/tier/mirror/source/域切换/并发；其余缺口未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
