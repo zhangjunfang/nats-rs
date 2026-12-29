@@ -134,6 +134,7 @@ sequenceDiagram
 - 发送正确 FC reply 后第 6 条交付（450,000 字节、seq6）；ACK 后
   ACK floor 6/6、num_pending=0、num_ack_pending=0；
 - **1 个 normalized event** 与官方 nats-server v2.15.4 全部一致。
+- **托管CI核验**：原生 Windows `main` run 52608182832、标签 `v0.487.0` run 52608192716 均 `completed successfully`（无 WSL/Kiri）。
 
 ## 7. 边界
 

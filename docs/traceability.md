@@ -989,6 +989,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - 图与说明：[S124-jetstream-flow-control-v2-empty-domain.md](scenarios/S124-jetstream-flow-control-v2-empty-domain.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
 - 验证：1 event 与官方一致；lib 76、WebSocket 89→90、总 528、ref 366/1012（official 363 + raw3）、124 场景/620 图。
 - 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.487.0`（4,403,712 字节）；证据 `artifacts/verification/v0.487.0/native-windows/`。
+- 托管CI：原生 Windows `main` run 52608182832、标签 `v0.487.0` run 52608192716 均 completed successfully（无 WSL/Kiri）。
 - 明确差异：仅空 domain + 账户 `$G` + push flow_control=true/ack_policy=explicit；未覆盖其他账户哈希、v1 客户端收到 v2 FC、domain 切换/动态重载、ack_policy=flow_control（FC ACK/EOS/心跳范围校验）、批量预选精确窗口截断/多 FC 并发/window ramp、missed heartbeat/重连/pause/priority/rate limit/多消费者/删除 reset 定时器/file store/集群/leaf/gateway/API 412/多账户/tier/mirror/source/并发；其他 limits 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；`/varz.cpu` 仍 0；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
 
 ### S123
