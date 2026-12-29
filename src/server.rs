@@ -929,6 +929,8 @@ impl State {
                         .collect();
                     let pause_woken = !js_pause_deadline(&saved.config)
                         .is_some_and(|deadline| time::OffsetDateTime::now_utc() < deadline);
+                    let loaded_flow_control =
+                        saved.config.get("flow_control").and_then(Value::as_bool) == Some(true);
                     (
                         saved.name.clone(),
                         JsConsumer {
@@ -950,6 +952,20 @@ impl State {
                             waiting_count: 0,
                             pause_woken,
                             next_push_heartbeat: None,
+                            flow_control: loaded_flow_control,
+                            flow_limit_bytes: if loaded_flow_control {
+                                32 * 1024 * 1024
+                            } else {
+                                0
+                            },
+                            flow_window_bytes: if loaded_flow_control {
+                                32 * 1024 * 1024 / 16
+                            } else {
+                                0
+                            },
+                            flow_pending_bytes: 0,
+                            flow_fc_bytes: 0,
+                            flow_fc_id: None,
                             inactive_since: tokio::time::Instant::now(),
                             rate_tokens: saved.rate_tokens,
                             rate_last_refill: saved
@@ -1376,6 +1392,13 @@ struct JsConsumer {
     pause_woken: bool,
     /// Next push consumer idle heartbeat deadline for `idle_heartbeat`.
     next_push_heartbeat: Option<tokio::time::Instant>,
+    /// Flow-control window state for push consumers (`flow_control=true`).
+    flow_control: bool,
+    flow_limit_bytes: i64,
+    flow_window_bytes: i64,
+    flow_pending_bytes: i64,
+    flow_fc_bytes: i64,
+    flow_fc_id: Option<String>,
     inactive_since: tokio::time::Instant,
     rate_tokens: Option<f64>,
     rate_last_refill: tokio::time::Instant,
@@ -5058,6 +5081,50 @@ fn js_parse_consumer_config(
             serde_json::json!(120_000_000_000u64),
         );
     }
+    let is_push = config
+        .get("deliver_subject")
+        .and_then(Value::as_str)
+        .is_some_and(|subject| !subject.is_empty());
+    let heartbeat = config
+        .get("idle_heartbeat")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let flow_control = config.get("flow_control").and_then(Value::as_bool) == Some(true);
+    if !is_push {
+        if heartbeat > 0 {
+            return Err(js_error(
+                kind,
+                400,
+                10088,
+                "consumer idle heartbeat requires a push based consumer",
+            ));
+        }
+        if flow_control {
+            return Err(js_error(
+                kind,
+                400,
+                10089,
+                "consumer flow control requires a push based consumer",
+            ));
+        }
+    } else {
+        if heartbeat > 0 && heartbeat < 100_000_000 {
+            return Err(js_error(
+                kind,
+                400,
+                10083,
+                "consumer idle heartbeat needs to be >= 100ms",
+            ));
+        }
+        if flow_control && heartbeat == 0 {
+            return Err(js_error(
+                kind,
+                400,
+                10108,
+                "consumer with flow control also needs heartbeats",
+            ));
+        }
+    }
     Ok((Value::Object(config), consumer_name))
 }
 
@@ -6891,19 +6958,119 @@ fn js_push_heartbeats(state: &mut State) {
                     deliver_subject,
                     consumer.delivered_consumer_seq,
                     consumer.delivered_stream_seq,
+                    consumer.flow_fc_id.clone(),
                 ));
                 consumer.next_push_heartbeat = Some(now + heartbeat);
             }
         }
     }
-    for (deliver_subject, last_consumer, last_stream) in due {
+    for (deliver_subject, last_consumer, last_stream, flow_fc_id) in due {
         if !js_has_delivery_interest(state, &deliver_subject) {
             continue;
         }
-        let header = format!(
-            "NATS/1.0 100 Idle Heartbeat\r\nNats-Last-Consumer: {last_consumer}\r\nNats-Last-Stream: {last_stream}\r\n\r\n"
+        let mut header = format!(
+            "NATS/1.0 100 Idle Heartbeat\r\nNats-Last-Consumer: {last_consumer}\r\nNats-Last-Stream: {last_stream}\r\n"
         );
+        if let Some(fc_id) = flow_fc_id {
+            header.push_str(&format!("Nats-Consumer-Stalled: {fc_id}\r\n"));
+        }
+        header.push_str("\r\n");
         state.publish_internal_reply(&deliver_subject, None, Some(header.as_bytes()), b"");
+    }
+}
+
+fn js_push_flow_control_subject(stream_name: &str, consumer_name: &str) -> String {
+    const DIGITS: &[u8; 62] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+    let mut value = rand::thread_rng().next_u64();
+    let mut suffix = String::new();
+    for _ in 0..4 {
+        suffix.push(DIGITS[usize::try_from(value % 62).unwrap_or(0)] as char);
+        value /= 62;
+    }
+    format!("$JS.FC.{stream_name}.{consumer_name}.{suffix}")
+}
+
+fn js_push_flow_deliver_account(
+    state: &mut State,
+    stream_name: &str,
+    consumer_name: &str,
+    deliver_subject: &str,
+    message_size: i64,
+) {
+    let flow_fc_subject = {
+        let Some(consumer) = state
+            .js_streams
+            .get_mut(stream_name)
+            .and_then(|stream| stream.consumers.get_mut(consumer_name))
+        else {
+            return;
+        };
+        if !consumer.flow_control || consumer.flow_limit_bytes <= 0 {
+            return;
+        }
+        consumer.flow_pending_bytes = consumer.flow_pending_bytes.saturating_add(message_size);
+        if consumer.flow_fc_id.is_some() {
+            if consumer
+                .flow_pending_bytes
+                .saturating_sub(consumer.flow_fc_bytes)
+                >= consumer.flow_window_bytes
+            {
+                consumer.flow_fc_bytes = consumer.flow_fc_bytes.saturating_add(message_size);
+            }
+            None
+        } else if consumer.flow_pending_bytes > consumer.flow_window_bytes / 2 {
+            let subject = js_push_flow_control_subject(stream_name, consumer_name);
+            consumer.flow_fc_id = Some(subject.clone());
+            consumer.flow_fc_bytes = consumer.flow_pending_bytes;
+            Some(subject)
+        } else {
+            None
+        }
+    };
+    if let Some(fc_subject) = flow_fc_subject {
+        state.publish_internal_reply(
+            deliver_subject,
+            Some(&fc_subject),
+            Some(b"NATS/1.0 100 FlowControl Request\r\n\r\n"),
+            b"",
+        );
+    }
+}
+
+fn js_flow_control(state: &mut State, subject: &str) {
+    let tokens: Vec<&str> = subject.split('.').collect();
+    let (stream_name, consumer_name) = match tokens.as_slice() {
+        ["$JS", "FC", stream, consumer, _] => (*stream, *consumer),
+        ["$JS", "FC", _domain, _account, stream, consumer, _] => (*stream, *consumer),
+        _ => return,
+    };
+    let matched = {
+        let Some(consumer) = state
+            .js_streams
+            .get_mut(stream_name)
+            .and_then(|stream| stream.consumers.get_mut(consumer_name))
+        else {
+            return;
+        };
+        if consumer.flow_fc_id.as_deref() != Some(subject) {
+            return;
+        }
+        consumer.flow_pending_bytes = consumer
+            .flow_pending_bytes
+            .saturating_sub(consumer.flow_fc_bytes)
+            .max(0);
+        consumer.flow_fc_bytes = 0;
+        consumer.flow_fc_id = None;
+        if consumer.flow_window_bytes < consumer.flow_limit_bytes {
+            consumer.flow_window_bytes = consumer
+                .flow_window_bytes
+                .saturating_mul(2)
+                .min(consumer.flow_limit_bytes);
+        }
+        true
+    };
+    if matched {
+        js_push_deliver(state, stream_name, consumer_name);
     }
 }
 
@@ -7221,6 +7388,12 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
     // tick after the subscriber disconnected would advance delivered state
     // even though no client could receive the message.
     if !js_has_delivery_interest(state, &deliver_subject) {
+        return;
+    }
+    if snapshot.flow_control
+        && snapshot.flow_limit_bytes > 0
+        && snapshot.flow_pending_bytes > snapshot.flow_window_bytes
+    {
         return;
     }
     let Some(stream) = state.js_streams.get_mut(stream_name) else {
@@ -7636,12 +7809,23 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
     }
     let delivered_any = !deliveries.is_empty();
     for (original_subject, headers, ack_subject, data) in deliveries {
+        let message_size = (deliver_subject.len()
+            + ack_subject.len()
+            + headers.as_ref().map_or(0, Vec::len)
+            + data.len()) as i64;
         state.deliver_js_message(
             &deliver_subject,
             &original_subject,
             &ack_subject,
             headers.as_deref(),
             &data,
+        );
+        js_push_flow_deliver_account(
+            state,
+            stream_name,
+            consumer_name,
+            &deliver_subject,
+            message_size,
         );
     }
     if delivered_any
@@ -9426,6 +9610,13 @@ fn handle_js_api(
         let next_push_heartbeat = (config.get("deliver_subject").is_some()
             && !idle_heartbeat.is_zero())
         .then(|| tokio::time::Instant::now() + idle_heartbeat);
+        let flow_control = config.get("flow_control").and_then(Value::as_bool) == Some(true);
+        let flow_limit_bytes = if flow_control { 32 * 1024 * 1024 } else { 0 };
+        let flow_window_bytes = if flow_control {
+            flow_limit_bytes / 16
+        } else {
+            0
+        };
         let consumer = JsConsumer {
             name: consumer_name.clone(),
             config,
@@ -9445,6 +9636,12 @@ fn handle_js_api(
             waiting_count: 0,
             pause_woken,
             next_push_heartbeat,
+            flow_control,
+            flow_limit_bytes,
+            flow_window_bytes,
+            flow_pending_bytes: 0,
+            flow_fc_bytes: 0,
+            flow_fc_id: None,
             inactive_since: tokio::time::Instant::now(),
             rate_tokens: None,
             rate_last_refill: tokio::time::Instant::now(),
@@ -11438,6 +11635,11 @@ fn publish_client_message(
     payload: &[u8],
     qsub_choices: &[QueueChoice],
 ) {
+    if shared.config.jetstream && subject.starts_with("$JS.FC.") {
+        js_flow_control(state, subject);
+        state.persist_file_streams();
+        return;
+    }
     if shared.config.jetstream && subject.starts_with("$JS.ACK.") {
         js_ack(state, subject, payload, reply);
         state.persist_file_streams();

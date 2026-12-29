@@ -1,8 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-30（Asia/Shanghai）
-评估基线：`nats-rs v0.484.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.485.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.485.0 状态更新：JetStream push flow control 与配置校验（S122）
+
+- **已实现**：`js_parse_consumer_config` 增加 push heartbeat >=100ms（400/10083）、flow control 需 heartbeat（400/10108）、pull heartbeat（400/10088）、pull flow control（400/10089）校验；`JsConsumer.flow_*` 跟踪 pblimit=32MB、初始 maxpb=2MB、pbytes/fcsz/fcid；每投递累计 deliver subject+ACK reply+headers+payload，过半窗口发送 `$JS.FC.<stream>.<consumer>.<4位base62>` 的 `NATS/1.0 100 FlowControl Request`，`pbytes > maxpb` 时停止投递；FC 响应匹配 fcid 后 pbytes-=fcsz、maxpb 翻倍至 pblimit、清空并恢复投递；idle heartbeat 附加 `Nats-Consumer-Stalled: <fcid>`。
+- **验证**：新增 websocket 官方差分 `push_flow_control_and_validation_match_reference_nats_server`（4 种配置错误 + P1 flow_control=true/idle_heartbeat=250ms + 7×450,000 字节消息，交付 5 条后停滞、stalled heartbeat Last 5/5、FC 响应后总计 7 条、ACK floor 7/7；2 聚合 events 与官方一致）；lib 76、WebSocket 87→88、总 526、ref 364/1010（official 361 + raw3）、122 场景/610 图。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.485.0`（4,403,200 字节）。
+- **仍未达到 1.0**：仅 push flow_control=true + ack_policy=explicit 的单窗口单 FC 请求；未覆盖 ack_policy=flow_control、FC v2 flag、FC 响应 ACK/EOS、批量预选多消息精确 pmsg.size 截断/多 FC 并发/window ramp 到 32MB、配置校验其他组合、missed heartbeat/重连/pause/priority/rate limit/多消费者/删除 reset 定时器/file store/集群/leaf/gateway/API 412/多账户/tier/mirror/source/域切换/动态重载/并发；其余 limits 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.484.0 状态更新：JetStream push consumer idle heartbeat（S121）
 

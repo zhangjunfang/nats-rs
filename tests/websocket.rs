@@ -19966,6 +19966,475 @@ async fn push_idle_heartbeat_matches_reference_nats_server() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+fn s122_control_summary(message: &async_nats::Message) -> Value {
+    let header = |name: &str| {
+        message
+            .headers
+            .as_ref()
+            .and_then(|headers| headers.get(name))
+            .map(|value| value.as_str().to_owned())
+    };
+    let stalled = header("Nats-Consumer-Stalled");
+    let stalled_prefix = stalled.as_ref().and_then(|value| {
+        let parts: Vec<&str> = value.split('.').collect();
+        (parts.len() == 5).then(|| parts[..4].join("."))
+    });
+    let (fc_reply_prefix, fc_reply_suffix_len, fc_reply_suffix_base62) =
+        message.reply.as_ref().map_or((None, None, false), |reply| {
+            let parts: Vec<&str> = reply.as_str().split('.').collect();
+            if parts.len() == 5 && parts[0] == "$JS" && parts[1] == "FC" {
+                let suffix = parts[4];
+                (
+                    Some(parts[..4].join(".")),
+                    Some(suffix.len()),
+                    suffix
+                        .chars()
+                        .all(|character| character.is_ascii_alphanumeric()),
+                )
+            } else {
+                (Some(reply.as_str().to_owned()), None, false)
+            }
+        });
+    json!({
+        "status": message.status.as_ref().map(|status| status.to_string()),
+        "description": message.description,
+        "payload_len": message.payload.len(),
+        "has_reply": message.reply.is_some(),
+        "fc_reply_prefix": fc_reply_prefix,
+        "fc_reply_suffix_len": fc_reply_suffix_len,
+        "fc_reply_suffix_base62": fc_reply_suffix_base62,
+        "last_consumer": header("Nats-Last-Consumer"),
+        "last_stream": header("Nats-Last-Stream"),
+        "stalled_present": stalled.is_some(),
+        "stalled_prefix": stalled_prefix,
+    })
+}
+
+fn s122_delivery_summary(message: &async_nats::Message) -> Value {
+    let stream_seq = message
+        .reply
+        .as_ref()
+        .and_then(|reply| reply.as_str().split('.').nth(5))
+        .and_then(|token| token.parse::<u64>().ok());
+    json!({
+        "payload_len": message.payload.len(),
+        "stream_seq": stream_seq,
+        "has_reply": message.reply.is_some(),
+        "status": message.status.as_ref().map(|status| status.to_string()),
+    })
+}
+
+async fn s122_raw_consumer_create(
+    client: &async_nats::Client,
+    stream: &str,
+    name: &str,
+    config: Value,
+) -> Value {
+    let payload = json!({"stream_name": stream, "config": config}).to_string();
+    let response = client
+        .request(
+            format!("$JS.API.CONSUMER.CREATE.{stream}.{name}"),
+            Bytes::from(payload),
+        )
+        .await
+        .expect("official async-nats S122 raw consumer create");
+    let value: Value = serde_json::from_slice(&response.payload)
+        .expect("official async-nats S122 raw consumer create JSON");
+    json!({
+        "type": value["type"],
+        "error": value["error"],
+        "error_present": value.get("error").is_some(),
+    })
+}
+
+async fn s122_flow_control_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let _ = monitor_port;
+    let client = async_nats::ConnectOptions::new()
+        .name("s122-flow-control")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S122 client connects");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "S122".to_owned(),
+            subjects: vec!["s122.>".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S122 create stream");
+    let bad_no_heartbeat = s122_raw_consumer_create(
+        &client,
+        "S122",
+        "BAD_NO_HB",
+        json!({
+            "durable_name": "BAD_NO_HB",
+            "deliver_subject": "s122bad1",
+            "ack_policy": "explicit",
+            "flow_control": true,
+            "filter_subject": "s122.in",
+        }),
+    )
+    .await;
+    let bad_small_heartbeat = s122_raw_consumer_create(
+        &client,
+        "S122",
+        "BAD_SMALL_HB",
+        json!({
+            "durable_name": "BAD_SMALL_HB",
+            "deliver_subject": "s122bad2",
+            "ack_policy": "explicit",
+            "flow_control": true,
+            "idle_heartbeat": 50_000_000u64,
+            "filter_subject": "s122.in",
+        }),
+    )
+    .await;
+    let bad_pull_flow = s122_raw_consumer_create(
+        &client,
+        "S122",
+        "BAD_PULL_FC",
+        json!({
+            "durable_name": "BAD_PULL_FC",
+            "ack_policy": "explicit",
+            "flow_control": true,
+            "filter_subject": "s122.in",
+        }),
+    )
+    .await;
+    let bad_pull_heartbeat = s122_raw_consumer_create(
+        &client,
+        "S122",
+        "BAD_PULL_HB",
+        json!({
+            "durable_name": "BAD_PULL_HB",
+            "ack_policy": "explicit",
+            "idle_heartbeat": 250_000_000u64,
+            "filter_subject": "s122.in",
+        }),
+    )
+    .await;
+    let validation = json!({
+        "case": "flow_control_config_validation",
+        "bad_no_heartbeat": bad_no_heartbeat,
+        "bad_small_heartbeat": bad_small_heartbeat,
+        "bad_pull_flow": bad_pull_flow,
+        "bad_pull_heartbeat": bad_pull_heartbeat,
+    });
+
+    let mut subscriber = client
+        .subscribe("s122deliver")
+        .await
+        .expect("official async-nats S122 deliver subscriber");
+    client
+        .flush()
+        .await
+        .expect("official async-nats S122 flush");
+    let _p1 = stream
+        .create_consumer(async_nats::jetstream::consumer::push::Config {
+            durable_name: Some("P1".to_owned()),
+            deliver_subject: "s122deliver".to_owned(),
+            filter_subject: "s122.in".to_owned(),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            flow_control: true,
+            idle_heartbeat: Duration::from_millis(250),
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S122 create flow-controlled push consumer");
+    let payload = vec![b'x'; 450_000];
+    for _ in 0..7 {
+        jetstream
+            .publish("s122.in", payload.clone().into())
+            .await
+            .expect("official async-nats S122 publish request")
+            .await
+            .expect("official async-nats S122 publish ack");
+    }
+
+    let mut fc_reply = None;
+    let mut fc_request_summary = Value::Null;
+    let mut heartbeat_during_stall = Value::Null;
+    let mut deliveries = 0u64;
+    let mut last_delivery = Value::Null;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    while tokio::time::Instant::now() < deadline {
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        let message =
+            match tokio::time::timeout(remaining.min(Duration::from_secs(3)), subscriber.next())
+                .await
+            {
+                Err(_) | Ok(None) => break,
+                Ok(Some(message)) => message,
+            };
+        let status_100 = message
+            .status
+            .as_ref()
+            .is_some_and(|status| *status == 100u16);
+        if !status_100 {
+            let reply = message
+                .reply
+                .clone()
+                .expect("official async-nats S122 delivery ACK reply");
+            last_delivery = s122_delivery_summary(&message);
+            client
+                .publish(reply, Bytes::new())
+                .await
+                .expect("official async-nats S122 delivery ACK");
+            client
+                .flush()
+                .await
+                .expect("official async-nats S122 delivery ACK flush");
+            deliveries += 1;
+        } else if message.reply.is_some() {
+            if fc_request_summary.is_null() {
+                fc_request_summary = s122_control_summary(&message);
+                fc_reply = message.reply.clone();
+            }
+        } else {
+            let last_stream = message
+                .headers
+                .as_ref()
+                .and_then(|headers| headers.get("Nats-Last-Stream"))
+                .and_then(|value| value.as_str().parse::<u64>().ok());
+            let stalled = message
+                .headers
+                .as_ref()
+                .and_then(|headers| headers.get("Nats-Consumer-Stalled"))
+                .is_some();
+            if stalled && last_stream == Some(deliveries) && deliveries >= 5 {
+                heartbeat_during_stall = s122_control_summary(&message);
+                break;
+            }
+        }
+    }
+    let fc_reply = fc_reply.expect("official async-nats S122 flow control request");
+    let deliveries_before_release = deliveries;
+    let heartbeat_during_stall = if heartbeat_during_stall.is_null() {
+        panic!("official async-nats S122 stalled heartbeat not observed");
+    } else {
+        heartbeat_during_stall
+    };
+    client
+        .publish(fc_reply, Bytes::new())
+        .await
+        .expect("official async-nats S122 flow control response");
+    client
+        .flush()
+        .await
+        .expect("official async-nats S122 flow control response flush");
+    let release_deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    while deliveries < 7 && tokio::time::Instant::now() < release_deadline {
+        let remaining = release_deadline.saturating_duration_since(tokio::time::Instant::now());
+        let message =
+            match tokio::time::timeout(remaining.min(Duration::from_secs(3)), subscriber.next())
+                .await
+            {
+                Err(_) | Ok(None) => break,
+                Ok(Some(message)) => message,
+            };
+        let status_100 = message
+            .status
+            .as_ref()
+            .is_some_and(|status| *status == 100u16);
+        if !status_100 {
+            let reply = message
+                .reply
+                .clone()
+                .expect("official async-nats S122 post-release ACK reply");
+            last_delivery = s122_delivery_summary(&message);
+            client
+                .publish(reply, Bytes::new())
+                .await
+                .expect("official async-nats S122 post-release ACK");
+            client
+                .flush()
+                .await
+                .expect("official async-nats S122 post-release ACK flush");
+            deliveries += 1;
+        }
+    }
+    let info_after_all_ack = s119_wait_ack_floor(&client, "S122", "P1", 7).await;
+    let flow = json!({
+        "case": "push_flow_control",
+        "fc_request": fc_request_summary,
+        "heartbeat_during_stall": heartbeat_during_stall,
+        "deliveries_at_stalled_heartbeat": deliveries_before_release,
+        "deliveries_after_release": deliveries,
+        "last_delivery": last_delivery,
+        "info_after_all_ack": info_after_all_ack,
+    });
+    vec![validation, flow]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn push_flow_control_and_validation_match_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-push-flow-control-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S122 flow control server");
+    let candidate_events = s122_flow_control_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    assert_eq!(candidate_events.len(), 2, "S122 event count");
+    let validation = &candidate_events[0];
+    for (field, err_code, description) in [
+        (
+            "bad_no_heartbeat",
+            10108,
+            "consumer with flow control also needs heartbeats",
+        ),
+        (
+            "bad_small_heartbeat",
+            10083,
+            "consumer idle heartbeat needs to be >= 100ms",
+        ),
+        (
+            "bad_pull_flow",
+            10089,
+            "consumer flow control requires a push based consumer",
+        ),
+        (
+            "bad_pull_heartbeat",
+            10088,
+            "consumer idle heartbeat requires a push based consumer",
+        ),
+    ] {
+        assert_eq!(
+            validation[field]["error"]["code"],
+            json!(400),
+            "S122 {field}"
+        );
+        assert_eq!(
+            validation[field]["error"]["err_code"],
+            json!(err_code),
+            "S122 {field}"
+        );
+        assert_eq!(
+            validation[field]["error"]["description"],
+            json!(description),
+            "S122 {field}"
+        );
+    }
+    let flow = &candidate_events[1];
+    assert_eq!(
+        flow["fc_request"]["description"],
+        json!("FlowControl Request")
+    );
+    assert_eq!(flow["fc_request"]["payload_len"], json!(0));
+    assert_eq!(flow["fc_request"]["has_reply"], json!(true));
+    assert_eq!(
+        flow["fc_request"]["fc_reply_prefix"],
+        json!("$JS.FC.S122.P1")
+    );
+    assert_eq!(flow["fc_request"]["fc_reply_suffix_len"], json!(4));
+    assert_eq!(flow["fc_request"]["fc_reply_suffix_base62"], json!(true));
+    assert_eq!(
+        flow["heartbeat_during_stall"]["description"],
+        json!("Idle Heartbeat")
+    );
+    assert_eq!(flow["heartbeat_during_stall"]["status"], json!("100"));
+    assert_eq!(flow["heartbeat_during_stall"]["has_reply"], json!(false));
+    assert_eq!(flow["heartbeat_during_stall"]["payload_len"], json!(0));
+    assert_eq!(flow["heartbeat_during_stall"]["last_consumer"], json!("5"));
+    assert_eq!(flow["heartbeat_during_stall"]["last_stream"], json!("5"));
+    assert_eq!(
+        flow["heartbeat_during_stall"]["stalled_present"],
+        json!(true)
+    );
+    assert_eq!(
+        flow["heartbeat_during_stall"]["stalled_prefix"],
+        json!("$JS.FC.S122.P1")
+    );
+    assert_eq!(flow["deliveries_at_stalled_heartbeat"], json!(5));
+    assert_eq!(flow["deliveries_after_release"], json!(7));
+    assert_eq!(flow["last_delivery"]["payload_len"], json!(450000));
+    assert_eq!(flow["last_delivery"]["stream_seq"], json!(7));
+    assert_eq!(flow["last_delivery"]["has_reply"], json!(true));
+    assert_eq!(flow["info_after_all_ack"]["ack_floor_stream_seq"], json!(7));
+    assert_eq!(
+        flow["info_after_all_ack"]["ack_floor_consumer_seq"],
+        json!(7)
+    );
+    assert_eq!(flow["info_after_all_ack"]["num_pending"], json!(0));
+    assert_eq!(flow["info_after_all_ack"]["num_ack_pending"], json!(0));
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S122");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s122_flow_control_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate push flow control behavior differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S122 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s80_slow_consumer_log_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let mut events = Vec::new();
     let slow_stream = s68_slow_client(tcp_port, "s80-slow").await;
