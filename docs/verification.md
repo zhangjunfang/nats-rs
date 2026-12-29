@@ -3,6 +3,15 @@
 验证日期：2026-12-29（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.472.0（JetStream `DIRECT.GET` 请求校验、`no_hdr` 与状态优先级，S109）
+
+- 代码：新增 `JsDirectGetRequest`/`js_parse_direct_get_payload`/`js_parse_direct_get_request`；无后缀空体/无选择器 408 Empty Request、坏 JSON/类型错误 408 Malformed Request、选择器冲突 408 Bad Request；按 subject 后缀空体/{}/null 有效且携带 seq/batch/start_time/multi_last/up_to_* 等 408 Bad Request；未知字段忽略；`no_hdr` 省略所有 headers；缺失 stream 404→503 No Responders；`js_find_message` 忽略显式 seq 0 与空 next_by_subj。
+- 测试：新增 websocket 官方差分 `direct_get_request_validation_matches_reference_nats_server`（S109/S109ND；发布 a/b/a/header/disabled；54 个请求覆盖 Empty/Malformed/Bad/成功/`no_hdr`/缺失与禁用 stream；1 event 与官方一致，排除 Nats-Time-Stamp）；既有 DIRECT.GET 单元回归通过。
+- 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s112-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
+- 结果：库单元 76、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 75、main 0；总 **513 passed / 0 failed**；参考差分 **351 passed / 0 failed，990 normalized events**（official async-nats 348 + raw3，S40–S325、S47–S109）。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.472.0`（4,324,352 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 边界：仅单账户 memory stream 单消息 DIRECT.GET；未实现 batch、multi_last、start_time、up_to_seq、up_to_time、max_bytes/EOB，未覆盖 file store、集群/leaf/gateway 直读、镜像、412 Required Api Level、TTL/计数器交互、并发竞态；其余缺口未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.471.1（JetStream `STREAM.DELETE`/`CONSUMER.INFO`/`CONSUMER.DELETE` 空请求校验，S108）
 
 - 代码：新增 `js_is_empty_request` 对齐 `isEmptyRequest`；三 API lookup/删除前检查，非空返回 400/10038/`expected an empty request payload`。

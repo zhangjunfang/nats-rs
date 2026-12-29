@@ -2,12 +2,12 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.471.1）
+## 已验证基线（v0.472.0）
 
-- Rust 测试 **512** 通过；参考差分 **350** 测试 / **989** normalized events；官方 async-nats harness **347** 个，S40–S325、S47–S108（另含 3 个 raw/进程 harness）。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
+- Rust 测试 **513** 通过；参考差分 **351** 测试 / **990** normalized events；官方 async-nats harness **348** 个，S40–S325、S47–S109（另含 3 个 raw/进程 harness）。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
 - v0.446.1 仅修正 S81 官方差分测试对运行时 `/varz.cpu` 的精确比较，改为 `cpu_is_number` 类型比较；生产代码、事件内容与计数不变。
 - 官方 reference 固定 nats-server v2.15.4 Windows 原生 exe，SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`。
-- 原生 Windows 干净证据在 `artifacts/verification/v0.471.1/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s111-runtime`；无 WSL/Kiri）。
+- 原生 Windows 干净证据在 `artifacts/verification/v0.472.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s112-runtime`；无 WSL/Kiri）。
 - **v0.462.1 测试稳定性补丁（S43）**：`run_s43_suite` 在两次 `raw.ack` 后调用 `wait_s43_ack_state` 轮询 `/jsz?consumers=1`，等待 `ack_floor` 1/1 与 2/2、`num_ack_pending=0`、`num_pending` 1/0 后再记录正式 observed event，消除 ACK 处理与 `/jsz` 快照竞态；生产代码/事件/计数不变，S43 定向官方差分连续 10 次通过。
 - **v0.458.1 测试稳定性补丁（S65）**：`closed_connz_raw_ring2` 读取 PONG 后 `shutdown()` 写半部发送 FIN、读取至服务端 EOF 后再 drop，避免 Windows 在未读接收数据时产生 RST 造成的关闭原因抖动；生产代码/事件/计数不变，S65 定向官方差分连续 10 次通过。
 - **v0.454.1 测试稳定性补丁（S65）**：ring-2 改用原始 TCP 客户端显式 CONNECT/SUB/PUB/PING、读取 MSG/PONG 后直接关闭且不发送 UNSUB，消除 async-nats `Subscriber::drop` 的 UNSUB/关闭竞争；生产代码、事件与计数不变（492/331/967、89 场景/445 图）。
@@ -16,6 +16,13 @@
 - v0.413.1 仅修复 v0.413.0 托管 CI 暴露的既有 background push 持久化测试竞态（ack_wait 250ms→2s，快照轮询上限 10s→15s），生产代码不变；能力边界与 S48 里程碑相同。
 
 - v0.435.1 仅扩大既有 `allow_responses_permissions_match_reference_nats_server` 差分的 request_timeout、订阅/发布违规事件和观察等待窗口，事件内容与生产代码不变，用于消除托管 runner 时序抖动；能力边界与 S70 相同。
+
+### 里程碑（S109，JetStream `DIRECT.GET` 请求校验、`no_hdr` 与状态优先级）
+
+- **目标**：按上游 `processDirectGetRequest`/`processDirectGetLastBySubjectRequest`/`getDirectRequest` 实现 DIRECT.GET 的请求校验、408 状态、单消息 `no_hdr` 与缺失/禁用 stream 503 优先级。
+- **实现**：新增 `JsDirectGetRequest`/`js_parse_direct_get_payload`/`js_parse_direct_get_request`；无后缀空体/无选择器 408 Empty、坏 JSON/类型 408 Malformed、选择器冲突 408 Bad；后缀空体有效且 seq/batch/start_time/multi_last/up_to_* 等 408 Bad；未知字段忽略；`no_hdr` 省略所有 headers；缺失 stream 404→503；`js_find_message` 忽略 seq 0 与空 next_by_subj。
+- **验证**：新增 websocket `direct_get_request_validation_matches_reference_nats_server`（54 个请求覆盖 Empty/Malformed/Bad/成功/`no_hdr`/缺失与禁用 stream；1 event 与官方一致）；lib 76、WebSocket 74→75、总 513、ref 351/990（official 348 + raw3）、109 场景/545 图。
+- **边界**：仅单账户 memory stream 单消息 DIRECT.GET；未实现 batch、multi_last、start_time、up_to_seq、up_to_time、max_bytes/EOB 多消息语义及 file/集群/leaf/gateway/镜像/412/TTL/计数器/并发；其余 limits/功能缺口未完成；`/varz.cpu` 仍 0；**1.0 未达到**。
 
 ### 里程碑（S108，JetStream 三 API 空请求校验）
 

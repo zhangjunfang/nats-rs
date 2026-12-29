@@ -4538,13 +4538,21 @@ fn js_stream_info(shared: &ServerShared, stream: &JsStream, include_created: boo
 }
 
 fn js_find_message<'a>(stream: &'a JsStream, request: &Value) -> Option<&'a JsMessage> {
-    if let Some(next_subject) = request.get("next_by_subj").and_then(Value::as_str) {
+    if let Some(next_subject) = request
+        .get("next_by_subj")
+        .and_then(Value::as_str)
+        .filter(|subject| !subject.is_empty())
+    {
         let start = request.get("seq").and_then(Value::as_u64).unwrap_or(0);
         return stream.messages.values().find(|message| {
             message.seq >= start && subject_matches_filter(&message.subject, next_subject)
         });
     }
-    if let Some(seq) = request.get("seq").and_then(Value::as_u64) {
+    if let Some(seq) = request
+        .get("seq")
+        .and_then(Value::as_u64)
+        .filter(|seq| *seq > 0)
+    {
         return stream.messages.get(&seq);
     }
     if let Some(subject) = request.get("last_by_subj").and_then(Value::as_str) {
@@ -7646,52 +7654,48 @@ fn handle_js_api(
             None => (direct, None),
         };
         let Some(stream) = state.js_streams.get(stream_name) else {
-            state.publish_internal_reply(
-                reply,
-                None,
-                Some(b"NATS/1.0 404 Message Not Found\r\n\r\n"),
-                b"",
-            );
+            state.publish_internal_reply(reply, None, Some(JS_DIRECT_GET_NO_RESPONDERS), b"");
             return None;
         };
         if stream.config.get("allow_direct").and_then(Value::as_bool) != Some(true) {
-            state.publish_internal_reply(
-                reply,
-                None,
-                Some(b"NATS/1.0 503 No Responders\r\n\r\n"),
-                b"",
-            );
+            state.publish_internal_reply(reply, None, Some(JS_DIRECT_GET_NO_RESPONDERS), b"");
             return None;
         }
-        let request: Value = if let Some(subject) = subject_suffix {
-            serde_json::json!({"last_by_subj": subject})
-        } else {
-            serde_json::from_slice(payload).unwrap_or_else(|_| serde_json::json!({}))
+        let request = match js_parse_direct_get_request(payload, subject_suffix) {
+            Ok(request) => request,
+            Err(status) => {
+                state.publish_internal_reply(reply, None, Some(status), b"");
+                return None;
+            }
         };
-        if let Some(message) = js_find_message(stream, &request).cloned() {
-            let mut headers = String::from("NATS/1.0\r\n");
-            if let Some(original) = &message.headers {
-                if let Ok(text) = std::str::from_utf8(original) {
-                    for line in text.lines().skip(1) {
-                        if !line.trim().is_empty() {
-                            headers.push_str(line);
-                            headers.push_str("\r\n");
+        let lookup = serde_json::json!({
+            "seq": request.seq,
+            "last_by_subj": request.last_by_subj,
+            "next_by_subj": request.next_by_subj,
+        });
+        if let Some(message) = js_find_message(stream, &lookup).cloned() {
+            if request.no_header {
+                state.publish_internal_reply(reply, None, None, &message.data);
+            } else {
+                let mut headers = String::from("NATS/1.0\r\n");
+                if let Some(original) = &message.headers {
+                    if let Ok(text) = std::str::from_utf8(original) {
+                        for line in text.lines().skip(1) {
+                            if !line.trim().is_empty() {
+                                headers.push_str(line);
+                                headers.push_str("\r\n");
+                            }
                         }
                     }
                 }
+                headers.push_str(&format!(
+                    "Nats-Stream: {stream_name}\r\nNats-Subject: {}\r\nNats-Sequence: {}\r\nNats-Time-Stamp: {}\r\n\r\n",
+                    message.subject, message.seq, message.time
+                ));
+                state.publish_internal_reply(reply, None, Some(headers.as_bytes()), &message.data);
             }
-            headers.push_str(&format!(
-                "Nats-Stream: {stream_name}\r\nNats-Subject: {}\r\nNats-Sequence: {}\r\nNats-Time-Stamp: {}\r\n\r\n",
-                message.subject, message.seq, message.time
-            ));
-            state.publish_internal_reply(reply, None, Some(headers.as_bytes()), &message.data);
         } else {
-            state.publish_internal_reply(
-                reply,
-                None,
-                Some(b"NATS/1.0 404 Message Not Found\r\n\r\n"),
-                b"",
-            );
+            state.publish_internal_reply(reply, None, Some(JS_DIRECT_GET_NOT_FOUND), b"");
         }
         return None;
     }
@@ -10268,6 +10272,130 @@ fn js_is_empty_request(payload: &[u8]) -> bool {
         serde_json::from_slice::<Value>(payload),
         Ok(Value::Object(map)) if map.is_empty()
     )
+}
+
+const JS_DIRECT_GET_NO_RESPONDERS: &[u8] = b"NATS/1.0 503 No Responders\r\n\r\n";
+const JS_DIRECT_GET_NOT_FOUND: &[u8] = b"NATS/1.0 404 Message Not Found\r\n\r\n";
+const JS_DIRECT_GET_EMPTY_REQUEST: &[u8] = b"NATS/1.0 408 Empty Request\r\n\r\n";
+const JS_DIRECT_GET_MALFORMED_REQUEST: &[u8] = b"NATS/1.0 408 Malformed Request\r\n\r\n";
+const JS_DIRECT_GET_BAD_REQUEST: &[u8] = b"NATS/1.0 408 Bad Request\r\n\r\n";
+
+#[derive(Default)]
+struct JsDirectGetRequest {
+    seq: u64,
+    last_by_subj: Option<String>,
+    next_by_subj: Option<String>,
+    batch: i64,
+    start_time: Option<String>,
+    multi_last: Vec<String>,
+    up_to_seq: u64,
+    up_to_time: Option<String>,
+    no_header: bool,
+}
+
+fn js_parse_direct_get_payload(payload: &[u8]) -> Result<JsDirectGetRequest, &'static [u8]> {
+    let value: Value =
+        serde_json::from_slice(payload).map_err(|_| JS_DIRECT_GET_MALFORMED_REQUEST)?;
+    let map = match value {
+        Value::Null => return Ok(JsDirectGetRequest::default()),
+        Value::Object(map) => map,
+        _ => return Err(JS_DIRECT_GET_MALFORMED_REQUEST),
+    };
+    let seq = js_msg_get_u64_field(&map, "seq").map_err(|_| JS_DIRECT_GET_MALFORMED_REQUEST)?;
+    let last_by_subj = js_msg_get_string_field(&map, "last_by_subj")
+        .map_err(|_| JS_DIRECT_GET_MALFORMED_REQUEST)?;
+    let next_by_subj = js_msg_get_string_field(&map, "next_by_subj")
+        .map_err(|_| JS_DIRECT_GET_MALFORMED_REQUEST)?;
+    let batch = js_msg_get_i64_field(&map, "batch").map_err(|_| JS_DIRECT_GET_MALFORMED_REQUEST)?;
+    let _ = js_msg_get_i64_field(&map, "max_bytes").map_err(|_| JS_DIRECT_GET_MALFORMED_REQUEST)?;
+    let start_time =
+        js_msg_get_time_field(&map, "start_time").map_err(|_| JS_DIRECT_GET_MALFORMED_REQUEST)?;
+    let up_to_seq =
+        js_msg_get_u64_field(&map, "up_to_seq").map_err(|_| JS_DIRECT_GET_MALFORMED_REQUEST)?;
+    let up_to_time =
+        js_msg_get_time_field(&map, "up_to_time").map_err(|_| JS_DIRECT_GET_MALFORMED_REQUEST)?;
+    let no_header =
+        js_msg_get_bool_field(&map, "no_hdr").map_err(|_| JS_DIRECT_GET_MALFORMED_REQUEST)?;
+    let multi_last = match js_msg_get_field(&map, "multi_last") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::Array(values)) => {
+            let mut subjects = Vec::with_capacity(values.len());
+            for value in values {
+                match value {
+                    Value::Null => subjects.push(String::new()),
+                    Value::String(subject) => subjects.push(subject.clone()),
+                    _ => return Err(JS_DIRECT_GET_MALFORMED_REQUEST),
+                }
+            }
+            subjects
+        }
+        Some(_) => return Err(JS_DIRECT_GET_MALFORMED_REQUEST),
+    };
+    Ok(JsDirectGetRequest {
+        seq,
+        last_by_subj,
+        next_by_subj,
+        batch,
+        start_time,
+        multi_last,
+        up_to_seq,
+        up_to_time,
+        no_header,
+    })
+}
+
+fn js_parse_direct_get_request(
+    payload: &[u8],
+    subject_suffix: Option<&str>,
+) -> Result<JsDirectGetRequest, &'static [u8]> {
+    let mut request = if payload.is_empty() {
+        JsDirectGetRequest::default()
+    } else {
+        js_parse_direct_get_payload(payload)?
+    };
+    let has_last = request
+        .last_by_subj
+        .as_deref()
+        .is_some_and(|subject| !subject.is_empty());
+    let has_next = request
+        .next_by_subj
+        .as_deref()
+        .is_some_and(|subject| !subject.is_empty());
+    if let Some(subject) = subject_suffix {
+        if subject.is_empty()
+            || has_last
+            || has_next
+            || !request.multi_last.is_empty()
+            || request.seq != 0
+            || request.batch != 0
+            || request.start_time.is_some()
+            || request.up_to_seq != 0
+            || request.up_to_time.is_some()
+        {
+            return Err(JS_DIRECT_GET_BAD_REQUEST);
+        }
+        request.last_by_subj = Some(subject.to_owned());
+        return Ok(request);
+    }
+    if request.seq == 0
+        && !has_last
+        && !has_next
+        && request.multi_last.is_empty()
+        && request.start_time.is_none()
+    {
+        return Err(JS_DIRECT_GET_EMPTY_REQUEST);
+    }
+    if (request.seq > 0 && (has_last || request.start_time.is_some()))
+        || (request.start_time.is_some() && has_last)
+        || (has_last && has_next)
+        || (has_last && request.batch > 0)
+        || (has_last && !request.multi_last.is_empty())
+        || (has_next && !request.multi_last.is_empty())
+        || (request.up_to_seq > 0 && request.up_to_time.is_some())
+    {
+        return Err(JS_DIRECT_GET_BAD_REQUEST);
+    }
+    Ok(request)
 }
 
 /// Mirrors upstream `removeHeaderStatusIfPresent`: a non-empty status/description

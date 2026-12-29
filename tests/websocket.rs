@@ -11718,6 +11718,47 @@ fn s108_consumer_info_summary(value: Value) -> Value {
     })
 }
 
+async fn s109_direct_get_outcome(
+    client: &async_nats::Client,
+    subject: &str,
+    payload: &str,
+) -> Value {
+    match tokio::time::timeout(
+        Duration::from_secs(3),
+        client.request(
+            subject.to_owned(),
+            Bytes::copy_from_slice(payload.as_bytes()),
+        ),
+    )
+    .await
+    {
+        Err(_) => json!({"timeout": true}),
+        Ok(Err(error)) => json!({"request_error": error.kind().to_string()}),
+        Ok(Ok(message)) => {
+            let status = message.status.as_ref().map(|status| status.to_string());
+            let description = message.description.clone();
+            let has_headers = message.headers.is_some();
+            let header = |name: &str| {
+                message
+                    .headers
+                    .as_ref()
+                    .and_then(|headers| headers.get(name))
+                    .map(|value| value.as_str().to_owned())
+            };
+            json!({
+                "status": status,
+                "description": description,
+                "payload": String::from_utf8_lossy(&message.payload),
+                "has_headers": has_headers,
+                "nats_stream": header("Nats-Stream"),
+                "nats_subject": header("Nats-Subject"),
+                "nats_sequence": header("Nats-Sequence"),
+                "x_s109": header("X-S109"),
+            })
+        }
+    }
+}
+
 async fn s95_expected_headers_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let _ = monitor_port;
     let client = async_nats::ConnectOptions::new()
@@ -15566,6 +15607,398 @@ async fn stream_consumer_empty_request_validation_matches_reference_nats_server(
         );
     } else {
         eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S108 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+async fn s109_direct_get_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let _ = monitor_port;
+    let client = async_nats::ConnectOptions::new()
+        .name("s109-direct-get")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S109 client connects");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    for (name, subject, allow_direct) in [("S109", "s109.>", true), ("S109ND", "s109nd.>", false)] {
+        jetstream
+            .create_stream(async_nats::jetstream::stream::Config {
+                name: name.to_owned(),
+                subjects: vec![subject.to_owned()],
+                allow_direct,
+                storage: async_nats::jetstream::stream::StorageType::Memory,
+                ..Default::default()
+            })
+            .await
+            .expect("official async-nats S109 create stream");
+    }
+    for (subject, payload) in [
+        ("s109.a", "one"),
+        ("s109.b", "two"),
+        ("s109.a", "three"),
+        ("s109nd.a", "disabled"),
+    ] {
+        client
+            .publish(subject, Bytes::copy_from_slice(payload.as_bytes()))
+            .await
+            .expect("official async-nats S109 publish");
+    }
+    let mut headers = async_nats::HeaderMap::new();
+    headers.insert("X-S109", "keep");
+    client
+        .publish_with_headers("s109.h", headers, Bytes::from_static(b"with-header"))
+        .await
+        .expect("official async-nats S109 publish with headers");
+    client
+        .flush()
+        .await
+        .expect("official async-nats S109 flush");
+
+    let no_suffix = "$JS.API.DIRECT.GET.S109";
+    let suffix_a = "$JS.API.DIRECT.GET.S109.s109.a";
+    let suffix_header = "$JS.API.DIRECT.GET.S109.s109.h";
+    let missing = "$JS.API.DIRECT.GET.S109MISSING";
+    let disabled = "$JS.API.DIRECT.GET.S109ND";
+    let cases = [
+        ("no_suffix_empty", no_suffix, ""),
+        ("no_suffix_empty_object", no_suffix, "{}"),
+        ("no_suffix_zero_seq", no_suffix, r#"{"seq":0}"#),
+        ("no_suffix_batch_only", no_suffix, r#"{"batch":1}"#),
+        ("no_suffix_max_bytes_only", no_suffix, r#"{"max_bytes":1}"#),
+        ("no_suffix_null", no_suffix, "null"),
+        (
+            "no_suffix_empty_strings",
+            no_suffix,
+            r#"{"last_by_subj":"","next_by_subj":""}"#,
+        ),
+        ("no_suffix_space", no_suffix, " "),
+        ("no_suffix_truncated", no_suffix, "{"),
+        ("no_suffix_seq_string", no_suffix, r#"{"seq":"1"}"#),
+        ("no_suffix_seq_negative", no_suffix, r#"{"seq":-1}"#),
+        ("no_suffix_seq_fraction", no_suffix, r#"{"seq":1.5}"#),
+        ("no_suffix_array", no_suffix, "[]"),
+        ("no_suffix_string", no_suffix, "\"x\""),
+        ("no_suffix_number", no_suffix, "1"),
+        (
+            "no_suffix_max_bytes_string",
+            no_suffix,
+            r#"{"seq":1,"max_bytes":"1"}"#,
+        ),
+        (
+            "no_suffix_start_time_invalid",
+            no_suffix,
+            r#"{"seq":1,"start_time":"not-time"}"#,
+        ),
+        (
+            "no_suffix_last_next",
+            no_suffix,
+            r#"{"last_by_subj":"s109.a","next_by_subj":"s109.b"}"#,
+        ),
+        (
+            "no_suffix_seq_last",
+            no_suffix,
+            r#"{"seq":1,"last_by_subj":"s109.a"}"#,
+        ),
+        (
+            "no_suffix_seq_start",
+            no_suffix,
+            r#"{"seq":1,"start_time":"2026-12-29T00:00:00Z"}"#,
+        ),
+        (
+            "no_suffix_last_batch",
+            no_suffix,
+            r#"{"last_by_subj":"s109.a","batch":1}"#,
+        ),
+        (
+            "no_suffix_last_multi",
+            no_suffix,
+            r#"{"last_by_subj":"s109.a","multi_last":["s109.a"]}"#,
+        ),
+        (
+            "no_suffix_next_multi",
+            no_suffix,
+            r#"{"next_by_subj":"s109.a","multi_last":["s109.a"]}"#,
+        ),
+        (
+            "no_suffix_up_to_conflict",
+            no_suffix,
+            r#"{"seq":1,"up_to_seq":1,"up_to_time":"2026-12-29T00:00:00Z"}"#,
+        ),
+        ("no_suffix_seq", no_suffix, r#"{"seq":1}"#),
+        (
+            "no_suffix_unknown",
+            no_suffix,
+            r#"{"seq":1,"unknown":true}"#,
+        ),
+        (
+            "no_suffix_next",
+            no_suffix,
+            r#"{"seq":1,"next_by_subj":"s109.b"}"#,
+        ),
+        ("no_suffix_last", no_suffix, r#"{"last_by_subj":"s109.a"}"#),
+        ("no_suffix_no_hdr", no_suffix, r#"{"seq":3,"no_hdr":true}"#),
+        ("suffix_empty", suffix_a, ""),
+        ("suffix_empty_object", suffix_a, "{}"),
+        ("suffix_null", suffix_a, "null"),
+        ("suffix_max_bytes", suffix_a, r#"{"max_bytes":1}"#),
+        ("suffix_unknown", suffix_a, r#"{"unknown":true}"#),
+        ("suffix_no_hdr", suffix_a, r#"{"no_hdr":true}"#),
+        ("suffix_truncated", suffix_a, "{"),
+        ("suffix_seq_string", suffix_a, r#"{"seq":"1"}"#),
+        ("suffix_batch_string", suffix_a, r#"{"batch":"1"}"#),
+        ("suffix_no_hdr_string", suffix_a, r#"{"no_hdr":"yes"}"#),
+        ("suffix_max_bytes_string", suffix_a, r#"{"max_bytes":"1"}"#),
+        (
+            "suffix_start_time_invalid",
+            suffix_a,
+            r#"{"start_time":"not-time"}"#,
+        ),
+        ("suffix_seq", suffix_a, r#"{"seq":1}"#),
+        ("suffix_last", suffix_a, r#"{"last_by_subj":"s109.a"}"#),
+        ("suffix_next", suffix_a, r#"{"next_by_subj":"s109.b"}"#),
+        ("suffix_batch", suffix_a, r#"{"batch":1}"#),
+        (
+            "suffix_start",
+            suffix_a,
+            r#"{"start_time":"2026-12-29T00:00:00Z"}"#,
+        ),
+        ("suffix_multi", suffix_a, r#"{"multi_last":["s109.a"]}"#),
+        ("suffix_up_to_seq", suffix_a, r#"{"up_to_seq":1}"#),
+        (
+            "suffix_up_to_time",
+            suffix_a,
+            r#"{"up_to_time":"2026-12-29T00:00:00Z"}"#,
+        ),
+        ("suffix_header", suffix_header, ""),
+        ("suffix_header_no_hdr", suffix_header, r#"{"no_hdr":true}"#),
+        ("missing_stream", missing, r#"{"seq":1}"#),
+        ("missing_stream_malformed", missing, "{"),
+        ("disabled_stream", disabled, r#"{"seq":1}"#),
+    ];
+    let mut outcomes = serde_json::Map::new();
+    for (name, subject, payload) in cases {
+        outcomes.insert(
+            name.to_owned(),
+            s109_direct_get_outcome(&client, subject, payload).await,
+        );
+    }
+    vec![Value::Object(outcomes)]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn direct_get_request_validation_matches_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-direct-get-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S109 direct get server");
+    let candidate_events = s109_direct_get_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    let event = &candidate_events[0];
+    for field in [
+        "no_suffix_empty",
+        "no_suffix_empty_object",
+        "no_suffix_zero_seq",
+        "no_suffix_batch_only",
+        "no_suffix_max_bytes_only",
+        "no_suffix_null",
+        "no_suffix_empty_strings",
+    ] {
+        assert_eq!(event[field]["status"], json!("408"), "S109 {field}");
+        assert_eq!(
+            event[field]["description"],
+            json!("Empty Request"),
+            "S109 {field}"
+        );
+    }
+    for field in [
+        "no_suffix_space",
+        "no_suffix_truncated",
+        "no_suffix_seq_string",
+        "no_suffix_seq_negative",
+        "no_suffix_seq_fraction",
+        "no_suffix_array",
+        "no_suffix_string",
+        "no_suffix_number",
+        "no_suffix_max_bytes_string",
+        "no_suffix_start_time_invalid",
+        "suffix_truncated",
+        "suffix_seq_string",
+        "suffix_batch_string",
+        "suffix_no_hdr_string",
+        "suffix_max_bytes_string",
+        "suffix_start_time_invalid",
+    ] {
+        assert_eq!(event[field]["status"], json!("408"), "S109 {field}");
+        assert_eq!(
+            event[field]["description"],
+            json!("Malformed Request"),
+            "S109 {field}"
+        );
+    }
+    for field in [
+        "no_suffix_last_next",
+        "no_suffix_seq_last",
+        "no_suffix_seq_start",
+        "no_suffix_last_batch",
+        "no_suffix_last_multi",
+        "no_suffix_next_multi",
+        "no_suffix_up_to_conflict",
+        "suffix_seq",
+        "suffix_last",
+        "suffix_next",
+        "suffix_batch",
+        "suffix_start",
+        "suffix_multi",
+        "suffix_up_to_seq",
+        "suffix_up_to_time",
+    ] {
+        assert_eq!(event[field]["status"], json!("408"), "S109 {field}");
+        assert_eq!(
+            event[field]["description"],
+            json!("Bad Request"),
+            "S109 {field}"
+        );
+    }
+    for field in [
+        "no_suffix_seq",
+        "no_suffix_unknown",
+        "no_suffix_next",
+        "no_suffix_last",
+        "suffix_empty",
+        "suffix_empty_object",
+        "suffix_null",
+        "suffix_max_bytes",
+        "suffix_unknown",
+    ] {
+        assert!(
+            event[field]["status"].is_null(),
+            "S109 {field}: {}",
+            event[field]
+        );
+        assert!(event[field]["description"].is_null(), "S109 {field}");
+        assert_eq!(event[field]["has_headers"], json!(true), "S109 {field}");
+        assert_eq!(event[field]["nats_stream"], json!("S109"), "S109 {field}");
+    }
+    assert_eq!(event["no_suffix_seq"]["payload"], json!("one"));
+    assert_eq!(event["no_suffix_seq"]["nats_sequence"], json!("1"));
+    assert_eq!(event["no_suffix_unknown"]["payload"], json!("one"));
+    assert_eq!(event["no_suffix_next"]["payload"], json!("two"));
+    assert_eq!(event["no_suffix_next"]["nats_subject"], json!("s109.b"));
+    assert_eq!(event["no_suffix_next"]["nats_sequence"], json!("2"));
+    for field in [
+        "no_suffix_last",
+        "suffix_empty",
+        "suffix_empty_object",
+        "suffix_null",
+        "suffix_max_bytes",
+        "suffix_unknown",
+    ] {
+        assert_eq!(event[field]["payload"], json!("three"), "S109 {field}");
+        assert_eq!(event[field]["nats_sequence"], json!("3"), "S109 {field}");
+        assert_eq!(
+            event[field]["nats_subject"],
+            json!("s109.a"),
+            "S109 {field}"
+        );
+    }
+    for field in ["no_suffix_no_hdr", "suffix_no_hdr"] {
+        assert_eq!(event[field]["payload"], json!("three"), "S109 {field}");
+        assert!(event[field]["status"].is_null(), "S109 {field}");
+        assert_eq!(event[field]["has_headers"], json!(false), "S109 {field}");
+        assert!(event[field]["nats_stream"].is_null(), "S109 {field}");
+    }
+    assert_eq!(event["suffix_header"]["payload"], json!("with-header"));
+    assert_eq!(event["suffix_header"]["nats_sequence"], json!("4"));
+    assert_eq!(event["suffix_header"]["x_s109"], json!("keep"));
+    assert_eq!(
+        event["suffix_header_no_hdr"]["payload"],
+        json!("with-header")
+    );
+    assert_eq!(event["suffix_header_no_hdr"]["has_headers"], json!(false));
+    assert!(event["suffix_header_no_hdr"]["x_s109"].is_null());
+    for field in [
+        "missing_stream",
+        "missing_stream_malformed",
+        "disabled_stream",
+    ] {
+        assert_eq!(
+            event[field]["request_error"],
+            json!("no responders"),
+            "S109 {field}"
+        );
+    }
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S109");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s109_direct_get_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate direct get validation differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S109 reference diff");
     }
     drop(reference_servers);
     let _ = std::fs::remove_dir_all(&root);
