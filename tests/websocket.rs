@@ -22376,6 +22376,301 @@ async fn workqueue_flow_control_ack_all_removes_messages_match_reference_nats_se
     let _ = std::fs::remove_dir_all(&root);
 }
 
+async fn s129_consume_and_ack(
+    client: &async_nats::Client,
+    subscriber: &mut async_nats::Subscriber,
+    consumer: &str,
+) -> Value {
+    let mut deliveries: Vec<u64> = Vec::new();
+    let mut last_consumer = 0u64;
+    let mut last_stream = 0u64;
+    let mut fc_after_deliveries = 0usize;
+    let mut floor_after_response = 0u64;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    while tokio::time::Instant::now() < deadline {
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        let message =
+            match tokio::time::timeout(remaining.min(Duration::from_secs(3)), subscriber.next())
+                .await
+            {
+                Err(_) | Ok(None) => break,
+                Ok(Some(message)) => message,
+            };
+        if message
+            .status
+            .as_ref()
+            .is_some_and(|status| *status == 100u16)
+        {
+            let Some(reply) = message.reply.clone() else {
+                continue;
+            };
+            fc_after_deliveries = deliveries.len();
+            let mut headers = async_nats::HeaderMap::new();
+            headers.insert("Nats-Last-Consumer", last_consumer.to_string());
+            headers.insert("Nats-Last-Stream", last_stream.to_string());
+            client
+                .publish_with_headers(reply, headers, Bytes::new())
+                .await
+                .expect("official async-nats S129 publish flow-control response");
+            client
+                .flush()
+                .await
+                .expect("official async-nats S129 flow-control response flush");
+            let poll_deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+            loop {
+                let info = s125_consumer_state_summary(client, "S129", consumer).await;
+                floor_after_response = info["ack_floor_stream_seq"].as_u64().unwrap_or(0);
+                if floor_after_response == last_stream
+                    || tokio::time::Instant::now() >= poll_deadline
+                {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            break;
+        }
+        if message.status.is_some() {
+            continue;
+        }
+        if let Some(reply) = message.reply.as_deref() {
+            let tokens: Vec<&str> = reply.split('.').collect();
+            let stream_seq = tokens
+                .get(5)
+                .and_then(|value| value.parse::<u64>().ok())
+                .unwrap_or(0);
+            let consumer_seq = tokens
+                .get(6)
+                .and_then(|value| value.parse::<u64>().ok())
+                .unwrap_or(0);
+            deliveries.push(stream_seq);
+            last_stream = stream_seq;
+            last_consumer = consumer_seq;
+        }
+    }
+    json!({
+        "deliveries": deliveries,
+        "fc_after_deliveries": fc_after_deliveries,
+        "floor_after_response": floor_after_response,
+        "last_stream": last_stream,
+        "last_consumer": last_consumer,
+    })
+}
+
+async fn s129_interest_flow_control_ack_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let _ = monitor_port;
+    let client = async_nats::ConnectOptions::new()
+        .name("s129-interest-flow-control-ack")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S129 client connects");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let mut stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "S129".to_owned(),
+            subjects: vec!["s129.>".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            retention: async_nats::jetstream::stream::RetentionPolicy::Interest,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S129 create interest stream");
+    let mut subscriber_a = client
+        .subscribe("s129deliverA")
+        .await
+        .expect("official async-nats S129 deliver subscriber A");
+    let mut subscriber_b = client
+        .subscribe("s129deliverB")
+        .await
+        .expect("official async-nats S129 deliver subscriber B");
+    client
+        .flush()
+        .await
+        .expect("official async-nats S129 flush");
+    let _consumer_a = stream
+        .create_consumer(async_nats::jetstream::consumer::push::Config {
+            durable_name: Some("CA".to_owned()),
+            deliver_subject: "s129deliverA".to_owned(),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::FlowControl,
+            flow_control: true,
+            idle_heartbeat: Duration::from_secs(1),
+            max_ack_pending: 10,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S129 create flow-control consumer A");
+    let _consumer_b = stream
+        .create_consumer(async_nats::jetstream::consumer::push::Config {
+            durable_name: Some("CB".to_owned()),
+            deliver_subject: "s129deliverB".to_owned(),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::FlowControl,
+            flow_control: true,
+            idle_heartbeat: Duration::from_secs(1),
+            max_ack_pending: 10,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S129 create flow-control consumer B");
+    for index in 1..=2u64 {
+        jetstream
+            .publish("s129.in", format!("m{index}").into())
+            .await
+            .expect("official async-nats S129 publish request")
+            .await
+            .expect("official async-nats S129 publish ack");
+    }
+
+    let a = s129_consume_and_ack(&client, &mut subscriber_a, "CA").await;
+    let state_after_a = stream
+        .info()
+        .await
+        .expect("official async-nats S129 stream info after consumer A ack");
+    let stream_after_a_ack = json!({
+        "messages": state_after_a.state.messages,
+        "first_seq": state_after_a.state.first_sequence,
+        "last_seq": state_after_a.state.last_sequence,
+    });
+    let b = s129_consume_and_ack(&client, &mut subscriber_b, "CB").await;
+    let state_after_b = stream
+        .info()
+        .await
+        .expect("official async-nats S129 stream info after consumer B ack");
+    let stream_after_b_ack = json!({
+        "messages": state_after_b.state.messages,
+        "first_seq": state_after_b.state.first_sequence,
+        "last_seq": state_after_b.state.last_sequence,
+    });
+    let final_a = s125_consumer_state_summary(&client, "S129", "CA").await;
+    let final_b = s125_consumer_state_summary(&client, "S129", "CB").await;
+    vec![json!({
+        "a": a,
+        "b": b,
+        "stream_after_a_ack": stream_after_a_ack,
+        "stream_after_b_ack": stream_after_b_ack,
+        "final_a": final_a,
+        "final_b": final_b,
+    })]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn interest_flow_control_ack_all_removes_messages_match_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!(
+            "js-interest-flow-control-ack-{}",
+            std::process::id()
+        ));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S129 interest flow-control ack server");
+    let candidate_events = s129_interest_flow_control_ack_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    assert_eq!(candidate_events.len(), 1, "S129 event count");
+    let event = &candidate_events[0];
+    for consumer in ["a", "b"] {
+        assert_eq!(event[consumer]["deliveries"], json!([1, 2]));
+        assert_eq!(event[consumer]["fc_after_deliveries"], json!(2));
+        assert_eq!(event[consumer]["floor_after_response"], json!(2));
+        assert_eq!(event[consumer]["last_stream"], json!(2));
+        assert_eq!(event[consumer]["last_consumer"], json!(2));
+    }
+    assert_eq!(
+        event["stream_after_a_ack"],
+        json!({"messages": 2, "first_seq": 1, "last_seq": 2})
+    );
+    assert_eq!(
+        event["stream_after_b_ack"],
+        json!({"messages": 0, "first_seq": 3, "last_seq": 2})
+    );
+    for consumer in ["final_a", "final_b"] {
+        assert_eq!(
+            event[consumer],
+            json!({
+                "delivered_stream_seq": 2,
+                "delivered_consumer_seq": 2,
+                "ack_floor_stream_seq": 2,
+                "ack_floor_consumer_seq": 2,
+                "num_pending": 0,
+                "num_ack_pending": 0,
+                "num_redelivered": 0,
+            })
+        );
+    }
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S129");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s129_interest_flow_control_ack_scenario(reference_tcp_port, reference_monitor_port)
+                .await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate interest flow-control AckAll behavior differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S129 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s80_slow_consumer_log_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let mut events = Vec::new();
     let slow_stream = s68_slow_client(tcp_port, "s80-slow").await;

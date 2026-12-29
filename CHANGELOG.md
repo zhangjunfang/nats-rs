@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.492.0] - 2026-12-30
+
+- **JetStream Interest retention 空过滤兴趣语义修复 + 双 flow_control 消费者 FC AckAll（S129）**：`js_store_message` 的 `has_interest` 与 `js_remove_interest_message_if_acked` 的消费者匹配都改用 `js_subject_matches_filters(subject, &consumer.filter_subjects)`：无 `filter_subject`/`filter_subjects` 的消费者按“匹配全部主题”处理。此前两处使用 `filter_subjects.iter().any(...)`，空数组即“不匹配”，导致 Interest retention 在无过滤消费者场景错误跳过发布存储（S129 首跑表现为两消费者均无交付）以及 ACK 时忽略未确认消费者而过早移除消息。上游依据：InterestPolicy 的 `needAck`/`ackMsg` 与消费者无过滤时匹配全部主题。
+- **验证**：新增 websocket 官方差分 `interest_flow_control_ack_all_removes_messages_match_reference_nats_server`：官方 async-nats 创建 Interest retention stream `S129`（memory）与两个 push 消费者 `CA`/`CB`（ack_policy=FlowControl、flow_control=true、idle_heartbeat=1s、max_ack_pending=10、无过滤），发布 2 条小消息；CA、CB 各收到 delivery [1,2]；CA 先以 FC 响应头 2/2 回复 → CA floor 2/2、CB 仍 pending → stream 保留 messages=2、first=1、last=2；CB 再以 2/2 回复 → CB floor 2/2、stream messages=0、first=3、last=2；最终两消费者 CONSUMER.INFO 均为 delivered 2/2、ack_floor 2/2、num_pending=0、num_ack_pending=0、num_redelivered=0；**1 个 normalized event** 与官方一致。lib 保持 76、WebSocket 94→95、总 Rust **533 passed / 0 failed**；参考差分 **371 passed / 0 failed，1017 normalized events**（official async-nats 368 + raw3，S40–S325、S47–S129）；129 场景 / 645 图。证据 `artifacts/verification/v0.492.0/native-windows/`。本机 fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.492.0`（4,426,240 字节）。
+- **边界**：仅两个无过滤 flow_control 消费者、Interest retention、memory、默认账户 `$G`、2 条小消息、max_ack_pending=10、idle_heartbeat=1s 的 FC AckAll 消息移除；未验证不同/重叠过滤、多主题、queue 订阅、超过 2 个消费者、file store、集群；未覆盖 pause/inactive、missed heartbeat/重连、priority/rate limit、动态更新与重载、删除 reset 定时器、fcsz 精细扩展/窗口半满+pending 组合、批量预选精确窗口截断、集群/leaf/gateway/API 412/多账户/tier/mirror/source/域切换/并发；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.491.0] - 2026-12-30
 
 - **JetStream ack_policy=flow_control WorkQueue retention 下的 FC AckAll 消息移除（S128）**：生产代码沿用 v0.490.0；新增 WorkQueue retention 的 FC AckAll 差分验证。上游 `processFlowControl` 的 AckAll 响应头经 `processAckMsg` 在 `ackInPlace` 下对 `sseq` 与被删除 pending 序号调用 `mset.ackMsg`；`checkConsumerCfg` 的 WorkQueue 规则允许 `AckFlowControl`；WorkQueue 存储随即删除已确认消息、未确认尾消息保留。

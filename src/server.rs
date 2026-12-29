@@ -8355,10 +8355,7 @@ fn js_remove_interest_message_if_acked(state: &mut State, stream_name: &str, seq
         .iter()
         .filter(|(message_seq, message)| {
             stream.consumers.values().all(|consumer| {
-                !consumer
-                    .filter_subjects
-                    .iter()
-                    .any(|filter| subject_matches_filter(&message.subject, filter))
+                !js_subject_matches_filters(&message.subject, &consumer.filter_subjects)
                     || consumer.ack_floor_stream_seq >= **message_seq
                     || (consumer.delivered_stream_seq >= **message_seq
                         && !consumer.pending.contains_key(message_seq))
@@ -10299,12 +10296,10 @@ impl State {
             .get("allow_rollup_hdrs")
             .and_then(Value::as_bool)
             .unwrap_or(false);
-        let has_interest = stream.consumers.values().any(|consumer| {
-            consumer
-                .filter_subjects
-                .iter()
-                .any(|filter| subject_matches_filter(subject, filter))
-        });
+        let has_interest = stream
+            .consumers
+            .values()
+            .any(|consumer| js_subject_matches_filters(subject, &consumer.filter_subjects));
         if stream.config.get("retention").and_then(Value::as_str) == Some("interest")
             && !has_interest
         {

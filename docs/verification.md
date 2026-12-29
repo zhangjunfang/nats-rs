@@ -3,6 +3,15 @@
 验证日期：2026-12-30（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.492.0（JetStream Interest retention 下双 flow_control 消费者的 FC AckAll 消息移除，S129）
+
+- 代码：生产修复：`js_store_message` 的 `has_interest` 与 `js_remove_interest_message_if_acked` 改用 `js_subject_matches_filters`（空过滤＝匹配全部主题）；Interest retention 仅在任一匹配消费者存在时存储消息、仅在所有感兴趣消费者都不再需要 ACK 时移除消息。
+- 测试：新增 websocket 官方差分 `interest_flow_control_ack_all_removes_messages_match_reference_nats_server`（Interest stream S129 + CA/CB：ack_policy=FlowControl、flow_control=true、idle_heartbeat=1s、max_ack_pending=10、无过滤；2 条小消息；CA 先以 FC 响应头 2/2 回复 → CA floor 2/2、stream 保留 2/1/2；CB 以 2/2 回复 → CB floor 2/2、stream 0/3/2；最终两消费者 delivered 2/2、floor 2/2、num_pending=0、num_ack_pending=0、num_redelivered=0；1 event 与官方一致）。
+- 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s134-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
+- 结果：库单元 76、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 95、main 0；总 **533 passed / 0 failed**；参考差分 **371 passed / 0 failed，1017 normalized events**（official async-nats 368 + raw3，S40–S325、S47–S129）。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.492.0`（4,426,240 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 边界：仅两个无过滤 flow_control 消费者、Interest retention、memory、账户 `$G`、2 条小消息、heartbeat=1s、max_ack_pending=10 的 FC AckAll 消息移除；未验证不同/重叠过滤、多主题、queue 订阅、超过 2 个消费者、file store、集群；未覆盖 pause/inactive/missed heartbeat/重连/priority/rate limit/动态更新与重载/删除 reset 定时器/fcsz 精细扩展/批量预选精确窗口截断/集群/leaf/gateway/API 412/多账户/tier/mirror/source/域切换/并发；其余缺口未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.491.0（JetStream ack_policy=flow_control WorkQueue retention 下的 FC AckAll 消息移除，S128）
 
 - 代码：生产代码沿用 v0.490.0；验证 FC 响应头 AckAll 后 `js_remove_interest_message_if_acked` 的 workqueue 分支从 `stream.messages` 移除已确认消息并推进 `first_seq`。
