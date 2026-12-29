@@ -7,6 +7,7 @@
 - **JetStream 入站状态行规范化（S98）**：新增 `js_headers_without_status`（对齐上游 `removeHeaderStatusIfPresent`：仅 `NATS/1.0` 前缀且首个 CR 位于 prefix 之后时删除状态文本，规范化后等于 `NATS/1.0\r\n\r\n` 返回 None，否则 `Cow`）；JetStream 分支先规范化状态行，再应用 S94 的 `js_headers_without_request_info`；过滤结果用于期望 header、rollup、`max_msg_size`/64KiB、discard、去重与 `js_store_message`；核心 `publish_with_responders` 保留原始状态行。
 - **验证**：新增 websocket 官方差分 `jetstream_status_header_normalization_matches_reference_nats_server`（S98 memory stream `max_msg_size=24 allow_direct`；raw HPUB `NATS/1.0 200 OK`+X-Keep:v 30B→23B 接受 seq1，核心订阅 status=200/description=OK/X-Keep=v，DIRECT.GET 有 X-Keep；仅状态行 header 规范化为 nil 接受 seq2，核心 200/OK，存储无 X-Keep；最终 messages2/first1/last2；1 event 与官方一致）。lib 保持 75、WebSocket 63→64、总 Rust **501 passed / 0 failed**；参考差分 **340 passed / 0 failed，979 normalized events**（official async-nats 337 + raw3，S40–S325、S47–S98）；98 场景 / 490 图。证据 `artifacts/verification/v0.463.0/native-windows/`。本机 fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.463.0`（4,263,936 字节）。
 - **边界**：仅单账户 memory stream raw HPUB `200 OK` 状态行、空 payload；未覆盖其他状态码/描述、畸形状态行、与 Nats-Request-Info 同时出现、sourced/mirror/跨账户/集群/batch/file 重启/trace 或完整系统 header 比较；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+- **托管CI核验**：v0.463.0 原生 Windows `main` run 52432659036、标签 `v0.463.0` run 52432667612 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S98 官方差分及全部 501 项测试。
 
 ## [0.462.1] - 2026-12-29
 
