@@ -984,6 +984,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - 图与说明：[S119-jetstream-consumer-reset.md](scenarios/S119-jetstream-consumer-reset.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
 - 验证：新增 websocket `consumer_reset_and_delivery_state_match_reference_nats_server`（官方 async-nats 0.53.0 启用 `server_2_14` 后 typed `consumer.reset(Some(2))`/`reset(None)`；3 聚合 events 与官方一致）；lib 76、WebSocket 84→85、总 523、ref 361/1005（official 358 + raw3）、119 场景/595 图。
 - 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.482.0`（4,392,448 字节）；证据 `artifacts/verification/v0.482.0/native-windows/`。
+- 托管CI：原生 Windows `main` run 52571958406、标签 `v0.482.0` run 52571970066 均 completed successfully（无 WSL/Kiri）。
 - 明确差异：仅单账户 memory stream、pull consumer；未单独验证 push reset；未差分 by_start_time below start time、无效 JSON/类型错误、缺失 consumer 超时、null/{}/seq0 等价、扩展 JSON/负数/超大 seq/stream identity 响应头；未覆盖 pending redelivery/ack_wait/NAK、pause/priority/rate limit 交互、多 batch/并发 waiters、file store/集群/leaf/gateway/API 412/多账户/tier/mirror/source/域切换/动态重载/并发；其他 limits 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；`/varz.cpu` 仍 0；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
 
 ### S118

@@ -10,6 +10,7 @@
 - 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s123-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
 - 结果：库单元 76、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 85、main 0；总 **523 passed / 0 failed**；参考差分 **361 passed / 0 failed，1005 normalized events**（official async-nats 358 + raw3，S40–S325、S47–S119）。
 - 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.482.0`（4,392,448 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 托管CI核验：原生 Windows `main` run 52571958406、标签 `v0.482.0` run 52571970066 均 `completed successfully`（无 WSL/Kiri）。
 - 边界：仅单账户 memory stream、pull consumer；未单独验证 push reset；未差分 by_start_time below start time、无效 JSON/类型错误、缺失 consumer 超时、null/{}/seq0 等价、扩展 JSON/负数/超大 seq/stream identity 响应头；未覆盖 pending redelivery/ack_wait/NAK、pause/priority/rate limit 交互、多 batch/并发 waiters、file store/集群/leaf/gateway/API 412/多账户/tier/mirror/source/域切换/动态重载/并发；其余缺口未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.481.0（JetStream ACK v2 回复主题与 v1/v2 ACK 解析，S118）

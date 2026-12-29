@@ -9,6 +9,7 @@
 - **已实现**：`$JS.API.CONSUMER.RESET.<stream>.<consumer>` 分支；`js_parse_consumer_reset_request` 解析空体/`null`/`{}`/`{"seq":n}`，类型/JSON 错误返回 400/10025；`js_consumer_reset_sequence` 实现 seq 0→ack floor+1、all 总是允许、by_start_sequence 不得低于 opt_start_seq、by_start_time 不得低于 GetSeqFromTime、其余策略 not allowed，最小 1；重置时清空 pending、next_seq=reset_seq、delivered/ack floor 按上游设置、清空 last_active，last_per_subject 重建只保留 >= reset_seq 的最后一条 per subject skip list；返回 `consumer_reset_response` + ConsumerInfo + `reset_seq`，并唤醒 push/pull 投递。
 - **验证**：新增 websocket `consumer_reset_and_delivery_state_match_reference_nats_server`（官方 async-nats 0.53.0 启用 `server_2_14`，typed `consumer.reset(Some(2))`/`reset(None)`；reset_flow、policy_errors、last_per_subject 3 聚合 events 与官方一致）；lib 76、WebSocket 84→85、总 523、ref 361/1005（official 358 + raw3）、119 场景/595 图。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.482.0`（4,392,448 字节）。
+- **托管CI**：`main` run 52571958406、标签 `v0.482.0` run 52571970066 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
 - **仍未达到 1.0**：仅单账户 memory stream、pull consumer；未单独验证 push reset；未差分 by_start_time below start time、无效 JSON/类型错误、缺失 consumer 超时、null/{}/seq0 等价、扩展 JSON/负数/超大 seq/stream identity 响应头；未覆盖 pending redelivery/ack_wait/NAK、pause/priority/rate limit 交互、多 batch/并发 waiters、file store/集群/leaf/gateway/API 412/多账户/tier/mirror/source/域切换/动态重载/并发；其余 limits 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.481.0 状态更新：JetStream ACK v2 回复主题与 v1/v2 ACK 解析（S118）

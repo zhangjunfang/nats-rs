@@ -186,6 +186,7 @@ sequenceDiagram
   - 再次 typed `reset(None)`：`reset_seq=8`，info delivered 7/0、ack floor
     7/0、num_pending 0。
 - 共 **3 个 normalized events** 与官方 nats-server v2.15.4 全部一致。
+- **托管CI核验**：原生 Windows `main` run 52571958406、标签 `v0.482.0` run 52571970066 均 `completed successfully`（无 WSL/Kiri）。
 
 ## 7. 边界
 
