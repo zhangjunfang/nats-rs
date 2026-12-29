@@ -2,12 +2,12 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.482.0）
+## 已验证基线（v0.483.0）
 
-- Rust 测试 **523** 通过；参考差分 **361** 测试 / **1005** normalized events；官方 async-nats harness **358** 个，S40–S325、S47–S119（另含 3 个 raw/进程 harness）。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
+- Rust 测试 **524** 通过；参考差分 **362** 测试 / **1008** normalized events；官方 async-nats harness **359** 个，S40–S325、S47–S120（另含 3 个 raw/进程 harness）。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
 - v0.446.1 仅修正 S81 官方差分测试对运行时 `/varz.cpu` 的精确比较，改为 `cpu_is_number` 类型比较；生产代码、事件内容与计数不变。
 - 官方 reference 固定 nats-server v2.15.4 Windows 原生 exe，SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`。
-- 原生 Windows 干净证据在 `artifacts/verification/v0.482.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s123-runtime`；无 WSL/Kiri）。
+- 原生 Windows 干净证据在 `artifacts/verification/v0.483.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s124-runtime`；无 WSL/Kiri）。
 - **v0.462.1 测试稳定性补丁（S43）**：`run_s43_suite` 在两次 `raw.ack` 后调用 `wait_s43_ack_state` 轮询 `/jsz?consumers=1`，等待 `ack_floor` 1/1 与 2/2、`num_ack_pending=0`、`num_pending` 1/0 后再记录正式 observed event，消除 ACK 处理与 `/jsz` 快照竞态；生产代码/事件/计数不变，S43 定向官方差分连续 10 次通过。
 - **v0.458.1 测试稳定性补丁（S65）**：`closed_connz_raw_ring2` 读取 PONG 后 `shutdown()` 写半部发送 FIN、读取至服务端 EOF 后再 drop，避免 Windows 在未读接收数据时产生 RST 造成的关闭原因抖动；生产代码/事件/计数不变，S65 定向官方差分连续 10 次通过。
 - **v0.454.1 测试稳定性补丁（S65）**：ring-2 改用原始 TCP 客户端显式 CONNECT/SUB/PUB/PING、读取 MSG/PONG 后直接关闭且不发送 UNSUB，消除 async-nats `Subscriber::drop` 的 UNSUB/关闭竞争；生产代码、事件与计数不变（492/331/967、89 场景/445 图）。
@@ -17,12 +17,19 @@
 
 - v0.435.1 仅扩大既有 `allow_responses_permissions_match_reference_nats_server` 差分的 request_timeout、订阅/发布违规事件和观察等待窗口，事件内容与生产代码不变，用于消除托管 runner 时序抖动；能力边界与 S70 相同。
 
+### 里程碑（S120，JetStream `CONSUMER.RESET` 边界与 push 重投验证）
+
+- **目标**：补齐 S119 明确列出的 RESET 边界：零值请求等价、无效 JSON/字段类型错误、`by_start_time` 起点、缺失 consumer/stream 超时、push consumer reset 重投。
+- **实现**：生产代码沿用 v0.482.0；新增官方差分测试与候选显式断言。
+- **验证**：新增 websocket `consumer_reset_boundaries_and_push_match_reference_nats_server`（3 聚合 events 与官方一致）；lib 76、WebSocket 85→86、总 524、ref 362/1008（official 359 + raw3）、120 场景/600 图。
+- **边界**：本轮不新增其他 JetStream 能力；仅单账户 memory stream、pull/push 各一个消费者；未覆盖 pending redelivery/ack_wait/NAK、pause/priority/rate limit、多 batch/并发 waiters、stream identity 响应头、额外未知 JSON 字段、非 500ms 精度超时、file store/集群/leaf/gateway/API 412/多账户/tier/mirror/source/域切换/动态重载/并发；其余 limits/功能缺口未完成；`/varz.cpu` 仍 0；**1.0 未达到**。
+
 ### 里程碑（S119，JetStream `CONSUMER.RESET` 重置交付状态）
 
 - **目标**：实现 `CONSUMER.RESET.<stream>.<consumer>` 的单机交付状态重置，包括 seq 0→ack floor+1、deliver policy 起点校验、pending/delivered/ack floor/last_active 重置与 last_per_subject skip list 重建。
 - **实现**：`handle_js_api` 新增 RESET 分支；`js_parse_consumer_reset_request`（空体/JSON/错误）；`js_consumer_reset_sequence`（all/by_start_sequence/by_start_time/其他 not allowed，最小 1）；`js_consumer_reset_error`；重置状态并唤醒 push/pull。
 - **验证**：新增 websocket `consumer_reset_and_delivery_state_match_reference_nats_server`（官方 async-nats typed reset；3 聚合 events 与官方一致）；lib 76、WebSocket 84→85、总 523、ref 361/1005（official 358 + raw3）、119 场景/595 图。
-- **边界**：仅单账户 memory stream、pull consumer；未单独验证 push reset；未差分 by_start_time below start time、无效 JSON/类型错误、缺失 consumer 超时、null/{}/seq0 等价、扩展 JSON/负数/超大 seq/stream identity 响应头；未覆盖 pending redelivery/ack_wait/NAK、pause/priority/rate limit 交互、多 batch/并发 waiters、file store/集群/leaf/gateway/API 412/多账户/tier/mirror/source/域切换/动态重载/并发；其余 limits/功能缺口未完成；`/varz.cpu` 仍 0；**1.0 未达到**。
+- **边界**：仅单账户 memory stream、pull consumer；push reset、by_start_time below start time、无效 JSON/类型错误、缺失 consumer 超时与 null/{}/seq0 等价已由后续 S120 补齐；扩展 JSON/负数/超大 seq/stream identity 响应头仍未覆盖；未覆盖 pending redelivery/ack_wait/NAK、pause/priority/rate limit 交互、多 batch/并发 waiters、file store/集群/leaf/gateway/API 412/多账户/tier/mirror/source/域切换/动态重载/并发；其余 limits/功能缺口未完成；`/varz.cpu` 仍 0；**1.0 未达到**。
 
 ### 里程碑（S118，JetStream ACK v2 回复主题与 v1/v2 ACK 解析）
 

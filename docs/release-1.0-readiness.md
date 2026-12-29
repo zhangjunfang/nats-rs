@@ -1,8 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-30（Asia/Shanghai）
-评估基线：`nats-rs v0.482.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.483.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.483.0 状态更新：JetStream `CONSUMER.RESET` 边界与 push 重投（S120）
+
+- **实现**：生产代码沿用 v0.482.0 的 `CONSUMER.RESET` 实现；本轮补齐验证与测试断言。
+- **验证**：新增 websocket 官方差分 `consumer_reset_boundaries_and_push_match_reference_nats_server`（3 聚合 events 与官方一致）：零值请求（空体/`{}`/`null`/`{"seq":0}`/`{"seq":null}`）→ `reset_seq=2`；`[1]`/字符串/负数/小数/bool/截断 JSON → 400/10025 且 Go 错误原文逐字段一致；`by_start_time` 起点精确验证 below start time 与 seq2 允许；缺失 consumer/stream 请求 500ms 超时；push P1 reset(Some(4)) 后重新投递 four/seq4。lib 保持 76、WebSocket 85→86、总 524、ref 362/1008（official 359 + raw3）、120 场景/600 图。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.483.0`（4,392,448 字节）。
+- **仍未达到 1.0**：本轮不新增其他 JetStream 能力；仅单账户 memory stream、pull/push 各一个消费者；未覆盖 pending redelivery/ack_wait/NAK、pause/priority/rate limit、多 batch/并发 waiters、stream identity 响应头、额外未知 JSON 字段、非 500ms 精度超时、file store/集群/leaf/gateway/API 412/多账户/tier/mirror/source/域切换/动态重载/并发；其余 limits 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.482.0 状态更新：JetStream `CONSUMER.RESET` 重置交付状态（S119）
 
@@ -10,7 +17,7 @@
 - **验证**：新增 websocket `consumer_reset_and_delivery_state_match_reference_nats_server`（官方 async-nats 0.53.0 启用 `server_2_14`，typed `consumer.reset(Some(2))`/`reset(None)`；reset_flow、policy_errors、last_per_subject 3 聚合 events 与官方一致）；lib 76、WebSocket 84→85、总 523、ref 361/1005（official 358 + raw3）、119 场景/595 图。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.482.0`（4,392,448 字节）。
 - **托管CI**：`main` run 52571958406、标签 `v0.482.0` run 52571970066 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
-- **仍未达到 1.0**：仅单账户 memory stream、pull consumer；未单独验证 push reset；未差分 by_start_time below start time、无效 JSON/类型错误、缺失 consumer 超时、null/{}/seq0 等价、扩展 JSON/负数/超大 seq/stream identity 响应头；未覆盖 pending redelivery/ack_wait/NAK、pause/priority/rate limit 交互、多 batch/并发 waiters、file store/集群/leaf/gateway/API 412/多账户/tier/mirror/source/域切换/动态重载/并发；其余 limits 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+- **仍未达到 1.0**：仅单账户 memory stream、pull consumer；push reset、by_start_time 起点、无效 JSON/字段类型、缺失 consumer 超时与零值请求等价已由后续 S120 补齐差分；未覆盖扩展 JSON/负数/超大 seq/stream identity 响应头、pending redelivery/ack_wait/NAK、pause/priority/rate limit 交互、多 batch/并发 waiters、file store/集群/leaf/gateway/API 412/多账户/tier/mirror/source/域切换/动态重载/并发；其余 limits 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.481.0 状态更新：JetStream ACK v2 回复主题与 v1/v2 ACK 解析（S118）
 

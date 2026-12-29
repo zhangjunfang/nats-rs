@@ -3,6 +3,15 @@
 验证日期：2026-12-30（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.483.0（JetStream `CONSUMER.RESET` 边界与 push 重投，S120）
+
+- 代码：生产代码沿用 v0.482.0 的 `CONSUMER.RESET` 实现；本轮新增官方差分测试与候选显式断言。
+- 测试：新增 websocket 官方差分 `consumer_reset_boundaries_and_push_match_reference_nats_server`（零值请求等价、无效 JSON/字段类型 400/10025、by_start_time below start time、缺失 consumer/stream 超时、push reset 重投；3 聚合 events 与官方一致）。
+- 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s124-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
+- 结果：库单元 76、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 86、main 0；总 **524 passed / 0 failed**；参考差分 **362 passed / 0 failed，1008 normalized events**（official async-nats 359 + raw3，S40–S325、S47–S120）。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.483.0`（4,392,448 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 边界：本轮不新增其他 JetStream 能力；仅单账户 memory stream、pull/push 各一个消费者；未覆盖 pending redelivery/ack_wait/NAK、pause/priority/rate limit、多 batch/并发 waiters、stream identity 响应头、额外未知 JSON 字段、非 500ms 精度超时、file store/集群/leaf/gateway/API 412/多账户/tier/mirror/source/域切换/动态重载/并发；其余缺口未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.482.0（JetStream `CONSUMER.RESET` 重置交付状态，S119）
 
 - 代码：`handle_js_api` 新增 `CONSUMER.RESET.<stream>.<consumer>` 分支；`js_parse_consumer_reset_request` 解析空体/`null`/`{}`/`{"seq":n}`（JSON/类型错误 400/10025）；`js_consumer_reset_sequence` 实现 seq 0→ack floor+1、all/by_start_sequence/by_start_time 校验、其余 not allowed、最小 1；重置 pending、next_seq、delivered/ack floor、last_active 与 last_per_subject skip list；`js_consumer_reset_error` 输出带 `reset_seq:0` 的错误响应。
@@ -11,7 +20,7 @@
 - 结果：库单元 76、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 85、main 0；总 **523 passed / 0 failed**；参考差分 **361 passed / 0 failed，1005 normalized events**（official async-nats 358 + raw3，S40–S325、S47–S119）。
 - 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.482.0`（4,392,448 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
 - 托管CI核验：原生 Windows `main` run 52571958406、标签 `v0.482.0` run 52571970066 均 `completed successfully`（无 WSL/Kiri）。
-- 边界：仅单账户 memory stream、pull consumer；未单独验证 push reset；未差分 by_start_time below start time、无效 JSON/类型错误、缺失 consumer 超时、null/{}/seq0 等价、扩展 JSON/负数/超大 seq/stream identity 响应头；未覆盖 pending redelivery/ack_wait/NAK、pause/priority/rate limit 交互、多 batch/并发 waiters、file store/集群/leaf/gateway/API 412/多账户/tier/mirror/source/域切换/动态重载/并发；其余缺口未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+- 边界：仅单账户 memory stream、pull consumer；push reset、by_start_time 起点、无效 JSON/字段类型、缺失 consumer 超时与零值请求等价已由后续 S120 补齐差分；未覆盖扩展 JSON/负数/超大 seq/stream identity 响应头、pending redelivery/ack_wait/NAK、pause/priority/rate limit 交互、多 batch/并发 waiters、file store/集群/leaf/gateway/API 412/多账户/tier/mirror/source/域切换/动态重载/并发；其余缺口未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.481.0（JetStream ACK v2 回复主题与 v1/v2 ACK 解析，S118）
 

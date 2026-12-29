@@ -2,6 +2,17 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.483.0] - 2026-12-30
+
+- **JetStream `CONSUMER.RESET` 边界与 push 重投验证（S120）**：生产代码沿用 v0.482.0 的 `CONSUMER.RESET` 实现；新增 websocket 官方差分 `consumer_reset_boundaries_and_push_match_reference_nats_server`，在候选端显式断言并通过官方 nats-server v2.15.4 对照：
+  - 零值请求：空体、`{}`、`null`、`{"seq":0}`、`{"seq":null}` 在 ACK one（floor 1）后均返回 `error_present=false`、`reset_seq=2`；
+  - 无效请求：`[1]`、`{"seq":"x"}`、`{"seq":-1}`、`{"seq":1.5}`、`{"seq":true}`、截断 `{"seq":` 均返回 400/10025、`reset_seq=0`，Go 错误原文与官方逐字段一致；
+  - `by_start_time`：以消息 2 的 `message.time` 为起点，reset seq1 返回 400/10204 `invalid reset: below start time`、reset_seq 0；reset seq2 成功；
+  - 缺失 consumer `S120.MISSING` 与缺失 stream `MISSING.C1` 的 reset 请求在 500ms 内无响应超时；
+  - push consumer P1：发布 `four`（seq4）并 ACK 后 typed `reset(Some(4))`，push 再次重投 `four`/seq4，ACK 后 floor 4/1。
+- **验证与计数**：3 个聚合 events 与官方一致；lib 保持 76、WebSocket 85→86、总 Rust **524 passed / 0 failed**；参考差分 **362 passed / 0 failed，1008 normalized events**（official async-nats 359 + raw3，S40–S325、S47–S120）；120 场景 / 600 图。证据 `artifacts/verification/v0.483.0/native-windows/`。本机 fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.483.0`（4,392,448 字节）。
+- **边界**：本轮不新增其他 JetStream 能力；仅单账户 memory stream、pull/push 各一个消费者；未覆盖 pending redelivery/ack_wait/NAK、pause/priority/rate limit、多 batch/并发 waiters、stream identity 响应头、额外未知 JSON 字段、非 500ms 精度超时、file store/集群/leaf/gateway/API 412/多账户/tier/mirror/source/域切换/动态重载/并发；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.482.0] - 2026-12-30
 
 - **JetStream `CONSUMER.RESET` 重置交付状态（S119）**：`handle_js_api` 新增 `CONSUMER.RESET.<stream>.<consumer>` 分支；`js_parse_consumer_reset_request` 解析空体/`null`/`{}`/`{"seq":n}`（JSON/字段类型错误 400/10025）；`js_consumer_reset_sequence` 实现 seq 0→`ack_floor.stream_seq+1`、`deliver_policy=all` 总是允许、`by_start_sequence` 不得低于 `opt_start_seq`（否则 400/10204 `invalid reset: below start seq`）、`by_start_time` 不得低于 GetSeqFromTime（`below start time`）、其余策略 `not allowed`，最小 1。重置时清空 pending、next_seq=reset_seq、delivered/ack floor 按上游设置、清空 last_active；`last_per_subject` 重建“每 subject 最后一条”skip list 并只保留 >= reset_seq 项；返回 `consumer_reset_response` + ConsumerInfo + `reset_seq` 并唤醒 push/pull 投递。

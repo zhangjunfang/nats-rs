@@ -19349,6 +19349,391 @@ async fn consumer_reset_and_delivery_state_match_reference_nats_server() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+async fn s120_message_time(client: &async_nats::Client, stream: &str, seq: u64) -> String {
+    let response = client
+        .request(
+            format!("$JS.API.STREAM.MSG.GET.{stream}"),
+            Bytes::copy_from_slice(format!("{{\"seq\":{seq}}}").as_bytes()),
+        )
+        .await
+        .expect("official async-nats S120 message get");
+    let value: Value = serde_json::from_slice(&response.payload)
+        .expect("official async-nats S120 message get JSON");
+    value["message"]["time"]
+        .as_str()
+        .expect("official async-nats S120 message time")
+        .to_owned()
+}
+
+async fn s120_push_delivery(
+    subscriber: &mut async_nats::Subscriber,
+    client: &async_nats::Client,
+) -> Value {
+    let message = tokio::time::timeout(Duration::from_secs(2), subscriber.next())
+        .await
+        .expect("official async-nats S120 push delivery timed out")
+        .expect("official async-nats S120 push subscriber ended");
+    let reply = message
+        .reply
+        .expect("official async-nats S120 push ACK reply");
+    let tokens: Vec<&str> = reply.as_str().split('.').collect();
+    let stream_seq = tokens.get(5).and_then(|token| token.parse::<u64>().ok());
+    let payload = String::from_utf8_lossy(&message.payload).to_string();
+    client
+        .publish(reply, Bytes::new())
+        .await
+        .expect("official async-nats S120 push ACK publish");
+    client
+        .flush()
+        .await
+        .expect("official async-nats S120 push ACK flush");
+    json!({"payload": payload, "stream_seq": stream_seq})
+}
+
+async fn s120_reset_boundary_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let _ = monitor_port;
+    let client = async_nats::ConnectOptions::new()
+        .name("s120-reset-boundaries")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S120 client connects");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "S120".to_owned(),
+            subjects: vec!["s120.>".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S120 create stream");
+    for payload in [b"one".as_slice(), b"two".as_slice(), b"three".as_slice()] {
+        jetstream
+            .publish("s120.in", payload.to_vec().into())
+            .await
+            .expect("official async-nats S120 publish request")
+            .await
+            .expect("official async-nats S120 publish ack");
+    }
+    let _c1 = stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("C1".to_owned()),
+            filter_subject: "s120.in".to_owned(),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S120 create C1");
+    let first_pull = s119_pull_one(&client, "S120", "C1").await;
+    let info_after_first_ack = s119_wait_ack_floor(&client, "S120", "C1", 1).await;
+    let zero_empty = s119_reset_raw(&client, "S120", "C1", "").await;
+    let zero_empty_object = s119_reset_raw(&client, "S120", "C1", "{}").await;
+    let zero_null = s119_reset_raw(&client, "S120", "C1", "null").await;
+    let zero_seq = s119_reset_raw(&client, "S120", "C1", r#"{"seq":0}"#).await;
+    let zero_null_seq = s119_reset_raw(&client, "S120", "C1", r#"{"seq":null}"#).await;
+    let info_after_zero = s119_consumer_info(&client, "S120", "C1").await;
+    let error_array = s119_reset_raw(&client, "S120", "C1", "[1]").await;
+    let error_string = s119_reset_raw(&client, "S120", "C1", r#"{"seq":"x"}"#).await;
+    let error_negative = s119_reset_raw(&client, "S120", "C1", r#"{"seq":-1}"#).await;
+    let error_float = s119_reset_raw(&client, "S120", "C1", r#"{"seq":1.5}"#).await;
+    let error_bool = s119_reset_raw(&client, "S120", "C1", r#"{"seq":true}"#).await;
+    let error_truncated = s119_reset_raw(&client, "S120", "C1", r#"{"seq":"#).await;
+    let zero_and_errors = json!({
+        "case": "zero_and_errors",
+        "first_pull": first_pull,
+        "info_after_first_ack": info_after_first_ack,
+        "zero_empty": zero_empty,
+        "zero_empty_object": zero_empty_object,
+        "zero_null": zero_null,
+        "zero_seq": zero_seq,
+        "zero_null_seq": zero_null_seq,
+        "info_after_zero": info_after_zero,
+        "error_array": error_array,
+        "error_string": error_string,
+        "error_negative": error_negative,
+        "error_float": error_float,
+        "error_bool": error_bool,
+        "error_truncated": error_truncated,
+    });
+
+    let message_time = s120_message_time(&client, "S120", 2).await;
+    let start_time = time::OffsetDateTime::parse(
+        &message_time,
+        &time::format_description::well_known::Rfc3339,
+    )
+    .expect("official async-nats S120 parse message time");
+    let _c2 = stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("C2".to_owned()),
+            filter_subject: "s120.in".to_owned(),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            deliver_policy: async_nats::jetstream::consumer::DeliverPolicy::ByStartTime {
+                start_time,
+            },
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S120 create C2");
+    let by_start_time_below = s119_reset_raw(&client, "S120", "C2", r#"{"seq":1}"#).await;
+    let by_start_time_exact = s119_reset_raw(&client, "S120", "C2", r#"{"seq":2}"#).await;
+    let missing_consumer_timed_out = tokio::time::timeout(
+        Duration::from_millis(500),
+        client.request("$JS.API.CONSUMER.RESET.S120.MISSING", Bytes::new()),
+    )
+    .await
+    .is_err();
+    let missing_stream_timed_out = tokio::time::timeout(
+        Duration::from_millis(500),
+        client.request("$JS.API.CONSUMER.RESET.MISSING.C1", Bytes::new()),
+    )
+    .await
+    .is_err();
+    let by_start_time_and_missing = json!({
+        "case": "by_start_time_and_missing",
+        "by_start_time_below": by_start_time_below,
+        "by_start_time_exact": by_start_time_exact,
+        "missing_consumer_timed_out": missing_consumer_timed_out,
+        "missing_stream_timed_out": missing_stream_timed_out,
+    });
+
+    let mut push_sub = client
+        .subscribe("s120deliver")
+        .await
+        .expect("official async-nats S120 push subscriber");
+    client
+        .flush()
+        .await
+        .expect("official async-nats S120 push flush");
+    let mut p1 = stream
+        .create_consumer(async_nats::jetstream::consumer::push::Config {
+            durable_name: Some("P1".to_owned()),
+            deliver_subject: "s120deliver".to_owned(),
+            filter_subject: "s120.push".to_owned(),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S120 create P1");
+    jetstream
+        .publish("s120.push", b"four".to_vec().into())
+        .await
+        .expect("official async-nats S120 push publish request")
+        .await
+        .expect("official async-nats S120 push publish ack");
+    let first_push = s120_push_delivery(&mut push_sub, &client).await;
+    let info_after_first_push_ack = s119_wait_ack_floor(&client, "S120", "P1", 4).await;
+    let reset = p1
+        .reset(Some(4))
+        .await
+        .expect("official async-nats S120 typed push reset");
+    let second_push = s120_push_delivery(&mut push_sub, &client).await;
+    let info_after_push_reset = s119_wait_ack_floor(&client, "S120", "P1", 4).await;
+    let push_reset = json!({
+        "case": "push_reset",
+        "first_push": first_push,
+        "info_after_first_push_ack": info_after_first_push_ack,
+        "reset_seq": reset.reset_seq,
+        "second_push": second_push,
+        "info_after_push_reset": info_after_push_reset,
+    });
+    vec![zero_and_errors, by_start_time_and_missing, push_reset]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn consumer_reset_boundaries_and_push_match_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-consumer-reset-edge-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S120 consumer reset boundary server");
+    let candidate_events = s120_reset_boundary_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    assert_eq!(candidate_events.len(), 3, "S120 event count");
+    let zero_and_errors = &candidate_events[0];
+    assert_eq!(
+        zero_and_errors["first_pull"],
+        json!({"payload": "one", "stream_seq": 1})
+    );
+    for field in [
+        "zero_empty",
+        "zero_empty_object",
+        "zero_null",
+        "zero_seq",
+        "zero_null_seq",
+    ] {
+        assert_eq!(
+            zero_and_errors[field]["reset_seq"],
+            json!(2),
+            "S120 {field}"
+        );
+        assert_eq!(
+            zero_and_errors[field]["error_present"],
+            json!(false),
+            "S120 {field}"
+        );
+    }
+    assert_eq!(
+        zero_and_errors["info_after_zero"]["ack_floor_stream_seq"],
+        json!(1)
+    );
+    assert_eq!(
+        zero_and_errors["info_after_zero"]["ack_floor_consumer_seq"],
+        json!(0)
+    );
+    for field in [
+        "error_array",
+        "error_string",
+        "error_negative",
+        "error_float",
+        "error_bool",
+        "error_truncated",
+    ] {
+        assert_eq!(
+            zero_and_errors[field]["error_present"],
+            json!(true),
+            "S120 {field}"
+        );
+        assert_eq!(
+            zero_and_errors[field]["error"]["code"],
+            json!(400),
+            "S120 {field}"
+        );
+        assert_eq!(
+            zero_and_errors[field]["error"]["err_code"],
+            json!(10025),
+            "S120 {field}"
+        );
+        assert_eq!(
+            zero_and_errors[field]["reset_seq"],
+            json!(0),
+            "S120 {field}"
+        );
+    }
+
+    let by_start_time_and_missing = &candidate_events[1];
+    assert_eq!(
+        by_start_time_and_missing["by_start_time_below"]["error"]["err_code"],
+        json!(10204)
+    );
+    assert_eq!(
+        by_start_time_and_missing["by_start_time_below"]["error"]["description"],
+        json!("invalid reset: below start time")
+    );
+    assert_eq!(
+        by_start_time_and_missing["by_start_time_below"]["reset_seq"],
+        json!(0)
+    );
+    assert_eq!(
+        by_start_time_and_missing["by_start_time_exact"]["reset_seq"],
+        json!(2)
+    );
+    assert_eq!(
+        by_start_time_and_missing["by_start_time_exact"]["error_present"],
+        json!(false)
+    );
+    assert_eq!(
+        by_start_time_and_missing["missing_consumer_timed_out"],
+        json!(true)
+    );
+    assert_eq!(
+        by_start_time_and_missing["missing_stream_timed_out"],
+        json!(true)
+    );
+
+    let push_reset = &candidate_events[2];
+    assert_eq!(
+        push_reset["first_push"],
+        json!({"payload": "four", "stream_seq": 4})
+    );
+    assert_eq!(push_reset["reset_seq"], json!(4));
+    assert_eq!(
+        push_reset["second_push"],
+        json!({"payload": "four", "stream_seq": 4})
+    );
+    assert_eq!(
+        push_reset["info_after_push_reset"]["ack_floor_stream_seq"],
+        json!(4)
+    );
+    assert_eq!(
+        push_reset["info_after_push_reset"]["ack_floor_consumer_seq"],
+        json!(1)
+    );
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S120");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s120_reset_boundary_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate consumer reset boundary behavior differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S120 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s80_slow_consumer_log_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let mut events = Vec::new();
     let slow_stream = s68_slow_client(tcp_port, "s80-slow").await;

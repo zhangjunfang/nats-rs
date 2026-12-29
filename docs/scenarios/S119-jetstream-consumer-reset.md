@@ -193,12 +193,10 @@ sequenceDiagram
 - 仅验证单账户 memory stream、pull consumer 的 `CONSUMER.RESET`：deliver
   all、by_start_sequence、new、last_per_subject 的 floor reset，以及纯
   ACK 后的状态重置与后续 pull。
-- 未单独验证 push consumer 的 reset 后交付；实现复用 `js_push_deliver`
-  唤醒，但本轮差分只覆盖 pull consumer。
-- 未验证 `by_start_time` 的 below start time、无效 JSON/字段类型错误
-  响应（实现已解析但未差分）、缺失 stream/consumer 的请求超时、`null`/
-  `{}`/`{"seq":0}` 等价边界、扩展 JSON、负数/超大 seq、stream identity
-  响应头。
+- push consumer 的 reset 后交付、`by_start_time` below start time、
+  无效 JSON/字段类型错误、缺失 stream/consumer 请求超时、`null`/`{}`/
+  `{"seq":0}` 等价边界已由后续 S120 补齐官方差分。
+- 未验证扩展 JSON、超大 seq、stream identity 响应头。
 - 未覆盖 pending redelivery/ack_wait/NAK、pause/priority/rate limit
   与 reset 的交互，多 pull batch、waiters 并发、`num_waiting` 变化。
 - 未覆盖 file store、集群/leaf/gateway、API level 412、多账户/tier、
