@@ -63,6 +63,10 @@
 - HTTP interop `tests/interop/monitoring_jsz_consumer_detail.py`：参考/候选各 **12 检查**；逐事件完整 top/account_details/stream_detail/state/consumer_detail，含 config target与可选 last_active；
 - S42差分22/interop22回归通过；Rust JetStream20回归通过；Kiri9保持；
 - clean-test **77步**：第73 S43差分/日志104，第74 S43 interop/日志105–106；Kiri仍第68步/日志97；当前证据 `artifacts/verification/v0.52.0/`；版本检查 **44 场景/220 图**。
+- **测试稳定性（v0.462.1）**：Rust 参考差分 `run_s43_suite` 在两次
+  `raw.ack` 后轮询 `/jsz?consumers=1`，等待 `ack_floor` 达到 1/1、2/2，
+  `num_ack_pending=0`，`num_pending` 为 1/0 后再记录正式事件，消除官方异步
+  ACK 处理与 `/jsz` 快照竞态；S43 定向官方差分连续 10 次通过，事件与计数不变。
 
 ## 1. 业务流程图
 

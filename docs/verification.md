@@ -3,6 +3,15 @@
 验证日期：2026-12-29（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.462.1（S43 动态统计测试稳定性补丁）
+
+- 代码：无生产代码改动；`tests/reference_differential.rs` 的 `run_s43_suite` 在两次 `raw.ack` 后调用 `wait_s43_ack_state` 轮询 `/jsz?consumers=1`，等待 `ack_floor`（consumer_seq/stream_seq 1/1、2/2）、`num_ack_pending=0`、`num_pending`（1、0）达到期望后再记录正式 observed event，避免官方异步处理 ACK 时事件 6/9 出现 ACK 前后快照竞态。
+- 测试：S43 定向官方差分 `s43_consumer_detail_reference_differential_in_rust` 连续 10 次通过；事件内容与计数不变。
+- 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s100-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
+- 结果：库单元 75、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 63、main 0；总 **500 passed / 0 failed**；参考差分 **339 passed / 0 failed，978 normalized events**（official async-nats 336 + raw3，S40–S325、S47–S97）。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.462.1`（4,262,912 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 边界：同 v0.462.0（S97）及此前能力边界；仅测试稳定性补丁；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.462.0（JetStream `Nats-Expected-Last-Subject-Sequence-Subject` 覆盖，S97）
 
 - 代码：新增 `State.js_last_sequence_for_subject_in_stream(stream_name, subject)` 在当前匹配 stream 内按精确 subject 取最后 seq（缺失 0）；`publish_client_message` 解析 `Nats-Expected-Last-Subject-Sequence` 与 `Nats-Expected-Last-Subject-Sequence-Subject`（空值过滤）；sequence 存在时 `sequence_subject = override.unwrap_or(subject)`，不等 → 400/10071/"wrong last sequence: {actual}"；仅 override 无 sequence → 400/10193/"missing sequence for expected last sequence per subject"；在存储前 return，仅 reply 非空发错误 ack。

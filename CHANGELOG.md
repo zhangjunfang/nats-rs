@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.462.1] - 2026-12-29
+
+- **S43 动态统计测试稳定性补丁**：`tests/reference_differential.rs` 的 `run_s43_suite` 在两次 `raw.ack` 后调用 `wait_s43_ack_state` 轮询 `/jsz?consumers=1`，等待 `ack_floor` 达到期望（consumer_seq/stream_seq 1/1 与 2/2）、`num_ack_pending=0`、`num_pending` 为 1/0 后再记录正式 observed event，消除官方异步 ACK 处理与 `/jsz` 快照之间的竞态；生产代码未改动，normalized events 与计数不变。
+- **验证**：S43 定向官方差分 `s43_consumer_detail_reference_differential_in_rust` 连续 10 次通过；全量 Rust **500 passed / 0 failed**（lib 75、WebSocket 63）；参考差分 **339 passed / 0 failed，978 normalized events**（official async-nats 336 + raw3）；97 场景 / 485 图；证据 `artifacts/verification/v0.462.1/native-windows/`。本机 fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.462.1`（4,262,912 字节）。
+- **边界**：仅测试稳定性补丁，不改变 S97 及此前能力边界；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.462.0] - 2026-12-29
 
 - **补齐 `Nats-Expected-Last-Subject-Sequence-Subject` 覆盖与 10193（S97）**：新增 `State.js_last_sequence_for_subject_in_stream(stream_name, subject)` 在当前匹配 stream 内按精确 subject 取最后 seq（缺失 0）；`publish_client_message` 解析 `Nats-Expected-Last-Subject-Sequence` 与 `Nats-Expected-Last-Subject-Sequence-Subject`（空值过滤）；sequence 存在时 `sequence_subject = override.unwrap_or(subject)`，与实际不等 → 400/10071/"wrong last sequence: {actual}"；仅 override 无 sequence → 400/10193/"missing sequence for expected last sequence per subject"；无论 reply 是否存在都 return，仅 reply 非空时发送错误 ack。

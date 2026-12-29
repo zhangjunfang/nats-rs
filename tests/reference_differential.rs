@@ -410,6 +410,32 @@ fn run_suite(binary: &Path, client_port: u16, monitor_port: u16, store_dir: &Pat
     events
 }
 
+fn wait_s43_ack_state(
+    monitor_port: u16,
+    floor_consumer: u64,
+    floor_stream: u64,
+    ack_pending: u64,
+    num_pending: u64,
+) {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let value = http_json(monitor_port, "/jsz?consumers=1");
+        let detail = &value["account_details"][0]["stream_detail"][0]["consumer_detail"][0];
+        if detail["ack_floor"]["consumer_seq"].as_u64() == Some(floor_consumer)
+            && detail["ack_floor"]["stream_seq"].as_u64() == Some(floor_stream)
+            && detail["num_ack_pending"].as_u64() == Some(ack_pending)
+            && detail["num_pending"].as_u64() == Some(num_pending)
+        {
+            return;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "S43 ACK state not reflected within 5s: {value}"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
 fn run_s43_suite(
     binary: &Path,
     client_port: u16,
@@ -482,6 +508,7 @@ fn run_s43_suite(
     assert!(first_reply.starts_with("$JS.ACK.ORDERS.C1."));
     observe(monitor_port, "/jsz?consumers=1", &mut events);
     raw.ack(&first_reply);
+    wait_s43_ack_state(monitor_port, 1, 1, 0, 1);
     observe(monitor_port, "/jsz?consumers=1", &mut events);
     observe(monitor_port, "/jsz?consumers=1&config=1", &mut events);
 
@@ -490,6 +517,7 @@ fn run_s43_suite(
     assert!(second_reply.starts_with("$JS.ACK.ORDERS.C1."));
     observe(monitor_port, "/jsz?consumers=1", &mut events);
     raw.ack(&second_reply);
+    wait_s43_ack_state(monitor_port, 2, 2, 0, 0);
     observe(monitor_port, "/jsz?consumers=1", &mut events);
     observe(
         monitor_port,

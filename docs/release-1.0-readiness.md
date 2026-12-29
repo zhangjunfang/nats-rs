@@ -1,8 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-29（Asia/Shanghai）
-评估基线：`nats-rs v0.462.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.462.1`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.462.1 补丁：S43 动态统计测试稳定性
+
+- **变更**：`tests/reference_differential.rs` 的 `run_s43_suite` 在两次 `raw.ack` 后调用 `wait_s43_ack_state` 轮询 `/jsz?consumers=1`，等待 `ack_floor` 达到期望（consumer_seq/stream_seq 1/1 与 2/2）、`num_ack_pending=0`、`num_pending` 为 1/0 后再记录正式 observed event，消除官方异步 ACK 处理与 `/jsz` 观测之间的竞态（上轮最终文档 CI 事件 6 抖动）。生产代码未改动。
+- **验证**：S43 定向官方差分 `s43_consumer_detail_reference_differential_in_rust` 连续 10 次通过；全量 Rust 500 passed / 0 failed（lib 75、WebSocket 63），参考差分 339/978（official async-nats 336 + raw3），97 场景/485 图；事件内容与计数不变。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.462.1`（4,262,912 字节）。
+- **仍未达到 1.0**：仅测试稳定性补丁，不改变 S97 及此前能力边界；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.462.0 状态更新：`Nats-Expected-Last-Subject-Sequence-Subject` 覆盖与 10193（S97）
 
