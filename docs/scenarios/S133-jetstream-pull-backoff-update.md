@@ -164,6 +164,7 @@ sequenceDiagram
     `ack_wait=30000000000`、`backoff=null`、`max_deliver=3`、
     `max_ack_pending=1000`。
 - **1 个 normalized event** 与官方 nats-server v2.15.4 全部一致。
+- **托管CI核验**：原生 Windows `main` run 52658707998、标签 `v0.496.0` run 52658717693 均 `completed successfully`（无 WSL/Kiri）。
 
 ## 7. 边界
 
