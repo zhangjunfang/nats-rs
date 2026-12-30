@@ -3,6 +3,15 @@
 验证日期：2026-12-30（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.512.0（JetStream 消费者交付策略起始位置冲突，S149）
+
+- 代码：`js_select_starting_sequence` 在 `DeliverByStartTime` + `opt_start_seq != 0` 时文案修正为上游逐字符一致的 `consumer delivery policy is deliver by start time, but optional start start sequence is also set`（重复 `start`）；13 个 10094 分支与 4 个成功路径沿用既有实现。
+- 测试：新增 websocket 官方差分 `consumer_delivery_policy_start_conflicts_match_reference_nats_server`（S149 memory stream S149，raw create）：13 个 400/10094 错误（all/last/new 各带 seq/time；by_start_sequence 缺 seq、带 time；by_start_time 缺 time、带 seq；last_per_subject 带 seq/time/缺 filter）与 4 个成功（all_ok、byseq_ok、bytime_ok、lastper_ok），1 event 与官方一致。
+- 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s159-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
+- 结果：库单元 78、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 115、main 0；总 **555 passed / 0 failed**；参考差分 **391 passed / 0 failed，1037 normalized events**（official async-nats 388 + raw3，S40–S325、S47–S149）。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.512.0`（4,447,744 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 边界：仅 memory stream、raw create、ephemeral pull consumer、explicit、单账户 `$G`、单机；仅验证 `opt_start_seq=1`、固定 RFC3339 时间、`filter_subject` 单值/空；未验证 `opt_start_seq=0`/负数、空/非法时间、`filter_subjects` 数组下 `last_per_subject`、start 超出 stream 范围、update 路径组合、typed async-nats、workqueue/interest retention；S148 其余 action 值、S147 ack_wait 组合、其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.511.0（JetStream 消费者 API action 语义，S148）
 
 - 代码：`js_parse_consumer_config_with_limits` 顶部校验请求 action ∈ {"", "create", "update"}，非法 → 400/10025 `invalid JSON: unknown consumer action: <raw>`；`handle_js_api` 以 `update_action = action.is_empty() || action == "update"` 统一 create_or_update/update 路径；UPDATE 不存在→400/10149；CREATE 已存在且 config 不同→400/10148，同配置成功；缺省 action 对已存在消费者更新。

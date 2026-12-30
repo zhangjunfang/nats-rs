@@ -6043,7 +6043,7 @@ fn js_select_starting_sequence(
             };
             if opt_start_seq != 0 {
                 return Err(invalid_policy(
-                    "consumer delivery policy is deliver by start time, but optional start sequence is also set"
+                    "consumer delivery policy is deliver by start time, but optional start start sequence is also set"
                         .to_owned(),
                 ));
             }

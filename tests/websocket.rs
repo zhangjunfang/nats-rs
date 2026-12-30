@@ -29274,6 +29274,303 @@ async fn consumer_action_semantics_match_reference_nats_server() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+async fn s149_raw_consumer_request(
+    client: &async_nats::Client,
+    subject: &str,
+    config: Value,
+) -> Value {
+    let payload = json!({"stream_name": "S149", "config": config});
+    let response = client
+        .request(subject.to_owned(), Bytes::from(payload.to_string()))
+        .await
+        .expect("official async-nats S149 raw consumer request");
+    let value: Value = serde_json::from_slice(&response.payload)
+        .expect("official async-nats S149 raw consumer response JSON");
+    json!({
+        "type": value["type"],
+        "error": value["error"],
+        "error_present": value.get("error").is_some(),
+    })
+}
+
+async fn s149_consumer_delivery_policy_conflict_scenario(
+    tcp_port: u16,
+    monitor_port: u16,
+) -> Vec<Value> {
+    let _ = monitor_port;
+    let client = async_nats::ConnectOptions::new()
+        .name("s149-consumer-policy-conflicts")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S149 client connects");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let _ = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "S149".to_owned(),
+            subjects: vec!["s149.>".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S149 create stream");
+
+    let error_configs = [
+        (
+            "all_seq",
+            json!({"deliver_policy":"all","opt_start_seq":1,"ack_policy":"explicit"}),
+        ),
+        (
+            "all_time",
+            json!({"deliver_policy":"all","opt_start_time":"2026-01-01T00:00:00Z","ack_policy":"explicit"}),
+        ),
+        (
+            "last_seq",
+            json!({"deliver_policy":"last","opt_start_seq":1,"ack_policy":"explicit"}),
+        ),
+        (
+            "last_time",
+            json!({"deliver_policy":"last","opt_start_time":"2026-01-01T00:00:00Z","ack_policy":"explicit"}),
+        ),
+        (
+            "new_seq",
+            json!({"deliver_policy":"new","opt_start_seq":1,"ack_policy":"explicit"}),
+        ),
+        (
+            "new_time",
+            json!({"deliver_policy":"new","opt_start_time":"2026-01-01T00:00:00Z","ack_policy":"explicit"}),
+        ),
+        (
+            "byseq_missing",
+            json!({"deliver_policy":"by_start_sequence","ack_policy":"explicit"}),
+        ),
+        (
+            "byseq_time",
+            json!({"deliver_policy":"by_start_sequence","opt_start_seq":1,"opt_start_time":"2026-01-01T00:00:00Z","ack_policy":"explicit"}),
+        ),
+        (
+            "bytime_missing",
+            json!({"deliver_policy":"by_start_time","ack_policy":"explicit"}),
+        ),
+        (
+            "bytime_seq",
+            json!({"deliver_policy":"by_start_time","opt_start_time":"2026-01-01T00:00:00Z","opt_start_seq":1,"ack_policy":"explicit"}),
+        ),
+        (
+            "lastper_seq",
+            json!({"deliver_policy":"last_per_subject","filter_subject":"s149.>","opt_start_seq":1,"ack_policy":"explicit"}),
+        ),
+        (
+            "lastper_time",
+            json!({"deliver_policy":"last_per_subject","filter_subject":"s149.>","opt_start_time":"2026-01-01T00:00:00Z","ack_policy":"explicit"}),
+        ),
+        (
+            "lastper_nofilter",
+            json!({"deliver_policy":"last_per_subject","ack_policy":"explicit"}),
+        ),
+    ];
+    let success_configs = [
+        ("all_ok", json!({"ack_policy":"explicit"})),
+        (
+            "byseq_ok",
+            json!({"deliver_policy":"by_start_sequence","opt_start_seq":1,"ack_policy":"explicit"}),
+        ),
+        (
+            "bytime_ok",
+            json!({"deliver_policy":"by_start_time","opt_start_time":"2026-01-01T00:00:00Z","ack_policy":"explicit"}),
+        ),
+        (
+            "lastper_ok",
+            json!({"deliver_policy":"last_per_subject","filter_subject":"s149.>","ack_policy":"explicit"}),
+        ),
+    ];
+    let mut event = serde_json::Map::new();
+    for (name, config) in error_configs.into_iter().chain(success_configs) {
+        let request = s149_raw_consumer_request(
+            &client,
+            &format!("$JS.API.CONSUMER.CREATE.S149.{}", name.to_uppercase()),
+            config,
+        )
+        .await;
+        event.insert(name.to_owned(), request);
+    }
+    vec![Value::Object(event)]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn consumer_delivery_policy_start_conflicts_match_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!(
+            "js-consumer-policy-conflicts-{}",
+            std::process::id()
+        ));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S149 consumer policy conflicts server");
+    let candidate_events = s149_consumer_delivery_policy_conflict_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    assert_eq!(candidate_events.len(), 1, "S149 event count");
+    let event = &candidate_events[0];
+    let mut expected_errors = Vec::new();
+    for (key, name) in [
+        ("all_seq", "all"),
+        ("all_time", "all"),
+        ("last_seq", "last"),
+        ("last_time", "last"),
+        ("new_seq", "new"),
+        ("new_time", "new"),
+    ] {
+        let kind = if key.ends_with("_seq") {
+            "sequence"
+        } else {
+            "time"
+        };
+        expected_errors.push((
+            key,
+            format!(
+                "consumer delivery policy is deliver {name}, but optional start {kind} is also set"
+            ),
+        ));
+    }
+    expected_errors.push((
+        "byseq_missing",
+        "consumer delivery policy is deliver by start sequence, but optional start sequence is not set"
+            .to_owned(),
+    ));
+    expected_errors.push((
+        "byseq_time",
+        "consumer delivery policy is deliver by start sequence, but optional start time is also set"
+            .to_owned(),
+    ));
+    expected_errors.push((
+        "bytime_missing",
+        "consumer delivery policy is deliver by start time, but optional start time is not set"
+            .to_owned(),
+    ));
+    expected_errors.push((
+        "bytime_seq",
+        "consumer delivery policy is deliver by start time, but optional start start sequence is also set"
+            .to_owned(),
+    ));
+    expected_errors.push((
+        "lastper_seq",
+        "consumer delivery policy is deliver last per subject, but optional start sequence is also set"
+            .to_owned(),
+    ));
+    expected_errors.push((
+        "lastper_time",
+        "consumer delivery policy is deliver last per subject, but optional start time is also set"
+            .to_owned(),
+    ));
+    expected_errors.push((
+        "lastper_nofilter",
+        "consumer delivery policy is deliver last per subject, but optional filter subject is not set"
+            .to_owned(),
+    ));
+    for (key, description) in expected_errors {
+        assert_eq!(
+            event[key]["type"],
+            json!("io.nats.jetstream.api.v1.consumer_create_response"),
+            "{key} type"
+        );
+        assert_eq!(event[key]["error_present"], json!(true), "{key} error");
+        assert_eq!(event[key]["error"]["code"], json!(400), "{key} code");
+        assert_eq!(
+            event[key]["error"]["err_code"],
+            json!(10094),
+            "{key} err_code"
+        );
+        assert_eq!(
+            event[key]["error"]["description"],
+            json!(description),
+            "{key} description"
+        );
+    }
+    for key in ["all_ok", "byseq_ok", "bytime_ok", "lastper_ok"] {
+        assert_eq!(
+            event[key]["error_present"],
+            json!(false),
+            "{key} should succeed"
+        );
+    }
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S149");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events = s149_consumer_delivery_policy_conflict_scenario(
+            reference_tcp_port,
+            reference_monitor_port,
+        )
+        .await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate consumer delivery policy start conflicts differ from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S149 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s80_slow_consumer_log_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let mut events = Vec::new();
     let slow_stream = s68_slow_client(tcp_port, "s80-slow").await;
