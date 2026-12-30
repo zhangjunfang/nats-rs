@@ -122,6 +122,7 @@ sequenceDiagram
   - `pedantic_schedules_no_rollup`：**500/10052** `message scheduling cannot be set if roll-ups are disabled`。
 - **9 个 `STREAM.INFO` 投影**（S159A/B/C/D/E/F/G/H/I）验证负 limits 归一化、schedules/标记 TTL 联动、显式 duplicate_window 与默认 2m、pedantic 成功路径。
 - **1 个 normalized event** 与官方 nats-server v2.15.4 全部一致。
+- **托管CI核验**：v0.522.0 原生 Windows `main` run 52851677031、标签 `v0.522.0` run 52851686055 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S159 及全部 566 项测试。
 
 ## 8. 边界
 
