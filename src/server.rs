@@ -4827,10 +4827,33 @@ fn js_valid_priority_group_name(group: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'/' | b'='))
 }
 
+#[cfg(test)]
 fn js_parse_consumer_config(
     subject_name: &str,
     subject_filter: Option<&str>,
     payload: &[u8],
+) -> Result<(Value, String), Vec<u8>> {
+    js_parse_consumer_config_with_limits(
+        subject_name,
+        subject_filter,
+        payload,
+        JsConsumerLimitContext::default(),
+    )
+}
+
+#[derive(Clone, Copy, Default)]
+struct JsConsumerLimitContext {
+    server_max_ack_pending: i64,
+    server_max_request_batch: i64,
+    stream_max_ack_pending: i64,
+    stream_inactive_threshold: u64,
+}
+
+fn js_parse_consumer_config_with_limits(
+    subject_name: &str,
+    subject_filter: Option<&str>,
+    payload: &[u8],
+    limits: JsConsumerLimitContext,
 ) -> Result<(Value, String), Vec<u8>> {
     let kind = "consumer_create_response";
     let request: Value = serde_json::from_slice(payload)
@@ -4972,20 +4995,6 @@ fn js_parse_consumer_config(
             config.remove(field);
         }
     }
-    if !is_durable
-        && config
-            .get("inactive_threshold")
-            .and_then(Value::as_u64)
-            .unwrap_or(0)
-            == 0
-    {
-        // Upstream defaults ephemeral consumers to five seconds. The
-        // candidate ticker uses a shorter cadence instead of the upstream jitter.
-        config.insert(
-            "inactive_threshold".into(),
-            serde_json::json!(5_000_000_000u64),
-        );
-    }
     // Upstream normalizes an explicit zero max_deliver to unlimited (-1),
     // matching the typed client's zero-value config semantics.
     if config
@@ -4996,21 +5005,6 @@ fn js_parse_consumer_config(
         config.insert("max_deliver".into(), serde_json::json!(-1));
     }
     let ack_none = config.get("ack_policy").and_then(Value::as_str) == Some("none");
-    match config.get("max_ack_pending").and_then(Value::as_i64) {
-        None => {
-            config.insert(
-                "max_ack_pending".into(),
-                serde_json::json!(if ack_none { 0 } else { 1000 }),
-            );
-        }
-        Some(0) if !ack_none => {
-            config.insert("max_ack_pending".into(), serde_json::json!(1000));
-        }
-        Some(value) if value < -1 => {
-            config.insert("max_ack_pending".into(), serde_json::json!(-1));
-        }
-        _ => {}
-    }
     let has_deliver_subject = config
         .get("deliver_subject")
         .and_then(Value::as_str)
@@ -5077,6 +5071,103 @@ fn js_parse_consumer_config(
         } else {
             config.insert("ack_wait".into(), serde_json::json!(first_backoff));
         }
+    }
+    // Upstream setConsumerConfigDefaults: stream consumer limits are applied
+    // after AckWait/BackOff defaulting and before the ephemeral five-second
+    // default. The server max_ack_pending limit caps the implicit 1000 default
+    // and the server max_request_batch limit supplies the pull max_batch
+    // default; pedantic mode requires the limit-dependent fields to be set
+    // explicitly.
+    if config
+        .get("max_ack_pending")
+        .and_then(Value::as_i64)
+        .unwrap_or(0)
+        == 0
+    {
+        if pedantic && limits.stream_max_ack_pending > 0 {
+            return Err(pedantic_error(
+                "max_ack_pending must be set if it's configured in stream limits",
+            ));
+        }
+        if limits.stream_max_ack_pending > 0 {
+            config.insert(
+                "max_ack_pending".into(),
+                serde_json::json!(limits.stream_max_ack_pending),
+            );
+        }
+    }
+    if config
+        .get("inactive_threshold")
+        .and_then(Value::as_u64)
+        .unwrap_or(0)
+        == 0
+    {
+        if pedantic && limits.stream_inactive_threshold > 0 {
+            return Err(pedantic_error(
+                "inactive_threshold must be set if it's configured in stream limits",
+            ));
+        }
+        if limits.stream_inactive_threshold > 0 {
+            config.insert(
+                "inactive_threshold".into(),
+                serde_json::json!(limits.stream_inactive_threshold),
+            );
+        }
+    }
+    if !is_durable
+        && config
+            .get("inactive_threshold")
+            .and_then(Value::as_u64)
+            .unwrap_or(0)
+            == 0
+    {
+        // Upstream normalizeConsumerConfig defaults ephemeral consumers to
+        // five seconds after stream limits are applied.
+        config.insert(
+            "inactive_threshold".into(),
+            serde_json::json!(5_000_000_000u64),
+        );
+    }
+    if !ack_none
+        && config
+            .get("max_ack_pending")
+            .and_then(Value::as_i64)
+            .unwrap_or(0)
+            == 0
+    {
+        let mut ack_pending = 1000i64;
+        if limits.server_max_ack_pending > 0 && limits.server_max_ack_pending < ack_pending {
+            ack_pending = limits.server_max_ack_pending;
+        }
+        config.insert("max_ack_pending".into(), serde_json::json!(ack_pending));
+    }
+    if ack_none
+        && config
+            .get("max_ack_pending")
+            .and_then(Value::as_i64)
+            .unwrap_or(0)
+            == 0
+    {
+        // Go omitempty omits the zero max_ack_pending for ack none.
+        config.remove("max_ack_pending");
+    }
+    let is_push_for_limits = config
+        .get("deliver_subject")
+        .and_then(Value::as_str)
+        .is_some_and(|subject| !subject.is_empty());
+    if !is_push_for_limits
+        && config.get("max_batch").and_then(Value::as_i64).unwrap_or(0) == 0
+        && limits.server_max_request_batch > 0
+    {
+        if pedantic {
+            return Err(pedantic_error(
+                "max_request_batch must be set if it's JetStream limits are set",
+            ));
+        }
+        config.insert(
+            "max_batch".into(),
+            serde_json::json!(limits.server_max_request_batch),
+        );
     }
     for key in [
         "idle_heartbeat",
@@ -5328,6 +5419,31 @@ fn js_parse_consumer_config(
                 "consumer flow control requires a push based consumer",
             ));
         }
+        let max_batch_value = config.get("max_batch").and_then(Value::as_i64).unwrap_or(0);
+        let max_expires_value = config
+            .get("max_expires")
+            .and_then(Value::as_i64)
+            .unwrap_or(0);
+        if max_expires_value != 0 && max_expires_value < 1_000_000 {
+            return Err(js_error(
+                kind,
+                400,
+                10115,
+                "consumer max request expires needs to be >= 1ms",
+            ));
+        }
+        if limits.server_max_request_batch > 0 && max_batch_value > limits.server_max_request_batch
+        {
+            return Err(js_error(
+                kind,
+                400,
+                10125,
+                &format!(
+                    "consumer max request batch exceeds server limit of {}",
+                    limits.server_max_request_batch
+                ),
+            ));
+        }
     } else {
         if heartbeat > 0 && heartbeat < 100_000_000 {
             return Err(js_error(
@@ -5345,6 +5461,49 @@ fn js_parse_consumer_config(
                 "consumer with flow control also needs heartbeats",
             ));
         }
+    }
+    let max_ack_pending_value = config
+        .get("max_ack_pending")
+        .and_then(Value::as_i64)
+        .unwrap_or(0);
+    if limits.server_max_ack_pending > 0 && max_ack_pending_value > limits.server_max_ack_pending {
+        return Err(js_error(
+            kind,
+            400,
+            10121,
+            &format!(
+                "consumer max ack pending exceeds system limit of {}",
+                limits.server_max_ack_pending
+            ),
+        ));
+    }
+    if limits.stream_max_ack_pending > 0 && max_ack_pending_value > limits.stream_max_ack_pending {
+        return Err(js_error(
+            kind,
+            400,
+            10121,
+            &format!(
+                "consumer max ack pending exceeds system limit of {}",
+                limits.stream_max_ack_pending
+            ),
+        ));
+    }
+    let inactive_threshold_value = config
+        .get("inactive_threshold")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    if limits.stream_inactive_threshold > 0
+        && inactive_threshold_value > limits.stream_inactive_threshold
+    {
+        return Err(js_error(
+            kind,
+            400,
+            10153,
+            &format!(
+                "consumer inactive threshold exceeds system limit of {}",
+                js_go_duration_string(limits.stream_inactive_threshold)
+            ),
+        ));
     }
     Ok((Value::Object(config), consumer_name))
 }
@@ -5847,6 +6006,23 @@ fn js_apply_consumer_update(
 
 fn js_max_ack_pending_slots(limit: i64) -> usize {
     usize::try_from(limit).unwrap_or(usize::MAX)
+}
+
+/// Reads the effective max ack pending from a stored consumer config. Ack none
+/// consumers omit the zero max_ack_pending from CONSUMER.INFO (Go omitempty),
+/// so a missing field means unlimited (0), while other consumers fall back to
+/// the implicit 1000 default for legacy stored configs.
+fn js_consumer_max_ack_pending(config: &Value) -> i64 {
+    config
+        .get("max_ack_pending")
+        .and_then(Value::as_i64)
+        .unwrap_or_else(|| {
+            if config.get("ack_policy").and_then(Value::as_str) == Some("none") {
+                0
+            } else {
+                1000
+            }
+        })
 }
 
 fn js_go_duration_string(nanos: u64) -> String {
@@ -6574,13 +6750,8 @@ fn js_consumer_next(
         .get("max_deliver")
         .and_then(Value::as_i64)
         .unwrap_or(-1);
-    let max_ack_pending = js_max_ack_pending_slots(
-        consumer_snapshot
-            .config
-            .get("max_ack_pending")
-            .and_then(Value::as_i64)
-            .unwrap_or(1000),
-    );
+    let max_ack_pending =
+        js_max_ack_pending_slots(js_consumer_max_ack_pending(&consumer_snapshot.config));
     let headers_only = consumer_snapshot
         .config
         .get("headers_only")
@@ -7442,11 +7613,7 @@ fn js_push_flow_deliver_account(
         }
         let ack_flow_control =
             consumer.config.get("ack_policy").and_then(Value::as_str) == Some("flow_control");
-        let max_ack_pending = consumer
-            .config
-            .get("max_ack_pending")
-            .and_then(Value::as_i64)
-            .unwrap_or(1000);
+        let max_ack_pending = js_consumer_max_ack_pending(&consumer.config);
         let pending_full = ack_flow_control
             && max_ack_pending > 0
             && consumer.pending.len().saturating_sub(pending_after) >= max_ack_pending as usize;
@@ -8052,13 +8219,8 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
             .collect()
     };
     if !ack_none {
-        let max_ack_pending = js_max_ack_pending_slots(
-            snapshot
-                .config
-                .get("max_ack_pending")
-                .and_then(Value::as_i64)
-                .unwrap_or(1000),
-        );
+        let max_ack_pending =
+            js_max_ack_pending_slots(js_consumer_max_ack_pending(&snapshot.config));
         let active_pending = snapshot
             .pending
             .values()
@@ -8649,11 +8811,7 @@ fn js_ack_inner(state: &mut State, subject: &str, payload: &[u8]) -> bool {
         .get("deliver_subject")
         .and_then(Value::as_str)
         .is_some();
-    let max_ack_pending = consumer
-        .config
-        .get("max_ack_pending")
-        .and_then(Value::as_i64)
-        .unwrap_or(1000);
+    let max_ack_pending = js_consumer_max_ack_pending(&consumer.config);
     let ack_needs_signal =
         is_push && max_ack_pending > 0 && consumer.pending.len() >= max_ack_pending as usize;
     if payload.starts_with(b"-NAK") {
@@ -9914,11 +10072,33 @@ fn handle_js_api(
                 (stream_name, candidate, None)
             }
         };
-        let (config, consumer_name) =
-            match js_parse_consumer_config(&subject_name_owned, subject_filter, payload) {
-                Ok(result) => result,
-                Err(error) => return Some(error),
-            };
+        let stream_consumer_limits = state
+            .js_streams
+            .get(stream_name)
+            .and_then(|stream| stream.config.get("consumer_limits"))
+            .cloned()
+            .unwrap_or_else(|| serde_json::json!({}));
+        let limits = JsConsumerLimitContext {
+            server_max_ack_pending: shared.config.jetstream_max_ack_pending,
+            server_max_request_batch: shared.config.jetstream_max_request_batch,
+            stream_max_ack_pending: stream_consumer_limits
+                .get("max_ack_pending")
+                .and_then(Value::as_i64)
+                .unwrap_or(0),
+            stream_inactive_threshold: stream_consumer_limits
+                .get("inactive_threshold")
+                .and_then(Value::as_u64)
+                .unwrap_or(0),
+        };
+        let (config, consumer_name) = match js_parse_consumer_config_with_limits(
+            &subject_name_owned,
+            subject_filter,
+            payload,
+            limits,
+        ) {
+            Ok(result) => result,
+            Err(error) => return Some(error),
+        };
         let action = serde_json::from_slice::<Value>(payload)
             .ok()
             .and_then(|request| {
@@ -15174,7 +15354,8 @@ mod tests {
                 .as_slice(),
         ] {
             let none = parse(payload).0;
-            assert_eq!(none["max_ack_pending"], 0);
+            // Go omitempty omits the zero max_ack_pending for ack none.
+            assert!(none.get("max_ack_pending").is_none());
         }
         assert_eq!(js_max_ack_pending_slots(-1), usize::MAX);
         assert_eq!(js_max_ack_pending_slots(-2), usize::MAX);

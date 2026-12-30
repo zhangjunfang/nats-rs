@@ -2,13 +2,13 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.500.1）
+## 已验证基线（v0.501.0）
 
-- Rust 测试 **541** 通过；参考差分 **379** 测试 / **1025** normalized events；官方 async-nats harness **376** 个，S40–S325、S47–S137（另含 3 个 raw/进程 harness）。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
+- Rust 测试 **542** 通过；参考差分 **380** 测试 / **1026** normalized events；官方 async-nats harness **377** 个，S40–S325、S47–S138（另含 3 个 raw/进程 harness）。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
 - **v0.500.1 测试稳定性补丁**：connect_with_timeout（参考/候选进程启动或重启后的 TCP 端口就绪等待）由 8s 扩大到 30s，覆盖文件存储重启在负载较高的 Windows runner 上恢复较慢的情况（v0.500.0 main run 52679104649 的 S223 失败 port 49397 did not become ready: connection timed out）；生产代码、事件内容与计数（541/379/1025、137 场景/685 图）不变。
 - v0.446.1 仅修正 S81 官方差分测试对运行时 `/varz.cpu` 的精确比较，改为 `cpu_is_number` 类型比较；生产代码、事件内容与计数不变。
 - 官方 reference 固定 nats-server v2.15.4 Windows 原生 exe，SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`。
-- 原生 Windows 干净证据在 `artifacts/verification/v0.500.1/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s143-runtime`；无 WSL/Kiri）。
+- 原生 Windows 干净证据在 `artifacts/verification/v0.501.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s144-runtime`；无 WSL/Kiri）。
 - **v0.483.1 测试稳定性补丁（S120/S110）**：S120 初始消息发布间增加 100ms 间隔，保证 Windows 时间戳严格递增；S110 stream_info 测试等待官方 JetStream publish ack 后再 delete seq2；生产代码、事件内容与计数不变；v0.483.0 tag CI 失败原因即这两处托管 runner 时序。
 - **v0.462.1 测试稳定性补丁（S43）**：`run_s43_suite` 在两次 `raw.ack` 后调用 `wait_s43_ack_state` 轮询 `/jsz?consumers=1`，等待 `ack_floor` 1/1 与 2/2、`num_ack_pending=0`、`num_pending` 1/0 后再记录正式 observed event，消除 ACK 处理与 `/jsz` 快照竞态；生产代码/事件/计数不变，S43 定向官方差分连续 10 次通过。
 - **v0.458.1 测试稳定性补丁（S65）**：`closed_connz_raw_ring2` 读取 PONG 后 `shutdown()` 写半部发送 FIN、读取至服务端 EOF 后再 drop，避免 Windows 在未读接收数据时产生 RST 造成的关闭原因抖动；生产代码/事件/计数不变，S65 定向官方差分连续 10 次通过。
@@ -18,6 +18,13 @@
 - v0.413.1 仅修复 v0.413.0 托管 CI 暴露的既有 background push 持久化测试竞态（ack_wait 250ms→2s，快照轮询上限 10s→15s），生产代码不变；能力边界与 S48 里程碑相同。
 
 - v0.435.1 仅扩大既有 `allow_responses_permissions_match_reference_nats_server` 差分的 request_timeout、订阅/发布违规事件和观察等待窗口，事件内容与生产代码不变，用于消除托管 runner 时序抖动；能力边界与 S70 相同。
+
+### 里程碑（S138，JetStream 消费者 server/stream limits 默认与校验）
+
+- **目标**：补齐上游 `setConsumerConfigDefaults`/`checkConsumerCfg` 对 server `jetstream.limits.max_ack_pending`/`max_request_batch` 与 stream `consumer_limits.max_ack_pending`/`inactive_threshold` 的默认、pedantic 未设置校验与显式超限校验。
+- **实现**：新增 `JsConsumerLimitContext`/`js_parse_consumer_config_with_limits`（原 `js_parse_consumer_config` 保留为 `#[cfg(test)]` 包装）；`handle_js_api` 从 `shared.config` 与 stream `consumer_limits` 构造 context。默认顺序：max_ack_pending==0→stream 限制（pedantic 10157 `max_ack_pending must be set if it's configured in stream limits`）→inactive_threshold==0→stream 限制（pedantic 10157 `inactive_threshold must be set if it's configured in stream limits`）→临时消费者仍 0→5s→!ack_none 且仍 0→1000 被 server max_ack_pending（>0 且 <1000）压小→ack none 0 移除→pull max_batch==0 且 server max_request_batch>0→pedantic 10157 `max_request_batch must be set if it's JetStream limits are set` 或取 server 限制。校验：pull max_expires<1ms→10115；pull max_batch>server 限制→10125；max_ack_pending>server/stream 限制→10121（server 先）；inactive_threshold>stream 限制→10153（Go duration 文案）。
+- **验证**：新增 websocket `consumer_server_and_stream_limits_match_reference_nats_server`（S138：server limits 5/50、stream consumer_limits 7/2s；S138P/S138L；PD 50/5/512、LD 7/2s/5/512、LEPH 7/2s（stream 先于临时 5s）、MAPOVER 51→10121 of 50、MAPEDGE 50、MBOVER 6→10125 of 5、MBEDGE 5、EXPSMALL 500000→10115、EXPMIN 1000000、PEDNOBATCH→10157、PEDBATCH 2、PEDACK 10、ZEROACK 0→50、LMAPOVER 8→10121 of 7、LMAP60 60→10121 of 50、LITOVER 3s→10153 of 2s、LITEDGE 2s、LPEDACK→10157 must set、LPEDIT→10157 must set、LPEDOK 7/2s、LZEROACK 0→7；1 event 与官方一致）；lib 76、WebSocket 103→104、总 542、ref 380/1026（official 377 + raw3）、138 场景/690 图。
+- **边界**：仅 memory stream、raw 创建、explicit、durable push 与无过滤 pull、单账户 $G、server limits 仅 max_request_batch/max_ack_pending、stream consumer_limits 仅 max_ack_pending/inactive_threshold（固定 7/2s）；未验证更新路径 limits 默认/校验、account 级 max_ack_pending、server max_ack_pending>1000 时默认保持 1000、ack none 的 max_ack_pending=0 省略投影、max_batch/max_bytes 超过 account 限制、default_max_consumers 与 limits 组合、stream 更新 consumer_limits 后既有消费者重算、临时消费者 stream 限制缺失时 5s、max_expires 为 0/负数（S136 已覆盖负数归一化）、max_expires 与 max_batch 同时越界优先级、max_ack_pending 与 inactive_threshold 同时越界、max_batch 负值（10114，归一化后不可达）、运行时 409 交互（S137 已覆盖固定 consumer 限制）、server limits 为 0 时无 pedantic 默认检查、多账户/tier；未覆盖 pull 的 delayed NAK/backoff 耗尽、max_deliver 耗尽后 floor/num_redelivered 投影、term/WPI/ACK 与 backoff 交互、并发 NAK/ACK 竞争、file store/重启恢复、pause/inactive、missed heartbeat/重连、priority、动态更新与重载、删除 reset 定时器、集群/leaf/gateway/API 412、mirror/source、域切换、并发；其余 JetStream 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者缺口未完成；`/varz.cpu` 仍 0；**1.0 未达到**。
 
 ### 里程碑（S137，JetStream pull 请求 max_batch/max_expires/max_bytes 限制与 Go 时长文案）
 

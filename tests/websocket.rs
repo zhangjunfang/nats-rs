@@ -25518,6 +25518,603 @@ async fn pull_request_limits_match_reference_nats_server() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+async fn s138_consumer_limits_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let _ = monitor_port;
+    let client = async_nats::ConnectOptions::new()
+        .name("s138-consumer-limits")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S138 client connects");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let _ = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "S138P".to_owned(),
+            subjects: vec!["s138p.>".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S138 create plain stream");
+    let _ = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "S138L".to_owned(),
+            subjects: vec!["s138l.>".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            consumer_limits: Some(async_nats::jetstream::stream::ConsumerLimits {
+                inactive_threshold: Duration::from_secs(2),
+                max_ack_pending: 7,
+            }),
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S138 create limited stream");
+
+    let pd = s135_raw_consumer_request(
+        &client,
+        "S138P",
+        "PD",
+        json!({"durable_name": "PD", "ack_policy": "explicit"}),
+        None,
+        false,
+    )
+    .await;
+    let pd_info = s136_consumer_config_summary(&client, "S138P", "PD").await;
+    let pushd = s135_raw_consumer_request(
+        &client,
+        "S138P",
+        "PUSH",
+        json!({
+            "durable_name": "PUSH",
+            "deliver_subject": "s138pd",
+            "ack_policy": "explicit",
+        }),
+        None,
+        false,
+    )
+    .await;
+    let pushd_info = s136_consumer_config_summary(&client, "S138P", "PUSH").await;
+    let map_over = s135_raw_consumer_request(
+        &client,
+        "S138P",
+        "MAPOVER",
+        json!({
+            "durable_name": "MAPOVER",
+            "deliver_subject": "s138mo",
+            "ack_policy": "explicit",
+            "max_ack_pending": 51,
+        }),
+        None,
+        false,
+    )
+    .await;
+    let map_edge = s135_raw_consumer_request(
+        &client,
+        "S138P",
+        "MAPEDGE",
+        json!({
+            "durable_name": "MAPEDGE",
+            "deliver_subject": "s138me",
+            "ack_policy": "explicit",
+            "max_ack_pending": 50,
+        }),
+        None,
+        false,
+    )
+    .await;
+    let map_edge_info = s136_consumer_config_summary(&client, "S138P", "MAPEDGE").await;
+    let mb_over = s135_raw_consumer_request(
+        &client,
+        "S138P",
+        "MBOVER",
+        json!({
+            "durable_name": "MBOVER",
+            "ack_policy": "explicit",
+            "max_batch": 6,
+            "max_ack_pending": 50,
+        }),
+        None,
+        false,
+    )
+    .await;
+    let mb_edge = s135_raw_consumer_request(
+        &client,
+        "S138P",
+        "MBEDGE",
+        json!({
+            "durable_name": "MBEDGE",
+            "ack_policy": "explicit",
+            "max_batch": 5,
+            "max_ack_pending": 50,
+        }),
+        None,
+        false,
+    )
+    .await;
+    let mb_edge_info = s136_consumer_config_summary(&client, "S138P", "MBEDGE").await;
+    let exp_too_small = s135_raw_consumer_request(
+        &client,
+        "S138P",
+        "EXPSMALL",
+        json!({
+            "durable_name": "EXPSMALL",
+            "ack_policy": "explicit",
+            "max_expires": 500_000,
+            "max_ack_pending": 50,
+        }),
+        None,
+        false,
+    )
+    .await;
+    let exp_min = s135_raw_consumer_request(
+        &client,
+        "S138P",
+        "EXPMIN",
+        json!({
+            "durable_name": "EXPMIN",
+            "ack_policy": "explicit",
+            "max_expires": 1_000_000,
+            "max_ack_pending": 50,
+        }),
+        None,
+        false,
+    )
+    .await;
+    let exp_min_info = s136_consumer_config_summary(&client, "S138P", "EXPMIN").await;
+    let ped_no_batch = s135_raw_consumer_request(
+        &client,
+        "S138P",
+        "PEDNOBATCH",
+        json!({
+            "durable_name": "PEDNOBATCH",
+            "ack_policy": "explicit",
+            "max_ack_pending": 50,
+        }),
+        None,
+        true,
+    )
+    .await;
+    let ped_batch_ok = s135_raw_consumer_request(
+        &client,
+        "S138P",
+        "PEDBATCH",
+        json!({
+            "durable_name": "PEDBATCH",
+            "ack_policy": "explicit",
+            "max_batch": 2,
+            "max_ack_pending": 50,
+        }),
+        None,
+        true,
+    )
+    .await;
+    let ped_batch_ok_info = s136_consumer_config_summary(&client, "S138P", "PEDBATCH").await;
+    let ped_ack_ok = s135_raw_consumer_request(
+        &client,
+        "S138P",
+        "PEDACK",
+        json!({
+            "durable_name": "PEDACK",
+            "deliver_subject": "s138pa",
+            "ack_policy": "explicit",
+            "max_ack_pending": 10,
+        }),
+        None,
+        true,
+    )
+    .await;
+    let ped_ack_ok_info = s136_consumer_config_summary(&client, "S138P", "PEDACK").await;
+    let zero_ack_default = s135_raw_consumer_request(
+        &client,
+        "S138P",
+        "ZEROACK",
+        json!({
+            "durable_name": "ZEROACK",
+            "deliver_subject": "s138za",
+            "ack_policy": "explicit",
+            "max_ack_pending": 0,
+        }),
+        None,
+        false,
+    )
+    .await;
+    let zero_ack_default_info = s136_consumer_config_summary(&client, "S138P", "ZEROACK").await;
+
+    let ld = s135_raw_consumer_request(
+        &client,
+        "S138L",
+        "LD",
+        json!({"durable_name": "LD", "ack_policy": "explicit"}),
+        None,
+        false,
+    )
+    .await;
+    let ld_info = s136_consumer_config_summary(&client, "S138L", "LD").await;
+    let leph = s135_raw_consumer_request(
+        &client,
+        "S138L",
+        "LEPH",
+        json!({"name": "LEPH", "ack_policy": "explicit"}),
+        None,
+        false,
+    )
+    .await;
+    let leph_info = s136_consumer_config_summary(&client, "S138L", "LEPH").await;
+    let lmap_over = s135_raw_consumer_request(
+        &client,
+        "S138L",
+        "LMAPOVER",
+        json!({
+            "durable_name": "LMAPOVER",
+            "deliver_subject": "s138lmo",
+            "ack_policy": "explicit",
+            "max_ack_pending": 8,
+        }),
+        None,
+        false,
+    )
+    .await;
+    let lmap_60 = s135_raw_consumer_request(
+        &client,
+        "S138L",
+        "LMAP60",
+        json!({
+            "durable_name": "LMAP60",
+            "deliver_subject": "s138l60",
+            "ack_policy": "explicit",
+            "max_ack_pending": 60,
+        }),
+        None,
+        false,
+    )
+    .await;
+    let lit_over = s135_raw_consumer_request(
+        &client,
+        "S138L",
+        "LITOVER",
+        json!({
+            "durable_name": "LITOVER",
+            "deliver_subject": "s138lito",
+            "ack_policy": "explicit",
+            "max_ack_pending": 7,
+            "inactive_threshold": 3_000_000_000u64,
+        }),
+        None,
+        false,
+    )
+    .await;
+    let lit_edge = s135_raw_consumer_request(
+        &client,
+        "S138L",
+        "LITEDGE",
+        json!({
+            "durable_name": "LITEDGE",
+            "deliver_subject": "s138lite",
+            "ack_policy": "explicit",
+            "max_ack_pending": 7,
+            "inactive_threshold": 2_000_000_000u64,
+        }),
+        None,
+        false,
+    )
+    .await;
+    let lit_edge_info = s136_consumer_config_summary(&client, "S138L", "LITEDGE").await;
+    let lped_ack = s135_raw_consumer_request(
+        &client,
+        "S138L",
+        "LPEDACK",
+        json!({
+            "durable_name": "LPEDACK",
+            "deliver_subject": "s138lpa",
+            "ack_policy": "explicit",
+            "inactive_threshold": 2_000_000_000u64,
+        }),
+        None,
+        true,
+    )
+    .await;
+    let lped_it = s135_raw_consumer_request(
+        &client,
+        "S138L",
+        "LPEDIT",
+        json!({
+            "durable_name": "LPEDIT",
+            "deliver_subject": "s138lpi",
+            "ack_policy": "explicit",
+            "max_ack_pending": 7,
+        }),
+        None,
+        true,
+    )
+    .await;
+    let lped_ok = s135_raw_consumer_request(
+        &client,
+        "S138L",
+        "LPEDOK",
+        json!({
+            "durable_name": "LPEDOK",
+            "deliver_subject": "s138lpo",
+            "ack_policy": "explicit",
+            "max_ack_pending": 7,
+            "inactive_threshold": 2_000_000_000u64,
+        }),
+        None,
+        true,
+    )
+    .await;
+    let lped_ok_info = s136_consumer_config_summary(&client, "S138L", "LPEDOK").await;
+    let lzero_ack = s135_raw_consumer_request(
+        &client,
+        "S138L",
+        "LZEROACK",
+        json!({
+            "durable_name": "LZEROACK",
+            "deliver_subject": "s138lza",
+            "ack_policy": "explicit",
+            "max_ack_pending": 0,
+            "inactive_threshold": 2_000_000_000u64,
+        }),
+        None,
+        false,
+    )
+    .await;
+    let lzero_ack_info = s136_consumer_config_summary(&client, "S138L", "LZEROACK").await;
+
+    vec![json!({
+        "pd": pd,
+        "pd_info": pd_info,
+        "pushd": pushd,
+        "pushd_info": pushd_info,
+        "map_over": map_over,
+        "map_edge": map_edge,
+        "map_edge_info": map_edge_info,
+        "mb_over": mb_over,
+        "mb_edge": mb_edge,
+        "mb_edge_info": mb_edge_info,
+        "exp_too_small": exp_too_small,
+        "exp_min": exp_min,
+        "exp_min_info": exp_min_info,
+        "ped_no_batch": ped_no_batch,
+        "ped_batch_ok": ped_batch_ok,
+        "ped_batch_ok_info": ped_batch_ok_info,
+        "ped_ack_ok": ped_ack_ok,
+        "ped_ack_ok_info": ped_ack_ok_info,
+        "zero_ack_default": zero_ack_default,
+        "zero_ack_default_info": zero_ack_default_info,
+        "ld": ld,
+        "ld_info": ld_info,
+        "leph": leph,
+        "leph_info": leph_info,
+        "lmap_over": lmap_over,
+        "lmap_60": lmap_60,
+        "lit_over": lit_over,
+        "lit_edge": lit_edge,
+        "lit_edge_info": lit_edge_info,
+        "lped_ack": lped_ack,
+        "lped_it": lped_it,
+        "lped_ok": lped_ok,
+        "lped_ok_info": lped_ok_info,
+        "lzero_ack": lzero_ack,
+        "lzero_ack_info": lzero_ack_info,
+    })]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn consumer_server_and_stream_limits_match_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-consumer-limits-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n  limits {{\n    max_request_batch: 5\n    max_ack_pending: 50\n  }}\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S138 consumer limits server");
+    let candidate_events = s138_consumer_limits_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    assert_eq!(candidate_events.len(), 1, "S138 event count");
+    let event = &candidate_events[0];
+    for (key, err_code, description) in [
+        (
+            "map_over",
+            10121,
+            "consumer max ack pending exceeds system limit of 50",
+        ),
+        (
+            "mb_over",
+            10125,
+            "consumer max request batch exceeds server limit of 5",
+        ),
+        (
+            "exp_too_small",
+            10115,
+            "consumer max request expires needs to be >= 1ms",
+        ),
+        (
+            "ped_no_batch",
+            10157,
+            "pedantic mode: max_request_batch must be set if it's JetStream limits are set",
+        ),
+        (
+            "lmap_over",
+            10121,
+            "consumer max ack pending exceeds system limit of 7",
+        ),
+        (
+            "lmap_60",
+            10121,
+            "consumer max ack pending exceeds system limit of 50",
+        ),
+        (
+            "lit_over",
+            10153,
+            "consumer inactive threshold exceeds system limit of 2s",
+        ),
+        (
+            "lped_ack",
+            10157,
+            "pedantic mode: max_ack_pending must be set if it's configured in stream limits",
+        ),
+        (
+            "lped_it",
+            10157,
+            "pedantic mode: inactive_threshold must be set if it's configured in stream limits",
+        ),
+    ] {
+        assert_eq!(
+            event[key]["type"],
+            json!("io.nats.jetstream.api.v1.consumer_create_response"),
+            "{key} type"
+        );
+        assert_eq!(event[key]["error_present"], json!(true), "{key} error");
+        assert_eq!(event[key]["error"]["code"], json!(400), "{key} code");
+        assert_eq!(
+            event[key]["error"]["err_code"],
+            json!(err_code),
+            "{key} err_code"
+        );
+        assert_eq!(
+            event[key]["error"]["description"],
+            json!(description),
+            "{key} description"
+        );
+    }
+    for key in [
+        "pd",
+        "pushd",
+        "map_edge",
+        "mb_edge",
+        "exp_min",
+        "ped_batch_ok",
+        "ped_ack_ok",
+        "zero_ack_default",
+        "ld",
+        "leph",
+        "lit_edge",
+        "lped_ok",
+        "lzero_ack",
+    ] {
+        assert_eq!(
+            event[key]["error_present"],
+            json!(false),
+            "{key} should succeed"
+        );
+    }
+    assert_eq!(event["pd_info"]["max_ack_pending"], json!(50));
+    assert_eq!(event["pd_info"]["max_batch"], json!(5));
+    assert_eq!(event["pd_info"]["max_waiting"], json!(512));
+    assert_eq!(event["pd_info"]["max_expires"], Value::Null);
+    assert_eq!(event["pd_info"]["inactive_threshold"], Value::Null);
+    assert_eq!(event["pd_info"]["deliver_subject"], Value::Null);
+    assert_eq!(event["pushd_info"]["max_ack_pending"], json!(50));
+    assert_eq!(event["pushd_info"]["max_batch"], Value::Null);
+    assert_eq!(event["pushd_info"]["max_waiting"], Value::Null);
+    assert_eq!(event["map_edge_info"]["max_ack_pending"], json!(50));
+    assert_eq!(event["mb_edge_info"]["max_batch"], json!(5));
+    assert_eq!(event["mb_edge_info"]["max_ack_pending"], json!(50));
+    assert_eq!(event["exp_min_info"]["max_expires"], json!(1_000_000));
+    assert_eq!(event["exp_min_info"]["max_batch"], json!(5));
+    assert_eq!(event["ped_batch_ok_info"]["max_batch"], json!(2));
+    assert_eq!(event["ped_batch_ok_info"]["max_ack_pending"], json!(50));
+    assert_eq!(event["ped_ack_ok_info"]["max_ack_pending"], json!(10));
+    assert_eq!(event["ped_ack_ok_info"]["max_batch"], Value::Null);
+    assert_eq!(event["ped_ack_ok_info"]["max_waiting"], Value::Null);
+    assert_eq!(event["zero_ack_default_info"]["max_ack_pending"], json!(50));
+    assert_eq!(event["ld_info"]["max_ack_pending"], json!(7));
+    assert_eq!(
+        event["ld_info"]["inactive_threshold"],
+        json!(2_000_000_000u64)
+    );
+    assert_eq!(event["ld_info"]["max_batch"], json!(5));
+    assert_eq!(event["ld_info"]["max_waiting"], json!(512));
+    assert_eq!(event["leph_info"]["max_ack_pending"], json!(7));
+    assert_eq!(
+        event["leph_info"]["inactive_threshold"],
+        json!(2_000_000_000u64)
+    );
+    assert_eq!(event["leph_info"]["max_batch"], json!(5));
+    assert_eq!(
+        event["lit_edge_info"]["inactive_threshold"],
+        json!(2_000_000_000u64)
+    );
+    assert_eq!(event["lit_edge_info"]["max_ack_pending"], json!(7));
+    assert_eq!(event["lped_ok_info"]["max_ack_pending"], json!(7));
+    assert_eq!(
+        event["lped_ok_info"]["inactive_threshold"],
+        json!(2_000_000_000u64)
+    );
+    assert_eq!(event["lzero_ack_info"]["max_ack_pending"], json!(7));
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S138");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s138_consumer_limits_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate consumer server/stream limits behavior differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S138 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s80_slow_consumer_log_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let mut events = Vec::new();
     let slow_stream = s68_slow_client(tcp_port, "s80-slow").await;
