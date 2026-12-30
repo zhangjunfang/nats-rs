@@ -2,6 +2,14 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.505.2] - 2026-12-30
+
+- **rate-limit 持久化测试等待稳定性补丁（CI 测试稳定性）**：在 v0.505.1 的 S133 PBO 轮询修复基础上，`src/server.rs` lib 测试 `rate_limit_reserved_message_is_persisted_for_restart` 的首次交付等待由 8s 扩大到 30s、持久化轮询窗口由 10s 扩大到 30s（断言文案同步为 30s）；生产代码、事件内容与计数不变。
+- **根因记录**：v0.505.1 tag run 52721970888 attempt 1 在 lib 测试失败 `rate reservation was not persisted within 10s`；main run 52721957981 completed successfully。测试轮询原子替换快照等待 maintenance tick 持久化速率保留，重负载 runner 下 10s 窗口不足；v0.505.1 已包含 S133 PBO 快照轮询修复。
+- **验证**：全量 Rust **547 passed / 0 failed**；参考差分 **384 passed / 0 failed，1030 normalized events**（official async-nats 381 + raw3）；142 场景/710 图；S133 定向连续 2 次通过；rate 测试定向连续 2 次通过（2.47s/2.48s）；证据 `artifacts/verification/v0.505.2/native-windows/`。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.505.2`（4,441,600 字节）；证据 `artifacts/verification/v0.505.2/native-windows/`。
+- **边界**：仅测试稳定性补丁，不改变 S142 及此前能力边界；其余缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.505.1] - 2026-12-30
 
 - **S133 PBO 快照稳定性补丁（CI 测试稳定性）**：`tests/websocket.rs` 新增 `s133_wait_pbo_settled`，在记录 `final_pbo` 前以 10 秒预算、20ms 间隔轮询 `CONSUMER.INFO S133 PBO`，直到 `delivered_stream_seq=1`/`delivered_consumer_seq=5`/`ack_floor_stream_seq=1`/`ack_floor_consumer_seq=5`/`num_pending=0`/`num_ack_pending=0`/`num_redelivered=0`；超时返回最后快照供断言。生产代码、差分事件内容与计数不变。

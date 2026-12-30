@@ -16801,7 +16801,7 @@ mod persistence_failure_tests {
             .await
             .expect("create rate-limited push consumer");
         let mut deliveries = push.messages().await.expect("subscribe rate messages");
-        let first = tokio::time::timeout(Duration::from_secs(8), deliveries.next())
+        let first = tokio::time::timeout(Duration::from_secs(30), deliveries.next())
             .await
             .expect("first rate delivery timed out")
             .expect("rate stream ended")
@@ -16811,7 +16811,7 @@ mod persistence_failure_tests {
         // its rate reservation. Poll the atomically replaced snapshot until
         // the maintenance tick has persisted that reservation instead of
         // assuming a fixed sleep is enough on a loaded CI runner.
-        let persist_deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+        let persist_deadline = tokio::time::Instant::now() + Duration::from_secs(30);
         let mut persisted_reservation = false;
         while tokio::time::Instant::now() < persist_deadline {
             if let Ok(bytes) = std::fs::read(&snapshot) {
@@ -16831,7 +16831,7 @@ mod persistence_failure_tests {
         }
         assert!(
             persisted_reservation,
-            "rate reservation was not persisted within 10s"
+            "rate reservation was not persisted within 30s"
         );
         drop(deliveries);
         drop(push);
