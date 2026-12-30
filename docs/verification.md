@@ -9,6 +9,7 @@
 - 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s166-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
 - 结果：S66 定向官方差分连续 5 次通过；库单元 78、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 121、main 0；总 **561 passed / 0 failed**；参考差分 **397 passed / 0 failed，1043 normalized events**（official async-nats 394 + raw3，S40–S325、S47–S154）。
 - 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.517.1`（4,479,488 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 托管CI核验：`main` run 52821300134、标签 `v0.517.1` run 52821313193 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
 - 边界：仅测试稳定性补丁，未新增场景；其余缺口不变，`/varz.cpu` 仍 0，**不是完整 nats-server v2.15.4 1:1，1.0 未达到**。
 
 ## v0.517.0（JetStream RFC3339 时间字段解码，S154）
