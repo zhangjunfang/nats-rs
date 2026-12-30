@@ -10,6 +10,7 @@
 - 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s158-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
 - 结果：库单元 78、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 114、main 0；总 **554 passed / 0 failed**；参考差分 **390 passed / 0 failed，1036 normalized events**（official async-nats 387 + raw3，S40–S325、S47–S148）。
 - 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.511.0`（4,447,744 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 托管CI核验：`main` run 52770383480、标签 `v0.511.0` run 52770400375 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
 - 边界：仅 memory stream、raw create/update、durable push、explicit、单账户 `$G`、单机；未验证显式空字符串/数字/null/带转义字符串 action 文案、create 相同配置但 metadata 仅动态键差异、copyConsumerMetadata 版本字段细节、ephemeral/create_or_update 创建、workqueue/interest retention、update 不可变字段与 action 组合、删除/离线消费者、集群 ActionCreate/ActionUpdate、S147 ack_wait 组合、S146 其余 policy 值、S145 空 token/`foo*bar`、S144 subject filter 组合、S143 多字节/update、Direct 合法语义、Sourcing、priority 完整功能、no_responders、file store/重启恢复、pause/inactive、heartbeat/重连、动态更新/重载、集群/leaf/gateway/API 412、mirror/source、域切换、并发、多账户/tier、慢消费者；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.510.0（JetStream 消费者 ack_wait 负值校验，S147）

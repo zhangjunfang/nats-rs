@@ -133,6 +133,7 @@ sequenceDiagram
 - action 缺省、`max_deliver=5`（create_or_update）→ 成功，INFO `max_deliver=5`；
 - `CREATE.S148.ACTBAD`、`action="bogus"` → 400/10025 `invalid JSON: unknown consumer action: "bogus"`。
 - **1 个 normalized event** 与官方 nats-server v2.15.4 全部一致。
+- **托管CI核验**：v0.511.0 原生 Windows `main` run 52770383480、标签 `v0.511.0` run 52770400375 均 completed successfully（无 WSL/Kiri），全部 554 项测试通过。
 
 ## 8. 边界
 

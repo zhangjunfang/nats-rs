@@ -9,6 +9,8 @@
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.511.0`（4,447,744 字节）；证据 `artifacts/verification/v0.511.0/native-windows/`。
 - **边界**：仅 memory stream、raw create/update、durable push、explicit、单账户 `$G`、单机；未验证显式空字符串/数字/null/带转义字符串 action 文案、create 相同配置但 metadata 仅动态键差异、copyConsumerMetadata 版本字段细节、ephemeral/create_or_update 创建、workqueue/interest retention、update 不可变字段与 action 组合、删除/离线消费者、集群 ActionCreate/ActionUpdate；S147 ack_wait 组合、S146 其余 policy 值、S145 空 token/`foo*bar`、S144 subject filter 组合、S143 多字节/update、Direct 合法语义、Sourcing、priority 完整功能、no_responders、file store/重启恢复、pause/inactive、heartbeat/重连、动态更新/重载、集群/leaf/gateway/API 412、mirror/source、域切换、并发、多账户/tier、慢消费者；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
+- **托管CI核验**：v0.511.0 原生 Windows `main` run 52770383480、标签 `v0.511.0` run 52770400375 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S148 及全部 554 项测试。
+
 ## [0.510.0] - 2026-12-30
 
 - **JetStream 消费者 ack_wait 负值校验（S147）**：`js_parse_consumer_config_with_limits` 将 `ack_wait_zero` 从 `as_u64` 改为 `as_i64`，仅缺失/0 走默认（explicit/all 补 30s、其他移除），负值保留到校验；在 BackOff 负值（10184）之后、ack flow_control 之前检查 `ack_wait < 0` → 400/10183 `consumer ack wait needs to be positive`（对应上游 `setConsumerConfigDefaults` 后 `checkConsumerCfg` 的 `NewJSConsumerAckWaitNegativeError`）。
