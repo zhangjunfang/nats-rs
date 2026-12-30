@@ -9515,6 +9515,88 @@ fn handle_js_api(
         }
         return Some(response.to_string().into_bytes());
     }
+    if let Some(unpin_rest) = rest.strip_prefix("CONSUMER.UNPIN.") {
+        let (stream_name, consumer_name) = match unpin_rest.split_once('.') {
+            Some((stream, consumer))
+                if !stream.is_empty() && !consumer.is_empty() && !consumer.contains('.') =>
+            {
+                (stream, consumer)
+            }
+            _ => return None,
+        };
+        let group = match js_parse_consumer_unpin_request(payload) {
+            Ok(group) => group,
+            Err((code, err_code, description)) => {
+                return Some(js_error(
+                    "consumer_unpin_response",
+                    code,
+                    err_code,
+                    &description,
+                ));
+            }
+        };
+        if group.is_empty() {
+            return Some(js_error(
+                "consumer_unpin_response",
+                400,
+                10025,
+                "invalid JSON: consumer group not specified",
+            ));
+        }
+        if !js_valid_priority_group_name(&group) {
+            return Some(js_error(
+                "consumer_unpin_response",
+                400,
+                10162,
+                "Valid priority group name must match A-Z, a-z, 0-9, -_/=)+ and may not exceed 16 characters",
+            ));
+        }
+        let Some(consumer) = state
+            .js_streams
+            .get(stream_name)
+            .and_then(|stream| stream.consumers.get(consumer_name))
+        else {
+            let (code, err_code, description) = if state.js_streams.contains_key(stream_name) {
+                (404, 10014, "consumer not found")
+            } else {
+                (404, 10059, "stream not found")
+            };
+            return Some(js_error(
+                "consumer_unpin_response",
+                code,
+                err_code,
+                description,
+            ));
+        };
+        let configured = consumer
+            .config
+            .get("priority_groups")
+            .and_then(Value::as_array)
+            .is_some_and(|groups| {
+                groups
+                    .iter()
+                    .any(|value| value.as_str() == Some(group.as_str()))
+            });
+        if !configured {
+            return Some(js_error(
+                "consumer_unpin_response",
+                400,
+                10160,
+                "Provided priority group does not exist for this consumer",
+            ));
+        }
+        // Upstream additionally clears the consumer's pin id, sends an
+        // unpinned advisory and signals new messages. The candidate has no
+        // pin state or advisory pipeline yet; this increment matches the
+        // request validation and response shape.
+        return Some(
+            serde_json::json!({
+                "type": "io.nats.jetstream.api.v1.consumer_unpin_response",
+            })
+            .to_string()
+            .into_bytes(),
+        );
+    }
     if rest == "INFO" {
         let (memory, storage) = js_storage_bytes(&state.js_streams);
         let (reserved_memory, reserved_storage) = js_reserved_bytes(&state.js_streams);
@@ -12487,6 +12569,54 @@ fn js_consumer_pause_error(code: i64, err_code: i64, description: &str) -> Vec<u
     })
     .to_string()
     .into_bytes()
+}
+
+fn js_parse_consumer_unpin_request(payload: &[u8]) -> Result<String, (i64, i64, String)> {
+    if payload.is_empty() {
+        return Err((
+            400,
+            10025,
+            "invalid JSON: unexpected end of JSON input".to_owned(),
+        ));
+    }
+    let value: Value = match serde_json::from_slice(payload) {
+        Ok(value) => value,
+        Err(error) => {
+            let detail = js_go_json_syntax_error_detail(payload, &error)
+                .unwrap_or_else(|| "invalid JSON".to_owned());
+            return Err((400, 10025, format!("invalid JSON: {detail}")));
+        }
+    };
+    match &value {
+        // Go's json.Unmarshal treats a top-level null into a struct as a no-op.
+        Value::Null => Ok(String::new()),
+        Value::Object(map) => {
+            let group = map
+                .iter()
+                .find(|(key, _)| key.eq_ignore_ascii_case("group"))
+                .map(|(_, value)| value);
+            match group {
+                None | Some(Value::Null) => Ok(String::new()),
+                Some(Value::String(group)) => Ok(group.clone()),
+                Some(other) => Err((
+                    400,
+                    10025,
+                    format!(
+                        "invalid JSON: json: cannot unmarshal {} into Go struct field JSApiConsumerUnpinRequest.group of type string",
+                        js_json_go_kind(other)
+                    ),
+                )),
+            }
+        }
+        other => Err((
+            400,
+            10025,
+            format!(
+                "invalid JSON: json: cannot unmarshal {} into Go value of type server.JSApiConsumerUnpinRequest",
+                js_json_go_kind(other)
+            ),
+        )),
+    }
 }
 
 fn js_parse_consumer_reset_request(payload: &[u8]) -> Result<u64, (i64, i64, String)> {

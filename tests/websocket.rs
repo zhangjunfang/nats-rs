@@ -29571,6 +29571,276 @@ async fn consumer_delivery_policy_start_conflicts_match_reference_nats_server() 
     let _ = std::fs::remove_dir_all(&root);
 }
 
+async fn s150_raw_request(client: &async_nats::Client, subject: &str, payload: &[u8]) -> Value {
+    let response = client
+        .request(subject.to_owned(), Bytes::copy_from_slice(payload))
+        .await
+        .expect("official async-nats S150 raw request");
+    let value: Value = serde_json::from_slice(&response.payload)
+        .expect("official async-nats S150 raw response JSON");
+    json!({
+        "type": value["type"],
+        "error": value["error"],
+        "error_present": value.get("error").is_some(),
+    })
+}
+
+async fn s150_consumer_unpin_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let _ = monitor_port;
+    let client = async_nats::ConnectOptions::new()
+        .name("s150-consumer-unpin")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S150 client connects");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let _ = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "S150".to_owned(),
+            subjects: vec!["s150.>".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S150 create stream");
+    let create = s150_raw_request(
+        &client,
+        "$JS.API.CONSUMER.CREATE.S150.C1",
+        br#"{"stream_name":"S150","config":{"durable_name":"C1","ack_policy":"explicit","priority_policy":"prioritized","priority_groups":["g1"]}}"#,
+    )
+    .await;
+    assert_eq!(
+        create["error_present"],
+        json!(false),
+        "S150 consumer create failed: {create}"
+    );
+    let probes: [(&str, &str, &[u8]); 17] = [
+        ("empty", "S150.C1", b""),
+        ("null", "S150.C1", b"null"),
+        ("empty_object", "S150.C1", b"{}"),
+        ("group_null", "S150.C1", br#"{"group":null}"#),
+        ("empty_group", "S150.C1", br#"{"group":""}"#),
+        ("wrong_type", "S150.C1", br#"{"group":1}"#),
+        ("array", "S150.C1", b"[]"),
+        ("not_json", "S150.C1", b"x"),
+        ("trailing", "S150.C1", br#"{"group":"g1"} x"#),
+        ("bad_name", "S150.C1", br#"{"group":"bad!"}"#),
+        ("too_long", "S150.C1", br#"{"group":"abcdefghijklmnopq"}"#),
+        ("unknown_group", "S150.C1", br#"{"group":"g2"}"#),
+        ("missing_consumer", "S150.MISSING", br#"{"group":"g1"}"#),
+        ("missing_stream", "NOPE.C1", br#"{"group":"g1"}"#),
+        ("configured", "S150.C1", br#"{"group":"g1"}"#),
+        ("unknown_field", "S150.C1", br#"{"group":"g1","extra":1}"#),
+        ("case_key", "S150.C1", br#"{"Group":"g1"}"#),
+    ];
+    let mut event = serde_json::Map::new();
+    for (key, target, payload) in probes {
+        event.insert(
+            key.to_owned(),
+            s150_raw_request(
+                &client,
+                &format!("$JS.API.CONSUMER.UNPIN.{target}"),
+                payload,
+            )
+            .await,
+        );
+    }
+    vec![Value::Object(event)]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn consumer_unpin_validation_matches_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-consumer-unpin-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S150 consumer unpin server");
+    let candidate_events = s150_consumer_unpin_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    assert_eq!(candidate_events.len(), 1, "S150 event count");
+    let event = &candidate_events[0];
+    let expected_errors: [(&str, i64, i64, &str); 14] = [
+        (
+            "empty",
+            400,
+            10025,
+            "invalid JSON: unexpected end of JSON input",
+        ),
+        (
+            "null",
+            400,
+            10025,
+            "invalid JSON: consumer group not specified",
+        ),
+        (
+            "empty_object",
+            400,
+            10025,
+            "invalid JSON: consumer group not specified",
+        ),
+        (
+            "group_null",
+            400,
+            10025,
+            "invalid JSON: consumer group not specified",
+        ),
+        (
+            "empty_group",
+            400,
+            10025,
+            "invalid JSON: consumer group not specified",
+        ),
+        (
+            "wrong_type",
+            400,
+            10025,
+            "invalid JSON: json: cannot unmarshal number into Go struct field JSApiConsumerUnpinRequest.group of type string",
+        ),
+        (
+            "array",
+            400,
+            10025,
+            "invalid JSON: json: cannot unmarshal array into Go value of type server.JSApiConsumerUnpinRequest",
+        ),
+        (
+            "not_json",
+            400,
+            10025,
+            "invalid JSON: invalid character 'x' looking for beginning of value",
+        ),
+        (
+            "trailing",
+            400,
+            10025,
+            "invalid JSON: invalid character 'x' after top-level value",
+        ),
+        (
+            "bad_name",
+            400,
+            10162,
+            "Valid priority group name must match A-Z, a-z, 0-9, -_/=)+ and may not exceed 16 characters",
+        ),
+        (
+            "too_long",
+            400,
+            10162,
+            "Valid priority group name must match A-Z, a-z, 0-9, -_/=)+ and may not exceed 16 characters",
+        ),
+        (
+            "unknown_group",
+            400,
+            10160,
+            "Provided priority group does not exist for this consumer",
+        ),
+        ("missing_consumer", 404, 10014, "consumer not found"),
+        ("missing_stream", 404, 10059, "stream not found"),
+    ];
+    for (key, code, err_code, description) in expected_errors {
+        assert_eq!(
+            event[key]["type"],
+            json!("io.nats.jetstream.api.v1.consumer_unpin_response"),
+            "{key} type"
+        );
+        assert_eq!(event[key]["error_present"], json!(true), "{key} error");
+        assert_eq!(event[key]["error"]["code"], json!(code), "{key} code");
+        assert_eq!(
+            event[key]["error"]["err_code"],
+            json!(err_code),
+            "{key} err_code"
+        );
+        assert_eq!(
+            event[key]["error"]["description"],
+            json!(description),
+            "{key} description"
+        );
+    }
+    for key in ["configured", "unknown_field", "case_key"] {
+        assert_eq!(
+            event[key]["type"],
+            json!("io.nats.jetstream.api.v1.consumer_unpin_response"),
+            "{key} type"
+        );
+        assert_eq!(
+            event[key]["error_present"],
+            json!(false),
+            "{key} should succeed"
+        );
+    }
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S150");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s150_consumer_unpin_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate consumer unpin validation differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S150 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s80_slow_consumer_log_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let mut events = Vec::new();
     let slow_stream = s68_slow_client(tcp_port, "s80-slow").await;

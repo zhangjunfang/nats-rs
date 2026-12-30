@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.513.0] - 2026-12-30
+
+- **JetStream 消费者 UNPIN API（S150）**：实现 `$JS.API.CONSUMER.UNPIN.<stream>.<consumer>` 的单机请求校验与响应。`handle_js_api` 新增 `CONSUMER.UNPIN.` 分支（恰两个 token）；`js_parse_consumer_unpin_request` 复刻上游 `json.Unmarshal` 非 strict 语义（空体/语法/顶层与 `group` 类型错误 → 400/10025 Go 原文；`group` 缺失/null/空 → 10025 `invalid JSON: consumer group not specified`；组名不匹配 `^[a-zA-Z0-9/_=-]{1,16}$` → 400/10162）。按上游顺序校验 stream（404/10059）、consumer（404/10014）、`priority_groups` 未配置（400/10160）；成功返回仅含 `type` 的 `consumer_unpin_response`。
+- **验证**：新增 websocket 官方差分 `consumer_unpin_validation_matches_reference_nats_server`：官方 async-nats 创建 memory stream `S150`（subjects `s150.>`）、durable pull consumer `C1`（explicit、`priority_policy="prioritized"`、`priority_groups=["g1"]`），17 个 raw UNPIN 探针为 14 个错误 + 3 个成功（已配置组、未知字段忽略、大小写键 `Group`）；1 个 normalized event 与官方 nats-server v2.15.4 一致。lib 78 不变、WebSocket 115→116、总 Rust **556 passed**；参考差分 **392 passed / 1038 normalized events**（official async-nats 389 + raw3）；**150 场景 / 750 图**。
+- **本机构建**：原生 Windows（无 WSL/Kiri）fmt/clippy/release 通过，release 二进制 `nats-rs 0.513.0`（4,451,840 字节）；干净全量证据 `artifacts/verification/v0.513.0/native-windows/`。
+- **边界**：仅 memory stream、单机、单账户 `$G`、raw 请求、单个 durable pull consumer；未实现真实 pinned id 解除、unpinned advisory、`signalNewMessages`、overflow/pinned_client 策略、组配置删除、严格 JSON、API level 412、domain API、typed async-nats、集群/leaf/gateway；未覆盖 S149 起始位置选择与交付序列、S148 其余 action 值、S147 ack_wait 组合、其余 JetStream 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.512.0] - 2026-12-30
 
 - **JetStream 消费者交付策略起始位置冲突（S149）**：补齐上游 `checkConsumerCfg` 对交付策略与 `opt_start_seq`/`opt_start_time`/filter 组合冲突的官方差分验证，并修复一处既有文案差异：`DeliverByStartTime` + `opt_start_seq != 0` 时，候选 `js_select_starting_sequence` 的错误文案原为 `... optional start sequence is also set`，修正为与上游 `badStart("by start time", "start sequence")` 逐字符一致的 `consumer delivery policy is deliver by start time, but optional start start sequence is also set`（重复 `start`）。

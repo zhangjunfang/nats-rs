@@ -3,6 +3,15 @@
 验证日期：2026-12-30（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.513.0（JetStream 消费者 UNPIN API 校验，S150）
+
+- 代码：`handle_js_api` 新增 `CONSUMER.UNPIN.` 分支；新增 `js_parse_consumer_unpin_request` 复刻 Go 非 strict JSON 解码与错误文案；按序返回空组 10025、组名 10162、stream 10059、consumer 10014、组未配置 10160；成功仅含 `type`。
+- 测试：新增 websocket 官方差分 `consumer_unpin_validation_matches_reference_nats_server`（S150 memory stream，raw create durable pull C1）：14 个错误 + 3 个成功共 17 个探针，1 event 与官方一致。
+- 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s160-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
+- 结果：库单元 78、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 116、main 0；总 **556 passed / 0 failed**；参考差分 **392 passed / 0 failed，1038 normalized events**（official async-nats 389 + raw3，S40–S325、S47–S150）。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.513.0`（4,451,840 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 边界：仅 memory stream、单机、单账户 `$G`、raw 请求、单个 durable pull consumer；未实现真实 pinned id 解除、unpinned advisory、`signalNewMessages`、overflow/pinned_client 策略、组配置删除、严格 JSON、API level 412、domain API、typed async-nats、集群/leaf/gateway；S149 起始位置选择与交付序列、S148 其余 action 值、S147 ack_wait 组合、其余 JetStream 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.512.0（JetStream 消费者交付策略起始位置冲突，S149）
 
 - 代码：`js_select_starting_sequence` 在 `DeliverByStartTime` + `opt_start_seq != 0` 时文案修正为上游逐字符一致的 `consumer delivery policy is deliver by start time, but optional start start sequence is also set`（重复 `start`）；13 个 10094 分支与 4 个成功路径沿用既有实现。
