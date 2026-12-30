@@ -2,12 +2,12 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.499.0）
+## 已验证基线（v0.500.0）
 
-- Rust 测试 **540** 通过；参考差分 **378** 测试 / **1024** normalized events；官方 async-nats harness **375** 个，S40–S325、S47–S136（另含 3 个 raw/进程 harness）。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
+- Rust 测试 **541** 通过；参考差分 **379** 测试 / **1025** normalized events；官方 async-nats harness **376** 个，S40–S325、S47–S137（另含 3 个 raw/进程 harness）。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
 - v0.446.1 仅修正 S81 官方差分测试对运行时 `/varz.cpu` 的精确比较，改为 `cpu_is_number` 类型比较；生产代码、事件内容与计数不变。
 - 官方 reference 固定 nats-server v2.15.4 Windows 原生 exe，SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`。
-- 原生 Windows 干净证据在 `artifacts/verification/v0.499.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s141-runtime`；无 WSL/Kiri）。
+- 原生 Windows 干净证据在 `artifacts/verification/v0.500.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s142-runtime`；无 WSL/Kiri）。
 - **v0.483.1 测试稳定性补丁（S120/S110）**：S120 初始消息发布间增加 100ms 间隔，保证 Windows 时间戳严格递增；S110 stream_info 测试等待官方 JetStream publish ack 后再 delete seq2；生产代码、事件内容与计数不变；v0.483.0 tag CI 失败原因即这两处托管 runner 时序。
 - **v0.462.1 测试稳定性补丁（S43）**：`run_s43_suite` 在两次 `raw.ack` 后调用 `wait_s43_ack_state` 轮询 `/jsz?consumers=1`，等待 `ack_floor` 1/1 与 2/2、`num_ack_pending=0`、`num_pending` 1/0 后再记录正式 observed event，消除 ACK 处理与 `/jsz` 快照竞态；生产代码/事件/计数不变，S43 定向官方差分连续 10 次通过。
 - **v0.458.1 测试稳定性补丁（S65）**：`closed_connz_raw_ring2` 读取 PONG 后 `shutdown()` 写半部发送 FIN、读取至服务端 EOF 后再 drop，避免 Windows 在未读接收数据时产生 RST 造成的关闭原因抖动；生产代码/事件/计数不变，S65 定向官方差分连续 10 次通过。
@@ -17,6 +17,13 @@
 - v0.413.1 仅修复 v0.413.0 托管 CI 暴露的既有 background push 持久化测试竞态（ack_wait 250ms→2s，快照轮询上限 10s→15s），生产代码不变；能力边界与 S48 里程碑相同。
 
 - v0.435.1 仅扩大既有 `allow_responses_permissions_match_reference_nats_server` 差分的 request_timeout、订阅/发布违规事件和观察等待窗口，事件内容与生产代码不变，用于消除托管 runner 时序抖动；能力边界与 S70 相同。
+
+### 里程碑（S137，JetStream pull 请求 max_batch/max_expires/max_bytes 限制与 Go 时长文案）
+
+- **目标**：验证 pull 请求超过 consumer `max_batch`/`max_expires`/`max_bytes` 时上游 `processNextMsgRequest` 的 409 状态行响应（空 payload、batch → expires → bytes 顺序、Go `time.Duration.String()` 文案），以及等值请求正常交付。
+- **实现**：生产修复 `js_go_duration_string`（仅用于 `max_expires` 409 文案）：由最大整除单位简化格式改为 Go `time.Duration.String()` 非负实现（<1s 用 ns/µs/ms 且 µs/ms 至多 3/6 位小数去尾零；≥1s 用 h/m/s 且秒小数至多 9 位去尾零）；`js_consumer_next` 的限制检查、顺序与空 payload 响应沿用。
+- **验证**：新增 websocket `pull_request_limits_match_reference_nats_server`（S137 memory stream，typed pull LALL/LB/LE/LE15/LE500/LE90/LE1MS/LE1500US/LBY/OK；LALL 组合与单字段 409：batch=3 → 2 文案；batch=3+expires=2s+bytes=2000 → batch 优先；expires=2s → 1s 文案；expires=2s+bytes=2000 → expires 优先；bytes=1001 → 1000 文案；LB JSON `{"batch":3}` 与纯数字 `3`；LE/LE15/LE500/LE90/LE1MS/LE1500US → 1s/1.5s/500ms/1m30s/1ms/1.5ms；LBY 11 → of 10；LALL INFO 超限后 delivered 0/0、pending 2；OK 等值请求交付 m1/m2 并 ACK 后 delivered 2/2、floor 2/2；1 event 与官方一致）；lib 76、WebSocket 102→103、总 541、ref 379/1025（official 376 + raw3）、137 场景/685 图。
+- **边界**：仅 memory stream、单账户 $G、durable pull consumer（无过滤、explicit）对 max_batch/max_expires/max_bytes 的 409 文案、顺序、空 payload、等值边界与单次 no_wait 请求的简单 ACK 投影；未验证超限检查与 heartbeat/expires 超时、priority 组请求（min_pending/min_ack_pending/id/group）组合优先级、batch=0/负 batch/非 JSON 文本、batch 超过上限 1000 与 max_batch≥1000 组合、max_expires 配置小于 1ms 的创建报错、max_batch/max_bytes 超过 server/account 限制、push 上 MSG.NEXT 的 409（已由其他测试覆盖）、等待队列满、JSON 未知字段/类型错误、多消息批量大负载与 max_bytes 精确扣减、+NXT/多 waiter/队列组/priority 交互；未覆盖 pull 的 delayed NAK/backoff 耗尽、max_deliver 耗尽后 floor/num_redelivered 投影、term/WPI/ACK 与 backoff 交互、并发 NAK/ACK 竞争、file store/重启恢复；未覆盖 pause/inactive、missed heartbeat/重连、priority、动态更新与重载、删除 reset 定时器、集群/leaf/gateway/API 412、多账户/tier、mirror/source、域切换、并发；其余 JetStream 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者缺口未完成；`/varz.cpu` 仍 0；**1.0 未达到**。
 
 ### 里程碑（S136，JetStream 消费者配置越界字段的 pedantic 校验与归一化）
 

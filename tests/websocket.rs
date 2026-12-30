@@ -25092,6 +25092,432 @@ async fn consumer_field_negative_pedantic_and_normalization_match_reference_nats
     let _ = std::fs::remove_dir_all(&root);
 }
 
+async fn s137_raw_pull_request(
+    client: &async_nats::Client,
+    stream: &str,
+    consumer: &str,
+    payload: &str,
+) -> Value {
+    let response = client
+        .request(
+            format!("$JS.API.CONSUMER.MSG.NEXT.{stream}.{consumer}"),
+            Bytes::from(payload.to_owned()),
+        )
+        .await
+        .expect("official async-nats S137 pull request");
+    json!({
+        "status": response.status.map(|status| status.as_u16()),
+        "description": response.description,
+        "payload_len": response.payload.len(),
+        "payload": String::from_utf8_lossy(&response.payload),
+    })
+}
+
+async fn s137_pull_request_limit_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let _ = monitor_port;
+    let client = async_nats::ConnectOptions::new()
+        .name("s137-pull-request-limit")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S137 client connects");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "S137".to_owned(),
+            subjects: vec!["s137.>".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S137 create stream");
+    for payload in ["m1", "m2"] {
+        jetstream
+            .publish("s137.in", payload.into())
+            .await
+            .expect("official async-nats S137 publish request")
+            .await
+            .expect("official async-nats S137 publish ack");
+    }
+    let _ = stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("LALL".to_owned()),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            max_batch: 2,
+            max_expires: Duration::from_secs(1),
+            max_bytes: 1000,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S137 create LALL consumer");
+    let _ = stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("LB".to_owned()),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            max_batch: 2,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S137 create LB consumer");
+    let _ = stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("LE".to_owned()),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            max_expires: Duration::from_secs(1),
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S137 create LE consumer");
+    let _ = stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("LE15".to_owned()),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            max_expires: Duration::from_millis(1_500),
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S137 create LE15 consumer");
+    let _ = stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("LE500".to_owned()),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            max_expires: Duration::from_millis(500),
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S137 create LE500 consumer");
+    let _ = stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("LE90".to_owned()),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            max_expires: Duration::from_secs(90),
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S137 create LE90 consumer");
+    let _ = stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("LE1MS".to_owned()),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            max_expires: Duration::from_millis(1),
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S137 create LE1MS consumer");
+    let _ = stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("LE1500US".to_owned()),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            max_expires: Duration::from_micros(1_500),
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S137 create LE1500US consumer");
+    let _ = stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("LBY".to_owned()),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            max_bytes: 10,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S137 create LBY consumer");
+    let _ = stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("OK".to_owned()),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            max_batch: 2,
+            max_expires: Duration::from_secs(1),
+            max_bytes: 1000,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S137 create OK consumer");
+
+    let batch_over = s137_raw_pull_request(
+        &client,
+        "S137",
+        "LALL",
+        r#"{"batch":3,"expires":1000000000,"max_bytes":1000}"#,
+    )
+    .await;
+    let batch_priority = s137_raw_pull_request(
+        &client,
+        "S137",
+        "LALL",
+        r#"{"batch":3,"expires":2000000000,"max_bytes":2000}"#,
+    )
+    .await;
+    let expires_over = s137_raw_pull_request(
+        &client,
+        "S137",
+        "LALL",
+        r#"{"batch":2,"expires":2000000000,"max_bytes":1000}"#,
+    )
+    .await;
+    let expires_priority = s137_raw_pull_request(
+        &client,
+        "S137",
+        "LALL",
+        r#"{"batch":2,"expires":2000000000,"max_bytes":2000}"#,
+    )
+    .await;
+    let bytes_over = s137_raw_pull_request(
+        &client,
+        "S137",
+        "LALL",
+        r#"{"batch":2,"expires":1000000000,"max_bytes":1001}"#,
+    )
+    .await;
+    let batch_single = s137_raw_pull_request(&client, "S137", "LB", r#"{"batch":3}"#).await;
+    let numeric_batch = s137_raw_pull_request(&client, "S137", "LB", "3").await;
+    let expires_single =
+        s137_raw_pull_request(&client, "S137", "LE", r#"{"expires":2000000000}"#).await;
+    let expires_fractional =
+        s137_raw_pull_request(&client, "S137", "LE15", r#"{"expires":2000000000}"#).await;
+    let expires_millis =
+        s137_raw_pull_request(&client, "S137", "LE500", r#"{"expires":600000000}"#).await;
+    let expires_minutes =
+        s137_raw_pull_request(&client, "S137", "LE90", r#"{"expires":100000000000}"#).await;
+    let expires_one_millis =
+        s137_raw_pull_request(&client, "S137", "LE1MS", r#"{"expires":2000000}"#).await;
+    let expires_fractional_millis =
+        s137_raw_pull_request(&client, "S137", "LE1500US", r#"{"expires":2000000}"#).await;
+    let bytes_single = s137_raw_pull_request(&client, "S137", "LBY", r#"{"max_bytes":11}"#).await;
+    let over_limit_info = s125_consumer_state_summary(&client, "S137", "LALL").await;
+
+    let mut ok_sub = client
+        .subscribe("s137ok")
+        .await
+        .expect("official async-nats S137 subscribe valid reply");
+    client
+        .flush()
+        .await
+        .expect("official async-nats S137 subscribe flush");
+    client
+        .publish_with_reply(
+            "$JS.API.CONSUMER.MSG.NEXT.S137.OK",
+            "s137ok",
+            Bytes::from(
+                json!({
+                    "batch": 2,
+                    "expires": 1_000_000_000u64,
+                    "max_bytes": 1000,
+                    "no_wait": true,
+                })
+                .to_string(),
+            ),
+        )
+        .await
+        .expect("official async-nats S137 publish valid request");
+    client
+        .flush()
+        .await
+        .expect("official async-nats S137 valid request flush");
+    let mut ok_payloads: Vec<String> = Vec::new();
+    let mut ok_statuses: Vec<Option<u16>> = Vec::new();
+    let mut ok_ack_replies: Vec<String> = Vec::new();
+    for _ in 0..2 {
+        let message = tokio::time::timeout(Duration::from_secs(3), ok_sub.next())
+            .await
+            .expect("S137 valid pull delivery timed out")
+            .expect("S137 valid pull subscriber closed");
+        ok_payloads.push(String::from_utf8_lossy(&message.payload).to_string());
+        ok_statuses.push(message.status.map(|status| status.as_u16()));
+        if let Some(reply) = message.reply {
+            ok_ack_replies.push(reply.to_string());
+            client
+                .publish(reply, Bytes::from_static(b"+ACK"))
+                .await
+                .expect("S137 publish ack");
+        }
+    }
+    client.flush().await.expect("S137 ack flush");
+    let ok_info = s125_consumer_state_summary(&client, "S137", "OK").await;
+    let ok_ack_reply_shapes: Vec<String> = ok_ack_replies
+        .iter()
+        .map(|reply| {
+            let tokens: Vec<&str> = reply.split('.').collect();
+            if tokens.len() >= 9 {
+                format!("{}.<ts>.<pending>", tokens[..7].join("."))
+            } else {
+                reply.clone()
+            }
+        })
+        .collect();
+
+    vec![json!({
+        "batch_over": batch_over,
+        "batch_priority": batch_priority,
+        "expires_over": expires_over,
+        "expires_priority": expires_priority,
+        "bytes_over": bytes_over,
+        "batch_single": batch_single,
+        "numeric_batch": numeric_batch,
+        "expires_single": expires_single,
+        "expires_fractional": expires_fractional,
+        "expires_millis": expires_millis,
+        "expires_minutes": expires_minutes,
+        "expires_one_millis": expires_one_millis,
+        "expires_fractional_millis": expires_fractional_millis,
+        "bytes_single": bytes_single,
+        "over_limit_info": over_limit_info,
+        "ok_payloads": ok_payloads,
+        "ok_statuses": ok_statuses,
+        "ok_ack_reply_count": ok_ack_replies.len(),
+        "ok_ack_reply_shapes": ok_ack_reply_shapes,
+        "ok_info": ok_info,
+    })]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn pull_request_limits_match_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-pull-request-limit-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S137 pull request limit server");
+    let candidate_events = s137_pull_request_limit_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    assert_eq!(candidate_events.len(), 1, "S137 event count");
+    let event = &candidate_events[0];
+    for (key, description) in [
+        ("batch_over", "Exceeded MaxRequestBatch of 2"),
+        ("batch_priority", "Exceeded MaxRequestBatch of 2"),
+        ("expires_over", "Exceeded MaxRequestExpires of 1s"),
+        ("expires_priority", "Exceeded MaxRequestExpires of 1s"),
+        ("bytes_over", "Exceeded MaxRequestMaxBytes of 1000"),
+        ("batch_single", "Exceeded MaxRequestBatch of 2"),
+        ("numeric_batch", "Exceeded MaxRequestBatch of 2"),
+        ("expires_single", "Exceeded MaxRequestExpires of 1s"),
+        ("expires_fractional", "Exceeded MaxRequestExpires of 1.5s"),
+        ("expires_millis", "Exceeded MaxRequestExpires of 500ms"),
+        ("expires_minutes", "Exceeded MaxRequestExpires of 1m30s"),
+        ("expires_one_millis", "Exceeded MaxRequestExpires of 1ms"),
+        (
+            "expires_fractional_millis",
+            "Exceeded MaxRequestExpires of 1.5ms",
+        ),
+        ("bytes_single", "Exceeded MaxRequestMaxBytes of 10"),
+    ] {
+        assert_eq!(event[key]["status"], json!(409), "{key} status");
+        assert_eq!(
+            event[key]["description"],
+            json!(description),
+            "{key} description"
+        );
+        assert_eq!(event[key]["payload_len"], json!(0), "{key} payload_len");
+        assert_eq!(event[key]["payload"], json!(""), "{key} payload");
+    }
+    assert_eq!(
+        event["over_limit_info"],
+        json!({
+            "delivered_stream_seq": 0,
+            "delivered_consumer_seq": 0,
+            "ack_floor_stream_seq": 0,
+            "ack_floor_consumer_seq": 0,
+            "num_pending": 2,
+            "num_ack_pending": 0,
+            "num_redelivered": 0,
+        })
+    );
+    assert_eq!(event["ok_payloads"], json!(["m1", "m2"]));
+    assert_eq!(event["ok_statuses"], json!([null, null]));
+    assert_eq!(event["ok_ack_reply_count"], json!(2));
+    assert_eq!(
+        event["ok_ack_reply_shapes"],
+        json!([
+            "$JS.ACK.S137.OK.1.1.1.<ts>.<pending>",
+            "$JS.ACK.S137.OK.1.2.2.<ts>.<pending>",
+        ])
+    );
+    assert_eq!(
+        event["ok_info"],
+        json!({
+            "delivered_stream_seq": 2,
+            "delivered_consumer_seq": 2,
+            "ack_floor_stream_seq": 2,
+            "ack_floor_consumer_seq": 2,
+            "num_pending": 0,
+            "num_ack_pending": 0,
+            "num_redelivered": 0,
+        })
+    );
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S137");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s137_pull_request_limit_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate pull request limit behavior differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S137 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s80_slow_consumer_log_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let mut events = Vec::new();
     let slow_stream = s68_slow_client(tcp_port, "s80-slow").await;

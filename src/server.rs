@@ -5850,19 +5850,69 @@ fn js_max_ack_pending_slots(limit: i64) -> usize {
 }
 
 fn js_go_duration_string(nanos: u64) -> String {
+    // Mirrors Go's time.Duration.String for non-negative durations: the
+    // largest exact unit below one second uses up to 3/6 fractional digits
+    // for microseconds/milliseconds while nanoseconds print without a
+    // fraction, and durations of at least one second use h/m/s with up to
+    // 9 fractional second digits.
+    const SECOND: u64 = 1_000_000_000;
+    let fraction = |value: u64, precision: u32| -> String {
+        let mut digits = String::new();
+        let mut value = value;
+        let mut print = false;
+        for _ in 0..precision {
+            let digit = value % 10;
+            value /= 10;
+            if digit != 0 {
+                print = true;
+            }
+            if print {
+                digits.push((b'0' + digit as u8) as char);
+            }
+        }
+        if !print {
+            return String::new();
+        }
+        digits.push('.');
+        digits.chars().rev().collect()
+    };
     if nanos == 0 {
         return "0s".to_owned();
     }
-    if nanos % 1_000_000_000 == 0 {
-        return format!("{}s", nanos / 1_000_000_000);
+    if nanos < SECOND {
+        let (precision, unit) = if nanos < 1_000 {
+            (0u32, "ns")
+        } else if nanos < 1_000_000 {
+            (3u32, "µs")
+        } else {
+            (6u32, "ms")
+        };
+        let mut whole = nanos;
+        for _ in 0..precision {
+            whole /= 10;
+        }
+        let mut text = format!("{whole}{}", fraction(nanos, precision));
+        text.push_str(unit);
+        return text;
     }
-    if nanos % 1_000_000 == 0 {
-        return format!("{}ms", nanos / 1_000_000);
+    let seconds = nanos / SECOND;
+    let mut text = String::new();
+    if seconds < 60 {
+        text.push_str(&seconds.to_string());
+    } else {
+        let secs = seconds % 60;
+        let minutes = seconds / 60;
+        if minutes < 60 {
+            text.push_str(&format!("{minutes}m{secs}"));
+        } else {
+            let mins = minutes % 60;
+            let hours = minutes / 60;
+            text.push_str(&format!("{hours}h{mins}m{secs}"));
+        }
     }
-    if nanos % 1_000 == 0 {
-        return format!("{}µs", nanos / 1_000);
-    }
-    format!("{nanos}ns")
+    text.push_str(&fraction(nanos, 9));
+    text.push('s');
+    text
 }
 
 /// Parses a Go `time.ParseDuration` string into signed nanoseconds.
