@@ -32312,6 +32312,199 @@ async fn stream_config_metadata_and_consumer_limits_match_reference_nats_server(
     let _ = std::fs::remove_dir_all(&root);
 }
 
+async fn s161_raw_request(client: &async_nats::Client, subject: &str, payload: &[u8]) -> Value {
+    let response = client
+        .request(subject.to_owned(), Bytes::copy_from_slice(payload))
+        .await
+        .expect("official async-nats S161 raw request");
+    let value: Value = serde_json::from_slice(&response.payload)
+        .expect("official async-nats S161 raw response JSON");
+    json!({
+        "type": value["type"],
+        "error": value["error"],
+        "error_present": value.get("error").is_some(),
+    })
+}
+
+async fn s161_stream_info(client: &async_nats::Client, stream: &str) -> Value {
+    let response = client
+        .request(format!("$JS.API.STREAM.INFO.{stream}"), Bytes::new())
+        .await
+        .expect("official async-nats S161 stream info");
+    let value: Value = serde_json::from_slice(&response.payload)
+        .expect("official async-nats S161 stream info JSON");
+    json!({
+        "type": value["type"],
+        "error_present": value.get("error").is_some(),
+        "subjects": value["config"]["subjects"],
+    })
+}
+
+async fn s161_stream_subjects_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let _ = monitor_port;
+    let client = async_nats::ConnectOptions::new()
+        .name("s161-stream-config-subjects")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S161 client connects");
+    let probes: [(&str, &str, &[u8]); 26] = [
+        ("subjects_default_missing", "S161A", br#"{"name":"S161A","storage":"memory"}"#),
+        ("subjects_default_null", "S161B", br#"{"name":"S161B","storage":"memory","subjects":null}"#),
+        ("subjects_default_empty", "S161C", br#"{"name":"S161C","storage":"memory","subjects":[]}"#),
+        ("subjects_literal_ok", "S161D", br#"{"name":"S161D","subjects":["s161d.one","s161d.two"],"storage":"memory"}"#),
+        ("subjects_wildcards_ok", "S161E", br#"{"name":"S161E","subjects":["s161e.*","s161f.>"],"storage":"memory"}"#),
+        ("js_event_allowed", "S161F", br#"{"name":"S161F","subjects":["$JS.EVENT.>"],"storage":"memory"}"#),
+        ("sys_account_allowed", "S161G", br#"{"name":"S161G","subjects":["$SYS.ACCOUNT.>"],"storage":"memory"}"#),
+        ("capture_all_existing_overlap", "S161H", br#"{"name":"S161H","subjects":[">"],"storage":"memory","no_ack":true}"#),
+        ("sys_no_ack_existing_overlap", "S161I", br#"{"name":"S161I","subjects":["$SYS.>"],"storage":"memory","no_ack":true}"#),
+        ("invalid_empty_string", "S161J", br#"{"name":"S161J","subjects":[""],"storage":"memory"}"#),
+        ("invalid_double_dot", "S161K", br#"{"name":"S161K","subjects":["foo..bar"],"storage":"memory"}"#),
+        ("invalid_leading_dot", "S161L", br#"{"name":"S161L","subjects":[".foo"],"storage":"memory"}"#),
+        ("invalid_trailing_dot", "S161M", br#"{"name":"S161M","subjects":["foo."],"storage":"memory"}"#),
+        ("invalid_space", "S161N", br#"{"name":"S161N","subjects":["foo bar"],"storage":"memory"}"#),
+        ("invalid_gt_not_last", "S161O", br#"{"name":"S161O","subjects":["foo.>.bar"],"storage":"memory"}"#),
+        ("invalid_tab", "S161P", br#"{"name":"S161P","subjects":["foo\tbar"],"storage":"memory"}"#),
+        ("duplicate_subjects", "S161Q", br#"{"name":"S161Q","subjects":["s161q.a","s161q.a"],"storage":"memory"}"#),
+        ("overlap_star_literal", "S161R", br#"{"name":"S161R","subjects":["s161r.*","s161r.one"],"storage":"memory"}"#),
+        ("overlap_gt_literal", "S161S", br#"{"name":"S161S","subjects":["s161s.>","s161s.one"],"storage":"memory"}"#),
+        ("overlap_literal_first", "S161T", br#"{"name":"S161T","subjects":["s161t.one","s161t.*"],"storage":"memory"}"#),
+        ("capture_all_no_ack_false", "S161U", br#"{"name":"S161U","subjects":[">"],"storage":"memory"}"#),
+        ("capture_all_replicas", "S161V", br#"{"name":"S161V","subjects":[">"],"storage":"memory","no_ack":true,"num_replicas":2}"#),
+        ("js_reserved", "S161W", br#"{"name":"S161W","subjects":["$JS.API.>"],"storage":"memory"}"#),
+        ("jsc_reserved", "S161X", br#"{"name":"S161X","subjects":["$JSC.foo"],"storage":"memory"}"#),
+        ("nrg_reserved", "S161Y", br#"{"name":"S161Y","subjects":["$NRG.>"],"storage":"memory"}"#),
+        ("sys_reserved", "S161Z", br#"{"name":"S161Z","subjects":["$SYS.foo"],"storage":"memory"}"#),
+    ];
+    let mut event = serde_json::Map::new();
+    for (key, stream, payload) in probes {
+        event.insert(
+            key.to_owned(),
+            s161_raw_request(&client, &format!("$JS.API.STREAM.CREATE.{stream}"), payload).await,
+        );
+    }
+    for (key, stream) in [
+        ("info_default_missing", "S161A"),
+        ("info_default_null", "S161B"),
+        ("info_default_empty", "S161C"),
+        ("info_literal_ok", "S161D"),
+        ("info_wildcards_ok", "S161E"),
+        ("info_js_event", "S161F"),
+        ("info_sys_account", "S161G"),
+    ] {
+        event.insert(key.to_owned(), s161_stream_info(&client, stream).await);
+    }
+    vec![Value::Object(event)]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stream_config_subjects_match_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-stream-config-subjects-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S161 stream config subjects server");
+    let candidate_events = s161_stream_subjects_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    assert_eq!(candidate_events.len(), 1, "S161 event count");
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S161");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s161_stream_subjects_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        if let (Some(candidate_event), Some(reference_event)) = (
+            candidate_events.first().and_then(Value::as_object),
+            reference_events.first().and_then(Value::as_object),
+        ) {
+            for (key, candidate_value) in candidate_event {
+                let reference_value = reference_event.get(key);
+                if Some(candidate_value) != reference_value {
+                    let reference_description = reference_value
+                        .and_then(|value| value.get("error"))
+                        .and_then(|error| error.get("description"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("<no error>");
+                    let reference_code = reference_value
+                        .and_then(|value| value.get("error"))
+                        .and_then(|error| error.get("err_code"))
+                        .and_then(Value::as_i64)
+                        .unwrap_or(0);
+                    eprintln!(
+                        "S161 DIFF {key}: reference={reference_code} {reference_description}"
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate stream config subjects differ from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S161 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s80_slow_consumer_log_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let mut events = Vec::new();
     let slow_stream = s68_slow_client(tcp_port, "s80-slow").await;

@@ -4699,6 +4699,122 @@ fn js_validate_stream_create_config_fields(
     Ok(())
 }
 
+fn js_is_valid_subject(subject: &str) -> bool {
+    if subject.is_empty() {
+        return false;
+    }
+    let mut full_wildcard = false;
+    for token in subject.split('.') {
+        if token.is_empty() || full_wildcard {
+            return false;
+        }
+        if token.len() > 1 {
+            if token.contains(['\t', '\n', '\x0c', '\r', ' ']) {
+                return false;
+            }
+            continue;
+        }
+        match token.as_bytes()[0] {
+            b'>' => full_wildcard = true,
+            b' ' | b'\t' | b'\n' | b'\r' | 0x0c => return false,
+            _ => {}
+        }
+    }
+    true
+}
+
+fn js_subject_tokens(subject: &str) -> Vec<&str> {
+    subject.split('.').collect()
+}
+
+fn js_subject_wildcards(tokens: &[&str]) -> (bool, bool) {
+    let mut partial = false;
+    let mut full = false;
+    for token in tokens {
+        if *token == "*" {
+            partial = true;
+        } else if *token == ">" {
+            full = true;
+        }
+    }
+    (partial, full)
+}
+
+fn js_subject_tokens_match(left: &str, right: &str) -> bool {
+    if left.is_empty() || right.is_empty() {
+        return false;
+    }
+    left == right || left == "*" || right == "*" || left == ">" || right == ">"
+}
+
+fn js_subject_is_subset_match_tokens(tokens: &[&str], test: &[&str]) -> bool {
+    for (index, test_token) in test.iter().enumerate() {
+        let Some(token) = tokens.get(index) else {
+            return false;
+        };
+        if test_token.is_empty() {
+            return false;
+        }
+        if *test_token == ">" {
+            return true;
+        }
+        if token.is_empty() || *token == ">" {
+            return false;
+        }
+        if *token == "*" {
+            if *test_token != "*" {
+                return false;
+            }
+            continue;
+        }
+        if *test_token != "*" && token != test_token {
+            return false;
+        }
+    }
+    tokens.len() == test.len()
+}
+
+fn js_subject_is_subset_match(subject: &str, test: &str) -> bool {
+    js_subject_is_subset_match_tokens(&js_subject_tokens(subject), &js_subject_tokens(test))
+}
+
+fn js_subjects_collide(left: &str, right: &str) -> bool {
+    if left == right {
+        return true;
+    }
+    let left_tokens = js_subject_tokens(left);
+    let right_tokens = js_subject_tokens(right);
+    let (left_partial, left_full) = js_subject_wildcards(&left_tokens);
+    let (right_partial, right_full) = js_subject_wildcards(&right_tokens);
+    let left_literal = !(left_partial || left_full);
+    let right_literal = !(right_partial || right_full);
+    if left_literal && right_literal {
+        return left == right;
+    }
+    if left_literal && !right_literal {
+        return js_subject_is_subset_match_tokens(&left_tokens, &right_tokens);
+    }
+    if right_literal && !left_literal {
+        return js_subject_is_subset_match_tokens(&right_tokens, &left_tokens);
+    }
+    if !left_full && !right_full && left_tokens.len() != right_tokens.len() {
+        return false;
+    }
+    if left_tokens.len() != right_tokens.len()
+        && ((left_tokens.len() < right_tokens.len() && !left_full)
+            || (right_tokens.len() < left_tokens.len() && !right_full))
+    {
+        return false;
+    }
+    let stop = left_tokens.len().min(right_tokens.len());
+    for index in 0..stop {
+        if !js_subject_tokens_match(left_tokens[index], right_tokens[index]) {
+            return false;
+        }
+    }
+    true
+}
+
 fn js_parse_create(
     name: &str,
     payload: &[u8],
@@ -4762,7 +4878,7 @@ fn js_parse_create(
         .unwrap_or(false);
     config.remove("pedantic");
     js_validate_stream_create_config_fields(kind, &mut config, raw_request.as_ref())?;
-    let subjects: Vec<String> = config
+    let mut subjects: Vec<String> = config
         .get("subjects")
         .and_then(Value::as_array)
         .map(|values| {
@@ -4774,12 +4890,79 @@ fn js_parse_create(
         })
         .unwrap_or_default();
     if subjects.is_empty() {
-        return Err(js_error(
-            kind,
-            400,
-            10003,
-            "subjects must be specified for streams",
-        ));
+        subjects.push(name.to_owned());
+        config.insert("subjects".to_owned(), serde_json::json!([name]));
+    } else {
+        let no_ack = config
+            .get("no_ack")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let replicas = config
+            .get("num_replicas")
+            .and_then(Value::as_i64)
+            .unwrap_or(0);
+        let mut seen: std::collections::HashSet<&str> = std::collections::HashSet::new();
+        for (index, subject) in subjects.iter().enumerate() {
+            if !js_is_valid_subject(subject) {
+                return Err(js_error(kind, 500, 10052, "invalid subject"));
+            }
+            if seen.contains(subject.as_str()) {
+                return Err(js_error(kind, 500, 10052, "duplicate subjects detected"));
+            }
+            if subject == ">" {
+                if !no_ack {
+                    return Err(js_error(
+                        kind,
+                        500,
+                        10052,
+                        "capturing all subjects requires no-ack to be true",
+                    ));
+                }
+                if replicas != 1 && replicas != 0 {
+                    return Err(js_error(
+                        kind,
+                        500,
+                        10052,
+                        "capturing all subjects requires replicas of 1",
+                    ));
+                }
+            }
+            if !no_ack {
+                for namespace in ["$JS.>", "$JSC.>", "$NRG.>"] {
+                    if js_subjects_collide(subject, namespace)
+                        && !js_subject_is_subset_match(subject, "$JS.EVENT.>")
+                    {
+                        return Err(js_error(
+                            kind,
+                            500,
+                            10052,
+                            "subjects that overlap with jetstream api require no-ack to be true",
+                        ));
+                    }
+                }
+                if js_subjects_collide(subject, "$SYS.>")
+                    && !js_subject_is_subset_match(subject, "$SYS.ACCOUNT.>")
+                {
+                    return Err(js_error(
+                        kind,
+                        500,
+                        10052,
+                        "subjects that overlap with system api require no-ack to be true",
+                    ));
+                }
+            }
+            for later in &subjects[index + 1..] {
+                if js_subjects_collide(later, subject) {
+                    return Err(js_error(
+                        kind,
+                        500,
+                        10052,
+                        &format!("subject {subject:?} overlaps with {later:?}"),
+                    ));
+                }
+            }
+            seen.insert(subject.as_str());
+        }
     }
     let storage = config
         .get("storage")
@@ -10723,6 +10906,21 @@ fn handle_js_api(
                 400,
                 10058,
                 "stream name already in use",
+            ));
+        }
+        let overlaps_existing = state.js_streams.values().any(|stream| {
+            stream.subjects.iter().any(|existing| {
+                subjects
+                    .iter()
+                    .any(|subject| js_subjects_collide(subject, existing))
+            })
+        });
+        if overlaps_existing {
+            return Some(js_error(
+                "stream_create_response",
+                400,
+                10065,
+                "subjects overlap with an existing stream",
             ));
         }
         let now = js_now();

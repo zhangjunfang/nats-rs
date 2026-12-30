@@ -2,9 +2,9 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.523.0）
+## 已验证基线（v0.524.0）
 
-- Rust 测试 **567** 通过；参考差分 **403** 测试 / **1049** normalized events；官方 async-nats harness **400** 个，S40–S325、S47–S160（另含 3 个 raw/进程 harness）。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
+- Rust 测试 **568** 通过；参考差分 **404** 测试 / **1050** normalized events；官方 async-nats harness **401** 个，S40–S325、S47–S161（另含 3 个 raw/进程 harness）。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
 - **v0.517.1 测试稳定性补丁（S66）**：S66 connz 关闭记录场景在关闭 alice 前显式 `alice_main/_alice_extra/_alice_queue.unsubscribe().await` 并 `alice.flush().await`，避免 UNSUB 与 close 竞态导致 closed 记录 `s66-alice` 的 `subscriptions` 偶发 3 与官方 0 的差异（v0.517.0 main run 52817062835 失败、tag run 52817072294 成功）；生产代码、事件内容与计数（561/397/1043、154 场景/770 图）不变；S66 定向连续 5 次通过；证据 `artifacts/verification/v0.517.1/native-windows/`。
 - **v0.508.1 测试稳定性补丁（S79）**：S79 场景原以 drop(sub_b) 尽力 UNSUB 后立即关闭 client_b，closed 记录中 s79-b 的 subscriptions 出现 0/null 与 1/["s79.b"] 差异（v0.508.0 main run 52745450495 失败，tag run 52745462431 成功）；改为显式 `sub_b.unsubscribe().await` + `client_b.flush().await` 再关闭；生产代码、事件内容与计数（551/387/1033、145 场景/725 图）不变，S79 定向连续 3 次通过。
 - **v0.506.1 测试稳定性补丁（S137）**：`tests/websocket.rs` 新增 `s137_wait_ok_settled`，在记录 S137 `ok_info` 前以 10s 预算/20ms 间隔轮询 CONSUMER.INFO 直到最终状态；v0.506.0 tag run 52731448650 的 `pull_request_limits_match_reference_nats_server` 失败中 reference `ok_info` 为 `ack_floor=0/num_ack_pending=2/delivered=2`，候选已 `ack_floor=2/num_ack_pending=0`；main run 52731440947 成功；生产代码、事件内容与计数（549/385/1031、143 场景/715 图）不变。
@@ -13,7 +13,7 @@
 - **v0.500.1 测试稳定性补丁**：connect_with_timeout（参考/候选进程启动或重启后的 TCP 端口就绪等待）由 8s 扩大到 30s，覆盖文件存储重启在负载较高的 Windows runner 上恢复较慢的情况（v0.500.0 main run 52679104649 的 S223 失败 port 49397 did not become ready: connection timed out）；生产代码、事件内容与计数（541/379/1025、137 场景/685 图）不变。
 - v0.446.1 仅修正 S81 官方差分测试对运行时 `/varz.cpu` 的精确比较，改为 `cpu_is_number` 类型比较；生产代码、事件内容与计数不变。
 - 官方 reference 固定 nats-server v2.15.4 Windows 原生 exe，SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`。
-- 原生 Windows 干净证据在 `artifacts/verification/v0.523.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s172-runtime`；无 WSL/Kiri）。
+- 原生 Windows 干净证据在 `artifacts/verification/v0.524.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s173-runtime`；无 WSL/Kiri）。
 - **v0.483.1 测试稳定性补丁（S120/S110）**：S120 初始消息发布间增加 100ms 间隔，保证 Windows 时间戳严格递增；S110 stream_info 测试等待官方 JetStream publish ack 后再 delete seq2；生产代码、事件内容与计数不变；v0.483.0 tag CI 失败原因即这两处托管 runner 时序。
 - **v0.462.1 测试稳定性补丁（S43）**：`run_s43_suite` 在两次 `raw.ack` 后调用 `wait_s43_ack_state` 轮询 `/jsz?consumers=1`，等待 `ack_floor` 1/1 与 2/2、`num_ack_pending=0`、`num_pending` 1/0 后再记录正式 observed event，消除 ACK 处理与 `/jsz` 快照竞态；生产代码/事件/计数不变，S43 定向官方差分连续 10 次通过。
 - **v0.458.1 测试稳定性补丁（S65）**：`closed_connz_raw_ring2` 读取 PONG 后 `shutdown()` 写半部发送 FIN、读取至服务端 EOF 后再 drop，避免 Windows 在未读接收数据时产生 RST 造成的关闭原因抖动；生产代码/事件/计数不变，S65 定向官方差分连续 10 次通过。
@@ -24,6 +24,12 @@
 
 - v0.435.1 仅扩大既有 `allow_responses_permissions_match_reference_nats_server` 差分的 request_timeout、订阅/发布违规事件和观察等待窗口，事件内容与生产代码不变，用于消除托管 runner 时序抖动；能力边界与 S70 相同。
 
+### 里程碑（S161，JetStream Stream 默认 subjects 与校验）
+
+- **目标**：补齐 `subjects` 缺失/null/空数组时默认 `[stream name]`；对齐 `checkStreamCfg` 的 `IsValidSubject`、重复/成对 `SubjectsCollide`、保留命名空间（`$JS.>`/`$JSC.>`/`$NRG.>`/`$SYS.>` 与 `$JS.EVENT.>`/`$SYS.ACCOUNT.>` 例外）、`>` 捕获全部的 no_ack/replicas 规则，以及 `addStream` 对已有 stream subjects 的 10065 重叠检查。
+- **实现**：新增 `js_is_valid_subject`、`js_subject_tokens`、`js_subject_wildcards`、`js_subject_tokens_match`、`js_subject_is_subset_match_tokens`、`js_subject_is_subset_match`、`js_subjects_collide`；`js_parse_create` 在 subjects 为空时默认 `[name]` 并写入 config，非空时按上游顺序执行合法性（500/10052 `invalid subject`）、seen 重复、`>` 规则（no-ack 必需；replicas 归一化后必须 1）、保留命名空间（`subjects that overlap with jetstream api/system api require no-ack to be true`）与后续成对碰撞（`subject %q overlaps with %q`，因此精确重复先报告 overlap）；`STREAM.CREATE` handler 在 10058 后检查已有 `state.js_streams` 的 subjects，碰撞返回 400/10065 `subjects overlap with an existing stream`。
+- **验证**：新增 websocket `stream_config_subjects_match_reference_nats_server`（S161，26 个 raw STREAM.CREATE：7 成功 + 19 错误；7 个 STREAM.INFO 投影），1 个 normalized event 与官方一致；lib 78、WebSocket 128、总 Rust 568、ref 404/1050（official async-nats 401 + raw3）、161 场景/805 图。
+- **边界**：仅 memory stream、单机、单账户 `$G`、raw CREATE/INFO、默认 strict；未验证 `subjects` 数组 null 元素、`>`/`$SYS.>`/`$JS.>` 在 no_ack=true 下的独立成功创建（本矩阵中 `>` 与 `$SYS.>` 被已有 stream 10065 拦截）、subject_transform/republish/source 的 subject 规则、mirror/sources 的默认与 10065、stream name 长度/非法资产名、UPDATE 重叠检查、非严格、typed async-nats、file/cluster、多账户/tier、慢消费者；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ### 里程碑（S160，JetStream StreamConfig metadata 与 consumer_limits 嵌套解码）
 
 - **目标**：对齐 `StreamConfigRequest` 的 `metadata`（`map[string]string`）与 `consumer_limits`（`StreamConsumerLimits`：`inactive_threshold` time.Duration、`max_ack_pending` int）的 Go 类型错误路径/文案、严格模式嵌套未知键与 null/零值 INFO 投影。

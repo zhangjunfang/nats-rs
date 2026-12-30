@@ -1,9 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-30（Asia/Shanghai）
-评估基线：`nats-rs v0.523.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.524.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
 
+## v0.524.0 状态更新：JetStream Stream 默认 subjects 与校验（S161）
+
+- **实现**：`js_parse_create` 在 `subjects` 缺失/null/[] 时默认 `[stream name]` 并写入 config（修复此前自定义 400/10003）；非空时按上游顺序执行 `IsValidSubject`（500/10052 `invalid subject`）、seen 重复、`>` 捕获全部的 no-ack/replicas 规则、`$JS.>`/`$JSC.>`/`$NRG.>`/`$SYS.>` 保留命名空间（`$JS.EVENT.>`/`$SYS.ACCOUNT.>` 例外）与后续成对 `SubjectsCollide`（`subject %q overlaps with %q`，精确重复先触发 overlap）。新增 `js_is_valid_subject`/`js_subjects_collide` 等 helper；`STREAM.CREATE` handler 在 10058 后检查已有 stream subjects 碰撞返回 400/10065 `subjects overlap with an existing stream`。
+- **验证**：新增 websocket 官方差分 `stream_config_subjects_match_reference_nats_server`（S161，26 个 raw STREAM.CREATE：7 成功 + 19 错误；7 个 STREAM.INFO 投影），1 event 与官方一致。lib 78、WebSocket 128、总 Rust 568、参考差分 404/1050（official async-nats 401 + raw3）、161 场景/805 图。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.524.0`（4,513,280 字节）。
+- **仍未达到 1.0**：仅 memory stream、单机、单账户 `$G`、raw STREAM.CREATE/INFO、默认 strict；未验证 subjects 数组 null 元素、`>`/`$SYS.>`/`$JS.>` 在 no_ack=true 下的独立成功创建、subject_transform/republish/source、mirror/sources、UPDATE、typed async-nats、file/集群；其余缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ## v0.523.0 状态更新：JetStream StreamConfig metadata 与 consumer_limits 嵌套解码（S160）
 
 - **实现**：`js_validate_stream_create_config_fields` 末尾新增 `metadata`（`map[string]string`）校验：非对象 → 400/10025 `Go struct field StreamConfigRequest.metadata of type map[string]string`；map 值非字符串非 null → `metadata.<key> of type string`；null 值按 Go 零值归一化为 `""`。新增 `consumer_limits`（`StreamConsumerLimits`）校验：非对象 → `... consumer_limits of type server.StreamConsumerLimits`；子字段 kind/数值转换错误 → `StreamConfigRequest.consumer_limits.<field> of type time.Duration|int`（数值带原始字面量）；null/0 子字段删除以匹配 omitempty，非零含负数保留，非严格未知键删除。`js_stream_create_unknown_field` 扩展 strict 下 `consumer_limits` 嵌套未知键（10025 `invalid JSON: json: unknown field "<key>"`）。

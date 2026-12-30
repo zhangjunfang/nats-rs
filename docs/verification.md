@@ -3,6 +3,14 @@
 验证日期：2026-12-30（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.524.0（JetStream Stream 默认 subjects 与校验，S161）
+
+- 代码：`js_parse_create` 在 subjects 缺失/null/[] 时默认 `[name]`；非空时执行 IsValidSubject、seen 重复、`>` 的 no-ack/replicas、保留命名空间（$JS.>/$JSC.>/$NRG.>/$SYS.> 与 $JS.EVENT.>/$SYS.ACCOUNT.> 例外）及成对 SubjectsCollide；新增 js_is_valid_subject/js_subjects_collide 等 token 级 helper；STREAM.CREATE handler 在 10058 后检查已有 stream subjects 碰撞返回 400/10065。
+- 测试：新增 websocket 官方差分 `stream_config_subjects_match_reference_nats_server`（S161，26 个 raw STREAM.CREATE：7 成功 + 19 错误；7 个 STREAM.INFO 投影），1 个 normalized event 与官方一致。
+- 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s173-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
+- 结果：库单元 78、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 128、main 0；总 **568 passed / 0 failed**；参考差分 **404 passed / 0 failed，1050 normalized events**（official async-nats 401 + raw3，S40–S325、S47–S161）。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.524.0`（4,513,280 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 边界：仅 memory stream、单机、单账户 `$G`、raw STREAM.CREATE/INFO、默认 strict；未验证 subjects 数组 null 元素、`>`/`$SYS.>`/`$JS.>` 在 no_ack=true 下的独立成功创建、subject_transform/republish/source、mirror/sources、UPDATE、typed async-nats、file/集群；其余 JetStream 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ## v0.523.0（JetStream StreamConfig metadata 与 consumer_limits 嵌套解码，S160）
 
 - 代码：`js_validate_stream_create_config_fields` 末尾新增 metadata（map[string]string）与 consumer_limits（StreamConsumerLimits：inactive_threshold time.Duration、max_ack_pending int）校验与归一化；`js_stream_create_unknown_field` 扩展 strict 下 consumer_limits 嵌套未知键。metadata null 值→空串；consumer_limits null/0 子字段删除（omitempty）、负值保留、非严格未知键删除；错误文案含 Go 类型与 map key / consumer_limits.field 路径。
