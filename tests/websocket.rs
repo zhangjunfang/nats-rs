@@ -22902,6 +22902,479 @@ async fn ack_flow_control_window_trigger_and_headers_match_reference_nats_server
     let _ = std::fs::remove_dir_all(&root);
 }
 
+async fn s131_raw_consumer_request(
+    client: &async_nats::Client,
+    stream: &str,
+    name: &str,
+    config: Value,
+    action: Option<&str>,
+) -> Value {
+    let mut payload = json!({"stream_name": stream, "config": config});
+    if let Some(action) = action {
+        payload["action"] = json!(action);
+    }
+    let response = client
+        .request(
+            format!("$JS.API.CONSUMER.CREATE.{stream}.{name}"),
+            Bytes::from(payload.to_string()),
+        )
+        .await
+        .expect("official async-nats S131 raw consumer request");
+    let value: Value = serde_json::from_slice(&response.payload)
+        .expect("official async-nats S131 raw consumer response JSON");
+    json!({
+        "type": value["type"],
+        "error": value["error"],
+        "error_present": value.get("error").is_some(),
+    })
+}
+
+async fn s131_workqueue_validation_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let _ = monitor_port;
+    let client = async_nats::ConnectOptions::new()
+        .name("s131-workqueue-validation")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S131 client connects");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let _ = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "S131".to_owned(),
+            subjects: vec!["s131.>".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            retention: async_nats::jetstream::stream::RetentionPolicy::WorkQueue,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S131 create workqueue stream");
+    let _ = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "S131F".to_owned(),
+            subjects: vec!["s131f.>".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            retention: async_nats::jetstream::stream::RetentionPolicy::WorkQueue,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S131 create filtered workqueue stream");
+
+    let none_push = s131_raw_consumer_request(
+        &client,
+        "S131",
+        "NONEPUSH",
+        json!({
+            "durable_name": "NONEPUSH",
+            "deliver_subject": "s131n",
+            "ack_policy": "none",
+            "deliver_policy": "all",
+        }),
+        None,
+    )
+    .await;
+    let all_push = s131_raw_consumer_request(
+        &client,
+        "S131",
+        "ALLPUSH",
+        json!({
+            "durable_name": "ALLPUSH",
+            "deliver_subject": "s131a",
+            "ack_policy": "all",
+            "deliver_policy": "all",
+        }),
+        None,
+    )
+    .await;
+    let none_push_maxack = s131_raw_consumer_request(
+        &client,
+        "S131",
+        "NONEMAX",
+        json!({
+            "durable_name": "NONEMAX",
+            "deliver_subject": "s131m",
+            "ack_policy": "none",
+            "max_ack_pending": 5,
+            "deliver_policy": "all",
+        }),
+        None,
+    )
+    .await;
+    let pull_none = s131_raw_consumer_request(
+        &client,
+        "S131",
+        "PULLNONE",
+        json!({
+            "durable_name": "PULLNONE",
+            "ack_policy": "none",
+            "deliver_policy": "all",
+        }),
+        None,
+    )
+    .await;
+    let deliver_last = s131_raw_consumer_request(
+        &client,
+        "S131",
+        "LAST",
+        json!({
+            "durable_name": "LAST",
+            "deliver_subject": "s131l",
+            "ack_policy": "explicit",
+            "deliver_policy": "last",
+        }),
+        None,
+    )
+    .await;
+    let deliver_new = s131_raw_consumer_request(
+        &client,
+        "S131",
+        "NEW",
+        json!({
+            "durable_name": "NEW",
+            "deliver_subject": "s131w",
+            "ack_policy": "explicit",
+            "deliver_policy": "new",
+        }),
+        None,
+    )
+    .await;
+    let deliver_by_start = s131_raw_consumer_request(
+        &client,
+        "S131",
+        "START",
+        json!({
+            "durable_name": "START",
+            "deliver_subject": "s131s",
+            "ack_policy": "explicit",
+            "deliver_policy": "by_start_sequence",
+            "opt_start_seq": 1,
+        }),
+        None,
+    )
+    .await;
+    let base_ok = s131_raw_consumer_request(
+        &client,
+        "S131",
+        "BASE",
+        json!({
+            "durable_name": "BASE",
+            "deliver_subject": "s131ok",
+            "ack_policy": "explicit",
+            "deliver_policy": "all",
+        }),
+        None,
+    )
+    .await;
+    let second_unfiltered = s131_raw_consumer_request(
+        &client,
+        "S131",
+        "SECOND",
+        json!({
+            "durable_name": "SECOND",
+            "deliver_subject": "s131b",
+            "ack_policy": "explicit",
+            "deliver_policy": "all",
+        }),
+        None,
+    )
+    .await;
+    let filtered_after_unfiltered = s131_raw_consumer_request(
+        &client,
+        "S131",
+        "FILTERED",
+        json!({
+            "durable_name": "FILTERED",
+            "deliver_subject": "s131c",
+            "ack_policy": "explicit",
+            "deliver_policy": "all",
+            "filter_subject": "s131.a",
+        }),
+        None,
+    )
+    .await;
+
+    let fa_ok = s131_raw_consumer_request(
+        &client,
+        "S131F",
+        "FA",
+        json!({
+            "durable_name": "FA",
+            "deliver_subject": "s131fda",
+            "ack_policy": "explicit",
+            "deliver_policy": "all",
+            "filter_subject": "s131f.a",
+        }),
+        None,
+    )
+    .await;
+    let fb_ok = s131_raw_consumer_request(
+        &client,
+        "S131F",
+        "FB",
+        json!({
+            "durable_name": "FB",
+            "deliver_subject": "s131fdb",
+            "ack_policy": "explicit",
+            "deliver_policy": "all",
+            "filter_subject": "s131f.b",
+        }),
+        None,
+    )
+    .await;
+    let overlap = s131_raw_consumer_request(
+        &client,
+        "S131F",
+        "FOVER",
+        json!({
+            "durable_name": "FOVER",
+            "deliver_subject": "s131fdo",
+            "ack_policy": "explicit",
+            "deliver_policy": "all",
+            "filter_subject": "s131f.>",
+        }),
+        None,
+    )
+    .await;
+    let unfiltered_after_filtered = s131_raw_consumer_request(
+        &client,
+        "S131F",
+        "FUNFILTERED",
+        json!({
+            "durable_name": "FUNFILTERED",
+            "deliver_subject": "s131fdu",
+            "ack_policy": "explicit",
+            "deliver_policy": "all",
+        }),
+        None,
+    )
+    .await;
+    let update_overlap = s131_raw_consumer_request(
+        &client,
+        "S131F",
+        "FA",
+        json!({
+            "durable_name": "FA",
+            "deliver_subject": "s131fda",
+            "ack_policy": "explicit",
+            "deliver_policy": "all",
+            "filter_subject": "s131f.>",
+        }),
+        Some("update"),
+    )
+    .await;
+    let update_unfiltered = s131_raw_consumer_request(
+        &client,
+        "S131F",
+        "FA",
+        json!({
+            "durable_name": "FA",
+            "deliver_subject": "s131fda",
+            "ack_policy": "explicit",
+            "deliver_policy": "all",
+        }),
+        Some("update"),
+    )
+    .await;
+    let update_disjoint = s131_raw_consumer_request(
+        &client,
+        "S131F",
+        "FA",
+        json!({
+            "durable_name": "FA",
+            "deliver_subject": "s131fda",
+            "ack_policy": "explicit",
+            "deliver_policy": "all",
+            "filter_subject": "s131f.c",
+        }),
+        Some("update"),
+    )
+    .await;
+
+    vec![json!({
+        "none_push": none_push,
+        "all_push": all_push,
+        "none_push_maxack": none_push_maxack,
+        "pull_none": pull_none,
+        "deliver_last": deliver_last,
+        "deliver_new": deliver_new,
+        "deliver_by_start": deliver_by_start,
+        "base_ok": base_ok,
+        "second_unfiltered": second_unfiltered,
+        "filtered_after_unfiltered": filtered_after_unfiltered,
+        "fa_ok": fa_ok,
+        "fb_ok": fb_ok,
+        "overlap": overlap,
+        "unfiltered_after_filtered": unfiltered_after_filtered,
+        "update_overlap": update_overlap,
+        "update_unfiltered": update_unfiltered,
+        "update_disjoint": update_disjoint,
+    })]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn workqueue_consumer_validation_matches_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-workqueue-validation-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S131 workqueue validation server");
+    let candidate_events = s131_workqueue_validation_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    assert_eq!(candidate_events.len(), 1, "S131 event count");
+    let event = &candidate_events[0];
+    for (field, err_code, description) in [
+        ("none_push", 10098, "workqueue stream requires explicit ack"),
+        ("all_push", 10098, "workqueue stream requires explicit ack"),
+        (
+            "none_push_maxack",
+            10082,
+            "consumer requires ack policy for max ack pending",
+        ),
+        (
+            "pull_none",
+            10084,
+            "consumer in pull mode requires explicit ack policy on workqueue stream",
+        ),
+        (
+            "deliver_last",
+            10101,
+            "consumer must be deliver all on workqueue stream",
+        ),
+        (
+            "deliver_new",
+            10101,
+            "consumer must be deliver all on workqueue stream",
+        ),
+        (
+            "deliver_by_start",
+            10101,
+            "consumer must be deliver all on workqueue stream",
+        ),
+        (
+            "second_unfiltered",
+            10099,
+            "multiple non-filtered consumers not allowed on workqueue stream",
+        ),
+        (
+            "filtered_after_unfiltered",
+            10100,
+            "filtered consumer not unique on workqueue stream",
+        ),
+        (
+            "overlap",
+            10100,
+            "filtered consumer not unique on workqueue stream",
+        ),
+        (
+            "unfiltered_after_filtered",
+            10099,
+            "multiple non-filtered consumers not allowed on workqueue stream",
+        ),
+        (
+            "update_overlap",
+            10100,
+            "filtered consumer not unique on workqueue stream",
+        ),
+        (
+            "update_unfiltered",
+            10099,
+            "multiple non-filtered consumers not allowed on workqueue stream",
+        ),
+    ] {
+        assert_eq!(
+            event[field]["error"]["code"],
+            json!(400),
+            "S131 {field} error code"
+        );
+        assert_eq!(
+            event[field]["error"]["err_code"],
+            json!(err_code),
+            "S131 {field} err_code"
+        );
+        assert_eq!(
+            event[field]["error"]["description"],
+            json!(description),
+            "S131 {field} description"
+        );
+        assert_eq!(event[field]["error_present"], json!(true), "S131 {field}");
+    }
+    for field in ["base_ok", "fa_ok", "fb_ok", "update_disjoint"] {
+        assert_eq!(event[field]["error_present"], json!(false), "S131 {field}");
+    }
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S131");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s131_workqueue_validation_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate workqueue consumer validation differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S131 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s80_slow_consumer_log_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let mut events = Vec::new();
     let slow_stream = s68_slow_client(tcp_port, "s80-slow").await;

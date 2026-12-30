@@ -3,6 +3,15 @@
 验证日期：2026-12-30（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.494.0（JetStream WorkQueue consumer 校验，S131）
+
+- 代码：`handle_js_api` 创建路径：push+ack none+max_ack_pending>0 → 10082；WorkQueue 下 pull+ack none → 10084、ack_policy 非 explicit/flow_control → 10098、deliver_policy≠all → 10101、已有消费者时新消费者无过滤 → 10099、任一既有消费者无过滤或过滤相交 → 10100；更新路径：无过滤且 consumers.len()>1 → 10099、其他消费者无过滤或过滤相交 → 10100。
+- 测试：新增 websocket 官方差分 `workqueue_consumer_validation_matches_reference_nats_server`（S131/S131F memory WorkQueue stream，原始 API 17 个创建/更新场景，覆盖 10082/10084/10098/10101/10099/10100 与 4 个成功场景；1 event 与官方一致）。
+- 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s136-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
+- 结果：库单元 76、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 97、main 0；总 **535 passed / 0 failed**；参考差分 **373 passed / 0 failed，1019 normalized events**（official async-nats 370 + raw3，S40–S325、S47–S131）。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.494.0`（4,427,264 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 边界：仅 WorkQueue stream（memory）、非 Direct/Sourcing、创建与更新校验 10082/10084/10098/10101/10099/10100；未验证 Direct/Sourcing consumer、sourcing consumers、max_consumers 限额、账户/流 consumer limits、rate limit 等其他通用校验、不同 action 组合、pedantic 交互、file store、集群；未覆盖 pause/inactive/missed heartbeat/重连/priority/动态更新与重载/删除 reset 定时器/flow control 窗口/rate limit/sample/集群/leaf/gateway/API 412/多账户/tier/mirror/source/域切换/并发；其余缺口未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.493.0（JetStream ack_policy=flow_control 窗口半满触发 FC 与响应头 AckAll，S130）
 
 - 代码：生产代码沿用 v0.492.0；验证初始 2MB 窗口下 `pbytes > maxpb/2` 触发 FC、响应后窗口翻倍/`pbytes-=fcsz`/清 fcid、响应头 AckAll、心跳尾批 FC 的组合。

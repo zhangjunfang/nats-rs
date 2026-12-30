@@ -9752,16 +9752,25 @@ fn handle_js_api(
                 };
                 if stream.config.get("retention").and_then(Value::as_str) == Some("workqueue") {
                     let new_filters = js_consumer_filter_subjects(&config);
+                    if new_filters.is_empty() && stream.consumers.len() > 1 {
+                        return Some(js_error(
+                            "consumer_create_response",
+                            400,
+                            10099,
+                            "multiple non-filtered consumers not allowed on workqueue stream",
+                        ));
+                    }
                     let overlaps_other = stream
                         .consumers
                         .iter()
                         .filter(|(name, _)| name.as_str() != consumer_name)
                         .any(|(_, existing)| {
-                            existing.filter_subjects.iter().any(|existing_filter| {
-                                new_filters.iter().any(|new_filter| {
-                                    js_filters_overlap(existing_filter, new_filter)
+                            existing.filter_subjects.is_empty()
+                                || existing.filter_subjects.iter().any(|existing_filter| {
+                                    new_filters.iter().any(|new_filter| {
+                                        js_filters_overlap(existing_filter, new_filter)
+                                    })
                                 })
-                            })
                         });
                     if overlaps_other {
                         return Some(js_error(
@@ -9893,22 +9902,85 @@ fn handle_js_api(
                 "maximum consumers limit reached",
             ));
         }
+        let config_is_push = config
+            .get("deliver_subject")
+            .and_then(Value::as_str)
+            .is_some_and(|subject| !subject.is_empty());
+        if config_is_push
+            && config.get("ack_policy").and_then(Value::as_str) == Some("none")
+            && config
+                .get("max_ack_pending")
+                .and_then(Value::as_i64)
+                .unwrap_or(0)
+                > 0
+        {
+            return Some(js_error(
+                "consumer_create_response",
+                400,
+                10082,
+                "consumer requires ack policy for max ack pending",
+            ));
+        }
         if stream.config.get("retention").and_then(Value::as_str) == Some("workqueue") {
-            let new_filters = js_consumer_filter_subjects(&config);
-            let overlaps_existing = stream.consumers.values().any(|existing| {
-                existing.filter_subjects.iter().any(|existing_filter| {
-                    new_filters
-                        .iter()
-                        .any(|new_filter| js_filters_overlap(existing_filter, new_filter))
-                })
-            });
-            if overlaps_existing {
+            let ack_policy = config
+                .get("ack_policy")
+                .and_then(Value::as_str)
+                .unwrap_or("explicit");
+            if !config_is_push && ack_policy == "none" {
                 return Some(js_error(
                     "consumer_create_response",
                     400,
-                    10100,
-                    "filtered consumer not unique on workqueue stream",
+                    10084,
+                    "consumer in pull mode requires explicit ack policy on workqueue stream",
                 ));
+            }
+            if ack_policy != "explicit" && ack_policy != "flow_control" {
+                return Some(js_error(
+                    "consumer_create_response",
+                    400,
+                    10098,
+                    "workqueue stream requires explicit ack",
+                ));
+            }
+            if config
+                .get("deliver_policy")
+                .and_then(Value::as_str)
+                .unwrap_or("all")
+                != "all"
+            {
+                return Some(js_error(
+                    "consumer_create_response",
+                    400,
+                    10101,
+                    "consumer must be deliver all on workqueue stream",
+                ));
+            }
+            if !stream.consumers.is_empty() {
+                let new_filters = js_consumer_filter_subjects(&config);
+                if new_filters.is_empty() {
+                    return Some(js_error(
+                        "consumer_create_response",
+                        400,
+                        10099,
+                        "multiple non-filtered consumers not allowed on workqueue stream",
+                    ));
+                }
+                let overlaps_existing = stream.consumers.values().any(|existing| {
+                    existing.filter_subjects.is_empty()
+                        || existing.filter_subjects.iter().any(|existing_filter| {
+                            new_filters
+                                .iter()
+                                .any(|new_filter| js_filters_overlap(existing_filter, new_filter))
+                        })
+                });
+                if overlaps_existing {
+                    return Some(js_error(
+                        "consumer_create_response",
+                        400,
+                        10100,
+                        "filtered consumer not unique on workqueue stream",
+                    ));
+                }
             }
         }
         if config

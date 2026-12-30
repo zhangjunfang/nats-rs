@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.494.0] - 2026-12-30
+
+- **JetStream WorkQueue consumer 校验（S131）**：`handle_js_api` 创建路径新增：push+ack none+max_ack_pending>0 → 10082（先于 WorkQueue 检查）；WorkQueue 下 pull+ack none → 10084、ack_policy 非 explicit/flow_control → 10098、deliver_policy≠all → 10101、已有消费者时新消费者无过滤 → 10099、任一既有消费者无过滤或过滤相交 → 10100；更新路径：无过滤且 `stream.consumers.len()>1` → 10099、其他消费者无过滤或过滤相交 → 10100。修正此前空过滤未按匹配全部处理与未检测既有无过滤消费者重叠的缺失（上游 `partitionUnique` 对 `subjf==nil` 返回不唯一）。
+- **验证**：新增 websocket 官方差分 `workqueue_consumer_validation_matches_reference_nats_server`：官方 async-nats 创建 memory WorkQueue stream `S131` 与 `S131F`；原始 API 17 个创建/更新场景：NONEPUSH/ALLPUSH→10098、NONEMAX→10082、PULLNONE→10084、LAST/NEW/START→10101、BASE 成功、SECOND→10099、FILTERED（既有 BASE 无过滤）→10100；FA/FB 成功、FOVER→10100、FUNFILTERED→10099、更新 FA 为 s131f.>→10100、更新为无过滤→10099、更新为 s131f.c→成功；所有错误 `code=400`、`err_code`、`description` 与官方一致，成功响应无 error；**1 个 normalized event** 与官方一致。lib 保持 76、WebSocket 96→97、总 Rust **535 passed / 0 failed**；参考差分 **373 passed / 0 failed，1019 normalized events**（official async-nats 370 + raw3，S40–S325、S47–S131）；131 场景 / 655 图。证据 `artifacts/verification/v0.494.0/native-windows/`。本机 fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.494.0`（4,427,264 字节）。
+- **边界**：仅 WorkQueue stream（memory）、非 Direct/Sourcing、创建与更新校验 10082/10084/10098/10101/10099/10100；未验证 Direct/Sourcing consumer、sourcing consumers、max_consumers 限额、账户/流 consumer limits、rate limit 等其他通用校验、不同 action 组合、pedantic 交互、file store、集群；未覆盖 pause/inactive、missed heartbeat/重连、priority、动态更新与重载、删除 reset 定时器、flow control 窗口、rate limit/sample、集群/leaf/gateway/API 412、多账户/tier、mirror/source、域切换、并发；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.493.0] - 2026-12-30
 
 - **JetStream ack_policy=flow_control 窗口半满触发 FC 与响应头 AckAll（S130）**：生产代码沿用 v0.492.0；补齐 `ack_policy=flow_control` 下由 `needFlowControl` 窗口半满路径触发的 FC 与响应头 AckAll 组合验证。上游 `needFlowControl`：初始 `maxpb=2MB`、`pblimit=32MB`，fcid 空且 `pbytes > maxpb/2` 时发送 FC；`processFlowControl` 响应时 `maxpb=min(maxpb*2,pblimit)`、`pbytes-=fcsz`、清 fcid/fcsz，并对 AckFlowControl 按响应头 AckAll；交付循环在 `pbytes > maxpb` 时停滞；心跳后 pending>0 且 fcid 空时发送尾批 FC。

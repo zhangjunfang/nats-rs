@@ -1,8 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-30（Asia/Shanghai）
-评估基线：`nats-rs v0.493.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.494.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.494.0 状态更新：JetStream WorkQueue consumer 校验（S131）
+
+- **实现**：`handle_js_api` 创建路径新增：push+ack none+max_ack_pending>0 → 10082（先于 WorkQueue 检查）；WorkQueue 下 pull+ack none → 10084、ack_policy 非 explicit/flow_control → 10098、deliver_policy≠all → 10101、已有消费者时新消费者无过滤 → 10099、任一既有消费者无过滤或过滤相交 → 10100；更新路径：无过滤且 consumers.len()>1 → 10099、其他消费者无过滤或过滤相交 → 10100。修正此前空过滤未视为匹配全部、未检测既有无过滤消费者重叠的缺失。
+- **验证**：新增 websocket 官方差分 `workqueue_consumer_validation_matches_reference_nats_server`（S131/S131F memory WorkQueue stream，原始 API 17 个创建/更新场景：NONEPUSH/ALLPUSH→10098、NONEMAX→10082、PULLNONE→10084、LAST/NEW/START→10101、BASE 成功、SECOND→10099、FILTERED→10100；FA/FB 成功、FOVER→10100、FUNFILTERED→10099、更新 FA 为 s131f.>→10100、无过滤→10099、s131f.c→成功；所有错误 code=400/err_code/description 与官方一致；1 event 与官方一致）；lib 76、WebSocket 96→97、总 535、ref 373/1019（official 370 + raw3）、131 场景/655 图。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.494.0`（4,427,264 字节）。
+- **仍未达到 1.0**：仅 WorkQueue stream（memory）、非 Direct/Sourcing、创建与更新校验 10082/10084/10098/10101/10099/10100；未验证 Direct/Sourcing consumer、sourcing consumers、max_consumers 限额、账户/流 consumer limits、rate limit 等其他通用校验、不同 action 组合、pedantic 交互、file store、集群；未覆盖 pause/inactive、missed heartbeat/重连、priority、动态更新与重载、删除 reset 定时器、flow control 窗口、rate limit/sample、集群/leaf/gateway/API 412、多账户/tier、mirror/source、域切换、并发；其余 limits 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.493.0 状态更新：JetStream ack_policy=flow_control 窗口半满触发 FC 与响应头 AckAll（S130）
 

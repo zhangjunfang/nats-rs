@@ -1,0 +1,19 @@
+native Windows; no WSL/Kiri
+date: 2026-12-30 Asia/Shanghai
+rustc: 
+rustc 1.101.0 (4fe83d837 2026-12-22)
+cargo: 
+cargo 1.101.0 (6b5fa4792 2026-12-16)
+official reference: nats-server v2.15.4 Windows exe SHA256 11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29
+candidate: nats-rs v0.494.0 (protocol target 2.15.4)
+official async-nats client: 0.53.0 with server_2_14 feature enabled for typed consumer.reset
+clean runtime TEMP/TMP: F:\DSH-code\.tmp\native-s136-runtime
+test command: NATS_RS_REFERENCE_BIN=... NATS_RS_CANDIDATE_BIN=F:\DSH-code\nats-rs\target\debug\nats-rs.exe cargo test --all-targets --locked -- --test-threads=2
+Rust total: 535 passed / 0 failed (lib76 auth6 core15 governance8 jetstream20 monitoring17 nkey5 ref288 tls3 websocket97 main0)
+reference differential: 373 passed / 0 failed, 1019 normalized events (official async-nats 370 + raw3)
+v0.494.0 scope: WorkQueue consumer validation parity (S131) with production fixes.
+Production fixes in handle_js_api consumer create path: push + ack_policy=none + max_ack_pending>0 returns 10082 before WorkQueue checks; on WorkQueue streams pull + ack_policy=none returns 10084, ack_policy other than explicit/flow_control returns 10098, deliver_policy other than all returns 10101; when consumers already exist an unfiltered new consumer returns 10099 and any existing unfiltered consumer or overlapping filter returns 10100. Update path: unfiltered new filter list with more than one consumer returns 10099; another unfiltered or overlapping consumer returns 10100. This also fixes prior empty-filter handling that did not treat unfiltered consumers as matching all subjects and did not detect overlaps with existing unfiltered consumers.
+S131 differential: official async-nats created memory WorkQueue streams S131 and S131F and sent raw consumer create/update requests. S131 cases: NONEPUSH and ALLPUSH returned 10098, NONEMAX returned 10082, PULLNONE returned 10084, LAST/NEW/START returned 10101, BASE succeeded, SECOND returned 10099, FILTERED (with unfiltered BASE existing) returned 10100. S131F cases: FA and FB succeeded, FOVER returned 10100, FUNFILTERED returned 10099, updating FA to s131f.> returned 10100, updating FA to unfiltered returned 10099, and updating FA to s131f.c succeeded. Every error response matched HTTP code 400, err_code and description; success responses had no error. 1 normalized event matched nats-server v2.15.4 exactly.
+S131 boundary: only memory WorkQueue streams without Direct/Sourcing consumer flags, and create/update validation codes 10082/10084/10098/10101/10099/10100, were verified. Direct/Sourcing consumers, sourcing consumers, max_consumers limits, account/stream consumer limits, rate limit and other generic validations, other action combinations, pedantic interaction, file store and cluster were not verified. Pause/inactive, missed heartbeat/reconnect, priority, dynamic update/reload, reset timer deletion, flow control windows, rate limit/sample, cluster/leaf/gateway, API 412, multi-account/tier, mirror/source, domain switching and concurrency remain uncovered.
+local checks: cargo fmt --all --check passed; cargo clippy --all-targets --locked -- -D warnings passed; cargo build --release --locked passed; release binary nats-rs 0.494.0 size 4427264 bytes
+hosted CI: pending
