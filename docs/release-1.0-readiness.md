@@ -9,6 +9,7 @@
 - **实现**：`js_validate_stream_create_config_fields` 末尾新增 24 字段的 scalar_fields 表，按 Go string/int/int64/int32/uint64/time.Duration/bool 校验：kind 不匹配 → 400/10025 `Go struct field StreamConfigRequest.<field> of type <T>`；数值转换的小数/越界带原始数字字面量（int/int32/int64/uint64/time.Duration 范围）；`null` 为 no-op，删除键以复用默认值逻辑，使 INFO 投影与上游一致；修复候选此前 `.and_then(Value::as_i64/as_u64/as_bool).unwrap_or(默认值)` 导致的类型静默与 null 泄漏。
 - **验证**：新增 websocket 官方差分 `stream_config_scalar_type_decoding_matches_reference_nats_server`（S157，39 个 raw STREAM.CREATE：3 成功 + 36 错误；3 个 STREAM.INFO 投影），1 event 与官方一致。lib 78、WebSocket 124、总 Rust 564、参考差分 400/1046（official async-nats 397 + raw3）、157 场景/785 图。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.520.0`（4,491,776 字节）。
+- **托管CI**：`main` run 52840898757、标签 `v0.520.0` run 52840909776 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
 - **仍未达到 1.0**：仅 memory stream、单机、单账户 `$G`、raw STREAM.CREATE/INFO、默认 strict；未验证标量 array/object 输入、指数/负数/重复键、metadata/consumer_limits/嵌套结构、subjects 默认、枚举 null、duplicates 与 max_age 等语义校验（实测上游 10052）、UPDATE、非严格、typed async-nats、file/集群；其余缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ## v0.519.0 状态更新：JetStream StreamConfig 集合与枚举字段解码（S156）
 

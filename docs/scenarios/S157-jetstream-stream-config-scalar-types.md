@@ -126,6 +126,7 @@ sequenceDiagram
   - bool 13 个：`no_ack`、`allow_direct`、`mirror_direct`、`discard_new_per_subject`、`sealed`、`deny_delete`、`deny_purge`、`allow_rollup_hdrs`、`allow_msg_ttl`、`allow_msg_counter`、`allow_atomic`、`allow_msg_schedules`、`allow_batched` 各收字符串 `"true"`。
 - 3 个 `STREAM.INFO` 投影（`S157OK`、`S157B`、`S157N`）验证：合法标量值按原值投影；bool true 但 omitempty 字段按上游保留/省略；全 null 后 limits 为 -1、`max_age` 0、`num_replicas` 1、`max_msg_size` -1、`duplicate_window` 120s，`description`/`no_ack`/`first_seq`/`subject_delete_marker_ttl`/`discard_new_per_subject`/`allow_msg_counter`/`allow_atomic`/`allow_msg_schedules`/`allow_batched` 省略，`allow_direct`/`mirror_direct`/`deny_delete`/`deny_purge`/`allow_rollup_hdrs`/`allow_msg_ttl`/`sealed` 为 false。
 - **1 个 normalized event** 与官方 nats-server v2.15.4 全部一致。
+- **托管CI核验**：v0.520.0 原生 Windows `main` run 52840898757、标签 `v0.520.0` run 52840909776 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S157 及全部 564 项测试。
 
 ## 8. 边界
 
