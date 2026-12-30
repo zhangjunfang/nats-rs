@@ -9,6 +9,8 @@
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.505.0`（4,441,600 字节）；证据 `artifacts/verification/v0.505.0/native-windows/`。
 - **边界**：仅 memory stream、raw create、pull、explicit、单账户 `$G`、单机；采样仅 `abc`/`10%%`/`-1`/超 i64/`%`/`10%`/`10`/`100%`，未验证前导 `+`、空白、多字节字符、恰好 i64 边界、更新路径与采样实际生效语义；Direct 仅两个非法守卫，未实现也未验证合法 Direct 消费者（push ephemeral 的 Direct 投递、DIRECT.GET、集群 direct、direct 标志更新）；未覆盖 filter 与 stream subjects 包含关系、no_responders、subject-filter 形态、update 路径、file store/重启恢复、pause/inactive、heartbeat/重连、priority、动态更新/重载、集群/leaf/gateway/API 412、mirror/source、域切换、并发、多账户/tier、慢消费者；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
+- **托管CI核验**：v0.505.0 原生 Windows `main` run 52715384204、标签 `v0.505.0` run 52715392012 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S142 及全部 547 项测试。
+
 ## [0.504.0] - 2026-12-30
 
 - **JetStream 消费者 filter 合法性与重叠、metadata 长度（S141）**：`js_parse_consumer_config_with_limits` 在 filter 组装后构造 `effective_filters`（非空 `filter_subjects`，否则 `filter_subject`，含 subject 路由 filter）；逐条 `is_valid_subject` 非法 → 500/10052 `invalid subject`（上游 `NewJSStreamInvalidConfigError(ErrBadSubject)`）；两两 `filter_covers(other, subject)`（方向等价上游 `subjectIsSubsetMatch(subject, ssubject)`）重叠 → 400/10138 `consumer subject filters cannot overlap`。metadata 追加 `_nats.level`/`_nats.req.level`/`_nats.ver` 后按 key+value 字符长度和 > `128*1024` → 400/10135 `consumer metadata exceeds maximum size of 128KB`。有效名称与 payload `durable_name` 非空不等 → 400/10132 `Consumer Durable and Name have to be equal if both are provided`（API 路径由 S140 的 10017/10018/10020 先行拦截，作为防御性检查）。既有 10136/10139 不变。

@@ -144,6 +144,7 @@ sequenceDiagram
   - `CREATE.S142.SALED`、`sample_freq="10"` → INFO `sample_freq="10"`；
   - `CREATE.S142.SALEO`、`sample_freq="100%"` → INFO `sample_freq="100%"`。
 - **1 个 normalized event** 与官方 nats-server v2.15.4 全部一致。
+- **托管CI核验**：v0.505.0 原生 Windows `main` run 52715384204、标签 `v0.505.0` run 52715392012 均 completed successfully（无 WSL/Kiri），全部 547 项测试通过。
 
 ## 8. 边界
 
