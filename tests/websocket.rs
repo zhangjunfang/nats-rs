@@ -26709,6 +26709,466 @@ async fn consumer_push_max_waiting_deliver_subject_names_and_replicas_match_refe
     let _ = std::fs::remove_dir_all(&root);
 }
 
+async fn s140_raw_consumer_request(
+    client: &async_nats::Client,
+    subject: &str,
+    config: Value,
+    pedantic: bool,
+) -> Value {
+    let mut payload = json!({"stream_name": "S140", "config": config});
+    if pedantic {
+        payload["pedantic"] = json!(true);
+    }
+    let response = client
+        .request(subject.to_owned(), Bytes::from(payload.to_string()))
+        .await
+        .expect("official async-nats S140 raw consumer request");
+    let value: Value = serde_json::from_slice(&response.payload)
+        .expect("official async-nats S140 raw consumer response JSON");
+    json!({
+        "type": value["type"],
+        "error": value["error"],
+        "error_present": value.get("error").is_some(),
+    })
+}
+
+async fn s140_consumer_config_view(
+    client: &async_nats::Client,
+    stream: &str,
+    consumer: &str,
+) -> Value {
+    let response = client
+        .request(
+            format!("$JS.API.CONSUMER.INFO.{stream}.{consumer}"),
+            Bytes::new(),
+        )
+        .await
+        .expect("official async-nats S140 consumer info");
+    let value: Value = serde_json::from_slice(&response.payload)
+        .expect("official async-nats S140 consumer info JSON");
+    json!({
+        "name": value["config"]["name"],
+        "durable_name": value["config"]["durable_name"],
+        "deliver_subject": value["config"]["deliver_subject"],
+        "num_replicas": value["config"]["num_replicas"],
+    })
+}
+
+async fn s140_consumer_api_name_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let _ = monitor_port;
+    let client = async_nats::ConnectOptions::new()
+        .name("s140-consumer-api-names")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S140 client connects");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let _ = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "S140".to_owned(),
+            subjects: vec!["s140.>".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S140 create stream");
+
+    let durable_missing_name = s140_raw_consumer_request(
+        &client,
+        "$JS.API.CONSUMER.DURABLE.CREATE.S140.DMISS",
+        json!({
+            "deliver_subject": "s140dm",
+            "ack_policy": "explicit",
+        }),
+        false,
+    )
+    .await;
+    let durable_mismatch = s140_raw_consumer_request(
+        &client,
+        "$JS.API.CONSUMER.DURABLE.CREATE.S140.DMIS2",
+        json!({
+            "durable_name": "OTHER",
+            "deliver_subject": "s140do",
+            "ack_policy": "explicit",
+        }),
+        false,
+    )
+    .await;
+    let new_mismatch = s140_raw_consumer_request(
+        &client,
+        "$JS.API.CONSUMER.CREATE.S140.NEWM",
+        json!({
+            "durable_name": "OTHER",
+            "deliver_subject": "s140nm",
+            "ack_policy": "explicit",
+        }),
+        false,
+    )
+    .await;
+    let legacy_ephemeral_durable = s140_raw_consumer_request(
+        &client,
+        "$JS.API.CONSUMER.CREATE.S140",
+        json!({
+            "durable_name": "LEG",
+            "deliver_subject": "s140le",
+            "ack_policy": "explicit",
+        }),
+        false,
+    )
+    .await;
+    let legacy_ephemeral_path = s140_raw_consumer_request(
+        &client,
+        "$JS.API.CONSUMER.CREATE.S140",
+        json!({
+            "name": "bad/name",
+            "deliver_subject": "s140lp",
+            "ack_policy": "explicit",
+        }),
+        false,
+    )
+    .await;
+    let durable_path = s140_raw_consumer_request(
+        &client,
+        "$JS.API.CONSUMER.DURABLE.CREATE.S140.bad/name",
+        json!({
+            "durable_name": "bad/name",
+            "deliver_subject": "s140dp",
+            "ack_policy": "explicit",
+        }),
+        false,
+    )
+    .await;
+
+    let new_payload_name_ignored = s140_raw_consumer_request(
+        &client,
+        "$JS.API.CONSUMER.CREATE.S140.SUBJ",
+        json!({
+            "name": "PAYLOAD",
+            "deliver_subject": "s140pn",
+            "ack_policy": "explicit",
+        }),
+        false,
+    )
+    .await;
+    let new_payload_name_ignored_view = s140_consumer_config_view(&client, "S140", "SUBJ").await;
+    let new_payload_bad_name_ignored = s140_raw_consumer_request(
+        &client,
+        "$JS.API.CONSUMER.CREATE.S140.SUBJ2",
+        json!({
+            "name": "bad/name",
+            "deliver_subject": "s140pb",
+            "ack_policy": "explicit",
+        }),
+        false,
+    )
+    .await;
+    let new_payload_bad_name_ignored_view =
+        s140_consumer_config_view(&client, "S140", "SUBJ2").await;
+    let new_durable_match = s140_raw_consumer_request(
+        &client,
+        "$JS.API.CONSUMER.CREATE.S140.NDUR",
+        json!({
+            "durable_name": "NDUR",
+            "deliver_subject": "s140nd",
+            "ack_policy": "explicit",
+        }),
+        false,
+    )
+    .await;
+    let new_durable_match_view = s140_consumer_config_view(&client, "S140", "NDUR").await;
+    let durable_route_success = s140_raw_consumer_request(
+        &client,
+        "$JS.API.CONSUMER.DURABLE.CREATE.S140.D1",
+        json!({
+            "durable_name": "D1",
+            "deliver_subject": "s140d1",
+            "ack_policy": "explicit",
+        }),
+        false,
+    )
+    .await;
+    let durable_route_success_view = s140_consumer_config_view(&client, "S140", "D1").await;
+    let new_named_ephemeral = s140_raw_consumer_request(
+        &client,
+        "$JS.API.CONSUMER.CREATE.S140.EPH",
+        json!({
+            "deliver_subject": "s140ep",
+            "ack_policy": "explicit",
+        }),
+        false,
+    )
+    .await;
+    let new_named_ephemeral_view = s140_consumer_config_view(&client, "S140", "EPH").await;
+    let legacy_ephemeral_named = s140_raw_consumer_request(
+        &client,
+        "$JS.API.CONSUMER.CREATE.S140",
+        json!({
+            "name": "LEGOK",
+            "deliver_subject": "s140lo",
+            "ack_policy": "explicit",
+        }),
+        false,
+    )
+    .await;
+    let legacy_ephemeral_named_view = s140_consumer_config_view(&client, "S140", "LEGOK").await;
+    let durable_payload_name_ignored = s140_raw_consumer_request(
+        &client,
+        "$JS.API.CONSUMER.DURABLE.CREATE.S140.D2",
+        json!({
+            "name": "IGNORED",
+            "durable_name": "D2",
+            "deliver_subject": "s140d2",
+            "ack_policy": "explicit",
+        }),
+        false,
+    )
+    .await;
+    let durable_payload_name_ignored_view = s140_consumer_config_view(&client, "S140", "D2").await;
+
+    vec![json!({
+        "durable_missing_name": durable_missing_name,
+        "durable_mismatch": durable_mismatch,
+        "new_mismatch": new_mismatch,
+        "legacy_ephemeral_durable": legacy_ephemeral_durable,
+        "legacy_ephemeral_path": legacy_ephemeral_path,
+        "durable_path": durable_path,
+        "new_payload_name_ignored": new_payload_name_ignored,
+        "new_payload_name_ignored_view": new_payload_name_ignored_view,
+        "new_payload_bad_name_ignored": new_payload_bad_name_ignored,
+        "new_payload_bad_name_ignored_view": new_payload_bad_name_ignored_view,
+        "new_durable_match": new_durable_match,
+        "new_durable_match_view": new_durable_match_view,
+        "durable_route_success": durable_route_success,
+        "durable_route_success_view": durable_route_success_view,
+        "new_named_ephemeral": new_named_ephemeral,
+        "new_named_ephemeral_view": new_named_ephemeral_view,
+        "legacy_ephemeral_named": legacy_ephemeral_named,
+        "legacy_ephemeral_named_view": legacy_ephemeral_named_view,
+        "durable_payload_name_ignored": durable_payload_name_ignored,
+        "durable_payload_name_ignored_view": durable_payload_name_ignored_view,
+    })]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn consumer_api_name_routing_matches_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-consumer-api-names-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S140 consumer API names server");
+    let candidate_events = s140_consumer_api_name_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    assert_eq!(candidate_events.len(), 1, "S140 event count");
+    let event = &candidate_events[0];
+    for (key, code, err_code, description) in [
+        (
+            "durable_missing_name",
+            400,
+            10018,
+            "consumer expected to be durable but a durable name was not set",
+        ),
+        (
+            "durable_mismatch",
+            400,
+            10017,
+            "consumer name in subject does not match durable name in request",
+        ),
+        (
+            "new_mismatch",
+            400,
+            10017,
+            "consumer name in subject does not match durable name in request",
+        ),
+        (
+            "legacy_ephemeral_durable",
+            400,
+            10020,
+            "consumer expected to be ephemeral but a durable name was set in request",
+        ),
+        (
+            "legacy_ephemeral_path",
+            400,
+            10127,
+            "Consumer name can not contain path separators",
+        ),
+        (
+            "durable_path",
+            400,
+            10127,
+            "Consumer name can not contain path separators",
+        ),
+    ] {
+        assert_eq!(
+            event[key]["type"],
+            json!("io.nats.jetstream.api.v1.consumer_create_response"),
+            "{key} type"
+        );
+        assert_eq!(event[key]["error_present"], json!(true), "{key} error");
+        assert_eq!(event[key]["error"]["code"], json!(code), "{key} code");
+        assert_eq!(
+            event[key]["error"]["err_code"],
+            json!(err_code),
+            "{key} err_code"
+        );
+        assert_eq!(
+            event[key]["error"]["description"],
+            json!(description),
+            "{key} description"
+        );
+    }
+    for key in [
+        "new_payload_name_ignored",
+        "new_payload_bad_name_ignored",
+        "new_durable_match",
+        "durable_route_success",
+        "new_named_ephemeral",
+        "legacy_ephemeral_named",
+        "durable_payload_name_ignored",
+    ] {
+        assert_eq!(
+            event[key]["error_present"],
+            json!(false),
+            "{key} should succeed"
+        );
+    }
+    assert_eq!(
+        event["new_payload_name_ignored_view"],
+        json!({
+            "name": "SUBJ",
+            "durable_name": null,
+            "deliver_subject": "s140pn",
+            "num_replicas": 0,
+        })
+    );
+    assert_eq!(
+        event["new_payload_bad_name_ignored_view"],
+        json!({
+            "name": "SUBJ2",
+            "durable_name": null,
+            "deliver_subject": "s140pb",
+            "num_replicas": 0,
+        })
+    );
+    assert_eq!(
+        event["new_durable_match_view"],
+        json!({
+            "name": "NDUR",
+            "durable_name": "NDUR",
+            "deliver_subject": "s140nd",
+            "num_replicas": 0,
+        })
+    );
+    assert_eq!(
+        event["durable_route_success_view"],
+        json!({
+            "name": "D1",
+            "durable_name": "D1",
+            "deliver_subject": "s140d1",
+            "num_replicas": 0,
+        })
+    );
+    assert_eq!(
+        event["new_named_ephemeral_view"],
+        json!({
+            "name": "EPH",
+            "durable_name": null,
+            "deliver_subject": "s140ep",
+            "num_replicas": 0,
+        })
+    );
+    assert_eq!(
+        event["legacy_ephemeral_named_view"],
+        json!({
+            "name": "LEGOK",
+            "durable_name": null,
+            "deliver_subject": "s140lo",
+            "num_replicas": 0,
+        })
+    );
+    assert_eq!(
+        event["durable_payload_name_ignored_view"],
+        json!({
+            "name": "D2",
+            "durable_name": "D2",
+            "deliver_subject": "s140d2",
+            "num_replicas": 0,
+        })
+    );
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S140");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s140_consumer_api_name_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate consumer API name routing differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S140 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s80_slow_consumer_log_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let mut events = Vec::new();
     let slow_stream = s68_slow_client(tcp_port, "s80-slow").await;

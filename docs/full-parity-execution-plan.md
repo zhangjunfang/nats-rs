@@ -2,13 +2,13 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.502.0）
+## 已验证基线（v0.503.0）
 
-- Rust 测试 **543** 通过；参考差分 **381** 测试 / **1027** normalized events；官方 async-nats harness **378** 个，S40–S325、S47–S139（另含 3 个 raw/进程 harness）。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
+- Rust 测试 **544** 通过；参考差分 **382** 测试 / **1028** normalized events；官方 async-nats harness **379** 个，S40–S325、S47–S140（另含 3 个 raw/进程 harness）。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
 - **v0.500.1 测试稳定性补丁**：connect_with_timeout（参考/候选进程启动或重启后的 TCP 端口就绪等待）由 8s 扩大到 30s，覆盖文件存储重启在负载较高的 Windows runner 上恢复较慢的情况（v0.500.0 main run 52679104649 的 S223 失败 port 49397 did not become ready: connection timed out）；生产代码、事件内容与计数（541/379/1025、137 场景/685 图）不变。
 - v0.446.1 仅修正 S81 官方差分测试对运行时 `/varz.cpu` 的精确比较，改为 `cpu_is_number` 类型比较；生产代码、事件内容与计数不变。
 - 官方 reference 固定 nats-server v2.15.4 Windows 原生 exe，SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`。
-- 原生 Windows 干净证据在 `artifacts/verification/v0.502.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s145-runtime`；无 WSL/Kiri）。
+- 原生 Windows 干净证据在 `artifacts/verification/v0.503.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s146-runtime`；无 WSL/Kiri）。
 - **v0.483.1 测试稳定性补丁（S120/S110）**：S120 初始消息发布间增加 100ms 间隔，保证 Windows 时间戳严格递增；S110 stream_info 测试等待官方 JetStream publish ack 后再 delete seq2；生产代码、事件内容与计数不变；v0.483.0 tag CI 失败原因即这两处托管 runner 时序。
 - **v0.462.1 测试稳定性补丁（S43）**：`run_s43_suite` 在两次 `raw.ack` 后调用 `wait_s43_ack_state` 轮询 `/jsz?consumers=1`，等待 `ack_floor` 1/1 与 2/2、`num_ack_pending=0`、`num_pending` 1/0 后再记录正式 observed event，消除 ACK 处理与 `/jsz` 快照竞态；生产代码/事件/计数不变，S43 定向官方差分连续 10 次通过。
 - **v0.458.1 测试稳定性补丁（S65）**：`closed_connz_raw_ring2` 读取 PONG 后 `shutdown()` 写半部发送 FIN、读取至服务端 EOF 后再 drop，避免 Windows 在未读接收数据时产生 RST 造成的关闭原因抖动；生产代码/事件/计数不变，S65 定向官方差分连续 10 次通过。
@@ -18,6 +18,13 @@
 - v0.413.1 仅修复 v0.413.0 托管 CI 暴露的既有 background push 持久化测试竞态（ack_wait 250ms→2s，快照轮询上限 10s→15s），生产代码不变；能力边界与 S48 里程碑相同。
 
 - v0.435.1 仅扩大既有 `allow_responses_permissions_match_reference_nats_server` 差分的 request_timeout、订阅/发布违规事件和观察等待窗口，事件内容与生产代码不变，用于消除托管 runner 时序抖动；能力边界与 S70 相同。
+
+### 里程碑（S140，JetStream 消费者 API 名称路由语义）
+
+- **目标**：补齐上游消费者 API subject/payload 名称语义：新式/durable 路由以 subject token 为 Config.Name 并忽略 payload name；durable 与 subject 不一致（10017）、durable 路由缺 durable（10018）、旧式 ephemeral 带 durable（10020）、名称路径分隔符（10127）；非 7 token 的 DURABLE.CREATE 形状不匹配官方订阅而静默。
+- **实现**：`JsConsumerLimitContext` 新增 `api_consumer_name`/`api_durable_route`/`api_legacy_ephemeral`；`handle_js_api` 区分 `CONSUMER.DURABLE.CREATE.*.*`（恰好 7 token；非 7 token 返回 None 静默）与 `CONSUMER.CREATE.*`（5 token 旧式 ephemeral）/`CONSUMER.CREATE.*.>`（6+ token 新式），并检查 subject 名与旧式 payload name 的路径分隔符（10127）；`js_parse_consumer_config_with_limits` 按路由校验 payload durable_name（10017/10018/10020）并以 subject token 覆盖有效名称（新式/durable）；S139 名称资产/默认/limits 校验沿用。
+- **验证**：新增 websocket `consumer_api_name_routing_matches_reference_nats_server`（S140 memory stream S140，raw request 直接指定 subject；6 个错误：DURABLE.CREATE.S140.DMISS 无 durable_name→10018、DURABLE.CREATE.S140.DMIS2 durable_name=OTHER→10017、CREATE.S140.NEWM durable_name=OTHER→10017、CREATE.S140 旧式 durable_name=LEG→10020、CREATE.S140 旧式 name=bad/name→10127、DURABLE.CREATE.S140.bad/name→10127；7 个成功与 INFO name/durable_name/deliver_subject/num_replicas：SUBJ（payload name=PAYLOAD）→name=SUBJ、SUBJ2（payload name=bad/name）→SUBJ2、NDUR→name/durable=NDUR、D1→name/durable=D1、EPH→name=EPH/durable 省略、旧式 LEGOK→name=LEGOK、D2（payload name=IGNORED）→name/durable=D2；1 event 与官方一致）；lib 76、WebSocket 105→106、总 544、ref 382/1028（official 379 + raw3）、140 场景/700 图。
+- **边界**：仅 memory stream、raw request、explicit、单账户 $G、单机；subject 仅 CREATE.<stream>（5 token）、CREATE.<stream>.<name>（6 token）、DURABLE.CREATE.<stream>.<durable>（7 token）；payload 仅 name/durable_name 一致/不一致/缺失与路径分隔符；未验证带 filter 新式 subject（CREATE.<stream>.<name>.<filter>）、DURABLE.CREATE 少/多 token 时客户端 no_responders 503 行为（本测试未协商观察到无响应超时；候选静默模拟）、durable_name 空字符串与字段缺失区别、name 与 durable_name 同时存在优先级细节、旧式 ephemeral 无 payload name 的随机名称（上游随机 hash vs 候选 ephemeral_N）、10016（API 订阅下不可达）、stream_name 与 subject stream 不一致、Direct/Sourcing 名称升级、update 路径名称语义、名称资产字符（S139 已覆盖 subject token *）、durable-name 专属资产文案、多账户/tier、集群消费者；未覆盖 pull 的 delayed NAK/backoff 耗尽、max_deliver 耗尽后 floor/num_redelivered 投影、term/WPI/ACK 与 backoff 交互、并发 NAK/ACK 竞争、file store/重启恢复、pause/inactive、missed heartbeat/重连、priority、动态更新与重载、删除 reset 定时器、集群/leaf/gateway/API 412、mirror/source、域切换、并发；其余 JetStream 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者缺口未完成；`/varz.cpu` 仍 0；**1.0 未达到**。
 
 ### 里程碑（S139，JetStream 消费者校验：push max_waiting、交付主题、名称与 replicas）
 

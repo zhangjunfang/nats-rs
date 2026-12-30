@@ -4848,6 +4848,9 @@ struct JsConsumerLimitContext {
     stream_max_ack_pending: i64,
     stream_inactive_threshold: u64,
     stream_subjects: Vec<String>,
+    api_consumer_name: Option<String>,
+    api_durable_route: bool,
+    api_legacy_ephemeral: bool,
 }
 
 fn js_is_valid_asset_name(name: &str) -> bool {
@@ -4938,12 +4941,60 @@ fn js_parse_consumer_config_with_limits(
             "replicas count cannot be negative",
         ));
     }
-    let consumer_name = config
-        .get("name")
+    // Upstream consumer API name semantics: new-style and durable routes take
+    // the consumer name from the subject token and ignore payload name; a
+    // payload durable name must match the subject (10017), a durable route
+    // requires one (10018), and the legacy ephemeral route rejects any durable
+    // name in the request (10020).
+    let payload_durable_name = config
+        .get("durable_name")
         .and_then(Value::as_str)
-        .or_else(|| config.get("durable_name").and_then(Value::as_str))
-        .unwrap_or(subject_name)
-        .to_owned();
+        .unwrap_or("");
+    if let Some(subject_consumer_name) = limits.api_consumer_name.as_deref() {
+        if limits.api_durable_route {
+            if payload_durable_name.is_empty() {
+                return Err(js_error(
+                    kind,
+                    400,
+                    10018,
+                    "consumer expected to be durable but a durable name was not set",
+                ));
+            }
+            if payload_durable_name != subject_consumer_name {
+                return Err(js_error(
+                    kind,
+                    400,
+                    10017,
+                    "consumer name in subject does not match durable name in request",
+                ));
+            }
+        } else if !payload_durable_name.is_empty() && payload_durable_name != subject_consumer_name
+        {
+            return Err(js_error(
+                kind,
+                400,
+                10017,
+                "consumer name in subject does not match durable name in request",
+            ));
+        }
+    } else if limits.api_legacy_ephemeral && !payload_durable_name.is_empty() {
+        return Err(js_error(
+            kind,
+            400,
+            10020,
+            "consumer expected to be ephemeral but a durable name was set in request",
+        ));
+    }
+    let consumer_name = if let Some(subject_consumer_name) = limits.api_consumer_name.as_deref() {
+        subject_consumer_name.to_owned()
+    } else {
+        config
+            .get("name")
+            .and_then(Value::as_str)
+            .or_else(|| config.get("durable_name").and_then(Value::as_str))
+            .unwrap_or(subject_name)
+            .to_owned()
+    };
     if !js_is_valid_asset_name(&consumer_name) {
         return Err(js_error(
             kind,
@@ -10114,38 +10165,57 @@ fn handle_js_api(
             .into_bytes(),
         );
     }
-    let consumer_create_rest = rest
-        .strip_prefix("CONSUMER.CREATE.")
-        .or_else(|| rest.strip_prefix("CONSUMER.DURABLE.CREATE."));
-    if let Some(consumer_rest) = consumer_create_rest {
-        let (stream_name, subject_name_owned, subject_filter) = match consumer_rest.split_once('.')
-        {
-            Some((stream, tail)) => {
-                let (name, filter) = match tail.split_once('.') {
-                    Some((name, filter)) => (name, Some(filter)),
-                    None => (tail, None),
-                };
-                (stream, name.to_owned(), filter)
-            }
-            None => {
-                let stream_name = consumer_rest;
-                let Some(stream) = state.js_streams.get(stream_name) else {
-                    return Some(js_error(
-                        "consumer_create_response",
-                        404,
-                        10059,
-                        "stream not found",
-                    ));
-                };
-                let mut counter = state.next_sub_id.saturating_add(1);
-                let candidate = loop {
-                    let candidate = format!("ephemeral_{counter}");
-                    if !stream.consumers.contains_key(&candidate) {
-                        break candidate;
-                    }
-                    counter = counter.saturating_add(1);
-                };
-                (stream_name, candidate, None)
+    let consumer_create_rest =
+        if let Some(consumer_rest) = rest.strip_prefix("CONSUMER.DURABLE.CREATE.") {
+            Some((consumer_rest, true))
+        } else {
+            rest.strip_prefix("CONSUMER.CREATE.")
+                .map(|consumer_rest| (consumer_rest, false))
+        };
+    if let Some((consumer_rest, is_durable_route)) = consumer_create_rest {
+        let mut subject_has_name = false;
+        let (stream_name, subject_name_owned, subject_filter) = if is_durable_route {
+            let (stream, durable) = match consumer_rest.split_once('.') {
+                Some((stream, durable)) if !durable.is_empty() && !durable.contains('.') => {
+                    (stream, durable)
+                }
+                // Upstream registers $JS.API.CONSUMER.DURABLE.CREATE.*.* (exact
+                // seven tokens), so malformed durable-create shapes reach no
+                // handler and receive no response.
+                _ => return None,
+            };
+            subject_has_name = true;
+            (stream, durable.to_owned(), None)
+        } else {
+            match consumer_rest.split_once('.') {
+                Some((stream, tail)) => {
+                    let (name, filter) = match tail.split_once('.') {
+                        Some((name, filter)) => (name, Some(filter)),
+                        None => (tail, None),
+                    };
+                    subject_has_name = true;
+                    (stream, name.to_owned(), filter)
+                }
+                None => {
+                    let stream_name = consumer_rest;
+                    let Some(stream) = state.js_streams.get(stream_name) else {
+                        return Some(js_error(
+                            "consumer_create_response",
+                            404,
+                            10059,
+                            "stream not found",
+                        ));
+                    };
+                    let mut counter = state.next_sub_id.saturating_add(1);
+                    let candidate = loop {
+                        let candidate = format!("ephemeral_{counter}");
+                        if !stream.consumers.contains_key(&candidate) {
+                            break candidate;
+                        }
+                        counter = counter.saturating_add(1);
+                    };
+                    (stream_name, candidate, None)
+                }
             }
         };
         if subject_name_owned.contains('/') || subject_name_owned.contains('\\') {
@@ -10155,6 +10225,27 @@ fn handle_js_api(
                 10127,
                 "Consumer name can not contain path separators",
             ));
+        }
+        let legacy_ephemeral_route = !is_durable_route && !subject_has_name;
+        if legacy_ephemeral_route {
+            let payload_name = serde_json::from_slice::<Value>(payload)
+                .ok()
+                .and_then(|request| {
+                    request
+                        .get("config")
+                        .and_then(|config| config.get("name"))
+                        .and_then(Value::as_str)
+                        .map(str::to_owned)
+                })
+                .unwrap_or_default();
+            if payload_name.contains('/') || payload_name.contains('\\') {
+                return Some(js_error(
+                    "consumer_create_response",
+                    400,
+                    10127,
+                    "Consumer name can not contain path separators",
+                ));
+            }
         }
         let stream_consumer_limits = state
             .js_streams
@@ -10178,6 +10269,13 @@ fn handle_js_api(
                 .get(stream_name)
                 .map(|stream| stream.subjects.clone())
                 .unwrap_or_default(),
+            api_consumer_name: if subject_has_name {
+                Some(subject_name_owned.clone())
+            } else {
+                None
+            },
+            api_durable_route: is_durable_route,
+            api_legacy_ephemeral: legacy_ephemeral_route,
         };
         let (config, consumer_name) = match js_parse_consumer_config_with_limits(
             &subject_name_owned,
