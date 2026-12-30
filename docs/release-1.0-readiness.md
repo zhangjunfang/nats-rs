@@ -9,6 +9,7 @@
 - **实现**：`js_validate_stream_create_config_fields` 末尾新增 `metadata`（`map[string]string`）校验：非对象 → 400/10025 `Go struct field StreamConfigRequest.metadata of type map[string]string`；map 值非字符串非 null → `metadata.<key> of type string`；null 值按 Go 零值归一化为 `""`。新增 `consumer_limits`（`StreamConsumerLimits`）校验：非对象 → `... consumer_limits of type server.StreamConsumerLimits`；子字段 kind/数值转换错误 → `StreamConfigRequest.consumer_limits.<field> of type time.Duration|int`（数值带原始字面量）；null/0 子字段删除以匹配 omitempty，非零含负数保留，非严格未知键删除。`js_stream_create_unknown_field` 扩展 strict 下 `consumer_limits` 嵌套未知键（10025 `invalid JSON: json: unknown field "<key>"`）。
 - **验证**：新增 websocket 官方差分 `stream_config_metadata_and_consumer_limits_match_reference_nats_server`（S160，24 个 raw STREAM.CREATE：11 成功 + 13 错误；11 个 STREAM.INFO 投影），1 event 与官方一致。lib 78、WebSocket 127、总 Rust 567、参考差分 403/1049（official async-nats 400 + raw3）、160 场景/800 图。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.523.0`（4,507,648 字节）。
+- **托管CI**：`main` run 52857127053、标签 `v0.523.0` run 52857138854 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
 - **仍未达到 1.0**：仅 memory stream、单机、单账户 `$G`、raw STREAM.CREATE/INFO、默认 strict；未验证其他嵌套结构（placement/mirror/sources/subject_transform/republish）的严格未知字段与类型、metadata 转义/Unicode 键与大小限制、consumer_limits 对消费者创建的语义应用与范围、非严格嵌套未知字段探针、UPDATE、typed async-nats、file/集群；其余缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ## v0.522.0 状态更新：JetStream StreamConfig pedantic 模式语义校验（S159）
 

@@ -120,6 +120,7 @@ sequenceDiagram
 - **13 个错误**（全部 400/10025）：`metadata_array`、`metadata_string`、`metadata_value_number`、`metadata_value_bool`、`metadata_value_array`、`metadata_value_object`；`consumer_limits_string`、`consumer_limits_array`、`inactive_string`、`inactive_float`、`max_ack_string`、`max_ack_float`；`unknown_field`（`json: unknown field "bogus"`）。
 - **11 个 `STREAM.INFO` 投影**（S160A–S160K）验证 `metadata` 存在/对象性、`team`/`env` 值与存在性、`consumer_limits` 存在/对象性、两个子字段的值与存在性。
 - **1 个 normalized event** 与官方 nats-server v2.15.4 全部一致。
+- **托管CI核验**：v0.523.0 原生 Windows `main` run 52857127053、标签 `v0.523.0` run 52857138854 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S160 及全部 567 项测试。
 
 ## 8. 边界
 
