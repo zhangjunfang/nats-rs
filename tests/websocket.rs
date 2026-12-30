@@ -27169,6 +27169,298 @@ async fn consumer_api_name_routing_matches_reference_nats_server() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+async fn s141_raw_consumer_request(
+    client: &async_nats::Client,
+    subject: &str,
+    config: Value,
+) -> Value {
+    let payload = json!({"stream_name": "S141", "config": config});
+    let response = client
+        .request(subject.to_owned(), Bytes::from(payload.to_string()))
+        .await
+        .expect("official async-nats S141 raw consumer request");
+    let value: Value = serde_json::from_slice(&response.payload)
+        .expect("official async-nats S141 raw consumer response JSON");
+    json!({
+        "type": value["type"],
+        "error": value["error"],
+        "error_present": value.get("error").is_some(),
+    })
+}
+
+async fn s141_consumer_filter_metadata_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let _ = monitor_port;
+    let client = async_nats::ConnectOptions::new()
+        .name("s141-consumer-filter-metadata")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S141 client connects");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let _ = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "S141".to_owned(),
+            subjects: vec!["s141.>".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S141 create stream");
+
+    let filter_subject_invalid = s141_raw_consumer_request(
+        &client,
+        "$JS.API.CONSUMER.CREATE.S141.BADSUBJ",
+        json!({
+            "filter_subject": "bad..subject",
+            "ack_policy": "explicit",
+        }),
+    )
+    .await;
+    let filter_subjects_invalid = s141_raw_consumer_request(
+        &client,
+        "$JS.API.CONSUMER.CREATE.S141.BADLIST",
+        json!({
+            "filter_subjects": ["s141.a", "bad..x"],
+            "ack_policy": "explicit",
+        }),
+    )
+    .await;
+    let overlap_outer_wildcard = s141_raw_consumer_request(
+        &client,
+        "$JS.API.CONSUMER.CREATE.S141.OVERLAP1",
+        json!({
+            "filter_subjects": ["s141.>", "s141.a"],
+            "ack_policy": "explicit",
+        }),
+    )
+    .await;
+    let overlap_inner_wildcard = s141_raw_consumer_request(
+        &client,
+        "$JS.API.CONSUMER.CREATE.S141.OVERLAP2",
+        json!({
+            "filter_subjects": ["s141.a", "s141.>"],
+            "ack_policy": "explicit",
+        }),
+    )
+    .await;
+    let overlap_duplicate = s141_raw_consumer_request(
+        &client,
+        "$JS.API.CONSUMER.CREATE.S141.OVERLAP3",
+        json!({
+            "filter_subjects": ["s141.>", "s141.>"],
+            "ack_policy": "explicit",
+        }),
+    )
+    .await;
+    let overlap_token_wildcard = s141_raw_consumer_request(
+        &client,
+        "$JS.API.CONSUMER.CREATE.S141.OVERLAP4",
+        json!({
+            "filter_subjects": ["s141.*", "s141.a"],
+            "ack_policy": "explicit",
+        }),
+    )
+    .await;
+    let metadata_too_large = s141_raw_consumer_request(
+        &client,
+        "$JS.API.CONSUMER.CREATE.S141.BIGMETA",
+        json!({
+            "metadata": {"a": "x".repeat(140_000)},
+            "ack_policy": "explicit",
+        }),
+    )
+    .await;
+    let filter_subject_ok = s141_raw_consumer_request(
+        &client,
+        "$JS.API.CONSUMER.CREATE.S141.FILTER",
+        json!({
+            "filter_subject": "s141.>",
+            "ack_policy": "explicit",
+        }),
+    )
+    .await;
+    let filter_subjects_ok = s141_raw_consumer_request(
+        &client,
+        "$JS.API.CONSUMER.CREATE.S141.MULTI",
+        json!({
+            "filter_subjects": ["s141.a", "s141.b"],
+            "ack_policy": "explicit",
+        }),
+    )
+    .await;
+    let metadata_ok = s141_raw_consumer_request(
+        &client,
+        "$JS.API.CONSUMER.CREATE.S141.META",
+        json!({
+            "metadata": {"k": "v"},
+            "ack_policy": "explicit",
+        }),
+    )
+    .await;
+
+    vec![json!({
+        "filter_subject_invalid": filter_subject_invalid,
+        "filter_subjects_invalid": filter_subjects_invalid,
+        "overlap_outer_wildcard": overlap_outer_wildcard,
+        "overlap_inner_wildcard": overlap_inner_wildcard,
+        "overlap_duplicate": overlap_duplicate,
+        "overlap_token_wildcard": overlap_token_wildcard,
+        "metadata_too_large": metadata_too_large,
+        "filter_subject_ok": filter_subject_ok,
+        "filter_subjects_ok": filter_subjects_ok,
+        "metadata_ok": metadata_ok,
+    })]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn consumer_filter_validation_and_metadata_limit_match_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!(
+            "js-consumer-filter-metadata-{}",
+            std::process::id()
+        ));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S141 consumer filter/metadata server");
+    let candidate_events = s141_consumer_filter_metadata_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    assert_eq!(candidate_events.len(), 1, "S141 event count");
+    let event = &candidate_events[0];
+    for (key, code, err_code, description) in [
+        ("filter_subject_invalid", 500, 10052, "invalid subject"),
+        ("filter_subjects_invalid", 500, 10052, "invalid subject"),
+        (
+            "overlap_outer_wildcard",
+            400,
+            10138,
+            "consumer subject filters cannot overlap",
+        ),
+        (
+            "overlap_inner_wildcard",
+            400,
+            10138,
+            "consumer subject filters cannot overlap",
+        ),
+        (
+            "overlap_duplicate",
+            400,
+            10138,
+            "consumer subject filters cannot overlap",
+        ),
+        (
+            "overlap_token_wildcard",
+            400,
+            10138,
+            "consumer subject filters cannot overlap",
+        ),
+        (
+            "metadata_too_large",
+            400,
+            10135,
+            "consumer metadata exceeds maximum size of 128KB",
+        ),
+    ] {
+        assert_eq!(
+            event[key]["type"],
+            json!("io.nats.jetstream.api.v1.consumer_create_response"),
+            "{key} type"
+        );
+        assert_eq!(event[key]["error_present"], json!(true), "{key} error");
+        assert_eq!(event[key]["error"]["code"], json!(code), "{key} code");
+        assert_eq!(
+            event[key]["error"]["err_code"],
+            json!(err_code),
+            "{key} err_code"
+        );
+        assert_eq!(
+            event[key]["error"]["description"],
+            json!(description),
+            "{key} description"
+        );
+    }
+    for key in ["filter_subject_ok", "filter_subjects_ok", "metadata_ok"] {
+        assert_eq!(
+            event[key]["error_present"],
+            json!(false),
+            "{key} should succeed"
+        );
+    }
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S141");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s141_consumer_filter_metadata_scenario(reference_tcp_port, reference_monitor_port)
+                .await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate consumer filter validation/metadata differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S141 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s80_slow_consumer_log_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let mut events = Vec::new();
     let slow_stream = s68_slow_client(tcp_port, "s80-slow").await;

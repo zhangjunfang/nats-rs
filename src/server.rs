@@ -4926,6 +4926,43 @@ fn js_parse_consumer_config_with_limits(
     {
         config.insert("filter_subject".into(), Value::String(filter));
     }
+    // Upstream checkConsumerCfg: every effective subject filter must be a
+    // valid subject, and no filter may be a subset of another filter. The
+    // effective list combines FilterSubject and FilterSubjects; the API
+    // handler already rejects specifying both (10136).
+    let effective_filters: Vec<String> = config
+        .get("filter_subjects")
+        .and_then(Value::as_array)
+        .map(|values| {
+            values
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        })
+        .filter(|filters| !filters.is_empty())
+        .unwrap_or_else(|| {
+            config
+                .get("filter_subject")
+                .and_then(Value::as_str)
+                .map(|filter| vec![filter.to_owned()])
+                .unwrap_or_default()
+        });
+    for (outer, subject) in effective_filters.iter().enumerate() {
+        if !is_valid_subject(subject) {
+            return Err(js_error(kind, 500, 10052, "invalid subject"));
+        }
+        for (inner, other) in effective_filters.iter().enumerate() {
+            if inner != outer && filter_covers(other, subject) {
+                return Err(js_error(
+                    kind,
+                    400,
+                    10138,
+                    "consumer subject filters cannot overlap",
+                ));
+            }
+        }
+    }
     // Upstream checkConsumerCfg: negative replica counts are rejected before
     // defaults are applied. Asset name validation runs on the effective
     // consumer name once it is derived below.
@@ -4995,6 +5032,17 @@ fn js_parse_consumer_config_with_limits(
             .unwrap_or(subject_name)
             .to_owned()
     };
+    // Upstream checkConsumerCfg: a provided durable name and consumer name
+    // must be equal. On the API routes the S140 checks above already enforce
+    // this (10017/10018/10020); this defensive check covers direct configs.
+    if !payload_durable_name.is_empty() && payload_durable_name != consumer_name {
+        return Err(js_error(
+            kind,
+            400,
+            10132,
+            "Consumer Durable and Name have to be equal if both are provided",
+        ));
+    }
     if !js_is_valid_asset_name(&consumer_name) {
         return Err(js_error(
             kind,
@@ -5305,6 +5353,28 @@ fn js_parse_consumer_config_with_limits(
             "_nats.ver".into(),
             Value::String(TARGET_NATS_VERSION.to_owned()),
         );
+    }
+    // Upstream checkConsumerCfg: the metadata map spends one byte per key
+    // character plus one per value character, and the limit is 128KB. The
+    // static metadata above is included; upstream only adds _nats.req.level
+    // before this check, so the exact boundary is intentionally not claimed.
+    let metadata_len: usize = config
+        .get("metadata")
+        .and_then(Value::as_object)
+        .map(|metadata| {
+            metadata
+                .iter()
+                .map(|(key, value)| key.len() + value.as_str().map(str::len).unwrap_or(0))
+                .sum()
+        })
+        .unwrap_or(0);
+    if metadata_len > 128 * 1024 {
+        return Err(js_error(
+            kind,
+            400,
+            10135,
+            "consumer metadata exceeds maximum size of 128KB",
+        ));
     }
     let priority_policy = config
         .get("priority_policy")
@@ -15495,6 +15565,30 @@ mod tests {
         assert_eq!(without.as_ref(), b"MSG foo 1 _INBOX.x 3\r\nabc\r\n");
         let plain = build_frame("foo", None, "1", true, None, b"");
         assert_eq!(plain.as_ref(), b"MSG foo 1 0\r\n\r\n");
+    }
+
+    #[test]
+    fn consumer_durable_and_name_mismatch_is_rejected_defensively() {
+        let error = js_parse_consumer_config(
+            "C1",
+            None,
+            br#"{"config":{"name":"NAME1","durable_name":"DUR1"}}"#,
+        )
+        .expect_err("mismatched durable and name must be rejected");
+        let error: Value =
+            serde_json::from_slice(&error).expect("consumer durable/name error JSON");
+        assert_eq!(error["error"]["code"], 400);
+        assert_eq!(error["error"]["err_code"], 10132);
+        assert_eq!(
+            error["error"]["description"],
+            "Consumer Durable and Name have to be equal if both are provided"
+        );
+        js_parse_consumer_config(
+            "C1",
+            None,
+            br#"{"config":{"name":"SAME","durable_name":"SAME"}}"#,
+        )
+        .expect("equal durable and name must be accepted");
     }
 
     #[test]
