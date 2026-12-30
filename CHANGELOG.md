@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.508.0] - 2026-12-30
+
+- **JetStream 消费者 deliver 通配符与 ack/replay policy 枚举（S145）**：`js_parse_consumer_config_with_limits` 在 config 解析后校验 `ack_policy ∈ {none, all, explicit, flow_control}`、`replay_policy ∈ {instant, original}`，枚举外值返回 400/10025 `invalid JSON: can not unmarshal` + Go `%q` 形式的原始 JSON 值（例如 `"\"bogus\""`）。push 分支在 10112/10081 之前使用 `contains_wildcard(deliver_subject)`（仅整 token `*`/`>`）→ 400/10079 `consumer deliver subject has wildcards`。
+- **验证**：新增 websocket 官方差分 `consumer_deliver_wildcards_and_policy_enums_match_reference_nats_server`：官方 async-nats 创建 memory stream `S145`（subjects `s145.>`），raw create——4 个错误：DELSTAR `deliver_subject="s145.*"`→400/10079、DELGT `s145.>`→400/10079、ACKBAD `ack_policy="bogus"`→400/10025 `invalid JSON: can not unmarshal "\"bogus\""`、REPLAYBAD `ack_policy="explicit"` + `replay_policy="bogus"`→400/10025；1 个成功：DELOK `deliver_subject="s145deliver"`，INFO `deliver_subject="s145deliver"`/`ack_policy="explicit"`/`replay_policy="instant"`；1 event 与官方一致。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.508.0`（4,444,672 字节）；证据 `artifacts/verification/v0.508.0/native-windows/`。
+- **边界**：仅 memory stream、raw create、push/pull、explicit/默认值、单账户 `$G`、单机；未验证非法空 token subject（10112）、通配符与循环/保留前缀优先级、`foo*bar` 字面量、`deliver_policy` 枚举、数字/null/空字符串枚举解码文案、`replay_policy="original"`、更新路径、typed async-nats 客户端、file store/重启恢复、pause/inactive、heartbeat/重连、priority、动态更新/重载、集群/leaf/gateway/API 412、mirror/source、域切换、并发、多账户/tier、慢消费者；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.507.0] - 2026-12-30
 
 - **JetStream 新式 subject filter API 校验（S144）**：`js_parse_consumer_config_with_limits` 在 config/pedantic 之后、description 校验之前，当 `subject_filter`（`$JS.API.CONSUMER.CREATE.<stream>.<name>.<filter...>` 的 filter token）存在时：payload `filter_subjects` 数组非空 → 400/10137 `consumer with multiple subject filters cannot use subject based API`（即使只有 1 项）；payload `filter_subject`（缺失或空字符串视为 `""`）不等于 `subject_filter` → 400/10131 `Consumer create request did not match filtered subject from create subject`；匹配时继续后续校验并保留 INFO `filter_subject` 投影。

@@ -29,7 +29,8 @@ use crate::config::{PermissionsConfig, ServerConfig, WebsocketConfig, WriteTimeo
 use crate::nkey;
 use crate::protocol::{Command, ParseCommandError, control_arg_len, parse_command};
 use crate::subject::{
-    filter_covers, is_valid_literal_subject, is_valid_subject, subject_matches_filter,
+    contains_wildcard, filter_covers, is_valid_literal_subject, is_valid_subject,
+    subject_matches_filter,
 };
 use crate::sublist::{Sublist, SublistStats};
 use crate::tls::{
@@ -4884,6 +4885,31 @@ fn js_parse_consumer_config_with_limits(
             "consumer config must be an object",
         ));
     };
+    // Upstream AckPolicy/ReplayPolicy have custom JSON unmarshalers that
+    // reject any value outside their enums before checkConsumerCfg runs.
+    for (field, allowed) in [
+        (
+            "ack_policy",
+            &["none", "all", "explicit", "flow_control"][..],
+        ),
+        ("replay_policy", &["instant", "original"][..]),
+    ] {
+        if let Some(value) = config.get(field) {
+            let valid = value
+                .as_str()
+                .is_some_and(|candidate| allowed.contains(&candidate));
+            if !valid {
+                let raw = serde_json::to_string(value).unwrap_or_default();
+                let go_quoted = format!("{raw:?}");
+                return Err(js_error(
+                    kind,
+                    400,
+                    10025,
+                    &format!("invalid JSON: can not unmarshal {go_quoted}"),
+                ));
+            }
+        }
+    }
     let pedantic = request
         .get("pedantic")
         .and_then(Value::as_bool)
@@ -5731,6 +5757,14 @@ fn js_parse_consumer_config_with_limits(
             .get("deliver_subject")
             .and_then(Value::as_str)
             .unwrap_or_default();
+        if contains_wildcard(deliver_subject) {
+            return Err(js_error(
+                kind,
+                400,
+                10079,
+                "consumer deliver subject has wildcards",
+            ));
+        }
         if !is_valid_subject(deliver_subject) || js_reserved_deliver_subject(deliver_subject) {
             return Err(js_error(
                 kind,

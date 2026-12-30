@@ -1,8 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-30（Asia/Shanghai）
-评估基线：`nats-rs v0.507.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.508.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.508.0 状态更新：JetStream 消费者 deliver 通配符与 ack/replay policy 枚举（S145）
+
+- **实现**：`js_parse_consumer_config_with_limits` 在 config 解析后校验 `ack_policy ∈ {none, all, explicit, flow_control}`、`replay_policy ∈ {instant, original}`；枚举外值返回 400/10025 `invalid JSON: can not unmarshal` + Go `%q` 形式的原始 JSON 值（如 `"\"bogus\""`）。push 分支在 10112/10081 之前检查 `contains_wildcard(deliver_subject)`（仅整 token `*`/`>`）→ 400/10079 `consumer deliver subject has wildcards`。
+- **验证**：新增 websocket 官方差分 `consumer_deliver_wildcards_and_policy_enums_match_reference_nats_server`（S145 memory stream S145，raw create）：4 个错误——DELSTAR `deliver_subject="s145.*"`→400/10079、DELGT `s145.>`→400/10079、ACKBAD `ack_policy="bogus"`→400/10025 `invalid JSON: can not unmarshal "\"bogus\""`、REPLAYBAD `replay_policy="bogus"`→400/10025；1 个成功——DELOK `deliver_subject="s145deliver"`，INFO `deliver_subject="s145deliver"`/`ack_policy="explicit"`/`replay_policy="instant"`；1 event 与官方一致。lib 78、WebSocket 111、总 Rust 551、参考差分 387/1033（official async-nats 384 + raw3）、145 场景/725 图。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.508.0`（4,444,672 字节）。
+- **仍未达到 1.0**：仅 memory stream、raw create、push/pull、explicit/默认值、单账户 `$G`、单机；未验证非法 subject 空 token（10112）、通配符与循环/保留前缀优先级、`foo*bar` 字面量、`deliver_policy` 枚举、数字/null/空字符串枚举解码文案、有效 `replay_policy="original"`、更新路径、typed async-nats 客户端、file store/重启恢复、pause/inactive、heartbeat/重连、priority、动态更新/重载、集群/leaf/gateway/API 412、mirror/source、域切换、并发、多账户/tier、慢消费者；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.507.0 状态更新：JetStream 新式 subject filter API 校验（S144）
 
