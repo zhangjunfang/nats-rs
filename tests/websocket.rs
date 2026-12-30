@@ -29841,6 +29841,328 @@ async fn consumer_unpin_validation_matches_reference_nats_server() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+async fn s151_raw_request(client: &async_nats::Client, subject: &str, payload: &[u8]) -> Value {
+    let response = client
+        .request(subject.to_owned(), Bytes::copy_from_slice(payload))
+        .await
+        .expect("official async-nats S151 raw request");
+    let value: Value = serde_json::from_slice(&response.payload)
+        .expect("official async-nats S151 raw response JSON");
+    json!({
+        "type": value["type"],
+        "error": value["error"],
+        "error_present": value.get("error").is_some(),
+    })
+}
+
+async fn s151_consumer_info(client: &async_nats::Client, consumer: &str) -> Value {
+    let response = client
+        .request(
+            format!("$JS.API.CONSUMER.INFO.S151.{consumer}"),
+            Bytes::new(),
+        )
+        .await
+        .expect("official async-nats S151 consumer info");
+    let value: Value = serde_json::from_slice(&response.payload)
+        .expect("official async-nats S151 consumer info JSON");
+    let config = &value["config"];
+    json!({
+        "type": value["type"],
+        "error_present": value.get("error").is_some(),
+        "name": value["name"],
+        "ack_policy": config["ack_policy"],
+        "deliver_policy": config["deliver_policy"],
+        "replay_policy": config["replay_policy"],
+        "max_deliver": config["max_deliver"],
+        "max_waiting": config["max_waiting"],
+        "max_ack_pending": config["max_ack_pending"],
+        "max_ack_pending_present": config.get("max_ack_pending").is_some(),
+        "ack_wait": config["ack_wait"],
+        "ack_wait_present": config.get("ack_wait").is_some(),
+        "durable_name_present": config.get("durable_name").is_some(),
+    })
+}
+
+async fn s151_consumer_create_request_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let _ = monitor_port;
+    let client = async_nats::ConnectOptions::new()
+        .name("s151-consumer-create-request")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S151 client connects");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let _ = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "S151".to_owned(),
+            subjects: vec!["s151.>".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S151 create stream");
+
+    let probes: [(&str, &str, &[u8]); 30] = [
+        (
+            "ok",
+            "OK",
+            br#"{"stream_name":"S151","config":{"ack_policy":"explicit"}}"#,
+        ),
+        (
+            "wrong_stream",
+            "WRONG",
+            br#"{"stream_name":"OTHER","config":{"ack_policy":"explicit"}}"#,
+        ),
+        (
+            "missing_stream",
+            "MISS",
+            br#"{"config":{"ack_policy":"explicit"}}"#,
+        ),
+        (
+            "empty_stream",
+            "EMPTY",
+            br#"{"stream_name":"","config":{"ack_policy":"explicit"}}"#,
+        ),
+        (
+            "null_stream",
+            "NULLS",
+            br#"{"stream_name":null,"config":{"ack_policy":"explicit"}}"#,
+        ),
+        (
+            "number_stream",
+            "NUMS",
+            br#"{"stream_name":1,"config":{"ack_policy":"explicit"}}"#,
+        ),
+        (
+            "bool_stream",
+            "BOOLS",
+            br#"{"stream_name":true,"config":{"ack_policy":"explicit"}}"#,
+        ),
+        (
+            "array_stream",
+            "ARRS",
+            br#"{"stream_name":[],"config":{"ack_policy":"explicit"}}"#,
+        ),
+        (
+            "config_null",
+            "CFGNUL",
+            br#"{"stream_name":"S151","config":null}"#,
+        ),
+        ("config_absent", "CFGABS", br#"{"stream_name":"S151"}"#),
+        (
+            "config_empty",
+            "CFGEMP",
+            br#"{"stream_name":"S151","config":{}}"#,
+        ),
+        (
+            "config_array",
+            "CFGARR",
+            br#"{"stream_name":"S151","config":[]}"#,
+        ),
+        (
+            "config_string",
+            "CFGSTR",
+            br#"{"stream_name":"S151","config":"x"}"#,
+        ),
+        (
+            "config_number",
+            "CFGNUM",
+            br#"{"stream_name":"S151","config":1}"#,
+        ),
+        (
+            "config_bool",
+            "CFGBOOL",
+            br#"{"stream_name":"S151","config":true}"#,
+        ),
+        ("top_null", "TOPNUL", b"null"),
+        ("top_array", "TOPARR", b"[]"),
+        ("top_string", "TOPSTR", b"\"x\""),
+        ("top_number", "TOPNUM", b"1"),
+        ("top_bool", "TOPBOOL", b"true"),
+        ("empty_body", "EMPTYB", b""),
+        ("not_json", "BADJSON", b"x"),
+        (
+            "trailing",
+            "TRAIL",
+            br#"{"stream_name":"S151","config":{"ack_policy":"explicit"}} x"#,
+        ),
+        (
+            "pedantic_string",
+            "PEDSTR",
+            br#"{"stream_name":"S151","config":{"ack_policy":"explicit"},"pedantic":"true"}"#,
+        ),
+        (
+            "pedantic_number",
+            "PEDNUM",
+            br#"{"stream_name":"S151","config":{"ack_policy":"explicit"},"pedantic":1}"#,
+        ),
+        (
+            "pedantic_null",
+            "PEDNUL",
+            br#"{"stream_name":"S151","config":{"ack_policy":"explicit"},"pedantic":null}"#,
+        ),
+        (
+            "unknown_top",
+            "UNKTOP",
+            br#"{"stream_name":"S151","config":{"ack_policy":"explicit"},"unknown_field":1}"#,
+        ),
+        (
+            "unknown_config",
+            "UNKCFG",
+            br#"{"stream_name":"S151","config":{"ack_policy":"explicit","unknown_config_field":1}}"#,
+        ),
+        (
+            "action_number",
+            "ACTNUM",
+            br#"{"stream_name":"S151","action":1,"config":{"ack_policy":"explicit"}}"#,
+        ),
+        (
+            "action_null",
+            "ACTNUL",
+            br#"{"stream_name":"S151","action":null,"config":{"ack_policy":"explicit"}}"#,
+        ),
+    ];
+    let mut event = serde_json::Map::new();
+    for (key, name, payload) in probes {
+        event.insert(
+            key.to_owned(),
+            s151_raw_request(
+                &client,
+                &format!("$JS.API.CONSUMER.CREATE.S151.{name}"),
+                payload,
+            )
+            .await,
+        );
+    }
+    event.insert(
+        "info_cfgnul".to_owned(),
+        s151_consumer_info(&client, "CFGNUL").await,
+    );
+    event.insert(
+        "info_cfgabs".to_owned(),
+        s151_consumer_info(&client, "CFGABS").await,
+    );
+    event.insert(
+        "info_cfgemp".to_owned(),
+        s151_consumer_info(&client, "CFGEMP").await,
+    );
+    event.insert(
+        "info_ok".to_owned(),
+        s151_consumer_info(&client, "OK").await,
+    );
+    vec![Value::Object(event)]
+}
+
+async fn s151_consumer_create_request_case(strict: bool) {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!(
+            "js-consumer-create-request-{}-{strict}",
+            std::process::id()
+        ));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n  strict: {strict}\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S151 consumer create request server");
+    let candidate_events = s151_consumer_create_request_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    assert_eq!(candidate_events.len(), 1, "S151 event count");
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S151");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s151_consumer_create_request_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        if let (Some(candidate_event), Some(reference_event)) = (
+            candidate_events.first().and_then(Value::as_object),
+            reference_events.first().and_then(Value::as_object),
+        ) {
+            for (key, candidate_value) in candidate_event {
+                let reference_value = reference_event.get(key);
+                if Some(candidate_value) != reference_value {
+                    eprintln!(
+                        "S151 DIFF {key}: candidate={candidate_value} reference={reference_value:?}"
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate consumer create request decoding differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S151 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn consumer_create_request_decode_matches_reference_nats_server() {
+    s151_consumer_create_request_case(true).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn consumer_create_request_non_strict_decode_matches_reference_nats_server() {
+    s151_consumer_create_request_case(false).await;
+}
+
 async fn s80_slow_consumer_log_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let mut events = Vec::new();
     let slow_stream = s68_slow_client(tcp_port, "s80-slow").await;

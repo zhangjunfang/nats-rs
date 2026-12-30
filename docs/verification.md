@@ -3,6 +3,15 @@
 验证日期：2026-12-30（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.514.0（JetStream 消费者创建请求顶层解码与 stream_name 校验，S151）
+
+- 代码：`js_parse_consumer_config_with_limits` 新增 Go 风格顶层解码（空体/null 零请求、非对象 10025、strict 语法 offset 与顶层/`config` 未知字段、非严格回退）；`JsConsumerLimitContext` 新增 `api_subject_stream`/`strict`；`stream_name` 与 subject stream 不一致 → 10056，字段类型错误 → 10025；`config` 缺失/null → 零值对象，非对象 → 10025 `server.ConsumerConfig`；`pedantic` 仅 null/bool；`ack_policy` 缺失默认由 explicit 修正为 none。
+- 测试：新增 websocket strict/non-strict 两个官方差分（S151 memory stream，各 30 个 raw CREATE 探针 + 4 个 CONSUMER.INFO）：strict 25 错/5 成功、non-strict 23 错/7 成功；2 个 normalized event 与官方一致。
+- 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s162-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
+- 结果：库单元 78、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 118、main 0；总 **558 passed / 0 failed**；参考差分 **394 passed / 0 failed，1040 normalized events**（official async-nats 391 + raw3，S40–S325、S47–S151）。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.514.0`（4,465,664 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 边界：仅 memory stream、单机、单账户 `$G`、raw 新式 CREATE + INFO、pull ephemeral 零值配置；未验证嵌套未知字段、多错误优先级/键序、重复键、连续多 JSON 值、转义 action、DURABLE.CREATE/旧式/update、push/durable 零值、API level 412、typed async-nats、集群；S150 pin/advisory/signalNewMessages、S149 起始位置选择、S148 其余 action 值、S147 ack_wait 组合、其余 JetStream 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.513.0（JetStream 消费者 UNPIN API 校验，S150）
 
 - 代码：`handle_js_api` 新增 `CONSUMER.UNPIN.` 分支；新增 `js_parse_consumer_unpin_request` 复刻 Go 非 strict JSON 解码与错误文案；按序返回空组 10025、组名 10162、stream 10059、consumer 10014、组未配置 10160；成功仅含 `type`。

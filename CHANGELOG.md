@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.514.0] - 2026-12-30
+
+- **JetStream 消费者创建请求顶层解码与 stream_name 校验（S151）**：对齐上游 `CreateConsumerRequest` 的 `unmarshalRequest` 语义（`json.Decoder` + `DisallowUnknownFields`，默认 strict，非严格回退 `json.Unmarshal`）。`js_parse_consumer_config_with_limits` 现处理空体（EOF→零请求）、顶层 `null`、顶层非对象（400/10025 `server.CreateConsumerRequest`）与语法错误（strict 带 `at offset N`，尾随值重写为 `looking for beginning of value at offset N`）；strict 模式检测顶层与 `config` 未知字段（400/10025 `json: unknown field "<key>"`）。新增 `api_subject_stream`/`strict` 到 `JsConsumerLimitContext`；`stream_name` 缺失/null/空/与 subject stream 不一致 → 400/10056，非字符串 → 10025 Go 字段类型文案；`config` 缺失/null 得到零值 `ConsumerConfig`（修复候选原先 400/10003 拒绝），非对象 → 10025 `server.ConsumerConfig` 字段类型文案；`pedantic` 仅 null/bool 合法。修复 `ack_policy` 缺失默认值由 explicit 为上游零值 none，pull 零值配置投影 `ack_policy=none`、`deliver_policy=all`、`replay_policy=instant`、`max_deliver=-1`、`max_waiting=512`，`max_ack_pending`/`ack_wait` 省略。
+- **验证**：新增 websocket 官方差分 `consumer_create_request_decode_matches_reference_nats_server` 与 `consumer_create_request_non_strict_decode_matches_reference_nats_server`：官方 async-nats 创建 memory stream `S151`，两种 `strict` 配置各 30 个 raw CREATE 探针 + 4 个 CONSUMER.INFO；strict 25 错/5 成功、non-strict 23 错/7 成功；2 个 normalized event 与官方 nats-server v2.15.4 一致。lib 78 不变、WebSocket 116→118、总 Rust **558 passed**；参考差分 **394 passed / 1040 normalized events**（official async-nats 391 + raw3）；**151 场景 / 755 图**。
+- **本机构建**：原生 Windows（无 WSL/Kiri）fmt/clippy/release 通过，release 二进制 `nats-rs 0.514.0`（4,465,664 字节）；干净全量证据 `artifacts/verification/v0.514.0/native-windows/`。
+- **边界**：仅 memory stream、单机、单账户 `$G`、raw 新式 CREATE + INFO、pull ephemeral 零值配置；未验证嵌套未知字段、多错误优先级/键序、重复键、连续多 JSON 值、转义 action、DURABLE.CREATE/旧式/update、push/durable 零值、API level 412、typed async-nats、集群/leaf/gateway；S150 pin/advisory/signalNewMessages、S149 起始位置选择、S148 其余 action 值、S147 ack_wait 组合、其余 JetStream 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.513.0] - 2026-12-30
 
 - **JetStream 消费者 UNPIN API（S150）**：实现 `$JS.API.CONSUMER.UNPIN.<stream>.<consumer>` 的单机请求校验与响应。`handle_js_api` 新增 `CONSUMER.UNPIN.` 分支（恰两个 token）；`js_parse_consumer_unpin_request` 复刻上游 `json.Unmarshal` 非 strict 语义（空体/语法/顶层与 `group` 类型错误 → 400/10025 Go 原文；`group` 缺失/null/空 → 10025 `invalid JSON: consumer group not specified`；组名不匹配 `^[a-zA-Z0-9/_=-]{1,16}$` → 400/10162）。按上游顺序校验 stream（404/10059）、consumer（404/10014）、`priority_groups` 未配置（400/10160）；成功返回仅含 `type` 的 `consumer_unpin_response`。

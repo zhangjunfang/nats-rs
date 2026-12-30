@@ -4850,6 +4850,8 @@ struct JsConsumerLimitContext {
     stream_inactive_threshold: u64,
     stream_subjects: Vec<String>,
     api_consumer_name: Option<String>,
+    api_subject_stream: Option<String>,
+    strict: bool,
     api_durable_route: bool,
     api_legacy_ephemeral: bool,
 }
@@ -4871,20 +4873,124 @@ fn js_parse_consumer_config_with_limits(
     limits: JsConsumerLimitContext,
 ) -> Result<(Value, String), Vec<u8>> {
     let kind = "consumer_create_response";
-    let request: Value = serde_json::from_slice(payload)
-        .map_err(|_| js_error(kind, 400, 10003, "invalid JSON for consumer configuration"))?;
-    let config_value = request
-        .get("config")
-        .cloned()
-        .unwrap_or_else(|| serde_json::json!({}));
-    let Value::Object(mut config) = config_value else {
-        return Err(js_error(
-            kind,
-            400,
-            10003,
-            "consumer config must be an object",
-        ));
+    // Upstream decodes CreateConsumerRequest with encoding/json: an empty body
+    // is treated as an empty request, a top-level null is a no-op and other
+    // top-level values fail decoding. Non-strict mode falls back to
+    // json.Unmarshal, so syntax errors use Go's raw messages.
+    let request: Value = if payload.is_empty() {
+        serde_json::json!({})
+    } else {
+        match serde_json::from_slice::<Value>(payload) {
+            Ok(Value::Null) => serde_json::json!({}),
+            Ok(Value::Object(map)) => Value::Object(map),
+            Ok(other) => {
+                return Err(js_error(
+                    kind,
+                    400,
+                    10025,
+                    &format!(
+                        "invalid JSON: json: cannot unmarshal {} into Go value of type server.CreateConsumerRequest",
+                        js_json_go_kind(&other)
+                    ),
+                ));
+            }
+            Err(error) => {
+                let detail = if limits.strict && error.is_eof() {
+                    "unexpected EOF".to_owned()
+                } else {
+                    let mut detail = js_go_json_syntax_error_detail(payload, &error)
+                        .unwrap_or_else(|| "invalid JSON".to_owned());
+                    if limits.strict {
+                        if let Some(offset) = js_json_error_offset(payload, &error) {
+                            if detail.ends_with("after top-level value") {
+                                let invalid = js_json_error_byte(payload, &error)
+                                    .map(js_go_invalid_character)
+                                    .unwrap_or_else(|| "unknown".to_owned());
+                                detail = format!(
+                                    "invalid character {invalid} looking for beginning of value at offset {offset}"
+                                );
+                            } else if detail.starts_with("invalid character") {
+                                detail = format!("{detail} at offset {offset}");
+                            }
+                        }
+                    }
+                    detail
+                };
+                return Err(js_error(
+                    kind,
+                    400,
+                    10025,
+                    &format!("invalid JSON: {detail}"),
+                ));
+            }
+        }
     };
+    if limits.strict {
+        if let Some(field) = js_consumer_create_unknown_field(payload) {
+            return Err(js_error(
+                kind,
+                400,
+                10025,
+                &format!("invalid JSON: json: unknown field \"{field}\""),
+            ));
+        }
+    }
+    let stream_name = match request.get("stream_name") {
+        None | Some(Value::Null) => "",
+        Some(Value::String(value)) => value.as_str(),
+        Some(other) => {
+            return Err(js_error(
+                kind,
+                400,
+                10025,
+                &format!(
+                    "invalid JSON: json: cannot unmarshal {} into Go struct field CreateConsumerRequest.stream_name of type string",
+                    js_json_go_kind(other)
+                ),
+            ));
+        }
+    };
+    if let Some(subject_stream) = limits.api_subject_stream.as_deref() {
+        if stream_name != subject_stream {
+            return Err(js_error(
+                kind,
+                400,
+                10056,
+                "stream name in subject does not match request",
+            ));
+        }
+    }
+    let config_value = match request.get("config") {
+        None | Some(Value::Null) => serde_json::json!({}),
+        Some(Value::Object(map)) => Value::Object(map.clone()),
+        Some(other) => {
+            return Err(js_error(
+                kind,
+                400,
+                10025,
+                &format!(
+                    "invalid JSON: json: cannot unmarshal {} into Go struct field CreateConsumerRequest.config of type server.ConsumerConfig",
+                    js_json_go_kind(other)
+                ),
+            ));
+        }
+    };
+    let Value::Object(mut config) = config_value else {
+        unreachable!("config is always an object after CreateConsumerRequest decoding");
+    };
+    if let Some(pedantic) = request.get("pedantic") {
+        if !matches!(pedantic, Value::Null | Value::Bool(_)) {
+            return Err(js_error(
+                kind,
+                400,
+                10025,
+                &format!(
+                    "invalid JSON: json: cannot unmarshal {} into Go struct field CreateConsumerRequest.pedantic of type bool",
+                    js_json_go_kind(pedantic)
+                ),
+            ));
+        }
+    }
     // Upstream ConsumerAction.UnmarshalJSON accepts only "", "create" and
     // "update"; other raw JSON values fail request decoding with 10025.
     if let Some(action) = request.get("action") {
@@ -5211,7 +5317,7 @@ fn js_parse_consumer_config_with_limits(
     config.insert("name".into(), Value::String(consumer_name.clone()));
     let defaults = [
         ("deliver_policy", serde_json::json!("all")),
-        ("ack_policy", serde_json::json!("explicit")),
+        ("ack_policy", serde_json::json!("none")),
         ("replay_policy", serde_json::json!("instant")),
         ("max_deliver", serde_json::json!(-1)),
         ("num_replicas", serde_json::json!(0)),
@@ -5222,7 +5328,7 @@ fn js_parse_consumer_config_with_limits(
     let ack_policy = config
         .get("ack_policy")
         .and_then(Value::as_str)
-        .unwrap_or("explicit")
+        .unwrap_or("none")
         .to_owned();
     let is_durable = config
         .get("durable_name")
@@ -6906,6 +7012,84 @@ fn js_go_json_syntax_error_detail(payload: &[u8], error: &serde_json::Error) -> 
     } else {
         None
     }
+}
+
+fn js_json_error_offset(payload: &[u8], error: &serde_json::Error) -> Option<usize> {
+    let mut line = 1usize;
+    let mut column = 1usize;
+    for (index, &byte) in payload.iter().enumerate() {
+        if line == error.line() && column == error.column() {
+            return Some(index + 1);
+        }
+        if byte == b'\n' {
+            line += 1;
+            column = 1;
+        } else {
+            column += 1;
+        }
+    }
+    None
+}
+
+fn js_consumer_create_unknown_field(payload: &[u8]) -> Option<String> {
+    const TOP: [&str; 4] = ["stream_name", "config", "action", "pedantic"];
+    const CONFIG: [&str; 35] = [
+        "durable_name",
+        "name",
+        "description",
+        "deliver_policy",
+        "opt_start_seq",
+        "opt_start_time",
+        "ack_policy",
+        "ack_wait",
+        "max_deliver",
+        "backoff",
+        "filter_subject",
+        "filter_subjects",
+        "replay_policy",
+        "rate_limit_bps",
+        "sample_freq",
+        "max_waiting",
+        "max_ack_pending",
+        "flow_control",
+        "headers_only",
+        "max_batch",
+        "max_expires",
+        "max_bytes",
+        "deliver_subject",
+        "deliver_group",
+        "idle_heartbeat",
+        "inactive_threshold",
+        "num_replicas",
+        "mem_storage",
+        "direct",
+        "sourcing",
+        "metadata",
+        "pause_until",
+        "priority_groups",
+        "priority_policy",
+        "priority_timeout",
+    ];
+    let ordered = serde_json::from_slice::<JsOrderedJsonObject>(payload).ok()?;
+    for (key, raw) in ordered.0 {
+        if key.eq_ignore_ascii_case("config") {
+            if let Ok(nested) = serde_json::from_str::<JsOrderedJsonObject>(raw.get()) {
+                for (config_key, _) in nested.0 {
+                    if !CONFIG
+                        .iter()
+                        .any(|allowed| config_key.eq_ignore_ascii_case(allowed))
+                    {
+                        return Some(config_key);
+                    }
+                }
+            }
+            continue;
+        }
+        if !TOP.iter().any(|allowed| key.eq_ignore_ascii_case(allowed)) {
+            return Some(key);
+        }
+    }
+    None
 }
 
 fn js_pull_request_heartbeat_too_large(request: &Value) -> bool {
@@ -10652,6 +10836,8 @@ fn handle_js_api(
             } else {
                 None
             },
+            api_subject_stream: Some(stream_name.to_owned()),
+            strict: shared.config.jetstream_strict,
             api_durable_route: is_durable_route,
             api_legacy_ephemeral: legacy_ephemeral_route,
         };
@@ -16025,9 +16211,12 @@ mod tests {
         let parse = |payload: &[u8]| {
             js_parse_consumer_config("C1", None, payload).expect("valid consumer config")
         };
-        let zero = parse(br#"{"config":{"durable_name":"C1","max_ack_pending":0}}"#).0;
+        let zero = parse(
+            br#"{"config":{"durable_name":"C1","ack_policy":"explicit","max_ack_pending":0}}"#,
+        )
+        .0;
         assert_eq!(zero["max_ack_pending"], 1000);
-        let missing = parse(br#"{"config":{"durable_name":"C1"}}"#).0;
+        let missing = parse(br#"{"config":{"durable_name":"C1","ack_policy":"explicit"}}"#).0;
         assert_eq!(missing["max_ack_pending"], 1000);
         for limit in [1, 2, 1000] {
             let explicit = parse(
