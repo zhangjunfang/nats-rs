@@ -2,6 +2,14 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.508.1] - 2026-12-30
+
+- **S79 connz 关闭记录稳定性补丁（CI 测试稳定性）**：S79 `connz_auth_metadata_and_mqtt_filter` 场景在关闭 s79-b 前，由 `drop(sub_b)` 的尽力 UNSUB 改为显式 `sub_b.unsubscribe().await` + `client_b.flush().await`，再 `drop(client_b)`，确保 UNSUB 已被服务器处理。生产代码、差分事件内容与计数不变。
+- **根因记录**：v0.508.0 main run 52745450495 attempt 1 在 `connz_auth_metadata_and_mqtt_filter_match_reference_nats_server` 失败，closed_auth 中候选 s79-b `subscriptions=0`/`subscriptions_list=null`，官方 reference 为 `subscriptions=1`/`["s79.b"]`；async-nats Subscriber drop 的尽力 UNSUB 与连接 close 顺序不定；tag run 52745462431 success。
+- **验证**：全量 Rust **551 passed / 0 failed**；参考差分 **387 passed / 0 failed，1033 normalized events**（official async-nats 384 + raw3）；145 场景/725 图；S79 定向连续 3 次通过；证据 `artifacts/verification/v0.508.1/native-windows/`。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.508.1`（4,444,672 字节）；证据 `artifacts/verification/v0.508.1/native-windows/`。
+- **边界**：仅测试稳定性补丁，不改变 S145 及此前能力边界；其余缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.508.0] - 2026-12-30
 
 - **JetStream 消费者 deliver 通配符与 ack/replay policy 枚举（S145）**：`js_parse_consumer_config_with_limits` 在 config 解析后校验 `ack_policy ∈ {none, all, explicit, flow_control}`、`replay_policy ∈ {instant, original}`，枚举外值返回 400/10025 `invalid JSON: can not unmarshal` + Go `%q` 形式的原始 JSON 值（例如 `"\"bogus\""`）。push 分支在 10112/10081 之前使用 `contains_wildcard(deliver_subject)`（仅整 token `*`/`>`）→ 400/10079 `consumer deliver subject has wildcards`。

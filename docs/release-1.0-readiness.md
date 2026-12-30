@@ -1,8 +1,16 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-30（Asia/Shanghai）
-评估基线：`nats-rs v0.508.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.508.1`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.508.1 补丁：S79 connz 关闭记录稳定性（CI 测试稳定性）
+
+- **变更**：S79 `connz_auth_metadata_and_mqtt_filter` 场景在关闭 s79-b 前，由 `drop(sub_b)` 尽力 UNSUB 改为显式 `sub_b.unsubscribe().await` + `client_b.flush().await`，确保 UNSUB 已被服务器处理后再关闭连接。生产代码、事件内容与计数不变。
+- **根因**：v0.508.0 main run 52745450495 attempt 1 在 `connz_auth_metadata_and_mqtt_filter_match_reference_nats_server` 失败：closed_auth 中候选 s79-b `subscriptions=0`/`subscriptions_list=null`，官方 reference 为 `subscriptions=1`/`["s79.b"]`，async-nats subscriber drop 的 UNSUB 与连接 close 顺序不定；tag run 52745462431 success。
+- **验证**：全量 Rust **551 passed / 0 failed**、参考差分 **387 passed / 0 failed，1033 normalized events**（official async-nats 384 + raw3）、145 场景/725 图；S79 定向连续 3 次通过；证据 `artifacts/verification/v0.508.1/native-windows/`。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.508.1`（4,444,672 字节）。
+- **边界**：仅测试稳定性补丁，不改变 S145 及此前能力边界；其余缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.508.0 状态更新：JetStream 消费者 deliver 通配符与 ack/replay policy 枚举（S145）
 

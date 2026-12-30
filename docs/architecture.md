@@ -1,8 +1,9 @@
-# 架构与并发模型（v0.508.0）
+# 架构与并发模型（v0.508.1）
 
 > 上一补丁为 v0.483.1（S120/S110 测试稳定性）：S120 消息发布间隔 100ms 确保 Windows 时间戳递增；S110 等待 JetStream publish ack 后再删除消息。仅测试稳定性，生产代码与计数不变。
 > 当前补丁为 v0.500.1（CI 测试稳定性）：参考差分测试 `connect_with_timeout` 由 8s 扩大到 30s，避免文件存储重启在负载较高的 Windows runner 上就绪超时（v0.500.0 main run 52679104649 的 S223 失败）；生产代码与计数不变。
-> 当前补丁为 v0.506.1（S137 测试稳定性）：在记录 S137 `ok_info` 前有限轮询 CONSUMER.INFO（10s、20ms）直到 ACK floor/num_ack_pending 等最终状态；生产代码、事件内容与计数不变。
+> 当前补丁为 v0.508.1（S79 测试稳定性）：S79 closed_auth 前改为显式 `sub_b.unsubscribe().await` + `client_b.flush().await` 再关闭连接，避免尽力 UNSUB 与 close 竞态；生产代码、事件内容与计数不变。
+> 上一补丁为 v0.506.1（S137 测试稳定性）：在记录 S137 `ok_info` 前有限轮询 CONSUMER.INFO（10s、20ms）直到 ACK floor/num_ack_pending 等最终状态；生产代码、事件内容与计数不变。
 > 上一补丁为 v0.505.2（S133/rate-limit 测试稳定性）：在 v0.505.1 基础上扩大 `rate_limit_reserved_message_is_persisted_for_restart` 的首次交付等待 8s→30s、持久化轮询 10s→30s；生产代码、事件内容与计数不变。
 > 上一补丁为 v0.505.1（S133 测试稳定性）：在记录 S133 `final_pbo` 前有限轮询 CONSUMER.INFO（10s、20ms）直到 `ack_floor_consumer_seq=5`、`num_ack_pending=0` 等最终状态，消除官方 reference ACK 处理与快照竞态；生产代码、事件内容与计数不变。
 > 当前增量为 v0.508.0（S145）：补齐 JetStream 消费者 deliver 通配符与 ack/replay policy 枚举。`js_parse_consumer_config_with_limits` 在 config 解析后校验 ack_policy/replay_policy 枚举，非法 → 400/10025 `invalid JSON: can not unmarshal "<raw>"`（Go %q 文案）；push 分支在 10112/10081 前以 `contains_wildcard(deliver_subject)`（仅整 token `*`/`>`）检查 → 400/10079 `consumer deliver subject has wildcards`。未覆盖非法空 token subject 顺序、foo*bar 字面量、deliver_policy 枚举、数字/null/空字符串枚举、replay_policy=original、update、多账户/集群。依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准。

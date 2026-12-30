@@ -3,6 +3,15 @@
 验证日期：2026-12-30（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.508.1（S79 connz 关闭记录稳定性补丁）
+
+- 代码：生产代码不变；S79 场景在关闭 s79-b 前改为显式 `sub_b.unsubscribe().await` + `client_b.flush().await`，再 `drop(client_b)`，避免 async-nats Subscriber drop 的尽力 UNSUB 与 close 顺序不确定。
+- 根因：v0.508.0 main run 52745450495 attempt 1 的 `connz_auth_metadata_and_mqtt_filter_match_reference_nats_server` 失败中 closed_auth 候选 s79-b `subscriptions=0`/`subscriptions_list=null`，reference 为 `subscriptions=1`/`["s79.b"]`；tag run 52745462431 success。
+- 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s155-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
+- 结果：库单元 78、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 111、main 0；总 **551 passed / 0 failed**；参考差分 **387 passed / 0 failed，1033 normalized events**（official async-nats 384 + raw3，S40–S325、S47–S145）；145 场景/725 图不变。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.508.1`（4,444,672 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 边界：仅测试稳定性补丁，不改变 S145 及此前能力边界；其余缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.508.0（JetStream 消费者 deliver 通配符与 ack/replay policy 枚举，S145）
 
 - 代码：`js_parse_consumer_config_with_limits` 在 config 解析后校验 `ack_policy`/`replay_policy` 枚举，非法返回 400/10025 `invalid JSON: can not unmarshal` + Go `%q` 原始 JSON 值；push 分支在 10112/10081 之前用 `contains_wildcard(deliver_subject)`（仅整 token `*`/`>`）→ 400/10079 `consumer deliver subject has wildcards`。

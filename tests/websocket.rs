@@ -8733,7 +8733,15 @@ async fn s79_connz_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
         "connz": s79_connz_page_view(&filter_subject_ignored),
     }));
 
-    drop(sub_b.take());
+    if let Some(mut sub) = sub_b.take() {
+        sub.unsubscribe()
+            .await
+            .expect("official async-nats S79 s79-b unsubscribe");
+    }
+    client_b
+        .flush()
+        .await
+        .expect("official async-nats S79 s79-b unsubscribe flush");
     drop(client_b);
     wait_connz_names_and_total(
         monitor_port,
