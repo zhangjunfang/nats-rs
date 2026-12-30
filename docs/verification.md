@@ -10,6 +10,7 @@
 - 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s162-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
 - 结果：库单元 78、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 118、main 0；总 **558 passed / 0 failed**；参考差分 **394 passed / 0 failed，1040 normalized events**（official async-nats 391 + raw3，S40–S325、S47–S151）。
 - 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.514.0`（4,465,664 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 托管CI核验：`main` run 52796417521、标签 `v0.514.0` run 52796432861 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
 - 边界：仅 memory stream、单机、单账户 `$G`、raw 新式 CREATE + INFO、pull ephemeral 零值配置；未验证嵌套未知字段、多错误优先级/键序、重复键、连续多 JSON 值、转义 action、DURABLE.CREATE/旧式/update、push/durable 零值、API level 412、typed async-nats、集群；S150 pin/advisory/signalNewMessages、S149 起始位置选择、S148 其余 action 值、S147 ack_wait 组合、其余 JetStream 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.513.0（JetStream 消费者 UNPIN API 校验，S150）

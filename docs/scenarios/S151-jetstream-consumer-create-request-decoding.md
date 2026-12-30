@@ -145,6 +145,7 @@ sequenceDiagram
   `replay_policy="instant"`、`max_deliver=-1`、`max_waiting=512`，`max_ack_pending`、`ack_wait`、
   `durable_name` 缺失；`OK` 为 explicit、`ack_wait=30000000000`、`max_ack_pending=1000`。
 - **2 个 normalized event** 与官方 nats-server v2.15.4 全部一致。
+- **托管CI核验**：v0.514.0 原生 Windows `main` run 52796417521、标签 `v0.514.0` run 52796432861 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S151 及全部 558 项测试。
 
 ## 8. 边界
 

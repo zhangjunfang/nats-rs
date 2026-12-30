@@ -9,6 +9,8 @@
 - **本机构建**：原生 Windows（无 WSL/Kiri）fmt/clippy/release 通过，release 二进制 `nats-rs 0.514.0`（4,465,664 字节）；干净全量证据 `artifacts/verification/v0.514.0/native-windows/`。
 - **边界**：仅 memory stream、单机、单账户 `$G`、raw 新式 CREATE + INFO、pull ephemeral 零值配置；未验证嵌套未知字段、多错误优先级/键序、重复键、连续多 JSON 值、转义 action、DURABLE.CREATE/旧式/update、push/durable 零值、API level 412、typed async-nats、集群/leaf/gateway；S150 pin/advisory/signalNewMessages、S149 起始位置选择、S148 其余 action 值、S147 ack_wait 组合、其余 JetStream 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
+- **托管CI核验**：v0.514.0 原生 Windows `main` run 52796417521、标签 `v0.514.0` run 52796432861 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S151 及全部 558 项测试。
+
 ## [0.513.0] - 2026-12-30
 
 - **JetStream 消费者 UNPIN API（S150）**：实现 `$JS.API.CONSUMER.UNPIN.<stream>.<consumer>` 的单机请求校验与响应。`handle_js_api` 新增 `CONSUMER.UNPIN.` 分支（恰两个 token）；`js_parse_consumer_unpin_request` 复刻上游 `json.Unmarshal` 非 strict 语义（空体/语法/顶层与 `group` 类型错误 → 400/10025 Go 原文；`group` 缺失/null/空 → 10025 `invalid JSON: consumer group not specified`；组名不匹配 `^[a-zA-Z0-9/_=-]{1,16}$` → 400/10162）。按上游顺序校验 stream（404/10059）、consumer（404/10014）、`priority_groups` 未配置（400/10160）；成功返回仅含 `type` 的 `consumer_unpin_response`。
