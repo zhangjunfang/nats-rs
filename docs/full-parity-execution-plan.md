@@ -2,12 +2,13 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.500.0）
+## 已验证基线（v0.500.1）
 
 - Rust 测试 **541** 通过；参考差分 **379** 测试 / **1025** normalized events；官方 async-nats harness **376** 个，S40–S325、S47–S137（另含 3 个 raw/进程 harness）。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
+- **v0.500.1 测试稳定性补丁**：connect_with_timeout（参考/候选进程启动或重启后的 TCP 端口就绪等待）由 8s 扩大到 30s，覆盖文件存储重启在负载较高的 Windows runner 上恢复较慢的情况（v0.500.0 main run 52679104649 的 S223 失败 port 49397 did not become ready: connection timed out）；生产代码、事件内容与计数（541/379/1025、137 场景/685 图）不变。
 - v0.446.1 仅修正 S81 官方差分测试对运行时 `/varz.cpu` 的精确比较，改为 `cpu_is_number` 类型比较；生产代码、事件内容与计数不变。
 - 官方 reference 固定 nats-server v2.15.4 Windows 原生 exe，SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`。
-- 原生 Windows 干净证据在 `artifacts/verification/v0.500.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s142-runtime`；无 WSL/Kiri）。
+- 原生 Windows 干净证据在 `artifacts/verification/v0.500.1/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s143-runtime`；无 WSL/Kiri）。
 - **v0.483.1 测试稳定性补丁（S120/S110）**：S120 初始消息发布间增加 100ms 间隔，保证 Windows 时间戳严格递增；S110 stream_info 测试等待官方 JetStream publish ack 后再 delete seq2；生产代码、事件内容与计数不变；v0.483.0 tag CI 失败原因即这两处托管 runner 时序。
 - **v0.462.1 测试稳定性补丁（S43）**：`run_s43_suite` 在两次 `raw.ack` 后调用 `wait_s43_ack_state` 轮询 `/jsz?consumers=1`，等待 `ack_floor` 1/1 与 2/2、`num_ack_pending=0`、`num_pending` 1/0 后再记录正式 observed event，消除 ACK 处理与 `/jsz` 快照竞态；生产代码/事件/计数不变，S43 定向官方差分连续 10 次通过。
 - **v0.458.1 测试稳定性补丁（S65）**：`closed_connz_raw_ring2` 读取 PONG 后 `shutdown()` 写半部发送 FIN、读取至服务端 EOF 后再 drop，避免 Windows 在未读接收数据时产生 RST 造成的关闭原因抖动；生产代码/事件/计数不变，S65 定向官方差分连续 10 次通过。

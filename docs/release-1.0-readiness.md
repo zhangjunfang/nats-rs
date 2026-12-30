@@ -1,14 +1,23 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-30（Asia/Shanghai）
-评估基线：`nats-rs v0.500.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.500.1`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.500.1 补丁：参考差分进程就绪等待稳定性（CI 测试稳定性）
+
+- **变更**：`tests/reference_differential.rs` 的 `connect_with_timeout` 等待上限由 8s 扩大到 30s（用于参考/候选进程启动或重启后的 TCP 端口就绪检测，涵盖 S223 等文件存储重启差分）。生产代码、事件内容与计数不变。
+- **根因**：v0.500.0 `main` run 52679104649 attempt 1 在 `s223_file_storage_dedup_id_survives_restart_official_nats_rs_client_reference_differential` 失败：`port 49397 did not become ready: connection timed out`（重启后的服务器在 8s 内未监听）；标签 `v0.500.0` run 52679114831 通过。本补丁将就绪等待上限提高到 30s，避免高负载 Windows runner 上的该超时。
+- **验证**：全量 Rust **541 passed / 0 failed**、参考差分 **379 passed / 0 failed，1025 normalized events**（official async-nats 376 + raw3）、137 场景/685 图；证据 `artifacts/verification/v0.500.1/native-windows/`。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.500.1`（4,434,432 字节）。
+- **仍未达到 1.0**：仅测试稳定性补丁，不改变 S137 及此前能力边界；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.500.0 状态更新：JetStream pull 请求 max_batch/max_expires/max_bytes 限制与 Go 时长文案（S137）
 
 - **实现**：生产修复 `js_go_duration_string`（仅 `max_expires` 409 文案使用）：由最大整除单位简化格式改为 Go `time.Duration.String()` 非负实现——<1s 用 ns/µs/ms 且 µs/ms 至多 3/6 位小数、去尾零；≥1s 用 h/m/s 且秒小数至多 9 位、去尾零（`1s`、`1.5s`、`500ms`、`1m30s`、`1ms`、`1.5ms`）。`js_consumer_next` 的 `request_limits` 已按上游 `processNextMsgRequest` 的 batch → expires → bytes 顺序向 reply 发送 `NATS/1.0 409 <desc>\r\n\r\n`（空 payload），超限发生在 priority 校验与等待/交付之前。
 - **验证**：新增 websocket 官方差分 `pull_request_limits_match_reference_nats_server`（S137 memory stream，typed pull LALL（max_batch=2、max_expires=1s、max_bytes=1000）、LB、LE、LE15、LE500、LE90、LE1MS、LE1500US、LBY（max_bytes=10）、OK（三限制同值））：LALL 超限 409——batch=3 → `Exceeded MaxRequestBatch of 2`、batch=3+expires=2s+max_bytes=2000 → batch 优先、batch=2+expires=2s+max_bytes=1000 → `Exceeded MaxRequestExpires of 1s`、batch=2+expires=2s+max_bytes=2000 → expires 优先于 bytes、batch=2+expires=1s+max_bytes=1001 → `Exceeded MaxRequestMaxBytes of 1000`；LB 的 JSON `{"batch":3}` 与纯数字 `3` → batch 文案；LE/LE15/LE500/LE90/LE1MS/LE1500US → `1s`/`1.5s`/`500ms`/`1m30s`/`1ms`/`1.5ms`；LBY `{"max_bytes":11}` → `of 10`；全部 status=409、description 逐字段、payload_len=0；LALL INFO 超限后 delivered 0/0、floor 0/0、num_pending=2、num_ack_pending=0、num_redelivered=0；OK 等值请求（batch=2、expires=1s、max_bytes=1000、no_wait=true）交付 payload `["m1","m2"]`、无状态行，ACK reply 形状归一化为 `$JS.ACK.S137.OK.1.1.1.<ts>.<pending>` 与 `$JS.ACK.S137.OK.1.2.2.<ts>.<pending>`，ACK 后 delivered 2/2、floor 2/2、num_pending=0、num_ack_pending=0、num_redelivered=0；1 event 与官方一致；lib 76、WebSocket 102→103、总 541、ref 379/1025（official 376 + raw3）、137 场景/685 图。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.500.0`（4,434,432 字节）。
+- **托管CI**：标签 `v0.500.0` run 52679114831 completed successfully；`main` run 52679104649 attempt 1 failure（S223 文件存储重启后 8s 端口就绪超时），attempt 2 completed successfully（原生 Windows runner，无 WSL/Kiri）。
 - **仍未达到 1.0**：仅 memory stream、单账户 `$G`、durable pull consumer（无过滤、explicit）对 max_batch/max_expires/max_bytes 的 409 文案、顺序、空 payload、等值边界与单次 no_wait 请求的简单 ACK 投影；未验证超限检查与 heartbeat/expires 超时、priority 组请求（min_pending/min_ack_pending/id/group）组合优先级、batch=0/负 batch/非 JSON 文本、batch 超过上限 1000 与 max_batch≥1000 组合、max_expires 配置小于 1ms 的创建报错、max_batch/max_bytes 超过 server/account 限制、push 上 MSG.NEXT 的 409（已由其他测试覆盖）、等待队列满、JSON 未知字段/类型错误、多消息批量大负载与 max_bytes 精确扣减、+NXT/多 waiter/队列组/priority 交互；未覆盖 pull 的 delayed NAK/backoff 耗尽、max_deliver 耗尽后 floor/num_redelivered 投影、term/WPI/ACK 与 backoff 交互、并发 NAK/ACK 竞争、file store/重启恢复；未覆盖 pause/inactive、missed heartbeat/重连、priority、动态更新与重载、删除 reset 定时器、集群/leaf/gateway/API 412、多账户/tier、mirror/source、域切换、并发；其余 limits 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.499.0 状态更新：JetStream 消费者配置越界字段的 pedantic 校验与归一化（S136）

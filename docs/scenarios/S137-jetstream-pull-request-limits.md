@@ -164,6 +164,7 @@ sequenceDiagram
   `$JS.ACK.S137.OK.1.1.1.<ts>.<pending>` 与 `$JS.ACK.S137.OK.1.2.2.<ts>.<pending>`；
   ACK 后 delivered 2/2、floor 2/2、num_pending=0、num_ack_pending=0、num_redelivered=0。
 - **1 个 normalized event** 与官方 nats-server v2.15.4 全部一致。
+- **托管CI核验**：原生 Windows 标签 `v0.500.0` run 52679114831 `completed successfully`；`main` run 52679104649 attempt 1 failure（S223 文件存储重启后 8s 就绪超时），attempt 2 `completed successfully`（无 WSL/Kiri）。
 
 ## 7. 边界
 

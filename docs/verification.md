@@ -3,6 +3,15 @@
 验证日期：2026-12-30（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.500.1（参考差分进程就绪等待稳定性补丁）
+
+- 代码：生产代码不变；测试稳定性修复 `tests/reference_differential.rs` 的 `connect_with_timeout`（参考/候选进程启动或重启后的 TCP 端口就绪等待）由 8s 扩大到 30s，用于消除文件存储重启在负载较高的 Windows runner 上偶发就绪超时（v0.500.0 main run 52679104649 的 S223：`port 49397 did not become ready: connection timed out`）。
+- 测试：全量 Rust **541 passed / 0 failed**；参考差分 **379 passed / 0 failed，1025 normalized events**（official async-nats 376 + raw3），137 场景/685 图不变；S223 等文件存储重启差分通过。
+- 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s143-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
+- 结果：库单元 76、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 103、main 0；总 **541 passed / 0 failed**。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.500.1`（4,434,432 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 边界：仅测试稳定性补丁，不改变 S137 及此前能力边界；其余缺口未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.500.0（JetStream pull 请求 max_batch/max_expires/max_bytes 限制与 Go 时长文案，S137）
 
 - 代码：生产修复 `js_go_duration_string`（仅 `max_expires` 409 文案使用）：由最大整除单位简化格式改为 Go `time.Duration.String()` 非负实现（<1s 用 ns/µs/ms 且 µs/ms 至多 3/6 位小数、去尾零；≥1s 用 h/m/s 且秒小数至多 9 位、去尾零）。`js_consumer_next` 的 `request_limits` 已按 batch → expires → bytes 顺序发送 `NATS/1.0 409 …` 空 payload，超限先于 priority 校验与等待/交付。
@@ -10,6 +19,7 @@
 - 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s142-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
 - 结果：库单元 76、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 103、main 0；总 **541 passed / 0 failed**；参考差分 **379 passed / 0 failed，1025 normalized events**（official async-nats 376 + raw3，S40–S325、S47–S137）。
 - 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.500.0`（4,434,432 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 托管CI核验：原生 Windows 标签 `v0.500.0` run 52679114831 `completed successfully`；`main` run 52679104649 attempt 1 failure（S223 `port 49397 did not become ready: connection timed out`），attempt 2 `completed successfully`（无 WSL/Kiri）。
 - 边界：仅 memory stream、单账户 `$G`、durable pull consumer（无过滤、explicit）对 max_batch/max_expires/max_bytes 的 409 文案、顺序、空 payload、等值边界与单次 no_wait 请求的简单 ACK 投影；未验证超限检查与 heartbeat/expires 超时、priority 组请求（min_pending/min_ack_pending/id/group）组合优先级、batch=0/负 batch/非 JSON 文本、batch 超过上限 1000 与 max_batch≥1000 组合、max_expires 配置小于 1ms 的创建报错、max_batch/max_bytes 超过 server/account 限制、push 上 MSG.NEXT 的 409（已由其他测试覆盖）、等待队列满、JSON 未知字段/类型错误、多消息批量大负载与 max_bytes 精确扣减、+NXT/多 waiter/队列组/priority 交互；未覆盖 pull 的 delayed NAK/backoff 耗尽、max_deliver 耗尽后 floor/num_redelivered 投影、term/WPI/ACK 与 backoff 交互、并发 NAK/ACK 竞争、file store/重启恢复；未覆盖 pause/inactive、missed heartbeat/重连、priority、动态更新与重载、删除 reset 定时器、集群/leaf/gateway/API 412、多账户/tier、mirror/source、域切换、并发；其余缺口未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.499.0（JetStream 消费者配置越界字段的 pedantic 校验与归一化，S136）

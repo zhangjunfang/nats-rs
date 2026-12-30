@@ -33,7 +33,9 @@ fn free_port() -> u16 {
 
 fn connect_with_timeout(port: u16) -> TcpStream {
     let address = format!("127.0.0.1:{port}").parse().expect("socket address");
-    let deadline = Instant::now() + Duration::from_secs(8);
+    // File-store restarts on loaded Windows CI runners can need well over
+    // eight seconds to recover before listening; allow a longer startup window.
+    let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         match TcpStream::connect_timeout(&address, Duration::from_millis(200)) {
             Ok(stream) => return stream,

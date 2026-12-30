@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.500.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.500.1`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -998,6 +998,13 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 
 
 
+
+### v0.500.1（参考差分进程就绪等待稳定性补丁）
+
+- 变更：`tests/reference_differential.rs` 的 `connect_with_timeout`（参考/候选进程启动或重启后的 TCP 端口就绪等待）由 8s 扩大到 30s；生产代码、事件内容与计数（541/379/1025、137 场景/685 图）不变。
+- 根因：v0.500.0 `main` run 52679104649 attempt 1 失败于 `s223_file_storage_dedup_id_survives_restart_official_nats_rs_client_reference_differential`：`port 49397 did not become ready: connection timed out`（重启后的服务器 8s 内未监听）；标签 `v0.500.0` run 52679114831 通过。
+- 验证：全量 Rust 541 passed、参考差分 379/1025、137 场景/685 图；本机构建 fmt/clippy/release 通过，release 二进制 `nats-rs 0.500.1`（4,434,432 字节）；证据 `artifacts/verification/v0.500.1/native-windows/`。
+- 边界：仅测试稳定性补丁，不改变 S137 及此前能力边界；其余缺口未完成；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
 ### S137
 
 - 上游：`processNextMsgRequest`：`nextReqFromMsg`（空→batch=1；纯数字→Atoi batch；JSON batch 缺省 0）后先检查 `o.cfg.MaxRequestBatch > 0 && batchSize > MaxRequestBatch` → 409 `Exceeded MaxRequestBatch of %d`；`!expires.IsZero() && MaxRequestExpires > 0 && expires.After(now + MaxRequestExpires)` → 409 `Exceeded MaxRequestExpires of %v`；`maxBytes > 0 && MaxRequestMaxBytes > 0 && maxBytes > MaxRequestMaxBytes` → 409 `Exceeded MaxRequestMaxBytes of %v`；`sendErr` 仅发 `NATS/1.0 409 <desc>\r\n\r\n` 到 reply（空 payload），位于 priority 组校验与等待/交付之前；`%v` 对 time.Duration 即 Go `time.Duration.String()`（1500ms→1.5s、90s→1m30s）。
@@ -1005,7 +1012,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - 图与说明：[S137-jetstream-pull-request-limits.md](scenarios/S137-jetstream-pull-request-limits.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
 - 验证：1 event 与官方一致（14 个 409 状态行与逐字段文案、payload_len=0；LALL INFO 超限后不消费；OK 等值请求交付并 ACK）；lib 76、WebSocket 102→103、总 541、ref 379/1025（official 376 + raw3）、137 场景/685 图。
 - 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.500.0`（4,434,432 字节）；证据 `artifacts/verification/v0.500.0/native-windows/`。
-- 托管CI：pending。
+- 托管CI：原生 Windows 标签 `v0.500.0` run 52679114831 completed successfully；`main` run 52679104649 attempt 1 failure（S223 重启后 8s 就绪超时），attempt 2 completed successfully（无 WSL/Kiri）。
 - 明确差异：仅 memory stream、单账户 $G、durable pull consumer（无过滤、explicit）对 max_batch/max_expires/max_bytes 的 409 文案、顺序、空 payload、等值边界与单次 no_wait 请求的简单 ACK 投影；未验证超限检查与 heartbeat/expires 超时、priority 组请求（min_pending/min_ack_pending/id/group）组合优先级、batch=0/负 batch/非 JSON 文本、batch 超过上限 1000 与 max_batch≥1000 组合、max_expires 配置小于 1ms 的创建报错、max_batch/max_bytes 超过 server/account 限制、push 上 MSG.NEXT 的 409（已由其他测试覆盖）、等待队列满、JSON 未知字段/类型错误、多消息批量大负载与 max_bytes 精确扣减、+NXT/多 waiter/队列组/priority 交互；未覆盖 pull 的 delayed NAK/backoff 耗尽、max_deliver 耗尽后 floor/num_redelivered 投影、term/WPI/ACK 与 backoff 交互、并发 NAK/ACK 竞争、file store/重启恢复；未覆盖 pause/inactive、missed heartbeat/重连、priority、动态更新与重载、删除 reset 定时器、集群/leaf/gateway/API 412、多账户/tier、mirror/source、域切换、并发；其余 JetStream 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者缺口未完成；`/varz.cpu` 仍 0；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
 ### S136
 
@@ -1704,9 +1711,9 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - 明确差异：只实现 CLIENT 策略；无 route/leaf/gateway 默认 retry、S70 时 `isSlowConsumer` 恢复日志（后续由 S80 补齐）、TLS 握手写超时短路、account slow stats、stall gate（default CLIENT plain psub 后续由 S75 补齐）、其他 listener 写超时；真实 socket 差分验证 retry 最终零进展关闭，有进展保持连接由确定性单测覆盖；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
 
 |---|---|
-| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.500.0`；`VERSION` 文件同步为 `0.500.0` |
+| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.500.1`；`VERSION` 文件同步为 `0.500.1` |
 | 上游目标版本 | `TARGET_NATS_VERSION="2.15.4"`，`INFO.version="2.15.4"` |
-| Git 标签 | `v0.500.0`（v0.1.0 至 v0.499.0 历史标签保留） |
+| Git 标签 | `v0.500.1`（v0.1.0 至 v0.500.0 历史标签保留；v0.500.0 main run 52679104649 的 S223 就绪超时由本补丁加固） |
 | 变更记录 | [CHANGELOG.md](../CHANGELOG.md) |
 | 文档同步检查 | `scripts/check-version.sh` 校验 Cargo/VERSION/CHANGELOG/文档存在同一版本 |
 | 干净环境证据 | [verification.md](verification.md)；`artifacts/verification/v0.54.0/`；旧版本证据保留于各自版本目录 |
@@ -3087,4 +3094,4 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S76 图表补充（v0.441.0 no_fast_producer_stall）**：新增 [S76 no_fast_producer_stall](scenarios/S76-no-fast-producer-stall.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 75→76、图 375→380；真实新增 websocket 集成 1、lib 单测 1。
 - **S77 图表补充（v0.442.0 Stale Connection 统计）**：新增 [S77 Stale Connection 统计](scenarios/S77-stale-connection-stats.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 76→77、图 380→385；真实新增 websocket 集成 1。
 - **S78 图表补充（v0.443.0 默认等待模式的队列组 stall）**：新增 [S78 默认等待模式的队列组 stall 规划](scenarios/S78-queue-group-stall-planning.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 77→78、图 385→390；真实新增 websocket 集成 1。
-- **当前验证基线**：`nats-rs 0.500.0`；Rust 总 **541 passed / 0 failed**；参考差分 **379 passed / 0 failed，1025 normalized events**（raw3 + official async-nats 376，S40–S325、S47–S137）；137 场景 / 685 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 52490221870 与标签 `v0.471.1` run 52490232910 均成功；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。
+- **当前验证基线**：`nats-rs 0.500.1`；Rust 总 **541 passed / 0 failed**；参考差分 **379 passed / 0 failed，1025 normalized events**（raw3 + official async-nats 376，S40–S325、S47–S137）；137 场景 / 685 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 52490221870 与标签 `v0.471.1` run 52490232910 均成功；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。
