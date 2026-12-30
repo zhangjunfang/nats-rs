@@ -997,6 +997,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - 图与说明：[S132-jetstream-consumer-backoff.md](scenarios/S132-jetstream-consumer-backoff.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
 - 验证：1 event 与官方一致；lib 76、WebSocket 97→98、总 536、ref 374/1020（official 371 + raw3）、132 场景/660 图。
 - 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.495.0`（4,428,800 字节）；证据 `artifacts/verification/v0.495.0/native-windows/`。
+- 托管CI：原生 Windows `main` run 52653849167、标签 `v0.495.0` run 52653856914 均 completed successfully（无 WSL/Kiri）。
 - 明确差异：仅验证 push consumer（memory/无过滤/explicit）2 段 backoff 调度、3 次交付后 ACK、AckWait 归一化与 10184/10116 校验；未验证 pull backoff、3 段以上/末段封顶重投递、backoff 与 max_deliver 耗尽完整组合、delayed NAK/WPI 组合、backoff[0]=0、pedantic AckWait==BackOff[0]、更新配置时 backoff 校验、file store/重启恢复；push_bound 修复仅验证先订阅再创建+ack_wait timer 重投递路径；未覆盖 pause/inactive/missed heartbeat/重连/priority/动态更新与重载/删除 reset 定时器/集群/leaf/gateway/API 412/多账户/tier/mirror/source/域切换/并发；其他 limits 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；`/varz.cpu` 仍 0；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
 
 ### S131
