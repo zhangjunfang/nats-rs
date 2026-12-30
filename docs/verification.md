@@ -3,6 +3,15 @@
 验证日期：2026-12-30（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.499.0（JetStream 消费者配置越界字段的 pedantic 校验与归一化，S136）
+
+- 代码：`js_parse_consumer_config` 在 `is_durable` 之后、临时消费者 `inactive_threshold` 默认之前按上游顺序检查九个数值字段：pedantic 越界（max_deliver<-1、max_waiting<0、max_ack_pending<-1、max_batch/max_expires/max_bytes/idle_heartbeat/inactive_threshold/priority_timeout<0）返回 `js_error("consumer_create_response", 400, 10157, "pedantic mode: <字段文案>")`；非 pedantic：max_deliver/max_ack_pending→-1、max_waiting→0（pull 随后 512、push 省略）、六字段负值移除；`priority_timeout`/`max_batch`/`max_expires`/`max_bytes` 加入通用零值移除，显式 0 同样省略。
+- 测试：新增 websocket 官方差分 `consumer_field_negative_pedantic_and_normalization_match_reference_nats_server`（S136 memory stream，raw create，durable push 与无过滤 pull、explicit）：MD `max_deliver=-2` pedantic→10157，非 pedantic 成功且 max_deliver=-1/max_ack_pending=1000/max_waiting 省略；MW push `max_waiting=-1` pedantic→10157，非 pedantic 成功且 max_waiting 省略；MWP pull 非 pedantic 成功且 max_waiting=512；MAP `max_ack_pending=-2` pedantic→10157，非 pedantic 成功且 max_ack_pending=-1；MB/ME/MBY/HB/IT/PT 各 -1：pedantic→10157（对应字段 must not be negative），非 pedantic 成功且对应字段省略；ZERO 显式 0（六字段）成功且六字段省略；10 个 pedantic 错误与 11 个成功；1 event 与官方一致。
+- 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s141-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
+- 结果：库单元 76、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 102、main 0；总 **540 passed / 0 failed**；参考差分 **378 passed / 0 failed，1024 normalized events**（official async-nats 375 + raw3，S40–S325、S47–S136）。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.499.0`（4,432,384 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 边界：仅 memory stream、raw 创建请求、durable push 与无过滤 pull、explicit 的九字段负数 pedantic/归一化与零值省略；未验证更新路径校验/归一化、临时消费者 inactive_threshold 负值归一化后的 5s 默认、stream/account/server limits 相关 pedantic（max_ack_pending/inactive_threshold/max_request_batch 未设置）、max_expires 非零但 <1ms、max_batch 超过 server 上限、max_bytes 上限、push 上显式正值 max_waiting 投影、max_ack_pending=0 与 ack none 组合、多字段同时越界错误优先级、字段类型错误/未知字段、并发创建/更新竞争；未覆盖 pull fetch 超 max_batch/max_expires/max_bytes 的 409（S137 候选）、pull 的 delayed NAK/backoff 耗尽、max_deliver 耗尽后 CONSUMER.INFO floor/num_redelivered 投影、term/WPI/ACK 与 backoff 交互、并发 NAK/ACK 竞争、file store/重启恢复；未覆盖 pause/inactive、missed heartbeat/重连、priority、动态更新与重载、删除 reset 定时器、集群/leaf/gateway/API 412、多账户/tier、mirror/source、域切换、并发；其余缺口未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.498.0（JetStream pedantic 消费者配置的 backoff/AckWait 一致性校验，S135）
 
 - 代码：`js_parse_consumer_config` 在 explicit/all 的 `ack_wait` 默认（30s）之后、backoff 覆盖之前：pedantic=true 且 backoff 非空时比较 `ack_wait` 与 `backoff[0]`（as_i64/nanos），不等返回 `js_error("consumer_create_response", 400, 10157, "pedantic mode: first backoff value has to equal batch AckWait")`；创建/更新共用；非 pedantic 的 backoff[0] 覆盖与 10184/10116 仍沿用。

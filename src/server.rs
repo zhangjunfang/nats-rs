@@ -4915,6 +4915,63 @@ fn js_parse_consumer_config(
         .get("durable_name")
         .and_then(Value::as_str)
         .is_some_and(|name| !name.is_empty());
+    // Upstream setConsumerConfigDefaults: out-of-range numeric fields are
+    // rejected in pedantic mode with 10157 and otherwise normalized so the
+    // stored config matches Go's omitempty projection.
+    let pedantic_error =
+        |message: &str| js_error(kind, 400, 10157, &format!("pedantic mode: {message}"));
+    if config
+        .get("max_deliver")
+        .and_then(Value::as_i64)
+        .is_some_and(|value| value < -1)
+    {
+        if pedantic {
+            return Err(pedantic_error("max_deliver must be set to -1"));
+        }
+        config.insert("max_deliver".into(), serde_json::json!(-1));
+    }
+    if config
+        .get("max_waiting")
+        .and_then(Value::as_i64)
+        .is_some_and(|value| value < 0)
+    {
+        if pedantic {
+            return Err(pedantic_error("max_waiting must not be negative"));
+        }
+        config.insert("max_waiting".into(), serde_json::json!(0));
+    }
+    if config
+        .get("max_ack_pending")
+        .and_then(Value::as_i64)
+        .is_some_and(|value| value < -1)
+    {
+        if pedantic {
+            return Err(pedantic_error("max_ack_pending must be set to -1"));
+        }
+        config.insert("max_ack_pending".into(), serde_json::json!(-1));
+    }
+    for (field, message) in [
+        ("max_batch", "max_batch must not be negative"),
+        ("max_expires", "max_expires must not be negative"),
+        ("max_bytes", "max_bytes must not be negative"),
+        ("idle_heartbeat", "idle_heartbeat must not be negative"),
+        (
+            "inactive_threshold",
+            "inactive_threshold must not be negative",
+        ),
+        ("priority_timeout", "priority_timeout must not be negative"),
+    ] {
+        if config
+            .get(field)
+            .and_then(Value::as_i64)
+            .is_some_and(|value| value < 0)
+        {
+            if pedantic {
+                return Err(pedantic_error(message));
+            }
+            config.remove(field);
+        }
+    }
     if !is_durable
         && config
             .get("inactive_threshold")
@@ -5029,6 +5086,10 @@ fn js_parse_consumer_config(
         "mem_storage",
         "sample_freq",
         "rate_limit_bps",
+        "priority_timeout",
+        "max_batch",
+        "max_expires",
+        "max_bytes",
     ] {
         if config.get(key).is_some_and(|value| {
             value.is_null() || value.as_u64() == Some(0) || value == &Value::Bool(false)

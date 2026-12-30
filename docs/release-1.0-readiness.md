@@ -1,8 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-30（Asia/Shanghai）
-评估基线：`nats-rs v0.498.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.499.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.499.0 状态更新：JetStream 消费者配置越界字段的 pedantic 校验与归一化（S136）
+
+- **实现**：`js_parse_consumer_config` 在 `is_durable` 之后、临时消费者 `inactive_threshold` 默认之前按上游 `setConsumerConfigDefaults` 顺序检查九个数值字段：`max_deliver < -1` → pedantic 10157 `max_deliver must be set to -1`，否则 `-1`；`max_waiting < 0` → `max_waiting must not be negative`，否则 `0`（pull 随后默认 512、push 省略）；`max_ack_pending < -1` → `max_ack_pending must be set to -1`，否则 `-1`；`max_batch`/`max_expires`/`max_bytes`/`idle_heartbeat`/`inactive_threshold`/`priority_timeout < 0` → 各字段 `must not be negative`，否则移除字段（等价 0/Go omitempty）。`priority_timeout`/`max_batch`/`max_expires`/`max_bytes` 加入通用零值移除，显式 0 同样省略。
+- **验证**：新增 websocket 官方差分 `consumer_field_negative_pedantic_and_normalization_match_reference_nats_server`（S136 memory stream，raw create，durable push 与无过滤 pull、explicit）：MD `max_deliver=-2` pedantic → 10157 `max_deliver must be set to -1`，非 pedantic 成功且 CONSUMER.INFO max_deliver=-1/max_ack_pending=1000/max_waiting 省略；MW push `max_waiting=-1` pedantic → 10157 `max_waiting must not be negative`，非 pedantic push 成功且 max_waiting 省略，MWP pull 非 pedantic 成功且 max_waiting=512；MAP `max_ack_pending=-2` pedantic → 10157 `max_ack_pending must be set to -1`，非 pedantic 成功且 max_ack_pending=-1；MB/ME/MBY/HB/IT/PT 各 -1：pedantic → 10157（对应字段 `must not be negative`），非 pedantic 成功且对应字段省略；ZERO 显式 0（六字段）创建成功且六字段省略；10 个 pedantic 错误 type=consumer_create_response、code=400、err_code=10157 与逐字段 description，11 个成功响应 error_present=false；1 event 与官方一致；lib 76、WebSocket 101→102、总 540、ref 378/1024（official 375 + raw3）、136 场景/680 图。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.499.0`（4,432,384 字节）。
+- **仍未达到 1.0**：仅 memory stream、raw 创建请求、durable push 与无过滤 pull、explicit 的九字段负数 pedantic/归一化与零值省略；未验证更新路径校验/归一化、临时消费者 inactive_threshold 负值归一化后的 5s 默认、stream/account/server limits 相关 pedantic（max_ack_pending/inactive_threshold/max_request_batch 未设置）、max_expires 非零但 <1ms、max_batch 超过 server 上限、max_bytes 上限、push 上显式正值 max_waiting 投影、max_ack_pending=0 与 ack none 组合、多字段同时越界错误优先级、字段类型错误/未知字段、并发创建/更新竞争；未覆盖 pull fetch 超 max_batch/max_expires/max_bytes 的 409（S137 候选）、pull 的 delayed NAK/backoff 耗尽、max_deliver 耗尽后 CONSUMER.INFO floor/num_redelivered 投影、term/WPI/ACK 与 backoff 交互、并发 NAK/ACK 竞争、file store/重启恢复；未覆盖 pause/inactive、missed heartbeat/重连、priority、动态更新与重载、删除 reset 定时器、集群/leaf/gateway/API 412、多账户/tier、mirror/source、域切换、并发；其余 limits 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.498.0 状态更新：JetStream pedantic 消费者配置的 backoff/AckWait 一致性校验（S135）
 

@@ -24729,6 +24729,369 @@ async fn pedantic_backoff_ack_wait_validation_matches_reference_nats_server() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+async fn s136_consumer_config_summary(
+    client: &async_nats::Client,
+    stream: &str,
+    consumer: &str,
+) -> Value {
+    let response = client
+        .request(
+            format!("$JS.API.CONSUMER.INFO.{stream}.{consumer}"),
+            Bytes::new(),
+        )
+        .await
+        .expect("official async-nats S136 consumer info");
+    let value: Value = serde_json::from_slice(&response.payload)
+        .expect("official async-nats S136 consumer info JSON");
+    let config = &value["config"];
+    json!({
+        "ack_policy": config["ack_policy"],
+        "deliver_subject": config["deliver_subject"],
+        "max_deliver": config["max_deliver"],
+        "max_waiting": config["max_waiting"],
+        "max_ack_pending": config["max_ack_pending"],
+        "max_batch": config["max_batch"],
+        "max_expires": config["max_expires"],
+        "max_bytes": config["max_bytes"],
+        "idle_heartbeat": config["idle_heartbeat"],
+        "inactive_threshold": config["inactive_threshold"],
+        "priority_timeout": config["priority_timeout"],
+    })
+}
+
+async fn s136_field_case(
+    client: &async_nats::Client,
+    name: &str,
+    deliver_subject: Option<&str>,
+    field: &str,
+    value: i64,
+) -> (Value, Value, Value) {
+    let mut config = json!({
+        "durable_name": name,
+        "ack_policy": "explicit",
+    });
+    if let Some(subject) = deliver_subject {
+        config["deliver_subject"] = json!(subject);
+    }
+    config
+        .as_object_mut()
+        .expect("S136 config object")
+        .insert(field.to_owned(), json!(value));
+    let pedantic =
+        s135_raw_consumer_request(client, "S136", name, config.clone(), None, true).await;
+    let normalized = s135_raw_consumer_request(client, "S136", name, config, None, false).await;
+    let info = s136_consumer_config_summary(client, "S136", name).await;
+    (pedantic, normalized, info)
+}
+
+async fn s136_consumer_field_normalization_scenario(
+    tcp_port: u16,
+    monitor_port: u16,
+) -> Vec<Value> {
+    let _ = monitor_port;
+    let client = async_nats::ConnectOptions::new()
+        .name("s136-consumer-field-normalization")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S136 client connects");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let _ = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "S136".to_owned(),
+            subjects: vec!["s136.>".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S136 create stream");
+
+    let (md_pedantic, md_normal, md_info) =
+        s136_field_case(&client, "MD", Some("s136md"), "max_deliver", -2).await;
+    let (mw_pedantic, mw_normal, mw_info) =
+        s136_field_case(&client, "MW", Some("s136mw"), "max_waiting", -1).await;
+    let (mwp_pedantic, mwp_normal, mwp_info) =
+        s136_field_case(&client, "MWP", None, "max_waiting", -1).await;
+    let (map_pedantic, map_normal, map_info) =
+        s136_field_case(&client, "MAP", Some("s136map"), "max_ack_pending", -2).await;
+    let (mb_pedantic, mb_normal, mb_info) =
+        s136_field_case(&client, "MB", None, "max_batch", -1).await;
+    let (me_pedantic, me_normal, me_info) =
+        s136_field_case(&client, "ME", None, "max_expires", -1).await;
+    let (mby_pedantic, mby_normal, mby_info) =
+        s136_field_case(&client, "MBY", None, "max_bytes", -1).await;
+    let (hb_pedantic, hb_normal, hb_info) =
+        s136_field_case(&client, "HB", Some("s136hb"), "idle_heartbeat", -1).await;
+    let (it_pedantic, it_normal, it_info) =
+        s136_field_case(&client, "IT", Some("s136it"), "inactive_threshold", -1).await;
+    let (pt_pedantic, pt_normal, pt_info) =
+        s136_field_case(&client, "PT", Some("s136pt"), "priority_timeout", -1).await;
+    let zero_create = s135_raw_consumer_request(
+        &client,
+        "S136",
+        "ZERO",
+        json!({
+            "durable_name": "ZERO",
+            "deliver_subject": "s136zero",
+            "ack_policy": "explicit",
+            "max_batch": 0,
+            "max_expires": 0,
+            "max_bytes": 0,
+            "idle_heartbeat": 0,
+            "inactive_threshold": 0,
+            "priority_timeout": 0,
+        }),
+        None,
+        false,
+    )
+    .await;
+    let zero_info = s136_consumer_config_summary(&client, "S136", "ZERO").await;
+
+    vec![json!({
+        "md_pedantic": md_pedantic,
+        "md_normal": md_normal,
+        "md_info": md_info,
+        "mw_pedantic": mw_pedantic,
+        "mw_normal": mw_normal,
+        "mw_info": mw_info,
+        "mwp_pedantic": mwp_pedantic,
+        "mwp_normal": mwp_normal,
+        "mwp_info": mwp_info,
+        "map_pedantic": map_pedantic,
+        "map_normal": map_normal,
+        "map_info": map_info,
+        "mb_pedantic": mb_pedantic,
+        "mb_normal": mb_normal,
+        "mb_info": mb_info,
+        "me_pedantic": me_pedantic,
+        "me_normal": me_normal,
+        "me_info": me_info,
+        "mby_pedantic": mby_pedantic,
+        "mby_normal": mby_normal,
+        "mby_info": mby_info,
+        "hb_pedantic": hb_pedantic,
+        "hb_normal": hb_normal,
+        "hb_info": hb_info,
+        "it_pedantic": it_pedantic,
+        "it_normal": it_normal,
+        "it_info": it_info,
+        "pt_pedantic": pt_pedantic,
+        "pt_normal": pt_normal,
+        "pt_info": pt_info,
+        "zero_create": zero_create,
+        "zero_info": zero_info,
+    })]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn consumer_field_negative_pedantic_and_normalization_match_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-consumer-field-norm-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S136 consumer field normalization server");
+    let candidate_events = s136_consumer_field_normalization_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    assert_eq!(candidate_events.len(), 1, "S136 event count");
+    let event = &candidate_events[0];
+    for (key, message) in [
+        (
+            "md_pedantic",
+            "pedantic mode: max_deliver must be set to -1",
+        ),
+        (
+            "mw_pedantic",
+            "pedantic mode: max_waiting must not be negative",
+        ),
+        (
+            "mwp_pedantic",
+            "pedantic mode: max_waiting must not be negative",
+        ),
+        (
+            "map_pedantic",
+            "pedantic mode: max_ack_pending must be set to -1",
+        ),
+        (
+            "mb_pedantic",
+            "pedantic mode: max_batch must not be negative",
+        ),
+        (
+            "me_pedantic",
+            "pedantic mode: max_expires must not be negative",
+        ),
+        (
+            "mby_pedantic",
+            "pedantic mode: max_bytes must not be negative",
+        ),
+        (
+            "hb_pedantic",
+            "pedantic mode: idle_heartbeat must not be negative",
+        ),
+        (
+            "it_pedantic",
+            "pedantic mode: inactive_threshold must not be negative",
+        ),
+        (
+            "pt_pedantic",
+            "pedantic mode: priority_timeout must not be negative",
+        ),
+    ] {
+        assert_eq!(
+            event[key]["type"],
+            json!("io.nats.jetstream.api.v1.consumer_create_response"),
+            "{key} type"
+        );
+        assert_eq!(event[key]["error_present"], json!(true), "{key} error");
+        assert_eq!(event[key]["error"]["code"], json!(400), "{key} code");
+        assert_eq!(
+            event[key]["error"]["err_code"],
+            json!(10157),
+            "{key} err_code"
+        );
+        assert_eq!(
+            event[key]["error"]["description"],
+            json!(message),
+            "{key} description"
+        );
+    }
+    for key in [
+        "md_normal",
+        "mw_normal",
+        "mwp_normal",
+        "map_normal",
+        "mb_normal",
+        "me_normal",
+        "mby_normal",
+        "hb_normal",
+        "it_normal",
+        "pt_normal",
+        "zero_create",
+    ] {
+        assert_eq!(
+            event[key]["error_present"],
+            json!(false),
+            "{key} should succeed"
+        );
+    }
+    assert_eq!(event["md_info"]["max_deliver"], json!(-1));
+    assert_eq!(event["md_info"]["max_waiting"], Value::Null);
+    assert_eq!(event["md_info"]["max_ack_pending"], json!(1000));
+    assert_eq!(event["mw_info"]["max_waiting"], Value::Null);
+    assert_eq!(event["mwp_info"]["max_waiting"], json!(512));
+    assert_eq!(event["mwp_info"]["deliver_subject"], Value::Null);
+    assert_eq!(event["map_info"]["max_ack_pending"], json!(-1));
+    for key in [
+        "md_info",
+        "mw_info",
+        "mwp_info",
+        "map_info",
+        "mb_info",
+        "me_info",
+        "mby_info",
+        "hb_info",
+        "it_info",
+        "pt_info",
+        "zero_info",
+    ] {
+        for field in [
+            "max_batch",
+            "max_expires",
+            "max_bytes",
+            "idle_heartbeat",
+            "inactive_threshold",
+            "priority_timeout",
+        ] {
+            assert_eq!(
+                event[key][field],
+                Value::Null,
+                "{key}.{field} should be omitted"
+            );
+        }
+    }
+    for key in ["mb_info", "me_info", "mby_info"] {
+        assert_eq!(event[key]["max_waiting"], json!(512), "{key} pull default");
+        assert_eq!(
+            event[key]["max_ack_pending"],
+            json!(1000),
+            "{key} ack pending default"
+        );
+    }
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S136");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s136_consumer_field_normalization_scenario(reference_tcp_port, reference_monitor_port)
+                .await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate consumer field pedantic/normalization behavior differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S136 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s80_slow_consumer_log_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let mut events = Vec::new();
     let slow_stream = s68_slow_client(tcp_port, "s80-slow").await;
