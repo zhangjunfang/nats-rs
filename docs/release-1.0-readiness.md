@@ -1,8 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-30（Asia/Shanghai）
-评估基线：`nats-rs v0.495.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.496.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.496.0 状态更新：JetStream Pull consumer backoff 调度与更新配置校验（S133）
+
+- **实现**：`js_apply_consumer_update` 在复制 ack_wait/max_deliver 等可变字段后：若 `new_config` 含 `backoff` 则写入 `consumer.config.backoff`，否则移除（此前更新请求的 backoff 既不更新也不清除，导致配置投影与调度继续使用旧值）；更新请求经 `js_parse_consumer_config` 校验负 backoff 10184、长度 10116 并归一化 `ack_wait`；S132 已实现的 `js_pending_effective_delay` 用于 pull pending due 判定（`backoff[min(deliveries-1, len-1)]`，末段封顶）。
+- **验证**：新增 websocket 官方差分 `pull_backoff_schedule_and_update_validation_match_reference_nats_server`（S133 memory stream，typed pull PBO：explicit、backoff=[120ms,250ms,400ms]、ack_wait 未设置；CONSUMER.INFO ack_wait=120ms/backoff 3 段/max_deliver=-1/max_ack_pending=1000；连续 fetch 5 次 → delivery [1,2,3,4,5]、间隔 ≥100/230/380/380ms；第 5 次 ACK 后 delivered 1/5、floor 1/5、num_pending/num_ack_pending/num_redelivered=0；UPD 创建成功、更新 max_deliver=1+两段 backoff→10116、max_deliver=2+三段→10116、backoff=[-1]→10184、backoff=[90ms,180ms,270ms]+max_deliver=3 成功且 CONSUMER.INFO ack_wait=90ms/backoff 新值/max_deliver=3、无 backoff 更新成功且 backoff 缺失/ack_wait=30s；1 event 与官方一致）；lib 76、WebSocket 98→99、总 537、ref 375/1021（official 372 + raw3）、133 场景/665 图。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.496.0`（4,429,312 字节）。
+- **仍未达到 1.0**：仅 pull consumer（memory、无过滤、explicit）单消息串行 fetch 的 3 段 backoff 与末段封顶、第 5 次交付后 ACK；未验证并发 pull waiter/批量 fetch 与 backoff 组合、backoff 与 max_deliver 耗尽、delayed NAK/WPI 组合、backoff[0]=0、pedantic、更新时存在 pending 的调度变化、超过 3 段、file store/重启恢复；更新 backoff 复制/清除仅验证空闲消费者（无 pending）的配置投影；未覆盖 pause/inactive、missed heartbeat/重连、priority、动态更新与重载、删除 reset 定时器、集群/leaf/gateway/API 412、多账户/tier、mirror/source、域切换、并发；其余 limits 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.495.0 状态更新：JetStream ConsumerConfig backoff 调度、AckWait 归一化与校验（S132）
 

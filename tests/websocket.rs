@@ -23699,6 +23699,368 @@ async fn consumer_backoff_delays_and_validation_match_reference_nats_server() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+async fn s133_pull_one(
+    consumer: &async_nats::jetstream::consumer::PullConsumer,
+) -> (i64, tokio::time::Instant, async_nats::jetstream::Message) {
+    let mut messages = consumer
+        .fetch()
+        .max_messages(1)
+        .expires(Duration::from_secs(3))
+        .messages()
+        .await
+        .expect("official async-nats S133 fetch stream");
+    let message = tokio::time::timeout(Duration::from_secs(4), messages.next())
+        .await
+        .expect("official async-nats S133 fetch timeout")
+        .expect("official async-nats S133 fetch ended")
+        .expect("official async-nats S133 fetch delivered");
+    let delivered = message
+        .info()
+        .expect("official async-nats S133 message info")
+        .delivered;
+    (delivered, tokio::time::Instant::now(), message)
+}
+
+async fn s133_pull_backoff_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let _ = monitor_port;
+    let client = async_nats::ConnectOptions::new()
+        .name("s133-pull-backoff")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S133 client connects");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "S133".to_owned(),
+            subjects: vec!["s133.>".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S133 create stream");
+    let consumer: async_nats::jetstream::consumer::PullConsumer = stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("PBO".to_owned()),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            backoff: vec![
+                Duration::from_millis(120),
+                Duration::from_millis(250),
+                Duration::from_millis(400),
+            ],
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S133 create pull backoff consumer");
+    let pbo_config = s132_consumer_config_summary(&client, "S133", "PBO").await;
+    jetstream
+        .publish("s133.in", "m1".into())
+        .await
+        .expect("official async-nats S133 publish request")
+        .await
+        .expect("official async-nats S133 publish ack");
+
+    let mut delivery_counts: Vec<i64> = Vec::new();
+    let mut arrival: Vec<tokio::time::Instant> = Vec::new();
+    let mut last_message = None;
+    for _ in 0..5 {
+        let (delivered, at, message) = s133_pull_one(&consumer).await;
+        delivery_counts.push(delivered);
+        arrival.push(at);
+        last_message = Some(message);
+    }
+    let second_delay_ok = arrival.len() >= 2
+        && arrival[1].saturating_duration_since(arrival[0]) >= Duration::from_millis(100);
+    let third_delay_ok = arrival.len() >= 3
+        && arrival[2].saturating_duration_since(arrival[1]) >= Duration::from_millis(230);
+    let fourth_delay_ok = arrival.len() >= 4
+        && arrival[3].saturating_duration_since(arrival[2]) >= Duration::from_millis(380);
+    let fifth_delay_ok = arrival.len() >= 5
+        && arrival[4].saturating_duration_since(arrival[3]) >= Duration::from_millis(380);
+    if let Some(message) = last_message {
+        message
+            .ack()
+            .await
+            .expect("official async-nats S133 ack final delivery");
+        client
+            .flush()
+            .await
+            .expect("official async-nats S133 ack flush");
+    }
+    let final_pbo = s125_consumer_state_summary(&client, "S133", "PBO").await;
+
+    let upd_create = s131_raw_consumer_request(
+        &client,
+        "S133",
+        "UPD",
+        json!({
+            "durable_name": "UPD",
+            "deliver_subject": "s133u",
+            "ack_policy": "explicit",
+            "backoff": [1_000_000_000u64, 2_000_000_000u64],
+            "max_deliver": 2,
+        }),
+        None,
+    )
+    .await;
+    let upd_short = s131_raw_consumer_request(
+        &client,
+        "S133",
+        "UPD",
+        json!({
+            "durable_name": "UPD",
+            "deliver_subject": "s133u",
+            "ack_policy": "explicit",
+            "backoff": [1_000_000_000u64, 2_000_000_000u64],
+            "max_deliver": 1,
+        }),
+        Some("update"),
+    )
+    .await;
+    let upd_long = s131_raw_consumer_request(
+        &client,
+        "S133",
+        "UPD",
+        json!({
+            "durable_name": "UPD",
+            "deliver_subject": "s133u",
+            "ack_policy": "explicit",
+            "backoff": [1_000_000_000u64, 2_000_000_000u64, 3_000_000_000u64],
+            "max_deliver": 2,
+        }),
+        Some("update"),
+    )
+    .await;
+    let upd_negative = s131_raw_consumer_request(
+        &client,
+        "S133",
+        "UPD",
+        json!({
+            "durable_name": "UPD",
+            "deliver_subject": "s133u",
+            "ack_policy": "explicit",
+            "backoff": [-1],
+            "max_deliver": 3,
+        }),
+        Some("update"),
+    )
+    .await;
+    let upd_valid = s131_raw_consumer_request(
+        &client,
+        "S133",
+        "UPD",
+        json!({
+            "durable_name": "UPD",
+            "deliver_subject": "s133u",
+            "ack_policy": "explicit",
+            "backoff": [90_000_000u64, 180_000_000u64, 270_000_000u64],
+            "max_deliver": 3,
+        }),
+        Some("update"),
+    )
+    .await;
+    let upd_config_valid = s132_consumer_config_summary(&client, "S133", "UPD").await;
+    let upd_clear = s131_raw_consumer_request(
+        &client,
+        "S133",
+        "UPD",
+        json!({
+            "durable_name": "UPD",
+            "deliver_subject": "s133u",
+            "ack_policy": "explicit",
+            "max_deliver": 3,
+        }),
+        Some("update"),
+    )
+    .await;
+    let upd_config_clear = s132_consumer_config_summary(&client, "S133", "UPD").await;
+    vec![json!({
+        "pbo_config": pbo_config,
+        "delivery_counts": delivery_counts,
+        "second_delay_ok": second_delay_ok,
+        "third_delay_ok": third_delay_ok,
+        "fourth_delay_ok": fourth_delay_ok,
+        "fifth_delay_ok": fifth_delay_ok,
+        "final_pbo": final_pbo,
+        "upd_create": upd_create,
+        "upd_short": upd_short,
+        "upd_long": upd_long,
+        "upd_negative": upd_negative,
+        "upd_valid": upd_valid,
+        "upd_config_valid": upd_config_valid,
+        "upd_clear": upd_clear,
+        "upd_config_clear": upd_config_clear,
+    })]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn pull_backoff_schedule_and_update_validation_match_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-pull-backoff-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S133 pull backoff server");
+    let candidate_events = s133_pull_backoff_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    assert_eq!(candidate_events.len(), 1, "S133 event count");
+    let event = &candidate_events[0];
+    assert_eq!(
+        event["pbo_config"],
+        json!({
+            "ack_policy": "explicit",
+            "ack_wait": 120_000_000u64,
+            "backoff": [120_000_000u64, 250_000_000u64, 400_000_000u64],
+            "max_deliver": -1,
+            "max_ack_pending": 1000,
+        })
+    );
+    assert_eq!(event["delivery_counts"], json!([1, 2, 3, 4, 5]));
+    for field in [
+        "second_delay_ok",
+        "third_delay_ok",
+        "fourth_delay_ok",
+        "fifth_delay_ok",
+    ] {
+        assert_eq!(event[field], json!(true), "S133 {field}");
+    }
+    assert_eq!(
+        event["final_pbo"],
+        json!({
+            "delivered_stream_seq": 1,
+            "delivered_consumer_seq": 5,
+            "ack_floor_stream_seq": 1,
+            "ack_floor_consumer_seq": 5,
+            "num_pending": 0,
+            "num_ack_pending": 0,
+            "num_redelivered": 0,
+        })
+    );
+    assert_eq!(event["upd_create"]["error_present"], json!(false));
+    for (field, err_code, description) in [
+        (
+            "upd_short",
+            10116,
+            "max deliver is required to be > length of backoff values",
+        ),
+        (
+            "upd_long",
+            10116,
+            "max deliver is required to be > length of backoff values",
+        ),
+        (
+            "upd_negative",
+            10184,
+            "consumer backoff needs to be positive",
+        ),
+    ] {
+        assert_eq!(
+            event[field]["error"]["err_code"],
+            json!(err_code),
+            "S133 {field}"
+        );
+        assert_eq!(
+            event[field]["error"]["description"],
+            json!(description),
+            "S133 {field}"
+        );
+    }
+    assert_eq!(event["upd_valid"]["error_present"], json!(false));
+    assert_eq!(
+        event["upd_config_valid"],
+        json!({
+            "ack_policy": "explicit",
+            "ack_wait": 90_000_000u64,
+            "backoff": [90_000_000u64, 180_000_000u64, 270_000_000u64],
+            "max_deliver": 3,
+            "max_ack_pending": 1000,
+        })
+    );
+    assert_eq!(event["upd_clear"]["error_present"], json!(false));
+    assert_eq!(
+        event["upd_config_clear"],
+        json!({
+            "ack_policy": "explicit",
+            "ack_wait": 30_000_000_000u64,
+            "backoff": null,
+            "max_deliver": 3,
+            "max_ack_pending": 1000,
+        })
+    );
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S133");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s133_pull_backoff_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate pull backoff behavior differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S133 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s80_slow_consumer_log_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let mut events = Vec::new();
     let slow_stream = s68_slow_client(tcp_port, "s80-slow").await;

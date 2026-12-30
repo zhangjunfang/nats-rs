@@ -5664,6 +5664,13 @@ fn js_apply_consumer_update(
         }
     }
     if let Some(config) = consumer.config.as_object_mut() {
+        if let Some(backoff) = new_config.get("backoff") {
+            config.insert("backoff".to_owned(), backoff.clone());
+        } else {
+            config.remove("backoff");
+        }
+    }
+    if let Some(config) = consumer.config.as_object_mut() {
         if new_config
             .get("headers_only")
             .and_then(Value::as_bool)
