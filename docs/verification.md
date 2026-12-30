@@ -10,6 +10,7 @@
 - 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s167-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
 - 结果：库单元 78、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 122、main 0；总 **562 passed / 0 failed**；参考差分 **398 passed / 0 failed，1044 normalized events**（official async-nats 395 + raw3，S40–S325、S47–S155）。
 - 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.518.0`（4,480,512 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 托管CI核验：`main` run 52828890880、标签 `v0.518.0` run 52828900586 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
 - 边界：仅 memory stream、单机、单账户 `$G`、raw STREAM.CREATE、默认 strict；未验证 subjects 缺失默认、subjects 类型/重复/重叠、枚举 RAW 解码、数值/布尔字段类型、嵌套结构、非严格、STREAM.UPDATE、typed async-nats、file/集群；其余 JetStream 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.517.1（S66 connz 关闭记录稳定性补丁）

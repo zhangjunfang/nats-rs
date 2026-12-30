@@ -126,6 +126,7 @@ sequenceDiagram
   - strict 未知字段（1 个）：`unknown_field` → 10025 `json: unknown field "unknown_field"`；
   - `pedantic` 类型（1 个）：`"true"` → 10025 `StreamConfigRequest.pedantic of type bool`。
 - **1 个 normalized event** 与官方 nats-server v2.15.4 全部一致。
+- **托管CI核验**：v0.518.0 原生 Windows `main` run 52828890880、标签 `v0.518.0` run 52828900586 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S155 及全部 562 项测试。
 
 ## 8. 边界
 

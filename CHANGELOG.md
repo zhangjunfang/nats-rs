@@ -9,6 +9,8 @@
 - **本机构建**：原生 Windows（无 WSL/Kiri）fmt/clippy/release 通过，release 二进制 `nats-rs 0.518.0`（4,480,512 字节）；干净全量证据 `artifacts/verification/v0.518.0/native-windows/`。
 - **边界**：仅 memory stream、单机、单账户 `$G`、raw STREAM.CREATE、默认 strict；未验证 subjects 缺失默认（上游 subjects=name）、subjects 类型/元素/重复/重叠、retention/discard/storage/compression/persist_mode 枚举 RAW 解码、数值/布尔字段类型、嵌套结构、非严格模式、STREAM.UPDATE、typed async-nats、file/集群；其余 JetStream 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
+- **托管CI核验**：v0.518.0 原生 Windows `main` run 52828890880、标签 `v0.518.0` run 52828900586 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S155 及全部 562 项测试。
+
 ## [0.517.1] - 2026-12-30
 
 - **S66 测试稳定性补丁**：`tests/websocket.rs` 的 S66 `connz_sort_subscriptions_detail_and_filters_match_reference_nats_server` 场景在关闭 alice 前显式调用 `alice_main.unsubscribe().await`、`_alice_extra.unsubscribe().await`、`_alice_queue.unsubscribe().await`，随后 `alice.flush().await` 再关闭连接，避免 UNSUB 与 close 竞态导致 closed 记录 `s66-alice` 的 `subscriptions` 偶发 3 与官方 0 的差异。生产代码、事件内容与计数（561/397/1043、154 场景/770 图）不变；S66 定向官方差分连续 5 次通过；证据 `artifacts/verification/v0.517.1/native-windows/`。此补丁修复 v0.517.0 main CI run 52817062835 的偶发失败（同提交标签 run 52817072294 成功）。
