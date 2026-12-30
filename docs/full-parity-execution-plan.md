@@ -2,12 +2,12 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.492.0）
+## 已验证基线（v0.493.0）
 
-- Rust 测试 **533** 通过；参考差分 **371** 测试 / **1017** normalized events；官方 async-nats harness **368** 个，S40–S325、S47–S129（另含 3 个 raw/进程 harness）。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
+- Rust 测试 **534** 通过；参考差分 **372** 测试 / **1018** normalized events；官方 async-nats harness **369** 个，S40–S325、S47–S130（另含 3 个 raw/进程 harness）。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
 - v0.446.1 仅修正 S81 官方差分测试对运行时 `/varz.cpu` 的精确比较，改为 `cpu_is_number` 类型比较；生产代码、事件内容与计数不变。
 - 官方 reference 固定 nats-server v2.15.4 Windows 原生 exe，SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`。
-- 原生 Windows 干净证据在 `artifacts/verification/v0.492.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s134-runtime`；无 WSL/Kiri）。
+- 原生 Windows 干净证据在 `artifacts/verification/v0.493.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s135-runtime`；无 WSL/Kiri）。
 - **v0.483.1 测试稳定性补丁（S120/S110）**：S120 初始消息发布间增加 100ms 间隔，保证 Windows 时间戳严格递增；S110 stream_info 测试等待官方 JetStream publish ack 后再 delete seq2；生产代码、事件内容与计数不变；v0.483.0 tag CI 失败原因即这两处托管 runner 时序。
 - **v0.462.1 测试稳定性补丁（S43）**：`run_s43_suite` 在两次 `raw.ack` 后调用 `wait_s43_ack_state` 轮询 `/jsz?consumers=1`，等待 `ack_floor` 1/1 与 2/2、`num_ack_pending=0`、`num_pending` 1/0 后再记录正式 observed event，消除 ACK 处理与 `/jsz` 快照竞态；生产代码/事件/计数不变，S43 定向官方差分连续 10 次通过。
 - **v0.458.1 测试稳定性补丁（S65）**：`closed_connz_raw_ring2` 读取 PONG 后 `shutdown()` 写半部发送 FIN、读取至服务端 EOF 后再 drop，避免 Windows 在未读接收数据时产生 RST 造成的关闭原因抖动；生产代码/事件/计数不变，S65 定向官方差分连续 10 次通过。
@@ -17,6 +17,13 @@
 - v0.413.1 仅修复 v0.413.0 托管 CI 暴露的既有 background push 持久化测试竞态（ack_wait 250ms→2s，快照轮询上限 10s→15s），生产代码不变；能力边界与 S48 里程碑相同。
 
 - v0.435.1 仅扩大既有 `allow_responses_permissions_match_reference_nats_server` 差分的 request_timeout、订阅/发布违规事件和观察等待窗口，事件内容与生产代码不变，用于消除托管 runner 时序抖动；能力边界与 S70 相同。
+
+### 里程碑（S130，JetStream ack_policy=flow_control 窗口半满触发 FC 与响应头 AckAll）
+
+- **目标**：验证 `ack_policy=flow_control` 下由窗口半满（初始 2MB）触发的 FC 与响应头 AckAll、窗口翻倍、心跳尾批 FC 的组合。
+- **实现**：生产代码沿用 v0.492.0（`js_push_flow_deliver_account` 的半满窗口触发 + `js_flow_control` 的窗口更新/响应头 AckAll + 心跳 FC）；新增 websocket 官方差分与候选显式断言。
+- **验证**：新增 websocket `ack_flow_control_window_trigger_and_headers_match_reference_nats_server`（typed async-nats WINFC：ack_policy=FlowControl、flow_control=true、heartbeat=1s、max_ack_pending=10；6×450,000 字节消息；FC 请求出现在交付 3 条与 6 条后，响应后 floor 3/6，最终 delivered 6/6、floor 6/6、num_pending=0、num_ack_pending=0、num_redelivered=0；1 event 与官方一致）；lib 76、WebSocket 95→96、总 534、ref 372/1018（official 369 + raw3）、130 场景/650 图。
+- **边界**：仅验证 2MB 初始窗口、窗口半满触发一次 FC、AckAll 响应清 pending、窗口翻倍到 4MB 后继续交付、心跳触发尾批 FC；未验证 fcid 存在期间 `(pbytes-fcsz)>=maxpb` 的 fcsz 扩展、多次 FC 持续 ramp 到 32MB、批量预选多消息精确窗口截断、交付顺序/停滞点精确时序；未覆盖 dsubj/ack reply 长度变化、最大消息、headers_only、rate limit/sample、file store、集群；未覆盖 pause/inactive/missed heartbeat/重连/priority/动态更新与重载/删除 reset 定时器/集群/leaf/gateway/API 412/多账户/tier/mirror/source/域切换/并发；其余 JetStream 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者缺口未完成；`/varz.cpu` 仍 0；**1.0 未达到**。
 
 ### 里程碑（S129，JetStream Interest retention 下双 flow_control 消费者的 FC AckAll 消息移除）
 

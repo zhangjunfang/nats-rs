@@ -3,6 +3,15 @@
 验证日期：2026-12-30（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.493.0（JetStream ack_policy=flow_control 窗口半满触发 FC 与响应头 AckAll，S130）
+
+- 代码：生产代码沿用 v0.492.0；验证初始 2MB 窗口下 `pbytes > maxpb/2` 触发 FC、响应后窗口翻倍/`pbytes-=fcsz`/清 fcid、响应头 AckAll、心跳尾批 FC 的组合。
+- 测试：新增 websocket 官方差分 `ack_flow_control_window_trigger_and_headers_match_reference_nats_server`（typed async-nats WINFC：ack_policy=FlowControl、flow_control=true、idle_heartbeat=1s、max_ack_pending=10；6×450,000 字节；FC 请求出现在交付 3 条与 6 条后，响应后 floor 3/6，最终 delivered 6/6、floor 6/6、num_pending=0、num_ack_pending=0、num_redelivered=0；1 event 与官方一致）。
+- 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s135-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
+- 结果：库单元 76、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 96、main 0；总 **534 passed / 0 failed**；参考差分 **372 passed / 0 failed，1018 normalized events**（official async-nats 369 + raw3，S40–S325、S47–S130）。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.493.0`（4,426,240 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 边界：仅验证 2MB 初始窗口、窗口半满触发一次 FC、AckAll 响应清 pending、窗口翻倍到 4MB 后继续交付、心跳触发尾批 FC；未验证 fcid 存在期间 `(pbytes-fcsz)>=maxpb` 的 fcsz 扩展、多次 FC 持续 ramp 到 32MB、批量预选多消息精确窗口截断、交付顺序/停滞点精确时序；未覆盖 dsubj/ack reply 长度变化、最大消息、headers_only、rate limit/sample、file store、集群；未覆盖 pause/inactive、missed heartbeat/重连、priority、动态更新与重载、删除 reset 定时器、集群/leaf/gateway/API 412/多账户/tier/mirror/source/域切换/并发；其余缺口未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.492.0（JetStream Interest retention 下双 flow_control 消费者的 FC AckAll 消息移除，S129）
 
 - 代码：生产修复：`js_store_message` 的 `has_interest` 与 `js_remove_interest_message_if_acked` 改用 `js_subject_matches_filters`（空过滤＝匹配全部主题）；Interest retention 仅在任一匹配消费者存在时存储消息、仅在所有感兴趣消费者都不再需要 ACK 时移除消息。

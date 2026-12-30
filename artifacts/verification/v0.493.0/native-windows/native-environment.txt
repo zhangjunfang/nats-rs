@@ -1,0 +1,18 @@
+native Windows; no WSL/Kiri
+date: 2026-12-30 Asia/Shanghai
+rustc: 
+rustc 1.101.0 (4fe83d837 2026-12-22)
+cargo: 
+cargo 1.101.0 (6b5fa4792 2026-12-16)
+official reference: nats-server v2.15.4 Windows exe SHA256 11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29
+candidate: nats-rs v0.493.0 (protocol target 2.15.4)
+official async-nats client: 0.53.0 with server_2_14 feature enabled for typed consumer.reset
+clean runtime TEMP/TMP: F:\DSH-code\.tmp\native-s135-runtime
+test command: NATS_RS_REFERENCE_BIN=... NATS_RS_CANDIDATE_BIN=F:\DSH-code\nats-rs\target\debug\nats-rs.exe cargo test --all-targets --locked -- --test-threads=2
+Rust total: 534 passed / 0 failed (lib76 auth6 core15 governance8 jetstream20 monitoring17 nkey5 ref288 tls3 websocket96 main0)
+reference differential: 372 passed / 0 failed, 1018 normalized events (official async-nats 369 + raw3)
+v0.493.0 scope: production code unchanged from v0.492.0; adds differential coverage for ack_policy=flow_control where the half-window trigger sends flow control and the response headers drive AckAll, followed by a heartbeat-triggered tail flow control (S130).
+S130 differential: official async-nats created stream S130 (memory) and push consumer WINFC with ack_policy=FlowControl, flow_control=true, idle_heartbeat=1s, max_ack_pending=10 and deliver_subject=s130deliver, then published six 450000-byte messages. The client answered each 100 FlowControl Request with the last delivered Nats-Last-Consumer/Nats-Last-Stream headers. Deliveries were [1,2,3,4,5,6] and the last payload was 450000 bytes; flow-control requests arrived after 3 deliveries (2MB window half) and after 6 deliveries (heartbeat-driven tail); acknowledgement floors after each response were 3 and 6. Final CONSUMER.INFO was delivered 6/6, ack_floor 6/6, num_pending=0, num_ack_pending=0 and num_redelivered=0. 1 normalized event matched nats-server v2.15.4 exactly.
+S130 boundary: only the initial 2MB window, one half-window FC trigger, AckAll clearing pending, window doubling to 4MB with continued delivery, and a heartbeat-triggered tail FC were verified. The fcsz extension path (pbytes-fcsz>=maxpb while fcid exists), repeated FC ramp to 32MB, exact batched preselection window truncation and precise delivery-order/stall timing were not verified. Different deliver-subject/ack-reply lengths, maximum message sizes, headers_only, rate limit/sample, file store and cluster remain uncovered. Pause/inactive, missed heartbeat/reconnect, priority, dynamic update/reload, reset timer deletion, cluster/leaf/gateway, API 412, multi-account/tier, mirror/source, domain switching and concurrency remain uncovered.
+local checks: cargo fmt --all --check passed; cargo clippy --all-targets --locked -- -D warnings passed; cargo build --release --locked passed; release binary nats-rs 0.493.0 size 4426240 bytes (same size as v0.492.0 because production code unchanged)
+hosted CI: pending

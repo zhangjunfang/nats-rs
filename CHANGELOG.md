@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.493.0] - 2026-12-30
+
+- **JetStream ack_policy=flow_control 窗口半满触发 FC 与响应头 AckAll（S130）**：生产代码沿用 v0.492.0；补齐 `ack_policy=flow_control` 下由 `needFlowControl` 窗口半满路径触发的 FC 与响应头 AckAll 组合验证。上游 `needFlowControl`：初始 `maxpb=2MB`、`pblimit=32MB`，fcid 空且 `pbytes > maxpb/2` 时发送 FC；`processFlowControl` 响应时 `maxpb=min(maxpb*2,pblimit)`、`pbytes-=fcsz`、清 fcid/fcsz，并对 AckFlowControl 按响应头 AckAll；交付循环在 `pbytes > maxpb` 时停滞；心跳后 pending>0 且 fcid 空时发送尾批 FC。
+- **验证**：新增 websocket 官方差分 `ack_flow_control_window_trigger_and_headers_match_reference_nats_server`：官方 async-nats typed push `WINFC`（ack_policy=FlowControl、flow_control=true、idle_heartbeat=1s、max_ack_pending=10、deliver_subject=s130deliver）发布 6 条 450,000 字节消息；客户端对每个 FC 请求以已交付的 `Nats-Last-Consumer`/`Nats-Last-Stream` 头回复：交付 [1,2,3,4,5,6]，FC 请求出现在交付 3 条（2MB 窗口半满）与 6 条（心跳尾批）之后，响应后 floor 依次 3/6；最终 CONSUMER.INFO delivered 6/6、ack_floor 6/6、num_pending=0、num_ack_pending=0、num_redelivered=0；**1 个 normalized event** 与官方一致。lib 保持 76、WebSocket 95→96、总 Rust **534 passed / 0 failed**；参考差分 **372 passed / 0 failed，1018 normalized events**（official async-nats 369 + raw3，S40–S325、S47–S130）；130 场景 / 650 图。证据 `artifacts/verification/v0.493.0/native-windows/`。本机 fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.493.0`（4,426,240 字节）。
+- **边界**：仅验证 2MB 初始窗口、窗口半满触发一次 FC、AckAll 响应清 pending、窗口翻倍到 4MB 后继续交付、心跳触发尾批 FC；未验证 fcid 存在期间 `(pbytes-fcsz)>=maxpb` 的 fcsz 扩展、多次 FC 持续 ramp 到 32MB、批量预选多消息精确窗口截断、交付顺序/停滞点精确时序；未覆盖 dsubj/ack reply 长度变化、最大消息、headers_only、rate limit/sample、file store、集群；未覆盖 pause/inactive、missed heartbeat/重连、priority、动态更新与重载、删除 reset 定时器、集群/leaf/gateway/API 412/多账户/tier/mirror/source/域切换/并发；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.492.0] - 2026-12-30
 
 - **JetStream Interest retention 空过滤兴趣语义修复 + 双 flow_control 消费者 FC AckAll（S129）**：`js_store_message` 的 `has_interest` 与 `js_remove_interest_message_if_acked` 的消费者匹配都改用 `js_subject_matches_filters(subject, &consumer.filter_subjects)`：无 `filter_subject`/`filter_subjects` 的消费者按“匹配全部主题”处理。此前两处使用 `filter_subjects.iter().any(...)`，空数组即“不匹配”，导致 Interest retention 在无过滤消费者场景错误跳过发布存储（S129 首跑表现为两消费者均无交付）以及 ACK 时忽略未确认消费者而过早移除消息。上游依据：InterestPolicy 的 `needAck`/`ackMsg` 与消费者无过滤时匹配全部主题。

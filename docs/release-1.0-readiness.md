@@ -1,8 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-30（Asia/Shanghai）
-评估基线：`nats-rs v0.492.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.493.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.493.0 状态更新：JetStream ack_policy=flow_control 窗口半满触发 FC 与响应头 AckAll（S130）
+
+- **实现**：生产代码沿用 v0.492.0；补齐窗口半满触发 FC + 响应头 AckAll 组合验证。初始 `maxpb=2MB`、`pblimit=32MB`；fcid 空且 `pbytes > maxpb/2` 时发送 FC；响应时 `maxpb` 翻倍、`pbytes-=fcsz`、清 fcid/fcsz，并按 Last-Consumer/Last-Stream 执行 AckAll；心跳再触发尾批 FC。
+- **验证**：新增 websocket 官方差分 `ack_flow_control_window_trigger_and_headers_match_reference_nats_server`（typed async-nats WINFC：ack_policy=FlowControl、flow_control=true、idle_heartbeat=1s、max_ack_pending=10；6×450,000 字节；FC 请求出现在交付 3 条与 6 条后，响应后 floor 3/6，最终 delivered 6/6、floor 6/6、num_pending=0、num_ack_pending=0、num_redelivered=0；1 event 与官方一致）；lib 76、WebSocket 95→96、总 534、ref 372/1018（official 369 + raw3）、130 场景/650 图。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.493.0`（4,426,240 字节）。
+- **仍未达到 1.0**：仅验证 2MB 初始窗口、窗口半满触发一次 FC、AckAll 响应清 pending、窗口翻倍到 4MB 后继续交付、心跳触发尾批 FC；未验证 fcid 存在期间 `(pbytes-fcsz)>=maxpb` 的 fcsz 扩展、多次 FC 持续 ramp 到 32MB、批量预选多消息精确窗口截断、交付顺序/停滞点精确时序；未覆盖 dsubj/ack reply 长度变化、最大消息、headers_only、rate limit/sample、file store、集群；未覆盖 pause/inactive、missed heartbeat/重连、priority、动态更新与重载、删除 reset 定时器、集群/leaf/gateway/API 412/多账户/tier/mirror/source/域切换/并发；其余 limits 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.492.0 状态更新：JetStream Interest retention 下双 flow_control 消费者的 FC AckAll 消息移除（S129）
 
