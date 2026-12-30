@@ -1,8 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-30（Asia/Shanghai）
-评估基线：`nats-rs v0.515.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.516.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.516.0 状态更新：JetStream 消费者配置字段类型解码（S153）
+
+- **实现**：`js_parse_consumer_config_with_limits` 在 config 解析/默认值前，以 RAW config 逐键调用 `js_validate_consumer_config_types`，按 Go 字段类型校验 string、bool、int、time.Duration、uint64、[]string、[]time.Duration、map[string]string、*time.Time；不匹配返回 400/10025 Go `UnmarshalTypeError` 文案（标量 `Go struct field CreateConsumerRequest.config.<field>`；数组元素 `CreateConsumerRequest.config.<field>.<index>`；map 值 `Go struct field CreateConsumerRequest.config.metadata.<key>`；int/uint64/time.Duration 的浮点/越界/负 uint 带数值原文）。
+- **验证**：新增 websocket 官方差分 `consumer_config_type_errors_match_reference_nats_server`（S153 memory stream，38 个 raw CREATE 错误类型探针：时长 5、int 8、uint 3、bool 5、string 7、集合 8、time 2）：全部 400/10025，1 event 与官方一致。lib 78、WebSocket 120、总 Rust 560、参考差分 396/1042（official async-nats 393 + raw3）、153 场景/765 图。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.516.0`（4,474,368 字节）。
+- **仍未达到 1.0**：仅 memory stream、单机、单账户 `$G`、raw 新式 CREATE、默认 strict；未验证全部字段 null 行为、非法 RFC3339 时间字符串完整 Go 文案、uint64 大数边界全部取值、指数/1.0 浮点文案、多个元素错误首错顺序、重复键、未知字段与类型错误优先级、大小写字段名、非 ASCII、typed async-nats、DURABLE.CREATE/旧式/update、API level 412、集群；其余缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.515.0 状态更新：JetStream 消费者枚举与 action 原始 JSON 字节保真（S152）
 

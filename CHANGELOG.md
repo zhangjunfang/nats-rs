@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.516.0] - 2026-12-30
+
+- **JetStream 消费者配置字段类型解码（S153）**：对齐上游 `ConsumerConfig` 的 Go `encoding/json` 类型解码。`js_parse_consumer_config_with_limits` 在解析/默认值前以 RAW config 逐键调用新增的 `js_validate_consumer_config_types`：string（durable_name/name/description/filter_subject/deliver_subject/deliver_group/sample_freq）、bool（flow_control/headers_only/mem_storage/direct/sourcing）、int（max_deliver/max_waiting/max_ack_pending/max_batch/max_bytes/num_replicas）、time.Duration（ack_wait/max_expires/idle_heartbeat/inactive_threshold/priority_timeout）、uint64（opt_start_seq/rate_limit_bps）、[]string（filter_subjects/priority_groups）、[]time.Duration（backoff）、map[string]string（metadata）、*time.Time（opt_start_time/pause_until）。不匹配返回 400/10025 `invalid JSON: json: cannot unmarshal <kind|number 原文> into Go struct field CreateConsumerRequest.config.<field> of type <GoType>`；数组元素错误 `CreateConsumerRequest.config.<field>.<index>`（不带 Go struct field），map 值错误 `Go struct field ...metadata.<key>`；int/uint64/time.Duration 的浮点、越界、负 uint 错误带数值原文（`number -1.5`、`number 9223372036854775808`、`number -1`）。此前候选按 `as_i64`/`as_bool`/`as_str` 读取并静默套用默认值的问题修复。
+- **验证**：新增 websocket 官方差分 `consumer_config_type_errors_match_reference_nats_server`：官方 async-nats 创建 memory stream `S153`（subjects `s153.>`），38 个 raw CREATE 错误类型探针（时长 5、int 8、uint 3、bool 5、string 7、集合 8、time 2）全部 400/10025 且文案与官方一致；1 个 normalized event 与官方 nats-server v2.15.4 一致。lib 78 不变、WebSocket 119→120、总 Rust **560 passed**；参考差分 **396 passed / 1042 normalized events**（official async-nats 393 + raw3）；**153 场景 / 765 图**。
+- **本机构建**：原生 Windows（无 WSL/Kiri）fmt/clippy/release 通过，release 二进制 `nats-rs 0.516.0`（4,474,368 字节）；干净全量证据 `artifacts/verification/v0.516.0/native-windows/`。
+- **边界**：仅 memory stream、单机、单账户 `$G`、raw 新式 CREATE、默认 strict；未验证全部字段 null 行为、非法 RFC3339 时间字符串完整 Go 文案、uint64 大数边界全部取值、指数/1.0 浮点文案、多个元素错误首错顺序、重复键、未知字段与类型错误优先级、大小写字段名、非 ASCII、typed async-nats、DURABLE.CREATE/旧式/update、API level 412、集群/leaf/gateway；其余 JetStream 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.515.0] - 2026-12-30
 
 - **JetStream 消费者枚举与 action 原始 JSON 字节保真（S152）**：对齐上游 `ConsumerAction`、`AckPolicy`、`ReplayPolicy`、`DeliverPolicy`、`PriorityPolicy` 自定义 `UnmarshalJSON` 的原始 JSON 字节 `switch` 语义。`js_parse_consumer_config_with_limits` 通过 `JsOrderedJsonObject` 读取 action 与 config 枚举的 RAW 值：`ConsumerAction` 仅接受原始字节 `""`/`"create"`/`"update"`；`AckPolicy`/`ReplayPolicy`/`DeliverPolicy` 按原始字节集合精确匹配（失败 `can not unmarshal %q`，`"undefined"` 仍归一化 all）；`PriorityPolicy` 按原始字节匹配（失败 `unknown priority policy: %v`）。转义合法写法（如 `"expl\u0069cit"`、`"a\u006cl"`、`"\u0063reate"`）按上游拒绝，错误文案保留原始反斜杠转义；action update 等后续业务语义不变。

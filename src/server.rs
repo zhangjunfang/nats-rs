@@ -4987,6 +4987,16 @@ fn js_parse_consumer_config_with_limits(
         js_ordered_raw_value(&ordered.0, "config")
             .and_then(|raw| serde_json::from_str::<JsOrderedJsonObject>(raw).ok())
     });
+    if let Some(raw_config) = raw_config.as_ref() {
+        if let Some(error) = js_validate_consumer_config_types(raw_config) {
+            return Err(js_error(
+                kind,
+                400,
+                10025,
+                &format!("invalid JSON: {error}"),
+            ));
+        }
+    }
     if let Some(pedantic) = request.get("pedantic") {
         if !matches!(pedantic, Value::Null | Value::Bool(_)) {
             return Err(js_error(
@@ -7140,6 +7150,118 @@ fn js_ordered_raw_value<'a>(ordered: &'a [(String, Box<RawValue>)], key: &str) -
         .rev()
         .find(|(name, _)| name.eq_ignore_ascii_case(key))
         .map(|(_, raw)| raw.get())
+}
+
+fn js_validate_consumer_config_types(config: &JsOrderedJsonObject) -> Option<String> {
+    for (key, raw) in &config.0 {
+        let name = key.to_ascii_lowercase();
+        let value: Value = match serde_json::from_str(raw.get()) {
+            Ok(value) => value,
+            Err(_) => continue,
+        };
+        if value.is_null() {
+            // Go's encoding/json treats null into non-pointer fields as a no-op.
+            continue;
+        }
+        let path = format!("CreateConsumerRequest.config.{name}");
+        let kind = js_json_go_kind(&value);
+        let scalar = |go_type: &str, number_literal: bool| -> String {
+            let described = if number_literal && value.is_number() {
+                format!("number {}", raw.get())
+            } else {
+                kind.to_owned()
+            };
+            format!(
+                "json: cannot unmarshal {described} into Go struct field {path} of type {go_type}"
+            )
+        };
+        match name.as_str() {
+            "durable_name" | "name" | "description" | "filter_subject" | "deliver_subject"
+            | "deliver_group" | "sample_freq" => {
+                if !value.is_string() {
+                    return Some(scalar("string", false));
+                }
+            }
+            "flow_control" | "headers_only" | "mem_storage" | "direct" | "sourcing" => {
+                if !value.is_boolean() {
+                    return Some(scalar("bool", false));
+                }
+            }
+            "max_deliver" | "max_waiting" | "max_ack_pending" | "max_batch" | "max_bytes"
+            | "num_replicas" => {
+                if value.as_i64().is_none() {
+                    return Some(scalar("int", true));
+                }
+            }
+            "ack_wait" | "max_expires" | "idle_heartbeat" | "inactive_threshold"
+            | "priority_timeout" => {
+                if value.as_i64().is_none() {
+                    return Some(scalar("time.Duration", true));
+                }
+            }
+            "opt_start_seq" | "rate_limit_bps" => {
+                if value.as_u64().is_none() {
+                    return Some(scalar("uint64", true));
+                }
+            }
+            "opt_start_time" | "pause_until" => {
+                if !value.is_string() {
+                    return Some(scalar("time.Time", false));
+                }
+            }
+            "filter_subjects" | "priority_groups" => {
+                let Value::Array(values) = &value else {
+                    return Some(scalar("[]string", false));
+                };
+                for (index, element) in values.iter().enumerate() {
+                    if element.is_null() || element.is_string() {
+                        continue;
+                    }
+                    let element_kind = js_json_go_kind(element);
+                    return Some(format!(
+                        "json: cannot unmarshal {element_kind} into {path}.{index} of type string"
+                    ));
+                }
+            }
+            "backoff" => {
+                let Value::Array(values) = &value else {
+                    return Some(scalar("[]time.Duration", false));
+                };
+                for (index, element) in values.iter().enumerate() {
+                    if element.is_null() || element.as_i64().is_some() {
+                        continue;
+                    }
+                    let described = if element.is_number() {
+                        format!(
+                            "number {}",
+                            serde_json::to_string(element).unwrap_or_default()
+                        )
+                    } else {
+                        js_json_go_kind(element).to_owned()
+                    };
+                    return Some(format!(
+                        "json: cannot unmarshal {described} into {path}.{index} of type time.Duration"
+                    ));
+                }
+            }
+            "metadata" => {
+                let Value::Object(map) = &value else {
+                    return Some(scalar("map[string]string", false));
+                };
+                for (map_key, element) in map {
+                    if element.is_null() || element.is_string() {
+                        continue;
+                    }
+                    let element_kind = js_json_go_kind(element);
+                    return Some(format!(
+                        "json: cannot unmarshal {element_kind} into Go struct field {path}.{map_key} of type string"
+                    ));
+                }
+            }
+            _ => {}
+        }
+    }
+    None
 }
 
 fn js_pull_request_heartbeat_too_large(request: &Value) -> bool {

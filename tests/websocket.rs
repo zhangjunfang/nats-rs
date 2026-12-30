@@ -30451,6 +30451,207 @@ async fn consumer_enum_raw_json_matches_reference_nats_server() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+async fn s153_raw_request(client: &async_nats::Client, subject: &str, payload: &[u8]) -> Value {
+    let response = client
+        .request(subject.to_owned(), Bytes::copy_from_slice(payload))
+        .await
+        .expect("official async-nats S153 raw request");
+    let value: Value = serde_json::from_slice(&response.payload)
+        .expect("official async-nats S153 raw response JSON");
+    json!({
+        "type": value["type"],
+        "error": value["error"],
+        "error_present": value.get("error").is_some(),
+    })
+}
+
+async fn s153_consumer_config_type_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let _ = monitor_port;
+    let client = async_nats::ConnectOptions::new()
+        .name("s153-consumer-config-types")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S153 client connects");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let _ = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "S153".to_owned(),
+            subjects: vec!["s153.>".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S153 create stream");
+
+    let probes: [(&str, &str); 38] = [
+        ("ack_wait_string", r#""ack_wait":"1s""#),
+        ("max_deliver_string", r#""max_deliver":"2""#),
+        ("max_waiting_float", r#""max_waiting":1.5"#),
+        ("max_ack_pending_string", r#""max_ack_pending":"10""#),
+        ("max_batch_string", r#""max_batch":"1""#),
+        ("max_expires_string", r#""max_expires":"1s""#),
+        ("max_bytes_string", r#""max_bytes":"1""#),
+        ("idle_heartbeat_string", r#""idle_heartbeat":"100ms""#),
+        ("inactive_threshold_string", r#""inactive_threshold":"1s""#),
+        ("priority_timeout_string", r#""priority_timeout":"1s""#),
+        ("num_replicas_string", r#""num_replicas":"1""#),
+        ("opt_start_seq_string", r#""opt_start_seq":"1""#),
+        ("rate_limit_bps_string", r#""rate_limit_bps":"1""#),
+        ("flow_control_string", r#""flow_control":"true""#),
+        ("headers_only_number", r#""headers_only":1"#),
+        ("mem_storage_string", r#""mem_storage":"false""#),
+        ("direct_string", r#""direct":"true""#),
+        ("sourcing_number", r#""sourcing":1"#),
+        ("durable_name_number", r#""durable_name":1"#),
+        ("filter_subject_number", r#""filter_subject":1"#),
+        ("deliver_subject_number", r#""deliver_subject":1"#),
+        ("deliver_group_number", r#""deliver_group":1"#),
+        ("description_number", r#""description":1"#),
+        ("sample_freq_number", r#""sample_freq":1"#),
+        ("name_number", r#""name":1"#),
+        ("filter_subjects_string", r#""filter_subjects":"a""#),
+        ("filter_subjects_number_elem", r#""filter_subjects":[1]"#),
+        ("priority_groups_string", r#""priority_groups":"g""#),
+        ("priority_groups_number_elem", r#""priority_groups":[1]"#),
+        ("backoff_string", r#""backoff":"1s""#),
+        ("backoff_string_elem", r#""backoff":["1s"]"#),
+        ("metadata_array", r#""metadata":[]"#),
+        ("metadata_number_value", r#""metadata":{"k":1}"#),
+        ("opt_start_time_number", r#""opt_start_time":1"#),
+        ("pause_until_number", r#""pause_until":1"#),
+        ("opt_start_seq_negative", r#""opt_start_seq":-1"#),
+        ("max_deliver_float", r#""max_deliver":-1.5"#),
+        (
+            "max_deliver_overflow",
+            r#""max_deliver":9223372036854775808"#,
+        ),
+    ];
+    let mut event = serde_json::Map::new();
+    for (index, (key, field)) in probes.iter().enumerate() {
+        let payload =
+            format!(r#"{{"stream_name":"S153","config":{{"ack_policy":"explicit",{field}}}}}"#);
+        event.insert(
+            (*key).to_owned(),
+            s153_raw_request(
+                &client,
+                &format!("$JS.API.CONSUMER.CREATE.S153.P{}", index),
+                payload.as_bytes(),
+            )
+            .await,
+        );
+    }
+    vec![Value::Object(event)]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn consumer_config_type_errors_match_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-consumer-config-types-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S153 consumer config types server");
+    let candidate_events = s153_consumer_config_type_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    assert_eq!(candidate_events.len(), 1, "S153 event count");
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S153");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s153_consumer_config_type_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        if let (Some(candidate_event), Some(reference_event)) = (
+            candidate_events.first().and_then(Value::as_object),
+            reference_events.first().and_then(Value::as_object),
+        ) {
+            for (key, candidate_value) in candidate_event {
+                let reference_value = reference_event.get(key);
+                if Some(candidate_value) != reference_value {
+                    let reference_description = reference_value
+                        .and_then(|value| value.get("error"))
+                        .and_then(|error| error.get("description"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("<no error>");
+                    let reference_code = reference_value
+                        .and_then(|value| value.get("error"))
+                        .and_then(|error| error.get("err_code"))
+                        .and_then(Value::as_i64)
+                        .unwrap_or(0);
+                    eprintln!(
+                        "S153 DIFF {key}: reference={reference_code} {reference_description}"
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate consumer config type errors differ from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S153 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s80_slow_consumer_log_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let mut events = Vec::new();
     let slow_stream = s68_slow_client(tcp_port, "s80-slow").await;

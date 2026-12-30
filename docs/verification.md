@@ -3,6 +3,15 @@
 验证日期：2026-12-30（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.516.0（JetStream 消费者配置字段类型解码，S153）
+
+- 代码：`js_parse_consumer_config_with_limits` 在 RAW config 上逐键调用新增的 `js_validate_consumer_config_types`，按 Go 字段类型校验 string、bool、int、time.Duration、uint64、[]string、[]time.Duration、map[string]string、*time.Time；不匹配返回 400/10025 Go `UnmarshalTypeError` 文案（标量 `Go struct field CreateConsumerRequest.config.<field>`；数组元素不带该短语并带 index；map 值带路径键；int/uint64/time.Duration 的浮点/越界/负 uint 带数值原文）。
+- 测试：新增 websocket 官方差分 `consumer_config_type_errors_match_reference_nats_server`（S153 memory stream，38 个 raw CREATE 错误类型探针：时长 5、int 8、uint 3、bool 5、string 7、集合 8、time 2）：全部 400/10025，1 个 normalized event 与官方一致。
+- 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s164-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
+- 结果：库单元 78、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 120、main 0；总 **560 passed / 0 failed**；参考差分 **396 passed / 0 failed，1042 normalized events**（official async-nats 393 + raw3，S40–S325、S47–S153）。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.516.0`（4,474,368 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 边界：仅 memory stream、单机、单账户 `$G`、raw 新式 CREATE、默认 strict；未验证全部字段 null 行为、非法 RFC3339 时间字符串完整 Go 文案、uint64 大数边界全部取值、指数/1.0 浮点文案、多个元素错误首错顺序、重复键、未知字段与类型错误优先级、大小写字段名、非 ASCII、typed async-nats、DURABLE.CREATE/旧式/update、API level 412、集群；其余 JetStream 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.515.0（JetStream 消费者枚举与 action 原始 JSON 字节保真，S152）
 
 - 代码：`js_parse_consumer_config_with_limits` 通过 `JsOrderedJsonObject` 读取 action/config 枚举的 RAW 值；`ConsumerAction` 仅接受原始 `""`/`"create"`/`"update"`；`AckPolicy`/`ReplayPolicy`/`DeliverPolicy` 按原始字节集合匹配（`can not unmarshal %q`，`"undefined"` 归一化 all）；`PriorityPolicy` 按原始字节匹配（`unknown priority policy: %v`）；错误文案保留原始转义，转义合法写法按上游拒绝。
