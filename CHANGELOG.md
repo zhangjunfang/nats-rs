@@ -9,6 +9,8 @@
 - **本机构建**：原生 Windows（无 WSL/Kiri）fmt/clippy/release 通过，release 二进制 `nats-rs 0.516.0`（4,474,368 字节）；干净全量证据 `artifacts/verification/v0.516.0/native-windows/`。
 - **边界**：仅 memory stream、单机、单账户 `$G`、raw 新式 CREATE、默认 strict；未验证全部字段 null 行为、非法 RFC3339 时间字符串完整 Go 文案、uint64 大数边界全部取值、指数/1.0 浮点文案、多个元素错误首错顺序、重复键、未知字段与类型错误优先级、大小写字段名、非 ASCII、typed async-nats、DURABLE.CREATE/旧式/update、API level 412、集群/leaf/gateway；其余 JetStream 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
+- **托管CI核验**：v0.516.0 原生 Windows `main` run 52809202238、标签 `v0.516.0` run 52809213399 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S153 及全部 560 项测试。
+
 ## [0.515.0] - 2026-12-30
 
 - **JetStream 消费者枚举与 action 原始 JSON 字节保真（S152）**：对齐上游 `ConsumerAction`、`AckPolicy`、`ReplayPolicy`、`DeliverPolicy`、`PriorityPolicy` 自定义 `UnmarshalJSON` 的原始 JSON 字节 `switch` 语义。`js_parse_consumer_config_with_limits` 通过 `JsOrderedJsonObject` 读取 action 与 config 枚举的 RAW 值：`ConsumerAction` 仅接受原始字节 `""`/`"create"`/`"update"`；`AckPolicy`/`ReplayPolicy`/`DeliverPolicy` 按原始字节集合精确匹配（失败 `can not unmarshal %q`，`"undefined"` 仍归一化 all）；`PriorityPolicy` 按原始字节匹配（失败 `unknown priority policy: %v`）。转义合法写法（如 `"expl\u0069cit"`、`"a\u006cl"`、`"\u0063reate"`）按上游拒绝，错误文案保留原始反斜杠转义；action update 等后续业务语义不变。

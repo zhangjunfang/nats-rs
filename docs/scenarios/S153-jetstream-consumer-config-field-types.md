@@ -124,6 +124,7 @@ sequenceDiagram
   number）、`backoff`（string、元素 string）、`metadata`（array、值 number）。
 - **time 字段 2 个**：`opt_start_time`、`pause_until`（number 输入）。
 - **1 个 normalized event** 与官方 nats-server v2.15.4 全部一致。
+- **托管CI核验**：v0.516.0 原生 Windows `main` run 52809202238、标签 `v0.516.0` run 52809213399 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S153 及全部 560 项测试。
 
 ## 8. 边界
 
