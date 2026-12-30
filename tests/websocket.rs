@@ -31160,6 +31160,317 @@ async fn stream_create_request_decode_matches_reference_nats_server() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+async fn s156_raw_request(client: &async_nats::Client, subject: &str, payload: &[u8]) -> Value {
+    let response = client
+        .request(subject.to_owned(), Bytes::copy_from_slice(payload))
+        .await
+        .expect("official async-nats S156 raw request");
+    let value: Value = serde_json::from_slice(&response.payload)
+        .expect("official async-nats S156 raw response JSON");
+    json!({
+        "type": value["type"],
+        "error": value["error"],
+        "error_present": value.get("error").is_some(),
+    })
+}
+
+async fn s156_stream_info(client: &async_nats::Client, stream: &str) -> Value {
+    let response = client
+        .request(format!("$JS.API.STREAM.INFO.{stream}"), Bytes::new())
+        .await
+        .expect("official async-nats S156 stream info");
+    let value: Value = serde_json::from_slice(&response.payload)
+        .expect("official async-nats S156 stream info JSON");
+    let config = &value["config"];
+    json!({
+        "type": value["type"],
+        "error_present": value.get("error").is_some(),
+        "subjects": config["subjects"],
+        "retention": config["retention"],
+        "discard": config["discard"],
+        "storage": config["storage"],
+        "compression": config["compression"],
+        "persist_mode": config["persist_mode"],
+        "persist_mode_present": config.get("persist_mode").is_some(),
+    })
+}
+
+async fn s156_stream_config_field_decode_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let _ = monitor_port;
+    let client = async_nats::ConnectOptions::new()
+        .name("s156-stream-config-fields")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S156 client connects");
+    let probes: [(&str, &str, &[u8]); 28] = [
+        (
+            "subjects_string",
+            "S156A",
+            br#"{"name":"S156A","subjects":"s156.>","storage":"memory"}"#,
+        ),
+        (
+            "subjects_number_elem",
+            "S156B",
+            br#"{"name":"S156B","subjects":[1],"storage":"memory"}"#,
+        ),
+        (
+            "subjects_object",
+            "S156T",
+            br#"{"name":"S156T","subjects":{},"storage":"memory"}"#,
+        ),
+        (
+            "subjects_element_object",
+            "S156U",
+            br#"{"name":"S156U","subjects":[{}],"storage":"memory"}"#,
+        ),
+        (
+            "retention_bogus",
+            "S156C",
+            br#"{"name":"S156C","subjects":["s156c.>"],"storage":"memory","retention":"bogus"}"#,
+        ),
+        (
+            "retention_escaped",
+            "S156D",
+            br#"{"name":"S156D","subjects":["s156d.>"],"storage":"memory","retention":"lim\u0069ts"}"#,
+        ),
+        (
+            "retention_uppercase",
+            "S156E",
+            br#"{"name":"S156E","subjects":["s156e.>"],"storage":"memory","retention":"LIMITS"}"#,
+        ),
+        (
+            "retention_number",
+            "S156F",
+            br#"{"name":"S156F","subjects":["s156f.>"],"storage":"memory","retention":1}"#,
+        ),
+        (
+            "retention_interest",
+            "S156G",
+            br#"{"name":"S156G","subjects":["s156g.>"],"storage":"memory","retention":"interest"}"#,
+        ),
+        (
+            "discard_bogus",
+            "S156H",
+            br#"{"name":"S156H","subjects":["s156h.>"],"storage":"memory","discard":"bogus"}"#,
+        ),
+        (
+            "discard_escaped",
+            "S156I",
+            br#"{"name":"S156I","subjects":["s156i.>"],"storage":"memory","discard":"n\u0065w"}"#,
+        ),
+        (
+            "discard_number",
+            "S156J",
+            br#"{"name":"S156J","subjects":["s156j.>"],"storage":"memory","discard":1}"#,
+        ),
+        (
+            "discard_uppercase_new",
+            "S156DN",
+            br#"{"name":"S156DN","subjects":["s156dn.>"],"storage":"memory","discard":"NEW"}"#,
+        ),
+        (
+            "storage_bogus",
+            "S156K",
+            br#"{"name":"S156K","subjects":["s156k.>"],"storage":"bogus"}"#,
+        ),
+        (
+            "storage_escaped",
+            "S156L",
+            br#"{"name":"S156L","subjects":["s156l.>"],"storage":"mem\u006fry"}"#,
+        ),
+        (
+            "storage_number",
+            "S156M",
+            br#"{"name":"S156M","subjects":["s156m.>"],"storage":1}"#,
+        ),
+        (
+            "compression_bogus",
+            "S156N",
+            br#"{"name":"S156N","subjects":["s156n.>"],"storage":"memory","compression":"gzip"}"#,
+        ),
+        (
+            "compression_uppercase",
+            "S156O",
+            br#"{"name":"S156O","subjects":["s156o.>"],"storage":"memory","compression":"S2"}"#,
+        ),
+        (
+            "compression_number",
+            "S156P",
+            br#"{"name":"S156P","subjects":["s156p.>"],"storage":"memory","compression":1}"#,
+        ),
+        (
+            "compression_escaped_s2",
+            "S156CS",
+            br#"{"name":"S156CS","subjects":["s156cs.>"],"storage":"memory","compression":"s\u0032"}"#,
+        ),
+        (
+            "compression_valid_s2",
+            "S156S2",
+            br#"{"name":"S156S2","subjects":["s156s2.>"],"storage":"memory","compression":"s2"}"#,
+        ),
+        (
+            "persist_bogus",
+            "S156Q",
+            br#"{"name":"S156Q","subjects":["s156q.>"],"storage":"memory","persist_mode":"bogus"}"#,
+        ),
+        (
+            "persist_escaped",
+            "S156R",
+            br#"{"name":"S156R","subjects":["s156r.>"],"storage":"memory","persist_mode":"asy\u006ec"}"#,
+        ),
+        (
+            "persist_number",
+            "S156S",
+            br#"{"name":"S156S","subjects":["s156s.>"],"storage":"memory","persist_mode":1}"#,
+        ),
+        (
+            "persist_empty",
+            "S156PE",
+            br#"{"name":"S156PE","subjects":["s156pe.>"],"storage":"memory","persist_mode":""}"#,
+        ),
+        (
+            "persist_default",
+            "S156PF",
+            br#"{"name":"S156PF","subjects":["s156pf.>"],"storage":"memory","persist_mode":"default"}"#,
+        ),
+        (
+            "retention_limits",
+            "S156RL",
+            br#"{"name":"S156RL","subjects":["s156rl.>"],"storage":"memory","retention":"limits"}"#,
+        ),
+        (
+            "discard_valid_new",
+            "S156D2",
+            br#"{"name":"S156D2","subjects":["s156d2.>"],"storage":"memory","discard":"new"}"#,
+        ),
+    ];
+    let mut event = serde_json::Map::new();
+    for (key, stream, payload) in probes {
+        event.insert(
+            key.to_owned(),
+            s156_raw_request(&client, &format!("$JS.API.STREAM.CREATE.{stream}"), payload).await,
+        );
+    }
+    for (key, stream) in [
+        ("info_discard_upper", "S156DN"),
+        ("info_compression_escaped", "S156CS"),
+        ("info_persist_empty", "S156PE"),
+    ] {
+        event.insert(key.to_owned(), s156_stream_info(&client, stream).await);
+    }
+    vec![Value::Object(event)]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stream_config_field_decoding_matches_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-stream-config-fields-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S156 stream config fields server");
+    let candidate_events = s156_stream_config_field_decode_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    assert_eq!(candidate_events.len(), 1, "S156 event count");
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S156");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s156_stream_config_field_decode_scenario(reference_tcp_port, reference_monitor_port)
+                .await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        if let (Some(candidate_event), Some(reference_event)) = (
+            candidate_events.first().and_then(Value::as_object),
+            reference_events.first().and_then(Value::as_object),
+        ) {
+            for (key, candidate_value) in candidate_event {
+                let reference_value = reference_event.get(key);
+                if Some(candidate_value) != reference_value {
+                    let reference_description = reference_value
+                        .and_then(|value| value.get("error"))
+                        .and_then(|error| error.get("description"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("<no error>");
+                    let reference_code = reference_value
+                        .and_then(|value| value.get("error"))
+                        .and_then(|error| error.get("err_code"))
+                        .and_then(Value::as_i64)
+                        .unwrap_or(0);
+                    eprintln!(
+                        "S156 DIFF {key}: reference={reference_code} {reference_description}"
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate stream config field decoding differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S156 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s80_slow_consumer_log_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let mut events = Vec::new();
     let slow_stream = s68_slow_client(tcp_port, "s80-slow").await;

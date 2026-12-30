@@ -4367,6 +4367,145 @@ fn js_stream_create_unknown_field(payload: &[u8]) -> Option<String> {
         .find(|key| !TOP.iter().any(|allowed| key.eq_ignore_ascii_case(allowed)))
 }
 
+fn js_validate_stream_create_config_fields(
+    kind: &str,
+    config: &mut serde_json::Map<String, Value>,
+    raw_request: Option<&JsOrderedJsonObject>,
+) -> Result<(), Vec<u8>> {
+    let raw_value = |field: &str| -> Option<String> {
+        raw_request
+            .and_then(|ordered| js_ordered_raw_value(&ordered.0, field))
+            .map(str::to_owned)
+    };
+    if let Some(subjects) = config.get("subjects") {
+        if !subjects.is_null() {
+            let Value::Array(items) = subjects else {
+                return Err(js_error(
+                    kind,
+                    400,
+                    10025,
+                    &format!(
+                        "invalid JSON: json: cannot unmarshal {} into Go struct field StreamConfigRequest.subjects of type []string",
+                        js_json_go_kind(subjects)
+                    ),
+                ));
+            };
+            for (index, item) in items.iter().enumerate() {
+                if item.is_null() || item.is_string() {
+                    continue;
+                }
+                return Err(js_error(
+                    kind,
+                    400,
+                    10025,
+                    &format!(
+                        "invalid JSON: json: cannot unmarshal {} into StreamConfigRequest.subjects.{index} of type string",
+                        js_json_go_kind(item)
+                    ),
+                ));
+            }
+        }
+    }
+    if let Some(value) = config.get("retention") {
+        let raw = raw_value("retention")
+            .unwrap_or_else(|| serde_json::to_string(value).unwrap_or_default());
+        if !matches!(
+            raw.as_str(),
+            r#""limits""# | r#""interest""# | r#""workqueue""#
+        ) {
+            let quoted = format!("{raw:?}");
+            return Err(js_error(
+                kind,
+                400,
+                10025,
+                &format!("invalid JSON: can not unmarshal {quoted}"),
+            ));
+        }
+    }
+    if let Some(value) = config.get("storage") {
+        let raw = raw_value("storage")
+            .unwrap_or_else(|| serde_json::to_string(value).unwrap_or_default());
+        if !matches!(raw.as_str(), r#""file""# | r#""memory""#) {
+            let quoted = format!("{raw:?}");
+            return Err(js_error(
+                kind,
+                400,
+                10025,
+                &format!("invalid JSON: can not unmarshal {quoted}"),
+            ));
+        }
+    }
+    if let Some(value) = config.get("discard") {
+        let raw = raw_value("discard")
+            .unwrap_or_else(|| serde_json::to_string(value).unwrap_or_default());
+        let lower = raw.to_lowercase();
+        let canonical = if lower == r#""old""# {
+            "old"
+        } else if lower == r#""new""# {
+            "new"
+        } else {
+            let quoted = format!("{raw:?}");
+            return Err(js_error(
+                kind,
+                400,
+                10025,
+                &format!("invalid JSON: can not unmarshal {quoted}"),
+            ));
+        };
+        config.insert("discard".to_owned(), Value::String(canonical.to_owned()));
+    }
+    if let Some(value) = config.get("compression") {
+        match value {
+            Value::String(text) => {
+                if !matches!(text.as_str(), "s2" | "none") {
+                    return Err(js_error(
+                        kind,
+                        400,
+                        10025,
+                        "invalid JSON: unknown compression algorithm",
+                    ));
+                }
+            }
+            Value::Null => {
+                return Err(js_error(
+                    kind,
+                    400,
+                    10025,
+                    "invalid JSON: unknown compression algorithm",
+                ));
+            }
+            other => {
+                return Err(js_error(
+                    kind,
+                    400,
+                    10025,
+                    &format!(
+                        "invalid JSON: json: cannot unmarshal {} into Go value of type string",
+                        js_json_go_kind(other)
+                    ),
+                ));
+            }
+        }
+    }
+    if let Some(value) = config.get("persist_mode") {
+        let raw = raw_value("persist_mode")
+            .unwrap_or_else(|| serde_json::to_string(value).unwrap_or_default());
+        if !matches!(raw.as_str(), r#""default""# | r#""""# | r#""async""#) {
+            let quoted = format!("{raw:?}");
+            return Err(js_error(
+                kind,
+                400,
+                10025,
+                &format!("invalid JSON: can not unmarshal {quoted}"),
+            ));
+        }
+        if raw.as_str() != r#""async""# {
+            config.remove("persist_mode");
+        }
+    }
+    Ok(())
+}
+
 fn js_parse_create(
     name: &str,
     payload: &[u8],
@@ -4377,6 +4516,7 @@ fn js_parse_create(
     let Value::Object(mut config) = request else {
         unreachable!("stream request decoding always yields an object");
     };
+    let raw_request = serde_json::from_slice::<JsOrderedJsonObject>(payload).ok();
     if strict {
         if let Some(field) = js_stream_create_unknown_field(payload) {
             return Err(js_error(
@@ -4424,6 +4564,7 @@ fn js_parse_create(
         ));
     }
     config.remove("pedantic");
+    js_validate_stream_create_config_fields(kind, &mut config, raw_request.as_ref())?;
     let subjects: Vec<String> = config
         .get("subjects")
         .and_then(Value::as_array)

@@ -3,6 +3,15 @@
 验证日期：2026-12-30（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.519.0（JetStream StreamConfig 集合与枚举字段解码，S156）
+
+- 代码：新增 `js_validate_stream_create_config_fields`（S155 校验之后、既有 subjects/storage 逻辑之前）：subjects 标量/元素类型；retention/storage/persist_mode RAW 精确匹配与 `can not unmarshal %q`；storage 改为 10025（移除旧 10003）；discard RAW 转小写匹配并归一化 config；compression 字符串 decode（转义接受）+ s2/none/非字符串文案；persist_mode default/空移除，async 保留。
+- 测试：新增 websocket 官方差分 `stream_config_field_decoding_matches_reference_nats_server`（S156，28 个 raw STREAM.CREATE + 3 个 STREAM.INFO：8 成功 + 20 错误），1 个 normalized event 与官方一致。
+- 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s168-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
+- 结果：库单元 78、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 123、main 0；总 **563 passed / 0 failed**；参考差分 **399 passed / 0 failed，1045 normalized events**（official async-nats 396 + raw3，S40–S325、S47–S156）。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.519.0`（4,488,704 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 边界：仅 memory stream、单机、单账户 `$G`、raw STREAM.CREATE/INFO、默认 strict；未验证 subjects 缺失/null/空数组默认（subjects=name）、数组 null 元素、mirror/sources 规则、重复/非法/重叠 subject、枚举 null、compression:null、非 ASCII 大小写、其余字段类型矩阵、嵌套结构、UPDATE、非严格、typed async-nats、file/集群；其余 JetStream 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.518.0（JetStream STREAM.CREATE 请求顶层解码与 name 校验，S155）
 
 - 代码：新增 `js_decode_stream_config_request`（空体/null 零请求、非对象 10025 `server.StreamConfigRequest`、strict 语法 offset、非严格回退）与 `js_stream_create_unknown_field`（39 个顶层允许字段）；`js_parse_create` 增加 strict 参数，在既有 subjects/storage 校验前校验 name 类型与 subject 一致性 10056、pedantic 只能为 null/bool，并从 config 移除 pedantic。
