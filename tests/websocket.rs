@@ -29009,6 +29009,271 @@ async fn consumer_ack_wait_negative_validation_matches_reference_nats_server() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+async fn s148_raw_consumer_request(
+    client: &async_nats::Client,
+    subject: &str,
+    action: Option<&str>,
+    config: Value,
+) -> Value {
+    let mut payload = json!({"stream_name": "S148", "config": config});
+    if let Some(action) = action {
+        payload["action"] = json!(action);
+    }
+    let response = client
+        .request(subject.to_owned(), Bytes::from(payload.to_string()))
+        .await
+        .expect("official async-nats S148 raw consumer request");
+    let value: Value = serde_json::from_slice(&response.payload)
+        .expect("official async-nats S148 raw consumer response JSON");
+    json!({
+        "type": value["type"],
+        "error": value["error"],
+        "error_present": value.get("error").is_some(),
+    })
+}
+
+async fn s148_consumer_max_deliver_view(
+    client: &async_nats::Client,
+    stream: &str,
+    consumer: &str,
+) -> Value {
+    let response = client
+        .request(
+            format!("$JS.API.CONSUMER.INFO.{stream}.{consumer}"),
+            Bytes::new(),
+        )
+        .await
+        .expect("official async-nats S148 consumer info");
+    let value: Value = serde_json::from_slice(&response.payload)
+        .expect("official async-nats S148 consumer info JSON");
+    json!({"max_deliver": value["config"]["max_deliver"]})
+}
+
+fn s148_c1_config(max_deliver: i64) -> Value {
+    json!({
+        "durable_name": "C1",
+        "deliver_subject": "s148c1",
+        "ack_policy": "explicit",
+        "max_deliver": max_deliver,
+    })
+}
+
+async fn s148_consumer_action_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let _ = monitor_port;
+    let client = async_nats::ConnectOptions::new()
+        .name("s148-consumer-action")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S148 client connects");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let _ = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "S148".to_owned(),
+            subjects: vec!["s148.>".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S148 create stream");
+
+    let create_missing = s148_raw_consumer_request(
+        &client,
+        "$JS.API.CONSUMER.DURABLE.CREATE.S148.C1",
+        Some("create"),
+        s148_c1_config(2),
+    )
+    .await;
+    let create_same = s148_raw_consumer_request(
+        &client,
+        "$JS.API.CONSUMER.DURABLE.CREATE.S148.C1",
+        Some("create"),
+        s148_c1_config(2),
+    )
+    .await;
+    let create_diff = s148_raw_consumer_request(
+        &client,
+        "$JS.API.CONSUMER.DURABLE.CREATE.S148.C1",
+        Some("create"),
+        s148_c1_config(3),
+    )
+    .await;
+    let update_missing = s148_raw_consumer_request(
+        &client,
+        "$JS.API.CONSUMER.DURABLE.CREATE.S148.M1",
+        Some("update"),
+        json!({
+            "durable_name": "M1",
+            "deliver_subject": "s148m1",
+            "ack_policy": "explicit",
+            "max_deliver": 2,
+        }),
+    )
+    .await;
+    let update_existing = s148_raw_consumer_request(
+        &client,
+        "$JS.API.CONSUMER.DURABLE.CREATE.S148.C1",
+        Some("update"),
+        s148_c1_config(4),
+    )
+    .await;
+    let update_existing_view = s148_consumer_max_deliver_view(&client, "S148", "C1").await;
+    let default_existing = s148_raw_consumer_request(
+        &client,
+        "$JS.API.CONSUMER.DURABLE.CREATE.S148.C1",
+        None,
+        s148_c1_config(5),
+    )
+    .await;
+    let default_existing_view = s148_consumer_max_deliver_view(&client, "S148", "C1").await;
+    let action_invalid = s148_raw_consumer_request(
+        &client,
+        "$JS.API.CONSUMER.CREATE.S148.ACTBAD",
+        Some("bogus"),
+        json!({"ack_policy": "explicit"}),
+    )
+    .await;
+
+    vec![json!({
+        "create_missing": create_missing,
+        "create_same": create_same,
+        "create_diff": create_diff,
+        "update_missing": update_missing,
+        "update_existing": update_existing,
+        "update_existing_view": update_existing_view,
+        "default_existing": default_existing,
+        "default_existing_view": default_existing_view,
+        "action_invalid": action_invalid,
+    })]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn consumer_action_semantics_match_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-consumer-action-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S148 consumer action server");
+    let candidate_events = s148_consumer_action_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    assert_eq!(candidate_events.len(), 1, "S148 event count");
+    let event = &candidate_events[0];
+    for key in [
+        "create_missing",
+        "create_same",
+        "update_existing",
+        "default_existing",
+    ] {
+        assert_eq!(
+            event[key]["error_present"],
+            json!(false),
+            "{key} should succeed"
+        );
+    }
+    for (key, err_code, description) in [
+        ("create_diff", 10148, "consumer already exists"),
+        ("update_missing", 10149, "consumer does not exist"),
+        (
+            "action_invalid",
+            10025,
+            "invalid JSON: unknown consumer action: \"bogus\"",
+        ),
+    ] {
+        assert_eq!(
+            event[key]["type"],
+            json!("io.nats.jetstream.api.v1.consumer_create_response"),
+            "{key} type"
+        );
+        assert_eq!(event[key]["error_present"], json!(true), "{key} error");
+        assert_eq!(event[key]["error"]["code"], json!(400), "{key} code");
+        assert_eq!(
+            event[key]["error"]["err_code"],
+            json!(err_code),
+            "{key} err_code"
+        );
+        assert_eq!(
+            event[key]["error"]["description"],
+            json!(description),
+            "{key} description"
+        );
+    }
+    assert_eq!(event["update_existing_view"], json!({"max_deliver": 4}));
+    assert_eq!(event["default_existing_view"], json!({"max_deliver": 5}));
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S148");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s148_consumer_action_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate consumer action semantics differ from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S148 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s80_slow_consumer_log_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let mut events = Vec::new();
     let slow_stream = s68_slow_client(tcp_port, "s80-slow").await;

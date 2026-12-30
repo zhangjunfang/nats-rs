@@ -4885,6 +4885,22 @@ fn js_parse_consumer_config_with_limits(
             "consumer config must be an object",
         ));
     };
+    // Upstream ConsumerAction.UnmarshalJSON accepts only "", "create" and
+    // "update"; other raw JSON values fail request decoding with 10025.
+    if let Some(action) = request.get("action") {
+        let valid = action
+            .as_str()
+            .is_some_and(|value| matches!(value, "" | "create" | "update"));
+        if !valid {
+            let raw = serde_json::to_string(action).unwrap_or_default();
+            return Err(js_error(
+                kind,
+                400,
+                10025,
+                &format!("invalid JSON: unknown consumer action: {raw}"),
+            ));
+        }
+    }
     // Upstream AckPolicy/ReplayPolicy have custom JSON unmarshalers that
     // reject any value outside their enums before checkConsumerCfg runs.
     for (field, allowed) in [
@@ -10588,7 +10604,8 @@ fn handle_js_api(
                     .map(str::to_owned)
             })
             .unwrap_or_default();
-        let updated_push_bound = if action == "update" {
+        let update_action = action.is_empty() || action == "update";
+        let updated_push_bound = if update_action {
             config
                 .get("deliver_subject")
                 .and_then(Value::as_str)
@@ -10596,7 +10613,7 @@ fn handle_js_api(
         } else {
             None
         };
-        let previous_deliver_subject = if action == "update" {
+        let previous_deliver_subject = if update_action {
             state
                 .js_streams
                 .get(stream_name)
@@ -10611,7 +10628,7 @@ fn handle_js_api(
             .as_deref()
             .is_some_and(|subject| js_has_delivery_interest(state, subject));
         let new_deliver_subject = config.get("deliver_subject").and_then(Value::as_str);
-        if action == "update"
+        if update_action
             && previous_deliver_subject.is_some()
             && new_deliver_subject.is_some()
             && previous_deliver_subject.as_deref() != new_deliver_subject
@@ -10625,7 +10642,7 @@ fn handle_js_api(
             ));
         }
         let mut wake_push_after_update = false;
-        if action == "update" {
+        if update_action {
             let updated_response = {
                 let Some(stream) = state.js_streams.get_mut(stream_name) else {
                     return Some(js_error(
@@ -10635,7 +10652,9 @@ fn handle_js_api(
                         "stream not found",
                     ));
                 };
-                if stream.config.get("retention").and_then(Value::as_str) == Some("workqueue") {
+                if stream.consumers.contains_key(&consumer_name)
+                    && stream.config.get("retention").and_then(Value::as_str) == Some("workqueue")
+                {
                     let new_filters = js_consumer_filter_subjects(&config);
                     if new_filters.is_empty() && stream.consumers.len() > 1 {
                         return Some(js_error(
@@ -10751,6 +10770,14 @@ fn handle_js_api(
                     return Some(response.into_bytes());
                 }
             }
+            if action == "update" {
+                return Some(js_error(
+                    "consumer_create_response",
+                    400,
+                    10149,
+                    "consumer does not exist",
+                ));
+            }
         }
         // Upstream binds a new push consumer to existing interest in its
         // deliver subject. Subscriptions created before the consumer do not
@@ -10768,6 +10795,14 @@ fn handle_js_api(
             ));
         };
         if let Some(existing) = stream.consumers.get(&consumer_name) {
+            if action == "create" && existing.config != config {
+                return Some(js_error(
+                    "consumer_create_response",
+                    400,
+                    10148,
+                    "consumer already exists",
+                ));
+            }
             return Some(
                 js_consumer_json(stream, stream_name, existing, "consumer_create_response")
                     .to_string()

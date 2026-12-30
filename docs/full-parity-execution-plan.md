@@ -2,9 +2,9 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.510.0）
+## 已验证基线（v0.511.0）
 
-- Rust 测试 **553** 通过；参考差分 **389** 测试 / **1035** normalized events；官方 async-nats harness **386** 个，S40–S325、S47–S147（另含 3 个 raw/进程 harness）。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
+- Rust 测试 **554** 通过；参考差分 **390** 测试 / **1036** normalized events；官方 async-nats harness **387** 个，S40–S325、S47–S148（另含 3 个 raw/进程 harness）。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
 - **v0.508.1 测试稳定性补丁（S79）**：S79 场景原以 drop(sub_b) 尽力 UNSUB 后立即关闭 client_b，closed 记录中 s79-b 的 subscriptions 出现 0/null 与 1/["s79.b"] 差异（v0.508.0 main run 52745450495 失败，tag run 52745462431 成功）；改为显式 `sub_b.unsubscribe().await` + `client_b.flush().await` 再关闭；生产代码、事件内容与计数（551/387/1033、145 场景/725 图）不变，S79 定向连续 3 次通过。
 - **v0.506.1 测试稳定性补丁（S137）**：`tests/websocket.rs` 新增 `s137_wait_ok_settled`，在记录 S137 `ok_info` 前以 10s 预算/20ms 间隔轮询 CONSUMER.INFO 直到最终状态；v0.506.0 tag run 52731448650 的 `pull_request_limits_match_reference_nats_server` 失败中 reference `ok_info` 为 `ack_floor=0/num_ack_pending=2/delivered=2`，候选已 `ack_floor=2/num_ack_pending=0`；main run 52731440947 成功；生产代码、事件内容与计数（549/385/1031、143 场景/715 图）不变。
 - **v0.505.2 测试稳定性补丁（S133/rate-limit）**：在 v0.505.1 的 S133 PBO 轮询修复基础上，将 lib 测试 `rate_limit_reserved_message_is_persisted_for_restart` 的首次交付等待由 8s 扩大到 30s、持久化轮询窗口由 10s 扩大到 30s；v0.505.1 tag run 52721970888 失败于 `rate reservation was not persisted within 10s`，main run 52721957981 成功；生产代码、事件内容与计数（547/384/1030、142 场景/710 图）不变。
@@ -12,7 +12,7 @@
 - **v0.500.1 测试稳定性补丁**：connect_with_timeout（参考/候选进程启动或重启后的 TCP 端口就绪等待）由 8s 扩大到 30s，覆盖文件存储重启在负载较高的 Windows runner 上恢复较慢的情况（v0.500.0 main run 52679104649 的 S223 失败 port 49397 did not become ready: connection timed out）；生产代码、事件内容与计数（541/379/1025、137 场景/685 图）不变。
 - v0.446.1 仅修正 S81 官方差分测试对运行时 `/varz.cpu` 的精确比较，改为 `cpu_is_number` 类型比较；生产代码、事件内容与计数不变。
 - 官方 reference 固定 nats-server v2.15.4 Windows 原生 exe，SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`。
-- 原生 Windows 干净证据在 `artifacts/verification/v0.510.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s157-runtime`；无 WSL/Kiri）。
+- 原生 Windows 干净证据在 `artifacts/verification/v0.511.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s158-runtime`；无 WSL/Kiri）。
 - **v0.483.1 测试稳定性补丁（S120/S110）**：S120 初始消息发布间增加 100ms 间隔，保证 Windows 时间戳严格递增；S110 stream_info 测试等待官方 JetStream publish ack 后再 delete seq2；生产代码、事件内容与计数不变；v0.483.0 tag CI 失败原因即这两处托管 runner 时序。
 - **v0.462.1 测试稳定性补丁（S43）**：`run_s43_suite` 在两次 `raw.ack` 后调用 `wait_s43_ack_state` 轮询 `/jsz?consumers=1`，等待 `ack_floor` 1/1 与 2/2、`num_ack_pending=0`、`num_pending` 1/0 后再记录正式 observed event，消除 ACK 处理与 `/jsz` 快照竞态；生产代码/事件/计数不变，S43 定向官方差分连续 10 次通过。
 - **v0.458.1 测试稳定性补丁（S65）**：`closed_connz_raw_ring2` 读取 PONG 后 `shutdown()` 写半部发送 FIN、读取至服务端 EOF 后再 drop，避免 Windows 在未读接收数据时产生 RST 造成的关闭原因抖动；生产代码/事件/计数不变，S65 定向官方差分连续 10 次通过。
@@ -22,6 +22,13 @@
 - v0.413.1 仅修复 v0.413.0 托管 CI 暴露的既有 background push 持久化测试竞态（ack_wait 250ms→2s，快照轮询上限 10s→15s），生产代码不变；能力边界与 S48 里程碑相同。
 
 - v0.435.1 仅扩大既有 `allow_responses_permissions_match_reference_nats_server` 差分的 request_timeout、订阅/发布违规事件和观察等待窗口，事件内容与生产代码不变，用于消除托管 runner 时序抖动；能力边界与 S70 相同。
+
+### 里程碑（S148，JetStream 消费者 API action 语义）
+
+- **目标**：补齐上游 `ConsumerAction` 枚举（`""`/create/update，非法 → 400/10025 `unknown consumer action`）与创建/更新语义：UPDATE 不存在→10149；CREATE 已存在同配置成功、不同配置→10148；缺省/空字符串 create_or_update 对已存在更新、不存在创建。
+- **实现**：`js_parse_consumer_config_with_limits` 顶部校验请求 `action`；`handle_js_api` 引入 `update_action = action.is_empty() || action == "update"`，统一 update/create_or_update 分支；UPDATE 分支未找到消费者返回 400/10149；通用 existing 分支在 action=create 且 `existing.config != config` 时返回 400/10148。
+- **验证**：新增 websocket `consumer_action_semantics_match_reference_nats_server`（S148 memory stream S148，raw 序列：CREATE 缺失/同配置成功、CREATE 不同配置 10148、UPDATE 缺失 10149、UPDATE 已存在及缺省 create_or_update 更新并投影 INFO max_deliver 4/5、action=bogus→10025），1 event 与官方一致；lib 78、WebSocket 114、总 554、参考差分 390/1036（official 387 + raw3）、148 场景/740 图。
+- **边界**：仅 memory stream、raw create/update、durable push、explicit、单账户 `$G`、单机；未验证显式空字符串/数字/null/带转义字符串 action 文案、create 同配置仅动态 metadata 差异、copyConsumerMetadata 版本字段细节、ephemeral/create_or_update 创建、workqueue/interest retention、update 不可变字段与 action 组合、删除/离线消费者、集群 ActionCreate/ActionUpdate；其余缺口未完成，`/varz.cpu` 仍 0，**1.0 未达到**。
 
 ### 里程碑（S147，JetStream 消费者 ack_wait 负值校验）
 
