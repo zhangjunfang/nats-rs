@@ -2,15 +2,16 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.506.0）
+## 已验证基线（v0.506.1）
 
 - Rust 测试 **549** 通过；参考差分 **385** 测试 / **1031** normalized events；官方 async-nats harness **382** 个，S40–S325、S47–S143（另含 3 个 raw/进程 harness）。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
+- **v0.506.1 测试稳定性补丁（S137）**：`tests/websocket.rs` 新增 `s137_wait_ok_settled`，在记录 S137 `ok_info` 前以 10s 预算/20ms 间隔轮询 CONSUMER.INFO 直到最终状态；v0.506.0 tag run 52731448650 的 `pull_request_limits_match_reference_nats_server` 失败中 reference `ok_info` 为 `ack_floor=0/num_ack_pending=2/delivered=2`，候选已 `ack_floor=2/num_ack_pending=0`；main run 52731440947 成功；生产代码、事件内容与计数（549/385/1031、143 场景/715 图）不变。
 - **v0.505.2 测试稳定性补丁（S133/rate-limit）**：在 v0.505.1 的 S133 PBO 轮询修复基础上，将 lib 测试 `rate_limit_reserved_message_is_persisted_for_restart` 的首次交付等待由 8s 扩大到 30s、持久化轮询窗口由 10s 扩大到 30s；v0.505.1 tag run 52721970888 失败于 `rate reservation was not persisted within 10s`，main run 52721957981 成功；生产代码、事件内容与计数（547/384/1030、142 场景/710 图）不变。
 - **v0.505.1 测试稳定性补丁（S133）**：`tests/websocket.rs` 新增 `s133_wait_pbo_settled`，在记录 `final_pbo` 前有限轮询 CONSUMER.INFO（10s、20ms）直到 `delivered_stream_seq=1`/`delivered_consumer_seq=5`/`ack_floor_stream_seq=1`/`ack_floor_consumer_seq=5`/`num_pending=0`/`num_ack_pending=0`/`num_redelivered=0`；v0.505.0 docs main run 52717146152 的 S133 失败中官方 reference 仍为 `ack_floor=0/num_ack_pending=1`，候选已 `ack_floor=5/0`，属于快照竞态；生产代码、事件内容与计数（547/384/1030、142 场景/710 图）不变，S133 定向连续 2 次通过。
 - **v0.500.1 测试稳定性补丁**：connect_with_timeout（参考/候选进程启动或重启后的 TCP 端口就绪等待）由 8s 扩大到 30s，覆盖文件存储重启在负载较高的 Windows runner 上恢复较慢的情况（v0.500.0 main run 52679104649 的 S223 失败 port 49397 did not become ready: connection timed out）；生产代码、事件内容与计数（541/379/1025、137 场景/685 图）不变。
 - v0.446.1 仅修正 S81 官方差分测试对运行时 `/varz.cpu` 的精确比较，改为 `cpu_is_number` 类型比较；生产代码、事件内容与计数不变。
 - 官方 reference 固定 nats-server v2.15.4 Windows 原生 exe，SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`。
-- 原生 Windows 干净证据在 `artifacts/verification/v0.506.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s151-runtime`；无 WSL/Kiri）。
+- 原生 Windows 干净证据在 `artifacts/verification/v0.506.1/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s152-runtime`；无 WSL/Kiri）。
 - **v0.483.1 测试稳定性补丁（S120/S110）**：S120 初始消息发布间增加 100ms 间隔，保证 Windows 时间戳严格递增；S110 stream_info 测试等待官方 JetStream publish ack 后再 delete seq2；生产代码、事件内容与计数不变；v0.483.0 tag CI 失败原因即这两处托管 runner 时序。
 - **v0.462.1 测试稳定性补丁（S43）**：`run_s43_suite` 在两次 `raw.ack` 后调用 `wait_s43_ack_state` 轮询 `/jsz?consumers=1`，等待 `ack_floor` 1/1 与 2/2、`num_ack_pending=0`、`num_pending` 1/0 后再记录正式 observed event，消除 ACK 处理与 `/jsz` 快照竞态；生产代码/事件/计数不变，S43 定向官方差分连续 10 次通过。
 - **v0.458.1 测试稳定性补丁（S65）**：`closed_connz_raw_ring2` 读取 PONG 后 `shutdown()` 写半部发送 FIN、读取至服务端 EOF 后再 drop，避免 Windows 在未读接收数据时产生 RST 造成的关闭原因抖动；生产代码/事件/计数不变，S65 定向官方差分连续 10 次通过。

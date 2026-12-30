@@ -1,8 +1,16 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-30（Asia/Shanghai）
-评估基线：`nats-rs v0.506.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.506.1`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.506.1 补丁：S137 ACK 快照稳定性（CI 测试稳定性）
+
+- **变更**：`tests/websocket.rs` 新增 `s137_wait_ok_settled`（10s 预算、20ms 间隔轮询 CONSUMER.INFO）并在记录 S137 `ok_info` 前使用，等待 `delivered_stream_seq=2`/`delivered_consumer_seq=2`/`ack_floor_stream_seq=2`/`ack_floor_consumer_seq=2`/`num_pending=0`/`num_ack_pending=0`/`num_redelivered=0`；超时返回最后快照供断言。生产代码、事件内容与计数不变。
+- **根因**：v0.506.0 tag run 52731448650 attempt 1 在 `pull_request_limits_match_reference_nats_server` 失败：官方 reference 的 `ok_info` 为 `ack_floor_consumer_seq=0`/`num_ack_pending=2`/`delivered_consumer_seq=2`，候选已为 `ack_floor_consumer_seq=2`/`num_ack_pending=0`；ACK flush 后立即读取存在快照竞态。main run 52731440947 成功。
+- **验证**：全量 Rust **549 passed / 0 failed**、参考差分 **385 passed / 0 failed，1031 normalized events**（official async-nats 382 + raw3）、143 场景/715 图；S137 定向连续 2 次通过；证据 `artifacts/verification/v0.506.1/native-windows/`。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.506.1`（4,442,112 字节）。
+- **边界**：仅测试稳定性补丁，不改变 S143 及此前能力边界；其余缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.506.0 状态更新：JetStream 消费者名称/描述长度与 durable 资产字符（S143）
 

@@ -1,8 +1,9 @@
-# 架构与并发模型（v0.506.0）
+# 架构与并发模型（v0.506.1）
 
 > 上一补丁为 v0.483.1（S120/S110 测试稳定性）：S120 消息发布间隔 100ms 确保 Windows 时间戳递增；S110 等待 JetStream publish ack 后再删除消息。仅测试稳定性，生产代码与计数不变。
 > 当前补丁为 v0.500.1（CI 测试稳定性）：参考差分测试 `connect_with_timeout` 由 8s 扩大到 30s，避免文件存储重启在负载较高的 Windows runner 上就绪超时（v0.500.0 main run 52679104649 的 S223 失败）；生产代码与计数不变。
-> 当前补丁为 v0.505.2（S133/rate-limit 测试稳定性）：在 v0.505.1 基础上扩大 `rate_limit_reserved_message_is_persisted_for_restart` 的首次交付等待 8s→30s、持久化轮询 10s→30s；生产代码、事件内容与计数不变。
+> 当前补丁为 v0.506.1（S137 测试稳定性）：在记录 S137 `ok_info` 前有限轮询 CONSUMER.INFO（10s、20ms）直到 ACK floor/num_ack_pending 等最终状态；生产代码、事件内容与计数不变。
+> 上一补丁为 v0.505.2（S133/rate-limit 测试稳定性）：在 v0.505.1 基础上扩大 `rate_limit_reserved_message_is_persisted_for_restart` 的首次交付等待 8s→30s、持久化轮询 10s→30s；生产代码、事件内容与计数不变。
 > 上一补丁为 v0.505.1（S133 测试稳定性）：在记录 S133 `final_pbo` 前有限轮询 CONSUMER.INFO（10s、20ms）直到 `ack_floor_consumer_seq=5`、`num_ack_pending=0` 等最终状态，消除官方 reference ACK 处理与快照竞态；生产代码、事件内容与计数不变。
 > 当前增量为 v0.506.0（S143）：补齐 JetStream 消费者名称/描述长度与 durable 资产字符。`js_parse_consumer_config_with_limits`：`description.len > 4096` → 400/10107 `consumer description is too long, maximum allowed is 4096`；有效 consumer name 先校验资产字符 → 500/10052 name 文案，payload `durable_name` 再校验 → 500/10052 durable 专属文案；资产校验前移到 Direct 守卫与 10132 之前；parse 末尾 durable 长度 >255 → 400/10102 `consumer name is too long, maximum allowed is 255`。未覆盖多字节 UTF-8/更新路径/ephmeral 名长度/多账户/集群。依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准。
 > 上一增量为 v0.505.0（S142）：补齐 JetStream 消费者采样频率与 Direct 模式守卫。`js_parse_consumer_config_with_limits`：`sample_freq` 非空时 `strip_suffix('%')` 后按 i64 解析，解析失败或负值 → 400/10095 `failed to parse consumer sampling configuration: {err}`（复刻 Go strconv.Atoi 文案；负值 `<nil>`）；`direct=true` 时无 `deliver_subject` → 400/10090 `consumer direct requires a push based consumer`，payload `durable_name` 非空 → 400/10091 `consumer direct requires an ephemeral consumer`。仅实现 Direct 非法守卫，未实现合法 Direct 投递语义。未覆盖采样实际生效、更新路径、合法 Direct、多账户/集群。依据与边界以 [release-1.0-readiness.md](release-1.0-readiness.md) 和 [traceability.md](traceability.md) 为准。

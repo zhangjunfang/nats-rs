@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.506.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.506.1`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1008,6 +1008,13 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 
 
 
+### v0.506.1（S137 ACK 快照稳定性补丁）
+
+- 变更：`tests/websocket.rs` 新增 `s137_wait_ok_settled`，在记录 S137 `ok_info` 前以 10s 预算/20ms 间隔轮询 CONSUMER.INFO，直到 `delivered_stream_seq=2`/`delivered_consumer_seq=2`/`ack_floor_stream_seq=2`/`ack_floor_consumer_seq=2`/`num_pending=0`/`num_ack_pending=0`/`num_redelivered=0`；超时返回最后快照。生产代码、事件内容与计数（549/385/1031、143 场景/715 图）不变。
+- 根因：v0.506.0 tag run 52731448650 attempt 1 失败于 `pull_request_limits_match_reference_nats_server`；官方 reference `ok_info` 为 `ack_floor_consumer_seq=0`/`num_ack_pending=2`/`delivered_consumer_seq=2`，候选已为 `ack_floor_consumer_seq=2`/`num_ack_pending=0`，ACK flush 后立即读取存在快照竞态；main run 52731440947 成功。
+- 验证：全量 Rust 549 passed、参考差分 385/1031、143 场景/715 图；S137 定向连续 2 次通过；本机构建 release 二进制 `nats-rs 0.506.1`（4,442,112 字节）；证据 `artifacts/verification/v0.506.1/native-windows/`。
+- 边界：仅测试稳定性补丁，不改变 S143 及此前能力边界；其余缺口未完成；`/varz.cpu` 仍 0；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
+
 ### S143
 
 - 上游：`checkConsumerCfg`：`len(config.Description) > JSMaxDescriptionLen`（4096）→ `NewJSConsumerDescriptionTooLongError(JSMaxDescriptionLen)` 400/10107 `consumer description is too long, maximum allowed is 4096`；`isValidAssetName(config.Name)` 失败 → `NewJSStreamInvalidConfigError` 500/10052 `consumer name can not contain '.', '*', '>', '\\', '/'`；`isValidAssetName(config.Durable)` 失败 → 同名错误 500/10052 `consumer durable name can not contain '.', '*', '>', '\\', '/'`。`addConsumerWithAction` 在 `checkConsumerCfg` 完成后对 durable 名称 `len > JSMaxNameLen`（255）→ 400/10102 `consumer name is too long, maximum allowed is 255`。
@@ -1792,9 +1799,9 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - 明确差异：只实现 CLIENT 策略；无 route/leaf/gateway 默认 retry、S70 时 `isSlowConsumer` 恢复日志（后续由 S80 补齐）、TLS 握手写超时短路、account slow stats、stall gate（default CLIENT plain psub 后续由 S75 补齐）、其他 listener 写超时；真实 socket 差分验证 retry 最终零进展关闭，有进展保持连接由确定性单测覆盖；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
 
 |---|---|
-| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.506.0`；`VERSION` 文件同步为 `0.506.0` |
+| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.506.1`；`VERSION` 文件同步为 `0.506.1` |
 | 上游目标版本 | `TARGET_NATS_VERSION="2.15.4"`，`INFO.version="2.15.4"` |
-| Git 标签 | `v0.506.0`（v0.1.0 至 v0.505.2 历史标签保留） |
+| Git 标签 | `v0.506.1`（v0.1.0 至 v0.506.0 历史标签保留） |
 | 变更记录 | [CHANGELOG.md](../CHANGELOG.md) |
 | 文档同步检查 | `scripts/check-version.sh` 校验 Cargo/VERSION/CHANGELOG/文档存在同一版本 |
 | 干净环境证据 | [verification.md](verification.md)；`artifacts/verification/v0.54.0/`；旧版本证据保留于各自版本目录 |
@@ -3175,4 +3182,4 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S76 图表补充（v0.441.0 no_fast_producer_stall）**：新增 [S76 no_fast_producer_stall](scenarios/S76-no-fast-producer-stall.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 75→76、图 375→380；真实新增 websocket 集成 1、lib 单测 1。
 - **S77 图表补充（v0.442.0 Stale Connection 统计）**：新增 [S77 Stale Connection 统计](scenarios/S77-stale-connection-stats.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 76→77、图 380→385；真实新增 websocket 集成 1。
 - **S78 图表补充（v0.443.0 默认等待模式的队列组 stall）**：新增 [S78 默认等待模式的队列组 stall 规划](scenarios/S78-queue-group-stall-planning.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 77→78、图 385→390；真实新增 websocket 集成 1。
-- **当前验证基线**：`nats-rs 0.506.0`；Rust 总 **549 passed / 0 failed**；参考差分 **385 passed / 0 failed，1031 normalized events**（raw3 + official async-nats 382，S40–S325、S47–S143）；143 场景 / 715 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。
+- **当前验证基线**：`nats-rs 0.506.1`；Rust 总 **549 passed / 0 failed**；参考差分 **385 passed / 0 failed，1031 normalized events**（raw3 + official async-nats 382，S40–S325、S47–S143）；143 场景 / 715 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。

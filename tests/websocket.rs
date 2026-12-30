@@ -25134,6 +25134,27 @@ async fn s137_raw_pull_request(
     })
 }
 
+async fn s137_wait_ok_settled(client: &async_nats::Client) -> Value {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        let state = s125_consumer_state_summary(client, "S137", "OK").await;
+        if state["delivered_stream_seq"] == json!(2)
+            && state["delivered_consumer_seq"] == json!(2)
+            && state["ack_floor_stream_seq"] == json!(2)
+            && state["ack_floor_consumer_seq"] == json!(2)
+            && state["num_pending"] == json!(0)
+            && state["num_ack_pending"] == json!(0)
+            && state["num_redelivered"] == json!(0)
+        {
+            return state;
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return state;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
 async fn s137_pull_request_limit_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let _ = monitor_port;
     let client = async_nats::ConnectOptions::new()
@@ -25353,7 +25374,7 @@ async fn s137_pull_request_limit_scenario(tcp_port: u16, monitor_port: u16) -> V
         }
     }
     client.flush().await.expect("S137 ack flush");
-    let ok_info = s125_consumer_state_summary(&client, "S137", "OK").await;
+    let ok_info = s137_wait_ok_settled(&client).await;
     let ok_ack_reply_shapes: Vec<String> = ok_ack_replies
         .iter()
         .map(|reply| {

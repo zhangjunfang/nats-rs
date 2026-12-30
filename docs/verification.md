@@ -3,6 +3,15 @@
 验证日期：2026-12-30（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.506.1（S137 ACK 快照稳定性补丁）
+
+- 代码：生产代码不变；测试稳定性修复 `tests/websocket.rs` 新增 `s137_wait_ok_settled`，在记录 S137 `ok_info` 前以 10s 预算/20ms 间隔轮询 CONSUMER.INFO，直到 `delivered_stream_seq=2`/`delivered_consumer_seq=2`/`ack_floor_stream_seq=2`/`ack_floor_consumer_seq=2`/`num_pending=0`/`num_ack_pending=0`/`num_redelivered=0`；超时返回最后快照供断言。
+- 根因：v0.506.0 tag run 52731448650 attempt 1 的 `pull_request_limits_match_reference_nats_server` 失败中官方 reference `ok_info` 为 `ack_floor_consumer_seq=0`/`num_ack_pending=2`/`delivered_consumer_seq=2`，候选已为 `ack_floor_consumer_seq=2`/`num_ack_pending=0`；ACK flush 后立即读取存在快照竞态；main run 52731440947 成功。
+- 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s152-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
+- 结果：库单元 78、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 109、main 0；总 **549 passed / 0 failed**；参考差分 **385 passed / 0 failed，1031 normalized events**（official async-nats 382 + raw3，S40–S325、S47–S143）；143 场景/715 图不变。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.506.1`（4,442,112 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 边界：仅测试稳定性补丁，不改变 S143 及此前能力边界；其余缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.506.0（JetStream 消费者名称/描述长度与 durable 资产字符，S143）
 
 - 代码：`js_parse_consumer_config_with_limits` 在 config 解析后检查 `description.len() > 4*1024` → 400/10107 `consumer description is too long, maximum allowed is 4096`；在 Direct 守卫与 10132 之前校验有效 consumer name 与 payload `durable_name` 的 `is_valid_asset_name`，分别返回 500/10052 name/durable 专属文案；parse 末尾检查 durable 名称长度 >255 → 400/10102 `consumer name is too long, maximum allowed is 255`。新增 lib 单测 `consumer_durable_asset_chars_use_the_durable_error_message`。

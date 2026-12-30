@@ -2,6 +2,14 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.506.1] - 2026-12-30
+
+- **S137 ACK 快照稳定性补丁（CI 测试稳定性）**：`tests/websocket.rs` 新增 `s137_wait_ok_settled`，在记录 S137 `ok_info` 前以 10 秒预算、20ms 间隔轮询 `CONSUMER.INFO S137 OK`，直到 `delivered_stream_seq=2`/`delivered_consumer_seq=2`/`ack_floor_stream_seq=2`/`ack_floor_consumer_seq=2`/`num_pending=0`/`num_ack_pending=0`/`num_redelivered=0`；超时返回最后快照供断言。生产代码、差分事件内容与计数不变。
+- **根因记录**：v0.506.0 tag run 52731448650 attempt 1 在 `pull_request_limits_match_reference_nats_server` 失败，官方 reference 的 `ok_info` 为 `ack_floor_consumer_seq=0`/`num_ack_pending=2`/`delivered_consumer_seq=2`，候选已为 `ack_floor_consumer_seq=2`/`num_ack_pending=0`；ACK flush 后立即读取 CONSUMER.INFO 存在快照竞态；main run 52731440947 成功。
+- **验证**：全量 Rust **549 passed / 0 failed**；参考差分 **385 passed / 0 failed，1031 normalized events**（official async-nats 382 + raw3）；143 场景/715 图；S137 定向连续 2 次通过；证据 `artifacts/verification/v0.506.1/native-windows/`。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.506.1`（4,442,112 字节）；证据 `artifacts/verification/v0.506.1/native-windows/`。
+- **边界**：仅测试稳定性补丁，不改变 S143 及此前能力边界；其余缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.506.0] - 2026-12-30
 
 - **JetStream 消费者名称/描述长度与 durable 资产字符（S143）**：`js_parse_consumer_config_with_limits` 在 config 解析后检查 `description.len() > 4*1024` → 400/10107 `consumer description is too long, maximum allowed is 4096`；在 Direct 守卫与 10132 之前校验有效 consumer name 与 payload `durable_name` 的 `is_valid_asset_name`，分别返回 500/10052 `consumer name can not contain '.', '*', '>', '\\', '/'` 与 `consumer durable name can not contain '.', '*', '>', '\\', '/'`；parse 末尾（对应上游 `addConsumerWithAction`）检查 durable 名称长度 >255 → 400/10102 `consumer name is too long, maximum allowed is 255`。新增 lib 单测 `consumer_durable_asset_chars_use_the_durable_error_message`。
