@@ -3,6 +3,15 @@
 验证日期：2026-12-30（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.498.0（JetStream pedantic 消费者配置的 backoff/AckWait 一致性校验，S135）
+
+- 代码：`js_parse_consumer_config` 在 explicit/all 的 `ack_wait` 默认（30s）之后、backoff 覆盖之前：pedantic=true 且 backoff 非空时比较 `ack_wait` 与 `backoff[0]`（as_i64/nanos），不等返回 `js_error("consumer_create_response", 400, 10157, "pedantic mode: first backoff value has to equal batch AckWait")`；创建/更新共用；非 pedantic 的 backoff[0] 覆盖与 10184/10116 仍沿用。
+- 测试：新增 websocket 官方差分 `pedantic_backoff_ack_wait_validation_matches_reference_nats_server`（S135 memory stream，raw create/update，explicit、单主题 push）：PDN（backoff=[120ms,250ms]）pedantic ack_wait 缺省/200ms→10157，ack_wait=120ms→成功且 CONSUMER.INFO ack_wait=120ms/backoff 2 段；PD30（pedantic、ack_wait 缺省、backoff=[30s,60s]）→成功（默认 30s 匹配）；NPD（非 pedantic、ack_wait=30s、backoff=[120ms,250ms]）→成功且 ack_wait=120ms；更新 PDN：pedantic+ack_wait=250ms+backoff=[120ms,250ms]→10157、pedantic+ack_wait=250ms+backoff=[250ms,500ms]→成功、pedantic+ack_wait=400ms 无 backoff→成功且 backoff 省略、非 pedantic+ack_wait=30s+backoff=[120ms,250ms]→成功且 ack_wait=120ms；1 event 与官方一致。
+- 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s140-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
+- 结果：库单元 76、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 101、main 0；总 **539 passed / 0 failed**；参考差分 **377 passed / 0 failed，1023 normalized events**（official async-nats 374 + raw3，S40–S325、S47–S135）。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.498.0`（4,429,312 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 边界：仅 memory stream、raw 创建/更新请求、explicit、单主题 push consumer 的 pedantic backoff/AckWait 一致性校验与 ack_wait 投影；未验证其他 pedantic 错误（max_deliver<-1、max_waiting<0、max_ack_pending<-1、max_batch/max_expires/max_bytes/idle_heartbeat/inactive_threshold/priority_timeout 负数、stream limits 相关、flow_control 默认）、ack_wait 为负或 backoff[0]=0 的 pedantic 组合、backoff 首元素非整数/类型错误、负 backoff 与 pedantic 同时出现的错误优先级、更新时存在 pending 的调度变化、并发创建/更新竞争；未覆盖 pull 的 delayed NAK/backoff 耗尽、max_deliver 耗尽后 CONSUMER.INFO floor/num_redelivered 投影、term/WPI/ACK 与 backoff 交互、并发 NAK/ACK 竞争、file store/重启恢复；未覆盖 pause/inactive、missed heartbeat/重连、priority、动态更新与重载、删除 reset 定时器、集群/leaf/gateway/API 412、多账户/tier、mirror/source、域切换、并发；其余缺口未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.497.0（JetStream backoff 与 max_deliver 耗尽、delayed NAK 的交互，S134）
 
 - 代码：生产代码沿用 v0.496.0；验证 push consumer 的 `pending.deliveries >= max_deliver` exhausted、`-NAK {"delay":...}` 的 `pending.redeliver_at` 优先于 backoff、红投递后 `backoff[min(deliveries-1,len-1)]` 索引推进。

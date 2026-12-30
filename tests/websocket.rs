@@ -24335,6 +24335,400 @@ async fn backoff_exhaustion_and_delayed_nak_match_reference_nats_server() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+async fn s135_raw_consumer_request(
+    client: &async_nats::Client,
+    stream: &str,
+    name: &str,
+    config: Value,
+    action: Option<&str>,
+    pedantic: bool,
+) -> Value {
+    let mut payload = json!({"stream_name": stream, "config": config});
+    if let Some(action) = action {
+        payload["action"] = json!(action);
+    }
+    if pedantic {
+        payload["pedantic"] = json!(true);
+    }
+    let response = client
+        .request(
+            format!("$JS.API.CONSUMER.CREATE.{stream}.{name}"),
+            Bytes::from(payload.to_string()),
+        )
+        .await
+        .expect("official async-nats S135 raw consumer request");
+    let value: Value = serde_json::from_slice(&response.payload)
+        .expect("official async-nats S135 raw consumer response JSON");
+    json!({
+        "type": value["type"],
+        "error": value["error"],
+        "error_present": value.get("error").is_some(),
+    })
+}
+
+async fn s135_pedantic_backoff_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let _ = monitor_port;
+    let client = async_nats::ConnectOptions::new()
+        .name("s135-pedantic-backoff")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S135 client connects");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let _ = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "S135".to_owned(),
+            subjects: vec!["s135.>".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S135 create stream");
+
+    let create_mismatch_default_ack = s135_raw_consumer_request(
+        &client,
+        "S135",
+        "PDN",
+        json!({
+            "durable_name": "PDN",
+            "deliver_subject": "s135p",
+            "ack_policy": "explicit",
+            "backoff": [120_000_000u64, 250_000_000u64],
+        }),
+        None,
+        true,
+    )
+    .await;
+    let create_mismatch_explicit_ack = s135_raw_consumer_request(
+        &client,
+        "S135",
+        "PDN",
+        json!({
+            "durable_name": "PDN",
+            "deliver_subject": "s135p",
+            "ack_policy": "explicit",
+            "ack_wait": 200_000_000u64,
+            "backoff": [120_000_000u64, 250_000_000u64],
+        }),
+        None,
+        true,
+    )
+    .await;
+    let create_matching = s135_raw_consumer_request(
+        &client,
+        "S135",
+        "PDN",
+        json!({
+            "durable_name": "PDN",
+            "deliver_subject": "s135p",
+            "ack_policy": "explicit",
+            "ack_wait": 120_000_000u64,
+            "backoff": [120_000_000u64, 250_000_000u64],
+        }),
+        None,
+        true,
+    )
+    .await;
+    let pdn_after_create = s132_consumer_config_summary(&client, "S135", "PDN").await;
+
+    let create_default_match = s135_raw_consumer_request(
+        &client,
+        "S135",
+        "PD30",
+        json!({
+            "durable_name": "PD30",
+            "deliver_subject": "s135q",
+            "ack_policy": "explicit",
+            "backoff": [30_000_000_000u64, 60_000_000_000u64],
+        }),
+        None,
+        true,
+    )
+    .await;
+    let pd30_after_create = s132_consumer_config_summary(&client, "S135", "PD30").await;
+
+    let create_nonpedantic_override = s135_raw_consumer_request(
+        &client,
+        "S135",
+        "NPD",
+        json!({
+            "durable_name": "NPD",
+            "deliver_subject": "s135r",
+            "ack_policy": "explicit",
+            "ack_wait": 30_000_000_000u64,
+            "backoff": [120_000_000u64, 250_000_000u64],
+        }),
+        None,
+        false,
+    )
+    .await;
+    let npd_after_create = s132_consumer_config_summary(&client, "S135", "NPD").await;
+
+    let update_mismatch = s135_raw_consumer_request(
+        &client,
+        "S135",
+        "PDN",
+        json!({
+            "durable_name": "PDN",
+            "deliver_subject": "s135p",
+            "ack_policy": "explicit",
+            "ack_wait": 250_000_000u64,
+            "backoff": [120_000_000u64, 250_000_000u64],
+        }),
+        Some("update"),
+        true,
+    )
+    .await;
+    let update_matching = s135_raw_consumer_request(
+        &client,
+        "S135",
+        "PDN",
+        json!({
+            "durable_name": "PDN",
+            "deliver_subject": "s135p",
+            "ack_policy": "explicit",
+            "ack_wait": 250_000_000u64,
+            "backoff": [250_000_000u64, 500_000_000u64],
+        }),
+        Some("update"),
+        true,
+    )
+    .await;
+    let pdn_after_update_matching = s132_consumer_config_summary(&client, "S135", "PDN").await;
+    let update_no_backoff = s135_raw_consumer_request(
+        &client,
+        "S135",
+        "PDN",
+        json!({
+            "durable_name": "PDN",
+            "deliver_subject": "s135p",
+            "ack_policy": "explicit",
+            "ack_wait": 400_000_000u64,
+        }),
+        Some("update"),
+        true,
+    )
+    .await;
+    let pdn_after_update_no_backoff = s132_consumer_config_summary(&client, "S135", "PDN").await;
+    let update_nonpedantic_override = s135_raw_consumer_request(
+        &client,
+        "S135",
+        "PDN",
+        json!({
+            "durable_name": "PDN",
+            "deliver_subject": "s135p",
+            "ack_policy": "explicit",
+            "ack_wait": 30_000_000_000u64,
+            "backoff": [120_000_000u64, 250_000_000u64],
+        }),
+        Some("update"),
+        false,
+    )
+    .await;
+    let pdn_after_update_nonpedantic = s132_consumer_config_summary(&client, "S135", "PDN").await;
+
+    vec![json!({
+        "create_mismatch_default_ack": create_mismatch_default_ack,
+        "create_mismatch_explicit_ack": create_mismatch_explicit_ack,
+        "create_matching": create_matching,
+        "pdn_after_create": pdn_after_create,
+        "create_default_match": create_default_match,
+        "pd30_after_create": pd30_after_create,
+        "create_nonpedantic_override": create_nonpedantic_override,
+        "npd_after_create": npd_after_create,
+        "update_mismatch": update_mismatch,
+        "update_matching": update_matching,
+        "pdn_after_update_matching": pdn_after_update_matching,
+        "update_no_backoff": update_no_backoff,
+        "pdn_after_update_no_backoff": pdn_after_update_no_backoff,
+        "update_nonpedantic_override": update_nonpedantic_override,
+        "pdn_after_update_nonpedantic": pdn_after_update_nonpedantic,
+    })]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn pedantic_backoff_ack_wait_validation_matches_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-pedantic-backoff-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S135 pedantic backoff server");
+    let candidate_events = s135_pedantic_backoff_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    assert_eq!(candidate_events.len(), 1, "S135 event count");
+    let event = &candidate_events[0];
+    for key in [
+        "create_mismatch_default_ack",
+        "create_mismatch_explicit_ack",
+        "update_mismatch",
+    ] {
+        assert_eq!(
+            event[key]["type"],
+            json!("io.nats.jetstream.api.v1.consumer_create_response"),
+            "{key} type"
+        );
+        assert_eq!(event[key]["error_present"], json!(true), "{key} error");
+        assert_eq!(event[key]["error"]["code"], json!(400), "{key} error code");
+        assert_eq!(
+            event[key]["error"]["err_code"],
+            json!(10157),
+            "{key} err_code"
+        );
+        assert_eq!(
+            event[key]["error"]["description"],
+            json!("pedantic mode: first backoff value has to equal batch AckWait"),
+            "{key} description"
+        );
+    }
+    for key in [
+        "create_matching",
+        "create_default_match",
+        "create_nonpedantic_override",
+        "update_matching",
+        "update_no_backoff",
+        "update_nonpedantic_override",
+    ] {
+        assert_eq!(
+            event[key]["error_present"],
+            json!(false),
+            "{key} should succeed"
+        );
+    }
+    assert_eq!(
+        event["pdn_after_create"],
+        json!({
+            "ack_policy": "explicit",
+            "ack_wait": 120_000_000u64,
+            "backoff": [120_000_000u64, 250_000_000u64],
+            "max_deliver": -1,
+            "max_ack_pending": 1000,
+        })
+    );
+    assert_eq!(
+        event["pd30_after_create"],
+        json!({
+            "ack_policy": "explicit",
+            "ack_wait": 30_000_000_000u64,
+            "backoff": [30_000_000_000u64, 60_000_000_000u64],
+            "max_deliver": -1,
+            "max_ack_pending": 1000,
+        })
+    );
+    assert_eq!(
+        event["npd_after_create"],
+        json!({
+            "ack_policy": "explicit",
+            "ack_wait": 120_000_000u64,
+            "backoff": [120_000_000u64, 250_000_000u64],
+            "max_deliver": -1,
+            "max_ack_pending": 1000,
+        })
+    );
+    assert_eq!(
+        event["pdn_after_update_matching"],
+        json!({
+            "ack_policy": "explicit",
+            "ack_wait": 250_000_000u64,
+            "backoff": [250_000_000u64, 500_000_000u64],
+            "max_deliver": -1,
+            "max_ack_pending": 1000,
+        })
+    );
+    assert_eq!(
+        event["pdn_after_update_no_backoff"],
+        json!({
+            "ack_policy": "explicit",
+            "ack_wait": 400_000_000u64,
+            "backoff": null,
+            "max_deliver": -1,
+            "max_ack_pending": 1000,
+        })
+    );
+    assert_eq!(
+        event["pdn_after_update_nonpedantic"],
+        json!({
+            "ack_policy": "explicit",
+            "ack_wait": 120_000_000u64,
+            "backoff": [120_000_000u64, 250_000_000u64],
+            "max_deliver": -1,
+            "max_ack_pending": 1000,
+        })
+    );
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S135");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s135_pedantic_backoff_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate pedantic backoff AckWait validation differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S135 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s80_slow_consumer_log_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let mut events = Vec::new();
     let slow_stream = s68_slow_client(tcp_port, "s80-slow").await;

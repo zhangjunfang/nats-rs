@@ -1,8 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-30（Asia/Shanghai）
-评估基线：`nats-rs v0.497.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.498.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.498.0 状态更新：JetStream pedantic 消费者配置的 backoff/AckWait 一致性校验（S135）
+
+- **实现**：`js_parse_consumer_config` 在 `ack_wait` 默认块（explicit/all 空→30s）之后、backoff 覆盖之前：`pedantic=true` 且 `backoff` 非空时以 `as_i64` 比较 `ack_wait` 与 `backoff[0]`，不等返回 `js_error("consumer_create_response", 400, 10157, "pedantic mode: first backoff value has to equal batch AckWait")`；创建与更新请求共用解析函数（上游 `setConsumerConfigDefaults` 先于 `checkConsumerCfg` 的负 backoff 10184、flow_control 与长度 10116）。非 pedantic 时 `backoff[0]` 覆盖 `ack_wait`（S132 已实现）。
+- **验证**：新增 websocket 官方差分 `pedantic_backoff_ack_wait_validation_matches_reference_nats_server`（S135 memory stream，raw create/update，explicit、单主题 push）：创建 PDN（backoff=[120ms,250ms]）pedantic 且 ack_wait 缺省→10157、ack_wait=200ms→10157、ack_wait=120ms→成功且 CONSUMER.INFO ack_wait=120ms/backoff 2 段；PD30（pedantic、ack_wait 缺省、backoff=[30s,60s]）→成功（默认 30s 匹配）；NPD（非 pedantic、ack_wait=30s、backoff=[120ms,250ms]）→成功且 ack_wait=120ms；更新 PDN：pedantic+ack_wait=250ms+backoff=[120ms,250ms]→10157，pedantic+ack_wait=250ms+backoff=[250ms,500ms]→成功，pedantic+ack_wait=400ms 无 backoff→成功且 backoff 省略，非 pedantic+ack_wait=30s+backoff=[120ms,250ms]→成功且 ack_wait=120ms；错误文案 `pedantic mode: first backoff value has to equal batch AckWait`；1 event 与官方一致；lib 76、WebSocket 100→101、总 539、ref 377/1023（official 374 + raw3）、135 场景/675 图。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.498.0`（4,429,312 字节）。
+- **仍未达到 1.0**：仅 memory stream、raw 创建/更新请求、explicit、单主题 push consumer 的 pedantic backoff/AckWait 一致性校验与 ack_wait 投影；未验证其他 pedantic 错误（max_deliver<-1、max_waiting<0、max_ack_pending<-1、max_batch/max_expires/max_bytes/idle_heartbeat/inactive_threshold/priority_timeout 负数、stream limits 相关、flow_control 默认）、ack_wait 为负或 backoff[0]=0 的 pedantic 组合、backoff 首元素非整数/类型错误、负 backoff 与 pedantic 同时出现的错误优先级、更新时存在 pending 的调度变化、并发创建/更新竞争；未覆盖 pull 的 delayed NAK/backoff 耗尽、max_deliver 耗尽后 CONSUMER.INFO floor/num_redelivered 投影、term/WPI/ACK 与 backoff 交互、并发 NAK/ACK 竞争、file store/重启恢复；未覆盖 pause/inactive、missed heartbeat/重连、priority、动态更新与重载、删除 reset 定时器、集群/leaf/gateway/API 412、多账户/tier、mirror/source、域切换、并发；其余 limits 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.497.0 状态更新：JetStream backoff 与 max_deliver 耗尽、delayed NAK 的交互（S134）
 

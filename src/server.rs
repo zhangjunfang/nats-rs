@@ -4986,6 +4986,27 @@ fn js_parse_consumer_config(
     } else if ack_wait_zero {
         config.remove("ack_wait");
     }
+    // Upstream setConsumerConfigDefaults: in pedantic mode the (possibly
+    // defaulted) AckWait must equal the first BackOff entry before a
+    // non-empty BackOff overrides AckWait.
+    if pedantic {
+        if let Some(first_backoff) = config
+            .get("backoff")
+            .and_then(Value::as_array)
+            .and_then(|values| values.first())
+            .and_then(Value::as_i64)
+        {
+            let ack_wait = config.get("ack_wait").and_then(Value::as_i64).unwrap_or(0);
+            if ack_wait != first_backoff {
+                return Err(js_error(
+                    kind,
+                    400,
+                    10157,
+                    "pedantic mode: first backoff value has to equal batch AckWait",
+                ));
+            }
+        }
+    }
     // Upstream setConsumerConfigDefaults: a non-empty BackOff overrides
     // AckWait (non-pedantic) with the first backoff entry.
     if let Some(first_backoff) = config
