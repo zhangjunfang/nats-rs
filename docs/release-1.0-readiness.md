@@ -1,9 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-30（Asia/Shanghai）
-评估基线：`nats-rs v0.520.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.521.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
 
+## v0.521.0 状态更新：JetStream StreamConfig 时间字段语义校验（S158）
+
+- **实现**：`js_parse_create` 默认值循环后、`deny_purge && allow_rollup` 检查前新增：`max_age<0` → 500/10052 `max age can not be negative`；`max_age!=0 && <100ms` → `max age needs to be >= 100ms`；`duplicate_window<0` → `duplicates window can not be negative`；`max_age!=0 && window>max_age` → `duplicates window can not be larger then max age`；`0<window<100ms` → `duplicates window needs to be >= 100ms`（移除后段重复检查）。`subject_delete_marker_ttl` 改为 `as_i64`：负值 → `subject delete marker TTL must not be negative`；`0<ttl<1s` → `subject delete marker TTL must be at least 1 second`；`>=1s` 保留 `allow_msg_ttl=true`、`allow_rollup_hdrs=true`、`deny_purge=false` 归一化。默认 `duplicate_window=min(max_age,120s)/120s` 经 INFO 验证。
+- **验证**：新增 websocket 官方差分 `stream_config_time_semantics_match_reference_nats_server`（S158，17 个 raw STREAM.CREATE：9 成功 + 8 错误；9 个 STREAM.INFO 投影），1 event 与官方一致。lib 78、WebSocket 125、总 Rust 565、参考差分 401/1047（official async-nats 398 + raw3）、158 场景/790 图。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.521.0`（4,492,800 字节）。
+- **仍未达到 1.0**：仅 memory stream、单机、单账户 `$G`、raw STREAM.CREATE/INFO、默认 strict、请求 pedantic 缺省 false；未实现/未验证 pedantic=true 的 duplicate window/标记 TTL 分支、max_duplicate_window 服务端限制、mirror/sources 默认、limits `<-1` pedantic、UPDATE、非严格、typed async-nats、file/集群；其余缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ## v0.520.0 状态更新：JetStream StreamConfig 标量字段类型解码（S157）
 
 - **实现**：`js_validate_stream_create_config_fields` 末尾新增 24 字段的 scalar_fields 表，按 Go string/int/int64/int32/uint64/time.Duration/bool 校验：kind 不匹配 → 400/10025 `Go struct field StreamConfigRequest.<field> of type <T>`；数值转换的小数/越界带原始数字字面量（int/int32/int64/uint64/time.Duration 范围）；`null` 为 no-op，删除键以复用默认值逻辑，使 INFO 投影与上游一致；修复候选此前 `.and_then(Value::as_i64/as_u64/as_bool).unwrap_or(默认值)` 导致的类型静默与 null 泄漏。

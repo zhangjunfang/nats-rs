@@ -2,9 +2,9 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.520.0）
+## 已验证基线（v0.521.0）
 
-- Rust 测试 **564** 通过；参考差分 **400** 测试 / **1046** normalized events；官方 async-nats harness **397** 个，S40–S325、S47–S157（另含 3 个 raw/进程 harness）。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
+- Rust 测试 **565** 通过；参考差分 **401** 测试 / **1047** normalized events；官方 async-nats harness **398** 个，S40–S325、S47–S158（另含 3 个 raw/进程 harness）。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
 - **v0.517.1 测试稳定性补丁（S66）**：S66 connz 关闭记录场景在关闭 alice 前显式 `alice_main/_alice_extra/_alice_queue.unsubscribe().await` 并 `alice.flush().await`，避免 UNSUB 与 close 竞态导致 closed 记录 `s66-alice` 的 `subscriptions` 偶发 3 与官方 0 的差异（v0.517.0 main run 52817062835 失败、tag run 52817072294 成功）；生产代码、事件内容与计数（561/397/1043、154 场景/770 图）不变；S66 定向连续 5 次通过；证据 `artifacts/verification/v0.517.1/native-windows/`。
 - **v0.508.1 测试稳定性补丁（S79）**：S79 场景原以 drop(sub_b) 尽力 UNSUB 后立即关闭 client_b，closed 记录中 s79-b 的 subscriptions 出现 0/null 与 1/["s79.b"] 差异（v0.508.0 main run 52745450495 失败，tag run 52745462431 成功）；改为显式 `sub_b.unsubscribe().await` + `client_b.flush().await` 再关闭；生产代码、事件内容与计数（551/387/1033、145 场景/725 图）不变，S79 定向连续 3 次通过。
 - **v0.506.1 测试稳定性补丁（S137）**：`tests/websocket.rs` 新增 `s137_wait_ok_settled`，在记录 S137 `ok_info` 前以 10s 预算/20ms 间隔轮询 CONSUMER.INFO 直到最终状态；v0.506.0 tag run 52731448650 的 `pull_request_limits_match_reference_nats_server` 失败中 reference `ok_info` 为 `ack_floor=0/num_ack_pending=2/delivered=2`，候选已 `ack_floor=2/num_ack_pending=0`；main run 52731440947 成功；生产代码、事件内容与计数（549/385/1031、143 场景/715 图）不变。
@@ -13,7 +13,7 @@
 - **v0.500.1 测试稳定性补丁**：connect_with_timeout（参考/候选进程启动或重启后的 TCP 端口就绪等待）由 8s 扩大到 30s，覆盖文件存储重启在负载较高的 Windows runner 上恢复较慢的情况（v0.500.0 main run 52679104649 的 S223 失败 port 49397 did not become ready: connection timed out）；生产代码、事件内容与计数（541/379/1025、137 场景/685 图）不变。
 - v0.446.1 仅修正 S81 官方差分测试对运行时 `/varz.cpu` 的精确比较，改为 `cpu_is_number` 类型比较；生产代码、事件内容与计数不变。
 - 官方 reference 固定 nats-server v2.15.4 Windows 原生 exe，SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`。
-- 原生 Windows 干净证据在 `artifacts/verification/v0.520.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s169-runtime`；无 WSL/Kiri）。
+- 原生 Windows 干净证据在 `artifacts/verification/v0.521.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s170-runtime`；无 WSL/Kiri）。
 - **v0.483.1 测试稳定性补丁（S120/S110）**：S120 初始消息发布间增加 100ms 间隔，保证 Windows 时间戳严格递增；S110 stream_info 测试等待官方 JetStream publish ack 后再 delete seq2；生产代码、事件内容与计数不变；v0.483.0 tag CI 失败原因即这两处托管 runner 时序。
 - **v0.462.1 测试稳定性补丁（S43）**：`run_s43_suite` 在两次 `raw.ack` 后调用 `wait_s43_ack_state` 轮询 `/jsz?consumers=1`，等待 `ack_floor` 1/1 与 2/2、`num_ack_pending=0`、`num_pending` 1/0 后再记录正式 observed event，消除 ACK 处理与 `/jsz` 快照竞态；生产代码/事件/计数不变，S43 定向官方差分连续 10 次通过。
 - **v0.458.1 测试稳定性补丁（S65）**：`closed_connz_raw_ring2` 读取 PONG 后 `shutdown()` 写半部发送 FIN、读取至服务端 EOF 后再 drop，避免 Windows 在未读接收数据时产生 RST 造成的关闭原因抖动；生产代码/事件/计数不变，S65 定向官方差分连续 10 次通过。
@@ -24,6 +24,12 @@
 
 - v0.435.1 仅扩大既有 `allow_responses_permissions_match_reference_nats_server` 差分的 request_timeout、订阅/发布违规事件和观察等待窗口，事件内容与生产代码不变，用于消除托管 runner 时序抖动；能力边界与 S70 相同。
 
+### 里程碑（S158，JetStream StreamConfig 时间字段语义校验）
+
+- **目标**：对齐 `StreamConfig` 的 `max_age`、`duplicate_window`、`subject_delete_marker_ttl` 在 `checkStreamCfg` 中的 500/10052 语义校验与默认/联动归一化（默认 pedantic=false）。
+- **实现**：`js_parse_create` 默认值循环之后、`deny_purge && allow_rollup` 检查之前新增：`max_age<0` → `max age can not be negative`；`max_age!=0 && <100ms` → `max age needs to be >= 100ms`；`duplicate_window<0` → `duplicates window can not be negative`；`max_age!=0 && window>max_age` → `duplicates window can not be larger then max age`；`0<window<100ms` → `duplicates window needs to be >= 100ms`（移除后段重复检查）。`subject_delete_marker_ttl` 改为 `as_i64`：负值 → `subject delete marker TTL must not be negative`；`0<ttl<1s` → `subject delete marker TTL must be at least 1 second`；`>=1s` 保留既有 `allow_msg_ttl=true`、`allow_rollup_hdrs=true`、`deny_purge=false` 归一化。默认 `duplicate_window=min(max_age,120s)/120s` 与 INFO 投影验证一致。
+- **验证**：新增 websocket `stream_config_time_semantics_match_reference_nats_server`（S158，17 个 raw STREAM.CREATE：9 成功 + 8 错误；9 个 STREAM.INFO 投影），1 个 normalized event 与官方一致；lib 78、WebSocket 125、总 Rust 565、ref 401/1047（official async-nats 398 + raw3）、158 场景/790 图。
+- **边界**：仅 memory stream、单机、单账户 `$G`、raw CREATE/INFO、默认 strict 且请求 pedantic 缺省 false；未实现/未验证 `pedantic=true` 的 duplicate window/标记 TTL 分支、`max_duplicate_window` 服务端限制文案、mirror/sources 默认 duplicate window、limits `<-1` 的 pedantic、UPDATE、非严格、typed async-nats、file/cluster；其余 JetStream 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者缺口未完成；`/varz.cpu` 仍 0；**1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ### 里程碑（S157，JetStream StreamConfig 标量字段类型解码）
 
 - **目标**：对齐 `StreamConfigRequest` 内嵌 `StreamConfig` 的 string/int/int64/int32/uint64/time.Duration/bool 标量字段 Go `encoding/json` 解码与 null 零值默认。

@@ -4710,6 +4710,39 @@ fn js_parse_create(
     for (key, value) in defaults {
         config.entry(key.to_owned()).or_insert(value);
     }
+    let max_age = config.get("max_age").and_then(Value::as_i64).unwrap_or(0);
+    if max_age < 0 {
+        return Err(js_error(kind, 500, 10052, "max age can not be negative"));
+    }
+    if max_age != 0 && max_age < 100_000_000 {
+        return Err(js_error(kind, 500, 10052, "max age needs to be >= 100ms"));
+    }
+    if let Some(window) = config.get("duplicate_window").and_then(Value::as_i64) {
+        if window < 0 {
+            return Err(js_error(
+                kind,
+                500,
+                10052,
+                "duplicates window can not be negative",
+            ));
+        }
+        if max_age != 0 && window > max_age {
+            return Err(js_error(
+                kind,
+                500,
+                10052,
+                "duplicates window can not be larger then max age",
+            ));
+        }
+        if window > 0 && window < 100_000_000 {
+            return Err(js_error(
+                kind,
+                500,
+                10052,
+                "duplicates window needs to be >= 100ms",
+            ));
+        }
+    }
     if config.get("deny_purge").and_then(Value::as_bool) == Some(true)
         && config.get("allow_rollup_hdrs").and_then(Value::as_bool) == Some(true)
     {
@@ -4796,34 +4829,31 @@ fn js_parse_create(
     }
     if let Some(ttl) = config
         .get("subject_delete_marker_ttl")
-        .and_then(Value::as_u64)
-        .filter(|ttl| *ttl > 0)
+        .and_then(Value::as_i64)
     {
-        if ttl < 1_000_000_000 {
+        if ttl < 0 {
             return Err(js_error(
                 kind,
                 500,
                 10052,
-                "subject delete marker TTL must be at least 1 second",
+                "subject delete marker TTL must not be negative",
             ));
         }
-        config.insert("allow_msg_ttl".to_owned(), serde_json::json!(true));
-        if config.get("allow_rollup_hdrs").and_then(Value::as_bool) != Some(true) {
-            config.insert("allow_rollup_hdrs".to_owned(), serde_json::json!(true));
-            config.insert("deny_purge".to_owned(), serde_json::json!(false));
+        if ttl > 0 {
+            if ttl < 1_000_000_000 {
+                return Err(js_error(
+                    kind,
+                    500,
+                    10052,
+                    "subject delete marker TTL must be at least 1 second",
+                ));
+            }
+            config.insert("allow_msg_ttl".to_owned(), serde_json::json!(true));
+            if config.get("allow_rollup_hdrs").and_then(Value::as_bool) != Some(true) {
+                config.insert("allow_rollup_hdrs".to_owned(), serde_json::json!(true));
+                config.insert("deny_purge".to_owned(), serde_json::json!(false));
+            }
         }
-    }
-    if config
-        .get("duplicate_window")
-        .and_then(Value::as_u64)
-        .is_some_and(|window| window > 0 && window < 100_000_000)
-    {
-        return Err(js_error(
-            kind,
-            500,
-            10052,
-            "duplicates window needs to be >= 100ms",
-        ));
     }
     if config.get("persist_mode").and_then(Value::as_str) == Some("async") {
         if config.get("storage").and_then(Value::as_str) != Some("file") {
