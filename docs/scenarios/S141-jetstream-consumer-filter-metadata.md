@@ -147,6 +147,7 @@ sequenceDiagram
 - 直接解析单测 `consumer_durable_and_name_mismatch_is_rejected_defensively`：
   `name=NAME1`、`durable_name=DUR1` → 400/10132；两者同为 `SAME` → 成功。
 - **1 个 normalized event** 与官方 nats-server v2.15.4 全部一致。
+- **托管CI核验**：v0.504.0 原生 Windows `main` run 52709804844、标签 `v0.504.0` run 52709812375 均 completed successfully（无 WSL/Kiri），全部 546 项测试通过。
 
 ## 8. 边界
 

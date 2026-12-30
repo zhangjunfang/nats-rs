@@ -10,6 +10,7 @@
 - 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s147-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
 - 结果：库单元 77、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 107、main 0；总 **546 passed / 0 failed**；参考差分 **383 passed / 0 failed，1029 normalized events**（official async-nats 380 + raw3，S40–S325、S47–S141）。
 - 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.504.0`（4,439,552 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 托管CI核验：`main` run 52709804844、标签 `v0.504.0` run 52709812375 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
 - 边界：仅 memory stream、raw create、pull、explicit、单账户 `$G`、单机；filter 仅空 token 非法与 `>`/`*`/重复/顺序重叠，未验证 filter 与 stream subjects 包含关系（上游此处不要求）、no_responders、subject-filter 形态、update 路径；metadata 仅 140000 字符与小 map，不做恰好 128KB 边界差分（候选静态键比上游多 `_nats.level`/`_nats.ver`，阈值差 27 字节）；10132 在 API 路径不可达（S140 先行返回 10017/10018/10020），仅直接解析单测；未覆盖 file store/重启恢复、pause/inactive、heartbeat/重连、priority、动态更新/重载、集群/leaf/gateway/API 412、mirror/source、域切换、并发、多账户/tier、慢消费者；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.503.0（JetStream 消费者 API 名称路由语义，S140）
