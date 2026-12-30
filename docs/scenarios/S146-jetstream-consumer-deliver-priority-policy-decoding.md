@@ -118,6 +118,7 @@ sequenceDiagram
 - **1 个成功 + CONSUMER.INFO 投影**：
   - `CREATE.S146.DELUNDEF`、`deliver_policy="undefined"` → 成功，INFO `deliver_policy="all"`。
 - **1 个 normalized event** 与官方 nats-server v2.15.4 全部一致。
+- **托管CI核验**：v0.509.0 原生 Windows `main` run 52754650764、标签 `v0.509.0` run 52754661774 均 completed successfully（无 WSL/Kiri），全部 552 项测试通过。
 
 ## 8. 边界
 

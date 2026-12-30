@@ -9,6 +9,8 @@
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.509.0`（4,446,720 字节）；证据 `artifacts/verification/v0.509.0/native-windows/`。
 - **边界**：仅 memory stream、raw create、pull、explicit、单账户 `$G`、单机；未验证数字/null/空字符串/带转义字符串的解码文案、deliver_policy 其余 6 个合法值、priority_policy 其余 3 个合法值组合、priority_groups 类型错误、undefined 更新路径、S145 空 token/`foo*bar`/数字 policy、file store/重启恢复、pause/inactive、heartbeat/重连、priority 完整功能、动态更新/重载、集群/leaf/gateway/API 412、mirror/source、域切换、并发、多账户/tier、慢消费者；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
+- **托管CI核验**：v0.509.0 原生 Windows `main` run 52754650764、标签 `v0.509.0` run 52754661774 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S146 及全部 552 项测试。
+
 ## [0.508.1] - 2026-12-30
 
 - **S79 connz 关闭记录稳定性补丁（CI 测试稳定性）**：S79 `connz_auth_metadata_and_mqtt_filter` 场景在关闭 s79-b 前，由 `drop(sub_b)` 的尽力 UNSUB 改为显式 `sub_b.unsubscribe().await` + `client_b.flush().await`，再 `drop(client_b)`，确保 UNSUB 已被服务器处理。生产代码、差分事件内容与计数不变。
