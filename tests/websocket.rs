@@ -30955,6 +30955,211 @@ async fn consumer_time_field_errors_match_reference_nats_server() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+async fn s155_raw_request(client: &async_nats::Client, subject: &str, payload: &[u8]) -> Value {
+    let response = client
+        .request(subject.to_owned(), Bytes::copy_from_slice(payload))
+        .await
+        .expect("official async-nats S155 raw request");
+    let value: Value = serde_json::from_slice(&response.payload)
+        .expect("official async-nats S155 raw response JSON");
+    json!({
+        "type": value["type"],
+        "error": value["error"],
+        "error_present": value.get("error").is_some(),
+    })
+}
+
+async fn s155_stream_create_decode_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let _ = monitor_port;
+    let client = async_nats::ConnectOptions::new()
+        .name("s155-stream-create-decode")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S155 client connects");
+    let probes: [(&str, &str, &[u8]); 19] = [
+        (
+            "ok",
+            "S155OK",
+            br#"{"name":"S155OK","subjects":["s155ok.>"],"storage":"memory"}"#,
+        ),
+        (
+            "name_wrong",
+            "S155",
+            br#"{"name":"OTHER","subjects":["s155.>"],"storage":"memory"}"#,
+        ),
+        (
+            "name_missing",
+            "S155",
+            br#"{"subjects":["s155.>"],"storage":"memory"}"#,
+        ),
+        (
+            "name_null",
+            "S155",
+            br#"{"name":null,"subjects":["s155.>"],"storage":"memory"}"#,
+        ),
+        (
+            "name_number",
+            "S155",
+            br#"{"name":1,"subjects":["s155.>"],"storage":"memory"}"#,
+        ),
+        (
+            "name_bool",
+            "S155",
+            br#"{"name":true,"subjects":["s155.>"],"storage":"memory"}"#,
+        ),
+        (
+            "name_array",
+            "S155",
+            br#"{"name":[],"subjects":["s155.>"],"storage":"memory"}"#,
+        ),
+        ("empty_body", "S155", b""),
+        ("top_null", "S155", b"null"),
+        ("top_array", "S155", b"[]"),
+        ("top_string", "S155", b"\"x\""),
+        ("top_number", "S155", b"1"),
+        ("top_bool", "S155", b"true"),
+        ("not_json", "S155", b"x"),
+        (
+            "trailing",
+            "S155",
+            br#"{"name":"S155","subjects":["s155.>"],"storage":"memory"} x"#,
+        ),
+        (
+            "unknown_field",
+            "S155",
+            br#"{"name":"S155","subjects":["s155.>"],"storage":"memory","unknown_field":1}"#,
+        ),
+        (
+            "pedantic_string",
+            "S155PED",
+            br#"{"name":"S155PED","subjects":["s155ped.>"],"storage":"memory","pedantic":"true"}"#,
+        ),
+        (
+            "pedantic_null",
+            "S155PN",
+            br#"{"name":"S155PN","subjects":["s155pn.>"],"storage":"memory","pedantic":null}"#,
+        ),
+        ("empty_object", "S155", b"{}"),
+    ];
+    let mut event = serde_json::Map::new();
+    for (key, stream, payload) in probes {
+        event.insert(
+            key.to_owned(),
+            s155_raw_request(&client, &format!("$JS.API.STREAM.CREATE.{stream}"), payload).await,
+        );
+    }
+    vec![Value::Object(event)]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stream_create_request_decode_matches_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-stream-create-decode-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S155 stream create decode server");
+    let candidate_events = s155_stream_create_decode_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    assert_eq!(candidate_events.len(), 1, "S155 event count");
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S155");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s155_stream_create_decode_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        if let (Some(candidate_event), Some(reference_event)) = (
+            candidate_events.first().and_then(Value::as_object),
+            reference_events.first().and_then(Value::as_object),
+        ) {
+            for (key, candidate_value) in candidate_event {
+                let reference_value = reference_event.get(key);
+                if Some(candidate_value) != reference_value {
+                    let reference_description = reference_value
+                        .and_then(|value| value.get("error"))
+                        .and_then(|error| error.get("description"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("<no error>");
+                    let reference_code = reference_value
+                        .and_then(|value| value.get("error"))
+                        .and_then(|error| error.get("err_code"))
+                        .and_then(Value::as_i64)
+                        .unwrap_or(0);
+                    eprintln!(
+                        "S155 DIFF {key}: reference={reference_code} {reference_description}"
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate stream create decode differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S155 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s80_slow_consumer_log_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let mut events = Vec::new();
     let slow_stream = s68_slow_client(tcp_port, "s80-slow").await;

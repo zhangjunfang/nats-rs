@@ -4268,18 +4268,162 @@ fn jsz_target_stream_config(config: &Value) -> Value {
     projected
 }
 
-fn js_parse_create(name: &str, payload: &[u8]) -> Result<(Value, Vec<String>), Vec<u8>> {
+fn js_decode_stream_config_request(payload: &[u8], strict: bool) -> Result<Value, Vec<u8>> {
     let kind = "stream_create_response";
-    let request: Value = serde_json::from_slice(payload)
-        .map_err(|_| js_error(kind, 400, 10003, "invalid JSON for stream configuration"))?;
+    if payload.is_empty() {
+        return Ok(serde_json::json!({}));
+    }
+    match serde_json::from_slice::<Value>(payload) {
+        Ok(Value::Null) => Ok(serde_json::json!({})),
+        Ok(Value::Object(map)) => Ok(Value::Object(map)),
+        Ok(other) => Err(js_error(
+            kind,
+            400,
+            10025,
+            &format!(
+                "invalid JSON: json: cannot unmarshal {} into Go value of type server.StreamConfigRequest",
+                js_json_go_kind(&other)
+            ),
+        )),
+        Err(error) => {
+            let detail = if strict && error.is_eof() {
+                "unexpected EOF".to_owned()
+            } else {
+                let mut detail = js_go_json_syntax_error_detail(payload, &error)
+                    .unwrap_or_else(|| "invalid JSON".to_owned());
+                if strict {
+                    if let Some(offset) = js_json_error_offset(payload, &error) {
+                        if detail.ends_with("after top-level value") {
+                            let invalid = js_json_error_byte(payload, &error)
+                                .map(js_go_invalid_character)
+                                .unwrap_or_else(|| "unknown".to_owned());
+                            detail = format!(
+                                "invalid character {invalid} looking for beginning of value at offset {offset}"
+                            );
+                        } else if detail.starts_with("invalid character") {
+                            detail = format!("{detail} at offset {offset}");
+                        }
+                    }
+                }
+                detail
+            };
+            Err(js_error(
+                kind,
+                400,
+                10025,
+                &format!("invalid JSON: {detail}"),
+            ))
+        }
+    }
+}
+
+fn js_stream_create_unknown_field(payload: &[u8]) -> Option<String> {
+    const TOP: [&str; 39] = [
+        "name",
+        "description",
+        "subjects",
+        "retention",
+        "max_consumers",
+        "max_msgs",
+        "max_bytes",
+        "max_age",
+        "max_msgs_per_subject",
+        "max_msg_size",
+        "discard",
+        "storage",
+        "num_replicas",
+        "no_ack",
+        "duplicate_window",
+        "placement",
+        "mirror",
+        "sources",
+        "compression",
+        "first_seq",
+        "subject_transform",
+        "republish",
+        "allow_direct",
+        "mirror_direct",
+        "discard_new_per_subject",
+        "sealed",
+        "deny_delete",
+        "deny_purge",
+        "allow_rollup_hdrs",
+        "consumer_limits",
+        "allow_msg_ttl",
+        "subject_delete_marker_ttl",
+        "allow_msg_counter",
+        "allow_atomic",
+        "allow_msg_schedules",
+        "persist_mode",
+        "allow_batched",
+        "metadata",
+        "pedantic",
+    ];
+    let ordered = serde_json::from_slice::<JsOrderedJsonObject>(payload).ok()?;
+    ordered
+        .0
+        .into_iter()
+        .map(|(key, _)| key)
+        .find(|key| !TOP.iter().any(|allowed| key.eq_ignore_ascii_case(allowed)))
+}
+
+fn js_parse_create(
+    name: &str,
+    payload: &[u8],
+    strict: bool,
+) -> Result<(Value, Vec<String>), Vec<u8>> {
+    let kind = "stream_create_response";
+    let request = js_decode_stream_config_request(payload, strict)?;
     let Value::Object(mut config) = request else {
+        unreachable!("stream request decoding always yields an object");
+    };
+    if strict {
+        if let Some(field) = js_stream_create_unknown_field(payload) {
+            return Err(js_error(
+                kind,
+                400,
+                10025,
+                &format!("invalid JSON: json: unknown field \"{field}\""),
+            ));
+        }
+    }
+    if let Some(pedantic) = config.get("pedantic") {
+        if !matches!(pedantic, Value::Null | Value::Bool(_)) {
+            return Err(js_error(
+                kind,
+                400,
+                10025,
+                &format!(
+                    "invalid JSON: json: cannot unmarshal {} into Go struct field StreamConfigRequest.pedantic of type bool",
+                    js_json_go_kind(pedantic)
+                ),
+            ));
+        }
+    }
+    let request_name = match config.get("name") {
+        None | Some(Value::Null) => "",
+        Some(Value::String(value)) => value.as_str(),
+        Some(other) => {
+            return Err(js_error(
+                kind,
+                400,
+                10025,
+                &format!(
+                    "invalid JSON: json: cannot unmarshal {} into Go struct field StreamConfigRequest.name of type string",
+                    js_json_go_kind(other)
+                ),
+            ));
+        }
+    };
+    if request_name != name {
         return Err(js_error(
             kind,
             400,
-            10003,
-            "stream configuration must be a JSON object",
+            10056,
+            "stream name in subject does not match request",
         ));
-    };
+    }
+    config.remove("pedantic");
     let subjects: Vec<String> = config
         .get("subjects")
         .and_then(Value::as_array)
@@ -10139,10 +10283,11 @@ fn handle_js_api(
         return Some(response.to_string().into_bytes());
     }
     if let Some(name) = rest.strip_prefix("STREAM.CREATE.") {
-        let (config, subjects) = match js_parse_create(name, payload) {
-            Ok(result) => result,
-            Err(error) => return Some(error),
-        };
+        let (config, subjects) =
+            match js_parse_create(name, payload, shared.config.jetstream_strict) {
+                Ok(result) => result,
+                Err(error) => return Some(error),
+            };
         if state.js_streams.contains_key(name) {
             return Some(js_error(
                 "stream_create_response",

@@ -1,8 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-30（Asia/Shanghai）
-评估基线：`nats-rs v0.517.1`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.518.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.518.0 状态更新：JetStream STREAM.CREATE 请求顶层解码与 name 校验（S155）
+
+- **实现**：新增 `js_decode_stream_config_request`（空体/null→零请求；非对象→10025 `server.StreamConfigRequest`；strict 语法错误带 offset、尾随值重写；非严格回退）与 `js_stream_create_unknown_field`（StreamConfig 38 字段 + pedantic 白名单）。`js_parse_create` 增加 strict 参数（取 `shared.config.jetstream_strict`），在既有 subjects/storage 校验前校验 `name` 字段类型、缺失/null/空/与 subject 不一致 → 400/10056、`pedantic` 仅 null/bool 合法，解码后从 config 移除 pedantic。
+- **验证**：新增 websocket 官方差分 `stream_create_request_decode_matches_reference_nats_server`（S155 memory stream，19 个 raw STREAM.CREATE 探针：2 成功 + 17 错误），1 event 与官方一致。lib 78、WebSocket 122、总 Rust 562、参考差分 398/1044（official async-nats 395 + raw3）、155 场景/775 图。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.518.0`（4,480,512 字节）。
+- **仍未达到 1.0**：仅 memory stream、单机、单账户 `$G`、raw STREAM.CREATE、默认 strict；未验证合法 name 但 subjects 缺失时的上游默认（subjects=name）、subjects 类型/元素/重复/重叠 subject、retention/discard/storage/compression/persist_mode 枚举 RAW 解码、数值/布尔字段类型、嵌套结构、非严格模式、STREAM.UPDATE、typed async-nats、file/集群；其余缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.517.1 补丁：S66 connz 关闭记录稳定性（CI 测试稳定性）
 

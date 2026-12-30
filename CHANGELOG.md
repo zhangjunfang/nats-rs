@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.518.0] - 2026-12-30
+
+- **JetStream STREAM.CREATE 请求顶层解码与 name 校验（S155）**：对齐上游 `StreamConfigRequest`（内嵌 `StreamConfig` + `Pedantic bool`）的 `unmarshalRequest` 语义。新增 `js_decode_stream_config_request`：空体（EOF）与顶层 null → 零请求；顶层非对象 → 400/10025 `server.StreamConfigRequest`；strict 模式语法错误带 offset，尾随值重写为 `looking for beginning of value at offset N`，非严格回退 `json.Unmarshal`。新增 `js_stream_create_unknown_field` 校验 39 个顶层允许字段（StreamConfig 38 个 JSON 字段 + pedantic），strict 未知字段 → 10025 `json: unknown field "<key>"`。`js_parse_create` 增加 strict 参数（取 `shared.config.jetstream_strict`），在既有 subjects/storage 校验前校验 `name` 字段类型（非字符串 → 10025 `StreamConfigRequest.name of type string`）、缺失/null/空/与 subject stream 不一致 → 400/10056 `stream name in subject does not match request`；`pedantic` 仅 null/bool 合法（其他 → 10025 `StreamConfigRequest.pedantic of type bool`），解码后从 config 移除。此前候选的宽松 `Value` 解析、自定义 400/10003、忽略 payload name/未知字段/pedantic 类型的行为修正。
+- **验证**：新增 websocket 官方差分 `stream_create_request_decode_matches_reference_nats_server`：19 个 raw STREAM.CREATE 探针（2 成功 + 17 错误），1 个 normalized event 与官方 nats-server v2.15.4 一致。lib 78 不变、WebSocket 121→122、总 Rust **562 passed**；参考差分 **398 passed / 1044 normalized events**（official async-nats 395 + raw3）；**155 场景 / 775 图**。
+- **本机构建**：原生 Windows（无 WSL/Kiri）fmt/clippy/release 通过，release 二进制 `nats-rs 0.518.0`（4,480,512 字节）；干净全量证据 `artifacts/verification/v0.518.0/native-windows/`。
+- **边界**：仅 memory stream、单机、单账户 `$G`、raw STREAM.CREATE、默认 strict；未验证 subjects 缺失默认（上游 subjects=name）、subjects 类型/元素/重复/重叠、retention/discard/storage/compression/persist_mode 枚举 RAW 解码、数值/布尔字段类型、嵌套结构、非严格模式、STREAM.UPDATE、typed async-nats、file/集群；其余 JetStream 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.517.1] - 2026-12-30
 
 - **S66 测试稳定性补丁**：`tests/websocket.rs` 的 S66 `connz_sort_subscriptions_detail_and_filters_match_reference_nats_server` 场景在关闭 alice 前显式调用 `alice_main.unsubscribe().await`、`_alice_extra.unsubscribe().await`、`_alice_queue.unsubscribe().await`，随后 `alice.flush().await` 再关闭连接，避免 UNSUB 与 close 竞态导致 closed 记录 `s66-alice` 的 `subscriptions` 偶发 3 与官方 0 的差异。生产代码、事件内容与计数（561/397/1043、154 场景/770 图）不变；S66 定向官方差分连续 5 次通过；证据 `artifacts/verification/v0.517.1/native-windows/`。此补丁修复 v0.517.0 main CI run 52817062835 的偶发失败（同提交标签 run 52817072294 成功）。
