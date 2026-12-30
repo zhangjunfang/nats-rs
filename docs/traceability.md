@@ -1001,7 +1001,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - 图与说明：[S135-jetstream-pedantic-backoff-ackwait.md](scenarios/S135-jetstream-pedantic-backoff-ackwait.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
 - 验证：1 event 与官方一致（3 个 10157、6 个成功、CONSUMER.INFO 6 组投影）；lib 76、WebSocket 100→101、总 539、ref 377/1023（official 374 + raw3）、135 场景/675 图。
 - 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.498.0`（4,429,312 字节）；证据 `artifacts/verification/v0.498.0/native-windows/`。
-- 托管CI：pending。
+- 托管CI：原生 Windows `main` run 52668469694、标签 `v0.498.0` run 52668476569 均 completed successfully（无 WSL/Kiri）。
 - 明确差异：仅 memory stream、raw 创建/更新请求、explicit、单主题 push consumer 的 pedantic backoff/AckWait 一致性校验与 ack_wait 投影；未验证其他 pedantic 错误（max_deliver<-1、max_waiting<0、max_ack_pending<-1、max_batch/max_expires/max_bytes/idle_heartbeat/inactive_threshold/priority_timeout 负数、stream limits 相关、flow_control 默认）、ack_wait 为负或 backoff[0]=0 的 pedantic 组合、backoff 首元素非整数/类型错误、负 backoff 与 pedantic 同时出现的错误优先级、更新时存在 pending 的调度变化、并发创建/更新竞争；未覆盖 pull 的 delayed NAK/backoff 耗尽、max_deliver 耗尽后 CONSUMER.INFO floor/num_redelivered 投影、term/WPI/ACK 与 backoff 交互、并发 NAK/ACK 竞争、file store/重启恢复；未覆盖 pause/inactive、missed heartbeat/重连、priority、动态更新与重载、删除 reset 定时器、集群/leaf/gateway/API 412、多账户/tier、mirror/source、域切换、并发；其余 JetStream 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者缺口未完成；`/varz.cpu` 仍 0；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
 ### S134
 

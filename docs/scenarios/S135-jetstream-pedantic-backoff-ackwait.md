@@ -163,6 +163,7 @@ sequenceDiagram
   code=400、err_code=10157、description=`pedantic mode: first backoff value has to
   equal batch AckWait`；成功响应 `error_present=false`。
 - **1 个 normalized event** 与官方 nats-server v2.15.4 全部一致。
+- **托管CI核验**：原生 Windows `main` run 52668469694、标签 `v0.498.0` run 52668476569 均 `completed successfully`（无 WSL/Kiri）。
 
 ## 7. 边界
 
