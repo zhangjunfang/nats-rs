@@ -3,6 +3,15 @@
 验证日期：2026-12-30（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.509.0（JetStream 消费者 deliver_policy/priority_policy 枚举解码，S146）
+
+- 代码：`js_parse_consumer_config_with_limits` 在 config 解析后校验 `deliver_policy` 7 个合法值（非法 → 400/10025 `invalid JSON: can not unmarshal "<raw>"`，`undefined` → `all`）与 `priority_policy` 4 个合法值（非法 → 400/10025 `invalid JSON: unknown priority policy: <raw JSON>`）。
+- 测试：新增 websocket 官方差分 `consumer_deliver_and_priority_policy_decoding_match_reference_nats_server`（S146 memory stream S146，raw create）：2 个错误（DELBAD deliver_policy=bogus → 10025 can not unmarshal；PRIBAD priority_policy=bogus → 10025 unknown priority policy），1 个成功（DELUNDEF deliver_policy=undefined）+ CONSUMER.INFO deliver_policy=all 投影；1 event 与官方一致。
+- 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s156-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
+- 结果：库单元 78、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 112、main 0；总 **552 passed / 0 failed**；参考差分 **388 passed / 0 failed，1034 normalized events**（official async-nats 385 + raw3，S40–S325、S47–S146）。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.509.0`（4,446,720 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 边界：仅 memory stream、raw create、pull、explicit、单账户 `$G`、单机；未验证数字/null/空字符串/带转义字符串解码文案、deliver_policy 其余 6 个合法值、priority_policy 其余 3 个合法值组合、priority_groups 类型错误、undefined 更新路径、S145 空 token/`foo*bar`/数字 policy、file store/重启恢复、pause/inactive、heartbeat/重连、priority 完整功能、动态更新/重载、集群/leaf/gateway/API 412、mirror/source、域切换、并发、多账户/tier、慢消费者；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.508.1（S79 connz 关闭记录稳定性补丁）
 
 - 代码：生产代码不变；S79 场景在关闭 s79-b 前改为显式 `sub_b.unsubscribe().await` + `client_b.flush().await`，再 `drop(client_b)`，避免 async-nats Subscriber drop 的尽力 UNSUB 与 close 顺序不确定。

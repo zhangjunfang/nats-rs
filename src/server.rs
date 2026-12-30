@@ -4893,6 +4893,18 @@ fn js_parse_consumer_config_with_limits(
             &["none", "all", "explicit", "flow_control"][..],
         ),
         ("replay_policy", &["instant", "original"][..]),
+        (
+            "deliver_policy",
+            &[
+                "all",
+                "last",
+                "new",
+                "by_start_sequence",
+                "by_start_time",
+                "last_per_subject",
+                "undefined",
+            ][..],
+        ),
     ] {
         if let Some(value) = config.get(field) {
             let valid = value
@@ -4908,6 +4920,26 @@ fn js_parse_consumer_config_with_limits(
                     &format!("invalid JSON: can not unmarshal {go_quoted}"),
                 ));
             }
+        }
+    }
+    // Upstream DeliverPolicy.UnmarshalJSON maps "undefined" to DeliverAll.
+    if config.get("deliver_policy").and_then(Value::as_str) == Some("undefined") {
+        config.insert("deliver_policy".into(), Value::String("all".into()));
+    }
+    // Upstream PriorityPolicy.UnmarshalJSON rejects unknown values with
+    // "unknown priority policy: <raw JSON>" during request decoding.
+    if let Some(value) = config.get("priority_policy") {
+        let valid = value.as_str().is_some_and(|candidate| {
+            ["none", "overflow", "pinned_client", "prioritized"].contains(&candidate)
+        });
+        if !valid {
+            let raw = serde_json::to_string(value).unwrap_or_default();
+            return Err(js_error(
+                kind,
+                400,
+                10025,
+                &format!("invalid JSON: unknown priority policy: {raw}"),
+            ));
         }
     }
     let pedantic = request

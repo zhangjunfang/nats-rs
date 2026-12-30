@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.509.0] - 2026-12-30
+
+- **JetStream 消费者 deliver_policy/priority_policy 枚举解码（S146）**：`js_parse_consumer_config_with_limits` 在 config 解析后把 `deliver_policy` 并入枚举检查（`all`/`last`/`new`/`by_start_sequence`/`by_start_time`/`last_per_subject`/`undefined`），非法 → 400/10025 `invalid JSON: can not unmarshal` + Go `%q` 原始 JSON 值；`undefined` 规范化为 `all`。随后校验 `priority_policy` ∈ {none, overflow, pinned_client, prioritized}，非法 → 400/10025 `invalid JSON: unknown priority policy: <raw JSON>`。
+- **验证**：新增 websocket 官方差分 `consumer_deliver_and_priority_policy_decoding_match_reference_nats_server`：官方 async-nats 创建 memory stream `S146`（subjects `s146.>`），raw create——2 个错误：DELBAD `deliver_policy="bogus"`→400/10025 `invalid JSON: can not unmarshal "\"bogus\""`、PRIBAD `priority_policy="bogus"`→400/10025 `invalid JSON: unknown priority policy: "bogus"`；1 个成功：DELUNDEF `deliver_policy="undefined"`，INFO `deliver_policy="all"`；1 event 与官方一致。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.509.0`（4,446,720 字节）；证据 `artifacts/verification/v0.509.0/native-windows/`。
+- **边界**：仅 memory stream、raw create、pull、explicit、单账户 `$G`、单机；未验证数字/null/空字符串/带转义字符串的解码文案、deliver_policy 其余 6 个合法值、priority_policy 其余 3 个合法值组合、priority_groups 类型错误、undefined 更新路径、S145 空 token/`foo*bar`/数字 policy、file store/重启恢复、pause/inactive、heartbeat/重连、priority 完整功能、动态更新/重载、集群/leaf/gateway/API 412、mirror/source、域切换、并发、多账户/tier、慢消费者；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.508.1] - 2026-12-30
 
 - **S79 connz 关闭记录稳定性补丁（CI 测试稳定性）**：S79 `connz_auth_metadata_and_mqtt_filter` 场景在关闭 s79-b 前，由 `drop(sub_b)` 的尽力 UNSUB 改为显式 `sub_b.unsubscribe().await` + `client_b.flush().await`，再 `drop(client_b)`，确保 UNSUB 已被服务器处理。生产代码、差分事件内容与计数不变。

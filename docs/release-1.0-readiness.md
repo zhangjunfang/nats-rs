@@ -1,8 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-30（Asia/Shanghai）
-评估基线：`nats-rs v0.508.1`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.509.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.509.0 状态更新：JetStream 消费者 deliver_policy/priority_policy 枚举解码（S146）
+
+- **实现**：`js_parse_consumer_config_with_limits` 在 config 解析后把 `deliver_policy` 并入枚举检查（`all`/`last`/`new`/`by_start_sequence`/`by_start_time`/`last_per_subject`/`undefined`），非法 → 400/10025 `invalid JSON: can not unmarshal "<raw>"`；`undefined` 规范化为 `all`。随后校验 `priority_policy` ∈ {none, overflow, pinned_client, prioritized}，非法 → 400/10025 `invalid JSON: unknown priority policy: <raw JSON>`。
+- **验证**：新增 websocket 官方差分 `consumer_deliver_and_priority_policy_decoding_match_reference_nats_server`（S146 memory stream S146，raw create）：2 个错误——DELBAD `deliver_policy="bogus"`→400/10025 `invalid JSON: can not unmarshal "\"bogus\""`、PRIBAD `priority_policy="bogus"`→400/10025 `invalid JSON: unknown priority policy: "bogus"`；1 个成功——DELUNDEF `deliver_policy="undefined"`，INFO `deliver_policy="all"`；1 event 与官方一致。lib 78、WebSocket 112、总 Rust 552、参考差分 388/1034（official async-nats 385 + raw3）、146 场景/730 图。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.509.0`（4,446,720 字节）。
+- **仍未达到 1.0**：仅 memory stream、raw create、pull、explicit、单账户 `$G`、单机；未验证数字/null/空字符串/带转义字符串的解码文案、deliver_policy 其余 6 个合法值的创建语义、priority_policy 其余 3 个合法值的优先级校验组合、priority_groups 类型错误、undefined 更新路径、S145 空 token/`foo*bar`/数字 policy、file store/重启恢复、pause/inactive、heartbeat/重连、priority 完整功能、动态更新/重载、集群/leaf/gateway/API 412、mirror/source、域切换、并发、多账户/tier、慢消费者；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.508.1 补丁：S79 connz 关闭记录稳定性（CI 测试稳定性）
 
