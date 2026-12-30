@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.517.1] - 2026-12-30
+
+- **S66 测试稳定性补丁**：`tests/websocket.rs` 的 S66 `connz_sort_subscriptions_detail_and_filters_match_reference_nats_server` 场景在关闭 alice 前显式调用 `alice_main.unsubscribe().await`、`_alice_extra.unsubscribe().await`、`_alice_queue.unsubscribe().await`，随后 `alice.flush().await` 再关闭连接，避免 UNSUB 与 close 竞态导致 closed 记录 `s66-alice` 的 `subscriptions` 偶发 3 与官方 0 的差异。生产代码、事件内容与计数（561/397/1043、154 场景/770 图）不变；S66 定向官方差分连续 5 次通过；证据 `artifacts/verification/v0.517.1/native-windows/`。此补丁修复 v0.517.0 main CI run 52817062835 的偶发失败（同提交标签 run 52817072294 成功）。
+- **本机构建**：fmt/clippy/release 通过，release 二进制 `nats-rs 0.517.1`（4,479,488 字节）。
+
 ## [0.517.0] - 2026-12-30
 
 - **JetStream RFC3339 时间字段解码（S154）**：对齐上游 `time.Time.UnmarshalJSON`：`ConsumerConfig.opt_start_time`/`pause_until`、`CONSUMER.PAUSE.pause_until`、`STREAM.MSG.GET.start_time` 的字符串在 JSON 解码阶段用 `time.Parse`（RFC3339，layout `2006-01-02T15:04:05Z07:00`）校验，非法值一律 400/10025 `invalid JSON: parsing time ...`，与 deliver_policy 无关。新增 `js_go_rfc3339_parse_error` 复刻 Go `time.ParseError`：逐 token（年/分隔/T/时/分/秒）、可选小数秒（. 或 ,）、Z/±hh:mm 时区；结构错误 `parsing time "<value>" as "2006-01-02T15:04:05Z07:00": cannot parse "<remainder>" as "<token>"`；越界 `parsing time "<value>": month/day/hour/minute/second out of range`；尾随 `parsing time "<value>": extra text: "<remainder>"`。接入 S153 RAW 类型预校验、`js_parse_consumer_pause_request` 与 `js_msg_get_time_field`，修复候选仅在 by_start_time 返回 400/10003 与短 `parsing time "<value>"` 文案的问题。合法小数秒、偏移与零时间接受；`opt_start_time:null` + by_start_time 仍为 10094 未设置。

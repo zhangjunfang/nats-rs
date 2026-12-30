@@ -3,6 +3,14 @@
 验证日期：2026-12-30（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.517.1（S66 connz 关闭记录稳定性补丁）
+
+- 测试：`tests/websocket.rs` 的 S66 场景在关闭 alice 前显式 `alice_main/_alice_extra/_alice_queue.unsubscribe().await` 并 `alice.flush().await`，消除 UNSUB 与 close 竞态导致 closed 记录 `s66-alice` 的 `subscriptions` 偶发 3 与官方 0 的差异；生产代码、事件内容与计数不变。
+- 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s166-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
+- 结果：S66 定向官方差分连续 5 次通过；库单元 78、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 121、main 0；总 **561 passed / 0 failed**；参考差分 **397 passed / 0 failed，1043 normalized events**（official async-nats 394 + raw3，S40–S325、S47–S154）。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.517.1`（4,479,488 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 边界：仅测试稳定性补丁，未新增场景；其余缺口不变，`/varz.cpu` 仍 0，**不是完整 nats-server v2.15.4 1:1，1.0 未达到**。
+
 ## v0.517.0（JetStream RFC3339 时间字段解码，S154）
 
 - 代码：新增 `js_go_rfc3339_parse_error` 复刻 Go `time.ParseError`（固定 layout `2006-01-02T15:04:05Z07:00`、token、小数秒、Z/±hh:mm、月/日/时/分/秒范围、尾随文本）；接入 ConsumerConfig opt_start_time/pause_until 的 RAW 类型预校验、`CONSUMER.PAUSE.pause_until` 与 `STREAM.MSG.GET.start_time`。非法字符串无论 deliver_policy 均在解码阶段 400/10025；移除仅 by_start_time 返回 400/10003 与短 `parsing time "<value>"` 文案的差异。

@@ -2952,8 +2952,8 @@ async fn connz_sort_detail_filter_scenario(tcp_port: u16, monitor_port: u16) -> 
 
     let (alice, mut alice_events) = s66_connect(tcp_port, "alice", "s66-alice").await;
     let mut alice_main = alice.subscribe("s66.alice").await.unwrap();
-    let _alice_extra = alice.subscribe("s66.alice.extra").await.unwrap();
-    let _alice_queue = alice
+    let mut _alice_extra = alice.subscribe("s66.alice.extra").await.unwrap();
+    let mut _alice_queue = alice
         .queue_subscribe("s66.queue", "workers".to_owned())
         .await
         .unwrap();
@@ -3051,6 +3051,10 @@ async fn connz_sort_detail_filter_scenario(tcp_port: u16, monitor_port: u16) -> 
         "response": connz_s66_error(monitor_port, "/connz?sort=stop").await,
     }));
 
+    alice_main.unsubscribe().await.unwrap();
+    _alice_extra.unsubscribe().await.unwrap();
+    _alice_queue.unsubscribe().await.unwrap();
+    alice.flush().await.unwrap();
     drop(alice);
     drop(alice_main);
     drop(_alice_extra);

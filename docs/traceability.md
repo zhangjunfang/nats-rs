@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.517.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.517.1`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1019,6 +1019,12 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 
 
 
+### v0.517.1（S66 connz 关闭记录稳定性补丁）
+
+- 补丁：`tests/websocket.rs` 的 S66 场景在关闭 alice 前显式 `alice_main/_alice_extra/_alice_queue.unsubscribe().await` 并 `alice.flush().await`，消除 UNSUB 与 close 竞态导致 closed 记录中 `s66-alice` `subscriptions` 偶发 3 与官方 0 的差异；生产代码、事件内容与计数不变。
+- 背景：v0.517.0 main CI run 52817062835 失败（S66 closed 记录 s66-alice subscriptions 3 vs 0），同提交 tag run 52817072294 成功。
+- 验证：S66 定向官方差分连续 5 次通过；全量 Rust 561 passed、参考差分 397/1043、154 场景/770 图；本机构建 release 二进制 `nats-rs 0.517.1`（4,479,488 字节）；证据 `artifacts/verification/v0.517.1/native-windows/`。
+
 ### S154
 
 - 上游：`time.Time.UnmarshalJSON` 对 `ConsumerConfig.opt_start_time`/`pause_until`、`CONSUMER.PAUSE.pause_until`、`STREAM.MSG.GET.start_time` 的字符串在 JSON 解码阶段调用 `time.Parse`（RFC3339）；错误为 `time.ParseError`（结构 `parsing time "V" as "2006-01-02T15:04:05Z07:00": cannot parse "R" as "T"`、范围 `parsing time "V": month out of range` 等、尾随 `extra text: "x"`），handler 包装为 400/10025 `invalid JSON: ...`；与 deliver_policy 无关。
@@ -1927,9 +1933,9 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - 明确差异：只实现 CLIENT 策略；无 route/leaf/gateway 默认 retry、S70 时 `isSlowConsumer` 恢复日志（后续由 S80 补齐）、TLS 握手写超时短路、account slow stats、stall gate（default CLIENT plain psub 后续由 S75 补齐）、其他 listener 写超时；真实 socket 差分验证 retry 最终零进展关闭，有进展保持连接由确定性单测覆盖；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
 
 |---|---|
-| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.517.0`；`VERSION` 文件同步为 `0.517.0` |
+| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.517.1`；`VERSION` 文件同步为 `0.517.1` |
 | 上游目标版本 | `TARGET_NATS_VERSION="2.15.4"`，`INFO.version="2.15.4"` |
-| Git 标签 | `v0.517.0`（v0.1.0 至 v0.516.0 历史标签保留） |
+| Git 标签 | `v0.517.1`（v0.1.0 至 v0.517.0 历史标签保留） |
 | 变更记录 | [CHANGELOG.md](../CHANGELOG.md) |
 | 文档同步检查 | `scripts/check-version.sh` 校验 Cargo/VERSION/CHANGELOG/文档存在同一版本 |
 | 干净环境证据 | [verification.md](verification.md)；`artifacts/verification/v0.54.0/`；旧版本证据保留于各自版本目录 |
@@ -3310,4 +3316,4 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S76 图表补充（v0.441.0 no_fast_producer_stall）**：新增 [S76 no_fast_producer_stall](scenarios/S76-no-fast-producer-stall.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 75→76、图 375→380；真实新增 websocket 集成 1、lib 单测 1。
 - **S77 图表补充（v0.442.0 Stale Connection 统计）**：新增 [S77 Stale Connection 统计](scenarios/S77-stale-connection-stats.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 76→77、图 380→385；真实新增 websocket 集成 1。
 - **S78 图表补充（v0.443.0 默认等待模式的队列组 stall）**：新增 [S78 默认等待模式的队列组 stall 规划](scenarios/S78-queue-group-stall-planning.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 77→78、图 385→390；真实新增 websocket 集成 1。
-- **当前验证基线**：`nats-rs 0.517.0`；Rust 总 **561 passed / 0 failed**；参考差分 **397 passed / 0 failed，1043 normalized events**（raw3 + official async-nats 394，S40–S325、S47–S154）；154 场景 / 770 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。
+- **当前验证基线**：`nats-rs 0.517.1`；Rust 总 **561 passed / 0 failed**；参考差分 **397 passed / 0 failed，1043 normalized events**（raw3 + official async-nats 394，S40–S325、S47–S154）；154 场景 / 770 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。

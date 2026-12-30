@@ -1,8 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-30（Asia/Shanghai）
-评估基线：`nats-rs v0.517.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.517.1`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.517.1 补丁：S66 connz 关闭记录稳定性（CI 测试稳定性）
+
+- **修复**：`tests/websocket.rs` 的 S66 `connz_sort_subscriptions_detail_and_filters_match_reference_nats_server` 场景在关闭 alice 前显式调用 `alice_main.unsubscribe().await`、`_alice_extra.unsubscribe().await`、`_alice_queue.unsubscribe().await`，随后 `alice.flush().await` 再关闭客户端，消除 UNSUB 与 close 竞态导致 closed 记录 `s66-alice` 的 `subscriptions` 偶发 3 与官方 0 的差异。生产代码、事件内容与计数不变。
+- **验证**：S66 定向官方差分连续 5 次通过；干净全量 Rust **561 passed / 0 failed**、参考差分 **397 passed / 0 failed，1043 normalized events**（official async-nats 394 + raw3）、154 场景/770 图；证据 `artifacts/verification/v0.517.1/native-windows/`。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.517.1`（4,479,488 字节）。
+- **说明**：v0.517.0 的 tag CI（run 52817072294）成功，main CI（run 52817062835）因该 S66 关闭快照偶发差异失败；本补丁仅稳定测试，不改变生产行为。
 
 ## v0.517.0 状态更新：JetStream RFC3339 时间字段解码（S154）
 
