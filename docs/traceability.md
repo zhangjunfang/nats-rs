@@ -1012,7 +1012,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - 图与说明：[S140-jetstream-consumer-api-names.md](scenarios/S140-jetstream-consumer-api-names.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
 - 验证：1 event 与官方一致（6 个错误 + 7 个成功 + CONSUMER.INFO name/durable_name/deliver_subject/num_replicas 投影）；lib 76、WebSocket 105→106、总 544、ref 382/1028（official 379 + raw3）、140 场景/700 图。
 - 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.503.0`（4,439,552 字节）；证据 `artifacts/verification/v0.503.0/native-windows/`。
-- 托管CI：pending。
+- 托管CI：原生 Windows `main` run 52704714043、标签 `v0.503.0` run 52704722783 均 completed successfully（无 WSL/Kiri）。
 - 明确差异：仅 memory stream、raw request、explicit、单账户 $G、单机；subject 仅 CREATE.<stream>（5 token）、CREATE.<stream>.<name>（6 token）、DURABLE.CREATE.<stream>.<durable>（7 token）；payload 仅 name/durable_name 一致/不一致/缺失与路径分隔符；未验证带 filter 新式 subject（CREATE.<stream>.<name>.<filter>）、DURABLE.CREATE 少/多 token 时客户端 no_responders 503 行为（本测试未协商观察到无响应超时；候选静默模拟）、durable_name 空字符串与字段缺失区别、name 与 durable_name 同时存在优先级细节、旧式 ephemeral 无 payload name 的随机名称（上游随机 hash vs 候选 ephemeral_N）、10016（API 订阅下不可达）、stream_name 与 subject stream 不一致、Direct/Sourcing 名称升级、update 路径名称语义、名称资产字符（S139 已覆盖 subject token *）、durable-name 专属资产文案、多账户/tier、集群消费者；未覆盖 pull 的 delayed NAK/backoff 耗尽、max_deliver 耗尽后 floor/num_redelivered 投影、term/WPI/ACK 与 backoff 交互、并发 NAK/ACK 竞争、file store/重启恢复、pause/inactive、missed heartbeat/重连、priority、动态更新与重载、删除 reset 定时器、集群/leaf/gateway/API 412、mirror/source、域切换、并发；其余 JetStream 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者缺口未完成；`/varz.cpu` 仍 0；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
 ### S139
 

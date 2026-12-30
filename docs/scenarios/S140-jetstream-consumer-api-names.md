@@ -161,6 +161,7 @@ sequenceDiagram
   `DURABLE.CREATE` 非恰好七 token 的 subject 形状在上游无订阅、无响应（候选同样
   静默），故 `10016` 在该 API 路径不可达，不纳入差分事件。
 - **1 个 normalized event** 与官方 nats-server v2.15.4 全部一致。
+- **托管CI核验**：v0.503.0 原生 Windows `main` run 52704714043、标签 `v0.503.0` run 52704722783 均 completed successfully（无 WSL/Kiri），全部 544 项测试通过。
 
 ## 7. 边界
 
