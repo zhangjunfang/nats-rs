@@ -2,12 +2,12 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.494.0）
+## 已验证基线（v0.495.0）
 
-- Rust 测试 **535** 通过；参考差分 **373** 测试 / **1019** normalized events；官方 async-nats harness **370** 个，S40–S325、S47–S131（另含 3 个 raw/进程 harness）。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
+- Rust 测试 **536** 通过；参考差分 **374** 测试 / **1020** normalized events；官方 async-nats harness **371** 个，S40–S325、S47–S132（另含 3 个 raw/进程 harness）。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
 - v0.446.1 仅修正 S81 官方差分测试对运行时 `/varz.cpu` 的精确比较，改为 `cpu_is_number` 类型比较；生产代码、事件内容与计数不变。
 - 官方 reference 固定 nats-server v2.15.4 Windows 原生 exe，SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`。
-- 原生 Windows 干净证据在 `artifacts/verification/v0.494.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s136-runtime`；无 WSL/Kiri）。
+- 原生 Windows 干净证据在 `artifacts/verification/v0.495.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s137-runtime`；无 WSL/Kiri）。
 - **v0.483.1 测试稳定性补丁（S120/S110）**：S120 初始消息发布间增加 100ms 间隔，保证 Windows 时间戳严格递增；S110 stream_info 测试等待官方 JetStream publish ack 后再 delete seq2；生产代码、事件内容与计数不变；v0.483.0 tag CI 失败原因即这两处托管 runner 时序。
 - **v0.462.1 测试稳定性补丁（S43）**：`run_s43_suite` 在两次 `raw.ack` 后调用 `wait_s43_ack_state` 轮询 `/jsz?consumers=1`，等待 `ack_floor` 1/1 与 2/2、`num_ack_pending=0`、`num_pending` 1/0 后再记录正式 observed event，消除 ACK 处理与 `/jsz` 快照竞态；生产代码/事件/计数不变，S43 定向官方差分连续 10 次通过。
 - **v0.458.1 测试稳定性补丁（S65）**：`closed_connz_raw_ring2` 读取 PONG 后 `shutdown()` 写半部发送 FIN、读取至服务端 EOF 后再 drop，避免 Windows 在未读接收数据时产生 RST 造成的关闭原因抖动；生产代码/事件/计数不变，S65 定向官方差分连续 10 次通过。
@@ -17,6 +17,13 @@
 - v0.413.1 仅修复 v0.413.0 托管 CI 暴露的既有 background push 持久化测试竞态（ack_wait 250ms→2s，快照轮询上限 10s→15s），生产代码不变；能力边界与 S48 里程碑相同。
 
 - v0.435.1 仅扩大既有 `allow_responses_permissions_match_reference_nats_server` 差分的 request_timeout、订阅/发布违规事件和观察等待窗口，事件内容与生产代码不变，用于消除托管 runner 时序抖动；能力边界与 S70 相同。
+
+### 里程碑（S132，JetStream ConsumerConfig backoff 调度、AckWait 归一化与校验）
+
+- **目标**：实现上游 `ConsumerConfig.backoff`：`AckWait=BackOff[0]`、负值 10184、长度 10116、按 `rdc`/deliveries 索引的逐条重投递延迟；并修复创建 push consumer 时已有交付兴趣未绑定导致定时重投递不触发的问题。
+- **实现**：`js_parse_consumer_config` 以 `backoff[0]` 覆盖 `ack_wait`（0→移除）、负值 10184（先于 flow_control）、长度 10116（flow_control 后）；`js_consumer_backoff_delays`/`js_pending_effective_delay`，`js_pending_due(pending, now, config, ack_wait)` 供 push 到期、push 交付选择与 pull 重投递判定；`handle_js_api` 创建路径在取得 stream 可变借用前计算 `push_bound_at_creation` 并写入新消费者。
+- **验证**：新增 websocket `consumer_backoff_delays_and_validation_match_reference_nats_server`（S132 memory stream，先订阅后创建 typed push BO：explicit、backoff=[120ms,350ms]、max_deliver=4；CONSUMER.INFO ack_wait=120ms/backoff 原样/max_deliver 4；deliveries [1,2,3] 且两次间隔 ≥100ms/≥300ms；第三次 ACK 后 700ms 无额外交付，最终 delivered 1/3、floor 1/3、num_pending/num_ack_pending/num_redelivered=0；backoff=[-1]→10184、max_deliver=1+两个 backoff→10116、max_deliver=2+两个 backoff 成功、ack_wait=30s+backoff=[500ms,1s] 成功且 config ack_wait=500ms；1 event 与官方一致）；lib 76、WebSocket 97→98、总 536、ref 374/1020（official 371 + raw3）、132 场景/660 图。
+- **边界**：仅验证 push consumer（memory、无过滤、explicit）的 2 段 backoff 调度、3 次交付后 ACK、AckWait 归一化与 10184/10116 校验；未验证 pull 的 backoff 延迟、3 段以上/末段封顶重投递、backoff 与 max_deliver 耗尽完整组合、delayed NAK/WPI 组合、backoff[0]=0、pedantic AckWait==BackOff[0]、更新配置时 backoff 校验、file store/重启恢复；push_bound 修复仅验证先订阅再创建+ack_wait timer 重投递路径；未覆盖 pause/inactive/missed heartbeat/重连/priority/动态更新与重载/删除 reset 定时器/集群/leaf/gateway/API 412/多账户/tier/mirror/source/域切换/并发；其余 JetStream 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者缺口未完成；`/varz.cpu` 仍 0；**1.0 未达到**。
 
 ### 里程碑（S131，JetStream WorkQueue consumer 校验）
 

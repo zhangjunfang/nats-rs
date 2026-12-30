@@ -1,8 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-30（Asia/Shanghai）
-评估基线：`nats-rs v0.494.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.495.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.495.0 状态更新：JetStream ConsumerConfig backoff 调度、AckWait 归一化与校验（S132）
+
+- **实现**：`js_parse_consumer_config` 在 ack_wait 默认处理后以 `backoff[0]` 覆盖 `ack_wait`（0→移除字段）；任一 backoff 为负 → 400/10184；flow_control 校验后 `max_deliver != -1 && backoff.len() > max_deliver` → 400/10116；新增 `js_consumer_backoff_delays`/`js_pending_effective_delay`，`js_pending_due(pending, now, config, ack_wait)` 按 `backoff[min(deliveries-1, len-1)]` 计算每条 pending 延迟（NAK 的 redeliver_at 仍优先），用于 push 到期、push 交付选择与 pull 重投递判定；`handle_js_api` 创建路径在取得 stream 可变借用前计算 `push_bound_at_creation = js_has_delivery_interest(state, deliver_subject)` 并写入新消费者，修复先订阅再创建时定时重投递不触发的问题。
+- **验证**：新增 websocket 官方差分 `consumer_backoff_delays_and_validation_match_reference_nats_server`（S132 memory stream，先订阅后创建 typed push BO：explicit、backoff=[120ms,350ms]、max_deliver=4；CONSUMER.INFO ack_wait=120ms/backoff 原样/max_deliver 4；deliveries [1,2,3] 且间隔 ≥100ms/≥300ms；第三次 ACK 后 700ms 无额外交付，最终 delivered 1/3、floor 1/3、num_pending/num_ack_pending/num_redelivered=0；backoff=[-1]→10184、max_deliver=1+两个 backoff→10116、max_deliver=2+两个 backoff 成功、ack_wait=30s+backoff=[500ms,1s] 成功且 config ack_wait=500ms；1 event 与官方一致）；lib 76、WebSocket 97→98、总 536、ref 374/1020（official 371 + raw3）、132 场景/660 图。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.495.0`（4,428,800 字节）。
+- **仍未达到 1.0**：仅验证 push consumer（memory、无过滤、explicit）的 2 段 backoff 调度、3 次交付后 ACK、AckWait 归一化与 10184/10116 校验；未验证 pull 的 backoff 延迟、3 段以上/末段封顶重投递、backoff 与 max_deliver 耗尽完整组合、delayed NAK/WPI 组合、backoff[0]=0、pedantic AckWait==BackOff[0]、更新配置时 backoff 校验、file store/重启恢复；push_bound 修复仅验证先订阅再创建+ack_wait timer 重投递路径；未覆盖 pause/inactive、missed heartbeat/重连、priority、动态更新与重载、删除 reset 定时器、集群/leaf/gateway/API 412、多账户/tier、mirror/source、域切换、并发；其余 limits 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.494.0 状态更新：JetStream WorkQueue consumer 校验（S131）
 

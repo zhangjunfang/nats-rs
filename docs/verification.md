@@ -3,6 +3,15 @@
 验证日期：2026-12-30（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.495.0（JetStream ConsumerConfig backoff 调度、AckWait 归一化与校验，S132）
+
+- 代码：`js_parse_consumer_config` 以 `backoff[0]` 覆盖 `ack_wait`（0→移除）、负值 10184、长度 10116；`js_pending_due(pending, now, config, ack_wait)` 按 `backoff[min(deliveries-1, len-1)]` 计算每条 pending 延迟（push 到期/交付与 pull 重投递判定）；`handle_js_api` 创建 push consumer 时按现有交付兴趣初始化 `push_bound`。
+- 测试：新增 websocket 官方差分 `consumer_backoff_delays_and_validation_match_reference_nats_server`（S132 memory stream，先订阅后创建 typed push BO：explicit、backoff=[120ms,350ms]、max_deliver=4；deliveries [1,2,3]、间隔 ≥100ms/≥300ms、ACK 后 700ms 无额外交付、最终 delivered 1/3、floor 1/3；10184/10116 与成功场景、AckWait 覆盖；1 event 与官方一致）。
+- 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s137-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
+- 结果：库单元 76、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 98、main 0；总 **536 passed / 0 failed**；参考差分 **374 passed / 0 failed，1020 normalized events**（official async-nats 371 + raw3，S40–S325、S47–S132）。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.495.0`（4,428,800 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 边界：仅验证 push consumer（memory、无过滤、explicit）的 2 段 backoff 调度、3 次交付后 ACK、AckWait 归一化与 10184/10116 校验；未验证 pull 的 backoff 延迟、3 段以上/末段封顶重投递、backoff 与 max_deliver 耗尽完整组合、delayed NAK/WPI 组合、backoff[0]=0、pedantic AckWait==BackOff[0]、更新配置时 backoff 校验、file store/重启恢复；push_bound 修复仅验证先订阅再创建+ack_wait timer 重投递路径；未覆盖 pause/inactive/missed heartbeat/重连/priority/动态更新与重载/删除 reset 定时器/集群/leaf/gateway/API 412/多账户/tier/mirror/source/域切换/并发；其余缺口未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.494.0（JetStream WorkQueue consumer 校验，S131）
 
 - 代码：`handle_js_api` 创建路径：push+ack none+max_ack_pending>0 → 10082；WorkQueue 下 pull+ack none → 10084、ack_policy 非 explicit/flow_control → 10098、deliver_policy≠all → 10101、已有消费者时新消费者无过滤 → 10099、任一既有消费者无过滤或过滤相交 → 10100；更新路径：无过滤且 consumers.len()>1 → 10099、其他消费者无过滤或过滤相交 → 10100。

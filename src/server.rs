@@ -4986,6 +4986,20 @@ fn js_parse_consumer_config(
     } else if ack_wait_zero {
         config.remove("ack_wait");
     }
+    // Upstream setConsumerConfigDefaults: a non-empty BackOff overrides
+    // AckWait (non-pedantic) with the first backoff entry.
+    if let Some(first_backoff) = config
+        .get("backoff")
+        .and_then(Value::as_array)
+        .and_then(|values| values.first())
+        .and_then(Value::as_u64)
+    {
+        if first_backoff == 0 {
+            config.remove("ack_wait");
+        } else {
+            config.insert("ack_wait".into(), serde_json::json!(first_backoff));
+        }
+    }
     for key in [
         "idle_heartbeat",
         "inactive_threshold",
@@ -5119,6 +5133,22 @@ fn js_parse_consumer_config(
         .and_then(Value::as_u64)
         .unwrap_or(0);
     let flow_control = config.get("flow_control").and_then(Value::as_bool) == Some(true);
+    if config
+        .get("backoff")
+        .and_then(Value::as_array)
+        .is_some_and(|values| {
+            values
+                .iter()
+                .any(|value| value.as_i64().is_some_and(|delay| delay < 0))
+        })
+    {
+        return Err(js_error(
+            kind,
+            400,
+            10184,
+            "consumer backoff needs to be positive",
+        ));
+    }
     if ack_policy == "flow_control" {
         if !is_push {
             return Err(js_error(
@@ -5180,6 +5210,22 @@ fn js_parse_consumer_config(
                 400,
                 10222,
                 "flow control ack policy requires unset max deliver",
+            ));
+        }
+    }
+    if let Some(backoff) = config.get("backoff").and_then(Value::as_array)
+        && !backoff.is_empty()
+    {
+        let max_deliver = config
+            .get("max_deliver")
+            .and_then(Value::as_i64)
+            .unwrap_or(-1);
+        if max_deliver != -1 && backoff.len() as i64 > max_deliver {
+            return Err(js_error(
+                kind,
+                400,
+                10116,
+                "max deliver is required to be > length of backoff values",
             ));
         }
     }
@@ -6427,7 +6473,15 @@ fn js_consumer_next(
             .filter(|(stream_seq, pending)| {
                 let due = match pending.redeliver_at {
                     Some(redeliver_at) => now >= redeliver_at,
-                    None => now.saturating_duration_since(pending.delivered_at) >= ack_wait,
+                    None => {
+                        !ack_wait.is_zero()
+                            && now.saturating_duration_since(pending.delivered_at)
+                                >= js_pending_effective_delay(
+                                    &consumer_snapshot.config,
+                                    pending,
+                                    ack_wait,
+                                )
+                    }
                 };
                 if due && max_deliver >= 0 && pending.deliveries >= max_deliver as u64 {
                     exhausted.push(**stream_seq);
@@ -7415,7 +7469,37 @@ fn js_ack_wait_duration(config: &Value) -> Duration {
     )
 }
 
-fn js_pending_due(pending: &JsPending, now: tokio::time::Instant, ack_wait: Duration) -> bool {
+fn js_consumer_backoff_delays(config: &Value) -> Vec<Duration> {
+    config
+        .get("backoff")
+        .and_then(Value::as_array)
+        .map(|values| {
+            values
+                .iter()
+                .filter_map(Value::as_u64)
+                .map(Duration::from_nanos)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn js_pending_effective_delay(config: &Value, pending: &JsPending, ack_wait: Duration) -> Duration {
+    let backoff = js_consumer_backoff_delays(config);
+    if backoff.is_empty() {
+        return ack_wait;
+    }
+    let index = usize::try_from(pending.deliveries.saturating_sub(1))
+        .unwrap_or(usize::MAX)
+        .min(backoff.len() - 1);
+    backoff[index]
+}
+
+fn js_pending_due(
+    pending: &JsPending,
+    now: tokio::time::Instant,
+    config: &Value,
+    ack_wait: Duration,
+) -> bool {
     // Upstream checkPending returns without scheduling when AckWait is zero,
     // which is always the case for AckFlowControl consumers.
     if ack_wait.is_zero() {
@@ -7423,7 +7507,10 @@ fn js_pending_due(pending: &JsPending, now: tokio::time::Instant, ack_wait: Dura
     }
     match pending.redeliver_at {
         Some(redeliver_at) => now >= redeliver_at,
-        None => now.saturating_duration_since(pending.delivered_at) >= ack_wait,
+        None => {
+            let delay = js_pending_effective_delay(config, pending, ack_wait);
+            now.saturating_duration_since(pending.delivered_at) >= delay
+        }
     }
 }
 
@@ -7671,10 +7758,9 @@ fn js_push_redeliver_due(state: &mut State) {
                 continue;
             }
             let ack_wait = js_ack_wait_duration(&consumer.config);
-            let due = consumer
-                .pending
-                .values()
-                .any(|pending| !pending.exhausted && js_pending_due(pending, now, ack_wait));
+            let due = consumer.pending.values().any(|pending| {
+                !pending.exhausted && js_pending_due(pending, now, &consumer.config, ack_wait)
+            });
             if due {
                 targets.push((stream_name.clone(), consumer_name.clone()));
             }
@@ -7758,7 +7844,7 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
         .pending
         .iter()
         .filter_map(|(stream_seq, pending)| {
-            if pending.exhausted || !js_pending_due(pending, now, ack_wait) {
+            if pending.exhausted || !js_pending_due(pending, now, &snapshot.config, ack_wait) {
                 return None;
             }
             if max_deliver >= 0 && pending.deliveries >= max_deliver as u64 {
@@ -9867,6 +9953,13 @@ fn handle_js_api(
                 }
             }
         }
+        // Upstream binds a new push consumer to existing interest in its
+        // deliver subject. Subscriptions created before the consumer do not
+        // emit a later subscribe event, so initialize push_bound here.
+        let push_bound_at_creation = config
+            .get("deliver_subject")
+            .and_then(Value::as_str)
+            .is_some_and(|subject| js_has_delivery_interest(state, subject));
         let Some(stream) = state.js_streams.get_mut(stream_name) else {
             return Some(js_error(
                 "consumer_create_response",
@@ -10035,7 +10128,7 @@ fn handle_js_api(
             name: consumer_name.clone(),
             config,
             created: js_now(),
-            push_bound: false,
+            push_bound: push_bound_at_creation,
             filter_subjects,
             next_seq,
             skip_list,

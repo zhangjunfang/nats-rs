@@ -23375,6 +23375,330 @@ async fn workqueue_consumer_validation_matches_reference_nats_server() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+async fn s132_consumer_config_summary(
+    client: &async_nats::Client,
+    stream: &str,
+    consumer: &str,
+) -> Value {
+    let response = client
+        .request(
+            format!("$JS.API.CONSUMER.INFO.{stream}.{consumer}"),
+            Bytes::new(),
+        )
+        .await
+        .expect("official async-nats S132 consumer info");
+    let value: Value = serde_json::from_slice(&response.payload)
+        .expect("official async-nats S132 consumer info JSON");
+    let config = &value["config"];
+    json!({
+        "ack_policy": config["ack_policy"],
+        "ack_wait": config["ack_wait"],
+        "backoff": config["backoff"],
+        "max_deliver": config["max_deliver"],
+        "max_ack_pending": config["max_ack_pending"],
+    })
+}
+
+async fn s132_backoff_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let _ = monitor_port;
+    let client = async_nats::ConnectOptions::new()
+        .name("s132-backoff")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S132 client connects");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "S132".to_owned(),
+            subjects: vec!["s132.>".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S132 create stream");
+    let mut subscriber = client
+        .subscribe("s132deliver")
+        .await
+        .expect("official async-nats S132 deliver subscriber");
+    client
+        .flush()
+        .await
+        .expect("official async-nats S132 flush");
+    let _consumer = stream
+        .create_consumer(async_nats::jetstream::consumer::push::Config {
+            durable_name: Some("BO".to_owned()),
+            deliver_subject: "s132deliver".to_owned(),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            backoff: vec![Duration::from_millis(120), Duration::from_millis(350)],
+            max_deliver: 4,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S132 create backoff consumer");
+    let bo_config = s132_consumer_config_summary(&client, "S132", "BO").await;
+    jetstream
+        .publish("s132.in", "m1".into())
+        .await
+        .expect("official async-nats S132 publish request")
+        .await
+        .expect("official async-nats S132 publish ack");
+
+    let mut delivery_counts: Vec<u64> = Vec::new();
+    let mut arrival: Vec<tokio::time::Instant> = Vec::new();
+    let mut last_reply: Option<String> = None;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(8);
+    while delivery_counts.len() < 3 && tokio::time::Instant::now() < deadline {
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        let message =
+            match tokio::time::timeout(remaining.min(Duration::from_secs(2)), subscriber.next())
+                .await
+            {
+                Err(_) | Ok(None) => break,
+                Ok(Some(message)) => message,
+            };
+        if message.status.is_some() {
+            continue;
+        }
+        let Some(reply) = message.reply.map(|reply| reply.to_string()) else {
+            continue;
+        };
+        let tokens: Vec<&str> = reply.split('.').collect();
+        let delivery_count = tokens
+            .get(4)
+            .and_then(|value| value.parse::<u64>().ok())
+            .unwrap_or(0);
+        delivery_counts.push(delivery_count);
+        arrival.push(tokio::time::Instant::now());
+        last_reply = Some(reply);
+    }
+    let second_delay_ok = arrival.len() >= 2
+        && arrival[1].saturating_duration_since(arrival[0]) >= Duration::from_millis(100);
+    let third_delay_ok = arrival.len() >= 3
+        && arrival[2].saturating_duration_since(arrival[1]) >= Duration::from_millis(300);
+    if let Some(reply) = last_reply {
+        client
+            .publish(reply, Bytes::from_static(b"+ACK"))
+            .await
+            .expect("official async-nats S132 publish ACK");
+        client
+            .flush()
+            .await
+            .expect("official async-nats S132 ACK flush");
+    }
+    let wait_deadline = tokio::time::Instant::now() + Duration::from_millis(700);
+    let mut extra_after_ack = 0u64;
+    while let Ok(Some(message)) = tokio::time::timeout_at(wait_deadline, subscriber.next()).await {
+        if message.status.is_none() {
+            extra_after_ack += 1;
+        }
+    }
+    let final_info = s125_consumer_state_summary(&client, "S132", "BO").await;
+
+    let negative = s131_raw_consumer_request(
+        &client,
+        "S132",
+        "NEG",
+        json!({
+            "durable_name": "NEG",
+            "deliver_subject": "s132n",
+            "ack_policy": "explicit",
+            "backoff": [-1],
+        }),
+        None,
+    )
+    .await;
+    let short = s131_raw_consumer_request(
+        &client,
+        "S132",
+        "SHORT",
+        json!({
+            "durable_name": "SHORT",
+            "deliver_subject": "s132s",
+            "ack_policy": "explicit",
+            "max_deliver": 1,
+            "backoff": [1_000_000_000u64, 2_000_000_000u64],
+        }),
+        None,
+    )
+    .await;
+    let equal = s131_raw_consumer_request(
+        &client,
+        "S132",
+        "EQUAL",
+        json!({
+            "durable_name": "EQUAL",
+            "deliver_subject": "s132e",
+            "ack_policy": "explicit",
+            "max_deliver": 2,
+            "backoff": [1_000_000_000u64, 2_000_000_000u64],
+        }),
+        None,
+    )
+    .await;
+    let override_ok = s131_raw_consumer_request(
+        &client,
+        "S132",
+        "OVERRIDE",
+        json!({
+            "durable_name": "OVERRIDE",
+            "deliver_subject": "s132o",
+            "ack_policy": "explicit",
+            "ack_wait": 30_000_000_000u64,
+            "backoff": [500_000_000u64, 1_000_000_000u64],
+        }),
+        None,
+    )
+    .await;
+    let override_config = s132_consumer_config_summary(&client, "S132", "OVERRIDE").await;
+    vec![json!({
+        "bo_config": bo_config,
+        "delivery_counts": delivery_counts,
+        "second_delay_ok": second_delay_ok,
+        "third_delay_ok": third_delay_ok,
+        "extra_after_ack": extra_after_ack,
+        "final_info": final_info,
+        "negative": negative,
+        "short": short,
+        "equal": equal,
+        "override_ok": override_ok,
+        "override_config": override_config,
+    })]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn consumer_backoff_delays_and_validation_match_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-backoff-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S132 backoff server");
+    let candidate_events = s132_backoff_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    assert_eq!(candidate_events.len(), 1, "S132 event count");
+    let event = &candidate_events[0];
+    assert_eq!(
+        event["bo_config"],
+        json!({
+            "ack_policy": "explicit",
+            "ack_wait": 120_000_000u64,
+            "backoff": [120_000_000u64, 350_000_000u64],
+            "max_deliver": 4,
+            "max_ack_pending": 1000,
+        })
+    );
+    assert_eq!(event["delivery_counts"], json!([1, 2, 3]));
+    assert_eq!(event["second_delay_ok"], json!(true));
+    assert_eq!(event["third_delay_ok"], json!(true));
+    assert_eq!(event["extra_after_ack"], json!(0));
+    assert_eq!(
+        event["final_info"],
+        json!({
+            "delivered_stream_seq": 1,
+            "delivered_consumer_seq": 3,
+            "ack_floor_stream_seq": 1,
+            "ack_floor_consumer_seq": 3,
+            "num_pending": 0,
+            "num_ack_pending": 0,
+            "num_redelivered": 0,
+        })
+    );
+    assert_eq!(event["negative"]["error"]["err_code"], json!(10184));
+    assert_eq!(
+        event["negative"]["error"]["description"],
+        json!("consumer backoff needs to be positive")
+    );
+    assert_eq!(event["short"]["error"]["err_code"], json!(10116));
+    assert_eq!(
+        event["short"]["error"]["description"],
+        json!("max deliver is required to be > length of backoff values")
+    );
+    assert_eq!(event["equal"]["error_present"], json!(false));
+    assert_eq!(event["override_ok"]["error_present"], json!(false));
+    assert_eq!(
+        event["override_config"],
+        json!({
+            "ack_policy": "explicit",
+            "ack_wait": 500_000_000u64,
+            "backoff": [500_000_000u64, 1_000_000_000u64],
+            "max_deliver": -1,
+            "max_ack_pending": 1000,
+        })
+    );
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S132");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events = s132_backoff_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate consumer backoff behavior differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S132 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s80_slow_consumer_log_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let mut events = Vec::new();
     let slow_stream = s68_slow_client(tcp_port, "s80-slow").await;

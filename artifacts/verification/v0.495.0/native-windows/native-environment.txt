@@ -1,0 +1,20 @@
+native Windows; no WSL/Kiri
+date: 2026-12-30 Asia/Shanghai
+rustc: 
+rustc 1.101.0 (4fe83d837 2026-12-22)
+cargo: 
+cargo 1.101.0 (6b5fa4792 2026-12-16)
+official reference: nats-server v2.15.4 Windows exe SHA256 11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29
+candidate: nats-rs v0.495.0 (protocol target 2.15.4)
+official async-nats client: 0.53.0 with server_2_14 feature enabled for typed consumer.reset
+clean runtime TEMP/TMP: F:\DSH-code\.tmp\native-s137-runtime
+test command: NATS_RS_REFERENCE_BIN=... NATS_RS_CANDIDATE_BIN=F:\DSH-code\nats-rs\target\debug\nats-rs.exe cargo test --all-targets --locked -- --test-threads=2
+Rust total: 536 passed / 0 failed (lib76 auth6 core15 governance8 jetstream20 monitoring17 nkey5 ref288 tls3 websocket98 main0)
+reference differential: 374 passed / 0 failed, 1020 normalized events (official async-nats 371 + raw3)
+v0.495.0 scope: ConsumerConfig backoff scheduling, AckWait normalization and validation (S132), plus a push_bound initialization fix for push consumers created while deliver-subject interest already exists.
+Production backoff: js_parse_consumer_config overrides ack_wait with backoff[0] (removing the field when zero), returns 400/10184 for any negative backoff before flow-control validation, and 400/10116 when max_deliver is set and shorter than the backoff array after flow-control validation. js_consumer_backoff_delays/js_pending_effective_delay return backoff[min(pending.deliveries-1, len-1)]; js_pending_due(pending, now, config, ack_wait) applies that per-pending delay while keeping explicit redeliver_at (NAK delay) priority, and is used by push due checks, push delivery selection and the pull redelivery due check.
+Production push_bound fix: handle_js_api computes push_bound_at_creation = js_has_delivery_interest(state, deliver_subject) before taking the mutable stream borrow and stores it in the new JsConsumer. Previously a push consumer created after its deliver-subject subscription stayed unbound, so timer redelivery was skipped even though the reference server delivered it.
+S132 differential: official async-nats created memory stream S132 (subjects s132.>), subscribed to s132deliver first, then created typed push consumer BO with ack_policy=Explicit, backoff=[120ms,350ms], max_deliver=4 and no ack_wait. CONSUMER.INFO reported ack_wait=120000000ns, backoff=[120000000,350000000], max_deliver=4 and max_ack_pending=1000. After one published message the delivery counts were [1,2,3]; the first-to-second delay was at least 100ms and the second-to-third at least 300ms. Publishing +ACK on the third ACK reply produced no extra delivery during the following 700ms. Final CONSUMER.INFO was delivered_stream_seq=1, delivered_consumer_seq=3, ack_floor_stream_seq=1, ack_floor_consumer_seq=3, num_pending=0, num_ack_pending=0 and num_redelivered=0. Validation cases: backoff=[-1] returned 10184 consumer backoff needs to be positive; backoff=[1s,2s] with max_deliver=1 returned 10116; max_deliver=2 with two backoffs succeeded; ack_wait=30s with backoff=[500ms,1s] succeeded with ack_wait=500000000ns. 1 normalized event matched nats-server v2.15.4 exactly.
+S132 boundary: only push consumer (memory, unfiltered, explicit) two-entry backoff scheduling, ACK after three deliveries, AckWait normalization and 10184/10116 validation were verified. Pull backoff timing, three or more entries/last-entry capping redelivery, full backoff plus max_deliver exhaustion combinations, delayed NAK/WPI interplay, backoff[0]=0, pedantic AckWait==BackOff[0], backoff validation on update, and file store/restart recovery were not verified. The push_bound fix was only verified for subscribe-before-create with ack_wait timer redelivery.
+local checks: cargo fmt --all --check passed; cargo clippy --all-targets --locked -- -D warnings passed; cargo build --release --locked passed; release binary nats-rs 0.495.0 size 4428800 bytes
+hosted CI: pending
