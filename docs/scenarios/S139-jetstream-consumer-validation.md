@@ -171,6 +171,7 @@ sequenceDiagram
     - `REPONE`（`num_replicas=1`）→ 成功，INFO `name=REPONE`、`num_replicas=1`。
 - 错误响应断言 type=`consumer_create_response`、code、err_code、description 与官方
   逐字段一致；**1 个 normalized event** 与官方 nats-server v2.15.4 全部一致。
+- **托管CI核验**：原生 Windows `main` run 52698428106、标签 `v0.502.0` run 52698437081 均 `completed successfully`（无 WSL/Kiri）。
 
 ## 7. 边界
 

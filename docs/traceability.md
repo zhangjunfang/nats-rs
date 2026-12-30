@@ -1010,7 +1010,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - 图与说明：[S139-jetstream-consumer-validation.md](scenarios/S139-jetstream-consumer-validation.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
 - 验证：1 event 与官方一致（12 个错误 + 9 个成功 + CONSUMER.INFO 投影）；lib 76、WebSocket 104→105、总 543、ref 381/1027（official 378 + raw3）、139 场景/695 图。
 - 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.502.0`（4,439,552 字节）；证据 `artifacts/verification/v0.502.0/native-windows/`。
-- 托管CI：pending。
+- 托管CI：原生 Windows `main` run 52698428106、标签 `v0.502.0` run 52698437081 均 completed successfully（无 WSL/Kiri）。
 - 明确差异：仅 memory stream、raw create、explicit、单账户 $G、单机；max_waiting 仅 pull 7/缺省/0/-3 与 push 5/0/-1；名称仅 subject token 含 *、>、/、\；deliver 仅空 token、$JS.API 保留前缀、cyc.>/cyc.single 循环；replicas 仅 -1/0/1/2；未验证 payload name/durable 与 subject 不一致的语义（上游 API 以 subject 名称覆盖并按 durable 匹配返回 10017/10018/10020，候选仍保留 payload 优先的既有差异）、durable-name 专属资产错误文案在 API 路径的可达性、名称含空白/`.`、stream name 资产/路径校验（10128）、max_waiting 的 update 路径、批量/并发 waiters 交互、max_waiting 与 heartbeat 请求组合、replicas 与 stream num_replicas 关系（10126/10134，单机不可达）、多账户/tier、集群消费者 replicas、interest/workqueue retention 的 replicas 组合；未覆盖 pull 的 delayed NAK/backoff 耗尽、max_deliver 耗尽后 floor/num_redelivered 投影、term/WPI/ACK 与 backoff 交互、并发 NAK/ACK 竞争、file store/重启恢复、pause/inactive、missed heartbeat/重连、priority、动态更新与重载、删除 reset 定时器、集群/leaf/gateway/API 412、mirror/source、域切换、并发；其余 JetStream 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者缺口未完成；`/varz.cpu` 仍 0；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
 ### S138
 
