@@ -107,6 +107,7 @@ sequenceDiagram
 - **8 个错误**（全部 500/10052）：`max_age_negative`（`max age can not be negative`）、`max_age_too_small`（50ms，`max age needs to be >= 100ms`）、`duplicate_negative`（`duplicates window can not be negative`）、`duplicate_gt_max_age`（max_age 1s / duplicate 2s，`duplicates window can not be larger then max age`）、`duplicate_too_small`（50ms，`duplicates window needs to be >= 100ms`）、`delete_marker_negative`（`subject delete marker TTL must not be negative`）、`delete_marker_too_small`（999999999ns，`subject delete marker TTL must be at least 1 second`）、`duplicate_too_small_with_max_age`（max_age 1s / duplicate 50ms，`duplicates window needs to be >= 100ms`）。
 - **9 个 `STREAM.INFO` 投影**（S158A/B/C/D/E/F/G/H/R）验证默认 `duplicate_window`、边界值、标记 TTL 的联动归一化与 `deny_purge` 清除，全部与官方一致。
 - **1 个 normalized event** 与官方 nats-server v2.15.4 全部一致。
+- **托管CI核验**：v0.521.0 原生 Windows `main` run 52846345170、标签 `v0.521.0` run 52846355511 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S158 及全部 565 项测试。
 
 ## 8. 边界
 
