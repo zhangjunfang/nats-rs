@@ -28090,6 +28090,253 @@ async fn consumer_name_and_description_limits_match_reference_nats_server() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+async fn s144_raw_consumer_request(
+    client: &async_nats::Client,
+    subject: &str,
+    config: Value,
+) -> Value {
+    let payload = json!({"stream_name": "S144", "config": config});
+    let response = client
+        .request(subject.to_owned(), Bytes::from(payload.to_string()))
+        .await
+        .expect("official async-nats S144 raw consumer request");
+    let value: Value = serde_json::from_slice(&response.payload)
+        .expect("official async-nats S144 raw consumer response JSON");
+    json!({
+        "type": value["type"],
+        "error": value["error"],
+        "error_present": value.get("error").is_some(),
+    })
+}
+
+async fn s144_consumer_filter_view(
+    client: &async_nats::Client,
+    stream: &str,
+    consumer: &str,
+) -> Value {
+    let response = client
+        .request(
+            format!("$JS.API.CONSUMER.INFO.{stream}.{consumer}"),
+            Bytes::new(),
+        )
+        .await
+        .expect("official async-nats S144 consumer info");
+    let value: Value = serde_json::from_slice(&response.payload)
+        .expect("official async-nats S144 consumer info JSON");
+    json!({
+        "filter_subject": value["config"]["filter_subject"],
+        "filter_subjects": value["config"]["filter_subjects"],
+    })
+}
+
+async fn s144_consumer_subject_filter_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let _ = monitor_port;
+    let client = async_nats::ConnectOptions::new()
+        .name("s144-consumer-subject-filter")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S144 client connects");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let _ = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "S144".to_owned(),
+            subjects: vec!["s144.>".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S144 create stream");
+
+    let mismatch = s144_raw_consumer_request(
+        &client,
+        "$JS.API.CONSUMER.CREATE.S144.MISMATCH.s144.>",
+        json!({
+            "filter_subject": "s144.a",
+            "ack_policy": "explicit",
+        }),
+    )
+    .await;
+    let missing = s144_raw_consumer_request(
+        &client,
+        "$JS.API.CONSUMER.CREATE.S144.MISSING.s144.>",
+        json!({"ack_policy": "explicit"}),
+    )
+    .await;
+    let multiple_list = s144_raw_consumer_request(
+        &client,
+        "$JS.API.CONSUMER.CREATE.S144.MULTI.s144.>",
+        json!({
+            "filter_subjects": ["s144.a", "s144.b"],
+            "ack_policy": "explicit",
+        }),
+    )
+    .await;
+    let single_list = s144_raw_consumer_request(
+        &client,
+        "$JS.API.CONSUMER.CREATE.S144.ONELIST.s144.>",
+        json!({
+            "filter_subjects": ["s144.a"],
+            "ack_policy": "explicit",
+        }),
+    )
+    .await;
+    let matching = s144_raw_consumer_request(
+        &client,
+        "$JS.API.CONSUMER.CREATE.S144.MATCHOK.s144.>",
+        json!({
+            "filter_subject": "s144.>",
+            "ack_policy": "explicit",
+        }),
+    )
+    .await;
+    let matching_view = s144_consumer_filter_view(&client, "S144", "MATCHOK").await;
+
+    vec![json!({
+        "mismatch": mismatch,
+        "missing": missing,
+        "multiple_list": multiple_list,
+        "single_list": single_list,
+        "matching": matching,
+        "matching_view": matching_view,
+    })]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn consumer_subject_filter_api_matches_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-consumer-subject-filter-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S144 consumer subject filter server");
+    let candidate_events = s144_consumer_subject_filter_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    assert_eq!(candidate_events.len(), 1, "S144 event count");
+    let event = &candidate_events[0];
+    for (key, err_code, description) in [
+        (
+            "mismatch",
+            10131,
+            "Consumer create request did not match filtered subject from create subject",
+        ),
+        (
+            "missing",
+            10131,
+            "Consumer create request did not match filtered subject from create subject",
+        ),
+        (
+            "multiple_list",
+            10137,
+            "consumer with multiple subject filters cannot use subject based API",
+        ),
+        (
+            "single_list",
+            10137,
+            "consumer with multiple subject filters cannot use subject based API",
+        ),
+    ] {
+        assert_eq!(
+            event[key]["type"],
+            json!("io.nats.jetstream.api.v1.consumer_create_response"),
+            "{key} type"
+        );
+        assert_eq!(event[key]["error_present"], json!(true), "{key} error");
+        assert_eq!(event[key]["error"]["code"], json!(400), "{key} code");
+        assert_eq!(
+            event[key]["error"]["err_code"],
+            json!(err_code),
+            "{key} err_code"
+        );
+        assert_eq!(
+            event[key]["error"]["description"],
+            json!(description),
+            "{key} description"
+        );
+    }
+    assert_eq!(
+        event["matching"]["error_present"],
+        json!(false),
+        "matching should succeed"
+    );
+    assert_eq!(
+        event["matching_view"],
+        json!({"filter_subject": "s144.>", "filter_subjects": null})
+    );
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S144");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s144_consumer_subject_filter_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate subject-based consumer filter API differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S144 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s80_slow_consumer_log_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let mut events = Vec::new();
     let slow_stream = s68_slow_client(tcp_port, "s80-slow").await;

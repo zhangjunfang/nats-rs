@@ -3,6 +3,15 @@
 验证日期：2026-12-30（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.507.0（JetStream 新式 subject filter API 校验，S144）
+
+- 代码：`js_parse_consumer_config_with_limits` 在 config/pedantic 之后、description 校验之前，当 `subject_filter` 存在时检查：payload `filter_subjects` 数组非空 → 400/10137 `consumer with multiple subject filters cannot use subject based API`；payload `filter_subject`（缺失/空视为 `""`）不等于 `subject_filter` → 400/10131 `Consumer create request did not match filtered subject from create subject`；匹配则继续。
+- 测试：新增 websocket 官方差分 `consumer_subject_filter_api_matches_reference_nats_server`（S144 memory stream S144，raw create）：4 个错误（MISMATCH/MISSING→400/10131、MULTI/ONELIST→400/10137），1 个成功（MATCHOK `filter_subject="s144.>"`）+ CONSUMER.INFO `filter_subject`/`filter_subjects` 投影；1 event 与官方一致。
+- 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s153-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
+- 结果：库单元 78、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 110、main 0；总 **550 passed / 0 failed**；参考差分 **386 passed / 0 failed，1032 normalized events**（official async-nats 383 + raw3，S40–S325、S47–S144）。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.507.0`（4,442,624 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 边界：仅 memory stream、raw create、pull、explicit、单账户 `$G`、单机；未验证空字符串 `filter_subject` 与缺失区别、subject filter 通配组合、与其他错误优先级、更新路径、typed async-nats subject filter API、file store/重启恢复、pause/inactive、heartbeat/重连、priority、动态更新/重载、集群/leaf/gateway/API 412、mirror/source、域切换、并发、多账户/tier、慢消费者；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.506.1（S137 ACK 快照稳定性补丁）
 
 - 代码：生产代码不变；测试稳定性修复 `tests/websocket.rs` 新增 `s137_wait_ok_settled`，在记录 S137 `ok_info` 前以 10s 预算/20ms 间隔轮询 CONSUMER.INFO，直到 `delivered_stream_seq=2`/`delivered_consumer_seq=2`/`ack_floor_stream_seq=2`/`ack_floor_consumer_seq=2`/`num_pending=0`/`num_ack_pending=0`/`num_redelivered=0`；超时返回最后快照供断言。

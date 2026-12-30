@@ -4888,6 +4888,36 @@ fn js_parse_consumer_config_with_limits(
         .get("pedantic")
         .and_then(Value::as_bool)
         .unwrap_or(false);
+    // Upstream consumer API checks when the new-style subject carries an
+    // optional filter token: multiple FilterSubjects are not allowed with that
+    // API, and the payload FilterSubject must equal the subject filter.
+    if let Some(filtered_subject) = subject_filter {
+        if config
+            .get("filter_subjects")
+            .and_then(Value::as_array)
+            .is_some_and(|values| !values.is_empty())
+        {
+            return Err(js_error(
+                kind,
+                400,
+                10137,
+                "consumer with multiple subject filters cannot use subject based API",
+            ));
+        }
+        if config
+            .get("filter_subject")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            != filtered_subject
+        {
+            return Err(js_error(
+                kind,
+                400,
+                10131,
+                "Consumer create request did not match filtered subject from create subject",
+            ));
+        }
+    }
     // Upstream checkConsumerCfg: consumer description is limited to JSMaxDescriptionLen.
     if config
         .get("description")

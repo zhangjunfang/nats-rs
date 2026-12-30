@@ -1,8 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-30（Asia/Shanghai）
-评估基线：`nats-rs v0.506.1`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.507.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.507.0 状态更新：JetStream 新式 subject filter API 校验（S144）
+
+- **实现**：`js_parse_consumer_config_with_limits` 在 config/pedantic 之后、description 校验之前，当 `subject_filter`（新式 subject name 后的 filter token）存在时：payload `filter_subjects` 数组非空 → 400/10137 `consumer with multiple subject filters cannot use subject based API`；payload `filter_subject`（缺失或空视为 `""`）不等于 `subject_filter` → 400/10131 `Consumer create request did not match filtered subject from create subject`；匹配时继续后续校验并保持 INFO `filter_subject` 投影。
+- **验证**：新增 websocket 官方差分 `consumer_subject_filter_api_matches_reference_nats_server`（S144 memory stream S144，raw create）：4 个错误——MISMATCH `filter_subject="s144.a"` 与 subject filter `s144.>` 不等→400/10131、MISSING 无 `filter_subject`→400/10131、MULTI `filter_subjects=["s144.a","s144.b"]`→400/10137、ONELIST `["s144.a"]`→400/10137；1 个成功——MATCHOK `filter_subject="s144.>"`，INFO `filter_subject="s144.>"`/`filter_subjects=null`；1 event 与官方一致。lib 78、WebSocket 110、总 Rust 550、参考差分 386/1032（official async-nats 383 + raw3）、144 场景/720 图。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.507.0`（4,442,624 字节）。
+- **仍未达到 1.0**：仅 memory stream、raw create、pull、explicit、单账户 `$G`、单机；未验证空字符串 `filter_subject` 与缺失的区别、subject filter 含 `>`/`*` 的进一步组合、与 S141 重叠/S143 长度等其他错误的优先级、更新路径、typed async-nats subject filter API、file store/重启恢复、pause/inactive、heartbeat/重连、priority、动态更新/重载、集群/leaf/gateway/API 412、mirror/source、域切换、并发、多账户/tier、慢消费者；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.506.1 补丁：S137 ACK 快照稳定性（CI 测试稳定性）
 

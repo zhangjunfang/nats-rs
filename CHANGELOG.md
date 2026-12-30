@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.507.0] - 2026-12-30
+
+- **JetStream 新式 subject filter API 校验（S144）**：`js_parse_consumer_config_with_limits` 在 config/pedantic 之后、description 校验之前，当 `subject_filter`（`$JS.API.CONSUMER.CREATE.<stream>.<name>.<filter...>` 的 filter token）存在时：payload `filter_subjects` 数组非空 → 400/10137 `consumer with multiple subject filters cannot use subject based API`（即使只有 1 项）；payload `filter_subject`（缺失或空字符串视为 `""`）不等于 `subject_filter` → 400/10131 `Consumer create request did not match filtered subject from create subject`；匹配时继续后续校验并保留 INFO `filter_subject` 投影。
+- **验证**：新增 websocket 官方差分 `consumer_subject_filter_api_matches_reference_nats_server`：官方 async-nats 创建 memory stream `S144`（subjects `s144.>`），raw create subject 携带 filter——4 个错误：MISMATCH `filter_subject="s144.a"` 与 subject filter `s144.>` 不等→400/10131、MISSING 无 `filter_subject`→400/10131、MULTI `filter_subjects=["s144.a","s144.b"]`→400/10137、ONELIST `["s144.a"]`→400/10137；1 个成功：MATCHOK `filter_subject="s144.>"`，INFO `filter_subject="s144.>"`/`filter_subjects=null`；1 event 与官方一致。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.507.0`（4,442,624 字节）；证据 `artifacts/verification/v0.507.0/native-windows/`。
+- **边界**：仅 memory stream、raw create、pull、explicit、单账户 `$G`、单机；未验证空字符串 `filter_subject` 与缺失区别、subject filter 通配组合、与其他错误优先级、更新路径、typed async-nats subject filter API、file store/重启恢复、pause/inactive、heartbeat/重连、priority、动态更新/重载、集群/leaf/gateway/API 412、mirror/source、域切换、并发、多账户/tier、慢消费者；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.506.1] - 2026-12-30
 
 - **S137 ACK 快照稳定性补丁（CI 测试稳定性）**：`tests/websocket.rs` 新增 `s137_wait_ok_settled`，在记录 S137 `ok_info` 前以 10 秒预算、20ms 间隔轮询 `CONSUMER.INFO S137 OK`，直到 `delivered_stream_seq=2`/`delivered_consumer_seq=2`/`ack_floor_stream_seq=2`/`ack_floor_consumer_seq=2`/`num_pending=0`/`num_ack_pending=0`/`num_redelivered=0`；超时返回最后快照供断言。生产代码、差分事件内容与计数不变。
