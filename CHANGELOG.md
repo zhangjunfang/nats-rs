@@ -10,6 +10,8 @@
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.506.1`（4,442,112 字节）；证据 `artifacts/verification/v0.506.1/native-windows/`。
 - **边界**：仅测试稳定性补丁，不改变 S143 及此前能力边界；其余缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
+- **托管CI核验**：v0.506.1 原生 Windows `main` run 52734939181、标签 `v0.506.1` run 52734947978 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过全部 549 项测试。
+
 ## [0.506.0] - 2026-12-30
 
 - **JetStream 消费者名称/描述长度与 durable 资产字符（S143）**：`js_parse_consumer_config_with_limits` 在 config 解析后检查 `description.len() > 4*1024` → 400/10107 `consumer description is too long, maximum allowed is 4096`；在 Direct 守卫与 10132 之前校验有效 consumer name 与 payload `durable_name` 的 `is_valid_asset_name`，分别返回 500/10052 `consumer name can not contain '.', '*', '>', '\\', '/'` 与 `consumer durable name can not contain '.', '*', '>', '\\', '/'`；parse 末尾（对应上游 `addConsumerWithAction`）检查 durable 名称长度 >255 → 400/10102 `consumer name is too long, maximum allowed is 255`。新增 lib 单测 `consumer_durable_asset_chars_use_the_durable_error_message`。
