@@ -5309,7 +5309,7 @@ fn js_parse_consumer_config_with_limits(
     }
     let ack_wait_zero = config
         .get("ack_wait")
-        .and_then(Value::as_u64)
+        .and_then(Value::as_i64)
         .is_none_or(|value| value == 0);
     if ack_wait_zero && matches!(ack_policy.as_str(), "explicit" | "all") {
         config.insert("ack_wait".into(), serde_json::json!(30_000_000_000u64));
@@ -5660,6 +5660,18 @@ fn js_parse_consumer_config_with_limits(
             400,
             10184,
             "consumer backoff needs to be positive",
+        ));
+    }
+    if config
+        .get("ack_wait")
+        .and_then(Value::as_i64)
+        .is_some_and(|value| value < 0)
+    {
+        return Err(js_error(
+            kind,
+            400,
+            10183,
+            "consumer ack wait needs to be positive",
         ));
     }
     if ack_policy == "flow_control" {

@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.509.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.510.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -197,6 +197,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 | S144 消费者新式 subject filter API | 上游 `jetstream_api.go`：`CREATE.<stream>.<name>.<filter>` 的 `tokens[6:]` 为 `filteredSubject`；`filteredSubject != "" && len(req.Config.FilterSubjects) != 0` → 400/10137 `consumer with multiple subject filters cannot use subject based API`；`filteredSubject != "" && req.Config.FilterSubject != filteredSubject` → 400/10131 `Consumer create request did not match filtered subject from create subject` | `js_parse_consumer_config_with_limits` 的 `subject_filter` 分支：payload `filter_subjects` 非空（含单元素）→ 400/10137；payload `filter_subject` 缺失/空/不匹配 → 400/10131；匹配继续并投影 INFO filter_subject |
 | S145 消费者 deliver 通配符与 ack/replay policy 枚举 | 上游 `subjectIsLiteral`：整 token `*`/`>` → `NewJSConsumerDeliverToWildcardsError` 400/10079，先于 `IsValidSubject`/保留前缀 10112 与循环 10081；`AckPolicy.UnmarshalJSON` 只接受 none/all/explicit/flow_control、`ReplayPolicy.UnmarshalJSON` 只接受 instant/original，否则 API `JSInvalidJSONError` 400/10025 `invalid JSON: can not unmarshal "<raw>"` | `js_parse_consumer_config_with_limits` 顶部校验 ack/replay 枚举，非法 → 400/10025 + Go %q 文案；push 分支在 10112/10081 前 `contains_wildcard(deliver_subject)` → 400/10079 |
 | S146 消费者 deliver_policy/priority_policy 枚举解码 | 上游 `DeliverPolicy.UnmarshalJSON`（all/last/new/by_start_sequence/by_start_time/last_per_subject/undefined→all，非法 `can not unmarshal %q`）与 `PriorityPolicy.UnmarshalJSON`（none/overflow/pinned_client/prioritized，非法 `unknown priority policy: %v`）均在 API JSON 解码阶段拒绝 → 400/10025 `invalid JSON: ...` | `js_parse_consumer_config_with_limits` 在 config 解析后按同样枚举校验，非法 → 400/10025（Go 文案）；`undefined` 规范化为 `all`；priority 非法输出 `invalid JSON: unknown priority policy: <raw>` |
+| S147 消费者 ack_wait 负值 | 上游 `setConsumerConfigDefaults`：`AckWait == 0 && (explicit/all)` → 30s，BackOff 非空 → `Backoff[0]`；负数不被覆盖；`checkConsumerCfg` 在 BackOff 负值 10184 后检查 `AckWait < 0` → 400/10183 `consumer ack wait needs to be positive` | `js_parse_consumer_config_with_limits`：`ack_wait_zero` 仅缺失/0；负值保留；在 10184 后检查 `ack_wait < 0` → 400/10183 |
 | S133 Pull consumer backoff 调度与更新配置 | 上游 `checkPending` 对 pull/push 共用 `BackOff[min(rdc,len-1)]`；`updateConfig` 替换 `BackOff` 并校验 `len(BackOff)>MaxDeliver`（10116）；解析负 backoff 10184 | S132 的 `js_pending_effective_delay` 用于 pull pending due（末段封顶）；`js_apply_consumer_update` 复制/清除 `backoff`（此前缺失）；更新请求经 `js_parse_consumer_config` 校验 10184/10116 并归一化 `ack_wait`；新增官方差分 | `tests/websocket.rs` 99 集成（1 event） | 1 event 全一致：PBO config ack_wait=120ms/backoff [120/250/400ms]/max_deliver=-1；fetch 5 次 delivery [1..5]、间隔 ≥100/230/380/380ms；ACK 后 delivered 1/5、floor 1/5、num_pending/num_ack_pending/num_redelivered=0；UPD 创建成功、更新 10116/10116/10184、有效 backoff 更新后 CONSUMER.INFO ack_wait=90ms/backoff 新值/max_deliver=3、无 backoff 更新后 backoff 缺失/ack_wait=30s | **部分对齐**：仅 pull consumer（memory/无过滤/explicit）单消息串行 fetch 的 3 段 backoff 与末段封顶、第 5 次交付后 ACK；未验证并发 pull waiter/批量 fetch 与 backoff 组合、backoff 与 max_deliver 耗尽、delayed NAK/WPI 组合、backoff[0]=0、pedantic、更新时存在 pending 的调度变化、超过 3 段、file store/重启恢复；更新 backoff 复制/清除仅验证空闲消费者（无 pending）的配置投影；未覆盖 pause/inactive/missed heartbeat/重连/priority/动态更新与重载/删除 reset 定时器/集群/leaf/gateway/API 412/多账户/tier/mirror/source/域切换/并发；其他 limits/监控/JetStream 缺口未完成；/varz.cpu 仍 0；不是完整 1:1 |
 | S132 ConsumerConfig backoff 调度与 push_bound | 上游 `setConsumerConfigDefaults`：`BackOff` 非空→`AckWait=BackOff[0]`；`checkConsumerCfg`：负 backoff→10184、`len(BackOff)>MaxDeliver`（MaxDeliver!=-1）→10116；`checkPending` 按 `rdc[seq]` 索引 `BackOff[min(dc,len-1)]`；push consumer 创建时已有兴趣即绑定 `o.active` | `js_parse_consumer_config` 以 backoff[0] 覆盖 ack_wait（0→移除）、负值 10184、长度 10116；`js_consumer_backoff_delays`/`js_pending_effective_delay`；`js_pending_due(pending, now, config, ack_wait)` 按 backoff[min(deliveries-1,len-1)] 用于 push 到期/交付与 pull 重投递判定；`handle_js_api` 创建路径按现有交付兴趣初始化 `push_bound` | `tests/websocket.rs` 98 集成（1 event） | 1 event 全一致：BO config ack_wait=120ms/backoff [120ms,350ms]/max_deliver 4；deliveries [1,2,3]、间隔 ≥100ms/≥300ms；第三次 ACK 后 700ms 无额外交付；final delivered 1/3、floor 1/3、num_pending/num_ack_pending/num_redelivered=0；10184/10116 与 max_deliver=2 成功、ack_wait=30s+backoff 归一化为 500ms | **部分对齐**：仅 push consumer（memory/无过滤/explicit）2 段 backoff 调度、3 次交付后 ACK、AckWait 归一化与 10184/10116 校验；未验证 pull backoff、3 段以上/末段封顶、backoff 与 max_deliver 耗尽、delayed NAK/WPI 组合、backoff[0]=0、pedantic、更新配置 backoff 校验、file store/重启；push_bound 修复仅验证先订阅再创建+ack_wait timer 路径；未覆盖 pause/inactive/missed heartbeat/重连/priority/动态更新与重载/删除 reset 定时器/集群/leaf/gateway/API 412/多账户/tier/mirror/source/域切换/并发；其他 limits/监控/JetStream 缺口未完成；/varz.cpu 仍 0；不是完整 1:1 |
 | S131 WorkQueue consumer 校验（ack/deliver 策略与唯一性） | 上游 `checkConsumerCfg`：push ack none+max_ack_pending>0 → 10082；pull ack none+workqueue → 10084；WorkQueue 块：ack 非 explicit/flow_control → 10098、deliver_policy≠all → 10101、已有消费者时无过滤 → 10099、重叠或既有无过滤消费者 → 10100；更新：无过滤且消费者数>1 → 10099、`!partitionUnique` → 10100 | `handle_js_api` 创建/更新块新增 10082/10084/10098/10101/10099/10100 校验；创建块修正空过滤匹配全部与既有无过滤消费者重叠；更新块新增 10099 与既有无过滤重叠 | `tests/websocket.rs` 97 集成（1 event） | 1 event 全一致：17 个创建/更新场景的错误 code/err_code/description 与 4 个成功场景均与官方一致 | **部分对齐**：仅 WorkQueue stream（memory）、非 Direct/Sourcing、创建与更新校验 10082/10084/10098/10101/10099/10100；未验证 Direct/Sourcing consumer、sourcing consumers、max_consumers 限额、账户/流 consumer limits、rate limit 等其他通用校验、不同 action 组合、pedantic 交互、file store、集群；未覆盖 pause/inactive/missed heartbeat/重连/priority/动态更新与重载/删除 reset 定时器/flow control 窗口/rate limit/sample/集群/leaf/gateway/API 412/多账户/tier/mirror/source/域切换/并发；其他 limits/监控/JetStream 缺口未完成；/varz.cpu 仍 0；不是完整 1:1 |
@@ -1010,6 +1011,15 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 
 
 
+
+### S147
+
+- 上游：`setConsumerConfigDefaults` 仅在 `AckWait == 0 && (AckPolicy == explicit || all)` 时补 30s；BackOff 非空时以 `Backoff[0]` 覆盖 AckWait，负值不会被默认覆盖。`checkConsumerCfg` 在 BackOff 负数（10184）之后、ack flow control 之前检查 `AckWait < 0` → `NewJSConsumerAckWaitNegativeError` 400/10183 `consumer ack wait needs to be positive`。
+- Rust：`js_parse_consumer_config_with_limits` 将 `ack_wait_zero` 从 `as_u64` 改为 `as_i64`，仅缺失/0 走默认（explicit/all 补 30s、其他移除）；负值保留到校验；在 10184 之后检查 `ack_wait < 0` → 400/10183。
+- 图与说明：[S147-jetstream-consumer-ack-wait-negative.md](scenarios/S147-jetstream-consumer-ack-wait-negative.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
+- 验证：1 event 与官方一致（2 个错误 + 1 个成功 + INFO ack_wait 投影：NEG -1 explicit→10183、NEGNONE -5 none→10183、POS 100000000 成功）；lib 78、WebSocket 112→113、总 553、ref 389/1035（official 386 + raw3）、147 场景/735 图。
+- 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.510.0`（4,446,720 字节）；证据 `artifacts/verification/v0.510.0/native-windows/`。
+- 明确差异：仅 memory stream、raw create、pull、单账户 $G、单机；未验证负数与 BackOff/pedantic 组合、flow_control 下负数、极端 i64、缺失/null/字符串类型、更新路径、typed async-nats 客户端、S146 其余 policy 值、S145 空 token/`foo*bar`/数字 policy、S144 subject filter 组合、S143 多字节/update、Direct 合法语义、Sourcing、priority 完整功能、filter 与 stream subjects 包含关系、no_responders、file store/重启恢复、pause/inactive、heartbeat/重连、动态更新/重载、集群/leaf/gateway/API 412、mirror/source、域切换、并发、多账户/tier、慢消费者；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ### S146
 
@@ -1840,9 +1850,9 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - 明确差异：只实现 CLIENT 策略；无 route/leaf/gateway 默认 retry、S70 时 `isSlowConsumer` 恢复日志（后续由 S80 补齐）、TLS 握手写超时短路、account slow stats、stall gate（default CLIENT plain psub 后续由 S75 补齐）、其他 listener 写超时；真实 socket 差分验证 retry 最终零进展关闭，有进展保持连接由确定性单测覆盖；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
 
 |---|---|
-| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.509.0`；`VERSION` 文件同步为 `0.509.0` |
+| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.510.0`；`VERSION` 文件同步为 `0.510.0` |
 | 上游目标版本 | `TARGET_NATS_VERSION="2.15.4"`，`INFO.version="2.15.4"` |
-| Git 标签 | `v0.509.0`（v0.1.0 至 v0.508.1 历史标签保留） |
+| Git 标签 | `v0.510.0`（v0.1.0 至 v0.509.0 历史标签保留） |
 | 变更记录 | [CHANGELOG.md](../CHANGELOG.md) |
 | 文档同步检查 | `scripts/check-version.sh` 校验 Cargo/VERSION/CHANGELOG/文档存在同一版本 |
 | 干净环境证据 | [verification.md](verification.md)；`artifacts/verification/v0.54.0/`；旧版本证据保留于各自版本目录 |
@@ -3223,4 +3233,4 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S76 图表补充（v0.441.0 no_fast_producer_stall）**：新增 [S76 no_fast_producer_stall](scenarios/S76-no-fast-producer-stall.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 75→76、图 375→380；真实新增 websocket 集成 1、lib 单测 1。
 - **S77 图表补充（v0.442.0 Stale Connection 统计）**：新增 [S77 Stale Connection 统计](scenarios/S77-stale-connection-stats.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 76→77、图 380→385；真实新增 websocket 集成 1。
 - **S78 图表补充（v0.443.0 默认等待模式的队列组 stall）**：新增 [S78 默认等待模式的队列组 stall 规划](scenarios/S78-queue-group-stall-planning.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 77→78、图 385→390；真实新增 websocket 集成 1。
-- **当前验证基线**：`nats-rs 0.509.0`；Rust 总 **552 passed / 0 failed**；参考差分 **388 passed / 0 failed，1034 normalized events**（raw3 + official async-nats 385，S40–S325、S47–S146）；146 场景 / 730 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 52754650764 与标签 `v0.509.0` run 52754661774 均成功；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。
+- **当前验证基线**：`nats-rs 0.510.0`；Rust 总 **553 passed / 0 failed**；参考差分 **389 passed / 0 failed，1035 normalized events**（raw3 + official async-nats 386，S40–S325、S47–S147）；147 场景 / 735 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。

@@ -1,0 +1,17 @@
+native Windows; no WSL/Kiri
+date: 2026-12-30 Asia/Shanghai
+rustc: rustc 1.101.0 (4fe83d837 2026-12-22)
+cargo: cargo 1.101.0 (6b5fa4792 2026-12-16)
+official reference: nats-server v2.15.4 Windows exe SHA256 11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29
+candidate: nats-rs v0.510.0 (protocol target 2.15.4)
+official async-nats client: 0.53.0 with server_2_14 feature enabled for typed consumer.reset
+clean runtime TEMP/TMP: F:\DSH-code\.tmp\native-s157-runtime
+test command: NATS_RS_REFERENCE_BIN=... NATS_RS_CANDIDATE_BIN=F:\DSH-code\nats-rs\target\debug\nats-rs.exe cargo test --all-targets --locked -- --test-threads=2
+Rust total: 553 passed / 0 failed (lib78 auth6 core15 governance8 jetstream20 monitoring17 nkey5 ref288 tls3 websocket113 main0)
+reference differential: 389 passed / 0 failed, 1035 normalized events (official async-nats 386 + raw3)
+v0.510.0 scope: JetStream consumer ack_wait negative validation (S147).
+Production implementation: js_parse_consumer_config_with_limits now determines ack_wait_zero from an i64 value instead of u64, so only a missing or zero ack_wait receives the explicit/all 30s default or is removed for other ack policies; a negative value is preserved. After the BackOff negative check (10184) and before the ack flow-control checks, a negative ack_wait returns 400/10183 "consumer ack wait needs to be positive", corresponding to upstream NewJSConsumerAckWaitNegativeError after setConsumerConfigDefaults.
+S147 differential: official async-nats created memory stream S147 (subjects s147.>) and sent raw create requests. 2 error cases: NEG ack_wait=-1 with ack_policy="explicit" returned 400/10183 "consumer ack wait needs to be positive"; NEGNONE ack_wait=-5 with ack_policy="none" returned 400/10183. 1 success case: POS ack_wait=100000000 with ack_policy="explicit" succeeded and CONSUMER.INFO projected ack_wait=100000000. 1 normalized event matched nats-server v2.15.4 exactly.
+S147 boundary: only a memory stream, raw create, pull consumers, single account $G and single-server mode were verified. Negative ack_wait covered only -1 with explicit and -5 with none, plus positive 100000000; negative values combined with BackOff/pedantic, negative under ack_policy=flow_control, extreme i64 values, missing/null/string types, the update path and the typed async-nats client were not verified. S146 policy decoding for other values, S145 empty-token deliver subjects/foo*bar/numeric policies, S144 subject filter combinations, S143 multibyte/update, valid Direct delivery, Sourcing, full priority behavior, filter/stream-subject containment, no_responders, file store/restart recovery, pause/inactive, heartbeat/reconnect, dynamic update/reload, cluster/leaf/gateway, API 412, mirror/source, domain switching, concurrency, multi-account/tier and slow consumers remain uncovered. Other JetStream and P0/Connz/TLS/JWT/operator gaps remain; /varz.cpu is still 0; this is not full nats-server v2.15.4 1:1 and 1.0 is not reached.
+local checks: cargo fmt --all --check passed; cargo clippy --all-targets --locked -- -D warnings passed; cargo build --release --locked passed; release binary nats-rs 0.510.0 size 4446720 bytes
+hosted CI: pending
