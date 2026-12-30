@@ -9,6 +9,8 @@
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.507.0`（4,442,624 字节）；证据 `artifacts/verification/v0.507.0/native-windows/`。
 - **边界**：仅 memory stream、raw create、pull、explicit、单账户 `$G`、单机；未验证空字符串 `filter_subject` 与缺失区别、subject filter 通配组合、与其他错误优先级、更新路径、typed async-nats subject filter API、file store/重启恢复、pause/inactive、heartbeat/重连、priority、动态更新/重载、集群/leaf/gateway/API 412、mirror/source、域切换、并发、多账户/tier、慢消费者；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
+- **托管CI核验**：v0.507.0 原生 Windows `main` run 52740126980、标签 `v0.507.0` run 52740138506 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S144 及全部 550 项测试。
+
 ## [0.506.1] - 2026-12-30
 
 - **S137 ACK 快照稳定性补丁（CI 测试稳定性）**：`tests/websocket.rs` 新增 `s137_wait_ok_settled`，在记录 S137 `ok_info` 前以 10 秒预算、20ms 间隔轮询 `CONSUMER.INFO S137 OK`，直到 `delivered_stream_seq=2`/`delivered_consumer_seq=2`/`ack_floor_stream_seq=2`/`ack_floor_consumer_seq=2`/`num_pending=0`/`num_ack_pending=0`/`num_redelivered=0`；超时返回最后快照供断言。生产代码、差分事件内容与计数不变。

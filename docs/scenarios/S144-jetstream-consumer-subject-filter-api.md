@@ -116,6 +116,7 @@ sequenceDiagram
 - **1 个成功 + CONSUMER.INFO 投影**：
   - `CREATE.S144.MATCHOK.s144.>`、payload `filter_subject="s144.>"` → 成功，INFO `filter_subject="s144.>"`、`filter_subjects=null`。
 - **1 个 normalized event** 与官方 nats-server v2.15.4 全部一致。
+- **托管CI核验**：v0.507.0 原生 Windows `main` run 52740126980、标签 `v0.507.0` run 52740138506 均 completed successfully（无 WSL/Kiri），全部 550 项测试通过。
 
 ## 8. 边界
 
