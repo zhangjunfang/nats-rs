@@ -30163,6 +30163,294 @@ async fn consumer_create_request_non_strict_decode_matches_reference_nats_server
     s151_consumer_create_request_case(false).await;
 }
 
+async fn s152_raw_request(client: &async_nats::Client, subject: &str, payload: &[u8]) -> Value {
+    let response = client
+        .request(subject.to_owned(), Bytes::copy_from_slice(payload))
+        .await
+        .expect("official async-nats S152 raw request");
+    let value: Value = serde_json::from_slice(&response.payload)
+        .expect("official async-nats S152 raw response JSON");
+    json!({
+        "type": value["type"],
+        "error": value["error"],
+        "error_present": value.get("error").is_some(),
+    })
+}
+
+async fn s152_consumer_enum_raw_json_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let _ = monitor_port;
+    let client = async_nats::ConnectOptions::new()
+        .name("s152-consumer-enum-raw-json")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S152 client connects");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let _ = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "S152".to_owned(),
+            subjects: vec!["s152.>".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S152 create stream");
+
+    let probes: [(&str, &str, &[u8]); 28] = [
+        (
+            "ok",
+            "OK",
+            br#"{"stream_name":"S152","config":{"ack_policy":"explicit"}}"#,
+        ),
+        (
+            "action_empty",
+            "ACTEMPTY",
+            br#"{"stream_name":"S152","action":"","config":{"ack_policy":"explicit"}}"#,
+        ),
+        (
+            "action_create",
+            "ACTCREATE",
+            br#"{"stream_name":"S152","action":"create","config":{"ack_policy":"explicit"}}"#,
+        ),
+        (
+            "action_update",
+            "ACTUPDATE",
+            br#"{"stream_name":"S152","action":"update","config":{"ack_policy":"explicit"}}"#,
+        ),
+        (
+            "action_escaped_create",
+            "ACTESC",
+            br#"{"stream_name":"S152","action":"\u0063reate","config":{"ack_policy":"explicit"}}"#,
+        ),
+        (
+            "action_escaped_update",
+            "ACTESCU",
+            br#"{"stream_name":"S152","action":"\u0075pdate","config":{"ack_policy":"explicit"}}"#,
+        ),
+        (
+            "action_escaped_bogus",
+            "ACTESCB",
+            br#"{"stream_name":"S152","action":"bogus\u0021","config":{"ack_policy":"explicit"}}"#,
+        ),
+        (
+            "action_uppercase",
+            "ACTUP",
+            br#"{"stream_name":"S152","action":"Create","config":{"ack_policy":"explicit"}}"#,
+        ),
+        (
+            "action_trailing_space",
+            "ACTSP",
+            br#"{"stream_name":"S152","action":"create ","config":{"ack_policy":"explicit"}}"#,
+        ),
+        (
+            "action_number",
+            "ACTNUM",
+            br#"{"stream_name":"S152","action":1,"config":{"ack_policy":"explicit"}}"#,
+        ),
+        (
+            "action_null",
+            "ACTNUL",
+            br#"{"stream_name":"S152","action":null,"config":{"ack_policy":"explicit"}}"#,
+        ),
+        (
+            "action_bool",
+            "ACTBOOL",
+            br#"{"stream_name":"S152","action":true,"config":{"ack_policy":"explicit"}}"#,
+        ),
+        (
+            "action_array",
+            "ACTARR",
+            br#"{"stream_name":"S152","action":[],"config":{"ack_policy":"explicit"}}"#,
+        ),
+        (
+            "action_object",
+            "ACTOBJ",
+            br#"{"stream_name":"S152","action":{},"config":{"ack_policy":"explicit"}}"#,
+        ),
+        (
+            "ack_none",
+            "ACKNONE",
+            br#"{"stream_name":"S152","config":{"ack_policy":"none"}}"#,
+        ),
+        (
+            "ack_escaped",
+            "ACKESC",
+            br#"{"stream_name":"S152","config":{"ack_policy":"expl\u0069cit"}}"#,
+        ),
+        (
+            "ack_escaped_none",
+            "ACKESCN",
+            br#"{"stream_name":"S152","config":{"ack_policy":"\u006eone"}}"#,
+        ),
+        (
+            "ack_plain_bogus",
+            "ACKBAD",
+            br#"{"stream_name":"S152","config":{"ack_policy":"bogus"}}"#,
+        ),
+        (
+            "ack_uppercase",
+            "ACKUP",
+            br#"{"stream_name":"S152","config":{"ack_policy":"Explicit"}}"#,
+        ),
+        (
+            "ack_null",
+            "ACKNUL",
+            br#"{"stream_name":"S152","config":{"ack_policy":null}}"#,
+        ),
+        (
+            "ack_number",
+            "ACKNUM",
+            br#"{"stream_name":"S152","config":{"ack_policy":1}}"#,
+        ),
+        (
+            "replay_escaped",
+            "REPESC",
+            br#"{"stream_name":"S152","config":{"ack_policy":"explicit","replay_policy":"inst\u0061nt"}}"#,
+        ),
+        (
+            "deliver_escaped",
+            "DELESC",
+            br#"{"stream_name":"S152","config":{"ack_policy":"explicit","deliver_policy":"a\u006cl"}}"#,
+        ),
+        (
+            "deliver_plain_undefined",
+            "DELUNDEF",
+            br#"{"stream_name":"S152","config":{"ack_policy":"explicit","deliver_policy":"undefined"}}"#,
+        ),
+        (
+            "priority_escaped",
+            "PRIESC",
+            br#"{"stream_name":"S152","config":{"ack_policy":"explicit","priority_policy":"pinned_cl\u0069ent"}}"#,
+        ),
+        (
+            "priority_escaped_none",
+            "PRIESCN",
+            br#"{"stream_name":"S152","config":{"ack_policy":"explicit","priority_policy":"\u006eone"}}"#,
+        ),
+        (
+            "priority_plain_bogus",
+            "PRIBAD",
+            br#"{"stream_name":"S152","config":{"ack_policy":"explicit","priority_policy":"bogus"}}"#,
+        ),
+        (
+            "priority_plain_none",
+            "PRINONE",
+            br#"{"stream_name":"S152","config":{"ack_policy":"explicit","priority_policy":"none"}}"#,
+        ),
+    ];
+    let mut event = serde_json::Map::new();
+    for (key, name, payload) in probes {
+        event.insert(
+            key.to_owned(),
+            s152_raw_request(
+                &client,
+                &format!("$JS.API.CONSUMER.CREATE.S152.{name}"),
+                payload,
+            )
+            .await,
+        );
+    }
+    vec![Value::Object(event)]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn consumer_enum_raw_json_matches_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-consumer-enum-raw-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S152 consumer enum raw JSON server");
+    let candidate_events = s152_consumer_enum_raw_json_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    assert_eq!(candidate_events.len(), 1, "S152 event count");
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S152");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s152_consumer_enum_raw_json_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        if let (Some(candidate_event), Some(reference_event)) = (
+            candidate_events.first().and_then(Value::as_object),
+            reference_events.first().and_then(Value::as_object),
+        ) {
+            for (key, candidate_value) in candidate_event {
+                let reference_value = reference_event.get(key);
+                if Some(candidate_value) != reference_value {
+                    eprintln!(
+                        "S152 DIFF {key}: candidate={candidate_value} reference={reference_value:?}"
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate consumer enum raw JSON decoding differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S152 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s80_slow_consumer_log_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let mut events = Vec::new();
     let slow_stream = s68_slow_client(tcp_port, "s80-slow").await;

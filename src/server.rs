@@ -4978,6 +4978,15 @@ fn js_parse_consumer_config_with_limits(
     let Value::Object(mut config) = config_value else {
         unreachable!("config is always an object after CreateConsumerRequest decoding");
     };
+    // Enum values in upstream are decoded by custom UnmarshalJSON methods that
+    // switch on the raw JSON bytes, so escapes such as "\u0063reate" are not
+    // accepted (even though they decode to the same string). Keep the raw
+    // request/config values for enum validation and error text.
+    let raw_request = serde_json::from_slice::<JsOrderedJsonObject>(payload).ok();
+    let raw_config = raw_request.as_ref().and_then(|ordered| {
+        js_ordered_raw_value(&ordered.0, "config")
+            .and_then(|raw| serde_json::from_str::<JsOrderedJsonObject>(raw).ok())
+    });
     if let Some(pedantic) = request.get("pedantic") {
         if !matches!(pedantic, Value::Null | Value::Bool(_)) {
             return Err(js_error(
@@ -4991,20 +5000,42 @@ fn js_parse_consumer_config_with_limits(
             ));
         }
     }
-    // Upstream ConsumerAction.UnmarshalJSON accepts only "", "create" and
-    // "update"; other raw JSON values fail request decoding with 10025.
-    if let Some(action) = request.get("action") {
-        let valid = action
-            .as_str()
-            .is_some_and(|value| matches!(value, "" | "create" | "update"));
-        if !valid {
+    // Upstream ConsumerAction.UnmarshalJSON accepts only the raw JSON values
+    // `""`, `"create"` and `"update"`; every other raw value (including escaped
+    // spellings that decode to one of these strings) fails with 10025.
+    let raw_actions: Vec<&str> = raw_request
+        .as_ref()
+        .map(|ordered| {
+            ordered
+                .0
+                .iter()
+                .filter(|(name, _)| name.eq_ignore_ascii_case("action"))
+                .map(|(_, raw)| raw.get())
+                .collect()
+        })
+        .unwrap_or_default();
+    if let Some(raw) = raw_actions
+        .iter()
+        .find(|raw| !matches!(**raw, r#""""# | r#""create""# | r#""update""#))
+    {
+        return Err(js_error(
+            kind,
+            400,
+            10025,
+            &format!("invalid JSON: unknown consumer action: {raw}"),
+        ));
+    }
+    if raw_actions.is_empty() {
+        if let Some(action) = request.get("action") {
             let raw = serde_json::to_string(action).unwrap_or_default();
-            return Err(js_error(
-                kind,
-                400,
-                10025,
-                &format!("invalid JSON: unknown consumer action: {raw}"),
-            ));
+            if !matches!(raw.as_str(), r#""""# | r#""create""# | r#""update""#) {
+                return Err(js_error(
+                    kind,
+                    400,
+                    10025,
+                    &format!("invalid JSON: unknown consumer action: {raw}"),
+                ));
+            }
         }
     }
     // Upstream AckPolicy/ReplayPolicy have custom JSON unmarshalers that
@@ -5012,28 +5043,34 @@ fn js_parse_consumer_config_with_limits(
     for (field, allowed) in [
         (
             "ack_policy",
-            &["none", "all", "explicit", "flow_control"][..],
+            &[
+                r#""none""#,
+                r#""all""#,
+                r#""explicit""#,
+                r#""flow_control""#,
+            ][..],
         ),
-        ("replay_policy", &["instant", "original"][..]),
+        ("replay_policy", &[r#""instant""#, r#""original""#][..]),
         (
             "deliver_policy",
             &[
-                "all",
-                "last",
-                "new",
-                "by_start_sequence",
-                "by_start_time",
-                "last_per_subject",
-                "undefined",
+                r#""all""#,
+                r#""last""#,
+                r#""new""#,
+                r#""by_start_sequence""#,
+                r#""by_start_time""#,
+                r#""last_per_subject""#,
+                r#""undefined""#,
             ][..],
         ),
     ] {
         if let Some(value) = config.get(field) {
-            let valid = value
-                .as_str()
-                .is_some_and(|candidate| allowed.contains(&candidate));
-            if !valid {
-                let raw = serde_json::to_string(value).unwrap_or_default();
+            let raw = raw_config
+                .as_ref()
+                .and_then(|ordered| js_ordered_raw_value(&ordered.0, field))
+                .map(str::to_owned)
+                .unwrap_or_else(|| serde_json::to_string(value).unwrap_or_default());
+            if !allowed.contains(&raw.as_str()) {
                 let go_quoted = format!("{raw:?}");
                 return Err(js_error(
                     kind,
@@ -5051,11 +5088,16 @@ fn js_parse_consumer_config_with_limits(
     // Upstream PriorityPolicy.UnmarshalJSON rejects unknown values with
     // "unknown priority policy: <raw JSON>" during request decoding.
     if let Some(value) = config.get("priority_policy") {
-        let valid = value.as_str().is_some_and(|candidate| {
-            ["none", "overflow", "pinned_client", "prioritized"].contains(&candidate)
-        });
+        let raw = raw_config
+            .as_ref()
+            .and_then(|ordered| js_ordered_raw_value(&ordered.0, "priority_policy"))
+            .map(str::to_owned)
+            .unwrap_or_else(|| serde_json::to_string(value).unwrap_or_default());
+        let valid = matches!(
+            raw.as_str(),
+            r#""none""# | r#""overflow""# | r#""pinned_client""# | r#""prioritized""#
+        );
         if !valid {
-            let raw = serde_json::to_string(value).unwrap_or_default();
             return Err(js_error(
                 kind,
                 400,
@@ -7090,6 +7132,14 @@ fn js_consumer_create_unknown_field(payload: &[u8]) -> Option<String> {
         }
     }
     None
+}
+
+fn js_ordered_raw_value<'a>(ordered: &'a [(String, Box<RawValue>)], key: &str) -> Option<&'a str> {
+    ordered
+        .iter()
+        .rev()
+        .find(|(name, _)| name.eq_ignore_ascii_case(key))
+        .map(|(_, raw)| raw.get())
 }
 
 fn js_pull_request_heartbeat_too_large(request: &Value) -> bool {

@@ -1,8 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-30（Asia/Shanghai）
-评估基线：`nats-rs v0.514.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.515.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.515.0 状态更新：JetStream 消费者枚举与 action 原始 JSON 字节保真（S152）
+
+- **实现**：`js_parse_consumer_config_with_limits` 通过 `JsOrderedJsonObject` 读取 action 与 config 枚举的原始 RAW JSON 值。`ConsumerAction` 仅接受原始字节 `""`/`"create"`/`"update"`；`AckPolicy`/`ReplayPolicy`/`DeliverPolicy` 按原始字节集合精确匹配（失败 `can not unmarshal %q`，`"undefined"` 仍归一化 all）；`PriorityPolicy` 按原始字节匹配（失败 `unknown priority policy: %v`）。转义合法写法（如 `"expl\u0069cit"`）按上游拒绝，错误文案保留原始反斜杠转义；action update 等后续业务语义不变。
+- **验证**：新增 websocket 官方差分 `consumer_enum_raw_json_matches_reference_nats_server`（S152 memory stream，28 个 raw CREATE 探针）：6 个成功 + 22 个错误（action update 不存在→10149；10 个 action 原始值错误；6 个 ack；1 replay；1 deliver；3 priority），1 event 与官方一致。lib 78、WebSocket 119、总 Rust 559、参考差分 395/1041（official async-nats 392 + raw3）、152 场景/760 图。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.515.0`（4,468,224 字节）。
+- **仍未达到 1.0**：仅 memory stream、单机、单账户 `$G`、raw 新式 CREATE、默认 strict；未验证转义字段名、重复枚举键、多错误优先级/键序、其余合法枚举值创建、非 ASCII 转义、action update 对已存在消费者成功路径、DURABLE.CREATE/旧式、API level 412、typed async-nats、集群；S151 嵌套未知字段/连续 JSON、S150 pin/advisory/signalNewMessages、S149 起始位置选择、S148 其余 action 值等其余 JetStream 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.514.0 状态更新：JetStream 消费者创建请求顶层解码与 stream_name 校验（S151）
 
