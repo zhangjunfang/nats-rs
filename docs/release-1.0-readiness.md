@@ -9,6 +9,7 @@
 - **实现**：`handle_js_api` 新增 `$JS.API.CONSUMER.UNPIN.<stream>.<consumer>`（恰两个 token）分支；新增 `js_parse_consumer_unpin_request` 复刻 Go `json.Unmarshal` 非 strict 语义（空体/语法/顶层与 `group` 类型错误 → 400/10025 Go 原文；`group` 缺失/null/空 → 10025 `invalid JSON: consumer group not specified`；组名不匹配 `^[a-zA-Z0-9/_=-]{1,16}$` → 10162）。按上游顺序校验 stream（404/10059）、consumer（404/10014）、`priority_groups` 未配置（400/10160），成功返回仅含 `type` 的 `consumer_unpin_response`。
 - **验证**：新增 websocket 官方差分 `consumer_unpin_validation_matches_reference_nats_server`（S150 memory stream，raw create durable pull C1：explicit、prioritized、groups [g1]）：17 个 UNPIN 探针为 14 个错误 + 3 个成功（已配置组、忽略未知字段、大小写键 `Group`），1 event 与官方一致。lib 78、WebSocket 116、总 Rust 556、参考差分 392/1038（official async-nats 389 + raw3）、150 场景/750 图。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.513.0`（4,451,840 字节）。
+- **托管CI**：`main` run 52788362532、标签 `v0.513.0` run 52786704719 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
 - **仍未达到 1.0**：仅 memory stream、单机、单账户 `$G`、raw 请求、单个 durable pull consumer；未实现真实 pinned id 解除、unpinned advisory、`signalNewMessages`、overflow/pinned_client 策略、组配置删除、严格 JSON、API level 412、domain API、typed async-nats、集群/leaf/gateway；其余 JetStream 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.512.0 状态更新：JetStream 消费者交付策略起始位置冲突（S149）

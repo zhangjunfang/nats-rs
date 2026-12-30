@@ -9,6 +9,8 @@
 - **本机构建**：原生 Windows（无 WSL/Kiri）fmt/clippy/release 通过，release 二进制 `nats-rs 0.513.0`（4,451,840 字节）；干净全量证据 `artifacts/verification/v0.513.0/native-windows/`。
 - **边界**：仅 memory stream、单机、单账户 `$G`、raw 请求、单个 durable pull consumer；未实现真实 pinned id 解除、unpinned advisory、`signalNewMessages`、overflow/pinned_client 策略、组配置删除、严格 JSON、API level 412、domain API、typed async-nats、集群/leaf/gateway；未覆盖 S149 起始位置选择与交付序列、S148 其余 action 值、S147 ack_wait 组合、其余 JetStream 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
+- **托管CI核验**：v0.513.0 原生 Windows `main` run 52788362532、标签 `v0.513.0` run 52786704719 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S150 及全部 556 项测试。
+
 ## [0.512.0] - 2026-12-30
 
 - **JetStream 消费者交付策略起始位置冲突（S149）**：补齐上游 `checkConsumerCfg` 对交付策略与 `opt_start_seq`/`opt_start_time`/filter 组合冲突的官方差分验证，并修复一处既有文案差异：`DeliverByStartTime` + `opt_start_seq != 0` 时，候选 `js_select_starting_sequence` 的错误文案原为 `... optional start sequence is also set`，修正为与上游 `badStart("by start time", "start sequence")` 逐字符一致的 `consumer delivery policy is deliver by start time, but optional start start sequence is also set`（重复 `start`）。

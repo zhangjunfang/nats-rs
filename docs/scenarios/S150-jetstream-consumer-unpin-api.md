@@ -141,6 +141,7 @@ sequenceDiagram
 - **3 个成功**：已配置 `g1`、带未知字段 `extra`、大小写变体键 `Group`；均返回
   `io.nats.jetstream.api.v1.consumer_unpin_response` 且无 `error`。
 - **1 个 normalized event** 与官方 nats-server v2.15.4 全部一致。
+- **托管CI核验**：v0.513.0 原生 Windows `main` run 52788362532、标签 `v0.513.0` run 52786704719 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S150 及全部 556 项测试。
 
 ## 8. 边界
 
