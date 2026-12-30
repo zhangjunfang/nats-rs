@@ -10,6 +10,7 @@
 - 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s155-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
 - 结果：库单元 78、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 111、main 0；总 **551 passed / 0 failed**；参考差分 **387 passed / 0 failed，1033 normalized events**（official async-nats 384 + raw3，S40–S325、S47–S145）；145 场景/725 图不变。
 - 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.508.1`（4,444,672 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 托管CI核验：`main` run 52749310282、标签 `v0.508.1` run 52749321380 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
 - 边界：仅测试稳定性补丁，不改变 S145 及此前能力边界；其余缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.508.0（JetStream 消费者 deliver 通配符与 ack/replay policy 枚举，S145）

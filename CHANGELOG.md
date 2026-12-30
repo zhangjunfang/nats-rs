@@ -10,6 +10,8 @@
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.508.1`（4,444,672 字节）；证据 `artifacts/verification/v0.508.1/native-windows/`。
 - **边界**：仅测试稳定性补丁，不改变 S145 及此前能力边界；其余缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
+- **托管CI核验**：v0.508.1 原生 Windows `main` run 52749310282、标签 `v0.508.1` run 52749321380 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过全部 551 项测试。
+
 ## [0.508.0] - 2026-12-30
 
 - **JetStream 消费者 deliver 通配符与 ack/replay policy 枚举（S145）**：`js_parse_consumer_config_with_limits` 在 config 解析后校验 `ack_policy ∈ {none, all, explicit, flow_control}`、`replay_policy ∈ {instant, original}`，枚举外值返回 400/10025 `invalid JSON: can not unmarshal` + Go `%q` 形式的原始 JSON 值（例如 `"\"bogus\""`）。push 分支在 10112/10081 之前使用 `contains_wildcard(deliver_subject)`（仅整 token `*`/`>`）→ 400/10079 `consumer deliver subject has wildcards`。
