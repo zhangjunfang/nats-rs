@@ -1,9 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-30（Asia/Shanghai）
-评估基线：`nats-rs v0.521.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.522.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
 
+## v0.522.0 状态更新：JetStream StreamConfig pedantic 模式语义校验（S159）
+
+- **实现**：`js_parse_create` 读取请求 `pedantic`（缺省 false）后再从 config 移除；默认值循环后 5 个 limits 归一化（`0`/`< -1` → -1；`pedantic && < -1` → 400/10157 `pedantic mode: <field> must be set to -1`）；以默认计算前 `duplicate_window_was_zero` 判断 `pedantic && 0<max_age<2m` → 400/10157 `pedantic mode: duplicate window cannot be bigger than max age`；标记 TTL `>=1s` 时 `allow_msg_ttl` 非 true → pedantic 500/10052 `subject delete marker cannot be set if message TTLs are disabled`、`allow_rollup_hdrs` 非 true → pedantic 500/10052 `subject delete marker cannot be set if roll-ups are disabled`；`allow_msg_schedules` 且 rollup 非 true → pedantic 500/10052 `message scheduling cannot be set if roll-ups are disabled`；非 pedantic 保留既有归一化并修复 limits 负值原样存储。
+- **验证**：新增 websocket 官方差分 `stream_config_pedantic_semantics_match_reference_nats_server`（S159，18 个 raw STREAM.CREATE：9 成功 + 9 错误；9 个 STREAM.INFO 投影），1 event 与官方一致。lib 78、WebSocket 126、总 Rust 566、参考差分 402/1048（official async-nats 399 + raw3）、159 场景/795 图。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.522.0`（4,498,944 字节）。
+- **仍未达到 1.0**：仅 memory stream、单机、单账户 `$G`、raw STREAM.CREATE/INFO、默认 strict、lim.Duplicates=0 且无 mirror/sources；未实现/未验证 max_duplicate_window 的 pedantic/limit 文案、mirror/sources 默认 duplicate window、mirror_direct pedantic、UPDATE、多错误首错顺序、非严格、typed async-nats、file/集群；其余缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ## v0.521.0 状态更新：JetStream StreamConfig 时间字段语义校验（S158）
 
 - **实现**：`js_parse_create` 默认值循环后、`deny_purge && allow_rollup` 检查前新增：`max_age<0` → 500/10052 `max age can not be negative`；`max_age!=0 && <100ms` → `max age needs to be >= 100ms`；`duplicate_window<0` → `duplicates window can not be negative`；`max_age!=0 && window>max_age` → `duplicates window can not be larger then max age`；`0<window<100ms` → `duplicates window needs to be >= 100ms`（移除后段重复检查）。`subject_delete_marker_ttl` 改为 `as_i64`：负值 → `subject delete marker TTL must not be negative`；`0<ttl<1s` → `subject delete marker TTL must be at least 1 second`；`>=1s` 保留 `allow_msg_ttl=true`、`allow_rollup_hdrs=true`、`deny_purge=false` 归一化。默认 `duplicate_window=min(max_age,120s)/120s` 经 INFO 验证。

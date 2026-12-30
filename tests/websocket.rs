@@ -31902,6 +31902,207 @@ async fn stream_config_time_semantics_match_reference_nats_server() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+async fn s159_raw_request(client: &async_nats::Client, subject: &str, payload: &[u8]) -> Value {
+    let response = client
+        .request(subject.to_owned(), Bytes::copy_from_slice(payload))
+        .await
+        .expect("official async-nats S159 raw request");
+    let value: Value = serde_json::from_slice(&response.payload)
+        .expect("official async-nats S159 raw response JSON");
+    json!({
+        "type": value["type"],
+        "error": value["error"],
+        "error_present": value.get("error").is_some(),
+    })
+}
+
+async fn s159_stream_info(client: &async_nats::Client, stream: &str) -> Value {
+    let response = client
+        .request(format!("$JS.API.STREAM.INFO.{stream}"), Bytes::new())
+        .await
+        .expect("official async-nats S159 stream info");
+    let value: Value = serde_json::from_slice(&response.payload)
+        .expect("official async-nats S159 stream info JSON");
+    let config = &value["config"];
+    json!({
+        "type": value["type"],
+        "error_present": value.get("error").is_some(),
+        "max_consumers": config["max_consumers"],
+        "max_msgs": config["max_msgs"],
+        "max_bytes": config["max_bytes"],
+        "max_msgs_per_subject": config["max_msgs_per_subject"],
+        "max_msg_size": config["max_msg_size"],
+        "max_age": config["max_age"],
+        "duplicate_window": config["duplicate_window"],
+        "subject_delete_marker_ttl": config["subject_delete_marker_ttl"],
+        "subject_delete_marker_ttl_present": config.get("subject_delete_marker_ttl").is_some(),
+        "allow_msg_ttl": config["allow_msg_ttl"],
+        "allow_rollup_hdrs": config["allow_rollup_hdrs"],
+        "deny_purge": config["deny_purge"],
+        "allow_msg_schedules": config["allow_msg_schedules"],
+        "allow_msg_schedules_present": config.get("allow_msg_schedules").is_some(),
+    })
+}
+
+async fn s159_stream_pedantic_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let _ = monitor_port;
+    let client = async_nats::ConnectOptions::new()
+        .name("s159-stream-config-pedantic")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S159 client connects");
+    let probes: [(&str, &str, &[u8]); 18] = [
+        ("limits_negative_non_pedantic", "S159A", br#"{"name":"S159A","subjects":["s159a.>"],"storage":"memory","max_consumers":-2,"max_msgs":-2,"max_bytes":-2,"max_msgs_per_subject":-2,"max_msg_size":-2}"#),
+        ("schedules_non_pedantic", "S159B", br#"{"name":"S159B","subjects":["s159b.>"],"storage":"memory","allow_msg_schedules":true}"#),
+        ("pedantic_explicit_dup_ok", "S159C", br#"{"name":"S159C","subjects":["s159c.>"],"storage":"memory","pedantic":true,"max_age":1000000000,"duplicate_window":1000000000}"#),
+        ("pedantic_long_max_age_ok", "S159D", br#"{"name":"S159D","subjects":["s159d.>"],"storage":"memory","pedantic":true,"max_age":180000000000}"#),
+        ("pedantic_limits_ok", "S159E", br#"{"name":"S159E","subjects":["s159e.>"],"storage":"memory","pedantic":true,"max_consumers":-1,"max_msgs":0,"max_bytes":0,"max_msgs_per_subject":-1,"max_msg_size":0}"#),
+        ("pedantic_marker_ok", "S159F", br#"{"name":"S159F","subjects":["s159f.>"],"storage":"memory","pedantic":true,"subject_delete_marker_ttl":1000000000,"allow_msg_ttl":true,"allow_rollup_hdrs":true}"#),
+        ("pedantic_schedules_ok", "S159G", br#"{"name":"S159G","subjects":["s159g.>"],"storage":"memory","pedantic":true,"allow_msg_schedules":true,"allow_rollup_hdrs":true}"#),
+        ("pedantic_defaults_ok", "S159H", br#"{"name":"S159H","subjects":["s159h.>"],"storage":"memory","pedantic":true}"#),
+        ("limits_negative_pedantic_false", "S159I", br#"{"name":"S159I","subjects":["s159i.>"],"storage":"memory","pedantic":false,"max_msgs":-2,"max_consumers":-2,"max_bytes":-2,"max_msgs_per_subject":-2,"max_msg_size":-2}"#),
+        ("pedantic_max_msgs_neg", "S159J", br#"{"name":"S159J","subjects":["s159j.>"],"storage":"memory","pedantic":true,"max_msgs":-2}"#),
+        ("pedantic_max_bytes_neg", "S159K", br#"{"name":"S159K","subjects":["s159k.>"],"storage":"memory","pedantic":true,"max_bytes":-2}"#),
+        ("pedantic_max_msg_size_neg", "S159L", br#"{"name":"S159L","subjects":["s159l.>"],"storage":"memory","pedantic":true,"max_msg_size":-2}"#),
+        ("pedantic_max_consumers_neg", "S159M", br#"{"name":"S159M","subjects":["s159m.>"],"storage":"memory","pedantic":true,"max_consumers":-2}"#),
+        ("pedantic_max_msgs_per_subject_neg", "S159N", br#"{"name":"S159N","subjects":["s159n.>"],"storage":"memory","pedantic":true,"max_msgs_per_subject":-2}"#),
+        ("pedantic_dup_default_small_maxage", "S159O", br#"{"name":"S159O","subjects":["s159o.>"],"storage":"memory","pedantic":true,"max_age":1000000000}"#),
+        ("pedantic_marker_no_ttl", "S159P", br#"{"name":"S159P","subjects":["s159p.>"],"storage":"memory","pedantic":true,"subject_delete_marker_ttl":1000000000}"#),
+        ("pedantic_marker_no_rollup", "S159Q", br#"{"name":"S159Q","subjects":["s159q.>"],"storage":"memory","pedantic":true,"subject_delete_marker_ttl":1000000000,"allow_msg_ttl":true}"#),
+        ("pedantic_schedules_no_rollup", "S159R", br#"{"name":"S159R","subjects":["s159r.>"],"storage":"memory","pedantic":true,"allow_msg_schedules":true}"#),
+    ];
+    let mut event = serde_json::Map::new();
+    for (key, stream, payload) in probes {
+        event.insert(
+            key.to_owned(),
+            s159_raw_request(&client, &format!("$JS.API.STREAM.CREATE.{stream}"), payload).await,
+        );
+    }
+    for (key, stream) in [
+        ("info_limits_negative", "S159A"),
+        ("info_schedules_non_pedantic", "S159B"),
+        ("info_explicit_dup", "S159C"),
+        ("info_long_max_age", "S159D"),
+        ("info_pedantic_limits", "S159E"),
+        ("info_marker", "S159F"),
+        ("info_schedules", "S159G"),
+        ("info_defaults", "S159H"),
+        ("info_pedantic_false", "S159I"),
+    ] {
+        event.insert(key.to_owned(), s159_stream_info(&client, stream).await);
+    }
+    vec![Value::Object(event)]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stream_config_pedantic_semantics_match_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-stream-config-pedantic-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S159 stream config pedantic server");
+    let candidate_events = s159_stream_pedantic_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    assert_eq!(candidate_events.len(), 1, "S159 event count");
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S159");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s159_stream_pedantic_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        if let (Some(candidate_event), Some(reference_event)) = (
+            candidate_events.first().and_then(Value::as_object),
+            reference_events.first().and_then(Value::as_object),
+        ) {
+            for (key, candidate_value) in candidate_event {
+                let reference_value = reference_event.get(key);
+                if Some(candidate_value) != reference_value {
+                    let reference_description = reference_value
+                        .and_then(|value| value.get("error"))
+                        .and_then(|error| error.get("description"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("<no error>");
+                    let reference_code = reference_value
+                        .and_then(|value| value.get("error"))
+                        .and_then(|error| error.get("err_code"))
+                        .and_then(Value::as_i64)
+                        .unwrap_or(0);
+                    eprintln!(
+                        "S159 DIFF {key}: reference={reference_code} {reference_description}"
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate stream config pedantic semantics differ from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S159 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s80_slow_consumer_log_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let mut events = Vec::new();
     let slow_stream = s68_slow_client(tcp_port, "s80-slow").await;

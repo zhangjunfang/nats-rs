@@ -3,6 +3,14 @@
 验证日期：2026-12-30（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.522.0（JetStream StreamConfig pedantic 模式语义校验，S159）
+
+- 代码：`js_parse_create` 读取请求 `pedantic`（缺省 false）后移除；默认值循环后 5 个 limits 归一化（0/< -1 → -1，pedantic 且 < -1 → 400/10157 `pedantic mode: <field> must be set to -1`）；默认 duplicate_window 且 0<max_age<2m 的 pedantic 400/10157；标记 TTL/schedules 需自动开启 TTL/rollup 的 pedantic 500/10052 简单文案；非 pedantic 保留归一化。
+- 测试：新增 websocket 官方差分 `stream_config_pedantic_semantics_match_reference_nats_server`（S159，18 个 raw STREAM.CREATE：9 成功 + 9 错误；9 个 STREAM.INFO 投影），1 个 normalized event 与官方一致。
+- 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s171-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
+- 结果：库单元 78、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 126、main 0；总 **566 passed / 0 failed**；参考差分 **402 passed / 0 failed，1048 normalized events**（official async-nats 399 + raw3，S40–S325、S47–S159）。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.522.0`（4,498,944 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 边界：仅 memory stream、单机、单账户 `$G`、raw STREAM.CREATE/INFO、默认 strict、lim.Duplicates=0 且无 mirror/sources；未实现/未验证 max_duplicate_window 的 pedantic/limit 文案、mirror/sources 默认 duplicate window、mirror_direct pedantic、UPDATE、多错误首错顺序、非严格、typed async-nats、file/集群；其余 JetStream 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ## v0.521.0（JetStream StreamConfig 时间字段语义校验，S158）
 
 - 代码：`js_parse_create` 默认值循环后新增 max_age（负值 / 0<max_age<100ms）与 duplicate_window（负值 / 大于 max_age / 0<window<100ms）的 500/10052 校验；`subject_delete_marker_ttl` 改 `as_i64`，负值、<1s 报错，>=1s 保留 allow_msg_ttl=true、allow_rollup_hdrs=true、deny_purge=false 归一化；移除后段重复 duplicate_window<100ms 检查。

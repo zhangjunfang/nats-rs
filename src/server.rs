@@ -4641,6 +4641,10 @@ fn js_parse_create(
             "stream name in subject does not match request",
         ));
     }
+    let pedantic = config
+        .get("pedantic")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     config.remove("pedantic");
     js_validate_stream_create_config_fields(kind, &mut config, raw_request.as_ref())?;
     let subjects: Vec<String> = config
@@ -4683,6 +4687,11 @@ fn js_parse_create(
     } else {
         120_000_000_000
     };
+    let duplicate_window_was_zero = config
+        .get("duplicate_window")
+        .and_then(Value::as_i64)
+        .unwrap_or(0)
+        == 0;
     let defaults = [
         ("retention", serde_json::json!("limits")),
         ("max_consumers", serde_json::json!(-1)),
@@ -4710,12 +4719,42 @@ fn js_parse_create(
     for (key, value) in defaults {
         config.entry(key.to_owned()).or_insert(value);
     }
+    for (field, label) in [
+        ("max_consumers", "max_consumers"),
+        ("max_msgs", "max_msgs"),
+        ("max_bytes", "max_bytes"),
+        ("max_msgs_per_subject", "max_msgs_per_subject"),
+        ("max_msg_size", "max_msg_size"),
+    ] {
+        let Some(limit) = config.get(field).and_then(Value::as_i64) else {
+            continue;
+        };
+        if limit == 0 || limit < -1 {
+            if pedantic && limit < -1 {
+                return Err(js_error(
+                    kind,
+                    400,
+                    10157,
+                    &format!("pedantic mode: {label} must be set to -1"),
+                ));
+            }
+            config.insert(field.to_owned(), serde_json::json!(-1));
+        }
+    }
     let max_age = config.get("max_age").and_then(Value::as_i64).unwrap_or(0);
     if max_age < 0 {
         return Err(js_error(kind, 500, 10052, "max age can not be negative"));
     }
     if max_age != 0 && max_age < 100_000_000 {
         return Err(js_error(kind, 500, 10052, "max age needs to be >= 100ms"));
+    }
+    if pedantic && duplicate_window_was_zero && max_age != 0 && max_age < 120_000_000_000 {
+        return Err(js_error(
+            kind,
+            400,
+            10157,
+            "pedantic mode: duplicate window cannot be bigger than max age",
+        ));
     }
     if let Some(window) = config.get("duplicate_window").and_then(Value::as_i64) {
         if window < 0 {
@@ -4848,8 +4887,26 @@ fn js_parse_create(
                     "subject delete marker TTL must be at least 1 second",
                 ));
             }
-            config.insert("allow_msg_ttl".to_owned(), serde_json::json!(true));
+            if config.get("allow_msg_ttl").and_then(Value::as_bool) != Some(true) {
+                if pedantic {
+                    return Err(js_error(
+                        kind,
+                        500,
+                        10052,
+                        "subject delete marker cannot be set if message TTLs are disabled",
+                    ));
+                }
+                config.insert("allow_msg_ttl".to_owned(), serde_json::json!(true));
+            }
             if config.get("allow_rollup_hdrs").and_then(Value::as_bool) != Some(true) {
+                if pedantic {
+                    return Err(js_error(
+                        kind,
+                        500,
+                        10052,
+                        "subject delete marker cannot be set if roll-ups are disabled",
+                    ));
+                }
                 config.insert("allow_rollup_hdrs".to_owned(), serde_json::json!(true));
                 config.insert("deny_purge".to_owned(), serde_json::json!(false));
             }
@@ -4895,6 +4952,14 @@ fn js_parse_create(
             ));
         }
         if config.get("allow_rollup_hdrs").and_then(Value::as_bool) != Some(true) {
+            if pedantic {
+                return Err(js_error(
+                    kind,
+                    500,
+                    10052,
+                    "message scheduling cannot be set if roll-ups are disabled",
+                ));
+            }
             config.insert("allow_rollup_hdrs".to_owned(), serde_json::json!(true));
             config.insert("deny_purge".to_owned(), serde_json::json!(false));
         }
