@@ -9,6 +9,7 @@
 - **实现**：`js_select_starting_sequence` 在 `DeliverByStartTime` + `opt_start_seq != 0` 时，错误文案修正为与上游一致：`consumer delivery policy is deliver by start time, but optional start start sequence is also set`（上游 `badStart("by start time", "start sequence")` 的重复 `start`）。其余 10094 分支沿用既有实现。
 - **验证**：新增 websocket 官方差分 `consumer_delivery_policy_start_conflicts_match_reference_nats_server`（S149 memory stream S149，raw create 17 个请求）：13 个 400/10094 错误（all/last/new + opt_start_seq/opt_start_time；by_start_sequence 缺 seq 与带 time；by_start_time 缺 time 与带 seq；last_per_subject + seq/time/缺 filter）与 4 个成功（all_ok、byseq_ok opt_start_seq=1、bytime_ok opt_start_time=2026-01-01T00:00:00Z、lastper_ok filter_subject=s149.>），1 event 与官方一致。lib 78、WebSocket 115、总 Rust 555、参考差分 391/1037（official async-nats 388 + raw3）、149 场景/745 图。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.512.0`（4,447,744 字节）。
+- **托管CI**：`main` run 52778643455、标签 `v0.512.0` run 52778657006 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
 - **仍未达到 1.0**：仅 memory stream、raw create、ephemeral pull consumer、explicit、单账户 `$G`、单机；仅验证 `opt_start_seq=1`、固定 RFC3339 时间、`filter_subject` 单值/空；未验证 `opt_start_seq=0`/负数、空/非法时间、`filter_subjects` 数组下 `last_per_subject`、start 超出 stream 范围、update 路径组合、typed async-nats、workqueue/interest retention；其余 JetStream 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.511.0 状态更新：JetStream 消费者 API action 语义（S148）

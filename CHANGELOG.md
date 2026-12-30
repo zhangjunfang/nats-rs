@@ -9,6 +9,8 @@
 - **本机构建**：原生 Windows（无 WSL/Kiri）fmt/clippy/release 通过，release 二进制 `nats-rs 0.512.0`（4,447,744 字节）；干净全量证据 `artifacts/verification/v0.512.0/native-windows/`。
 - **边界**：仅 memory stream、raw create、ephemeral pull consumer、explicit、单账户 `$G`、单机；仅验证 `opt_start_seq=1`、固定 RFC3339 时间、`filter_subject` 单值/空；未验证 `opt_start_seq=0`/负数、空/非法时间、`filter_subjects` 数组下 `last_per_subject`、start 超出 stream 范围、update 路径组合、typed async-nats、workqueue/interest retention、file store/重启恢复、pause/inactive、heartbeat/重连、动态更新/重载、集群/leaf/gateway/API 412、mirror/source、域切换、并发、多账户/tier、慢消费者；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
+- **托管CI核验**：v0.512.0 原生 Windows `main` run 52778643455、标签 `v0.512.0` run 52778657006 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S149 及全部 555 项测试。
+
 ## [0.511.0] - 2026-12-30
 
 - **JetStream 消费者 API action 语义（S148）**：`js_parse_consumer_config_with_limits` 顶部校验请求 `action` ∈ {"", "create", "update"}，非法 → 400/10025 `invalid JSON: unknown consumer action: <raw JSON>`。`handle_js_api` 以 `update_action = action.is_empty() || action == "update"` 统一 create_or_update/update 分支；UPDATE 未找到消费者 → 400/10149 `consumer does not exist`；通用 existing 分支在 action=create 且 `existing.config != config` → 400/10148 `consumer already exists`，同配置成功；缺省 action 对已存在消费者执行更新。

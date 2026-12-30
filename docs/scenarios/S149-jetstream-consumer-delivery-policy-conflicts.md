@@ -127,6 +127,7 @@ sequenceDiagram
 - **13 个错误**（均 400/10094）：all/last/new 的 seq 与 time 共 6 例；by_start_sequence 缺 seq、带 time 2 例；by_start_time 缺 time、带 seq 2 例（带 seq 文案为重复 `start start`）；last_per_subject 的 seq、time、缺 filter 3 例。
 - **4 个成功**：`all_ok`（默认 all）、`byseq_ok`（by_start_sequence + opt_start_seq=1）、`bytime_ok`（by_start_time + opt_start_time=2026-01-01T00:00:00Z）、`lastper_ok`（last_per_subject + filter_subject="s149.>"）。
 - **1 个 normalized event** 与官方 nats-server v2.15.4 全部一致。
+- **托管CI核验**：v0.512.0 原生 Windows `main` run 52778643455、标签 `v0.512.0` run 52778657006 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S149 及全部 555 项测试。
 
 ## 8. 边界
 
