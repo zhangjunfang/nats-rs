@@ -108,6 +108,7 @@ sequenceDiagram
 - **1 个成功 + CONSUMER.INFO 投影**：
   - `CREATE.S147.POS`、`ack_wait=100000000`、`ack_policy="explicit"` → 成功，INFO `ack_wait=100000000`。
 - **1 个 normalized event** 与官方 nats-server v2.15.4 全部一致。
+- **托管CI核验**：v0.510.0 原生 Windows `main` run 52761005300、标签 `v0.510.0` run 52761016697 均 completed successfully（无 WSL/Kiri），全部 553 项测试通过。
 
 ## 8. 边界
 

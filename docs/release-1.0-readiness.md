@@ -9,6 +9,7 @@
 - **实现**：`js_parse_consumer_config_with_limits` 将 `ack_wait_zero` 由 `as_u64` 改为 `as_i64`，仅缺失/0 走默认（explicit/all 补 30s、其他移除）；负值保留。在 BackOff 负值（10184）之后、ack flow_control 之前检查 `ack_wait < 0` → 400/10183 `consumer ack wait needs to be positive`（上游 `NewJSConsumerAckWaitNegativeError`，在 `setConsumerConfigDefaults` 之后）。
 - **验证**：新增 websocket 官方差分 `consumer_ack_wait_negative_validation_matches_reference_nats_server`（S147 memory stream S147，raw create）：2 个错误——NEG `ack_wait=-1` + `ack_policy="explicit"`→400/10183、NEGNONE `ack_wait=-5` + `ack_policy="none"`→400/10183；1 个成功——POS `ack_wait=100000000`，INFO `ack_wait=100000000`；1 event 与官方一致。lib 78、WebSocket 113、总 Rust 553、参考差分 389/1035（official async-nats 386 + raw3）、147 场景/735 图。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.510.0`（4,446,720 字节）。
+- **托管CI**：`main` run 52761005300、标签 `v0.510.0` run 52761016697 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
 - **仍未达到 1.0**：仅 memory stream、raw create、pull、单账户 `$G`、单机；未验证负数与 BackOff/pedantic 的组合（覆盖后优先级）、`ack_policy=flow_control` 下负数、`ack_wait` 极端 i64、缺失/null/字符串类型、更新路径、typed async-nats 客户端、S146 policy 解码其余值、S145 空 token/`foo*bar`/数字 policy、S144 subject filter 组合、S143 多字节/update、Direct 合法语义、Sourcing、priority 完整功能、filter 与 stream subjects 包含关系、no_responders、file store/重启恢复、pause/inactive、heartbeat/重连、动态更新/重载、集群/leaf/gateway/API 412、mirror/source、域切换、并发、多账户/tier、慢消费者；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.509.0 状态更新：JetStream 消费者 deliver_policy/priority_policy 枚举解码（S146）

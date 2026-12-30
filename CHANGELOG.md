@@ -9,6 +9,8 @@
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.510.0`（4,446,720 字节）；证据 `artifacts/verification/v0.510.0/native-windows/`。
 - **边界**：仅 memory stream、raw create、pull、单账户 `$G`、单机；未验证负数与 BackOff/pedantic 组合、flow_control 下负数、极端 i64、缺失/null/字符串类型、更新路径、typed async-nats 客户端、S146 其余 policy 值、S145 空 token/`foo*bar`/数字 policy、S144 subject filter 组合、S143 多字节/update、Direct 合法语义、Sourcing、priority 完整功能、filter 与 stream subjects 包含关系、no_responders、file store/重启恢复、pause/inactive、heartbeat/重连、动态更新/重载、集群/leaf/gateway/API 412、mirror/source、域切换、并发、多账户/tier、慢消费者；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
+- **托管CI核验**：v0.510.0 原生 Windows `main` run 52761005300、标签 `v0.510.0` run 52761016697 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S147 及全部 553 项测试。
+
 ## [0.509.0] - 2026-12-30
 
 - **JetStream 消费者 deliver_policy/priority_policy 枚举解码（S146）**：`js_parse_consumer_config_with_limits` 在 config 解析后把 `deliver_policy` 并入枚举检查（`all`/`last`/`new`/`by_start_sequence`/`by_start_time`/`last_per_subject`/`undefined`），非法 → 400/10025 `invalid JSON: can not unmarshal` + Go `%q` 原始 JSON 值；`undefined` 规范化为 `all`。随后校验 `priority_policy` ∈ {none, overflow, pinned_client, prioritized}，非法 → 400/10025 `invalid JSON: unknown priority policy: <raw JSON>`。
