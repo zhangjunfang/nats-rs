@@ -1008,7 +1008,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - 图与说明：[S138-jetstream-consumer-limits.md](scenarios/S138-jetstream-consumer-limits.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
 - 验证：1 event 与官方一致（12 个错误响应与 13 个成功 + CONSUMER.INFO 投影）；lib 76、WebSocket 103→104、总 542、ref 380/1026（official 377 + raw3）、138 场景/690 图。
 - 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.501.0`（4,437,504 字节）；证据 `artifacts/verification/v0.501.0/native-windows/`。
-- 托管CI：pending。
+- 托管CI：原生 Windows `main` run 52689295478、标签 `v0.501.0` run 52689304358 均 completed successfully（无 WSL/Kiri）。
 - 明确差异：仅 memory stream、raw 创建、explicit、durable push 与无过滤 pull、单账户 $G、server limits 仅 max_request_batch/max_ack_pending、stream consumer_limits 仅 max_ack_pending/inactive_threshold（固定 7/2s）；未验证更新路径 limits 默认/校验、account 级 max_ack_pending、server max_ack_pending>1000 时默认保持 1000、官方差分的 ack none 零省略投影、max_batch/max_bytes 超过 account 限制、default_max_consumers 与 limits 组合、stream 更新 consumer_limits 后既有消费者重算、临时消费者 stream 限制缺失时 5s、max_expires 为 0/负数、max_expires 与 max_batch 同时越界优先级、max_ack_pending 与 inactive_threshold 同时越界、max_batch 负值（10114，归一化后不可达）、运行时 409 交互（S137 已覆盖固定 consumer 限制）、server limits 为 0 时无 pedantic 默认检查、多账户/tier；未覆盖 pull 的 delayed NAK/backoff 耗尽、max_deliver 耗尽后 floor/num_redelivered 投影、term/WPI/ACK 与 backoff 交互、并发 NAK/ACK 竞争、file store/重启恢复、pause/inactive、missed heartbeat/重连、priority、动态更新与重载、删除 reset 定时器、集群/leaf/gateway/API 412、mirror/source、域切换、并发；其余 JetStream 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者缺口未完成；`/varz.cpu` 仍 0；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
 ### v0.500.1（参考差分进程就绪等待稳定性补丁）
 

@@ -175,6 +175,7 @@ sequenceDiagram
 - 错误响应断言 type=`consumer_create_response`、code=400、逐字段 err_code 与
   description；成功响应 `error_present=false`；**1 个 normalized event** 与官方
   nats-server v2.15.4 全部一致。
+- **托管CI核验**：原生 Windows `main` run 52689295478、标签 `v0.501.0` run 52689304358 均 `completed successfully`（无 WSL/Kiri）。
 
 ## 7. 边界
 
