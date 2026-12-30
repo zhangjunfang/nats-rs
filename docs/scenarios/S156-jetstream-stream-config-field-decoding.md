@@ -134,6 +134,7 @@ sequenceDiagram
 - 3 个 `STREAM.INFO` 投影（`S156DN`、`S156CS`、`S156PE`）验证默认值与归一化结果：
   `discard=new`、`compression=s2`、`persist_mode` 省略，以及 subjects/retention/storage/compression。
 - **1 个 normalized event** 与官方 nats-server v2.15.4 全部一致。
+- **托管CI核验**：v0.519.0 原生 Windows `main` run 52834881712、标签 `v0.519.0` run 52834893618 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S156 及全部 563 项测试。
 
 ## 8. 边界
 

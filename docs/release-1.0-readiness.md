@@ -9,6 +9,7 @@
 - **实现**：新增 `js_validate_stream_create_config_fields`（在 S155 name/pedantic 校验后、既有 subjects/storage 逻辑前）：`subjects` 非数组 → 10025 `Go struct field StreamConfigRequest.subjects of type []string`，元素非字符串 → `StreamConfigRequest.subjects.<index> of type string`；`retention` RAW 精确匹配 limits/interest/workqueue、`storage` RAW 精确匹配 file/memory（改用上游 10025 `can not unmarshal %q`，移除旧自定义 10003）、`persist_mode` RAW 匹配 default/async/空串（default/空从 config 移除，INFO 省略）；`discard` RAW 转小写匹配 old/new 并归一化 config 为小写；`compression` 先字符串 decode（转义接受），未知算法 `invalid JSON: unknown compression algorithm`，非字符串 Go string 类型错误。
 - **验证**：新增 websocket 官方差分 `stream_config_field_decoding_matches_reference_nats_server`（S156，28 个 raw STREAM.CREATE + 3 个 STREAM.INFO：8 成功 + 20 错误），1 event 与官方一致。lib 78、WebSocket 123、总 Rust 563、参考差分 399/1045（official async-nats 396 + raw3）、156 场景/780 图。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.519.0`（4,488,704 字节）。
+- **托管CI**：`main` run 52834881712、标签 `v0.519.0` run 52834893618 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
 - **仍未达到 1.0**：仅 memory stream、单机、单账户 `$G`、raw STREAM.CREATE/INFO、默认 strict；未验证 subjects 缺失/null/空数组默认（subjects=name）、数组 null 元素、mirror/sources 规则、重复/非法/重叠 subject、枚举 null、compression:null、非 ASCII 大小写、其余字段类型矩阵、嵌套结构、UPDATE、非严格、typed async-nats、file/集群；其余缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.518.0 状态更新：JetStream STREAM.CREATE 请求顶层解码与 name 校验（S155）
