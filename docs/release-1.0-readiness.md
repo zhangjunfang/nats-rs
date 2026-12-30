@@ -1,8 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-30（Asia/Shanghai）
-评估基线：`nats-rs v0.516.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.517.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.517.0 状态更新：JetStream RFC3339 时间字段解码（S154）
+
+- **实现**：新增 `js_go_rfc3339_parse_error` 复刻 Go `time.ParseError`（固定 layout `2006-01-02T15:04:05Z07:00`）：逐 token、小数秒（. 或 ,）、Z/±hh:mm 时区、月/日/时/分/秒范围、尾随文本；接入 `ConsumerConfig.opt_start_time`/`pause_until` 的 RAW 类型预校验（S153 `js_validate_consumer_config_types`）、`CONSUMER.PAUSE` 请求解析与 `STREAM.MSG.GET.start_time` 字段。非法字符串无论 deliver_policy 均在解码阶段返回 400/10025 `invalid JSON: parsing time ...`；修复候选仅在 by_start_time 返回 400/10003 及 PAUSE/MSG.GET 使用短文案的问题。
+- **验证**：新增 websocket 官方差分 `consumer_time_field_errors_match_reference_nats_server`（S154 memory stream，34 探针：28 个 CONSUMER.CREATE、4 个 CONSUMER.PAUSE、2 个 STREAM.MSG.GET）：非法时间 26 个、成功 8 个（含合法小数秒、偏移、零时间、null+all），1 event 与官方一致。lib 78、WebSocket 121、总 Rust 561、参考差分 397/1043（official async-nats 394 + raw3）、154 场景/770 图。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.517.0`（4,479,488 字节）。
+- **仍未达到 1.0**：仅 memory stream、单机、单账户 `$G`、raw 请求、默认 strict、上述字段；未验证 `DIRECT.GET` 的 start_time、其他 API 时间字段、逗号小数分隔、负偏移、闰秒、极端年份、多错误首错顺序、含引号/反斜杠值、typed async-nats、update、集群；其余缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.516.0 状态更新：JetStream 消费者配置字段类型解码（S153）
 

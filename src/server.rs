@@ -7152,6 +7152,151 @@ fn js_ordered_raw_value<'a>(ordered: &'a [(String, Box<RawValue>)], key: &str) -
         .map(|(_, raw)| raw.get())
 }
 
+fn js_go_time_quote(value: &str) -> String {
+    let mut quoted = String::with_capacity(value.len() + 2);
+    quoted.push('"');
+    for ch in value.chars() {
+        if ch == '"' || ch == '\\' {
+            quoted.push('\\');
+        }
+        quoted.push(ch);
+    }
+    quoted.push('"');
+    quoted
+}
+
+fn js_days_in_month(year: i64, month: i64) -> i64 {
+    match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if (year % 4 == 0 && year % 100 != 0) || year % 400 == 0 => 29,
+        2 => 28,
+        _ => 0,
+    }
+}
+
+fn js_go_rfc3339_parse_error(value: &str) -> Option<String> {
+    const LAYOUT: &str = "2006-01-02T15:04:05Z07:00";
+    let bytes = value.as_bytes();
+    let cannot = |index: usize, layout: &str| -> String {
+        let remainder = value.get(index..).unwrap_or("");
+        format!(
+            "parsing time {} as {}: cannot parse {} as {}",
+            js_go_time_quote(value),
+            js_go_time_quote(LAYOUT),
+            js_go_time_quote(remainder),
+            js_go_time_quote(layout)
+        )
+    };
+    let message = |message: &str| -> String {
+        format!("parsing time {}: {}", js_go_time_quote(value), message)
+    };
+    let mut index = 0usize;
+    let take_digits = |index: &mut usize, count: usize| -> bool {
+        let end = *index + count;
+        if end > bytes.len() || !bytes[*index..end].iter().all(|byte| byte.is_ascii_digit()) {
+            return false;
+        }
+        *index = end;
+        true
+    };
+    let year_start = index;
+    if !take_digits(&mut index, 4) {
+        return Some(cannot(index, "2006"));
+    }
+    let year = value[year_start..index].parse::<i64>().unwrap_or(0);
+    for (separator, next_layout, width) in [(b'-', "01", 2usize), (b'-', "02", 2usize)] {
+        if bytes.get(index) != Some(&separator) {
+            return Some(cannot(index, &(separator as char).to_string()));
+        }
+        index += 1;
+        if !take_digits(&mut index, width) {
+            return Some(cannot(index, next_layout));
+        }
+    }
+    // The two loop iterations above consumed month and day in order; re-read
+    // them from the fixed positions for range validation.
+    let month_start = 5usize;
+    let day_start = 8usize;
+    let month = value[month_start..month_start + 2]
+        .parse::<i64>()
+        .unwrap_or(0);
+    let day = value[day_start..day_start + 2].parse::<i64>().unwrap_or(0);
+    if bytes.get(index) != Some(&b'T') {
+        return Some(cannot(index, "T"));
+    }
+    index += 1;
+    let hour_start = index;
+    if !take_digits(&mut index, 2) {
+        return Some(cannot(index, "15"));
+    }
+    let hour = value[hour_start..index].parse::<i64>().unwrap_or(0);
+    if bytes.get(index) != Some(&b':') {
+        return Some(cannot(index, ":"));
+    }
+    index += 1;
+    let minute_start = index;
+    if !take_digits(&mut index, 2) {
+        return Some(cannot(index, "04"));
+    }
+    let minute = value[minute_start..index].parse::<i64>().unwrap_or(0);
+    if bytes.get(index) != Some(&b':') {
+        return Some(cannot(index, ":"));
+    }
+    index += 1;
+    let second_start = index;
+    if !take_digits(&mut index, 2) {
+        return Some(cannot(index, "05"));
+    }
+    let second = value[second_start..index].parse::<i64>().unwrap_or(0);
+    if matches!(bytes.get(index).copied(), Some(b'.' | b','))
+        && bytes.get(index + 1).is_some_and(u8::is_ascii_digit)
+    {
+        index += 1;
+        while bytes.get(index).is_some_and(u8::is_ascii_digit) {
+            index += 1;
+        }
+    }
+    let zone_start = index;
+    match bytes.get(index).copied() {
+        Some(b'Z') => index += 1,
+        Some(b'+' | b'-') => {
+            index += 1;
+            if !take_digits(&mut index, 2) || bytes.get(index) != Some(&b':') {
+                return Some(cannot(zone_start, "Z07:00"));
+            }
+            index += 1;
+            if !take_digits(&mut index, 2) {
+                return Some(cannot(zone_start, "Z07:00"));
+            }
+        }
+        _ => return Some(cannot(index, "Z07:00")),
+    }
+    if !(1..=12).contains(&month) {
+        return Some(message("month out of range"));
+    }
+    if day < 1 || day > js_days_in_month(year, month) {
+        return Some(message("day out of range"));
+    }
+    if hour > 23 {
+        return Some(message("hour out of range"));
+    }
+    if minute > 59 {
+        return Some(message("minute out of range"));
+    }
+    if second > 59 {
+        return Some(message("second out of range"));
+    }
+    if index < bytes.len() {
+        let remainder = value.get(index..).unwrap_or("");
+        return Some(message(&format!(
+            "extra text: {}",
+            js_go_time_quote(remainder)
+        )));
+    }
+    None
+}
+
 fn js_validate_consumer_config_types(config: &JsOrderedJsonObject) -> Option<String> {
     for (key, raw) in &config.0 {
         let name = key.to_ascii_lowercase();
@@ -7205,7 +7350,11 @@ fn js_validate_consumer_config_types(config: &JsOrderedJsonObject) -> Option<Str
                 }
             }
             "opt_start_time" | "pause_until" => {
-                if !value.is_string() {
+                if let Value::String(text) = &value {
+                    if let Some(error) = js_go_rfc3339_parse_error(text) {
+                        return Some(error);
+                    }
+                } else {
                     return Some(scalar("time.Time", false));
                 }
             }
@@ -12321,6 +12470,9 @@ fn js_msg_get_time_field(
         Some(Value::String(value)) => value.clone(),
         Some(other) => return Err(js_msg_get_type_error(other, field, "time.Time")),
     };
+    if let Some(error) = js_go_rfc3339_parse_error(&value) {
+        return Err((400, 10025, format!("invalid JSON: {error}")));
+    }
     if time::OffsetDateTime::parse(&value, &time::format_description::well_known::Rfc3339).is_err()
     {
         return Err((
@@ -12893,6 +13045,9 @@ fn js_parse_consumer_pause_request(
     match pause_until {
         None | Some(Value::Null) => Ok(None),
         Some(Value::String(value)) => {
+            if let Some(error) = js_go_rfc3339_parse_error(value) {
+                return Err((400, 10025, format!("invalid JSON: {error}")));
+            }
             time::OffsetDateTime::parse(value, &time::format_description::well_known::Rfc3339)
                 .map(Some)
                 .map_err(|_| {

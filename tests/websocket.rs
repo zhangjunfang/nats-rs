@@ -30652,6 +30652,305 @@ async fn consumer_config_type_errors_match_reference_nats_server() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+async fn s154_raw_request(client: &async_nats::Client, subject: &str, payload: &[u8]) -> Value {
+    let response = client
+        .request(subject.to_owned(), Bytes::copy_from_slice(payload))
+        .await
+        .expect("official async-nats S154 raw request");
+    let value: Value = serde_json::from_slice(&response.payload)
+        .expect("official async-nats S154 raw response JSON");
+    json!({
+        "type": value["type"],
+        "error": value["error"],
+        "error_present": value.get("error").is_some(),
+    })
+}
+
+async fn s154_consumer_time_field_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let _ = monitor_port;
+    let client = async_nats::ConnectOptions::new()
+        .name("s154-consumer-time-fields")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S154 client connects");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let _ = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "S154".to_owned(),
+            subjects: vec!["s154.>".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S154 create stream");
+
+    let probes: [(&str, &str); 28] = [
+        (
+            "opt_all_bad",
+            r#""ack_policy":"explicit","opt_start_time":"bad""#,
+        ),
+        (
+            "opt_bytime_bad",
+            r#""ack_policy":"explicit","deliver_policy":"by_start_time","opt_start_time":"bad""#,
+        ),
+        (
+            "opt_all_empty",
+            r#""ack_policy":"explicit","opt_start_time":"""#,
+        ),
+        (
+            "opt_bytime_empty",
+            r#""ack_policy":"explicit","deliver_policy":"by_start_time","opt_start_time":"""#,
+        ),
+        (
+            "opt_nozone_all",
+            r#""ack_policy":"explicit","opt_start_time":"2026-01-01T00:00:00""#,
+        ),
+        (
+            "opt_nozone_bytime",
+            r#""ack_policy":"explicit","deliver_policy":"by_start_time","opt_start_time":"2026-01-01T00:00:00""#,
+        ),
+        (
+            "opt_lowercase_t",
+            r#""ack_policy":"explicit","deliver_policy":"by_start_time","opt_start_time":"2026-01-01t00:00:00Z""#,
+        ),
+        (
+            "opt_lowercase_z",
+            r#""ack_policy":"explicit","deliver_policy":"by_start_time","opt_start_time":"2026-01-01T00:00:00z""#,
+        ),
+        (
+            "opt_date_only",
+            r#""ack_policy":"explicit","deliver_policy":"by_start_time","opt_start_time":"2026-01-01""#,
+        ),
+        (
+            "opt_trailing",
+            r#""ack_policy":"explicit","deliver_policy":"by_start_time","opt_start_time":"2026-01-01T00:00:00Zx""#,
+        ),
+        (
+            "opt_bad_month",
+            r#""ack_policy":"explicit","deliver_policy":"by_start_time","opt_start_time":"2026-13-01T00:00:00Z""#,
+        ),
+        (
+            "opt_bad_hour",
+            r#""ack_policy":"explicit","deliver_policy":"by_start_time","opt_start_time":"2026-01-01T25:00:00Z""#,
+        ),
+        (
+            "opt_bad_fraction",
+            r#""ack_policy":"explicit","deliver_policy":"by_start_time","opt_start_time":"2026-01-01T00:00:00.Z""#,
+        ),
+        (
+            "opt_space",
+            r#""ack_policy":"explicit","deliver_policy":"by_start_time","opt_start_time":"2026-01-01 00:00:00Z""#,
+        ),
+        (
+            "opt_fraction_valid",
+            r#""ack_policy":"explicit","deliver_policy":"by_start_time","opt_start_time":"2026-01-01T00:00:00.123456789Z""#,
+        ),
+        (
+            "opt_offset_valid",
+            r#""ack_policy":"explicit","deliver_policy":"by_start_time","opt_start_time":"2026-01-01T00:00:00+08:00""#,
+        ),
+        (
+            "opt_zero_valid",
+            r#""ack_policy":"explicit","deliver_policy":"by_start_time","opt_start_time":"0001-01-01T00:00:00Z""#,
+        ),
+        (
+            "opt_null_all",
+            r#""ack_policy":"explicit","opt_start_time":null,"deliver_policy":"all""#,
+        ),
+        (
+            "opt_null_bytime",
+            r#""ack_policy":"explicit","opt_start_time":null,"deliver_policy":"by_start_time""#,
+        ),
+        (
+            "pause_bad",
+            r#""ack_policy":"explicit","pause_until":"bad""#,
+        ),
+        ("pause_empty", r#""ack_policy":"explicit","pause_until":"""#),
+        (
+            "pause_nozone",
+            r#""ack_policy":"explicit","pause_until":"2026-01-01T00:00:00""#,
+        ),
+        (
+            "pause_bad_month",
+            r#""ack_policy":"explicit","pause_until":"2026-13-01T00:00:00Z""#,
+        ),
+        (
+            "pause_fraction_valid",
+            r#""ack_policy":"explicit","pause_until":"2026-01-01T00:00:00.123456789Z""#,
+        ),
+        (
+            "pause_offset_valid",
+            r#""ack_policy":"explicit","pause_until":"2026-01-01T00:00:00+08:00""#,
+        ),
+        (
+            "pause_zero",
+            r#""ack_policy":"explicit","pause_until":"0001-01-01T00:00:00Z""#,
+        ),
+        (
+            "pause_lowercase_z",
+            r#""ack_policy":"explicit","pause_until":"2026-01-01T00:00:00z""#,
+        ),
+        (
+            "pause_space",
+            r#""ack_policy":"explicit","pause_until":"2026-01-01 00:00:00Z""#,
+        ),
+    ];
+    let mut event = serde_json::Map::new();
+    for (index, (key, config)) in probes.iter().enumerate() {
+        let payload = format!(r#"{{"stream_name":"S154","config":{{{config}}}}}"#);
+        event.insert(
+            (*key).to_owned(),
+            s154_raw_request(
+                &client,
+                &format!("$JS.API.CONSUMER.CREATE.S154.P{}", index),
+                payload.as_bytes(),
+            )
+            .await,
+        );
+    }
+    let pause_probes: [(&str, &[u8]); 4] = [
+        ("pause_request_bad", br#"{"pause_until":"bad"}"#),
+        ("pause_request_empty", br#"{"pause_until":""}"#),
+        (
+            "pause_request_nozone",
+            br#"{"pause_until":"2026-01-01T00:00:00"}"#,
+        ),
+        (
+            "pause_request_fraction_valid",
+            br#"{"pause_until":"2026-01-01T00:00:00.123456789Z"}"#,
+        ),
+    ];
+    for (key, payload) in pause_probes {
+        event.insert(
+            key.to_owned(),
+            s154_raw_request(&client, "$JS.API.CONSUMER.PAUSE.S154.P14", payload).await,
+        );
+    }
+    let msg_get_probes: [(&str, &[u8]); 2] = [
+        ("msg_get_bad", br#"{"seq":1,"start_time":"bad"}"#),
+        (
+            "msg_get_nozone",
+            br#"{"seq":1,"start_time":"2026-01-01T00:00:00"}"#,
+        ),
+    ];
+    for (key, payload) in msg_get_probes {
+        event.insert(
+            key.to_owned(),
+            s154_raw_request(&client, "$JS.API.STREAM.MSG.GET.S154", payload).await,
+        );
+    }
+    vec![Value::Object(event)]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn consumer_time_field_errors_match_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-consumer-time-fields-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S154 consumer time fields server");
+    let candidate_events = s154_consumer_time_field_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    assert_eq!(candidate_events.len(), 1, "S154 event count");
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S154");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s154_consumer_time_field_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        if let (Some(candidate_event), Some(reference_event)) = (
+            candidate_events.first().and_then(Value::as_object),
+            reference_events.first().and_then(Value::as_object),
+        ) {
+            for (key, candidate_value) in candidate_event {
+                let reference_value = reference_event.get(key);
+                if Some(candidate_value) != reference_value {
+                    let reference_description = reference_value
+                        .and_then(|value| value.get("error"))
+                        .and_then(|error| error.get("description"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("<no error>");
+                    let reference_code = reference_value
+                        .and_then(|value| value.get("error"))
+                        .and_then(|error| error.get("err_code"))
+                        .and_then(Value::as_i64)
+                        .unwrap_or(0);
+                    eprintln!(
+                        "S154 DIFF {key}: reference={reference_code} {reference_description}"
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate consumer time field decoding differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S154 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s80_slow_consumer_log_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let mut events = Vec::new();
     let slow_stream = s68_slow_client(tcp_port, "s80-slow").await;

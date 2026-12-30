@@ -3,6 +3,15 @@
 验证日期：2026-12-30（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.517.0（JetStream RFC3339 时间字段解码，S154）
+
+- 代码：新增 `js_go_rfc3339_parse_error` 复刻 Go `time.ParseError`（固定 layout `2006-01-02T15:04:05Z07:00`、token、小数秒、Z/±hh:mm、月/日/时/分/秒范围、尾随文本）；接入 ConsumerConfig opt_start_time/pause_until 的 RAW 类型预校验、`CONSUMER.PAUSE.pause_until` 与 `STREAM.MSG.GET.start_time`。非法字符串无论 deliver_policy 均在解码阶段 400/10025；移除仅 by_start_time 返回 400/10003 与短 `parsing time "<value>"` 文案的差异。
+- 测试：新增 websocket 官方差分 `consumer_time_field_errors_match_reference_nats_server`（S154 memory stream，34 探针：28 CREATE + 4 PAUSE + 2 MSG.GET）：26 个错误 + 8 个成功（合法小数秒、偏移、零时间、null+all），1 个 normalized event 与官方一致。
+- 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s165-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
+- 结果：库单元 78、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 121、main 0；总 **561 passed / 0 failed**；参考差分 **397 passed / 0 failed，1043 normalized events**（official async-nats 394 + raw3，S40–S325、S47–S154）。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.517.0`（4,479,488 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 边界：仅 memory stream、单机、单账户 `$G`、raw 请求、默认 strict、上述字段；未验证 `DIRECT.GET` 的 start_time、其他 API 时间字段、逗号小数分隔、负偏移、闰秒、极端年份、多错误首错顺序、含引号/反斜杠值、typed async-nats、update、集群；其余 JetStream 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.516.0（JetStream 消费者配置字段类型解码，S153）
 
 - 代码：`js_parse_consumer_config_with_limits` 在 RAW config 上逐键调用新增的 `js_validate_consumer_config_types`，按 Go 字段类型校验 string、bool、int、time.Duration、uint64、[]string、[]time.Duration、map[string]string、*time.Time；不匹配返回 400/10025 Go `UnmarshalTypeError` 文案（标量 `Go struct field CreateConsumerRequest.config.<field>`；数组元素不带该短语并带 index；map 值带路径键；int/uint64/time.Duration 的浮点/越界/负 uint 带数值原文）。
