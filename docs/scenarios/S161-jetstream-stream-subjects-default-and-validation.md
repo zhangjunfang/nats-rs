@@ -125,6 +125,7 @@ sequenceDiagram
   - `sys_no_ack_existing_overlap`（S161I，`$SYS.>`、no_ack=true）：**400/10065** `subjects overlap with an existing stream`（与 S161G 的 `$SYS.ACCOUNT.>` 重叠）。
 - **7 个 `STREAM.INFO` 投影**（S161A–S161G）验证默认 `[name]`、字面量/通配符列表、`$JS.EVENT.>` 与 `$SYS.ACCOUNT.>` 的允许结果。
 - **1 个 normalized event** 与官方 nats-server v2.15.4 全部一致。
+- **托管CI核验**：v0.524.0 原生 Windows `main` run 52862591444、标签 `v0.524.0` run 52862602905 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S161 及全部 568 项测试。
 
 ## 8. 边界
 
