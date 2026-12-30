@@ -125,6 +125,7 @@ sequenceDiagram
   1 个 replay_policy 转义错误；1 个 deliver_policy 转义错误；3 个 priority_policy 错误
   （转义 pinned_client、转义 none、`bogus`）。全部 10025 文案保留原始 JSON 字节/转义。
 - **1 个 normalized event** 与官方 nats-server v2.15.4 全部一致。
+- **托管CI核验**：v0.515.0 原生 Windows `main` run 52802791486、标签 `v0.515.0` run 52802803061 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S152 及全部 559 项测试。
 
 ## 8. 边界
 

@@ -9,6 +9,8 @@
 - **本机构建**：原生 Windows（无 WSL/Kiri）fmt/clippy/release 通过，release 二进制 `nats-rs 0.515.0`（4,468,224 字节）；干净全量证据 `artifacts/verification/v0.515.0/native-windows/`。
 - **边界**：仅 memory stream、单机、单账户 `$G`、raw 新式 CREATE、默认 strict；未验证转义字段名、重复枚举键、多错误优先级/键序、其余合法枚举值创建、非 ASCII 转义、action update 对已存在消费者成功路径、DURABLE.CREATE/旧式、API level 412、typed async-nats、集群/leaf/gateway；S151 嵌套未知字段/连续 JSON、S150 pin/advisory/signalNewMessages、S149 起始位置选择、S148 其余 action 值、S147 ack_wait 组合、其余 JetStream 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
+- **托管CI核验**：v0.515.0 原生 Windows `main` run 52802791486、标签 `v0.515.0` run 52802803061 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S152 及全部 559 项测试。
+
 ## [0.514.0] - 2026-12-30
 
 - **JetStream 消费者创建请求顶层解码与 stream_name 校验（S151）**：对齐上游 `CreateConsumerRequest` 的 `unmarshalRequest` 语义（`json.Decoder` + `DisallowUnknownFields`，默认 strict，非严格回退 `json.Unmarshal`）。`js_parse_consumer_config_with_limits` 现处理空体（EOF→零请求）、顶层 `null`、顶层非对象（400/10025 `server.CreateConsumerRequest`）与语法错误（strict 带 `at offset N`，尾随值重写为 `looking for beginning of value at offset N`）；strict 模式检测顶层与 `config` 未知字段（400/10025 `json: unknown field "<key>"`）。新增 `api_subject_stream`/`strict` 到 `JsConsumerLimitContext`；`stream_name` 缺失/null/空/与 subject stream 不一致 → 400/10056，非字符串 → 10025 Go 字段类型文案；`config` 缺失/null 得到零值 `ConsumerConfig`（修复候选原先 400/10003 拒绝），非对象 → 10025 `server.ConsumerConfig` 字段类型文案；`pedantic` 仅 null/bool 合法。修复 `ack_policy` 缺失默认值由 explicit 为上游零值 none，pull 零值配置投影 `ack_policy=none`、`deliver_policy=all`、`replay_policy=instant`、`max_deliver=-1`、`max_waiting=512`，`max_ack_pending`/`ack_wait` 省略。
