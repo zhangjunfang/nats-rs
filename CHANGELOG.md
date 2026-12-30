@@ -8,6 +8,7 @@
 - **根因记录**：v0.500.0 `main` run 52679104649 attempt 1 在 `s223_file_storage_dedup_id_survives_restart_official_nats_rs_client_reference_differential` 失败：`port 49397 did not become ready: connection timed out`（重启后的服务器 8s 内未监听）；标签 `v0.500.0` run 52679114831 通过。本补丁将等待上限提高到 30s。
 - **验证**：全量 Rust **541 passed / 0 failed**；参考差分 **379 passed / 0 failed，1025 normalized events**（official async-nats 376 + raw3）；137 场景/685 图；证据 `artifacts/verification/v0.500.1/native-windows/`。本机 fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.500.1`（4,434,432 字节）。
 - **边界**：仅测试稳定性补丁，不改变 S137 及此前能力边界；其余 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+- **托管CI核验**：v0.500.1 原生 Windows `main` run 52682842288、标签 `v0.500.1` run 52682849726 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过全部 541 项测试。
 
 ## [0.500.0] - 2026-12-30
 

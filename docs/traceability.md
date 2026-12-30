@@ -1004,6 +1004,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - 变更：`tests/reference_differential.rs` 的 `connect_with_timeout`（参考/候选进程启动或重启后的 TCP 端口就绪等待）由 8s 扩大到 30s；生产代码、事件内容与计数（541/379/1025、137 场景/685 图）不变。
 - 根因：v0.500.0 `main` run 52679104649 attempt 1 失败于 `s223_file_storage_dedup_id_survives_restart_official_nats_rs_client_reference_differential`：`port 49397 did not become ready: connection timed out`（重启后的服务器 8s 内未监听）；标签 `v0.500.0` run 52679114831 通过。
 - 验证：全量 Rust 541 passed、参考差分 379/1025、137 场景/685 图；本机构建 fmt/clippy/release 通过，release 二进制 `nats-rs 0.500.1`（4,434,432 字节）；证据 `artifacts/verification/v0.500.1/native-windows/`。
+- 托管CI：原生 Windows `main` run 52682842288、标签 `v0.500.1` run 52682849726 均 completed successfully（无 WSL/Kiri）。
 - 边界：仅测试稳定性补丁，不改变 S137 及此前能力边界；其余缺口未完成；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
 ### S137
 
