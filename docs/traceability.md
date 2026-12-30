@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.505.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.505.1`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1007,6 +1007,13 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 
 
 
+### v0.505.1（S133 PBO 快照稳定性补丁）
+
+- 变更：`tests/websocket.rs` 新增 `s133_wait_pbo_settled`，在记录 `final_pbo` 前以 10s 预算/20ms 间隔轮询 CONSUMER.INFO，直到 `delivered_stream_seq=1`/`delivered_consumer_seq=5`/`ack_floor_stream_seq=1`/`ack_floor_consumer_seq=5`/`num_pending=0`/`num_ack_pending=0`/`num_redelivered=0`；超时返回最后快照。生产代码、事件内容与计数（547/384/1030、142 场景/710 图）不变。
+- 根因：v0.505.0 docs main run 52717146152 失败于 `pull_backoff_schedule_and_update_validation_match_reference_nats_server`；官方 reference `final_pbo` 为 `ack_floor_consumer_seq=0`/`num_ack_pending=1`/`num_redelivered=1`，候选已为 `ack_floor_consumer_seq=5`/`num_ack_pending=0`，ACK flush 后立即读取存在快照竞态。
+- 验证：全量 Rust 547 passed、参考差分 384/1030、142 场景/710 图；S133 定向连续 2 次通过；本机构建 release 二进制 `nats-rs 0.505.1`（4,441,600 字节）；证据 `artifacts/verification/v0.505.1/native-windows/`。
+- 边界：仅测试稳定性补丁，不改变 S142 及此前能力边界；其余缺口未完成；`/varz.cpu` 仍 0；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
+
 ### S142
 
 - 上游：`checkConsumerCfg` 在交付策略之后校验 `SampleFrequency`：非空则 `strings.TrimSuffix("%")` 后 `strconv.Atoi`；解析错误或 `sampleFreq < 0` → `NewJSConsumerInvalidSamplingError(err)`（400/10095，描述 `failed to parse consumer sampling configuration: {err}`；负值时 err 为 nil，Go 格式化为 `<nil>`）。在源/服务端/消费者 limits 校验之后、filter 之前：`Direct && DeliverSubject == ""` → 400/10090 `consumer direct requires a push based consumer`；`Direct && isDurableConsumer(config)` → 400/10091 `consumer direct requires an ephemeral consumer`。
@@ -1767,9 +1774,9 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - 明确差异：只实现 CLIENT 策略；无 route/leaf/gateway 默认 retry、S70 时 `isSlowConsumer` 恢复日志（后续由 S80 补齐）、TLS 握手写超时短路、account slow stats、stall gate（default CLIENT plain psub 后续由 S75 补齐）、其他 listener 写超时；真实 socket 差分验证 retry 最终零进展关闭，有进展保持连接由确定性单测覆盖；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
 
 |---|---|
-| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.505.0`；`VERSION` 文件同步为 `0.505.0` |
+| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.505.1`；`VERSION` 文件同步为 `0.505.1` |
 | 上游目标版本 | `TARGET_NATS_VERSION="2.15.4"`，`INFO.version="2.15.4"` |
-| Git 标签 | `v0.505.0`（v0.1.0 至 v0.504.0 历史标签保留） |
+| Git 标签 | `v0.505.1`（v0.1.0 至 v0.505.0 历史标签保留） |
 | 变更记录 | [CHANGELOG.md](../CHANGELOG.md) |
 | 文档同步检查 | `scripts/check-version.sh` 校验 Cargo/VERSION/CHANGELOG/文档存在同一版本 |
 | 干净环境证据 | [verification.md](verification.md)；`artifacts/verification/v0.54.0/`；旧版本证据保留于各自版本目录 |
@@ -3150,4 +3157,4 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S76 图表补充（v0.441.0 no_fast_producer_stall）**：新增 [S76 no_fast_producer_stall](scenarios/S76-no-fast-producer-stall.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 75→76、图 375→380；真实新增 websocket 集成 1、lib 单测 1。
 - **S77 图表补充（v0.442.0 Stale Connection 统计）**：新增 [S77 Stale Connection 统计](scenarios/S77-stale-connection-stats.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 76→77、图 380→385；真实新增 websocket 集成 1。
 - **S78 图表补充（v0.443.0 默认等待模式的队列组 stall）**：新增 [S78 默认等待模式的队列组 stall 规划](scenarios/S78-queue-group-stall-planning.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 77→78、图 385→390；真实新增 websocket 集成 1。
-- **当前验证基线**：`nats-rs 0.505.0`；Rust 总 **547 passed / 0 failed**；参考差分 **384 passed / 0 failed，1030 normalized events**（raw3 + official async-nats 381，S40–S325、S47–S142）；142 场景 / 710 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 52715384204 与标签 `v0.505.0` run 52715392012 均成功；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。
+- **当前验证基线**：`nats-rs 0.505.1`；Rust 总 **547 passed / 0 failed**；参考差分 **384 passed / 0 failed，1030 normalized events**（raw3 + official async-nats 381，S40–S325、S47–S142）；142 场景 / 710 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。

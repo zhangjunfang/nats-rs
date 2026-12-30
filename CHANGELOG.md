@@ -2,6 +2,14 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.505.1] - 2026-12-30
+
+- **S133 PBO 快照稳定性补丁（CI 测试稳定性）**：`tests/websocket.rs` 新增 `s133_wait_pbo_settled`，在记录 `final_pbo` 前以 10 秒预算、20ms 间隔轮询 `CONSUMER.INFO S133 PBO`，直到 `delivered_stream_seq=1`/`delivered_consumer_seq=5`/`ack_floor_stream_seq=1`/`ack_floor_consumer_seq=5`/`num_pending=0`/`num_ack_pending=0`/`num_redelivered=0`；超时返回最后快照供断言。生产代码、差分事件内容与计数不变。
+- **根因记录**：v0.505.0 文档提交 main run 52717146152 在 `pull_backoff_schedule_and_update_validation_match_reference_nats_server` 失败，官方 reference 的 `final_pbo` 为 `ack_floor_consumer_seq=0`/`num_ack_pending=1`/`num_redelivered=1`，候选已为 `ack_floor_consumer_seq=5`/`num_ack_pending=0`；ACK flush 后立即读取 CONSUMER.INFO 存在快照竞态。
+- **验证**：全量 Rust **547 passed / 0 failed**；参考差分 **384 passed / 0 failed，1030 normalized events**（official async-nats 381 + raw3）；142 场景/710 图；S133 定向连续 2 次通过；证据 `artifacts/verification/v0.505.1/native-windows/`。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.505.1`（4,441,600 字节）；证据 `artifacts/verification/v0.505.1/native-windows/`。
+- **边界**：仅测试稳定性补丁，不改变 S142 及此前能力边界；其余缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.505.0] - 2026-12-30
 
 - **JetStream 消费者采样频率与 Direct 模式校验（S142）**：`js_parse_consumer_config_with_limits` 在 S140 API 名称校验后增加 Direct 守卫：`direct=true` 且 `deliver_subject` 缺失/空 → 400/10090 `consumer direct requires a push based consumer`；payload `durable_name` 非空 → 400/10091 `consumer direct requires an ephemeral consumer`。在 metadata 校验前增加采样校验：`sample_freq` 非空时 `strip_suffix('%')` 后按 i64 解析；解析失败 → 400/10095 `failed to parse consumer sampling configuration: strconv.Atoi: parsing "<trimmed>": invalid syntax|value out of range`；解析成功但值 <0 → 400/10095 `failed to parse consumer sampling configuration: <nil>`（复刻 Go `NewJSConsumerInvalidSamplingError(err)` 的 nil 文案）。合法 Direct 消费者投递语义未实现。

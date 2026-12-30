@@ -23721,6 +23721,27 @@ async fn s133_pull_one(
     (delivered, tokio::time::Instant::now(), message)
 }
 
+async fn s133_wait_pbo_settled(client: &async_nats::Client) -> Value {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        let state = s125_consumer_state_summary(client, "S133", "PBO").await;
+        if state["delivered_stream_seq"] == json!(1)
+            && state["delivered_consumer_seq"] == json!(5)
+            && state["ack_floor_stream_seq"] == json!(1)
+            && state["ack_floor_consumer_seq"] == json!(5)
+            && state["num_pending"] == json!(0)
+            && state["num_ack_pending"] == json!(0)
+            && state["num_redelivered"] == json!(0)
+        {
+            return state;
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return state;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
 async fn s133_pull_backoff_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let _ = monitor_port;
     let client = async_nats::ConnectOptions::new()
@@ -23786,7 +23807,7 @@ async fn s133_pull_backoff_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Val
             .await
             .expect("official async-nats S133 ack flush");
     }
-    let final_pbo = s125_consumer_state_summary(&client, "S133", "PBO").await;
+    let final_pbo = s133_wait_pbo_settled(&client).await;
 
     let upd_create = s131_raw_consumer_request(
         &client,
