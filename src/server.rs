@@ -4503,6 +4503,84 @@ fn js_validate_stream_create_config_fields(
             config.remove("persist_mode");
         }
     }
+    // Go encoding/json decodes a JSON null into a scalar field as a no-op,
+    // leaving the zero value. Drop null keys so the defaulting below
+    // reproduces the upstream zero-value defaults. Other mismatched scalar
+    // kinds fail with Go's UnmarshalTypeError wording; numeric overflow or
+    // fractional conversions include the original number literal.
+    let scalar_fields = [
+        ("description", "string"),
+        ("max_consumers", "int"),
+        ("max_msgs", "int64"),
+        ("max_bytes", "int64"),
+        ("max_age", "time.Duration"),
+        ("max_msgs_per_subject", "int64"),
+        ("max_msg_size", "int32"),
+        ("num_replicas", "int"),
+        ("no_ack", "bool"),
+        ("duplicate_window", "time.Duration"),
+        ("first_seq", "uint64"),
+        ("allow_direct", "bool"),
+        ("mirror_direct", "bool"),
+        ("discard_new_per_subject", "bool"),
+        ("sealed", "bool"),
+        ("deny_delete", "bool"),
+        ("deny_purge", "bool"),
+        ("allow_rollup_hdrs", "bool"),
+        ("allow_msg_ttl", "bool"),
+        ("subject_delete_marker_ttl", "time.Duration"),
+        ("allow_msg_counter", "bool"),
+        ("allow_atomic", "bool"),
+        ("allow_msg_schedules", "bool"),
+        ("allow_batched", "bool"),
+    ];
+    for (field, go_type) in scalar_fields {
+        let Some(value) = config.get(field) else {
+            continue;
+        };
+        if value.is_null() {
+            config.remove(field);
+            continue;
+        }
+        let (accepted, json_kind) = match (go_type, value) {
+            ("string", Value::String(_)) => (true, ""),
+            ("bool", Value::Bool(_)) => (true, ""),
+            ("int" | "int64" | "time.Duration", Value::Number(number)) => {
+                (number.is_i64(), "number")
+            }
+            ("int32", Value::Number(number)) => (
+                number
+                    .as_i64()
+                    .is_some_and(|numeric| i32::try_from(numeric).is_ok()),
+                "number",
+            ),
+            ("uint64", Value::Number(number)) => (number.is_u64(), "number"),
+            _ => (false, js_json_go_kind(value)),
+        };
+        if accepted {
+            continue;
+        }
+        let numeric_target = matches!(
+            go_type,
+            "int" | "int64" | "int32" | "uint64" | "time.Duration"
+        ) && value.is_number();
+        let what = if numeric_target {
+            format!(
+                "number {}",
+                raw_value(field).unwrap_or_else(|| value.to_string())
+            )
+        } else {
+            json_kind.to_owned()
+        };
+        return Err(js_error(
+            kind,
+            400,
+            10025,
+            &format!(
+                "invalid JSON: json: cannot unmarshal {what} into Go struct field StreamConfigRequest.{field} of type {go_type}"
+            ),
+        ));
+    }
     Ok(())
 }
 

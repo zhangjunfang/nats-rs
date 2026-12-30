@@ -31471,6 +31471,243 @@ async fn stream_config_field_decoding_matches_reference_nats_server() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+async fn s157_raw_request(client: &async_nats::Client, subject: &str, payload: &[u8]) -> Value {
+    let response = client
+        .request(subject.to_owned(), Bytes::copy_from_slice(payload))
+        .await
+        .expect("official async-nats S157 raw request");
+    let value: Value = serde_json::from_slice(&response.payload)
+        .expect("official async-nats S157 raw response JSON");
+    json!({
+        "type": value["type"],
+        "error": value["error"],
+        "error_present": value.get("error").is_some(),
+    })
+}
+
+async fn s157_stream_info(client: &async_nats::Client, stream: &str) -> Value {
+    let response = client
+        .request(format!("$JS.API.STREAM.INFO.{stream}"), Bytes::new())
+        .await
+        .expect("official async-nats S157 stream info");
+    let value: Value = serde_json::from_slice(&response.payload)
+        .expect("official async-nats S157 stream info JSON");
+    let config = &value["config"];
+    json!({
+        "type": value["type"],
+        "error_present": value.get("error").is_some(),
+        "description": config["description"],
+        "description_present": config.get("description").is_some(),
+        "max_consumers": config["max_consumers"],
+        "max_msgs": config["max_msgs"],
+        "max_bytes": config["max_bytes"],
+        "max_age": config["max_age"],
+        "max_msgs_per_subject": config["max_msgs_per_subject"],
+        "max_msg_size": config["max_msg_size"],
+        "max_msg_size_present": config.get("max_msg_size").is_some(),
+        "num_replicas": config["num_replicas"],
+        "no_ack": config["no_ack"],
+        "no_ack_present": config.get("no_ack").is_some(),
+        "duplicate_window": config["duplicate_window"],
+        "duplicate_window_present": config.get("duplicate_window").is_some(),
+        "first_seq": config["first_seq"],
+        "first_seq_present": config.get("first_seq").is_some(),
+        "allow_direct": config["allow_direct"],
+        "mirror_direct": config["mirror_direct"],
+        "discard_new_per_subject": config["discard_new_per_subject"],
+        "discard_new_per_subject_present": config.get("discard_new_per_subject").is_some(),
+        "sealed": config["sealed"],
+        "deny_delete": config["deny_delete"],
+        "deny_purge": config["deny_purge"],
+        "allow_rollup_hdrs": config["allow_rollup_hdrs"],
+        "allow_msg_ttl": config["allow_msg_ttl"],
+        "subject_delete_marker_ttl": config["subject_delete_marker_ttl"],
+        "subject_delete_marker_ttl_present": config.get("subject_delete_marker_ttl").is_some(),
+        "allow_msg_counter": config["allow_msg_counter"],
+        "allow_msg_counter_present": config.get("allow_msg_counter").is_some(),
+        "allow_atomic": config["allow_atomic"],
+        "allow_atomic_present": config.get("allow_atomic").is_some(),
+        "allow_msg_schedules": config["allow_msg_schedules"],
+        "allow_msg_schedules_present": config.get("allow_msg_schedules").is_some(),
+        "allow_batched": config["allow_batched"],
+        "allow_batched_present": config.get("allow_batched").is_some(),
+    })
+}
+
+async fn s157_stream_config_type_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let _ = monitor_port;
+    let client = async_nats::ConnectOptions::new()
+        .name("s157-stream-config-types")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S157 client connects");
+    let probes: [(&str, &str, &[u8]); 39] = [
+        ("scalars_ok", "S157OK", br#"{"name":"S157OK","subjects":["s157ok.>"],"storage":"memory","description":"s157 stream","max_consumers":10,"max_msgs":100,"max_bytes":4096,"max_age":1000000000,"max_msgs_per_subject":5,"max_msg_size":512,"num_replicas":1,"duplicate_window":500000000}"#),
+        ("bools_ok", "S157B", br#"{"name":"S157B","subjects":["s157b.>"],"storage":"memory","no_ack":true,"allow_direct":true,"deny_delete":true,"deny_purge":true,"allow_msg_ttl":true,"allow_atomic":true}"#),
+        ("nulls_ok", "S157N", br#"{"name":"S157N","subjects":["s157n.>"],"storage":"memory","description":null,"max_consumers":null,"max_msgs":null,"max_bytes":null,"max_age":null,"max_msgs_per_subject":null,"max_msg_size":null,"num_replicas":null,"no_ack":null,"duplicate_window":null,"first_seq":null,"allow_direct":null,"mirror_direct":null,"discard_new_per_subject":null,"sealed":null,"deny_delete":null,"deny_purge":null,"allow_rollup_hdrs":null,"allow_msg_ttl":null,"subject_delete_marker_ttl":null,"allow_msg_counter":null,"allow_atomic":null,"allow_msg_schedules":null,"allow_batched":null}"#),
+        ("description_number", "S157DESC", br#"{"name":"S157DESC","subjects":["s157desc.>"],"storage":"memory","description":123}"#),
+        ("max_consumers_string", "S157MCS", br#"{"name":"S157MCS","subjects":["s157mcs.>"],"storage":"memory","max_consumers":"1"}"#),
+        ("max_consumers_float", "S157MCF", br#"{"name":"S157MCF","subjects":["s157mcf.>"],"storage":"memory","max_consumers":1.5}"#),
+        ("max_consumers_overflow", "S157MCO", br#"{"name":"S157MCO","subjects":["s157mco.>"],"storage":"memory","max_consumers":9223372036854775808}"#),
+        ("max_msgs_string", "S157MSG", br#"{"name":"S157MSG","subjects":["s157msg.>"],"storage":"memory","max_msgs":"1"}"#),
+        ("max_msgs_float", "S157MSF", br#"{"name":"S157MSF","subjects":["s157msf.>"],"storage":"memory","max_msgs":1.5}"#),
+        ("max_bytes_bool", "S157BYB", br#"{"name":"S157BYB","subjects":["s157byb.>"],"storage":"memory","max_bytes":true}"#),
+        ("max_bytes_overflow", "S157BYO", br#"{"name":"S157BYO","subjects":["s157byo.>"],"storage":"memory","max_bytes":9223372036854775808}"#),
+        ("max_age_string", "S157AGS", br#"{"name":"S157AGS","subjects":["s157ags.>"],"storage":"memory","max_age":"1"}"#),
+        ("max_age_float", "S157AGF", br#"{"name":"S157AGF","subjects":["s157agf.>"],"storage":"memory","max_age":1.5}"#),
+        ("max_msgs_per_subject_string", "S157MPS", br#"{"name":"S157MPS","subjects":["s157mps.>"],"storage":"memory","max_msgs_per_subject":"1"}"#),
+        ("max_msgs_per_subject_float", "S157MPF", br#"{"name":"S157MPF","subjects":["s157mpf.>"],"storage":"memory","max_msgs_per_subject":1.5}"#),
+        ("max_msg_size_string", "S157SZS", br#"{"name":"S157SZS","subjects":["s157szs.>"],"storage":"memory","max_msg_size":"1"}"#),
+        ("max_msg_size_float", "S157SZF", br#"{"name":"S157SZF","subjects":["s157szf.>"],"storage":"memory","max_msg_size":1.5}"#),
+        ("max_msg_size_overflow", "S157SZO", br#"{"name":"S157SZO","subjects":["s157szo.>"],"storage":"memory","max_msg_size":2147483648}"#),
+        ("num_replicas_string", "S157RPS", br#"{"name":"S157RPS","subjects":["s157rps.>"],"storage":"memory","num_replicas":"1"}"#),
+        ("num_replicas_float", "S157RPF", br#"{"name":"S157RPF","subjects":["s157rpf.>"],"storage":"memory","num_replicas":1.5}"#),
+        ("no_ack_string", "S157NAS", br#"{"name":"S157NAS","subjects":["s157nas.>"],"storage":"memory","no_ack":"true"}"#),
+        ("allow_direct_string", "S157ADS", br#"{"name":"S157ADS","subjects":["s157ads.>"],"storage":"memory","allow_direct":"true"}"#),
+        ("mirror_direct_string", "S157MDS", br#"{"name":"S157MDS","subjects":["s157mds.>"],"storage":"memory","mirror_direct":"true"}"#),
+        ("discard_new_per_subject_string", "S157DNS", br#"{"name":"S157DNS","subjects":["s157dns.>"],"storage":"memory","discard_new_per_subject":"true"}"#),
+        ("sealed_string", "S157SES", br#"{"name":"S157SES","subjects":["s157ses.>"],"storage":"memory","sealed":"true"}"#),
+        ("deny_delete_string", "S157DDS", br#"{"name":"S157DDS","subjects":["s157dds.>"],"storage":"memory","deny_delete":"true"}"#),
+        ("deny_purge_string", "S157DPS", br#"{"name":"S157DPS","subjects":["s157dps.>"],"storage":"memory","deny_purge":"true"}"#),
+        ("allow_rollup_hdrs_string", "S157ARS", br#"{"name":"S157ARS","subjects":["s157ars.>"],"storage":"memory","allow_rollup_hdrs":"true"}"#),
+        ("allow_msg_ttl_string", "S157ATS", br#"{"name":"S157ATS","subjects":["s157ats.>"],"storage":"memory","allow_msg_ttl":"true"}"#),
+        ("first_seq_string", "S157FSS", br#"{"name":"S157FSS","subjects":["s157fss.>"],"storage":"memory","first_seq":"1"}"#),
+        ("first_seq_negative", "S157FSN", br#"{"name":"S157FSN","subjects":["s157fsn.>"],"storage":"memory","first_seq":-1}"#),
+        ("first_seq_float", "S157FSF", br#"{"name":"S157FSF","subjects":["s157fsf.>"],"storage":"memory","first_seq":1.5}"#),
+        ("first_seq_overflow", "S157FSO", br#"{"name":"S157FSO","subjects":["s157fso.>"],"storage":"memory","first_seq":18446744073709551616}"#),
+        ("duplicate_window_string", "S157DWS", br#"{"name":"S157DWS","subjects":["s157dws.>"],"storage":"memory","duplicate_window":"1"}"#),
+        ("subject_delete_marker_ttl_string", "S157SMS", br#"{"name":"S157SMS","subjects":["s157sms.>"],"storage":"memory","subject_delete_marker_ttl":"1000000000"}"#),
+        ("allow_msg_counter_string", "S157CAS", br#"{"name":"S157CAS","subjects":["s157cas.>"],"storage":"memory","allow_msg_counter":"true"}"#),
+        ("allow_atomic_string", "S157AAS", br#"{"name":"S157AAS","subjects":["s157aas.>"],"storage":"memory","allow_atomic":"true"}"#),
+        ("allow_msg_schedules_string", "S157MSS", br#"{"name":"S157MSS","subjects":["s157mss.>"],"storage":"memory","allow_msg_schedules":"true"}"#),
+        ("allow_batched_string", "S157BAS", br#"{"name":"S157BAS","subjects":["s157bas.>"],"storage":"memory","allow_batched":"true"}"#),
+    ];
+    let mut event = serde_json::Map::new();
+    for (key, stream, payload) in probes {
+        event.insert(
+            key.to_owned(),
+            s157_raw_request(&client, &format!("$JS.API.STREAM.CREATE.{stream}"), payload).await,
+        );
+    }
+    for (key, stream) in [
+        ("info_scalars", "S157OK"),
+        ("info_bools", "S157B"),
+        ("info_nulls", "S157N"),
+    ] {
+        event.insert(key.to_owned(), s157_stream_info(&client, stream).await);
+    }
+    vec![Value::Object(event)]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stream_config_scalar_type_decoding_matches_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-stream-config-scalars-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S157 stream config scalars server");
+    let candidate_events = s157_stream_config_type_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    assert_eq!(candidate_events.len(), 1, "S157 event count");
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S157");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s157_stream_config_type_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        if let (Some(candidate_event), Some(reference_event)) = (
+            candidate_events.first().and_then(Value::as_object),
+            reference_events.first().and_then(Value::as_object),
+        ) {
+            for (key, candidate_value) in candidate_event {
+                let reference_value = reference_event.get(key);
+                if Some(candidate_value) != reference_value {
+                    let reference_description = reference_value
+                        .and_then(|value| value.get("error"))
+                        .and_then(|error| error.get("description"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("<no error>");
+                    let reference_code = reference_value
+                        .and_then(|value| value.get("error"))
+                        .and_then(|error| error.get("err_code"))
+                        .and_then(Value::as_i64)
+                        .unwrap_or(0);
+                    eprintln!(
+                        "S157 DIFF {key}: reference={reference_code} {reference_description}"
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate stream config scalar type decoding differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S157 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s80_slow_consumer_log_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let mut events = Vec::new();
     let slow_stream = s68_slow_client(tcp_port, "s80-slow").await;
