@@ -156,6 +156,7 @@ sequenceDiagram
 - 10 个 pedantic 错误响应断言 type=`io.nats.jetstream.api.v1.consumer_create_response`、
   code=400、err_code=10157 与逐字段 description；11 个成功响应 `error_present=false`。
 - **1 个 normalized event** 与官方 nats-server v2.15.4 全部一致。
+- **托管CI核验**：原生 Windows `main` run 52673852320、标签 `v0.499.0` run 52673860641 均 `completed successfully`（无 WSL/Kiri）。
 
 ## 7. 边界
 
