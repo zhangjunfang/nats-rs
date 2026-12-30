@@ -1,9 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-30（Asia/Shanghai）
-评估基线：`nats-rs v0.522.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.523.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
 
+## v0.523.0 状态更新：JetStream StreamConfig metadata 与 consumer_limits 嵌套解码（S160）
+
+- **实现**：`js_validate_stream_create_config_fields` 末尾新增 `metadata`（`map[string]string`）校验：非对象 → 400/10025 `Go struct field StreamConfigRequest.metadata of type map[string]string`；map 值非字符串非 null → `metadata.<key> of type string`；null 值按 Go 零值归一化为 `""`。新增 `consumer_limits`（`StreamConsumerLimits`）校验：非对象 → `... consumer_limits of type server.StreamConsumerLimits`；子字段 kind/数值转换错误 → `StreamConfigRequest.consumer_limits.<field> of type time.Duration|int`（数值带原始字面量）；null/0 子字段删除以匹配 omitempty，非零含负数保留，非严格未知键删除。`js_stream_create_unknown_field` 扩展 strict 下 `consumer_limits` 嵌套未知键（10025 `invalid JSON: json: unknown field "<key>"`）。
+- **验证**：新增 websocket 官方差分 `stream_config_metadata_and_consumer_limits_match_reference_nats_server`（S160，24 个 raw STREAM.CREATE：11 成功 + 13 错误；11 个 STREAM.INFO 投影），1 event 与官方一致。lib 78、WebSocket 127、总 Rust 567、参考差分 403/1049（official async-nats 400 + raw3）、160 场景/800 图。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.523.0`（4,507,648 字节）。
+- **仍未达到 1.0**：仅 memory stream、单机、单账户 `$G`、raw STREAM.CREATE/INFO、默认 strict；未验证其他嵌套结构（placement/mirror/sources/subject_transform/republish）的严格未知字段与类型、metadata 转义/Unicode 键与大小限制、consumer_limits 对消费者创建的语义应用与范围、非严格嵌套未知字段探针、UPDATE、typed async-nats、file/集群；其余缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ## v0.522.0 状态更新：JetStream StreamConfig pedantic 模式语义校验（S159）
 
 - **实现**：`js_parse_create` 读取请求 `pedantic`（缺省 false）后再从 config 移除；默认值循环后 5 个 limits 归一化（`0`/`< -1` → -1；`pedantic && < -1` → 400/10157 `pedantic mode: <field> must be set to -1`）；以默认计算前 `duplicate_window_was_zero` 判断 `pedantic && 0<max_age<2m` → 400/10157 `pedantic mode: duplicate window cannot be bigger than max age`；标记 TTL `>=1s` 时 `allow_msg_ttl` 非 true → pedantic 500/10052 `subject delete marker cannot be set if message TTLs are disabled`、`allow_rollup_hdrs` 非 true → pedantic 500/10052 `subject delete marker cannot be set if roll-ups are disabled`；`allow_msg_schedules` 且 rollup 非 true → pedantic 500/10052 `message scheduling cannot be set if roll-ups are disabled`；非 pedantic 保留既有归一化并修复 limits 负值原样存储。

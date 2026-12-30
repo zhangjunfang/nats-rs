@@ -4360,11 +4360,29 @@ fn js_stream_create_unknown_field(payload: &[u8]) -> Option<String> {
         "pedantic",
     ];
     let ordered = serde_json::from_slice::<JsOrderedJsonObject>(payload).ok()?;
-    ordered
+    if let Some(key) = ordered
         .0
-        .into_iter()
+        .iter()
         .map(|(key, _)| key)
         .find(|key| !TOP.iter().any(|allowed| key.eq_ignore_ascii_case(allowed)))
+    {
+        return Some(key.clone());
+    }
+    const CONSUMER_LIMITS: [&str; 2] = ["inactive_threshold", "max_ack_pending"];
+    let (_, limits_raw) = ordered
+        .0
+        .iter()
+        .find(|(key, _)| key.eq_ignore_ascii_case("consumer_limits"))?;
+    if let Ok(Value::Object(limits)) = serde_json::from_str::<Value>(limits_raw.get()) {
+        if let Some(key) = limits.keys().find(|key| {
+            !CONSUMER_LIMITS
+                .iter()
+                .any(|allowed| key.eq_ignore_ascii_case(allowed))
+        }) {
+            return Some(key.clone());
+        }
+    }
+    None
 }
 
 fn js_validate_stream_create_config_fields(
@@ -4580,6 +4598,103 @@ fn js_validate_stream_create_config_fields(
                 "invalid JSON: json: cannot unmarshal {what} into Go struct field StreamConfigRequest.{field} of type {go_type}"
             ),
         ));
+    }
+    if let Some(metadata) = config.get_mut("metadata") {
+        match metadata {
+            Value::Null => {}
+            Value::Object(map) => {
+                for (key, element) in map.iter_mut() {
+                    match element {
+                        Value::String(_) => {}
+                        Value::Null => *element = Value::String(String::new()),
+                        other => {
+                            return Err(js_error(
+                                kind,
+                                400,
+                                10025,
+                                &format!(
+                                    "invalid JSON: json: cannot unmarshal {} into Go struct field StreamConfigRequest.metadata.{key} of type string",
+                                    js_json_go_kind(other)
+                                ),
+                            ));
+                        }
+                    }
+                }
+            }
+            other => {
+                return Err(js_error(
+                    kind,
+                    400,
+                    10025,
+                    &format!(
+                        "invalid JSON: json: cannot unmarshal {} into Go struct field StreamConfigRequest.metadata of type map[string]string",
+                        js_json_go_kind(other)
+                    ),
+                ));
+            }
+        }
+    }
+    if let Some(limits) = config.get_mut("consumer_limits") {
+        match limits {
+            Value::Null => {}
+            Value::Object(map) => {
+                let unknown: Vec<String> = map
+                    .keys()
+                    .filter(|key| {
+                        !key.eq_ignore_ascii_case("inactive_threshold")
+                            && !key.eq_ignore_ascii_case("max_ack_pending")
+                    })
+                    .cloned()
+                    .collect();
+                for key in unknown {
+                    map.remove(&key);
+                }
+                for (field, go_type) in [
+                    ("inactive_threshold", "time.Duration"),
+                    ("max_ack_pending", "int"),
+                ] {
+                    let Some(value) = map.get(field).cloned() else {
+                        continue;
+                    };
+                    if value.is_null() {
+                        map.remove(field);
+                        continue;
+                    }
+                    if value.as_i64().is_none() {
+                        let described = if value.is_number() {
+                            format!(
+                                "number {}",
+                                serde_json::to_string(&value).unwrap_or_default()
+                            )
+                        } else {
+                            js_json_go_kind(&value).to_owned()
+                        };
+                        return Err(js_error(
+                            kind,
+                            400,
+                            10025,
+                            &format!(
+                                "invalid JSON: json: cannot unmarshal {described} into Go struct field StreamConfigRequest.consumer_limits.{field} of type {go_type}"
+                            ),
+                        ));
+                    }
+                    if value.as_i64() == Some(0) {
+                        map.remove(field);
+                    }
+                }
+            }
+            other => {
+                return Err(js_error(
+                    kind,
+                    400,
+                    10025,
+                    &format!(
+                        "invalid JSON: json: cannot unmarshal {} into Go struct field StreamConfigRequest.consumer_limits of type server.StreamConsumerLimits",
+                        js_json_go_kind(other)
+                    ),
+                ));
+            }
+        }
     }
     Ok(())
 }

@@ -32103,6 +32103,215 @@ async fn stream_config_pedantic_semantics_match_reference_nats_server() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+async fn s160_raw_request(client: &async_nats::Client, subject: &str, payload: &[u8]) -> Value {
+    let response = client
+        .request(subject.to_owned(), Bytes::copy_from_slice(payload))
+        .await
+        .expect("official async-nats S160 raw request");
+    let value: Value = serde_json::from_slice(&response.payload)
+        .expect("official async-nats S160 raw response JSON");
+    json!({
+        "type": value["type"],
+        "error": value["error"],
+        "error_present": value.get("error").is_some(),
+    })
+}
+
+async fn s160_stream_info(client: &async_nats::Client, stream: &str) -> Value {
+    let response = client
+        .request(format!("$JS.API.STREAM.INFO.{stream}"), Bytes::new())
+        .await
+        .expect("official async-nats S160 stream info");
+    let value: Value = serde_json::from_slice(&response.payload)
+        .expect("official async-nats S160 stream info JSON");
+    let config = &value["config"];
+    let metadata = &config["metadata"];
+    let limits = &config["consumer_limits"];
+    json!({
+        "type": value["type"],
+        "error_present": value.get("error").is_some(),
+        "metadata_present": config.get("metadata").is_some(),
+        "metadata_is_object": metadata.is_object(),
+        "metadata_team": metadata["team"],
+        "metadata_team_present": metadata.get("team").is_some(),
+        "metadata_env": metadata["env"],
+        "metadata_env_present": metadata.get("env").is_some(),
+        "consumer_limits_present": config.get("consumer_limits").is_some(),
+        "consumer_limits_is_object": limits.is_object(),
+        "inactive_threshold": limits["inactive_threshold"],
+        "inactive_threshold_present": limits.get("inactive_threshold").is_some(),
+        "max_ack_pending": limits["max_ack_pending"],
+        "max_ack_pending_present": limits.get("max_ack_pending").is_some(),
+    })
+}
+
+async fn s160_stream_metadata_limits_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let _ = monitor_port;
+    let client = async_nats::ConnectOptions::new()
+        .name("s160-stream-config-maps")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S160 client connects");
+    let probes: [(&str, &str, &[u8]); 24] = [
+        ("metadata_ok", "S160A", br#"{"name":"S160A","subjects":["s160a.>"],"storage":"memory","metadata":{"team":"s160","env":"test"}}"#),
+        ("metadata_empty", "S160B", br#"{"name":"S160B","subjects":["s160b.>"],"storage":"memory","metadata":{}}"#),
+        ("metadata_null", "S160C", br#"{"name":"S160C","subjects":["s160c.>"],"storage":"memory","metadata":null}"#),
+        ("metadata_value_null", "S160D", br#"{"name":"S160D","subjects":["s160d.>"],"storage":"memory","metadata":{"team":null}}"#),
+        ("consumer_limits_ok", "S160E", br#"{"name":"S160E","subjects":["s160e.>"],"storage":"memory","consumer_limits":{"inactive_threshold":5000000000,"max_ack_pending":10}}"#),
+        ("consumer_limits_partial", "S160F", br#"{"name":"S160F","subjects":["s160f.>"],"storage":"memory","consumer_limits":{"max_ack_pending":10}}"#),
+        ("consumer_limits_empty", "S160G", br#"{"name":"S160G","subjects":["s160g.>"],"storage":"memory","consumer_limits":{}}"#),
+        ("consumer_limits_null", "S160H", br#"{"name":"S160H","subjects":["s160h.>"],"storage":"memory","consumer_limits":null}"#),
+        ("consumer_limits_zero", "S160I", br#"{"name":"S160I","subjects":["s160i.>"],"storage":"memory","consumer_limits":{"inactive_threshold":0,"max_ack_pending":0}}"#),
+        ("consumer_limits_negative", "S160J", br#"{"name":"S160J","subjects":["s160j.>"],"storage":"memory","consumer_limits":{"inactive_threshold":-1,"max_ack_pending":-5}}"#),
+        ("combined_ok", "S160K", br#"{"name":"S160K","subjects":["s160k.>"],"storage":"memory","metadata":{"team":"s160","env":"test"},"consumer_limits":{"inactive_threshold":1000000000,"max_ack_pending":5}}"#),
+        ("metadata_array", "S160L", br#"{"name":"S160L","subjects":["s160l.>"],"storage":"memory","metadata":[]}"#),
+        ("metadata_string", "S160M", br#"{"name":"S160M","subjects":["s160m.>"],"storage":"memory","metadata":"x"}"#),
+        ("metadata_value_number", "S160N", br#"{"name":"S160N","subjects":["s160n.>"],"storage":"memory","metadata":{"team":1}}"#),
+        ("metadata_value_bool", "S160O", br#"{"name":"S160O","subjects":["s160o.>"],"storage":"memory","metadata":{"team":true}}"#),
+        ("metadata_value_array", "S160P", br#"{"name":"S160P","subjects":["s160p.>"],"storage":"memory","metadata":{"team":["x"]}}"#),
+        ("metadata_value_object", "S160Q", br#"{"name":"S160Q","subjects":["s160q.>"],"storage":"memory","metadata":{"team":{}}}"#),
+        ("consumer_limits_string", "S160R", br#"{"name":"S160R","subjects":["s160r.>"],"storage":"memory","consumer_limits":"x"}"#),
+        ("consumer_limits_array", "S160S", br#"{"name":"S160S","subjects":["s160s.>"],"storage":"memory","consumer_limits":[]}"#),
+        ("inactive_string", "S160T", br#"{"name":"S160T","subjects":["s160t.>"],"storage":"memory","consumer_limits":{"inactive_threshold":"1"}}"#),
+        ("inactive_float", "S160U", br#"{"name":"S160U","subjects":["s160u.>"],"storage":"memory","consumer_limits":{"inactive_threshold":1.5}}"#),
+        ("max_ack_string", "S160V", br#"{"name":"S160V","subjects":["s160v.>"],"storage":"memory","consumer_limits":{"max_ack_pending":"1"}}"#),
+        ("max_ack_float", "S160W", br#"{"name":"S160W","subjects":["s160w.>"],"storage":"memory","consumer_limits":{"max_ack_pending":1.5}}"#),
+        ("unknown_field", "S160X", br#"{"name":"S160X","subjects":["s160x.>"],"storage":"memory","consumer_limits":{"bogus":1}}"#),
+    ];
+    let mut event = serde_json::Map::new();
+    for (key, stream, payload) in probes {
+        event.insert(
+            key.to_owned(),
+            s160_raw_request(&client, &format!("$JS.API.STREAM.CREATE.{stream}"), payload).await,
+        );
+    }
+    for (key, stream) in [
+        ("info_metadata_ok", "S160A"),
+        ("info_metadata_empty", "S160B"),
+        ("info_metadata_null", "S160C"),
+        ("info_metadata_value_null", "S160D"),
+        ("info_consumer_limits_ok", "S160E"),
+        ("info_consumer_limits_partial", "S160F"),
+        ("info_consumer_limits_empty", "S160G"),
+        ("info_consumer_limits_null", "S160H"),
+        ("info_consumer_limits_zero", "S160I"),
+        ("info_consumer_limits_negative", "S160J"),
+        ("info_combined_ok", "S160K"),
+    ] {
+        event.insert(key.to_owned(), s160_stream_info(&client, stream).await);
+    }
+    vec![Value::Object(event)]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stream_config_metadata_and_consumer_limits_match_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-stream-config-maps-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S160 stream config maps server");
+    let candidate_events = s160_stream_metadata_limits_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    assert_eq!(candidate_events.len(), 1, "S160 event count");
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S160");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s160_stream_metadata_limits_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        if let (Some(candidate_event), Some(reference_event)) = (
+            candidate_events.first().and_then(Value::as_object),
+            reference_events.first().and_then(Value::as_object),
+        ) {
+            for (key, candidate_value) in candidate_event {
+                let reference_value = reference_event.get(key);
+                if Some(candidate_value) != reference_value {
+                    let reference_description = reference_value
+                        .and_then(|value| value.get("error"))
+                        .and_then(|error| error.get("description"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("<no error>");
+                    let reference_code = reference_value
+                        .and_then(|value| value.get("error"))
+                        .and_then(|error| error.get("err_code"))
+                        .and_then(Value::as_i64)
+                        .unwrap_or(0);
+                    eprintln!(
+                        "S160 DIFF {key}: reference={reference_code} {reference_description}"
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate stream config metadata/consumer_limits differ from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S160 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s80_slow_consumer_log_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let mut events = Vec::new();
     let slow_stream = s68_slow_client(tcp_port, "s80-slow").await;
