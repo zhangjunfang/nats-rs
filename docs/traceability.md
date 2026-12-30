@@ -995,6 +995,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - 图与说明：[S130-jetstream-flow-control-window-trigger.md](scenarios/S130-jetstream-flow-control-window-trigger.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
 - 验证：1 event 与官方一致；lib 76、WebSocket 95→96、总 534、ref 372/1018（official 369 + raw3）、130 场景/650 图。
 - 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.493.0`（4,426,240 字节）；证据 `artifacts/verification/v0.493.0/native-windows/`。
+- 托管CI：原生 Windows `main` run 52643095865、标签 `v0.493.0` run 52643104384 均 completed successfully（无 WSL/Kiri）。
 - 明确差异：仅验证 2MB 初始窗口、窗口半满一次 FC、AckAll 响应清 pending、窗口翻倍到 4MB 后继续交付、心跳尾批 FC；未验证 fcid 存在期间 `(pbytes-fcsz)>=maxpb` 的 fcsz 扩展、多次 FC 持续 ramp 到 32MB、批量预选多消息精确窗口截断、交付顺序/停滞点精确时序；未覆盖 dsubj/ack reply 长度变化、最大消息、headers_only、rate limit/sample、file store、集群、pause/inactive/missed heartbeat/重连/priority/动态更新与重载/删除 reset 定时器/集群/leaf/gateway/API 412/多账户/tier/mirror/source/域切换/并发；其他 limits 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；`/varz.cpu` 仍 0；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
 
 ### S129
