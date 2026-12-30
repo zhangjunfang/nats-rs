@@ -3,6 +3,15 @@
 验证日期：2026-12-30（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.506.0（JetStream 消费者名称/描述长度与 durable 资产字符，S143）
+
+- 代码：`js_parse_consumer_config_with_limits` 在 config 解析后检查 `description.len() > 4*1024` → 400/10107 `consumer description is too long, maximum allowed is 4096`；在 Direct 守卫与 10132 之前校验有效 consumer name 与 payload `durable_name` 的 `is_valid_asset_name`，分别返回 500/10052 name/durable 专属文案；parse 末尾检查 durable 名称长度 >255 → 400/10102 `consumer name is too long, maximum allowed is 255`。新增 lib 单测 `consumer_durable_asset_chars_use_the_durable_error_message`。
+- 测试：新增 websocket 官方差分 `consumer_name_and_description_limits_match_reference_nats_server`（S143 memory stream S143，raw create）：2 个错误（description 4097→400/10107、durable 256→400/10102），2 个成功（description 4096、durable 255）及 CONSUMER.INFO `name_len`/`description_len` 投影；1 event 与官方一致。
+- 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s151-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
+- 结果：库单元 78、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 109、main 0；总 **549 passed / 0 failed**；参考差分 **385 passed / 0 failed，1031 normalized events**（official async-nats 382 + raw3，S40–S325、S47–S143）。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.506.0`（4,442,112 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 边界：仅 memory stream、raw create、pull/durable push、explicit、单账户 `$G`、单机；仅 ASCII 4096/4097 与 255/256 边界，未验证多字节 UTF-8、空 description、更新路径、ephemeral 名长度、API 路由下 durable 专属报错、Direct 合法语义、Sourcing、priority、filter 与 stream subjects 包含关系、no_responders、subject-filter 形态、file store/重启恢复、pause/inactive、heartbeat/重连、动态更新/重载、集群/leaf/gateway/API 412、mirror/source、域切换、并发、多账户/tier、慢消费者；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.505.2（rate-limit 持久化测试等待补丁）
 
 - 代码：生产代码不变；在 v0.505.1 的 S133 修复基础上，`src/server.rs` lib 测试 `rate_limit_reserved_message_is_persisted_for_restart` 首次交付等待由 8s 扩大到 30s、持久化轮询窗口由 10s 扩大到 30s（断言文案同步为 30s）。

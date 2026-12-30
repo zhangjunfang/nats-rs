@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.506.0] - 2026-12-30
+
+- **JetStream 消费者名称/描述长度与 durable 资产字符（S143）**：`js_parse_consumer_config_with_limits` 在 config 解析后检查 `description.len() > 4*1024` → 400/10107 `consumer description is too long, maximum allowed is 4096`；在 Direct 守卫与 10132 之前校验有效 consumer name 与 payload `durable_name` 的 `is_valid_asset_name`，分别返回 500/10052 `consumer name can not contain '.', '*', '>', '\\', '/'` 与 `consumer durable name can not contain '.', '*', '>', '\\', '/'`；parse 末尾（对应上游 `addConsumerWithAction`）检查 durable 名称长度 >255 → 400/10102 `consumer name is too long, maximum allowed is 255`。新增 lib 单测 `consumer_durable_asset_chars_use_the_durable_error_message`。
+- **验证**：新增 websocket 官方差分 `consumer_name_and_description_limits_match_reference_nats_server`：官方 async-nats 创建 memory stream `S143`（subjects `s143.>`），raw create 测试——2 个错误：DESCERR `description` 4097 个 `d` → 400/10107、DURABLE 256 个 `d` → 400/10102；2 个成功：DESCOK `description` 4096 个 `d`（INFO `name_len=6`/`description_len=4096`）、durable 255 个 `e`（INFO `name_len=255`/`description_len=null`）；1 event 与官方一致。lib 单测覆盖 name/durable 资产字符 500/10052 双文案。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.506.0`（4,442,112 字节）；证据 `artifacts/verification/v0.506.0/native-windows/`。
+- **边界**：仅 memory stream、raw create、pull/durable push、explicit、单账户 `$G`、单机；仅 ASCII 4096/4097 与 255/256 边界，未验证多字节 UTF-8、空 description、更新路径、ephemeral 名长度、API 路由下 durable 专属报错（名称校验可能先行）、Direct 合法语义、Sourcing、priority、filter 与 stream subjects 包含关系、no_responders、subject-filter 形态、file store/重启恢复、pause/inactive、heartbeat/重连、动态更新/重载、集群/leaf/gateway/API 412、mirror/source、域切换、并发、多账户/tier、慢消费者；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.505.2] - 2026-12-30
 
 - **rate-limit 持久化测试等待稳定性补丁（CI 测试稳定性）**：在 v0.505.1 的 S133 PBO 轮询修复基础上，`src/server.rs` lib 测试 `rate_limit_reserved_message_is_persisted_for_restart` 的首次交付等待由 8s 扩大到 30s、持久化轮询窗口由 10s 扩大到 30s（断言文案同步为 30s）；生产代码、事件内容与计数不变。

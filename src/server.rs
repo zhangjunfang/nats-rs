@@ -4888,6 +4888,19 @@ fn js_parse_consumer_config_with_limits(
         .get("pedantic")
         .and_then(Value::as_bool)
         .unwrap_or(false);
+    // Upstream checkConsumerCfg: consumer description is limited to JSMaxDescriptionLen.
+    if config
+        .get("description")
+        .and_then(Value::as_str)
+        .is_some_and(|description| description.len() > 4 * 1024)
+    {
+        return Err(js_error(
+            kind,
+            400,
+            10107,
+            "consumer description is too long, maximum allowed is 4096",
+        ));
+    }
     let has_multiple_filters = config
         .get("filter_subjects")
         .and_then(Value::as_array)
@@ -4987,6 +5000,8 @@ fn js_parse_consumer_config_with_limits(
         .get("durable_name")
         .and_then(Value::as_str)
         .unwrap_or("");
+    let payload_durable_too_long =
+        !payload_durable_name.is_empty() && payload_durable_name.len() > 255;
     if let Some(subject_consumer_name) = limits.api_consumer_name.as_deref() {
         if limits.api_durable_route {
             if payload_durable_name.is_empty() {
@@ -5032,6 +5047,24 @@ fn js_parse_consumer_config_with_limits(
             .unwrap_or(subject_name)
             .to_owned()
     };
+    // Upstream checkConsumerCfg validates the effective consumer name first,
+    // then the durable name, both with 500/10052 and distinct descriptions.
+    if !js_is_valid_asset_name(&consumer_name) {
+        return Err(js_error(
+            kind,
+            500,
+            10052,
+            "consumer name can not contain '.', '*', '>', '\\', '/'",
+        ));
+    }
+    if !payload_durable_name.is_empty() && !js_is_valid_asset_name(payload_durable_name) {
+        return Err(js_error(
+            kind,
+            500,
+            10052,
+            "consumer durable name can not contain '.', '*', '>', '\\', '/'",
+        ));
+    }
     // Upstream checkConsumerCfg: a direct consumer must be push based and
     // ephemeral. This guard runs after the API-level name checks above.
     if config
@@ -5069,14 +5102,6 @@ fn js_parse_consumer_config_with_limits(
             400,
             10132,
             "Consumer Durable and Name have to be equal if both are provided",
-        ));
-    }
-    if !js_is_valid_asset_name(&consumer_name) {
-        return Err(js_error(
-            kind,
-            500,
-            10052,
-            "consumer name can not contain '.', '*', '>', '\\', '/'",
         ));
     }
     config.insert("name".into(), Value::String(consumer_name.clone()));
@@ -5767,6 +5792,16 @@ fn js_parse_consumer_config_with_limits(
                 "consumer inactive threshold exceeds system limit of {}",
                 js_go_duration_string(limits.stream_inactive_threshold)
             ),
+        ));
+    }
+    // Upstream addConsumerWithAction: durable names are additionally limited
+    // to JSMaxNameLen after checkConsumerCfg has completed.
+    if payload_durable_too_long {
+        return Err(js_error(
+            kind,
+            400,
+            10102,
+            "consumer name is too long, maximum allowed is 255",
         ));
     }
     Ok((Value::Object(config), consumer_name))
@@ -15656,6 +15691,34 @@ mod tests {
             br#"{"config":{"name":"SAME","durable_name":"SAME"}}"#,
         )
         .expect("equal durable and name must be accepted");
+    }
+
+    #[test]
+    fn consumer_durable_asset_chars_use_the_durable_error_message() {
+        let durable_error = js_parse_consumer_config(
+            "C1",
+            None,
+            br#"{"config":{"name":"GOOD","durable_name":"bad*name"}}"#,
+        )
+        .expect_err("invalid durable name must be rejected");
+        let durable_error: Value =
+            serde_json::from_slice(&durable_error).expect("consumer durable asset error JSON");
+        assert_eq!(durable_error["error"]["code"], 500);
+        assert_eq!(durable_error["error"]["err_code"], 10052);
+        assert_eq!(
+            durable_error["error"]["description"],
+            "consumer durable name can not contain '.', '*', '>', '\\', '/'"
+        );
+        let name_error = js_parse_consumer_config("C1", None, br#"{"config":{"name":"bad*name"}}"#)
+            .expect_err("invalid consumer name must be rejected");
+        let name_error: Value =
+            serde_json::from_slice(&name_error).expect("consumer name asset error JSON");
+        assert_eq!(name_error["error"]["code"], 500);
+        assert_eq!(name_error["error"]["err_code"], 10052);
+        assert_eq!(
+            name_error["error"]["description"],
+            "consumer name can not contain '.', '*', '>', '\\', '/'"
+        );
     }
 
     #[test]

@@ -1,8 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-30（Asia/Shanghai）
-评估基线：`nats-rs v0.505.2`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.506.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.506.0 状态更新：JetStream 消费者名称/描述长度与 durable 资产字符（S143）
+
+- **实现**：`js_parse_consumer_config_with_limits` 在 config 解析后检查 `description.len() > 4*1024` → 400/10107 `consumer description is too long, maximum allowed is 4096`。在 Direct 守卫与 10132 之前校验有效 consumer name 与 payload `durable_name` 的 `is_valid_asset_name`，分别返回 500/10052 `consumer name can not contain '.', '*', '>', '\\', '/'` 与 `consumer durable name can not contain '.', '*', '>', '\\', '/'`；parse 末尾（对应上游 `addConsumerWithAction`）检查 durable 名称长度 >255 → 400/10102 `consumer name is too long, maximum allowed is 255`。新增 lib 单测 `consumer_durable_asset_chars_use_the_durable_error_message`。
+- **验证**：新增 websocket 官方差分 `consumer_name_and_description_limits_match_reference_nats_server`（S143 memory stream S143，raw create）：2 个错误——DESCERR description 4097 个 `d`→400/10107、DURABLE 256 个 `d`→400/10102；2 个成功——DESCOK description 4096 个 `d`（INFO `name_len=6`/`description_len=4096`）、durable 255 个 `e`（INFO `name_len=255`/`description_len=null`）；1 event 与官方一致。lib 78、WebSocket 109、总 Rust 549、参考差分 385/1031（official async-nats 382 + raw3）、143 场景/715 图。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.506.0`（4,442,112 字节）。
+- **仍未达到 1.0**：仅 memory stream、raw create、pull/durable push、explicit、单账户 `$G`、单机；仅 ASCII 4096/4097 与 255/256 边界，未验证多字节 UTF-8、空 description、更新路径、ephemeral 名长度、API 路由下 durable 专属报错（名称校验可能先行）、Direct 合法语义、Sourcing、priority、filter 与 stream subjects 包含关系、no_responders、subject-filter 形态、file store/重启恢复、pause/inactive、heartbeat/重连、动态更新/重载、集群/leaf/gateway/API 412、mirror/source、域切换、并发、多账户/tier、慢消费者；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.505.2 补丁：rate-limit 持久化测试等待（CI 测试稳定性）
 
