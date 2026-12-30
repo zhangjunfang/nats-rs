@@ -173,6 +173,7 @@ sequenceDiagram
 - 全部错误响应 `error.code=400`、`err_code` 与 `description` 与官方一致；
   成功响应无 `error`。
 - **1 个 normalized event** 与官方 nats-server v2.15.4 全部一致。
+- **托管CI核验**：原生 Windows `main` run 52648351997、标签 `v0.494.0` run 52648359654 均 `completed successfully`（无 WSL/Kiri）。
 
 ## 7. 边界
 
