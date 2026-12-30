@@ -2,13 +2,13 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.504.0）
+## 已验证基线（v0.505.0）
 
-- Rust 测试 **546** 通过；参考差分 **383** 测试 / **1029** normalized events；官方 async-nats harness **380** 个，S40–S325、S47–S141（另含 3 个 raw/进程 harness）。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
+- Rust 测试 **547** 通过；参考差分 **384** 测试 / **1030** normalized events；官方 async-nats harness **381** 个，S40–S325、S47–S142（另含 3 个 raw/进程 harness）。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
 - **v0.500.1 测试稳定性补丁**：connect_with_timeout（参考/候选进程启动或重启后的 TCP 端口就绪等待）由 8s 扩大到 30s，覆盖文件存储重启在负载较高的 Windows runner 上恢复较慢的情况（v0.500.0 main run 52679104649 的 S223 失败 port 49397 did not become ready: connection timed out）；生产代码、事件内容与计数（541/379/1025、137 场景/685 图）不变。
 - v0.446.1 仅修正 S81 官方差分测试对运行时 `/varz.cpu` 的精确比较，改为 `cpu_is_number` 类型比较；生产代码、事件内容与计数不变。
 - 官方 reference 固定 nats-server v2.15.4 Windows 原生 exe，SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`。
-- 原生 Windows 干净证据在 `artifacts/verification/v0.504.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s147-runtime`；无 WSL/Kiri）。
+- 原生 Windows 干净证据在 `artifacts/verification/v0.505.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s148-runtime`；无 WSL/Kiri）。
 - **v0.483.1 测试稳定性补丁（S120/S110）**：S120 初始消息发布间增加 100ms 间隔，保证 Windows 时间戳严格递增；S110 stream_info 测试等待官方 JetStream publish ack 后再 delete seq2；生产代码、事件内容与计数不变；v0.483.0 tag CI 失败原因即这两处托管 runner 时序。
 - **v0.462.1 测试稳定性补丁（S43）**：`run_s43_suite` 在两次 `raw.ack` 后调用 `wait_s43_ack_state` 轮询 `/jsz?consumers=1`，等待 `ack_floor` 1/1 与 2/2、`num_ack_pending=0`、`num_pending` 1/0 后再记录正式 observed event，消除 ACK 处理与 `/jsz` 快照竞态；生产代码/事件/计数不变，S43 定向官方差分连续 10 次通过。
 - **v0.458.1 测试稳定性补丁（S65）**：`closed_connz_raw_ring2` 读取 PONG 后 `shutdown()` 写半部发送 FIN、读取至服务端 EOF 后再 drop，避免 Windows 在未读接收数据时产生 RST 造成的关闭原因抖动；生产代码/事件/计数不变，S65 定向官方差分连续 10 次通过。
@@ -18,6 +18,13 @@
 - v0.413.1 仅修复 v0.413.0 托管 CI 暴露的既有 background push 持久化测试竞态（ack_wait 250ms→2s，快照轮询上限 10s→15s），生产代码不变；能力边界与 S48 里程碑相同。
 
 - v0.435.1 仅扩大既有 `allow_responses_permissions_match_reference_nats_server` 差分的 request_timeout、订阅/发布违规事件和观察等待窗口，事件内容与生产代码不变，用于消除托管 runner 时序抖动；能力边界与 S70 相同。
+
+### 里程碑（S142，JetStream 消费者采样频率与 Direct 模式校验）
+
+- **目标**：补齐上游 `checkConsumerCfg` 的采样与 Direct 守卫：`sample_freq` 去一个尾部 `%` 后按 Atoi 解析，解析错误或负值 → 400/10095（Go strconv 文案，负值 `<nil>`）；`direct=true` 必须为 push 与 ephemeral：无 deliver_subject → 400/10090、durable_name 非空 → 400/10091。
+- **实现**：`js_parse_consumer_config_with_limits` 在 S140 API 名称校验后增加 Direct 守卫（检查 `direct`、`deliver_subject` 与 payload `durable_name`）；在 metadata 校验前增加采样校验（`strip_suffix('%')` + `parse::<i64>`，区分 PosOverflow/NegOverflow 与 invalid syntax，负值使用 `<nil>` 文案）。合法 Direct 投递语义仍未实现。
+- **验证**：新增 websocket `consumer_sampling_and_direct_validation_match_reference_nats_server`（S142 memory stream S142，raw create；5 个采样错误 SALPHA `abc`/SPERCENT `10%%`/SNEG `-1`/SRANGE 超 i64/SEMPTY `%`、2 个 Direct 错误 SDIRECTP 无 deliver_subject→10090 与 SDIRECTD durable→10091；3 个采样成功 SALEP `10%`/SALED `10`/SALEO `100%` 及 CONSUMER.INFO `sample_freq` 投影），1 event 与官方一致；库单元 77、WebSocket 108、总 547、参考差分 384/1030（official 381 + raw3）、142 场景/710 图。
+- **边界**：仅 memory stream、raw create、pull、explicit、单账户 `$G`、单机；采样仅 `abc`/`10%%`/`-1`/超 i64/`%`/`10%`/`10`/`100%`，未验证前导 `+`、空白、多字节、恰好 i64 边界、更新路径与采样实际生效；Direct 仅两个非法守卫，未实现合法 Direct 消费者（push ephemeral 的 Direct 投递、DIRECT.GET、集群 direct、direct 更新）；其余缺口未完成，`/varz.cpu` 仍 0，**1.0 未达到**。
 
 ### 里程碑（S141，JetStream 消费者 filter 合法性与重叠、metadata 长度）
 

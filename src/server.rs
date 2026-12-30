@@ -5032,6 +5032,34 @@ fn js_parse_consumer_config_with_limits(
             .unwrap_or(subject_name)
             .to_owned()
     };
+    // Upstream checkConsumerCfg: a direct consumer must be push based and
+    // ephemeral. This guard runs after the API-level name checks above.
+    if config
+        .get("direct")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
+        let has_deliver_subject = config
+            .get("deliver_subject")
+            .and_then(Value::as_str)
+            .is_some_and(|subject| !subject.is_empty());
+        if !has_deliver_subject {
+            return Err(js_error(
+                kind,
+                400,
+                10090,
+                "consumer direct requires a push based consumer",
+            ));
+        }
+        if !payload_durable_name.is_empty() {
+            return Err(js_error(
+                kind,
+                400,
+                10091,
+                "consumer direct requires an ephemeral consumer",
+            ));
+        }
+    }
     // Upstream checkConsumerCfg: a provided durable name and consumer name
     // must be equal. On the API routes the S140 checks above already enforce
     // this (10017/10018/10020); this defensive check covers direct configs.
@@ -5338,6 +5366,45 @@ fn js_parse_consumer_config_with_limits(
             == 0
         {
             config.insert("idle_heartbeat".into(), serde_json::json!(1_000_000_000u64));
+        }
+    }
+    // Upstream checkConsumerCfg: SampleFrequency is an optional string. The
+    // suffix "%" is removed once before strconv.Atoi; a parse error or a
+    // negative value returns 10095. Go formats Atoi failures as
+    // `strconv.Atoi: parsing "<input>": invalid syntax|value out of range`;
+    // a negative value passes Atoi and is reported with a nil error ("<nil>").
+    if let Some(sample_frequency) = config.get("sample_freq").and_then(Value::as_str) {
+        if !sample_frequency.is_empty() {
+            let value = sample_frequency
+                .strip_suffix('%')
+                .unwrap_or(sample_frequency);
+            match value.parse::<i64>() {
+                Ok(sample) => {
+                    if sample < 0 {
+                        return Err(js_error(
+                            kind,
+                            400,
+                            10095,
+                            "failed to parse consumer sampling configuration: <nil>",
+                        ));
+                    }
+                }
+                Err(error) => {
+                    let reason = match error.kind() {
+                        std::num::IntErrorKind::PosOverflow
+                        | std::num::IntErrorKind::NegOverflow => "value out of range",
+                        _ => "invalid syntax",
+                    };
+                    return Err(js_error(
+                        kind,
+                        400,
+                        10095,
+                        &format!(
+                            "failed to parse consumer sampling configuration: strconv.Atoi: parsing \"{value}\": {reason}"
+                        ),
+                    ));
+                }
+            }
         }
     }
     let metadata = config

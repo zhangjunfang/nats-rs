@@ -3,6 +3,15 @@
 验证日期：2026-12-30（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.505.0（JetStream 消费者采样频率与 Direct 模式校验，S142）
+
+- 代码：`js_parse_consumer_config_with_limits` 在 S140 API 名称校验后增加 Direct 守卫：`direct=true` 且 `deliver_subject` 缺失/空 → 400/10090 `consumer direct requires a push based consumer`；payload `durable_name` 非空 → 400/10091 `consumer direct requires an ephemeral consumer`。在 metadata 校验前增加采样校验：`sample_freq` 非空时 `strip_suffix('%')` 后按 `i64` 解析；解析失败 → 400/10095，描述为 `failed to parse consumer sampling configuration: strconv.Atoi: parsing "<trimmed>": invalid syntax|value out of range`；负值 → 400/10095 `...: <nil>`。合法 Direct 投递语义未实现。
+- 测试：新增 websocket 官方差分 `consumer_sampling_and_direct_validation_match_reference_nats_server`（S142 memory stream S142，raw create）：5 个采样错误（SALPHA `abc`、SPERCENT `10%%`、SNEG `-1`、SRANGE `99999999999999999999`、SEMPTY `%`）与 2 个 Direct 错误（SDIRECTP 无 deliver_subject、SDIRECTD durable），3 个采样成功（SALEP `10%`、SALED `10`、SALEO `100%`）及 CONSUMER.INFO `sample_freq` 投影；1 event 与官方一致。
+- 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s148-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
+- 结果：库单元 77、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 108、main 0；总 **547 passed / 0 failed**；参考差分 **384 passed / 0 failed，1030 normalized events**（official async-nats 381 + raw3，S40–S325、S47–S142）。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.505.0`（4,441,600 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 边界：仅 memory stream、raw create、pull、explicit、单账户 `$G`、单机；采样仅 `abc`/`10%%`/`-1`/超 i64/`%`/`10%`/`10`/`100%`，未验证前导 `+`、空白、多字节字符、恰好 i64 边界、更新路径与采样实际生效；Direct 仅两个非法守卫，未实现合法 Direct 消费者（push ephemeral 的 Direct 投递、DIRECT.GET、集群 direct、direct 更新）；未覆盖 filter 与 stream subjects 包含关系、no_responders、subject-filter 形态、update 路径、file store/重启恢复、pause/inactive、heartbeat/重连、priority、动态更新/重载、集群/leaf/gateway/API 412、mirror/source、域切换、并发、多账户/tier、慢消费者；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.504.0（JetStream 消费者 filter 合法性与重叠、metadata 长度，S141）
 
 - 代码：`js_parse_consumer_config_with_limits` 在 filter 组装后构造 `effective_filters`（非空 `filter_subjects`，否则 `filter_subject`）；逐条 `is_valid_subject` 非法 → 500/10052 `invalid subject`（上游 `NewJSStreamInvalidConfigError(ErrBadSubject)`）；两两 `filter_covers(other, subject)`（方向等价上游 `subjectIsSubsetMatch(subject, ssubject)`）重叠 → 400/10138 `consumer subject filters cannot overlap`；metadata 追加 `_nats.level`/`_nats.req.level`/`_nats.ver` 后累加 key 与字符串值长度 >131072 → 400/10135 `consumer metadata exceeds maximum size of 128KB`；有效名称与 payload `durable_name` 非空不等 → 400/10132（API 路径由 S140 的 10017/10018/10020 先行拦截）；新增 lib 单测 `consumer_durable_and_name_mismatch_is_rejected_defensively`（NAME1/DUR1 拒绝，SAME/SAME 通过）。

@@ -27461,6 +27461,343 @@ async fn consumer_filter_validation_and_metadata_limit_match_reference_nats_serv
     let _ = std::fs::remove_dir_all(&root);
 }
 
+async fn s142_raw_consumer_request(
+    client: &async_nats::Client,
+    subject: &str,
+    config: Value,
+) -> Value {
+    let payload = json!({"stream_name": "S142", "config": config});
+    let response = client
+        .request(subject.to_owned(), Bytes::from(payload.to_string()))
+        .await
+        .expect("official async-nats S142 raw consumer request");
+    let value: Value = serde_json::from_slice(&response.payload)
+        .expect("official async-nats S142 raw consumer response JSON");
+    json!({
+        "type": value["type"],
+        "error": value["error"],
+        "error_present": value.get("error").is_some(),
+    })
+}
+
+async fn s142_consumer_sample_view(
+    client: &async_nats::Client,
+    stream: &str,
+    consumer: &str,
+) -> Value {
+    let response = client
+        .request(
+            format!("$JS.API.CONSUMER.INFO.{stream}.{consumer}"),
+            Bytes::new(),
+        )
+        .await
+        .expect("official async-nats S142 consumer info");
+    let value: Value = serde_json::from_slice(&response.payload)
+        .expect("official async-nats S142 consumer info JSON");
+    json!({
+        "name": value["config"]["name"],
+        "sample_freq": value["config"]["sample_freq"],
+    })
+}
+
+async fn s142_consumer_sampling_direct_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let _ = monitor_port;
+    let client = async_nats::ConnectOptions::new()
+        .name("s142-consumer-sampling-direct")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S142 client connects");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let _ = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "S142".to_owned(),
+            subjects: vec!["s142.>".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S142 create stream");
+
+    let sample_invalid_alpha = s142_raw_consumer_request(
+        &client,
+        "$JS.API.CONSUMER.CREATE.S142.SALPHA",
+        json!({
+            "sample_freq": "abc",
+            "ack_policy": "explicit",
+        }),
+    )
+    .await;
+    let sample_invalid_percent = s142_raw_consumer_request(
+        &client,
+        "$JS.API.CONSUMER.CREATE.S142.SPERCENT",
+        json!({
+            "sample_freq": "10%%",
+            "ack_policy": "explicit",
+        }),
+    )
+    .await;
+    let sample_invalid_negative = s142_raw_consumer_request(
+        &client,
+        "$JS.API.CONSUMER.CREATE.S142.SNEG",
+        json!({
+            "sample_freq": "-1",
+            "ack_policy": "explicit",
+        }),
+    )
+    .await;
+    let sample_out_of_range = s142_raw_consumer_request(
+        &client,
+        "$JS.API.CONSUMER.CREATE.S142.SRANGE",
+        json!({
+            "sample_freq": "99999999999999999999",
+            "ack_policy": "explicit",
+        }),
+    )
+    .await;
+    let sample_empty = s142_raw_consumer_request(
+        &client,
+        "$JS.API.CONSUMER.CREATE.S142.SEMPTY",
+        json!({
+            "sample_freq": "%",
+            "ack_policy": "explicit",
+        }),
+    )
+    .await;
+    let direct_pull = s142_raw_consumer_request(
+        &client,
+        "$JS.API.CONSUMER.CREATE.S142.SDIRECTP",
+        json!({
+            "direct": true,
+            "ack_policy": "explicit",
+        }),
+    )
+    .await;
+    let direct_durable = s142_raw_consumer_request(
+        &client,
+        "$JS.API.CONSUMER.DURABLE.CREATE.S142.SDIRECTD",
+        json!({
+            "durable_name": "SDIRECTD",
+            "deliver_subject": "s142dd",
+            "direct": true,
+            "ack_policy": "explicit",
+        }),
+    )
+    .await;
+    let sample_percent = s142_raw_consumer_request(
+        &client,
+        "$JS.API.CONSUMER.CREATE.S142.SALEP",
+        json!({
+            "sample_freq": "10%",
+            "ack_policy": "explicit",
+        }),
+    )
+    .await;
+    let sample_percent_view = s142_consumer_sample_view(&client, "S142", "SALEP").await;
+    let sample_plain = s142_raw_consumer_request(
+        &client,
+        "$JS.API.CONSUMER.CREATE.S142.SALED",
+        json!({
+            "sample_freq": "10",
+            "ack_policy": "explicit",
+        }),
+    )
+    .await;
+    let sample_plain_view = s142_consumer_sample_view(&client, "S142", "SALED").await;
+    let sample_hundred = s142_raw_consumer_request(
+        &client,
+        "$JS.API.CONSUMER.CREATE.S142.SALEO",
+        json!({
+            "sample_freq": "100%",
+            "ack_policy": "explicit",
+        }),
+    )
+    .await;
+    let sample_hundred_view = s142_consumer_sample_view(&client, "S142", "SALEO").await;
+
+    vec![json!({
+        "sample_invalid_alpha": sample_invalid_alpha,
+        "sample_invalid_percent": sample_invalid_percent,
+        "sample_invalid_negative": sample_invalid_negative,
+        "sample_out_of_range": sample_out_of_range,
+        "sample_empty": sample_empty,
+        "direct_pull": direct_pull,
+        "direct_durable": direct_durable,
+        "sample_percent": sample_percent,
+        "sample_percent_view": sample_percent_view,
+        "sample_plain": sample_plain,
+        "sample_plain_view": sample_plain_view,
+        "sample_hundred": sample_hundred,
+        "sample_hundred_view": sample_hundred_view,
+    })]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn consumer_sampling_and_direct_validation_match_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!(
+            "js-consumer-sampling-direct-{}",
+            std::process::id()
+        ));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S142 consumer sampling/direct server");
+    let candidate_events = s142_consumer_sampling_direct_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    assert_eq!(candidate_events.len(), 1, "S142 event count");
+    let event = &candidate_events[0];
+    for (key, code, err_code, description) in [
+        (
+            "sample_invalid_alpha",
+            400,
+            10095,
+            "failed to parse consumer sampling configuration: strconv.Atoi: parsing \"abc\": invalid syntax",
+        ),
+        (
+            "sample_invalid_percent",
+            400,
+            10095,
+            "failed to parse consumer sampling configuration: strconv.Atoi: parsing \"10%\": invalid syntax",
+        ),
+        (
+            "sample_invalid_negative",
+            400,
+            10095,
+            "failed to parse consumer sampling configuration: <nil>",
+        ),
+        (
+            "sample_out_of_range",
+            400,
+            10095,
+            "failed to parse consumer sampling configuration: strconv.Atoi: parsing \"99999999999999999999\": value out of range",
+        ),
+        (
+            "sample_empty",
+            400,
+            10095,
+            "failed to parse consumer sampling configuration: strconv.Atoi: parsing \"\": invalid syntax",
+        ),
+        (
+            "direct_pull",
+            400,
+            10090,
+            "consumer direct requires a push based consumer",
+        ),
+        (
+            "direct_durable",
+            400,
+            10091,
+            "consumer direct requires an ephemeral consumer",
+        ),
+    ] {
+        assert_eq!(
+            event[key]["type"],
+            json!("io.nats.jetstream.api.v1.consumer_create_response"),
+            "{key} type"
+        );
+        assert_eq!(event[key]["error_present"], json!(true), "{key} error");
+        assert_eq!(event[key]["error"]["code"], json!(code), "{key} code");
+        assert_eq!(
+            event[key]["error"]["err_code"],
+            json!(err_code),
+            "{key} err_code"
+        );
+        assert_eq!(
+            event[key]["error"]["description"],
+            json!(description),
+            "{key} description"
+        );
+    }
+    for key in ["sample_percent", "sample_plain", "sample_hundred"] {
+        assert_eq!(
+            event[key]["error_present"],
+            json!(false),
+            "{key} should succeed"
+        );
+    }
+    for (view, sample) in [
+        ("sample_percent_view", "10%"),
+        ("sample_plain_view", "10"),
+        ("sample_hundred_view", "100%"),
+    ] {
+        assert_eq!(event[view]["sample_freq"], json!(sample), "{view}");
+    }
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S142");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s142_consumer_sampling_direct_scenario(reference_tcp_port, reference_monitor_port)
+                .await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate consumer sampling/direct validation differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S142 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s80_slow_consumer_log_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let mut events = Vec::new();
     let slow_stream = s68_slow_client(tcp_port, "s80-slow").await;
