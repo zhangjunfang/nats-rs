@@ -10,6 +10,8 @@
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.505.2`（4,441,600 字节）；证据 `artifacts/verification/v0.505.2/native-windows/`。
 - **边界**：仅测试稳定性补丁，不改变 S142 及此前能力边界；其余缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
+- **托管CI核验**：v0.505.2 原生 Windows `main` run 52725585530、标签 `v0.505.2` run 52725598306 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过全部 547 项测试。
+
 ## [0.505.1] - 2026-12-30
 
 - **S133 PBO 快照稳定性补丁（CI 测试稳定性）**：`tests/websocket.rs` 新增 `s133_wait_pbo_settled`，在记录 `final_pbo` 前以 10 秒预算、20ms 间隔轮询 `CONSUMER.INFO S133 PBO`，直到 `delivered_stream_seq=1`/`delivered_consumer_seq=5`/`ack_floor_stream_seq=1`/`ack_floor_consumer_seq=5`/`num_pending=0`/`num_ack_pending=0`/`num_redelivered=0`；超时返回最后快照供断言。生产代码、差分事件内容与计数不变。

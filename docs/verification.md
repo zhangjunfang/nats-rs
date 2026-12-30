@@ -10,6 +10,7 @@
 - 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s150-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
 - 结果：库单元 77、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 108、main 0；总 **547 passed / 0 failed**；参考差分 **384 passed / 0 failed，1030 normalized events**（official async-nats 381 + raw3，S40–S325、S47–S142）；142 场景/710 图不变。
 - 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.505.2`（4,441,600 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 托管CI核验：`main` run 52725585530、标签 `v0.505.2` run 52725598306 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
 - 边界：仅测试稳定性补丁，不改变 S142 及此前能力边界；其余缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.505.1（S133 PBO 快照稳定性补丁）

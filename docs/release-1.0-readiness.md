@@ -10,6 +10,7 @@
 - **根因**：v0.505.1 tag run 52721970888 attempt 1 在 lib 测试失败 `rate reservation was not persisted within 10s`；main run 52721957981 completed successfully。测试轮询原子替换快照等待 maintenance tick 持久化速率保留，重负载 runner 下 10s 窗口不足。
 - **验证**：全量 Rust **547 passed / 0 failed**、参考差分 **384 passed / 0 failed，1030 normalized events**（official async-nats 381 + raw3）、142 场景/710 图；S133 定向连续 2 次通过；rate 测试定向连续 2 次通过（2.47s/2.48s）；证据 `artifacts/verification/v0.505.2/native-windows/`。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.505.2`（4,441,600 字节）。
+- **托管CI**：`main` run 52725585530、标签 `v0.505.2` run 52725598306 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
 - **边界**：仅测试稳定性补丁，不改变 S142 及此前能力边界；其余缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.505.1 补丁：S133 PBO 快照稳定性（CI 测试稳定性）
