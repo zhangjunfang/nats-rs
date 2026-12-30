@@ -2,13 +2,13 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.501.0）
+## 已验证基线（v0.502.0）
 
-- Rust 测试 **542** 通过；参考差分 **380** 测试 / **1026** normalized events；官方 async-nats harness **377** 个，S40–S325、S47–S138（另含 3 个 raw/进程 harness）。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
+- Rust 测试 **543** 通过；参考差分 **381** 测试 / **1027** normalized events；官方 async-nats harness **378** 个，S40–S325、S47–S139（另含 3 个 raw/进程 harness）。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
 - **v0.500.1 测试稳定性补丁**：connect_with_timeout（参考/候选进程启动或重启后的 TCP 端口就绪等待）由 8s 扩大到 30s，覆盖文件存储重启在负载较高的 Windows runner 上恢复较慢的情况（v0.500.0 main run 52679104649 的 S223 失败 port 49397 did not become ready: connection timed out）；生产代码、事件内容与计数（541/379/1025、137 场景/685 图）不变。
 - v0.446.1 仅修正 S81 官方差分测试对运行时 `/varz.cpu` 的精确比较，改为 `cpu_is_number` 类型比较；生产代码、事件内容与计数不变。
 - 官方 reference 固定 nats-server v2.15.4 Windows 原生 exe，SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`。
-- 原生 Windows 干净证据在 `artifacts/verification/v0.501.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s144-runtime`；无 WSL/Kiri）。
+- 原生 Windows 干净证据在 `artifacts/verification/v0.502.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s145-runtime`；无 WSL/Kiri）。
 - **v0.483.1 测试稳定性补丁（S120/S110）**：S120 初始消息发布间增加 100ms 间隔，保证 Windows 时间戳严格递增；S110 stream_info 测试等待官方 JetStream publish ack 后再 delete seq2；生产代码、事件内容与计数不变；v0.483.0 tag CI 失败原因即这两处托管 runner 时序。
 - **v0.462.1 测试稳定性补丁（S43）**：`run_s43_suite` 在两次 `raw.ack` 后调用 `wait_s43_ack_state` 轮询 `/jsz?consumers=1`，等待 `ack_floor` 1/1 与 2/2、`num_ack_pending=0`、`num_pending` 1/0 后再记录正式 observed event，消除 ACK 处理与 `/jsz` 快照竞态；生产代码/事件/计数不变，S43 定向官方差分连续 10 次通过。
 - **v0.458.1 测试稳定性补丁（S65）**：`closed_connz_raw_ring2` 读取 PONG 后 `shutdown()` 写半部发送 FIN、读取至服务端 EOF 后再 drop，避免 Windows 在未读接收数据时产生 RST 造成的关闭原因抖动；生产代码/事件/计数不变，S65 定向官方差分连续 10 次通过。
@@ -18,6 +18,13 @@
 - v0.413.1 仅修复 v0.413.0 托管 CI 暴露的既有 background push 持久化测试竞态（ack_wait 250ms→2s，快照轮询上限 10s→15s），生产代码不变；能力边界与 S48 里程碑相同。
 
 - v0.435.1 仅扩大既有 `allow_responses_permissions_match_reference_nats_server` 差分的 request_timeout、订阅/发布违规事件和观察等待窗口，事件内容与生产代码不变，用于消除托管 runner 时序抖动；能力边界与 S70 相同。
+
+### 里程碑（S139，JetStream 消费者校验：push max_waiting、交付主题、名称与 replicas）
+
+- **目标**：补齐上游 `checkConsumerCfg`/单机消费者 API 的名称资产字符、路径分隔符、`num_replicas` 负值与单机 `>1`、push `deliver_subject` 非法/保留/循环、push `max_waiting != 0` 校验，并验证 pull/push `max_waiting` 归一化与 CONSUMER.INFO 投影。
+- **实现**：`JsConsumerLimitContext` 新增 `stream_subjects: Vec<String>`（改 `#[derive(Clone, Default)]`）；新增 `js_is_valid_asset_name`（拒绝空白、`.`,`*`,`>`,`\`,`/`）；`js_parse_consumer_config_with_limits` 在派生 consumer_name 后校验资产字符 → 500/10052，`num_replicas<0` → 400/10133，push 分支按上游顺序校验 `!is_valid_subject || js_reserved_deliver_subject` → 400/10112、`subject_matches_filter` 与 stream subjects 循环 → 400/10081、`max_waiting != 0` → 400/10080；`max_waiting`：push 仅移除 0（负值先由 S136 归 0）、正值保留至校验，pull 负→0→512、0→512、显式正值保留；`handle_js_api` 对 subject 派生 consumerName 含 `/`/`\` → 400/10127，对单机 `num_replicas > 1` → 500/10074。
+- **验证**：新增 websocket `consumer_push_max_waiting_deliver_subject_names_and_replicas_match_reference_nats_server`（S139 memory stream S139（s139.>）/S139C（cyc.>）；12 错误：PUSHWAIT 5→10080、PUSHNEG -1 pedantic→10157、bad*name/bad>name→500/10052、bad/name/bad\name→10127、DINVALID/DRES→10112、CYCLE1/CYCLE2→10081、REPOVER 2→10074、REPNEG -1→10133；9 成功：PUSHNEGN（push -1，INFO 省略）、PUSHZERO（0，省略）、PULLW 7（INFO 7）、PULLWDEF（512）、PULLWZERO（512）、PULLWNEG（512）、OKDEL（deliver cycdeliver 保留）、REPZERO（num_replicas 0）、REPONE（1）；1 event 与官方一致）；lib 76、WebSocket 104→105、总 543、ref 381/1027（official 378 + raw3）、139 场景/695 图。
+- **边界**：仅 memory stream、raw create、explicit、单账户 $G、单机；max_waiting 仅 pull 7/缺省/0/-3 与 push 5/0/-1；名称仅 subject token 含 *、>、/、\；deliver 仅空 token、$JS.API 保留前缀、cyc.>/cyc.single 循环；replicas 仅 -1/0/1/2；未验证 payload name/durable 与 subject 不一致的语义（上游 API 以 subject 名称覆盖并按 durable 匹配返回 10017/10018/10020，候选仍保留 payload 优先的既有差异）、durable-name 专属资产错误文案在 API 路径的可达性（上游 Name 先校验）、名称含空白（协议层 subject 不可含空白）、名称含 `.`（subject token 分隔符）、stream name 资产/路径校验（10128）、max_waiting 的 update 路径、批量/并发 waiters 与 max_waiting 交互、max_waiting 与 heartbeat 请求组合校验、replicas 与 stream num_replicas 关系（10126/10134，单机不可达）、多账户/tier、集群消费者 replicas、interest/workqueue retention 的 replicas 组合；未覆盖 pull 的 delayed NAK/backoff 耗尽、max_deliver 耗尽后 floor/num_redelivered 投影、term/WPI/ACK 与 backoff 交互、并发 NAK/ACK 竞争、file store/重启恢复、pause/inactive、missed heartbeat/重连、priority、动态更新与重载、删除 reset 定时器、集群/leaf/gateway/API 412、mirror/source、域切换、并发；其余 JetStream 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者缺口未完成；`/varz.cpu` 仍 0；**1.0 未达到**。
 
 ### 里程碑（S138，JetStream 消费者 server/stream limits 默认与校验）
 

@@ -26115,6 +26115,600 @@ async fn consumer_server_and_stream_limits_match_reference_nats_server() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+async fn s139_consumer_replicas_view(
+    client: &async_nats::Client,
+    stream: &str,
+    consumer: &str,
+) -> Value {
+    let response = client
+        .request(
+            format!("$JS.API.CONSUMER.INFO.{stream}.{consumer}"),
+            Bytes::new(),
+        )
+        .await
+        .expect("official async-nats S139 consumer info");
+    let value: Value = serde_json::from_slice(&response.payload)
+        .expect("official async-nats S139 consumer info JSON");
+    json!({
+        "name": value["config"]["name"],
+        "num_replicas": value["config"]["num_replicas"],
+    })
+}
+
+async fn s139_consumer_validation_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let _ = monitor_port;
+    let client = async_nats::ConnectOptions::new()
+        .name("s139-consumer-validation")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S139 client connects");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let _ = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "S139".to_owned(),
+            subjects: vec!["s139.>".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S139 create stream");
+    let _ = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "S139C".to_owned(),
+            subjects: vec!["cyc.>".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S139 create cycle stream");
+
+    let push_wait_over = s135_raw_consumer_request(
+        &client,
+        "S139",
+        "PUSHWAIT",
+        json!({
+            "durable_name": "PUSHWAIT",
+            "deliver_subject": "s139pw",
+            "ack_policy": "explicit",
+            "max_waiting": 5,
+        }),
+        None,
+        false,
+    )
+    .await;
+    let push_wait_neg_pedantic = s135_raw_consumer_request(
+        &client,
+        "S139",
+        "PUSHNEG",
+        json!({
+            "durable_name": "PUSHNEG",
+            "deliver_subject": "s139pn",
+            "ack_policy": "explicit",
+            "max_waiting": -1,
+        }),
+        None,
+        true,
+    )
+    .await;
+    let push_wait_neg = s135_raw_consumer_request(
+        &client,
+        "S139",
+        "PUSHNEGN",
+        json!({
+            "durable_name": "PUSHNEGN",
+            "deliver_subject": "s139pnn",
+            "ack_policy": "explicit",
+            "max_waiting": -1,
+        }),
+        None,
+        false,
+    )
+    .await;
+    let push_wait_neg_info = s136_consumer_config_summary(&client, "S139", "PUSHNEGN").await;
+    let push_wait_zero = s135_raw_consumer_request(
+        &client,
+        "S139",
+        "PUSHZERO",
+        json!({
+            "durable_name": "PUSHZERO",
+            "deliver_subject": "s139pz",
+            "ack_policy": "explicit",
+            "max_waiting": 0,
+        }),
+        None,
+        false,
+    )
+    .await;
+    let push_wait_zero_info = s136_consumer_config_summary(&client, "S139", "PUSHZERO").await;
+    let pull_wait_explicit = s135_raw_consumer_request(
+        &client,
+        "S139",
+        "PULLW",
+        json!({
+            "durable_name": "PULLW",
+            "ack_policy": "explicit",
+            "max_waiting": 7,
+        }),
+        None,
+        false,
+    )
+    .await;
+    let pull_wait_explicit_info = s136_consumer_config_summary(&client, "S139", "PULLW").await;
+    let pull_wait_default = s135_raw_consumer_request(
+        &client,
+        "S139",
+        "PULLWDEF",
+        json!({"durable_name": "PULLWDEF", "ack_policy": "explicit"}),
+        None,
+        false,
+    )
+    .await;
+    let pull_wait_default_info = s136_consumer_config_summary(&client, "S139", "PULLWDEF").await;
+    let pull_wait_zero = s135_raw_consumer_request(
+        &client,
+        "S139",
+        "PULLWZERO",
+        json!({
+            "durable_name": "PULLWZERO",
+            "ack_policy": "explicit",
+            "max_waiting": 0,
+        }),
+        None,
+        false,
+    )
+    .await;
+    let pull_wait_zero_info = s136_consumer_config_summary(&client, "S139", "PULLWZERO").await;
+    let pull_wait_neg = s135_raw_consumer_request(
+        &client,
+        "S139",
+        "PULLWNEG",
+        json!({
+            "durable_name": "PULLWNEG",
+            "ack_policy": "explicit",
+            "max_waiting": -3,
+        }),
+        None,
+        false,
+    )
+    .await;
+    let pull_wait_neg_info = s136_consumer_config_summary(&client, "S139", "PULLWNEG").await;
+
+    let name_star = s135_raw_consumer_request(
+        &client,
+        "S139",
+        "bad*name",
+        json!({
+            "deliver_subject": "s139ns",
+            "ack_policy": "explicit",
+        }),
+        None,
+        false,
+    )
+    .await;
+    let name_gt = s135_raw_consumer_request(
+        &client,
+        "S139",
+        "bad>name",
+        json!({
+            "deliver_subject": "s139ng",
+            "ack_policy": "explicit",
+        }),
+        None,
+        false,
+    )
+    .await;
+    let name_path_slash = s135_raw_consumer_request(
+        &client,
+        "S139",
+        "bad/name",
+        json!({
+            "deliver_subject": "s139nsl",
+            "ack_policy": "explicit",
+        }),
+        None,
+        false,
+    )
+    .await;
+    let name_path_backslash = s135_raw_consumer_request(
+        &client,
+        "S139",
+        "bad\\name",
+        json!({
+            "deliver_subject": "s139nbk",
+            "ack_policy": "explicit",
+        }),
+        None,
+        false,
+    )
+    .await;
+    let deliver_invalid = s135_raw_consumer_request(
+        &client,
+        "S139",
+        "DINVALID",
+        json!({
+            "durable_name": "DINVALID",
+            "deliver_subject": "s139..bad",
+            "ack_policy": "explicit",
+        }),
+        None,
+        false,
+    )
+    .await;
+    let deliver_reserved = s135_raw_consumer_request(
+        &client,
+        "S139",
+        "DRES",
+        json!({
+            "durable_name": "DRES",
+            "deliver_subject": "$JS.API.SOME.THING",
+            "ack_policy": "explicit",
+        }),
+        None,
+        false,
+    )
+    .await;
+    let deliver_cycle_wildcard = s135_raw_consumer_request(
+        &client,
+        "S139C",
+        "CYCLE1",
+        json!({
+            "durable_name": "CYCLE1",
+            "deliver_subject": "cyc.deliver",
+            "ack_policy": "explicit",
+        }),
+        None,
+        false,
+    )
+    .await;
+    let deliver_cycle_literal = s135_raw_consumer_request(
+        &client,
+        "S139C",
+        "CYCLE2",
+        json!({
+            "durable_name": "CYCLE2",
+            "deliver_subject": "cyc.single",
+            "ack_policy": "explicit",
+        }),
+        None,
+        false,
+    )
+    .await;
+    let deliver_ok = s135_raw_consumer_request(
+        &client,
+        "S139C",
+        "OKDEL",
+        json!({
+            "durable_name": "OKDEL",
+            "deliver_subject": "cycdeliver",
+            "ack_policy": "explicit",
+        }),
+        None,
+        false,
+    )
+    .await;
+    let deliver_ok_info = s136_consumer_config_summary(&client, "S139C", "OKDEL").await;
+    let replicas_over = s135_raw_consumer_request(
+        &client,
+        "S139",
+        "REPOVER",
+        json!({
+            "durable_name": "REPOVER",
+            "deliver_subject": "s139ro",
+            "ack_policy": "explicit",
+            "num_replicas": 2,
+        }),
+        None,
+        false,
+    )
+    .await;
+    let replicas_negative = s135_raw_consumer_request(
+        &client,
+        "S139",
+        "REPNEG",
+        json!({
+            "durable_name": "REPNEG",
+            "deliver_subject": "s139rn",
+            "ack_policy": "explicit",
+            "num_replicas": -1,
+        }),
+        None,
+        false,
+    )
+    .await;
+    let replicas_zero = s135_raw_consumer_request(
+        &client,
+        "S139",
+        "REPZERO",
+        json!({
+            "durable_name": "REPZERO",
+            "deliver_subject": "s139rz",
+            "ack_policy": "explicit",
+            "num_replicas": 0,
+        }),
+        None,
+        false,
+    )
+    .await;
+    let replicas_zero_view = s139_consumer_replicas_view(&client, "S139", "REPZERO").await;
+    let replicas_one = s135_raw_consumer_request(
+        &client,
+        "S139",
+        "REPONE",
+        json!({
+            "durable_name": "REPONE",
+            "deliver_subject": "s139r1",
+            "ack_policy": "explicit",
+            "num_replicas": 1,
+        }),
+        None,
+        false,
+    )
+    .await;
+    let replicas_one_view = s139_consumer_replicas_view(&client, "S139", "REPONE").await;
+
+    vec![json!({
+        "push_wait_over": push_wait_over,
+        "push_wait_neg_pedantic": push_wait_neg_pedantic,
+        "push_wait_neg": push_wait_neg,
+        "push_wait_neg_info": push_wait_neg_info,
+        "push_wait_zero": push_wait_zero,
+        "push_wait_zero_info": push_wait_zero_info,
+        "pull_wait_explicit": pull_wait_explicit,
+        "pull_wait_explicit_info": pull_wait_explicit_info,
+        "pull_wait_default": pull_wait_default,
+        "pull_wait_default_info": pull_wait_default_info,
+        "pull_wait_zero": pull_wait_zero,
+        "pull_wait_zero_info": pull_wait_zero_info,
+        "pull_wait_neg": pull_wait_neg,
+        "pull_wait_neg_info": pull_wait_neg_info,
+        "name_star": name_star,
+        "name_gt": name_gt,
+        "name_path_slash": name_path_slash,
+        "name_path_backslash": name_path_backslash,
+        "deliver_invalid": deliver_invalid,
+        "deliver_reserved": deliver_reserved,
+        "deliver_cycle_wildcard": deliver_cycle_wildcard,
+        "deliver_cycle_literal": deliver_cycle_literal,
+        "deliver_ok": deliver_ok,
+        "deliver_ok_info": deliver_ok_info,
+        "replicas_over": replicas_over,
+        "replicas_negative": replicas_negative,
+        "replicas_zero": replicas_zero,
+        "replicas_zero_view": replicas_zero_view,
+        "replicas_one": replicas_one,
+        "replicas_one_view": replicas_one_view,
+    })]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn consumer_push_max_waiting_deliver_subject_names_and_replicas_match_reference_nats_server()
+{
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-consumer-validation-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S139 consumer validation server");
+    let candidate_events = s139_consumer_validation_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    assert_eq!(candidate_events.len(), 1, "S139 event count");
+    let event = &candidate_events[0];
+    for (key, code, err_code, description) in [
+        (
+            "push_wait_over",
+            400,
+            10080,
+            "consumer in push mode can not set max waiting",
+        ),
+        (
+            "push_wait_neg_pedantic",
+            400,
+            10157,
+            "pedantic mode: max_waiting must not be negative",
+        ),
+        (
+            "name_star",
+            500,
+            10052,
+            "consumer name can not contain '.', '*', '>', '\\', '/'",
+        ),
+        (
+            "name_gt",
+            500,
+            10052,
+            "consumer name can not contain '.', '*', '>', '\\', '/'",
+        ),
+        (
+            "name_path_slash",
+            400,
+            10127,
+            "Consumer name can not contain path separators",
+        ),
+        (
+            "name_path_backslash",
+            400,
+            10127,
+            "Consumer name can not contain path separators",
+        ),
+        (
+            "deliver_invalid",
+            400,
+            10112,
+            "invalid push consumer deliver subject",
+        ),
+        (
+            "deliver_reserved",
+            400,
+            10112,
+            "invalid push consumer deliver subject",
+        ),
+        (
+            "deliver_cycle_wildcard",
+            400,
+            10081,
+            "consumer deliver subject forms a cycle",
+        ),
+        (
+            "deliver_cycle_literal",
+            400,
+            10081,
+            "consumer deliver subject forms a cycle",
+        ),
+        (
+            "replicas_over",
+            500,
+            10074,
+            "replicas > 1 not supported in non-clustered mode",
+        ),
+        (
+            "replicas_negative",
+            400,
+            10133,
+            "replicas count cannot be negative",
+        ),
+    ] {
+        assert_eq!(
+            event[key]["type"],
+            json!("io.nats.jetstream.api.v1.consumer_create_response"),
+            "{key} type"
+        );
+        assert_eq!(event[key]["error_present"], json!(true), "{key} error");
+        assert_eq!(event[key]["error"]["code"], json!(code), "{key} code");
+        assert_eq!(
+            event[key]["error"]["err_code"],
+            json!(err_code),
+            "{key} err_code"
+        );
+        assert_eq!(
+            event[key]["error"]["description"],
+            json!(description),
+            "{key} description"
+        );
+    }
+    for key in [
+        "push_wait_neg",
+        "push_wait_zero",
+        "pull_wait_explicit",
+        "pull_wait_default",
+        "pull_wait_zero",
+        "pull_wait_neg",
+        "deliver_ok",
+        "replicas_zero",
+        "replicas_one",
+    ] {
+        assert_eq!(
+            event[key]["error_present"],
+            json!(false),
+            "{key} should succeed"
+        );
+    }
+    assert_eq!(event["push_wait_neg_info"]["max_waiting"], Value::Null);
+    assert_eq!(
+        event["push_wait_neg_info"]["deliver_subject"],
+        json!("s139pnn")
+    );
+    assert_eq!(event["push_wait_neg_info"]["max_ack_pending"], json!(1000));
+    assert_eq!(event["push_wait_zero_info"]["max_waiting"], Value::Null);
+    assert_eq!(
+        event["push_wait_zero_info"]["deliver_subject"],
+        json!("s139pz")
+    );
+    assert_eq!(event["pull_wait_explicit_info"]["max_waiting"], json!(7));
+    assert_eq!(
+        event["pull_wait_explicit_info"]["deliver_subject"],
+        Value::Null
+    );
+    assert_eq!(event["pull_wait_default_info"]["max_waiting"], json!(512));
+    assert_eq!(event["pull_wait_zero_info"]["max_waiting"], json!(512));
+    assert_eq!(event["pull_wait_neg_info"]["max_waiting"], json!(512));
+    assert_eq!(
+        event["deliver_ok_info"]["deliver_subject"],
+        json!("cycdeliver")
+    );
+    assert_eq!(event["deliver_ok_info"]["max_waiting"], Value::Null);
+    assert_eq!(
+        event["replicas_zero_view"],
+        json!({"name": "REPZERO", "num_replicas": 0})
+    );
+    assert_eq!(
+        event["replicas_one_view"],
+        json!({"name": "REPONE", "num_replicas": 1})
+    );
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S139");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s139_consumer_validation_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate consumer push max_waiting/deliver subject/name/replicas behavior differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S139 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s80_slow_consumer_log_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let mut events = Vec::new();
     let slow_stream = s68_slow_client(tcp_port, "s80-slow").await;

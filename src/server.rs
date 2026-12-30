@@ -4841,12 +4841,23 @@ fn js_parse_consumer_config(
     )
 }
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Default)]
 struct JsConsumerLimitContext {
     server_max_ack_pending: i64,
     server_max_request_batch: i64,
     stream_max_ack_pending: i64,
     stream_inactive_threshold: u64,
+    stream_subjects: Vec<String>,
+}
+
+fn js_is_valid_asset_name(name: &str) -> bool {
+    !name.is_empty()
+        && !name.chars().any(|ch| {
+            matches!(
+                ch,
+                ' ' | '\t' | '\r' | '\n' | '\u{000c}' | '.' | '*' | '>' | '\\' | '/'
+            )
+        })
 }
 
 fn js_parse_consumer_config_with_limits(
@@ -4912,12 +4923,35 @@ fn js_parse_consumer_config_with_limits(
     {
         config.insert("filter_subject".into(), Value::String(filter));
     }
+    // Upstream checkConsumerCfg: negative replica counts are rejected before
+    // defaults are applied. Asset name validation runs on the effective
+    // consumer name once it is derived below.
+    if config
+        .get("num_replicas")
+        .and_then(Value::as_i64)
+        .is_some_and(|replicas| replicas < 0)
+    {
+        return Err(js_error(
+            kind,
+            400,
+            10133,
+            "replicas count cannot be negative",
+        ));
+    }
     let consumer_name = config
         .get("name")
         .and_then(Value::as_str)
         .or_else(|| config.get("durable_name").and_then(Value::as_str))
         .unwrap_or(subject_name)
         .to_owned();
+    if !js_is_valid_asset_name(&consumer_name) {
+        return Err(js_error(
+            kind,
+            500,
+            10052,
+            "consumer name can not contain '.', '*', '>', '\\', '/'",
+        ));
+    }
     config.insert("name".into(), Value::String(consumer_name.clone()));
     let defaults = [
         ("deliver_policy", serde_json::json!("all")),
@@ -5008,9 +5042,14 @@ fn js_parse_consumer_config_with_limits(
     let has_deliver_subject = config
         .get("deliver_subject")
         .and_then(Value::as_str)
-        .is_some();
+        .is_some_and(|subject| !subject.is_empty());
     if has_deliver_subject {
-        config.remove("max_waiting");
+        // Push consumers may not set a non-zero max_waiting (checked as 10080
+        // closer to checkConsumerCfg); only the zero value is omitted so the
+        // CONSUMER.INFO projection matches Go omitempty.
+        if config.get("max_waiting").and_then(Value::as_i64) == Some(0) {
+            config.remove("max_waiting");
+        }
     } else {
         if config
             .get("max_waiting")
@@ -5445,6 +5484,43 @@ fn js_parse_consumer_config_with_limits(
             ));
         }
     } else {
+        let deliver_subject = config
+            .get("deliver_subject")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        if !is_valid_subject(deliver_subject) || js_reserved_deliver_subject(deliver_subject) {
+            return Err(js_error(
+                kind,
+                400,
+                10112,
+                "invalid push consumer deliver subject",
+            ));
+        }
+        if limits
+            .stream_subjects
+            .iter()
+            .any(|stream_subject| subject_matches_filter(deliver_subject, stream_subject))
+        {
+            return Err(js_error(
+                kind,
+                400,
+                10081,
+                "consumer deliver subject forms a cycle",
+            ));
+        }
+        if config
+            .get("max_waiting")
+            .and_then(Value::as_i64)
+            .unwrap_or(0)
+            != 0
+        {
+            return Err(js_error(
+                kind,
+                400,
+                10080,
+                "consumer in push mode can not set max waiting",
+            ));
+        }
         if heartbeat > 0 && heartbeat < 100_000_000 {
             return Err(js_error(
                 kind,
@@ -10072,6 +10148,14 @@ fn handle_js_api(
                 (stream_name, candidate, None)
             }
         };
+        if subject_name_owned.contains('/') || subject_name_owned.contains('\\') {
+            return Some(js_error(
+                "consumer_create_response",
+                400,
+                10127,
+                "Consumer name can not contain path separators",
+            ));
+        }
         let stream_consumer_limits = state
             .js_streams
             .get(stream_name)
@@ -10089,6 +10173,11 @@ fn handle_js_api(
                 .get("inactive_threshold")
                 .and_then(Value::as_u64)
                 .unwrap_or(0),
+            stream_subjects: state
+                .js_streams
+                .get(stream_name)
+                .map(|stream| stream.subjects.clone())
+                .unwrap_or_default(),
         };
         let (config, consumer_name) = match js_parse_consumer_config_with_limits(
             &subject_name_owned,
@@ -10099,6 +10188,19 @@ fn handle_js_api(
             Ok(result) => result,
             Err(error) => return Some(error),
         };
+        if config
+            .get("num_replicas")
+            .and_then(Value::as_i64)
+            .unwrap_or(0)
+            > 1
+        {
+            return Some(js_error(
+                "consumer_create_response",
+                500,
+                10074,
+                "replicas > 1 not supported in non-clustered mode",
+            ));
+        }
         let action = serde_json::from_slice::<Value>(payload)
             .ok()
             .and_then(|request| {
@@ -15387,11 +15489,25 @@ mod tests {
         }
         let positive = parse(br#"{"config":{"durable_name":"C1","max_waiting":3}}"#).0;
         assert_eq!(positive["max_waiting"], 3);
-        let push = parse(
-            br#"{"config":{"durable_name":"P1","deliver_subject":"_INBOX.push","max_waiting":3}}"#,
+        let push_zero = parse(
+            br#"{"config":{"durable_name":"P1","deliver_subject":"_INBOX.push","max_waiting":0}}"#,
         )
         .0;
-        assert!(push.get("max_waiting").is_none());
+        assert!(push_zero.get("max_waiting").is_none());
+        let push_error = js_parse_consumer_config(
+            "C1",
+            None,
+            br#"{"config":{"durable_name":"P1","deliver_subject":"_INBOX.push","max_waiting":3}}"#,
+        )
+        .expect_err("push consumer with non-zero max_waiting must be rejected");
+        let push_error: Value =
+            serde_json::from_slice(&push_error).expect("push max_waiting error JSON");
+        assert_eq!(push_error["error"]["code"], 400);
+        assert_eq!(push_error["error"]["err_code"], 10080);
+        assert_eq!(
+            push_error["error"]["description"],
+            "consumer in push mode can not set max waiting"
+        );
     }
 
     #[test]
@@ -16417,7 +16533,7 @@ mod persistence_failure_tests {
         let push: async_nats::jetstream::consumer::PushConsumer = stream
             .create_consumer(async_nats::jetstream::consumer::push::Config {
                 durable_name: Some("R8".into()),
-                deliver_subject: "rate.delivery".into(),
+                deliver_subject: "delivery.rate".into(),
                 ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
                 ack_wait: Duration::from_secs(30),
                 rate_limit: 100,
