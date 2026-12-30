@@ -3,6 +3,15 @@
 验证日期：2026-12-30（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.497.0（JetStream backoff 与 max_deliver 耗尽、delayed NAK 的交互，S134）
+
+- 代码：生产代码沿用 v0.496.0；验证 push consumer 的 `pending.deliveries >= max_deliver` exhausted、`-NAK {"delay":...}` 的 `pending.redeliver_at` 优先于 backoff、红投递后 `backoff[min(deliveries-1,len-1)]` 索引推进。
+- 测试：新增 websocket 官方差分 `backoff_exhaustion_and_delayed_nak_match_reference_nats_server`（S134 memory stream，EXH：explicit、backoff=[120ms,200ms]、max_deliver=3 → delivery [1,2,3] 且间隔 ≥100ms/≥180ms、600ms 无额外交付；NAKBK：explicit、backoff=[500ms,900ms]、`-NAK {"delay":100000000}` → count 2 约 100ms、count 3 约 900ms、ACK 后 delivered 3/2、floor 3/2；1 event 与官方一致）。
+- 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s139-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
+- 结果：库单元 76、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 100、main 0；总 **538 passed / 0 failed**；参考差分 **376 passed / 0 failed，1022 normalized events**（official async-nats 373 + raw3，S40–S325、S47–S134）。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.497.0`（4,429,312 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 边界：仅 push consumer（memory、filter 单主题、explicit）的 backoff+max_deliver=3 耗尽停止与 -NAK delay 覆盖 backoff 后索引推进；未验证 pull consumer 的 delayed NAK/backoff 耗尽、max_deliver 耗尽后的 CONSUMER.INFO floor/num_redelivered 投影（本测试只断言不再投递）、term/WPI/ACK 与 backoff 交互、backoff[0]=0、pedantic、并发 NAK/ACK 竞争、file store/重启恢复；未覆盖 pause/inactive/missed heartbeat/重连/priority/动态更新与重载/删除 reset 定时器/集群/leaf/gateway/API 412/多账户/tier/mirror/source/域切换/并发；其余缺口未完成；**不是完整 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## v0.496.0（JetStream Pull consumer backoff 调度与更新配置校验，S133）
 
 - 代码：`js_apply_consumer_update` 复制/清除 `backoff`（新配置含 `backoff` 写入，否则移除）；更新请求经 `js_parse_consumer_config` 校验 10184/10116 并归一化 `ack_wait`；pull pending due 经 `js_pending_effective_delay` 按 `backoff[min(deliveries-1, len-1)]` 生效。

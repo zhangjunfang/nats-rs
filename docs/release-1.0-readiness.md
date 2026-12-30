@@ -1,8 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-30（Asia/Shanghai）
-评估基线：`nats-rs v0.496.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.497.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.497.0 状态更新：JetStream backoff 与 max_deliver 耗尽、delayed NAK 的交互（S134）
+
+- **实现**：生产代码沿用 v0.496.0；验证 push consumer 的 `backoff + max_deliver=3` 耗尽停止与 `-NAK {"delay":...}` 覆盖 backoff 后红投递索引推进。
+- **验证**：新增 websocket 官方差分 `backoff_exhaustion_and_delayed_nak_match_reference_nats_server`（S134 memory stream，EXH：explicit、backoff=[120ms,200ms]、max_deliver=3 → delivery [1,2,3] 且间隔 ≥100ms/≥180ms、600ms 内无额外交付；NAKBK：explicit、backoff=[500ms,900ms] → count 1，`-NAK {"delay":100000000}` 后约 100ms 得 count 2（≥70ms），再约 900ms 得 count 3（≥800ms，证明 BackOff[1] 而非 BackOff[0]）；ACK count 3 后 delivered 3/2、floor 3/2、num_pending=0、num_ack_pending=0、num_redelivered=0；1 event 与官方一致）；lib 76、WebSocket 99→100、总 538、ref 376/1022（official 373 + raw3）、134 场景/670 图。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.497.0`（4,429,312 字节）。
+- **仍未达到 1.0**：仅 push consumer（memory、filter 单主题、explicit）的 backoff+max_deliver=3 耗尽停止与 -NAK delay 覆盖 backoff 后索引推进；未验证 pull consumer 的 delayed NAK/backoff 耗尽、max_deliver 耗尽后的 CONSUMER.INFO floor/num_redelivered 投影（本测试只断言不再投递）、term/WPI/ACK 与 backoff 交互、backoff[0]=0、pedantic、并发 NAK/ACK 竞争、file store/重启恢复；未覆盖 pause/inactive、missed heartbeat/重连、priority、动态更新与重载、删除 reset 定时器、集群/leaf/gateway/API 412、多账户/tier、mirror/source、域切换、并发；其余 limits 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者/JetStream 缺口未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ## v0.496.0 状态更新：JetStream Pull consumer backoff 调度与更新配置校验（S133）
 

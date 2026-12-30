@@ -24061,6 +24061,280 @@ async fn pull_backoff_schedule_and_update_validation_match_reference_nats_server
     let _ = std::fs::remove_dir_all(&root);
 }
 
+async fn s134_next_delivery(
+    subscriber: &mut async_nats::Subscriber,
+    timeout: Duration,
+) -> Option<(u64, tokio::time::Instant, Option<String>)> {
+    let deadline = tokio::time::Instant::now() + timeout;
+    loop {
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            return None;
+        }
+        let message = match tokio::time::timeout(remaining, subscriber.next()).await {
+            Err(_) | Ok(None) => return None,
+            Ok(Some(message)) => message,
+        };
+        if message.status.is_some() {
+            continue;
+        }
+        let reply = message.reply.map(|reply| reply.to_string());
+        let delivery_count = reply
+            .as_deref()
+            .and_then(|reply| reply.split('.').nth(4))
+            .and_then(|value| value.parse::<u64>().ok())
+            .unwrap_or(0);
+        return Some((delivery_count, tokio::time::Instant::now(), reply));
+    }
+}
+
+async fn s134_backoff_exhaustion_nak_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let _ = monitor_port;
+    let client = async_nats::ConnectOptions::new()
+        .name("s134-backoff-exhaustion-nak")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S134 client connects");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let stream = jetstream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "S134".to_owned(),
+            subjects: vec!["s134.>".to_owned()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S134 create stream");
+    let mut exh_subscriber = client
+        .subscribe("s134exh")
+        .await
+        .expect("official async-nats S134 exh subscriber");
+    let mut nak_subscriber = client
+        .subscribe("s134nak")
+        .await
+        .expect("official async-nats S134 nak subscriber");
+    client
+        .flush()
+        .await
+        .expect("official async-nats S134 flush");
+    let _exh = stream
+        .create_consumer(async_nats::jetstream::consumer::push::Config {
+            durable_name: Some("EXH".to_owned()),
+            deliver_subject: "s134exh".to_owned(),
+            filter_subject: "s134.exh".to_owned(),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            backoff: vec![Duration::from_millis(120), Duration::from_millis(200)],
+            max_deliver: 3,
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S134 create exhaustion consumer");
+    let _nak = stream
+        .create_consumer(async_nats::jetstream::consumer::push::Config {
+            durable_name: Some("NAKBK".to_owned()),
+            deliver_subject: "s134nak".to_owned(),
+            filter_subject: "s134.nak".to_owned(),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            backoff: vec![Duration::from_millis(500), Duration::from_millis(900)],
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S134 create NAK backoff consumer");
+
+    jetstream
+        .publish("s134.exh", "m1".into())
+        .await
+        .expect("official async-nats S134 publish exh request")
+        .await
+        .expect("official async-nats S134 publish exh ack");
+    let mut exh_deliveries: Vec<u64> = Vec::new();
+    let mut exh_arrival: Vec<tokio::time::Instant> = Vec::new();
+    while exh_deliveries.len() < 3 {
+        let Some((delivery_count, at, _)) =
+            s134_next_delivery(&mut exh_subscriber, Duration::from_secs(3)).await
+        else {
+            break;
+        };
+        exh_deliveries.push(delivery_count);
+        exh_arrival.push(at);
+    }
+    let second_delay_ok = exh_arrival.len() >= 2
+        && exh_arrival[1].saturating_duration_since(exh_arrival[0]) >= Duration::from_millis(100);
+    let third_delay_ok = exh_arrival.len() >= 3
+        && exh_arrival[2].saturating_duration_since(exh_arrival[1]) >= Duration::from_millis(180);
+    let mut exh_extra = 0u64;
+    while s134_next_delivery(&mut exh_subscriber, Duration::from_millis(600))
+        .await
+        .is_some()
+    {
+        exh_extra += 1;
+    }
+
+    jetstream
+        .publish("s134.nak", "m2".into())
+        .await
+        .expect("official async-nats S134 publish nak request")
+        .await
+        .expect("official async-nats S134 publish nak ack");
+    let mut nak_deliveries: Vec<u64> = Vec::new();
+    let Some((first_count, first_at, Some(first_reply))) =
+        s134_next_delivery(&mut nak_subscriber, Duration::from_secs(3)).await
+    else {
+        panic!("S134 NAK first delivery missing");
+    };
+    nak_deliveries.push(first_count);
+    client
+        .publish(
+            first_reply,
+            Bytes::from_static(br#"-NAK {"delay":100000000}"#),
+        )
+        .await
+        .expect("official async-nats S134 publish delayed NAK");
+    client
+        .flush()
+        .await
+        .expect("official async-nats S134 NAK flush");
+    let Some((second_count, second_at, _)) =
+        s134_next_delivery(&mut nak_subscriber, Duration::from_secs(3)).await
+    else {
+        panic!("S134 NAK redelivery missing");
+    };
+    nak_deliveries.push(second_count);
+    let nak_first_ok = second_at.saturating_duration_since(first_at) >= Duration::from_millis(70);
+    let Some((third_count, third_at, Some(third_reply))) =
+        s134_next_delivery(&mut nak_subscriber, Duration::from_secs(4)).await
+    else {
+        panic!("S134 NAK third delivery missing");
+    };
+    nak_deliveries.push(third_count);
+    let nak_second_ok = third_at.saturating_duration_since(second_at) >= Duration::from_millis(800);
+    client
+        .publish(third_reply, Bytes::from_static(b"+ACK"))
+        .await
+        .expect("official async-nats S134 publish NAK ACK");
+    client
+        .flush()
+        .await
+        .expect("official async-nats S134 NAK ACK flush");
+    let final_nak = s125_consumer_state_summary(&client, "S134", "NAKBK").await;
+    vec![json!({
+        "exh_deliveries": exh_deliveries,
+        "exh_second_delay_ok": second_delay_ok,
+        "exh_third_delay_ok": third_delay_ok,
+        "exh_extra_after_exhaust": exh_extra,
+        "nak_deliveries": nak_deliveries,
+        "nak_first_ok": nak_first_ok,
+        "nak_second_ok": nak_second_ok,
+        "final_nak": final_nak,
+    })]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn backoff_exhaustion_and_delayed_nak_match_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-backoff-exhaustion-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S134 backoff exhaustion server");
+    let candidate_events = s134_backoff_exhaustion_nak_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    assert_eq!(candidate_events.len(), 1, "S134 event count");
+    let event = &candidate_events[0];
+    assert_eq!(event["exh_deliveries"], json!([1, 2, 3]));
+    assert_eq!(event["exh_second_delay_ok"], json!(true));
+    assert_eq!(event["exh_third_delay_ok"], json!(true));
+    assert_eq!(event["exh_extra_after_exhaust"], json!(0));
+    assert_eq!(event["nak_deliveries"], json!([1, 2, 3]));
+    assert_eq!(event["nak_first_ok"], json!(true));
+    assert_eq!(event["nak_second_ok"], json!(true));
+    assert_eq!(
+        event["final_nak"],
+        json!({
+            "delivered_stream_seq": 2,
+            "delivered_consumer_seq": 3,
+            "ack_floor_stream_seq": 2,
+            "ack_floor_consumer_seq": 3,
+            "num_pending": 0,
+            "num_ack_pending": 0,
+            "num_redelivered": 0,
+        })
+    );
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S134");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s134_backoff_exhaustion_nak_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate backoff exhaustion/delayed NAK behavior differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S134 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s80_slow_consumer_log_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let mut events = Vec::new();
     let slow_stream = s68_slow_client(tcp_port, "s80-slow").await;
