@@ -38661,6 +38661,349 @@ async fn schedule_state_survives_file_restart_matches_reference_nats_server() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+async fn s189_pull_and_ack(
+    client: &async_nats::Client,
+    stream: &str,
+    consumer: &str,
+    batch: u64,
+) -> Vec<Value> {
+    let pulled = s178_pull_messages(client, stream, consumer, batch).await;
+    let summaries = pulled.iter().map(s178_message_json).collect::<Vec<_>>();
+    for message in &pulled {
+        if let Some(reply) = message.reply.as_ref() {
+            client
+                .publish(reply.clone(), Bytes::from_static(b"+ACK"))
+                .await
+                .expect("official async-nats S189 ACK publish");
+            client
+                .flush()
+                .await
+                .expect("official async-nats S189 ACK flush");
+        }
+    }
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    summaries
+}
+
+async fn s189_deliver_policy_scenario(tcp_port: u16, _monitor_port: u16) -> Vec<Value> {
+    let client = async_nats::ConnectOptions::new()
+        .name("s189-deliver-policy")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S189 client connects");
+    let mut event = serde_json::Map::new();
+
+    // A: deliver_policy=last with a filter that has no matching message yet.
+    // Upstream leaves sseq at zero and clamps it to FirstSeq, while LastSeq
+    // must not become the initial consumer position.
+    event.insert(
+        "a_create".to_owned(),
+        s180_raw_outcome(
+            &client,
+            "$JS.API.STREAM.CREATE.S189A",
+            r#"{"name":"S189A","subjects":["s189a.>"],"storage":"memory"}"#,
+        )
+        .await,
+    );
+    event.insert(
+        "a_pub_other1".to_owned(),
+        s180_publish_ack(&client, "s189a.other1", None, b"one").await,
+    );
+    event.insert(
+        "a_pub_other2".to_owned(),
+        s180_publish_ack(&client, "s189a.other2", None, b"two").await,
+    );
+    event.insert(
+        "a_consumer".to_owned(),
+        s173_consumer_create(
+            &client,
+            "S189A",
+            "C189A",
+            json!({
+                "durable_name": "C189A",
+                "filter_subject": "s189a.match",
+                "deliver_policy": "last",
+                "ack_policy": "explicit"
+            }),
+        )
+        .await,
+    );
+    event.insert(
+        "a_info_initial".to_owned(),
+        s173_consumer_info(&client, "S189A", "C189A").await,
+    );
+    event.insert(
+        "a_pub_match".to_owned(),
+        s180_publish_ack(&client, "s189a.match", None, b"match").await,
+    );
+    event.insert(
+        "a_info_pending".to_owned(),
+        s173_consumer_info(&client, "S189A", "C189A").await,
+    );
+    let pulled = s189_pull_and_ack(&client, "S189A", "C189A", 1).await;
+    event.insert("a_pulled".to_owned(), json!(pulled));
+    event.insert(
+        "a_info_after_ack".to_owned(),
+        s173_consumer_info(&client, "S189A", "C189A").await,
+    );
+
+    // B: deliver_policy=last with matching messages selects the latest match.
+    event.insert(
+        "b_create".to_owned(),
+        s180_raw_outcome(
+            &client,
+            "$JS.API.STREAM.CREATE.S189B",
+            r#"{"name":"S189B","subjects":["s189b.>"],"storage":"memory"}"#,
+        )
+        .await,
+    );
+    event.insert(
+        "b_pub_match1".to_owned(),
+        s180_publish_ack(&client, "s189b.match.one", None, b"m1").await,
+    );
+    event.insert(
+        "b_pub_other".to_owned(),
+        s180_publish_ack(&client, "s189b.other", None, b"other").await,
+    );
+    event.insert(
+        "b_pub_match2".to_owned(),
+        s180_publish_ack(&client, "s189b.match.two", None, b"m2").await,
+    );
+    event.insert(
+        "b_consumer".to_owned(),
+        s173_consumer_create(
+            &client,
+            "S189B",
+            "C189B",
+            json!({
+                "durable_name": "C189B",
+                "filter_subject": "s189b.match.*",
+                "deliver_policy": "last",
+                "ack_policy": "explicit"
+            }),
+        )
+        .await,
+    );
+    event.insert(
+        "b_info_initial".to_owned(),
+        s173_consumer_info(&client, "S189B", "C189B").await,
+    );
+    let pulled = s189_pull_and_ack(&client, "S189B", "C189B", 1).await;
+    event.insert("b_pulled".to_owned(), json!(pulled));
+    event.insert(
+        "b_info_after_ack".to_owned(),
+        s173_consumer_info(&client, "S189B", "C189B").await,
+    );
+
+    // C: deliver_policy=new starts after the existing stream messages.
+    event.insert(
+        "c_create".to_owned(),
+        s180_raw_outcome(
+            &client,
+            "$JS.API.STREAM.CREATE.S189C",
+            r#"{"name":"S189C","subjects":["s189c.>"],"storage":"memory"}"#,
+        )
+        .await,
+    );
+    event.insert(
+        "c_pub_old1".to_owned(),
+        s180_publish_ack(&client, "s189c.old1", None, b"old1").await,
+    );
+    event.insert(
+        "c_pub_old2".to_owned(),
+        s180_publish_ack(&client, "s189c.old2", None, b"old2").await,
+    );
+    event.insert(
+        "c_consumer".to_owned(),
+        s173_consumer_create(
+            &client,
+            "S189C",
+            "C189C",
+            json!({
+                "durable_name": "C189C",
+                "filter_subject": "s189c.>",
+                "deliver_policy": "new",
+                "ack_policy": "explicit"
+            }),
+        )
+        .await,
+    );
+    event.insert(
+        "c_info_initial".to_owned(),
+        s173_consumer_info(&client, "S189C", "C189C").await,
+    );
+    event.insert(
+        "c_pub_new".to_owned(),
+        s180_publish_ack(&client, "s189c.new", None, b"new").await,
+    );
+    event.insert(
+        "c_info_pending".to_owned(),
+        s173_consumer_info(&client, "S189C", "C189C").await,
+    );
+    let pulled = s189_pull_and_ack(&client, "S189C", "C189C", 1).await;
+    event.insert("c_pulled".to_owned(), json!(pulled));
+    event.insert(
+        "c_info_after_ack".to_owned(),
+        s173_consumer_info(&client, "S189C", "C189C").await,
+    );
+
+    // D: deliver_policy=last_per_subject delivers the latest message for each
+    // matching subject in sequence order.
+    event.insert(
+        "d_create".to_owned(),
+        s180_raw_outcome(
+            &client,
+            "$JS.API.STREAM.CREATE.S189D",
+            r#"{"name":"S189D","subjects":["s189d.>"],"storage":"memory"}"#,
+        )
+        .await,
+    );
+    event.insert(
+        "d_pub_a1".to_owned(),
+        s180_publish_ack(&client, "s189d.a", None, b"a1").await,
+    );
+    event.insert(
+        "d_pub_b1".to_owned(),
+        s180_publish_ack(&client, "s189d.b", None, b"b1").await,
+    );
+    event.insert(
+        "d_pub_a2".to_owned(),
+        s180_publish_ack(&client, "s189d.a", None, b"a2").await,
+    );
+    event.insert(
+        "d_pub_b2".to_owned(),
+        s180_publish_ack(&client, "s189d.b", None, b"b2").await,
+    );
+    event.insert(
+        "d_consumer".to_owned(),
+        s173_consumer_create(
+            &client,
+            "S189D",
+            "C189D",
+            json!({
+                "durable_name": "C189D",
+                "filter_subject": "s189d.*",
+                "deliver_policy": "last_per_subject",
+                "ack_policy": "explicit"
+            }),
+        )
+        .await,
+    );
+    event.insert(
+        "d_info_initial".to_owned(),
+        s173_consumer_info(&client, "S189D", "C189D").await,
+    );
+    let pulled = s189_pull_and_ack(&client, "S189D", "C189D", 2).await;
+    event.insert("d_pulled".to_owned(), json!(pulled));
+    event.insert(
+        "d_info_after_ack".to_owned(),
+        s173_consumer_info(&client, "S189D", "C189D").await,
+    );
+
+    vec![Value::Object(event)]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn consumer_deliver_policies_match_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-deliver-policy-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S189 deliver policy server");
+    let candidate_events = s189_deliver_policy_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    assert_eq!(candidate_events.len(), 1, "S189 event count");
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S189");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s189_deliver_policy_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        if let (Some(candidate_event), Some(reference_event)) = (
+            candidate_events.first().and_then(Value::as_object),
+            reference_events.first().and_then(Value::as_object),
+        ) {
+            for (key, candidate_value) in candidate_event {
+                let reference_value = reference_event.get(key);
+                if Some(candidate_value) != reference_value {
+                    eprintln!(
+                        "S189 DIFF {key}: candidate={} reference={}",
+                        serde_json::to_string(candidate_value).unwrap(),
+                        serde_json::to_string(reference_value.unwrap_or(&Value::Null)).unwrap()
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate consumer deliver policies differ from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S189 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s185_next_push(subscriber: &mut async_nats::Subscriber, wait: Duration) -> Value {
     match tokio::time::timeout(wait, subscriber.next()).await {
         Ok(Some(message)) => json!({

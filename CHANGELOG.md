@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.552.0] - 2027-01-01
+
+- **JetStream 消费者 deliver_policy 起始位置（S189）**：修复 `js_select_starting_sequence` 的 `deliver_policy=last` 在带 filter 且当前无匹配消息时的起始序列；候选此前回退到 `last_seq`，上游 `selectStartingSeqNo` 将 `sseq=0` 钳制到 `FirstSeq`，导致 CONSUMER.INFO 的 delivered/ack_floor stream_seq 相差 1。修复为 `first_seq.max(1)`（空流 1）；`new`、`last_per_subject`、by_start 分支不变。
+- **验证**：新增 websocket 官方差分 `consumer_deliver_policies_match_reference_nats_server`：S189A（`last` + filter `s189a.match`，流中仅 `s189a.other1`/`s189a.other2`：修复后初始 INFO delivered 0/0、ack_floor 0/0、pending 0（修复前 0/1、0/1）；发布 `s189a.match` seq3 后 pending 1，拉取 payload match 并 ACK 后 delivered 1/3、ack_floor 1/3）；S189B（`last` + filter `s189b.match.*` 只取最大匹配 seq3 的 m2）；S189C（`new` 跳过已有消息仅取新 seq3 的 new）；S189D（`last_per_subject` + `s189d.*` 按 seq 顺序取 a2、b2）；1 个 normalized event 与官方 nats-server v2.15.4 一致；临时恢复 `last_seq` 回退的敏感性验证出现 `a_info_initial`/`a_info_pending` 差异；38 项 consumer 回归通过。
+- **本机构建**：原生 Windows（无 WSL/Kiri）fmt/clippy/release 通过，release 二进制 `nats-rs 0.552.0`（4,714,496 字节）；干净全量证据 `artifacts/verification/v0.552.0/native-windows/`。
+- **边界**：仅单机、单账户 `$G`、memory stream、durable pull、ack_policy=explicit、单 filter subject/通配符；未验证 ephemeral、push、ack-none、deliver group、filter_subjects 数组、by_start 全边界、删除/过期/purge 后起点、消费者重启、file、集群/复制、typed async-nats 完整路径；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.551.1] - 2027-01-01
 
 - **测试稳定性补丁（S115 pause 测试等待窗口）**：v0.551.0 标签 CI run 53036167628 在既有 `consumer_pause_suppresses_then_resumes_delivery_matches_reference_nats_server` 失败：reference 在 4s 内未恢复 push 交付（push_later=null），pull 请求 3s 过期返回 408；v0.551.0 main run 53036158572 成功，本地全量通过。仅 `tests/websocket.rs` 测试改动：`s115_pause_delivery_scenario` 的 pause_until 1.2s→3s、pull expires 3s→15s、push_later/pull_later 等待 4s→15s。生产代码、事件内容与计数（597/431/1077、188 场景/940 图）不变。

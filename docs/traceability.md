@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.551.1`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.552.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1051,6 +1051,14 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 
 
 
+### S189
+
+- 上游：`consumer.go selectStartingSeqNo` 对 `DeliverLast` 有 filter 时遍历 `FilteredState` 取匹配消息最大 seq；无匹配则 `sseq` 保持 0，随后 `sseq < FirstSeq` 钳制到 `FirstSeq`；空流 `FirstSeq==0` 规整为 1。`DeliverNew` 取 LastSeq+1，`DeliverLastPerSubject` 用 `MultiLastSeqs` 设置 skip list，`dseq=1`、`adflr=0`、`asflr=sseq-1`。
+- Rust：`js_select_starting_sequence` 的 `last` 分支匹配消息为空时由 `last_seq.max(1)` 改为 `first_seq.max(1)`；`new`、`last_per_subject`、by_start 分支不变；CONSUMER.INFO 投影随起始序列更新。
+- 图与说明：[S189-jetstream-consumer-deliver-policies.md](scenarios/S189-jetstream-consumer-deliver-policies.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
+- 验证：1 event 与官方一致（S189A last+filter 无匹配：初始 delivered 0/0、ack_floor 0/0、pending 0（修复前 0/1、0/1），发布 match seq3 后拉取并 ACK 为 1/3；S189B last 有匹配取 seq3 m2；S189C new 取新 seq3；S189D last_per_subject 拉取 a2/b2）；敏感性验证恢复 last_seq 回退时出现 a_info_initial/a_info_pending 差异；38 项 consumer 回归通过；lib 80、WebSocket 155→156、总 598、ref 432/1078（official 429 + raw3）、189 场景/945 图。
+- 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.552.0`（4,714,496 字节）；证据 `artifacts/verification/v0.552.0/native-windows/`。
+- 明确差异：仅单机、单账户 `$G`、memory stream、durable pull、ack_policy=explicit、单 filter subject/通配符；未验证 ephemeral、push、ack-none、deliver group、filter_subjects 数组、by_start 全边界、删除/过期/purge 后起点、消费者重启、file、集群/复制、typed async-nats 完整路径；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ### v0.551.1（S115 pause 测试等待窗口）
 
 - 范围：v0.551.0 标签 CI run 53036167628 在既有 `consumer_pause_suppresses_then_resumes_delivery_matches_reference_nats_server` 失败，reference 在 4s 等待内未恢复 push 交付（push_later=null），pull 请求 3s 过期返回 408；v0.551.0 main run 53036158572 成功，本地全量通过。
@@ -3669,4 +3677,4 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S76 图表补充（v0.441.0 no_fast_producer_stall）**：新增 [S76 no_fast_producer_stall](scenarios/S76-no-fast-producer-stall.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 75→76、图 375→380；真实新增 websocket 集成 1、lib 单测 1。
 - **S77 图表补充（v0.442.0 Stale Connection 统计）**：新增 [S77 Stale Connection 统计](scenarios/S77-stale-connection-stats.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 76→77、图 380→385；真实新增 websocket 集成 1。
 - **S78 图表补充（v0.443.0 默认等待模式的队列组 stall）**：新增 [S78 默认等待模式的队列组 stall 规划](scenarios/S78-queue-group-stall-planning.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 77→78、图 385→390；真实新增 websocket 集成 1。
-- **当前验证基线**：`nats-rs 0.551.1`；Rust 总 **597 passed / 0 failed**；参考差分 **431 passed / 0 failed，1077 normalized events**（raw3 + official async-nats 428，S40–S325、S47–S188）；188 场景 / 940 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 53039740090 与标签 `v0.551.1` run 53039748510 均成功（v0.551.0 标签 run 53036167628 因既有 S115 测试窗口失败，由 v0.551.1 修复）；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。
+- **当前验证基线**：`nats-rs 0.552.0`；Rust 总 **598 passed / 0 failed**；参考差分 **432 passed / 0 failed，1078 normalized events**（raw3 + official async-nats 429，S40–S325、S47–S189）；189 场景 / 945 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 53039740090 与标签 `v0.551.1` run 53039748510 均成功（v0.551.0 标签 run 53036167628 因既有 S115 测试窗口失败，由 v0.551.1 修复）；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。

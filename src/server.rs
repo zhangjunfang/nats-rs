@@ -9429,7 +9429,7 @@ fn js_select_starting_sequence(
                 .filter(|message| js_subject_matches_filters(&message.subject, filter_subjects))
                 .map(|message| message.seq)
                 .max()
-                .unwrap_or(stream.last_seq.max(1))
+                .unwrap_or(stream.first_seq.max(1))
         }
         "new" => {
             no_extra_start("new")?;
