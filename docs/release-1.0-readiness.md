@@ -1,9 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-30（Asia/Shanghai）
-评估基线：`nats-rs v0.543.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.544.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
 
+## v0.544.0 状态更新：JetStream 消息调度 Source 内容与 TTL/Rollup 透传（S181）
+
+- **实现**：`js_fire_due_schedules` 的 `JsDueSchedule` 增加 source，触发时先捕获调度 target/TTL/rollup/source；若 `Nats-Schedule-Source` 非空则在同一流 `stream.messages.values().rfind(subject == source)` 取最后一条消息的 headers/payload，缺失则回退调度自身内容；对所选内容剥离 `Nats-Schedule*`/`Nats-Expected-*`/`Nats-Msg-Id`/`Nats-TTL`/`Nats-Rollup`，以调度 subject 追加 `Nats-Scheduler`、`Nats-Schedule-Next: purge` 与可选调度原始 TTL/rollup，经 `js_store_message` 存入目标并 `js_push_new_messages`；`js_store_message` 的 `Nats-Schedule-Next: purge` 分支按 `Nats-Scheduler` 清除调度消息、重算首尾序号/时间并调用 `js_purge_stream_consumers`。
+- **验证**：新增 websocket 官方差分 `scheduled_source_content_and_forwarding_match_reference_nats_server`（S181：S181A 发布 source v1 seq1、调度 seq2、source v2 seq3；source v2 带 X-Keep source；到期目标 seq4 subject s181a.work/payload source-v2/X-Keep source（证明取自 source v2）/Nats-Scheduler s181a.jobs/Nats-Schedule-Next purge、无调度头/TTL/rollup，调度 seq2 清除，流 messages=3/first=1/last=4；S181B source s181b.missing 缺失 → 回退目标 payload own-content/X-Keep own，messages=1/first=2/last=2；S181C 调度 TTL 1h/rollup sub → 目标 Nats-TTL 1h/Nats-Rollup sub/payload forwarded，messages=1/first=2/last=2；S181D 调度 TTL 但 allow_msg_ttl=false → 400/10166 per-message TTL is disabled，messages=0），1 normalized event 与官方一致。lib 79、WebSocket 148、总 Rust 589、参考差分 424/1070（official async-nats 421 + raw3）、181 场景/905 图。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.544.0`（4,667,392 字节）。
+- **仍未达到 1.0**：仅单机、单账户 `$G`、memory stream、raw CREATE、官方 async-nats request/request_with_headers、typed get_raw_message、STREAM.INFO 轮询；S181 未创建消费者；仅一次性 `@at <RFC3339>`、UTC、同流精确 source；未验证 source 自身特殊头剥离、source 到期/删除回退、source 与 TTL/rollup/republish/dedup 交互、多调度共享 source、目标 rollup 对既有目标消息/消费者的影响、`@every`/cron、时间轮持久化、消费者/ack 策略、file/重启、集群/leaf/gateway、typed async-nats 完整路径、多账户/tier、慢消费者；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍为 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ## v0.543.0 状态更新：JetStream 消息调度 allow_msg_schedules 与一次性 @at 触发（S180）
 
 - **实现**：新增 `js_validate_publish_schedule`、`js_parse_schedule_at`、`js_schedule_zone_supported`、`js_header_exists`，在发布路径 subject delete marker TTL 钳制之后、`Nats-Expected-*` 序号校验之前校验调度头：禁用 10188、`@at <RFC3339>` 模式 10189、UTC 时区 10223、调度 TTL 10191/`allow_msg_ttl` 10166、rollup 10192、target 10190、source 10203、scheduler/`Nats-Schedule-Next: purge` 10212；有效调度且无 `Nats-Rollup` 时自动补 `Nats-Rollup: sub`。新增 `js_fire_due_schedules` 在 10ms 后台 tick 扫描到期 `@at`：`js_remove_headers_with_prefix` 剥离 `Nats-Schedule`/`Nats-Expected-`，删除 `Nats-Msg-Id`/`Nats-TTL`/`Nats-Rollup`，追加 `Nats-Scheduler`、`Nats-Schedule-Next: purge` 与可选调度原始 TTL/rollup，经 `js_store_message` 存入目标并 `js_push_new_messages`；`js_store_message` 处理 `Nats-Schedule-Next: purge`，移除同流 subject 为 `Nats-Scheduler` 的其他消息、重算首尾序号/时间并调用 `js_purge_stream_consumers(stream, scheduler)`，等价上游 `processJetStreamMsgWithRollup` 的 `purgeLocked(Subject: scheduler)`；后台持久化条件纳入 `fired`。

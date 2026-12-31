@@ -15611,7 +15611,7 @@ fn js_validate_publish_schedule(
 /// scans stored messages each background tick, builds the same target message
 /// and stores it through js_store_message, which performs the schedule purge
 /// and consumer purge for Nats-Schedule-Next: purge.
-type JsDueSchedule = (String, String, Option<Vec<u8>>, Vec<u8>);
+type JsDueSchedule = (String, String, String, Option<Vec<u8>>, Vec<u8>);
 
 fn js_fire_due_schedules(state: &mut State) -> bool {
     let mut fired = false;
@@ -15645,16 +15645,19 @@ fn js_fire_due_schedules(state: &mut State) -> bool {
                 if target.is_empty() {
                     continue;
                 }
+                let source = js_header_value(message.headers.as_deref(), "Nats-Schedule-Source")
+                    .unwrap_or("");
                 due_list.push((
                     message.subject.clone(),
                     target.to_owned(),
+                    source.to_owned(),
                     message.headers.clone(),
                     message.data.clone(),
                 ));
             }
             due_list
         };
-        for (scheduler_subject, target, headers, payload) in due_list {
+        for (scheduler_subject, target, source, headers, payload) in due_list {
             let Some(schedule_headers) = headers.as_deref() else {
                 continue;
             };
@@ -15664,7 +15667,30 @@ fn js_fire_due_schedules(state: &mut State) -> bool {
             let rollup = js_header_value(Some(schedule_headers), "Nats-Schedule-Rollup")
                 .filter(|value| !value.is_empty())
                 .map(str::to_owned);
-            let stripped = js_remove_headers_with_prefix(Some(schedule_headers), "Nats-Schedule");
+            // Upstream captures target, TTL, rollup and source from the
+            // schedule message, then replaces only the message content with
+            // the last message on the source subject when one exists. Without
+            // a source message the schedule message's own content is used.
+            let source_content = if source.is_empty() {
+                None
+            } else {
+                state
+                    .js_streams
+                    .get(&stream_name)
+                    .and_then(|stream| {
+                        stream
+                            .messages
+                            .values()
+                            .rfind(|message| message.subject == source)
+                    })
+                    .map(|message| (message.headers.clone(), message.data.clone()))
+            };
+            let (content_headers, content_payload) = match source_content {
+                Some((headers, data)) => (headers, data),
+                None => (headers.clone(), payload),
+            };
+            let stripped =
+                js_remove_headers_with_prefix(content_headers.as_deref(), "Nats-Schedule");
             let stripped = js_remove_headers_with_prefix(stripped.as_deref(), "Nats-Expected-");
             let stripped = js_remove_header(stripped.as_deref(), "Nats-Msg-Id");
             let stripped = js_remove_header(stripped.as_deref(), "Nats-TTL");
@@ -15678,7 +15704,9 @@ fn js_fire_due_schedules(state: &mut State) -> bool {
             if let Some(rollup) = rollup {
                 target_headers = js_set_header(Some(&target_headers), "Nats-Rollup", &rollup);
             }
-            if let Some(stored) = state.js_store_message(&target, Some(&target_headers), &payload) {
+            if let Some(stored) =
+                state.js_store_message(&target, Some(&target_headers), &content_payload)
+            {
                 fired = true;
                 js_push_new_messages(state, &stored.stream, &stored.stored_subject);
             }

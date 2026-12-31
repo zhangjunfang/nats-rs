@@ -2,9 +2,9 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.543.0）
+## 已验证基线（v0.544.0）
 
-- Rust 测试 **588** 通过；参考差分 **423** 测试 / **1069** normalized events；官方 async-nats harness **420** 个，S40–S325、S47–S180（另含 3 个 raw/进程 harness）。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
+- Rust 测试 **589** 通过；参考差分 **424** 测试 / **1070** normalized events；官方 async-nats harness **421** 个，S40–S325、S47–S181（另含 3 个 raw/进程 harness）。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
 - **v0.517.1 测试稳定性补丁（S66）**：S66 connz 关闭记录场景在关闭 alice 前显式 `alice_main/_alice_extra/_alice_queue.unsubscribe().await` 并 `alice.flush().await`，避免 UNSUB 与 close 竞态导致 closed 记录 `s66-alice` 的 `subscriptions` 偶发 3 与官方 0 的差异（v0.517.0 main run 52817062835 失败、tag run 52817072294 成功）；生产代码、事件内容与计数（561/397/1043、154 场景/770 图）不变；S66 定向连续 5 次通过；证据 `artifacts/verification/v0.517.1/native-windows/`。
 - **v0.508.1 测试稳定性补丁（S79）**：S79 场景原以 drop(sub_b) 尽力 UNSUB 后立即关闭 client_b，closed 记录中 s79-b 的 subscriptions 出现 0/null 与 1/["s79.b"] 差异（v0.508.0 main run 52745450495 失败，tag run 52745462431 成功）；改为显式 `sub_b.unsubscribe().await` + `client_b.flush().await` 再关闭；生产代码、事件内容与计数（551/387/1033、145 场景/725 图）不变，S79 定向连续 3 次通过。
 - **v0.506.1 测试稳定性补丁（S137）**：`tests/websocket.rs` 新增 `s137_wait_ok_settled`，在记录 S137 `ok_info` 前以 10s 预算/20ms 间隔轮询 CONSUMER.INFO 直到最终状态；v0.506.0 tag run 52731448650 的 `pull_request_limits_match_reference_nats_server` 失败中 reference `ok_info` 为 `ack_floor=0/num_ack_pending=2/delivered=2`，候选已 `ack_floor=2/num_ack_pending=0`；main run 52731440947 成功；生产代码、事件内容与计数（549/385/1031、143 场景/715 图）不变。
@@ -13,7 +13,7 @@
 - **v0.500.1 测试稳定性补丁**：connect_with_timeout（参考/候选进程启动或重启后的 TCP 端口就绪等待）由 8s 扩大到 30s，覆盖文件存储重启在负载较高的 Windows runner 上恢复较慢的情况（v0.500.0 main run 52679104649 的 S223 失败 port 49397 did not become ready: connection timed out）；生产代码、事件内容与计数（541/379/1025、137 场景/685 图）不变。
 - v0.446.1 仅修正 S81 官方差分测试对运行时 `/varz.cpu` 的精确比较，改为 `cpu_is_number` 类型比较；生产代码、事件内容与计数不变。
 - 官方 reference 固定 nats-server v2.15.4 Windows 原生 exe，SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`。
-- 原生 Windows 干净证据在 `artifacts/verification/v0.543.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s192-runtime`；无 WSL/Kiri）。
+- 原生 Windows 干净证据在 `artifacts/verification/v0.544.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s193-runtime`；无 WSL/Kiri）。
 - **v0.483.1 测试稳定性补丁（S120/S110）**：S120 初始消息发布间增加 100ms 间隔，保证 Windows 时间戳严格递增；S110 stream_info 测试等待官方 JetStream publish ack 后再 delete seq2；生产代码、事件内容与计数不变；v0.483.0 tag CI 失败原因即这两处托管 runner 时序。
 - **v0.462.1 测试稳定性补丁（S43）**：`run_s43_suite` 在两次 `raw.ack` 后调用 `wait_s43_ack_state` 轮询 `/jsz?consumers=1`，等待 `ack_floor` 1/1 与 2/2、`num_ack_pending=0`、`num_pending` 1/0 后再记录正式 observed event，消除 ACK 处理与 `/jsz` 快照竞态；生产代码/事件/计数不变，S43 定向官方差分连续 10 次通过。
 - **v0.458.1 测试稳定性补丁（S65）**：`closed_connz_raw_ring2` 读取 PONG 后 `shutdown()` 写半部发送 FIN、读取至服务端 EOF 后再 drop，避免 Windows 在未读接收数据时产生 RST 造成的关闭原因抖动；生产代码/事件/计数不变，S65 定向官方差分连续 10 次通过。
@@ -24,6 +24,12 @@
 
 - v0.435.1 仅扩大既有 `allow_responses_permissions_match_reference_nats_server` 差分的 request_timeout、订阅/发布违规事件和观察等待窗口，事件内容与生产代码不变，用于消除托管 runner 时序抖动；能力边界与 S70 相同。
 
+### 里程碑（S181，JetStream 消息调度 Source 内容与 TTL/Rollup 透传）
+
+- **目标**：修复 S180 边界：`Nats-Schedule-Source` 只校验不读取。按上游 `MsgScheduling.getScheduledMessages`，触发时先捕获调度 target/TTL/rollup/source，source 非空则用同流该 subject 最后一条消息的 headers/payload 作为目标内容，source 不存在回退调度自身内容；并验证有效 `Nats-Schedule-TTL`/`Nats-Schedule-Rollup` 透传以及 `allow_msg_ttl=false` 的 10166 拒绝。
+- **实现**：`JsDueSchedule` 增加 source；`js_fire_due_schedules` 先读取调度原始 TTL/rollup，按 source 在 `stream.messages.values().rfind(subject == source)` 取最后消息内容（缺失回退调度 headers/payload），对所选内容剥离 `Nats-Schedule*`/`Nats-Expected-*`/`Msg-Id`/`TTL`/`Rollup`，追加 `Nats-Scheduler`、`Nats-Schedule-Next: purge` 与可选原始 TTL/rollup，经 `js_store_message` 存储并 `js_push_new_messages`；`js_store_message` 的 `Nats-Schedule-Next: purge` 分支清除调度消息并 `js_purge_stream_consumers`。
+- **验证**：新增 websocket `scheduled_source_content_and_forwarding_match_reference_nats_server`（S181：A source v1 seq1、调度 seq2、source v2 seq3，source v2 含 X-Keep source；到期目标 seq4 subject s181a.work/payload source-v2/X-Keep source/Nats-Scheduler s181a.jobs/Nats-Schedule-Next purge、无调度头/TTL/rollup，调度 seq2 清除，流 messages=3/first=1/last=4；B source 缺失回退目标 payload own-content、X-Keep own，messages=1/first=2/last=2；C 调度 TTL 1h/rollup sub → 目标 Nats-TTL 1h/Nats-Rollup sub/payload forwarded，messages=1/first=2/last=2；D 调度 TTL 但 allow_msg_ttl=false → 400/10166 per-message TTL is disabled，messages=0），1 normalized event 与官方一致。lib 79、WebSocket 147→148、总 589、参考 424/1070（official 421 + raw3）、181 场景/905 图。
+- **边界**：仅单机、单账户 `$G`、memory stream、raw CREATE、官方 async-nats request/request_with_headers、typed get_raw_message、STREAM.INFO 轮询；S181 未创建消费者；仅一次性 `@at <RFC3339>`、UTC、同流精确 source；未验证 source 自身 `Nats-TTL`/`Nats-Rollup`/`Nats-Msg-Id`/`Nats-Expected-*`/`Nats-Schedule*` 剥离、source 到期/删除回退、source 与 TTL/rollup/republish/dedup 交互、多调度共享 source、目标 rollup 对既有目标消息/消费者的影响、@every/cron、非 UTC、时间轮持久化、消费者/ack 策略、file/重启、集群/leaf/gateway、typed async-nats 完整路径、多账户/慢消费者；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；不是 1:1，1.0 未达到；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ### 里程碑（S180，JetStream 消息调度 allow_msg_schedules 与一次性 @at 触发）
 
 - **目标**：实现 `allow_msg_schedules` 发布期调度头校验与一次性 `@at` 调度触发：校验配置、`@at <RFC3339>`、UTC 时区、目标、调度 TTL/rollup、source 与 scheduler；无 `Nats-Rollup` 时自动补 `sub`；到期生成目标消息（剥离调度/期望头，追加 `Nats-Scheduler` 与 `Nats-Schedule-Next: purge`，透传调度 TTL/rollup），存入目标后清除调度 subject 并驱动消费者 purge；验证客户端以 `Nats-Schedule-Next: purge` + `Nats-Scheduler` 清除未来调度。
