@@ -8,6 +8,7 @@
 - 范围：修复 `deliver_policy=last` 带 filter 且无匹配消息时的起始序列，由 `last_seq` 改为 `first_seq.max(1)`，对齐上游 `selectStartingSeqNo` 的 `FirstSeq` 钳制；新增 last（无匹配/有匹配）、new、last_per_subject 官方差分。
 - 结果：库单元 80、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 156、main 0；总 **598 passed / 0 failed**；参考差分 **432 passed / 0 failed，1078 normalized events**（official async-nats 429 + raw3，S40–S325、S47–S189）。
 - 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.552.0`（4,714,496 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 托管CI核验：`main` run 53045374864、标签 `v0.552.0` run 53045409551 均 completed successfully（原生 Windows runner，未使用 WSL/Kiri）。
 ## v0.551.1（S115 pause 测试等待窗口稳定性补丁）
 
 - 代码：仅 `tests/websocket.rs` 测试改动。`s115_pause_delivery_scenario` 的 pause_until 由 1.2s 扩大到 3s，pull 请求 expires 由 3s 扩大到 15s，push_later/pull_later 等待由 4s 扩大到 15s；生产代码不变。

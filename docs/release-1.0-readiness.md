@@ -9,6 +9,7 @@
 - **缺口与实现**：`js_select_starting_sequence` 的 `deliver_policy=last` 在带 filter 且当前无匹配消息时回退到 `last_seq`；上游 `selectStartingSeqNo` 让 `sseq=0` 后钳制到 `FirstSeq`，导致 CONSUMER.INFO 的 delivered/ack_floor stream_seq 相差 1。S189 将回退改为 `first_seq.max(1)`（空流为 1）；`new`、`last_per_subject`、by_start 分支不变。
 - **验证**：新增 websocket 官方差分 `consumer_deliver_policies_match_reference_nats_server`（S189A last+filter 无匹配：初始 INFO delivered 0/0、ack_floor 0/0、pending 0，修复前 0/1、0/1；发布 match seq3 后拉取 payload match，ACK 后 delivered 1/3、ack_floor 1/3；S189B last 有匹配只取 seq3 m2；S189C new 仅取新 seq3 new；S189D last_per_subject 按 seq 顺序取 a2/b2）；1 normalized event 与官方 nats-server v2.15.4 一致；恢复 `last_seq` 回退的敏感性验证出现 a_info_initial/a_info_pending 差异；38 项 consumer 回归通过。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.552.0`（4,714,496 字节）。
+- **托管CI**：`main` run 53045374864、标签 `v0.552.0` run 53045409551 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
 - **边界**：仅单机、单账户 $G、memory stream、durable pull、ack_policy=explicit、单 filter subject/通配符；未验证 ephemeral、push、ack-none、deliver group、filter_subjects 数组、by_start 全边界、删除/过期/purge 后起点、消费者重启、file、集群；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ## v0.551.1 补丁：S115 pause 测试等待窗口
 

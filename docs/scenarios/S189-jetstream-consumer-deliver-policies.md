@@ -122,7 +122,7 @@ sequenceDiagram
 - **S189D（last_per_subject）**：CREATE `S189D` subjects `s189d.>`；发布 a seq1 payload a1、b seq2 b1、a seq3 a2、b seq4 b2；创建 `C189D`（filter `s189d.*`、last_per_subject、explicit）；初始 INFO 与参考一致；`MSG.NEXT batch=2 no_wait` 按 seq 顺序拉取到 payload `a2`（subject `s189d.a`）与 `b2`（subject `s189d.b`），ACK 两条后 INFO 与参考一致。
 - **敏感性验证**：临时恢复 `unwrap_or(last_seq.max(1))` 后运行 S189，立即出现 `a_info_initial`、`a_info_pending` 差异（候选 delivered/ack_floor stream_seq=1，参考为 0）；恢复 `first_seq` 后 A–D 与 38 项 consumer 回归全部通过。
 - **1 个 normalized event** 与官方 nats-server v2.15.4 全部比较字段一致。
-- **托管CI核验**：待补（提交后回填 run ID）。
+- **托管CI核验**：v0.552.0 原生 Windows `main` run 53045374864、标签 `v0.552.0` run 53045409551 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S189 及全部 598 项测试。
 
 ## 8. 边界
 
