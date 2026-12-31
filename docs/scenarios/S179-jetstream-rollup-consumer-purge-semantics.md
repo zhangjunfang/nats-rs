@@ -99,7 +99,7 @@ sequenceDiagram
   - 发布 `s179c.three/v3`（`Nats-Rollup: all`）→ PubAck seq3；STREAM.INFO messages=1、first=3、last=3；CONSUMER.INFO `delivered 0/2`、`ack_floor 0/2`、`num_pending 1`。
   - 拉取 `s179c.three/v3` 并 ACK 后 INFO `delivered 1/3`、`ack_floor 1/3`、`num_pending 0`。
 - **1 个 normalized event** 与官方 nats-server v2.15.4 全部一致；修复前仅 A 的 `a_consumer_after_rollup` 不同（候选 0/0、0/0，参考 0/1、0/1），B/C 已一致。
-- **托管CI核验**：待补（提交后回填 run ID）。
+- **托管CI核验**：v0.542.0 原生 Windows `main` run 52971508100、标签 `v0.542.0` run 52971517969 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S179 及全部 587 项测试。
 
 ## 8. 边界
 
