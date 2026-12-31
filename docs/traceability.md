@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.550.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.551.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1051,6 +1051,14 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 
 
 
+### S188
+
+- 上游：`filestore.go` 的 `writeMsgSchedulingState` 将 `MsgScheduling.schedules` 写入 `msgs/sched.db`，stamp=LastSeq+1；`recoverMsgSchedulingState` 解码后从 stamp 起线性扫描并逐条 `trackMsgSchedule`。取消/移除通过更新的 stamp 避免重放旧消息；完整状态只在周期 flush、graceful close、forceWriteFullState（compact/purge/delete 等）写盘，subject filter 的 `PurgeEx` 不强制写。候选不实现该二进制格式与 2 分钟窗口。
+- Rust：`PersistedFileStream` 新增 `#[serde(default)] schedule_next: Vec<PersistedFileScheduleState>`；`PersistedFileScheduleState { subject, next: Option<String> }`，Active 写 RFC3339、Removed 写 null；保存前只保留当前含 `Nats-Schedule` 消息的 subject，按 subject 排序；载入恢复 `JsScheduleState::Active`/`Removed`，旧快照缺字段为空映射，解析失败项跳过。
+- 图与说明：[S188-jetstream-message-schedule-file-state-restart.md](scenarios/S188-jetstream-message-schedule-file-state-restart.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
+- 验证：1 event 与官方一致（S188A file `@every 8s`：哑消息 seq1/seq2、调度 seq3、首目标 seq4；compact seq3 后 messages=2/first=3/last=4；删除目标 seq4 后 1/3/4；重启后立即/500ms 均 1/3/4；原定 next 生成 seq5，最终 2/3/5；S188B `@every 2s` + 普通取消 seq4：删除取消与 compact 后 1/3/4；重启后立即/500ms/等待 A 下一目标/额外 2500ms 均 1/3/4）；禁用快照载入的敏感性验证出现 a_after_restart/a_after_restart_quiet/b_final_state 差异；lib 80、WebSocket 154→155、总 597、ref 431/1077（official 428 + raw3）、188 场景/940 图。
+- 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.551.0`（4,714,496 字节）；证据 `artifacts/verification/v0.551.0/native-windows/`。
+- 明确差异：仅 file stream、单机单账户 `$G`、一次重启、`@every 8s`/`2s`、单流单调度、raw CREATE/STREAM.INFO/MSG.DELETE/PURGE；未验证 cron/@at 重启、目标删除后的重启、取消交错、多调度并发、错过周期/长暂停、时钟跳变、DST/非 UTC、极大 duration/溢出、STREAM.UPDATE、消费者、source/TTL/rollup、连续重启、集群/复制；候选快照不是上游 filestore 格式，未实现 2 分钟脏索引窗口、强制/延迟写入阈值、完整 THW/inflight；测试使用公开 compact 强制上游 sched.db 在重启前写盘；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ### S187
 
 - 上游：`memstore.go`/`filestore.go` 的 `trackMsgSchedule` 对有效 `Nats-Schedule` 调用 `scheduling.add(seq, subj, next)`，其他消息（含目标）调用 `scheduling.removeSubject(subj)`；`MsgScheduling.removeSubject` 删除 `schedules[subj]`、`seqToSubj[seq]`、`inflight[subj]`。`getScheduledMessages` 仅接受最后一条仍为调度 seq 的 subject，已移除的调度不会因删除取消消息而恢复；新调度 `add` 重新建立。
@@ -3654,4 +3662,4 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S76 图表补充（v0.441.0 no_fast_producer_stall）**：新增 [S76 no_fast_producer_stall](scenarios/S76-no-fast-producer-stall.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 75→76、图 375→380；真实新增 websocket 集成 1、lib 单测 1。
 - **S77 图表补充（v0.442.0 Stale Connection 统计）**：新增 [S77 Stale Connection 统计](scenarios/S77-stale-connection-stats.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 76→77、图 380→385；真实新增 websocket 集成 1。
 - **S78 图表补充（v0.443.0 默认等待模式的队列组 stall）**：新增 [S78 默认等待模式的队列组 stall 规划](scenarios/S78-queue-group-stall-planning.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 77→78、图 385→390；真实新增 websocket 集成 1。
-- **当前验证基线**：`nats-rs 0.550.0`；Rust 总 **596 passed / 0 failed**；参考差分 **430 passed / 0 failed，1076 normalized events**（raw3 + official async-nats 427，S40–S325、S47–S187）；187 场景 / 935 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 53028286796 与标签 `v0.550.0` run 53028293892 均成功；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。
+- **当前验证基线**：`nats-rs 0.551.0`；Rust 总 **597 passed / 0 failed**；参考差分 **431 passed / 0 failed，1077 normalized events**（raw3 + official async-nats 428，S40–S325、S47–S188）；188 场景 / 940 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 53028286796 与标签 `v0.550.0` run 53028293892 均成功；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。

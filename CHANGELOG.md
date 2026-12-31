@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.551.0] - 2027-01-01
+
+- **JetStream 消息调度状态的文件快照持久化与重启恢复（S188）**：修复 `schedule_next`（`Active`/`Removed`）仅内存、file stream 重启后丢失的问题。`PersistedFileStream` 新增 `#[serde(default)] schedule_next: Vec<PersistedFileScheduleState>`，每项保存 `subject` 与 `next`：`Active` 写 RFC3339，`Removed` 写 null；保存时只保留当前仍含 `Nats-Schedule` 消息的 subject，按 subject 排序；载入恢复 `Active`/`Removed`，旧快照缺失字段保持空映射并继续回退扫描，无法解析的项跳过。候选快照仍为其自定义 JSON 格式，不读写上游 filestore 的 `index.db`/`sched.db`。
+- **验证**：新增 websocket 官方差分 `schedule_state_survives_file_restart_matches_reference_nats_server`：S188A file `S188A`（`@every 8s`、target `s188a.work`；哑消息 seq1/seq2、调度 seq3、首目标 seq4；`STREAM.PURGE {"seq":3}` purged=2 → messages=2/first=3/last=4；删除目标 seq4 → 1/3/4；重启后立即/500ms 均 1/3/4；原定 next 生成目标 seq5，最终 2/3/5）；S188B（`@every 2s`、target `s188b.work`；哑消息 seq1/seq2、调度 seq3、普通取消 seq4，删除取消并 compact seq3 后 1/3/4；重启后立即/500ms/等待 A 下一目标/额外 2500ms 均保持 1/3/4）；1 个 normalized event 与官方 nats-server v2.15.4 一致；测试用公开 compact 强制上游 `sched.db` 在重启前写盘；临时把快照载入改为 `HashMap::new()` 的敏感性验证出现 `a_after_restart`/`a_after_restart_quiet`/`b_final_state` 差异。
+- **本机构建**：原生 Windows（无 WSL/Kiri）fmt/clippy/release 通过，release 二进制 `nats-rs 0.551.0`（4,714,496 字节）；干净全量证据 `artifacts/verification/v0.551.0/native-windows/`。
+- **边界**：仅 file stream、单机单账户 `$G`、一次重启、`@every 8s`/`2s`、单流单调度、raw CREATE/STREAM.INFO/MSG.DELETE/PURGE；未验证 cron/@at 重启、目标删除后的重启、取消交错、多调度并发、错过周期/长暂停、时钟跳变、DST/非 UTC、极大 duration/溢出、STREAM.UPDATE、消费者、source/TTL/rollup、连续重启、集群/复制；自定义快照非上游 filestore 格式，未实现 2 分钟脏索引窗口、强制/延迟写入阈值、完整 THW/inflight；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.550.0] - 2027-01-01
 
 - **JetStream 调度取消状态在取消消息删除后的保留（S187）**：修复普通消息发布到调度 subject 取消调度后，删除该取消消息会让旧调度消息重新成为最后一条并复活调度的问题。`JsStream.schedule_next` 改为 `HashMap<String, JsScheduleState>`（`Active(OffsetDateTime)` / `Removed`）：有效 `Nats-Schedule` 写 `Active`，普通/无效调度写 `Removed`，目标非 purge 的 `Nats-Schedule-Next` 时间戳写 `Active`，purge 写 `Removed`；`STREAM.MSG.DELETE` 不修改映射；`js_fire_due_schedules` 遇到 `Removed` 直接跳过，仅映射缺失时回退最新目标/初始到期；新有效调度覆盖 `Removed`。`Active`/`Removed` 仅内存，未写入自定义 file snapshot。

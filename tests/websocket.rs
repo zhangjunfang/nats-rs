@@ -37844,6 +37844,14 @@ async fn s186_repeat_target_delete_scenario(tcp_port: u16, _monitor_port: u16) -
         )
         .await,
     );
+    event.insert(
+        "a_pub_dummy1".to_owned(),
+        s180_publish_ack(&client, "s188a.keep1", None, b"pad1").await,
+    );
+    event.insert(
+        "a_pub_dummy2".to_owned(),
+        s180_publish_ack(&client, "s188a.keep2", None, b"pad2").await,
+    );
     let mut every = async_nats::HeaderMap::new();
     every.insert("Nats-Schedule", "@every 2s");
     every.insert("Nats-Schedule-Target", "s186a.work");
@@ -38267,6 +38275,387 @@ async fn schedule_cancellation_survives_cancelling_message_delete_matches_refere
         );
     } else {
         eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S187 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+struct S188ReferenceServer {
+    child: Child,
+}
+
+impl Drop for S188ReferenceServer {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+fn s188_spawn_reference(binary: &Path, config_path: &Path) -> S188ReferenceServer {
+    let child = Command::new(binary)
+        .arg("-c")
+        .arg(config_path)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("spawn reference nats-server for S188");
+    S188ReferenceServer { child }
+}
+
+async fn s188_wait_stream(
+    client: &async_nats::Client,
+    stream: &str,
+    min_last_seq: u64,
+    expected_messages: u64,
+    polls: usize,
+) -> Value {
+    let mut state = s174_stream_state(client, stream).await;
+    for _ in 0..polls {
+        let last_ok = state["last_seq"].as_u64().unwrap_or(0) >= min_last_seq;
+        let messages_ok = state["messages"].as_u64() == Some(expected_messages);
+        if last_ok && messages_ok {
+            return state;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+        state = s174_stream_state(client, stream).await;
+    }
+    state
+}
+
+async fn s188_purge_request(client: &async_nats::Client, stream: &str, payload: &str) -> Value {
+    match client
+        .request(
+            format!("$JS.API.STREAM.PURGE.{stream}"),
+            Bytes::from(payload.to_owned()),
+        )
+        .await
+    {
+        Ok(response) => {
+            let value: Value = serde_json::from_slice(&response.payload).unwrap_or(Value::Null);
+            json!({
+                "type": value["type"],
+                "success": value["success"],
+                "purged": value["purged"],
+                "error_code": value["error"]["code"],
+                "error_err_code": value["error"]["err_code"],
+                "error_description": value["error"]["description"],
+            })
+        }
+        Err(error) => json!({"request_error": error.to_string()}),
+    }
+}
+
+async fn s188_schedule_file_restart_phase1(
+    tcp_port: u16,
+    _monitor_port: u16,
+) -> serde_json::Map<String, Value> {
+    let client = async_nats::ConnectOptions::new()
+        .name("s188-schedule-file-restart-phase1")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S188 phase 1 client connects");
+    let mut event = serde_json::Map::new();
+
+    // A: @every keeps its stored next deadline after target deletion and a
+    // file-store restart.
+    event.insert(
+        "a_create".to_owned(),
+        s180_raw_outcome(
+            &client,
+            "$JS.API.STREAM.CREATE.S188A",
+            r#"{"name":"S188A","subjects":["s188a.>"],"storage":"file","allow_msg_schedules":true}"#,
+        )
+        .await,
+    );
+    event.insert(
+        "a_pub_dummy1".to_owned(),
+        s180_publish_ack(&client, "s188a.keep1", None, b"pad1").await,
+    );
+    event.insert(
+        "a_pub_dummy2".to_owned(),
+        s180_publish_ack(&client, "s188a.keep2", None, b"pad2").await,
+    );
+    let mut every = async_nats::HeaderMap::new();
+    every.insert("Nats-Schedule", "@every 8s");
+    every.insert("Nats-Schedule-Target", "s188a.work");
+    every.insert("X-Keep", "every");
+    event.insert(
+        "a_pub_schedule".to_owned(),
+        s180_publish_ack(&client, "s188a.jobs", Some(every), b"job").await,
+    );
+    event.insert(
+        "a_first_wait".to_owned(),
+        s188_wait_stream(&client, "S188A", 4, 4, 1200).await,
+    );
+    event.insert(
+        "a_first_target".to_owned(),
+        sched_repeat_stored(&client, "S188A", 4).await,
+    );
+    event.insert(
+        "a_purge_compact".to_owned(),
+        s188_purge_request(&client, "S188A", r#"{"seq":3}"#).await,
+    );
+    event.insert(
+        "a_after_compact".to_owned(),
+        s174_stream_state(&client, "S188A").await,
+    );
+    event.insert(
+        "a_delete_target".to_owned(),
+        s176_raw_outcome(&client, "$JS.API.STREAM.MSG.DELETE.S188A", r#"{"seq":4}"#).await,
+    );
+    event.insert(
+        "a_before_restart".to_owned(),
+        s174_stream_state(&client, "S188A").await,
+    );
+
+    // B: a plain message cancels @every before the first fire; the cancelling
+    // message is deleted and the file-store restart must keep the cancellation.
+    event.insert(
+        "b_create".to_owned(),
+        s180_raw_outcome(
+            &client,
+            "$JS.API.STREAM.CREATE.S188B",
+            r#"{"name":"S188B","subjects":["s188b.>"],"storage":"file","allow_msg_schedules":true}"#,
+        )
+        .await,
+    );
+    event.insert(
+        "b_pub_dummy1".to_owned(),
+        s180_publish_ack(&client, "s188b.keep1", None, b"pad1").await,
+    );
+    event.insert(
+        "b_pub_dummy2".to_owned(),
+        s180_publish_ack(&client, "s188b.keep2", None, b"pad2").await,
+    );
+    let mut cancel_every = async_nats::HeaderMap::new();
+    cancel_every.insert("Nats-Schedule", "@every 2s");
+    cancel_every.insert("Nats-Schedule-Target", "s188b.work");
+    cancel_every.insert("X-Keep", "cancelled");
+    event.insert(
+        "b_pub_schedule".to_owned(),
+        s180_publish_ack(&client, "s188b.jobs", Some(cancel_every), b"job").await,
+    );
+    event.insert(
+        "b_pub_cancel".to_owned(),
+        s180_publish_ack(&client, "s188b.jobs", None, b"cancel").await,
+    );
+    event.insert(
+        "b_cancel_stored".to_owned(),
+        s180_stored(&client, "S188B", 4).await,
+    );
+    event.insert(
+        "b_delete_cancel".to_owned(),
+        s176_raw_outcome(&client, "$JS.API.STREAM.MSG.DELETE.S188B", r#"{"seq":4}"#).await,
+    );
+    event.insert(
+        "b_purge_compact".to_owned(),
+        s188_purge_request(&client, "S188B", r#"{"seq":3}"#).await,
+    );
+    event.insert(
+        "b_before_restart".to_owned(),
+        s174_stream_state(&client, "S188B").await,
+    );
+
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    event
+}
+
+async fn s188_schedule_file_restart_phase2(
+    tcp_port: u16,
+    _monitor_port: u16,
+) -> serde_json::Map<String, Value> {
+    let client = async_nats::ConnectOptions::new()
+        .name("s188-schedule-file-restart-phase2")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S188 phase 2 client connects");
+    let mut event = serde_json::Map::new();
+
+    event.insert(
+        "a_after_restart".to_owned(),
+        s174_stream_state(&client, "S188A").await,
+    );
+    event.insert(
+        "b_after_restart".to_owned(),
+        s174_stream_state(&client, "S188B").await,
+    );
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    event.insert(
+        "a_after_restart_quiet".to_owned(),
+        s174_stream_state(&client, "S188A").await,
+    );
+    event.insert(
+        "b_after_restart_quiet".to_owned(),
+        s174_stream_state(&client, "S188B").await,
+    );
+    event.insert(
+        "a_next_wait".to_owned(),
+        s188_wait_stream(&client, "S188A", 5, 2, 1200).await,
+    );
+    event.insert(
+        "a_next_target".to_owned(),
+        sched_repeat_stored(&client, "S188A", 5).await,
+    );
+    event.insert(
+        "a_final_state".to_owned(),
+        s174_stream_state(&client, "S188A").await,
+    );
+    event.insert(
+        "b_after_a_wait".to_owned(),
+        s174_stream_state(&client, "S188B").await,
+    );
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    event.insert(
+        "b_final_state".to_owned(),
+        s174_stream_state(&client, "S188B").await,
+    );
+
+    event
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn schedule_state_survives_file_restart_matches_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-schedule-file-restart-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n  sync: always\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port1 = free_port();
+    let candidate_monitor_port1 = free_port();
+    let candidate_config_path1 = root.join("candidate-phase1.conf");
+    std::fs::write(
+        &candidate_config_path1,
+        config_template(
+            candidate_tcp_port1,
+            candidate_monitor_port1,
+            &candidate_store,
+        ),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path1).unwrap();
+    let candidate1 = Server::start(config)
+        .await
+        .expect("start candidate S188 phase 1 server");
+    let mut candidate_event = s188_schedule_file_restart_phase1(
+        candidate1.addr().port(),
+        candidate1.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate1.shutdown().await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+
+    let candidate_tcp_port2 = free_port();
+    let candidate_monitor_port2 = free_port();
+    let candidate_config_path2 = root.join("candidate-phase2.conf");
+    std::fs::write(
+        &candidate_config_path2,
+        config_template(
+            candidate_tcp_port2,
+            candidate_monitor_port2,
+            &candidate_store,
+        ),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path2).unwrap();
+    let candidate2 = Server::start(config)
+        .await
+        .expect("start candidate S188 phase 2 server");
+    candidate_event.extend(
+        s188_schedule_file_restart_phase2(
+            candidate2.addr().port(),
+            candidate2.monitor_addr().unwrap().port(),
+        )
+        .await,
+    );
+    candidate2.shutdown().await;
+    let candidate_events = vec![Value::Object(candidate_event)];
+    assert_eq!(candidate_events.len(), 1, "S188 event count");
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port1 = free_port();
+        let reference_monitor_port1 = free_port();
+        let reference_config_path1 = root.join("reference-phase1.conf");
+        std::fs::write(
+            &reference_config_path1,
+            config_template(
+                reference_tcp_port1,
+                reference_monitor_port1,
+                &reference_store,
+            ),
+        )
+        .unwrap();
+        let mut reference_server1 = s188_spawn_reference(&reference_path, &reference_config_path1);
+        wait_for_port(reference_tcp_port1, Some(&mut reference_server1.child)).await;
+        wait_for_port(reference_monitor_port1, Some(&mut reference_server1.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port1).await;
+        let mut reference_event =
+            s188_schedule_file_restart_phase1(reference_tcp_port1, reference_monitor_port1).await;
+        drop(reference_server1);
+        tokio::time::sleep(Duration::from_millis(300)).await;
+
+        let reference_tcp_port2 = free_port();
+        let reference_monitor_port2 = free_port();
+        let reference_config_path2 = root.join("reference-phase2.conf");
+        std::fs::write(
+            &reference_config_path2,
+            config_template(
+                reference_tcp_port2,
+                reference_monitor_port2,
+                &reference_store,
+            ),
+        )
+        .unwrap();
+        let mut reference_server2 = s188_spawn_reference(&reference_path, &reference_config_path2);
+        wait_for_port(reference_tcp_port2, Some(&mut reference_server2.child)).await;
+        wait_for_port(reference_monitor_port2, Some(&mut reference_server2.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port2).await;
+        reference_event.extend(
+            s188_schedule_file_restart_phase2(reference_tcp_port2, reference_monitor_port2).await,
+        );
+        reference_servers.push(reference_server2);
+        reference_events = vec![Value::Object(reference_event)];
+    }
+    if reference.is_some() {
+        if let (Some(candidate_event), Some(reference_event)) = (
+            candidate_events.first().and_then(Value::as_object),
+            reference_events.first().and_then(Value::as_object),
+        ) {
+            for (key, candidate_value) in candidate_event {
+                let reference_value = reference_event.get(key);
+                if Some(candidate_value) != reference_value {
+                    eprintln!(
+                        "S188 DIFF {key}: reference={}",
+                        reference_value.unwrap_or(&Value::Null)
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate file-restart schedule state differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S188 reference diff");
     }
     drop(reference_servers);
     let _ = std::fs::remove_dir_all(&root);

@@ -1,9 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-30（Asia/Shanghai）
-评估基线：`nats-rs v0.550.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.551.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
 
+## v0.551.0 状态更新：JetStream 消息调度状态的文件快照持久化与重启恢复（S188）
+
+- **实现**：`PersistedFileStream` 新增 `#[serde(default)] schedule_next: Vec<PersistedFileScheduleState>`，每项保存 `subject` 与 `next`（Active 为 RFC3339，Removed 为 null）。保存时仅保留当前仍含 `Nats-Schedule` 消息的 subject 并按 subject 排序；载入恢复为 `JsScheduleState::Active`/`Removed`，旧快照缺字段保持空映射并继续回退扫描。自定义 JSON 快照不读写上游 `sched.db`/`index.db`。
+- **验证**：新增 websocket 官方差分 `schedule_state_survives_file_restart_matches_reference_nats_server`（S188A file `@every 8s`：哑消息 seq1/seq2、调度 seq3、首目标 seq4；compact seq3 后 messages=2/first=3/last=4；删除目标 seq4 后 1/3/4；重启后立即/500ms 均 1/3/4；原定 next 生成目标 seq5，最终 2/3/5；S188B `@every 2s` + 取消 seq4：删除取消与 compact 后 1/3/4；重启后立即/500ms/等待 A 下一目标/额外 2500ms 均保持 1/3/4）；1 normalized event 与官方 nats-server v2.15.4 一致；禁用快照载入的敏感性验证出现 a_after_restart/a_after_restart_quiet/b_final_state 差异。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.551.0`（4,714,496 字节）。
+- **边界**：仅 file stream、单机单账户 $G、一次重启、@every 8s 与 2s、单流单调度；未验证 cron/@at 重启、目标删除后的重启、取消交错、多调度并发、错过周期、时钟跳变/DST、消费者、source/TTL/rollup、连续重启、集群/复制；候选快照不是上游 filestore 格式，未实现 2 分钟脏索引窗口、强制/延迟写入阈值、THW/inflight；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ## v0.550.0 状态更新：JetStream 调度取消状态在取消消息删除后的保留（S187）
 
 - **缺口与实现**：S186 的 `schedule_next` 在普通消息取消时删除映射；删除取消消息后旧调度消息重新成为最后一条，扫描回退会复活调度。S187 将 `JsStream.schedule_next` 改为 `HashMap<String, JsScheduleState>`（`Active(OffsetDateTime)` / `Removed`）：有效调度写 `Active`，普通/无效调度写 `Removed`，目标非 purge 时间戳对 `Nats-Scheduler` 写 `Active`，purge 写 `Removed`；`STREAM.MSG.DELETE` 不修改映射；`js_fire_due_schedules` 遇到 `Removed` 跳过，仅映射缺失时回退最新目标/初始到期；新有效调度覆盖 `Removed`。

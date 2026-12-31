@@ -1013,7 +1013,19 @@ impl State {
                     consumers,
                     dedup,
                     last_msg_id,
-                    schedule_next: HashMap::new(),
+                    schedule_next: saved
+                        .schedule_next
+                        .into_iter()
+                        .filter_map(|saved| match saved.next {
+                            None => Some((saved.subject, JsScheduleState::Removed)),
+                            Some(next) => time::OffsetDateTime::parse(
+                                &next,
+                                &time::format_description::well_known::Rfc3339,
+                            )
+                            .ok()
+                            .map(|next| (saved.subject, JsScheduleState::Active(next))),
+                        })
+                        .collect(),
                 },
             );
         }
@@ -1136,6 +1148,32 @@ impl State {
                         first_ts: stream.first_ts.clone(),
                         last_ts: stream.last_ts.clone(),
                         last_msg_id: Some(stream.last_msg_id.clone()),
+                        schedule_next: {
+                            let schedule_subjects: HashSet<&str> = stream
+                                .messages
+                                .values()
+                                .filter(|message| {
+                                    js_header_exists(message.headers.as_deref(), "Nats-Schedule")
+                                })
+                                .map(|message| message.subject.as_str())
+                                .collect();
+                            let mut schedules: Vec<PersistedFileScheduleState> = stream
+                                .schedule_next
+                                .iter()
+                                .filter(|(subject, _)| schedule_subjects.contains(subject.as_str()))
+                                .map(|(subject, state)| PersistedFileScheduleState {
+                                    subject: subject.clone(),
+                                    next: match state {
+                                        JsScheduleState::Active(next) => next
+                                            .format(&time::format_description::well_known::Rfc3339)
+                                            .ok(),
+                                        JsScheduleState::Removed => None,
+                                    },
+                                })
+                                .collect();
+                            schedules.sort_by(|left, right| left.subject.cmp(&right.subject));
+                            schedules
+                        },
                     },
                 )
             })
@@ -1253,6 +1291,14 @@ struct PersistedFileStream {
     last_ts: Option<String>,
     #[serde(default)]
     last_msg_id: Option<String>,
+    #[serde(default)]
+    schedule_next: Vec<PersistedFileScheduleState>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct PersistedFileScheduleState {
+    subject: String,
+    next: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]

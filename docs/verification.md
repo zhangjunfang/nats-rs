@@ -3,6 +3,11 @@
 验证日期：2026-12-30（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.551.0（JetStream 消息调度状态的文件快照持久化与重启恢复，S188）
+
+- 范围：将 file stream 的 `Active`/`Removed` 调度状态写入自定义 JSON 快照并在重启恢复；保存 subject + next（Active RFC3339、Removed null），仅保留当前含 `Nats-Schedule` 消息的 subject，旧快照缺字段保持空映射。
+- 结果：库单元 80、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 155、main 0；总 **597 passed / 0 failed**；参考差分 **431 passed / 0 failed，1077 normalized events**（official async-nats 428 + raw3，S40–S325、S47–S188）。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.551.0`（4,714,496 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
 ## v0.550.0（JetStream 调度取消状态在取消消息删除后的保留，S187）
 
 - 范围：修复普通消息取消调度后删除取消消息导致旧调度复活；`JsStream.schedule_next` 改为 `Active(OffsetDateTime)` / `Removed` 状态，普通消息写 `Removed`，扫描遇到显式移除跳过，仅映射缺失时回退，新调度覆盖为 `Active`。
