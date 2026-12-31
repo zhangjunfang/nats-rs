@@ -9,6 +9,8 @@
 - **本机构建**：原生 Windows（无 WSL/Kiri）fmt/clippy/release 通过，release 二进制 `nats-rs 0.554.0`（4,717,056 字节）；干净全量证据 `artifacts/verification/v0.554.0/native-windows/`。
 - **边界**：仅单机、单账户 `$G`、memory stream、legacy 无名成功路径、默认 pull、ack_policy=explicit、两次创建与 INFO；不比较随机具体字符串，仅比较规范化名称形态与请求匹配；候选 NUID 形状输入不实现上游 NUID counter/prefix；未验证 auto-delete/inactive_threshold、direct ephemeral、显式 config.name 交互、push、file/集群/复制、typed async-nats 完整路径；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
+- **托管CI核验**：v0.554.0 原生 Windows `main` run 53056537613、标签 `v0.554.0` run 53056543946 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S191 及全部 600 项测试。
+
 ## [0.553.0] - 2027-01-01
 
 - **JetStream 消费者 by_start_time 的 filter 起始序列前推（S190）**：修复 `js_select_starting_sequence` 的 `by_start_time` 分支仅取 `GetSeqFromTime` 而忽略 filter 优化的问题。按上游 `selectStartingSeqNo`：时间起点后令 `nseq=LastSeq`，对每个 filter 取全流最早匹配 seq，仅当 `first >= sseq && first < nseq` 时更新 `nseq`；最终仅在 `nseq > sseq && nseq < LastSeq` 时令 `sseq=nseq`。首匹配恰为 LastSeq、最早匹配早于 sseq、无匹配或时间在全部之后均不前推；多 filter 取合格最小值。其他 deliver policy 分支不变。

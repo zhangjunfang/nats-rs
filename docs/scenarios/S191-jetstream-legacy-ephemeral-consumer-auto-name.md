@@ -112,7 +112,7 @@ sequenceDiagram
 - **敏感性验证（名称生成）**：临时将自动名恢复为 `format!("ephemeral_{}", stream.consumers.len() + 1)` 后运行 S191，立即出现 `first_create`、`first_info`、`second_create`、`second_info` 差异；恢复 `js_create_consumer_name()` 后通过。
 - **敏感性验证（config.name 投影）**：临时将 `legacy_autoname` 设为 false（强制写回 `config.name`）后运行 S191，同样出现上述四个差异；恢复判断后通过。
 - **1 个 normalized event** 与官方 nats-server v2.15.4 全部比较字段一致；40 项 consumer 相关回归通过；内部测试适配：`tests/jetstream.rs` 3 处旧的 `starts_with("ephemeral_")` 断言同步改为 8 字符 base62 名称形态断言；20 项 jetstream 集成测试通过。
-- **托管CI核验**：待补（提交后回填 run ID）。
+- **托管CI核验**：v0.554.0 原生 Windows `main` run 53056537613、标签 `v0.554.0` run 53056543946 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S191 及全部 600 项测试。
 
 ## 8. 边界
 
