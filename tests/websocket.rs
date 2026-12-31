@@ -35785,6 +35785,357 @@ async fn republish_runtime_matches_reference_nats_server() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+fn s175_ack_json(payload: &[u8]) -> Value {
+    let value: Value = serde_json::from_slice(payload).unwrap_or(Value::Null);
+    json!({
+        "stream": value["stream"],
+        "seq": value["seq"],
+        "duplicate": value["duplicate"],
+        "error_code": value["error"]["code"],
+        "error_err_code": value["error"]["err_code"],
+        "error_description": value["error"]["description"],
+    })
+}
+
+async fn s175_collect_payloads(
+    subscription: &mut async_nats::Subscriber,
+    count: usize,
+) -> Vec<Value> {
+    s174_collect(subscription, count)
+        .await
+        .iter()
+        .map(|message| s175_ack_json(&message.payload))
+        .collect()
+}
+
+async fn s175_no_ack_scenario(tcp_port: u16, _monitor_port: u16) -> Vec<Value> {
+    let client = async_nats::ConnectOptions::new()
+        .name("s175-no-ack")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S175 client connects");
+    let mut event = serde_json::Map::new();
+
+    // A: a no_ack stream suppresses every publish response while still
+    // storing the message and delivering it to core subscribers.
+    event.insert(
+        "a_create".to_owned(),
+        s167_raw_request(
+            &client,
+            "$JS.API.STREAM.CREATE.S175A",
+            br#"{"name":"S175A","subjects":["s175a.>"],"storage":"memory","no_ack":true}"#,
+        )
+        .await,
+    );
+    let mut a_inbox = client
+        .subscribe("_INBOX.s175.ack".to_owned())
+        .await
+        .expect("official async-nats S175A inbox subscriber");
+    let mut a_core = client
+        .subscribe("s175a.>".to_owned())
+        .await
+        .expect("official async-nats S175A core subscriber");
+    client
+        .flush()
+        .await
+        .expect("official async-nats S175A flush");
+    client
+        .publish_with_reply(
+            "s175a.one".to_owned(),
+            "_INBOX.s175.ack".to_owned(),
+            Bytes::from_static(b"no-ack-1"),
+        )
+        .await
+        .expect("official async-nats S175A publish with reply");
+    client
+        .flush()
+        .await
+        .expect("official async-nats S175A publish flush");
+    event.insert(
+        "a_reply_delivered".to_owned(),
+        json!(s174_no_message(&mut a_inbox, Duration::from_millis(300)).await),
+    );
+    let a_core_messages = s174_collect(&mut a_core, 1).await;
+    event.insert(
+        "a_core".to_owned(),
+        json!(
+            a_core_messages
+                .iter()
+                .map(|message| json!({
+                    "subject": message.subject.as_str(),
+                    "payload": String::from_utf8_lossy(&message.payload).to_string(),
+                    "reply_present": message.reply.is_some(),
+                }))
+                .collect::<Vec<_>>()
+        ),
+    );
+    event.insert(
+        "a_info".to_owned(),
+        s174_wait_stream_messages(&client, "S175A", 1).await,
+    );
+
+    // Errors are silenced too: wrong expected stream and wrong expected last
+    // subject sequence, neither stored nor answered.
+    let mut expected_stream_headers = async_nats::HeaderMap::new();
+    expected_stream_headers.insert("Nats-Expected-Stream", "OTHER");
+    client
+        .publish_with_reply_and_headers(
+            "s175a.one".to_owned(),
+            "_INBOX.s175.ack".to_owned(),
+            expected_stream_headers,
+            Bytes::from_static(b"bad-stream"),
+        )
+        .await
+        .expect("official async-nats S175A expected stream publish");
+    client
+        .flush()
+        .await
+        .expect("official async-nats S175A expected stream flush");
+    event.insert(
+        "a_expected_stream_reply".to_owned(),
+        json!(s174_no_message(&mut a_inbox, Duration::from_millis(300)).await),
+    );
+    event.insert(
+        "a_info_after_expected_stream".to_owned(),
+        s174_stream_state(&client, "S175A").await,
+    );
+    let mut expected_sequence_headers = async_nats::HeaderMap::new();
+    expected_sequence_headers.insert("Nats-Expected-Last-Subject-Sequence", "99");
+    client
+        .publish_with_reply_and_headers(
+            "s175a.one".to_owned(),
+            "_INBOX.s175.ack".to_owned(),
+            expected_sequence_headers,
+            Bytes::from_static(b"bad-sequence"),
+        )
+        .await
+        .expect("official async-nats S175A expected sequence publish");
+    client
+        .flush()
+        .await
+        .expect("official async-nats S175A expected sequence flush");
+    event.insert(
+        "a_expected_sequence_reply".to_owned(),
+        json!(s174_no_message(&mut a_inbox, Duration::from_millis(300)).await),
+    );
+    event.insert(
+        "a_info_after_expected_sequence".to_owned(),
+        s174_stream_state(&client, "S175A").await,
+    );
+
+    // Duplicate detection still drops the second message but sends no
+    // duplicate PubAck on a no_ack stream.
+    let mut first_id_headers = async_nats::HeaderMap::new();
+    first_id_headers.insert("Nats-Msg-Id", "s175-dup");
+    client
+        .publish_with_reply_and_headers(
+            "s175a.two".to_owned(),
+            "_INBOX.s175.ack".to_owned(),
+            first_id_headers,
+            Bytes::from_static(b"dedup-1"),
+        )
+        .await
+        .expect("official async-nats S175A first msg id publish");
+    client
+        .flush()
+        .await
+        .expect("official async-nats S175A first msg id flush");
+    event.insert(
+        "a_msgid_reply".to_owned(),
+        json!(s174_no_message(&mut a_inbox, Duration::from_millis(300)).await),
+    );
+    event.insert(
+        "a_info_after_msgid".to_owned(),
+        s174_wait_stream_messages(&client, "S175A", 2).await,
+    );
+    let mut second_id_headers = async_nats::HeaderMap::new();
+    second_id_headers.insert("Nats-Msg-Id", "s175-dup");
+    client
+        .publish_with_reply_and_headers(
+            "s175a.two".to_owned(),
+            "_INBOX.s175.ack".to_owned(),
+            second_id_headers,
+            Bytes::from_static(b"dedup-2"),
+        )
+        .await
+        .expect("official async-nats S175A duplicate msg id publish");
+    client
+        .flush()
+        .await
+        .expect("official async-nats S175A duplicate msg id flush");
+    event.insert(
+        "a_dup_reply".to_owned(),
+        json!(s174_no_message(&mut a_inbox, Duration::from_millis(300)).await),
+    );
+    event.insert(
+        "a_info_after_dup".to_owned(),
+        s174_stream_state(&client, "S175A").await,
+    );
+
+    // B: the default no_ack=false path keeps PubAck and error responses.
+    event.insert(
+        "b_create".to_owned(),
+        s167_raw_request(
+            &client,
+            "$JS.API.STREAM.CREATE.S175B",
+            br#"{"name":"S175B","subjects":["s175b.>"],"storage":"memory"}"#,
+        )
+        .await,
+    );
+    let mut b_inbox = client
+        .subscribe("_INBOX.s175.b".to_owned())
+        .await
+        .expect("official async-nats S175B inbox subscriber");
+    client
+        .flush()
+        .await
+        .expect("official async-nats S175B flush");
+    client
+        .publish_with_reply(
+            "s175b.one".to_owned(),
+            "_INBOX.s175.b".to_owned(),
+            Bytes::from_static(b"ack-1"),
+        )
+        .await
+        .expect("official async-nats S175B publish with reply");
+    client
+        .flush()
+        .await
+        .expect("official async-nats S175B publish flush");
+    event.insert(
+        "b_reply".to_owned(),
+        json!(s175_collect_payloads(&mut b_inbox, 1).await),
+    );
+    event.insert(
+        "b_info".to_owned(),
+        s174_stream_state(&client, "S175B").await,
+    );
+    let mut b_expected_stream_headers = async_nats::HeaderMap::new();
+    b_expected_stream_headers.insert("Nats-Expected-Stream", "OTHER");
+    client
+        .publish_with_reply_and_headers(
+            "s175b.one".to_owned(),
+            "_INBOX.s175.b".to_owned(),
+            b_expected_stream_headers,
+            Bytes::from_static(b"bad-stream"),
+        )
+        .await
+        .expect("official async-nats S175B expected stream publish");
+    client
+        .flush()
+        .await
+        .expect("official async-nats S175B expected stream flush");
+    event.insert(
+        "b_error_reply".to_owned(),
+        json!(s175_collect_payloads(&mut b_inbox, 1).await),
+    );
+    event.insert(
+        "b_info_after_error".to_owned(),
+        s174_stream_state(&client, "S175B").await,
+    );
+
+    vec![Value::Object(event)]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn no_ack_stream_publish_responses_match_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-no-ack-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S175 no-ack server");
+    let candidate_events = s175_no_ack_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    assert_eq!(candidate_events.len(), 1, "S175 event count");
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S175");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events = s175_no_ack_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        if let (Some(candidate_event), Some(reference_event)) = (
+            candidate_events.first().and_then(Value::as_object),
+            reference_events.first().and_then(Value::as_object),
+        ) {
+            for (key, candidate_value) in candidate_event {
+                let reference_value = reference_event.get(key);
+                if Some(candidate_value) != reference_value {
+                    eprintln!(
+                        "S175 DIFF {key}: reference={}",
+                        reference_value.unwrap_or(&Value::Null)
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate no-ack publish responses differ from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S175 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s80_slow_consumer_log_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let mut events = Vec::new();
     let slow_stream = s68_slow_client(tcp_port, "s80-slow").await;

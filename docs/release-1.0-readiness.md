@@ -1,9 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-30（Asia/Shanghai）
-评估基线：`nats-rs v0.537.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.538.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
 
+## v0.538.0 状态更新：JetStream StreamConfig no_ack 发布响应抑制（S175）
+
+- **实现**：`publish_client_message` 在流匹配后读取流 `no_ack`：`js_send_publish_error` 首部对 `no_ack=true` 的流直接返回（抑制计数器/TTL/大小/limits 等经该 helper 的全部发布错误响应）；expected last subject sequence 的 10071/10193 两个直发响应读取流 `no_ack` 后跳过；`publish_config` 元组新增 `no_ack`，rejection（期望流/期望 last sequence/rollup/per-subject 与全局 max_msgs/max_bytes）与 duplicate PubAck 的响应分支加 `!no_ack` 守卫；入库后成功 PubAck（含 counter 的 `val`）在流 `no_ack=true` 时跳过 `publish_internal`；拒绝/入库/去重/计数/TTL/限制判定、`publish_with_responders` 原消息核心投递（保留 reply）、消费者信号与 republish 递归均保持不变。
+- **验证**：新增 websocket 官方差分 `no_ack_stream_publish_responses_match_reference_nats_server`（S175，raw CREATE + 官方 async-nats 固定 inbox + `publish_with_reply`/`publish_with_reply_and_headers`：S175A no_ack=true 带 reply 发布 300ms 无响应、核心订阅收到且 reply 保留、messages=1；expected stream OTHER 与 expected last subject sequence 99 均 300ms 无响应且不入库；相同 Nats-Msg-Id 首次入库无响应、重复无响应且流状态不变；S175B 缺省 no_ack=false 的 PubAck stream=S175B seq=1 与 expected stream OTHER 的 400/10060 错误对照），1 event 与官方一致。lib 79、WebSocket 142、总 Rust 583、参考差分 418/1064（official async-nats 415 + raw3）、175 场景/875 图。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.538.0`（4,637,184 字节）。
+- **仍未达到 1.0**：仅单机、单账户 `$G`、memory stream、raw CREATE/INFO、官方 async-nats 固定 inbox 与核心订阅；未验证 `STREAM.UPDATE` 动态切换 no_ack、计数器/TTL/size/max_msgs/max_bytes/rollup 错误在 no_ack 下的逐项差分（共享 helper 守卫已覆盖）、fast/atomic batch 与 429 队列限流响应、`no_ack` + subjects `>`、republish/WorkQueue/interest 组合、file 存储、mirror/sources 运行期、集群/leaf/gateway、typed async-nats、多账户/tier、慢消费者；另修正 `docs/verification.md` v0.537.0 小节参考差分测试数 289→288；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍为 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ## v0.537.0 状态更新：JetStream StreamConfig republish 运行期重新发布（S174）
 
 - **实现**：`js_store_message` 返回 `JsStoreOutcome { stream, seq, stored_subject, republish }`；在按原始 subject 找流并应用输入 `subject_transform` 后读取 `stream.config.republish`，用 `js_transform_subject(src, dest, stored_subject)` 计算重发布目标；目标不是合法发布 subject 或 `js_reserved_deliver_subject` 时抑制重发布（消息仍入库）；`Nats-Last-Sequence` 在存储前取精确 subject 上一条仍存在消息 seq（无则 0）；新增 `js_republish_headers`（保留原用户/协议头并追加 `Nats-Stream/Nats-Subject/Nats-Sequence/Nats-Time-Stamp/Nats-Last-Sequence`，`headers_only` 追加 `Nats-Msg-Size` 且重发布 payload 为空，无 reply）；新增 `js_internal_publish_client`（伪 `ClientShared` id `u64::MAX`）并以 `publish_client_message` 递归发布，使核心订阅收到重发布消息且其他流可按正常规则捕获；interest-retention 无兴趣跳过路径不重发布。

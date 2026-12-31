@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.538.0] - 2026-12-31
+
+- **JetStream StreamConfig no_ack 发布响应抑制（S175）**：`publish_client_message` 在流匹配后读取流 `no_ack`：`js_send_publish_error` 对流 `no_ack=true` 直接返回（抑制计数器/TTL/大小/limits 等经该 helper 的全部发布错误响应）；expected last subject sequence 的 10071/10193 直发响应读取流 `no_ack` 后跳过；`publish_config` 元组新增 `no_ack`，rejection（期望流/期望 last sequence/rollup/per-subject 与全局 max_msgs/max_bytes）与 duplicate PubAck 的响应分支加 `!no_ack` 守卫；入库后成功 PubAck（含 counter 的 `val`）在流 `no_ack=true` 时跳过 `publish_internal`；拒绝/入库/去重/计数/TTL/限制判定、原消息核心投递（保留 reply）、消费者信号与 republish 递归保持不变。
+- **验证**：新增 websocket 官方差分 `no_ack_stream_publish_responses_match_reference_nats_server`：S175A no_ack=true 带 reply 发布 300ms 无响应、核心订阅收到且 reply 保留、messages=1；expected stream OTHER 与 expected last subject sequence 99 均 300ms 无响应且不入库；相同 Nats-Msg-Id 首次入库无响应、重复无响应且流状态不变；S175B 缺省 no_ack=false 的 PubAck 与 400/10060 错误对照；1 个 normalized event 与官方 nats-server v2.15.4 一致。
+- **本机构建**：原生 Windows（无 WSL/Kiri）fmt/clippy/release 通过，release 二进制 `nats-rs 0.538.0`（4,637,184 字节）；干净全量证据 `artifacts/verification/v0.538.0/native-windows/`。
+- **边界**：仅单机、单账户 `$G`、memory stream、raw CREATE/INFO、官方 async-nats 固定 inbox 与核心订阅；未验证 `STREAM.UPDATE` 动态切换 no_ack、计数器/TTL/size/max_msgs/max_bytes/rollup 错误在 no_ack 下的逐项差分（共享 helper 守卫已覆盖）、fast/atomic batch 与 429 队列限流响应、`no_ack` + subjects `>`、republish/WorkQueue/interest 组合、file 存储、mirror/sources 运行期、集群/leaf/gateway、typed async-nats、多账户/tier、慢消费者；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+- **文档修正**：v0.537.0 验证小节误写参考差分测试数 289，现更正为 288（该版本全量日志分项和 79+6+15+8+20+17+5+288+3+141=582）；仅文档更正。
 ## [0.537.0] - 2026-12-31
 
 - **JetStream StreamConfig republish 运行期重新发布（S174）**：`js_store_message` 返回 `JsStoreOutcome { stream, seq, stored_subject, republish }`；在输入 `subject_transform` 后读取 `republish` 并用 `js_transform_subject(src, dest, stored_subject)` 计算目标，仅合法发布 subject 且非保留目标（`js_reserved_deliver_subject`）时重发布，否则抑制但消息入库；存储前取同 subject 仍存在消息最大 seq 作为 `Nats-Last-Sequence`（无则 0）；新增 `js_republish_headers` 保留原头并追加 `Nats-Stream/Nats-Subject/Nats-Sequence/Nats-Time-Stamp/Nats-Last-Sequence`，`headers_only` 追加 `Nats-Msg-Size` 且 payload 为空、无 reply；新增 `js_internal_publish_client`（伪 `ClientShared` id `u64::MAX`）并通过 `publish_client_message` 递归发布，核心订阅与跨流捕获走正常发布路径；interest-retention 无兴趣跳过不重发布。

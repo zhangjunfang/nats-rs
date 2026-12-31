@@ -15420,6 +15420,17 @@ fn js_send_publish_error(
     err_code: i64,
     description: &str,
 ) {
+    // Upstream `canRespond := !mset.cfg.NoAck && len(reply) > 0`: a no-ack
+    // stream suppresses every publish response, including errors.
+    if state
+        .js_streams
+        .get(stream_name)
+        .and_then(|stream| stream.config.get("no_ack"))
+        .and_then(Value::as_bool)
+        == Some(true)
+    {
+        return;
+    }
     if let Some(reply) = reply.filter(|value| !value.is_empty()) {
         let ack = serde_json::json!({
             "error": {
@@ -16947,12 +16958,18 @@ fn publish_client_message(
         .filter(|value| !value.is_empty());
         if expected_subject_sequence.is_some() || sequence_subject_override.is_some() {
             if let Some((stream_name, _)) = state.js_last_subject_sequence(subject) {
+                let no_ack = state
+                    .js_streams
+                    .get(&stream_name)
+                    .and_then(|stream| stream.config.get("no_ack"))
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
                 if let Some(expected) = expected_subject_sequence {
                     let sequence_subject = sequence_subject_override.unwrap_or(subject);
                     let actual = state
                         .js_last_sequence_for_subject_in_stream(&stream_name, sequence_subject);
                     if expected != actual {
-                        if let Some(reply) = reply.filter(|value| !value.is_empty()) {
+                        if !no_ack && let Some(reply) = reply.filter(|value| !value.is_empty()) {
                             let ack = serde_json::json!({
                                 "error": {
                                     "code": 400,
@@ -16968,7 +16985,7 @@ fn publish_client_message(
                         return;
                     }
                 } else {
-                    if let Some(reply) = reply.filter(|value| !value.is_empty()) {
+                    if !no_ack && let Some(reply) = reply.filter(|value| !value.is_empty()) {
                         let ack = serde_json::json!({
                             "error": {
                                 "code": 400,
@@ -17086,6 +17103,11 @@ fn publish_client_message(
                             }),
                         stream.last_seq,
                         stream.last_msg_id.clone(),
+                        stream
+                            .config
+                            .get("no_ack")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false),
                     )
                 })
         });
@@ -17109,6 +17131,7 @@ fn publish_client_message(
             oldest_subject_record_size,
             last_seq,
             last_msg_id,
+            no_ack,
         )) = publish_config
         {
             let subject_at_limit =
@@ -17232,7 +17255,7 @@ fn publish_client_message(
                 None
             };
             if let Some((code, err_code, description)) = rejection {
-                if let Some(reply) = reply.filter(|value| !value.is_empty()) {
+                if !no_ack && let Some(reply) = reply.filter(|value| !value.is_empty()) {
                     let ack = serde_json::json!({
                         "error": {
                             "code": code,
@@ -17256,7 +17279,7 @@ fn publish_client_message(
                         .filter(|(_, at)| at.elapsed() < Duration::from_nanos(duplicate_window))
                 });
                 if let Some((seq, _)) = duplicate {
-                    if let Some(reply) = reply.filter(|value| !value.is_empty()) {
+                    if !no_ack && let Some(reply) = reply.filter(|value| !value.is_empty()) {
                         let ack = serde_json::json!({
                             "stream": stream_name,
                             "seq": seq,
@@ -17357,7 +17380,13 @@ fn publish_client_message(
             }
             js_push_new_messages(state, &stream, &stored_subject);
             js_service_pull_waiters_for_stream(state, &stream);
-            if let Some(reply) = reply.filter(|value| !value.is_empty()) {
+            let no_ack = state
+                .js_streams
+                .get(&stream)
+                .and_then(|stream| stream.config.get("no_ack"))
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            if !no_ack && let Some(reply) = reply.filter(|value| !value.is_empty()) {
                 let ack = if let Some(total) = counter_ack_total.as_deref() {
                     serde_json::json!({"stream": stream, "seq": seq, "val": total}).to_string()
                 } else {
