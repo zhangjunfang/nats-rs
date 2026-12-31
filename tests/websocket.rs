@@ -39004,6 +39004,346 @@ async fn consumer_deliver_policies_match_reference_nats_server() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+async fn s190_by_start_time_filter_scenario(tcp_port: u16, _monitor_port: u16) -> Vec<Value> {
+    let client = async_nats::ConnectOptions::new()
+        .name("s190-by-start-time-filter")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S190 client connects");
+    let mut event = serde_json::Map::new();
+
+    // A: by_start_time selects FirstSeq, then the filter advances the start to
+    // the first matching message when that sequence is still below LastSeq.
+    event.insert(
+        "a_create".to_owned(),
+        s180_raw_outcome(
+            &client,
+            "$JS.API.STREAM.CREATE.S190A",
+            r#"{"name":"S190A","subjects":["s190a.>"],"storage":"memory"}"#,
+        )
+        .await,
+    );
+    let start_time = (time::OffsetDateTime::now_utc() - time::Duration::seconds(2))
+        .format(&time::format_description::well_known::Rfc3339)
+        .expect("S190 start time");
+    event.insert(
+        "a_pub_other1".to_owned(),
+        s180_publish_ack(&client, "s190a.other1", None, b"o1").await,
+    );
+    event.insert(
+        "a_pub_other2".to_owned(),
+        s180_publish_ack(&client, "s190a.other2", None, b"o2").await,
+    );
+    event.insert(
+        "a_pub_match".to_owned(),
+        s180_publish_ack(&client, "s190a.match", None, b"match").await,
+    );
+    event.insert(
+        "a_pub_tail".to_owned(),
+        s180_publish_ack(&client, "s190a.tail", None, b"tail").await,
+    );
+    event.insert(
+        "a_consumer".to_owned(),
+        s173_consumer_create(
+            &client,
+            "S190A",
+            "C190A",
+            json!({
+                "durable_name": "C190A",
+                "filter_subject": "s190a.match",
+                "deliver_policy": "by_start_time",
+                "opt_start_time": start_time,
+                "ack_policy": "explicit"
+            }),
+        )
+        .await,
+    );
+    event.insert(
+        "a_info_initial".to_owned(),
+        s173_consumer_info(&client, "S190A", "C190A").await,
+    );
+    let pulled = s189_pull_and_ack(&client, "S190A", "C190A", 1).await;
+    event.insert("a_pulled".to_owned(), json!(pulled));
+    event.insert(
+        "a_info_after_ack".to_owned(),
+        s173_consumer_info(&client, "S190A", "C190A").await,
+    );
+
+    // B: the first matching message is also LastSeq, so upstream does not
+    // advance past the time-selected sequence.
+    event.insert(
+        "b_create".to_owned(),
+        s180_raw_outcome(
+            &client,
+            "$JS.API.STREAM.CREATE.S190B",
+            r#"{"name":"S190B","subjects":["s190b.>"],"storage":"memory"}"#,
+        )
+        .await,
+    );
+    let b_start_time = (time::OffsetDateTime::now_utc() - time::Duration::seconds(2))
+        .format(&time::format_description::well_known::Rfc3339)
+        .expect("S190 B start time");
+    event.insert(
+        "b_pub_other1".to_owned(),
+        s180_publish_ack(&client, "s190b.other1", None, b"o1").await,
+    );
+    event.insert(
+        "b_pub_other2".to_owned(),
+        s180_publish_ack(&client, "s190b.other2", None, b"o2").await,
+    );
+    event.insert(
+        "b_pub_match".to_owned(),
+        s180_publish_ack(&client, "s190b.match", None, b"match").await,
+    );
+    event.insert(
+        "b_consumer".to_owned(),
+        s173_consumer_create(
+            &client,
+            "S190B",
+            "C190B",
+            json!({
+                "durable_name": "C190B",
+                "filter_subject": "s190b.match",
+                "deliver_policy": "by_start_time",
+                "opt_start_time": b_start_time,
+                "ack_policy": "explicit"
+            }),
+        )
+        .await,
+    );
+    event.insert(
+        "b_info_initial".to_owned(),
+        s173_consumer_info(&client, "S190B", "C190B").await,
+    );
+    let pulled = s189_pull_and_ack(&client, "S190B", "C190B", 1).await;
+    event.insert("b_pulled".to_owned(), json!(pulled));
+    event.insert(
+        "b_info_after_ack".to_owned(),
+        s173_consumer_info(&client, "S190B", "C190B").await,
+    );
+
+    // C: multiple filter subjects use the earliest first match below LastSeq.
+    event.insert(
+        "c_create".to_owned(),
+        s180_raw_outcome(
+            &client,
+            "$JS.API.STREAM.CREATE.S190C",
+            r#"{"name":"S190C","subjects":["s190c.>"],"storage":"memory"}"#,
+        )
+        .await,
+    );
+    let c_start_time = (time::OffsetDateTime::now_utc() - time::Duration::seconds(2))
+        .format(&time::format_description::well_known::Rfc3339)
+        .expect("S190 C start time");
+    event.insert(
+        "c_pub_x1".to_owned(),
+        s180_publish_ack(&client, "s190c.x1", None, b"x1").await,
+    );
+    event.insert(
+        "c_pub_a".to_owned(),
+        s180_publish_ack(&client, "s190c.a", None, b"a2").await,
+    );
+    event.insert(
+        "c_pub_x3".to_owned(),
+        s180_publish_ack(&client, "s190c.x3", None, b"x3").await,
+    );
+    event.insert(
+        "c_pub_b".to_owned(),
+        s180_publish_ack(&client, "s190c.b", None, b"b2").await,
+    );
+    event.insert(
+        "c_pub_tail".to_owned(),
+        s180_publish_ack(&client, "s190c.tail", None, b"tail").await,
+    );
+    event.insert(
+        "c_consumer".to_owned(),
+        s173_consumer_create(
+            &client,
+            "S190C",
+            "C190C",
+            json!({
+                "durable_name": "C190C",
+                "filter_subjects": ["s190c.a", "s190c.b"],
+                "deliver_policy": "by_start_time",
+                "opt_start_time": c_start_time,
+                "ack_policy": "explicit"
+            }),
+        )
+        .await,
+    );
+    event.insert(
+        "c_info_initial".to_owned(),
+        s173_consumer_info(&client, "S190C", "C190C").await,
+    );
+    let pulled = s189_pull_and_ack(&client, "S190C", "C190C", 2).await;
+    event.insert("c_pulled".to_owned(), json!(pulled));
+    event.insert(
+        "c_info_after_ack".to_owned(),
+        s173_consumer_info(&client, "S190C", "C190C").await,
+    );
+
+    // D: the earliest matching message for the filter is before the
+    // time-selected sequence, so upstream does not advance.
+    event.insert(
+        "d_create".to_owned(),
+        s180_raw_outcome(
+            &client,
+            "$JS.API.STREAM.CREATE.S190D",
+            r#"{"name":"S190D","subjects":["s190d.>"],"storage":"memory"}"#,
+        )
+        .await,
+    );
+    event.insert(
+        "d_pub_early".to_owned(),
+        s180_publish_ack(&client, "s190d.match", None, b"early").await,
+    );
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    let d_start_time = time::OffsetDateTime::now_utc()
+        .format(&time::format_description::well_known::Rfc3339)
+        .expect("S190 D start time");
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    event.insert(
+        "d_pub_other".to_owned(),
+        s180_publish_ack(&client, "s190d.other", None, b"other").await,
+    );
+    event.insert(
+        "d_pub_late".to_owned(),
+        s180_publish_ack(&client, "s190d.match", None, b"late").await,
+    );
+    event.insert(
+        "d_pub_tail".to_owned(),
+        s180_publish_ack(&client, "s190d.tail", None, b"tail").await,
+    );
+    event.insert(
+        "d_consumer".to_owned(),
+        s173_consumer_create(
+            &client,
+            "S190D",
+            "C190D",
+            json!({
+                "durable_name": "C190D",
+                "filter_subject": "s190d.match",
+                "deliver_policy": "by_start_time",
+                "opt_start_time": d_start_time,
+                "ack_policy": "explicit"
+            }),
+        )
+        .await,
+    );
+    event.insert(
+        "d_info_initial".to_owned(),
+        s173_consumer_info(&client, "S190D", "C190D").await,
+    );
+    let pulled = s189_pull_and_ack(&client, "S190D", "C190D", 1).await;
+    event.insert("d_pulled".to_owned(), json!(pulled));
+    event.insert(
+        "d_info_after_ack".to_owned(),
+        s173_consumer_info(&client, "S190D", "C190D").await,
+    );
+
+    vec![Value::Object(event)]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn consumer_by_start_time_filter_position_matches_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-by-start-time-filter-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S190 by_start_time server");
+    let candidate_events = s190_by_start_time_filter_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    assert_eq!(candidate_events.len(), 1, "S190 event count");
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S190");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s190_by_start_time_filter_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        if let (Some(candidate_event), Some(reference_event)) = (
+            candidate_events.first().and_then(Value::as_object),
+            reference_events.first().and_then(Value::as_object),
+        ) {
+            for (key, candidate_value) in candidate_event {
+                let reference_value = reference_event.get(key);
+                if Some(candidate_value) != reference_value {
+                    eprintln!(
+                        "S190 DIFF {key}: reference={}",
+                        reference_value.unwrap_or(&Value::Null)
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate by_start_time filter position differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S190 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s185_next_push(subscriber: &mut async_nats::Subscriber, wait: Duration) -> Value {
     match tokio::time::timeout(wait, subscriber.next()).await {
         Ok(Some(message)) => json!({

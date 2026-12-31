@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.552.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.553.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1051,6 +1051,15 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 
 
 
+### S190
+
+- 上游：`consumer.go selectStartingSeqNo` 的 `OptStartTime` 分支先 `sseq=GetSeqFromTime`，filter 存在时令 `nseq=LastSeq`，对每个 filter 取 `FilteredState(FirstSeq, filter).First`，仅当 `first >= sseq && first < nseq` 时更新 nseq，最终仅 `nseq > sseq && nseq < LastSeq` 时令 sseq=nseq。首匹配恰为 LastSeq、最早匹配早于 sseq、无匹配或时间在全部之后均不前推。
+- Rust：`js_select_starting_sequence` 的 `by_start_time` 分支保留时间起点查找，新增按 filter_subjects 遍历全流首位匹配并维护 nseq，最终按同条件前推；其他策略分支不变。
+- 图与说明：[S190-jetstream-consumer-by-start-time-filter.md](scenarios/S190-jetstream-consumer-by-start-time-filter.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
+- 验证：1 event 与官方一致（S190A 首匹配 seq3/LastSeq4 起点3，初始 delivered 0/2、ack 0/2、pending1（修复前 0/0），ACK 后 1/3；S190B 首匹配=LastSeq 起点1；S190C filter_subjects 数组起点2、拉取 a2/b2；S190D 首匹配早于时间起点不前推、只取 late seq3）；禁用前推条件的敏感性验证仅 A/C 初始 INFO 差异；39 项 consumer 回归通过；lib 80、WebSocket 156→157、总 599、ref 433/1079（official 430 + raw3）、190 场景/950 图。
+- 测试稳定性：并发全量运行曾出现既有 lib 测试 `rate_limit_reserved_message_is_persisted_for_restart` 的 rate reservation 持久化 30s 超时；隔离运行累计 8 次通过（2.45–2.49s）。本轮将该测试的持久化等待窗口由 30s 扩大到 90s，失败文案同步更新；生产逻辑、协议事件与计数不变。
+- 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.553.0`（4,715,008 字节）；证据 `artifacts/verification/v0.553.0/native-windows/`。
+- 明确差异：仅 memory stream、单机单账户 `$G`、durable pull、explicit ACK、单个/数组 filter、by_start_time 的四个组合；未验证时间精度/时区/闰秒、删除/过期/purge 后的 FilteredState、by_start_sequence 的 filter 组合、ephemeral/push/ack-none/deliver group、消费者重启、file、集群/复制、typed async-nats 完整路径；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ### S189
 
 - 上游：`consumer.go selectStartingSeqNo` 对 `DeliverLast` 有 filter 时遍历 `FilteredState` 取匹配消息最大 seq；无匹配则 `sseq` 保持 0，随后 `sseq < FirstSeq` 钳制到 `FirstSeq`；空流 `FirstSeq==0` 规整为 1。`DeliverNew` 取 LastSeq+1，`DeliverLastPerSubject` 用 `MultiLastSeqs` 设置 skip list，`dseq=1`、`adflr=0`、`asflr=sseq-1`。
@@ -3678,4 +3687,4 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S76 图表补充（v0.441.0 no_fast_producer_stall）**：新增 [S76 no_fast_producer_stall](scenarios/S76-no-fast-producer-stall.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 75→76、图 375→380；真实新增 websocket 集成 1、lib 单测 1。
 - **S77 图表补充（v0.442.0 Stale Connection 统计）**：新增 [S77 Stale Connection 统计](scenarios/S77-stale-connection-stats.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 76→77、图 380→385；真实新增 websocket 集成 1。
 - **S78 图表补充（v0.443.0 默认等待模式的队列组 stall）**：新增 [S78 默认等待模式的队列组 stall 规划](scenarios/S78-queue-group-stall-planning.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 77→78、图 385→390；真实新增 websocket 集成 1。
-- **当前验证基线**：`nats-rs 0.552.0`；Rust 总 **598 passed / 0 failed**；参考差分 **432 passed / 0 failed，1078 normalized events**（raw3 + official async-nats 429，S40–S325、S47–S189）；189 场景 / 945 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 53045374864 与标签 `v0.552.0` run 53045409551 均成功；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。
+- **当前验证基线**：`nats-rs 0.553.0`；Rust 总 **599 passed / 0 failed**；参考差分 **433 passed / 0 failed，1079 normalized events**（raw3 + official async-nats 430，S40–S325、S47–S190）；190 场景 / 950 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 53045374864 与标签 `v0.552.0` run 53045409551 均成功；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。

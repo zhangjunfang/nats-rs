@@ -2,6 +2,14 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.553.0] - 2027-01-01
+
+- **JetStream 消费者 by_start_time 的 filter 起始序列前推（S190）**：修复 `js_select_starting_sequence` 的 `by_start_time` 分支仅取 `GetSeqFromTime` 而忽略 filter 优化的问题。按上游 `selectStartingSeqNo`：时间起点后令 `nseq=LastSeq`，对每个 filter 取全流最早匹配 seq，仅当 `first >= sseq && first < nseq` 时更新 `nseq`；最终仅在 `nseq > sseq && nseq < LastSeq` 时令 `sseq=nseq`。首匹配恰为 LastSeq、最早匹配早于 sseq、无匹配或时间在全部之后均不前推；多 filter 取合格最小值。其他 deliver policy 分支不变。
+- **验证**：新增 websocket 官方差分 `consumer_by_start_time_filter_position_matches_reference_nats_server`：S190A（start 早于全部；other1 seq1、other2 seq2、match seq3、tail seq4；filter s190a.match、by_start_time）：起始 seq=3，初始 INFO delivered 0/2、ack_floor 0/2、num_pending=1（修复前候选 0/0）；拉取 payload match 并 ACK 后 delivered 1/3、ack_floor 1/3；S190B（首匹配 seq3 等于 LastSeq=3）不前推，起始 seq1；S190C（`filter_subjects:["s190c.a","s190c.b"]`，首匹配 seq2/seq4、LastSeq=5）前推到 seq2，依次拉取 a2、b2；S190D（filter 最早匹配 seq1 早于时间起点 seq2）不前推，只拉取 late seq3；1 个 normalized event 与官方 nats-server v2.15.4 一致；临时禁用最终前推条件的敏感性验证仅出现 `a_info_initial`/`c_info_initial` 差异；39 项 consumer 回归通过。
+- **测试稳定性**：并发全量运行曾出现既有 lib 测试 `rate_limit_reserved_message_is_persisted_for_restart` 的 rate reservation 持久化 30s 超时；隔离运行累计 8 次通过（2.45–2.49s）。本轮将该测试的持久化等待窗口由 30s 扩大到 90s，失败文案同步更新；生产逻辑、协议事件与计数不变。
+- **本机构建**：原生 Windows（无 WSL/Kiri）fmt/clippy/release 通过，release 二进制 `nats-rs 0.553.0`（4,715,008 字节）；干净全量证据 `artifacts/verification/v0.553.0/native-windows/`。
+- **边界**：仅单机、单账户 `$G`、memory stream、durable pull、ack_policy=explicit、单个 filter_subject 或 filter_subjects 数组、by_start_time 的四个组合；未验证时间精度/时区/闰秒、删除/过期/purge 后的 FilteredState、by_start_sequence 的 filter 组合、ephemeral/push/ack-none/deliver group、消费者重启、file、集群/复制、typed async-nats 完整路径；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.552.0] - 2027-01-01
 
 - **JetStream 消费者 deliver_policy 起始位置（S189）**：修复 `js_select_starting_sequence` 的 `deliver_policy=last` 在带 filter 且当前无匹配消息时的起始序列；候选此前回退到 `last_seq`，上游 `selectStartingSeqNo` 将 `sseq=0` 钳制到 `FirstSeq`，导致 CONSUMER.INFO 的 delivered/ack_floor stream_seq 相差 1。修复为 `first_seq.max(1)`（空流 1）；`new`、`last_per_subject`、by_start 分支不变。

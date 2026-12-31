@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.552.0）
+# 架构与并发模型（v0.553.0）
 
 > 上一补丁为 v0.483.1（S120/S110 测试稳定性）：S120 消息发布间隔 100ms 确保 Windows 时间戳递增；S110 等待 JetStream publish ack 后再删除消息。仅测试稳定性，生产代码与计数不变。
 > 当前补丁为 v0.500.1（CI 测试稳定性）：参考差分测试 `connect_with_timeout` 由 8s 扩大到 30s，避免文件存储重启在负载较高的 Windows runner 上就绪超时（v0.500.0 main run 52679104649 的 S223 失败）；生产代码与计数不变。
@@ -7,6 +7,7 @@
 > 上一补丁为 v0.505.2（S133/rate-limit 测试稳定性）：在 v0.505.1 基础上扩大 `rate_limit_reserved_message_is_persisted_for_restart` 的首次交付等待 8s→30s、持久化轮询 10s→30s；生产代码、事件内容与计数不变。
 > 上一补丁为 v0.505.1（S133 测试稳定性）：在记录 S133 `final_pbo` 前有限轮询 CONSUMER.INFO（10s、20ms）直到 `ack_floor_consumer_seq=5`、`num_ack_pending=0` 等最终状态，消除官方 reference ACK 处理与快照竞态；生产代码、事件内容与计数不变。
 > 当前补丁为 v0.517.1（S66 测试稳定性）：S66 `connz_sort_subscriptions_detail_and_filters` 场景在关闭 alice 前显式 `alice_main/_alice_extra/_alice_queue.unsubscribe().await` 并 `alice.flush().await`，避免 UNSUB 与 close 竞态导致 closed 记录 subscriptions 0/3 差异；生产代码、事件内容与计数不变。
+> 当前增量为 v0.553.0（S190）：修复 JetStream `deliver_policy=by_start_time` 的 filter 起始序列前推。先按 `GetSeqFromTime` 找到时间起点；对每个 filter 取全流最早匹配 seq，仅当 `first >= sseq && first < nseq` 时更新 `nseq`（初值 LastSeq），最终仅 `nseq > sseq && nseq < LastSeq` 时令 `sseq=nseq`。首匹配恰为 LastSeq、最早匹配早于 sseq、无匹配或 start 晚于全部消息均不前推；多 filter 取合格最小值。其余 deliver policy 分支不变；CONSUMER.INFO 从该起点投影。
 > 当前增量为 v0.552.0（S189）：修复 JetStream `deliver_policy=last` 在带 filter 且当前无匹配消息时的起始序列。`js_select_starting_sequence` 的 `last` 分支当匹配消息为空不再使用 `last_seq`，改为 `first_seq.max(1)`（空流为 1），对齐上游 `selectStartingSeqNo` 中 `sseq=0` 随后钳制到 `FirstSeq` 的规则；`new`、`last_per_subject`、by_start 分支不变。新增官方差分覆盖 last（有/无匹配）、new、last_per_subject 的 CONSUMER.INFO 与拉取/ACK；其余边界见 S189 文档。
 > 当前补丁为 v0.551.1（S115 pause 测试等待窗口）：v0.551.0 标签 CI run 53036167628 在既有 `consumer_pause_suppresses_then_resumes_delivery_matches_reference_nats_server` 失败，reference 未在 4s 内恢复交付且 pull 请求 3s 过期返回 408；v0.551.0 main run 53036158572 成功，本地全量通过。仅 `tests/websocket.rs` 的 `s115_pause_delivery_scenario` 改动：pause_until 1.2s→3s、pull expires 3s→15s、push_later/pull_later 等待 4s→15s。生产代码、事件内容与计数不变。
 > 当前增量为 v0.551.0（S188）：将 file stream 的消息调度状态写入自定义 JSON 快照并在重启时恢复。`PersistedFileStream.schedule_next`（`#[serde(default)]`）保存 `subject` 与 `next`：`Active` 为 RFC3339 时间、`Removed` 为 null；只持久化当前仍含 `Nats-Schedule` 消息的 subject，按 subject 排序。载入时恢复 `JsScheduleState::Active`/`Removed`，旧快照缺字段保持空映射并继续回退扫描。上游 file `sched.db` 以 stamp 避免旧消息重放，候选以显式状态记录等价语义；候选快照不是上游 filestore 格式，未实现 2 分钟脏索引/flush 阈值，file/重启/`sched.db` 其余边界见 S188 文档。

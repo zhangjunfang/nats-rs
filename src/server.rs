@@ -9476,7 +9476,7 @@ fn js_select_starting_sequence(
                     "consumer opt_start_time must be a valid RFC3339 timestamp",
                 ));
             };
-            stream
+            let mut next_seq = stream
                 .messages
                 .values()
                 .find(|message| {
@@ -9487,7 +9487,26 @@ fn js_select_starting_sequence(
                     .is_ok_and(|message_time| message_time >= start_time)
                 })
                 .map(|message| message.seq)
-                .unwrap_or_else(|| stream.last_seq.saturating_add(1))
+                .unwrap_or_else(|| stream.last_seq.saturating_add(1));
+            if !filter_subjects.is_empty() {
+                let mut nseq = stream.last_seq;
+                for filter in filter_subjects {
+                    let first_match = stream
+                        .messages
+                        .values()
+                        .find(|message| subject_matches_filter(&message.subject, filter))
+                        .map(|message| message.seq);
+                    if let Some(first) = first_match {
+                        if first >= next_seq && first < nseq {
+                            nseq = first;
+                        }
+                    }
+                }
+                if nseq > next_seq && nseq < stream.last_seq {
+                    next_seq = nseq;
+                }
+            }
+            next_seq
         }
         "last_per_subject" => {
             no_extra_start("last per subject")?;
@@ -22129,7 +22148,7 @@ mod persistence_failure_tests {
         // its rate reservation. Poll the atomically replaced snapshot until
         // the maintenance tick has persisted that reservation instead of
         // assuming a fixed sleep is enough on a loaded CI runner.
-        let persist_deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+        let persist_deadline = tokio::time::Instant::now() + Duration::from_secs(90);
         let mut persisted_reservation = false;
         while tokio::time::Instant::now() < persist_deadline {
             if let Ok(bytes) = std::fs::read(&snapshot) {
@@ -22149,7 +22168,7 @@ mod persistence_failure_tests {
         }
         assert!(
             persisted_reservation,
-            "rate reservation was not persisted within 30s"
+            "rate reservation was not persisted within 90s"
         );
         drop(deliveries);
         drop(push);

@@ -3,6 +3,12 @@
 验证日期：2026-12-30（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.553.0（JetStream 消费者 by_start_time 的 filter 起始序列前推，S190）
+
+- 范围：修复 `by_start_time` 在时间起点之后未按上游对 filter 前推起始序列的问题；实现每个 filter 全流最早匹配的 nseq 维护与 `nseq > sseq && nseq < LastSeq` 最终前推条件。
+- 结果：库单元 80、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 157、main 0；总 **599 passed / 0 failed**；参考差分 **433 passed / 0 failed，1079 normalized events**（official async-nats 430 + raw3，S40–S325、S47–S190）。
+- 测试稳定性：并发全量运行曾出现既有 lib 测试 `rate_limit_reserved_message_is_persisted_for_restart` 的 rate reservation 持久化 30s 超时；隔离运行累计 8 次通过（2.45–2.49s）。本轮将该测试的持久化等待窗口由 30s 扩大到 90s，失败文案同步更新；生产逻辑、协议事件与计数不变。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.553.0`（4,715,008 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
 ## v0.552.0（JetStream 消费者 deliver_policy 起始位置，S189）
 
 - 范围：修复 `deliver_policy=last` 带 filter 且无匹配消息时的起始序列，由 `last_seq` 改为 `first_seq.max(1)`，对齐上游 `selectStartingSeqNo` 的 `FirstSeq` 钳制；新增 last（无匹配/有匹配）、new、last_per_subject 官方差分。
