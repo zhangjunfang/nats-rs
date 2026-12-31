@@ -3,6 +3,14 @@
 验证日期：2026-12-30（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.541.0（JetStream 删除标记的消费者语义与同 subject 分批到期，S178）
+
+- 代码：抽取 `js_purge_stream_consumers(stream, purge_subject)`（STREAM.PURGE 处理器与 marker rollup 共用；`next_seq`/`delivered_stream_seq`/`ack_floor_stream_seq`/pending 按 `consumer.purge` 语义）；`js_expire_stream` 插入 marker 后重算 `first_seq/first_ts` 并调用 helper；marker 仅在无同 subject 其他消息时创建；`js_is_subject_delete_marker` 已含 `KV-Operation: PURGE`。
+- 测试：新增 websocket 官方差分 `subject_delete_marker_consumers_and_repeated_subject_match_reference_nats_server`（S178：S178A pull 消费者 marker pending 的 `delivered 0/1`、`ack_floor 0/1` 与拉取/ACK 后 `1/2`；S178B push 先 `1/1` 再 marker `2/2`、`ack_floor 1/1`；S178C 同 subject `m1`（TTL 2s）/`m2`（TTL 4s）：m1 到期无 marker、m2 到期生成 marker seq3 并最终删除；S178D `KV-Operation: PURGE` 到期无新 marker），1 个 normalized event 与官方一致。
+- 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s190-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
+- 结果：库单元 79、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 145、main 0；总 **586 passed / 0 failed**；参考差分 **421 passed / 0 failed，1067 normalized events**（official async-nats 418 + raw3，S40–S325、S47–S178）。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.541.0`（4,647,424 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 边界：仅单机、单账户 `$G`、memory stream、raw CREATE、raw CONSUMER.CREATE 的 durable pull/push（deliver all、explicit、无 filter）、typed `get_raw_message`、STREAM.INFO/CONSUMER.INFO 轮询；未验证带 filter 消费者的 equal/subset 与 wider purge 分支（helper 逻辑同上游但未探针）、ack-none/workqueue/interest/headers_only 消费者、marker redelivery/ack_wait/NAK、多消费者混合/priority/rate limit、push 对 marker ACK 后状态、同 subject 两条同时到期、marker 到期时消费者、带消费者的 KV-Operation PURGE、普通用户 `Nats-Rollup: sub`（非 marker）的消费者游标（`js_store_message` rollup 分支未改）、STREAM.UPDATE 切换 SDM TTL、file/重启/versioning/mirror/source、集群/leaf/gateway、typed async-nats、多账户/tier、慢消费者；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ## v0.540.0（JetStream StreamConfig subject_delete_marker_ttl 运行期删除标记，S177）
 
 - 代码：`js_is_subject_delete_marker`（`Nats-Marker-Reason` 非空或 `KV-Operation: PURGE`）；`js_remove_header`/`js_set_header` 复刻 `removeHeaderIfPresent`/`genHeader`；发布路径 TTL 钳制（匹配流、ttl>0、SDM 整秒数>0、round `max_msgs_per_subject != 1`、ttl<下限时把 `Nats-TTL` 改写为整数秒下限）；`js_expire_stream` 返回 marker subject 列表，到期升序移除并终止 pending，非 marker 且无同 subject 其他消息时以 `next_seq` 插入空 payload marker（`Nats-Marker-Reason: MaxAge`、`Nats-TTL: {js_go_duration_string(SDM 秒数×1s)}`、`Nats-Rollup: sub`）；marker 之后到期仅删除；后台 tick、`handle_js_api` 扫描与 `js_expire_for_subject` 触发 `js_push_new_messages`；后台变更判定含 messages.len/last_seq/next_seq。

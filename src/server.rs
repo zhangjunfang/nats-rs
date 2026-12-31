@@ -4127,6 +4127,112 @@ fn js_is_subject_delete_marker(headers: Option<&[u8]>) -> bool {
         || js_header_value(headers, "KV-Operation") == Some("PURGE")
 }
 
+/// Upstream `stream.purgeLocked` -> `consumer.purge` for a filtered, sequence
+/// or keep purge (also used by the rollup sub purge performed after storing a
+/// message): advance consumer cursors and ack floors over the purged range and
+/// drop pending entries that can no longer be delivered.
+fn js_purge_stream_consumers(stream: &mut JsStream, purge_subject: &str) {
+    let filtered_first = if purge_subject.is_empty() {
+        stream.first_seq
+    } else {
+        stream
+            .messages
+            .values()
+            .filter(|message| subject_matches_filter(&message.subject, purge_subject))
+            .map(|message| message.seq)
+            .min()
+            .unwrap_or(0)
+    };
+    let lseq = stream.last_seq;
+    let now = js_now();
+    let first_seq = stream.first_seq;
+    for consumer in stream.consumers.values_mut() {
+        let (do_purge, is_wider, mut start) = if purge_subject.is_empty() {
+            (true, false, first_seq)
+        } else if consumer.filter_subjects.is_empty() {
+            (true, true, first_seq)
+        } else {
+            let equal_or_subset = consumer
+                .filter_subjects
+                .iter()
+                .any(|filter| filter_covers(purge_subject, filter));
+            if equal_or_subset {
+                let all_subset = consumer
+                    .filter_subjects
+                    .iter()
+                    .all(|filter| filter_covers(purge_subject, filter));
+                if all_subset {
+                    (true, false, filtered_first)
+                } else {
+                    (true, true, first_seq)
+                }
+            } else if consumer
+                .filter_subjects
+                .iter()
+                .any(|filter| subject_matches_filter(purge_subject, filter))
+            {
+                (true, true, first_seq)
+            } else {
+                (false, false, 0)
+            }
+        };
+        if !do_purge {
+            continue;
+        }
+        if start == 0 && !is_wider {
+            start = lseq.saturating_add(1);
+        }
+        consumer.next_seq = consumer.next_seq.max(start);
+        consumer.delivered_stream_seq = consumer
+            .delivered_stream_seq
+            .max(consumer.next_seq.saturating_sub(1));
+        if consumer.ack_floor_stream_seq < start {
+            consumer.ack_floor_stream_seq = start.saturating_sub(1);
+        }
+        let mut removed_any = false;
+        let pending_seqs: Vec<u64> = consumer.pending.keys().copied().collect();
+        for seq in pending_seqs {
+            let Some(first_consumer_seq) = consumer
+                .pending
+                .get(&seq)
+                .map(|pending| pending.first_consumer_seq)
+            else {
+                continue;
+            };
+            if seq <= consumer.ack_floor_stream_seq {
+                if first_consumer_seq > consumer.ack_floor_consumer_seq {
+                    consumer.ack_floor_consumer_seq = first_consumer_seq;
+                }
+                consumer.pending.remove(&seq);
+                removed_any = true;
+            } else if is_wider && !stream.messages.contains_key(&seq) {
+                consumer.pending.remove(&seq);
+                removed_any = true;
+                if first_consumer_seq == consumer.ack_floor_consumer_seq.saturating_add(1) {
+                    consumer.ack_floor_consumer_seq = first_consumer_seq;
+                    consumer.ack_floor_stream_seq = seq;
+                    if consumer.delivered_consumer_seq > first_consumer_seq {
+                        if let Some((next_stream_seq, next_pending)) =
+                            consumer.pending.iter().next()
+                        {
+                            consumer.ack_floor_consumer_seq =
+                                next_pending.first_consumer_seq.saturating_sub(1);
+                            consumer.ack_floor_stream_seq = next_stream_seq.saturating_sub(1);
+                        }
+                    }
+                }
+            }
+        }
+        if consumer.pending.is_empty() {
+            consumer.ack_floor_consumer_seq = consumer.delivered_consumer_seq;
+            consumer.ack_floor_stream_seq = start.saturating_sub(1);
+        }
+        if removed_any {
+            consumer.ack_last_active = Some(now.clone());
+        }
+    }
+}
+
 fn js_expire_stream(stream: &mut JsStream) -> Vec<String> {
     let max_age = stream
         .config
@@ -4209,6 +4315,14 @@ fn js_expire_stream(stream: &mut JsStream) -> Vec<String> {
         );
         stream.last_seq = marker_seq;
         stream.last_ts = Some(time);
+        // The marker carries Nats-Rollup: sub. Upstream stores it first and
+        // then purges the subject keeping the new marker, which drives
+        // consumer.purge for every matching consumer.
+        if let Some((first_seq, first_message)) = stream.messages.iter().next() {
+            stream.first_seq = *first_seq;
+            stream.first_ts = Some(first_message.time.clone());
+        }
+        js_purge_stream_consumers(stream, &removed.subject);
         markers.push(removed.subject);
     }
     if stream.messages.is_empty() {
@@ -13436,111 +13550,7 @@ fn handle_js_api(
         if full_purge {
             js_purge_all_consumers(stream, stream.first_seq);
         } else {
-            // Follow `stream.purgeLocked` -> `consumer.purge` for filtered,
-            // seq, and keep purges. `start` matches the upstream new first
-            // sequence passed to the consumer (0 for a filtered state with no
-            // remaining matching message; consumer.purge then uses lseq+1
-            // when the consumer is not wider).
-            let purge_subject = filter.as_deref().unwrap_or("");
-            let filtered_first = if purge_subject.is_empty() {
-                stream.first_seq
-            } else {
-                stream
-                    .messages
-                    .values()
-                    .filter(|message| subject_matches_filter(&message.subject, purge_subject))
-                    .map(|message| message.seq)
-                    .min()
-                    .unwrap_or(0)
-            };
-            let lseq = stream.last_seq;
-            let now = js_now();
-            for consumer in stream.consumers.values_mut() {
-                let (do_purge, is_wider, mut start) = if purge_subject.is_empty() {
-                    (true, false, stream.first_seq)
-                } else if consumer.filter_subjects.is_empty() {
-                    (true, true, stream.first_seq)
-                } else {
-                    let equal_or_subset = consumer
-                        .filter_subjects
-                        .iter()
-                        .any(|filter| filter_covers(purge_subject, filter));
-                    if equal_or_subset {
-                        let all_subset = consumer
-                            .filter_subjects
-                            .iter()
-                            .all(|filter| filter_covers(purge_subject, filter));
-                        if all_subset {
-                            (true, false, filtered_first)
-                        } else {
-                            (true, true, stream.first_seq)
-                        }
-                    } else if consumer
-                        .filter_subjects
-                        .iter()
-                        .any(|filter| subject_matches_filter(purge_subject, filter))
-                    {
-                        (true, true, stream.first_seq)
-                    } else {
-                        (false, false, 0)
-                    }
-                };
-                if !do_purge {
-                    continue;
-                }
-                if start == 0 && !is_wider {
-                    start = lseq.saturating_add(1);
-                }
-                consumer.next_seq = consumer.next_seq.max(start);
-                consumer.delivered_stream_seq = consumer
-                    .delivered_stream_seq
-                    .max(consumer.next_seq.saturating_sub(1));
-                if consumer.ack_floor_stream_seq < start {
-                    consumer.ack_floor_stream_seq = start.saturating_sub(1);
-                }
-                let mut removed_any = false;
-                let pending_seqs: Vec<u64> = consumer.pending.keys().copied().collect();
-                for seq in pending_seqs {
-                    let Some(first_consumer_seq) = consumer
-                        .pending
-                        .get(&seq)
-                        .map(|pending| pending.first_consumer_seq)
-                    else {
-                        continue;
-                    };
-                    if seq <= consumer.ack_floor_stream_seq {
-                        if first_consumer_seq > consumer.ack_floor_consumer_seq {
-                            consumer.ack_floor_consumer_seq = first_consumer_seq;
-                        }
-                        consumer.pending.remove(&seq);
-                        removed_any = true;
-                    } else if is_wider && !stream.messages.contains_key(&seq) {
-                        consumer.pending.remove(&seq);
-                        removed_any = true;
-                        if first_consumer_seq == consumer.ack_floor_consumer_seq.saturating_add(1) {
-                            consumer.ack_floor_consumer_seq = first_consumer_seq;
-                            consumer.ack_floor_stream_seq = seq;
-                            if consumer.delivered_consumer_seq > first_consumer_seq {
-                                if let Some((next_stream_seq, next_pending)) =
-                                    consumer.pending.iter().next()
-                                {
-                                    consumer.ack_floor_consumer_seq =
-                                        next_pending.first_consumer_seq.saturating_sub(1);
-                                    consumer.ack_floor_stream_seq =
-                                        next_stream_seq.saturating_sub(1);
-                                }
-                            }
-                        }
-                    }
-                }
-                if consumer.pending.is_empty() {
-                    consumer.ack_floor_consumer_seq = consumer.delivered_consumer_seq;
-                    consumer.ack_floor_stream_seq = start.saturating_sub(1);
-                }
-                if removed_any {
-                    consumer.ack_last_active = Some(now.clone());
-                }
-            }
+            js_purge_stream_consumers(stream, filter.as_deref().unwrap_or(""));
         }
         return Some(
             serde_json::json!({

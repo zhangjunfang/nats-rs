@@ -36723,6 +36723,392 @@ async fn subject_delete_marker_runtime_matches_reference_nats_server() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+async fn s178_pull_messages(
+    client: &async_nats::Client,
+    stream: &str,
+    consumer: &str,
+    batch: u64,
+) -> Vec<async_nats::Message> {
+    let inbox = client.new_inbox();
+    let mut reply_sub = client
+        .subscribe(inbox.clone())
+        .await
+        .expect("official async-nats S178 pull reply subscriber");
+    client
+        .flush()
+        .await
+        .expect("official async-nats S178 pull flush");
+    client
+        .publish_with_reply(
+            format!("$JS.API.CONSUMER.MSG.NEXT.{stream}.{consumer}"),
+            inbox,
+            Bytes::from(format!(r#"{{"batch":{batch},"no_wait":true}}"#)),
+        )
+        .await
+        .expect("official async-nats S178 pull request");
+    client
+        .flush()
+        .await
+        .expect("official async-nats S178 pull request flush");
+    let mut messages = Vec::new();
+    for _ in 0..batch {
+        match tokio::time::timeout(Duration::from_millis(1500), reply_sub.next()).await {
+            Ok(Some(message)) => {
+                let terminal = message.status.is_some();
+                messages.push(message);
+                if terminal {
+                    break;
+                }
+            }
+            _ => break,
+        }
+    }
+    let _ = reply_sub.unsubscribe().await;
+    let _ = client.flush().await;
+    messages
+}
+
+fn s178_message_json(message: &async_nats::Message) -> Value {
+    let terminal = message.status.is_some();
+    json!({
+        "subject": if terminal {
+            Value::Null
+        } else {
+            Value::String(message.subject.to_string())
+        },
+        "payload": String::from_utf8_lossy(&message.payload).to_string(),
+        "reply_present": message.reply.is_some(),
+        "status": message.status.as_ref().map(|status| status.to_string()),
+        "nats_ttl": s174_header_value(message, "Nats-TTL"),
+        "nats_marker_reason": s174_header_value(message, "Nats-Marker-Reason"),
+        "nats_rollup": s174_header_value(message, "Nats-Rollup"),
+    })
+}
+
+async fn s178_wait_consumer_state(
+    client: &async_nats::Client,
+    stream: &str,
+    consumer: &str,
+    field: &str,
+    min_stream_seq: u64,
+) -> Value {
+    let mut info = s173_consumer_info(client, stream, consumer).await;
+    for _ in 0..200 {
+        if info[field]["stream_seq"].as_u64().unwrap_or(0) >= min_stream_seq {
+            return info;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+        info = s173_consumer_info(client, stream, consumer).await;
+    }
+    info
+}
+
+async fn s178_delete_marker_consumers_scenario(tcp_port: u16, _monitor_port: u16) -> Vec<Value> {
+    let client = async_nats::ConnectOptions::new()
+        .name("s178-delete-marker-consumers")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S178 client connects");
+    let mut event = serde_json::Map::new();
+
+    // A: a durable pull consumer sees the delete marker after expiry.
+    event.insert(
+        "a_create".to_owned(),
+        s177_raw_outcome(
+            &client,
+            "$JS.API.STREAM.CREATE.S178A",
+            r#"{"name":"S178A","subjects":["s178a.>"],"storage":"memory","allow_msg_ttl":true,"allow_rollup_hdrs":true,"subject_delete_marker_ttl":2000000000}"#,
+        )
+        .await,
+    );
+    event.insert(
+        "a_consumer_create".to_owned(),
+        s173_consumer_create(
+            &client,
+            "S178A",
+            "C178A",
+            json!({
+                "durable_name": "C178A",
+                "deliver_policy": "all",
+                "ack_policy": "explicit"
+            }),
+        )
+        .await,
+    );
+    let mut ttl_one_header = async_nats::HeaderMap::new();
+    ttl_one_header.insert("Nats-TTL", "1s");
+    event.insert(
+        "a_pub".to_owned(),
+        s174_publish_ack(&client, "s178a.one", Some(ttl_one_header), b"v1").await,
+    );
+    event.insert(
+        "a_consumer_before_expiry".to_owned(),
+        s173_consumer_info(&client, "S178A", "C178A").await,
+    );
+    event.insert(
+        "a_stream_marker".to_owned(),
+        s177_wait_stream(&client, "S178A", 2, Some(1)).await,
+    );
+    event.insert(
+        "a_consumer_marker_pending".to_owned(),
+        s173_consumer_info(&client, "S178A", "C178A").await,
+    );
+    let a_pulled = s178_pull_messages(&client, "S178A", "C178A", 1).await;
+    event.insert(
+        "a_pulled".to_owned(),
+        json!(a_pulled.iter().map(s178_message_json).collect::<Vec<_>>()),
+    );
+    if let Some(reply) = a_pulled.first().and_then(|message| message.reply.clone()) {
+        client
+            .publish(reply, Bytes::new())
+            .await
+            .expect("official async-nats S178 ACK marker");
+        client
+            .flush()
+            .await
+            .expect("official async-nats S178 ACK flush");
+    }
+    event.insert(
+        "a_consumer_after_ack".to_owned(),
+        s178_wait_consumer_state(&client, "S178A", "C178A", "ack_floor", 2).await,
+    );
+
+    // B: a durable push consumer receives the delete marker after expiry.
+    event.insert(
+        "b_create".to_owned(),
+        s177_raw_outcome(
+            &client,
+            "$JS.API.STREAM.CREATE.S178B",
+            r#"{"name":"S178B","subjects":["s178b.>"],"storage":"memory","allow_msg_ttl":true,"allow_rollup_hdrs":true,"subject_delete_marker_ttl":2000000000}"#,
+        )
+        .await,
+    );
+    let mut b_deliver = client
+        .subscribe("s178deliver".to_owned())
+        .await
+        .expect("official async-nats S178 push subscriber");
+    client
+        .flush()
+        .await
+        .expect("official async-nats S178 push flush");
+    event.insert(
+        "b_consumer_create".to_owned(),
+        s173_consumer_create(
+            &client,
+            "S178B",
+            "C178B",
+            json!({
+                "durable_name": "C178B",
+                "deliver_subject": "s178deliver",
+                "deliver_policy": "all",
+                "ack_policy": "explicit"
+            }),
+        )
+        .await,
+    );
+    let mut b_ttl_header = async_nats::HeaderMap::new();
+    b_ttl_header.insert("Nats-TTL", "1s");
+    event.insert(
+        "b_pub".to_owned(),
+        s174_publish_ack(&client, "s178b.one", Some(b_ttl_header), b"p1").await,
+    );
+    let b_first = s174_collect(&mut b_deliver, 1).await;
+    event.insert(
+        "b_first_delivery".to_owned(),
+        json!(b_first.iter().map(s178_message_json).collect::<Vec<_>>()),
+    );
+    event.insert(
+        "b_consumer_after_first".to_owned(),
+        s178_wait_consumer_state(&client, "S178B", "C178B", "delivered", 1).await,
+    );
+    event.insert(
+        "b_stream_marker".to_owned(),
+        s177_wait_stream(&client, "S178B", 2, Some(1)).await,
+    );
+    let b_marker = s174_collect(&mut b_deliver, 1).await;
+    event.insert(
+        "b_marker_delivery".to_owned(),
+        json!(b_marker.iter().map(s178_message_json).collect::<Vec<_>>()),
+    );
+    event.insert(
+        "b_consumer_after_marker".to_owned(),
+        s178_wait_consumer_state(&client, "S178B", "C178B", "delivered", 2).await,
+    );
+
+    // C: with two messages on one subject, the first expiry creates no marker
+    // because the second message is still present; the last expiry does.
+    event.insert(
+        "c_create".to_owned(),
+        s177_raw_outcome(
+            &client,
+            "$JS.API.STREAM.CREATE.S178C",
+            r#"{"name":"S178C","subjects":["s178c.>"],"storage":"memory","allow_msg_ttl":true,"allow_rollup_hdrs":true,"subject_delete_marker_ttl":2000000000}"#,
+        )
+        .await,
+    );
+    let mut c_first_header = async_nats::HeaderMap::new();
+    c_first_header.insert("Nats-TTL", "2s");
+    event.insert(
+        "c_pub_first".to_owned(),
+        s174_publish_ack(&client, "s178c.one", Some(c_first_header), b"m1").await,
+    );
+    let mut c_second_header = async_nats::HeaderMap::new();
+    c_second_header.insert("Nats-TTL", "4s");
+    event.insert(
+        "c_pub_second".to_owned(),
+        s174_publish_ack(&client, "s178c.one", Some(c_second_header), b"m2").await,
+    );
+    event.insert(
+        "c_after_first_expiry".to_owned(),
+        s177_wait_stream(&client, "S178C", 2, Some(1)).await,
+    );
+    event.insert(
+        "c_stored_second".to_owned(),
+        s177_stored(&client, "S178C", 2).await,
+    );
+    event.insert(
+        "c_stream_marker".to_owned(),
+        s177_wait_stream(&client, "S178C", 3, Some(1)).await,
+    );
+    event.insert(
+        "c_stored_marker".to_owned(),
+        s177_stored(&client, "S178C", 3).await,
+    );
+    event.insert(
+        "c_final".to_owned(),
+        s177_wait_stream(&client, "S178C", 3, Some(0)).await,
+    );
+
+    // D: a message carrying KV-Operation: PURGE already counts as a subject
+    // delete marker, so its expiry removes it without another marker.
+    event.insert(
+        "d_create".to_owned(),
+        s177_raw_outcome(
+            &client,
+            "$JS.API.STREAM.CREATE.S178D",
+            r#"{"name":"S178D","subjects":["s178d.>"],"storage":"memory","allow_msg_ttl":true,"allow_rollup_hdrs":true,"subject_delete_marker_ttl":2000000000}"#,
+        )
+        .await,
+    );
+    let mut d_headers = async_nats::HeaderMap::new();
+    d_headers.insert("Nats-TTL", "2s");
+    d_headers.insert("KV-Operation", "PURGE");
+    event.insert(
+        "d_pub".to_owned(),
+        s174_publish_ack(&client, "s178d.one", Some(d_headers), b"tomb").await,
+    );
+    event.insert(
+        "d_stored".to_owned(),
+        s177_stored(&client, "S178D", 1).await,
+    );
+    event.insert(
+        "d_final".to_owned(),
+        s177_wait_stream(&client, "S178D", 1, Some(0)).await,
+    );
+
+    vec![Value::Object(event)]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn subject_delete_marker_consumers_and_repeated_subject_match_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-delete-marker-consumers-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S178 delete marker consumers server");
+    let candidate_events = s178_delete_marker_consumers_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    assert_eq!(candidate_events.len(), 1, "S178 event count");
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S178");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s178_delete_marker_consumers_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        if let (Some(candidate_event), Some(reference_event)) = (
+            candidate_events.first().and_then(Value::as_object),
+            reference_events.first().and_then(Value::as_object),
+        ) {
+            for (key, candidate_value) in candidate_event {
+                let reference_value = reference_event.get(key);
+                if Some(candidate_value) != reference_value {
+                    eprintln!(
+                        "S178 DIFF {key}: reference={}",
+                        reference_value.unwrap_or(&Value::Null)
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate delete marker consumers or repeated subject expiry differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S178 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s80_slow_consumer_log_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let mut events = Vec::new();
     let slow_stream = s68_slow_client(tcp_port, "s80-slow").await;
