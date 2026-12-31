@@ -108,7 +108,7 @@ sequenceDiagram
 - **B（S182B，同 subject 新调度替换）**：CREATE `S182B` subjects `s182b.>`、memory、`allow_msg_schedules=true`；发布调度 seq1（`@at T+2s`、target `s182b.work`、payload `old-schedule`），再发布同 subject 新调度 seq2（`@at T+1h`、target `s182b.work`、payload `new-schedule`）；auto rollup 删除 seq1。到期时间过去后 STREAM.INFO **messages=1 first=2 last=2**；seq2 为新调度（`Nats-Schedule` 为 `@at` 开头、target `s182b.work`、`Nats-Rollup: sub`、payload `new-schedule`），无目标消息。
 - **C（S182C，不同 subject 不取消并正常触发）**：CREATE `S182C` subjects `s182c.>`、memory、`allow_msg_schedules=true`；发布 `s182c.jobs` 调度（`@at T+2s`、target `s182c.work`、payload `still-scheduled`）→ seq1，再向 `s182c.other` 发布普通消息 seq2（payload `other`）。到期后 STREAM.INFO **messages=2 first=2 last=3**；目标 seq3 subject `s182c.work`、payload `still-scheduled`、`Nats-Scheduler: s182c.jobs`、`Nats-Schedule-Next: purge`；调度 seq1 被清除，`s182c.other` seq2 保留。
 - **1 个 normalized event** 与官方 nats-server v2.15.4 完全一致；修复前仅 A 的 `a_state`/`a_stored_schedule`/`a_stored_plain` 不同，B/C 已一致。
-- **托管CI核验**：待补（提交后回填 run ID）。
+- **托管CI核验**：v0.545.1 原生 Windows `main` run 52996707656、标签 `v0.545.1` run 52996715461 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S113 及全部 590 项测试。v0.545.0 标签 run 52990678883 attempt 1/2 在既有 S113 `direct_get_multi_last` 的 2s 等待超时处失败（S182 测试两次通过），v0.545.1 仅扩大 S113 单帧等待窗口后转绿。
 
 ## 8. 边界
 

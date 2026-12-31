@@ -9,6 +9,8 @@
 - **本机构建**：原生 Windows（无 WSL/Kiri）fmt/clippy/release 通过，release 二进制 `nats-rs 0.545.1`（4,667,904 字节）。
 - **边界**：仅扩大既有测试等待窗口并改进失败诊断，不改变生产代码、协议事件或能力边界；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
+- **托管CI核验**：v0.545.1 原生 Windows `main` run 52996707656、标签 `v0.545.1` run 52996715461 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S113 及全部 590 项测试。
+
 ## [0.545.0] - 2026-12-31
 
 - **JetStream 消息调度 Subject 最后一条消息所有权（S182）**：修复 S180/S181 扫描式调度的语义缺口。`js_fire_due_schedules` 对每条流消息先在同流 `stream.messages.values().rfind(|other| other.subject == message.subject)` 取该 subject 的最后一条消息；若其 `seq` 不等于当前消息 `seq` 则跳过，之后才进入 `Nats-Schedule`/`@at` 解析与 S181 source/TTL/rollup 触发流程。该逻辑等价上游 `trackMsgSchedule`（有效调度 `add(seq, subject, ts)`、普通消息 `removeSubject(subject)`）与 `MsgScheduling.getScheduledMessages` 的 `loadLast(subj)`/`sm.seq != seq` 检查：同 subject 后续普通消息取消旧调度，同 subject 新调度替换旧调度，其他 subject 消息不影响。

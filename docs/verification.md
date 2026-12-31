@@ -10,6 +10,7 @@
 - 测试：S113 定向连续 3 次通过（11.22s/10.37s/14.34s）；全量 Rust **590 passed / 0 failed**；参考差分 **425 passed / 0 failed，1071 normalized events**（official async-nats 422 + raw3）；182 场景/910 图。
 - 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s195-runtime`。
 - 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.545.1`（4,667,904 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 托管CI核验：`main` run 52996707656、标签 `v0.545.1` run 52996715461 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
 ## v0.545.0（JetStream 消息调度 Subject 最后一条消息所有权，S182）
 
 - 代码：`js_fire_due_schedules` 对每条流消息先 `stream.messages.values().rfind(|other| other.subject == message.subject)` 取同 subject 最后一条；若最后一条 `seq` 不等于当前消息 `seq` 则跳过，之后才进行 `Nats-Schedule`/`@at` 解析与 S181 source/TTL/rollup 触发；等价上游 `trackMsgSchedule` 的 `add`/`removeSubject` 与 `getScheduledMessages` 的 `loadLast(subj)`/`sm.seq != seq` 检查；未引入时间轮或 @every/cron。

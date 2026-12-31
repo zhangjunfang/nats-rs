@@ -10,6 +10,7 @@
 - **修复**：仅测试代码改动：`s111_direct_get_frames` 单帧等待 2s→15s；`payloads` 对缺 payload 帧的 panic 包含字段名与帧内容。生产代码、事件内容与计数（590/425/1071、182 场景/910 图）不变。
 - **验证**：S113 定向连续 3 次通过（11.22s/10.37s/14.34s）；全量 Rust **590 passed / 0 failed**、参考差分 **425/1071**（official async-nats 422 + raw3）。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.545.1`（4,667,904 字节）。
+- **托管CI**：`main` run 52996707656、标签 `v0.545.1` run 52996715461 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
 ## v0.545.0 状态更新：JetStream 消息调度 Subject 最后一条消息所有权（S182）
 
 - **实现**：`js_fire_due_schedules` 对扫描到的每条流消息先在同流 `stream.messages.values().rfind(|other| other.subject == message.subject)` 取该 subject 的最后一条消息；若其 `seq` 不等于当前消息 `seq` 则跳过，之后才进入 `Nats-Schedule`/`@at` 解析与 S181 source/TTL/rollup 触发流程。该逻辑等价上游 `trackMsgSchedule`（有效调度 `add(seq, subject, ts)`，普通消息 `removeSubject(subject)`）与 `MsgScheduling.getScheduledMessages` 到期时 `loadLast(subj)` 且 `sm.seq != seq` 不触发的语义：同 subject 后续普通消息取消旧调度，同 subject 新调度替换旧调度，其他 subject 消息不影响。
