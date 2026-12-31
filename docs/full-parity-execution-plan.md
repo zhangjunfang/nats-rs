@@ -2,9 +2,9 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.545.1）
+## 已验证基线（v0.546.0）
 
-- Rust 测试 **590** 通过；参考差分 **425** 测试 / **1071** normalized events；官方 async-nats harness **422** 个，S40–S325、S47–S182（另含 3 个 raw/进程 harness）。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
+- Rust 测试 **591** 通过；参考差分 **426** 测试 / **1072** normalized events；官方 async-nats harness **423** 个，S40–S325、S47–S183（另含 3 个 raw/进程 harness）。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
 - **v0.517.1 测试稳定性补丁（S66）**：S66 connz 关闭记录场景在关闭 alice 前显式 `alice_main/_alice_extra/_alice_queue.unsubscribe().await` 并 `alice.flush().await`，避免 UNSUB 与 close 竞态导致 closed 记录 `s66-alice` 的 `subscriptions` 偶发 3 与官方 0 的差异（v0.517.0 main run 52817062835 失败、tag run 52817072294 成功）；生产代码、事件内容与计数（561/397/1043、154 场景/770 图）不变；S66 定向连续 5 次通过；证据 `artifacts/verification/v0.517.1/native-windows/`。
 - **v0.508.1 测试稳定性补丁（S79）**：S79 场景原以 drop(sub_b) 尽力 UNSUB 后立即关闭 client_b，closed 记录中 s79-b 的 subscriptions 出现 0/null 与 1/["s79.b"] 差异（v0.508.0 main run 52745450495 失败，tag run 52745462431 成功）；改为显式 `sub_b.unsubscribe().await` + `client_b.flush().await` 再关闭；生产代码、事件内容与计数（551/387/1033、145 场景/725 图）不变，S79 定向连续 3 次通过。
 - **v0.506.1 测试稳定性补丁（S137）**：`tests/websocket.rs` 新增 `s137_wait_ok_settled`，在记录 S137 `ok_info` 前以 10s 预算/20ms 间隔轮询 CONSUMER.INFO 直到最终状态；v0.506.0 tag run 52731448650 的 `pull_request_limits_match_reference_nats_server` 失败中 reference `ok_info` 为 `ack_floor=0/num_ack_pending=2/delivered=2`，候选已 `ack_floor=2/num_ack_pending=0`；main run 52731440947 成功；生产代码、事件内容与计数（549/385/1031、143 场景/715 图）不变。
@@ -13,7 +13,7 @@
 - **v0.500.1 测试稳定性补丁**：connect_with_timeout（参考/候选进程启动或重启后的 TCP 端口就绪等待）由 8s 扩大到 30s，覆盖文件存储重启在负载较高的 Windows runner 上恢复较慢的情况（v0.500.0 main run 52679104649 的 S223 失败 port 49397 did not become ready: connection timed out）；生产代码、事件内容与计数（541/379/1025、137 场景/685 图）不变。
 - v0.446.1 仅修正 S81 官方差分测试对运行时 `/varz.cpu` 的精确比较，改为 `cpu_is_number` 类型比较；生产代码、事件内容与计数不变。
 - 官方 reference 固定 nats-server v2.15.4 Windows 原生 exe，SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`。
-- 原生 Windows 干净证据在 `artifacts/verification/v0.545.1/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s195-runtime`；无 WSL/Kiri）。
+- 原生 Windows 干净证据在 `artifacts/verification/v0.546.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s196-runtime`；无 WSL/Kiri）。
 - **v0.483.1 测试稳定性补丁（S120/S110）**：S120 初始消息发布间增加 100ms 间隔，保证 Windows 时间戳严格递增；S110 stream_info 测试等待官方 JetStream publish ack 后再 delete seq2；生产代码、事件内容与计数不变；v0.483.0 tag CI 失败原因即这两处托管 runner 时序。
 - **v0.462.1 测试稳定性补丁（S43）**：`run_s43_suite` 在两次 `raw.ack` 后调用 `wait_s43_ack_state` 轮询 `/jsz?consumers=1`，等待 `ack_floor` 1/1 与 2/2、`num_ack_pending=0`、`num_pending` 1/0 后再记录正式 observed event，消除 ACK 处理与 `/jsz` 快照竞态；生产代码/事件/计数不变，S43 定向官方差分连续 10 次通过。
 - **v0.458.1 测试稳定性补丁（S65）**：`closed_connz_raw_ring2` 读取 PONG 后 `shutdown()` 写半部发送 FIN、读取至服务端 EOF 后再 drop，避免 Windows 在未读接收数据时产生 RST 造成的关闭原因抖动；生产代码/事件/计数不变，S65 定向官方差分连续 10 次通过。
@@ -24,6 +24,12 @@
 
 - v0.435.1 仅扩大既有 `allow_responses_permissions_match_reference_nats_server` 差分的 request_timeout、订阅/发布违规事件和观察等待窗口，事件内容与生产代码不变，用于消除托管 runner 时序抖动；能力边界与 S70 相同。
 
+### 里程碑（S183，JetStream 消息调度 @every 重复触发）
+
+- **目标**：实现 `@every <Go duration>` 重复调度子集：间隔至少 1 秒、无时区头；首次到期按 `round(schedule time)+duration`；目标是 `Nats-Schedule-Next` 写入下一次 RFC3339 时间戳而非 purge，调度消息保留并继续触发；后续到期从最新目标的下一次时间推导，若早于 now 则跳到 `round(now)+duration`。
+- **实现**：`JsSchedulePattern { At, Every }` 与 `js_parse_schedule_pattern`；`@every` 使用 `js_parse_go_duration`、最小 1s、拒绝时区；`js_schedule_round_second`；`js_fire_due_schedules` 构建 `latest_repeat_next`（带 `Nats-Scheduler` 与可解析 `Nats-Schedule-Next` 时间戳的最新目标），对最后一条 `@every` 调度计算 due/next；目标头写入时间戳（`@at` 仍 purge）；`js_store_message` 对非 purge 不清理调度 subject，调度消息保留。
+- **验证**：新增 websocket `scheduled_every_repeating_matches_reference_nats_server`（S183：A `@every 2s` 调度 seq1 保留 @every 头/Nats-Rollup sub，连续两次触发目标 seq2/seq3 均 subject s183a.work/payload tick/X-Keep repeat/Nats-Scheduler s183a.jobs/Nats-Schedule-Next 为可解析时间戳、无调度头/rollup/TTL，流 messages=3/first=1/last=3；B `@every 500ms` → 400/10189 message schedules pattern is invalid；C `@every 0s` → 400/10189；D `@every 2s` + Time-Zone UTC → 400/10189；E 禁用调度 + `@every 2s` → 400/10188 message schedules is disabled；B–E messages=0），1 normalized event 与官方一致。lib 79、WebSocket 149→150、总 591、参考 426/1072（official 423 + raw3）、183 场景/915 图。
+- **边界**：仅单机、单账户 `$G`、memory stream、raw CREATE、官方 async-nats request、typed get_raw_message、STREAM.INFO 轮询；S183 未创建消费者；仅 `@every` 固定间隔（测试 2s），未实现 cron/预定义 cron、非 UTC/DST、错过多个周期/长暂停跳时、半秒取整边界、极大 duration/时间溢出、目标被 TTL/PURGE/DELETE/limits/rollup 删除后的状态、调度 subject 移除、source 在重复触发间更新、多重复调度并发/交错、重复目标 rollup 对既有目标消息/消费者影响、file/重启、时间轮持久化、消费者/ack 策略、集群/leaf/gateway、typed async-nats 完整路径、多账户/慢消费者；候选以 10ms 全流扫描与最新目标消息推导替代上游时间轮/sched.db，真实 `Nats-Schedule-Next` 绝对时间未逐字比较；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；不是 1:1，1.0 未达到；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ### 里程碑（v0.545.1，S113 direct_get_multi_last 测试等待窗口）
 
 - **范围**：v0.545.0 标签 CI run 52990678883 attempt 1/2 均在既有 `direct_get_multi_last_matches_reference_nats_server` 的 `tests/websocket.rs:17360` 处失败（`s111_direct_get_frames` 的 2s 单帧等待超时帧不含 payload，测试 `payload.unwrap()` panic）；v0.545.0 main run 52990668981 成功，S182 测试在两次标签 attempt 中通过，本地全量通过。v0.545.1 仅测试代码改动：`s111_direct_get_frames` 单帧等待 2s→15s，`payloads` 对缺 payload 帧给出字段与帧内容诊断；生产代码、事件内容、计数（590/425/1071、182 场景/910 图）不变。

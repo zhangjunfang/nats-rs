@@ -15430,26 +15430,51 @@ fn js_schedule_zone_supported(zone: &str) -> bool {
     zone == "UTC"
 }
 
+#[derive(Clone, Copy)]
+enum JsSchedulePattern {
+    At(time::OffsetDateTime),
+    Every(i64),
+}
+
 /// Parse the subset of upstream `parseMsgSchedule` implemented here: `@at`
-/// with an RFC3339 timestamp and no time zone header. `@every` and cron
-/// patterns are not implemented and are reported as invalid patterns. An
-/// empty pattern means no schedule.
-fn js_parse_schedule_at(
+/// with an RFC3339 timestamp and `@every` with a Go duration of at least one
+/// second. Neither accepts a time zone header. Cron patterns are not
+/// implemented and are reported as invalid patterns. An empty pattern means
+/// no schedule.
+fn js_parse_schedule_pattern(
     pattern: &str,
     has_time_zone: bool,
-) -> Result<Option<time::OffsetDateTime>, ()> {
+) -> Result<Option<JsSchedulePattern>, ()> {
     if pattern.is_empty() {
         return Ok(None);
     }
-    let Some(rest) = pattern.strip_prefix("@at ") else {
-        return Err(());
-    };
-    if has_time_zone {
-        return Err(());
+    if let Some(rest) = pattern.strip_prefix("@at ") {
+        if has_time_zone {
+            return Err(());
+        }
+        let at = time::OffsetDateTime::parse(rest, &time::format_description::well_known::Rfc3339)
+            .map_err(|_| ())?;
+        return Ok(Some(JsSchedulePattern::At(at)));
     }
-    time::OffsetDateTime::parse(rest, &time::format_description::well_known::Rfc3339)
-        .map(Some)
-        .map_err(|_| ())
+    if let Some(rest) = pattern.strip_prefix("@every ") {
+        if has_time_zone {
+            return Err(());
+        }
+        let duration = js_parse_go_duration(rest).ok_or(())?;
+        if duration < 1_000_000_000 {
+            return Err(());
+        }
+        return Ok(Some(JsSchedulePattern::Every(duration)));
+    }
+    Err(())
+}
+
+/// Go's `time.Time.Round(time.Second)` for schedule timestamps.
+fn js_schedule_round_second(value: time::OffsetDateTime) -> Option<time::OffsetDateTime> {
+    let nanos = value.unix_timestamp_nanos();
+    let seconds = nanos.checked_add(500_000_000)?.div_euclid(1_000_000_000);
+    let seconds = i64::try_from(seconds).ok()?;
+    time::OffsetDateTime::from_unix_timestamp(seconds).ok()
 }
 
 /// Mirrors the message scheduling half of upstream `checkMsgHeaders` for a
@@ -15494,7 +15519,7 @@ fn js_validate_publish_schedule(
             }
         }
         let pattern = js_header_value(headers, "Nats-Schedule").unwrap_or("");
-        match js_parse_schedule_at(pattern, has_time_zone) {
+        match js_parse_schedule_pattern(pattern, has_time_zone) {
             Err(()) => {
                 return Err(if allow_schedules {
                     (
@@ -15604,14 +15629,23 @@ fn js_validate_publish_schedule(
     }
 }
 
-/// Fire due one-shot `@at` schedules. Upstream schedules by subject (the last
-/// message holds the schedule) and, when due, stores a sourced target message
-/// with the schedule headers stripped and Nats-Scheduler / Nats-Schedule-Next
-/// added; the target message then purges the schedule subject. The candidate
-/// scans stored messages each background tick, builds the same target message
-/// and stores it through js_store_message, which performs the schedule purge
-/// and consumer purge for Nats-Schedule-Next: purge.
-type JsDueSchedule = (String, String, String, Option<Vec<u8>>, Vec<u8>);
+/// Fire due message schedules. Upstream schedules by subject (the last message
+/// holds the schedule) and, when due, stores a target message with the schedule
+/// headers stripped and Nats-Scheduler / Nats-Schedule-Next added. One-shot
+/// schedules add Nats-Schedule-Next: purge and remove the schedule subject;
+/// repeating `@every` schedules add the next RFC3339 timestamp and keep the
+/// schedule message. The candidate scans stored messages each background tick,
+/// derives the next repeating deadline from the latest schedule target (or the
+/// schedule timestamp for the first fire), builds the same target message and
+/// stores it through js_store_message.
+struct JsDueSchedule {
+    scheduler_subject: String,
+    target: String,
+    source: String,
+    headers: Option<Vec<u8>>,
+    payload: Vec<u8>,
+    next_schedule: Option<String>,
+}
 
 fn js_fire_due_schedules(state: &mut State) -> bool {
     let mut fired = false;
@@ -15622,6 +15656,28 @@ fn js_fire_due_schedules(state: &mut State) -> bool {
                 continue;
             };
             let now = time::OffsetDateTime::now_utc();
+            let mut latest_repeat_next: HashMap<String, (u64, time::OffsetDateTime)> =
+                HashMap::new();
+            for message in stream.messages.values() {
+                let Some(scheduler) = js_header_value(message.headers.as_deref(), "Nats-Scheduler")
+                else {
+                    continue;
+                };
+                let Some(next) = js_header_value(message.headers.as_deref(), "Nats-Schedule-Next")
+                else {
+                    continue;
+                };
+                if next == "purge" {
+                    continue;
+                }
+                let Ok(next_time) = time::OffsetDateTime::parse(
+                    next,
+                    &time::format_description::well_known::Rfc3339,
+                ) else {
+                    continue;
+                };
+                latest_repeat_next.insert(scheduler.to_owned(), (message.seq, next_time));
+            }
             let mut due_list = Vec::new();
             for message in stream.messages.values() {
                 // Upstream `MsgScheduling.getScheduledMessages` only fires
@@ -15641,16 +15697,56 @@ fn js_fire_due_schedules(state: &mut State) -> bool {
                 else {
                     continue;
                 };
-                let Some(rest) = pattern.strip_prefix("@at ") else {
+                let has_time_zone =
+                    js_header_exists(message.headers.as_deref(), "Nats-Schedule-Time-Zone");
+                let Ok(Some(parsed)) = js_parse_schedule_pattern(pattern, has_time_zone) else {
                     continue;
                 };
-                let Ok(at) = time::OffsetDateTime::parse(
-                    rest,
-                    &time::format_description::well_known::Rfc3339,
-                ) else {
-                    continue;
+                let (due, next_schedule) = match parsed {
+                    JsSchedulePattern::At(at) => (at, None),
+                    JsSchedulePattern::Every(interval_ns) => {
+                        let Ok(schedule_time) = time::OffsetDateTime::parse(
+                            &message.time,
+                            &time::format_description::well_known::Rfc3339,
+                        ) else {
+                            continue;
+                        };
+                        let interval = time::Duration::nanoseconds(interval_ns);
+                        let Some(initial_due) = js_schedule_round_second(schedule_time)
+                            .and_then(|rounded| rounded.checked_add(interval))
+                        else {
+                            continue;
+                        };
+                        let due = latest_repeat_next
+                            .get(&message.subject)
+                            .filter(|(target_seq, _)| *target_seq > message.seq)
+                            .map(|(_, next)| *next)
+                            .unwrap_or(initial_due);
+                        let Some(next_after_due) = js_schedule_round_second(due)
+                            .and_then(|rounded| rounded.checked_add(interval))
+                        else {
+                            continue;
+                        };
+                        let next = if next_after_due < now {
+                            let Some(rounded_now) = js_schedule_round_second(now) else {
+                                continue;
+                            };
+                            let Some(next_from_now) = rounded_now.checked_add(interval) else {
+                                continue;
+                            };
+                            next_from_now
+                        } else {
+                            next_after_due
+                        };
+                        let Ok(next_text) =
+                            next.format(&time::format_description::well_known::Rfc3339)
+                        else {
+                            continue;
+                        };
+                        (due, Some(next_text))
+                    }
                 };
-                if at > now {
+                if due > now {
                     continue;
                 }
                 let target = js_header_value(message.headers.as_deref(), "Nats-Schedule-Target")
@@ -15660,17 +15756,26 @@ fn js_fire_due_schedules(state: &mut State) -> bool {
                 }
                 let source = js_header_value(message.headers.as_deref(), "Nats-Schedule-Source")
                     .unwrap_or("");
-                due_list.push((
-                    message.subject.clone(),
-                    target.to_owned(),
-                    source.to_owned(),
-                    message.headers.clone(),
-                    message.data.clone(),
-                ));
+                due_list.push(JsDueSchedule {
+                    scheduler_subject: message.subject.clone(),
+                    target: target.to_owned(),
+                    source: source.to_owned(),
+                    headers: message.headers.clone(),
+                    payload: message.data.clone(),
+                    next_schedule,
+                });
             }
             due_list
         };
-        for (scheduler_subject, target, source, headers, payload) in due_list {
+        for schedule in due_list {
+            let JsDueSchedule {
+                scheduler_subject,
+                target,
+                source,
+                headers,
+                payload,
+                next_schedule,
+            } = schedule;
             let Some(schedule_headers) = headers.as_deref() else {
                 continue;
             };
@@ -15710,7 +15815,11 @@ fn js_fire_due_schedules(state: &mut State) -> bool {
             let stripped = js_remove_header(stripped.as_deref(), "Nats-Rollup");
             let mut target_headers =
                 js_set_header(stripped.as_deref(), "Nats-Scheduler", &scheduler_subject);
-            target_headers = js_set_header(Some(&target_headers), "Nats-Schedule-Next", "purge");
+            target_headers = js_set_header(
+                Some(&target_headers),
+                "Nats-Schedule-Next",
+                next_schedule.as_deref().unwrap_or("purge"),
+            );
             if let Some(ttl) = ttl {
                 target_headers = js_set_header(Some(&target_headers), "Nats-TTL", &ttl);
             }

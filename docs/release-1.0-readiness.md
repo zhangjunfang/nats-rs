@@ -1,9 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-30（Asia/Shanghai）
-评估基线：`nats-rs v0.545.1`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.546.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
 
+## v0.546.0 状态更新：JetStream 消息调度 @every 重复触发（S183）
+
+- **实现**：`js_parse_schedule_pattern` 新增 `@every <Go duration>` 解析（使用 `js_parse_go_duration`，要求间隔 `>=1s`、无时区头；无效 400/10189，禁用 400/10188），`JsSchedulePattern` 区分 `At`/`Every`；新增 `js_schedule_round_second`。`js_fire_due_schedules` 在每个流构建 `latest_repeat_next`（带 `Nats-Scheduler` 与可解析 `Nats-Schedule-Next` 时间戳的目标消息，取 seq 大于调度 seq 的最新目标）；`@every` 初次到期为 `round(message.time)+duration`，后续以最新目标的下一次时间为到期；到期后 `next = round(due)+duration`，若早于 now 则 `next = round(now)+duration`。目标头 `Nats-Schedule-Next` 写入 RFC3339 时间戳（`@at` 仍为 `purge`），`js_store_message` 只对 purge 清除调度 subject，因此调度消息保留并继续触发；source/TTL/rollup/头剥离沿用 S181/S182。
+- **验证**：新增 websocket 官方差分 `scheduled_every_repeating_matches_reference_nats_server`（S183：S183A `@every 2s`、target s183a.work、payload tick、X-Keep repeat；首次/第二次目标 seq2/seq3 均为 subject s183a.work、payload tick、X-Keep repeat、Nats-Scheduler s183a.jobs、Nats-Schedule-Next 为可解析 RFC3339 时间戳、无调度头/rollup/TTL；调度 seq1 保留 @every 头/Nats-Rollup sub，流 messages=3/first=1/last=3。S183B `@every 500ms`、S183C `@every 0s`、S183D `@every 2s`+Time-Zone UTC 均 400/10189 message schedules pattern is invalid；S183E 禁用调度+`@every 2s` → 400/10188 message schedules is disabled；B–E messages=0），1 normalized event 与官方一致。lib 79、WebSocket 150、总 Rust 591、参考差分 426/1072（official async-nats 423 + raw3）、183 场景/915 图。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.546.0`（4,676,608 字节）。
+- **仍未达到 1.0**：仅单机、单账户 `$G`、memory stream、raw CREATE、官方 async-nats request、typed get_raw_message、STREAM.INFO 轮询；S183 未创建消费者；仅 `@every` 固定间隔（测试 2s），未实现 cron/预定义 cron、非 UTC/DST、错过多个周期/长暂停跳时、半秒取整边界、极大 duration/时间溢出、目标被 TTL/PURGE/DELETE/limits/rollup 删除后的下一次状态、调度 subject 移除、source 在重复触发间更新、多重复调度并发/交错、重复目标 rollup 对既有目标消息/消费者影响、file/重启、时间轮持久化、消费者/ack 策略、集群/leaf/gateway、typed async-nats 完整路径、多账户/tier、慢消费者；候选以 10ms 全流扫描与最新目标消息推导替代上游时间轮/sched.db，真实 `Nats-Schedule-Next` 绝对时间未逐字比较；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍为 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ## v0.545.1 补丁：S113 direct_get_multi_last 测试等待窗口
 
 - **问题**：v0.545.0 标签 CI run 52990678883 attempt 1/2 均在既有 `direct_get_multi_last_matches_reference_nats_server` 的 `tests/websocket.rs:17360` 失败：`s111_direct_get_frames` 2s 单帧等待超时后记录 `{"timeout":true}`，测试 `payloads` 对 status=null 的帧调用 `payload.as_str().unwrap()` panic；v0.545.0 main run 52990668981 成功，S182 测试在两次标签 attempt 中均通过，本地全量通过。

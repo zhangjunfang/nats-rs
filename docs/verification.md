@@ -3,6 +3,14 @@
 验证日期：2026-12-30（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.546.0（JetStream 消息调度 @every 重复触发，S183）
+
+- 代码：`JsSchedulePattern` 与 `js_parse_schedule_pattern` 支持 `@at`/`@every`；`@every` 使用 `js_parse_go_duration`、间隔 `>=1s`、无时区头（无效 10189、禁用 10188）；新增 `js_schedule_round_second`；`js_fire_due_schedules` 构建 `latest_repeat_next` 并从调度消息时间或最新目标 `Nats-Schedule-Next` 推导 due/next；目标头写 RFC3339 时间戳（非 purge），`js_store_message` 不清除调度 subject，调度消息保留并继续触发；`@at` 仍写 purge 并清除。
+- 测试：新增 websocket 官方差分 `scheduled_every_repeating_matches_reference_nats_server`（S183：A `@every 2s` 调度 seq1 保留 @every 头/Nats-Rollup sub，首次/第二次目标 seq2/seq3 均 subject s183a.work、payload tick、X-Keep repeat、Nats-Scheduler s183a.jobs、Nats-Schedule-Next 为可解析时间戳、无调度头/rollup/TTL，流 messages=3/first=1/last=3；B `@every 500ms` → 400/10189 message schedules pattern is invalid；C `@every 0s` → 400/10189；D `@every 2s`+Time-Zone UTC → 400/10189；E 禁用调度+`@every 2s` → 400/10188 message schedules is disabled；B–E messages=0），1 个 normalized event 与官方一致。
+- 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s196-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
+- 结果：库单元 79、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 150、main 0；总 **591 passed / 0 failed**；参考差分 **426 passed / 0 failed，1072 normalized events**（official async-nats 423 + raw3，S40–S325、S47–S183）。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.546.0`（4,676,608 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 边界：仅单机、单账户 `$G`、memory stream、raw CREATE、官方 async-nats request、typed get_raw_message、STREAM.INFO 轮询；S183 未创建消费者；仅 `@every` 固定间隔（测试 2s），未实现 cron/预定义 cron、非 UTC/DST、错过多个周期/长暂停跳时、半秒取整边界、极大 duration/时间溢出、目标被 TTL/PURGE/DELETE/limits/rollup 删除后的状态、调度 subject 移除、source 在重复触发间更新、多重复调度并发/交错、重复目标 rollup 对既有目标消息/消费者影响、file/重启、时间轮持久化、消费者/ack 策略、集群/leaf/gateway、typed async-nats 完整路径、多账户/慢消费者；候选以 10ms 全流扫描与最新目标消息推导替代上游时间轮/sched.db，真实 `Nats-Schedule-Next` 绝对时间未逐字比较；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ## v0.545.1（S113 direct_get_multi_last 测试等待窗口稳定性补丁）
 
 - 代码：仅 `tests/websocket.rs` 测试改动。`s111_direct_get_frames` 的单帧响应等待由 2s 扩大到 15s；`payloads` 对缺 payload 的帧产生包含字段名与帧内容的错误消息。生产代码不变。
