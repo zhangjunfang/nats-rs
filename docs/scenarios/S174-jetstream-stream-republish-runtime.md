@@ -129,7 +129,7 @@ sequenceDiagram
 - **G（S174G，映射函数运行期）**：subjects `s174g.*`、republish `src=s174g.*`→`dest=s174r.g.{{right(1,3)}}`；发布 `s174g.abcdef/map` 重发布 subject `s174r.g.def`，Nats-Subject `s174g.abcdef`。
 - **H（S174H→S174CAP，跨流捕获）**：流 S174H subjects `s174h.>`、republish `dest=s174cap.>`；流 S174CAP subjects `s174cap.>`；发布 `s174h.one/cap`（`X-S174: from-h`）；`s174cap.>` 观察者收到 subject `s174cap.one`、payload `cap`、Nats-Stream `S174H`、X-S174 `from-h`；S174CAP 状态 messages=1/first=1/last=1，存储消息 subject `s174cap.one`。
 - **1 个 normalized event** 与官方 nats-server v2.15.4 全部一致；Nats-Time-Stamp 值归一化为与存储消息 time 是否相等（不同进程时间戳必然不同），不比较 RFC3339Nano 小数位格式。
-- **托管CI核验**：待补（提交后回填 run ID）。
+- **托管CI核验**：v0.537.0 原生 Windows `main` run 52939005293、标签 `v0.537.0` run 52939015455 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S174 及全部 582 项测试。
 
 ## 8. 边界
 

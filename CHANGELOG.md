@@ -8,6 +8,8 @@
 - **验证**：新增 websocket 官方差分 `republish_runtime_matches_reference_nats_server`：A 基本变换/用户头/精确 subject 上一条序号；B headers_only；C src 不匹配；D 非法发布 subject（CRLF）抑制；E 保留目标 `$JS.API` 抑制；F 空源默认 `>` + dest 尾部 `>`；G `{{right(1,3)}}` 映射函数；H 单跳跨流捕获；1 个 normalized event 与官方 nats-server v2.15.4 一致。
 - **本机构建**：原生 Windows（无 WSL/Kiri）fmt/clippy/release 通过，release 二进制 `nats-rs 0.537.0`（4,635,648 字节）；干净全量证据 `artifacts/verification/v0.537.0/native-windows/`。
 - **边界**：仅单机、单账户 `$G`、memory stream、raw CREATE、官方 async-nats 核心订阅；未验证 `STREAM.UPDATE` 切换 republish、输入 transform 隐式 republish、其他映射函数在 republish 运行期、同一重发布 subject 多流捕获、republish 头在捕获流的再入站处理、republish 目标流 limits/rollup/interest、queue 订阅者、file/mirror/source 运行期、集群/leaf/gateway、typed async-nats、多账户/tier、慢消费者；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+- **托管CI核验**：v0.537.0 原生 Windows `main` run 52939005293、标签 `v0.537.0` run 52939015455 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S174 及全部 582 项测试。
+
 ## [0.536.0] - 2026-12-31
 
 - **JetStream 消费者 ack_policy=none 交付语义（S173）**：`js_consumer_next` 新增 `ack_none`，`ack_policy=none` 时可用名额为 `usize::MAX`（修复 `max_ack_pending=0/缺省` 被当作 0 名额导致 pull consumer 永不交付）、不写 `pending` 并推进 `ack_floor.consumer_seq/stream_seq`（上游 `adflr=dseq/asflr=seq`）、保留 ACK reply；`js_push_deliver` 的 ack-none 分支推进 ack floor；`CONSUMER.CREATE` 在 `push_bound_at_creation`（已有 deliver_subject 订阅兴趣）时立即调用 `js_push_deliver`；`tests/jetstream.rs` KV ordered consumer ack_floor 断言更新为 2/5。
