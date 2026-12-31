@@ -1,9 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-30（Asia/Shanghai）
-评估基线：`nats-rs v0.531.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.532.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
 
+## v0.532.0 状态更新：JetStream StreamConfig mirror 与 sources 嵌套解码（S169）
+
+- **实现**：新增 `js_stream_source_unknown_field` 与 `js_validate_stream_source_fields`：`mirror`/`sources` 的 StreamSource（name/filter_subject string、opt_start_seq uint64、opt_start_time *time.Time/RFC3339、subject_transforms []server.SubjectTransformConfig（元素错误路径含数组索引）、external *server.ExternalStream、consumer *server.StreamConsumerSource）类型校验、严格嵌套未知键与 null/零值归一化；`js_validate_stream_create_config_fields` 末尾校验 mirror 非对象 → 400/10025 server.StreamSource、sources 非数组 → 400/10025 []*server.StreamSource、sources 元素非对象 → 400/10025 `into StreamConfigRequest.sources.<index> of type server.StreamSource`；`js_parse_create` subjects 默认仅在无 mirror 且无非空 sources 时执行，mirror 存在且 subjects 非空 → 400/10034 `stream mirrors can not contain subjects`；末尾删除 mirror:null、sources:null/[]。
+- **验证**：新增 websocket 官方差分 `stream_mirror_and_sources_decoding_matches_reference_nats_server`（S169，36 个 raw STREAM.CREATE：13 成功 + 23 错误；13 个 STREAM.INFO 投影），1 event 与官方一致。lib 79、WebSocket 136、总 Rust 577、参考差分 412/1058（official async-nats 409 + raw3）、169 场景/845 图。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.532.0`（4,569,088 字节）。
+- **仍未达到 1.0**：仅单机、单账户 `$G`、memory stream、raw STREAM.CREATE/INFO、默认 strict；未实现 mirror/source 运行期复制/溯源与 checkStreamCfg 的资产名/重复 source/filter 与 transforms 互斥与重叠/consumer 规则/external 前缀/schedules 与 marker 限制/mirror_direct 继承等语义；未验证 `STREAM.UPDATE`、typed async-nats、file 存储、集群/leaf/gateway、多账户/tier、慢消费者；其余缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ## v0.531.0 状态更新：JetStream StreamConfig subject_transform 映射函数与 ValidateMapping 完整校验（S168）
 
 - **实现**：新增 `js_subject_info`、`js_mapping_function_token`、`js_mapping_function_args`（仅词首大小写不敏感的函数名与参数匹配）、`js_mapping_args`、`js_mapping_parse`、`js_is_account_mapping_function`（account-hash/-import/-leaf-remote）、`js_mapping_known_function`、`js_validate_mapping`（复刻 ValidateMapping：空/after `>` token、account 函数、未知函数、ASCII 空白 token）与 `js_new_subject_transform_error`（复刻非严格 NewSubjectTransform：dest pwc/fwc 不匹配→invalid subject；源含 pwc/fwc 时逐 dest token 索引 ≤ npwcs 否则 `wildcard index out of range in <token>: [n]`；源无 pwc/fwc 时仅 random/partition 允许）；`$N` 旧式占位、函数参数个数/格式/分隔符校验。transform 错误统一 400/10156 `stream transform: <err>`；republish 失败统一 500/10052 `stream configuration for republish with transform from '<src>' to '<dest>' not valid`。新增 lib 单测 `subject_transform_mapping_validation_matches_upstream_rules`。

@@ -4439,7 +4439,312 @@ fn js_stream_create_unknown_field(payload: &[u8]) -> Option<String> {
             }
         }
     }
+    if let Some((_, mirror_raw)) = ordered
+        .0
+        .iter()
+        .find(|(key, _)| key.eq_ignore_ascii_case("mirror"))
+    {
+        if let Ok(mirror) = serde_json::from_str::<Value>(mirror_raw.get()) {
+            if let Some(key) = js_stream_source_unknown_field(&mirror) {
+                return Some(key);
+            }
+        }
+    }
+    if let Some((_, sources_raw)) = ordered
+        .0
+        .iter()
+        .find(|(key, _)| key.eq_ignore_ascii_case("sources"))
+    {
+        if let Ok(Value::Array(items)) = serde_json::from_str::<Value>(sources_raw.get()) {
+            for item in items {
+                if let Some(key) = js_stream_source_unknown_field(&item) {
+                    return Some(key);
+                }
+            }
+        }
+    }
     None
+}
+
+fn js_stream_source_unknown_field(source: &Value) -> Option<String> {
+    let Value::Object(source) = source else {
+        return None;
+    };
+    const SOURCE: [&str; 7] = [
+        "name",
+        "opt_start_seq",
+        "opt_start_time",
+        "filter_subject",
+        "subject_transforms",
+        "external",
+        "consumer",
+    ];
+    if let Some(key) = source.keys().find(|key| {
+        !SOURCE
+            .iter()
+            .any(|allowed| key.eq_ignore_ascii_case(allowed))
+    }) {
+        return Some(key.clone());
+    }
+    const TRANSFORM: [&str; 2] = ["src", "dest"];
+    if let Some(Value::Array(items)) = source
+        .iter()
+        .find(|(key, _)| key.eq_ignore_ascii_case("subject_transforms"))
+        .map(|(_, value)| value)
+    {
+        for item in items {
+            if let Value::Object(transform) = item {
+                if let Some(key) = transform.keys().find(|key| {
+                    !TRANSFORM
+                        .iter()
+                        .any(|allowed| key.eq_ignore_ascii_case(allowed))
+                }) {
+                    return Some(key.clone());
+                }
+            }
+        }
+    }
+    const EXTERNAL: [&str; 2] = ["api", "deliver"];
+    if let Some(Value::Object(external)) = source
+        .iter()
+        .find(|(key, _)| key.eq_ignore_ascii_case("external"))
+        .map(|(_, value)| value)
+    {
+        if let Some(key) = external.keys().find(|key| {
+            !EXTERNAL
+                .iter()
+                .any(|allowed| key.eq_ignore_ascii_case(allowed))
+        }) {
+            return Some(key.clone());
+        }
+    }
+    const CONSUMER: [&str; 2] = ["name", "deliver_subject"];
+    if let Some(Value::Object(consumer)) = source
+        .iter()
+        .find(|(key, _)| key.eq_ignore_ascii_case("consumer"))
+        .map(|(_, value)| value)
+    {
+        if let Some(key) = consumer.keys().find(|key| {
+            !CONSUMER
+                .iter()
+                .any(|allowed| key.eq_ignore_ascii_case(allowed))
+        }) {
+            return Some(key.clone());
+        }
+    }
+    None
+}
+
+fn js_stream_source_type_error(
+    kind: &str,
+    path: &str,
+    field: &str,
+    go_type: &str,
+    value: &Value,
+    number_literal: bool,
+) -> Vec<u8> {
+    let described = if number_literal && value.is_number() {
+        format!("number {value}")
+    } else {
+        js_json_go_kind(value).to_owned()
+    };
+    js_error(
+        kind,
+        400,
+        10025,
+        &format!(
+            "invalid JSON: json: cannot unmarshal {described} into Go struct field StreamConfigRequest.{path}.{field} of type {go_type}"
+        ),
+    )
+}
+
+fn js_validate_stream_source_fields(
+    kind: &str,
+    path: &str,
+    source: &mut serde_json::Map<String, Value>,
+) -> Result<(), Vec<u8>> {
+    for field in ["name", "filter_subject"] {
+        if let Some(value) = source.get(field) {
+            if !value.is_null() && !value.is_string() {
+                return Err(js_stream_source_type_error(
+                    kind, path, field, "string", value, false,
+                ));
+            }
+        }
+    }
+    if let Some(value) = source.get("opt_start_seq") {
+        if !value.is_null() && value.as_u64().is_none() {
+            return Err(js_stream_source_type_error(
+                kind,
+                path,
+                "opt_start_seq",
+                "uint64",
+                value,
+                true,
+            ));
+        }
+    }
+    if let Some(value) = source.get("opt_start_time") {
+        if !value.is_null() {
+            match value {
+                Value::String(text) => {
+                    if let Some(error) = js_go_rfc3339_parse_error(text) {
+                        return Err(js_error(
+                            kind,
+                            400,
+                            10025,
+                            &format!("invalid JSON: {error}"),
+                        ));
+                    }
+                }
+                other => {
+                    return Err(js_stream_source_type_error(
+                        kind,
+                        path,
+                        "opt_start_time",
+                        "time.Time",
+                        other,
+                        false,
+                    ));
+                }
+            }
+        }
+    }
+    if let Some(transforms) = source.get_mut("subject_transforms") {
+        if !transforms.is_null() {
+            let Value::Array(items) = transforms else {
+                return Err(js_stream_source_type_error(
+                    kind,
+                    path,
+                    "subject_transforms",
+                    "[]server.SubjectTransformConfig",
+                    transforms,
+                    false,
+                ));
+            };
+            for (index, item) in items.iter_mut().enumerate() {
+                if item.is_null() {
+                    *item = serde_json::json!({"src": "", "dest": ""});
+                }
+                let Value::Object(transform) = item else {
+                    return Err(js_error(
+                        kind,
+                        400,
+                        10025,
+                        &format!(
+                            "invalid JSON: json: cannot unmarshal {} into StreamConfigRequest.{path}.subject_transforms.{index} of type server.SubjectTransformConfig",
+                            js_json_go_kind(item)
+                        ),
+                    ));
+                };
+                for field in ["src", "dest"] {
+                    if let Some(value) = transform.get(field) {
+                        if !value.is_null() && !value.is_string() {
+                            return Err(js_stream_source_type_error(
+                                kind,
+                                &format!("{path}.subject_transforms.{index}"),
+                                field,
+                                "string",
+                                value,
+                                false,
+                            ));
+                        }
+                    }
+                }
+                for field in ["src", "dest"] {
+                    if !transform.contains_key(field)
+                        || transform.get(field).is_some_and(Value::is_null)
+                    {
+                        transform.insert(field.to_owned(), Value::String(String::new()));
+                    }
+                }
+            }
+        }
+    }
+    if let Some(external) = source.get_mut("external") {
+        if !external.is_null() {
+            let Value::Object(map) = external else {
+                return Err(js_stream_source_type_error(
+                    kind,
+                    path,
+                    "external",
+                    "server.ExternalStream",
+                    external,
+                    false,
+                ));
+            };
+            for field in ["api", "deliver"] {
+                if let Some(value) = map.get(field) {
+                    if !value.is_null() && !value.is_string() {
+                        return Err(js_stream_source_type_error(
+                            kind,
+                            &format!("{path}.external"),
+                            field,
+                            "string",
+                            value,
+                            false,
+                        ));
+                    }
+                }
+            }
+            for field in ["api", "deliver"] {
+                if !map.contains_key(field) || map.get(field).is_some_and(Value::is_null) {
+                    map.insert(field.to_owned(), Value::String(String::new()));
+                }
+            }
+        }
+    }
+    if let Some(consumer) = source.get_mut("consumer") {
+        if !consumer.is_null() {
+            let Value::Object(map) = consumer else {
+                return Err(js_stream_source_type_error(
+                    kind,
+                    path,
+                    "consumer",
+                    "server.StreamConsumerSource",
+                    consumer,
+                    false,
+                ));
+            };
+            for field in ["name", "deliver_subject"] {
+                if let Some(value) = map.get(field) {
+                    if !value.is_null() && !value.is_string() {
+                        return Err(js_stream_source_type_error(
+                            kind,
+                            &format!("{path}.consumer"),
+                            field,
+                            "string",
+                            value,
+                            false,
+                        ));
+                    }
+                }
+            }
+            for field in ["name", "deliver_subject"] {
+                if map.get(field).is_some_and(Value::is_null) {
+                    map.remove(field);
+                }
+            }
+        }
+    }
+    for field in [
+        "opt_start_seq",
+        "opt_start_time",
+        "subject_transforms",
+        "external",
+        "consumer",
+    ] {
+        if source.get(field).is_some_and(Value::is_null) {
+            source.remove(field);
+        }
+    }
+    if !source.contains_key("name") || source.get("name").is_some_and(Value::is_null) {
+        source.insert("name".to_owned(), Value::String(String::new()));
+    }
+    if source.get("filter_subject").is_some_and(Value::is_null) {
+        source.remove("filter_subject");
+    }
+    Ok(())
 }
 
 fn js_validate_stream_create_config_fields(
@@ -4911,6 +5216,62 @@ fn js_validate_stream_create_config_fields(
                     10025,
                     &format!(
                         "invalid JSON: json: cannot unmarshal {} into Go struct field StreamConfigRequest.republish of type server.RePublish",
+                        js_json_go_kind(other)
+                    ),
+                ));
+            }
+        }
+    }
+    if let Some(mirror) = config.get_mut("mirror") {
+        match mirror {
+            Value::Null => {}
+            Value::Object(map) => js_validate_stream_source_fields(kind, "mirror", map)?,
+            other => {
+                return Err(js_error(
+                    kind,
+                    400,
+                    10025,
+                    &format!(
+                        "invalid JSON: json: cannot unmarshal {} into Go struct field StreamConfigRequest.mirror of type server.StreamSource",
+                        js_json_go_kind(other)
+                    ),
+                ));
+            }
+        }
+    }
+    if let Some(sources) = config.get_mut("sources") {
+        match sources {
+            Value::Null => {}
+            Value::Array(items) => {
+                for (index, item) in items.iter_mut().enumerate() {
+                    match item {
+                        Value::Null => {}
+                        Value::Object(map) => js_validate_stream_source_fields(
+                            kind,
+                            &format!("sources.{index}"),
+                            map,
+                        )?,
+                        other => {
+                            return Err(js_error(
+                                kind,
+                                400,
+                                10025,
+                                &format!(
+                                    "invalid JSON: json: cannot unmarshal {} into StreamConfigRequest.sources.{index} of type server.StreamSource",
+                                    js_json_go_kind(other)
+                                ),
+                            ));
+                        }
+                    }
+                }
+            }
+            other => {
+                return Err(js_error(
+                    kind,
+                    400,
+                    10025,
+                    &format!(
+                        "invalid JSON: json: cannot unmarshal {} into Go struct field StreamConfigRequest.sources of type []*server.StreamSource",
                         js_json_go_kind(other)
                     ),
                 ));
@@ -5608,10 +5969,25 @@ fn js_parse_create(
                 .collect()
         })
         .unwrap_or_default();
+    let mirror_present = config.get("mirror").is_some_and(Value::is_object);
+    let sources_present = config
+        .get("sources")
+        .and_then(Value::as_array)
+        .is_some_and(|sources| !sources.is_empty());
     if subjects.is_empty() {
-        subjects.push(name.to_owned());
-        config.insert("subjects".to_owned(), serde_json::json!([name]));
+        if !mirror_present && !sources_present {
+            subjects.push(name.to_owned());
+            config.insert("subjects".to_owned(), serde_json::json!([name]));
+        }
     } else {
+        if mirror_present {
+            return Err(js_error(
+                kind,
+                400,
+                10034,
+                "stream mirrors can not contain subjects",
+            ));
+        }
         let no_ack = config
             .get("no_ack")
             .and_then(Value::as_bool)
@@ -5978,6 +6354,14 @@ fn js_parse_create(
     }
     if config.get("republish").is_some_and(Value::is_null) {
         config.remove("republish");
+    }
+    if config.get("mirror").is_some_and(Value::is_null) {
+        config.remove("mirror");
+    }
+    if config.get("sources").is_some_and(|value| {
+        value.is_null() || value.as_array().is_some_and(|items| items.is_empty())
+    }) {
+        config.remove("sources");
     }
     if let Some(transform) = config.get("subject_transform").and_then(Value::as_object) {
         let source = transform.get("src").and_then(Value::as_str).unwrap_or("");
