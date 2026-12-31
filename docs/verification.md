@@ -10,6 +10,7 @@
 - 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s199-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
 - 结果：库单元 80、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 153、main 0；总 **595 passed / 0 failed**；参考差分 **429 passed / 0 failed，1075 normalized events**（official async-nats 426 + raw3，S40–S325、S47–S186）。
 - 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.549.0`（4,695,040 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 托管CI核验：`main` run 53022564751、标签 `v0.549.0` run 53022573571 均 completed successfully（原生 Windows runner，未使用 WSL/Kiri）。
 - 边界：仅单机、单账户 `$G`、memory stream、raw CREATE、官方 async-nats request、typed get_raw_message、STREAM.INFO 轮询与 raw STREAM.MSG.DELETE；仅 @every 2s、cron `*/2` 单流单调度；未验证目标被 TTL/PURGE/limits/rollup 删除、调度消息本身删除、多重复调度并发/交错、错过多个周期/长暂停、时钟跳变、DST/非 UTC、半秒/边界取整、极大 duration/溢出、STREAM.UPDATE 切换、消费者、source/TTL/rollup 组合、file 存储/重启/sched.db；`schedule_next` 仅内存未写入 file snapshot，file 重启回退最新目标/初始时间；普通消息取消后若该消息被删除，候选回退路径可能恢复触发（映射已清除）而未修复；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ## v0.548.0（JetStream 消息调度触发、消费者交付与 Purge 状态，S185；无生产代码改动）
 

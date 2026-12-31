@@ -109,7 +109,7 @@ sequenceDiagram
 - **S186B（`*/2 * * * * *` 目标删除）**：CREATE `S186B`、allow true；发布 `s186b.jobs`（`*/2 * * * * *`、target `s186b.work`、`X-Keep: cron`、payload `job`）→ seq1；首次目标 seq2（同目标形态）后删除；300ms 后 STREAM.INFO **messages=1 first=1 last=2**；下一 cron 到期生成目标 seq3，最终 **messages=2 first=1 last=3**。
 - **敏感性验证**：临时让到达计算忽略 `schedule_next`（仅用于验证测试有效性）后运行 S186，立即出现 `a_after_delete` 与 `b_after_delete` 差异（候选在 300ms 内提前补发）；恢复映射优先后差分通过。
 - **1 个 normalized event** 与官方 nats-server v2.15.4 全部比较字段一致。
-- **托管CI核验**：待补（提交后回填 run ID）。
+- **托管CI核验**：v0.549.0 原生 Windows `main` run 53022564751、标签 `v0.549.0` run 53022573571 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S186 及全部 595 项测试。
 
 ## 8. 边界
 

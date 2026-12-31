@@ -9,6 +9,8 @@
 - **本机构建**：原生 Windows（无 WSL/Kiri）fmt/clippy/release 通过，release 二进制 `nats-rs 0.549.0`（4,695,040 字节）；干净全量证据 `artifacts/verification/v0.549.0/native-windows/`。
 - **边界**：仅单机、单账户 `$G`、memory stream、raw CREATE、官方 async-nats request、typed get_raw_message、STREAM.INFO 轮询与 raw STREAM.MSG.DELETE；仅 `@every 2s`、cron `*/2` 单流单调度；未验证目标被 TTL/PURGE/limits/rollup 删除、调度消息本身删除、多重复调度并发/交错、错过多个周期/长暂停、时钟跳变、DST/非 UTC、半秒/边界取整、极大 duration/溢出、`STREAM.UPDATE` 切换、消费者、source/TTL/rollup 组合、file 存储/重启/sched.db；`schedule_next` 仅内存未写入自定义 file snapshot，file 重启回退最新目标/初始时间；普通消息取消后若该消息被删除，候选回退路径可能恢复触发（映射已清除）而未修复；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
+- **托管CI核验**：v0.549.0 原生 Windows `main` run 53022564751、标签 `v0.549.0` run 53022573571 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S186 及全部 595 项测试。
+
 ## [0.548.0] - 2027-01-01
 
 - **JetStream 消息调度触发、消费者交付与 Purge 状态（S185；无生产代码改动）**：本轮不新增生产逻辑，仅新增官方 async-nats 差分与文档，验证 S178/S179 的 `js_purge_stream_consumers`、S180–S184 的调度触发、`js_push_new_messages` 与后台 pull waiter service 的集成：目标入库触发 `Nats-Schedule-Next: purge` 清除调度 subject 后，durable pull/push 消费者的 delivered、ack_floor、num_pending、num_ack_pending 与目标交付与参考一致；覆盖无 filter（wider）、filter 相等（non-wider）、ack_policy=none、max_ack_pending=1。
