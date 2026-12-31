@@ -126,6 +126,7 @@ sequenceDiagram
 - **16 个错误**（全部 500/10052）：`sealed_true`、`mirror_direct_no_mirror`、`sealed_with_rollup`（首错 sealed，验证 handler 优先级）、`rollup_deny_purge`、`discard_new_per_no_discard_new`、`discard_new_per_no_max`、`counter_discard_new`、`counter_ttl`、`counter_schedules`、`counter_retention`、`counter_discard_new_per_order`（首错 counter discard，验证 counter 在 discard_new_per 之前）、`schedules_discard_new`、`schedules_discard_and_persist_order`（首错 schedules discard，验证 schedules 在 persist async 之前）、`persist_async_memory`、`persist_async_replicas`、`persist_async_atomic`。
 - **5 个 `STREAM.INFO` 投影**（S164A–S164E）验证 discard/max_msgs_per_subject/discard_new_per_subject/allow_msg_schedules/allow_rollup_hdrs/deny_purge/marker TTL/allow_msg_ttl/allow_msg_counter/retention/persist_mode 的值与归一化。
 - **1 个 normalized event** 与官方 nats-server v2.15.4 全部一致。
+- **托管CI核验**：v0.527.0 原生 Windows `main` run 52879335690、标签 `v0.527.0` run 52879343543 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S164 及全部 571 项测试。
 
 ## 8. 边界
 

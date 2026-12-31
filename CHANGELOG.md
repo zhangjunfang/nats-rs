@@ -8,6 +8,8 @@
 - **验证**：新增 websocket 官方差分 `stream_config_feature_constraints_match_reference_nats_server`：21 个 raw STREAM.CREATE 探针（5 个成功 + 16 个错误）与 5 个 STREAM.INFO 投影；1 个 normalized event 与官方 nats-server v2.15.4 一致。lib 78、WebSocket 131、总 Rust 571、参考差分 407/1053（official async-nats 404 + raw3）、164 场景/820 图。
 - **本机构建**：原生 Windows（无 WSL/Kiri）fmt/clippy/release 通过，release 二进制 `nats-rs 0.527.0`（4,515,840 字节）；干净全量证据 `artifacts/verification/v0.527.0/native-windows/`。
 - **边界**：仅单机、单账户 `$G`、raw STREAM.CREATE/INFO、默认 strict；成功流 memory，persist 错误探针 file；未验证真实 mirror 下 mirror_direct（候选 mirror/sources 未实现）、counter 与 batched/discard_new_per 的合法组合、marker/schedules 全组合、schedules+persist 合法组合、`max_msgs_per_subject` 语义、`STREAM.UPDATE` 特性变更限制、非严格模式、typed async-nats、file 存储行为、集群/leaf/gateway、多账户/tier、慢消费者；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+- **托管CI核验**：v0.527.0 原生 Windows `main` run 52879335690、标签 `v0.527.0` run 52879343543 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S164 及全部 571 项测试。
+
 ## [0.526.0] - 2026-12-30
 
 - **JetStream Stream 版本元数据与所需 API level 归一化（S163）**：`js_required_api_level` 从仅返回 0/1 扩展为上游 `setStaticStreamMetadata` 的 max 语义：`allow_batched=true` → **4**；`allow_msg_counter`/`allow_atomic`/`allow_msg_schedules`/`persist_mode="async"` → **2**；`allow_msg_ttl=true` 或 `subject_delete_marker_ttl>0` → **1**；否则 **0**；多特性取最大值（`ttl+atomic` → 2、`atomic+batched` → 4、`ttl+schedules` → 2）。INFO metadata 投影 `_nats.level="5"`（`JSApiLevel`）、`_nats.ver="2.15.4"`（`VERSION`）、`_nats.req.level=计算值`；请求伪造的 `_nats.level`/`_nats.ver` 由 S162 预先删除后再写入、`_nats.req.level` 被计算值覆盖，用户 metadata 键（`team=s163`）保留。候选此前对 counter/atomic/schedules/async persist/batched 均输出 `_nats.req.level="0"`，本轮修复。

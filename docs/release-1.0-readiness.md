@@ -9,6 +9,7 @@
 - **实现**：`js_parse_create` 在解码级校验后新增 sealed → 500/10052 `stream configuration for create can not be sealed`（从 checkStreamCfg 后段前移）与 mirror_direct 无 mirror → 500/10052 `stream has no mirror but does have mirror direct`；checkStreamCfg 顺序对齐为 deny_purge&&allow_rollup → counter（移到 discard_new_per_subject 前）→ discard_new_per_subject → marker TTL → allow_msg_schedules（移到 persist async 前）→ persist_mode=async；counter 4 项、discard_new_per_subject 2 项、schedules discard、async persist 3 项文案与参考一致；保留 schedules/marker 自动置 allow_msg_ttl/allow_rollup_hdrs、清 deny_purge 归一化。
 - **验证**：新增 websocket 官方差分 `stream_config_feature_constraints_match_reference_nats_server`（S164，21 个 raw STREAM.CREATE：5 成功 + 16 错误；5 个 STREAM.INFO 投影；含 sealed_with_rollup、counter_discard_new_per_order、schedules_discard_and_persist_order 首错顺序），1 event 与官方一致。lib 78、WebSocket 131、总 Rust 571、参考差分 407/1053（official async-nats 404 + raw3）、164 场景/820 图。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.527.0`（4,515,840 字节）。
+- **托管CI**：`main` run 52879335690、标签 `v0.527.0` run 52879343543 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
 - **仍未达到 1.0**：仅单机、单账户 `$G`、raw STREAM.CREATE/INFO、默认 strict；未验证真实 mirror 下 mirror_direct、counter 与 batched/discard_new_per 合法组合、marker/schedules 全组合、UPDATE 特性限制、非严格、typed async-nats、file/cluster；其余缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ## v0.526.0 状态更新：JetStream Stream 版本元数据与所需 API level 归一化（S163）
 
