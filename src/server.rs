@@ -15110,18 +15110,25 @@ impl State {
                 republish: None,
             });
         }
+        let mut rollup_sub_purge = false;
         if allow_rollup {
             let rollup = js_rollup_value(headers);
             if rollup.as_deref() == Some("sub") {
-                let rolled_up: Vec<(u64, String)> = stream
+                // Upstream stores the new message first and then purges the
+                // older messages of the subject with keep=1, which drives
+                // consumer.purge for every matching consumer. Removal happens
+                // before storage here to keep the existing limit/discard
+                // decisions, and the consumer state is updated after the new
+                // message is stored so start/first sequences match upstream.
+                rollup_sub_purge = true;
+                let rolled_up: Vec<u64> = stream
                     .messages
                     .iter()
                     .filter(|(_, message)| message.subject == subject)
-                    .map(|(seq, message)| (*seq, message.subject.clone()))
+                    .map(|(seq, _)| *seq)
                     .collect();
-                for (seq, subject) in rolled_up {
+                for seq in rolled_up {
                     stream.messages.remove(&seq);
-                    js_terminate_pending_for_removed_message(stream, seq, &subject);
                 }
             } else if rollup.as_deref() == Some("all") {
                 // Upstream `processJetStreamMsgWithRollup` for rollup "all"
@@ -15242,6 +15249,9 @@ impl State {
                     .dedup
                     .insert(msg_id.to_owned(), (seq, tokio::time::Instant::now()));
             }
+        }
+        if rollup_sub_purge {
+            js_purge_stream_consumers(stream, subject);
         }
         let republish = republish_target.map(|target| {
             let republish_headers = js_republish_headers(

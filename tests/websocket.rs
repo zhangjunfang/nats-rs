@@ -37109,6 +37109,323 @@ async fn subject_delete_marker_consumers_and_repeated_subject_match_reference_na
     let _ = std::fs::remove_dir_all(&root);
 }
 
+async fn s179_rollup_consumers_scenario(tcp_port: u16, _monitor_port: u16) -> Vec<Value> {
+    let client = async_nats::ConnectOptions::new()
+        .name("s179-rollup-consumers")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S179 client connects");
+    let mut event = serde_json::Map::new();
+
+    // A: rollup sub purges the older message of the subject before the new
+    // message is delivered; a pull consumer that never delivered the old
+    // message still advances its delivery cursor and ack floor.
+    event.insert(
+        "a_create".to_owned(),
+        s167_raw_request(
+            &client,
+            "$JS.API.STREAM.CREATE.S179A",
+            br#"{"name":"S179A","subjects":["s179a.>"],"storage":"memory","allow_rollup_hdrs":true}"#,
+        )
+        .await,
+    );
+    event.insert(
+        "a_consumer_create".to_owned(),
+        s173_consumer_create(
+            &client,
+            "S179A",
+            "C179A",
+            json!({
+                "durable_name": "C179A",
+                "deliver_policy": "all",
+                "ack_policy": "explicit"
+            }),
+        )
+        .await,
+    );
+    event.insert(
+        "a_pub_one".to_owned(),
+        s174_publish_ack(&client, "s179a.one", None, b"v1").await,
+    );
+    event.insert(
+        "a_info_one".to_owned(),
+        s173_consumer_info(&client, "S179A", "C179A").await,
+    );
+    let mut rollup_sub = async_nats::HeaderMap::new();
+    rollup_sub.insert("Nats-Rollup", "sub");
+    event.insert(
+        "a_pub_rollup".to_owned(),
+        s174_publish_ack(&client, "s179a.one", Some(rollup_sub), b"v2").await,
+    );
+    event.insert(
+        "a_stream_after_rollup".to_owned(),
+        s174_stream_state(&client, "S179A").await,
+    );
+    event.insert(
+        "a_consumer_after_rollup".to_owned(),
+        s173_consumer_info(&client, "S179A", "C179A").await,
+    );
+    let a_pulled = s178_pull_messages(&client, "S179A", "C179A", 1).await;
+    event.insert(
+        "a_pulled".to_owned(),
+        json!(a_pulled.iter().map(s178_message_json).collect::<Vec<_>>()),
+    );
+    if let Some(reply) = a_pulled.first().and_then(|message| message.reply.clone()) {
+        client
+            .publish(reply, Bytes::new())
+            .await
+            .expect("official async-nats S179A ACK");
+        client
+            .flush()
+            .await
+            .expect("official async-nats S179A ACK flush");
+    }
+    event.insert(
+        "a_consumer_after_ack".to_owned(),
+        s178_wait_consumer_state(&client, "S179A", "C179A", "ack_floor", 2).await,
+    );
+
+    // B: rollup sub with a push consumer that already delivered the old
+    // message; the old pending entry is purged and the new message delivered.
+    event.insert(
+        "b_create".to_owned(),
+        s167_raw_request(
+            &client,
+            "$JS.API.STREAM.CREATE.S179B",
+            br#"{"name":"S179B","subjects":["s179b.>"],"storage":"memory","allow_rollup_hdrs":true}"#,
+        )
+        .await,
+    );
+    let mut b_deliver = client
+        .subscribe("s179deliver".to_owned())
+        .await
+        .expect("official async-nats S179 push subscriber");
+    client
+        .flush()
+        .await
+        .expect("official async-nats S179 push flush");
+    event.insert(
+        "b_consumer_create".to_owned(),
+        s173_consumer_create(
+            &client,
+            "S179B",
+            "C179B",
+            json!({
+                "durable_name": "C179B",
+                "deliver_subject": "s179deliver",
+                "deliver_policy": "all",
+                "ack_policy": "explicit"
+            }),
+        )
+        .await,
+    );
+    event.insert(
+        "b_pub_one".to_owned(),
+        s174_publish_ack(&client, "s179b.one", None, b"p1").await,
+    );
+    let b_first = s174_collect(&mut b_deliver, 1).await;
+    event.insert(
+        "b_first_delivery".to_owned(),
+        json!(b_first.iter().map(s178_message_json).collect::<Vec<_>>()),
+    );
+    event.insert(
+        "b_consumer_after_first".to_owned(),
+        s173_consumer_info(&client, "S179B", "C179B").await,
+    );
+    let mut b_rollup = async_nats::HeaderMap::new();
+    b_rollup.insert("Nats-Rollup", "sub");
+    event.insert(
+        "b_pub_rollup".to_owned(),
+        s174_publish_ack(&client, "s179b.one", Some(b_rollup), b"p2").await,
+    );
+    let b_second = s174_collect(&mut b_deliver, 1).await;
+    event.insert(
+        "b_second_delivery".to_owned(),
+        json!(b_second.iter().map(s178_message_json).collect::<Vec<_>>()),
+    );
+    event.insert(
+        "b_stream_after_rollup".to_owned(),
+        s174_stream_state(&client, "S179B").await,
+    );
+    event.insert(
+        "b_consumer_after_rollup".to_owned(),
+        s173_consumer_info(&client, "S179B", "C179B").await,
+    );
+
+    // C: rollup all purges every older message; the pull consumer cursor and
+    // ack floor advance to just below the new message.
+    event.insert(
+        "c_create".to_owned(),
+        s167_raw_request(
+            &client,
+            "$JS.API.STREAM.CREATE.S179C",
+            br#"{"name":"S179C","subjects":["s179c.>"],"storage":"memory","allow_rollup_hdrs":true}"#,
+        )
+        .await,
+    );
+    event.insert(
+        "c_consumer_create".to_owned(),
+        s173_consumer_create(
+            &client,
+            "S179C",
+            "C179C",
+            json!({
+                "durable_name": "C179C",
+                "deliver_policy": "all",
+                "ack_policy": "explicit"
+            }),
+        )
+        .await,
+    );
+    event.insert(
+        "c_pub_one".to_owned(),
+        s174_publish_ack(&client, "s179c.one", None, b"v1").await,
+    );
+    event.insert(
+        "c_pub_two".to_owned(),
+        s174_publish_ack(&client, "s179c.two", None, b"v2").await,
+    );
+    event.insert(
+        "c_info_before".to_owned(),
+        s173_consumer_info(&client, "S179C", "C179C").await,
+    );
+    let mut c_rollup_all = async_nats::HeaderMap::new();
+    c_rollup_all.insert("Nats-Rollup", "all");
+    event.insert(
+        "c_pub_rollup".to_owned(),
+        s174_publish_ack(&client, "s179c.three", Some(c_rollup_all), b"v3").await,
+    );
+    event.insert(
+        "c_stream_after_rollup".to_owned(),
+        s174_stream_state(&client, "S179C").await,
+    );
+    event.insert(
+        "c_consumer_after_rollup".to_owned(),
+        s173_consumer_info(&client, "S179C", "C179C").await,
+    );
+    let c_pulled = s178_pull_messages(&client, "S179C", "C179C", 1).await;
+    event.insert(
+        "c_pulled".to_owned(),
+        json!(c_pulled.iter().map(s178_message_json).collect::<Vec<_>>()),
+    );
+    if let Some(reply) = c_pulled.first().and_then(|message| message.reply.clone()) {
+        client
+            .publish(reply, Bytes::new())
+            .await
+            .expect("official async-nats S179C ACK");
+        client
+            .flush()
+            .await
+            .expect("official async-nats S179C ACK flush");
+    }
+    event.insert(
+        "c_consumer_after_ack".to_owned(),
+        s178_wait_consumer_state(&client, "S179C", "C179C", "ack_floor", 3).await,
+    );
+
+    vec![Value::Object(event)]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn rollup_consumer_purge_semantics_match_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-rollup-consumers-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S179 rollup consumers server");
+    let candidate_events = s179_rollup_consumers_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    assert_eq!(candidate_events.len(), 1, "S179 event count");
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S179");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s179_rollup_consumers_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        if let (Some(candidate_event), Some(reference_event)) = (
+            candidate_events.first().and_then(Value::as_object),
+            reference_events.first().and_then(Value::as_object),
+        ) {
+            for (key, candidate_value) in candidate_event {
+                let reference_value = reference_event.get(key);
+                if Some(candidate_value) != reference_value {
+                    eprintln!(
+                        "S179 DIFF {key}: reference={}",
+                        reference_value.unwrap_or(&Value::Null)
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate rollup consumer purge semantics differ from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S179 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s80_slow_consumer_log_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let mut events = Vec::new();
     let slow_stream = s68_slow_client(tcp_port, "s80-slow").await;

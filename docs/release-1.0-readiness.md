@@ -1,9 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-30（Asia/Shanghai）
-评估基线：`nats-rs v0.541.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.542.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
 
+## v0.542.0 状态更新：JetStream Nats-Rollup 消费者 purge 语义（S179）
+
+- **实现**：`js_store_message` 的 rollup sub 分支记录 `rollup_sub_purge = true`，仅移除同 subject 旧消息（不再手工 `js_terminate_pending_for_removed_message`）；在插入新消息、执行 limits、更新 `last_seq/last_ts/first_seq/first_ts` 与 dedup 之后调用 `js_purge_stream_consumers(stream, subject)`，等价上游先 `StoreMsg` 新消息、后 `processJetStreamMsgWithRollup(subject, rollupSub, keep=1)` → `purgeLocked` → `consumer.purge`（helper 以已含新消息的流状态计算 start/filtered_first，推进 next_seq/delivered_stream_seq/ack_floor_stream_seq 并清理 pending）。修复普通用户发布 `Nats-Rollup: sub` 时从未交付旧消息的 pull 消费者 rollup 后应为 `delivered 0/1`、`ack_floor 0/1` 的差异（原 0/0、0/0）。rollup all 分支保持既有 `clear + js_purge_all_consumers(stream, last_seq+1)`（本轮差分确认一致）。
+- **验证**：新增 websocket 官方差分 `rollup_consumer_purge_semantics_match_reference_nats_server`（S179：S179A allow_rollup_hdrs=true、durable pull C179A：发布 s179a.one/v1 后 INFO delivered 0/0、ack_floor 0/0、num_pending 1；发布 s179a.one/v2 带 Nats-Rollup: sub 后流 messages=1/first=2/last=2，INFO delivered 0/1、ack_floor 0/1、num_pending 1；拉取 v2 并 ACK 后 delivered 1/2、ack_floor 1/2、num_pending 0；S179B durable push C179B：p1 交付 1/1，rollup sub 后 p2 交付 2/2、ack_floor 1/1、num_ack_pending 1；S179C rollup all：v1/v2 后 INFO 0/0、pending 2，v3 带 Nats-Rollup: all 后流 messages=1/first=3/last=3，INFO delivered 0/2、ack_floor 0/2、num_pending 1，拉取 v3 并 ACK 后 delivered 1/3、ack_floor 1/3），1 event 与官方一致。lib 79、WebSocket 146、总 Rust 587、参考差分 422/1068（official async-nats 419 + raw3）、179 场景/895 图。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.542.0`（4,647,424 字节）。
+- **仍未达到 1.0**：仅单机、单账户 `$G`、memory stream、raw CREATE、raw CONSUMER.CREATE 的 durable pull/push（deliver all、explicit、无 filter）、官方 async-nats request 发布带 `Nats-Rollup` 头；未验证同一 subject 多于两条消息、多个 subject 交错、rollup 大小写/空白/非法值再差分、rollup 与 max_msgs/max_bytes/max_msgs_per_subject/discard new 同时触发的消费者状态、带 filter 消费者的 purge 分支、ack-none/workqueue/interest/headers_only 消费者、redelivery/ack_wait/NAK、rollup 与 TTL/删除标记组合、`STREAM.UPDATE` 切换 `allow_rollup_hdrs`、file 存储、集群/leaf/gateway、typed async-nats、多账户/tier、慢消费者；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍为 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ## v0.541.0 状态更新：JetStream 删除标记的消费者语义与同 subject 分批到期（S178）
 
 - **实现**：抽取 `js_purge_stream_consumers(stream, purge_subject)`（原 STREAM.PURGE 处理器内联的 `stream.purgeLocked -> consumer.purge` 等价逻辑：`filtered_first`、`do_purge/is_wider/start`、`next_seq`/`delivered_stream_seq`/`ack_floor_stream_seq` 推进、pending 清理与 `ack_last_active`），STREAM.PURGE 处理器改为调用该 helper（行为不变）；`js_expire_stream` 插入 marker 后重算 `first_seq/first_ts` 并调用 `js_purge_stream_consumers(stream, &removed.subject)`，等价上游 marker 存储 → `processJetStreamMsgWithRollup(subject, rollupSub, keep=1)` → `purgeLocked` → `consumer.purge`。修复从未交付旧消息的 pull 消费者在 marker 写入后应为 `delivered 0/1`、`ack_floor 0/1` 的差异（原为 0/0、0/0）。同 subject 多条消息仅最后一条到期生成 marker；`KV-Operation: PURGE` 消息按 `js_is_subject_delete_marker` 视为 marker，到期仅删除。

@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.541.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.542.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -198,6 +198,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 | S145 消费者 deliver 通配符与 ack/replay policy 枚举 | 上游 `subjectIsLiteral`：整 token `*`/`>` → `NewJSConsumerDeliverToWildcardsError` 400/10079，先于 `IsValidSubject`/保留前缀 10112 与循环 10081；`AckPolicy.UnmarshalJSON` 只接受 none/all/explicit/flow_control、`ReplayPolicy.UnmarshalJSON` 只接受 instant/original，否则 API `JSInvalidJSONError` 400/10025 `invalid JSON: can not unmarshal "<raw>"` | `js_parse_consumer_config_with_limits` 顶部校验 ack/replay 枚举，非法 → 400/10025 + Go %q 文案；push 分支在 10112/10081 前 `contains_wildcard(deliver_subject)` → 400/10079 |
 | S146 消费者 deliver_policy/priority_policy 枚举解码 | 上游 `DeliverPolicy.UnmarshalJSON`（all/last/new/by_start_sequence/by_start_time/last_per_subject/undefined→all，非法 `can not unmarshal %q`）与 `PriorityPolicy.UnmarshalJSON`（none/overflow/pinned_client/prioritized，非法 `unknown priority policy: %v`）均在 API JSON 解码阶段拒绝 → 400/10025 `invalid JSON: ...` | `js_parse_consumer_config_with_limits` 在 config 解析后按同样枚举校验，非法 → 400/10025（Go 文案）；`undefined` 规范化为 `all`；priority 非法输出 `invalid JSON: unknown priority policy: <raw>` |
 | S147 消费者 ack_wait 负值 | 上游 `setConsumerConfigDefaults`：`AckWait == 0 && (explicit/all)` → 30s，BackOff 非空 → `Backoff[0]`；负数不被覆盖；`checkConsumerCfg` 在 BackOff 负值 10184 后检查 `AckWait < 0` → 400/10183 `consumer ack wait needs to be positive` | `js_parse_consumer_config_with_limits`：`ack_wait_zero` 仅缺失/0；负值保留；在 10184 后检查 `ack_wait < 0` → 400/10183 |
+| S179 Nats-Rollup 消费者 purge 语义 | 上游 `processJetStreamMsgWithBatch` 先 StoreMsg 新消息，后 `processJetStreamMsgWithRollup(subject, rollupSub, keep=1)` → `purgeLocked(subject, keep=1)` → `consumer.purge(start=新消息序号, lseq, isWider)`（next_seq/asflr/pending/delivered 投影同 S178）；rollup all → `purgeLocked(no subject, keep=1)` 后 consumer.purge(start=state.FirstSeq)；rollup 值小写比较 sub/all | `js_store_message` rollup sub：`rollup_sub_purge=true`、移除同 subject 旧消息（不手工 terminate pending）→ 插入新消息/limits/首尾序号更新 → `js_purge_stream_consumers(stream, subject)`；rollup all 保持既有 js_purge_all_consumers；官方 S179 A/B/C 一致 |
 | S178 删除标记消费者语义与同 subject 分批到期 | 上游 marker 存储后 `processJetStreamMsgWithRollup(subject, rollupSub, keep=1)` → `purgeLocked` → `consumer.purge(start, lseq, isWider)`：`o.sseq=max(o.sseq, start)`、`asflr=max(asflr,start-1)`、pending≤asflr 清理推进 `adflr`、pending 空则 `adflr=dseq-1`/`asflr=sseq-1`；`ConsumerInfo.Delivered.Stream=o.sseq-1`；同 subject 仅最后一条到期生成 marker；`isSubjectDeleteMarker` 含 `KV-Operation: PURGE` | 抽取 `js_purge_stream_consumers(stream, purge_subject)`（STREAM.PURGE 与 marker rollup 共用）；`js_expire_stream` 插入 marker 后重算 first_seq 并调用 helper；marker 仅在无同 subject 其他消息时创建；`js_is_subject_delete_marker` 判据；官方 S178 A/B/C/D 一致 |
 | S177 StreamConfig subject_delete_marker_ttl 运行期删除标记 | 上游 `stream.go` TTL 钳制（ttl>0、SDM>0、MaxMsgsPer!=1、ttl<SDM → removeHeaderIfPresent+genHeader 整数秒）；`memstore.go` `expireMsgs`/`shouldProcessSdm`/`handleRemovalOrSdm`：last 且非 marker → pmsgcb 生成 marker（`Nats-Marker-Reason: MaxAge`、`Nats-TTL: time.Duration(sdmTTL)*time.Second`、`Nats-Rollup: sub`、空 payload），marker 到期 rmcb 仅删除；`sdm.go` `isSubjectDeleteMarker`（Marker-Reason 或 KV-Operation: PURGE） | `js_is_subject_delete_marker`/`js_remove_header`/`js_set_header`；发布路径 TTL 钳制；`js_expire_stream` 返回到期新建 marker subject，升序移除并终止 pending，非 marker 且最后一条时以 `next_seq` 插入 marker 并更新 last_seq/last_ts；marker 到期仅删除；后台/API/publish 前通知 push；官方 S177 A/B/C 一致 |
 | S176 StreamConfig sealed 与拒绝发布核心投递 | 上游 `processInboundClientMsg` 独立匹配核心订阅与流内部订阅（JS 拒绝/重复仍核心投递）；`processJetStreamMsgWithBatch` 在批次/文件大小检查后 `isSealed` → 400/10109，canRespond 受 `!NoAck && reply` 控制；sealed 更新强制字段、DELETE/PURGE 10109、解封 10052、MSG.GET 可读 | `publish_client_message`：`stream_target` 含 sealed，匹配流后先 `publish_with_responders` 一次并移除成功路径第二次；sealed 在 counter/TTL/expected-sequence 前 `js_send_publish_error` 400/10109（no_ack 静默）不入库；官方 S176 A/B/C 一致 |
@@ -1043,6 +1044,14 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 
 
 
+### S179
+
+- 上游：`stream.go` `processJetStreamMsgWithBatch` 先 `StoreMsg` 新消息，后 `processJetStreamMsgWithRollup(subject, rollupSub, rollupAll, hdr, 1)`：rollup sub → `purgeLocked({Subject: subject, Keep: 1})`（删除同 subject 旧消息、保留新消息）→ 对每个消费者判定 doPurge/isWider/start 并 `o.purge(start, lseq, isWider)`；rollup all → `purgeLocked({Keep: 1})` → consumer.purge(start=state.FirstSeq)；`consumer.purge` 语义见 S178（`sseq=max(sseq,start)`、`asflr=max(asflr,start-1)`、pending ≤ asflr 移除并推进 adflr、isWider 且消息不存在时显式 ack 移除、pending 空时 `adflr=dseq-1`、`asflr=sseq-1`；`ConsumerInfo.Delivered.Stream=o.sseq-1`）。
+- Rust：`js_store_message` rollup sub 分支记录 `rollup_sub_purge=true`，仅移除同 subject 旧消息（不再手工 `js_terminate_pending_for_removed_message`）；插入新消息、limits、更新 `last_seq/last_ts/first_seq/first_ts` 与 dedup 后调用 `js_purge_stream_consumers(stream, subject)`（helper 以已含新消息的流状态计算 start/filtered_first）；rollup all 保持既有 clear+`js_purge_all_consumers(last_seq+1)`。
+- 图与说明：[S179-jetstream-rollup-consumer-purge-semantics.md](scenarios/S179-jetstream-rollup-consumer-purge-semantics.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
+- 验证：1 event 与官方一致（S179A pull：v1 后 0/0、pending1；rollup sub v2 后流 messages=1/first=2/last=2、INFO delivered 0/1、ack_floor 0/1、num_pending 1；拉取 v2/ACK 后 1/2；S179B push：p1 1/1，rollup sub 后 p2 2/2、ack_floor 1/1、num_ack_pending 1；S179C rollup all：v3 后流 messages=1/first=3/last=3、INFO delivered 0/2、ack_floor 0/2、num_pending 1；拉取 v3/ACK 后 1/3）；lib 79、WebSocket 145→146、总 587、ref 422/1068（official 419 + raw3）、179 场景/895 图。
+- 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.542.0`（4,647,424 字节）；证据 `artifacts/verification/v0.542.0/native-windows/`。
+- 明确差异：仅单机、单账户 `$G`、memory stream、raw CREATE、raw CONSUMER.CREATE durable pull/push（deliver all、explicit、无 filter）、官方 async-nats request 发布带 `Nats-Rollup` 头；未验证同一 subject 多于两条消息、多个 subject 交错、rollup 大小写/空白/非法值再差分、rollup 与 max_msgs/max_bytes/max_msgs_per_subject/discard new 同时触发、带 filter 消费者的 purge 分支、ack-none/workqueue/interest/headers_only 消费者、redelivery/ack_wait/NAK、rollup 与 TTL/删除标记组合、`STREAM.UPDATE` 切换 `allow_rollup_hdrs`、file 存储、集群/leaf/gateway、typed async-nats、多账户/tier、慢消费者；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ### S178
 
 - 上游：删除标记经 sourced `processJetStreamMsg` 存储后 `processJetStreamMsgWithRollup(subject, rollupSub, ..., keep=1)` → `purgeLocked(&JSApiStreamPurgeRequest{Subject: subject, Keep: 1})`；`purgeLocked` 对消费者判定 `doPurge`/`isWider` 与 `start`（过滤 purged subject 后剩余首序号；wider 取 `state.FirstSeq`）并调用 `o.purge(start, lseq, isWider)`；`consumer.purge`：`if o.sseq < sseq { o.sseq = sseq }`、`if o.asflr < sseq { o.asflr = sseq-1 }`、pending `seq <= asflr` 移除并推进 `adflr`、`isWider` 且消息已不存在时显式 ack 移除、pending 空时 `adflr, asflr = o.dseq-1, o.sseq-1`；`ConsumerInfo.Delivered.Stream = o.sseq-1`；同 subject 多条到期仅“最后仍存在”的消息生成 marker；`isSubjectDeleteMarker` 判据 `Nats-Marker-Reason` 非空或 `KV-Operation == PURGE`。
@@ -2176,9 +2185,9 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - 明确差异：只实现 CLIENT 策略；无 route/leaf/gateway 默认 retry、S70 时 `isSlowConsumer` 恢复日志（后续由 S80 补齐）、TLS 握手写超时短路、account slow stats、stall gate（default CLIENT plain psub 后续由 S75 补齐）、其他 listener 写超时；真实 socket 差分验证 retry 最终零进展关闭，有进展保持连接由确定性单测覆盖；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
 
 |---|---|
-| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.541.0`；`VERSION` 文件同步为 `0.541.0` |
+| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.542.0`；`VERSION` 文件同步为 `0.542.0` |
 | 上游目标版本 | `TARGET_NATS_VERSION="2.15.4"`，`INFO.version="2.15.4"` |
-| Git 标签 | `v0.541.0`（v0.1.0 至 v0.540.0 历史标签保留） |
+| Git 标签 | `v0.542.0`（v0.1.0 至 v0.541.0 历史标签保留） |
 | 变更记录 | [CHANGELOG.md](../CHANGELOG.md) |
 | 文档同步检查 | `scripts/check-version.sh` 校验 Cargo/VERSION/CHANGELOG/文档存在同一版本 |
 | 干净环境证据 | [verification.md](verification.md)；`artifacts/verification/v0.54.0/`；旧版本证据保留于各自版本目录 |
@@ -3559,4 +3568,4 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S76 图表补充（v0.441.0 no_fast_producer_stall）**：新增 [S76 no_fast_producer_stall](scenarios/S76-no-fast-producer-stall.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 75→76、图 375→380；真实新增 websocket 集成 1、lib 单测 1。
 - **S77 图表补充（v0.442.0 Stale Connection 统计）**：新增 [S77 Stale Connection 统计](scenarios/S77-stale-connection-stats.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 76→77、图 380→385；真实新增 websocket 集成 1。
 - **S78 图表补充（v0.443.0 默认等待模式的队列组 stall）**：新增 [S78 默认等待模式的队列组 stall 规划](scenarios/S78-queue-group-stall-planning.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 77→78、图 385→390；真实新增 websocket 集成 1。
-- **当前验证基线**：`nats-rs 0.541.0`；Rust 总 **586 passed / 0 failed**；参考差分 **421 passed / 0 failed，1067 normalized events**（raw3 + official async-nats 418，S40–S325、S47–S178）；178 场景 / 890 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 52965714990 与标签 `v0.541.0` run 52965724001 均成功；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。
+- **当前验证基线**：`nats-rs 0.542.0`；Rust 总 **587 passed / 0 failed**；参考差分 **422 passed / 0 failed，1068 normalized events**（raw3 + official async-nats 419，S40–S325、S47–S179）；179 场景 / 895 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 52965714990 与标签 `v0.541.0` run 52965724001 均成功；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。

@@ -3,6 +3,14 @@
 验证日期：2026-12-30（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.542.0（JetStream Nats-Rollup 消费者 purge 语义，S179）
+
+- 代码：`js_store_message` rollup sub 分支：`rollup_sub_purge = true`，仅移除同 subject 旧消息（不手工 terminate pending）；插入新消息、limits、更新 `last_seq/last_ts/first_seq/first_ts` 与 dedup 后调用 `js_purge_stream_consumers(stream, subject)`，等价上游先 StoreMsg 后 `processJetStreamMsgWithRollup(subject, rollupSub, keep=1)` → `purgeLocked` → `consumer.purge`；rollup all 分支保持既有 `clear + js_purge_all_consumers`（差分确认一致）。
+- 测试：新增 websocket 官方差分 `rollup_consumer_purge_semantics_match_reference_nats_server`（S179：S179A pull：v1 后 0/0、pending1；rollup sub v2 后流 messages=1/first=2/last=2、INFO delivered 0/1、ack_floor 0/1、num_pending 1；拉取 v2 并 ACK 后 1/2；S179B push：p1 交付 1/1，rollup sub 后 p2 交付 2/2、ack_floor 1/1、num_ack_pending 1；S179C rollup all：v3 后流 messages=1/first=3/last=3、INFO delivered 0/2、ack_floor 0/2、num_pending 1；拉取 v3 并 ACK 后 1/3），1 个 normalized event 与官方一致。
+- 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s191-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
+- 结果：库单元 79、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 146、main 0；总 **587 passed / 0 failed**；参考差分 **422 passed / 0 failed，1068 normalized events**（official async-nats 419 + raw3，S40–S325、S47–S179）。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.542.0`（4,647,424 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 边界：仅单机、单账户 `$G`、memory stream、raw CREATE、raw CONSUMER.CREATE 的 durable pull/push（deliver all、explicit、无 filter）、官方 async-nats request 发布带 `Nats-Rollup` 头；未验证同一 subject 多于两条消息、多个 subject 交错、rollup 大小写/空白/非法值再差分、rollup 与 max_msgs/max_bytes/max_msgs_per_subject/discard new 同时触发、带 filter 消费者的 purge 分支、ack-none/workqueue/interest/headers_only 消费者、redelivery/ack_wait/NAK、rollup 与 TTL/删除标记组合、`STREAM.UPDATE` 切换 `allow_rollup_hdrs`、file 存储、集群/leaf/gateway、typed async-nats、多账户/tier、慢消费者；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ## v0.541.0（JetStream 删除标记的消费者语义与同 subject 分批到期，S178）
 
 - 代码：抽取 `js_purge_stream_consumers(stream, purge_subject)`（STREAM.PURGE 处理器与 marker rollup 共用；`next_seq`/`delivered_stream_seq`/`ack_floor_stream_seq`/pending 按 `consumer.purge` 语义）；`js_expire_stream` 插入 marker 后重算 `first_seq/first_ts` 并调用 helper；marker 仅在无同 subject 其他消息时创建；`js_is_subject_delete_marker` 已含 `KV-Operation: PURGE`。

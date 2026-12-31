@@ -2,9 +2,9 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.541.0）
+## 已验证基线（v0.542.0）
 
-- Rust 测试 **586** 通过；参考差分 **421** 测试 / **1067** normalized events；官方 async-nats harness **418** 个，S40–S325、S47–S178（另含 3 个 raw/进程 harness）。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
+- Rust 测试 **587** 通过；参考差分 **422** 测试 / **1068** normalized events；官方 async-nats harness **419** 个，S40–S325、S47–S179（另含 3 个 raw/进程 harness）。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
 - **v0.517.1 测试稳定性补丁（S66）**：S66 connz 关闭记录场景在关闭 alice 前显式 `alice_main/_alice_extra/_alice_queue.unsubscribe().await` 并 `alice.flush().await`，避免 UNSUB 与 close 竞态导致 closed 记录 `s66-alice` 的 `subscriptions` 偶发 3 与官方 0 的差异（v0.517.0 main run 52817062835 失败、tag run 52817072294 成功）；生产代码、事件内容与计数（561/397/1043、154 场景/770 图）不变；S66 定向连续 5 次通过；证据 `artifacts/verification/v0.517.1/native-windows/`。
 - **v0.508.1 测试稳定性补丁（S79）**：S79 场景原以 drop(sub_b) 尽力 UNSUB 后立即关闭 client_b，closed 记录中 s79-b 的 subscriptions 出现 0/null 与 1/["s79.b"] 差异（v0.508.0 main run 52745450495 失败，tag run 52745462431 成功）；改为显式 `sub_b.unsubscribe().await` + `client_b.flush().await` 再关闭；生产代码、事件内容与计数（551/387/1033、145 场景/725 图）不变，S79 定向连续 3 次通过。
 - **v0.506.1 测试稳定性补丁（S137）**：`tests/websocket.rs` 新增 `s137_wait_ok_settled`，在记录 S137 `ok_info` 前以 10s 预算/20ms 间隔轮询 CONSUMER.INFO 直到最终状态；v0.506.0 tag run 52731448650 的 `pull_request_limits_match_reference_nats_server` 失败中 reference `ok_info` 为 `ack_floor=0/num_ack_pending=2/delivered=2`，候选已 `ack_floor=2/num_ack_pending=0`；main run 52731440947 成功；生产代码、事件内容与计数（549/385/1031、143 场景/715 图）不变。
@@ -13,7 +13,7 @@
 - **v0.500.1 测试稳定性补丁**：connect_with_timeout（参考/候选进程启动或重启后的 TCP 端口就绪等待）由 8s 扩大到 30s，覆盖文件存储重启在负载较高的 Windows runner 上恢复较慢的情况（v0.500.0 main run 52679104649 的 S223 失败 port 49397 did not become ready: connection timed out）；生产代码、事件内容与计数（541/379/1025、137 场景/685 图）不变。
 - v0.446.1 仅修正 S81 官方差分测试对运行时 `/varz.cpu` 的精确比较，改为 `cpu_is_number` 类型比较；生产代码、事件内容与计数不变。
 - 官方 reference 固定 nats-server v2.15.4 Windows 原生 exe，SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`。
-- 原生 Windows 干净证据在 `artifacts/verification/v0.541.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s190-runtime`；无 WSL/Kiri）。
+- 原生 Windows 干净证据在 `artifacts/verification/v0.542.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s191-runtime`；无 WSL/Kiri）。
 - **v0.483.1 测试稳定性补丁（S120/S110）**：S120 初始消息发布间增加 100ms 间隔，保证 Windows 时间戳严格递增；S110 stream_info 测试等待官方 JetStream publish ack 后再 delete seq2；生产代码、事件内容与计数不变；v0.483.0 tag CI 失败原因即这两处托管 runner 时序。
 - **v0.462.1 测试稳定性补丁（S43）**：`run_s43_suite` 在两次 `raw.ack` 后调用 `wait_s43_ack_state` 轮询 `/jsz?consumers=1`，等待 `ack_floor` 1/1 与 2/2、`num_ack_pending=0`、`num_pending` 1/0 后再记录正式 observed event，消除 ACK 处理与 `/jsz` 快照竞态；生产代码/事件/计数不变，S43 定向官方差分连续 10 次通过。
 - **v0.458.1 测试稳定性补丁（S65）**：`closed_connz_raw_ring2` 读取 PONG 后 `shutdown()` 写半部发送 FIN、读取至服务端 EOF 后再 drop，避免 Windows 在未读接收数据时产生 RST 造成的关闭原因抖动；生产代码/事件/计数不变，S65 定向官方差分连续 10 次通过。
@@ -24,6 +24,12 @@
 
 - v0.435.1 仅扩大既有 `allow_responses_permissions_match_reference_nats_server` 差分的 request_timeout、订阅/发布违规事件和观察等待窗口，事件内容与生产代码不变，用于消除托管 runner 时序抖动；能力边界与 S70 相同。
 
+### 里程碑（S179，JetStream Nats-Rollup 消费者 purge 语义）
+
+- **目标**：修复 S178 记录的既有差异：用户发布带 `Nats-Rollup: sub` 的消息时，候选以“移除旧消息 + terminate pending”代替上游 `consumer.purge`，导致从未交付旧消息的 pull 消费者 rollup 后 `delivered 0/0`、`ack_floor 0/0`（参考 0/1、0/1）。
+- **实现**：`js_store_message` rollup sub 分支记录 `rollup_sub_purge` 并仅移除同 subject 旧消息（不再手工 terminate pending）；插入新消息、limits、更新 `last_seq/last_ts/first_seq/first_ts` 与 dedup 之后调用 `js_purge_stream_consumers(stream, subject)`（等价上游先 StoreMsg 后 `processJetStreamMsgWithRollup(subject, rollupSub, keep=1)` → purgeLocked → consumer.purge，helper 使用已含新消息的流状态）；rollup all 分支保持既有 `clear + js_purge_all_consumers`（差分确认一致）。
+- **验证**：新增 websocket `rollup_consumer_purge_semantics_match_reference_nats_server`（S179：S179A pull：v1 后 0/0、pending1；rollup sub v2 后流 messages=1/first=2/last=2、INFO delivered 0/1、ack_floor 0/1、num_pending 1；拉取 v2/ACK 后 1/2；S179B push：p1 交付 1/1，rollup sub 后 p2 交付 2/2、ack_floor 1/1、num_ack_pending 1；S179C rollup all：v1/v2 后 pending2，v3 后流 messages=1/first=3/last=3、INFO delivered 0/2、ack_floor 0/2、num_pending 1；拉取 v3/ACK 后 1/3），1 normalized event 与官方一致。lib 79、WebSocket 145→146、总 587、参考 422/1068（official 419 + raw3）、179 场景/895 图。
+- **边界**：仅单机、单账户 `$G`、memory stream、raw CREATE、raw CONSUMER.CREATE durable pull/push（deliver all、explicit、无 filter）、官方 async-nats request 发布带 `Nats-Rollup` 头；同 subject 多于两条、多 subject 交错、大小写/空白/非法 rollup 值再差分、rollup 与 max_msgs/max_bytes/max_msgs_per_subject/discard new 同时触发、filter 消费者 purge 分支、ack-none/workqueue/interest/headers_only、redelivery/ack_wait/NAK、rollup 与 TTL/SDM、STREAM.UPDATE 切换 allow_rollup_hdrs、file/集群/typed/多账户/慢消费者未验证；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；不是 1:1，1.0 未达到；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ### 里程碑（S178，JetStream 删除标记消费者语义与同 subject 分批到期）
 
 - **目标**：补齐 S177 删除标记的消费者语义：marker 写入触发 rollup sub purge（keep=1）时消费者 `next_seq`/`delivered_stream_seq`/`ack_floor_stream_seq` 与 pending 按 `consumer.purge` 推进；验证同 subject 多条消息仅最后一条到期生成 marker；验证 `KV-Operation: PURGE` 消息作为 marker 到期仅删除。
