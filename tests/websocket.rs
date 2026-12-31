@@ -35200,6 +35200,591 @@ async fn ack_none_pull_and_push_consumer_delivery_matches_reference_nats_server(
     let _ = std::fs::remove_dir_all(&root);
 }
 
+fn s174_header_value(message: &async_nats::Message, name: &str) -> Option<String> {
+    message
+        .headers
+        .as_ref()
+        .and_then(|headers| headers.get(name))
+        .map(|value| value.as_str().to_owned())
+}
+
+fn s174_message_json(message: &async_nats::Message, stored_time: Option<&str>) -> Value {
+    let time_stamp = s174_header_value(message, "Nats-Time-Stamp");
+    json!({
+        "subject": message.subject.as_str(),
+        "payload": String::from_utf8_lossy(&message.payload).to_string(),
+        "reply_present": message.reply.is_some(),
+        "status": message.status.as_ref().map(|status| status.to_string()),
+        "nats_stream": s174_header_value(message, "Nats-Stream"),
+        "nats_subject": s174_header_value(message, "Nats-Subject"),
+        "nats_sequence": s174_header_value(message, "Nats-Sequence"),
+        "nats_last_sequence": s174_header_value(message, "Nats-Last-Sequence"),
+        "nats_msg_size": s174_header_value(message, "Nats-Msg-Size"),
+        "nats_time_stamp_present": time_stamp.is_some(),
+        "nats_time_stamp_matches_stored": stored_time
+            .map(|stored| time_stamp.as_deref() == Some(stored)),
+        "x_s174": s174_header_value(message, "X-S174"),
+    })
+}
+
+async fn s174_stored_message(client: &async_nats::Client, stream: &str, seq: u64) -> Value {
+    let payload = json!({"seq": seq}).to_string();
+    let response = client
+        .request(
+            format!("$JS.API.STREAM.MSG.GET.{stream}"),
+            Bytes::from(payload.into_bytes()),
+        )
+        .await
+        .expect("official async-nats S174 stored message");
+    let value: Value = serde_json::from_slice(&response.payload).unwrap_or(Value::Null);
+    json!({
+        "subject": value["message"]["subject"],
+        "time": value["message"]["time"],
+        "error_present": value.get("error").is_some(),
+    })
+}
+
+async fn s174_stream_state(client: &async_nats::Client, stream: &str) -> Value {
+    let response = client
+        .request(format!("$JS.API.STREAM.INFO.{stream}"), Bytes::new())
+        .await
+        .expect("official async-nats S174 stream info");
+    let value: Value = serde_json::from_slice(&response.payload).unwrap_or(Value::Null);
+    json!({
+        "type": value["type"],
+        "error_present": value.get("error").is_some(),
+        "messages": value["state"]["messages"],
+        "first_seq": value["state"]["first_seq"],
+        "last_seq": value["state"]["last_seq"],
+    })
+}
+
+async fn s174_wait_stream_messages(
+    client: &async_nats::Client,
+    stream: &str,
+    expected: u64,
+) -> Value {
+    let mut state = s174_stream_state(client, stream).await;
+    for _ in 0..100 {
+        if state["messages"].as_u64().unwrap_or(0) >= expected {
+            return state;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        state = s174_stream_state(client, stream).await;
+    }
+    state
+}
+
+async fn s174_collect(
+    subscription: &mut async_nats::Subscriber,
+    count: usize,
+) -> Vec<async_nats::Message> {
+    let mut messages = Vec::new();
+    for _ in 0..count {
+        match tokio::time::timeout(Duration::from_secs(3), subscription.next()).await {
+            Ok(Some(message)) => messages.push(message),
+            _ => break,
+        }
+    }
+    messages
+}
+
+async fn s174_no_message(subscription: &mut async_nats::Subscriber, wait: Duration) -> bool {
+    matches!(
+        tokio::time::timeout(wait, subscription.next()).await,
+        Ok(Some(_))
+    )
+}
+
+async fn s174_publish_ack(
+    client: &async_nats::Client,
+    subject: &str,
+    headers: Option<async_nats::HeaderMap>,
+    payload: &[u8],
+) -> Value {
+    let result = match headers {
+        Some(headers) => {
+            client
+                .request_with_headers(subject.to_owned(), headers, Bytes::copy_from_slice(payload))
+                .await
+        }
+        None => {
+            client
+                .request(subject.to_owned(), Bytes::copy_from_slice(payload))
+                .await
+        }
+    };
+    match result {
+        Ok(response) => {
+            let value: Value = serde_json::from_slice(&response.payload).unwrap_or(Value::Null);
+            json!({
+                "ok": true,
+                "stream": value["stream"],
+                "seq": value["seq"],
+                "error_present": value.get("error").is_some(),
+            })
+        }
+        Err(error) => json!({"ok": false, "error": error.to_string()}),
+    }
+}
+
+async fn s174_republish_scenario(tcp_port: u16, _monitor_port: u16) -> Vec<Value> {
+    let client = async_nats::ConnectOptions::new()
+        .name("s174-republish")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S174 client connects");
+    let mut event = serde_json::Map::new();
+    let mut user_headers = async_nats::HeaderMap::new();
+    user_headers.insert("X-S174", "first");
+
+    // A: basic transform, original headers, exact-subject Nats-Last-Sequence.
+    event.insert(
+        "a_create".to_owned(),
+        s167_raw_request(
+            &client,
+            "$JS.API.STREAM.CREATE.S174A",
+            br#"{"name":"S174A","subjects":["s174a.>"],"storage":"memory","republish":{"src":"s174a.>","dest":"s174r.a.>"}}"#,
+        )
+        .await,
+    );
+    let mut a_sub = client
+        .subscribe("s174r.a.>".to_owned())
+        .await
+        .expect("official async-nats S174A subscriber");
+    client
+        .flush()
+        .await
+        .expect("official async-nats S174A flush");
+    event.insert(
+        "a_pub1".to_owned(),
+        s174_publish_ack(&client, "s174a.one", Some(user_headers), b"p1").await,
+    );
+    event.insert(
+        "a_pub2".to_owned(),
+        s174_publish_ack(&client, "s174a.two", None, b"p2").await,
+    );
+    event.insert(
+        "a_pub3".to_owned(),
+        s174_publish_ack(&client, "s174a.one", None, b"p3").await,
+    );
+    let mut a_messages = Vec::new();
+    for message in s174_collect(&mut a_sub, 3).await {
+        let seq = s174_header_value(&message, "Nats-Sequence")
+            .and_then(|value| value.parse::<u64>().ok())
+            .unwrap_or(0);
+        let stored = s174_stored_message(&client, "S174A", seq).await;
+        a_messages.push(s174_message_json(&message, stored["time"].as_str()));
+    }
+    event.insert("a_messages".to_owned(), json!(a_messages));
+    event.insert(
+        "a_info".to_owned(),
+        s174_stream_state(&client, "S174A").await,
+    );
+
+    // B: headers_only omits the payload and adds Nats-Msg-Size.
+    event.insert(
+        "b_create".to_owned(),
+        s167_raw_request(
+            &client,
+            "$JS.API.STREAM.CREATE.S174B",
+            br#"{"name":"S174B","subjects":["s174b.>"],"storage":"memory","republish":{"src":"s174b.>","dest":"s174r.b.>","headers_only":true}}"#,
+        )
+        .await,
+    );
+    let mut b_sub = client
+        .subscribe("s174r.b.>".to_owned())
+        .await
+        .expect("official async-nats S174B subscriber");
+    client
+        .flush()
+        .await
+        .expect("official async-nats S174B flush");
+    let mut header_only_headers = async_nats::HeaderMap::new();
+    header_only_headers.insert("X-S174", "header-only");
+    event.insert(
+        "b_pub1".to_owned(),
+        s174_publish_ack(&client, "s174b.one", Some(header_only_headers), b"hello").await,
+    );
+    event.insert(
+        "b_pub2".to_owned(),
+        s174_publish_ack(&client, "s174b.one", None, b"worldwide").await,
+    );
+    let mut b_messages = Vec::new();
+    for message in s174_collect(&mut b_sub, 2).await {
+        let seq = s174_header_value(&message, "Nats-Sequence")
+            .and_then(|value| value.parse::<u64>().ok())
+            .unwrap_or(0);
+        let stored = s174_stored_message(&client, "S174B", seq).await;
+        b_messages.push(s174_message_json(&message, stored["time"].as_str()));
+    }
+    event.insert("b_messages".to_owned(), json!(b_messages));
+    event.insert(
+        "b_info".to_owned(),
+        s174_stream_state(&client, "S174B").await,
+    );
+
+    // C: a stored subject that does not match republish src is not republished.
+    event.insert(
+        "c_create".to_owned(),
+        s167_raw_request(
+            &client,
+            "$JS.API.STREAM.CREATE.S174C",
+            br#"{"name":"S174C","subjects":["s174c.one","s174c.two"],"storage":"memory","republish":{"src":"s174c.one","dest":"s174r.c"}}"#,
+        )
+        .await,
+    );
+    let mut c_sub = client
+        .subscribe("s174r.c".to_owned())
+        .await
+        .expect("official async-nats S174C subscriber");
+    client
+        .flush()
+        .await
+        .expect("official async-nats S174C flush");
+    event.insert(
+        "c_no_match_pub".to_owned(),
+        s174_publish_ack(&client, "s174c.two", None, b"skip").await,
+    );
+    event.insert(
+        "c_no_match_delivered".to_owned(),
+        json!(s174_no_message(&mut c_sub, Duration::from_millis(250)).await),
+    );
+    event.insert(
+        "c_match_pub".to_owned(),
+        s174_publish_ack(&client, "s174c.one", None, b"after").await,
+    );
+    let c_messages = s174_collect(&mut c_sub, 1).await;
+    event.insert(
+        "c_match_messages".to_owned(),
+        json!(
+            c_messages
+                .iter()
+                .map(|message| s174_message_json(message, None))
+                .collect::<Vec<_>>()
+        ),
+    );
+    event.insert(
+        "c_extra_delivered".to_owned(),
+        json!(s174_no_message(&mut c_sub, Duration::from_millis(250)).await),
+    );
+    event.insert(
+        "c_info".to_owned(),
+        s174_stream_state(&client, "S174C").await,
+    );
+
+    // D: an invalid publish subject in the destination suppresses republish.
+    event.insert(
+        "d_create".to_owned(),
+        s167_raw_request(
+            &client,
+            "$JS.API.STREAM.CREATE.S174D",
+            br#"{"name":"S174D","subjects":["s174d.one"],"storage":"memory","republish":{"src":"s174d.one","dest":"uno\r\nPUB hijack.subject 8\r\nhijacked!\r\n"}}"#,
+        )
+        .await,
+    );
+    let mut d_uno = client
+        .subscribe("uno".to_owned())
+        .await
+        .expect("official async-nats S174D uno subscriber");
+    let mut d_hijack = client
+        .subscribe("hijack.subject".to_owned())
+        .await
+        .expect("official async-nats S174D hijack subscriber");
+    client
+        .flush()
+        .await
+        .expect("official async-nats S174D flush");
+    event.insert(
+        "d_pub".to_owned(),
+        s174_publish_ack(&client, "s174d.one", None, b"payload").await,
+    );
+    event.insert(
+        "d_uno_delivered".to_owned(),
+        json!(s174_no_message(&mut d_uno, Duration::from_millis(250)).await),
+    );
+    event.insert(
+        "d_hijack_delivered".to_owned(),
+        json!(s174_no_message(&mut d_hijack, Duration::from_millis(250)).await),
+    );
+    event.insert(
+        "d_info".to_owned(),
+        s174_stream_state(&client, "S174D").await,
+    );
+
+    // E: a reserved JetStream destination suppresses republish.
+    event.insert(
+        "e_create".to_owned(),
+        s167_raw_request(
+            &client,
+            "$JS.API.STREAM.CREATE.S174E",
+            br#"{"name":"S174E","subjects":["s174e.one"],"storage":"memory","republish":{"src":"s174e.one","dest":"$JS.API.S174E"}}"#,
+        )
+        .await,
+    );
+    let mut e_sub = client
+        .subscribe("$JS.API.S174E".to_owned())
+        .await
+        .expect("official async-nats S174E subscriber");
+    client
+        .flush()
+        .await
+        .expect("official async-nats S174E flush");
+    event.insert(
+        "e_pub".to_owned(),
+        s174_publish_ack(&client, "s174e.one", None, b"reserved").await,
+    );
+    event.insert(
+        "e_delivered".to_owned(),
+        json!(s174_no_message(&mut e_sub, Duration::from_millis(250)).await),
+    );
+    event.insert(
+        "e_info".to_owned(),
+        s174_stream_state(&client, "S174E").await,
+    );
+
+    // F: empty source defaults to ">" and a trailing ">" destination appends
+    // the source tokens from the fwc position.
+    event.insert(
+        "f_create".to_owned(),
+        s167_raw_request(
+            &client,
+            "$JS.API.STREAM.CREATE.S174F",
+            br#"{"name":"S174F","subjects":["s174f.foo","s174f.bar"],"storage":"memory","republish":{"dest":"s174r.f.>"}}"#,
+        )
+        .await,
+    );
+    let mut f_sub = client
+        .subscribe("s174r.f.>".to_owned())
+        .await
+        .expect("official async-nats S174F subscriber");
+    client
+        .flush()
+        .await
+        .expect("official async-nats S174F flush");
+    event.insert(
+        "f_pub1".to_owned(),
+        s174_publish_ack(&client, "s174f.foo", None, b"fx").await,
+    );
+    event.insert(
+        "f_pub2".to_owned(),
+        s174_publish_ack(&client, "s174f.bar", None, b"fy").await,
+    );
+    let f_messages = s174_collect(&mut f_sub, 2).await;
+    event.insert(
+        "f_messages".to_owned(),
+        json!(
+            f_messages
+                .iter()
+                .map(|message| s174_message_json(message, None))
+                .collect::<Vec<_>>()
+        ),
+    );
+    event.insert(
+        "f_info".to_owned(),
+        s174_stream_state(&client, "S174F").await,
+    );
+
+    // G: mapping functions run in the republish transform.
+    event.insert(
+        "g_create".to_owned(),
+        s167_raw_request(
+            &client,
+            "$JS.API.STREAM.CREATE.S174G",
+            br#"{"name":"S174G","subjects":["s174g.*"],"storage":"memory","republish":{"src":"s174g.*","dest":"s174r.g.{{right(1,3)}}"}}"#,
+        )
+        .await,
+    );
+    let mut g_sub = client
+        .subscribe("s174r.g.def".to_owned())
+        .await
+        .expect("official async-nats S174G subscriber");
+    client
+        .flush()
+        .await
+        .expect("official async-nats S174G flush");
+    event.insert(
+        "g_pub".to_owned(),
+        s174_publish_ack(&client, "s174g.abcdef", None, b"map").await,
+    );
+    let g_messages = s174_collect(&mut g_sub, 1).await;
+    event.insert(
+        "g_messages".to_owned(),
+        json!(
+            g_messages
+                .iter()
+                .map(|message| s174_message_json(message, None))
+                .collect::<Vec<_>>()
+        ),
+    );
+    event.insert(
+        "g_info".to_owned(),
+        s174_stream_state(&client, "S174G").await,
+    );
+
+    // H: the republished message is captured by another stream and delivered
+    // to core subscribers with the original headers plus the Nats-* fields.
+    event.insert(
+        "h_create".to_owned(),
+        s167_raw_request(
+            &client,
+            "$JS.API.STREAM.CREATE.S174H",
+            br#"{"name":"S174H","subjects":["s174h.>"],"storage":"memory","republish":{"src":"s174h.>","dest":"s174cap.>"}}"#,
+        )
+        .await,
+    );
+    event.insert(
+        "h_capture_create".to_owned(),
+        s167_raw_request(
+            &client,
+            "$JS.API.STREAM.CREATE.S174CAP",
+            br#"{"name":"S174CAP","subjects":["s174cap.>"],"storage":"memory"}"#,
+        )
+        .await,
+    );
+    let mut h_sub = client
+        .subscribe("s174cap.>".to_owned())
+        .await
+        .expect("official async-nats S174H subscriber");
+    client
+        .flush()
+        .await
+        .expect("official async-nats S174H flush");
+    let mut h_headers = async_nats::HeaderMap::new();
+    h_headers.insert("X-S174", "from-h");
+    event.insert(
+        "h_pub".to_owned(),
+        s174_publish_ack(&client, "s174h.one", Some(h_headers), b"cap").await,
+    );
+    let h_messages = s174_collect(&mut h_sub, 1).await;
+    event.insert(
+        "h_messages".to_owned(),
+        json!(
+            h_messages
+                .iter()
+                .map(|message| s174_message_json(message, None))
+                .collect::<Vec<_>>()
+        ),
+    );
+    event.insert(
+        "h_capture_info".to_owned(),
+        s174_wait_stream_messages(&client, "S174CAP", 1).await,
+    );
+    let capture_stored = s174_stored_message(&client, "S174CAP", 1).await;
+    event.insert(
+        "h_capture_stored".to_owned(),
+        json!({
+            "subject": capture_stored["subject"],
+            "error_present": capture_stored["error_present"],
+        }),
+    );
+    event.insert(
+        "h_info".to_owned(),
+        s174_stream_state(&client, "S174H").await,
+    );
+    vec![Value::Object(event)]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn republish_runtime_matches_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-republish-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S174 republish server");
+    let candidate_events = s174_republish_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    assert_eq!(candidate_events.len(), 1, "S174 event count");
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S174");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s174_republish_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        if let (Some(candidate_event), Some(reference_event)) = (
+            candidate_events.first().and_then(Value::as_object),
+            reference_events.first().and_then(Value::as_object),
+        ) {
+            for (key, candidate_value) in candidate_event {
+                let reference_value = reference_event.get(key);
+                if Some(candidate_value) != reference_value {
+                    eprintln!(
+                        "S174 DIFF {key}: reference={}",
+                        reference_value.unwrap_or(&Value::Null)
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate republish runtime differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S174 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s80_slow_consumer_log_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let mut events = Vec::new();
     let slow_stream = s68_slow_client(tcp_port, "s80-slow").await;

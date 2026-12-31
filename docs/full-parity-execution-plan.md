@@ -2,9 +2,9 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.536.0）
+## 已验证基线（v0.537.0）
 
-- Rust 测试 **581** 通过；参考差分 **416** 测试 / **1062** normalized events；官方 async-nats harness **413** 个，S40–S325、S47–S173（另含 3 个 raw/进程 harness）。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
+- Rust 测试 **582** 通过；参考差分 **417** 测试 / **1063** normalized events；官方 async-nats harness **414** 个，S40–S325、S47–S174（另含 3 个 raw/进程 harness）。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
 - **v0.517.1 测试稳定性补丁（S66）**：S66 connz 关闭记录场景在关闭 alice 前显式 `alice_main/_alice_extra/_alice_queue.unsubscribe().await` 并 `alice.flush().await`，避免 UNSUB 与 close 竞态导致 closed 记录 `s66-alice` 的 `subscriptions` 偶发 3 与官方 0 的差异（v0.517.0 main run 52817062835 失败、tag run 52817072294 成功）；生产代码、事件内容与计数（561/397/1043、154 场景/770 图）不变；S66 定向连续 5 次通过；证据 `artifacts/verification/v0.517.1/native-windows/`。
 - **v0.508.1 测试稳定性补丁（S79）**：S79 场景原以 drop(sub_b) 尽力 UNSUB 后立即关闭 client_b，closed 记录中 s79-b 的 subscriptions 出现 0/null 与 1/["s79.b"] 差异（v0.508.0 main run 52745450495 失败，tag run 52745462431 成功）；改为显式 `sub_b.unsubscribe().await` + `client_b.flush().await` 再关闭；生产代码、事件内容与计数（551/387/1033、145 场景/725 图）不变，S79 定向连续 3 次通过。
 - **v0.506.1 测试稳定性补丁（S137）**：`tests/websocket.rs` 新增 `s137_wait_ok_settled`，在记录 S137 `ok_info` 前以 10s 预算/20ms 间隔轮询 CONSUMER.INFO 直到最终状态；v0.506.0 tag run 52731448650 的 `pull_request_limits_match_reference_nats_server` 失败中 reference `ok_info` 为 `ack_floor=0/num_ack_pending=2/delivered=2`，候选已 `ack_floor=2/num_ack_pending=0`；main run 52731440947 成功；生产代码、事件内容与计数（549/385/1031、143 场景/715 图）不变。
@@ -13,7 +13,7 @@
 - **v0.500.1 测试稳定性补丁**：connect_with_timeout（参考/候选进程启动或重启后的 TCP 端口就绪等待）由 8s 扩大到 30s，覆盖文件存储重启在负载较高的 Windows runner 上恢复较慢的情况（v0.500.0 main run 52679104649 的 S223 失败 port 49397 did not become ready: connection timed out）；生产代码、事件内容与计数（541/379/1025、137 场景/685 图）不变。
 - v0.446.1 仅修正 S81 官方差分测试对运行时 `/varz.cpu` 的精确比较，改为 `cpu_is_number` 类型比较；生产代码、事件内容与计数不变。
 - 官方 reference 固定 nats-server v2.15.4 Windows 原生 exe，SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`。
-- 原生 Windows 干净证据在 `artifacts/verification/v0.536.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s185-runtime`；无 WSL/Kiri）。
+- 原生 Windows 干净证据在 `artifacts/verification/v0.537.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s186-runtime`；无 WSL/Kiri）。
 - **v0.483.1 测试稳定性补丁（S120/S110）**：S120 初始消息发布间增加 100ms 间隔，保证 Windows 时间戳严格递增；S110 stream_info 测试等待官方 JetStream publish ack 后再 delete seq2；生产代码、事件内容与计数不变；v0.483.0 tag CI 失败原因即这两处托管 runner 时序。
 - **v0.462.1 测试稳定性补丁（S43）**：`run_s43_suite` 在两次 `raw.ack` 后调用 `wait_s43_ack_state` 轮询 `/jsz?consumers=1`，等待 `ack_floor` 1/1 与 2/2、`num_ack_pending=0`、`num_pending` 1/0 后再记录正式 observed event，消除 ACK 处理与 `/jsz` 快照竞态；生产代码/事件/计数不变，S43 定向官方差分连续 10 次通过。
 - **v0.458.1 测试稳定性补丁（S65）**：`closed_connz_raw_ring2` 读取 PONG 后 `shutdown()` 写半部发送 FIN、读取至服务端 EOF 后再 drop，避免 Windows 在未读接收数据时产生 RST 造成的关闭原因抖动；生产代码/事件/计数不变，S65 定向官方差分连续 10 次通过。
@@ -24,6 +24,12 @@
 
 - v0.435.1 仅扩大既有 `allow_responses_permissions_match_reference_nats_server` 差分的 request_timeout、订阅/发布违规事件和观察等待窗口，事件内容与生产代码不变，用于消除托管 runner 时序抖动；能力边界与 S70 相同。
 
+### 里程碑（S174，JetStream StreamConfig republish 运行期重新发布）
+
+- **目标**：实现 `StreamConfig.republish` 的运行期重新发布：消息入库后按 src→dest transform 改写 subject，附加 `Nats-Stream/Nats-Subject/Nats-Sequence/Nats-Time-Stamp/Nats-Last-Sequence` 头（headers_only 加 `Nats-Msg-Size` 且空 payload），通过内部发布路径进入核心订阅，并可被其他流捕获。
+- **实现**：`js_store_message` 返回 `JsStoreOutcome { stream, seq, stored_subject, republish }`；输入 transform 后读取 `config.republish`，`js_transform_subject(src, dest, stored_subject)`，仅当目标为合法发布 subject 且非 `js_reserved_deliver_subject` 时重发布；存储前取同 subject 仍存在消息最大 seq 作为 `Nats-Last-Sequence`；新增 `js_republish_headers`（保留原头 + 追加 Nats-*，headers_only 追加 `Nats-Msg-Size`）；新增 `js_internal_publish_client`（伪 `ClientShared` id `u64::MAX`）并以 `publish_client_message` 递归发布（无 reply），原消息核心投递保持。
+- **验证**：新增 websocket `republish_runtime_matches_reference_nats_server`（S174，raw CREATE + 官方 async-nats：基本变换/用户头/精确 subject 上一条序号、headers_only、src 不匹配、非法发布 subject/保留目标抑制、空源默认 `>` + dest 尾部 `>`、`{{right(1,3)}}` 映射、跨流捕获），1 normalized event 与官方一致。lib 79、WebSocket 140→141、总 582、参考 417/1063（official 414 + raw3）、174 场景/870 图。
+- **边界**：仅单机、单账户 `$G`、memory stream、raw CREATE、核心订阅；`STREAM.UPDATE` 切换 republish、输入 transform 隐式 republish、其他映射函数在 republish 运行期、同目标多流捕获、republish 头在捕获流的再入站处理、file/mirror/source/cluster/typed/多账户/慢消费者未验证；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；不是 1:1，1.0 未达到；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ### 里程碑（S173，JetStream 消费者 ack_policy=none 交付语义）
 
 - **目标**：修复 S172 发现的既有差异：ack_policy=none 的 pull consumer 不交付；并修正 push ack-none 的 ack_floor 与"创建时已有兴趣不驱动历史交付"。

@@ -1,9 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-30（Asia/Shanghai）
-评估基线：`nats-rs v0.536.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.537.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
 
+## v0.537.0 状态更新：JetStream StreamConfig republish 运行期重新发布（S174）
+
+- **实现**：`js_store_message` 返回 `JsStoreOutcome { stream, seq, stored_subject, republish }`；在按原始 subject 找流并应用输入 `subject_transform` 后读取 `stream.config.republish`，用 `js_transform_subject(src, dest, stored_subject)` 计算重发布目标；目标不是合法发布 subject 或 `js_reserved_deliver_subject` 时抑制重发布（消息仍入库）；`Nats-Last-Sequence` 在存储前取精确 subject 上一条仍存在消息 seq（无则 0）；新增 `js_republish_headers`（保留原用户/协议头并追加 `Nats-Stream/Nats-Subject/Nats-Sequence/Nats-Time-Stamp/Nats-Last-Sequence`，`headers_only` 追加 `Nats-Msg-Size` 且重发布 payload 为空，无 reply）；新增 `js_internal_publish_client`（伪 `ClientShared` id `u64::MAX`）并以 `publish_client_message` 递归发布，使核心订阅收到重发布消息且其他流可按正常规则捕获；interest-retention 无兴趣跳过路径不重发布。
+- **验证**：新增 websocket 官方差分 `republish_runtime_matches_reference_nats_server`（S174，raw STREAM.CREATE + 官方 async-nats 核心订阅：A 基本变换/用户头/精确 subject 上一条序号；B headers_only；C src 不匹配；D 非法发布 subject（CRLF）抑制；E 保留目标 `$JS.API` 抑制；F 空源默认 `>` + dest 尾部 `>`；G `{{right(1,3)}}` 映射函数；H 单跳跨流捕获），1 event 与官方一致。lib 79、WebSocket 141、总 Rust 582、参考差分 417/1063（official async-nats 414 + raw3）、174 场景/870 图。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.537.0`（4,635,648 字节）。
+- **仍未达到 1.0**：仅单机、单账户 `$G`、memory stream、raw CREATE、官方 async-nats 核心订阅；未验证 `STREAM.UPDATE` 切换 republish、输入 transform 隐式 republish、其他映射函数在 republish 运行期、同一重发布 subject 多流捕获、republish 头在捕获流的再入站处理、republish 目标流 limits/rollup/interest、queue 订阅者、file/mirror/source 运行期、集群/leaf/gateway、typed async-nats、多账户/tier、慢消费者；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍为 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ## v0.536.0 状态更新：JetStream 消费者 ack_policy=none 交付语义（S173）
 
 - **实现**：`js_consumer_next` 新增 `ack_none` 判断，`available_ack_slots` 在 `ack_policy=none` 时为 `usize::MAX`（上游 `max_ack_pending=0` 表示无上限，候选此前按 0 名额导致 pull ack-none 永不交付）；ack-none 交付不写 `pending`，并按上游 `AckNone` 将 `ack_floor_consumer_seq/ack_floor_stream_seq` 推进为本次交付的 consumer/stream 序号（`adflr=dseq/asflr=seq`），`num_pending` 随 `next_seq` 归零、`num_ack_pending`/`num_redelivered` 保持 0；交付消息仍携带 ACK reply subject（上游 `deliverMsg` 对 ack-none 同样设置 `ackReply`）；push 路径 `js_push_deliver` 的 `if !ack_none` 补 `else` 分支推进 ack floor；`CONSUMER.CREATE` 在 `push_bound_at_creation`（创建时 deliver_subject 已有订阅兴趣）插入 consumer 后立即调用 `js_push_deliver`，使先订阅后创建 push consumer 的历史消息立即可交付；`tests/jetstream.rs` 的 KV ordered consumer（ack-none）断言更新为 `ack_floor` 2/5，符合上游交付即推进语义。

@@ -1356,6 +1356,23 @@ struct JsMessage {
     published_at: tokio::time::Instant,
 }
 
+/// A stored message that should be republished to core subscribers and back
+/// through normal stream capture, mirroring upstream RePublish.
+struct JsRepublish {
+    subject: String,
+    headers: Vec<u8>,
+    payload: Vec<u8>,
+}
+
+/// Result of `js_store_message`, including optional republish data computed
+/// while the stream state was available.
+struct JsStoreOutcome {
+    stream: String,
+    seq: u64,
+    stored_subject: String,
+    republish: Option<JsRepublish>,
+}
+
 #[derive(Clone)]
 struct JsStream {
     subjects: Vec<String>,
@@ -14888,7 +14905,7 @@ impl State {
         subject: &str,
         headers: Option<&[u8]>,
         payload: &[u8],
-    ) -> Option<(String, u64, String)> {
+    ) -> Option<JsStoreOutcome> {
         let name = self
             .js_streams
             .iter()
@@ -14902,6 +14919,38 @@ impl State {
         let stream = self.js_streams.get_mut(&name)?;
         let transformed = js_stream_input_subject(&stream.config, subject);
         let subject = transformed.as_deref().unwrap_or(subject);
+        // Upstream assigns mset.tr from cfg.RePublish and checks the transform
+        // against the stored subject after any input subject transform. An
+        // invalid publish subject or a reserved destination suppresses the
+        // republish only; the message is still stored.
+        let republish_config = stream.config.get("republish");
+        let republish_target = republish_config.and_then(|republish| {
+            let source = republish.get("src").and_then(Value::as_str).unwrap_or("");
+            let destination = republish.get("dest").and_then(Value::as_str).unwrap_or("");
+            let target = js_transform_subject(source, destination, subject)?;
+            (is_valid_subject(&target)
+                && !contains_wildcard(&target)
+                && !js_reserved_deliver_subject(&target))
+            .then_some(target)
+        });
+        let republish_headers_only = republish_config
+            .and_then(|republish| republish.get("headers_only"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        // Upstream calls store.LoadLastSeq(subject) before storing, so the
+        // header reports the last still-existing sequence for this exact
+        // subject (0 when none or when the previous message was removed).
+        let republish_last_seq = if republish_target.is_some() {
+            stream
+                .messages
+                .values()
+                .filter(|message| message.subject == subject)
+                .map(|message| message.seq)
+                .max()
+                .unwrap_or(0)
+        } else {
+            0
+        };
         let max_per_subject = stream
             .config
             .get("max_msgs_per_subject")
@@ -14937,7 +14986,12 @@ impl State {
                     .dedup
                     .insert(msg_id.to_owned(), (seq, tokio::time::Instant::now()));
             }
-            return Some((name.clone(), seq, subject.to_owned()));
+            return Some(JsStoreOutcome {
+                stream: name.clone(),
+                seq,
+                stored_subject: subject.to_owned(),
+                republish: None,
+            });
         }
         if allow_rollup {
             let rollup = js_rollup_value(headers);
@@ -15072,8 +15126,92 @@ impl State {
                     .insert(msg_id.to_owned(), (seq, tokio::time::Instant::now()));
             }
         }
-        Some((name, seq, subject.to_owned()))
+        let republish = republish_target.map(|target| {
+            let republish_headers = js_republish_headers(
+                headers,
+                &name,
+                subject,
+                seq,
+                &time,
+                republish_last_seq,
+                payload.len(),
+                republish_headers_only,
+            );
+            JsRepublish {
+                subject: target,
+                headers: republish_headers,
+                payload: if republish_headers_only {
+                    Vec::new()
+                } else {
+                    payload.to_vec()
+                },
+            }
+        });
+        Some(JsStoreOutcome {
+            stream: name,
+            seq,
+            stored_subject: subject.to_owned(),
+            republish,
+        })
     }
+}
+
+/// Build the republish header block exactly like upstream RePublish: the
+/// original headers (when present) are kept and the Nats-* fields are appended
+/// before the final blank line. headers_only adds Nats-Msg-Size and omits the
+/// payload at the call site.
+#[allow(clippy::too_many_arguments)]
+fn js_republish_headers(
+    existing: Option<&[u8]>,
+    stream: &str,
+    subject: &str,
+    seq: u64,
+    time: &str,
+    last_seq: u64,
+    msg_size: usize,
+    headers_only: bool,
+) -> Vec<u8> {
+    let mut headers = Vec::with_capacity(existing.map_or(0, <[u8]>::len) + 128);
+    match existing {
+        Some(existing) => {
+            // Upstream uses hdr[:len(hdr)-2:len(hdr)-2] to drop only the
+            // terminating blank line and then appends the fields.
+            let end = existing.len().saturating_sub(2);
+            headers.extend_from_slice(&existing[..end]);
+        }
+        None => headers.extend_from_slice(b"NATS/1.0\r\n"),
+    }
+    headers.extend_from_slice(
+        format!(
+            "Nats-Stream: {stream}\r\nNats-Subject: {subject}\r\nNats-Sequence: {seq}\r\nNats-Time-Stamp: {time}\r\nNats-Last-Sequence: {last_seq}\r\n"
+        )
+        .as_bytes(),
+    );
+    if headers_only {
+        headers.extend_from_slice(format!("Nats-Msg-Size: {msg_size}\r\n").as_bytes());
+    }
+    headers.extend_from_slice(b"\r\n");
+    headers
+}
+
+/// Republish runs through the same inbound publish path as upstream's internal
+/// JetStream client: core subscribers receive the message and other streams
+/// may capture it. The internal sender uses an id that no real client can
+/// have, so echo filtering never hides the republished message from the
+/// original publisher's own subscriptions.
+fn js_internal_publish_client(shared: &ServerShared) -> Arc<ClientShared> {
+    let (tx, _rx) = mpsc::unbounded_channel();
+    Arc::new(ClientShared::new(
+        u64::MAX,
+        SocketAddr::from(([0, 0, 0, 0], 0)),
+        tx,
+        None,
+        false,
+        0,
+        shared.slow_consumers.clone(),
+        shared.slow_consumer_clients.clone(),
+        shared.stalled_clients.clone(),
+    ))
 }
 
 fn js_header_value<'a>(headers: Option<&'a [u8]>, name: &str) -> Option<&'a str> {
@@ -17183,11 +17321,17 @@ fn publish_client_message(
                 return;
             }
         }
-        if let Some((stream, seq, stored_subject)) = state.js_store_message(
+        if let Some(stored) = state.js_store_message(
             subject,
             js_headers.as_deref(),
             counter_payload.as_deref().unwrap_or(payload),
         ) {
+            let JsStoreOutcome {
+                stream,
+                seq,
+                stored_subject,
+                republish,
+            } = stored;
             state.publish_with_responders(
                 client,
                 subject,
@@ -17198,6 +17342,19 @@ fn publish_client_message(
                 shared.config.no_fast_producer_stall,
                 qsub_choices,
             );
+            if let Some(republish) = republish {
+                let internal = js_internal_publish_client(shared);
+                publish_client_message(
+                    shared,
+                    state,
+                    &internal,
+                    &republish.subject,
+                    None,
+                    Some(&republish.headers),
+                    &republish.payload,
+                    &[],
+                );
+            }
             js_push_new_messages(state, &stream, &stored_subject);
             js_service_pull_waiters_for_stream(state, &stream);
             if let Some(reply) = reply.filter(|value| !value.is_empty()) {

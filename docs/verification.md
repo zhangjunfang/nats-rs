@@ -3,6 +3,14 @@
 验证日期：2026-12-30（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.537.0（JetStream StreamConfig republish 运行期重新发布，S174）
+
+- 代码：`js_store_message` 在输入 subject_transform 后读取 `republish.src/dest` 并调用 `js_transform_subject`；目标需 `is_valid_subject && !contains_wildcard && !js_reserved_deliver_subject` 才重发布；存储前取同 subject 仍存在消息最大 seq 作为 `Nats-Last-Sequence`；`js_republish_headers` 保留原头并追加 Nats-* 字段，`headers_only` 追加 `Nats-Msg-Size` 且 payload 为空；新增 `js_internal_publish_client` 伪内部 `ClientShared` 递归 `publish_client_message`（reply=None）；`js_store_message` 返回 `JsStoreOutcome`。
+- 测试：新增 websocket 官方差分 `republish_runtime_matches_reference_nats_server`（S174，8 组探针：A 基本变换/用户头/精确 subject 上一条序号；B headers_only；C src 不匹配；D 非法发布 subject 抑制；E 保留目标抑制；F 空源默认 `>` + dest 尾部 `>`；G `{{right(1,3)}}` 映射；H 跨流捕获），1 个 normalized event 与官方一致。
+- 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s186-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
+- 结果：库单元 79、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 289、TLS 3、WebSocket 141、main 0；总 **582 passed / 0 failed**；参考差分 **417 passed / 0 failed，1063 normalized events**（official async-nats 414 + raw3，S40–S325、S47–S174）。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.537.0`（4,635,648 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 边界：仅单机、单账户 `$G`、memory stream、raw CREATE、官方 async-nats 核心订阅；未验证 `STREAM.UPDATE` 切换 republish、输入 transform 隐式 republish、其他映射函数在 republish 运行期、同一重发布 subject 多流捕获、republish 头在捕获流的再入站处理、republish 目标流 limits/rollup/interest、queue 订阅者、file/mirror/source 运行期、集群/leaf/gateway、typed async-nats、多账户/tier、慢消费者；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ## v0.536.0（JetStream 消费者 ack_policy=none 交付语义，S173）
 
 - 代码：`js_consumer_next` 对 `ack_policy=none` 不按 `max_ack_pending` 限制可交付名额（`available_ack_slots=usize::MAX`，其余仍按上限计算）、不写入 `pending` 并将 `ack_floor.consumer_seq/stream_seq` 推进到本次交付，交付仍携带 ACK reply；`js_push_deliver` 的 ack-none 分支推进 ack floor；`CONSUMER.CREATE` 在已有 deliver_subject 订阅兴趣（`push_bound_at_creation`）时立即触发 `js_push_deliver`；`tests/jetstream.rs` 的 KV ordered consumer ack_floor 断言更新为 2/5。
