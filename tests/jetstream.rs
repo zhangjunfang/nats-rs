@@ -1715,7 +1715,10 @@ async fn kv_ordered_consumers_support_keys_watch_and_history() {
     assert_eq!(info["delivered"]["stream_seq"], 5);
     assert_eq!(info["num_ack_pending"], 0);
     assert_eq!(info["num_pending"], 0);
-    assert_eq!(info["ack_floor"]["consumer_seq"], 0);
+    // Ack-none consumers advance the ack floor with each delivery in
+    // nats-server (adflr=dseq, asflr=seq).
+    assert_eq!(info["ack_floor"]["consumer_seq"], 2);
+    assert_eq!(info["ack_floor"]["stream_seq"], 5);
 
     let history_config = json!({
         "stream_name": "KV_CFG",

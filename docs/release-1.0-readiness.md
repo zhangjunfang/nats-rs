@@ -1,9 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-30（Asia/Shanghai）
-评估基线：`nats-rs v0.535.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.536.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
 
+## v0.536.0 状态更新：JetStream 消费者 ack_policy=none 交付语义（S173）
+
+- **实现**：`js_consumer_next` 新增 `ack_none` 判断，`available_ack_slots` 在 `ack_policy=none` 时为 `usize::MAX`（上游 `max_ack_pending=0` 表示无上限，候选此前按 0 名额导致 pull ack-none 永不交付）；ack-none 交付不写 `pending`，并按上游 `AckNone` 将 `ack_floor_consumer_seq/ack_floor_stream_seq` 推进为本次交付的 consumer/stream 序号（`adflr=dseq/asflr=seq`），`num_pending` 随 `next_seq` 归零、`num_ack_pending`/`num_redelivered` 保持 0；交付消息仍携带 ACK reply subject（上游 `deliverMsg` 对 ack-none 同样设置 `ackReply`）；push 路径 `js_push_deliver` 的 `if !ack_none` 补 `else` 分支推进 ack floor；`CONSUMER.CREATE` 在 `push_bound_at_creation`（创建时 deliver_subject 已有订阅兴趣）插入 consumer 后立即调用 `js_push_deliver`，使先订阅后创建 push consumer 的历史消息立即可交付；`tests/jetstream.rs` 的 KV ordered consumer（ack-none）断言更新为 `ack_floor` 2/5，符合上游交付即推进语义。
+- **验证**：新增 websocket 官方差分 `ack_none_pull_and_push_consumer_delivery_matches_reference_nats_server`（S173：pull ack-none 的 raw CREATE + `MSG.NEXT batch=2 no_wait` 两条交付/reply + INFO delivered/ack_floor/num_pending/num_ack_pending/num_redelivered + 再次空拉取 404 + 追加消息交付；push ack-none 的先行订阅 + 创建后立即交付两条 + INFO + 追加交付），1 event 与官方一致。lib 79、WebSocket 140、总 Rust 581、参考差分 416/1062（official async-nats 413 + raw3）、173 场景/865 图。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.536.0`（4,626,944 字节）。
+- **仍未达到 1.0**：仅单机、单账户 `$G`、memory stream、raw CREATE、durable pull/push consumer、`ack_policy=none`、`deliver_policy=all`、缺省 `max_ack_pending`（无上限）；未验证 ack-none 显式 `max_ack_pending` 配置、pull 等待（无 no_wait）与 ack-none、`+NXT` 等 ACK 控制帧在 ack-none 下的行为、deliver_policy 其他取值、filter、ephemeral/queue、复制/集群/leaf/gateway、file 存储、typed async-nats、多账户/tier、慢消费者；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍为 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ## v0.535.0 状态更新：JetStream StreamConfig subject_transform 运行期输入变换（S172）
 
 - **实现**：新增 `js_fnv32a`、`js_transform_subject`、`js_transform_tokenized_subject`、`js_stream_input_subject`；`JsMappingFunction` 恢复 `int_arg`/`string_arg`；`js_store_message` 在按原始 subject 找到流后应用输入变换并返回 `(stream, seq, stored_subject)`，存储/interest/rollup/max_per_subject/推送信号/`MSG.GET`/消费者交付使用变换后 subject，核心订阅仍为原始 subject（`publish_with_responders`）；变换引擎复刻 `TransformTokenizedSubject`（NoTransform/`>` 断点与分隔、`$N`/`{{wildcard(i)}}`、partition FNV-1a 32-bit、splitFromLeft/Right、sliceFromLeft/Right、split、left/right、random、fwc 尾部保留）；修正 `splitFromRight`/`sliceFromRight` 词首大小写位置（r 索引 9）。

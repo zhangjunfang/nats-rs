@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.536.0] - 2026-12-31
+
+- **JetStream 消费者 ack_policy=none 交付语义（S173）**：`js_consumer_next` 新增 `ack_none`，`ack_policy=none` 时可用名额为 `usize::MAX`（修复 `max_ack_pending=0/缺省` 被当作 0 名额导致 pull consumer 永不交付）、不写 `pending` 并推进 `ack_floor.consumer_seq/stream_seq`（上游 `adflr=dseq/asflr=seq`）、保留 ACK reply；`js_push_deliver` 的 ack-none 分支推进 ack floor；`CONSUMER.CREATE` 在 `push_bound_at_creation`（已有 deliver_subject 订阅兴趣）时立即调用 `js_push_deliver`；`tests/jetstream.rs` KV ordered consumer ack_floor 断言更新为 2/5。
+- **验证**：新增 websocket 官方差分 `ack_none_pull_and_push_consumer_delivery_matches_reference_nats_server`：pull ack-none 两条交付/reply/INFO delivered+ack_floor+num_pending+num_ack_pending+num_redelivered/再次空拉取 404/追加交付；push ack-none 先订阅后创建立即交付/INFO/追加交付；1 个 normalized event 与官方 nats-server v2.15.4 一致。
+- **本机构建**：原生 Windows（无 WSL/Kiri）fmt/clippy/release 通过，release 二进制 `nats-rs 0.536.0`（4,626,944 字节）；干净全量证据 `artifacts/verification/v0.536.0/native-windows/`。
+- **边界**：仅单机、单账户 `$G`、memory stream、raw CREATE、durable pull/push consumer、`ack_policy=none`、`deliver_policy=all`、缺省 `max_ack_pending`；未验证 ack-none 显式 `max_ack_pending` 配置、pull 等待（无 no_wait）与 ack-none、`+NXT` 等 ACK 控制帧在 ack-none 下的行为、deliver_policy 其他取值、filter、ephemeral/queue、复制/集群/leaf/gateway、file 存储、typed async-nats、多账户/tier、慢消费者；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ## [0.535.0] - 2026-12-31
 
 - **JetStream StreamConfig subject_transform 运行期输入变换（S172）**：新增 `js_fnv32a`（FNV-1a 32-bit）、`js_transform_subject`（不变量/字面量/subset 匹配）、`js_transform_tokenized_subject`（复刻 TransformTokenizedSubject：NoTransform 与 `>` 断点/token 间 `.`、`$N` 与 `{{wildcard(i)}}`、partition FNV-1a 哈希与简写 key、splitFromLeft/Right、sliceFromLeft/Right、split、left/right、random、fwc 尾部保留）与 `js_stream_input_subject`；`JsMappingFunction` 增加 `int_arg`/`string_arg` 供运行期；`js_store_message` 在按原始 subject 找到流后应用变换并返回 `(stream, seq, stored_subject)`，存储/interest/rollup/max_per_subject/推送信号/`MSG.GET`/消费者交付使用变换后 subject，核心订阅仍为原始 subject；`js_push_new_messages` 使用 stored_subject；修正 `splitFromRight`/`sliceFromRight` 词首大小写位置（`r` 索引 9）。

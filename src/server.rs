@@ -10793,7 +10793,16 @@ fn js_consumer_next(
         .take(batch)
         .filter_map(|(_, stream_seq)| stream.messages.get(&stream_seq).cloned())
         .collect();
-    let available_ack_slots = max_ack_pending.saturating_sub(active_pending);
+    let ack_none = consumer_snapshot
+        .config
+        .get("ack_policy")
+        .and_then(Value::as_str)
+        == Some("none");
+    let available_ack_slots = if ack_none {
+        usize::MAX
+    } else {
+        max_ack_pending.saturating_sub(active_pending)
+    };
     let remaining = batch
         .saturating_sub(redelivery_messages.len())
         .min(available_ack_slots);
@@ -10935,18 +10944,23 @@ fn js_consumer_next(
         consumer.last_active = Some(js_now());
         consumer.inactive_since = tokio::time::Instant::now();
         let consumer_seq = consumer.delivered_consumer_seq;
-        consumer.pending.insert(
-            message.seq,
-            JsPending {
-                consumer_seq,
-                first_consumer_seq: consumer_seq,
-                deliveries: 1,
-                delivered_at: now,
-                redeliver_at: None,
-                exhausted: false,
-                store_pending: true,
-            },
-        );
+        if ack_none {
+            consumer.ack_floor_consumer_seq = consumer_seq;
+            consumer.ack_floor_stream_seq = message.seq;
+        } else {
+            consumer.pending.insert(
+                message.seq,
+                JsPending {
+                    consumer_seq,
+                    first_consumer_seq: consumer_seq,
+                    deliveries: 1,
+                    delivered_at: now,
+                    redeliver_at: None,
+                    exhausted: false,
+                    store_pending: true,
+                },
+            );
+        }
         deliveries.push((message.subject, headers, ack_subject, data));
     }
     let delivered_count = deliveries.len();
@@ -12412,6 +12426,9 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
                     store_pending: true,
                 },
             );
+        } else {
+            consumer.ack_floor_consumer_seq = consumer_seq;
+            consumer.ack_floor_stream_seq = message.seq;
         }
         let pending_token = total_messages.saturating_sub(index + 1);
         let ack_subject = ack_reply_subject(
@@ -14591,7 +14608,10 @@ fn handle_js_api(
             rate_burst: initial_rate_burst,
         };
         let response = js_consumer_json(stream, stream_name, &consumer, "consumer_create_response");
-        stream.consumers.insert(consumer_name, consumer);
+        stream.consumers.insert(consumer_name.clone(), consumer);
+        if push_bound_at_creation {
+            js_push_deliver(state, stream_name, &consumer_name);
+        }
         return Some(response.to_string().into_bytes());
     }
     if let Some(consumer_rest) = rest.strip_prefix("CONSUMER.RESET.") {

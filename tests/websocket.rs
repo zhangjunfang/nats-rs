@@ -34852,6 +34852,354 @@ async fn input_subject_transform_runtime_matches_reference_nats_server() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+async fn s173_consumer_info(client: &async_nats::Client, stream: &str, consumer: &str) -> Value {
+    let response = client
+        .request(
+            format!("$JS.API.CONSUMER.INFO.{stream}.{consumer}"),
+            Bytes::new(),
+        )
+        .await
+        .expect("official async-nats S173 consumer info");
+    let value: Value = serde_json::from_slice(&response.payload).unwrap_or(Value::Null);
+    json!({
+        "type": value["type"],
+        "error_present": value.get("error").is_some(),
+        "delivered": {
+            "consumer_seq": value["delivered"]["consumer_seq"],
+            "stream_seq": value["delivered"]["stream_seq"],
+        },
+        "ack_floor": {
+            "consumer_seq": value["ack_floor"]["consumer_seq"],
+            "stream_seq": value["ack_floor"]["stream_seq"],
+        },
+        "num_pending": value["num_pending"],
+        "num_ack_pending": value["num_ack_pending"],
+        "num_redelivered": value["num_redelivered"],
+        "num_waiting": value["num_waiting"],
+        "ack_policy": value["config"]["ack_policy"],
+        "max_ack_pending_present": value["config"].get("max_ack_pending").is_some(),
+        "max_ack_pending": value["config"]["max_ack_pending"],
+    })
+}
+
+async fn s173_consumer_create(
+    client: &async_nats::Client,
+    stream: &str,
+    name: &str,
+    config: Value,
+) -> Value {
+    let payload = json!({"stream_name": stream, "config": config}).to_string();
+    let response = client
+        .request(
+            format!("$JS.API.CONSUMER.CREATE.{stream}.{name}"),
+            Bytes::from(payload),
+        )
+        .await
+        .expect("official async-nats S173 consumer create");
+    let value: Value = serde_json::from_slice(&response.payload).unwrap_or(Value::Null);
+    json!({
+        "type": value["type"],
+        "error_present": value.get("error").is_some(),
+        "error": value["error"],
+    })
+}
+
+async fn s173_pull_messages(
+    client: &async_nats::Client,
+    stream: &str,
+    consumer: &str,
+    batch: u64,
+) -> Vec<Value> {
+    let inbox = client.new_inbox();
+    let mut reply_sub = client
+        .subscribe(inbox.clone())
+        .await
+        .expect("official async-nats S173 pull reply subscriber");
+    client
+        .flush()
+        .await
+        .expect("official async-nats S173 pull flush");
+    client
+        .publish_with_reply(
+            format!("$JS.API.CONSUMER.MSG.NEXT.{stream}.{consumer}"),
+            inbox,
+            Bytes::from(format!(r#"{{"batch":{batch},"no_wait":true}}"#)),
+        )
+        .await
+        .expect("official async-nats S173 pull request");
+    client
+        .flush()
+        .await
+        .expect("official async-nats S173 pull request flush");
+    let mut messages = Vec::new();
+    for _ in 0..batch {
+        match tokio::time::timeout(Duration::from_millis(800), reply_sub.next()).await {
+            Ok(Some(message)) => {
+                let status = message.status.as_ref().map(|status| status.to_string());
+                let terminal = status.is_some();
+                messages.push(json!({
+                    "subject": if terminal {
+                        Value::Null
+                    } else {
+                        Value::String(message.subject.to_string())
+                    },
+                    "payload": String::from_utf8_lossy(&message.payload).to_string(),
+                    "reply_present": message.reply.is_some(),
+                    "status": status,
+                }));
+                if terminal {
+                    break;
+                }
+            }
+            _ => break,
+        }
+    }
+    let _ = reply_sub.unsubscribe().await;
+    let _ = client.flush().await;
+    messages
+}
+
+async fn s173_ack_none_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let _ = monitor_port;
+    let client = async_nats::ConnectOptions::new()
+        .name("s173-ack-none")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S173 client connects");
+    let _ = s167_raw_request(
+        &client,
+        "$JS.API.STREAM.CREATE.S173A",
+        br#"{"name":"S173A","subjects":["s173a.>"],"storage":"memory"}"#,
+    )
+    .await;
+    for (subject, payload) in [("s173a.one", "p1"), ("s173a.two", "p2")] {
+        let _ = client
+            .request(subject, Bytes::from_static(payload.as_bytes()))
+            .await
+            .expect("official async-nats S173 publish");
+    }
+    let pull_create = s173_consumer_create(
+        &client,
+        "S173A",
+        "C173A",
+        json!({
+            "durable_name": "C173A",
+            "deliver_policy": "all",
+            "ack_policy": "none"
+        }),
+    )
+    .await;
+    let mut event = serde_json::Map::new();
+    event.insert("pull_create".to_owned(), pull_create);
+    event.insert(
+        "pull_info_before".to_owned(),
+        s173_consumer_info(&client, "S173A", "C173A").await,
+    );
+    event.insert(
+        "pull_batch2".to_owned(),
+        json!(s173_pull_messages(&client, "S173A", "C173A", 2).await),
+    );
+    event.insert(
+        "pull_info_after2".to_owned(),
+        s173_consumer_info(&client, "S173A", "C173A").await,
+    );
+    event.insert(
+        "pull_empty".to_owned(),
+        json!(s173_pull_messages(&client, "S173A", "C173A", 1).await),
+    );
+    event.insert(
+        "pull_info_after_empty".to_owned(),
+        s173_consumer_info(&client, "S173A", "C173A").await,
+    );
+    let _ = client
+        .request("s173a.three", Bytes::from_static(b"p3"))
+        .await
+        .expect("official async-nats S173 publish third");
+    event.insert(
+        "pull_info_before3".to_owned(),
+        s173_consumer_info(&client, "S173A", "C173A").await,
+    );
+    event.insert(
+        "pull_batch1_third".to_owned(),
+        json!(s173_pull_messages(&client, "S173A", "C173A", 1).await),
+    );
+    event.insert(
+        "pull_info_after3".to_owned(),
+        s173_consumer_info(&client, "S173A", "C173A").await,
+    );
+
+    let _ = s167_raw_request(
+        &client,
+        "$JS.API.STREAM.CREATE.S173B",
+        br#"{"name":"S173B","subjects":["s173b.>"],"storage":"memory"}"#,
+    )
+    .await;
+    for (subject, payload) in [("s173b.one", "q1"), ("s173b.two", "q2")] {
+        let _ = client
+            .request(subject, Bytes::from_static(payload.as_bytes()))
+            .await
+            .expect("official async-nats S173 push publish");
+    }
+    let mut push_sub = client
+        .subscribe("s173deliver".to_owned())
+        .await
+        .expect("official async-nats S173 push subscriber");
+    client
+        .flush()
+        .await
+        .expect("official async-nats S173 push flush");
+    let push_create = s173_consumer_create(
+        &client,
+        "S173B",
+        "C173B",
+        json!({
+            "durable_name": "C173B",
+            "deliver_subject": "s173deliver",
+            "deliver_policy": "all",
+            "ack_policy": "none"
+        }),
+    )
+    .await;
+    event.insert("push_create".to_owned(), push_create);
+    let mut push_messages = Vec::new();
+    for _ in 0..2 {
+        match tokio::time::timeout(Duration::from_secs(2), push_sub.next()).await {
+            Ok(Some(message)) => push_messages.push(json!({
+                "subject": message.subject.to_string(),
+                "payload": String::from_utf8_lossy(&message.payload).to_string(),
+                "reply_present": message.reply.is_some(),
+                "status": message.status.as_ref().map(|status| status.to_string()),
+            })),
+            _ => break,
+        }
+    }
+    event.insert("push_messages".to_owned(), json!(push_messages));
+    event.insert(
+        "push_info_after".to_owned(),
+        s173_consumer_info(&client, "S173B", "C173B").await,
+    );
+    let _ = client
+        .request("s173b.three", Bytes::from_static(b"q3"))
+        .await
+        .expect("official async-nats S173 push publish third");
+    let mut push_third = Value::Null;
+    if let Ok(Some(message)) = tokio::time::timeout(Duration::from_secs(2), push_sub.next()).await {
+        push_third = json!({
+            "subject": message.subject.to_string(),
+            "payload": String::from_utf8_lossy(&message.payload).to_string(),
+            "reply_present": message.reply.is_some(),
+            "status": message.status.as_ref().map(|status| status.to_string()),
+        });
+    }
+    event.insert("push_third".to_owned(), push_third);
+    event.insert(
+        "push_info_after3".to_owned(),
+        s173_consumer_info(&client, "S173B", "C173B").await,
+    );
+    let _ = push_sub.unsubscribe().await;
+    let _ = client.flush().await;
+    vec![Value::Object(event)]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ack_none_pull_and_push_consumer_delivery_matches_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-ack-none-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S173 ack none server");
+    let candidate_events = s173_ack_none_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    assert_eq!(candidate_events.len(), 1, "S173 event count");
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S173");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events = s173_ack_none_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        if let (Some(candidate_event), Some(reference_event)) = (
+            candidate_events.first().and_then(Value::as_object),
+            reference_events.first().and_then(Value::as_object),
+        ) {
+            for (key, candidate_value) in candidate_event {
+                let reference_value = reference_event.get(key);
+                if Some(candidate_value) != reference_value {
+                    eprintln!(
+                        "S173 DIFF {key}: reference={}",
+                        reference_value.unwrap_or(&Value::Null)
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate ack-none consumer delivery differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S173 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s80_slow_consumer_log_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let mut events = Vec::new();
     let slow_stream = s68_slow_client(tcp_port, "s80-slow").await;

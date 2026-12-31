@@ -3,6 +3,14 @@
 验证日期：2026-12-30（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.536.0（JetStream 消费者 ack_policy=none 交付语义，S173）
+
+- 代码：`js_consumer_next` 对 `ack_policy=none` 不按 `max_ack_pending` 限制可交付名额（`available_ack_slots=usize::MAX`，其余仍按上限计算）、不写入 `pending` 并将 `ack_floor.consumer_seq/stream_seq` 推进到本次交付，交付仍携带 ACK reply；`js_push_deliver` 的 ack-none 分支推进 ack floor；`CONSUMER.CREATE` 在已有 deliver_subject 订阅兴趣（`push_bound_at_creation`）时立即触发 `js_push_deliver`；`tests/jetstream.rs` 的 KV ordered consumer ack_floor 断言更新为 2/5。
+- 测试：新增 websocket 官方差分 `ack_none_pull_and_push_consumer_delivery_matches_reference_nats_server`（S173：pull ack-none 交付/reply/INFO delivered+ack_floor+num_pending+num_ack_pending+num_redelivered/404 空拉取/追加消息交付；push ack-none 先订阅后创建立即交付/INFO/追加交付），1 个 normalized event 与官方一致。
+- 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s185-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
+- 结果：库单元 79、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 140、main 0；总 **581 passed / 0 failed**；参考差分 **416 passed / 0 failed，1062 normalized events**（official async-nats 413 + raw3，S40–S325、S47–S173）。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.536.0`（4,626,944 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 边界：仅单机、单账户 `$G`、memory stream、raw CREATE、durable pull/push consumer、`ack_policy=none`、`deliver_policy=all`、缺省 `max_ack_pending`；未验证 ack-none 显式 `max_ack_pending` 配置、pull 等待（无 no_wait）与 ack-none、`+NXT` 等 ACK 控制帧、deliver_policy 其他取值、filter、ephemeral/queue、复制/集群/leaf/gateway、file 存储、typed async-nats、多账户/tier、慢消费者；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ## v0.535.0（JetStream StreamConfig subject_transform 运行期输入变换，S172）
 
 - 代码：新增 `js_fnv32a`、`js_transform_subject`、`js_transform_tokenized_subject`、`js_stream_input_subject`；`JsMappingFunction` 恢复 `int_arg`/`string_arg`；`js_store_message` 在流匹配后应用输入变换并返回 `(stream, seq, stored_subject)`，存储/interest/rollup/推送信号/`MSG.GET`/消费者交付使用变换后 subject，核心订阅使用原始 subject；修正 `splitFromRight`/`sliceFromRight` 词首大小写位置。
