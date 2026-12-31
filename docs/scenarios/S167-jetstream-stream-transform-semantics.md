@@ -154,7 +154,7 @@ sequenceDiagram
   - `republish_src_fwc_dest_no_fwc`（S167P：`{"src":"s167p.>","dest":"out"}`）→ **500/10052** `stream configuration for republish with transform from 's167p.>' to 'out' not valid`。
 - **5 个 `STREAM.INFO` 投影**（S167A–S167E）验证 transform/republish 存在性、src/dest 值与归一化结果。
 - **1 个 normalized event** 与官方 nats-server v2.15.4 全部一致。
-- **托管CI核验**：待补（提交后回填 run ID）。
+- **托管CI核验**：v0.530.0 原生 Windows `main` run 52896643917、标签 `v0.530.0` run 52896651082 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S167 及全部 574 项测试。
 
 ## 8. 边界
 
