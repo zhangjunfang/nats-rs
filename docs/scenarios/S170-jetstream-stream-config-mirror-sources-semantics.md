@@ -147,7 +147,7 @@ sequenceDiagram
   - `source_consumer_bad_name`（S170AF）、`source_consumer_bad_deliver`（S170AG）、`source_consumer_with_filter`（S170AH）、`source_consumer_with_opt_start`（S170AI）→ 400/10215；`source_consumer_duplicate`（S170AJ）→ 400/10216；`source_with_schedules`（S170AK）→ 400/10187。
 - **8 个 `STREAM.INFO` 投影**（S170A–S170H）验证 mirror/sources 内容与 `duplicate_window` 省略（mirror/sources 流不补默认）。
 - **1 个 normalized event** 与官方 nats-server v2.15.4 全部一致。
-- **托管CI核验**：待补（提交后回填 run ID）。
+- **托管CI核验**：v0.533.0 原生 Windows `main` run 52913153477、标签 `v0.533.0` run 52913161837 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S170 及全部 578 项测试。
 
 ## 8. 边界
 
