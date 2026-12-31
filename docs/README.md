@@ -190,6 +190,7 @@
 | S155 | JetStream STREAM.CREATE 请求顶层解码与 name 校验 | [S155](scenarios/S155-jetstream-stream-create-request-decode.md) |
 | S166 | JetStream StreamConfig subject_transform 与 republish 嵌套解码 | [S166](scenarios/S166-jetstream-stream-config-transform-and-republish.md) | v0.529.0 业务子集；17 个 raw STREAM.CREATE（6 成功 + 11 错误）+ 6 个 STREAM.INFO 投影；transform/republish 类型与严格嵌套未知键、null/缺失字段投影归一化；映射语义边界 |
 | S167 | JetStream StreamConfig subject_transform 与 republish 语义校验 | [S167](scenarios/S167-jetstream-stream-transform-semantics.md) | v0.530.0 业务子集；16 个 raw STREAM.CREATE（5 成功 + 11 错误）+ 5 个 STREAM.INFO 投影；transform 10155/10156、republish 空 src→">"/pedantic 10157/隐式变换/循环 10052/transform 非法 10052；映射函数 token 完整校验边界 |
+| S168 | JetStream StreamConfig subject_transform 映射函数与 ValidateMapping 完整校验 | [S168](scenarios/S168-jetstream-stream-transform-mapping-functions.md) | v0.531.0 业务子集；26 个 raw STREAM.CREATE（12 成功 + 14 错误）+ 6 个 STREAM.INFO 投影；映射函数 token/$N/参数/索引越界/无通配符函数限制与 strict 边界 |
 | S165 | JetStream StreamConfig placement 解码与 preferred 限制 | [S165](scenarios/S165-jetstream-stream-config-placement-decoding.md) | v0.528.0 业务子集；20 个 raw STREAM.CREATE（8 成功 + 12 错误）+ 8 个 STREAM.INFO 投影；placement cluster/tags/preferred 类型与严格嵌套未知键、零点/空数组归一化、preferred 500/10052 |
 | S164 | JetStream Stream 特性约束矩阵与检查顺序 | [S164](scenarios/S164-jetstream-stream-config-feature-constraints.md) | v0.527.0 业务子集；21 个 raw STREAM.CREATE（5 成功 + 16 错误）+ 5 个 STREAM.INFO 投影；sealed/mirror_direct/rollup-deny_purge/counter/discard_new_per_subject/schedules/async persist 及组合首错顺序 |
 | S163 | JetStream Stream 版本元数据与所需 API level 归一化 | [S163](scenarios/S163-jetstream-stream-versioning-metadata-required-level.md) | v0.526.0 业务子集；12 个 raw STREAM.CREATE 成功 + 12 个 STREAM.INFO 投影；_nats.level=5、_nats.ver=2.15.4、_nats.req.level 0/1/2/4（TTL、counter/atomic/schedules/async persist、batched）与伪造元数据覆盖 |
@@ -215,7 +216,7 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 
 ## 当前版本
 
-- Rust 包/标签：`v0.530.0`
+- Rust 包/标签：`v0.531.0`
 - 行为目标：`nats-server v2.15.4`
 - 上游提交：`0045630c9d65e23d6173642b071d4c5d78d0de87`
 - INFO 中 `version` 字段：`2.15.4`，表示该协议兼容目标；Rust 产物版本由 `nats-rs --version` 报告。
@@ -261,7 +262,8 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 - 托管CI核验：v0.528.0 原生 Windows `main` run 52885364974、标签 `v0.528.0` run 52885371294 均成功（无 WSL/Kiri）。
 - 托管CI核验：v0.529.0 原生 Windows `main` run 52891366027、标签 `v0.529.0` run 52891375011 均成功（无 WSL/Kiri）。
 - 托管CI核验：v0.530.0 原生 Windows `main` run 52896643917、标签 `v0.530.0` run 52896651082 均成功（无 WSL/Kiri）。
-- 当前增量 v0.530.0（S167）：补齐 JetStream StreamConfig subject_transform 与 republish 语义校验：transform 源非法 400/10155、目标非法 400/10156 mapping destination invalid transform、NewSubjectTransform 精简规则 10156 invalid subject；republish 空 src 非 pedantic→">"、pedantic 10157、隐式变换 pedantic 10157 或替换 src/dest、与 subjects 循环 500/10052、republish transform 非法 500/10052；官方 16 个 raw STREAM.CREATE（5 成功 + 11 错误）+ 5 个 STREAM.INFO 与官方一致；映射函数 token/占位符完整校验未实现，边界见 S167 场景文档；release 二进制 4,532,224 字节。
+- 当前增量 v0.531.0（S168）：补齐 JetStream StreamConfig subject_transform 映射函数与 ValidateMapping/NewSubjectTransform 完整配置校验：transform 10156 精确错误（unknown function/function is not available in this context/not enough arguments/too many arguments/invalid argument/wildcard index out of range (in token: [n])/invalid transform in token）、$N 旧式占位、account-hash 函数拒绝、词首大小写规则；republish 同校验统一 500/10052；映射函数与 $N 原样投影 STREAM.INFO；官方 26 个 raw STREAM.CREATE（12 成功 + 14 错误）+ 6 个 STREAM.INFO 与官方一致；消息实际变换/转发、strict import 等边界见 S168 场景文档；release 二进制 4,542,464 字节。
+- 上一增量 v0.530.0（S167）：补齐 JetStream StreamConfig subject_transform 与 republish 语义校验：transform 源非法 400/10155、目标非法 400/10156 mapping destination invalid transform、NewSubjectTransform 精简规则 10156 invalid subject；republish 空 src 非 pedantic→">"、pedantic 10157、隐式变换 pedantic 10157 或替换 src/dest、与 subjects 循环 500/10052、republish transform 非法 500/10052；官方 16 个 raw STREAM.CREATE（5 成功 + 11 错误）+ 5 个 STREAM.INFO 与官方一致；映射函数 token/占位符完整校验未实现，边界见 S167 场景文档；release 二进制 4,532,224 字节。
 - 上一增量 v0.529.0（S166）：补齐 JetStream StreamConfig subject_transform 与 republish 嵌套解码：transform 非对象/字段类型、republish 非对象/src/dest/headers_only 类型、strict 嵌套未知键的 Go 400/10025 文案；transform/republish null → INFO 省略；transform src/dest 缺失/null → 空串；republish dest 缺失/null → 空串、src/headers_only null 删除；官方 17 个 raw STREAM.CREATE（6 成功 + 11 错误）+ 6 个 STREAM.INFO 与官方一致；映射/循环语义边界见 S166 场景文档；release 二进制 4,527,104 字节。
 - 上一增量 v0.528.0（S165）：补齐 JetStream StreamConfig placement 解码与 preferred 限制：placement 非对象 → 400/10025 server.Placement；cluster/preferred 非 string、tags 非 []string、元素非 string 的 Go 文案；strict 嵌套未知键 → json: unknown field；tags null 元素→空串；{}、空串、null、tags:null → INFO 省略；tags:[] 保留 placement {}；preferred 非空 → 500/10052 preferred server not permitted in placement；官方 20 个 raw STREAM.CREATE（8 成功 + 12 错误）+ 8 个 STREAM.INFO 与官方一致；release 二进制 4,520,448 字节；边界见 S165 场景文档。
 - 上一增量 v0.527.0（S164）：补齐 JetStream Stream 特性约束矩阵与检查顺序：sealed/mirror_direct 前置检查（500/10052）；deny_purge&&allow_rollup_hdrs、counter 4 项、discard_new_per_subject 2 项、marker/schedules、async persist 3 项文案；修正 counter 在 discard_new_per 前、schedules 在 persist async 前、sealed/mirror_direct 在 checkStreamCfg 前；5 个成功流 INFO 投影验证 schedules/marker 自动归一化；官方 21 个 raw STREAM.CREATE（5 成功 + 16 错误）+ 5 个 INFO 与官方一致；release 二进制 4,515,840 字节；边界见 S164 场景文档。

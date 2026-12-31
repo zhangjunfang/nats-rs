@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.530.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.531.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -198,6 +198,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 | S145 消费者 deliver 通配符与 ack/replay policy 枚举 | 上游 `subjectIsLiteral`：整 token `*`/`>` → `NewJSConsumerDeliverToWildcardsError` 400/10079，先于 `IsValidSubject`/保留前缀 10112 与循环 10081；`AckPolicy.UnmarshalJSON` 只接受 none/all/explicit/flow_control、`ReplayPolicy.UnmarshalJSON` 只接受 instant/original，否则 API `JSInvalidJSONError` 400/10025 `invalid JSON: can not unmarshal "<raw>"` | `js_parse_consumer_config_with_limits` 顶部校验 ack/replay 枚举，非法 → 400/10025 + Go %q 文案；push 分支在 10112/10081 前 `contains_wildcard(deliver_subject)` → 400/10079 |
 | S146 消费者 deliver_policy/priority_policy 枚举解码 | 上游 `DeliverPolicy.UnmarshalJSON`（all/last/new/by_start_sequence/by_start_time/last_per_subject/undefined→all，非法 `can not unmarshal %q`）与 `PriorityPolicy.UnmarshalJSON`（none/overflow/pinned_client/prioritized，非法 `unknown priority policy: %v`）均在 API JSON 解码阶段拒绝 → 400/10025 `invalid JSON: ...` | `js_parse_consumer_config_with_limits` 在 config 解析后按同样枚举校验，非法 → 400/10025（Go 文案）；`undefined` 规范化为 `all`；priority 非法输出 `invalid JSON: unknown priority policy: <raw>` |
 | S147 消费者 ack_wait 负值 | 上游 `setConsumerConfigDefaults`：`AckWait == 0 && (explicit/all)` → 30s，BackOff 非空 → `Backoff[0]`；负数不被覆盖；`checkConsumerCfg` 在 BackOff 负值 10184 后检查 `AckWait < 0` → 400/10183 `consumer ack wait needs to be positive` | `js_parse_consumer_config_with_limits`：`ack_wait_zero` 仅缺失/0；负值保留；在 10184 后检查 `ack_wait < 0` → 400/10183 |
+| S168 StreamConfig subject_transform 映射函数与 ValidateMapping 完整校验 | 上游 ValidateMapping（token 循环：空/after >、account 函数、未知函数、空白、10 个函数正则）与 NewSubjectTransform 非严格（subjectInfo、indexPlaceHolders、$N/{{wildcard|partition|split|splitFromLeft|splitFromRight|sliceFromLeft|sliceFromRight|left|right|random}}、参数/索引、无通配符源仅 random/partition） | 新增 js_subject_info/js_mapping_function_token/js_mapping_function_args/js_mapping_args/js_mapping_parse/js_is_account_mapping_function/js_mapping_known_function/js_validate_mapping/js_new_subject_transform_error；transform 10156 精确错误、republish 10052；新增 lib 单测；官方 S168 26+6 探针一致 |
 | S167 StreamConfig subject_transform 与 republish 语义校验 | transform 源/目标 `IsValidSubject`、`ValidateMapping`/`NewSubjectTransform`、republish 空 src→">"、pedantic、隐式变换、与 stream subjects 循环、`NewSubjectTransform`；10155/10156/10157/10052 文案 | `js_new_subject_transform_valid` 与 `js_parse_create` 末尾语义校验；归一化 src/dest 写回及 STREAM.INFO 投影 |
 | S166 StreamConfig subject_transform 与 republish 嵌套解码 | 上游 SubjectTransformConfig src/dest string、RePublish src/dest string/headers_only bool：非对象 server.SubjectTransformConfig/server.RePublish，字段类型路径，strict 嵌套未知键，null 指针省略，缺失字段序列化 | `js_validate_stream_create_config_fields` 新增类型校验与缺失字段归一化；`js_stream_create_unknown_field` 扩展嵌套键；末尾删除 null | 新增 `stream_config_transform_and_republish_decoding_matches_reference_nats_server`；官方 17 个 raw STREAM.CREATE（6 成功 + 11 错误）+ 6 个 STREAM.INFO；1 event 一致 |
 | S165 StreamConfig placement 解码与 preferred 限制 | 上游 Placement cluster string/tags []string/preferred string：非对象 server.Placement、字段类型路径、元素 StreamConfigRequest.placement.tags.<index>；strict 嵌套未知键；空零结构体 nil、tags:[] 保留 {}、preferred 非空 500/10052 | `js_validate_stream_create_config_fields` 新增 placement 校验与 null 元素→""；`js_stream_create_unknown_field` 扩展嵌套键；末尾归一化与 preferred 检查 | 新增 `stream_config_placement_decoding_matches_reference_nats_server`；官方 20 个 raw STREAM.CREATE（8 成功 + 12 错误）+ 8 个 STREAM.INFO；1 event 一致 |
@@ -1032,6 +1033,14 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 
 
 
+### S168
+
+- 上游：`ValidateMapping`（`sublist.go`）：dest 为空返回 nil；token 循环对空 token/处于 `>` 之后返回 `mappingDestinationErr{t, ErrInvalidMappingDestinationSubject}`；`isMappingFunctionToken`（长度>4 且 `{{...}}`）时 account 函数 `ErrMappingFunctionNotAvailable`，不匹配 10 个正则 `ErrUnknownMappingDestinationFunction`，否则 continue；普通 token `>` 置 sfwc、含 `\t\n\f\r ` 返回 ErrInvalidMappingDestinationSubject；最后 `NewSubjectTransform(src,dest)`。`NewSubjectTransform` 非严格（`subject_transform.go`）：dest 空→nil；src 空→`>`；`subjectInfo` 校验 sv/dv/dnpwcs>0/hasFwc 不一致→ErrBadSubject；源含 pwc/fwc 时 `indexPlaceHolders` 解析 `$N`/`{{wildcard|partition|splitFromLeft|splitFromRight|sliceFromLeft|sliceFromRight|split|left|right|random}}`，通配符索引>npwcs→`mappingDestinationErr{token+": [idx]", ErrMappingDestinationIndexOutOfRange}`；源无 pwc/fwc 时仅 Random/Partition 允许，其他函数→ErrMappingDestinationIndexOutOfRange；错误最终由 `mappingDestinationErr.Error()` 渲染为 `<err> in <token>`（token 空则 `<err>`）。`checkStreamCfg` 将 ValidateMapping 错误包为 400/10156 `stream transform: %v`；republish NewSubjectTransform 失败包为 500/10052 `stream configuration for republish with transform from '%s' to '%s' not valid`。
+- Rust：`js_subject_info`、`js_mapping_function_token`、`js_mapping_function_args`（逐词首大小写不敏感、与 Go 正则等价）、`js_mapping_args`（`,`+ASCII 空白分割）、`js_mapping_parse`（`$N` 与 10 个函数参数校验）、`js_is_account_mapping_function`、`js_mapping_known_function`、`js_validate_mapping`、`js_new_subject_transform_error`；transform 改调 `js_validate_mapping`，republish 改调 `js_new_subject_transform_error`；新增 lib 单测 `subject_transform_mapping_validation_matches_upstream_rules`。
+- 图与说明：[S168-jetstream-stream-transform-mapping-functions.md](scenarios/S168-jetstream-stream-transform-mapping-functions.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
+- 验证：1 event 与官方一致（26 个 raw STREAM.CREATE：12 成功 + 14 错误；6 个 STREAM.INFO 投影）；lib 78→79、WebSocket 134→135、总 576、ref 411/1057（official 408 + raw3）、168 场景/840 图。
+- 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.531.0`（4,542,464 字节）；证据 `artifacts/verification/v0.531.0/native-windows/`。
+- 明确差异：仅单机、单账户 $G、memory stream、raw CREATE/INFO、默认 strict、配置期校验；消息实际变换/转发（partition hash/random、left/right、split、slice 输出）与 strict import 变换未实现；未验证极端参数、`$0`/负索引、多字节字符、`STREAM.UPDATE`、mirror/sources、typed async-nats、file/cluster、多账户/慢消费者；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0，**1.0 未达到**。
 ### S167
 
 - 上游：`SubjectTransformConfig{Source, Destination}` → `IsValidSubject(src)`（10155 `stream transform source: invalid subject %s`）、`ValidateMapping(src, dest)`（10156 `stream transform: invalid mapping destination: invalid transform`）、`NewSubjectTransform(src, dest)`（10156 `stream transform: invalid subject`）；`RePublish{Source, Destination, HeadersOnly}` → 空 src 非 pedantic 置 `>`、pedantic 10157 `pedantic mode: republish source can not be empty`；隐式变换（src/dest 均 `>` 且 transform 存在、单 subject 等于 transform src）pedantic 10157 `pedantic mode: implicit republish based on subject transform`，否则 src/dest 置 transform dest；`SubjectsCollide(dest, subject)` 500/10052 `stream configuration for republish destination forms a cycle`；`NewSubjectTransform` 失败 500/10052 `stream configuration for republish with transform from '%s' to '%s' not valid`。
@@ -2066,9 +2075,9 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - 明确差异：只实现 CLIENT 策略；无 route/leaf/gateway 默认 retry、S70 时 `isSlowConsumer` 恢复日志（后续由 S80 补齐）、TLS 握手写超时短路、account slow stats、stall gate（default CLIENT plain psub 后续由 S75 补齐）、其他 listener 写超时；真实 socket 差分验证 retry 最终零进展关闭，有进展保持连接由确定性单测覆盖；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
 
 |---|---|
-| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.530.0`；`VERSION` 文件同步为 `0.530.0` |
+| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.531.0`；`VERSION` 文件同步为 `0.531.0` |
 | 上游目标版本 | `TARGET_NATS_VERSION="2.15.4"`，`INFO.version="2.15.4"` |
-| Git 标签 | `v0.530.0`（v0.1.0 至 v0.529.0 历史标签保留） |
+| Git 标签 | `v0.531.0`（v0.1.0 至 v0.530.0 历史标签保留） |
 | 变更记录 | [CHANGELOG.md](../CHANGELOG.md) |
 | 文档同步检查 | `scripts/check-version.sh` 校验 Cargo/VERSION/CHANGELOG/文档存在同一版本 |
 | 干净环境证据 | [verification.md](verification.md)；`artifacts/verification/v0.54.0/`；旧版本证据保留于各自版本目录 |
@@ -3449,4 +3458,4 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S76 图表补充（v0.441.0 no_fast_producer_stall）**：新增 [S76 no_fast_producer_stall](scenarios/S76-no-fast-producer-stall.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 75→76、图 375→380；真实新增 websocket 集成 1、lib 单测 1。
 - **S77 图表补充（v0.442.0 Stale Connection 统计）**：新增 [S77 Stale Connection 统计](scenarios/S77-stale-connection-stats.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 76→77、图 380→385；真实新增 websocket 集成 1。
 - **S78 图表补充（v0.443.0 默认等待模式的队列组 stall）**：新增 [S78 默认等待模式的队列组 stall 规划](scenarios/S78-queue-group-stall-planning.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 77→78、图 385→390；真实新增 websocket 集成 1。
-- **当前验证基线**：`nats-rs 0.530.0`；Rust 总 **574 passed / 0 failed**；参考差分 **410 passed / 0 failed，1056 normalized events**（raw3 + official async-nats 407，S40–S325、S47–S167）；167 场景 / 835 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 52896643917 与标签 `v0.530.0` run 52896651082 均成功；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。
+- **当前验证基线**：`nats-rs 0.531.0`；Rust 总 **576 passed / 0 failed**；参考差分 **411 passed / 0 failed，1057 normalized events**（raw3 + official async-nats 408，S40–S325、S47–S168）；168 场景 / 840 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 52896643917 与标签 `v0.530.0` run 52896651082 均成功；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。

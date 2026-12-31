@@ -1,9 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-30（Asia/Shanghai）
-评估基线：`nats-rs v0.530.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.531.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
 
+## v0.531.0 状态更新：JetStream StreamConfig subject_transform 映射函数与 ValidateMapping 完整校验（S168）
+
+- **实现**：新增 `js_subject_info`、`js_mapping_function_token`、`js_mapping_function_args`（仅词首大小写不敏感的函数名与参数匹配）、`js_mapping_args`、`js_mapping_parse`、`js_is_account_mapping_function`（account-hash/-import/-leaf-remote）、`js_mapping_known_function`、`js_validate_mapping`（复刻 ValidateMapping：空/after `>` token、account 函数、未知函数、ASCII 空白 token）与 `js_new_subject_transform_error`（复刻非严格 NewSubjectTransform：dest pwc/fwc 不匹配→invalid subject；源含 pwc/fwc 时逐 dest token 索引 ≤ npwcs 否则 `wildcard index out of range in <token>: [n]`；源无 pwc/fwc 时仅 random/partition 允许）；`$N` 旧式占位、函数参数个数/格式/分隔符校验。transform 错误统一 400/10156 `stream transform: <err>`；republish 失败统一 500/10052 `stream configuration for republish with transform from '<src>' to '<dest>' not valid`。新增 lib 单测 `subject_transform_mapping_validation_matches_upstream_rules`。
+- **验证**：新增 websocket 官方差分 `stream_transform_mapping_function_validation_matches_reference_nats_server`（S168，26 个 raw STREAM.CREATE：12 成功 + 14 错误；6 个 STREAM.INFO 投影），1 event 与官方一致。lib 79、WebSocket 135、总 Rust 576、参考差分 411/1057（official async-nats 408 + raw3）、168 场景/840 图。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.531.0`（4,542,464 字节）。
+- **仍未达到 1.0**：仅单机、单账户 `$G`、memory stream、raw STREAM.CREATE/INFO、默认 strict、配置期校验；消息实际变换/转发（partition hash/random、left/right、split、slice 输出）与 strict import 变换未实现；未验证极端参数、`$0`/负索引、多字节字符、`STREAM.UPDATE`、mirror/sources、typed async-nats、file 存储、集群/leaf/gateway、多账户/tier、慢消费者；其余缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ## v0.530.0 状态更新：JetStream StreamConfig subject_transform 与 republish 语义校验（S167）
 
 - **实现**：`js_parse_create` 末尾在 subjects 校验后新增 transform/republish 语义：transform 源非法 → 400/10155 `stream transform source: invalid subject <src>`；目标非法 → 400/10156 `stream transform: invalid mapping destination: invalid transform`；新增 `js_new_subject_transform_valid`（src 空等价 `>`、dest 不得含 `*` token、src/dest 的 `>` 存在性一致）失败 → 400/10156 `stream transform: invalid subject`。republish 空 src 非 pedantic 归一化 `>`、pedantic → 400/10157 `pedantic mode: republish source can not be empty`；`>`→`>` 且 stream 单 subject 等于 transform src 时 pedantic → 400/10157 `pedantic mode: implicit republish based on subject transform`，否则 src/dest 替换为 transform dest；`js_subjects_collide(dest, subject)` → 500/10052 `stream configuration for republish destination forms a cycle`；republish `NewSubjectTransform` 失败 → 500/10052 `stream configuration for republish with transform from '<src>' to '<dest>' not valid`；归一化 src/dest 写回 republish 对象并投影到 STREAM.INFO。

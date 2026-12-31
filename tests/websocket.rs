@@ -33742,6 +33742,174 @@ async fn stream_transform_and_republish_semantics_match_reference_nats_server() 
     let _ = std::fs::remove_dir_all(&root);
 }
 
+async fn s168_stream_transform_mapping_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let _ = monitor_port;
+    let client = async_nats::ConnectOptions::new()
+        .name("s168-stream-transform-mapping")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S168 client connects");
+    let probes: [(&str, &str, &[u8]); 26] = [
+        ("transform_wildcard_function", "S168A", br#"{"name":"S168A","subjects":["s168a.>"],"storage":"memory","subject_transform":{"src":"s168a.*","dest":"s168a.{{wildcard(1)}}"}}"#),
+        ("transform_legacy_dollar", "S168B", br#"{"name":"S168B","subjects":["s168b.>"],"storage":"memory","subject_transform":{"src":"s168b.*","dest":"s168b.$1"}}"#),
+        ("transform_partition", "S168C", br#"{"name":"S168C","subjects":["s168c.>"],"storage":"memory","subject_transform":{"src":"s168c.*","dest":"s168c.{{partition(3,1)}}"}}"#),
+        ("transform_split", "S168D", br#"{"name":"S168D","subjects":["s168d.>"],"storage":"memory","subject_transform":{"src":"s168d.*","dest":"s168d.{{split(1,_)}}"}}"#),
+        ("transform_left", "S168E", br#"{"name":"S168E","subjects":["s168e.>"],"storage":"memory","subject_transform":{"src":"s168e.*","dest":"s168e.{{left(1,2)}}"}}"#),
+        ("transform_right", "S168F", br#"{"name":"S168F","subjects":["s168f.>"],"storage":"memory","subject_transform":{"src":"s168f.*","dest":"s168f.{{right(1,2)}}"}}"#),
+        ("transform_random_literal", "S168G", br#"{"name":"S168G","subjects":["s168g.>"],"storage":"memory","subject_transform":{"src":"s168g.old","dest":"s168g.{{random(10)}}"}}"#),
+        ("transform_partition_literal", "S168H", br#"{"name":"S168H","subjects":["s168h.>"],"storage":"memory","subject_transform":{"src":"s168h.old","dest":"s168h.{{partition(4)}}"}}"#),
+        ("transform_wildcard_fwc", "S168I", br#"{"name":"S168I","subjects":["s168i.>"],"storage":"memory","subject_transform":{"src":"s168i.*.>","dest":"s168i.{{wildcard(1)}}.>"}}"#),
+        ("republish_partition", "S168J", br#"{"name":"S168J","subjects":["s168j.>"],"storage":"memory","republish":{"src":"s168j.*","dest":"out.{{partition(3,1)}}"}}"#),
+        ("republish_wildcard", "S168K", br#"{"name":"S168K","subjects":["s168k.>"],"storage":"memory","republish":{"src":"s168k.*","dest":"out.{{wildcard(1)}}"}}"#),
+        ("republish_random_literal", "S168L", br#"{"name":"S168L","subjects":["s168l.>"],"storage":"memory","republish":{"src":"s168l.old","dest":"out.{{random(10)}}"}}"#),
+        ("transform_unknown_function", "S168M", br#"{"name":"S168M","subjects":["s168m.>"],"storage":"memory","subject_transform":{"src":"s168m.*","dest":"s168m.{{bogus(1)}}"}}"#),
+        ("transform_account_function", "S168N", br#"{"name":"S168N","subjects":["s168n.>"],"storage":"memory","subject_transform":{"src":"s168n.*","dest":"s168n.{{account-hash()}}"}}"#),
+        ("transform_wildcard_index_out_of_range", "S168O", br#"{"name":"S168O","subjects":["s168o.>"],"storage":"memory","subject_transform":{"src":"s168o.*","dest":"s168o.{{wildcard(2)}}"}}"#),
+        ("transform_legacy_dollar_out_of_range", "S168P", br#"{"name":"S168P","subjects":["s168p.>"],"storage":"memory","subject_transform":{"src":"s168p.*","dest":"s168p.$2"}}"#),
+        ("transform_not_enough_args", "S168Q", br#"{"name":"S168Q","subjects":["s168q.>"],"storage":"memory","subject_transform":{"src":"s168q.*","dest":"s168q.{{wildcard()}}"}}"#),
+        ("transform_too_many_args", "S168R", br#"{"name":"S168R","subjects":["s168r.>"],"storage":"memory","subject_transform":{"src":"s168r.*","dest":"s168r.{{wildcard(1,2)}}"}}"#),
+        ("transform_invalid_arg", "S168S", br#"{"name":"S168S","subjects":["s168s.>"],"storage":"memory","subject_transform":{"src":"s168s.*","dest":"s168s.{{wildcard(x)}}"}}"#),
+        ("transform_dest_after_fwc", "S168T", br#"{"name":"S168T","subjects":["s168t.>"],"storage":"memory","subject_transform":{"src":"s168t.>","dest":"out.>.x"}}"#),
+        ("transform_no_wildcard_function", "S168U", br#"{"name":"S168U","subjects":["s168u.>"],"storage":"memory","subject_transform":{"src":"s168u.old","dest":"s168u.{{left(1,2)}}"}}"#),
+        ("transform_split_invalid_delim", "S168V", br#"{"name":"S168V","subjects":["s168v.>"],"storage":"memory","subject_transform":{"src":"s168v.*","dest":"s168v.{{split(1,a b)}}"}}"#),
+        ("transform_partition_invalid_arg", "S168W", br#"{"name":"S168W","subjects":["s168w.>"],"storage":"memory","subject_transform":{"src":"s168w.*","dest":"s168w.{{partition(x)}}"}}"#),
+        ("republish_unknown_function", "S168X", br#"{"name":"S168X","subjects":["s168x.>"],"storage":"memory","republish":{"src":"s168x.*","dest":"out.{{bogus(1)}}"}}"#),
+        ("republish_wildcard_index_out_of_range", "S168Y", br#"{"name":"S168Y","subjects":["s168y.>"],"storage":"memory","republish":{"src":"s168y.*","dest":"out.{{wildcard(2)}}"}}"#),
+        ("republish_no_wildcard_function", "S168Z", br#"{"name":"S168Z","subjects":["s168z.>"],"storage":"memory","republish":{"src":"s168z.old","dest":"out.{{left(1,2)}}"}}"#),
+    ];
+    let mut event = serde_json::Map::new();
+    for (key, stream, payload) in probes {
+        event.insert(
+            key.to_owned(),
+            s167_raw_request(&client, &format!("$JS.API.STREAM.CREATE.{stream}"), payload).await,
+        );
+    }
+    for (key, stream) in [
+        ("info_transform_wildcard_function", "S168A"),
+        ("info_transform_legacy_dollar", "S168B"),
+        ("info_transform_partition", "S168C"),
+        ("info_transform_left", "S168E"),
+        ("info_republish_partition", "S168J"),
+        ("info_republish_wildcard", "S168K"),
+    ] {
+        event.insert(key.to_owned(), s167_stream_info(&client, stream).await);
+    }
+    vec![Value::Object(event)]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stream_transform_mapping_function_validation_matches_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!(
+            "js-stream-transform-mapping-{}",
+            std::process::id()
+        ));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S168 transform mapping server");
+    let candidate_events = s168_stream_transform_mapping_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    assert_eq!(candidate_events.len(), 1, "S168 event count");
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S168");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s168_stream_transform_mapping_scenario(reference_tcp_port, reference_monitor_port)
+                .await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        if let (Some(candidate_event), Some(reference_event)) = (
+            candidate_events.first().and_then(Value::as_object),
+            reference_events.first().and_then(Value::as_object),
+        ) {
+            for (key, candidate_value) in candidate_event {
+                let reference_value = reference_event.get(key);
+                if Some(candidate_value) != reference_value {
+                    let reference_description = reference_value
+                        .and_then(|value| value.get("error"))
+                        .and_then(|error| error.get("description"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("<no error>");
+                    let reference_code = reference_value
+                        .and_then(|value| value.get("error"))
+                        .and_then(|error| error.get("err_code"))
+                        .and_then(Value::as_i64)
+                        .unwrap_or(0);
+                    eprintln!(
+                        "S168 DIFF {key}: reference={reference_code} {reference_description}"
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate stream transform mapping validation differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S168 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s80_slow_consumer_log_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let mut events = Vec::new();
     let slow_stream = s68_slow_client(tcp_port, "s80-slow").await;

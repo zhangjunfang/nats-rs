@@ -3,6 +3,14 @@
 验证日期：2026-12-30（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.531.0（JetStream StreamConfig subject_transform 映射函数与 ValidateMapping 完整校验，S168）
+
+- 代码：新增 `js_subject_info`、`js_mapping_function_token`/`js_mapping_function_args`（词首大小写规则）/`js_mapping_args`、`js_mapping_parse`（$N 与 10 个映射函数参数校验）、`js_is_account_mapping_function`、`js_mapping_known_function`、`js_validate_mapping`、`js_new_subject_transform_error`；transform 400/10156 精确错误，republish 500/10052 通用文案；新增 lib 单测 `subject_transform_mapping_validation_matches_upstream_rules`。
+- 测试：新增 websocket 官方差分 `stream_transform_mapping_function_validation_matches_reference_nats_server`（S168，26 个 raw STREAM.CREATE：12 成功 + 14 错误；6 个 STREAM.INFO 投影），1 个 normalized event 与官方一致。
+- 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s180-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
+- 结果：库单元 79、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 135、main 0；总 **576 passed / 0 failed**；参考差分 **411 passed / 0 failed，1057 normalized events**（official async-nats 408 + raw3，S40–S325、S47–S168）。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.531.0`（4,542,464 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 边界：仅单机、单账户 `$G`、memory stream、raw STREAM.CREATE/INFO、默认 strict、配置期校验；消息实际变换/转发（partition hash/random、left/right、split、slice 输出）与 strict import 变换未实现；未验证极端参数、`$0`/负索引、多字节字符、`STREAM.UPDATE`、mirror/sources、typed async-nats、file/集群；其余 JetStream 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ## v0.530.0（JetStream StreamConfig subject_transform 与 republish 语义校验，S167）
 
 - 代码：`js_parse_create` 末尾在 subjects 校验后新增 transform/republish 语义校验：transform 10155/10156（新增 `js_new_subject_transform_valid`：src 空等价 `>`、dest 不得含 `*` token、src/dest 的 `>` 存在性一致）、republish 空 src→`>`、pedantic 10157、隐式变换替换/10157、`js_subjects_collide` 循环 500/10052、republish `NewSubjectTransform` 500/10052；归一化 src/dest 写回。

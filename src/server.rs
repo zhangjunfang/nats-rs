@@ -5036,19 +5036,407 @@ fn js_subjects_collide(left: &str, right: &str) -> bool {
     true
 }
 
-fn js_new_subject_transform_valid(src: &str, dest: &str) -> bool {
+fn js_subject_info(subject: &str) -> (bool, Vec<&str>, usize, bool) {
+    if subject.is_empty() {
+        return (false, Vec::new(), 0, false);
+    }
+    let mut npwcs = 0usize;
+    let mut sfwc = false;
+    let tokens: Vec<&str> = subject.split('.').collect();
+    for token in &tokens {
+        if token.is_empty() || sfwc {
+            return (false, Vec::new(), 0, false);
+        }
+        if token.len() > 1 {
+            continue;
+        }
+        match token.as_bytes()[0] {
+            b'>' => sfwc = true,
+            b'*' => npwcs += 1,
+            _ => {}
+        }
+    }
+    (true, tokens, npwcs, sfwc)
+}
+
+fn js_mapping_function_token(token: &str) -> bool {
+    let bytes = token.as_bytes();
+    let length = bytes.len();
+    length > 4
+        && bytes[0] == b'{'
+        && bytes[1] == b'{'
+        && bytes[length - 2] == b'}'
+        && bytes[length - 1] == b'}'
+}
+
+fn js_mapping_whitespace(byte: u8) -> bool {
+    matches!(byte, b' ' | b'\t' | b'\n' | b'\x0c' | b'\r')
+}
+
+fn js_mapping_function_args(token: &str, name: &str, insensitive: &[usize]) -> Option<String> {
+    let bytes = token.as_bytes();
+    let length = bytes.len();
+    if length <= 4 || !js_mapping_function_token(token) {
+        return None;
+    }
+    let mut end = length - 2;
+    while end > 2 && js_mapping_whitespace(bytes[end - 1]) {
+        end -= 1;
+    }
+    if end < 3 || bytes[end - 1] != b')' {
+        return None;
+    }
+    let close = end - 1;
+    let mut index = 2;
+    while index < close && js_mapping_whitespace(bytes[index]) {
+        index += 1;
+    }
+    let name_bytes = name.as_bytes();
+    if index + name_bytes.len() > close {
+        return None;
+    }
+    for (offset, expected) in name_bytes.iter().enumerate() {
+        let actual = bytes[index + offset];
+        if !actual.is_ascii() {
+            return None;
+        }
+        let matches = if insensitive.contains(&offset) {
+            actual.eq_ignore_ascii_case(expected)
+        } else {
+            actual == *expected
+        };
+        if !matches {
+            return None;
+        }
+    }
+    index += name_bytes.len();
+    while index < close && js_mapping_whitespace(bytes[index]) {
+        index += 1;
+    }
+    if index >= close || bytes[index] != b'(' {
+        return None;
+    }
+    Some(token[index + 1..close].to_owned())
+}
+
+fn js_is_account_mapping_function(token: &str) -> bool {
+    js_mapping_function_token(token)
+        && [
+            ("account-hash-import", &[0usize, 8, 15][..]),
+            ("account-hash-leaf-remote", &[0usize, 8, 13, 18][..]),
+            ("account-hash", &[0usize, 8][..]),
+        ]
+        .iter()
+        .any(|(name, insensitive)| js_mapping_function_args(token, name, insensitive).is_some())
+}
+
+fn js_mapping_args(arguments: &str) -> Vec<String> {
+    let bytes = arguments.as_bytes();
+    let mut parts = Vec::new();
+    let mut start = 0usize;
+    let mut index = 0usize;
+    while index < bytes.len() {
+        if bytes[index] == b',' {
+            parts.push(arguments[start..index].to_owned());
+            index += 1;
+            while index < bytes.len() && js_mapping_whitespace(bytes[index]) {
+                index += 1;
+            }
+            start = index;
+        } else {
+            index += 1;
+        }
+    }
+    parts.push(arguments[start..].to_owned());
+    parts
+}
+
+fn js_mapping_atoi(value: &str) -> Option<i64> {
+    let trimmed = value.trim_matches(' ');
+    if trimmed.is_empty() {
+        return None;
+    }
+    trimmed.parse::<i64>().ok()
+}
+
+fn js_mapping_parse_i32(value: &str) -> Option<i32> {
+    let trimmed = value.trim_matches(' ');
+    if trimmed.is_empty() {
+        return None;
+    }
+    trimmed.parse::<i32>().ok()
+}
+
+const JS_MAPPING_INVALID_TRANSFORM: &str = "invalid mapping destination: invalid transform";
+const JS_MAPPING_WILDCARD_INDEX: &str = "invalid mapping destination: wildcard index out of range";
+const JS_MAPPING_UNKNOWN_FUNCTION: &str = "invalid mapping destination: unknown function";
+const JS_MAPPING_NOT_ENOUGH_ARGS: &str =
+    "invalid mapping destination: not enough arguments passed to the function";
+const JS_MAPPING_INVALID_ARG: &str =
+    "invalid mapping destination: function argument is invalid or in the wrong format";
+const JS_MAPPING_TOO_MANY_ARGS: &str =
+    "invalid mapping destination: too many arguments passed to the function";
+const JS_MAPPING_FUNCTION_NOT_AVAILABLE: &str =
+    "invalid mapping destination: function is not available in this context";
+const JS_MAPPING_BAD_SUBJECT: &str = "invalid subject";
+
+fn js_mapping_error(message: &str, token: &str) -> String {
+    if token.is_empty() {
+        message.to_owned()
+    } else {
+        format!("{message} in {token}")
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum JsMappingFunctionKind {
+    NoTransform,
+    Wildcard,
+    Partition,
+    SplitFromLeft,
+    SplitFromRight,
+    SliceFromLeft,
+    SliceFromRight,
+    Split,
+    Left,
+    Right,
+    Random,
+}
+
+struct JsMappingFunction {
+    kind: JsMappingFunctionKind,
+    wildcard_indexes: Vec<i64>,
+}
+
+const JS_MAPPING_INDEX_INT_FUNCTIONS: [(&str, &[usize], JsMappingFunctionKind); 6] = [
+    (
+        "splitfromleft",
+        &[0, 5, 9],
+        JsMappingFunctionKind::SplitFromLeft,
+    ),
+    (
+        "splitfromright",
+        &[0, 5, 10],
+        JsMappingFunctionKind::SplitFromRight,
+    ),
+    (
+        "slicefromleft",
+        &[0, 5, 9],
+        JsMappingFunctionKind::SliceFromLeft,
+    ),
+    (
+        "slicefromright",
+        &[0, 5, 10],
+        JsMappingFunctionKind::SliceFromRight,
+    ),
+    ("right", &[0], JsMappingFunctionKind::Right),
+    ("left", &[0], JsMappingFunctionKind::Left),
+];
+
+const JS_MAPPING_KNOWN_FUNCTIONS: [(&str, &[usize]); 10] = [
+    ("partition", &[0]),
+    ("wildcard", &[0]),
+    ("splitfromleft", &[0, 5, 9]),
+    ("splitfromright", &[0, 5, 10]),
+    ("slicefromleft", &[0, 5, 9]),
+    ("slicefromright", &[0, 5, 10]),
+    ("split", &[0]),
+    ("left", &[0]),
+    ("right", &[0]),
+    ("random", &[0]),
+];
+
+fn js_mapping_parse(token: &str) -> Result<JsMappingFunction, String> {
+    if token.len() > 1 {
+        if let Some(rest) = token.strip_prefix('$') {
+            if let Some(index) = js_mapping_atoi(rest) {
+                return Ok(JsMappingFunction {
+                    kind: JsMappingFunctionKind::Wildcard,
+                    wildcard_indexes: vec![index],
+                });
+            }
+            return Ok(JsMappingFunction {
+                kind: JsMappingFunctionKind::NoTransform,
+                wildcard_indexes: Vec::new(),
+            });
+        }
+        if js_mapping_function_token(token) {
+            if js_is_account_mapping_function(token) {
+                return Err(js_mapping_error(JS_MAPPING_FUNCTION_NOT_AVAILABLE, token));
+            }
+            if let Some(arguments) = js_mapping_function_args(token, "wildcard", &[0]) {
+                let args = js_mapping_args(&arguments);
+                if args.len() == 1 && args[0].is_empty() {
+                    return Err(js_mapping_error(JS_MAPPING_NOT_ENOUGH_ARGS, token));
+                }
+                if args.len() == 1 {
+                    let index = js_mapping_atoi(&args[0])
+                        .ok_or_else(|| js_mapping_error(JS_MAPPING_INVALID_ARG, token))?;
+                    return Ok(JsMappingFunction {
+                        kind: JsMappingFunctionKind::Wildcard,
+                        wildcard_indexes: vec![index],
+                    });
+                }
+                return Err(js_mapping_error(JS_MAPPING_TOO_MANY_ARGS, token));
+            }
+            if let Some(arguments) = js_mapping_function_args(token, "partition", &[0]) {
+                let args = js_mapping_args(&arguments);
+                let _partitions = js_mapping_atoi(&args[0])
+                    .filter(|value| *value <= i32::MAX as i64)
+                    .ok_or_else(|| js_mapping_error(JS_MAPPING_INVALID_ARG, token))?;
+                let mut wildcard_indexes = Vec::new();
+                for arg in &args[1..] {
+                    wildcard_indexes.push(
+                        js_mapping_atoi(arg)
+                            .ok_or_else(|| js_mapping_error(JS_MAPPING_INVALID_ARG, token))?,
+                    );
+                }
+                return Ok(JsMappingFunction {
+                    kind: JsMappingFunctionKind::Partition,
+                    wildcard_indexes,
+                });
+            }
+            for (name, insensitive, kind) in JS_MAPPING_INDEX_INT_FUNCTIONS {
+                if let Some(arguments) = js_mapping_function_args(token, name, insensitive) {
+                    let args = js_mapping_args(&arguments);
+                    if args.len() < 2 {
+                        return Err(js_mapping_error(JS_MAPPING_NOT_ENOUGH_ARGS, token));
+                    }
+                    if args.len() > 2 {
+                        return Err(js_mapping_error(JS_MAPPING_TOO_MANY_ARGS, token));
+                    }
+                    let index = js_mapping_atoi(&args[0])
+                        .ok_or_else(|| js_mapping_error(JS_MAPPING_INVALID_ARG, token))?;
+                    js_mapping_parse_i32(&args[1])
+                        .ok_or_else(|| js_mapping_error(JS_MAPPING_INVALID_ARG, token))?;
+                    return Ok(JsMappingFunction {
+                        kind,
+                        wildcard_indexes: vec![index],
+                    });
+                }
+            }
+            if let Some(arguments) = js_mapping_function_args(token, "split", &[0]) {
+                let args = js_mapping_args(&arguments);
+                if args.len() < 2 {
+                    return Err(js_mapping_error(JS_MAPPING_NOT_ENOUGH_ARGS, token));
+                }
+                if args.len() > 2 {
+                    return Err(js_mapping_error(JS_MAPPING_TOO_MANY_ARGS, token));
+                }
+                let index = js_mapping_atoi(&args[0])
+                    .ok_or_else(|| js_mapping_error(JS_MAPPING_INVALID_ARG, token))?;
+                if args[1].contains(' ') || args[1].contains('.') {
+                    return Err(js_mapping_error(JS_MAPPING_INVALID_ARG, token));
+                }
+                return Ok(JsMappingFunction {
+                    kind: JsMappingFunctionKind::Split,
+                    wildcard_indexes: vec![index],
+                });
+            }
+            if let Some(arguments) = js_mapping_function_args(token, "random", &[0]) {
+                let args = js_mapping_args(&arguments);
+                if args.len() != 1 {
+                    return Err(js_mapping_error(JS_MAPPING_NOT_ENOUGH_ARGS, token));
+                }
+                js_mapping_atoi(&args[0])
+                    .filter(|value| *value <= i32::MAX as i64)
+                    .ok_or_else(|| js_mapping_error(JS_MAPPING_INVALID_ARG, token))?;
+                return Ok(JsMappingFunction {
+                    kind: JsMappingFunctionKind::Random,
+                    wildcard_indexes: Vec::new(),
+                });
+            }
+            return Err(js_mapping_error(JS_MAPPING_UNKNOWN_FUNCTION, token));
+        }
+    }
+    Ok(JsMappingFunction {
+        kind: JsMappingFunctionKind::NoTransform,
+        wildcard_indexes: Vec::new(),
+    })
+}
+
+fn js_mapping_known_function(token: &str) -> bool {
+    JS_MAPPING_KNOWN_FUNCTIONS
+        .iter()
+        .any(|(name, insensitive)| js_mapping_function_args(token, name, insensitive).is_some())
+}
+
+fn js_validate_mapping(source: &str, dest: &str) -> Option<String> {
     if dest.is_empty() {
-        return true;
+        return None;
+    }
+    let mut full_wildcard = false;
+    for token in dest.split('.') {
+        if token.is_empty() || full_wildcard {
+            return Some(js_mapping_error(JS_MAPPING_INVALID_TRANSFORM, token));
+        }
+        if js_mapping_function_token(token) {
+            if js_is_account_mapping_function(token) {
+                return Some(js_mapping_error(JS_MAPPING_FUNCTION_NOT_AVAILABLE, token));
+            }
+            if !js_mapping_known_function(token) {
+                return Some(js_mapping_error(JS_MAPPING_UNKNOWN_FUNCTION, token));
+            }
+            continue;
+        }
+        if token == ">" {
+            full_wildcard = true;
+        } else if token.bytes().any(js_mapping_whitespace) {
+            return Some(JS_MAPPING_INVALID_TRANSFORM.to_owned());
+        }
+    }
+    js_new_subject_transform_error(source, dest)
+}
+
+fn js_new_subject_transform_error(src: &str, dest: &str) -> Option<String> {
+    if dest.is_empty() {
+        return None;
     }
     let src = if src.is_empty() { ">" } else { src };
-    if !js_is_valid_subject(src) || !js_is_valid_subject(dest) {
-        return false;
+    let (source_valid, _, source_partial, source_full) = js_subject_info(src);
+    let (dest_valid, dest_tokens, dest_partial, dest_full) = js_subject_info(dest);
+    if !source_valid || !dest_valid || dest_partial > 0 || source_full != dest_full {
+        return Some(JS_MAPPING_BAD_SUBJECT.to_owned());
     }
-    if dest.split('.').any(|token| token == "*") {
-        return false;
+    if source_partial > 0 || source_full {
+        for token in &dest_tokens {
+            let parsed = match js_mapping_parse(token) {
+                Ok(parsed) => parsed,
+                Err(error) => return Some(error),
+            };
+            if matches!(
+                parsed.kind,
+                JsMappingFunctionKind::NoTransform | JsMappingFunctionKind::Random
+            ) {
+                continue;
+            }
+            for index in parsed.wildcard_indexes {
+                if index > source_partial as i64 {
+                    return Some(js_mapping_error(
+                        JS_MAPPING_WILDCARD_INDEX,
+                        &format!("{token}: [{index}]"),
+                    ));
+                }
+            }
+        }
+    } else {
+        for token in &dest_tokens {
+            let parsed = match js_mapping_parse(token) {
+                Ok(parsed) => parsed,
+                Err(error) => return Some(error),
+            };
+            if matches!(
+                parsed.kind,
+                JsMappingFunctionKind::NoTransform
+                    | JsMappingFunctionKind::Random
+                    | JsMappingFunctionKind::Partition
+            ) {
+                continue;
+            }
+            return Some(js_mapping_error(JS_MAPPING_WILDCARD_INDEX, token));
+        }
     }
-    let has_full_wildcard = |subject: &str| subject.split('.').any(|token| token == ">");
-    has_full_wildcard(src) == has_full_wildcard(dest)
+    None
 }
 
 fn js_parse_create(
@@ -5602,23 +5990,13 @@ fn js_parse_create(
                 &format!("stream transform source: invalid subject {source}"),
             ));
         }
-        if !destination.is_empty() {
-            if !js_is_valid_subject(destination) {
-                return Err(js_error(
-                    kind,
-                    400,
-                    10156,
-                    "stream transform: invalid mapping destination: invalid transform",
-                ));
-            }
-            if !js_new_subject_transform_valid(source, destination) {
-                return Err(js_error(
-                    kind,
-                    400,
-                    10156,
-                    "stream transform: invalid subject",
-                ));
-            }
+        if let Some(error) = js_validate_mapping(source, destination) {
+            return Err(js_error(
+                kind,
+                400,
+                10156,
+                &format!("stream transform: {error}"),
+            ));
         }
     }
     let transform_pair = config
@@ -5686,7 +6064,7 @@ fn js_parse_create(
                 ));
             }
         }
-        if !js_new_subject_transform_valid(&source, &destination) {
+        if js_new_subject_transform_error(&source, &destination).is_some() {
             return Err(js_error(
                 kind,
                 500,
@@ -17484,6 +17862,99 @@ fn jsz_json(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn subject_transform_mapping_validation_matches_upstream_rules() {
+        assert_eq!(
+            js_validate_mapping("s168a.*", "s168a.{{wildcard(1)}}"),
+            None
+        );
+        assert_eq!(js_validate_mapping("s168b.*", "s168b.$1"), None);
+        assert_eq!(
+            js_validate_mapping("s168c.*", "s168c.{{partition(3,1)}}"),
+            None
+        );
+        assert_eq!(
+            js_validate_mapping("s168i.*.>", "s168i.{{wildcard(1)}}.>"),
+            None
+        );
+        assert_eq!(
+            js_validate_mapping("s168g.old", "s168g.{{random(10)}}"),
+            None
+        );
+        assert_eq!(
+            js_validate_mapping("s168h.old", "s168h.{{partition(4)}}"),
+            None
+        );
+        assert_eq!(
+            js_validate_mapping("s168a.*", "s168a.{{wildcard(2)}}"),
+            Some(
+                "invalid mapping destination: wildcard index out of range in {{wildcard(2)}}: [2]"
+                    .to_owned()
+            )
+        );
+        assert_eq!(
+            js_validate_mapping("s168m.*", "s168m.{{bogus(1)}}"),
+            Some("invalid mapping destination: unknown function in {{bogus(1)}}".to_owned())
+        );
+        assert_eq!(
+            js_validate_mapping("s168n.*", "s168n.{{account-hash()}}"),
+            Some(
+                "invalid mapping destination: function is not available in this context in {{account-hash()}}"
+                    .to_owned()
+            )
+        );
+        assert_eq!(
+            js_validate_mapping("s168q.*", "s168q.{{wildcard()}}"),
+            Some(
+                "invalid mapping destination: not enough arguments passed to the function in {{wildcard()}}"
+                    .to_owned()
+            )
+        );
+        assert_eq!(
+            js_validate_mapping("s168u.old", "s168u.{{left(1,2)}}"),
+            Some(
+                "invalid mapping destination: wildcard index out of range in {{left(1,2)}}"
+                    .to_owned()
+            )
+        );
+        assert_eq!(
+            js_validate_mapping("s168t.>", "out.>.x"),
+            Some("invalid mapping destination: invalid transform in x".to_owned())
+        );
+        assert_eq!(
+            js_validate_mapping("s168a.*", "s168a.out.*"),
+            Some("invalid subject".to_owned())
+        );
+        assert_eq!(js_validate_mapping("a.*", "b.{{ Wildcard( 1 ) }}"), None);
+        assert_eq!(
+            js_validate_mapping("a.*", "b.{{ SplitFromLeft(1, 2) }}"),
+            None
+        );
+        assert_eq!(
+            js_validate_mapping("a.*.*", "b.{{partition(3, 1, 2)}}"),
+            None
+        );
+        assert_eq!(
+            js_validate_mapping("a.*", "b.{{ WILDCARD(1) }}"),
+            Some("invalid mapping destination: unknown function in {{ WILDCARD(1) }}".to_owned())
+        );
+        assert_eq!(
+            js_validate_mapping("a.*", "b.{{split(1,a b)}}"),
+            Some(
+                "invalid mapping destination: function argument is invalid or in the wrong format in {{split(1,a b)}}"
+                    .to_owned()
+            )
+        );
+        assert_eq!(js_validate_mapping("a.*", "b.{{split(1,x.y)}}"), None);
+        assert_eq!(
+            js_new_subject_transform_error("s168z.old", "out.{{left(1,2)}}"),
+            Some(
+                "invalid mapping destination: wildcard index out of range in {{left(1,2)}}"
+                    .to_owned()
+            )
+        );
+    }
 
     #[tokio::test]
     async fn write_timeout_retry_keeps_client_open_after_batch_progress() {
