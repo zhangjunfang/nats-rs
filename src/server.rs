@@ -4407,6 +4407,38 @@ fn js_stream_create_unknown_field(payload: &[u8]) -> Option<String> {
             }
         }
     }
+    const SUBJECT_TRANSFORM: [&str; 2] = ["src", "dest"];
+    if let Some((_, transform_raw)) = ordered
+        .0
+        .iter()
+        .find(|(key, _)| key.eq_ignore_ascii_case("subject_transform"))
+    {
+        if let Ok(Value::Object(transform)) = serde_json::from_str::<Value>(transform_raw.get()) {
+            if let Some(key) = transform.keys().find(|key| {
+                !SUBJECT_TRANSFORM
+                    .iter()
+                    .any(|allowed| key.eq_ignore_ascii_case(allowed))
+            }) {
+                return Some(key.clone());
+            }
+        }
+    }
+    const REPUBLISH: [&str; 3] = ["src", "dest", "headers_only"];
+    if let Some((_, republish_raw)) = ordered
+        .0
+        .iter()
+        .find(|(key, _)| key.eq_ignore_ascii_case("republish"))
+    {
+        if let Ok(Value::Object(republish)) = serde_json::from_str::<Value>(republish_raw.get()) {
+            if let Some(key) = republish.keys().find(|key| {
+                !REPUBLISH
+                    .iter()
+                    .any(|allowed| key.eq_ignore_ascii_case(allowed))
+            }) {
+                return Some(key.clone());
+            }
+        }
+    }
     None
 }
 
@@ -4785,6 +4817,100 @@ fn js_validate_stream_create_config_fields(
                     10025,
                     &format!(
                         "invalid JSON: json: cannot unmarshal {} into Go struct field StreamConfigRequest.placement of type server.Placement",
+                        js_json_go_kind(other)
+                    ),
+                ));
+            }
+        }
+    }
+    if let Some(transform) = config.get_mut("subject_transform") {
+        match transform {
+            Value::Null => {}
+            Value::Object(map) => {
+                for field in ["src", "dest"] {
+                    if let Some(value) = map.get(field) {
+                        if value.is_null() || value.is_string() {
+                            continue;
+                        }
+                        return Err(js_error(
+                            kind,
+                            400,
+                            10025,
+                            &format!(
+                                "invalid JSON: json: cannot unmarshal {} into Go struct field StreamConfigRequest.subject_transform.{field} of type string",
+                                js_json_go_kind(value)
+                            ),
+                        ));
+                    }
+                }
+                for field in ["src", "dest"] {
+                    if !map.contains_key(field) || map.get(field).is_some_and(Value::is_null) {
+                        map.insert(field.to_owned(), Value::String(String::new()));
+                    }
+                }
+            }
+            other => {
+                return Err(js_error(
+                    kind,
+                    400,
+                    10025,
+                    &format!(
+                        "invalid JSON: json: cannot unmarshal {} into Go struct field StreamConfigRequest.subject_transform of type server.SubjectTransformConfig",
+                        js_json_go_kind(other)
+                    ),
+                ));
+            }
+        }
+    }
+    if let Some(republish) = config.get_mut("republish") {
+        match republish {
+            Value::Null => {}
+            Value::Object(map) => {
+                for (field, go_type) in [
+                    ("src", "string"),
+                    ("dest", "string"),
+                    ("headers_only", "bool"),
+                ] {
+                    if let Some(value) = map.get(field) {
+                        if value.is_null() {
+                            continue;
+                        }
+                        let accepted = match go_type {
+                            "string" => value.is_string(),
+                            "bool" => value.is_boolean(),
+                            _ => false,
+                        };
+                        if accepted {
+                            continue;
+                        }
+                        return Err(js_error(
+                            kind,
+                            400,
+                            10025,
+                            &format!(
+                                "invalid JSON: json: cannot unmarshal {} into Go struct field StreamConfigRequest.republish.{field} of type {go_type}",
+                                js_json_go_kind(value)
+                            ),
+                        ));
+                    }
+                }
+                if !map.contains_key("dest") || map.get("dest").is_some_and(Value::is_null) {
+                    map.insert("dest".to_owned(), Value::String(String::new()));
+                }
+                if map.get("headers_only").is_some_and(Value::is_null) {
+                    map.remove("headers_only");
+                }
+                if map.get("src").is_some_and(Value::is_null) {
+                    map.remove("src");
+                }
+            }
+            other => {
+                return Err(js_error(
+                    kind,
+                    400,
+                    10025,
+                    &format!(
+                        "invalid JSON: json: cannot unmarshal {} into Go struct field StreamConfigRequest.republish of type server.RePublish",
                         js_json_go_kind(other)
                     ),
                 ));
@@ -5443,6 +5569,12 @@ fn js_parse_create(
                 "async persist mode is not supported with atomic batch publish",
             ));
         }
+    }
+    if config.get("subject_transform").is_some_and(Value::is_null) {
+        config.remove("subject_transform");
+    }
+    if config.get("republish").is_some_and(Value::is_null) {
+        config.remove("republish");
     }
     if config.get("placement").is_some_and(Value::is_null) {
         config.remove("placement");

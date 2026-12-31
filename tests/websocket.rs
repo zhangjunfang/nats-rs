@@ -33353,6 +33353,202 @@ async fn stream_config_placement_decoding_matches_reference_nats_server() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+async fn s166_raw_request(client: &async_nats::Client, subject: &str, payload: &[u8]) -> Value {
+    let response = client
+        .request(subject.to_owned(), Bytes::copy_from_slice(payload))
+        .await
+        .expect("official async-nats S166 raw request");
+    let value: Value = serde_json::from_slice(&response.payload)
+        .expect("official async-nats S166 raw response JSON");
+    json!({
+        "type": value["type"],
+        "error": value["error"],
+        "error_present": value.get("error").is_some(),
+    })
+}
+
+async fn s166_stream_info(client: &async_nats::Client, stream: &str) -> Value {
+    let response = client
+        .request(format!("$JS.API.STREAM.INFO.{stream}"), Bytes::new())
+        .await
+        .expect("official async-nats S166 stream info");
+    let value: Value = serde_json::from_slice(&response.payload)
+        .expect("official async-nats S166 stream info JSON");
+    let config = &value["config"];
+    let transform = &config["subject_transform"];
+    let republish = &config["republish"];
+    json!({
+        "type": value["type"],
+        "error_present": value.get("error").is_some(),
+        "transform_present": config.get("subject_transform").is_some(),
+        "transform_is_object": transform.is_object(),
+        "transform_src": transform["src"],
+        "transform_dest": transform["dest"],
+        "republish_present": config.get("republish").is_some(),
+        "republish_is_object": republish.is_object(),
+        "republish_src": republish["src"],
+        "republish_dest": republish["dest"],
+        "republish_headers_only": republish["headers_only"],
+        "republish_headers_only_present": republish.get("headers_only").is_some(),
+    })
+}
+
+async fn s166_stream_transform_republish_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let _ = monitor_port;
+    let client = async_nats::ConnectOptions::new()
+        .name("s166-stream-transform-republish")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S166 client connects");
+    let probes: [(&str, &str, &[u8]); 17] = [
+        ("transform_valid_literal", "S166A", br#"{"name":"S166A","subjects":["s166a.>"],"storage":"memory","subject_transform":{"src":"s166a.src","dest":"s166a.dest"}}"#),
+        ("transform_valid_wildcard", "S166B", br#"{"name":"S166B","subjects":["s166b.>"],"storage":"memory","subject_transform":{"src":"s166b.*","dest":"s166b.out"}}"#),
+        ("transform_null", "S166C", br#"{"name":"S166C","subjects":["s166c.>"],"storage":"memory","subject_transform":null}"#),
+        ("republish_valid", "S166D", br#"{"name":"S166D","subjects":["s166d.>"],"storage":"memory","republish":{"src":"s166d.>","dest":"out.>"}}"#),
+        ("republish_headers_only", "S166E", br#"{"name":"S166E","subjects":["s166e.>"],"storage":"memory","republish":{"src":"s166e.>","dest":"out.>","headers_only":true}}"#),
+        ("republish_null", "S166F", br#"{"name":"S166F","subjects":["s166f.>"],"storage":"memory","republish":null}"#),
+        ("transform_string", "S166G", br#"{"name":"S166G","subjects":["s166g.>"],"storage":"memory","subject_transform":"x"}"#),
+        ("transform_array", "S166H", br#"{"name":"S166H","subjects":["s166h.>"],"storage":"memory","subject_transform":[]}"#),
+        ("transform_src_number", "S166I", br#"{"name":"S166I","subjects":["s166i.>"],"storage":"memory","subject_transform":{"src":1}}"#),
+        ("transform_dest_number", "S166J", br#"{"name":"S166J","subjects":["s166j.>"],"storage":"memory","subject_transform":{"dest":1}}"#),
+        ("transform_unknown_field", "S166K", br#"{"name":"S166K","subjects":["s166k.>"],"storage":"memory","subject_transform":{"src":"a","dest":"b","bogus":1}}"#),
+        ("republish_string", "S166L", br#"{"name":"S166L","subjects":["s166l.>"],"storage":"memory","republish":"x"}"#),
+        ("republish_array", "S166M", br#"{"name":"S166M","subjects":["s166m.>"],"storage":"memory","republish":[]}"#),
+        ("republish_src_number", "S166N", br#"{"name":"S166N","subjects":["s166n.>"],"storage":"memory","republish":{"src":1}}"#),
+        ("republish_dest_number", "S166O", br#"{"name":"S166O","subjects":["s166o.>"],"storage":"memory","republish":{"dest":1}}"#),
+        ("republish_headers_only_string", "S166P", br#"{"name":"S166P","subjects":["s166p.>"],"storage":"memory","republish":{"src":"s166p.>","dest":"out.>","headers_only":"true"}}"#),
+        ("republish_unknown_field", "S166Q", br#"{"name":"S166Q","subjects":["s166q.>"],"storage":"memory","republish":{"bogus":1}}"#),
+    ];
+    let mut event = serde_json::Map::new();
+    for (key, stream, payload) in probes {
+        event.insert(
+            key.to_owned(),
+            s166_raw_request(&client, &format!("$JS.API.STREAM.CREATE.{stream}"), payload).await,
+        );
+    }
+    for (key, stream) in [
+        ("info_transform_literal", "S166A"),
+        ("info_transform_wildcard", "S166B"),
+        ("info_transform_null", "S166C"),
+        ("info_republish_valid", "S166D"),
+        ("info_republish_headers_only", "S166E"),
+        ("info_republish_null", "S166F"),
+    ] {
+        event.insert(key.to_owned(), s166_stream_info(&client, stream).await);
+    }
+    vec![Value::Object(event)]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stream_config_transform_and_republish_decoding_matches_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-stream-config-transform-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S166 transform/republish server");
+    let candidate_events = s166_stream_transform_republish_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    assert_eq!(candidate_events.len(), 1, "S166 event count");
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S166");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s166_stream_transform_republish_scenario(reference_tcp_port, reference_monitor_port)
+                .await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        if let (Some(candidate_event), Some(reference_event)) = (
+            candidate_events.first().and_then(Value::as_object),
+            reference_events.first().and_then(Value::as_object),
+        ) {
+            for (key, candidate_value) in candidate_event {
+                let reference_value = reference_event.get(key);
+                if Some(candidate_value) != reference_value {
+                    let reference_description = reference_value
+                        .and_then(|value| value.get("error"))
+                        .and_then(|error| error.get("description"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("<no error>");
+                    let reference_code = reference_value
+                        .and_then(|value| value.get("error"))
+                        .and_then(|error| error.get("err_code"))
+                        .and_then(Value::as_i64)
+                        .unwrap_or(0);
+                    eprintln!(
+                        "S166 DIFF {key}: reference={reference_code} {reference_description}"
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate stream config transform/republish differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S166 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s80_slow_consumer_log_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let mut events = Vec::new();
     let slow_stream = s68_slow_client(tcp_port, "s80-slow").await;
