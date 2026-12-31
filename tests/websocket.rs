@@ -32959,6 +32959,203 @@ async fn stream_metadata_required_api_level_matches_reference_nats_server() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+async fn s164_raw_request(client: &async_nats::Client, subject: &str, payload: &[u8]) -> Value {
+    let response = client
+        .request(subject.to_owned(), Bytes::copy_from_slice(payload))
+        .await
+        .expect("official async-nats S164 raw request");
+    let value: Value = serde_json::from_slice(&response.payload)
+        .expect("official async-nats S164 raw response JSON");
+    json!({
+        "type": value["type"],
+        "error": value["error"],
+        "error_present": value.get("error").is_some(),
+    })
+}
+
+async fn s164_stream_info(client: &async_nats::Client, stream: &str) -> Value {
+    let response = client
+        .request(format!("$JS.API.STREAM.INFO.{stream}"), Bytes::new())
+        .await
+        .expect("official async-nats S164 stream info");
+    let value: Value = serde_json::from_slice(&response.payload)
+        .expect("official async-nats S164 stream info JSON");
+    let config = &value["config"];
+    json!({
+        "type": value["type"],
+        "error_present": value.get("error").is_some(),
+        "discard": config["discard"],
+        "max_msgs_per_subject": config["max_msgs_per_subject"],
+        "discard_new_per_subject": config["discard_new_per_subject"],
+        "allow_msg_schedules": config["allow_msg_schedules"],
+        "allow_rollup_hdrs": config["allow_rollup_hdrs"],
+        "deny_purge": config["deny_purge"],
+        "subject_delete_marker_ttl": config["subject_delete_marker_ttl"],
+        "allow_msg_ttl": config["allow_msg_ttl"],
+        "allow_msg_counter": config["allow_msg_counter"],
+        "retention": config["retention"],
+        "persist_mode": config["persist_mode"],
+    })
+}
+
+async fn s164_stream_feature_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let _ = monitor_port;
+    let client = async_nats::ConnectOptions::new()
+        .name("s164-stream-config-features")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S164 client connects");
+    let probes: [(&str, &str, &[u8]); 21] = [
+        ("discard_new_per_ok", "S164A", br#"{"name":"S164A","subjects":["s164a.>"],"storage":"memory","discard":"new","max_msgs_per_subject":1,"discard_new_per_subject":true}"#),
+        ("schedules_deny_purge_ok", "S164B", br#"{"name":"S164B","subjects":["s164b.>"],"storage":"memory","allow_msg_schedules":true,"deny_purge":true}"#),
+        ("rollup_allowed_ok", "S164C", br#"{"name":"S164C","subjects":["s164c.>"],"storage":"memory","allow_rollup_hdrs":true,"deny_purge":false}"#),
+        ("marker_schedules_ok", "S164D", br#"{"name":"S164D","subjects":["s164d.>"],"storage":"memory","subject_delete_marker_ttl":1000000000,"allow_msg_schedules":true}"#),
+        ("counter_ok", "S164E", br#"{"name":"S164E","subjects":["s164e.>"],"storage":"memory","allow_msg_counter":true}"#),
+        ("sealed_true", "S164F", br#"{"name":"S164F","subjects":["s164f.>"],"storage":"memory","sealed":true}"#),
+        ("mirror_direct_no_mirror", "S164G", br#"{"name":"S164G","subjects":["s164g.>"],"storage":"memory","mirror_direct":true}"#),
+        ("sealed_with_rollup", "S164H", br#"{"name":"S164H","subjects":["s164h.>"],"storage":"memory","sealed":true,"deny_purge":true,"allow_rollup_hdrs":true}"#),
+        ("rollup_deny_purge", "S164I", br#"{"name":"S164I","subjects":["s164i.>"],"storage":"memory","allow_rollup_hdrs":true,"deny_purge":true}"#),
+        ("discard_new_per_no_discard_new", "S164J", br#"{"name":"S164J","subjects":["s164j.>"],"storage":"memory","discard_new_per_subject":true}"#),
+        ("discard_new_per_no_max", "S164K", br#"{"name":"S164K","subjects":["s164k.>"],"storage":"memory","discard":"new","discard_new_per_subject":true}"#),
+        ("counter_discard_new", "S164L", br#"{"name":"S164L","subjects":["s164l.>"],"storage":"memory","allow_msg_counter":true,"discard":"new"}"#),
+        ("counter_ttl", "S164M", br#"{"name":"S164M","subjects":["s164m.>"],"storage":"memory","allow_msg_counter":true,"allow_msg_ttl":true}"#),
+        ("counter_schedules", "S164N", br#"{"name":"S164N","subjects":["s164n.>"],"storage":"memory","allow_msg_counter":true,"allow_msg_schedules":true}"#),
+        ("counter_retention", "S164O", br#"{"name":"S164O","subjects":["s164o.>"],"storage":"memory","allow_msg_counter":true,"retention":"interest"}"#),
+        ("counter_discard_new_per_order", "S164P", br#"{"name":"S164P","subjects":["s164p.>"],"storage":"memory","allow_msg_counter":true,"discard":"new","discard_new_per_subject":true}"#),
+        ("schedules_discard_new", "S164Q", br#"{"name":"S164Q","subjects":["s164q.>"],"storage":"memory","allow_msg_schedules":true,"discard":"new"}"#),
+        ("schedules_discard_and_persist_order", "S164R", br#"{"name":"S164R","subjects":["s164r.>"],"storage":"memory","allow_msg_schedules":true,"discard":"new","persist_mode":"async"}"#),
+        ("persist_async_memory", "S164S", br#"{"name":"S164S","subjects":["s164s.>"],"storage":"memory","persist_mode":"async"}"#),
+        ("persist_async_replicas", "S164T", br#"{"name":"S164T","subjects":["s164t.>"],"storage":"file","persist_mode":"async","num_replicas":2}"#),
+        ("persist_async_atomic", "S164U", br#"{"name":"S164U","subjects":["s164u.>"],"storage":"file","persist_mode":"async","allow_atomic":true}"#),
+    ];
+    let mut event = serde_json::Map::new();
+    for (key, stream, payload) in probes {
+        event.insert(
+            key.to_owned(),
+            s164_raw_request(&client, &format!("$JS.API.STREAM.CREATE.{stream}"), payload).await,
+        );
+    }
+    for (key, stream) in [
+        ("info_discard_new_per_ok", "S164A"),
+        ("info_schedules_deny_purge_ok", "S164B"),
+        ("info_rollup_allowed_ok", "S164C"),
+        ("info_marker_schedules_ok", "S164D"),
+        ("info_counter_ok", "S164E"),
+    ] {
+        event.insert(key.to_owned(), s164_stream_info(&client, stream).await);
+    }
+    vec![Value::Object(event)]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stream_config_feature_constraints_match_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-stream-config-features-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S164 stream config features server");
+    let candidate_events = s164_stream_feature_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    assert_eq!(candidate_events.len(), 1, "S164 event count");
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S164");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s164_stream_feature_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        if let (Some(candidate_event), Some(reference_event)) = (
+            candidate_events.first().and_then(Value::as_object),
+            reference_events.first().and_then(Value::as_object),
+        ) {
+            for (key, candidate_value) in candidate_event {
+                let reference_value = reference_event.get(key);
+                if Some(candidate_value) != reference_value {
+                    let reference_description = reference_value
+                        .and_then(|value| value.get("error"))
+                        .and_then(|error| error.get("description"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("<no error>");
+                    let reference_code = reference_value
+                        .and_then(|value| value.get("error"))
+                        .and_then(|error| error.get("err_code"))
+                        .and_then(Value::as_i64)
+                        .unwrap_or(0);
+                    eprintln!(
+                        "S164 DIFF {key}: reference={reference_code} {reference_description}"
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate stream config feature constraints differ from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S164 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s80_slow_consumer_log_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let mut events = Vec::new();
     let slow_stream = s68_slow_client(tcp_port, "s80-slow").await;

@@ -188,6 +188,7 @@
 | S153 | JetStream 消费者配置字段类型解码 | [S153](scenarios/S153-jetstream-consumer-config-field-types.md) | v0.516.0 业务子集；38 个错误类型探针（string/bool/int/time.Duration/uint64/[]string/[]time.Duration/map/time.Time）全部 400/10025；Go UnmarshalTypeError 字段/元素/map 路径与数值原文一致；1 event 与官方一致；未验证 null/非法时间文案/多错误顺序/typed/集群 |
 | S154 | JetStream RFC3339 时间字段解码 | [S154](scenarios/S154-jetstream-rfc3339-time-fields.md) |
 | S155 | JetStream STREAM.CREATE 请求顶层解码与 name 校验 | [S155](scenarios/S155-jetstream-stream-create-request-decode.md) |
+| S164 | JetStream Stream 特性约束矩阵与检查顺序 | [S164](scenarios/S164-jetstream-stream-config-feature-constraints.md) | v0.527.0 业务子集；21 个 raw STREAM.CREATE（5 成功 + 16 错误）+ 5 个 STREAM.INFO 投影；sealed/mirror_direct/rollup-deny_purge/counter/discard_new_per_subject/schedules/async persist 及组合首错顺序 |
 | S163 | JetStream Stream 版本元数据与所需 API level 归一化 | [S163](scenarios/S163-jetstream-stream-versioning-metadata-required-level.md) | v0.526.0 业务子集；12 个 raw STREAM.CREATE 成功 + 12 个 STREAM.INFO 投影；_nats.level=5、_nats.ver=2.15.4、_nats.req.level 0/1/2/4（TTL、counter/atomic/schedules/async persist、batched）与伪造元数据覆盖 |
 | S162 | JetStream Stream name/description/metadata 长度与 replicas 校验 | [S162](scenarios/S162-jetstream-stream-config-name-description-metadata-replicas-limits.md) | v0.525.0 业务子集；14 个 raw STREAM.CREATE（5 成功 + 9 错误）+ 5 个 STREAM.INFO 投影；name 255/description 4096/metadata 131072 边界、replicas >5/<0、路径分隔符 10128 |
 | S161 | JetStream Stream 默认 subjects 与校验 | [S161](scenarios/S161-jetstream-stream-subjects-default-and-validation.md) | v0.524.0 业务子集；26 个 raw STREAM.CREATE（7 成功 + 19 错误）+ 7 个 STREAM.INFO 投影；默认 [name]、IsValidSubject、SubjectsCollide、保留命名空间、`>` 规则、已有 stream 10065 |
@@ -211,7 +212,7 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 
 ## 当前版本
 
-- Rust 包/标签：`v0.526.0`
+- Rust 包/标签：`v0.527.0`
 - 行为目标：`nats-server v2.15.4`
 - 上游提交：`0045630c9d65e23d6173642b071d4c5d78d0de87`
 - INFO 中 `version` 字段：`2.15.4`，表示该协议兼容目标；Rust 产物版本由 `nats-rs --version` 报告。
@@ -253,7 +254,8 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 - 托管CI核验：v0.524.0 原生 Windows `main` run 52862591444、标签 `v0.524.0` run 52862602905 均成功（无 WSL/Kiri）。
 - 托管CI核验：v0.525.0 原生 Windows `main` run 52868248947、标签 `v0.525.0` run 52868258459 均成功（无 WSL/Kiri）。
 - 托管CI核验：v0.526.0 原生 Windows `main` run 52873833967、标签 `v0.526.0` run 52873841615 均成功（无 WSL/Kiri）。
-- 当前增量 v0.526.0（S163）：补齐 JetStream Stream 版本元数据：`_nats.level=5`、`_nats.ver=2.15.4`、`_nats.req.level` 按特性取最大值（TTL/marker 1、counter/atomic/schedules/async persist 2、batched 4、默认 0）；用户伪造 `_nats.*` 被覆盖/删除；官方 12 个 raw STREAM.CREATE 成功 + 12 个 STREAM.INFO 与官方一致（含 file+async persist 与 atomic+batched=4）；release 二进制 4,515,840 字节；边界见 S163 场景文档。
+- 当前增量 v0.527.0（S164）：补齐 JetStream Stream 特性约束矩阵与检查顺序：sealed/mirror_direct 前置检查（500/10052）；deny_purge&&allow_rollup_hdrs、counter 4 项、discard_new_per_subject 2 项、marker/schedules、async persist 3 项文案；修正 counter 在 discard_new_per 前、schedules 在 persist async 前、sealed/mirror_direct 在 checkStreamCfg 前；5 个成功流 INFO 投影验证 schedules/marker 自动归一化；官方 21 个 raw STREAM.CREATE（5 成功 + 16 错误）+ 5 个 INFO 与官方一致；release 二进制 4,515,840 字节；边界见 S164 场景文档。
+- 上一增量 v0.526.0（S163）：补齐 JetStream Stream 版本元数据：`_nats.level=5`、`_nats.ver=2.15.4`、`_nats.req.level` 按特性取最大值（TTL/marker 1、counter/atomic/schedules/async persist 2、batched 4、默认 0）；用户伪造 `_nats.*` 被覆盖/删除；官方 12 个 raw STREAM.CREATE 成功 + 12 个 STREAM.INFO 与官方一致（含 file+async persist 与 atomic+batched=4）；release 二进制 4,515,840 字节；边界见 S163 场景文档。
 - 上一增量 v0.525.0（S162）：补齐 JetStream Stream name/description/metadata 长度与 replicas 校验：name 路径分隔符 400/10128；isValidAssetName 与 name>255 → 500/10052；description>4096 → 500/10052；metadata 动态键删除并计入 _nats.req.level，总长>131072 → 500/10052；replicas 0→1、>5 → 500/10052、<0 → 400/10133；255/4096/131072 边界成功；官方 14 个 raw STREAM.CREATE（5 成功 + 9 错误）+ 5 个 STREAM.INFO 与官方一致；release 二进制 4,514,304 字节；边界见 S162 场景文档。
 - 上一增量 v0.524.0（S161）：补齐 JetStream Stream subjects 默认与校验：subjects 缺失/null/[] → [stream name]；IsValidSubject 500/10052 invalid subject；SubjectsCollide 成对重叠与精确重复文案；`>` 的 no_ack/replicas 规则；$JS.>/`$JSC.>`/`$NRG.>`/`$SYS.>` 保留命名空间与 $JS.EVENT.>/`$SYS.ACCOUNT.>` 例外；已有 stream subject 重叠 400/10065；官方 26 个 raw STREAM.CREATE（7 成功 + 19 错误）+ 7 个 STREAM.INFO 与官方一致；release 二进制 4,513,280 字节；边界见 S161 场景文档。
 - 上一增量 v0.523.0（S160）：补齐 JetStream StreamConfig 的 metadata（map[string]string）与 consumer_limits（StreamConsumerLimits）嵌套解码：metadata 非对象/值非字符串、consumer_limits 非对象/子字段类型错误、strict 嵌套未知键的 Go 400/10025 文案；metadata null 值→空串、consumer_limits null/0 子字段省略、负值保留、_nats.* 注入；官方 24 个 raw STREAM.CREATE（11 成功 + 13 错误）+ 11 个 STREAM.INFO 与官方一致；release 二进制 4,507,648 字节；边界见 S160 场景文档。

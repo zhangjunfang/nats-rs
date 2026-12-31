@@ -4893,6 +4893,24 @@ fn js_parse_create(
         .unwrap_or(false);
     config.remove("pedantic");
     js_validate_stream_create_config_fields(kind, &mut config, raw_request.as_ref())?;
+    if config.get("sealed").and_then(Value::as_bool) == Some(true) {
+        return Err(js_error(
+            kind,
+            500,
+            10052,
+            "stream configuration for create can not be sealed",
+        ));
+    }
+    if config.get("mirror_direct").and_then(Value::as_bool) == Some(true)
+        && config.get("mirror").is_none_or(Value::is_null)
+    {
+        return Err(js_error(
+            kind,
+            500,
+            10052,
+            "stream has no mirror but does have mirror direct",
+        ));
+    }
     if !js_is_valid_asset_name(name) {
         return Err(js_error(
             kind,
@@ -5174,41 +5192,6 @@ fn js_parse_create(
             "roll-ups require the purge permission",
         ));
     }
-    if config.get("sealed").and_then(Value::as_bool) == Some(true) {
-        return Err(js_error(
-            kind,
-            500,
-            10052,
-            "stream configuration for create can not be sealed",
-        ));
-    }
-    if config
-        .get("discard_new_per_subject")
-        .and_then(Value::as_bool)
-        == Some(true)
-    {
-        if config.get("discard").and_then(Value::as_str) != Some("new") {
-            return Err(js_error(
-                kind,
-                500,
-                10052,
-                "discard new per subject requires discard new policy to be set",
-            ));
-        }
-        if config
-            .get("max_msgs_per_subject")
-            .and_then(Value::as_i64)
-            .unwrap_or(-1)
-            <= 0
-        {
-            return Err(js_error(
-                kind,
-                500,
-                10052,
-                "discard new per subject requires max msgs per subject > 0",
-            ));
-        }
-    }
     if config.get("allow_msg_counter").and_then(Value::as_bool) == Some(true) {
         if config.get("discard").and_then(Value::as_str) == Some("new") {
             return Err(js_error(
@@ -5245,6 +5228,33 @@ fn js_parse_create(
                 500,
                 10052,
                 "counter stream can only use limits retention",
+            ));
+        }
+    }
+    if config
+        .get("discard_new_per_subject")
+        .and_then(Value::as_bool)
+        == Some(true)
+    {
+        if config.get("discard").and_then(Value::as_str) != Some("new") {
+            return Err(js_error(
+                kind,
+                500,
+                10052,
+                "discard new per subject requires discard new policy to be set",
+            ));
+        }
+        if config
+            .get("max_msgs_per_subject")
+            .and_then(Value::as_i64)
+            .unwrap_or(-1)
+            <= 0
+        {
+            return Err(js_error(
+                kind,
+                500,
+                10052,
+                "discard new per subject requires max msgs per subject > 0",
             ));
         }
     }
@@ -5294,6 +5304,28 @@ fn js_parse_create(
             }
         }
     }
+    if config.get("allow_msg_schedules").and_then(Value::as_bool) == Some(true) {
+        if config.get("discard").and_then(Value::as_str) == Some("new") {
+            return Err(js_error(
+                kind,
+                500,
+                10052,
+                "message scheduling cannot use discard new",
+            ));
+        }
+        if config.get("allow_rollup_hdrs").and_then(Value::as_bool) != Some(true) {
+            if pedantic {
+                return Err(js_error(
+                    kind,
+                    500,
+                    10052,
+                    "message scheduling cannot be set if roll-ups are disabled",
+                ));
+            }
+            config.insert("allow_rollup_hdrs".to_owned(), serde_json::json!(true));
+            config.insert("deny_purge".to_owned(), serde_json::json!(false));
+        }
+    }
     if config.get("persist_mode").and_then(Value::as_str) == Some("async") {
         if config.get("storage").and_then(Value::as_str) != Some("file") {
             return Err(js_error(
@@ -5322,28 +5354,6 @@ fn js_parse_create(
                 10052,
                 "async persist mode is not supported with atomic batch publish",
             ));
-        }
-    }
-    if config.get("allow_msg_schedules").and_then(Value::as_bool) == Some(true) {
-        if config.get("discard").and_then(Value::as_str) == Some("new") {
-            return Err(js_error(
-                kind,
-                500,
-                10052,
-                "message scheduling cannot use discard new",
-            ));
-        }
-        if config.get("allow_rollup_hdrs").and_then(Value::as_bool) != Some(true) {
-            if pedantic {
-                return Err(js_error(
-                    kind,
-                    500,
-                    10052,
-                    "message scheduling cannot be set if roll-ups are disabled",
-                ));
-            }
-            config.insert("allow_rollup_hdrs".to_owned(), serde_json::json!(true));
-            config.insert("deny_purge".to_owned(), serde_json::json!(false));
         }
     }
     if config.get("consumer_limits").is_some_and(Value::is_null) {
