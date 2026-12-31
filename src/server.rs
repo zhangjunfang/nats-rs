@@ -15624,6 +15624,19 @@ fn js_fire_due_schedules(state: &mut State) -> bool {
             let now = time::OffsetDateTime::now_utc();
             let mut due_list = Vec::new();
             for message in stream.messages.values() {
+                // Upstream `MsgScheduling.getScheduledMessages` only fires
+                // when the last message on the subject is still the scheduled
+                // sequence. Any later message (including a plain message or a
+                // replacement schedule) owns the subject and cancels the old
+                // schedule via `trackMsgSchedule`/`removeSubject`.
+                if stream
+                    .messages
+                    .values()
+                    .rfind(|other| other.subject == message.subject)
+                    .is_some_and(|last| last.seq != message.seq)
+                {
+                    continue;
+                }
                 let Some(pattern) = js_header_value(message.headers.as_deref(), "Nats-Schedule")
                 else {
                     continue;

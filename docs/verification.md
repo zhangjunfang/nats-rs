@@ -3,6 +3,14 @@
 验证日期：2026-12-30（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.545.0（JetStream 消息调度 Subject 最后一条消息所有权，S182）
+
+- 代码：`js_fire_due_schedules` 对每条流消息先 `stream.messages.values().rfind(|other| other.subject == message.subject)` 取同 subject 最后一条；若最后一条 `seq` 不等于当前消息 `seq` 则跳过，之后才进行 `Nats-Schedule`/`@at` 解析与 S181 source/TTL/rollup 触发；等价上游 `trackMsgSchedule` 的 `add`/`removeSubject` 与 `getScheduledMessages` 的 `loadLast(subj)`/`sm.seq != seq` 检查；未引入时间轮或 @every/cron。
+- 测试：新增 websocket 官方差分 `scheduled_message_subject_ownership_matches_reference_nats_server`（S182：A 调度 seq1 @at T+2s、target s182a.work 后同 subject 普通消息 seq2；到期后无目标、messages=2/first=1/last=2，seq1 保留调度头/Nats-Rollup sub、seq2 为普通消息；修复前候选触发并清除 seq1/seq2；B 同 subject 新调度 seq2 @at T+1h，auto rollup 删除 seq1、无目标、messages=1/first=2/last=2，seq2 保留新调度；C 不同 subject s182c.other 普通消息 seq2 不取消，目标 seq3 subject s182c.work/payload still-scheduled/Nats-Scheduler s182c.jobs/Nats-Schedule-Next purge，清除 seq1、保留 seq2，messages=2/first=2/last=3），1 个 normalized event 与官方一致。
+- 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s194-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
+- 结果：库单元 79、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 149、main 0；总 **590 passed / 0 failed**；参考差分 **425 passed / 0 failed，1071 normalized events**（official async-nats 422 + raw3，S40–S325、S47–S182）。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.545.0`（4,667,904 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 边界：仅单机、单账户 `$G`、memory stream、raw CREATE、官方 async-nats request、typed get_raw_message、STREAM.INFO 轮询；S182 未创建消费者；仅一次性 `@at`/UTC；未验证同 subject 消息到期同 tick 竞态、sourced/republish/内部路径写入同 subject、STREAM.PURGE/DELETE/limits/rollup 移除调度 subject、source 被删除/覆盖、多调度并发、@every/cron 与重复调度重新登记、时间轮持久化、file/重启、消费者/ack 策略、集群/leaf/gateway、typed async-nats 完整路径、多账户/慢消费者；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ## v0.544.0（JetStream 消息调度 Source 内容与 TTL/Rollup 透传，S181）
 
 - 代码：`JsDueSchedule` 增加 source；`js_fire_due_schedules` 先从调度头捕获 target/TTL/rollup/source，若 source 非空在 `stream.messages.values().rfind(subject == source)` 取最后一条消息的 headers/payload，缺失回退调度内容；对所选内容剥离 `Nats-Schedule*`/`Nats-Expected-*`/`Msg-Id`/`TTL`/`Rollup`，追加 `Nats-Scheduler`、`Nats-Schedule-Next: purge` 与可选调度原始 TTL/rollup，经 `js_store_message` 存储并 `js_push_new_messages`；`js_store_message` 的 `Nats-Schedule-Next: purge` 分支清除调度 subject 并 `js_purge_stream_consumers`。

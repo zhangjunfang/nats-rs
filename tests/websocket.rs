@@ -37816,6 +37816,226 @@ async fn s180_schedule_scenario(tcp_port: u16, _monitor_port: u16) -> Vec<Value>
     vec![Value::Object(event)]
 }
 
+async fn s182_schedule_ownership_scenario(tcp_port: u16, _monitor_port: u16) -> Vec<Value> {
+    let client = async_nats::ConnectOptions::new()
+        .name("s182-schedule-ownership")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S182 client connects");
+    let mut event = serde_json::Map::new();
+    let due = s180_at_from_now(2);
+    let far = s180_at_from_now(3600);
+
+    // A: a later plain message on the same subject replaces the schedule, so
+    // the earlier schedule must not fire even after its time passes.
+    event.insert(
+        "a_create".to_owned(),
+        s180_raw_outcome(
+            &client,
+            "$JS.API.STREAM.CREATE.S182A",
+            r#"{"name":"S182A","subjects":["s182a.>"],"storage":"memory","allow_msg_schedules":true}"#,
+        )
+        .await,
+    );
+    let mut cancelled = async_nats::HeaderMap::new();
+    cancelled.insert("Nats-Schedule", format!("@at {due}"));
+    cancelled.insert("Nats-Schedule-Target", "s182a.work");
+    event.insert(
+        "a_pub_schedule".to_owned(),
+        s180_publish_ack(&client, "s182a.jobs", Some(cancelled), b"scheduled").await,
+    );
+    event.insert(
+        "a_pub_plain".to_owned(),
+        s180_publish_ack(&client, "s182a.jobs", None, b"plain-later").await,
+    );
+
+    // B: a later schedule on the same subject also replaces the earlier one;
+    // the earlier due time must not fire and the later schedule remains last.
+    event.insert(
+        "b_create".to_owned(),
+        s180_raw_outcome(
+            &client,
+            "$JS.API.STREAM.CREATE.S182B",
+            r#"{"name":"S182B","subjects":["s182b.>"],"storage":"memory","allow_msg_schedules":true}"#,
+        )
+        .await,
+    );
+    let mut old_schedule = async_nats::HeaderMap::new();
+    old_schedule.insert("Nats-Schedule", format!("@at {due}"));
+    old_schedule.insert("Nats-Schedule-Target", "s182b.work");
+    event.insert(
+        "b_pub_old_schedule".to_owned(),
+        s180_publish_ack(&client, "s182b.jobs", Some(old_schedule), b"old-schedule").await,
+    );
+    let mut new_schedule = async_nats::HeaderMap::new();
+    new_schedule.insert("Nats-Schedule", format!("@at {far}"));
+    new_schedule.insert("Nats-Schedule-Target", "s182b.work");
+    event.insert(
+        "b_pub_new_schedule".to_owned(),
+        s180_publish_ack(&client, "s182b.jobs", Some(new_schedule), b"new-schedule").await,
+    );
+
+    // C: a later message on another subject does not cancel the schedule.
+    event.insert(
+        "c_create".to_owned(),
+        s180_raw_outcome(
+            &client,
+            "$JS.API.STREAM.CREATE.S182C",
+            r#"{"name":"S182C","subjects":["s182c.>"],"storage":"memory","allow_msg_schedules":true}"#,
+        )
+        .await,
+    );
+    let mut still_scheduled = async_nats::HeaderMap::new();
+    still_scheduled.insert("Nats-Schedule", format!("@at {due}"));
+    still_scheduled.insert("Nats-Schedule-Target", "s182c.work");
+    event.insert(
+        "c_pub_schedule".to_owned(),
+        s180_publish_ack(
+            &client,
+            "s182c.jobs",
+            Some(still_scheduled),
+            b"still-scheduled",
+        )
+        .await,
+    );
+    event.insert(
+        "c_pub_other".to_owned(),
+        s180_publish_ack(&client, "s182c.other", None, b"other").await,
+    );
+
+    event.insert(
+        "c_after_fire".to_owned(),
+        s177_wait_stream(&client, "S182C", 3, Some(2)).await,
+    );
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    event.insert(
+        "a_state".to_owned(),
+        s174_stream_state(&client, "S182A").await,
+    );
+    event.insert(
+        "a_stored_schedule".to_owned(),
+        s180_stored(&client, "S182A", 1).await,
+    );
+    event.insert(
+        "a_stored_plain".to_owned(),
+        s180_stored(&client, "S182A", 2).await,
+    );
+    event.insert(
+        "b_state".to_owned(),
+        s174_stream_state(&client, "S182B").await,
+    );
+    event.insert(
+        "b_stored_schedule".to_owned(),
+        s180_stored(&client, "S182B", 2).await,
+    );
+    event.insert(
+        "c_stored_target".to_owned(),
+        s180_stored(&client, "S182C", 3).await,
+    );
+
+    vec![Value::Object(event)]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn scheduled_message_subject_ownership_matches_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-schedule-owner-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S182 schedule ownership server");
+    let candidate_events = s182_schedule_ownership_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    assert_eq!(candidate_events.len(), 1, "S182 event count");
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S182");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s182_schedule_ownership_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        if let (Some(candidate_event), Some(reference_event)) = (
+            candidate_events.first().and_then(Value::as_object),
+            reference_events.first().and_then(Value::as_object),
+        ) {
+            for (key, candidate_value) in candidate_event {
+                let reference_value = reference_event.get(key);
+                if Some(candidate_value) != reference_value {
+                    eprintln!(
+                        "S182 DIFF {key}: reference={}",
+                        reference_value.unwrap_or(&Value::Null)
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate message schedule subject ownership differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S182 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s181_schedule_content_scenario(tcp_port: u16, _monitor_port: u16) -> Vec<Value> {
     let client = async_nats::ConnectOptions::new()
         .name("s181-schedule-source")

@@ -1,9 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-30（Asia/Shanghai）
-评估基线：`nats-rs v0.544.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.545.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
 
+## v0.545.0 状态更新：JetStream 消息调度 Subject 最后一条消息所有权（S182）
+
+- **实现**：`js_fire_due_schedules` 对扫描到的每条流消息先在同流 `stream.messages.values().rfind(|other| other.subject == message.subject)` 取该 subject 的最后一条消息；若其 `seq` 不等于当前消息 `seq` 则跳过，之后才进入 `Nats-Schedule`/`@at` 解析与 S181 source/TTL/rollup 触发流程。该逻辑等价上游 `trackMsgSchedule`（有效调度 `add(seq, subject, ts)`，普通消息 `removeSubject(subject)`）与 `MsgScheduling.getScheduledMessages` 到期时 `loadLast(subj)` 且 `sm.seq != seq` 不触发的语义：同 subject 后续普通消息取消旧调度，同 subject 新调度替换旧调度，其他 subject 消息不影响。
+- **验证**：新增 websocket 官方差分 `scheduled_message_subject_ownership_matches_reference_nats_server`（S182：S182A 调度 seq1 @at T+2s、target s182a.work 后，同 subject 普通消息 seq2；到期后无目标，流 messages=2/first=1/last=2，seq1 保留调度头/Nats-Rollup sub、seq2 为普通消息；修复前候选触发并清除 seq1/seq2。S182B 同 subject 新调度 seq2 @at T+1h，auto rollup 删除 seq1，无目标、messages=1/first=2/last=2，seq2 保留新调度。S182C 不同 subject s182c.other 普通消息 seq2 不取消调度，目标 seq3 subject s182c.work/payload still-scheduled/Nats-Scheduler s182c.jobs/Nats-Schedule-Next purge，清除 seq1、保留 seq2，messages=2/first=2/last=3），1 normalized event 与官方一致。lib 79、WebSocket 149、总 Rust 590、参考差分 425/1071（official async-nats 422 + raw3）、182 场景/910 图。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.545.0`（4,667,904 字节）。
+- **仍未达到 1.0**：仅单机、单账户 `$G`、memory stream、raw CREATE、官方 async-nats request、typed get_raw_message、STREAM.INFO 轮询；S182 未创建消费者；仅一次性 `@at`/UTC；未验证同 subject 消息到期同 tick 竞态、sourced/republish/内部路径写入同 subject、STREAM.PURGE/DELETE/limits/rollup 移除调度 subject、source 被删除/覆盖、多调度并发、@every/cron 与重复调度重新登记、时间轮持久化、file/重启、消费者/ack 策略、集群/leaf/gateway、typed async-nats 完整路径、多账户/tier、慢消费者；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍为 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ## v0.544.0 状态更新：JetStream 消息调度 Source 内容与 TTL/Rollup 透传（S181）
 
 - **实现**：`js_fire_due_schedules` 的 `JsDueSchedule` 增加 source，触发时先捕获调度 target/TTL/rollup/source；若 `Nats-Schedule-Source` 非空则在同一流 `stream.messages.values().rfind(subject == source)` 取最后一条消息的 headers/payload，缺失则回退调度自身内容；对所选内容剥离 `Nats-Schedule*`/`Nats-Expected-*`/`Nats-Msg-Id`/`Nats-TTL`/`Nats-Rollup`，以调度 subject 追加 `Nats-Scheduler`、`Nats-Schedule-Next: purge` 与可选调度原始 TTL/rollup，经 `js_store_message` 存入目标并 `js_push_new_messages`；`js_store_message` 的 `Nats-Schedule-Next: purge` 分支按 `Nats-Scheduler` 清除调度消息、重算首尾序号/时间并调用 `js_purge_stream_consumers`。

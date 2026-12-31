@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.544.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.545.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -201,6 +201,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 | S179 Nats-Rollup 消费者 purge 语义 | 上游 `processJetStreamMsgWithBatch` 先 StoreMsg 新消息，后 `processJetStreamMsgWithRollup(subject, rollupSub, keep=1)` → `purgeLocked(subject, keep=1)` → `consumer.purge(start=新消息序号, lseq, isWider)`（next_seq/asflr/pending/delivered 投影同 S178）；rollup all → `purgeLocked(no subject, keep=1)` 后 consumer.purge(start=state.FirstSeq)；rollup 值小写比较 sub/all | `js_store_message` rollup sub：`rollup_sub_purge=true`、移除同 subject 旧消息（不手工 terminate pending）→ 插入新消息/limits/首尾序号更新 → `js_purge_stream_consumers(stream, subject)`；rollup all 保持既有 js_purge_all_consumers；官方 S179 A/B/C 一致 |
 | S180 消息调度 allow_msg_schedules 与一次性 @at 触发 | 上游 `stream.go` `JSSchedule*`/`JSScheduler`/`JSScheduleNextPurge`；`checkMsgHeaders` 消息调度分支（模式/时区/TTL/rollup/target/source/scheduler 校验与自动 `Nats-Rollup: sub`）；`MsgScheduling.getScheduledMessages` 到期复制消息、剥离 `Nats-Schedule*`/`Nats-Expected-*`/`Msg-Id`/`TTL`/`Rollup`、追加 `Nats-Scheduler` 与 `Nats-Schedule-Next: purge`；`processJetStreamMsgWithRollup` 对 `Nats-Scheduler` subject `purgeLocked` | `js_validate_publish_schedule`/`js_parse_schedule_at`/`js_fire_due_schedules`/`js_remove_headers_with_prefix`；`js_store_message` 的 `Nats-Schedule-Next: purge` 移除调度 subject 并 `js_purge_stream_consumers`；后台 10ms tick；仅一次性 @at/UTC，source 内容解析、@every/cron 未实现；官方 S180 A–J 一致 |
 | S181 消息调度 Source 内容与 TTL/Rollup 透传 | 上游 `MsgScheduling.getScheduledMessages`：读取调度 target/TTL/rollup/source，source 非空时 `loadLast(source)` 找到则替换内容，缺失回退调度自身；复制所选 headers/payload，剥离 `Nats-Schedule*`/`Nats-Expected-*`/`Msg-Id`/`TTL`/`Rollup`，追加 `Nats-Scheduler`（调度 subject）、一次性 `Nats-Schedule-Next: purge`、可选原始调度 TTL/rollup；`getMessageScheduleTTL` 有效且 `AllowMsgTTL=false` → 10166 | `JsDueSchedule` 增加 source；`js_fire_due_schedules` 以 `rfind(subject == source)` 取最后 source 消息 headers/payload，缺失回退调度内容；头剥离/追加与 TTL/rollup 透传同上游；`js_validate_publish_schedule` 的 `allow_msg_ttl` 10166；`js_store_message` 清除调度 subject 并 `js_purge_stream_consumers`；官方 S181 A–D 一致 |
+| S182 消息调度 Subject 最后一条消息所有权 | 上游 `memstore.go`/`filestore.go` 的 `trackMsgSchedule(seq, subj, hdr, ts)`：`nextMessageSchedule` 成功且非零则 `scheduling.add(seq, subj, ts)`，否则 `removeSubject(subj)`（普通消息也替换/取消调度）；`MsgScheduling.getScheduledMessages` 按 `seqToSubj`/`loadLast(subj)`，`sm.seq != seq` 则 `sm = nil` 不触发并移除 | `js_fire_due_schedules` 对每条流消息 `stream.messages.values().rfind(subject == message.subject)`；最后一条 `seq != message.seq` 则跳过，之后才 `@at`/source/TTL/rollup 触发；官方 S182 A/B/C 一致 |
 | S178 删除标记消费者语义与同 subject 分批到期 | 上游 marker 存储后 `processJetStreamMsgWithRollup(subject, rollupSub, keep=1)` → `purgeLocked` → `consumer.purge(start, lseq, isWider)`：`o.sseq=max(o.sseq, start)`、`asflr=max(asflr,start-1)`、pending≤asflr 清理推进 `adflr`、pending 空则 `adflr=dseq-1`/`asflr=sseq-1`；`ConsumerInfo.Delivered.Stream=o.sseq-1`；同 subject 仅最后一条到期生成 marker；`isSubjectDeleteMarker` 含 `KV-Operation: PURGE` | 抽取 `js_purge_stream_consumers(stream, purge_subject)`（STREAM.PURGE 与 marker rollup 共用）；`js_expire_stream` 插入 marker 后重算 first_seq 并调用 helper；marker 仅在无同 subject 其他消息时创建；`js_is_subject_delete_marker` 判据；官方 S178 A/B/C/D 一致 |
 | S177 StreamConfig subject_delete_marker_ttl 运行期删除标记 | 上游 `stream.go` TTL 钳制（ttl>0、SDM>0、MaxMsgsPer!=1、ttl<SDM → removeHeaderIfPresent+genHeader 整数秒）；`memstore.go` `expireMsgs`/`shouldProcessSdm`/`handleRemovalOrSdm`：last 且非 marker → pmsgcb 生成 marker（`Nats-Marker-Reason: MaxAge`、`Nats-TTL: time.Duration(sdmTTL)*time.Second`、`Nats-Rollup: sub`、空 payload），marker 到期 rmcb 仅删除；`sdm.go` `isSubjectDeleteMarker`（Marker-Reason 或 KV-Operation: PURGE） | `js_is_subject_delete_marker`/`js_remove_header`/`js_set_header`；发布路径 TTL 钳制；`js_expire_stream` 返回到期新建 marker subject，升序移除并终止 pending，非 marker 且最后一条时以 `next_seq` 插入 marker 并更新 last_seq/last_ts；marker 到期仅删除；后台/API/publish 前通知 push；官方 S177 A/B/C 一致 |
 | S176 StreamConfig sealed 与拒绝发布核心投递 | 上游 `processInboundClientMsg` 独立匹配核心订阅与流内部订阅（JS 拒绝/重复仍核心投递）；`processJetStreamMsgWithBatch` 在批次/文件大小检查后 `isSealed` → 400/10109，canRespond 受 `!NoAck && reply` 控制；sealed 更新强制字段、DELETE/PURGE 10109、解封 10052、MSG.GET 可读 | `publish_client_message`：`stream_target` 含 sealed，匹配流后先 `publish_with_responders` 一次并移除成功路径第二次；sealed 在 counter/TTL/expected-sequence 前 `js_send_publish_error` 400/10109（no_ack 静默）不入库；官方 S176 A/B/C 一致 |
@@ -1046,6 +1047,14 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 
 
 
+### S182
+
+- 上游：`memstore.go`/`filestore.go` 的 `storeRawMsg` 路径调用 `trackMsgSchedule(seq, subj, hdr, ts)`：若 `nextMessageSchedule(hdr, ts)` 成功且非零则 `scheduling.add(seq, copyString(subj), schedule.UnixNano())`，否则 `scheduling.removeSubject(subj)`；注释明确普通消息或其他非调度消息会替换/取消该 subject 的调度。`MsgScheduling` 以 subject 为键（`schedules`/`seqToSubj`），`getScheduledMessages` 对到期项 `loadLast(subj)` 随 `smv` 取最后消息；`sm.seq != seq` 时 `sm = nil` 不触发，`sm == nil` 时 `ms.remove(seq)`。
+- Rust：`js_fire_due_schedules` 在每条流消息的 `Nats-Schedule`/`@at` 解析之前，先执行 `stream.messages.values().rfind(|other| other.subject == message.subject)`；若最后一条 `seq` 不等于当前消息 `seq` 则跳过，只有该 subject 最后一条仍是当前调度消息时才继续 S181 的 source/TTL/rollup 触发流程。未修改 S181 source/TTL/rollup 逻辑，仅增加 last-message 所有权校验。
+- 图与说明：[S182-jetstream-message-schedule-subject-ownership.md](scenarios/S182-jetstream-message-schedule-subject-ownership.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
+- 验证：1 event 与官方一致（S182A 调度 seq1 @at T+2s、target s182a.work 后同 subject 普通消息 seq2；到期后无目标，messages=2/first=1/last=2，seq1 保留调度头/Nats-Rollup sub、seq2 为普通消息；修复前候选触发并清除 seq1/seq2；S182B 同 subject 新调度 seq2 @at T+1h，auto rollup 删除 seq1、无目标、messages=1/first=2/last=2，seq2 保留新调度；S182C 不同 subject s182c.other 普通消息 seq2 不取消，目标 seq3 subject s182c.work/payload still-scheduled/Nats-Scheduler s182c.jobs/Nats-Schedule-Next purge，清除 seq1、保留 seq2，messages=2/first=2/last=3）；lib 79、WebSocket 148→149、总 590、ref 425/1071（official 422 + raw3）、182 场景/910 图。
+- 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.545.0`（4,667,904 字节）；证据 `artifacts/verification/v0.545.0/native-windows/`。
+- 明确差异：仅单机、单账户 `$G`、memory stream、raw CREATE、官方 async-nats request、typed get_raw_message、STREAM.INFO 轮询；S182 未创建消费者；仅一次性 `@at`/UTC；未验证同 subject 消息到期同 tick 竞态、sourced/republish/内部路径写入同 subject、STREAM.PURGE/DELETE/limits/rollup 移除调度 subject、source 被删除/覆盖、多调度并发、@every/cron 与重复调度重新登记、时间轮持久化、file/重启、消费者/ack 策略、集群/leaf/gateway、typed async-nats 完整路径、多账户/慢消费者；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ### S181
 
 - 上游：`server/scheduler.go` `MsgScheduling.getScheduledMessages` 对到期调度确认该 subject 最后一条仍是该调度消息，先从调度消息读取 `getMessageScheduleTTL`、`getMessageScheduleTarget`、`getMessageScheduleRollup`、`getMessageScheduleSource`；`source` 非空时 `loadLast(source)`，找到则 `sm = srcSm`，缺失/已删除则保留调度消息；`copyBytes(sm.hdr)`、`copyBytes(sm.msg)` 取所选内容；`removeHeaderIfPrefixPresent(hdr, "Nats-Schedule")`（含 `Nats-Scheduler`）、`removeHeaderIfPrefixPresent(hdr, "Nats-Expected-")`、`removeHeaderIfPresent(Msg-Id/TTL/Rollup)`；`genHeader(JSScheduler, 调度 subject)`、一次性 `Nats-Schedule-Next: purge`，仅当调度 TTL/rollup 非空时追加原始字符串；目标存储后 `processJetStreamMsgWithRollup` 对 `Nats-Scheduler` subject `purgeLocked`。上游 `checkMsgHeaders` 在调度 TTL 存在但 `AllowMsgTTL=false` 时返回 `NewJSMessageTTLDisabledError`（10166）。
@@ -2206,12 +2215,12 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - 明确差异：只实现 CLIENT 策略；无 route/leaf/gateway 默认 retry、S70 时 `isSlowConsumer` 恢复日志（后续由 S80 补齐）、TLS 握手写超时短路、account slow stats、stall gate（default CLIENT plain psub 后续由 S75 补齐）、其他 listener 写超时；真实 socket 差分验证 retry 最终零进展关闭，有进展保持连接由确定性单测覆盖；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
 
 |---|---|
-| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.544.0`；`VERSION` 文件同步为 `0.544.0` |
+| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.545.0`；`VERSION` 文件同步为 `0.545.0` |
 | 上游目标版本 | `TARGET_NATS_VERSION="2.15.4"`，`INFO.version="2.15.4"` |
-| Git 标签 | `v0.544.0`（v0.1.0 至 v0.543.0 历史标签保留） |
+| Git 标签 | `v0.545.0`（v0.1.0 至 v0.544.0 历史标签保留） |
 | 变更记录 | [CHANGELOG.md](../CHANGELOG.md) |
 | 文档同步检查 | `scripts/check-version.sh` 校验 Cargo/VERSION/CHANGELOG/文档存在同一版本 |
-| 干净环境证据 | [verification.md](verification.md)；`artifacts/verification/v0.544.0/`；旧版本证据保留于各自版本目录 |
+| 干净环境证据 | [verification.md](verification.md)；`artifacts/verification/v0.545.0/`；旧版本证据保留于各自版本目录 |
 
 ## 尚未进入追踪矩阵的功能（因此不能宣称总体 1:1）
 
@@ -3589,4 +3598,4 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S76 图表补充（v0.441.0 no_fast_producer_stall）**：新增 [S76 no_fast_producer_stall](scenarios/S76-no-fast-producer-stall.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 75→76、图 375→380；真实新增 websocket 集成 1、lib 单测 1。
 - **S77 图表补充（v0.442.0 Stale Connection 统计）**：新增 [S77 Stale Connection 统计](scenarios/S77-stale-connection-stats.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 76→77、图 380→385；真实新增 websocket 集成 1。
 - **S78 图表补充（v0.443.0 默认等待模式的队列组 stall）**：新增 [S78 默认等待模式的队列组 stall 规划](scenarios/S78-queue-group-stall-planning.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 77→78、图 385→390；真实新增 websocket 集成 1。
-- **当前验证基线**：`nats-rs 0.544.0`；Rust 总 **589 passed / 0 failed**；参考差分 **424 passed / 0 failed，1070 normalized events**（raw3 + official async-nats 421，S40–S325、S47–S181）；181 场景 / 905 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 52984583928 与标签 `v0.544.0` run 52984595185 均成功；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。
+- **当前验证基线**：`nats-rs 0.545.0`；Rust 总 **590 passed / 0 failed**；参考差分 **425 passed / 0 failed，1071 normalized events**（raw3 + official async-nats 422，S40–S325、S47–S182）；182 场景 / 910 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 52984583928 与标签 `v0.544.0` run 52984595185 均成功；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。
