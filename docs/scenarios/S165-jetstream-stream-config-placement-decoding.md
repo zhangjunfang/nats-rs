@@ -126,6 +126,7 @@ sequenceDiagram
   - `unknown_field`（S165T）→ **400/10025** `invalid JSON: json: unknown field "bogus"`。
 - **8 个 `STREAM.INFO` 投影**（S165A/C/E/F/G/H/I/J）验证 placement 存在性/对象性、cluster/preferred/tags 的值与存在性。
 - **1 个 normalized event** 与官方 nats-server v2.15.4 全部一致。
+- **托管CI核验**：v0.528.0 原生 Windows `main` run 52885364974、标签 `v0.528.0` run 52885371294 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S165 及全部 572 项测试。
 
 ## 8. 边界
 
