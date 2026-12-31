@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.545.1] - 2027-01-01
+
+- **测试稳定性补丁（S113 direct_get_multi_last 等待窗口）**：v0.545.0 标签 CI run 52990678883 attempt 1 与 attempt 2 均在既有 `direct_get_multi_last_matches_reference_nats_server` 的 `tests/websocket.rs:17360` 处失败：`s111_direct_get_frames` 2s 单帧等待超时后记录 `{"timeout":true}`，测试 `payloads` 对 status=null 的帧调用 `payload.as_str().unwrap()` panic；v0.545.0 main run 52990668981 成功，S182 测试在两次标签 attempt 中均通过，本地全量通过。本补丁仅测试代码改动：`s111_direct_get_frames` 单帧等待 2s→15s；`payloads` 对缺 payload 帧的 panic 包含字段名与帧内容。生产代码、事件内容与计数不变。
+- **验证**：S113 定向连续 3 次通过（11.22s/10.37s/14.34s）；全量 Rust **590 passed / 0 failed**、参考差分 **425/1071**（official async-nats 422 + raw3）、182 场景/910 图不变；证据 `artifacts/verification/v0.545.1/native-windows/`。
+- **本机构建**：原生 Windows（无 WSL/Kiri）fmt/clippy/release 通过，release 二进制 `nats-rs 0.545.1`（4,667,904 字节）。
+- **边界**：仅扩大既有测试等待窗口并改进失败诊断，不改变生产代码、协议事件或能力边界；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.545.0] - 2026-12-31
 
 - **JetStream 消息调度 Subject 最后一条消息所有权（S182）**：修复 S180/S181 扫描式调度的语义缺口。`js_fire_due_schedules` 对每条流消息先在同流 `stream.messages.values().rfind(|other| other.subject == message.subject)` 取该 subject 的最后一条消息；若其 `seq` 不等于当前消息 `seq` 则跳过，之后才进入 `Nats-Schedule`/`@at` 解析与 S181 source/TTL/rollup 触发流程。该逻辑等价上游 `trackMsgSchedule`（有效调度 `add(seq, subject, ts)`、普通消息 `removeSubject(subject)`）与 `MsgScheduling.getScheduledMessages` 的 `loadLast(subj)`/`sm.seq != seq` 检查：同 subject 后续普通消息取消旧调度，同 subject 新调度替换旧调度，其他 subject 消息不影响。

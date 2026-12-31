@@ -11843,7 +11843,11 @@ async fn s111_direct_get_frames(
 
     let mut frames = Vec::new();
     for _ in 0..32 {
-        let message = match tokio::time::timeout(Duration::from_secs(2), replies.next()).await {
+        // Direct GET multi responses are emitted through the server event
+        // loop. Hosted Windows runners can pause long enough to exceed a 2s
+        // window while the candidate and reference suites run concurrently,
+        // so allow a wider per-frame window for this differential helper.
+        let message = match tokio::time::timeout(Duration::from_secs(15), replies.next()).await {
             Err(_) => {
                 frames.push(json!({"timeout": true}));
                 break;
@@ -17357,7 +17361,12 @@ async fn direct_get_multi_last_matches_reference_nats_server() {
         frames(field)
             .iter()
             .filter(|frame| frame["status"].is_null())
-            .map(|frame| frame["payload"].as_str().unwrap().to_owned())
+            .map(|frame| {
+                frame["payload"]
+                    .as_str()
+                    .unwrap_or_else(|| panic!("S113 {field} frame has no payload: {frame}"))
+                    .to_owned()
+            })
             .collect::<Vec<_>>()
     };
     assert_eq!(payloads("all"), vec!["a2", "b2", "c2", "d1", "d2"]);

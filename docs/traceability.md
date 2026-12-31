@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.545.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.545.1`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1047,6 +1047,12 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 
 
 
+### v0.545.1（S113 direct_get_multi_last 测试等待窗口）
+
+- 范围：v0.545.0 标签 CI run 52990678883 attempt 1/2 均在既有 `direct_get_multi_last_matches_reference_nats_server` 的 `tests/websocket.rs:17360` 因 `s111_direct_get_frames` 的 2s 超时帧缺 payload 触发 `unwrap()` panic；v0.545.0 main run 52990668981 成功，S182 测试在两次标签 attempt 中通过，本地全量通过。
+- 变更：仅测试代码：`s111_direct_get_frames` 单帧等待 2s→15s；`payloads` 对缺 payload 帧的 panic 包含字段与帧内容。生产代码、事件内容与计数（590/425/1071、182 场景/910 图）不变。
+- 验证：S113 定向连续 3 次通过（11.22s/10.37s/14.34s）；全量 590 passed / 0 failed、参考差分 425/1071（official 422 + raw3）、182 场景/910 图。
+- 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.545.1`（4,667,904 字节）；证据 `artifacts/verification/v0.545.1/native-windows/`。
 ### S182
 
 - 上游：`memstore.go`/`filestore.go` 的 `storeRawMsg` 路径调用 `trackMsgSchedule(seq, subj, hdr, ts)`：若 `nextMessageSchedule(hdr, ts)` 成功且非零则 `scheduling.add(seq, copyString(subj), schedule.UnixNano())`，否则 `scheduling.removeSubject(subj)`；注释明确普通消息或其他非调度消息会替换/取消该 subject 的调度。`MsgScheduling` 以 subject 为键（`schedules`/`seqToSubj`），`getScheduledMessages` 对到期项 `loadLast(subj)` 随 `smv` 取最后消息；`sm.seq != seq` 时 `sm = nil` 不触发，`sm == nil` 时 `ms.remove(seq)`。
@@ -2215,12 +2221,12 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - 明确差异：只实现 CLIENT 策略；无 route/leaf/gateway 默认 retry、S70 时 `isSlowConsumer` 恢复日志（后续由 S80 补齐）、TLS 握手写超时短路、account slow stats、stall gate（default CLIENT plain psub 后续由 S75 补齐）、其他 listener 写超时；真实 socket 差分验证 retry 最终零进展关闭，有进展保持连接由确定性单测覆盖；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
 
 |---|---|
-| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.545.0`；`VERSION` 文件同步为 `0.545.0` |
+| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.545.1`；`VERSION` 文件同步为 `0.545.1` |
 | 上游目标版本 | `TARGET_NATS_VERSION="2.15.4"`，`INFO.version="2.15.4"` |
-| Git 标签 | `v0.545.0`（v0.1.0 至 v0.544.0 历史标签保留） |
+| Git 标签 | `v0.545.1`（v0.1.0 至 v0.545.0 历史标签保留） |
 | 变更记录 | [CHANGELOG.md](../CHANGELOG.md) |
 | 文档同步检查 | `scripts/check-version.sh` 校验 Cargo/VERSION/CHANGELOG/文档存在同一版本 |
-| 干净环境证据 | [verification.md](verification.md)；`artifacts/verification/v0.545.0/`；旧版本证据保留于各自版本目录 |
+| 干净环境证据 | [verification.md](verification.md)；`artifacts/verification/v0.545.1/`；旧版本证据保留于各自版本目录 |
 
 ## 尚未进入追踪矩阵的功能（因此不能宣称总体 1:1）
 
@@ -3598,4 +3604,4 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S76 图表补充（v0.441.0 no_fast_producer_stall）**：新增 [S76 no_fast_producer_stall](scenarios/S76-no-fast-producer-stall.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 75→76、图 375→380；真实新增 websocket 集成 1、lib 单测 1。
 - **S77 图表补充（v0.442.0 Stale Connection 统计）**：新增 [S77 Stale Connection 统计](scenarios/S77-stale-connection-stats.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 76→77、图 380→385；真实新增 websocket 集成 1。
 - **S78 图表补充（v0.443.0 默认等待模式的队列组 stall）**：新增 [S78 默认等待模式的队列组 stall 规划](scenarios/S78-queue-group-stall-planning.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 77→78、图 385→390；真实新增 websocket 集成 1。
-- **当前验证基线**：`nats-rs 0.545.0`；Rust 总 **590 passed / 0 failed**；参考差分 **425 passed / 0 failed，1071 normalized events**（raw3 + official async-nats 422，S40–S325、S47–S182）；182 场景 / 910 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 52984583928 与标签 `v0.544.0` run 52984595185 均成功；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。
+- **当前验证基线**：`nats-rs 0.545.1`；Rust 总 **590 passed / 0 failed**；参考差分 **425 passed / 0 failed，1071 normalized events**（raw3 + official async-nats 422，S40–S325、S47–S182）；182 场景 / 910 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 52984583928 与标签 `v0.544.0` run 52984595185 均成功；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。
