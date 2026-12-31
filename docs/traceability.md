@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.549.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.550.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1051,6 +1051,14 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 
 
 
+### S187
+
+- 上游：`memstore.go`/`filestore.go` 的 `trackMsgSchedule` 对有效 `Nats-Schedule` 调用 `scheduling.add(seq, subj, next)`，其他消息（含目标）调用 `scheduling.removeSubject(subj)`；`MsgScheduling.removeSubject` 删除 `schedules[subj]`、`seqToSubj[seq]`、`inflight[subj]`。`getScheduledMessages` 仅接受最后一条仍为调度 seq 的 subject，已移除的调度不会因删除取消消息而恢复；新调度 `add` 重新建立。
+- Rust：`JsStream.schedule_next: HashMap<String, JsScheduleState>`，`JsScheduleState::Active(OffsetDateTime)` / `Removed`；`js_store_message` 在成功保留消息后：有效调度写 `Active`、普通/无效调度写 `Removed`、目标非 purge 时间戳写 `Active`、purge 写 `Removed`；`STREAM.MSG.DELETE` 不修改；`js_fire_due_schedules` 遇到 `Removed` 直接跳过，仅映射缺失时回退最新目标/初始到期；新有效调度覆盖 `Removed`；映射仍仅内存。
+- 图与说明：[S187-jetstream-message-schedule-cancel-state-after-cancel-message-delete.md](scenarios/S187-jetstream-message-schedule-cancel-state-after-cancel-message-delete.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
+- 验证：1 event 与官方一致（S187A @every 2s 调度 seq1、首目标 seq2，普通取消 seq3（subject s187a.jobs、payload cancel、无调度头），等待 2500ms 流 messages=2/first=1/last=3；删除 seq3 后再等待 2500ms 仍 messages=2/first=1/last=3，seq1 调度保留；新调度 seq4 触发目标 seq5，最终 messages=4/first=1/last=5；S187B */2 * * * * * 普通取消 seq3 删除前后均 messages=2/first=1/last=3）；敏感性验证恢复普通消息删除映射后出现 a_after_delete/b_after_delete 与重新激活序号差异；lib 80、WebSocket 153→154、总 596、ref 430/1076（official 427 + raw3）、187 场景/935 图。
+- 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.550.0`（4,694,528 字节）；证据 `artifacts/verification/v0.550.0/native-windows/`。
+- 明确差异：仅单机、单账户 `$G`、memory stream、单流单调度、@every 2s 与 */2 cron、raw CREATE/STREAM.INFO/MSG.DELETE；未验证首次触发前取消、取消消息被 TTL/PURGE/rollup/limits 删除、调度消息本身删除、多重复调度并发/交错、错过多个周期/长暂停、时钟跳变、DST/非 UTC、半秒/边界取整、极大 duration/溢出、STREAM.UPDATE 切换调度配置、消费者、source/TTL/rollup 组合、file 存储/重启/sched.db；`Active`/`Removed` 仅内存未写入自定义 file snapshot，file 重启可能回退旧目标/初始到期；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ### S186
 
 - 上游：`memstore.go`/`filestore.go` 的 `trackMsgSchedule(seq, subj, hdr, ts)`：有效调度 `scheduling.add(seq, subj,next)`，其他消息 `scheduling.removeSubject(subj)`；目标 `Nats-Schedule-Next` 非 purge 时间戳 → `scheduling.update(scheduler,next)`。`MsgScheduling` 按 subject 保存下一触发时间，独立于目标消息；`stream.deleteMsg` 删除目标消息不删除 scheduler 时间。到期由 `getScheduledMessages` 按调度状态时间调用 `parseMsgSchedule`，重复模式早于 now 从 now 重算。memory 调度状态仅在进程内，file 另有 `sched.db`。
@@ -3645,4 +3653,4 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S76 图表补充（v0.441.0 no_fast_producer_stall）**：新增 [S76 no_fast_producer_stall](scenarios/S76-no-fast-producer-stall.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 75→76、图 375→380；真实新增 websocket 集成 1、lib 单测 1。
 - **S77 图表补充（v0.442.0 Stale Connection 统计）**：新增 [S77 Stale Connection 统计](scenarios/S77-stale-connection-stats.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 76→77、图 380→385；真实新增 websocket 集成 1。
 - **S78 图表补充（v0.443.0 默认等待模式的队列组 stall）**：新增 [S78 默认等待模式的队列组 stall 规划](scenarios/S78-queue-group-stall-planning.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 77→78、图 385→390；真实新增 websocket 集成 1。
-- **当前验证基线**：`nats-rs 0.549.0`；Rust 总 **595 passed / 0 failed**；参考差分 **429 passed / 0 failed，1075 normalized events**（raw3 + official async-nats 426，S40–S325、S47–S186）；186 场景 / 930 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 53022564751 与标签 `v0.549.0` run 53022573571 均成功；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。
+- **当前验证基线**：`nats-rs 0.550.0`；Rust 总 **596 passed / 0 failed**；参考差分 **430 passed / 0 failed，1076 normalized events**（raw3 + official async-nats 427，S40–S325、S47–S187）；187 场景 / 935 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 53022564751 与标签 `v0.549.0` run 53022573571 均成功；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。

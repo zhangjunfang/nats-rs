@@ -1374,6 +1374,16 @@ struct JsStoreOutcome {
     republish: Option<JsRepublish>,
 }
 
+#[derive(Clone, Copy)]
+enum JsScheduleState {
+    /// Upstream `MsgScheduling.schedules[subj]` is active at this deadline.
+    Active(time::OffsetDateTime),
+    /// Upstream `removeSubject(subj)` removed the schedule. A later scan must
+    /// not reconstruct it from the stored schedule message after the
+    /// cancelling message is itself deleted.
+    Removed,
+}
+
 #[derive(Clone)]
 struct JsStream {
     subjects: Vec<String>,
@@ -1388,9 +1398,11 @@ struct JsStream {
     consumers: HashMap<String, JsConsumer>,
     dedup: HashMap<String, (u64, tokio::time::Instant)>,
     last_msg_id: String,
-    /// Next repeating deadline by scheduler subject, mirroring upstream
-    /// MsgScheduling's per-subject next time. Kept in memory for this subset.
-    schedule_next: HashMap<String, time::OffsetDateTime>,
+    /// Per-subject schedule state mirroring upstream `MsgScheduling`: an
+    /// active deadline, or an explicit removal. Missing entries are used only
+    /// for pre-existing messages after load, where the state was not recorded.
+    /// Kept in memory for this subset.
+    schedule_next: HashMap<String, JsScheduleState>,
 }
 
 #[derive(Clone)]
@@ -15299,26 +15311,34 @@ impl State {
                         &time::format_description::well_known::Rfc3339,
                     ) {
                         if let Some(next) = js_schedule_initial_next(parsed, message_time, now) {
-                            stream.schedule_next.insert(subject.to_owned(), next);
+                            stream
+                                .schedule_next
+                                .insert(subject.to_owned(), JsScheduleState::Active(next));
                             schedule_parsed = true;
                         }
                     }
                 }
             }
             if !schedule_parsed {
-                stream.schedule_next.remove(subject);
+                stream
+                    .schedule_next
+                    .insert(subject.to_owned(), JsScheduleState::Removed);
             }
             if let Some(schedule_next) = js_header_value(headers, "Nats-Schedule-Next") {
                 if let Some(scheduler) =
                     js_header_value(headers, "Nats-Scheduler").filter(|value| !value.is_empty())
                 {
                     if schedule_next == "purge" {
-                        stream.schedule_next.remove(scheduler);
+                        stream
+                            .schedule_next
+                            .insert(scheduler.to_owned(), JsScheduleState::Removed);
                     } else if let Ok(next) = time::OffsetDateTime::parse(
                         schedule_next,
                         &time::format_description::well_known::Rfc3339,
                     ) {
-                        stream.schedule_next.insert(scheduler.to_owned(), next);
+                        stream
+                            .schedule_next
+                            .insert(scheduler.to_owned(), JsScheduleState::Active(next));
                     }
                 }
             }
@@ -16123,16 +16143,14 @@ fn js_fire_due_schedules(state: &mut State) -> bool {
                 let Ok(Some(parsed)) = js_parse_schedule_pattern(pattern, has_time_zone) else {
                     continue;
                 };
-                let known_due = stream
-                    .schedule_next
-                    .get(&message.subject)
-                    .copied()
-                    .or_else(|| {
-                        latest_repeat_next
-                            .get(&message.subject)
-                            .filter(|(target_seq, _)| *target_seq > message.seq)
-                            .map(|(_, next)| *next)
-                    });
+                let known_due = match stream.schedule_next.get(&message.subject) {
+                    Some(JsScheduleState::Active(next)) => Some(*next),
+                    Some(JsScheduleState::Removed) => continue,
+                    None => latest_repeat_next
+                        .get(&message.subject)
+                        .filter(|(target_seq, _)| *target_seq > message.seq)
+                        .map(|(_, next)| *next),
+                };
                 let (due, next_schedule) = match parsed {
                     JsSchedulePattern::At(at) => (at, None),
                     JsSchedulePattern::Every(interval_ns) => {

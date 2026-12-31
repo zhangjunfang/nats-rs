@@ -1,9 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-30（Asia/Shanghai）
-评估基线：`nats-rs v0.549.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.550.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
 
+## v0.550.0 状态更新：JetStream 调度取消状态在取消消息删除后的保留（S187）
+
+- **缺口与实现**：S186 的 `schedule_next` 在普通消息取消时删除映射；删除取消消息后旧调度消息重新成为最后一条，扫描回退会复活调度。S187 将 `JsStream.schedule_next` 改为 `HashMap<String, JsScheduleState>`（`Active(OffsetDateTime)` / `Removed`）：有效调度写 `Active`，普通/无效调度写 `Removed`，目标非 purge 时间戳对 `Nats-Scheduler` 写 `Active`，purge 写 `Removed`；`STREAM.MSG.DELETE` 不修改映射；`js_fire_due_schedules` 遇到 `Removed` 跳过，仅映射缺失时回退最新目标/初始到期；新有效调度覆盖 `Removed`。
+- **验证**：新增 websocket 官方差分 `schedule_cancellation_survives_cancelling_message_delete_matches_reference_nats_server`（S187A @every 2s：首目标 seq2 后普通取消 seq3，等待 2500ms 流 messages=2/first=1/last=3；删除 seq3 后再等待 2500ms 仍 messages=2/first=1/last=3，seq1 调度保留；新调度 seq4 触发目标 seq5，最终 messages=4/first=1/last=5；S187B */2 * * * * * 普通取消 seq3 删除前后均 messages=2/first=1/last=3）；1 normalized event 与官方 nats-server v2.15.4 一致；敏感性验证恢复普通消息删除映射后出现 a_after_delete/b_after_delete 与重新激活序号差异。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.550.0`（4,694,528 字节）。
+- **边界**：仅单机、单账户 $G、memory stream、单流单调度、@every 2s 与 */2 cron、raw CREATE/STREAM.INFO/MSG.DELETE；`Active`/`Removed` 仅内存、未写入自定义 file snapshot，file/重启/sched.db、首次触发前取消、TTL/PURGE/rollup/limits 删除取消消息、调度消息删除、消费者等未验证；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ## v0.549.0 状态更新：JetStream 重复调度状态在目标消息删除后的保留（S186）
 
 - **实现**：`JsStream` 新增内存 `schedule_next: HashMap<scheduler subject, time::OffsetDateTime>`；新增 `js_schedule_initial_next` 在存储调度消息时按 @at 固定时间、@every `round(message time)+duration`、cron `next_after(message time)` 计算首次到期，重复模式早于 now 时从 `round(now)` 重算。`js_store_message` 在消息成功保留后按 `trackMsgSchedule` 语义更新/清除：有效调度写 subject 下一时间；普通/无效调度清除；非 purge 的 `Nats-Schedule-Next` 时间戳更新 `Nats-Scheduler` subject；purge 清除 scheduler 状态。`js_fire_due_schedules` 对重复调度优先使用 `stream.schedule_next[message.subject]`，缺失才回退最新目标/初始到期；`STREAM.MSG.DELETE` 不触碰映射。
