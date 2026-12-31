@@ -115,7 +115,7 @@ sequenceDiagram
   - m2 到期后 marker seq3（流 messages=1、first=3、last=3）：`get_raw_message(3)` subject `s178c.one`、payload 空、`Nats-TTL="2s"`、`Nats-Marker-Reason="MaxAge"`、`Nats-Rollup="sub"`；最终 messages=0、first=4、last=3。
 - **D（S178D，`KV-Operation: PURGE` marker）**：SDM 2s；发布 `s178d.one/tomb`（`Nats-TTL: 2s`、`KV-Operation: PURGE`）→ `get_raw_message(1)` payload `tomb`；到期后流 messages=0、first=2、last=1（仅删除，不生成新 marker）。
 - **1 个 normalized event** 与官方 nats-server v2.15.4 全部一致；修复前仅 A 的 `a_consumer_marker_pending` 不同（候选 `delivered 0/0`、`ack_floor 0/0`，参考 `delivered 0/1`、`ack_floor 0/1`）。
-- **托管CI核验**：待补（提交后回填 run ID）。
+- **托管CI核验**：v0.541.0 原生 Windows `main` run 52965714990、标签 `v0.541.0` run 52965724001 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S178 及全部 586 项测试。
 
 ## 8. 边界
 
