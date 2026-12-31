@@ -8,6 +8,7 @@
 - 范围：修复普通消息取消调度后删除取消消息导致旧调度复活；`JsStream.schedule_next` 改为 `Active(OffsetDateTime)` / `Removed` 状态，普通消息写 `Removed`，扫描遇到显式移除跳过，仅映射缺失时回退，新调度覆盖为 `Active`。
 - 结果：库单元 80、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 154、main 0；总 **596 passed / 0 failed**；参考差分 **430 passed / 0 failed，1076 normalized events**（official async-nats 427 + raw3，S40–S325、S47–S187）。
 - 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.550.0`（4,694,528 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 托管CI核验：`main` run 53028286796、标签 `v0.550.0` run 53028293892 均 completed successfully（原生 Windows runner，未使用 WSL/Kiri）。
 ## v0.549.0（JetStream 重复调度状态在目标消息删除后的保留，S186）
 
 - 代码：`JsStream.schedule_next: HashMap<scheduler subject, OffsetDateTime>`（仅内存）；新增 `js_schedule_initial_next`（@at 固定时间、@every round(message time)+duration、cron next_after(message time)，重复模式早于 now 从 round(now) 重算）；`js_store_message` 在成功保留消息后按 trackMsgSchedule 更新/清除：有效调度写 subject、普通/无效清除、非 purge 时间戳更新 Nats-Scheduler、purge 清除 scheduler；`js_fire_due_schedules` 优先 `stream.schedule_next[message.subject]`，缺失回退最新目标/初始到期；`STREAM.MSG.DELETE` 不触碰映射。

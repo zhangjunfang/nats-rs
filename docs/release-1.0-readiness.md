@@ -9,6 +9,7 @@
 - **缺口与实现**：S186 的 `schedule_next` 在普通消息取消时删除映射；删除取消消息后旧调度消息重新成为最后一条，扫描回退会复活调度。S187 将 `JsStream.schedule_next` 改为 `HashMap<String, JsScheduleState>`（`Active(OffsetDateTime)` / `Removed`）：有效调度写 `Active`，普通/无效调度写 `Removed`，目标非 purge 时间戳对 `Nats-Scheduler` 写 `Active`，purge 写 `Removed`；`STREAM.MSG.DELETE` 不修改映射；`js_fire_due_schedules` 遇到 `Removed` 跳过，仅映射缺失时回退最新目标/初始到期；新有效调度覆盖 `Removed`。
 - **验证**：新增 websocket 官方差分 `schedule_cancellation_survives_cancelling_message_delete_matches_reference_nats_server`（S187A @every 2s：首目标 seq2 后普通取消 seq3，等待 2500ms 流 messages=2/first=1/last=3；删除 seq3 后再等待 2500ms 仍 messages=2/first=1/last=3，seq1 调度保留；新调度 seq4 触发目标 seq5，最终 messages=4/first=1/last=5；S187B */2 * * * * * 普通取消 seq3 删除前后均 messages=2/first=1/last=3）；1 normalized event 与官方 nats-server v2.15.4 一致；敏感性验证恢复普通消息删除映射后出现 a_after_delete/b_after_delete 与重新激活序号差异。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.550.0`（4,694,528 字节）。
+- **托管CI**：`main` run 53028286796、标签 `v0.550.0` run 53028293892 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
 - **边界**：仅单机、单账户 $G、memory stream、单流单调度、@every 2s 与 */2 cron、raw CREATE/STREAM.INFO/MSG.DELETE；`Active`/`Removed` 仅内存、未写入自定义 file snapshot，file/重启/sched.db、首次触发前取消、TTL/PURGE/rollup/limits 删除取消消息、调度消息删除、消费者等未验证；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ## v0.549.0 状态更新：JetStream 重复调度状态在目标消息删除后的保留（S186）
 

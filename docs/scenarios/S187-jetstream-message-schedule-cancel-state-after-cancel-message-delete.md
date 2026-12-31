@@ -122,7 +122,7 @@ sequenceDiagram
 - **S187B（`*/2 * * * * *` 取消后删除取消消息）**：CREATE `S187B` subjects `s187b.>`、memory、allow true；发布 `s187b.jobs`（`*/2 * * * * *`、target `s187b.work`、`X-Keep: cron`、payload `job`）→ seq1；首次目标 seq2（目标形态）后发布普通消息到 `s187b.jobs`（payload `cancel`、无头）→ seq3，读取 seq3 确认普通消息形态；等待 2500ms：STREAM.INFO **messages=2 first=1 last=3**；删除 seq3 后再等待 2500ms：STREAM.INFO 仍为 **messages=2 first=1 last=3**。
 - **敏感性验证**：临时把普通消息分支恢复为 `schedule_next.remove(subject)`（仅用于验证测试有效性）后运行 S187，立即出现 `a_after_delete`、`b_after_delete` 差异（候选在取消消息删除后恢复触发），并连带出现 `a_pub_again`、`a_reactivated_target` 序号差异；恢复 `Removed` 状态后差分通过。
 - **1 个 normalized event** 与官方 nats-server v2.15.4 全部比较字段一致。
-- **托管CI核验**：待补（提交后回填 run ID）。
+- **托管CI核验**：v0.550.0 原生 Windows `main` run 53028286796、标签 `v0.550.0` run 53028293892 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S187 及全部 596 项测试。
 
 ## 8. 边界
 

@@ -9,6 +9,8 @@
 - **本机构建**：原生 Windows（无 WSL/Kiri）fmt/clippy/release 通过，release 二进制 `nats-rs 0.550.0`（4,694,528 字节）；干净全量证据 `artifacts/verification/v0.550.0/native-windows/`。
 - **边界**：仅单机、单账户 `$G`、memory stream、单流单调度、`@every 2s` 与 cron `*/2`、raw CREATE/STREAM.INFO/MSG.DELETE；未验证首次触发前取消、取消消息被 TTL/PURGE/rollup/limits 删除、调度消息本身删除、多重复调度并发/交错、错过多个周期/长暂停、时钟跳变、DST/非 UTC、半秒/边界取整、极大 duration/溢出、`STREAM.UPDATE` 切换、消费者、source/TTL/rollup 组合、file 存储/重启/sched.db；`Active`/`Removed` 仅内存未写入自定义 file snapshot，file 重启可能回退旧目标/初始到期；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
+- **托管CI核验**：v0.550.0 原生 Windows `main` run 53028286796、标签 `v0.550.0` run 53028293892 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S187 及全部 596 项测试。
+
 ## [0.549.0] - 2027-01-01
 
 - **JetStream 重复调度状态在目标消息删除后的保留（S186）**：修复 S183/S184 边界：`@every`/cron 的下一时间此前仅从最新目标消息的 `Nats-Schedule-Next` 推导，目标被删除后回退到调度消息时间并立即补发；上游 `MsgScheduling` 按 subject 保存下一时间，删除目标不影响。`JsStream` 新增内存 `schedule_next: HashMap<scheduler subject, OffsetDateTime>`；新增 `js_schedule_initial_next` 在存储调度消息时按 `@at` 固定时间、`@every round(message time)+duration`、cron `next_after(message time)` 计算首次到期，重复模式早于 now 时从 `round(now)` 重算。`js_store_message` 在消息成功保留后按 `trackMsgSchedule` 语义更新/清除：有效调度写 subject 下一时间；普通/无效调度清除；非 purge 的 `Nats-Schedule-Next` 时间戳更新 `Nats-Scheduler` subject；purge 清除 scheduler 状态。`js_fire_due_schedules` 对重复调度优先使用 `stream.schedule_next[message.subject]`（缺失才回退最新目标/初始到期）；`STREAM.MSG.DELETE` 不触碰映射；`@at` 仍固定到期并 purge 清除。
