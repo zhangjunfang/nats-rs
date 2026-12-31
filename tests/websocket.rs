@@ -17909,7 +17909,7 @@ async fn s115_pause_delivery_scenario(tcp_port: u16, monitor_port: u16) -> Vec<V
         .await
         .expect("official async-nats S115 create pull consumer");
 
-    let pause_until = (time::OffsetDateTime::now_utc() + time::Duration::milliseconds(1200))
+    let pause_until = (time::OffsetDateTime::now_utc() + time::Duration::seconds(3))
         .format(&time::format_description::well_known::Rfc3339)
         .expect("S115 pause_until format");
     let pause_payload = json!({"pause_until": pause_until}).to_string();
@@ -17942,7 +17942,7 @@ async fn s115_pause_delivery_scenario(tcp_port: u16, monitor_port: u16) -> Vec<V
         .publish_with_reply(
             "$JS.API.CONSUMER.MSG.NEXT.S115.C1",
             inbox,
-            Bytes::from_static(br#"{"batch":1,"expires":3000000000}"#),
+            Bytes::from_static(br#"{"batch":1,"expires":15000000000}"#),
         )
         .await
         .expect("official async-nats S115 pull request");
@@ -17960,7 +17960,7 @@ async fn s115_pause_delivery_scenario(tcp_port: u16, monitor_port: u16) -> Vec<V
     let push_later = if push_early {
         Value::Null
     } else {
-        tokio::time::timeout(Duration::from_secs(4), push_sub.next())
+        tokio::time::timeout(Duration::from_secs(15), push_sub.next())
             .await
             .ok()
             .flatten()
@@ -17970,7 +17970,7 @@ async fn s115_pause_delivery_scenario(tcp_port: u16, monitor_port: u16) -> Vec<V
     let pull_later = if pull_early {
         Value::Null
     } else {
-        tokio::time::timeout(Duration::from_secs(4), pull_sub.next())
+        tokio::time::timeout(Duration::from_secs(15), pull_sub.next())
             .await
             .ok()
             .flatten()

@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.551.1] - 2027-01-01
+
+- **测试稳定性补丁（S115 pause 测试等待窗口）**：v0.551.0 标签 CI run 53036167628 在既有 `consumer_pause_suppresses_then_resumes_delivery_matches_reference_nats_server` 失败：reference 在 4s 内未恢复 push 交付（push_later=null），pull 请求 3s 过期返回 408；v0.551.0 main run 53036158572 成功，本地全量通过。仅 `tests/websocket.rs` 测试改动：`s115_pause_delivery_scenario` 的 pause_until 1.2s→3s、pull expires 3s→15s、push_later/pull_later 等待 4s→15s。生产代码、事件内容与计数（597/431/1077、188 场景/940 图）不变。
+- **验证**：S115 定向连续 5 次通过（6.61s–6.63s）；全量 Rust **597 passed / 0 failed**、参考差分 **431/1077**（official async-nats 428 + raw3）、188 场景/940 图不变；证据 `artifacts/verification/v0.551.1/native-windows/`。
+- **本机构建**：原生 Windows（无 WSL/Kiri）fmt/clippy/release 通过，release 二进制 `nats-rs 0.551.1`（4,714,496 字节）。
+- **边界**：仅扩大既有 pause 恢复等待与 pull 过期窗口，不改变生产代码、事件或能力边界；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.551.0] - 2027-01-01
 
 - **JetStream 消息调度状态的文件快照持久化与重启恢复（S188）**：修复 `schedule_next`（`Active`/`Removed`）仅内存、file stream 重启后丢失的问题。`PersistedFileStream` 新增 `#[serde(default)] schedule_next: Vec<PersistedFileScheduleState>`，每项保存 `subject` 与 `next`：`Active` 写 RFC3339，`Removed` 写 null；保存时只保留当前仍含 `Nats-Schedule` 消息的 subject，按 subject 排序；载入恢复 `Active`/`Removed`，旧快照缺失字段保持空映射并继续回退扫描，无法解析的项跳过。候选快照仍为其自定义 JSON 格式，不读写上游 filestore 的 `index.db`/`sched.db`。

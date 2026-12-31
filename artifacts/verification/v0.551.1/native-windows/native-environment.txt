@@ -1,0 +1,18 @@
+native Windows; no WSL/Kiri
+date: 2027-01-01 Asia/Shanghai
+rustc: rustc 1.101.0 (4fe83d837 2026-12-22)
+cargo: cargo 1.101.0 (6b5fa4792 2026-12-16)
+official reference: nats-server v2.15.4 Windows exe SHA256 11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29
+candidate: nats-rs v0.551.1 (protocol target 2.15.4)
+official async-nats client: 0.53.0 with server_2_14 feature enabled for typed consumer.reset
+clean runtime TEMP/TMP: F:\DSH-code\.tmp\native-s202-runtime
+test command: NATS_RS_REFERENCE_BIN=... NATS_RS_CANDIDATE_BIN=F:\DSH-code\nats-rs\target\debug\nats-rs.exe cargo test --all-targets --locked -- --test-threads=2
+Rust total: 597 passed / 0 failed (lib80 auth6 core15 governance8 jetstream20 monitoring17 nkey5 ref288 tls3 websocket155 main0)
+reference differential: 431 passed / 0 failed, 1077 normalized events (official async-nats 428 + raw3)
+v0.551.1 scope: test stability patch for the existing S115 consumer pause/resume delivery differential. Production code is unchanged from v0.551.0.
+Background: v0.551.0 tag CI run 53036167628 failed in consumer_pause_suppresses_then_resumes_delivery_matches_reference_nats_server. The reference did not resume push delivery within the four-second wait (push_later null), and the three-second pull request expired with status 408, while the candidate received its paused deliveries after resume. The v0.551.0 main run 53036158572 succeeded, and the local v0.551.0 full run passed. This is an existing test timing window, not an S188 schedule regression.
+Patch: only tests/websocket.rs changed. In s115_pause_delivery_scenario, pause_until increased from 1.2 seconds to 3 seconds, the pull request expires value increased from 3 seconds to 15 seconds, and both the push_later and pull_later waits increased from 4 seconds to 15 seconds. The early-delivery checks remain 150 ms and still expect no paused delivery. Production code, protocol events, reference events and counts are unchanged.
+Validation: S115 ran five consecutive times with the official reference and passed each time in 6.61 to 6.63 seconds. The complete native Windows run passed 597 tests with 0 failures. Reference differential: 431 passed / 0 failed, 1077 normalized events (official async-nats 428 + raw3). Scenario documents remain 188 with 940 diagrams.
+Boundaries: this patch only widens existing pause and pull-expiry test windows. It does not change production behavior, event content, capabilities, counts or the remaining JetStream/P0/Connz/TLS/JWT/operator gaps. /varz.cpu remains 0. This is not full nats-server v2.15.4 1:1 and 1.0 is not reached.
+local checks: cargo fmt --all --check passed; cargo clippy --all-targets --locked -- -D warnings passed; cargo build --release --locked passed; release binary nats-rs 0.551.1 size 4714496 bytes
+hosted CI: pending

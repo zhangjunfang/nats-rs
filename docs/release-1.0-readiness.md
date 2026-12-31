@@ -1,9 +1,16 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-30（Asia/Shanghai）
-评估基线：`nats-rs v0.551.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.551.1`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
 
+## v0.551.1 补丁：S115 pause 测试等待窗口
+
+- **问题**：v0.551.0 标签 CI run 53036167628 在既有 `consumer_pause_suppresses_then_resumes_delivery_matches_reference_nats_server` 失败：reference 在 4s 等待内未恢复 push 交付（push_later=null），pull 请求 3s 过期返回 408；v0.551.0 main run 53036158572 成功，本地全量通过。
+- **修复**：仅 `tests/websocket.rs` 测试改动：`s115_pause_delivery_scenario` 的 pause_until 1.2s→3s、pull expires 3s→15s、push_later/pull_later 等待 4s→15s。生产代码、事件内容与计数（597/431/1077、188 场景/940 图）不变。
+- **验证**：S115 定向连续 5 次通过（6.61s–6.63s）；全量 Rust **597 passed / 0 failed**、参考差分 **431/1077**（official async-nats 428 + raw3）。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.551.1`（4,714,496 字节）。
+- **边界**：仅扩大既有测试的 pause 恢复等待与 pull 过期窗口，不改生产代码、协议事件、能力或计数；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ## v0.551.0 状态更新：JetStream 消息调度状态的文件快照持久化与重启恢复（S188）
 
 - **实现**：`PersistedFileStream` 新增 `#[serde(default)] schedule_next: Vec<PersistedFileScheduleState>`，每项保存 `subject` 与 `next`（Active 为 RFC3339，Removed 为 null）。保存时仅保留当前仍含 `Nats-Schedule` 消息的 subject 并按 subject 排序；载入恢复为 `JsScheduleState::Active`/`Removed`，旧快照缺字段保持空映射并继续回退扫描。自定义 JSON 快照不读写上游 `sched.db`/`index.db`。

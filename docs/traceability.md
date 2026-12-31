@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.551.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.551.1`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1051,6 +1051,12 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 
 
 
+### v0.551.1（S115 pause 测试等待窗口）
+
+- 范围：v0.551.0 标签 CI run 53036167628 在既有 `consumer_pause_suppresses_then_resumes_delivery_matches_reference_nats_server` 失败，reference 在 4s 等待内未恢复 push 交付（push_later=null），pull 请求 3s 过期返回 408；v0.551.0 main run 53036158572 成功，本地全量通过。
+- 变更：仅测试代码 `tests/websocket.rs`：`s115_pause_delivery_scenario` pause_until 1.2s→3s、pull expires 3s→15s、push_later/pull_later 等待 4s→15s；生产代码、事件内容与计数（597/431/1077、188 场景/940 图）不变。
+- 验证：S115 定向连续 5 次通过（6.61s–6.63s）；全量 597 passed / 0 failed、参考差分 431/1077（official 428 + raw3）、188 场景/940 图。
+- 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.551.1`（4,714,496 字节）；证据 `artifacts/verification/v0.551.1/native-windows/`。
 ### S188
 
 - 上游：`filestore.go` 的 `writeMsgSchedulingState` 将 `MsgScheduling.schedules` 写入 `msgs/sched.db`，stamp=LastSeq+1；`recoverMsgSchedulingState` 解码后从 stamp 起线性扫描并逐条 `trackMsgSchedule`。取消/移除通过更新的 stamp 避免重放旧消息；完整状态只在周期 flush、graceful close、forceWriteFullState（compact/purge/delete 等）写盘，subject filter 的 `PurgeEx` 不强制写。候选不实现该二进制格式与 2 分钟窗口。
@@ -3662,4 +3668,4 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S76 图表补充（v0.441.0 no_fast_producer_stall）**：新增 [S76 no_fast_producer_stall](scenarios/S76-no-fast-producer-stall.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 75→76、图 375→380；真实新增 websocket 集成 1、lib 单测 1。
 - **S77 图表补充（v0.442.0 Stale Connection 统计）**：新增 [S77 Stale Connection 统计](scenarios/S77-stale-connection-stats.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 76→77、图 380→385；真实新增 websocket 集成 1。
 - **S78 图表补充（v0.443.0 默认等待模式的队列组 stall）**：新增 [S78 默认等待模式的队列组 stall 规划](scenarios/S78-queue-group-stall-planning.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 77→78、图 385→390；真实新增 websocket 集成 1。
-- **当前验证基线**：`nats-rs 0.551.0`；Rust 总 **597 passed / 0 failed**；参考差分 **431 passed / 0 failed，1077 normalized events**（raw3 + official async-nats 428，S40–S325、S47–S188）；188 场景 / 940 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 53028286796 与标签 `v0.550.0` run 53028293892 均成功；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。
+- **当前验证基线**：`nats-rs 0.551.1`；Rust 总 **597 passed / 0 failed**；参考差分 **431 passed / 0 failed，1077 normalized events**（raw3 + official async-nats 428，S40–S325、S47–S188）；188 场景 / 940 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 53028286796 与标签 `v0.550.0` run 53028293892 均成功；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。
