@@ -16858,14 +16858,48 @@ fn publish_client_message(
                             .get("allow_msg_ttl")
                             .and_then(Value::as_bool)
                             .unwrap_or(false),
+                        stream
+                            .config
+                            .get("sealed")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false),
                     )
                 })
         });
+        // Upstream matches core subscriptions and the stream's internal
+        // subscription independently in processInboundClientMsg, so the
+        // original message reaches core subscribers even when JetStream
+        // rejects it (limits, headers, duplicate, sealed, no-ack errors).
+        // Deliver it once here before any JetStream-specific validation and
+        // keep the success path free of a second delivery.
+        if stream_target.is_some() {
+            state.publish_with_responders(
+                client,
+                subject,
+                reply,
+                headers,
+                payload,
+                false,
+                shared.config.no_fast_producer_stall,
+                qsub_choices,
+            );
+        }
         let mut counter_stream_name = None;
         let mut allow_counter_stream = false;
         let mut counter_increment = None;
         let mut ttl_invalid = false;
-        if let Some((stream_name, allow_counter, allow_ttl)) = stream_target {
+        if let Some((stream_name, allow_counter, allow_ttl, sealed)) = stream_target {
+            if sealed {
+                js_send_publish_error(
+                    state,
+                    reply,
+                    &stream_name,
+                    400,
+                    10109,
+                    "invalid operation on sealed stream",
+                );
+                return;
+            }
             counter_stream_name = Some(stream_name.clone());
             allow_counter_stream = allow_counter;
             if let Some(raw_increment) = js_header_value(js_headers.as_deref(), "Nats-Incr")
@@ -17355,16 +17389,6 @@ fn publish_client_message(
                 stored_subject,
                 republish,
             } = stored;
-            state.publish_with_responders(
-                client,
-                subject,
-                reply,
-                headers,
-                payload,
-                false,
-                shared.config.no_fast_producer_stall,
-                qsub_choices,
-            );
             if let Some(republish) = republish {
                 let internal = js_internal_publish_client(shared);
                 publish_client_message(

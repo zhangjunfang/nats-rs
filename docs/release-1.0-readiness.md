@@ -1,9 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-30（Asia/Shanghai）
-评估基线：`nats-rs v0.538.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.539.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
 
+## v0.539.0 状态更新：JetStream StreamConfig sealed 运行期与拒绝发布的核心投递（S176）
+
+- **实现**：`publish_client_message` 在流匹配后先调用一次 `publish_with_responders` 投递原消息（原 reply/headers/payload，`allow_no_responders=false`），再进行 JetStream 校验；成功入库路径移除第二次投递，因此 sealed、limits/headers 拒绝、duplicate 的原消息都到达核心订阅（对应上游 `processInboundClientMsg` 独立匹配核心订阅与流内部订阅，JS 结果不影响核心投递）。`stream_target` 元组新增 sealed；sealed 流在 counter/TTL/expected-sequence 校验前通过 `js_send_publish_error` 返回 400/10109 `invalid operation on sealed stream`（`no_ack=true` 时由 S175 守卫静默）且不入库。既有 sealed 更新强制字段、MSG.DELETE/PURGE 错误、解封错误与 MSG.GET 可读由本轮差分复核。
+- **验证**：新增 websocket 官方差分 `sealed_stream_and_core_delivery_of_rejected_publishes_match_reference_nats_server`（S176：S176A 创建/发布入库/核心投递/INFO；STREAM.UPDATE sealed 强制 `max_age=0`、`discard=new`、`deny_delete/deny_purge=true`、`allow_rollup_hdrs=false`；sealed 发布 error_present=true 且核心仍收到、INFO 保持 1/1/1；MSG.GET seq1；DELETE/PURGE 400/10109；解封 400/10052；S176B 同 Nats-Msg-Id 重复：duplicate PubAck、核心收到第二条、messages=1；S176C max_msg_size=4 发布 9 字节：错误、核心仍收到、messages=0），1 event 与官方一致。lib 79、WebSocket 143、总 Rust 584、参考差分 419/1065（official async-nats 416 + raw3）、176 场景/880 图。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.539.0`（4,637,696 字节）。
+- **仍未达到 1.0**：仅单机、单账户 `$G`、memory stream、raw CREATE/UPDATE/MSG.DELETE/PURGE/MSG.GET、官方 async-nats 核心订阅与 request；未验证 sealed + `no_ack=true` 组合、file 大小检查与 fast/atomic batch 的 sealed 优先级、sealed 消费者/DIRECT.GET/mirror/source/重启恢复、`STREAM.UPDATE` 同时改 sealed 与其他字段的完整组合、queue 订阅者与 `no_echo`/权限交互、source/mirror 内部发布核心投递、file 存储、集群/leaf/gateway、typed async-nats、多账户/tier、慢消费者；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍为 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ## v0.538.0 状态更新：JetStream StreamConfig no_ack 发布响应抑制（S175）
 
 - **实现**：`publish_client_message` 在流匹配后读取流 `no_ack`：`js_send_publish_error` 首部对 `no_ack=true` 的流直接返回（抑制计数器/TTL/大小/limits 等经该 helper 的全部发布错误响应）；expected last subject sequence 的 10071/10193 两个直发响应读取流 `no_ack` 后跳过；`publish_config` 元组新增 `no_ack`，rejection（期望流/期望 last sequence/rollup/per-subject 与全局 max_msgs/max_bytes）与 duplicate PubAck 的响应分支加 `!no_ack` 守卫；入库后成功 PubAck（含 counter 的 `val`）在流 `no_ack=true` 时跳过 `publish_internal`；拒绝/入库/去重/计数/TTL/限制判定、`publish_with_responders` 原消息核心投递（保留 reply）、消费者信号与 republish 递归均保持不变。

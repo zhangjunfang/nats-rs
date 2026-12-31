@@ -36136,6 +36136,321 @@ async fn no_ack_stream_publish_responses_match_reference_nats_server() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+async fn s176_raw_outcome(client: &async_nats::Client, subject: &str, payload: &str) -> Value {
+    match client
+        .request(
+            subject.to_owned(),
+            Bytes::from(payload.to_owned().into_bytes()),
+        )
+        .await
+    {
+        Ok(response) => {
+            let value: Value = serde_json::from_slice(&response.payload).unwrap_or(Value::Null);
+            let config = &value["config"];
+            json!({
+                "type": value["type"],
+                "error_code": value["error"]["code"],
+                "error_err_code": value["error"]["err_code"],
+                "error_description": value["error"]["description"],
+                "sealed": config["sealed"],
+                "deny_delete": config["deny_delete"],
+                "deny_purge": config["deny_purge"],
+                "discard": config["discard"],
+                "max_age": config["max_age"],
+                "allow_rollup_hdrs": config["allow_rollup_hdrs"],
+            })
+        }
+        Err(error) => json!({"request_error": error.to_string()}),
+    }
+}
+
+fn s176_core_json(message: &async_nats::Message) -> Value {
+    json!({
+        "subject": message.subject.as_str(),
+        "payload": String::from_utf8_lossy(&message.payload).to_string(),
+        "reply_present": message.reply.is_some(),
+        "status": message.status.as_ref().map(|status| status.to_string()),
+    })
+}
+
+async fn s176_sealed_scenario(tcp_port: u16, _monitor_port: u16) -> Vec<Value> {
+    let client = async_nats::ConnectOptions::new()
+        .name("s176-sealed")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S176 client connects");
+    let mut event = serde_json::Map::new();
+
+    // A: seal an existing stream, then verify publish is rejected while the
+    // original message still reaches core subscribers, and reads still work.
+    event.insert(
+        "a_create".to_owned(),
+        s176_raw_outcome(
+            &client,
+            "$JS.API.STREAM.CREATE.S176A",
+            r#"{"name":"S176A","subjects":["s176a.>"],"storage":"memory"}"#,
+        )
+        .await,
+    );
+    let mut a_core = client
+        .subscribe("s176a.>".to_owned())
+        .await
+        .expect("official async-nats S176A core subscriber");
+    client
+        .flush()
+        .await
+        .expect("official async-nats S176A flush");
+    event.insert(
+        "a_pub_one".to_owned(),
+        s174_publish_ack(&client, "s176a.one", None, b"stored-1").await,
+    );
+    let a_first = s174_collect(&mut a_core, 1).await;
+    event.insert(
+        "a_core_one".to_owned(),
+        json!(a_first.iter().map(s176_core_json).collect::<Vec<_>>()),
+    );
+    event.insert(
+        "a_info_one".to_owned(),
+        s174_wait_stream_messages(&client, "S176A", 1).await,
+    );
+    event.insert(
+        "a_update_sealed".to_owned(),
+        s176_raw_outcome(
+            &client,
+            "$JS.API.STREAM.UPDATE.S176A",
+            r#"{"name":"S176A","subjects":["s176a.>"],"storage":"memory","sealed":true}"#,
+        )
+        .await,
+    );
+    event.insert(
+        "a_sealed_publish".to_owned(),
+        s174_publish_ack(&client, "s176a.two", None, b"sealed-blocked").await,
+    );
+    let a_rejected_core = s174_collect(&mut a_core, 1).await;
+    event.insert(
+        "a_core_after_reject".to_owned(),
+        json!(
+            a_rejected_core
+                .iter()
+                .map(s176_core_json)
+                .collect::<Vec<_>>()
+        ),
+    );
+    event.insert(
+        "a_info_after_reject".to_owned(),
+        s174_stream_state(&client, "S176A").await,
+    );
+    let a_stored = s174_stored_message(&client, "S176A", 1).await;
+    event.insert(
+        "a_stored_one".to_owned(),
+        json!({
+            "subject": a_stored["subject"],
+            "error_present": a_stored["error_present"],
+        }),
+    );
+    event.insert(
+        "a_delete".to_owned(),
+        s176_raw_outcome(&client, "$JS.API.STREAM.MSG.DELETE.S176A", r#"{"seq":1}"#).await,
+    );
+    event.insert(
+        "a_purge".to_owned(),
+        s176_raw_outcome(&client, "$JS.API.STREAM.PURGE.S176A", r#"{}"#).await,
+    );
+    event.insert(
+        "a_unseal".to_owned(),
+        s176_raw_outcome(
+            &client,
+            "$JS.API.STREAM.UPDATE.S176A",
+            r#"{"name":"S176A","subjects":["s176a.>"],"storage":"memory","sealed":false}"#,
+        )
+        .await,
+    );
+    event.insert(
+        "a_info_final".to_owned(),
+        s174_stream_state(&client, "S176A").await,
+    );
+
+    // B: a duplicate publish is still delivered to core subscribers while the
+    // stream keeps the original message and returns the duplicate PubAck.
+    event.insert(
+        "b_create".to_owned(),
+        s176_raw_outcome(
+            &client,
+            "$JS.API.STREAM.CREATE.S176B",
+            r#"{"name":"S176B","subjects":["s176b.>"],"storage":"memory"}"#,
+        )
+        .await,
+    );
+    let mut b_core = client
+        .subscribe("s176b.>".to_owned())
+        .await
+        .expect("official async-nats S176B core subscriber");
+    client
+        .flush()
+        .await
+        .expect("official async-nats S176B flush");
+    let mut first_id_headers = async_nats::HeaderMap::new();
+    first_id_headers.insert("Nats-Msg-Id", "s176-dup");
+    event.insert(
+        "b_pub_first".to_owned(),
+        s174_publish_ack(&client, "s176b.one", Some(first_id_headers), b"dup-1").await,
+    );
+    let b_first = s174_collect(&mut b_core, 1).await;
+    event.insert(
+        "b_core_first".to_owned(),
+        json!(b_first.iter().map(s176_core_json).collect::<Vec<_>>()),
+    );
+    let mut second_id_headers = async_nats::HeaderMap::new();
+    second_id_headers.insert("Nats-Msg-Id", "s176-dup");
+    event.insert(
+        "b_pub_second".to_owned(),
+        s174_publish_ack(&client, "s176b.one", Some(second_id_headers), b"dup-2").await,
+    );
+    let b_second = s174_collect(&mut b_core, 1).await;
+    event.insert(
+        "b_core_second".to_owned(),
+        json!(b_second.iter().map(s176_core_json).collect::<Vec<_>>()),
+    );
+    event.insert(
+        "b_info".to_owned(),
+        s174_stream_state(&client, "S176B").await,
+    );
+
+    // C: a message rejected for exceeding max_msg_size is still delivered to
+    // core subscribers, while the stream stores nothing.
+    event.insert(
+        "c_create".to_owned(),
+        s176_raw_outcome(
+            &client,
+            "$JS.API.STREAM.CREATE.S176C",
+            r#"{"name":"S176C","subjects":["s176c.>"],"storage":"memory","max_msg_size":4}"#,
+        )
+        .await,
+    );
+    let mut c_core = client
+        .subscribe("s176c.>".to_owned())
+        .await
+        .expect("official async-nats S176C core subscriber");
+    client
+        .flush()
+        .await
+        .expect("official async-nats S176C flush");
+    event.insert(
+        "c_pub_large".to_owned(),
+        s174_publish_ack(&client, "s176c.one", None, b"too-large").await,
+    );
+    let c_large = s174_collect(&mut c_core, 1).await;
+    event.insert(
+        "c_core_large".to_owned(),
+        json!(c_large.iter().map(s176_core_json).collect::<Vec<_>>()),
+    );
+    event.insert(
+        "c_info".to_owned(),
+        s174_stream_state(&client, "S176C").await,
+    );
+
+    vec![Value::Object(event)]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn sealed_stream_and_core_delivery_of_rejected_publishes_match_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-sealed-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S176 sealed server");
+    let candidate_events = s176_sealed_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    assert_eq!(candidate_events.len(), 1, "S176 event count");
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S176");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events = s176_sealed_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        if let (Some(candidate_event), Some(reference_event)) = (
+            candidate_events.first().and_then(Value::as_object),
+            reference_events.first().and_then(Value::as_object),
+        ) {
+            for (key, candidate_value) in candidate_event {
+                let reference_value = reference_event.get(key);
+                if Some(candidate_value) != reference_value {
+                    eprintln!(
+                        "S176 DIFF {key}: reference={}",
+                        reference_value.unwrap_or(&Value::Null)
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate sealed stream or rejected publish core delivery differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S176 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s80_slow_consumer_log_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let mut events = Vec::new();
     let slow_stream = s68_slow_client(tcp_port, "s80-slow").await;
