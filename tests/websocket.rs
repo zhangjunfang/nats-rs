@@ -34507,6 +34507,351 @@ async fn stream_mirror_and_sources_cross_stream_semantics_match_reference_nats_s
     let _ = std::fs::remove_dir_all(&root);
 }
 
+async fn s172_raw_consumer_create(
+    client: &async_nats::Client,
+    stream: &str,
+    name: &str,
+    config: Value,
+) -> Value {
+    let payload = json!({"stream_name": stream, "config": config}).to_string();
+    let response = client
+        .request(
+            format!("$JS.API.CONSUMER.CREATE.{stream}.{name}"),
+            Bytes::from(payload),
+        )
+        .await
+        .expect("official async-nats S172 raw consumer create");
+    let value: Value = serde_json::from_slice(&response.payload)
+        .expect("official async-nats S172 raw consumer create JSON");
+    json!({
+        "type": value["type"],
+        "error": value["error"],
+        "error_present": value.get("error").is_some(),
+    })
+}
+
+async fn s172_pull_one(client: &async_nats::Client, stream: &str, consumer: &str) -> Value {
+    let inbox = client.new_inbox();
+    let mut reply_sub = client
+        .subscribe(inbox.clone())
+        .await
+        .expect("official async-nats S172 pull reply subscriber");
+    client
+        .flush()
+        .await
+        .expect("official async-nats S172 pull flush");
+    client
+        .publish_with_reply(
+            format!("$JS.API.CONSUMER.MSG.NEXT.{stream}.{consumer}"),
+            inbox,
+            Bytes::from_static(br#"{"batch":1,"no_wait":true}"#),
+        )
+        .await
+        .expect("official async-nats S172 pull request");
+    client
+        .flush()
+        .await
+        .expect("official async-nats S172 pull request flush");
+    let message = tokio::time::timeout(Duration::from_secs(3), reply_sub.next())
+        .await
+        .expect("official async-nats S172 pull delivery timed out")
+        .expect("official async-nats S172 pull subscriber ended");
+    json!({
+        "subject": message.subject.to_string(),
+        "payload": String::from_utf8_lossy(&message.payload).to_string(),
+        "status": message.status.as_ref().map(|status| status.to_string()),
+    })
+}
+
+async fn s172_input_transform_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let _ = monitor_port;
+    let client = async_nats::ConnectOptions::new()
+        .name("s172-input-transform")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S172 client connects");
+    let cases: [(&str, &str, &str, &str, &str); 15] = [
+        (
+            "S172A",
+            r#"{"src":"s172a.*","dest":"s172a.out"}"#,
+            "s172a.>",
+            "s172a.one",
+            "a1",
+        ),
+        (
+            "S172B",
+            r#"{"src":"s172b.*.*","dest":"s172b.{{wildcard(2)}}.{{wildcard(1)}}"}"#,
+            "s172b.>",
+            "s172b.one.two",
+            "b1",
+        ),
+        (
+            "S172C",
+            r#"{"src":"s172c.*.*","dest":"s172c.$2.$1"}"#,
+            "s172c.>",
+            "s172c.alpha.beta",
+            "c1",
+        ),
+        (
+            "S172D",
+            r#"{"src":"s172d.*","dest":"s172d.{{partition(4,1)}}"}"#,
+            "s172d.>",
+            "s172d.key",
+            "d1",
+        ),
+        (
+            "S172E",
+            r#"{"src":"s172e.*.*","dest":"s172e.{{partition(3)}}"}"#,
+            "s172e.>",
+            "s172e.alpha.beta",
+            "e1",
+        ),
+        (
+            "S172F",
+            r#"{"src":"s172f.*","dest":"s172f.{{splitFromLeft(1,3)}}"}"#,
+            "s172f.>",
+            "s172f.abcdef",
+            "f1",
+        ),
+        (
+            "S172G",
+            r#"{"src":"s172g.*","dest":"s172g.{{splitFromRight(1,2)}}"}"#,
+            "s172g.>",
+            "s172g.abcdef",
+            "g1",
+        ),
+        (
+            "S172H",
+            r#"{"src":"s172h.*","dest":"s172h.{{sliceFromLeft(1,2)}}"}"#,
+            "s172h.>",
+            "s172h.abcde",
+            "h1",
+        ),
+        (
+            "S172I",
+            r#"{"src":"s172i.*","dest":"s172i.{{sliceFromRight(1,2)}}"}"#,
+            "s172i.>",
+            "s172i.abcde",
+            "i1",
+        ),
+        (
+            "S172J",
+            r#"{"src":"s172j.*","dest":"s172j.{{left(1,3)}}"}"#,
+            "s172j.>",
+            "s172j.abcde",
+            "j1",
+        ),
+        (
+            "S172K",
+            r#"{"src":"s172k.*","dest":"s172k.{{right(1,3)}}"}"#,
+            "s172k.>",
+            "s172k.abcde",
+            "k1",
+        ),
+        (
+            "S172L",
+            r#"{"src":"s172l.*","dest":"s172l.{{split(1,_)}}"}"#,
+            "s172l.>",
+            "s172l.ab_cd_ef",
+            "l1",
+        ),
+        (
+            "S172M",
+            r#"{"src":"s172m.a.>","dest":"s172m.out.>"}"#,
+            "s172m.>",
+            "s172m.a.x.y",
+            "m1",
+        ),
+        (
+            "S172N",
+            r#"{"src":"s172n.a.*","dest":"s172n.out"}"#,
+            "s172n.>",
+            "s172n.b.two",
+            "n1",
+        ),
+        (
+            "S172O",
+            r#"{"src":"s172o.*.*","dest":"s172o.fixed"}"#,
+            "s172o.>",
+            "s172o.one.two",
+            "o1",
+        ),
+    ];
+    let mut event = serde_json::Map::new();
+    for (stream, transform, prefix, original, payload) in cases {
+        let create_payload = format!(
+            r#"{{"name":"{stream}","subjects":["{prefix}"],"storage":"memory","subject_transform":{transform}}}"#
+        );
+        let created = s167_raw_request(
+            &client,
+            &format!("$JS.API.STREAM.CREATE.{stream}"),
+            create_payload.as_bytes(),
+        )
+        .await;
+        let mut core = client
+            .subscribe(original.to_owned())
+            .await
+            .expect("official async-nats S172 core subscriber");
+        client
+            .flush()
+            .await
+            .expect("official async-nats S172 core flush");
+        let ack = client
+            .request(original.to_owned(), Bytes::from_static(payload.as_bytes()))
+            .await
+            .expect("official async-nats S172 publish with reply");
+        let ack_value: Value = serde_json::from_slice(&ack.payload).unwrap_or(Value::Null);
+        let core_message = tokio::time::timeout(Duration::from_secs(3), core.next())
+            .await
+            .expect("official async-nats S172 core delivery timed out")
+            .expect("official async-nats S172 core subscriber ended");
+        let stored = client
+            .request(
+                format!("$JS.API.STREAM.MSG.GET.{stream}"),
+                Bytes::from_static(br#"{"seq":1}"#),
+            )
+            .await
+            .expect("official async-nats S172 STREAM.MSG.GET");
+        let stored_value: Value = serde_json::from_slice(&stored.payload).unwrap_or(Value::Null);
+        event.insert(
+            format!("{stream}_core"),
+            json!({
+                "create_error": created["error"],
+                "ack_stream": ack_value["stream"],
+                "ack_seq": ack_value["seq"],
+                "core_subject": core_message.subject.to_string(),
+                "core_payload": String::from_utf8_lossy(&core_message.payload).to_string(),
+                "stored_subject": stored_value["message"]["subject"],
+                "stored_payload": stored_value["message"]["payload"],
+            }),
+        );
+        let _ = core.unsubscribe().await;
+        let _ = client.flush().await;
+    }
+    let created = s172_raw_consumer_create(
+        &client,
+        "S172A",
+        "C172A",
+        json!({
+            "durable_name": "C172A",
+            "deliver_policy": "all",
+            "ack_policy": "explicit",
+            "replay_policy": "instant"
+        }),
+    )
+    .await;
+    let delivered = s172_pull_one(&client, "S172A", "C172A").await;
+    event.insert(
+        "consumer_delivery".to_owned(),
+        json!({
+            "create_error": created["error"],
+            "delivered": delivered,
+        }),
+    );
+    vec![Value::Object(event)]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn input_subject_transform_runtime_matches_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-stream-input-transform-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S172 input transform server");
+    let candidate_events = s172_input_transform_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    assert_eq!(candidate_events.len(), 1, "S172 event count");
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S172");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s172_input_transform_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        if let (Some(candidate_event), Some(reference_event)) = (
+            candidate_events.first().and_then(Value::as_object),
+            reference_events.first().and_then(Value::as_object),
+        ) {
+            for (key, candidate_value) in candidate_event {
+                let reference_value = reference_event.get(key);
+                if Some(candidate_value) != reference_value {
+                    eprintln!(
+                        "S172 DIFF {key}: candidate={} reference={}",
+                        candidate_value,
+                        reference_value.unwrap_or(&Value::Null)
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate input subject transform runtime differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S172 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s80_slow_consumer_log_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let mut events = Vec::new();
     let slow_stream = s68_slow_client(tcp_port, "s80-slow").await;

@@ -5567,6 +5567,8 @@ enum JsMappingFunctionKind {
 struct JsMappingFunction {
     kind: JsMappingFunctionKind,
     wildcard_indexes: Vec<i64>,
+    int_arg: i64,
+    string_arg: String,
 }
 
 const JS_MAPPING_INDEX_INT_FUNCTIONS: [(&str, &[usize], JsMappingFunctionKind); 6] = [
@@ -5577,7 +5579,7 @@ const JS_MAPPING_INDEX_INT_FUNCTIONS: [(&str, &[usize], JsMappingFunctionKind); 
     ),
     (
         "splitfromright",
-        &[0, 5, 10],
+        &[0, 5, 9],
         JsMappingFunctionKind::SplitFromRight,
     ),
     (
@@ -5587,7 +5589,7 @@ const JS_MAPPING_INDEX_INT_FUNCTIONS: [(&str, &[usize], JsMappingFunctionKind); 
     ),
     (
         "slicefromright",
-        &[0, 5, 10],
+        &[0, 5, 9],
         JsMappingFunctionKind::SliceFromRight,
     ),
     ("right", &[0], JsMappingFunctionKind::Right),
@@ -5598,9 +5600,9 @@ const JS_MAPPING_KNOWN_FUNCTIONS: [(&str, &[usize]); 10] = [
     ("partition", &[0]),
     ("wildcard", &[0]),
     ("splitfromleft", &[0, 5, 9]),
-    ("splitfromright", &[0, 5, 10]),
+    ("splitfromright", &[0, 5, 9]),
     ("slicefromleft", &[0, 5, 9]),
-    ("slicefromright", &[0, 5, 10]),
+    ("slicefromright", &[0, 5, 9]),
     ("split", &[0]),
     ("left", &[0]),
     ("right", &[0]),
@@ -5614,11 +5616,15 @@ fn js_mapping_parse(token: &str) -> Result<JsMappingFunction, String> {
                 return Ok(JsMappingFunction {
                     kind: JsMappingFunctionKind::Wildcard,
                     wildcard_indexes: vec![index],
+                    int_arg: -1,
+                    string_arg: String::new(),
                 });
             }
             return Ok(JsMappingFunction {
                 kind: JsMappingFunctionKind::NoTransform,
                 wildcard_indexes: Vec::new(),
+                int_arg: -1,
+                string_arg: String::new(),
             });
         }
         if js_mapping_function_token(token) {
@@ -5636,13 +5642,15 @@ fn js_mapping_parse(token: &str) -> Result<JsMappingFunction, String> {
                     return Ok(JsMappingFunction {
                         kind: JsMappingFunctionKind::Wildcard,
                         wildcard_indexes: vec![index],
+                        int_arg: -1,
+                        string_arg: String::new(),
                     });
                 }
                 return Err(js_mapping_error(JS_MAPPING_TOO_MANY_ARGS, token));
             }
             if let Some(arguments) = js_mapping_function_args(token, "partition", &[0]) {
                 let args = js_mapping_args(&arguments);
-                let _partitions = js_mapping_atoi(&args[0])
+                let partitions = js_mapping_atoi(&args[0])
                     .filter(|value| *value <= i32::MAX as i64)
                     .ok_or_else(|| js_mapping_error(JS_MAPPING_INVALID_ARG, token))?;
                 let mut wildcard_indexes = Vec::new();
@@ -5655,6 +5663,8 @@ fn js_mapping_parse(token: &str) -> Result<JsMappingFunction, String> {
                 return Ok(JsMappingFunction {
                     kind: JsMappingFunctionKind::Partition,
                     wildcard_indexes,
+                    int_arg: partitions,
+                    string_arg: String::new(),
                 });
             }
             for (name, insensitive, kind) in JS_MAPPING_INDEX_INT_FUNCTIONS {
@@ -5668,11 +5678,13 @@ fn js_mapping_parse(token: &str) -> Result<JsMappingFunction, String> {
                     }
                     let index = js_mapping_atoi(&args[0])
                         .ok_or_else(|| js_mapping_error(JS_MAPPING_INVALID_ARG, token))?;
-                    js_mapping_parse_i32(&args[1])
+                    let int_arg = js_mapping_parse_i32(&args[1])
                         .ok_or_else(|| js_mapping_error(JS_MAPPING_INVALID_ARG, token))?;
                     return Ok(JsMappingFunction {
                         kind,
                         wildcard_indexes: vec![index],
+                        int_arg: int_arg as i64,
+                        string_arg: String::new(),
                     });
                 }
             }
@@ -5692,6 +5704,8 @@ fn js_mapping_parse(token: &str) -> Result<JsMappingFunction, String> {
                 return Ok(JsMappingFunction {
                     kind: JsMappingFunctionKind::Split,
                     wildcard_indexes: vec![index],
+                    int_arg: -1,
+                    string_arg: args[1].clone(),
                 });
             }
             if let Some(arguments) = js_mapping_function_args(token, "random", &[0]) {
@@ -5699,12 +5713,14 @@ fn js_mapping_parse(token: &str) -> Result<JsMappingFunction, String> {
                 if args.len() != 1 {
                     return Err(js_mapping_error(JS_MAPPING_NOT_ENOUGH_ARGS, token));
                 }
-                js_mapping_atoi(&args[0])
+                let int_arg = js_mapping_atoi(&args[0])
                     .filter(|value| *value <= i32::MAX as i64)
                     .ok_or_else(|| js_mapping_error(JS_MAPPING_INVALID_ARG, token))?;
                 return Ok(JsMappingFunction {
                     kind: JsMappingFunctionKind::Random,
                     wildcard_indexes: Vec::new(),
+                    int_arg,
+                    string_arg: String::new(),
                 });
             }
             return Err(js_mapping_error(JS_MAPPING_UNKNOWN_FUNCTION, token));
@@ -5713,6 +5729,8 @@ fn js_mapping_parse(token: &str) -> Result<JsMappingFunction, String> {
     Ok(JsMappingFunction {
         kind: JsMappingFunctionKind::NoTransform,
         wildcard_indexes: Vec::new(),
+        int_arg: -1,
+        string_arg: String::new(),
     })
 }
 
@@ -6175,6 +6193,299 @@ fn js_validate_stream_source_semantics(
         }
     }
     Ok(())
+}
+
+struct JsTransformToken {
+    kind: JsMappingFunctionKind,
+    raw: String,
+    source_indexes: Vec<usize>,
+    int_arg: i64,
+    string_arg: String,
+}
+
+fn js_fnv32a(data: &[u8]) -> u32 {
+    let mut hash: u32 = 0x811c_9dc5;
+    for byte in data {
+        hash ^= u32::from(*byte);
+        hash = hash.wrapping_mul(0x0100_0193);
+    }
+    hash
+}
+
+fn js_transform_subject(src: &str, dest: &str, subject: &str) -> Option<String> {
+    if dest.is_empty() {
+        return None;
+    }
+    let src = if src.is_empty() { ">" } else { src };
+    if src == ">" && dest == ">" {
+        return Some(subject.to_owned());
+    }
+    if subject.is_empty() {
+        return None;
+    }
+    let tokens: Vec<&str> = subject.split('.').collect();
+    if tokens
+        .iter()
+        .any(|token| token.is_empty() || *token == "*" || *token == ">")
+    {
+        return None;
+    }
+    if src != ">" && !js_subject_is_subset_match(subject, src) {
+        return None;
+    }
+    Some(js_transform_tokenized_subject(src, dest, &tokens))
+}
+
+fn js_transform_tokenized_subject(src: &str, dest: &str, tokens: &[&str]) -> String {
+    let stoks: Vec<&str> = src.split('.').collect();
+    let dtoks: Vec<&str> = dest.split('.').collect();
+    let mut wildcard_positions = std::collections::HashMap::new();
+    let mut partial_count = 0usize;
+    for (index, token) in stoks.iter().enumerate() {
+        if *token == "*" {
+            partial_count += 1;
+            wildcard_positions.insert(partial_count, index);
+        }
+    }
+    let mut descriptors = Vec::new();
+    for token in &dtoks {
+        if let Ok(parsed) = js_mapping_parse(token) {
+            let source_indexes = parsed
+                .wildcard_indexes
+                .iter()
+                .filter_map(|wildcard_index| {
+                    if *wildcard_index > 0 {
+                        wildcard_positions.get(&(*wildcard_index as usize)).copied()
+                    } else {
+                        None
+                    }
+                })
+                .collect();
+            descriptors.push(JsTransformToken {
+                kind: parsed.kind,
+                raw: (*token).to_owned(),
+                source_indexes,
+                int_arg: parsed.int_arg,
+                string_arg: parsed.string_arg,
+            });
+        } else {
+            descriptors.push(JsTransformToken {
+                kind: JsMappingFunctionKind::NoTransform,
+                raw: (*token).to_owned(),
+                source_indexes: Vec::new(),
+                int_arg: -1,
+                string_arg: String::new(),
+            });
+        }
+    }
+    if descriptors.is_empty() {
+        return dest.to_owned();
+    }
+    let mut out: Vec<u8> = Vec::new();
+    let last = descriptors.len() - 1;
+    for (index, descriptor) in descriptors.iter().enumerate() {
+        if descriptor.kind == JsMappingFunctionKind::NoTransform {
+            if descriptor.raw == ">" {
+                break;
+            }
+            out.extend_from_slice(descriptor.raw.as_bytes());
+        } else {
+            match descriptor.kind {
+                JsMappingFunctionKind::Partition => {
+                    let key: Vec<u8> = if descriptor.source_indexes.is_empty() {
+                        tokens.join(".").into_bytes()
+                    } else {
+                        descriptor
+                            .source_indexes
+                            .iter()
+                            .flat_map(|source_index| {
+                                tokens
+                                    .get(*source_index)
+                                    .map(|token| token.as_bytes().to_vec())
+                                    .unwrap_or_default()
+                            })
+                            .collect()
+                    };
+                    let buckets = descriptor.int_arg as u32;
+                    if buckets == 0 {
+                        out.extend_from_slice(b"0");
+                    } else {
+                        let partition = js_fnv32a(&key) % buckets;
+                        out.extend_from_slice(partition.to_string().as_bytes());
+                    }
+                }
+                JsMappingFunctionKind::Wildcard => {
+                    if let Some(source_index) = descriptor.source_indexes.first() {
+                        if let Some(token) = tokens.get(*source_index) {
+                            out.extend_from_slice(token.as_bytes());
+                        }
+                    }
+                }
+                JsMappingFunctionKind::SplitFromLeft => {
+                    if let Some(source_index) = descriptor.source_indexes.first() {
+                        if let Some(token) = tokens.get(*source_index) {
+                            let bytes = token.as_bytes();
+                            let position = descriptor.int_arg;
+                            if position > 0 && (position as usize) < bytes.len() {
+                                out.extend_from_slice(&bytes[..position as usize]);
+                                out.push(b'.');
+                                out.extend_from_slice(&bytes[position as usize..]);
+                            } else {
+                                out.extend_from_slice(bytes);
+                            }
+                        }
+                    }
+                }
+                JsMappingFunctionKind::SplitFromRight => {
+                    if let Some(source_index) = descriptor.source_indexes.first() {
+                        if let Some(token) = tokens.get(*source_index) {
+                            let bytes = token.as_bytes();
+                            let position = descriptor.int_arg;
+                            if position > 0 && (position as usize) < bytes.len() {
+                                out.extend_from_slice(&bytes[..bytes.len() - position as usize]);
+                                out.push(b'.');
+                                out.extend_from_slice(&bytes[bytes.len() - position as usize..]);
+                            } else {
+                                out.extend_from_slice(bytes);
+                            }
+                        }
+                    }
+                }
+                JsMappingFunctionKind::SliceFromLeft => {
+                    if let Some(source_index) = descriptor.source_indexes.first() {
+                        if let Some(token) = tokens.get(*source_index) {
+                            let bytes = token.as_bytes();
+                            let length = bytes.len();
+                            let size = descriptor.int_arg;
+                            if size > 0 && (size as usize) < length {
+                                let size = size as usize;
+                                let mut offset = 0usize;
+                                while offset + size <= length {
+                                    if offset != 0 {
+                                        out.push(b'.');
+                                    }
+                                    out.extend_from_slice(&bytes[offset..offset + size]);
+                                    if offset + size != length && offset + size + size > length {
+                                        out.push(b'.');
+                                        out.extend_from_slice(&bytes[offset + size..]);
+                                        break;
+                                    }
+                                    offset += size;
+                                }
+                            } else {
+                                out.extend_from_slice(bytes);
+                            }
+                        }
+                    }
+                }
+                JsMappingFunctionKind::SliceFromRight => {
+                    if let Some(source_index) = descriptor.source_indexes.first() {
+                        if let Some(token) = tokens.get(*source_index) {
+                            let bytes = token.as_bytes();
+                            let length = bytes.len();
+                            let size = descriptor.int_arg;
+                            if size > 0 && (size as usize) < length {
+                                let size = size as usize;
+                                let remainder = length % size;
+                                if remainder > 0 {
+                                    out.extend_from_slice(&bytes[..remainder]);
+                                    out.push(b'.');
+                                }
+                                let mut offset = remainder;
+                                while offset + size <= length {
+                                    out.extend_from_slice(&bytes[offset..offset + size]);
+                                    if offset + size < length {
+                                        out.push(b'.');
+                                    }
+                                    offset += size;
+                                }
+                            } else {
+                                out.extend_from_slice(bytes);
+                            }
+                        }
+                    }
+                }
+                JsMappingFunctionKind::Split => {
+                    if let Some(source_index) = descriptor.source_indexes.first() {
+                        if let Some(token) = tokens.get(*source_index) {
+                            let splits: Vec<&str> = if descriptor.string_arg.is_empty() {
+                                token.split("").collect()
+                            } else {
+                                token.split(descriptor.string_arg.as_str()).collect()
+                            };
+                            for (j, split) in splits.iter().enumerate() {
+                                if !split.is_empty() {
+                                    out.extend_from_slice(split.as_bytes());
+                                }
+                                if j < splits.len() - 1
+                                    && !splits[j + 1].is_empty()
+                                    && !(j == 0 && split.is_empty())
+                                {
+                                    out.push(b'.');
+                                }
+                            }
+                        }
+                    }
+                }
+                JsMappingFunctionKind::Left => {
+                    if let Some(source_index) = descriptor.source_indexes.first() {
+                        if let Some(token) = tokens.get(*source_index) {
+                            let bytes = token.as_bytes();
+                            let size = descriptor.int_arg;
+                            if size > 0 && (size as usize) < bytes.len() {
+                                out.extend_from_slice(&bytes[..size as usize]);
+                            } else {
+                                out.extend_from_slice(bytes);
+                            }
+                        }
+                    }
+                }
+                JsMappingFunctionKind::Right => {
+                    if let Some(source_index) = descriptor.source_indexes.first() {
+                        if let Some(token) = tokens.get(*source_index) {
+                            let bytes = token.as_bytes();
+                            let size = descriptor.int_arg;
+                            if size > 0 && (size as usize) < bytes.len() {
+                                out.extend_from_slice(&bytes[bytes.len() - size as usize..]);
+                            } else {
+                                out.extend_from_slice(bytes);
+                            }
+                        }
+                    }
+                }
+                JsMappingFunctionKind::Random => {
+                    let ceiling = descriptor.int_arg;
+                    let value = if ceiling == 0 {
+                        0
+                    } else {
+                        fastrand::i32(..) % ceiling as i32
+                    };
+                    out.extend_from_slice(value.to_string().as_bytes());
+                }
+                JsMappingFunctionKind::NoTransform => {}
+            }
+        }
+        if index < last {
+            out.push(b'.');
+        }
+    }
+    if dtoks.last().is_some_and(|token| *token == ">") {
+        let start = stoks.len().saturating_sub(1);
+        for (index, token) in tokens.iter().enumerate().skip(start) {
+            out.extend_from_slice(token.as_bytes());
+            if index + 1 < tokens.len() {
+                out.push(b'.');
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn js_stream_input_subject(config: &Value, subject: &str) -> Option<String> {
+    let transform = config.get("subject_transform").and_then(Value::as_object)?;
+    let source = transform.get("src").and_then(Value::as_str).unwrap_or("");
+    let destination = transform.get("dest").and_then(Value::as_str).unwrap_or("");
+    js_transform_subject(source, destination, subject)
 }
 
 fn js_stream_source_subjects(
@@ -14557,7 +14868,7 @@ impl State {
         subject: &str,
         headers: Option<&[u8]>,
         payload: &[u8],
-    ) -> Option<(String, u64)> {
+    ) -> Option<(String, u64, String)> {
         let name = self
             .js_streams
             .iter()
@@ -14569,6 +14880,8 @@ impl State {
             })
             .map(|(name, _)| name.clone())?;
         let stream = self.js_streams.get_mut(&name)?;
+        let transformed = js_stream_input_subject(&stream.config, subject);
+        let subject = transformed.as_deref().unwrap_or(subject);
         let max_per_subject = stream
             .config
             .get("max_msgs_per_subject")
@@ -14604,7 +14917,7 @@ impl State {
                     .dedup
                     .insert(msg_id.to_owned(), (seq, tokio::time::Instant::now()));
             }
-            return Some((name.clone(), seq));
+            return Some((name.clone(), seq, subject.to_owned()));
         }
         if allow_rollup {
             let rollup = js_rollup_value(headers);
@@ -14739,7 +15052,7 @@ impl State {
                     .insert(msg_id.to_owned(), (seq, tokio::time::Instant::now()));
             }
         }
-        Some((name, seq))
+        Some((name, seq, subject.to_owned()))
     }
 }
 
@@ -16850,7 +17163,7 @@ fn publish_client_message(
                 return;
             }
         }
-        if let Some((stream, seq)) = state.js_store_message(
+        if let Some((stream, seq, stored_subject)) = state.js_store_message(
             subject,
             js_headers.as_deref(),
             counter_payload.as_deref().unwrap_or(payload),
@@ -16865,7 +17178,7 @@ fn publish_client_message(
                 shared.config.no_fast_producer_stall,
                 qsub_choices,
             );
-            js_push_new_messages(state, &stream, subject);
+            js_push_new_messages(state, &stream, &stored_subject);
             js_service_pull_waiters_for_stream(state, &stream);
             if let Some(reply) = reply.filter(|value| !value.is_empty()) {
                 let ack = if let Some(total) = counter_ack_total.as_deref() {
