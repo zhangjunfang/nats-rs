@@ -15,4 +15,4 @@ Patch: only tests/websocket.rs changed. In s115_pause_delivery_scenario, pause_u
 Validation: S115 ran five consecutive times with the official reference and passed each time in 6.61 to 6.63 seconds. The complete native Windows run passed 597 tests with 0 failures. Reference differential: 431 passed / 0 failed, 1077 normalized events (official async-nats 428 + raw3). Scenario documents remain 188 with 940 diagrams.
 Boundaries: this patch only widens existing pause and pull-expiry test windows. It does not change production behavior, event content, capabilities, counts or the remaining JetStream/P0/Connz/TLS/JWT/operator gaps. /varz.cpu remains 0. This is not full nats-server v2.15.4 1:1 and 1.0 is not reached.
 local checks: cargo fmt --all --check passed; cargo clippy --all-targets --locked -- -D warnings passed; cargo build --release --locked passed; release binary nats-rs 0.551.1 size 4714496 bytes
-hosted CI: pending
+hosted CI: v0.551.1 main run 53039740090 and tag v0.551.1 run 53039748510 both success; native Windows runner, no WSL/Kiri

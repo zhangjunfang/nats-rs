@@ -116,7 +116,7 @@ sequenceDiagram
 - **测试 checkpoint 说明**：上游 file `sched.db` 只在 forceWriteFullState/关闭等路径写入；S188 使用公开 API 的 compact 触发完整索引写入，确保 `sched.db` 在测试进程停止前落盘，同时保留调度 seq3。候选在每次消息/API 操作后立即写自定义快照。测试进程按现有参考差分惯例终止，未实现上游进程崩溃时的 2 分钟脏索引窗口。
 - **敏感性验证**：临时把快照载入改为 `schedule_next: HashMap::new()`（仅用于验证测试有效性）后运行 S188，立即出现 `a_after_restart`、`a_after_restart_quiet`、`b_final_state` 差异（候选重启后提前补发）；恢复载入后差分通过。
 - **1 个 normalized event** 与官方 nats-server v2.15.4 全部比较字段一致。
-- **托管CI核验**：待补（提交后回填 run ID）。
+- **托管CI核验**：v0.551.1 原生 Windows `main` run 53039740090、标签 `v0.551.1` run 53039748510 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S188 及全部 597 项测试。v0.551.0 主分支 run 53036158572 成功，标签 run 53036167628 在既有 S115 pause 测试窗口失败，已由 v0.551.1 修复。
 
 ## 8. 边界
 

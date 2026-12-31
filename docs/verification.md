@@ -10,6 +10,7 @@
 - 测试：S115 定向连续 5 次通过（6.61s–6.63s）；全量 Rust **597 passed / 0 failed**；参考差分 **431 passed / 0 failed，1077 normalized events**（official async-nats 428 + raw3）；188 场景/940 图。
 - 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s202-runtime`。
 - 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.551.1`（4,714,496 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 托管CI核验：`main` run 53039740090、标签 `v0.551.1` run 53039748510 均 completed successfully（原生 Windows runner，未使用 WSL/Kiri）。
 ## v0.551.0（JetStream 消息调度状态的文件快照持久化与重启恢复，S188）
 
 - 范围：将 file stream 的 `Active`/`Removed` 调度状态写入自定义 JSON 快照并在重启恢复；保存 subject + next（Active RFC3339、Removed null），仅保留当前含 `Nats-Schedule` 消息的 subject，旧快照缺字段保持空映射。

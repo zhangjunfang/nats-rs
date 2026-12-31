@@ -9,6 +9,8 @@
 - **本机构建**：原生 Windows（无 WSL/Kiri）fmt/clippy/release 通过，release 二进制 `nats-rs 0.551.1`（4,714,496 字节）。
 - **边界**：仅扩大既有 pause 恢复等待与 pull 过期窗口，不改变生产代码、事件或能力边界；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
+- **托管CI核验**：v0.551.1 原生 Windows `main` run 53039740090、标签 `v0.551.1` run 53039748510 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S115 及全部 597 项测试。
+
 ## [0.551.0] - 2027-01-01
 
 - **JetStream 消息调度状态的文件快照持久化与重启恢复（S188）**：修复 `schedule_next`（`Active`/`Removed`）仅内存、file stream 重启后丢失的问题。`PersistedFileStream` 新增 `#[serde(default)] schedule_next: Vec<PersistedFileScheduleState>`，每项保存 `subject` 与 `next`：`Active` 写 RFC3339，`Removed` 写 null；保存时只保留当前仍含 `Nats-Schedule` 消息的 subject，按 subject 排序；载入恢复 `Active`/`Removed`，旧快照缺失字段保持空映射并继续回退扫描，无法解析的项跳过。候选快照仍为其自定义 JSON 格式，不读写上游 filestore 的 `index.db`/`sched.db`。

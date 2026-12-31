@@ -10,6 +10,7 @@
 - **修复**：仅 `tests/websocket.rs` 测试改动：`s115_pause_delivery_scenario` 的 pause_until 1.2s→3s、pull expires 3s→15s、push_later/pull_later 等待 4s→15s。生产代码、事件内容与计数（597/431/1077、188 场景/940 图）不变。
 - **验证**：S115 定向连续 5 次通过（6.61s–6.63s）；全量 Rust **597 passed / 0 failed**、参考差分 **431/1077**（official async-nats 428 + raw3）。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.551.1`（4,714,496 字节）。
+- **托管CI**：`main` run 53039740090、标签 `v0.551.1` run 53039748510 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
 - **边界**：仅扩大既有测试的 pause 恢复等待与 pull 过期窗口，不改生产代码、协议事件、能力或计数；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ## v0.551.0 状态更新：JetStream 消息调度状态的文件快照持久化与重启恢复（S188）
 
