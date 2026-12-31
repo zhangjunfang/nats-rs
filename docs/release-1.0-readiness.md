@@ -1,9 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-30（Asia/Shanghai）
-评估基线：`nats-rs v0.532.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.533.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
 
+## v0.533.0 状态更新：JetStream StreamConfig mirror 与 sources 语义校验（S170）
+
+- **实现**：新增 `js_subject_is_literal`、`js_source_compose_iname`、`js_source_compose_cname`、`js_validate_stream_source_semantics`；`js_parse_create` 在 S164 特性检查后调用 mirror/source 语义：mirror 与 first_seq/sources/counter/atomic/batched/schedules 互斥（400/10143、10031、10173、10198、10209、10186），consumer 规则 10213，filter+transforms 10150，marker TTL 500/10052 `subject delete markers forbidden on mirrors`，transform 源非法 10151、ValidateMapping 10154、重叠 10152，external 为空时 mirror 资产名 10142；sources 与 schedules 互斥 10187，source 资产名 10141、composeIName 重复 10140、filter+transforms 10144、filter/transform 源非法 10145、ValidateMapping 10146、overlap 10147、consumer 规则 10215、composeCName 重复 10216。`duplicate_window` 默认改为仅在无 mirror/sources 时补（末尾兼容归一化块同条件，显式 0 删除），INFO 省略；pedantic duplicate 默认检查同条件。
+- **验证**：新增 websocket 官方差分 `stream_mirror_and_sources_semantics_match_reference_nats_server`（S170，37 个 raw STREAM.CREATE：8 成功 + 29 错误；8 个 STREAM.INFO 投影），1 event 与官方一致。lib 79、WebSocket 137、总 Rust 578、参考差分 413/1059（official async-nats 410 + raw3）、170 场景/850 图。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.533.0`（4,588,544 字节）。
+- **仍未达到 1.0**：仅单机、单账户 `$G`、memory stream、raw STREAM.CREATE/INFO、默认 strict；未实现跨流 max_msg_size/mirror_direct 继承/pedantic、external 前缀校验与重叠、环检测、source null 元素语义、UPDATE 路径的 mirror/source 语义与 duplicate_window 默认；未实现 mirror/source 运行期复制/溯源；未验证 typed async-nats、file 存储、集群/leaf/gateway、多账户/tier、慢消费者；其余缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ## v0.532.0 状态更新：JetStream StreamConfig mirror 与 sources 嵌套解码（S169）
 
 - **实现**：新增 `js_stream_source_unknown_field` 与 `js_validate_stream_source_fields`：`mirror`/`sources` 的 StreamSource（name/filter_subject string、opt_start_seq uint64、opt_start_time *time.Time/RFC3339、subject_transforms []server.SubjectTransformConfig（元素错误路径含数组索引）、external *server.ExternalStream、consumer *server.StreamConsumerSource）类型校验、严格嵌套未知键与 null/零值归一化；`js_validate_stream_create_config_fields` 末尾校验 mirror 非对象 → 400/10025 server.StreamSource、sources 非数组 → 400/10025 []*server.StreamSource、sources 元素非对象 → 400/10025 `into StreamConfigRequest.sources.<index> of type server.StreamSource`；`js_parse_create` subjects 默认仅在无 mirror 且无非空 sources 时执行，mirror 存在且 subjects 非空 → 400/10034 `stream mirrors can not contain subjects`；末尾删除 mirror:null、sources:null/[]。

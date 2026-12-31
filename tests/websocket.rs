@@ -34112,6 +34112,205 @@ async fn stream_mirror_and_sources_decoding_matches_reference_nats_server() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+async fn s170_stream_info(client: &async_nats::Client, stream: &str) -> Value {
+    let response = client
+        .request(format!("$JS.API.STREAM.INFO.{stream}"), Bytes::new())
+        .await
+        .expect("official async-nats S170 stream info");
+    let value: Value = serde_json::from_slice(&response.payload)
+        .expect("official async-nats S170 stream info JSON");
+    let config = &value["config"];
+    json!({
+        "type": value["type"],
+        "error_present": value.get("error").is_some(),
+        "mirror_present": config.get("mirror").is_some(),
+        "mirror": config.get("mirror").cloned().unwrap_or(Value::Null),
+        "sources_present": config.get("sources").is_some(),
+        "sources": config.get("sources").cloned().unwrap_or(Value::Null),
+        "subjects_present": config.get("subjects").is_some(),
+        "subjects": config.get("subjects").cloned().unwrap_or(Value::Null),
+        "duplicate_window_present": config.get("duplicate_window").is_some(),
+        "duplicate_window": config.get("duplicate_window").cloned().unwrap_or(Value::Null),
+    })
+}
+
+async fn s170_stream_source_semantics_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let _ = monitor_port;
+    let client = async_nats::ConnectOptions::new()
+        .name("s170-stream-source-semantics")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S170 client connects");
+    let probes: [(&str, &str, &[u8]); 37] = [
+        ("mirror_valid", "S170A", br#"{"name":"S170A","storage":"memory","mirror":{"name":"S170REF"}}"#),
+        ("mirror_consumer_valid", "S170B", br#"{"name":"S170B","storage":"memory","mirror":{"name":"S170REF","consumer":{"name":"C170","deliver_subject":"s170b.deliver"}}}"#),
+        ("mirror_transform_valid", "S170C", br#"{"name":"S170C","storage":"memory","mirror":{"name":"S170REF","subject_transforms":[{"src":"s170c.*","dest":"s170c.out"}]}}"#),
+        ("mirror_two_transforms", "S170D", br#"{"name":"S170D","storage":"memory","mirror":{"name":"S170REF","subject_transforms":[{"src":"s170d.a.>","dest":"s170d.x.>"},{"src":"s170d.b.>","dest":"s170d.y.>"}]}}"#),
+        ("sources_valid", "S170E", br#"{"name":"S170E","storage":"memory","sources":[{"name":"S170REF"}]}"#),
+        ("sources_distinct_filters", "S170F", br#"{"name":"S170F","storage":"memory","sources":[{"name":"S170REF","filter_subject":"s170f.a.>"},{"name":"S170REF","filter_subject":"s170f.b.>"}]}"#),
+        ("sources_consumer_valid", "S170G", br#"{"name":"S170G","storage":"memory","sources":[{"name":"S170REF","consumer":{"name":"C171","deliver_subject":"s170g.deliver"}}]}"#),
+        ("sources_transform_valid", "S170H", br#"{"name":"S170H","storage":"memory","sources":[{"name":"S170REF","subject_transforms":[{"src":"s170h.*","dest":"s170h.out"}]}]}"#),
+        ("mirror_first_seq", "S170I", br#"{"name":"S170I","storage":"memory","mirror":{"name":"S170REF"},"first_seq":1}"#),
+        ("mirror_with_sources", "S170J", br#"{"name":"S170J","storage":"memory","mirror":{"name":"S170REF"},"sources":[{"name":"S170OTHER"}]}"#),
+        ("mirror_with_counter", "S170K", br#"{"name":"S170K","storage":"memory","mirror":{"name":"S170REF"},"allow_msg_counter":true}"#),
+        ("mirror_with_atomic", "S170L", br#"{"name":"S170L","storage":"memory","mirror":{"name":"S170REF"},"allow_atomic":true}"#),
+        ("mirror_with_batched", "S170M", br#"{"name":"S170M","storage":"memory","mirror":{"name":"S170REF"},"allow_batched":true}"#),
+        ("mirror_with_schedules", "S170N", br#"{"name":"S170N","storage":"memory","mirror":{"name":"S170REF"},"allow_msg_schedules":true}"#),
+        ("mirror_consumer_bad_name", "S170O", br#"{"name":"S170O","storage":"memory","mirror":{"name":"S170REF","consumer":{"name":"bad name","deliver_subject":"s170o.deliver"}}}"#),
+        ("mirror_consumer_bad_deliver", "S170P", br#"{"name":"S170P","storage":"memory","mirror":{"name":"S170REF","consumer":{"name":"C170","deliver_subject":"s170p.>"}}}"#),
+        ("mirror_consumer_with_opt_start", "S170Q", br#"{"name":"S170Q","storage":"memory","mirror":{"name":"S170REF","consumer":{"name":"C170","deliver_subject":"s170q.deliver"},"opt_start_seq":5}}"#),
+        ("mirror_consumer_with_filter", "S170R", br#"{"name":"S170R","storage":"memory","mirror":{"name":"S170REF","consumer":{"name":"C170","deliver_subject":"s170r.deliver"},"filter_subject":"s170r.>"}}"#),
+        ("mirror_filter_and_transforms", "S170S", br#"{"name":"S170S","storage":"memory","mirror":{"name":"S170REF","filter_subject":"s170s.>","subject_transforms":[{"src":"s170s.*","dest":"s170s.out"}]}}"#),
+        ("mirror_marker_ttl", "S170T", br#"{"name":"S170T","storage":"memory","mirror":{"name":"S170REF"},"subject_delete_marker_ttl":1000000000}"#),
+        ("mirror_transform_invalid_src", "S170U", br#"{"name":"S170U","storage":"memory","mirror":{"name":"S170REF","subject_transforms":[{"src":"foo..bar","dest":"x"}]}}"#),
+        ("mirror_transform_invalid_dest", "S170V", br#"{"name":"S170V","storage":"memory","mirror":{"name":"S170REF","subject_transforms":[{"src":"s170v.old","dest":"bad..dest"}]}}"#),
+        ("mirror_overlapping_transforms", "S170W", br#"{"name":"S170W","storage":"memory","mirror":{"name":"S170REF","subject_transforms":[{"src":"s170w.a.>","dest":"s170w.x.>"},{"src":"s170w.a.b","dest":"s170w.y"}]}}"#),
+        ("mirror_invalid_name", "S170X", br#"{"name":"S170X","storage":"memory","mirror":{"name":"bad name"}}"#),
+        ("sources_duplicate", "S170Y", br#"{"name":"S170Y","storage":"memory","sources":[{"name":"S170REF"},{"name":"S170REF"}]}"#),
+        ("source_invalid_name", "S170Z", br#"{"name":"S170Z","storage":"memory","sources":[{"name":"bad name"}]}"#),
+        ("source_filter_and_transforms", "S170AA", br#"{"name":"S170AA","storage":"memory","sources":[{"name":"S170REF","filter_subject":"s170aa.>","subject_transforms":[{"src":"s170aa.*","dest":"s170aa.out"}]}]}"#),
+        ("source_invalid_filter", "S170AB", br#"{"name":"S170AB","storage":"memory","sources":[{"name":"S170REF","filter_subject":"foo..bar"}]}"#),
+        ("source_transform_invalid_src", "S170AC", br#"{"name":"S170AC","storage":"memory","sources":[{"name":"S170REF","subject_transforms":[{"src":"foo..bar","dest":"x"}]}]}"#),
+        ("source_transform_invalid_dest", "S170AD", br#"{"name":"S170AD","storage":"memory","sources":[{"name":"S170REF","subject_transforms":[{"src":"s170ad.old","dest":"bad..dest"}]}]}"#),
+        ("source_transform_overlap", "S170AE", br#"{"name":"S170AE","storage":"memory","sources":[{"name":"S170REF","subject_transforms":[{"src":"s170ae.a.>","dest":"s170ae.x.>"},{"src":"s170ae.a.b","dest":"s170ae.y"}]}]}"#),
+        ("source_consumer_bad_name", "S170AF", br#"{"name":"S170AF","storage":"memory","sources":[{"name":"S170REF","consumer":{"name":"bad name","deliver_subject":"s170af.deliver"}}]}"#),
+        ("source_consumer_bad_deliver", "S170AG", br#"{"name":"S170AG","storage":"memory","sources":[{"name":"S170REF","consumer":{"name":"C170","deliver_subject":"s170ag.>"}}]}"#),
+        ("source_consumer_with_filter", "S170AH", br#"{"name":"S170AH","storage":"memory","sources":[{"name":"S170REF","filter_subject":"s170ah.>","consumer":{"name":"C170","deliver_subject":"s170ah.deliver"}}]}"#),
+        ("source_consumer_with_opt_start", "S170AI", br#"{"name":"S170AI","storage":"memory","sources":[{"name":"S170REF","consumer":{"name":"C170","deliver_subject":"s170ai.deliver"},"opt_start_seq":5}]}"#),
+        ("source_consumer_duplicate", "S170AJ", br#"{"name":"S170AJ","storage":"memory","sources":[{"name":"S170REF","consumer":{"name":"C170","deliver_subject":"s170aj.one"},"subject_transforms":[{"src":"s170aj.a.>","dest":"s170aj.x.>"}]},{"name":"S170REF","consumer":{"name":"C170","deliver_subject":"s170aj.two"},"subject_transforms":[{"src":"s170aj.b.>","dest":"s170aj.y.>"}]}]}"#),
+        ("source_with_schedules", "S170AK", br#"{"name":"S170AK","storage":"memory","sources":[{"name":"S170REF"}],"allow_msg_schedules":true}"#),
+    ];
+    let mut event = serde_json::Map::new();
+    for (key, stream, payload) in probes {
+        event.insert(
+            key.to_owned(),
+            s167_raw_request(&client, &format!("$JS.API.STREAM.CREATE.{stream}"), payload).await,
+        );
+    }
+    for (key, stream) in [
+        ("info_mirror_valid", "S170A"),
+        ("info_mirror_consumer_valid", "S170B"),
+        ("info_mirror_transform_valid", "S170C"),
+        ("info_mirror_two_transforms", "S170D"),
+        ("info_sources_valid", "S170E"),
+        ("info_sources_distinct_filters", "S170F"),
+        ("info_sources_consumer_valid", "S170G"),
+        ("info_sources_transform_valid", "S170H"),
+    ] {
+        event.insert(key.to_owned(), s170_stream_info(&client, stream).await);
+    }
+    vec![Value::Object(event)]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stream_mirror_and_sources_semantics_match_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-stream-source-semantics-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S170 stream source semantics server");
+    let candidate_events = s170_stream_source_semantics_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    assert_eq!(candidate_events.len(), 1, "S170 event count");
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S170");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s170_stream_source_semantics_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        if let (Some(candidate_event), Some(reference_event)) = (
+            candidate_events.first().and_then(Value::as_object),
+            reference_events.first().and_then(Value::as_object),
+        ) {
+            for (key, candidate_value) in candidate_event {
+                let reference_value = reference_event.get(key);
+                if Some(candidate_value) != reference_value {
+                    let reference_description = reference_value
+                        .and_then(|value| value.get("error"))
+                        .and_then(|error| error.get("description"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("<no error>");
+                    let reference_code = reference_value
+                        .and_then(|value| value.get("error"))
+                        .and_then(|error| error.get("err_code"))
+                        .and_then(Value::as_i64)
+                        .unwrap_or(0);
+                    eprintln!(
+                        "S170 DIFF {key}: reference={reference_code} {reference_description}"
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate stream mirror/sources semantics differ from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S170 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s80_slow_consumer_log_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let mut events = Vec::new();
     let slow_stream = s68_slow_client(tcp_port, "s80-slow").await;

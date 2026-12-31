@@ -5800,6 +5800,383 @@ fn js_new_subject_transform_error(src: &str, dest: &str) -> Option<String> {
     None
 }
 
+fn js_subject_is_literal(subject: &str) -> bool {
+    !subject.split('.').any(|token| token == "*" || token == ">")
+}
+
+fn js_source_compose_iname(source: &Value) -> String {
+    let name = source.get("name").and_then(Value::as_str).unwrap_or("");
+    let mut index = name.to_owned();
+    if let Some(api) = source
+        .get("external")
+        .and_then(Value::as_object)
+        .and_then(|external| external.get("api"))
+        .and_then(Value::as_str)
+    {
+        index.push(':');
+        index.push_str(api);
+    }
+    if let Some(consumer) = source.get("consumer").and_then(Value::as_object) {
+        if let Some(consumer_name) = consumer.get("name").and_then(Value::as_str) {
+            index.push_str(":C=");
+            index.push_str(consumer_name);
+        }
+    }
+    let (from, to) = match source.get("subject_transforms").and_then(Value::as_array) {
+        Some(items) if !items.is_empty() => {
+            let mut sources = Vec::new();
+            let mut destinations = Vec::new();
+            for transform in items {
+                let src = transform.get("src").and_then(Value::as_str).unwrap_or("");
+                let dest = transform.get("dest").and_then(Value::as_str).unwrap_or("");
+                sources.push(if src.is_empty() {
+                    ">".to_owned()
+                } else {
+                    src.to_owned()
+                });
+                destinations.push(if dest.is_empty() {
+                    ">".to_owned()
+                } else {
+                    dest.to_owned()
+                });
+            }
+            (sources.join("\u{000c}"), destinations.join("\u{000c}"))
+        }
+        _ => {
+            let filter = source
+                .get("filter_subject")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            (
+                if filter.is_empty() {
+                    ">".to_owned()
+                } else {
+                    filter.to_owned()
+                },
+                ">".to_owned(),
+            )
+        }
+    };
+    format!("{index} {from} {to}")
+}
+
+fn js_source_compose_cname(source: &Value) -> String {
+    let name = source.get("name").and_then(Value::as_str).unwrap_or("");
+    let mut index = name.to_owned();
+    if let Some(api) = source
+        .get("external")
+        .and_then(Value::as_object)
+        .and_then(|external| external.get("api"))
+        .and_then(Value::as_str)
+    {
+        index.push(':');
+        index.push_str(api);
+    }
+    let consumer_name = source
+        .get("consumer")
+        .and_then(Value::as_object)
+        .and_then(|consumer| consumer.get("name"))
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    format!("{index} {consumer_name}")
+}
+
+fn js_validate_stream_source_semantics(
+    kind: &str,
+    config: &serde_json::Map<String, Value>,
+) -> Result<(), Vec<u8>> {
+    if config.get("mirror").is_some_and(Value::is_object) {
+        if config.get("first_seq").and_then(Value::as_u64).unwrap_or(0) > 0 {
+            return Err(js_error(
+                kind,
+                400,
+                10143,
+                "stream mirrors can not have first sequence configured",
+            ));
+        }
+        if config
+            .get("sources")
+            .and_then(Value::as_array)
+            .is_some_and(|items| !items.is_empty())
+        {
+            return Err(js_error(
+                kind,
+                400,
+                10031,
+                "stream mirrors can not also contain other sources",
+            ));
+        }
+        if config.get("allow_msg_counter").and_then(Value::as_bool) == Some(true) {
+            return Err(js_error(
+                kind,
+                400,
+                10173,
+                "stream mirrors can not also calculate counters",
+            ));
+        }
+        if config.get("allow_atomic").and_then(Value::as_bool) == Some(true) {
+            return Err(js_error(
+                kind,
+                400,
+                10198,
+                "stream mirrors can not also use atomic publishing",
+            ));
+        }
+        if config.get("allow_batched").and_then(Value::as_bool) == Some(true) {
+            return Err(js_error(
+                kind,
+                400,
+                10209,
+                "stream mirrors can not also use batch publishing",
+            ));
+        }
+        if config.get("allow_msg_schedules").and_then(Value::as_bool) == Some(true) {
+            return Err(js_error(
+                kind,
+                400,
+                10186,
+                "stream mirrors can not also schedule messages",
+            ));
+        }
+        if let Some(mirror) = config.get("mirror").and_then(Value::as_object) {
+            if let Some(consumer) = mirror.get("consumer").and_then(Value::as_object) {
+                let name = consumer.get("name").and_then(Value::as_str).unwrap_or("");
+                let deliver = consumer
+                    .get("deliver_subject")
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                if !js_is_valid_asset_name(name)
+                    || !js_subject_is_literal(deliver)
+                    || !js_is_valid_subject(deliver)
+                    || mirror
+                        .get("opt_start_seq")
+                        .and_then(Value::as_u64)
+                        .unwrap_or(0)
+                        != 0
+                    || mirror
+                        .get("opt_start_time")
+                        .is_some_and(|value| !value.is_null())
+                    || !mirror
+                        .get("filter_subject")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .is_empty()
+                {
+                    return Err(js_error(
+                        kind,
+                        400,
+                        10213,
+                        "stream mirror consumer config is invalid",
+                    ));
+                }
+            }
+            let filter = mirror
+                .get("filter_subject")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let transforms = mirror.get("subject_transforms").and_then(Value::as_array);
+            if !filter.is_empty() && transforms.is_some_and(|items| !items.is_empty()) {
+                return Err(js_error(
+                    kind,
+                    400,
+                    10150,
+                    "mirror with multiple subject transforms cannot also have a single subject filter",
+                ));
+            }
+            if config
+                .get("subject_delete_marker_ttl")
+                .and_then(Value::as_i64)
+                .unwrap_or(0)
+                > 0
+            {
+                return Err(js_error(
+                    kind,
+                    500,
+                    10052,
+                    "subject delete markers forbidden on mirrors",
+                ));
+            }
+            if let Some(items) = transforms {
+                for (outer, transform) in items.iter().enumerate() {
+                    let src = transform.get("src").and_then(Value::as_str).unwrap_or("");
+                    let dest = transform.get("dest").and_then(Value::as_str).unwrap_or("");
+                    if !src.is_empty() && !js_is_valid_subject(src) {
+                        return Err(js_error(
+                            kind,
+                            400,
+                            10151,
+                            &format!("mirror transform source: invalid subject {src}"),
+                        ));
+                    }
+                    if let Some(error) = js_validate_mapping(src, dest) {
+                        return Err(js_error(
+                            kind,
+                            400,
+                            10154,
+                            &format!("mirror transform: {error}"),
+                        ));
+                    }
+                    for (inner, other) in items.iter().enumerate() {
+                        if inner == outer {
+                            continue;
+                        }
+                        let other_src = other.get("src").and_then(Value::as_str).unwrap_or("");
+                        if js_subjects_collide(src, other_src) {
+                            return Err(js_error(
+                                kind,
+                                400,
+                                10152,
+                                "mirror subject filters can not overlap",
+                            ));
+                        }
+                    }
+                }
+            }
+            if mirror.get("external").is_none_or(Value::is_null) {
+                let name = mirror.get("name").and_then(Value::as_str).unwrap_or("");
+                if !js_is_valid_asset_name(name) {
+                    return Err(js_error(
+                        kind,
+                        400,
+                        10142,
+                        "mirrored stream name is invalid",
+                    ));
+                }
+            }
+        }
+    }
+    let sources_present = config
+        .get("sources")
+        .and_then(Value::as_array)
+        .is_some_and(|items| !items.is_empty());
+    if sources_present && config.get("allow_msg_schedules").and_then(Value::as_bool) == Some(true) {
+        return Err(js_error(
+            kind,
+            400,
+            10187,
+            "stream source can not also schedule messages",
+        ));
+    }
+    if let Some(sources) = config.get("sources").and_then(Value::as_array) {
+        let mut index_names: Vec<String> = Vec::new();
+        let mut consumer_names: Vec<String> = Vec::new();
+        for source in sources {
+            let name = source.get("name").and_then(Value::as_str).unwrap_or("");
+            if !js_is_valid_asset_name(name) {
+                return Err(js_error(kind, 400, 10141, "sourced stream name is invalid"));
+            }
+            let index_name = js_source_compose_iname(source);
+            if index_names.contains(&index_name) {
+                return Err(js_error(
+                    kind,
+                    400,
+                    10140,
+                    "duplicate source configuration detected",
+                ));
+            }
+            index_names.push(index_name);
+            let filter = source
+                .get("filter_subject")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let transforms = source.get("subject_transforms").and_then(Value::as_array);
+            if !filter.is_empty() && transforms.is_some_and(|items| !items.is_empty()) {
+                return Err(js_error(
+                    kind,
+                    400,
+                    10144,
+                    "source with multiple subject transforms cannot also have a single subject filter",
+                ));
+            }
+            if !filter.is_empty() && !js_is_valid_subject(filter) {
+                return Err(js_error(
+                    kind,
+                    400,
+                    10145,
+                    &format!("source transform source: invalid subject {filter}"),
+                ));
+            }
+            if let Some(items) = transforms {
+                for transform in items {
+                    let src = transform.get("src").and_then(Value::as_str).unwrap_or("");
+                    let dest = transform.get("dest").and_then(Value::as_str).unwrap_or("");
+                    if !src.is_empty() && !js_is_valid_subject(src) {
+                        return Err(js_error(
+                            kind,
+                            400,
+                            10145,
+                            &format!("source transform source: invalid subject {src}"),
+                        ));
+                    }
+                    if let Some(error) = js_validate_mapping(src, dest) {
+                        return Err(js_error(
+                            kind,
+                            400,
+                            10146,
+                            &format!("source transform: {error}"),
+                        ));
+                    }
+                }
+                for (outer, transform) in items.iter().enumerate() {
+                    let src = transform.get("src").and_then(Value::as_str).unwrap_or("");
+                    for (inner, other) in items.iter().enumerate() {
+                        if inner == outer {
+                            continue;
+                        }
+                        let other_src = other.get("src").and_then(Value::as_str).unwrap_or("");
+                        if js_subject_is_subset_match(src, other_src) {
+                            return Err(js_error(
+                                kind,
+                                400,
+                                10147,
+                                "source filters can not overlap",
+                            ));
+                        }
+                    }
+                }
+            }
+            if let Some(consumer) = source.get("consumer").and_then(Value::as_object) {
+                let consumer_name = consumer.get("name").and_then(Value::as_str).unwrap_or("");
+                let deliver = consumer
+                    .get("deliver_subject")
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                if !js_is_valid_asset_name(consumer_name)
+                    || !js_subject_is_literal(deliver)
+                    || !js_is_valid_subject(deliver)
+                    || source
+                        .get("opt_start_seq")
+                        .and_then(Value::as_u64)
+                        .unwrap_or(0)
+                        != 0
+                    || source
+                        .get("opt_start_time")
+                        .is_some_and(|value| !value.is_null())
+                    || !filter.is_empty()
+                {
+                    return Err(js_error(
+                        kind,
+                        400,
+                        10215,
+                        "stream source consumer config is invalid",
+                    ));
+                }
+                let consumer_key = js_source_compose_cname(source);
+                if consumer_names.contains(&consumer_key) {
+                    return Err(js_error(
+                        kind,
+                        400,
+                        10216,
+                        "duplicate stream source consumer detected",
+                    ));
+                }
+                consumer_names.push(consumer_key);
+            }
+        }
+    }
+    Ok(())
+}
+
 fn js_parse_create(
     name: &str,
     payload: &[u8],
@@ -6074,6 +6451,11 @@ fn js_parse_create(
     }
     config.insert("name".into(), Value::String(name.to_owned()));
     config.insert("storage".into(), Value::String(storage));
+    let has_mirror_config = config.get("mirror").is_some_and(Value::is_object);
+    let has_sources_config = config
+        .get("sources")
+        .and_then(Value::as_array)
+        .is_some_and(|items| !items.is_empty());
     let max_age_for_duplicate = config.get("max_age").and_then(Value::as_u64).unwrap_or(0);
     let default_duplicate_window = if max_age_for_duplicate > 0 {
         max_age_for_duplicate.min(120_000_000_000)
@@ -6095,10 +6477,6 @@ fn js_parse_create(
         ("max_msg_size", serde_json::json!(-1)),
         ("discard", serde_json::json!("old")),
         ("num_replicas", serde_json::json!(1)),
-        (
-            "duplicate_window",
-            serde_json::json!(default_duplicate_window),
-        ),
         ("compression", serde_json::json!("none")),
         ("allow_direct", serde_json::json!(false)),
         ("mirror_direct", serde_json::json!(false)),
@@ -6111,6 +6489,11 @@ fn js_parse_create(
     ];
     for (key, value) in defaults {
         config.entry(key.to_owned()).or_insert(value);
+    }
+    if !has_mirror_config && !has_sources_config {
+        config
+            .entry("duplicate_window".to_owned())
+            .or_insert_with(|| serde_json::json!(default_duplicate_window));
     }
     for (field, label) in [
         ("max_consumers", "max_consumers"),
@@ -6141,7 +6524,13 @@ fn js_parse_create(
     if max_age != 0 && max_age < 100_000_000 {
         return Err(js_error(kind, 500, 10052, "max age needs to be >= 100ms"));
     }
-    if pedantic && duplicate_window_was_zero && max_age != 0 && max_age < 120_000_000_000 {
+    if pedantic
+        && !has_mirror_config
+        && !has_sources_config
+        && duplicate_window_was_zero
+        && max_age != 0
+        && max_age < 120_000_000_000
+    {
         return Err(js_error(
             kind,
             400,
@@ -6349,6 +6738,7 @@ fn js_parse_create(
             ));
         }
     }
+    js_validate_stream_source_semantics(kind, &config)?;
     if config.get("subject_transform").is_some_and(Value::is_null) {
         config.remove("subject_transform");
     }
@@ -6532,16 +6922,25 @@ fn js_parse_create(
         .get("duplicate_window")
         .is_none_or(|value| value.is_null() || value.as_u64() == Some(0))
     {
-        let max_age = config.get("max_age").and_then(Value::as_u64).unwrap_or(0);
-        let duplicate_window = if max_age > 0 {
-            max_age.min(120_000_000_000)
+        let has_mirror_source = config.get("mirror").is_some_and(Value::is_object)
+            || config
+                .get("sources")
+                .and_then(Value::as_array)
+                .is_some_and(|items| !items.is_empty());
+        if has_mirror_source {
+            config.remove("duplicate_window");
         } else {
-            120_000_000_000
-        };
-        config.insert(
-            "duplicate_window".into(),
-            serde_json::json!(duplicate_window),
-        );
+            let max_age = config.get("max_age").and_then(Value::as_u64).unwrap_or(0);
+            let duplicate_window = if max_age > 0 {
+                max_age.min(120_000_000_000)
+            } else {
+                120_000_000_000
+            };
+            config.insert(
+                "duplicate_window".into(),
+                serde_json::json!(duplicate_window),
+            );
+        }
     }
     let required_level = js_required_api_level(&config);
     let metadata = config
