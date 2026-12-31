@@ -4376,17 +4376,35 @@ fn js_stream_create_unknown_field(payload: &[u8]) -> Option<String> {
         return Some(key.clone());
     }
     const CONSUMER_LIMITS: [&str; 2] = ["inactive_threshold", "max_ack_pending"];
-    let (_, limits_raw) = ordered
+    if let Some((_, limits_raw)) = ordered
         .0
         .iter()
-        .find(|(key, _)| key.eq_ignore_ascii_case("consumer_limits"))?;
-    if let Ok(Value::Object(limits)) = serde_json::from_str::<Value>(limits_raw.get()) {
-        if let Some(key) = limits.keys().find(|key| {
-            !CONSUMER_LIMITS
-                .iter()
-                .any(|allowed| key.eq_ignore_ascii_case(allowed))
-        }) {
-            return Some(key.clone());
+        .find(|(key, _)| key.eq_ignore_ascii_case("consumer_limits"))
+    {
+        if let Ok(Value::Object(limits)) = serde_json::from_str::<Value>(limits_raw.get()) {
+            if let Some(key) = limits.keys().find(|key| {
+                !CONSUMER_LIMITS
+                    .iter()
+                    .any(|allowed| key.eq_ignore_ascii_case(allowed))
+            }) {
+                return Some(key.clone());
+            }
+        }
+    }
+    const PLACEMENT: [&str; 3] = ["cluster", "tags", "preferred"];
+    if let Some((_, placement_raw)) = ordered
+        .0
+        .iter()
+        .find(|(key, _)| key.eq_ignore_ascii_case("placement"))
+    {
+        if let Ok(Value::Object(placement)) = serde_json::from_str::<Value>(placement_raw.get()) {
+            if let Some(key) = placement.keys().find(|key| {
+                !PLACEMENT
+                    .iter()
+                    .any(|allowed| key.eq_ignore_ascii_case(allowed))
+            }) {
+                return Some(key.clone());
+            }
         }
     }
     None
@@ -4697,6 +4715,76 @@ fn js_validate_stream_create_config_fields(
                     10025,
                     &format!(
                         "invalid JSON: json: cannot unmarshal {} into Go struct field StreamConfigRequest.consumer_limits of type server.StreamConsumerLimits",
+                        js_json_go_kind(other)
+                    ),
+                ));
+            }
+        }
+    }
+    if let Some(placement) = config.get_mut("placement") {
+        match placement {
+            Value::Null => {}
+            Value::Object(map) => {
+                for field in ["cluster", "preferred"] {
+                    if let Some(value) = map.get(field) {
+                        if value.is_null() || value.is_string() {
+                            continue;
+                        }
+                        return Err(js_error(
+                            kind,
+                            400,
+                            10025,
+                            &format!(
+                                "invalid JSON: json: cannot unmarshal {} into Go struct field StreamConfigRequest.placement.{field} of type string",
+                                js_json_go_kind(value)
+                            ),
+                        ));
+                    }
+                }
+                if let Some(tags) = map.get("tags") {
+                    if !tags.is_null() {
+                        let Value::Array(items) = tags else {
+                            return Err(js_error(
+                                kind,
+                                400,
+                                10025,
+                                &format!(
+                                    "invalid JSON: json: cannot unmarshal {} into Go struct field StreamConfigRequest.placement.tags of type []string",
+                                    js_json_go_kind(tags)
+                                ),
+                            ));
+                        };
+                        for (index, item) in items.iter().enumerate() {
+                            if item.is_null() || item.is_string() {
+                                continue;
+                            }
+                            return Err(js_error(
+                                kind,
+                                400,
+                                10025,
+                                &format!(
+                                    "invalid JSON: json: cannot unmarshal {} into StreamConfigRequest.placement.tags.{index} of type string",
+                                    js_json_go_kind(item)
+                                ),
+                            ));
+                        }
+                    }
+                }
+                if let Some(Value::Array(items)) = map.get_mut("tags") {
+                    for item in items.iter_mut() {
+                        if item.is_null() {
+                            *item = Value::String(String::new());
+                        }
+                    }
+                }
+            }
+            other => {
+                return Err(js_error(
+                    kind,
+                    400,
+                    10025,
+                    &format!(
+                        "invalid JSON: json: cannot unmarshal {} into Go struct field StreamConfigRequest.placement of type server.Placement",
                         js_json_go_kind(other)
                     ),
                 ));
@@ -5355,6 +5443,52 @@ fn js_parse_create(
                 "async persist mode is not supported with atomic batch publish",
             ));
         }
+    }
+    if config.get("placement").is_some_and(Value::is_null) {
+        config.remove("placement");
+    }
+    let mut remove_placement = false;
+    let mut placement_tags_is_array = false;
+    if let Some(placement) = config.get_mut("placement").and_then(Value::as_object_mut) {
+        for field in ["cluster", "preferred"] {
+            let remove = placement
+                .get(field)
+                .is_some_and(|value| value.is_null() || value.as_str() == Some(""));
+            if remove {
+                placement.remove(field);
+            }
+        }
+        let remove_tags = match placement.get("tags") {
+            None => false,
+            Some(Value::Null) => true,
+            Some(Value::Array(items)) => {
+                placement_tags_is_array = true;
+                items.is_empty()
+            }
+            Some(_) => false,
+        };
+        if remove_tags {
+            placement.remove("tags");
+        }
+        if placement.is_empty() && !placement_tags_is_array {
+            remove_placement = true;
+        }
+    }
+    if remove_placement {
+        config.remove("placement");
+    }
+    if config
+        .get("placement")
+        .and_then(Value::as_object)
+        .and_then(|placement| placement.get("preferred"))
+        .is_some_and(|preferred| preferred.as_str().is_some_and(|value| !value.is_empty()))
+    {
+        return Err(js_error(
+            kind,
+            500,
+            10052,
+            "preferred server not permitted in placement",
+        ));
     }
     if config.get("consumer_limits").is_some_and(Value::is_null) {
         config.insert("consumer_limits".into(), serde_json::json!({}));

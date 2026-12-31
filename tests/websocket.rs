@@ -33156,6 +33156,203 @@ async fn stream_config_feature_constraints_match_reference_nats_server() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+async fn s165_raw_request(client: &async_nats::Client, subject: &str, payload: &[u8]) -> Value {
+    let response = client
+        .request(subject.to_owned(), Bytes::copy_from_slice(payload))
+        .await
+        .expect("official async-nats S165 raw request");
+    let value: Value = serde_json::from_slice(&response.payload)
+        .expect("official async-nats S165 raw response JSON");
+    json!({
+        "type": value["type"],
+        "error": value["error"],
+        "error_present": value.get("error").is_some(),
+    })
+}
+
+async fn s165_stream_info(client: &async_nats::Client, stream: &str) -> Value {
+    let response = client
+        .request(format!("$JS.API.STREAM.INFO.{stream}"), Bytes::new())
+        .await
+        .expect("official async-nats S165 stream info");
+    let value: Value = serde_json::from_slice(&response.payload)
+        .expect("official async-nats S165 stream info JSON");
+    let config = &value["config"];
+    let placement = &config["placement"];
+    json!({
+        "type": value["type"],
+        "error_present": value.get("error").is_some(),
+        "placement_present": config.get("placement").is_some(),
+        "placement_is_object": placement.is_object(),
+        "cluster": placement["cluster"],
+        "cluster_present": placement.get("cluster").is_some(),
+        "preferred": placement["preferred"],
+        "preferred_present": placement.get("preferred").is_some(),
+        "tags": placement["tags"],
+        "tags_present": placement.get("tags").is_some(),
+    })
+}
+
+async fn s165_stream_placement_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let _ = monitor_port;
+    let client = async_nats::ConnectOptions::new()
+        .name("s165-stream-config-placement")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S165 client connects");
+    let probes: [(&str, &str, &[u8]); 20] = [
+        ("placement_cluster_ok", "S165A", br#"{"name":"S165A","subjects":["s165a.>"],"storage":"memory","placement":{"cluster":"C1"}}"#),
+        ("placement_preferred_rejected", "S165B", br#"{"name":"S165B","subjects":["s165b.>"],"storage":"memory","placement":{"preferred":"P1"}}"#),
+        ("placement_tags_ok", "S165C", br#"{"name":"S165C","subjects":["s165c.>"],"storage":"memory","placement":{"tags":["a","b"]}}"#),
+        ("placement_combined_preferred_rejected", "S165D", br#"{"name":"S165D","subjects":["s165d.>"],"storage":"memory","placement":{"cluster":"C1","tags":["a"],"preferred":"P1"}}"#),
+        ("placement_empty_object", "S165E", br#"{"name":"S165E","subjects":["s165e.>"],"storage":"memory","placement":{}}"#),
+        ("placement_null", "S165F", br#"{"name":"S165F","subjects":["s165f.>"],"storage":"memory","placement":null}"#),
+        ("placement_empty_strings", "S165G", br#"{"name":"S165G","subjects":["s165g.>"],"storage":"memory","placement":{"cluster":"","preferred":""}}"#),
+        ("placement_tags_empty_array", "S165H", br#"{"name":"S165H","subjects":["s165h.>"],"storage":"memory","placement":{"tags":[]}}"#),
+        ("placement_tags_null_element", "S165I", br#"{"name":"S165I","subjects":["s165i.>"],"storage":"memory","placement":{"tags":[null]}}"#),
+        ("placement_tags_null", "S165J", br#"{"name":"S165J","subjects":["s165j.>"],"storage":"memory","placement":{"tags":null}}"#),
+        ("placement_string", "S165K", br#"{"name":"S165K","subjects":["s165k.>"],"storage":"memory","placement":"x"}"#),
+        ("placement_array", "S165L", br#"{"name":"S165L","subjects":["s165l.>"],"storage":"memory","placement":[]}"#),
+        ("placement_number", "S165M", br#"{"name":"S165M","subjects":["s165m.>"],"storage":"memory","placement":1}"#),
+        ("placement_bool", "S165N", br#"{"name":"S165N","subjects":["s165n.>"],"storage":"memory","placement":true}"#),
+        ("cluster_number", "S165O", br#"{"name":"S165O","subjects":["s165o.>"],"storage":"memory","placement":{"cluster":1}}"#),
+        ("preferred_number", "S165P", br#"{"name":"S165P","subjects":["s165p.>"],"storage":"memory","placement":{"preferred":1}}"#),
+        ("tags_string", "S165Q", br#"{"name":"S165Q","subjects":["s165q.>"],"storage":"memory","placement":{"tags":"x"}}"#),
+        ("tags_element_number", "S165R", br#"{"name":"S165R","subjects":["s165r.>"],"storage":"memory","placement":{"tags":[1]}}"#),
+        ("tags_element_object", "S165S", br#"{"name":"S165S","subjects":["s165s.>"],"storage":"memory","placement":{"tags":[{}]}}"#),
+        ("unknown_field", "S165T", br#"{"name":"S165T","subjects":["s165t.>"],"storage":"memory","placement":{"bogus":"x"}}"#),
+    ];
+    let mut event = serde_json::Map::new();
+    for (key, stream, payload) in probes {
+        event.insert(
+            key.to_owned(),
+            s165_raw_request(&client, &format!("$JS.API.STREAM.CREATE.{stream}"), payload).await,
+        );
+    }
+    for (key, stream) in [
+        ("info_cluster", "S165A"),
+        ("info_tags", "S165C"),
+        ("info_empty_object", "S165E"),
+        ("info_null", "S165F"),
+        ("info_empty_strings", "S165G"),
+        ("info_tags_empty_array", "S165H"),
+        ("info_tags_null_element", "S165I"),
+        ("info_tags_null", "S165J"),
+    ] {
+        event.insert(key.to_owned(), s165_stream_info(&client, stream).await);
+    }
+    vec![Value::Object(event)]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stream_config_placement_decoding_matches_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-stream-config-placement-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S165 stream config placement server");
+    let candidate_events = s165_stream_placement_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    assert_eq!(candidate_events.len(), 1, "S165 event count");
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S165");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s165_stream_placement_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        if let (Some(candidate_event), Some(reference_event)) = (
+            candidate_events.first().and_then(Value::as_object),
+            reference_events.first().and_then(Value::as_object),
+        ) {
+            for (key, candidate_value) in candidate_event {
+                let reference_value = reference_event.get(key);
+                if Some(candidate_value) != reference_value {
+                    let reference_description = reference_value
+                        .and_then(|value| value.get("error"))
+                        .and_then(|error| error.get("description"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("<no error>");
+                    let reference_code = reference_value
+                        .and_then(|value| value.get("error"))
+                        .and_then(|error| error.get("err_code"))
+                        .and_then(Value::as_i64)
+                        .unwrap_or(0);
+                    eprintln!(
+                        "S165 DIFF {key}: reference={reference_code} {reference_description}"
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate stream config placement differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S165 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s80_slow_consumer_log_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let mut events = Vec::new();
     let slow_stream = s68_slow_client(tcp_port, "s80-slow").await;

@@ -1,9 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-30（Asia/Shanghai）
-评估基线：`nats-rs v0.527.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.528.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
 
+## v0.528.0 状态更新：JetStream StreamConfig placement 解码与 preferred 限制（S165）
+
+- **实现**：`js_validate_stream_create_config_fields` 末尾新增 `placement`（`server.Placement`：`cluster` string、`tags` []string、`preferred` string）类型校验：非对象 → 400/10025 `Go struct field StreamConfigRequest.placement of type server.Placement`；cluster/preferred 非 string、tags 非 []string、tags 元素非 string 的 Go 路径文案（元素为 `StreamConfigRequest.placement.tags.<index> of type string`，无 Go struct field）；null tags 元素归一化为 `""`。`js_stream_create_unknown_field` 扩展 strict 下 placement 嵌套未知键（并修复 consumer_limits 查找的提前返回）。`js_parse_create` 末尾归一化：null placement、空对象/空串、tags:null → 省略；`tags:[]` 保留空 placement 对象；`tags:[null]` → `[""]`；非空 `preferred` → 500/10052 `preferred server not permitted in placement`。
+- **验证**：新增 websocket 官方差分 `stream_config_placement_decoding_matches_reference_nats_server`（S165，20 个 raw STREAM.CREATE：8 成功 + 12 错误；8 个 STREAM.INFO 投影），1 event 与官方一致。lib 78、WebSocket 132、总 Rust 572、参考差分 408/1054（official async-nats 405 + raw3）、165 场景/825 图。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.528.0`（4,520,448 字节）。
+- **仍未达到 1.0**：仅单机、单账户 `$G`、memory stream、raw STREAM.CREATE/INFO、默认 strict；未验证集群 placement 调度、非严格嵌套未知键、大小写字段名、UPDATE、typed async-nats、file/集群；其余缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ## v0.527.0 状态更新：JetStream Stream 特性约束矩阵与检查顺序（S164）
 
 - **实现**：`js_parse_create` 在解码级校验后新增 sealed → 500/10052 `stream configuration for create can not be sealed`（从 checkStreamCfg 后段前移）与 mirror_direct 无 mirror → 500/10052 `stream has no mirror but does have mirror direct`；checkStreamCfg 顺序对齐为 deny_purge&&allow_rollup → counter（移到 discard_new_per_subject 前）→ discard_new_per_subject → marker TTL → allow_msg_schedules（移到 persist async 前）→ persist_mode=async；counter 4 项、discard_new_per_subject 2 项、schedules discard、async persist 3 项文案与参考一致；保留 schedules/marker 自动置 allow_msg_ttl/allow_rollup_hdrs、清 deny_purge 归一化。
