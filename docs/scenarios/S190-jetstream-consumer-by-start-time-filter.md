@@ -127,7 +127,7 @@ sequenceDiagram
 - **S190D（by_start_time + 最早匹配早于时间起点）**：CREATE `S190D` subjects `s190d.>`；先发布 `s190d.match` seq1 payload early；等待 1100ms 后以当前时间作为 `opt_start_time`；再等待 1100ms 后发布 `s190d.other` seq2、`s190d.match` seq3 payload late、`s190d.tail` seq4；创建 `C190D`（filter `s190d.match`、by_start_time、explicit）。GetSeqFromTime 得到 seq2，但 filter 的全流最早匹配是 seq1（早于 seq2，被忽略），起点保持 seq2；初始 INFO delivered/ack_floor stream=1、pending=1；拉取到 payload `late`（seq3），ACK 后为 delivered 1/3、ack_floor 1/3。
 - **敏感性验证**：临时把最终前推条件改为 `false && ...` 后运行 S190，立即出现 `a_info_initial`、`c_info_initial` 差异（A 需要前推、C 需要多 filter 前推）；B（首匹配 LastSeq）与 D（首匹配早于起点）按上游不前推，仍与参考一致。恢复条件后 S190 与 39 项 consumer 回归全部通过。
 - **1 个 normalized event** 与官方 nats-server v2.15.4 全部比较字段一致。
-- **托管CI核验**：待补（提交后回填 run ID）。
+- **托管CI核验**：v0.553.0 原生 Windows `main` run 53050968253、标签 `v0.553.0` run 53050975377 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S190 及全部 599 项测试。
 
 ## 8. 边界
 

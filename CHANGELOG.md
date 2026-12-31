@@ -10,6 +10,8 @@
 - **本机构建**：原生 Windows（无 WSL/Kiri）fmt/clippy/release 通过，release 二进制 `nats-rs 0.553.0`（4,715,008 字节）；干净全量证据 `artifacts/verification/v0.553.0/native-windows/`。
 - **边界**：仅单机、单账户 `$G`、memory stream、durable pull、ack_policy=explicit、单个 filter_subject 或 filter_subjects 数组、by_start_time 的四个组合；未验证时间精度/时区/闰秒、删除/过期/purge 后的 FilteredState、by_start_sequence 的 filter 组合、ephemeral/push/ack-none/deliver group、消费者重启、file、集群/复制、typed async-nats 完整路径；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
+- **托管CI核验**：v0.553.0 原生 Windows `main` run 53050968253、标签 `v0.553.0` run 53050975377 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S190 及全部 599 项测试。
+
 ## [0.552.0] - 2027-01-01
 
 - **JetStream 消费者 deliver_policy 起始位置（S189）**：修复 `js_select_starting_sequence` 的 `deliver_policy=last` 在带 filter 且当前无匹配消息时的起始序列；候选此前回退到 `last_seq`，上游 `selectStartingSeqNo` 将 `sseq=0` 钳制到 `FirstSeq`，导致 CONSUMER.INFO 的 delivered/ack_floor stream_seq 相差 1。修复为 `first_seq.max(1)`（空流 1）；`new`、`last_per_subject`、by_start 分支不变。

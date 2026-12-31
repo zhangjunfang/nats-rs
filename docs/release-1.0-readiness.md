@@ -10,6 +10,7 @@
 - **验证**：新增 websocket 官方差分 `consumer_by_start_time_filter_position_matches_reference_nats_server`（S190A 首匹配 seq3/LastSeq4 → 起点3，初始 delivered stream_seq=2、ack_floor stream_seq=2、pending1，修复前 0/0；S190B 首匹配=LastSeq 起点1；S190C filter_subjects=["s190c.a","s190c.b"] 起点2、拉取 a2/b2；S190D 首匹配 seq1 早于时间起点 seq2 不前推、只取 late seq3）；1 normalized event 与官方 nats-server v2.15.4 一致；禁用前推条件的敏感性验证仅 A/C 初始 INFO 差异；39 项 consumer 回归通过。
 - **测试稳定性**：并发全量运行曾出现既有 lib 测试 `rate_limit_reserved_message_is_persisted_for_restart` 的 rate reservation 持久化 30s 超时；隔离运行累计 8 次通过（2.45–2.49s）。本轮将该测试的持久化等待窗口由 30s 扩大到 90s，失败文案同步更新；生产逻辑、协议事件与计数不变。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.553.0`（4,715,008 字节）。
+- **托管CI**：`main` run 53050968253、标签 `v0.553.0` run 53050975377 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
 - **边界**：仅 memory stream、单机单账户 $G、durable pull、explicit ACK、单个/数组 filter、by_start_time 四个组合；未验证时间精度/时区/闰秒、删除/过期/purge 后的 FilteredState、by_start_sequence 的 filter 组合、ephemeral/push/ack-none/deliver group、file/集群；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ## v0.552.0 状态更新：JetStream 消费者 deliver_policy 起始位置（S189）
 
