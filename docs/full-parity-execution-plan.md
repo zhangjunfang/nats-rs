@@ -2,9 +2,9 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.547.0）
+## 已验证基线（v0.548.0）
 
-- Rust 测试 **593** 通过；参考差分 **427** 测试 / **1073** normalized events；官方 async-nats harness **424** 个，S40–S325、S47–S184（另含 3 个 raw/进程 harness）。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
+- Rust 测试 **594** 通过；参考差分 **428** 测试 / **1074** normalized events；官方 async-nats harness **425** 个，S40–S325、S47–S185（另含 3 个 raw/进程 harness）。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
 - **v0.517.1 测试稳定性补丁（S66）**：S66 connz 关闭记录场景在关闭 alice 前显式 `alice_main/_alice_extra/_alice_queue.unsubscribe().await` 并 `alice.flush().await`，避免 UNSUB 与 close 竞态导致 closed 记录 `s66-alice` 的 `subscriptions` 偶发 3 与官方 0 的差异（v0.517.0 main run 52817062835 失败、tag run 52817072294 成功）；生产代码、事件内容与计数（561/397/1043、154 场景/770 图）不变；S66 定向连续 5 次通过；证据 `artifacts/verification/v0.517.1/native-windows/`。
 - **v0.508.1 测试稳定性补丁（S79）**：S79 场景原以 drop(sub_b) 尽力 UNSUB 后立即关闭 client_b，closed 记录中 s79-b 的 subscriptions 出现 0/null 与 1/["s79.b"] 差异（v0.508.0 main run 52745450495 失败，tag run 52745462431 成功）；改为显式 `sub_b.unsubscribe().await` + `client_b.flush().await` 再关闭；生产代码、事件内容与计数（551/387/1033、145 场景/725 图）不变，S79 定向连续 3 次通过。
 - **v0.506.1 测试稳定性补丁（S137）**：`tests/websocket.rs` 新增 `s137_wait_ok_settled`，在记录 S137 `ok_info` 前以 10s 预算/20ms 间隔轮询 CONSUMER.INFO 直到最终状态；v0.506.0 tag run 52731448650 的 `pull_request_limits_match_reference_nats_server` 失败中 reference `ok_info` 为 `ack_floor=0/num_ack_pending=2/delivered=2`，候选已 `ack_floor=2/num_ack_pending=0`；main run 52731440947 成功；生产代码、事件内容与计数（549/385/1031、143 场景/715 图）不变。
@@ -13,7 +13,7 @@
 - **v0.500.1 测试稳定性补丁**：connect_with_timeout（参考/候选进程启动或重启后的 TCP 端口就绪等待）由 8s 扩大到 30s，覆盖文件存储重启在负载较高的 Windows runner 上恢复较慢的情况（v0.500.0 main run 52679104649 的 S223 失败 port 49397 did not become ready: connection timed out）；生产代码、事件内容与计数（541/379/1025、137 场景/685 图）不变。
 - v0.446.1 仅修正 S81 官方差分测试对运行时 `/varz.cpu` 的精确比较，改为 `cpu_is_number` 类型比较；生产代码、事件内容与计数不变。
 - 官方 reference 固定 nats-server v2.15.4 Windows 原生 exe，SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`。
-- 原生 Windows 干净证据在 `artifacts/verification/v0.547.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s197-runtime`；无 WSL/Kiri）。
+- 原生 Windows 干净证据在 `artifacts/verification/v0.548.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s198-runtime`；无 WSL/Kiri）。
 - **v0.483.1 测试稳定性补丁（S120/S110）**：S120 初始消息发布间增加 100ms 间隔，保证 Windows 时间戳严格递增；S110 stream_info 测试等待官方 JetStream publish ack 后再 delete seq2；生产代码、事件内容与计数不变；v0.483.0 tag CI 失败原因即这两处托管 runner 时序。
 - **v0.462.1 测试稳定性补丁（S43）**：`run_s43_suite` 在两次 `raw.ack` 后调用 `wait_s43_ack_state` 轮询 `/jsz?consumers=1`，等待 `ack_floor` 1/1 与 2/2、`num_ack_pending=0`、`num_pending` 1/0 后再记录正式 observed event，消除 ACK 处理与 `/jsz` 快照竞态；生产代码/事件/计数不变，S43 定向官方差分连续 10 次通过。
 - **v0.458.1 测试稳定性补丁（S65）**：`closed_connz_raw_ring2` 读取 PONG 后 `shutdown()` 写半部发送 FIN、读取至服务端 EOF 后再 drop，避免 Windows 在未读接收数据时产生 RST 造成的关闭原因抖动；生产代码/事件/计数不变，S65 定向官方差分连续 10 次通过。
@@ -24,6 +24,12 @@
 
 - v0.435.1 仅扩大既有 `allow_responses_permissions_match_reference_nats_server` 差分的 request_timeout、订阅/发布违规事件和观察等待窗口，事件内容与生产代码不变，用于消除托管 runner 时序抖动；能力边界与 S70 相同。
 
+### 里程碑（S185，JetStream 消息调度触发、消费者交付与 Purge 状态）
+
+- **目标**：不新增生产逻辑，验证调度触发与现有 `js_purge_stream_consumers`/`js_push_new_messages`/pull waiter service 的集成：目标入库触发 `Nats-Schedule-Next: purge` 清除调度 subject 后，durable pull/push 消费者的 delivered、ack_floor、num_pending、num_ack_pending 与目标交付保持上游语义；覆盖无 filter、filter 相等、ack_policy=none、max_ack_pending=1。
+- **实现**：无生产代码变更。S178/S179 的 `js_purge_stream_consumers` 与 S180–S184 调度触发已存在；S185 只新增测试与文档。
+- **验证**：新增 websocket `scheduled_consumer_delivery_and_purge_matches_reference_nats_server`（S185：A 无 filter pull 未拉取，到期前 0/0/pending1，到期后流 messages=1/first=2/last=2、INFO delivered 0/1、ack_floor 0/1、pending1，拉取目标 seq2（s185a.work/job/reply）并 ACK 后 1/2、floor1/2、pending0；B 无 filter push 先交付 s185b.jobs（Nats-Schedule 头），后交付 s185b.work（Nats-Scheduler s185b.jobs），INFO delivered2/2、floor1/1、pending0、ack_pending1；C filter=s185c.jobs pull 已拉取 seq1 未 ACK（delivered1/1、floor0/0、ack_pending1），到期后 delivered1/2、floor1/2、ack_pending0（目标不匹配 filter）；D ack_policy=none pull 到期前 0/0/pending1，到期后 0/1、floor0/1、pending1，拉取目标后 1/2、pending0；E max_ack_pending=1 push 先交付调度消息占槽，purge 后交付目标，INFO delivered2/2、floor1/1、ack_pending1、max_ack_pending1），1 normalized event 与官方一致，未发现生产差异。lib 80、WebSocket 151→152、总 594、参考 428/1074（official 425 + raw3）、185 场景/925 图。
+- **边界**：仅单机、单账户 `$G`、memory stream、raw CREATE/CONSUMER.CREATE、官方 async-nats request/pull/ACK、typed get_raw_message、STREAM.INFO/CONSUMER.INFO 轮询；仅 @at、UTC、deliver_policy=all；未验证 last/new/last_per_subject、ephemeral、deliver_group/queue、多消费者、filter 目标-only/部分/通配符 wider、workqueue/interest/headers_only、flow_control、rate_limit、ack_wait/backoff/redelivery/NAK、max_deliver、max_ack_pending 大于 1、真实 waiting pull 并发唤醒、创建时已有调度消息的不同交付策略、重启恢复；调度侧仍受 S180–S184 边界约束；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；不是 1:1，1.0 未达到；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ### 里程碑（S184，JetStream 消息调度 cron 六字段与预定义别名）
 
 - **目标**：实现上游 6 字段 cron 与别名：second minute hour day-of-month month day-of-week；支持 `*`/`?`、范围、逗号、`/step`、`N/step`、月份/星期名称、starBit dom/dow OR/AND 与 5 年 next 上限；UTC（无时区或 `Nats-Schedule-Time-Zone: UTC`）可用；无效/不可达 10189，禁用 10188 优先；重复 cron 目标写 `Nats-Schedule-Next` 时间戳并保留调度消息。

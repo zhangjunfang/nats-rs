@@ -37825,6 +37825,431 @@ async fn s180_schedule_scenario(tcp_port: u16, _monitor_port: u16) -> Vec<Value>
     vec![Value::Object(event)]
 }
 
+async fn s185_next_push(subscriber: &mut async_nats::Subscriber, wait: Duration) -> Value {
+    match tokio::time::timeout(wait, subscriber.next()).await {
+        Ok(Some(message)) => json!({
+            "subject": message.subject.as_str(),
+            "payload": String::from_utf8_lossy(&message.payload).to_string(),
+            "reply_present": message.reply.is_some(),
+            "nats_scheduler": message.headers.as_ref().and_then(|headers| headers.get("Nats-Scheduler")).map(|value| value.as_str().to_owned()),
+            "nats_schedule_present": message.headers.as_ref().and_then(|headers| headers.get("Nats-Schedule")).is_some(),
+        }),
+        Ok(None) => json!({"closed": true}),
+        Err(_) => json!({"timeout": true}),
+    }
+}
+
+async fn s185_schedule_consumer_scenario(tcp_port: u16, _monitor_port: u16) -> Vec<Value> {
+    let client = async_nats::ConnectOptions::new()
+        .name("s185-schedule-consumer")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S185 client connects");
+    let mut event = serde_json::Map::new();
+
+    // A: a durable no-filter pull consumer never pulls the schedule message.
+    event.insert(
+        "a_create".to_owned(),
+        s180_raw_outcome(
+            &client,
+            "$JS.API.STREAM.CREATE.S185A",
+            r#"{"name":"S185A","subjects":["s185a.>"],"storage":"memory","allow_msg_schedules":true}"#,
+        )
+        .await,
+    );
+    event.insert(
+        "a_consumer".to_owned(),
+        s173_consumer_create(
+            &client,
+            "S185A",
+            "C185A",
+            json!({
+                "durable_name": "C185A",
+                "deliver_policy": "all",
+                "ack_policy": "explicit"
+            }),
+        )
+        .await,
+    );
+    let due = s180_at_from_now(2);
+    let mut a_headers = async_nats::HeaderMap::new();
+    a_headers.insert("Nats-Schedule", format!("@at {due}"));
+    a_headers.insert("Nats-Schedule-Target", "s185a.work");
+    event.insert(
+        "a_pub_schedule".to_owned(),
+        s180_publish_ack(&client, "s185a.jobs", Some(a_headers), b"job").await,
+    );
+    event.insert(
+        "a_info_scheduled".to_owned(),
+        s173_consumer_info(&client, "S185A", "C185A").await,
+    );
+    event.insert(
+        "a_after_fire".to_owned(),
+        s177_wait_stream(&client, "S185A", 2, Some(1)).await,
+    );
+    event.insert(
+        "a_info_after_fire".to_owned(),
+        s173_consumer_info(&client, "S185A", "C185A").await,
+    );
+    let pulled = s178_pull_messages(&client, "S185A", "C185A", 1).await;
+    event.insert(
+        "a_pulled".to_owned(),
+        json!(pulled.iter().map(s178_message_json).collect::<Vec<_>>()),
+    );
+    if let Some(message) = pulled.first() {
+        if let Some(reply) = message.reply.as_ref() {
+            client
+                .publish(reply.clone(), Bytes::from_static(b"+ACK"))
+                .await
+                .expect("official async-nats S185 ACK publish");
+            client
+                .flush()
+                .await
+                .expect("official async-nats S185 ACK flush");
+        }
+    }
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    event.insert(
+        "a_info_after_ack".to_owned(),
+        s173_consumer_info(&client, "S185A", "C185A").await,
+    );
+
+    // B: a durable no-filter push consumer receives the schedule message and
+    // later the target; the schedule message remains unacknowledged.
+    event.insert(
+        "b_create".to_owned(),
+        s180_raw_outcome(
+            &client,
+            "$JS.API.STREAM.CREATE.S185B",
+            r#"{"name":"S185B","subjects":["s185b.>"],"storage":"memory","allow_msg_schedules":true}"#,
+        )
+        .await,
+    );
+    let mut push_sub = client
+        .subscribe("s185deliver")
+        .await
+        .expect("official async-nats S185 push subscription");
+    client
+        .flush()
+        .await
+        .expect("official async-nats S185 push flush");
+    event.insert(
+        "b_consumer".to_owned(),
+        s173_consumer_create(
+            &client,
+            "S185B",
+            "C185B",
+            json!({
+                "durable_name": "C185B",
+                "deliver_subject": "s185deliver",
+                "deliver_policy": "all",
+                "ack_policy": "explicit"
+            }),
+        )
+        .await,
+    );
+    let due = s180_at_from_now(2);
+    let mut b_headers = async_nats::HeaderMap::new();
+    b_headers.insert("Nats-Schedule", format!("@at {due}"));
+    b_headers.insert("Nats-Schedule-Target", "s185b.work");
+    event.insert(
+        "b_pub_schedule".to_owned(),
+        s180_publish_ack(&client, "s185b.jobs", Some(b_headers), b"job").await,
+    );
+    event.insert(
+        "b_first_delivery".to_owned(),
+        s185_next_push(&mut push_sub, Duration::from_secs(5)).await,
+    );
+    event.insert(
+        "b_after_fire".to_owned(),
+        s177_wait_stream(&client, "S185B", 2, Some(1)).await,
+    );
+    event.insert(
+        "b_second_delivery".to_owned(),
+        s185_next_push(&mut push_sub, Duration::from_secs(5)).await,
+    );
+    event.insert(
+        "b_info".to_owned(),
+        s173_consumer_info(&client, "S185B", "C185B").await,
+    );
+    let _ = push_sub.unsubscribe().await;
+    let _ = client.flush().await;
+
+    // C: a filter-only durable pull consumer fetched the schedule message and
+    // has it pending when the schedule subject is purged.
+    event.insert(
+        "c_create".to_owned(),
+        s180_raw_outcome(
+            &client,
+            "$JS.API.STREAM.CREATE.S185C",
+            r#"{"name":"S185C","subjects":["s185c.>"],"storage":"memory","allow_msg_schedules":true}"#,
+        )
+        .await,
+    );
+    event.insert(
+        "c_consumer".to_owned(),
+        s173_consumer_create(
+            &client,
+            "S185C",
+            "C185C",
+            json!({
+                "durable_name": "C185C",
+                "deliver_policy": "all",
+                "ack_policy": "explicit",
+                "filter_subjects": ["s185c.jobs"]
+            }),
+        )
+        .await,
+    );
+    let due = s180_at_from_now(2);
+    let mut c_headers = async_nats::HeaderMap::new();
+    c_headers.insert("Nats-Schedule", format!("@at {due}"));
+    c_headers.insert("Nats-Schedule-Target", "s185c.work");
+    event.insert(
+        "c_pub_schedule".to_owned(),
+        s180_publish_ack(&client, "s185c.jobs", Some(c_headers), b"job").await,
+    );
+    let pulled = s178_pull_messages(&client, "S185C", "C185C", 1).await;
+    event.insert(
+        "c_pulled".to_owned(),
+        json!(pulled.iter().map(s178_message_json).collect::<Vec<_>>()),
+    );
+    event.insert(
+        "c_info_pending".to_owned(),
+        s173_consumer_info(&client, "S185C", "C185C").await,
+    );
+    event.insert(
+        "c_after_fire".to_owned(),
+        s177_wait_stream(&client, "S185C", 2, Some(1)).await,
+    );
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    event.insert(
+        "c_info_after_fire".to_owned(),
+        s173_consumer_info(&client, "S185C", "C185C").await,
+    );
+
+    // D: an ack_policy=none pull consumer has no pending state when the
+    // schedule message is purged; the target can still be pulled.
+    event.insert(
+        "d_create".to_owned(),
+        s180_raw_outcome(
+            &client,
+            "$JS.API.STREAM.CREATE.S185D",
+            r#"{"name":"S185D","subjects":["s185d.>"],"storage":"memory","allow_msg_schedules":true}"#,
+        )
+        .await,
+    );
+    event.insert(
+        "d_consumer".to_owned(),
+        s173_consumer_create(
+            &client,
+            "S185D",
+            "C185D",
+            json!({
+                "durable_name": "C185D",
+                "deliver_policy": "all",
+                "ack_policy": "none"
+            }),
+        )
+        .await,
+    );
+    let due = s180_at_from_now(2);
+    let mut d_headers = async_nats::HeaderMap::new();
+    d_headers.insert("Nats-Schedule", format!("@at {due}"));
+    d_headers.insert("Nats-Schedule-Target", "s185d.work");
+    event.insert(
+        "d_pub_schedule".to_owned(),
+        s180_publish_ack(&client, "s185d.jobs", Some(d_headers), b"job").await,
+    );
+    event.insert(
+        "d_info_scheduled".to_owned(),
+        s173_consumer_info(&client, "S185D", "C185D").await,
+    );
+    event.insert(
+        "d_after_fire".to_owned(),
+        s177_wait_stream(&client, "S185D", 2, Some(1)).await,
+    );
+    event.insert(
+        "d_info_after_fire".to_owned(),
+        s173_consumer_info(&client, "S185D", "C185D").await,
+    );
+    let pulled = s178_pull_messages(&client, "S185D", "C185D", 1).await;
+    event.insert(
+        "d_pulled".to_owned(),
+        json!(pulled.iter().map(s178_message_json).collect::<Vec<_>>()),
+    );
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    event.insert(
+        "d_info_after_pull".to_owned(),
+        s173_consumer_info(&client, "S185D", "C185D").await,
+    );
+
+    // E: a push consumer with max_ack_pending=1 has an unacknowledged
+    // schedule delivery. Purging the schedule message frees the slot so the
+    // target can be delivered.
+    event.insert(
+        "e_create".to_owned(),
+        s180_raw_outcome(
+            &client,
+            "$JS.API.STREAM.CREATE.S185E",
+            r#"{"name":"S185E","subjects":["s185e.>"],"storage":"memory","allow_msg_schedules":true}"#,
+        )
+        .await,
+    );
+    let mut push_sub = client
+        .subscribe("s185edeliver")
+        .await
+        .expect("official async-nats S185E push subscription");
+    client
+        .flush()
+        .await
+        .expect("official async-nats S185E push flush");
+    event.insert(
+        "e_consumer".to_owned(),
+        s173_consumer_create(
+            &client,
+            "S185E",
+            "C185E",
+            json!({
+                "durable_name": "C185E",
+                "deliver_subject": "s185edeliver",
+                "deliver_policy": "all",
+                "ack_policy": "explicit",
+                "max_ack_pending": 1
+            }),
+        )
+        .await,
+    );
+    let due = s180_at_from_now(2);
+    let mut e_headers = async_nats::HeaderMap::new();
+    e_headers.insert("Nats-Schedule", format!("@at {due}"));
+    e_headers.insert("Nats-Schedule-Target", "s185e.work");
+    event.insert(
+        "e_pub_schedule".to_owned(),
+        s180_publish_ack(&client, "s185e.jobs", Some(e_headers), b"job").await,
+    );
+    event.insert(
+        "e_first_delivery".to_owned(),
+        s185_next_push(&mut push_sub, Duration::from_secs(5)).await,
+    );
+    event.insert(
+        "e_after_fire".to_owned(),
+        s177_wait_stream(&client, "S185E", 2, Some(1)).await,
+    );
+    event.insert(
+        "e_second_delivery".to_owned(),
+        s185_next_push(&mut push_sub, Duration::from_secs(5)).await,
+    );
+    event.insert(
+        "e_info".to_owned(),
+        s173_consumer_info(&client, "S185E", "C185E").await,
+    );
+    let _ = push_sub.unsubscribe().await;
+    let _ = client.flush().await;
+
+    vec![Value::Object(event)]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn scheduled_consumer_delivery_and_purge_matches_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-schedule-consumer-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S185 schedule consumer server");
+    let candidate_events = s185_schedule_consumer_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    assert_eq!(candidate_events.len(), 1, "S185 event count");
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S185");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s185_schedule_consumer_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        if let (Some(candidate_event), Some(reference_event)) = (
+            candidate_events.first().and_then(Value::as_object),
+            reference_events.first().and_then(Value::as_object),
+        ) {
+            for (key, candidate_value) in candidate_event {
+                let reference_value = reference_event.get(key);
+                if Some(candidate_value) != reference_value {
+                    eprintln!(
+                        "S185 DIFF {key}: reference={}",
+                        reference_value.unwrap_or(&Value::Null)
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate schedule consumer delivery differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S185 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s184_create_stream(
     client: &async_nats::Client,
     name: &str,

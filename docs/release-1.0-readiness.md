@@ -1,9 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-30（Asia/Shanghai）
-评估基线：`nats-rs v0.547.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.548.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
 
+## v0.548.0 状态更新：JetStream 消息调度触发、消费者交付与 Purge 状态（S185）
+
+- **范围与实现**：本轮无生产代码改动。S178/S179 的 `js_purge_stream_consumers` 与 S180–S184 调度触发已存在；S185 只新增官方 async-nats 差分验证调度触发与现有消费者 purge/交付路径的集成。
+- **验证**：新增 websocket 官方差分 `scheduled_consumer_delivery_and_purge_matches_reference_nats_server`（S185：S185A 无 filter durable pull 从未拉取调度消息，到期前 delivered 0/0、ack_floor 0/0、num_pending 1；到期后流 messages=1/first=2/last=2、INFO delivered 0/1、ack_floor 0/1、num_pending 1，拉取目标 seq2（subject s185a.work、payload job、reply 存在）并 ACK 后 delivered 1/2、ack_floor 1/2、num_pending 0；S185B 无 filter durable push 先交付调度消息 s185b.jobs（reply 与 Nats-Schedule 头存在），到期后交付目标 s185b.work（Nats-Scheduler s185b.jobs、无 Nats-Schedule），INFO delivered 2/2、ack_floor 1/1、num_pending 0、num_ack_pending 1；S185C filter_subjects=["s185c.jobs"] pull 已拉取调度消息 seq1 未 ACK（delivered 1/1、ack_floor 0/0、num_ack_pending 1），到期后 delivered 1/2、ack_floor 1/2、num_ack_pending 0，目标 subject 不匹配 filter；S185D ack_policy=none pull 到期后 delivered 0/1、ack_floor 0/1、num_pending 1，拉取目标后 delivered 1/2、ack_floor 1/2、num_pending 0；S185E max_ack_pending=1 push 先交付调度消息占用唯一槽位，purge 释放槽位后仍交付目标，INFO delivered 2/2、ack_floor 1/1、num_ack_pending 1、max_ack_pending=1），1 normalized event 与官方一致，未发现生产差异。lib 80、WebSocket 152、总 Rust 594、参考差分 428/1074（official async-nats 425 + raw3）、185 场景/925 图。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.548.0`（4,687,360 字节）。
+- **仍未达到 1.0**：仅单机、单账户 `$G`、memory stream、raw CREATE/CONSUMER.CREATE、官方 async-nats request/pull/ACK、typed get_raw_message、STREAM.INFO/CONSUMER.INFO 轮询；仅 @at、UTC、deliver_policy=all；未验证 last/new/last_per_subject、ephemeral、deliver_group/queue、多消费者、filter 目标-only/部分/通配符 wider、workqueue/interest/headers_only、flow_control、rate_limit、ack_wait/backoff/redelivery/NAK、max_deliver、max_ack_pending 大于 1、真实 waiting pull 并发唤醒、创建时已有调度消息的不同交付策略、重启恢复；调度侧仍受 S180–S184 边界约束；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍为 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ## v0.547.0 状态更新：JetStream 消息调度 cron 六字段与预定义别名（S184）
 
 - **实现**：新增 `JsCronSchedule` 与 `js_cron_parse`/`js_cron_parse_field`/`js_cron_parse_value`/`js_cron_parse_uint`、`js_cron_add_one_month`/`js_cron_timestamp`/`js_cron_days_in_month`、`JsCronSchedule::next_after`；复刻上游 `cron.go` 的 6 字段（秒/分/时/日/月/星期）、`*`/`?`、逗号、范围、`/step`、`N/step`、月份/星期名称、starBit dom/dow OR/AND、5 年上限与日期归一化。`js_parse_schedule_pattern` 新增 `Cron` 并映射 `@yearly`/`@annually`/`@monthly`/`@weekly`/`@daily`/`@midnight`/`@hourly`；cron 允许无时区或 UTC 时区头，`@at`/`@every` 仍拒绝时区；发布校验用 `next_after(now)` 检查可达性，允许调度时无效 400/10189，禁用时 400/10188 优先。`js_fire_due_schedules` 通过共享 `js_schedule_repeat_result` 对 cron/`@every` 使用最新目标状态与下一次时间，目标 `Nats-Schedule-Next` 写 RFC3339 时间戳而非 purge，调度消息保留；source/TTL/rollup/头剥离沿用 S181–S183。
