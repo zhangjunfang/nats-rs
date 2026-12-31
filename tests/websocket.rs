@@ -32505,6 +32505,270 @@ async fn stream_config_subjects_match_reference_nats_server() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+async fn s162_raw_request(client: &async_nats::Client, subject: &str, payload: &[u8]) -> Value {
+    let response = client
+        .request(subject.to_owned(), Bytes::copy_from_slice(payload))
+        .await
+        .expect("official async-nats S162 raw request");
+    let value: Value = serde_json::from_slice(&response.payload)
+        .expect("official async-nats S162 raw response JSON");
+    json!({
+        "type": value["type"],
+        "error": value["error"],
+        "error_present": value.get("error").is_some(),
+    })
+}
+
+async fn s162_stream_info(client: &async_nats::Client, stream: &str) -> Value {
+    let response = client
+        .request(format!("$JS.API.STREAM.INFO.{stream}"), Bytes::new())
+        .await
+        .expect("official async-nats S162 stream info");
+    let value: Value = serde_json::from_slice(&response.payload)
+        .expect("official async-nats S162 stream info JSON");
+    let config = &value["config"];
+    json!({
+        "type": value["type"],
+        "error_present": value.get("error").is_some(),
+        "num_replicas": config["num_replicas"],
+        "description_len": config["description"].as_str().map(str::len).unwrap_or(0),
+        "metadata_k_len": config["metadata"]["k"].as_str().map(str::len),
+        "metadata_k_present": config["metadata"].get("k").is_some(),
+        "subjects_len": config["subjects"].as_array().map(Vec::len).unwrap_or(0),
+    })
+}
+
+async fn s162_stream_limits_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let _ = monitor_port;
+    let client = async_nats::ConnectOptions::new()
+        .name("s162-stream-config-limits")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S162 client connects");
+    let probes: [(&str, &str, &[u8]); 8] = [
+        ("short_ok", "S162A", br#"{"name":"S162A","subjects":["s162a.>"],"storage":"memory","description":"short","metadata":{"k":"v"},"num_replicas":0}"#),
+        ("combined_ok", "S162B", br#"{"name":"S162B","subjects":["s162b.>"],"storage":"memory","description":"ok","metadata":{"k":"v"},"num_replicas":1}"#),
+        ("name_invalid_star", "bad*name", br#"{"name":"bad*name","storage":"memory"}"#),
+        ("name_invalid_gt", "bad>name", br#"{"name":"bad>name","storage":"memory"}"#),
+        ("name_backslash", "bad\\name", br#"{"name":"bad\\name","storage":"memory"}"#),
+        ("name_slash", "bad/name", br#"{"name":"bad/name","storage":"memory"}"#),
+        ("replicas_too_many", "S162G", br#"{"name":"S162G","subjects":["s162g.>"],"storage":"memory","num_replicas":6}"#),
+        ("replicas_negative", "S162H", br#"{"name":"S162H","subjects":["s162h.>"],"storage":"memory","num_replicas":-1}"#),
+    ];
+    let mut event = serde_json::Map::new();
+    for (key, stream, payload) in probes {
+        event.insert(
+            key.to_owned(),
+            s162_raw_request(&client, &format!("$JS.API.STREAM.CREATE.{stream}"), payload).await,
+        );
+    }
+    let long_name_ok = format!("S162N{}", "n".repeat(250));
+    let long_name_ok_payload = format!(r#"{{"name":"{long_name_ok}","storage":"memory"}}"#);
+    event.insert(
+        "name_len_255_ok".to_owned(),
+        s162_raw_request(
+            &client,
+            &format!("$JS.API.STREAM.CREATE.{long_name_ok}"),
+            long_name_ok_payload.as_bytes(),
+        )
+        .await,
+    );
+    let description_ok_payload = format!(
+        r#"{{"name":"S162C","subjects":["s162c.>"],"storage":"memory","description":"{}"}}"#,
+        "d".repeat(4096)
+    );
+    event.insert(
+        "description_4096_ok".to_owned(),
+        s162_raw_request(
+            &client,
+            "$JS.API.STREAM.CREATE.S162C",
+            description_ok_payload.as_bytes(),
+        )
+        .await,
+    );
+    let metadata_ok_payload = format!(
+        r#"{{"name":"S162D","subjects":["s162d.>"],"storage":"memory","metadata":{{"k":"{}"}}}}"#,
+        "v".repeat(131_055)
+    );
+    event.insert(
+        "metadata_exact_limit_ok".to_owned(),
+        s162_raw_request(
+            &client,
+            "$JS.API.STREAM.CREATE.S162D",
+            metadata_ok_payload.as_bytes(),
+        )
+        .await,
+    );
+    let long_name_too_long = format!("S162X{}", "x".repeat(251));
+    let long_name_too_long_payload =
+        format!(r#"{{"name":"{long_name_too_long}","storage":"memory"}}"#);
+    event.insert(
+        "name_too_long".to_owned(),
+        s162_raw_request(
+            &client,
+            &format!("$JS.API.STREAM.CREATE.{long_name_too_long}"),
+            long_name_too_long_payload.as_bytes(),
+        )
+        .await,
+    );
+    let description_long_payload = format!(
+        r#"{{"name":"S162E","subjects":["s162e.>"],"storage":"memory","description":"{}"}}"#,
+        "d".repeat(4097)
+    );
+    event.insert(
+        "description_too_long".to_owned(),
+        s162_raw_request(
+            &client,
+            "$JS.API.STREAM.CREATE.S162E",
+            description_long_payload.as_bytes(),
+        )
+        .await,
+    );
+    let metadata_long_payload = format!(
+        r#"{{"name":"S162F","subjects":["s162f.>"],"storage":"memory","metadata":{{"k":"{}"}}}}"#,
+        "v".repeat(131_056)
+    );
+    event.insert(
+        "metadata_too_long".to_owned(),
+        s162_raw_request(
+            &client,
+            "$JS.API.STREAM.CREATE.S162F",
+            metadata_long_payload.as_bytes(),
+        )
+        .await,
+    );
+    event.insert(
+        "info_short_ok".to_owned(),
+        s162_stream_info(&client, "S162A").await,
+    );
+    event.insert(
+        "info_combined_ok".to_owned(),
+        s162_stream_info(&client, "S162B").await,
+    );
+    event.insert(
+        "info_name_len_255_ok".to_owned(),
+        s162_stream_info(&client, &long_name_ok).await,
+    );
+    event.insert(
+        "info_description_4096_ok".to_owned(),
+        s162_stream_info(&client, "S162C").await,
+    );
+    event.insert(
+        "info_metadata_exact_limit_ok".to_owned(),
+        s162_stream_info(&client, "S162D").await,
+    );
+    vec![Value::Object(event)]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stream_config_name_description_metadata_replicas_match_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-stream-config-limits-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S162 stream config limits server");
+    let candidate_events = s162_stream_limits_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    assert_eq!(candidate_events.len(), 1, "S162 event count");
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S162");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s162_stream_limits_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        if let (Some(candidate_event), Some(reference_event)) = (
+            candidate_events.first().and_then(Value::as_object),
+            reference_events.first().and_then(Value::as_object),
+        ) {
+            for (key, candidate_value) in candidate_event {
+                let reference_value = reference_event.get(key);
+                if Some(candidate_value) != reference_value {
+                    let reference_description = reference_value
+                        .and_then(|value| value.get("error"))
+                        .and_then(|error| error.get("description"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("<no error>");
+                    let reference_code = reference_value
+                        .and_then(|value| value.get("error"))
+                        .and_then(|error| error.get("err_code"))
+                        .and_then(Value::as_i64)
+                        .unwrap_or(0);
+                    eprintln!(
+                        "S162 DIFF {key}: reference={reference_code} {reference_description}"
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate stream config limits differ from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S162 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s80_slow_consumer_log_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let mut events = Vec::new();
     let slow_stream = s68_slow_client(tcp_port, "s80-slow").await;

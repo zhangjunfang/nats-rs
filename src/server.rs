@@ -4872,12 +4872,89 @@ fn js_parse_create(
             "stream name in subject does not match request",
         ));
     }
+    if name.contains(['/', '\\']) {
+        return Err(js_error(
+            kind,
+            400,
+            10128,
+            "Stream name can not contain path separators",
+        ));
+    }
     let pedantic = config
         .get("pedantic")
         .and_then(Value::as_bool)
         .unwrap_or(false);
     config.remove("pedantic");
     js_validate_stream_create_config_fields(kind, &mut config, raw_request.as_ref())?;
+    if !js_is_valid_asset_name(name) {
+        return Err(js_error(
+            kind,
+            500,
+            10052,
+            "stream name is required and can not contain '.', '*', '>', '\\', '/'",
+        ));
+    }
+    if name.len() > 255 {
+        return Err(js_error(
+            kind,
+            500,
+            10052,
+            "stream name is too long, maximum allowed is 255",
+        ));
+    }
+    let description_len = config
+        .get("description")
+        .and_then(Value::as_str)
+        .map(str::len)
+        .unwrap_or(0);
+    if description_len > 4096 {
+        return Err(js_error(
+            kind,
+            500,
+            10052,
+            "stream description is too long, maximum allowed is 4096",
+        ));
+    }
+    if let Some(metadata) = config.get_mut("metadata").and_then(Value::as_object_mut) {
+        metadata.remove("_nats.level");
+        metadata.remove("_nats.ver");
+    }
+    let required_level_for_metadata = js_required_api_level(&config);
+    let metadata_len = config
+        .get("metadata")
+        .and_then(Value::as_object)
+        .map(|metadata| {
+            metadata
+                .iter()
+                .map(|(key, value)| key.len() + value.as_str().map(str::len).unwrap_or(0))
+                .sum::<usize>()
+        })
+        .unwrap_or(0)
+        + "_nats.req.level".len()
+        + required_level_for_metadata.len();
+    if metadata_len > 131_072 {
+        return Err(js_error(
+            kind,
+            500,
+            10052,
+            "stream metadata exceeds maximum size of 131072 bytes",
+        ));
+    }
+    let requested_replicas = config
+        .get("num_replicas")
+        .and_then(Value::as_i64)
+        .unwrap_or(0);
+    if requested_replicas > 5 {
+        return Err(js_error(kind, 500, 10052, "maximum replicas is 5"));
+    }
+    if requested_replicas < 0 {
+        return Err(js_error(
+            kind,
+            400,
+            10133,
+            "replicas count cannot be negative",
+        ));
+    }
     let mut subjects: Vec<String> = config
         .get("subjects")
         .and_then(Value::as_array)

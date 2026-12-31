@@ -188,6 +188,7 @@
 | S153 | JetStream 消费者配置字段类型解码 | [S153](scenarios/S153-jetstream-consumer-config-field-types.md) | v0.516.0 业务子集；38 个错误类型探针（string/bool/int/time.Duration/uint64/[]string/[]time.Duration/map/time.Time）全部 400/10025；Go UnmarshalTypeError 字段/元素/map 路径与数值原文一致；1 event 与官方一致；未验证 null/非法时间文案/多错误顺序/typed/集群 |
 | S154 | JetStream RFC3339 时间字段解码 | [S154](scenarios/S154-jetstream-rfc3339-time-fields.md) |
 | S155 | JetStream STREAM.CREATE 请求顶层解码与 name 校验 | [S155](scenarios/S155-jetstream-stream-create-request-decode.md) |
+| S162 | JetStream Stream name/description/metadata 长度与 replicas 校验 | [S162](scenarios/S162-jetstream-stream-config-name-description-metadata-replicas-limits.md) | v0.525.0 业务子集；14 个 raw STREAM.CREATE（5 成功 + 9 错误）+ 5 个 STREAM.INFO 投影；name 255/description 4096/metadata 131072 边界、replicas >5/<0、路径分隔符 10128 |
 | S161 | JetStream Stream 默认 subjects 与校验 | [S161](scenarios/S161-jetstream-stream-subjects-default-and-validation.md) | v0.524.0 业务子集；26 个 raw STREAM.CREATE（7 成功 + 19 错误）+ 7 个 STREAM.INFO 投影；默认 [name]、IsValidSubject、SubjectsCollide、保留命名空间、`>` 规则、已有 stream 10065 |
 | S160 | JetStream StreamConfig metadata 与 consumer_limits 嵌套解码 | [S160](scenarios/S160-jetstream-stream-config-metadata-and-consumer-limits.md) | v0.523.0 业务子集；24 个 raw STREAM.CREATE（11 成功 + 13 错误）+ 11 个 STREAM.INFO 投影；metadata map key/value 类型、consumer_limits 嵌套字段类型与严格未知键、null/零值投影归一化 |
 | S159 | JetStream StreamConfig pedantic 模式语义校验 | [S159](scenarios/S159-jetstream-stream-config-pedantic-semantics.md) | v0.522.0 业务子集；18 个 raw STREAM.CREATE（9 成功 + 9 错误）+ 9 个 STREAM.INFO 投影；limits 负值归一化/10157，pedantic duplicate window 10157，marker/schedules 10052 |
@@ -209,7 +210,7 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 
 ## 当前版本
 
-- Rust 包/标签：`v0.524.0`
+- Rust 包/标签：`v0.525.0`
 - 行为目标：`nats-server v2.15.4`
 - 上游提交：`0045630c9d65e23d6173642b071d4c5d78d0de87`
 - INFO 中 `version` 字段：`2.15.4`，表示该协议兼容目标；Rust 产物版本由 `nats-rs --version` 报告。
@@ -249,7 +250,8 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 - 托管CI核验：v0.522.0 原生 Windows `main` run 52851677031、标签 `v0.522.0` run 52851686055 均成功（无 WSL/Kiri）。
 - 托管CI核验：v0.523.0 原生 Windows `main` run 52857127053、标签 `v0.523.0` run 52857138854 均成功（无 WSL/Kiri）。
 - 托管CI核验：v0.524.0 原生 Windows `main` run 52862591444、标签 `v0.524.0` run 52862602905 均成功（无 WSL/Kiri）。
-- 当前增量 v0.524.0（S161）：补齐 JetStream Stream subjects 默认与校验：subjects 缺失/null/[] → [stream name]；IsValidSubject 500/10052 invalid subject；SubjectsCollide 成对重叠与精确重复文案；`>` 的 no_ack/replicas 规则；$JS.>/`$JSC.>`/`$NRG.>`/`$SYS.>` 保留命名空间与 $JS.EVENT.>/`$SYS.ACCOUNT.>` 例外；已有 stream subject 重叠 400/10065；官方 26 个 raw STREAM.CREATE（7 成功 + 19 错误）+ 7 个 STREAM.INFO 与官方一致；release 二进制 4,513,280 字节；边界见 S161 场景文档。
+- 当前增量 v0.525.0（S162）：补齐 JetStream Stream name/description/metadata 长度与 replicas 校验：name 路径分隔符 400/10128；isValidAssetName 与 name>255 → 500/10052；description>4096 → 500/10052；metadata 动态键删除并计入 _nats.req.level，总长>131072 → 500/10052；replicas 0→1、>5 → 500/10052、<0 → 400/10133；255/4096/131072 边界成功；官方 14 个 raw STREAM.CREATE（5 成功 + 9 错误）+ 5 个 STREAM.INFO 与官方一致；release 二进制 4,514,304 字节；边界见 S162 场景文档。
+- 上一增量 v0.524.0（S161）：补齐 JetStream Stream subjects 默认与校验：subjects 缺失/null/[] → [stream name]；IsValidSubject 500/10052 invalid subject；SubjectsCollide 成对重叠与精确重复文案；`>` 的 no_ack/replicas 规则；$JS.>/`$JSC.>`/`$NRG.>`/`$SYS.>` 保留命名空间与 $JS.EVENT.>/`$SYS.ACCOUNT.>` 例外；已有 stream subject 重叠 400/10065；官方 26 个 raw STREAM.CREATE（7 成功 + 19 错误）+ 7 个 STREAM.INFO 与官方一致；release 二进制 4,513,280 字节；边界见 S161 场景文档。
 - 上一增量 v0.523.0（S160）：补齐 JetStream StreamConfig 的 metadata（map[string]string）与 consumer_limits（StreamConsumerLimits）嵌套解码：metadata 非对象/值非字符串、consumer_limits 非对象/子字段类型错误、strict 嵌套未知键的 Go 400/10025 文案；metadata null 值→空串、consumer_limits null/0 子字段省略、负值保留、_nats.* 注入；官方 24 个 raw STREAM.CREATE（11 成功 + 13 错误）+ 11 个 STREAM.INFO 与官方一致；release 二进制 4,507,648 字节；边界见 S160 场景文档。
 - 上一增量 v0.522.0（S159）：补齐 JetStream `StreamConfig` `pedantic` 模式语义校验：请求 pedantic 传入 checkStreamCfg 语义；limits 0/-1 归一化与 <-1 pedantic 400/10157 `pedantic mode: <field> must be set to -1`；duplicate window 默认小于 max_age 的 pedantic 400/10157；标记 TTL 需开启 TTL/rollup 与 schedules 需开启 rollup 的 pedantic 500/10052；非 pedantic 归一化与 9 个 INFO 投影一致；官方 18 个 raw STREAM.CREATE（9 成功 + 9 错误）+ 9 个 STREAM.INFO 与官方一致；release 二进制 4,498,944 字节；边界见 S159 场景文档。
 - 上一增量 v0.521.0（S158）：补齐 JetStream `StreamConfig` 时间字段语义校验：max_age 负值/小于 100ms、duplicate_window 负值/大于 max_age/小于 100ms、subject_delete_marker_ttl 负值/小于 1s 的 500/10052 文案；默认 duplicate_window=min(max_age,2m)/2m 与标记 TTL 置 allow_msg_ttl=true、allow_rollup_hdrs=true、deny_purge=false 与官方一致；官方 17 个 raw STREAM.CREATE（9 成功 + 8 错误）+ 9 个 STREAM.INFO 与官方一致；release 二进制 4,492,800 字节；边界见 S158 场景文档。
