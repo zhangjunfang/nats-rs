@@ -117,7 +117,7 @@ sequenceDiagram
 - **D（S183D，`@every` 携带 UTC 时区）**：CREATE `S183D` subjects `s183d.>`、memory、`allow_msg_schedules=true`；发布 `@every 2s`、`Nats-Schedule-Time-Zone: UTC`、target `s183d.work` → 400/10189；messages=0。
 - **E（S183E，调度禁用）**：CREATE `S183E` subjects `s183e.>`、memory（`allow_msg_schedules=false`）；发布 `@every 2s`、target `s183e.work` → `400/10188 message schedules is disabled`；messages=0。
 - **1 个 normalized event** 与官方 nats-server v2.15.4 全部比较字段一致。
-- **托管CI核验**：待补（提交后回填 run ID）。
+- **托管CI核验**：v0.546.0 原生 Windows `main` run 53003160856、标签 `v0.546.0` run 53003171719 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S183 及全部 591 项测试。
 
 ## 8. 边界
 

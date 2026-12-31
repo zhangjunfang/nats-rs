@@ -9,6 +9,8 @@
 - **本机构建**：原生 Windows（无 WSL/Kiri）fmt/clippy/release 通过，release 二进制 `nats-rs 0.546.0`（4,676,608 字节）；干净全量证据 `artifacts/verification/v0.546.0/native-windows/`。
 - **边界**：仅单机、单账户 `$G`、memory stream、raw CREATE、官方 async-nats request、typed get_raw_message、STREAM.INFO 轮询；S183 未创建消费者；仅 `@every` 固定间隔（测试 2s），未实现 cron/预定义 cron、非 UTC/DST、错过多个周期/长暂停跳时、半秒取整边界、极大 duration/时间溢出、目标被 TTL/PURGE/DELETE/limits/rollup 删除后的状态、调度 subject 移除、source 在重复触发间更新、多重复调度并发/交错、重复目标 rollup 对既有目标消息/消费者影响、file/重启、时间轮持久化、消费者/ack 策略、集群/leaf/gateway、typed async-nats 完整路径、多账户/tier、慢消费者；候选以 10ms 全流扫描与最新目标消息推导替代上游时间轮/sched.db，真实 `Nats-Schedule-Next` 绝对时间未逐字比较；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
+- **托管CI核验**：v0.546.0 原生 Windows `main` run 53003160856、标签 `v0.546.0` run 53003171719 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S183 及全部 591 项测试。
+
 ## [0.545.1] - 2027-01-01
 
 - **测试稳定性补丁（S113 direct_get_multi_last 等待窗口）**：v0.545.0 标签 CI run 52990678883 attempt 1 与 attempt 2 均在既有 `direct_get_multi_last_matches_reference_nats_server` 的 `tests/websocket.rs:17360` 处失败：`s111_direct_get_frames` 2s 单帧等待超时后记录 `{"timeout":true}`，测试 `payloads` 对 status=null 的帧调用 `payload.as_str().unwrap()` panic；v0.545.0 main run 52990668981 成功，S182 测试在两次标签 attempt 中均通过，本地全量通过。本补丁仅测试代码改动：`s111_direct_get_frames` 单帧等待 2s→15s；`payloads` 对缺 payload 帧的 panic 包含字段名与帧内容。生产代码、事件内容与计数不变。
