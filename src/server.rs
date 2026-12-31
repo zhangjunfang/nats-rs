@@ -15430,17 +15430,330 @@ fn js_schedule_zone_supported(zone: &str) -> bool {
     zone == "UTC"
 }
 
+const JS_CRON_STAR_BIT: u64 = 1 << 63;
+const JS_CRON_MONTH_NAMES: &[(&str, u64)] = &[
+    ("jan", 1),
+    ("feb", 2),
+    ("mar", 3),
+    ("apr", 4),
+    ("may", 5),
+    ("jun", 6),
+    ("jul", 7),
+    ("aug", 8),
+    ("sep", 9),
+    ("oct", 10),
+    ("nov", 11),
+    ("dec", 12),
+];
+const JS_CRON_DOW_NAMES: &[(&str, u64)] = &[
+    ("sun", 0),
+    ("mon", 1),
+    ("tue", 2),
+    ("wed", 3),
+    ("thu", 4),
+    ("fri", 5),
+    ("sat", 6),
+];
+
+#[derive(Clone, Copy)]
+struct JsCronSchedule {
+    second: u64,
+    minute: u64,
+    hour: u64,
+    day_of_month: u64,
+    month: u64,
+    day_of_week: u64,
+}
+
+impl JsCronSchedule {
+    fn month_matches(&self, value: &time::OffsetDateTime) -> bool {
+        (1u64 << u8::from(value.month())) & self.month != 0
+    }
+
+    fn day_matches(&self, value: &time::OffsetDateTime) -> bool {
+        let day_of_month = (1u64 << value.day()) & self.day_of_month != 0;
+        let day_of_week =
+            (1u64 << value.weekday().number_days_from_sunday()) & self.day_of_week != 0;
+        if self.day_of_month & JS_CRON_STAR_BIT != 0 || self.day_of_week & JS_CRON_STAR_BIT != 0 {
+            day_of_month && day_of_week
+        } else {
+            day_of_month || day_of_week
+        }
+    }
+
+    /// Mirrors upstream `parseCron`'s field increment loop from `base` (UTC).
+    fn next_after(&self, base: time::OffsetDateTime) -> Option<time::OffsetDateTime> {
+        let start_second = base.unix_timestamp().checked_add(1)?;
+        let mut next = time::OffsetDateTime::from_unix_timestamp(start_second).ok()?;
+        let year_limit = next.year().checked_add(5)?;
+        let mut truncated = false;
+        'wrap: loop {
+            if next.year() > year_limit {
+                return None;
+            }
+            while !self.month_matches(&next) {
+                if !truncated {
+                    truncated = true;
+                    next = js_cron_timestamp(next.year(), u8::from(next.month()), 1, 0, 0, 0)?;
+                }
+                next = js_cron_add_one_month(next)?;
+                if next.month() == time::Month::January {
+                    continue 'wrap;
+                }
+            }
+            while !self.day_matches(&next) {
+                if !truncated {
+                    truncated = true;
+                    next = js_cron_timestamp(
+                        next.year(),
+                        u8::from(next.month()),
+                        next.day(),
+                        0,
+                        0,
+                        0,
+                    )?;
+                }
+                next = next.checked_add(time::Duration::days(1))?;
+                if next.day() == 1 {
+                    continue 'wrap;
+                }
+            }
+            while (1u64 << next.hour()) & self.hour == 0 {
+                if !truncated {
+                    truncated = true;
+                    next = js_cron_timestamp(
+                        next.year(),
+                        u8::from(next.month()),
+                        next.day(),
+                        next.hour(),
+                        0,
+                        0,
+                    )?;
+                }
+                next = next.checked_add(time::Duration::hours(1))?;
+                if next.hour() == 0 {
+                    continue 'wrap;
+                }
+            }
+            while (1u64 << next.minute()) & self.minute == 0 {
+                if !truncated {
+                    truncated = true;
+                    next = js_cron_timestamp(
+                        next.year(),
+                        u8::from(next.month()),
+                        next.day(),
+                        next.hour(),
+                        next.minute(),
+                        0,
+                    )?;
+                }
+                next = next.checked_add(time::Duration::minutes(1))?;
+                if next.minute() == 0 {
+                    continue 'wrap;
+                }
+            }
+            while (1u64 << next.second()) & self.second == 0 {
+                if !truncated {
+                    truncated = true;
+                    next = js_cron_timestamp(
+                        next.year(),
+                        u8::from(next.month()),
+                        next.day(),
+                        next.hour(),
+                        next.minute(),
+                        next.second(),
+                    )?;
+                }
+                next = next.checked_add(time::Duration::seconds(1))?;
+                if next.second() == 0 {
+                    continue 'wrap;
+                }
+            }
+            return Some(next);
+        }
+    }
+}
+
+fn js_cron_parse(pattern: &str) -> Option<JsCronSchedule> {
+    let fields: Vec<&str> = pattern.split_whitespace().collect();
+    if fields.len() != 6 {
+        return None;
+    }
+    Some(JsCronSchedule {
+        second: js_cron_parse_field(fields[0], 0, 59, None)?,
+        minute: js_cron_parse_field(fields[1], 0, 59, None)?,
+        hour: js_cron_parse_field(fields[2], 0, 23, None)?,
+        day_of_month: js_cron_parse_field(fields[3], 1, 31, None)?,
+        month: js_cron_parse_field(fields[4], 1, 12, Some(JS_CRON_MONTH_NAMES))?,
+        day_of_week: js_cron_parse_field(fields[5], 0, 6, Some(JS_CRON_DOW_NAMES))?,
+    })
+}
+
+fn js_cron_parse_field(
+    field: &str,
+    min: u64,
+    max: u64,
+    names: Option<&[(&str, u64)]>,
+) -> Option<u64> {
+    let mut bits = 0u64;
+    for expr in field.split(',').filter(|expr| !expr.is_empty()) {
+        let mut slash_parts = expr.split('/');
+        let range_part = slash_parts.next()?;
+        let step_part = slash_parts.next();
+        if slash_parts.next().is_some() {
+            return None;
+        }
+        let mut hyphen_parts = range_part.split('-');
+        let first = hyphen_parts.next()?;
+        let second = hyphen_parts.next();
+        let third = hyphen_parts.next();
+        let single = second.is_none();
+        let (start, mut end, mut extra);
+        if first == "*" || first == "?" {
+            start = min;
+            end = max;
+            extra = JS_CRON_STAR_BIT;
+        } else {
+            if third.is_some() {
+                return None;
+            }
+            start = js_cron_parse_value(first, names)?;
+            end = if single {
+                start
+            } else {
+                js_cron_parse_value(second?, names)?
+            };
+            extra = 0;
+        }
+        let step = match step_part {
+            Some(expr) => js_cron_parse_uint(expr)?,
+            None => 1,
+        };
+        if step_part.is_some() && single {
+            end = max;
+        }
+        if step > 1 {
+            extra = 0;
+        }
+        if start < min || end > max || start > end || step == 0 {
+            return None;
+        }
+        let mut value = start;
+        while value <= end {
+            bits |= 1u64 << value;
+            match value.checked_add(step) {
+                Some(next) => value = next,
+                None => break,
+            }
+        }
+        bits |= extra;
+    }
+    Some(bits)
+}
+
+fn js_cron_parse_value(expr: &str, names: Option<&[(&str, u64)]>) -> Option<u64> {
+    if let Some(names) = names {
+        for &(name, value) in names {
+            if expr.eq_ignore_ascii_case(name) {
+                return Some(value);
+            }
+        }
+    }
+    js_cron_parse_uint(expr)
+}
+
+fn js_cron_parse_uint(expr: &str) -> Option<u64> {
+    let value: i64 = expr.parse().ok()?;
+    if value < 0 {
+        return None;
+    }
+    u64::try_from(value).ok()
+}
+
+fn js_cron_add_one_month(value: time::OffsetDateTime) -> Option<time::OffsetDateTime> {
+    let year = value.year();
+    let month = u8::from(value.month());
+    let (next_year, next_month) = if month == 12 {
+        (year.checked_add(1)?, 1)
+    } else {
+        (year, month + 1)
+    };
+    let days_in_next = js_cron_days_in_month(next_year, next_month);
+    let (target_year, target_month, target_day) = if value.day() <= days_in_next {
+        (next_year, next_month, value.day())
+    } else {
+        let (roll_year, roll_month) = if next_month == 12 {
+            (next_year.checked_add(1)?, 1)
+        } else {
+            (next_year, next_month + 1)
+        };
+        (roll_year, roll_month, value.day() - days_in_next)
+    };
+    js_cron_timestamp(
+        target_year,
+        target_month,
+        target_day,
+        value.hour(),
+        value.minute(),
+        value.second(),
+    )
+}
+
+fn js_cron_timestamp(
+    year: i32,
+    month: u8,
+    day: u8,
+    hour: u8,
+    minute: u8,
+    second: u8,
+) -> Option<time::OffsetDateTime> {
+    let month = match month {
+        1 => time::Month::January,
+        2 => time::Month::February,
+        3 => time::Month::March,
+        4 => time::Month::April,
+        5 => time::Month::May,
+        6 => time::Month::June,
+        7 => time::Month::July,
+        8 => time::Month::August,
+        9 => time::Month::September,
+        10 => time::Month::October,
+        11 => time::Month::November,
+        12 => time::Month::December,
+        _ => return None,
+    };
+    let date = time::Date::from_calendar_date(year, month, day).ok()?;
+    let clock = time::Time::from_hms(hour, minute, second).ok()?;
+    Some(time::OffsetDateTime::new_utc(date, clock))
+}
+
+fn js_cron_days_in_month(year: i32, month: u8) -> u8 {
+    match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 => {
+            if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) {
+                29
+            } else {
+                28
+            }
+        }
+        _ => 0,
+    }
+}
+
 #[derive(Clone, Copy)]
 enum JsSchedulePattern {
     At(time::OffsetDateTime),
     Every(i64),
+    Cron(JsCronSchedule),
 }
 
 /// Parse the subset of upstream `parseMsgSchedule` implemented here: `@at`
-/// with an RFC3339 timestamp and `@every` with a Go duration of at least one
-/// second. Neither accepts a time zone header. Cron patterns are not
-/// implemented and are reported as invalid patterns. An empty pattern means
-/// no schedule.
+/// with an RFC3339 timestamp, `@every` with a Go duration of at least one
+/// second, and the six-field cron subset with predefined aliases. `@at` and
+/// `@every` reject a time zone header; cron allows the UTC header already
+/// validated by the caller. An empty pattern means no schedule.
 fn js_parse_schedule_pattern(
     pattern: &str,
     has_time_zone: bool,
@@ -15466,7 +15779,17 @@ fn js_parse_schedule_pattern(
         }
         return Ok(Some(JsSchedulePattern::Every(duration)));
     }
-    Err(())
+    let cron_pattern = match pattern {
+        "@yearly" | "@annually" => "0 0 0 1 1 *",
+        "@monthly" => "0 0 0 1 * *",
+        "@weekly" => "0 0 0 * * 0",
+        "@daily" | "@midnight" => "0 0 0 * * *",
+        "@hourly" => "0 0 * * * *",
+        _ => pattern,
+    };
+    js_cron_parse(cron_pattern)
+        .map(|cron| Some(JsSchedulePattern::Cron(cron)))
+        .ok_or(())
 }
 
 /// Go's `time.Time.Round(time.Second)` for schedule timestamps.
@@ -15519,25 +15842,30 @@ fn js_validate_publish_schedule(
             }
         }
         let pattern = js_header_value(headers, "Nats-Schedule").unwrap_or("");
-        match js_parse_schedule_pattern(pattern, has_time_zone) {
-            Err(()) => {
-                return Err(if allow_schedules {
-                    (
-                        400,
-                        10189,
-                        "message schedules pattern is invalid".to_owned(),
-                    )
-                } else {
-                    disabled
-                });
+        let parsed = js_parse_schedule_pattern(pattern, has_time_zone);
+        let valid = match parsed {
+            Ok(Some(JsSchedulePattern::Cron(schedule))) => schedule
+                .next_after(time::OffsetDateTime::now_utc())
+                .is_some(),
+            Ok(_) => true,
+            Err(()) => false,
+        };
+        if !valid {
+            return Err(if allow_schedules {
+                (
+                    400,
+                    10189,
+                    "message schedules pattern is invalid".to_owned(),
+                )
+            } else {
+                disabled
+            });
+        }
+        if matches!(parsed, Ok(Some(_))) {
+            if !allow_schedules {
+                return Err(disabled);
             }
-            Ok(None) => {}
-            Ok(Some(_)) => {
-                if !allow_schedules {
-                    return Err(disabled);
-                }
-                has_schedule = true;
-            }
+            has_schedule = true;
         }
     }
     let mut add_rollup = false;
@@ -15647,6 +15975,36 @@ struct JsDueSchedule {
     next_schedule: Option<String>,
 }
 
+fn js_schedule_repeat_result<F>(
+    latest_repeat_next: &HashMap<String, (u64, time::OffsetDateTime)>,
+    scheduler_subject: &str,
+    schedule_seq: u64,
+    schedule_time: time::OffsetDateTime,
+    now: time::OffsetDateTime,
+    next_after: F,
+) -> Option<(time::OffsetDateTime, String)>
+where
+    F: Fn(time::OffsetDateTime) -> Option<time::OffsetDateTime>,
+{
+    let initial_due = next_after(schedule_time)?;
+    let due = latest_repeat_next
+        .get(scheduler_subject)
+        .filter(|(target_seq, _)| *target_seq > schedule_seq)
+        .map(|(_, next)| *next)
+        .unwrap_or(initial_due);
+    let next_after_due = next_after(due)?;
+    let next = if next_after_due < now {
+        let rounded_now = js_schedule_round_second(now)?;
+        next_after(rounded_now)?
+    } else {
+        next_after_due
+    };
+    let next_text = next
+        .format(&time::format_description::well_known::Rfc3339)
+        .ok()?;
+    Some((due, next_text))
+}
+
 fn js_fire_due_schedules(state: &mut State) -> bool {
     let mut fired = false;
     let stream_names: Vec<String> = state.js_streams.keys().cloned().collect();
@@ -15712,35 +16070,36 @@ fn js_fire_due_schedules(state: &mut State) -> bool {
                             continue;
                         };
                         let interval = time::Duration::nanoseconds(interval_ns);
-                        let Some(initial_due) = js_schedule_round_second(schedule_time)
-                            .and_then(|rounded| rounded.checked_add(interval))
-                        else {
+                        let Some((due, next_text)) = js_schedule_repeat_result(
+                            &latest_repeat_next,
+                            &message.subject,
+                            message.seq,
+                            schedule_time,
+                            now,
+                            |value| {
+                                js_schedule_round_second(value)
+                                    .and_then(|rounded| rounded.checked_add(interval))
+                            },
+                        ) else {
                             continue;
                         };
-                        let due = latest_repeat_next
-                            .get(&message.subject)
-                            .filter(|(target_seq, _)| *target_seq > message.seq)
-                            .map(|(_, next)| *next)
-                            .unwrap_or(initial_due);
-                        let Some(next_after_due) = js_schedule_round_second(due)
-                            .and_then(|rounded| rounded.checked_add(interval))
-                        else {
+                        (due, Some(next_text))
+                    }
+                    JsSchedulePattern::Cron(schedule) => {
+                        let Ok(schedule_time) = time::OffsetDateTime::parse(
+                            &message.time,
+                            &time::format_description::well_known::Rfc3339,
+                        ) else {
                             continue;
                         };
-                        let next = if next_after_due < now {
-                            let Some(rounded_now) = js_schedule_round_second(now) else {
-                                continue;
-                            };
-                            let Some(next_from_now) = rounded_now.checked_add(interval) else {
-                                continue;
-                            };
-                            next_from_now
-                        } else {
-                            next_after_due
-                        };
-                        let Ok(next_text) =
-                            next.format(&time::format_description::well_known::Rfc3339)
-                        else {
+                        let Some((due, next_text)) = js_schedule_repeat_result(
+                            &latest_repeat_next,
+                            &message.subject,
+                            message.seq,
+                            schedule_time,
+                            now,
+                            |value| schedule.next_after(value),
+                        ) else {
                             continue;
                         };
                         (due, Some(next_text))
@@ -21909,5 +22268,192 @@ mod persistence_failure_tests {
         assert_eq!(saved.streams["SHUT"].messages.len(), 2);
         assert!(!snapshot.with_extension("json.tmp").exists());
         std::fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn cron_schedule_parser_and_next_match_upstream_vectors() {
+        let vectors = [
+            (
+                "*/2 * * * * *",
+                "2027-01-01T00:00:00.5Z",
+                "2027-01-01T00:00:02Z",
+            ),
+            (
+                "0 0 0 1 1 *",
+                "2027-01-01T00:00:00Z",
+                "2028-01-01T00:00:00Z",
+            ),
+            (
+                "0 0 0 29 2 *",
+                "2027-01-01T00:00:00Z",
+                "2028-02-29T00:00:00Z",
+            ),
+            (
+                "30 15 10 ? * mon",
+                "2027-01-01T00:00:00Z",
+                "2027-01-04T10:15:30Z",
+            ),
+            (
+                "0 0 0 15 * mon",
+                "2027-01-01T00:00:00Z",
+                "2027-01-04T00:00:00Z",
+            ),
+            (
+                "0 0 0 * * 5-6",
+                "2027-01-01T00:00:00Z",
+                "2027-01-02T00:00:00Z",
+            ),
+            (
+                "0 0 0 1-5/2 * *",
+                "2027-01-01T00:00:00Z",
+                "2027-01-03T00:00:00Z",
+            ),
+            (
+                "5/20 * * * * *",
+                "2027-01-01T00:00:00Z",
+                "2027-01-01T00:00:05Z",
+            ),
+            (
+                "0 0 0 1 jan,mar *",
+                "2027-01-01T00:00:00Z",
+                "2027-03-01T00:00:00Z",
+            ),
+            (
+                "0 0 12 * * ?",
+                "2027-01-01T00:00:00Z",
+                "2027-01-01T12:00:00Z",
+            ),
+            (
+                "0 0 0 1 jan *",
+                "2027-03-15T12:00:00Z",
+                "2028-01-01T00:00:00Z",
+            ),
+            (
+                "0 0 0 * * *",
+                "2027-12-31T23:59:59.5Z",
+                "2028-01-01T00:00:00Z",
+            ),
+            (
+                "0 0 0 29 2 *",
+                "2028-02-29T00:00:00Z",
+                "2032-02-29T00:00:00Z",
+            ),
+            (
+                "0-10/3 * * * * *",
+                "2027-01-01T00:00:00Z",
+                "2027-01-01T00:00:03Z",
+            ),
+            (
+                "5/2 * * * * *",
+                "2027-01-01T00:00:00Z",
+                "2027-01-01T00:00:05Z",
+            ),
+            (
+                "0 0 0 1 1 0",
+                "2027-01-01T00:00:00Z",
+                "2027-01-03T00:00:00Z",
+            ),
+            (
+                "0 0 0 1 1 5",
+                "2027-01-01T00:00:00Z",
+                "2027-01-08T00:00:00Z",
+            ),
+            (
+                "0 0 0 ? * 0",
+                "2027-01-01T00:00:00Z",
+                "2027-01-03T00:00:00Z",
+            ),
+            (
+                "0 0 0 1 1 ?",
+                "2027-01-01T00:00:00Z",
+                "2028-01-01T00:00:00Z",
+            ),
+            (
+                "0 0 0 * * *",
+                "2027-01-01T00:00:00.999Z",
+                "2027-01-02T00:00:00Z",
+            ),
+            (
+                "0 0 0 * * 1",
+                "2027-01-02T00:00:00Z",
+                "2027-01-04T00:00:00Z",
+            ),
+            (
+                "0 0 0 1 JAN *",
+                "2027-01-01T00:00:00Z",
+                "2028-01-01T00:00:00Z",
+            ),
+            (
+                "0 0 0 1 jan-mar *",
+                "2027-01-01T00:00:00Z",
+                "2027-02-01T00:00:00Z",
+            ),
+            (
+                "0 0 0 31 1,3 *",
+                "2027-01-01T00:00:00Z",
+                "2027-01-31T00:00:00Z",
+            ),
+            (
+                "0 0 0 * * 1-5/2",
+                "2027-01-01T00:00:00Z",
+                "2027-01-04T00:00:00Z",
+            ),
+            (
+                "0 0 0 1 1 *",
+                "2027-01-01T00:00:00.999Z",
+                "2028-01-01T00:00:00Z",
+            ),
+            ("@hourly", "2027-01-01T00:30:00Z", "2027-01-01T01:00:00Z"),
+            ("@daily", "2027-01-01T00:30:00Z", "2027-01-02T00:00:00Z"),
+            ("@midnight", "2027-01-01T00:30:00Z", "2027-01-02T00:00:00Z"),
+            ("@weekly", "2027-01-01T00:30:00Z", "2027-01-03T00:00:00Z"),
+            ("@monthly", "2027-01-15T00:00:00Z", "2027-02-01T00:00:00Z"),
+            ("@yearly", "2027-01-01T00:00:01Z", "2028-01-01T00:00:00Z"),
+            ("@annually", "2027-01-01T00:00:01Z", "2028-01-01T00:00:00Z"),
+        ];
+        for (pattern, base, expected) in vectors {
+            let parsed = js_parse_schedule_pattern(pattern, false)
+                .unwrap_or_else(|()| panic!("parse {pattern}"))
+                .unwrap_or_else(|| panic!("missing schedule {pattern}"));
+            let JsSchedulePattern::Cron(schedule) = parsed else {
+                panic!("not cron {pattern}");
+            };
+            let base =
+                time::OffsetDateTime::parse(base, &time::format_description::well_known::Rfc3339)
+                    .unwrap_or_else(|_| panic!("parse base {base}"));
+            let next = schedule
+                .next_after(base)
+                .unwrap_or_else(|| panic!("next {pattern}"));
+            assert_eq!(
+                next.format(&time::format_description::well_known::Rfc3339)
+                    .unwrap(),
+                expected,
+                "{pattern}"
+            );
+        }
+        let impossible = js_parse_schedule_pattern("0 0 0 31 4 *", false)
+            .expect("parse April 31")
+            .expect("cron schedule");
+        let JsSchedulePattern::Cron(impossible) = impossible else {
+            panic!("April 31 not cron");
+        };
+        let base = time::OffsetDateTime::parse(
+            "2027-01-01T00:00:00Z",
+            &time::format_description::well_known::Rfc3339,
+        )
+        .unwrap();
+        assert!(impossible.next_after(base).is_none());
+        for invalid in ["0 0 0 * * 7", "60 * * * * *", "* * * * *", "*/0 * * * * *"] {
+            assert!(
+                js_parse_schedule_pattern(invalid, false).is_err(),
+                "{invalid}"
+            );
+        }
+        assert!(js_parse_schedule_pattern("@at 2027-01-01T00:00:00Z", true).is_err());
+        assert!(js_parse_schedule_pattern("@every 2s", true).is_err());
+        assert!(matches!(
+            js_parse_schedule_pattern("0 0 * * * *", true),
+            Ok(Some(JsSchedulePattern::Cron(_)))
+        ));
     }
 }

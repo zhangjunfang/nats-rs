@@ -1,9 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-30（Asia/Shanghai）
-评估基线：`nats-rs v0.546.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.547.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
 
+## v0.547.0 状态更新：JetStream 消息调度 cron 六字段与预定义别名（S184）
+
+- **实现**：新增 `JsCronSchedule` 与 `js_cron_parse`/`js_cron_parse_field`/`js_cron_parse_value`/`js_cron_parse_uint`、`js_cron_add_one_month`/`js_cron_timestamp`/`js_cron_days_in_month`、`JsCronSchedule::next_after`；复刻上游 `cron.go` 的 6 字段（秒/分/时/日/月/星期）、`*`/`?`、逗号、范围、`/step`、`N/step`、月份/星期名称、starBit dom/dow OR/AND、5 年上限与日期归一化。`js_parse_schedule_pattern` 新增 `Cron` 并映射 `@yearly`/`@annually`/`@monthly`/`@weekly`/`@daily`/`@midnight`/`@hourly`；cron 允许无时区或 UTC 时区头，`@at`/`@every` 仍拒绝时区；发布校验用 `next_after(now)` 检查可达性，允许调度时无效 400/10189，禁用时 400/10188 优先。`js_fire_due_schedules` 通过共享 `js_schedule_repeat_result` 对 cron/`@every` 使用最新目标状态与下一次时间，目标 `Nats-Schedule-Next` 写 RFC3339 时间戳而非 purge，调度消息保留；source/TTL/rollup/头剥离沿用 S181–S183。
+- **验证**：新增 lib 单测 `cron_schedule_parser_and_next_match_upstream_vectors`（Go 1.27.5 运行上游 `cron.go` 生成的 26 组 next-time + 7 组别名向量；4 种解析错误、April 31 不可达、@at/@every 时区拒绝与 cron UTC 接受；lib 79→80）。新增 websocket 官方差分 `scheduled_cron_repeating_matches_reference_nats_server`（S184A `*/2 * * * * *` 连续两次目标 seq2/seq3：subject s184a.work、payload cron-tick、X-Keep cron、Nats-Scheduler s184a.jobs、Nats-Schedule-Next=timestamp、调度 seq1 保留 cron 头/Nats-Rollup sub，messages=3/first=1/last=3；S184B `@yearly`、S184C `0 0 0 1 jan *`、S184D `0 0 12 * * *`+Time-Zone UTC 均存储成功，messages=1；S184E `* * * * *`、F `60 * * * * *`、G `0 0 0 * * 7`、H `*/0 * * * * *`、I `0 0 0 31 4 *` 均 400/10189 message schedules pattern is invalid；S184J 禁用+有效 cron、S184K 禁用+无效 cron 均 400/10188 message schedules is disabled；E–K messages=0），1 normalized event 与官方一致。lib 80、WebSocket 151、总 Rust 593、参考差分 427/1073（official async-nats 424 + raw3）、184 场景/920 图。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.547.0`（4,687,360 字节）。
+- **仍未达到 1.0**：仅单机、单账户 `$G`、memory stream、raw CREATE、官方 async-nats request、typed get_raw_message、STREAM.INFO 轮询；S184 未创建消费者；仅 UTC cron（无时区或 UTC 头），非 UTC IANA/DST 未实现；官方差分的实际触发仅 `*/2 * * * * *`，其余字段语义由 Go 向量单测覆盖；未验证分钟/小时/日/月/年真实跨度等待、DST、时钟跳变、半秒/边界取整、极大年份/duration/溢出、多个 cron 并发/交错、source 更新、目标被 TTL/PURGE/DELETE/limits/rollup 删除后的状态、调度 subject 移除、file/重启、时间轮/sched.db 持久化、消费者/ack 策略、集群/leaf/gateway、typed async-nats 完整路径、多账户/tier、慢消费者；候选以 10ms 全流扫描与最新目标消息推导替代上游时间轮，真实 Next 绝对时间未逐字比较；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍为 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ## v0.546.0 状态更新：JetStream 消息调度 @every 重复触发（S183）
 
 - **实现**：`js_parse_schedule_pattern` 新增 `@every <Go duration>` 解析（使用 `js_parse_go_duration`，要求间隔 `>=1s`、无时区头；无效 400/10189，禁用 400/10188），`JsSchedulePattern` 区分 `At`/`Every`；新增 `js_schedule_round_second`。`js_fire_due_schedules` 在每个流构建 `latest_repeat_next`（带 `Nats-Scheduler` 与可解析 `Nats-Schedule-Next` 时间戳的目标消息，取 seq 大于调度 seq 的最新目标）；`@every` 初次到期为 `round(message.time)+duration`，后续以最新目标的下一次时间为到期；到期后 `next = round(due)+duration`，若早于 now 则 `next = round(now)+duration`。目标头 `Nats-Schedule-Next` 写入 RFC3339 时间戳（`@at` 仍为 `purge`），`js_store_message` 只对 purge 清除调度 subject，因此调度消息保留并继续触发；source/TTL/rollup/头剥离沿用 S181/S182。

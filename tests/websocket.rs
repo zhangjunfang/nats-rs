@@ -37825,7 +37825,420 @@ async fn s180_schedule_scenario(tcp_port: u16, _monitor_port: u16) -> Vec<Value>
     vec![Value::Object(event)]
 }
 
-fn s183_schedule_stored_json(message: &async_nats::jetstream::message::StreamMessage) -> Value {
+async fn s184_create_stream(
+    client: &async_nats::Client,
+    name: &str,
+    allow_msg_schedules: bool,
+) -> Value {
+    let subject = format!("$JS.API.STREAM.CREATE.{name}");
+    let payload = json!({
+        "name": name,
+        "subjects": [format!("{}.>", name.to_ascii_lowercase())],
+        "storage": "memory",
+        "allow_msg_schedules": allow_msg_schedules
+    })
+    .to_string();
+    s180_raw_outcome(client, &subject, &payload).await
+}
+
+async fn s184_publish_schedule(
+    client: &async_nats::Client,
+    subject: &str,
+    pattern: &str,
+    target: &str,
+    time_zone: Option<&str>,
+    x_keep: Option<&str>,
+    payload: &str,
+) -> Value {
+    let mut headers = async_nats::HeaderMap::new();
+    headers.insert("Nats-Schedule", pattern.to_owned());
+    headers.insert("Nats-Schedule-Target", target.to_owned());
+    if let Some(zone) = time_zone {
+        headers.insert("Nats-Schedule-Time-Zone", zone.to_owned());
+    }
+    if let Some(keep) = x_keep {
+        headers.insert("X-Keep", keep.to_owned());
+    }
+    s180_publish_ack(client, subject, Some(headers), payload.as_bytes()).await
+}
+
+async fn s184_cron_schedule_scenario(tcp_port: u16, _monitor_port: u16) -> Vec<Value> {
+    let client = async_nats::ConnectOptions::new()
+        .name("s184-cron-schedule")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S184 client connects");
+    let mut event = serde_json::Map::new();
+
+    // A: a six-field cron pattern fires repeatedly and keeps the schedule.
+    event.insert(
+        "a_create".to_owned(),
+        s184_create_stream(&client, "S184A", true).await,
+    );
+    event.insert(
+        "a_pub_schedule".to_owned(),
+        s184_publish_schedule(
+            &client,
+            "s184a.jobs",
+            "*/2 * * * * *",
+            "s184a.work",
+            None,
+            Some("cron"),
+            "cron-tick",
+        )
+        .await,
+    );
+
+    // B: the predefined @yearly alias is accepted.
+    event.insert(
+        "b_create".to_owned(),
+        s184_create_stream(&client, "S184B", true).await,
+    );
+    event.insert(
+        "b_pub_schedule".to_owned(),
+        s184_publish_schedule(
+            &client,
+            "s184b.jobs",
+            "@yearly",
+            "s184b.work",
+            None,
+            None,
+            "yearly",
+        )
+        .await,
+    );
+    event.insert(
+        "b_stored_schedule".to_owned(),
+        sched_repeat_stored(&client, "S184B", 1).await,
+    );
+    event.insert(
+        "b_state".to_owned(),
+        s174_stream_state(&client, "S184B").await,
+    );
+
+    // C: a named month field and six-field cron are accepted.
+    event.insert(
+        "c_create".to_owned(),
+        s184_create_stream(&client, "S184C", true).await,
+    );
+    event.insert(
+        "c_pub_schedule".to_owned(),
+        s184_publish_schedule(
+            &client,
+            "s184c.jobs",
+            "0 0 0 1 jan *",
+            "s184c.work",
+            None,
+            None,
+            "jan",
+        )
+        .await,
+    );
+    event.insert(
+        "c_stored_schedule".to_owned(),
+        sched_repeat_stored(&client, "S184C", 1).await,
+    );
+    event.insert(
+        "c_state".to_owned(),
+        s174_stream_state(&client, "S184C").await,
+    );
+
+    // D: cron accepts the supported UTC time zone header.
+    event.insert(
+        "d_create".to_owned(),
+        s184_create_stream(&client, "S184D", true).await,
+    );
+    event.insert(
+        "d_pub_schedule".to_owned(),
+        s184_publish_schedule(
+            &client,
+            "s184d.jobs",
+            "0 0 12 * * *",
+            "s184d.work",
+            Some("UTC"),
+            None,
+            "tz",
+        )
+        .await,
+    );
+    event.insert(
+        "d_stored_schedule".to_owned(),
+        sched_repeat_stored(&client, "S184D", 1).await,
+    );
+    event.insert(
+        "d_state".to_owned(),
+        s174_stream_state(&client, "S184D").await,
+    );
+
+    // E: five fields are invalid.
+    let _ = s184_create_stream(&client, "S184E", true).await;
+    event.insert(
+        "e_pub".to_owned(),
+        s184_publish_schedule(
+            &client,
+            "s184e.jobs",
+            "* * * * *",
+            "s184e.work",
+            None,
+            None,
+            "x",
+        )
+        .await,
+    );
+    event.insert(
+        "e_state".to_owned(),
+        s174_stream_state(&client, "S184E").await,
+    );
+
+    // F: a seconds value above 59 is invalid.
+    let _ = s184_create_stream(&client, "S184F", true).await;
+    event.insert(
+        "f_pub".to_owned(),
+        s184_publish_schedule(
+            &client,
+            "s184f.jobs",
+            "60 * * * * *",
+            "s184f.work",
+            None,
+            None,
+            "x",
+        )
+        .await,
+    );
+    event.insert(
+        "f_state".to_owned(),
+        s174_stream_state(&client, "S184F").await,
+    );
+
+    // G: a day-of-week value above 6 is invalid.
+    let _ = s184_create_stream(&client, "S184G", true).await;
+    event.insert(
+        "g_pub".to_owned(),
+        s184_publish_schedule(
+            &client,
+            "s184g.jobs",
+            "0 0 0 * * 7",
+            "s184g.work",
+            None,
+            None,
+            "x",
+        )
+        .await,
+    );
+    event.insert(
+        "g_state".to_owned(),
+        s174_stream_state(&client, "S184G").await,
+    );
+
+    // H: a zero step is invalid.
+    let _ = s184_create_stream(&client, "S184H", true).await;
+    event.insert(
+        "h_pub".to_owned(),
+        s184_publish_schedule(
+            &client,
+            "s184h.jobs",
+            "*/0 * * * * *",
+            "s184h.work",
+            None,
+            None,
+            "x",
+        )
+        .await,
+    );
+    event.insert(
+        "h_state".to_owned(),
+        s174_stream_state(&client, "S184H").await,
+    );
+
+    // I: April 31 is unreachable within the upstream five-year limit.
+    let _ = s184_create_stream(&client, "S184I", true).await;
+    event.insert(
+        "i_pub".to_owned(),
+        s184_publish_schedule(
+            &client,
+            "s184i.jobs",
+            "0 0 0 31 4 *",
+            "s184i.work",
+            None,
+            None,
+            "x",
+        )
+        .await,
+    );
+    event.insert(
+        "i_state".to_owned(),
+        s174_stream_state(&client, "S184I").await,
+    );
+
+    // J: a valid cron pattern is rejected when schedules are disabled.
+    let _ = s184_create_stream(&client, "S184J", false).await;
+    event.insert(
+        "j_pub".to_owned(),
+        s184_publish_schedule(
+            &client,
+            "s184j.jobs",
+            "0 0 * * * *",
+            "s184j.work",
+            None,
+            None,
+            "x",
+        )
+        .await,
+    );
+    event.insert(
+        "j_state".to_owned(),
+        s174_stream_state(&client, "S184J").await,
+    );
+
+    // K: disabled schedules take precedence over an invalid cron pattern.
+    let _ = s184_create_stream(&client, "S184K", false).await;
+    event.insert(
+        "k_pub".to_owned(),
+        s184_publish_schedule(
+            &client,
+            "s184k.jobs",
+            "* * * * *",
+            "s184k.work",
+            None,
+            None,
+            "x",
+        )
+        .await,
+    );
+    event.insert(
+        "k_state".to_owned(),
+        s174_stream_state(&client, "S184K").await,
+    );
+
+    event.insert(
+        "a_first_wait".to_owned(),
+        s177_wait_stream(&client, "S184A", 2, Some(2)).await,
+    );
+    event.insert(
+        "a_first_target".to_owned(),
+        sched_repeat_stored(&client, "S184A", 2).await,
+    );
+    event.insert(
+        "a_second_wait".to_owned(),
+        s177_wait_stream(&client, "S184A", 3, Some(3)).await,
+    );
+    event.insert(
+        "a_second_target".to_owned(),
+        sched_repeat_stored(&client, "S184A", 3).await,
+    );
+    event.insert(
+        "a_stored_schedule".to_owned(),
+        sched_repeat_stored(&client, "S184A", 1).await,
+    );
+    event.insert(
+        "a_state".to_owned(),
+        s174_stream_state(&client, "S184A").await,
+    );
+
+    vec![Value::Object(event)]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn scheduled_cron_repeating_matches_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-schedule-cron-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S184 cron schedule server");
+    let candidate_events = s184_cron_schedule_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    assert_eq!(candidate_events.len(), 1, "S184 event count");
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S184");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s184_cron_schedule_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        if let (Some(candidate_event), Some(reference_event)) = (
+            candidate_events.first().and_then(Value::as_object),
+            reference_events.first().and_then(Value::as_object),
+        ) {
+            for (key, candidate_value) in candidate_event {
+                let reference_value = reference_event.get(key);
+                if Some(candidate_value) != reference_value {
+                    eprintln!(
+                        "S184 DIFF {key}: reference={}",
+                        reference_value.unwrap_or(&Value::Null)
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate cron schedule differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S184 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+fn schedule_repeat_stored_json(message: &async_nats::jetstream::message::StreamMessage) -> Value {
     let schedule = message
         .headers
         .get("Nats-Schedule")
@@ -37833,7 +38246,8 @@ fn s183_schedule_stored_json(message: &async_nats::jetstream::message::StreamMes
     let schedule_kind = match schedule.as_deref() {
         Some(value) if value.starts_with("@at ") => Some("at"),
         Some(value) if value.starts_with("@every ") => Some("every"),
-        Some(_) => Some("other"),
+        Some(value) if value.starts_with('@') => Some("alias"),
+        Some(_) => Some("cron"),
         None => None,
     };
     let next = message
@@ -37863,6 +38277,7 @@ fn s183_schedule_stored_json(message: &async_nats::jetstream::message::StreamMes
         "nats_schedule_source": message.headers.get("Nats-Schedule-Source").map(|value| value.as_str().to_owned()),
         "nats_schedule_ttl": message.headers.get("Nats-Schedule-TTL").map(|value| value.as_str().to_owned()),
         "nats_schedule_rollup": message.headers.get("Nats-Schedule-Rollup").map(|value| value.as_str().to_owned()),
+        "nats_schedule_time_zone": message.headers.get("Nats-Schedule-Time-Zone").map(|value| value.as_str().to_owned()),
         "nats_rollup": message.headers.get("Nats-Rollup").map(|value| value.as_str().to_owned()),
         "nats_scheduler": message.headers.get("Nats-Scheduler").map(|value| value.as_str().to_owned()),
         "nats_schedule_next_kind": next_kind,
@@ -37870,14 +38285,14 @@ fn s183_schedule_stored_json(message: &async_nats::jetstream::message::StreamMes
     })
 }
 
-async fn s183_stored(client: &async_nats::Client, stream: &str, seq: u64) -> Value {
+async fn sched_repeat_stored(client: &async_nats::Client, stream: &str, seq: u64) -> Value {
     let jetstream = async_nats::jetstream::new(client.clone());
     let stream_handle = jetstream
         .get_stream(stream)
         .await
         .expect("official async-nats S183 get stream");
     match stream_handle.get_raw_message(seq).await {
-        Ok(message) => s183_schedule_stored_json(&message),
+        Ok(message) => schedule_repeat_stored_json(&message),
         Err(error) => json!({"error": error.to_string()}),
     }
 }
@@ -38005,7 +38420,7 @@ async fn s183_every_schedule_scenario(tcp_port: u16, _monitor_port: u16) -> Vec<
     );
     event.insert(
         "a_first_target".to_owned(),
-        s183_stored(&client, "S183A", 2).await,
+        sched_repeat_stored(&client, "S183A", 2).await,
     );
     event.insert(
         "a_second_wait".to_owned(),
@@ -38013,11 +38428,11 @@ async fn s183_every_schedule_scenario(tcp_port: u16, _monitor_port: u16) -> Vec<
     );
     event.insert(
         "a_second_target".to_owned(),
-        s183_stored(&client, "S183A", 3).await,
+        sched_repeat_stored(&client, "S183A", 3).await,
     );
     event.insert(
         "a_stored_schedule".to_owned(),
-        s183_stored(&client, "S183A", 1).await,
+        sched_repeat_stored(&client, "S183A", 1).await,
     );
     event.insert(
         "a_state".to_owned(),
