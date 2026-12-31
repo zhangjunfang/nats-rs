@@ -1,9 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-30（Asia/Shanghai）
-评估基线：`nats-rs v0.529.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.530.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
 
+## v0.530.0 状态更新：JetStream StreamConfig subject_transform 与 republish 语义校验（S167）
+
+- **实现**：`js_parse_create` 末尾在 subjects 校验后新增 transform/republish 语义：transform 源非法 → 400/10155 `stream transform source: invalid subject <src>`；目标非法 → 400/10156 `stream transform: invalid mapping destination: invalid transform`；新增 `js_new_subject_transform_valid`（src 空等价 `>`、dest 不得含 `*` token、src/dest 的 `>` 存在性一致）失败 → 400/10156 `stream transform: invalid subject`。republish 空 src 非 pedantic 归一化 `>`、pedantic → 400/10157 `pedantic mode: republish source can not be empty`；`>`→`>` 且 stream 单 subject 等于 transform src 时 pedantic → 400/10157 `pedantic mode: implicit republish based on subject transform`，否则 src/dest 替换为 transform dest；`js_subjects_collide(dest, subject)` → 500/10052 `stream configuration for republish destination forms a cycle`；republish `NewSubjectTransform` 失败 → 500/10052 `stream configuration for republish with transform from '<src>' to '<dest>' not valid`；归一化 src/dest 写回 republish 对象并投影到 STREAM.INFO。
+- **验证**：新增 websocket 官方差分 `stream_transform_and_republish_semantics_match_reference_nats_server`（S167，16 个 raw STREAM.CREATE：5 成功 + 11 错误；5 个 STREAM.INFO 投影），1 event 与官方一致。lib 78、WebSocket 134、总 Rust 574、参考差分 410/1056（official async-nats 407 + raw3）、167 场景/835 图。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.530.0`（4,532,224 字节）。
+- **仍未达到 1.0**：仅单机、单账户 `$G`、memory stream、raw STREAM.CREATE/INFO、默认 strict；`js_new_subject_transform_valid` 仅实现本轮规则，未实现 `ValidateMapping` 完整映射函数 token（占位符/函数/参数索引）与 `NewSubjectTransform` 完整通配符规则；未验证 transform/republish 实际消息变换与转发、UPDATE、mirror/sources、typed async-nats、file 存储、集群/leaf/gateway、多账户/tier、慢消费者；其余缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ## v0.529.0 状态更新：JetStream StreamConfig subject_transform 与 republish 嵌套解码（S166）
 
 - **实现**：`js_validate_stream_create_config_fields` 末尾新增 `subject_transform`（`server.SubjectTransformConfig`：src/dest string）与 `republish`（`server.RePublish`：src/dest string、headers_only bool）类型校验：非对象 → 400/10025 `Go struct field StreamConfigRequest.subject_transform of type server.SubjectTransformConfig` / `... republish of type server.RePublish`；字段类型 → `subject_transform.src|dest of type string`、`republish.src|dest of type string`、`republish.headers_only of type bool`；缺失/null 的 transform src/dest 写入 `""`；republish 缺失/null dest 写入 `""`，null src/headers_only 删除。`js_stream_create_unknown_field` 扩展 strict 下 transform（src/dest）与 republish（src/dest/headers_only）嵌套未知键（400/10025 `json: unknown field "<key>"`）。`js_parse_create` 末尾删除 null 的 subject_transform/republish，INFO 省略。映射/循环语义（IsValidSubject/ValidateMapping/NewSubjectTransform、republish 空 src→">"/pedantic/循环）未实现（边界）。

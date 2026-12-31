@@ -5036,6 +5036,21 @@ fn js_subjects_collide(left: &str, right: &str) -> bool {
     true
 }
 
+fn js_new_subject_transform_valid(src: &str, dest: &str) -> bool {
+    if dest.is_empty() {
+        return true;
+    }
+    let src = if src.is_empty() { ">" } else { src };
+    if !js_is_valid_subject(src) || !js_is_valid_subject(dest) {
+        return false;
+    }
+    if dest.split('.').any(|token| token == "*") {
+        return false;
+    }
+    let has_full_wildcard = |subject: &str| subject.split('.').any(|token| token == ">");
+    has_full_wildcard(src) == has_full_wildcard(dest)
+}
+
 fn js_parse_create(
     name: &str,
     payload: &[u8],
@@ -5575,6 +5590,114 @@ fn js_parse_create(
     }
     if config.get("republish").is_some_and(Value::is_null) {
         config.remove("republish");
+    }
+    if let Some(transform) = config.get("subject_transform").and_then(Value::as_object) {
+        let source = transform.get("src").and_then(Value::as_str).unwrap_or("");
+        let destination = transform.get("dest").and_then(Value::as_str).unwrap_or("");
+        if !source.is_empty() && !js_is_valid_subject(source) {
+            return Err(js_error(
+                kind,
+                400,
+                10155,
+                &format!("stream transform source: invalid subject {source}"),
+            ));
+        }
+        if !destination.is_empty() {
+            if !js_is_valid_subject(destination) {
+                return Err(js_error(
+                    kind,
+                    400,
+                    10156,
+                    "stream transform: invalid mapping destination: invalid transform",
+                ));
+            }
+            if !js_new_subject_transform_valid(source, destination) {
+                return Err(js_error(
+                    kind,
+                    400,
+                    10156,
+                    "stream transform: invalid subject",
+                ));
+            }
+        }
+    }
+    let transform_pair = config
+        .get("subject_transform")
+        .and_then(Value::as_object)
+        .map(|transform| {
+            (
+                transform
+                    .get("src")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_owned(),
+                transform
+                    .get("dest")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_owned(),
+            )
+        });
+    if let Some(republish) = config.get_mut("republish").and_then(Value::as_object_mut) {
+        let mut source = republish
+            .get("src")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned();
+        let mut destination = republish
+            .get("dest")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned();
+        if source.is_empty() {
+            if pedantic {
+                return Err(js_error(
+                    kind,
+                    400,
+                    10157,
+                    "pedantic mode: republish source can not be empty",
+                ));
+            }
+            source = ">".to_owned();
+        }
+        if destination == ">" && source == ">" {
+            if let Some((transform_source, transform_destination)) = &transform_pair {
+                if subjects.len() == 1 && transform_source == &subjects[0] {
+                    if pedantic {
+                        return Err(js_error(
+                            kind,
+                            400,
+                            10157,
+                            "pedantic mode: implicit republish based on subject transform",
+                        ));
+                    }
+                    source = transform_destination.clone();
+                    destination = transform_destination.clone();
+                }
+            }
+        }
+        for subject in &subjects {
+            if js_subjects_collide(&destination, subject) {
+                return Err(js_error(
+                    kind,
+                    500,
+                    10052,
+                    "stream configuration for republish destination forms a cycle",
+                ));
+            }
+        }
+        if !js_new_subject_transform_valid(&source, &destination) {
+            return Err(js_error(
+                kind,
+                500,
+                10052,
+                &format!(
+                    "stream configuration for republish with transform from '{source}' to '{destination}' not valid"
+                ),
+            ));
+        }
+        republish.insert("src".to_owned(), Value::String(source));
+        republish.insert("dest".to_owned(), Value::String(destination));
     }
     if config.get("placement").is_some_and(Value::is_null) {
         config.remove("placement");

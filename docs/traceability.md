@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.529.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.530.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -198,6 +198,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 | S145 消费者 deliver 通配符与 ack/replay policy 枚举 | 上游 `subjectIsLiteral`：整 token `*`/`>` → `NewJSConsumerDeliverToWildcardsError` 400/10079，先于 `IsValidSubject`/保留前缀 10112 与循环 10081；`AckPolicy.UnmarshalJSON` 只接受 none/all/explicit/flow_control、`ReplayPolicy.UnmarshalJSON` 只接受 instant/original，否则 API `JSInvalidJSONError` 400/10025 `invalid JSON: can not unmarshal "<raw>"` | `js_parse_consumer_config_with_limits` 顶部校验 ack/replay 枚举，非法 → 400/10025 + Go %q 文案；push 分支在 10112/10081 前 `contains_wildcard(deliver_subject)` → 400/10079 |
 | S146 消费者 deliver_policy/priority_policy 枚举解码 | 上游 `DeliverPolicy.UnmarshalJSON`（all/last/new/by_start_sequence/by_start_time/last_per_subject/undefined→all，非法 `can not unmarshal %q`）与 `PriorityPolicy.UnmarshalJSON`（none/overflow/pinned_client/prioritized，非法 `unknown priority policy: %v`）均在 API JSON 解码阶段拒绝 → 400/10025 `invalid JSON: ...` | `js_parse_consumer_config_with_limits` 在 config 解析后按同样枚举校验，非法 → 400/10025（Go 文案）；`undefined` 规范化为 `all`；priority 非法输出 `invalid JSON: unknown priority policy: <raw>` |
 | S147 消费者 ack_wait 负值 | 上游 `setConsumerConfigDefaults`：`AckWait == 0 && (explicit/all)` → 30s，BackOff 非空 → `Backoff[0]`；负数不被覆盖；`checkConsumerCfg` 在 BackOff 负值 10184 后检查 `AckWait < 0` → 400/10183 `consumer ack wait needs to be positive` | `js_parse_consumer_config_with_limits`：`ack_wait_zero` 仅缺失/0；负值保留；在 10184 后检查 `ack_wait < 0` → 400/10183 |
+| S167 StreamConfig subject_transform 与 republish 语义校验 | transform 源/目标 `IsValidSubject`、`ValidateMapping`/`NewSubjectTransform`、republish 空 src→">"、pedantic、隐式变换、与 stream subjects 循环、`NewSubjectTransform`；10155/10156/10157/10052 文案 | `js_new_subject_transform_valid` 与 `js_parse_create` 末尾语义校验；归一化 src/dest 写回及 STREAM.INFO 投影 |
 | S166 StreamConfig subject_transform 与 republish 嵌套解码 | 上游 SubjectTransformConfig src/dest string、RePublish src/dest string/headers_only bool：非对象 server.SubjectTransformConfig/server.RePublish，字段类型路径，strict 嵌套未知键，null 指针省略，缺失字段序列化 | `js_validate_stream_create_config_fields` 新增类型校验与缺失字段归一化；`js_stream_create_unknown_field` 扩展嵌套键；末尾删除 null | 新增 `stream_config_transform_and_republish_decoding_matches_reference_nats_server`；官方 17 个 raw STREAM.CREATE（6 成功 + 11 错误）+ 6 个 STREAM.INFO；1 event 一致 |
 | S165 StreamConfig placement 解码与 preferred 限制 | 上游 Placement cluster string/tags []string/preferred string：非对象 server.Placement、字段类型路径、元素 StreamConfigRequest.placement.tags.<index>；strict 嵌套未知键；空零结构体 nil、tags:[] 保留 {}、preferred 非空 500/10052 | `js_validate_stream_create_config_fields` 新增 placement 校验与 null 元素→""；`js_stream_create_unknown_field` 扩展嵌套键；末尾归一化与 preferred 检查 | 新增 `stream_config_placement_decoding_matches_reference_nats_server`；官方 20 个 raw STREAM.CREATE（8 成功 + 12 错误）+ 8 个 STREAM.INFO；1 event 一致 |
 | S164 Stream 特性约束矩阵与检查顺序 | 上游 handler：sealed→500/10052、mirror_direct 无 mirror→`stream has no mirror but does have mirror direct`；checkStreamCfg：deny_purge&&allow_rollup→counter（discard new/TTL/schedules/retention）→discard_new_per_subject→marker→schedules（discard new）→persist async（file/replicas/atomic） | `js_parse_create` 前置 sealed/mirror_direct；counter、schedules 顺序前移对齐；归一化保留 | 新增 `stream_config_feature_constraints_match_reference_nats_server`；官方 21 个 raw STREAM.CREATE（5 成功 + 16 错误）+ 5 个 STREAM.INFO；1 event 一致 |
@@ -1031,6 +1032,14 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 
 
 
+### S167
+
+- 上游：`SubjectTransformConfig{Source, Destination}` → `IsValidSubject(src)`（10155 `stream transform source: invalid subject %s`）、`ValidateMapping(src, dest)`（10156 `stream transform: invalid mapping destination: invalid transform`）、`NewSubjectTransform(src, dest)`（10156 `stream transform: invalid subject`）；`RePublish{Source, Destination, HeadersOnly}` → 空 src 非 pedantic 置 `>`、pedantic 10157 `pedantic mode: republish source can not be empty`；隐式变换（src/dest 均 `>` 且 transform 存在、单 subject 等于 transform src）pedantic 10157 `pedantic mode: implicit republish based on subject transform`，否则 src/dest 置 transform dest；`SubjectsCollide(dest, subject)` 500/10052 `stream configuration for republish destination forms a cycle`；`NewSubjectTransform` 失败 500/10052 `stream configuration for republish with transform from '%s' to '%s' not valid`。
+- Rust：`js_new_subject_transform_valid`（src 空等价 `>`、dest 不得含 `*` token、src/dest 的 `>` 存在性一致）；`js_parse_create` 末尾在 subjects 校验之后按 transform → republish 空 src/pedantic → 隐式变换 → 循环 → republish transform 顺序校验，归一化 src/dest 写回。
+- 图与说明：[S167-jetstream-stream-transform-semantics.md](scenarios/S167-jetstream-stream-transform-semantics.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
+- 验证：1 event 与官方一致（16 个 raw STREAM.CREATE：5 成功 + 11 错误；5 个 STREAM.INFO 投影）；lib 78、WebSocket 133→134、总 574、ref 410/1056（official 407 + raw3）、167 场景/835 图。
+- 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.530.0`（4,532,224 字节）；证据 `artifacts/verification/v0.530.0/native-windows/`。
+- 明确差异：仅单机、单账户 $G、memory stream、raw CREATE/INFO、默认 strict；`js_new_subject_transform_valid` 未实现 `ValidateMapping` 完整映射函数 token（占位符/函数/参数索引）与 `NewSubjectTransform` 完整通配符规则；未验证 transform/republish 实际消息变换与转发、UPDATE、mirror/sources、typed async-nats、file/cluster、多账户/慢消费者；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0，**1.0 未达到**。
 ### S166
 
 - 上游：`SubjectTransformConfig{Source string json:"src", Destination string json:"dest"}`（无 omitempty）；`RePublish{Source string json:"src,omitempty", Destination string json:"dest", HeadersOnly bool json:"headers_only,omitempty"}`。strict 解码错误：`Go struct field StreamConfigRequest.subject_transform of type server.SubjectTransformConfig`、`StreamConfigRequest.subject_transform.src|dest of type string`、`... republish of type server.RePublish`、`republish.src|dest of type string`、`republish.headers_only of type bool`、嵌套未知键 `json: unknown field "<key>"`。null 指针 INFO 省略；transform 对象存在时 src/dest 均序列化（缺失为 `""`）；republish dest 总是序列化，src/headers_only 空值 omitempty 省略。语义校验（IsValidSubject/ValidateMapping/NewSubjectTransform、republish 空 src 与循环）本轮未实现。
@@ -2056,9 +2065,9 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - 明确差异：只实现 CLIENT 策略；无 route/leaf/gateway 默认 retry、S70 时 `isSlowConsumer` 恢复日志（后续由 S80 补齐）、TLS 握手写超时短路、account slow stats、stall gate（default CLIENT plain psub 后续由 S75 补齐）、其他 listener 写超时；真实 socket 差分验证 retry 最终零进展关闭，有进展保持连接由确定性单测覆盖；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
 
 |---|---|
-| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.529.0`；`VERSION` 文件同步为 `0.529.0` |
+| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.530.0`；`VERSION` 文件同步为 `0.530.0` |
 | 上游目标版本 | `TARGET_NATS_VERSION="2.15.4"`，`INFO.version="2.15.4"` |
-| Git 标签 | `v0.529.0`（v0.1.0 至 v0.528.0 历史标签保留） |
+| Git 标签 | `v0.530.0`（v0.1.0 至 v0.529.0 历史标签保留） |
 | 变更记录 | [CHANGELOG.md](../CHANGELOG.md) |
 | 文档同步检查 | `scripts/check-version.sh` 校验 Cargo/VERSION/CHANGELOG/文档存在同一版本 |
 | 干净环境证据 | [verification.md](verification.md)；`artifacts/verification/v0.54.0/`；旧版本证据保留于各自版本目录 |
@@ -3439,4 +3448,4 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S76 图表补充（v0.441.0 no_fast_producer_stall）**：新增 [S76 no_fast_producer_stall](scenarios/S76-no-fast-producer-stall.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 75→76、图 375→380；真实新增 websocket 集成 1、lib 单测 1。
 - **S77 图表补充（v0.442.0 Stale Connection 统计）**：新增 [S77 Stale Connection 统计](scenarios/S77-stale-connection-stats.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 76→77、图 380→385；真实新增 websocket 集成 1。
 - **S78 图表补充（v0.443.0 默认等待模式的队列组 stall）**：新增 [S78 默认等待模式的队列组 stall 规划](scenarios/S78-queue-group-stall-planning.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 77→78、图 385→390；真实新增 websocket 集成 1。
-- **当前验证基线**：`nats-rs 0.529.0`；Rust 总 **573 passed / 0 failed**；参考差分 **409 passed / 0 failed，1055 normalized events**（raw3 + official async-nats 406，S40–S325、S47–S166）；166 场景 / 830 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 52891366027 与标签 `v0.529.0` run 52891375011 均成功；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。
+- **当前验证基线**：`nats-rs 0.530.0`；Rust 总 **574 passed / 0 failed**；参考差分 **410 passed / 0 failed，1056 normalized events**（raw3 + official async-nats 407，S40–S325、S47–S167）；167 场景 / 835 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 52891366027 与标签 `v0.529.0` run 52891375011 均成功；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。

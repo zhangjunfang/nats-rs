@@ -3,6 +3,14 @@
 验证日期：2026-12-30（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.530.0（JetStream StreamConfig subject_transform 与 republish 语义校验，S167）
+
+- 代码：`js_parse_create` 末尾在 subjects 校验后新增 transform/republish 语义校验：transform 10155/10156（新增 `js_new_subject_transform_valid`：src 空等价 `>`、dest 不得含 `*` token、src/dest 的 `>` 存在性一致）、republish 空 src→`>`、pedantic 10157、隐式变换替换/10157、`js_subjects_collide` 循环 500/10052、republish `NewSubjectTransform` 500/10052；归一化 src/dest 写回。
+- 测试：新增 websocket 官方差分 `stream_transform_and_republish_semantics_match_reference_nats_server`（S167，16 个 raw STREAM.CREATE：5 成功 + 11 错误；5 个 STREAM.INFO 投影），1 个 normalized event 与官方一致。
+- 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s179-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
+- 结果：库单元 78、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 134、main 0；总 **574 passed / 0 failed**；参考差分 **410 passed / 0 failed，1056 normalized events**（official async-nats 407 + raw3，S40–S325、S47–S167）。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.530.0`（4,532,224 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 边界：仅单机、单账户 `$G`、memory stream、raw STREAM.CREATE/INFO、默认 strict；`js_new_subject_transform_valid` 仅实现本轮规则，未实现 `ValidateMapping` 完整映射函数 token（占位符/函数/参数索引）与 `NewSubjectTransform` 完整通配符规则；未验证 transform/republish 实际消息变换与转发、UPDATE、mirror/sources、typed async-nats、file/集群；其余 JetStream 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ## v0.529.0（JetStream StreamConfig subject_transform 与 republish 嵌套解码，S166）
 
 - 代码：`js_validate_stream_create_config_fields` 末尾新增 transform/republish 类型校验（server.SubjectTransformConfig、server.RePublish、src/dest string、headers_only bool）与缺失字段归一化；`js_stream_create_unknown_field` 扩展 strict 下 transform/republish 嵌套未知键；`js_parse_create` 末尾删除 null transform/republish。
