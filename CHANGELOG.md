@@ -9,6 +9,8 @@
 - **本机构建**：原生 Windows（无 WSL/Kiri）fmt/clippy/release 通过，release 二进制 `nats-rs 0.547.0`（4,687,360 字节）；干净全量证据 `artifacts/verification/v0.547.0/native-windows/`。
 - **边界**：仅单机、单账户 `$G`、memory stream、raw CREATE、官方 async-nats request、typed get_raw_message、STREAM.INFO 轮询；S184 未创建消费者；仅 UTC cron（无时区或 UTC 头），非 UTC IANA/DST 未实现；官方差分实际触发仅 `*/2 * * * * *`，其余字段语义由 Go 向量单测覆盖；未验证分钟/小时/日/月/年真实跨度等待、DST、时钟跳变、半秒/边界取整、极大年份/duration/溢出、多个 cron 并发/交错、source 更新、目标被 TTL/PURGE/DELETE/limits/rollup 删除后的状态、调度 subject 移除、file/重启、时间轮/sched.db 持久化、消费者/ack 策略、集群/leaf/gateway、typed async-nats 完整路径、多账户/tier、慢消费者；候选以 10ms 全流扫描与最新目标消息推导替代上游时间轮，真实 Next 绝对时间未逐字比较；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
+- **托管CI核验**：v0.547.0 原生 Windows `main` run 53010052057、标签 `v0.547.0` run 53010060087 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S184 及全部 593 项测试。
+
 ## [0.546.0] - 2027-01-01
 
 - **JetStream 消息调度 @every 重复触发（S183）**：新增 `JsSchedulePattern { At, Every }` 与 `js_parse_schedule_pattern`，支持 `@every <Go duration>`：使用 `js_parse_go_duration`，要求间隔 `>=1s` 且无时区头；无效模式返回 400/10189，禁用调度返回 400/10188。新增 `js_schedule_round_second` 复刻 Go `Round(time.Second)`。`js_fire_due_schedules` 在每个流构建 `latest_repeat_next`（带 `Nats-Scheduler` 与可解析 `Nats-Schedule-Next` 时间戳的目标消息，取 seq 大于调度 seq 的最新目标）；`@every` 初次到期为 `round(message.time)+duration`，后续以最新目标的下一次时间为到期；到期后 `next = round(due)+duration`，若早于 now 则 `next = round(now)+duration`。目标头 `Nats-Schedule-Next` 写入 RFC3339 时间戳（`@at` 仍为 `purge`），`js_store_message` 只对 purge 清除调度 subject，因此调度消息保留并继续触发；source/TTL/rollup/头剥离沿用 S181/S182。

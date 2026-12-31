@@ -120,7 +120,7 @@ sequenceDiagram
 - **J/K（禁用优先级）**：`allow_msg_schedules=false` + 有效 `0 0 * * * *`（J）或无效 `* * * * *`（K）均返回 `400/10188 message schedules is disabled`，messages=0。
 - **1 个 normalized event** 与官方 nats-server v2.15.4 全部比较字段一致。
 - **lib 单测**：`cron_schedule_parser_and_next_match_upstream_vectors` 使用 Go 1.27.5 直接运行上游 `server/cron.go` 生成的 26 组 next-time 向量 + 7 组别名向量（含秒/分/时/日/月/星期、范围、步长、逗号、名称、`?`/starBit OR/AND、闰年、跨年、分数秒截断），并断言 4 种解析错误、April 31 5 年不可达与 @at/@every 时区拒绝；lib 79→80。
-- **托管CI核验**：待补（提交后回填 run ID）。
+- **托管CI核验**：v0.547.0 原生 Windows `main` run 53010052057、标签 `v0.547.0` run 53010060087 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S184 及全部 593 项测试。
 
 ## 8. 边界
 
