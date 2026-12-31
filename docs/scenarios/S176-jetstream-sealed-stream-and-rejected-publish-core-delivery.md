@@ -109,7 +109,7 @@ sequenceDiagram
 - **C（S176C，max_msg_size 拒绝的核心投递）**：memory stream subjects `s176c.>`、`max_msg_size=4`；
   - 发布 `s176c.one/too-large`（9 字节）→ PubAck 错误（`error_present=true`、stream=S176C、seq=0；上游 400/10054 `message size exceeds maximum allowed`）；**核心订阅仍收到 `s176c.one/too-large`（reply_present=true）**；STREAM.INFO messages=0、first=0、last=0。
 - **1 个 normalized event** 与官方 nats-server v2.15.4 全部一致；修复前候选在 sealed 发布时误入库（messages=2）、duplicate 与 max_msg_size 拒绝时核心订阅读不到原消息。
-- **托管CI核验**：待补（提交后回填 run ID）。
+- **托管CI核验**：v0.539.0 原生 Windows `main` run 52950755538、标签 `v0.539.0` run 52950764790 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S176 及全部 584 项测试。
 
 ## 8. 边界
 
