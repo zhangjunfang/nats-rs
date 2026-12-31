@@ -135,7 +135,7 @@ sequenceDiagram
 - **I（S180I，无效 scheduler）**：`Nats-Schedule-Next: nope`、`Nats-Scheduler: s180i.jobs` → 10212 `message schedules invalid scheduler`；messages=0。
 - **J（S180J，客户端清除调度）**：先发布未来 `@at T+1h`、target `s180j.work` 的调度（seq1）；再发布 `s180j.purge`，`Nats-Schedule-Next: purge`、`Nats-Scheduler: s180j.jobs`（seq2）。流 messages=1、first=2、last=2；seq2 保留 `Nats-Scheduler: s180j.jobs` 与 `Nats-Schedule-Next: purge`；调度 seq1 被清除。
 - **1 个 normalized event** 与官方 nats-server v2.15.4 全部字段一致。
-- **托管CI核验**：待补（提交后回填 run ID）。
+- **托管CI核验**：v0.543.0 原生 Windows `main` run 52978151592、标签 `v0.543.0` run 52978161052 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S180 及全部 588 项测试。
 
 ## 8. 边界
 
