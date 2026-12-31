@@ -3,6 +3,14 @@
 验证日期：2026-12-30（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.540.0（JetStream StreamConfig subject_delete_marker_ttl 运行期删除标记，S177）
+
+- 代码：`js_is_subject_delete_marker`（`Nats-Marker-Reason` 非空或 `KV-Operation: PURGE`）；`js_remove_header`/`js_set_header` 复刻 `removeHeaderIfPresent`/`genHeader`；发布路径 TTL 钳制（匹配流、ttl>0、SDM 整秒数>0、round `max_msgs_per_subject != 1`、ttl<下限时把 `Nats-TTL` 改写为整数秒下限）；`js_expire_stream` 返回 marker subject 列表，到期升序移除并终止 pending，非 marker 且无同 subject 其他消息时以 `next_seq` 插入空 payload marker（`Nats-Marker-Reason: MaxAge`、`Nats-TTL: {js_go_duration_string(SDM 秒数×1s)}`、`Nats-Rollup: sub`）；marker 之后到期仅删除；后台 tick、`handle_js_api` 扫描与 `js_expire_for_subject` 触发 `js_push_new_messages`；后台变更判定含 messages.len/last_seq/next_seq。
+- 测试：新增 websocket 官方差分 `subject_delete_marker_runtime_matches_reference_nats_server`（S177：S177A TTL 1s→存储头 `Nats-TTL=2`、到期生成 marker（`Nats-TTL=2s`/`Nats-Marker-Reason=MaxAge`/`Nats-Rollup=sub`、空 payload）、marker 到期 messages=0/first=3/last=2；S177B max_age=1s 到期生成 marker 并最终删除；S177C TTL=3s 不钳制），1 个 normalized event 与官方一致。
+- 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s189-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
+- 结果：库单元 79、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 144、main 0；总 **585 passed / 0 failed**；参考差分 **420 passed / 0 failed，1066 normalized events**（official async-nats 417 + raw3，S40–S325、S47–S177）。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.540.0`（4,647,424 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 边界：仅单机、单账户 `$G`、memory stream、raw CREATE、官方 async-nats `Nats-TTL` 发布与 typed `get_raw_message`、STREAM.INFO 轮询；未验证同一 subject 多条消息分批到期与 `sdm.pending` 2 秒去重、`max_msgs_per_subject=1`、marker 经 sourced `processJetStreamMsg` 的输入变换/republish/limits/counter 完整路径、`KV-Operation: PURGE` marker 探针、消费者对 marker 的交付/pending/ack floor、`STREAM.UPDATE` 切换 SDM TTL、file 存储/重启恢复/jetstream versioning/mirror/source、集群/leaf/gateway、typed async-nats 完整路径、多账户/tier、慢消费者；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ## v0.539.0（JetStream StreamConfig sealed 运行期与拒绝发布的核心投递，S176）
 
 - 代码：`publish_client_message` 的 `stream_target` 新增 sealed；流匹配后、任何 JetStream 校验前调用一次 `publish_with_responders`（原 reply/headers/payload，allow_no_responders=false），成功路径移除第二次投递，使 sealed/limits/headers/duplicate 原生消息仍核心投递；sealed 流在 counter/TTL/expected-sequence 校验前调用 `js_send_publish_error(400, 10109, "invalid operation on sealed stream")` 并返回（no_ack helper 静默），不存储。

@@ -1,9 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-30（Asia/Shanghai）
-评估基线：`nats-rs v0.539.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.540.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
 
+## v0.540.0 状态更新：JetStream StreamConfig subject_delete_marker_ttl 运行期删除标记（S177）
+
+- **实现**：`js_expire_stream` 改为返回新建 marker 的 subject 列表；配置 `subject_delete_marker_ttl` 整秒数 > 0 时，对到期消息（per-message TTL 或 stream max_age）升序处理：移除消息并 `js_terminate_pending_for_removed_message`；若该消息是删除标记（`js_is_subject_delete_marker`：`Nats-Marker-Reason` 非空或 `KV-Operation: PURGE`）则仅删除；否则若流内没有同 subject 的其他消息，则以 `next_seq` 插入 marker（同 subject、空 payload、`Nats-Marker-Reason: MaxAge`、`Nats-TTL: {js_go_duration_string(SDM 秒数×1s)}`、`Nats-Rollup: sub`），更新 `next_seq/last_seq/last_ts` 并返回 subject；marker 之后到期仅删除、不再生成新 marker。发布路径在匹配流且 `ttl > 0`、`subject_delete_marker_ttl > 0`、`max_msgs_per_subject != 1`、`ttl < SDM 整秒数` 时，用 `js_remove_header`/`js_set_header` 复刻上游 `removeHeaderIfPresent`+`genHeader` 将 `Nats-TTL` 改写为整数秒下限（如 `1s`→`2`），不小于下限时保持原头（`3s` 保持 `3s`）。后台 tick、`handle_js_api` 起始到期扫描与 `State::js_expire_for_subject` 均对 marker subject 调用 `js_push_new_messages`；后台变更判定扩展为 messages.len/last_seq/next_seq。
+- **验证**：新增 websocket 官方差分 `subject_delete_marker_runtime_matches_reference_nats_server`（S177：S177A CREATE 响应的 `allow_msg_ttl/allow_rollup_hdrs/deny_purge/subject_delete_marker_ttl`；发布 `Nats-TTL: 1s` 后 `get_raw_message(1)` 的 `Nats-TTL="2"`；INFO messages=1/first=1/last=1；到期后 marker seq2：subject s177a.one、payload 空、`Nats-TTL="2s"`、`Nats-Marker-Reason="MaxAge"`、`Nats-Rollup="sub"`，INFO messages=1/first=2/last=2；marker 到期后 messages=0/first=3/last=2；S177B `max_age=1s`、SDM 2s 的无 TTL 消息到期生成同形 marker 并最终删除；S177C `Nats-TTL: 3s` 不钳制、存储头为 `3s`），1 event 与官方一致。lib 79、WebSocket 144、总 Rust 585、参考差分 420/1066（official async-nats 417 + raw3）、177 场景/885 图。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.540.0`（4,647,424 字节）。
+- **仍未达到 1.0**：仅单机、单账户 `$G`、memory stream、raw CREATE、官方 async-nats `Nats-TTL` 发布与 typed `get_raw_message`、STREAM.INFO 轮询；未验证同一 subject 多条消息分批到期与 `sdm.pending` 2 秒去重、`max_msgs_per_subject=1`、marker 经 sourced `processJetStreamMsg` 的输入变换/republish/limits/counter 完整路径、`KV-Operation: PURGE` marker 探针、消费者对 marker 的交付/pending/ack floor、`STREAM.UPDATE` 切换 SDM TTL、file 存储/重启恢复/jetstream versioning/mirror/source、集群/leaf/gateway、typed async-nats 完整路径、多账户/tier、慢消费者；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍为 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ## v0.539.0 状态更新：JetStream StreamConfig sealed 运行期与拒绝发布的核心投递（S176）
 
 - **实现**：`publish_client_message` 在流匹配后先调用一次 `publish_with_responders` 投递原消息（原 reply/headers/payload，`allow_no_responders=false`），再进行 JetStream 校验；成功入库路径移除第二次投递，因此 sealed、limits/headers 拒绝、duplicate 的原消息都到达核心订阅（对应上游 `processInboundClientMsg` 独立匹配核心订阅与流内部订阅，JS 结果不影响核心投递）。`stream_target` 元组新增 sealed；sealed 流在 counter/TTL/expected-sequence 校验前通过 `js_send_publish_error` 返回 400/10109 `invalid operation on sealed stream`（`no_ack=true` 时由 S175 守卫静默）且不入库。既有 sealed 更新强制字段、MSG.DELETE/PURGE 错误、解封错误与 MSG.GET 可读由本轮差分复核。

@@ -4122,7 +4122,12 @@ fn js_purge_all_consumers(stream: &mut JsStream, new_first_seq: u64) {
     }
 }
 
-fn js_expire_stream(stream: &mut JsStream) {
+fn js_is_subject_delete_marker(headers: Option<&[u8]>) -> bool {
+    js_header_value(headers, "Nats-Marker-Reason").is_some_and(|value| !value.is_empty())
+        || js_header_value(headers, "KV-Operation") == Some("PURGE")
+}
+
+fn js_expire_stream(stream: &mut JsStream) -> Vec<String> {
     let max_age = stream
         .config
         .get("max_age")
@@ -4134,6 +4139,15 @@ fn js_expire_stream(stream: &mut JsStream) {
         .get("allow_msg_ttl")
         .and_then(Value::as_bool)
         .unwrap_or(false);
+    let subject_delete_marker_ttl = stream
+        .config
+        .get("subject_delete_marker_ttl")
+        .and_then(Value::as_i64)
+        .unwrap_or(0)
+        .max(0);
+    let sdm_seconds = (subject_delete_marker_ttl / 1_000_000_000) as u64;
+    let sdm_enabled = sdm_seconds > 0;
+    let sdm_duration = js_go_duration_string(sdm_seconds * 1_000_000_000);
     let expired: Vec<u64> = stream
         .messages
         .values()
@@ -4153,12 +4167,49 @@ fn js_expire_stream(stream: &mut JsStream) {
         .map(|message| message.seq)
         .collect();
     if expired.is_empty() {
-        return;
+        return Vec::new();
     }
+    let mut markers = Vec::new();
     for seq in expired {
-        if let Some(removed) = stream.messages.remove(&seq) {
-            js_terminate_pending_for_removed_message(stream, seq, &removed.subject);
+        let Some(removed) = stream.messages.remove(&seq) else {
+            continue;
+        };
+        js_terminate_pending_for_removed_message(stream, seq, &removed.subject);
+        if !sdm_enabled || js_is_subject_delete_marker(removed.headers.as_deref()) {
+            continue;
         }
+        // Upstream `handleRemovalOrSdm` only proposes a marker when the
+        // expiring message is the last remaining message for its subject.
+        // The marker itself carries Nats-TTL and Nats-Rollup: sub, and when
+        // it later expires it is a marker so no further marker is created.
+        let still_present = stream
+            .messages
+            .values()
+            .any(|message| message.subject == removed.subject);
+        if still_present {
+            continue;
+        }
+        let marker_seq = stream.next_seq;
+        stream.next_seq = stream.next_seq.saturating_add(1);
+        let time = js_now();
+        let headers = format!(
+            "NATS/1.0\r\nNats-Marker-Reason: MaxAge\r\nNats-TTL: {sdm_duration}\r\nNats-Rollup: sub\r\n\r\n"
+        )
+        .into_bytes();
+        stream.messages.insert(
+            marker_seq,
+            JsMessage {
+                subject: removed.subject.clone(),
+                seq: marker_seq,
+                data: Vec::new(),
+                headers: Some(headers),
+                time: time.clone(),
+                published_at: tokio::time::Instant::now(),
+            },
+        );
+        stream.last_seq = marker_seq;
+        stream.last_ts = Some(time);
+        markers.push(removed.subject);
     }
     if stream.messages.is_empty() {
         stream.first_seq = stream.last_seq.saturating_add(1);
@@ -4167,6 +4218,41 @@ fn js_expire_stream(stream: &mut JsStream) {
         stream.first_seq = *first_seq;
         stream.first_ts = Some(first_message.time.clone());
     }
+    markers
+}
+
+/// Remove every line for `key` from a NATS/1.0 header block, matching upstream
+/// `removeHeaderIfPresent` (nil when only the empty block remains).
+fn js_remove_header(headers: Option<&[u8]>, key: &str) -> Option<Vec<u8>> {
+    let mut filtered = headers?.to_vec();
+    loop {
+        let Some(start) = header_key_index(&filtered, key.as_bytes()) else {
+            return Some(filtered);
+        };
+        let Some(end) = filtered[start..]
+            .windows(2)
+            .position(|window| window == b"\r\n")
+        else {
+            return Some(filtered);
+        };
+        filtered.drain(start..start + end + 2);
+        if filtered.len() <= b"NATS/1.0\r\n\r\n".len() {
+            return None;
+        }
+    }
+}
+
+/// Append (or create) one header field exactly like upstream `genHeader`.
+fn js_set_header(headers: Option<&[u8]>, key: &str, value: &str) -> Vec<u8> {
+    let mut output = Vec::new();
+    match headers {
+        Some(headers) if headers.len() > 2 => {
+            output.extend_from_slice(&headers[..headers.len() - 2]);
+        }
+        _ => output.extend_from_slice(b"NATS/1.0\r\n"),
+    }
+    output.extend_from_slice(format!("{key}: {value}\r\n\r\n").as_bytes());
+    output
 }
 
 fn js_required_api_level(config: &serde_json::Map<String, Value>) -> &'static str {
@@ -10651,7 +10737,7 @@ fn js_consumer_next(
     let Some(stream) = state.js_streams.get_mut(stream_name) else {
         return (None, 0, 0, false);
     };
-    js_expire_stream(stream);
+    let _ = js_expire_stream(stream);
     let Some(consumer_snapshot) = stream.consumers.get(consumer_name).cloned() else {
         return (None, 0, 0, false);
     };
@@ -11812,12 +11898,23 @@ async fn js_push_maintenance_loop(shared: Arc<ServerShared>, mut shutdown: watch
 
 fn js_expire_streams_background(state: &mut State) -> bool {
     let mut expired = false;
-    for stream in state.js_streams.values_mut() {
-        let before = stream.messages.len();
-        js_expire_stream(stream);
-        if stream.messages.len() != before {
+    let mut sdm_pushes: Vec<(String, String)> = Vec::new();
+    for (name, stream) in state.js_streams.iter_mut() {
+        let before_len = stream.messages.len();
+        let before_last = stream.last_seq;
+        let before_next = stream.next_seq;
+        for subject in js_expire_stream(stream) {
+            sdm_pushes.push((name.clone(), subject));
+        }
+        if stream.messages.len() != before_len
+            || stream.last_seq != before_last
+            || stream.next_seq != before_next
+        {
             expired = true;
         }
+    }
+    for (name, subject) in sdm_pushes {
+        js_push_new_messages(state, &name, &subject);
     }
     expired
 }
@@ -12023,7 +12120,7 @@ fn js_push_deliver(state: &mut State, stream_name: &str, consumer_name: &str) {
     let Some(stream) = state.js_streams.get_mut(stream_name) else {
         return;
     };
-    js_expire_stream(stream);
+    let _ = js_expire_stream(stream);
     let Some(snapshot) = stream.consumers.get(consumer_name).cloned() else {
         return;
     };
@@ -12840,8 +12937,14 @@ fn handle_js_api(
 ) -> Option<Vec<u8>> {
     let rest = subject.strip_prefix("$JS.API.")?;
     state.js_api_activity = true;
-    for stream in state.js_streams.values_mut() {
-        js_expire_stream(stream);
+    let mut sdm_pushes: Vec<(String, String)> = Vec::new();
+    for (name, stream) in state.js_streams.iter_mut() {
+        for marker_subject in js_expire_stream(stream) {
+            sdm_pushes.push((name.clone(), marker_subject));
+        }
+    }
+    for (name, marker_subject) in sdm_pushes {
+        js_push_new_messages(state, &name, &marker_subject);
     }
     if let Some(direct) = rest.strip_prefix("DIRECT.GET.") {
         let reply = reply.filter(|value| !value.is_empty())?;
@@ -14857,8 +14960,12 @@ impl State {
             })
             .map(|(name, _)| name.clone());
         if let Some(name) = name {
+            let mut sdm_pushes = Vec::new();
             if let Some(stream) = self.js_streams.get_mut(&name) {
-                js_expire_stream(stream);
+                sdm_pushes = js_expire_stream(stream);
+            }
+            for marker_subject in sdm_pushes {
+                js_push_new_messages(self, &name, &marker_subject);
             }
         }
     }
@@ -16839,7 +16946,7 @@ fn publish_client_message(
     if shared.config.jetstream {
         state.js_expire_for_subject(subject);
         let status_headers = js_headers_without_status(headers);
-        let js_headers = js_headers_without_request_info(status_headers.as_deref());
+        let mut js_headers = js_headers_without_request_info(status_headers.as_deref());
         let stream_target = state.js_streams.iter().find_map(|(name, stream)| {
             stream
                 .subjects
@@ -16981,6 +17088,44 @@ fn publish_client_message(
                 }
                 Err(()) => ttl_invalid = true,
                 _ => {}
+            }
+            // Upstream processJetStreamMsgWithBatch ensures a message TTL is
+            // at least the subject delete marker TTL when delete markers are
+            // enabled and max_msgs_per_subject is not 1. The stored header is
+            // rewritten to integer seconds (removeHeaderIfPresent + genHeader).
+            if let Ok(ttl) = js_message_ttl(js_headers.as_deref()) {
+                if ttl > 0 {
+                    let (sdm_ttl, max_per_subject) = state
+                        .js_streams
+                        .get(&stream_name)
+                        .map(|stream| {
+                            (
+                                stream
+                                    .config
+                                    .get("subject_delete_marker_ttl")
+                                    .and_then(Value::as_i64)
+                                    .unwrap_or(0)
+                                    .max(0),
+                                stream
+                                    .config
+                                    .get("max_msgs_per_subject")
+                                    .and_then(Value::as_i64)
+                                    .unwrap_or(-1),
+                            )
+                        })
+                        .unwrap_or((0, -1));
+                    if sdm_ttl > 0 && max_per_subject != 1 {
+                        let minimum_ttl = sdm_ttl / 1_000_000_000;
+                        if ttl < minimum_ttl {
+                            let removed = js_remove_header(js_headers.as_deref(), "Nats-TTL");
+                            js_headers = Some(Cow::Owned(js_set_header(
+                                removed.as_deref(),
+                                "Nats-TTL",
+                                &minimum_ttl.to_string(),
+                            )));
+                        }
+                    }
+                }
             }
         }
         let expected_subject_sequence =

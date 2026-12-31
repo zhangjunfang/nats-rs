@@ -36451,6 +36451,278 @@ async fn sealed_stream_and_core_delivery_of_rejected_publishes_match_reference_n
     let _ = std::fs::remove_dir_all(&root);
 }
 
+async fn s177_raw_outcome(client: &async_nats::Client, subject: &str, payload: &str) -> Value {
+    match client
+        .request(
+            subject.to_owned(),
+            Bytes::from(payload.to_owned().into_bytes()),
+        )
+        .await
+    {
+        Ok(response) => {
+            let value: Value = serde_json::from_slice(&response.payload).unwrap_or(Value::Null);
+            let config = &value["config"];
+            json!({
+                "type": value["type"],
+                "error_code": value["error"]["code"],
+                "error_err_code": value["error"]["err_code"],
+                "error_description": value["error"]["description"],
+                "allow_msg_ttl": config["allow_msg_ttl"],
+                "allow_rollup_hdrs": config["allow_rollup_hdrs"],
+                "deny_purge": config["deny_purge"],
+                "subject_delete_marker_ttl": config["subject_delete_marker_ttl"],
+            })
+        }
+        Err(error) => json!({"request_error": error.to_string()}),
+    }
+}
+
+async fn s177_wait_stream(
+    client: &async_nats::Client,
+    stream: &str,
+    min_last_seq: u64,
+    expected_messages: Option<u64>,
+) -> Value {
+    let mut state = s174_stream_state(client, stream).await;
+    for _ in 0..240 {
+        let last_ok = state["last_seq"].as_u64().unwrap_or(0) >= min_last_seq;
+        let messages_ok =
+            expected_messages.is_none_or(|expected| state["messages"].as_u64() == Some(expected));
+        if last_ok && messages_ok {
+            return state;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+        state = s174_stream_state(client, stream).await;
+    }
+    state
+}
+
+fn s177_stored_json(message: &async_nats::jetstream::message::StreamMessage) -> Value {
+    json!({
+        "subject": message.subject.as_str(),
+        "payload": String::from_utf8_lossy(&message.payload).to_string(),
+        "sequence": message.sequence,
+        "nats_ttl": message.headers.get("Nats-TTL").map(|value| value.as_str().to_owned()),
+        "nats_marker_reason": message.headers.get("Nats-Marker-Reason").map(|value| value.as_str().to_owned()),
+        "nats_rollup": message.headers.get("Nats-Rollup").map(|value| value.as_str().to_owned()),
+    })
+}
+
+async fn s177_stored(client: &async_nats::Client, stream: &str, seq: u64) -> Value {
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let stream_handle = jetstream
+        .get_stream(stream)
+        .await
+        .expect("official async-nats S177 get stream");
+    match stream_handle.get_raw_message(seq).await {
+        Ok(message) => s177_stored_json(&message),
+        Err(error) => json!({"error": error.to_string()}),
+    }
+}
+
+async fn s177_delete_marker_scenario(tcp_port: u16, _monitor_port: u16) -> Vec<Value> {
+    let client = async_nats::ConnectOptions::new()
+        .name("s177-delete-marker")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S177 client connects");
+    let mut event = serde_json::Map::new();
+
+    // A: message TTL below the subject delete marker TTL is clamped and the
+    // stored header rewritten; TTL expiry creates a marker; the marker's own
+    // TTL expiry removes it without creating another marker.
+    event.insert(
+        "a_create".to_owned(),
+        s177_raw_outcome(
+            &client,
+            "$JS.API.STREAM.CREATE.S177A",
+            r#"{"name":"S177A","subjects":["s177a.>"],"storage":"memory","allow_msg_ttl":true,"allow_rollup_hdrs":true,"subject_delete_marker_ttl":2000000000}"#,
+        )
+        .await,
+    );
+    let mut ttl_one_header = async_nats::HeaderMap::new();
+    ttl_one_header.insert("Nats-TTL", "1s");
+    event.insert(
+        "a_pub".to_owned(),
+        s174_publish_ack(&client, "s177a.one", Some(ttl_one_header), b"v1").await,
+    );
+    event.insert(
+        "a_stored_one".to_owned(),
+        s177_stored(&client, "S177A", 1).await,
+    );
+    event.insert(
+        "a_info_one".to_owned(),
+        s174_wait_stream_messages(&client, "S177A", 1).await,
+    );
+    event.insert(
+        "a_after_expiry".to_owned(),
+        s177_wait_stream(&client, "S177A", 2, Some(1)).await,
+    );
+    event.insert(
+        "a_stored_two".to_owned(),
+        s177_stored(&client, "S177A", 2).await,
+    );
+    event.insert(
+        "a_final".to_owned(),
+        s177_wait_stream(&client, "S177A", 2, Some(0)).await,
+    );
+
+    // B: a message with no Nats-TTL expires by stream max_age and creates a
+    // marker the same way.
+    event.insert(
+        "b_create".to_owned(),
+        s177_raw_outcome(
+            &client,
+            "$JS.API.STREAM.CREATE.S177B",
+            r#"{"name":"S177B","subjects":["s177b.>"],"storage":"memory","max_age":1000000000,"allow_msg_ttl":true,"allow_rollup_hdrs":true,"subject_delete_marker_ttl":2000000000}"#,
+        )
+        .await,
+    );
+    event.insert(
+        "b_pub".to_owned(),
+        s174_publish_ack(&client, "s177b.one", None, b"age1").await,
+    );
+    event.insert(
+        "b_after_expiry".to_owned(),
+        s177_wait_stream(&client, "S177B", 2, Some(1)).await,
+    );
+    event.insert(
+        "b_stored_two".to_owned(),
+        s177_stored(&client, "S177B", 2).await,
+    );
+    event.insert(
+        "b_final".to_owned(),
+        s177_wait_stream(&client, "S177B", 2, Some(0)).await,
+    );
+
+    // C: a message TTL at or above the marker TTL is left unchanged.
+    event.insert(
+        "c_create".to_owned(),
+        s177_raw_outcome(
+            &client,
+            "$JS.API.STREAM.CREATE.S177C",
+            r#"{"name":"S177C","subjects":["s177c.>"],"storage":"memory","allow_msg_ttl":true,"allow_rollup_hdrs":true,"subject_delete_marker_ttl":2000000000}"#,
+        )
+        .await,
+    );
+    let mut ttl_three_header = async_nats::HeaderMap::new();
+    ttl_three_header.insert("Nats-TTL", "3s");
+    event.insert(
+        "c_pub".to_owned(),
+        s174_publish_ack(&client, "s177c.one", Some(ttl_three_header), b"v3").await,
+    );
+    event.insert(
+        "c_stored_one".to_owned(),
+        s177_stored(&client, "S177C", 1).await,
+    );
+    event.insert(
+        "c_info".to_owned(),
+        s174_wait_stream_messages(&client, "S177C", 1).await,
+    );
+
+    vec![Value::Object(event)]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn subject_delete_marker_runtime_matches_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-delete-marker-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S177 delete marker server");
+    let candidate_events = s177_delete_marker_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    assert_eq!(candidate_events.len(), 1, "S177 event count");
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S177");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s177_delete_marker_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        if let (Some(candidate_event), Some(reference_event)) = (
+            candidate_events.first().and_then(Value::as_object),
+            reference_events.first().and_then(Value::as_object),
+        ) {
+            for (key, candidate_value) in candidate_event {
+                let reference_value = reference_event.get(key);
+                if Some(candidate_value) != reference_value {
+                    eprintln!(
+                        "S177 DIFF {key}: reference={}",
+                        reference_value.unwrap_or(&Value::Null)
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate subject delete marker runtime differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S177 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s80_slow_consumer_log_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let mut events = Vec::new();
     let slow_stream = s68_slow_client(tcp_port, "s80-slow").await;

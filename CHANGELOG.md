@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.540.0] - 2026-12-31
+
+- **JetStream StreamConfig subject_delete_marker_ttl 运行期删除标记（S177）**：新增 `js_is_subject_delete_marker`（`Nats-Marker-Reason` 非空或 `KV-Operation: PURGE`）、`js_remove_header`/`js_set_header`（复刻 `removeHeaderIfPresent`/`genHeader`）；发布路径 TTL 钳制：匹配流且 `ttl > 0`、`subject_delete_marker_ttl` 整秒数 > 0、`max_msgs_per_subject != 1`、`ttl < SDM 整秒数` 时把 `Nats-TTL` 改写为整数秒下限（`1s`→`2`），不小于下限时保持原头；`js_expire_stream` 改为返回新建 marker 的 subject 列表，到期消息升序移除并终止 pending，若消息非 marker 且流内无同 subject 其他消息，则以 `next_seq` 插入 empty-payload marker（同 subject、`Nats-Marker-Reason: MaxAge`、`Nats-TTL: {js_go_duration_string(SDM 秒数×1s)}`、`Nats-Rollup: sub`）并更新 `next_seq/last_seq/last_ts`；marker 之后到期仅删除、不再生成新 marker；后台 tick、`handle_js_api` 起始扫描与 `State::js_expire_for_subject` 对 marker subject 调用 `js_push_new_messages`；后台变更判定扩展为 messages.len/last_seq/next_seq。
+- **验证**：新增 websocket 官方差分 `subject_delete_marker_runtime_matches_reference_nats_server`：S177A（CREATE config 字段；发布 `Nats-TTL: 1s` 后存储头 `Nats-TTL="2"`；到期 marker seq2 的 subject/payload 空/`Nats-TTL="2s"`/`Nats-Marker-Reason="MaxAge"`/`Nats-Rollup="sub"`；marker 到期 messages=0/first=3/last=2）；S177B（`max_age=1s` 到期生成 marker 并最终删除）；S177C（`Nats-TTL: 3s` 不钳制）；1 个 normalized event 与官方 nats-server v2.15.4 一致。
+- **本机构建**：原生 Windows（无 WSL/Kiri）fmt/clippy/release 通过，release 二进制 `nats-rs 0.540.0`（4,647,424 字节）；干净全量证据 `artifacts/verification/v0.540.0/native-windows/`。
+- **边界**：仅单机、单账户 `$G`、memory stream、raw CREATE、官方 async-nats `Nats-TTL` 发布与 typed `get_raw_message`、STREAM.INFO 轮询；未验证同一 subject 多条消息分批到期与 `sdm.pending` 2 秒去重、`max_msgs_per_subject=1`、marker 经 sourced `processJetStreamMsg` 的输入变换/republish/limits/counter 完整路径、`KV-Operation: PURGE` marker 探针、消费者对 marker 的交付/pending/ack floor、`STREAM.UPDATE` 切换 SDM TTL、file 存储/重启恢复/jetstream versioning/mirror/source、集群/leaf/gateway、typed async-nats 完整路径、多账户/tier、慢消费者；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ## [0.539.0] - 2026-12-31
 
 - **JetStream StreamConfig sealed 与拒绝发布核心投递（S176）**：`publish_client_message` 的 `stream_target` 元组新增 sealed；流匹配后、JetStream 校验前调用一次 `publish_with_responders` 投递原消息（原 reply/headers/payload，`allow_no_responders=false`），成功路径移除第二次投递，使 sealed、limits/headers 拒绝、duplicate 的原消息都到达核心订阅（对应上游 `processInboundClientMsg` 独立匹配核心订阅与流内部订阅）；sealed 流在 counter/TTL/expected-sequence 校验前通过 `js_send_publish_error` 返回 400/10109 `invalid operation on sealed stream`（`no_ack=true` 时静默）且不入库。
