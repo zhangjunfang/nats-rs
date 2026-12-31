@@ -114,7 +114,7 @@ sequenceDiagram
   - 带 `Nats-Expected-Stream: OTHER` 的发布：inbox 收到错误 `{"code":400,"err_code":10060,"description":"expected stream does not match","stream":"S175B","seq":0}`；流状态保持 messages=1。
 - **1 个 normalized event** 与官方 nats-server v2.15.4 全部一致。
 - 另修正上一轮 `docs/verification.md` 的笔误：S174 小节 `tests/reference_differential.rs` 测试数 289 → 288（全量日志实为 288；总 582 中的分项和已核对一致）。
-- **托管CI核验**：待补（提交后回填 run ID）。
+- **托管CI核验**：v0.538.0 原生 Windows `main` run 52944215251、标签 `v0.538.0` run 52944224369 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S175 及全部 583 项测试。
 
 ## 8. 边界
 

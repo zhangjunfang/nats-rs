@@ -9,6 +9,8 @@
 - **本机构建**：原生 Windows（无 WSL/Kiri）fmt/clippy/release 通过，release 二进制 `nats-rs 0.538.0`（4,637,184 字节）；干净全量证据 `artifacts/verification/v0.538.0/native-windows/`。
 - **边界**：仅单机、单账户 `$G`、memory stream、raw CREATE/INFO、官方 async-nats 固定 inbox 与核心订阅；未验证 `STREAM.UPDATE` 动态切换 no_ack、计数器/TTL/size/max_msgs/max_bytes/rollup 错误在 no_ack 下的逐项差分（共享 helper 守卫已覆盖）、fast/atomic batch 与 429 队列限流响应、`no_ack` + subjects `>`、republish/WorkQueue/interest 组合、file 存储、mirror/sources 运行期、集群/leaf/gateway、typed async-nats、多账户/tier、慢消费者；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 - **文档修正**：v0.537.0 验证小节误写参考差分测试数 289，现更正为 288（该版本全量日志分项和 79+6+15+8+20+17+5+288+3+141=582）；仅文档更正。
+- **托管CI核验**：v0.538.0 原生 Windows `main` run 52944215251、标签 `v0.538.0` run 52944224369 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S175 及全部 583 项测试。
+
 ## [0.537.0] - 2026-12-31
 
 - **JetStream StreamConfig republish 运行期重新发布（S174）**：`js_store_message` 返回 `JsStoreOutcome { stream, seq, stored_subject, republish }`；在输入 `subject_transform` 后读取 `republish` 并用 `js_transform_subject(src, dest, stored_subject)` 计算目标，仅合法发布 subject 且非保留目标（`js_reserved_deliver_subject`）时重发布，否则抑制但消息入库；存储前取同 subject 仍存在消息最大 seq 作为 `Nats-Last-Sequence`（无则 0）；新增 `js_republish_headers` 保留原头并追加 `Nats-Stream/Nats-Subject/Nats-Sequence/Nats-Time-Stamp/Nats-Last-Sequence`，`headers_only` 追加 `Nats-Msg-Size` 且 payload 为空、无 reply；新增 `js_internal_publish_client`（伪 `ClientShared` id `u64::MAX`）并通过 `publish_client_message` 递归发布，核心订阅与跨流捕获走正常发布路径；interest-retention 无兴趣跳过不重发布。
