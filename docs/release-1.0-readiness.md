@@ -9,6 +9,7 @@
 - **实现**：`js_required_api_level` 扩展为按解码特性取最大值：`allow_batched` → 4；`allow_msg_counter`/`allow_atomic`/`allow_msg_schedules`/`persist_mode=async` → 2；`allow_msg_ttl` 或 `subject_delete_marker_ttl>0` → 1；否则 0（此前仅 0/1）。结合 S162 对请求 `_nats.level`/`_nats.ver` 的删除与末尾写入 `_nats.level=5`、`_nats.ver=2.15.4`、`_nats.req.level=required_level`，INFO metadata 与上游 `setStaticStreamMetadata`/`setDynamicStreamMetadata` 一致；用户伪造 `_nats.*` 被删除/覆盖，用户键保留。
 - **验证**：新增 websocket 官方差分 `stream_metadata_required_api_level_matches_reference_nats_server`（S163，12 个 raw STREAM.CREATE 全部成功 + 12 个 STREAM.INFO 投影，含 file+async persist、atomic+batched=4、ttl+atomic=2、ttl+schedules=2、伪造 `_nats.*` 与 team），1 event 与官方一致。lib 78、WebSocket 130、总 Rust 570、参考差分 406/1052（official async-nats 403 + raw3）、163 场景/815 图。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.526.0`（4,515,840 字节）。
+- **托管CI**：`main` run 52873833967、标签 `v0.526.0` run 52873841615 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
 - **仍未达到 1.0**：仅单机、单账户 `$G`、raw STREAM.CREATE/INFO、默认 strict；未验证 UPDATE 的 metadata 保留/删除语义、CREATE/INFO 之外 API 响应的 `_nats.*`、`supportsRequiredApiLevel` 离线/升级语义、mirror/sources、非严格、typed async-nats、cluster；其余缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ## v0.525.0 状态更新：JetStream Stream name/description/metadata 长度与 replicas 校验（S162）
 

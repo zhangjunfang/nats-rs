@@ -122,6 +122,8 @@ sequenceDiagram
 
 所有 12 个 INFO 投影的 `_nats.level` 均为 `5`、`_nats.ver` 均为 `2.15.4`；`forged_metadata` 的 `team` 保留为 `s163`；`persist_async_file` 的 `persist_mode` 为 `async`。**1 个 normalized event** 与官方 nats-server v2.15.4 全部一致。
 
+- **托管CI核验**：v0.526.0 原生 Windows `main` run 52873833967、标签 `v0.526.0` run 52873841615 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S163 及全部 570 项测试。
+
 ## 8. 边界
 
 - 仅单机、单账户 `$G`、raw `STREAM.CREATE`/`STREAM.INFO`、默认 strict；11 个流为 memory storage，1 个 `persist_async_file` 为 file storage + `persist_mode:"async"`（仅验证创建与 INFO 投影，不验证异步持久化行为）。

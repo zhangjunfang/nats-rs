@@ -252,6 +252,7 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 - 托管CI核验：v0.523.0 原生 Windows `main` run 52857127053、标签 `v0.523.0` run 52857138854 均成功（无 WSL/Kiri）。
 - 托管CI核验：v0.524.0 原生 Windows `main` run 52862591444、标签 `v0.524.0` run 52862602905 均成功（无 WSL/Kiri）。
 - 托管CI核验：v0.525.0 原生 Windows `main` run 52868248947、标签 `v0.525.0` run 52868258459 均成功（无 WSL/Kiri）。
+- 托管CI核验：v0.526.0 原生 Windows `main` run 52873833967、标签 `v0.526.0` run 52873841615 均成功（无 WSL/Kiri）。
 - 当前增量 v0.526.0（S163）：补齐 JetStream Stream 版本元数据：`_nats.level=5`、`_nats.ver=2.15.4`、`_nats.req.level` 按特性取最大值（TTL/marker 1、counter/atomic/schedules/async persist 2、batched 4、默认 0）；用户伪造 `_nats.*` 被覆盖/删除；官方 12 个 raw STREAM.CREATE 成功 + 12 个 STREAM.INFO 与官方一致（含 file+async persist 与 atomic+batched=4）；release 二进制 4,515,840 字节；边界见 S163 场景文档。
 - 上一增量 v0.525.0（S162）：补齐 JetStream Stream name/description/metadata 长度与 replicas 校验：name 路径分隔符 400/10128；isValidAssetName 与 name>255 → 500/10052；description>4096 → 500/10052；metadata 动态键删除并计入 _nats.req.level，总长>131072 → 500/10052；replicas 0→1、>5 → 500/10052、<0 → 400/10133；255/4096/131072 边界成功；官方 14 个 raw STREAM.CREATE（5 成功 + 9 错误）+ 5 个 STREAM.INFO 与官方一致；release 二进制 4,514,304 字节；边界见 S162 场景文档。
 - 上一增量 v0.524.0（S161）：补齐 JetStream Stream subjects 默认与校验：subjects 缺失/null/[] → [stream name]；IsValidSubject 500/10052 invalid subject；SubjectsCollide 成对重叠与精确重复文案；`>` 的 no_ack/replicas 规则；$JS.>/`$JSC.>`/`$NRG.>`/`$SYS.>` 保留命名空间与 $JS.EVENT.>/`$SYS.ACCOUNT.>` 例外；已有 stream subject 重叠 400/10065；官方 26 个 raw STREAM.CREATE（7 成功 + 19 错误）+ 7 个 STREAM.INFO 与官方一致；release 二进制 4,513,280 字节；边界见 S161 场景文档。
