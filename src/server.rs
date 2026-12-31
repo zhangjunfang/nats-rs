@@ -4153,20 +4153,27 @@ fn js_expire_stream(stream: &mut JsStream) {
 }
 
 fn js_required_api_level(config: &serde_json::Map<String, Value>) -> &'static str {
-    if config
-        .get("allow_msg_ttl")
-        .and_then(Value::as_bool)
-        .unwrap_or(false)
+    let enabled = |key: &str| config.get(key).and_then(Value::as_bool).unwrap_or(false);
+    if enabled("allow_batched") {
+        return "4";
+    }
+    if enabled("allow_msg_counter")
+        || enabled("allow_atomic")
+        || enabled("allow_msg_schedules")
+        || config.get("persist_mode").and_then(Value::as_str) == Some("async")
+    {
+        return "2";
+    }
+    if enabled("allow_msg_ttl")
         || config
             .get("subject_delete_marker_ttl")
-            .and_then(Value::as_u64)
+            .and_then(Value::as_i64)
             .unwrap_or(0)
             > 0
     {
-        "1"
-    } else {
-        "0"
+        return "1";
     }
+    "0"
 }
 
 fn js_error(kind: &str, code: i64, err_code: i64, description: &str) -> Vec<u8> {

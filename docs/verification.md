@@ -3,6 +3,14 @@
 验证日期：2026-12-30（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.526.0（JetStream Stream 版本元数据与所需 API level 归一化，S163）
+
+- 代码：`js_required_api_level` 扩展为 max 语义：batched → 4；counter/atomic/schedules/async persist → 2；TTL/marker → 1；默认 0。结合 S162 的 `_nats.level`/`_nats.ver` 删除与 `_nats.req.level` 覆盖；末尾写入 5/req.level/2.15.4。
+- 测试：新增 websocket 官方差分 `stream_metadata_required_api_level_matches_reference_nats_server`（S163，12 个 raw STREAM.CREATE 全部成功 + 12 个 STREAM.INFO 投影），1 个 normalized event 与官方一致。
+- 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s175-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
+- 结果：库单元 78、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 130、main 0；总 **570 passed / 0 failed**；参考差分 **406 passed / 0 failed，1052 normalized events**（official async-nats 403 + raw3，S40–S325、S47–S163）。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.526.0`（4,515,840 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 边界：仅单机、单账户 `$G`、raw STREAM.CREATE/INFO、默认 strict；未验证 UPDATE metadata 语义、其他 API 响应 `_nats.*`、supportsRequiredApiLevel 离线/升级、mirror/sources、非严格、typed async-nats、cluster；其余 JetStream 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ## v0.525.0（JetStream Stream name/description/metadata 长度与 replicas 校验，S162）
 
 - 代码：`js_parse_create` 新增 name 路径分隔符（400/10128）；`js_validate_stream_create_config_fields` 后新增 js_is_valid_asset_name/name>255、description>4096、metadata 删除 `_nats.level`/`_nats.ver` 并计入 `_nats.req.level` 后总长>131072、replicas >5（500/10052）与 <0（400/10133）。

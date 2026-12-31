@@ -32769,6 +32769,196 @@ async fn stream_config_name_description_metadata_replicas_match_reference_nats_s
     let _ = std::fs::remove_dir_all(&root);
 }
 
+async fn s163_raw_request(client: &async_nats::Client, subject: &str, payload: &[u8]) -> Value {
+    let response = client
+        .request(subject.to_owned(), Bytes::copy_from_slice(payload))
+        .await
+        .expect("official async-nats S163 raw request");
+    let value: Value = serde_json::from_slice(&response.payload)
+        .expect("official async-nats S163 raw response JSON");
+    json!({
+        "type": value["type"],
+        "error": value["error"],
+        "error_present": value.get("error").is_some(),
+    })
+}
+
+async fn s163_stream_info(client: &async_nats::Client, stream: &str) -> Value {
+    let response = client
+        .request(format!("$JS.API.STREAM.INFO.{stream}"), Bytes::new())
+        .await
+        .expect("official async-nats S163 stream info");
+    let value: Value = serde_json::from_slice(&response.payload)
+        .expect("official async-nats S163 stream info JSON");
+    let config = &value["config"];
+    let metadata = &config["metadata"];
+    json!({
+        "type": value["type"],
+        "error_present": value.get("error").is_some(),
+        "nats_level": metadata["_nats.level"],
+        "nats_ver": metadata["_nats.ver"],
+        "nats_req_level": metadata["_nats.req.level"],
+        "nats_team": metadata["team"],
+        "persist_mode": config["persist_mode"],
+    })
+}
+
+async fn s163_stream_metadata_level_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let _ = monitor_port;
+    let client = async_nats::ConnectOptions::new()
+        .name("s163-stream-metadata-level")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S163 client connects");
+    let probes: [(&str, &str, &[u8]); 12] = [
+        ("default", "S163A", br#"{"name":"S163A","subjects":["s163a.>"],"storage":"memory"}"#),
+        ("allow_msg_ttl", "S163B", br#"{"name":"S163B","subjects":["s163b.>"],"storage":"memory","allow_msg_ttl":true}"#),
+        ("delete_marker", "S163C", br#"{"name":"S163C","subjects":["s163c.>"],"storage":"memory","subject_delete_marker_ttl":1000000000}"#),
+        ("counter", "S163D", br#"{"name":"S163D","subjects":["s163d.>"],"storage":"memory","allow_msg_counter":true}"#),
+        ("atomic", "S163E", br#"{"name":"S163E","subjects":["s163e.>"],"storage":"memory","allow_atomic":true}"#),
+        ("schedules", "S163F", br#"{"name":"S163F","subjects":["s163f.>"],"storage":"memory","allow_msg_schedules":true}"#),
+        ("batched", "S163G", br#"{"name":"S163G","subjects":["s163g.>"],"storage":"memory","allow_batched":true}"#),
+        ("ttl_atomic", "S163H", br#"{"name":"S163H","subjects":["s163h.>"],"storage":"memory","allow_msg_ttl":true,"allow_atomic":true}"#),
+        ("atomic_batched", "S163I", br#"{"name":"S163I","subjects":["s163i.>"],"storage":"memory","allow_atomic":true,"allow_batched":true}"#),
+        ("forged_metadata", "S163J", br#"{"name":"S163J","subjects":["s163j.>"],"storage":"memory","metadata":{"_nats.level":"9","_nats.ver":"9.9.9","_nats.req.level":"9","team":"s163"}}"#),
+        ("persist_async_file", "S163K", br#"{"name":"S163K","subjects":["s163k.>"],"storage":"file","persist_mode":"async"}"#),
+        ("ttl_schedules", "S163L", br#"{"name":"S163L","subjects":["s163l.>"],"storage":"memory","allow_msg_ttl":true,"allow_msg_schedules":true}"#),
+    ];
+    let mut event = serde_json::Map::new();
+    for (key, stream, payload) in probes {
+        event.insert(
+            key.to_owned(),
+            s163_raw_request(&client, &format!("$JS.API.STREAM.CREATE.{stream}"), payload).await,
+        );
+    }
+    for (key, stream) in [
+        ("info_default", "S163A"),
+        ("info_ttl", "S163B"),
+        ("info_delete_marker", "S163C"),
+        ("info_counter", "S163D"),
+        ("info_atomic", "S163E"),
+        ("info_schedules", "S163F"),
+        ("info_batched", "S163G"),
+        ("info_ttl_atomic", "S163H"),
+        ("info_atomic_batched", "S163I"),
+        ("info_forged_metadata", "S163J"),
+        ("info_persist_async", "S163K"),
+        ("info_ttl_schedules", "S163L"),
+    ] {
+        event.insert(key.to_owned(), s163_stream_info(&client, stream).await);
+    }
+    vec![Value::Object(event)]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stream_metadata_required_api_level_matches_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-stream-metadata-level-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S163 stream metadata level server");
+    let candidate_events = s163_stream_metadata_level_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    assert_eq!(candidate_events.len(), 1, "S163 event count");
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S163");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s163_stream_metadata_level_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        if let (Some(candidate_event), Some(reference_event)) = (
+            candidate_events.first().and_then(Value::as_object),
+            reference_events.first().and_then(Value::as_object),
+        ) {
+            for (key, candidate_value) in candidate_event {
+                let reference_value = reference_event.get(key);
+                if Some(candidate_value) != reference_value {
+                    let reference_description = reference_value
+                        .and_then(|value| value.get("error"))
+                        .and_then(|error| error.get("description"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("<no error>");
+                    let reference_code = reference_value
+                        .and_then(|value| value.get("error"))
+                        .and_then(|error| error.get("err_code"))
+                        .and_then(Value::as_i64)
+                        .unwrap_or(0);
+                    eprintln!(
+                        "S163 DIFF {key}: reference={reference_code} {reference_description}"
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate stream metadata required level differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S163 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s80_slow_consumer_log_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let mut events = Vec::new();
     let slow_stream = s68_slow_client(tcp_port, "s80-slow").await;

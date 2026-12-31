@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.525.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.526.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -198,6 +198,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 | S145 消费者 deliver 通配符与 ack/replay policy 枚举 | 上游 `subjectIsLiteral`：整 token `*`/`>` → `NewJSConsumerDeliverToWildcardsError` 400/10079，先于 `IsValidSubject`/保留前缀 10112 与循环 10081；`AckPolicy.UnmarshalJSON` 只接受 none/all/explicit/flow_control、`ReplayPolicy.UnmarshalJSON` 只接受 instant/original，否则 API `JSInvalidJSONError` 400/10025 `invalid JSON: can not unmarshal "<raw>"` | `js_parse_consumer_config_with_limits` 顶部校验 ack/replay 枚举，非法 → 400/10025 + Go %q 文案；push 分支在 10112/10081 前 `contains_wildcard(deliver_subject)` → 400/10079 |
 | S146 消费者 deliver_policy/priority_policy 枚举解码 | 上游 `DeliverPolicy.UnmarshalJSON`（all/last/new/by_start_sequence/by_start_time/last_per_subject/undefined→all，非法 `can not unmarshal %q`）与 `PriorityPolicy.UnmarshalJSON`（none/overflow/pinned_client/prioritized，非法 `unknown priority policy: %v`）均在 API JSON 解码阶段拒绝 → 400/10025 `invalid JSON: ...` | `js_parse_consumer_config_with_limits` 在 config 解析后按同样枚举校验，非法 → 400/10025（Go 文案）；`undefined` 规范化为 `all`；priority 非法输出 `invalid JSON: unknown priority policy: <raw>` |
 | S147 消费者 ack_wait 负值 | 上游 `setConsumerConfigDefaults`：`AckWait == 0 && (explicit/all)` → 30s，BackOff 非空 → `Backoff[0]`；负数不被覆盖；`checkConsumerCfg` 在 BackOff 负值 10184 后检查 `AckWait < 0` → 400/10183 `consumer ack wait needs to be positive` | `js_parse_consumer_config_with_limits`：`ack_wait_zero` 仅缺失/0；负值保留；在 10184 后检查 `ack_wait < 0` → 400/10183 |
+| S163 Stream 版本元数据与所需 API level | 上游 setStaticStreamMetadata/setDynamicStreamMetadata：_nats.level=5、_nats.ver=2.15.4、_nats.req.level 最大特性级别（TTL/marker 1、counter/atomic/schedules/async persist 2、batched 4、默认 0）；伪造 _nats.* 删除/覆盖 | `js_required_api_level` 扩展 max 语义；S162 删除/覆盖 + 末尾写入 5/req.level/2.15.4 | 新增 `stream_metadata_required_api_level_matches_reference_nats_server`；官方 12 个 raw STREAM.CREATE（全部成功）+ 12 个 STREAM.INFO；1 event 一致 |
 | S162 Stream name/description/metadata 长度与 replicas 校验 | 上游 checkStreamCfg/handler：name 路径分隔符 400/10128；isValidAssetName 与 255；description 4096；metadata 删除 _nats.level/_nats.ver 加 _nats.req.level 后 131072；replicas 0→1/>5 10052/<0 10133 | `js_parse_create` 新增对应检查，metadata 长度计入 _nats.req.level | 新增 `stream_config_name_description_metadata_replicas_match_reference_nats_server`；官方 14 个 raw STREAM.CREATE（5 成功 + 9 错误）+ 5 个 STREAM.INFO；1 event 一致 |
 | S161 Stream 默认 subjects 与校验 | 上游 checkStreamCfg：subjects 缺失/null/[] 默认 [name]；IsValidSubject 500/10052 invalid subject；SubjectsCollide 成对重叠 subject %q overlaps with %q；`>` no-ack/replicas；$JS.>/`$JSC.>`/`$NRG.>`/`$SYS.>` 保留命名空间与 $JS.EVENT.>/`$SYS.ACCOUNT.>` 例外；addStream 已有 stream 重叠 400/10065 | `js_parse_create` 默认/校验 + 新 helper；handler 10058 后 10065 检查 | 新增 `stream_config_subjects_match_reference_nats_server`；官方 26 个 raw STREAM.CREATE（7 成功 + 19 错误）+ 7 个 STREAM.INFO；1 event 一致 |
 | S160 StreamConfig metadata 与 consumer_limits 嵌套解码 | 上游 metadata map[string]string 错误路径（含 map key）；consumer_limits StreamConsumerLimits 子字段 inactive_threshold time.Duration、max_ack_pending int 路径；strict 嵌套未知键；null/0 omitempty 投影 | `js_validate_stream_create_config_fields` 新增类型/归一化；`js_stream_create_unknown_field` 扩展嵌套未知键 | 新增 `stream_config_metadata_and_consumer_limits_match_reference_nats_server`；官方 24 个 raw STREAM.CREATE（11 成功 + 13 错误）+ 11 个 STREAM.INFO；1 event 一致 |
@@ -1027,6 +1028,14 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 
 
 
+### S163
+
+- 上游：`setStaticStreamMetadata` 删除 `_nats.level`/`_nats.ver` 并按特性写入 `_nats.req.level`（`allow_msg_ttl` 或 `subject_delete_marker_ttl>0` → 1；`allow_msg_counter`/`allow_atomic`/`allow_msg_schedules`/`persist_mode=async` → 2；`allow_batched` → 4；取最大值，默认 0）；响应 `setDynamicStreamMetadata` 追加 `_nats.ver=VERSION(2.15.4)` 与 `_nats.level=JSApiLevel(5)`。
+- Rust：`js_required_api_level` 扩展为 0/1/2/4 max 语义；S162 已删除请求中的 `_nats.level`/`_nats.ver`，末尾写入 `_nats.level=5`、`_nats.req.level=required_level`、`_nats.ver=TARGET_NATS_VERSION`，覆盖伪造值并保留用户键。
+- 图与说明：[S163-jetstream-stream-versioning-metadata-required-level.md](scenarios/S163-jetstream-stream-versioning-metadata-required-level.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
+- 验证：1 event 与官方一致（12 个 raw STREAM.CREATE 全部成功；12 个 STREAM.INFO 投影）；lib 78、WebSocket 129→130、总 570、ref 406/1052（official 403 + raw3）、163 场景/815 图。
+- 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.526.0`（4,515,840 字节）；证据 `artifacts/verification/v0.526.0/native-windows/`。
+- 明确差异：仅单机、单账户 $G、raw CREATE/INFO、默认 strict；未验证 UPDATE metadata 保留/删除（copyStreamMetadata）、其他 API 响应 `_nats.*`、supportsRequiredApiLevel 离线/升级、mirror/sources required level、counter 非法组合、非严格、typed async-nats、cluster、多账户/慢消费者；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0，**1.0 未达到**。
 ### S162
 
 - 上游：`jsStreamCreateRequest` 在 10056 后对 `StreamName` 的 `\/` → 400/10128 `Stream name can not contain path separators`；`checkStreamCfg` 的 `isValidAssetName` → 500/10052 `stream name is required and can not contain '.', '*', '>', '\', '/'`、`len>255` → `stream name is too long, maximum allowed is 255`、description>4096 → `stream description is too long, maximum allowed is 4096`、metadata（`setStaticStreamMetadata` 已删除 `_nats.level`/`_nats.ver` 并写入 `_nats.req.level`）键值长度和>131072 → `stream metadata exceeds maximum size of 131072 bytes`；replicas 0→1，>5 → 500/10052 `maximum replicas is 5`，<0 → 400/10133 `replicas count cannot be negative`。
@@ -2016,9 +2025,9 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - 明确差异：只实现 CLIENT 策略；无 route/leaf/gateway 默认 retry、S70 时 `isSlowConsumer` 恢复日志（后续由 S80 补齐）、TLS 握手写超时短路、account slow stats、stall gate（default CLIENT plain psub 后续由 S75 补齐）、其他 listener 写超时；真实 socket 差分验证 retry 最终零进展关闭，有进展保持连接由确定性单测覆盖；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
 
 |---|---|
-| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.525.0`；`VERSION` 文件同步为 `0.525.0` |
+| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.526.0`；`VERSION` 文件同步为 `0.526.0` |
 | 上游目标版本 | `TARGET_NATS_VERSION="2.15.4"`，`INFO.version="2.15.4"` |
-| Git 标签 | `v0.525.0`（v0.1.0 至 v0.524.0 历史标签保留） |
+| Git 标签 | `v0.526.0`（v0.1.0 至 v0.525.0 历史标签保留） |
 | 变更记录 | [CHANGELOG.md](../CHANGELOG.md) |
 | 文档同步检查 | `scripts/check-version.sh` 校验 Cargo/VERSION/CHANGELOG/文档存在同一版本 |
 | 干净环境证据 | [verification.md](verification.md)；`artifacts/verification/v0.54.0/`；旧版本证据保留于各自版本目录 |
@@ -3399,4 +3408,4 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S76 图表补充（v0.441.0 no_fast_producer_stall）**：新增 [S76 no_fast_producer_stall](scenarios/S76-no-fast-producer-stall.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 75→76、图 375→380；真实新增 websocket 集成 1、lib 单测 1。
 - **S77 图表补充（v0.442.0 Stale Connection 统计）**：新增 [S77 Stale Connection 统计](scenarios/S77-stale-connection-stats.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 76→77、图 380→385；真实新增 websocket 集成 1。
 - **S78 图表补充（v0.443.0 默认等待模式的队列组 stall）**：新增 [S78 默认等待模式的队列组 stall 规划](scenarios/S78-queue-group-stall-planning.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 77→78、图 385→390；真实新增 websocket 集成 1。
-- **当前验证基线**：`nats-rs 0.525.0`；Rust 总 **569 passed / 0 failed**；参考差分 **405 passed / 0 failed，1051 normalized events**（raw3 + official async-nats 402，S40–S325、S47–S162）；162 场景 / 810 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 52868248947 与标签 `v0.525.0` run 52868258459 均成功；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。
+- **当前验证基线**：`nats-rs 0.526.0`；Rust 总 **570 passed / 0 failed**；参考差分 **406 passed / 0 failed，1052 normalized events**（raw3 + official async-nats 403，S40–S325、S47–S163）；163 场景 / 815 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。

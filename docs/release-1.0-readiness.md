@@ -1,9 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-30（Asia/Shanghai）
-评估基线：`nats-rs v0.525.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.526.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
 
+## v0.526.0 状态更新：JetStream Stream 版本元数据与所需 API level 归一化（S163）
+
+- **实现**：`js_required_api_level` 扩展为按解码特性取最大值：`allow_batched` → 4；`allow_msg_counter`/`allow_atomic`/`allow_msg_schedules`/`persist_mode=async` → 2；`allow_msg_ttl` 或 `subject_delete_marker_ttl>0` → 1；否则 0（此前仅 0/1）。结合 S162 对请求 `_nats.level`/`_nats.ver` 的删除与末尾写入 `_nats.level=5`、`_nats.ver=2.15.4`、`_nats.req.level=required_level`，INFO metadata 与上游 `setStaticStreamMetadata`/`setDynamicStreamMetadata` 一致；用户伪造 `_nats.*` 被删除/覆盖，用户键保留。
+- **验证**：新增 websocket 官方差分 `stream_metadata_required_api_level_matches_reference_nats_server`（S163，12 个 raw STREAM.CREATE 全部成功 + 12 个 STREAM.INFO 投影，含 file+async persist、atomic+batched=4、ttl+atomic=2、ttl+schedules=2、伪造 `_nats.*` 与 team），1 event 与官方一致。lib 78、WebSocket 130、总 Rust 570、参考差分 406/1052（official async-nats 403 + raw3）、163 场景/815 图。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.526.0`（4,515,840 字节）。
+- **仍未达到 1.0**：仅单机、单账户 `$G`、raw STREAM.CREATE/INFO、默认 strict；未验证 UPDATE 的 metadata 保留/删除语义、CREATE/INFO 之外 API 响应的 `_nats.*`、`supportsRequiredApiLevel` 离线/升级语义、mirror/sources、非严格、typed async-nats、cluster；其余缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ## v0.525.0 状态更新：JetStream Stream name/description/metadata 长度与 replicas 校验（S162）
 
 - **实现**：`js_parse_create` 在 10056 后新增 name 路径分隔符检查（400/10128 `Stream name can not contain path separators`）；在 `js_validate_stream_create_config_fields` 后新增 `js_is_valid_asset_name`（500/10052 `stream name is required and can not contain '.', '*', '>', '\', '/'`）、name>255（`stream name is too long, maximum allowed is 255`）、description>4096（`stream description is too long, maximum allowed is 4096`）、metadata 删除请求中 `_nats.level`/`_nats.ver` 并计入 `_nats.req.level` 后总长>131072（`stream metadata exceeds maximum size of 131072 bytes`）；replicas >5 → 500/10052 `maximum replicas is 5`、<0 → 400/10133 `replicas count cannot be negative`（0→1 既有）。
