@@ -9,6 +9,7 @@
 - **实现**：新增 `js_stream_source_subjects`、`js_stream_graph_node`、`js_validate_stream_cross_stream`；`handle_js_api` 的 STREAM.CREATE 在既有 subjects 重叠检查后读取 payload `pedantic` 并调用跨流校验：mirror 源流 `max_msg_size` 不足 → 400/10030；源流存在时 `mirror_direct` 继承 `origin.allow_direct`，pedantic 不一致 → 400/10157 `pedantic mode: origin stream has direct get set, mirror has it disabled`；source 目标流 max_msg_size 不足 → 400/10046；external deliver 前缀非法/通配 → 400/10024、与 streamSubs 的 `SubjectsCollide(subject, prefix.subject)` → 400/10022；external api 前缀非法/通配 → 500/10052（Go `%q` 引号）、与 `$JS.API` 重叠 → 400/10021；source/mirror 图 BFS 环检测 → 500/10052 `detected cycle`；source null 元素 → 400/10141（既有路径）。
 - **验证**：新增 websocket 官方差分 `stream_mirror_and_sources_cross_stream_semantics_match_reference_nats_server`（S171，5 个 setup 流 + 21 个 raw STREAM.CREATE：7 成功 + 14 错误；7 个 STREAM.INFO 投影），1 event 与官方一致。lib 79、WebSocket 138、总 Rust 579、参考差分 414/1060（official async-nats 411 + raw3）、171 场景/855 图。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.534.0`（4,608,000 字节）。
+- **托管CI**：`main` run 52918179825、标签 `v0.534.0` run 52918188322 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
 - **仍未达到 1.0**：仅单机、单账户 `$G`、memory stream、raw STREAM.CREATE/INFO、默认 strict；未实现集群 stream assignment 查询、file 目标流、external 在集群/账户映射中的实际行为、UPDATE 路径的 mirror/source 跨流校验与 mirror_direct 继承、mirror 不可更新错误、mirror/source 运行期复制/溯源；未验证 typed async-nats、多账户/tier、慢消费者；其余缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ## v0.533.0 状态更新：JetStream StreamConfig mirror 与 sources 语义校验（S170）
 

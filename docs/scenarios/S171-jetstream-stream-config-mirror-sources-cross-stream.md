@@ -144,7 +144,7 @@ sequenceDiagram
 - **14 个错误**：`mirror_max_too_small`（S171A）→ 400/10030；`mirror_pedantic_mismatch`（S171D）→ 400/10157 `pedantic mode: origin stream has direct get set, mirror has it disabled`；`source_max_too_small`（S171F）→ 400/10046；`mirror_ext_deliver_wildcard`（S171H）→ 400/10024 `stream external delivery prefix s171h.> must not contain wildcards`；`mirror_ext_api_wildcard`（S171I）→ 500/10052 `stream external api prefix "$JS.EXT.>" must be a valid subject without wildcards`；`mirror_ext_api_overlap`（S171J）→ 400/10021 `stream external api prefix $JS.API must not overlap with $JS.API`；`source_ext_deliver_overlap`（S171K：external source + 非 external source S171WILD）→ 400/10022 `stream external delivery prefix s171wild overlaps with stream subject s171wild.>`；`source_ext_deliver_wildcard`（S171L）→ 400/10024；`source_ext_api_overlap`（S171M）→ 400/10021；`source_cycle`（S171N）→ 500/10052 `detected cycle`；`mirror_cycle`（S171O）→ 500/10052 `detected cycle`；`source_null_element`（S171P）→ 400/10141 `sourced stream name is invalid`；`source_self_cycle`（S171Q）→ 500/10052 `detected cycle`；`mirror_pedantic_false_mismatch`（S171U）→ 400/10157。
 - **7 个 `STREAM.INFO` 投影**（S171B/C/E/G/R/S/T）验证 mirror_direct 继承/重置/保持与 max_msg_size、mirror/sources 内容。
 - **1 个 normalized event** 与官方 nats-server v2.15.4 全部一致。
-- **托管CI核验**：待补（提交后回填 run ID）。
+- **托管CI核验**：v0.534.0 原生 Windows `main` run 52918179825、标签 `v0.534.0` run 52918188322 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S171 及全部 579 项测试。
 
 ## 8. 边界
 
