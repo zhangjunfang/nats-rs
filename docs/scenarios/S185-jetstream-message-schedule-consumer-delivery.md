@@ -122,7 +122,7 @@ sequenceDiagram
 - **D（S185D，ack_policy=none pull）**：CREATE `S185D` allow true；durable pull `C185D` deliver all、ack none。发布 `s185d.jobs` 调度（target `s185d.work`）→ seq1；到期前 **delivered 0/0、ack_floor 0/0、num_pending 1**；到期后 **delivered 0/1、ack_floor 0/1、num_pending 1**；拉取 seq2 subject `s185d.work`、payload `job`、reply 存在；INFO **delivered 1/2、ack_floor 1/2、num_pending 0、num_ack_pending 0**，无 max_ack_pending。
 - **E（S185E，max_ack_pending=1 push）**：CREATE `S185E` allow true；订阅 `s185edeliver` 并创建 durable push `C185E`（deliver_subject `s185edeliver`、deliver all、ack explicit、max_ack_pending 1）。发布 `s185e.jobs` 调度（target `s185e.work`）→ seq1；首次交付 schedule（Nats-Schedule 头存在，未 ACK，占用唯一槽位）；到期后第二次交付 target `s185e.work`（Nats-Scheduler `s185e.jobs`、无 Nats-Schedule）；INFO **delivered 2/2、ack_floor 1/1、num_pending 0、num_ack_pending 1、max_ack_pending=1**。
 - **1 个 normalized event** 与官方 nats-server v2.15.4 全部字段一致；**本轮未修改生产代码**，证明 S178/S179 helper 与调度触发/推送/拉取集成在以上场景已对齐。
-- **托管CI核验**：待补（提交后回填 run ID）。
+- **托管CI核验**：v0.548.0 原生 Windows `main` run 53016287565、标签 `v0.548.0` run 53016298859 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S185 及全部 594 项测试。
 
 ## 8. 边界
 
