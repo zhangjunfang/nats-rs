@@ -122,7 +122,7 @@ sequenceDiagram
   - 创建后 2 秒内交付 `s173b.one/q1`、`s173b.two/q2`（均 `reply_present=true`）；INFO：`delivered 2/2`、`ack_floor 2/2`、`num_pending 0`；
   - 发布 `s173b.three`=`q3` → 交付 `s173b.three/q3`；INFO：`delivered 3/3`、`ack_floor 3/3`、`num_pending 0`。
 - **1 个 normalized event** 与官方 nats-server v2.15.4 全部一致（INFO 比较 consumer_seq/stream_seq，忽略 `last_active` 时间戳）。
-- **托管CI核验**：待补（提交后回填 run ID）。
+- **托管CI核验**：v0.536.0 原生 Windows `main` run 52932490985、标签 `v0.536.0` run 52932500731 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S173 及全部 581 项测试。
 
 ## 8. 边界
 
