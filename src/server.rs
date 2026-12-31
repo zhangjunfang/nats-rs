@@ -11981,6 +11981,7 @@ async fn js_push_maintenance_loop(shared: Arc<ServerShared>, mut shutdown: watch
                 let mut state = lock_state(&shared.state);
                 let file_delivery_before = js_file_delivery_revision(&state);
                 let expired = js_expire_streams_background(&mut state);
+                let fired = js_fire_due_schedules(&mut state);
                 js_push_redeliver_due(&mut state);
                 js_wake_unpaused_consumers(&mut state);
                 js_expire_pull_waiters(&mut state);
@@ -11996,6 +11997,7 @@ async fn js_push_maintenance_loop(shared: Arc<ServerShared>, mut shutdown: watch
                 let file_delivery_changed =
                     js_file_delivery_revision(&state) != file_delivery_before;
                 if expired
+                    || fired
                     || inactive_removed
                     || file_delivery_changed
                     || (state.file_persist_pending
@@ -15253,6 +15255,34 @@ impl State {
         if rollup_sub_purge {
             js_purge_stream_consumers(stream, subject);
         }
+        if js_header_value(headers, "Nats-Schedule-Next") == Some("purge") {
+            if let Some(scheduler) =
+                js_header_value(headers, "Nats-Scheduler").filter(|value| !value.is_empty())
+            {
+                let removed: Vec<u64> = stream
+                    .messages
+                    .values()
+                    .filter(|message| message.subject == scheduler && message.seq != seq)
+                    .map(|message| message.seq)
+                    .collect();
+                for removed_seq in removed {
+                    stream.messages.remove(&removed_seq);
+                }
+                if let Some((first_seq, first_message)) = stream.messages.iter().next() {
+                    stream.first_seq = *first_seq;
+                    stream.first_ts = Some(first_message.time.clone());
+                } else {
+                    stream.first_seq = stream.last_seq.saturating_add(1);
+                    stream.first_ts = None;
+                }
+                stream.last_ts = stream
+                    .messages
+                    .values()
+                    .last()
+                    .map(|message| message.time.clone());
+                js_purge_stream_consumers(stream, scheduler);
+            }
+        }
         let republish = republish_target.map(|target| {
             let republish_headers = js_republish_headers(
                 headers,
@@ -15362,6 +15392,299 @@ fn js_rollup_value(headers: Option<&[u8]>) -> Option<String> {
     js_header_value(headers, "Nats-Rollup")
         .filter(|value| !value.is_empty())
         .map(str::to_lowercase)
+}
+
+fn js_header_exists(headers: Option<&[u8]>, name: &str) -> bool {
+    headers.is_some_and(|headers| header_key_index(headers, name.as_bytes()).is_some())
+}
+
+/// Upstream `removeHeaderIfPrefixPresent`: remove every header line whose key
+/// starts with the given prefix and return nil when only the empty block is
+/// left.
+fn js_remove_headers_with_prefix(headers: Option<&[u8]>, prefix: &str) -> Option<Vec<u8>> {
+    let mut filtered = headers?.to_vec();
+    let prefix_bytes = prefix.as_bytes();
+    loop {
+        let Some(start) = (1..filtered.len()).find(|index| {
+            filtered[index - 1] == b'\n' && filtered[*index..].starts_with(prefix_bytes)
+        }) else {
+            return Some(filtered);
+        };
+        let line_start = start + prefix_bytes.len();
+        let Some(end) = filtered[line_start..]
+            .windows(2)
+            .position(|window| window == b"\r\n")
+        else {
+            return Some(filtered);
+        };
+        filtered.drain(start..line_start + end + 2);
+        if filtered.len() <= b"NATS/1.0\r\n\r\n".len() {
+            return None;
+        }
+    }
+}
+
+fn js_schedule_zone_supported(zone: &str) -> bool {
+    // The candidate has no IANA time zone database; UTC is the only zone
+    // supported for schedule headers (other zones are a documented boundary).
+    zone == "UTC"
+}
+
+/// Parse the subset of upstream `parseMsgSchedule` implemented here: `@at`
+/// with an RFC3339 timestamp and no time zone header. `@every` and cron
+/// patterns are not implemented and are reported as invalid patterns. An
+/// empty pattern means no schedule.
+fn js_parse_schedule_at(
+    pattern: &str,
+    has_time_zone: bool,
+) -> Result<Option<time::OffsetDateTime>, ()> {
+    if pattern.is_empty() {
+        return Ok(None);
+    }
+    let Some(rest) = pattern.strip_prefix("@at ") else {
+        return Err(());
+    };
+    if has_time_zone {
+        return Err(());
+    }
+    time::OffsetDateTime::parse(rest, &time::format_description::well_known::Rfc3339)
+        .map(Some)
+        .map_err(|_| ())
+}
+
+/// Mirrors the message scheduling half of upstream `checkMsgHeaders` for a
+/// client publish: validates the schedule headers, auto-adds
+/// `Nats-Rollup: sub` when a schedule is present and no rollup header exists,
+/// and returns the updated headers (None keeps the originals).
+fn js_validate_publish_schedule(
+    state: &State,
+    stream_name: &str,
+    subject: &str,
+    headers: Option<&[u8]>,
+) -> Result<Option<Vec<u8>>, (i64, i64, String)> {
+    let Some(stream) = state.js_streams.get(stream_name) else {
+        return Ok(None);
+    };
+    let allow_schedules = stream
+        .config
+        .get("allow_msg_schedules")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let allow_ttl = stream
+        .config
+        .get("allow_msg_ttl")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let disabled = (400, 10188, "message schedules is disabled".to_owned());
+    let mut has_schedule = false;
+    if js_header_exists(headers, "Nats-Schedule") {
+        let has_time_zone = js_header_exists(headers, "Nats-Schedule-Time-Zone");
+        if has_time_zone {
+            let zone = js_header_value(headers, "Nats-Schedule-Time-Zone").unwrap_or("");
+            if zone.is_empty() || !js_schedule_zone_supported(zone) {
+                return Err(if allow_schedules {
+                    (
+                        400,
+                        10223,
+                        "message schedules time zone is invalid".to_owned(),
+                    )
+                } else {
+                    disabled
+                });
+            }
+        }
+        let pattern = js_header_value(headers, "Nats-Schedule").unwrap_or("");
+        match js_parse_schedule_at(pattern, has_time_zone) {
+            Err(()) => {
+                return Err(if allow_schedules {
+                    (
+                        400,
+                        10189,
+                        "message schedules pattern is invalid".to_owned(),
+                    )
+                } else {
+                    disabled
+                });
+            }
+            Ok(None) => {}
+            Ok(Some(_)) => {
+                if !allow_schedules {
+                    return Err(disabled);
+                }
+                has_schedule = true;
+            }
+        }
+    }
+    let mut add_rollup = false;
+    if has_schedule {
+        let schedule_ttl = js_header_value(headers, "Nats-Schedule-TTL")
+            .filter(|value| !value.is_empty())
+            .map(str::to_owned);
+        if let Some(ttl) = schedule_ttl.as_deref() {
+            let probe = format!("NATS/1.0\r\nNats-TTL: {ttl}\r\n\r\n");
+            if js_message_ttl(Some(probe.as_bytes())).is_err() {
+                return Err((
+                    400,
+                    10191,
+                    "message schedules invalid per-message TTL".to_owned(),
+                ));
+            }
+        }
+        if js_header_value(headers, "Nats-Schedule-Rollup")
+            .is_some_and(|value| !value.is_empty() && value != "sub")
+        {
+            return Err((400, 10192, "message schedules invalid rollup".to_owned()));
+        }
+        if schedule_ttl.is_some() && !allow_ttl {
+            return Err((400, 10166, "per-message TTL is disabled".to_owned()));
+        }
+        let target = js_header_value(headers, "Nats-Schedule-Target").unwrap_or("");
+        if target.is_empty()
+            || target == subject
+            || !is_valid_subject(target)
+            || contains_wildcard(target)
+            || !stream
+                .subjects
+                .iter()
+                .any(|pattern| js_subjects_collide(pattern, target))
+        {
+            return Err((400, 10190, "message schedules target is invalid".to_owned()));
+        }
+        let source = js_header_value(headers, "Nats-Schedule-Source").unwrap_or("");
+        if !source.is_empty()
+            && (source == target
+                || source == subject
+                || !is_valid_subject(source)
+                || contains_wildcard(source)
+                || !stream
+                    .subjects
+                    .iter()
+                    .any(|pattern| js_subjects_collide(pattern, source)))
+        {
+            return Err((400, 10203, "message schedules source is invalid".to_owned()));
+        }
+        if js_rollup_value(headers).is_none() {
+            add_rollup = true;
+        } else if js_rollup_value(headers).as_deref() != Some("sub") {
+            return Err((400, 10192, "message schedules invalid rollup".to_owned()));
+        }
+    }
+    if js_header_value(headers, "Nats-Schedule-Next").is_some_and(|value| !value.is_empty()) {
+        let next = js_header_value(headers, "Nats-Schedule-Next").unwrap_or("");
+        if next != "purge" {
+            return Err((400, 10212, "message schedules invalid scheduler".to_owned()));
+        }
+        let scheduler = js_header_value(headers, "Nats-Scheduler").unwrap_or("");
+        if scheduler.is_empty()
+            || scheduler == subject
+            || !is_valid_subject(scheduler)
+            || contains_wildcard(scheduler)
+        {
+            return Err((400, 10212, "message schedules invalid scheduler".to_owned()));
+        }
+        if !allow_schedules {
+            return Err(disabled);
+        }
+        if let Some(last) = stream
+            .messages
+            .values()
+            .rfind(|message| message.subject == scheduler)
+        {
+            if js_header_value(last.headers.as_deref(), "Nats-Schedule").is_none() {
+                return Err((400, 10212, "message schedules invalid scheduler".to_owned()));
+            }
+        }
+    } else if js_header_value(headers, "Nats-Scheduler").is_some_and(|value| !value.is_empty()) {
+        return Err((400, 10212, "message schedules invalid scheduler".to_owned()));
+    }
+    if add_rollup {
+        Ok(Some(js_set_header(headers, "Nats-Rollup", "sub")))
+    } else {
+        Ok(None)
+    }
+}
+
+/// Fire due one-shot `@at` schedules. Upstream schedules by subject (the last
+/// message holds the schedule) and, when due, stores a sourced target message
+/// with the schedule headers stripped and Nats-Scheduler / Nats-Schedule-Next
+/// added; the target message then purges the schedule subject. The candidate
+/// scans stored messages each background tick, builds the same target message
+/// and stores it through js_store_message, which performs the schedule purge
+/// and consumer purge for Nats-Schedule-Next: purge.
+type JsDueSchedule = (String, String, Option<Vec<u8>>, Vec<u8>);
+
+fn js_fire_due_schedules(state: &mut State) -> bool {
+    let mut fired = false;
+    let stream_names: Vec<String> = state.js_streams.keys().cloned().collect();
+    for stream_name in stream_names {
+        let due_list: Vec<JsDueSchedule> = {
+            let Some(stream) = state.js_streams.get(&stream_name) else {
+                continue;
+            };
+            let now = time::OffsetDateTime::now_utc();
+            let mut due_list = Vec::new();
+            for message in stream.messages.values() {
+                let Some(pattern) = js_header_value(message.headers.as_deref(), "Nats-Schedule")
+                else {
+                    continue;
+                };
+                let Some(rest) = pattern.strip_prefix("@at ") else {
+                    continue;
+                };
+                let Ok(at) = time::OffsetDateTime::parse(
+                    rest,
+                    &time::format_description::well_known::Rfc3339,
+                ) else {
+                    continue;
+                };
+                if at > now {
+                    continue;
+                }
+                let target = js_header_value(message.headers.as_deref(), "Nats-Schedule-Target")
+                    .unwrap_or("");
+                if target.is_empty() {
+                    continue;
+                }
+                due_list.push((
+                    message.subject.clone(),
+                    target.to_owned(),
+                    message.headers.clone(),
+                    message.data.clone(),
+                ));
+            }
+            due_list
+        };
+        for (scheduler_subject, target, headers, payload) in due_list {
+            let Some(schedule_headers) = headers.as_deref() else {
+                continue;
+            };
+            let ttl = js_header_value(Some(schedule_headers), "Nats-Schedule-TTL")
+                .filter(|value| !value.is_empty())
+                .map(str::to_owned);
+            let rollup = js_header_value(Some(schedule_headers), "Nats-Schedule-Rollup")
+                .filter(|value| !value.is_empty())
+                .map(str::to_owned);
+            let stripped = js_remove_headers_with_prefix(Some(schedule_headers), "Nats-Schedule");
+            let stripped = js_remove_headers_with_prefix(stripped.as_deref(), "Nats-Expected-");
+            let stripped = js_remove_header(stripped.as_deref(), "Nats-Msg-Id");
+            let stripped = js_remove_header(stripped.as_deref(), "Nats-TTL");
+            let stripped = js_remove_header(stripped.as_deref(), "Nats-Rollup");
+            let mut target_headers =
+                js_set_header(stripped.as_deref(), "Nats-Scheduler", &scheduler_subject);
+            target_headers = js_set_header(Some(&target_headers), "Nats-Schedule-Next", "purge");
+            if let Some(ttl) = ttl {
+                target_headers = js_set_header(Some(&target_headers), "Nats-TTL", &ttl);
+            }
+            if let Some(rollup) = rollup {
+                target_headers = js_set_header(Some(&target_headers), "Nats-Rollup", &rollup);
+            }
+            if let Some(stored) = state.js_store_message(&target, Some(&target_headers), &payload) {
+                fired = true;
+                js_push_new_messages(state, &stored.stream, &stored.stored_subject);
+            }
+        }
+    }
+    fired
 }
 
 /// Signed arbitrary-precision decimal used by JetStream message counters.
@@ -17145,6 +17468,15 @@ fn publish_client_message(
                             )));
                         }
                     }
+                }
+            }
+            match js_validate_publish_schedule(state, &stream_name, subject, js_headers.as_deref())
+            {
+                Ok(Some(updated)) => js_headers = Some(Cow::Owned(updated)),
+                Ok(None) => {}
+                Err((code, err_code, description)) => {
+                    js_send_publish_error(state, reply, &stream_name, code, err_code, &description);
+                    return;
                 }
             }
         }
