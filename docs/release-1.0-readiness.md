@@ -9,6 +9,7 @@
 - **实现**：新增 `js_fnv32a`、`js_transform_subject`、`js_transform_tokenized_subject`、`js_stream_input_subject`；`JsMappingFunction` 恢复 `int_arg`/`string_arg`；`js_store_message` 在按原始 subject 找到流后应用输入变换并返回 `(stream, seq, stored_subject)`，存储/interest/rollup/max_per_subject/推送信号/`MSG.GET`/消费者交付使用变换后 subject，核心订阅仍为原始 subject（`publish_with_responders`）；变换引擎复刻 `TransformTokenizedSubject`（NoTransform/`>` 断点与分隔、`$N`/`{{wildcard(i)}}`、partition FNV-1a 32-bit、splitFromLeft/Right、sliceFromLeft/Right、split、left/right、random、fwc 尾部保留）；修正 `splitFromRight`/`sliceFromRight` 词首大小写位置（r 索引 9）。
 - **验证**：新增 websocket 官方差分 `input_subject_transform_runtime_matches_reference_nats_server`（S172，15 个变换用例：raw CREATE + 核心订阅 + `client.request` 发布/ACK + STREAM.MSG.GET + explicit ACK pull 交付），1 event 与官方一致。lib 79、WebSocket 139、总 Rust 580、参考差分 415/1061（official async-nats 412 + raw3）、172 场景/860 图。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.535.0`（4,626,944 字节）。
+- **托管CI**：`main` run 52926077423、标签 `v0.535.0` run 52926086340 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
 - **仍未达到 1.0**：仅单机、单账户 `$G`、memory stream、单流匹配、raw CREATE、核心订阅/request/MSG.GET、explicit ACK pull；仅输入 transform，`republish` 运行期与 strict import 未实现；random 运行期使用 fastrand 不参与差分；空分隔符/非 ASCII 字节切分/多流同时匹配/typed/file/集群/慢消费者未验证；测试中发现 pull consumer `ack_policy=none` 且 `max_ack_pending=0` 时候选不交付（既有差异，本轮未修复）；其余缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ## v0.534.0 状态更新：JetStream StreamConfig mirror 与 sources 跨流语义校验（S171）
 

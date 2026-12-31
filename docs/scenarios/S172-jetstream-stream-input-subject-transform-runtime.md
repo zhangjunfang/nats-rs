@@ -153,7 +153,7 @@ sequenceDiagram
 - `S172O`：`{"src":"s172o.*.*","dest":"s172o.fixed"}`，发布 `s172o.one.two` → `s172o.fixed`。
 - **pull consumer 交付**：S172A 上创建 durable `C172A`（`deliver_policy=all`、`ack_policy=explicit`、`replay_policy=instant`），`CONSUMER.MSG.NEXT` 交付 subject `s172a.out`、payload `a1`（参考与候选一致）。
 - **1 个 normalized event**（每个用例含 create_error、ack_stream/ack_seq、核心 subject/payload、存储 subject/payload，加 consumer_delivery）与官方 nats-server v2.15.4 全部一致。
-- **托管CI核验**：待补（提交后回填 run ID）。
+- **托管CI核验**：v0.535.0 原生 Windows `main` run 52926077423、标签 `v0.535.0` run 52926086340 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S172 及全部 580 项测试。
 
 ## 8. 边界
 
