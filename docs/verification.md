@@ -10,6 +10,7 @@
 - 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s181-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
 - 结果：库单元 79、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 136、main 0；总 **577 passed / 0 failed**；参考差分 **412 passed / 0 failed，1058 normalized events**（official async-nats 409 + raw3，S40–S325、S47–S169）。
 - 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.532.0`（4,569,088 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 托管CI核验：`main` run 52908011650、标签 `v0.532.0` run 52908018426 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
 - 边界：仅单机、单账户 `$G`、memory stream、raw STREAM.CREATE/INFO、默认 strict；未实现 mirror/source 运行期复制/溯源与 checkStreamCfg 的资产名/重复 source/filter 与 transforms 互斥与重叠/consumer 规则/external 前缀/schedules 与 marker 限制/mirror_direct 继承等语义；未验证 `STREAM.UPDATE`、typed async-nats、file/集群；其余 JetStream 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ## v0.531.0（JetStream StreamConfig subject_transform 映射函数与 ValidateMapping 完整校验，S168）
 

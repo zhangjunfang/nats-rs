@@ -159,7 +159,7 @@ sequenceDiagram
   - `mirror_with_subjects`（S169AJ：mirror + subjects）→ 400/10034 `stream mirrors can not contain subjects`。
 - **13 个 `STREAM.INFO` 投影**（S169A–S169M）验证 mirror/sources 存在性与对象/数组内容、subjects 存在性：mirror-only/sources-only 时 subjects 省略；`mirror:null`/`sources:null`/`sources:[]` 时 mirror/sources 省略且 subjects 默认 `[name]`。
 - **1 个 normalized event** 与官方 nats-server v2.15.4 全部一致。
-- **托管CI核验**：待补（提交后回填 run ID）。
+- **托管CI核验**：v0.532.0 原生 Windows `main` run 52908011650、标签 `v0.532.0` run 52908018426 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S169 及全部 577 项测试。
 
 ## 8. 边界
 
