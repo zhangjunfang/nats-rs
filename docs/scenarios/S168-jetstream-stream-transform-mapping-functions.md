@@ -171,7 +171,7 @@ sequenceDiagram
   - republish（全部 500/10052 `stream configuration for republish with transform from '<src>' to '<dest>' not valid`）：`republish_unknown_function`（S168X：`s168x.*`→`out.{{bogus(1)}}`）、`republish_wildcard_index_out_of_range`（S168Y：`s168y.*`→`out.{{wildcard(2)}}`）、`republish_no_wildcard_function`（S168Z：`s168z.old`→`out.{{left(1,2)}}`）。
 - **6 个 `STREAM.INFO` 投影**（S168A/B/C/E/J/K）验证 transform/republish 存在性与 src/dest（`{{wildcard(1)}}`、`$1`、`{{partition(3,1)}}`、`{{left(1,2)}}`、`{{partition(3,1)}}`、`{{wildcard(1)}}`）原样保留。
 - **1 个 normalized event** 与官方 nats-server v2.15.4 全部一致。
-- **托管CI核验**：待补（提交后回填 run ID）。
+- **托管CI核验**：v0.531.0 原生 Windows `main` run 52903003184、标签 `v0.531.0` run 52903010174 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S168 及全部 576 项测试。
 
 ## 8. 边界
 
