@@ -113,6 +113,7 @@ sequenceDiagram
 - **11 个错误**（全部 400/10025）：`transform_string`（S166G）、`transform_array`（S166H）→ `Go struct field StreamConfigRequest.subject_transform of type server.SubjectTransformConfig`；`transform_src_number`（S166I）、`transform_dest_number`（S166J）→ `StreamConfigRequest.subject_transform.src|dest of type string`；`transform_unknown_field`（S166K）→ `json: unknown field "bogus"`；`republish_string`（S166L）、`republish_array`（S166M）→ `Go struct field StreamConfigRequest.republish of type server.RePublish`；`republish_src_number`（S166N）、`republish_dest_number`（S166O）→ `StreamConfigRequest.republish.src|dest of type string`；`republish_headers_only_string`（S166P）→ `StreamConfigRequest.republish.headers_only of type bool`；`republish_unknown_field`（S166Q）→ `json: unknown field "bogus"`。
 - **6 个 `STREAM.INFO` 投影**（S166A–S166F）验证 transform/republish 存在性/对象性、src/dest 值、headers_only 值与存在性。
 - **1 个 normalized event** 与官方 nats-server v2.15.4 全部一致。
+- **托管CI核验**：v0.529.0 原生 Windows `main` run 52891366027、标签 `v0.529.0` run 52891375011 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S166 及全部 573 项测试。
 
 ## 8. 边界
 
