@@ -107,6 +107,7 @@ sequenceDiagram
 - **9 个错误**：`name_invalid_star`（`bad*name`）、`name_invalid_gt`（`bad>name`）→ **500/10052** 资产名文案；`name_backslash`（`bad\name`）、`name_slash`（`bad/name`）→ **400/10128** `Stream name can not contain path separators`；`name_too_long`（256 字符）→ **500/10052** `stream name is too long, maximum allowed is 255`；`description_too_long`（4097）→ **500/10052** `stream description is too long, maximum allowed is 4096`；`metadata_too_long`（k 值 131056，总长 131073）→ **500/10052** `stream metadata exceeds maximum size of 131072 bytes`；`replicas_too_many`（6）→ **500/10052** `maximum replicas is 5`；`replicas_negative`（-1）→ **400/10133** `replicas count cannot be negative`。
 - **5 个 `STREAM.INFO` 投影**（S162A/B/C/D 及动态 255 字符流）验证 `num_replicas`、description 长度、`metadata.k` 长度/存在性与 subjects 数量。
 - **1 个 normalized event** 与官方 nats-server v2.15.4 全部一致。
+- **托管CI核验**：v0.525.0 原生 Windows `main` run 52868248947、标签 `v0.525.0` run 52868258459 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S162 及全部 569 项测试。
 
 ## 8. 边界
 
