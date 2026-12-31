@@ -3,6 +3,14 @@
 验证日期：2026-12-30（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.534.0（JetStream StreamConfig mirror 与 sources 跨流语义校验，S171）
+
+- 代码：新增 `js_stream_source_subjects`（已存在流 subjects/max_msg_size/allow_direct 查找）、`js_stream_graph_node`（BFS 节点提取）与 `js_validate_stream_cross_stream`（mirror/source max_msg_size、mirror_direct 继承/10157、external deliver/api 前缀 10024/10022/10021/500-10052、source/mirror 环检测 500/10052）；`handle_js_api` STREAM.CREATE 读取 payload pedantic 并在 subjects 重叠检查后调用，config.mirror_direct 继承写回。
+- 测试：新增 websocket 官方差分 `stream_mirror_and_sources_cross_stream_semantics_match_reference_nats_server`（S171，5 个 setup 流 + 21 个 raw STREAM.CREATE：7 成功 + 14 错误；7 个 STREAM.INFO 投影），1 个 normalized event 与官方一致。
+- 环境：原生 Windows，无 WSL/Kiri；官方 reference Windows exe SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`；全新工作区 `TEMP/TMP`：`F:\DSH-code\.tmp\native-s183-runtime`；本地全量同时设置 `NATS_RS_REFERENCE_BIN` 与 `NATS_RS_CANDIDATE_BIN=target\debug\nats-rs.exe`。
+- 结果：库单元 79、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 138、main 0；总 **579 passed / 0 failed**；参考差分 **414 passed / 0 failed，1060 normalized events**（official async-nats 411 + raw3，S40–S325、S47–S171）。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.534.0`（4,608,000 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 边界：仅单机、单账户 `$G`、memory stream、raw STREAM.CREATE/INFO、默认 strict；未实现集群 stream assignment 查询、file 目标流、external 在集群/账户映射中的实际行为、UPDATE 路径的 mirror/source 跨流校验与 mirror_direct 继承、mirror 不可更新错误、mirror/source 运行期复制/溯源；未验证 typed async-nats、多账户/tier、慢消费者；其余 JetStream 与 P0/Connz/TLS/JWT/operator/多账户/慢消费者缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ## v0.533.0（JetStream StreamConfig mirror 与 sources 语义校验，S170）
 
 - 代码：新增 `js_subject_is_literal`、`js_source_compose_iname`、`js_source_compose_cname`、`js_validate_stream_source_semantics`；mirror 互斥/consumer/filter/marker/transform/name 与 sources 去重/consumer/filter/transform/overlap/schedules 语义；`duplicate_window` 默认仅在无 mirror/sources 时补（兜底归一化块同条件，显式 0 删除）。

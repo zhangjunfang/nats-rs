@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.533.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.534.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -198,6 +198,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 | S145 消费者 deliver 通配符与 ack/replay policy 枚举 | 上游 `subjectIsLiteral`：整 token `*`/`>` → `NewJSConsumerDeliverToWildcardsError` 400/10079，先于 `IsValidSubject`/保留前缀 10112 与循环 10081；`AckPolicy.UnmarshalJSON` 只接受 none/all/explicit/flow_control、`ReplayPolicy.UnmarshalJSON` 只接受 instant/original，否则 API `JSInvalidJSONError` 400/10025 `invalid JSON: can not unmarshal "<raw>"` | `js_parse_consumer_config_with_limits` 顶部校验 ack/replay 枚举，非法 → 400/10025 + Go %q 文案；push 分支在 10112/10081 前 `contains_wildcard(deliver_subject)` → 400/10079 |
 | S146 消费者 deliver_policy/priority_policy 枚举解码 | 上游 `DeliverPolicy.UnmarshalJSON`（all/last/new/by_start_sequence/by_start_time/last_per_subject/undefined→all，非法 `can not unmarshal %q`）与 `PriorityPolicy.UnmarshalJSON`（none/overflow/pinned_client/prioritized，非法 `unknown priority policy: %v`）均在 API JSON 解码阶段拒绝 → 400/10025 `invalid JSON: ...` | `js_parse_consumer_config_with_limits` 在 config 解析后按同样枚举校验，非法 → 400/10025（Go 文案）；`undefined` 规范化为 `all`；priority 非法输出 `invalid JSON: unknown priority policy: <raw>` |
 | S147 消费者 ack_wait 负值 | 上游 `setConsumerConfigDefaults`：`AckWait == 0 && (explicit/all)` → 30s，BackOff 非空 → `Backoff[0]`；负数不被覆盖；`checkConsumerCfg` 在 BackOff 负值 10184 后检查 `AckWait < 0` → 400/10183 `consumer ack wait needs to be positive` | `js_parse_consumer_config_with_limits`：`ack_wait_zero` 仅缺失/0；负值保留；在 10184 后检查 `ack_wait < 0` → 400/10183 |
+| S171 StreamConfig mirror 与 sources 跨流语义校验 | 上游 hasStream/getStream：mirror max_msg_size 10030、mirror_direct 继承与 pedantic 10157；source max_msg_size 10046；external deliver/api 前缀 10024/10022/10021/500-10052；source/mirror BFS 环检测 500/10052 detected cycle；source null 10141 | 新增 js_stream_source_subjects/js_stream_graph_node/js_validate_stream_cross_stream；handle_js_api STREAM.CREATE 读取 pedantic 并调用，config.mirror_direct 继承写回；官方 S171 5+21+7 探针一致 |
 | S170 StreamConfig mirror 与 sources 语义校验 | 上游 checkStreamCfg mirror 互斥（10143/10031/10173/10198/10209/10186）、consumer 10213、filter+transforms 10150、marker 500/10052、transform 10151/10154/10152、mirror 资产名 10142；sources schedules 10187、name 10141、composeIName 重复 10140、filter+transforms 10144、filter/transform 10145/10146、overlap 10147、consumer 10215/10216；duplicate_window 仅无 mirror/sources 默认 | 新增 js_subject_is_literal/js_source_compose_iname/js_source_compose_cname/js_validate_stream_source_semantics；js_parse_create mirror/sources 语义与 duplicate_window 条件；官方 S170 37+8 探针一致 |
 | S169 StreamConfig mirror 与 sources 嵌套解码 | 上游 StreamConfig.Mirror *StreamSource / Sources []*StreamSource；StreamSource{Name, OptStartSeq uint64, OptStartTime *time.Time, FilterSubject, SubjectTransforms []SubjectTransformConfig, External *ExternalStream{ApiPrefix, DeliverPrefix}, Consumer *StreamConsumerSource{Name, DeliverSubject}}；Go 解码错误路径 mirror/sources.<index>/subject_transforms.<index>/external/consumer；subjects 默认仅无 mirror/sources；mirror+subjects 400/10034 | 新增 js_stream_source_unknown_field/js_validate_stream_source_fields；mirror/sources 类型与 strict 嵌套未知键、null/空归一化；js_parse_create subjects 默认条件与 mirror-with-subjects；官方 S169 36+13 探针一致 |
 | S168 StreamConfig subject_transform 映射函数与 ValidateMapping 完整校验 | 上游 ValidateMapping（token 循环：空/after >、account 函数、未知函数、空白、10 个函数正则）与 NewSubjectTransform 非严格（subjectInfo、indexPlaceHolders、$N/{{wildcard|partition|split|splitFromLeft|splitFromRight|sliceFromLeft|sliceFromRight|left|right|random}}、参数/索引、无通配符源仅 random/partition） | 新增 js_subject_info/js_mapping_function_token/js_mapping_function_args/js_mapping_args/js_mapping_parse/js_is_account_mapping_function/js_mapping_known_function/js_validate_mapping/js_new_subject_transform_error；transform 10156 精确错误、republish 10052；新增 lib 单测；官方 S168 26+6 探针一致 |
@@ -1035,6 +1036,14 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 
 
 
+### S171
+
+- 上游：checkStreamCfg（stream.go）通过 hasStream/getStream 查询已存在流：mirror（External==nil）存在且 `0 < mirror.max_msg_size < origin.max_msg_size` → 400/10030 `stream mirror must have max message size >= source`；源流存在时 pedantic && mirror_direct != origin.allow_direct → 400/10157 `pedantic mode: origin stream has direct get set, mirror has it disabled`，否则 MirrorDirect=origin.AllowDirect。source（External==nil）存在且 `0 < stream.max_msg_size < target.max_msg_size` → 400/10046 `stream source must have max message size >= target`。external 前缀：deliver 需 IsValidPublishSubject（400/10024 `stream external delivery prefix <prefix> must not contain wildcards`），并对 streamSubs 检查 SubjectsCollide(sub, prefix.sub)（400/10022 `... overlaps with stream subject <subject>`）；api 需 IsValidPublishSubject（500/10052 `stream external api prefix "<prefix>" must be a valid subject without wildcards`），并与 JSApiPrefix="$JS.API" SubjectsCollide（400/10021 `... must not overlap with $JS.API`）。source/mirror 环检测 BFS：visited name；source 边 visited 且（filter 空或 overlaps(cfg.Subjects, filter)）→ 500/10052 `detected cycle`；mirror 边 visited → 500/10052；非 external 存在流入队。source nil 元素 → 400/10141。
+- Rust：新增 `js_stream_source_subjects`、`js_stream_graph_node`、`js_validate_stream_cross_stream`；`handle_js_api` STREAM.CREATE 在 subjects 重叠检查后读取 payload pedantic 调用，config.mirror_direct 继承写回。
+- 图与说明：[S171-jetstream-stream-config-mirror-sources-cross-stream.md](scenarios/S171-jetstream-stream-config-mirror-sources-cross-stream.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
+- 验证：1 event 与官方一致（5 个 setup 流 + 21 个 raw STREAM.CREATE：7 成功 + 14 错误；7 个 STREAM.INFO 投影）；lib 79、WebSocket 137→138、总 579、ref 414/1060（official 411 + raw3）、171 场景/855 图。
+- 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.534.0`（4,608,000 字节）；证据 `artifacts/verification/v0.534.0/native-windows/`。
+- 明确差异：仅单机、单账户 $G、memory stream、raw CREATE/INFO、默认 strict；未实现集群 stream assignment 查询、file 目标流、external 在集群/账户映射中的实际行为、UPDATE 路径的 mirror/source 跨流校验与 mirror_direct 继承、mirror 不可更新错误、mirror/source 运行期复制/溯源；未验证 typed async-nats、多账户/tier、慢消费者；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0，**1.0 未达到**。
 ### S170
 
 - 上游：checkStreamCfg（stream.go）：`Mirror != nil` 时 FirstSeq>0→10143、Sources→10031、AllowMsgCounter→10173、AllowAtomicPublish→10198、AllowBatchPublish→10209、AllowMsgSchedules→10186；consumer 规则（isValidAssetName name、subjectIsLiteral+IsValidSubject deliver_subject、OptStartSeq/Time 零、Filter 空）→10213；Filter+transforms→10150；SubjectDeleteMarkerTTL>0→500/10052 `subject delete markers forbidden on mirrors`；transforms（源非法→10151，ValidateMapping→10154，SubjectsCollide 重叠→10152）；External==nil 时 isValidAssetName(name)→10142。sources 非空且 AllowMsgSchedules→10187；逐 source：isValidAssetName→10141、composeIName 重复→10140、Filter+transforms→10144、Filter 非法→10145、transform 源非法→10145、ValidateMapping→10146、subjectIsSubsetMatch 重叠→10147、consumer（name 资产名、deliver literal+valid、OptStart 零、Filter 空）→10215、composeCName 重复→10216。composeIName=`name[:api][:C=consumer] <source(s)> <dest(s)>`（空值归一 `>`，transforms 用 `\f` 连接）；composeCName=`name[:api] consumer`。duplicate_window 默认仅 `Duplicates==0 && Mirror==nil && len(Sources)==0`；mirror/sources 流不补默认（INFO 省略）。
@@ -2096,9 +2105,9 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - 明确差异：只实现 CLIENT 策略；无 route/leaf/gateway 默认 retry、S70 时 `isSlowConsumer` 恢复日志（后续由 S80 补齐）、TLS 握手写超时短路、account slow stats、stall gate（default CLIENT plain psub 后续由 S75 补齐）、其他 listener 写超时；真实 socket 差分验证 retry 最终零进展关闭，有进展保持连接由确定性单测覆盖；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
 
 |---|---|
-| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.533.0`；`VERSION` 文件同步为 `0.533.0` |
+| Rust 包版本 | `Cargo.toml`、`Cargo.lock`：`nats-rs 0.534.0`；`VERSION` 文件同步为 `0.534.0` |
 | 上游目标版本 | `TARGET_NATS_VERSION="2.15.4"`，`INFO.version="2.15.4"` |
-| Git 标签 | `v0.533.0`（v0.1.0 至 v0.532.0 历史标签保留） |
+| Git 标签 | `v0.534.0`（v0.1.0 至 v0.533.0 历史标签保留） |
 | 变更记录 | [CHANGELOG.md](../CHANGELOG.md) |
 | 文档同步检查 | `scripts/check-version.sh` 校验 Cargo/VERSION/CHANGELOG/文档存在同一版本 |
 | 干净环境证据 | [verification.md](verification.md)；`artifacts/verification/v0.54.0/`；旧版本证据保留于各自版本目录 |
@@ -3479,4 +3488,4 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S76 图表补充（v0.441.0 no_fast_producer_stall）**：新增 [S76 no_fast_producer_stall](scenarios/S76-no-fast-producer-stall.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 75→76、图 375→380；真实新增 websocket 集成 1、lib 单测 1。
 - **S77 图表补充（v0.442.0 Stale Connection 统计）**：新增 [S77 Stale Connection 统计](scenarios/S77-stale-connection-stats.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 76→77、图 380→385；真实新增 websocket 集成 1。
 - **S78 图表补充（v0.443.0 默认等待模式的队列组 stall）**：新增 [S78 默认等待模式的队列组 stall 规划](scenarios/S78-queue-group-stall-planning.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 77→78、图 385→390；真实新增 websocket 集成 1。
-- **当前验证基线**：`nats-rs 0.533.0`；Rust 总 **578 passed / 0 failed**；参考差分 **413 passed / 0 failed，1059 normalized events**（raw3 + official async-nats 410，S40–S325、S47–S170）；170 场景 / 850 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 52913153477 与标签 `v0.533.0` run 52913161837 均成功；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。
+- **当前验证基线**：`nats-rs 0.534.0`；Rust 总 **579 passed / 0 failed**；参考差分 **414 passed / 0 failed，1060 normalized events**（raw3 + official async-nats 411，S40–S325、S47–S171）；171 场景 / 855 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 52913153477 与标签 `v0.533.0` run 52913161837 均成功；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。

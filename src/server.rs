@@ -6177,6 +6177,276 @@ fn js_validate_stream_source_semantics(
     Ok(())
 }
 
+fn js_stream_source_subjects(
+    streams: &HashMap<String, JsStream>,
+    name: &str,
+    collected: &mut Vec<String>,
+) -> Option<(i64, bool)> {
+    let stream = streams.get(name)?;
+    collected.extend(stream.subjects.iter().cloned());
+    let max_msg_size = stream
+        .config
+        .get("max_msg_size")
+        .and_then(Value::as_i64)
+        .unwrap_or(-1);
+    let allow_direct = stream
+        .config
+        .get("allow_direct")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    Some((max_msg_size, allow_direct))
+}
+
+type JsStreamGraphNode = (
+    String,
+    Vec<String>,
+    Option<(String, bool)>,
+    Vec<(String, bool, String)>,
+);
+
+fn js_stream_graph_node(subjects: &[String], config: &Value) -> JsStreamGraphNode {
+    let name = config
+        .get("name")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_owned();
+    let mirror = config
+        .get("mirror")
+        .and_then(Value::as_object)
+        .map(|mirror| {
+            (
+                mirror
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_owned(),
+                mirror.get("external").is_some_and(Value::is_object),
+            )
+        });
+    let sources = config
+        .get("sources")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .map(|source| {
+                    (
+                        source
+                            .get("name")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_owned(),
+                        source.get("external").is_some_and(Value::is_object),
+                        source
+                            .get("filter_subject")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_owned(),
+                    )
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    (name, subjects.to_vec(), mirror, sources)
+}
+
+fn js_validate_stream_cross_stream(
+    config: &mut Value,
+    subjects: &[String],
+    pedantic: bool,
+    streams: &HashMap<String, JsStream>,
+) -> Result<(), Vec<u8>> {
+    const KIND: &str = "stream_create_response";
+    let configured_max_msg_size = config
+        .get("max_msg_size")
+        .and_then(Value::as_i64)
+        .unwrap_or(-1);
+    let mut stream_subjects: Vec<String> = Vec::new();
+    let mut delivery_prefixes: Vec<String> = Vec::new();
+    let mut api_prefixes: Vec<String> = Vec::new();
+    let mirror_config = config
+        .get("mirror")
+        .and_then(Value::as_object)
+        .map(|mirror| {
+            (
+                mirror.get("external").is_some_and(Value::is_object),
+                mirror
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_owned(),
+                mirror
+                    .get("external")
+                    .and_then(Value::as_object)
+                    .map(|external| {
+                        (
+                            external
+                                .get("api")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_owned(),
+                            external
+                                .get("deliver")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_owned(),
+                        )
+                    }),
+            )
+        });
+    if let Some((external, name, external_prefixes)) = mirror_config {
+        if external {
+            if let Some((api, deliver)) = external_prefixes {
+                if !deliver.is_empty() {
+                    delivery_prefixes.push(deliver);
+                }
+                if !api.is_empty() {
+                    api_prefixes.push(api);
+                }
+            }
+        } else if let Some((source_max_msg_size, allow_direct)) =
+            js_stream_source_subjects(streams, &name, &mut stream_subjects)
+        {
+            if configured_max_msg_size > 0
+                && source_max_msg_size > 0
+                && configured_max_msg_size < source_max_msg_size
+            {
+                return Err(js_error(
+                    KIND,
+                    400,
+                    10030,
+                    "stream mirror must have max message size >= source",
+                ));
+            }
+            let mirror_direct = config
+                .get("mirror_direct")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            if pedantic && mirror_direct != allow_direct {
+                return Err(js_error(
+                    KIND,
+                    400,
+                    10157,
+                    "pedantic mode: origin stream has direct get set, mirror has it disabled",
+                ));
+            }
+            config["mirror_direct"] = Value::Bool(allow_direct);
+        }
+    }
+    if let Some(sources) = config.get("sources").and_then(Value::as_array) {
+        for source in sources {
+            let external = source.get("external").is_some_and(Value::is_object);
+            if external {
+                if let Some(external) = source.get("external").and_then(Value::as_object) {
+                    if let Some(deliver) = external.get("deliver").and_then(Value::as_str) {
+                        if !deliver.is_empty() {
+                            delivery_prefixes.push(deliver.to_owned());
+                        }
+                    }
+                    if let Some(api) = external.get("api").and_then(Value::as_str) {
+                        if !api.is_empty() {
+                            api_prefixes.push(api.to_owned());
+                        }
+                    }
+                }
+            } else {
+                let name = source.get("name").and_then(Value::as_str).unwrap_or("");
+                if let Some((source_max_msg_size, _)) =
+                    js_stream_source_subjects(streams, name, &mut stream_subjects)
+                {
+                    if configured_max_msg_size > 0
+                        && source_max_msg_size > 0
+                        && configured_max_msg_size < source_max_msg_size
+                    {
+                        return Err(js_error(
+                            KIND,
+                            400,
+                            10046,
+                            "stream source must have max message size >= target",
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    for prefix in &delivery_prefixes {
+        if !js_is_valid_subject(prefix) || !js_subject_is_literal(prefix) {
+            return Err(js_error(
+                KIND,
+                400,
+                10024,
+                &format!("stream external delivery prefix {prefix} must not contain wildcards"),
+            ));
+        }
+        for subject in &stream_subjects {
+            if js_subjects_collide(subject, &format!("{prefix}.{subject}")) {
+                return Err(js_error(
+                    KIND,
+                    400,
+                    10022,
+                    &format!(
+                        "stream external delivery prefix {prefix} overlaps with stream subject {subject}"
+                    ),
+                ));
+            }
+        }
+    }
+    for prefix in &api_prefixes {
+        if !js_is_valid_subject(prefix) || !js_subject_is_literal(prefix) {
+            return Err(js_error(
+                KIND,
+                500,
+                10052,
+                &format!(
+                    "stream external api prefix \"{prefix}\" must be a valid subject without wildcards"
+                ),
+            ));
+        }
+        if js_subjects_collide(prefix, "$JS.API") {
+            return Err(js_error(
+                KIND,
+                400,
+                10021,
+                &format!("stream external api prefix {prefix} must not overlap with $JS.API"),
+            ));
+        }
+    }
+    let mut visited: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut queue: std::collections::VecDeque<JsStreamGraphNode> =
+        std::collections::VecDeque::new();
+    queue.push_back(js_stream_graph_node(subjects, config));
+    while let Some((name, node_subjects, mirror, sources)) = queue.pop_front() {
+        visited.insert(name);
+        for (source_name, external, filter) in &sources {
+            if *external {
+                continue;
+            }
+            if visited.contains(source_name) {
+                let overlaps = filter.is_empty()
+                    || node_subjects
+                        .iter()
+                        .any(|subject| js_subjects_collide(subject, filter));
+                if overlaps {
+                    return Err(js_error(KIND, 500, 10052, "detected cycle"));
+                }
+            } else if let Some(stream) = streams.get(source_name) {
+                queue.push_back(js_stream_graph_node(&stream.subjects, &stream.config));
+            }
+        }
+        if let Some((mirror_name, external)) = &mirror {
+            if !*external {
+                if visited.contains(mirror_name) {
+                    return Err(js_error(KIND, 500, 10052, "detected cycle"));
+                }
+                if let Some(stream) = streams.get(mirror_name) {
+                    queue.push_back(js_stream_graph_node(&stream.subjects, &stream.config));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 fn js_parse_create(
     name: &str,
     payload: &[u8],
@@ -12539,7 +12809,7 @@ fn handle_js_api(
         return Some(response.to_string().into_bytes());
     }
     if let Some(name) = rest.strip_prefix("STREAM.CREATE.") {
-        let (config, subjects) =
+        let (mut config, subjects) =
             match js_parse_create(name, payload, shared.config.jetstream_strict) {
                 Ok(result) => result,
                 Err(error) => return Some(error),
@@ -12566,6 +12836,15 @@ fn handle_js_api(
                 10065,
                 "subjects overlap with an existing stream",
             ));
+        }
+        let pedantic = serde_json::from_slice::<Value>(payload)
+            .ok()
+            .and_then(|request| request.get("pedantic").and_then(Value::as_bool))
+            .unwrap_or(false);
+        if let Err(error) =
+            js_validate_stream_cross_stream(&mut config, &subjects, pedantic, &state.js_streams)
+        {
+            return Some(error);
         }
         let now = js_now();
         let stream = JsStream {

@@ -34311,6 +34311,202 @@ async fn stream_mirror_and_sources_semantics_match_reference_nats_server() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+async fn s171_stream_info(client: &async_nats::Client, stream: &str) -> Value {
+    let response = client
+        .request(format!("$JS.API.STREAM.INFO.{stream}"), Bytes::new())
+        .await
+        .expect("official async-nats S171 stream info");
+    let value: Value = serde_json::from_slice(&response.payload)
+        .expect("official async-nats S171 stream info JSON");
+    let config = &value["config"];
+    json!({
+        "type": value["type"],
+        "error_present": value.get("error").is_some(),
+        "mirror_present": config.get("mirror").is_some(),
+        "mirror": config.get("mirror").cloned().unwrap_or(Value::Null),
+        "mirror_direct": config.get("mirror_direct").cloned().unwrap_or(Value::Null),
+        "sources_present": config.get("sources").is_some(),
+        "sources": config.get("sources").cloned().unwrap_or(Value::Null),
+        "subjects_present": config.get("subjects").is_some(),
+        "subjects": config.get("subjects").cloned().unwrap_or(Value::Null),
+        "max_msg_size": config.get("max_msg_size").cloned().unwrap_or(Value::Null),
+        "duplicate_window_present": config.get("duplicate_window").is_some(),
+    })
+}
+
+async fn s171_stream_cross_stream_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
+    let _ = monitor_port;
+    let client = async_nats::ConnectOptions::new()
+        .name("s171-stream-source-cross")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S171 client connects");
+    let setup: [(&str, &str, &[u8]); 5] = [
+        ("setup_src", "S171SRC", br#"{"name":"S171SRC","subjects":["s171src.>"],"storage":"memory","max_msg_size":100,"allow_direct":true}"#),
+        ("setup_src2", "S171SRC2", br#"{"name":"S171SRC2","subjects":["s171src2.>"],"storage":"memory","max_msg_size":100,"allow_direct":false}"#),
+        ("setup_cyclea", "S171CYCLEA", br#"{"name":"S171CYCLEA","storage":"memory","sources":[{"name":"S171N"}]}"#),
+        ("setup_mcyca", "S171MCYCA", br#"{"name":"S171MCYCA","storage":"memory","mirror":{"name":"S171O"}}"#),
+        ("setup_wild", "S171WILD", br#"{"name":"S171WILD","subjects":["s171wild.>"],"storage":"memory"}"#),
+    ];
+    let mut event = serde_json::Map::new();
+    for (key, stream, payload) in setup {
+        event.insert(
+            key.to_owned(),
+            s167_raw_request(&client, &format!("$JS.API.STREAM.CREATE.{stream}"), payload).await,
+        );
+    }
+    let probes: [(&str, &str, &[u8]); 21] = [
+        ("mirror_max_too_small", "S171A", br#"{"name":"S171A","storage":"memory","mirror":{"name":"S171SRC"},"max_msg_size":50}"#),
+        ("mirror_max_ok", "S171B", br#"{"name":"S171B","storage":"memory","mirror":{"name":"S171SRC"},"max_msg_size":100}"#),
+        ("mirror_inherit_direct", "S171C", br#"{"name":"S171C","storage":"memory","mirror":{"name":"S171SRC"}}"#),
+        ("mirror_pedantic_mismatch", "S171D", br#"{"name":"S171D","storage":"memory","pedantic":true,"mirror":{"name":"S171SRC"}}"#),
+        ("mirror_pedantic_match", "S171E", br#"{"name":"S171E","storage":"memory","pedantic":true,"mirror":{"name":"S171SRC"},"mirror_direct":true}"#),
+        ("source_max_too_small", "S171F", br#"{"name":"S171F","storage":"memory","sources":[{"name":"S171SRC"}],"max_msg_size":50}"#),
+        ("source_max_ok", "S171G", br#"{"name":"S171G","storage":"memory","sources":[{"name":"S171SRC"}],"max_msg_size":100}"#),
+        ("mirror_ext_deliver_wildcard", "S171H", br#"{"name":"S171H","storage":"memory","mirror":{"name":"S171REF","external":{"api":"$JS.EXT.API","deliver":"s171h.>"}}}"#),
+        ("mirror_ext_api_wildcard", "S171I", br#"{"name":"S171I","storage":"memory","mirror":{"name":"S171REF","external":{"api":"$JS.EXT.>","deliver":"$JS.EXT.DELIVER"}}}"#),
+        ("mirror_ext_api_overlap", "S171J", br#"{"name":"S171J","storage":"memory","mirror":{"name":"S171REF","external":{"api":"$JS.API","deliver":"$JS.EXT.DELIVER"}}}"#),
+        ("source_ext_deliver_overlap", "S171K", br#"{"name":"S171K","storage":"memory","sources":[{"name":"S171WILD","external":{"api":"$JS.EXT.API","deliver":"s171wild"}},{"name":"S171WILD"}]}"#),
+        ("source_ext_deliver_wildcard", "S171L", br#"{"name":"S171L","storage":"memory","sources":[{"name":"S171REF","external":{"api":"$JS.EXT.API","deliver":"s171l.>"}}]}"#),
+        ("source_ext_api_overlap", "S171M", br#"{"name":"S171M","storage":"memory","sources":[{"name":"S171REF","external":{"api":"$JS.API","deliver":"$JS.EXT.DELIVER"}}]}"#),
+        ("source_cycle", "S171N", br#"{"name":"S171N","storage":"memory","sources":[{"name":"S171CYCLEA"}]}"#),
+        ("mirror_cycle", "S171O", br#"{"name":"S171O","storage":"memory","mirror":{"name":"S171MCYCA"}}"#),
+        ("source_null_element", "S171P", br#"{"name":"S171P","storage":"memory","sources":[null]}"#),
+        ("source_self_cycle", "S171Q", br#"{"name":"S171Q","storage":"memory","sources":[{"name":"S171Q"}]}"#),
+        ("mirror_missing_origin", "S171R", br#"{"name":"S171R","storage":"memory","mirror":{"name":"S171MISSING"}}"#),
+        ("mirror_external_valid", "S171S", br#"{"name":"S171S","storage":"memory","mirror":{"name":"S171REF","external":{"api":"$JS.EXT.API","deliver":"$JS.EXT.DELIVER"}}}"#),
+        ("mirror_inherit_false", "S171T", br#"{"name":"S171T","storage":"memory","mirror":{"name":"S171SRC2"},"mirror_direct":true}"#),
+        ("mirror_pedantic_false_mismatch", "S171U", br#"{"name":"S171U","storage":"memory","pedantic":true,"mirror":{"name":"S171SRC2"},"mirror_direct":true}"#),
+    ];
+    for (key, stream, payload) in probes {
+        event.insert(
+            key.to_owned(),
+            s167_raw_request(&client, &format!("$JS.API.STREAM.CREATE.{stream}"), payload).await,
+        );
+    }
+    for (key, stream) in [
+        ("info_mirror_max_ok", "S171B"),
+        ("info_mirror_inherit_direct", "S171C"),
+        ("info_mirror_pedantic_match", "S171E"),
+        ("info_source_max_ok", "S171G"),
+        ("info_mirror_missing_origin", "S171R"),
+        ("info_mirror_external_valid", "S171S"),
+        ("info_mirror_inherit_false", "S171T"),
+    ] {
+        event.insert(key.to_owned(), s171_stream_info(&client, stream).await);
+    }
+    vec![Value::Object(event)]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stream_mirror_and_sources_cross_stream_semantics_match_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-stream-source-cross-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S171 stream source cross server");
+    let candidate_events = s171_stream_cross_stream_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    assert_eq!(candidate_events.len(), 1, "S171 event count");
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S171");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s171_stream_cross_stream_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        if let (Some(candidate_event), Some(reference_event)) = (
+            candidate_events.first().and_then(Value::as_object),
+            reference_events.first().and_then(Value::as_object),
+        ) {
+            for (key, candidate_value) in candidate_event {
+                let reference_value = reference_event.get(key);
+                if Some(candidate_value) != reference_value {
+                    let reference_description = reference_value
+                        .and_then(|value| value.get("error"))
+                        .and_then(|error| error.get("description"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("<no error>");
+                    let reference_code = reference_value
+                        .and_then(|value| value.get("error"))
+                        .and_then(|error| error.get("err_code"))
+                        .and_then(Value::as_i64)
+                        .unwrap_or(0);
+                    eprintln!(
+                        "S171 DIFF {key}: reference={reference_code} {reference_description}"
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate stream mirror/sources cross-stream semantics differ from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S171 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s80_slow_consumer_log_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let mut events = Vec::new();
     let slow_stream = s68_slow_client(tcp_port, "s80-slow").await;
