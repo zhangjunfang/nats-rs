@@ -1,9 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-30（Asia/Shanghai）
-评估基线：`nats-rs v0.548.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.549.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
 
+## v0.549.0 状态更新：JetStream 重复调度状态在目标消息删除后的保留（S186）
+
+- **实现**：`JsStream` 新增内存 `schedule_next: HashMap<scheduler subject, time::OffsetDateTime>`；新增 `js_schedule_initial_next` 在存储调度消息时按 @at 固定时间、@every `round(message time)+duration`、cron `next_after(message time)` 计算首次到期，重复模式早于 now 时从 `round(now)` 重算。`js_store_message` 在消息成功保留后按 `trackMsgSchedule` 语义更新/清除：有效调度写 subject 下一时间；普通/无效调度清除；非 purge 的 `Nats-Schedule-Next` 时间戳更新 `Nats-Scheduler` subject；purge 清除 scheduler 状态。`js_fire_due_schedules` 对重复调度优先使用 `stream.schedule_next[message.subject]`，缺失才回退最新目标/初始到期；`STREAM.MSG.DELETE` 不触碰映射。
+- **验证**：新增 websocket 官方差分 `repeating_schedule_state_survives_target_delete_matches_reference_nats_server`（S186：S186A @every 2s 调度 seq1、首目标 seq2（subject s186a.work、payload job、X-Keep every、Nats-Scheduler s186a.jobs、Nats-Schedule-Next=timestamp）；删除 seq2 后 300ms 流 messages=1/first=1/last=2，修复前候选立即补发并出现 a_after_delete 差异；原定下一次到期生成目标 seq3，最终 messages=2/first=1/last=3；S186B `*/2 * * * * *` 同样首目标 seq2 删除后 300ms messages=1/first=1/last=2，下一 cron 目标 seq3，最终 messages=2/first=1/last=3），1 normalized event 与官方一致。临时忽略 `schedule_next` 的敏感性验证立即出现 `a_after_delete`/`b_after_delete` 差异。lib 80、WebSocket 153、总 Rust 595、参考差分 429/1075（official async-nats 426 + raw3）、186 场景/930 图。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.549.0`（4,695,040 字节）。
+- **仍未达到 1.0**：仅单机、单账户 `$G`、memory stream、raw CREATE、官方 async-nats request、typed get_raw_message、STREAM.INFO 轮询与 raw STREAM.MSG.DELETE；仅 @every 2s、cron */2 单流单调度；未验证目标被 TTL/PURGE/limits/rollup 删除、调度消息本身删除、多重复调度并发/交错、错过多个周期/长暂停、时钟跳变、DST/非 UTC、半秒/边界取整、极大 duration/溢出、STREAM.UPDATE 切换、消费者、source/TTL/rollup 组合、file 存储/重启/sched.db；`schedule_next` 仅内存未写入自定义 file snapshot，file 重启回退最新目标/初始时间；普通消息取消后若该消息被删除，候选回退路径可能恢复触发（映射已清除）而未修复；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ## v0.548.0 状态更新：JetStream 消息调度触发、消费者交付与 Purge 状态（S185）
 
 - **范围与实现**：本轮无生产代码改动。S178/S179 的 `js_purge_stream_consumers` 与 S180–S184 调度触发已存在；S185 只新增官方 async-nats 差分验证调度触发与现有消费者 purge/交付路径的集成。

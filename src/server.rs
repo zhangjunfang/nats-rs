@@ -1013,6 +1013,7 @@ impl State {
                     consumers,
                     dedup,
                     last_msg_id,
+                    schedule_next: HashMap::new(),
                 },
             );
         }
@@ -1387,6 +1388,9 @@ struct JsStream {
     consumers: HashMap<String, JsConsumer>,
     dedup: HashMap<String, (u64, tokio::time::Instant)>,
     last_msg_id: String,
+    /// Next repeating deadline by scheduler subject, mirroring upstream
+    /// MsgScheduling's per-subject next time. Kept in memory for this subset.
+    schedule_next: HashMap<String, time::OffsetDateTime>,
 }
 
 #[derive(Clone)]
@@ -13424,6 +13428,7 @@ fn handle_js_api(
             consumers: HashMap::new(),
             dedup: HashMap::new(),
             last_msg_id: String::new(),
+            schedule_next: HashMap::new(),
         };
         let response = js_stream_info(shared, &stream, false);
         state.js_streams.insert(name.to_owned(), stream);
@@ -15283,6 +15288,41 @@ impl State {
                 js_purge_stream_consumers(stream, scheduler);
             }
         }
+        if stream.messages.contains_key(&seq) {
+            let now = time::OffsetDateTime::now_utc();
+            let mut schedule_parsed = false;
+            if let Some(pattern) = js_header_value(headers, "Nats-Schedule") {
+                let has_time_zone = js_header_exists(headers, "Nats-Schedule-Time-Zone");
+                if let Ok(Some(parsed)) = js_parse_schedule_pattern(pattern, has_time_zone) {
+                    if let Ok(message_time) = time::OffsetDateTime::parse(
+                        &time,
+                        &time::format_description::well_known::Rfc3339,
+                    ) {
+                        if let Some(next) = js_schedule_initial_next(parsed, message_time, now) {
+                            stream.schedule_next.insert(subject.to_owned(), next);
+                            schedule_parsed = true;
+                        }
+                    }
+                }
+            }
+            if !schedule_parsed {
+                stream.schedule_next.remove(subject);
+            }
+            if let Some(schedule_next) = js_header_value(headers, "Nats-Schedule-Next") {
+                if let Some(scheduler) =
+                    js_header_value(headers, "Nats-Scheduler").filter(|value| !value.is_empty())
+                {
+                    if schedule_next == "purge" {
+                        stream.schedule_next.remove(scheduler);
+                    } else if let Ok(next) = time::OffsetDateTime::parse(
+                        schedule_next,
+                        &time::format_description::well_known::Rfc3339,
+                    ) {
+                        stream.schedule_next.insert(scheduler.to_owned(), next);
+                    }
+                }
+            }
+        }
         let republish = republish_target.map(|target| {
             let republish_headers = js_republish_headers(
                 headers,
@@ -15800,6 +15840,35 @@ fn js_schedule_round_second(value: time::OffsetDateTime) -> Option<time::OffsetD
     time::OffsetDateTime::from_unix_timestamp(seconds).ok()
 }
 
+/// Compute the next deadline registered when a schedule message is stored,
+/// matching upstream `nextMessageSchedule`'s skip-ahead for repeating modes.
+fn js_schedule_initial_next(
+    parsed: JsSchedulePattern,
+    message_time: time::OffsetDateTime,
+    now: time::OffsetDateTime,
+) -> Option<time::OffsetDateTime> {
+    match parsed {
+        JsSchedulePattern::At(at) => Some(at),
+        JsSchedulePattern::Every(interval_ns) => {
+            let interval = time::Duration::nanoseconds(interval_ns);
+            let next = js_schedule_round_second(message_time)?.checked_add(interval)?;
+            if next < now {
+                js_schedule_round_second(now)?.checked_add(interval)
+            } else {
+                Some(next)
+            }
+        }
+        JsSchedulePattern::Cron(schedule) => {
+            let next = schedule.next_after(message_time)?;
+            if next < now {
+                schedule.next_after(js_schedule_round_second(now)?)
+            } else {
+                Some(next)
+            }
+        }
+    }
+}
+
 /// Mirrors the message scheduling half of upstream `checkMsgHeaders` for a
 /// client publish: validates the schedule headers, auto-adds
 /// `Nats-Rollup: sub` when a schedule is present and no rollup header exists,
@@ -15976,9 +16045,7 @@ struct JsDueSchedule {
 }
 
 fn js_schedule_repeat_result<F>(
-    latest_repeat_next: &HashMap<String, (u64, time::OffsetDateTime)>,
-    scheduler_subject: &str,
-    schedule_seq: u64,
+    known_due: Option<time::OffsetDateTime>,
     schedule_time: time::OffsetDateTime,
     now: time::OffsetDateTime,
     next_after: F,
@@ -15987,11 +16054,7 @@ where
     F: Fn(time::OffsetDateTime) -> Option<time::OffsetDateTime>,
 {
     let initial_due = next_after(schedule_time)?;
-    let due = latest_repeat_next
-        .get(scheduler_subject)
-        .filter(|(target_seq, _)| *target_seq > schedule_seq)
-        .map(|(_, next)| *next)
-        .unwrap_or(initial_due);
+    let due = known_due.unwrap_or(initial_due);
     let next_after_due = next_after(due)?;
     let next = if next_after_due < now {
         let rounded_now = js_schedule_round_second(now)?;
@@ -16060,6 +16123,16 @@ fn js_fire_due_schedules(state: &mut State) -> bool {
                 let Ok(Some(parsed)) = js_parse_schedule_pattern(pattern, has_time_zone) else {
                     continue;
                 };
+                let known_due = stream
+                    .schedule_next
+                    .get(&message.subject)
+                    .copied()
+                    .or_else(|| {
+                        latest_repeat_next
+                            .get(&message.subject)
+                            .filter(|(target_seq, _)| *target_seq > message.seq)
+                            .map(|(_, next)| *next)
+                    });
                 let (due, next_schedule) = match parsed {
                     JsSchedulePattern::At(at) => (at, None),
                     JsSchedulePattern::Every(interval_ns) => {
@@ -16070,17 +16143,12 @@ fn js_fire_due_schedules(state: &mut State) -> bool {
                             continue;
                         };
                         let interval = time::Duration::nanoseconds(interval_ns);
-                        let Some((due, next_text)) = js_schedule_repeat_result(
-                            &latest_repeat_next,
-                            &message.subject,
-                            message.seq,
-                            schedule_time,
-                            now,
-                            |value| {
+                        let Some((due, next_text)) =
+                            js_schedule_repeat_result(known_due, schedule_time, now, |value| {
                                 js_schedule_round_second(value)
                                     .and_then(|rounded| rounded.checked_add(interval))
-                            },
-                        ) else {
+                            })
+                        else {
                             continue;
                         };
                         (due, Some(next_text))
@@ -16092,14 +16160,11 @@ fn js_fire_due_schedules(state: &mut State) -> bool {
                         ) else {
                             continue;
                         };
-                        let Some((due, next_text)) = js_schedule_repeat_result(
-                            &latest_repeat_next,
-                            &message.subject,
-                            message.seq,
-                            schedule_time,
-                            now,
-                            |value| schedule.next_after(value),
-                        ) else {
+                        let Some((due, next_text)) =
+                            js_schedule_repeat_result(known_due, schedule_time, now, |value| {
+                                schedule.next_after(value)
+                            })
+                        else {
                             continue;
                         };
                         (due, Some(next_text))
