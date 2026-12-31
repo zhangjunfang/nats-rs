@@ -113,7 +113,7 @@ sequenceDiagram
   - 发布 `s177b.one/age1`（无 Nats-TTL）→ PubAck seq=1；max_age 到期后 STREAM.INFO messages=1、first=2、last=2；`get_raw_message(2)`：subject `s177b.one`、payload 空、`Nats-TTL="2s"`、`Nats-Marker-Reason="MaxAge"`、`Nats-Rollup="sub"`；再等待 messages=0、first_seq=3、last_seq=2。
 - **C（S177C，TTL ≥ SDM TTL 不钳制）**：memory stream subjects `s177c.>`、SDM TTL 2s；发布 `s177c.one/v3`（`Nats-TTL: 3s`）→ `get_raw_message(1)` 的 `Nats-TTL="3s"`（未改写）、STREAM.INFO messages=1、first=1、last=1。
 - **1 个 normalized event** 与官方 nats-server v2.15.4 全部一致（通过 STREAM.INFO 轮询等待到期，不比较真实时间戳）。
-- **托管CI核验**：待补（提交后回填 run ID）。
+- **托管CI核验**：v0.540.0 原生 Windows `main` run 52958616316、标签 `v0.540.0` run 52958624700 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S177 及全部 585 项测试。
 
 ## 8. 边界
 
