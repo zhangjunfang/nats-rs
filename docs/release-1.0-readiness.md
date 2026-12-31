@@ -1,9 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-30（Asia/Shanghai）
-评估基线：`nats-rs v0.553.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.554.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
 
+## v0.554.0 状态更新：JetStream legacy ephemeral consumer 自动命名与配置投影（S191）
+
+- **缺口与实现**：legacy `CONSUMER.CREATE.<stream>` 无名且无 durable/config.name 时，候选此前生成 `ephemeral_{counter}`；上游 `createConsumerName()=getHash(nuid.Next())` 生成 8 字符 base62。候选新增 `js_create_consumer_name()`（随机 22 字符 base62 NUID 形状输入→SHA-256 前 8 字节→8 字符 base62，碰撞重试），并改用该名。上游 `newConsumer` 先复制 `o.cfg=*config` 再在局部 `config.Name` 写入生成名，所以顶层 name 为生成名而 config.name 为空并 omitempty 省略；候选在 `api_legacy_ephemeral && api_consumer_name.is_none() && config.name 空/缺失` 时移除 config.name。
+- **验证**：新增 websocket 官方差分 `legacy_ephemeral_consumer_auto_name_matches_reference_nats_server`（S191A 两次 legacy 无名创建：顶层 name 为 8 字符 base62、无 ephemeral_ 前缀、彼此不同、name_present=true、config_name_present=false、name==config.name=false；按生成名 INFO 匹配且 config.name 仍省略）；1 normalized event 与官方 nats-server v2.15.4 一致；改回 ephemeral_N 与强制写回 config.name 的两项敏感性验证均触发 first/second create+info 四个差异；40 项 consumer 回归通过。内部测试适配：`tests/jetstream.rs` 3 处旧的 `starts_with("ephemeral_")` 断言同步改为 8 字符 base62 名称形态断言；20 项 jetstream 集成测试通过。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.554.0`（4,717,056 字节）。
+- **边界**：仅 memory stream、单机单账户 $G、legacy 无名成功路径、默认 pull、ack_policy=explicit、两次创建与 INFO；不比较随机具体字符串；候选 NUID 形状输入不实现上游 NUID counter/prefix；未验证 auto-delete/inactive_threshold、direct ephemeral、显式 config.name 交互、push、file/集群；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ## v0.553.0 状态更新：JetStream 消费者 by_start_time 的 filter 起始序列前推（S190）
 
 - **缺口与实现**：`by_start_time` 分支此前仅取 `GetSeqFromTime`，忽略上游在 `OptStartTime` 之后按 filter 前推起始序列的优化。按 `selectStartingSeqNo` 实现：`nseq=LastSeq`，对每个 filter 取全流最早匹配 seq，仅当 `first >= sseq && first < nseq` 时更新；最终仅在 `nseq > sseq && nseq < LastSeq` 时令 `sseq=nseq`。首匹配为 LastSeq、最早匹配早于 sseq、无匹配或时间在全部之后均不前推；多 filter 取合格最小值。

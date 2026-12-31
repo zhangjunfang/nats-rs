@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.554.0] - 2027-01-01
+
+- **JetStream legacy ephemeral consumer 自动命名与配置投影（S191）**：修复 legacy `$JS.API.CONSUMER.CREATE.<stream>` 无 subject 名、无 durable、无 `config.name` 时的自动命名：候选此前使用 `ephemeral_{counter}`，上游使用 `createConsumerName()=getHash(nuid.Next())`（8 字符 base62）。新增 `js_create_consumer_name()`：随机 22 字符 base62 NUID 形状输入→SHA-256 前 8 字节→8 字符 base62，碰撞循环重试；legacy 无名路径改用该名。上游 `newConsumer` 先复制 `o.cfg=*config` 再在局部 `config.Name` 写入生成名，因此响应/INFO 的顶层 name 为生成名而 `config.name` 为空并 omitempty 省略；候选在 `api_legacy_ephemeral && api_consumer_name.is_none()` 且 config.name 空/缺失时移除 `config.name`。显式名称、durable、新式路由不变。
+- **验证**：新增 websocket 官方差分 `legacy_ephemeral_consumer_auto_name_matches_reference_nats_server`：S191A 两次 legacy 无名创建均成功，顶层 name 为 8 字符 base62、无 `ephemeral_` 前缀、两次名字不同，`name_present=true`、`config_name_present=false`、`name==config.name=false`；CONSUMER.INFO 按生成名请求成功，顶层名匹配、`config.name` 仍省略且不等于生成名。1 个 normalized event 与官方 nats-server v2.15.4 一致；临时恢复 `ephemeral_N` 命名与临时强制写回 `config.name` 的两项敏感性验证均触发 first/second create+info 四个事件差异；40 项 consumer 回归通过。内部测试适配：`tests/jetstream.rs` 3 处旧的 `starts_with("ephemeral_")` 断言同步改为 8 字符 base62 名称形态断言；20 项 jetstream 集成测试通过。
+- **本机构建**：原生 Windows（无 WSL/Kiri）fmt/clippy/release 通过，release 二进制 `nats-rs 0.554.0`（4,717,056 字节）；干净全量证据 `artifacts/verification/v0.554.0/native-windows/`。
+- **边界**：仅单机、单账户 `$G`、memory stream、legacy 无名成功路径、默认 pull、ack_policy=explicit、两次创建与 INFO；不比较随机具体字符串，仅比较规范化名称形态与请求匹配；候选 NUID 形状输入不实现上游 NUID counter/prefix；未验证 auto-delete/inactive_threshold、direct ephemeral、显式 config.name 交互、push、file/集群/复制、typed async-nats 完整路径；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.553.0] - 2027-01-01
 
 - **JetStream 消费者 by_start_time 的 filter 起始序列前推（S190）**：修复 `js_select_starting_sequence` 的 `by_start_time` 分支仅取 `GetSeqFromTime` 而忽略 filter 优化的问题。按上游 `selectStartingSeqNo`：时间起点后令 `nseq=LastSeq`，对每个 filter 取全流最早匹配 seq，仅当 `first >= sseq && first < nseq` 时更新 `nseq`；最终仅在 `nseq > sseq && nseq < LastSeq` 时令 `sseq=nseq`。首匹配恰为 LastSeq、最早匹配早于 sseq、无匹配或时间在全部之后均不前推；多 filter 取合格最小值。其他 deliver policy 分支不变。

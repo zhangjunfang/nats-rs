@@ -8626,7 +8626,17 @@ fn js_parse_consumer_config_with_limits(
             "Consumer Durable and Name have to be equal if both are provided",
         ));
     }
-    config.insert("name".into(), Value::String(consumer_name.clone()));
+    let legacy_autoname = limits.api_legacy_ephemeral
+        && limits.api_consumer_name.is_none()
+        && config
+            .get("name")
+            .and_then(Value::as_str)
+            .is_none_or(|name| name.is_empty());
+    if legacy_autoname {
+        config.remove("name");
+    } else {
+        config.insert("name".into(), Value::String(consumer_name.clone()));
+    }
     let defaults = [
         ("deliver_policy", serde_json::json!("all")),
         ("ack_policy", serde_json::json!("none")),
@@ -12892,6 +12902,25 @@ fn js_account_hash(account: &str) -> String {
         .collect()
 }
 
+/// Upstream `createConsumerName` hashes `nuid.Next()` with SHA-256 and maps
+/// the first eight bytes through the 62-character digit alphabet. Generate a
+/// random 22-character NUID-shaped input and the same eight-character output
+/// shape; the caller retries on collision.
+fn js_create_consumer_name() -> String {
+    const DIGITS: &[u8; 62] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+    let mut raw = [0u8; 22];
+    rand::thread_rng().fill_bytes(&mut raw);
+    let nuid: String = raw
+        .iter()
+        .map(|byte| DIGITS[usize::from(*byte % 62)] as char)
+        .collect();
+    let digest = Sha256::digest(nuid.as_bytes());
+    digest[..8]
+        .iter()
+        .map(|byte| DIGITS[usize::from(*byte % 62)] as char)
+        .collect()
+}
+
 /// Parses the stream name, consumer name, and stream sequence from a v1
 /// (9-token) or v2 (11+ token) JetStream ACK subject. Upstream `ackReplyInfo`
 /// accepts both formats regardless of the feature flag that controls which
@@ -14326,13 +14355,11 @@ fn handle_js_api(
                             "stream not found",
                         ));
                     };
-                    let mut counter = state.next_sub_id.saturating_add(1);
                     let candidate = loop {
-                        let candidate = format!("ephemeral_{counter}");
+                        let candidate = js_create_consumer_name();
                         if !stream.consumers.contains_key(&candidate) {
                             break candidate;
                         }
-                        counter = counter.saturating_add(1);
                     };
                     (stream_name, candidate, None)
                 }

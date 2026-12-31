@@ -1651,7 +1651,12 @@ async fn kv_ordered_consumers_support_keys_watch_and_history() {
     )
     .await;
     let ordered_name = created["name"].as_str().unwrap().to_owned();
-    assert!(ordered_name.starts_with("ephemeral_"));
+    assert_eq!(ordered_name.len(), 8);
+    assert!(
+        ordered_name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric())
+    );
     assert_eq!(created["config"]["deliver_policy"], "last_per_subject");
     assert_eq!(created["config"]["ack_policy"], "none");
     client.send_text("SUB _INBOX.deliver 3\r\nPING\r\n").await;
@@ -2013,7 +2018,9 @@ async fn stream_names_subject_discovery_and_subscribe_without_stream() {
         config.as_bytes(),
     )
     .await;
-    assert!(created["name"].as_str().unwrap().starts_with("ephemeral_"));
+    let name = created["name"].as_str().unwrap();
+    assert_eq!(name.len(), 8);
+    assert!(name.bytes().all(|byte| byte.is_ascii_alphanumeric()));
     client.send_text("SUB _INBOX.deliver 3\r\nPING\r\n").await;
     let Frame::Msg {
         subject,
@@ -2202,7 +2209,9 @@ async fn kv_ordered_live_watch_receives_updates_after_empty_initial_snapshot() {
         config.as_bytes(),
     )
     .await;
-    assert!(created["name"].as_str().unwrap().starts_with("ephemeral_"));
+    let name = created["name"].as_str().unwrap();
+    assert_eq!(name.len(), 8);
+    assert!(name.bytes().all(|byte| byte.is_ascii_alphanumeric()));
     client.send_text("SUB _INBOX.live 3\r\nPING\r\n").await;
     assert_eq!(client.read_frame().await, Frame::Pong);
 
