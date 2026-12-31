@@ -128,7 +128,7 @@ sequenceDiagram
 - **C（S181C，有效调度 TTL/rollup 透传）**：CREATE `S181C` subjects `s181c.>`、memory、`allow_msg_schedules=true`、`allow_msg_ttl=true`、`allow_rollup_hdrs=true`；发布 `s181c.jobs`（@at T+2s、target `s181c.work`、`Nats-Schedule-TTL: 1h`、`Nats-Schedule-Rollup: sub`、`X-Keep: ttl`、payload `forwarded`）→ seq1；到期后 seq2 subject `s181c.work`、payload `forwarded`、**`Nats-TTL: 1h`、`Nats-Rollup: sub`**、`Nats-Scheduler: s181c.jobs`、`Nats-Schedule-Next: purge`；STREAM.INFO **messages=1 first=2 last=2**。
 - **D（S181D，调度 TTL 但流禁用 TTL）**：CREATE `S181D` subjects `s181d.>`、memory、`allow_msg_schedules=true`（`allow_msg_ttl=false`）；发布 `s181d.jobs`（@at T+1h、target `s181d.work`、`Nats-Schedule-TTL: 1h`）→ `error.code=400`、`err_code=10166`、`description=per-message TTL is disabled`；STREAM.INFO messages=0。
 - **1 个 normalized event** 与官方 nats-server v2.15.4 全部字段一致。
-- **托管CI核验**：待补（提交后回填 run ID）。
+- **托管CI核验**：v0.544.0 原生 Windows `main` run 52984583928、标签 `v0.544.0` run 52984595185 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S181 及全部 589 项测试。
 
 ## 8. 边界
 
