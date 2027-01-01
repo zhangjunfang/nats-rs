@@ -229,6 +229,7 @@
 | S204 | JetStream STREAM.UPDATE 省略可选与容器配置字段 | [S204](scenarios/S204-jetstream-stream-update-optional-fields.md) | v0.567.0 修复；UPDATE 省略 description/metadata/subject_transform/republish/placement/no_ack/atomic/batched/discard_new_per_subject/marker TTL 时清除旧值；metadata 仅保留版本/API level 键；S204A 携带全部可选字段后省略更新；修复前2个UPDATE/INFO差异，回退 v0.566.0 源码重现；其余边界见文档 |
 | S205 | JetStream STREAM.UPDATE 时间字段边界校验 | [S205](scenarios/S205-jetstream-stream-update-time-validation.md) | v0.568.0 修复；UPDATE 校验 max_age 负值/小于100ms、duplicate_window 负值/大于max_age/小于100ms、marker TTL 负值，全部 500/10052 且配置不变；S205A 六个非法探针中修复前5个UPDATE+INFO差异，u5原已匹配；修复前6个差异，回退 v0.567.0 源码重现；其余边界见文档 |
 | S206 | JetStream STREAM.UPDATE 计数器流特性兼容校验 | [S206](scenarios/S206-jetstream-stream-update-counter-compatibility.md) | v0.569.0 修复；UPDATE 对 allow_msg_counter=true 校验 discard=new/TTL/schedules/retention!=limits，均返回 500/10052 且配置不变；S206A-D 四个探针 UPDATE 与 INFO after 修复前8差异，回退 v0.568.0 源码重现；其余边界见文档 |
+| S207 | JetStream STREAM.CREATE 与 STREAM.UPDATE 副本数校验 | [S207](scenarios/S207-jetstream-stream-replica-validation.md) | v0.570.0 修复；单机 CREATE 与 UPDATE 拒绝 num_replicas>5(500/10052)、<0(400/10133)、>1(500/10074)；UPDATE 失败保持配置；S207A 三个 UPDATE 探针与 C2 CREATE、INFO after 修复前5差异，CN/C6 CREATE 原已匹配；回退 v0.569.0 源码重现；其余边界见文档 |
 | S165 | JetStream StreamConfig placement 解码与 preferred 限制 | [S165](scenarios/S165-jetstream-stream-config-placement-decoding.md) | v0.528.0 业务子集；20 个 raw STREAM.CREATE（8 成功 + 12 错误）+ 8 个 STREAM.INFO 投影；placement cluster/tags/preferred 类型与严格嵌套未知键、零点/空数组归一化、preferred 500/10052 |
 | S164 | JetStream Stream 特性约束矩阵与检查顺序 | [S164](scenarios/S164-jetstream-stream-config-feature-constraints.md) | v0.527.0 业务子集；21 个 raw STREAM.CREATE（5 成功 + 16 错误）+ 5 个 STREAM.INFO 投影；sealed/mirror_direct/rollup-deny_purge/counter/discard_new_per_subject/schedules/async persist 及组合首错顺序 |
 | S163 | JetStream Stream 版本元数据与所需 API level 归一化 | [S163](scenarios/S163-jetstream-stream-versioning-metadata-required-level.md) | v0.526.0 业务子集；12 个 raw STREAM.CREATE 成功 + 12 个 STREAM.INFO 投影；_nats.level=5、_nats.ver=2.15.4、_nats.req.level 0/1/2/4（TTL、counter/atomic/schedules/async persist、batched）与伪造元数据覆盖 |
@@ -254,7 +255,7 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 
 ## 当前版本
 
-- Rust 包/标签：`v0.569.0`
+- Rust 包/标签：`v0.570.0`
 - 行为目标：`nats-server v2.15.4`
 - 上游提交：`0045630c9d65e23d6173642b071d4c5d78d0de87`
 - INFO 中 `version` 字段：`2.15.4`，表示该协议兼容目标；Rust 产物版本由 `nats-rs --version` 报告。
@@ -330,6 +331,8 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 - 托管CI核验：v0.567.0 原生 Windows `main` run 53125782529、标签 `v0.567.0` run 53125789717 均成功（无 WSL/Kiri）。
 - 托管CI核验：v0.568.0 原生 Windows `main` run 53130799827、标签 `v0.568.0` run 53130808209 均成功（无 WSL/Kiri）。
 - 托管CI核验：v0.569.0 原生 Windows `main` run 53135666475、标签 `v0.569.0` run 53135672968 均成功（无 WSL/Kiri）。
+- 当前增量 v0.570.0（S207）：修复 STREAM.UPDATE 缺少副本数校验，并补齐 STREAM.CREATE 单机模式 replicas>1 拒绝。UPDATE 在 S203 默认化后依次校验 num_replicas>5→500/10052 `maximum replicas is 5`、<0→400/10133 `replicas count cannot be negative`、>1→500/10074 `replicas > 1 not supported in non-clustered mode`；CREATE 在完整校验与 0→1 归一化后新增单机 >1→500/10074，保持 S161V 等既有错误优先级。S207A 上 num_replicas=2/-1/6 的 UPDATE 探针与 S207C2(2) CREATE、S207A INFO after 修复前 5 个事件差异；CN(-1)/C6(6) CREATE 候选原本已匹配；回退 v0.569.0 源码重现同样 5 个差异；1 normalized event 与官方一致；9 项 STREAM.UPDATE、3 项 mirror/source、S198、jetstream 20 项与创建配置校验回归、clippy 通过；其余边界见 [S207 场景](scenarios/S207-jetstream-stream-replica-validation.md)。
+
 - 当前增量 v0.569.0（S206）：修复 STREAM.UPDATE 缺少计数器流特性兼容校验的问题。UPDATE 校验块在 allow_msg_counter 不可变检查之前，若 `config.allow_msg_counter=true`，依次拒绝 `discard=new`、`allow_msg_ttl=true`、`allow_msg_schedules=true`、`retention!=limits`，错误均为 500/10052 原文案且不修改配置。S206A-D 四个 memory 计数器流（`allow_msg_counter=true`）分别用 discard=new、allow_msg_ttl=true、allow_msg_schedules=true、retention=interest 的 UPDATE 探针；修复前 8 个事件差异（四个 UPDATE 与四个 INFO after），回退 v0.568.0 源码重现同样 8 个差异；1 normalized event 与官方一致；8 项 STREAM.UPDATE、3 项 mirror/source 回归、S198、jetstream 20 项与 clippy 通过；其余边界见 [S206 场景](scenarios/S206-jetstream-stream-update-counter-compatibility.md)。
 
 - 当前增量 v0.568.0（S205）：修复 STREAM.UPDATE 缺少时间字段边界校验的问题。UPDATE 校验块新增 marker TTL 负值、max_age 负值/小于 100ms、duplicate_window 负值/大于 max_age 检查，保留 duplicate_window 小于 100ms 检查；错误统一 500/10052 且不修改配置。S205A memory stream max_age=5s/duplicate_window=1s；六个探针 u1 max_age=-1、u2 max_age=50ms、u3 duplicate_window=-1、u4 max_age=1s+duplicate_window=2s、u5 duplicate_window=50ms、u6 marker TTL=-1；修复前 6 个事件差异（u1/u2/u3/u4/u6 的 UPDATE 与最终 INFO），u5 原本匹配；回退 v0.567.0 源码重现同样 6 个差异；1 normalized event 与官方一致；7 项 STREAM.UPDATE、3 项 mirror/source 回归、S198、jetstream 20 项与 clippy 通过；其余边界见 [S205 场景](scenarios/S205-jetstream-stream-update-time-validation.md)。

@@ -3,6 +3,11 @@
 验证日期：2026-12-30（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.570.0（JetStream STREAM.CREATE 与 STREAM.UPDATE 副本数校验，S207）
+
+- 新增 websocket 官方差分 `stream_update_replica_validation_matches_reference_nats_server`：S207A 正常创建；CREATE 探针 S207C2(2)→500/10074、S207CN(-1)→400/10133、S207C6(6)→500/10052；UPDATE 探针 num_replicas=2→500/10074、-1→400/10133、6→500/10052，UPDATE 后 INFO 保持 num_replicas=1。1 normalized event 与官方 nats-server v2.15.4 一致；修复前 5 个差异，用 v0.569.0 源码重跑重现同样 5 个差异；9 项 stream_update、3 项 mirror/source、S198、jetstream 20 项、创建配置校验回归与 clippy 通过。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.570.0`（4,737,536 字节）；证据目录含 all-rust-tests（616 passed）、fmt、clippy、release-build、native-environment。
+
 ## v0.569.0（JetStream STREAM.UPDATE 计数器流特性兼容校验，S206）
 
 - 新增 websocket 官方差分 `stream_update_counter_compatibility_matches_reference_nats_server`：S206A-D 四个 memory 计数器流（allow_msg_counter=true），UPDATE 分别附加 discard=new、allow_msg_ttl=true、allow_msg_schedules=true、retention=interest → 均返回与上游相同的 500/10052 文案且 INFO 保持原配置。1 normalized event 与官方 nats-server v2.15.4 一致；修复前 8 个差异，用 v0.568.0 源码重跑重现同样 8 个差异；8 项 stream_update、3 项 mirror/source、S198、jetstream 20 项与 clippy 通过。

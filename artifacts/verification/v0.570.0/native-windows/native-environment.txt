@@ -1,0 +1,17 @@
+native Windows; no WSL/Kiri
+date: 2027-01-01 Asia/Shanghai
+rustc: rustc 1.101.0 (4fe83d837 2026-12-22)
+cargo: cargo 1.101.0 (6b5fa4792 2026-12-16)
+official reference: nats-server v2.15.4 Windows exe SHA256 11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29
+candidate: nats-rs v0.570.0 (protocol target 2.15.4)
+official async-nats client: 0.53.0
+clean runtime TEMP/TMP: F:\DSH-code\.tmp\native-s222-runtime
+test command: NATS_RS_REFERENCE_BIN=... NATS_RS_CANDIDATE_BIN=F:\DSH-code\nats-rs\target\debug\nats-rs.exe cargo test --all-targets --locked -- --test-threads=2
+Rust total: 616 passed / 0 failed (lib80 auth6 core15 governance8 jetstream20 monitoring17 nkey5 ref288 tls3 websocket174 main0)
+reference differential: 450 passed / 0 failed, 1096 normalized events (official async-nats 447 + raw3)
+v0.570.0 scope: S207 stream replica validation for CREATE and UPDATE.
+S207: checkStreamCfgLocked defaults num_replicas 0 to 1, rejects values above 5 with 500/10052 maximum replicas is 5 and negative values with 400/10133 replicas count cannot be negative. In single-server mode, addStream and configUpdateCheckLocked reject replicas above 1 with 500/10074 replicas > 1 not supported in non-clustered mode. The candidate create path had the >5 and <0 checks but not the single-server >1 check; the update path lacked all three. Add the single-server >1 check to CREATE after complete validation and replica normalization, preserving the existing error priority; add >5, <0 and >1 checks to UPDATE after the S203 defaults. Successful update defaults and merge behavior from S201 to S206 are unchanged.
+S207 test: stream_update_replica_validation_matches_reference_nats_server (official async-nats 0.53.0; raw CREATE/UPDATE/INFO). S207A is created normally. CREATE probes S207C2 with replicas 2, S207CN with -1 and S207C6 with 6 expect 10074, 10133 and 10052; UPDATE probes on S207A with replicas 2, -1 and 6 expect the same errors and the INFO after keeps replicas 1. One normalized event matches; before the fix five event keys differ (S207C2_create, the three UPDATE probes and S207A_info_after) while CN and C6 CREATE already matched; rerunning against the v0.569.0 source reproduced the same five differences. 9 stream_update tests, 3 mirror/source regressions, S198, the 20-test jetstream target, the S156/S157/S161/S162/S164/S165 create validation regressions and clippy pass.
+scenario documents: 207 scenarios / 1035 Mermaid diagrams (each 5 diagrams, 2 sequenceDiagram).
+local checks: cargo fmt --all --check passed; cargo clippy --all-targets --locked -- -D warnings passed; cargo build --release --locked passed; release binary nats-rs 0.570.0 size 4737536 bytes
+hosted CI: pending

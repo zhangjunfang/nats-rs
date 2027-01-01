@@ -7809,6 +7809,18 @@ fn js_parse_create(
         config.insert("num_replicas".into(), serde_json::json!(1));
     }
     if config
+        .get("num_replicas")
+        .and_then(Value::as_i64)
+        .is_some_and(|replicas| replicas > 1)
+    {
+        return Err(js_error(
+            kind,
+            500,
+            10074,
+            "replicas > 1 not supported in non-clustered mode",
+        ));
+    }
+    if config
         .get("duplicate_window")
         .is_none_or(|value| value.is_null() || value.as_u64() == Some(0))
     {
@@ -14293,6 +14305,37 @@ fn handle_js_api(
             {
                 config.insert(field.to_owned(), serde_json::json!(-1));
             }
+        }
+        if config
+            .get("num_replicas")
+            .and_then(Value::as_i64)
+            .is_some_and(|replicas| replicas > 5)
+        {
+            return Some(js_error(kind, 500, 10052, "maximum replicas is 5"));
+        }
+        if config
+            .get("num_replicas")
+            .and_then(Value::as_i64)
+            .is_some_and(|replicas| replicas < 0)
+        {
+            return Some(js_error(
+                kind,
+                400,
+                10133,
+                "replicas count cannot be negative",
+            ));
+        }
+        if config
+            .get("num_replicas")
+            .and_then(Value::as_i64)
+            .is_some_and(|replicas| replicas > 1)
+        {
+            return Some(js_error(
+                kind,
+                500,
+                10074,
+                "replicas > 1 not supported in non-clustered mode",
+            ));
         }
         let duplicate_window_is_zero = config
             .get("duplicate_window")
