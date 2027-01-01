@@ -1058,6 +1058,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - 图与说明：[S214-jetstream-stream-update-nested-case-insensitive-fields.md](scenarios/S214-jetstream-stream-update-nested-case-insensitive-fields.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
 - 验证：1 event 与官方一致（S214A 9 探针与 final INFO）；修复前 10 个差异（final_info + u01–u09），用 v0.576.0 源码重跑重现同样 10 个差异；60 项 stream_（含 S155–S170、S201–S213）与 clippy 通过；lib 80、WebSocket 180→181、总 623、ref 457/1103（official 454 + raw3）、214 场景/1070 图。
 - 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.577.0`（4,764,160 字节）；证据 `artifacts/verification/v0.577.0/native-windows/`。
+- **托管CI**：`main` run 53190283898、标签 `v0.577.0` run 53190291602 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
 - 明确差异：仅单机 memory 配置 API、默认 strict、placement/transform/republish/consumer_limits 嵌套键大小写；mirror/sources 规范化已实现未单独差分；未覆盖嵌套类型错误原始字段拼写、大小写重复键冲突、非 strict 嵌套 fallback、转义/Unicode 键名、typed async-nats/file/cluster；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ### S213
 
@@ -3933,4 +3934,4 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S76 图表补充（v0.441.0 no_fast_producer_stall）**：新增 [S76 no_fast_producer_stall](scenarios/S76-no-fast-producer-stall.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 75→76、图 375→380；真实新增 websocket 集成 1、lib 单测 1。
 - **S77 图表补充（v0.442.0 Stale Connection 统计）**：新增 [S77 Stale Connection 统计](scenarios/S77-stale-connection-stats.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 76→77、图 380→385；真实新增 websocket 集成 1。
 - **S78 图表补充（v0.443.0 默认等待模式的队列组 stall）**：新增 [S78 默认等待模式的队列组 stall 规划](scenarios/S78-queue-group-stall-planning.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 77→78、图 385→390；真实新增 websocket 集成 1。
-- **当前验证基线**：`nats-rs 0.577.0`；Rust 总 **623 passed / 0 failed**；参考差分 **457 passed / 0 failed，1103 normalized events**（raw3 + official async-nats 454，S40–S325、S47–S214）；214 场景 / 1070 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 53185196568 与标签 `v0.576.0` run 53185205432 均成功（原生 Windows runner，无 WSL/Kiri）；
+- **当前验证基线**：`nats-rs 0.577.0`；Rust 总 **623 passed / 0 failed**；参考差分 **457 passed / 0 failed，1103 normalized events**（raw3 + official async-nats 454，S40–S325、S47–S214）；214 场景 / 1070 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 53190283898 与标签 `v0.577.0` run 53190291602 均成功（原生 Windows runner，无 WSL/Kiri）；

@@ -153,6 +153,6 @@ sequenceDiagram
 - **验证目标**：官方 async-nats 0.53.0；参考 nats-server v2.15.4 Windows exe；候选 nats-rs v0.577.0。
 - **覆盖**：S214A 的 9 个 UPDATE 探针（placement cluster/tags/preferred、subject_transform src/dest、republish src/dest/headers_only、consumer_limits max_ack_pending/inactive_threshold、tags [null]、全部混合）与最终 INFO。
 - **未覆盖**：见上方边界；特别不宣称嵌套类型错误字段原始拼写、重复大小写键冲突顺序、非 strict 嵌套未知字段 fallback、mirror/sources 运行期与 typed async-nats/file/cluster 已完成。
-- **托管CI核验**：待补（提交后回填 run ID）。
+- **托管CI核验**：v0.577.0 原生 Windows `main` run 53190283898、标签 `v0.577.0` run 53190291602 均 completed successfully（未使用 WSL/Kiri）。
 
 - **结论**：STREAM.UPDATE 及共享 CREATE 解码现按 Go 大小写折叠匹配嵌套结构体键，规范输出与 preferred/tags/republish 校验与上游一致；修复前 10 个差异，回退 v0.576.0 源码可重现；该增量不代表完整 nats-server v2.15.4 1:1 或 1.0。

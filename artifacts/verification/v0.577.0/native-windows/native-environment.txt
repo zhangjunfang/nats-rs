@@ -16,4 +16,4 @@ S214 test: official async-nats differential stream_update_nested_field_case_matc
 S214 sensitivity: before the fix 10 event keys differ (final_info and all nine probes u01-u09). Rerunning against the v0.576.0 HEAD source reproduces the same 10 differences. Restored source passes S214, all 60 stream_ websocket tests (including S155-S170 and S201-S213) and clippy.
 local checks: cargo fmt --all --check passed; cargo clippy --all-targets --locked -- -D warnings passed; cargo build --release --locked passed; release binary nats-rs 0.577.0 size 4764160 bytes
 scenario documents: 214 scenarios / 1070 Mermaid diagrams (each 5 diagrams, 2 sequenceDiagram).
-hosted CI: pending
+hosted CI: main run 53190283898 and tag v0.577.0 run 53190291602 both success; native Windows runner, no WSL/Kiri
