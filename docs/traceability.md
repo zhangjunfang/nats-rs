@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.577.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.578.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1051,6 +1051,14 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 
 
 
+### S215
+
+- 上游：`unmarshalRequest` 先 `DisallowUnknownFields`；失败且 `js.config.Strict == false` 时回退 `json.Unmarshal`，忽略所有层级未知字段、不写入 struct/响应，已知字段仍类型校验与大小写折叠。`metadata` 任意键合法；consumer_limits 未知键跳过。候选 S212 非 strict 仅过滤顶层未知键，S214 规范化嵌套已知键但保留未知嵌套键。
+- Rust：共享解码器顶层只保留允许字段；`js_canonicalize_ascii_keys` 只插入允许结构体字段，placement/subject_transform/republish/consumer_limits/mirror/sources 及 transforms/external/consumer 子对象未知键丢弃；strict 仍扫描原始 payload 报 400/10025，S212–S214 行为不变。
+- 图与说明：[S215-jetstream-stream-update-nonstrict-nested-unknown-fields.md](scenarios/S215-jetstream-stream-update-nonstrict-nested-unknown-fields.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
+- 验证：1 event 与官方一致（S215A 8 探针与 final INFO）；修复前 5 个差异（final_info、u02/u03/u04/u06；u01/u05/u07/u08 原本匹配），用 v0.577.0 源码重跑重现同样 5 个差异；61 项 stream_（含 S155–S170、S201–S214）与 clippy 通过；lib 80、WebSocket 181→182、总 624、ref 458/1104（official 455 + raw3）、215 场景/1075 图。
+- 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.578.0`（4,764,160 字节）；证据 `artifacts/verification/v0.578.0/native-windows/`。
+- 明确差异：仅单机 memory 配置 API、strict=false；mirror/sources 未知嵌套单独差分、混合大小写嵌套类型错误原始拼写、重复键冲突、转义/Unicode 键名、typed async-nats/file/cluster 未覆盖；严格模式由 S212–S214 覆盖；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ### S214
 
 - 上游：Go `encoding/json` 对每层结构体 ASCII case-fold：`Placement.Cluster/Tags/Preferred`、`SubjectTransformConfig.Src/Dest`、`RePublish.Src/Dest/Headers_Only`、`StreamConsumerLimits.Max_Ack_Pending/Inactive_Threshold`、`StreamSource` 及 `subject_transforms/external/consumer` 子键合法并规范输出。`Placement.Preferred` 非空 → 500/10052；`Tags:[null]` → `[""]`；consumer_limits 零值省略；transform/republish 经 checkStreamCfgLocked 校验。候选 S213 仅顶层规范化，嵌套混合大小写被忽略或保留原拼写。
@@ -3934,4 +3942,4 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S76 图表补充（v0.441.0 no_fast_producer_stall）**：新增 [S76 no_fast_producer_stall](scenarios/S76-no-fast-producer-stall.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 75→76、图 375→380；真实新增 websocket 集成 1、lib 单测 1。
 - **S77 图表补充（v0.442.0 Stale Connection 统计）**：新增 [S77 Stale Connection 统计](scenarios/S77-stale-connection-stats.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 76→77、图 380→385；真实新增 websocket 集成 1。
 - **S78 图表补充（v0.443.0 默认等待模式的队列组 stall）**：新增 [S78 默认等待模式的队列组 stall 规划](scenarios/S78-queue-group-stall-planning.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 77→78、图 385→390；真实新增 websocket 集成 1。
-- **当前验证基线**：`nats-rs 0.577.0`；Rust 总 **623 passed / 0 failed**；参考差分 **457 passed / 0 failed，1103 normalized events**（raw3 + official async-nats 454，S40–S325、S47–S214）；214 场景 / 1070 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 53190283898 与标签 `v0.577.0` run 53190291602 均成功（原生 Windows runner，无 WSL/Kiri）；
+- **当前验证基线**：`nats-rs 0.578.0`；Rust 总 **624 passed / 0 failed**；参考差分 **458 passed / 0 failed，1104 normalized events**（raw3 + official async-nats 455，S40–S325、S47–S215）；215 场景 / 1075 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 53190283898 与标签 `v0.577.0` run 53190291602 均成功（原生 Windows runner，无 WSL/Kiri）；

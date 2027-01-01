@@ -1,9 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2027-01-02（Asia/Shanghai）
-评估基线：`nats-rs v0.577.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.578.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
 
+## v0.578.0 状态更新：JetStream STREAM.UPDATE 非 strict 嵌套未知字段回退（S215）
+
+- **缺口与实现**：上游 `unmarshalRequest` 在 `DisallowUnknownFields` 解码失败且 `jetstream.strict == false` 时回退 `json.Unmarshal`；Go 标准解码忽略顶层和任意嵌套对象的未知字段，不写入 struct/响应 config，同时仍对已知字段做类型校验与大小写折叠。`metadata` 是 `map[string]string`，任意键合法；`consumer_limits` 的未知键也被跳过。候选 S212 非 strict 只过滤顶层未知键，S214 规范化嵌套已知键但保留未知嵌套键并保存。修复：共享解码器顶层只保留允许字段；`js_canonicalize_ascii_keys` 改为只插入允许结构体字段，`js_canonicalize_stream_config_nested`/`js_canonicalize_stream_source` 对 placement/subject_transform/republish/consumer_limits/mirror/sources 及 subject_transforms/external/consumer 子对象丢弃未知键；strict 模式仍通过 `js_stream_create_unknown_field(payload)` 扫描原始 payload，因此 400/10025 原始拼写与 S212–S214 行为不变。
+- **验证**：新增 websocket 官方差分 `stream_update_nonstrict_nested_unknown_fields_match_reference_nats_server`（S215，1 normalized event）：两台服务 `strict: false`；S215A 8 个 UPDATE 探针——u01 顶层 Unknown_Field、u02 Placement.Cluster+Bogus、u03 Subject_Transform.Src/Dest+Bogus、u04 Republish.Src/Dest+Bogus、u05 Consumer_Limits.Max_Ack_Pending+Bogus、u06 全部嵌套含 Bogus、u07 已知 placement.preferred=7 → 10025、u08 已知 consumer_limits.max_ack_pending="x" → 10025；final INFO。修复前 5 个事件差异（final_info、u02/u03/u04/u06；u01/u05/u07/u08 原本匹配），用 v0.577.0 源码重跑重现同样 5 个差异；61 项 `stream_`（含 S155–S170、S201–S214）与 clippy 通过。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.578.0`（4,764,160 字节）。
+- **边界**：仅单机、单账户 `$G`、memory stream 配置 API、`strict=false`；未覆盖 mirror/sources 嵌套未知键的非 strict 单独差分（实现中 source 规范化会丢弃未知键）、嵌套类型错误混合大小写原始字段拼写、仅大小写不同重复键冲突顺序、转义/Unicode 键名、typed async-nats 完整 StreamConfig 路径、file/cluster/leaf/gateway；严格模式由 S212–S214 覆盖；无消息发布/交付、消费者、重启恢复；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**。
 ## v0.577.0 状态更新：JetStream STREAM.UPDATE 嵌套对象字段名大小写不敏感（S214）
 
 - **缺口与实现**：Go `encoding/json` 对每个结构体层级做 ASCII 大小写折叠：`Placement.Cluster/Tags/Preferred`、`SubjectTransformConfig.Src/Dest`、`RePublish.Src/Dest/Headers_Only`、`StreamConsumerLimits.Max_Ack_Pending/Inactive_Threshold`，以及 `StreamSource` 的 `Name/Opt_Start_Seq/Opt_Start_Time/Filter_Subject/Subject_Transforms/External/Consumer` 及其子对象均应识别；响应按 JSON 标签小写规范输出。`Placement.Preferred` 非空 → 500/10052 `preferred server not permitted in placement`；`Placement.Tags` 的 `null` 元素 → `""`；consumer_limits 零值省略；SubjectTransform/RePublish 经 `checkStreamCfgLocked` 校验/规范化。候选 S213 只规范化顶层键，嵌套对象大小写混合键被忽略或保留原拼写。修复：新增 `js_canonicalize_ascii_keys`；`js_canonicalize_stream_source` 递归规范化 StreamSource 及 subject_transforms/external/consumer；`js_canonicalize_stream_config_nested` 规范化 placement/subject_transform/republish/consumer_limits/mirror/sources，并在共享解码器顶层规范化后调用；未知键保留原文供 strict 扫描，非 strict 过滤场景保持。

@@ -1,0 +1,19 @@
+native Windows; no WSL/Kiri
+date: 2027-01-02 Asia/Shanghai
+rustc: rustc 1.101.0 (4fe83d837 2026-12-22)
+cargo: cargo 1.101.0 (6b5fa4792 2026-12-16)
+official reference: nats-server v2.15.4 Windows exe SHA256 11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29
+candidate: nats-rs v0.578.0 (protocol target 2.15.4)
+official async-nats client: 0.53.0
+clean runtime TEMP/TMP: F:\DSH-code\.tmp\native-s231-runtime
+test command: NATS_RS_REFERENCE_BIN=... NATS_RS_CANDIDATE_BIN=F:\DSH-code\nats-rs\target\debug\nats-rs.exe cargo test --all-targets --locked -- --test-threads=2
+Rust total: 624 passed / 0 failed (lib80 auth6 core15 governance8 jetstream20 monitoring17 nkey5 ref288 tls3 websocket182 main0)
+reference differential: 458 passed / 0 failed, 1104 normalized events (official async-nats 455 + raw3)
+v0.578.0 scope: S215 STREAM.UPDATE non-strict fallback ignores unknown nested fields.
+S215 upstream basis: unmarshalRequest first decodes with DisallowUnknownFields. If decoding fails and js.config.Strict is false, it falls back to json.Unmarshal(msg, v). Go standard decoding ignores unknown fields at the top level and inside arbitrary nested objects, does not store them in the struct and does not return them in config, while known fields are still type checked and matched case-insensitively. metadata is map[string]string so any key is valid; unknown consumer_limits keys are skipped as well. The candidate through S212 filtered only top-level unknown keys in non-strict mode, and through S214 canonicalized known nested keys while retaining unknown nested keys, which were then saved. Strict mode must keep reporting 400/10025 json: unknown field using the original raw key.
+S215 implementation: the shared StreamConfigRequest decoder keeps only allowed top-level fields. js_canonicalize_ascii_keys now inserts only allowed struct fields, so js_canonicalize_stream_config_nested and js_canonicalize_stream_source drop unknown keys from placement, subject_transform, republish, consumer_limits, mirror, sources and the subject_transforms/external/consumer child objects while keeping canonical lowercase names. Strict mode still calls js_stream_create_unknown_field(payload) on the original raw payload, so 400/10025 wording and S212-S214 strict behavior are unchanged. Known-field type validation and normalization remain.
+S215 test: official async-nats differential stream_update_nonstrict_nested_unknown_fields_match_reference_nats_server, one normalized event, with both servers configured jetstream strict false. S215A records eight UPDATE probes: u01 Unknown_Field top-level, u02 Placement.Cluster plus Bogus, u03 Subject_Transform.Src/Dest plus Bogus, u04 Republish.Src/Dest plus Bogus, u05 Consumer_Limits.Max_Ack_Pending plus Bogus, u06 all nested objects with Bogus, u07 known lowercase placement.preferred=7 (400/10025 type error), u08 known lowercase consumer_limits.max_ack_pending string (400/10025 type error), and final INFO. The projection checks UPDATE response and final INFO config/state fields.
+S215 sensitivity: before the fix 5 event keys differ (final_info, u02_unknown_placement, u03_unknown_transform, u04_unknown_republish, u06_unknown_all). u01, u05, u07 and u08 already matched. Rerunning against the v0.577.0 HEAD source reproduces the same 5 differences. Restored source passes S215, all 61 stream_ websocket tests (including S155-S170 and S201-S214) and clippy.
+local checks: cargo fmt --all --check passed; cargo clippy --all-targets --locked -- -D warnings passed; cargo build --release --locked passed; release binary nats-rs 0.578.0 size 4764160 bytes
+scenario documents: 215 scenarios / 1075 Mermaid diagrams (each 5 diagrams, 2 sequenceDiagram).
+hosted CI: pending

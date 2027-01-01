@@ -4602,8 +4602,6 @@ fn js_decode_stream_config_request_for_kind(
             for (key, value) in map {
                 if let Some(field) = js_stream_config_top_field(&key) {
                     canonical.insert(field.to_owned(), value);
-                } else {
-                    canonical.insert(key, value);
                 }
             }
             js_canonicalize_stream_config_nested(&mut canonical);
@@ -4723,9 +4721,10 @@ fn js_canonicalize_ascii_keys(map: &mut serde_json::Map<String, Value>, allowed:
             .iter()
             .copied()
             .find(|field| key.eq_ignore_ascii_case(field))
-            .map(str::to_owned)
-            .unwrap_or(key);
-        map.insert(canonical, value);
+            .map(str::to_owned);
+        if let Some(canonical) = canonical {
+            map.insert(canonical, value);
+        }
     }
 }
 
