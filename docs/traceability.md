@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.571.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.572.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1050,6 +1050,15 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 
 
 
+
+### S209
+
+- 上游：StreamConfigRequest 的顶层 Pedantic 与 StreamConfig 分离；checkStreamCfg 在 pedantic 下拒绝五个限制 <-1（400/10157 原文案）、默认 duplicate_window 且 max_age 在 (0,2m) 且无 mirror/sources（400/10157）、republish 空源/implicit republish（400/10157）。候选更新路径忽略 pedantic 并把它合并进 config。
+- Rust：UPDATE 解析 update_pedantic、合并跳过 pedantic；新增五个限制检查（上游顺序）、duplicate_window 默认分支 pedantic 检查；调用 js_validate_stream_object_fields 时传入 update_pedantic；非 pedantic 路径未改。
+- 图与说明：[S209-jetstream-stream-update-pedantic.md](scenarios/S209-jetstream-stream-update-pedantic.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
+- 验证：1 event 与官方一致（S209A 九个 pedantic UPDATE 探针与最终 INFO）；修复前 10 个差异，用 v0.571.0 源码重跑重现同样 10 个差异；11 项 stream_update、3 项 mirror/source、S198、jetstream 20 项、S166/S167/S168 创建回归与 clippy 通过；lib 80、WebSocket 175→176、总 618、ref 452/1098（official 449 + raw3）、209 场景/1045 图。
+- 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.572.0`（4,747,776 字节）；证据 `artifacts/verification/v0.572.0/native-windows/`。
+- 明确差异：仅单机 memory stream 配置 API、无消息/消费者/file 数据写入或重启；未覆盖 pedantic duplicate 服务器限制、marker TTL 与 TTL/rollup 交互、message schedules 与 rollup、sealed pedantic、镜像相关 pedantic、字段类型/JSON 解码、STREAM.UPDATE 其余字段完整替换、运行期 transform/republish、mirror/sources 运行期、年0/负年份、偏移秒、超纳秒、typed async-nats 完整路径；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ### S208
 
@@ -3873,4 +3882,4 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S76 图表补充（v0.441.0 no_fast_producer_stall）**：新增 [S76 no_fast_producer_stall](scenarios/S76-no-fast-producer-stall.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 75→76、图 375→380；真实新增 websocket 集成 1、lib 单测 1。
 - **S77 图表补充（v0.442.0 Stale Connection 统计）**：新增 [S77 Stale Connection 统计](scenarios/S77-stale-connection-stats.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 76→77、图 380→385；真实新增 websocket 集成 1。
 - **S78 图表补充（v0.443.0 默认等待模式的队列组 stall）**：新增 [S78 默认等待模式的队列组 stall 规划](scenarios/S78-queue-group-stall-planning.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 77→78、图 385→390；真实新增 websocket 集成 1。
-- **当前验证基线**：`nats-rs 0.571.0`；Rust 总 **617 passed / 0 failed**；参考差分 **451 passed / 0 failed，1097 normalized events**（raw3 + official async-nats 448，S40–S325、S47–S208）；208 场景 / 1040 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 53149350516 与标签 `v0.571.0` run 53149357117 均成功（原生 Windows runner，无 WSL/Kiri）；
+- **当前验证基线**：`nats-rs 0.572.0`；Rust 总 **618 passed / 0 failed**；参考差分 **452 passed / 0 failed，1098 normalized events**（raw3 + official async-nats 449，S40–S325、S47–S209）；209 场景 / 1045 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。

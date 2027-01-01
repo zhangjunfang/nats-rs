@@ -14160,6 +14160,10 @@ fn handle_js_api(
         let Value::Object(update) = request else {
             return Some(js_error(kind, 400, 10003, "invalid JSON"));
         };
+        let update_pedantic = update
+            .get("pedantic")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
         if update.get("name").and_then(Value::as_str) != Some(name) {
             return Some(js_error(
                 kind,
@@ -14306,7 +14310,7 @@ fn handle_js_api(
             config.remove(field);
         }
         for (key, value) in update {
-            if key != "name" {
+            if key != "name" && key != "pedantic" {
                 config.insert(key, value);
             }
         }
@@ -14458,6 +14462,28 @@ fn handle_js_api(
         if !update_has_consumer_limits {
             config.insert("consumer_limits".to_owned(), serde_json::json!({}));
         }
+        if update_pedantic {
+            for (field, label) in [
+                ("max_msgs", "max_msgs"),
+                ("max_msgs_per_subject", "max_msgs_per_subject"),
+                ("max_bytes", "max_bytes"),
+                ("max_msg_size", "max_msg_size"),
+                ("max_consumers", "max_consumers"),
+            ] {
+                if config
+                    .get(field)
+                    .and_then(Value::as_i64)
+                    .is_some_and(|limit| limit < -1)
+                {
+                    return Some(js_error(
+                        kind,
+                        400,
+                        10157,
+                        &format!("pedantic mode: {label} must be set to -1"),
+                    ));
+                }
+            }
+        }
         for field in [
             "max_consumers",
             "max_msgs",
@@ -14516,7 +14542,7 @@ fn handle_js_api(
             })
             .unwrap_or_default();
         if let Err(error) =
-            js_validate_stream_object_fields(kind, &mut config, &update_subjects, false)
+            js_validate_stream_object_fields(kind, &mut config, &update_subjects, update_pedantic)
         {
             return Some(error);
         }
@@ -14528,6 +14554,14 @@ fn handle_js_api(
         if !update_has_duplicate_window || duplicate_window_is_zero {
             if config.get("mirror").is_none() && !has_sources {
                 let max_age = config.get("max_age").and_then(Value::as_i64).unwrap_or(0);
+                if update_pedantic && max_age != 0 && max_age < 120_000_000_000 {
+                    return Some(js_error(
+                        kind,
+                        400,
+                        10157,
+                        "pedantic mode: duplicate window cannot be bigger than max age",
+                    ));
+                }
                 let default = if max_age > 0 {
                     max_age.min(120_000_000_000)
                 } else {

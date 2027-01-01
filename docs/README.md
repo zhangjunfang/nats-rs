@@ -231,6 +231,7 @@
 | S206 | JetStream STREAM.UPDATE 计数器流特性兼容校验 | [S206](scenarios/S206-jetstream-stream-update-counter-compatibility.md) | v0.569.0 修复；UPDATE 对 allow_msg_counter=true 校验 discard=new/TTL/schedules/retention!=limits，均返回 500/10052 且配置不变；S206A-D 四个探针 UPDATE 与 INFO after 修复前8差异，回退 v0.568.0 源码重现；其余边界见文档 |
 | S207 | JetStream STREAM.CREATE 与 STREAM.UPDATE 副本数校验 | [S207](scenarios/S207-jetstream-stream-replica-validation.md) | v0.570.0 修复；单机 CREATE 与 UPDATE 拒绝 num_replicas>5(500/10052)、<0(400/10133)、>1(500/10074)；UPDATE 失败保持配置；S207A 三个 UPDATE 探针与 C2 CREATE、INFO after 修复前5差异，CN/C6 CREATE 原已匹配；回退 v0.569.0 源码重现；其余边界见文档 |
 | S208 | JetStream STREAM.UPDATE 可选对象字段校验（placement/transform/republish） | [S208](scenarios/S208-jetstream-stream-update-object-validation.md) | v0.571.0 修复；UPDATE 校验 placement.preferred/空placement、transform 非法源/映射、republish 循环/非法映射并规范化；S208A 七个探针修复前7个UPDATE/INFO差异，合法tags匹配；回退 v0.570.0 源码重现；其余边界见文档 |
+| S209 | JetStream STREAM.UPDATE pedantic 模式 | [S209](scenarios/S209-jetstream-stream-update-pedantic.md) | v0.572.0 修复；UPDATE 解析顶层 pedantic 并从 config 合并排除；pedantic 下限制 <-1 返回 400/10157 原文案、默认 duplicate_window 大于 max_age 拒绝、republish 空源/implicit 拒绝；S209A 九个探针修复前10个UPDATE/INFO差异，回退 v0.571.0 源码重现；其余边界见文档 |
 | S165 | JetStream StreamConfig placement 解码与 preferred 限制 | [S165](scenarios/S165-jetstream-stream-config-placement-decoding.md) | v0.528.0 业务子集；20 个 raw STREAM.CREATE（8 成功 + 12 错误）+ 8 个 STREAM.INFO 投影；placement cluster/tags/preferred 类型与严格嵌套未知键、零点/空数组归一化、preferred 500/10052 |
 | S164 | JetStream Stream 特性约束矩阵与检查顺序 | [S164](scenarios/S164-jetstream-stream-config-feature-constraints.md) | v0.527.0 业务子集；21 个 raw STREAM.CREATE（5 成功 + 16 错误）+ 5 个 STREAM.INFO 投影；sealed/mirror_direct/rollup-deny_purge/counter/discard_new_per_subject/schedules/async persist 及组合首错顺序 |
 | S163 | JetStream Stream 版本元数据与所需 API level 归一化 | [S163](scenarios/S163-jetstream-stream-versioning-metadata-required-level.md) | v0.526.0 业务子集；12 个 raw STREAM.CREATE 成功 + 12 个 STREAM.INFO 投影；_nats.level=5、_nats.ver=2.15.4、_nats.req.level 0/1/2/4（TTL、counter/atomic/schedules/async persist、batched）与伪造元数据覆盖 |
@@ -256,7 +257,7 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 
 ## 当前版本
 
-- Rust 包/标签：`v0.571.0`
+- Rust 包/标签：`v0.572.0`
 - 行为目标：`nats-server v2.15.4`
 - 上游提交：`0045630c9d65e23d6173642b071d4c5d78d0de87`
 - INFO 中 `version` 字段：`2.15.4`，表示该协议兼容目标；Rust 产物版本由 `nats-rs --version` 报告。
@@ -334,6 +335,8 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 - 托管CI核验：v0.569.0 原生 Windows `main` run 53135666475、标签 `v0.569.0` run 53135672968 均成功（无 WSL/Kiri）。
 - 托管CI核验：v0.570.0 原生 Windows `main` run 53142350162、标签 `v0.570.0` run 53142357294 均成功（无 WSL/Kiri）。
 - 托管CI核验：v0.571.0 原生 Windows `main` run 53149350516、标签 `v0.571.0` run 53149357117 均成功（无 WSL/Kiri）。
+- 当前增量 v0.572.0（S209）：修复 STREAM.UPDATE 忽略 pedantic 标志并在配置中保存该字段的问题。UPDATE 解析顶层 `pedantic` 为 `update_pedantic`，合并时跳过 `pedantic`；pedantic 下五个限制（max_msgs/max_msgs_per_subject/max_bytes/max_msg_size/max_consumers）<-1 返回 400/10157 原文案；缺省 `duplicate_window` 且无 mirror/sources、max_age 在 (0,2m) 时返回 400/10157；对象校验传入 `update_pedantic`，republish 空源与 implicit republish pedantic 分支生效。S209A 九个 pedantic 探针（合法 max_msgs=10、五个越界限制、默认 duplicate、两个 republish pedantic）；修复前 10 个事件差异（u1-u9 UPDATE 与最终 INFO），回退 v0.571.0 源码重现同样 10 个差异；1 normalized event 与官方一致；11 项 STREAM.UPDATE、3 项 mirror/source、S198、jetstream 20 项与 S166/S167/S168 创建回归、clippy 通过；其余 pedantic 边界见 [S209 场景](scenarios/S209-jetstream-stream-update-pedantic.md)。
+
 - 当前增量 v0.571.0（S208）：修复 STREAM.UPDATE 缺少 placement/subject_transform/republish 校验与规范化的问题。新增 `js_validate_stream_object_fields`（从创建路径复制现有逻辑，创建路径不变），UPDATE 在 S203/S204 默认化与 S207 副本校验后、`duplicate_window` 默认化前调用；校验 transform 非法源（400/10155）、映射错误（400/10156）、republish 目标循环（500/10052）、republish 映射非法（500/10052）、placement preferred 非空（500/10052），清理空 placement 字段/对象并归一化 republish src/dest。S208A 七个 UPDATE 探针（p1 preferred、p2 空 placement、p7 合法 tags、p3 transform 非法源、p4 非法目标、p5 republish 循环、p6 republish 非法映射）；修复前 7 个事件差异（p1-p6 的 UPDATE 与最终 INFO），p7 匹配；回退 v0.570.0 源码重现同样 7 个差异；1 normalized event 与官方一致；10 项 STREAM.UPDATE、3 项 mirror/source、S198、jetstream 20 项与 S166/S167/S168 创建校验回归、clippy 通过；UPDATE pedantic 语义未实现，其余边界见 [S208 场景](scenarios/S208-jetstream-stream-update-object-validation.md)。
 
 - 当前增量 v0.570.0（S207）：修复 STREAM.UPDATE 缺少副本数校验，并补齐 STREAM.CREATE 单机模式 replicas>1 拒绝。UPDATE 在 S203 默认化后依次校验 num_replicas>5→500/10052 `maximum replicas is 5`、<0→400/10133 `replicas count cannot be negative`、>1→500/10074 `replicas > 1 not supported in non-clustered mode`；CREATE 在完整校验与 0→1 归一化后新增单机 >1→500/10074，保持 S161V 等既有错误优先级。S207A 上 num_replicas=2/-1/6 的 UPDATE 探针与 S207C2(2) CREATE、S207A INFO after 修复前 5 个事件差异；CN(-1)/C6(6) CREATE 候选原本已匹配；回退 v0.569.0 源码重现同样 5 个差异；1 normalized event 与官方一致；9 项 STREAM.UPDATE、3 项 mirror/source、S198、jetstream 20 项与创建配置校验回归、clippy 通过；其余边界见 [S207 场景](scenarios/S207-jetstream-stream-replica-validation.md)。

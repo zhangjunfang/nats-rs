@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.572.0] - 2027-01-01
+
+- **JetStream STREAM.UPDATE pedantic 模式（S209）**：上游 StreamConfigRequest 将顶层 pedantic 与 StreamConfig 分离，以 ncfg.Pedantic 调用 checkStreamCfg；pedantic 下五个限制 <-1 → 400/10157 原文案、缺省 duplicate_window 且 max_age 在 (0,2m) 且无 mirror/sources → 400/10157、republish 空源/implicit republish → 400/10157；候选更新路径此前忽略该标志并把它合并进 config。修复：UPDATE 解析 update_pedantic、合并跳过 pedantic；按上游顺序检查五个限制；在 duplicate_window 默认分支加入 pedantic max_age 检查；对象校验传入 update_pedantic。非 pedantic 路径未改。
+- **验证**：新增 websocket 官方差分 stream_update_pedantic_mode_matches_reference_nats_server（S209A 九个 pedantic UPDATE 探针：合法 max_msgs=10、五个限制 -2、max_age=60s 省略 duplicate_window、republish 空源、implicit republish；UPDATE+INFO）；1 normalized event 与官方一致；修复前 10 个差异，回退 v0.571.0 源码重现同样 10 个差异；11 项 stream_update、3 项 mirror/source、S198、jetstream 20 项、S166/S167/S168 创建回归与 clippy 通过。
+- **计数与构建**：Rust **618 passed / 0 failed**；参考差分 **452 passed / 0 failed，1098 normalized events**；209 场景 / 1045 图；原生 Windows（无 WSL/Kiri）fmt/clippy/release 通过，release 二进制 nats-rs 0.572.0（4,747,776 字节）；证据 artifacts/verification/v0.572.0/native-windows/。
+- **边界**：仅单机 memory stream 配置 API、无消息/消费者、无 file 数据写入或重启；未覆盖 pedantic duplicate 服务器限制、marker TTL 与 TTL/rollup 交互、message schedules 与 rollup、sealed pedantic、镜像相关 pedantic、字段类型/JSON 解码、STREAM.UPDATE 其余字段完整替换、运行期 transform/republish、mirror/sources 运行期、年0/负年份、偏移秒、超纳秒、typed async-nats 完整 StreamConfig 路径；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；/varz.cpu 仍 0；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
+
 ## [0.571.0] - 2027-01-01
 
 - **JetStream STREAM.UPDATE 可选对象字段校验（placement/transform/republish）（S208）**：上游 checkStreamCfgLocked 校验 subject_transform 源（400/10155）与映射（400/10156）、republish 目标循环与映射（500/10052）及 placement.preferred（500/10052），并清理空 placement、归一化 republish src/dest；候选创建路径已有这些检查，更新路径缺少。修复：新增 js_validate_stream_object_fields（从创建路径复制现有逻辑，创建路径不变），UPDATE 在 S203/S204 默认化与 S207 副本校验后、duplicate_window 默认化前调用，传入最终 subjects 且 pedantic 固定 false；成功路径其它默认化/合并未改。

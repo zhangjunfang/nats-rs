@@ -3,6 +3,11 @@
 验证日期：2026-12-30（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.572.0（JetStream STREAM.UPDATE pedantic 模式，S209）
+
+- 新增 websocket 官方差分 `stream_update_pedantic_mode_matches_reference_nats_server`：S209A 九个 pedantic UPDATE 探针 → u1 合法 max_msgs=10 成功且响应 config 无 pedantic；u2-u6 五个限制 -2 返回 400/10157 对应原文案；u7 max_age=60s 省略 duplicate_window 返回 400/10157；u8 republish 空源与 u9 implicit republish 返回 400/10157；最终 INFO 为 u1 后的合法配置。1 normalized event 与官方 nats-server v2.15.4 一致；修复前 10 个差异，用 v0.571.0 源码重跑重现同样 10 个差异；11 项 stream_update、3 项 mirror/source、S198、jetstream 20 项、S166/S167/S168 创建回归与 clippy 通过。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.572.0`（4,747,776 字节）；证据目录含 all-rust-tests（618 passed）、fmt、clippy、release-build、native-environment。
+
 ## v0.571.0（JetStream STREAM.UPDATE 可选对象字段校验，S208）
 
 - 新增 websocket 官方差分 `stream_update_object_field_validation_matches_reference_nats_server`：S208A 七个 UPDATE 探针 → p1 preferred 500/10052、p2 placement={} 成功且移除、p7 合法 tags 保留、p3 transform 非法源 400/10155、p4 transform 非法目标 400/10156、p5 republish 循环 500/10052、p6 republish 非法映射 500/10052；最终 INFO 保持合法配置。1 normalized event 与官方 nats-server v2.15.4 一致；修复前 7 个差异，用 v0.570.0 源码重跑重现同样 7 个差异；10 项 stream_update、3 项 mirror/source、S198、jetstream 20 项、S166/S167/S168 创建校验回归与 clippy 通过。

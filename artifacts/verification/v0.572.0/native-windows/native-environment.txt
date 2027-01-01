@@ -1,0 +1,17 @@
+native Windows; no WSL/Kiri
+date: 2027-01-01 Asia/Shanghai
+rustc: rustc 1.101.0 (4fe83d837 2026-12-22)
+cargo: cargo 1.101.0 (6b5fa4792 2026-12-16)
+official reference: nats-server v2.15.4 Windows exe SHA256 11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29
+candidate: nats-rs v0.572.0 (protocol target 2.15.4)
+official async-nats client: 0.53.0
+clean runtime TEMP/TMP: F:\DSH-code\.tmp\native-s224-runtime
+test command: NATS_RS_REFERENCE_BIN=... NATS_RS_CANDIDATE_BIN=F:\DSH-code\nats-rs\target\debug\nats-rs.exe cargo test --all-targets --locked -- --test-threads=2
+Rust total: 618 passed / 0 failed (lib80 auth6 core15 governance8 jetstream20 monitoring17 nkey5 ref288 tls3 websocket176 main0)
+reference differential: 452 passed / 0 failed, 1098 normalized events (official async-nats 449 + raw3)
+v0.572.0 scope: S209 stream update pedantic mode.
+S209: StreamConfigRequest separates the top-level Pedantic flag from StreamConfig and passes it to checkStreamCfg; the flag is not stored or returned. In pedantic mode values below -1 for max_msgs, max_msgs_per_subject, max_bytes, max_msg_size and max_consumers return 400/10157 with the upstream messages; a defaulted duplicate_window with no mirror/sources and max_age in (0, 2m) returns 400/10157; empty republish source and implicit republish also return 400/10157. The candidate update path ignored the flag and merged pedantic into config. Parse update_pedantic, skip the pedantic field in the merge, add the ordered limit checks, add the default duplicate_window pedantic check, and pass update_pedantic to js_validate_stream_object_fields. Non-pedantic behavior from S201 to S208 is unchanged.
+S209 test: stream_update_pedantic_mode_matches_reference_nats_server (official async-nats 0.53.0; raw UPDATE/INFO). S209A is a memory stream with subjects s209a.>. Nine pedantic updates: u1 valid max_msgs 10, u2 to u6 limits -2, u7 max_age 60s with omitted duplicate_window, u8 republish empty source, u9 implicit republish. The final INFO is compared. One normalized event matches; before the fix ten event keys differ (all nine UPDATE probes and the final INFO) and rerunning against the v0.571.0 source reproduced the same ten differences. 11 stream_update tests, 3 mirror/source regressions, S198, the 20-test jetstream target, the S166/S167/S168 create validation regressions and clippy pass.
+scenario documents: 209 scenarios / 1045 Mermaid diagrams (each 5 diagrams, 2 sequenceDiagram).
+local checks: cargo fmt --all --check passed; cargo clippy --all-targets --locked -- -D warnings passed; cargo build --release --locked passed; release binary nats-rs 0.572.0 size 4747776 bytes
+hosted CI: pending

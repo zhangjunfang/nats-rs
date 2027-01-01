@@ -1,8 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-30（Asia/Shanghai）
-评估基线：`nats-rs v0.571.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.572.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.572.0 状态更新：JetStream STREAM.UPDATE pedantic 模式（S209）
+
+- **缺口与实现**：上游 StreamConfigRequest 将顶层 pedantic 与 StreamConfig 分离，以 ncfg.Pedantic 调用 checkStreamCfg；pedantic 下五个限制 <-1 → 400/10157 原文案、缺省 duplicate_window 且 max_age 在 (0,2m) 且无 mirror/sources → 400/10157、republish 空源/implicit republish → 400/10157；候选更新路径此前忽略该标志并把它合并进 config。修复：UPDATE 解析 update_pedantic、合并跳过 pedantic；按上游顺序检查五个限制；在 duplicate_window 默认分支加入 pedantic max_age 检查；对象校验传入 update_pedantic。非 pedantic 路径未改。
+- **验证**：新增 websocket 官方差分 `stream_update_pedantic_mode_matches_reference_nats_server`（S209，1 normalized event）：S209A 九个 pedantic UPDATE 探针 u1 合法 max_msgs=10、u2-u6 五个限制 -2、u7 max_age=60s 省略 duplicate_window、u8 republish 空源、u9 implicit republish；修复前 10 个事件差异（u1-u9 UPDATE 与最终 INFO），用 v0.571.0 源码重跑重现同样 10 个差异；11 项 stream_update、3 项 mirror/source、S198、jetstream 20 项、S166/S167/S168 创建回归与 clippy 通过。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.572.0`（4,747,776 字节）。
+- **边界**：仅单机、单账户 `$G`、memory stream 配置 API，无消息、无消费者、无 file 数据写入或重启恢复；仅实现上述 UPDATE pedantic 子集；未覆盖 pedantic duplicate window 服务器 limit、subject delete marker TTL 与 TTL/rollup 交互、message schedules 与 rollup、sealed pedantic、镜像相关 pedantic、字段类型/非法 JSON 解码、STREAM.UPDATE 其余字段完整替换、运行期 transform/republish、mirror/sources 运行期、年0/负年份、偏移秒、超纳秒、typed async-nats 完整 StreamConfig 路径；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**。
 
 ## v0.571.0 状态更新：JetStream STREAM.UPDATE 可选对象字段校验（placement/transform/republish）（S208）
 
