@@ -14072,6 +14072,36 @@ fn handle_js_api(
         let update_has_max_msgs_per_subject = update.contains_key("max_msgs_per_subject");
         let update_has_max_msg_size = update.contains_key("max_msg_size");
         let update_has_duplicate_window = update.contains_key("duplicate_window");
+        let update_has_storage = update.get("storage").is_some_and(|value| !value.is_null());
+        let update_has_retention = update
+            .get("retention")
+            .is_some_and(|value| !value.is_null());
+        let update_has_discard = update.get("discard").is_some_and(|value| !value.is_null());
+        let update_has_num_replicas = update
+            .get("num_replicas")
+            .is_some_and(|value| !value.is_null());
+        let update_has_compression = update
+            .get("compression")
+            .is_some_and(|value| !value.is_null());
+        let update_has_allow_direct = update
+            .get("allow_direct")
+            .is_some_and(|value| !value.is_null());
+        let update_has_allow_rollup_hdrs = update
+            .get("allow_rollup_hdrs")
+            .is_some_and(|value| !value.is_null());
+        let update_has_consumer_limits = update
+            .get("consumer_limits")
+            .is_some_and(|value| !value.is_null());
+        let update_has_sealed = update.get("sealed").is_some_and(|value| !value.is_null());
+        let update_has_deny_delete = update
+            .get("deny_delete")
+            .is_some_and(|value| !value.is_null());
+        let update_has_deny_purge = update
+            .get("deny_purge")
+            .is_some_and(|value| !value.is_null());
+        let update_has_allow_msg_ttl = update
+            .get("allow_msg_ttl")
+            .is_some_and(|value| !value.is_null());
         let mut config = stream.config.as_object().cloned().unwrap_or_default();
         if !update_has_mirror {
             config.remove("mirror");
@@ -14151,7 +14181,79 @@ fn handle_js_api(
                 config.insert(field.to_owned(), default);
             }
         }
-        if !update_has_duplicate_window {
+        for (field, present, default) in [
+            ("storage", update_has_storage, serde_json::json!("file")),
+            (
+                "retention",
+                update_has_retention,
+                serde_json::json!("limits"),
+            ),
+            ("discard", update_has_discard, serde_json::json!("old")),
+            (
+                "num_replicas",
+                update_has_num_replicas,
+                serde_json::json!(1),
+            ),
+            (
+                "compression",
+                update_has_compression,
+                serde_json::json!("none"),
+            ),
+            (
+                "allow_direct",
+                update_has_allow_direct,
+                serde_json::json!(false),
+            ),
+            (
+                "allow_rollup_hdrs",
+                update_has_allow_rollup_hdrs,
+                serde_json::json!(false),
+            ),
+            ("sealed", update_has_sealed, serde_json::json!(false)),
+            (
+                "deny_delete",
+                update_has_deny_delete,
+                serde_json::json!(false),
+            ),
+            (
+                "deny_purge",
+                update_has_deny_purge,
+                serde_json::json!(false),
+            ),
+            (
+                "allow_msg_ttl",
+                update_has_allow_msg_ttl,
+                serde_json::json!(false),
+            ),
+        ] {
+            if !present {
+                config.insert(field.to_owned(), default);
+            }
+        }
+        if !update_has_consumer_limits {
+            config.insert("consumer_limits".to_owned(), serde_json::json!({}));
+        }
+        for field in [
+            "max_consumers",
+            "max_msgs",
+            "max_bytes",
+            "max_msgs_per_subject",
+            "max_msg_size",
+        ] {
+            if config
+                .get(field)
+                .and_then(Value::as_i64)
+                .is_some_and(|limit| limit == 0 || limit < -1)
+            {
+                config.insert(field.to_owned(), serde_json::json!(-1));
+            }
+        }
+        let duplicate_window_is_zero = config
+            .get("duplicate_window")
+            .and_then(Value::as_i64)
+            .unwrap_or(0)
+            == 0;
+        if !update_has_duplicate_window || duplicate_window_is_zero {
             if config.get("mirror").is_none() && !has_sources {
                 let max_age = config.get("max_age").and_then(Value::as_i64).unwrap_or(0);
                 let default = if max_age > 0 {

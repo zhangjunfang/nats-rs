@@ -1,0 +1,17 @@
+native Windows; no WSL/Kiri
+date: 2027-01-01 Asia/Shanghai
+rustc: rustc 1.101.0 (4fe83d837 2026-12-22)
+cargo: cargo 1.101.0 (6b5fa4792 2026-12-16)
+official reference: nats-server v2.15.4 Windows exe SHA256 11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29
+candidate: nats-rs v0.566.0 (protocol target 2.15.4)
+official async-nats client: 0.53.0
+clean runtime TEMP/TMP: F:\DSH-code\.tmp\native-s218-runtime
+test command: NATS_RS_REFERENCE_BIN=... NATS_RS_CANDIDATE_BIN=F:\DSH-code\nats-rs\target\debug\nats-rs.exe cargo test --all-targets --locked -- --test-threads=2
+Rust total: 612 passed / 0 failed (lib80 auth6 core15 governance8 jetstream20 monitoring17 nkey5 ref288 tls3 websocket170 main0)
+reference differential: 446 passed / 0 failed, 1092 normalized events (official async-nats 443 + raw3)
+v0.566.0 scope: S203 stream update omitted basic defaults and explicit zero limits.
+S203: STREAM.UPDATE decodes a full StreamConfig; checkStreamCfg defaults storage=file, retention=limits, discard=old, compression=none, num_replicas=1, integer limits 0 or below -1 to -1, duplicate_window 0 to the max_age/mirror/sources default, and always-serialized booleans/consumer_limits to false/{}. configUpdateCheckLocked rejects storage type changes, so a memory stream update omitting storage returns 500/10052. The candidate previously inherited those fields from the old config (only S202 numeric limits had been aligned). Mark presence and non-null for those 12 basic fields; write creation defaults when missing; normalize integer limits; treat duplicate_window 0 as omitted. Explicit non-zero limits, subjects, mirror/sources and other merge behavior are unchanged.
+S203 test: stream_update_omitted_basic_defaults_match_reference_nats_server (official async-nats 0.53.0; raw UPDATE/INFO). S203A memory stream omits storage and the update is rejected with 10052; S203B memory stream keeps storage and resets retention/discard/compression/max_msgs/allow_direct/allow_rollup_hdrs/consumer_limits; S203C file stream omits storage (default file equals old) and resets; S203D sends all-zero numeric limits/duplicate_window and expects -1/0/2m defaults. One normalized event matches; before the fix 8 UPDATE/INFO events differ; rerunning against the v0.565.0 source reproduced the same 8 differences. 5 stream_update tests, 3 stream mirror/source regressions and stream_source_time pass; clippy passes.
+scenario documents: 203 scenarios / 1015 Mermaid diagrams (each 5 diagrams, 2 sequenceDiagram).
+local checks: cargo fmt --all --check passed; cargo clippy --all-targets --locked -- -D warnings passed; cargo build --release --locked passed; release binary nats-rs 0.566.0 size 4733952 bytes
+hosted CI: pending

@@ -3,6 +3,11 @@
 验证日期：2026-12-30（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.566.0（JetStream STREAM.UPDATE 省略基础配置默认值与显式零限制，S203）
+
+- 新增 websocket 官方差分 `stream_update_omitted_basic_defaults_match_reference_nats_server`：S203A memory 省略 storage 被 10052 拒绝；S203B memory 显式 storage 后 retention=limits/discard=old/compression=none/max_msgs=-1/allow_direct=false/allow_rollup_hdrs=false/consumer_limits={}；S203C file 省略 storage 成功并重置；S203D 显式 0 限制归一化为 -1/0/2m。UPDATE 与 INFO 的 config/error 投影一致；1 normalized event 与官方 nats-server v2.15.4 一致；修复前 8 个差异，用 v0.565.0 源码重跑重现同样 8 个差异；5 项 stream_update、3 项 mirror/source、S198 与 clippy 通过。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.566.0`（4,733,952 字节）；证据目录含 all-rust-tests（612 passed）、fmt、clippy、release-build、native-environment。
+
 ## v0.565.0（JetStream STREAM.UPDATE 省略数值限制与 duplicate_window 默认，S202）
 
 - 新增 websocket 官方差分 `stream_update_omitted_limits_match_reference_nats_server`：S202A 省略全部数值限制、S202B 仅显式提供 `max_msgs=3`；UPDATE 响应与 INFO 的 subjects 及 7 个限制字段应与上游默认化一致（A：max_consumers=-1、max_msgs=-1、max_bytes=-1、max_age=0、max_msgs_per_subject=-1、max_msg_size=-1、duplicate_window=2m；B：max_msgs=3，其余同上）。1 normalized event 与官方 nats-server v2.15.4 一致；修复前 4 个差异，临时禁用默认化与 duplicate_window 分支重现同样 4 个差异；4 项 `stream_update`、3 项 mirror/source 回归、S198 与 clippy 通过。

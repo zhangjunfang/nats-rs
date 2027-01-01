@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.566.0] - 2027-01-01
+
+- **JetStream STREAM.UPDATE 省略基础配置默认值与显式零限制（S203）**：上游将请求解码为完整 StreamConfig，checkStreamCfg 将 storage 默认 file、retention 默认 limits、discard 默认 old、compression 默认 none、num_replicas 默认 1，数值限制 0 或小于 -1 归一化为 -1，duplicate_window 0 视同缺省；configUpdateCheckLocked 拒绝 storage 类型变化，因此 memory 流省略 storage 返回 500/10052。候选此前仅在 S202 对齐数值限制，其余基础字段仍从旧配置继承。修复：UPDATE 合并前记录 12 个基础字段是否在请求中且非 null；缺失时写入创建默认值；5 个整数限制零值归一化为 -1；duplicate_window 0 按最终 max_age/mirror/sources 计算默认或移除；显式非零限制与其他字段合并不变。
+- **验证**：新增 websocket 官方差分 `stream_update_omitted_basic_defaults_match_reference_nats_server`（S203A memory 省略 storage 被 10052 拒绝且 INFO 保持；B memory 显式 storage 后基础字段重置；C file 省略 storage 默认 file 与旧值相同、更新成功并重置；D 显式全 0 限制归一化为 -1/0/2m；UPDATE+INFO）；1 normalized event 与官方一致；修复前 8 个差异，回退 v0.565.0 源码重现同样 8 个差异；5 项 stream_update、3 项 mirror/source 回归、S198 与 clippy 通过。
+- **计数与构建**：Rust **612 passed / 0 failed**；参考差分 **446 passed / 0 failed，1092 normalized events**；203 场景 / 1015 图；原生 Windows（无 WSL/Kiri）fmt/clippy/release 通过，release 二进制 `nats-rs 0.566.0`（4,733,952 字节）；证据 `artifacts/verification/v0.566.0/native-windows/`。
+- **边界**：仅单机 memory/file stream 配置 API、无消息/消费者、无 file 数据写入或重启；未覆盖 mirror 流与 mirror_direct 推导、pedantic 更新错误、sources 运行期、年 0/负年份、偏移秒、超纳秒、集群复制、typed async-nats 完整 StreamConfig 路径；description/metadata/subject_transform/republish/placement/no_ack/discard_new_per_subject/allow_msg_counter/allow_msg_schedules/allow_atomic/allow_batched/persist_mode 等字段省略仍可能被候选合并，STREAM.UPDATE 完整配置替换尚未实现；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**。
+
 ## [0.565.0] - 2027-01-01
 
 - **JetStream STREAM.UPDATE 省略数值限制与 duplicate_window 默认（S202）**：上游将 STREAM.UPDATE 请求解码为完整 `StreamConfigRequest`，省略的数值限制为零值并由 `setStreamConfigDefaults`/`checkStreamCfg` 归一化为创建默认值；候选以旧配置为底合并，省略 `max_consumers`/`max_msgs`/`max_bytes`/`max_age`/`max_msgs_per_subject`/`max_msg_size`/`duplicate_window` 时保留旧自定义限制。修复：UPDATE 合并前记录这 7 个键是否存在；缺失的 6 个数值限制重置为 -1/-1/-1/0/-1/-1；缺失 duplicate_window 时按最终 max_age 与 mirror/sources 计算默认或移除；显式提供的限制保留，其他字段合并逻辑未变。
