@@ -9,6 +9,7 @@
 - **本机构建**：原生 Windows（无 WSL/Kiri）fmt/clippy/release 通过，release 二进制 `nats-rs 0.561.0`（4,724,736 字节）；干净全量证据 `artifacts/verification/v0.561.0/native-windows/`。
 - **边界**：仅单机、memory stream、无消息交付的 mirror/sources 创建与 INFO；未验证 STREAM.UPDATE 时间路径、mirror/source 运行期投递、年 0/负年份、偏移秒、超纳秒、重启/file/limits/集群/typed async-nats 完整路径；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
+- **托管CI核验**：v0.561.0 原生 Windows `main` run 53092884468、标签 `v0.561.0` run 53092891387 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S198 及全部 607 项测试。
 ## [0.560.0] - 2027-01-01
 
 - **JetStream 消费者 opt_start_time 的 RFC3339Nano 规范化（S197）**：Go 将 `opt_start_time` 解码为 `time.Time` 后按 RFC3339Nano 编码：小数秒尾随零移除、零偏移写 `Z`、非零偏移保留；候选此前原样存储字符串。消费者解析移除 null 后解析 `opt_start_time`，保留偏移重新格式化写回；`pause_until` 继续使用 S196 的 UTC 转换；不改变时间点、起始序列或 metadata。

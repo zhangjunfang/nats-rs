@@ -130,6 +130,6 @@ sequenceDiagram
 - **验证目标**：官方 async-nats 0.53.0；参考 nats-server v2.15.4 Windows exe；候选 nats-rs v0.561.0。
 - **覆盖**：S198A/B/C mirror 三种时间形式、D/E sources 两种时间形式；STREAM.INFO 的完整 mirror/sources 对象与 STREAM.CREATE 概要。
 - **未覆盖**：见上方边界；不将本场景扩展为 mirror/source 运行期投递、STREAM.UPDATE 时间路径、持久化重启、集群或完整 versioning。
-- **托管CI核验**：待补（提交后回填 run ID）。
+- **托管CI核验**：v0.561.0 原生 Windows `main` run 53092884468、标签 `v0.561.0` run 53092891387 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S198 及全部 607 项测试。
 
 - **结论**：Stream mirror/sources 的 `opt_start_time` 现按 Go `time.Time` 的 RFC3339Nano 规则规范化，偏移语义与时间点不变；修复前 5 个 INFO 差异，禁用规范化调用可重现。该增量是 Stream 嵌套时间表示的局部对齐，**不代表完整 nats-server v2.15.4 1:1 或 1.0**。

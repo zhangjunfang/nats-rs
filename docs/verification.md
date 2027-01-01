@@ -7,6 +7,7 @@
 
 - 新增 websocket 官方差分 `stream_source_time_canonicalization_matches_reference_nats_server`：mirror A/B/C 与 sources D/E 的 opt_start_time 按 Go time.Time RFC3339Nano 输出，STREAM.INFO 比较完整 mirror/sources 对象。1 normalized event 与官方 nats-server v2.15.4 一致；修复前 5 个 INFO 差异，禁用规范化调用重现同样 5 个差异；3 项既有 mirror/source 回归通过。
 - 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.561.0`（4,724,736 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 托管CI核验：`main` run 53092884468、标签 `v0.561.0` run 53092891387 均 completed successfully（原生 Windows runner，未使用 WSL/Kiri）。
 
 ## v0.560.0（JetStream 消费者 opt_start_time 的 RFC3339Nano 规范化，S197）
 

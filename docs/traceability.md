@@ -1058,6 +1058,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - 图与说明：[S198-jetstream-stream-source-opt-start-time-canonicalization.md](scenarios/S198-jetstream-stream-source-opt-start-time-canonicalization.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
 - 验证：1 event 与官方一致（A mirror .123000000Z→.123Z；B +00:00→Z；C .120000000+08:00→.12+08:00；D/E sources；STREAM.INFO 完整 mirror/sources 对象）；修复前 5 个 INFO 差异，禁用规范化调用重现同样 5 个差异；3 项既有 mirror/source 回归通过；lib 80、WebSocket 164→165、总 607、ref 441/1087（official 438 + raw3）、198 场景/990 图。
 - 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.561.0`（4,724,736 字节）；证据 `artifacts/verification/v0.561.0/native-windows/`。
+- 托管CI：`main` run 53092884468、标签 `v0.561.0` run 53092891387 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
 - 明确差异：仅单机 memory stream、无消息交付的 mirror/sources 创建与 INFO；未验证 STREAM.UPDATE 时间路径、mirror/source 运行期投递、年0/负年份、偏移秒、超纳秒、重启/file/limits/集群/typed async-nats 完整路径；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ### S197
@@ -3765,4 +3766,4 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S76 图表补充（v0.441.0 no_fast_producer_stall）**：新增 [S76 no_fast_producer_stall](scenarios/S76-no-fast-producer-stall.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 75→76、图 375→380；真实新增 websocket 集成 1、lib 单测 1。
 - **S77 图表补充（v0.442.0 Stale Connection 统计）**：新增 [S77 Stale Connection 统计](scenarios/S77-stale-connection-stats.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 76→77、图 380→385；真实新增 websocket 集成 1。
 - **S78 图表补充（v0.443.0 默认等待模式的队列组 stall）**：新增 [S78 默认等待模式的队列组 stall 规划](scenarios/S78-queue-group-stall-planning.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 77→78、图 385→390；真实新增 websocket 集成 1。
-- **当前验证基线**：`nats-rs 0.561.0`；Rust 总 **607 passed / 0 failed**；参考差分 **441 passed / 0 failed，1087 normalized events**（raw3 + official async-nats 438，S40–S325、S47–S198）；198 场景 / 990 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。
+- **当前验证基线**：`nats-rs 0.561.0`；Rust 总 **607 passed / 0 failed**；参考差分 **441 passed / 0 failed，1087 normalized events**（raw3 + official async-nats 438，S40–S325、S47–S198）；198 场景 / 990 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 53092884468 与标签 `v0.561.0` run 53092891387 均成功（原生 Windows runner，无 WSL/Kiri）；
