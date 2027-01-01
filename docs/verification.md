@@ -3,6 +3,11 @@
 验证日期：2026-12-30（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.559.0（JetStream 消费者 pause_until 创建时 UTC 归一化，S196）
+
+- 新增 websocket 官方差分 `consumer_pause_utc_normalization_matches_reference_nats_server`：A +08:00 偏移、B -08:00 偏移、C +08:00 带纳秒，CREATE/INFO/LIST 的 pause_until 均应为 UTC 同一瞬间并保留精度，metadata req.level=1。1 normalized event 与官方 nats-server v2.15.4 一致；修复前 7 个事件差异，禁用 UTC 写回重现同样 7 个差异；45 项 consumer 相关回归通过。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.559.0`（4,722,688 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+
 ## v0.558.0（JetStream 消费者 API level 静态元数据与 pause/update/LIST 投影，S195）
 
 - 新增 websocket 官方差分 `consumer_api_level_metadata_matches_reference_nats_server`：A 普通消费者 `_nats.req.level=0`；B pause 创建为 1；C priority 为 1；D `ack_policy=flow_control` 为 4；E PAUSE/恢复后分别为 1/0；F 暂停后更新保留既有 pause 并保持 1；CONSUMER.LIST 仅输出持久化 req.level。1 normalized event 与官方 nats-server v2.15.4 一致；修复前 10 个事件差异，强制 helper 返回 0 重现同样 10 个差异；44 项 consumer 相关回归通过。

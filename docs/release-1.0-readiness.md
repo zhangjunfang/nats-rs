@@ -1,8 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-30（Asia/Shanghai）
-评估基线：`nats-rs v0.558.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.559.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.559.0 状态更新：JetStream 消费者 pause_until 创建时 UTC 归一化（S196）
+
+- **缺口与实现**：上游 `normalizeConsumerConfig` 在 `PauseUntil` 位置非 UTC 时替换为 UTC；候选创建解析保留请求原始偏移，导致 CREATE/INFO/LIST 的 `config.pause_until` 与参考不同。修复：在消费者解析完成 null 清理后，用 RFC3339 解析 `pause_until`，经 `js_time_utc_string` 转为 UTC 写回；保留纳秒精度、截止瞬间、暂停状态与 metadata req.level 计算。
+- **验证**：新增 websocket 官方差分 `consumer_pause_utc_normalization_matches_reference_nats_server`（S196）：A `2099-01-01T08:00:00+08:00` → `2099-01-01T00:00:00Z` 且 req.level=1；B `2098-12-31T16:00:00-08:00` → 同一 UTC；C `2099-01-01T08:00:00.123456789+08:00` → `2099-01-01T00:00:00.123456789Z`；CREATE、INFO、LIST 的 pause_until 与仅含 req.level 的 metadata 全部一致。1 normalized event 与参考 nats-server v2.15.4 一致；修复前 7 个事件差异（A/B/C 创建与 INFO、LIST），临时禁用 UTC 写回重现同样 7 个差异；45 项 consumer 相关回归通过。
+- **边界**：仅单机、单账户 `$G`、memory stream、durable explicit-ACK pull、无消息交付、官方 async-nats 原始请求；未验证年 0/负年份、超过纳秒精度、暂停自然到期、PAUSE 接口更新、更新请求携带偏移 pause、`opt_start_time` 归一化声明、重启/file/limits/集群复制、typed async-nats 完整 Config 路径；其他 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.559.0`（4,722,688 字节）。
 
 ## v0.558.0 状态更新：JetStream 消费者 API level 静态元数据与 pause/update/LIST 投影（S195）
 

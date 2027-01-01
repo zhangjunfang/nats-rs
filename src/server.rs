@@ -8956,6 +8956,22 @@ fn js_parse_consumer_config_with_limits(
             config.remove(key);
         }
     }
+    // Upstream normalizeConsumerConfig stores PauseUntil in UTC whenever the
+    // parsed location is not UTC. The consumer create response, INFO and LIST
+    // all project that normalized timestamp.
+    let pause_until = config
+        .get("pause_until")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    if let Some(pause_until) = pause_until
+        && let Ok(deadline) = time::OffsetDateTime::parse(
+            &pause_until,
+            &time::format_description::well_known::Rfc3339,
+        )
+        && let Some(utc) = js_time_utc_string(deadline)
+    {
+        config.insert("pause_until".into(), Value::String(utc));
+    }
     if config.get("priority_policy").and_then(Value::as_str) == Some("none") {
         config.remove("priority_policy");
     }

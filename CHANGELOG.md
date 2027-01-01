@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.559.0] - 2027-01-01
+
+- **JetStream 消费者 pause_until 创建时 UTC 归一化（S196）**：上游 `normalizeConsumerConfig` 在 `PauseUntil != nil && Location() != time.UTC` 时将暂停时间替换为 UTC。候选创建解析此前保留请求原始偏移，导致 CREATE/INFO/LIST 的 `config.pause_until` 与参考不同。修复：在消费者解析移除 null 后，以 RFC3339 解析 `pause_until`，经 `js_time_utc_string` 写回 UTC；纳秒精度、截止瞬间、暂停状态与 `_nats.req.level` 计算均保持。
+- **验证**：新增 websocket 官方差分 `consumer_pause_utc_normalization_matches_reference_nats_server`（S196A：`2099-01-01T08:00:00+08:00` → `2099-01-01T00:00:00Z` 且 level=1；S196B：`2098-12-31T16:00:00-08:00` → 同一 UTC；S196C：`2099-01-01T08:00:00.123456789+08:00` → `2099-01-01T00:00:00.123456789Z`；CREATE/INFO/LIST 的 pause_until 与 metadata 均一致）；1 normalized event 与官方 nats-server v2.15.4 一致；修复前 7 个事件差异，禁用 UTC 写回重现同样 7 个差异；45 项 consumer 回归通过。
+- **本机构建**：原生 Windows（无 WSL/Kiri）fmt/clippy/release 通过，release 二进制 `nats-rs 0.559.0`（4,722,688 字节）；干净全量证据 `artifacts/verification/v0.559.0/native-windows/`。
+- **边界**：仅单机、memory stream、durable pull、无消息交付与指定时间字段；未验证年 0/负年份、更精细精度、暂停自然到期、更新携带偏移 pause、opt_start_time 归一化声明、重启/file/limits/集群/typed async-nats 完整路径；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.558.0] - 2027-01-01
 
 - **JetStream 消费者 API level 静态元数据与 pause/update/LIST 投影（S195）**：上游 `setStaticConsumerMetadata` 按特性计算 `_nats.req.level`：非零 `pause_until`、任意 priority policy/pinned TTL/priority group → 1，`ack_policy=flow_control` → 4，否则 0。候选固定写 0 且 CONSUMER.LIST 硬编码 0。新增 `js_consumer_required_api_level`/`js_set_consumer_static_metadata`；创建解析写入计算值；LIST 从存储 metadata 读取并过滤动态字段；PAUSE 更新 pause_until 后重算；消费者更新应用字段后保留已有暂停并重算。创建/INFO 的动态 `_nats.level`/`_nats.ver` 保持不变。
