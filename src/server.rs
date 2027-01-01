@@ -7111,12 +7111,12 @@ fn js_stream_graph_node(subjects: &[String], config: &Value) -> JsStreamGraphNod
 }
 
 fn js_validate_stream_cross_stream(
+    kind: &str,
     config: &mut Value,
     subjects: &[String],
     pedantic: bool,
     streams: &HashMap<String, JsStream>,
 ) -> Result<(), Vec<u8>> {
-    const KIND: &str = "stream_create_response";
     let configured_max_msg_size = config
         .get("max_msg_size")
         .and_then(Value::as_i64)
@@ -7172,7 +7172,7 @@ fn js_validate_stream_cross_stream(
                 && configured_max_msg_size < source_max_msg_size
             {
                 return Err(js_error(
-                    KIND,
+                    kind,
                     400,
                     10030,
                     "stream mirror must have max message size >= source",
@@ -7184,7 +7184,7 @@ fn js_validate_stream_cross_stream(
                 .unwrap_or(false);
             if pedantic && mirror_direct != allow_direct {
                 return Err(js_error(
-                    KIND,
+                    kind,
                     400,
                     10157,
                     "pedantic mode: origin stream has direct get set, mirror has it disabled",
@@ -7219,7 +7219,7 @@ fn js_validate_stream_cross_stream(
                         && configured_max_msg_size < source_max_msg_size
                     {
                         return Err(js_error(
-                            KIND,
+                            kind,
                             400,
                             10046,
                             "stream source must have max message size >= target",
@@ -7232,7 +7232,7 @@ fn js_validate_stream_cross_stream(
     for prefix in &delivery_prefixes {
         if !js_is_valid_subject(prefix) || !js_subject_is_literal(prefix) {
             return Err(js_error(
-                KIND,
+                kind,
                 400,
                 10024,
                 &format!("stream external delivery prefix {prefix} must not contain wildcards"),
@@ -7241,7 +7241,7 @@ fn js_validate_stream_cross_stream(
         for subject in &stream_subjects {
             if js_subjects_collide(subject, &format!("{prefix}.{subject}")) {
                 return Err(js_error(
-                    KIND,
+                    kind,
                     400,
                     10022,
                     &format!(
@@ -7254,7 +7254,7 @@ fn js_validate_stream_cross_stream(
     for prefix in &api_prefixes {
         if !js_is_valid_subject(prefix) || !js_subject_is_literal(prefix) {
             return Err(js_error(
-                KIND,
+                kind,
                 500,
                 10052,
                 &format!(
@@ -7264,7 +7264,7 @@ fn js_validate_stream_cross_stream(
         }
         if js_subjects_collide(prefix, "$JS.API") {
             return Err(js_error(
-                KIND,
+                kind,
                 400,
                 10021,
                 &format!("stream external api prefix {prefix} must not overlap with $JS.API"),
@@ -7287,7 +7287,7 @@ fn js_validate_stream_cross_stream(
                         .iter()
                         .any(|subject| js_subjects_collide(subject, filter));
                 if overlaps {
-                    return Err(js_error(KIND, 500, 10052, "detected cycle"));
+                    return Err(js_error(kind, 500, 10052, "detected cycle"));
                 }
             } else if let Some(stream) = streams.get(source_name) {
                 queue.push_back(js_stream_graph_node(&stream.subjects, &stream.config));
@@ -7296,7 +7296,7 @@ fn js_validate_stream_cross_stream(
         if let Some((mirror_name, external)) = &mirror {
             if !*external {
                 if visited.contains(mirror_name) {
-                    return Err(js_error(KIND, 500, 10052, "detected cycle"));
+                    return Err(js_error(kind, 500, 10052, "detected cycle"));
                 }
                 if let Some(stream) = streams.get(mirror_name) {
                     queue.push_back(js_stream_graph_node(&stream.subjects, &stream.config));
@@ -14157,9 +14157,13 @@ fn handle_js_api(
             .ok()
             .and_then(|request| request.get("pedantic").and_then(Value::as_bool))
             .unwrap_or(false);
-        if let Err(error) =
-            js_validate_stream_cross_stream(&mut config, &subjects, pedantic, &state.js_streams)
-        {
+        if let Err(error) = js_validate_stream_cross_stream(
+            "stream_create_response",
+            &mut config,
+            &subjects,
+            pedantic,
+            &state.js_streams,
+        ) {
             return Some(error);
         }
         let now = js_now();
@@ -14546,7 +14550,7 @@ fn handle_js_api(
                         .unwrap_or(false)
                 })
             });
-        let Some(stream) = state.js_streams.get_mut(name) else {
+        let Some(stream) = state.js_streams.get(name) else {
             return Some(js_error(kind, 404, 10059, "stream not found"));
         };
         let was_sealed = stream
@@ -15320,6 +15324,33 @@ fn handle_js_api(
                 Value::String(TARGET_NATS_VERSION.to_owned()),
             );
         }
+        let cross_stream_subjects: Vec<String> = config
+            .get("subjects")
+            .and_then(Value::as_array)
+            .map(|values| {
+                values
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let mut cross_stream_config = Value::Object(config);
+        if let Err(error) = js_validate_stream_cross_stream(
+            kind,
+            &mut cross_stream_config,
+            &cross_stream_subjects,
+            update_pedantic,
+            &state.js_streams,
+        ) {
+            return Some(error);
+        }
+        let Value::Object(config) = cross_stream_config else {
+            unreachable!("stream cross-stream validation preserves the config object");
+        };
+        let Some(stream) = state.js_streams.get_mut(name) else {
+            unreachable!("stream remains present while update is validated");
+        };
         if let Some(subjects) = config.get("subjects").and_then(Value::as_array) {
             stream.subjects = subjects
                 .iter()

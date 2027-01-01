@@ -45785,6 +45785,334 @@ async fn stream_update_mirror_direct_normalization_matches_reference_nats_server
     let _ = std::fs::remove_dir_all(&root);
 }
 
+fn s218_stream_view(value: &Value) -> Value {
+    let mut view = s212_stream_view(value);
+    let config = &value["config"];
+    if let Some(object) = view.as_object_mut() {
+        object.insert("allow_direct".to_owned(), config["allow_direct"].clone());
+        object.insert("max_msg_size".to_owned(), config["max_msg_size"].clone());
+        object.insert("sources".to_owned(), config["sources"].clone());
+    }
+    view
+}
+
+async fn s218_stream_request(client: &async_nats::Client, subject: &str, payload: &str) -> Value {
+    let response = client
+        .request(subject.to_owned(), Bytes::from(payload.to_owned()))
+        .await
+        .expect("official async-nats S218 raw request");
+    let value: Value = serde_json::from_slice(&response.payload).unwrap_or(Value::Null);
+    s218_stream_view(&value)
+}
+
+async fn s218_stream_info(client: &async_nats::Client, name: &str) -> Value {
+    s218_stream_request(client, &format!("$JS.API.STREAM.INFO.{name}"), "").await
+}
+
+async fn s218_update_cross_stream_scenario(tcp_port: u16, _monitor_port: u16) -> Vec<Value> {
+    let client = async_nats::ConnectOptions::new()
+        .name("s218-stream-update-cross-stream")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S218 client connects");
+    let mut event = serde_json::Map::new();
+    macro_rules! create_stream {
+        ($key:expr, $name:expr, $payload:expr $(,)?) => {
+            event.insert(
+                $key.to_owned(),
+                s218_stream_request(
+                    &client,
+                    &format!("$JS.API.STREAM.CREATE.{}", $name),
+                    $payload,
+                )
+                .await,
+            )
+        };
+    }
+
+    // Mirror max_msg_size must remain at least the origin's value on UPDATE.
+    create_stream!(
+        "mirror_origin_create",
+        "S218MR",
+        r#"{"name":"S218MR","subjects":["s218mr.>"],"storage":"memory","max_msg_size":1024}"#,
+    );
+    create_stream!(
+        "mirror_stream_create",
+        "S218MM",
+        r#"{"name":"S218MM","storage":"memory","mirror":{"name":"S218MR"},"max_msg_size":1024}"#,
+    );
+    event.insert(
+        "mirror_info_before".to_owned(),
+        s218_stream_info(&client, "S218MM").await,
+    );
+    event.insert(
+        "mirror_update_max_too_small".to_owned(),
+        s218_stream_request(
+            &client,
+            "$JS.API.STREAM.UPDATE.S218MM",
+            r#"{"name":"S218MM","storage":"memory","mirror":{"name":"S218MR"},"max_msg_size":512}"#,
+        )
+        .await,
+    );
+    event.insert(
+        "mirror_info_after_rejected".to_owned(),
+        s218_stream_info(&client, "S218MM").await,
+    );
+    event.insert(
+        "mirror_update_max_equal_allowed".to_owned(),
+        s218_stream_request(
+            &client,
+            "$JS.API.STREAM.UPDATE.S218MM",
+            r#"{"name":"S218MM","storage":"memory","mirror":{"name":"S218MR"},"max_msg_size":1024}"#,
+        )
+        .await,
+    );
+
+    // Source max_msg_size must remain at least each internal target's value.
+    create_stream!(
+        "source_origin_create",
+        "S218SR",
+        r#"{"name":"S218SR","subjects":["s218sr.>"],"storage":"memory","max_msg_size":1024}"#,
+    );
+    create_stream!(
+        "source_stream_create",
+        "S218SS",
+        r#"{"name":"S218SS","subjects":["s218ss.>"],"storage":"memory","sources":[{"name":"S218SR"}],"max_msg_size":1024}"#,
+    );
+    event.insert(
+        "source_info_before".to_owned(),
+        s218_stream_info(&client, "S218SS").await,
+    );
+    event.insert(
+        "source_update_max_too_small".to_owned(),
+        s218_stream_request(
+            &client,
+            "$JS.API.STREAM.UPDATE.S218SS",
+            r#"{"name":"S218SS","subjects":["s218ss.>"],"storage":"memory","sources":[{"name":"S218SR"}],"max_msg_size":512}"#,
+        )
+        .await,
+    );
+    event.insert(
+        "source_info_after_rejected".to_owned(),
+        s218_stream_info(&client, "S218SS").await,
+    );
+
+    // An external delivery prefix introduced by UPDATE must not contain wildcards.
+    create_stream!(
+        "external_stream_create",
+        "S218EX",
+        r#"{"name":"S218EX","subjects":["s218ex.>"],"storage":"memory"}"#,
+    );
+    event.insert(
+        "external_update_deliver_wildcard".to_owned(),
+        s218_stream_request(
+            &client,
+            "$JS.API.STREAM.UPDATE.S218EX",
+            r#"{"name":"S218EX","subjects":["s218ex.>"],"storage":"memory","sources":[{"name":"S218EXT","external":{"api":"$JS.EXT.API","deliver":"s218ex.>"}}]}"#,
+        )
+        .await,
+    );
+    event.insert(
+        "external_info_after_rejected".to_owned(),
+        s218_stream_info(&client, "S218EX").await,
+    );
+
+    // An external delivery prefix must not overlap subjects of internal sources.
+    create_stream!(
+        "overlap_origin_create",
+        "S218OV",
+        r#"{"name":"S218OV","subjects":["s218ov.>"],"storage":"memory"}"#,
+    );
+    create_stream!(
+        "overlap_stream_create",
+        "S218OS",
+        r#"{"name":"S218OS","subjects":["s218os.>"],"storage":"memory","sources":[{"name":"S218OV"}]}"#,
+    );
+    event.insert(
+        "overlap_update_deliver_overlap".to_owned(),
+        s218_stream_request(
+            &client,
+            "$JS.API.STREAM.UPDATE.S218OS",
+            r#"{"name":"S218OS","subjects":["s218os.>"],"storage":"memory","sources":[{"name":"S218OV"},{"name":"S218EXT","external":{"api":"$JS.EXT.API","deliver":"s218ov"}}]}"#,
+        )
+        .await,
+    );
+    event.insert(
+        "overlap_info_after_rejected".to_owned(),
+        s218_stream_info(&client, "S218OS").await,
+    );
+
+    // Adding a source edge that closes a cycle must fail during UPDATE.
+    create_stream!(
+        "cycle_a_create",
+        "S218CA",
+        r#"{"name":"S218CA","subjects":["s218ca.>"],"storage":"memory"}"#,
+    );
+    create_stream!(
+        "cycle_b_create",
+        "S218CB",
+        r#"{"name":"S218CB","subjects":["s218cb.>"],"storage":"memory","sources":[{"name":"S218CA"}]}"#,
+    );
+    event.insert(
+        "cycle_update_source_cycle".to_owned(),
+        s218_stream_request(
+            &client,
+            "$JS.API.STREAM.UPDATE.S218CA",
+            r#"{"name":"S218CA","subjects":["s218ca.>"],"storage":"memory","sources":[{"name":"S218CB"}]}"#,
+        )
+        .await,
+    );
+    event.insert(
+        "cycle_info_a_after_rejected".to_owned(),
+        s218_stream_info(&client, "S218CA").await,
+    );
+    event.insert(
+        "cycle_info_b_after_rejected".to_owned(),
+        s218_stream_info(&client, "S218CB").await,
+    );
+
+    vec![Value::Object(event)]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stream_update_cross_stream_validation_matches_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!(
+            "js-stream-update-cross-stream-{}",
+            std::process::id()
+        ));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S218 stream update cross-stream server");
+    let candidate_events = s218_update_cross_stream_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    assert_eq!(candidate_events.len(), 1, "S218 event count");
+    for key in [
+        "mirror_origin_create",
+        "mirror_stream_create",
+        "mirror_update_max_equal_allowed",
+        "source_origin_create",
+        "source_stream_create",
+        "external_stream_create",
+        "overlap_origin_create",
+        "overlap_stream_create",
+        "cycle_a_create",
+        "cycle_b_create",
+    ] {
+        assert!(
+            candidate_events[0][key]["error_code"].is_null(),
+            "candidate S218 setup {key} should succeed: {}",
+            candidate_events[0][key]
+        );
+    }
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S218");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s218_update_cross_stream_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        for key in [
+            "mirror_origin_create",
+            "mirror_stream_create",
+            "mirror_update_max_equal_allowed",
+            "source_origin_create",
+            "source_stream_create",
+            "external_stream_create",
+            "overlap_origin_create",
+            "overlap_stream_create",
+            "cycle_a_create",
+            "cycle_b_create",
+        ] {
+            assert!(
+                reference_events[0][key]["error_code"].is_null(),
+                "reference S218 setup {key} should succeed: {}",
+                reference_events[0][key]
+            );
+        }
+        if let (Some(candidate_event), Some(reference_event)) = (
+            candidate_events.first().and_then(Value::as_object),
+            reference_events.first().and_then(Value::as_object),
+        ) {
+            for (key, candidate_value) in candidate_event {
+                let reference_value = reference_event.get(key);
+                if Some(candidate_value) != reference_value {
+                    eprintln!(
+                        "S218 DIFF {key}: reference={}",
+                        reference_value.unwrap_or(&Value::Null)
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate STREAM.UPDATE cross-stream validation differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S218 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s185_next_push(subscriber: &mut async_nats::Subscriber, wait: Duration) -> Value {
     match tokio::time::timeout(wait, subscriber.next()).await {
         Ok(Some(message)) => json!({
