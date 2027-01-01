@@ -7237,6 +7237,7 @@ fn js_parse_create(
     name: &str,
     payload: &[u8],
     strict: bool,
+    max_duplicate_window_ns: u64,
 ) -> Result<(Value, Vec<String>), Vec<u8>> {
     let kind = "stream_create_response";
     let request = js_decode_stream_config_request(payload, strict)?;
@@ -7513,12 +7514,6 @@ fn js_parse_create(
         .get("sources")
         .and_then(Value::as_array)
         .is_some_and(|items| !items.is_empty());
-    let max_age_for_duplicate = config.get("max_age").and_then(Value::as_u64).unwrap_or(0);
-    let default_duplicate_window = if max_age_for_duplicate > 0 {
-        max_age_for_duplicate.min(120_000_000_000)
-    } else {
-        120_000_000_000
-    };
     let duplicate_window_was_zero = config
         .get("duplicate_window")
         .and_then(Value::as_i64)
@@ -7546,11 +7541,6 @@ fn js_parse_create(
     ];
     for (key, value) in defaults {
         config.entry(key.to_owned()).or_insert(value);
-    }
-    if !has_mirror_config && !has_sources_config {
-        config
-            .entry("duplicate_window".to_owned())
-            .or_insert_with(|| serde_json::json!(default_duplicate_window));
     }
     for (field, label) in [
         ("max_consumers", "max_consumers"),
@@ -7581,19 +7571,35 @@ fn js_parse_create(
     if max_age != 0 && max_age < 100_000_000 {
         return Err(js_error(kind, 500, 10052, "max age needs to be >= 100ms"));
     }
-    if pedantic
-        && !has_mirror_config
-        && !has_sources_config
-        && duplicate_window_was_zero
-        && max_age != 0
-        && max_age < 120_000_000_000
-    {
-        return Err(js_error(
-            kind,
-            400,
-            10157,
-            "pedantic mode: duplicate window cannot be bigger than max age",
-        ));
+    if !has_mirror_config && !has_sources_config && duplicate_window_was_zero {
+        let mut max_window = 120_000_000_000u64;
+        if max_duplicate_window_ns > 0 && max_window > max_duplicate_window_ns {
+            if pedantic {
+                return Err(js_error(
+                    kind,
+                    400,
+                    10157,
+                    "pedantic mode: duplicate window limits are higher than current limits",
+                ));
+            }
+            max_window = max_duplicate_window_ns;
+        }
+        let mut duplicate_window = max_window;
+        if max_age != 0 && (max_age as u64) < max_window {
+            if pedantic {
+                return Err(js_error(
+                    kind,
+                    400,
+                    10157,
+                    "pedantic mode: duplicate window cannot be bigger than max age",
+                ));
+            }
+            duplicate_window = max_age as u64;
+        }
+        config.insert(
+            "duplicate_window".to_owned(),
+            serde_json::json!(duplicate_window),
+        );
     }
     if let Some(window) = config.get("duplicate_window").and_then(Value::as_i64) {
         if window < 0 {
@@ -7610,6 +7616,17 @@ fn js_parse_create(
                 500,
                 10052,
                 "duplicates window can not be larger then max age",
+            ));
+        }
+        if max_duplicate_window_ns > 0 && (window as u64) > max_duplicate_window_ns {
+            return Err(js_error(
+                kind,
+                500,
+                10052,
+                &format!(
+                    "duplicates window can not be larger then server limit of {}",
+                    js_go_duration_string(max_duplicate_window_ns)
+                ),
             ));
         }
         if window > 0 && window < 100_000_000 {
@@ -13853,11 +13870,19 @@ fn handle_js_api(
         return Some(response.to_string().into_bytes());
     }
     if let Some(name) = rest.strip_prefix("STREAM.CREATE.") {
-        let (mut config, subjects) =
-            match js_parse_create(name, payload, shared.config.jetstream_strict) {
-                Ok(result) => result,
-                Err(error) => return Some(error),
-            };
+        let (mut config, subjects) = match js_parse_create(
+            name,
+            payload,
+            shared.config.jetstream_strict,
+            shared
+                .config
+                .jetstream_max_duplicate_window
+                .as_nanos()
+                .min(u128::from(u64::MAX)) as u64,
+        ) {
+            Ok(result) => result,
+            Err(error) => return Some(error),
+        };
         if state.js_streams.contains_key(name) {
             return Some(js_error(
                 "stream_create_response",
@@ -14164,6 +14189,11 @@ fn handle_js_api(
             .get("pedantic")
             .and_then(Value::as_bool)
             .unwrap_or(false);
+        let max_duplicate_window_ns = shared
+            .config
+            .jetstream_max_duplicate_window
+            .as_nanos()
+            .min(u128::from(u64::MAX)) as u64;
         if update.get("name").and_then(Value::as_str) != Some(name) {
             return Some(js_error(
                 kind,
@@ -14554,18 +14584,30 @@ fn handle_js_api(
         if !update_has_duplicate_window || duplicate_window_is_zero {
             if config.get("mirror").is_none() && !has_sources {
                 let max_age = config.get("max_age").and_then(Value::as_i64).unwrap_or(0);
-                if update_pedantic && max_age != 0 && max_age < 120_000_000_000 {
-                    return Some(js_error(
-                        kind,
-                        400,
-                        10157,
-                        "pedantic mode: duplicate window cannot be bigger than max age",
-                    ));
+                let mut max_window = 120_000_000_000u64;
+                if max_duplicate_window_ns > 0 && max_window > max_duplicate_window_ns {
+                    if update_pedantic {
+                        return Some(js_error(
+                            kind,
+                            400,
+                            10157,
+                            "pedantic mode: duplicate window limits are higher than current limits",
+                        ));
+                    }
+                    max_window = max_duplicate_window_ns;
                 }
-                let default = if max_age > 0 {
-                    max_age.min(120_000_000_000)
+                let default = if max_age != 0 && (max_age as u64) < max_window {
+                    if update_pedantic {
+                        return Some(js_error(
+                            kind,
+                            400,
+                            10157,
+                            "pedantic mode: duplicate window cannot be bigger than max age",
+                        ));
+                    }
+                    max_age as u64
                 } else {
-                    120_000_000_000
+                    max_window
                 };
                 config.insert("duplicate_window".into(), serde_json::json!(default));
             } else {
@@ -14756,6 +14798,14 @@ fn handle_js_api(
                 ));
             }
             if config.get("allow_rollup_hdrs").and_then(Value::as_bool) != Some(true) {
+                if update_pedantic {
+                    return Some(js_error(
+                        kind,
+                        500,
+                        10052,
+                        "message scheduling cannot be set if roll-ups are disabled",
+                    ));
+                }
                 config.insert("allow_rollup_hdrs".to_owned(), serde_json::json!(true));
                 config.insert("deny_purge".to_owned(), serde_json::json!(false));
             }
@@ -14773,8 +14823,26 @@ fn handle_js_api(
                     "subject delete marker TTL must be at least 1 second",
                 ));
             }
-            config.insert("allow_msg_ttl".to_owned(), serde_json::json!(true));
+            if config.get("allow_msg_ttl").and_then(Value::as_bool) != Some(true) {
+                if update_pedantic {
+                    return Some(js_error(
+                        kind,
+                        500,
+                        10052,
+                        "subject delete marker cannot be set if message TTLs are disabled",
+                    ));
+                }
+                config.insert("allow_msg_ttl".to_owned(), serde_json::json!(true));
+            }
             if config.get("allow_rollup_hdrs").and_then(Value::as_bool) != Some(true) {
+                if update_pedantic {
+                    return Some(js_error(
+                        kind,
+                        500,
+                        10052,
+                        "subject delete marker cannot be set if roll-ups are disabled",
+                    ));
+                }
                 config.insert("allow_rollup_hdrs".to_owned(), serde_json::json!(true));
                 config.insert("deny_purge".to_owned(), serde_json::json!(false));
             }
@@ -14814,6 +14882,17 @@ fn handle_js_api(
                     500,
                     10052,
                     "duplicates window can not be larger then max age",
+                ));
+            }
+            if max_duplicate_window_ns > 0 && (window as u64) > max_duplicate_window_ns {
+                return Some(js_error(
+                    kind,
+                    500,
+                    10052,
+                    &format!(
+                        "duplicates window can not be larger then server limit of {}",
+                        js_go_duration_string(max_duplicate_window_ns)
+                    ),
                 ));
             }
             if window > 0 && window < 100_000_000 {

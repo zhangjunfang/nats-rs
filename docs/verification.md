@@ -1,8 +1,12 @@
 # 验证方法与当前版本结果
 
-验证日期：2026-12-30（Asia/Shanghai）。基线：`nats-server v2.15.4`，
+验证日期：2027-01-02（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.573.0（JetStream STREAM.UPDATE pedantic TTL/rollup 与 duplicate_window 服务端上限，S210）
+
+- 新增 websocket 官方差分 `stream_update_pedantic_and_duplicate_window_limits_match_reference_nats_server`：两台服务配置 `limits { duplicate_window: "30s" }`，S210 以 1 normalized event 覆盖 CREATE/UPDATE：c0 显式 CREATE duplicate_window=60s → 500/10052 `duplicates window can not be larger then server limit of 30s`；c1 省略 duplicate → 成功且 INFO 为 30s；c2 pedantic + max_age=10s 省略 duplicate → 400/10157 `pedantic mode: duplicate window limits are higher than current limits`；S210A 的 u1 marker 缺 TTL → 500/10052 TTL disabled、u2 缺 rollup → 500/10052 roll-up disabled、u3 同时给 TTL+rollup 成功；S210B 的 u4 schedules 缺 rollup → 500/10052 schedules roll-up disabled、u5 schedules+rollup 成功；S210C 的 u6 非 pedantic duplicate=60s 与 u7 pedantic duplicate=60s 均 500/10052 服务端上限，u8 pedantic 省略 duplicate → 400/10157 默认 limit 错误；最终 INFO 仍为 30s。修复前 13 个差异，用 v0.572.1 源码重跑重现同样 13 个差异；56 项 `stream_`、S158/S159、S209 与 jetstream limits 配置回归通过。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.573.0`（4,748,800 字节）；证据目录含 all-rust-tests（619 passed）、fmt、clippy、release-build、native-environment。
 ## v0.572.1（S115 暂停恢复测试稳定性，无生产代码变更）
 
 - **原因**：v0.572.0 标签 CI run 53155909368 在 S115 差分失败（参考端 `pull_later` 408、`push_later` 空，候选已交付）；同提交 main CI run 53155901656 成功。参考端暂停定时器回调在墙钟 pause 截止前触发时不会重设定时器，导致无新信号时长期停顿。

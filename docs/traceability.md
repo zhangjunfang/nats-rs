@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.572.1`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.573.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1051,6 +1051,14 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 
 
 
+### S210
+
+- 上游：`checkStreamCfgLocked` 在 `Duplicates==0` 且无 mirror/sources 时以 `min(2m, lim.Duplicates)` 为 maxWindow；`2m > limit` 且 pedantic → 400/10157 duplicate window limits are higher than current limits，否则压到 limit；`max_age != 0 && max_age < maxWindow` 且 pedantic → 400/10157 duplicate window cannot be bigger than max age，否则取 max_age；默认/显式 `Duplicates > lim.Duplicates` → 500/10052 duplicates window can not be larger then server limit of `<Go duration>`。marker TTL>0 缺 allow_msg_ttl / allow_rollup_hdrs 在 pedantic → 500/10052 原文案，非 pedantic 自动启用并清 deny_purge；schedules 缺 rollup 同理。候选 CREATE/UPDATE 忽略 lim.Duplicates，UPDATE 无条件自动启用依赖。
+- Rust：`js_parse_create` 接收 `max_duplicate_window_ns`；仅无 mirror/sources 且 duplicate 缺省/0 进入默认分支（显式非零绕过），按 limit→max_age 顺序报 pedantic 或归一化；CREATE 与 UPDATE 验证在 max_age 后、100ms 前新增服务端上限 500/10052。UPDATE 读取 `shared.config.jetstream_max_duplicate_window`，默认分支同序；UPDATE marker TTL 与 schedules 的 rollup 分支在 pedantic 返回原文案，非 pedantic 保持自动归一化；修复保留显式非零 duplicate 绕过默认分支的 S159 约束。
+- 图与说明：[S210-jetstream-stream-update-pedantic-rollup-and-duplicate-limits.md](scenarios/S210-jetstream-stream-update-pedantic-rollup-and-duplicate-limits.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
+- 验证：1 event 与官方一致（S210 limit=30s：c0/c1/c2 CREATE、u1–u5 marker/schedules、u6–u8 UPDATE 与 INFO）；修复前 13 个差异，用 v0.572.1 源码重跑重现同样 13 个差异；56 项 `stream_`、S158/S159、S209、jetstream limits 配置回归与 clippy 通过；lib 80、WebSocket 176→177、总 619、ref 453/1099（official 450 + raw3）、210 场景/1050 图。
+- 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.573.0`（4,748,800 字节）；证据 `artifacts/verification/v0.573.0/native-windows/`。
+- 明确差异：仅单机 memory stream 配置 API、无消息/消费者/file 数据写入或重启；未覆盖 mirror/sources 与 limit 组合、marker 与 schedules 同时非法首错、sealed/mirror pedantic、字段类型/JSON 解码、STREAM.UPDATE 其余字段完整替换、运行期 transform/republish、年0/负年份、偏移秒、超纳秒、cluster/leaf/gateway/typed async-nats 完整路径；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ### v0.572.1 S115 暂停恢复测试稳定性
 
 - **原因**：v0.572.0 标签 CI run 53155909368 在既有 S115 差分失败（参考端 pull_later 408、push_later 空，候选已交付）；同提交 main CI run 53155901656 成功，属参考端暂停定时器与墙钟比较的时序竞态。
@@ -3889,4 +3897,4 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S76 图表补充（v0.441.0 no_fast_producer_stall）**：新增 [S76 no_fast_producer_stall](scenarios/S76-no-fast-producer-stall.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 75→76、图 375→380；真实新增 websocket 集成 1、lib 单测 1。
 - **S77 图表补充（v0.442.0 Stale Connection 统计）**：新增 [S77 Stale Connection 统计](scenarios/S77-stale-connection-stats.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 76→77、图 380→385；真实新增 websocket 集成 1。
 - **S78 图表补充（v0.443.0 默认等待模式的队列组 stall）**：新增 [S78 默认等待模式的队列组 stall 规划](scenarios/S78-queue-group-stall-planning.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 77→78、图 385→390；真实新增 websocket 集成 1。
-- **当前验证基线**：`nats-rs 0.572.1`；Rust 总 **618 passed / 0 failed**；参考差分 **452 passed / 0 failed，1098 normalized events**（raw3 + official async-nats 449，S40–S325、S47–S209）；209 场景 / 1045 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 53159482437 与标签 `v0.572.1` run 53159490941 均成功（原生 Windows runner，无 WSL/Kiri）；
+- **当前验证基线**：`nats-rs 0.573.0`；Rust 总 **619 passed / 0 failed**；参考差分 **453 passed / 0 failed，1099 normalized events**（raw3 + official async-nats 450，S40–S325、S47–S210）；210 场景 / 1050 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 53159482437 与标签 `v0.572.1` run 53159490941 均成功（原生 Windows runner，无 WSL/Kiri）；
