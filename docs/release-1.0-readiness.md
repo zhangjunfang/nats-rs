@@ -10,6 +10,7 @@
 - **验证**：新增 websocket 官方差分 `stream_update_mirror_immutability_matches_reference_nats_server`（S200）：A 改 mirror 名称 → 400/10055、INFO 保留旧 mirror；B 改 mirror 时间 → 400/10055；C 完全相同 mirror → 成功；D 省略 mirror → 成功提升且 subjects 默认 `[S200D]`；E 显式 `mirror:null` → 成功提升且 subjects `[S200E]`；F 普通流新增 mirror → 400/10055；G mirror 时间 `.123000000Z` 等价于旧 `.123Z` → 成功保留规范时间。1 normalized event 与参考 nats-server v2.15.4 一致；修复前 10 个事件差异（A/B/D/E/F 的更新响应与 INFO），仅加入 mirror 检查后 D/E INFO subjects 仍差，禁用默认 subjects 分支重现该 2 个差异；S198、S199 与 3 项 mirror/source 回归通过。
 - **边界**：仅单机、单账户 `$G`、memory stream、无消息交付、官方原始 STREAM.UPDATE/INFO；未验证 STREAM.UPDATE 其他字段的完整替换语义、sources 省略清除、镜像/来源运行期投递、年 0/负年份、偏移秒、超纳秒、重启/file/limits/集群复制、typed async-nats 完整 StreamConfig 路径；其他 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.563.0`（4,726,272 字节）。
+- **托管CI**：`main` run 53102689562、标签 `v0.563.0` run 53102694799 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
 
 ## v0.562.0 状态更新：JetStream STREAM.UPDATE 对 sources opt_start_time 的 RFC3339Nano 规范化（S199）
 

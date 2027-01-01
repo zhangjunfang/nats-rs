@@ -7,6 +7,7 @@
 
 - 新增 websocket 官方差分 `stream_update_mirror_immutability_matches_reference_nats_server`：A/B/F 的 mirror 修改或新增返回 400/10055 并保持旧配置；C 完全相同成功；D/E 省略或 null mirror 成功提升并默认 subjects=[name]；G 等价时间表示经规范化后允许。1 normalized event 与官方 nats-server v2.15.4 一致；修复前 10 个事件差异，仅加 mirror 检查后 D/E INFO subjects 仍差，禁用默认 subjects 重现该 2 差异；S198/S199 与 3 项 mirror/source 回归通过。
 - 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.563.0`（4,726,272 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 托管CI核验：`main` run 53102689562、标签 `v0.563.0` run 53102694799 均 completed successfully（原生 Windows runner，未使用 WSL/Kiri）。
 
 ## v0.562.0（JetStream STREAM.UPDATE 对 sources opt_start_time 的 RFC3339Nano 规范化，S199）
 

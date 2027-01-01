@@ -157,6 +157,6 @@ sequenceDiagram
 - **验证目标**：官方 async-nats 0.53.0；参考 nats-server v2.15.4 Windows exe；候选 nats-rs v0.563.0。
 - **覆盖**：S200A 改名称拒绝、B 改时间拒绝、C 完全相同允许、D 省略 mirror 提升并默认 subjects、E null mirror 提升、F 普通流新增 mirror 拒绝、G 等价时间表示允许。
 - **未覆盖**：见上方边界；特别是 STREAM.UPDATE 对其他字段的完整替换语义、sources 省略清除、镜像/来源运行期、持久化重启、集群或完整 StreamConfig versioning 未验证。
-- **托管CI核验**：待补（提交后回填 run ID）。
+- **托管CI核验**：v0.563.0 原生 Windows `main` run 53102689562、标签 `v0.563.0` run 53102694799 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S200 及全部 609 项测试。
 
 - **结论**：STREAM.UPDATE 现已拒绝非空 mirror 修改/新增（400/10055），允许省略或 null 移除 mirror 并设置普通流默认 subjects；修复前 10 个差异，分阶段敏感性验证通过。该增量是 STREAM.UPDATE mirror 语义的局部对齐，**不代表完整 nats-server v2.15.4 1:1 或 1.0**。

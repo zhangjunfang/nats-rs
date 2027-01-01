@@ -9,6 +9,7 @@
 - **本机构建**：原生 Windows（无 WSL/Kiri）fmt/clippy/release 通过，release 二进制 `nats-rs 0.563.0`（4,726,272 字节）；干净全量证据 `artifacts/verification/v0.563.0/native-windows/`。
 - **边界**：仅单机 memory stream、无消息交付、官方原始 UPDATE/INFO；未验证 STREAM.UPDATE 其他字段完整替换语义、sources 省略清除、运行期镜像/来源、年 0/负年份、偏移秒、超纳秒、重启/file/limits/集群/typed async-nats 完整路径；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
+- **托管CI核验**：v0.563.0 原生 Windows `main` run 53102689562、标签 `v0.563.0` run 53102694799 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S200 及全部 609 项测试。
 ## [0.562.0] - 2027-01-01
 
 - **JetStream STREAM.UPDATE 对 sources opt_start_time 的 RFC3339Nano 规范化（S199）**：STREAM.UPDATE 请求的 sources `opt_start_time` 经 Go `time.Time` 解码/编码；候选更新路径合并字段后未调用时间规范化，导致 UPDATE 响应与 INFO 保留请求原始文本。修复：在 STREAM.UPDATE 合并 `update` 字段后、既有 storage/retention/特性校验前调用 `js_normalize_stream_source_times`；保留偏移、移除小数秒尾随零、零偏移写 `Z`。不改变更新合并语义、校验顺序或运行期投递。
