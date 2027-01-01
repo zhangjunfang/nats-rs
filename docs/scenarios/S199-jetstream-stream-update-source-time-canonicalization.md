@@ -127,6 +127,6 @@ sequenceDiagram
 - **验证目标**：官方 async-nats 0.53.0；参考 nats-server v2.15.4 Windows exe；候选 nats-rs v0.562.0。
 - **覆盖**：S199A 三次 sources 更新时间形式；UPDATE 响应 sources 与 STREAM.INFO 的完整 mirror/sources 对象；S198 创建路径与三项既有 mirror/source 回归。
 - **未覆盖**：见上方边界；尤其不宣称 STREAM.UPDATE mirror 不可变或完整字段替换语义已经实现。
-- **托管CI核验**：待补（提交后回填 run ID）。
+- **托管CI核验**：v0.562.0 原生 Windows `main` run 53097301541、标签 `v0.562.0` run 53097307056 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S199 及全部 608 项测试。
 
 - **结论**：STREAM.UPDATE 合并后的 sources `opt_start_time` 现已按 Go RFC3339Nano 规范化，UPDATE 响应与 INFO 一致；修复前 6 个差异，禁用调用可重现。该增量是更新路径时间表示的局部对齐，**不代表完整 nats-server v2.15.4 1:1 或 1.0**。

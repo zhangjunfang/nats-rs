@@ -7,6 +7,7 @@
 
 - 新增 websocket 官方差分 `stream_update_source_time_canonicalization_matches_reference_nats_server`：三次完整 STREAM.UPDATE（尾随零、零偏移、非零偏移）的 UPDATE 响应与 INFO sources 时间应为 `.123Z`、`Z`、`.12+08:00`。1 normalized event 与官方 nats-server v2.15.4 一致；修复前 6 个差异，禁用更新路径规范化调用重现同样 6 个差异；3 项 mirror/source 回归与 S198 通过。
 - 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.562.0`（4,724,736 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 托管CI核验：`main` run 53097301541、标签 `v0.562.0` run 53097307056 均 completed successfully（原生 Windows runner，未使用 WSL/Kiri）。
 
 ## v0.561.0（JetStream Stream mirror/sources opt_start_time 的 RFC3339Nano 规范化，S198）
 

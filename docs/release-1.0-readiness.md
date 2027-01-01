@@ -10,6 +10,7 @@
 - **验证**：新增 websocket 官方差分 `stream_update_source_time_canonicalization_matches_reference_nats_server`（S199）：初始创建 sources 时间 `.123Z`；三次完整 STREAM.UPDATE 分别使用 `.123000000Z`、`+00:00`、`.120000000+08:00`，UPDATE 响应与后续 INFO 中 sources 应为 `.123Z`、`Z`、`.12+08:00`。1 normalized event 与参考 nats-server v2.15.4 一致；修复前 6 个差异（三次 update 响应与三次 INFO），禁用更新路径规范化调用重现同样 6 个差异；3 项 mirror/source 回归与 S198 通过。
 - **边界**：仅单机、单账户 `$G`、memory stream、无消息交付、sources 时间更新；未验证 mirror 不可变规则（上游 400/10055，仍是候选已知未实现差异）、STREAM.UPDATE 完整字段替换语义、源运行期投递、年 0/负年份、偏移秒、超过纳秒精度、重启/file/limits/集群复制、typed async-nats 完整 StreamConfig 路径；其他 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.562.0`（4,724,736 字节）。
+- **托管CI**：`main` run 53097301541、标签 `v0.562.0` run 53097307056 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
 
 ## v0.561.0 状态更新：JetStream Stream mirror/sources opt_start_time 的 RFC3339Nano 规范化（S198）
 

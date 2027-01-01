@@ -9,6 +9,7 @@
 - **本机构建**：原生 Windows（无 WSL/Kiri）fmt/clippy/release 通过，release 二进制 `nats-rs 0.562.0`（4,724,736 字节）；干净全量证据 `artifacts/verification/v0.562.0/native-windows/`。
 - **边界**：仅单机、memory stream、无消息交付、sources 时间更新；未验证 mirror 不可变规则（上游 400/10055，仍为已知未实现差异）、STREAM.UPDATE 完整字段替换语义、源运行期投递、年 0/负年份、偏移秒、超纳秒、重启/file/limits/集群/typed async-nats 完整路径；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
+- **托管CI核验**：v0.562.0 原生 Windows `main` run 53097301541、标签 `v0.562.0` run 53097307056 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S199 及全部 608 项测试。
 ## [0.561.0] - 2027-01-01
 
 - **JetStream Stream mirror/sources opt_start_time 的 RFC3339Nano 规范化（S198）**：`StreamSource.OptStartTime` 为 `*time.Time`，Go 按 RFC3339Nano 输出：小数秒尾随零移除、零偏移写 `Z`、非零偏移保留。候选此前原样存储字符串，导致 STREAM.INFO 的 mirror/sources 时间文本与参考不同。修复：新增 `js_canonicalize_stream_source_time`/`js_normalize_stream_source_times`，在 `js_parse_create` 解码后对 `config.mirror` 与 `config.sources` 每项保留偏移重新格式化；不改变时间点、校验顺序或运行期逻辑。
