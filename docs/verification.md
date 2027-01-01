@@ -7,6 +7,7 @@
 
 - 新增 websocket 官方差分 `stream_update_invalid_time_windows_match_reference_nats_server`：S205A max_age=5s/duplicate_window=1s；六个非法探针（max_age=-1、max_age=50ms、duplicate_window=-1、max_age=1s+duplicate_window=2s、duplicate_window=50ms、subject_delete_marker_ttl=-1）→ 每个 UPDATE 返回与上游相同的 500/10052 文案且最终 INFO 保持原配置。1 normalized event 与官方 nats-server v2.15.4 一致；修复前 6 个差异，用 v0.567.0 源码重跑重现同样 6 个差异；7 项 stream_update、3 项 mirror/source、S198、jetstream 20 项与 clippy 通过。
 - 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.568.0`（4,736,000 字节）；证据目录含 all-rust-tests（614 passed）、fmt、clippy、release-build、native-environment。
+- 托管CI核验：`main` run 53130799827、标签 `v0.568.0` run 53130808209 均 completed successfully（原生 Windows runner，未使用 WSL/Kiri）。
 
 ## v0.567.0（JetStream STREAM.UPDATE 省略可选与容器配置字段，S204）
 

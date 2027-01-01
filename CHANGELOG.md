@@ -9,6 +9,8 @@
 - **计数与构建**：Rust **614 passed / 0 failed**；参考差分 **448 passed / 0 failed，1094 normalized events**；205 场景 / 1025 图；原生 Windows（无 WSL/Kiri）fmt/clippy/release 通过，release 二进制 nats-rs 0.568.0（4,736,000 字节）；证据 artifacts/verification/v0.568.0/native-windows/。
 - **边界**：仅单机 memory stream 配置 API、无消息/消费者、无 file 数据写入或重启；未覆盖服务器级 duplicate 限制、pedantic 更新、字段类型/JSON 解码、duplicate_window 恰等于 100ms/等于 max_age 的合法边界、max_age 恰为 100ms、marker TTL 小于 1s 的既有正向校验、marker 运行期语义、mirror 流、sources 运行期、年0/负年份、偏移秒、超纳秒、集群复制、typed async-nats 完整 StreamConfig 路径；STREAM.UPDATE 其余字段完整替换尚未实现；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；/varz.cpu 仍 0；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
 
+- **托管CI核验**：v0.568.0 原生 Windows `main` run 53130799827、标签 `v0.568.0` run 53130808209 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S205 及全部 614 项测试。
+
 ## [0.567.0] - 2027-01-01
 
 - **JetStream STREAM.UPDATE 省略可选与容器配置字段（S204）**：上游将请求解码为完整 StreamConfig，省略的 description、metadata、subject_transform、republish、placement、no_ack、discard_new_per_subject、allow_atomic、allow_batched、subject_delete_marker_ttl 为零值或被移除；setStaticStreamMetadata 清除动态 metadata 并按新配置写入 _nats.req.level，响应再附加 _nats.ver/_nats.level。候选此前以旧配置为底合并会保留旧值。修复：UPDATE 合并前从旧配置删除这 10 个可选字段再由请求插入；合并后清理 description 空串、transform/republish/placement null、四个布尔非 true、marker TTL 缺失/null/0；metadata 在新配置上重写版本/API level 键；其余字段与校验未改。

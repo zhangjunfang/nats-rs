@@ -9,6 +9,7 @@
 - **缺口与实现**：上游 checkStreamCfgLocked 在保存前校验 max_age<0、max_age 非零小于 100ms、duplicate_window<0、duplicate_window>max_age、duplicate_window 0 到 100ms、subject_delete_marker_ttl<0，错误均为 500/10052 原文案且不修改配置；候选此前只保留 duplicate_window>0 且 <100ms 检查，其余非法值被接受并写入。修复：UPDATE 校验块新增 marker TTL 负值分支、max_age 负值与小于 100ms 检查、duplicate_window 负值与大于 max_age 检查，保留原有小于 100ms 检查；S201–S204 的默认化/合并成功路径未改。
 - **验证**：新增 websocket 官方差分 `stream_update_invalid_time_windows_match_reference_nats_server`（S205，1 normalized event）：S205A memory stream max_age=5s/duplicate_window=1s；六个非法探针 u1 max_age=-1、u2 max_age=50ms、u3 duplicate_window=-1、u4 max_age=1s+duplicate_window=2s、u5 duplicate_window=50ms、u6 subject_delete_marker_ttl=-1；修复前 6 个事件差异（u1/u2/u3/u4/u6 的 UPDATE 与最终 INFO），u5 原本匹配；用 v0.567.0 源码重跑重现同样 6 个差异；7 项 stream_update、3 项 mirror/source、S198、jetstream 20 项与 clippy 通过。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.568.0`（4,736,000 字节）。
+- **托管CI**：`main` run 53130799827、标签 `v0.568.0` run 53130808209 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
 - **边界**：仅单机、单账户 `$G`、memory stream 配置 API，无消息、无消费者、无 file 数据写入或重启恢复；仅验证上述六个时间探针；未覆盖服务器级 duplicate 限制、pedantic 更新、字段类型/JSON 解码、duplicate_window 恰等于 100ms/等于 max_age 的合法边界、max_age 恰为 100ms、marker TTL 小于 1s 的既有正向校验、marker 运行期语义、mirror 流、sources 运行期、年0/负年份、偏移秒、超纳秒、集群复制、typed async-nats 完整 StreamConfig 路径；STREAM.UPDATE 其余字段完整替换未实现；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**。
 
 ## v0.567.0 状态更新：JetStream STREAM.UPDATE 省略可选与容器配置字段（S204）

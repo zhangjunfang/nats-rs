@@ -15,4 +15,4 @@ S205 test: stream_update_invalid_time_windows_match_reference_nats_server (offic
 test environment note: the S205 temp directory is target/js-stream-update-time-validation-<pid>, renamed after an initial collision with S199's target/js-stream-update-time-<pid> under parallel test execution; test-only change.
 scenario documents: 205 scenarios / 1025 Mermaid diagrams (each 5 diagrams, 2 sequenceDiagram).
 local checks: cargo fmt --all --check passed; cargo clippy --all-targets --locked -- -D warnings passed; cargo build --release --locked passed; release binary nats-rs 0.568.0 size 4736000 bytes
-hosted CI: pending
+hosted CI: main run 53130799827 and tag v0.568.0 run 53130808209 both success; native Windows runner, no WSL/Kiri

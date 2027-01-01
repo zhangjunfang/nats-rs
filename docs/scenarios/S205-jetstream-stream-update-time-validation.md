@@ -147,6 +147,6 @@ sequenceDiagram
 - **验证目标**：官方 async-nats 0.53.0；参考 nats-server v2.15.4 Windows exe；候选 nats-rs v0.568.0。
 - **覆盖**：S205A 六个非法时间更新探针的 UPDATE 错误响应与最终 INFO；已有 duplicate_window 50ms 校验。
 - **未覆盖**：见上方边界；尤其不宣称 duplicate 服务器限制、pedantic 更新、字段类型/JSON 解码、合法边界值、marker 运行期或 STREAM.UPDATE 其余字段完整替换已完成。
-- **托管CI核验**：待补（提交后回填 run ID）。
+- **托管CI核验**：v0.568.0 原生 Windows `main` run 53130799827、标签 `v0.568.0` run 53130808209 均 completed successfully（未使用 WSL/Kiri）。
 
 - **结论**：STREAM.UPDATE 的时间字段非法值现在与上游一致返回 10052 并保持配置不变；修复前 6 个差异，回退到 v0.567.0 源码可重现；该增量不代表完整 nats-server v2.15.4 1:1 或 1.0。
