@@ -9,6 +9,7 @@
 - **本机构建**：原生 Windows（无 WSL/Kiri）fmt/clippy/release 通过，release 二进制 `nats-rs 0.560.0`（4,723,712 字节）；干净全量证据 `artifacts/verification/v0.560.0/native-windows/`。
 - **边界**：仅单机、memory stream、durable pull、无消息交付与指定时间字段；未验证年 0/负年份、偏移秒、超纳秒精度、更新携带 opt_start_time、暂停自然到期、重启/file/limits/集群/typed async-nats 完整路径；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
+- **托管CI核验**：v0.560.0 原生 Windows `main` run 53088310174、标签 `v0.560.0` run 53088316871 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S197 及全部 606 项测试。
 ## [0.559.0] - 2027-01-01
 
 - **JetStream 消费者 pause_until 创建时 UTC 归一化（S196）**：上游 `normalizeConsumerConfig` 在 `PauseUntil != nil && Location() != time.UTC` 时将暂停时间替换为 UTC。候选创建解析此前保留请求原始偏移，导致 CREATE/INFO/LIST 的 `config.pause_until` 与参考不同。修复：在消费者解析移除 null 后，以 RFC3339 解析 `pause_until`，经 `js_time_utc_string` 写回 UTC；纳秒精度、截止瞬间、暂停状态与 `_nats.req.level` 计算均保持。

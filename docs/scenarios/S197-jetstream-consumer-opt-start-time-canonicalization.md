@@ -133,6 +133,6 @@ sequenceDiagram
 - **验证目标**：官方 async-nats 0.53.0；参考 nats-server v2.15.4 Windows exe；候选 nats-rs v0.560.0。
 - **覆盖**：S197A 尾随零+Z、B 零偏移、C 非零偏移+尾随零、D pause UTC+尾随零；CREATE、INFO、LIST 的时间与 metadata。
 - **未覆盖**：见上方边界；不将本场景扩展为所有资产时间字段、持久化重启、集群或完整 versioning。
-- **托管CI核验**：待补（提交后回填 run ID）。
+- **托管CI核验**：v0.560.0 原生 Windows `main` run 53088310174、标签 `v0.560.0` run 53088316871 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S197 及全部 606 项测试。
 
 - **结论**：`opt_start_time` 现按 Go `time.Time` 的 RFC3339Nano 规则规范化，保留偏移并去除小数秒尾随零；修复前 7 个事件差异，禁用写回可重现。该增量是消费者时间表示的局部对齐，**不代表完整 nats-server v2.15.4 1:1 或 1.0**。
