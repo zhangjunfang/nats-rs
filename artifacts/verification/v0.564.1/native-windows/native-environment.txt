@@ -1,0 +1,18 @@
+native Windows; no WSL/Kiri
+date: 2027-01-01 Asia/Shanghai
+rustc: rustc 1.101.0 (4fe83d837 2026-12-22)
+cargo: cargo 1.101.0 (6b5fa4792 2026-12-16)
+official reference: nats-server v2.15.4 Windows exe SHA256 11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29
+candidate: nats-rs v0.564.1 (protocol target 2.15.4)
+official async-nats client: 0.53.0
+clean runtime TEMP/TMP: F:\DSH-code\.tmp\native-s216-runtime
+test command: NATS_RS_REFERENCE_BIN=... NATS_RS_CANDIDATE_BIN=F:\DSH-code\nats-rs\target\debug\nats-rs.exe cargo test --all-targets --locked -- --test-threads=2
+Rust total: 610 passed / 0 failed (lib80 auth6 core15 governance8 jetstream20 monitoring17 nkey5 ref288 tls3 websocket168 main0)
+reference differential: 444 passed / 0 failed, 1090 normalized events (official async-nats 441 + raw3)
+v0.564.1 scope: test stability patch only. No production code, protocol semantics or scenario/event counts changed compared with v0.564.0 (S201).
+Patch reason: v0.564.0 main CI run 53107585602 failed in the existing S115 consumer pause test. The reference side did not deliver before the pull request's 15s expires window: pull_later was 408 and push_later was empty, while the candidate resumed and delivered both messages. The tag CI run 53107592181 for the same commit succeeded, indicating a timing race under the hosted runner.
+Test change: in tests/websocket.rs S115 consumer_pause_suppresses_then_resumes_delivery_matches_reference_nats_server, pause_until increased from 3s to 5s, the pull expires duration increased from 15s to 60s, and the push_later/pull_later observation waits increased from 15s to 60s. The assertions that deliveries are suppressed while paused and both push and pull resume after the deadline are unchanged.
+Verification: the S115 differential passed three consecutive targeted runs at about 10.6s each. The clean native Windows full run passed 610 tests with 0 failures; the reference differential passed 444 tests with 1090 normalized events. Scenario documents remain 201 with 1005 Mermaid diagrams. S201 production code and its STREAM.UPDATE semantics are unchanged.
+Boundaries: this patch changes only test timing in S115. All production boundaries documented for v0.564.0/S201 remain: STREAM.UPDATE other-field full replacement semantics, runtime mirror/source delivery, restart/file/limits/cluster, typed async-nats full paths, and other JetStream or P0/Connz/TLS/JWT/operator gaps are not implemented here. /varz.cpu is still 0; this is not full nats-server v2.15.4 1:1 and 1.0 is not reached.
+local checks: cargo fmt --all --check passed; cargo clippy --all-targets --locked -- -D warnings passed; cargo build --release --locked passed; release binary nats-rs 0.564.1 size 4726784 bytes
+hosted CI: pending

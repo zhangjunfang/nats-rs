@@ -249,7 +249,7 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 
 ## 当前版本
 
-- Rust 包/标签：`v0.564.0`
+- Rust 包/标签：`v0.564.1`
 - 行为目标：`nats-server v2.15.4`
 - 上游提交：`0045630c9d65e23d6173642b071d4c5d78d0de87`
 - INFO 中 `version` 字段：`2.15.4`，表示该协议兼容目标；Rust 产物版本由 `nats-rs --version` 报告。
@@ -319,6 +319,7 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 - 托管CI核验：v0.561.0 原生 Windows `main` run 53092884468、标签 `v0.561.0` run 53092891387 均成功（无 WSL/Kiri）。
 - 托管CI核验：v0.562.0 原生 Windows `main` run 53097301541、标签 `v0.562.0` run 53097307056 均成功（无 WSL/Kiri）。
 - 托管CI核验：v0.563.0 原生 Windows `main` run 53102689562、标签 `v0.563.0` run 53102694799 均成功（无 WSL/Kiri）。
+- 当前补丁 v0.564.1（S115 测试稳定性，无生产代码变更）：v0.564.0 main CI run 53107585602 失败于既有 `consumer_pause_suppresses_then_resumes_delivery_matches_reference_nats_server`——参考端 pull 在 15s expires 内收到 408、push_later 为空，而候选已恢复交付；同提交标签 CI run 53107592181 成功。将 S115 的 pause_until 3s→5s、pull expires 15s→60s、push/pull later 等待 15s→60s，保留暂停抑制与恢复交付断言。定向连续 3 次通过（每次约 10.6s）；Rust 610 / 参考 444-1090 / 201 场景-1005 图不变。
 - 当前增量 v0.564.0（S201）：修复 STREAM.UPDATE 省略 `subjects`/`sources` 时从旧配置继承的问题。UPDATE 检查请求键是否包含这些字段，省略时删除旧值；合并后移除 `null`/空数组；规范化时间并执行 mirror 不可变检查后，若 subjects 为空且无 mirror/sources 则设置 `subjects=[name]`，若存在 sources 则保持 subjects 省略。S201A 省略 subjects 后默认 `[S201A]`；S201B 省略 sources 后移除 sources 并默认 `[S201B]`；S201C 显式空数组默认 `[S201C]`；S201D sources 存在且省略 subjects 时保留 sources、subjects 省略。修复前 6 个事件差异（A/B/D 的 UPDATE 与 INFO），禁用省略移除重现同样 6 个差异；1 normalized event 与官方一致；3 项 STREAM.UPDATE、3 项 mirror/source 回归与 S198 通过；STREAM.UPDATE 其他字段完整替换仍是已知边界，见 [S201 场景](scenarios/S201-jetstream-stream-update-omitted-subjects-sources.md)。
 - 当前增量 v0.563.0（S200）：修复 STREAM.UPDATE 的 mirror 不可变与提升语义。UPDATE 捕获旧 mirror；请求省略 mirror 时删除旧键，合并后 `null` 也移除；合并后先调用 `js_normalize_stream_source_times`，若新 mirror 非空且与旧值不等则返回 `400/10055 stream mirror configuration can not be updated`（包括普通流新增 mirror）。移除 mirror 后若 sources 为空且 subjects 为空，按上游 `checkStreamCfg` 设置 `subjects=[name]`。S200A 改名称拒绝、B 改时间拒绝、C 完全相同成功、D 省略提升、E null 提升、F 普通流新增 mirror 拒绝、G 等价时间表示成功。修复前 10 个事件差异（A/B/D/E/F 的 UPDATE 与 INFO）；仅加入 mirror 检查后 D/E INFO 仍有 subjects 差异；禁用默认 subjects 分支重现该 2 个差异；1 normalized event 与官方一致；S198、S199 与 3 项 mirror/source 回归通过；其余边界见 [S200 场景](scenarios/S200-jetstream-stream-update-mirror-immutability.md)。
 - 当前增量 v0.562.0（S199）：修复 STREAM.UPDATE 更新 sources 时 `opt_start_time` 未按 Go RFC3339Nano 规范化的问题。候选在 STREAM.UPDATE 分支将请求字段合并进现有 config 后、既有校验前调用 `js_normalize_stream_source_times`，使 mirror 与 sources 时间保留偏移、移除尾随小数零、零偏移写 `Z`；创建路径 S198 保持。S199A 三次完整 UPDATE：`.123000000Z`→`.123Z`、`+00:00`→`Z`、`.120000000+08:00`→`.12+08:00`，比较 UPDATE 响应 sources 与后续 STREAM.INFO 完整 mirror/sources 对象。修复前 6 个差异（三次 update 响应与三次 INFO），禁用更新路径规范化调用重现同样 6 个差异；1 normalized event 与官方一致；3 项 mirror/source 回归与 S198 通过；mirror 不可变等边界见 [S199 场景](scenarios/S199-jetstream-stream-update-source-time-canonicalization.md)。

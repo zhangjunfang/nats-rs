@@ -3,6 +3,13 @@
 验证日期：2026-12-30（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.564.1（S115 暂停恢复测试稳定性，无生产代码变更）
+
+- **原因**：v0.564.0 main CI run 53107585602 在 S115 差分失败（参考端 `pull_later` 408、`push_later` 空，候选已交付）；同提交标签 CI run 53107592181 成功。15s 等待窗口不足以覆盖托管 runner 上的暂停恢复延迟。
+- **补丁**：S115 `pause_until` 3s→5s、pull `expires` 15s→60s、push/pull later 等待 15s→60s；保留原有暂停抑制/恢复断言。无生产代码、协议事件或计数变更。
+- **验证**：定向连续 3 次通过（约 10.6s/次）；全量 Rust **610 passed / 0 failed**；参考差分 **444 passed / 1090 normalized events**；201 场景 / 1005 图。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.564.1`（4,726,784 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+
 ## v0.564.0（JetStream STREAM.UPDATE 省略 subjects/sources 与默认 subjects，S201）
 
 - 新增 websocket 官方差分 `stream_update_omitted_subjects_and_sources_match_reference_nats_server`：A 省略 subjects、B 省略 sources、C 空 subjects、D sources 存在且省略 subjects；UPDATE/INFO 的 subjects 与 sources 应与完整替换和默认 subjects 规则一致。1 normalized event 与官方 nats-server v2.15.4 一致；修复前 6 个差异，禁用省略移除重现同样 6 个差异；3 项 UPDATE、3 项 mirror 回归与 S198 通过。

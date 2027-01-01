@@ -1,8 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-30（Asia/Shanghai）
-评估基线：`nats-rs v0.564.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.564.1`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.564.1 状态更新：S115 暂停恢复测试稳定性（无生产变更）
+
+- **补丁原因**：v0.564.0 main CI run 53107585602 在既有 `consumer_pause_suppresses_then_resumes_delivery_matches_reference_nats_server` 失败：参考端 pause 恢复交付未在 pull 15s expires 内出现，`pull_later` 为 408、`push_later` 为空，而候选已恢复交付；同一提交标签 CI run 53107592181 成功。属 15s 窗口内时序抖动。
+- **补丁内容**：将 S115 的 `pause_until` 3s→5s、pull `expires` 15s→60s、push/pull later 等待 15s→60s，保留“暂停期间不交付、到期后 push 与 pull 均恢复交付”的断言；生产代码、协议语义、场景数与事件数不变。
+- **验证**：定向连续 3 次通过（每次约 10.6s）；全量仍为 Rust **610 passed / 0 failed**、参考差分 **444 passed / 0 failed，1090 normalized events**、**201 场景 / 1005 图**。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.564.1`（4,726,784 字节）。
 
 ## v0.564.0 状态更新：JetStream STREAM.UPDATE 省略 subjects/sources 与默认 subjects（S201）
 

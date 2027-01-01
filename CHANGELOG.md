@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.564.1] - 2027-01-01
+
+- **测试稳定性补丁：S115 暂停恢复等待窗口（无生产代码变更）**：v0.564.0 main CI run 53107585602 在既有 `consumer_pause_suppresses_then_resumes_delivery_matches_reference_nats_server` 失败——参考端 pause 恢复交付未在 pull 15s expires 内出现，`pull_later` 为 408、`push_later` 为空，而候选已恢复交付；同一提交标签 CI run 53107592181 成功。将 S115 的 `pause_until` 3s→5s、pull `expires` 15s→60s、push/pull later 等待 15s→60s，保留暂停抑制与恢复交付断言。定向连续 3 次通过（约 10.6s/次）；生产代码、协议语义与计数不变。
+- **计数与构建**：Rust **610 passed / 0 failed**；参考差分 **444 passed / 0 failed，1090 normalized events**；201 场景 / 1005 图；原生 Windows（无 WSL/Kiri）fmt/clippy/release 通过，release 二进制 `nats-rs 0.564.1`（4,726,784 字节）；证据 `artifacts/verification/v0.564.1/native-windows/`。
+- **边界**：本版本仅调整测试等待窗口，不改变 S201 的 STREAM.UPDATE 语义边界或任何 JetStream/P0/Connz/TLS/JWT/operator 缺口；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**。
+
 ## [0.564.0] - 2027-01-01
 
 - **JetStream STREAM.UPDATE 省略 subjects/sources 与默认 subjects（S201）**：STREAM.UPDATE 将请求解码为完整 `StreamConfigRequest`，未提供的 subjects/sources 是零值；候选以旧配置为底合并会保留旧值。修复：UPDATE 检测请求键是否包含 subjects/sources，省略时删除旧值；合并后移除 null/空数组；最终 subjects 为空且无 mirror/sources 时设置 `subjects=[name]`，存在 sources 时保持 subjects 省略。其他字段的合并语义未改。
