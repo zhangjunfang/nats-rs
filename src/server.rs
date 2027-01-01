@@ -4584,7 +4584,14 @@ fn jsz_target_stream_config(config: &Value) -> Value {
 }
 
 fn js_decode_stream_config_request(payload: &[u8], strict: bool) -> Result<Value, Vec<u8>> {
-    let kind = "stream_create_response";
+    js_decode_stream_config_request_for_kind("stream_create_response", payload, strict)
+}
+
+fn js_decode_stream_config_request_for_kind(
+    kind: &str,
+    payload: &[u8],
+    strict: bool,
+) -> Result<Value, Vec<u8>> {
     if payload.is_empty() {
         return Ok(serde_json::json!({}));
     }
@@ -4630,6 +4637,51 @@ fn js_decode_stream_config_request(payload: &[u8], strict: bool) -> Result<Value
             ))
         }
     }
+}
+
+fn js_stream_config_top_field_allowed(key: &str) -> bool {
+    const TOP: [&str; 39] = [
+        "name",
+        "description",
+        "subjects",
+        "retention",
+        "max_consumers",
+        "max_msgs",
+        "max_bytes",
+        "max_age",
+        "max_msgs_per_subject",
+        "max_msg_size",
+        "discard",
+        "storage",
+        "num_replicas",
+        "no_ack",
+        "duplicate_window",
+        "placement",
+        "mirror",
+        "sources",
+        "compression",
+        "first_seq",
+        "subject_transform",
+        "republish",
+        "allow_direct",
+        "mirror_direct",
+        "discard_new_per_subject",
+        "sealed",
+        "deny_delete",
+        "deny_purge",
+        "allow_rollup_hdrs",
+        "consumer_limits",
+        "allow_msg_ttl",
+        "subject_delete_marker_ttl",
+        "allow_msg_counter",
+        "allow_atomic",
+        "allow_msg_schedules",
+        "persist_mode",
+        "allow_batched",
+        "metadata",
+        "pedantic",
+    ];
+    TOP.iter().any(|allowed| key.eq_ignore_ascii_case(allowed))
 }
 
 fn js_stream_create_unknown_field(payload: &[u8]) -> Option<String> {
@@ -14194,13 +14246,61 @@ fn handle_js_api(
     }
     if let Some(name) = rest.strip_prefix("STREAM.UPDATE.") {
         let kind = "stream_update_response";
-        let request: Value = match serde_json::from_slice(payload) {
+        let request = match js_decode_stream_config_request_for_kind(
+            kind,
+            payload,
+            shared.config.jetstream_strict,
+        ) {
             Ok(value) => value,
-            Err(_) => return Some(js_error(kind, 400, 10003, "invalid JSON")),
+            Err(error) => return Some(error),
         };
-        let Value::Object(update) = request else {
-            return Some(js_error(kind, 400, 10003, "invalid JSON"));
+        let Value::Object(mut update) = request else {
+            unreachable!("stream request decoding always yields an object");
         };
+        if shared.config.jetstream_strict {
+            if let Some(field) = js_stream_create_unknown_field(payload) {
+                return Some(js_error(
+                    kind,
+                    400,
+                    10025,
+                    &format!("invalid JSON: json: unknown field \"{field}\""),
+                ));
+            }
+        } else {
+            update.retain(|key, _| js_stream_config_top_field_allowed(key));
+        }
+        if let Some(value) = update.get("name") {
+            if !matches!(value, Value::Null | Value::String(_)) {
+                return Some(js_error(
+                    kind,
+                    400,
+                    10025,
+                    &format!(
+                        "invalid JSON: json: cannot unmarshal {} into Go struct field StreamConfigRequest.name of type string",
+                        js_json_go_kind(value)
+                    ),
+                ));
+            }
+        }
+        if let Some(pedantic) = update.get("pedantic") {
+            if !matches!(pedantic, Value::Null | Value::Bool(_)) {
+                return Some(js_error(
+                    kind,
+                    400,
+                    10025,
+                    &format!(
+                        "invalid JSON: json: cannot unmarshal {} into Go struct field StreamConfigRequest.pedantic of type bool",
+                        js_json_go_kind(pedantic)
+                    ),
+                ));
+            }
+        }
+        let raw_request = serde_json::from_slice::<JsOrderedJsonObject>(payload).ok();
+        if let Err(error) =
+            js_validate_stream_create_config_fields(kind, &mut update, raw_request.as_ref())
+        {
+            return Some(error);
+        }
         let update_pedantic = update
             .get("pedantic")
             .and_then(Value::as_bool)
@@ -14210,12 +14310,33 @@ fn handle_js_api(
             .jetstream_max_duplicate_window
             .as_nanos()
             .min(u128::from(u64::MAX)) as u64;
-        if update.get("name").and_then(Value::as_str) != Some(name) {
+        let request_name = update
+            .get("name")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned();
+        if !js_is_valid_asset_name(&request_name) {
             return Some(js_error(
                 kind,
                 500,
                 10052,
-                "stream name is required and can not contain '.', '*', '>', '\\\\', '/'",
+                "stream name is required and can not contain '.', '*', '>', '\\', '/'",
+            ));
+        }
+        if request_name.len() > 255 {
+            return Some(js_error(
+                kind,
+                500,
+                10052,
+                "stream name is too long, maximum allowed is 255",
+            ));
+        }
+        if request_name != name {
+            return Some(js_error(
+                kind,
+                400,
+                10056,
+                "stream name in subject does not match request",
             ));
         }
         let Some(stream) = state.js_streams.get_mut(name) else {

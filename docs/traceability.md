@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.574.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.575.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1051,6 +1051,14 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 
 
 
+### S212
+
+- 上游：STREAM.UPDATE 与 CREATE 共用 `StreamConfigRequest` 解码。`unmarshalRequest` 使用 `DisallowUnknownFields`，strict 下顶层/嵌套未知字段 400/10025；顶层 array/string/number/bool 10025 server.StreamConfigRequest，null 为零请求后 name 校验 500/10052，语法错误带 offset/unexpected EOF。Go 标量/枚举/容器/嵌套类型错误按原文案（name string、max_msgs int64、max_consumers number 1.5 int、allow_msg_ttl bool、subjects []string、retention/storage can not unmarshal、metadata map[string]string、consumer_limits server.StreamConsumerLimits、placement.preferred string、republish.headers_only bool、strict consumer_limits.bogus unknown field）。null 标量零值（max_msgs null→-1），discard 小写，persist_mode default/空省略。name 类型 10025、缺失/非法 500/10052、合法不匹配 400/10056、>255 500/10052。
+- Rust：泛化 `js_decode_stream_config_request_for_kind(kind,payload,strict)`；UPDATE 用 stream_update_response，CREATE 包装不变。strict 调 `js_stream_create_unknown_field`，非 strict 过滤顶层未知键；先校验 name/pedantic 类型，再复用 `js_validate_stream_create_config_fields` 的标量/枚举/metadata/limits/placement/transform/republish/mirror/sources 校验与 null/discard/persist 归一化；随后 name 资产名/255/subject 匹配（500/10052、500/10052、400/10056）并修正 required 文案反斜杠。
+- 图与说明：[S212-jetstream-stream-update-request-decode.md](scenarios/S212-jetstream-stream-update-request-decode.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
+- 验证：1 event 与官方一致（S212A 22 个 UPDATE 探针与 final INFO）；修复前 23 个差异（22 探针 + final_info），用 v0.574.0 源码重跑重现同样 23 个差异；58 项 stream_（含 S155–S170、S201–S211）与 clippy 通过；lib 80、WebSocket 178→179、总 621、ref 455/1101（official 452 + raw3）、212 场景/1060 图。
+- 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.575.0`（4,753,408 字节）；证据 `artifacts/verification/v0.575.0/native-windows/`。
+- 明确差异：仅单机 memory stream 配置 API、默认 strict、无消息/消费者/file/重启；未覆盖非 strict 嵌套 fallback、重复键/大小写字段名、多错误首错顺序、名称 >255 新文案、JSON 数字字面量细节、typed async-nats/file/cluster/leaf/gateway；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ### S211
 
 - 上游：`StreamConfig.FirstSeq uint64 json:"first_seq,omitempty"`。memStore/fileStore 新建空 store 时若 `FirstSeq>0` 执行 `purge(FirstSeq)`，得到 first=N、last=N-1、msgs=0，下一发布 `LastSeq+1=N`；FirstSeq=0 时 config 省略、正常从 1 开始。mirror N>0 → 400/10143（S170 已覆盖）。UPDATE 只更新 cfg，不把新 FirstSeq 应用到既有 store；省略/显式 0 后响应 config 省略，state 与后续发布序号保持不变；显式 N 只改 config。候选 Create 固定 0/0/1，显式 0 保留 config，UPDATE 保留旧 first_seq。
@@ -3907,4 +3915,4 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S76 图表补充（v0.441.0 no_fast_producer_stall）**：新增 [S76 no_fast_producer_stall](scenarios/S76-no-fast-producer-stall.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 75→76、图 375→380；真实新增 websocket 集成 1、lib 单测 1。
 - **S77 图表补充（v0.442.0 Stale Connection 统计）**：新增 [S77 Stale Connection 统计](scenarios/S77-stale-connection-stats.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 76→77、图 380→385；真实新增 websocket 集成 1。
 - **S78 图表补充（v0.443.0 默认等待模式的队列组 stall）**：新增 [S78 默认等待模式的队列组 stall 规划](scenarios/S78-queue-group-stall-planning.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 77→78、图 385→390；真实新增 websocket 集成 1。
-- **当前验证基线**：`nats-rs 0.574.0`；Rust 总 **620 passed / 0 failed**；参考差分 **454 passed / 0 failed，1100 normalized events**（raw3 + official async-nats 451，S40–S325、S47–S211）；211 场景 / 1055 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 53173375726 与标签 `v0.574.0` run 53173383593 均成功（原生 Windows runner，无 WSL/Kiri）；
+- **当前验证基线**：`nats-rs 0.575.0`；Rust 总 **621 passed / 0 failed**；参考差分 **455 passed / 0 failed，1101 normalized events**（raw3 + official async-nats 452，S40–S325、S47–S212）；212 场景 / 1060 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 53173375726 与标签 `v0.574.0` run 53173383593 均成功（原生 Windows runner，无 WSL/Kiri）；
