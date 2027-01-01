@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.581.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.582.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1051,6 +1051,14 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 
 
 
+### S219
+
+- 上游：`updateWithAdvisory` 在 `configUpdateCheck` 与 consumer limits 检查后、应用配置前调用 `jsa.subjectsOverlap(cfg.Subjects, mset)`，遍历同账户其他流（排除自身）对 subjects 两两 `SubjectsCollide`，重叠返回 400/10065 `subjects overlap with an existing stream`；移除 mirror 提升同样检查。候选此前只在 CREATE 检查，UPDATE 可写入重叠 subjects，mirror 提升也可绕过。
+- Rust：新增 `js_stream_subjects_overlap_existing(subjects, streams, exclude)`；CREATE 调 `exclude=None`，UPDATE 在 S218 共享跨流校验通过后用最终 config 的 subjects 调 helper 并 `exclude=Some(name)`，重叠返回 `stream_update_response` 400/10065 且不提交；通过后写入 subjects/config。
+- 图与说明：[S219-jetstream-stream-update-subject-overlap.md](scenarios/S219-jetstream-stream-update-subject-overlap.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
+- 验证：1 event 与官方一致（17 个事件键：精确/子集 subjects 重叠拒绝与 INFO、自身排除控制、mirror 移除提升重叠拒绝与合法提升控制）；修复前 6 个差异（b_info_after_exact、b_info_after_subset、b_update_overlap_exact、b_update_overlap_subset、mirror_info_after_rejected、mirror_promote_overlap），用 v0.581.0 源码重跑重现同样 6 个差异；65 项 stream_（含 S155–S170、S201–S218）与 clippy 通过；lib 80、WebSocket 185→186、总 628、ref 462/1108（official 459 + raw3）、219 场景/1095 图。
+- 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.582.0`（4,773,888 字节）；证据 `artifacts/verification/v0.582.0/native-windows/`。
+- 明确差异：仅单机/单账户 `$G`/memory 配置 API/默认 strict；仅验证同账户其他流 subjects 精确/子集重叠、自身排除与 mirror 移除提升配置；跨账户/cluster subjectsOverlap、运行期 mirror consumer 取消/实际镜像复制、sources/file/cluster/leaf/gateway、typed async-nats、消息发布/复制/消费者/重启未覆盖；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ### S218
 
 - 上游：`jsStreamUpdateRequest` 先 `checkStreamCfg`，`configUpdateCheckLocked` 再 `checkStreamCfgLocked`，UPDATE 同样执行 mirror/source `max_msg_size`、external delivery/api 前缀与 source/mirror 环检查；错误类型为 `stream_update_response`，失败在保存前返回。候选仅 CREATE 调用共享跨流校验，S217 仅补 `mirror_direct`，UPDATE 可降限值、加入非法/重叠前缀、闭合 source 环并部分修改配置。
@@ -3970,4 +3978,4 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S76 图表补充（v0.441.0 no_fast_producer_stall）**：新增 [S76 no_fast_producer_stall](scenarios/S76-no-fast-producer-stall.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 75→76、图 375→380；真实新增 websocket 集成 1、lib 单测 1。
 - **S77 图表补充（v0.442.0 Stale Connection 统计）**：新增 [S77 Stale Connection 统计](scenarios/S77-stale-connection-stats.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 76→77、图 380→385；真实新增 websocket 集成 1。
 - **S78 图表补充（v0.443.0 默认等待模式的队列组 stall）**：新增 [S78 默认等待模式的队列组 stall 规划](scenarios/S78-queue-group-stall-planning.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 77→78、图 385→390；真实新增 websocket 集成 1。
-- **当前验证基线**：`nats-rs 0.581.0`；Rust 总 **627 passed / 0 failed**；参考差分 **461 passed / 0 failed，1107 normalized events**（raw3 + official async-nats 458，S40–S325、S47–S218）；218 场景 / 1090 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 53211751918 与标签 `v0.581.0` run 53211759178 均成功（原生 Windows runner，无 WSL/Kiri）；
+- **当前验证基线**：`nats-rs 0.582.0`；Rust 总 **628 passed / 0 failed**；参考差分 **462 passed / 0 failed，1108 normalized events**（raw3 + official async-nats 459，S40–S325、S47–S219）；219 场景 / 1095 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。

@@ -46113,6 +46113,267 @@ async fn stream_update_cross_stream_validation_matches_reference_nats_server() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+async fn s219_update_subject_overlap_scenario(tcp_port: u16, _monitor_port: u16) -> Vec<Value> {
+    let client = async_nats::ConnectOptions::new()
+        .name("s219-stream-update-subject-overlap")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S219 client connects");
+    let mut event = serde_json::Map::new();
+    event.insert(
+        "a_create".to_owned(),
+        s218_stream_request(
+            &client,
+            "$JS.API.STREAM.CREATE.S219A",
+            r#"{"name":"S219A","subjects":["s219a.>"],"storage":"memory"}"#,
+        )
+        .await,
+    );
+    event.insert(
+        "b_create".to_owned(),
+        s218_stream_request(
+            &client,
+            "$JS.API.STREAM.CREATE.S219B",
+            r#"{"name":"S219B","subjects":["s219b.>"],"storage":"memory"}"#,
+        )
+        .await,
+    );
+    event.insert(
+        "b_info_before".to_owned(),
+        s218_stream_info(&client, "S219B").await,
+    );
+
+    // An UPDATE must not take another stream's subjects.
+    event.insert(
+        "b_update_overlap_exact".to_owned(),
+        s218_stream_request(
+            &client,
+            "$JS.API.STREAM.UPDATE.S219B",
+            r#"{"name":"S219B","subjects":["s219a.>"],"storage":"memory"}"#,
+        )
+        .await,
+    );
+    event.insert(
+        "b_info_after_exact".to_owned(),
+        s218_stream_info(&client, "S219B").await,
+    );
+    event.insert(
+        "a_info_after_exact".to_owned(),
+        s218_stream_info(&client, "S219A").await,
+    );
+    event.insert(
+        "b_update_overlap_subset".to_owned(),
+        s218_stream_request(
+            &client,
+            "$JS.API.STREAM.UPDATE.S219B",
+            r#"{"name":"S219B","subjects":["s219b.>","s219a.x"],"storage":"memory"}"#,
+        )
+        .await,
+    );
+    event.insert(
+        "b_info_after_subset".to_owned(),
+        s218_stream_info(&client, "S219B").await,
+    );
+
+    // Updating a stream to its own current subjects must ignore the stream itself.
+    event.insert(
+        "b_update_self_allowed".to_owned(),
+        s218_stream_request(
+            &client,
+            "$JS.API.STREAM.UPDATE.S219B",
+            r#"{"name":"S219B","subjects":["s219b.>"],"storage":"memory"}"#,
+        )
+        .await,
+    );
+    event.insert(
+        "b_info_after_allowed".to_owned(),
+        s218_stream_info(&client, "S219B").await,
+    );
+
+    // Removing a mirror promotes the stream; the new subjects must also be checked.
+    event.insert(
+        "mirror_origin_create".to_owned(),
+        s218_stream_request(
+            &client,
+            "$JS.API.STREAM.CREATE.S219O",
+            r#"{"name":"S219O","subjects":["s219o.>"],"storage":"memory"}"#,
+        )
+        .await,
+    );
+    event.insert(
+        "mirror_create".to_owned(),
+        s218_stream_request(
+            &client,
+            "$JS.API.STREAM.CREATE.S219M",
+            r#"{"name":"S219M","storage":"memory","mirror":{"name":"S219O"}}"#,
+        )
+        .await,
+    );
+    event.insert(
+        "mirror_info_before".to_owned(),
+        s218_stream_info(&client, "S219M").await,
+    );
+    event.insert(
+        "mirror_promote_overlap".to_owned(),
+        s218_stream_request(
+            &client,
+            "$JS.API.STREAM.UPDATE.S219M",
+            r#"{"name":"S219M","subjects":["s219a.>"],"storage":"memory"}"#,
+        )
+        .await,
+    );
+    event.insert(
+        "mirror_info_after_rejected".to_owned(),
+        s218_stream_info(&client, "S219M").await,
+    );
+    event.insert(
+        "mirror_promote_allowed".to_owned(),
+        s218_stream_request(
+            &client,
+            "$JS.API.STREAM.UPDATE.S219M",
+            r#"{"name":"S219M","subjects":["s219m.>"],"storage":"memory"}"#,
+        )
+        .await,
+    );
+    event.insert(
+        "mirror_info_after_promotion".to_owned(),
+        s218_stream_info(&client, "S219M").await,
+    );
+
+    vec![Value::Object(event)]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stream_update_subject_overlap_matches_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!(
+            "js-stream-update-subject-overlap-{}",
+            std::process::id()
+        ));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S219 stream update subject overlap server");
+    let candidate_events = s219_update_subject_overlap_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    assert_eq!(candidate_events.len(), 1, "S219 event count");
+    for key in [
+        "a_create",
+        "b_create",
+        "b_update_self_allowed",
+        "mirror_origin_create",
+        "mirror_create",
+        "mirror_promote_allowed",
+    ] {
+        assert!(
+            candidate_events[0][key]["error_code"].is_null(),
+            "candidate S219 setup/control {key} should succeed: {}",
+            candidate_events[0][key]
+        );
+    }
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S219");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s219_update_subject_overlap_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        for key in [
+            "a_create",
+            "b_create",
+            "b_update_self_allowed",
+            "mirror_origin_create",
+            "mirror_create",
+            "mirror_promote_allowed",
+        ] {
+            assert!(
+                reference_events[0][key]["error_code"].is_null(),
+                "reference S219 setup/control {key} should succeed: {}",
+                reference_events[0][key]
+            );
+        }
+        if let (Some(candidate_event), Some(reference_event)) = (
+            candidate_events.first().and_then(Value::as_object),
+            reference_events.first().and_then(Value::as_object),
+        ) {
+            for (key, candidate_value) in candidate_event {
+                let reference_value = reference_event.get(key);
+                if Some(candidate_value) != reference_value {
+                    eprintln!(
+                        "S219 DIFF {key}: reference={}",
+                        reference_value.unwrap_or(&Value::Null)
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate STREAM.UPDATE subject overlap validation differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S219 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s185_next_push(subscriber: &mut async_nats::Subscriber, wait: Duration) -> Value {
     match tokio::time::timeout(wait, subscriber.next()).await {
         Ok(Some(message)) => json!({

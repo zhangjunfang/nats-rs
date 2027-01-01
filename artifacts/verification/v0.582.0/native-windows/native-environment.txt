@@ -1,0 +1,19 @@
+native Windows; no WSL/Kiri
+date: 2027-01-02 Asia/Shanghai
+rustc: rustc 1.101.0 (4fe83d837 2026-12-22)
+cargo: cargo 1.101.0 (6b5fa4792 2026-12-16)
+official reference: nats-server v2.15.4 Windows exe SHA256 11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29
+candidate: nats-rs v0.582.0 (protocol target 2.15.4)
+official async-nats client: 0.53.0
+clean runtime TEMP/TMP: F:\DSH-code\.tmp\native-s235-runtime
+test command: NATS_RS_REFERENCE_BIN=... NATS_RS_CANDIDATE_BIN=F:\DSH-code\nats-rs\target\debug\nats-rs.exe cargo test --all-targets --locked -- --test-threads=2
+Rust total: 628 passed / 0 failed (lib80 auth6 core15 governance8 jetstream20 monitoring17 nkey5 ref288 tls3 websocket186 main0)
+reference differential: 462 passed / 0 failed, 1108 normalized events (official async-nats 459 + raw3)
+v0.582.0 scope: S219 STREAM.UPDATE subjects overlap check against existing streams, excluding the current stream.
+S219 upstream basis: updateWithAdvisory calls configUpdateCheck, then checks changed consumer limits, then calls jsa.subjectsOverlap(cfg.Subjects, mset) before mset.mu.Lock applies subscriptions and configuration. subjectsOverlap iterates the account's streams, skips the current stream when self is non-nil, reads each other stream's cfg.Subjects, and returns true when SubjectsCollide(tsubj, subj) matches. A true result returns NewJSStreamSubjectOverlapError: 400/10065 subjects overlap with an existing stream. Removing the mirror (ocfg.Mirror != nil and cfg.Mirror == nil) promotes the stream, and the promoted stream's new subjects still go through subjectsOverlap. Updating a stream to its own current subjects must not conflict with itself.
+S219 implementation: add js_stream_subjects_overlap_existing(subjects, streams, exclude). STREAM.CREATE now calls it with exclude=None, preserving the existing 400/10065 check. UPDATE calls the shared stream cross-stream validator first (S218), then invokes the subject overlap helper with the final config subjects and exclude Some(name) before reacquiring the mutable stream. An overlap returns a stream_update_response error 400/10065 with the upstream description and does not commit subjects or config. On success the final subjects/config are written. S218 cross-stream validation, S217 mirror_direct normalization and other UPDATE defaulting/immutability checks remain unchanged.
+S219 test: official async-nats differential stream_update_subject_overlap_matches_reference_nats_server, one normalized event with 17 keys. S219A (s219a.>) and S219B (s219b.>) are created. UPDATE S219B to subjects [s219a.>] returns 400/10065; INFO B stays s219b.> and INFO A is unchanged. UPDATE S219B to [s219b.>, s219a.x] returns 400/10065 and INFO B stays unchanged. UPDATE S219B to its own current [s219b.>] succeeds. S219O (s219o.>) and S219M (mirror S219O) are created. UPDATE S219M removing the mirror and setting [s219a.>] returns 400/10065 while INFO M remains a mirror with no subjects. UPDATE S219M removing the mirror and setting [s219m.>] succeeds and INFO M shows no mirror with subjects [s219m.>].
+S219 sensitivity: before the fix 6 event keys differ: b_info_after_exact, b_info_after_subset, b_update_overlap_exact, b_update_overlap_subset, mirror_info_after_rejected, mirror_promote_overlap. The valid controls b_update_self_allowed and mirror_promote_allowed already matched. Rerunning against the v0.581.0 HEAD source reproduces the same 6 differences. Restored source passes S219, all 65 stream_ websocket tests (including S155-S170 and S201-S218) and clippy.
+local checks: cargo fmt --all --check passed; cargo clippy --all-targets --locked -- -D warnings passed; cargo build --release --locked passed; release binary nats-rs 0.582.0 size 4773888 bytes
+scenario documents: 219 scenarios / 1095 Mermaid diagrams (each 5 diagrams, 2 sequenceDiagram).
+hosted CI: pending

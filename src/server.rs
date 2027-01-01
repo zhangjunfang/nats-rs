@@ -7110,6 +7110,21 @@ fn js_stream_graph_node(subjects: &[String], config: &Value) -> JsStreamGraphNod
     (name, subjects.to_vec(), mirror, sources)
 }
 
+fn js_stream_subjects_overlap_existing(
+    subjects: &[String],
+    streams: &HashMap<String, JsStream>,
+    exclude: Option<&str>,
+) -> bool {
+    streams.iter().any(|(name, stream)| {
+        exclude != Some(name.as_str())
+            && stream.subjects.iter().any(|existing| {
+                subjects
+                    .iter()
+                    .any(|subject| js_subjects_collide(subject, existing))
+            })
+    })
+}
+
 fn js_validate_stream_cross_stream(
     kind: &str,
     config: &mut Value,
@@ -14138,13 +14153,8 @@ fn handle_js_api(
                 "stream name already in use",
             ));
         }
-        let overlaps_existing = state.js_streams.values().any(|stream| {
-            stream.subjects.iter().any(|existing| {
-                subjects
-                    .iter()
-                    .any(|subject| js_subjects_collide(subject, existing))
-            })
-        });
+        let overlaps_existing =
+            js_stream_subjects_overlap_existing(&subjects, &state.js_streams, None);
         if overlaps_existing {
             return Some(js_error(
                 "stream_create_response",
@@ -15348,6 +15358,18 @@ fn handle_js_api(
         let Value::Object(config) = cross_stream_config else {
             unreachable!("stream cross-stream validation preserves the config object");
         };
+        if js_stream_subjects_overlap_existing(
+            &cross_stream_subjects,
+            &state.js_streams,
+            Some(name),
+        ) {
+            return Some(js_error(
+                kind,
+                400,
+                10065,
+                "subjects overlap with an existing stream",
+            ));
+        }
         let Some(stream) = state.js_streams.get_mut(name) else {
             unreachable!("stream remains present while update is validated");
         };
