@@ -16,4 +16,4 @@ S212 test: official async-nats differential stream_update_request_decode_types_m
 S212 sensitivity: before the fix 23 event keys differ (all 22 UPDATE probes plus final_info). Rerunning against the v0.574.0 HEAD source reproduces the same 23 differences. Restored source passes S212, all 58 stream_ websocket tests (including S155-S170 and S201-S211) and clippy. The u22 diagnostic also exposed and fixed the UPDATE required-name message having two literal backslashes where upstream has one.
 local checks: cargo fmt --all --check passed; cargo clippy --all-targets --locked -- -D warnings passed; cargo build --release --locked passed; release binary nats-rs 0.575.0 size 4753408 bytes
 scenario documents: 212 scenarios / 1060 Mermaid diagrams (each 5 diagrams, 2 sequenceDiagram).
-hosted CI: pending
+hosted CI: main run 53179779590 and tag v0.575.0 run 53179786854 both success; native Windows runner, no WSL/Kiri

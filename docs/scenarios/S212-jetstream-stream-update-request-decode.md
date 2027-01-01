@@ -169,6 +169,6 @@ sequenceDiagram
 - **验证目标**：官方 async-nats 0.53.0；参考 nats-server v2.15.4 Windows exe；候选 nats-rs v0.575.0。
 - **覆盖**：S212A 的 22 个 UPDATE 探针（未知字段、name、pedantic、标量/枚举/嵌套类型、null、discard/persist 归一化、语法/顶层 non-object/null）与最终 INFO。
 - **未覆盖**：见上方边界；尤其不宣称非 strict 嵌套未知键 fallback、重复键/大小写字段名、多错误首错顺序、typed async-nats 完整路径或 file/cluster 已完成。
-- **托管CI核验**：待补（提交后回填 run ID）。
+- **托管CI核验**：v0.575.0 原生 Windows `main` run 53179779590、标签 `v0.575.0` run 53179786854 均 completed successfully（未使用 WSL/Kiri）。
 
 - **结论**：STREAM.UPDATE 现与 CREATE 共用请求解码语义；严格未知字段、顶层类型、name 类型/匹配、标量/枚举/嵌套类型与 null/枚举归一化与上游一致；修复前 23 个差异，回退 v0.574.0 源码可重现；该增量不代表完整 nats-server v2.15.4 1:1 或 1.0。

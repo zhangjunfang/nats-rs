@@ -1058,6 +1058,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - 图与说明：[S212-jetstream-stream-update-request-decode.md](scenarios/S212-jetstream-stream-update-request-decode.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
 - 验证：1 event 与官方一致（S212A 22 个 UPDATE 探针与 final INFO）；修复前 23 个差异（22 探针 + final_info），用 v0.574.0 源码重跑重现同样 23 个差异；58 项 stream_（含 S155–S170、S201–S211）与 clippy 通过；lib 80、WebSocket 178→179、总 621、ref 455/1101（official 452 + raw3）、212 场景/1060 图。
 - 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.575.0`（4,753,408 字节）；证据 `artifacts/verification/v0.575.0/native-windows/`。
+- **托管CI**：`main` run 53179779590、标签 `v0.575.0` run 53179786854 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
 - 明确差异：仅单机 memory stream 配置 API、默认 strict、无消息/消费者/file/重启；未覆盖非 strict 嵌套 fallback、重复键/大小写字段名、多错误首错顺序、名称 >255 新文案、JSON 数字字面量细节、typed async-nats/file/cluster/leaf/gateway；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ### S211
 
@@ -3915,4 +3916,4 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S76 图表补充（v0.441.0 no_fast_producer_stall）**：新增 [S76 no_fast_producer_stall](scenarios/S76-no-fast-producer-stall.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 75→76、图 375→380；真实新增 websocket 集成 1、lib 单测 1。
 - **S77 图表补充（v0.442.0 Stale Connection 统计）**：新增 [S77 Stale Connection 统计](scenarios/S77-stale-connection-stats.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 76→77、图 380→385；真实新增 websocket 集成 1。
 - **S78 图表补充（v0.443.0 默认等待模式的队列组 stall）**：新增 [S78 默认等待模式的队列组 stall 规划](scenarios/S78-queue-group-stall-planning.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 77→78、图 385→390；真实新增 websocket 集成 1。
-- **当前验证基线**：`nats-rs 0.575.0`；Rust 总 **621 passed / 0 failed**；参考差分 **455 passed / 0 failed，1101 normalized events**（raw3 + official async-nats 452，S40–S325、S47–S212）；212 场景 / 1060 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 53173375726 与标签 `v0.574.0` run 53173383593 均成功（原生 Windows runner，无 WSL/Kiri）；
+- **当前验证基线**：`nats-rs 0.575.0`；Rust 总 **621 passed / 0 failed**；参考差分 **455 passed / 0 failed，1101 normalized events**（raw3 + official async-nats 452，S40–S325、S47–S212）；212 场景 / 1060 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 53179779590 与标签 `v0.575.0` run 53179786854 均成功（原生 Windows runner，无 WSL/Kiri）；

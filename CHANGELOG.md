@@ -9,6 +9,7 @@
 - **计数与构建**：Rust **621 passed / 0 failed**；参考差分 **455 passed / 0 failed，1101 normalized events**（official async-nats 452 + raw3）；212 场景 / 1060 图；原生 Windows（无 WSL/Kiri）fmt/clippy/release 通过，release 二进制 `nats-rs 0.575.0`（4,753,408 字节）；证据 `artifacts/verification/v0.575.0/native-windows/`。
 - **边界**：仅单机、单账户 `$G`、memory stream 配置 API、默认 strict；未验证非 strict 嵌套未知键 fallback、重复键/大小写字段名、多错误首错顺序、名称 >255 新文案、JSON 数字字面量细节、typed async-nats 完整 StreamConfig 路径、file/cluster/leaf/gateway；无消息发布/交付、消费者、重启恢复；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**。
 
+- **托管CI核验**：v0.575.0 原生 Windows `main` run 53179779590、标签 `v0.575.0` run 53179786854 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S212 与全部 621 项测试。
 ## [0.574.0] - 2027-01-02
 
 - **JetStream STREAM.CREATE first_seq 初始序列与 UPDATE 配置归一化（S211）**：上游 `StreamConfig.FirstSeq uint64 json:"first_seq,omitempty"` 在 CREATE 时对空 store 执行 `first_seq=N>0` 的 purge 初始化，得到 `first_seq=N`、`last_seq=N-1`、`next_seq=N`，首条发布从 N 开始；显式/缺省 0 时 config 省略该键且正常从 1 开始；mirror N>0 的 400/10143 由 S170 保留。UPDATE 只替换配置，不把新 FirstSeq 应用到已有 store：省略/显式 0 后响应 config 省略但 state 与后续发布序号不变；显式 N 仅把 config 改为 N。候选 Create 固定 state 0/0/1，显式 0 保留 config，UPDATE 保留旧 first_seq。修复：`js_parse_create` 返回前移除 null/0 first_seq；STREAM.CREATE handler 读取最终 N>0 设置 `JsStream.first_seq=N`、`last_seq=N-1`、`next_seq=N`，否则 0/0/1（memory/file 共用，file 快照沿用这些字段）；UPDATE 将 first_seq 纳入省略时清除的旧可选字段并在合并后移除 null/0，非零只写 config、不重置 state。
