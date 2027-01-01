@@ -1,8 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-30（Asia/Shanghai）
-评估基线：`nats-rs v0.560.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.561.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.561.0 状态更新：JetStream Stream mirror/sources opt_start_time 的 RFC3339Nano 规范化（S198）
+
+- **缺口与实现**：`StreamSource.OptStartTime` 为 `*time.Time`，Go 按 RFC3339Nano 输出：去小数秒尾随零、零偏移写 `Z`、保留非零偏移。候选此前原样存储字符串，导致 STREAM.INFO 的 mirror/sources 时间与参考不同。修复：`js_parse_create` 解码后调用 `js_normalize_stream_source_times`，对 `config.mirror` 及 `config.sources` 每项应用 `js_canonicalize_stream_source_time`，保留偏移重新格式化；不改变时间点、校验顺序或运行期逻辑。
+- **验证**：新增 websocket 官方差分 `stream_source_time_canonicalization_matches_reference_nats_server`（S198）：A mirror `.123000000Z` → `.123Z`；B mirror `+00:00` → `Z`；C mirror `.120000000+08:00` → `.12+08:00`；D sources `.123000000Z` → `.123Z`；E sources `.120000000+08:00` → `.12+08:00`；STREAM.INFO 比较完整 mirror/sources 对象。1 normalized event 与参考 nats-server v2.15.4 一致；修复前 5 个 INFO 事件差异（A–E），禁用规范化调用重现同样 5 个差异；3 项既有 mirror/source 回归通过。
+- **边界**：仅单机、单账户 `$G`、memory stream、无消息交付的 mirror/sources 创建与 STREAM.INFO；未验证 STREAM.UPDATE 时间路径、mirror/source 运行期投递语义、年 0/负年份、偏移秒、超过纳秒精度、重启/file/limits/集群复制、typed async-nats 完整 StreamConfig 路径；其他 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.561.0`（4,724,736 字节）。
 
 ## v0.560.0 状态更新：JetStream 消费者 opt_start_time 的 RFC3339Nano 规范化（S197）
 

@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.561.0] - 2027-01-01
+
+- **JetStream Stream mirror/sources opt_start_time 的 RFC3339Nano 规范化（S198）**：`StreamSource.OptStartTime` 为 `*time.Time`，Go 按 RFC3339Nano 输出：小数秒尾随零移除、零偏移写 `Z`、非零偏移保留。候选此前原样存储字符串，导致 STREAM.INFO 的 mirror/sources 时间文本与参考不同。修复：新增 `js_canonicalize_stream_source_time`/`js_normalize_stream_source_times`，在 `js_parse_create` 解码后对 `config.mirror` 与 `config.sources` 每项保留偏移重新格式化；不改变时间点、校验顺序或运行期逻辑。
+- **验证**：新增 websocket 官方差分 `stream_source_time_canonicalization_matches_reference_nats_server`（S198A/B/C mirror：`.123000000Z` → `.123Z`、`+00:00` → `Z`、`.120000000+08:00` → `.12+08:00`；S198D/E sources：`.123000000Z` → `.123Z`、`.120000000+08:00` → `.12+08:00`；STREAM.INFO 比较完整 mirror/sources 对象）；1 normalized event 与官方 nats-server v2.15.4 一致；修复前 5 个 INFO 事件差异，禁用规范化调用重现同样 5 个差异；3 项既有 mirror/source 回归通过。
+- **本机构建**：原生 Windows（无 WSL/Kiri）fmt/clippy/release 通过，release 二进制 `nats-rs 0.561.0`（4,724,736 字节）；干净全量证据 `artifacts/verification/v0.561.0/native-windows/`。
+- **边界**：仅单机、memory stream、无消息交付的 mirror/sources 创建与 INFO；未验证 STREAM.UPDATE 时间路径、mirror/source 运行期投递、年 0/负年份、偏移秒、超纳秒、重启/file/limits/集群/typed async-nats 完整路径；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.560.0] - 2027-01-01
 
 - **JetStream 消费者 opt_start_time 的 RFC3339Nano 规范化（S197）**：Go 将 `opt_start_time` 解码为 `time.Time` 后按 RFC3339Nano 编码：小数秒尾随零移除、零偏移写 `Z`、非零偏移保留；候选此前原样存储字符串。消费者解析移除 null 后解析 `opt_start_time`，保留偏移重新格式化写回；`pause_until` 继续使用 S196 的 UTC 转换；不改变时间点、起始序列或 metadata。

@@ -4431,6 +4431,35 @@ fn js_set_header(headers: Option<&[u8]>, key: &str, value: &str) -> Vec<u8> {
     output
 }
 
+fn js_canonicalize_stream_source_time(source: &mut serde_json::Map<String, Value>) {
+    let opt_start_time = source
+        .get("opt_start_time")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    if let Some(opt_start_time) = opt_start_time
+        && let Ok(deadline) = time::OffsetDateTime::parse(
+            &opt_start_time,
+            &time::format_description::well_known::Rfc3339,
+        )
+        && let Ok(canonical) = deadline.format(&time::format_description::well_known::Rfc3339)
+    {
+        source.insert("opt_start_time".into(), Value::String(canonical));
+    }
+}
+
+fn js_normalize_stream_source_times(config: &mut serde_json::Map<String, Value>) {
+    if let Some(mirror) = config.get_mut("mirror").and_then(Value::as_object_mut) {
+        js_canonicalize_stream_source_time(mirror);
+    }
+    if let Some(sources) = config.get_mut("sources").and_then(Value::as_array_mut) {
+        for source in sources {
+            if let Some(source) = source.as_object_mut() {
+                js_canonicalize_stream_source_time(source);
+            }
+        }
+    }
+}
+
 fn js_required_api_level(config: &serde_json::Map<String, Value>) -> &'static str {
     let enabled = |key: &str| config.get(key).and_then(Value::as_bool).unwrap_or(false);
     if enabled("allow_batched") {
@@ -7047,6 +7076,7 @@ fn js_parse_create(
     let Value::Object(mut config) = request else {
         unreachable!("stream request decoding always yields an object");
     };
+    js_normalize_stream_source_times(&mut config);
     let raw_request = serde_json::from_slice::<JsOrderedJsonObject>(payload).ok();
     if strict {
         if let Some(field) = js_stream_create_unknown_field(payload) {
