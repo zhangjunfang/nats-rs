@@ -14112,10 +14112,56 @@ fn handle_js_api(
         if !update_has_sources_key {
             config.remove("sources");
         }
+        for field in [
+            "description",
+            "metadata",
+            "subject_transform",
+            "republish",
+            "placement",
+            "no_ack",
+            "discard_new_per_subject",
+            "allow_atomic",
+            "allow_batched",
+            "subject_delete_marker_ttl",
+        ] {
+            config.remove(field);
+        }
         for (key, value) in update {
             if key != "name" {
                 config.insert(key, value);
             }
+        }
+        if config
+            .get("description")
+            .and_then(Value::as_str)
+            .is_none_or(str::is_empty)
+        {
+            config.remove("description");
+        }
+        for field in ["subject_transform", "republish", "placement"] {
+            if config.get(field).is_none_or(Value::is_null) {
+                config.remove(field);
+            }
+        }
+        for field in [
+            "no_ack",
+            "discard_new_per_subject",
+            "allow_atomic",
+            "allow_batched",
+        ] {
+            if config.get(field).and_then(Value::as_bool) != Some(true) {
+                config.remove(field);
+            }
+        }
+        if config
+            .get("subject_delete_marker_ttl")
+            .is_none_or(Value::is_null)
+            || config
+                .get("subject_delete_marker_ttl")
+                .and_then(Value::as_u64)
+                == Some(0)
+        {
+            config.remove("subject_delete_marker_ttl");
         }
         if config.get("mirror").is_some_and(Value::is_null) {
             config.remove("mirror");

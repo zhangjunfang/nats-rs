@@ -1,0 +1,17 @@
+native Windows; no WSL/Kiri
+date: 2027-01-01 Asia/Shanghai
+rustc: rustc 1.101.0 (4fe83d837 2026-12-22)
+cargo: cargo 1.101.0 (6b5fa4792 2026-12-16)
+official reference: nats-server v2.15.4 Windows exe SHA256 11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29
+candidate: nats-rs v0.567.0 (protocol target 2.15.4)
+official async-nats client: 0.53.0
+clean runtime TEMP/TMP: F:\DSH-code\.tmp\native-s219-runtime
+test command: NATS_RS_REFERENCE_BIN=... NATS_RS_CANDIDATE_BIN=F:\DSH-code\nats-rs\target\debug\nats-rs.exe cargo test --all-targets --locked -- --test-threads=2
+Rust total: 613 passed / 0 failed (lib80 auth6 core15 governance8 jetstream20 monitoring17 nkey5 ref288 tls3 websocket171 main0)
+reference differential: 447 passed / 0 failed, 1093 normalized events (official async-nats 444 + raw3)
+v0.567.0 scope: S204 stream update omitted optional/container fields.
+S204: STREAM.UPDATE decodes a full StreamConfig, so omitted description, metadata, subject_transform, republish, placement, no_ack, discard_new_per_subject, allow_atomic, allow_batched and subject_delete_marker_ttl are zero values or removed. setStaticStreamMetadata removes dynamic metadata and writes _nats.req.level from the new config; responses add _nats.ver and _nats.level. The candidate merged over the old config and retained the optional fields. Remove those 10 fields from the old config before merging, reinsert request values, then clean empty/null/false/0 values; metadata is rewritten with the three versioning keys.
+S204 test: stream_update_omitted_optional_fields_match_reference_nats_server (official async-nats 0.53.0; raw UPDATE/INFO). S204A creates a memory stream with description, owner/team metadata, no_ack, subject_transform s204a.in.> to s204a.mid.>, republish s204a.mid.> to s204a.out.>, placement tags [s204], discard new, discard_new_per_subject true, max_msgs 10, max_msgs_per_subject 1, allow_atomic, allow_batched, subject_delete_marker_ttl 2s and allow_msg_ttl. The update provides name, subjects, storage, allow_msg_ttl true, discard new, max_msgs 10 and max_msgs_per_subject 1 while omitting the optional fields. Both UPDATE and INFO drop the old optional fields and metadata keeps only _nats.req.level 1, _nats.ver and _nats.level. One normalized event matches; before the fix the UPDATE and INFO events differ; rerunning against the v0.566.0 source reproduced the same two differences. 6 stream_update tests, 3 stream mirror/source regressions, stream_source_time, the 20-test jetstream target and clippy pass.
+scenario documents: 204 scenarios / 1020 Mermaid diagrams (each 5 diagrams, 2 sequenceDiagram).
+local checks: cargo fmt --all --check passed; cargo clippy --all-targets --locked -- -D warnings passed; cargo build --release --locked passed; release binary nats-rs 0.567.0 size 4735488 bytes
+hosted CI: pending

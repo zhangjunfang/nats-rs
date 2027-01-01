@@ -3,6 +3,11 @@
 验证日期：2026-12-30（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.567.0（JetStream STREAM.UPDATE 省略可选与容器配置字段，S204）
+
+- 新增 websocket 官方差分 `stream_update_omitted_optional_fields_match_reference_nats_server`：S204A 创建时携带 description、自定义 metadata、no_ack、subject_transform、republish、placement、discard_new_per_subject、allow_atomic、allow_batched、subject_delete_marker_ttl=2s；UPDATE 省略上述字段（显式 allow_msg_ttl=true、discard=new、max_msgs=10、max_msgs_per_subject=1）→ UPDATE 响应与 INFO 中旧字段清除，metadata 仅保留 `_nats.req.level`=1、`_nats.ver`、`_nats.level`。1 normalized event 与官方 nats-server v2.15.4 一致；修复前 2 个差异，用 v0.566.0 源码重跑重现同样 2 个差异；6 项 stream_update、3 项 mirror/source、S198、jetstream 20 项与 clippy 通过。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.567.0`（4,735,488 字节）；证据目录含 all-rust-tests（613 passed）、fmt、clippy、release-build、native-environment。
+
 ## v0.566.0（JetStream STREAM.UPDATE 省略基础配置默认值与显式零限制，S203）
 
 - 新增 websocket 官方差分 `stream_update_omitted_basic_defaults_match_reference_nats_server`：S203A memory 省略 storage 被 10052 拒绝；S203B memory 显式 storage 后 retention=limits/discard=old/compression=none/max_msgs=-1/allow_direct=false/allow_rollup_hdrs=false/consumer_limits={}；S203C file 省略 storage 成功并重置；S203D 显式 0 限制归一化为 -1/0/2m。UPDATE 与 INFO 的 config/error 投影一致；1 normalized event 与官方 nats-server v2.15.4 一致；修复前 8 个差异，用 v0.565.0 源码重跑重现同样 8 个差异；5 项 stream_update、3 项 mirror/source、S198 与 clippy 通过。

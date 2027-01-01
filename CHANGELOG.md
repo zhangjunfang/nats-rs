@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.567.0] - 2027-01-01
+
+- **JetStream STREAM.UPDATE 省略可选与容器配置字段（S204）**：上游将请求解码为完整 StreamConfig，省略的 description、metadata、subject_transform、republish、placement、no_ack、discard_new_per_subject、allow_atomic、allow_batched、subject_delete_marker_ttl 为零值或被移除；setStaticStreamMetadata 清除动态 metadata 并按新配置写入 _nats.req.level，响应再附加 _nats.ver/_nats.level。候选此前以旧配置为底合并会保留旧值。修复：UPDATE 合并前从旧配置删除这 10 个可选字段再由请求插入；合并后清理 description 空串、transform/republish/placement null、四个布尔非 true、marker TTL 缺失/null/0；metadata 在新配置上重写版本/API level 键；其余字段与校验未改。
+- **验证**：新增 websocket 官方差分 stream_update_omitted_optional_fields_match_reference_nats_server（S204A memory stream 创建携带 description、自定义 metadata、no_ack、subject_transform、republish、placement tags、discard_new_per_subject、allow_atomic、allow_batched、subject_delete_marker_ttl=2s、allow_msg_ttl；UPDATE 省略这些字段但显式保留 allow_msg_ttl/discard/max_msgs/max_msgs_per_subject；UPDATE+INFO）；1 normalized event 与官方一致；修复前 2 个差异，回退 v0.566.0 源码重现同样 2 个差异；6 项 stream_update、3 项 mirror/source、S198、jetstream 20 项与 clippy 通过。
+- **计数与构建**：Rust **613 passed / 0 failed**；参考差分 **447 passed / 0 failed，1093 normalized events**；204 场景 / 1020 图；原生 Windows（无 WSL/Kiri）fmt/clippy/release 通过，release 二进制 nats-rs 0.567.0（4,735,488 字节）；证据 artifacts/verification/v0.567.0/native-windows/。
+- **边界**：仅单机 memory stream 配置 API、无消息/消费者、无 file 数据写入或重启；未覆盖 placement 空对象与 preferred、transform/republish 非法映射、metadata 非字符串、allow_msg_counter/allow_msg_schedules/persist_mode 更新、first_seq、marker TTL 运行期、mirror 流、pedantic 更新、sources 运行期、年0/负年份、偏移秒、超纳秒、集群复制、typed async-nats 完整 StreamConfig 路径；STREAM.UPDATE 其余字段完整替换尚未实现；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；/varz.cpu 仍 0；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
+
 ## [0.566.0] - 2027-01-01
 
 - **JetStream STREAM.UPDATE 省略基础配置默认值与显式零限制（S203）**：上游将请求解码为完整 StreamConfig，checkStreamCfg 将 storage 默认 file、retention 默认 limits、discard 默认 old、compression 默认 none、num_replicas 默认 1，数值限制 0 或小于 -1 归一化为 -1，duplicate_window 0 视同缺省；configUpdateCheckLocked 拒绝 storage 类型变化，因此 memory 流省略 storage 返回 500/10052。候选此前仅在 S202 对齐数值限制，其余基础字段仍从旧配置继承。修复：UPDATE 合并前记录 12 个基础字段是否在请求中且非 null；缺失时写入创建默认值；5 个整数限制零值归一化为 -1；duplicate_window 0 按最终 max_age/mirror/sources 计算默认或移除；显式非零限制与其他字段合并不变。
