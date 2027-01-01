@@ -14479,18 +14479,52 @@ fn handle_js_api(
                 config.insert("allow_rollup_hdrs".to_owned(), serde_json::json!(true));
                 config.insert("deny_purge".to_owned(), serde_json::json!(false));
             }
-        }
-        if config
-            .get("duplicate_window")
-            .and_then(Value::as_u64)
-            .is_some_and(|window| window > 0 && window < 100_000_000)
+        } else if config
+            .get("subject_delete_marker_ttl")
+            .and_then(Value::as_i64)
+            .is_some_and(|ttl| ttl < 0)
         {
             return Some(js_error(
                 kind,
                 500,
                 10052,
-                "duplicates window needs to be >= 100ms",
+                "subject delete marker TTL must not be negative",
             ));
+        }
+        if let Some(max_age) = config.get("max_age").and_then(Value::as_i64) {
+            if max_age < 0 {
+                return Some(js_error(kind, 500, 10052, "max age can not be negative"));
+            }
+            if max_age != 0 && max_age < 100_000_000 {
+                return Some(js_error(kind, 500, 10052, "max age needs to be >= 100ms"));
+            }
+        }
+        if let Some(window) = config.get("duplicate_window").and_then(Value::as_i64) {
+            if window < 0 {
+                return Some(js_error(
+                    kind,
+                    500,
+                    10052,
+                    "duplicates window can not be negative",
+                ));
+            }
+            let max_age = config.get("max_age").and_then(Value::as_i64).unwrap_or(0);
+            if max_age != 0 && window > max_age {
+                return Some(js_error(
+                    kind,
+                    500,
+                    10052,
+                    "duplicates window can not be larger then max age",
+                ));
+            }
+            if window > 0 && window < 100_000_000 {
+                return Some(js_error(
+                    kind,
+                    500,
+                    10052,
+                    "duplicates window needs to be >= 100ms",
+                ));
+            }
         }
         if was_persist_mode != update_persist_mode {
             return Some(js_error(

@@ -3,6 +3,11 @@
 验证日期：2026-12-30（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.568.0（JetStream STREAM.UPDATE 时间字段边界校验，S205）
+
+- 新增 websocket 官方差分 `stream_update_invalid_time_windows_match_reference_nats_server`：S205A max_age=5s/duplicate_window=1s；六个非法探针（max_age=-1、max_age=50ms、duplicate_window=-1、max_age=1s+duplicate_window=2s、duplicate_window=50ms、subject_delete_marker_ttl=-1）→ 每个 UPDATE 返回与上游相同的 500/10052 文案且最终 INFO 保持原配置。1 normalized event 与官方 nats-server v2.15.4 一致；修复前 6 个差异，用 v0.567.0 源码重跑重现同样 6 个差异；7 项 stream_update、3 项 mirror/source、S198、jetstream 20 项与 clippy 通过。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.568.0`（4,736,000 字节）；证据目录含 all-rust-tests（614 passed）、fmt、clippy、release-build、native-environment。
+
 ## v0.567.0（JetStream STREAM.UPDATE 省略可选与容器配置字段，S204）
 
 - 新增 websocket 官方差分 `stream_update_omitted_optional_fields_match_reference_nats_server`：S204A 创建时携带 description、自定义 metadata、no_ack、subject_transform、republish、placement、discard_new_per_subject、allow_atomic、allow_batched、subject_delete_marker_ttl=2s；UPDATE 省略上述字段（显式 allow_msg_ttl=true、discard=new、max_msgs=10、max_msgs_per_subject=1）→ UPDATE 响应与 INFO 中旧字段清除，metadata 仅保留 `_nats.req.level`=1、`_nats.ver`、`_nats.level`。1 normalized event 与官方 nats-server v2.15.4 一致；修复前 2 个差异，用 v0.566.0 源码重跑重现同样 2 个差异；6 项 stream_update、3 项 mirror/source、S198、jetstream 20 项与 clippy 通过。

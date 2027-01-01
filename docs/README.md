@@ -227,6 +227,7 @@
 | S202 | JetStream STREAM.UPDATE 省略数值限制与 duplicate_window 默认 | [S202](scenarios/S202-jetstream-stream-update-omitted-limits.md) | v0.565.0 修复；UPDATE 省略 max_consumers/max_msgs/max_bytes/max_age/max_msgs_per_subject/max_msg_size 时重置创建默认 -1/-1/-1/0/-1/-1；省略 duplicate_window 时按最终 max_age 计算默认或移除；显式提供的限制保留；S202A 全省略→全部重置且 duplicate_window=2m；S202B 仅 max_msgs=3→保留3、其余重置；修复前4个UPDATE/INFO差异，禁用默认分支重现同样4差异；其余边界见文档 |
 | S203 | JetStream STREAM.UPDATE 省略基础配置默认值与显式零限制 | [S203](scenarios/S203-jetstream-stream-update-basic-defaults.md) | v0.566.0 修复；UPDATE 缺省字段默认 file/limits/old/1/none/false/{}，5 个整数限制 0/<-1→-1，duplicate_window 0 视同缺省；memory 省略 storage→10052；file 省略 storage 成功并重置；S203D 显式全 0→-1/0/2m；修复前8个UPDATE/INFO差异，回退 v0.565.0 源码重现；其余边界见文档 |
 | S204 | JetStream STREAM.UPDATE 省略可选与容器配置字段 | [S204](scenarios/S204-jetstream-stream-update-optional-fields.md) | v0.567.0 修复；UPDATE 省略 description/metadata/subject_transform/republish/placement/no_ack/atomic/batched/discard_new_per_subject/marker TTL 时清除旧值；metadata 仅保留版本/API level 键；S204A 携带全部可选字段后省略更新；修复前2个UPDATE/INFO差异，回退 v0.566.0 源码重现；其余边界见文档 |
+| S205 | JetStream STREAM.UPDATE 时间字段边界校验 | [S205](scenarios/S205-jetstream-stream-update-time-validation.md) | v0.568.0 修复；UPDATE 校验 max_age 负值/小于100ms、duplicate_window 负值/大于max_age/小于100ms、marker TTL 负值，全部 500/10052 且配置不变；S205A 六个非法探针中修复前5个UPDATE+INFO差异，u5原已匹配；修复前6个差异，回退 v0.567.0 源码重现；其余边界见文档 |
 | S165 | JetStream StreamConfig placement 解码与 preferred 限制 | [S165](scenarios/S165-jetstream-stream-config-placement-decoding.md) | v0.528.0 业务子集；20 个 raw STREAM.CREATE（8 成功 + 12 错误）+ 8 个 STREAM.INFO 投影；placement cluster/tags/preferred 类型与严格嵌套未知键、零点/空数组归一化、preferred 500/10052 |
 | S164 | JetStream Stream 特性约束矩阵与检查顺序 | [S164](scenarios/S164-jetstream-stream-config-feature-constraints.md) | v0.527.0 业务子集；21 个 raw STREAM.CREATE（5 成功 + 16 错误）+ 5 个 STREAM.INFO 投影；sealed/mirror_direct/rollup-deny_purge/counter/discard_new_per_subject/schedules/async persist 及组合首错顺序 |
 | S163 | JetStream Stream 版本元数据与所需 API level 归一化 | [S163](scenarios/S163-jetstream-stream-versioning-metadata-required-level.md) | v0.526.0 业务子集；12 个 raw STREAM.CREATE 成功 + 12 个 STREAM.INFO 投影；_nats.level=5、_nats.ver=2.15.4、_nats.req.level 0/1/2/4（TTL、counter/atomic/schedules/async persist、batched）与伪造元数据覆盖 |
@@ -252,7 +253,7 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 
 ## 当前版本
 
-- Rust 包/标签：`v0.567.0`
+- Rust 包/标签：`v0.568.0`
 - 行为目标：`nats-server v2.15.4`
 - 上游提交：`0045630c9d65e23d6173642b071d4c5d78d0de87`
 - INFO 中 `version` 字段：`2.15.4`，表示该协议兼容目标；Rust 产物版本由 `nats-rs --version` 报告。
@@ -326,6 +327,8 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 - 托管CI核验：v0.565.0 原生 Windows `main` run 53115577205、标签 `v0.565.0` run 53115584709 均成功（无 WSL/Kiri）。
 - 托管CI核验：v0.566.0 原生 Windows `main` run 53121006250、标签 `v0.566.0` run 53121013527 均成功（无 WSL/Kiri）。
 - 托管CI核验：v0.567.0 原生 Windows `main` run 53125782529、标签 `v0.567.0` run 53125789717 均成功（无 WSL/Kiri）。
+- 当前增量 v0.568.0（S205）：修复 STREAM.UPDATE 缺少时间字段边界校验的问题。UPDATE 校验块新增 marker TTL 负值、max_age 负值/小于 100ms、duplicate_window 负值/大于 max_age 检查，保留 duplicate_window 小于 100ms 检查；错误统一 500/10052 且不修改配置。S205A memory stream max_age=5s/duplicate_window=1s；六个探针 u1 max_age=-1、u2 max_age=50ms、u3 duplicate_window=-1、u4 max_age=1s+duplicate_window=2s、u5 duplicate_window=50ms、u6 marker TTL=-1；修复前 6 个事件差异（u1/u2/u3/u4/u6 的 UPDATE 与最终 INFO），u5 原本匹配；回退 v0.567.0 源码重现同样 6 个差异；1 normalized event 与官方一致；7 项 STREAM.UPDATE、3 项 mirror/source 回归、S198、jetstream 20 项与 clippy 通过；其余边界见 [S205 场景](scenarios/S205-jetstream-stream-update-time-validation.md)。
+
 - 当前增量 v0.567.0（S204）：修复 STREAM.UPDATE 省略可选与容器字段时从旧配置继承的问题。UPDATE 合并前从旧配置删除 `description`/`metadata`/`subject_transform`/`republish`/`placement`/`no_ack`/`discard_new_per_subject`/`allow_atomic`/`allow_batched`/`subject_delete_marker_ttl`，再由请求字段插入；合并后清理空串/null/false/0；metadata 在新配置上重写 `_nats.level`/`_nats.req.level`/`_nats.ver`。S204A memory stream 创建携带上述字段，UPDATE 省略它们但显式 `allow_msg_ttl=true`、`discard=new`、`max_msgs=10`、`max_msgs_per_subject=1`；UPDATE 与 INFO 中旧可选字段全部清除，metadata 仅保留版本/API level 键。修复前 2 个事件差异（UPDATE 与 INFO），回退 v0.566.0 源码重现同样 2 个差异；1 normalized event 与官方一致；6 项 STREAM.UPDATE、3 项 mirror/source 回归、S198、jetstream 20 项与 clippy 通过；其余边界见 [S204 场景](scenarios/S204-jetstream-stream-update-optional-fields.md)。
 
 - 当前增量 v0.566.0（S203）：修复 STREAM.UPDATE 省略基础配置字段时从旧配置继承的问题。UPDATE 合并前记录 `storage`/`retention`/`discard`/`num_replicas`/`compression`/`allow_direct`/`allow_rollup_hdrs`/`consumer_limits`/`sealed`/`deny_delete`/`deny_purge`/`allow_msg_ttl` 是否存在且非 null；缺失时写入创建默认 `file`/`limits`/`old`/`1`/`none`/`false`/`{}`；5 个整数限制 0 或小于 -1 归一化为 -1；`duplicate_window` 0 视同缺省并按最终 max_age/mirror/sources 计算默认或移除；显式非零限制与其余字段合并不变。S203A memory 省略 storage 被 10052 拒绝且 INFO 保持；S203B memory 显式 storage 后基础字段重置；S203C file 省略 storage 成功并重置；S203D 显式全 0 限制归一化为 -1/0/2m。修复前 8 个事件差异（A/B/C/D 的 UPDATE 与 INFO），回退 v0.565.0 源码重现同样 8 个差异；1 normalized event 与官方一致；5 项 STREAM.UPDATE、3 项 mirror/source 回归、S198 与 clippy 通过；其余边界见 [S203 场景](scenarios/S203-jetstream-stream-update-basic-defaults.md)。

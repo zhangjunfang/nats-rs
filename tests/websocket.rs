@@ -42833,6 +42833,232 @@ async fn stream_update_omitted_optional_fields_match_reference_nats_server() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+fn s205_stream_view(value: &Value) -> Value {
+    let config = &value["config"];
+    json!({
+        "type": value["type"],
+        "error_present": value.get("error").is_some(),
+        "error_code": value["error"]["code"],
+        "error_err_code": value["error"]["err_code"],
+        "error_description": value["error"]["description"],
+        "config_present": value.get("config").is_some(),
+        "subjects": config["subjects"],
+        "storage": config["storage"],
+        "retention": config["retention"],
+        "discard": config["discard"],
+        "compression": config["compression"],
+        "max_consumers": config["max_consumers"],
+        "max_msgs": config["max_msgs"],
+        "max_bytes": config["max_bytes"],
+        "max_age": config["max_age"],
+        "max_msgs_per_subject": config["max_msgs_per_subject"],
+        "max_msg_size": config["max_msg_size"],
+        "duplicate_window": config["duplicate_window"],
+        "subject_delete_marker_ttl": config["subject_delete_marker_ttl"],
+        "allow_msg_ttl": config["allow_msg_ttl"],
+        "allow_rollup_hdrs": config["allow_rollup_hdrs"],
+        "deny_purge": config["deny_purge"],
+    })
+}
+
+async fn s205_stream_info(client: &async_nats::Client, name: &str) -> Value {
+    let response = client
+        .request(format!("$JS.API.STREAM.INFO.{name}"), Bytes::new())
+        .await
+        .expect("official async-nats S205 stream info");
+    let value: Value = serde_json::from_slice(&response.payload).unwrap_or(Value::Null);
+    s205_stream_view(&value)
+}
+
+async fn s205_stream_update(client: &async_nats::Client, name: &str, payload: &str) -> Value {
+    let response = client
+        .request(
+            format!("$JS.API.STREAM.UPDATE.{name}"),
+            Bytes::from(payload.to_owned()),
+        )
+        .await
+        .expect("official async-nats S205 stream update");
+    let value: Value = serde_json::from_slice(&response.payload).unwrap_or(Value::Null);
+    s205_stream_view(&value)
+}
+
+async fn s205_stream_update_time_validation_scenario(
+    tcp_port: u16,
+    _monitor_port: u16,
+) -> Vec<Value> {
+    let client = async_nats::ConnectOptions::new()
+        .name("s205-stream-update-time-validation")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S205 client connects");
+    let mut event = serde_json::Map::new();
+
+    event.insert(
+        "S205A_create".to_owned(),
+        s180_raw_outcome(
+            &client,
+            "$JS.API.STREAM.CREATE.S205A",
+            r#"{"name":"S205A","subjects":["s205a.>"],"storage":"memory","max_age":5000000000,"duplicate_window":1000000000}"#,
+        )
+        .await,
+    );
+    event.insert(
+        "S205A_info_before".to_owned(),
+        s205_stream_info(&client, "S205A").await,
+    );
+    for (key, payload) in [
+        (
+            "u1_negative_max_age",
+            r#"{"name":"S205A","subjects":["s205a.>"],"storage":"memory","max_age":-1}"#,
+        ),
+        (
+            "u2_small_max_age",
+            r#"{"name":"S205A","subjects":["s205a.>"],"storage":"memory","max_age":50000000}"#,
+        ),
+        (
+            "u3_negative_duplicate_window",
+            r#"{"name":"S205A","subjects":["s205a.>"],"storage":"memory","duplicate_window":-1}"#,
+        ),
+        (
+            "u4_duplicate_window_exceeds_max_age",
+            r#"{"name":"S205A","subjects":["s205a.>"],"storage":"memory","max_age":1000000000,"duplicate_window":2000000000}"#,
+        ),
+        (
+            "u5_small_duplicate_window",
+            r#"{"name":"S205A","subjects":["s205a.>"],"storage":"memory","duplicate_window":50000000}"#,
+        ),
+        (
+            "u6_negative_marker_ttl",
+            r#"{"name":"S205A","subjects":["s205a.>"],"storage":"memory","subject_delete_marker_ttl":-1}"#,
+        ),
+    ] {
+        event.insert(
+            key.to_owned(),
+            s205_stream_update(&client, "S205A", payload).await,
+        );
+    }
+    event.insert(
+        "S205A_info_after".to_owned(),
+        s205_stream_info(&client, "S205A").await,
+    );
+
+    vec![Value::Object(event)]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stream_update_invalid_time_windows_match_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!(
+            "js-stream-update-time-validation-{}",
+            std::process::id()
+        ));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S205 stream update time validation server");
+    let candidate_events = s205_stream_update_time_validation_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    assert_eq!(candidate_events.len(), 1, "S205 event count");
+    assert!(
+        candidate_events[0]["S205A_create"]["error_code"].is_null(),
+        "candidate S205A create should succeed: {}",
+        candidate_events[0]["S205A_create"]
+    );
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S205");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s205_stream_update_time_validation_scenario(reference_tcp_port, reference_monitor_port)
+                .await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        assert!(
+            reference_events[0]["S205A_create"]["error_code"].is_null(),
+            "reference S205A create should succeed: {}",
+            reference_events[0]["S205A_create"]
+        );
+        if let (Some(candidate_event), Some(reference_event)) = (
+            candidate_events.first().and_then(Value::as_object),
+            reference_events.first().and_then(Value::as_object),
+        ) {
+            for (key, candidate_value) in candidate_event {
+                let reference_value = reference_event.get(key);
+                if Some(candidate_value) != reference_value {
+                    eprintln!(
+                        "S205 DIFF {key}: reference={}",
+                        reference_value.unwrap_or(&Value::Null)
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate STREAM.UPDATE invalid time windows differ from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S205 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s185_next_push(subscriber: &mut async_nats::Subscriber, wait: Duration) -> Value {
     match tokio::time::timeout(wait, subscriber.next()).await {
         Ok(Some(message)) => json!({
