@@ -9,6 +9,8 @@
 - **计数与构建**：Rust **612 passed / 0 failed**；参考差分 **446 passed / 0 failed，1092 normalized events**；203 场景 / 1015 图；原生 Windows（无 WSL/Kiri）fmt/clippy/release 通过，release 二进制 `nats-rs 0.566.0`（4,733,952 字节）；证据 `artifacts/verification/v0.566.0/native-windows/`。
 - **边界**：仅单机 memory/file stream 配置 API、无消息/消费者、无 file 数据写入或重启；未覆盖 mirror 流与 mirror_direct 推导、pedantic 更新错误、sources 运行期、年 0/负年份、偏移秒、超纳秒、集群复制、typed async-nats 完整 StreamConfig 路径；description/metadata/subject_transform/republish/placement/no_ack/discard_new_per_subject/allow_msg_counter/allow_msg_schedules/allow_atomic/allow_batched/persist_mode 等字段省略仍可能被候选合并，STREAM.UPDATE 完整配置替换尚未实现；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**。
 
+- **托管CI核验**：v0.566.0 原生 Windows `main` run 53121006250、标签 `v0.566.0` run 53121013527 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S203 及全部 612 项测试。
+
 ## [0.565.0] - 2027-01-01
 
 - **JetStream STREAM.UPDATE 省略数值限制与 duplicate_window 默认（S202）**：上游将 STREAM.UPDATE 请求解码为完整 `StreamConfigRequest`，省略的数值限制为零值并由 `setStreamConfigDefaults`/`checkStreamCfg` 归一化为创建默认值；候选以旧配置为底合并，省略 `max_consumers`/`max_msgs`/`max_bytes`/`max_age`/`max_msgs_per_subject`/`max_msg_size`/`duplicate_window` 时保留旧自定义限制。修复：UPDATE 合并前记录这 7 个键是否存在；缺失的 6 个数值限制重置为 -1/-1/-1/0/-1/-1；缺失 duplicate_window 时按最终 max_age 与 mirror/sources 计算默认或移除；显式提供的限制保留，其他字段合并逻辑未变。

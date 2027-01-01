@@ -141,6 +141,6 @@ sequenceDiagram
 - **验证目标**：官方 async-nats 0.53.0；参考 nats-server v2.15.4 Windows exe；候选 nats-rs v0.566.0。
 - **覆盖**：S203A memory 省略 storage 被拒、S203B memory 基础字段重置、S203C file 省略 storage 成功并重置、S203D 显式零归一化；UPDATE 响应与 INFO。
 - **未覆盖**：见上方边界；尤其不宣称 STREAM.UPDATE 对 description、metadata、subject_transform、republish、placement、no_ack、discard_new_per_subject、allow_msg_counter、allow_msg_schedules、allow_atomic、allow_batched、persist_mode 等其他字段完成完整替换。
-- **托管CI核验**：待补（提交后回填 run ID）。
+- **托管CI核验**：v0.566.0 原生 Windows `main` run 53121006250、标签 `v0.566.0` run 53121013527 均 completed successfully（未使用 WSL/Kiri）。
 
 - **结论**：STREAM.UPDATE 省略的基础默认字段与显式零限制已按上游规则更新；修复前 8 个差异，回退到 v0.565.0 源码可重现；该增量不代表完整 nats-server v2.15.4 1:1 或 1.0。
