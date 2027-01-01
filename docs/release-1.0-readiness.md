@@ -1,8 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-30（Asia/Shanghai）
-评估基线：`nats-rs v0.561.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.562.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.562.0 状态更新：JetStream STREAM.UPDATE 对 sources opt_start_time 的 RFC3339Nano 规范化（S199）
+
+- **缺口与实现**：STREAM.UPDATE 请求的 sources `opt_start_time` 经 Go `time.Time` 解码/编码；候选更新路径合并字段后未规范化，UPDATE 响应与 INFO 保留请求原文。修复：在 UPDATE 合并字段后、既有 storage/retention/特性校验前调用 `js_normalize_stream_source_times`；保留偏移、移除小数秒尾随零、零偏移写 `Z`。不改变更新合并语义、校验顺序或运行期投递。
+- **验证**：新增 websocket 官方差分 `stream_update_source_time_canonicalization_matches_reference_nats_server`（S199）：初始创建 sources 时间 `.123Z`；三次完整 STREAM.UPDATE 分别使用 `.123000000Z`、`+00:00`、`.120000000+08:00`，UPDATE 响应与后续 INFO 中 sources 应为 `.123Z`、`Z`、`.12+08:00`。1 normalized event 与参考 nats-server v2.15.4 一致；修复前 6 个差异（三次 update 响应与三次 INFO），禁用更新路径规范化调用重现同样 6 个差异；3 项 mirror/source 回归与 S198 通过。
+- **边界**：仅单机、单账户 `$G`、memory stream、无消息交付、sources 时间更新；未验证 mirror 不可变规则（上游 400/10055，仍是候选已知未实现差异）、STREAM.UPDATE 完整字段替换语义、源运行期投递、年 0/负年份、偏移秒、超过纳秒精度、重启/file/limits/集群复制、typed async-nats 完整 StreamConfig 路径；其他 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.562.0`（4,724,736 字节）。
 
 ## v0.561.0 状态更新：JetStream Stream mirror/sources opt_start_time 的 RFC3339Nano 规范化（S198）
 

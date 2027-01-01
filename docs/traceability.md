@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.561.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.562.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1050,6 +1050,15 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 
 
 
+
+### S199
+
+- 上游：STREAM.UPDATE 将 sources `OptStartTime *time.Time` 解码后按 RFC3339Nano 编码；sources 允许更新，非空 mirror 不可变；候选更新合并后未调用时间规范化。
+- Rust：STREAM.UPDATE 分支合并 update 字段后、storage/retention/特性校验前调用 `js_normalize_stream_source_times`；不改变合并语义、校验顺序或运行期投递。
+- 图与说明：[S199-jetstream-stream-update-source-time-canonicalization.md](scenarios/S199-jetstream-stream-update-source-time-canonicalization.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
+- 验证：1 event 与官方一致（三次完整 UPDATE：`.123000000Z`→`.123Z`、`+00:00`→`Z`、`.120000000+08:00`→`.12+08:00`；UPDATE 响应 sources 与 INFO 完整对象一致）；修复前 6 个差异，禁用更新路径规范化调用重现同样 6 个差异；3 项 mirror/source 回归与 S198 通过；lib 80、WebSocket 165→166、总 608、ref 442/1088（official 439 + raw3）、199 场景/995 图。
+- 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.562.0`（4,724,736 字节）；证据 `artifacts/verification/v0.562.0/native-windows/`。
+- 明确差异：仅单机 memory stream、无消息交付、sources 时间更新；未验证 mirror 不可变规则、STREAM.UPDATE 完整字段替换语义、源运行期投递、年0/负年份、偏移秒、超纳秒、重启/file/limits/集群/typed async-nats 完整路径；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ### S198
 
@@ -3766,4 +3775,4 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S76 图表补充（v0.441.0 no_fast_producer_stall）**：新增 [S76 no_fast_producer_stall](scenarios/S76-no-fast-producer-stall.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 75→76、图 375→380；真实新增 websocket 集成 1、lib 单测 1。
 - **S77 图表补充（v0.442.0 Stale Connection 统计）**：新增 [S77 Stale Connection 统计](scenarios/S77-stale-connection-stats.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 76→77、图 380→385；真实新增 websocket 集成 1。
 - **S78 图表补充（v0.443.0 默认等待模式的队列组 stall）**：新增 [S78 默认等待模式的队列组 stall 规划](scenarios/S78-queue-group-stall-planning.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 77→78、图 385→390；真实新增 websocket 集成 1。
-- **当前验证基线**：`nats-rs 0.561.0`；Rust 总 **607 passed / 0 failed**；参考差分 **441 passed / 0 failed，1087 normalized events**（raw3 + official async-nats 438，S40–S325、S47–S198）；198 场景 / 990 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 53092884468 与标签 `v0.561.0` run 53092891387 均成功（原生 Windows runner，无 WSL/Kiri）；
+- **当前验证基线**：`nats-rs 0.562.0`；Rust 总 **608 passed / 0 failed**；参考差分 **442 passed / 0 failed，1088 normalized events**（raw3 + official async-nats 439，S40–S325、S47–S199）；199 场景 / 995 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。

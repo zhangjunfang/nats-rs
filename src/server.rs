@@ -14063,6 +14063,7 @@ fn handle_js_api(
                 config.insert(key, value);
             }
         }
+        js_normalize_stream_source_times(&mut config);
         if config
             .get("storage")
             .and_then(Value::as_str)
