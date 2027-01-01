@@ -44557,6 +44557,7 @@ fn s212_stream_view(value: &Value) -> Value {
         "first_seq_present": config.get("first_seq").is_some(),
         "metadata": config["metadata"],
         "placement": config["placement"],
+        "subject_transform": config["subject_transform"],
         "republish": config["republish"],
         "consumer_limits": config["consumer_limits"],
     })
@@ -44995,6 +44996,192 @@ async fn stream_update_case_insensitive_fields_matches_reference_nats_server() {
         );
     } else {
         eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S213 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+async fn s214_update_nested_case_scenario(tcp_port: u16, _monitor_port: u16) -> Vec<Value> {
+    let client = async_nats::ConnectOptions::new()
+        .name("s214-stream-update-nested-case")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S214 client connects");
+    let mut event = serde_json::Map::new();
+    event.insert(
+        "create".to_owned(),
+        s212_stream_request(
+            &client,
+            "$JS.API.STREAM.CREATE.S214A",
+            r#"{"name":"S214A","subjects":["s214a.>"],"storage":"memory"}"#,
+        )
+        .await,
+    );
+    let base = r#""Name":"S214A","Subjects":["s214a.>"],"Storage":"memory""#;
+    let probes = [
+        (
+            "u01_upper_placement_cluster",
+            format!(r#"{{{base},"Placement":{{"Cluster":"C1"}}}}"#),
+        ),
+        (
+            "u02_upper_placement_tags",
+            format!(r#"{{{base},"Placement":{{"Tags":["a","b"]}}}}"#),
+        ),
+        (
+            "u03_upper_placement_preferred",
+            format!(r#"{{{base},"Placement":{{"Preferred":"P1"}}}}"#),
+        ),
+        (
+            "u04_upper_subject_transform",
+            format!(r#"{{{base},"Subject_Transform":{{"Src":"s214a.>","Dest":"out.>"}}}}"#),
+        ),
+        (
+            "u05_upper_republish",
+            format!(r#"{{{base},"Republish":{{"Src":">","Dest":"out.>"}}}}"#),
+        ),
+        (
+            "u06_upper_republish_headers",
+            format!(r#"{{{base},"Republish":{{"Src":">","Dest":"out.>","Headers_Only":true}}}}"#),
+        ),
+        (
+            "u07_upper_consumer_limits",
+            format!(
+                r#"{{{base},"Consumer_Limits":{{"Max_Ack_Pending":10,"Inactive_Threshold":5000000000}}}}"#
+            ),
+        ),
+        (
+            "u08_upper_placement_tags_null",
+            format!(r#"{{{base},"Placement":{{"Tags":[null]}}}}"#),
+        ),
+        (
+            "u09_mixed_nested_all",
+            format!(
+                r#"{{{base},"Placement":{{"Cluster":"C1","Tags":["x"]}},"Subject_Transform":{{"Src":"s214a.>","DesT":"mid.>"}},"Republish":{{"Src":"mid.>","Dest":"out.>"}},"Consumer_Limits":{{"Max_Ack_Pending":7,"Inactive_Threshold":2000000000}}}}"#
+            ),
+        ),
+    ];
+    for (key, payload) in probes {
+        event.insert(
+            key.to_owned(),
+            s212_stream_update(&client, "S214A", &payload).await,
+        );
+    }
+    event.insert(
+        "final_info".to_owned(),
+        s212_stream_info(&client, "S214A").await,
+    );
+
+    vec![Value::Object(event)]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stream_update_nested_field_case_matches_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!(
+            "js-stream-update-nested-case-{}",
+            std::process::id()
+        ));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S214 stream update nested case server");
+    let candidate_events = s214_update_nested_case_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    assert_eq!(candidate_events.len(), 1, "S214 event count");
+    assert!(
+        candidate_events[0]["create"]["error_code"].is_null(),
+        "candidate S214A create should succeed: {}",
+        candidate_events[0]["create"]
+    );
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S214");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s214_update_nested_case_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        assert!(
+            reference_events[0]["create"]["error_code"].is_null(),
+            "reference S214A create should succeed: {}",
+            reference_events[0]["create"]
+        );
+        if let (Some(candidate_event), Some(reference_event)) = (
+            candidate_events.first().and_then(Value::as_object),
+            reference_events.first().and_then(Value::as_object),
+        ) {
+            for (key, candidate_value) in candidate_event {
+                let reference_value = reference_event.get(key);
+                if Some(candidate_value) != reference_value {
+                    eprintln!(
+                        "S214 DIFF {key}: reference={}",
+                        reference_value.unwrap_or(&Value::Null)
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate STREAM.UPDATE nested field case differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S214 reference diff");
     }
     drop(reference_servers);
     let _ = std::fs::remove_dir_all(&root);

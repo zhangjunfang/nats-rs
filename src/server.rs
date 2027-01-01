@@ -4606,6 +4606,7 @@ fn js_decode_stream_config_request_for_kind(
                     canonical.insert(key, value);
                 }
             }
+            js_canonicalize_stream_config_nested(&mut canonical);
             Ok(Value::Object(canonical))
         }
         Ok(other) => Err(js_error(
@@ -4713,6 +4714,81 @@ fn js_stream_config_field_display(
                 .map(|(key, _)| key.clone())
         })
         .unwrap_or_else(|| field.to_owned())
+}
+
+fn js_canonicalize_ascii_keys(map: &mut serde_json::Map<String, Value>, allowed: &[&'static str]) {
+    let original = std::mem::take(map);
+    for (key, value) in original {
+        let canonical = allowed
+            .iter()
+            .copied()
+            .find(|field| key.eq_ignore_ascii_case(field))
+            .map(str::to_owned)
+            .unwrap_or(key);
+        map.insert(canonical, value);
+    }
+}
+
+fn js_canonicalize_stream_source(source: &mut serde_json::Map<String, Value>) {
+    js_canonicalize_ascii_keys(
+        source,
+        &[
+            "name",
+            "opt_start_seq",
+            "opt_start_time",
+            "filter_subject",
+            "subject_transforms",
+            "external",
+            "consumer",
+        ],
+    );
+    if let Some(transforms) = source
+        .get_mut("subject_transforms")
+        .and_then(Value::as_array_mut)
+    {
+        for transform in transforms {
+            if let Some(transform) = transform.as_object_mut() {
+                js_canonicalize_ascii_keys(transform, &["src", "dest"]);
+            }
+        }
+    }
+    if let Some(external) = source.get_mut("external").and_then(Value::as_object_mut) {
+        js_canonicalize_ascii_keys(external, &["api", "deliver"]);
+    }
+    if let Some(consumer) = source.get_mut("consumer").and_then(Value::as_object_mut) {
+        js_canonicalize_ascii_keys(consumer, &["name", "deliver_subject"]);
+    }
+}
+
+fn js_canonicalize_stream_config_nested(config: &mut serde_json::Map<String, Value>) {
+    if let Some(placement) = config.get_mut("placement").and_then(Value::as_object_mut) {
+        js_canonicalize_ascii_keys(placement, &["cluster", "tags", "preferred"]);
+    }
+    if let Some(transform) = config
+        .get_mut("subject_transform")
+        .and_then(Value::as_object_mut)
+    {
+        js_canonicalize_ascii_keys(transform, &["src", "dest"]);
+    }
+    if let Some(republish) = config.get_mut("republish").and_then(Value::as_object_mut) {
+        js_canonicalize_ascii_keys(republish, &["src", "dest", "headers_only"]);
+    }
+    if let Some(limits) = config
+        .get_mut("consumer_limits")
+        .and_then(Value::as_object_mut)
+    {
+        js_canonicalize_ascii_keys(limits, &["inactive_threshold", "max_ack_pending"]);
+    }
+    if let Some(mirror) = config.get_mut("mirror").and_then(Value::as_object_mut) {
+        js_canonicalize_stream_source(mirror);
+    }
+    if let Some(sources) = config.get_mut("sources").and_then(Value::as_array_mut) {
+        for source in sources {
+            if let Some(source) = source.as_object_mut() {
+                js_canonicalize_stream_source(source);
+            }
+        }
+    }
 }
 
 fn js_stream_create_unknown_field(payload: &[u8]) -> Option<String> {

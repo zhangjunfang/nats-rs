@@ -1,9 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2027-01-02（Asia/Shanghai）
-评估基线：`nats-rs v0.576.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.577.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
 
+## v0.577.0 状态更新：JetStream STREAM.UPDATE 嵌套对象字段名大小写不敏感（S214）
+
+- **缺口与实现**：Go `encoding/json` 对每个结构体层级做 ASCII 大小写折叠：`Placement.Cluster/Tags/Preferred`、`SubjectTransformConfig.Src/Dest`、`RePublish.Src/Dest/Headers_Only`、`StreamConsumerLimits.Max_Ack_Pending/Inactive_Threshold`，以及 `StreamSource` 的 `Name/Opt_Start_Seq/Opt_Start_Time/Filter_Subject/Subject_Transforms/External/Consumer` 及其子对象均应识别；响应按 JSON 标签小写规范输出。`Placement.Preferred` 非空 → 500/10052 `preferred server not permitted in placement`；`Placement.Tags` 的 `null` 元素 → `""`；consumer_limits 零值省略；SubjectTransform/RePublish 经 `checkStreamCfgLocked` 校验/规范化。候选 S213 只规范化顶层键，嵌套对象大小写混合键被忽略或保留原拼写。修复：新增 `js_canonicalize_ascii_keys`；`js_canonicalize_stream_source` 递归规范化 StreamSource 及 subject_transforms/external/consumer；`js_canonicalize_stream_config_nested` 规范化 placement/subject_transform/republish/consumer_limits/mirror/sources，并在共享解码器顶层规范化后调用；未知键保留原文供 strict 扫描，非 strict 过滤场景保持。
+- **验证**：新增 websocket 官方差分 `stream_update_nested_field_case_matches_reference_nats_server`（S214，1 normalized event）：S214A 9 个 UPDATE 探针——u01 `Placement.Cluster="C1"`、u02 `Placement.Tags=["a","b"]`、u03 `Placement.Preferred="P1"` → 500/10052、u04 `Subject_Transform.Src/Dest`、u05 `Republish.Src/Dest`、u06 加 `Headers_Only=true`、u07 `Consumer_Limits.Max_Ack_Pending=10/Inactive_Threshold=5s`、u08 `Placement.Tags=[null]` → `[""]`、u09 全部混合嵌套 → 规范 config；final INFO。修复前 10 个事件差异（final_info 及 u01–u09），用 v0.576.0 源码重跑重现同样 10 个差异；60 项 `stream_`（含 S155–S170、S201–S213）与 clippy 通过。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.577.0`（4,764,160 字节）。
+- **边界**：仅单机、单账户 `$G`、memory stream 配置 API、默认 strict；仅验证 placement/subject_transform/republish/consumer_limits 的嵌套键大小写（mirror/sources 规范化已实现但未单独差分）；未覆盖嵌套类型错误的原始字段拼写（如 Placement.Preferred 数字）、仅大小写不同的重复键冲突顺序、非 strict 嵌套未知字段 fallback、转义/Unicode 键名、typed async-nats 完整 StreamConfig 路径、file/cluster/leaf/gateway；无消息发布/交付、消费者、重启恢复；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**。
 ## v0.576.0 状态更新：JetStream STREAM.UPDATE 字段名大小写不敏感与 name 长度边界（S213）
 
 - **缺口与实现**：Go `encoding/json` 对 `StreamConfigRequest` 字段做 ASCII 大小写折叠匹配：`Name`/`Subjects`/`Storage`/`Max_Msgs`/`Max_Consumers`/`Pedantic` 等混合大小写键合法且生效；类型错误 `UnmarshalTypeError.Field` 保留请求原始拼写（`StreamConfigRequest.Name`/`.Pedantic`/`.Subjects`/`.Max_Msgs`）；strict 未知字段保留原键名（`Unknown_Field`）。`checkStreamCfgLocked` 下 name 256 → 500/10052 `stream name is too long, maximum allowed is 255`，255 字符合法但不匹配 → 400/10056，含 `/` → 500/10052 required（单反斜杠）。候选此前仅在未知字段白名单大小写不敏感，实际读取/合并只认小写键，导致混合大小写字段被忽略、类型校验绕过或名称 required 误报。修复：顶层字段白名单改为 `js_stream_config_top_field` 返回规范名（`eq_ignore_ascii_case`），共享请求解码器把已知顶层键规范化、未知键保留原文；新增 `js_stream_config_field_display(raw_request, canonical)` 从原始有序请求恢复显示拼写，用于 name/pedantic 类型错误与共享 validator 的 subjects/标量类型错误；未知字段扫描仍读原始 payload，因此 `Unknown_Field` 原文报错。
