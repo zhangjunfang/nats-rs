@@ -9,6 +9,7 @@
 - **计数与构建**：Rust **626 passed / 0 failed**；参考差分 **460 passed / 0 failed，1106 normalized events**（official async-nats 457 + raw3）；217 场景 / 1085 图；原生 Windows（无 WSL/Kiri）fmt/clippy/release 通过，release 二进制 `nats-rs 0.580.0`（4,768,768 字节）；证据 `artifacts/verification/v0.580.0/native-windows/`。
 - **边界**：仅单机、单账户 `$G`、memory stream 配置 API、默认 strict；仅验证同账户已存在 origin 的 mirror 更新与 mirror_direct 重算；external mirror、origin 不存在、clustered origin lookup、mirror 移除/提升、mirror 改名、source direct、CREATE 路径、typed async-nats 完整 StreamConfig 路径、file/cluster/leaf/gateway 未覆盖；无消息发布/交付、消费者、重启恢复；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**。
 
+- **托管CI核验**：v0.580.0 原生 Windows `main` run 53206328089、标签 `v0.580.0` run 53206335149 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S217 与全部 626 项测试。
 ## [0.579.0] - 2027-01-02
 
 - **JetStream STREAM.UPDATE 嵌套类型错误的原始字段拼写（S216）**：Go `encoding/json` 的 `UnmarshalTypeError.Field` 保留请求中的原始键拼写并逐层拼接嵌套路径与数组索引：`placement.Preferred/Cluster/Tags/Tags.0`、`subject_transform.Src/Dest`、`republish.Headers_Only/Src`、`consumer_limits.Max_Ack_Pending/Inactive_Threshold`、`metadata.Num`；错误均为 400/10025 且在保存前返回。候选 S214 解码阶段把嵌套已知键规范为小写，validator 错误文案固定使用规范路径，导致混合大小写嵌套类型错误文案不符（metadata 内部键此前因 map 保留原键而匹配）。修复：新增 `js_stream_config_field_path_display(raw_request, path)`——从原始有序请求按大小写不敏感匹配顶层键，再解析顶层原始 JSON 逐层按原始键拼写和数组索引遍历，返回原始显示路径，缺失时回退规范路径；validator 的 metadata/consumer_limits/placement/subject_transform/republish 字段与容器类型错误文案改用显示路径；语义处理仍使用规范键，S212–S215 行为不变。

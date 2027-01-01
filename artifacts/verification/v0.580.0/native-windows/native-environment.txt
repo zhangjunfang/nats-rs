@@ -16,4 +16,4 @@ S217 test: official async-nats differential stream_update_mirror_direct_normaliz
 S217 sensitivity: before the fix 4 event keys differ (m_nonpedantic_omit_to_false, m_pedantic_omit_vs_origin_true, m_pedantic_true_vs_origin_false, mirror_info_after_false); the other probes already matched. Rerunning against the v0.579.0 HEAD source reproduces the same 4 differences. Restored source passes S217, all 63 stream_ websocket tests (including S155-S170 and S201-S216) and clippy.
 local checks: cargo fmt --all --check passed; cargo clippy --all-targets --locked -- -D warnings passed; cargo build --release --locked passed; release binary nats-rs 0.580.0 size 4768768 bytes
 scenario documents: 217 scenarios / 1085 Mermaid diagrams (each 5 diagrams, 2 sequenceDiagram).
-hosted CI: pending
+hosted CI: main run 53206328089 and tag v0.580.0 run 53206335149 both success; native Windows runner, no WSL/Kiri

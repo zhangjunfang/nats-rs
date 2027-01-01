@@ -157,6 +157,6 @@ sequenceDiagram
 - **验证目标**：官方 async-nats 0.53.0；参考 nats-server v2.15.4 Windows exe；候选 nats-rs v0.580.0。
 - **覆盖**：S217O allow_direct true→false→true 与 S217M mirror 更新，pedantic true/false、mirror_direct 显式 true/省略，以及 INFO before/after/final。
 - **未覆盖**：见上方边界；特别不宣称 external mirror、origin 不存在、clustered lookup、mirror 移除/改名、source direct 或 typed async-nats/file/cluster 已完成。
-- **托管CI核验**：待补（提交后回填 run ID）。
+- **托管CI核验**：v0.580.0 原生 Windows `main` run 53206328089、标签 `v0.580.0` run 53206335149 均 completed successfully（未使用 WSL/Kiri）。
 
 - **结论**：UPDATE mirror 的 `mirror_direct` 现与上游一样由 origin 当前 allow_direct 推导，pedantic 不一致返回 400/10157，非 pedantic 归一化并写入响应/INFO；修复前 4 个差异，回退 v0.579.0 源码可重现；该增量不代表完整 nats-server v2.15.4 1:1 或 1.0。
