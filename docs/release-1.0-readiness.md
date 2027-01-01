@@ -1,8 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-30（Asia/Shanghai）
-评估基线：`nats-rs v0.562.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.563.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.563.0 状态更新：JetStream STREAM.UPDATE mirror 不可变与提升默认 subjects（S200）
+
+- **缺口与实现**：上游 `configUpdateCheckLocked` 禁止修改/新增非空 mirror（`400/10055 stream mirror configuration can not be updated`），允许 nil mirror 移除提升；候选 UPDATE 无该检查且字段合并会保留省略的旧 mirror。候选移除 mirror 后也未设置普通流默认 subjects。修复：UPDATE 捕获旧 mirror，请求省略 mirror 时删除旧键，`null` 也移除；合并后调用 `js_normalize_stream_source_times`，再判断新 mirror 非空且不等旧值则 400/10055；移除 mirror 后若无 sources 且 subjects 为空，设置 `subjects=[name]`。sources 更新及运行期逻辑未改。
+- **验证**：新增 websocket 官方差分 `stream_update_mirror_immutability_matches_reference_nats_server`（S200）：A 改 mirror 名称 → 400/10055、INFO 保留旧 mirror；B 改 mirror 时间 → 400/10055；C 完全相同 mirror → 成功；D 省略 mirror → 成功提升且 subjects 默认 `[S200D]`；E 显式 `mirror:null` → 成功提升且 subjects `[S200E]`；F 普通流新增 mirror → 400/10055；G mirror 时间 `.123000000Z` 等价于旧 `.123Z` → 成功保留规范时间。1 normalized event 与参考 nats-server v2.15.4 一致；修复前 10 个事件差异（A/B/D/E/F 的更新响应与 INFO），仅加入 mirror 检查后 D/E INFO subjects 仍差，禁用默认 subjects 分支重现该 2 个差异；S198、S199 与 3 项 mirror/source 回归通过。
+- **边界**：仅单机、单账户 `$G`、memory stream、无消息交付、官方原始 STREAM.UPDATE/INFO；未验证 STREAM.UPDATE 其他字段的完整替换语义、sources 省略清除、镜像/来源运行期投递、年 0/负年份、偏移秒、超纳秒、重启/file/limits/集群复制、typed async-nats 完整 StreamConfig 路径；其他 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.563.0`（4,726,272 字节）。
 
 ## v0.562.0 状态更新：JetStream STREAM.UPDATE 对 sources opt_start_time 的 RFC3339Nano 规范化（S199）
 

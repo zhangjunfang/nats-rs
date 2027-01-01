@@ -3,6 +3,11 @@
 验证日期：2026-12-30（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.563.0（JetStream STREAM.UPDATE mirror 不可变与提升默认 subjects，S200）
+
+- 新增 websocket 官方差分 `stream_update_mirror_immutability_matches_reference_nats_server`：A/B/F 的 mirror 修改或新增返回 400/10055 并保持旧配置；C 完全相同成功；D/E 省略或 null mirror 成功提升并默认 subjects=[name]；G 等价时间表示经规范化后允许。1 normalized event 与官方 nats-server v2.15.4 一致；修复前 10 个事件差异，仅加 mirror 检查后 D/E INFO subjects 仍差，禁用默认 subjects 重现该 2 差异；S198/S199 与 3 项 mirror/source 回归通过。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.563.0`（4,726,272 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+
 ## v0.562.0（JetStream STREAM.UPDATE 对 sources opt_start_time 的 RFC3339Nano 规范化，S199）
 
 - 新增 websocket 官方差分 `stream_update_source_time_canonicalization_matches_reference_nats_server`：三次完整 STREAM.UPDATE（尾随零、零偏移、非零偏移）的 UPDATE 响应与 INFO sources 时间应为 `.123Z`、`Z`、`.12+08:00`。1 normalized event 与官方 nats-server v2.15.4 一致；修复前 6 个差异，禁用更新路径规范化调用重现同样 6 个差异；3 项 mirror/source 回归与 S198 通过。

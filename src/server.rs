@@ -14057,13 +14057,45 @@ fn handle_js_api(
             .and_then(Value::as_str)
             .unwrap_or("default")
             .to_owned();
+        let old_mirror = stream
+            .config
+            .get("mirror")
+            .filter(|value| !value.is_null())
+            .cloned();
+        let update_has_mirror = update.contains_key("mirror");
         let mut config = stream.config.as_object().cloned().unwrap_or_default();
+        if !update_has_mirror {
+            config.remove("mirror");
+        }
         for (key, value) in update {
             if key != "name" {
                 config.insert(key, value);
             }
         }
+        if config.get("mirror").is_some_and(Value::is_null) {
+            config.remove("mirror");
+        }
         js_normalize_stream_source_times(&mut config);
+        let new_mirror = config.get("mirror").cloned();
+        if new_mirror.is_some() && new_mirror != old_mirror {
+            return Some(js_error(
+                kind,
+                400,
+                10055,
+                "stream mirror configuration can not be updated",
+            ));
+        }
+        let update_has_sources = config
+            .get("sources")
+            .and_then(Value::as_array)
+            .is_some_and(|sources| !sources.is_empty());
+        let update_has_subjects = config
+            .get("subjects")
+            .and_then(Value::as_array)
+            .is_some_and(|subjects| !subjects.is_empty());
+        if !update_has_subjects && config.get("mirror").is_none() && !update_has_sources {
+            config.insert("subjects".into(), serde_json::json!([name]));
+        }
         if config
             .get("storage")
             .and_then(Value::as_str)
