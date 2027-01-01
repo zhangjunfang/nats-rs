@@ -9,6 +9,7 @@
 - **本机构建**：原生 Windows（无 WSL/Kiri）fmt/clippy/release 通过，release 二进制 `nats-rs 0.559.0`（4,722,688 字节）；干净全量证据 `artifacts/verification/v0.559.0/native-windows/`。
 - **边界**：仅单机、memory stream、durable pull、无消息交付与指定时间字段；未验证年 0/负年份、更精细精度、暂停自然到期、更新携带偏移 pause、opt_start_time 归一化声明、重启/file/limits/集群/typed async-nats 完整路径；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
+- **托管CI核验**：v0.559.0 原生 Windows `main` run 53084092633、标签 `v0.559.0` run 53084100350 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S196 及全部 605 项测试。
 ## [0.558.0] - 2027-01-01
 
 - **JetStream 消费者 API level 静态元数据与 pause/update/LIST 投影（S195）**：上游 `setStaticConsumerMetadata` 按特性计算 `_nats.req.level`：非零 `pause_until`、任意 priority policy/pinned TTL/priority group → 1，`ack_policy=flow_control` → 4，否则 0。候选固定写 0 且 CONSUMER.LIST 硬编码 0。新增 `js_consumer_required_api_level`/`js_set_consumer_static_metadata`；创建解析写入计算值；LIST 从存储 metadata 读取并过滤动态字段；PAUSE 更新 pause_until 后重算；消费者更新应用字段后保留已有暂停并重算。创建/INFO 的动态 `_nats.level`/`_nats.ver` 保持不变。

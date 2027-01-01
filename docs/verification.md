@@ -7,6 +7,7 @@
 
 - 新增 websocket 官方差分 `consumer_pause_utc_normalization_matches_reference_nats_server`：A +08:00 偏移、B -08:00 偏移、C +08:00 带纳秒，CREATE/INFO/LIST 的 pause_until 均应为 UTC 同一瞬间并保留精度，metadata req.level=1。1 normalized event 与官方 nats-server v2.15.4 一致；修复前 7 个事件差异，禁用 UTC 写回重现同样 7 个差异；45 项 consumer 相关回归通过。
 - 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.559.0`（4,722,688 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 托管CI核验：`main` run 53084092633、标签 `v0.559.0` run 53084100350 均 completed successfully（原生 Windows runner，未使用 WSL/Kiri）。
 
 ## v0.558.0（JetStream 消费者 API level 静态元数据与 pause/update/LIST 投影，S195）
 
