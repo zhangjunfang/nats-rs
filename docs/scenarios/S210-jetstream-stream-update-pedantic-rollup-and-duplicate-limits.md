@@ -166,6 +166,6 @@ sequenceDiagram
 - **验证目标**：官方 async-nats 0.53.0；参考 nats-server v2.15.4 Windows exe；候选 nats-rs v0.573.0。
 - **覆盖**：S210C 显式/默认/超限 CREATE 与 UPDATE，S210D pedantic 默认上限，S210A marker TTL/rollup pedantic，S210B schedules/rollup pedantic，以及对应 INFO 投影。
 - **未覆盖**：见上方边界；尤其不宣称 mirror/sources 组合、marker 与 schedules 同时非法顺序、sealed/mirror pedantic、字段类型/JSON 解码或 STREAM.UPDATE 其余字段完整替换已完成。
-- **托管CI核验**：待补（提交后回填 run ID）。
+- **托管CI核验**：v0.573.0 原生 Windows `main` run 53167699662、标签 `v0.573.0` run 53167709998 均 completed successfully（未使用 WSL/Kiri）。
 
 - **结论**：共享 duplicate 默认/验证现遵循服务端 `max_duplicate_window`，UPDATE 的 marker TTL/rollup 与 schedules/rollup pedantic 分支已与上游一致；修复前 13 个差异，回退 v0.572.1 源码可重现；该增量不代表完整 nats-server v2.15.4 1:1 或 1.0。

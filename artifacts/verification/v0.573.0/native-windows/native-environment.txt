@@ -17,4 +17,4 @@ regression checks: 56 stream_-filtered websocket tests passed; S158 stream_confi
 local checks: cargo fmt --all --check passed; cargo clippy --all-targets --locked -- -D warnings passed; cargo build --release --locked passed; release binary nats-rs 0.573.0 size 4748800 bytes
 intermediate note: one earlier full run during development hit the existing lib test rate_limit_reserved_message_is_persisted_for_restart 90s snapshot timeout; its targeted rerun passed in 2.45s, and the final exact-source clean full run passed all 619 tests.
 scenario documents: 210 scenarios / 1050 Mermaid diagrams (each 5 diagrams, 2 sequenceDiagram).
-hosted CI: pending
+hosted CI: main run 53167699662 and tag v0.573.0 run 53167709998 both success; native Windows runner, no WSL/Kiri
