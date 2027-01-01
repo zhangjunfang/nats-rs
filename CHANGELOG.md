@@ -9,6 +9,7 @@
 - **计数与构建**：Rust **628 passed / 0 failed**；参考差分 **462 passed / 0 failed，1108 normalized events**（official async-nats 459 + raw3）；219 场景 / 1095 图；原生 Windows（无 WSL/Kiri）fmt/clippy/release 通过，release 二进制 `nats-rs 0.582.0`（4,773,888 字节）；证据 `artifacts/verification/v0.582.0/native-windows/`。
 - **边界**：仅单机、单账户 `$G`、memory stream 配置 API、默认 strict；仅验证同账户其他流 subjects 的精确/子集重叠、自身排除、mirror 移除提升配置；跨账户/cluster subjectsOverlap、运行期 mirror consumer 取消/实际镜像复制、sources/file/cluster/leaf/gateway、typed async-nats 完整路径未覆盖；无消息发布/复制/交付、消费者、重启恢复；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**。
 
+- **托管CI核验**：v0.582.0 原生 Windows `main` run 53216622965、标签 `v0.582.0` run 53216630062 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S219 与全部 628 项测试。
 ## [0.581.0] - 2027-01-02
 
 - **JetStream STREAM.UPDATE 跨流校验（S218）**：上游 `jsStreamUpdateRequest` 先对请求配置执行 `checkStreamCfg`，`mset.updatePedantic` → `configUpdateCheckLocked` 再执行 `checkStreamCfgLocked`；因此 UPDATE 同样检查非 external mirror/source 的 `max_msg_size`（10030/10046）、external delivery/api 前缀（10024/10022/10052/10021）与 source/mirror 环（500/10052 `detected cycle`）。候选此前仅 CREATE 调用 `js_validate_stream_cross_stream`，UPDATE 未调用（S217 仅补 `mirror_direct`），可把最大消息大小降到目标之下、加入非法或重叠 external 前缀、闭合 source 环，并在失败前修改配置。修复：共享函数增加 `kind` 参数，CREATE 传 `stream_create_response`、UPDATE 传 `stream_update_response`；UPDATE 以只读旧 stream 完成既有合并、默认化、S201–S217 校验与 `mirror_direct` 归一化，再用最终 config 与最终 subjects 调用跨流校验；失败直接返回且不提交，成功后重新取得可变 stream 写入 subjects/config。复用既有跨流检查与其他 UPDATE 默认化/不可变检查，CREATE 路径（S170/S171）不变。

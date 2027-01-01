@@ -137,6 +137,6 @@ sequenceDiagram
 - **验证目标**：官方 async-nats 0.53.0；参考 nats-server v2.15.4 Windows exe；候选 nats-rs v0.582.0。
 - **覆盖**：17 个事件键；精确/子集 subjects 重叠拒绝、自身更新控制、mirror 移除提升重叠拒绝与合法提升控制。
 - **未覆盖**：见上方边界；不宣称跨账户、clusters、运行期 mirror consumer 取消、实际镜像复制/sourcing、file 持久化或 typed async-nats 完整路径已覆盖。
-- **托管CI核验**：待补（提交后回填 run ID）。
+- **托管CI核验**：v0.582.0 原生 Windows `main` run 53216622965、标签 `v0.582.0` run 53216630062 均 completed successfully（未使用 WSL/Kiri）。
 
 - **结论**：UPDATE 的 subjects 跨流重叠校验现与上游一致，并排除当前流自身；mirror 提升路径同样受检查；修复前 6 个差异，回退 v0.581.0 源码可重现；该增量不代表完整 nats-server v2.15.4 1:1 或 1.0。

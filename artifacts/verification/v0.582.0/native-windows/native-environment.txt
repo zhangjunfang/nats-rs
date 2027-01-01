@@ -16,4 +16,4 @@ S219 test: official async-nats differential stream_update_subject_overlap_matche
 S219 sensitivity: before the fix 6 event keys differ: b_info_after_exact, b_info_after_subset, b_update_overlap_exact, b_update_overlap_subset, mirror_info_after_rejected, mirror_promote_overlap. The valid controls b_update_self_allowed and mirror_promote_allowed already matched. Rerunning against the v0.581.0 HEAD source reproduces the same 6 differences. Restored source passes S219, all 65 stream_ websocket tests (including S155-S170 and S201-S218) and clippy.
 local checks: cargo fmt --all --check passed; cargo clippy --all-targets --locked -- -D warnings passed; cargo build --release --locked passed; release binary nats-rs 0.582.0 size 4773888 bytes
 scenario documents: 219 scenarios / 1095 Mermaid diagrams (each 5 diagrams, 2 sequenceDiagram).
-hosted CI: pending
+hosted CI: main run 53216622965 and tag v0.582.0 run 53216630062 both success; native Windows runner, no WSL/Kiri
