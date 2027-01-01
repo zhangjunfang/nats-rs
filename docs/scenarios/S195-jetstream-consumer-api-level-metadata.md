@@ -160,6 +160,6 @@ sequenceDiagram
 - **验证目标**：官方 async-nats 0.53.0；参考 nats-server v2.15.4 Windows exe；候选 nats-rs v0.558.0。
 - **覆盖**：S195A 普通消费者级别 0、B pause 创建级别 1、C priority 创建级别 1、D flow_control 创建级别 4、E PAUSE/恢复级别切换、F 暂停后更新保留级别、最终 CONSUMER.LIST 全量 metadata。
 - **未覆盖**：见上方边界；不将本场景扩展为完整消费者 versioning、priority 运行期、持久化快照、集群或完整 JetStream。
-- **托管CI核验**：待补（提交后回填 run ID）。
+- **托管CI核验**：v0.558.0 原生 Windows `main` run 53079196013、标签 `v0.558.0` run 53079202353 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S195 及全部 604 项测试。
 
 - **结论**：消费者 `_nats.req.level` 现按 pause/priority/flow_control 计算，CREATE/INFO/PAUSE/UPDATE/LIST 投影一致；修复前 10 个事件差异，强制级别为 0 可重现。该增量是消费者 version metadata 的局部对齐，**不代表完整 nats-server v2.15.4 1:1 或 1.0**。
