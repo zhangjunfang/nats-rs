@@ -152,6 +152,6 @@ sequenceDiagram
 - **验证目标**：官方 async-nats 0.53.0；参考 nats-server v2.15.4 Windows exe；候选 nats-rs v0.564.0。
 - **覆盖**：S201A subjects 省略、B sources 省略、C subjects 空数组、D sources 非空且 subjects 省略；UPDATE 响应与 INFO 的 subjects/sources。
 - **未覆盖**：见上方边界；特别是 STREAM.UPDATE 对其他字段的完整配置替换语义、镜像/来源运行期投递、持久化重启、集群或 typed async-nats 完整 StreamConfig 路径。
-- **托管CI核验**：待补（提交后回填 run ID）。
+- **托管CI核验**：v0.564.1 原生 Windows `main` run 53110333865、标签 `v0.564.1` run 53110339798 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S201、S115 加固及全部 610 项测试。
 
 - **结论**：STREAM.UPDATE 的 subjects/sources 省略与空数组处理现按完整替换和默认 subjects 规则执行；修复前 6 个差异，禁用省略移除可重现。该增量是 STREAM.UPDATE 结构字段替换语义的局部对齐，**不代表完整 nats-server v2.15.4 1:1 或 1.0**。

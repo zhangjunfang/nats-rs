@@ -9,6 +9,7 @@
 - **补丁**：S115 `pause_until` 3s→5s、pull `expires` 15s→60s、push/pull later 等待 15s→60s；保留原有暂停抑制/恢复断言。无生产代码、协议事件或计数变更。
 - **验证**：定向连续 3 次通过（约 10.6s/次）；全量 Rust **610 passed / 0 failed**；参考差分 **444 passed / 1090 normalized events**；201 场景 / 1005 图。
 - 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.564.1`（4,726,784 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 托管CI核验：`main` run 53110333865、标签 `v0.564.1` run 53110339798 均 completed successfully（原生 Windows runner，未使用 WSL/Kiri）。
 
 ## v0.564.0（JetStream STREAM.UPDATE 省略 subjects/sources 与默认 subjects，S201）
 

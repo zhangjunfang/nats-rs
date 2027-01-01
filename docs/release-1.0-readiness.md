@@ -10,6 +10,7 @@
 - **补丁内容**：将 S115 的 `pause_until` 3s→5s、pull `expires` 15s→60s、push/pull later 等待 15s→60s，保留“暂停期间不交付、到期后 push 与 pull 均恢复交付”的断言；生产代码、协议语义、场景数与事件数不变。
 - **验证**：定向连续 3 次通过（每次约 10.6s）；全量仍为 Rust **610 passed / 0 failed**、参考差分 **444 passed / 0 failed，1090 normalized events**、**201 场景 / 1005 图**。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.564.1`（4,726,784 字节）。
+- **托管CI**：`main` run 53110333865、标签 `v0.564.1` run 53110339798 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
 
 ## v0.564.0 状态更新：JetStream STREAM.UPDATE 省略 subjects/sources 与默认 subjects（S201）
 
