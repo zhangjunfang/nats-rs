@@ -16,4 +16,4 @@ S211 test: official async-nats differential stream_first_seq_initial_sequence_ma
 S211 sensitivity: before the fix 22 event keys differ (S211A a_create/a_info_before/a_pub1/a_pub2/a_info_two/a_update_omit/a_info_after_omit/a_pub3/a_update_500/a_info_after_500/a_pub4/a_info_final; S211B b_create_zero/b_info_zero/b_info_after; S211C c_create_one/c_info_before; S211F f_create/f_info_before/f_pub1/f_pub2/f_info_after). b_pub1, c_pub1 and c_info_after already matched at the first_seq=1 boundary. Rerunning the test against the v0.573.0 HEAD source reproduces the same 22 differences. Restored source passes S211, all 57 stream_ websocket tests (including S157, S158, S159, S170, S209, S210) and clippy.
 local checks: cargo fmt --all --check passed; cargo clippy --all-targets --locked -- -D warnings passed; cargo build --release --locked passed; release binary nats-rs 0.574.0 size 4749312 bytes
 scenario documents: 211 scenarios / 1055 Mermaid diagrams (each 5 diagrams, 2 sequenceDiagram).
-hosted CI: pending
+hosted CI: main run 53173375726 and tag v0.574.0 run 53173383593 both success; native Windows runner, no WSL/Kiri

@@ -153,6 +153,6 @@ sequenceDiagram
 - **验证目标**：官方 async-nats 0.53.0；参考 nats-server v2.15.4 Windows exe；候选 nats-rs v0.574.0。
 - **覆盖**：S211A memory first_seq=100 的 CREATE/INFO/发布/UPDATE 省略/UPDATE 500/后续发布；S211B 显式 0；S211C first_seq=1；S211F file first_seq=50 的 CREATE/INFO/发布。
 - **未覆盖**：见上方边界；尤其不宣称 first_seq 文件重启、sources 复制起始、消费者起始位置或 UPDATE 多字段首错顺序已完成。
-- **托管CI核验**：待补（提交后回填 run ID）。
+- **托管CI核验**：v0.574.0 原生 Windows `main` run 53173375726、标签 `v0.574.0` run 53173383593 均 completed successfully（未使用 WSL/Kiri）。
 
 - **结论**：CREATE 的 `first_seq` 现与上游空 store 初始化语义一致，首次发布从 N 开始；UPDATE 的 first_seq 配置省略/显式值归一化与状态保持独立且一致；修复前 22 个差异，回退 v0.573.0 源码可重现；该增量不代表完整 nats-server v2.15.4 1:1 或 1.0。
