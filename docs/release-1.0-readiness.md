@@ -10,6 +10,7 @@
 - **验证**：新增 websocket 官方差分 `consumer_empty_filter_slices_match_reference_nats_server`（S193）：A `filter_subjects:[]` + `filter_subject:"s193a.a"`，初始 pending2，一次 batch2 只拉取 seq1/3（修复前 seq1/2），ACK 后 delivered/ack stream_seq3；B `last_per_subject` 同配置创建成功、初始 delivered/ack 2/2、pending1、拉取/ACK seq3（修复前 400/10094）；C `null`/空 `backoff`、`priority_groups`、`filter_subjects`、空 `description`/`deliver_group`/`sample_freq`、`priority_policy:"none"`、`opt_start_time:null`、`pause_until:null` 在创建与 INFO 中均省略且过滤交付正确。1 normalized event 与参考 nats-server v2.15.4 一致；修复前 10 个事件差异，禁用切片归一化仍 8 个差异；42 项 consumer 相关 websocket 回归通过。
 - **边界**：仅单机、memory stream、durable pull、`ack_policy=explicit` 与指定字段；未验证带非空 `deliver_group` 的 push 投递、必填空字符串、消费者更新路径、重启/file/账户与服务器 limits/集群复制、typed async-nats 完整 Config 路径；其他 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.556.0`（4,718,592 字节）。
+- **托管CI**：`main` run 53067312417、标签 `v0.556.0` run 53067321046 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
 
 ## v0.555.0 状态更新：JetStream last_per_subject 在 max_msgs_per_subject=1 时的起始序列（S192）
 

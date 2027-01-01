@@ -151,6 +151,6 @@ sequenceDiagram
 - **验证目标**：官方 async-nats 0.53.0；参考 nats-server v2.15.4 Windows exe；候选 nats-rs v0.556.0。
 - **验证范围**：S193A 普通显式 ACK 拉取、S193B `last_per_subject` 拉取、S193C null/空可选字段创建与 INFO；另重复确认 S192 的 `max_msgs_per_subject=1` 起始逻辑不受影响。
 - **未覆盖**：见上方边界；尤其不将本场景覆盖范围扩展到完整消费者配置模型、更新路径、持久化重启、集群复制或完整 JetStream。
-- **托管CI核验**：待补（提交后回填 run ID）。
+- **托管CI核验**：v0.556.0 原生 Windows `main` run 53067312417、标签 `v0.556.0` run 53067321046 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S193 及全部 602 项测试。
 
 - **结论**：空 `filter_subjects` 不再遮蔽 `filter_subject`，空/null/零值可选字段在配置投影中与 Go `omitempty` 一致。该增量是消费者配置与起始/过滤语义的局部对齐，**不代表已实现全部 JetStream 或达到 1.0**。

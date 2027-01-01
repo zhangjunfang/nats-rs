@@ -9,6 +9,7 @@
 - **本机构建**：原生 Windows（无 WSL/Kiri）fmt/clippy/release 通过，release 二进制 `nats-rs 0.556.0`（4,718,592 字节）；干净全量证据 `artifacts/verification/v0.556.0/native-windows/`。
 - **边界**：仅单机、memory stream、durable pull、ack_policy=explicit 与指定字段；未验证带非空 `deliver_group` 的 push 投递、必填字段空字符串、消费者更新路径、重启/file/账户与服务器 limits/集群/typed async-nats 完整路径；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
+- **托管CI核验**：v0.556.0 原生 Windows `main` run 53067312417、标签 `v0.556.0` run 53067321046 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S193 及全部 602 项测试。
 ## [0.555.0] - 2027-01-01
 
 - **JetStream last_per_subject 在 max_msgs_per_subject=1 时的起始序列（S192）**：修复 `js_select_starting_sequence` 的 `last_per_subject` 分支在 `max_msgs_per_subject=1` 时仍构造 skip list 的问题。上游 `selectStartingSeqNo` 在该配置下视为普通消费者，`sseq=FirstSeq` 且不创建 `o.lss`，因此 filter 首匹配不在 FirstSeq 时初始 delivered/ack_floor 为 FirstSeq-1，无匹配时仍从 FirstSeq 开始。候选读取 stream config 的 `max_msgs_per_subject`（缺省 -1）；为 1 时返回 `first_seq.max(1)`，保持 skip_list 空、skip_resume=0；其他值保留按 filter 各 subject 最后 seq 的 skip-list 路径（有匹配取最小、无匹配回退 last_seq）。
