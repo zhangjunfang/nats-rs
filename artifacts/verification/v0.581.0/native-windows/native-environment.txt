@@ -16,4 +16,4 @@ S218 test: official async-nats differential stream_update_cross_stream_validatio
 S218 sensitivity: before the fix 10 event keys differ: mirror_update_max_too_small, mirror_info_after_rejected, source_update_max_too_small, source_info_after_rejected, external_update_deliver_wildcard, external_info_after_rejected, overlap_update_deliver_overlap, overlap_info_after_rejected, cycle_update_source_cycle, cycle_info_a_after_rejected. The valid mirror_update_max_equal_allowed control already matched. Rerunning against the v0.580.0 HEAD source reproduces the same 10 differences. Restored source passes S218, all 64 stream_ websocket tests (including S155-S170 and S201-S217) and clippy.
 local checks: cargo fmt --all --check passed; cargo clippy --all-targets --locked -- -D warnings passed; cargo build --release --locked passed; release binary nats-rs 0.581.0 size 4773376 bytes
 scenario documents: 218 scenarios / 1090 Mermaid diagrams (each 5 diagrams, 2 sequenceDiagram).
-hosted CI: pending
+hosted CI: main run 53211751918 and tag v0.581.0 run 53211759178 both success; native Windows runner, no WSL/Kiri

@@ -155,6 +155,6 @@ sequenceDiagram
 - **验证目标**：官方 async-nats 0.53.0；参考 nats-server v2.15.4 Windows exe；候选 nats-rs v0.581.0。
 - **覆盖**：23 个事件键；mirror/source `max_msg_size` 拒绝、external delivery 通配/重叠拒绝、source 环拒绝、更新后 INFO 不变、合法 mirror 更新控制。
 - **未覆盖**：见上方边界；不宣称真实 external 域连接、UPDATE 期 api 前缀检查、cluster lookup、typed async-nats 完整路径、file/cluster/leaf/gateway 或运行期复制已覆盖。
-- **托管CI核验**：待补（提交后回填 run ID）。
+- **托管CI核验**：v0.581.0 原生 Windows `main` run 53211751918、标签 `v0.581.0` run 53211759178 均 completed successfully（未使用 WSL/Kiri）。
 
 - **结论**：UPDATE 跨流校验现与 CREATE 共用同一实现，并在拒绝时保持旧配置；修复前 10 个差异，回退 v0.580.0 源码可重现；该增量不代表完整 nats-server v2.15.4 1:1 或 1.0。
