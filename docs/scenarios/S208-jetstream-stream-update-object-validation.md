@@ -158,6 +158,6 @@ sequenceDiagram
 - **验证目标**：官方 async-nats 0.53.0；参考 nats-server v2.15.4 Windows exe；候选 nats-rs v0.571.0。
 - **覆盖**：S208A 七个 UPDATE 探针（preferred、空 placement、合法 tags、transform 非法源/目标、republish 循环/非法映射）的 UPDATE 响应与最终 INFO。
 - **未覆盖**：见上方边界；尤其不宣称 UPDATE pedantic 语义、placement 运行期、transform/republish 实际消息运行期、字段类型/非法 JSON 解码或 STREAM.UPDATE 其余字段完整替换已完成。
-- **托管CI核验**：待补（提交后回填 run ID）。
+- **托管CI核验**：v0.571.0 原生 Windows `main` run 53149350516、标签 `v0.571.0` run 53149357117 均 completed successfully（未使用 WSL/Kiri）。
 
 - **结论**：STREAM.UPDATE 对 placement/subject_transform/republish 的校验与规范化现在与上游一致；修复前 7 个差异，回退到 v0.570.0 源码可重现；该增量不代表完整 nats-server v2.15.4 1:1 或 1.0。

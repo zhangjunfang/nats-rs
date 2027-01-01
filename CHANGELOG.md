@@ -9,6 +9,8 @@
 - **计数与构建**：Rust **617 passed / 0 failed**；参考差分 **451 passed / 0 failed，1097 normalized events**；208 场景 / 1040 图；原生 Windows（无 WSL/Kiri）fmt/clippy/release 通过，release 二进制 nats-rs 0.571.0（4,746,752 字节）；证据 artifacts/verification/v0.571.0/native-windows/。
 - **边界**：仅单机 memory stream 配置 API、无消息/消费者、无 file 数据写入或重启；未覆盖 UPDATE pedantic 语义、placement 运行期、transform/republish 实际消息运行期、mirror/sources 流、字段类型/非法 JSON 解码、服务器级 limit 配置、年0/负年份、偏移秒、超纳秒、typed async-nats 完整 StreamConfig 路径；STREAM.UPDATE 其余字段完整替换尚未实现；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；/varz.cpu 仍 0；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
 
+- **托管CI核验**：v0.571.0 原生 Windows `main` run 53149350516、标签 `v0.571.0` run 53149357117 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S208 及全部 617 项测试。
+
 ## [0.570.0] - 2027-01-01
 
 - **JetStream STREAM.CREATE 与 STREAM.UPDATE 副本数校验（S207）**：上游 checkStreamCfgLocked 默认 num_replicas 0→1，>5→500/10052 maximum replicas is 5，<0→400/10133 replicas count cannot be negative；单机 addStream 与 configUpdateCheckLocked 拒绝 cfg.Replicas>1→500/10074 replicas > 1 not supported in non-clustered mode。候选创建路径已有 >5/<0 检查但缺少单机 >1；更新路径三项均缺。修复：CREATE 在完整校验与 0→1 归一化后新增单机 >1→10074（保持 S161V 等既有错误优先级）；UPDATE 在 S203 默认化后依次加入 >5、<0、>1 三项检查；成功路径其它默认化/合并未改。
