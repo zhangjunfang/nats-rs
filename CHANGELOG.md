@@ -9,6 +9,8 @@
 - **本机构建**：原生 Windows（无 WSL/Kiri）fmt/clippy/release 通过，release 二进制 `nats-rs 0.555.0`（4,717,056 字节）；干净全量证据 `artifacts/verification/v0.555.0/native-windows/`。
 - **边界**：仅单机、单账户 `$G`、memory stream、durable pull、ack_policy=explicit、单 filter_subject、mmp=1 与 mmp=2 对照；未验证 filter_subjects 数组、删除/过期/purge 后起点、mmp 与其他配置组合、消费者重启、file、集群/复制、typed async-nats 完整路径；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
+- **托管CI核验**：v0.555.0 原生 Windows `main` run 53061842504、标签 `v0.555.0` run 53061850265 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S192 及全部 601 项测试。
+
 ## [0.554.0] - 2027-01-01
 
 - **JetStream legacy ephemeral consumer 自动命名与配置投影（S191）**：修复 legacy `$JS.API.CONSUMER.CREATE.<stream>` 无 subject 名、无 durable、无 `config.name` 时的自动命名：候选此前使用 `ephemeral_{counter}`，上游使用 `createConsumerName()=getHash(nuid.Next())`（8 字符 base62）。新增 `js_create_consumer_name()`：随机 22 字符 base62 NUID 形状输入→SHA-256 前 8 字节→8 字符 base62，碰撞循环重试；legacy 无名路径改用该名。上游 `newConsumer` 先复制 `o.cfg=*config` 再在局部 `config.Name` 写入生成名，因此响应/INFO 的顶层 name 为生成名而 `config.name` 为空并 omitempty 省略；候选在 `api_legacy_ephemeral && api_consumer_name.is_none()` 且 config.name 空/缺失时移除 `config.name`。显式名称、durable、新式路由不变。

@@ -117,7 +117,7 @@ sequenceDiagram
 - **S192C（mmp=2 对照）**：CREATE `S192C`、mmp=2；发布 `s192c.other` seq1、`s192c.target` seq2、`s192c.tail` seq3；创建 `C192C`（filter `s192c.target`、last_per_subject、explicit）。仍走 skip-list 路径，初始 INFO **delivered.stream_seq=1、ack_floor.stream_seq=1、num_pending=1**；拉取 target seq2 并 ACK 后 **1/2、1/2、pending=0**。
 - **敏感性验证**：临时将 `if max_msgs_per_subject == 1` 改为 `false && ...` 后运行 S192，立即出现 `a_info_initial`、`b_info_initial`、`b_info_pending` 差异；恢复后 S192 与 41 项 consumer 回归全部通过。
 - **1 个 normalized event** 与官方 nats-server v2.15.4 全部比较字段一致。
-- **托管CI核验**：待补（提交后回填 run ID）。
+- **托管CI核验**：v0.555.0 原生 Windows `main` run 53061842504、标签 `v0.555.0` run 53061850265 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S192 及全部 601 项测试。
 
 ## 8. 边界
 
