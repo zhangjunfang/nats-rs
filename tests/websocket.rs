@@ -42149,6 +42149,197 @@ async fn stream_update_omitted_subjects_and_sources_match_reference_nats_server(
     let _ = std::fs::remove_dir_all(&root);
 }
 
+fn s202_stream_view(value: &Value) -> Value {
+    let config = &value["config"];
+    json!({
+        "type": value["type"],
+        "error_present": value.get("error").is_some(),
+        "error_code": value["error"]["code"],
+        "error_err_code": value["error"]["err_code"],
+        "error_description": value["error"]["description"],
+        "config_present": value.get("config").is_some(),
+        "subjects": config["subjects"],
+        "max_consumers": config["max_consumers"],
+        "max_msgs": config["max_msgs"],
+        "max_bytes": config["max_bytes"],
+        "max_age": config["max_age"],
+        "max_msgs_per_subject": config["max_msgs_per_subject"],
+        "max_msg_size": config["max_msg_size"],
+        "duplicate_window": config["duplicate_window"],
+    })
+}
+
+async fn s202_stream_info(client: &async_nats::Client, name: &str) -> Value {
+    let response = client
+        .request(format!("$JS.API.STREAM.INFO.{name}"), Bytes::new())
+        .await
+        .expect("official async-nats S202 stream info");
+    let value: Value = serde_json::from_slice(&response.payload).unwrap_or(Value::Null);
+    s202_stream_view(&value)
+}
+
+async fn s202_stream_update(client: &async_nats::Client, name: &str, payload: &str) -> Value {
+    let response = client
+        .request(
+            format!("$JS.API.STREAM.UPDATE.{name}"),
+            Bytes::from(payload.to_owned()),
+        )
+        .await
+        .expect("official async-nats S202 stream update");
+    let value: Value = serde_json::from_slice(&response.payload).unwrap_or(Value::Null);
+    s202_stream_view(&value)
+}
+
+async fn s202_stream_update_limits_scenario(tcp_port: u16, _monitor_port: u16) -> Vec<Value> {
+    let client = async_nats::ConnectOptions::new()
+        .name("s202-stream-update-limits")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S202 client connects");
+    let mut event = serde_json::Map::new();
+    let create_payload = |name: &str| {
+        let subject = format!("{}.>", name.to_ascii_lowercase());
+        format!(
+            r#"{{"name":"{name}","subjects":["{subject}"],"storage":"memory","max_consumers":2,"max_msgs":5,"max_bytes":4096,"max_age":5000000000,"max_msgs_per_subject":2,"max_msg_size":1024,"duplicate_window":1000000000}}"#
+        )
+    };
+    for name in ["S202A", "S202B"] {
+        let payload = create_payload(name);
+        event.insert(
+            format!("{name}_create"),
+            s180_raw_outcome(&client, &format!("$JS.API.STREAM.CREATE.{name}"), &payload).await,
+        );
+        event.insert(
+            format!("{name}_info_before"),
+            s202_stream_info(&client, name).await,
+        );
+    }
+
+    // A: all limits omitted -> upstream resets each limit to its default.
+    let payload_a = r#"{"name":"S202A","storage":"memory"}"#;
+    event.insert(
+        "a_update_omit_limits".to_owned(),
+        s202_stream_update(&client, "S202A", payload_a).await,
+    );
+    event.insert(
+        "S202A_info_after".to_owned(),
+        s202_stream_info(&client, "S202A").await,
+    );
+
+    // B: only max_msgs provided; all other omitted limits reset.
+    let payload_b = r#"{"name":"S202B","storage":"memory","max_msgs":3}"#;
+    event.insert(
+        "b_update_one_limit".to_owned(),
+        s202_stream_update(&client, "S202B", payload_b).await,
+    );
+    event.insert(
+        "S202B_info_after".to_owned(),
+        s202_stream_info(&client, "S202B").await,
+    );
+
+    vec![Value::Object(event)]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stream_update_omitted_limits_match_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-stream-update-limits-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S202 stream update limits server");
+    let candidate_events = s202_stream_update_limits_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    assert_eq!(candidate_events.len(), 1, "S202 event count");
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S202");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s202_stream_update_limits_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        if let (Some(candidate_event), Some(reference_event)) = (
+            candidate_events.first().and_then(Value::as_object),
+            reference_events.first().and_then(Value::as_object),
+        ) {
+            for (key, candidate_value) in candidate_event {
+                let reference_value = reference_event.get(key);
+                if Some(candidate_value) != reference_value {
+                    eprintln!(
+                        "S202 DIFF {key}: reference={}",
+                        reference_value.unwrap_or(&Value::Null)
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate STREAM.UPDATE omitted limits differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S202 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s185_next_push(subscriber: &mut async_nats::Subscriber, wait: Duration) -> Value {
     match tokio::time::timeout(wait, subscriber.next()).await {
         Ok(Some(message)) => json!({

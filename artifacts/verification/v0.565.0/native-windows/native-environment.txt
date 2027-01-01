@@ -1,0 +1,18 @@
+native Windows; no WSL/Kiri
+date: 2027-01-01 Asia/Shanghai
+rustc: rustc 1.101.0 (4fe83d837 2026-12-22)
+cargo: cargo 1.101.0 (6b5fa4792 2026-12-16)
+official reference: nats-server v2.15.4 Windows exe SHA256 11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29
+candidate: nats-rs v0.565.0 (protocol target 2.15.4)
+official async-nats client: 0.53.0
+clean runtime TEMP/TMP: F:\DSH-code\.tmp\native-s217-runtime
+test command: NATS_RS_REFERENCE_BIN=... NATS_RS_CANDIDATE_BIN=F:\DSH-code\nats-rs\target\debug\nats-rs.exe cargo test --all-targets --locked -- --test-threads=2
+Rust total: 611 passed / 0 failed (lib80 auth6 core15 governance8 jetstream20 monitoring17 nkey5 ref288 tls3 websocket169 main0)
+reference differential: 445 passed / 0 failed, 1091 normalized events (official async-nats 442 + raw3)
+v0.565.0 scope: S202 stream update omitted numeric limits and duplicate_window reset.
+S202: STREAM.UPDATE decodes a full StreamConfigRequest, so omitted numeric limits are zero values that are normalized to creation defaults. The candidate merged over the old config and retained custom limits. Mark whether max_consumers, max_msgs, max_bytes, max_age, max_msgs_per_subject, max_msg_size and duplicate_window are present. Reset omitted numeric limits to -1/-1/-1/0/-1/-1. For an omitted duplicate_window, compute max_age > 0 ? min(max_age, 120s) : 120s when neither mirror nor sources is present, otherwise remove the key. Explicit limits are preserved; other merge behavior is unchanged.
+S202 test: stream_update_omitted_limits_match_reference_nats_server (official async-nats 0.53.0; raw UPDATE/INFO). S202A creates custom limits then omits all of them; S202B provides only max_msgs=3. Both streams use distinct subjects s202a.> and s202b.>. One normalized event matches; before the fix BOTH updates and BOTH INFO projections differ (4 differences); disabling the defaults reproduced the same 4 differences. 4 stream_update tests, 3 stream mirror/source regressions and stream_source_time pass; clippy passes.
+scenario documents: 202 scenarios / 1010 Mermaid diagrams (each 5 diagrams, 2 sequenceDiagram).
+note: an earlier full-suite attempt in this round hit host disk exhaustion while linking (No space left on device); the regenerable target/debug/incremental cache was removed and this clean full run passed.
+local checks: cargo fmt --all --check passed; cargo clippy --all-targets --locked -- -D warnings passed; cargo build --release --locked passed; release binary nats-rs 0.565.0 size 4729856 bytes
+hosted CI: pending

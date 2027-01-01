@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.565.0] - 2027-01-01
+
+- **JetStream STREAM.UPDATE 省略数值限制与 duplicate_window 默认（S202）**：上游将 STREAM.UPDATE 请求解码为完整 `StreamConfigRequest`，省略的数值限制为零值并由 `setStreamConfigDefaults`/`checkStreamCfg` 归一化为创建默认值；候选以旧配置为底合并，省略 `max_consumers`/`max_msgs`/`max_bytes`/`max_age`/`max_msgs_per_subject`/`max_msg_size`/`duplicate_window` 时保留旧自定义限制。修复：UPDATE 合并前记录这 7 个键是否存在；缺失的 6 个数值限制重置为 -1/-1/-1/0/-1/-1；缺失 duplicate_window 时按最终 max_age 与 mirror/sources 计算默认或移除；显式提供的限制保留，其他字段合并逻辑未变。
+- **验证**：新增 websocket 官方差分 `stream_update_omitted_limits_match_reference_nats_server`（S202A 全部省略、S202B 仅显式 max_msgs=3；UPDATE+INFO）；1 normalized event 与官方一致；修复前 4 个差异，临时禁用默认分支重现同样 4 个差异；4 项 stream_update、3 项 mirror/source 回归、S198 与 clippy 通过。
+- **计数与构建**：Rust **611 passed / 0 failed**；参考差分 **445 passed / 0 failed，1091 normalized events**；202 场景 / 1010 图；原生 Windows（无 WSL/Kiri）fmt/clippy/release 通过，release 二进制 `nats-rs 0.565.0`（4,729,856 字节）；证据 `artifacts/verification/v0.565.0/native-windows/`。
+- **边界**：仅单机 memory stream、无消息交付；只覆盖 6 个数值限制与 duplicate_window 的省略默认及显式 max_msgs 保留；STREAM.UPDATE 对其他字段仍采用候选字段合并，未实现完整配置替换；未覆盖运行期 mirror/source、年 0/负年份、偏移秒、超纳秒、重启/file/limits/集群/typed async-nats 完整路径；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**。
+
 ## [0.564.1] - 2027-01-01
 
 - **测试稳定性补丁：S115 暂停恢复等待窗口（无生产代码变更）**：v0.564.0 main CI run 53107585602 在既有 `consumer_pause_suppresses_then_resumes_delivery_matches_reference_nats_server` 失败——参考端 pause 恢复交付未在 pull 15s expires 内出现，`pull_later` 为 408、`push_later` 为空，而候选已恢复交付；同一提交标签 CI run 53107592181 成功。将 S115 的 `pause_until` 3s→5s、pull `expires` 15s→60s、push/pull later 等待 15s→60s，保留暂停抑制与恢复交付断言。定向连续 3 次通过（约 10.6s/次）；生产代码、协议语义与计数不变。

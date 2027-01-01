@@ -14065,6 +14065,13 @@ fn handle_js_api(
         let update_has_mirror = update.contains_key("mirror");
         let update_has_subjects_key = update.contains_key("subjects");
         let update_has_sources_key = update.contains_key("sources");
+        let update_has_max_consumers = update.contains_key("max_consumers");
+        let update_has_max_msgs = update.contains_key("max_msgs");
+        let update_has_max_bytes = update.contains_key("max_bytes");
+        let update_has_max_age = update.contains_key("max_age");
+        let update_has_max_msgs_per_subject = update.contains_key("max_msgs_per_subject");
+        let update_has_max_msg_size = update.contains_key("max_msg_size");
+        let update_has_duplicate_window = update.contains_key("duplicate_window");
         let mut config = stream.config.as_object().cloned().unwrap_or_default();
         if !update_has_mirror {
             config.remove("mirror");
@@ -14118,6 +14125,43 @@ fn handle_js_api(
                 config.insert("subjects".into(), serde_json::json!([name]));
             } else {
                 config.remove("subjects");
+            }
+        }
+        for (field, present, default) in [
+            (
+                "max_consumers",
+                update_has_max_consumers,
+                serde_json::json!(-1),
+            ),
+            ("max_msgs", update_has_max_msgs, serde_json::json!(-1)),
+            ("max_bytes", update_has_max_bytes, serde_json::json!(-1)),
+            ("max_age", update_has_max_age, serde_json::json!(0)),
+            (
+                "max_msgs_per_subject",
+                update_has_max_msgs_per_subject,
+                serde_json::json!(-1),
+            ),
+            (
+                "max_msg_size",
+                update_has_max_msg_size,
+                serde_json::json!(-1),
+            ),
+        ] {
+            if !present {
+                config.insert(field.to_owned(), default);
+            }
+        }
+        if !update_has_duplicate_window {
+            if config.get("mirror").is_none() && !has_sources {
+                let max_age = config.get("max_age").and_then(Value::as_i64).unwrap_or(0);
+                let default = if max_age > 0 {
+                    max_age.min(120_000_000_000)
+                } else {
+                    120_000_000_000
+                };
+                config.insert("duplicate_window".into(), serde_json::json!(default));
+            } else {
+                config.remove("duplicate_window");
             }
         }
         if config

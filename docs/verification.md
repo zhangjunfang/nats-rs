@@ -3,6 +3,11 @@
 验证日期：2026-12-30（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.565.0（JetStream STREAM.UPDATE 省略数值限制与 duplicate_window 默认，S202）
+
+- 新增 websocket 官方差分 `stream_update_omitted_limits_match_reference_nats_server`：S202A 省略全部数值限制、S202B 仅显式提供 `max_msgs=3`；UPDATE 响应与 INFO 的 subjects 及 7 个限制字段应与上游默认化一致（A：max_consumers=-1、max_msgs=-1、max_bytes=-1、max_age=0、max_msgs_per_subject=-1、max_msg_size=-1、duplicate_window=2m；B：max_msgs=3，其余同上）。1 normalized event 与官方 nats-server v2.15.4 一致；修复前 4 个差异，临时禁用默认化与 duplicate_window 分支重现同样 4 个差异；4 项 `stream_update`、3 项 mirror/source 回归、S198 与 clippy 通过。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.565.0`（4,729,856 字节）；证据目录含 all-rust-tests（611 passed）、fmt、clippy、release-build、native-environment。
+
 ## v0.564.1（S115 暂停恢复测试稳定性，无生产代码变更）
 
 - **原因**：v0.564.0 main CI run 53107585602 在 S115 差分失败（参考端 `pull_later` 408、`push_later` 空，候选已交付）；同提交标签 CI run 53107592181 成功。15s 等待窗口不足以覆盖托管 runner 上的暂停恢复延迟。
