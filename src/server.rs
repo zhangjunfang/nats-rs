@@ -8028,6 +8028,12 @@ fn js_parse_create(
             );
         }
     }
+    if config
+        .get("first_seq")
+        .is_some_and(|value| value.is_null() || value.as_u64() == Some(0))
+    {
+        config.remove("first_seq");
+    }
     let required_level = js_required_api_level(&config);
     let metadata = config
         .entry("metadata".to_owned())
@@ -13916,14 +13922,24 @@ fn handle_js_api(
             return Some(error);
         }
         let now = js_now();
+        let initial_first_seq = config.get("first_seq").and_then(Value::as_u64).unwrap_or(0);
+        let (first_seq, last_seq, next_seq) = if initial_first_seq > 0 {
+            (
+                initial_first_seq,
+                initial_first_seq.saturating_sub(1),
+                initial_first_seq,
+            )
+        } else {
+            (0, 0, 1)
+        };
         let stream = JsStream {
             subjects,
             config,
             created: now,
             messages: BTreeMap::new(),
-            next_seq: 1,
-            first_seq: 0,
-            last_seq: 0,
+            next_seq,
+            first_seq,
+            last_seq,
             first_ts: None,
             last_ts: None,
             consumers: HashMap::new(),
@@ -14336,6 +14352,7 @@ fn handle_js_api(
             "allow_atomic",
             "allow_batched",
             "subject_delete_marker_ttl",
+            "first_seq",
         ] {
             config.remove(field);
         }
@@ -14365,6 +14382,12 @@ fn handle_js_api(
             if config.get(field).and_then(Value::as_bool) != Some(true) {
                 config.remove(field);
             }
+        }
+        if config
+            .get("first_seq")
+            .is_some_and(|value| value.is_null() || value.as_u64() == Some(0))
+        {
+            config.remove("first_seq");
         }
         if config
             .get("subject_delete_marker_ttl")

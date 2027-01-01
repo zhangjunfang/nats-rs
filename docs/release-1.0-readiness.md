@@ -1,9 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2027-01-02（Asia/Shanghai）
-评估基线：`nats-rs v0.573.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.574.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
 
+## v0.574.0 状态更新：JetStream STREAM.CREATE first_seq 初始序列与 UPDATE 配置归一化（S211）
+
+- **缺口与实现**：上游 `StreamConfig.FirstSeq`（`uint64`，`omitempty`）在 CREATE 时对空 store 执行 `first_seq=N>0` 的 purge 初始化：`first=N`、`last=N-1`、`next=N`，首条发布从 N 开始；显式/缺省 0 时 config 省略该键、默认从 1 开始；UPDATE 只替换配置，不把新 first_seq 应用到已有 store，显式/省略 0 后 config 省略而 state 与后续序号不变；mirror `N>0` 返回 `400/10143`（S170 已覆盖）。候选 Create 固定 state 为 0/0/1，显式 0 保留在 config，UPDATE 保留旧 first_seq。修复：`js_parse_create` 返回前移除 null/0 first_seq；STREAM.CREATE handler 读取最终 N>0 设置 `JsStream.first_seq=N`、`last_seq=N-1`、`next_seq=N`（memory 与 file 共用，file 快照沿用这些字段），否则 0/0/1；UPDATE 将 first_seq 纳入省略时清除的旧可选字段并在合并后移除 null/0，非零仅写 config、不重置 state。
+- **验证**：新增 websocket 官方差分 `stream_first_seq_initial_sequence_matches_reference_nats_server`（S211，1 normalized event）：S211A memory first_seq=100 的 CREATE/INFO、发布 one/two 的 ack seq=100/101、UPDATE 省略后 config 无 first_seq 且 state 仍 100/101、发布 three seq=102、UPDATE 显式 first_seq=500 后 config=500 且 state 仍 100/102、发布 four seq=103 与最终 INFO；S211B 显式 0（config 省略、发布 seq=1）；S211C first_seq=1（state first=1/last=0、发布 seq=1）；S211F file first_seq=50（CREATE/INFO、发布 seq=50/51、state bytes）。修复前 22 个事件差异，用 v0.573.0 源码重跑重现同样 22 个差异；b_pub1/c_pub1/c_info_after 原本匹配；57 项 `stream_`（含 S157/S158/S159/S170/S209/S210）与 clippy 通过。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.574.0`（4,749,312 字节）。
+- **边界**：仅单机、单账户 `$G`、memory/file stream 配置与发布 API，无真实 file 重启恢复、无消费者/交付、无镜像/源运行期；未覆盖 first_seq 文件快照重启、sources 复制起始、消费者起算点、UPDATE 同时改 first_seq 与 max_age 等字段的首错顺序、字段类型混合错误、cluster/leaf/gateway、typed async-nats 完整 StreamConfig 路径；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**。
 ## v0.573.0 状态更新：JetStream STREAM.UPDATE pedantic TTL/rollup 与 duplicate_window 服务端上限（S210）
 
 - **缺口与实现**：上游 `checkStreamCfgLocked` 在 pedantic 下拒绝 `subject_delete_marker_ttl>0` 缺 `allow_msg_ttl`（500/10052 TTL disabled）、缺 `allow_rollup_hdrs`（500/10052 roll-up disabled）及 `allow_msg_schedules=true` 缺 rollup（500/10052 schedules roll-up disabled）；非 pedantic 自动启用依赖并清 `deny_purge`。服务端 `jetstream.limits.duplicate_window` 使默认 `2m` 先压到 limit：`2m > limit` 且 pedantic → 400/10157 `duplicate window limits are higher than current limits`，否则取 limit；随后 `max_age < maxWindow` 且 pedantic → 400/10157 `duplicate window cannot be bigger than max age`，否则取 max_age；显式/默认窗口 > limit → 500/10052 `duplicates window can not be larger then server limit of 30s`。候选 CREATE/UPDATE 忽略该 limit，UPDATE marker/schedules 无条件自动启用。修复：`js_parse_create` 接收 `max_duplicate_window_ns`，CREATE 仅在无 mirror/sources 且 duplicate 缺省/0 进入默认分支（显式非零不进），建立 limit→max_age 的上游顺序并在验证阶段加入服务端上限；UPDATE 读取同一服务端上限，在缺省/0 默认分支按同序处理并在验证中加入上限错误；UPDATE marker TTL 与 schedules 分支按 pedantic 直接返回 500/10052 原文案，非 pedantic 保持自动归一化。

@@ -2,9 +2,9 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.573.0）
+## 已验证基线（v0.574.0）
 
-- Rust 测试 **619** 通过；参考差分 **453** 测试 / **1099** normalized events；官方 async-nats harness **450** 个，S40–S325、S47–S210（另含 3 个 raw/进程 harness）。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
+- Rust 测试 **620** 通过；参考差分 **454** 测试 / **1100** normalized events；官方 async-nats harness **451** 个，S40–S325、S47–S211（另含 3 个 raw/进程 harness）。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
 - **v0.517.1 测试稳定性补丁（S66）**：S66 connz 关闭记录场景在关闭 alice 前显式 `alice_main/_alice_extra/_alice_queue.unsubscribe().await` 并 `alice.flush().await`，避免 UNSUB 与 close 竞态导致 closed 记录 `s66-alice` 的 `subscriptions` 偶发 3 与官方 0 的差异（v0.517.0 main run 52817062835 失败、tag run 52817072294 成功）；生产代码、事件内容与计数（561/397/1043、154 场景/770 图）不变；S66 定向连续 5 次通过；证据 `artifacts/verification/v0.517.1/native-windows/`。
 - **v0.508.1 测试稳定性补丁（S79）**：S79 场景原以 drop(sub_b) 尽力 UNSUB 后立即关闭 client_b，closed 记录中 s79-b 的 subscriptions 出现 0/null 与 1/["s79.b"] 差异（v0.508.0 main run 52745450495 失败，tag run 52745462431 成功）；改为显式 `sub_b.unsubscribe().await` + `client_b.flush().await` 再关闭；生产代码、事件内容与计数（551/387/1033、145 场景/725 图）不变，S79 定向连续 3 次通过。
 - **v0.506.1 测试稳定性补丁（S137）**：`tests/websocket.rs` 新增 `s137_wait_ok_settled`，在记录 S137 `ok_info` 前以 10s 预算/20ms 间隔轮询 CONSUMER.INFO 直到最终状态；v0.506.0 tag run 52731448650 的 `pull_request_limits_match_reference_nats_server` 失败中 reference `ok_info` 为 `ack_floor=0/num_ack_pending=2/delivered=2`，候选已 `ack_floor=2/num_ack_pending=0`；main run 52731440947 成功；生产代码、事件内容与计数（549/385/1031、143 场景/715 图）不变。
@@ -13,7 +13,7 @@
 - **v0.500.1 测试稳定性补丁**：connect_with_timeout（参考/候选进程启动或重启后的 TCP 端口就绪等待）由 8s 扩大到 30s，覆盖文件存储重启在负载较高的 Windows runner 上恢复较慢的情况（v0.500.0 main run 52679104649 的 S223 失败 port 49397 did not become ready: connection timed out）；生产代码、事件内容与计数（541/379/1025、137 场景/685 图）不变。
 - v0.446.1 仅修正 S81 官方差分测试对运行时 `/varz.cpu` 的精确比较，改为 `cpu_is_number` 类型比较；生产代码、事件内容与计数不变。
 - 官方 reference 固定 nats-server v2.15.4 Windows 原生 exe，SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`。
-- 原生 Windows 干净证据在 `artifacts/verification/v0.573.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s226-runtime`；无 WSL/Kiri）。
+- 原生 Windows 干净证据在 `artifacts/verification/v0.574.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s227-runtime`；无 WSL/Kiri）。
 - **v0.483.1 测试稳定性补丁（S120/S110）**：S120 初始消息发布间增加 100ms 间隔，保证 Windows 时间戳严格递增；S110 stream_info 测试等待官方 JetStream publish ack 后再 delete seq2；生产代码、事件内容与计数不变；v0.483.0 tag CI 失败原因即这两处托管 runner 时序。
 - **v0.462.1 测试稳定性补丁（S43）**：`run_s43_suite` 在两次 `raw.ack` 后调用 `wait_s43_ack_state` 轮询 `/jsz?consumers=1`，等待 `ack_floor` 1/1 与 2/2、`num_ack_pending=0`、`num_pending` 1/0 后再记录正式 observed event，消除 ACK 处理与 `/jsz` 快照竞态；生产代码/事件/计数不变，S43 定向官方差分连续 10 次通过。
 - **v0.458.1 测试稳定性补丁（S65）**：`closed_connz_raw_ring2` 读取 PONG 后 `shutdown()` 写半部发送 FIN、读取至服务端 EOF 后再 drop，避免 Windows 在未读接收数据时产生 RST 造成的关闭原因抖动；生产代码/事件/计数不变，S65 定向官方差分连续 10 次通过。
@@ -24,6 +24,12 @@
 
 - v0.435.1 仅扩大既有 `allow_responses_permissions_match_reference_nats_server` 差分的 request_timeout、订阅/发布违规事件和观察等待窗口，事件内容与生产代码不变，用于消除托管 runner 时序抖动；能力边界与 S70 相同。
 
+### 里程碑（S211，JetStream STREAM.CREATE first_seq 初始序列与 UPDATE 配置归一化）
+
+- **缺口**：上游 `StreamConfig.FirstSeq` 在 CREATE 时初始化空 store：N>0 → first=N、last=N-1、next=N，首条发布从 N 开始；显式/缺省 0 在 config 中 omitempty 省略；UPDATE 只更新配置，不重置已有 store 状态。候选 Create 固定 0/0/1，显式 0 保留 config，UPDATE 保留旧 first_seq。
+- **实现**：`js_parse_create` 返回前移除 null/0 first_seq；CREATE handler 按最终 N 设置 `JsStream` 的 first/last/next（memory 与 file 共用，file 快照保存这些字段）；UPDATE 将 first_seq 纳入省略清除列表并在合并后移除 null/0，非零只改 config、不触碰 state。mirror N>0 的 S170 拒绝与 S157 类型校验未改。
+- **验证**：新增 websocket `stream_first_seq_initial_sequence_matches_reference_nats_server`（S211，1 normalized event）：S211A memory first_seq=100（CREATE/INFO、发布 seq100/101、UPDATE 省略/显式500、state 保持、后续 seq102/103）；S211B 显式0；S211C first_seq=1；S211F file first_seq=50（发布 seq50/51、bytes）。修复前 22 个事件差异，回退 v0.573.0 源码重现；b_pub1/c_pub1/c_info_after 原本匹配；57 项 stream_（含 S157/S158/S159/S170/S209/S210）与 clippy 通过；全量 620、参考 454/1100（official 451 + raw3）、211 场景/1055 图。
+- **边界**：仅单机 memory/file 配置与发布 API；first_seq 文件重启、sources 复制起始、消费者起算点、UPDATE 多字段首错顺序、cluster/typed async-nats 完整路径未实现，不代表 1.0。
 ### 里程碑（S210，JetStream STREAM.UPDATE pedantic TTL/rollup 与 duplicate_window 服务端上限）
 
 - **缺口**：上游 `checkStreamCfgLocked` 在 pedantic 下对 marker TTL 缺 TTL/rollup、schedules 缺 rollup 直接报错；并以 `jetstream.limits.duplicate_window` 限制 CREATE/UPDATE 默认与显式 duplicate 窗口。候选 CREATE/UPDATE 忽略 `lim.Duplicates`，UPDATE marker/schedules 无条件自动启用依赖。

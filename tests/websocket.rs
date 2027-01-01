@@ -44246,6 +44246,293 @@ async fn stream_update_pedantic_and_duplicate_window_limits_match_reference_nats
     let _ = std::fs::remove_dir_all(&root);
 }
 
+fn s211_stream_view(value: &Value) -> Value {
+    let config = &value["config"];
+    let state = &value["state"];
+    json!({
+        "type": value["type"],
+        "error_present": value.get("error").is_some(),
+        "error_code": value["error"]["code"],
+        "error_err_code": value["error"]["err_code"],
+        "error_description": value["error"]["description"],
+        "config_present": value.get("config").is_some(),
+        "config_first_seq": config["first_seq"],
+        "config_first_seq_present": config.get("first_seq").is_some(),
+        "state_messages": state["messages"],
+        "state_bytes": state["bytes"],
+        "state_first_seq": state["first_seq"],
+        "state_last_seq": state["last_seq"],
+    })
+}
+
+async fn s211_stream_request(client: &async_nats::Client, subject: &str, payload: &str) -> Value {
+    let response = client
+        .request(subject.to_owned(), Bytes::from(payload.to_owned()))
+        .await
+        .expect("official async-nats S211 raw request");
+    let value: Value = serde_json::from_slice(&response.payload).unwrap_or(Value::Null);
+    s211_stream_view(&value)
+}
+
+async fn s211_stream_info(client: &async_nats::Client, name: &str) -> Value {
+    s211_stream_request(client, &format!("$JS.API.STREAM.INFO.{name}"), "").await
+}
+
+async fn s211_first_seq_scenario(tcp_port: u16, _monitor_port: u16) -> Vec<Value> {
+    let client = async_nats::ConnectOptions::new()
+        .name("s211-stream-first-seq")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S211 client connects");
+    let mut event = serde_json::Map::new();
+
+    event.insert(
+        "a_create".to_owned(),
+        s211_stream_request(
+            &client,
+            "$JS.API.STREAM.CREATE.S211A",
+            r#"{"name":"S211A","subjects":["s211a.>"],"storage":"memory","first_seq":100}"#,
+        )
+        .await,
+    );
+    event.insert(
+        "a_info_before".to_owned(),
+        s211_stream_info(&client, "S211A").await,
+    );
+    event.insert(
+        "a_pub1".to_owned(),
+        s180_publish_ack(&client, "s211a.one", None, b"one").await,
+    );
+    event.insert(
+        "a_pub2".to_owned(),
+        s180_publish_ack(&client, "s211a.two", None, b"two").await,
+    );
+    event.insert(
+        "a_info_two".to_owned(),
+        s211_stream_info(&client, "S211A").await,
+    );
+    event.insert(
+        "a_update_omit".to_owned(),
+        s211_stream_request(
+            &client,
+            "$JS.API.STREAM.UPDATE.S211A",
+            r#"{"name":"S211A","subjects":["s211a.>"],"storage":"memory"}"#,
+        )
+        .await,
+    );
+    event.insert(
+        "a_info_after_omit".to_owned(),
+        s211_stream_info(&client, "S211A").await,
+    );
+    event.insert(
+        "a_pub3".to_owned(),
+        s180_publish_ack(&client, "s211a.three", None, b"three").await,
+    );
+    event.insert(
+        "a_update_500".to_owned(),
+        s211_stream_request(
+            &client,
+            "$JS.API.STREAM.UPDATE.S211A",
+            r#"{"name":"S211A","subjects":["s211a.>"],"storage":"memory","first_seq":500}"#,
+        )
+        .await,
+    );
+    event.insert(
+        "a_info_after_500".to_owned(),
+        s211_stream_info(&client, "S211A").await,
+    );
+    event.insert(
+        "a_pub4".to_owned(),
+        s180_publish_ack(&client, "s211a.four", None, b"four").await,
+    );
+    event.insert(
+        "a_info_final".to_owned(),
+        s211_stream_info(&client, "S211A").await,
+    );
+
+    event.insert(
+        "b_create_zero".to_owned(),
+        s211_stream_request(
+            &client,
+            "$JS.API.STREAM.CREATE.S211B",
+            r#"{"name":"S211B","subjects":["s211b.>"],"storage":"memory","first_seq":0}"#,
+        )
+        .await,
+    );
+    event.insert(
+        "b_info_zero".to_owned(),
+        s211_stream_info(&client, "S211B").await,
+    );
+    event.insert(
+        "b_pub1".to_owned(),
+        s180_publish_ack(&client, "s211b.one", None, b"one").await,
+    );
+    event.insert(
+        "b_info_after".to_owned(),
+        s211_stream_info(&client, "S211B").await,
+    );
+
+    event.insert(
+        "c_create_one".to_owned(),
+        s211_stream_request(
+            &client,
+            "$JS.API.STREAM.CREATE.S211C",
+            r#"{"name":"S211C","subjects":["s211c.>"],"storage":"memory","first_seq":1}"#,
+        )
+        .await,
+    );
+    event.insert(
+        "c_info_before".to_owned(),
+        s211_stream_info(&client, "S211C").await,
+    );
+    event.insert(
+        "c_pub1".to_owned(),
+        s180_publish_ack(&client, "s211c.one", None, b"one").await,
+    );
+    event.insert(
+        "c_info_after".to_owned(),
+        s211_stream_info(&client, "S211C").await,
+    );
+
+    event.insert(
+        "f_create".to_owned(),
+        s211_stream_request(
+            &client,
+            "$JS.API.STREAM.CREATE.S211F",
+            r#"{"name":"S211F","subjects":["s211f.>"],"storage":"file","first_seq":50}"#,
+        )
+        .await,
+    );
+    event.insert(
+        "f_info_before".to_owned(),
+        s211_stream_info(&client, "S211F").await,
+    );
+    event.insert(
+        "f_pub1".to_owned(),
+        s180_publish_ack(&client, "s211f.one", None, b"one").await,
+    );
+    event.insert(
+        "f_pub2".to_owned(),
+        s180_publish_ack(&client, "s211f.two", None, b"two").await,
+    );
+    event.insert(
+        "f_info_after".to_owned(),
+        s211_stream_info(&client, "S211F").await,
+    );
+
+    vec![Value::Object(event)]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stream_first_seq_initial_sequence_matches_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-stream-first-seq-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S211 stream first_seq server");
+    let candidate_events = s211_first_seq_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    assert_eq!(candidate_events.len(), 1, "S211 event count");
+    assert!(
+        candidate_events[0]["a_create"]["error_code"].is_null(),
+        "candidate S211A create should succeed: {}",
+        candidate_events[0]["a_create"]
+    );
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S211");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s211_first_seq_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        assert!(
+            reference_events[0]["a_create"]["error_code"].is_null(),
+            "reference S211A create should succeed: {}",
+            reference_events[0]["a_create"]
+        );
+        if let (Some(candidate_event), Some(reference_event)) = (
+            candidate_events.first().and_then(Value::as_object),
+            reference_events.first().and_then(Value::as_object),
+        ) {
+            for (key, candidate_value) in candidate_event {
+                let reference_value = reference_event.get(key);
+                if Some(candidate_value) != reference_value {
+                    eprintln!(
+                        "S211 DIFF {key}: reference={}",
+                        reference_value.unwrap_or(&Value::Null)
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate STREAM.CREATE first_seq initial sequence differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S211 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s185_next_push(subscriber: &mut async_nats::Subscriber, wait: Duration) -> Value {
     match tokio::time::timeout(wait, subscriber.next()).await {
         Ok(Some(message)) => json!({

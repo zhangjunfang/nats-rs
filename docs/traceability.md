@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.573.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.574.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1051,6 +1051,14 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 
 
 
+### S211
+
+- 上游：`StreamConfig.FirstSeq uint64 json:"first_seq,omitempty"`。memStore/fileStore 新建空 store 时若 `FirstSeq>0` 执行 `purge(FirstSeq)`，得到 first=N、last=N-1、msgs=0，下一发布 `LastSeq+1=N`；FirstSeq=0 时 config 省略、正常从 1 开始。mirror N>0 → 400/10143（S170 已覆盖）。UPDATE 只更新 cfg，不把新 FirstSeq 应用到既有 store；省略/显式 0 后响应 config 省略，state 与后续发布序号保持不变；显式 N 只改 config。候选 Create 固定 0/0/1，显式 0 保留 config，UPDATE 保留旧 first_seq。
+- Rust：`js_parse_create` 返回前移除 null/0 first_seq；STREAM.CREATE handler 在构造 JsStream 前按最终 N>0 设置 first=N、last=N-1、next=N，否则 0/0/1（memory/file 共用，file 快照沿用字段）；UPDATE 将 first_seq 纳入省略清除列表并在合并后移除 null/0，非零仅写 config、不修改 state。
+- 图与说明：[S211-jetstream-stream-first-seq-initial-sequence.md](scenarios/S211-jetstream-stream-first-seq-initial-sequence.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
+- 验证：1 event 与官方一致（S211A memory first_seq=100 的 CREATE/INFO、发布 seq100/101、UPDATE 省略/显式500 的 config 与 state、后续 seq102/103；S211B 显式0；S211C first_seq=1；S211F file first_seq=50 发布 seq50/51 与 bytes）；修复前 22 个差异，用 v0.573.0 源码重跑重现同样 22 个差异；b_pub1/c_pub1/c_info_after 原本匹配；57 项 stream_（含 S157/S158/S159/S170/S209/S210）与 clippy 通过；lib 80、WebSocket 177→178、总 620、ref 454/1100（official 451 + raw3）、211 场景/1055 图。
+- 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.574.0`（4,749,312 字节）；证据 `artifacts/verification/v0.574.0/native-windows/`。
+- 明确差异：仅单机 memory/file stream 配置与发布 API、无 file 重启恢复、无消费者/交付、无镜像/源运行期；未覆盖 first_seq 文件快照重启、sources 复制起始、消费者起算点、UPDATE 多字段首错顺序、字段类型混合错误、cluster/leaf/gateway/typed async-nats 完整路径；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ### S210
 
 - 上游：`checkStreamCfgLocked` 在 `Duplicates==0` 且无 mirror/sources 时以 `min(2m, lim.Duplicates)` 为 maxWindow；`2m > limit` 且 pedantic → 400/10157 duplicate window limits are higher than current limits，否则压到 limit；`max_age != 0 && max_age < maxWindow` 且 pedantic → 400/10157 duplicate window cannot be bigger than max age，否则取 max_age；默认/显式 `Duplicates > lim.Duplicates` → 500/10052 duplicates window can not be larger then server limit of `<Go duration>`。marker TTL>0 缺 allow_msg_ttl / allow_rollup_hdrs 在 pedantic → 500/10052 原文案，非 pedantic 自动启用并清 deny_purge；schedules 缺 rollup 同理。候选 CREATE/UPDATE 忽略 lim.Duplicates，UPDATE 无条件自动启用依赖。
@@ -3898,4 +3906,4 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S76 图表补充（v0.441.0 no_fast_producer_stall）**：新增 [S76 no_fast_producer_stall](scenarios/S76-no-fast-producer-stall.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 75→76、图 375→380；真实新增 websocket 集成 1、lib 单测 1。
 - **S77 图表补充（v0.442.0 Stale Connection 统计）**：新增 [S77 Stale Connection 统计](scenarios/S77-stale-connection-stats.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 76→77、图 380→385；真实新增 websocket 集成 1。
 - **S78 图表补充（v0.443.0 默认等待模式的队列组 stall）**：新增 [S78 默认等待模式的队列组 stall 规划](scenarios/S78-queue-group-stall-planning.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 77→78、图 385→390；真实新增 websocket 集成 1。
-- **当前验证基线**：`nats-rs 0.573.0`；Rust 总 **619 passed / 0 failed**；参考差分 **453 passed / 0 failed，1099 normalized events**（raw3 + official async-nats 450，S40–S325、S47–S210）；210 场景 / 1050 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 53167699662 与标签 `v0.573.0` run 53167709998 均成功（原生 Windows runner，无 WSL/Kiri）；
+- **当前验证基线**：`nats-rs 0.574.0`；Rust 总 **620 passed / 0 failed**；参考差分 **454 passed / 0 failed，1100 normalized events**（raw3 + official async-nats 451，S40–S325、S47–S211）；211 场景 / 1055 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 53167699662 与标签 `v0.573.0` run 53167709998 均成功（原生 Windows runner，无 WSL/Kiri）；
