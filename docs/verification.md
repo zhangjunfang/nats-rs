@@ -3,6 +3,10 @@
 验证日期：2027-01-02（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.580.0（JetStream STREAM.UPDATE mirror_direct 与 origin allow_direct 归一化，S217）
+
+- 新增 websocket 官方差分 `stream_update_mirror_direct_normalization_matches_reference_nats_server`（S217，1 normalized event）：S217O memory allow_direct=true → S217M mirror S217O；INFO mirror_direct=true；pedantic 更新 mirror_direct=true 成功；S217O allow_direct=false；pedantic mirror_direct=true → 400/10157 `pedantic mode: origin stream has direct get set, mirror has it disabled`；非 pedantic 省略 mirror_direct → 成功且 false；INFO；S217O allow_direct=true；pedantic 省略（请求 false vs origin true）→ 400/10157；非 pedantic 省略 → 成功且 true；最终 INFO 一致。修复前 4 个差异（m_nonpedantic_omit_to_false、m_pedantic_omit_vs_origin_true、m_pedantic_true_vs_origin_false、mirror_info_after_false），用 v0.579.0 源码重跑重现同样 4 个差异；63 项 `stream_`（含 S155–S170、S201–S216）通过。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.580.0`（4,768,768 字节）；证据目录含 all-rust-tests（626 passed）、fmt、clippy、release-build、native-environment。
 ## v0.579.0（JetStream STREAM.UPDATE 嵌套类型错误的原始字段拼写，S216）
 
 - 新增 websocket 官方差分 `stream_update_nested_type_error_spelling_matches_reference_nats_server`（S216，1 normalized event）：S216A 11 个 UPDATE 探针——u01 placement.Preferred=7 → `.placement.Preferred of type string`；u02 placement.Cluster=7 → `.placement.Cluster`；u03 placement.Tags="x" → `.placement.Tags of type []string`；u04 placement.Tags=[1] → `placement.Tags.0`；u05 subject_transform.Src=7 → `.subject_transform.Src`；u06 Dest=7；u07 republish.Headers_Only="yes" → `.republish.Headers_Only of type bool`；u08 republish.Src=7；u09 consumer_limits.Max_Ack_Pending="x" → `.consumer_limits.Max_Ack_Pending of type int`；u10 Inactive_Threshold="x" → `.consumer_limits.Inactive_Threshold of type time.Duration`；u11 metadata.Num=1 → `.metadata.Num of type string`；最终 INFO 一致。修复前 10 个差异（u01–u10；u11 原本匹配），用 v0.578.0 源码重跑重现同样 10 个差异；62 项 `stream_`（含 S155–S170、S201–S215）通过。

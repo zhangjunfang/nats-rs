@@ -44557,6 +44557,8 @@ fn s212_stream_view(value: &Value) -> Value {
         "first_seq_present": config.get("first_seq").is_some(),
         "metadata": config["metadata"],
         "placement": config["placement"],
+        "mirror": config["mirror"],
+        "mirror_direct": config["mirror_direct"],
         "subject_transform": config["subject_transform"],
         "republish": config["republish"],
         "consumer_limits": config["consumer_limits"],
@@ -45551,6 +45553,233 @@ async fn stream_update_nested_type_error_spelling_matches_reference_nats_server(
         );
     } else {
         eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S216 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+async fn s217_update_mirror_direct_scenario(tcp_port: u16, _monitor_port: u16) -> Vec<Value> {
+    let client = async_nats::ConnectOptions::new()
+        .name("s217-stream-update-mirror-direct")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S217 client connects");
+    let mut event = serde_json::Map::new();
+    event.insert(
+        "origin_create".to_owned(),
+        s212_stream_request(
+            &client,
+            "$JS.API.STREAM.CREATE.S217O",
+            r#"{"name":"S217O","subjects":["s217o.>"],"storage":"memory","allow_direct":true}"#,
+        )
+        .await,
+    );
+    event.insert(
+        "mirror_create".to_owned(),
+        s212_stream_request(
+            &client,
+            "$JS.API.STREAM.CREATE.S217M",
+            r#"{"name":"S217M","storage":"memory","mirror":{"name":"S217O"}}"#,
+        )
+        .await,
+    );
+    event.insert(
+        "mirror_info_before".to_owned(),
+        s212_stream_info(&client, "S217M").await,
+    );
+    event.insert(
+        "m_pedantic_origin_true_keep".to_owned(),
+        s212_stream_update(
+            &client,
+            "S217M",
+            r#"{"name":"S217M","storage":"memory","mirror":{"name":"S217O"},"mirror_direct":true,"pedantic":true}"#,
+        )
+        .await,
+    );
+    event.insert(
+        "origin_disable".to_owned(),
+        s212_stream_update(
+            &client,
+            "S217O",
+            r#"{"name":"S217O","subjects":["s217o.>"],"storage":"memory","allow_direct":false}"#,
+        )
+        .await,
+    );
+    event.insert(
+        "m_pedantic_true_vs_origin_false".to_owned(),
+        s212_stream_update(
+            &client,
+            "S217M",
+            r#"{"name":"S217M","storage":"memory","mirror":{"name":"S217O"},"mirror_direct":true,"pedantic":true}"#,
+        )
+        .await,
+    );
+    event.insert(
+        "m_nonpedantic_omit_to_false".to_owned(),
+        s212_stream_update(
+            &client,
+            "S217M",
+            r#"{"name":"S217M","storage":"memory","mirror":{"name":"S217O"}}"#,
+        )
+        .await,
+    );
+    event.insert(
+        "mirror_info_after_false".to_owned(),
+        s212_stream_info(&client, "S217M").await,
+    );
+    event.insert(
+        "origin_enable_again".to_owned(),
+        s212_stream_update(
+            &client,
+            "S217O",
+            r#"{"name":"S217O","subjects":["s217o.>"],"storage":"memory","allow_direct":true}"#,
+        )
+        .await,
+    );
+    event.insert(
+        "m_pedantic_omit_vs_origin_true".to_owned(),
+        s212_stream_update(
+            &client,
+            "S217M",
+            r#"{"name":"S217M","storage":"memory","mirror":{"name":"S217O"},"pedantic":true}"#,
+        )
+        .await,
+    );
+    event.insert(
+        "m_nonpedantic_omit_to_true".to_owned(),
+        s212_stream_update(
+            &client,
+            "S217M",
+            r#"{"name":"S217M","storage":"memory","mirror":{"name":"S217O"}}"#,
+        )
+        .await,
+    );
+    event.insert(
+        "mirror_info_final".to_owned(),
+        s212_stream_info(&client, "S217M").await,
+    );
+
+    vec![Value::Object(event)]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stream_update_mirror_direct_normalization_matches_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!(
+            "js-stream-update-mirror-direct-{}",
+            std::process::id()
+        ));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S217 stream update mirror direct server");
+    let candidate_events = s217_update_mirror_direct_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    assert_eq!(candidate_events.len(), 1, "S217 event count");
+    assert!(
+        candidate_events[0]["origin_create"]["error_code"].is_null(),
+        "candidate S217O create should succeed: {}",
+        candidate_events[0]["origin_create"]
+    );
+    assert!(
+        candidate_events[0]["mirror_create"]["error_code"].is_null(),
+        "candidate S217M create should succeed: {}",
+        candidate_events[0]["mirror_create"]
+    );
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S217");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s217_update_mirror_direct_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        assert!(
+            reference_events[0]["origin_create"]["error_code"].is_null(),
+            "reference S217O create should succeed: {}",
+            reference_events[0]["origin_create"]
+        );
+        assert!(
+            reference_events[0]["mirror_create"]["error_code"].is_null(),
+            "reference S217M create should succeed: {}",
+            reference_events[0]["mirror_create"]
+        );
+        if let (Some(candidate_event), Some(reference_event)) = (
+            candidate_events.first().and_then(Value::as_object),
+            reference_events.first().and_then(Value::as_object),
+        ) {
+            for (key, candidate_value) in candidate_event {
+                let reference_value = reference_event.get(key);
+                if Some(candidate_value) != reference_value {
+                    eprintln!(
+                        "S217 DIFF {key}: reference={}",
+                        reference_value.unwrap_or(&Value::Null)
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate STREAM.UPDATE mirror_direct normalization differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S217 reference diff");
     }
     drop(reference_servers);
     let _ = std::fs::remove_dir_all(&root);

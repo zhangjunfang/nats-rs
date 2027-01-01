@@ -1,9 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2027-01-02（Asia/Shanghai）
-评估基线：`nats-rs v0.579.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.580.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
 
+## v0.580.0 状态更新：JetStream STREAM.UPDATE mirror_direct 与 origin allow_direct 归一化（S217）
+
+- **缺口与实现**：上游 `checkStreamCfgLocked` 对非 external mirror 查询同账户 origin：`pedantic && cfg.MirrorDirect != ocfg.AllowDirect` → 400/10157 `pedantic mode: origin stream has direct get set, mirror has it disabled`；随后无条件 `cfg.MirrorDirect = ocfg.AllowDirect`（单机与 clustered lookup 两处）。UPDATE 请求 `mirror_direct` 为 bool（省略为 false）；`configUpdateCheckLocked` 的镜像不可变检查只比较 `Mirror` 对象，不因 `MirrorDirect` 变化拒绝，因此非 pedantic UPDATE 会把 `mirror_direct` 归一化为 origin 当前 `allow_direct`。候选此前 UPDATE 保留旧 `mirror_direct`，不重算也无该 pedantic 校验，省略也不默认。修复：取得可变 stream 前，从请求 `mirror`（非 external 且 `name` 存在）查 origin 得 `update_mirror_direct_expected`；把 `mirror_direct` 加入 UPDATE 省略清除列表并默认 false；存在期望值时按 `update_pedantic` 比较请求值与期望（不一致 400/10157 原文案），通过后写入期望值；mirror 不可变检查与其他 UPDATE 路径及 CREATE 路径不变。
+- **验证**：新增 websocket 官方差分 `stream_update_mirror_direct_normalization_matches_reference_nats_server`（S217，1 normalized event）：S217O memory `allow_direct=true` → S217M mirror S217O → INFO `mirror_direct=true`；pedantic 更新 `mirror_direct=true` 成功；S217O `allow_direct=false`；pedantic `mirror_direct=true` → 400/10157；非 pedantic 省略 `mirror_direct` → 成功 false；INFO；S217O `allow_direct=true`；pedantic 省略 `mirror_direct`（请求 false vs origin true）→ 400/10157；非 pedantic 省略 → 成功 true；最终 INFO。修复前 4 个事件差异（`m_nonpedantic_omit_to_false`、`m_pedantic_omit_vs_origin_true`、`m_pedantic_true_vs_origin_false`、`mirror_info_after_false`；其余探针原本匹配），用 v0.579.0 源码重跑重现同样 4 个差异；63 项 `stream_`（含 S155–S170、S201–S216）与 clippy 通过。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.580.0`（4,768,768 字节）。
+- **边界**：仅单机、单账户 `$G`、memory stream 配置 API、默认 strict；仅验证同账户已存在 origin 的 mirror 更新与 mirror_direct 重算；external mirror、origin 不存在、clustered origin lookup、mirror 移除/提升、mirror 改名、source direct、CREATE 路径（S170/S171）、typed async-nats 完整 StreamConfig 路径、file/cluster/leaf/gateway 未覆盖；无消息发布/交付、消费者、重启恢复；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**。
 ## v0.579.0 状态更新：JetStream STREAM.UPDATE 嵌套类型错误的原始字段拼写（S216）
 
 - **缺口与实现**：Go `encoding/json` 的 `UnmarshalTypeError.Field` 保留请求中的原始键拼写，并逐层拼接嵌套路径与数组索引：`placement.Preferred`、`placement.Cluster`、`placement.Tags`、`placement.Tags.0`、`subject_transform.Src/Dest`、`republish.Headers_Only/Src`、`consumer_limits.Max_Ack_Pending/Inactive_Threshold`、`metadata.Num`；错误均为 `400/10025` 且在保存前返回。候选 S214 解码阶段把嵌套已知键规范为小写，validator 错误文案固定使用规范路径，导致混合大小写嵌套类型错误路径不符（metadata 内部键此前因 map 保留原键而匹配）。修复：新增 `js_stream_config_field_path_display(raw_request, path)`——从原始有序请求按大小写不敏感匹配顶层键，再解析顶层原始 JSON 逐层按原始键拼写和数组索引遍历，返回原始显示路径，缺失时回退规范路径；validator 的 metadata/consumer_limits/placement/subject_transform/republish 字段与容器类型错误文案改用显示路径；语义处理仍使用规范键，S212–S215 行为不变。

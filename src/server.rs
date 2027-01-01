@@ -14530,6 +14530,22 @@ fn handle_js_api(
                 "stream name in subject does not match request",
             ));
         }
+        let update_mirror_direct_expected = update
+            .get("mirror")
+            .and_then(Value::as_object)
+            .and_then(|mirror| {
+                if mirror.get("external").is_some_and(Value::is_object) {
+                    return None;
+                }
+                let origin = mirror.get("name").and_then(Value::as_str)?;
+                state.js_streams.get(origin).map(|origin| {
+                    origin
+                        .config
+                        .get("allow_direct")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false)
+                })
+            });
         let Some(stream) = state.js_streams.get_mut(name) else {
             return Some(js_error(kind, 404, 10059, "stream not found"));
         };
@@ -14604,6 +14620,9 @@ fn handle_js_api(
             .filter(|value| !value.is_null())
             .cloned();
         let update_has_mirror = update.contains_key("mirror");
+        let update_has_mirror_direct = update
+            .get("mirror_direct")
+            .is_some_and(|value| !value.is_null());
         let update_has_subjects_key = update.contains_key("subjects");
         let update_has_sources_key = update.contains_key("sources");
         let update_has_max_consumers = update.contains_key("max_consumers");
@@ -14665,6 +14684,7 @@ fn handle_js_api(
             "allow_batched",
             "subject_delete_marker_ttl",
             "first_seq",
+            "mirror_direct",
         ] {
             config.remove(field);
         }
@@ -14725,6 +14745,24 @@ fn handle_js_api(
             .is_some_and(|value| value.is_null() || value.as_array().is_some_and(Vec::is_empty))
         {
             config.remove("sources");
+        }
+        if !update_has_mirror_direct {
+            config.insert("mirror_direct".to_owned(), serde_json::json!(false));
+        }
+        if let Some(expected) = update_mirror_direct_expected {
+            let requested = config
+                .get("mirror_direct")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            if update_pedantic && requested != expected {
+                return Some(js_error(
+                    kind,
+                    400,
+                    10157,
+                    "pedantic mode: origin stream has direct get set, mirror has it disabled",
+                ));
+            }
+            config.insert("mirror_direct".to_owned(), serde_json::json!(expected));
         }
         js_normalize_stream_source_times(&mut config);
         let new_mirror = config.get("mirror").cloned();

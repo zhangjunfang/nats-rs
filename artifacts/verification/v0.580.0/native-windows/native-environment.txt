@@ -1,0 +1,19 @@
+native Windows; no WSL/Kiri
+date: 2027-01-02 Asia/Shanghai
+rustc: rustc 1.101.0 (4fe83d837 2026-12-22)
+cargo: cargo 1.101.0 (6b5fa4792 2026-12-16)
+official reference: nats-server v2.15.4 Windows exe SHA256 11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29
+candidate: nats-rs v0.580.0 (protocol target 2.15.4)
+official async-nats client: 0.53.0
+clean runtime TEMP/TMP: F:\DSH-code\.tmp\native-s233-runtime
+test command: NATS_RS_REFERENCE_BIN=... NATS_RS_CANDIDATE_BIN=F:\DSH-code\nats-rs\target\debug\nats-rs.exe cargo test --all-targets --locked -- --test-threads=2
+Rust total: 626 passed / 0 failed (lib80 auth6 core15 governance8 jetstream20 monitoring17 nkey5 ref288 tls3 websocket184 main0)
+reference differential: 460 passed / 0 failed, 1106 normalized events (official async-nats 457 + raw3)
+v0.580.0 scope: S217 STREAM.UPDATE mirror_direct normalization from the origin allow_direct value.
+S217 upstream basis: checkStreamCfgLocked checks a non-external mirror origin in the same account. In pedantic mode cfg.MirrorDirect != ocfg.AllowDirect returns 400/10157 pedantic mode: origin stream has direct get set, mirror has it disabled. It then always sets cfg.MirrorDirect = ocfg.AllowDirect for both the standalone and clustered lookup paths; when the origin cannot be found, the requested value remains. The UPDATE mirror_direct bool defaults to false when omitted. configUpdateCheckLocked compares cfg.Mirror with old.Mirror only and does not reject a MirrorDirect change, so a non-pedantic UPDATE can update mirror_direct to the origin's current allow_direct value. The candidate previously kept the old mirror_direct on UPDATE, never recomputed it, had no pedantic check, and did not default an omitted field.
+S217 implementation: before borrowing the mutable stream, UPDATE derives update_mirror_direct_expected by looking up the requested mirror object origin (non-external, name present) and reading its allow_direct. mirror_direct is added to the optional fields cleared on omission and defaults to false. When expected exists, the requested value (default false) is compared under update_pedantic and mismatch returns 400/10157 with the upstream text; otherwise config.mirror_direct is set to expected. The existing mirror object immutability check and other UPDATE paths plus the CREATE path from S170/S171 remain unchanged.
+S217 test: official async-nats differential stream_update_mirror_direct_normalization_matches_reference_nats_server, one normalized event. S217O memory allow_direct=true and S217M memory mirror S217O are created; INFO before shows mirror_direct=true. A pedantic update with mirror unchanged and mirror_direct=true succeeds while origin allow_direct is true. After updating S217O allow_direct=false, a pedantic update with mirror_direct=true returns 400/10157, while a non-pedantic update omitting mirror_direct succeeds and INFO shows false. After re-enabling S217O allow_direct=true, a pedantic update omitting mirror_direct (request false vs origin true) returns 400/10157 and a non-pedantic update succeeds with mirror_direct=true and final INFO true. The shared s212_stream_view now also projects mirror and mirror_direct, validated by S212-S217.
+S217 sensitivity: before the fix 4 event keys differ (m_nonpedantic_omit_to_false, m_pedantic_omit_vs_origin_true, m_pedantic_true_vs_origin_false, mirror_info_after_false); the other probes already matched. Rerunning against the v0.579.0 HEAD source reproduces the same 4 differences. Restored source passes S217, all 63 stream_ websocket tests (including S155-S170 and S201-S216) and clippy.
+local checks: cargo fmt --all --check passed; cargo clippy --all-targets --locked -- -D warnings passed; cargo build --release --locked passed; release binary nats-rs 0.580.0 size 4768768 bytes
+scenario documents: 217 scenarios / 1085 Mermaid diagrams (each 5 diagrams, 2 sequenceDiagram).
+hosted CI: pending
