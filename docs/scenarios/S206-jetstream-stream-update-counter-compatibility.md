@@ -133,6 +133,6 @@ sequenceDiagram
 - **验证目标**：官方 async-nats 0.53.0；参考 nats-server v2.15.4 Windows exe；候选 nats-rs v0.569.0。
 - **覆盖**：S206A–D 四个 `allow_msg_counter=true` 不兼容更新的 UPDATE 错误响应与 INFO after；创建与 INFO before。
 - **未覆盖**：见上方边界；尤其不宣称计数器发布算术、TTL/schedules 运行期、mirror/pedantic/字段类型解码、服务器级 duplicate 限制或 STREAM.UPDATE 其余字段完整替换已完成。
-- **托管CI核验**：待补（提交后回填 run ID）。
+- **托管CI核验**：v0.569.0 原生 Windows `main` run 53135666475、标签 `v0.569.0` run 53135672968 均 completed successfully（未使用 WSL/Kiri）。
 
 - **结论**：STREAM.UPDATE 的 `allow_msg_counter=true` 兼容性校验现在与上游一致返回 10052 且不修改配置；修复前 8 个差异，回退到 v0.568.0 源码可重现；该增量不代表完整 nats-server v2.15.4 1:1 或 1.0。
