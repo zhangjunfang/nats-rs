@@ -160,6 +160,6 @@ sequenceDiagram
 - **验证目标**：官方 async-nats 0.53.0；参考 nats-server v2.15.4 Windows exe；候选 nats-rs v0.576.0。
 - **覆盖**：S213A 的 12 个 UPDATE 探针（混合大小写合法字段/未知字段、Name/Pedantic/Subjects/Max_Msgs 类型错误、Retention/Storage bogus、255/256 name、非法分隔符、混合大小写 Pedantic 合法）与最终 INFO。
 - **未覆盖**：见上方边界；特别不宣称嵌套对象键的大小写混合、仅大小写不同的重复键冲突顺序、非 strict 嵌套 fallback、typed async-nats 完整路径或 file/cluster 已完成。
-- **托管CI核验**：待补（提交后回填 run ID）。
+- **托管CI核验**：v0.576.0 原生 Windows `main` run 53185196568、标签 `v0.576.0` run 53185205432 均 completed successfully（未使用 WSL/Kiri）。
 
 - **结论**：STREAM.UPDATE 已知顶层字段现按 Go 大小写不敏感匹配，错误文案保留请求原始键拼写，name 255/256 与非法资产名顺序与上游一致；修复前 11 个差异，回退 v0.575.0 源码可重现；该增量不代表完整 nats-server v2.15.4 1:1 或 1.0。

@@ -16,4 +16,4 @@ S213 test: official async-nats differential stream_update_case_insensitive_field
 S213 sensitivity: before the fix 11 event keys differ (final_info, u01_mixed_case_valid, u03_upper_name_number, u04_upper_pedantic_string, u05_upper_subjects_string, u06_upper_retention_bogus, u07_upper_storage_bogus, u08_upper_max_msgs_string, u09_name_256, u10_name_255, u12_mixed_pedantic_valid). u02_mixed_case_unknown and u11_name_separator already matched. Rerunning against the v0.575.0 HEAD source reproduces the same 11 differences. Restored source passes S213, all 59 stream_ websocket tests (including S155-S170 and S201-S212) and clippy.
 local checks: cargo fmt --all --check passed; cargo clippy --all-targets --locked -- -D warnings passed; cargo build --release --locked passed; release binary nats-rs 0.576.0 size 4760576 bytes
 scenario documents: 213 scenarios / 1065 Mermaid diagrams (each 5 diagrams, 2 sequenceDiagram).
-hosted CI: pending
+hosted CI: main run 53185196568 and tag v0.576.0 run 53185205432 both success; native Windows runner, no WSL/Kiri
